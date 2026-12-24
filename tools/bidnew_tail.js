@@ -105,7 +105,7 @@ function draw(){
     + (lk ? '<div class="pick" data-nb-linked="' + esc(lk.kind + ':' + lk.id) + '"><span>' + esc(labelOf(lk)) + '</span><button type="button" class="b" data-nb-a="unlink">✕ Unlink</button></div>'
       + (ex ? '<div class="warn" data-nb-existing="' + esc(ex.id) + '">This ' + (lk.kind === 'pid' ? 'job' : 'lead') + ' is already on the bid portal' + (ex.deleted ? ' (🗄 archived)' : '') + ': <b>' + esc(ex.title || 'Bid job') + '</b>. It is not changed from here — <button type="button" class="b" data-nb-a="manage" data-job="' + esc(ex.id) + '">📂 Manage it</button> or unlink to make a separate job.</div>' : '')
       : '<input type="search" data-nb="q" placeholder="Search leads and jobs — name, PO, address" aria-label="Search CRM leads and jobs" value="' + esc(F.q) + '"><div class="hits" data-nb-hits style="display:none"></div>')
-    + '<label class="f">Plans</label><div class="row"><button type="button" class="b" data-nb-a="upload">＋ Upload plans / files</button><input type="file" data-nb-file multiple accept=".pdf,.png,.jpg,.jpeg,.heic,.heif,.webp,.tif,.tiff,.dwg,.dxf,.zip,.doc,.docx,.xls,.xlsx,application/pdf,image/*" style="display:none"><span class="mut" data-nb-upmsg></span></div>'
+    + '<label class="f">Plans</label><div class="row"><button type="button" class="b" data-nb-a="upload">＋ Upload plans / files</button><input type="file" data-nb-file multiple accept=".pdf,.png,.jpg,.jpeg,.heic,.heif,.webp,.tif,.tiff,.dwg,.dxf,.esx,.skx,.sfz,.zip,.doc,.docx,.xls,.xlsx,application/pdf,image/*" style="display:none"><span class="mut" data-nb-upmsg></span></div>'
     + '<div class="row" style="margin-top:6px"><input type="url" data-nb="link" placeholder="or a Drive / Dropbox link — https://…" aria-label="Plans link (Drive / Dropbox)"><button type="button" class="b" data-nb-a="addlink">＋ Add link</button></div>'
     + '<ul class="fl" data-nb-files>' + F.files.map(function(f, i){ return '<li>📄 ' + esc(f.name) + ' <button type="button" class="b" data-nb-a="rmfile" data-i="' + i + '" aria-label="Remove">✕</button></li>'; }).join('')
       + F.links.map(function(x, i){ return '<li>🔗 ' + esc(x.label) + ' <span class="mut">' + esc(x.url) + '</span> <button type="button" class="b" data-nb-a="rmlink" data-i="' + i + '" aria-label="Remove">✕</button></li>'; }).join('') + '</ul>'
@@ -142,7 +142,7 @@ function pickLink(k){
   draw(); putVals(v);
   existingFor(k).then(function(j){ if (F.link !== k) return; F.existing = j; if (j) redraw(); });
 }
-var UP_RE = /\.(pdf|png|jpe?g|heic|heif|webp|tiff?|dwg|dxf|zip|docx?|xlsx?)$/i;
+var UP_RE = /\.(pdf|png|jpe?g|heic|heif|webp|tiff?|dwg|dxf|esx|skx|sfz|zip|docx?|xlsx?)$/i;
 function upMsg(t){ var b = box(), x = b && b.querySelector('[data-nb-upmsg]'); if (x) x.textContent = t; }
 function upload(list){
   var files = Array.prototype.slice.call(list || []); if (!files.length) return Promise.resolve(0);

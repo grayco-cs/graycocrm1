@@ -11601,7 +11601,7 @@ var MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'ima
   json: 'application/json', rtf: 'application/rtf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ppt: 'application/vnd.ms-powerpoint',
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', zip: 'application/zip', mp4: 'video/mp4', mov: 'video/quicktime',
-  mp3: 'audio/mpeg', m4a: 'audio/mp4', eml: 'message/rfc822', msg: 'application/vnd.ms-outlook', bin: 'application/octet-stream' };
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', eml: 'message/rfc822', msg: 'application/vnd.ms-outlook', bin: 'application/octet-stream', dxf: 'application/octet-stream', esx: 'application/octet-stream', skx: 'application/octet-stream', sfz: 'application/octet-stream' /* patch XACTSKETCH */ };
 function nameExt(name){ var m = /\.([a-z0-9]{1,5})$/i.exec(String(name || '')); return m ? m[1].toLowerCase() : ''; }
 function sniff(b){
   if (!b || b.length < 4) return '';
@@ -175383,7 +175383,7 @@ function mergeById(a, b){
   });
   return order.map(function(k){ return by[k]; });
 }
-var SUBLISTS = ['notes', 'estimates', 'payments', 'docs', 'moisture', 'phaseHistory', 'tasks', 'compares', 'supplements', 'rooms', 'atmos', 'equipment', 'contents', 'photosReq', 'estIn' /* patch XACTIN: came by e-mail, waits for "Looks right" */];
+var SUBLISTS = ['notes', 'estimates', 'payments', 'docs', 'moisture', 'phaseHistory', 'tasks', 'compares', 'supplements', 'rooms', 'atmos', 'equipment', 'contents', 'photosReq', 'estIn' /* patch XACTIN: came by e-mail, waits for "Looks right" */, 'sketches' /* patch XACTSKETCH */];
 /* a claim edited on two devices: the newer claim's fields win, the lists inside are UNIONED */
 function mergeClaim(a, b){
   if (!a) return b; if (!b) return a;
@@ -177169,7 +177169,7 @@ function applyInbound(x){
     var have = {}; arr(cc.suggestions).forEach(function(g){ have[g.id] = 1; });
     cc.suggestions = arr(cc.suggestions).concat(factsToSuggestions(x).filter(function(g){ return !have[g.id]; }));
   }).then(function(){
-    return files.reduce(function(p, f, i){ return p.then(function(){ return f.ref && (f.kind === 'xactimate' || f.kind === 'esx') ? importInbound(c.id, x, f, i) : null; }); }, Promise.resolve());
+    return files.reduce(function(p, f, i){ return p.then(function(){ return f.ref && (f.kind === 'xactimate' || f.kind === 'esx' || f.kind === 'sketch' /* patch XACTSKETCH */) ? importInbound(c.id, x, f, i) : null; }); }, Promise.resolve());
   });
 }
 /* a Xactimate PDF / ESX that came by e-mail → a new CARRIER version → compared with GrayCo's latest */
@@ -177197,15 +177197,19 @@ function settleInbound(claimId, estId){
 /* patch XACTIN: read here; clear → the next version (and compared); not looked at yet → claim.estIn (nothing on the claim changes) */
 function ownInbound(claimId, x, f, meta){
   if (arr((claim(claimId) || {}).estIn).some(function(q){ return q.id === meta.id; })) return Promise.resolve();
-  return fileBytesOf(f.ref).then(function(b){ return window._gcXactIn.read(b, f.name); }).then(function(r){
+  if (arr((claim(claimId) || {}).sketches).some(function(q){ return q.id === 'SK-' + s(meta.id).slice(4); })) return Promise.resolve();   /* patch XACTSKETCH */
+  var skDone = null; return fileBytesOf(f.ref).then(function(b){ return window._gcXactIn.read(b, f.name); }).then(function(r){
+    if (r.sk) { var c0 = claim(claimId) || {}, no = function(v){ return low(v).replace(/[^a-z0-9]/g, '').replace(/^0+/, ''); }; if (no(r.sk.claimNumber) && no(c0.claimNumber) && no(r.sk.claimNumber) !== no(c0.claimNumber)) return { why: 'It carries claim number ' + r.sk.claimNumber + ', this claim is ' + s(c0.claimNumber) + '.', sketch: true };
+      skDone = window._gcXactIn.addSketch(claimId, { id: 'SK-' + s(meta.id).slice(4), type: r.sk.type, open: !!r.sk.open, ref: f.ref, name: s(f.name), size: num(f.size), at: nowIso(), updatedAt: nowIso(), by: meta.by, via: f.zip ? 'zip' : 'mail', proof: window._gcXactIn.proofOf(r.sk, c0, 'mail'), claimNumber: s(r.sk.claimNumber), lossAddress: s(r.sk.lossAddress), estId: '', say: s(r.sk.say) }, r.sk.type === 'esx'); return skDone.then(function(){ return null; }); }   /* patch XACTSKETCH */
     if (!r.ok && r.kind === 'scan' && f.kind !== 'esx') return readPdfRef(claimId, f).then(function(raw){ return { est: normEstimate(raw, meta), wait: true }; }, function(){ return { why: r.why }; });
     return r.ok ? { est: r.est, wait: !window._gcXactIn.clear(r.R) } : { why: r.why };
   }).then(function(r){
+    if (!r) return null;   /* patch XACTSKETCH: it was a sketch, done */
     var fromUs = /@grayco-cs\.com$/i.test(s(x.from && x.from.email)), side = r.est ? detectSide(r.est, claim(claimId)) : ''; side = side === 'grayco' && !fromUs ? '' : side || (fromUs ? '' : 'carrier');   /* patch XACTCMP: our own estimate sent back: a person says whose it is */
     /* patch XACTCMP: only the adjuster on this claim (or a colleague at the same company) changes it by himself; same rule as the server's _lib/claimest.js notBy() */
     var no2 = (function(c, S, from){ if (fromUs && !S) return ''; if (S && (S.hold || S.kind !== 'adjuster')) return 'Sent by ' + (S.kind === 'contact' ? 'someone in our contacts, not the adjuster' : 'a sender the CRM could not confirm, not the adjuster') + '. Whose estimate is it?'; var on = [c.adjuster, c.deskAdjuster].map(function(a){ return low(a && a.email); }).filter(Boolean), d = from.split('@')[1] || ''; return !on.length || on.indexOf(from) >= 0 || (d && !/^(gmail|googlemail|yahoo|ymail|outlook|hotmail|live|msn|aol|icloud|me|mac|comcast|att|bellsouth|sbcglobal|verizon|proton|protonmail|gmx|mail|zoho)\./.test(d) && on.some(function(y){ return y.split('@')[1] === d; })) ? '' : 'Sent by ' + (from || 'someone') + ', who is not the adjuster on this claim.'; })(claim(claimId) || {}, x.sender, low(x.from && x.from.email));
     if (no2) { r = { est: r.est, wait: true, why: no2 }; if (x.sender) side = ''; }
-    if (!r.est || r.wait || !side) return mutate(claimId, function(cc){ if (arr(cc.estIn).some(function(q){ return q.id === meta.id; })) return; cc.estIn = arr(cc.estIn).concat([{ id: meta.id, at: s(x.at) || nowIso(), name: f.name, ref: f.ref, type: s(f.type), from: s(x.from && (x.from.name || x.from.email)), mailId: x.id, side: side, status: 'wait', why: s(r.why) }]); });
+    if (!r.est || r.wait || !side) return mutate(claimId, function(cc){ if (arr(cc.estIn).some(function(q){ return q.id === meta.id; })) return; cc.estIn = arr(cc.estIn).concat([{ id: meta.id, at: s(x.at) || nowIso(), name: f.name, ref: f.ref, type: s(f.type), from: s(x.from && (x.from.name || x.from.email)), mailId: x.id, side: side, status: 'wait', why: s(r.why), sketch: r.sketch /* patch XACTSKETCH */ }]); });
     var est = Object.assign(r.est, { id: meta.id, label: meta.label, fileName: f.name, fileRef: f.ref, inbound: x.id, by: meta.by, side: side, sideFrom: 'e-mail' });
     return addEstimate(claimId, est).then(function(){ return side === 'carrier' ? autoCompare(claimId, est.id, x) : null; });
   });
@@ -177886,7 +177890,7 @@ function App(root, opts){
     var up = cmpPanel(c, l, A) + '<div class="gcbb-panel"><h3>Import from Xactimate</h3><div class="gcbb-bar">' +
       '<label class="gcbb-imp-side">Who wrote it?<select class="gcbb-in" name="impSide" aria-label="Who wrote this estimate">' + opt([{ k: 'auto', l: 'Detect from the PDF header' }, { k: 'carrier', l: 'Carrier (adjuster / desk)' }, { k: 'grayco', l: 'GrayCo (ours)' }], A.S.impSide || 'auto') + '</select></label>' +
       '<label class="gcbb-btn pri">⬆ Estimate PDF<input type="file" accept="application/pdf,.pdf" data-a="pdf" hidden></label>' +
-      '<label class="gcbb-btn">⬆ ESX file<input type="file" accept=".esx,application/zip" data-a="esx" hidden></label>' +
+      '<label class="gcbb-btn">⬆ ESX or sketch file<input type="file" accept=".esx,.dxf,.skx,.sfz,.zip,application/zip,*/*" data-a="esx" hidden></label>' +
       '<span style="font-size:13px;color:var(--muted);flex:1;min-width:200px">The PDF always works: lines, rooms, RCV, depreciation, ACV, O&amp;P and tax. An ESX is read here when its parts are readable; if not, we ask for the PDF. Each import is a new version (supplements).</span></div>' +
       '<details style="margin-top:10px"><summary style="cursor:pointer;font-weight:700">No file? Type the summary totals</summary><div class="gcbb-form gcbb-manualest" style="margin-top:8px">' +
       '<label>Label<input class="gcbb-in" name="label" placeholder="e.g. Adjuster estimate"></label><label>RCV<input class="gcbb-in" name="rcv" inputmode="decimal"></label><label>Depreciation<input class="gcbb-in" name="dep" inputmode="decimal"></label><label>Recoverable depreciation<input class="gcbb-in" name="recDep" inputmode="decimal" placeholder="= depreciation"></label><label>O&amp;P<input class="gcbb-in" name="op" inputmode="decimal"></label><label>Tax<input class="gcbb-in" name="tax" inputmode="decimal"></label><label>Deductible<input class="gcbb-in" name="deductible" inputmode="decimal" value="' + (num(c.deductible) ? r2(c.deductible) : '') + '"></label>' +
@@ -192825,7 +192829,7 @@ function xactTab(A, c){
       '<a class="gcbb-btn pri" href="https://www.xactimate.com/" target="_blank" rel="noopener" data-i3="xact">🔗 Open Xactimate</a>' +
       '<label class="gcbb-imp-side">Who wrote it?<select class="gcbb-in" name="impSide"><option value="auto">Detect from the PDF</option><option value="carrier">Carrier (adjuster / desk)</option><option value="grayco">GrayCo (ours)</option></select></label>' +
       '<label class="gcbb-btn">⬆ Xactimate PDF<input type="file" accept="application/pdf,.pdf" data-a="pdf" hidden></label>' +
-      '<label class="gcbb-btn">⬆ ESX file<input type="file" accept=".esx,application/zip" data-a="esx" hidden></label></div>' +
+      '<label class="gcbb-btn">⬆ ESX or sketch file<input type="file" accept=".esx,.dxf,.skx,.sfz,.zip,application/zip,*/*" data-a="esx" hidden></label></div>' +
       '<div style="font-size:12px;color:var(--muted,#666);margin-top:6px">Xactimate desktop: export the estimate as PDF (or ESX) and drop it here. Xactimate Online opens in a new tab. Each import is a new version.</div></div>' +
     (sc ? scopeBuilder(A, c, sc) : '') +
     '<div class="gcbb-panel"><h3>Estimates on this claim</h3>' + list + '</div>' +
@@ -214350,7 +214354,7 @@ function listView(A){
   var leads = insLeads();
   var h = '<div class="ins4 ins4b">' +
     (I().paused && I().paused() ? '<div class="ins4-warnbar">⏸ Data-entry mode is on — nothing goes to adjusters or homeowners until it is turned off.</div>' : '') +
-    '<div class="ins4b-top"><button class="ins4-btn pri ins4b-big" data-a="ins4bnew" data-v="">⚡ + New claim</button><label class="ins4-btn ins4b-big" title="PDF, Excel or ESX, many at once. You can also drop them anywhere on this page.">⬆ Add estimate files<input type="file" multiple accept=".esx,.pdf,.xlsx,.csv,application/pdf,application/zip" data-a="ins4bulk" style="display:none"></label>' +
+    '<div class="ins4b-top"><button class="ins4-btn pri ins4b-big" data-a="ins4bnew" data-v="">⚡ + New claim</button><label class="ins4-btn ins4b-big" title="PDF, Excel or ESX, many at once. You can also drop them anywhere on this page.">⬆ Add estimate files<input type="file" multiple accept=".esx,.pdf,.xlsx,.csv,.dxf,.skx,.sfz,.zip,application/pdf,application/zip,*/*" data-a="ins4bulk" style="display:none"></label>' +
       '<input class="ins4-in ins4b-q" data-a="q" type="search" placeholder="Search customer, PO, claim #, adjuster…  ( / )" value="' + esc(A.S.q) + '" aria-label="Search insurance jobs"></div>' +
     (function(){ var m = 0; try { m = W._gcClaims.inbox.toMatch().length; } catch (e) {} if (!m && W._gcClaimBox) { var u = W._gcClaimBox.count().unread; return '<button class="ins4-btn ins4b-big" data-a="mailmatch" data-ins4b="mail" style="width:100%;justify-content:flex-start;text-align:left;margin:0 0 10px">Claims mail' + (u ? ' (' + u + ' new)' : '') + '</button>'; } /* patch CLAIMBOX */ return m ? '<button class="ins4-btn ins4b-big" data-a="mailmatch" data-ins4b="mail" style="width:100%;justify-content:flex-start;text-align:left;margin:0 0 10px;border-color:#b45309;color:#92400e">📥 ' + m + ' claims e-mail' + (m === 1 ? '' : 's') + ' to look at</button>' : ''; })() +   /* patch CLAIMSMAIL: the list opens first, and it never said that e-mails wait */
     (leads.length ? '<div class="ins4-sec ins4b-leads" data-ins4b="leads"><h3>📥 New insurance leads <span class="ins4-chip warn">' + leads.length + '</span><span style="font-weight:400;font-size:12px;color:#64748b">one tap makes the job and the claim</span></h3>' +
@@ -214745,7 +214749,7 @@ function xactTab(A, c){
   var a = X.a && ests.some(function(e){ return e.id === X.a; }) ? X.a : (ests.length > 1 ? ests[ests.length - 2].id : ''), b = X.b && ests.some(function(e){ return e.id === X.b; }) ? X.b : (ests.length ? ests[ests.length - 1].id : '');
   var unread = arr(c.docs).filter(function(d){ return d && !d.deleted && d.kind === 'estimate' && d.unread; });
   var h = '<div class="ins4"><div class="ins4-sec" data-ins4b="xup"><h3>📐 Xactimate</h3><div class="ins4-row">' +
-    '<label class="ins4-btn pri ins4b-big">⬆ Add an estimate file<input type="file" multiple accept=".esx,.pdf,.xlsx,.csv,application/pdf,application/zip" data-a="ins4bxup" style="display:none"></label>' +
+    '<label class="ins4-btn pri ins4b-big">⬆ Add an estimate file<input type="file" multiple accept=".esx,.pdf,.xlsx,.csv,.dxf,.skx,.sfz,.zip,application/pdf,application/zip,*/*" data-a="ins4bxup" style="display:none"></label>' +
     '<select class="ins4-in" data-x4="side" aria-label="Whose estimate"><option value="">Whose estimate? auto</option><option value="carrier">Carrier’s</option><option value="grayco">Ours (GrayCo)</option></select>' +
     '<span style="font-size:12.5px;color:#475569">Read right here — ESX (zip) and PDF. The original file always stays on the claim.</span></div>' +
     (unread.length ? '<div style="margin-top:6px">' + unread.map(function(d){ return '<div class="ins4-chip warn">📎 ' + esc(d.name) + ' — ' + esc(d.note || 'stored, couldn’t read the details') + '</div>'; }).join(' ') + '</div>' : '') + '</div>';
@@ -266402,7 +266406,7 @@ function saveDoc(c, meta, name, type, size){
     later(function(){ try { if (W._supaUpsertNow && Array.isArray(crm().leads)) W._supaUpsertNow('leads', crm().leads); } catch (e) {} }, 700);
   }
 }
-var UP_RE = /\.(pdf|png|jpe?g|heic|heif|webp|tiff?|dwg|dxf|zip|docx?|xlsx?)$/i;
+var UP_RE = /\.(pdf|png|jpe?g|heic|heif|webp|tiff?|dwg|dxf|esx|skx|sfz|zip|docx?|xlsx?)$/i;
 function upload(list){
   var c = UI.c, files = Array.prototype.slice.call(list || []); if (!files.length) return Promise.resolve(0);
   if (W.GCPlanSplit && !list.__split) return W.GCPlanSplit.expand(files, upMsg).then(function(fs){ fs.__split = true; return upload(fs); }, function(){ list.__split = true; return upload(list); });   /* patch PLANSPLIT: big plans → loadable parts first */
@@ -266465,7 +266469,7 @@ function draw(pj, jl){
     + '<label class="f" for="gcbp-specs">Specs / notes for bidders</label><textarea id="gcbp-specs" rows="3" maxlength="20000" placeholder="e.g. Colors: body SW 7036, trim SW 7006. Work hours 8–5, occupied home.">' + esc(specs) + '</textarea>'
     + '<label class="f">Plans / files to share</label><div data-bp-fbox>' + filesBox() + '</div>'   /* patch BIDSITE3 J */
     + '<div class="upz" data-bp-drop style="border:2px dashed #d6d1e6;border-radius:10px;padding:10px;margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button type="button" class="b" data-bp="upload">＋ Upload plans / files</button><button type="button" class="b" data-bp="addlink">＋ Add link</button>'
-    + '<input type="file" data-bp-upfile multiple accept=".pdf,.png,.jpg,.jpeg,.heic,.heif,.webp,.tif,.tiff,.dwg,.dxf,.zip,.doc,.docx,.xls,.xlsx,application/pdf,image/*" style="display:none">'
+    + '<input type="file" data-bp-upfile multiple accept=".pdf,.png,.jpg,.jpeg,.heic,.heif,.webp,.tif,.tiff,.dwg,.dxf,.esx,.skx,.sfz,.zip,.doc,.docx,.xls,.xlsx,application/pdf,image/*" style="display:none">'
     + '<span class="mut" data-bp-upmsg>or drop files here — PDF, pictures (phone camera too), DWG, ZIP. They are saved on the ' + (p ? 'job' : 'lead') + '\'s documents and shared to the bid portal (plans / specs / addenda / scopes visible to subs; an invitation / bid form stays hidden).</span></div>'
     + '<label class="f" for="gcbp-link">Plan room / Drive link (optional)</label><input type="text" id="gcbp-link" placeholder="https://drive.google.com/…">'
     + '<div class="err" data-bp-err></div>'
@@ -297788,7 +297792,7 @@ function draw(){
     + (lk ? '<div class="pick" data-nb-linked="' + esc(lk.kind + ':' + lk.id) + '"><span>' + esc(labelOf(lk)) + '</span><button type="button" class="b" data-nb-a="unlink">✕ Unlink</button></div>'
       + (ex ? '<div class="warn" data-nb-existing="' + esc(ex.id) + '">This ' + (lk.kind === 'pid' ? 'job' : 'lead') + ' is already on the bid portal' + (ex.deleted ? ' (🗄 archived)' : '') + ': <b>' + esc(ex.title || 'Bid job') + '</b>. It is not changed from here — <button type="button" class="b" data-nb-a="manage" data-job="' + esc(ex.id) + '">📂 Manage it</button> or unlink to make a separate job.</div>' : '')
       : '<input type="search" data-nb="q" placeholder="Search leads and jobs — name, PO, address" aria-label="Search CRM leads and jobs" value="' + esc(F.q) + '"><div class="hits" data-nb-hits style="display:none"></div>')
-    + '<label class="f">Plans</label><div class="row"><button type="button" class="b" data-nb-a="upload">＋ Upload plans / files</button><input type="file" data-nb-file multiple accept=".pdf,.png,.jpg,.jpeg,.heic,.heif,.webp,.tif,.tiff,.dwg,.dxf,.zip,.doc,.docx,.xls,.xlsx,application/pdf,image/*" style="display:none"><span class="mut" data-nb-upmsg></span></div>'
+    + '<label class="f">Plans</label><div class="row"><button type="button" class="b" data-nb-a="upload">＋ Upload plans / files</button><input type="file" data-nb-file multiple accept=".pdf,.png,.jpg,.jpeg,.heic,.heif,.webp,.tif,.tiff,.dwg,.dxf,.esx,.skx,.sfz,.zip,.doc,.docx,.xls,.xlsx,application/pdf,image/*" style="display:none"><span class="mut" data-nb-upmsg></span></div>'
     + '<div class="row" style="margin-top:6px"><input type="url" data-nb="link" placeholder="or a Drive / Dropbox link — https://…" aria-label="Plans link (Drive / Dropbox)"><button type="button" class="b" data-nb-a="addlink">＋ Add link</button></div>'
     + '<ul class="fl" data-nb-files>' + F.files.map(function(f, i){ return '<li>📄 ' + esc(f.name) + ' <button type="button" class="b" data-nb-a="rmfile" data-i="' + i + '" aria-label="Remove">✕</button></li>'; }).join('')
       + F.links.map(function(x, i){ return '<li>🔗 ' + esc(x.label) + ' <span class="mut">' + esc(x.url) + '</span> <button type="button" class="b" data-nb-a="rmlink" data-i="' + i + '" aria-label="Remove">✕</button></li>'; }).join('') + '</ul>'
@@ -297828,7 +297832,7 @@ function pickLink(k){
   draw(); putVals(v);
   existingFor(k).then(function(j){ if (F.link !== k) return; F.existing = j; if (j) redraw(); });
 }
-var UP_RE = /\.(pdf|png|jpe?g|heic|heif|webp|tiff?|dwg|dxf|zip|docx?|xlsx?)$/i;
+var UP_RE = /\.(pdf|png|jpe?g|heic|heif|webp|tiff?|dwg|dxf|esx|skx|sfz|zip|docx?|xlsx?)$/i;
 function upMsg(t){ var b = box(), x = b && b.querySelector('[data-nb-upmsg]'); if (x) x.textContent = t; }
 function upload(list){
   var files = Array.prototype.slice.call(list || []); if (!files.length) return Promise.resolve(0);
@@ -340313,7 +340317,7 @@ function G(){ return W._gcClaims && W._gcClaims.settings ? W._gcClaims : null; }
 
 var DEFAULTS = { xactimate: 'https://www.xactimate.com', mica: 'https://www.xactware.com' };
 var PROG = {
-  xact: { k: 'xactimate', name: 'Xactimate', accept: '.pdf,.esx,application/pdf' },
+  xact: { k: 'xactimate', name: 'Xactimate', accept: '.pdf,.esx,.dxf,.skx,.sfz,.zip,application/pdf,*/*' },
   mica: { k: 'mica', name: 'MICA', accept: '.pdf,.esx,application/pdf' }
 };
 var DRY_RX = /dry(ing)?[\s_-]*(log|report|out)|moisture|psychrometric|atmospheric|readings?\b|monitoring/i;

@@ -20,7 +20,7 @@ function me(){ var e = ''; try { e = low(W.__GC_AUTH__ && W.__GC_AUTH__.email())
 function admin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
 function when(v){ var d = new Date(v), n = new Date(); if (isNaN(d)) return ''; var t = d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); return d.toDateString() === n.toDateString() ? t : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ', ' + t; }
 function titleOf(c){ try { return G().ext.claimTitle(c); } catch (e) { return s(c && c.insured) || 'Claim'; } }
-var EST = /^(xactimate|esx)$/;
+var EST = /^(xactimate|esx)$/, SKE = /^(xactimate|esx|sketch)$/;
 
 /* ══ THE LISTS ═══════════════════════════════════════════════════════════════════════════════════ */
 function visibleIds(){ var o = {}; arr(G().visible()).forEach(function(c){ o[c.id] = c; }); return o; }
@@ -157,7 +157,7 @@ function wire(){
   X.cbxlead = function(A, v){ if (A.opts && A.opts.onClose) A.opts.onClose(); W._gcOpenLead(v); };
   X.cbxback = function(A, v){ var x = leadOf(v); if (!x) return; A.busy('Telling the admins…'); return mark(v, 'back').then(function(){ A.busy(''); x.lead.back = { at: new Date().toISOString() }; if (A.toast) A.toast('The admins know. It stays in your list until one of them moves it.'); A.render(true); }, function(e){ A.busy(''); if (A.fail) A.fail(e); }); };
   X.cbxmake = function(A, v){
-    var x = arr(G().inbox.list()).filter(function(y){ return y.id === v; })[0]; if (!x) return; var fs = arr(x.files).map(function(f, i){ return { f: f, i: i }; }).filter(function(y){ return y.f.ref && EST.test(y.f.kind); }); if (!fs.length) return; A.busy('Opening ' + fs[0].f.name + '…');
+    var x = arr(G().inbox.list()).filter(function(y){ return y.id === v; })[0]; if (!x) return; var fs = arr(x.files).map(function(f, i){ return { f: f, i: i }; }).filter(function(y){ return y.f.ref && SKE.test(y.f.kind); }); if (!fs.length) return; A.busy('Opening ' + fs[0].f.name + '…');
     return Promise.all(fs.map(function(y){ return W._gcXactIn.bytes(y.f.ref).then(function(b){ return new File([b], y.f.name, { type: y.f.type || b.type }); }); })).then(function(l){ A.busy(''); return W._gcXactIn.take(l, { A: A, ask: !!(x.sender && x.sender.label), ids: fs.map(function(y){ return 'EST-' + v + '-' + y.i; }), after: function(claimId){ return G().inbox.match(v, claimId); } }); }, function(){ A.busy(''); A.fail(new Error('The file could not be opened just now. Try again in a minute.')); });
   };
   X.cbxlost = function(A){ LOST = { st: 'busy', rows: [], done: {} }; A.render(true); return call({}).then(function(j){ LOST = { st: 'ok', rows: arr(j.rows), checked: j.checked, since: j.since, done: {} }; }, function(e){ LOST.st = 'err'; LOST.err = s(e && e.message); }).then(function(){ A.render(true); }); };

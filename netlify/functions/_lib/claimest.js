@@ -14,21 +14,22 @@
 const RD = require('../../../xactread-core.js'), CMP = require('../../../xactcmp-core.js');
 const s = v => v == null ? '' : String(v).trim(), low = v => s(v).toLowerCase(), arr = v => Array.isArray(v) ? v : [], num = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
 const cn = v => low(v).replace(/[^a-z0-9]/g, '').replace(/^0+/, ''), money = v => (v < 0 ? '-$' : '$') + Math.abs(v).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
-const EST = /\.(pdf|xlsx|csv|esx)$/i, SEEN = new Map();   /* file ref → R, for the few seconds between reading and filing */
+const SKI = require('./sketchin.js');   /* patch XACTSKETCH: a sketch file (DXF, a PDF with only the floor plan, a locked ESX) goes on claim.sketches */
+const EST = /\.(pdf|xlsx|csv|esx|dxf|skx|sfz)$/i, SEEN = new Map();   /* file ref → R, for the few seconds between reading and filing */
 const within = (p, ms) => { let t; return Promise.race([p, new Promise(r => { t = setTimeout(() => r({ ok: false, kind: 'unreadable', message: 'Reading took too long.' }), ms); })]).finally(() => clearTimeout(t)); };
-async function readOne(buf, name){ try { return await within(RD.read(buf, { name }), 45000); } catch (e) { return { ok: false, kind: 'unreadable', message: 'This file could not be read.' }; } }
+async function readOne(buf, name){ if (/\.(dxf|skx|sfz)$/i.test(name)) { const k = await RD.sketch(buf, { name }).catch(() => ({ type: name.split('.').pop().toLowerCase(), open: false, say: 'This file could not be read.' })); return { ok: false, kind: 'sketch', message: k.say, header: { claimNumber: k.claimNumber, lossAddress: k.lossAddress }, sk: k }; } try { return await within(RD.read(buf, { name }), 45000); } catch (e) { return { ok: false, kind: 'unreadable', message: 'This file could not be read.' }; } }
 
 /* files: [{ name, type, buf }] → [{ kind, … } | null] in the same order */
 async function look(files){
   const out = []; for (const f of arr(files)) {
     if (!f || !f.buf || !EST.test(s(f.name)) && f.type !== 'application/pdf') { out.push(null); continue; }
-    const R = await readOne(f.buf, s(f.name)), H = R.header || {}; out.push({ ok: !!R.ok, kind: s(R.kind), R, claimNumber: s(H.claimNumber), insured: s(H.insured), address: s(H.lossAddress) });
+    const R = await readOne(f.buf, s(f.name)), H = R.header || {}; const sk = R.sk || RD.sketchOf(R); if (sk && R.kind !== 'sketch' && sk.type !== 'esx') R.kind = 'sketch'; out.push({ ok: !!R.ok, kind: s(R.kind), sk, R, claimNumber: s(H.claimNumber), insured: s(H.insured), address: s(H.lossAddress) });
   } return out;
 }
 /* the printed facts of the first estimate fill what the e-mail itself does not say */
 function facts(looks){ const l = arr(looks).find(x => x && x.ok); if (!l) return {}; const H = l.R.header || {}, o = {}, set = (k, v) => { if (s(v)) o[k] = s(v); }; set('claim_number', H.claimNumber); set('policy_number', H.policyNumber); set('carrier', H.carrier); set('insured_name', H.insured); set('insured_phone', H.insuredPhone); set('insured_email', H.insuredEmail); set('loss_address', H.lossAddress); set('loss_type', H.typeOfLoss); set('date_of_loss', H.dateOfLoss); return o; }
 /* words for the claim matcher: what the estimate prints about whose it is */
-const words = looks => arr(looks).filter(x => x && x.ok).map(x => [x.claimNumber && 'Claim ' + x.claimNumber, x.insured, x.address].filter(Boolean).join('\n')).join('\n');
+const words = looks => arr(looks).filter(x => x && (x.ok || x.sk)).map(x => [x.claimNumber && 'Claim ' + x.claimNumber, x.insured, x.address].filter(Boolean).join('\n')).join('\n');
 function keep(ref, l){ if (!ref || !l || !l.R) return; SEEN.set(ref, l.R); if (SEEN.size > 12) SEEN.delete(SEEN.keys().next().value); }
 
 const live = c => arr(c && c.estimates).filter(e => e && e.deleted !== true).sort((a, b) => num(a.version) - num(b.version) || (s(a.importedAt) < s(b.importedAt) ? -1 : 1));
@@ -60,10 +61,12 @@ function notBy(c, item){
   return !on.length || on.indexOf(from) >= 0 || (d && !FREE.test(d) && on.some(x => x.split('@')[1] === d)) ? '' : 'Sent by ' + (from || 'someone') + ', who is not the adjuster on this claim.';
 }
 /* pure: one read file on the claims list → { did: 'version' | 'wait' | 'there' | '' } */
-function add(claims, item, f, i, R, known){
-  const id = 'EST-' + item.id + '-' + i, no = R.ok ? cn((R.header || {}).claimNumber) : '', cid = s(item.match && item.match.claimId);
+const no2k = (k, c) => cn(k.claimNumber) && cn(c.claimNumber) && cn(k.claimNumber) !== cn(c.claimNumber);
+function add(claims, item, f, i, R, known, mate){
+  const id = 'EST-' + item.id + '-' + i, no = R.ok || R.kind === 'sketch' ? cn((R.header || {}).claimNumber) : '', cid = s(item.match && item.match.claimId);
   if (arr(claims).some(c => arr(c && c.estimates).concat(arr(c && c.estIn)).some(e => e && e.id === id))) return { did: 'there' };
   const c = arr(claims).find(x => x && s(x.id) === cid && x.deleted !== true); if (!c) return { did: '' };
+  const sk = R.sk || RD.sketchOf(R); if (sk && !(no2k(sk, c))) return SKI.put(c, SKI.entry({ id: 'SK-' + item.id + '-' + i, sk, c, ref: f.ref, name: f.name, size: f.size, by: '✉ ' + s(item.from && item.from.email), via: s(f.zip) ? 'zip' : 'mail', proof: 'mail', estId: mate || '' }), sk.type === 'esx') ? { did: 'sketch', claimId: c.id } : { did: 'there', claimId: c.id };
   const at = new Date().toISOString(), from = s(item.from && (item.from.name || item.from.email)), ours = /@([a-z0-9-]+\.)*grayco-cs\.com$/.test(low(item.from && item.from.email)), other = no && s(c.claimNumber) && cn(c.claimNumber) !== no;
   let side = R.ok ? RD.sideFrom(R.header, c.carrier) : ''; side = side === 'grayco' && !ours ? '' : side || (ours ? '' : 'carrier');   /* our own estimate sent back by an adjuster: a person says whose it is */
   const no2 = notBy(c, item); if (no2 && item.sender) side = '';
@@ -73,16 +76,16 @@ function add(claims, item, f, i, R, known){
     est.sideFrom = 'e-mail'; est.inbound = item.id; est.server = true;   /* server: the page still does its own part once (step, papers to approve) */
     c.estimates = arr(c.estimates).concat([est]); fill(c, est); if (side === 'carrier') compare(c, est, at); return { did: 'version', claimId: c.id, side };
   }
-  const H = R.header || {}, why = !R.ok ? s(R.message) : no2 ? no2 : other ? 'It carries claim number ' + s(H.claimNumber) + ', this claim is ' + s(c.claimNumber) + '.' : !R.verified ? 'Some totals in it do not agree.' : !side ? 'Whose estimate is it?' : 'The first file in this report style.';
-  const q = { id, at, updatedAt: at, name: s(f.name), ref: s(f.ref), type: s(f.type), from, mailId: item.id, side, status: 'wait', why }; if (R.kind === 'scan') q.scan = true; if (other) q.other = true;
+  const H = R.header || {}, why = !R.ok && !(sk && other) ? s(R.message) : no2 ? no2 : other ? 'It carries claim number ' + s(H.claimNumber) + ', this claim is ' + s(c.claimNumber) + '.' : !R.verified ? 'Some totals in it do not agree.' : !side ? 'Whose estimate is it?' : 'The first file in this report style.';
+  const q = { id, at, updatedAt: at, name: s(f.name), ref: s(f.ref), type: s(f.type), from, mailId: item.id, side, status: 'wait', why }; if (R.kind === 'scan') q.scan = true; if (sk) q.sketch = true; if (other) q.other = true;
   c.estIn = arr(c.estIn).concat([q]); return { did: 'wait', claimId: c.id, side };
 }
 /* D = { change(fn), settings(), bytes(ref) } */
 async function file(item, D){
-  const L = arr(item && item.files).map((f, i) => ({ f, i })).filter(x => x.f && s(x.f.ref) && /^(xactimate|esx)$/.test(x.f.kind)); if (!L.length || !item.match || !s(item.match.claimId)) return { ok: true, n: 0 };
+  const L = arr(item && item.files).map((f, i) => ({ f, i })).filter(x => x.f && s(x.f.ref) && /^(xactimate|esx|sketch)$/.test(x.f.kind)); if (!L.length || !item.match || !s(item.match.claimId)) return { ok: true, n: 0 };
   let known = {}; try { known = (await D.settings() || {}).xactLayouts || {}; } catch (e) { return { ok: false, why: 'settings' }; }
   for (const x of L) { x.R = SEEN.get(s(x.f.ref)); if (!x.R) { const b = await D.bytes(s(x.f.ref)); if (!b) return { ok: false, why: 'the file is not in the storage yet' }; x.R = await readOne(b, s(x.f.name)); } }
-  let did = []; const w = await D.change(v => { if (!Array.isArray(v)) throw new Error('claims unreadable'); did = L.map(x => add(v, item, x.f, x.i, x.R, known)); return did.some(d => d.did === 'version' || d.did === 'wait') ? v : undefined; });
+  let did = []; const w = await D.change(v => { if (!Array.isArray(v)) throw new Error('claims unreadable'); const m = L.find(x => x.R.ok); did = L.map(x => add(v, item, x.f, x.i, x.R, known, m ? 'EST-' + item.id + '-' + m.i : '')); return did.some(d => d.did === 'version' || d.did === 'wait' || d.did === 'sketch') ? v : undefined; });
   return w.ok ? { ok: true, did } : { ok: false, why: w.why };
 }
 module.exports = { notBy, look, facts, words, keep, file, add, EST };

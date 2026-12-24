@@ -40,7 +40,7 @@ function G(){ return W._gcClaims && W._gcClaims.settings ? W._gcClaims : null; }
 
 var DEFAULTS = { xactimate: 'https://www.xactimate.com', mica: 'https://www.xactware.com' };
 var PROG = {
-  xact: { k: 'xactimate', name: 'Xactimate', accept: '.pdf,.esx,application/pdf' },
+  xact: { k: 'xactimate', name: 'Xactimate', accept: '.pdf,.esx,.dxf,.skx,.sfz,.zip,application/pdf,*/*' },
   mica: { k: 'mica', name: 'MICA', accept: '.pdf,.esx,application/pdf' }
 };
 var DRY_RX = /dry(ing)?[\s_-]*(log|report|out)|moisture|psychrometric|atmospheric|readings?\b|monitoring/i;

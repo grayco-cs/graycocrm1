@@ -8,6 +8,28 @@
 
 An estimate comes out of Xactimate Online this way: Projects, Export: "Save project" (.esx) or "Export to Excel". PDF: Documents, Reports, "Export PDF File".
 
+## Sketch files (floor plans)
+
+Put the file on the claim, in the job's or the lead's Files, or mail it to claims@ (also in a ZIP). It goes on its claim by itself.
+
+| File | Read here? | Proof |
+|---|---|---|
+| Estimate PDF printed with the sketch pages | Yes | seven public real estimates |
+| PDF with only the sketch pages | Yes | the sketch pages of four of them |
+| DXF | Walls: yes, as a normal (ASCII) DXF | our own made-up files; none from Xactimate seen yet |
+| ESX | Kept. Opened only if its inside is open text | two made-up files; no real one seen yet |
+| SKX, SFZ | Kept, never opened | SKX is Xactimate's sketch template; nothing found about SFZ |
+
+A locked file is never forced open. The claim then says: "This file is locked by Xactimate. Export the sketch as DXF, or print the estimate with the sketch pages."
+
+Where it is in Xactimate:
+- Always works: Documents, Reports, "Export PDF File", with the sketch pages.
+- Desktop: Estimate, Sketch, Options, Export. The help says "one of multiple formats" without naming them: look if DXF is in the list.
+- Online: Projects, Export icon, "Save project" (.esx) or Excel. No export of the sketch alone is described.
+
+Still to find out with one made-up test project in our own Xactimate: which formats the Sketch export offers, and whether the ESX opens.
+Sources: xactware.helpdocs.io articles kWHFcRnSRw (Sketch quick reference), d5d7lgrpj1 (file types to import), 7ny3zjw2wu and 8izugze23w (export); filext.com/file-extension/ESX.
+
 ## What does not exist yet
 There is no open connection to Xactimate that anybody can simply switch on. We found no public one. Estimates and statuses only come "by themselves" through XactAnalysis, and that needs an agreement with Verisk. The place for it is ready in the CRM and switched off. Nothing in the CRM says it is connected.
 

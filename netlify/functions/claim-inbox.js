@@ -121,7 +121,7 @@ function viaSender(raw, H, replyTo){
   }
   return null;
 }
-function typeOf(a){ let t = low(a.content_type || a.contentType || a.type).split(';')[0]; const ext = low(s(a.filename || a.name).split('.').pop()); if (ext === 'esx') return 'application/zip'; if ((!t || /octet-stream/.test(t)) && EXT_TYPES[ext]) t = EXT_TYPES[ext]; if (t === 'image/jpg') t = 'image/jpeg'; return t; }
+function typeOf(a){ let t = low(a.content_type || a.contentType || a.type).split(';')[0]; const ext = low(s(a.filename || a.name).split('.').pop()); if (ext === 'esx') return 'application/zip'; if (/^(dxf|skx|sfz)$/.test(ext)) return 'application/octet-stream';   /* patch XACTSKETCH */ if ((!t || /octet-stream/.test(t)) && EXT_TYPES[ext]) t = EXT_TYPES[ext]; if (t === 'image/jpg') t = 'image/jpeg'; return t; }
 async function readMail(data){
   const id = s(data.email_id || data.emailId || data.id);
   let full = id ? await resendGet('/emails/receiving/' + encodeURIComponent(id)) : null; if (full && full.data && !full.subject) full = full.data;
@@ -132,7 +132,7 @@ async function readMail(data){
   for (const a of atts) {
     if (!a || typeof a !== 'object') continue;
     const name = s(a.filename || a.name) || 'attachment', type = typeOf(a);
-    if (!OK_TYPES[type] || (type === 'application/octet-stream' && !/\.esx$/i.test(name))) { skipped.push({ name, why: 'file type not kept' }); continue; }
+    if (!OK_TYPES[type] || (type === 'application/octet-stream' && !/\.(esx|dxf|skx|sfz)$/i.test(name))) { skipped.push({ name, why: 'file type not kept' }); continue; }
     if (files.length >= MAX_FILES) { skipped.push({ name, why: 'too many files' }); continue; }
     let buf = null;
     if (a.content) { try { buf = Buffer.from(String(a.content), 'base64'); } catch (e) {} }
@@ -141,12 +141,14 @@ async function readMail(data){
     if (!buf || !buf.length || buf.length > MAX_BYTES) { skipped.push({ name, why: 'could not be downloaded or over 15 MB' }); continue; }
     if (type === 'application/pdf' && buf.slice(0, 5).toString('latin1') !== '%PDF-') { skipped.push({ name, why: 'not a real PDF' }); continue; }
     files.push({ name, type, size: buf.length, buf });
+    /* patch XACTSKETCH: a ZIP with several files: the ZIP is kept, and every estimate and sketch in it is a file of its own */
+    if (/\.zip$/i.test(name)) { const z = await require('../../xactread-core.js').unpack(buf, { name }).catch(() => null); (z ? z.files : []).forEach(q => { const b = Buffer.from(q.d.buffer, q.d.byteOffset, q.d.byteLength), t = typeOf({ filename: q.name }); if (b.length && b.length <= MAX_BYTES && OK_TYPES[t]) files.push({ name: q.name, type: t, size: b.length, buf: b, zip: name }); }); }
   }
   const H0 = headerMap(m.headers), via = viaSender(m.from, H0, m.reply_to || m.replyTo);
   return { id, unread: !!(id && env('RESEND_API_KEY') && !full) || missing > 0 || lost, messageId: s(m.message_id || H0['message-id']), via: via ? via.by : '', from: via ? { name: via.name, email: via.email } : addr(m.from), to: list(m.to), cc: list(m.cc), subject: s(m.subject), text: (s(m.text) || htmlToText(m.html)).slice(0, 20000), date: s(m.created_at), files, skipped, headers: H0 };
 }
 async function storeFile(buf, type, name){
-  const ext = /\.esx$/i.test(name) ? 'esx' : (OK_TYPES[type] || 'bin'), hash = sha256(buf), path = hash + '.' + ext, ref = 'sb:crm-files/' + path;
+  const ext = low((/\.(esx|dxf|skx|sfz|zip)$/i.exec(name) || [])[1]) || (OK_TYPES[type] || 'bin'), hash = sha256(buf), path = hash + '.' + ext, ref = 'sb:crm-files/' + path;
   try { const r = await fetch(sbUrl() + '/storage/v1/object/crm-files/' + path, { method: 'POST', headers: { apikey: sbKey(), Authorization: 'Bearer ' + sbKey(), 'Content-Type': ext === 'esx' ? 'application/zip' : type, 'x-upsert': 'false' }, body: buf }); if (r.ok || r.status === 409) return ref; const t = await r.text().catch(() => ''); return r.status === 400 && /exist|duplicate/i.test(t) ? ref : ''; } catch (e) { return ''; }
 }
 async function fileBytes(ref){ const m = /^sb:crm-files\/([0-9a-f]{64}\.[a-z0-9]{2,5})$/.exec(s(ref)); if (!m) return null; try { const r = await fetch(sbUrl() + '/storage/v1/object/crm-files/' + m[1], { headers: { apikey: sbKey(), Authorization: 'Bearer ' + sbKey() } }); return r.ok ? Buffer.from(await r.arrayBuffer()) : null; } catch (e) { return null; } }   /* patch XACTIN */
@@ -222,7 +224,7 @@ async function readFacts(mail){
 async function staffRows(){ try { const r = await fetch(sbUrl() + '/rest/v1/gc_staff?select=email,name,role,profile,active', { headers: { apikey: sbKey(), Authorization: 'Bearer ' + sbKey() } }); return r.ok ? await r.json() : []; } catch (e) { return []; } }   /* patch CLAIMLEAD */
 /* what each file is: the AI's word, else the file name / type */
 function classify(f, i, facts){
-  if (/\.esx$/i.test(f.name)) return 'esx';
+  if (/\.esx$/i.test(f.name)) return 'esx'; if ((f.look && f.look.kind === 'sketch') || /\.(dxf|skx|sfz)$/i.test(f.name)) return 'sketch'; if (/\.zip$/i.test(f.name)) return 'letter';
   if (f.look && f.look.ok) return 'xactimate'; if (f.look && /^(photos|drying|other)$/.test(f.look.kind)) return 'letter';   /* patch XACTIN: by what is in it, not by its name */
   const a = ((facts && facts.attachments) || []).find(x => x && x.index === i);
   if (/^image\//.test(f.type)) return 'photo';
@@ -299,7 +301,7 @@ async function fromMail(mail, o){
     if (show && show !== 'ask') { files.push({ name: f.name, type: f.type, size: f.size, ref: '', held: true }); continue; }
     let ref = ''; for (let i = 0; i < 4 && !ref; i++) { ref = await storeFile(f.buf, f.type, f.name); if (!ref) await CM.D.wait(300 * (i + 1)); }
     if (!ref) return { status: 503, body: { ok: false, error: 'a file could not be stored yet — send it again' } };   /* (the same picture in another e-mail is the same stored file: linked, never a reason to drop an e-mail) */
-    files.push({ name: f.name, type: f.type, size: f.size, ref });
+    files.push(Object.assign({ name: f.name, type: f.type, size: f.size, ref }, f.zip ? { zip: f.zip } : {}));
   }
   const CE = require('./_lib/claimest.js'), looks = !show || show === 'ask' ? await CE.look(mail.files) : []; looks.forEach((l, i) => { if (l) { mail.files[i].look = l; CE.keep(files[i].ref, l); } });   /* patch XACTIN: estimates are read here, without a key */
   const ai = show ? { ok: false, why: 'not opened' } : await readFacts(mail);

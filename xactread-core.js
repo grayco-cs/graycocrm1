@@ -470,7 +470,9 @@ function fromPages(pages, meta){
     var N = l.notes || []; while (N.length && l.got && !l.own && Math.abs(N[0].x - l.dx) < 14 && Math.abs(N[0].z - l.z) < 0.4 && l.dr - l.dx > (l.qx - l.dx) * 0.45 && l.dr + (N[0].w[0].r - N[0].w[0].x) + l.z * 0.2 > wide && !/\d\.\d\d$/.test(N[0].t)) { var q = N.shift(); l.desc = s(l.desc + ' ' + q.t); l.dr = q.r; }
     l.notes = N.map(function(r){ return r.t; });
   });
-  return finish(R, { lineTot: lineTot, printed: printed, blank: blank, all: all });
+  finish(R, { lineTot: lineTot, printed: printed, blank: blank, all: all });
+  if (!R.ok && R.kind === 'other') { var sk = raw.map(isPlan).reduce(function(l, y, i){ return y ? l.concat(i + 1) : l; }, []); if (sk.length) { R.kind = 'sketch'; R.sketchPages = sk; R.message = 'Only the floor plan is in this PDF, no line items.'; } }
+  return R;
 }
 
 /* ══ 6. IT MUST PROVE ITSELF ════════════════════════════════════════════════════════════════════ */
@@ -644,7 +646,7 @@ function fromEsx(b, meta){
       })(xmlTree(t));
       if (!best || L.length > best.L.length || (!best.L.length && RM.length > best.RM.length)) best = { L: L, RM: RM, T: T, name: p.name };
     });
-    if (!best || (!best.L.length && !best.RM.length)) { R.kind = locked || !xml ? 'locked' : 'unreadable'; R.message = 'This ESX keeps its line items in a part Xactimate does not open to other programs' + (locked ? ' (it is encrypted)' : '') + '. In Xactimate use Documents → Reports → Export PDF File and add that PDF instead.'; return R; }
+    if (!best || (!best.L.length && !best.RM.length)) { R.kind = locked || !xml ? 'locked' : 'unreadable'; R.message = 'This ESX keeps its line items in a part Xactimate does not open to other programs' + (locked ? ' (it is encrypted)' : '') + '. In Xactimate use Documents → Reports → Export PDF File, with the sketch pages, and add that PDF instead.'; return R; }
     R.header = hdr; R.lines = best.L; R.rooms = best.RM; if (Object.keys(best.T).length) R.coverages = [{ name: 'Estimate', page: 0, t: best.T, other: [] }];
     finish(R, { all: '', keepRooms: true }); R.part = best.name; if (locked) R.warnings.push(locked + ' part' + (locked > 1 ? 's' : '') + ' of the ESX could not be opened; check the total against the PDF.'); return R;
   });
@@ -652,6 +654,59 @@ function fromEsx(b, meta){
 
 /* ══ 9. ONE DOOR ════════════════════════════════════════════════════════════════════════════════ */
 function bad(kind, msg, meta, source){ var R = blankR(source || '', meta, 0); R.kind = kind; R.message = msg; return R; }
+/* ══ SKETCH FILES ═══════════════════════════════════════════════════════════════════════════════════
+   What a sketch file from Xactimate is, and whether its walls can be read (docs/XACTIMATE-CONNECT.md says what was proven):
+     .dxf   lines and words in plain text: open              .pdf with only the floor plan pages: open
+     .esx   the whole project; its inside is Xactimate's own: kept, not opened by force       .skx .sfz   only Xactimate opens them: kept
+   sketch(bytes, { name }) → null (not a sketch) | { type, open, say (one line for the person when it is not open), claimNumber, lossAddress, pages }
+   unpack(bytes, { name }) → null (not a plain ZIP) | { files: [{ name, d }], left: [names that stay in the ZIP] } */
+var LOCKED_SK = 'This file is locked by Xactimate. Export the sketch as DXF, or print the estimate with the sketch pages.', SK_EXT = /\.(dxf|skx|sfz|esx)$/i, IN_ZIP = /\.(pdf|xlsx|csv|esx|dxf|skx|sfz)$/i;
+/* a page that is a drawing: wall lengths, no table, hardly any money (the same rule as the plan builder's reader) */
+function isPlan(rows){
+  var all = rows.map(function(r){ return r.t; }).join('\n'), len = 0, mon = 0; if (!/\bPage:\s*\d+/.test(all) || /SF (Walls|Ceiling|Floor)|Opens into|LF (Floor|Ceil)|^(DESCRIPTION|QTY|QUANTITY)\b|\bft2\b/mi.test(all)) return false;   /* Xactimate prints "Page: 58" on every page: a plan sheet of somebody else is not a sketch */
+  rows.forEach(function(r){ r.w.forEach(function(w, i){ if (/^\d+'(\d+(\/\d+)?")?$/.test(w.t) || (/^\d+(\/\d+)?"$/.test(w.t) && !(i && /^\d+'$/.test(r.w[i - 1].t)))) len++; else if (/\d\.\d\d$/.test(w.t)) mon++; }); }); return len >= 5 && mon < 4;
+}
+function dxfOf(b){
+  var no = function(say){ return { type: 'dxf', open: false, say: say }; }; if (/^AutoCAD Binary DXF/.test(latin(b.subarray(0, 22)))) return no('This DXF is saved in the binary form, which cannot be read here. Export it again as a normal (ASCII) DXF.');
+  var L = decode(b).split(/\r\n|\r|\n/), sec = '', ent = '', lines = 0, T = [], i = 0, got = false; while (i < L.length && !s(L[i])) i++;
+  for (; i + 1 < L.length; i += 2) {
+    var c = s(L[i]), v = L[i + 1]; if (!/^-?\d+$/.test(c)) return no('This DXF is damaged. Export it from Xactimate again.');
+    if (c === '0') { ent = s(v).toUpperCase(); if (ent === 'SECTION') { got = true; sec = '?'; } else if (ent === 'ENDSEC') sec = ''; else if ((sec === 'ENTITIES' || sec === 'BLOCKS') && /^(LINE|LWPOLYLINE|POLYLINE)$/.test(ent)) lines++; }
+    else if (c === '2' && sec === '?') sec = s(v).toUpperCase();
+    else if ((c === '1' || c === '3') && /^(TEXT|MTEXT|ATTRIB)$/.test(ent) && T.length < 5000) T.push(s(v.replace(/\\P/g, ' ').replace(/\\[A-Za-z][^;\\{}]*;/g, '').replace(/[{}]/g, '')));
+  }
+  if (!got) return no('This DXF is damaged. Export it from Xactimate again.'); if (!lines) return no('There are no walls in this DXF. Export the sketch from Xactimate again, or print the estimate with the sketch pages.');
+  return Object.assign({ type: 'dxf', open: true, say: '' }, whose(T));
+}
+/* the claim number and the address, when the drawing prints them */
+function whose(T){
+  var o = { claimNumber: '', lossAddress: '' }; T.forEach(function(t, i){
+    var m = /\bclaim\s*(?:number|num|no\.?|#)?\s*[:#]\s*#?\s*([A-Z0-9][A-Z0-9-]{3,})/i.exec(t); if (m && /\d/.test(m[1]) && !o.claimNumber) o.claimNumber = m[1];
+    m = /\b(?:property|loss address|address|location)\s*:\s*(\d+\w?\s+.{3,})$/i.exec(t) || /^(\d+\w?\s+[A-Za-z].*\b[A-Z]{2}\.?,?\s+\d{5}(?:-\d{4})?)$/.exec(t); if (m && !o.lossAddress) o.lossAddress = s(m[1]);
+  }); return o;
+}
+function sketch(input, meta){
+  var name = s((meta && meta.name) || (input && input.name)), x = (/\.([a-z0-9]+)$/i.exec(name) || ['', ''])[1].toLowerCase(); if (!/^(dxf|skx|sfz|esx|pdf)$/.test(x)) return Promise.resolve(null);
+  return Promise.resolve(input && typeof input.arrayBuffer === 'function' && !(input instanceof Uint8Array) ? input.arrayBuffer() : input).then(function(a){
+    var b = u8(a); if (!b.length) return { type: x, open: false, say: 'The file is empty.' }; if (x === 'dxf') return dxfOf(b); if (x === 'skx' || x === 'sfz') return { type: x, open: false, say: LOCKED_SK };
+    return read(b, { name: name }).then(function(R){ return sketchOf(R); });
+  });
+}
+/* from what read() already found out */
+function sketchOf(R){
+  if (!R || R.ok) return null; if (R.kind === 'sketch') return { type: 'pdf', open: true, say: '', claimNumber: s(R.header && R.header.claimNumber), lossAddress: s(R.header && R.header.lossAddress), pages: R.sketchPages };
+  return R.source === 'esx' || (R.kind !== 'scan' && /\.esx$/i.test(R.fileName)) ? { type: 'esx', open: false, say: /damaged|empty/.test(R.message) ? 'This ESX is damaged. Export it from Xactimate again.' : LOCKED_SK } : null;
+}
+function unpack(input, meta){
+  var name = s((meta && meta.name) || (input && input.name)); if (/\.(esx|xlsx|docx|pptx)$/i.test(name)) return Promise.resolve(null);
+  return Promise.resolve(input && typeof input.arrayBuffer === 'function' && !(input instanceof Uint8Array) ? input.arrayBuffer() : input).then(function(a){
+    var b = u8(a); if (b[0] !== 0x50 || b[1] !== 0x4b) return null;
+    return unzip(b).then(function(z){
+      if (!z) return null; var K = Object.keys(z).filter(function(n){ return !/\/$/.test(n) && !/(^|\/)(__MACOSX\/|\.)/.test(n); }); if (K.some(function(n){ return /^(xl|word|ppt)\//i.test(n) || /^XACTDOC\./i.test(n); })) return null;
+      var o = { files: [], left: [] }; K.forEach(function(n){ var base = n.split('/').pop(); if (z[n].d && IN_ZIP.test(base) && o.files.length < 20) o.files.push({ name: base, d: z[n].d }); else o.left.push(base); }); return o;
+    });
+  });
+}
 function kindOf(b, name){ var h = latin(b.subarray(0, 1024)); if (/%PDF-/.test(h)) return 'pdf'; if (b[0] === 0x50 && b[1] === 0x4b) return 'zip'; if (b[0] === 0xd0 && b[1] === 0xcf) return 'xls'; if (/\.(csv|tsv|txt)$/i.test(name)) return 'csv'; return ''; }
 var LOCKED = 'This PDF is locked by whoever made it, so the words in it cannot be read here. Open it, print it to a new PDF, and add that one.';
 function readPdf(b, meta){
@@ -693,5 +748,5 @@ function toEstimate(R, meta){
 var CARRIER = /state farm|allstate|usaa|farm bureau|liberty mutual|nationwide|progressive|travelers|farmers|erie|chubb|american family|auto.?owners|safeco|hartford|geico|amica|cincinnati|westfield|shelter|metlife|kemper|homesite|assurant|citizens|insurance|adjust|claims? (office|dept|department)|desk review|crawford|sedgwick|eberl|pilot catastrophe/i;
 function sideFrom(H, carrier){ H = H || {}; var who = [H.company, H.estimator, H.estimateName].map(s).join(' | '), c = s(carrier || H.carrier); if (/gray\s*co\b|grayco/i.test(who)) return 'grayco'; if (c.length >= 3 && low(who).indexOf(low(c)) >= 0) return 'carrier'; return (s(H.company) || s(H.estimator)) && CARRIER.test(who) ? 'carrier' : ''; }
 
-return { VERSION: VERSION, read: read, toEstimate: toEstimate, sideFrom: sideFrom, layKey: layKey, readPdf: readPdf, fromPages: fromPages, fromRows: fromRows, kindOf: kindOf, pdfPages: function(b){ return pdfObjects(u8(b)).then(pagesOf); }, _t: { place: place, valuesFrom: valuesFrom, headRow: headRow, rowsOf: rowsOf, feet: feet, numOf: numOf, ymd: ymd } };
+return { VERSION: VERSION, read: read, sketch: sketch, sketchOf: sketchOf, unpack: unpack, SK_EXT: SK_EXT, LOCKED_SK: LOCKED_SK, toEstimate: toEstimate, sideFrom: sideFrom, layKey: layKey, readPdf: readPdf, fromPages: fromPages, fromRows: fromRows, kindOf: kindOf, pdfPages: function(b){ return pdfObjects(u8(b)).then(pagesOf); }, _t: { place: place, valuesFrom: valuesFrom, headRow: headRow, rowsOf: rowsOf, feet: feet, numOf: numOf, ymd: ymd } };
 });
