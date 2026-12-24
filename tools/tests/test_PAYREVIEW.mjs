@@ -342,6 +342,7 @@ if (SHOTS) { await OM.ev(() => { const e = document.getElementById('_gcPcMount')
 ok(/Contract on file — admin only/.test(omTxt), 'E8 phone, office: the same placeholder', omTxt);
 OFF = _offA;
 /* F. the page: PM closeout */
+for (const C of [A, M, _offA, OM]) await C.page().context().close().catch(() => {});   /* done with these windows: seven at once took all the memory */
 console.log('F. PM closeout (page)');
 const PMEM = Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].id === 'u-pm'), PMID = ACCOUNTS[PMEM].id, PMNAME = ACCOUNTS[PMEM].name;
 const TD = TODAY;
@@ -427,6 +428,7 @@ if (!(await waitFor(AD, () => (window._crm.projects || []).some(p => p.id === 'J
 const comm = await AD.ev(o => { localStorage.setItem('gc_commission_paid', JSON.stringify(o.L)); return window._gcCommissionForPM(o.pm, o.from, o.to); }, { pm: PMNAME, L: LEDGER, from: CUR.start, to: CUR.end });
 ok(comm && Math.abs(comm.total - 700) < 0.01 && comm.waiting && comm.waiting.length === 1 && comm.waiting[0].amount === 300 && /Waiting on PM closeout/.test(comm.note) && comm.detail.some(d => d.waitingPm && /Demo Money Job/.test(d.job)), 'F35 Run Payroll (payroll computer): 700 paid (closed out), 300 "⏳ Waiting on PM closeout" (not on the check)', comm);
 ok(await PMC.ev(() => !!(window._gcMyPayRow && window._gcMyPayRow.__pmco)), 'F36 the PM\'s own My Pay rows mark a job not closed out "Waiting on PM closeout" (amount still shown)');
+await PMC.page().context().close().catch(() => {});
 /* phone */
 const PMM = await computer('pm-phone', { build: BUILD, mobile: true, init: [`try{localStorage.setItem('grayco_user','${PMEM}');}catch(e){}`] });
 await signIn(PMM, PMEM, 30000);
