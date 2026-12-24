@@ -526,7 +526,7 @@ globalThis.fetch = realFetch;
   ok(noP.every(r => r.amount == null && r.materials.every(m => m.unitPrice == null && m.amount == null && !m.priceSource)), 'without the price role no $ (or unit price) reaches the shell');
   const tot = SH.totalOf(priced, staff, { prices: true });
   ok(tot.amount === fin.amount && tot.source === 'Priced lines only' && tot.needPricing > 0, 'TOTAL = the priced lines only, with how many still need pricing');
-  ok(SH.totalOf(Object.assign({}, priced, { targetEstimate: { total: 12345, approvedBy: 'est@x' } }), staff, { prices: true }).amount === 12345, 'TOTAL = the approved tentative target when there is one');
+  ok(SH.totalOf(Object.assign({}, priced, { targetEstimate: { total: 12345, approvedBy: 'est@x', gate: 2 } }), staff, { prices: true }).amount === 12345 && SH.totalOf(Object.assign({}, priced, { targetEstimate: { total: 12345, approvedBy: 'est@x' } }), staff, { prices: true }).amount !== 12345, 'TOTAL = the approved tentative target when there is one');
   ok(SH.totalOf(priced, staff, { prices: false }).amount === null, 'TOTAL hidden without the role');
   const tiles = SH.keyTiles(rec), tid = tiles.map(t => t.id);
   ok(!tid.includes('cy') && !tid.includes('tn'), 'no concrete CY / steel TN tile when the takeoff has none (blank, not guessed)');
