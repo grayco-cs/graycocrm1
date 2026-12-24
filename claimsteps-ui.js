@@ -76,9 +76,10 @@ function detail(A, c, o){
 function listHtml(A, c, r){ return '<ol class="cst-list">' + r.steps.map(function(o, i){ return row(A, c, o, i); }).join('') + '</ol>'; }
 /* a program with its own system: the note writes itself from the finished steps; a person copies it over and says so */
 function program(c){ var p = s(c.program); return /^(none|no\b|direct|—|-)|^$/i.test(p) ? '' : p; }
+function jobMail(c){ var a = s(((c.links || {}).dash || {}).email); return /^[^@\s,;]+@[^@\s,;]+$/.test(a) ? a : ''; }   /* the program's own address for this job (Sync page); nothing else is offered */
 function noteHtml(A, c, r){
   var p = program(c); if (!p) return ''; var since = s((c.steps || {}).notedAt), t = K.note(r.f, r, since, md);
-  return '<div class="cst-note" data-cstnote><b>Note for ' + esc(p) + '</b>' + (t ? '<pre>' + esc(t) + '</pre><div class="cst-b"><button type="button" class="cst-alt" data-a="cstcopy">Copy the note</button><button type="button" class="cst-alt" data-a="cstposted">It is posted</button></div>' : '<p>Nothing new since ' + esc(md(since) || 'the start') + '.</p>') + '</div>';
+  return '<div class="cst-note" data-cstnote><b>Note for ' + esc(p) + '</b>' + (t ? '<pre>' + esc(t) + '</pre><div class="cst-b"><button type="button" class="cst-alt" data-a="cstcopy">Copy the note</button><button type="button" class="cst-alt" data-a="cstposted">It is posted</button>' + (jobMail(c) ? '<button type="button" class="cst-alt" data-a="cstmail">E-mail it to the program’s job address</button>' : '') + '</div>' : '<p>Nothing new since ' + esc(md(since) || 'the start') + '.</p>') + '</div>';
 }
 /* the claim page puts these where the ten status buttons and the seventeen tabs were */
 var MAIN = [['cc', 'Overview'], ['mail', 'E-mail'], ['xa4', 'Estimates'], ['gallery', 'Photos'], ['docs', 'Papers'], ['mn4', 'Money']], MIT = [['cc', 'Overview'], ['drying', 'Drying'], ['rooms', 'Rooms'], ['gallery', 'Photos'], ['docs', 'Papers'], ['mail', 'E-mail']];
@@ -146,7 +147,12 @@ function wire(){
     var r = of(c), x = K.note(r.f, r, s((c.steps || {}).notedAt), md), cb = W.navigator.clipboard;
     return (cb && cb.writeText ? cb.writeText(x) : Promise.reject(new Error('no clipboard'))).then(function(){ A.toast('Copied. Paste it in ' + program(c) + ', then tap “It is posted”.', 5000); }, function(){ var p = A.root.querySelector('[data-cstnote] pre'); if (p) { var g = D.createRange(), z = W.getSelection(); g.selectNodeContents(p); z.removeAllRanges(); z.addRange(g); } A.toast('The note is marked: copy it.', 5000); });
   };
-  X.cstposted = function(A, v, t, ev, c){ return done(A, G().update(c.id, function(x){ x.steps = Object.assign({}, x.steps || {}, { notedAt: iso(), notedBy: me() }); }).then(function(){ return G().note(c.id, 'Note posted in ' + program(c) + '.', { internal: true }); }), 'Marked as posted'); };
+  X.cstmail = function(A, v, t, ev, c){   /* into Approvals like every mail to a program; a PM who presses it gave the PM's OK */
+    var r = of(c), x = K.note(r.f, r, s((c.steps || {}).notedAt), md), to = jobMail(c); if (!x || !to) return;
+    if (!G().ext.enqueue(c, 'note', 'PN' + Date.now().toString(36), x, null, { manual: true, selfApprove: true, only: ['email'], what: 'note for ' + program(c), item: { to: to } }).length) { A.S.err = 'It could not be prepared: e-mail is off in Settings. Copy the note instead.'; return A.render(true); }
+    return X.cstposted(A, 'mail', t, ev, c);
+  };
+  X.cstposted = function(A, v, t, ev, c){ return done(A, G().update(c.id, function(x){ x.steps = Object.assign({}, x.steps || {}, { notedAt: iso(), notedBy: me() }); }).then(function(){ return G().note(c.id, (v === 'mail' ? 'Note e-mailed to the job address of ' : 'Note posted in ') + program(c) + '.', { internal: true }); }), v === 'mail' ? 'Prepared' : 'Marked as posted'); };
   return true;
 }
 if (!wire()) D.addEventListener('DOMContentLoaded', wire);
