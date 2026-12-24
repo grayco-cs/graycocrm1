@@ -42,6 +42,23 @@ function words(r){
   return out;
 }
 function textClaimNo(r){ var l = words(r); for (var i = 0; i < l.length; i++) { var v = claimNoInText(l[i]); if (v) return v; } return ''; }
+/* patch CLAIMWAY: what happened, in the caller's words, where the word itself does not say insurance: "a car hit my house", a break-in, a sewage backup, a burst pipe.
+   A car, a driveway or a garage that is only mentioned is no loss: something has to have hit a building. → 'Vehicle' · 'Theft / vandalism' · 'Water' · '' */
+var V = '(?:cars?|trucks?|suvs?|vans?|vehicles?|automobiles?|pick-?ups?|semis?|bus|buses|trailers?|motorcycles?|drivers?)', B = '(?:house|home|garage|building|store|shop|office|church|restaurant|apartments?|condo|property|wall|porch|carport|storefront|living room|bedroom|kitchen|bathroom|roof|brick)', HIT = '(?:hit|hits|struck|crash(?:ed|es)|rammed|slammed|smashed|plow(?:ed|s)|collided)';
+var VEH = [new RegExp('\\b' + V + '\\b[^.!?;|\\n]{0,60}?\\b' + HIT + '\\b[^.!?;|\\n]{0,40}?\\b' + B + '\\b', 'i'), new RegExp('\\b' + HIT + '\\b[^.!?;|\\n]{0,30}?\\b' + B + '\\b[^.!?;|\\n]{0,30}?\\bwith (?:his|her|their|a|the|my) ' + V + '\\b', 'i'),
+  new RegExp('\\b' + B + '\\b[^.!?;|\\n]{0,30}?\\b(?:hit|struck|rammed|damaged) by (?:a|an|the|my|our|his|her|some)?\\s*(?:\\w+ ){0,2}' + V + '\\b', 'i'), /\bvehicle (?:impact|strike|collision|crash)\b/i, new RegExp('\\b' + V + ' (?:damage|crash|accident)\\b[^.!?;|\\n]{0,20}?\\b(?:to|into|at|on)\\b[^.!?;|\\n]{0,20}?\\b' + B + '\\b', 'i')];
+var RAN = new RegExp('(\\w+)\\s+(?:ran|drove|backed|rolled|went)\\s+(?:up |right |straight |off the road |back )*(into|through)\\b[^.!?;|\\n]{0,40}?\\b' + B + '\\b', 'i'), VWORD = new RegExp('\\b' + V + '\\b', 'i');
+function vehicleIn(t){
+  if (!VWORD.test(t)) return false; if (VEH.some(function(r){ return r.test(t); })) return true;
+  return t.split(/[.!?;|\n]/).some(function(x){ var m = RAN.exec(x); return !!m && !/^(be|been|being|get|gets)$/i.test(m[1]) && VWORD.test(x.slice(0, m.index + m[0].length)); });   /* "so a truck can be backed into the garage" is a wish */
+}
+function loss(t){
+  t = s(t).slice(0, 20000); if (!t) return '';
+  if (vehicleIn(t)) return 'Vehicle';
+  if (/\bburglar(y|ies|ized)\b|\bvandal(ism|ized|s)\b|\bbroke(n)? into\b|\bbreak-?in\b(?! prevent)|\b(some(body|one)|they|burglars?|thie(f|ves)) broke in\b|\b(was|were|been|got) robbed\b|\btheft\b(?! (prevent|protect|proof))|\b(copper|pipes?|wir(e|ing)|appliances?|units?|ac|materials?) (was|were|got) stolen\b/i.test(t) && !/\b(prevent|avoid|protect(ion)? (from|against)|deter)\b[^.!?;|\n]{0,20}\b(theft|break-?ins?|burglar|vandal)/i.test(t)) return 'Theft / vandalism';
+  if (/\bsew(age|er)\b[^.!?;|\n]{0,20}\b(back(s|ed|ing)?[- ]?(ed )?up|overflow(s|ed|ing)?|spill(s|ed)?|flood(s|ed)?)\b|\braw sewage\b|\b(burst|busted) (water )?pipes?\b|\bpipes? (has |have |just )?(burst|busted)\b/i.test(t)) return 'Water';
+  return '';
+}
 /* the TPA / program: its own field, else a program we know named as the source */
 var KNOWN = [['Contractor Connection', /contractor\s*connection/i], ['Alacrity', /\balacrity\b/i], ['Altimeter', /\baltimeter\b/i], ['Code Blue', /\bcode\s*blue\b/i], ['Accuserve', /\baccuserve\b/i], ['Sedgwick', /\bsedgwick\b/i], ['Westhill', /\bwesthill\b/i], ['Lionsbridge', /\blionsbridge\b/i]];
 function okName(v){ v = s(v); return v.length >= 2 && !/^(none|no|n\/?a|tbd|direct|not set|-+)\b/i.test(v) && !/^(yes|true)$/i.test(v) ? v.slice(0, 60) : ''; }
@@ -79,6 +96,6 @@ function stamp(rec, f){
   if (tpa) { rec.tpa = tpa; x.tpa = tpa; }
   return rec;
 }
-return { verdict: verdict, claimNoOf: claimNoOf, claimNoInText: claimNoInText, textClaimNo: textClaimNo, tpaOf: tpaOf, saidNo: saidNo, key: key, stamp: stamp };
+return { verdict: verdict, claimNoOf: claimNoOf, claimNoInText: claimNoInText, textClaimNo: textClaimNo, tpaOf: tpaOf, saidNo: saidNo, loss: loss, key: key, stamp: stamp };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = GC_INSRULE;

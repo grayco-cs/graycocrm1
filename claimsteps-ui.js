@@ -26,6 +26,7 @@ function phaseAt(c, name){ return arr(c.phaseHistory).filter(function(h){ return
 
 /* ══ THE FACTS ═══════════════════════════════════════════════════════════════════════════════════ */
 function facts(c){
+  var ld = {}; try { ld = W._gcInsAuto.leadOf(c.leadId) || {}; } catch (e) {}   /* patch CLAIMWAY: the first call and the appointment are on its lead */
   var p = proj(c.projectId) || {}, X = G().ext, P2 = G().p2, st = G().settings(), m = G().core.calc(c), docs = live(c.docs), ests = live(c.estimates), ours = ests.filter(function(e){ return e.side === 'grayco'; }), theirs = ests.filter(function(e){ return e.side !== 'grayco'; }), mine = ours[ours.length - 1];
   var ph = []; try { ph = arr(W._gcPhotos.records()).filter(function(r){ return r && !r.deleted && r.source !== 'ccflag' && s(c.projectId) && s(r.jobId) === s(c.projectId); }); } catch (e) {}
   var req = live(c.photosReq), need = []; try { need = P2.photoStatus(c, ph).missing.map(function(q){ return q.l; }); } catch (e) {}
@@ -39,8 +40,8 @@ function facts(c){
   var co = c.closeout || {}, cs = null; try { cs = W._gcInsCloseout.state(c.id); } catch (e) {}   /* the last supplement check comes before the final invoice; a supplement asked for there goes with it and does not hold it up */
   var sup = live(c.supplements).filter(function(x){ return /sent|prepared/i.test(s(x.status)) && s(x.id) !== s((co.supp || {}).suppId); }).pop(), cmp = null; try { cmp = X.latestCompare(c); } catch (e) {}
   var phots = ph.concat(req).map(function(r){ return s(r.at || r.addedAt); }).filter(Boolean).sort();
-  return { phase: s(c.phase) || 'New loss', createdAt: s(c.createdAt), insured: s(c.insured) || s(p.client), address: s(c.address) || s(p.address), carrier: s(c.carrier), claimNumber: s(c.claimNumber), phone: s(c.phone) || s(p.phone) || s(p.clientPhone), projectId: p.id ? s(p.id) : '',
-    contactedAt: s(c.contactedAt), onsiteAt: s(c.onsiteAt), jobType: s(c.jobType), photos: ph.length + req.length + docs.filter(function(d){ return d.kind === 'photos'; }).length, photoAt: phots[0] || '', photosMissing: need,
+  return { phase: s(c.phase) || 'New loss', createdAt: s(c.createdAt), insured: s(c.insured) || s(p.client), address: s(c.address) || s(p.address), carrier: s(c.carrier), claimNumber: s(c.claimNumber), phone: s(c.phone) || s(p.phone) || s(p.clientPhone) || s(ld.phone) || s(ld.clientPhone), leadId: ld.id && !p.id ? s(ld.id) : '', projectId: p.id ? s(p.id) : '',
+    contactedAt: s(c.contactedAt) || s(ld.contactedAt) || (s(ld.apptDate) ? s(ld.apptSetAt) : ''), onsiteAt: s(c.onsiteAt), jobType: s(c.jobType), photos: ph.length + req.length + docs.filter(function(d){ return d.kind === 'photos'; }).length, photoAt: phots[0] || '', photosMissing: need,
     authSigned: a.signed, authMade: a.made && a.made.id, authMadeOn: a.made && md(a.made.at), cocSigned: coc.signed, cocMade: coc.made && coc.made.id,
     wet: wet, dryStarted: live(c.moisture).length > 0 || live(c.equipment).length > 0, rooms: live(c.rooms).length, equip: live(c.equipment).length, allDry: !!(D1 && D1.allDry), readToday: live(c.moisture).some(function(x){ return s(x.date || dayKey(x.at)).slice(0, 10) === dayKey(); }), dryDone: !!(D1 && D1.complete), dryDoneAt: s((c.drying || {}).completeAt), drySent: !!(c.drying && (c.drying.sentAt || c.drying.preparedAt)),
     ours: ours.length, oursId: mine && mine.id, oursAt: ours.map(function(e){ return s(e.importedAt || e.createdAt || e.at); }).filter(Boolean).sort()[0] || '', theirs: theirs.length, compared: !!cmp, review: !!c.inboxReview, diffText: c.inboxReview ? s(c.inboxReview.text) : '', sentAt: sent('estimate') || phaseAt(c, 'Submitted to carrier'), sentWait: wait('estimate'), adjEmail: s(X.suppAddress(c)),
@@ -125,6 +126,7 @@ var GO = { form: ['overview', ''], type: ['rooms', 'type'], photos: ['photos', '
 function wire(){
   var X = G() && G().ext && G().ext.EXT_ACT; if (!X || X.csgo) return !!X;
   var done = function(A, pr, msg){ return pr.then(function(){ if (msg) A.toast(msg); A.render(true); }, A.fail); };
+  X.csappt = function(A, v){ try { G().close(); } catch (e) {} if (typeof W._gcOpenLead === 'function') W._gcOpenLead(v); };   /* patch CLAIMWAY */
   X.csgo = function(A, v){
     var g = GO[v]; if (!g) return; if (A.S.easy && g[1]) return X.ep(A, g[1]);
     A.S.easy = false; A.S.ep = ''; A.S.screen = 'claim'; A.S.tab = g[0]; A.S.cstMore = false; A.render(true);

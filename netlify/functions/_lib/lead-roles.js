@@ -52,7 +52,7 @@ function classify(l, isBid){
   if (/commerc|gov/.test(typ)) return 'bid';
   if (l.isInsurance || l.claimId || l.claimNumber) return 'insurance';
   const tx = textOf(l), roof = /roof|shingle/.test(typ) || ROOF_TEXT.test(tx);
-  if (INS_TYPE.test(typ) || INS_TEXT.test(tx)) return roof && notInsurance(l) ? 'roofing' : 'insurance';   /* storm + roof: the lead's own insurance answer decides; none → insurance (the Senior Roofing PM is told too: coRole) */
+  if (INS_TYPE.test(typ) || INS_TEXT.test(tx) || require('./insrule.js').loss(tx)) return roof && notInsurance(l) ? 'roofing' : 'insurance';   /* storm + roof: the lead's own insurance answer decides; none → insurance (the Senior Roofing PM is told too: coRole) */
   if (roof) return 'roofing';
   return '';
 }
