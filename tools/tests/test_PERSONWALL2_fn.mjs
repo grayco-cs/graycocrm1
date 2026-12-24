@@ -4,6 +4,7 @@
 //   3 a waiting message goes on a job's portal page only when it was meant for that job's customer, else the office gets a To-Do
 import { HITS, say, ok, R, tick, T, MAIL, TEXT, tk, world, acc, kv, call } from './portalsec_world.mjs';
 import path from 'path'; import { createRequire } from 'module'; const require = createRequire(import.meta.url), F = path.resolve(process.argv[2] || '.') + '/netlify/functions/', MG = require(F + '_lib/mailguard.js'), CQ = require(F + '_lib/custquiet.js'), GL = require(F + '_lib/golive.js'), SA = require(F + '_lib/smsalert.js');
+require(F + '_lib/newcust.js')._t.set({ off: true });   /* the new-customers-only rule has its own test (NEWONLY) */
 require(F + '_lib/evenpace.js').cfg.on = false; HITS.on = true; const H = 3600e3, N = 'abcdefghijklmnopqrst';
 const texting = on => ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_FROM'].forEach((k, i) => { if (on) process.env[k] = ['ACmadeup', 'made-up', '+19015550100'][i]; else delete process.env[k]; });
 const sha = v => require('crypto').createHash('sha256').update(v).digest('hex').slice(0, 24), PWr = () => require(F + '_lib/personwall.js')._reset(), clock = h => { const h0 = +new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hour12: false }).format(new Date()) % 24; tick(((h - h0 + 24) % 24) * H); };

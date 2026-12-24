@@ -4,6 +4,7 @@
 import { HITS, say, ok, R, tick, T, MAIL, TEXT, tk, world, acc, view, pw, kv, verify, firstTime, lastCode, call } from './portalsec_world.mjs';
 import path from 'path'; import { createRequire } from 'module'; const require = createRequire(import.meta.url), F = path.resolve(process.argv[2] || '.') + '/netlify/functions/', MG = require(F + '_lib/mailguard.js'), PW = require(F + '_lib/personwall.js'), CQ = require(F + '_lib/custquiet.js');
 require(F + '_lib/evenpace.js').cfg.on = false; HITS.on = true;
+require(F + '_lib/newcust.js')._t.set({ off: true });   /* the new-customers-only rule has its own test (NEWONLY) */
 const H = 3600e3, TW = ['TWILIO_ACCOUNT_SID', 'TWILIO_AUTH_TOKEN', 'TWILIO_FROM'], texting = on => TW.forEach((k, i) => { if (on) process.env[k] = ['ACmadeup', 'made-up', '+19015550100'][i]; else delete process.env[k]; });
 const real = globalThis.fetch, TO = []; let down = false, biggest = 0;   /* TO: every message that left, with its address */
 const listFor = who => who.map(PW.clean), got = who => { const k = listFor(who); return MAIL.reduce((n, m) => n + [].concat(m.to).filter(a => k.includes(PW.clean(a))).length, 0) + TEXT.filter(b => k.includes(PW.clean(new URLSearchParams(b).get('To')))).length; };

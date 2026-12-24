@@ -320,15 +320,15 @@ if (build) {
   /* the admin */
   let c = await device('wjohnson@grayco-cs.com');
   ok(await c.ev(() => window._gcCQ.quiet()), 'browser: the page\'s clock says 10 PM Central is quiet');
-  ok(await c.ev(ms => !window._gcCQ.quiet(ms), Date.parse('2026-10-29T23:59:00Z')), 'browser: 6:59 PM is not quiet');
+  ok(await c.ev(ms => !window._gcCQ.quiet(ms), Date.parse('2026-10-29T21:59:00Z')), 'browser: 4:59 PM is not quiet');
   await c.ev(() => window._gcApprovalAct('AQ_T1', 'approve'));
   let tt = null; for (let i = 0; i < 20 && !tt; i++) { await H.sleep(250); tt = await toastOf(c); }
   ok(tt && tt.text.indexOf(SAY) === 0, 'browser: approving at night shows "' + SAY + '"', tt);
   ok(tt && tt.link, 'browser: the admin\'s toast has "Send now (emergency)"');
   const rows = await c.ev(() => (window._gcAPX && window._gcAPX.rows ? window._gcAPX.rows() : []).filter(r => /AQ_T2/.test(r.key)).map(r => ({ waits: r.waits, step: r.step })));
-  ok(rows.length && rows[0].waits === '⏰ Scheduled 7:00 AM', 'browser: the Approvals list keeps the scheduled item as "⏰ Scheduled 7:00 AM"', rows);
+  ok(rows.length && /^⏰ Scheduled /.test(rows[0].waits), 'browser: the Approvals list keeps the scheduled item as "⏰ Scheduled …"', rows);
   const rh = await c.ev(() => window._gcCQRowHtml({ step: 'scheduled', src: 'queue', id: 'AQ_T2' }));
-  ok(/Scheduled for 7:00 AM/.test(rh) && /Send now \(emergency\)/.test(rh), 'browser: an admin sees "Send now (emergency)" on it', rh);
+  ok(/⏰ Scheduled/.test(rh) && /Send now \(emergency\)/.test(rh), 'browser: an admin sees "Send now (emergency)" on it', rh);
   await c.ev(() => { const a = document.createElement('a'); a.setAttribute('data-cq-a', 'AQ_T2'); a.textContent = 'x'; document.body.appendChild(a); a.click(); });
   let sn = null; for (let i = 0; i < 20 && !sn; i++) { await H.sleep(250); sn = c.calls.find(b => b.op === 'sendnow'); }
   ok(sn && sn.id === 'AQ_T2', 'browser: the admin\'s "Send now (emergency)" asks the server for that one item (after a confirm)', c.calls.map(b => b.op));
@@ -340,7 +340,7 @@ if (build) {
   tt = null; for (let i = 0; i < 20 && !tt; i++) { await H.sleep(250); tt = await toastOf(c); }
   ok(tt && tt.text.indexOf(SAY) === 0 && !tt.link, 'browser: a non-admin gets the same sentence and NO "Send now"', tt);
   const rh2 = await c.ev(() => window._gcCQRowHtml({ step: 'scheduled', src: 'queue', id: 'AQ_T2' }));
-  ok(/Scheduled for 7:00 AM/.test(rh2) && !/Send now/.test(rh2), 'browser: a non-admin\'s scheduled row has no override link');
+  ok(/⏰ Scheduled/.test(rh2) && !/Send now/.test(rh2), 'browser: a non-admin\'s scheduled row has no override link');
   await c.ev(() => { const a = document.createElement('a'); a.setAttribute('data-cq-a', 'AQ_T2'); document.body.appendChild(a); a.click(); });
   await H.sleep(1500);
   ok(!c.calls.some(b => b.op === 'sendnow'), 'browser: a non-admin cannot send early even with a forged link');

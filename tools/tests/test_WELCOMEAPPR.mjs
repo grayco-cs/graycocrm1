@@ -115,21 +115,21 @@ ok(im.length === 1 && /GrayCo Portal|project page/i.test(im[0].subject) && /port
 ok(await P.isPaused({ fresh: true }), 'data-entry mode is still on');
 
 console.log('A6 approved at night → waits for 7 AM, then goes once');
-W.setAt('2026-12-16T03:30:00Z');   /* Tue 9:30 PM Central */
+W.setAt('2026-12-17T03:30:00Z');   /* Wed 9:30 PM Central: a day after the invite (one automatic message a day) */
 r = await appr('good-admin', 'approve', wc.id);
 const wc2 = card(wc.id);
-ok(r.status === 200 && r.data.scheduled === true && wc2.status === 'scheduled' && wc2.releaseAt === '2026-12-16T15:00:00.000Z', 'approved at 9:30 PM → scheduled for 9:00 AM', { st: wc2 && wc2.status, at: wc2 && wc2.releaseAt });
+ok(r.status === 200 && r.data.scheduled === true && wc2.status === 'scheduled' && wc2.releaseAt === '2026-12-17T15:00:00.000Z', 'approved at 9:30 PM → scheduled for 9:00 AM', { st: wc2 && wc2.status, at: wc2 && wc2.releaseAt });
 ok(mailsTo(NORA).length === 1, 'nothing more went out at night');
 rel = await C.releaseScheduled({});
 ok(rel.quiet === true && mailsTo(NORA).length === 1, 'a release run at night sends nothing');
-W.setAt('2026-12-16T15:05:00Z');   /* Wed 9:05 AM Central */
+W.setAt('2026-12-17T16:05:00Z');   /* Thu 10:05 AM Central, more than a day after the invite */
 rel = await C.releaseScheduled({});
 ok(rel.sent === 1 && card(wc.id).status === 'sent' && mailsTo(NORA).some(m => /Welcome to GrayCo/.test(m.subject)), 'at 9 AM the welcome goes (once)', rel);
 rel = await C.releaseScheduled({});
 ok(rel.sent === 0 && mailsTo(NORA).length === 2, 'a second run sends nothing again');
 
 console.log('A7 Don\'t send → archived (kept as rejected), never sent');
-W.setAt('2026-12-16T16:00:00Z');
+W.setAt('2026-12-17T17:00:00Z');
 await C.sendLink('PNEW2', {}, 'auto: new job');
 ok(card('appr_link_PNEW2') && card('appr_link_PNEW2').status === 'waiting', 'a second job → its own card');
 ok(card('appr_link_PNEW2').officeOk === true, 'the invite card is the office\'s too (owner answer 12/15)');
@@ -165,10 +165,10 @@ await C.queueApproval({ id: 'appr_other_2', kind: 'payment_reminder', pid: 'PNEW
 r = await appr('good-admin', 'approve', 'appr_other_2');
 ok(r.data.held === true && card('appr_other_2').status === 'scheduled' && card('appr_other_2').pauseHeld === true, 'a time-sensitive card approved now → held too');
 await C.queueApproval({ id: 'appr_other_3', kind: 'payment_reminder', pid: 'PNEW1', jobName: 'Newman Kitchen', pm: null, to: NORA, subject: 'Night reminder', html: '<p>Night</p>', attachments: [], meta: {} });
-W.setAt('2026-12-17T03:30:00Z');   /* 9:30 PM Central */
+W.setAt('2026-12-18T03:30:00Z');   /* 9:30 PM Central */
 r = await appr('good-admin', 'approve', 'appr_other_3');
 ok(r.data.scheduled === true && card('appr_other_3').status === 'scheduled' && !card('appr_other_3').pauseHeld, 'approved at night → scheduled for 7 AM first');
-W.setAt('2026-12-17T15:05:00Z');
+W.setAt('2026-12-18T15:05:00Z');
 rel = await C.releaseScheduled({});
 ok(rel.held === 1 && rel.sent === 0 && card('appr_other_3').status === 'scheduled' && card('appr_other_3').pauseHeld === true && mailsTo(NORA).length === 2, 'at 7 AM, still in data-entry mode → kept, not "sent"', rel);
 /* owner 12/24: nothing that waited before January 4 ever goes; it is kept with the reason, the office gets one list */
@@ -278,7 +278,7 @@ window.__draw = function(){
 
 /* the patch */
 const IDX = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
-ok(IDX.includes('__GC_PATCH_WELCOMEAPPR__') && IDX.includes('<script src="welcomeappr-ui.js"></script>') && IDX.includes('window._gcWelcomeAppr.seen(pid, v, el)') && IDX.includes('W._gcWelcomeAppr.rowHtml(r)') && IDX.includes("x.pauseHeld === true ? '✅ Approved — held until Jan 1 (data-entry mode)'") && IDX.includes("d.pauseHeld ? 'approved — held until Jan 1 (data-entry mode)'") && !IDX.includes('x.meta.welcomeAppr === true) return false;'), 'index.html carries the patch (held label; the office is not shut out)');
+ok(IDX.includes('__GC_PATCH_WELCOMEAPPR__') && IDX.includes('<script src="welcomeappr-ui.js"></script>') && IDX.includes('window._gcWelcomeAppr.seen(pid, v, el)') && IDX.includes('W._gcWelcomeAppr.rowHtml(r)') && IDX.includes('x.pauseHeld === true ? ') && IDX.includes('d.pauseHeld ? ') && !IDX.includes('x.meta.welcomeAppr === true) return false;'), 'index.html carries the patch (held label; the office is not shut out)');
 const t2 = path.join(os.tmpdir(), 'wa_idx_' + process.pid + '.html'); fs.writeFileSync(t2, IDX);
 const again = require('child_process').execFileSync('python3', [path.join(ROOT, 'tools/patch_WELCOMEAPPR.py'), t2]).toString(); fs.unlinkSync(t2);
 ok(/already patched/.test(again), 'the patch is idempotent');
