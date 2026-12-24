@@ -60,14 +60,17 @@ function lessDead(r, dead){
   return Object.assign({}, r, { lists });
 }
 
-async function run(){
-  const now = D.now(), today = new Date(now).toISOString().slice(0, 10);
+/* what the devices have and the cloud does not, now. only: just these lists. Only reads → { flags, reps, cloud, marked: were the delete marks readable } */
+async function find(now, only){
   const reps = (await L._test.kvList('gc_ls_dig_', new Date(now - 3 * 864e5).toISOString())).map(x => Object.assign({ dev: x.value.dk }, x.value));
-  const keys = {}; reps.forEach(r => Object.keys(obj(r.lists)).forEach(k => { if (/^[A-Za-z0-9_]{1,40}$/.test(k)) keys[k] = 1; }));
+  const keys = {}; reps.forEach(r => Object.keys(obj(r.lists)).forEach(k => { if (/^[A-Za-z0-9_]{1,40}$/.test(k) && (!only || only.indexOf(k) > -1)) keys[k] = 1; }));
   const cloud = {};
   for (const k of Object.keys(keys)) { const n = await cloudCount(k); if (n != null) cloud[k] = { n }; }
   let dead = null; try { dead = await deadTimes(now); } catch (e) { dead = null; }   /* not readable: compared as it is (a flag too many) */
-  const flags = C.crossCheck(cloud, dead ? reps.map(r => lessDead(r, dead)) : reps, { now });
+  return { flags: C.crossCheck(cloud, dead ? reps.map(r => lessDead(r, dead)) : reps, { now }), reps, cloud, marked: !!dead };
+}
+async function run(){
+  const now = D.now(), today = new Date(now).toISOString().slice(0, 10), { flags, reps, cloud } = await find(now);
   const send = [];
   await L._test.kvCas('gc_ls_state', cur => {
     const v = obj(cur); v.flagged = obj(v.flagged); send.length = 0;
@@ -88,4 +91,4 @@ exports.handler = async function(){
     return { statusCode: 200, body: JSON.stringify(Object.assign({ ok: true }, out)) };
   } catch (e) { return { statusCode: 500, body: JSON.stringify({ ok: false, error: s(e && e.message).slice(0, 120) }) }; }
 };
-exports._test = { run, cloudCount, D };
+exports._test = { run, find, cloudCount, D };
