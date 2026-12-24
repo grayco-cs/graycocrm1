@@ -518,7 +518,7 @@ async function sendClaimed(claimed, how, together){   /* together: these go as O
       if (r.capped) { const i = st.pace.log.map(z => meets(z.w, x1.who || []) && now() - z.t < 600000).lastIndexOf(true); if (i > -1) st.pace.log.splice(i, 1);   /* it did not go: its turn of today is given back */
         y.status = 'held'; y.releaseAt = r.retryAt || iso(nextRelease(now())); y.error = s(r.error); if (/stopped in Security/.test(y.error)) { y.stopped = y.stopped || iso(now()); y.releaseAt = iso(now() + 3600e3); } delete y.claim; return; }   /* the limit per person: it waits for the next day, never lost, never "sent" */
       y.tries = (y.tries || 0) + 1;
-      if (r.ok) { y.status = r.paused ? 'skipped' : 'sent'; y.doneAt = iso(now()); y.how = how; if (r.paused) y.error = 'not sent (data-entry mode / before go-live)'; }
+      if (r.ok) { delete y.error; y.status = r.paused ? 'skipped' : 'sent'; y.doneAt = iso(now()); y.how = how; if (r.paused) y.error = 'not sent (data-entry mode / before go-live)'; }
       else if (r.retry && y.tries < MAX_TRIES) { y.status = 'held'; y.error = s(r.error || r.status); }
       else { y.status = 'failed'; y.doneAt = iso(now()); y.error = s(r.error || r.status || 'not sent'); }
       delete y.claim; }); return hit; });
