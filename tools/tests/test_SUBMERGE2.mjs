@@ -5,7 +5,7 @@
 //      R1 the owner's pair → certain (same name + same contact first name / trade / near-identical e-mail); the older record is the main one
 //      R2 each supporting signal alone is enough with the same normalized name ("United Drywall Construction LLC" = "Uniteddrywall construction")
 //      R3 the same name and nothing else → only a "Possible duplicate" (never merged on its own)
-//      R4 the same phone alone → certain; not a shared line (3+ records), not GrayCo's own number, not two company e-mail domains
+//      R4 the same phone with another company name → asked (patch SUBJOIN); not a shared line (3+ records), not GrayCo's own number, not two company e-mail domains
 //      R5 near-identical e-mails: never info@ / office@ …, never a different company name
 //   M  the merge: one record, the fuller contact name, BOTH e-mails (the other one a contact), trades union, files kept, the duplicate archived
 //      (mergedInto), the merge recorded; ↩ undo exact
@@ -40,7 +40,7 @@ const UD2 = { id: 'V_UD2', isSub: true, name: 'Uniteddrywall construction', cont
   ok('R3 the same name and NOTHING else (another person, another trade, an unlike e-mail) → only "Possible duplicate" (unsure), never certain', !r3.certain && r3.unsure, r3);
   const pz = { phone: '901-555-0199' };
   const A = Object.assign({ id: 'P_A', isSub: true, name: 'Alpha Gutters', email: 'a@alpha-demo.test' }, pz), B = Object.assign({ id: 'P_B', isSub: true, name: 'Bravo Fence' }, pz);
-  ok('R4a the same phone alone (different names, only one company e-mail domain) → certain', SM.relate(A, B).certain);
+  ok('R4a the same phone with two different company names → a person is asked, never certain (patch SUBJOIN)', !SM.relate(A, B).certain && SM.relate(A, B).unsure, SM.relate(A, B));
   const C = Object.assign({ id: 'P_C', isSub: true, name: 'Charlie Tile', email: 'c@charlie-demo.test' }, pz);
   ok('R4b a phone on 3+ records (a shared line / answering service) → none of them merged on the phone', SM.dupPlan([A, B, C], {}).groups.length === 0);
   ok('R4c the same phone but two company e-mail domains (two legal entities) → not certain', !SM.relate(A, C).certain);
