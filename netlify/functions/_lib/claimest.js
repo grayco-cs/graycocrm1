@@ -50,6 +50,15 @@ function compare(c, est, at){
   const nid = 'N-CMP-' + est.id; if (!arr(c.notes).some(n => n && n.id === nid)) c.notes = arr(c.notes).concat([{ id: nid, at, by: 'GrayCo CRM', text: txt, internal: true, compare: { carrierId: est.id, graycoId: ours.id, under: u } }]);
   c.inboxReview = { estId: est.id, graycoId: ours.id, at, text: txt };
 }
+/* may this sender's file change the claim by itself? Only the adjuster on THIS claim (or a colleague at the same company, or any proven adjuster while the claim has none), and
+   ourselves. A customer or other contact who sends "the adjuster's estimate" could have changed it: a person looks and says whose it is. → '' = yes, else why not */
+const FREE = /^(gmail|googlemail|yahoo|ymail|outlook|hotmail|live|msn|aol|icloud|me|mac|comcast|att|bellsouth|sbcglobal|verizon|proton|protonmail|gmx|mail|zoho)\./;
+function notBy(c, item){
+  const from = low(item.from && item.from.email), S = item.sender; if (/@([a-z0-9-]+\.)*grayco-cs\.com$/.test(from) && !S) return '';
+  if (S && (S.hold || s(S.kind) !== 'adjuster')) return 'Sent by ' + (s(S.kind) === 'contact' ? 'someone in our contacts, not the adjuster' : 'a sender the CRM could not confirm, not the adjuster') + '. Whose estimate is it?';
+  const on = [c.adjuster, c.deskAdjuster].map(a => low(a && a.email)).filter(Boolean), d = from.split('@')[1] || '';
+  return !on.length || on.indexOf(from) >= 0 || (d && !FREE.test(d) && on.some(x => x.split('@')[1] === d)) ? '' : 'Sent by ' + (from || 'someone') + ', who is not the adjuster on this claim.';
+}
 /* pure: one read file on the claims list → { did: 'version' | 'wait' | 'there' | '' } */
 function add(claims, item, f, i, R, known){
   const id = 'EST-' + item.id + '-' + i, no = R.ok ? cn((R.header || {}).claimNumber) : '', cid = s(item.match && item.match.claimId);
@@ -57,13 +66,14 @@ function add(claims, item, f, i, R, known){
   const c = arr(claims).find(x => x && s(x.id) === cid && x.deleted !== true); if (!c) return { did: '' };
   const at = new Date().toISOString(), from = s(item.from && (item.from.name || item.from.email)), ours = /@([a-z0-9-]+\.)*grayco-cs\.com$/.test(low(item.from && item.from.email)), other = no && s(c.claimNumber) && cn(c.claimNumber) !== no;
   let side = R.ok ? RD.sideFrom(R.header, c.carrier) : ''; side = side === 'grayco' && !ours ? '' : side || (ours ? '' : 'carrier');   /* our own estimate sent back by an adjuster: a person says whose it is */
-  if (R.ok && live(c).some(e => e.side === side && Math.abs(num((e.totals || {}).rcv) - num((R.totals || {}).rcv)) < 0.005 && arr(e.lines).length === arr(R.lines).length && s(e.fileRef) === s(f.ref))) return { did: 'there', claimId: c.id };   /* the very same file sent again */
-  if (R.ok && R.verified && known[RD.layKey(R.layout)] && side && !other) {
+  const no2 = notBy(c, item); if (no2 && item.sender) side = '';
+  if (R.ok && live(c).some(e => (e.side === side || no2) && Math.abs(num((e.totals || {}).rcv) - num((R.totals || {}).rcv)) < 0.005 && arr(e.lines).length === arr(R.lines).length && s(e.fileRef) === s(f.ref))) return { did: 'there', claimId: c.id };   /* the very same file sent again */
+  if (R.ok && R.verified && known[RD.layKey(R.layout)] && side && !other && !no2) {
     const l = live(c), est = RD.toEstimate(R, { id, version: l.length ? num(l[l.length - 1].version) + 1 : 1, kind: l.length ? 'supplement' : 'original', label: (side === 'grayco' ? 'Our estimate' : 'Adjuster’s estimate') + ' (e-mail ' + new Date(Date.parse(s(item.at)) || Date.now()).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' }) + ')', fileName: s(f.name), fileRef: s(f.ref), by: '✉ ' + s(item.from && item.from.email), importedAt: at, side });
     est.sideFrom = 'e-mail'; est.inbound = item.id; est.server = true;   /* server: the page still does its own part once (step, papers to approve) */
     c.estimates = arr(c.estimates).concat([est]); fill(c, est); if (side === 'carrier') compare(c, est, at); return { did: 'version', claimId: c.id, side };
   }
-  const H = R.header || {}, why = !R.ok ? s(R.message) : other ? 'It carries claim number ' + s(H.claimNumber) + ', this claim is ' + s(c.claimNumber) + '.' : !R.verified ? 'Some totals in it do not agree.' : !side ? 'Whose estimate is it?' : 'The first file in this report style.';
+  const H = R.header || {}, why = !R.ok ? s(R.message) : no2 ? no2 : other ? 'It carries claim number ' + s(H.claimNumber) + ', this claim is ' + s(c.claimNumber) + '.' : !R.verified ? 'Some totals in it do not agree.' : !side ? 'Whose estimate is it?' : 'The first file in this report style.';
   const q = { id, at, updatedAt: at, name: s(f.name), ref: s(f.ref), type: s(f.type), from, mailId: item.id, side, status: 'wait', why }; if (R.kind === 'scan') q.scan = true; if (other) q.other = true;
   c.estIn = arr(c.estIn).concat([q]); return { did: 'wait', claimId: c.id, side };
 }
@@ -75,4 +85,4 @@ async function file(item, D){
   let did = []; const w = await D.change(v => { if (!Array.isArray(v)) throw new Error('claims unreadable'); did = L.map(x => add(v, item, x.f, x.i, x.R, known)); return did.some(d => d.did === 'version' || d.did === 'wait') ? v : undefined; });
   return w.ok ? { ok: true, did } : { ok: false, why: w.why };
 }
-module.exports = { look, facts, words, keep, file, add, EST };
+module.exports = { notBy, look, facts, words, keep, file, add, EST };

@@ -74,5 +74,9 @@ once("""  if (!has(ch.carrier, A.S.cmpC)) A.S.cmpC = rec && has(ch.carrier, rec.
   if (!has(ch.carrier, A.S.cmpC)) A.S.cmpC = rec && has(ch.carrier, rec.carrierId)""", 'cmpPick')
 once("""⚖ Compare: Carrier vs GrayCo'""", """Compare the estimates'""", 'the button')
 once("""<b>⚖ Carrier vs GrayCo</b>""", """<b>Compare the estimates</b>""", 'the title')
+once("""    if (!r.est || r.wait || !side) return mutate(claimId""", """    /* patch XACTCMP: only the adjuster on this claim (or a colleague at the same company) changes it by himself; same rule as the server's _lib/claimest.js notBy() */
+    var no2 = (function(c, S, from){ if (fromUs && !S) return ''; if (S && (S.hold || S.kind !== 'adjuster')) return 'Sent by ' + (S.kind === 'contact' ? 'someone in our contacts, not the adjuster' : 'a sender the CRM could not confirm, not the adjuster') + '. Whose estimate is it?'; var on = [c.adjuster, c.deskAdjuster].map(function(a){ return low(a && a.email); }).filter(Boolean), d = from.split('@')[1] || ''; return !on.length || on.indexOf(from) >= 0 || (d && !/^(gmail|googlemail|yahoo|ymail|outlook|hotmail|live|msn|aol|icloud|me|mac|comcast|att|bellsouth|sbcglobal|verizon|proton|protonmail|gmx|mail|zoho)\\./.test(d) && on.some(function(y){ return y.split('@')[1] === d; })) ? '' : 'Sent by ' + (from || 'someone') + ', who is not the adjuster on this claim.'; })(claim(claimId) || {}, x.sender, low(x.from && x.from.email));
+    if (no2) { r = { est: r.est, wait: true, why: no2 }; if (x.sender) side = ''; }
+    if (!r.est || r.wait || !side) return mutate(claimId""", 'who sent it')
 if n: open(P, 'w', encoding='utf-8', newline='').write(t)
 print('XACTCMP patched (%d)' % n if n else 'XACTCMP already patched')

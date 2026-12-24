@@ -365,12 +365,22 @@ async function handOff(raw){
   const ts = String(Date.now());
   try { const r = await fetch(base + '/.netlify/functions/claim-inbox-background', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-claim-ts': ts, 'x-claim-handoff': handoffSig(ts, raw) }, body: raw }); return r.status === 202 || r.ok; } catch (e) { return false; }
 }
+async function kvStrict(key){ return (await CM.readKv('gc_kv', key)).v; }   /* a read that failed is an error, never an empty list */
 exports.handler = async function(event){
   const qs = event.queryStringParameters || {};
   if (event.httpMethod === 'GET' && qs.ping) return J(200, { ok: true, service: 'GrayCo claim inbox', signed: !!env('RESEND_INBOUND_SECRET'), resendApi: !!env('RESEND_API_KEY'), ai: !!env('ANTHROPIC_API_KEY'), database: !!sbKey(), to: inboxAddrs() });
   if (event.httpMethod === 'GET' && qs.log) {   /* patch CLAIMSMAIL: every e-mail id received and what happened to it (no names, no text) — admins and the office */
     const who = await require('./bid-inbox.js')._test.staffAuth(event); if (!who.ok) return J(who.code || 401, { error: who.error }); if (!who.admin && !who.office) return J(403, { error: 'Admins and the office only.' });
     try { return J(200, await CM.log(Math.min(60, Math.max(1, parseInt(qs.log, 10) || 7)))); } catch (e) { return J(503, { error: 'Busy — try again.' }); }
+  }
+  if (qs.missing) {   /* patch XACTIN: "In claims@ but not in the CRM", admins only: GET = the list, POST { id } = bring one in (_lib/claimlost.js) */
+    const B = require('./bid-inbox.js'), who = await B._test.staffAuth(event); if (!who.ok) return J(who.code || 401, { ok: false, error: who.error }); if (!who.admin) return J(403, { ok: false, error: 'Admins only.' });
+    const o = { L: B._lib, kv: kvStrict, get: async id => { try { return (await fetch('https://api.resend.com/emails/receiving/' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + env('RESEND_API_KEY') } })).status; } catch (e) { return 0; } }, run: async evt => (await handOff(JSON.stringify(evt))) ? { status: 200 } : processEvent(evt) };
+    try {
+      if (event.httpMethod === 'GET') return J(200, await require('./_lib/claimlost.js').list(o));
+      if (event.httpMethod !== 'POST') return J(405, { ok: false, error: 'Method not allowed' });
+      let b = {}; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) {} const r = await require('./_lib/claimlost.js').bring(s(b.id), o); return J(r.code || 200, r);
+    } catch (e) { return J(503, { ok: false, error: 'Busy, try again in a minute.' }); }
   }
   if (event.httpMethod !== 'POST') return J(405, { error: 'Method not allowed' });
   const raw = rawBody(event), v = verified(event, raw); if (!v.ok) return J(v.code, { error: v.why });
