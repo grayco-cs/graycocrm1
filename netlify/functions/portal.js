@@ -136,6 +136,7 @@ const FACEBOOK_URL = 'https://www.facebook.com/p/GrayCo-Construction-Services-LL
 const KV_KEYS = ['projects', 'invs', 'invoices', 'cos', 'changeOrders', 'estimates', 'projectDocs', 'users',
                  'customers', 'leads', 'punch', 'projectPayments', 'gc_deleted_projects', 'gc_tombstones' /* patch DELCASCADE */, 'gc_claims', 'jobAutoDefaults', 'gc_companies',   /* patch COTRAIN: the marketing switch of each company */
                  'gc_app_news',   /* patch APPNEWS: news and offers on every customer's portal */
+                 'gc_inv_sent',   /* patch INVRULE: an invoice a person just sent, until that computer's own save is in the list (_lib/invsend.js late) */
                  'gc_portal_auto_posts',   /* patch AUTAI: approved weekly updates / voice posts */
                  'gc_doc_categories',   /* patch PORTALFIX3: the company's own document categories (customer-visible ones are portal sections) */
                  'gc_senior_pm', 'gc_team_settings',   /* patch PMG: the Senior PM, "APMs may approve" (Admin → Employees) */
@@ -231,6 +232,7 @@ async function crmData(force){
   if (!force && kvCache && Date.now() - kvCache.at < KV_TTL) return kvCache.data;
   const data = await kvRead(KV_KEYS);
   try { const sv = await kvRead(['subs', 'vendors']); SUBN = DSC().subNameList(sv); } catch (e) {}   /* patch SCOPERULE: only the names are kept */
+  require('./_lib/invsend.js').late(data);   /* patch INVRULE */
   kvCache = { at: Date.now(), data: data };
   return data;
 }
@@ -2160,7 +2162,10 @@ async function queueInvoiceMail(invId, who, opts){
   }
   if (!isCustomerInvoice(r)) return { status: 400, out: { ok: false, notReady: true, error: 'A draft (or an invoice still in review) is not e-mailed.' } };
   try { await GL().loadCutoff(); } catch (e) {}
-  if (GL().isOld(invSourceAt(r))) return { status: 200, out: { ok: true, queued: false, beforeGoLive: true, error: 'This invoice is dated before the go-live cutoff — it is never e-mailed automatically (it is in the customer portal).' } };   /* patch GOLIVE2 */
+  if (!opts.press && !require('./_lib/invsend.js').rule().press(r) && GL().isOld(invSourceAt(r))) return { status: 200, out: { ok: true, queued: false, beforeGoLive: true, error: 'This invoice is dated before the go-live cutoff — it is never e-mailed automatically (it is in the customer portal).' } };   /* patch GOLIVE2 */
+  /* patch INVRULE (owner 12/24): a person's own Send (stamped on the invoice) needs no card; one a person already sent another way gets none either */
+  const IS = require('./_lib/invsend.js'), SR = IS.rule(), pressed = opts.press || await IS.pressOf(r, p, data, { pmOf: pmOf });
+  if (!pressed && SR.byHand(r)) return { status: 200, out: { ok: true, queued: false, byHand: true, error: 'A person already sent this one.' } };
   const qid = 'appr_inv_' + s(r.id);
   const cur = await kvListRead(AQ_KEY);
   if (cur && cur.list.some(function(x){ return s(x.id) === qid || (x.status !== 'rejected' && s((x.meta || {}).invoiceId) === s(r.id)); })) {
@@ -2176,10 +2181,10 @@ async function queueInvoiceMail(invId, who, opts){
   const doc = invoiceDoc(data, p, r);
   const title = 'Invoice #' + doc.number + ' ' + usd(doc.total) + ' to ' + (doc.client || to);
   const csInv = invCardSrc(r);   /* patch CARDSRC: the invoice's own hold words + who made it, kept on the card */
-  const q = await queueApproval({ id: qid, kind: 'invoice', pid: s(p.id), jobName: p.name, pm: pmOf(data, p), to: to, title: title,
+  const q = await queueApproval({ clickBy: pressed ? { name: pressed.by, email: pressed.email } : undefined, id: qid, kind: 'invoice', pid: s(p.id), jobName: p.name, pm: pmOf(data, p), to: to, title: title,
     subject: 'Invoice #' + doc.number + ' from GrayCo Construction Services \u2014 ' + usd(doc.balance || doc.total),
     html: invoiceMailHtml(doc, doc.pmPhone), attachments: [{ name: 'Invoice ' + doc.number + ' (the CRM\u2019s invoice — opens in any browser, Download PDF inside)', kind: 'pdf', invoiceId: s(r.id) }],   /* patch CUSTPORTAL */
-    meta: { invoiceId: s(r.id), invoiceNumber: doc.number, amount: doc.total, balance: doc.balance, isFinal: doc.isFinal, by: who && who.email || 'server', sourceAt: isFinite(invSourceAt(r)) ? new Date(invSourceAt(r)).toISOString() : '', holdSrc: csInv.holdSrc, invMadeBy: csInv.invMadeBy },
+    meta: { invoiceId: s(r.id), invoiceNumber: doc.number, amount: doc.total, balance: doc.balance, isFinal: doc.isFinal, by: pressed ? pressed.email : who && who.email || 'server', goesAlone: !pressed && SR.goesAlone(r) || undefined, sourceAt: pressed ? pressed.at : isFinite(invSourceAt(r)) ? new Date(invSourceAt(r)).toISOString() : '', holdSrc: csInv.holdSrc, invMadeBy: csInv.invMadeBy },
     madeBy: { kind: 'automation', name: 'Invoice e-mail queueing', auto: 'invoice_email_queue' } });
   return { status: q ? 200 : 502, out: { ok: !!q, id: qid, queued: !!q, title: title } };
 }
@@ -2425,6 +2430,7 @@ async function queueApproval(o){
   if (o && AM().isMoneyKind(o.kind) && o.channel !== 'sms' && !(reachR && /^(portal|text)$/.test(reachR.route)) && (o.pid || (o.meta && o.meta.customer))) {   /* patch APEMAILS */
     try { const d = await crmData(false), jp = o.pid ? findProject(d, o.pid) : null, cu = jp ? null : AM().custOf(d, null, o.meta && o.meta.customer); if (jp || cu) o = AM().addressItem(d, jp, o, cu); } catch (e) {}
   }
+  if (o && s(o.kind) === 'draw_draft') { const dr = o.meta && o.meta.apply && o.meta.apply.data && o.meta.apply.data.invoice; if (dr && require('./_lib/invsend.js').rule().goesAlone(dr)) o = Object.assign({}, o, { meta: Object.assign({}, o.meta, { goesAlone: true }) }); }   /* patch INVRULE: from Feb 1 the invoice behind it is made and sent by itself */
   const now = new Date().toISOString();
   const steps = Array.isArray(o.steps) && o.steps.length && o.steps.every(function(x){ return x === 'admin'; }) ? ['admin'] : stepsFor(o.kind, o.pm);   /* patch WELCOMEAPPR: a card that is an admin's only */
   const item = { id: s(o.id), kind: o.kind, title: s(o.title), jobId: s(o.pid), jobName: s(o.jobName), pm: o.pm ? o.pm.name : '', pmEmail: o.pm ? o.pm.email : '', channel: o.channel || 'email',
@@ -3008,6 +3014,7 @@ async function approvalAction(body, who){
     const itemsA = arr(ra.result);
     return { status: 200, out: { ok: true, sent: false, archived: op === 'archive', items: itemsA, item: itemsA.length === 1 ? itemsA[0] : undefined, skipped: bad } };
   }
+  if (op === 'invsend') return require('./_lib/invsend.js').send(body, who, { admin: admin, office: admin ? false : await isOffice(who), crmData: crmData, listOf: listOf, invoiceAndJob: invoiceAndJob, pmOf: pmOf, coWaitOf: coWaitOf, holdForItem: holdForItem, holdSay: holdSay, jaAllows: jaAllows, buildView: buildView, kvListRead: kvListRead, kvListUpdate: kvListUpdate, AQ_KEY: AQ_KEY, queueInvoiceMail: queueInvoiceMail, autoSendOne: autoSendOne, aqOutcome: aqOutcome, amount: invAmount, balance: invBalance, paid: invPaid, isCustomerInvoice: isCustomerInvoice, isHistoryInvoice: isHistoryInvoice, invNumber: invNumber });   /* patch INVRULE: a person's own Send on an invoice */
   if (op === 'queue') {
     /* the CRM's automatic thank-you e-mail (job complete + paid): it waits here for the PM, then an admin.
        The recipient is the job's own customer e-mail (never one the page sends). */
@@ -3113,7 +3120,7 @@ async function approvalAction(body, who){
   let isPm = (it0.pmEmail && low(it0.pmEmail) === low(who.email)) || (it0.pm && myName && low(it0.pm) === low(myName));
   /* patch PMG: the job's APM may take the PM's step only when an admin turned "APMs may approve" on (Admin → Employees) */
   let isApmStep = false;
-  if (!isPm && it0.step === 'pm') {
+  if (!isPm && it0.step === 'pm' && !AT().noField(it0)) {   /* patch INVRULE: never an APM on an invoice card */
     try {
       const d = await crmData(false); let ts = d.gc_team_settings; if (typeof ts === 'string') { try { ts = JSON.parse(ts); } catch (e) { ts = {}; } }
       if (ts && ts.apmCanApprove === true) {
@@ -3616,7 +3623,7 @@ async function autoSendOne(id, cfg, nowMs, ro){   /* APPRINBOX: ro = { ok(x), no
   let cqHold = false;
   let r = await kvListUpdate(AQ_KEY, function(l){
     const x = l.find(function(y){ return y && s(y.id) === s(id); });
-    cqHold = !!x && !CQ().off() && (cqClosed(x, nowMs) || (cqCust(x) && !trustRun));   /* patch CUST95: nobody clicked → it takes its turn (releaseScheduled), never a burst */
+    cqHold = !!x && !CQ().off() && (cqClosed(x, nowMs) || (cqCust(x) && (!trustRun || (x.meta && x.meta.goesAlone === true))));   /* patch INVRULE: an invoice that goes by itself takes its turn too */   /* patch CUST95: nobody clicked → it takes its turn (releaseScheduled), never a burst */
     if (!x || !(ro && ro.ok ? ro.ok(x) : AA.isDue(x, cfg, nowMs))) return { list: null, result: x };
     x.approvals = arr(x.approvals).concat([Object.assign({ step: x.step }, me)]);
     if (trustRun) x.trustRun = { at: at, note: note, rule: s(ro.rule) };   /* patch APPRTRUST: a click / a trusted kind — not an auto-approval */

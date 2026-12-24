@@ -144,6 +144,7 @@ async function sweep(opts){
       if (!r.id || seen[r.id]) continue; seen[r.id] = 1;
       if (!C.isCustomerInvoice(r) || !invSent(r) || hist(r)) continue;
       if (require('./invhold.js').workWait(data, r)) { tally({ skipped: 'change-order work not done yet' }); continue; }   /* patch COLOCK2 */
+      try { if (await require('./invhold.js').held(data, r)) { tally({ skipped: 'waits for its approval' }); continue; } } catch (e) { tally({ skipped: 'the approval could not be read' }); continue; }   /* patch INVRULE */
       const p = projOf(r.pid || r.projectId || r.jobId); if (!live(p)) continue;
       const num = C.invNumber(r), amt = C.invAmount(r), due = ymd(r.dueDate || r.due);
       if (on.ctext_invoice && C.invBalance(r) > 0) {
