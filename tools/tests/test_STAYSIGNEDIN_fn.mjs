@@ -3,7 +3,7 @@
 //   P. portal.grayco-cs.com (netlify/functions/portal-access.js)
 //      P1 an OLD customer session (made as 30 days from sign-in) is moved to a year from its next use
 //      P2 a customer signed in with a password gets a year; a clock 45 / 200 / 364 days on, each use slides it again
-//      P3 a starter-password ('pwchange') session is still short (30 days) — it opens nothing but the password step
+//      P3 a starter-password ('pwfirst') session is still short (30 days) — it opens nothing but the password step
 //      P4 the device backup: keep-set → a sealed HttpOnly cookie + the page's flag (never the token in plain); keep-restore → the
 //         session back; a tampered cookie / another site → nothing
 //      P5 Sign out → the session revoked, whoami "not active", the backup cookies cleared, restore gives nothing
@@ -167,8 +167,12 @@ try {
   KV.projects.push({ id: 'P2', name: 'Sample Bath', client: 'Quinn Sample', clientEmail: 'quinn@sample.test', address: '2 Sample St', status: 'Active', pm: 'Sample PM' });
   const LINK2 = tok43(); T.gc_portal.push({ token: LINK2, project_id: 'P2', revoked: false });
   r = await pa('signin-password', { body: { email: 'quinn@sample.test', password: 'Quinn' } });
+  /* patch FIRSTCODE: the starting password only sends a 6-digit code; the code gives the "set your own password" session (the code is found from its fingerprint: mail is off here) */
+  const CR = T.gc_portal_code[T.gc_portal_code.length - 1], hm = v => crypto.createHmac('sha256', 'svc-test').update(v).digest('hex'); let CD = ''; for (let i = 0; i < 1e6 && !CD; i++) { const c = String(i).padStart(6, '0'); if (hm(CR.id + ':' + c) === CR.code_hash) CD = c; }
+  ok(r.status === 200 && r.j.step === 'code' && !r.j.session, 'the starting password alone gives no session', r.j);
+  r = await pa('signin-verify', { body: { who: 'quinn@sample.test', code: CD, first: true } });
   const ST = rowOf(r.j.session || '');
-  ok(r.status === 200 && r.j.mustChange === true && ST && ST.kind === 'pwchange' && Date.parse(ST.expires_at) < Date.now() + 31 * DAY, 'the "set your own password" session stays 30 days and opens nothing else', [r.j, ST && ST.expires_at]);
+  ok(r.status === 200 && r.j.mustChange === true && ST && ST.kind === 'pwfirst' && Date.parse(ST.expires_at) < Date.now() + 31 * DAY, 'the "set your own password" session stays 30 days and opens nothing else', [r.j, ST && ST.expires_at]);
 
   section('P4 the device backup cookie');
   const jar = {};

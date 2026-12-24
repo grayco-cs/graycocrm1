@@ -198,6 +198,12 @@ async function holdCust(n, card, me){
   const rec = { id: 'WXH' + hash(card.key + '|' + n.pid), pid: n.pid, text: n.text, last: s(n.last), day: s(obj(card.meta).day), card: card.key, by: me, at: new Date(D.now()).toISOString(), status: 'held' };
   return D.kvListUpdate(HELD_KEY, function(l){ if (l.some(function(x){ return x && x.id === rec.id; })) return null; return { list: l.concat([rec]).slice(-500), check: function(a){ return a.some(function(x){ return x && x.id === rec.id; }); } }; });
 }
+/* patch NEWONLY: January 4 — customer notes still waiting from before never go. → the list for the office */
+async function dropBefore(ms, why){
+  const old = x => x && x.status === 'held' && !(Date.parse(s(x.at)) >= ms), cur = await D.core().kvListRead(HELD_KEY); let l = []; if (!cur) throw new Error('the weather notes could not be read'); if (!cur.list.some(old)) return l;
+  const r = await D.kvListUpdate(HELD_KEY, function(a){ l = []; a.forEach(function(x){ if (!old(x)) return; l.push({ at: x.at, who: '', what: x.text }); x.status = 'archived'; x.why = why; x.doneAt = new Date(D.now()).toISOString(); }); return l.length ? { list: a } : null; });
+  if (!r || !r.ok) throw new Error('the weather notes could not be written'); return l;
+}
 /* cust-release.js (the existing 10-minute customer clock, no new timer): once data-entry mode is off, each held customer note whose
    weather day is still today or later goes to the customer's portal thread; an older one is archived ("dates passed"), never sent */
 async function releaseHeld(){
@@ -215,4 +221,4 @@ async function releaseHeld(){
   return { sent: sent };
 }
 
-module.exports = { D, CACHE_KEY, HELD_KEY, OFFICE, onInboxDecision, forecast, classify, daysOf, buildNotes, wxCard, wxSend, releaseHeld, ptKey };
+module.exports = { D, CACHE_KEY, HELD_KEY, OFFICE, onInboxDecision, forecast, classify, daysOf, buildNotes, wxCard, wxSend, dropBefore, releaseHeld, ptKey };

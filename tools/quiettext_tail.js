@@ -50,7 +50,7 @@ if (!S.tab) S.tab = 'employee';
 function rowHtml(r){
   var b = BUCKET[r.bucket] || BUCKET.useful;
   var h = '<tr data-qt-kind="' + esc(r.id) + '"><td><b>' + esc(r.label) + '</b> <span class="bk" style="background:' + b[1] + ';color:' + b[2] + '">' + esc(b[0]) + '</span>'
-    + (r.chatty ? '<span class="chat">💬 may be chatty</span>' : '') + (r.paused ? '<span class="chat" title="Customer sends wait for data-entry mode to end">⏸ starts 1/4/2027</span>' : '')
+    + (r.chatty ? '<span class="chat">💬 may be chatty</span>' : '') + (r.paused ? '<span class="chat" title="Customer sends wait for data-entry mode to end">⏸ starts 1/4/2027, new customers only</span>' : '')
     + '<div class="m">' + esc(r.ch) + ' · ' + esc(r.trigger) + ' · ' + esc(r.often) + (r.approves && !/^Nobody/.test(r.approves) ? ' · approved by ' + esc(r.approves) : '') + '</div>'
     + '<div class="m">' + esc(r.locked ? r.why : r.rec) + '</div></td><td>';
   if (r.locked) h += '<span class="fixed">🔒 Always sent — ' + esc(r.why) + '</span>';
@@ -81,7 +81,7 @@ function html(){
       + '<span class="note">Same text to one person: once in 24 h. Quiet hours stay (employees 6 PM – 7 AM, Owners until 9 PM). Leads, emergencies, customer / sub conversations are not limited.</span></div>';
     if (a[0] === 'sub') h += '<div class="cap"><label><b>Automated e-mails + texts per sub per day, at most</b> <input type="number" min="1" max="20" value="' + esc(caps.sub) + '" data-qt-caps="sub"></label><span class="note">Over it → their portal only. Required ones and what a person sends (invites, messages) do not count.</span></div>';
     if (a[0] === 'customer') h += '<div class="cap"><label><b>Per customer: at most</b> <input type="number" min="1" max="10" value="' + esc(caps.customerDay) + '" data-qt-caps="customerDay"> a day</label><label>and <input type="number" min="1" max="30" value="' + esc(caps.customerWeek) + '" data-qt-caps="customerWeek"> a week</label>'
-      + '<span class="note">Over it → a portal post instead. Required ones do not count. Customer sends wait for data-entry mode to end (1/4/2027).</span></div>';
+      + '<span class="note">Over it → a portal post instead. Required ones do not count. Customer sends wait for data-entry mode to end (1/4/2027). After that automatic texts and e-mails go only to customers who are new from that day on.</span></div>';
     groups.forEach(function(g){
       h += '<h4>' + esc(g) + '</h4><table><thead><tr><th>Message</th><th>Send as</th></tr></thead><tbody>';
       mine.filter(function(r){ return r.group === g; }).forEach(function(r){ h += rowHtml(r); });

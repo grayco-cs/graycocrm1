@@ -86,6 +86,8 @@ global.fetch = async (url, init) => {
       if (v.startsWith('eq.')) rows = rows.filter(r => String(r[k]) === dv(v.slice(3)));
       else if (v.startsWith('in.')) rows = rows.filter(r => inl(v).includes(String(r[k])));
       else if (v.startsWith('gt.')) rows = rows.filter(r => String(r[k]) > dv(v.slice(3)));
+      else if (v.startsWith('neq.')) rows = rows.filter(r => String(r[k]) !== dv(v.slice(4)));   /* patch FIRSTCODE */
+      else if (v.startsWith('lt.')) rows = rows.filter(r => r[k] != null && String(r[k]) < dv(v.slice(3)));
       else if (v === 'is.null') rows = rows.filter(r => r[k] == null);
     }
     if (q.get('limit')) rows = rows.slice(0, +q.get('limit'));
@@ -110,6 +112,8 @@ const bid = (tok, action, body) => call(SPF, Object.assign({ action }, body || {
 const sa = (tok, body) => call(SA, body, { authorization: 'Bearer ' + tok });
 const team = () => T.sp_rows.filter(r => r.collection === 'team').map(r => r.data);
 const pwSignin = async (email, pw) => pa('signin-password', { email, password: pw });
+/* patch FIRSTCODE: a first sign-in = the starting password, then the e-mailed 6-digit code */
+const firstSignin = async (who, word) => { const n = MAIL.length, a = await pwSignin(who, word); if (a.b.step !== 'code') return a; const m = MAIL.slice(n).map(x => (/>\s*(\d{6})\s*</.exec(String(x.html)) || [])[1]).find(Boolean); return pa('signin-verify', { who, code: m, first: true }); };
 const codeSignin = async (who) => {
   const n0 = MAIL.length; await pa('signin-start', { who });
   const mm = MAIL.slice(n0).find(x => (x.to || []).map(String).join().toLowerCase().indexOf(String(who).toLowerCase()) > -1);
@@ -322,7 +326,7 @@ let fredProf = null;
 /* ═══ 8. customers: never the sub portal; residential household; GC company ═══ */
 let caseyS = '', halS = '';
 {
-  const c = await pwSignin('casey@samplehome.test', 'casey');
+  const c = await firstSignin('casey@samplehome.test', 'casey');
   caseyS = c.b.session;
   ok('8 a homeowner signs in as before (e-mail + first name) → the customer portal', c.st === 200 && c.b.kind === 'customer', c);
   { const np = await pas(caseyS, 'c-password', { password: 'Casey-Own-77' }); ok('8 … the starter password opens nothing until they set their own', np.st === 200, np); if (np.b && np.b.session) caseyS = np.b.session; }
@@ -345,7 +349,7 @@ let caseyS = '', halS = '';
   const ht = await pas(halS, 'c-team'), ha = await pas(halS, 'c-team-add', { name: 'Kid', email: 'kid@samplehome.test' });
   ok('8 … in a residential household only the account holder adds / removes people', ht.st === 200 && ht.b.canManage === false && ha.st === 403 && !leaks(ht.b), { ht: ht.b, ha });
   const hp = await pwSignin('hal@samplehome.test', 'hal');
-  ok('8 … a household member has no "first name" starter password (code sign-in, then their own)', hp.st === 401, hp);
+  ok('8 … a household member has no "first name" starter password (code sign-in, then their own)', !hp.b.session, hp);
   const sp1 = await pas(halS, 'c-password', { password: 'Hal-Own-Pass-1' }), hp2 = await pwSignin('hal@samplehome.test', 'Hal-Own-Pass-1');
   ok('8 … he sets his own password (stored under HIS login only) and signs in with it', sp1.st === 200 && hp2.st === 200 && hp2.b.kind === 'customer' && (await pwSignin('casey@samplehome.test', 'Casey-Own-77')).st === 200 && (await pwSignin('casey@samplehome.test', 'Hal-Own-Pass-1')).st === 401, { sp1, hp2 });
   const msg = await pas(halS, 'c-send', { projectId: HOME.id, text: 'Hi from Hal' });
@@ -354,7 +358,7 @@ let caseyS = '', halS = '';
   const hj = await pas(halS, 'c-jobs');
   ok('8 the holder removes Hal → kept on record, his session ends', rm.st === 200 && team().find(m => m.id === halId).status === 'removed' && hj.st === 404, { rm: rm.b, hj });
   /* GC / commercial */
-  const g = await pwSignin('pm@bigboxbuild.test', 'gail');
+  const g = await firstSignin('pm@bigboxbuild.test', 'gail');
   await pas(g.b.session, 'c-password', { password: 'Gail-Own-88' });
   const gt = await pas(g.b.session, 'c-team');
   ok('8 a GC / commercial customer: 👥 My team (not "Household")', g.st === 200 && gt.st === 200 && gt.b.household === false && gt.b.canManage === true, { g, gt: gt.b });

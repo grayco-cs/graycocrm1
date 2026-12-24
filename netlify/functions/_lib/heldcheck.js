@@ -1,5 +1,5 @@
-/* netlify/functions/_lib/heldcheck.js — HELDCHECK (12/24): an approved message that waited (after hours → 9 AM, its turn, data-entry mode →
-   January 4) is looked at again right before it goes. The records are read fresh:
+/* netlify/functions/_lib/heldcheck.js — HELDCHECK (12/24): an approved message that waited (after hours → 9 AM, its turn, data-entry mode
+   switched on again after January 4) is looked at again right before it goes. The records are read fresh:
      gone    (voided, deleted, back to draft, paid, signed, lead lost, portal off)  → never sent; the card is closed and says why
      changed (amount, due date, e-mail / cell, address, archived job)               → not sent with the old text; back to Approvals
      not readable                                                                    → it keeps waiting, the next run asks again — never sent blind
@@ -52,6 +52,7 @@ async function look(item, data, nowMs){
   const id = invId(item);
   if (id) {
     const d = await gone(data, ['invs:' + id, 'invoices:' + id]); if (d) return no('the invoice was deleted' + (d > 1 ? on(d) : ''));
+    if (require('./invsend.js').notSaved(data, id)) return wait('the invoice as it was sent is not saved in the cloud yet');   /* INVRULE: his press came, his computer's save did not */
     const r = invRow(data, id); if (!r) return wait('the invoice could not be read');
     const st = low(r.status), when = s(r.voidedAt || r.updatedAt || r.savedAt);
     if (r.deleted || r._deleted || r.archived) return no('the invoice was deleted' + on(r.deletedAt || when));
@@ -62,7 +63,7 @@ async function look(item, data, nowMs){
     const was = obj(seen.inv), amt = cents(C.invAmount(r)), bal = cents(C.invBalance(r)), due = s(r.dueDate || r.due).slice(0, 10), have = seen.inv;
     const b0 = have && was.balance !== bal ? was.balance : m.balance != null && !item.editedBy && cents(m.balance) !== bal ? cents(m.balance) : have && was.amount !== amt ? was.amount : null;
     if (b0 != null) { const to = have && was.balance === bal && was.amount !== amt ? amt : bal; ch.push('the amount changed from ' + usd(b0 / 100) + ' to ' + usd(to / 100)); words = true; }
-    if (have && was.due !== due) { ch.push('the due date changed' + (due ? ' to ' + dayL(due) : '')); words = true; }
+    if (have && was.due && was.due !== due)   /* an empty one filled in is no change */ { ch.push('the due date changed' + (due ? ' to ' + dayL(due) : '')); words = true; }
   }
   if (k === 'contract' && s(m.ref)) {
     if (await gone(data, ['estimates:' + s(m.ref)])) return no('the estimate was deleted');

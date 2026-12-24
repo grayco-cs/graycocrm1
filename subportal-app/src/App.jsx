@@ -363,7 +363,7 @@ const T = {
     myWork: 'My Work & Pay',
     pendingBanner: 'Waiting for GrayCo approval. Your account is waiting for GrayCo to approve it. Meanwhile, upload your W-9 and insurance certificates here — it speeds up approval. Questions? Call 901-585-0944.',
     forgotPassword: 'Forgot password?',
-    resetSent: 'If that e-mail has an account, a link to choose a new password is on its way.',
+    resetSent: 'If that e-mail has an account, a link to choose a new password is on its way. We send only a few a day, so use the newest one you got (check spam too). Nothing after 5 minutes? Call 901-585-0944.',
     loginEmail: 'Email',
     mwIntro: 'Your work with GrayCo, straight from our books: jobs you are on, invoices we have received from you and where each one stands, and what we have on file for your insurance and taxes.',
     mwNotLinked: 'Your company is not connected to GrayCo\'s records yet. Once the office links your account, your jobs, payments and 1099 information will show here. Call 901-585-0944 if you have already worked with us.',
@@ -682,7 +682,7 @@ const T = {
     myWork: 'Mi Trabajo y Pagos',
     pendingBanner: 'Esperando la aprobación de GrayCo. Su cuenta está esperando la aprobación de GrayCo. Mientras tanto, suba aquí su W-9 y certificados de seguro — así se aprueba más rápido. ¿Preguntas? Llame al 901-585-0944.',
     forgotPassword: '¿Olvidó su contraseña?',
-    resetSent: 'Si ese correo tiene una cuenta, le enviamos un enlace para elegir una nueva contraseña.',
+    resetSent: 'Si ese correo tiene una cuenta, va en camino un enlace para elegir una nueva contraseña. Solo enviamos unos pocos al día: use el más nuevo (revise también el spam). ¿Nada en 5 minutos? Llame al 901-585-0944.',
     loginEmail: 'Correo electrónico',
     mwIntro: 'Su trabajo con GrayCo, tomado de nuestros registros: los trabajos en los que está, las facturas que hemos recibido de usted y su estado, y lo que tenemos archivado de su seguro e impuestos.',
     mwNotLinked: 'Su compañía todavía no está conectada a los registros de GrayCo. Cuando la oficina vincule su cuenta, aquí verá sus trabajos, pagos e información del 1099. Llame al 901-585-0944 si ya ha trabajado con nosotros.',
@@ -2398,7 +2398,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
     setResetNote(null); setBusy(true);
     const r = await requestPasswordReset(exists);
     setBusy(false);
-    setResetNote(r.error ? { ok: false, msg: r.error } : { ok: true, msg: Ls('We e-mailed a link to choose a new password. It works once — check your inbox (and spam), tap it, and pick a new password.', 'Le enviamos un enlace para elegir una contraseña nueva. Sirve una vez — revise su correo (y spam), tóquelo y elija una contraseña nueva.') });
+    setResetNote(r.error ? { ok: false, msg: r.error } : { ok: true, msg: t.resetSent });
   }
 
   async function handleLogin() {

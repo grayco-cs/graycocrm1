@@ -250,13 +250,13 @@ ok('B9 no cell given → no text (e-mail link only)', r1.st === 200 && !pf('ida@
 CT._reset(); clock = 0;
 const sends = [];
 for (let i = 0; i < 7; i++) { sends.push((await CT.sendCode('901-555-0183', '123456', {})).skipped || 'sent'); clock += i === 0 ? 10e3 : 61e3; }
-ok('B10 per number: at most one text a minute and five an hour', JSON.stringify(sends) === JSON.stringify(['sent', 'too-soon', 'sent', 'sent', 'sent', 'sent', 'too-soon']), sends);
+ok('B10 per number: at most one text a minute and three an hour', JSON.stringify(sends) === JSON.stringify(['sent', 'too-soon', 'sent', 'sent', 'too-soon', 'too-soon', 'too-soon']), sends);
 ok('B10 never to one of our own numbers, never to a non-US / short number', (await CT.sendCode('+1 901-555-0111', '123456')).skipped === 'ours' && (await CT.sendCode('555-0100', '123456')).skipped === 'no-cell' && (await CT.sendCode('+44 20 7946 0958', '123456')).skipped === 'no-cell');
 ok('B10 Spanish wording', /^GrayCo: su código es 123456 para confirmar su registro\. Sirve 10 minutos/.test(CT.bodyOf('123456', { lang: 'es', what: 'signup', min: 10 })));
 
 /* ═════ sub portal sign-in codes (portal.grayco-cs.com) ═════ */
 console.log('\nC. SUB PORTAL SIGN-IN CODES');
-CT._reset(); clock = 0; SMS.length = 0; MAIL.length = 0;
+CT._reset(); clock = 0; SMS.length = 0; MAIL.length = 0; T.gc_portal_lock = [];   /* a fresh day (3 codes an hour, 5 a day to one person: PERSONWALL) */ 
 const lastMailCode = e => { const m = MAIL.filter(x => (x.to || []).includes(e) && /code/i.test(x.subject || '')).pop(); return m ? (/(\d{6})/.exec((m.html || '').replace(/<[^>]+>/g, ' ')) || [])[1] : ''; };
 let p = await pa({ action: 'signin-start', who: 'sam@sampledrywall.test' });
 const sm = smsTo('9015550141');
@@ -273,7 +273,7 @@ T.gc_lead_inbox_kv = [];
 tick(); p = await pa({ action: 'signin-start', who: '901-555-0122' });
 const pE = await pa({ action: 'signin-start', who: 'stranger@nowhere.test' });
 ok('C4 a number / e-mail on no record: the same answer, no text', p.st === 200 && JSON.stringify(p.b) === JSON.stringify(pE.b) && p.b.sent === true && smsTo('9015550122').length === 0, [p.b, pE.b]);
-twilioOff(); tick(); const s0 = SMS.length, m0 = MAIL.length;
+twilioOff(); tick(); T.gc_portal_lock = [];   /* a fresh day (3 codes an hour, 5 a day to one person: PERSONWALL) */ const s0 = SMS.length, m0 = MAIL.length;
 p = await pa({ action: 'signin-start', who: 'sam@sampledrywall.test' });
 const p2 = await pa({ action: 'signin-start', who: '901-555-0177' });
 const codeMailsN = () => MAIL.slice(m0).filter(x => /code/i.test(x.subject || '')).map(x => x.to.join());
@@ -281,7 +281,7 @@ ok('C5 Twilio not set up → e-mail only, exactly as before (typed e-mail, and a
 ok('C6 no code, no Twilio secret in any answer or e-mail', !JSON.stringify(MAIL).includes('test-token') && !JSON.stringify([p, p2]).match(/\d{6}/));
 twilioOn();
 /* a sub link opened on a new phone (device code): the cell on file by text AND the e-mail (was: the text only when Twilio was set up) */
-CT._reset(); clock = 0; const sd = SMS.length, md = MAIL.length;
+CT._reset(); clock = 0; T.gc_portal_lock = [];   /* a fresh day (3 codes an hour, 5 a day to one person: PERSONWALL) */ const sd = SMS.length, md = MAIL.length;
 let d = await pa({ action: 'device-start' }, { 'x-portal-token': 'L'.repeat(43) });
 const dsm = smsTo('9015550141').slice(-1)[0];
 ok('C7 device code: texted to the cell on their record and e-mailed — the same code', d.st === 200 && SMS.length === sd + 1 && codeIn(dsm) && codeIn(dsm) === lastMailCode('sam@sampledrywall.test') && MAIL.length === md + 1, { d, sms: SMS.length - sd, mails: MAIL.length - md });

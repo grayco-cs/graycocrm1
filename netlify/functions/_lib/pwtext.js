@@ -39,6 +39,7 @@ const _D = {
   mailCode: async function(email, code, o){ return false; },
   setPassword: async function(authUserId, pw){ return { ok: false }; },
   signIn: async function(email, pw){ return null; },        /* → Supabase token answer { access_token, refresh_token, expires_in, user } */
+  pair: function(list){},                                   /* this e-mail and this mobile are one person (_lib/personwall.js) */
   bell: async function(key, title, sub){ return false; },
   hit: async function(key, winSec){ return 1; }             /* a shared counter (mailguard D.hit) */
 };
@@ -51,6 +52,7 @@ async function start(email, ip, o){
   const prof = await _D.user(email);
   if (!usable(prof)) return { ok: true, sent: 'none', message: NO_ACCT };
   let phone = phone10(prof.phone); if (phone.length !== 10) { try { phone = phone10(await _D.crmPhone(prof)); } catch (e) { phone = ''; } }
+  _D.pair([email, phone]);
   const t = _D.now(), cur = prof.pwText || {}, es = prof.lang === 'es';
   /* one text a minute per phone: the code already sent keeps working */
   if (phone.length === 10 && s(cur.via) === 'text' && s(cur.phoneTail) === phone.slice(-4) && t - (Date.parse(s(cur.sentAt)) || 0) < GAP_MS && Date.parse(s(cur.exp)) > t) {

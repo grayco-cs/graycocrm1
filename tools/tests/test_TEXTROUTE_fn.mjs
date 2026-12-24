@@ -55,6 +55,7 @@ global.fetch = async function(url, init = {}){
   return J(404, {});
 };
 require(path.join(SRC, '_lib/pause.js')).install();
+require(path.join(SRC, '_lib/newcust.js'))._t.set({ off: true });   /* the new-customers-only rule has its own test (NEWONLY) */
 const AUTO = require(path.join(SRC, '_lib/automations.js'));
 let AUTO_ON = true;
 { const _on = AUTO.isOn; AUTO.isOn = async function(k, o){ if (k === 'staff_text_alerts') return true; if (k === 'text_auto_answers') return AUTO_ON; return _on.call(AUTO, k, o); }; }
