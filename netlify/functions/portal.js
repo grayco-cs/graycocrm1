@@ -3477,7 +3477,7 @@ async function heldOutcome(item, claim, v){
   const id = s(item.id), nowMs = Date.now(), at = new Date(nowMs).toISOString(), t0 = Date.parse(s(item.unreadSince)) || nowMs;
   const lost = v.later && nowMs - t0 > 864e5;   /* a whole day not readable: a person looks */
   const say = v.drop ? 'Not sent: ' + v.drop + '.' : v.later ? (lost ? 'Not sent: ' + v.later + ' for a day. Look again.' : '') : 'Not sent: changed since it was approved — ' + v.again.join(', ') + '. Look again.';
-  let fr = null; if (v.again && s(item.kind) === 'invoice' && !item.editedBy) { try { fr = await freshInvoiceCard(item); } catch (e) { fr = null; } }
+  let fr = null; if (v.again && /^(invoice|final_invoice|final_reminder)$/.test(s(item.kind)) && !item.editedBy) { try { fr = await freshInvoiceCard(item); } catch (e) { fr = null; } }
   const st = v.drop ? 'expired' : v.later && !lost ? 'scheduled' : 'waiting';
   const r = await kvListUpdate(AQ_KEY, function(l){
     const x = l.find(function(y){ return y && s(y.id) === id; }); if (!x || x.claim !== claim) return null;
@@ -3509,14 +3509,19 @@ async function heldTodo(x, say){
 /* the invoice's card made new from the invoice as it is now (nobody changed its words) */
 async function freshInvoiceCard(item, d0){
   const d = d0 || await crmData(true), ij = invoiceAndJob(d, s((item.meta || {}).invoiceId)); if (!ij) return null;
-  const f = invCardParts(d, ij.p, ij.r), had = arr(item.edits).length ? {} : { to: s(item.to) };
-  let o = { id: s(item.id), kind: 'invoice', channel: 'email', to: s((((item.meta || {}).reach || {}).was || {}).to) || had.to || s(item.to), title: f.title, subject: f.subject, html: f.html, meta: Object.assign({}, item.meta, f.meta) };
+  const fk = /^final_(invoice|reminder)$/.test(s(item.kind)) ? s(item.kind) : ''; let f = invCardParts(d, ij.p, ij.r), due = null;
+  if (fk) {   /* the final invoice's own letter (runReminders), with today's amount */
+    const v = await buildView(d, ij.p, { keepInv: s(ij.r.id) }), jn = v.job.name || 'your job'; due = v.money && v.money.due;
+    f = { title: s(item.title), subject: fk === 'final_invoice' ? 'Your final invoice from GrayCo — ' + jn : 'Friendly reminder: your GrayCo invoice — ' + jn, html: mailHtml(fk === 'final_invoice' ? 'first' : 'reminder', v, LINK_PH), meta: Object.assign({}, f.meta, { amount: money(due), balance: invBalance(ij.r) }) };
+  }
+  const had = arr(item.edits).length ? {} : { to: s(item.to) };
+  let o = { id: s(item.id), kind: fk || 'invoice', channel: 'email', to: s((((item.meta || {}).reach || {}).was || {}).to) || had.to || s(item.to), title: f.title, subject: f.subject, html: f.html, meta: Object.assign({}, item.meta, f.meta) };
   const mail = low(ij.p.clientEmail || ij.p.customerEmail || ij.p.email); if (mail && (!arr(item.edits).some(function(e){ return (e.fields || []).indexOf('to') >= 0; }) || (item.seen && item.seen.job && low(o.to) === s(item.seen.job.email)))) o.to = mail;
   delete o.meta.reach; delete o.meta.coWait;
-  let rr = null; try { rr = await CR().routeFor(d, ij.p, 'invoice', { email: o.to, phone: '' }); } catch (e) { rr = null; }
+  let rr = null; try { rr = await CR().routeFor(d, ij.p, fk || 'invoice', { email: o.to, phone: '' }); } catch (e) { rr = null; }
   if (!rr || !/^(portal|text)$/.test(rr.route)) { try { o = AM().addressItem(d, ij.p, o, null); } catch (e) {} }
   o.text = htmlText(o.html);
-  if (rr && rr.route !== 'none') { try { CR().shapeItem(o, rr, CR().words('invoice', { job: s(ij.p.name), number: s(f.meta.invoiceNumber), amount: f.meta.balance }), textHtml); } catch (e) {} }
+  if (rr && rr.route !== 'none') { try { CR().shapeItem(o, rr, CR().words(fk || 'invoice', { job: s(ij.p.name), number: s(f.meta.invoiceNumber), amount: fk ? due : f.meta.balance }), textHtml); } catch (e) {} }
   return { title: o.title, subject: o.subject, html: o.html, text: o.text, to: o.to, channel: o.channel, meta: o.meta, toMore: o.toMore, cc: o.cc, apAuto: o.apAuto };
 }
 /* January 1 (owner: never a mass send): what was approved more than 7 days ago does not go by itself — it comes back as one list, one To-Do */
@@ -3896,7 +3901,7 @@ async function runReminders(opts){
         await queueApproval({ id: 'appr_final_' + invId + '_' + n + '_' + nowIso.slice(0, 10), kind: first ? 'final_invoice' : 'final_reminder', pid: pid, jobName: p.name, pm: pmOf(data, p), to: to,
           subject: first ? 'Your final invoice from GrayCo — ' + (view.job.name || 'your job') : 'Friendly reminder: your GrayCo invoice — ' + (view.job.name || 'your job'),
           html: mailHtml(first ? 'first' : 'reminder', view, LINK_PH), attachments: [{ name: 'Final invoice' + (fi.number ? ' ' + fi.number : '') + ' (in the customer portal)', kind: 'portal' }],
-          meta: { invoiceId: invId, invoiceNumber: s(fi.number), amount: money(view.money.due), reminders: n, sourceAt: isFinite(invSourceAt(inv)) ? new Date(invSourceAt(inv)).toISOString() : '' } });
+          meta: { invoiceId: invId, invoiceNumber: s(fi.number), amount: money(view.money.due), balance: invBalance(inv), reminders: n, sourceAt: isFinite(invSourceAt(inv)) ? new Date(invSourceAt(inv)).toISOString() : '' } });
         await patchMail(invId, { todo_at: nowIso, last_result: 'approval' });
         report.approvals = (report.approvals || 0) + 1;
         continue;

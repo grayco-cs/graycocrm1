@@ -165,7 +165,7 @@ async function send(body, who, D){
   if (open) {   /* it already has a card (waiting, or sent back before): this person's Send is the decision on it */
     cid = s(open.id); const me = { step: s(open.step) || 'pm', by: press.by, email: em, role: role, at: at, click: true };
     /* the card's words are from the day it was made: they are made new from the invoice he sends now (words a person typed stay while the amount is the same) */
-    let fr = null; if (s(open.kind) === 'invoice' && (!s(open.editedBy) || Math.abs(D.balance(r) - Number((open.meta || {}).balance)) > 0.004)) fr = await D.freshCard(open, data);
+    let fr = null; const b0 = Number((open.meta || {}).balance); if (/^(invoice|final_invoice)$/.test(s(open.kind)) && (!s(open.editedBy) || !isFinite(b0) || Math.abs(D.balance(r) - b0) > 0.004)) fr = await D.freshCard(open, data);
     const w = await D.kvListUpdate(D.AQ_KEY, function(l){ const x = l.find(function(y){ return y && s(y.id) === cid; }); if (!x || /^(sent|recorded|scheduled|sending)$/.test(s(x.status))) return { list: null, result: x };
       if (fr) Object.keys(fr).forEach(function(k){ if (fr[k] === undefined) delete x[k]; else x[k] = fr[k]; });
       x.status = 'waiting'; delete x.autoFailed; x.byClick = { name: press.by, email: em, at: at }; x.meta = Object.assign({}, x.meta || {}, { sourceAt: at }); delete x.meta.goesAlone; x.updatedAt = at;
