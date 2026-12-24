@@ -76,6 +76,8 @@ const SUB = [
 /* ── customers (enforced in _lib/custreach.js routeFor / deliver for the kinds it routes) ──
    Every customer send is held by data-entry mode until 2027-01-04 (pause.js ENDS_AT) except a reply the customer asked for, an
    emergency reply and the first-appointment welcome. On 2027-01-04 a kind starts sending only if its ⚡ Automations switch is ON. */
+/* patch REFTEXT (owner 12/24): the one text to a referred friend (_lib/reftext.js fills {first} and {member}) */
+const FRIEND_TEXT = 'Hi {first}, your friend {member} referred you to GrayCo Construction. We would love to hear about your project. Reply here or call 901-585-0944. Reply STOP to opt out.';
 const CUST = [
   R({ id: 'c_signin', aud: 'customer', group: 'Required', label: 'Portal sign-in code / password reset', ch: 'Text / e-mail', trigger: 'The customer asks', often: 'On request', today: 'Always (passes data-entry mode)', bucket: 'required', why: 'Security — the person asked for it.', rec: 'Required — locked.' }),
   R({ id: 'c_esign', aud: 'customer', group: 'Required', label: 'E-signed contract copy', ch: 'E-mail', trigger: 'The customer signs', often: 'Once per paper', today: 'Always', bucket: 'required', why: 'Legal — e-sign law (ESIGN / UETA) says the signer gets a copy.', rec: 'Required — locked.' }),
@@ -87,6 +89,7 @@ const CUST = [
   R({ id: 'c_past_due_final', aud: 'customer', group: 'Money', label: 'Past-due FINAL notice (day 30, commercial day 90)', ch: 'Text / e-mail (their setting)', trigger: 'Last past-due step', often: 'Once', approves: 'Office (✅ Approvals)', today: 'By their setting', paused: true, auto: 'ar_reminders', bucket: 'required', why: 'Money / legal — the last notice before collections or a lien.', rec: 'Required — locked (once, approved).', wired: 'yes', modes: C, ck: ['past_due_final'] }),
   R({ id: 'c_missed_call', aud: 'customer', group: 'Leads', label: 'Missed-call text-back', ch: 'Text', trigger: 'A missed call', often: 'Once per call', today: 'On (held by data-entry mode except emergencies)', paused: true, auto: 'missed_call_textback', bucket: 'useful', rec: 'Keep — once per caller per day.' }),
   R({ id: 'c_lead_texts', aud: 'customer', group: 'Leads', label: 'Lead texts: thanks / what you need, then "a PM will reach out"', ch: 'Text', trigger: 'New lead / marked GOOD', often: 'Twice per lead', today: 'On after 1/4/2027', paused: true, auto: 'lead_qualify_text', bucket: 'useful', rec: 'Keep — once each.' }),
+  R({ id: 'c_friend_text', aud: 'customer', group: 'Leads', label: '🤝 Referred friend: "' + FRIEND_TEXT.replace('{first}', 'Sam').replace('{member}', 'Pat Sample') + '"', ch: 'Text', trigger: 'A customer adds a friend in the portal (Refer a friend), who said it is OK', often: 'Once, ever, per friend (5 a day per customer, 20 a day in all)', today: 'On after 1/4/2027', paused: true, bucket: 'useful', rec: 'Keep — once. Off = the lead only.', wired: 'yes', modes: ['auto', 'off'] }),   /* patch REFTEXT */
   R({ id: 'c_welcome', aud: 'customer', group: 'Leads', label: '👋 Welcome text + e-mail (new customer)', ch: 'Text + e-mail', trigger: 'First appointment / job', often: 'Once', today: 'On (allowed in data-entry mode)', auto: 'customer_welcome', bucket: 'useful', rec: 'Keep — once. E-mail only when no cell.' }),
   R({ id: 'c_appt', aud: 'customer', group: 'Leads', label: 'Appointment confirmation + 4 PM day-before reminder', ch: 'Text', trigger: 'Schedule change / day before', often: 'Per appointment', today: 'Off', paused: true, auto: 'appt_confirmations', bucket: 'useful', rec: 'Keep — one confirmation + one reminder.' }),
   R({ id: 'c_text_auto', aud: 'customer', group: 'Leads', label: 'Text auto-answers (rules / hours)', ch: 'Text', trigger: 'A customer texts', often: 'Per text', today: 'Off', paused: true, auto: 'text_auto_answers', bucket: 'not', rec: 'Not needed — a person answers. Off (STOP / HELP still answer).' }),
@@ -108,4 +111,4 @@ const CUST = [
   R({ id: 'c_gc_bid_result', aud: 'customer', group: 'Insurance', label: 'Bid-result e-mail to the GC (7 days after due)', ch: 'E-mail', trigger: '7 days after a bid', often: 'Once', today: 'Off', paused: true, auto: 'bid_result_emails', bucket: 'useful', rec: 'Keep — once.' })
 ];
 
-module.exports = { EMPLOYEE, SUB, CUST, SUB_MODES: S, CUST_MODES: C };
+module.exports = { FRIEND_TEXT, EMPLOYEE, SUB, CUST, SUB_MODES: S, CUST_MODES: C };

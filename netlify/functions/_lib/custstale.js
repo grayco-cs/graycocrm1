@@ -39,6 +39,7 @@ async function why(item, nowMs){
     if (!s(j.closedOutAt || (j.pmCloseout && j.pmCloseout.at)) && !PR.isDone(j.status)) return 'the job was opened again';
     return PR.moneyOpen(j, arr(data.invs).concat(arr(data.invoices)), arr(data.cos).concat(arr(data.changeOrders))).ok ? '' : 'the job has money open again';
   }
+  if (kind === 'friend_text') return require('./reftext.js').stale(ref);   /* patch REFTEXT */
   if (/^(welcome|appt|appt_update|appt_cancel|newproj|reminder)$/.test(kind)) {
     const st = await _D.welcome(), it = arr(st.items).find(x => s(x.id) === ref), a = it && it.apptId ? (st.appts || {})[it.apptId] : null; if (!a) return '';
     if (kind === 'appt_cancel') return a.startMs <= nowMs ? 'the appointment time passed' : '';
