@@ -267,7 +267,7 @@ async function hold(c, extra){
   const wait = extra && extra.at ? +extra.at : quietFor(c, t) ? (rule === 'post' ? nextPost(t) : nextRelease(t)) : 0;
   const item = { id: newId(), kind: c.kind, to: s(c.to).slice(0, 300), from: s(c.from).slice(0, 40), body: c.kind === 'sms' ? s(c.body).slice(0, 1600) : undefined, media: c.kind === 'sms' && Array.isArray(c.media) && c.media.length ? c.media.slice(0, 3) : undefined,
     payload: c.kind === 'sms' ? undefined : c.payload, heldAt: iso(t), releaseAt: iso(Math.max(wait, Date.parse(s(meta.holdUntil)) || 0) || nextRelease(t)), status: 'held', tries: 0, meta: meta,   /* patch PHONETEXT: holdUntil (never before 7 AM Central) */
-    rule: rule, auto: au || undefined, autoKind: ak ? s(ak.kind) : undefined, expiresAt: ak && isFinite(ak.expiresAt) ? iso(ak.expiresAt) : s(meta.expiresAt) || undefined, who: whoOf(c, meta), key: keyOf(meta) || undefined, why: extra && extra.why ? s(extra.why) : undefined, stopped: extra && extra.stopped ? iso(t) : undefined };
+    rule: rule, auto: au || (extra && extra.auto) || undefined, autoKind: ak ? s(ak.kind) : undefined, expiresAt: ak && isFinite(ak.expiresAt) ? iso(ak.expiresAt) : s(meta.expiresAt) || undefined, who: whoOf(c, meta), key: keyOf(meta) || undefined, why: extra && extra.why ? s(extra.why) : undefined, stopped: extra && extra.stopped ? iso(t) : undefined };
   await cas(st => { st.items.push(item); return true; });
   return { id: item.id, releaseAt: item.releaseAt };
 }
@@ -301,7 +301,7 @@ async function guard(url, opts){
    Never: a sub's, staff, one that comes from the queue already (that one is kept there), what nobody marked as automatic (its sender hears "not sent") */
 async function holdStopped(url, opts, at, stopped){
   const m = (ctx() || {}).meta || {}, c = classify(url, opts); if (!c || off() || subCtx() || m.own || tag() === 'release' || tag() === 'override' || !(autoKind() || isAuto())) return null;
-  return holdIt(c, { at: Date.parse(at) || nextRelease(now()), why: 'limit', stopped: stopped });
+  return holdIt(c, { at: Date.parse(at) || nextRelease(now()), why: 'limit', stopped: stopped, auto: true });
 }
 async function holdIt(c, ex){
   try {
@@ -515,7 +515,8 @@ async function sendClaimed(claimed, how, together){   /* together: these go as O
     const all = x.all || [x];
     await cas(st => { let hit = false; all.forEach(x1 => {
       const y = st.items.find(z => z.id === x1.id); if (!y || y.claim !== x1.claim) return; hit = true;
-      if (r.capped) { y.status = 'held'; y.releaseAt = r.retryAt || iso(nextRelease(now())); y.error = s(r.error); if (/stopped in Security/.test(y.error)) { y.stopped = y.stopped || iso(now()); y.releaseAt = iso(now() + 3600e3); } delete y.claim; return; }   /* the limit per person: it waits for the next day, never lost, never "sent" */
+      if (r.capped) { const i = st.pace.log.map(z => meets(z.w, x1.who || []) && now() - z.t < 600000).lastIndexOf(true); if (i > -1) st.pace.log.splice(i, 1);   /* it did not go: its turn of today is given back */
+        y.status = 'held'; y.releaseAt = r.retryAt || iso(nextRelease(now())); y.error = s(r.error); if (/stopped in Security/.test(y.error)) { y.stopped = y.stopped || iso(now()); y.releaseAt = iso(now() + 3600e3); } delete y.claim; return; }   /* the limit per person: it waits for the next day, never lost, never "sent" */
       y.tries = (y.tries || 0) + 1;
       if (r.ok) { y.status = r.paused ? 'skipped' : 'sent'; y.doneAt = iso(now()); y.how = how; if (r.paused) y.error = 'not sent (data-entry mode / before go-live)'; }
       else if (r.retry && y.tries < MAX_TRIES) { y.status = 'held'; y.error = s(r.error || r.status); }

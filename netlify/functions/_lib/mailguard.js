@@ -526,7 +526,7 @@ async function outGuard(lk, o, info){
         await incident('out-cap', h(a), 'Too many messages to one address today — further sends to it skipped', 'medium');
         if (queued && nAuto === 21) { await incident('auto-loop', autoKind, 'Automation "' + autoKind + '" kept messaging one person (a loop?) — only that person\'s messages were stopped', 'high');
           try { await require('../portal.js')._core.officeTodo('auto_loop_' + h(a) + '_' + chicago(D.now()).day, '📵 One person was about to get more than 20 automatic messages today', 'They were stopped. Kind: ' + autoKind + '. Look at ⚙ Admin → 🛡 Security, and call the customer if something is still needed.', { kind: 'cust_missed' }); } catch (e) {} }
-        return { fake: limitOut(lk, 'daily limit to this address reached (🛡 guard)'), why: 'per-address cap', limit: true, loop: queued };
+        return { fake: limitOut(lk, 'daily limit to this address reached (🛡 guard)'), why: 'per-address cap', limit: true, later: queued && /appt/i.test(autoKind) };   /* an appointment waits for the next day, with the To-Do above */
       }
     }
   } catch (e) {}
@@ -579,14 +579,14 @@ async function wall(lk, o, info){
   const sub = isSubMail(lk, o, info), isC = inCodeSend() || isCode(lk, o, info) || (lk === 'sms' && info.tag === 'reply' && /\b\d{6}\b/.test(words));
   let cls = 'strict'; try { cls = require('./custquiet.js').massClass(); } catch (e) {}
   if (cls === 'strict' && !auto && !meta.mainFive && !meta.apptWelcome && !meta.auto && (meta.click || staffPressed())) cls = 'person';
-  const kind = inCodeSend() ? 'code' : info.tag === 'manual' || cls === 'typed' || cls === 'person' ? 'typed' : isC ? 'code' : 'auto';   /* a person's "Question about the code" is not a sign-in code */
+  const kind = inCodeSend() ? 'code' : meta.backlog ? 'auto' : info.tag === 'manual' || cls === 'typed' || cls === 'person' ? 'typed' : isC ? 'code' : 'auto';   /* a person's "Question about the code" is not a sign-in code; backlog = a pile held by data-entry mode that goes by itself: at most 3 a day, like every automatic one */
   const free = info.tag === 'manual' || code || sub, mine = addrs.filter(a => !/@([a-z0-9-]+\.)*grayco-cs\.com$/.test(a)); if (!mine.length) return null;
   const byItself = !!(auto || ctxKind() || meta.mainFive || meta.apptWelcome || meta.own);
   if (!free) for (const a of mine) {
     const k = wallKey(lk, o, a), win = byItself ? 86400 : 120, n = await wallHit('w:c:' + win + k, win), f = await wallHit('w:cf:' + win + k, win, 0);
     if (n - f > 1) return stop('this customer already got this exact message', h(a), 'The same message was about to go to one customer twice — the second was stopped', 'medium');
   }
-  const no = await PW().gate(kind, addrs, { sub: sub, triggered: !!(auto || ctxKind()), appt: !!meta.apptWelcome || /appt/i.test(auto + ' ' + s(meta.mainFive)) });
+  const no = await PW().gate(kind, addrs, { sub: sub, triggered: !!(auto || ctxKind() || meta.own || meta.backlog), appt: !!meta.apptWelcome || /appt/i.test(auto + ' ' + s(meta.mainFive)) });
   if (no) { try { const b = codeAls.getStore(); if (b && b.out) b.out.stopped = no; } catch (e) {} await stop('', h(addrs[0]), no === 'unreadable' ? 'A message was not sent: the count per person could not be read' : 'One person reached the daily limit of messages: the rest was not sent', 'medium'); return { fake: limitOut(lk, 'limit per person (' + no + ')'), why: 'limit per person (' + no + ')', limit: true }; }
   if (byItself && !free) {
     let S = {}; try { S = await state(); } catch (e) {}

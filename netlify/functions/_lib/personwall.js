@@ -42,7 +42,7 @@ function clean(v){
 
 /* who belongs together: address → { with: [addresses on the same records], sub } */
 const FIELD = /^(client|customer|alt|second|other|home|work|contact|owner)?_?(e-?mail|phone|cell|mobile)(s|_?\d)?$/i, maps = new WeakMap();
-function contactsOf(r){ const o = []; Object.keys(r || {}).forEach(k => { if (FIELD.test(k)) [].concat(r[k]).forEach(v => { if (typeof v === 'string' || typeof v === 'number') s(v).split(/[,;\/]/).forEach(x => { const c = clean(x); if (c && o.indexOf(c) < 0) o.push(c); }); }); }); return o; }
+function contactsOf(r){ const o = [], c0 = r && r.contact; if (c0 && typeof c0 === 'object' && !Array.isArray(c0) && !c0.contact) contactsOf(c0).forEach(c => o.push(c)); Object.keys(r || {}).forEach(k => { if (FIELD.test(k)) [].concat(r[k]).forEach(v => { if (typeof v === 'string' || typeof v === 'number') s(v).split(/[,;\/]/).forEach(x => { const c = clean(x); if (c && o.indexOf(c) < 0) o.push(c); }); }); }); return o; }   /* contact: { name, email, phone } = how website, bid-site and partner leads keep them */
 function mapOf(data){
   if (!data || typeof data !== 'object') return new Map(); if (maps.has(data)) return maps.get(data);
   const M = new Map(), low = v => s(v).toLowerCase(), custs = arr(data.customers).filter(Boolean), byId = {}, byName = {};

@@ -352,8 +352,8 @@ async function guardedFetch(raw, url, opts){
       const so = lk === 'email' ? staffOnly(bodyJson(o)) : lk === 'batch' ? (function(l){ return Array.isArray(l) && l.length > 0 && l.every(staffOnly); })(bodyJson(o)) : false;
       let g = null; try { g = await MGo.outGuard(lk, o, { tag: safetyTag(), auto: GLo && GLo.autoOf ? GLo.autoOf() : null, staffOnly: so }); } catch (e) { g = null; }
       if (g && g.fake && g.grouped) { await logSend(lk, o, 'queued: ' + g.why, g.fake); return g.fake; }   /* patch BIDPATH SUB3: grouped = it will go (never reported as skipped) */
-      if (g && g.wait) { const hw = await waitTurn(target, o, lk, g); if (hw) return hw; }
-      if (g && g.fake) { try { console.log('[mailguard] outbound skipped (' + g.why + ')'); } catch (e) {} try { const b = skipAls.getStore(); if (b) b.skipped.push('guard: ' + g.why); } catch (e) {} await logSend(lk, o, g.limit ? 'not sent, daily limit reached' : 'skipped: guard (' + g.why + ')', g.fake); return g.fake; }   /* patch SVRESEND: a guard skip is a skip too (trackSkips) — never reported as sent */
+      if (g && (g.wait || g.later)) { const hw = await waitTurn(target, o, lk, g); if (hw) return hw; }
+      if (g && g.fake) { try { console.log('[mailguard] outbound skipped (' + g.why + ')'); } catch (e) {} try { const b = skipAls.getStore(); if (b) b.skipped.push('guard: ' + (g.limit ? 'daily limit reached' : g.why)); } catch (e) {} await logSend(lk, o, g.limit ? 'not sent, daily limit reached' : 'skipped: guard (' + g.why + ')', g.fake); return g.fake; }   /* patch SVRESEND: a guard skip is a skip too (trackSkips) — never reported as sent */
     }
   }
   /* patch GOLIVE2 JANUARY (owner 12/4: "first month january i want everything automatic to go to approvals"): from the cutoff to
@@ -399,7 +399,7 @@ async function guardedFetch(raw, url, opts){
     wi = { tag: safetyTag(), auto: GLw && GLw.autoOf ? GLw.autoOf() : null, staffOnly: sw, meta: meta };
     let w = null; try { w = await MGw.wall(lk, o, wi); } catch (e) { w = null; }
     if (w && (w.limit || w.wait)) { const hw = await waitTurn(target, o, lk, w); if (hw) return hw; }
-    if (w && w.fake) { try { console.log('[sendwall] not sent (' + w.why + ')'); } catch (e) {} try { const b = skipAls.getStore(); if (b) b.skipped.push('guard: ' + w.why); } catch (e) {} await logSend(lk, o, w.limit ? 'not sent, daily limit reached' : 'skipped: guard (' + w.why + ')', w.fake); return w.fake; }
+    if (w && w.fake) { try { console.log('[sendwall] not sent (' + w.why + ')'); } catch (e) {} try { const b = skipAls.getStore(); if (b) b.skipped.push('guard: ' + (w.limit ? 'daily limit reached' : w.why)); } catch (e) {} await logSend(lk, o, w.limit ? 'not sent, daily limit reached' : 'skipped: guard (' + w.why + ')', w.fake); return w.fake; }
   }
   const res = await guardAls.run(true, function(){ return SA ? SA.deliver(raw, url, opts) : raw.call(globalThis, url, opts); });
   if (lk && MGw && MGw.wallFailed && !(res && res.ok)) await MGw.wallFailed(lk, o, wi);
