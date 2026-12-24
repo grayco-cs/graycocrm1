@@ -16,53 +16,53 @@ function owes(f){ var o = f.owes || {}; return [o.carrier > 0 ? 'the insurance c
 
 /* each step: need(f) → is it part of this claim · done(f) → { why, at } or null · open(f) → { missing, hint, btn, alt, wait, due } */
 var STEPS = [
-  { k: 'loss', l: 'New loss',
+  { k: 'loss', t: 'Fill in the claim', l: 'New loss',
     done: function(f){ return !miss(f).length ? { why: 'Name, address, insurance company and claim number are on the claim', at: f.createdAt } : null; },
     open: function(f){ return { missing: miss(f), hint: 'The claim needs these before anything can be sent.', btn: B('Fill in the claim', 'csgo', 'form') }; } },
-  { k: 'contact', l: 'Customer contacted',
+  { k: 'contact', t: 'Call the customer', l: 'Customer contacted',
     done: function(f){ return f.contactedAt ? { why: 'Called', at: f.contactedAt } : ph(f, 'Inspection') ? { why: 'The claim is past this' } : null; },
     open: function(f){ return { missing: ['The first call'], hint: f.phone ? 'Call ' + f.phone + ', then tap the button.' : 'No phone number on the claim yet.', tel: f.phone, btn: B('I called the customer', 'easycontacted'), due: f.sla && f.sla.contact }; } },
-  { k: 'inspect', l: 'Inspected',
+  { k: 'inspect', t: 'Inspect it and take the photos', l: 'Inspected',
     done: function(f){ return !f.photosMissing.length && f.photos > 0 ? { why: list(f.photos, 'photo', 'photos') } : ph(f, 'Estimate written') ? { why: f.photos ? list(f.photos, 'photo', 'photos') : 'The claim is past this' } : null; },
     open: function(f){ return !f.jobType ? { missing: ['The type of loss'], hint: 'It sets the photos, papers and checks this claim needs.', btn: B('Pick the type of loss', 'csgo', 'type'), due: f.sla && f.sla.onsite } : { missing: f.photosMissing.length ? f.photosMissing : ['Photos of the damage'], hint: 'Take them on the phone; they go on the job and this claim.', btn: B('Take the photos', 'csgo', 'photos'), due: f.sla && f.sla.onsite }; } },
-  { k: 'auth', l: 'Authorization signed',
+  { k: 'auth', t: 'Get the authorization signed', l: 'Authorization signed',
     done: function(f){ return f.authSigned ? { why: 'Signed', at: f.authSigned } : null; },
     open: function(f){ return f.authMade ? { missing: ['The customer’s signature'], hint: (s(f.authMadeOn) ? 'Made on ' + s(f.authMadeOn) + '. ' : '') + 'The signed copy comes back here by itself.', wait: true, btn: B('Open the paper', 'csgo', 'papers'), alt: B('Signed on paper', 'papersigned', f.authMade) } :
       f.projectId ? { missing: ['Signed work authorization'], hint: 'The customer signs in the portal. It goes out after the PM’s OK in Approvals.', btn: B('Send it for signature', 'paper', 'workauth') } : { missing: ['A job for this claim', 'Signed work authorization'], hint: 'The customer signs in the job’s portal, so the claim needs its job first.', btn: B('Open the papers', 'csgo', 'papers') }; } },
-  { k: 'dry', l: 'Drying', need: function(f){ return !!f.wet && (!!f.dryStarted || !ph(f, 'Work')); }, off: 'No drying on this claim',
+  { k: 'dry', t: 'Dry it out', l: 'Drying', need: function(f){ return !!f.wet && (!!f.dryStarted || !ph(f, 'Work')); }, off: 'No drying on this claim',
     done: function(f){ return f.dryDone ? { why: f.drySent ? 'Dry, the report went out' : 'Dry, report made', at: f.dryDoneAt } : null; },
     open: function(f){
       if (!f.rooms) return { missing: ['The wet rooms', 'Equipment', 'Readings'], hint: 'Length, width, height and the wet areas. The equipment is figured from them.', btn: B('Measure the rooms', 'csgo', 'rooms') };
       if (!f.equip) return { missing: ['Equipment', 'Readings'], hint: 'The rooms are measured.', btn: B('Place the equipment', 'csgo', 'drying') };
       if (f.allDry) return { missing: ['The drying report'], hint: 'Every point is at its dry goal.', btn: B('Drying complete, make the report', 'drycomplete') };
       return { missing: [f.readToday ? 'The dry goal' : 'Today’s readings'], hint: f.readToday ? 'Today’s readings are in. Next ones tomorrow.' : 'Each point, plus temperature and humidity.', wait: !!f.readToday, btn: B(f.readToday ? 'Open the drying log' : 'Enter today’s readings', 'csgo', 'drying'), due: f.readToday ? null : { today: true } }; } },
-  { k: 'est', l: 'Estimate sent',
+  { k: 'est', t: 'Get our estimate to the adjuster', l: 'Estimate sent',
     done: function(f){ return f.sentAt ? { why: 'Sent', at: f.sentAt } : ph(f, 'Submitted to carrier') ? { why: 'Sent' } : null; },
     open: function(f){
       if (!f.ours) return { missing: ['Our estimate'], hint: 'The PDF from the estimate program. It is read by itself.', btn: B('Add our estimate', 'csgo', 'est'), due: f.sla && f.sla.estimate };
       if (f.sentWait) return { missing: ['The OK to send it'], hint: 'It waits in Approvals.', wait: true, btn: B('Open Approvals', 'approvals') };
       if (!f.adjEmail) return { missing: ['The adjuster’s e-mail'], hint: 'Our estimate is here. Who gets it?', btn: B('Add the adjuster', 'csgo', 'people'), alt: B('It was sent another way', 'csphase', 'Submitted to carrier') };
       return { missing: ['Sending it to the adjuster'], hint: 'Goes to ' + f.adjEmail + ' after the OK in Approvals.', btn: B('Send it to the adjuster', 'cssend', f.oursId), alt: B('It was sent another way', 'csphase', 'Submitted to carrier'), due: f.sla && f.sla.estimate }; } },
-  { k: 'appr', l: 'Approved',
+  { k: 'appr', t: 'Agree with the adjuster', l: 'Approved',
     done: function(f){ return f.suppOpen ? null : ph(f, 'Approved') && f.phase !== 'Supplement' ? { why: 'Agreed with the insurance company', at: f.approvedAt } : null; },
     open: function(f){
       if (f.review || (f.theirs && f.ours && !f.compared)) return { missing: ['A look at the differences'], hint: f.diffText || 'The adjuster’s estimate is in.', btn: B('Compare the two', 'cmpopen') };
       if (f.suppOpen) return { missing: ['The answer on the supplement'], hint: s(f.suppOn) ? 'Sent on ' + s(f.suppOn) + '.' : 'It is with the adjuster.', wait: !(f.sla && f.sla.followup && f.sla.followup.late), btn: B('I asked the adjuster', 'easyfollow'), alt: B('It is agreed', 'csphase', 'Approved'), due: f.sla && f.sla.followup };
       if (!f.theirs) return { missing: ['The adjuster’s estimate or OK'], hint: 'When it comes to claims@ it is added here by itself.', wait: !(f.sla && f.sla.followup && f.sla.followup.late), btn: f.sla && f.sla.followup && f.sla.followup.late ? B('I asked the adjuster', 'easyfollow') : B('Add the adjuster’s estimate', 'csgo', 'est'), alt: B('It is agreed', 'csphase', 'Approved'), due: f.sla && f.sla.followup };
       return { missing: ['The agreement'], hint: 'Something missing in theirs? Ask for it from the comparison first.', btn: B('It is agreed', 'csphase', 'Approved'), alt: B('Open the comparison', 'cmpopen') }; } },
-  { k: 'build', l: 'Rebuild', need: function(f){ return !f.mitOnly; }, off: 'Mitigation only',
+  { k: 'build', t: 'Do the rebuild', l: 'Rebuild', need: function(f){ return !f.mitOnly; }, off: 'Mitigation only',
     done: function(f){ return f.workDoneAt ? { why: 'Work finished', at: f.workDoneAt } : ph(f, 'Final invoice') ? { why: 'Work finished' } : null; },
     open: function(f){ return !f.projectId ? { missing: ['The job'], hint: 'Crew, subs, materials and the schedule live on the job.', btn: B('Link the job', 'csgo', 'form') } : ph(f, 'Work') ? { missing: ['The end of the work'], hint: 'Crew, subs and schedule are on the job.', btn: B('The work is finished', 'csdone', 'build'), alt: B('Open the job', 'project') } : { missing: ['The start of the work'], hint: 'Put the crew or subs on the job, then start.', btn: B('Work has started', 'csphase', 'Work'), alt: B('Open the job', 'project') }; } },
-  { k: 'coc', l: 'Completion signed',
+  { k: 'coc', t: 'Get the completion signed', l: 'Completion signed',
     done: function(f){ return f.cocSigned ? { why: 'Signed', at: f.cocSigned } : null; },
     open: function(f){ return f.cocMade ? { missing: ['The customer’s signature'], hint: 'The signed copy comes back here by itself.', wait: true, btn: B('Open the paper', 'csgo', 'papers'), alt: B('Signed on paper', 'papersigned', f.cocMade) } : f.projectId ? { missing: ['Certificate of completion'], hint: 'The customer signs that the work is done.', btn: B('Send it for signature', 'paper', 'coc') } : { missing: ['Certificate of completion'], hint: 'Print it, or link the job so the customer can sign in the portal.', btn: B('Open the papers', 'csgo', 'papers') }; } },
-  { k: 'final', l: 'Final invoice',
+  { k: 'final', t: 'Send the final invoice', l: 'Final invoice',
     done: function(f){ return f.finalAt ? { why: 'Sent', at: f.finalAt } : ph(f, 'Final invoice') && !f.finalWait ? { why: 'Prepared' } : null; },
     open: function(f){ return f.finalWait ? { missing: ['The OK to send it'], hint: 'It waits in Approvals.', wait: true, btn: B('Open Approvals', 'approvals') } : { missing: ['Final invoice and completion package'], hint: 'It is put together from the claim and waits in Approvals.', btn: B('Prepare the final invoice', 'csphase', 'Final invoice') }; } },
-  { k: 'paid', l: 'Paid',
+  { k: 'paid', t: 'Collect what is owed', l: 'Paid',
     done: function(f){ return f.hasMoney && !owes(f).length ? { why: 'Nothing is owed' } : null; },
     open: function(f){ var o = owes(f); return f.owes && f.owes.dep > 0 && !f.depReqAt ? { missing: ['The request for the held-back depreciation'], hint: 'The insurance company pays it after the work is done.', btn: B('I asked for it', 'depreq'), alt: B('Add a check', 'csgo', 'money') } : { missing: o.length ? o.map(function(x){ return 'A payment from ' + (x === 'the held-back depreciation' ? 'the insurance company (depreciation)' : x); }) : ['The payments'], hint: 'Add each check when it comes.', btn: B('Add a check', 'csgo', 'money') }; } },
-  { k: 'closed', l: 'Closed',
+  { k: 'closed', t: 'Close the claim', l: 'Closed',
     done: function(f){ return f.phase === 'Closed' ? { why: 'Closed', at: f.closedAt } : null; },
     open: function(){ return { missing: [], hint: 'Everything is done.', btn: B('Close the claim', 'csphase', 'Closed') }; } }
 ];
@@ -73,7 +73,7 @@ function miss(f){ return [[f.insured, 'Customer’s name'], [f.address, 'Address
 function build(f, man){
   f = Object.assign({ photosMissing: [], photos: 0, owes: {}, sla: {} }, f || {}); man = man && typeof man === 'object' ? man : {};
   var first = true, out = STEPS.map(function(d){
-    var m = man[d.k] || {}, need = d.need ? d.need(f) : true, p = need ? d.done(f) : null, o = { k: d.k, l: d.l, state: 'open', why: '', at: '', by: '', missing: [], hint: '' };
+    var m = man[d.k] || {}, need = d.need ? d.need(f) : true, p = need ? d.done(f) : null, o = { k: d.k, l: d.l, t: d.t, state: 'open', why: '', at: '', by: '', missing: [], hint: '' };
     if (m.state === 'open' && p && !(p.at && s(p.at) > s(m.at))) p = null;
     if (m.state === 'skip') { o.state = 'skip'; o.why = s(m.why); o.at = s(m.at); o.by = s(m.by); }
     else if (!need && m.state !== 'open') { o.state = 'none'; o.why = d.off || 'Not on this claim'; }

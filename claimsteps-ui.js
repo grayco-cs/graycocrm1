@@ -56,7 +56,7 @@ function btn(b, cls){ return b ? '<button type="button" class="' + cls + '" data
 function nextCard(c, r){
   var n = first(c, r); if (!n) return '<div class="cst-next ok" data-next="done"><b>This claim is closed</b><p>Nothing is left to do.</p></div>';
   var own = n === r.cur, i = own ? r.steps.indexOf(n) + 1 : 0, d = own ? dueText(n.due) : '';
-  return '<div class="cst-next' + (own && n.due && n.due.late ? ' late' : '') + '" data-next="' + esc(n.k) + '"><span class="cst-l">' + (own ? 'Next: step ' + i + ' of ' + r.steps.length : 'Before the next step') + (d ? '<i>' + esc(d) + '</i>' : '') + '</span><b>' + esc(n.l) + '</b>' + (n.hint ? '<p>' + esc(n.hint) + (n.tel ? ' <a href="tel:' + esc(n.tel.replace(/[^\d+]/g, '')) + '">Call now</a>' : '') + '</p>' : '') +
+  return '<div class="cst-next' + (own && n.due && n.due.late ? ' late' : '') + '" data-next="' + esc(n.k) + '"><span class="cst-l">' + (own ? 'Next: step ' + i + ' of ' + r.steps.length : 'Before the next step') + (d ? '<i>' + esc(d) + '</i>' : '') + '</span><b>' + esc(n.t || n.l) + '</b>' + (n.hint ? '<p>' + esc(n.hint) + (n.tel ? ' <a href="tel:' + esc(n.tel.replace(/[^\d+]/g, '')) + '">Call now</a>' : '') + '</p>' : '') +
     (n.missing && n.missing.length ? '<ul>' + n.missing.slice(0, 6).map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + (n.missing.length > 6 ? '<li>and ' + (n.missing.length - 6) + ' more</li>' : '') + '</ul>' : '') + btn(n.btn, 'cst-go') + (own ? btn(n.alt, 'cst-alt') : '') +
     (r.waiting.length && own ? '<p class="cst-w">Waiting for others: ' + esc(r.waiting.map(function(o){ return first1(o.missing[0] || o.l); }).join('; ')) + '</p>' : '') + '</div>';
 }
@@ -109,7 +109,7 @@ function today(claims){
 }
 function todayHtml(A){
   css(); var l = today(G().visible()), show = A.S.cstToday ? l : l.slice(0, 6); if (!l.length) return '';
-  return '<section class="cst-today" data-cst="today"><h3>Do these today <span>' + l.length + '</span></h3>' + show.map(function(x){ var d = dueText(x.n.due); return '<div class="cst-t' + (x.late ? ' late' : '') + '" data-claimrow="' + esc(x.c.id) + '"><button type="button" class="cst-tn" data-a="ins4open" data-v="' + esc(x.c.id) + '"><b>' + esc(G().ext.claimTitle(x.c)) + '</b><span>' + esc(x.n.l) + (x.n.missing && x.n.missing[0] ? ': ' + esc(first1(x.n.missing[0])) : '') + '</span></button>' + (d ? '<i>' + esc(d) + '</i>' : '<i></i>') + '<button type="button" class="cst-alt" data-a="cstrow" data-v="' + esc(x.c.id) + '">' + esc(x.n.btn.t) + '</button></div>'; }).join('') +
+  return '<section class="cst-today" data-cst="today"><h3>Do these today <span>' + l.length + '</span></h3>' + show.map(function(x){ var d = dueText(x.n.due); return '<div class="cst-t' + (x.late ? ' late' : '') + '" data-claimrow="' + esc(x.c.id) + '"><button type="button" class="cst-tn" data-a="ins4open" data-v="' + esc(x.c.id) + '"><b>' + esc(G().ext.claimTitle(x.c)) + '</b><span>' + esc(x.n.t || x.n.l) + (x.n.missing && x.n.missing[0] ? ': ' + esc(first1(x.n.missing[0])) : '') + '</span></button>' + (d ? '<i>' + esc(d) + '</i>' : '<i></i>') + '<button type="button" class="cst-alt" data-a="cstrow" data-v="' + esc(x.c.id) + '">' + esc(x.n.btn.t) + '</button></div>'; }).join('') +
     (l.length > show.length ? '<button type="button" class="cst-alt" data-a="csttoday">Show all ' + l.length + '</button>' : '') + '</section>';
 }
 
@@ -166,7 +166,7 @@ function wire(){
 }
 if (!wire()) D.addEventListener('DOMContentLoaded', wire);
 
-var CSS = '.cst{display:block}.cst-left,.cst-right{min-width:0}' +
+var CSS = '.cst .ins4-sec[data-ins4="next"]{display:none}.gcbb .gcbb-bar:has(+.cst) .gcbb-cmpbtn{background:#fff;color:var(--ink);border:1px solid #c9ccd9}.cst{display:block}.cst-left,.cst-right{min-width:0}' +
   '@container gcbb (min-width:900px){.cst{display:grid;grid-template-columns:300px minmax(0,1fr);gap:18px;align-items:start}}' +
   '.cst-next{background:#fff;border:1px solid var(--line);border-left:5px solid var(--gold);border-radius:10px;padding:14px 16px;margin:0 0 12px;display:flex;flex-direction:column;gap:6px;color:var(--ink)}.cst-next.late{border-left-color:var(--bad)}.cst-next.ok{border-left-color:var(--ok)}' +
   '.cst-next>b{font-size:20px;line-height:1.2}.cst-next p{margin:0;font-size:14.5px;color:#3d4157}.cst-next p a{font-weight:700;color:var(--info);white-space:nowrap}.cst-next ul{margin:2px 0 4px;padding-left:18px;font-size:14.5px}.cst-l{font-size:13px;color:var(--muted);display:flex;justify-content:space-between;gap:8px}.cst-l i,.cst-t i{font-style:normal;font-weight:700;color:var(--warn)}.cst-next.late .cst-l i,.cst-t.late i{color:var(--bad)}.cst-w{border-top:1px solid var(--line);padding-top:8px}' +
