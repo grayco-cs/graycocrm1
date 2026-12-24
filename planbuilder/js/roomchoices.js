@@ -55,11 +55,13 @@ export function nowOf(q, cat) {
   return N;
 }
 
+/* the style of a choice: as it was when the customer sent it (ch.tp, from the server), else as it is now */
+const themeIn = (ch, space, find) => !ch || !ch.theme ? null : ch.tp && ch.tp.picks ? { id: ch.theme, space, name: ch.tp.name, tags: arr(ch.tp.tags), picks: ch.tp.picks } : find ? find(ch.theme) : THEMES.find(t => t.id === ch.theme) || null;
 /* ── a choice on the plan ── allow = the groups staff turned on. A theme only changes what may be chosen */
 const open = (allow, g) => !allow || !allow.length || allow.includes(g);   /* nothing listed = everything */
 export const mayChoose = (allow, k, space) => { const s = slotOf(space, k); return !!s && open(allow, s.g); };
 export function applyChoice(P, cat, q, ch, allow, find, own) {
-  const T = ch && ch.theme && open(allow, 'style') ? (find ? find(ch.theme) : THEMES.find(t => t.id === ch.theme)) : null, th = T && T.space === q.space ? T : null, was = nowOf(q, cat), slots = SLOTS[q.space].map(s => s.k), picks = Object.fromEntries(Object.entries((ch && ch.picks) || {}).map(([k, v]) => [k, asBase(own, k, v)]).filter(([k, v]) => v && mayChoose(allow, k, q.space)));
+  const T = open(allow, 'style') ? themeIn(ch, q.space, find) : null, th = T && T.space === q.space ? T : null, was = nowOf(q, cat), slots = SLOTS[q.space].map(s => s.k), picks = Object.fromEntries(Object.entries((ch && ch.picks) || {}).map(([k, v]) => [k, asBase(own, k, v)]).filter(([k, v]) => v && mayChoose(allow, k, q.space)));
   if (th) { const only = [...slots, 'fill', 'trim', 'frame'].filter(k => mayChoose(allow, /^(fill|trim)$/.test(k) ? 'metal' : k === 'frame' ? 'glass' : k, q.space)); applyTheme(P, q.level, th, cat, { room: q.room, only, keep: true, finish: false }); q.room.themeId = th.id; }
   if (picks.cab && !picks.isl && !th && q.runs.length && (was.isl || was.cab) === was.cab) picks.isl = picks.cab;   /* one color all through stays one color */
   if (Object.keys(picks).length) applyTheme(P, q.level, { id: '', space: q.space, tags: [], picks }, cat, { room: q.room, only: Object.keys(picks), keep: true });
@@ -69,7 +71,7 @@ export function applyChoice(P, cat, q, ch, allow, find, own) {
 export function applyAll(P, cat, C, o = {}) { addOwn(cat, C.own); roomsFor(P, cat).forEach(q => { const ch = (C.rooms || {})[q.id]; if (ch) applyChoice(P, cat, q, ch, o.allow || C.allow, o.find, arr(C.own).concat(arr(o.extra))); }); return R.applyRooms(P, cat); }
 /* the list staff read: what they picked, slot by slot, with its catalog id */
 export function listOf(P, cat, C, o = {}) {
-  addOwn(cat, C.own); return roomsFor(P, cat).map(q => { const ch = (C.rooms || {})[q.id] || {}, all = o.find || (id => THEMES.find(t => t.id === id)), th = ch.theme ? all(ch.theme) : null, allow = o.allow || C.allow, N = nowOf(q, cat), rows = [];
+  addOwn(cat, C.own); return roomsFor(P, cat).map(q => { const ch = (C.rooms || {})[q.id] || {}, th = themeIn(ch, q.space, o.find), allow = o.allow || C.allow, N = nowOf(q, cat), rows = [];
     SLOTS[q.space].forEach(s => { if (N[s.k] === undefined || !open(allow, s.g)) return; const mine = (ch.picks || {})[s.k], id = mine || (th ? (th.picks[s.k] === '' && s.k === 'isl' ? th.picks.cab : th.picks[s.k]) : ''); if (!id || (s.sub && !mine)) return; rows.push({ slot: s, id: String(id), name: nameOf(s, String(id), cat), mine: !!mine, own: arr(C.own).find(w => w.id === id) || null }); });
     return { id: q.id, space: q.space, name: (q.space === 'bath' ? 'Bathroom' : 'Kitchen') + (q.many ? ' ' + q.n : ''), theme: th, rows }; }).filter(r => r.theme || r.rows.length);
 }

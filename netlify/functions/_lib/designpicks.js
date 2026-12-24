@@ -11,7 +11,7 @@
    Only ids of design-ids.json (tools/build_choices.mjs) in the parts staff allowed; words are plain text; a link is never opened by the server.
    A send is one message to the job's PM on the route the portal's other notes take (portalsaid.js). No other text or e-mail, nothing to the customer. */
 const crypto = require('crypto');
-const IDS = require('./design-ids.json'), CORE = require('../../../design3d-core.js');
+const IDS = require('./design-ids.json'), CORE = require('../../../design3d-core.js'), STY = require('./designstyles.js');
 function s(v){ return v == null ? '' : String(v).trim(); }
 function arr(v){ return Array.isArray(v) ? v : []; }
 function obj(v){ return !!v && typeof v === 'object' && !Array.isArray(v); }
@@ -24,7 +24,7 @@ function words(v, n){ return s(v).replace(/[\u0000-\u001f\u007f\u200b-\u200f\u20
 function newId(p){ return p + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'); }
 class No extends Error { constructor(code, msg, more){ super(msg); this.code = code; this.more = more; } }
 
-/* what came from the customer's page → only what we know. ctx: { rooms:Set, allow, refs:Set, extra:Set, themes:Set } */
+/* what came from the customer's page → only what we know. ctx: { rooms:Set, allow, refs:Set, extra:Map, themes:Map id → style as customers see it, had: their own earlier rooms } */
 function clean(b, ctx){
   const may = g => !ctx.allow.length || ctx.allow.indexOf(g) >= 0, out = { rooms: {}, own: [] };
   if (JSON.stringify(b).length > MAX.body) throw new No(413, 'That is too much at once.');
@@ -46,7 +46,7 @@ function clean(b, ctx){
   rs.forEach(function(id){
     const x = b.rooms[id]; if (!ctx.rooms.has(id) || !obj(x)) throw new No(400, 'That room is not in this design.'); const r = { picks: {} }, sp = x.space === 'bath' ? 'bath' : 'kitchen';
     r.space = sp;
-    if (x.theme) { if (!may('style') || !(has[sp].theme.has(s(x.theme)) || ctx.themes.has(s(x.theme)))) throw new No(400, 'That style is not one of ours.'); r.theme = s(x.theme); }
+    if (x.theme) { if (!may('style') || (ctx.themes.get(s(x.theme)) || {}).space !== sp) throw new No(400, 'That style is not one of ours.'); r.theme = s(x.theme); const was = obj(x.tp) && arr(ctx.had).find(function(q){ return q.theme === r.theme && JSON.stringify(q.tp) === JSON.stringify(x.tp); }), v = ctx.themes.get(r.theme); if (was) r.tp = was.tp; else if (v && v.space === sp) r.tp = { name: v.name, tags: v.tags, picks: v.picks }; }   /* the style as it is today goes with the choice: a later change of the style never changes it (styleset, design-styles.js) */
     if (x.picks != null && !obj(x.picks)) throw new No(400, 'Bad request');
     Object.keys(x.picks || {}).forEach(function(k){ const v = s(x.picks[k]), S = IDS.slots[sp][k]; if (!v) return; if (!S || !Object.prototype.hasOwnProperty.call(IDS.slots[sp], k) || !may(S.g)) throw new No(400, 'That part is not open for changes.'); if (!has[sp][k].has(v) && !(mine[v] && sameSlot(mine[v].slot, k)) && !(ctx.extra.has(v) && sameSlot(ctx.extra.get(v), k))) throw new No(400, 'That choice is not one of ours.'); r.picks[k] = v; });
     if (r.theme || Object.keys(r.picks).length) out.rooms[id] = r;
@@ -82,11 +82,11 @@ async function mine(C, p, x, ch){
   const l = await read(C, KEY(p.id)), ex = await extras(C), at = live(l).filter(function(q){ return !q.planId || s(q.planId) === s(x.id); }), st = at.filter(function(q){ return q.t === 'style'; }), se = l.filter(function(q){ return q.t === 'sent' && s(q.planId) === s(x.id); }), pi = at.filter(function(q){ return q.t === 'pic'; });
   const url = await signed(C, [pi, ex].concat(st.map(function(q){ return arr(q.own); }), se.slice(-1).map(function(q){ return arr(q.own); })));
   return { allow: ch.allow, locked: ch.locked, styles: st.map(function(q){ return { id: q.id, name: q.name, rooms: q.rooms, own: arr(q.own).map(pubOwn), at: q.updatedAt || q.at }; }), sent: se.map(function(q, i){ return i === se.length - 1 ? { id: q.id, v: q.v, name: q.name, at: q.at, rooms: q.rooms, own: arr(q.own).map(pubOwn) } : { id: q.id, v: q.v, name: q.name, at: q.at }; }),
-    pics: pi.map(function(q){ return { id: q.id, use: q.use, name: q.name, ref: q.ref, at: q.at }; }), extra: ex.map(pubExtra), say: sayOf(l), url: url };
+    pics: pi.map(function(q){ return { id: q.id, use: q.use, name: q.name, ref: q.ref, at: q.at }; }), extra: ex.map(pubExtra), say: sayOf(l), url: url, themes: await STY.forPortal(C) };
 }
 function ctxOf(x, ch, l, ex, themes){
   const rooms = new Set(); arr(x.data && x.data.levels).forEach(function(v){ arr(v && v.rooms).forEach(function(r){ if (r && r.id) rooms.add(s(r.id)); }); });
-  return { rooms: rooms, allow: ch.allow, refs: new Set(l.filter(function(q){ return q.t === 'pic'; }).map(function(q){ return q.ref; })), extra: new Map(ex.map(function(w){ return [w.id, w.slot]; })), themes: new Set(themes || []) };
+  return { rooms: rooms, allow: ch.allow, refs: new Set(l.filter(function(q){ return q.t === 'pic'; }).map(function(q){ return q.ref; })), extra: new Map(ex.map(function(w){ return [w.id, w.slot]; })), themes: themes || new Map(), had: [].concat.apply([], l.map(function(q){ return Object.keys(obj(q.rooms) ? q.rooms : {}).map(function(k){ return q.rooms[k]; }); })) };
 }
 /* the customer's own actions. x = the plan, ch = what staff turned on; both already checked to be this job's */
 async function act(C, p, x, ch, body, o){
@@ -103,7 +103,7 @@ async function act(C, p, x, ch, body, o){
   }
   if (op === 'hide') { const id = s(body.id2); await change(C, key, function(q){ const z = q.find(function(a){ return a.id === id && (a.t === 'style' || a.t === 'pic'); }); if (!z || z.archived) return null; z.archived = true; z.archivedAt = now; return { list: q }; }); return { ok: true }; }
   if (op !== 'save' && op !== 'send') throw new No(400, 'Bad request');
-  const ex = await extras(C), c = clean({ rooms: body.rooms, own: body.own }, ctxOf(x, ch, l, ex, o.themes)), name = words(body.name, 40);
+  const ex = await extras(C), c = clean({ rooms: body.rooms, own: body.own }, ctxOf(x, ch, l, ex, await STY.themesNow(C))), name = words(body.name, 40);
   if (op === 'save') {
     const id = /^ds[a-z0-9]{6,24}$/.test(s(body.id2)) ? s(body.id2) : newId('ds'); if (!name) throw new No(400, 'Give your style a name.');
     const r = await change(C, key, function(q){ const z = q.find(function(a){ return a.t === 'style' && a.id === id; }); if (!z && live(q).filter(function(a){ return a.t === 'style'; }).length >= MAX.styles) return { result: 'full' }; const rec = Object.assign(z || { t: 'style', id: id, planId: s(x.id), at: now }, { name: name, rooms: c.rooms, own: c.own, updatedAt: now }); delete rec.archived; if (!z) q.push(rec); return { list: q, result: 'ok', check: function(a){ return a.some(function(w){ return w.id === id && w.updatedAt === now; }); } }; });
@@ -135,4 +135,4 @@ async function staffAct(C, pid, body, opt){
   if (body.state === 'cat') await change(C, OWNKEY, function(q){ if (q.some(function(a){ return a.id === w.id; })) return null; const r = Object.assign(pubOwn(w), { priceNeeded: true, laborNeeded: true, at: now, by: by }); delete r.note; return { list: q.concat([r]), check: function(a){ return a.some(function(z){ return z.id === w.id; }); } }; });
   return { ok: true };
 }
-module.exports = { KEY: KEY, OWNKEY: OWNKEY, No: No, MAX: MAX, clean: clean, stripped: stripped, mine: mine, act: act, extras: extras, staffList: staffList, staffAct: staffAct, chooseOf: CORE.chooseOf };
+module.exports = { KEY: KEY, OWNKEY: OWNKEY, No: No, MAX: MAX, clean: clean, stripped: stripped, kindOf: kindOf, mine: mine, act: act, extras: extras, staffList: staffList, staffAct: staffAct, chooseOf: CORE.chooseOf };
