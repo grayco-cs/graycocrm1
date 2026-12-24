@@ -1,0 +1,78 @@
+/* netlify/functions/_lib/claimest.js — patch XACTIN: an estimate that comes to claims@ is read HERE, the moment it arrives, with nobody's CRM open.
+
+   The same reader (xactread-core.js) and the same comparison (xactcmp-core.js) as the page; no key, nothing leaves the server.
+   look(files)      what each attachment is: an estimate (with its claim number, insured, address), a photo report, a scan …
+   file(item, D)    puts the estimates of a matched e-mail on their claim, with THE SAME ids as the page ('EST-' + item + '-' + n), so the page doing it
+                    again changes nothing:
+       a report style the office has said "Looks right" to once, every printed total agrees, and it is clear who wrote it
+            → the next version on the claim, empty claim fields filled, compared with ours, one journal line;
+       anything else (first time a style comes in, totals that do not agree, a scan, not sure whose) → claim.estIn: waits for one look.
+            Nothing on the claim changes before that.
+   An estimate whose own claim number belongs to ANOTHER claim of ours is not filed under the claim the e-mail names.
+   The e-mail list keeps no amounts. Nothing here sends anything to anyone. */
+'use strict';
+const RD = require('../../../xactread-core.js'), CMP = require('../../../xactcmp-core.js');
+const s = v => v == null ? '' : String(v).trim(), low = v => s(v).toLowerCase(), arr = v => Array.isArray(v) ? v : [], num = v => { const n = parseFloat(v); return isFinite(n) ? n : 0; };
+const cn = v => low(v).replace(/[^a-z0-9]/g, '').replace(/^0+/, ''), money = v => (v < 0 ? '-$' : '$') + Math.abs(v).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+const EST = /\.(pdf|xlsx|csv|esx)$/i, SEEN = new Map();   /* file ref → R, for the few seconds between reading and filing */
+const within = (p, ms) => { let t; return Promise.race([p, new Promise(r => { t = setTimeout(() => r({ ok: false, kind: 'unreadable', message: 'Reading took too long.' }), ms); })]).finally(() => clearTimeout(t)); };
+async function readOne(buf, name){ try { return await within(RD.read(buf, { name }), 45000); } catch (e) { return { ok: false, kind: 'unreadable', message: 'This file could not be read.' }; } }
+
+/* files: [{ name, type, buf }] → [{ kind, … } | null] in the same order */
+async function look(files){
+  const out = []; for (const f of arr(files)) {
+    if (!f || !f.buf || !EST.test(s(f.name)) && f.type !== 'application/pdf') { out.push(null); continue; }
+    const R = await readOne(f.buf, s(f.name)), H = R.header || {}; out.push({ ok: !!R.ok, kind: s(R.kind), R, claimNumber: s(H.claimNumber), insured: s(H.insured), address: s(H.lossAddress) });
+  } return out;
+}
+/* the printed facts of the first estimate fill what the e-mail itself does not say */
+function facts(looks){ const l = arr(looks).find(x => x && x.ok); if (!l) return {}; const H = l.R.header || {}, o = {}, set = (k, v) => { if (s(v)) o[k] = s(v); }; set('claim_number', H.claimNumber); set('policy_number', H.policyNumber); set('carrier', H.carrier); set('insured_name', H.insured); set('insured_phone', H.insuredPhone); set('insured_email', H.insuredEmail); set('loss_address', H.lossAddress); set('loss_type', H.typeOfLoss); set('date_of_loss', H.dateOfLoss); return o; }
+/* words for the claim matcher: what the estimate prints about whose it is */
+const words = looks => arr(looks).filter(x => x && x.ok).map(x => [x.claimNumber && 'Claim ' + x.claimNumber, x.insured, x.address].filter(Boolean).join('\n')).join('\n');
+function keep(ref, l){ if (!ref || !l || !l.R) return; SEEN.set(ref, l.R); if (SEEN.size > 12) SEEN.delete(SEEN.keys().next().value); }
+
+const live = c => arr(c && c.estimates).filter(e => e && e.deleted !== true).sort((a, b) => num(a.version) - num(b.version) || (s(a.importedAt) < s(b.importedAt) ? -1 : 1));
+function fill(c, est){   /* only what is empty on the claim; never an e-mail address out of a file: our replies go there */
+  const H = est.header, f = [], set = (k, v, l) => { if (s(v) && !s(c[k])) { c[k] = s(v); f.push(l); } };
+  set('claimNumber', H.claimNumber, 'Claim #'); set('policyNumber', H.policyNumber, 'Policy #'); set('insured', H.insured, 'Insured'); set('address', H.lossAddress, 'Loss address'); if (est.side !== 'grayco') set('carrier', H.carrier, 'Carrier'); set('dateOfLoss', H.dateOfLoss, 'Date of loss'); set('causeOfLoss', H.typeOfLoss, 'Cause of loss');
+  if (!num(c.deductible) && est.totals.deductible) { c.deductible = est.totals.deductible; f.push('Deductible'); }
+  if (est.side !== 'grayco') { const a = c.adjuster = Object.assign({}, c.adjuster); [['name', 'adjusterName', 'Adjuster'], ['phone', 'adjusterPhone', 'Adjuster phone']].forEach(x => { if (!s(a[x[0]]) && s(H[x[1]])) { a[x[0]] = s(H[x[1]]); f.push(x[2]); } }); }
+  if (f.length) c.autoFilled = { fields: f, from: est.id, label: est.label, at: est.importedAt, ok: false };
+}
+/* theirs against ours: kept like the page keeps it (claim.compares), one line in the journal, "Review the compare" */
+function compare(c, est, at){
+  const ours = live(c).filter(e => e.side === 'grayco').pop();
+  if (!ours) { c.inboxReview = { estId: est.id, at, text: 'The adjuster’s estimate came by e-mail. Add our estimate to compare them.' }; return; }
+  const id = 'CMP-' + est.id + '~' + ours.id; if (arr(c.compares).some(x => x && x.id === id)) return;
+  const R = CMP.compare(est, ours, { deductible: num(c.deductible) }), u = R.under;
+  const txt = 'The adjuster’s estimate came by e-mail. ' + (u > 0.004 ? 'It is ' + money(u) + ' lower than ours' : u < -0.004 ? 'It is ' + money(-u) + ' higher than ours' : 'It is the same as ours') + ': ' + R.counts.missing + ' taken out, ' + R.counts.qty + ' with another quantity, ' + R.counts.price + ' with another price, ' + R.counts.carrierOnly + ' added' + (R.possible ? ', ' + R.possible + ' to check' : '') + '.';
+  c.compares = arr(c.compares).concat([{ id, carrierId: est.id, graycoId: ours.id, createdAt: at, updatedAt: at, savedAt: at, by: 'GrayCo CRM', decisions: {}, manual: [], ai: [], marks: {}, history: [], summary: { under: u, carrierRcv: R.totals.carrier.rcv, graycoRcv: R.totals.grayco.rcv, carrierAcv: R.totals.carrier.acv, graycoAcv: R.totals.grayco.acv, counts: R.counts, sums: R.sums, possible: R.possible, carrierLabel: s(est.label), graycoLabel: s(ours.label) } }]);
+  const nid = 'N-CMP-' + est.id; if (!arr(c.notes).some(n => n && n.id === nid)) c.notes = arr(c.notes).concat([{ id: nid, at, by: 'GrayCo CRM', text: txt, internal: true, compare: { carrierId: est.id, graycoId: ours.id, under: u } }]);
+  c.inboxReview = { estId: est.id, graycoId: ours.id, at, text: txt };
+}
+/* pure: one read file on the claims list → { did: 'version' | 'wait' | 'there' | '' } */
+function add(claims, item, f, i, R, known){
+  const id = 'EST-' + item.id + '-' + i, no = R.ok ? cn((R.header || {}).claimNumber) : '', cid = s(item.match && item.match.claimId);
+  if (arr(claims).some(c => arr(c && c.estimates).concat(arr(c && c.estIn)).some(e => e && e.id === id))) return { did: 'there' };
+  const c = arr(claims).find(x => x && s(x.id) === cid && x.deleted !== true); if (!c) return { did: '' };
+  const at = new Date().toISOString(), from = s(item.from && (item.from.name || item.from.email)), ours = /@([a-z0-9-]+\.)*grayco-cs\.com$/.test(low(item.from && item.from.email)), other = no && s(c.claimNumber) && cn(c.claimNumber) !== no;
+  let side = R.ok ? RD.sideFrom(R.header, c.carrier) : ''; side = side === 'grayco' && !ours ? '' : side || (ours ? '' : 'carrier');   /* our own estimate sent back by an adjuster: a person says whose it is */
+  if (R.ok && live(c).some(e => e.side === side && Math.abs(num((e.totals || {}).rcv) - num((R.totals || {}).rcv)) < 0.005 && arr(e.lines).length === arr(R.lines).length && s(e.fileRef) === s(f.ref))) return { did: 'there', claimId: c.id };   /* the very same file sent again */
+  if (R.ok && R.verified && known[RD.layKey(R.layout)] && side && !other) {
+    const l = live(c), est = RD.toEstimate(R, { id, version: l.length ? num(l[l.length - 1].version) + 1 : 1, kind: l.length ? 'supplement' : 'original', label: (side === 'grayco' ? 'Our estimate' : 'Adjuster’s estimate') + ' (e-mail ' + new Date(Date.parse(s(item.at)) || Date.now()).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' }) + ')', fileName: s(f.name), fileRef: s(f.ref), by: '✉ ' + s(item.from && item.from.email), importedAt: at, side });
+    est.sideFrom = 'e-mail'; est.inbound = item.id; est.server = true;   /* server: the page still does its own part once (step, papers to approve) */
+    c.estimates = arr(c.estimates).concat([est]); fill(c, est); if (side === 'carrier') compare(c, est, at); return { did: 'version', claimId: c.id, side };
+  }
+  const H = R.header || {}, why = !R.ok ? s(R.message) : other ? 'It carries claim number ' + s(H.claimNumber) + ', this claim is ' + s(c.claimNumber) + '.' : !R.verified ? 'Some totals in it do not agree.' : !side ? 'Whose estimate is it?' : 'The first file in this report style.';
+  const q = { id, at, updatedAt: at, name: s(f.name), ref: s(f.ref), type: s(f.type), from, mailId: item.id, side, status: 'wait', why }; if (R.kind === 'scan') q.scan = true; if (other) q.other = true;
+  c.estIn = arr(c.estIn).concat([q]); return { did: 'wait', claimId: c.id, side };
+}
+/* D = { change(fn), settings(), bytes(ref) } */
+async function file(item, D){
+  const L = arr(item && item.files).map((f, i) => ({ f, i })).filter(x => x.f && s(x.f.ref) && /^(xactimate|esx)$/.test(x.f.kind)); if (!L.length || !item.match || !s(item.match.claimId)) return { ok: true, n: 0 };
+  let known = {}; try { known = (await D.settings() || {}).xactLayouts || {}; } catch (e) { return { ok: false, why: 'settings' }; }
+  for (const x of L) { x.R = SEEN.get(s(x.f.ref)); if (!x.R) { const b = await D.bytes(s(x.f.ref)); if (!b) return { ok: false, why: 'the file is not in the storage yet' }; x.R = await readOne(b, s(x.f.name)); } }
+  let did = []; const w = await D.change(v => { if (!Array.isArray(v)) throw new Error('claims unreadable'); did = L.map(x => add(v, item, x.f, x.i, x.R, known)); return did.some(d => d.did === 'version' || d.did === 'wait') ? v : undefined; });
+  return w.ok ? { ok: true, did } : { ok: false, why: w.why };
+}
+module.exports = { look, facts, words, keep, file, add, EST };

@@ -168,15 +168,19 @@ function noMoney(f){ const o = {}; if (!f) return f; KEEPF.forEach(k => { if (f[
 /* ── 5. app notices (never a text or an e-mail) ── who, by position, never by name:
      claim   a new claim or new loss    → the insurance project manager position AND the admins (not an admin the lead alert already reached)
      reply   mail filed on a claim      → the person the claim's job is assigned to; nobody → the position; nobody → the admins
-     look    new sender, not confirmed, to match, could not be read → the position; nobody → the admins
+     look    not confirmed, to match, could not be read → the position; nobody → the admins
+             a new sender → the position AND the admins: only an admin may let a sender in (patch XACTIN)
      hold    the mail guard paused the address → the admins, once an hour
    Every e-mail counts. Those of one claim (or of one kind) inside ten minutes share one notice on the phone that says how many. At night
    they wait for the one 7 AM bundle (staffpush / staffquiet), except an emergency or something due within a day. The notice says the job and
    the kind of mail, no amounts and nothing from the text, and opens that e-mail. It runs after the e-mail is saved; a failure stops nothing. */
 const PM_POS = ['insurance_pm', 'senior_insurance_pm'];
 const SOON = /\b(?:with)?in (?:the next )?(?:24|twenty[- ]?four) hours\b|\b(?:by|due|before) (?:end of (?:the )?day|eod|cob|close of business|today|tomorrow)\b/i;
+const LOSS = /\bwater\b|\bflood|\bburst\b|\bsew(?:age|er)\b|\bfire\b|\bsmoke\b|\bstorm|\btornado|\btree\b|\bboard(?:ed|ing)?[ -]?up\b|\btarp/i;
 function urgent(o){
-  const x = o.item || {}; if (o.kind === 'claim') { try { return !!require('./emergency.js').isEmergency({ title: s(x.subject), detail: s(x.text) }); } catch (e) { return false; } }
+  const x = o.item || {}, all = [s(x.subject), s(x.text)].concat(arr(x.files).map(f => s(f && f.name).replace(/[_-]+/g, ' '))).join(' \n');
+  /* patch XACTIN: a new loss with one of these words goes out at once, at night too; also when a sender we have not met writes it like an assignment */
+  if (o.kind === 'claim' || (o.kind === 'look' && s(x.sender && x.sender.kind) === 'new')) { let fresh = o.kind === 'claim'; if (!fresh) try { fresh = require('./claim-lead.js').looksNew({ subject: s(x.subject), text: s(x.text) }, {}).yes; } catch (e) {} if (!fresh) return false; if (LOSS.test(all)) return true; try { return !!require('./emergency.js').isEmergency({ title: s(x.subject), detail: s(x.text) }); } catch (e) { return false; } }
   if (o.kind !== 'reply') return false; const v = Date.parse(s((x.facts || {}).site_visit)); return (isFinite(v) && v > D.now() && v - D.now() < 864e5) || SOON.test(s(x.subject) + ' ' + s(x.text));
 }
 async function people(o){
@@ -186,6 +190,7 @@ async function people(o){
   if (o.kind === 'claim') { const had = o.alerts && o.alerts.pushed > 0 ? arr(o.alerts.to).map(low) : []; pos.forEach(e => out.add(e)); adm.forEach(e => { if (had.indexOf(e) < 0) out.add(e); }); return Array.from(out); }
   if (o.kind === 'reply' && o.claim) { const p = arr(o.projects).find(x => x && s(x.id) === s(o.claim.projectId)) || {}, nm = low(p.pm || p.projectManager);
     if (nm) { const live = arr(P.staff).filter(r => r && r.active !== false), u = users.find(x => x && x.active !== false && (low(x.name) === nm || low(x.email) === nm)) || live.find(r => low(r.name) === nm || low(r.email) === nm); if (u && live.some(r => low(r.email) === low(u.email))) return [low(u.email)]; } }
+  if (o.kind === 'look' && s(o.item && o.item.sender && o.item.sender.kind) === 'new') return Array.from(new Set(pos.concat(adm)));
   return pos.length ? pos : adm;
 }
 async function notice(o){
@@ -213,7 +218,7 @@ async function sweep(o){
   const settled = rows.filter(r => r.item && now - Date.parse(r.merged || r.at) > SETTLE_MS);
   if (rows.some(r => r.item)) { const T0 = await readKv('gc_kv', K_LIST).catch(() => null); const have = {}; if (T0) arr(T0.v).forEach(x => { if (x) have[x.id] = 1; });
     if (T0) { const miss = rows.filter(r => r.item && !have[r.item.id]); if (miss.length) { const m = await merge(miss.map(r => r.item)); if (m.ok) { out.healed += miss.length; for (const r of miss) await setRow(r.key, { merged: iso() }); } }
-      for (const r of settled) { if (!have[r.item.id]) continue; if (r.item.status === 'matched' && o && o.refile) { const f = await o.refile(r.item).catch(() => ({ ok: false })); if (!f.ok && f.why === 'busy') continue; } await close(r.key, r.st, r.what, { itemId: r.item.id, claimId: s(r.claimId) }); out.closed++; } } }
+      for (const r of settled) { if (!have[r.item.id]) continue; if (r.item.status === 'matched' && o && o.refile) { const f = await o.refile(r.item).catch(() => ({ ok: false })); if (!f.ok && f.why === 'busy') continue; if (!f.ok && f.estimate && (r.estTries || 0) < 12) { await setRow(r.key, v => ({ estTries: (v.estTries || 0) + 1 })); continue; } } await close(r.key, r.st, r.what, { itemId: r.item.id, claimId: s(r.claimId) }); out.closed++; } } }
   for (const r of rows.filter(r => !r.item)) {
     if (r.lock && now - Date.parse(r.lock.at) < LOCK_MS) continue; if (!r.lock && now - Date.parse(r.at) < 90e3 && !(r.tries > 0)) continue;   /* it is being read right now */
     if ((r.tries || 0) >= MAX_TRIES) { const it = bare(r, 'to-match', 'This e-mail came in, but its text could not be read. Open it in the claims@ group in Gmail.');

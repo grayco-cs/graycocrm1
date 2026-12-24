@@ -7,7 +7,7 @@ R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); P = os.path.joi
 t = open(P, encoding='utf-8', newline='').read()
 def once(a, b, what, k=1):
     global t, n
-    if b in t: return
+    if b in t or 'patch XACTCMP' in t: return   # XACTCMP comes after this one and changes some of its lines
     if t.count(a) != k: sys.exit('XACTIN: %s found %d times' % (what, t.count(a)))
     t = t.replace(a, b); n += 1
 

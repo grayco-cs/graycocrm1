@@ -655,5 +655,27 @@ function read(input, meta){
     return bad('unreadable', 'Add the estimate as a PDF, an Excel file (.xlsx) or an ESX.', meta);
   });
 }
-return { VERSION: VERSION, read: read, readPdf: readPdf, fromPages: fromPages, fromRows: fromRows, kindOf: kindOf, pdfPages: function(b){ return pdfObjects(u8(b)).then(pagesOf); }, _t: { place: place, valuesFrom: valuesFrom, headRow: headRow, rowsOf: rowsOf, feet: feet, numOf: numOf, ymd: ymd } };
+/* ══ THE CRM'S ESTIMATE from R: one shape for the page and the server (what claims keep in claim.estimates) ══ */
+function layKey(l){ return s(l).replace(/[^a-z0-9|]+/gi, '_').slice(0, 180); }
+function toEstimate(R, meta){
+  meta = meta || {}; var n = function(v){ return typeof v === 'number' && isFinite(v) ? v : 0; }, H = R.header || {}, T = R.totals || {}, sum = function(L, k){ return r2(L.reduce(function(t, l){ return t + l[k]; }, 0)); };
+  var L = (R.lines || []).map(function(x, i){
+    var tax = r2(n(x.tax)), op = r2(n(x.op)), rcv = x.rcv != null ? r2(x.rcv) : r2(n(x.qty) * n(x.unitPrice) + tax + op), dep = r2(n(x.dep));
+    var o = { id: 'L' + (i + 1), line: s(x.line || i + 1), room: s(x.room) || 'General', cat: s(x.cat).toUpperCase(), sel: s(x.sel).toUpperCase(), act: s(x.act), desc: s(x.desc), qty: r2(n(x.qty)), unit: s(x.unit).toUpperCase(), unitPrice: r2(n(x.unitPrice)), tax: tax, op: op, rcv: rcv, dep: dep, acv: x.acv != null ? r2(x.acv) : r2(rcv - dep), recoverable: x.recoverable !== false };
+    if (x.page) o.page = x.page; return o;
+  }).filter(function(l){ return l.desc || l.rcv; });
+  var lt = sum(L, 'tax'), lo = sum(L, 'op'), ohp = n(T.overhead) || n(T.profit) ? r2(n(T.overhead) + n(T.profit)) : lo, op = T.op != null ? n(T.op) : ohp, tax = T.tax != null ? n(T.tax) : lt, items = T.lineItems != null ? n(T.lineItems) : r2(sum(L, 'rcv') - lt - lo), rcv = T.rcv != null ? n(T.rcv) : r2(items + tax + op);
+  var dep = T.dep != null ? n(T.dep) : sum(L, 'dep'), non = T.nonRecDep != null ? n(T.nonRecDep) : sum(L.filter(function(l){ return !l.recoverable; }), 'dep'), acv = T.acv != null ? n(T.acv) : r2(rcv - dep), ded = T.deductible != null ? n(T.deductible) : n(H.deductible);
+  var hd = {}; ['estimateName', 'carrier', 'claimNumber', 'policyNumber', 'insured', 'dateOfLoss', 'typeOfLoss', 'priceList', 'estimator', 'company', 'lossAddress', 'adjusterName', 'adjusterEmail', 'adjusterPhone'].forEach(function(k){ hd[k] = s(H[k]); }); hd.deductible = n(H.deductible);
+  var est = { id: s(meta.id), version: meta.version || 1, kind: s(meta.kind) || 'original', label: s(meta.label), source: s(meta.source || R.source), fileName: s(meta.fileName || R.fileName), fileRef: s(meta.fileRef), importedAt: s(meta.importedAt), by: s(meta.by), status: 'Draft', header: hd, side: s(meta.side), lines: L,
+    totals: { lineItems: r2(items), tax: r2(tax), overhead: r2(n(T.overhead)), profit: r2(n(T.profit)), op: r2(op), rcv: r2(rcv), dep: r2(dep), recDep: r2(T.recDep != null ? n(T.recDep) : dep - non), nonRecDep: r2(non), acv: r2(acv), deductible: r2(ded), net: r2(T.net != null ? n(T.net) : acv - ded) }, warnings: (R.warnings || []).map(s) };
+  est.rooms = (R.rooms || []).map(function(r){ var o = {}; ['name', 'level', 'height', 'length', 'width', 'wallSF', 'ceilingSF', 'floorSF', 'floorPerimLF', 'ceilPerimLF', 'roofSF', 'roofSQ', 'page'].forEach(function(k){ if (r[k] != null && r[k] !== '') o[k] = r[k]; }); return o; });
+  est.reader = VERSION; est.layout = R.layout; est.verified = !!R.verified; est.pages = R.pages; est.checks = (R.checks || []).filter(function(c){ return !c.ok; }).slice(0, 12); if (R.coverages && R.coverages.length > 1) est.coverages = R.coverages.map(function(c){ return { name: c.name, t: c.t }; });
+  return est;
+}
+/* who wrote it: 'grayco' | 'carrier' | '' (ask) — by the printed company and estimator, never by the insured */
+var CARRIER = /state farm|allstate|usaa|farm bureau|liberty mutual|nationwide|progressive|travelers|farmers|erie|chubb|american family|auto.?owners|safeco|hartford|geico|amica|cincinnati|westfield|shelter|metlife|kemper|homesite|assurant|citizens|insurance|adjust|claims? (office|dept|department)|desk review|crawford|sedgwick|eberl|pilot catastrophe/i;
+function sideFrom(H, carrier){ H = H || {}; var who = [H.company, H.estimator, H.estimateName].map(s).join(' | '), c = s(carrier || H.carrier); if (/gray\s*co\b|grayco/i.test(who)) return 'grayco'; if (c.length >= 3 && low(who).indexOf(low(c)) >= 0) return 'carrier'; return (s(H.company) || s(H.estimator)) && CARRIER.test(who) ? 'carrier' : ''; }
+
+return { VERSION: VERSION, read: read, toEstimate: toEstimate, sideFrom: sideFrom, layKey: layKey, readPdf: readPdf, fromPages: fromPages, fromRows: fromRows, kindOf: kindOf, pdfPages: function(b){ return pdfObjects(u8(b)).then(pagesOf); }, _t: { place: place, valuesFrom: valuesFrom, headRow: headRow, rowsOf: rowsOf, feet: feet, numOf: numOf, ymd: ymd } };
 });

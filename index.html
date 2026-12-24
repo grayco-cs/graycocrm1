@@ -175651,6 +175651,7 @@ function matchLines(C, G, opt){
   return { pairs: pairs, onlyC: C.map(function(l, i){ return uc[i] ? -1 : i; }).filter(function(i){ return i >= 0; }), onlyG: G.map(function(l, i){ return ug[i] ? -1 : i; }).filter(function(i){ return i >= 0; }) };
 }
 function leftovers(carrierEst, graycoEst, opt){
+  if (window.GCXactCmp) { var X = window.GCXactCmp.match(carrierEst, graycoEst, opt || {}); return { carrier: X.onlyC, grayco: X.onlyG }; }   /* patch XACTCMP */
   var C = arr(carrierEst && carrierEst.lines), G = arr(graycoEst && graycoEst.lines), M = matchLines(C, G, opt || {});
   return { carrier: M.onlyC.map(function(i){ return C[i]; }), grayco: M.onlyG.map(function(i){ return G[i]; }) };
 }
@@ -175676,15 +175677,17 @@ function aiMatch(carrierEst, graycoEst, opt){
 
 /* ── the comparison ── */
 var CMP_SECTIONS = [
-  ['missing', 'Missing from carrier', 'We have it, the carrier does not — they took it away'],
-  ['carrierOnly', 'Carrier only', 'The carrier added it, or we missed it'],
-  ['qty', 'Quantity differences', 'Same item, different amount (squares, SF, waste %)'],
-  ['price', 'Price differences', 'Same item and amount, different unit price or price list'],
-  ['adj', 'O&P / tax / depreciation', 'Overhead & profit, sales tax and depreciation'],
-  ['same', 'Matched the same', 'Both estimates agree']
+  /* patch XACTCMP: in the order a person reads them */
+  ['missing', 'They took out', 'On our estimate, not on theirs.'],
+  ['qty', 'They cut the quantity', 'The same item with another quantity. A minus sign means theirs is higher.'],
+  ['price', 'They lowered the price', 'The same item and quantity at another price. A minus sign means theirs is higher.'],
+  ['carrierOnly', 'They added', 'On their estimate, not on ours.'],
+  ['adj', 'O&P, tax and depreciation', 'Overhead and profit, sales tax and what they hold back.'],
+  ['same', 'Same', 'Both estimates agree.']
 ];
 function lineAmt(l){ return l ? r2(l.rcv) : 0; }
 function compareEstimates(ce, ge, opt){
+  if (window.GCXactCmp) return window.GCXactCmp.compare(ce, ge, Object.assign({ tradeOf: tradeOf }, opt));   /* patch XACTCMP: /xactcmp-core.js, the same on the server */
   opt = opt || {}; ce = ce || { lines: [], totals: {} }; ge = ge || { lines: [], totals: {} };
   var C = arr(ce.lines), G = arr(ge.lines), M = matchLines(C, G, opt), items = [];
   var cT = ce.totals || {}, gT = ge.totals || {}, dedC = num(cT.deductible) || num(opt.deductible), dedG = num(gT.deductible) || num(opt.deductible) || dedC;
@@ -175747,7 +175750,7 @@ function cmpGroups(R, by, sort){
 /* what goes in the supplement request: every line marked "Request in supplement" */
 function supplementItems(R, marks){
   marks = marks || {};
-  return R.items.filter(function(x){ return (marks[x.key] || {}).mark === 'request' && num(x.delta) > 0.004; }).map(function(x){
+  return R.items.filter(function(x){ return (marks[x.key] || {}).mark === 'request' && num(x.delta) > 0.004 && !x.possible; }).map(function(x){
     var m = marks[x.key] || {}, gl = x.g, cl = x.c, qty, unit, price;
     if (x.section === 'qty' && gl && cl) { qty = r2(x.dqty); unit = x.unitC; price = r2(cl.unitPrice); }
     else if (x.section === 'price' && cl) { qty = r2(cl.qty); unit = normUnit(cl.unit); price = cl.qty ? r2(x.delta / cl.qty) : x.delta; }
@@ -176817,7 +176820,8 @@ function suppState(sp){ var g = suppGroup(sp); if (!g.length) return { st: 'draf
 function buildSupplement(claimId, carrierId, graycoId){
   var c = claim(claimId); if (!c) return Promise.reject(new Error('claim not found'));
   var R = runCompare(c, carrierId, graycoId); if (!R) return Promise.reject(new Error('Pick a carrier and a GrayCo estimate first.'));
-  var items = supplementItems(R, (R.rec || {}).marks); if (!items.length) return Promise.reject(new Error('Mark at least one line “Request in supplement” first (lines where the carrier is lower).'));
+  var XA = window._gcXactCmpUI ? window._gcXactCmpUI.chosen(c, R) : { items: [], need: [] }; if (XA.need.length) return Promise.reject(new Error('Quantity or price needed: ' + XA.need.join(', ') + '.'));   /* patch XACTCMP */
+  var items = supplementItems(R, (R.rec || {}).marks).concat(XA.items); if (!items.length) return Promise.reject(new Error('Press “We did or need this” on at least one line first.'));
   var at = nowIso(), id = uid('SUP'), L = supplementBlocks(c, R, items, { at: at, by: myName() });
   var name = 'Supplement request — ' + claimTitle(c) + ' — ' + at.slice(0, 10) + '.pdf';
   return logoJpeg().then(function(logo){
@@ -177109,7 +177113,7 @@ function applyInbound(x){
 /* a Xactimate PDF / ESX that came by e-mail → a new CARRIER version → compared with GrayCo's latest */
 function importInbound(claimId, x, f, i){
   var estId = 'EST-' + x.id + '-' + i, c = claim(claimId);
-  if (arr(c.estimates).some(function(e){ return e.id === estId; })) return Promise.resolve();
+  if (arr(c.estimates).some(function(e){ return e.id === estId; })) return settleInbound(claimId, estId);
   var meta = { id: estId, source: f.kind === 'esx' ? 'esx' : 'pdf', fileName: f.name, fileRef: f.ref, by: '✉ ' + s(x.from && x.from.email), label: 'Carrier estimate (e-mail ' + md(x.at) + ')' };
   if (!IMPORTER && window._gcXactIn) return ownInbound(claimId, x, f, meta);   /* patch XACTIN */
   var read = f.kind === 'esx' ? fileBytesOf(f.ref).then(function(buf){ return parseEsx(buf, meta); }) : readPdfRef(claimId, f).then(function(raw){ var e = normEstimate(raw, meta); if (!e.lines.length && !e.totals.rcv) throw new Error('No lines in ' + f.name); return e; });
@@ -177119,6 +177123,15 @@ function importInbound(claimId, x, f, i){
     return addEstimate(claimId, est).then(function(){ return autoCompare(claimId, est.id, x); });
   });
 }
+/* patch XACTCMP: the server filed and compared it already (_lib/claimest.js): the page does its own part once — empty fields, the step, our own version to approve */
+function settleInbound(claimId, estId){
+  var e = arr((claim(claimId) || {}).estimates).find(function(x){ return x.id === estId; }); if (!e || !e.server || e.settled || e.deleted) return Promise.resolve();
+  return mutate(claimId, function(c){ var x = arr(c.estimates).find(function(y){ return y.id === estId; }); x.settled = nowIso(); x.updatedAt = nowIso(); autoFillFrom(c, x); if (!c.inboxReview && sideOf(x) === 'carrier') { var r = arr(c.compares).find(function(y){ return y && y.carrierId === estId; }); if (!c.inboxReviewSeen || c.inboxReviewSeen.estId !== estId) c.inboxReview = { estId: estId, graycoId: r ? r.graycoId : '', at: nowIso(), text: 'The adjuster’s estimate came by e-mail.' + (r ? '' : ' Add our estimate to compare them.') }; } }).then(function(c){
+    if (sideOf(e) === 'grayco') enqueue(c, 'estimate', e.id, e.label + ' (v' + e.version + '): RCV ' + money(e.totals.rcv) + ', depreciation ' + money(e.totals.dep) + ', ACV ' + money(e.totals.acv), null, { what: 'GrayCo estimate' });
+    if (c.phase === 'New loss' || c.phase === 'Inspection') return movePhase(c.id, 'Estimate written');
+    if (e.kind === 'supplement' && phaseIdx(c.phase) >= phaseIdx('Approved') && phaseIdx(c.phase) < phaseIdx('Work')) return movePhase(c.id, 'Supplement');
+  });
+}
 /* patch XACTIN: read here; clear → the next version (and compared); not looked at yet → claim.estIn (nothing on the claim changes) */
 function ownInbound(claimId, x, f, meta){
   if (arr((claim(claimId) || {}).estIn).some(function(q){ return q.id === meta.id; })) return Promise.resolve();
@@ -177126,7 +177139,7 @@ function ownInbound(claimId, x, f, meta){
     if (!r.ok && r.kind === 'scan' && f.kind !== 'esx') return readPdfRef(claimId, f).then(function(raw){ return { est: normEstimate(raw, meta), wait: true }; }, function(){ return { why: r.why }; });
     return r.ok ? { est: r.est, wait: !window._gcXactIn.clear(r.R) } : { why: r.why };
   }).then(function(r){
-    var fromUs = /@grayco-cs\.com$/i.test(s(x.from && x.from.email)), side = r.est ? detectSide(r.est, claim(claimId)) : ''; side = side === 'grayco' && !fromUs ? 'carrier' : side || (fromUs ? '' : 'carrier');
+    var fromUs = /@grayco-cs\.com$/i.test(s(x.from && x.from.email)), side = r.est ? detectSide(r.est, claim(claimId)) : ''; side = side === 'grayco' && !fromUs ? '' : side || (fromUs ? '' : 'carrier');   /* patch XACTCMP: our own estimate sent back: a person says whose it is */
     if (!r.est || r.wait || !side) return mutate(claimId, function(cc){ if (arr(cc.estIn).some(function(q){ return q.id === meta.id; })) return; cc.estIn = arr(cc.estIn).concat([{ id: meta.id, at: s(x.at) || nowIso(), name: f.name, ref: f.ref, type: s(f.type), from: s(x.from && (x.from.name || x.from.email)), mailId: x.id, side: side, status: 'wait', why: s(r.why) }]); });
     var est = Object.assign(r.est, { id: meta.id, label: meta.label, fileName: f.name, fileRef: f.ref, inbound: x.id, by: meta.by, side: side, sideFrom: 'e-mail' });
     return addEstimate(claimId, est).then(function(){ return side === 'carrier' ? autoCompare(claimId, est.id, x) : null; });
@@ -177143,7 +177156,7 @@ function readPdfRef(claimId, f){
 }
 function autoCompare(claimId, carrierId, x){
   var c = claim(claimId), g = liveEstimates(c).filter(function(e){ return sideOf(e) === 'grayco'; }).pop() || compareChoices(c).grayco[0];
-  if (!g) return mutate(claimId, function(cc){ cc.inboxReview = { estId: carrierId, at: nowIso(), text: 'The carrier sent a revised estimate by e-mail. Import or build GrayCo’s estimate to compare it.' }; });
+  if (!g) return mutate(claimId, function(cc){ cc.inboxReview = { estId: carrierId, at: nowIso(), text: 'The adjuster’s estimate came by e-mail. Add our estimate to compare them.' }; });
   return updateCompare(claimId, carrierId, g.id, null, true).then(function(){
     var R = runCompare(claim(claimId), carrierId, g.id); if (!R) return;
     var u = R.under, txt = '⚖ Compare (automatic, from the e-mail): ' + s(R.carrier.label) + ' vs ' + s(R.grayco.label) + ' — ' + (u > 0.004 ? 'carrier is ' + money(u) + ' lower' : u < -0.004 ? 'carrier is ' + money(-u) + ' higher' : 'the same') + '. ' + R.counts.missing + ' missing from carrier · ' + R.counts.carrierOnly + ' carrier only · ' + R.counts.qty + ' quantity · ' + R.counts.price + ' price differences.';
@@ -177804,7 +177817,7 @@ function App(root, opts){
   }
   function estimateTab(c){
     var l = liveEstimates(c), e = l.find(function(x){ return x.id === A.S.estV; }) || l[l.length - 1];
-    var up = cmpPanel(c, l) + '<div class="gcbb-panel"><h3>Import from Xactimate</h3><div class="gcbb-bar">' +
+    var up = cmpPanel(c, l, A) + '<div class="gcbb-panel"><h3>Import from Xactimate</h3><div class="gcbb-bar">' +
       '<label class="gcbb-imp-side">Who wrote it?<select class="gcbb-in" name="impSide" aria-label="Who wrote this estimate">' + opt([{ k: 'auto', l: 'Detect from the PDF header' }, { k: 'carrier', l: 'Carrier (adjuster / desk)' }, { k: 'grayco', l: 'GrayCo (ours)' }], A.S.impSide || 'auto') + '</select></label>' +
       '<label class="gcbb-btn pri">⬆ Estimate PDF<input type="file" accept="application/pdf,.pdf" data-a="pdf" hidden></label>' +
       '<label class="gcbb-btn">⬆ ESX file<input type="file" accept=".esx,application/zip" data-a="esx" hidden></label>' +
@@ -177947,9 +177960,10 @@ function makeProject(f){
 /* ══ ⚖ COMPARE SCREEN: carrier vs GrayCo (desk + phone), PM actions, supplement request ═════════ */
 function cmpButton(c, where){
   var b = compareBadge(c);
-  return '<button class="gcbb-btn ' + (where === 'hdr' ? 'pri sm' : 'pri') + ' gcbb-cmpbtn" data-a="cmpopen" data-where="' + where + '">⚖ Compare: Carrier vs GrayCo' + (b && where === 'hdr' ? ' <span class="gcbb-cmpb">' + esc(b.text.replace(/^⚖ /, '')) + '</span>' : '') + '</button>';
+  return '<button class="gcbb-btn ' + (where === 'hdr' ? 'pri sm' : 'pri') + ' gcbb-cmpbtn" data-a="cmpopen" data-where="' + where + '">Compare the estimates' + (b && where === 'hdr' ? ' <span class="gcbb-cmpb">' + esc(b.text.replace(/^⚖ /, '')) + '</span>' : '') + '</button>';
 }
-function cmpPanel(c, l){
+function cmpPanel(c, l, A){
+  if (window._gcXactCmpUI && A) return window._gcXactCmpUI.slots(A, c);   /* patch XACTCMP: ours and the adjuster's side by side (xactcmp-ui.js) */
   var ch = compareChoices(c), nC = ch.carrier.length, nG = ch.grayco.length;
   return '<div class="gcbb-panel gcbb-cmpintro"><h3>⚖ Carrier vs GrayCo<span class="gcbb-sp"></span>' + cmpButton(c, 'est') + '</h3>' +
     '<p style="margin:0;font-size:14px;color:var(--muted)">What the carrier took away, what they added, quantity and price differences, O&amp;P / tax / depreciation — line by line. ' +
@@ -177964,13 +177978,14 @@ function askSide(A, c){
 function cmpPick(A, c){
   var ch = compareChoices(c), rec = latestCompare(c);
   var has = function(list, id){ return list.some(function(e){ return e.id === id; }); };
+  if (rec) { var newer = function(list){ var e = list.filter(function(x){ return x.source !== 'builder'; }).pop(); return !!e && s(e.importedAt) > s(rec.savedAt); }; if (newer(ch.carrier) || newer(ch.grayco)) rec = null; }   /* patch XACTCMP */
   if (!has(ch.carrier, A.S.cmpC)) A.S.cmpC = rec && has(ch.carrier, rec.carrierId) ? rec.carrierId : (ch.carrier.length ? ch.carrier[ch.carrier.length - 1].id : '');
   if (!has(ch.grayco, A.S.cmpG)) A.S.cmpG = rec && has(ch.grayco, rec.graycoId) ? rec.graycoId : (function(){ var x = ch.grayco.filter(function(e){ return e.source !== 'builder'; }); return x.length ? x[x.length - 1].id : (ch.grayco.length ? ch.grayco[0].id : ''); })();
   return ch;
 }
 function sideLine(l, unit){
   if (!l) return '<span class="no">— not in this estimate</span>';
-  return '<b>' + (Math.round(num(l.qty) * 100) / 100) + ' ' + esc(normUnit(l.unit)) + '</b> @ ' + money(l.unitPrice) + '<span class="r">' + money(l.rcv) + (num(l.dep) ? ' · dep ' + money(l.dep) : '') + (num(l.op) ? ' · O&amp;P ' + money(l.op) : '') + '</span>';
+  return '<b>' + (Math.round(num(l.qty) * 100) / 100) + ' ' + esc(normUnit(l.unit)) + '</b> @ ' + money(l.unitPrice) + '<span class="r">' + money(l.rcv) + (num(l.dep) ? ' · dep ' + money(l.dep) : '') + (num(l.op) ? ' · O&amp;P ' + money(l.op) : '') + (num(l.page) ? ' · page ' + num(l.page) : '') + '</span>' + (l.parts ? '<span class="r">' + l.parts.map(function(p){ return 'line ' + esc(p.line) + ' ' + esc(p.desc) + ': ' + money(p.rcv) + (num(p.page) ? ', page ' + num(p.page) : ''); }).join('<br>') + '</span>' : '') /* patch XACTCMP */;
 }
 function deltaTag(d, dacv){
   var v = Math.abs(num(d)) > 0.004 ? d : 0, cls = v > 0 ? 'up' : v < 0 ? 'dn' : 'eq';
@@ -177979,16 +177994,16 @@ function deltaTag(d, dacv){
 function cmpItem(A, c, R, x){
   var m = ((R.rec || {}).marks || {})[x.key] || {}, key = esc(x.key), open = A.S.cmpNote === x.key, ph = A.S.cmpPhoto === x.key;
   var tags = [];
-  if (x.possible) tags.push('<span class="gcbb-tag warn">possible match · ' + Math.round(x.conf * 100) + ' %</span>');
+  if (x.possible) tags.push('<span class="gcbb-tag warn">Same item?' + (x.ask ? ' ' + esc(x.ask.charAt(0).toUpperCase() + x.ask.slice(1)) : '') + '</span>');   /* patch XACTCMP: why it asks */
   else if (x.how === 'ai') tags.push('<span class="gcbb-tag info">AI match' + (x.confirmed ? ' ✓' : '') + '</span>');
   else if (x.how === 'code') tags.push('<span class="gcbb-tag mut">' + esc([x.c && x.c.cat, x.c && x.c.sel].filter(Boolean).join(' ')) + '</span>');
   if (m.mark === 'request') tags.push('<span class="gcbb-tag bad">→ supplement</span>'); else if (m.mark === 'accept') tags.push('<span class="gcbb-tag ok">✓ accept carrier</span>');
   var acts = '';
-  if (x.possible || (x.how === 'ai' && !x.confirmed)) acts += '<button class="gcbb-btn sm" data-a="cmpconfirm" data-v="' + key + '">✓ Same item</button><button class="gcbb-btn sm" data-a="cmpsplit" data-v="' + key + '">✕ Not the same — split</button>';
+  if (x.possible || (x.how === 'ai' && !x.confirmed)) acts += '<button class="gcbb-btn sm" data-a="cmpconfirm" data-v="' + key + '">✓ Same item</button><button class="gcbb-btn sm" data-a="cmpsplit" data-v="' + key + '">Not the same</button>';
   if (x.section !== 'same') {
     acts += '<button class="gcbb-btn sm" data-a="cmpnote" data-v="' + key + '">📝 Note' + (m.note ? ' ✓' : '') + '</button><button class="gcbb-btn sm" data-a="cmpphoto" data-v="' + key + '">📷 Photo' + (arr(m.photos).length ? ' (' + arr(m.photos).length + ')' : '') + '</button>';
-    if (!x.summary || num(x.delta) > 0) acts += '<button class="gcbb-btn sm' + (m.mark === 'request' ? ' on' : '') + '" data-a="cmpmark" data-m="request" data-v="' + key + '"' + (num(x.delta) > 0.004 ? '' : ' disabled title="Only lines where the carrier is lower"') + '>Request in supplement</button>';
-    acts += '<button class="gcbb-btn sm' + (m.mark === 'accept' ? ' on' : '') + '" data-a="cmpmark" data-m="accept" data-v="' + key + '">Accept carrier</button>';
+    if (!x.summary || num(x.delta) > 0) acts += '<button class="gcbb-btn sm' + (m.mark === 'request' ? ' on' : '') + '" data-a="cmpmark" data-m="request" data-v="' + key + '"' + (num(x.delta) > 0.004 && !x.possible ? '' : ' disabled title="' + (x.possible ? 'First say if it is the same item' : 'Only lines where they pay less') + '"') + '>We did or need this</button>';   /* patch XACTCMP: never asked for before a person said what it is */
+    acts += '<button class="gcbb-btn sm' + (m.mark === 'accept' ? ' on' : '') + '" data-a="cmpmark" data-m="accept" data-v="' + key + '">Leave it</button>';
   }
   var photos = arr(m.photos).length ? '<div class="gcbb-cphotos">' + arr(m.photos).map(function(p, i){ return '<span class="gcbb-tag info">📷 ' + esc(p.name || 'photo') + ' <button class="gcbb-x" data-a="cmpphotodel" data-v="' + key + '" data-i="' + i + '" aria-label="Remove photo">✕</button></span>'; }).join('') + '</div>' : '';
   var noteEd = open ? '<div class="gcbb-cnote"><textarea class="gcbb-in" data-draft="cmpnote-' + key + '" placeholder="e.g. photo shows 4 layers · code-required drip edge" aria-label="Note for this line">' + esc(A.S.drafts['cmpnote-' + x.key] != null ? A.S.drafts['cmpnote-' + x.key] : m.note || '') + '</textarea><div class="gcbb-bar"><button class="gcbb-btn pri sm" data-a="cmpnotesave" data-v="' + key + '">Save note</button><button class="gcbb-btn sm" data-a="cmpnote" data-v="">Cancel</button></div></div>' : '';
@@ -178012,7 +178027,7 @@ function photoPicker(c, key){
 }
 EXT_VIEW.compare = function(A, c){
   var ch = cmpPick(A, c), S = A.S;
-  var hd = '<div class="gcbb-hd in"><button class="gcbb-back" data-a="cmpback" aria-label="Back to the claim">‹</button><span class="gcbb-brand"><img src="' + LOGO_WHITE + '" alt="GrayCo Construction Services"><b>INSURANCE</b></span><span class="gcbb-ttl"><b>⚖ Carrier vs GrayCo</b><span>' + esc(claimTitle(c)) + (c.claimNumber ? ' · Claim #' + esc(c.claimNumber) : '') + '</span></span>' + (A.opts.onClose ? '<button class="gcbb-btn dk sm" data-a="close" aria-label="Close">✕</button>' : '') + '</div>';
+  var hd = '<div class="gcbb-hd in"><button class="gcbb-back" data-a="cmpback" aria-label="Back to the claim">‹</button><span class="gcbb-brand"><img src="' + LOGO_WHITE + '" alt="GrayCo Construction Services"><b>INSURANCE</b></span><span class="gcbb-ttl"><b>Compare the estimates</b><span>' + esc(claimTitle(c)) + (c.claimNumber ? ' · Claim #' + esc(c.claimNumber) : '') + '</span></span>' + (A.opts.onClose ? '<button class="gcbb-btn dk sm" data-a="close" aria-label="Close">✕</button>' : '') + '</div>';
   var err = S.err ? '<div class="gcbb-err" role="alert">' + esc(S.err) + '</div>' : '';
   var vo = function(list, sel){ return list.map(function(e){ return '<option value="' + esc(e.id) + '"' + (e.id === sel ? ' selected' : '') + '>' + (e.source === 'builder' ? '🧮 ' : 'v' + e.version + ' · ') + esc(e.label) + ' · ' + money0(e.totals.rcv) + '</option>'; }).join(''); };
   var untag = ch.untagged.length ? '<div class="gcbb-info" style="margin-top:10px"><b>Tag these versions first:</b>' + ch.untagged.map(function(e){ return '<div class="gcbb-bar" style="margin-top:6px"><span style="flex:1;min-width:160px">v' + e.version + ' · ' + esc(e.label) + ' · ' + money0(e.totals.rcv) + '</span><button class="gcbb-btn sm" data-a="setside" data-id="' + esc(e.id) + '" data-v="carrier">🏢 Carrier</button><button class="gcbb-btn sm" data-a="setside" data-id="' + esc(e.id) + '" data-v="grayco">🟨 GrayCo</button></div>'; }).join('') + '</div>' : '';
@@ -178020,17 +178035,17 @@ EXT_VIEW.compare = function(A, c){
     '<span class="vs">vs</span><label>🟨 GrayCo estimate<select class="gcbb-in" data-a="cmpG" aria-label="GrayCo estimate">' + (ch.grayco.length ? vo(ch.grayco, S.cmpG) : '<option value="">— none tagged “GrayCo” yet —</option>') + '</select></label></div>' + untag + '</div>';
   var R = S.cmpC && S.cmpG ? runCompare(c, S.cmpC, S.cmpG) : null;
   if (!R) return hd + '<div class="gcbb-main">' + err + pick + '<div class="gcbb-empty">Import the carrier’s estimate and GrayCo’s (Estimate tab — or build ours in the Estimate Builder on this job), tag who wrote each, and the comparison shows here.</div></div>';
-  var T = R.totals, u = R.under, head = u > 0.004 ? 'Carrier is ' + money(u) + ' lower' : u < -0.004 ? 'Carrier is ' + money(-u) + ' higher' : 'Carrier and GrayCo match';
+  var T = R.totals, u = R.under, head = u > 0.004 ? 'Theirs is ' + money(u) + ' lower' : u < -0.004 ? 'Theirs is ' + money(-u) + ' higher' : 'Both come to the same total';
   var row = function(l, k, cls){ var d = T.delta[k]; return '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + l + '</td><td>' + money(T.carrier[k]) + '</td><td>' + money(T.grayco[k]) + '</td><td class="' + (d > 0.004 ? 'up' : d < -0.004 ? 'dn' : '') + '">' + (d > 0.004 ? '+' : '') + money(d) + '</td></tr>'; };
-  var marks = (R.rec || {}).marks || {}, req = supplementItems(R, marks), reqTot = r2(req.reduce(function(t, x){ return t + x.amount; }, 0));
-  var counts = CMP_SECTIONS.filter(function(x){ return x[0] !== 'same'; }).map(function(x){ return '<span class="gcbb-tag ' + (x[0] === 'missing' ? 'bad' : x[0] === 'carrierOnly' ? 'info' : 'warn') + '">' + esc(x[1]) + ' ' + R.counts[x[0]] + '</span>'; }).join('') + '<span class="gcbb-tag ok">Same ' + R.counts.same + '</span>' + (R.possible ? '<span class="gcbb-tag warn">' + R.possible + ' possible match' + (R.possible === 1 ? '' : 'es') + ' to check</span>' : '');
+  var marks = (R.rec || {}).marks || {}, XA = window._gcXactCmpUI ? window._gcXactCmpUI.chosen(c, R) : { items: [], need: [] }, req = supplementItems(R, marks).concat(XA.items), reqTot = r2(req.reduce(function(t, x){ return t + x.amount; }, 0));
+  var counts = CMP_SECTIONS.filter(function(x){ return x[0] !== 'same'; }).map(function(x){ return '<span class="gcbb-tag ' + (x[0] === 'missing' ? 'bad' : x[0] === 'carrierOnly' ? 'info' : 'warn') + '">' + esc(x[1]) + ' ' + R.counts[x[0]] + '</span>'; }).join('') + '<span class="gcbb-tag ok">Same ' + R.counts.same + '</span>' + (R.possible ? '<span class="gcbb-tag warn">' + R.possible + ' to check: same item?</span>' : '');
   var left = leftovers(R.ce, R.ge, { decisions: (R.rec || {}).decisions, manual: (R.rec || {}).manual, ai: (R.rec || {}).ai }), nLeft = Math.min(left.carrier.length, left.grayco.length);
   var summary = '<div class="gcbb-panel gcbb-cmpsum"><div class="gcbb-cmphl ' + (u > 0.004 ? 'under' : u < -0.004 ? 'over' : 'eq') + '" data-cmp-under="' + r2(u) + '">' + esc(head) + '<small>' + esc(R.carrier.label) + ' vs ' + esc(R.grayco.label) + ' · RCV</small></div>' +
     '<table class="gcbb-cmptot"><thead><tr><th></th><th>Carrier</th><th>GrayCo</th><th>Difference</th></tr></thead><tbody>' +
     row('RCV', 'rcv', 'tot') + row('Depreciation', 'dep') + row('ACV', 'acv', 'tot') + row('O&amp;P', 'op') + row('Tax', 'tax') + row('Deductible', 'deductible') + row('ACV − deductible', 'net') + '</tbody></table>' +
     '<div class="gcbb-chips" style="flex-wrap:wrap;margin-top:10px">' + counts + '</div>' +
     '<div class="gcbb-bar" style="margin-top:12px">' + (nLeft ? '<button class="gcbb-btn" data-a="cmpai">🤖 AI match the ' + (left.carrier.length + left.grayco.length) + ' leftover lines</button>' : '') + '<button class="gcbb-btn" data-a="cmpsave">💾 Save comparison</button><button class="gcbb-btn pri" data-a="cmpsupp"' + (req.length ? '' : ' disabled') + '>📄 Build supplement request' + (req.length ? ' · ' + req.length + ' · ' + money0(reqTot) : '') + '</button></div>' +
-    (req.length ? '' : '<p style="margin:8px 0 0;font-size:13px;color:var(--muted)">Mark lines “Request in supplement” to build the request.</p>') + '</div>';
+    (req.length ? '' : '<p style="margin:8px 0 0;font-size:13px;color:var(--muted)">Press “We did or need this” on a line and it goes into the supplement.</p>') + '</div>';
   var by = S.cmpBy || 'section', sort = S.cmpSort || 'impact';
   var ctl = '<div class="gcbb-bar gcbb-cmpctl"><span class="gcbb-chips"><button class="gcbb-chip' + (by === 'section' ? ' on' : '') + '" data-a="cmpby" data-v="section">What changed</button><button class="gcbb-chip' + (by === 'room' ? ' on' : '') + '" data-a="cmpby" data-v="room">By room</button><button class="gcbb-chip' + (by === 'trade' ? ' on' : '') + '" data-a="cmpby" data-v="trade">By trade</button></span><span class="gcbb-chips"><button class="gcbb-chip' + (sort === 'impact' ? ' on' : '') + '" data-a="cmpsort" data-v="impact">Biggest $ first</button><button class="gcbb-chip' + (sort === 'room' ? ' on' : '') + '" data-a="cmpsort" data-v="room">A–Z</button></span></div>';
   var body = '';
@@ -178044,7 +178059,7 @@ EXT_VIEW.compare = function(A, c){
       return '<div class="gcbb-panel gcbb-csec" data-sec="' + x[0] + '">' + h + inner + '</div>';
     }).join('');
   } else body = cmpGroups(R, by, sort).map(function(g){ return '<div class="gcbb-panel gcbb-csec" data-grp="' + esc(g.k) + '"><h3>' + esc(g.k) + ' <span class="gcbb-tag">' + g.items.length + '</span><span class="gcbb-sp"></span>' + deltaTag(g.delta) + '</h3>' + g.items.map(function(it){ return '<div class="gcbb-csl">' + esc((CMP_SECTIONS.find(function(z){ return z[0] === it.section; }) || [])[1]) + '</div>' + cmpItem(A, c, R, it); }).join('') + '</div>'; }).join('');
-  return hd + '<div class="gcbb-main gcbb-cmp">' + err + pick + summary + suppPanel(A, c, R) + ctl + body + historyPanel(c, R) + '<p class="gcbb-csub" style="text-align:center">Internal to GrayCo — nothing on this screen is ever shown in the customer portal.</p></div>';
+  return hd + '<div class="gcbb-main gcbb-cmp">' + err + pick + summary + suppPanel(A, c, R) + ctl + body + (window._gcXactCmpUI ? window._gcXactCmpUI.panel(A, c, R) : '') + historyPanel(c, R) + '<p class="gcbb-csub" style="text-align:center">Internal to GrayCo — nothing on this screen is ever shown in the customer portal.</p></div>';
 };
 function suppPanel(A, c, R){
   var list = arr(c.supplements).filter(function(x){ return x && !x.deleted && x.compareId === cmpId(R.carrier.id, R.grayco.id); }).sort(function(a, b){ return s(a.at) < s(b.at) ? 1 : -1; });
@@ -340294,7 +340309,7 @@ try { console.log('[GC] Xactimate / MICA buttons (patch XACTBTN): _gcXactBtn.sta
 <script src="eleccalc-core.js"></script>   <!-- patch ELECCALC: the electrical takeoff (pure; the plan builder can call it) -->
 <script src="eleccalc-ui.js"></script>   <!-- patch ELECCALC (__GC_PATCH_ELECCALC__): ⚡ Electrical takeoff in the Estimate Builder Calculators -->
 <script src="codeask-ui.js"></script>   <!-- patch ELECCALC: 📘 Ask a code question (search bar, job page, builder), ⚙ Code profiles -->
-<script src="xactread-core.js" defer></script><script src="xactin-ui.js" defer></script>   <!-- patch XACTIN: Xactimate files (PDF, Excel, ESX) read without a key, one door into the claim -->
+<script src="xactread-core.js" defer></script><script src="xactcmp-core.js" defer></script><script src="xactin-ui.js" defer></script><script src="xactcmp-ui.js" defer></script>   <!-- patch XACTIN: Xactimate files (PDF, Excel, ESX) read without a key, one door into the claim -->
 <script id="gc-patch-statelic">
 /* __GC_PATCH_STATELIC__ — patch STATELIC (owner 12/11: "when making estimate in CRM make sure we have the correct license number for the
    correct state we are doing work in and the auto 3.5% contractor tax for MS jobs"; clarified: "the template in CRM will have all 3").

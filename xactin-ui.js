@@ -32,15 +32,7 @@ function titleOf(c){ try { return G().ext.claimTitle(c); } catch (e) { return s(
 
 /* ══ 1. READING ══════════════════════════════════════════════════════════════════════════════════ */
 /* the reader's answer → the CRM's estimate (same shape as before, plus rooms with sizes, pages, checks) */
-function toEst(R, meta){
-  var t = Object.assign({}, R.totals || {}); Object.keys(t).forEach(function(k){ if (t[k] == null || !isFinite(t[k])) delete t[k]; });
-  var est = G().core.normEstimate({ header: R.header, lines: R.lines, totals: t, source: R.source, warnings: arr(R.warnings) }, Object.assign({ source: R.source, by: myName() }, meta || {}));
-  est.rooms = arr(R.rooms).map(function(r){ var o = {}; ['name', 'level', 'height', 'length', 'width', 'wallSF', 'ceilingSF', 'floorSF', 'floorPerimLF', 'ceilPerimLF', 'roofSF', 'roofSQ', 'page'].forEach(function(k){ if (r[k] != null && r[k] !== '') o[k] = r[k]; }); return o; });
-  est.reader = R.reader; est.layout = R.layout; est.verified = !!R.verified; est.pages = R.pages;
-  est.checks = arr(R.checks).filter(function(c){ return !c.ok; }).slice(0, 12);
-  if (R.coverages && R.coverages.length > 1) est.coverages = R.coverages.map(function(c){ return { name: c.name, t: c.t }; });
-  return est;
-}
+function toEst(R, meta){ return RD().toEstimate(R, Object.assign({ id: 'EST' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), by: myName(), importedAt: nowIso() }, meta || {})); }
 /* a File / Blob / bytes → { ok, R, est(meta) , why, kind } */
 function read(file, name){
   var X = RD(); if (!X) return Promise.resolve({ ok: false, kind: 'unreadable', why: 'The estimate reader is still loading. Try again in a moment.' });
@@ -52,7 +44,7 @@ function read(file, name){
 }
 /* report styles a person has said "Looks right" to: kept with the claims settings, for everyone */
 function layouts(){ try { return G().settings().xactLayouts || {}; } catch (e) { return {}; } }
-function layKey(l){ return s(l).replace(/[^a-z0-9|]+/gi, '_').slice(0, 180); }
+function layKey(l){ return RD().layKey(l); }
 function known(R){ return !!layouts()[layKey(R.layout)]; }
 function clear(R){ return !!R.ok && known(R) && !!R.verified; }
 function learn(R){ if (!R.verified || known(R)) return Promise.resolve(); var o = G().settings(), l = Object.assign({}, o.xactLayouts || {}); l[layKey(R.layout)] = { at: nowIso(), by: myName(), file: s(R.fileName).slice(0, 80) }; o.xactLayouts = l; return Promise.resolve(G().saveSettings(o)).catch(warn); }
@@ -108,7 +100,8 @@ function take(files, ctx){
     var c = ctx.claimId ? G().get(ctx.claimId) : null;
     items.forEach(function(it){
       it.found = !it.r.ok ? {} : c ? (cn(it.r.est.header.claimNumber) && cn(c.claimNumber) && cn(it.r.est.header.claimNumber) !== cn(c.claimNumber) ? { here: c, clash: true, other: find(it.r.est.header).claim } : { claim: c, by: 'the open claim' }) : find(it.r.est.header);
-      it.side = it.r.ok ? sideOfFile(it, it.found.claim || c) : ''; it.to = it.found.claim ? it.found.claim.id : ''; it.look = it.r.ok && !clear(it.r.R);
+      it.side = it.r.ok ? sideOfFile(it, it.found.claim || c) : ''; if (ctx.side) { it.side = it.side && it.side !== ctx.side ? '' : ctx.side; it.odd = !it.side; }   /* put in our slot but written by them: ask */
+      it.to = it.found.claim ? it.found.claim.id : ''; it.look = it.r.ok && !clear(it.r.R);
     });
     var sure = items.filter(function(it){ return it.r.ok && it.found.claim && !it.look && it.side; }), rest = items.filter(function(it){ return sure.indexOf(it) < 0; }), out = [];
     return sure.reduce(function(p, it){ return p.then(function(){ return put(it.to, it, it.side).then(function(x){ it.done = x; out.push(it); }); }); }, Promise.resolve()).then(function(){
@@ -117,7 +110,7 @@ function take(files, ctx){
     });
   }).catch(function(e){ if (A && A.busy) A.busy(''); if (A && A.fail) A.fail(e); else warn(e); return null; });
 }
-function show(A, it){ try { if (!it.done || !it.done.est || (A.opts && A.opts.projectId && A.S.screen !== 'claim')) return; A.S.screen = 'claim'; A.S.claimId = it.to; if (!A.S.easy) { A.S.tab = 'xa4'; A.S.estV = it.done.est.id; } } catch (e) { warn(e); } }
+function show(A, it){ try { if (A && it.done && it.done.est && W._gcXactCmpUI && (A.S.screen === 'claim' || A.S.screen === 'compare' || A.S.screen === 'board') && W._gcXactCmpUI.openIf(A, it.to, it.done.est.id)) return; if (!it.done || !it.done.est || (A.opts && A.opts.projectId && A.S.screen !== 'claim')) return; A.S.screen = 'claim'; A.S.claimId = it.to; if (!A.S.easy) { A.S.tab = 'xa4'; A.S.estV = it.done.est.id; } } catch (e) { warn(e); } }
 
 /* ══ 5. THE SHEET ════════════════════════════════════════════════════════════════════════════════ */
 function css(){
@@ -236,14 +229,14 @@ function scan(it){
 /* ══ 6. DROP A FILE ANYWHERE on the Insurance tab, a claim or the claim part of a job ════════════ */
 var EST = /\.(pdf|xlsx|csv|esx|zip)$/i, HINT = null;
 function appAt(t){ var r = t && t.closest && t.closest('[data-gcbb]'), l = []; if (!r) return null; try { l = G()._test.apps(); } catch (e) {} return l.filter(function(a){ return a && a.root === r && !a.dead; })[0] || null; }
-function ctxOf(A){ var c = null; try { c = A.S.screen === 'claim' || (A.opts && A.opts.projectId) ? A.cur() : null; } catch (e) {} return { A: A, claimId: c ? c.id : '' }; }
+function ctxOf(A){ var c = null; try { c = A.S.screen === 'claim' || A.S.screen === 'compare' || (A.opts && A.opts.projectId) ? A.cur() : null; } catch (e) {} return { A: A, claimId: c ? c.id : '' }; }
 function hasFiles(e){ var t = e.dataTransfer && e.dataTransfer.types; return !!t && Array.prototype.indexOf.call(t, 'Files') >= 0; }
 function hint(A){ var x = ctxOf(A), c = x.claimId && G().get(x.claimId); if (HINT) return; css(); HINT = D.createElement('div'); HINT.className = 'xin-drop'; HINT.innerHTML = '<b>' + (c ? 'Drop the estimate on ' + esc(titleOf(c)) : 'Drop estimate files here. Each one finds its claim.') + '</b>'; D.body.appendChild(HINT); }
 function unhint(){ if (HINT) { HINT.remove(); HINT = null; } }
 function mine(e){ if (!hasFiles(e) || !G() || !allowed()) return null; if (e.target.closest && e.target.closest('input[type=file],[data-ph-drop],.drop,.dropzone')) return null; return appAt(e.target); }
 D.addEventListener('dragover', function(e){ var A = mine(e); if (!A) return unhint(); e.preventDefault(); hint(A); }, false);
 D.addEventListener('dragleave', function(e){ if (!e.relatedTarget) unhint(); }, false);
-D.addEventListener('drop', function(e){ var A = mine(e); unhint(); if (!A || e.defaultPrevented) return; var fs = Array.prototype.slice.call(e.dataTransfer.files || []), est = fs.filter(function(f){ return EST.test(f.name); }); e.preventDefault(); if (!est.length) return say(A, 'Drop the estimate as a PDF, an Excel file or an ESX.'); if (est.length < fs.length) say(A, (fs.length - est.length) + ' other file(s) left out: only estimates go in here.'); take(est, ctxOf(A)); }, false);
+D.addEventListener('drop', function(e){ var A = mine(e); unhint(); if (!A || e.defaultPrevented) return; var fs = Array.prototype.slice.call(e.dataTransfer.files || []), est = fs.filter(function(f){ return EST.test(f.name); }); e.preventDefault(); if (!est.length) return say(A, 'Drop the estimate as a PDF, an Excel file or an ESX.'); if (est.length < fs.length) say(A, (fs.length - est.length) + ' other file(s) left out: only estimates go in here.'); var sl = e.target.closest && e.target.closest('[data-xside]'); take(est, Object.assign(ctxOf(A), sl ? { side: sl.getAttribute('data-xside') } : {})); }, false);
 
 /* ══ 7. WHAT WAITS: an estimate from the mail that needs one look; a claim just archived (undo) ═══ */
 function waiting(A){
@@ -265,5 +258,5 @@ function bars(A){
 var AR0 = W._gcbbAfterRender; W._gcbbAfterRender = function(A){ if (AR0) AR0.apply(this, arguments); try { bars(A); } catch (e) { warn(e); } };
 try { G() && G()._test.apps().forEach(bars); } catch (e) {}
 
-W._gcXactIn = { read: read, toEst: toEst, take: take, find: find, known: known, clear: clear, learn: learn, layouts: layouts, ctxOf: ctxOf, undo: undoVersion, close: close, sameAddr: sameAddr, sameName: sameName, waiting: waiting, state: function(){ return OPEN; } };
+W._gcXactIn = { read: read, toEst: toEst, take: take, find: find, known: known, clear: clear, learn: learn, layouts: layouts, ctxOf: ctxOf, undo: undoVersion, close: close, sameAddr: sameAddr, sameName: sameName, waiting: waiting, bytes: bytes, state: function(){ return OPEN; } };
 })(window, document);
