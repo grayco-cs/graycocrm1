@@ -17,7 +17,7 @@ R = [
  ("— new claims from claims@ also land in the Lead Inbox, assigned to them.</span>'", "Admins hear of every new claim and can move it.</span>'"),
  ("'aria-label', 'Insurance claims go to'", "'aria-label', 'New claims from claims@ go to'"),
  ("⚙ Insurance claims go to</div>'", "New claims from claims@ go to</div>'"),
- ("A new claim e-mailed to claims@ becomes a lead in the Lead Inbox, assigned to this person. Admins can reassign it there.", "A new claim e-mailed to claims@ is given at once, with an app notice to that person and the admins. If nobody or more than one person holds the position, the admins decide. All other leads stay as they are."),
+ ("A new claim e-mailed to claims@ becomes a lead in the Lead Inbox, assigned to this person. Admins can reassign it there.", "A new claim e-mailed to claims@ is given at once, with an app notice to that person and the admins. If several people hold the position, the Senior Insurance PM gets it and picks. If nobody holds it, the admins decide. A person picked here counts when he holds the position too. All other leads stay as they are."),
  ("""<select class="gc-cl-sel" style="width:100%;padding:6px"><option value="">— the Senior Insurance PM (lead roles) —</option>' + list""",
   """<select class="gc-cl-sel" aria-label="New claims from claims@ go to" style="width:100%;padding:8px;min-height:44px;font-size:16px"><option value="">Insurance Project Manager (the position)</option><option value="admins"' + (mode() === 'admins' ? ' selected' : '') + '>The admins decide</option>' + list"""),
  ("background:#241968;color:#fff;border:0", "background:#1f1d1a;color:#fff;border:0"),

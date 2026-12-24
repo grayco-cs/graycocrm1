@@ -2090,9 +2090,22 @@ async function lsaRemind(items, now){
   for (const x of mine) { try { const r = await require('./_lib/smsalert.js').lsaUnmarkedText(x); out.sent.push({ id: x.id, r: r && (r.sent != null ? r.sent : r.skipped || r.held) }); } catch (e) { out.sent.push({ id: x.id, error: s(e && e.message) }); } }
   return out;
 }
+/* patch CLAIMSTRAIGHT: a claims@ claim that went straight to the insurance PM keeps him — an EMERGENCY still starts what it always started when it
+   is filed: the chain of command (verified emergencies) or, for water / fire, the Mitigation Manager's emergency text. Once each (their own marks). */
+async function positionAlarm(it){
+  if (env('LEAD_ROLE_RULES') === '0') return;
+  try { await emergLadder(await lqCrm(), { only: s(it.id) }); } catch (e) {}
+  try {
+    const RA = require('./_lib/roleassign.js'), SA = require('./_lib/smsalert.js'), EL = require('./_lib/emergladder.js'); if (!require('./_lib/emergency.js').isEmergency(it) || RA.kindOf(it) !== 'mit') return;
+    const inC = (await kvGet(EL.KEY)) || {}; if (inC && typeof inC === 'object' && inC[s(it.id)]) return;
+    const pp = await SA._D.people(); let users = arr(pp.users); try { arr(await kvGet('users')).forEach(u => { if (u && /@/.test(s(u.email)) && !users.some(x => low(x.email) === low(u.email))) users = users.concat([u]); }); } catch (e) {}
+    const h = RA.holder('mit', { users }); if (h && low(h.email) !== low(it.pmEmail)) await SA.ruleText(h, s(it.id), it, 'mit', '🚨 Mitigation emergency — the insurance PM has the lead');
+  } catch (e) {}
+}
 async function routeLead(id){
   const LR = require('./_lib/lead-roles.js');
-  const all = arr(await kvGet(KV)), it = all.find(x => x && x.id === id); if (!it || it.pm || it.estimator) return null;
+  const all = arr(await kvGet(KV)), it = all.find(x => x && x.id === id); if (it && require('./_lib/pmlsa.js').byPosition(it)) { await positionAlarm(it); return null; }   /* patch CLAIMSTRAIGHT */
+  if (!it || it.pm || it.estimator) return null;
   const k = LR.classify(it, isCommercial); let h = null, field = 'pm', team = null, users = null;
   const roles = async () => { if (!users) { team = await kvGet(LR.TEAM_KEY); users = arr(await kvGet('users')); } };
   /* POSTEAM (_lib/seats.js): the seat as before; several estimators and no seat → the least-busy estimator (never a PM);

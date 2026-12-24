@@ -11,6 +11,7 @@ const R = Math.PI / 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), r2 = 
 export const isOd = o => !!(o && o.od && o.od.k);
 export const prodOf = (cat, id) => cat.find(p => p.id === id) || null;
 export const itemsOf = L => L.items.filter(isOd), areasOf = L => L.rooms.filter(r => r.outdoor && isOd(r));
+export const midOf = pts => { const n = pts.length; let a = 0, x = 0, y = 0; for (let i = 0; i < n; i++) { const p = pts[i], q = pts[(i + 1) % n], k = p.x * q.y - q.x * p.y; a += k; x += (p.x + q.x) * k; y += (p.y + q.y) * k; } return Math.abs(a) < 1e-6 ? { ...pts[0] } : { x: x / a / 3, y: y / a / 3 }; };
 export const hasOutdoor = P => !!(P && P.levels && P.levels.some(L => itemsOf(L).length || areasOf(L).length));
 
 /* ── frames ── */
@@ -50,7 +51,32 @@ export const riseAt = (L, it) => { let r = 0; L.items.forEach(d => { if (d === i
 export const levelOf = (P, it) => P.levels.find(l => l.items.includes(it)) || P.levels.find(l => l.items.some(i => i.id === it.id)) || P.levels[0];
 export const inRoom = (L, p) => L.rooms.find(r => !r.outdoor && pointInPoly({ x: p.x, y: p.y }, r.points)) || null;
 /* where the ground of a piece is, from the house floor: the yard is a step below it, an inside room is on it */
-export const baseOf = (P, it) => { const L = levelOf(P, it); return (inRoom(L, it) ? 0 : -FLOOR_DEPTH) + riseAt(L, it); };
+export const baseOf = (P, it) => { const L = levelOf(P, it); return (inRoom(L, it) ? -garageDrop(garagesOf(P, L), it) : -FLOOR_DEPTH) + riseAt(L, it); };
+/* ── garages (patch OUTDOOR2): the slab behind a garage door is poured almost at the driveway, not at the house floor. In an outdoor plan, or for one
+   of the new garage doors; a room named Garage behind that door gets the lower floor all over, any other room only at the door. ── */
+export const GAR_DROP = 0.85;
+export function garagesOf(P, L) {
+  if (!L || L.elevation > 0) return null; const yard = P.outdoor || hasOutdoor(P), rooms = [], doors = [], square = pts => pts.every((a, i) => { const b = pts[(i + 1) % pts.length]; return Math.abs(a.x - b.x) < 0.02 || Math.abs(a.y - b.y) < 0.02; });
+  L.openings.forEach(o => { if (o.type !== 'garage' || !(yard || /^dr-gar-/.test(o.productId || '')) || (o.sill || 0) > 0.05) return; const w = L.walls.find(x => x.id === o.wallId); if (!w || (!w.exterior && w.exterior != null)) return; const len = wallLength(w) || 1, d = { x: (w.b.x - w.a.x) / len, y: (w.b.y - w.a.y) / len }; if (Math.min(Math.abs(d.x), Math.abs(d.y)) > 0.01) return;
+    const n = outSide(L, w), t = (w.thickness || 0.5) / 2, c = { x: w.a.x + (w.b.x - w.a.x) * o.t, y: w.a.y + (w.b.y - w.a.y) * o.t }, r = inRoom(L, { x: c.x - n.x * (t + 0.6), y: c.y - n.y * (t + 0.6) }), h = o.width / 2, q = (u, v) => ({ x: c.x + d.x * u + n.x * v, y: c.y + d.y * u + n.y * v }); doors.push({ o, w, n, t, notch: bbox([q(-h, -t - 0.35), q(h, t + 1)]) }); if (r && /garage/i.test(r.name || '') && square(r.points) && !rooms.includes(r)) rooms.push(r); });
+  return doors.length ? { drop: GAR_DROP, doors, rooms } : null;
+}
+export const garageDrop = (G, p) => G && G.rooms.some(r => pointInPoly({ x: p.x, y: p.y }, r.points)) ? G.drop : 0;
+/* the house slab in level boxes, without the garage and the way in under its door */
+export function slabBoxes(b, G) {
+  if (!G) return [b]; const holes = G.rooms.map(r => insetPoly(r.points, 0.25)), rects = G.doors.map(d => d.notch), cut = (k, a0, a1) => [...new Set([a0, a1, ...holes.flatMap(h => h.map(p => p[k])), ...rects.flatMap(r => k === 'x' ? [r.x, r.x + r.w] : [r.y, r.y + r.h])].filter(v => v >= a0 && v <= a1).map(v => Math.round(v * 1e3) / 1e3))].sort((p, q) => p - q), X = cut('x', b.x, b.x + b.w), Y = cut('y', b.y, b.y + b.h), out = [];
+  for (let i = 0; i + 1 < X.length; i++) { let run = null; for (let j = 0; j + 1 < Y.length; j++) { const c = { x: (X[i] + X[i + 1]) / 2, y: (Y[j] + Y[j + 1]) / 2 }, open = holes.some(h => pointInPoly(c, h)) || rects.some(r => c.x > r.x && c.x < r.x + r.w && c.y > r.y && c.y < r.y + r.h); if (open || X[i + 1] - X[i] < 0.002) { run = null; continue; } if (run) run.h = Y[j + 1] - run.y; else out.push(run = { x: X[i], y: Y[j], w: X[i + 1] - X[i], h: Y[j + 1] - Y[j] }); } } return out;
+}
+/* the wall over a garage door comes down as far as the door does */
+export function lowerHeads(G, w, L, pieces, H) {
+  const mine = G ? G.doors.filter(d => d.w.id === w.id) : []; if (!mine.length) return pieces; const len = wallLength(w), out = pieces.map(p => ({ ...p }));
+  mine.forEach(({ o }) => { const u = o.t * len, top = Math.min(H, o.height), p = out.find(q => q.z0 > 0.05 && Math.abs(q.z0 - top) < 0.02 && q.u0 < u && q.u1 > u); if (p) p.z0 -= G.drop; else out.push({ u0: Math.max(0, u - o.width / 2), u1: Math.min(len, u + o.width / 2), z0: top - G.drop, z1: H }); }); return out;
+}
+/* outside doors of the first floor that open onto the ground: they get a step or a stoop */
+export function stepsOf(P, L) {
+  if (!L || L.elevation > 0 || !(P.outdoor || hasOutdoor(P))) return []; const deck = q => L.items.some(d => isOd(d) && d.od.k === 'deck' && pointInPoly(q, box(d))) || L.rooms.some(r => /deck/i.test(r.name || '') && r.outdoor && pointInPoly(q, r.points)), wet = q => L.rooms.some(r => isOd(r) && r.od.k === 'pool' && pointInPoly(q, r.points));
+  return doorZones(L, 1.4).filter(z => !(z.o.type === 'garage') && (z.o.sill || 0) < 0.05 && z.o.phase !== 'demo').map(z => ({ o: z.o, w: z.e.w, n: z.n, stoop: z.o.type === 'door' && !/^dr-pat-/.test(z.o.productId || ''), front: d => ({ x: z.mid.x + z.n.x * d, y: z.mid.y + z.n.y * d }) })).filter(s => !deck(s.front(0.8)) && !wet(s.front(1.2)));
+}
 /* the house roof behind a porch: its height at the wall line and how steeply it climbs, in the porch's own frame */
 export function houseBehind(P, it) {
   if (it.od.tie !== 'house') return null; const b0 = baseOf(P, it), z = s => { const q = toWorld(it, 0, -it.d / 2 - s); return houseRoofAt(P, q.x, q.y); }, a = z(1.2), b = z(2.7); if (a == null || b == null) return null;
@@ -337,6 +363,26 @@ export function quantities(P, it, cat) {
   if (k === 'fire') { const c = chimney(P, it), h = o.chim === '0' ? 0 : c.top - it.h; q(it.productId, 1, 'drawn'); q(o.face, (it.w + 2 * it.d) * it.h + 2 * (c.w + c.d) * h, 'fireplace and chimney'); q(o.fuel === 'gas' || it.productId === 'of-linear' ? 'of-burn-gas' : 'of-burn-wood', 1, 'drawn'); q('oh-chimney', h, 'above the fireplace'); if (h) q('oh-cap-' + (o.cap || 'stone'), 1, 'drawn'); if (o.hearth !== '0') q('oh-hearth', it.w, 'drawn'); if (o.mantle && o.mantle !== 'none') q(o.mantle === 'stone' ? 'om-stone' : `om-${o.mantle}-${o.mwood || 'cedar'}`, it.w * 0.84, 'mantle'); q('oh-woodbox', o.wood === 'both' ? 2 : o.wood === 'left' || o.wood === 'right' ? 1 : 0, 'drawn'); if (o.tv && o.tv !== 'none') q('of-' + o.tv, 1, 'over the mantle'); return out; }
   if (k === 'deck') { q(it.productId, it.w * it.d, 'deck'); const sw = Math.min(6, it.w * 0.4), st = o.steps === 'front' ? 1 : 0; if (o.rail && o.rail !== 'none' && it.h >= 0.4) q('os-rail-' + o.rail, 2 * it.d + it.w - st * sw + (o.free === '1' ? it.w : 0), 'open sides'); if (st) q('os-deck-steps', sw * Math.max(1, Math.round(it.h / 0.6)), 'front steps'); return out; }
   const p = prodOf(cat, it.productId); if (p) q(p.id, p.unit === 'LF' ? it.w : 1, 'drawn'); return out;
+}
+/* what goes on an estimate: the parts. The whole porch, kitchen or fireplace is only their name there (priced beside its own parts it would count twice). */
+export const isWhole = it => /^(cover|kitchen|fire)$/.test(it.od.k);
+export const estimateParts = (P, it, cat) => isWhole(it) ? quantities(P, it, cat).filter(z => z.id !== it.productId) : quantities(P, it, cat);
+/* the trades an outdoor design adds to the estimate, and which one a piece belongs to */
+export const OUT_TRADES = [['masonry', 'Masonry, pavers & fireplaces'], ['outkitchen', 'Outdoor kitchen'], ['pool', 'Pool & spa'], ['landscape', 'Landscape & yard'], ['gamespace', 'Game space & TVs']];
+export function tradeOf(p) {
+  const id = (p && p.id) || '', c = p && p.category; if (c === 'roofing' || id === 'os-gutter') return 'roofing'; if (c === 'siding' && !/^(stn|brk)-/.test(id)) return 'siding'; if (c === 'door' || /^os-(screen-door|glass-door|window)$/.test(id)) return 'doors'; if (/^ol-/.test(id)) return 'electrical';
+  if (/^(ok-|oc-c-|ctr-)/.test(id) || c === 'countertop') return 'outkitchen'; if (/^(ow-|od-pool|od-coping|od-ptile)/.test(id)) return 'pool'; if (/^(og-|of-tv|of-screen)/.test(id)) return 'gamespace'; if (/^(op-|oc-|os-|od-deck|oy-fence)/.test(id) || (/^om-/.test(id) && id !== 'om-stone')) return 'framing';
+  if (/^(oy-|ls-)/.test(id) && !/^oy-(seat|retain)/.test(id)) return 'landscape'; if (/^hs-/.test(id)) return /epoxy/.test(id) ? 'flooring' : /stamp|band|concrete|smooth|broom|agg/i.test(id + ' ' + p.name) ? 'concrete' : 'masonry'; if (c === 'hardscape') return /concrete/i.test(p.name) ? 'concrete' : 'masonry'; if (c === 'flooring') return 'flooring'; return 'masonry';
+}
+/* one row per trade and piece, measured amounts summed; staging and what is there today are never in it */
+export function estimateRows(P, cat) {
+  const by = new Map(), need = [], put = (z, note) => { const p = prodOf(cat, z.id); if (!p) return; let n = z.qty; if (z.base === 'SF' && p.unit === 'SQ') n /= 100; const t = tradeOf(p), k = t + '|' + p.id, r = by.get(k) || by.set(k, { trade: t, id: p.id, name: p.name.replace(/ \(per [^)]*\)/, ''), unit: p.unit, qty: 0, why: [] }).get(k); r.qty += n; if (note && !r.why.includes(note)) r.why.push(note); }, on = o => o.phase !== 'existing' && o.phase !== 'demo', ask = (t, d, w) => need.push([t, d, w]);
+  P.levels.forEach(L => {
+    itemsOf(L).filter(i => on(i) && i.od.st !== '1' && i.od.k !== 'fur').forEach(i => { const p = prodOf(cat, i.productId), n = p ? p.name : 'Outdoor piece', at = isWhole(i) ? `${n}, ${feet(i.w)} × ${feet(i.d)}` : ''; estimateParts(P, i, cat).forEach(z => put(z, at || z.text));
+      if (i.od.k === 'cover') ask('framing', `Rafters, ledger, footings and hardware — ${at}`, 'not sized from the drawing: from the plans or the engineer'); if (i.od.k === 'fire') ask('masonry', `Footing, block and flue — ${at}`, 'not sized from the drawing'); if (i.od.k === 'kitchen') { const k = partsOf(i); if (k.some(x => /grill|griddle|side|wok|cookgas|teppan|pizza$/.test(x)) || k.includes('sink') || k.includes('ice')) ask('outkitchen', `Gas, water, drain and power to the kitchen — ${at}`, 'where the lines come from is not on the drawing'); } });
+    L.rooms.filter(r => r.outdoor && r.od && on(r)).forEach(r => { areaQuantities(P, r, cat).forEach(z => put(z, r.name || z.text)); if (r.od.k === 'pool') ask('pool', `Depth, dig, equipment and power — ${r.name || 'Pool'}`, 'not on the drawing: from the pool sub'); });
+  });
+  const rows = [...by.values()].map(r => ({ ...r, qty: r2(r.qty), why: r.why.slice(0, 3).join(' · ') })); P.levels.forEach(L => { const isNew = o => on(o), g = garagesOf(P, L), a = g ? g.doors.filter(d => isNew(d.o)).length : 0, s = stepsOf(P, L).filter(q => isNew(q.o)).length; if (a) ask('concrete', `Lower garage slab and apron at the door (${a})`, 'shown in the 3D, not measured'); if (s) ask('concrete', `Step or stoop at an outside door (${s})`, 'shown in the 3D, not measured'); }); if (rows.some(r => r.trade === 'concrete' || (r.trade === 'masonry' && /^hs-/.test(r.id)))) ask('concrete', 'Thickness, base and reinforcing', 'not on the drawing'); return { rows, need };
 }
 const area3 = pts => { let x = 0, y = 0, z = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; x += a[1] * b[2] - a[2] * b[1]; y += a[2] * b[0] - a[0] * b[2]; z += a[0] * b[1] - a[1] * b[0]; } return Math.hypot(x, y, z) / 2; };
 export const roofingOf = (P, cat) => { const m = P.roofs && P.roofs.length && P.roofs[P.roofs.length - 1].materialId; if (m && prodOf(cat, m)) return m; const p = cat.find(q => q.category === 'roofing' && /architect|shingle/i.test(q.name)); return p ? p.id : ''; };

@@ -82,6 +82,16 @@ async function approve(who, o){
     const T = await MG.D.table(), r = await CM.change(T, okKey(c.id), v => { const m = v && typeof v === 'object' ? v : {}; l.forEach(k => { m[k] = { by: low(who.email), at: new Date().toISOString() }; }); return m; }); return r.ok ? { ok: true, n: l.length } : { ok: false, error: 'The OK could not be saved. Try again.' };
   } catch (e) { return { ok: false, error: 'The CRM database did not answer. Try again in a minute.' }; }
 }
+/* data-entry mode: an e-mail a person sends to the insurance side of the claim goes out; the customer stays in the pause. Never the customer of
+   the job and never an address that a customer record has, whichever box of the claim it stands in; somebody who is not the claim's adjuster or program
+   address also not when he is one of the job's contacts */
+async function business(l, c, job, st){
+  if (!l.length) return false; const L = c.links || {}, set = v => new Set([].concat.apply([], v.map(split))), home = set([job && job.clientEmail, job && job.customerEmail, c.insuredEmail, c.clientEmail, c.email]);
+  const firm = set([c.adjuster, c.deskAdjuster, c.ia, L.dash, L.xa].map(p => p && p.email).concat((L.email || {}).to, (((st || {}).programs || {}).email || {}).to));
+  const near = set(arr(job && job.contacts).map(x => x && x.email));   /* a spouse on the job's own contacts */
+  for (const x of l) { if (home.has(x) || (!firm.has(x) && near.has(x))) return false; const w = await require('./newcust.js').who([x], { fresh: true }); if (w === 'unreadable') return null; if (w !== 'none' && w !== 'sub') return false; }
+  return true;
+}
 const no = (error, x) => Object.assign({ ok: false, error }, x);
 
 /* before an item goes out → { ok, who, claim, to } or the answer for the page. Nobody learns anything about a claim he may not work on. */
@@ -98,7 +108,8 @@ async function check(who, item, to){
     const need = marks(item, own); if (need.length) { const have = (await MG.D.read(okKey(c.id))).v || {}; if (need.some(k => !have[k])) return no('It waits for an admin’s OK of exactly this file.', { needsOk: true }); }
     const u = arr(P.users).find(x => x && low(x.email) === low(who.email)), n = await MG.D.hit('csend:' + low(who.email), 3600);
     if (n > HOUR_MAX) return no('30 e-mails in one hour is the limit for one person. It goes out a little later.', { wait: 20 * 60e3 });
-    return { ok: true, claimId: s(c.id), facts: { claimNumber: s(c.claimNumber), insured: s(c.insured || (job && job.client)), projectName: s(job && job.name), address: s(c.address || (job && (job.address || job.jobAddress))) }, role, name: s(u && u.name) || s(who.name) || low(who.email), first: l.filter(x => !arr(c.notes).some(y => y && arr(y.sentTo).indexOf(x) >= 0)) };
+    let firm = false; try { firm = await business(l, c, job, settings); } catch (e) { firm = null; }
+    return { ok: true, claimId: s(c.id), firmTo: firm ? l : [], unsure: firm === null, facts: { claimNumber: s(c.claimNumber), insured: s(c.insured || (job && job.client)), projectName: s(job && job.name), address: s(c.address || (job && (job.address || job.jobAddress))) }, role, name: s(u && u.name) || s(who.name) || low(who.email), first: l.filter(x => !arr(c.notes).some(y => y && arr(y.sentTo).indexOf(x) >= 0)) };
   } catch (e) { return no('The CRM database did not answer. Nothing was sent; it is tried again.'); }
 }
 /* one line on the claim (the claim's own time of change stays: the page's newer edits win as before) */

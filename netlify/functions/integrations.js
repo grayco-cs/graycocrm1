@@ -259,8 +259,9 @@ async function send(item, who){
   if (T.unsure) return { ok: false, permanent: true, error: 'It may have gone out already. Look at the claim\'s messages before you send it again.' };
   if (!T.mine) return { ok: false, error: 'The CRM database did not answer. Nothing was sent; it is tried again.' };
   let res, lost = false;
-  try { res = await ADAPTERS[item.program](item); }
+  try { res = await require('./_lib/custquiet.js').run('', () => ADAPTERS[item.program](item), { claimSend: { to: may.firmTo, left: may.firmTo.length ? 1 : 0 } }); }   /* pause.js claimSendPass: to an adjuster, pressed by a person → also in data-entry mode */
   catch (e) { lost = true; res = { ok: false, error: s(item.program) + ': ' + s(e && e.message || e) }; }
+  if (res.ok && /^(paused|golive|jan)-/.test(s(res.remoteId))) { await giveBack(item.id, T.mine); if (may.unsure) return { ok: false, wait: 60e3, error: 'The customer list did not answer. Nothing was sent; it is tried again.' }; return { ok: false, permanent: true, error: /^paused-/.test(s(res.remoteId)) ? 'Data-entry mode is on, so it was not sent. No e-mail goes out to customers until it is off.' : 'It was not sent: e-mails to customers are held right now.' }; }   /* skipped is never "sent", and the same answer can go later */
   const kept = res.ok && /^guard-/.test(s(res.remoteId)), held = res.ok && /^held-/.test(s(res.remoteId)), late = kept && !/exact message/.test(s(res.skipped));
   if (!res.ok || late) await giveBack(item.id, T.mine, lost);
   if (late) return { ok: false, wait: 60 * 60e3, error: 'Not sent yet: too many e-mails went to this address today. It is tried again by itself.' };   /* the mail guard kept it: never say "sent" */

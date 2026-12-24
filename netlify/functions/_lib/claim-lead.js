@@ -18,6 +18,7 @@
    and says "Set the senior insurance PM in Lead settings".
    ========================================================================== */
 'use strict';
+const CW = require('./claimwho.js');
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function arr(v){ return Array.isArray(v) ? v : []; }
@@ -46,12 +47,13 @@ function looksNew(mail, facts){
 /* ── 2. the insured's facts: the AI's, else plain labels in the e-mail ── */
 function labelled(t, re){ const m = re.exec(t); return m ? s(m[1]).replace(/[.,;]+$/, '') : ''; }
 function insuredFacts(mail, facts){
-  facts = facts || {}; const t = s(mail.subject) + '\n' + s(mail.text);
+  facts = facts || {}; const t = s(mail.subject) + '\n' + s(mail.text), w = CW.whose(mail.subject, mail.text), asked = (facts.whose || []).map(x => /@/.test(s(x.v)) ? low(x.v) : CW.d10(x.v));
   const f = {
-    name: s(facts.insured_name) || labelled(t, /\b(?:insured|policy\s*holder|policyholder|homeowner|claimant|customer)(?:'s)?(?:\s+name)?\s*[:\-]\s*([A-Z][A-Za-z.'\- ]{2,50}?)(?=\s*(?:\n|,|\||phone|tel|cell|e-?mail|address|$))/i),
-    phone: s(facts.insured_phone) || (function(){ const m = /\b(?:insured|policy\s*holder|policyholder|homeowner|claimant|customer)[^\n]{0,60}?\b(?:phone|tel|cell|mobile|contact)[^\d\n]{0,12}(\(?\d{3}\)?[\s.\-]?\d{3}[\s.\-]?\d{4})/i.exec(t) || /\b(?:insured|policyholder|homeowner)\s*(?:phone|tel|cell|mobile)\s*(?:#|number)?\s*[:\-]?\s*(\(?\d{3}\)?[\s.\-]?\d{3}[\s.\-]?\d{4})/i.exec(t); return m ? s(m[1]) : ''; })(),
+    name: s(facts.insured_name) || s(w.insured_name) || labelled(t, /\b(?:insured|policy\s*holder|policyholder|homeowner|claimant|customer)(?:'s)?(?:\s+name)?\s*[:\-]\s*([A-Z][A-Za-z.'\- ]{2,50}?)(?=\s*(?:\n|,|\||phone|tel|cell|e-?mail|address|$))/i),
+phone: CW.customerPhone(facts).phone,   /* patch CLAIMPHONE: only a sure one; else phoneAsk */
+    phoneAsk: CW.customerPhone(facts).ask,
     address: s(facts.loss_address) || labelled(t, /\b(?:loss\s+(?:location|address)|property\s+address|risk\s+(?:location|address)|address\s+of\s+loss|insured\s+address|service\s+address|job\s+address)\s*[:\-]\s*([^\n]{6,120})/i),
-    email: low(facts.insured_email),
+    email: low(facts.insured_email) || (asked.indexOf(low(w.insured_email)) < 0 ? low(w.insured_email) : ''),
     claimNumber: s(facts.claim_number), carrier: s(facts.carrier), tpa: s(facts.tpa),
     lossType: s(facts.loss_type), dateOfLoss: s(facts.date_of_loss)
   };
@@ -126,13 +128,19 @@ function assigneeFor(settings, team, users, staff){
   return { name: '', email: '', source: '', why: NO_CLAIM_SET };
 }
 
-/* owner 12/24: a new claim from claims@ is given at once to the person who holds the Insurance Project Manager position. Leads ⚙ can say "admins
-   decide". Nobody holds it, or two do and none is picked there → null: the admins decide, with the suggestion as before. */
-async function giveNow(env, settings){
-  const set = (settings && settings.claimsTo) || {}; if (s(set.mode) === 'admins' || !env.holders) return null;
-  let l = []; try { l = arr(await env.holders()).filter(h => h && EMAIL.test(low(h.email))); } catch (e) { return null; }
-  const picked = l.filter(h => low(h.email) === low(set.email)); if (picked.length) l = picked; else if (EMAIL.test(low(set.email))) return null;   /* an admin picked somebody who does not hold it: a suggestion, not a rule */
-  return l.length === 1 ? { name: s(l[0].name) || low(l[0].email), email: low(l[0].email) } : null;
+/* patch CLAIMSTRAIGHT (owner 12/24): a new claim from claims@ goes straight to the insurance PM — by position, never by name, never a normal PM.
+   One active person holds insurance_pm → theirs. None, but one Senior Insurance PM → his. Several → the one Senior Insurance PM has it and picks. Else null: the Admins assign, as before. */
+async function straightTo(set){
+  try {
+    set = set || {}; if (s(set.mode) === 'admins') return null;   /* Leads settings: the admins decide */
+    const PS = require('./positions-store.js'), P = await require('./mailguard.js').D.people(), st = await PS.load(), off = {}; arr(P.staff).concat(arr(P.users)).forEach(r => { if (r && (!isActive(r) || r.offboarded || r.deactivated || r.archived || r.disabled)) off[low(r.email)] = 1; });
+    const by = id => PS.holders([id], st, P).filter(x => EMAIL.test(low(x.email)) && s(x.name) && !off[low(x.email)]), one = by('insurance_pm'), sr = by('senior_insurance_pm');
+    if (!one.length && sr.length === 1) one.push(sr[0]);   /* the only insurance person has the Senior position (or sits in its seat): he is the insurance PM */
+    if (one.length > 1 && s(set.email)) { const pk = one.concat(sr).find(x => low(x.email) === low(set.email)); if (pk) return { name: pk.name, email: low(pk.email), source: 'position', label: 'insurance PM', note: 'Given to the insurance PM picked in the Leads settings' }; }
+    if (one.length === 1) return { name: one[0].name, email: low(one[0].email), source: 'position', label: 'insurance PM', note: 'Given to the insurance PM' };
+    if (one.length > 1 && sr.length === 1) return { name: sr[0].name, email: low(sr[0].email), source: 'position', label: 'Senior Insurance PM', picks: true, note: 'Given to the Senior Insurance PM. The Senior Insurance PM picks who takes it' };
+  } catch (e) {}
+  return null;
 }
 
 /* ── 5. the same claim never makes two leads (claim #, phone, address) ── */
@@ -165,7 +173,7 @@ async function newClaimLead(env, inp){
   const nw = looksNew(mail, facts);
   if (!nw.yes) return { made: false, why: nw.why };
   const c = insuredFacts(mail, facts), loc = splitAddress(c.address);
-  if (!c.name && !c.phone && !c.address && !c.email) return { made: false, why: 'new claim, but no insured name, phone or address could be read' };
+  if (!c.name && !c.phone && !c.phoneAsk.length && !c.address && !c.email) return { made: false, why: 'new claim, but no insured name, phone or address could be read' };
   const L = env.L, WI = env.WI;
   const items = arr(await L.kvGet(L.KV));
   const dup = findDup(items, { claimNumber: c.claimNumber, phone: c.phone, address: loc.address });
@@ -177,7 +185,7 @@ async function newClaimLead(env, inp){
     return { made: false, duplicate: true, id: dup.id, why: 'already a lead (same ' + dup.by + ')' };
   }
   const settings = await L.kvGet(L.KV_SET), team = await env.kv('gc_team_settings'), users = await env.kv('users'), staff = env.staff ? await env.staff() : [];
-  const now1 = await giveNow(env, settings), who = now1 ? { name: now1.name, email: now1.email, source: 'position', why: 'the Insurance Project Manager position' } : assigneeFor(settings, team, users, staff);
+  const mine = await straightTo((settings || {}).claimsTo), who = mine || assigneeFor(settings, team, users, staff);
   const files = arr(inp.files).filter(f => f && f.ref).map(f => ({ ref: f.ref, name: f.name, type: f.type, size: f.size, hash: s(f.ref).replace(/^.*\//, '').replace(/\.[^.]+$/, ''), kind: f.kind || 'claim-doc', at }));
   const sid = 'claims@|' + (alnum(c.claimNumber).length >= 5 ? 'cn:' + alnum(c.claimNumber) : phone10(c.phone).length === 10 ? 'ph:' + phone10(c.phone) : street(loc.address).length >= 8 ? 'ad:' + street(loc.address) : 'mail:' + s(mail.id || mail.subject + mail.date));
   const notes = ['Insurance claim — new ' + (nw.kind || 'assignment').replace(/_/g, ' ') + ' from claims@grayco-cs.com, ' + at.slice(0, 16).replace('T', ' ') + ' UTC (' + nw.why + ').'];
@@ -187,22 +195,26 @@ async function newClaimLead(env, inp){
   if (c.lossType) notes.push('Loss type: ' + c.lossType);
   if (c.dateOfLoss) notes.push('Date of loss: ' + c.dateOfLoss);
   if (s(facts.adjuster_name) || s(facts.adjuster_phone) || s(facts.adjuster_email)) notes.push('Adjuster: ' + [facts.adjuster_name, facts.adjuster_phone, facts.adjuster_email].map(s).filter(Boolean).join(' · '));
+  if (c.phoneAsk.length) notes.push('Which number is the customer’s? ' + c.phoneAsk.map(x => x.v + (x.hint ? ' (' + x.hint + ')' : '')).join(', '));
+  CW.notes(facts, c.phoneAsk.map(x => x.v).concat([c.phone, c.email, facts.adjuster_phone, facts.adjuster_email, facts.desk_adjuster_phone, facts.desk_adjuster_email, mail.from.email])).forEach(x => notes.push(x));   /* patch CLAIMPHONE */
   notes.push('From: ' + (mail.from.name ? mail.from.name + ' ' : '') + '<' + mail.from.email + '> — "' + clip(mail.subject, 120) + '"');
   if (files.length) notes.push(files.length + ' attachment' + (files.length > 1 ? 's' : '') + ' kept on the lead.');
-  notes.push(now1 ? 'Given to ' + who.name + ' (Insurance Project Manager) by the claims@ rule. An admin can move it.' : who.email ? 'Suggested: ' + who.name + ' (' + who.why + ') — an Owner assigns it.' : NO_CLAIM_SET + ' — until then an admin assigns this lead.');
+  notes.push(mine ? mine.note + '.' : who.email ? 'Suggested: ' + who.name + ' (' + who.why + ') — an Owner assigns it.' : NO_CLAIM_SET + ' — until then an admin assigns this lead.');
   const f = { type: 'storm', name: c.name, email: c.email, phone: c.phone, address: loc.address, city: loc.city, state: loc.state, zip: loc.zip,
     message: clip(s(facts.summary) || s(mail.text), 600), service: c.lossType, carrier: c.carrier || c.tpa, claimNumber: c.claimNumber, damageDate: c.dateOfLoss, claimFiled: 'Yes', company: '' };
   const where = s(loc.address).split(',')[0] || loc.city;
   const patch = { origin: 'claims', sourceKind: 'claims-email', websiteLead: false, websiteForm: '', type: 'insurance', isInsurance: true,
     claimNumber: c.claimNumber, carrier: c.carrier, tpa: c.tpa, lossType: c.lossType, dateOfLoss: c.dateOfLoss,
     files, emails: [emailRow], emailIds: s(mail.id) ? [mail.id] : [], claimInboxId: inp.inboxId };
-  if (now1) { const f1 = require('./roleassign.js').fields({}, 'clm', now1, Date.now()); delete f1.notes; Object.assign(patch, f1, { leadRole: 'insurance' }); }
+  /* pmAssign.role 'position': it is that person's lead, and pmlsa.js autoMarks keeps every text and e-mail about it off (the app notice is claimmail.js notice()) */
+  if (mine) Object.assign(patch, { pm: mine.name, pmEmail: mine.email, assignedBy: mine.note.split('.')[0], assignedAt: at, leadRole: 'insurance', pmAssign: { email: mine.email, name: mine.name, by: mine.note.split('.')[0], byEmail: '', role: 'position', at } });
   else if (who.email) Object.assign(patch, { hold: require('./leadsadm.js').suggestion({ field: 'pm', name: who.name, email: who.email, label: 'Insurance claims', k: 'insurance' }, Date.now(), s(who.why) || 'claims@ e-mail'), leadRole: 'insurance' });   /* LEADSADM (owner 12/9): suggested, an Owner assigns */
   const r = await WI.fileLead(f, { sid, source: 'Claims e-mail (claims@)', how: 'from an e-mail to claims@grayco-cs.com', formLabel: 'Insurance claim', notes: notes.slice(1).concat([]),
     title: ['Insurance claim', c.name, where, c.claimNumber ? '#' + c.claimNumber : ''].filter(Boolean).join(' — '), patch,
-    leadExtra: { unassigned: !now1, claimNumber: c.claimNumber, carrier: c.carrier, tpa: c.tpa, lossType: c.lossType, dateOfLoss: c.dateOfLoss, insurance: 'yes', claimInboxId: inp.inboxId, claimsAssignee: who.source, needsPm: !who.email ? NO_CLAIM_SET : '' }, customer: null });
+    leadExtra: { unassigned: !mine, claimNumber: c.claimNumber, carrier: c.carrier, tpa: c.tpa, lossType: c.lossType, dateOfLoss: c.dateOfLoss, insurance: 'yes', claimInboxId: inp.inboxId, claimsAssignee: who.source, needsPm: !who.email ? NO_CLAIM_SET : '', phoneAsk: c.phoneAsk.length ? c.phoneAsk : undefined }, customer: null });
   let alerts = null;
-  if (r.action === 'added' && s(process.env.CLAIM_LEAD_ALERTS) !== '0' && !(inp && inp.quiet)) { try { alerts = await WI.alertLead(r.rec); } catch (e) { alerts = { error: s(e && e.message) }; } }
-  return { made: r.action === 'added', id: r.id, action: r.action, assignedTo: who.email ? { name: who.name, email: who.email, source: who.source, now: !!now1 } : null, warning: who.email ? '' : NO_CLAIM_SET, alerts };
+  /* an emergency starts the same texts, pages and calls as before, whoever has the lead (patch CLAIMSTRAIGHT); only the ordinary "new lead" is the app notice alone */
+  if (r.action === 'added' && s(process.env.CLAIM_LEAD_ALERTS) !== '0' && !(inp && inp.quiet)) { try { alerts = await (mine ? WI.alertLead(Object.assign({}, r.rec, { pm: '', pmEmail: '', assignedBy: '', assignedAt: '', pmAssign: undefined }), { onlyUrgent: true }) : WI.alertLead(r.rec)); } catch (e) { alerts = { error: s(e && e.message) }; } }
+  return { made: r.action === 'added', id: r.id, action: r.action, assignedTo: who.email ? { name: who.name, email: who.email, source: who.source, now: !!mine } : null, warning: who.email ? '' : NO_CLAIM_SET, alerts, given: mine && r.action === 'added' ? { email: mine.email, label: mine.label, picks: !!mine.picks } : null };
 }
-module.exports = { looksNew, insuredFacts, splitAddress, existingJob, assigneeFor, giveNow, findDup, newClaimLead, people, titleCandidates, NO_CLAIM_SET, KINDS };
+module.exports = { looksNew, insuredFacts, splitAddress, existingJob, assigneeFor, straightTo, findDup, newClaimLead, people, titleCandidates, NO_CLAIM_SET, KINDS };

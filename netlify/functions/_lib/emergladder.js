@@ -158,7 +158,8 @@ async function screen(l, classify, now){
 }
 
 /* ── state helpers ── */
-function ruleOnly(x){ x = obj(x); if (obj(x.pmAssign).role !== 'rule' && !obj(x.roleRule).rule) return x;
+function ruleOnly(x){ x = obj(x); if (!/^(rule|position)$/.test(s(obj(x.pmAssign).role)) && !obj(x.roleRule).rule) return x;   /* position: a claims@ claim given to the insurance PM (CLAIMSTRAIGHT) does not stop the chain */
+ 
   return Object.assign({}, x, { pm: '', pmEmail: '', estimator: '', estimatorEmail: '', assignedBy: '', pmAssign: undefined, roleRule: undefined, hold: undefined }); }   /* a rule's assignment is not a person's */
 function answered(r, it, c){
   r = obj(r); if (s(r.acceptedAt)) return 'accepted';

@@ -125,14 +125,13 @@ try {
   // ---------------------------------------------------------------- 1. start page (desktop + 390 px)
   { const { ctx, p, errs } = await open('/planbuilder/', { width: 1440, height: 900 });
     await ready(p); await p.waitForSelector('#pbe-start', { timeout: 20000 });
-    const ch = await p.$$eval('#pbe-start .pbe-big [data-go]', l => l.map(b => b.dataset.go + ':' + b.querySelector('b').textContent));
-    ok(ch.length === 6 && ['upload', 'photo', 'job', 'draw', 'recent', 'pop3d'].every(k => ch.some(c => c.startsWith(k + ':'))), 'start page: six big plain choices', ch);
-    ok(await p.$eval('#pbe-start [data-more]', e => e.hidden), 'advanced tools are tucked behind one "More tools"');
-    await p.click('#pbe-start [data-go="more"]'); ok((await p.$$('#pbe-start [data-more] [data-tool]')).length >= 6 && !(await p.$eval('#pbe-start [data-more]', e => e.hidden)), '"More tools" opens the rest (templates, estimate builder, catalog …)');
-    await p.click('#pbe-start [data-go="more"]');
+    const ch = await p.$$eval('#pbe-start .pbe-3 [data-go], #pbe-start .pbe-row3 [data-go]', l => l.map(b => b.dataset.go + ':' + b.textContent.trim()));   /* patch PBSIMPLE: three large choices, a quiet row under them; the tools are in More */
+    ok(ch.length === 7 && ['draw', 'upload', 'photo', 'design', 'job', 'recent', 'pop3d'].every(k => ch.some(c => c.startsWith(k + ':'))) && await p.locator('#pbe-start .pbe-3 > *').count() === 3, 'start page: three large plain choices, and the job, the recent plans and the 3D of this plan under them', ch);
+    ok(await p.locator('#pbe-start [data-tool]').count() === 0, 'advanced tools are not on the start page');
+    ok(await p.evaluate(() => ['#btn-projects', '#btn-pbm-eb', '#btn-catalog', '#btn-rend', '#btn-pbt', '#pbf-standards'].every(q => !!document.querySelector('#pbf-panel ' + q))), '…they are all in More (templates, estimate builder, catalog …)');
     await shot(p, 'start_desktop');
     await p.click('#pbe-start [data-go="recent"]'); ok(!(await p.$eval('#pbe-start [data-recent]', e => e.hidden)), 'Open recent lists the plans in this browser');
-    ok(!!(await p.$('#btn-pbe-start')), 'a 🏠 Start button brings the start page back');
+    ok(!!(await p.$('#pbf-panel #btn-pbe-start')), '“Start page” in More brings it back');
     // Draw by hand → the setup questions first
     await p.click('#pbe-start [data-go="draw"]'); await p.waitForSelector('#pbe-setup', { timeout: 5000 });
     ok(!(await p.$('#pbe-start')) && !!(await p.$('#pbe-setup')), 'Draw by hand → a blank plan and the setup questions first');
@@ -144,7 +143,7 @@ try {
   { const { ctx, p, errs } = await open('/planbuilder/', { width: 390, height: 844 });
     await ready(p); await p.waitForSelector('#pbe-start', { timeout: 20000 });
     ok(await fits(p, '#pbe-start .pbe-c'), 'start page fits a 390 px phone (no sideways scroll, every choice on screen width)');
-    const big = await p.$$eval('#pbe-start .pbe-big .pbe-c', l => l.map(b => b.getBoundingClientRect().height));
+    const big = await p.$$eval('#pbe-start .pbe-3 > .pbe-c', l => l.map(b => b.getBoundingClientRect().height));
     ok(big.every(hh => hh >= 48), 'the choices are big enough to tap (≥ 48 px)', big);
     await shot(p, 'start_phone');
     await p.click('#pbe-start [data-go="draw"]'); await p.waitForSelector('#pbe-setup');
@@ -193,12 +192,12 @@ try {
     await fr.selectOption('#pbe-ask [data-iq="ceiling"] select', 'act'); await fr.click('#pbe-ask [data-iq="ceiling"] [data-iset]'); await sleep(400);
     ok(await fr.evaluate(() => { const a = window.PlanBuilder.project.setup.answers.ceiling; return a && a.value === 'act' && a.src === 'you'; }), 'an inline answer is saved as "you entered"');
     ok(!(await fr.$('#pbe-ask [data-iq="ceiling"]')), 'the answered question goes away');
-    // the first estimate of a plan with no answers opens the setup questions by itself (standalone plan)
+    // the first estimate of a plan with no answers: it opens at once, its questions stand in it with a button to all of them (patch PBSIMPLE: no sheet over the numbers)
     await fr.evaluate(async () => { const A = window.PlanBuilder; await A.setView('plan'); A.easy.noAuto = false; const p = JSON.parse(JSON.stringify(A.project)); p.id = 'prj_auto'; delete p.setup; A.open(p, true); await A.setView('estimate'); });
-    await fr.waitForSelector('#pbe-setup', { timeout: 5000 }).catch(() => {});
-    ok(await fr.evaluate(() => { const s = document.getElementById('pbe-setup'); return !!s && /Before the estimate/.test(s.getAttribute('aria-label') || '') && !!window.PlanBuilder.project.setup.asked; }), 'the first estimate asks the setup questions first (once per plan)');
-    await fr.click('#pbe-setup [data-x]');
-    ok(await fr.evaluate(async () => { const A = window.PlanBuilder; await A.setView('plan'); await A.setView('estimate'); const s = !document.getElementById('pbe-setup'); A.easy.noAuto = true; return s; }), '…and not again on the next estimate');
+    await fr.waitForSelector('#pbe-ask [data-isetup]', { timeout: 5000 }).catch(() => {});
+    ok(await fr.evaluate(() => { const h = document.querySelector('.est-head'), a = document.getElementById('pbe-ask'); return !document.getElementById('pbe-setup') && !!a && /Needs info: [1-9]/.test(a.textContent) && h.getBoundingClientRect().top < a.getBoundingClientRect().top && !!window.PlanBuilder.project.setup.asked; }), 'the first estimate opens at once and asks its setup questions in it, under the name');
+    await fr.click('#pbe-ask [data-isetup]'); ok(!!(await fr.waitForSelector('#pbe-setup [data-qrow="jobType"]', { timeout: 5000 }).catch(() => null)), '…one tap opens all the setup questions'); await fr.click('#pbe-setup [data-x]');
+    ok(await fr.evaluate(async () => { const A = window.PlanBuilder; await A.setView('plan'); await A.setView('estimate'); const s = !document.getElementById('pbe-setup'); A.easy.noAuto = true; return s; }), '…and no sheet comes by itself on the next estimate');
 
     // 4. Pop out 3D: asks first, then builds at the entered height
     await fr.evaluate(() => { const A = window.PlanBuilder; const p = JSON.parse(JSON.stringify(A.project)); p.id = 'prj_t2'; p.name = 'Basic plan'; delete p.planLayers; delete p.setup; p.roofs = []; const L = p.levels[0]; delete L.heightSrc; L.height = 9; L.walls = []; L.rooms = []; L.openings = []; L.items = []; A.open(p, true); });
@@ -223,7 +222,7 @@ try {
     await fr.evaluate(r => window.PlanBuilder.easy.startWalk(r), rid); await sleep(500);
     const c0 = await fr.evaluate(() => { const c = window.PlanBuilder.view3d.camera.position; return { x: c.x, y: c.y, z: c.z }; });
     ok(Math.abs(c0.y - 5.4) < 0.01 && c0.x > 0 && c0.x < 14, 'walk mode starts in the picked room at eye height (5\'5" under an 8\' ceiling)', c0);
-    await fr.focus('body').catch(() => {}); await p.keyboard.down('KeyW'); await sleep(1500); await p.keyboard.up('KeyW');
+    await fr.focus('body').catch(() => {}); await p.keyboard.down('KeyW'); await fr.waitForFunction(c => { const q = window.PlanBuilder.view3d.camera.position; return Math.hypot(q.x - c.x, q.z - c.z) > 0.5; }, c0, { timeout: 8000 }).catch(() => {}); await p.keyboard.up('KeyW');   /* held until he has moved: a busy computer draws few steps a second */
     const c1 = await fr.evaluate(() => { const c = window.PlanBuilder.view3d.camera.position; return { x: c.x, y: c.y, z: c.z }; });
     ok(Math.hypot(c1.x - c0.x, c1.z - c0.z) > 0.5 && Math.abs(c1.y - 5.4) < 0.01, 'W walks forward at eye height', { c0, c1 });
     await shot(p, 'walk_desktop');
