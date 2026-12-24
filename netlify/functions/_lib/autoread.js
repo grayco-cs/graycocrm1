@@ -82,8 +82,8 @@ async function readOne(deps, it, end){
   const f = await bytesOf(deps, it), jobId = it.jobId;
   if (String.fromCharCode.apply(null, f.bytes.slice(0, 5)) !== '%PDF-') throw new Error('That is not a PDF plan set.');
   const act = b => A().act(deps, WHO, b), M = await mods(), rg = await act({ action: 'rules-get' }), gl = await act({ action: 'gaps-list' });
-  const lead = await A().leadOf(deps, jobId), role = s(lead && lead.bidRole).toLowerCase(), t0 = _D.now(), name = s(lead && (lead.name || lead.title));
-  const out = await M.run.runAutoTakeoff({ lib: M.lib, data: f.bytes, worker: false, rules: M.at.mergeRules(M.at.DEFAULT_RULES, obj(rg.rules)), prices: await prices(deps), cancelled: () => _D.now() > end,
+  const lead = await A().leadOf(deps, jobId), role = s(lead && lead.bidRole).toLowerCase(), t0 = _D.now(), pr = await prices(deps), name = s(lead && (lead.name || lead.title));
+  const out = await M.run.runAutoTakeoff({ lib: M.lib, data: f.bytes, worker: false, rules: M.at.mergeRules(M.at.DEFAULT_RULES, obj(rg.rules)), prices: pr, cancelled: () => _D.now() > end,
     meta: { jobId, planFiles: [f.id || f.name], by: BY, types: arr(gl.types), role: role === 'prime' || role === 'sub' ? role : '' } });
   if (out.cancelled) { const e = new Error('The plan set takes longer than the server may work.'); e.page = true; throw e; }
   const pm = M.model.projectFromSet(out.set, out.record, { jobId, name: name || 'Auto takeoff', jobName: name }), det = M.det.detailsOf(out.set, pm.project);
@@ -91,7 +91,13 @@ async function readOne(deps, it, end){
   const scans = out.set.sheets.filter(x => x.scan).map(x => s(x.number) || 'page ' + x.i);
   out.record.source = Object.assign({}, out.record.source, { ms: _D.now() - t0, scanned: scans.length });
   if (scans.length) out.record.flags = arr(out.record.flags).concat([{ kind: 'scan', text: scans.length + ' scanned page' + (scans.length > 1 ? 's' : '') + ' — couldn\'t read lines: ' + scans.slice(0, 20).join(', ') + (scans.length > 20 ? ' …' : '') + ' (no quantities are taken from a picture).' }]);
-  const r = await act({ action: 'save', jobId, record: JSON.parse(JSON.stringify(out.record)), source: 'server' }); if (!r.ok) throw new Error(r.error || 'Could not save the takeoff.');
+  /* patch WALLSTOP2: the lists are made with the amounts people typed or confirmed (as the page does) */
+  let r = { stale: true };
+  for (let i = 0; i < 3 && r.stale; i++) {
+    const g = await act({ action: 'get', jobId }); if (!g || !g.ok) throw new Error('Could not read the saved takeoff.');
+    r = await act({ action: 'save', jobId, record: JSON.parse(JSON.stringify(M.at.keepLists(g.record, out.record, pr))), source: 'server', lists: 1 });
+  }
+   if (!r.ok) throw new Error(r.error || 'Could not save the takeoff.');
   if (arr(out.record.gaps).length) await act({ action: 'gaps-merge', jobId, gaps: out.record.gaps, where: name || jobId }).catch(() => null);
   if (pm.project) await act({ action: 'model-save', jobId, project: JSON.parse(JSON.stringify(pm.project)), model3d: pm.model3d });
   return { trades: Object.keys(obj(out.record.trades)).length };
