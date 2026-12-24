@@ -134,10 +134,11 @@ function estFinished(e){
 }
 function finishedWhen(e){ return Date.parse(s(e.finishedAt || e.sentAt || e.finalAt || e.savedAt || e.updatedAt || e.createdAt)) || 0; }
 function takeoffLines(rec){
-  rec = require('../../../autotakeoff-core.js').wallsSafe(rec);   /* patch WALLSTOP: an amount from walls that were never checked is not ordered (the line stays, no amount) */
+  const AT = require('../../../autotakeoff-core.js'), waits = AT.waitLines(rec); rec = AT.provenOnly(rec);   /* patch WALLSTOP2: an amount nobody proved or confirmed is not ordered (the line stays, no amount) */
   const out = [];
   Object.keys(obj(rec && rec.trades)).forEach(function(k){ arr(rec.trades[k].materials).forEach(function(m){
     const d = s(m.item || m.desc || m.name); if (d) out.push({ desc: d, qty: num(m.qty) > 0 ? num(m.qty) : null, unit: s(m.unit), cat: k, supplier: s(m.supplier || m.vendor) }); }); });
+  waits.forEach(function(w){ out.push({ desc: w.item, qty: null, unit: w.unit, cat: w.trade, supplier: '', staffNote: AT.NOT_PROVEN }); });
   return out;
 }
 async function jobPOs(ctx){
@@ -158,11 +159,11 @@ async function jobPOs(ctx){
     n++;
     if (!mats.length) { markDone(L, key, e.id, ctx.iso); continue; }
     const groups = {};
-    mats.forEach(function(l){ const v = vendorFor(l, vendors), k = slug(v.name); (groups[k] = groups[k] || { v: v, items: [] }).items.push({ desc: l.desc, qty: l.qty, unit: l.unit, cat: l.cat }); });
+    mats.forEach(function(l){ const v = vendorFor(l, vendors), k = slug(v.name); (groups[k] = groups[k] || { v: v, items: [] }).items.push({ desc: l.desc, qty: l.qty, unit: l.unit, cat: l.cat, ...(l.staffNote ? { staffNote: l.staffNote } : {}) });   /* staffNote: shown above the draft, never on the paper or the bid site */ });
     let i = have.filter(function(x){ return s(x.pid) === s(p.id); }).length;
     const list = Object.keys(groups).map(function(k){ const g = groups[k]; i++;
       return { id: 'PO_' + e.id + '_' + k, pid: p.id, estimateId: e.id, poNo: s(p.autoPO || 'PO') + '-' + i, supplier: g.v.name, supplierEmail: g.v.email, vendorId: g.v.id, items: g.items,
-        missingQty: g.items.filter(function(x){ return x.qty == null; }).length, status: 'draft', needsSupplier: !g.v.email || undefined, source: src, createdAt: ctx.iso, updatedAt: ctx.iso,
+        missingQty: g.items.filter(function(x){ return x.qty == null; }).length, status: 'draft', needsSupplier: !g.v.email || undefined, source: src, gate: src === 'takeoff' ? 1 : undefined, createdAt: ctx.iso, updatedAt: ctx.iso,
         by: 'CRM (server job, ' + (signed ? 'signed' : 'finished') + ' estimate' + (src === 'takeoff' ? ', takeoff materials' : '') + ')' }; });
     const hasAll = function(l){ return list.every(function(po){ return l.some(function(x){ return s(x.id) === po.id; }); }); };
     const w = await C.kvListUpdate('gc_supplier_pos', function(l){ const add = list.filter(function(po){ return !l.some(function(x){ return s(x.id) === po.id; }); }); return add.length ? { list: l.concat(add), check: hasAll } : null; });

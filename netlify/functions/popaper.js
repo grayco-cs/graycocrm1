@@ -192,9 +192,9 @@ async function create(body, who, R, data){
   const src = s(body.source) === 'takeoff' ? 'takeoff' : 'estimate';
   let items = [], estId = s(body.estimateId);
   if (src === 'estimate') { const e = arr(data.estimates).find(function(x){ return s(x.id) === estId && s(x.pid || x.projectId || pid) === pid; }); if (!e) return { ok: false, error: 'Pick the estimate.' }; items = P.estimateItems(e); }
-  else { const rec = await D.kvRaw('gc_autotakeoff_' + pid.replace(/[^A-Za-z0-9_.-]/g, '')); if (!rec) return { ok: false, error: 'No takeoff material list on this job yet (⚡ Auto takeoff / PlanBuilder).' }; items = P.takeoffItems(require('../../autotakeoff-core.js').wallsSafe(rec)); }   /* patch WALLSTOP: an amount from walls that were never checked is not ordered */
+  else { const rec = await D.kvRaw('gc_autotakeoff_' + pid.replace(/[^A-Za-z0-9_.-]/g, '')); if (!rec) return { ok: false, error: 'No takeoff material list on this job yet (⚡ Auto takeoff / PlanBuilder).' }; items = P.takeoffItems(require('../../autotakeoff-core.js').provenOnly(rec)); }   /* patch WALLSTOP2: an amount nobody proved or confirmed is not ordered */
   if (Array.isArray(body.pick)) items = items.filter(function(x, i){ return body.pick.indexOf(i) >= 0; });
-  if (!items.length) return { ok: false, error: 'No material lines to order.' };
+  if (!items.length) return { ok: false, error: src === 'takeoff' && !Array.isArray(body.pick) ? 'Nothing to order yet: the amounts of this takeoff are not proven. Measure or confirm them on the takeoff first.' : 'No material lines to order.' };
   try { data = Object.assign({}, data, { gc_sign_requests: (await C.kvRead(['gc_sign_requests'])).gc_sign_requests }); } catch (e) {}
   if (!signedOk(data, p, estId)) return { ok: false, refused: true, error: 'Nothing is ordered before the contract is signed.' };
   let vend = []; try { vend = arr((await C.kvRead(['vendors'])).vendors); } catch (e) {}
@@ -203,7 +203,7 @@ async function create(body, who, R, data){
   const email = low(v.orderEmail || v.email || v.contactEmail), now = new Date().toISOString();
   const po = { id: 'PO_' + (src === 'takeoff' ? 'TO_' : 'PA_') + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), pid: pid, estimateId: estId, supplier: s(v.name || v.company), supplierEmail: email, vendorId: s(v.id),
     items: items.map(function(i){ return { desc: i.desc, qty: i.qty, unit: i.unit, cat: i.cat, spec: i.spec, sheet: i.sheet, cost: i.cost }; }), status: email ? 'waiting' : 'needs-supplier',
-    createdAt: now, updatedAt: now, by: R.name + ' (PO paper, ' + src + ')', source: src };
+    createdAt: now, updatedAt: now, by: R.name + ' (PO paper, ' + src + ')', source: src, ...(src === 'takeoff' ? { gate: 1 } : {}) };
   let no = '';
   const w = await C.kvListUpdate(KEY, function(l){ no = P.mint(l, pid, p); po.poNo = no; po.paperNo = no; po.missingQty = P.blankQty(po); return { list: l.concat([po]), check: function(a){ return a.some(function(x){ return x.id === po.id; }); } }; });
   if (!w || !w.ok) return { ok: false, error: 'The PO list is busy — try again.' };

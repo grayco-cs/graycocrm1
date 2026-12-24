@@ -111,6 +111,8 @@ async function mayAuto(addrs, o){
   if (hook && hook.off) return ''; const on = started(), hello = !!(o && o.hello), a = (addrs || []).filter(Boolean); if (!a.length) return ''; if (!on && !hello) return SAY_WAIT;
   const w = await each(a, { from: on ? NEW_DAY : WELCOME_FROM, fresh: true }); return w === 'new' ? '' : w === 'unreadable' ? 'wait: the customer list could not be read' : SAY;
 }
+/* until the start: the short text with an invoice a person sent goes as today (owner 12/17, HOLDREMIND 12/24); from the start on new customers only */
+function beforeAsNow(key){ return !started() && /^ctext_invoice(:|$)/.test(s(key)); }
 /* ── the last question before a text / an e-mail leaves (pause.js) → null = go on, else { fake, why, wait } ── */
 async function gate(lk, o, info){
   if (hook && hook.off) return null; info = info || {}; const M = MG(), meta = info.meta || {}, k = M.whatIs(lk, o, info); if (k !== 'auto' && !(meta.made && k === 'typed')) return null;
@@ -120,7 +122,7 @@ async function gate(lk, o, info){
   if (w === 'unreadable') return { fake: M.limitOut(lk, 'the customer list could not be read', 'Not sent: the customer list could not be read'), why: 'the customer list could not be read', wait: true, limit: true };
   if (w === 'sub' && !ours) return null;
   if (w === 'none' && (!ours || (M.ctxKind() && !meta.made))) return null;   /* a company on no record, or somebody who is asking right now */
-  if (w === 'new' && (on || hello)) return null;
+  if (w === 'new' && (on || hello)) return null; if (!on && beforeAsNow(meta.mainFive)) return null;
   const say = !on && w === 'new' ? SAY_WAIT : SAY; return { fake: out(say), why: say.replace(/^Not sent: /, ''), before: true };
 }
 /* several people on one message: the most careful answer counts */
@@ -183,5 +185,5 @@ async function officeList(L){
   return !!(w && w.ok);
 }
 
-module.exports = { byCrm, custCard, cardToPortal, cardOld, sweep, plain, START, NEW_DAY, WELCOME_FROM, LABEL, REASON, SAY, SAY_WAIT, started, madeAt, firstOf, who, mayAuto, portalOnly, gate, stopped, remember,
+module.exports = { beforeAsNow, byCrm, custCard, cardToPortal, cardOld, sweep, plain, START, NEW_DAY, WELCOME_FROM, LABEL, REASON, SAY, SAY_WAIT, started, madeAt, firstOf, who, mayAuto, portalOnly, gate, stopped, remember,
   _t: { set: h => { hook = h || null; }, idTime, index, snap }, _reset: () => { IDX = new WeakMap(); SNAPC = null; } };

@@ -70,8 +70,8 @@ const _D = {
   schedUpd: mutate => SP().schedKvUpd(mutate),
   handOff: o => require('../bid-inbox.js')._lib.handOffJson(o),   /* patch SPECMATS: the automatic read runs in the background */
   takeoff: async jobId => {   /* phase 2 (claude/autotakeoff): the module, else its gc_kv row; absent → null (never an error) */
-    try { const T = optReq('./autotakeoff.js'); if (T && typeof T.autotakeoffFor === 'function') { const r = (await T.autotakeoffFor(jobId)) || null; return r && r.record ? Object.assign({}, r, { record: ATC().wallsSafe(r.record) }) : r; } } catch (e) {}
-    try { const k = 'gc_autotakeoff_' + s(jobId), v = obj(await SP().kvRead([k]))[k]; return v && typeof v === 'object' ? ATC().wallsSafe(v) : null; } catch (e) { return null; }
+    try { const T = optReq('./autotakeoff.js'); if (T && typeof T.autotakeoffFor === 'function') { const r = (await T.autotakeoffFor(jobId)) || null; return r && r.record ? Object.assign({}, r, { record: ATC().provenOnly(r.record) }) : r; } } catch (e) {}
+    try { const k = 'gc_autotakeoff_' + s(jobId), v = obj(await SP().kvRead([k]))[k]; return v && typeof v === 'object' ? ATC().provenOnly(v) : null; } catch (e) { return null; }
   },
   /* phase 2's 3D model of the job (_lib/autotakeoff.js model3dFor, else the takeoff row's model3d); absent → null */
   model3d: async (jobId, tk) => {

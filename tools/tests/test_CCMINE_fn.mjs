@@ -1,6 +1,7 @@
 /* patch CCMINE (owner 12/23: "company cam isnt tranfering some of biffles jobs"). Made-up data, nothing leaves the machine.
    A PM's CompanyCam project with no customer phone waited on a list the PM could not see; "＋ Create job" on it never made the job;
    and one at a place already in the CRM came in with no PM and nobody was told. */
+import { kvCond } from './lib/kvcond.mjs';
 import { createRequire } from 'module'; import path from 'path'; const require = createRequire(import.meta.url), FN = path.resolve(process.argv[2] || '.', 'netlify/functions');
 let bad = 0; const ok = (n, c, i) => { if (!c) bad++; console.log((c ? 'PASS ' : 'FAIL ') + n + (!c && i !== undefined ? '  ' + JSON.stringify(i).slice(0, 900) : '')); };
 Object.assign(process.env, { COMPANYCAM_TOKEN: 'X'.repeat(40), SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_KEY: 'svc-test', CC_BACKOFF_MS: '0' });
@@ -14,7 +15,7 @@ global.fetch = async (url, init) => { const u = String(url), J = (b, st) => ({ o
   if (u.includes('/auth/v1/user')) return J({ email: ME }); if (u.includes('/rest/v1/gc_staff')) return J([{ email: ME, role: 'staff', active: true }]);
   if (u.includes('companycam.com/v2/company')) return J({ id: 1, name: 'Demo Co' }); if (u.includes('companycam.com/v2/projects')) return J(+(new URL(u).searchParams.get('page') || 1) === 1 ? CC : []);
   if (/v2\/users\/91/.test(u)) return J({ id: 91, first_name: 'Stan', last_name: 'Demo', email_address: 'stan@grayco.test' }); if (/v2\/users/.test(u)) return J({}, 404);
-  if (u.startsWith('https://sb.test/rest/v1/gc_kv')) { if (init && init.method === 'POST') { JSON.parse(init.body).forEach(r => { KV[r.key] = r.value; }); return J([], 201); }
+  if (u.startsWith('https://sb.test/rest/v1/gc_kv')) { { const c = kvCond(KV, u, init); if (c) return c; } if (init && init.method === 'POST') { JSON.parse(init.body).forEach(r => { KV[r.key] = r.value; }); return J([], 201); }
     const d = decodeURIComponent(u), m = /key=in\.\(([^)]*)\)/.exec(d), m2 = /key=eq\.([^&]*)/.exec(d), ks = m ? m[1].split(',').map(x => x.replace(/"/g, '')) : m2 ? [m2[1]] : []; return J(ks.filter(k => KV[k] !== undefined).map(k => ({ key: k, value: KV[k] }))); }
   return u.startsWith('https://sb.test') ? J([]) : J({}, 404); };
 const SYNC = require(path.join(FN, 'companycam-sync.js')), WH = require(path.join(FN, 'companycam-webhook.js')), H = { authorization: 'Bearer t', origin: 'https://crm.grayco-cs.com' };

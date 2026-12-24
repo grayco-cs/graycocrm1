@@ -12,7 +12,8 @@ globalThis.fetch = async (url, o) => { const u = new URL(String(url));
   if (u.hostname === 'api.twilio.com') { SMS.push(Object.fromEntries(new URLSearchParams(String((o || {}).body || '')))); return { ok: true, status: 201, json: async () => ({ sid: 'SM' + SMS.length }), text: async () => '{}', headers: { get: () => 'application/json' } }; }
   if (blind && /gc_approval_queue/.test(decodeURIComponent(String(url)))) return { ok: false, status: 500, json: async () => ({}), text: async () => 'down', headers: { get: () => 'application/json' } };
   return wf(url, o); };
-const P = require(path.join(FN, '_lib/pause.js')); P.install(); const clock = () => Date.now();
+const P = require(path.join(FN, '_lib/pause.js')); P.install(); if (P._hold) P._hold.until = 0;   /* HOLDREMIND has its own test; this one checks the texts themselves */
+ const clock = () => Date.now();
 try { require(path.join(FN, '_lib/smsalert.js'))._D.now = clock; } catch (e) {} try { require(path.join(FN, '_lib/custquiet.js'))._t.setNow(clock); } catch (e) {} try { P._clock.now = clock; } catch (e) {}
 const at = d => W.setAt(new Date(Date.parse(d + ':00Z') + 6 * 3600e3).toISOString());
 at('2026-11-28 09:00'); if (W.fullClock) W.fullClock(); W.seedSample({ photos: 0 }); W.put('gc_automation_pause', { on: true, at: '2026-12-01T12:00:00Z', by: 'office' });
