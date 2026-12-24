@@ -93,6 +93,12 @@ async function textOne(o){
   const CR = require('./custreach.js'), CQ = require('./custquiet.js');
   /* patch CUSTMSG: this job's switch, else its PM's default, else the company switch */
   try { const d = await require('./custmsg.js').decide(o.kind, o.p, o.data); if (!d.on) return { skipped: 'off for this job (' + d.say + ')' }; } catch (e) { return { skipped: 'the message switches could not be read' }; }
+  if (!require('./newcust.js').beforeAsNow(o.kind) && await require('./newcust.js').portalOnly(o.data, o.p)) {   /* patch NEWONLY: a customer from before January 4 → on the portal page, no text */
+    if (o.kind === 'thank_you_queue') return { skipped: 'a customer from before January 4' };
+    if (!(await claim(o.key, { kind: o.kind, pid: s(o.p.id), portal: true }))) return { skipped: 'already sent' };
+    const w = await CR.postPortal(s(o.p.id), o.text.split('{link}').join('').replace(/\s*(Reply STOP[^.\n]*\.?)/gi, '').replace(/[ \t]+/g, ' ').trim(), o.kind, o.key);
+    if (!w || !w.ok) { await unclaim(o.key); return { skipped: 'not on the portal: ' + s(w && w.error) }; } return { portal: true };
+  }
   const phone = CR.contactOf(o.data, o.p).phone;
   if (!phone) return { skipped: 'no mobile number' };
   /* patch NOCOMMTEXT (owner 12/17): never a number that is a contact on a commercial bid / GC / commercial record */
@@ -163,7 +169,7 @@ async function sweep(opts){
       const num = C.invNumber(r), amt = C.invAmount(r), due = ymd(r.dueDate || r.due);
       if (on.ctext_invoice && C.invBalance(r) > 0) {
         const sd = sentDay(r);
-        if (sd && !s(r.shownAt) && daysBetween(sd, today) <= 3 && sd >= sinceDay) {   /* patch COSHOW: shown by a person on Data check: no text */   /* a fresh one only (an invoice sent long ago is not "now invoiced") */
+        if (sd && !s(r.shownAt) && !s(r.handedAt) /* a person gave it to them: they have it */ && daysBetween(sd, today) <= 3 && sd >= sinceDay) {   /* patch COSHOW: shown by a person on Data check: no text */   /* a fresh one only (an invoice sent long ago is not "now invoiced") */
           const pf = await sentProof(data, r);   /* patch SENTPROOF */
           if (pf.skip) tally({ skipped: pf.skip }); else tally(await textOne({ data, p, kind: 'ctext_invoice', key: 'inv|' + s(r.id), sourceAt: r.emailedAt || r.firstSentDate || r.sentAt || r._approvedAt || r.date, title: '🧾 Invoice ' + num,
             text: fill(WORDS.ctext_invoice, { num: num, amount: usd(amt), due: due ? ', due ' + when(due) : '' }) }));
@@ -173,6 +179,7 @@ async function sweep(opts){
         const left = daysBetween(today, due);
         if (left !== 3 && left !== 1) continue;
         if (today < since2Day) continue;
+        if (require('./wassent.js').marked(r)) { tally({ skipped: 'put back as sent on Data check: no automatic reminder' }); continue; }   /* patch WASSENT */
         /* paid status checked again right before sending (the newest CRM copy) */
         const fresh = await C.crmData(true).catch(function(){ return data; });
         const r2 = arr(fresh.invs).concat(arr(fresh.invoices)).find(function(x){ return s(x.id) === s(r.id); }) || r;

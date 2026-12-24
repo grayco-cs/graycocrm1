@@ -48,5 +48,5 @@ setCards([card('OLD1', 'waiting'), card('LATE1', 'waiting')]); v = await look(S.
 console.log('4 the last day');
 setCards([card('WAIT1', 'sent'), card('LATE1', 'waiting')]);
 W.setAt('2027-02-02T05:30:00Z'); v = await look(S.link); ok(!ids(v).includes('LATE1') && !ids(v).includes('PEND1'), '4a February 1, 11:30 PM in Memphis: still waiting', ids(v));
-W.setAt('2027-02-02T06:30:00Z'); v = await look(S.link); L = ids(v); ok(L.includes('LATE1') && L.includes('PEND1'), '4b February 2: shown by itself, as before', L);
+W.setAt('2027-02-04T18:00:00Z'); v = await look(S.link); L = ids(v); ok(!L.includes('LATE1') && !L.includes('PEND1'), '4b February 4: a card that is still waiting keeps its invoice hidden until a person decides (owner 12/24)', L);
 console.log('\n' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

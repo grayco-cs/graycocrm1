@@ -57,8 +57,8 @@ await t('1 the e-mailed link opens the customer portal (portal-access open → c
 });
 let SESS = '';
 await t('1 first sign-in: e-mail + starter password (first name) → a customer session; a wrong password is refused', async () => {
-  const bad = await call('portal-access', { action: 'signin-password', email: S.customer.email, password: 'nope' }); assert.ok(!bad.data.ok && bad.status === 401, JSON.stringify(bad.data));
-  const r = await call('portal-access', { action: 'signin-password', email: S.customer.email, password: 'Sample' });
+  const bad = await call('portal-access', { action: 'signin-password', email: S.customer.email, password: 'nope-1234567' }); assert.ok(!bad.data.ok && bad.status === 401, JSON.stringify(bad.data));
+  const r = await W.firstSignin(S.customer.email, 'Sample');   /* patch FIRSTCODE: + the e-mailed 6-digit code */
   assert.ok(r.data.ok && r.data.kind === 'customer' && r.data.starter === true && r.data.mustChange === true && r.data.session, JSON.stringify(r.data)); SESS = r.data.session;   /* OWNANS: GrayCo's starting password → set your own first */
   /* PORTALREVIEW (owner 12/13, Review 4 decision 1): the starter session opens NOTHING until they save their own password (c-password) */
   const j0 = await call('portal-access', { action: 'c-jobs' }, { 'x-portal-session': SESS }); assert.ok(!j0.data.ok, 'the starter session opens nothing yet: ' + JSON.stringify(j0.data));
@@ -313,7 +313,7 @@ await t('8 nothing leaks: no sub, sub price, internal note, margin, cost or othe
 await t('8 only their own job: the other customer\'s link / session never opens this job (view, photos, sign, invoice, messages)', async () => {
   const O = { 'x-portal-token': S.otherLink };
   const v = await call('portal', { action: 'view', projectId: S.pid }, O); assert.ok(!JSON.stringify(v.data).includes('Sample Customer'), 'the other link sees only its own job');
-  const s2 = (await call('portal-access', { action: 'signin-password', email: 'other.person@example.com', password: 'Other' })).data.session; assert.ok(s2, 'other customer can sign in');
+  const s2 = (await W.firstSignin('other.person@example.com', 'Other')).data.session; assert.ok(s2, 'other customer can sign in');
   for (const a of ['view', 'photos']) { const r = await call('portal', { action: a, projectId: S.pid }, { 'x-portal-session': s2 }); assert.ok(r.status === 404 || !JSON.stringify(r.data).includes('Sample Customer'), a + ' ' + r.status); }
   const sg = await call('portal-sign', { action: 'view', projectId: S.pid }, { 'x-portal-session': s2 }); assert.ok(!JSON.stringify(sg.data).includes('Kitchen remodel'));
   const iv = await call('portal', { action: 'invoice', id: 'INVS2', projectId: S.pid }, { 'x-portal-session': s2 }); assert.ok(iv.status === 404);
@@ -451,6 +451,7 @@ if (!process.argv.includes('--no-browser')) {
       await pg.click('#siForgot'); await pg.waitForSelector('#siWho'); await pg.fill('#siWho', S.customer.email); await pg.click('#siSend'); await pg.waitForSelector('#siCode'); await shot(pg, kind + '_02_forgot_code');
       await pg.click('#siBack').catch(() => {}); await pg.goto(srv.ORIGIN + '/'); await pg.waitForSelector('#siLogin');
       await pg.fill('#siEmail', S.customer.email); await pg.fill('#siPw', 'Sample'); await pg.click('#siLogin');
+      await pg.waitForSelector('#firstCodeBox #siCode', { timeout: 20000 }); await shot(pg, kind + '_01a_first_code'); await pg.fill('#siCode', W.lastCode()); await pg.click('#siVerify');   /* patch FIRSTCODE */
       /* patch OWNANS (owner 12/9): GrayCo's starting password → the inline "Set your own password" step first — no pop-up, no skip */
       await pg.waitForSelector('#setPwStep', { timeout: 20000 }); assert.ok(!(await pg.$('#track')) && !(await pg.$('#ownPwLater')), 'nothing else until it is saved, and no "Not now"');
       await pg.reload(); await pg.waitForSelector('#setPwStep', { timeout: 20000 }); await shot(pg, kind + '_01b_set_own_password');

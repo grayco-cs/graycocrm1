@@ -64,6 +64,7 @@ const AUTO = require(path.join(SRC, '_lib/automations.js'));
 let AUTO_ON = AUTO.before(); AUTO._t.setStore({ get: async k => k === AUTO.KEY ? AUTO_ON : null, put: async () => true });
 const setAuto = (k, v) => { AUTO_ON = Object.assign({}, AUTO_ON, { [k]: v }); AUTO._t.setStore({ get: async kk => kk === AUTO.KEY ? AUTO_ON : null, put: async () => true }); };
 const SA = require(path.join(SRC, '_lib/smsalert.js'));
+require(path.join(SRC, '_lib/newcust.js'))._t.set({ off: true });   /* the new-customers-only rule has its own test (NEWONLY) */
 const WEB = require(path.join(SRC, 'website-intake.js'));
 const BI = require(path.join(SRC, 'bid-inbox.js'));
 const LR = require(path.join(SRC, '_lib/lsarec.js'));
@@ -75,7 +76,7 @@ SA._D.now = clock; BI._now = clock; MC._now = clock; LR._D.now = clock;
 const NICK = '9015551001', WES = '9015551002', PAT = '9015551003', WES_REAL_CELL = '901-692-7255';
 function world(o){
   o = o || {};
-  KV.clear(); SMS.length = 0; CALLS.length = 0; MAIL.length = 0;
+  KV.clear(); setKv('gc_automation_pause', { on: false }); SMS.length = 0; CALLS.length = 0; MAIL.length = 0;
   setKv('users', [
     { id: 'u-nick', name: 'Nick Thomas', email: 'nthomas@grayco-cs.com', role: 'Admin', title: 'Owner 2', phone: '(901) 555-1001', active: o.nickInactive ? false : true, createdAt: '2020-03-01T12:00:00Z' },   /* OWNERROLE: the second admin created = Owner 2 */
     { id: 'u-wes', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', title: 'Owner 1', cell: o.wesCell || '901-555-1002', active: true, createdAt: '2019-03-01T12:00:00Z' },   /* Owner 1 */

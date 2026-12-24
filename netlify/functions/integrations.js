@@ -178,6 +178,7 @@ async function sendEmail(item){
   const att = ev.doc || ev.estimate;
   if (att && att.ref) { const b = await fileBytes(att.ref); if (!b) return { ok: false, error: '"' + (s(att.name) || 'The file') + '" could not be attached, so nothing was sent. It is tried again.' }; payload.attachments = [{ filename: s(att.name) || 'document', content: b.toString('base64') }]; }
   const r = await fetch(RESEND_URL, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'Idempotency-Key': s(item.id).slice(0, 256) }, body: JSON.stringify(payload) });
+  if (require('./_lib/personwall.js').capped(r)) return { ok: false, wait: 60 * 60e3, error: 'Not sent yet: daily limit reached. It is tried again by itself.' };   /* patch PERSONWALL */
   let j = {}; try { j = await r.json(); } catch (e) {}
   if (!r.ok) return { ok: false, permanent: r.status === 422 || r.status === 400, error: 'E-mail: ' + (s(j.message) || ('HTTP ' + r.status)) };
   return { ok: true, remoteId: s(j.id), skipped: s(j.skipped) };
@@ -284,3 +285,4 @@ exports._core = { status: status, send: send, describe: describe, adapters: ADAP
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./_lib/brand.js').installResend(); } catch (e) {}
+exports.handler = require('./_lib/mailguard.js').seen(exports.handler);   /* patch PERSONWALL: a signed-in staff member's own click is not an automatic message */

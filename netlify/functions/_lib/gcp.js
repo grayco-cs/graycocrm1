@@ -226,7 +226,7 @@ async function resend(payload){
   if (!key || env('PORTAL_MAIL_OFF') === '1' || env('PORTAL_MAIL_OFF') === 'true') return { ok: false, skipped: true, error: 'E-mail is not set up (RESEND_API_KEY) or switched off.' };
   try {
     const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    return { ok: r.ok, status: r.status, left: await require('./davissend.js').left(r), error: r.ok ? '' : 'The e-mail did not go out (' + r.status + ').' };   /* patch DAVIS: left = it really went (not skipped by data-entry mode) */
+    return { ok: r.ok, status: r.status, left: await require('./davissend.js').left(r), error: r.ok ? '' : (require('./personwall.js').capped(r) || {}).error || 'The e-mail did not go out (' + r.status + ').' };   /* patch DAVIS: left = it really went (not skipped by data-entry mode) */
   } catch (e) { return { ok: false, error: 'The e-mail did not go out (no answer).' }; }
 }
 async function shell(html, sender){ try { return await require('./brand.js').shellFor(html, sender || {}); } catch (e) { return html; } }

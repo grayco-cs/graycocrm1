@@ -209,6 +209,7 @@ async function draft(rule, data, ev, rcpt){
       note: '✉️ Auto e-mail "' + rule.name + '" — it waits here as a draft. Edit it if you like, then Send: it goes from the person in "Will send from".' } };
   if (!pm) item.adminSince = now;
   try { item.sendFrom = await AS().defaultSender(item); } catch (e) {}
+  if (rule.to === 'customer' && p) { item.byCrm = true; await require('./newcust.js').cardToPortal(item, data, p, true); }   /* NEWONLY: a customer from before → the words go on the portal page */
   const has = function(l){ return l.some(function(x){ return s(x && x.id) === id; }); };
   const w = await C.kvListUpdate(C.AQ_KEY, function(l){ return has(l) ? null : { list: l.concat([item]), check: has }; });
   return w && w.ok !== false ? id : '';

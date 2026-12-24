@@ -41,7 +41,7 @@ const get = k => { const v = KV[k] && KV[k].value; return typeof v === 'string' 
 const esc8 = require(FN + '/approval-escalate.js');   /* installs the data-entry guard first, like production */
 const portal = require(FN + '/portal.js'), C = portal._core;
 const AA = require(FN + '/_lib/autoappr.js');
-const PZ = require(FN + '/_lib/pause.js');
+const PZ = require(FN + '/_lib/pause.js'); require(FN + '/_lib/newcust.js')._t.set({ off: true });   /* the new-customers-only rule has its own test (NEWONLY) */
 
 const DOM = '@grayco-cs.com';
 const USERS = [{ id: 'u1', name: 'Demo Owner', email: 'owner.demo' + DOM, role: 'Admin', payType: 'owner', active: true },

@@ -94,7 +94,7 @@ async function queue(body, who, I){
     }
   }
   /* patch SCHEDREVIEW (owner 12/13, decision 7 — this customer message kind approved explicitly): the server's appointment confirmations /
-     4 PM day-before reminders (_lib/srvjobs.js, switch appt_confirmations: OFF; GOLIVESCOPE 12/16: the Jan 1 go-live leaves it OFF) go by themselves — still
+     4 PM day-before reminders (_lib/srvjobs.js, switch appt_confirmations: OFF; GOLIVESCOPE 12/16: the go-live leaves it OFF) go by themselves — still
      held in the customer quiet hours (scheduled for 7 AM below), never in data-entry mode (pause.js), never on a commercial job unless turned on */
   if (K.appt && body.autoAppt === true && who && who.server === true) auto = 'appointment confirmations — automatic (owner approved 12/13)';
   /* patch GOLIVE2 JANUARY (owner 12/4): in January nothing goes by itself — the appointment message waits on ✅ Approvals like the
