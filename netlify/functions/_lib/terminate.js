@@ -69,6 +69,13 @@ async function writePart(part, list){
   const r = await sb('gc_kv?key=eq.' + encodeURIComponent(part.key) + '&updated_at=eq.' + encodeURIComponent(part.at), { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ value, updated_at: at }) });
   if (!r.ok) return false; const rows = await r.json().catch(() => []); return Array.isArray(rows) && rows.length === 1;
 }
+/* a piece was changed: the manifest gets its new fingerprint (else every computer takes the list for a half-saved one and keeps its own copy) */
+async function refitMan(key, i, was, next){
+  for (let t = 0; t < 4; t++) {
+    const row = (await kvRows([key + '__manifest']))[key + '__manifest']; if (!row) return; const p = parse(row.value), b = [], a = []; b[i] = was; a[i] = next;
+    if (await writePart({ key: key + '__manifest', exists: true, at: s(row.updated_at), str: p.str }, require('./kvpieces.js').refit(obj(p.v), b, a))) return; await _D.sleep(100);
+  }
+}
 /* per record: fn(rec) → { rec, info } (changed) | { info } (already done, no write) | null. Idempotent, so a retry after a
    half-written set of pieces finds what it already did (its termAssign mark) and carries on. */
 async function updateRecs(key, fn){
@@ -77,7 +84,7 @@ async function updateRecs(key, fn){
     for (const part of parts) {
       let hit = false;
       const next = part.list.map(r => { if (!r || typeof r !== 'object') return r; const x = fn(r); if (!x) return r; if (x.info) infos.push(x.info); if (x.rec) { hit = true; return x.rec; } return r; });
-      if (hit) { any = true; if (!(await writePart(part, next))) { ok = false; break; } }
+      if (hit) { any = true; if (!(await writePart(part, next))) { ok = false; break; } const n = /__chunk(\d+)$/.exec(part.key); if (n) await refitMan(key, +n[1], part.list, next); }
     }
     if (ok) return { ok: true, infos, changed: any };
     await _D.sleep(120 + 200 * tries);

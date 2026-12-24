@@ -74,8 +74,9 @@ async function paused(){ try { return await require('./pause.js').isPaused(); } 
 /* ── the ledger ── */
 async function ledger(){ const cur = await core().kvListRead(KEY); return cur ? cur.list : null; }
 function entriesFor(list, pid){ return arr(list).filter(function(x){ return s(x.pid) === s(pid); }); }
-/* paid online and not yet in the invoice's own balance (the CRM writes the entry id onto the invoice when it books it) */
-function unbooked(e, inv){ return e.status === 'paid' && !(inv && Array.isArray(inv.onlinePays) && inv.onlinePays.map(String).indexOf(s(e.id)) > -1); }
+/* paid online and not yet in the invoice's own balance (the CRM writes the entry id onto the invoice when it books it). patch PAYMARK: its payment row on
+   the invoice is the proof too, or the same money comes off twice */
+function unbooked(e, inv){ return e.status === 'paid' && !require('../../../onesource-core.js').inv.onlineBooked(inv, e.id); }
 
 /* an invoice the insurance company pays (never offered to the homeowner) */
 function billedToInsurance(r){

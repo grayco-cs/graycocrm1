@@ -7,6 +7,7 @@ import fs from 'fs'; import path from 'path'; import { createRequire } from 'mod
 const require = createRequire(import.meta.url), HERE = path.dirname(fileURLToPath(import.meta.url)), BUILD = path.resolve(process.argv[2] || path.join(HERE, '../..')), OUT = process.argv[3] || '';
 if (OUT) fs.mkdirSync(OUT, { recursive: true });
 const H = await import(pathToFileURL(path.join(HERE, 'lib/wN/harness_demo.mjs')).href), T = require(path.join(HERE, '../../netlify/functions/_lib/positions-team.js'));
+const DESK = process.env.DESK === '1';   /* the owner adds, and the new person signs in, on a computer */
 let n = 0, bad = 0; const ONLY = process.env.ONLY ? new RegExp(process.env.ONLY) : null, ok = (m, c, i) => { n++; if (!c) bad++; console.log((c ? 'PASS ' : 'FAIL ') + m + (c || i === undefined ? '' : '  ' + JSON.stringify(i).slice(0, 700))); };
 const OWN = 'olive.owner@example.test', NOISE = /ResizeObserver|Script error|Failed to fetch|net::ERR|Load failed|AbortError/i, iso = d => new Date(Date.now() - d * 864e5).toISOString();
 H.ACCOUNTS[OWN] = { id: 'u-own', name: 'Olive Owner', role: 'admin' };
@@ -35,7 +36,7 @@ sign('sky.signed@example.test', 'Sky Signed', 'pm');   /* on the sign-in list on
 
 const NOWRONG = `addEventListener('DOMContentLoaded',()=>{new MutationObserver(()=>{if(document.body)for(const n of [...document.body.children]){if(n.tagName==='DIV'&&/^\\u26D4 WRONG SITE/.test(n.textContent||''))n.remove();}}).observe(document.documentElement,{childList:true,subtree:true});});`;
 async function boot(email, fresh, desk){ const A = await H.computer(email + n, { build: BUILD, mobile: !desk, init: [NOWRONG].concat(fresh ? [] : [() => { try { ['_helpShown', 'gc_help_welcomed', 'gc_tour_done'].forEach(k => localStorage.setItem(k, '1')); } catch (e) {} }]) }); A.in = await H.signIn(A, email, 60000); await H.waitFor(A, () => !!(window._setView && window._crm && (window._crm.users || []).length), null, 90000); A.phone = !desk; if (A.phone) await H.waitFor(A, () => document.documentElement.classList.contains('_fieldmode') && !!document.querySelector('#_gcJobPick.gc-fh,#_gcJobDash'), null, 60000).catch(() => 0); await H.sleep(5000); return A; }
-const pic = (A, f) => OUT ? A.page().screenshot({ path: path.join(OUT, f + '.jpg'), type: 'jpeg', quality: 60, scale: 'css', timeout: 15000 }).catch(() => {}) : 0;
+const pic = (A, f) => OUT ? A.page().screenshot({ path: path.join(OUT, f + '.jpg'), type: 'jpeg', quality: 60, scale: 'device', timeout: 15000 }).catch(() => {}) : 0;
 /* a finger on a button that can be seen */
 let taps = 0;
 async function tap(A, rx, ms){ await H.waitFor(A, r => { const x = new RegExp(r, 'i'); return [...document.querySelectorAll('button,[role=button],summary')].some(b => b.getClientRects().length && x.test((b.innerText || '').replace(/\s+/g, ' ').trim())); }, rx, 25000).catch(() => 0); const h = await A.page().evaluateHandle(r => { const x = new RegExp(r, 'i'); return [...document.querySelectorAll('button,[role=button],summary')].filter(b => b.getClientRects().length && getComputedStyle(b).visibility !== 'hidden' && x.test((b.innerText || '').replace(/\s+/g, ' ').trim())).pop() || null; }, rx); const e = h.asElement(); if (!e) return false; await e.scrollIntoViewIfNeeded().catch(() => {}); try { await e.click({ timeout: 8000 }); } catch (x) { return false; } taps++; await H.sleep(ms || 900); return true; }
@@ -54,7 +55,7 @@ async function start(P){
   }
   await emps(P); return tap(P, '^\\+ Add Employee$', 3000);
 }
-const A = await boot(OWN);
+const A = await boot(OWN, false, DESK);
 async function form(p, P){ P = P || A; taps = 0; const again = await P.ev(() => { const b = document.querySelector('[data-gpt] [data-a="again"]'); return !!(b && b.offsetParent); });
   const t = again ? await tap(P, '^\\+ Add another person$') : await start(P); let up = await P.ev(() => { const i = document.querySelector('[data-gpt] [data-f="name"]'); return !!(i && i.offsetParent); }); if (!up) return { t, up };
   const G = P.page(); for (const f of ['name', 'cell', 'email']) await G.fill('[data-gpt] [data-f="' + f + '"]', p[f] || ''); await G.selectOption('[data-gpt] select[data-f="position"]', p.pos); return { t, up }; }
@@ -65,8 +66,8 @@ const NEW = [{ k: 'pm', name: 'Casey Newpm', pos: 'pm', role: 'Project Manager' 
   { k: 'ins', name: 'Ines Newins', pos: 'insurance_pm', role: 'Insurance' }, { k: 'office', name: 'Fran Newoffice', pos: 'office', role: 'Office' }].filter(p => !ONLY || ONLY.test(p.k));
 NEW.forEach((p, i) => { p.email = p.name.toLowerCase().replace(' ', '.') + '@example.test'; p.cell = '901-555-014' + i; });
 for (const p of NEW) {
-  const f = await form(p); if (p.k === 'pm') { await pic(A, 'add_1_form'); ok('ADD the form with everything on it opens on the phone: More, Team access, Add a person', f.up, f); }
-  if (f.up) { ok('ADD ' + p.k + ': no sideways scroll', await A.ev(() => document.documentElement.scrollWidth <= 392)); await add(); }
+  const f = await form(p); if (p.k === 'pm') { await pic(A, 'add_1_form'); ok(DESK ? 'ADD the form with everything on it opens on a computer: Admin, Employees, + Add Employee' : 'ADD the form with everything on it opens on the phone: More, Team access, Add a person', f.up, f); }
+  if (f.up) { ok('ADD ' + p.k + ': no sideways scroll', await A.ev(w => document.documentElement.scrollWidth <= w, DESK ? 1445 : 392)); await add(); }
   const okc = await wait(() => recs(u => u.email === p.email).length === 1), a = await answer(); if (p.k === 'pm') { await A.ev(() => { const x = document.querySelector('[data-added]'); if (x) x.scrollIntoView({ block: 'center' }); }); await pic(A, 'add_2_done'); }
   ok('ADD ' + p.k + ': one form, ' + taps + ' taps: on the list once as ' + p.role + ', and they have a sign-in', okc && recs(u => u.email === p.email)[0].role === p.role && recs(u => u.email === p.email)[0].signInEmail === p.email && !!STAFF[p.email] && /Demo7TempPass9xY/.test(a), { on: recs(u => u.email === p.email), signin: !!STAFF[p.email], a: a.slice(0, 200) });
 }
@@ -94,9 +95,9 @@ await A.close();
 const LIM = { pm: { jobs: 0, leads: 0 }, apm: { jobs: 1, leads: 0, nomoney: 1 }, super: { jobs: 0, leads: 0, nomoney: 1 }, ins: { jobs: 0, leads: 0 }, office: { jobs: 1, leads: 1 } };
 for (const p of NEW) {
   if (!STAFF[p.email]) { ok('IN ' + p.k + ': can sign in', false, 'no sign-in was made'); continue; }
-  const B = await boot(p.email, true); await H.waitFor(B, () => !!(window._crm && Array.isArray(window._crm.leads) && Array.isArray(window._crm.projects) && document.querySelector('#_gcJobPick.gc-fh')), null, 90000); await H.waitFor(B, e => window._crm.projects.length > 0 && (window._crm.users || []).some(u => u && String(u.email).toLowerCase() === e), p.email, 60000).catch(() => 0); await H.sleep(5000); await pic(B, 'in_' + p.k); const L = LIM[p.k];
+  const B = await boot(p.email, true, DESK); await H.waitFor(B, () => !!(window._crm && Array.isArray(window._crm.leads) && Array.isArray(window._crm.projects) && (!document.documentElement.classList.contains('_fieldmode') || document.querySelector('#_gcJobPick.gc-fh'))), null, 90000); await H.waitFor(B, e => window._crm.projects.length > 0 && (window._crm.users || []).some(u => u && String(u.email).toLowerCase() === e), p.email, 60000).catch(() => 0); await H.sleep(5000); await pic(B, 'in_' + p.k); const L = LIM[p.k];
   const v = await B.ev(() => { const jobs = window._gcProjSeesAll && window._gcProjSeesAll() ? window._crm.projects : window._gcProjScope(window._crm.projects), LS = window._gcLeadScope; return { role: (window._gcRP && window._gcRP.role()) || '', pos: (window.GC && GC.position && GC.position() || {}).id, jobs: jobs.length, leads: window._crm.leads.filter(l => !LS || LS.has(l)).length, admin: !!window.__GC_AUTH__.isAdmin(), w: document.documentElement.scrollWidth, t: document.body.innerText }; });
-  ok('IN ' + p.k + ': signs in on the phone (' + (v.role || v.pos) + ')', B.in && !v.admin && v.t.length > 150, { in: B.in, t: v.t.slice(0, 200) });
+  ok('IN ' + p.k + ': signs in on the ' + (DESK ? 'computer' : 'phone') + ' (' + (v.role || v.pos) + ')', B.in && !v.admin && v.t.length > 150, { in: B.in, t: v.t.slice(0, 200) });
   ok('IN ' + p.k + ': the right limits (' + L.jobs + ' of the other PM\'s jobs, ' + L.leads + ' of his leads)', v.jobs === L.jobs && v.leads === L.leads, { jobs: v.jobs, leads: v.leads, role: v.role, pos: v.pos });
   if (!L.jobs) ok('IN ' + p.k + ': nothing of the other PM on the home screen', !/Mock Kitchen|Mock Porch|Lee Marsh|55,555/.test(v.t), v.t.match(/.{0,40}(Mock Kitchen|Mock Porch|Lee Marsh|55,555).{0,40}/));
   if (p.k === 'apm') { const h = await H.waitFor(B, () => { const e = document.querySelector('.fh-s'); return e && /Assistant PM/.test(e.innerText) ? e.innerText : null; }, null, 15000); ok('IN apm: the home says Assistant PM, not a PM', /Assistant PM/.test(h || '') && !/Residential PM/.test(v.t), [h, (v.t.match(/.{0,30}Residential PM/) || [])[0]]);
@@ -107,7 +108,7 @@ for (const p of NEW) {
   { const o = await B.ev(() => { const t = document.querySelector('#_gcHelpWelcome[data-gc-welcome-folded]'); if (!t || !t.getClientRects().length) return []; const a = t.getBoundingClientRect(); return [...document.querySelectorAll('button,a,[role=button]')].filter(b => !t.contains(b) && b.getClientRects().length).filter(b => { const r = b.getBoundingClientRect(); return r.left < a.right && r.right > a.left && r.top < a.bottom && r.bottom > a.top; }).map(b => b.innerText.trim().slice(0, 30)); }); ok('IN ' + p.k + ': the Start here tag covers no button', !o.length, o); await pic(B, 'home_' + p.k); }
   let money = ''; if (L.nomoney) for (const w of ['dashboard', 'projects', 'payroll', 'invoices']) { await B.ev(w => window._setView(w), w); await H.sleep(2500); const t = await B.ev(() => document.body.innerText); if (/55,555|77,000|52000|52,000/.test(t)) money += w + ' '; }
   if (L.nomoney) ok('IN ' + p.k + ': no contract or pay amounts on any screen', !money, money);
-  ok('IN ' + p.k + ': the first screen fits the phone, no page error, no pop-up', v.w <= 392 && !B.errs.filter(e => !NOISE.test(e)).length && !B.dialogs.length, [v.w, B.errs, B.dialogs]); await B.close();
+  ok('IN ' + p.k + ': the first screen fits the ' + (DESK ? 'computer' : 'phone') + ', no page error, no pop-up', v.w <= (DESK ? 1445 : 392) && !B.errs.filter(e => !NOISE.test(e)).length && !B.dialogs.length, [v.w, B.errs, B.dialogs]); await B.close();
 }
 
 /* another role, and leaving (an owner on the computer) */

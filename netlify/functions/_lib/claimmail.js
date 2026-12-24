@@ -176,14 +176,14 @@ function noMoney(f){ const o = {}; if (!f) return f; KEEPF.forEach(k => { if (f[
 const PM_POS = ['insurance_pm', 'senior_insurance_pm'];
 const SOON = /\b(?:with)?in (?:the next )?(?:24|twenty[- ]?four) hours\b|\b(?:by|due|before) (?:end of (?:the )?day|eod|cob|close of business|today|tomorrow)\b/i;
 function urgent(o){
-  const x = o.item || {}; if (o.kind === 'claim') { try { return !!require('./emergency.js').isEmergency({ title: s(x.subject), detail: s(x.text) }); } catch (e) { return false; } }
+  const x = o.item || {}; if (o.kind === 'claim' || o.kind === 'unsure') { try { return !!require('./emergency.js').isEmergency({ title: s(x.subject), detail: s(x.text) }); } catch (e) { return false; } }
   if (o.kind !== 'reply') return false; const v = Date.parse(s((x.facts || {}).site_visit)); return (isFinite(v) && v > D.now() && v - D.now() < 864e5) || SOON.test(s(x.subject) + ' ' + s(x.text));
 }
 async function people(o){
   const P = await MG.D.people(), adm = (await MG.adminEmails()).map(low), users = arr(P.users), out = new Set();
   let pos = []; try { const PS = require('./positions-store.js'); pos = arr(PS.holders(PM_POS, await PS.load(), P)).map(x => low(x && x.email || x)).filter(Boolean); } catch (e) {}
   if (o.kind === 'hold') return adm;
-  if (o.kind === 'claim') { const had = o.alerts && o.alerts.pushed > 0 ? arr(o.alerts.to).map(low) : []; pos.forEach(e => out.add(e)); adm.forEach(e => { if (had.indexOf(e) < 0) out.add(e); }); return Array.from(out); }
+  if (o.kind === 'claim' || o.kind === 'unsure') { const had = o.alerts && o.alerts.pushed > 0 ? arr(o.alerts.to).map(low) : []; pos.forEach(e => out.add(e)); adm.forEach(e => { if (had.indexOf(e) < 0) out.add(e); }); return Array.from(out); }
   if (o.kind === 'reply' && o.claim) { const p = arr(o.projects).find(x => x && s(x.id) === s(o.claim.projectId)) || {}, nm = low(p.pm || p.projectManager);
     if (nm) { const live = arr(P.staff).filter(r => r && r.active !== false), u = users.find(x => x && x.active !== false && (low(x.name) === nm || low(x.email) === nm)) || live.find(r => low(r.name) === nm || low(r.email) === nm); if (u && live.some(r => low(r.email) === low(u.email))) return [low(u.email)]; } }
   return pos.length ? pos : adm;
@@ -191,10 +191,11 @@ async function people(o){
 async function notice(o){
   try {
     const x = o.item || {}, job = s(o.claim && (o.claim.title || o.claim.insured)), to = await people(o); if (!to.length) return { skipped: 'nobody' };
-    const group = o.kind === 'reply' ? 'c-' + s(o.claim && o.claim.id) : o.kind === 'claim' ? 'n-' + s(x.id) : o.kind === 'again' ? 'l-' + s(o.lead) : o.kind + '-' + s(x.sender && x.sender.kind);
+    const group = o.kind === 'reply' ? 'c-' + s(o.claim && o.claim.id) : o.kind === 'claim' || o.kind === 'unsure' ? 'n-' + s(x.id) : o.kind === 'again' ? 'l-' + s(o.lead) : o.kind + '-' + s(x.sender && x.sender.kind);
     const n = await MG.D.hit('cmn:' + group, o.kind === 'hold' ? 3600 : 600); if (o.kind === 'hold' && n > 1) return { skipped: 'told this hour' };
     const what = s(x.sender && x.sender.kind), one = o.kind === 'hold' ? ['Claims mail is on hold', 'Too many e-mails came at once. All are kept in the Insurance tab. An admin can resume it in Security.']
       : o.kind === 'claim' ? ['New claim' + (s(o.name) ? ': ' + s(o.name) : ''), 'It came by e-mail to claims@ and waits in Leads.']
+      : o.kind === 'unsure' ? ['Possible new claim', 'The job list was not whole, so no lead was made by itself. Check if we have this job.']
       : o.kind === 'again' ? ['More mail on a new claim' + (s(o.name) ? ': ' + s(o.name) : ''), 'It is on the lead.']
       : o.kind === 'reply' ? [(o.adjuster ? 'The adjuster wrote' : 'New mail on the claim') + (job ? ': ' + job : ''), 'It is on the claim.']
       : what === 'new' ? ['Claims mail from a new sender', 'Look at it and let the sender in.'] : what === 'unconfirmed' ? ['Claims mail, sender not confirmed' + (job ? ': ' + job : ''), 'Look at it before it goes on the claim.'] : ['Claims mail to match' + (job ? ': ' + job : ''), 'Put it on its claim.'];
@@ -232,4 +233,4 @@ async function log(days){
   c.agree = c.in === c.shown + c.copies + c.own + c.notClaims + c.working;
   return { ok: true, days: days || 7, count: c, rows: rows.map(r => ({ id: s(r.id), at: r.at, st: r.st, what: s(r.what), claimId: s(r.claimId), itemId: s(r.itemId), tries: r.tries || 0, verdict: s(r.verdict), open: !!r.open })).sort((a, b) => a.at < b.at ? 1 : -1).slice(0, 2000) };
 }
-module.exports = { D, K_LIST, PRE, receive, lock, close, release, setRow, row, firstOf, messageKey, eventKey, putItem, merge, addItems, trim, change, readKv, writeKv, pendingItems, openRows, loading, senderOf, verified, noMoney, notice, sweep, log };
+module.exports = { D, K_LIST, PRE, receive, lock, close, release, setRow, row, firstOf, messageKey, eventKey, putItem, merge, addItems, trim, change, readKv, writeKv, pendingItems, openRows, loading, senderOf, verified, noMoney, urgent, notice, sweep, log };
