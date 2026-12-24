@@ -14,16 +14,16 @@ const URL0 = 'https://ieeonhpfahmwwecizdut.supabase.co', s = v => v == null ? ''
 function h32(x){ let h = 2166136261; for (let i = 0; i < x.length; i++) { h ^= x.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
 function stampOf(r){ const a = s(r.updatedAt || r.updated_at), b = s(r.savedAt); return a > b ? a : b; }
 function sig(chunk){ return h32(chunk.map(r => r && typeof r === 'object' ? s(r.id) + '@' + stampOf(r) : JSON.stringify(r === undefined ? null : r)).join('|') + '#' + chunk.length); }
-async function row(key){
-  const k = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '', r = await fetch((process.env.SUPABASE_URL || URL0).replace(/\/$/, '') + '/rest/v1/gc_kv?select=value,updated_at&key=eq.' + encodeURIComponent(key), { headers: { apikey: k, Authorization: 'Bearer ' + k } });
+async function row(key, f){
+  const k = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '', r = await (f || fetch)((process.env.SUPABASE_URL || URL0).replace(/\/$/, '') + '/rest/v1/gc_kv?select=value,updated_at&key=eq.' + encodeURIComponent(key), { headers: { apikey: k, Authorization: 'Bearer ' + k } });
   if (!r.ok) throw new Error(key + ': read ' + r.status); const rows = await r.json(); if (!Array.isArray(rows)) throw new Error(key + ': no rows');
   let v = rows[0] ? rows[0].value : null; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) {} } return { is: !!rows[0], v, at: rows[0] ? s(rows[0].updated_at) : '' };
 }
-async function list(key){
+async function list(key, f){
   for (let t = 0; ; t++) {
-    try { const one = await row(key), man = await row(key + '__manifest'), m = man.v; if (!(m && m.chunked && +m.count > 0 && (!one.is || man.at >= one.at))) return arr(one.v);
-      const out = []; for (let i = 0; i < Math.min(+m.count, 200); i++) { const p = await row(key + '__chunk' + i); if (!Array.isArray(p.v)) throw new Error(key + ': a piece is missing'); if (Array.isArray(m.sig) && m.sig[i] !== sig(p.v)) throw new Error(key + ': a piece is of another save'); if (!Array.isArray(m.sig) && p.at > man.at) throw new Error(key + ': a save is under way'); p.v.forEach(x => out.push(x)); }
-      if (typeof m.total === 'number' && m.total !== out.length) throw new Error(key + ': the pieces are not one set'); if (!Array.isArray(m.sig) && (await row(key + '__manifest')).at !== man.at) throw new Error(key + ': it was saved just now'); return out; }
+    try { const one = await row(key, f), man = await row(key + '__manifest', f), m = man.v; if (!(m && m.chunked && +m.count > 0 && (!one.is || man.at >= one.at))) return arr(one.v);
+      const out = []; for (let i = 0; i < Math.min(+m.count, 200); i++) { const p = await row(key + '__chunk' + i, f); if (!Array.isArray(p.v)) throw new Error(key + ': a piece is missing'); if (Array.isArray(m.sig) && m.sig[i] !== sig(p.v)) throw new Error(key + ': a piece is of another save'); if (!Array.isArray(m.sig) && p.at > man.at) throw new Error(key + ': a save is under way'); p.v.forEach(x => out.push(x)); }
+      if (typeof m.total === 'number' && m.total !== out.length) throw new Error(key + ': the pieces are not one set'); if (!Array.isArray(m.sig) && (await row(key + '__manifest', f)).at !== man.at) throw new Error(key + ': it was saved just now'); return out; }
     catch (e) { if (t >= 2) throw e; await D.wait(500 * (t + 1)); }
   }
 }
