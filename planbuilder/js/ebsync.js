@@ -335,14 +335,14 @@ export function installEB(app) {
     x.fillStyle = '#e8edf0'; (L.rooms || []).forEach(r => { x.beginPath(); r.points.forEach((q, i) => x[i ? 'lineTo' : 'moveTo'](...at(q))); x.closePath(); x.fill(); }); x.strokeStyle = '#20262c'; x.lineWidth = 2; x.lineCap = 'round'; (L.walls || []).forEach(q => { x.beginPath(); x.moveTo(...at(q.a)); x.lineTo(...at(q.b)); x.stroke(); });
     x.fillStyle = '#7b8794'; if (!(L.walls || []).length) (L.items || []).forEach(i => { const [u, v] = at(i); x.fillRect(u - 2, v - 2, 4, 4); }); return c;
   };
-  app.lateOffer = () => {
-    lateOff(); const P = app.project; if (LOOK || !tied() || !bare(P)) return; const t0 = Date.parse(P.created), skip = nos();
+  app.lateOffer = from => {   /* one at a time, the newest first; from: there were more than one, this is the next */
+    lateOff(); const P = app.project; if (LOOK || !tied() || !from && !bare(P)) return; const t0 = from || Date.parse(P.created), skip = nos();
     const L = store.listProjects().filter(x => !x.pid && x.id !== P.id && !skip.includes(x.id)).map(x => store.loadProject(x.id)).filter(p => p && !(p.crmJob && p.crmJob.pid) && !bare(p) && t0 - Date.parse(p.created) >= 0 && t0 - Date.parse(p.created) < 6e5).sort((a, b) => String(b.updated).localeCompare(String(a.updated)))[0], at = document.getElementById('levels'); if (!L || !at) return;
     const b = document.createElement('div'); b.id = 'late-plan'; b.setAttribute('role', 'status'); b.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line,#8885)';
     b.append(mini(L)); const s = document.createElement('span'); s.style.cssText = 'flex:1 1 220px;max-width:460px'; s.textContent = 'A drawing from ' + new Date(L.updated).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }) + ' on this device is not on a job yet. Put it on this job?'; b.append(s);
     const btn = (t, f) => { const q = document.createElement('button'); q.type = 'button'; q.className = 'btn'; q.style.minHeight = '40px'; q.textContent = t; q.onclick = f; b.append(q); };
-    btn('Put it on this job', () => { const D = store.loadProject(L.id), J = app.project.crmJob; lateOff(); if (!D || !J) return; D.crmJob = { ...J }; D.client = D.client || app.project.client || ''; D.address = D.address || app.project.address || ''; if (D.name === 'New plan') D.name = app.project.name || D.name; app.open(D); app.save(); app.ebSend(true); });
-    btn('No', () => { try { localStorage.setItem(NO, JSON.stringify(nos().concat([L.id]).slice(-200))); } catch (e) { /* storage blocked */ } lateOff(); });
+    btn('Put it on this job', () => { const D = store.loadProject(L.id), J = app.project.crmJob; lateOff(); if (!D || !J) return; D.crmJob = { ...J }; D.client = D.client || app.project.client || ''; D.address = D.address || app.project.address || ''; if (D.name === 'New plan') D.name = app.project.name || D.name; app.open(D); app.save(); app.ebSend(true); app.lateOffer(t0); });
+    btn('No', () => { try { localStorage.setItem(NO, JSON.stringify(nos().concat([L.id]).slice(-200))); } catch (e) { /* storage blocked */ lateOff(); return; } app.lateOffer(from); });   /* the drawing itself stays in Projects */
     at.parentNode.insertBefore(b, at);
   };
   /* he drew on the plan that was showing while the job was looked up: his drawing stays on the screen and the line asks. A new plan started meanwhile goes on the job */
