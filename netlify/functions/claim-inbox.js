@@ -305,10 +305,13 @@ async function fromMail(mail, o){
   const facts = Object.keys(rules).length || ai.ok ? Object.assign(require('./_lib/x12.js').mergeFacts(ai.ok ? ai : {}, rules), { ok: true, ai: !!ai.ok }) : ai;
   files.forEach((f, i) => { f.kind = classify(mail.files[i], i, facts); });
   const KP = require('./_lib/kvpieces.js'), claims = await KP.list('gc_claims'); let projects = [], noJobs = false; try { projects = await KP.list('projects'); } catch (e) { noJobs = true; }   /* in pieces or not */
+  const old = !!(claims.taken || projects.taken); if (old) noJobs = true;   /* a list from a save that stopped half way: a job or claim can be missing */
   const match = matchClaim(mail, claims, projects);
   /* the job list is not whole: a claim number is enough; else the mail is read again twice, then it shows with its text, without a lead made by itself */
-  if (noJobs && !show && !(match.claimId && match.conf >= 0.95) && o.tries < 2) throw new Error('the job list is being saved');
-  if (noJobs && !match.claimId) match.why = [match.why, 'the job list could not be read, so no lead was made by itself: please check if we have this job'].filter(Boolean).join('; ');
+  /* it may be a new claim, but we cannot tell: it says so, and a loss that is happening now does not wait and rings at once */
+  const isNew = () => { try { return !!require('./_lib/claim-lead.js').looksNew(mail, facts).yes; } catch (e) { return false; } }, bare = { subject: mail.subject, text: mail.text, facts, files }, unsure = noJobs && !show && !match.claimId, rings = unsure && CM.urgent({ kind: 'claim', item: bare });
+  if (noJobs && !old && !show && !rings && !(match.claimId && match.conf >= 0.95) && o.tries < 2) throw new Error('the job list is being saved');
+  if (noJobs && !match.claimId) match.why = [match.why, (old ? 'the job list is from a save that stopped half way' : 'the job list could not be read') + ', so no lead was made by itself: please check if we have this job'].filter(Boolean).join('; ');
   /* patch CLAIMLEAD: a claims@ e-mail that is a NEW claim (not any claim or job we have) is also a lead in the Lead Inbox. Never sends mail. */
   let leadRes = null;
   const ownClaim = () => { const c = (claims || []).find(x => x && x.id === match.claimId) || {}, p = (projects || []).find(x => x && s(x.id) === s(c.projectId)) || {}; return [c.email, c.contactEmail, c.insuredEmail, p.clientEmail, p.email].map(low).indexOf(mail.from.email) >= 0; };
@@ -338,7 +341,7 @@ async function fromMail(mail, o){
   }
   await CM.setRow(key, { lock: undefined, filed, what: (item.sender && item.sender.label) || item.status });
   const made = !!(leadRes && leadRes.made), on = (claims || []).find(c => c && c.id === (match.claimId || match.suggested)) || null;   /* who hears of it: _lib/claimmail.js notice() */
-  const tell = show === 'held' || show === 'auto' ? null : { kind: made ? 'claim' : item.status === 'matched' ? 'reply' : item.status === 'lead' ? 'again' : 'look', item, claim: on, projects, adjuster: !!(snd && snd.kind === 'adjuster'), lead: leadId || '', name: isLead ? s((facts || {}).insured_name || (facts || {}).insured) : '', alerts: made ? leadRes.alerts : null };
+  const tell = show === 'held' || show === 'auto' ? null : { kind: made ? 'claim' : rings || (unsure && isNew()) ? 'unsure' : item.status === 'matched' ? 'reply' : item.status === 'lead' ? 'again' : 'look', item, claim: on, projects, adjuster: !!(snd && snd.kind === 'adjuster'), lead: leadId || '', name: isLead ? s((facts || {}).insured_name || (facts || {}).insured) : '', alerts: made ? leadRes.alerts : null };
   return { status: 200, tell, body: { ok: true, id, ask: ask || undefined, claimId: match.claimId, conf: match.conf, files: files.length, read: !!facts.ok, lead: leadRes ? { id: leadId || '', made: !!leadRes.made, duplicate: !!leadRes.duplicate, assignedTo: leadRes.assignedTo || null, why: leadRes.why || '' } : undefined } };
 }
 /* patch INSREVIEW: put a matched e-mail on its claim (gc_kv gc_claims) — read, add (same ids as the CRM), re-read just before writing so a

@@ -8,7 +8,8 @@
 //   a right count alone may be two saves mixed.
 //   That is refused only while something moves. A manifest can also stay behind its pieces for good: a computer whose clock runs ahead, a page left open since
 //   before the fingerprints, a server job that changed one record in its piece. Refusing for ever would stop the claims mail and every job that needs the list
-//   until the next save. So when no row was written in the last few minutes, the count is right and no record is there twice, the list is taken (and logged).
+//   until the next save. So when no row was written in the last few minutes, the count is right and no record is there twice, the list is taken (and logged);
+//   it then carries .taken (the reason): one record may be missing, so nobody makes a new one by itself because it is not in the list.
 //   keysOf(key)     → the names of every row that may hold the list (for a search over the raw rows)
 'use strict';
 const D = { wait: ms => new Promise(r => setTimeout(r, ms)), now: () => Date.now() }, QUIET = 5 * 60e3;
@@ -29,7 +30,7 @@ async function list(key, f){
   for (let t = 0; ; t++) {
     try { const one = await row(key, f), man = await row(key + '__manifest', f), m = man.v; if (!(m && m.chunked && +m.count > 0 && (!one.is || man.at >= one.at))) return arr(one.v);
       const out = [], ats = [man.at]; let why = ''; for (let i = 0; i < Math.min(+m.count, 200); i++) { const p = await row(key + '__chunk' + i, f); if (!Array.isArray(p.v)) throw new Error(key + ': a piece is missing'); if (Array.isArray(m.sig) && m.sig[i] !== sig(p.v)) why = 'a piece is of another save'; if (!Array.isArray(m.sig) && p.at > man.at) why = 'a save is under way'; ats.push(p.at); p.v.forEach(x => out.push(x)); }
-      if (typeof m.total === 'number' && m.total !== out.length) throw new Error(key + ': the pieces are not one set'); if (why) { if (!still(ats) || twice(out)) throw new Error(key + ': ' + why); console.warn('[kvpieces] ' + key + ': ' + why + ', but nothing has moved for minutes and the count is right: taken'); }
+      if (typeof m.total === 'number' && m.total !== out.length) throw new Error(key + ': the pieces are not one set'); if (why) { if (!still(ats) || twice(out)) throw new Error(key + ': ' + why); console.warn('[kvpieces] ' + key + ': ' + why + ', but nothing has moved for minutes and the count is right: taken'); Object.defineProperty(out, 'taken', { value: why }); }
       if ((why || !Array.isArray(m.sig)) && (await row(key + '__manifest', f)).at !== man.at) throw new Error(key + ': it was saved just now'); return out; }
     catch (e) { if (t >= 2) throw e; await D.wait(500 * (t + 1)); }
   }
