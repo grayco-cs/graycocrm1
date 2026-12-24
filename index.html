@@ -47767,6 +47767,8 @@ async function _gcPLPut(list, id){   /* patch PAYJOIN: the invoice this save is 
 }
 /* patch MONEYFLOW: the invoice with this list's payments on it — one writer (/onesource-core.js withPayment / withoutPayment), so the invoice,
    Accounting, the job's money and the customer portal all say the same. A removed payment is kept on the invoice as void. */
+/* patch PAYOFF: who took a payment off */
+function _gcPLWho(){ try{ var e=String((window.__GC_AUTH__&&window.__GC_AUTH__.email&&window.__GC_AUTH__.email())||localStorage.getItem('grayco_user')||'').toLowerCase(), u=(((window._crm||{}).users)||[]).filter(function(x){ return x&&String(x.email||'').toLowerCase()===e; })[0]; return (u&&u.name)||e||'staff'; }catch(x){ return 'staff'; } }
 function _gcPLFields(inv, list, removedId, added){
   var M = window.GCOneSrc && window.GCOneSrc.inv; if(!M || !M.withLedger) return null;
   var y = inv;
@@ -47774,6 +47776,7 @@ function _gcPLFields(inv, list, removedId, added){
   if(removedId){
     var f = M.withoutPayment(y, removedId, 'Removed in the payment ledger');
     if(!f && !(Array.isArray(y.payments) && y.payments.length)){ y = Object.assign({}, y, {payments:[], paid:false, partialPaid:0, amountPaid:0, openBalance:'', status:'sent', paidDate:''}); (list||[]).forEach(function(p){ var g = M.withPayment(y, p); if(g) y = Object.assign({}, y, g); }); f = {openBalance:M.balance(y)}; }
+    if(f && Array.isArray(f.voidedPayments)) f.voidedPayments = f.voidedPayments.map(function(p){ return p && String(p.id)===String(removedId) && !p.voidedBy ? Object.assign({}, p, {voidedBy:_gcPLWho()}) : p; });   /* patch PAYOFF */
     if(f) y = Object.assign({}, y, f);
   }
   y = M.withLedger(y, list||[]);
@@ -47997,12 +48000,20 @@ window.gcPaymentLedger = {
     await _gcPLPut(invs, invId);
     return {ok:true};
   },
+  /* patch PAYOFF: a person puts a payment back that was taken off: the same payment, recorded again now */
+  putBack: async function(invId, payId){
+    await loadPayments(); var invs = await _gcPLInvs(), inv = invs.find(function(i){ return i && i.id===invId; }), off = inv && (inv.voidedPayments||[]).filter(function(p){ return p && String(p.id)===String(payId); }).pop(); if(!off) return {ok:false, why:'That payment is not on this computer yet. Try again in a moment.'};
+    if((inv.payments||[]).some(function(p){ return p && String(p.id)===String(payId); })) return {ok:true, already:true};
+    var row = Object.assign({}, off, {at:new Date().toISOString(), putBackBy:_gcPLWho()}), amt = parseFloat(off.amount)||parseFloat(off.amountWas)||0; ['status','voided','voidedAt','voidedBy','voidWhy','amt','amountWas','updatedAt'].forEach(function(k){ delete row[k]; }); row.amount = amt; if(!(amt>0)) return {ok:false, why:'The amount of that payment is not known. Record it again.'};
+    _allPayments[invId] = (_allPayments[invId]||[]).filter(function(p){ return p && String(p.id)!==String(payId); }).concat([row]); if(window._gcPayNote) window._gcPayNote(invId, row); await savePayments();
+    await _gcPLPut((await _gcPLInvs()).map(function(i){ return i && i.id===invId ? _gcPLFields(i, _allPayments[invId], null, row) || i : i; }), invId); return {ok:true};
+  },
   deletePayment: async function(payId){
     if(!(window._gcOk||window.confirm)('Remove this payment record?')) return;
     var _ci = _currentInv;   /* patch PAYJOIN */
     if(_allPayments[_ci.id]){
       var _pj = window.GCOneSrc && window.GCOneSrc.inv, _pjAt = new Date().toISOString();
-      _allPayments[_ci.id] = _pj && _pj.offRow ? _allPayments[_ci.id].map(function(p){ return p.id===payId ? _pj.offRow(p, _pjAt, '') : p; }) : _allPayments[_ci.id].filter(function(p){return p.id!==payId;});   /* patch PAYJOIN: stays as void, or another computer's list brings it back */
+      _allPayments[_ci.id] = _pj && _pj.offRow ? _allPayments[_ci.id].map(function(p){ return p.id===payId ? _pj.offRow(p, _pjAt, _gcPLWho()) : p; }) : _allPayments[_ci.id].filter(function(p){return p.id!==payId;});   /* patch PAYJOIN: stays as void, or another computer's list brings it back */
     }
     await savePayments();
 
