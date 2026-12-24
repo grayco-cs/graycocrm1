@@ -710,7 +710,7 @@ function send(estId, o, msg){
   if (wantText && ph.length !== 10) { msg('Add the customer\'s 10-digit mobile number for the text.', true); return Promise.resolve({ ok: false, error: 'phone' }); }
   if (S.busy) return Promise.resolve({ ok: false, error: 'busy' });
   S.busy = true;
-  var p = ensureJob(e), l = leadOf(e, p), file = null, pdfHow = '', mj = null, tj = null, csig = contentSig(e);
+  var p = ensureJob(e), l = leadOf(e, p), file = null, pdfHow = '', mj = null, tj = null, csig = contentSig(estById(estId) || e);   /* patch ESTSIGN */
   msg('Making the PDF…');
   return saveFeatures(p, o.features, e).then(function(){ return makePdf(e, o.design); }).then(function(r){
     if (!r || !r.blob) { var er = new Error('The PDF could not be made — not sent. Try again.'); er.block = true; throw er; }

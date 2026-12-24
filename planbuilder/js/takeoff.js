@@ -114,7 +114,7 @@ export const roofsFromWalls = P => { const L = (P.levels || [])[(P.levels || [])
 export const NOT_PROVEN = 'Not proven: measure before you use this';
 export const floorRead = L => !!(L && L.planSrc && (L.walls || []).length && !(L.wallsRead && L.wallsRead.ok));
 /* patch TICKKEEP: "walls checked" says nothing about the doors and windows the computer read: they wait for their own check (wallsRead.ok.opens) */
-export const opensRead = L => !!(L && L.planSrc && (L.openings || []).some(o => o.phase !== 'demo') && !floorRead(L) && !(L.wallsRead && L.wallsRead.ok && L.wallsRead.ok.opens));
+export const opensRead = L => !!(L && L.planSrc && (L.openings || []).some(o => o.phase !== 'demo') && !floorRead(L) && !L.opensOk && !(L.wallsRead && L.wallsRead.ok && L.wallsRead.ok.opens));
 export const waits = l => !!(l && (l.measure || l.held));
 /* patch PBSIMPLE: a floor nobody has checked against its sheet: no size and no area of it goes to anybody outside (page, PDF, picture) */
 export const noSizesOut = L => floorRead(L) || wallsNotSure(L);

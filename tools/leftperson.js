@@ -71,7 +71,10 @@ function endSign(u, email){
 /* ── 🧮 Data check: marked as left, sign-in still on ── */
 function admin(){ try { return !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) { return false; } }
 function flags(){
-  if (!admin() || !LS.list) return []; var on = W._gcPeople.isActive, out = [];
+  if (!admin()) return []; var on = W._gcPeople.isActive, out = [];
+  /* patch MONEYFLASH: an address given to somebody new while the record before still has it */
+  if (W._gcSeesMoney) W._gcSeesMoney.shared(people()).forEach(function(x){ out.push({ id: 'two_signin:' + x.email, key: 'two_' + x.email, sev: 'high', area: 'people', code: 'two_signin', what: 'Two people share one sign-in address: ' + x.names.join(' and ') + ' (' + x.email + '). Until it is on one of them only, it opens without amounts. Correct the e-mail on the Employees list.', where: { kind: 'sign-in' } }); });
+  if (!LS.list) return out;
   LS.list.forEach(function(x){
     if (!x || x.active === false) return; var r = owners(x), sure = r.length > 0; if (r.some(on)) return;
     if (!sure) { r = people().filter(function(u){ return alike(u, x); }); if (!r.length || r.some(on)) return; }

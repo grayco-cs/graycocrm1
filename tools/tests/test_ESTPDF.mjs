@@ -284,7 +284,8 @@ console.log('— NODE: portal-sign — the e-mailed paper (mailed) waits for the
   ok(rj.ok && rj.mailed && r.mailed === true && r.gateKey === 'e:E1' && r.sentAt === '2026-11-02T16:00:00.000Z' && !(getKv('gc_approval_queue') || []).length, 'a mailed paper: kept, no second "please sign" e-mail queued', { rj, r });
   const G0 = { ok: true, map: {}, gf: {} }, aq0 = []; aq0.__gate = G0;
   const G1 = { ok: true, map: { 'e:E1': { st: 'approved' } }, gf: {} }, aq1 = []; aq1.__gate = G1;
-  ok(PS._ps.visible(r, aq0) === false && PS._ps.visible(r, aq1) === true, 'in the customer\'s portal only once "Put in the customer portal" is approved');
+  const dv = { estimates: [{ id: 'E1', pid: 'P1', portalShare: true }] }, pv = { id: 'P1' };   /* patch ESTSIGN: with the job's data */
+  ok(PS._ps.visible(r, aq0, dv, pv) === false && PS._ps.visible(r, aq1, dv, pv) === true && PS._ps.visible(r, aq1) === false, 'in the customer\'s portal only once "Put in the customer portal" is approved');
   const f2 = put('sign paper v2');
   await PS.handler(ev('tok-glenn', { action: 'request', projectId: 'P1', kind: 'estimate', refId: 'E1', title: 'Estimate — Demo Hyatt Studios', amount: 1000, docRef: f2.ref, docName: f2.name, mailed: true, again: true }));
   const r2 = (getKv('gc_sign_requests') || [])[0] || {};

@@ -15,7 +15,7 @@ r("function outbox(){ return OB.all().filter(function(x){ return x && x.deleted 
   "function neverWent(x){ return !!x && x.status === 'sent' && /^(paused|golive|jan)-/.test(s(x.remoteId)); }\n"
   "function outbox(){ return OB.all().filter(function(x){ return x && x.deleted !== true; }).map(function(x){ return neverWent(x) ? Object.assign({}, x, { status: 'failed', never: true, nextAt: 8.64e15, lastError: 'This one did not go out. Data-entry mode kept it back.' }) : x; }); }")
 r("if (!x || x.status === 'sent' || x.status === 'approval' || x.status === 'denied') return; delete OB_NOTYOU[id]; OB.put(Object.assign({}, x, { status: 'queued',",
-  "if (!x || (x.status === 'sent' && !neverWent(x)) || x.status === 'approval' || x.status === 'denied') return; delete OB_NOTYOU[id]; OB.put(Object.assign({}, x, neverWent(x) ? { sentAt: '', remoteId: '' } : {}, { status: 'queued',")
+  "if (!x || (x.status === 'sent' && !neverWent(x)) || x.status === 'approval' || x.status === 'denied') return; delete OB_NOTYOU[id]; OB.put(Object.assign({}, x, neverWent(x) ? { sentAt: '', remoteId: '', again: nowIso() } : {}, { status: 'queued',")
 r("case 'retryall': return retry(outbox().filter(function(x){ return x.status === 'failed'", "case 'retryall': return retry(outbox().filter(function(x){ return !x.never && (x.status === 'failed'")
 i = t.index("case 'retryall':"); j = t.index("x.status === 'needs-access'; })", i); t = t[:j] + "x.status === 'needs-access'); })" + t[j + len("x.status === 'needs-access'; })"):]
 r("""data-v="' + esc(x.id) + '">Retry</button>' : ''); }).join('') +""", """data-v="' + esc(x.id) + '">' + (x.never ? 'Send again' : 'Retry') + '</button>' : ''); }).join('') +""")

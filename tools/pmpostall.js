@@ -37,6 +37,7 @@ function adminish(r){ return /admin|owner|office|book|account/i.test(r); }
 function apmNow(){ var r = roleTxt(); if (isApm(r)) return true; try { return !!(W._gcIAmApm && W._gcIAmApm() && !(W._gcVAS && W._gcVAS.active())); } catch (e) { return false; } }
 /* APM / super: no customer-side money, no customer portal */
 function noCust(){
+  if (W._gcSeesMoney) return W._gcSeesMoney.no();   /* patch MONEYFLASH: one place decides (field people and marketing too) */
   if (seesAll()) return false;
   var r = roleTxt(); if (adminish(r)) return false;
   return apmNow() || isSuperTxt(r);
@@ -106,6 +107,7 @@ var TAB_HIDE = /^cos?$|^change orders?$|invoice|payment|estimate|expense|financ|
 var TAB_SUB = /subs?\b|vendor|bidding|bids?\b/i;
 var BTN_HIDE = /portal documents|who sees this job.s documents|customer billing portal|generate proposal|proposal|customer portal|make portal|portal invite|post to (the )?customer|invoice|request payment|send estimate|record payment|financials/i;
 var TILE_HIDE = /^(estimates?|change orders?|contract|contract value|spent|profit|margin|gross profit|net profit|invoiced|paid|collected|balance|balance due|budget|estimate total|estimates? total|revenue|commission|change orders total|retainage|deposit)$/i;
+var FIELD_HIDE = /^contract( amount| value)?\s*(\$|$)|^(deductible|retainage)/i;
 var CARD_HIDE = /^(financial summary|financials?|profit( & loss)?|p\s*&\s*l|budgets?|commissions?|job costing|draw payment tracker|payment tracker|payments? received|invoices?|customer portal|proposals?|estimates? total)$/i;
 var DOC_PRICED = /estimate|proposal|invoice|contract|change order|(^|[^a-z])co[-\s#]?\d|receipt|payment|pay app|draw request|p\s*&\s*l|profit|price|pricing|quote to|bid to customer|statement|deposit/i;
 var DOC_OK = /\bsub\b|subcontract|sub-contract|sub bid|sub's|lien waiver|plan|spec|permit|photo|scope of work|drawing|w-?9|coi\b|insurance cert/i;
@@ -113,7 +115,8 @@ var DOC_OK = /\bsub\b|subcontract|sub-contract|sub bid|sub's|lien waiver|plan|sp
 function vis(e){ return !!e && !!e.offsetParent; }
 function txt(e){ return s(e && (e.innerText || e.textContent)).replace(/\s+/g, ' '); }
 function bare(t){ return s(String(t || '').replace(/^[^A-Za-z0-9$]+/, '').replace(/\s*\(\d+(\/\d+)?\)\s*$/, '')); }
-function hide(e, why){ if (!e || e.getAttribute('data-gc-nm')) return; e.setAttribute('data-gc-nm', why || '1'); e.style.setProperty('display', 'none', 'important'); }
+function hide(e, why){ if (!e || (e.getAttribute('data-gc-nm') && e.style.display === 'none')) return;   /* MONEYFLASH: shown again by somebody else: hidden again */
+  e.setAttribute('data-gc-nm', why || '1'); e.style.setProperty('display', 'none', 'important'); }
 function mainEl(){ return D.querySelector('main') || D.body; }
 function deskJobPage(m){ var bs = m.getElementsByTagName('button'); for (var i = 0; i < bs.length && i < 80; i++) if (/^\s*←\s*All Projects\s*$/.test(bs[i].textContent || '')) return true; return false; }
 function activeTab(m){
@@ -125,11 +128,20 @@ function activeTab(m){
   });
   return best;
 }
+function halves(root, hit){
+  var tw = D.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), n, d = null, m;
+  while ((n = tw.nextNode())) { var v = n.nodeValue || ''; if (!s(v)) continue;
+    if (d && (m = /^\s*-?\d[\d,]*(\.\d+)?[kKmM]?/.exec(v)) && !hit.some(function(h){ return h === d || h === n; }) && near(d, n) && !d.parentElement.closest('[data-gc-nm-keep],textarea,select,script,style')) { d.nodeValue = d.nodeValue.replace(/-?\$\s?-?$/, ''); n.nodeValue = '—' + v.slice(m[0].length); }
+    d = /\$\s?-?$/.test(v) ? n : null; }
+}
+function near(a, b){ var p = a.parentElement; for (var i = 0; p && i < 3; i++, p = p.parentElement) if (p.contains(b)) return (p.textContent || '').length <= 60 || p === a.parentElement; return false; }
 function scrubText(root){
   var tw = D.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), n, hit = [];
   while ((n = tw.nextNode())) { if (MONEY_RE.test(n.nodeValue || '')) hit.push(n); }
+  /* patch MONEYFLASH: an amount in two pieces, "$" and "27,311" */
+  halves(root, hit);
   hit.forEach(function(t){
-    var p = t.parentElement; if (!p || p.closest('[data-gc-nm-keep],input,textarea,select,script,style')) return;
+    var p = t.parentElement; if (!p || p.closest(p.tagName === 'OPTION' && p.hasAttribute('value') ? '[data-gc-nm-keep]' : '[data-gc-nm-keep],input,textarea,select,script,style') || p.isContentEditable) return;   /* the words of a list to pick from as well (a PM's total next to his name); what it picks stays */
     t.nodeValue = t.nodeValue.replace(MONEY_G, '—');
   });
 }
@@ -139,6 +151,8 @@ function hideByLabel(root){
     var e = els[i]; if (e.children.length > 1) continue;
     var t = bare(txt(e)); if (!t || t.length > 40) continue;
     if (/^(📄\s*)?portal documents$|^👁?\s*who sees this job.s documents|^customer billing portal$|^🔗?\s*portals$/i.test(t.replace(/^[▸▾▶▼\s]+/, ''))) { var pr = e.parentElement; hide(pr && pr !== root && txt(pr).length < 300 ? pr : e, 'portal'); continue; }
+    /* patch MONEYFLASH: the field and its label; the box keeps its value, so saving the form changes nothing */
+    if (e.tagName === 'LABEL' && FIELD_HIDE.test(t) && e.parentElement !== root && e.parentElement.querySelector('input')) { hide(e.parentElement, 'field'); continue; }
     if (TILE_HIDE.test(t)) { var tile = e.parentElement; if (tile && tile !== root && txt(tile).length < 160) hide(tile, 'tile'); continue; }
     if (CARD_HIDE.test(t) && /^(b|strong|h1|h2|h3|h4|div|span)$/i.test(e.tagName)) {
       /* the card: the first ancestor holding more than the heading (never the page, the tab strip or the back button) */
@@ -188,15 +202,29 @@ function navHide(){
     var t = bare(txt(b)).replace(/\s*\d+$/, ''); if (NAV_HIDE.test(t)) hide(b, 'nav');
   });
 }
+/* patch MONEYFLASH: first, and on its own: neither the screen behind it nor a fault there may leave it out. The phone job screen and its sheets (outside main) */
+function phone(){ ['_gcJobDash', '_gcFieldHomeOv'].forEach(function(id){ var o = D.getElementById(id); if (o) { hideByLabel(o); docRows(o); [].forEach.call(o.querySelectorAll('button'), function(b){ var t = bare(txt(b)); if (t && t.length < 50 && (BTN_HIDE.test(t) || /^(customer portal|financials, invoices & cos|💰)/i.test(t)) && !/sub/i.test(t)) hide(b, 'btn'); }); scrubText(o); } }); }
 var BUSY = false;
+/* patch MONEYFLASH */
+function isMk(){ return /marketing/i.test(W._gcSeesMoney ? W._gcSeesMoney.role() : ''); }
+function ownView(v, mk){ return mk ? /^(marketing|mmt_|myprofile|systems)/.test(v) : v === 'myprofile' && !apmNow() && !isSuperTxt(roleTxt()); }
+function allow(){ var v = ''; try { v = localStorage.getItem('grayco_view') || ''; } catch (e) {} if (ownView(v, isMk())) return true; var m = mainEl(); return m && deskJobPage(m) ? TAB_SUB.test(activeTab(m)) : /^(subs|vendors|subportal|bidportal)$/.test(v); }
+/* the windows over the page (search, notices, approvals, claims …): an amount reads a dash, except in a window about subs, bids from subs, receipts or the
+   person's own pay and time, going by the window's first words; text somebody is writing is never touched */
+var WIN_OK = /\bsubs?\b|subcontract|vendor|supplier|\bbids?\b|pay ?stub|my pay|time ?clock|timesheet|receipt/i;
+function windows(m){ [].forEach.call(D.body.children, function(o){
+  if (o === m || o.contains(m) || /^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT|LINK|IFRAME)$/.test(o.tagName) || /^(_gcJobDash|_gcFieldHomeOv)$/.test(o.id) || !MONEY_RE.test(o.textContent || '')) return;
+  if (o.querySelector('main')) return; var h = s(o.innerText || o.textContent).slice(0, 90); if (WIN_OK.test(h) && !/^\W*search|proposal|invoice|contract\b/i.test(h) && !/^_?gc.?(univ|search)/i.test(o.id)) return; scrubText(o); }); }
 function paint(){
   if (BUSY) return; if (!noCust()) return;
-  BUSY = true;
+  BUSY = true; var bad = false; try { phone(); } catch (e) { bad = true; warn(e); }   /* patch MONEYFLASH */
   try {
-    navHide();
-    var m = mainEl(); if (!m) return;
-    var v = ''; try { v = localStorage.getItem('grayco_view') || ''; } catch (e) {}
-    if (VIEW_HIDE[v] && W._setView) { try { W._setView('projects'); } catch (e) {} return; }
+    var m = mainEl(), v = ''; try { v = localStorage.getItem('grayco_view') || ''; } catch (e) {}
+    /* patch MONEYFLASH: marketing keeps the marketing tabs (what an ad costs is their work); a field person keeps their own pay on My Profile */
+    var mk = isMk(); if (ownView(v, mk)) return;
+    if (!mk) navHide();
+    if (!D.querySelector('main')) { windows(D.body); return; }   /* no screen of the CRM yet (its own sign-in screen): nothing of it is hidden */
+    if (VIEW_HIDE[v] && W._setView) { try { scrubText(m); } catch (e) {} try { W._setView('projects'); } catch (e) {} return; }
     if (deskJobPage(m)) {
       var tabs = [].slice.call(m.querySelectorAll('button'));
       tabs.forEach(function(b){ var t = bare(txt(b)); if (!t || t.length > 40) return; if (TAB_HIDE.test(t) && !TAB_SUB.test(t)) hide(b, 'tab'); else if (BTN_HIDE.test(t) && !/sub/i.test(t)) hide(b, 'btn'); });
@@ -215,18 +243,20 @@ function paint(){
       if (/^(forms|docs|projects|dashboard|sitebook|schedule|dailylogs|punchlist|messages|todo|allphotos)$/.test(v) || !v) { hideByLabel(m); docRows(m); }
       if (v !== 'subs' && v !== 'vendors' && v !== 'subportal' && v !== 'bidportal') scrubText(m);
     }
-    /* the phone job screen and its sheets (outside main) */
-    ['_gcJobDash', '_gcFieldHomeOv'].forEach(function(id){ var o = D.getElementById(id); if (o) { hideByLabel(o); docRows(o); [].forEach.call(o.querySelectorAll('button'), function(b){ var t = bare(txt(b)); if (t && t.length < 50 && (BTN_HIDE.test(t) || /^(customer portal|financials, invoices & cos|💰)/i.test(t)) && !/sub/i.test(t)) hide(b, 'btn'); }); scrubText(o); } });
-  } catch (e) { warn(e); } finally { BUSY = false; }
+    windows(m);
+  } catch (e) { bad = true; warn(e); } finally { BUSY = false; if (!bad && W._gcSeesMoney) W._gcSeesMoney.looked(); }   /* MONEYFLASH: what is left may be seen */
 }
 var QUEUED = false;
-function queue(){ if (QUEUED) return; QUEUED = true; Promise.resolve().then(function(){ QUEUED = false; paint(); }); }
+/* patch MONEYFLASH (first built as NOMONEYNOW): the page's own watchers wait until the mouse or the finger is still; this one is the browser's, and the
+   full rule runs at most 0.3 s after a change. Until then _gcSeesMoney keeps a new amount covered */
+var NOW = W.__GC_NATIVE_MO__ || W.MutationObserver, LATER = W._gcSeesMoney ? W._gcSeesMoney.soon : function(f){ Promise.resolve().then(f); };
+function queue(){ if (QUEUED) return; QUEUED = true; LATER(function(){ QUEUED = false; paint(); }); }
 function start(){
-  try { new MutationObserver(function(){ if (!BUSY) queue(); }).observe(D.body || D.documentElement, { childList: true, subtree: true, characterData: true }); } catch (e) { warn(e); }
+  try { new NOW(function(){ if (!BUSY && noCust()) queue(); }).observe(D.body || D.documentElement, { childList: true, subtree: true, characterData: true }); } catch (e) { warn(e); }
   queue();
 }
 if (D.body) start(); else D.addEventListener('DOMContentLoaded', start);
 /* the screens an APM / super never opens (estimates, invoices, payments, accounting, customer portals …): paint() sends them to Projects */
-W._gcPMPostAll = { noCust: noCust, postAll: postAll, paint: paint, isApm: isApm, docPriced: function(t){ t = s(t); return DOC_PRICED.test(t) && !DOC_OK.test(t); } };
+W._gcPMPostAll = { noCust: noCust, postAll: postAll, paint: paint, allow: allow, isApm: isApm, docPriced: function(t){ t = s(t); return DOC_PRICED.test(t) && !DOC_OK.test(t); } };
 try { console.log('[GC] PMPOSTALL: a PM sees his own jobs and can post on any job; an APM sees every job; APMs / supers see no customer money and no customer portal'); } catch (e) {}
 })();

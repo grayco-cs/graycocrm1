@@ -9,7 +9,7 @@ let pass = 0, fail = 0; const ok = (c, m, x) => { if (c) { pass++; console.log('
 const lib = await import(ROOT + '/planbuilder/vendor/pdfjs/pdf.min.mjs'); lib.GlobalWorkerOptions.workerSrc = ROOT + '/planbuilder/vendor/pdfjs/pdf.worker.min.mjs';
 const { runAutoTakeoff } = await import(PB + 'autotakeoff-run.js'), { projectFromSet } = await import(PB + 'automodel.js'), TK = await import(PB + 'takeoff.js'), { tradeTakeoff } = await import(PB + 'pbtrades-core.js'), { ebLines } = await import(PB + 'ebsync.js').catch(() => ({}));
 const { DEFAULT_CATALOG } = await import(PB + 'catalog.js'), G = await import(ROOT + '/planbuilder/tests/plangen.mjs'), S = await import('./wallstop_sheets.mjs'), C = require(ROOT + '/autotakeoff-core.js');
-const read = data => runAutoTakeoff({ lib, data, meta: { jobId: 'J1' } }), it = (r, k, re) => ((r.trades[k] || {}).items || []).filter(i => re.test(i.item)), T = S.truthOf();
+const read = data => runAutoTakeoff({ lib, data, meta: { matOnly: false /* the list of takeoffs saved before MATONLY; the new one: test_MATONLY_fn */, jobId: 'J1' } }), it = (r, k, re) => ((r.trades[k] || {}).items || []).filter(i => re.test(i.item)), T = S.truthOf();
 const wallItems = r => Object.keys(r.trades).flatMap(k => r.trades[k].items.filter(i => C.wallLine(k, i.item)).map(i => [k, i]));
 
 console.log('1. dots, tags and dimension strings in the thinnest pen');
