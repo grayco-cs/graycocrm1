@@ -119,7 +119,7 @@ export function installTrades(app) {
       if (e.target.closest('[data-pick]')) return;
       if (e.target.closest('[data-setup]')) { const ov = document.getElementById('pbt-sheet'); if (ov) ov.remove(); if (app.easy && app.easy.openSetup) app.easy.openSetup({ then: () => T.open() }); return; }
       if (e.target.closest('[data-okwalls]')) { app.okWalls(r.held.map(x => x.id), 'Walls checked against the sheet'); paint(body); return; }
-      if (e.target.closest('[data-send]')) send(body);
+      if (e.target.closest('[data-send]')) { if (app.hasJob && !app.hasJob.need('send the estimate')) { const ov = document.getElementById('pbt-sheet'); if (ov) ov.remove(); return; } send(body); }   /* patch PLANHASJOB */
     };
     body.onchange = e => { const c = e.target.closest('[data-pick]'); if (c) { pick[c.dataset.pick] = c.checked; const k = r.trades.filter(t => pick[t.id]).length, b = body.querySelector('[data-send]'); b.disabled = !k; b.textContent = sendLabel(k); } };
   }

@@ -87,6 +87,8 @@ function targetOut(tk, ad, money){
   tk = obj(tk); const te = tk.targetEstimate && typeof tk.targetEstimate === 'object' ? tk.targetEstimate : null;
   const pending = !te && !!(tk.estimate3d || obj(tk.model3d).estimate);
   if (!te && !pending) return null;
+  /* patch COUNTSTOP: a target from before the rule, or one taken back, is not a number anyone works with (the takeoff's gate says so) */
+  const gone = te && s(te.approvedBy) && obj(ATC().gate('target', te)).superseded; if (gone && typeof gone === 'object' && !s(obj(ad).adoptedEstId)) return { approved: false, label: gone.why === 'withdrawn' ? '3D estimate — needs approval' : '3D estimate — approve it again', total: null };
   const ok = !!(te && s(te.approvedBy) && isFinite(+te.total) && +te.total > 0);
   if (!ok) return { approved: false, label: '3D estimate — needs approval', total: null };
   ad = obj(ad); const sup = s(ad.adoptedEstId) || s(te.supersededAt);

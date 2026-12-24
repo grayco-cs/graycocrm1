@@ -5,6 +5,10 @@
 // ("—" + Needs pricing). Quantities only from the takeoff record. Prices only reach this code for staff (the page passes
 // prices: false for everyone else, and the server never sends them to subs / customers).
 
+import * as ACNS from '../../autotakeoff-core.js';   /* patch COUNTSTOP: the takeoff's gate */
+const AC = ACNS.gate ? ACNS : ACNS.default || globalThis.GCAutoTakeoffCore;
+export const NOBODY = 'Not counted by a person';
+
 export const STD_PHASES = ['Site Prep', 'Footings', 'Underground', 'Rebar + Vapor', 'Slab Pour', 'Steel Erection', 'Joists + Deck', 'Roofing',
   'Exterior Framing', 'Envelope', 'Interior Framing', 'MEP Rough-in', 'Drywall', 'Ceilings', 'Interior Finishes', 'Site + Landscape'];
 
@@ -52,10 +56,11 @@ export function systemsOf(record, layersDrawn, opts = {}) {
   const by = Object.fromEntries(rows.map(r => [r.id, r]));
   Object.keys(T).forEach(k => {
     const sid = systemOfTrade(k); if (!sid) return; const r = by[sid], tr = T[k] || {};
-    (tr.items || []).forEach(i => r.items.push({ trade: k, id: i.id, item: i.item, qty: num(i.qty), unit: i.unit || '', confidence: i.confidence || null, ref: i.ref || '', method: i.method || '', question: i.question || '' }));
+    (tr.items || []).forEach(i => r.items.push({ ...(i.qty != null && AC.gate('line', i) == null ? { read: true } : {}), trade: k, id: i.id, item: i.item, qty: num(i.qty), unit: i.unit || '', confidence: i.confidence || null, ref: i.ref || '', method: i.method || '', question: i.question || '' }));
+    const listOk = AC.gate('list', tr);
     (tr.materials || []).forEach(m => {
       const amt = prices ? lineAmount(m) : null;
-      r.materials.push({ trade: k, item: m.item, qty: num(m.qty), unit: m.unit || '', ref: m.ref || '', unitPrice: prices ? num(m.unitPrice) : null, priceSource: prices && amt != null ? String(m.priceSource || '') : '', amount: amt });
+      if (!listOk) r.read = true; r.materials.push({ ...(!listOk && m.qty != null ? { read: true } : {}), trade: k, item: m.item, qty: num(m.qty), unit: m.unit || '', ref: m.ref || '', unitPrice: prices ? num(m.unitPrice) : null, priceSource: prices && amt != null ? String(m.priceSource || '') : '', amount: amt });
       if (amt == null) r.needPricing++; else { r.priced++; r.amount = Math.round(((r.amount || 0) + amt) * 100) / 100; }
     });
   });
@@ -71,27 +76,27 @@ export function grossSF(P) {
 /** TOTAL: the approved tentative target when there is one, else the priced lines (with how many still need pricing); null = nothing priced */
 export function totalOf(record, rows, opts = {}) {
   if (!opts.prices) return { amount: null, source: '', needPricing: 0 };
-  const t = record && record.targetEstimate;
+  const t = AC.gate('target', record && record.targetEstimate), read = rows.some(r => r.read && r.amount != null);
   const need = rows.reduce((a, r) => a + r.needPricing, 0);
   if (t && t.approvedBy && +t.total > 0 && !t.superseded) return { amount: +t.total, source: 'Approved target', needPricing: need };
   const priced = rows.filter(r => r.amount != null);
-  return priced.length ? { amount: Math.round(priced.reduce((a, r) => a + r.amount, 0) * 100) / 100, source: 'Priced lines only', needPricing: need } : { amount: null, source: '', needPricing: need };
+  return priced.length ? { amount: Math.round(priced.reduce((a, r) => a + r.amount, 0) * 100) / 100, source: 'Priced lines only' + (read ? ' · ' + NOBODY.toLowerCase() : ''), needPricing: need } : { amount: null, source: '', needPricing: need };
 }
 
 /** key quantity tiles: only quantities the takeoff has (never computed from a guess); missing → not returned */
 export function keyTiles(record) {
   const T = (record && record.trades) || {}, all = [];
-  Object.keys(T).forEach(k => { (T[k].items || []).forEach(i => all.push({ k, src: 'item', ...i })); (T[k].materials || []).forEach(m => all.push({ k, src: 'mat', ...m })); });
-  const sum = (pred) => { const L = all.filter(x => num(x.qty) != null && pred(x)); return L.length ? Math.round(L.reduce((a, x) => a + +x.qty, 0) * 10) / 10 : null; };
+  Object.keys(T).forEach(k => { (T[k].items || []).forEach(i => all.push({ k, src: 'item', ...i, read: AC.gate('line', i) == null })); (T[k].materials || []).forEach(m => all.push({ k, src: 'mat', ...m, read: !AC.gate('list', T[k]) })); });
+  let read = false; const sum = (pred) => { const L = all.filter(x => num(x.qty) != null && pred(x)); read = L.some(x => x.read); return L.length ? Math.round(L.reduce((a, x) => a + +x.qty, 0) * 10) / 10 : null; };
   const out = [];
-  const cy = sum(x => /^(CY|YD3|CUYD)$/i.test(x.unit || '')); if (cy != null) out.push({ id: 'cy', label: 'Concrete', value: cy, unit: 'CY' });
-  const tn = sum(x => /^(TN|TON|TONS)$/i.test(x.unit || '')); if (tn != null) out.push({ id: 'tn', label: 'Steel', value: tn, unit: 'TN' });
-  const st = sum(x => x.src === 'mat' && /\bstuds?\b/i.test(x.item || '') && /^EA$/i.test(x.unit || '')); if (st != null) out.push({ id: 'studs', label: 'Studs', value: st, unit: 'EA' });
-  const dw = sum(x => x.k === 'drywall' && x.src === 'item' && /board/i.test(x.item || '') && /^SF$/i.test(x.unit || '')); if (dw != null) out.push({ id: 'dw', label: 'Drywall', value: dw, unit: 'SF' });
-  const lf = sum(x => x.k === 'framing' && x.src === 'item' && /wall$/i.test(x.item || '') && /^LF$/i.test(x.unit || '')); if (lf != null) out.push({ id: 'walls', label: 'Walls', value: lf, unit: 'LF' });
-  const fl = sum(x => x.k === 'flooring' && x.src === 'item' && /^SF$/i.test(x.unit || '')); if (fl != null) out.push({ id: 'floor', label: 'Flooring', value: fl, unit: 'SF' });
-  const dr = sum(x => x.k === 'doors' && x.src === 'item' && /total/i.test(x.item || '') && !/leaves/i.test(x.item || '')); if (dr != null) out.push({ id: 'doors', label: 'Doors', value: dr, unit: 'EA' });
-  const wn = sum(x => x.k === 'windows' && x.src === 'item' && /total/i.test(x.item || '')); if (wn != null) out.push({ id: 'windows', label: 'Windows', value: wn, unit: 'EA' });
+  const cy = sum(x => /^(CY|YD3|CUYD)$/i.test(x.unit || '')); if (cy != null) out.push({ id: 'cy', label: 'Concrete', value: cy, unit: 'CY', ...(read ? { note: NOBODY } : {}) });
+  const tn = sum(x => /^(TN|TON|TONS)$/i.test(x.unit || '')); if (tn != null) out.push({ id: 'tn', label: 'Steel', value: tn, unit: 'TN', ...(read ? { note: NOBODY } : {}) });
+  const st = sum(x => x.src === 'mat' && /\bstuds?\b/i.test(x.item || '') && /^EA$/i.test(x.unit || '')); if (st != null) out.push({ id: 'studs', label: 'Studs', value: st, unit: 'EA', ...(read ? { note: NOBODY } : {}) });
+  const dw = sum(x => x.k === 'drywall' && x.src === 'item' && /board/i.test(x.item || '') && /^SF$/i.test(x.unit || '')); if (dw != null) out.push({ id: 'dw', label: 'Drywall', value: dw, unit: 'SF', ...(read ? { note: NOBODY } : {}) });
+  const lf = sum(x => x.k === 'framing' && x.src === 'item' && /wall$/i.test(x.item || '') && /^LF$/i.test(x.unit || '')); if (lf != null) out.push({ id: 'walls', label: 'Walls', value: lf, unit: 'LF', ...(read ? { note: NOBODY } : {}) });
+  const fl = sum(x => x.k === 'flooring' && x.src === 'item' && /^SF$/i.test(x.unit || '')); if (fl != null) out.push({ id: 'floor', label: 'Flooring', value: fl, unit: 'SF', ...(read ? { note: NOBODY } : {}) });
+  const dr = sum(x => x.k === 'doors' && x.src === 'item' && /total/i.test(x.item || '') && !/leaves/i.test(x.item || '')); if (dr != null) out.push({ id: 'doors', label: 'Doors', value: dr, unit: 'EA', ...(read ? { note: NOBODY } : {}) });
+  const wn = sum(x => x.k === 'windows' && x.src === 'item' && /total/i.test(x.item || '')); if (wn != null) out.push({ id: 'windows', label: 'Windows', value: wn, unit: 'EA', ...(read ? { note: NOBODY } : {}) });
   return out;
 }
 

@@ -156,7 +156,11 @@ function cited(x){ return !!s(x && (x.ref || x.source || x.sheet)); }
 /* ── F. the Estimate Builder's scope sections from the Plans → Scopes drafts ──
    drafts: [{ trade, inclusions:[{text, ref}], exclusions:[{text, ref}], counts:[{item, qty, unit, source, conf}], question?, why?, skip? }]
    → { text, inc, exc, questions, n } — the owner's style: a TRADE heading, then lines; each line ✅ (cited) or ⚠ (no source / a question). */
-function lineOut(x){ var ref = s(x.ref || x.source); return (ref && ref !== '⚙ rule' ? '✅ ' : x.rule ? '✅ ' : '⚠ ') + s(x.text) + (ref && ref !== '⚙ rule' ? ' (' + ref + ')' : x.rule ? ' (your scope rule)' : ' (no sheet cited — check)'); }
+/* patch COUNTSTOP: the takeoff's gate (autotakeoff-core.js): what may leave a plans draft */
+function AC(){ return typeof module === 'object' && module.exports ? require('./autotakeoff-core.js') : (typeof self !== 'undefined' ? self : this).GCAutoTakeoffCore; }
+/* a line staff typed (own, or an old draft that staff edited, without a sheet) is not touched */
+function outLine(x, d){ x = typeof x === 'string' ? { text: x } : x || {}; return AC().gate('words', { text: x.text, quote: !!x.quote, typed: !!(x.own || x.rule || s(x.ref) === '⚙ rule' || (!x.by && !x.quote && !s(x.ref) && d && d.editedAt)) }); }
+function lineOut(x, d){ var ref = AC().gate('words', { text: x.ref || x.source, ref: true }); return (ref && ref !== '⚙ rule' ? '✅ ' : x.rule ? '✅ ' : '⚠ ') + outLine(x, d) + (ref && ref !== '⚙ rule' ? ' (' + ref + ')' : x.rule ? ' (your scope rule)' : ' (no sheet cited — check)'); }
 function scopeSections(drafts, opt){
   opt = opt || {}; var T = [], I = [], X = [], Q = [], n = 0;
   arr(drafts).forEach(function(d){
@@ -167,11 +171,11 @@ function scopeSections(drafts, opt){
     if (!inc.length && !cs.length && !exc.length) { Q.push('⚠ ' + s(d.trade) + ': named on ' + (arr(d.refs).map(function(r){ return r.ref; }).slice(0, 3).join(', ') || 'the documents') + ' — no inclusions read; what is in our scope?'); return; }
     n++;
     T.push(head);
-    inc.forEach(function(x){ T.push('  ' + lineOut(x)); });
-    cs.forEach(function(c){ T.push('  ' + (c.conf === 'stated' ? '✅ ' : '⚠ ') + s(c.item) + ': ' + c.qty + (c.unit ? ' ' + s(c.unit) : '') + ' (' + s(c.source) + (c.conf === 'derived' ? ', added up — check' : '') + ')'); });
+    inc.forEach(function(x){ T.push('  ' + lineOut(x, d)); });
+    cs.forEach(function(c){ if (AC().gate('count', c) == null) { T.push('  ⚠ ' + AC().gate('words', { text: c.item, name: true }) + ': count on the drawings (' + AC().gate('words', { text: c.source, ref: true }) + ')'); return; } T.push('  ' + (c.conf === 'stated' ? '✅ ' : '⚠ ') + s(c.item) + ': ' + c.qty + (c.unit ? ' ' + s(c.unit) : '') + ' (' + s(c.source) + (c.conf === 'derived' ? ', added up — check' : '') + ')'); });
     T.push('');
-    inc.forEach(function(x){ I.push(head + ' — ' + lineOut(x)); });
-    exc.forEach(function(x){ X.push(head + ' — ' + lineOut(x)); });
+    inc.forEach(function(x){ I.push(head + ' — ' + lineOut(x, d)); });
+    exc.forEach(function(x){ X.push(head + ' — ' + lineOut(x, d)); });
   });
   arr(opt.questions).forEach(function(q){ Q.push('⚠ ' + s(q.text || q)); });
   if (opt.gcAsk) Q.push(GC_ASK + ' (the bid role is not set on the lead)');
@@ -207,5 +211,5 @@ function proposalScopes(text){
 
 return { SUB_NEEDED: SUB_NEEDED, PRICE_NEEDED: PRICE_NEEDED, kindOf: kindOf, split: split, allowed: allowed, cleanBook: cleanBook, srcLabel: srcLabel, classify: classify,
   GC_LINES: GC_LINES, GC_ASK: GC_ASK, gcDecision: gcDecision, gcLines: gcLines, NEG_RX: NEG_RX, REMAIN_RX: REMAIN_RX, notOurs: notOurs, negated: negated, statesGyp: statesGyp, cited: cited,
-  CALLOUTS: CALLOUTS, callouts: callouts, scopeOfWork: scopeOfWork, scopeSections: scopeSections, scoreBench: scoreBench, scopeKey: key, proposalScopes: proposalScopes };
+  CALLOUTS: CALLOUTS, callouts: callouts, scopeOfWork: scopeOfWork, scopeSections: scopeSections, outLine: outLine, scoreBench: scoreBench, scopeKey: key, proposalScopes: proposalScopes };
 });

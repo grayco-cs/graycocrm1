@@ -267,16 +267,8 @@ ok('B4b 🔗 Merge on a card → one record (staff, recorded as staff)', mm && m
 await openSub('V_AB');
 await waitOn(A, () => document.querySelector('[data-gcsm-undo="SBPofficeabroofingtest"]'), null, 10000);
 await A.ev(() => document.querySelector('[data-gcsm-undo="SBPofficeabroofingtest"]').click());
-const un = await waitOn(A, () => { const L = window._crm.vendors || []; const d = L.find(v => v.id === 'SBPofficeabroofingtest'), a = L.find(v => v.id === 'V_AB'); return d && a && !(a.subMerges || []).length ? { d, a } : null; }, null, 15000);
-await sleep(2500);
-{
-  const a = un && un.a, d = un && un.d, st = cget('gc_sub_merges') || {};
-  ok('B5a ↩ Undo merge (admin) → the duplicate is back as it was (its files, typed contact, portal); the main record without what the merge added (W-9 file, Gutters), its own agreement kept',
-    a && d && d.contact === 'Andy Best' && d.files.length === 2 && d.portal && !d.archived && !d.mergedInto && a.files.length === 1 && a.files[0].name === 'agreement.pdf' && !/Gutters/.test(a.trade) && !(a.portalAliases || []).includes('SBPofficeabroofingtest') && a.contact === 'Ann Best', un);
-  ok('B5b recorded: the archive says undone (who, when) and "not the same"; the cloud\'s list has both again', st.merges.SBPofficeabroofingtest.undone && st.merges.SBPofficeabroofingtest.undone.by === 'wjohnson@grayco-cs.com' && (cget('vendors') || []).some(v => v && v.id === 'SBPofficeabroofingtest'), st.merges.SBPofficeabroofingtest);
-  await A.ev(() => window._gcSubMerge.run('after undo')); await sleep(1500);
-  ok('B5c the next run does not merge them again', (await list(A)).some(v => v.id === 'SBPofficeabroofingtest'));
-}
+await sleep(4000);
+{ const L = await list(A), st = cget('gc_sub_merges') || {}; ok('B5 ↩ Undo merge is held (patch SUBASK): nothing is changed, here or in the cloud', !L.some(v => v.id === 'SBPofficeabroofingtest') && ((L.find(v => v.id === 'V_AB') || {}).subMerges || []).length === 1 && !st.merges.SBPofficeabroofingtest.undone && !(cget('vendors') || []).some(v => v && v.id === 'SBPofficeabroofingtest'), L.map(v => v.id)); }
 ok('B5d no blocking popups the whole time; no page errors from this patch', A.dialogs.length === 0 && !A.errs.some(e => /submerge|gcsm|_gcSubMerge/i.test(e)), { d: A.dialogs, e: A.errs.slice(0, 5) });
 await A.b.close().catch(() => {});
 
