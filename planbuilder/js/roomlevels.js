@@ -14,7 +14,7 @@ const RANK = {
   'kitchen.light': ['dome cone', 'globe cylinder', 'lantern drum'], 'bath.light': ['van3 van2 sconce', 'vanbar van4 vanglobe vanmetal vanlinen sconce-globe sconce-tube sconce-linen', 'vanslim sconce-line sconce-arm sconce-candle'],
   sink: ['drop dropone double', 'under low white dark darkdouble', 'farm farmfl work farmss farmbk farmcu'], app: ['wh bk', 'ss bs', 'pn'], range: ['back coil', 'slide ind', 'pro classic'], hood: ['under', 'chimney chimney-bk glass angled insert', 'box taper curve pro copper'],
   van: ['cab', 'drawers furn float vessel console', 'wood trough tower makeup'], mir: ['rect bare med', 'round arch pill soft thick wood bevel wide hex full pane', 'led ledround ledarch ledwide archfull beaded pebble medlit medarch medthree'],
-  tub: ['soak', 'rect barrel slip1 slipper oval-bk', 'claw plinth copper'], glass: ['clear frosted', 'lowiron rain gray', 'reeded grid'], trim: ['round square bar', 'rain sqrain cross spray', 'rainwall panel pipe'], fill: ['deck wall', 'floor floorsq', 'tel'],
+  tub: ['soak', 'rect barrel slip1 slipper oval-bk', 'claw plinth copper'], glass: ['clear frosted', 'lowiron rain gray', 'reeded grid'], trim: ['round square bar', 'rain sqrain cross spray', 'rainwall panel pipe'], fill: ['wall deck', 'floor floorsq', 'tel'],
   drain: ['round', 'square', 'linear tile'], wc: ['round tall ada', 'skirted square black', 'wall smart high'], twl: ['bar18 ring', 'bar24 bardbl', 'heat'], tph: ['tph tphpost', 'tphcover', 'tphshelf']
 };
 const PRE = { fau: 'rd-fau-', light: /^rd-(pend-)?/, sink: 'rd-sink-', hood: 'rd-hood-', van: 'rd-van-', mir: 'rd-mir-', tub: 'rd-tub-', glass: 'rd-glass-', trim: 'rd-trim-', fill: 'rd-fill-', drain: 'rd-drain-', wc: 'rd-wc-', twl: 'rd-acc-', tph: 'rd-acc-' };
@@ -34,9 +34,9 @@ export function orderOf(space, k, id) { const R = RANK[space + '.' + k] || RANK[
 /* pieces with sizes and looks of their own (the plan builder's list of models): the first pattern that fits, Best first */
 const MODEL = {
   range: [/range-(36|48|p\d+|classic|dual)/, /range-(g?30|ind|two)/, /back|coil/], fridge: [/four|cd-|window|built|col/, /french/, /./], dw: [/panel|-pn/, /-ss|-bs|wine/, /./], micro: [/built/, /-ss|-bs/, /./], oven: [/steam|speed|coffee/, /two|wall|micro/, /./], cook: [/pro|ind36|down36/, /ind|gas|down/, /./],
-  shower: [/tile/, /neo/, /base/], basin: [/vstone|vglass|trough|vesselsq/, /under|vessel/, /./], gdoor: [/zero|double/, /hinged|slider|half|open/, /./], ped: [/console|trough/, /rd-ped|half/, /./], uc: [/-pn/, /-ss|-bs/, /./]
+  shower: [/tile/, /mid|neo/, /base/], basin: [/vstone|vglass|trough|vesselsq/, /under|vessel/, /./], gdoor: [/zero|double/, /hinged|slider|half|open/, /./], ped: [/console|trough/, /rd-ped|half/, /./], uc: [/-pn/, /-ss|-bs/, /./]
 };
 export const modelGrade = p => { const R = MODEL[(p || {}).rk]; return R ? 2 - R.findIndex(r => r.test(p.id)) : -1; };
 /* does it belong in that room at all? wood and carpet do not go on a bathroom floor, carpet not in a kitchen */
-export const fits = (space, k, id) => k !== 'floor' || (space === 'bath' ? !/carpet|hardwood|-solid-|-eng-|-stain-|-lam-/.test(id) : !/carpet|penny|2-hexagon|pebbles|mosaic/.test(id));
+export const fits = (space, k, id) => (k === 'fill' ? !/deck/.test(id) : k !== 'floor' || (space === 'bath' ? !/carpet|hardwood|-solid-|-eng-|-stain-|-lam-/.test(id) : !/carpet|penny|2-hexagon|pebbles|mosaic/.test(id)));
 export const woodish = id => /lvp|lam-|hardwood|solid|eng-|stain|wood-look/.test(id);
