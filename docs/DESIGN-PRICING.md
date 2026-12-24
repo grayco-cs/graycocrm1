@@ -14,11 +14,14 @@ There are no prices in this file or in any public file.
 | Admins (by role) | everything: CRM → Admin → Design pricing; on a phone More → Design pricing |
 | Office | nothing, until an Admin turns it on under Settings on that page |
 | PM, super, APM, marketing, subs | nothing |
-| Customers and visitors | per choice and part: **only** $, $$ or $$$ and under / within / over. No dollar number at all |
-| after name and number are confirmed | the low and high of the whole design, and of the appliances they buy. Still no dollars per part. Only prices an Admin marked "OK to show" |
+| Customers and visitors | per choice and part: **only** $, $$ or $$$, and "Confirm your number to see the budget". No dollar number and no under / within / over |
+| after name and number are confirmed | the low and high of the whole design, and of the appliances they buy; under / within / over. Still no dollars per part. Only prices an Admin marked "OK to show" |
 
-The server itself sends no dollar number to anybody whose number is not confirmed (owner 12/24: "yes only the 3 $"), so parts cannot be added up. A budget
-typed before that is taken in steps, so trying numbers finds no price either. `test_DESIGNPRICE_fn.mjs` H5b to H5e hold this.
+Why no under / within / over before: with a budget and a size of his own a visitor could work out our price from the word (owner 12/24: "yes only the 3 $").
+After it, everything is made from each price rounded to a step (24 steps from 1 to 10, at most about 5% off), so changing budgets or sizes finds the step at
+most. So a customer's range can differ a little from the exact sum staff see. The word is judged against the very range that is shown.
+One number may ask 200 different questions a day; after that it gets the marks and "You have looked at many versions today. The budget is back tomorrow."
+The mark of several things together is the mark of the main one, so no size moves it. `test_DESIGNPRICE_fn.mjs` H5b to H5k hold all this.
 
 ## For a customer page
 
@@ -36,14 +39,15 @@ It makes `window.GCDesignPrice`. It asks the server a moment after a change and 
 | `pass(text)` | the pass from the design-lead page after the number is confirmed |
 | `on(fn)` | `fn` runs when there is something new to show |
 | `text(choiceId)` | the line to show: the $ mark, "No change in price", or "We'll price this for you" |
-| `label(choiceId)`, `words[label]` | `under`, `within`, `over` or null (not known: show no label) |
+| `label(choiceId)`, `words[label]` | `under`, `within`, `over` or null (not known, or the number is not confirmed yet: show no label) |
+| `ask()` | "Confirm your number to see the budget" until it is confirmed, else ''. `textTotal()` and `card()` say it too |
 | `mark(choiceId)`, `range(choiceId)` | the mark; the same as `{ mark }` or null. Never a number |
 | `set(part)` | the whole set: `set('cabinets')` → `{ count, mark, label }` |
 | `appliances()` | the box "Appliances you buy": `{ title, names, mark, text, note }` or null. `text` ("About … to …"), `low`, `high`, `levels` only once confirmed |
 | `card()` | a ready element with the whole range and that box beside it |
-| `total()`, `textTotal()` | the whole design, or null / '' until the number is confirmed. Only when **every** part has a price that is OK to show; else "We'll price this for you" |
+| `total()`, `textTotal()` | the whole design, or null until the number is confirmed (`textTotal()` then says `ask()`). Only when **every** part has a price that is OK to show; else "We'll price this for you" |
 | `without()` | what is outside the range: "Appliances not included", "Not in this range: hot tub, putting green", both, or ''. **Always** show it next to the total (`textTotal()` has it already) |
-| `swaps()` | `[{ from, to }]`: one level down, the largest saving first, when it is over budget |
+| `swaps()` | `[{ from, to }]`: one level down, the largest saving first, when it is over budget (only once confirmed) |
 | `note` | the quiet line under the prices. Show it wherever a price shows |
 
 Rules for the page: no price or no label means say so, never guess. Show `note` once near the prices.
@@ -70,7 +74,7 @@ One entry per cabinet, never a run length. `planbuilder/js/designbudget.js` make
 
 ## The functions
 
-- `netlify/functions/design-price.js` (public): the page's questions. Same rate limits as the other public functions. Nothing about the visitor is kept.
+- `netlify/functions/design-price.js` (public): the page's questions. Same rate limits as the other public functions. Nothing about the visitor is kept, except how many questions a confirmed number asked today (`gc_designprice_asked`, without the number).
 - `netlify/functions/design-prices.js` (staff): the sheet, Excel, sample check, a lead's rough budget. Checks the role on every call.
 - `netlify/functions/_lib/designprice.js`: storage and rules. `designprice-core.js`: what a design has, sums and labels, used by both sides.
 - Confirmed number: `_lib/designlead.js` exports `me({ pass })` → the person's record, or null. The lead's designs: `card(leadId, who)`.
