@@ -4854,9 +4854,9 @@ exports.handler = async function (event) {
   }
   if (action === 'referral') {
     try {
-      const rk = (await pdOf(data, p, row, body)).kind;
-      if ((await portalShowFor(data, p)).referral === false || !PS().referralKind(rk)) return reply(200, headers, { ok: false, off: true, error: 'Not on this portal.' });   /* patch PORTALSEE + REFWHO */
-      if (rk === 'team' && /^(gift|use|redeem)$/.test(s(body.op))) return reply(200, headers, { ok: false, error: 'Only the customer can use the credit. Please ask them.' });   /* patch REFWHO: money stays with the customer */
+      const rk = await pdOf(data, p, row, body);
+      /* the household: only the "Refer a friend" card (portal-sign refer) — the credit, codes and membership are the customer's alone; not certain who it is → not now */
+      if ((await portalShowFor(data, p)).referral === false || rk.kind === 'team' || rk.unsure === true || !PS().referralKind(rk.kind)) return reply(200, headers, { ok: false, off: true, error: 'Not on this portal.' });   /* patch PORTALSEE + REFWHO */
     } catch (e) { return reply(200, headers, { ok: false, off: true, error: 'Not on this portal.' }); }
   }
   if (action === 'referral') {   /* patch REF: the referral program card — join, refer a friend, the member's gift cards, use a gift card on this job */
