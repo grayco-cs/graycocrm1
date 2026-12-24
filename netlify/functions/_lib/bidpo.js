@@ -236,7 +236,7 @@ const WALK = /\b(site\s*walk|job\s*walk|walk[\s-]*through|pre[\s-]*bid)\b/i;
 function crmSiteWalk(job, data, res){
   const D = prep(data); res = res || resolve(job, data);
   const p = res.project, l = res.lead;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = require('./memday.js').day();
   if (p) {
     const it = D.schedule.filter(function(x){ return x && !x.deleted && s(x.pid) === s(p.id) && WALK.test(s(x.title) + ' ' + s(x.type)) && /^\d{4}-\d{2}-\d{2}/.test(s(x.date)); })
       .sort(function(a, b){ const fa = s(a.date) >= today, fb = s(b.date) >= today; return (fb - fa) || (fa ? s(a.date).localeCompare(s(b.date)) : s(b.date).localeCompare(s(a.date))); })[0];
