@@ -91,12 +91,12 @@ var MAXV = 4000;   /* a value bigger than this (as text) is not kept as a decisi
 
 /* ── the ledger ── */
 var KEY = 'gc_decisions', LSK = 'gc_decisions_v1';
-var DL = {}, DIRTY = false, CLOUD_AT = '', STATS = { recorded: 0, explicit: 0, restored: 0, merges: 0, disk: 0, ls: 0, pulls: 0, pushes: 0, pushFail: 0, seeded: 0, skippedSweep: 0 };
+var DL = {}, SENDING = false,   /* patch PAYLINE: a copy is on its way up */ DIRTY = false, CLOUD_AT = '', STATS = { recorded: 0, explicit: 0, restored: 0, merges: 0, disk: 0, ls: 0, pulls: 0, pushes: 0, pushFail: 0, seeded: 0, skippedSweep: 0 };
 (function load(){ var v = jparse(lsGet(LSK), null); if (isObj(v) && isObj(v.d)) { DL = v.d; DIRTY = !!v.dirty; } })();
 /* patch LSFULL: the ledger lives in IndexedDB (LSSIDE); read before it answered, its decisions are taken in when it does */
 try { W.addEventListener('gc-lsside-ready', function(e){ try { if (((e && e.detail && e.detail.early) || []).indexOf(LSK) < 0) return; var v = jparse(lsGet(LSK), null);
   if (isObj(v) && isObj(v.d) && mergeInto(DL, v.d)) { if (v.dirty) DIRTY = true; saveLocal(); } } catch (x) {} }); } catch (e) {}
-function saveLocal(){ try { lsPut(LSK, JSON.stringify({ d: DL, dirty: DIRTY, at: nowIso() })); } catch (e) { prune(true); try { lsPut(LSK, JSON.stringify({ d: DL, dirty: DIRTY, at: nowIso() })); } catch (x) {} } }
+function saveLocal(){ try { lsPut(LSK, JSON.stringify({ d: DL, dirty: DIRTY || SENDING, at: nowIso() })); } catch (e) { prune(true); try { lsPut(LSK, JSON.stringify({ d: DL, dirty: DIRTY || SENDING, at: nowIso() })); } catch (x) {} } }
 /* which of two entries for one field stands: a person beats an automatic fix; else the newer */
 function better(a, b){
   if (!a) return b; if (!b) return a;
@@ -423,8 +423,9 @@ async function push(){
     if (c.v && isObj(c.v.d) && mergeInto(DL, c.v.d)) { later(applyAll, 0); }
     LEDGER_OK = true;   /* WKR-ACCTSTICK: this page has the shared ledger */
     prune(false);
-    var ok = await cloudPut({ v: 1, at: nowIso(), d: DL });
-    if (ok) { DIRTY = false; STATS.pushes++; saveLocal(); } else { STATS.pushFail++; later(schedulePush, 8000); }
+    /* patch PAYLINE: what is decided while this copy is on its way is not in it: DIRTY again, and it goes up next */
+    DIRTY = false; SENDING = true; var ok = false; try { ok = await Promise.race([cloudPut({ v: 1, at: nowIso(), d: DL }), new Promise(function(res){ later(function(){ res(false); }, 30000); })]); } catch (e) { warn(e); } SENDING = false;
+    if (ok) { STATS.pushes++; saveLocal(); if (DIRTY) schedulePush(); } else { DIRTY = true; saveLocal(); STATS.pushFail++; later(schedulePush, 8000); }
     return ok;
   } finally { pushing = false; }
 }
@@ -578,7 +579,7 @@ W._gcDecide = decide;
 W._gcDecisions = {
   get: function(list, id){ var L = lk(list) || list; return id ? (DL[L] && DL[L][s(id)]) || null : DL[L] || null; },
   all: function(){ return DL; }, guard: guard, applyAll: applyAll, pull: pull, push: push, seed: seedFixes, settleSubQueue: settleSubQueue,
-  stats: function(){ var n = 0; Object.keys(DL).forEach(function(L){ Object.keys(DL[L]).forEach(function(id){ n += Object.keys(DL[L][id]).length; }); }); return Object.assign({ fields: n, dirty: DIRTY, ledger: LEDGER_OK ? 'read' : LEDGER_GAVEUP ? 'not read (gave up waiting)' : 'not read yet' }, STATS); },
+  stats: function(){ var n = 0; Object.keys(DL).forEach(function(L){ Object.keys(DL[L]).forEach(function(id){ n += Object.keys(DL[L][id]).length; }); }); return Object.assign({ fields: n, dirty: DIRTY || SENDING, ledger: LEDGER_OK ? 'read' : LEDGER_GAVEUP ? 'not read (gave up waiting)' : 'not read yet' }, STATS); },
   forget: function(list, id, f){ var L = lk(list) || list; if (DL[L] && DL[L][id]) { if (f) delete DL[L][id][f]; else delete DL[L][id]; dirty(); } },
   isPersonNow: function(list){ return personWindow(lk(list) || list); },
   merge: function(d){ return mergeInto(DL, d); }   /* patch PAYJOIN: another computer's decisions, as they come from the cloud */
