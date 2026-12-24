@@ -351602,7 +351602,7 @@ W._gcDesign3D = { open: open, isOne: isOne, on: on, tick: tick, pages: pages };
 (function(W, D){
 'use strict';
 if (W._gcDesignPrice) return;
-var FN = '/.netlify/functions/design-prices', TD = null, ASK = 0, OFF = null, LOAD = null, V = '1';
+var FN = '/.netlify/functions/design-prices', TD = null, TDAY = '', ASK = 0, OFF = null, LOAD = null, V = '1';
 function s(v){ return v == null ? '' : String(v).trim(); }
 function arr(v){ return Array.isArray(v) ? v : []; }
 function viewAs(){ try { return !!(W._gcVAS && W._gcVAS.active && W._gcVAS.active()); } catch (e) { return false; } }
@@ -351621,11 +351621,13 @@ var SEC = { id: 'designprice', after: 'pricechg', ic: '🏷', t: 'Design pricing
   render: function(box){ if (!can()) { say(box, 'Design prices are for Admins.'); return; } say(box, 'Opening the price list…'); load().then(function(G){ G.mount(box); }).catch(function(e){ say(box, e.message); }); } };
 (function(){ var n = 0; function add(){ if (typeof W._gcAdmAddSection !== 'function') return false; W._gcAdmAddSection(SEC); return true; } if (!add()) { var iv = setInterval(function(){ if (add() || ++n > 120) clearInterval(iv); }, 500); } })();
 /* 2. the To-Do: one line, the same for every Admin, from Monday January 4, 2027 until everything has a price or an Admin closes it */
-W._gcDesignTodo = function(t){ TD = t; };
+function dayNow(){ var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+W._gcDesignTodo = function(t){ TD = t; TDAY = dayNow(); };
 W._gcTodoExt = arr(W._gcTodoExt); W._gcTodoExt.push(function(){
   try {
-    var d = new Date(), day = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); if (day < '2027-01-04' || !isAdmin()) return [];
-    if (!TD && Date.now() - ASK > 600000) { ASK = Date.now(); call({ op: 'todo' }).then(function(j){ if (j && j.ok) TD = j.todo; }); } if (!TD || !TD.on) return [];
+    var day = dayNow(); if (day < '2027-01-04' || !isAdmin()) return [];
+    /* a page left open over night: yesterday's "not yet" is asked again, with the next look at the To-Do list */
+    if ((!TD || !TD.on && TDAY !== day) && Date.now() - ASK > 600000) { ASK = Date.now(); call({ op: 'todo' }).then(function(j){ if (j && j.ok) W._gcDesignTodo(j.todo); }); } if (!TD || !TD.on) return [];
     return [{ key: 'designprice:go', thing: 'designprice|go', cat: 'money', prio: 'med', vis: 'company', due: '2027-01-04', title: 'Go over design prices (' + (TD.first && TD.first.n < TD.first.of ? TD.first.n + ' of the first ' + TD.first.of + ' done' : TD.n + ' of ' + TD.of + ' priced') + ')', sub: TD.fresh ? TD.fresh + ' new ones need a price' : 'One product at a time: a low and a high. Stop any time.', act: { l: 'Go', f: function(){ open('start'); } } }];
   } catch (e) { return []; }
 });
