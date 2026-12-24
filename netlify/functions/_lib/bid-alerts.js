@@ -433,6 +433,7 @@ function make(d){
     /* patch EMERG: an emergency lead gets the 🚨 alert (on call + office [+ mitigation people], patch OWNER4) + its assignee INSTEAD of the normal one */
     const raw0 = {}; arr(items).forEach(it => { if (it && it.id) raw0[s(it.id)] = it; });
     const isEm = x => { if (env('EMERG_OFF') === '1') return false; try { return require('./emergency.js').isEmergency(Object.assign({}, raw0[x.id] || {}, x)); } catch (e) { return false; } };
+    const all0 = mine; if (o.onlyUrgent) mine = mine.filter(isEm);   /* patch CLAIMSTRAIGHT: a claim given to the insurance PM — the emergency alarm as always, the ordinary new-lead text / e-mail not */
     const urgentL = mine.filter(isEm), normalL = mine.filter(x => !isEm(x));
     const groups = !normalL.length ? [] : o.group ? [normalL] : normalL.map(x => [x]);
     const out = { sent: 0, messages: 0, failed: 0, to: [] }; if (sgDrop) out.salesblock = sgDrop;
@@ -468,7 +469,7 @@ function make(d){
     }
     if (urgentL.length) { try { out.emergency = await emergency(urgentL, raw0); out.sent += out.emergency.sent || 0; } catch (e) { out.emergency = { error: s(e && e.message) }; } }   /* patch EMERG */
     /* patch X10: an after-hours emergency (water / fire) pages the person on call (_lib/oncall.js) — never blocks the alert */
-    if (env('ONCALL_OFF') !== '1') { try { out.oncall = await require('./oncall.js').make({ env: env, kvGet: kvGet, kvCas: kvCas, now: now, push: push }).maybePage(mine); } catch (e) { out.oncall = { error: s(e && e.message) }; } }
+    if (env('ONCALL_OFF') !== '1') { try { out.oncall = await require('./oncall.js').make({ env: env, kvGet: kvGet, kvCas: kvCas, now: now, push: push }).maybePage(all0); } catch (e) { out.oncall = { error: s(e && e.message) }; } }
     return out;
   }
   /* patch BIDMERGE (owner 11/02): another trade or another GC for a project we already have is NOT a new lead and sends nothing —
@@ -1076,7 +1077,11 @@ function make(d){
       return mine.length ? st : undefined;
     });
     const out = { sent: 0, failed: 0, list: [] };
+    /* patch CLAIMSTRAIGHT (owner 12/24: few reminders for insurance PMs): the 4 h / 24 h "not contacted yet" is no text and no e-mail for the insurance positions — it is a line in their 7 AM list (insmorning.js) */
+    let ppI = null; if (mine.some(w => /^pm/.test(w.kind))) { try { ppI = await require('./smsalert.js')._D.people(); } catch (e) { ppI = null; } }
+    const insPm = x => { try { return require('./inspos.js').isInsurance(x.assigneeEmail, ppI); } catch (e) { return false; } };
     for (const w of mine) {
+      if (/^pm/.test(w.kind) && insPm(w.x)) { out.list.push({ key: w.x.key, kind: w.kind, ok: true, inApp: true, to: [] }); continue; }
       const x = w.x, m = mailSpeed(x, w.kind);
       /* LEADWATCH (owner 11/19): the TEXT first — no PM 4 h / 24 h → the owners (Owner 1 / Owner 2, by role); not contacted 24 h after it was
          assigned → the PM; 48 h → the owners. The e-mail as before (unassigned: the alert list; 4 h / 24 h: the PM; 48 h: the PM and the list),

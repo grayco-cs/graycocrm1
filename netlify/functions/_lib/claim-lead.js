@@ -130,7 +130,7 @@ function assigneeFor(settings, team, users, staff){
    One active person holds insurance_pm → theirs. None, but one Senior Insurance PM → his. Several → the one Senior Insurance PM has it and picks. Else null: the Admins assign, as before. */
 async function straightTo(){
   try {
-    const PS = require('./positions-store.js'), P = await require('./mailguard.js').D.people(), st = await PS.load(), off = {}; arr(P.staff).forEach(r => { if (r && r.active === false) off[low(r.email)] = 1; });
+    const PS = require('./positions-store.js'), P = await require('./mailguard.js').D.people(), st = await PS.load(), off = {}; arr(P.staff).concat(arr(P.users)).forEach(r => { if (r && (!isActive(r) || r.offboarded || r.deactivated || r.archived || r.disabled)) off[low(r.email)] = 1; });
     const by = id => PS.holders([id], st, P).filter(x => EMAIL.test(low(x.email)) && s(x.name) && !off[low(x.email)]), one = by('insurance_pm'), sr = by('senior_insurance_pm');
     if (!one.length && sr.length === 1) one.push(sr[0]);   /* the only insurance person has the Senior position (or sits in its seat): he is the insurance PM */
     if (one.length === 1) return { name: one[0].name, email: low(one[0].email), source: 'position', label: 'insurance PM', note: 'Given to the insurance PM' };
@@ -207,7 +207,8 @@ async function newClaimLead(env, inp){
     title: ['Insurance claim', c.name, where, c.claimNumber ? '#' + c.claimNumber : ''].filter(Boolean).join(' — '), patch,
     leadExtra: { unassigned: !mine, claimNumber: c.claimNumber, carrier: c.carrier, tpa: c.tpa, lossType: c.lossType, dateOfLoss: c.dateOfLoss, insurance: 'yes', claimInboxId: inp.inboxId, claimsAssignee: who.source, needsPm: !who.email ? NO_CLAIM_SET : '' }, customer: null });
   let alerts = null;
-  if (!mine && r.action === 'added' && s(process.env.CLAIM_LEAD_ALERTS) !== '0' && !(inp && inp.quiet)) { try { alerts = await WI.alertLead(r.rec); } catch (e) { alerts = { error: s(e && e.message) }; } }
+  /* an emergency starts the same texts, pages and calls as before, whoever has the lead (patch CLAIMSTRAIGHT); only the ordinary "new lead" is the app notice alone */
+  if (r.action === 'added' && s(process.env.CLAIM_LEAD_ALERTS) !== '0' && !(inp && inp.quiet)) { try { alerts = await (mine ? WI.alertLead(Object.assign({}, r.rec, { pm: '', pmEmail: '', assignedBy: '', assignedAt: '', pmAssign: undefined }), { onlyUrgent: true }) : WI.alertLead(r.rec)); } catch (e) { alerts = { error: s(e && e.message) }; } }
   return { made: r.action === 'added', id: r.id, action: r.action, assignedTo: who.email ? { name: who.name, email: who.email, source: who.source } : null, warning: who.email ? '' : NO_CLAIM_SET, alerts, given: mine && r.action === 'added' ? { email: mine.email, label: mine.label, picks: !!mine.picks } : null };
 }
 module.exports = { looksNew, insuredFacts, splitAddress, existingJob, assigneeFor, straightTo, findDup, newClaimLead, people, titleCandidates, NO_CLAIM_SET, KINDS };
