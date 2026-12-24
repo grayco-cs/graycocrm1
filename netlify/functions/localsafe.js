@@ -174,7 +174,43 @@ async function notify(text, opt){
    (some keys carry a person's name). The exact counts stay in gc_ls_state and in the signed-in inbox (?op=inbox). */
 function byStep(n){ n = Math.floor(+n); return !(n > 0) ? '0' : n <= 5 ? '1–5' : n <= 50 ? '6–50' : 'more than 50'; }
 const plainList = k => C.LIST_LABEL && Object.prototype.hasOwnProperty.call(C.LIST_LABEL, k) ? k : 'another list';
-const DIG = new Map(); let DCACHE = null;
+/* patch LISTCHECK: "copies" in the same answer: a list above 3.5 MB lies in pieces (_lib/kvpieces.js); a one-row copy next to them that is newer and shorter hides
+   records from every server reader. Per list from this fixed set (never another key: some keys carry a person's name): in pieces or not, is the one-row copy newer,
+   is it shorter, by how much as a step, how old both are as a step. Only reads. No list is fetched: the database is asked for time stamps and whether row N is there;
+   only a one-row copy stored as text and newer than the pieces is read whole (the database cannot count in it). null = could not be looked at.
+   Only until the one-row copies are gone for good (the servers' own writers fixed and this answer healthy): then this part comes out again. */
+const COPY_LISTS = ['projects', 'estimates', 'invs', 'invoices', 'schedule', 'cos', 'changeOrders', 'expenses', 'subs', 'vendors', 'customers', 'leads', 'scopes', 'projectPayments', 'invoicePayments', 'gc_photos', 'projectDocs', 'tasks', 'punch'];
+const usOf = t => require('./_lib/kvlist.js').micros(t);
+function ageStep(t, now){ const d = now - Date.parse(t); return isNaN(d) ? '' : d < DAY ? 'today' : d < 3 * DAY ? '1–3 days' : 'older'; }
+const COPY_MS = 4000;   /* all of it together; what is not known by then is null, and the rest of the digest answers */
+async function copies(now){
+  const end = Date.now() + exports._test.LIMITS.COPY_MS;
+  const get = async q => { const left = end - Date.now(); if (left <= 0) throw new Error('late'); const r = await D.fetch(sbUrl() + '/rest/v1/gc_kv?' + q, { headers: H(), signal: AbortSignal.timeout(left) }); if (!r || !r.ok) throw new Error('read ' + (r && r.status)); return arr(await r.json()); };
+  const keyIn = ks => 'key=in.(' + encodeURIComponent(ks.map(k => '"' + k + '"').join(',')) + ')', at = {}, mans = {}, out = [];
+  (await get('select=key,updated_at&' + keyIn(COPY_LISTS.concat(COPY_LISTS.map(k => k + '__manifest'))))).forEach(x => { at[s(x.key)] = s(x.updated_at); });
+  const mk = COPY_LISTS.filter(k => at[k + '__manifest'] !== undefined).map(k => k + '__manifest');
+  if (mk.length) (await get('select=key,value&' + keyIn(mk))).forEach(x => { mans[s(x.key)] = obj(x.value); });
+  /* is there a row number i in the one-row copy? (answered with the key only) */
+  /* a list stored as text answers to row 0, and to row 0 of that again, with itself (PostgreSQL); a record in a real list does not */
+  const there = async (k, i) => (await get('select=key&key=eq.' + k + '&' + encodeURIComponent('value->' + i) + '=not.is.null')).length > 0;
+  for (const k of COPY_LISTS) {
+    const m = mans[k + '__manifest'] || {}, one = at[k], inPieces = !!(m.chunked && +m.count > 0), line = { list: k, inPieces: inPieces, oneRowNewer: false, oneRowShorter: false, by: '0' };
+    if (one === undefined && !inPieces) continue;
+    out.push(line); if (!inPieces) continue;
+    line.pieces = ageStep(at[k + '__manifest'], now); if (one === undefined) { line.oneRow = 'none'; continue; }
+    line.oneRow = ageStep(one, now); line.oneRowNewer = usOf(one) > usOf(at[k + '__manifest']);
+    const total = Math.floor(+m.total); if (!(total > 0)) { line.oneRowShorter = null; line.by = null; continue; }
+    let less = null;
+    try {
+      const isText = await there(k, '0->0');
+      if (!isText && await there(k, 0)) less = await there(k, total - 1) ? 0 : total < 6 || await there(k, total - 6) ? 1 : total < 51 || await there(k, total - 51) ? 6 : 51;
+      else if (line.oneRowNewer) { const row = (await get('select=value&key=eq.' + k))[0]; let v = row && row.value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } if (Array.isArray(v)) less = Math.max(0, total - v.length); }
+    } catch (e) { less = null; }
+    line.oneRowShorter = less === null ? null : less > 0; line.by = less === null ? null : byStep(less);
+  }
+  return out;
+}
+const DIG = new Map(); let DCACHE = null, COPYC = null;
 async function digest(event, headers, now){
   const h = event.headers || {}, ip = s(h['x-nf-client-connection-ip'] || s(h['x-forwarded-for']).split(',')[0] || 'unknown').trim().slice(0, 64), k = hash('lsd|' + ip).slice(0, 16);
   const plain = Object.assign({}, headers, { 'X-Robots-Tag': 'noindex, nofollow, noarchive' });
@@ -186,7 +222,9 @@ async function digest(event, headers, now){
     const devices = (await kvList(PRE_DEV, new Date(now - 14 * DAY).toISOString())).map(x => x.value).filter(x => x && x.status && x.status.n > 0).map(x => {
       const c = C.cleanStatus(x.status) || {}, r = {}; Object.keys(obj(c.reasons)).forEach(w => { r[w] = { n: +c.reasons[w].n || 0, since: s(c.reasons[w].since) }; });
       return { d: hash('lsd|' + s(x.dk)).slice(0, 8), role: s(c.role), kind: s(c.kind), build: s(x.build), n: +c.n || 0, reasons: r, since: s(x.since), at: s(x.at) }; });
-    DCACHE = { at: now, body: { ok: true, at: new Date(now).toISOString(), devices, lists: arr(st.flags).slice(-20).map(f => ({ at: s(f.at), key: plainList(s(f.key)), less: byStep((+f.have || 0) - (+f.cloud || 0)), devices: byStep(f.devices) })), checkedAt: s(st.checkedAt) } };
+    if (!COPYC || now - COPYC.at >= 60e3) COPYC = { at: now, p: copies(now).catch(() => null) };   /* also when it failed, also when two ask at once: once a minute at most */
+    const cp = await COPYC.p;
+    DCACHE = { at: now, body: { ok: true, copies: cp, at: new Date(now).toISOString(), devices, lists: arr(st.flags).slice(-20).map(f => ({ at: s(f.at), key: plainList(s(f.key)), less: byStep((+f.have || 0) - (+f.cloud || 0)), devices: byStep(f.devices) })), checkedAt: s(st.checkedAt) } };
   }
   return J(Object.assign({}, plain, { 'Cache-Control': 'public, max-age=300' }), 200, DCACHE.body);
 }
@@ -350,4 +388,4 @@ exports.handler = async function(event){
     return J(headers, 400, { ok: false, error: 'Unknown request.' });
   } catch (e) { return J(headers, 500, { ok: false, error: 'Something went wrong: ' + clip(e && e.message, 100) }); }
 };
-exports._test = { D, MEM, notify, decide, devKey, originOk, kvRead, kvCas, kvList, kvPut, liftCloud, goneMarks, restoresOf, LIMITS: { MAX_BYTES, MAX_OFFER, DEV_DAY } };
+exports._test = { D, MEM, copies, COPY_LISTS, notify, decide, devKey, originOk, kvRead, kvCas, kvList, kvPut, liftCloud, goneMarks, restoresOf, LIMITS: { COPY_MS, MAX_BYTES, MAX_OFFER, DEV_DAY } };
