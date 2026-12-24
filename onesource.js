@@ -71,6 +71,7 @@ function rowsFor(j){ var p = projOf(j); if (!p || outsider()) return null; retur
 function flagsFor(j){ var p = projOf(j); if (!p || outsider() || noMoney()) return []; return cached('flags:' + s(p.id), function(){
   var mine = C.jobFlags(data(), p), have = {}; mine.forEach(function(f){ have[f.id] = 1; });
   arr(EXTRA.report && EXTRA.report.flags).forEach(function(f){ if (f.where && s(f.where.pid) === s(p.id) && !have[f.id]) { have[f.id] = 1; mine.push(f); } });   /* the server's flags for this job (e.g. payroll / bills it read) */
+  noProof(p).forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; mine.push(f); } });   /* patch NOPROOF */
   return mine; }); }
 
 /* patch MONEYFLOW: the notes name amounts — a superintendent, an APM or the marketing side never sees them on a job, and the company-wide list
@@ -125,6 +126,9 @@ function act(a){
     if (a.act === 'wsSent') return wasSentAsk(a);   /* patch WASSENT */
     if (a.act === 'wsSend') { if (typeof W._gcInvoiceSendMenu !== 'function') return toast('Reload the page and try again.'); closeAll(); return W._gcInvoiceSendMenu(a.id); }
     if (a.act === 'wsDraft') return confirmBox('Is invoice ' + a.no + ' a draft?', 'It stays a draft and leaves this list. The customer does not see it. Nothing is deleted.', function(){ itsDraft(a.id); });
+    if (a.act === 'npSend') { closeAll(); return W._gcInvSend.ask(a.id); }   /* patch NOPROOF: the Send window asks once more */
+    if (a.act === 'npHand') return confirmBox('Do they have invoice ' + a.no + '?', 'It stays marked sent, with your name and today’s date. No text or e-mail goes out now. They get the usual reminder before it is due.', function(){ W._gcInvSend.hand(a.id); S.acted.push({ op: 'hand', id: a.id }); CACHE = {}; later(repaint, 300); });
+    if (a.act === 'npDraft') return confirmBox('Put invoice ' + a.no + ' back to draft?', 'The customer does not see it in the portal any more. You can send it later. Nothing is deleted.', function(){ backToDraft(a.id); });
     if (a.act === 'payments') { if (!W.gcPaymentLedger) return toast('Reload the page and try again.'); closeAll(); return W.gcPaymentLedger.open(a.id); }   /* patch PAYJOIN */
     if (a.act === 'portalStageAuto') return confirmBox('Let the portal follow the job?', 'The customer’s progress tracker goes back to Auto: it follows the job’s status and % complete. No message is sent.', function(){ stageAuto(a.pid); });
   } catch (e) { warn(e); toast('Could not open that — ' + (e && e.message || e)); }
@@ -206,16 +210,44 @@ function wasSentAsk(a){
     if (bad) { ov.querySelector('[data-ws-say]').textContent = bad; return; } ov.remove(); itWasSent(a.id, sd, du); });
   D.body.appendChild(ov);
 }
+/* who pressed it: the signed-in person's name */
+function myNm(){
+  var nm = ''; try { nm = s((W._gcMeUser && W._gcMeUser() || {}).name); if (!nm) { var gu = localStorage.getItem('grayco_user') || ''; try { gu = s((JSON.parse(gu) || {}).name) || gu; } catch (e) {} nm = /[{"]/.test(gu) ? '' : gu; } } catch (e) {}
+  return s(me().name) || nm || 'CRM';
+}
 function wsSave(id, make, say){
   var setI = W._setInvoices; if (typeof setI !== 'function') return toast('Reload the page and try again.');
-  var nm = ''; try { nm = s((W._gcMeUser && W._gcMeUser() || {}).name); if (!nm) { var gu = localStorage.getItem('grayco_user') || ''; try { gu = s((JSON.parse(gu) || {}).name) || gu; } catch (e) {} nm = /[{"]/.test(gu) ? '' : gu; } } catch (e) {}
-  var now = new Date().toISOString(), who = (s(me().name) || nm || 'CRM') + ' (Data check)';
+  var now = new Date().toISOString(), who = myNm() + ' (Data check)';
   setI(function(l){ return (l || []).map(function(r){ return r && s(r.id) === s(id) && low(r.status) === 'draft' ? make(r, who, now) : r; }); });
   S.acted.push({ op: 'wassent', id: id, at: now }); CACHE = {}; toast(say); later(repaint, 300);
 }
 /* sentHow and shownAt: the CRM makes no card and no "invoice is ready" message for it */
 function itWasSent(id, sd, du){ wsSave(id, function(r, who, now){ var n = Object.assign({}, r, { status: 'sent', sentDate: sd, due: du, dueDate: du, dueTyped: true, sentHow: 'sent before', shownBy: who, shownAt: now, wasSent: { by: who, at: now }, updatedAt: now }); delete n.draftOk; delete n.draftBy; delete n.draftAt; return n; }, 'It is marked sent again. No message went out.'); }
 function itsDraft(id){ wsSave(id, function(r, who, now){ return Object.assign({}, r, { draftOk: { by: who, at: now }, updatedAt: now }); }, 'It stays a draft.'); }
+/* patch NOPROOF (12/24): customer invoices marked sent with nothing on them that says a person sent, approved or handed them over (/sentproof-core.js).
+   It only lists them: the office and admins see all, a PM those of his jobs; a person decides. Never "not sent": it may have gone by e-mail or on paper. */
+function noProof(p){
+  var P = W.GCSentProof, S9 = W._gcInvSend, a = null; if (!P || !P.known || !S9) return []; try { a = W._gcCustApprovals ? W._gcCustApprovals() : null; } catch (e) {}
+  if (!a || !a.loadedAt) return [];   /* the approvals are not loaded: nothing is said */
+  var cards = arr(a.all), wait = {}; cards.forEach(function(x){ if (/^(waiting|pending|held|sending)$/.test(low(x.status))) wait[s((x.meta || {}).invoiceId)] = 1; });
+  return arr(crm().invoices).filter(function(r){
+    if (!C.inv.isCustomer(r) || C.inv.isDead(r) || !/^(sent|overdue|partial|due|emailed|mailed)$/.test(low(r.status)) || r.noSend === true || r.dataEntry === true || P.known(r) || !(C.inv.balance(r) > 0) || r.coWait || r.autoSentAt || r.sendPress || wait[s(r.id)]) return false;   /* on its way out: not listed */
+    var pj = projOf(s(r.pid || r.projectId)); if (!pj || pj.deleted || (p && s(pj.id) !== s(p.id))) return false;
+    return !P.proof(r, cards) && S9.may(r);
+  }).sort(function(x, y){ return s(y.sentDate || y.date).localeCompare(s(x.sentDate || x.date)); }).map(function(r){ var no = C.inv.number(r), pj = projOf(s(r.pid || r.projectId)) || {}, id = s(r.id), pid = s(pj.id);
+    return { id: 'no_proof:' + id, key: 'no_proof:' + id, sev: 'med', area: 'ar', code: 'no_proof', what: 'Invoice ' + no + ' (' + usd(C.inv.amount(r)) + ') is marked sent' + (s(r.sentDate) ? ' on ' + s(r.sentDate).slice(0, 10) : '') + '. No record that it was sent. Until you say so, the customer gets no text about it.',
+      where: { kind: 'invoice', id: id, pid: pid, name: s(pj.name), po: s(pj.autoPO || pj.po) }, fix: { label: 'Send', act: 'npSend', id: id, pid: pid },
+      more: [{ label: 'I already gave it to them', act: 'npHand', id: id, pid: pid, no: no }, { label: 'Put back to draft', act: 'npDraft', id: id, pid: pid, no: no }] }; });
+}
+function backToDraft(id){
+  var setI = W._setInvoices; if (typeof setI !== 'function') return toast('Reload the page and try again.');
+  var now = new Date().toISOString(), who = myNm(), r0 = arr(crm().invoices).filter(function(x){ return s(x.id) === s(id); })[0];
+  if (!r0 || !W._gcInvSend || !W._gcInvSend.may(r0)) return toast('The office or the job’s PM can do this.');
+  setI(function(l){ return (l || []).map(function(r){ if (!r || s(r.id) !== s(id) || /^(draft|paid|void)$/.test(low(r.status))) return r;
+    var n = Object.assign({}, r, { status: 'draft' }), at = W.__GC_MANUAL_AT__; try { W.__GC_MANUAL_AT__ = Date.now(); if (W._gcNormalizeInvoice) W._gcNormalizeInvoice(n); } catch (e) { warn(e); } W.__GC_MANUAL_AT__ = at;   /* the page's own rule for "put back to draft": the sent date goes, a typed due date stays */
+    ['sentDate', 'sentOn', 'dateSent', 'sent'].forEach(function(k){ delete n[k]; }); return Object.assign(n, { status: 'draft', draftBy: who + ' (Data check)', draftAt: now, updatedAt: now }); }); });
+  S.acted.push({ op: 'draft', id: id, at: now }); CACHE = {}; toast('It is a draft again. The customer does not see it.'); later(repaint, 300);
+}
 function showCO(id){
   var setI = W._setInvoices, AH = W.GCAcctAns && W.GCAcctAns.hold; if (typeof setI !== 'function' || !AH || !AH.showCO) return toast('Reload the page and try again.');
   var now = new Date().toISOString(); setI(function(l){ return (l || []).map(function(r){ return r && s(r.id) === s(id) && low(r.status) === 'pending' ? AH.showCO(r, (s(me().name) || 'CRM') + ' (Data check)', now) : r; }); });
@@ -320,6 +352,7 @@ function allFlags(){ return cached('all', function(){ var r = C.checkAll(data(),
   arr(EXTRA.report && EXTRA.report.flags).forEach(function(f){ if (/^(ledger_off|ledger_like|card_off|co_hidden|portal_pay_unbooked|inv_no_job|overpaid|lines_sum)$/.test(f.code)) return;   /* patch MONEYFLOW: this page works these out itself — a fixed one must not stay until tomorrow's check */ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } });
   coStuck().forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } });   /* patch COSHOW */
   wasSent().forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } });   /* patch WASSENT */
+  noProof().forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } });   /* patch NOPROOF */
   try { arr(W._gcDupJob && W._gcDupJob.undoFlags()).forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } }); } catch (e) {}   /* patch DUPJOB5: merges of the last 7 days → ↩ Undo */
   try { arr(W._gcLeftCheck && W._gcLeftCheck.flags()).forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } }); } catch (e) {}   /* patch LEFTPERSON: left, sign-in still on */
   return r; }); }
