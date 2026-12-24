@@ -10,8 +10,8 @@
    REFERRALS the people a member sends us (website / portal form, their link, "Referred by" on a CRM lead) → each one a
              GrayCo lead in Leads → 📥 Lead Inbox, "Referred by <member>"; the admins are told.
    CREDIT    when a referred job takes its first payment (Admin setting: or has a signed contract) the CRM PROPOSES
-             $100–$500 of GrayCo credit for the member on the approvals list (owner rule: nothing to a customer without
-             approval; suggested by the job's contract: under $10k $100, $10k–$25k $250, over $25k $500; the admin can
+             $100–$1,000 of GrayCo credit for the member on the approvals list (owner rule: nothing to a customer without
+             approval; suggested by the job's contract: under $10k $100, $10k–$25k $250, $25k–$50k $400, over $50k $1,000; the admin can
              change it). Approved → added to the member's ONE balance (a ledger: every credit, every use, every gift code).
              Credits STACK and NEVER EXPIRE. An admin can also add credit by hand (same approval).
    USE       staff apply all or part of a member's balance to an invoice or an estimate (the job's next invoice): the
@@ -31,16 +31,17 @@ const crypto = require('crypto');
 
 const K = { members: 'gc_ref_members', referrals: 'gc_ref_referrals', ledger: 'gc_ref_ledger', cards: 'gc_ref_cards', settings: 'gc_ref_settings', rl: 'gc_ref_rl' };
 const ALPHA = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';   /* 32 letters, no 0/O/1/I: 12 of them = 60 bits */
-const MIN = 100, MAX = 500, GIFT_MIN = 10;
+const MIN = 100, MAX = 1000, GIFT_MIN = 10;   /* patch REFTIERS (owner 12/24): "250 from 10-25k and 400 25-50k", "1000 credit ... over 50k job" */
 const RL = { ip: 8, all: 150 };   /* wrong codes per hour: per address, and for everybody together */
 const OFFICE = '901-585-0944';
 const AD_COPY = [
-  { id: 'kitchen', label: 'Social post — new kitchen', autopilot: true, text: 'Need a new kitchen and don’t have the money? 🍳 Join the GrayCo Referral Program — every friend you refer earns you $100–$500 in GrayCo credit. Stack your credits and put them toward your kitchen, bathroom, floors, roof, maintenance or remodel. Credits never expire. Join free at grayco-cs.com/#referrals' },
-  { id: 'stack', label: 'Social post — stack your credits', autopilot: true, text: 'Your friends need a contractor. You need a new bathroom. 🛁 Refer them to GrayCo and earn $100–$500 in GrayCo credit for every one who hires us. Credits stack, never expire, and work on any GrayCo project — or turn them into a gift code for family. Join free: grayco-cs.com/#referrals' },
-  { id: 'short', label: 'Short ad (Google / Facebook)', autopilot: false, text: 'Refer a friend, earn $100–$500 in GrayCo credit. Credits stack and never expire — use them on your roof, kitchen, bath or remodel. Join free.' },
-  { id: 'flyer', label: 'Flyer / door hanger blurb', autopilot: false, text: 'GRAYCO REFERRAL PROGRAM — Know someone who needs a roof, remodel or repair? Send them to GrayCo. When they hire us, you earn $100–$500 in GrayCo credit. Your credits add up and never expire: put them toward a new kitchen, bathroom, floors, roof or maintenance — or gift them to family as a one-time code. Join free at grayco-cs.com or ask your Project Manager. GrayCo Construction Services · 901-585-0944' }
+  { id: 'kitchen', label: 'Social post — new kitchen', autopilot: true, text: 'Need a new kitchen and don’t have the money? 🍳 Join the GrayCo Referral Program — every friend you refer earns you $100–$1,000 in GrayCo credit. Stack your credits and put them toward your kitchen, bathroom, floors, roof, maintenance or remodel. Credits never expire. Join free at grayco-cs.com/#referrals' },
+  { id: 'stack', label: 'Social post — stack your credits', autopilot: true, text: 'Your friends need a contractor. You need a new bathroom. 🛁 Refer them to GrayCo and earn $100–$1,000 in GrayCo credit for every one who hires us. Credits stack, never expire, and work on any GrayCo project — or turn them into a gift code for family. Join free: grayco-cs.com/#referrals' },
+  { id: 'short', label: 'Short ad (Google / Facebook)', autopilot: false, text: 'Refer a friend, earn $100–$1,000 in GrayCo credit. Credits stack and never expire — use them on your roof, kitchen, bath or remodel. Join free.' },
+  { id: 'flyer', label: 'Flyer / door hanger blurb', autopilot: false, text: 'GRAYCO REFERRAL PROGRAM — Know someone who needs a roof, remodel or repair? Send them to GrayCo. When they hire us, you earn $100–$1,000 in GrayCo credit. Your credits add up and never expire: put them toward a new kitchen, bathroom, floors, roof or maintenance — or gift them to family as a one-time code. Join free at grayco-cs.com or ask your Project Manager. GrayCo Construction Services · 901-585-0944' }
 ];
-const DEFAULTS = { tiers: [{ upTo: 10000, amount: 100 }, { upTo: 25000, amount: 250 }, { upTo: 0, amount: 500 }], trigger: 'first_payment', siteUrl: 'https://grayco-cs.com', adCopy: AD_COPY };
+const OLD_TIERS = '10000:100,25000:250,0:500';   /* the amounts before 12/24: a saved copy of exactly these follows the new ones; amounts an admin changed stay */
+const DEFAULTS = { tiers: [{ upTo: 10000, amount: 100 }, { upTo: 25000, amount: 250 }, { upTo: 50000, amount: 400 }, { upTo: 0, amount: 1000 }], trigger: 'first_payment', siteUrl: 'https://grayco-cs.com', adCopy: AD_COPY };
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -90,11 +91,11 @@ function clamp(a){ a = Math.round(num(a)); return Math.max(MIN, Math.min(MAX, a 
 function cleanSettings(v){
   v = v && typeof v === 'object' ? v : {};
   let tiers = arr(v.tiers).map(function(t){ return { upTo: Math.max(0, Math.round(num(t.upTo))), amount: clamp(t.amount) }; }).slice(0, 6);
-  if (!tiers.length) tiers = DEFAULTS.tiers.map(function(t){ return Object.assign({}, t); });
+  if (!tiers.length || tiers.map(function(t){ return t.upTo + ':' + t.amount; }).join(',') === OLD_TIERS) tiers = DEFAULTS.tiers.map(function(t){ return Object.assign({}, t); });
   tiers.sort(function(a, b){ return (a.upTo || Infinity) - (b.upTo || Infinity); });
   const trigger = /^(first_payment|signed|manual)$/.test(s(v.trigger)) ? s(v.trigger) : DEFAULTS.trigger;
   const site = /^https:\/\/[a-z0-9.-]+(\/[^\s"<>]*)?$/i.test(s(v.siteUrl)) ? s(v.siteUrl).replace(/\/$/, '') : DEFAULTS.siteUrl;
-  const saved = arr(v.adCopy);
+  const saved = arr(v.adCopy).map(function(x){ return x && x.text ? Object.assign({}, x, { text: s(x.text).replace(/\$100\s?–\s?\$500/g, '$100–$1,000') }) : x || {}; });   /* patch REFTIERS: a saved ad names the new amounts */
   const adCopy = AD_COPY.map(function(d){ const x = saved.find(function(y){ return y.id === d.id; }) || {}; return { id: d.id, label: d.label, text: clip(s(x.text) || d.text, 1200), autopilot: x.autopilot == null ? d.autopilot : x.autopilot === true, edited: !!s(x.text) && s(x.text) !== d.text }; });
   return { tiers, trigger, siteUrl: site, adCopy, updatedBy: s(v.updatedBy), updatedAt: s(v.updatedAt) };
 }
@@ -108,7 +109,8 @@ async function saveSettings(v, by){
 /* the suggested credit for a referred job's contract value */
 function suggest(contract, st){
   st = st || cleanSettings(null); const c = num(contract);
-  for (const t of st.tiers) if (!t.upTo || c < t.upTo) return t.amount;
+  const last = st.tiers.length - 2;   /* owner 12/24: "from 10-25k", "25-50k", "over 50k": $10,000 is already the second step, exactly $50,000 is not over $50,000 yet */
+  for (let i = 0; i < st.tiers.length; i++) { const t = st.tiers[i]; if (!t.upTo || c < t.upTo || (i === last && c === t.upTo)) return t.amount; }
   return st.tiers[st.tiers.length - 1].amount;
 }
 function memberLink(m, st){ return (st ? st.siteUrl : DEFAULTS.siteUrl) + '/?ref=' + encodeURIComponent(m.code) + '#referrals'; }
@@ -128,15 +130,19 @@ function sameMember(m, o){
   const e = low(o.email), p = phone10(o.phone);
   return !!((e && low(m.email) === e) || (p.length === 10 && phone10(m.phone) === p));
 }
+/* whose credit is it (portal, website): a membership with an e-mail only by that e-mail; the phone counts only when it has none. Anybody can type a phone on the public form (security 12/24) */
+function sureMember(m, o){ const e = low(o.email), p = phone10(o.phone); return m.email ? !!e && low(m.email) === e : p.length === 10 && phone10(m.phone) === p; }
 /* o: { name, email, phone, how, source, pid, by } → { member, created } */
 async function upsertMember(o){
   o = o || {};
   const name = clip(o.name, 80), email = isEmail(o.email) ? low(o.email) : '', phone = phone10(o.phone).length === 10 ? tidyPhone(o.phone) : '';
   if (!name) throw plain('Please add your name.');
   if (!email && !phone) throw plain('Please add an e-mail address or a phone number.');
+  const open = o.source === 'website', same = open || o.source === 'portal' ? sureMember : sameMember;
   let out = null, created = false;
   await L().kvCas(K.members, function(v){
-    const list = arr(v), m = list.find(function(x){ return sameMember(x, { email, phone }); });
+    const list = arr(v), m = list.find(function(x){ return same(x, { email, phone }); });
+    if (m && open) { out = m; created = false; return undefined; }   /* the public form never changes a membership */
     if (m) {
       let ch = false;
       if (!m.email && email) { m.email = email; ch = true; }
@@ -455,6 +461,7 @@ async function join(o){
   const st = await settings();
   const j = await upsertMember(o);
   const m = j.member, out = { member: pubMember(m, st), created: j.created };
+  if (!j.created && o.source === 'website') Object.assign(out.member, { name: clip(o.name, 80), email: low(o.email), phone: s(o.phone), how: '', pid: '' });   /* never the member's own name or job to whoever typed their e-mail */
   const rf = o.referred || {};
   if (s(rf.name) && (isEmail(rf.email) || phone10(rf.phone).length === 10)) {
     out.referral = await refer(m, rf, { via: o.source || 'website', by: o.by, how: o.source === 'portal' ? 'from the customer portal (referral program)' : 'from the referral program on the website' });
@@ -551,7 +558,7 @@ async function sweep(opt){
 
 /* ── the customer portal (portal.js action "referral"; the job comes from the link / session) ── */
 function custOf(p){ return { name: s(p.client || p.customer || p.clientName), email: low(p.clientEmail || p.customerEmail || p.email), phone: s(p.clientPhone || p.customerPhone || p.phone) }; }
-async function memberForJob(p){ const cu = custOf(p); return (await members()).find(function(x){ return (x.pid && x.pid === s(p.id)) || sameMember(x, cu); }) || null; }
+async function memberForJob(p){ const cu = custOf(p); return (await members()).find(function(x){ return (x.pid && x.pid === s(p.id)) || sureMember(x, cu); }) || null; }
 function historyLine(e){
   const a = money(Math.abs(num(e.amount)));
   if (e.type === 'earn') return { at: e.at, amount: num(e.amount), text: e.referredName ? 'Earned ' + a + ' — you referred ' + shortName(e.referredName) : 'Earned ' + a + (s(e.note) && !/^Added by hand$/.test(e.note) ? ' — ' + clip(e.note, 80) : '') };
@@ -562,7 +569,7 @@ function historyLine(e){
 }
 async function portalState(p){
   const st = await settings(), cu = custOf(p), m = await memberForJob(p);
-  const out = { ok: true, program: { min: MIN, max: MAX, giftMin: GIFT_MIN, text: 'Every friend you refer earns you $100–$500 in GrayCo credit. Credits stack and never expire — put them toward your kitchen, bathroom, floors, roof, maintenance or remodel, or turn them into a gift code for family.' },
+  const out = { ok: true, program: { min: MIN, max: MAX, giftMin: GIFT_MIN, text: 'Every friend you refer earns you $100–$1,000 in GrayCo credit. Credits stack and never expire — put them toward your kitchen, bathroom, floors, roof, maintenance or remodel, or turn them into a gift code for family.' },
     member: null, balance: 0, history: [], referrals: [], codes: [], you: { name: cu.name, email: cu.email, phone: cu.phone } };
   if (!m) return out;
   const led = await ledger();
@@ -581,7 +588,8 @@ async function portal(data, p, body, ctx){
     if (op === 'state') return { code: 200, body: await portalState(p) };
     if (op === 'join' || op === 'refer') {
       const cu = custOf(p);
-      const j = await upsertMember({ name: s(body.name) || cu.name, email: s(body.email) || cu.email, phone: s(body.phone) || cu.phone, how: s(body.how) || 'GrayCo customer', source: 'portal', pid: s(p.id), by: 'customer portal' });
+      /* only what is on the job, never what is typed: a typed e-mail opened somebody else's membership (security 12/24) */
+      const j = await upsertMember({ name: s(body.name) || cu.name, email: cu.email, phone: cu.phone, how: s(body.how) || 'GrayCo customer', source: 'portal', pid: s(p.id), by: 'customer portal' });
       if (op === 'refer') await refer(j.member, body.referred || {}, { via: 'portal', by: 'customer portal', how: 'from the customer portal (referral program)' });
       else if (j.created) { try { await mailAdmins('🤝 New referral program member: ' + j.member.name, [j.member.name + ' joined the referral program from their customer portal (job ' + s(p.name) + ').', 'Member code ' + j.member.code + '.']); } catch (e) {} }
       return { code: 200, body: Object.assign(await portalState(p), { done: op === 'refer' ? 'Thank you! We will reach out to them — and you earn GrayCo credit when they hire us.' : 'You are in the GrayCo referral program.' }) };

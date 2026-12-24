@@ -63,7 +63,7 @@ const MONEY = ['48,765', '12,345', '2,222', '33,333', '4,321', '43,210', '50,987
   ok('U3 the job\'s PM is not refused by the rule', out.pm2.gcp !== 403 && out.pm2.cfg !== 403, out.pm2);
   const src = f => fs.readFileSync(path.join(FN, f), 'utf8');
   ok('U4 portal.js customer-portal staff actions refuse an APM / super (sub sharing stays); portal-access s-thread strips the customer thread for them; s-send unchanged',
-    /if \(action !== 'subshare'\) \{[^\n]*nomoney\.js'\)\.noMoney\(who, nmD\)\) return reply\(403/.test(src('portal.js')) && /s\(body\.party\) === 'c' && require\('\.\/_lib\/nomoney\.js'\)\.noMoney\(who, data\)\) return require\('\.\/_lib\/nomoney\.js'\)\.thread/.test(src('portal-access.js')));
+    /if \(action !== 'subshare'\) \{[^\n]*nomoney\.js'\)\.noMoney\(who, nmD\)\) return reply\(403/.test(src('portal.js')) && /if \(s\(body\.party\) === 'c'\) \{[^\n]*\n[^\n]*\n\s*return require\('\.\/_lib\/nomoney\.js'\)\.noMoney\(who, data\) \? require\('\.\/_lib\/nomoney\.js'\)\.thread/.test(src('portal-access.js')));
 
   const HTML = fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8');
   const blk = (HTML.match(/<script id="gc-patch-pmpostall">[\s\S]*?<\/script>/) || [''])[0];
@@ -100,7 +100,7 @@ const OPEN = [];
 async function boot(k, mobile){
   const c = await H.computer(k, { build: BUILD, mobile: !!mobile, init: [() => { try { ['_helpShown', 'gc_help_welcomed', 'gc_tour_done'].forEach(x => localStorage.setItem(x, '1')); } catch (e) {} }] }); OPEN.push(c);
   await H.signIn(c, P[k] + D, 9000);
-  await H.waitFor(c, () => !!(window._setView && window._crm && (window._crm.projects || []).length >= 1 && (window._crm.users || []).length >= 5 && window._gcRP && window._gcRP.role() && window._gcProjViewer && (window._gcProjViewer() || {}).name), null, 90000);
+  await H.waitFor(c, () => !!(window._setView && window._gcPostOther && window._crm && (window._crm.projects || []).length >= 1 && (window._crm.users || []).length >= 5 && window._gcRP && window._gcRP.role() && window._gcProjViewer && (window._gcProjViewer() || {}).name), null, 90000);
   await H.sleep(3000);
   return c;
 }
@@ -183,7 +183,7 @@ try {
   for (const k of ['super', 'apm', 'pm']) {
     const c = await H.computer(k + '-phone', { build: BUILD, mobile: true, deviceScaleFactor: 2, init: [() => { try { ['_helpShown', 'gc_help_welcomed', 'gc_tour_done'].forEach(x => localStorage.setItem(x, '1')); } catch (e) {} }] }); OPEN.push(c);
     await H.signIn(c, P[k] + D, 9000);
-    await H.waitFor(c, () => !!(window._crm && (window._crm.projects || []).length >= 1 && typeof window._gcJobDashboard === 'function'), null, 90000); await H.sleep(3000);
+    await H.waitFor(c, () => !!(window._crm && (window._crm.projects || []).length >= 1 && typeof window._gcJobDashboard === 'function' && window._gcPostOther), null, 90000); await H.sleep(3000);
     await c.ev(kk => { try { if (kk === 'pm') window._gcPostOther.pick('P1'); else window._gcJobDashboard('P1'); } catch (e) {} }, k); await H.sleep(2500);
     const pm = await bodyMoney(c);
     if (k !== 'pm') ok('P-' + k + ' the phone job screen: no customer money (contract, invoices, COs)', pm.length === 0, pm);

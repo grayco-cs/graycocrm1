@@ -964,7 +964,7 @@ function infoCard(){
   return card('Your info', [
     h('dl', { class: 'info' }, [h('dt', { text: 'Name' }), h('dd', { text: c.name || '—' }), h('dt', { text: 'Address' }), h('dd', { text: c.address || '—' }),
       h('dt', { text: 'Phone' }), h('dd', { text: c.phone || '—' }), h('dt', { text: 'Email' }), h('dd', { text: c.email || '—' })]),
-    h('div', { class: 'muted' }, ['Something wrong? ', h('a', { href: 'tel:9015850944', text: 'Call us to change it' }), ' — ' + OFFICE + '.']), reachBlock()]);
+    h('div', { class: 'muted' }, ['Something wrong? ', h('a', { href: 'tel:9015850944', text: 'Call us to change it' }), ' — ' + OFFICE + '.']), reachBlock()], 'gcInfo');   /* patch REFPROFILE: the GrayCo credit goes in here when there is any */
 }
 /* ── patch PORTAL3D (owner 12/23): the 3D DESIGN — "3d designs should be in portal if there is one made. If there isn't one don't show the button".
    One button per design: an attached page the customer turns (it runs in a closed box: /design3d-view.js), a PDF, a picture, or the plan
@@ -2746,7 +2746,7 @@ window._gcPortalWt = { reload: load, data: function(){ return D; } };
 <script src="/portal-pwa.js" defer></script>   <!-- patch PORTALAPP: "Make GrayCo Portal an app?", the numbers, notifications -->
 <script id="gc-portal-ref">
 /* patch REF — the "🎁 Referral program" card at the bottom of Home (not front and center).
-   Every friend the customer refers earns them $100–$500 in GrayCo credit; credits STACK on one balance and NEVER EXPIRE.
+   Every friend the customer refers earns them $100–$1,000 in GrayCo credit; credits STACK on one balance and NEVER EXPIRE.
    Join with one tap (name / e-mail / phone from the job), share your link, refer a friend (→ a GrayCo lead "Referred by
    you"), see your balance and its history, turn some or all of it into a one-time gift code for family (shown once and
    e-mailed to you), ask the office to put credit on this job, and use a GrayCo gift code someone gave you (once).
@@ -2785,7 +2785,7 @@ function api(body){
 }
 function load(){ return api({ op: 'state' }).then(function(r){ if (r.data && r.data.ok) { D = r.data; paint(); } }); }
 function act(body, after){
-  if (busy) return; busy = true; msg = { text: '', bad: false }; paint();
+  if (busy) return; busy = true; inInfo = body.op === 'use' || body.op === 'gift'; msg = { text: '', bad: false }; paint();
   api(body).then(function(r){
     busy = false;
     if (r.data && r.data.ok) { if (r.data.program) D = r.data; msg = { text: r.data.done || r.data.message || 'Done.', bad: false }; if (after) after(r.data); }
@@ -2806,17 +2806,11 @@ function paint(){
   var mem = D.member;
   var c = h('section', { class: 'card', id: 'gcRefCard', 'data-gc-referral-program': '1' }, [
     h('div', { class: 'row' }, [h('h2', { text: '🎁 Referral program' }), mem ? h('span', { class: 'pill ok', text: 'You are a member' }) : null]),
-    h('div', { class: 'muted', text: 'Need a new kitchen or bathroom? Every friend you refer earns you $100–$500 in GrayCo credit when they hire us. Credits stack and never expire — put them toward your kitchen, bathroom, floors, roof, maintenance or remodel, or turn them into a gift code for family.' })]);
+    h('div', { class: 'muted', text: 'Need a new kitchen or bathroom? Every friend you refer earns you $100–$1,000 in GrayCo credit when they hire us. Credits stack and never expire — put them toward your kitchen, bathroom, floors, roof, maintenance or remodel, or turn them into a gift code for family.' })]);
   if (!mem) {
     c.appendChild(h('button', { type: 'button', class: 'btn gold', disabled: busy || undefined, text: busy ? 'One moment…' : 'Join the referral program', on: { click: function(){ act({ op: 'join' }); } } }));
   } else {
     c.appendChild(h('div', { class: 'row', style: 'align-items:baseline' }, [h('span', { class: 'muted', text: 'Your GrayCo credit' }), h('b', { id: 'gcRefBal', style: 'font-size:26px;color:#1D5E2C', text: usd(D.balance) })]));
-    if (fresh) {
-      var fb = h('button', { type: 'button', class: 'btn', text: 'Copy the code' }); fb.addEventListener('click', function(){ copy(fresh.code, fb, 'Copy the code'); });
-      c.appendChild(h('div', { style: 'border:2px dashed #D4A017;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;text-align:center' }, [
-        h('span', { class: 'muted', text: 'Your ' + usd(fresh.amount) + ' gift code — one-time use, no expiration, good for anyone. Write it down or forward the e-mail; it is not shown here again.' }),
-        h('b', { class: 'sel', style: 'font:700 20px Consolas,Menlo,monospace;letter-spacing:2px', text: fresh.code }), h('div', { class: 'btns' }, [fb, h('button', { type: 'button', class: 'btn', text: 'Done — I saved it', on: { click: function(){ fresh = null; paint(); } } })])]));
-    }
     c.appendChild(h('div', { class: 'grow' }, [h('span', { class: 'muted', text: 'Your referral link — anyone who contacts us through it counts as your referral:' }), h('span', { class: 'sel', style: 'font-weight:600', text: mem.link })]));
     var cb = h('button', { type: 'button', class: 'btn', text: 'Copy my link' }); cb.addEventListener('click', function(){ copy(mem.link, cb, 'Copy my link'); });
     var other = document.getElementById('gcrefer');   /* patch AUTO5's "Refer a friend" card: its referrals count here too */
@@ -2824,13 +2818,7 @@ function paint(){
       : h('div', { class: 'btns' }, [cb, h('button', { type: 'button', class: 'btn gold', text: open === 'refer' ? 'Close' : 'Refer a friend', on: { click: toggle('refer') } })]));
     if (open === 'refer') c.appendChild(h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, [inp('name', 'Their name'), inp('phone', 'Their phone', 'tel'), inp('email', 'Their e-mail (optional)', 'email'), inp('note', 'What do they need? (optional)'),
       h('button', { type: 'button', class: 'btn navy', disabled: busy || undefined, text: busy ? 'Sending…' : 'Send to GrayCo', on: { click: function(){ act({ op: 'refer', referred: { name: keep.name, phone: keep.phone, email: keep.email, note: keep.note } }, function(){ keep.name = keep.phone = keep.email = keep.note = ''; open = ''; }); } } })]));
-    if (D.balance > 0) {
-      c.appendChild(h('div', { class: 'btns' }, [h('button', { type: 'button', class: 'btn', text: open === 'use' ? 'Close' : 'Use credit on this job', on: { click: toggle('use') } }), h('button', { type: 'button', class: 'btn', text: open === 'gift' ? 'Close' : 'Make a gift code', on: { click: toggle('gift') } })]));
-      if (open === 'use') c.appendChild(h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, [h('div', { class: 'muted', text: 'How much of your ' + usd(D.balance) + ' should go toward this job? The GrayCo office puts it on your invoice.' }), inp('use', 'Amount (blank = all of it)', 'number'),
-        h('button', { type: 'button', class: 'btn navy', disabled: busy || undefined, text: busy ? 'Sending…' : 'Ask to use my credit', on: { click: function(){ act({ op: 'use', amount: keep.use }, function(){ keep.use = ''; open = ''; }); } } })]));
-      if (open === 'gift') c.appendChild(h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, [h('div', { class: 'muted', text: 'Turn some or all of your ' + usd(D.balance) + ' into a one-time code for family or friends (at least ' + usd(D.program.giftMin || 10) + '). The rest stays in your account.' }), inp('gift', 'Gift code amount', 'number'),
-        h('button', { type: 'button', class: 'btn navy', disabled: busy || undefined, text: busy ? 'Making it…' : 'Make my gift code', on: { click: function(){ if (!nonce) nonce = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); act({ op: 'gift', amount: keep.gift, nonce: nonce }, function(d){ fresh = d.gift || null; keep.gift = ''; open = ''; nonce = ''; }); } } })]));
-    }
+    if (D.balance > 0 || fresh) c.appendChild(h('button', { type: 'button', class: 'btn', id: 'gcRefToInfo', text: 'Use your credit in “Your info”', on: { click: function(){ var b = document.getElementById('gcInfoCredit'); if (b) { try { b.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {} } } } }));
     var hs = D.history || [];
     if (hs.length) {
       c.appendChild(h('h3', { text: 'Your credit history' }));
@@ -2852,13 +2840,45 @@ function paint(){
   if (open === 'code') c.appendChild(h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, [inp('code', 'GC-XXXX-XXXX-XXXX'),
     h('div', { class: 'muted', text: 'One-time use: the full value goes toward this job and the code stops working.' }),
     h('button', { type: 'button', class: 'btn navy', disabled: busy || undefined, text: busy ? 'Checking…' : 'Use gift code', on: { click: function(){ act({ op: 'redeem', code: keep.code }, function(){ keep.code = ''; open = ''; }); } } })]));
-  if (msg.text) c.appendChild(h('div', { role: 'status', style: 'font-size:14px;font-weight:600;color:' + (msg.bad ? '#8a1c1c' : '#1D5E2C'), text: msg.text }));
+  if (msg.text && !inInfo) c.appendChild(say());
   if (card && card.parentNode) card.parentNode.replaceChild(c, card);
-  card = c; place();
+  card = c; paintCredit(); place();
+}
+function say(){ return h('div', { role: 'status', style: 'font-size:14px;font-weight:600;color:' + (msg.bad ? '#8a1c1c' : '#1D5E2C'), text: msg.text }); }
+/* patch REFPROFILE (owner 12/24: "use your referral credits in your profile if you have any in the portal"): the credit and what the customer
+   can do with it sit in "Your info" — only when there is any (a gift code just made stays there until it is saved) */
+var credit = null, inInfo = false;
+function paintCredit(){
+  var c = null;
+  if (D && D.member && (D.balance > 0 || fresh)) {
+    c = h('div', { id: 'gcInfoCredit', style: 'display:flex;flex-direction:column;gap:10px;border-top:1px solid #E2DCCD;margin-top:12px;padding-top:12px' }, [
+      h('div', { class: 'row', style: 'align-items:baseline' }, [h('b', { text: '🎁 Your GrayCo credit' }), h('b', { id: 'gcInfoBal', style: 'font-size:24px;color:#1D5E2C', text: usd(D.balance) })])]);
+    if (fresh) {
+      var fb = h('button', { type: 'button', class: 'btn', text: 'Copy the code' }); fb.addEventListener('click', function(){ copy(fresh.code, fb, 'Copy the code'); });
+      c.appendChild(h('div', { style: 'border:2px dashed #D4A017;border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;text-align:center' }, [
+        h('span', { class: 'muted', text: 'Your ' + usd(fresh.amount) + ' gift code — one-time use, no expiration, good for anyone. Write it down or forward the e-mail; it is not shown here again.' }),
+        h('b', { class: 'sel', style: 'font:700 20px Consolas,Menlo,monospace;letter-spacing:2px', text: fresh.code }), h('div', { class: 'btns' }, [fb, h('button', { type: 'button', class: 'btn', text: 'Done — I saved it', on: { click: function(){ fresh = null; paint(); } } })])]));
+    }
+    if (D.balance > 0) {
+      c.appendChild(h('div', { class: 'btns' }, [h('button', { type: 'button', class: 'btn', text: open === 'use' ? 'Close' : 'Use credit on this job', on: { click: toggle('use') } }), h('button', { type: 'button', class: 'btn', text: open === 'gift' ? 'Close' : 'Make a gift code', on: { click: toggle('gift') } })]));
+      if (open === 'use') c.appendChild(h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, [h('div', { class: 'muted', text: 'How much of your ' + usd(D.balance) + ' should go toward this job? The GrayCo office puts it on your invoice.' }), inp('use', 'Amount (blank = all of it)', 'number'),
+        h('button', { type: 'button', class: 'btn navy', disabled: busy || undefined, text: busy ? 'Sending…' : 'Ask to use my credit', on: { click: function(){ act({ op: 'use', amount: keep.use }, function(){ keep.use = ''; open = ''; }); } } })]));
+      if (open === 'gift') c.appendChild(h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, [h('div', { class: 'muted', text: 'Turn some or all of your ' + usd(D.balance) + ' into a one-time code for family or friends (at least ' + usd(D.program.giftMin || 10) + '). The rest stays in your account.' }), inp('gift', 'Gift code amount', 'number'),
+        h('button', { type: 'button', class: 'btn navy', disabled: busy || undefined, text: busy ? 'Making it…' : 'Make my gift code', on: { click: function(){ if (!nonce) nonce = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); act({ op: 'gift', amount: keep.gift, nonce: nonce }, function(d){ fresh = d.gift || null; keep.gift = ''; open = ''; nonce = ''; }); } } })]));
+    }
+    if (msg.text && inInfo) c.appendChild(say());
+  }
+  if (credit && credit.parentNode) { if (c) credit.parentNode.replaceChild(c, credit); else credit.parentNode.removeChild(credit); }
+  credit = c; placeCredit();
+}
+function placeCredit(){
+  var box = document.getElementById('gcInfo'); if (!credit || !box || credit.parentNode === box) return;
+  box.insertBefore(credit, box.querySelector('#gcReach'));
 }
 function homeShown(){ var t = document.getElementById('tabs'); if (!t || t.hidden) return false; var b = document.querySelector('nav.tabs button[data-tab="home"]'); return !b || b.getAttribute('aria-selected') === 'true'; }
 function place(){
   var main = document.getElementById('main'); if (!main) return;
+  placeCredit();
   if (!card || !homeShown()) { if (card && card.parentNode) card.parentNode.removeChild(card); return; }
   var host = main.querySelector('.col-r') || main;
   /* next to the "🎁 Refer a friend" card (patch AUTO5) when there is one, else at the bottom of Home */
@@ -2868,7 +2888,7 @@ function place(){
 }
 function start(){
   if (window.GCPartner) return;   /* the sub portal has no referral program */
-  if (started && sess() && pid() !== lastPid) { lastPid = pid(); D = null; fresh = null; if (card && card.parentNode) card.parentNode.removeChild(card); card = null; if (pid()) load(); return; }   /* back on the job list: no job, nothing to ask */
+  if (started && sess() && pid() !== lastPid) { lastPid = pid(); D = null; fresh = null; paintCredit(); if (card && card.parentNode) card.parentNode.removeChild(card); card = null; if (pid()) load(); return; }   /* back on the job list: no job, nothing to ask */
   if (started || !(token || sess())) return; var t = document.getElementById('tabs'); if (!t || t.hidden) return;
   started = true; lastPid = pid(); load();
 }

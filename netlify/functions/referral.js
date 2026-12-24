@@ -4,7 +4,7 @@
    (type "referral"); the customer portal through portal.js (action "referral").
 
    SCHEDULED (netlify.toml, every hour at :37): referrals → the referred person's job → its first payment (or a signed
-   contract, Admin setting) → $100–$500 of credit PROPOSED on the approvals list for the member (suggested by the job's
+   contract, Admin setting) → $100–$1,000 of credit PROPOSED on the approvals list for the member (suggested by the job's
    contract). Never adds or sends anything by itself: an admin approves (owner rule). Credits stack and never expire.
 
    STAFF (CRM sign-in, gc_staff):
@@ -21,7 +21,7 @@
    ADMINS:
      POST ?act=credit { memberId, amount, note, referralId } credit by hand (still approved on the list)
      POST ?act=gift   { memberId, amount, note }            a gift code from a member's balance (approved on the list)
-     POST ?act=amount { approvalId, amount }                change a waiting credit ($100–$500) / gift code's amount
+     POST ?act=amount { approvalId, amount }                change a waiting credit ($100–$1,000) / gift code's amount
      POST ?act=void   { id, reason }                        cancel an unused gift code (its amount goes back to the balance)
      GET/POST ?settings=1                                   tiers, trigger, website address, the ad copy
      POST ?act=sweep                                        run the hourly check now

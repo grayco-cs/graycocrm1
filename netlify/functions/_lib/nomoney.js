@@ -54,26 +54,38 @@ function seesPrices(who, data){
 /* PM / APM: every job takes their posts */
 function postAll(r){ r = s(r); if (!r || adminish(r)) return false; return isApm(r) || (/project\s*manager|(^|[^a-z])pm([^a-z]|$)/i.test(r) && !isSuper(r)); }
 
-const MONEY_G = /-?[$€£]\s?-?[\d,]+(?:\.\d+)?\s?(?:[kKmM]\b)?/g;
+/* ══ the shared rule (patch UPDNOMONEY): the CRM page uses these lines word for word (tools/jobupdates.js, put there by tools/patch_UPDNOMONEY.py).
+   No look-behind in a pattern: an iPhone before iOS 16.4 cannot read one, and the whole page part would be missing. ══ */
+/* the positions the CRM itself offers whose work is with prices. Any other title, also one typed in by hand, counts as one that sees no money */
+const SEES = /^(admin|administrator|owner|owner ?\/ ?admin|admin ?\/ ?owner|office( manager| admin)?|book ?keeper|accountant|accounting|((senior|sr\.?|lead|insurance( restoration)?|roofing|environmental|mitigation|residential|commercial) )*(project manager|p\.?m\.?|estimator)|roofing manager|insurance( restoration)?( manager)?|mitigation( manager)?|sales.*|canvasser)$/i;
+function moneyRole(r){ return s(r).split(/\s*[\/,&+]\s*/).every(function(x){ return SEES.test(x.replace(/\s+/g, ' ')); }); }
+const MONEY_G = /[-−]?[$€£](?:\s?[-−]?\d(?:[\d,]*\d)?(?:\.\d+)?|\.\d\d?(?![\d,.]))(?:\s?(?:[km]|million|thousand|grand)\b)?/gi;
 /* patch CARRIERMAIL: amounts without a dollar sign too ("18,450", "18450.22", "18.4k", "USD 900", "we paid 900"). Dates, times, phone numbers, sizes and
    counts with a unit, claim / PO / permit / invoice numbers stay readable. In doubt an amount word right before the number decides. */
-const NUM_G = /(\b(?:usd|us)\s?)?(?<![\w.,#\/])(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d+)?)(\s?(?:k|million|thousand|grand)\b)?(\s?(?:(?:dollars?|usd|bucks)\b|\$(?!\s?\d)))?(?!\w)/gi;
+const NUM_G = /(\b(?:usd|us)\s?|^|[^\w.,#\/])(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d+)?)(\s?(?:k|million|thousand|grand)\b)?(\s?(?:(?:dollars?|usd|bucks)\b|\$(?!\s?\d)))?(?!\w)/gi;
 const UNIT = /^\s?-?(?:%|percent|°|['"′″’”]|[x×]\s?\d|(?:s\.?\s?f|l\.?\s?f|s\.?\s?y|sq|squares?|square|linear|lineal|ft|foot|feet|inch(?:es)?|yds?|yards?|c[yf]|cu|cubic|gals?|gallons?|lbs?|pounds?|tons?|btus?|cfm|psi|amps?|volts?|watts?|kw|gpp|rpm|mph|mi|miles?|h(?:ou)?rs?|days?|min(?:ute)?s?|weeks?|months?|years?|people|sheets?|pcs|pieces?|box(?:es)?|bundles?|rolls?|tiles?|bricks?|blocks?|screws?|nails?|windows?|doors?|rooms?|steps?|stairs?|lumens?|mm|cm)\b)/i;
 const ID_ANY = /\b(?:claim|policy|p\.?\s?o\.?|permit|file|licen[sc]e|model|serial|id)\s*(?:#|no\.?|numbers?|num\.?|nr\.?)\s*:?\s*(?:is\s+)?$/i;
 const ID_ID = /\bid\s*:?\s*$/i, ADDRESS = /^\s+(?:[NSEW]\.?\s+)?(?:[A-Z][\w.'-]{0,20}\s+){1,3}(?:St|Ave|Rd|Dr|Ln|Blvd|Ct|Cir|Cv|Cove|Pl|Way|Hwy|Pkwy|Street|Avenue|Road|Drive|Lane|Boulevard|Court|Circle|Place|Highway|Parkway)\b/;
 const ID_LOOSE = /(?:\b(?:claim|policy|p\.?\s?o\.?|permit|file|licen[sc]e|model|serial|job|lot|unit|suite|ste|apt|room|gate|code|zip|invoice|estimate|check|order|ref|slip|id|no\.?|number)|#)\s*:?\s*(?:is\s+)?$/i;
 const PAY = 'quotes?|quoted|bids?|contracts?|zelle[ds]?|venmo(?:ed)?|cash(?:app)?|paid|pays?|owe[ds]?|costs?|priced?|deductible|balance|deposit|amount|payment|budget|charge[ds]?|billed|worth|rcv|acv|holdback|hold back', PAY_NEXT = new RegExp('\\b(?:' + PAY + ')\\s*:?\\s*(?:(?:is|was|of|for|about|only|us|you|them|him|her|the|a|an|be|will|now|just)\\s+){0,3}$', 'i'),
-  PAY_NEAR = new RegExp('\\b(?:' + PAY + '|totals?|supplements?|approved?s?|depreciation|settle\\w*|profit|margin|(?:invoice|check|estimate) (?:for|of|is))\\b[^.;\\n\\d]{0,25}$', 'i'), YEAR = /\b(?:in|since|by|until|from|jan\w*|feb\w*|mar\w*|apr\w*|may|june?|july?|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)\.?\s$/i;
+  PAY_NEAR = new RegExp('\\b(?:' + PAY + '|totals?|supplements?|approved?s?|depreciation|settle\\w*|profit|margin|(?:invoice|check|estimate|change order|proposal) (?:for|of|is|was))\\b[^.;\\n\\d]{0,25}$', 'i'), YEAR = /\b(?:in|since|by|until|from|jan\w*|feb\w*|mar\w*|apr\w*|may|june?|july?|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)\.?\s$/i;
+/* a phone number or a ZIP code: never an amount, also right after "deposit" */
+const KEEP = /(?:\(\d{3}\)|\b\d{3})[\s.\-]{0,2}\d{3}[\s.\-]\d{4}(?!\d)|\b(?:TN|MS|AR|MO|KY|AL)\.?\s+\d{5}(?!\d)/g;
+function kept(str, off){ const a = Math.max(0, off - 24), w = str.slice(a, off + 60), i = off - a; let m; KEEP.lastIndex = 0; while ((m = KEEP.exec(w)) && m.index <= i) { if (i < m.index + m[0].length) return true; } return false; }
 function amount(all, pre, n, big, post, off, str){
   const after = str.slice(off + all.length, off + all.length + 14), before = str.slice(Math.max(0, off - 60), off), comma = n.indexOf(',') > 0;
-  if (pre || post) return true; if (UNIT.test((big || '') + after)) return false; if (ID_ANY.test(before) || ID_ID.test(before)) return false; if (big) return true;
+  if (pre || post) return true; if (!big && !comma && kept(str, off)) return false;
+  if (UNIT.test((big || '') + after) && !(/^\s?["'′″’”]/.test(after) && (comma || parseFloat(n) >= 1000 || /“[^”]*$/.test(before)))) return false;   /* a closing quote is no inch mark: “Kitchen, 21,507” */
+  if (ID_ANY.test(before) || ID_ID.test(before)) return false; if (big) return true;
   if (comma) return true;
   if (ADDRESS.test(str.slice(off + all.length, off + all.length + 70))) return false;
   if ((/^[\/\-:]\d/.test(after) && !(after[0] === '/' && n.length > 4)) || /[\w)]-$|\d:$|\)\s?$/.test(before)) return false;   /* a date, a time, a phone number, a part of a longer number */
   if (/^\d{3,}\.\d{2}$/.test(n) || /^\s?(?:(?:by|via|through|in)\s(?:zelle|cash|venmo|check)\b|(?:to|and|-)\s?[\d,.]+\s?(?:dollars|usd|bucks)\b)/i.test(str.slice(off + all.length, off + all.length + 30))) return true; if (ID_LOOSE.test(before) || n.length >= 9 || (/^(19|20)\d\d$/.test(n) && YEAR.test(before))) return false;
   const v = parseFloat(n); return (v >= 10 && PAY_NEXT.test(before)) || (v >= 100 && PAY_NEAR.test(before));
 }
-function scrub(t){ return s(t).replace(MONEY_G, '—').replace(NUM_G, function(all, pre, n, big, post, off, str){ return amount(all, pre, n, big, post, off, str) ? '—' : all; }); }
+function scrub(t){ return s(t).replace(MONEY_G, '—').replace(NUM_G, function(all, lead, n, big, post, off, str){
+  const pre = /^us/i.test(lead), k = lead.length; return amount(all.slice(k), pre, n, big, post, off + k, str) ? (pre ? '' : lead) + '—' : all; }); }
+/* ══ end of the shared rule ══ */
 const DOC_PRICED = /estimate|proposal|invoice|contract|change order|(^|[^a-z])co[-\s#]?\d|receipt|payment|pay app|draw request|p\s*&\s*l|profit|price|pricing|quote to|bid to customer|statement|deposit/i;
 const DOC_OK = /\bsub\b|subcontract|sub-contract|sub bid|lien waiver|plan|spec|permit|photo|scope of work|drawing|w-?9|coi\b/i;
 /* a document is priced (hidden from an APM / super) by its kind / title / file name; unknown customer-facing money paper → priced */
@@ -101,4 +113,4 @@ function thread(out){
   return o;
 }
 const REFUSE = 'That is customer portal / pricing information — it is for PMs, the office and admins. Reply to the customer from 💬 Messages.';
-module.exports = { isApm: isApm, isSuper: isSuper, isNoMoneyRole: isNoMoneyRole, noMoney: noMoney, seesPrices: seesPrices, switchedOff: switchedOff, postAll: postAll, scrub: scrub, docPriced: docPriced, thread: thread, REFUSE: REFUSE };
+module.exports = { isApm: isApm, isSuper: isSuper, isNoMoneyRole: isNoMoneyRole, noMoney: noMoney, seesPrices: seesPrices, switchedOff: switchedOff, moneyRole: moneyRole, postAll: postAll, scrub: scrub, docPriced: docPriced, thread: thread, REFUSE: REFUSE };

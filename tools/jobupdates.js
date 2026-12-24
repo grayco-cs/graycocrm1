@@ -84,6 +84,53 @@ function pics(list){
   }).filter(Boolean);
 }
 
+/* patch UPDNOMONEY: a superintendent, an Assistant PM and field people read the same lines without the amounts (contract, change order …),
+   old lines too: nothing saved is changed, the amount is left out when it is shown. By role: the page's one rule window._gcNoCustMoney
+   (tools/pmpostall.js), and everybody whose title is not one the CRM knows as working with prices (a title typed in by hand too). */
+var NM = (function(){
+/* NOMONEY-RULE: netlify/functions/_lib/nomoney.js word for word, put here by tools/patch_UPDNOMONEY.py */
+/* the positions the CRM itself offers whose work is with prices. Any other title, also one typed in by hand, counts as one that sees no money */
+const SEES = /^(admin|administrator|owner|owner ?\/ ?admin|admin ?\/ ?owner|office( manager| admin)?|book ?keeper|accountant|accounting|((senior|sr\.?|lead|insurance( restoration)?|roofing|environmental|mitigation|residential|commercial) )*(project manager|p\.?m\.?|estimator)|roofing manager|insurance( restoration)?( manager)?|mitigation( manager)?|sales.*|canvasser)$/i;
+function moneyRole(r){ return s(r).split(/\s*[\/,&+]\s*/).every(function(x){ return SEES.test(x.replace(/\s+/g, ' ')); }); }
+const MONEY_G = /[-−]?[$€£](?:\s?[-−]?\d(?:[\d,]*\d)?(?:\.\d+)?|\.\d\d?(?![\d,.]))(?:\s?(?:[km]|million|thousand|grand)\b)?/gi;
+/* patch CARRIERMAIL: amounts without a dollar sign too ("18,450", "18450.22", "18.4k", "USD 900", "we paid 900"). Dates, times, phone numbers, sizes and
+   counts with a unit, claim / PO / permit / invoice numbers stay readable. In doubt an amount word right before the number decides. */
+const NUM_G = /(\b(?:usd|us)\s?|^|[^\w.,#\/])(\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:\.\d+)?)(\s?(?:k|million|thousand|grand)\b)?(\s?(?:(?:dollars?|usd|bucks)\b|\$(?!\s?\d)))?(?!\w)/gi;
+const UNIT = /^\s?-?(?:%|percent|°|['"′″’”]|[x×]\s?\d|(?:s\.?\s?f|l\.?\s?f|s\.?\s?y|sq|squares?|square|linear|lineal|ft|foot|feet|inch(?:es)?|yds?|yards?|c[yf]|cu|cubic|gals?|gallons?|lbs?|pounds?|tons?|btus?|cfm|psi|amps?|volts?|watts?|kw|gpp|rpm|mph|mi|miles?|h(?:ou)?rs?|days?|min(?:ute)?s?|weeks?|months?|years?|people|sheets?|pcs|pieces?|box(?:es)?|bundles?|rolls?|tiles?|bricks?|blocks?|screws?|nails?|windows?|doors?|rooms?|steps?|stairs?|lumens?|mm|cm)\b)/i;
+const ID_ANY = /\b(?:claim|policy|p\.?\s?o\.?|permit|file|licen[sc]e|model|serial|id)\s*(?:#|no\.?|numbers?|num\.?|nr\.?)\s*:?\s*(?:is\s+)?$/i;
+const ID_ID = /\bid\s*:?\s*$/i, ADDRESS = /^\s+(?:[NSEW]\.?\s+)?(?:[A-Z][\w.'-]{0,20}\s+){1,3}(?:St|Ave|Rd|Dr|Ln|Blvd|Ct|Cir|Cv|Cove|Pl|Way|Hwy|Pkwy|Street|Avenue|Road|Drive|Lane|Boulevard|Court|Circle|Place|Highway|Parkway)\b/;
+const ID_LOOSE = /(?:\b(?:claim|policy|p\.?\s?o\.?|permit|file|licen[sc]e|model|serial|job|lot|unit|suite|ste|apt|room|gate|code|zip|invoice|estimate|check|order|ref|slip|id|no\.?|number)|#)\s*:?\s*(?:is\s+)?$/i;
+const PAY = 'quotes?|quoted|bids?|contracts?|zelle[ds]?|venmo(?:ed)?|cash(?:app)?|paid|pays?|owe[ds]?|costs?|priced?|deductible|balance|deposit|amount|payment|budget|charge[ds]?|billed|worth|rcv|acv|holdback|hold back', PAY_NEXT = new RegExp('\\b(?:' + PAY + ')\\s*:?\\s*(?:(?:is|was|of|for|about|only|us|you|them|him|her|the|a|an|be|will|now|just)\\s+){0,3}$', 'i'),
+  PAY_NEAR = new RegExp('\\b(?:' + PAY + '|totals?|supplements?|approved?s?|depreciation|settle\\w*|profit|margin|(?:invoice|check|estimate|change order|proposal) (?:for|of|is|was))\\b[^.;\\n\\d]{0,25}$', 'i'), YEAR = /\b(?:in|since|by|until|from|jan\w*|feb\w*|mar\w*|apr\w*|may|june?|july?|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)\.?\s$/i;
+/* a phone number or a ZIP code: never an amount, also right after "deposit" */
+const KEEP = /(?:\(\d{3}\)|\b\d{3})[\s.\-]{0,2}\d{3}[\s.\-]\d{4}(?!\d)|\b(?:TN|MS|AR|MO|KY|AL)\.?\s+\d{5}(?!\d)/g;
+function kept(str, off){ const a = Math.max(0, off - 24), w = str.slice(a, off + 60), i = off - a; let m; KEEP.lastIndex = 0; while ((m = KEEP.exec(w)) && m.index <= i) { if (i < m.index + m[0].length) return true; } return false; }
+function amount(all, pre, n, big, post, off, str){
+  const after = str.slice(off + all.length, off + all.length + 14), before = str.slice(Math.max(0, off - 60), off), comma = n.indexOf(',') > 0;
+  if (pre || post) return true; if (!big && !comma && kept(str, off)) return false;
+  if (UNIT.test((big || '') + after) && !(/^\s?["'′″’”]/.test(after) && (comma || parseFloat(n) >= 1000 || /“[^”]*$/.test(before)))) return false;   /* a closing quote is no inch mark: “Kitchen, 21,507” */
+  if (ID_ANY.test(before) || ID_ID.test(before)) return false; if (big) return true;
+  if (comma) return true;
+  if (ADDRESS.test(str.slice(off + all.length, off + all.length + 70))) return false;
+  if ((/^[\/\-:]\d/.test(after) && !(after[0] === '/' && n.length > 4)) || /[\w)]-$|\d:$|\)\s?$/.test(before)) return false;   /* a date, a time, a phone number, a part of a longer number */
+  if (/^\d{3,}\.\d{2}$/.test(n) || /^\s?(?:(?:by|via|through|in)\s(?:zelle|cash|venmo|check)\b|(?:to|and|-)\s?[\d,.]+\s?(?:dollars|usd|bucks)\b)/i.test(str.slice(off + all.length, off + all.length + 30))) return true; if (ID_LOOSE.test(before) || n.length >= 9 || (/^(19|20)\d\d$/.test(n) && YEAR.test(before))) return false;
+  const v = parseFloat(n); return (v >= 10 && PAY_NEXT.test(before)) || (v >= 100 && PAY_NEAR.test(before));
+}
+function scrub(t){ return s(t).replace(MONEY_G, '—').replace(NUM_G, function(all, lead, n, big, post, off, str){
+  const pre = /^us/i.test(lead), k = lead.length; return amount(all.slice(k), pre, n, big, post, off + k, str) ? (pre ? '' : lead) + '—' : all; }); }
+/* NOMONEY-RULE-END */
+return { scrub: scrub, moneyRole: moneyRole };
+})();
+function hideMoney(){
+  try { if (typeof W._gcProjSeesAll === 'function' && W._gcProjSeesAll()) return false; } catch (e) {}
+  try { if (W._gcNoCustMoney && W._gcNoCustMoney()) return true; } catch (e) {}
+  var r = ''; try { r = s(W._gcRP && W._gcRP.role && W._gcRP.role()); } catch (e) {}
+  if (NM.moneyRole(r)) return false;
+  try { var g = W.__GC_ROLES__ ? s(W.__GC_ROLES__.gateText(r)) : ''; if (g && g !== r && NM.moneyRole(g)) return false; } catch (e) {}   /* a role an admin made: the built-in one it works like */
+  return true;
+}
+function words(t){ t = s(t); return !t || !hideMoney() ? t : NM.scrub(t).replace(/\s*\(\s*—\s*\)/g, ''); }
+
 /* ── the sources (read only) ── */
 function siteLogs(pid){
   var logs = null;
@@ -115,7 +162,7 @@ function pmScope(){
 function items(pid, sync){
   var p = proj(pid); if (!p) return sync ? [] : Promise.resolve([]);
   var out = [], seq = 0;
-  function add(o){ var w = o.w || { t: 0, day: false }; o.t = w.t; o.day = w.day; o.n = seq++; out.push(o); }
+  function add(o){ o.text = words(o.text); var w = o.w || { t: 0, day: false }; o.t = w.t; o.day = w.day; o.n = seq++; out.push(o); }
   arr(p.updates).forEach(function(u){ if (u && s(u.text || u.note)) add({ src: 'updates', kind: 'update', label: 'Job update', by: nameOf(u.by || u.author), text: s(u.text || u.note), w: stamp(u.at || u.date), photos: pics(u.photos || u.files) }); });
   var logIds = {};
   siteLogs(pid).forEach(function(x){
@@ -262,7 +309,7 @@ function load(ov, pid){
 function sig(pid){
   var p = proj(pid) || {};
   var sl = siteLogs(pid);
-  return [arr(p.updates).length, arr(p.updates)[0] && arr(p.updates)[0].at, arr(p.portalPosts).length, s(p.notes).length, s(p.customerNotes).length, arr(p.autoLog).length, arr(p.activity).length, arr(p.dailyLogs).length, sl.length, sl.map(function(x){ return s(x.updatedAt); }).join()].join('|');
+  return [hideMoney() ? 1 : 0, arr(p.updates).length, arr(p.updates)[0] && arr(p.updates)[0].at, arr(p.portalPosts).length, s(p.notes).length, s(p.customerNotes).length, arr(p.autoLog).length, arr(p.activity).length, arr(p.dailyLogs).length, sl.length, sl.map(function(x){ return s(x.updatedAt); }).join()].join('|');
 }
 function close(){
   var ov = D.getElementById('_gcJobUpd'); if (!ov) return false;
@@ -362,6 +409,6 @@ function wrapDash(){
 wrapDash(); later(wrapDash, 800); later(wrapDash, 3000);
 every(function(){ wrapDash(); if (D.getElementById('_gcJobDash')) retile(); }, 1500);
 
-W._gcJobUpdates = { open: open, close: close, items: function(pid, sync){ return items(pid, sync === true); }, post: post };
+W._gcJobUpdates = { open: open, close: close, items: function(pid, sync){ return items(pid, sync === true); }, post: post, words: words, noMoney: hideMoney };
 try { console.log('[GC] JOBUPDATES: 📝 Updates & notes — the job\'s own page (updates, notes, daily logs, portal posts)'); } catch (e) {}
 })();
