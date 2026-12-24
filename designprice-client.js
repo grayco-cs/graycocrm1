@@ -33,7 +33,8 @@ var X = W.GCDesignPrice = {
   unit: function (id) { var c = ch(id); return c && c.low == null ? c.unit || '' : ''; }, mark: function (id) { var c = ch(id); return c && c.mark || ''; },
   total: function () { return A && A.total ? { low: A.total.low, high: A.total.high, left: A.left || 0 } : null; }, left: function () { return A ? A.left : null; }, /* the words themselves, so every page says the same */
   text: function (id) { var c = ch(id); if (!A) return ''; if (c && c.low != null) return usd(c.low) + ' to ' + usd(c.high) + (c.unit ? ' ' + c.unit : ''); return c && c.unit ? c.unit : LATER; },
-  textTotal: function () { var t = X.total(); if (!A) return ''; if (!t) return D.pass ? LATER : ''; return usd(t.low) + ' to ' + usd(t.high) + (t.left ? '. Not in this range yet: ' + t.left + (t.left === 1 ? ' item' : ' items') + ". We'll price " + (t.left === 1 ? 'it' : 'them') + ' for you.' : ''); },
+  /* the range comes only when every part of the design has a confirmed price; what is outside it (the appliances) is said next to it */
+  textTotal: function () { var t = X.total(); if (!A) return ''; if (!t) return D.pass ? LATER : ''; return usd(t.low) + ' to ' + usd(t.high) + (A.note ? '. ' + A.note + '.' : ''); }, without: function () { return A && A.note || ''; },
   whole: function () { return A && A.label || null; }, set: function (p) { return A && own(A.sets, p) ? A.sets[p] : null; },
   fits: function (id) { var l = X.label(id); return l ? l !== 'over' : null; }, swaps: function () { return A && A.swaps || []; }, ready: function () { return !!A; }, on: function (f) { FNS.push(f); return function () { FNS = FNS.filter(function (x) { return x !== f; }); }; }, now: ask, read: bud
 };

@@ -2,9 +2,11 @@
    ADMINS ONLY, by role; the office only when an Admin turned it on (settings). A PM, a super, an APM, the Marketing Manager, a sub or a customer gets 403 / 401.
      POST { op: 'state' }                          the whole sheet, the settings, the last changes, the To-Do
      POST { op: 'todo' }                           only the counts (the January To-Do line)
-     POST { op: 'save', cells: [{ row, lv, lo, hi, c, ok, mk, checked }], via }      what is typed, pasted, uploaded, marked OK to show
+     POST { op: 'save', cells: [{ row, lv, lo, hi, cost, ans, c, ok, mk, checked }], via }      what is typed, answered, pasted, uploaded, marked OK to show
+     POST { op: 'known' }                          what Products and the Rate Book already cover, with source and date: suggestions, nothing is saved
+     POST { op: 'sheet', lines: [{ row, lv, price, n, ok }], file }                  the lines of a supplier's sheet a person confirmed
      POST { op: 'item', item: { id, lo, hi, ok } } one choice or product with a price of its own on top of its row
-     POST { op: 'undo', id } · { op: 'skip', cells } · { op: 'set', cuts, margin, office (Admins), note, unskip } · { op: 'close', on }
+     POST { op: 'undo', id } · { op: 'skip', cells } · { op: 'set', cuts, spread, appl (Admins), office (Admins), note, unskip } · { op: 'close', on }
      POST { op: 'find', q }                        Rate Book / Products items to link to
      POST { op: 'sample', space, style, picks, layout } or { op: 'sample', plan: [...] }   a design's rough budget
      POST { op: 'lead', lead }                     the saved design(s) of a website lead with their rough budget                                          */
@@ -21,11 +23,13 @@ async function handle(event, deps){
     const doc = await DP.load(b.op === 'state'); if (!admin && !doc.set.office) return no();
     if (b.op === 'state') { const B = await DP.book(doc); return J(200, Object.assign({ ok: true, admin, todo: DP.todo(doc, B), want: await DP.wanted() }, DP.sheet(doc, B))); }
     if (b.op === 'todo') return J(200, { ok: true, admin, office: doc.set.office === true, todo: DP.todo(doc, await DP.book(doc)) });
-    if (b.op === 'save') { const via = /^(typed|paste|excel|same|between|show|mark|checked)$/.test(s(b.via)) ? s(b.via) : 'typed'; return J(200, await DP.save(b.cells, who, via)); }
+    if (b.op === 'save') { const via = /^(typed|paste|excel|same|between|show|mark|checked|known|lead)$/.test(s(b.via)) ? s(b.via) : 'typed'; return J(200, await DP.save(b.cells, who, via)); }
+    if (b.op === 'known') return J(200, await DP.known());
+    if (b.op === 'sheet') return J(200, await DP.fromSheet(b.lines, b.file, who));
     if (b.op === 'item') return J(200, await DP.saveItem(Object.assign({}, b.item), who));
     if (b.op === 'undo') return J(200, await DP.undo(b.id, who));
     if (b.op === 'skip') return J(200, await DP.setup({ skip: b.cells }, who));
-    if (b.op === 'set') { if (Object.prototype.hasOwnProperty.call(b, 'office') && !admin) return no(); return J(200, await DP.setup(b, who)); }
+    if (b.op === 'set') { if (Object.prototype.hasOwnProperty.call(b, 'office') && !admin || Object.prototype.hasOwnProperty.call(b, 'appl') && !admin) return no(); return J(200, await DP.setup(b, who)); }
     if (b.op === 'close') { if (!admin) return no(); return J(200, await DP.closeTodo(b.on, who)); }
     if (b.op === 'find') { const q = s(b.q).toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6), B = await DP.book(doc, true), out = []; if (q.length) for (const src of ['rate', 'prod']) for (const id of Object.keys(B[src])) { const it = B[src][id]; if (out.length >= 40) break; if (it.c > 0 && q.every(w => (it.n + ' ' + id).toLowerCase().includes(w))) out.push({ src, id, n: it.n, u: it.u, c: it.c }); } return J(200, { ok: true, items: out }); }
     if (b.op === 'sample') return J(200, await DP.sample(b));

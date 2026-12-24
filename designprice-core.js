@@ -137,26 +137,6 @@ function order(S, priced, extra) {
   (extra || []).forEach(put); [1, 0].forEach(function (big) { R.ROWS.forEach(function (r) { if (r.room !== 'project' && !!r.big === !!big) R.LEVELS.forEach(function (l) { put(cell(r.id, l[0])); }); }); }); R.ROWS.forEach(function (r) { if (r.room === 'project') R.LEVELS.forEach(function (l) { put(cell(r.id, l[0])); }); }); return out;
 }
 
-/* ── "Start here": the fewest questions that give every ready kitchen and bath a full price. A cabinet kind that needs many widths is asked for three (narrowest,
-   middle, widest) and the ones between are suggested; Better and Best cabinets are suggested from Good with the Admin's own percent. A suggestion is one
-   question: look, change, confirm. → { steps: [{ id, type: 'price' | 'fill' | 'up', cells, from, n, use }], rooms: [{ space, id, n, cells, steps }] } ── */
-function startPlan(S) {
-  if (S._start) return S._start; var N = needs(S).filter(function (n) { return n.space !== 'outdoor'; }), use = {}, G = {}, step = {}, by = {}, L2 = ['b', 'x'];
-  N.forEach(function (n) { n.cells.forEach(function (k) { use[k] = (use[k] || 0) + 1; }); }); var mk = function (id, o) { if (!step[id]) step[id] = Object.assign({ id: id, use: 0 }, o); step[id].cells.forEach(function (k) { by[k] = id; }); return step[id]; }, good = [], lv = {};
-  Object.keys(use).forEach(function (k) { var r = R.get(k.split('|')[0]), l = k.split('|')[1]; if (!r.cab) { mk(k, { type: 'price', cells: [k], from: [] }); return; } var g = r.w ? r.cab + (r.h || '') : r.id; if (!G[g]) G[g] = { r: r, ids: {} }; G[g].ids[r.id] = 1; if (l !== 'g') lv[l] = 1; });
-  Object.keys(G).forEach(function (g) { var r0 = G[g].r, ids = Object.keys(G[g].ids), all = R.ROWS.filter(function (x) { return x.cab === r0.cab && x.w && (x.h || 0) === (r0.h || 0); }).sort(function (a, b) { return a.w - b.w; }), an = ids;
-    if (r0.w && ids.length > 3) { var mid = (all[0].w + all[all.length - 1].w) / 2, m = all.slice(1, -1).sort(function (a, b) { return Math.abs(a.w - mid) - Math.abs(b.w - mid); })[0]; an = [all[0].id, m.id, all[all.length - 1].id]; }
-    an.forEach(function (id) { mk(cell(id, 'g'), { type: 'price', cells: [cell(id, 'g')], from: [] }); good.push(cell(id, 'g')); });
-    if (an !== ids) { var f = all.filter(function (x) { return an.indexOf(x.id) < 0; }).map(function (x) { return cell(x.id, 'g'); }); mk('f:' + g, { type: 'fill', cells: f, from: an.map(function (id) { return cell(id, 'g'); }), n: R.KIND[r0.cab].n + (r0.h ? ', ' + r0.h + '″ tall' : ''), rows: all.map(function (x) { return x.id; }) }); good = good.concat(f); } });
-  L2.forEach(function (l) { if (lv[l]) mk('u:' + l, { type: 'up', lv: l, cells: good.map(function (k) { return cell(k.split('|')[0], l); }), from: good.slice() }); });
-  var close = function (n) { var o = {}, add = function (id) { if (!id || o[id]) return; o[id] = 1; step[id].from.forEach(function (k) { add(by[k]); }); }; n.cells.forEach(function (k) { add(by[k]); }); return Object.keys(o); }, rooms = N.map(function (n) { var c = close(n); c.forEach(function (id) { step[id].use++; }); return { space: n.space, id: n.id, n: n.n, cells: n.cells, steps: c }; });
-  var out = [], got = {}, left = rooms.slice(), rk = { price: 0, fill: 1, up: 2 }, miss = function (r) { return r.steps.filter(function (id) { return !got[id]; }); };
-  while (left.length) { var best = null; left.forEach(function (r) { var m = miss(r), w = m.reduce(function (a, id) { return a + step[id].use; }, 0) / (m.length || 1); if (!best || m.length < best.m.length || m.length === best.m.length && w > best.w) best = { r: r, m: m, w: w }; }); best.m.sort(function (a, b) { return rk[step[a].type] - rk[step[b].type] || step[b].use - step[a].use; }).forEach(function (id) { got[id] = 1; out.push(step[id]); }); left.splice(left.indexOf(best.r), 1); }
-  var P0 = { steps: out, rooms: rooms }; try { Object.defineProperty(S, '_start', { value: P0, enumerable: false }); } catch (e) {} return P0;
-}
-/* how far it is: questions answered (priced and OK to show), rooms with every price, rooms customers can see a range for */
-function startCount(S, at) { var Z = startPlan(S), all = function (l) { return l.every(function (k) { return !!at(k); }); }, okd = function (l) { return l.every(function (k) { var p = at(k); return p && p.ok; }); }; return { n: Z.steps.filter(function (z) { return okd(z.cells); }).length, of: Z.steps.length, rooms: Z.rooms.length, priced: Z.rooms.filter(function (r) { return all(r.cells); }).length, shown: Z.rooms.filter(function (r) { return okd(r.cells); }).length }; }
-
 /* ── 3. a plan builder design: its own product list → rows. First match wins. 'in' = already inside its assembly's row, 'look' = no price of its own,
    'no' = not part of this sheet (roofing, siding, framing, staging). Nothing found = null: tools/check_designprice_rows.mjs lists it ── */
 var P = [
@@ -235,5 +215,5 @@ function onlyCabs(l) { return /^c\./.test(l.row) && !/^c\.(filler|end|glass|roll
 function cabCount(lines) { return (lines || []).reduce(function (a, l) { return a + (onlyCabs(l) ? l.q || 0 : 0); }, 0); }
 /* the same design one level lower / at one level throughout */
 function atLevel(lines, l) { return (lines || []).map(function (z) { return Object.assign({}, z, { lv: l }); }); }
-return { design: design, idsOf: idsOf, needs: needs, startPlan: startPlan, startCount: startCount, order: order, split: split, selOf: selOf, withOpt: withOpt, takeoff: takeoff, planLines: planLines, productRow: productRow, cabRow: cabRow, KIND: KIND, NAMES: NAMES, DIMS: DIMS, PARTOF: PARTOF, mult: mult, charge: charge, mid: mid, mark: mark, marks: marks, sum: sum, budget: budget, label: label, soft: soft, cabCount: cabCount, onlyCabs: onlyCabs, atLevel: atLevel, num: num, r2: r2, RANK: RANK, UP: UP, boxes: boxes };
+return { design: design, idsOf: idsOf, needs: needs, order: order, split: split, selOf: selOf, withOpt: withOpt, takeoff: takeoff, planLines: planLines, productRow: productRow, cabRow: cabRow, KIND: KIND, NAMES: NAMES, DIMS: DIMS, PARTOF: PARTOF, mult: mult, charge: charge, mid: mid, mark: mark, marks: marks, sum: sum, budget: budget, label: label, soft: soft, cabCount: cabCount, onlyCabs: onlyCabs, atLevel: atLevel, num: num, r2: r2, RANK: RANK, UP: UP, boxes: boxes };
 });

@@ -38,7 +38,8 @@ It makes `window.GCDesignPrice`. It asks the server a moment after a change and 
 | `label(choiceId)`, `words[label]` | `under`, `within`, `over` or null (not known: show no label) |
 | `range(choiceId)` | `{ low, high, unit, mark }` or null |
 | `set(part)` | the whole set: `set('cabinets')` → `{ count, low, high, mark, label }` |
-| `total()`, `textTotal()` | the whole design, or null / '' until confirmed. `left` = how many things are not in it |
+| `total()`, `textTotal()` | the whole design, or null / '' until the number is confirmed. Only when **every** part has a price that is OK to show; else "We'll price this for you" |
+| `without()` | what is outside the range, today "Appliances not included", or ''. Show it next to the total (`textTotal()` has it already) |
 | `swaps()` | `[{ from, to }]`: one level down, the largest saving first, when it is over budget |
 | `note` | the quiet line under the prices. Show it wherever a price shows |
 
@@ -70,14 +71,29 @@ One entry per cabinet, never a run length. `planbuilder/js/designbudget.js` make
 - `netlify/functions/_lib/designprice.js`: storage and rules. `designprice-core.js`: what a design has, sums and labels, used by both sides.
 - Confirmed number: `_lib/designlead.js` exports `me({ pass })` → the person's record, or null. The lead's designs: `card(leadId, who)`.
 
+## What a customer range needs
+
+1. A margin saved in the Estimate Builder. None saved = no range anywhere.
+2. The width picked by the owner: 10, 20 or 30%. Nothing is picked for him; until then no range anywhere. The low end is the calculated price, the high end is that much above it. Low is never below the calculated price, also after rounding.
+3. For each thing: a price, and "OK to show customers" ticked by a person.
+4. For a whole room: 3 for every part of it. One part unknown = no range for the room.
+
+Appliances are left out and the page says so, unless an Admin switches "We supply them" on in Settings.
+
 ## Start here (the first tab)
 
-`startPlan(styles)` in `designprice-core.js` works out the fewest questions that let every ready kitchen and bath show a range. Today: 153 prices for 68 rooms, asked as 105 questions (100 typed, 5 suggestions to confirm). It counts again by itself when styles change.
+One room, at most ten short questions; nothing else is pushed. The first room is the "Modern Minimal" kitchen (`FIRST` in `designprice-known.js`), 10 questions.
 
-- Order: the room that needs the fewest more answers comes first; between equals, the answers that most rooms use.
-- Cabinet kinds with many widths ask for the narrowest, the middle and the widest. The others are suggested between them.
-- Better and Best cabinets are suggested from Good with a percent the Admin types. No percent is filled in for him.
-- A suggestion is not saved before Save, and not shown to customers before he ticks "OK to show customers". A question counts as done only when its prices are ticked.
+- Each question asks one number: what it costs us, material and labor together. The server adds the margin. "Sub needed", "I don't know" and Skip are always there; the first two count as answers and never as a price.
+- Then the cabinets that can be worked out: the box from Products, "Cabinet install labor" per foot from the Rate Book, tax and margin. Each line shows the item, the list and its date ("Built-in list, no date"). A person ticks them; none turns itself on.
+- Covered this way: 25 of the 153 prices the ready kitchens and baths need, all stock cabinets. Tile (no thinset or grout), paint (one coat) and fixtures (no hookup labor) are not covered, so they stay questions. `K.cover()` decides; add nothing there that leaves a known part out.
+- Past job prices are never used.
+
+**Upload a price sheet** (Start here and Settings): Excel or CSV. Our own list comes back as before. A supplier's list is read by `K.sheet()`: a person picks the level of the cabinet line and ticks the lines. Anything but a cabinet stays a question, with the item's price shown beside it.
+
+**On a lead:** "Price needed: 3 items" on the lead of a website design, the same one-number questions there. What is typed is kept for every next design. The lead's count is asked from the cloud once, when somebody who may see prices opens that lead.
+
+**The To-Do** "Go over design prices (about 10 minutes)": Admins, from January 4, 2027, until the first room is answered or an Admin closes it.
 
 ## Pictures of the products
 
@@ -89,7 +105,7 @@ One entry per cabinet, never a run length. `planbuilder/js/designbudget.js` make
 2. New styles or options on the website: `node tools/build_designprice_styles.mjs <webdesigner folder>`.
    Then `node tools/check_designprice_studio.cjs <webdesigner folder>`: the budget must count what the studio draws.
 3. A new row: add it to `designprice-rows.js`, then `node tools/build_designprice_doc.mjs`. Never reuse or rename an id: saved prices hang on it.
-4. A new row starts blank, and the To-Do for the Admins comes back by itself.
+4. A new row starts blank. It is asked when a real design needs it.
 
 ## Tests
 
