@@ -18236,7 +18236,7 @@ Pr = ({}) => {
   });
 },
 Tc=()=>{const[_st,_setSt]=ce.useState(window._gcAcctK?"k_home":"overview");return e.jsxs("div",{children:[window._gcAcctK?e.jsx(__gcStable("gcAcctK",window._gcAcctK),{tab:_st,setTab:_setSt,ccTrans:oe,ccCards:me}):e.jsx("div",{style:{display:"flex",gap:0,borderBottom:"2px solid "+(u.bdr||"#1e3a5f"),background:u.side||"#0f1f33"},children:[{id:"overview",l:"📊 Overview"},{id:"pnl",l:"💰 P&L"},{id:"cctrans",l:"💳 Transactions"},{id:"reports",l:"📋 Reports"},{id:"estvactual",l:"⇌ Est vs Actual"},{id:"tax",l:"🏛 Tax Center"},{id:"gcexpenses",l:"🧾 Expense Center"}].map(function(t){return e.jsx("button",{onClick:function(){_setSt(t.id)},style:{padding:"10px 18px",border:"none",background:"none",borderBottom:_st===t.id?"2px solid "+(u.acc||"#d4a017"):"2px solid transparent",color:_st===t.id?(u.acc||"#d4a017"):(u.tx2||"#64748b"),fontWeight:_st===t.id?700:400,fontSize:12,cursor:"pointer",fontFamily:"inherit"},children:t.l},t.id)})}),_st==="overview"&&(function(){
-var _now=new Date();var _today=_now.toISOString().slice(0,10);var _dow=_now.getDay();var _payA=null;try{_payA=window._gcPayApprove?window._gcPayApprove():null;}catch(_e){}var _isThurs=_payA?_payA.today:_dow===4;/*OWNANS: the business day before the pay date*/
+var _now=new Date();var _today=window._gcDay(0,_now);var _dow=_now.getDay();var _payA=null;try{_payA=window._gcPayApprove?window._gcPayApprove():null;}catch(_e){}var _isThurs=_payA?_payA.today:_dow===4;/*OWNANS: the business day before the pay date*/
 var _year=_now.getFullYear();var _month=_now.getMonth();
 var _lastFri=(function(){var d=new Date(_year,_month+1,0);while(d.getDay()!==5)d.setDate(d.getDate()-1);return d.toISOString().slice(0,10)})();
 var _isLastFri=_today===_lastFri;var _dToLF=Math.ceil((new Date(_lastFri+"T12:00:00")-_now)/864e5);
@@ -94637,7 +94637,7 @@ window._gcForceFixSchedule = async function(silent){
 
     // default pay period dates: last 14 days
     var to=new Date(), from=new Date(Date.now()-13*86400000);
-    function iso(d){ return d.toISOString().slice(0,10); }
+    function iso(d){ return window._gcDay(0,d); }
 
     box.innerHTML='<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">'
       +'<div style="font-size:18px;font-weight:800;">💵 Payroll</div>'
@@ -104279,16 +104279,16 @@ window._gcPayApprove = function(day){
   }
   // The run paid on the Friday on or after a date (on a Thursday: tomorrow's run).
   window._gcPayPeriodFor=function(dateStr){
-    var t=d(dateStr)||d(ymd(new Date()));
+    var t=d(dateStr)||d(window._gcDay());
     var pd=new Date(t.getTime()+((window._gcPaySchedule().payDay-t.getDay()+7)%7)*86400000);   // patch PAYWEEK: the next check date on or after
     return period(new Date(pd.getTime()-lagDays()*86400000));
   };
   // The week a date's hours (or a turned-in job) belong to, and the Friday that pays it.
   window._gcPayPeriodContaining=function(dateStr){
-    var t=d(dateStr)||d(ymd(new Date()));
+    var t=d(dateStr)||d(window._gcDay());
     return period(new Date(t.getTime()+((cutDay()-t.getDay()+7)%7)*86400000));
   };
-  window._gcCurrentPayPeriod=function(){ return window._gcPayPeriodFor(ymd(new Date())); };
+  window._gcCurrentPayPeriod=function(){ return window._gcPayPeriodFor(window._gcDay()); };
   window._gcNextPayPeriod=function(){
     var c=window._gcCurrentPayPeriod();
     return window._gcPayPeriodFor(ymd(new Date(d(c.payday).getTime()+14*86400000)));
@@ -104342,7 +104342,7 @@ window._gcPayApprove = function(day){
     var cq=await cloudQueue(); if(!cq) return null;
     if(cq.some(function(c){ return c && c.pid===projectId; })) return null;
 
-    var closedOn = opts.closedOn || proj.completionDate || proj.endDate || ymd(new Date());
+    var closedOn = opts.closedOn || proj.completionDate || proj.endDate || window._gcDay();
     var earnedPeriod = window._gcPayPeriodContaining(closedOn);
     // Paid by the commission rule (Wednesday cut-off, that Friday); a week later without it.
     var _when = null; try{ _when = (window._gcStaffCommissionPayDate||window._gcCommissionPayDate) ? (window._gcStaffCommissionPayDate||window._gcCommissionPayDate)(closedOn, proj.pm||'') : null; /* COMMPAYDAY */ }catch(e){}
@@ -114683,7 +114683,7 @@ window._gcRecordStateTaxPayment = async function(stateCode, amount, date, memo){
   if(!Array.isArray(pays)) pays=[];
   pays.push({ id:'TXP'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),
               kind:'state', state:String(stateCode||'').toUpperCase(),
-              amount:r2(amt), date:date||new Date().toISOString().slice(0,10),
+              amount:r2(amt), date:date||window._gcDay(),
               memo:memo||('Paid to '+(DOR[String(stateCode||'').toUpperCase()]||window._gcStateName(stateCode))),
               by:(function(){ try{ return localStorage.getItem('grayco_user')||''; }catch(e){ return ''; } })(),
               at:new Date().toISOString() });
@@ -114716,7 +114716,7 @@ window._gcOpenStateTax = async function(year){
             ? '<div style="margin-top:9px;display:flex;gap:7px;align-items:center;flex-wrap:wrap">'
               +'<input class="_stAmt" data-st="'+esc(b.state)+'" value="'+b.owed.toFixed(2)+'" '
                 +'style="width:120px;padding:7px;border:1px solid #ccd;border-radius:7px;font-size:13px">'
-              +'<input class="_stDate" data-st="'+esc(b.state)+'" type="date" value="'+new Date().toISOString().slice(0,10)+'" '
+              +'<input class="_stDate" data-st="'+esc(b.state)+'" type="date" value="'+window._gcDay()+'" '
                 +'style="padding:7px;border:1px solid #ccd;border-radius:7px;font-size:13px">'
               +'<button class="_stPay" data-st="'+esc(b.state)+'" style="background:#166534;color:#fff;border:none;'
                 +'border-radius:7px;padding:8px 13px;font-weight:800;font-size:12.5px;cursor:pointer">Record payment to '
@@ -123692,7 +123692,7 @@ function ymd(d){ return String(d||'').slice(0,10); }
 function low(s){ return String(s==null?'':s).trim().toLowerCase(); }
 function money(v){ return '$'+n2(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); }
 
-function runDate(r){ return ymd(r && (r.payDate||r.payday||r.date||'')) || ymd(new Date().toISOString()); }
+function runDate(r){ return ymd(r && (r.payDate||r.payday||r.date||'')) || window._gcDay(); }
 function lineId(run, i){ return 'PAYROLL:'+String(run.id)+'#'+i; }
 function taxId(run){ return 'PAYROLLTAX:'+String(run.id); }
 
@@ -124065,7 +124065,7 @@ window._gcGrossForNet = async function(nameOrProfile, targetNet, opts){
   if(opts.filing) prof.filing = opts.filing;
   if(opts.period) prof.period = opts.period;
 
-  var payDate = opts.payDate || (new Date().toISOString().slice(0,10));
+  var payDate = opts.payDate || (window._gcDay());
   var from = opts.from || payDate, to = opts.to || payDate;
 
   var set, ytd;
@@ -269393,7 +269393,7 @@ async function applyRaise(o){
 function historyHtml(p){
   var h = arr(p && p.rateHistory).slice().sort(function(a, b){ return s(b.effective || b.at).localeCompare(s(a.effective || a.at)); });
   if (!h.length) return '';
-  var P = W.__GC_PAY, today = P && P.today ? P.today() : new Date().toISOString().slice(0, 10);
+  var P = W.__GC_PAY, today = P && P.today ? P.today() : window._gcDay();
   return '<div data-payem-hist="1" style="margin-top:10px;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;background:#f8fafc;font-size:12px;color:#334155">' +
     '<div style="font-weight:800;margin-bottom:4px">📈 Pay rate history</div>' + h.map(function(x){ if (/^(payType|dayTax|dayRate|dayHalfUnder)$/.test(s(x.field)) && W._gcDayRateHistRow) return W._gcDayRateHistRow(x, today);   /* patch DAYRATE */
       var yr = x.field === 'annualSalary', f = function(v){ return money(v) + (yr ? '/yr' : '/hr'); };
