@@ -22,6 +22,7 @@ globalThis.fetch = async (u, o = {}) => {
 };
 const put = (k, v) => { T.gc_kv[k] = { value: v, updated_at: stamp() }; }, h = f => 'sb:crm-files/' + f.repeat(64) + '.pdf';
 const own = id => ({ id: 'J_' + id, name: 'Demo job of ' + id, client: 'Home ' + id, pm: 'Demo ' + id, clientEmail: id + '@owner-example.com', status: 'active' });
+put('gc_automation_pause', { on: false });   /* r341: no setting = paused */
 put('users', USERS); put('projects', PPL.map(x => own(x[0])).concat([{ ...own('left'), pm: 'Demo pmother', pmEmail: 'ipm' + D }]));
 put('projectDocs', PPL.map(([id], i) => ({ id: 'D_' + id, pid: 'J_' + id, name: 'Contract ' + id + '.pdf', ref: h('0123456789abcdef'[i]) })));
 /* already waiting before anybody presses: none of it may go out */
