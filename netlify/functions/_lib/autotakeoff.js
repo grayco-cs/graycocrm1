@@ -104,6 +104,8 @@ function cleanItem(i, trade){
   if (i.mark === '✅' || i.mark === '⚠') { o.mark = i.mark; o.markWhy = clip(i.markWhy, 120); }
   ['scope', 'template'].forEach(k => { if (i[k]) o[k] = clip(i[k], 30); });
   if (i.stated) o.stated = true; if (i.info) o.info = true;
+  if (i.proven) o.proven = true;
+  if (i.measure && o.qty == null) o.measure = true;   /* patch WALLSTOP: the walls were not read for sure — a person measures them */
   if (i.method === 'manual') { o.method = 'manual'; o.manual = { by: clip(i.manual && i.manual.by, 120), at: clip(i.manual && i.manual.at, 30) }; if (i.manual && i.manual.note) o.manual.note = clip(i.manual.note, 300); if (i.auto) o.auto = { qty: num(i.auto.qty), method: clip(i.auto.method, 200), confidence: CONF.indexOf(i.auto.confidence) > -1 ? i.auto.confidence : null }; }
   return o;
 }
@@ -139,6 +141,7 @@ function cleanRecord(r, jobId){
     rulesUsed: r.rulesUsed && typeof r.rulesUsed === 'object' ? cleanRules(r.rulesUsed) : null,
     finishLegend: arr(r.finishLegend).slice(0, 200).map(f => ({ code: clip(f && f.code, 16), label: clip(f && f.label, 200), desc: clip(f && f.desc, 120), mfr: clip(f && f.mfr, 80), product: clip(f && f.product, 160), type: clip(f && f.type, 40), look: clip(f && f.look, 30), field: clip(f && f.field, 16), sheet: clip(f && f.sheet, 20) })),
     gaps: arr(r.gaps).slice(0, 300).map(cleanGap).filter(Boolean),
+    wallsRead: r.wallsRead && typeof r.wallsRead === 'object' ? { v: num(r.wallsRead.v) || 1, sure: r.wallsRead.sure !== false, levels: arr(r.wallsRead.levels).slice(0, 40).map(L => ({ level: clip(L && L.level, 60), sheet: clip(L && L.sheet, 30), sure: !(L && L.sure === false), why: arr(L && L.why).slice(0, 8).map(w => clip(w, 240)) })) } : null,   /* patch WALLSTOP */
     /* + ESTFIX5: what the plans state / which sheets could not be read / the review counts */
     facts: r.facts && typeof r.facts === 'object' ? { allUnreadable: !!r.facts.allUnreadable, unreadable: arr(r.facts.unreadable).slice(0, 200).map(u => ({ sheet: clip(u && u.sheet, 30), why: clip(u && u.why, 120) })), templates: arr(r.facts.templates).slice(0, 8).map(x => clip(x, 12)), gcAsk: !!r.facts.gcAsk, role: /^(prime|sub)$/.test(s(r.facts.role)) ? s(r.facts.role) : '',   /* + ESTFIX6 */
       walls: r.facts.walls && typeof r.facts.walls === 'object' ? { metal: !!r.facts.walls.metal, cmu: !!r.facts.walls.cmu, eifs: !!r.facts.walls.eifs, notStud: !!r.facts.walls.notStud } : null,
@@ -363,6 +366,7 @@ async function act(deps, who, body){
       const tr = prev && prev.trades && prev.trades[trade];
       if (!tr) { why = 'No list for that trade yet.'; return null; }
       if (a === 'approve' && !arr(tr.materials).length) { why = 'The list is empty — nothing to approve.'; return null; }
+      if (a === 'approve' && (C.wallsSafe(prev).trades[trade] || {}).measure) { why = 'Measure the walls first: this list was made before December 24. Run the takeoff again, then approve.'; return null; }   /* patch WALLSTOP */
       if (a === 'approve' && body.sig && s(body.sig) !== C.matSig(tr.materials)) { why = 'The list changed since you opened it — look again, then approve.'; return null; }
       const out = JSON.parse(JSON.stringify(prev));
       if (a === 'approve') out.trades[trade].approved = { by: me, at: now, sig: sigOf(secret, jobId, trade, me, now, tr.materials), priceNeeded: arr(tr.materials).filter(m => m.unitPrice == null).length, blank: arr(tr.items).filter(i => i.qty == null).length };

@@ -248,7 +248,7 @@ export function installEB(app) {
     const tags = [];
     const ph = l.placeholder || {};
     if (ph.price != null || ph.labor != null) tags.push(['ph', `placeholder — enter your price (${[ph.price != null ? 'material' : '', ph.labor != null ? 'labor' : ''].filter(Boolean).join(' and ')}${excludesPlaceholders(app.project) ? ': not priced' : `: starting price ${[ph.price != null ? money(ph.price) : '', ph.labor != null ? money(ph.labor) : ''].filter(Boolean).join(' + ')} counted`})`]);
-    if (l.needPrice) tags.push(['need', 'price needed']);
+    if (l.needPrice && !l.measure) tags.push(['need', 'price needed']);
     const span = document.createElement('div'); span.className = 'src';
     tags.forEach(([c, t]) => { const b = document.createElement('span'); b.className = 'pb-tag ' + c; b.textContent = t; span.append(b, ' '); });
     return tags.length ? span : null;
@@ -312,6 +312,17 @@ export function installEB(app) {
   // the CRM tells us when its prices or the estimate changed
   try { const B = bridge(); if (B && B.on) B.on('estimate', (d) => { if (d && app.project && d.planId === app.project.id) { app.eb.last = { est: d.est }; paint(); } }); } catch (e) { /* ignore */ }
 
+  /* patch PLANLATE: the plan on the screen is on no job (the list of jobs did not load, the job is not in it, or it is an older plan or a file): one quiet line and the choice */
+  const lineOff = () => { const b = document.getElementById('job-line'); if (b) b.remove(); };
+  function jobLine(from) {
+    lineOff(); const at = document.getElementById('levels'); if (!at) return; const b = document.createElement('div'); b.id = 'job-line'; b.setAttribute('role', 'status'); b.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 12px';
+    const s = document.createElement('span'); s.textContent = 'This plan is not on a job yet.'; const sel = document.createElement('select'); sel.setAttribute('aria-label', 'Put it on a job'); sel.style.cssText = 'min-height:40px;max-width:100%';
+    let jobs = []; const fill = l => { jobs = [from].concat((l || []).filter(j => String(j.id) !== from.id)); sel.textContent = ''; [['', 'Pick the job…']].concat(jobs.slice(0, 800).map((j, i) => [String(i), i ? j.name + (j.client ? ', ' + j.client : '') + (j.kind === 'lead' ? ' (lead)' : '') : from.name || 'The job you came from'])).forEach(([v, n]) => sel.append(new Option(n, v))); };
+    fill([]); const get = () => { if (jobs.length < 2) app.ebJobs().then(l => { if (l && l.length && !sel.value) { const mine = l.find(j => String(j.id) === from.id); if (mine) from = { ...mine, id: String(mine.id) }; fill(l); } }).catch(() => {}); }; sel.onfocus = get;
+    sel.onchange = () => { const j = jobs[+sel.value]; if (sel.value === '' || !j) return; lineOff(); app.tieJob(j); }; b.append(s, sel); at.parentNode.insertBefore(b, at); get();
+  }
+  { const open0 = app.open; app.open = function () { lineOff(); return open0.apply(this, arguments); }; }
+
   // ---- opened from the CRM: ?job=<id> (&kind=lead) or ?plan=<id> ----
   (async () => {
     let q; try { q = new URLSearchParams(location.search); } catch (e) { return; }
@@ -334,13 +345,25 @@ export function installEB(app) {
       return;
     }
     if (!job) return;
+    /* patch PLANLATE: on a slow signal the job's answer can come after somebody opened or started another plan. That one stays on the screen, and a new
+       one gets the job (without it the plan would only be in this browser, never on the job or in the cloud). By id: Undo makes a new copy of the same plan */
+    const was = app.project && app.project.id;
+    const moved = async () => {
+      const N = app.project; if (!N || N.id === was) return false; app.jobSoon = false;
+      if (!(N.crmJob && N.crmJob.pid)) {   /* a plan on another job stays there */
+        const j = (await app.ebJobs()).find(x => String(x.id) === String(job)), P = app.project; if (!P || P.id !== N.id || (P.crmJob && P.crmJob.pid)) return true;
+        if (j && N.id === app.tieLate) { P.crmJob = { pid: String(j.id), name: j.name || '', kind: j.kind || 'job' }; P.client = P.client || j.client || ''; P.address = P.address || j.address || ''; app.save(); }
+        else jobLine(j ? { ...j, id: String(j.id) } : { id: String(job), name: q.get('name') || '', kind: q.get('kind') || 'job' });   /* no list of jobs, or an older plan or a file he opened: he says where it goes */
+      }
+      return true;
+    };
     const ids = app.jobIds(job), of = pid => ids.includes(String(pid || ''));
     if (app.project && app.project.crmJob && of(app.project.crmJob.pid)) { app.toJob(job); return; }
     const mine = store.listProjects().map(x => store.loadProject(x.id)).find(p => p && p.crmJob && of(p.crmJob.pid));
     if (mine) { app.open(mine); app.toJob(job); return; }
-    const cloud = (await app.ebPlans()).filter(r => r && of(r.pid)).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
-    if (cloud) { app.openCloudPlan(cloud); app.toJob(job); return; }
-    const jobs = await app.ebJobs(); const j = jobs.find(x => x.id === job) || { id: job, name: q.get('name') || job, kind: q.get('kind') || 'job' };
+    app.jobSoon = true; const cloud = (await app.ebPlans()).filter(r => r && of(r.pid)).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0]; if (await moved()) return;
+    if (cloud) { app.jobSoon = false; app.openCloudPlan(cloud); app.toJob(job); return; }
+    const jobs = await app.ebJobs(); if (await moved()) return; app.jobSoon = false; const j = jobs.find(x => x.id === job) || { id: job, name: q.get('name') || job, kind: q.get('kind') || 'job' };
     const P = newProject(j.name || 'Plan', 'custom'); P.crmJob = { pid: String(j.id), name: j.name || '', kind: j.kind || 'job' }; P.client = j.client || ''; P.address = j.address || '';
     app.open(P, true);
     app.toast(`New plan for ${j.name || job}. Its estimate goes into the Estimate Builder on that job.`, 6000);
