@@ -360,7 +360,7 @@ PB.setPrice = function(m){
   if (/^rb:/.test(key)) return editRates(function(list){
     var row = list.filter(function(r){ return r && rbKey(r) === key; })[0];
     if (!row) return { ok: false, why: 'that Rate Book line is not there any more' };
-    row.cost = cost; row.date = nowIso().slice(0, 10); row.updatedAt = nowIso(); row.priceBy = meName(); row.priceFrom = 'PlanBuilder (typed by a person)';
+    row.cost = cost; row.date = window._gcDay(); row.updatedAt = nowIso(); row.priceBy = meName(); row.priceFrom = 'PlanBuilder (typed by a person)';
     return { ok: true };
   });
   if (/^prod:/.test(key)) { var id = key.slice(5); return idbGet('priceEdits').then(function(e){ e = jp(e, {}); if (!e || typeof e !== 'object' || Array.isArray(e)) e = {}; e[id] = cost; return idbSet('priceEdits', e).then(function(){ push('priceEdits', e); emit('prices', {}); return { ok: true }; }); }); }

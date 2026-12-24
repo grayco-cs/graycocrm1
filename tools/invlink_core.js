@@ -206,7 +206,7 @@ function isOverdue(r, today){ var d = day(r.dueDate || r.due); return openBal(r)
 function plan(lists, opts){
   opts = opts || {};
   var invs = arr(lists.invs), projects = arr(lists.projects), customers = arr(lists.customers);
-  var today = opts.today || new Date().toISOString().slice(0, 10), cut = opts.olderBefore || OLDER_BEFORE;
+  var today = opts.today || window._gcDay(), cut = opts.olderBefore || OLDER_BEFORE;
   var amap = aliasMap(customers), P = {}; projects.forEach(function(p){ P[s(p.id)] = p; });
   var live = invs.filter(function(v){ return isClient(v) && !isArchived(v) && !v.deleted && !/^(void|deleted)$/i.test(s(v.status)); });
   var qb = live.filter(isQB), crmMade = live.filter(function(v){ return !isQB(v); });

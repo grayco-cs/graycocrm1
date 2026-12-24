@@ -366,7 +366,7 @@ W._gcTodoExt = Array.isArray(W._gcTodoExt) ? W._gcTodoExt : [];
 W._gcTodoExt.push(function(){
   try {
     if (!isOwner()) return [];
-    var t0 = new Date().toISOString().slice(0, 10), out = [];
+    var t0 = window._gcDay(), out = [];
     leads().forEach(function(l){
       var dd = l && l.bidCoi && lastDec(l.bidCoi);
       if (!dd || !dd.primeVsGc || dd.byTier !== 'est' || arr(dd.seen).length || deadL(l)) return;

@@ -42,7 +42,7 @@ function canGive(p){
 /* paperwork (the SUBSYNC rule): W-9, a COI that has not expired, workers' comp (or exempt) */
 function papers(sb){
   var files = arr(sb.files), fk = function(re){ return files.some(function(f){ return re.test(s(f.kind) + ' ' + s(f.sub) + ' ' + s(f.label) + ' ' + s(f.name)); }); };
-  var out = [], today = new Date().toISOString().slice(0, 10);
+  var out = [], today = window._gcDay();
   if (!(sb.w9 || fk(/w-?9/i))) out.push('W-9');
   var ce = s(sb.insExp || sb.coiExp || sb.glExp || sb.insuranceExp).slice(0, 10);
   if (!(sb.coi || ce || fk(/\bcoi\b|liabil/i))) out.push('COI'); else if (ce && /^\d{4}-\d{2}-\d{2}$/.test(ce) && ce < today) out.push('COI (expired ' + ce + ')');

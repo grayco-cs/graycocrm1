@@ -309,7 +309,7 @@ function setupFor(a){ return SETUP[s(a && a.key)] || [ASK + 'invoices and statem
 var CLOSED = /complete|closed|lost|cancel|archiv|dead|declin/i;
 function check(input){
   input = input || {};
-  var today = ymd(input.today) || new Date().toISOString().slice(0, 10), own = input.own;
+  var today = ymd(input.today) || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }), own = input.own;
   var list = accounts(input.accounts), byId = {}; list.forEach(function(a){ byId[a.id] = a; });
   var done = obj(input.done), dec = obj(obj(input.decisions).items || input.decisions);
   var projects = arr(input.projects).filter(function(p){ return p.id != null && !p.deleted; }), P = {}; projects.forEach(function(p){ P[s(p.id)] = p; });

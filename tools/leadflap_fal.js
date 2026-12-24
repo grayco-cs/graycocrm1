@@ -44,7 +44,7 @@ async function fileAsLeads(){
     var cand = { id:lid, company:s(p.client||p.name)||(isQB?'QuickBooks customer':'CompanyCam lead'), name:s(p.name),
                  contact:s(p.contact||p.clientName), phone:s(p.clientPhone||p.phone), email:s(p.clientEmail||p.email), address:s(p.address),
                  projectType:s(p.type), estValue:0, priority:'Medium', source:(isQB?'QuickBooks':'CompanyCam'), status:'new',
-                 created:new Date().toISOString().slice(0,10), ccamId:cc||undefined, qbId:qb||undefined,
+                 created:window._gcDay(), ccamId:cc||undefined, qbId:qb||undefined,
                  ccamUrl:s(p.ccamUrl||p.companyCamUrl)||undefined, fromProjectId:p.id,
                  note:'Kept off the job board: '+(isQB?'a QuickBooks customer':'a CompanyCam project')+' with nothing on it. Give it a contract, a note or an invoice to make it a job.' };
     have['id:'+lid]=1; have['p:'+p.id]=1; if(cc) have['cc:'+cc]=1; if(qb) have['qb:'+qb]=1;
