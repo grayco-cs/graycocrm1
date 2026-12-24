@@ -95,7 +95,7 @@ async function act(body, who){
   const all = await loadAll(), po = all.find(function(x){ return s(x.id) === poId; });
   if (!po) return { ok: false, code: 404, error: 'This PO is not in the CRM.' };
   if (a === 'get') {
-    const ctx = await PS.ctxFor(C, po, all), today = new Date().toISOString().slice(0, 10);
+    const ctx = await PS.ctxFor(C, po, all), today = require('./_lib/memday.js').day();
     const sup = P.model(po, ctx, { copy: 'supplier', today: today }), out = { ok: true, can: R, po: view(po, R), job: { id: s(ctx.job.id), name: s(ctx.job.name), address: s(ctx.job.address), commercial: P.isCommercial(ctx.job) }, supplier: sup };
     if (R.cost) out.internal = P.model(po, ctx, { copy: 'internal', today: today });
     return out;
@@ -103,7 +103,7 @@ async function act(body, who){
   if (a === 'pdf') {
     const copy = s(body.copy) === 'internal' ? 'internal' : 'supplier';
     if (copy === 'internal' && !R.cost) return { ok: false, code: 403, error: 'The internal copy (with costs) is for staff with cost permission.' };
-    const ctx = await PS.ctxFor(C, po, all), m = P.model(po, ctx, { copy: copy, today: new Date().toISOString().slice(0, 10) });
+    const ctx = await PS.ctxFor(C, po, all), m = P.model(po, ctx, { copy: copy, today: require('./_lib/memday.js').day() });
     return { ok: true, filename: P.filename(m), base64: PS._D.pdf(m).toString('base64') };
   }
   if (a === 'save') {

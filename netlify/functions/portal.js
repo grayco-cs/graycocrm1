@@ -453,8 +453,9 @@ function invAmount(r){ return OS1().inv.amount(r); }   /* patch ONESOURCE */
 function invCustStatus(r, bal, today){
   const st = low(r.status);
   if (bal <= 0 && (invPaid(r) || invAmount(r) > 0)) return 'Paid';
+  if (require('../../sentproof-core.js').unsent(r)) return 'Not due yet';   /* patch SENTPROOF: waiting for approval and nobody sent it: not late, not owed */
   const due = ymd(r.dueDate || r.due);
-  if (/overdue|late|past/.test(st) || (due && due < (today || new Date().toISOString().slice(0, 10)))) return 'Overdue';
+  if (/overdue|late|past/.test(st) || (due && due < (today || require('./_lib/memday.js').day()))) return 'Overdue';
   if (bal > 0 && bal < invAmount(r) - 0.004) return 'Partly paid';   /* patch PORTALQA: the CRM's "partial" — was shown as Sent with the full amount */
   if (/sent|emailed|mailed/.test(st) || r.emailedAt || r.firstSentDate) return 'Sent';
   if (/approv/.test(st) || r.approved === true || r._approvedAt) return 'Approved';
@@ -491,7 +492,7 @@ function invFinal(r){ return r.isFinal === true || r.final === true || /^final/i
    step marked draft is never shown. */
 function portalSteps(p, sched){
   const pl = p && p.schedPlan; if (!pl || !Array.isArray(pl.steps)) return [];
-  const t = new Date().toISOString().slice(0, 10);
+  const t = require('./_lib/memday.js').day();
   let live = null;
   if (Array.isArray(sched)) { live = {}; SCHEDVIS.visible(sched).forEach(function(r){ if (r && s(r.pid || r.projectId) === s(p.id) && s(r.tplTask) && r.customerVisible !== false) live[s(r.tplTask)] = 1; }); }
   const l = pl.steps.filter(function(x){ return x && x.portal === true && s(x.name) && x.draft !== true && (!live || live[s(x.id)]); }).slice(0, 40).map(function(x){ const e = ymd(x.end) || ymd(x.date); return { name: clip(x.name, 90), date: ymd(x.date), end: ymd(x.end), done: !!x.done || (!!e && e < t) }; });
@@ -538,13 +539,13 @@ function rowShown(r, p){
    progress), "Tentative" only on a Relaxed job, one "Estimated completion" past the window; the job's name is taken off a row's title */
 function custTimeline(p, sched, users, today){
   const all = custStepsAll(p, sched, users, true), Y = SYN();
-  return Y.custWindow(all, today || new Date().toISOString().slice(0, 10), { relaxed: Y.modeOf(p) === 'relaxed' });
+  return Y.custWindow(all, today || require('./_lib/memday.js').day(), { relaxed: Y.modeOf(p) === 'relaxed' });
 }
 function custSteps(p, sched, users){ return custTimeline(p, sched, users).steps; }
 function custStepsAll(p, sched, users, rich){
   const plan = portalSteps(p, sched).map(function(x){ return { name: x.name, date: x.date, end: x.end, done: x.done }; });
   if (!Array.isArray(sched) || !p) { const k0 = plan.findIndex(function(x){ return !x.done; }); if (k0 >= 0) plan[k0].now = true; return plan; }
-  const t = new Date().toISOString().slice(0, 10), planIds = {}, planDays = {}, seen = {};
+  const t = require('./_lib/memday.js').day(), planIds = {}, planDays = {}, seen = {};
   const pl = p.schedPlan && Array.isArray(p.schedPlan.steps) ? p.schedPlan.steps : [];
   pl.forEach(function(x){ if (x && x.id) planIds[s(x.id)] = 1; });
   plan.forEach(function(x){ if (x.date) planDays[x.date] = 1; seen[low(x.name) + '|' + x.date] = 1; });
@@ -1151,7 +1152,7 @@ async function verDocs(data, p){
 }
 async function buildView(data, p, opts){
   opts = opts || {};
-  try { data = await require('./_lib/invhold.js').forCustomer(data, { keep: opts.keepInv }); } catch (e) { console.error('[invhold]', e && e.message); }   /* patch ACCTANS (owner 12/24): an invoice waiting for its approval is not the customer's yet */
+  try { data = await require('./_lib/invhold.js').forCustomer(data, { keep: opts.keepInv }); } catch (e) { console.error('[invhold]', e && e.message); data = require('./_lib/invhold.js').safe(data); }   /* patch ACCTANS (owner 12/24): an invoice waiting for its approval is not the customer's yet */
   const pid = s(p.id);
   let schedNow = data.schedule;   /* patch SCHEDPICK: the plan steps are checked against the real schedule */
   if (!Array.isArray(schedNow)) { try { schedNow = arr((await kvRead(['schedule'])).schedule); } catch (e) { schedNow = []; } }
@@ -1269,7 +1270,7 @@ async function buildView(data, p, opts){
      rule as the CRM); two equal payments on one day are two payments */
   payments = OS1().inv.jobReceipts(invoices.filter(function(r){ return !(invAmount(r) < 0); }), jobPays).map(function(x){ return { date: x.date, amount: x.amount, method: methodOf(x.row || x.inv || {}) }; });
   const paid = money(payments.reduce(function(t, x){ return t + x.amount; }, 0));
-  const due = Math.max(0, money(invOut.reduce(function(t, x){ return t + x.balance; }, 0)));   /* patch MONEYFLOW: a credit (below 0) comes off what is due */
+  const due = Math.max(0, money(invOut.reduce(function(t, x){ return t + (x.status === 'Not due yet' ? 0 : x.balance); }, 0)));   /* patch MONEYFLOW: a credit (below 0) comes off what is due */
   const paySched = paySchedView(p, invoices, cos);   /* patch PAYTERMS */
 
   const stage = stageOf(p, { invoices: invoices, openPunch: openPunch, proposals: ests.length + (pgOk ? 1 : 0), leadStage: lead && (lead.stage || lead.status) });
@@ -1665,7 +1666,7 @@ function claimTotals(c){
 }
 function claimRecDep(c){ return claimTotals(c).recDep; }
 function insMoney(p, c, ctx){
-  const today = new Date().toISOString().slice(0, 10);
+  const today = require('./_lib/memday.js').day();
   const deductible = money(num(c.deductible) || num(p.deductible));   /* patch BB2: the claim first */
   /* what the customer pays on top of the deductible: upgrades / items the insurance does not cover.
      An approved change order counts unless it is a supplement (the insurance pays those). */
@@ -1734,7 +1735,7 @@ function insMoney(p, c, ctx){
 }
 function insTimeline(p, c, stage, f, m, groups, cos, invoices){
   /* the step the claim is IN = the furthest step reached; everything before it is done */
-  const today = new Date().toISOString().slice(0, 10);
+  const today = require('./_lib/memday.js').day();
   const st = low(p.status);
   const complete = stage >= 7 || !!ymd(p.completionDate || p.completedAt);
   const supps = arr(p.supplements).concat(arr(c.supplements)).filter(function(x){ return x.deleted !== true; });
@@ -3753,6 +3754,7 @@ async function runReminders(opts){
       const first = !prev || !prev.first_sent_at;
       if (!first && prev.last_reminder_at && now - new Date(prev.last_reminder_at) < REMIND_EVERY) { report.skipped++; continue; }
       if (first && prev && prev.last_reminder_at && now - new Date(prev.last_reminder_at) < DAY) { report.skipped++; continue; }   /* a try today already */
+      if (require('./_lib/invhold.js').workWait(data, inv, now.getTime())) { report.skipped++; continue; }   /* patch COLOCK2: also the first e-mail */
       if (!first) { try { if (await require('./_lib/invhold.js').held(data, inv, now.getTime())) { report.skipped++; continue; } } catch (e) {} }   /* patch ACCTANS */
       if (!first && await require('./_lib/invhold.js').payWait(inv)) { report.skipped++; report.payWaiting = (report.payWaiting || 0) + 1; continue; }   /* patch PAYJOIN: a recorded payment waits on Data check */
       const view = await buildView(data, p, { keepInv: invId });

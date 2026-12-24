@@ -521,7 +521,7 @@ async function inboundSms(p){
      the person coming (else the PM) is texted at once + ⚠ Customer replied on the job's messages. Never an automatic reply to them. */
   try { const wr = await require('./_lib/welcome.js').handleReply(ph, body, at); if (wr && wr.handled) { out.welcomeReply = { confirmed: !!wr.confirmed, replied: !!wr.replied, apptId: wr.apptId, pmTexted: !!(wr.pmText && wr.pmText.ok) }; return out; } } catch (e) { out.welcomeReplyError = s(e && e.message); }
   let data = {};
-  try { data = await core().kvRead(['projects', 'customers', 'subs', 'vendors', 'leads', 'schedule', 'users', 'gc_deleted_projects', 'gc_team_settings', 'invs', 'invoices']); } catch (e) {}
+  try { data = await core().kvRead(['projects', 'customers', 'subs', 'vendors', 'leads', 'schedule', 'users', 'gc_deleted_projects', 'gc_team_settings', 'invs', 'invoices', 'changeOrders', 'cos'] /* COLOCK2 */); } catch (e) {}
   let who = S.match(data, ph);
   if (!who && own.pid) { const p0 = arrL(data.projects).find(x => x && s(x.id) === s(own.pid)); if (p0) who = { kind: 'customer', pid: s(p0.id), name: s(p0.client), job: p0 }; }
   let job = who && who.job ? who.job : null, pid = who && who.pid ? who.pid : '';
