@@ -53,7 +53,8 @@ function save(){ try { var l = W._crm && W._crm.invoices; if (Array.isArray(l) &
 var KEYS = ['status', 'sentDate', 'sentBy', 'sendPress', 'autoSentAt'];
 function today(){ return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); }
 function stamp(id, press, auto){ var iv = invOf(id), was = {}, at = new Date().toISOString(); KEYS.forEach(function(k){ was[k] = iv[k]; });
-  put(id, Object.assign({ status: /^paid/.test(low(iv.status)) ? iv.status : 'sent', sentDate: s(iv.sentDate) || today(), updatedAt: at, savedAt: at }, press ? { sentBy: press.by, sendPress: press } : auto ? { autoSentAt: at } : {}));
+  var due = R.dueOn(iv, s(iv.sentDate) || today()); was.due = iv.due; was.dueDate = iv.dueDate;
+  put(id, Object.assign({ due: due, dueDate: due, status: /^paid/.test(low(iv.status)) ? iv.status : 'sent', sentDate: s(iv.sentDate) || today(), updatedAt: at, savedAt: at }, press ? { sentBy: press.by, sendPress: press } : auto ? { autoSentAt: at } : {}));
   return was; }
 function unstamp(id, was){ var at = new Date().toISOString(); put(id, function(x){ return Object.assign({}, was, { updatedAt: at, savedAt: at }); }); }
 /* what followed a send before: the income line, and the old list on this computer */
@@ -103,6 +104,10 @@ var CSS = '#gc-is{position:fixed;inset:0;z-index:2147483000;background:rgba(17,2
   + '#gc-is button.go{background:#15803d;border-color:#15803d;color:#fff;margin-top:16px}#gc-is button[disabled]{opacity:.55;cursor:default}#gc-is .two{display:flex;gap:10px}'
   + '#gc-is button.ln{border:0;min-height:44px;font-weight:600;font-size:13px;color:#4b5563;text-decoration:underline}#gc-is .m{margin-top:12px;padding:10px 12px;border-radius:10px;background:#fff7ed;color:#9a3412;font-size:14px;line-height:1.4}#gc-is .m.ok{background:#ecfdf5;color:#065f46}';
 function css(){ if (D.getElementById('gc-is-css')) return; var c = D.createElement('style'); c.id = 'gc-is-css'; c.textContent = CSS; D.head.appendChild(c); }
+function nice(d){ var x = new Date(s(d).slice(0, 10) + 'T12:00:00Z'); return isNaN(x) ? s(d) : x.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }); }
+/* the due date the customer gets with this Send; a date that had passed starts again from today (one a person typed stays) */
+function dueSay(iv, done){ var have = s(iv.due || iv.dueDate).slice(0, 10), due = done && have ? have : R.dueOn(iv, s(iv.sentDate).slice(0, 10) || today());
+  return '<b>Due ' + esc(nice(due)) + '</b>' + (have && have !== due ? ' (new: ' + esc(nice(have)) + ' has passed)' : due < today() ? ' (already passed)' : ''); }
 function close(){ var o = D.getElementById('gc-is'); if (o) o.remove(); }
 function ask(id){
   var iv = invOf(id); if (!iv) { toast('This invoice is not on this computer yet.', true); return; }
@@ -111,7 +116,7 @@ function ask(id){
   var p = jobOf(iv), who = s(iv.client || iv.customer || (p && (p.client || p.customer))) || 'the customer', st = low(iv.status), done = /sent|paid/.test(st) && !/unsent|unpaid/.test(st), miss = papers(iv), o = D.createElement('div');
   o.id = 'gc-is'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-label', 'Send invoice');
   o.innerHTML = '<div class="b"><h3>Send invoice</h3><div class="t"><b>Invoice #' + esc(numOf(iv)) + '</b> · ' + esc(s(p && p.name) || s(iv.project)) + '</div><div class="a">' + esc(money(amtOf(iv))) + '</div>'
-    + '<div class="t">' + (done ? 'Marked sent' + (s(iv.sentDate) ? ' on ' + esc(iv.sentDate) : '') + (s(iv.sentBy) ? ' by ' + esc(iv.sentBy) : '') + '.' : 'To ' + esc(who) + ', the way they get our messages (e-mail, text or portal).') + '</div>'
+    + '<div class="t" data-is-due>' + dueSay(iv, done) + '</div><div class="t">' + (done ? 'Marked sent' + (s(iv.sentDate) ? ' on ' + esc(iv.sentDate) : '') + (s(iv.sentBy) ? ' by ' + esc(iv.sentBy) : '') + '.' : 'To ' + esc(who) + ', the way they get our messages (e-mail, text or portal).') + '</div>'
     + (miss.length ? '<div class="m">The final invoice waits for: ' + esc(miss.map(function(x){ return s(x.label); }).join(', ')) + '. (Job → Paperwork)</div>' : '')
     + '<div class="m" data-is-msg hidden></div>'
     + '<button type="button" class="go" data-is="send"' + (miss.length && !isAdmin() ? ' disabled' : '') + '>' + (miss.length && isAdmin() ? 'Send anyway' : 'Send to ' + esc(who.length > 28 ? 'the customer' : who)) + '</button>'

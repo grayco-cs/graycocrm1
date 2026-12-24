@@ -34,7 +34,7 @@ const gone = c => H.waitFor(c, () => !document.getElementById('gc-is'), null, 25
 
 const P = await open('demo.pm@example.com', 'ir-pm', { mobile: true });
 console.log('1 the PM presses Send');
-await P.ev(() => window._gcInvoiceSendMenu('S1')); await wait(300); let t = await sheet(P); ok(/#S1/.test(t) && /\$1,200\.00/.test(t) && /Sample Porch Customer/.test(t), '1a one window: which, how much, to whom', t); await shot(P, 'send_phone');
+await P.ev(() => window._gcInvoiceSendMenu('S1')); await wait(300); let t = await sheet(P); ok(/#S1/.test(t) && /Due [A-Z][a-z]{2} \d/.test(t) && /\$1,200\.00/.test(t) && /Sample Porch Customer/.test(t), '1a one window: which, how much, to whom', t); await shot(P, 'send_phone');
 await P.ev(() => { const b = document.querySelector('#gc-is [data-is="send"]'); b.click(); b.click(); window._gcSendInvoiceNow('S1'); }); await gone(P);
 let x = await get(P, 'S1'); ok(went.S1 === 1 && checks.S1 === 1 && x.status === 'sent' && x.sendPress.email === 'demo.pm@example.com', '1b three presses: one send, marked with who pressed', [went, checks, x]); await shot(P, 'sent_phone');
 await P.ev(() => window._gcInvoiceSendMenu('S1')); await wait(300); t = await sheet(P); ok(/Marked sent on/.test(t), '1c opened again it says it was sent', t); await P.ev(() => document.querySelector('#gc-is [data-is="send"]').click()); await gone(P); ok(went.S1 === 1, '1d … and a press there sends nothing twice', went);

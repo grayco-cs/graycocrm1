@@ -136,9 +136,13 @@ async function settle(D, cid){
 async function send(body, who, D){
   const id = s(body && body.invoiceId), em = low(who && who.email); if (!id || !em) return out(400, { ok: false, error: 'Which invoice?' });
   const data = await D.crmData(true), got = brought(body, data, D, who, em);
+  /* a new job and invoice, not in the cloud yet: his press is remembered, so the page's "it goes out by itself" is true once both are there (pressOf checks his role then) */
+  const keep = async function(){ const u = userOf(data, em); if (u && !/\bapm\b|assistant p|superintendent|^super\b/i.test(s(u.role))) { try { await note(D, { id: id, at: new Date().toISOString(), by: em, ask: true }); } catch (e) {} } };
+  if (got && got.notSaved) await keep();
   if (got && got.error) return out(200, Object.assign({ ok: false, invoiceId: id }, got));
   if (got) lay(data, got.inv);
   const ij = D.invoiceAndJob(data, id);
+  if (!ij) await keep();
   if (!ij) return out(404, { ok: false, retry: true, error: 'The invoice (or its job) is not saved in the cloud yet.' });
   const r = ij.r, p = ij.p, role = D.admin ? 'admin' : D.office ? 'office' : roleFor(data, p, em, D.pmOf), name = s(p.client || p.customer);
   if (!role) return out(403, { ok: false, notYours: true, error: NOTMINE });

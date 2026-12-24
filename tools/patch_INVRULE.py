@@ -57,8 +57,7 @@ INDEX = [
  # the due date a person typed, or the job's payment terms (net 15, on receipt), stays: the clean-up emptied it on a draft and gave every invoice 30 days
  ("/* \u2500\u2500 make one invoice tell a consistent story \u2500", """/* patch INVRULE: the invoice's own payment terms; without any it is Net 30, as before */
 window._gcInvTerm = function(inv){
-  var t=String((inv&&inv.payTerms)||'').toLowerCase().replace(/[^a-z0-9]/g,''), m=/^net(\\d{1,3})$/.exec(t), n=/receipt/.test(t)?0:m?+m[1]:TERMS;
-  return { days:n, label:n?'Net '+n:'Due on receipt' };
+  try{ return window.GCAcctAns.send.term(inv); }catch(e){ return { days:TERMS, label:'Net '+TERMS }; }   /* the rule: acctans-core.js */
 };
 /* \u2500\u2500 make one invoice tell a consistent story \u2500"""),
  ("      var wantP=ymd(plus(sp,TERMS));", "      var wantP=ymd(plus(sp,window._gcInvTerm(inv).days));"),
