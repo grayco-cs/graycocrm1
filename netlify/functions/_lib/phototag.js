@@ -27,7 +27,7 @@ async function kvPut(key, value, f){ f = f || fetch; const r = await f(sbUrl() +
 async function photoRecords(f){
   let v = await kvGet('gc_photos', f);
   if (v && !Array.isArray(v) && Array.isArray(v.recs)) v = v.recs;
-  if (!Array.isArray(v)) { const man = await kvGet('gc_photos__manifest', f); const n = man && (man.chunks || man.n || (Array.isArray(man.keys) ? man.keys.length : 0)); v = []; for (let i = 0; i < (n || 0) && i < 40; i++) { const c = await kvGet('gc_photos__chunk' + i, f); const a = Array.isArray(c) ? c : c && Array.isArray(c.recs) ? c.recs : []; v = v.concat(a); } }
+  else v = await require('./kvpieces.js').list('gc_photos', f);   /* the one shared reader; not whole right now = an error, the next run reads it again */
   return arr(v).filter(function(r){ return r && r.id && r.deleted !== true && r.source !== 'ccflag' && (r.thumbRef || r.ref); });
 }
 /* a small picture: the storage's resize when it has one, else the thumbnail file itself (under 4 MB) */
@@ -63,9 +63,10 @@ async function run(opts){
   if (st.day !== day()) { st.day = day(); st.count = 0; }
   const cap = X.dailyMax(), room = Math.max(0, cap - st.count);
   if (!room) return { tagged: 0, why: 'daily limit reached (' + cap + ')', count: st.count, cap };
-  const recs = (await photoRecords(f)).filter(function(r){ return !st.map[r.id]; }).sort(function(a, b){ return s(b.at || b.addedAt) < s(a.at || a.addedAt) ? -1 : 1; });
+  let all; try { all = await photoRecords(f); } catch (e) { return { tagged: 0, why: 'the photo list could not be read; the next run reads it again' }; }
+  const recs = all.filter(function(r){ return !st.map[r.id]; }).sort(function(a, b){ return s(b.at || b.addedAt) < s(a.at || a.addedAt) ? -1 : 1; });
   let todo = recs.map(function(r){ return { key: r.id, jobId: s(r.jobId), ref: r.thumbRef || r.ref, note: [r.note, r.caption, r.tag].map(s).join(' ') }; });
-  if (todo.length < BATCH) { const cc = await ccPhotos((await kvGet('projects', f)) || [], f); todo = todo.concat(cc.filter(function(x){ return !st.map[x.key]; })); }
+  if (todo.length < BATCH) { const cc = await ccPhotos(await require('./kvpieces.js').list('projects', f).catch(() => []), f); todo = todo.concat(cc.filter(function(x){ return !st.map[x.key]; })); }
   todo = todo.slice(0, Math.min(room, opts.limit || BATCH));
   let tagged = 0, failed = 0;
   for (const it of todo) {

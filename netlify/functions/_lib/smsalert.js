@@ -199,7 +199,7 @@ const _D = {
   },
   /* LSAFLOW2: an office To-Do (once per id; a closed one with the same id is opened again) */
   officeTask: async o => { const at = new Date(_D.now()).toISOString(); let added = false;
-    const w = await core().kvListUpdate('gc_office_tasks', l => { const cur = l.find(x => x && x.id === o.id);
+    const w = await core().kvListUpdate('gc_office_tasks', l => { added = false; const cur = l.find(x => x && x.id === o.id);
       /* OWNWEEK: o.raise — an open one is kept (not added twice) but goes up to o.prio / o.label (the 24 h "assign a PM" step) */
       if (cur && !cur.done && o.raise && (cur.prio !== o.prio || cur.label !== o.label)) { cur.prio = o.prio; cur.label = o.label; cur.updatedAt = at; return { list: l, check: l2 => l2.some(x => x && x.id === o.id && x.prio === o.prio) }; }
       if (cur && !cur.done) return null;
@@ -226,7 +226,7 @@ const _D = {
   textLog: async row => { const w = await core().kvListUpdate('gc_text_log', l => ({ list: l.concat([row]).slice(-1500), check: l2 => l2.some(x => x && x.id === row.id) })); return !!(w && w.ok); },
   /* LSAINTAKE: "📞 Google call — fill in the lead" for the office (To-Do + a phone push); closed by the intake / an assignment */
   intakeTodo: async o => { const id = 'LSAIN_' + o.leadId, at = new Date(_D.now()).toISOString(); let added = false;
-    const w = await core().kvListUpdate('gc_office_tasks', l => l.some(x => x && x.id === id) ? null : (added = true, { list: l.concat([{ id, kind: 'lsa_intake', leadId: o.leadId, code: o.code, label: (o.em ? '🚨 ' : '') + '📞 Google call — notes for the owners (optional): ' + o.name + (phone10(o.phone).length === 10 ? ' ' + tidy(o.phone) : ''), note: (o.said ? o.said + '\n' : '') + 'Optional: Leads → 📞 Google calls → 📝 Notes — what they need, the address. The owners already have the text and assign the PM; this holds nothing up.', assignees: ['office'], prio: 'normal', due: at.slice(0, 10), addedBy: 'Google LSA', addedAt: at, updatedAt: at, done: false }]), check: l2 => l2.some(x => x && x.id === id) }));
+    const w = await core().kvListUpdate('gc_office_tasks', l => l.some(x => x && x.id === id) ? (added = false, null) : (added = true, { list: l.concat([{ id, kind: 'lsa_intake', leadId: o.leadId, code: o.code, label: (o.em ? '🚨 ' : '') + '📞 Google call — notes for the owners (optional): ' + o.name + (phone10(o.phone).length === 10 ? ' ' + tidy(o.phone) : ''), note: (o.said ? o.said + '\n' : '') + 'Optional: Leads → 📞 Google calls → 📝 Notes — what they need, the address. The owners already have the text and assign the PM; this holds nothing up.', assignees: ['office'], prio: 'normal', due: at.slice(0, 10), addedBy: 'Google LSA', addedAt: at, updatedAt: at, done: false }]), check: l2 => l2.some(x => x && x.id === id) }));
     let pushed = null; if (added) { try { const pp = await _D.people(); const em = officeEmails(pp); if (em.length) pushed = await require('./staffpush.js').send(em, { title: '📞 Google call — notes (optional)', body: clip(o.name + (phone10(o.phone).length === 10 ? ' ' + tidy(o.phone) : '') + (o.said ? ' — ' + o.said : ''), 170), url: site() + '/#leads&lead=' + encodeURIComponent(o.leadId) + '&intake=1', tag: 'lsa-in-' + o.leadId }); } catch (e) { pushed = { error: s(e && e.message) }; } }
     return { todo: !!(w && w.ok), pushed }; },
   intakeDone: async (leadId, why) => { const id = 'LSAIN_' + leadId, at = new Date(_D.now()).toISOString();

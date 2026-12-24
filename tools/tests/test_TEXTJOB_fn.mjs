@@ -218,10 +218,10 @@ async function world(day, paused){
   console.log('9. saves at the same moment, and a big list kept in pieces');
   await world('2026-12-22'); await Promise.all([text(ADM, 'new lead Ann One 901-555-0121 deck'), text(OFF, 'new lead Ben Two 901-555-0124 fence'), text(PAT, 'new lead Cal Three 901-555-0125 roof')]);
   ok(['0121', '0124', '0125'].every(x => jobOf('901555' + x).length === 1) && jobs().length === 6, 'three people at once: three jobs, none lost', jobs().map(p => p.name));
-  await world('2026-12-22'); const all = jobs(); KV.delete('projects'); setKv('projects__chunk0', all.slice(0, 2)); setKv('projects__chunk1', all.slice(2)); setKv('projects__manifest', { chunked: true, count: 2, total: 3, at: 'x', gen: 'g', sig: ['a', 'b'] }); setKv('gc_epoch', { epoch: 'E9' });
+  await world('2026-12-22'); const all = jobs(); KV.delete('projects'); setKv('projects__chunk0', all.slice(0, 2)); setKv('projects__chunk1', all.slice(2)); const SIG = require(path.join(SRC, '_lib/kvpieces.js')).sig; setKv('projects__manifest', { chunked: true, count: 2, total: 3, at: 'x', gen: 'g', sig: [all.slice(0, 2), all.slice(2)].map(SIG) }); setKv('gc_epoch', { epoch: 'E9' });
   await text(ADM, 'new lead Deb Four 901-555-0126 deck');
   const c1 = getKv('projects__chunk1'), man = getKv('projects__manifest');
-  ok(!KV.has('projects') && c1.length === 2 && /Deb Four/.test(c1[1].client) && man.total === 4 && man.count === 2 && !man.sig, 'the job goes in the last piece and the pieces still read as one complete set', { man, n: c1.length });
+  ok(!KV.has('projects') && c1.length === 2 && /Deb Four/.test(c1[1].client) && man.total === 4 && man.count === 2 && JSON.stringify(man.sig) === JSON.stringify([getKv('projects__chunk0'), c1].map(SIG)), 'the job goes in the last piece and the pieces still read as one complete set', { man, n: c1.length });
 
   /* what test_TEXTNOTES.mjs shows on a computer and a phone: the stored result of real texts, as the server left it */
   if (process.env.TJ_OUT) {

@@ -103,9 +103,9 @@ async function flushDue(){
   out.due = due.length;
   for (const row of due) {
     let claimed = false;
-    await _deps.kvListUpdate(KEY, function(l2){ const x = l2.find(y => s(y.id) === s(row.id)); if (!x || x.status !== 'held') { claimed = false; return null; } claimed = true;
+    const cw = await _deps.kvListUpdate(KEY, function(l2){ const x = l2.find(y => s(y.id) === s(row.id)); if (!x || x.status !== 'held') { claimed = false; return null; } claimed = true;
       return { list: l2.map(y => s(y.id) === s(row.id) ? Object.assign({}, y, { status: 'sending' }) : y), check: l3 => l3.some(y => s(y.id) === s(row.id) && y.status === 'sending') }; }).catch(() => null);
-    if (!claimed) continue;
+    if (!claimed || !cw || cw.ok === false) continue;
     let r = null; try { r = await send(row); } catch (e) { r = { sent: 0, why: s(e && e.message) }; }
     await mark(row.id, r); if (r && r.sent) out.sent++;
   }
