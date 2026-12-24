@@ -106,6 +106,11 @@ export const MEASURE = 'needs measuring', WALLS_OLD = 'Made before December 24. 
 export const wallsNotSure = L => !!(L && L.wallsRead && L.wallsRead.sure === false && !L.wallsRead.ok);
 /** the roofs of a plan read from a set lie over its top floor's walls → true when that floor's walls are not sure (a roof drawn by hand stays) */
 export const roofsFromWalls = P => { const L = (P.levels || [])[(P.levels || []).length - 1]; return !!L && wallsNotSure(L) && (P.roofs || []).some(r => r.fromWalls); };
+/* patch WALLSTOP2: a floor read from a sheet, until a person says its walls were checked against it (wallsRead.ok: name and date). Its amounts
+   are shown, marked, and go to no estimate, bid scope or customer by themselves. A floor drawn by hand is a person's own. */
+export const NOT_PROVEN = 'Not proven: measure before you use this';
+export const floorRead = L => !!(L && L.planSrc && (L.walls || []).length && !(L.wallsRead && L.wallsRead.ok));
+export const waits = l => !!(l && (l.measure || l.held));
 export const wallsUnchecked = L => !!(L && L.planSrc && !L.wallsRead && (L.walls || []).length);
 
 // opts.book: a price list ({ name, items: {CODE: {desc, unit, replace, remove, material}} }) to price from
@@ -345,6 +350,7 @@ export function computeTakeoff(project, catalog, opts = {}) {
     if ((lab || mat) && !needs.some(n => n.productId === p.id)) needs.push({ productId: p.id, name: p.name, labor: lab, price: mat, fromPlans: !!p.fromPlans });
   });
   if (needs.length) warnings.push(`⚑ Labor price needed: ${needs.length} item${needs.length > 1 ? 's' : ''} on this estimate ha${needs.length > 1 ? 've' : 's'} no ${needs.some(n => n.price) ? 'price or labor' : 'labor'} entered yet (${needs.map(n => n.name).join('; ')}). Enter them in 📦 Catalog.`);
+  const heldF = project.levels.filter(floorRead); if (heldF.length) out.forEach(l => { if (!l.extraId && !l.measure && l.qty > 0) l.held = true; });   // patch WALLSTOP2
   const material = out.reduce((t, l) => t + l.material, 0);
   const labor = out.reduce((t, l) => t + l.laborTotal, 0);
   const tax = out.reduce((t, l) => t + (l.taxBase || 0), 0) * (s.taxRate || 0) / 100;
@@ -357,14 +363,19 @@ export function computeTakeoff(project, catalog, opts = {}) {
   const gkey = l => byRoom ? (l.sources && l.sources[0]) || l.source || 'Other' : l.category;
   out.forEach(l => { const k = gkey(l); let g = groups.find(x => x.key === k); if (!g) { g = { key: k, category: l.category, name: byRoom ? k : categoryName(l.category), lines: [], total: 0 }; groups.push(g); } g.lines.push(l); g.total += l.total; });
   if (byRoom) groups.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-  return { lines: out, groups, totals, summary, warnings, needsPrice: needs, pricedFrom: book ? book.name : 'Your catalog prices', book: !!book, byRoom, noPlaceholders: noPh,
+  return { lines: out, groups, totals, summary, warnings, needsPrice: needs, pricedFrom: book ? book.name : 'Your catalog prices', book: !!book, byRoom, noPlaceholders: noPh, held: heldF.map(L => ({ id: L.id, name: L.name, sheet: (L.planSrc && L.planSrc.sheet) || '' })),
     wallsNotSure: project.levels.filter(wallsNotSure).map(L => ({ id: L.id, name: L.name, sheet: L.wallsRead.sheet || '', why: L.wallsRead.why || [] })), wallsUnchecked: project.levels.filter(wallsUnchecked).map(L => ({ id: L.id, name: L.name, sheet: L.planSrc.sheet || '' })) };   /* patch WALLSTOP */
 }
+
+/** the total of the lines that may go on (patch WALLSTOP2) */
+export function provenTotal(t, s) { const L = t.lines.filter(l => !waits(l)), a = k => L.reduce((x, l) => x + (l[k] || 0), 0), sub = a('material') + a('laborTotal') + a('taxBase') * (+s.taxRate || 0) / 100; return sub * (1 + ((+s.overheadPct || 0) + (+s.profitPct || 0)) / 100); }
+/** the short names of the lines that wait, by trade: 'drywall, paint, base' */
+export function waitNames(t) { const L = t.lines.filter(waits), by = []; L.forEach(l => { const n = String(l.category === 'trim' ? 'base and trim' : categoryName(l.category)).toLowerCase(); if (!by.includes(n)) by.push(n); }); return { n: L.length, names: by }; }
 
 export function estimateCSV(project, t) {
   const q = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const rows = [['Group', 'Code', 'Item', 'Qty', 'Unit', 'Material/unit', 'Labor/unit', 'Material', 'Labor', 'Total', 'Priced from', 'Where']];
-  t.groups.forEach(g => g.lines.forEach(l => rows.push([g.name, l.code || '', l.name, l.measure ? '' : l.qty.toFixed(2), l.unit, l.price.toFixed(2), l.labor.toFixed(2), l.material.toFixed(2), l.laborTotal.toFixed(2), l.total.toFixed(2), l.priced === 'list' ? t.pricedFrom : 'Catalog', l.source])));
+  t.groups.forEach(g => g.lines.forEach(l => rows.push([g.name, l.code || '', l.name, l.measure ? '' : l.qty.toFixed(2), l.unit, l.price.toFixed(2), l.labor.toFixed(2), l.material.toFixed(2), l.laborTotal.toFixed(2), l.total.toFixed(2), l.priced === 'list' ? t.pricedFrom : 'Catalog', (l.held ? NOT_PROVEN + '. ' : '') + l.source])));
   rows.push([]);
   const T = t.totals, st = project.settings;
   const tot = (label, v) => rows.push(['', '', label, '', '', '', '', '', '', v.toFixed(2)]);
@@ -382,6 +393,6 @@ export function lineItemsCSV(project, t) {
   const q = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const act = { rr: 'R&R', replace: 'Replace', remove: 'Remove' }[project.settings.xmActivity || 'rr'];
   const rows = [['Room / group', 'Code', 'Description', 'Activity', 'Qty', 'Unit', 'Unit price', 'Total', 'Notes']];
-  t.groups.forEach(g => g.lines.forEach(l => rows.push([g.name, l.code || '', l.name, l.code ? act : '', l.measure ? '' : l.qty.toFixed(2), l.unit, (l.price + l.labor).toFixed(2), l.total.toFixed(2), l.priced === 'own' ? 'Priced from catalog (no code in price list)' : (l.code ? '' : 'No code')])));
+  t.groups.forEach(g => g.lines.forEach(l => rows.push([g.name, l.code || '', l.name, l.code ? act : '', waits(l) ? '' : l.qty.toFixed(2), l.unit, (l.price + l.labor).toFixed(2), l.held ? '' : l.total.toFixed(2), l.held ? NOT_PROVEN + ` (read from the sheet: ${l.qty.toFixed(2)} ${l.unit})` : l.priced === 'own' ? 'Priced from catalog (no code in price list)' : (l.code ? '' : 'No code')])));
   return rows.map(r => r.map(q).join(',')).join('\r\n');
 }
