@@ -10,11 +10,11 @@ There are no prices in this file or in any public file.
 ## The rows
 
 <!-- ROWS -->
-**212 rows** (114 big-ticket, marked ★ and listed first), three levels each.
+**228 rows** (118 big-ticket, marked ★ and listed first), three levels each.
 
-Cabinets are priced one by one: **119 cabinet products** (every kind and width its own), and a design adds up the ones it has. The other 93 rows are surfaces, assemblies and counted fixtures.
+Cabinets are priced one by one: **119 cabinet products** (every kind and width its own), and a design adds up the ones it has. The other 109 rows are surfaces, assemblies and counted fixtures.
 
-### Kitchen (13 rows and 110 cabinets)
+### Kitchen (17 rows and 110 cabinets)
 
 Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-custom line: slim shaker, raised panel or beadboard doors, or oak, maple or hickory. Best = Custom line: walnut, cherry, teak or white oak, or reeded fronts.
 
@@ -53,7 +53,9 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 |---|---|---|---|---|---|---|---|
 | ★ | Countertops | sq ft | Laminate, butcher block, plain white quartz or basic granite | Veined quartz, most granite, concrete or terrazzo | Marble, quartzite, soapstone, travertine or bold-veined slabs | Template, cutouts and setting. Waterfall ends count as more square feet. | `k.top` |
 | ★ | Backsplash tile | sq ft | White or solid ceramic subway, plain porcelain | Handmade look, glass, terracotta, slate, patterns or mosaics | Marble or stone, or one slab matching the countertop |  | `k.splash` |
-| ★ | Range and oven | set | Freestanding range, 30 inches | Cooktop with a wall oven | Pro-style range, 36 inches or wider, or a cooktop with double ovens |  | `k.range` |
+| ★ | Range, stove and oven in one | each | Electric or gas, 30 inches | Slide-in, two ovens or induction, 30 inches | Pro style, 36 inches or wider |  | `k.range` |
+| ★ | Cooktop | each | Smooth electric, 30 inches | Gas or induction, 30 to 36 inches | Pro style, or one with its own downdraft vent | Goes with a wall oven. | `k.cook` |
+| ★ | Wall oven | each | One oven | Two ovens, or an oven with a microwave | Steam or speed oven, or a second specialty oven |  | `k.oven` |
 | ★ | Refrigerator | each | French door, side by side or top freezer | Counter-depth French door | Built-in behind cabinet panels, or tall columns |  | `k.fridge` |
 |  | Open shelves | lin ft | Painted shelves | Solid wood shelves | Thick hardwood shelves with hidden brackets | Per foot of shelf. | `k.shelf` |
 |  | Cabinet handle | each | Round knobs or slim bar pulls | Cup pulls or edge pulls | Solid brass, leather or oversized pulls | One knob or pull, set. The design counts them. | `k.hw` |
@@ -63,9 +65,11 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 |  | Kitchen faucet | each | High arc, one handle | Pro spring or modern square | Bridge faucet, or with a pot filler |  | `k.faucet` |
 |  | Dishwasher | each | 24 inches, standard front | 24 inches, quiet, stainless or black stainless | Hidden behind a cabinet panel |  | `k.dw` |
 |  | Microwave | each | Over the range | Built-in with trim | Drawer under the counter |  | `k.micro` |
+|  | Warming drawer, compactor or coffee maker | each | Trash compactor | Warming drawer | Built-in coffee maker |  | `k.extra` |
+|  | Washer and dryer | set | Side by side, white | Front loading on drawers, or stacked | Large, steel or black finish |  | `k.wash` |
 |  | Under-counter cooler | each | 15-inch wine or drink fridge | 24-inch wine or drink fridge | Tall wine column, or panel-front drawers |  | `k.wine` |
 
-### Floors, walls and ceilings (9 rows)
+### Floors, walls and ceilings (10 rows)
 
 | | Row | Unit | Good | Better | Best | What's included | Id |
 |---|---|---|---|---|---|---|---|
@@ -77,6 +81,7 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 |  | Wall panels and wallpaper | sq ft | Beadboard | Shiplap or board and batten | Wallpaper, wood slats or full paneling |  | `f.panel` |
 |  | Feature ceiling | sq ft | Beadboard or painted planks | Tongue and groove wood | Wood beams or a coffered ceiling | A plain smooth ceiling is not a line. | `f.ceil` |
 |  | Baseboard and door trim | lin ft | Simple painted, 3 inches | Tall painted, 5 inches or more | Stained wood or detailed craftsman trim |  | `f.base` |
+|  | Window, up to 3 by 6 feet | each | White vinyl | Black or bronze vinyl, or a crank-out window | Wood inside, a bay, or an escape window for a bedroom |  | `f.window` |
 |  | Inside doors | each | Hollow painted panel door | Solid door | Real wood, French or barn door |  | `f.door` |
 
 ### Bath (14 rows and 9 cabinets)
@@ -105,18 +110,29 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 |  | Towel bars and accessories | set | Basic set | Matching finish set | Solid brass, or a heated towel rail |  | `b.acc` |
 |  | Bath fan | each | Quiet fan | Fan with a light | Fan with a light and heat or humidity control |  | `b.fan` |
 
-### Lighting (12 rows)
+### Lighting (23 rows)
 
 | | Row | Unit | Good | Better | Best | What's included | Id |
 |---|---|---|---|---|---|---|---|
 | ★ | Hanging lights and pendants | each | Metal dome or glass globe | Woven shade or drum | Lantern, long linear bar or chandelier |  | `l.pend` |
-| ★ | Yard lighting set | set | About 6 path lights | About 10: path lights plus uplights on trees and the house | About 16 or more: path, up, step and post lights with a controller | One yard, with power supply and wire. | `l.land` |
+| ★ | Yard lighting set | set | About 6 path lights | About 10: path lights plus uplights on trees and the house | About 16 or more: path, up, step and post lights with a controller | One yard, with power supply and wire. Use this or count the lights one by one, not both. | `l.land` |
+| ★ | Pavilion light set | set | Recessed or beam spots, about 4 | Lanterns or a long hanging bar, with spots | Chandelier, beam uplights and dimmers | One covered porch or pavilion. | `l.pav` |
+| ★ | Fire bowl | each | Steel or concrete, gas, hand lit | Concrete or copper, with a hidden gas line | Fire and water bowl, lit by a switch | The gas line to the yard is priced by hand. | `l.fire` |
 | ★ | String lights over a patio | set | About 25 feet, hung from the house | About 50 feet, hung on posts | About 100 feet of heavy bulbs on cable, posts set in the ground |  | `l.string` |
 |  | Tall pathway or post light, about 6 feet | each | Black post light | Bronze or lantern style | Large lantern or gas-look light |  | `l.tall` |
 |  | Low path light, under 2 feet | each | Small black light | Brass or bronze | Large hat or decorative light | Use the yard set for a whole yard. | `l.path` |
 |  | Uplight for a tree or wall | each | One small spot | Brass or bronze spot | Wide wall-wash or color-changing light |  | `l.up` |
 |  | Step light | each | Surface light | Light set into the step | Lighted strip under each tread |  | `l.step` |
 |  | Wall lantern | each | Simple black, under 12 inches | Larger, 12 to 18 inches, seeded glass | Over 18 inches, or gas look |  | `l.lantern` |
+|  | Deck post cap light | each | Solar or plastic | Wired, black or bronze | Copper or cut glass, wired |  | `l.cap` |
+|  | Light strip under a rail or wall cap | lin ft | Rope or snap-in strip | Sealed strip in a channel, dimmable | Color-changing, hidden in the stone or rail |  | `l.rail` |
+|  | Light on a stone column or seat wall | each | Flat light set in the face | Lantern on top | Large lantern on top, or lit from below on all sides | The column or wall itself is not included. | `l.column` |
+|  | Torch or gas lantern | each | Flame-look electric torch | Gas torch on a post | Copper gas lantern with a hidden gas line |  | `l.torch` |
+|  | Color-changing roofline lights | lin ft | White only, along the front | Color-changing, run by phone | Color-changing in a hidden metal channel, all around |  | `l.roof` |
+|  | Pool or fountain light | each | White | Color-changing | Color-changing with scenes that match the yard |  | `l.pool` |
+|  | Bar and counter glow | lin ft | Strip under the counter edge | Strip in a channel, dimmable | Color-changing under the counter, shelves and toe-kick |  | `l.glow` |
+|  | Light controller | each | Timer with a light sensor | Phone control, a few zones | Scenes for the whole yard, music and fire |  | `l.ctrl` |
+|  | Yard power supply and wire run | each | Small, plugs into an outlet nearby | Medium, wire buried up to about 100 feet | Large or two supplies, with a new outlet or circuit | Already in the yard lighting set. | `l.power` |
 |  | Bath vanity lights | each | Bar light over the mirror | Glass or tube sconces | Small pendants beside the mirror |  | `l.van` |
 |  | Recessed lights | each | Basic, 6 inches | Slim, 4 inches, dimmable | Smart or color-changing | Inside or on a porch. | `l.can` |
 |  | Under-cabinet lights | lin ft | Plug-in strips | Wired strips with a dimmer | Built-in channel, toe-kick and in-cabinet lights |  | `l.under` |
@@ -133,7 +149,7 @@ Cabinets. Good = Stock line: painted, shaker or flat slab doors. Better = Semi-c
 | ★ | Outdoor kitchen base | lin ft | Stucco or painted brick | Stacked stone or red brick | Natural stone, with steel or teak doors | No top and no appliances. | `o.kit` |
 | ★ | Grill or main cooker | each | 30-inch gas, charcoal or a griddle | 36-inch gas, kamado or smoker | 42-inch gas, pizza oven or teppan |  | `o.grill` |
 | ★ | Outdoor fireplace | each | Small fireplace, about 5 feet tall | Classic hearth with wood boxes, or a long modern gas flame | Full-height stone with a chimney |  | `o.fire` |
-| ★ | Fire pit | each | Round block or stone, wood burning, about 4 feet | Square stone with gas | Gas fire table or a pair of bowls |  | `o.pit` |
+| ★ | Fire pit | each | Round block or stone, wood burning, about 4 feet | Square stone with gas | Gas fire table |  | `o.pit` |
 | ★ | Pool | sq ft | White plaster, plain rectangle | Colored or pebble finish, sun shelf and steps | Pebble finish, raised walls or a natural shape | Per square foot of water, with equipment. | `o.pool` |
 |  | Spa or water feature | each | Pair of water bowls | Falling-water wall | Raised spa or rock waterfall |  | `o.spa` |
 |  | Pool edge | lin ft | Concrete | Travertine or brick | Bluestone or limestone |  | `o.cop` |
