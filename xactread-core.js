@@ -208,10 +208,21 @@ function rowsOf(page, pn){
   rows.forEach(function(r){
     r.w.sort(function(a, b){ return a.x - b.x; });
     var o = [];   /* the same word drawn twice (a printed bold); a word drawn in pieces */
-    r.w.forEach(function(w){ var l = o[o.length - 1]; if (l && l.t === w.t && Math.abs(l.x - w.x) < w.z * 0.12) { l.b = true; return; } var gap = l ? w.x - l.r : 99; if (l && gap < w.z * 0.06 && gap > -w.z * 0.4) { l.t += w.t; l.r = Math.max(l.r, w.r); return; } o.push(Object.assign({}, w)); });
+    r.w.forEach(function(w){ var l = o[o.length - 1]; if (l && l.t === w.t && Math.abs(l.x - w.x) < w.z * 0.12) { l.b = true; return; } var gap = l ? w.x - l.r : 99; if (l && gap < w.z * 0.06 && gap > -w.z * 0.4 && !(/[a-z]$/.test(l.t) && /^\d[\d,]*\.\d\d([A-Z]{2})?$/.test(w.t)) /* a long text that runs into its quantity: two coats|39.30 */) { l.t += w.t; l.r = Math.max(l.r, w.r); return; } o.push(Object.assign({}, w)); });
     r.w = o; r.x = o[0].x; r.r = o[o.length - 1].r; r.z = Math.max.apply(null, o.map(function(w){ return w.z; })); r.b = o.every(function(w){ return w.b; }); join(r);
   });
   return rows;
+}
+/* the small plan Xactimate prints beside a room's sizes: its room names (small, often drawn twice) and wall lengths stand on the same lines as the
+   heading and the sizes, and part of it lies outside the page. It is a picture, so its words are left out before the rows are made. */
+function bodySize(pages){ var n = {}, b = 0; pages.forEach(function(p){ p.items.forEach(function(it){ var z = Math.round(it.size * 2) / 2; n[z] = (n[z] || 0) + String(it.s).replace(/\s/g, '').length; }); }); Object.keys(n).forEach(function(z){ if (!b || n[z] > n[b]) b = z; }); return +b; }
+function noPlan(page, body){
+  if (!page.items.some(function(it){ return /^\s*(SF Walls|Height\s*:|Surface Area|Number of Squares)/i.test(it.s) || /\d (SF Walls|Surface Area|Number of Squares)|Height\s*:\s*\d/i.test(it.s); })) return page;
+  var at = {}; function key(it){ return cleanStr(it.s).trim() + '@' + Math.round(it.x) + ',' + Math.round(it.y); } page.items.forEach(function(it){ var k = key(it); at[k] = (at[k] || 0) + 1; });
+  return Object.assign({}, page, { items: page.items.filter(function(it){
+    if (it.x < -2 || it.y < -2 || (page.h && it.y > page.h + 2) || (page.w && it.x > page.w + 2)) return false;
+    return !(it.size < body - 0.7 && at[key(it)] > 1 || it.size < body * 0.72 || Math.abs(it.size - body) > 0.7 && /^[\d\s'"\/.]*['"][\d\s'"\/.]*$/.test(cleanStr(it.s)));
+  }) });
 }
 /* page headers and footers: the same words at the same height on many pages */
 function dropFurniture(pages){
@@ -265,7 +276,8 @@ function valuesFrom(W, i){
   var out = [];
   for (; i < W.length; i++) {
     var w = W[i], t = w.t, nx = W[i + 1], m;
-    if (/^[=@x+$]$/.test(t) || /^\[[^\]]{0,3}\]$/.test(t)) continue;
+    if (t.length > 1 && /\d\*$/.test(t)) t = t.slice(0, -1);   /* 2,750.00*: a price changed by hand */
+    if (/^[=@x+$]$/.test(t) || (t === '*' && out.length) || (t === 'M' && out.length && out[out.length - 1].t === 'pct') /* 90% M: at its maximum */ || /^\[[^\]]{0,3}\]$/.test(t)) continue;
     if ((m = QTYU_RX.exec(t))) { out.push({ t: 'qty', v: numOf(m[1]), u: m[2].toUpperCase(), x: w.x, r: w.r }); continue; }
     if (/^\d+(\.\d+)?\/(\d+|NA)$/i.test(t) && !(nx && /^(SF|LF|EA)$/i.test(nx.t))) { var r = w.r; if (nx && /^yrs?\.?$/i.test(nx.t)) { r = nx.r; i++; } m = t.split('/'); out.push({ t: 'age', age: +m[0], life: numOf(m[1]), x: w.x, r: r }); continue; }
     if (/^\(?-?[\d.]+%\)?$/.test(t)) { out.push({ t: 'pct', v: parseFloat(t.replace(/[()]/g, '')), x: w.x, r: w.r }); continue; }
@@ -350,10 +362,12 @@ function words(W){ return W.map(function(w){ return w.t; }).join(' '); }
 function looksHead(r){ return r.t.length < 90 && /[A-Za-z]{2}/.test(r.t) && !/\d\.\d\d(\s|$)/.test(r.t) && !/[.;,]$/.test(r.t) && !measure(r, {}) && !/^(note|includes?|totals?\b|page|\()/i.test(r.t) && !DIM_ONLY.test(r.t) && !fields(r).length; }
 function fromPages(pages, meta){
   var R = blankR('pdf', meta, pages.length);
-  var raw = pages.map(function(p, i){ return rowsOf(p, i + 1); }), chars = raw.map(function(rs){ return rs.reduce(function(t, r){ return t + r.t.replace(/\s/g, '').length; }, 0); });
+  var body = bodySize(pages), raw = pages.map(function(p, i){ return rowsOf(noPlan(p, body), i + 1); }), chars = raw.map(function(rs){ return rs.reduce(function(t, r){ return t + r.t.replace(/\s/g, '').length; }, 0); });
   var all = raw.map(function(rs){ return rs.map(function(r){ return r.t; }).join('\n'); }).join('\n'), blank = []; chars.forEach(function(c, i){ if (c < 25) blank.push(i + 1); });
   if (!pages.length || blank.length === pages.length || chars.reduce(function(a, b){ return a + b; }, 0) < 60) { R.kind = 'scan'; R.message = 'This PDF is a scan (a picture of the pages), so there are no words in it to read. In Xactimate use Documents → Reports → Export PDF File and add that file, or ask the adjuster for the original PDF.'; return R; }
-  var H = R.header, rows = [].concat.apply([], dropFurniture(raw)); readHeader(rows, H);
+  var H = R.header, rows = [].concat.apply([], dropFurniture(raw));
+  rows.forEach(function(r){ if (/\bHeight\s*:|\bSubroom\s*:/i.test(r.t)) { var n = 0; while (n < r.w.length - 1 && /^[\d\/.]*['"]+$|^\d+(\/\d+)?$/.test(r.w[n].t)) n++; if (n && /['"]$/.test(r.w[n - 1].t)) { r.w = r.w.slice(n); r.x = r.w[0].x; join(r); } } });   /* a wall length of the plan, in the size of the text, in front of the heading */
+  readHeader(rows, H);
   var cols = null, inTable = false, item = null, pre = [], room = null, sumBlk = null, recap = '', levelFrom = 0, afterTotals = true, roomsBy = {}, printed = {}, lineTot = null, contd = false;
   function textRoom(name){ return s(name).replace(/^CONTINUED\s*-\s*/i, '').replace(/\s*(?:Ceiling )?Height\s*:.*$/i, '').replace(/\s*L\s*x\s*W\s*x\s*H.*$/i, '').replace(/^(Room|Area)\s*:\s*/i, ''); }
   function headName(r){   /* "8' 9"  Main Bathroom   Height: 8'": the sketch's sizes stand in the same row in small print */
@@ -410,6 +424,8 @@ function fromPages(pages, meta){
       var lt = /:/.test(r.t) || W.length > 5 ? totalsRow(r) : null; if (lt && lt.v.rcv != null) { lineTot = { v: lt.v, page: r.p }; flushNotes(pre); pre = []; item = null; inTable = false; continue; }
       flushNotes(pre); pre = []; item = null; sumBlk = { name: 'Estimate', page: r.p, t: {}, other: [], n: 0 }; R.coverages.push(sumBlk); inTable = false; recap = '';
     }
+    /* some files print the summary first: the heading of a room with its height or sizes ends it (or a recap) */
+    if ((sumBlk || recap) && !/\$|\d\.\d\d(\s|$)/.test(r.t) && (HGT.test(r.t) && headName(r) || LWH.test(r.t))) { sumBlk = null; recap = ''; inTable = false; item = null; pre = []; }
     if (sumBlk) {
       var sl = sumLine(r), T = sumBlk.t; if (!sl) continue;
       sumBlk.n++; if (/^(dep|recDep|nonRecDep|deductible|prior|overLimit)$/.test(sl.k)) sl.v = Math.abs(sl.v);
