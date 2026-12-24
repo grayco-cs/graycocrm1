@@ -1170,6 +1170,13 @@ function wrapMsgs(){
 
 /* ── 🔁 Change order: one column, big boxes, 💾 Save at the thumb — saved by the CRM's own change-order save (gcAddCO) ── */
 var COR = ['Owner request', 'Unforeseen', 'Code / inspection', 'Design change'];
+/* patch COSEND: one button, camera or library (the phone asks) */
+function coPick(t){ return '<div style="margin:10px 0 0"><label style="display:flex;align-items:center;justify-content:center;min-height:48px;border:1px solid #d1d5db;border-radius:12px;background:#fff;font-weight:700;font-size:16px;margin:0;cursor:pointer">📷 ' + t + '<input type="file" accept="image/*" multiple data-fs-coph style="position:absolute;width:1px;height:1px;opacity:0"></label></div>'; }
+function coStore(o, files, pid){
+  return Promise.all(Array.prototype.slice.call(files || []).map(function(f){ return W._gcStoreFile(f, { kind: 'photo', pid: pid, name: f.name }).then(function(m){ if (!m || !m.ref) throw new Error('no file'); return { ref: m.ref, name: m.name, src: 'upload', at: new Date().toISOString(), by: who(), _u: URL.createObjectURL(f) }; }); }));
+}
+function who(){ try { return s(C2().user && C2().user.name) || 'GrayCo'; } catch (e) { return 'GrayCo'; } }
+function noUrl(l){ return arr(l).map(function(x){ var y = Object.assign({}, x); delete y._u; return y; }); }
 function coSheet(p){
   css2(); var pid = s(p.id);
   var o = sheet('🔁 Change order — ' + s(p.name || p.client || ''),
@@ -1178,13 +1185,24 @@ function coSheet(p){
     '<label>What changed</label><textarea data-fs-co="desc" rows="3" placeholder="Describe the change in scope…"></textarea>' +
     '<label>Why</label><div class="seg" data-fs-coseg="reason">' + COR.map(function(r){ return '<button type="button" data-v="' + esc(r) + '" aria-pressed="false">' + esc(r.split(' /')[0]) + '</button>'; }).join('') + '</div>' +
     '<input data-fs-co="reason" placeholder="Or type the reason" style="margin-top:6px">' +
+    '<label>Photo</label><div data-fs-cophl style="display:flex;gap:8px;flex-wrap:wrap"></div><div data-fs-cophbox>' + coPick('Add a photo') +   /* patch COSEND */
+    '<div class="m" style="margin-top:4px">The customer gets it to sign once it has a photo. You can also save now and add one later.</div></div>' +
     '<label>Status</label><div class="seg" data-fs-coseg="status"><button type="button" data-v="pending" aria-pressed="true">Pending</button><button type="button" data-v="approved" aria-pressed="false">Approved</button><button type="button" data-v="denied" aria-pressed="false">Denied</button></div>' +
     '<label>Date</label><input data-fs-co="date" type="date" value="' + ymdLocal() + '">' +
     '<div class="sig" data-fs-cosig hidden><div class="k">Over $2,500 — two signatures</div><label>PM signature (type your full name)</label><input data-fs-co="sigpm" autocomplete="off"><label>Customer signature (type their full name)</label><input data-fs-co="sigcust" autocomplete="off"></div>' +
     '<label>Notes (optional)</label><textarea data-fs-co="notes" rows="2"></textarea>' +
     '<div class="st" data-fs-st></div>',
     '<button type="button" class="pri" data-fs-cosave>💾 Save</button>', 'gc-fs-sh');
-  o.setAttribute('data-fs-co-pid', pid);
+  o.setAttribute('data-fs-co-pid', pid); o.__ph = []; o.__up = Promise.resolve();
+  o.addEventListener('change', function(e){   /* patch COSEND */
+    var i = e.target; if (!i.matches || !i.matches('[data-fs-coph]') || !i.files || !i.files.length) return; var fs = Array.prototype.slice.call(i.files), late = !!o.__co; i.value = '';
+    if (late) stat(o, 'Saving the photo…', '');
+    var up = coStore(o, fs, pid).then(function(l){
+      if (late) return W._gcCoProof.add(o.__co.id, noUrl(l)).then(function(r){ coSaid(o, r === 'ok'); });
+      o.__ph = o.__ph.concat(l); var b = o.querySelector('[data-fs-cophl]'); if (b) b.innerHTML = o.__ph.map(function(x){ return '<img alt="Photo" src="' + esc(x._u) + '" style="width:72px;height:72px;object-fit:cover;border-radius:10px;border:1px solid #d1d5db">'; }).join('');
+    }).catch(function(x){ warn(x); if (late) coSaid(o, false); toast('The photo did not save. Try again.'); });
+    if (!late) o.__up = o.__up.then(function(){ return up; });
+  });
   var V = function(k){ var e = o.querySelector('[data-fs-co="' + k + '"]'); return e ? s(e.value) : ''; };
   var num = function(){ var v = V('amt').replace(/[$,\s]/g, '').replace(/^\((.*)\)$/, '-$1').replace(/^−/, '-'); return parseFloat(v) || 0; };
   var sigPaint = function(){ var sg = o.querySelector('[data-fs-cosig]'); if (sg) sg.hidden = Math.abs(num()) <= 2500; };
@@ -1193,10 +1211,18 @@ function coSheet(p){
     var t = e.target; if (!t || !t.closest) return;
     var sb = t.closest('[data-fs-coseg] button');
     if (sb) { var seg = sb.parentNode; Array.prototype.forEach.call(seg.children, function(b){ b.setAttribute('aria-pressed', String(b === sb)); }); if (seg.getAttribute('data-fs-coseg') === 'reason') { var ri = o.querySelector('[data-fs-co="reason"]'); if (ri) ri.value = sb.getAttribute('data-v'); } return; }
-    if (t.closest('[data-fs-cosave]')) coSave(o, p, num(), V);
+    if (t.closest('[data-fs-cosave]') && !o.__busy) { o.__busy = true; o.__up.then(function(){ return coSave(o, p, num(), V); }).then(function(){ o.__busy = false; }, function(x){ o.__busy = false; warn(x); }); }   /* patch COSEND: the photo first; two taps save once */
+    if (t.closest('[data-fs-cowhy]')) W._gcCoProof.open(o.__co.id, function(){ coSaid(o, true); });
     if (t.closest('[data-fs-codoc]')) coDoc(o.__co);
   });
   return o;
+}
+/* patch COSEND: after Save, what happens with it now */
+function coSaid(o, ready){
+  var c = o.__co, m = '', bx = o.querySelector('[data-fs-cophbox]'); if (bx) bx.hidden = true; try { m = W._gcNoCustMoney && W._gcNoCustMoney() ? '' : ' — ' + esc(money(c.amt)); } catch (e) {}
+  if (c.status !== 'pending') return stat(o, '✅ Change order saved' + m + (c.status === 'approved' ? ' (the job\'s contract value now includes it)' : '') + '. Tap 📄 Make the document for the paper to print or send.', 'ok');
+  if (ready) return stat(o, '✅ Change order saved' + m + '. It goes to ✅ Approvals, then to the customer to sign.', 'ok');
+  stat(o, '<div data-fs-cowait>✅ Saved' + m + '. The customer does not have it yet. ' + (c.reason ? 'Add a photo to send it to the customer.</div>' + coPick('Add a photo') : 'Say why and add a photo to send it to the customer.</div><button type="button" class="pri" data-fs-cowhy style="width:100%;min-height:48px;margin-top:10px">Say why and add a photo</button>'), 'warn');
 }
 function coSave(o, p, amt, V){
   var desc = V('desc'), status = (o.querySelector('[data-fs-coseg="status"] [aria-pressed="true"]') || {}).getAttribute ? o.querySelector('[data-fs-coseg="status"] [aria-pressed="true"]').getAttribute('data-v') : 'pending';
@@ -1215,17 +1241,21 @@ function coSave(o, p, amt, V){
     set('gc-co-sigpm', V('sigpm')); set('gc-co-sigcust', V('sigcust'));
     try { if (A.updateThreshold) A.updateThreshold(); } catch (e) {}
     var noBox = function(){ return false; }; noBox.__gcxTomb = true; noBox.__gcRSL = true; W.confirm = noBox;   /* PORTFORM: never wrapped → always put back */   /* the CRM's "make the document now?" box — a button on this screen instead (no pop-ups on the phone) */
+    var pf = { proofReason: V('reason'), proofPhotos: noUrl(o.__ph) }; if (pf.proofReason && pf.proofPhotos.length) { pf.proofBy = who(); pf.proofAt = new Date().toISOString(); }
+    W._gcCOProof = { pid: p.id, fields: pf };   /* patch COSEND */
     var pr = A.save();
     var fin = function(){
+      W._gcCOProof = null;   /* patch COSEND */
       later(function(){ if (W.confirm === noBox) W.confirm = oc; D.documentElement.classList.remove('gc-fs-cohide'); }, 900);
       var err = s((D.getElementById('gc-co-err') || {}).textContent);
       if (err && ov && ov.classList.contains('visible')) { try { A.close(); } catch (x) {} return stat(o, esc(err), 'warn'); }
-      B2.coSaved++; o.__co = { pid: p.id, projName: p.name || '', po: p.po || p.autoPO || '', client: p.client || '', pm: p.pm || '', date: V('date') || ymdLocal(), amt: amt, desc: desc, reason: V('reason'), notes: V('notes'), status: status };
+      B2.coSaved++; o.__co = { id: s(W._gcCOSaved), pid: p.id, projName: p.name || '', po: p.po || p.autoPO || '', client: p.client || '', pm: p.pm || '', date: V('date') || ymdLocal(), amt: amt, desc: desc, reason: V('reason'), notes: V('notes'), status: status };
       var ft = o.querySelector('.ft'); if (ft) ft.innerHTML = '<button type="button" data-fs-x>‹ Back to the job</button><button type="button" class="pri" data-fs-codoc>📄 Make the document</button>';
       Array.prototype.forEach.call(o.querySelectorAll('.bd input,.bd textarea,.bd .seg button'), function(e){ e.disabled = true; });
-      stat(o, '✅ Change order saved — ' + esc(money(amt)) + (status === 'approved' ? ' (the job\'s contract value now includes it)' : '') + '. Tap 📄 Make the document for the paper to print or send.', 'ok');
+      var done = !!(pf.proofReason && pf.proofPhotos.length); coSaid(o, done);
+      if (done && W._gcCoProof) Promise.resolve(W._gcCoProof.flag(Object.assign({ id: o.__co.id, pid: p.id, desc: desc, amt: amt }, pf))).catch(warn);   /* an insurance job: the claim's list, as the proof window does */
     };
-    if (pr && typeof pr.then === 'function') pr.then(fin, function(e){ if (W.confirm === noBox) W.confirm = oc; D.documentElement.classList.remove('gc-fs-cohide'); warn(e); stat(o, 'Not saved — try again.', 'warn'); }); else fin();
+    if (pr && typeof pr.then === 'function') return pr.then(fin, function(e){ if (W.confirm === noBox) W.confirm = oc; D.documentElement.classList.remove('gc-fs-cohide'); warn(e); stat(o, 'Not saved — try again.', 'warn'); }); else fin();
   } catch (e) { if (W.confirm === noBox) W.confirm = oc; D.documentElement.classList.remove('gc-fs-cohide'); warn(e); stat(o, 'Not saved — try again.', 'warn'); }
 }
 function money(n){ var v = Math.abs(+n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); return (n < 0 ? '−$' : '$') + v; }
