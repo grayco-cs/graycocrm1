@@ -8,7 +8,7 @@
 'use strict';
 if (window.__GC_PREQ__) return; window.__GC_PREQ__ = true;
 var FN = '/.netlify/functions/portal-req', OFFICE = '901-585-0944', EMERGENCY = '(901) 582-8255', EMERGENCY_TEL = 'tel:9015828255', MAX = 4 * 1024 * 1024, MAXF = 4;
-var D = null, card = null, loading = false, lastKey = '', showAll = false, busy = false;
+var D = null, card = null, loading = '', lastKey = '', need = false, tries = 0, again = 0, showAll = false, busy = false;
 
 /* ── English / Spanish (the portal's own EN / ES: portal.html sets <html lang> and gc_lang) ── */
 var S = {
@@ -91,10 +91,26 @@ function api(body){
   return fetch(FN, { method: 'POST', headers: hd, body: JSON.stringify(Object.assign(extra, body)), cache: 'no-store', credentials: 'omit' })
     .then(function(r){ return r.json().catch(function(){ return null; }).then(function(j){ return { status: r.status, data: j || {} }; }); }, function(){ return { status: 0, data: { error: T('noConn') } }; });
 }
-function load(){
-  if (loading) return Promise.resolve(); loading = true;
-  return api({ action: 'mine' }).then(function(r){ loading = false; if (r.data && r.data.ok) { D = r.data; paint(); } });
+/* patch REQCARD: the list of the job on the screen. A lost answer (weak signal, server busy) is asked again: after about 2, 6 and 15 seconds, then only when
+   the signal comes back or the page is opened to the front. A real "no access" is not asked again. An answer for a job the person has left is dropped. */
+var PAUSE = [2000, 6000, 15000], WAIT = 20000;
+function load(){ need = true; tries = 0; return ask(); }
+function ask(once){
+  var k = key(); clearTimeout(again); again = 0; if (!k || loading === k) return Promise.resolve(); loading = k;
+  return new Promise(function(done){
+    var slow = setTimeout(function(){ slow = 0; lost(); }, WAIT);   /* no answer at all for a long time: the same as a lost one; if it still comes it counts */
+    function lost(){ if (loading === k) loading = ''; if (key() === k && need && !once && tries < PAUSE.length) { clearTimeout(again); again = setTimeout(ask, PAUSE[tries++]); } done(); }
+    api({ action: 'mine' }).then(function(r){
+      var late = !slow; clearTimeout(slow); if (key() !== k) { if (loading === k) loading = ''; return done(); }
+      var st = r.status, good = !!(r.data && r.data.ok);
+      if (good) { if (late && !need) return done(); if (loading === k) loading = ''; clearTimeout(again); again = 0; need = false; D = r.data; paint(); return done(); }
+      if (late) return done();
+      if (st >= 400 && st < 500 && st !== 408 && st !== 429 || (st === 200 && r.data && r.data.error)) need = false;   /* a real answer: no */
+      lost();
+    });
+  });
 }
+function back(){ if (need && !loading && !again && lastKey && key() === lastKey && document.visibilityState !== 'hidden') ask(true); }   /* once more, not a new row of tries */
 
 /* ── styles (the portal's own tokens) ── */
 function css(){
@@ -284,7 +300,7 @@ function key(){ var m = mode(); if (!m) return ''; return m === 'gc' ? 'g:' + gc
 function tick(){
   var k = key();
   if (!k) { if (card && card.parentNode) card.parentNode.removeChild(card); return; }
-  if (k !== lastKey) { lastKey = k; D = null; showAll = false; load(); return; }
+  if (k !== lastKey) { lastKey = k; D = null; showAll = false; if (card && card.parentNode) card.parentNode.removeChild(card); card = null; load(); return; }
   if (card && D && card.getAttribute('lang') !== lang()) return paint();
   if (card) place();
 }
@@ -293,6 +309,7 @@ try {
   var tb = document.getElementById('tabs'); if (tb) new MutationObserver(function(){ tick(); }).observe(tb, { attributes: true, subtree: true, attributeFilter: ['hidden', 'aria-selected'] });
   new MutationObserver(function(){ tick(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
 } catch (e) {}
+window.addEventListener('online', back); window.addEventListener('pageshow', back); document.addEventListener('visibilitychange', back);
 setInterval(tick, 1500); tick();
 window.GCPortalReq = { open: open, reload: load, data: function(){ return D; }, _i18n: S, _t: T };
 })();
