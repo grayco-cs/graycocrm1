@@ -198,15 +198,19 @@ function subRunDate(inv, crs, cfg, today, termsOf){
   return sch === 'payroll' ? payDateOnOrAfter(cfg, wk, today) : wk;
 }
 function isPaid(inv){ var st = low(inv.status); return st === 'paid' || st === 'rejected' || st === 'void' || st === 'voided' || !!inv.deleted; }
+function ppOf(){ return typeof window !== 'undefined' && window._gcPartPaid || null; }   /* patch PARTPAID: what is still owed on a bill */
+function leftOf(iv){ return ppOf() ? ppOf()(iv).left : r2(iv.amt); }
 function subRun(runDate, invs, crs, cfg, today, termsOf){
   var out = { date: runDate, lines: [], held: [], manual: [], total: 0 };
   (invs || []).forEach(function(iv){
     if (!iv || iv.type !== 'sub' || isPaid(iv)) return;
     var sch = schedOfTerms((termsOf || termsOfInv)(iv)), rd = subRunDate(iv, crs, cfg, today, termsOf);
-    var row = { id: s(iv.id), sub: s(iv.sub || iv.vendor) || '(no sub)', amt: r2(iv.amt), invNum: s(iv.invNum), entered: enteredOf(iv), schedule: sch, runDate: rd, late: !!rd && rd < runDate };
+    var row = { id: s(iv.id), sub: s(iv.sub || iv.vendor) || '(no sub)', amt: leftOf(iv), part: ppOf() ? ppOf().line(iv) : '', invNum: s(iv.invNum), entered: enteredOf(iv), schedule: sch, runDate: rd, late: !!rd && rd < runDate };
+    if (ppOf() && ppOf()(iv).done) return;   /* patch PARTPAID */
     if (!rd) { out.manual.push(row); return; }
     if (rd > runDate) return;
-    if (crs.requireApproval && low(iv.status) !== 'approved') { row.why = 'not approved yet'; out.held.push(row); return; }
+    if (crs.requireApproval && low(iv.status) !== 'approved' && !(ppOf() && ppOf().approved(iv))) { row.why = 'not approved yet'; out.held.push(row); return; }
+    if (ppOf() && ppOf()(iv).retOnly) { row.why = ppOf().RET; out.held.push(row); return; }   /* patch PARTPAID */
     var dvh = typeof window !== 'undefined' && window._gcDavis && window._gcDavis.payHold ? window._gcDavis.payHold(iv) : ''; if (dvh) { row.why = dvh; row.davis = true; out.held.push(row); return; }   /* patch DAVIS: no certified payroll, no pay */
     out.lines.push(row); out.total = r2(out.total + row.amt);
   });
@@ -221,7 +225,7 @@ function subRunDates(crs, cfg, today, n){
   return Object.keys(set).sort().map(function(d){ return { date: d, kind: set[d] }; });
 }
 function subRunCsv(run){
-  var rows = [['Vendor', 'Invoice #', 'Amount', 'Pay date', 'Memo']].concat(run.lines.map(function(l){ return [l.sub, l.invNum, l.amt.toFixed(2), run.date, 'Sub invoice entered ' + l.entered]; }));
+  var rows = [['Vendor', 'Invoice #', 'Amount', 'Pay date', 'Memo']].concat(run.lines.map(function(l){ return [l.sub, l.invNum, l.amt.toFixed(2), run.date, 'Sub invoice entered ' + l.entered + (l.part ? ' - ' + l.part : '')]; }));
   return rows.map(function(l){ return l.map(csvCell).join(','); }).join('\r\n') + '\r\n';
 }
 
@@ -594,9 +598,9 @@ async function renderSubs(body){
     + '<div style="' + C.card + '" data-sr-run="' + esc(run.date) + '"><div style="' + C.h2 + '">' + run.lines.length + ' invoice' + (run.lines.length === 1 ? '' : 's') + ' · ' + money(run.total) + ' — pay ' + esc(run.date) + '</div>'
     + tbl(['Sub', 'Invoice', 'Entered', 'Schedule', 'Amount', 'Paid with'], run.lines.map(function(l){
         return '<tr data-sr-line="' + esc(l.id) + '"><td style="' + C.td + '"><b>' + esc(l.sub) + '</b>' + (l.late ? ' <b style="color:#b45309;">late</b>' : '') + '</td><td style="' + C.td + '">' + esc(l.invNum || '—') + '</td><td style="' + C.td + '">' + esc(l.entered) + '</td><td style="' + C.td + '">' + esc(l.schedule) + '</td>'
-          + '<td style="' + C.td + 'text-align:right;font-weight:700;">' + money(l.amt) + '</td><td style="' + C.td + 'white-space:nowrap;"><select data-srvia="' + esc(l.id) + '" style="' + C.inp + '"><option value="check">Check #</option><option value="ach">ACH ref</option><option value="qb">QuickBooks bill-pay ref</option></select> <input data-srref="' + esc(l.id) + '" placeholder="number / ref" style="' + C.inp + 'width:100px;"> <button data-sr="paid" data-id="' + esc(l.id) + '" style="' + C.btn + '">Mark paid</button></td></tr>'; }).join(''))
+          + '<td style="' + C.td + 'text-align:right;font-weight:700;">' + money(l.amt) + (l.part ? ppOf().box(l.part) : '') + '</td><td style="' + C.td + 'white-space:nowrap;"><select data-srvia="' + esc(l.id) + '" style="' + C.inp + '"><option value="check">Check #</option><option value="ach">ACH ref</option><option value="qb">QuickBooks bill-pay ref</option></select> <input data-srref="' + esc(l.id) + '" placeholder="number / ref" style="' + C.inp + 'width:100px;"> <button data-sr="paid" data-id="' + esc(l.id) + '" style="' + C.btn + '">Mark paid</button></td></tr>'; }).join(''))
     + '<div style="margin-top:8px;display:flex;gap:8px;"><button data-sr="csv" style="' + C.btn2 + '">Download list (CSV for checks / ACH / QuickBooks)</button></div></div>'
-    + (run.held.length ? '<div style="' + C.card + '"><div style="' + C.h2 + '">Held back</div>' + tbl(['Sub', 'Entered', 'Amount', 'Why'], run.held.map(function(l){ return '<tr><td style="' + C.td + '">' + esc(l.sub) + '</td><td style="' + C.td + '">' + esc(l.entered) + '</td><td style="' + C.td + '">' + money(l.amt) + '</td><td style="' + C.td + 'color:#b45309;">' + esc(l.why) + (l.davis ? ' <button data-db-stop="' + esc(l.id) + '" style="' + C.btn2 + '">What is missing</button>' : '') + '</td></tr>'; }).join('')) + '</div>' : '')
+    + (run.held.length ? '<div style="' + C.card + '"><div style="' + C.h2 + '">Held back</div>' + tbl(['Sub', 'Entered', 'Amount', 'Why'], run.held.map(function(l){ return '<tr><td style="' + C.td + '">' + esc(l.sub) + '</td><td style="' + C.td + '">' + esc(l.entered) + '</td><td style="' + C.td + '">' + money(l.amt) + (l.part ? ppOf().box(l.part) : '') + '</td><td style="' + C.td + 'color:#b45309;">' + esc(l.why) + (l.davis ? ' <button data-db-stop="' + esc(l.id) + '" style="' + C.btn2 + '">What is missing</button>' : '') + '</td></tr>'; }).join('')) + '</div>' : '')
     + payNowCard(run, crs)
     + '<div style="' + C.card + '"><div style="' + C.h2 + '">Pay schedule per sub</div><div style="' + C.sub + '">New subs are weekly. Admin or office can change it.</div>'
     + tbl(['Sub', 'Schedule'], subs.map(function(su){ var nm = s(su.company || su.name), t0 = termsOf({ sub: nm, type: 'sub' }), sch = schedOfTerms(t0);
@@ -608,9 +612,9 @@ async function renderSubs(body){
 function daySel(id, v){ return '<select id="' + id + '" style="' + C.inp + '">' + DN.map(function(d, i){ return '<option value="' + i + '"' + (i === +v ? ' selected' : '') + '>' + d + '</option>'; }).join('') + '</select>'; }
 function tbl(h, rows){ return '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><thead><tr>' + h.map(function(x){ return '<th style="' + C.th + '">' + x + '</th>'; }).join('') + '</tr></thead><tbody>' + (rows || '<tr><td style="' + C.td + 'color:#9ca3af;" colspan="' + h.length + '">Nothing here.</td></tr>') + '</tbody></table></div>'; }
 function payNowCard(run, crs){
-  var open = invs().filter(function(iv){ return iv && iv.type === 'sub' && !isPaid(iv); });
+  var open = invs().filter(function(iv){ return iv && iv.type === 'sub' && !isPaid(iv) && !(ppOf() && ppOf()(iv).done); });
   return '<div style="' + C.card + '"><div style="' + C.h2 + '">Pay now (outside the run)</div><div style="' + C.sub + '">For a sub who must be paid right away. A reason is required and kept in the log.</div>'
-    + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:end;"><select id="_pnInv" style="' + C.inp + 'max-width:320px;">' + open.map(function(iv){ return '<option value="' + esc(iv.id) + '">' + esc((iv.sub || '(no sub)') + ' · ' + money(iv.amt) + (iv.invNum ? ' · inv ' + iv.invNum : '')) + '</option>'; }).join('') + '</select>'
+    + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:end;"><select id="_pnInv" style="' + C.inp + 'max-width:320px;">' + open.map(function(iv){ return '<option value="' + esc(iv.id) + '" data-left="' + leftOf(iv) + '">' + esc((iv.sub || '(no sub)') + ' · ' + money(leftOf(iv)) + (ppOf() && ppOf()(iv).part ? ' left' : '') + (iv.invNum ? ' · inv ' + iv.invNum : '')) + '</option>'; }).join('') + '</select>'
     + '<input id="_pnReason" placeholder="Reason (required)" style="' + C.inp + 'width:220px;"><input id="_pnRef" placeholder="Check # / ACH ref" style="' + C.inp + 'width:130px;">'
     + '<button data-sr="payNow" style="' + C.btnW + '">Pay now</button></div>'
     + (crs.payNowLog.length ? '<div style="font-size:11px;color:#6b7280;margin-top:8px;" data-sr-log>' + crs.payNowLog.slice(-10).reverse().map(function(x){ return esc(s(x.at).slice(0, 16).replace('T', ' ') + ' ' + x.by + ' paid ' + x.sub + ' ' + money(x.amt) + ' — ' + x.reason); }).join('<br>') + '</div>' : '')
@@ -634,7 +638,8 @@ async function srAct(a, b, body, run, crs){
   if (a === 'paid') {
     var id = b.getAttribute('data-id'), ref = s((body.querySelector('[data-srref="' + id + '"]') || {}).value), via = s((body.querySelector('[data-srvia="' + id + '"]') || {}).value) || 'check';
     if (W._gcDavis && W._gcDavis.stop && W._gcDavis.stop(id)) return;   /* patch DAVIS */
-    setInv(id, { status: 'paid', paid: true, paidDate: today(), checkNo: via === 'check' ? ref : '', payRef: ref, paidVia: via, paidBy: me(), paidRun: run.date });
+    var pp = ppOf(), b0 = pp && pp.find(id), old = !pp ? '' : pp.stale(b0, (run.lines.filter(function(l){ return l.id === id; })[0] || {}).amt); if (old) { SR.msg = old; SR.bad = true; return renderSubs(body); }   /* patch PARTPAID */
+    setInv(id, Object.assign(pp ? pp.close(b0, { date: today(), checkNo: ref, method: via, by: me() }) : {}, { status: 'paid', paid: true, paidDate: today(), checkNo: via === 'check' ? ref : '', payRef: ref, paidVia: via, paidBy: me(), paidRun: run.date, updatedAt: new Date().toISOString() }));
     SR.msg = 'Marked paid.'; return renderSubs(body);
   }
   if (a === 'payNow') {
@@ -642,9 +647,10 @@ async function srAct(a, b, body, run, crs){
     if (!iid) { SR.msg = 'Pick the invoice.'; SR.bad = true; return renderSubs(body); }
     if (W._gcDavis && W._gcDavis.stop && W._gcDavis.stop(iid)) return;   /* patch DAVIS */
     if (why.length < 3) { SR.msg = 'Pay now needs a reason.'; SR.bad = true; return renderSubs(body); }
-    var iv = invs().filter(function(x){ return x && x.id === iid; })[0] || {}, at = new Date().toISOString();
-    setInv(iid, { status: 'paid', paid: true, paidDate: today(), checkNo: rf, payRef: rf, paidVia: 'pay-now', paidBy: me(), payNow: { at: at, by: me(), reason: why } });
-    crsSave({ payNowLog: crs.payNowLog.concat([{ at: at, by: me(), invId: iid, sub: s(iv.sub), amt: r2(iv.amt), reason: why, ref: rf }]) });
+    var iv = invs().filter(function(x){ return x && x.id === iid; })[0] || {}, at = new Date().toISOString(), left = leftOf(iv);
+    var pn = ppOf(), po = body.querySelector('#_pnInv').selectedOptions[0], od = !pn ? '' : pn.stale(iv, po && po.getAttribute('data-left')); if (od) { SR.msg = od; SR.bad = true; return renderSubs(body); }   /* patch PARTPAID */
+    setInv(iid, Object.assign(pn ? pn.close(iv, { date: today(), checkNo: rf, method: 'check', by: me() }) : {}, { status: 'paid', paid: true, paidDate: today(), checkNo: rf, payRef: rf, paidVia: 'pay-now', paidBy: me(), payNow: { at: at, by: me(), reason: why }, updatedAt: at }));
+    crsSave({ payNowLog: crs.payNowLog.concat([{ at: at, by: me(), invId: iid, sub: s(iv.sub), amt: left, reason: why, ref: rf }]) });
     SR.msg = 'Paid now — logged with the reason.'; return renderSubs(body);
   }
 }
