@@ -91,13 +91,15 @@ function freshRead(force){
   var u = '', k = ''; try { u = (W.localStorage.getItem('grayco_sb_url') || '').replace(/\/$/, ''); k = W.localStorage.getItem('grayco_sb_key') || ''; } catch (e) {}
   var get = function(sel, keys){ return W.fetch(u + '/rest/v1/gc_kv?select=' + sel + '&key=in.(' + keys.map(function(x){ return '%22' + x + '%22'; }).join(',') + ')', { headers: { apikey: k, Authorization: 'Bearer ' + k }, cache: 'no-store' }).then(function(r){ if (!r || !r.ok) throw new Error('read'); return r.json(); }).then(function(a){ if (!Array.isArray(a)) throw new Error('read'); return a; }); };
   var L = ['invs', 'invoices', 'cos', 'changeOrders'], all = L.concat(L.map(function(x){ return x + '__manifest'; }));
-  var job = (!u || !k ? Promise.reject(new Error('no address')) : get('key', all)).then(function(h){
+  var read = function(){ return (!u || !k ? Promise.reject(new Error('no address')) : get('key', all)).then(function(h){
     var have = h.map(function(x){ return s(x.key); }); if (have.indexOf('invs') < 0 && have.indexOf('invs__manifest') < 0) throw new Error('no invoice list');   /* a list that isn't there is not an empty one */
     return get('key,value', have).then(function(rows){
       if (rows.length !== have.length) throw new Error('read'); var out = { invs: [], cos: [] }, put = function(n, a){ if (!a) throw new Error('read'); var to = /^inv/.test(n) ? 'invs' : 'cos'; out[to] = out[to].concat(a); }, ch = [];
       rows.forEach(function(x){ var n = s(x.key); if (!/__manifest$/.test(n)) { put(n, x.value == null ? [] : kvArr(x.value)); return; }
         var m = x.value; if (typeof m === 'string') m = JSON.parse(m); if (m && m.chunked) { n = n.replace('__manifest', ''); ch.push(Promise.resolve(W._gcSbReadChunked(n)).then(function(a){ put(n, a); })); } });
-      return Promise.all(ch).then(function(){ return out; }); }); });
+      return Promise.all(ch).then(function(){ return out; }); }); }); };
+  /* a weak signal, or the page's own pause after one (it answers 503 itself): again every 2.5 s, 25 s in all; without any signal it says so at once */
+  var end = Date.now() + 25000, job = (function go(){ return Promise.resolve().then(read).then(null, function(e){ if (Date.now() > end - 2500 || (W.navigator && W.navigator.onLine === false) || /no address/.test(e && e.message)) throw e; return new Promise(function(res){ ST.call(W, res, 2500); }).then(go); }); })();
   var late = new Promise(function(res, rej){ ST.call(W, function(){ rej(new Error('slow')); }, 25000); });
   FR.busy = Promise.race([job, late]).then(function(o){ FR.busy = null; FR.err = false; FR.at = Date.now(); FR.invs = o.invs; FR.cos = o.cos; return true; }, function(){ FR.busy = null; FR.err = true; FR.at = 0; return false; }).then(function(ok){ paint(true); return ok; });
   return FR.busy;
@@ -276,7 +278,7 @@ function act(box, pid, a){
   if (DONE1[pid] && Date.now() - DONE1[pid] < 5000) return;   /* patch CLOSEPHONE: two quick taps close it once */
   if (a === 'reread') { FR.err = false; paint(true); freshRead(true); return; }
   var p = proj(pid); if (!p) return;
-  if (/^(complete|force|confirm|waiveok)$/.test(a) && !CORE.isDone(p.status) && CORE.looksFree(facts(p)) && !(FR.at && Date.now() - FR.at < 8000)) {   /* patch CLOSEPHONE: no-charge: only on lists read now */
+  if (/^(complete|force|confirm|waiveok)$/.test(a) && !CORE.isDone(p.status) && CORE.looksFree(facts(p)) && !(FR.at && Date.now() - FR.at < 3000)) {   /* patch CLOSEPHONE: no-charge: only on lists read now */
     if (READING[pid]) return; READING[pid] = 1; var w1 = box.querySelector('[data-pmco-msg]'); if (w1) w1.textContent = 'Checking the invoices…';
     freshRead(true).then(function(ok){ delete READING[pid]; if (ok) act(box, pid, a); }); return;
   }
@@ -446,6 +448,6 @@ replaceAutoComplete();
 function wrapPay(){ wrapComm(); wrapMyPay(); wrapQueue(); replaceAutoComplete(); }
 wrapPay(); ST.call(W, wrapPay, 4000); ST.call(W, wrapPay, 9000);   /* after PAYREVIEW's own wrap (2.5 s) */
 
-W._gcPmCloseout = { paidRule: paidRule, lastPayOf: lastPayOf, picked: PICKED, closedOut: closedOut, facts: facts, cardHtml: cardHtml, paint: paint, guardValue: guardValue, ledgerGate: ledgerGate, decorate: decorate, askPm: askPm, me: me, pmActive: pmActive, reverted: REVERTED, _prev: PREV, core: CORE };
+W._gcPmCloseout = { paidRule: paidRule, lastPayOf: lastPayOf, picked: PICKED, closedOut: closedOut, facts: facts, cardHtml: cardHtml, paint: paint, guardValue: guardValue, ledgerGate: ledgerGate, decorate: decorate, askPm: askPm, me: me, pmActive: pmActive, reverted: REVERTED, _prev: PREV, _read: freshRead, core: CORE };
 try { console.log('[GC] ✅ PM closeout: the PM’s own closeout makes a job Complete and releases the PM’s job pay (patch PMCLOSEOUT)'); } catch (e) {}
 })();
