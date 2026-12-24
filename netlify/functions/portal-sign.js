@@ -219,7 +219,14 @@ function apprOf(list, r){ return list.find(function(x){ return x && s(x.id) === 
    patch ESTSIGN: an ESTIMATE follows the customer's page (portal.js estPaper, the same rule the page uses): shown there = it can be signed; taken away
    = it can not, unless a person asked for the signature after the ✕; not shown (yet) = only when the "please sign" e-mail was approved and sent, a
    person asked for it, or it was posted before SEND_GATE_FROM. Nothing here writes or sends anything. data, p: the CRM's data and the job. */
-function visible(r, aq, data, p){
+const UPDATING = 'We\'re updating this estimate. We\'ll send you the new one.', NEWER = 'There is a newer version. Please look at it first.', CLOSED = 'This estimate is closed. Please call GrayCo ' + OFFICE_PHONE + '.';
+function stopOf(r, data, p){ if (!r || r.status !== 'pending' || s(r.kind) !== 'estimate' || !s(r.refId)) return ''; try { return core().estStop(data, p, r); } catch (x) { return 'closed'; } }
+function visible(r, aq, data, p){ return shown(r, aq, data, p) && !stopOf(r, data, p); }
+/* v: the fingerprint of the paper she sees (words, amount, lines, PDF). view() gives it, the page sends it back with the signature; another one now
+   = refused. A page from before this has no v: refused when the paper was changed after it was made. */
+function paperV(r){ return crypto.createHash('sha256').update(JSON.stringify([s(r.title), r.amount == null ? null : money(num(r.amount)), arr(r.lines), s(r.docRef), s(r.url), arr(r.choices), s(r.note)])).digest('hex').slice(0, 16); }
+function sameSeen(r, v){ return s(v) ? s(v) === paperV(r) : s(r.updatedAt || r.createdAt) === s(r.createdAt); }
+function shown(r, aq, data, p){
   if (!r || r.status === 'void') return false;
   if (r.status !== 'pending') return true;
   const posted = r.portalOnly === true || r.portalNow === true, a = apprOf(aq || [], r), sent = !!(a && a.status === 'sent');
@@ -445,17 +452,17 @@ async function view(pid){
   const data = await jobData(false), p = core().findProject(data, pid);
   if (!p) return null;
   const T = scrubber(p), l = (await readReqs()) || [], aq = await approvals();
-  const mine = l.filter(function(x){ return s(x.pid) === pid && visible(x, aq, data, p); });
+  const mine = l.filter(function(x){ return s(x.pid) === pid && shown(x, aq, data, p); });
   const rv = await replacedMap(data, p, mine);   /* patch PORTALDOCS */
   const refs = []; mine.forEach(function(x){ if (refPath(x.docRef)) refs.push(x.docRef); if (x.signed && refPath(x.signed.docRef)) refs.push(x.signed.docRef); });
   const signed = await signRefs(refs);
   const pm = pmFull(data, p) || { name: '', phone: '', email: '' };
   const items = mine.sort(function(a, b){ return s(a.createdAt) < s(b.createdAt) ? 1 : -1; }).map(function(x){
-    const rp = rv[s(x.id)] || null, gone = !!(rp && rp.state === 'replaced');   /* patch PORTALDOCS: a replaced paper — no document, no signing, a pointer to the new one */
-    return { id: s(x.id), kind: x.kind, label: KINDS[x.kind] || 'Document', title: T(DV().portalTitle(x.title, rp && !gone ? { state: rp.state, version: rp.version, isNew: rp.isNew, versioned: true, signed: { at: rp.signedAt } } : null)), amount: x.amount != null ? money(x.amount) : null,
+    const rp = rv[s(x.id)] || null, gone = !!(rp && rp.state === 'replaced'), stop = gone ? '' : stopOf(x, data, p);   /* patch ESTSIGN: read, not signed */   /* patch PORTALDOCS: a replaced paper — no document, no signing, a pointer to the new one */
+    return { id: s(x.id), v: paperV(x), why: stop || undefined, kind: x.kind, label: KINDS[x.kind] || 'Document', title: T(DV().portalTitle(x.title, rp && !gone ? { state: rp.state, version: rp.version, isNew: rp.isNew, versioned: true, signed: { at: rp.signedAt } } : null)), amount: x.amount != null ? money(x.amount) : null,
       lines: arr(x.lines).map(function(y){ return { l: T(y.l), r: T(y.r) }; }), doc: gone ? '' : (signed[x.docRef] || (x.url && !refPath(x.docRef) ? x.url : '')),
       replaced: gone ? { at: s(rp.at), to: rp.to ? { id: s(rp.to.id), title: T(rp.to.title), version: rp.to.version || 0, doc: rp.to.doc === true } : null } : undefined,
-      status: gone ? 'replaced' : x.status, at: s(x.createdAt), signed: x.status === 'signed' && x.signed ? { name: clip(x.signed.name, 80), at: s(x.signed.at), url: signed[x.signed.docRef] || '' } : null,
+      status: gone ? 'replaced' : stop ? 'stopped' : x.status, at: s(x.createdAt), signed: x.status === 'signed' && x.signed ? { name: clip(x.signed.name, 80), at: s(x.signed.at), url: signed[x.signed.docRef] || '' } : null,
       declined: x.status === 'declined' && x.declined ? { at: s(x.declined.at) } : null,
       choices: arr(x.choices).length ? arr(x.choices).map(function(c){ return { id: s(c.id), n: T(c.n), u: T(c.u), c: T(c.c), pick: x.status === 'signed' && x.signed && x.signed.picks ? (x.signed.picks[s(c.id)] || '') : '' }; }) : undefined,   /* patch SDS */
       note: arr(x.choices).length ? T(x.note) : undefined,
@@ -532,9 +539,11 @@ async function sign(event, pid, body){
   if (!p) return { status: 404, out: { ok: false, error: NOT_ACTIVE } };
   const l = await readReqs(); if (!l) return { status: 503, out: { ok: false, error: 'We could not save it just now. Please try again in a minute.' } };
   const aq = await approvals();
-  const r = l.find(function(x){ return s(x.id) === id && s(x.pid) === pid && visible(x, aq, data, p); });
+  const r = l.find(function(x){ return s(x.id) === id && s(x.pid) === pid && shown(x, aq, data, p); });
   if (!r) return { status: 404, out: { ok: false, error: 'That paper is not on your job.' } };
+  const stop = stopOf(r, data, p); if (stop) return { status: 409, out: { ok: false, newer: true, error: stop === 'changed' ? UPDATING : CLOSED } };
   if (r.status !== 'pending') return { status: 409, out: { ok: false, error: r.status === 'signed' ? 'You already signed this one.' : 'This paper does not need your signature any more.' } };
+  if (!sameSeen(r, body.v)) return { status: 409, out: { ok: false, newer: true, error: NEWER } };
   {   /* patch PORTALDOCS: never sign a replaced version */
     const rv = await replacedMap(data, p, l.filter(function(x){ return s(x.pid) === pid && visible(x, aq, data, p); }));
     const rp = rv[s(r.id)];
@@ -584,10 +593,12 @@ async function sign(event, pid, body){
   const res = await core().kvListUpdate(KEY, function(cur){
     const x = cur.find(function(y){ return s(y.id) === id; });
     if (!x || x.status !== 'pending') return { list: null, result: 'conflict' };
+    if (paperV(x) !== paperV(r)) return { list: null, result: 'newer' };
     return { list: cur.map(function(y){ return s(y.id) === id ? Object.assign({}, y, { status: 'signed', signed: signedRec, updatedAt: at }) : y; }), check: function(l2){ return l2.some(function(y){ return s(y.id) === id && y.status === 'signed' && y.signed && y.signed.sigId === sigId; }); }, result: 'ok' };
   });
   if (!res.ok) return { status: 503, out: { ok: false, error: 'We could not save it just now. Please try again in a minute, or call GrayCo ' + OFFICE_PHONE + '.' } };
   if (res.result === 'conflict') return { status: 409, out: { ok: false, error: 'This was already done — reload the page.' } };
+  if (res.result === 'newer') return { status: 409, out: { ok: false, newer: true, error: NEWER } };
   /* patch SMSCONSENT: the answer is enforced at once (the SMS state); the CRM also writes it onto the job and the customer when it applies this signature */
   if (smsC) { try { await SC.record(smsC, [p.clientPhone, p.phone, p.customerPhone]); } catch (e) {} }
   if (smsM) { try { await SC.record(smsM, [p.clientPhone, p.phone, p.customerPhone], 'marketing'); } catch (e) {} }   /* patch SMSC2 */
@@ -623,7 +634,7 @@ async function decline(event, pid, body){
   if (!p) return { status: 404, out: { ok: false, error: NOT_ACTIVE } };
   const aq = await approvals(), l = await readReqs();
   if (!l) return { status: 503, out: { ok: false, error: 'We could not save it just now. Please try again in a minute.' } };
-  const r = l.find(function(x){ return s(x.id) === id && s(x.pid) === pid && visible(x, aq, data, p); });
+  const r = l.find(function(x){ return s(x.id) === id && s(x.pid) === pid && shown(x, aq, data, p); });
   if (!r) return { status: 404, out: { ok: false, error: 'That paper is not on your job.' } };
   if (r.kind === 'change_order' && reason.replace(/[^A-Za-z0-9]/g, '').length < 3) return { status: 400, out: { ok: false, needReason: true, error: 'Please tell your Project Manager why in a few words, then send.' } };   /* patch PORTALPAY: declining a change order asks for a short reason */
   const at = new Date().toISOString();
