@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""CLAIMMSGS (owner 12/24: "All emails from the adjusters, tpas, customers etc will be in insurance tab so he can see all messages for each job no matter who
+messaged. Each job has that button somewhere for messages."): 💬 Messages on every claim, with how many wait for an answer.
+  · the card on the claims board, the claim page (easy view and all tabs), phone and computer: one button, one box (tools/msgone_block.js);
+  · the box itself, tools/msgone_block.js, goes in word for word. Server: comms.js, _lib/claimmsgs.js, _lib/comms.js. Idempotent."""
+import os, sys
+here = os.path.dirname(os.path.abspath(__file__)); p = sys.argv[1] if len(sys.argv) > 1 else os.path.join(here, '..', 'index.html')
+t = open(p, encoding='utf-8', newline='').read(); t0 = t
+def ed(old, new):
+    global t
+    if new in t: return
+    if t.count(old) != 1: sys.exit('CLAIMMSGS: found %d times: %s' % (t.count(old), old[:90]))
+    t = t.replace(old, new)
+BTN = "(window._gcMsgOne && window._gcMsgOne.claimBtn ? window._gcMsgOne.claimBtn(c%s) : '')"
+ed("""(c.program && !/^none/i.test(c.program) ? '<span class="gcbb-tag mut">' + esc(c.program) + '</span>' : '') + '</span>' +
+      '<label class="r" data-a="noop\"""", """(c.program && !/^none/i.test(c.program) ? '<span class="gcbb-tag mut">' + esc(c.program) + '</span>' : '') + '</span>' +
+      '<span class="r">' + """ + BTN % '' + """ + '</span>' +   /* patch CLAIMMSGS */
+      '<label class="r" data-a="noop\"""")
+ed("""slaChips(c) + '<span class="gcbb-sp" style="flex:1"></span><button class="gcbb-btn sm" data-a="easyon">""", """slaChips(c) + '<span class="gcbb-sp" style="flex:1"></span>' + """ + BTN % '' + """ + '<button class="gcbb-btn sm" data-a="easyon">""")
+ed("""data-v="1" aria-label="Bigger text">A+</button><span class="gcbb-sp" style="flex:1"></span><button""", """data-v="1" aria-label="Bigger text">A+</button><span class="gcbb-sp" style="flex:1"></span>' + """ + BTN % ", 'gcbb-big ghost sm'" + """ + '<button""")
+ed("""EXT_ACT.easyoff = function(A){""", """EXT_ACT.msgs = function(A, v){ var m = window._gcMsgOne; if (m && m.claimOpen) m.claimOpen(claim(v)); };   /* patch CLAIMMSGS: 💬 every message of this claim */
+EXT_ACT.easyoff = function(A){""")
+b = open(os.path.join(here, 'msgone_block.js'), encoding='utf-8', newline='').read().strip(); head = '<script id="gc-patch-msgone">'; i = t.find(head)
+if i < 0: sys.exit('CLAIMMSGS: gc-patch-msgone not found')
+i += len(head); e = t.find('</script>', i)
+if t[i:e].strip() != b: t = t[:i] + '\n' + b + '\n' + t[e:]
+if t != t0: open(p, 'w', encoding='utf-8', newline='').write(t); print('CLAIMMSGS: patched')
+else: print('CLAIMMSGS: already patched')
