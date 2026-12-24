@@ -78,6 +78,8 @@ var SHAPE = {
   items: { id: ['id', 'productId', 'type'], num: ['x', 'y', 'w', 'd', 'h', 'rot', 'elev'], color: ['color'] },
   roofs: { id: ['id', 'levelId', 'materialId', 'style', 'ridge'], num: ['x', 'y', 'w', 'd', 'pitch', 'overhang', 'parapet', 'layers'] }
 };
+/* the only words of a placed piece's look that go out, and each may only be an id (letters, digits, - . : _) */
+var LOOKS = /^(k|cab|counter|hw|metal|tile|lay|grout|pan|glass|door|head|niche|bench|sides|cut|cl|cr|v0|hinge|shade)$/;
 function take(o, S){
   var r = {};
   arr(S.id).forEach(function(k){ if (o[k] != null && o[k] !== '') { var v = id(o[k]); if (v) r[k] = v; } });
@@ -87,6 +89,7 @@ function take(o, S){
   arr(S.pt).forEach(function(k){ r[k] = pt(o[k]); });
   arr(S.pts).forEach(function(k){ r[k] = arr(o[k]).slice(0, 400).map(pt); });
   if (/^(new|existing|demo)$/.test(s(o.phase))) r.phase = s(o.phase);
+  if (o.look && typeof o.look === 'object') { var K = {}, some = false; Object.keys(o.look).forEach(function(k){ if (LOOKS.test(k)) { var v = id(o.look[k]); if (v) { K[k] = v; some = true; } } }); if (some) r.look = K; }   /* patch ROOMDESIGN: which door, tile, metal, glass — known words only */
   return r;
 }
 function list(l, S, max){ return arr(l).filter(function(x){ return x && typeof x === 'object'; }).slice(0, max || 4000).map(function(x){ return take(x, S); }); }

@@ -11,6 +11,7 @@ import { findProduct } from './catalog.js';
 import { FLOOR_DEPTH, wallsAtPoint } from './model.js';
 import { StudioScene } from './studio3d.js';
 import { buildFixture, fixtureKind, porcelain, roundedBox, sweepRoundedBoxes } from './fixtures3d.js';
+import { buildRoomFix, mergeGroup, tileMat as roomTile } from './roomfix3d.js';   // patch ROOMDESIGN
 import { buildStorefront, buildSite, buildRTUs, contactShadow, floorAO, noisyBall } from './dress3d.js';
 import { frontOf } from './dress.js';
 import { applyLayers } from './layers.js';
@@ -308,6 +309,7 @@ export class View3D {
       m.userData.repeatFt = p.textureSize || repeatFt;
       return m;
     }
+    if (p && p.tw && p.category !== 'countertop') { const m = roomTile(p); m.userData.repeatFt = 1; if (opts.side) m.side = opts.side; return m; }   /* patch ROOMDESIGN: tile and plank floors at their true size */
     // a real-looking surface drawn in the product's color
     const kind = surfaceKind(p);
     if (!p || kind === 'plain') return this.mat(color, { ...opts, roughness: opts.roughness ?? 0.88 });
@@ -482,7 +484,7 @@ export class View3D {
       if (r.outdoor) mesh.userData.L3 = 'site';
       g.add(tag(mesh, r.outdoor ? 0 : 1, 'rise'));
       if (r.outdoor) { const n0 = g.children.length; this._outdoorExtras(r, mesh, g, level); g.children.slice(n0).forEach(c => { c.userData.L3 = 'site'; }); }
-      else { g.add(floorAO(r.points, 0.035)); if (r.baseboard !== false && !this.opts.holo) this._baseboards(r, level, g, cut); }
+      else { const fa = floorAO(r.points, 0.035); fa.userData.fao = 1; g.add(fa); if (r.baseboard !== false && !this.opts.holo) this._baseboards(r, level, g, cut); }
       if (this.opts.ceilings && !cut && !r.outdoor) {
         const cg = geo.clone(); const cm = new THREE.Mesh(cg, this.productMat(r.ceilingId || s.ceilingFinishId, '#fafafa', 2, { side: THREE.BackSide }));
         cm.position.y = (r.height || level.height) - 0.01; g.add(cm);
@@ -646,7 +648,8 @@ export class View3D {
     const fk = this.opts.holo ? null : fixtureKind(p, type);
     // is there a wall right behind this local point of the item? (tile surrounds only go where there is a wall)
     const near = (lx, lz) => { const a = -it.rot * Math.PI / 180, wx = it.x + lx * Math.cos(a) + lz * Math.sin(a), wz = it.y - lx * Math.sin(a) + lz * Math.cos(a); return level.walls.some(w => projectOnSeg({ x: wx, y: wz }, w.a, w.b).d < (w.thickness || 0.5) / 2 + 0.7); };
-    if (fk && buildFixture(fk, add, it, p, m, this.counterMat(it, level), level, near)) { /* detailed piece */ }
+    if (!this.opts.holo && p && (it.look || p.rk) && buildRoomFix(this, grp, add, it, p, level)) { mergeGroup(grp); }   /* patch ROOMDESIGN: kitchen and bath pieces */
+    else if (fk && buildFixture(fk, add, it, p, m, this.counterMat(it, level), level, near)) { /* detailed piece */ }
     else if (type === 'base') {
       add(RB(W, H - 0.15, D - 0.1), m, 0, (H - 0.15) / 2, 0.05);
       add(RB(W + 0.05, 0.15, D + 0.05, 0.04), this.counterMat(), 0, H - 0.075, 0);
@@ -895,7 +898,7 @@ export class View3D {
       if (L - inset > u + 0.1) runs.push([u, L - inset]);
       runs.forEach(([u0, u1]) => {
         const bb = new THREE.Mesh(new THREE.BoxGeometry(u1 - u0, 0.36, 0.05), m);
-        const c = (u0 + u1) / 2; bb.position.set(a.x + d.x * c + n.x * inset, 0.2, a.y + d.y * c + n.y * inset); bb.rotation.y = -Math.atan2(d.y, d.x); bb.raycast = () => {};
+        const c = (u0 + u1) / 2; bb.position.set(a.x + d.x * c + n.x * inset, 0.2, a.y + d.y * c + n.y * inset); bb.rotation.y = -Math.atan2(d.y, d.x); bb.raycast = () => {}; bb.userData.base = 1;
         g.add(bb);
       });
     }

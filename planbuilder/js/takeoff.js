@@ -199,6 +199,8 @@ export function computeTakeoff(project, catalog, opts = {}) {
       if (!p) { warnings.push(`A placed item uses "${it.productId}", which is not in the catalog.`); return; }
       const q = p.unit === 'LF' ? it.w : (p.unit === 'SF' ? (p.objType === 'panel' ? it.w * it.h : it.w * it.d) : 1);
       add(it.productId, q, p.unit === 'SF' ? 'SF' : (p.unit === 'LF' ? 'LF' : 'EA'), `${level.name}: placed items`);
+      if (it.look && it.look.tile && findProduct(catalog, it.look.tile)) { const sd = it.look.sides || '', tub = p.objType === 'tub', H = (tub ? 8 - it.h : it.h) || 0; add(it.look.tile, ((sd.includes('b') ? it.w : 0) + (sd.includes('f') ? it.w : 0) + (sd.includes('l') ? it.d : 0) + (sd.includes('r') ? it.d : 0)) * Math.max(0, H), 'SF', `${level.name}: placed items`); }   // patch ROOMDESIGN: the tiled walls of a shower
+      if (it.look && it.look.pan && p.objType === 'shower' && findProduct(catalog, it.look.pan)) add(it.look.pan, it.w * it.d, 'SF', `${level.name}: placed items`);
     });
     summary.newArea = (summary.newArea || 0) + (lv.newArea || 0); summary.existingArea = (summary.existingArea || 0) + (lv.existingArea || 0);
     summary.floorArea += lv.floorArea; summary.outdoorArea += lv.outdoorArea || 0; summary.extWallLF += lv.extWallLF; summary.intWallLF += lv.intWallLF;
