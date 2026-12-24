@@ -233,11 +233,24 @@ function writeEst(est){
   });
 }
 var EQ = Promise.resolve();
+/* patch ONEEST: one estimate per plan. What a person did to the plan's own estimate since PlanBuilder last wrote it: a changed, removed or typed line */
+PB.touched = function(est, planId){
+  if (!est) return false; var w = est.pbWritten || {}, L = arr(est.lines), mine = L.filter(function(l){ return l.pb && l.pb.planId === planId; }), keys = {}; mine.forEach(function(l){ keys[l.pb.key] = l; });
+  if (est.pbSent) return PB.sentTouched(est);
+  return arr(est.pbDeleted).length > 0 || L.some(function(l){ return !(l.pb && l.pb.planId === planId); }) || mine.some(function(l){ return l.pbEdited && Object.keys(l.pbEdited).length; })
+    || Object.keys(w).some(function(k){ return !keys[k] || FIELDS.some(function(f){ return w[k][f] !== undefined && String(keys[k][f]) !== String(w[k][f]); }); });
+};
+function sentSig(l){ return FIELDS.map(function(f){ return String(l[f] == null ? '' : l[f]); }).join('|'); }
+PB.sentOf = function(lines, planId){ var o = {}; arr(lines).forEach(function(l){ if (l.id && l.calc && /^pbtrades:/.test(s(l.calc.key)) && s(l.calc.planId) === s(planId)) o[l.id] = hash(sentSig(l)); }); return o; };
+PB.sentTouched = function(est){ var by = {}; arr(est && est.lines).forEach(function(l){ by[l.id] = l; }); return Object.keys((est && est.pbSent) || {}).some(function(id){ return !by[id] || hash(sentSig(by[id])) !== est.pbSent[id]; }); };
+function allTradesOf(planId){ return Promise.all([ebList(), idbGet('estimates')]).then(function(r){ return arr(r[0]).concat(arr(r[1])).filter(function(e){ return e.pbTradesAll === true && e.pbTradePlan === planId && !e.archived && !tomb(e.id); })[0] || null; }); }
 PB.upsertEstimate = function(plan){
   var go = EQ.then(function(){
     var id = 'est_pb_' + plan.id;
     if (tomb(id)) return { id: id, name: '', why: 'the estimate was deleted in the CRM' };
-    return Promise.all([newestEst(id), ebSettings(), allDeleted(id)]).then(function(r){
+    return Promise.all([newestEst(id), ebSettings(), allDeleted(id), allTradesOf(plan.id)]).then(function(r){
+      /* patch ONEEST: the plan was sent with a section per trade: that is its estimate; Send brings it up to date, a save of the plan does not */
+      var one = r[0] ? (r[0].pbTradesAll === true ? r[0] : null) : r[3]; if (one) return summary(one, r[1], plan, { kept: [], deleted: [], archived: [], sections: true });
       var est = r[0], st = r[1], fresh = !est, at = nowIso(), who = s(plan.by) || meName();
       /* open in the builder: what is on the screen is the newest (a line a person deleted there, not saved yet, stays deleted) */
       /* ...but only a screen that holds this revision (or the copy it was opened from): a tab the builder restored from an
@@ -284,6 +297,7 @@ function summary(est, st, plan, res){
     if (Math.abs((+st.tax || 0) - (+(plan.est && plan.est.tax) || 0)) > 1e-9) why = 'the Estimate Builder figures tax at ' + st.tax + '%';
     else if (st.jobState === 'MS') why = 'Mississippi contractor tax';
     else if (res.kept.length || res.deleted.length) why = 'lines changed in the Estimate Builder';
+    else if (res.sections) why = 'a section per trade: Send to Estimate Builder brings it up to date';
     else if (res.locked) why = 'the estimate is ' + est.status + ': not changed';
   }
   var out = { id: est.id, name: est.name, total: tot, lines: arr(est.lines).length, kept: res.kept, deleted: res.deleted, archived: res.archived, taxRate: +st.tax || 0, why: why, locked: !!res.locked, pid: est.pid || est.leadId || '' };

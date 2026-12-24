@@ -12759,7 +12759,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.624-2026-12-24-r346 -->
+<!-- GrayCo CRM Build: 33.624-2026-12-24-r348 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -13748,7 +13748,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.624-2026-12-24-r346");
+  console.log("[GC] Build 33.624-2026-12-24-r348");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -13796,7 +13796,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.624-2026-12-24-r346"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.624-2026-12-24-r348"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -307089,11 +307089,24 @@ function writeEst(est){
   });
 }
 var EQ = Promise.resolve();
+/* patch ONEEST: one estimate per plan. What a person did to the plan's own estimate since PlanBuilder last wrote it: a changed, removed or typed line */
+PB.touched = function(est, planId){
+  if (!est) return false; var w = est.pbWritten || {}, L = arr(est.lines), mine = L.filter(function(l){ return l.pb && l.pb.planId === planId; }), keys = {}; mine.forEach(function(l){ keys[l.pb.key] = l; });
+  if (est.pbSent) return PB.sentTouched(est);
+  return arr(est.pbDeleted).length > 0 || L.some(function(l){ return !(l.pb && l.pb.planId === planId); }) || mine.some(function(l){ return l.pbEdited && Object.keys(l.pbEdited).length; })
+    || Object.keys(w).some(function(k){ return !keys[k] || FIELDS.some(function(f){ return w[k][f] !== undefined && String(keys[k][f]) !== String(w[k][f]); }); });
+};
+function sentSig(l){ return FIELDS.map(function(f){ return String(l[f] == null ? '' : l[f]); }).join('|'); }
+PB.sentOf = function(lines, planId){ var o = {}; arr(lines).forEach(function(l){ if (l.id && l.calc && /^pbtrades:/.test(s(l.calc.key)) && s(l.calc.planId) === s(planId)) o[l.id] = hash(sentSig(l)); }); return o; };
+PB.sentTouched = function(est){ var by = {}; arr(est && est.lines).forEach(function(l){ by[l.id] = l; }); return Object.keys((est && est.pbSent) || {}).some(function(id){ return !by[id] || hash(sentSig(by[id])) !== est.pbSent[id]; }); };
+function allTradesOf(planId){ return Promise.all([ebList(), idbGet('estimates')]).then(function(r){ return arr(r[0]).concat(arr(r[1])).filter(function(e){ return e.pbTradesAll === true && e.pbTradePlan === planId && !e.archived && !tomb(e.id); })[0] || null; }); }
 PB.upsertEstimate = function(plan){
   var go = EQ.then(function(){
     var id = s(plan._estId) || 'est_pb_' + plan.id;   /* patch PBMANUAL: the estimate a person linked this plan to */
     if (tomb(id)) return { id: id, name: '', why: 'the estimate was deleted in the CRM' };
-    return Promise.all([newestEst(id), ebSettings(), allDeleted(id)]).then(function(r){
+    return Promise.all([newestEst(id), ebSettings(), allDeleted(id), allTradesOf(plan.id)]).then(function(r){
+      /* patch ONEEST: the plan was sent with a section per trade: that is its estimate; Send brings it up to date, a save of the plan does not */
+      var one = r[0] ? (r[0].pbTradesAll === true ? r[0] : null) : r[3]; if (one) return summary(one, r[1], plan, { kept: [], deleted: [], archived: [], sections: true });
       var est = r[0], st = r[1], fresh = !est, at = nowIso(), who = s(plan.by) || meName();
       /* open in the builder: what is on the screen is the newest (a line a person deleted there, not saved yet, stays deleted) */
       /* ...but only a screen that holds this revision (or the copy it was opened from): a tab the builder restored from an
@@ -307141,6 +307154,7 @@ function summary(est, st, plan, res){
     if (Math.abs((+st.tax || 0) - (+(plan.est && plan.est.tax) || 0)) > 1e-9) why = 'the Estimate Builder figures tax at ' + st.tax + '%';
     else if (st.jobState === 'MS') why = 'Mississippi contractor tax';
     else if (res.kept.length || res.deleted.length) why = 'lines changed in the Estimate Builder';
+    else if (res.sections) why = 'a section per trade: Send to Estimate Builder brings it up to date';
     else if (res.locked) why = 'the estimate is ' + est.status + ': not changed';
     else if (arr(plan.est && plan.est.lines).some(function(x){ return x && x.hold; })) why = 'lines that are not proven stay as they were';   /* patch WALLSTOP2 */
   }
@@ -344461,14 +344475,18 @@ W.__gcPbtradesInstall = function(){
     if (!s(o.planId)) return Promise.resolve({ ok: false, why: 'no plan' });
     if (!secs.length) return Promise.resolve({ ok: false, why: 'nothing to send' });
     var P = PB(); if (!P || typeof P._newestEst !== 'function' || typeof P._writeEst !== 'function') return Promise.resolve({ ok: false, why: 'the Estimate Builder is not ready yet' });
-    var archived = 0, fresh = false, sent = {}, at = new Date().toISOString(), info = { trade: '*', tradeName: 'All trades', planId: o.planId, planName: o.planName };
+    var archived = 0, fresh = false, stop = null, sent = {}, at = new Date().toISOString(), info = { trade: '*', tradeName: 'All trades', planId: o.planId, planName: o.planName };
     secs.forEach(function(x){ sent['pbtrades:' + x.trade] = 1; });
     var mark = function(est){ tag(est, info); est.pbTrade = ''; est.pbTradesAll = true; est.pbTradeSections = secs.map(function(x){ return { trade: x.trade, name: x.tradeName, lines: x.lines.length }; }); };
-    return findDraft(s(o.planId), '*', s(o.estId)).then(function(id){
+    /* patch ONEEST: no all-trades draft yet → the estimate the plan already has; a person's changes are never overwritten without asking (mode 'update' / 'keep') */
+    var mineEst = function(){ return Promise.resolve(m.estIdFor ? m.estIdFor({ id: s(o.planId) }) : '').catch(function(){ return ''; }).then(function(own){ own = own || 'est_pb_' + s(o.planId); try { if (W._gcIsTombstoned && W._gcIsTombstoned('estimates', own)) return ''; } catch (e) {} return Promise.resolve(P._newestEst(own)).then(function(e){ return e && !e.archived && !LOCKED.test(s(e.status)) ? own : ''; }, function(){ return ''; }); }); };
+    return findDraft(s(o.planId), '*', s(o.estId)).then(function(id){ return id || mineEst(); }).then(function(id){
       if (id) return P._newestEst(id).then(function(est){
         if (!est) return '';
+        if (P.touched && o.mode !== 'update' && (est.pbTradesAll !== true || est.pbSent) && P.touched(est, s(o.planId))) { stop = { ok: false, id: id, name: s(est.name), ask: true, kept: o.mode === 'keep', why: 'Somebody changed this estimate since the last send.' }; throw stop; }
         var keep = [], old = [];
-        arr(est.lines).forEach(function(l){ if (l.calc && sent[s(l.calc.key)] && s(l.calc.planId) === s(o.planId)) old.push(l); else keep.push(l); });
+        arr(est.lines).forEach(function(l){ if ((l.calc && sent[s(l.calc.key)] && s(l.calc.planId) === s(o.planId)) || (l.pb && l.pb.planId === s(o.planId))) old.push(l); else keep.push(l); });
+        if (est.pbTradesAll !== true) { est.pbWritten = {}; est.pbDeleted = []; }
         archived = old.length;
         if (old.length) est.pbTradeArchived = arr(est.pbTradeArchived).concat(old.map(function(l){ return Object.assign({}, l, { archivedAt: at, archivedWhy: 'replaced by a newer send from PlanBuilder' }); }));
         est.lines = keep; mark(est);
@@ -344495,13 +344513,13 @@ W.__gcPbtradesInstall = function(){
       return step.then(function(){
         return P._newestEst(id).then(function(est){
           if (!est) return null;
-          est.lines = sectionOrder(est.lines, secs); mark(est);
+          est.lines = sectionOrder(est.lines, secs); mark(est); if (P.sentOf) est.pbSent = P.sentOf(est.lines, s(o.planId));
           return P._writeEst(stamp(est)).then(function(){ return est; });
         });
       }).then(function(est){
         return { ok: true, id: id, name: (est && est.name) || (last && last.name), added: done.reduce(function(a, x){ return a + x.added; }, 0), archived: archived, fresh: fresh, sections: done, total: est ? Math.round((+est.totalCharge || 0) * 100) / 100 : (last && last.total) };
       }, function(e){ return { ok: false, id: id, why: s(e && e.message || e), sections: done }; });
-    }).catch(function(e){ return { ok: false, why: s(e && e.message || e) }; });
+    }).catch(function(e){ if (stop && e === stop) return stop; return { ok: false, why: s(e && e.message || e) }; });
   };
   if (m.draftTrade) return true;
   m.draftTrade = function(o){

@@ -61,7 +61,7 @@ export async function runAutoTakeoff(opts) {
     }
     set.pdfLayerCount = Object.keys(LN || {}).length;   /* the set's PDF layers (OCGs) — 0 when it has none */
     const ms = Date.now() - t0;
-    const record = buildRecord(set, Object.assign({ ms }, opts.meta || {}), opts.rules || DEFAULT_RULES, opts.prices || {});
+    const record = buildRecord(set, Object.assign({ ms, matOnly: true }, opts.meta || {})   /* patch MATONLY: every new takeoff; saved ones stay as they are */, opts.rules || DEFAULT_RULES, opts.prices || {});
     return { record, set, ms };
   } finally {
     try { await pdf.destroy(); } catch (e) { /* ignore */ }

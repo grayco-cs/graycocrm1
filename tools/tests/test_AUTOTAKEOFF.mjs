@@ -28,8 +28,8 @@ const lib = await import(ROOT + '/planbuilder/vendor/pdfjs/pdf.min.mjs'); lib.Gl
 const G = await import(ROOT + '/planbuilder/tests/plangen.mjs');
 const { runAutoTakeoff } = await import(PB + 'autotakeoff-run.js');
 const t0 = Date.now();
-const H1 = await runAutoTakeoff({ lib, data: G.houseOne().bytes, meta: { jobId: 'J1', planFiles: ['f1'] } });
-const CS = await runAutoTakeoff({ lib, data: G.commercialSet().bytes, meta: { jobId: 'JC', planFiles: ['c1'] } });
+const H1 = await runAutoTakeoff({ lib, data: G.houseOne().bytes, meta: { matOnly: false /* the list of takeoffs saved before MATONLY; the new one: test_MATONLY_fn */, jobId: 'J1', planFiles: ['f1'] } });
+const CS = await runAutoTakeoff({ lib, data: G.commercialSet().bytes, meta: { matOnly: false, jobId: 'JC', planFiles: ['c1'] } });
 ok(Date.now() - t0 < 60000, 'two fixture sets read in under a minute (' + (Date.now() - t0) + ' ms)');
 const rec = LISTS(H1.record), set1 = H1.set;
 const all1 = Object.values(rec.trades).flatMap(t => t.items), allC = Object.values(CS.record.trades).flatMap(t => t.items);
