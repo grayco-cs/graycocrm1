@@ -81,6 +81,10 @@
 [functions."appr-ping-scheduled"]
   schedule = "*/5 * * * *"
 
+# patch CLAIMSMAIL: every 5 minutes, claims@ e-mails that are kept but not finished yet (slow mail service, busy database) are finished
+[functions."claim-mail-scheduled"]
+  schedule = "*/5 * * * *"
+
 # patch MAILGUARD: 🛡 Security — hourly; sends the 7 AM (Central) digest to Admins when something happened, and the Sunday 8 AM summary card
 [functions."mailguard-scheduled"]
   schedule = "17 * * * *"

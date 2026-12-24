@@ -99,7 +99,8 @@ ok('… a deleted claim / an unmatched mail is skipped', CF.fileMail(cl0, Object
   const realFetch = global.fetch;
   global.fetch = async (u, o) => { const url = new URL(u); const key = decodeURIComponent((url.searchParams.get('key') || '').replace(/^eq\./, ''));
     if (!o || !o.method || o.method === 'GET') { const r0 = rows[key]; return { ok: true, json: async () => r0 ? [{ value: r0.value, updated_at: r0.updated_at }] : [] }; }
-    const b = JSON.parse(o.body); rows[b.key] = { value: b.value, updated_at: new Date().toISOString() + (++puts) }; return { ok: true, json: async () => ({}) }; };
+    const b = JSON.parse(o.body), k = b.key || key, at = url.searchParams.get('updated_at'); if (at && at !== 'eq.' + (rows[k] || {}).updated_at) return { ok: true, status: 200, json: async () => [] };   /* patch CLAIMSMAIL: the write is a compare-and-set now */
+    rows[k] = { value: b.value, updated_at: b.updated_at || new Date().toISOString() + (puts + 1) }; puts++; return { ok: true, status: 200, json: async () => [rows[k]] }; };
   const CI = require(FN('claim-inbox.js'));
   const a = await CI._test.fileOnClaim(mail), b = await CI._test.fileOnClaim(mail);
   global.fetch = realFetch;
