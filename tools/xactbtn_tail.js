@@ -253,8 +253,10 @@ function openSheet(prog, claimId){
   var S = { kind: 'estimate', q: '' };
   function rows(){
     var q = low(S.q), l = claimList(prog).filter(function(c){ return !q || low([titleOf(c), c.insured, c.address, c.claimNumber, c.carrier].join(' ')).indexOf(q) >= 0; });
+    var own = !mica && !q && W._gcXactIn ? '<button type="button" class="gcxb-row" data-gcxb-claim=""><b>New claim, or let the file find it</b><span>By claim number and address. In doubt it asks you.</span></button>' : '';   /* the first estimate of a new customer: there is no claim to pick yet */
+    if (!l.length && own) return own;
     if (!l.length) return '<div class="gcbb-empty">' + (q ? 'No claim matches “' + esc(S.q) + '”.' : mica ? 'No mitigation jobs yet — start one with “+ New mitigation job”.' : 'No claims yet — open one with “+ New claim”.') + '</div>';
-    return l.slice(0, 80).map(function(c){ return '<button type="button" class="gcxb-row" data-gcxb-claim="' + esc(c.id) + '"><b>' + esc(titleOf(c)) + '</b><span>' + esc([c.claimNumber ? '#' + c.claimNumber : '', c.carrier, c.address, c.phase].filter(Boolean).join(' · ')) + '</span></button>'; }).join('');
+    return own + l.slice(0, 80).map(function(c){ return '<button type="button" class="gcxb-row" data-gcxb-claim="' + esc(c.id) + '"><b>' + esc(titleOf(c)) + '</b><span>' + esc([c.claimNumber ? '#' + c.claimNumber : '', c.carrier, c.address, c.phase].filter(Boolean).join(' · ')) + '</span></button>'; }).join('');
   }
   function kindBox(){
     if (!mica) return '';
