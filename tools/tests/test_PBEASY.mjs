@@ -192,12 +192,12 @@ try {
     await fr.selectOption('#pbe-ask [data-iq="ceiling"] select', 'act'); await fr.click('#pbe-ask [data-iq="ceiling"] [data-iset]'); await sleep(400);
     ok(await fr.evaluate(() => { const a = window.PlanBuilder.project.setup.answers.ceiling; return a && a.value === 'act' && a.src === 'you'; }), 'an inline answer is saved as "you entered"');
     ok(!(await fr.$('#pbe-ask [data-iq="ceiling"]')), 'the answered question goes away');
-    // the first estimate of a plan with no answers opens the setup questions by itself (standalone plan)
+    // the first estimate of a plan with no answers: it opens at once, its questions stand in it with a button to all of them (patch PBSIMPLE: no sheet over the numbers)
     await fr.evaluate(async () => { const A = window.PlanBuilder; await A.setView('plan'); A.easy.noAuto = false; const p = JSON.parse(JSON.stringify(A.project)); p.id = 'prj_auto'; delete p.setup; A.open(p, true); await A.setView('estimate'); });
-    await fr.waitForSelector('#pbe-setup', { timeout: 5000 }).catch(() => {});
-    ok(await fr.evaluate(() => { const s = document.getElementById('pbe-setup'); return !!s && /Before the estimate/.test(s.getAttribute('aria-label') || '') && !!window.PlanBuilder.project.setup.asked; }), 'the first estimate asks the setup questions first (once per plan)');
-    await fr.click('#pbe-setup [data-x]');
-    ok(await fr.evaluate(async () => { const A = window.PlanBuilder; await A.setView('plan'); await A.setView('estimate'); const s = !document.getElementById('pbe-setup'); A.easy.noAuto = true; return s; }), '…and not again on the next estimate');
+    await fr.waitForSelector('#pbe-ask [data-isetup]', { timeout: 5000 }).catch(() => {});
+    ok(await fr.evaluate(() => { const h = document.querySelector('.est-head'), a = document.getElementById('pbe-ask'); return !document.getElementById('pbe-setup') && !!a && /Needs info: [1-9]/.test(a.textContent) && h.getBoundingClientRect().top < a.getBoundingClientRect().top && !!window.PlanBuilder.project.setup.asked; }), 'the first estimate opens at once and asks its setup questions in it, under the name');
+    await fr.click('#pbe-ask [data-isetup]'); ok(!!(await fr.waitForSelector('#pbe-setup [data-qrow="jobType"]', { timeout: 5000 }).catch(() => null)), '…one tap opens all the setup questions'); await fr.click('#pbe-setup [data-x]');
+    ok(await fr.evaluate(async () => { const A = window.PlanBuilder; await A.setView('plan'); await A.setView('estimate'); const s = !document.getElementById('pbe-setup'); A.easy.noAuto = true; return s; }), '…and no sheet comes by itself on the next estimate');
 
     // 4. Pop out 3D: asks first, then builds at the entered height
     await fr.evaluate(() => { const A = window.PlanBuilder; const p = JSON.parse(JSON.stringify(A.project)); p.id = 'prj_t2'; p.name = 'Basic plan'; delete p.planLayers; delete p.setup; p.roofs = []; const L = p.levels[0]; delete L.heightSrc; L.height = 9; L.walls = []; L.rooms = []; L.openings = []; L.items = []; A.open(p, true); });

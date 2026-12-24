@@ -208,14 +208,13 @@ export function installEasy(app) {
   }
   E.openSetup = openSetup;
 
-  // before the estimate: the setup questions once (not on a plan already answered, not inside a sub / customer view)
+  // the estimate opens at once; its questions stand in it, under the name and the send button, with a button to all of them (inlineAsk). No sheet over
+  // the numbers: a new person pressed Estimate and first had to put off the same questions he had just put off when he began to draw (patch PBSIMPLE)
   const setView0 = app.setView.bind(app);
   app.setView = async function (v) {
     const r = await setView0(v);
     if (v === 'estimate' && !app.customer && !app.noMoney && hasPlan() && !(P().setup && (P().setup.done || P().setup.asked)) && !E.noAuto) {
-      P().setup = P().setup || { v: 1, answers: {}, changes: [] }; P().setup.asked = new Date().toISOString();
-      openSetup({ title: 'Before the estimate: a few questions', then: () => app.renderEstimate && app.renderEstimate() });
-    }
+      P().setup = P().setup || { v: 1, answers: {}, changes: [] }; P().setup.asked = new Date().toISOString();    }
     return r;
   };
 
@@ -234,7 +233,7 @@ export function installEasy(app) {
     const box = document.createElement('div'); box.id = 'pbe-ask'; box.className = 'pbe-ask';
     box.innerHTML = qs.map(q => `<div class="l" data-iq="${esc(q.key)}"><span class="t">❓ ${esc(q.text)}</span>${q.kind === 'ftin' ? `<input data-iv placeholder="8' 0&quot;" aria-label="${esc(q.text)}"><button type="button" data-iset>Set</button>` : q.kind === 'choice' ? `<select data-iv aria-label="${esc(q.text)}"><option value="">Pick…</option>${q.opts.map(([id, l]) => `<option value="${esc(id)}">${esc(l)}</option>`).join('')}</select><button type="button" data-iset>Set</button>` : '<button type="button" class="o" data-iplan>Answer</button>'}<button type="button" class="o" data-iunk>Don’t know</button></div>`).join('') +
       `<div class="l"><span class="t">Needs info: ${need.length} — PlanBuilder won’t guess them.</span><button type="button" class="o" data-isetup>All setup questions</button></div>`;
-    pane.prepend(box);
+    const head = pane.querySelector('.est > .est-head'); if (head) head.after(box); else pane.prepend(box);
     box.onclick = e => {
       const row = e.target.closest('[data-iq]');
       if (e.target.closest('[data-isetup]')) { openSetup({ then: () => app.refresh(true) }); return; }
