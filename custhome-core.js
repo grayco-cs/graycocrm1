@@ -7,8 +7,8 @@
    Pure: no network, no storage.
 
    Stored in gc_kv "gc_portal_settings".home = { <key>: 'on' | 'hidden' } (admins / owners only — the server checks the role).
-   A missing key = the built-in default below: ON only for finished cards; HIDDEN for the ones not finished (maintenance plans, the
-   referral program until its reward is set). A HIDDEN card wins over everything (a job's own "Show" too): the server sends none of
+   A missing key = the built-in default below: ON only for finished cards; HIDDEN for the ones not finished (maintenance plans).
+   The referral program is ON (owner 12/24: "only hidden for GCs, commercial customers … shown for all residential … including insurance jobs"). A HIDDEN card wins over everything (a job's own "Show" too): the server sends none of
    its data, its actions refuse, and nothing about it is ever e-mailed or texted. Maintenance plans keep the older company switch
    (gc_portal_settings.plans) in step: On here = plans true. */
 (function(root, factory){ var m = factory(); if (typeof module === 'object' && module.exports) module.exports = m; else root.GCCustHome = m; })(typeof self !== 'undefined' ? self : this, function(){
@@ -21,8 +21,8 @@ function obj(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (
 var FEATURES = [
   { k: 'plans', icon: '🛠', t: 'GrayCo Care maintenance plans', d: 'Plan offers, prices, sign-up and the customer’s plan on Home (residential jobs only).', def: 'hidden', done: false,
     auto: 'Offers plans by itself on every residential job once On.', why: 'Owner: not finished yet.' },
-  { k: 'referral', icon: '🎁', t: 'Referral program + Refer a friend', d: 'Join, share link, refer a friend (→ a Lead Inbox lead), credit balance, gift codes.', def: 'hidden', done: false,
-    auto: 'Shows the $100–$500 credit offer by itself; credits are only PROPOSED on ✅ Approvals.', why: 'Works end to end, but the reward amounts and the "Referral credit queueing" automation are not set yet — turn On after Setup.' },
+  { k: 'referral', icon: '🎁', t: 'Referral program + Refer a friend', d: 'Join, share link, refer a friend (→ a Lead Inbox lead), credit balance, gift codes.', def: 'on', done: true,
+    auto: 'Shows on every residential job, insurance jobs too — never to a GC, a commercial customer, an adjuster or a realtor. A credit is only PROPOSED on ✅ Approvals; nothing is e-mailed or texted by showing it.' },
   { k: 'review', icon: '⭐', t: 'Review / testimonial ask', d: 'After the job is complete: the Google review link and “Share a few words”.', def: 'on', done: true, auto: 'Shows by itself once the job is complete.' },
   { k: 'heard', icon: '🙋', t: 'How did you hear about us?', d: 'One tap; the answer goes on the job.', def: 'on', done: true, auto: 'Shows by itself until answered.' },
   { k: 'myhome', icon: '🏠', t: 'My home (house record)', d: 'Materials, colors, warranties, photos and invoices of their home (residential).', def: 'on', done: true, auto: 'Fills itself from the job.' },
