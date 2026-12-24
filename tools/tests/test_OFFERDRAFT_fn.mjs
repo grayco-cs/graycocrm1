@@ -29,7 +29,7 @@ for (const [w, job] of [['a home job', J()], ['a commercial job for a GC', J({ t
   const K = KEEP(), gone = []; for (const d of K) { l = names(await view(job, { projectDocs: [d] })); if (!has(l, d.name.replace('.pdf', '').replace(/_/g, ' '))) gone.push(d.name); }   /* one by one: together, a newer version replaces an older one */
   ok('signed, sent, approved and switched-on papers are there', !gone.length, gone);
 }
-console.log('from before the rule'); { const old = x => Object.assign({ uploadedAt: '2026-12-10T15:00:00.000Z', savedAt: '2026-12-10T15:00:00.000Z', uploaded: '2026-12-10' }, x), l = names(await view(J(), { projectDocs: [f('Contract kitchen.pdf', old()), f('Final invoice.pdf', old()), f('Proposal draft.pdf', old()), f('Contract not signed.pdf', old())] }));
+console.log('from before the rule'); { const old = x => Object.assign({ uploadedAt: '2026-12-20T15:00:00.000Z', savedAt: '2026-12-20T15:00:00.000Z', uploaded: "2026-12-20" }, x), l = names(await view(J(), { projectDocs: [f('Contract kitchen.pdf', old()), f('Final invoice.pdf', old()), f('Proposal draft.pdf', old()), f('Contract not signed.pdf', old())] }));
   ok('what the customer had stays, only what is called a draft goes', l.join() === 'Contract kitchen,Final invoice', l); }
 console.log('the other doors');
 const E = (id, status, x) => Object.assign({ id, pid: 'J1', projectId: 'J1', name: 'Estimate ' + id, status, total: 5000, items: [{ desc: 'Work', qty: 1, unit: 'LS', price: 5000, total: 5000 }], createdAt: T }, x);
