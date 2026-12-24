@@ -106551,6 +106551,15 @@ window._gcNormalizeInvoice = function(inv){
 /* ── sweep every invoice, on disk and on screen ─────────────────────────── */
 var sweeping=false;
 function _pjBump(inv){ var t=Date.parse(inv.updatedAt||''); if(isFinite(t)) inv.updatedAt=new Date(t+1).toISOString(); }   /* patch PAYJOIN */
+/* patch WASSENT: the newer copy of each invoice in a; one that is only in b stays too (not with same: just the ones in a) */
+function _wsNewer(a, b, same){
+  if(!Array.isArray(b)||!b.length) return a;
+  var by={}, has={}, T=function(x){ var t=Date.parse(x&&x.updatedAt||''); return isFinite(t)?t:0; };
+  b.forEach(function(x){ if(x&&x.id!=null) by[x.id]=x; });
+  var out=a.map(function(x){ if(!x||x.id==null) return x; has[x.id]=1; var y=by[x.id]; return y&&T(y)>T(x)?y:x; });
+  if(!same) b.forEach(function(x){ if(x&&x.id!=null&&!has[x.id]){ has[x.id]=1; out.unshift(x); } });
+  return out;
+}
 window._gcFixInvoiceDates = async function(quiet){
   if(sweeping) return 0;
   sweeping=true;
@@ -106561,14 +106570,15 @@ window._gcFixInvoiceDates = async function(quiet){
       var list=null;
       try{ list=await window.idbGet(key); }catch(e){}
       if(!Array.isArray(list)||!list.length) continue;
+      if(i===0) list=_wsNewer(list,(window._crm&&window._crm.invoices)||null).map(function(x){ return x&&typeof x==='object'?Object.assign({},x):x; });
       var changed=0;
       list.forEach(function(inv){ if(window._gcNormalizeInvoice(inv)){ changed++; _pjBump(inv); } });
       if(changed){
         total+=changed;
         window.__GC_NOSTAMP__=true; var _pjW; try{ _pjW = window.idbSet(key, list); } finally{ window.__GC_NOSTAMP__=false; } await _pjW;   /* patch PAYJOIN: nobody edited these — never newer than a person's edit */
         if(i===0){
-          try{ if(window._setInvoices) window._setInvoices(list.slice()); }catch(e){}
-          try{ if(window._supaUpsert) window._supaUpsert('invs', list); }catch(e){}
+          try{ if(window._setInvoices) window._setInvoices(function(l){ return Array.isArray(l)&&l.length?_wsNewer(l, list, true):list.slice(); }); }catch(e){}
+          try{ if(window._supaUpsert) window._supaUpsert('invs', _wsNewer(list,(window._crm&&window._crm.invoices)||null)); }catch(e){}
         }
       }
     }

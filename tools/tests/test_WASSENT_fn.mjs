@@ -1,0 +1,47 @@
+/* WASSENT (12/24): on r327 an overdue invoice that was opened and saved became a draft without sent and due date, and its money left the past-due list.
+   The office gets those drafts listed with the traces that they had been out; the age or a sent date alone is no trace. Made-up jobs only, offline world.
+   Usage: node tools/tests/test_WASSENT_fn.mjs */
+import { createRequire } from 'module'; import path from 'path';
+const require = createRequire(import.meta.url), W = await import('./custportal_world.mjs');
+let pass = 0, fail = 0; const ok = (c, m, x) => { c ? pass++ : fail++; console.log((c ? '  ✓ ' : '  ✗ FAIL ') + m + (c || x === undefined ? '' : '  ' + JSON.stringify(x).slice(0, 600))); };
+W.setAt('2026-12-24T17:00:00Z'); W.fullClock(); W.seedSample({ photos: 0, crmDocs: false });
+const S = W.S, C = require(path.join(W.FNDIR, 'portal.js'))._core, fresh = () => { C._reset(); if (W.resetCaches) W.resetCaches(); };
+const D = (id, o) => Object.assign({ id, pid: S.pid, invNum: id.replace(/\D/g, '') || id, type: 'client', amt: 4800, status: 'draft', createdAt: '2026-11-02T15:00:00Z', date: '2026-11-02', client: 'Sample Customer' }, o);
+const invs = [D('T1001', { sentBy: 'Demo Office', sendLog: [{ by: 'Demo Office', at: '2026-11-03T16:00:00Z' }] }), D('T1002'), D('T1003', { payments: [{ id: 'p', amount: 500, date: '2026-11-20' }] }), D('T1004'), D('T1005'), D('T1006'), D('T1007'),
+  D('N2001'), D('N2002', { sentDate: '2026-11-02' }), D('N2003', { type: 'sub', sentBy: 'Demo Office' }), D('N2004', { sentBy: 'Demo Office', sendLog: [{ by: 'Demo Office', at: '2026-11-03T16:00:00Z' }], draftOk: { by: 'Demo Admin', at: '2026-12-20T16:00:00Z' } }),
+  D('N2005', { status: 'sent', sentBy: 'Demo Office' }), D('N2006', { sentBy: 'system' }), D('N2007')];
+W.put('invs', invs); W.put('invoices', []);
+W.put('gc_approval_queue', [{ id: 'appr_inv_T1002', kind: 'invoice', status: 'sent', sentAt: '2026-11-04T16:00:00Z', meta: { invoiceId: 'T1002' } }, { id: 'arrem_1', kind: 'payment_reminder', status: 'sent', sentAt: '2026-12-10T16:00:00Z', meta: { invoiceId: 'T1002' } },
+  { id: 'appr_inv_N2001', kind: 'invoice', status: 'waiting', meta: { invoiceId: 'N2001' } }, { id: 'appr_inv_N2007', kind: 'invoice', status: 'rejected', meta: { invoiceId: 'N2007' } }]);
+W.put('gc_ctext3_log', [{ k: '_since', at: '2026-10-01T00:00:00Z' }, { k: 'inv|T1004', at: '2026-11-05T16:00:00Z' }]); W.put('gc_inv_seen', [{ id: '_start', at: '2026-12-24T00:00:00Z' }, { id: 'T1005', at: '2026-12-24T12:00:00Z', how: 'visit' }]);
+W.TABLES.gc_portal_mail = [{ invoice_id: 'T1006', first_sent_at: '2026-11-06T16:00:00Z', last_result: 'sent' }, { invoice_id: 'N2001', first_sent_at: null, last_result: 'rejected' }];
+W.TABLES.gc_lead_inbox_kv = [{ key: 'gc_comms__' + S.pid, updated_at: '2026-11-07T17:00:00Z', value: [{ id: 'm1', kind: 'email', dir: 'out', at: '2026-11-07T16:00:00Z', subject: 'Your invoice #1006', text: 'Attached.' }, { id: 'm2', kind: 'email', dir: 'out', at: '2026-11-07T16:00:00Z', subject: 'Invoice 20011', text: '' }, { id: 'm3', kind: 'text', dir: 'in', at: '2026-11-07T16:00:00Z', text: 'where is invoice 2001?' }] }];
+const night = (id, day, l, chunk) => ({ id, source: 'gc_kv', taken_at: day + 'T08:00:00.000Z', snapshot: chunk ? [{ key: 'invs__manifest', value: { chunked: true, count: 2 } }, { key: 'invs__chunk0', value: l.slice(0, 1) }, { key: 'invs__chunk1', value: l.slice(1) }] : [{ key: 'invs', value: JSON.stringify(l) }] });
+W.TABLES.gc_backups = [night(3, '2026-12-24', [D('T1007')]), night(2, '2026-12-23', [D('N2001', { status: 'pending' }), D('T1007', { status: 'overdue', sentDate: '2026-11-08', dueDate: '2026-12-08' })], true), night(1, '2026-12-22', [D('T1007', { status: 'sent', sentDate: '2026-11-08', dueDate: '2026-12-01' })]), { id: 9, source: 'app_data', taken_at: '2026-12-24T08:00:00Z', snapshot: [] }];
+const call = async (op, tok) => { fresh(); return W.handlerCall('portal', { action: 'wassent', op }, { authorization: 'Bearer good-' + (tok || 'admin') }); };
+
+console.log('1 the traces'); const before = JSON.stringify(W.get('invs')); let r = (await call('list')).data, row = id => (r.rows || []).find(x => x.id === id), say = id => ((row(id) || {}).traces || []).map(t => t.say).join(' | ');
+ok(r.ok && /by Demo Office on Nov 3, 2026/.test(say('T1001')) && row('T1001').sentDate === '2026-11-03', '1a who marked it sent, with the old sent date', row('T1001') || r);
+ok(/went out from Approvals on Nov 4/.test(say('T1002')) && /payment reminder for it went out on Dec 10/.test(say('T1002')) && row('T1002').sentDate === '2026-11-04', '1b its approval card went out, and a reminder', row('T1002'));
+ok(/payment of \$500\.00 is on it/.test(say('T1003')) && !row('T1003').sentDate, '1c a payment; no sent date is made up', row('T1003'));
+ok(/invoice is ready” text went to the customer on Nov 5/.test(say('T1004')) && /saw it in the portal/.test(say('T1005')) && /Its e-mail went out on Nov 6/.test(say('T1006')) && /names this invoice on Nov 7/.test(say('T1006')), '1d the text, the portal visit, the e-mail, the message on the job', [say('T1004'), say('T1005'), say('T1006')]);
+ok(!r.rows.some(x => /^N/.test(x.id)), '1e not listed: no trace, a date alone, a sub’s bill, “it is a draft” said later, one that is sent now, one a clean-up marked, a refused card', r.rows.map(x => x.id));
+ok(!row('T1007') && r.left === 3, '1f three nights are still to be read', r.left);
+console.log('2 the nightly backups, one per call');
+let k = await call('look'); ok(k.data.ok && k.data.left === 2, '2a one night', k.data); k = await call('look'); r = (await call('list')).data; ok(/backup of Dec 23, 2026 it was marked overdue, sent Nov 8, 2026, due Dec 8, 2026/.test(say('T1007')) && row('T1007').sentDate === '2026-11-08' && row('T1007').due === '2026-12-08', '2b in parts too; old sent and due date', row('T1007') || r);
+k = await call('look'); k = await call('look'); r = (await call('list')).data; ok(k.data.left === 0 && r.left === 0 && /Dec 23/.test(say('T1007')) && !row('N2001'), '2c the newest copy counts; then nothing is left to read; “pending” in a backup is no trace', [k.data, say('T1007')]);
+ok(!/4800|amt|Sample/.test(JSON.stringify(W.get('gc_inv_was'))), '2d what is kept has no amounts and no names', W.get('gc_inv_was'));
+ok(JSON.stringify(W.get('invs')) === before && !W.RESEND.length, '2e nothing was changed or sent');
+k = await call('list', 'pm'); ok(k.status === 403 || k.data.ok === false, '3 a Project Manager does not get it', k);
+console.log('4 after “It was sent”'); { const l = W.get('invs'); Object.assign(l[0], { status: 'sent', sentDate: '2026-11-03', due: '2026-12-03', dueDate: '2026-12-03', sentHow: 'sent before', shownBy: 'Demo Admin (Data check)', shownAt: '2026-12-24T17:00:00Z', wasSent: { by: 'Demo Admin', at: '2026-12-24T17:00:00Z' } }); W.put('invs', l); fresh();
+  const n = W.get('gc_approval_queue').length, q = await C.queueInvoiceMail('T1001', { email: 'admin.sample@grayco-cs.com' }); ok(q.out.queued === false && W.get('gc_approval_queue').length === n, '4a no card for a second e-mail', q.out);
+  const d = require('./../../netlify/functions/_lib/custtext3.js'), H = require('../../acctans-core.js').hold; ok(!H.why(l[0], { now: Date.now(), cards: [], seen: [] }) && d.invSent(l[0]), '4b the customer sees it again, and the usual “due” rules know it'); }
+console.log('5 no reminder by itself for one put back as sent (February, everything on)');
+{ const fs = require('fs'), WS = require('../../netlify/functions/_lib/wassent.js'), at = '2026-12-24T17:00:00Z', v = { id: 'R1', wasSent: { by: 'Demo Admin', at } }, c = (o) => Object.assign({ kind: 'payment_reminder', status: 'sent', sentAt: '2027-02-02T16:00:00Z', meta: { invoiceId: 'R1' } }, o);
+  ok(WS.noRemind(v, []) && WS.noRemind(v, [c({ sentAt: '2026-12-01T16:00:00Z' })]) && WS.noRemind(v, [c({ status: 'waiting' })]) && WS.noRemind(v, [c({ meta: { invoiceId: 'R2' } })]), '5a none, an old one, one nobody approved, one for another invoice: no reminder');
+  ok(!WS.noRemind(v, [c()]) && !WS.noRemind({ id: 'R1' }, []), '5b after a person sent one, and for every other invoice: as always');
+  W.setAt('2027-02-03T16:00:00Z'); W.put('gc_automation_pause', { on: false }); W.put('gc_golive', { cutoff: '2026-01-01T00:00:00Z' });
+  const base = () => D('R1', { status: 'overdue', date: '2027-01-02', createdAt: '2027-01-02T16:00:00Z', sentDate: '2027-01-02', due: '2027-01-20', dueDate: '2027-01-20', updatedAt: '2027-01-02T16:00:00Z', _approvedAt: '2027-01-02T16:00:00Z', sentBy: 'Demo Office', sentHow: 'by hand', sentAt: '2027-01-02T16:00:00Z' });
+  const go = async mark => { W.put('invs', [Object.assign(base(), mark ? { wasSent: { by: 'Demo Admin', at: '2027-01-21T17:00:00Z' } } : {})]); W.put('gc_approval_queue', []); fresh(); try { require('../../netlify/functions/_lib/pause.js').reset(); } catch (e) {} const a = await require('../../netlify/functions/_lib/auto-ar.js').run({}), b = await require('../../netlify/functions/_lib/due31.js').run({}); return [a, b, (W.get('gc_approval_queue') || []).filter(x => x.kind === 'payment_reminder').length]; };
+  const usual = await go(false), back = await go(true); ok(usual[2] >= 1, '5c an ordinary overdue invoice: the reminder card is made (so this case is a real one)', usual); ok(back[2] === 0 && (back[0].byHand === 1 || back[1].byHand === 1), '5d the same one put back as sent: no card, no message', back); }
+console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

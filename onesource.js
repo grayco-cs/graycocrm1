@@ -122,6 +122,9 @@ function act(a){
     if (a.act === 'applyLedger') return confirmBox('Put the recorded payment on the invoice?', 'The payment is already in the payment list. This writes it on the invoice too, so the invoice, the customer portal and what is owed all agree. No message is sent.', function(){ applyLedger(a.id); });   /* patch MONEYFLOW */
     if (a.act === 'cardBack') return confirmBox('Put the card payment back on the invoice?', a.both ? 'Only if the refund on this invoice was for this card payment. The refund stays written down. No message is sent.' : 'If the money was given back to the customer, write that down as a refund on the invoice too. No message is sent.', function(){ if (!W.gcPaymentLedger || !W.gcPaymentLedger.putBack) return toast('Reload the page and try again.'); W.gcPaymentLedger.putBack(a.id, a.pay).then(function(r){ CACHE = {}; toast(r && r.ok ? 'The payment is on the invoice again.' : (r && r.why) || 'Try again in a moment.'); later(repaint, 300); }); });   /* patch PAYOFF */
     if (a.act === 'showCO') return confirmBox('Show this invoice to the customer?', 'It goes into the customer’s portal as a sent invoice, with its amount and due date. No text or e-mail is sent now.', function(){ showCO(a.id); });   /* patch COSHOW */
+    if (a.act === 'wsSent') return wasSentAsk(a);   /* patch WASSENT */
+    if (a.act === 'wsSend') { if (typeof W._gcInvoiceSendMenu !== 'function') return toast('Reload the page and try again.'); closeAll(); return W._gcInvoiceSendMenu(a.id); }
+    if (a.act === 'wsDraft') return confirmBox('Is invoice ' + a.no + ' a draft?', 'It stays a draft and leaves this list. The customer does not see it. Nothing is deleted.', function(){ itsDraft(a.id); });
     if (a.act === 'payments') { if (!W.gcPaymentLedger) return toast('Reload the page and try again.'); closeAll(); return W.gcPaymentLedger.open(a.id); }   /* patch PAYJOIN */
     if (a.act === 'portalStageAuto') return confirmBox('Let the portal follow the job?', 'The customer’s progress tracker goes back to Auto: it follows the job’s status and % complete. No message is sent.', function(){ stageAuto(a.pid); });
   } catch (e) { warn(e); toast('Could not open that — ' + (e && e.message || e)); }
@@ -159,6 +162,60 @@ function coStuck(){
   return arr(crm().invoices).filter(function(r){ return AH.stuckCO(r, o); }).map(function(r){ var no = C.inv.number(r); var pj = projOf(s(r.pid || r.projectId)) || {}; return { id: 'co_hidden:' + s(r.id), key: 'co_hidden:' + s(r.id), sev: 'high', area: 'ar', code: 'co_hidden', what: 'Invoice ' + no + ' for a finished change order (' + usd(C.inv.amount(r)) + ') is hidden from the customer. It is marked “waiting for approval”, but nobody was asked to approve it.',
     where: { kind: 'invoice', id: s(r.id), pid: s(r.pid || r.projectId), name: s(pj.name), po: s(pj.autoPO || pj.po) }, fix: { label: 'Show it to the customer', act: 'showCO', id: s(r.id), pid: s(r.pid || r.projectId) } }; });
 }
+/* patch WASSENT (12/24): drafts that had been out (before r328 an overdue invoice that was opened and saved became a draft and left the past-due list).
+   The server looks for traces (netlify/functions/_lib/wassent.js); this lists them for the office and admins. A person decides, nothing is sent here. */
+var WS = { rows: null, left: 0, read: 0, at: 0, busy: false, err: '' };
+function wsPost(op){ return W.fetch('/.netlify/functions/portal', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'wassent', op: op }) }).then(function(r){ return r.json(); }); }
+function wsDraft(r){ return !!r && low(r.status) === 'draft' && !r.deleted && !r.archived && C.inv.isCustomer(Object.assign({}, r, { status: 'sent', visibleAt: '' })); }
+function wsPull(force){
+  if (!isAdminish() || WS.busy || (!force && WS.at && Date.now() - WS.at < 300000) || !arr(crm().invoices).some(wsDraft)) return Promise.resolve(false);
+  WS.busy = true; WS.at = Date.now();
+  return wsPost('list').then(function(j){ WS.busy = false; if (!j || !j.ok) return false; WS.rows = arr(j.rows); WS.left = +j.left || 0; CACHE = {}; return true; }, function(){ WS.busy = false; return false; });
+}
+/* the nightly backups, one after the other, only while this window is open */
+function wsNights(){
+  if (WS.busy || WS.err || !(WS.left > 0) || !D.querySelector('[data-os-modal="admin"]')) return; WS.busy = true;
+  var end = function(e){ WS.busy = false; WS.err = e || ''; wsBar(); wsPull(true).then(function(ch){ if (ch && D.querySelector('[data-os-modal="admin"]') && !D.querySelector('[data-os-confirm]')) openAll(); }); };
+  (function next(){ wsBar(); if (!D.querySelector('[data-os-modal="admin"]')) { WS.busy = false; return; }
+    wsPost('look').then(function(j){ if (!j || !j.ok) return end((j && j.error) || 'The backups could not be read.'); WS.read++; WS.left = +j.left || 0; if (WS.left > 0) next(); else end(); }, function(){ end('No connection.'); }); })();
+}
+function wsBar(){ var el = D.querySelector('[data-os-ws]'); if (el) el.innerHTML = wsBarHtml(); }
+function wsBarHtml(){
+  if (!isAdminish() || !WS.rows) return '';
+  if (WS.err) return esc(WS.err) + ' <button class="gc-os-b" data-os-wsgo="1">Try again</button>';
+  return WS.busy && WS.left > 0 ? 'Looking through the nightly backups for invoices that lost their sent mark: ' + WS.left + ' to go.' : '';
+}
+function wasSent(){
+  if (!isAdminish() || !WS.rows) return []; var by = {}; arr(crm().invoices).forEach(function(r){ by[s(r.id)] = r; });
+  return WS.rows.filter(function(w){ var r = by[s(w.id)]; return wsDraft(r) && !(Date.parse(s(r.draftOk && r.draftOk.at)) > 0 && Date.parse(s(r.draftOk.at)) > Date.parse(s(w.seenAt))); }).map(function(w){ var r = by[s(w.id)], id = s(r.id), no = C.inv.number(r), pj = projOf(s(r.pid || r.projectId)) || {}, pid = s(pj.id), base = { id: id, pid: pid, no: no };
+    return { id: 'was_sent:' + id, key: 'was_sent:' + id, sev: 'high', area: 'ar', code: 'was_sent', what: 'Draft, but it looks like it was sent before: invoice ' + no + ' (' + usd(C.inv.amount(r)) + ')' + (s(r.client) ? ', ' + s(r.client) : '') + '. While it is a draft, it is not in the past-due list.',
+      list: arr(w.traces).map(function(t){ return s(t.say); }).concat(w.sentDate || w.due ? ['Old dates: sent ' + (usDay(w.sentDate) || 'not known') + ', due ' + (usDay(w.due) || 'not known')] : ['No old sent date found']),
+      where: { kind: 'invoice', id: id, pid: pid, name: s(pj.name), po: s(pj.autoPO || pj.po) }, fix: Object.assign({ label: 'It was sent', act: 'wsSent', sentDate: s(w.sentDate), due: s(w.due) }, base),
+      more: (r.importedHistory || r.historyOnly || r.noSend ? [] : [Object.assign({ label: 'Send it now', act: 'wsSend' }, base)]).concat([Object.assign({ label: 'It is a draft', act: 'wsDraft' }, base)]) }; });
+}
+function usDay(v){ v = s(v).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return ''; try { return new Date(v + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }); } catch (e) { return v; } }
+/* "It was sent": the old dates are filled in, a person can correct them */
+function wasSentAsk(a){
+  css(); [].slice.call(D.querySelectorAll('[data-os-confirm]')).forEach(function(x){ x.remove(); });
+  var ov = D.createElement('div'), inp = 'display:block;width:100%;box-sizing:border-box;min-height:44px;font-size:16px;padding:8px 10px;border:1px solid #d1d5db;border-radius:10px;margin-top:4px;background:#fff;color:#111827'; ov.className = 'gc-os-ov'; ov.setAttribute('data-gc-keep', '1'); ov.setAttribute('data-os-confirm', '1'); ov.style.zIndex = '2147483300';
+  ov.innerHTML = '<div class="gc-os-w" style="max-width:440px"><h3 style="margin:0 0 6px">Invoice ' + esc(a.no) + ' was sent</h3><div class="gc-os-sub">It is marked sent again and counts as money owed. The customer sees it in the portal. No text or e-mail goes out now, and no automatic reminder later. To remind them, use “Send payment reminder” on Money in.</div>' +
+    '<label style="display:block;margin:12px 0 0;font-weight:600">Sent on<input type="date" data-ws-sent value="' + esc(a.sentDate) + '" style="' + inp + '"></label><label style="display:block;margin:12px 0 0;font-weight:600">Due on<input type="date" data-ws-due value="' + esc(a.due) + '" style="' + inp + '"></label>' +
+    '<div data-ws-say role="alert" style="color:#b91c1c;min-height:20px;margin:8px 0"></div><div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button class="gc-os-b" data-os-no="1" style="color:#374151;border-color:#d1d5db">Cancel</button><button class="gc-os-b" data-ws-ok="1">Mark it sent</button></div></div>';
+  ov.addEventListener('click', function(ev){ var t = ev.target; if (t === ov || (t.closest && t.closest('[data-os-no]'))) return ov.remove(); if (!(t.closest && t.closest('[data-ws-ok]'))) return;
+    var sd = s(ov.querySelector('[data-ws-sent]').value), du = s(ov.querySelector('[data-ws-due]').value), bad = !sd ? 'Pick the day it was sent.' : sd > new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }) ? 'The sent day cannot be in the future.' : !du ? 'Pick the day it is due.' : du < sd ? 'The due day is before the sent day.' : '';
+    if (bad) { ov.querySelector('[data-ws-say]').textContent = bad; return; } ov.remove(); itWasSent(a.id, sd, du); });
+  D.body.appendChild(ov);
+}
+function wsSave(id, make, say){
+  var setI = W._setInvoices; if (typeof setI !== 'function') return toast('Reload the page and try again.');
+  var nm = ''; try { nm = s((W._gcMeUser && W._gcMeUser() || {}).name); if (!nm) { var gu = localStorage.getItem('grayco_user') || ''; try { gu = s((JSON.parse(gu) || {}).name) || gu; } catch (e) {} nm = /[{"]/.test(gu) ? '' : gu; } } catch (e) {}
+  var now = new Date().toISOString(), who = (s(me().name) || nm || 'CRM') + ' (Data check)';
+  setI(function(l){ return (l || []).map(function(r){ return r && s(r.id) === s(id) && low(r.status) === 'draft' ? make(r, who, now) : r; }); });
+  S.acted.push({ op: 'wassent', id: id, at: now }); CACHE = {}; toast(say); later(repaint, 300);
+}
+/* sentHow and shownAt: the CRM makes no card and no "invoice is ready" message for it */
+function itWasSent(id, sd, du){ wsSave(id, function(r, who, now){ var n = Object.assign({}, r, { status: 'sent', sentDate: sd, due: du, dueDate: du, dueTyped: true, sentHow: 'sent before', shownBy: who, shownAt: now, wasSent: { by: who, at: now }, updatedAt: now }); delete n.draftOk; delete n.draftBy; delete n.draftAt; return n; }, 'It is marked sent again. No message went out.'); }
+function itsDraft(id){ wsSave(id, function(r, who, now){ return Object.assign({}, r, { draftOk: { by: who, at: now }, updatedAt: now }); }, 'It stays a draft.'); }
 function showCO(id){
   var setI = W._setInvoices, AH = W.GCAcctAns && W.GCAcctAns.hold; if (typeof setI !== 'function' || !AH || !AH.showCO) return toast('Reload the page and try again.');
   var now = new Date().toISOString(); setI(function(l){ return (l || []).map(function(r){ return r && s(r.id) === s(id) && low(r.status) === 'pending' ? AH.showCO(r, (s(me().name) || 'CRM') + ' (Data check)', now) : r; }); });
@@ -210,17 +267,21 @@ function confirmBox(title, text, yes){
   ov.addEventListener('click', function(ev){ var t = ev.target; if (t === ov || (t.closest && t.closest('[data-os-no]'))) return ov.remove(); if (t.closest && t.closest('[data-os-yes]')) { ov.remove(); try { yes(); } catch (e) { warn(e); } } });
   D.body.appendChild(ov);
 }
+function arr1(v){ return Array.isArray(v) ? v : []; }
 function flagHtml(f, i, showJob){
   var w = f.where || {};
   var where = [showJob && w.name ? '📁 ' + esc(w.name) + (w.po ? ' (PO ' + esc(w.po) + ')' : '') : '', w.kind ? esc(w.kind) : '', f.area ? esc(f.area.toUpperCase()) : ''].filter(Boolean).join(' · ');
   return '<div class="gc-os-f ' + esc(f.sev) + '" data-os-flag="' + esc(f.code) + '" data-os-key="' + esc(f.key || '') + '"><div class="gc-os-what"><span class="gc-os-k ' + esc(f.sev) + '">' + (f.sev === 'med' ? 'medium' : esc(f.sev)) + '</span>' + esc(f.what) + '</div>' +
     (where ? '<div class="gc-os-where">' + where + '</div>' : '') +
+    (arr1(f.list).length ? '<ul data-os-traces="1" style="margin:4px 0 8px;padding-left:18px;color:#374151;font-size:13px">' + arr1(f.list).map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') +   /* patch WASSENT */
     (f.fix ? '<button class="gc-os-b" data-os-fix="' + i + '">' + esc(f.fix.label) + ' ›</button>' : '') +
+    arr(f.more).map(function(m, k){ return ' <button class="gc-os-b" data-os-more="' + i + ':' + k + '" style="color:#374151;border-color:#d1d5db">' + esc(m.label) + '</button>'; }).join('') +
     (showJob && w.pid && !(f.fix && f.fix.act === 'job') ? ' <button class="gc-os-b" data-os-job="' + esc(w.pid) + '" style="color:#374151;border-color:#d1d5db">Open the job</button>' : '') + '</div>';
 }
 function wire(ov, flags){
   ov.addEventListener('click', function(ev){
-    var b = ev.target && ev.target.closest ? ev.target.closest('[data-os-fix],[data-os-job]') : null; if (!b) return;
+    var b = ev.target && ev.target.closest ? ev.target.closest('[data-os-fix],[data-os-job],[data-os-more]') : null; if (!b) return;
+    if (b.hasAttribute('data-os-more')) { var mk = b.getAttribute('data-os-more').split(':'), mf = flags[+mk[0]]; return mf && mf.more && mf.more[+mk[1]] ? act(mf.more[+mk[1]]) : null; }
     if (b.hasAttribute('data-os-job')) { closeAll(); return job(b.getAttribute('data-os-job')); }
     var f = flags[+b.getAttribute('data-os-fix')]; if (f && f.fix) act(f.fix);
   });
@@ -258,6 +319,7 @@ var VIEW = { area: 'all' };
 function allFlags(){ return cached('all', function(){ var r = C.checkAll(data(), {}); var have = {}; r.flags.forEach(function(f){ have[f.id] = 1; });
   arr(EXTRA.report && EXTRA.report.flags).forEach(function(f){ if (/^(ledger_off|ledger_like|card_off|co_hidden|portal_pay_unbooked|inv_no_job|overpaid|lines_sum)$/.test(f.code)) return;   /* patch MONEYFLOW: this page works these out itself — a fixed one must not stay until tomorrow's check */ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } });
   coStuck().forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } });   /* patch COSHOW */
+  wasSent().forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } });   /* patch WASSENT */
   try { arr(W._gcDupJob && W._gcDupJob.undoFlags()).forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } }); } catch (e) {}   /* patch DUPJOB5: merges of the last 7 days → ↩ Undo */
   try { arr(W._gcLeftCheck && W._gcLeftCheck.flags()).forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } }); } catch (e) {}   /* patch LEFTPERSON: left, sign-in still on */
   return r; }); }
@@ -267,18 +329,22 @@ function openAll(){
   var r = allFlags(), list = r.flags.filter(function(f){ return VIEW.area === 'all' || f.area === VIEW.area; });
   var tabs = Object.keys(AREAS).map(function(k){ var n = k === 'all' ? r.flags.length : r.flags.filter(function(f){ return f.area === k; }).length; return n || k === 'all' ? '<button data-os-area="' + k + '" class="' + (VIEW.area === k ? 'on' : '') + '">' + esc(AREAS[k]) + ' ' + n + '</button>' : ''; }).join('');
   var srv = EXTRA.report && EXTRA.report.at ? 'Server check: ' + esc(new Date(EXTRA.report.at).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })) + ' (daily).' : 'The server checks once a day (⚡ Automations → Daily 🧮 Data check).';
-  var body = '<div class="gc-os-tabs">' + tabs + '</div>' + (list.length ? ['high', 'med', 'low'].map(function(sv){
+  var body = '<div class="gc-os-tabs">' + tabs + '</div><div data-os-ws="1" style="font-size:13px;color:#4b5563;margin:4px 0">' + wsBarHtml() + '</div>' + (list.length ? ['high', 'med', 'low'].map(function(sv){
     var g = list.filter(function(f){ return f.sev === sv; }); if (!g.length) return '';
     return '<div class="gc-os-h">' + (sv === 'high' ? '🔴 High' : sv === 'med' ? '🟠 Medium' : '⚪ Low') + ' · ' + g.length + '</div>' + g.map(function(f){ return flagHtml(f, list.indexOf(f), true); }).join('');
   }).join('') : '<p data-os-clean="1">✅ Nothing open here.</p>');
   var ov = shell('admin', '🧮 Data check', '<b data-os-total="' + r.counts.total + '">' + r.counts.total + ' open</b> — ' + r.counts.high + ' high · ' + r.counts.med + ' medium · ' + r.counts.low + ' low. Portal ↔ CRM, invoices, payments, sub bills, costs, companies and payroll hours, cross-checked. Nothing is changed by itself — each fix is yours. ' + srv, body);
   wire(ov, list);
   ov.addEventListener('click', function(ev){ var b = ev.target && ev.target.closest ? ev.target.closest('[data-os-area]') : null; if (!b) return; VIEW.area = b.getAttribute('data-os-area'); openAll(); });
+  ov.addEventListener('click', function(ev){ if (ev.target && ev.target.closest && ev.target.closest('[data-os-wsgo]')) { WS.err = ''; wsNights(); } });   /* patch WASSENT */
   pull(false).then(function(ch){ if (ch && D.querySelector('[data-os-modal="admin"]')) openAll(); });
+  if (WS.rows) wsNights();   /* patch WASSENT */
+  wsPull(false).then(function(ch){ if (ch && D.querySelector('[data-os-modal="admin"]') && !D.querySelector('[data-os-confirm]')) openAll(); });
   if (W._gcLeftCheck) W._gcLeftCheck.pull().then(function(ch){ if (ch) { CACHE = {}; if (D.querySelector('[data-os-modal="admin"]')) openAll(); } });   /* patch LEFTPERSON */
 }
 /* the card on ⚙ Admin, right under the settings hub (the page is React: a node we add is put back when it is drawn again) */
 function adminCard(){
+  if (D.getElementById('gc-adm-hub')) wsPull(false).then(function(ch){ var c = ch && D.getElementById('gc-os-admin'); if (c) { c.remove(); adminCard(); } });   /* patch WASSENT: they count on the card too */
   var hub = D.getElementById('gc-adm-hub'); if (!hub || !hub.parentNode || D.getElementById('gc-os-admin') || outsider() || !isAdminish()) return;
   var r = allFlags(), el = D.createElement('div'); el.id = 'gc-os-admin'; el.setAttribute('data-gc-keep', '1');
   el.style.cssText = 'border:1px solid #e5e7eb;border-left:4px solid ' + (r.counts.high ? '#dc2626' : r.counts.total ? '#f59e0b' : '#16a34a') + ';border-radius:10px;padding:12px 14px;margin:10px 0;background:#fff;font:14px/1.4 system-ui,sans-serif;display:flex;gap:10px;align-items:center;flex-wrap:wrap';
@@ -296,6 +362,6 @@ hash();
 
 W._gcOpenOneSrc = openAll;
 function openArea(a, key){ VIEW.area = AREAS[a] ? a : 'all'; openAll(); if (key) later(function(){ var el = D.querySelector('[data-os-key="' + String(key).replace(/"/g, '') + '"]'); if (el) { el.scrollIntoView({ block: 'center' }); el.style.boxShadow = '0 0 0 3px #fcd34d'; } }, 60); }   /* patch DUPJOB5: the Projects row's "possible duplicate" chip */   /* the Office To-Do "🧮 Open data check" */
-W._gcOneSrc = { core: C, count: count, mount: mount, rows: rowsFor, flags: flagsFor, tile: tile, openJob: openJob, openAll: openAll, openArea: openArea, clear: function(){ CACHE = {}; }, act: act, pull: pull, all: allFlags,
+W._gcOneSrc = { core: C, wasSent: { pull: wsPull }, count: count, mount: mount, rows: rowsFor, flags: flagsFor, tile: tile, openJob: openJob, openAll: openAll, openArea: openArea, clear: function(){ CACHE = {}; }, act: act, pull: pull, all: allFlags,
   state: function(){ return { opened: S.opened, admin: S.admin, tiles: S.tiles, acted: S.acted.slice(-20), report: EXTRA.report ? { at: EXTRA.report.at, counts: EXTRA.report.counts } : null }; } };
 })(typeof window !== 'undefined' ? window : null, typeof document !== 'undefined' ? document : null);
