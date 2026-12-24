@@ -151,6 +151,15 @@ ok(!to('9015550311').length, 'Dana\'s default "invoice text: off" → no invoice
 ok(to('9015550312').length === 1 && /6102/.test(to('9015550312')[0].Body), 'the job\'s own switch ON → its invoice text goes although Dana\'s default is off', to('9015550312').map(x => x.Body));
 W.put('gc_custmsg', {});
 
+console.log('L. a change-order invoice whose work is not done (patch COLOCK2)');
+at('2026-12-29 10:00');
+W.put('projects', proj().concat([{ id: 'PCO', name: 'Dana Deck', client: 'Jo Deck', clientPhone: '901-555-0321', status: 'active', pm: S.pm.name, contract: 3000, created: '2026-12-01' }]));
+const COD = d => { const l = [{ id: 'COD', pid: 'PCO', desc: 'Extra deck', amt: 900, status: 'approved', ...(d ? { workDone: { at: '2026-12-30T15:00:00.000Z' } } : {}) }]; W.put('changeOrders', l); W.put('cos', l); };
+COD(); W.put('invs', W.get('invs').concat([{ id: 'INV-CO', pid: 'PCO', coId: 'COD', invNum: '6201', type: 'client', amt: 900, status: 'sent', date: '2026-12-29', dueDate: '2027-01-02', coWaitWas: 'sent', coWait: { at: '2026-12-29T15:00:00.000Z' } }]));
+r = await sweep(); ok(!to('9015550321').length && r.skipped && r.skipped['change-order work not done yet'] === 1, 'the wait mark is on it, the status says "sent": no invoice text', { r, b: to('9015550321').map(x => x.Body) });
+at('2026-12-30 10:00'); r = await sweep(); ok(!to('9015550321').length, '3 days before the due date: no reminder text either', to('9015550321').map(x => x.Body));
+COD(true); at('2026-12-30 11:00'); r = await sweep(); ok(to('9015550321').length === 1, 'the work is marked done: the text goes', { r, n: to('9015550321').length });
+
 console.log('I. no other customer text fired');
 const bad = SMS.filter(x => !/^GrayCo: your invoice|still waiting for your signature|^GrayCo: a friendly reminder|thank you for choosing GrayCo/.test(x.Body));
 ok(!bad.length, 'every text sent is one of the four kinds', bad.map(x => x.Body.slice(0, 60)));
