@@ -26,8 +26,11 @@ function arr(v){ return Array.isArray(v) ? v.filter(Boolean) : []; }
 function answered(sp){ return ANSWERED.test(s(sp && sp.status)); }
 /* an automatic mail (out of office, "we have received your message", not delivered) is no answer: by how it was kept, its subject, or its first words */
 const AUTO_SUBJ = /^\s*(re:\s*|fwd?:\s*)*(automatic reply|auto(matic|mated)?[- ]?(reply|response)|out[- ]of[- ](the[- ])?office|away from (the |my )?office|on vacation|undeliver|delivery status|delivery (has )?failed|mail delivery|returned mail|read:|not read:)/i;
-const AUTO_TEXT = /\b(this is an? (auto(matic|mated)|auto-generated)|automated (response|reply|message)|(i am|i'm|i’m|i will be|we are) (currently )?(out of (the )?office|away from (the |my )?(office|desk)|on (vacation|leave|pto))|do not reply to this (e-?mail|message))/i;
-function automatic(x){ return x.status === 'auto' || x.auto === true || AUTO_SUBJ.test(s(x.subject)) || AUTO_TEXT.test(s(x.text).slice(0, 160)); }
+const AUTO_TEXT = /\b(this is an? (auto(matic|mated)|auto-generated)|automated (response|reply|message)|(i am|i'm|i’m|i will be|we are) (currently )?(out of (the )?office|away from (the |my )?(office|desk)|on (vacation|leave|pto)))/i;
+/* "do not reply to this e-mail" stands under receipts and under real answers: one that says what was decided is the answer */
+const NO_REPLY = /\bdo not reply to this (e-?mail|message)/i, DECIDED = /\b(was|were|is|are|has|have|been|we) (been |partially |not )*(approved|denied|declined|rejected)\b/i, NOT_YET = /\b(once|until|if|when|after|unless)\b[^.!?\n]{0,60}\b(approved|denied|declined|rejected)\b/i;
+function receipt(t){ t = t.slice(0, 600); return NO_REPLY.test(t.slice(0, 160)) && (!DECIDED.test(t) || NOT_YET.test(t)); }
+function automatic(x){ return x.status === 'auto' || x.auto === true || AUTO_SUBJ.test(s(x.subject)) || AUTO_TEXT.test(s(x.text).slice(0, 160)) || receipt(s(x.text)); }
 /* mail on this claim since then, from somebody outside who is not the customer */
 function reply(inbox, c, p, since){
   const cust = [c.email, c.insuredEmail, p && p.email, p && p.clientEmail].map(low).filter(Boolean);
