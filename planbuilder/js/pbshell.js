@@ -8,7 +8,7 @@
 //   + plans beside the model (synced), measure, meeting mode, GLB export (no prices) / import (second opinion, never counted)
 // No timers that call the cloud: the player and the drop-in run on requestAnimationFrame, locally.
 import * as THREE from 'three';
-import { systemsOf, totalOf, keyTiles, grossSF, sequenceFor, inPlace, inPlaceAmount, sheetMap, firstRef, ftIn, money, moneyK, systemOfLayer } from './pbshell-core.js';
+import { NOBODY, systemsOf, totalOf, keyTiles, grossSF, sequenceFor, inPlace, inPlaceAmount, sheetMap, firstRef, ftIn, money, moneyK, systemOfLayer } from './pbshell-core.js';
 import { SheetView } from './pbsheet.js';
 import { exportCleanGLB, importSecondOpinion, placeOn } from './glbio.js';
 
@@ -98,7 +98,7 @@ export function mountShell(root, opts = {}) {
     const psf = pr && tot.amount != null && sf ? tot.amount / sf : null;
     const allTiles = [pr ? { label: '$ / SF', value: psf == null ? '—' : '$' + psf.toFixed(2), note: psf == null ? (sf ? 'Needs pricing' : 'no floor area read') : '' } : null,
       pr ? { label: 'Floor area', value: sf ? n0(sf) : '—', unit: sf ? 'SF' : '', note: sf ? '' : 'no rooms read' } : null,
-      ...(opts.sub ? [] : tiles.map(t => ({ label: t.label, value: n1(t.value), unit: t.unit })))].filter(Boolean).slice(0, 8);
+      ...(opts.sub ? [] : tiles.map(t => ({ label: t.label, value: n1(t.value), unit: t.unit, note: t.note })))].filter(Boolean).slice(0, 8);
     const rev = opts.rev || (record.runs && record.runs.length) || '';
     left.innerHTML = `<div class="pbs-handle" data-sheet-toggle aria-label="Show systems"></div>
       <div class="pbs-proj"><div class="pbs-pn">${esc(opts.title || P.name || 'Project')}</div>${rev ? `<span class="pbs-rev">Rev ${esc(rev)}</span>` : ''}${S.second ? '<span class="pbs-rev so">+ second opinion</span>' : ''}${P.roughModel ? '<span class="pbs-rev rough">Rough model</span>' : ''}</div>
@@ -138,11 +138,11 @@ export function mountShell(root, opts = {}) {
       <div class="pbs-sh"><span>Takeoff</span><span class="pbs-cnt">${items.length}</span></div>
       <div class="pbs-lines">${items.length ? items.map((i, k) => `<div class="pbs-li ${i.qty == null ? 'blank' : ''}" data-line="i:${k}" role="button" tabindex="0">
           <div class="l1">${conf(i.confidence)}<span class="it">${esc(i.item)}</span><span class="q">${i.qty == null ? '—' : n1(i.qty) + ' <em>' + esc(i.unit) + '</em>'}</span></div>
-          <div class="l2">${i.qty == null ? '<span class="np">Needs a quantity</span>' : `<span>${esc(i.method).slice(0, 80)}</span>`}${lineBtn(i.ref, k, 'i')}</div></div>`).join('') : '<p class="pbs-note">Nothing in the takeoff for this system — shown from the drawing only.</p>'}</div>
+          <div class="l2">${i.qty == null ? '<span class="np">Needs a quantity</span>' : `<span>${i.read ? '<b class="np">' + NOBODY + '</b> · ' : ''}${esc(i.method).slice(0, 80)}</span>`}${lineBtn(i.ref, k, 'i')}</div></div>`).join('') : '<p class="pbs-note">Nothing in the takeoff for this system — shown from the drawing only.</p>'}</div>
       ${mats.length ? `<div class="pbs-sh"><span>Line items</span><span class="pbs-cnt">${mats.length}</span></div>
       <div class="pbs-lines">${mats.map((m, k) => `<div class="pbs-li ${pr && m.amount == null ? 'unpriced' : ''}" data-line="m:${k}" role="button" tabindex="0">
           <div class="l1"><span class="it">${esc(m.item)}</span><span class="q">${m.qty == null ? '—' : n1(m.qty) + ' <em>' + esc(m.unit) + '</em>'}</span>${pr ? `<span class="a">${m.amount == null ? '—' : money(m.amount)}</span>` : ''}</div>
-          <div class="l2">${pr ? (m.amount == null ? '<span class="np">Needs pricing</span>' : `<span>$${m.unitPrice.toLocaleString('en-US', { maximumFractionDigits: 2 })} / ${esc(m.unit)}${m.priceSource ? ' · ' + esc(m.priceSource) : ''}</span>`) : '<span></span>'}${lineBtn(m.ref || (items[0] && items[0].ref), k, 'm')}</div></div>`).join('')}</div>` : ''}
+          <div class="l2">${m.read ? `<span class="np">${NOBODY}</span>` : ''}${pr ? (m.amount == null ? '<span class="np">Needs pricing</span>' : `<span>$${m.unitPrice.toLocaleString('en-US', { maximumFractionDigits: 2 })} / ${esc(m.unit)}${m.priceSource ? ' · ' + esc(m.priceSource) : ''}</span>`) : '<span></span>'}${lineBtn(m.ref || (items[0] && items[0].ref), k, 'm')}</div></div>`).join('')}</div>` : ''}
       ${pr ? `<div class="pbs-tot"><div><span>Subtotal</span><b>${money(r.amount)}</b></div><div><span>Markups</span><b title="Markups come from the approved estimate">—</b></div><div class="g"><span>Total</span><b>${money(r.amount)}</b></div>${r.needPricing ? `<div class="np">${r.needPricing} line${r.needPricing === 1 ? '' : 's'} need pricing — the total is the priced lines only</div>` : ''}</div>` : ''}`}`;
   }
   right.addEventListener('click', e => {

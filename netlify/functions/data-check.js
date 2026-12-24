@@ -23,7 +23,7 @@ exports.handler = async function(event){
     const h = require('./_lib/auto-common.js').central(Date.now()).hour;
     let read = null; const keep = Object.assign({}, core, { kvRead: async function(k){ const r = await core.kvRead(k); if (k.indexOf('estimates') >= 0 && k.indexOf('projects') >= 0) read = r; return r; } });   /* patch PLANJOBCOUNT: read once, used twice */
     const out = h >= 7 && h < 10 ? { morning: await DC.morning(core) } : await DC.run(keep);   /* patch DATAFULL: the 7 AM run alerts; the night run checks */
-    if (!out.morning && read) { try { out.planJobs = await require('./_lib/planjobcount.js').count(read); } catch (e) { out.planJobs = { mixed: null, linked: null }; } read = null; }   /* two numbers, nothing else */
+    if (!out.morning && read) { try { out.planJobs = await require('./_lib/planjobcount.js').count(read); } catch (e) { out.planJobs = { mixed: null, linked: null, loose: null }; } read = null; }   /* three numbers, nothing else */
     /* patch LEADORIGIN (owner 12/16): the quiet lead check rides on the night run — channel / trail fills and the 🧭 Lead check list on
        gc_kv "gc_lead_origin" (its first run = the migration, once, archive-only). Never a text or an e-mail. */
     if (!out.morning) { try { out.leadOrigin = await require('./_lib/lead-origin.js').nightly(core, Date.now()); } catch (e) { out.leadOrigin = { ok: false, error: String(e && e.message || e) }; } }
