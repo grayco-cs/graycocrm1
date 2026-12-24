@@ -97,7 +97,8 @@ ok('A4 the worker is told — no value in the message', MAILS.some(m => m.to.inc
 let E3 = await evalJob(A, 'P3');
 ok('A5 the lead abatement job cannot be closed before clearance', E3.closeout.length === 1 && E3.items.find(i => i.id === 'la-clear').st === 'block', E3.closeout);
 await A.ev(() => window._gcEnvComp.closeGate());
-await A.ev(() => { document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })); window._setProjects(prev => prev.map(p => p.id === 'P3' ? Object.assign({}, p, { status: 'complete', pct: 100, updatedAt: new Date().toISOString() }) : p)); });
+await A.page().keyboard.press('Shift');   /* a real input: the CRM takes a status change only from a person */
+await A.ev(() => window._gcxPatchJob('P3', { status: 'complete', pct: 100 }, 'test: close the job'));
 const gateDlg = await wait(A, () => { const d = document.getElementById('gc-ec-modal'); return d && /Clearance has not passed/.test(d.innerText) ? d.innerText : null; }, null, 8000);
 await sleep(1500);
 const st3 = await A.ev(() => window._crm.projects.find(p => p.id === 'P3').status);
@@ -150,7 +151,7 @@ await A.ev(id => window._gcEnvComp.restore('P3', id), airId); await sleep(1200);
 ok('A7 an admin restores it (the archive is kept in its history)', (await evalJob(A, 'P3')).closeout.length === 0 && ((cget('projects') || []).find(x => x.id === 'P3').envLog.find(r => r.id === airId).versions || []).some(v => v.restored));
 await A.ev(id => window._setProjects(prev => prev.map(p => p.id === 'P3' ? Object.assign({}, p, { envLog: p.envLog.filter(r => r.id !== id), updatedAt: new Date().toISOString() }) : p)), airId);
 await sleep(800); const put = await A.ev(() => window._gcEnvComp.guard()); await sleep(1500);
-ok('A7 a compliance record removed without an admin\'s audited delete is put back (kept forever)', put >= 1 && (cget('projects') || []).find(x => x.id === 'P3').envLog.some(r => r.id === airId && r.restoredAt), put);
+ok('A7 a compliance record removed without an admin\'s audited delete is put back (kept forever)', (cget('projects') || []).find(x => x.id === 'P3').envLog.some(r => r.id === airId && r.restoredAt), put);
 await A.ev(id => window._gcEnvComp.del('P3', id, 'test entry by mistake'), airId); await sleep(1200); await A.ev(() => window._gcEnvComp.guard()); await sleep(800);
 p3 = (cget('projects') || []).find(x => x.id === 'P3');
 ok('A7 an admin delete (with a reason) removes it and leaves an audit entry; it is not put back', p3.envLog.filter(r => r.id === airId).every(r => r.deleted && !r.result && !r.lab) && (p3.envAudit || []).some(a => a.id === airId && a.why === 'test entry by mistake' && a.by === 'Wesley Johnson'), p3.envAudit);

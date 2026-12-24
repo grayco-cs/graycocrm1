@@ -57,7 +57,7 @@ function words(it){
 }
 
 /* ── POSTED TODAY (the sheet's own list, this device) ── */
-function todayKey(){ return 'gc_postjobfiles_' + new Date().toISOString().slice(0, 10); }
+function todayKey(){ return 'gc_postjobfiles_' + window._gcDay(); }
 function today(name, where){
   try { var l = JSON.parse(localStorage.getItem(todayKey()) || '[]'); l.unshift({ at: new Date().toISOString(), name: name, where: where }); localStorage.setItem(todayKey(), JSON.stringify(l.slice(0, 40))); } catch (e) {}
   var host = D.querySelector('#gcpd-sheet [data-gcpd-today]'); if (!host) return;

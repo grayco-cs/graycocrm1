@@ -44,7 +44,7 @@ await H.signIn(C, CREW, 9000);
 const home = await H.waitFor(C, () => !!document.querySelector('#_gcJobPick .gc-ra-q [data-ra-a="clock"]') && !!window._gcPayEm && !!window._gcTimeClock, null, 60000, 300);
 ok(!!home, 'crew on a phone: GrayCo Field with ⏱ Clock in');
 await sleep(9500);   // the sign-in clock-in (8 s) has run: its open regular punch becomes the call-out
-const tapClock = async () => { const loc = C.page().locator('#_gcJobPick .gc-ra-q [data-ra-a="clock"]').first(); await loc.tap({ timeout: 5000 }).catch(async () => { await loc.click({ timeout: 5000 }); }); await sleep(1200);
+const tapClock = async () => { const loc = C.page().locator('#_gcJobPick [data-hq="clock"]:visible, #_gcJobPick .gc-ra-q [data-ra-a="clock"]:visible').first();   /* the quick row has it since HOMEQUICK; the old one below is hidden then */ await loc.tap({ timeout: 5000 }).catch(async () => { await loc.click({ timeout: 5000 }); }); await sleep(1200);
   if (await C.page().locator('.gc-ra-sheet [data-pj]').count()) { await C.page().locator('.gc-ra-sheet [data-pj]').first().tap().catch(() => {}); await sleep(1200); } };
 const dayCheck = await C.ev(() => { const P = window._gcPayEm; const d = new Date(2026, 10, 11, 10, 0); const e = new Date(2026, 10, 11, 18, 5); return { ten: P.afterHours(d), six: P.afterHours(e), sat: P.afterHours(new Date(2026, 10, 14, 10, 0)) }; });
 ok(dayCheck && !dayCheck.ten && dayCheck.six && dayCheck.sat, 'owner 11/12: regular hours are Mon–Fri 7 AM–6 PM — 10 AM weekday is work hours, 6:05 PM and Saturday are after hours', dayCheck);
@@ -120,7 +120,7 @@ const zl = await A.ev(() => { const S = window.__GC_PAY.S; const L = (S.lines ||
 ok(zl && Math.abs(zl.gross - want) < 0.02 && Math.abs(zl.em - em) < 0.001 && zl.rate === 20.5 && zl.parts.join() === 'Regular hours,Emergency call-out 1.5×,Overtime', 'Zedd: 38 regular + ' + em + ' 🚨 at the raised $20.50 → ' + x.straight.toFixed(2) + ' × $20.50 + ' + em + ' × $30.75 🚨 + ' + x.ot.toFixed(2) + ' × $30.75 OT = $' + want, zl);
 ok(/🚨/.test(zr) && /Emergency call-out 1\.5×: [\d.]+ h · \$[\d,.]+ \(in gross\)/.test(run.tot) && /Bonus — PM year-end: \$2,500\.00/.test(run.tot), 'run table: the 🚨 hours on the line; totals row "🚨 Emergency call-out 1.5×" and "🏆 Bonus — PM year-end"', run);
 const pat = await A.ev(() => { const L = (window.__GC_PAY.S.lines || []).find(l => l.name === 'Pat Demo'); return L && { parts: L.grossParts.map(g => g.label + ' ' + g.amount), fed: L.fed, pm: L.pmBonus }; });
-ok(pat && pat.parts.join() === 'Salary 1000,Bonus — PM year-end 2500' && pat.pm === 2500, 'Pat: Salary + "Bonus — PM year-end" $2,500 on this check', pat);
+ok(pat && pat.parts.join() === 'Salary 2000,Bonus — PM year-end 2500' && pat.pm === 2500, 'Pat: Salary (every 2 weeks) + "Bonus — PM year-end" $2,500 on this check', pat);
 await A.ev(() => { const b = [...document.querySelectorAll('#_pOut [data-math]')].find(x => /Zedd Demo/.test(x.closest('tr').innerText)); b.click(); }); await sleep(600);
 const math = await A.ev(() => document.querySelector('#_pOut').innerText);
 ok(/Emergency call-out 1\.5×/.test(math) && /never stacked/.test(math), 'Show math explains the 🚨 line (never stacked)');

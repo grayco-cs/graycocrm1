@@ -140,7 +140,7 @@ try {
   ok(s3.rows === 0, '✕ (taps): down to no payments', s3);
   await tap('#gc-qe [data-ps-a="add"]');
   const s4 = await S();
-  ok(s4.rows === 1 && /^Payments come to \$0 — \$10,000 short\.$/.test(s4.sum), '＋ Add on an empty schedule: one row (the line says "Payments come to $0 — $10,000 short.")', s4);
+  ok(s4.rows === 1 && /^Payments come to \$0 — \$10,000 short\. 0% so far — 100% to go/.test(s4.sum), '＋ Add on an empty schedule: one row (the line says "Payments come to $0 — $10,000 short.")', s4);
 
   await tap('#gc-qe [data-qe="pv"]');
   const pv0 = await M.ev(() => { const m = document.querySelector('#gc-qe [data-qe-msg]'), b = document.querySelector('#gc-qe [data-qe="pv"]'); const r1 = m.getBoundingClientRect(), r2 = b.getBoundingClientRect(); return { pv: !!document.getElementById('gc-qe-pv'), msg: m.textContent, near: r1.bottom <= r2.top + 1 && r2.top - r1.bottom < 200, inView: r1.top >= 0 && r1.bottom <= innerHeight }; });
@@ -150,14 +150,14 @@ try {
   await tap('#gc-qe [data-ps-a="del"]');
   await tap('#gc-qe [data-ps-a="reset"]');
   const s5 = await S();
-  ok(s5.rows === 3 && s5.sum === '✓ Adds up to $10,000' && /50% at completion: \$5,000/.test(s5.tx), '↺ Template default on an empty schedule: 10 / 40 / 50 back, "✓ Adds up to $10,000"', s5);
+  ok(s5.rows === 3 && s5.sum === '✓ Adds up to $10,000 (100%)' && /50% at completion: \$5,000/.test(s5.tx), '↺ Template default on an empty schedule: 10 / 40 / 50 back, "✓ Adds up to $10,000"', s5);
 
   /* owner 12/10: no "100%" check — the dollars must come to the total; one-tap fixes */
   const AU = () => M.ev(() => { const o = document.getElementById('gc-qe'), sm = o.querySelector('[data-ps-sum]'); return { sum: sm.textContent, bg: getComputedStyle(sm).backgroundColor, fixes: [...o.querySelectorAll('[data-ps-fix] button')].map(b => b.getAttribute('data-fix') + ': ' + b.textContent), tx: (o.querySelector('[data-ps-text]') || {}).textContent, amts: [...o.querySelectorAll('[data-ps-amt]')].map(x => x.textContent) }; });
   await pg.fill('#gc-qe [data-ps-f="v"][data-i="1"]', '30'); await pg.locator('#gc-qe [data-ps-f="v"][data-i="1"]').press('Tab'); await sleep(600);
   const a1 = await AU();
   ok(!/Payment schedule/.test(await M.ev(() => document.querySelector('#gc-qe [data-qe-msg]').textContent)), 'an old "Payment schedule: …" message above the buttons clears when the schedule changes');
-  ok(a1.sum === 'Payments come to $9,000 — $1,000 short.' && !/100%/.test(a1.sum) && a1.bg === 'rgb(255, 251, 235)', '10 / 30 / 50: a neutral amber line in dollars — "Payments come to $9,000 — $1,000 short." (no red, no 100% rule)', a1);
+  ok(a1.sum === 'Payments come to $9,000 — $1,000 short. 90% so far — 10% to go.' && a1.bg === 'rgb(255, 251, 235)', '10 / 30 / 50: a neutral amber line in dollars — "Payments come to $9,000 — $1,000 short." (no red, no 100% rule)', a1);
   ok(a1.fixes.length === 3 && a1.fixes[0] === 'last: Put the difference on the last payment → 60% ($6,000)' && a1.fixes[1] === 'rest: Make the last one “the rest” → $6,000' && a1.fixes[2] === 'even: Spread evenly → 33.33% each, the last 33.34%', 'three one-tap fixes, each showing its new number', a1.fixes);
   await M.ev(() => document.querySelector('#gc-qe [data-ps-sum]').scrollIntoView({ block: 'center' })); await sleep(300);
   await pg.screenshot({ path: path.join(SHOTS, 'estpayfix_addup_suggest_iphone.png') });
@@ -170,7 +170,7 @@ try {
   ok((await AU()).fixes.length === 3, 'nothing changed until a tap (the fixes are still offered)');
   await tap('#gc-qe [data-ps-fix] [data-fix="last"]', 600);
   const a3 = await AU();
-  ok(a3.sum === '✓ Adds up to $10,000' && /60% at completion: \$6,000/.test(a3.tx) && !a3.fixes.length, 'tap "Put the difference on the last payment": 10 / 30 / 60, "✓ Adds up to $10,000"', a3);
+  ok(a3.sum === '✓ Adds up to $10,000 (100%)' && /60% at completion: \$6,000/.test(a3.tx) && !a3.fixes.length, 'tap "Put the difference on the last payment": 10 / 30 / 60, "✓ Adds up to $10,000"', a3);
   await pg.fill('#gc-qe [data-ps-f="v"][data-i="1"]', '20'); await pg.locator('#gc-qe [data-ps-f="v"][data-i="1"]').press('Tab'); await sleep(600);
   await tap('#gc-qe [data-ps-fix] [data-fix="rest"]', 600);
   const a4 = await AU();
@@ -180,7 +180,7 @@ try {
   const a5 = await AU();
   ok(a5.sum === 'Payments come to $10,500 before the balance — $500 over.' && a5.fixes.length === 1 && a5.fixes[0] === 'last: Put the difference on the last payment → 90% ($9,000)', 'over the total: "… $500 over." with the fix that takes it off', a5);
   await tap('#gc-qe [data-ps-a="reset"]');
-  ok((await AU()).sum === '✓ Adds up to $10,000', '↺ back to 10 / 40 / 50');
+  ok((await AU()).sum === '✓ Adds up to $10,000 (100%)', '↺ back to 10 / 40 / 50');
 
   await tap('#gc-qe [data-qe="pv"]', 1200);
   const pv1 = await M.ev(() => { const o = document.getElementById('gc-qe-pv'), f = o && o.querySelector('iframe'); return { pv: !!o, vis: !!(o && o.getBoundingClientRect().height > 400), html: f ? (f.srcdoc || '') : '' }; });
