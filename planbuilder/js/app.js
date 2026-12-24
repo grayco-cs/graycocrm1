@@ -1168,6 +1168,7 @@ const app = {
     const list = store.listProjects();
     const body = h('div', {});
     body.append(h('h2', {}, 'Projects'));
+    if (this.hasJob) body.append(this.hasJob.box());   // patch PLANHASJOB
     body.append(h('h4', {}, 'Start a new one'));
     body.append(h('div', { class: 'import-card' }, h('h4', {}, '📐 Start from a plan you have'), h('p', {}, 'Picture, scan, PDF, AutoCAD DXF or IFC (Revit, ArchiCAD …): the walls, doors, windows and rooms are drawn for you and built in 3D. SketchUp and other 3D models show as a reference.'), h('button', { class: 'btn primary small', onclick: () => this.showImport() }, 'Import a plan')));
     const typeSel = select([['', 'Job type: from the template'], ...jobTypes('')], '', () => {});
@@ -1201,7 +1202,6 @@ const app = {
     tbl.append(tb); body.append(tbl);
     const arch = store.listProjects({ archived: true });
     if (arch.length) body.append(h('details', { class: 'prj-arch' }, h('summary', {}, `Archived jobs (${arch.length})`), h('table', { class: 'cat-table' }, h('tbody', {}, arch.map(x => h('tr', {}, h('td', {}, h('b', {}, x.name)), h('td', {}, x.archivedAt ? 'archived ' + new Date(x.archivedAt).toLocaleDateString() : ''), h('td', {}, h('button', { class: 'btn small', onclick: () => { store.archiveProject(x.id, false); const p = store.loadProject(x.id); if (p) { this.open(p); this.closeModal(); } } }, 'Restore & open'))))))));
-    if (this.hasJob) body.append(this.hasJob.box());   // patch PLANHASJOB
     if (this.ebPlansBox) body.append(this.ebPlansBox());   // patch PBEST: plans saved in the CRM (other computers, the team)
     body.append(h('p', { class: 'hint', style: 'margin:12px 0 0' }, 'Jobs are kept in this browser only while you work on them. 💾 Save to computer keeps a file (a new version each time); Save & close job, or Clear all jobs, takes them out of the browser. 📂 Open a job from computer brings one back.'));
     this.modal(body);
