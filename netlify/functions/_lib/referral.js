@@ -9,7 +9,7 @@
              https://grayco-cs.com/?ref=R-XXXXXX (the website sends the code with every form).
    REFERRALS the people a member sends us (website / portal form, their link, "Referred by" on a CRM lead) → each one a
              GrayCo lead in Leads → 📥 Lead Inbox, "Referred by <member>"; the admins are told.
-   CREDIT    when a referred job takes its first payment (Admin setting: or has a signed contract) the CRM PROPOSES
+   CREDIT    when a referred job has a signed contract AND is an active project (owner 12/24) the credit goes on by itself when certain, else the CRM PROPOSES
              $100–$1,000 of GrayCo credit for the member on the approvals list (owner rule: nothing to a customer without
              approval; patch REFAUTO, owner 12/24: the CREDIT goes on by itself when it is certain — see unsure() — with one line for
              the admins and "Take it back"; Admin → "Add the credit by itself" On / Ask first; suggested by the job's contract: under $10k $100, $10k–$25k $250, $25k–$50k $400, over $50k $1,000; the admin can
@@ -42,7 +42,7 @@ const AD_COPY = [
   { id: 'flyer', label: 'Flyer / door hanger blurb', autopilot: false, text: 'GRAYCO REFERRAL PROGRAM — Know someone who needs a roof, remodel or repair? Send them to GrayCo. When they hire us, you earn $100–$1,000 in GrayCo credit. Your credits add up and never expire: put them toward a new kitchen, bathroom, floors, roof or maintenance — or gift them to family as a one-time code. Join free at grayco-cs.com or ask your Project Manager. GrayCo Construction Services · 901-585-0944' }
 ];
 const OLD_TIERS = '10000:100,25000:250,0:500';   /* the amounts before 12/24: a saved copy of exactly these follows the new ones; amounts an admin changed stay */
-const DEFAULTS = { tiers: [{ upTo: 10000, amount: 100 }, { upTo: 25000, amount: 250 }, { upTo: 50000, amount: 400 }, { upTo: 0, amount: 1000 }], trigger: 'first_payment', auto: 'on', siteUrl: 'https://grayco-cs.com', adCopy: AD_COPY };
+const DEFAULTS = { tiers: [{ upTo: 10000, amount: 100 }, { upTo: 25000, amount: 250 }, { upTo: 50000, amount: 400 }, { upTo: 0, amount: 1000 }], trigger: 'signed_active', auto: 'on', siteUrl: 'https://grayco-cs.com', adCopy: AD_COPY };
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -94,7 +94,7 @@ function cleanSettings(v){
   let tiers = arr(v.tiers).map(function(t){ return { upTo: Math.max(0, Math.round(num(t.upTo))), amount: clamp(t.amount) }; }).slice(0, 6);
   if (!tiers.length || tiers.map(function(t){ return t.upTo + ':' + t.amount; }).join(',') === OLD_TIERS) tiers = DEFAULTS.tiers.map(function(t){ return Object.assign({}, t); });
   tiers.sort(function(a, b){ return (a.upTo || Infinity) - (b.upTo || Infinity); });
-  const trigger = /^(first_payment|signed|manual)$/.test(s(v.trigger)) ? s(v.trigger) : DEFAULTS.trigger;
+  const trigger = s(v.trigger) === 'manual' ? 'manual' : DEFAULTS.trigger;   /* owner 12/24: the signed contract AND an active job; the older "first payment" / "signed" follow it */
   const site = /^https:\/\/[a-z0-9.-]+(\/[^\s"<>]*)?$/i.test(s(v.siteUrl)) ? s(v.siteUrl).replace(/\/$/, '') : DEFAULTS.siteUrl;
   const saved = arr(v.adCopy).map(function(x){ return x && x.text ? Object.assign({}, x, { text: s(x.text).replace(/\$100\s?–\s?\$500/g, '$100–$1,000') }) : x || {}; });   /* patch REFTIERS: a saved ad names the new amounts */
   const adCopy = AD_COPY.map(function(d){ const x = saved.find(function(y){ return y.id === d.id; }) || {}; return { id: d.id, label: d.label, text: clip(s(x.text) || d.text, 1200), autopilot: x.autopilot == null ? d.autopilot : x.autopilot === true, edited: !!s(x.text) && s(x.text) !== d.text }; });
@@ -510,16 +510,23 @@ async function fromRefCode(code, f, lead){
   return (await addReferral({ member: m, name: f.name, email: f.email, phone: f.phone, address: f.address, note: 'Came in through ' + m.name + '’s referral link.', leadId: lead.id, via: 'link' })).referral;
 }
 
-/* ── the sweep (referral.js, hourly): referrals → their job → the first payment → credit proposed ── */
+/* ── the sweep (referral.js, hourly): referrals → their job → contract signed and job active → the credit, or a card ── */
 function projOf(data){ const dead = {}; (Array.isArray(data.gc_deleted_projects) ? data.gc_deleted_projects : []).forEach(function(x){ dead[s(x && typeof x === 'object' ? x.id : x)] = 1; }); return arr(data.projects).filter(function(p){ return p.id && !dead[s(p.id)] && p.deleted !== true; }); }
 function pidOfInv(r){ return s(r && (r.pid || r.projectId || r.jobId || r.project_id)); }
 function invoicesOf(data, p){ const seen = {}; return arr(data.invs).concat(arr(data.invoices)).filter(function(r){ const id = s(r.id); if (id && seen[id]) return false; if (id) seen[id] = 1; return pidOfInv(r) === s(p.id) || (!pidOfInv(r) && low(r.projectName || r.project || r.jobName) === low(p.name) && !!s(p.name)); }); }
 function customerInv(r){ try { return core().isCustomerInvoice(r); } catch (e) { return !/sub|vendor|bill|expense|cost/.test(low(r.type)); } }
-/* real money in (a payment made with credit or a gift code does not count as the referred customer paying) */
-function paidSum(r){ return arr(r.payments).filter(function(x){ return !/gift|credit/i.test(s(x.method)); }).reduce(function(t, x){ return t + num(x.amount); }, 0) || num(r.amountPaid || r.paidAmount) || (typeof r.paid === 'number' ? r.paid : 0); }
-function hasPayment(data, p){ return invoicesOf(data, p).some(function(r){ return customerInv(r) && (paidSum(r) > 0 || (/paid/.test(low(r.status)) && !/unpaid|partial/.test(low(r.status))) || r.paidInFull === true || r.paid === true); }); }
-function contractOf(p){ return num(p.contract || p.contractAmount || p.contractValue || p.contractTotal || p.amount); }
-function signed(p){ return !!(p.contractSigned || p.signedAt || p.signed === true || /active|in progress|scheduled|complete|signed|sold|won/i.test(s(p.status))) && contractOf(p) > 0; }
+function contractOf(p){ return num(p.contract || p.contractAmount || p.contractValue || p.contractTotal || p.amount) || require('./contract-rule.js').signedAmount(p); }
+/* owner 12/24: "The Grayco credit happens once there is a signed contract and the job turns to active project" — both, in any order.
+   signed = the CRM's one signed check (papersigned.js = _gcPaperSigned): an undone contract is not signed. */
+function signedOf(p){ return require('./papersigned.js').paperSigned(p, 'contract', {}); }
+function stOf(p){ return low(p && p.status).replace(/[_-]+/g, ' '); }
+function isActive(p){ return !!p && p.deleted !== true && p.archived !== true && /^(active|in progress|started)$/.test(stOf(p)); }
+function isDone(p){ return /^(completed?|closed|closed out|finished|warranty)$/.test(stOf(p)); }
+function activeLog(p){ return arr(p.statusLog).concat(arr(p.statusHistory)).filter(function(x){ return /^(active|in[ _-]?progress|started)$/.test(low(x.to)); }).map(function(x){ return Date.parse(s(x.at)); }).filter(isFinite).sort(function(a, b){ return a - b; }); }
+/* active now (or it was, and is finished) with a signed contract */
+function ready(p){ return !!p && !!signedOf(p).signed && (isActive(p) || (isDone(p) && p.deleted !== true)); }
+/* the job was an active project before this friend was entered */
+function activeBefore(p, ref){ const l = activeLog(p); if (l.length) return l[0] < ref; const c = Date.parse(s(p.statusChangedAt)); return (isActive(p) || isDone(p)) && isFinite(c) && c < ref; }
 function created(p){ return Date.parse(s(p.created || p.createdAt || p.startDate || p.date)) || 0; }
 /* the referred person's job: the Lead Inbox says (lead → job), or the same e-mail / phone / street, made after the referral */
 function matchJob(data, r, inbox){
@@ -567,7 +574,7 @@ function unsure(o){
   if (!byLead && !hit(theirs, job)) return 'the job was matched by the street address only';
   if (/cancel|lost|dead|delet|archiv/.test(low(p.status)) || p.deleted) return 'the job is not active';
   if (!(contractOf(p) > 0)) return 'the contract amount is not on the job';
-  if (!(realPaid(o.data, p) > 0)) return 'no payment is on file yet (only a signed contract, or an invoice marked paid without its day)';
+  if (isDone(p) && !activeLog(p).length) return 'the job is already finished, and when it was active is not written down';
   /* one referrer */
   const them = theirs.concat(job), same = o.all.filter(function(x){ return x.id !== r.id && (hit(marks([x.email, x.phone]), them) || (r.leadId && x.leadId === r.leadId) || o.jobOf[x.id] === s(p.id)); });
   const other = same.find(function(x){ return x.memberId !== r.memberId; }); if (other) return 'two people referred them (' + s(m.name) + ' and ' + s(other.memberName) + ')';
@@ -581,45 +588,81 @@ function unsure(o){
   const before = function(x){ const t = NC.madeAt(x); if (!t) return true; const d = new Date(t); return d.getUTCHours() === 6 && !(t % 3600000) ? t + 86400000 <= ref : t < ref; };   /* a day without an hour: the same day is not "before" */
   /* the friend was not our lead already (the referral's own lead is made just before it; a lead without a date that is not this one counts as before) */
   if (arr(o.inbox).concat(arr(o.data.leads)).some(function(l){ const t = NC.madeAt(l); return (hit(them, PW.contactsOf(l)) || ids.indexOf(s(l.id)) >= 0) && (t ? before(l) && t < ref - 600000 : ids.indexOf(s(l.id)) < 0); })) return 'they were already a lead before the referral';
-  if (!byLead && before(p)) return 'the job was made before the referral, or has no date';
+  const sg = Date.parse(signedOf(p).at); if (isFinite(sg) && sg < ref - 86400000) return 'the contract was signed before the referral';
+  if (before(p) && (!byLead || NC.madeAt(p))) return 'the job was made before the referral, or has no date';
   if (jobs.some(function(x){ return s(x.id) !== s(p.id) && hit(them, PW.contactsOf(x)) && before(x); }) || arr(o.data.customers).some(function(c){ return ((s(p.customerId) && s(c.id) === s(p.customerId)) || hit(them, PW.contactsOf(c))) && before(c); })) return 'they were a customer before the referral, or their record has no date';
   return '';
 }
 async function admins(data){ try { return core().adminEmails(data || await core().crmData(false)); } catch (e) { return []; } }
 async function autoCredit(o){
   const r = o.r, m = o.m, p = o.p, amount = clamp(suggest(contractOf(p), o.st));
-  const e = await earn({ memberId: m.id, memberName: m.name, amount: amount, by: 'automatic (first payment)', note: 'Referral: ' + r.name, referralId: r.id, referredName: r.name, pid: p.id, auto: true });
+  const e = await earn({ memberId: m.id, memberName: m.name, amount: amount, by: 'automatic (contract signed, job active)', note: 'Referral: ' + r.name, referralId: r.id, referredName: r.name, pid: p.id, auto: true });
   if (e.entry.referralId !== r.id) { await patchReferral(r.id, function(z){ z.status = 'closed'; z.closedWhy = 'the job already has its referral credit'; z.closedAt = nowIso(); }); return { added: false }; }
-  await patchReferral(r.id, function(z){ if (z.ledgerId) return false; z.status = 'credited'; z.ledgerId = e.entry.id; z.creditedAt = nowIso(); z.credit = e.entry.amount; z.pid = s(p.id); z.paidSeen = true; z.auto = true; });
+  await patchReferral(r.id, function(z){ if (z.ledgerId) return false; z.status = 'credited'; z.ledgerId = e.entry.id; z.creditedAt = nowIso(); z.credit = e.entry.amount; z.pid = s(p.id); z.watch = true; z.contract = contractOf(p); z.auto = true; });
   /* one line for the admins, with "Take it back" (the fixed id: once, also when two runs meet here) */
-  await core().officeTodo('refauto_' + e.entry.id, '🎁 Credit added by itself: ' + money(e.entry.amount) + ' for ' + m.name, 'For referring ' + r.name + ' — first payment on ' + s(p.name) + ', contract ' + money(contractOf(p)) + '. Nothing to do; tap "Take it back" if it is wrong.',
+  await core().officeTodo('refauto_' + e.entry.id, '🎁 Credit added by itself: ' + money(e.entry.amount) + ' for ' + m.name, 'For referring ' + r.name + ' — ' + s(p.name) + ' is signed and active, contract ' + money(contractOf(p)) + '. Nothing to do; tap "Take it back" if it is wrong.',
     { kind: 'ref_autocredit', ledgerId: e.entry.id, assignees: await admins(o.data), prio: 'low' });
   if (!e.already && isEmail(m.email)) {   /* the member's e-mail as after an approval, through the customer guards (data-entry mode, the hours, new customers only) */
     try { await require('./custquiet.js').run('customer', function(){ return tellMember(m, low(m.email), { amount: e.entry.amount, balance: e.balance, referredName: r.name }); }, { auto: true, msgKey: 'ref_credit:' + r.id }); } catch (x) {}
   }
   return { added: !e.already };
 }
-/* the first payment was refunded or voided: the admins decide, nothing is taken by itself */
-async function refundCheck(data, r){
-  const p = projOf(data).find(function(x){ return s(x.id) === s(r.pid); }); if (!p || !arr(data.invs).concat(arr(data.invoices)).length || realPaid(data, p) > 0) return false;
-  const e = (await ledger()).find(function(x){ return x.id === r.ledgerId; }); if (!e) return false;
-  await core().officeTodo('refrefund_' + r.id, '⚠️ Payment refunded or voided: ' + s(p.name) + ' — keep the ' + money(e.amount) + ' referral credit for ' + s(r.memberName) + '?', s(r.memberName) + ' got ' + money(e.amount) + ' for referring ' + r.name + ', and no payment is left on that job. Nothing was taken back. "Take it back" removes what is still on the balance.',
-    { kind: 'ref_autocredit', ledgerId: e.id, assignees: await admins(data), prio: 'high' });
-  await patchReferral(r.id, function(z){ z.refundTold = nowIso(); }); return true;
+/* what one referral's credit is worth in the book now: the first line and the changes to it */
+function worth(list, e){ return cents(num(e.amount) + list.filter(function(x){ return s(x.changes) === e.id; }).reduce(function(a, x){ return a + num(x.amount); }, 0)); }
+/* after the credit (owner 12/24): the contract undone, the job lost / cancelled / archived without work, or an amount in another step → one
+   card for the admins. Nothing is taken or changed by itself. Only credits given under this rule are watched (r.watch). */
+async function afterCheck(data, r, st){
+  const list = arr(data.projects), p = list.find(function(x){ return s(x.id) === s(r.pid); }), alive = projOf(data).find(function(x){ return s(x.id) === s(r.pid); }); if (!list.length || !s(r.pid)) return false;
+  const now0 = p ? contractOf(p) : 0, step = now0 > 0 ? clamp(suggest(now0, st)) : 0, x = stOf(p); let kind = '', sig = '', what = '';
+  if (!alive) { kind = 'dead'; sig = 'gone'; what = 'the job was deleted'; }
+  else if (/cancel|lost|dead|declined/.test(x)) { kind = 'dead'; sig = x; what = 'the job is ' + (/lost/.test(x) ? 'lost' : 'cancelled'); }
+  else if ((/archiv/.test(x) || p.archived === true) && !s(p.completedAt || p.completionDate) && !arr(p.statusLog).concat(arr(p.statusHistory)).some(function(y){ return isDone({ status: y.to }) || isDone({ status: y.from }); }) && !(realPaid(data, p) > 0)) { kind = 'dead'; sig = 'archived'; what = 'the job was archived without work'; }
+  else if (!signedOf(p).signed) { kind = 'undone'; sig = s(p.contractSignUndoneAt || (p.contractSignUndone && p.contractSignUndone.at)) || 'unsigned'; what = 'the contract is no longer signed (undone)'; }
+  else if (num(r.contract) > 0 && step && step !== clamp(suggest(num(r.contract), st))) { kind = 'step'; sig = String(step); what = 'the contract is ' + money(now0) + ' now'; }
+  if (!kind || s(r.told && r.told[kind]) === sig) return false;
+  const led = await ledger(), e = led.find(function(y){ return y.id === r.ledgerId; }); if (!e || led.some(function(y){ return y.type === 'takeback' && y.takes === e.id; })) return false;
+  const has = worth(led, e), used = cents(has - Math.max(0, Math.min(has, balanceOf(led, e.memberId)))), name = s(p && p.name) || s(r.jobName) || 'the job', tail = used > 0 ? ' ' + money(used) + ' of it is already used.' : ' None of it is used yet.';
+  if (kind === 'step' && step === has) return false;
+  await core().officeTodo('refafter_' + r.id + '_' + kind + '_' + hex(3), kind === 'step' ? '⚠️ ' + name + ': the referral credit for ' + s(r.memberName) + ' would be ' + money(step) + ' now, not ' + money(has) : '⚠️ ' + name + ': keep the ' + money(has) + ' referral credit for ' + s(r.memberName) + '?',
+    s(r.memberName) + ' has ' + money(has) + ' for referring ' + r.name + ', and ' + what + '.' + tail + ' Nothing was changed. ' + (kind === 'step' ? '"Change it" makes it ' + money(step) + '; mark this done to leave it.' : '"Take it back" removes what is still on the balance; mark this done to leave it.'),
+    { kind: kind === 'step' ? 'ref_restep' : 'ref_autocredit', ledgerId: e.id, assignees: await admins(data), prio: 'high' });
+  await patchReferral(r.id, function(z){ z.told = Object.assign({}, z.told); z.told[kind] = sig; }); return true;
+}
+async function doneTodos(ids, by){
+  try { await core().kvListUpdate('gc_office_tasks', function(l){ let n = 0; l.forEach(function(x){ if (ids(x) && !x.done) { x.done = true; x.doneAt = nowIso(); x.doneBy = by; x.updatedAt = nowIso(); n++; } }); return n ? { list: l, check: function(){ return true; } } : null; }); } catch (e) {}
+}
+/* an admin says "Change it": the credit follows the step of the contract as it is now — a new line in the book, never below zero */
+async function restep(ledgerId, by){
+  const st = await settings(), data = await core().crmData(true), e0 = (await ledger()).find(function(x){ return x.id === s(ledgerId) && x.type === 'earn'; });
+  const p = e0 ? projOf(data).find(function(x){ return s(x.id) === s(e0.pid); }) : null, c = p ? contractOf(p) : 0;
+  if (!e0) return { ok: false, error: 'That credit is not on the list.' }; if (!(c > 0)) return { ok: false, error: 'The job has no contract amount now. Nothing was changed.' };
+  const to = clamp(suggest(c, st)); let gone = false, diff = 0, want = 0, bal = 0;
+  await L().kvCas(K.ledger, function(v){
+    const list = arr(v); gone = list.some(function(x){ return x.type === 'takeback' && x.takes === e0.id; }); diff = 0; bal = balanceOf(list, e0.memberId);
+    const last = list.filter(function(y){ return s(y.changes) === e0.id; }).slice(-1)[0]; want = cents(to - worth(list, e0));
+    if (gone || !want || (last && num(last.to) === to)) { want = 0; return undefined; }   /* already changed to this step (two taps) */
+    diff = want < 0 ? -Math.min(-want, Math.max(0, bal)) : want; bal = cents(bal + diff);
+    return list.concat([{ id: 'RL_' + hex(6), memberId: e0.memberId, memberName: s(e0.memberName), type: 'adjust', amount: diff, at: nowIso(), by: clip(by, 80), note: 'the size of the referred job changed', changes: e0.id, to: to, referralId: s(e0.referralId), referredName: s(e0.referredName), pid: s(e0.pid) }]);
+  });
+  if (gone) return { ok: false, error: 'That credit was already taken back.' };
+  if (s(e0.referralId)) await patchReferral(e0.referralId, function(z){ z.contract = c; z.credit = to; });
+  await doneTodos(function(x){ return x.kind === 'ref_restep' && s(x.ledgerId) === e0.id; }, by);
+  const short = want < 0 ? cents(-want + diff) : 0;
+  return { ok: true, amount: to, balance: bal, message: (want ? 'Changed to ' + money(to) + ' for ' + s(e0.memberName) + '.' : 'It is already ' + money(to) + '.') + (short > 0 ? ' ' + money(short) + ' of it was already used.' : '') };
 }
 /* an admin takes a referral credit back: a new line in the ledger, never below zero, once */
 async function takeBack(ledgerId, by){
-  let e = null, had = null, amt = 0, bal = 0;
+  let e = null, had = null, amt = 0, bal = 0, all = 0;
   await L().kvCas(K.ledger, function(v){
     const list = arr(v); had = null; e = list.find(function(x){ return x.id === s(ledgerId) && x.type === 'earn'; }) || null; if (!e) return undefined;
-    had = list.find(function(x){ return x.type === 'takeback' && x.takes === e.id; }) || null; bal = balanceOf(list, e.memberId); if (had) return undefined;
-    amt = Math.max(0, Math.min(num(e.amount), bal)); bal = cents(bal - amt);
+    all = worth(list, e); had = list.find(function(x){ return x.type === 'takeback' && x.takes === e.id; }) || null; bal = balanceOf(list, e.memberId); if (had) return undefined;
+    amt = Math.max(0, Math.min(all, bal)); bal = cents(bal - amt);
     return list.concat([{ id: 'RL_' + hex(6), memberId: e.memberId, memberName: s(e.memberName), type: 'takeback', amount: -amt, at: nowIso(), by: clip(by, 80), note: 'corrected by the GrayCo office', takes: e.id, referralId: s(e.referralId), referredName: s(e.referredName), pid: s(e.pid) }]);
   });
   if (!e) return { ok: false, error: 'That credit is not on the list.' };
   if (s(e.referralId)) await patchReferral(e.referralId, function(z){ if (z.takenBackAt) return false; z.status = 'closed'; z.closedWhy = 'credit taken back by ' + clip(by, 80); z.takenBackAt = nowIso(); });
-  try { const ids = ['refauto_' + e.id, 'refrefund_' + s(e.referralId)]; await core().kvListUpdate('gc_office_tasks', function(l){ let n = 0; l.forEach(function(x){ if (ids.indexOf(s(x.id)) >= 0 && !x.done) { x.done = true; x.doneAt = nowIso(); x.doneBy = by; x.updatedAt = nowIso(); n++; } }); return n ? { list: l, check: function(){ return true; } } : null; }); } catch (x) {}
-  const used = cents(num(e.amount) - (had ? Math.abs(num(had.amount)) : amt));
+  await doneTodos(function(x){ return /^ref_(autocredit|restep)$/.test(s(x.kind)) && s(x.ledgerId) === e.id; }, by);
+  const used = cents(all - (had ? Math.abs(num(had.amount)) : amt));
   return { ok: true, already: !!had, amount: had ? Math.abs(num(had.amount)) : amt, balance: bal, message: (had ? 'Already taken back.' : money(amt) + ' taken back from ' + s(e.memberName) + '.') + (used > 0 ? ' ' + money(used) + ' of it was already used.' : '') };
 }
 async function sweep(opt){
@@ -638,14 +681,15 @@ async function sweep(opt){
   let partners = null; try { partners = await require('./mkt2.js').realtorPartners(true); } catch (e) {}   /* patch REALTORREF: not readable = nothing proposed this hour */
   const all = await referrals(), jobOf = {}; all.forEach(function(r){ const p = matchJob(data, r, inbox); jobOf[r.id] = s(p ? p.id : r.pid); });
   for (const r of all) {
-    if (r.paidSeen && r.ledgerId && !r.refundTold && r.status === 'credited') { if (await refundCheck(data, r)) out.refunds = (out.refunds || 0) + 1; continue; }
+    if (r.watch && r.ledgerId && r.status === 'credited') { try { if (await afterCheck(data, r, st)) out.after = (out.after || 0) + 1; } catch (e) { console.error('[referral] after the credit: ' + (e && e.message)); } continue; }
     if (r.ledgerId || r.approvalId || r.status === 'credited' || r.status === 'closed') continue;
     out.checked++;
     const p = matchJob(data, r, inbox);
     if (!p) continue;
     if (s(r.pid) !== s(p.id)) { await patchReferral(r.id, function(z){ if (z.ledgerId || z.approvalId || z.status === 'closed') return false; /* patch REFAUTO: another run finished it a moment ago */ z.pid = s(p.id); z.jobName = s(p.name); z.status = 'job'; z.jobAt = z.jobAt || nowIso(); }); out.matched++; }
-    const ready = st.trigger === 'signed' ? signed(p) || hasPayment(data, p) : hasPayment(data, p);
-    if (!ready) continue;
+    if (!ready(p)) continue;
+    const since = Date.parse(r.createdAt);
+    if (r.via !== 'crm' && isFinite(since) && activeBefore(p, since)) { await patchReferral(r.id, function(z){ if (z.ledgerId || z.approvalId) return false; z.status = 'closed'; z.closedWhy = 'the job was already active before the friend was entered'; z.closedAt = nowIso(); }); out.before = (out.before || 0) + 1; continue; }
     const m = mems.find(function(x){ return x.id === r.memberId; }); if (!m) continue;
     if (!partners) { out.waitPartners = (out.waitPartners || 0) + 1; continue; }
     const pt = partners.find(function(x){ return s(m.email) && low(x.email) === low(m.email); }) || (s(r.partnerCode) ? { code: r.partnerCode } : null);
@@ -659,8 +703,8 @@ async function sweep(opt){
       try { ask = unsure({ data: data, r: r, m: m, p: p, inbox: inbox, all: all, jobOf: jobOf }); } catch (e) { ask = 'the check could not finish'; }
       if (!ask) { const a = await autoCredit({ data: data, r: r, m: m, p: p, st: st }); if (a.added) out.credited = (out.credited || 0) + 1; continue; }
     }
-    const pr = await propose({ member: m, referral: r, contract: contractOf(p), pid: p.id, settings: st, ask: ask, by: 'automatic (' + (st.trigger === 'signed' ? 'contract signed' : 'first payment') + ')' });
-    if (pr.ok) { await patchReferral(r.id, function(z){ z.status = 'paid'; z.approvalId = pr.id; z.proposedAt = nowIso(); z.suggested = pr.amount; z.pid = s(p.id); z.paidSeen = realPaid(data, p) > 0; }); out.proposed++; }
+    const pr = await propose({ member: m, referral: r, contract: contractOf(p), pid: p.id, settings: st, ask: ask, by: 'automatic (contract signed, job active)' });
+    if (pr.ok) { await patchReferral(r.id, function(z){ z.status = 'paid'; z.approvalId = pr.id; z.proposedAt = nowIso(); z.suggested = pr.amount; z.pid = s(p.id); z.watch = true; z.contract = contractOf(p); }); out.proposed++; }
   }
   return out;
 }
@@ -778,9 +822,9 @@ async function overview(){
 }
 async function lookup(last4){ const q = s(last4).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(-4); if (q.length !== 4) return []; return (await cards()).filter(function(c){ return c.last4 === q && /issued|redeemed|void/.test(c.status); }).map(pubCard); }
 
-module.exports = { takeBack, realPaid, realtorMember, K, MIN, MAX, GIFT_MIN, RL, DEFAULTS, AD_COPY, normCode, cardHash, newCardCode, newMemberCode, normMemberCode, cleanSettings, settings, saveSettings, suggest, upsertMember, members, memberById, memberByCode, addReferral, referrals, patchReferral,
+module.exports = { takeBack, restep, realPaid, realtorMember, K, MIN, MAX, GIFT_MIN, RL, DEFAULTS, AD_COPY, normCode, cardHash, newCardCode, newMemberCode, normMemberCode, cleanSettings, settings, saveSettings, suggest, upsertMember, members, memberById, memberByCode, addReferral, referrals, patchReferral,
   join, refer, fromRefCode, fromPortalReferral, propose, proposeGift, onApproved, earn, deduct, applyCredit, balance, ledger, makeGift, check, redeem, pending, claimApply, markApplied, voidCard, sweep, setAmount, portal, portalState, overview, lookup,
-  matchJob, hasPayment, cardHtml, creditHtml, memberLink, clamp, introFromText, adForAutopilot };
+  matchJob, signedOf, ready, cardHtml, creditHtml, memberLink, clamp, introFromText, adForAutopilot };
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */
 try { require('./brand.js').installResend(); } catch (e) {}

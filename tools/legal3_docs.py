@@ -28,20 +28,22 @@ ALL = ['residential', 'commercial', 'insurance']
 # 1. REFERRAL PROGRAM TERMS  (matches netlify/functions/_lib/referral.js: members, stacking credit, one-time gift codes)
 # ====================================================================================================================
 D('referral_terms', 'Referral Program Terms', 'Marketing & Referrals', MKT, True, [
-    ('p', 'These terms apply to the GrayCo Referral Program (the "Program") run by GrayCo Construction Services, LLC ("GrayCo", "we", "us") at {company_address}, (901) 585-0944. By joining the Program or sending us a referral you agree to them. If you are a licensed real estate agent, insurance agent, public adjuster or property manager referring in the course of your business, the **Referral Partner Agreement** applies instead of these terms.'),
+    ('p', 'These terms apply to the GrayCo Referral Program (the "Program") run by GrayCo Construction Services, LLC ("GrayCo", "we", "us") at {company_address}, (901) 585-0944. By joining the Program or sending us a referral you agree to them. Realtors may join the Program like anyone else. If you have signed a **Referral Partner Agreement** with GrayCo, that agreement applies instead of these terms and pays its fee; nobody receives both a partner fee and Program credit for the same person. Insurance agents and insurance or public adjusters may not join.'),
     ('h', '1. How the Program works'),
     ('p', 'You tell a friend, family member or neighbor about GrayCo. If they become a GrayCo customer and the referral meets these terms, we add GrayCo credit to your account. Credits add up in one balance that you can use toward GrayCo work, or turn into a one-time gift code for someone else.'),
     ('h', '2. Who can join'),
     ('ul', ['Anyone 18 or older. You do not have to be a GrayCo customer.',
             'GrayCo employees, owners, officers, subcontractors, sales representatives and their households may not earn credit for referrals in the course of their work or for their own property.',
             'You may not refer yourself, a member of your household, or property you own or manage for yourself.',
-            'Real estate agents, insurance agents, public adjusters and property managers who refer clients or tenants in the course of their business must use the Referral Partner Agreement.']),
+            'Realtors (licensed real estate agents) may join and refer clients and friends. They must follow their own licensing, brokerage and disclosure rules. A realtor with an active Referral Partner Agreement is paid under that agreement and does not also earn credit for the same person.',
+            'Insurance agents, insurance adjusters and public adjusters may not join or earn credit.',
+            'Property managers who refer tenants or owners in the course of their business must use the Referral Partner Agreement.']),
     ('h', '3. What counts as a referral'),
     ('p', 'A referral counts when (a) the person you refer is a new GrayCo customer for that project, and GrayCo has not already been in contact with them about it; and (b) they are credited to you by your member code or link (R-XXXXXX), by the referral form on our website or customer portal, or by their telling a GrayCo representative your name at their first contact. If two people claim the same referral, the one we recorded first counts. Our records decide.'),
     ('p', 'Only give us contact information for a person who has agreed to hear from GrayCo. We will contact them by phone, e-mail or text only as they permit. Do not send us anyone who has asked not to be contacted.'),
     ('h', '4. When you earn credit'),
-    ('p', 'Credit is earned only after the person you referred signs a contract with GrayCo **and** [[makes the first payment / signs the contract — GrayCo chooses one]] on a project that is not cancelled or refunded. GrayCo proposes the credit, a GrayCo administrator approves it, and then it is added to your balance. Credit amounts are set by GrayCo and may depend on the size of the referred job:'),
-    ('info', [['Referred job under $10,000', '[[$ credit — set by GrayCo]]'], ['Referred job $10,000 to $25,000', '[[$ credit — set by GrayCo]]'], ['Referred job over $25,000', '[[$ credit — set by GrayCo]]']]),
+    ('p', 'Credit is earned once the person you referred has a signed contract with GrayCo **and** the job has become an active GrayCo project. Both are needed. A job that was already active before you referred the person does not count. GrayCo adds the credit to your balance after checking the referral. If the contract is cancelled or undone, or the job is lost before work is done, GrayCo may take the credit back. The credit depends on the contract amount of the referred job:'),
+    ('info', [['Referred job under $10,000', '$100 credit'], ['Referred job from $10,000 to under $25,000', '$250 credit'], ['Referred job from $25,000 to $50,000', '$400 credit'], ['Referred job over $50,000', '$1,000 credit']]),
     ('p', 'We may change these amounts for future referrals. A change does not reduce credit you have already earned.'),
     ('h', '5. Using your credit'),
     ('ul', ['Credits stack in one balance. Ask your GrayCo project manager or the office to apply all or part of it to an estimate or invoice for GrayCo work, or ask in your customer portal.',
@@ -68,13 +70,13 @@ D('referral_terms', 'Referral Program Terms', 'Marketing & Referrals', MKT, True
     ('p', 'Tennessee law governs these terms. Any dispute that cannot be settled by talking will be brought in the state or federal courts for Shelby County, Tennessee, unless the law requires otherwise. If any part of these terms is unenforceable, the rest stays in effect.'),
     ('p', 'Questions: (901) 585-0944 · office@grayco-cs.com'),
 ], subtitle='GrayCo Referral Program',
-  flags=['Credit amounts are blank fields; the owner sets them (the CRM suggests $100 / $250 / $400 / $1,000 by job size and an admin approves each credit).',
+  flags=['Credit amounts are the owner\'s (12/24): $100 / $250 / $400 / $1,000 by contract amount. Credit is earned at the signed contract on an active project; the CRM adds it when the referral is certain, otherwise an admin approves it.',
          'Credits and gift codes "never expire" in the CRM today. Please confirm stored-value / gift-certificate and unclaimed-property rules (TN, MS, AR) and whether a no-expiration promise should be kept.',
          'Deductible language: TN, MS and AR restrict paying, waiving or rebating an insurance deductible and inducing insurance claims. The terms bar using credit against a deductible; please confirm the wording and whether a referral credit to a claim customer is ever safe.',
-         'Referrals by realtors / insurance agents / property managers are routed to the Partner Agreement; please check licensing rules (see that agreement).',
+         'Realtors may join (owner 12/24): please confirm that credit to a licensed real estate agent for a referral is allowed in TN, MS and AR (broker payment, RESPA, disclosure to the client). Insurance agents and adjusters are kept out.',
          'Tax reporting of credits as prizes / income; 1099 threshold; whether to require a W-9.',
          'Venue (Shelby County) and the "our records decide" duplicate-referral rule.'],
-  who='Anyone who joins the Referral Program (customers, neighbors, friends); not licensed referral professionals.',
+  who='Anyone who joins the Referral Program (customers, neighbors, friends, realtors); not insurance agents or adjusters.',
   where='Marketing → Referral program (members, credit, gift codes); customer portal; website "Join our referral program". Send or print from 📚 Company Documents.')
 
 # ====================================================================================================================
