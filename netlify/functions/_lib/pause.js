@@ -436,7 +436,7 @@ function install(){
 async function shouldSkip(url, opts){ const c = classify(url, opts); if (c && c.twilio && PASS_TAGS[safetyTag()]) return false; if (c && c.mail && (safetyTag() === 'reply' || safetyTag() === 'subdoc')) return false; if (c && (c.mail || c.twilio) && safetyTag() === 'trade') return false; if (c && (c.mail || c.twilio) && apptWelcomePass()) return false; if (c && (c.mail || c.twilio) && welcomeApprPass()) return false; return !!(c && await isPaused()); }
 
 /* patch WELCOMEAPPR item 4 (owner 12/15): portal.js runs an approved card's send inside trackSkips — a customer e-mail / text this guard
-   skipped (data-entry mode) is reported back, so the card is kept "✅ Approved — held until Jan 1 (data-entry mode)" (not "sent") and
+   skipped (data-entry mode) is reported back, so the card is kept "✅ Approved — not sent (data-entry mode)" (not "sent") and
    goes when the pause ends (cust-release, quiet hours kept). Only the kinds are recorded — never an address or a phone number. */
 const skipAls = new (require('async_hooks').AsyncLocalStorage)();
 async function trackSkips(fn){ const box = { skipped: [] }; const result = await skipAls.run(box, fn); return { result: result, skipped: box.skipped.slice() }; }

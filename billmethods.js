@@ -13,7 +13,7 @@
      · the customer's own required pay app form (an upload; it goes along with each pay app)
      · 📄 Read billing terms from a contract file → a SUGGESTED setup on ✅ Approvals (only what the paper says; MANDATORY only when it
        says required); the contract reader and 📄 Post job files do the same by themselves when they read a contract
-     · Bills: what is due now (drafts → ✅ Approvals — nothing is sent; data-entry mode holds every customer send until Jan 1), the
+     · Bills: what is due now (drafts → ✅ Approvals — nothing is sent; data-entry mode holds every customer send until January 4), the
        1-day grace after 100 %, change-order bills only after the CO work is done
      · Payments in: part payments, several per bill, each applied to a bill (pay app / draw), retainage held vs released — the
        Financial Summary tile and the customer portal show the same numbers (the portal: the customer-safe view only)

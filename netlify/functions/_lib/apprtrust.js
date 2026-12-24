@@ -15,7 +15,7 @@
         payroll   payroll / pay / a PM's own time / pay / expenses     money_out payments, refunds, payouts, credits
         security  staff access, roles, sign-ins                        legal     contracts, lien papers, legal notices
         price     price book / rate / price changes                    ads       ad spend
-        golive    the welcome / portal invite until Jan 1 (data-entry mode: admin / office approval cards — product rule)
+        golive    the welcome / portal invite until January 4 (data-entry mode: admin / office approval cards — product rule)
       and a change order / PO over the PM limit or over the job budget (limitCheck → an admin approves).
    2. AUTOMATIC CARDS GO TO THE JOB'S PEOPLE, not the owners (chainFor):
         super-level (field) cards:   Super → APM → PM   (no super: APM → PM; over the field $ limit: PM-level)
@@ -197,7 +197,7 @@ function keepReason(x){
   return '';
 }
 var KEEP_L = { own_lead: 'a PM’s own-lead claim (admin)', budget: 'budgets (admin)', payroll: 'payroll / pay (admin)', money_out: 'money out (admin)', security: 'staff access / security (admin)',
-  legal: 'legal papers (admin)', price: 'price changes (admin)', ads: 'ad spend (admin)', admin_only: 'an owner decision (admin)', golive: 'until Jan 1 the admins / office approve welcomes and portal invites' };
+  legal: 'legal papers (admin)', price: 'price changes (admin)', ads: 'ad spend (admin)', admin_only: 'an owner decision (admin)', golive: 'until January 4 the admins / office approve welcomes and portal invites' };
 
 /* ── money limits ── */
 function isCo(k){ var D = deps(); try { if (D.OR) return D.OR.isCoKind(k); } catch (e) {} return /(^|_)(change_?order|co)(_|$)/.test(low(k)); }

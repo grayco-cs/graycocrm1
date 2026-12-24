@@ -9,6 +9,7 @@
    ========================================================================== */
 'use strict';
 function s(v){ return v == null ? '' : String(v).trim(); }
+function NC(){ return require('./newcust.js'); }   /* patch NEWONLY */
 function low(v){ return s(v).toLowerCase(); }
 function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
 function rule(){ return require('../../../acctans-core.js').send; }
@@ -111,7 +112,7 @@ async function stop(D, data, p, r){
   const cw = D.coWaitOf(data, r); if (cw || require('./invhold.js').workWait(data, r)) return { coWait: true, error: 'The change-order work is not marked done yet, so invoice ' + no + ' waits. Mark the work done, then press Send.' };
   const hd = await D.holdForItem({ meta: { invoiceId: s(r.id) } }, data); if (hd && hd.active) return { held: true, error: D.holdSay(hd) };
   if (!D.jaAllows(data, p, 'invoiceEmail')) return { off: 'invoiceEmail', error: 'Invoice messages are turned off for this job (job → Automations). Turn them on, then press Send.' };
-  let rr = null; try { const v = await D.buildView(data, p, { noGateQueue: true }); rr = await require('./custreach.js').routeFor(data, p, 'invoice', { email: s(v.customer.email), phone: s(v.customer.phone) }); } catch (e) { rr = null; }
+  let rr = null; try { const v = await D.buildView(data, p, { noGateQueue: true }); rr = await require('./custreach.js').routeFor(data, p, 'invoice', { email: s(v.customer.email), phone: s(v.customer.phone), hand: true }); } catch (e) { rr = null; }
   const mail = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(require('./apmail.js').firstTo(data, p, '') || s(p.clientEmail || p.customerEmail || p.email));
   const reach = rr && (rr.route === 'portal' || rr.active || (/text|both/.test(s(rr.route)) && s(rr.phone)) || (/email|both/.test(s(rr.route)) && s(rr.email)));
   if (!reach && !mail) return { noContact: true, error: 'No e-mail or cell phone for ' + (s(p.client || p.customer) || 'this customer') + '. Add one on the job, then press Send. The invoice is unchanged.' };
@@ -119,7 +120,7 @@ async function stop(D, data, p, r){
 }
 function say(o, name){
   const to = name || 'the customer';
-  if (o.held) return 'Saved. It goes to ' + to + ' on Jan 1, when data-entry mode ends.';
+  if (o.held) return NC().started() ? 'Saved. It goes to ' + to + ' when data-entry mode ends.' : 'Saved, not sent. Messages to customers start January 4 and nothing from before goes out. Press Send again then.';
   if (o.scheduled) return 'Sent. ' + to + ' sees it in the portal now; the message goes at 9 AM.';
   if (o.sending) return 'It is on its way to ' + to + '.';
   if (o.failed) return 'Could not send it: ' + s(o.error) + '. It waits in Approvals.';
@@ -150,7 +151,7 @@ async function send(body, who, D){
   if (!role) return out(403, { ok: false, notYours: true, error: NOTMINE });
   const mine = function(l){ return arr(l).filter(function(x){ return s(x.id) === 'appr_inv_' + id || (s((x.meta || {}).invoiceId) === id && /^(invoice|final_invoice)$/.test(s(x.kind))); }); };
   const cur = await D.kvListRead(D.AQ_KEY); if (!cur) return out(502, { ok: false, retry: true, error: 'Could not read the approvals list.' });
-  const went = mine(cur.list).find(function(x){ return /^(sent|recorded|scheduled|sending)$/.test(s(x.status)); });
+  const went = mine(cur.list).find(function(x){ return /^(sent|recorded|scheduled|sending)$/.test(s(x.status)) && !(x.status === 'scheduled' && NC().cardOld(x)); });   /* NEWONLY: held since before January 4 = it never went; this press sends it */
   if (went) { const o = await settle(D, s(went.id)); return out(200, Object.assign({ ok: true, already: true, id: s(went.id), invoiceId: id, say: o.held || o.scheduled ? say(o, name) : 'Already sent to ' + (name || 'the customer') + '.' }, o)); }
   const no = await stop(D, data, p, r); if (no) return out(200, Object.assign({ ok: false, invoiceId: id }, no));
   if (body.check === true) { if (!(await note(D, { id: id, at: new Date().toISOString(), by: em, ask: true }))) return out(502, { ok: false, retry: true, error: 'Could not save it. Press Send again.' }); return out(200, { ok: true, ready: true, invoiceId: id, to: name }); }
@@ -165,8 +166,9 @@ async function send(body, who, D){
   if (open) {   /* it already has a card (waiting, or sent back before): this person's Send is the decision on it */
     cid = s(open.id); const me = { step: s(open.step) || 'pm', by: press.by, email: em, role: role, at: at, click: true };
     /* the card's words are from the day it was made: they are made new from the invoice he sends now (words a person typed stay while the amount is the same) */
-    let fr = null; const b0 = Number((open.meta || {}).balance); if (/^(invoice|final_invoice)$/.test(s(open.kind)) && (!s(open.editedBy) || !isFinite(b0) || Math.abs(D.balance(r) - b0) > 0.004)) fr = await D.freshCard(open, data);
-    const w = await D.kvListUpdate(D.AQ_KEY, function(l){ const x = l.find(function(y){ return y && s(y.id) === cid; }); if (!x || /^(sent|recorded|scheduled|sending)$/.test(s(x.status))) return { list: null, result: x };
+    let fr = null; const b0 = Number((open.meta || {}).balance); if (/^(invoice|final_invoice)$/.test(s(open.kind)) && (!s(open.editedBy) || !isFinite(b0) || Math.abs(D.balance(r) - b0) > 0.004)) fr = await D.freshCard(open, data, true);
+    const w = await D.kvListUpdate(D.AQ_KEY, function(l){ const x = l.find(function(y){ return y && s(y.id) === cid; }); if (!x || (/^(sent|recorded|scheduled|sending)$/.test(s(x.status)) && !(x.status === 'scheduled' && NC().cardOld(x)))) return { list: null, result: x };
+      ['pauseHeld', 'pauseHeld0', 'heldSay', 'releaseAt', 'startOff', 'expiredAt', 'cappedAt'].forEach(function(k){ delete x[k]; });
       if (fr) Object.keys(fr).forEach(function(k){ if (fr[k] === undefined) delete x[k]; else x[k] = fr[k]; });
       x.status = 'waiting'; delete x.autoFailed; x.byClick = { name: press.by, email: em, at: at }; x.meta = Object.assign({}, x.meta || {}, { sourceAt: at }); delete x.meta.goesAlone; x.updatedAt = at;
       if (Date.parse(s(x.createdAt)) < Date.parse(at)) { x.madeAt = x.madeAt || x.createdAt; x.createdAt = at; }   /* the message is this press, not the older card */

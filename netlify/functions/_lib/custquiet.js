@@ -263,7 +263,7 @@ function clicked(){ if (isAuto()) return false; if (massClass() === 'person' || 
 function newId(){ return 'cq_' + now().toString(36) + Math.random().toString(36).slice(2, 8); }
 /* store a held send; → { id, releaseAt } (throws when it cannot be stored — the caller then does NOT send) */
 async function hold(c, extra){
-  const t = now(), c0 = ctx(), meta = Object.assign({}, (c0 && c0.meta) || {}, (extra && extra.meta) || {}, clicked() ? { click: 1 } : {}), rule = meta.manual || subCtx() ? 'post' : 'cust', au = isAuto(), ak = autoKind();
+  const t = now(), c0 = ctx(), meta = Object.assign({}, (c0 && c0.meta) || {}, (extra && extra.meta) || {}, !(c0 && c0.meta && (c0.meta.self || c0.meta.made)) && clicked() ? { click: 1 } : {}), rule = meta.manual || subCtx() ? 'post' : 'cust', au = isAuto(), ak = autoKind();
   const wait = extra && extra.at ? +extra.at : quietFor(c, t) ? (rule === 'post' ? nextPost(t) : nextRelease(t)) : 0;
   const item = { id: newId(), kind: c.kind, to: s(c.to).slice(0, 300), from: s(c.from).slice(0, 40), body: c.kind === 'sms' ? s(c.body).slice(0, 1600) : undefined, media: c.kind === 'sms' && Array.isArray(c.media) && c.media.length ? c.media.slice(0, 3) : undefined,
     payload: c.kind === 'sms' ? undefined : c.payload, heldAt: iso(t), releaseAt: iso(Math.max(wait, Date.parse(s(meta.holdUntil)) || 0) || nextRelease(t)), status: 'held', tries: 0, meta: meta,   /* patch PHONETEXT: holdUntil (never before 7 AM Central) */
@@ -457,6 +457,12 @@ async function massSweep(){ const by = {}; (await list()).forEach(x => { if (x.s
 async function massApprove(id){ let n = 0; await cas(st => { n = 0; st.items.forEach(x => { if (x.mass !== id || x.status !== 'mass') return; x.status = 'held'; x.releaseAt = iso(now()); x.meta = Object.assign({}, x.meta, { massOk: true }); n++; }); return n > 0; }); await massNew(id); return n; }
 /* decided: a later flood of the same message is a new card */
 async function massNew(id){ try { await massCas(st => { const c = arr(st.c).find(x => x.id === id); if (c) { delete c.card; c.id = c.id.split('_')[0] + '_' + now().toString(36); } return true; }); } catch (e) {} }
+/* patch NEWONLY: January 4 — what was held before it never goes. A person's own scheduled text (rule 'post') and subs stay. → the list for the office */
+async function dropBefore(ms, why){
+  let l = []; const go = () => cas(st => { l = []; st.items.forEach(x => { if (!/^(held|mass)$/.test(x.status) || ruleIt(x) !== 'cust' || Date.parse(x.heldAt || 0) >= ms) return;
+    l.push({ at: x.heldAt, who: x.to, what: x.kind === 'sms' ? s(x.body) : s((x.payload || {}).subject) }); x.status = 'skipped'; x.error = why; x.doneAt = iso(now()); delete x.claim; }); return l.length > 0; });
+  const had = (await list()).some(x => /^(held|mass)$/.test(x.status) && ruleIt(x) === 'cust' && Date.parse(x.heldAt || 0) < ms); if (had) { await go(); try { await massSweep(); } catch (e) {} } return l;
+}
 async function massReject(id){ let n = 0; await cas(st => { n = 0; st.items.forEach(x => { if (x.mass !== id || x.status !== 'mass') return; x.status = 'skipped'; x.error = 'not approved'; x.doneAt = iso(now()); n++; }); return n > 0; }); await massNew(id); return n; }
 
 /* ── sending a held item (the release and "Send now") ── */
@@ -502,7 +508,7 @@ let afterSend = null;   /* hook (cust-release.js): a released text's Job Message
 
 /* patch INVITEAUTO: the new-job portal invite held overnight keeps its data-entry pass (meta.portalInvite) when it is released at 7 AM —
    without it the release ran with no pass and data-entry mode skipped it. Only that key; nothing else of the stored meta is carried. */
-function passMeta(m){ return m && typeof m === 'object' && (m.mainFive || m.massOk || m.click || m.person || m.manual || m.own) ? { own: m.own ? 1 : undefined, mainFive: m.mainFive, massOk: m.massOk, click: m.click || m.person || m.manual ? 1 : undefined } : undefined; }   /* PERSONWALL: click = a person pressed Send; it stays a person's message when it goes in the morning */   /* patch CUSTTEXT3: a main-5 send held overnight still passes data-entry mode at the 7 AM release */
+function passMeta(m){ return m && typeof m === 'object' && (m.mainFive || m.massOk || m.click || m.person || m.manual || m.own || m.self || m.made || m.welcomeAppr) ? { own: m.own ? 1 : undefined, self: m.self, made: m.made /* NEWONLY */, welcomeAppr: m.welcomeAppr, mainFive: m.mainFive, massOk: m.massOk, click: m.click || m.person || m.manual ? 1 : undefined } : undefined; }   /* PERSONWALL: click = a person pressed Send; it stays a person's message when it goes in the morning */   /* patch CUSTTEXT3: a main-5 send held overnight still passes data-entry mode at the 7 AM release */
 /* claim → send → mark. Only items this run claimed are sent; a claimed item is never sent by anyone else. */
 async function sendClaimed(claimed, how, together){   /* together: these go as ONE e-mail */
   const out = [];
@@ -615,7 +621,7 @@ async function sendNow(id){
 async function noteNotices(){ try { await cas(st => { if (st.notices) return false; st.notices = true; return true; }); } catch (e) {} }
 async function list(){ const cur = await store.read(); return load(cur.v).items; }
 
-module.exports = { holdStopped, massClass, mass, massApprove, massReject, massSweep, massBox, byPerson, personWrap, syncMassCard, MASS, MASS_KEY, POST_RUN, TZ, KEY, SAY, TEXT_SAY, POST_SAY, START_H, TEXT_START_H, END_H, POST_START_H, POST_END_H, GAP_MS, DAY_MAX, WEEK_MAX, ALLOW, parts, hour, quiet, textQuiet, postQuiet, quietFor, nextRelease, nextPost, slot, isAuto, windowStart, heldNow, atCentral, off, run, ctx, tag, allowed,
+module.exports = { dropBefore, holdStopped, massClass, mass, massApprove, massReject, massSweep, massBox, byPerson, personWrap, syncMassCard, MASS, MASS_KEY, POST_RUN, TZ, KEY, SAY, TEXT_SAY, POST_SAY, START_H, TEXT_START_H, END_H, POST_START_H, POST_END_H, GAP_MS, DAY_MAX, WEEK_MAX, ALLOW, parts, hour, quiet, textQuiet, postQuiet, quietFor, nextRelease, nextPost, slot, isAuto, windowStart, heldNow, atCentral, off, run, ctx, tag, allowed,
   classify, decide, guard, hold, heldResponse, heldOf, release, sendNow, noteNotices, list, staffMail,
   _t: { groupItem, innerOf, setNow: f => { nowFn = f; }, setStore: st => { store = st || dbStore; massStore = st ? module.exports._t.memStore() : null; massMem = { c: [] }; }, setMassStore: st => { massStore = st || null; massMem = { c: [] }; }, massMemReset: () => { massMem = { c: [] }; }, setMassCard: f => { massCard = f || null; }, setSender: f => { sender = f || sendItem; }, setAfterSend: f => { afterSend = f || null; }, setStale: f => { staleFn = f || null; }, memStore: function(){
     let row = null, n = 0;

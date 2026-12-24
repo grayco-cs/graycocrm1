@@ -101,11 +101,16 @@ async function who(addrs, o){
   } catch (e) { return 'unreadable'; }
 }
 /* a job's customer: may something automatic go by text / e-mail, or does it go on the portal page only? Unknown → portal */
-async function portalOnly(data, p){
-  if (hook && hook.off) return false; if (hook && hook.who) return (await hook.who([], { job: p })) !== 'new'; if (!p) return true; if (!started()) return true;
-  try { const f = firstOf(data && (data.customers || data.projects) ? data : await PW().lists(), PW().contactsOf(p), p); return !f.known || !(f.at >= NEW_DAY) || await inSnap(f); } catch (e) { return true; }
+async function portalOnly(data, p, o){   /* o.hello: the welcome / the portal invite, which go before the start already */
+  const hello = !!(o && o.hello) && !started(), from = hello ? WELCOME_FROM : NEW_DAY; if (hook && hook.off) return false; if (hook && hook.who) return (await hook.who([], { job: p })) !== 'new'; if (!p || (!started() && !hello)) return true;
+  try { const f = firstOf(data && (data.customers || data.projects) ? data : await PW().lists(), PW().contactsOf(p), p); return !f.known || !(f.at >= from) || (!hello && await inSnap(f)); } catch (e) { return true; }
 }
 
+/* the same question before something is written, for one person: '' = it may go · else why not ('wait: …' = ask again later) */
+async function mayAuto(addrs, o){
+  if (hook && hook.off) return ''; const on = started(), hello = !!(o && o.hello), a = (addrs || []).filter(Boolean); if (!a.length) return ''; if (!on && !hello) return SAY_WAIT;
+  const w = await each(a, { from: on ? NEW_DAY : WELCOME_FROM, fresh: true }); return w === 'new' ? '' : w === 'unreadable' ? 'wait: the customer list could not be read' : SAY;
+}
 /* ── the last question before a text / an e-mail leaves (pause.js) → null = go on, else { fake, why, wait } ── */
 async function gate(lk, o, info){
   if (hook && hook.off) return null; info = info || {}; const M = MG(), meta = info.meta || {}, k = M.whatIs(lk, o, info); if (k !== 'auto' && !(meta.made && k === 'typed')) return null;
@@ -164,8 +169,8 @@ async function sweep(){
     return hit.length ? { list: l, check: l2 => !l2.some(old) } : null; });
   if (!r || r.ok === false) return { ok: false, error: 'the approvals list could not be written' };
   hit.forEach(x => rows.push(line(x.madeAt || x.createdAt, x.jobName || x.to, x.subject || x.title)));
-  /* 2 the waiting texts and e-mails · 3 the welcome list · 4 the e-mails the CRM writes */
-  for (const part of [() => CQ.dropBefore(START, REASON), () => require('./welcome.js').dropBefore(START, REASON), () => require('./autoemail.js').dropBefore(START, REASON)]) { try { (await part()).forEach(x => rows.push(line(x.at, x.who, x.what))); } catch (e) { ok = false; try { console.log('[newonly] start sweep: ' + s(e && e.message).slice(0, 120)); } catch (e2) {} } }
+  /* 2 the waiting texts and e-mails · 3 the welcome list */
+  for (const part of [() => CQ.dropBefore(START, REASON), () => require('./welcome.js').dropBefore(START, REASON)]) { try { (await part()).forEach(x => rows.push(line(x.at, x.who, x.what))); } catch (e) { ok = false; try { console.log('[newonly] start sweep: ' + s(e && e.message).slice(0, 120)); } catch (e2) {} } }
   if (rows.length && !(await officeList(rows))) return { ok: false, error: 'the office list could not be saved' };
   try { if (hit.length) await C.apprCloseCopies(hit); } catch (e) {}
   if (ok) await D.cas(DONE, () => ({ done: true, at, n: rows.length })); return { ok, stopped: rows.length };
@@ -178,5 +183,5 @@ async function officeList(L){
   return !!(w && w.ok);
 }
 
-module.exports = { byCrm, custCard, cardToPortal, cardOld, sweep, plain, START, NEW_DAY, WELCOME_FROM, LABEL, REASON, SAY, SAY_WAIT, started, madeAt, firstOf, who, portalOnly, gate, stopped, remember,
+module.exports = { byCrm, custCard, cardToPortal, cardOld, sweep, plain, START, NEW_DAY, WELCOME_FROM, LABEL, REASON, SAY, SAY_WAIT, started, madeAt, firstOf, who, mayAuto, portalOnly, gate, stopped, remember,
   _t: { set: h => { hook = h || null; }, idTime, index, snap }, _reset: () => { IDX = new WeakMap(); SNAPC = null; } };

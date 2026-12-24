@@ -177,6 +177,8 @@ async function routeFor(data, p, kind, o){
   o = o || {};
   if (!p) return { route: 'asis', label: LABEL.asis, why: 'no job' };
   if (groupOf(kind) === 'lead') return channelsFor({}, kind);
+  /* patch NEWONLY: a customer from before January 4 (or anybody, before it) sees automatic things on the portal page only. hand = a person pressed Send */
+  if (!o.hand && await require('./newcust.js').portalOnly(data, p, { hello: kind === 'portal_invite' })) { const c1 = contactOf(data, p); return { route: 'portal', only: true, label: 'Portal', why: 'portal only: a customer from before January 4', email: okEmail(o.email) ? low(o.email) : c1.email, phone: ph10(o.phone) || c1.phone }; }
   try {
     const ct = contactOf(data, p), email = okEmail(o.email) ? low(o.email) : ct.email, phone = ph10(o.phone) || ct.phone;
     const reach = await _D.prefs(), keys = keysFor(data, p);

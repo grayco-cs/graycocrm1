@@ -92,6 +92,12 @@ async function textOne(o){
   const CR = require('./custreach.js'), CQ = require('./custquiet.js');
   /* patch CUSTMSG: this job's switch, else its PM's default, else the company switch */
   try { const d = await require('./custmsg.js').decide(o.kind, o.p, o.data); if (!d.on) return { skipped: 'off for this job (' + d.say + ')' }; } catch (e) { return { skipped: 'the message switches could not be read' }; }
+  if (await require('./newcust.js').portalOnly(o.data, o.p)) {   /* patch NEWONLY: a customer from before January 4 → on the portal page, no text */
+    if (o.kind === 'thank_you_queue') return { skipped: 'a customer from before January 4' };
+    if (!(await claim(o.key, { kind: o.kind, pid: s(o.p.id), portal: true }))) return { skipped: 'already sent' };
+    const w = await CR.postPortal(s(o.p.id), o.text.split('{link}').join('').replace(/\s*(Reply STOP[^.\n]*\.?)/gi, '').replace(/[ \t]+/g, ' ').trim(), o.kind, o.key);
+    if (!w || !w.ok) { await unclaim(o.key); return { skipped: 'not on the portal: ' + s(w && w.error) }; } return { portal: true };
+  }
   const phone = CR.contactOf(o.data, o.p).phone;
   if (!phone) return { skipped: 'no mobile number' };
   /* patch NOCOMMTEXT (owner 12/17): never a number that is a contact on a commercial bid / GC / commercial record */

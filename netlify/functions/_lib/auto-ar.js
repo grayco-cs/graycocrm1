@@ -9,7 +9,7 @@
    history, a QuickBooks copy, a draft / in-review invoice, a job whose customer e-mails are paused (Customer portal →
    More → Pause automatic e-mails), a history job, a job whose ⏰ Payment reminders switch is off (⚙ Automations), or
    while ⏸ Data-entry mode is on. One item per invoice per step (7 / 15 / 30); while one waits, the next is not added.
-   patch MONEYREVIEW (owner 12/14, Review 6 decision 5): OFF until data-entry mode ends Jan 1 2027 (the go-live turns ar_reminders on).
+   patch MONEYREVIEW (owner 12/14, Review 6 decision 5): OFF until data-entry mode ends January 4, 2027 (the go-live turns ar_reminders on).
    Then the office approves the FIRST reminder of each invoice (an ✅ Approvals card, as before); once a PERSON approved and sent it, the
    later steps of that same invoice go by themselves — the explicit per-kind allowlist entry payment_reminder in _lib/autoappr.js
    SERIES_AUTO / seriesMaySend (a 24 h auto-approval or an auto-approve rule never starts a series; a first card not approved → the

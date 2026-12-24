@@ -3524,7 +3524,7 @@ async function heldTodo(x, say){
   return kvListUpdate('gc_office_tasks', function(l){ return { list: l.filter(function(t){ return s(t && t.id) !== f.id; }).concat([f]), check: function(l2){ return l2.some(function(t){ return t && s(t.id) === f.id && t.updatedAt === at; }); } }; });
 }
 /* the invoice's card made new from the invoice as it is now (nobody changed its words) */
-async function freshInvoiceCard(item, d0){
+async function freshInvoiceCard(item, d0, hand){
   const d = d0 || await crmData(true), ij = invoiceAndJob(d, s((item.meta || {}).invoiceId)); if (!ij) return null;
   const fk = /^final_(invoice|reminder)$/.test(s(item.kind)) ? s(item.kind) : ''; let f = invCardParts(d, ij.p, ij.r), due = null;
   if (fk) {   /* the final invoice's own letter (runReminders), with today's amount */
@@ -3535,7 +3535,7 @@ async function freshInvoiceCard(item, d0){
   let o = { id: s(item.id), kind: fk || 'invoice', channel: 'email', to: s((((item.meta || {}).reach || {}).was || {}).to) || had.to || s(item.to), title: f.title, subject: f.subject, html: f.html, meta: Object.assign({}, item.meta, f.meta) };
   const mail = low(ij.p.clientEmail || ij.p.customerEmail || ij.p.email); if (mail && (!arr(item.edits).some(function(e){ return (e.fields || []).indexOf('to') >= 0; }) || (item.seen && item.seen.job && low(o.to) === s(item.seen.job.email)))) o.to = mail;
   delete o.meta.reach; delete o.meta.coWait;
-  let rr = null; try { rr = await CR().routeFor(d, ij.p, fk || 'invoice', { email: o.to, phone: '' }); } catch (e) { rr = null; }
+  let rr = null; try { rr = await CR().routeFor(d, ij.p, fk || 'invoice', { email: o.to, phone: '', hand: hand === true || !NCU().byCrm(item, item) }); } catch (e) { rr = null; }
   if (!rr || !/^(portal|text)$/.test(rr.route)) { try { o = AM().addressItem(d, ij.p, o, null); } catch (e) {} }
   o.text = htmlText(o.html);
   if (rr && rr.route !== 'none') { try { CR().shapeItem(o, rr, CR().words(fk || 'invoice', { job: s(ij.p.name), number: s(f.meta.invoiceNumber), amount: fk ? due : f.meta.balance }), textHtml); } catch (e) {} }
@@ -4083,6 +4083,7 @@ async function sendLink(pid, event, who){
   /* patch CUSTREACH: the invite goes only while the customer has never signed in, the way they want (a text invite if they prefer text) */
   let ir = null; try { ir = await CR().routeFor(data, p, 'portal_invite', { email: okEmail ? to : '' }); } catch (e) { ir = null; }
   if (ir && ir.route === 'none') return { ok: true, skipped: 'already signs in to the portal — no invite' };
+  if (ir && ir.only) return { ok: true, skipped: 'a customer from before January 4: the job shows on their portal page, no invite' };   /* patch NEWONLY */
   if (ir && ir.route === 'text' && !wa && !approvalNeeded('portal_link')) {
     const nowT = new Date(now).toISOString();
     const c0 = await fetch(sbUrl() + '/rest/v1/gc_portal?token=eq.' + encodeURIComponent(token) + '&sent_at=is.null', { method: 'PATCH', headers: H({ Prefer: 'return=representation' }), body: JSON.stringify({ sent_at: nowT, sent_via: 'text' }) });
