@@ -56,10 +56,11 @@ exports.handler = async function(event){
       const pid = s(qs.job); if (!/^[A-Za-z0-9_.:-]{1,80}$/.test(pid)) return J(400, { ok: false, error: 'Bad job id.' }, C);
       /* patch CLAIMMSGS: an insurance job: everything with the adjuster, the program and the customer in one list, for the people who may work on the
          claim (the rule of claims@). Everybody else: the job's history without the carrier's side. */
-      let cl = []; const all = await require('./_lib/kvpieces.js').list('gc_claims'); cl = all.filter(function(c){ return c && c.id && c.deleted !== true && s(c.projectId) === pid; }).sort(function(a, b){ return s(a.createdAt) < s(b.createdAt) ? 1 : -1; });
+      let cl = []; const all = await require('./_lib/kvpieces.js').list('gc_claims'); const old = all.filter(function(c){ return c && c.id && s(c.projectId) === pid; }); cl = old.filter(function(c){ return c.deleted !== true; }).sort(function(a, b){ return s(a.createdAt) < s(b.createdAt) ? 1 : -1; });
       if (cl.length && qs.all) { const r = await require('./_lib/claimmsgs.js').forStaff(who, cl[0].id, all); if (r) return J(200, Object.assign({ ok: true, job: pid }, r), C); }
       let items = await timeline(pid);
-      if (cl.length && (qs.all || !(await require('./_lib/claimmsgs.js').allowed(who, cl[0])))) items = require('./_lib/claimmsgs.js').noCarrier({ gc_integration_settings: T0(await core().kvRead(['gc_integration_settings'])) }, cl, pid, items);
+      const M = require('./_lib/claimmsgs.js');   /* an archived claim still keeps its carrier mail to the people who may read it */
+      if (old.length && !(await M.allowed(who, cl[0] || old[0]))) { const d = await core().kvRead(['gc_integration_settings', 'customers', 'subs', 'vendors']); d.gc_integration_settings = T0(d); d.projects = await require('./_lib/kvpieces.js').list('projects'); items = M.noCarrier(d, old, pid, items); }
       /* patch MSGONE: an APM / super reads the history from 💬 Messages: no amounts, no priced papers (by role) */
       const NM = require('./_lib/nomoney.js'), U = await core().kvRead(['users']);
       if (NM.noMoney(who, U)) items = NM.thread({ items: items }).items.map(function(x){ return Object.assign({}, x, { subject: NM.scrub(x.subject) }); });

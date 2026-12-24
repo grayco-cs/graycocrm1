@@ -163,7 +163,7 @@ var OBST = { approval: 'approval', sent: 'sent', failed: 'failed', 'needs-access
 function claimItems(o, have){
   var x = o.x, E = ext(x.key), OB = outNow(x), L = [];
   arr(E.list).forEach(function(c){ var id = s(c.id), b = OB[id]; if (!id || have[id]) return; have[id] = 1; have[key1(id)] = 1; delete OB[id]; var st = b && c.st !== 'sent' && c.st !== 'held' ? OBST[s(b.status)] || 'sending' : c.st; if (st === 'gone') return;
-    L.push({ id: id, at: s(c.at), way: s(c.way), dir: s(c.dir), p: s(c.p), ps: arr(c.ps), who: s(c.who), to: arr(c.to), subj: s(c.subject), text: s(c.text), files: arr(c.files), cst: st, err: s(b && b.lastError) || s(c.err), label: s(c.label), ask: c.ask, maybe: arr(c.maybe), shared: c.shared, notSent: c.held === true && c.way === 'email', held: c.held === true && c.way === 'text' ? 'Goes out in the morning' : '', done: c.done, c1: true }); });
+    L.push({ id: id, at: s(c.at), way: s(c.way), dir: s(c.dir), p: s(c.p), ps: arr(c.ps), who: s(c.who), to: arr(c.to), subj: s(c.subject), text: s(c.text), files: arr(c.files), cst: st, err: s(b && b.lastError) || s(c.err), label: s(c.label), ask: c.ask, maybe: arr(c.maybe), others: c.others === true, shared: c.shared, notSent: c.held === true && c.way === 'email', held: c.held === true && c.way === 'text' ? 'Goes out in the morning' : '', done: c.done, c1: true }); });
   Object.keys(OB).forEach(function(id){ var b = OB[id], n, m = low(b.to), st = OBST[s(b.status)] || 'sending', c = x.claim || {}; if (s(b.kind) !== 'note' || st === 'gone' || have[id] || (st === 'sent' && E.list && E.lat > (Date.parse(b.sentAt) || 0))) return; have[id] = 1; n = arr(c.notes).filter(function(z){ return z && z.id === b.refId; })[0]; var w = carriers(x).filter(function(z){ return low(z.mail) === m; })[0];
     L.push({ id: id, at: s(b.createdAt), way: 'email', dir: 'out', p: w ? w.p : 'adj', ps: [w ? w.p : 'adj'], who: s(b.by), to: m ? [m] : [], subj: '', text: s(n && n.text) || s(b.text), files: [], cst: st, err: s(b.lastError), c1: true }); });
   return L;
@@ -209,8 +209,8 @@ function fileHtml(f, n){ if (f.ref && (/\.(mp3|m4a|wav)$/i.test(s(f.name)) || /^
 var CUT = 600;
 /* patch CLAIMMSGS: "Which claim is this?" for a person */
 function askHtml(i, x){
-  if (i.shared) return '<div class="mo-which">This number is on ' + esc(i.shared) + ' open claims. The text has no claim number.</div>'; if (!i.ask || !i.maybe.length) return '';
-  return '<div class="mo-which"><b>Which claim is this?</b><div class="mo-r"><select data-mo-which="' + esc(i.id) + '" aria-label="Which claim is this?">' + i.maybe.map(function(m){ return '<option value="to:' + esc(m.pid) + '"' + (s(m.pid) === x.pid ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</select><button type="button" data-mo="which" data-id="' + esc(i.id) + '">This one</button></div></div>';
+  if (i.shared) return '<div class="mo-which">This number is on ' + esc(i.shared) + ' open claims. The text has no claim number.</div>'; if (!i.ask || !i.maybe.length) return ''; if (i.maybe.length < 2 && !i.others) return '';
+  return '<div class="mo-which"><b>Which claim is this?</b><div class="mo-r"><select data-mo-which="' + esc(i.id) + '" aria-label="Which claim is this?">' + i.maybe.map(function(m){ return '<option value="to:' + esc(m.pid) + '"' + (s(m.pid) === x.pid ? ' selected' : '') + '>' + esc(m.name) + '</option>'; }).join('') + '</select><button type="button" data-mo="which" data-id="' + esc(i.id) + '">This one</button></div>' + (i.others ? '<div>It can also belong to another PM\'s claim. Not yours? Ask the office to move it.</div>' : '') + '</div>';
 }
 function bubble(i, x, o){
   if (x.claim) { var full = o && o.open && o.open[i.id], tx = i.text.length > CUT + 80 && !full ? i.text.slice(0, CUT) + '…' : i.text, to = i.dir === 'out' && i.to && i.to.length ? ' → ' + i.to.join(', ') : i.dir === 'in' && i.to && i.to.length && i.way === 'email' ? ' → ' + i.to[0] : '';
@@ -285,7 +285,7 @@ function nHtml(id){ var w = CN.by[id]; return w ? '<span class="mo-cn" title="Wa
 function drawN(){ Array.prototype.forEach.call(D.querySelectorAll('[data-claim-msgs]'), function(b){ var h = nHtml(b.getAttribute('data-claim-msgs')), z = b.querySelector('.mo-cs'); if (z && z.innerHTML !== h) z.innerHTML = h; }); }
 function loadN(force){
   if (CN.busy || off() || noMoney() || !runsJobs() || !online() || !myEmail() || D.hidden || (!force && Date.now() - CN.at < 5 * 60e3)) return Promise.resolve(CN.by); CN.busy = true; CN.at = Date.now();
-  return W.fetch('/.netlify/functions/comms?claims=1', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(j){ CN.busy = false; if (j && j.ok) { CN.by = {}; arr(j.claims).forEach(function(c){ CN.by[s(c.claimId)] = c; }); drawN(); } return CN.by; }, function(e){ CN.busy = false; warn(e); return CN.by; });
+  return W.fetch('/.netlify/functions/comms?claims=1', { cache: 'no-store' }).then(function(r){ return r.json(); }).then(function(j){ CN.busy = false; if (j && j.ok) { CN.by = {}; arr(j.claims).forEach(function(c){ CN.by[s(c.claimId)] = c; }); drawN(); } else CN.at = Date.now() - 270e3; return CN.by; }, function(e){ CN.busy = false; CN.at = Date.now() - 270e3; warn(e); return CN.by; });   /* no answer: asked again with the next look, half a minute later at the earliest */
 }
 /* the button on a claim (card, claim page, phone and computer) */
 function claimBtn(c, cls){ if (off() || !c || noMoney() || !runsJobs()) return ''; css(); later(function(){ loadN(); }, 0); return '<button type="button" class="' + (cls || 'gcbb-btn sm') + ' mo-cb" data-a="msgs" data-v="' + esc(c.id) + '" data-claim-msgs="' + esc(c.id) + '">💬 Messages<span class="mo-cs">' + nHtml(c.id) + '</span></button>'; }

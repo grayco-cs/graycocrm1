@@ -35,7 +35,7 @@ function sides(d, c, p){
     cust: new Set(cust.mails.concat(mails(c.insuredEmail), mails(P.clientEmail))), sub: set([].concat.apply([], subs.map(x => [x.email, x.email2, x.contactEmail]))),
     phAdj: ph([a.phone, k.phone, i.phone, c.carrierPhone]), phCust: new Set(cust.phones.concat([d10(c.insuredPhone)]).filter(x => x.length === 10)), phSub: ph([].concat.apply([], subs.map(x => [x.phone, x.cell, x.mobile]))), names: {} };
   [[a, 'adjuster'], [k, 'desk adjuster'], [i, 'adjuster']].forEach(x => { if (s(x[0].email)) o.names[low(x[0].email)] = s(x[0].name); if (d10(x[0].phone)) o.names[d10(x[0].phone)] = s(x[0].name); });
-  o.adj.forEach(e => { o.tpa.delete(e); o.cust.delete(e); }); o.custName = s(c.insured) || s(P.client) || 'Customer'; return o;
+  o.adj.forEach(e => { o.tpa.delete(e); o.cust.delete(e); }); (Array.isArray(c.recipients) ? c.recipients : []).forEach(v => mails(v).forEach(e => { if (!OURS.test(e) && !o.cust.has(e) && !o.tpa.has(e)) o.adj.add(e); }));   /* picked by hand on the claim */ o.custName = s(c.insured) || s(P.client) || 'Customer'; return o;
 }
 /* carrier = it came through claims@: somebody we do not know there is on the carrier's side, never the customer's */
 function sideOf(S, e, carrier){
@@ -135,13 +135,23 @@ async function waiting(o){
 async function forStaff(who, c0, claims){
   const d = await base(claims), c = arr(d.gc_claims).find(x => s(x.id) === s(c0)) || null; if (!c || c.deleted === true) return null; if (!(await may(who, d, c))) return null;
   const z = await withJob(d, c); try { z.portalRows = s(c.projectId) ? await require('../portal-access.js')._core.portalOut([s(c.projectId)], new Date(Date.now() - DAYS * 864e5).toISOString()) : []; } catch (e) { z.portalRows = []; }
-  const L = list(z, c), u = open(z, c, L), others = {}; arr(d.gc_claims).forEach(x => { if (x.id && x.deleted !== true) others[s(x.projectId)] = [s(x.claimNumber), s(x.insured) || s((jobOf(d, x) || {}).name)].filter(Boolean).join(' · '); });
-  L.forEach(x => { if (x.maybe) x.maybe = x.maybe.map(id => ({ pid: s(id), name: others[s(id)] || 'Another claim' })); });
+  const L = list(z, c), u = open(z, c, L), others = {}, P = L.some(x => x.maybe) ? await people() : null;
+  for (const x of P ? arr(d.gc_claims) : []) if (x.id && x.deleted !== true && L.some(y => y.maybe && y.maybe.indexOf(s(x.projectId)) >= 0) && await mayP(who, d, x, P)) others[s(x.projectId)] = [s(x.claimNumber), s(x.insured) || s((jobOf(d, x) || {}).name)].filter(Boolean).join(' · ') || 'Claim';
+  L.forEach(x => { if (x.maybe) { const n = x.maybe.length; x.maybe = x.maybe.map(id => ({ pid: s(id), name: others[s(id)] })).filter(m => m.name); if (x.maybe.length < n) x.others = true; } });   /* another PM's claim: said, never named */
   return { claimId: s(c.id), items: L, waiting: u };
 }
-/* what somebody without the claim may still see of the job's history: never the carrier's or the program's side */
+/* what somebody without the claim may still see of the job's history: only what is with the customer, a sub or among ourselves. An address or a number
+   nobody knows may be the carrier's: it goes. A mail of ours to ourselves goes when its words hold a claim number of the job or somebody else's address.
+   An archived claim still counts. d needs projects, customers, subs, vendors */
 function noCarrier(d, claims, pid, items){
-  const cs = arr(claims).filter(c => c.deleted !== true && s(c.projectId) === s(pid)); if (!cs.length) return items;
-  return items.filter(x => !cs.some(c => { const S = sides(d, c, null), l = [low(x.from && x.from.email)].concat(Array.isArray(x.to) ? x.to : [], Array.isArray(x.cc) ? x.cc : []).map(v => low(v && typeof v === 'object' ? v.email : v)); return l.some(e => /@/.test(e) ? /^(adj|tpa)$/.test(sideOf(S, e, false)) : d10(e).length === 10 && S.phAdj.has(d10(e))); }));
+  const cs = arr(claims).filter(c => s(c.projectId) === s(pid)); if (!cs.length) return items;
+  const S = cs.map(c => sides(d, c, jobOf(d, c))), OK = /^(team|cust|sub)$/, fine = e => S.every(z => OK.test(sideOf(z, e, false))), num = ph => S.every(z => !z.phAdj.has(ph) && (z.phCust.has(ph) || z.phSub.has(ph)));
+  const vals = v => [].concat.apply([], (Array.isArray(v) ? v : v ? [v] : []).map(x => { const t = s(x && typeof x === 'object' ? x.email : x), m = mails(t); return m.length ? m : t ? [t] : []; }));
+  return items.filter(x => {
+    const k = s(x.kind) || 'email'; if (k !== 'email' && k !== 'text') return true; const from = vals(x.from && x.from.email), to = vals(x.to).concat(vals(x.cc));
+    if (k === 'text') { const ph = (s(x.dir) === 'out' ? to : from).map(d10).filter(z => z.length === 10); return ph.length > 0 && ph.every(num); }
+    const l = from.concat(to), out = l.filter(e => !OURS.test(e)); if (out.length) return out.every(e => /@/.test(e) && fine(e));
+    const w = s(x.subject) + '\n' + s(x.text); return !cs.some(c => numIn(c.claimNumber, w)) && mails(w).every(e => fine(e.replace(/[.)\]]+$/, '').replace(/^(mailto:|[(\[])/, '')));
+  });
 }
 module.exports = { list, open, waiting, forStaff, may, allowed, noCarrier, numIn, sides, sideOf, base, isOpen, DAYS };
