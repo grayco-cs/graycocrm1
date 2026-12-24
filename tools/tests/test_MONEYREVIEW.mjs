@@ -130,9 +130,9 @@ fake('_lib/pause.js', { isPaused: async () => true, install: () => {} });
 fake('_lib/auto-common.js', Object.assign({}, require.cache[require.resolve(path.join(FN, '_lib/auto-common.js'))].exports, { paused: async () => true }));
 delete require.cache[require.resolve(path.join(FN, '_lib/auto-ar.js'))];
 const r4 = await require(path.join(FN, '_lib/auto-ar.js')).run({ now: Date.parse('2026-12-25T15:00:00Z') });
-ok(r4.dataEntryMode === true && SENT.length === 1, 'B3e data-entry mode (until Jan 1) → nothing queued, nothing sent');
+ok(r4.dataEntryMode === true && SENT.length === 1, 'B3e data-entry mode (until January 4) → nothing queued, nothing sent');
 const AUT = fs.readFileSync(path.join(FN, '_lib/automations.js'), 'utf8');
-ok(/\['ar_reminders', 'cust', 'C', 0, 0,/.test(AUT) && /OFF until data-entry mode ends Jan 1/.test(AUT) && IDX.includes("OFF until data-entry mode ends Jan 1 (the go-live turns it on). Then the office approves the FIRST reminder"), 'B3f the switch stays OFF by default; its words (server + page copy) say first one approved, later by themselves');
+ok(/\['ar_reminders', 'cust', 'C', 0, 0,/.test(AUT) && /OFF until data-entry mode ends January 4/.test(AUT) && IDX.includes("OFF until data-entry mode ends January 4 (the go-live turns it on). Then the office approves the FIRST reminder"), 'B3f the switch stays OFF by default; its words (server + page copy) say first one approved, later by themselves');
 ok(fs.readFileSync(path.join(FN, 'portal.js'), 'utf8').includes("if (s(r.source) === 'pay-app' && s(r.payAppId)) return false;"), 'B3g the pay app\'s invoice gets no second "invoice to customer" e-mail (invMailWanted)');
 
 /* ══ C. the index.html patch + pages ══ */

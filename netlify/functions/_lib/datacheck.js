@@ -117,7 +117,7 @@ async function run(core, t){
   const rep = analyze(data, t);
   /* patch DATAFULL: the per-job data checklist (_lib/jobdata.js) — kept for the morning alert and the CRM's board */
   let full = null;
-  try { data.docs = await docRows(); full = JD.checkAll(data, { now: t }); await saveReport(core, full, null); } catch (e) { full = { error: String(e && e.message || e) }; }
+  try { data.docs = await docRows(); full = JD.checkAll(data, { now: t }); full.oldEst = await oldEst(core, data); await saveReport(core, full, null); } catch (e) { full = { error: String(e && e.message || e) }; }
   let wrote = false;
   const r = await core.kvListUpdate('gc_office_tasks', function(l){
     const i = l.findIndex(function(x){ return x && s(x.id) === ID; });
@@ -128,7 +128,7 @@ async function run(core, t){
     return { list: l, check: function(l2){ return l2.some(function(x){ return x && s(x.id) === ID && x.updatedAt === next.updatedAt; }); } };
   });
   return { ok: !!(r && r.ok), count: rep.count, wrote, kinds: rep.problems.reduce(function(a, p){ a[p.kind] = (a[p.kind] || 0) + 1; return a; }, {}),
-    jobs: full && !full.error ? { checked: full.checked, complete: full.complete, needInfo: full.needInfo } : full };
+    jobs: full && !full.error ? { oldEst: full.oldEst, checked: full.checked, complete: full.complete, needInfo: full.needInfo } : full };
 }
 
 /* ── patch DATAFULL: the job data checklist, the report and the 7 AM alert ─────────────────────────────────────────
@@ -157,9 +157,20 @@ async function docRows(){
     return (Array.isArray(rows) ? rows : []).map(function(x){ return { id: s(x.id) || s(x.key).replace(/^doc:/, ''), pid: s(x.pid), projectId: s(x.projectId), cat: s(x.cat), name: s(x.name), type: s(x.type), ref: s(x.ref), deleted: x.deleted === 'true' }; });
   } catch (e) { return []; }
 }
+/* patch WALLSTOP2: how many open estimates still hold lines from a plan read before a person had to confirm the walls (autotakeoff-core.js
+   estOld). Only the number, for one line on the Missing job data board; no To-Do, no message. The plans are read only when a line asks for it. */
+async function oldEst(core, data){
+  try {
+    const AT = require('../../../autotakeoff-core.js'), E = arr(data.estimates), any = {};
+    E.forEach(function(e){ arr(e.lines).forEach(function(l){ const k = s(l.pb && l.pb.planId || l.calc && l.calc.planId); if (k) any[k] = 1; }); });
+    if (!Object.keys(any).length) return 0;
+    const all = AT.oldEstimates(E, Object.keys(any).map(function(id){ return { id: id, data: { levels: [{ planSrc: 1, walls: [1] }] } }; })); if (!all) return 0;
+    return AT.oldEstimates(E, arr((await core.kvRead(['gc_pb_plans'])).gc_pb_plans));
+  } catch (e) { return null; }
+}
 /* what is kept: no values, only which items are missing */
 function compact(full){
-  return { version: full.version, at: full.at, checked: full.checked, complete: full.complete, needInfo: full.needInfo, byStage: full.byStage, top: full.top,
+  return { oldEst: full.oldEst, version: full.version, at: full.at, checked: full.checked, complete: full.complete, needInfo: full.needInfo, byStage: full.byStage, top: full.top,
     jobs: full.jobs.slice(0, 400).map(function(j){ return { pid: j.pid, name: j.name, po: j.po, pm: j.pm, stage: j.stage, score: j.score, need: j.need.map(function(m){ return m.key; }) }; }),
     leads: full.leads.slice(0, 200).map(function(l){ return { id: l.id, name: l.name, score: l.score, need: l.need.map(function(m){ return m.key; }) }; }) };
 }
@@ -167,7 +178,7 @@ async function saveReport(core, full, alert){
   const rep = Object.assign({ id: 'latest' }, compact(full));
   return core.kvListUpdate(REPORT, function(l){
     const prev = l.find(function(x){ return x && x.id === 'latest'; }) || {};
-    rep.alert = alert || prev.alert || null;
+    rep.alert = alert || prev.alert || null; if (rep.oldEst == null) rep.oldEst = prev.oldEst == null ? null : prev.oldEst;   /* patch WALLSTOP2: the morning run does not count again */
     return { list: [rep], check: function(l2){ return l2.some(function(x){ return x && x.at === rep.at && (!alert || (x.alert && x.alert.at === alert.at)); }); } };
   });
 }

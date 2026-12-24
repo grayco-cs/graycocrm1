@@ -25,7 +25,6 @@ function cors(event){
   const h = (event && event.headers) || {}, k = Object.keys(h).find(function(x){ return x.toLowerCase() === 'origin'; }), origin = s(k ? h[k] : '').replace(/\/$/, '');
   return { 'Access-Control-Allow-Origin': allowed.indexOf(origin) > -1 ? origin : allowed[0], Vary: 'Origin', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
 }
-function T0(r){ let v = r && r.gc_integration_settings; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v || {}; }
 function text(html){ return s(String(html || '').replace(/<style[\s\S]*?<\/style>/gi, ' ').replace(/<br\s*\/?>|<\/(p|div|li|tr|h\d)>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n')).slice(0, 8000); }
 
 async function timeline(pid, d0){   /* patch CLAIMMSGS: d0 = these lists when the caller has them already */
@@ -55,12 +54,10 @@ exports.handler = async function(event){
     if (event.httpMethod === 'GET' && qs.job) {
       const pid = s(qs.job); if (!/^[A-Za-z0-9_.:-]{1,80}$/.test(pid)) return J(400, { ok: false, error: 'Bad job id.' }, C);
       /* patch CLAIMMSGS: an insurance job: everything with the adjuster, the program and the customer in one list, for the people who may work on the
-         claim (the rule of claims@). Everybody else: the job's history without the carrier's side. */
-      let cl = []; const all = await require('./_lib/kvpieces.js').list('gc_claims'); const old = all.filter(function(c){ return c && c.id && s(c.projectId) === pid; }); cl = old.filter(function(c){ return c.deleted !== true; }).sort(function(a, b){ return s(a.createdAt) < s(b.createdAt) ? 1 : -1; });
-      if (cl.length && qs.all) { const r = await require('./_lib/claimmsgs.js').forStaff(who, cl[0].id, all); if (r) return J(200, Object.assign({ ok: true, job: pid }, r), C); }
-      let items = await timeline(pid);
-      const M = require('./_lib/claimmsgs.js');   /* an archived claim still keeps its carrier mail to the people who may read it */
-      if (old.length && !(await M.allowed(who, cl[0] || old[0]))) { const d = await core().kvRead(['gc_integration_settings', 'customers', 'subs', 'vendors']); d.gc_integration_settings = T0(d); d.projects = await require('./_lib/kvpieces.js').list('projects'); items = M.noCarrier(d, old, pid, items); }
+         claim (the rule of claims@). Everybody else: the job's history without the carrier's side (patch CARRIERMAIL). */
+      if (qs.all) { const all = await require('./_lib/kvpieces.js').list('gc_claims'), c = all.filter(function(x){ return x && x.id && x.deleted !== true && s(x.projectId) === pid; }).sort(function(a, b){ return s(a.createdAt) < s(b.createdAt) ? 1 : -1; })[0];
+        if (c) { const r = await require('./_lib/claimmsgs.js').forStaff(who, c.id, all); if (r) return J(200, Object.assign({ ok: true, job: pid }, r), C); } }
+      let items = await require('./_lib/carriermail.js').forPerson(who, pid, await timeline(pid), core().kvRead);
       /* patch MSGONE: an APM / super reads the history from 💬 Messages: no amounts, no priced papers (by role) */
       const NM = require('./_lib/nomoney.js'), U = await core().kvRead(['users']);
       if (NM.noMoney(who, U)) items = NM.thread({ items: items }).items.map(function(x){ return Object.assign({}, x, { subject: NM.scrub(x.subject) }); });

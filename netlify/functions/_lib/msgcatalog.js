@@ -6,7 +6,7 @@
    Each row: id, aud (employee | sub | supplier | customer), group, label, ch (channel today), trigger, often, approves,
    today (current default in words), modes (what ⚙ Admin → 📱 Texts & e-mails offers), def (the default mode now),
    bucket: 'required' (locked — reason in why) | 'useful' (keep, cooled down — rec says how) | 'not' (default Off),
-   rec (the recommendation), paused (a customer send held by data-entry mode until 2027-01-01), auto (its ⚡ Automations key),
+   rec (the recommendation), paused (a customer send held by data-entry mode until 2027-01-04), auto (its ⚡ Automations key),
    person: true = a person sends it (staff pressed the button / wrote it) — never counted in the sub cap.
    wired: 'yes' = the mode / caps are enforced in the send path here; 'listed' = inventory only (its own switch decides today).
    Modes: text | email | bell (in-CRM / portal only) | off | auto (as today: by the customer's / sub's own setting and the rules).
@@ -74,8 +74,8 @@ const SUB = [
 ];
 
 /* ── customers (enforced in _lib/custreach.js routeFor / deliver for the kinds it routes) ──
-   Every customer send is held by data-entry mode until 2027-01-01 (pause.js ENDS_AT) except a reply the customer asked for, an
-   emergency reply and the first-appointment welcome. On 2027-01-01 a kind starts sending only if its ⚡ Automations switch is ON. */
+   Every customer send is held by data-entry mode until 2027-01-04 (pause.js ENDS_AT) except a reply the customer asked for, an
+   emergency reply and the first-appointment welcome. On 2027-01-04 a kind starts sending only if its ⚡ Automations switch is ON. */
 const CUST = [
   R({ id: 'c_signin', aud: 'customer', group: 'Required', label: 'Portal sign-in code / password reset', ch: 'Text / e-mail', trigger: 'The customer asks', often: 'On request', today: 'Always (passes data-entry mode)', bucket: 'required', why: 'Security — the person asked for it.', rec: 'Required — locked.' }),
   R({ id: 'c_esign', aud: 'customer', group: 'Required', label: 'E-signed contract copy', ch: 'E-mail', trigger: 'The customer signs', often: 'Once per paper', today: 'Always', bucket: 'required', why: 'Legal — e-sign law (ESIGN / UETA) says the signer gets a copy.', rec: 'Required — locked.' }),
@@ -86,7 +86,7 @@ const CUST = [
   R({ id: 'c_stop', aud: 'customer', group: 'Required', label: 'STOP / HELP answers', ch: 'Text', trigger: 'They text STOP / HELP', often: 'On request', today: 'Always', bucket: 'required', why: 'Carrier / TCPA rules — an opt-out must be confirmed.', rec: 'Required — locked.' }),
   R({ id: 'c_past_due_final', aud: 'customer', group: 'Money', label: 'Past-due FINAL notice (day 30, commercial day 90)', ch: 'Text / e-mail (their setting)', trigger: 'Last past-due step', often: 'Once', approves: 'Office (✅ Approvals)', today: 'By their setting', paused: true, auto: 'ar_reminders', bucket: 'required', why: 'Money / legal — the last notice before collections or a lien.', rec: 'Required — locked (once, approved).', wired: 'yes', modes: C, ck: ['past_due_final'] }),
   R({ id: 'c_missed_call', aud: 'customer', group: 'Leads', label: 'Missed-call text-back', ch: 'Text', trigger: 'A missed call', often: 'Once per call', today: 'On (held by data-entry mode except emergencies)', paused: true, auto: 'missed_call_textback', bucket: 'useful', rec: 'Keep — once per caller per day.' }),
-  R({ id: 'c_lead_texts', aud: 'customer', group: 'Leads', label: 'Lead texts: thanks / what you need, then "a PM will reach out"', ch: 'Text', trigger: 'New lead / marked GOOD', often: 'Twice per lead', today: 'On after 1/1/2027', paused: true, auto: 'lead_qualify_text', bucket: 'useful', rec: 'Keep — once each.' }),
+  R({ id: 'c_lead_texts', aud: 'customer', group: 'Leads', label: 'Lead texts: thanks / what you need, then "a PM will reach out"', ch: 'Text', trigger: 'New lead / marked GOOD', often: 'Twice per lead', today: 'On after 1/4/2027', paused: true, auto: 'lead_qualify_text', bucket: 'useful', rec: 'Keep — once each.' }),
   R({ id: 'c_welcome', aud: 'customer', group: 'Leads', label: '👋 Welcome text + e-mail (new customer)', ch: 'Text + e-mail', trigger: 'First appointment / job', often: 'Once', today: 'On (allowed in data-entry mode)', auto: 'customer_welcome', bucket: 'useful', rec: 'Keep — once. E-mail only when no cell.' }),
   R({ id: 'c_appt', aud: 'customer', group: 'Leads', label: 'Appointment confirmation + 4 PM day-before reminder', ch: 'Text', trigger: 'Schedule change / day before', often: 'Per appointment', today: 'Off', paused: true, auto: 'appt_confirmations', bucket: 'useful', rec: 'Keep — one confirmation + one reminder.' }),
   R({ id: 'c_text_auto', aud: 'customer', group: 'Leads', label: 'Text auto-answers (rules / hours)', ch: 'Text', trigger: 'A customer texts', often: 'Per text', today: 'Off', paused: true, auto: 'text_auto_answers', bucket: 'not', rec: 'Not needed — a person answers. Off (STOP / HELP still answer).' }),

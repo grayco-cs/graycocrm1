@@ -21,7 +21,8 @@ const FN = W.FNDIR, S = W.S;
 const SMS = [];
 const wf = globalThis.fetch;
 globalThis.fetch = async (url, o) => { const u = new URL(String(url)); if (u.hostname === 'api.twilio.com') { SMS.push(Object.fromEntries(new URLSearchParams(String((o || {}).body || '')))); return { ok: true, status: 201, json: async () => ({ sid: 'SM' + SMS.length }), text: async () => '{}', headers: { get: () => 'application/json' } }; } return wf(url, o); };
-const P = require(path.join(FN, '_lib/pause.js')); P.install();
+const P = require(path.join(FN, '_lib/pause.js')); P.install(); if (P._hold) P._hold.until = 0;   /* HOLDREMIND has its own test; this one checks the texts themselves */
+
 const SA = require(path.join(FN, '_lib/smsalert.js')), CQ = require(path.join(FN, '_lib/custquiet.js')), AUTO = require(path.join(FN, '_lib/automations.js'));
 const clock = () => Date.now();
 try { SA._D.now = clock; } catch (e) {} try { CQ._t.setNow(clock); } catch (e) {} try { P._clock.now = clock; } catch (e) {}
