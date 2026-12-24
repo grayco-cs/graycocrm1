@@ -17,7 +17,7 @@ E = [
  ("auto: o.auto === true, pdf: { ref: file.ref, sha256: file.sha256, name: file.name } }).then(",
   "auto: o.auto === true, paper: p ? paperFor(estById(estId) || e, p, file.ref, 'crm-text', csig) : null, pdf: { ref: file.ref, sha256: file.sha256, name: file.name } }).then("),
  ("    setEst(e.id, function(x){ var l = arr(x.sentPdfs).filter(function(y){ return !(s(y.id) === row.id ||",
-  "    var share = row.status === 'sent' && /^crm-(email|text)$/.test(row.via);   /* patch ESTSENTSHARE */\n    if (v.paper && s(v.paper.contentSig)) row.contentSig = s(v.paper.contentSig);\n    setEst(e.id, function(x){ var l = arr(x.sentPdfs).filter(function(y){ return !(s(y.id) === row.id ||"),
+  "    var share = v.cust === true && !(have && e.portalShare === false) && row.status === 'sent' && /^crm-(email|text)$/.test(row.via);   /* patch ESTSENTSHARE */\n    if (v.paper && s(v.paper.contentSig)) row.contentSig = s(v.paper.contentSig);\n    setEst(e.id, function(x){ var l = arr(x.sentPdfs).filter(function(y){ return !(s(y.id) === row.id ||"),
  ("      return { sentPdfs: l, sentPdf: summary(cur), status: /^(won|signed|accepted|approved|lost|declined)/i.test(s(x.status)) ? x.status : 'Sent', sentDate: s(cur.sentAt || cur.heldAt).slice(0, 10) || x.sentDate }; });",
   "      return Object.assign({ sentPdfs: l, sentPdf: summary(cur), status: /^(won|signed|accepted|approved|lost|declined)/i.test(s(x.status)) ? x.status : 'Sent', sentDate: s(cur.sentAt || cur.heldAt).slice(0, 10) || x.sentDate }, share ? { portalShare: true, sentTo: row.sentTo || x.sentTo, sentMethod: row.via } : {}); });"),
  ("    if (p) fileDoc(e, p, row, v.via === 'portal');", "    if (p) fileDoc(e, p, row, v.via === 'portal' || share);"),

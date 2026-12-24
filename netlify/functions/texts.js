@@ -262,7 +262,7 @@ async function estSend(who, b, deps){
   const held = !!r.body.held, at = nowIso();
   let rec = null;
   try { rec = await EP.record(cr, { estId: estId, pid: pid, leadId: s(b.leadId).slice(0, 80), name: name, ref: s(pdf.ref), sha256: got.sha256, size: got.size, status: held ? 'held' : 'sent', sentAt: held ? '' : at, heldAt: held ? at : '', releaseAt: held ? s(r.body.releaseAt) : '',
-    sentTo: S.tidy(to), sentBy: s(who.name || who.email), sentByEmail: low(who.email), via: 'crm-text', paper: EP.paperOf(b) });
+    sentTo: S.tidy(to), sentBy: s(who.name || who.email), sentByEmail: low(who.email), via: 'crm-text', paper: EP.paperOf(b), cust: await EP.toCust(cr, { estId: estId, pid: pid, sentTo: to }) });
     if (!held) await EP.toPortal(cr, rec, { name: s(who.name || who.email), email: low(who.email) });   /* patch ESTSENTSHARE */ } catch (x) { rec = null; }
   try { await JS.log(cr, { id: 'sh_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), at: at, via: 'text', kind: 'estimate', pid: pid, by: s(who.name || who.email), byEmail: low(who.email), to: S.tidy(to), audience: 'customer', docs: [{ k: 'est', id: estId, name: name }], smsId: s(r.body.id), auto: auto, mms: mms, linkId: lk.id }); } catch (x) {}
   return { code: 200, body: Object.assign({}, r.body, { ok: true, estSend: true, mms: mms, portal: !!portal, pdfLinkExpiresAt: lk.expiresAt, sent: rec, version: rec ? rec.version : null }) };

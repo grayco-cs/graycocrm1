@@ -234748,7 +234748,7 @@ function fold(){
     if (have && (have.status === v.status || v.status !== 'sent')) return;
     var row = { id: s(v.id), ref: s(v.ref), sha256: s(v.sha256), size: v.size || 0, version: +v.version || 0, status: s(v.status), sentAt: s(v.sentAt), heldAt: s(v.heldAt), releaseAt: s(v.releaseAt),
       sentTo: s(v.sentTo), sentBy: s(v.sentBy), via: s(v.via), name: s(v.name), portalAt: s(v.portalAt) };
-    var share = row.status === 'sent' && /^crm-(email|text)$/.test(row.via);   /* patch ESTSENTSHARE */
+    var share = v.cust === true && !(have && e.portalShare === false) && row.status === 'sent' && /^crm-(email|text)$/.test(row.via);   /* patch ESTSENTSHARE */
     if (v.paper && s(v.paper.contentSig)) row.contentSig = s(v.paper.contentSig);
     setEst(e.id, function(x){ var l = arr(x.sentPdfs).filter(function(y){ return !(s(y.id) === row.id || (y.sha256 && y.sha256 === row.sha256)); }).concat([Object.assign({}, have || {}, row)]);
       l.sort(function(a, b){ return (+a.version || 0) - (+b.version || 0); }); var cur = l[l.length - 1];

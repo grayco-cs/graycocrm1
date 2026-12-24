@@ -58,7 +58,7 @@ async function record(core, e){
       if (e.status === 'sent' && same.status !== 'sent') { up.status = 'sent'; up.sentAt = e.sentAt || now; }
       if (!s(up.sentTo) && s(e.sentTo)) up.sentTo = e.sentTo;
       if (e.portalAt && !up.portalAt) up.portalAt = e.portalAt;
-      if (e.paper) { up.paper = e.paper; up.via = e.via; }   /* patch ESTSENTSHARE */
+      if (e.paper) { up.paper = e.paper; up.via = e.via; up.cust = e.cust === true || same.cust === true; }   /* patch ESTSENTSHARE */
       out = up;
       return { list: l.map(function(x){ return x === same ? up : x; }), check: function(l2){ return l2.some(function(y){ return y && y.id === up.id && y.updatedAt === now; }); }, result: up };
     }
@@ -88,8 +88,17 @@ const LATE = 'gc_est_late', LATE_MS = 14 * 86400000;
 function ms(v){ const t = Date.parse(s(v)); return isFinite(t) ? t : 0; }
 function paperOf(b){ const x = b && b.paper && typeof b.paper === 'object' ? b.paper : null; if (!x || !s(x.title)) return undefined;
   const a = Number(x.amount); return { title: s(x.title).slice(0, 120), amount: x.amount == null || !(a > 0) ? null : a, contentSig: /^c[a-z0-9]+\.\d+$/.test(s(x.contentSig)) ? s(x.contentSig) : '' }; }
+/* did it go to the customer? Not to one of us only (a look at it, a test), and not under another job than the estimate's own */
+async function toCust(core, o){
+  try {
+    const d = await core.crmData(true), U = arr(d.users), dig = function(v){ return s(v).replace(/\D/g, '').slice(-10); }, e = arr(d.estimates).find(function(x){ return s(x.id) === s(o.estId); });
+    if (e && (e.deleted === true || (s(e.pid) && s(e.pid) !== s(o.pid)))) return false;
+    return s(o.sentTo).split(/[,;]+/).some(function(x){ const m = s(x).toLowerCase(), ph = m.indexOf('@') < 0 ? dig(m) : '';
+      return ph ? ph.length === 10 && !U.some(function(u){ return [u.phone, u.cell, u.mobile, u.cellPhone].some(function(y){ return dig(y) === ph; }); }) : m.indexOf('@') > 0 && !/@grayco-cs\.com$/.test(m) && !U.some(function(u){ return s(u.email).toLowerCase() === m; }); });
+  } catch (x) { return false; }
+}
 async function toPortal(core, rec, who){
-  if (!rec || rec.status !== 'sent' || !rec.paper || !/^crm-(email|text)$/.test(s(rec.via)) || !s(rec.pid) || !isPdfRef(rec.ref)) return false;
+  if (!rec || rec.cust !== true || rec.status !== 'sent' || !rec.paper || !/^crm-(email|text)$/.test(s(rec.via)) || !s(rec.pid) || !isPdfRef(rec.ref)) return false;
   const at = nowIso(), row = { id: s(rec.id), ref: s(rec.ref), sha256: s(rec.sha256), size: rec.size || 0, version: +rec.version || 1, status: 'sent', sentAt: s(rec.sentAt) || at, sentTo: s(rec.sentTo), sentBy: s(rec.sentBy), via: s(rec.via), method: s(rec.via), name: s(rec.name), contentSig: s(rec.paper.contentSig) };
   try {
     await core.kvListUpdate(LATE, function(l){ const n = l.filter(function(x){ return x && s(x.id) !== s(rec.estId) && Date.now() - ms(x.at) < LATE_MS; }).concat([{ id: s(rec.estId), pid: s(rec.pid), at: at, row: row }]); return { list: n, check: function(l2){ return l2.some(function(x){ return x && s(x.id) === s(rec.estId) && x.at === at; }); } }; });
@@ -171,4 +180,4 @@ async function noteAttached(core, refs, o){
   return n;
 }
 
-module.exports = { KEY, BLOCK, REF_RE, isPdfRef, readPdf, record, markSent, list, LATE, paperOf, toPortal, late, estimateOf, aroundSend, noteAttached, sha256, newId };
+module.exports = { KEY, BLOCK, REF_RE, isPdfRef, readPdf, record, markSent, list, LATE, paperOf, toCust, toPortal, late, estimateOf, aroundSend, noteAttached, sha256, newId };
