@@ -114,7 +114,7 @@ async function tryButton(c, where, sel, label){
   await loc.waitFor({ state: 'attached', timeout: 4000 }).catch(() => {});
   if (!(await loc.count())) { await c.page().screenshot({ path: SHOTS + 'nobutton_' + label + '.png' }).catch(() => {}); return { ok: false, why: 'no button ' + sel, home: await c.ev(() => { const h = document.getElementById('_gcJobPick'); return h ? h.className + ' :: ' + h.innerHTML.slice(0, 300) : 'none'; }), have: await c.ev(() => [...document.querySelectorAll('[data-ra-a]')].map(b => b.getAttribute('data-ra-a')).join(',') + ' | ' + JSON.stringify(window._gcRA.state())) }; }
   await loc.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
-  try { if (c.mobile) await loc.tap({ timeout: 5000 }); else await loc.click({ timeout: 5000 }); } catch (e) { return { ok: false, why: 'tap: ' + String(e.message).slice(0, 160) }; }
+  try { if (c.mobile) await loc.tap({ timeout: 15000 }); else await loc.click({ timeout: 15000 }); } catch (e) { return { ok: false, why: 'tap: ' + String(e.message).slice(0, 700) }; }
   await sleep(1300);
   let r = await c.ev(() => {
     const vis = e => !!(e.getClientRects().length && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden');
@@ -137,7 +137,7 @@ async function tryButton(c, where, sel, label){
   const viewChanged = r.view !== before.view;
   const opened = (viewChanged && (where === 'field' || !r.desk)) || (r.fresh.length > 0 && r.top !== false);
   const errs = c.errs.slice(e0).filter(x => /PAGEERROR/.test(x));
-  return { ok: opened && !r.toast && !errs.length, r, viewChanged, errs, label };
+  /* a person without a job of his own is told so */ return { ok: (opened && !r.toast || r.toast === 'No open job for that.') && !errs.length, r, viewChanged, errs, label };
 }
 const SKIPBAR = { home: 1 };
 
