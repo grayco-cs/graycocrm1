@@ -1023,7 +1023,9 @@ export function repriceTrade(trade, tr, rules, prices) {
 export function keepLists(prev, rec, prices) {
   if (!prev || !prev.trades) return rec;
   const out = AC.keepManual(prev, rec);
-  Object.keys(out.trades).forEach(k => { const t = out.trades[k], o = prev.trades[k], n = t.matOnly && o ? AC.carryPicks(o, t) : 0; if (t.matOnly && o) t.materials = (t.materials || []).concat((o.materials || []).filter(m => m.typed)); if (n || (t.matOnly && o && (o.materials || []).some(m => m.typed)) || (out.trades[k].items || []).some(i => i.method === 'manual')) out.trades[k] = Object.assign(repriceTrade(k, out.trades[k], out.rulesUsed || DEFAULT_RULES, prices || {}), { approved: rec.trades[k] && rec.trades[k].approved || null }); });
+  Object.keys(out.trades).forEach(k => { const t = out.trades[k], o = prev.trades[k], back = t.matOnly && o ? (o.picks || []).filter(p => p.by && p.material && !(t.picks || []).some(x => x.id === p.id)) : [], n = (t.matOnly && o ? AC.carryPicks(o, t) : 0) + back.length;
+    if (back.length) t.picks = (t.picks || []).concat(back);   // a line the new plans do not have stays with a person's amount (keepManual): its material too
+    if (t.matOnly && o) t.materials = (t.materials || []).concat((o.materials || []).filter(m => m.typed)); if (n || (t.matOnly && o && (o.materials || []).some(m => m.typed)) || (out.trades[k].items || []).some(i => i.method === 'manual')) out.trades[k] = Object.assign(repriceTrade(k, out.trades[k], out.rulesUsed || DEFAULT_RULES, prices || {}), { approved: rec.trades[k] && rec.trades[k].approved || null }); });
   return out;
 }
 
