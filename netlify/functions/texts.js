@@ -99,6 +99,7 @@ async function send(who, b){
   const r = await CQ.run(override ? 'override' : staffTo ? 'staff' : (b.auto === true ? 'customer' : 'manual'), () => MC().sendSms(to, text, from, media), cqMeta);
   if (!r.ok && cid) { try { await MC().stateCas(x => { if (!x.sentOnce || !x.sentOnce[cid]) return undefined; delete x.sentOnce[cid]; return true; }); } catch (e) {} }   /* patch MSGONE: it did not go — "Try again" may send it */
   if (!r.ok) return { code: 502, body: { ok: false, error: 'Twilio did not send it' + (r.status ? ' (' + r.status + ')' : r.why ? ' (' + r.why + ')' : '') + '.' } };
+  if (b.estin === true && r.kept) return { code: 409, body: { ok: false, kept: true, error: r.kept } };   /* patch ESTSENTSHARE: an estimate that no text carried is not "sent" */
   try { await LNS().afterSend(to, pk); } catch (e) {}   /* patch LOCALNUMS: this customer stays on this number */
   const held = r.held || null;
   let heldSay = b.auto === true ? ' · ⏰ Scheduled 9 AM–5 PM' : ' · ⏰ Scheduled 7:00 AM';
@@ -255,14 +256,15 @@ async function estSend(who, b, deps){
   if (portal && /#t=/.test(portal) && !/go=papers/.test(portal)) portal += '&go=papers';
   const text = EL.smsText({ text: b.text, job: s(p.name), pdfUrl: lk.url, portal: portal });
   const auto = b.auto === true, sendFn = deps.send || send;
-  const base0 = { to: to, pid: pid, text: text, purpose: 'customers', manual: !auto, auto: auto, anyway: true, rec: { kind: 'job', id: pid, name: s(p.name) } };
+  const base0 = { to: to, pid: pid, text: text, purpose: 'customers', manual: !auto, auto: auto, anyway: true, estin: true, rec: { kind: 'job', id: pid, name: s(p.name) } };
   let r = await sendFn(who, Object.assign({ media: b.mms === false ? [] : [lk.url] }, base0)), mms = b.mms !== false;
   if (!(r && r.code === 200 && r.body && r.body.ok) && mms && r && r.code === 502) { r = await sendFn(who, Object.assign({ media: [] }, base0)); mms = false; }   /* the number cannot send MMS: the link alone */
   if (!(r && r.code === 200 && r.body && r.body.ok)) return r;
   const held = !!r.body.held, at = nowIso();
   let rec = null;
   try { rec = await EP.record(cr, { estId: estId, pid: pid, leadId: s(b.leadId).slice(0, 80), name: name, ref: s(pdf.ref), sha256: got.sha256, size: got.size, status: held ? 'held' : 'sent', sentAt: held ? '' : at, heldAt: held ? at : '', releaseAt: held ? s(r.body.releaseAt) : '',
-    sentTo: S.tidy(to), sentBy: s(who.name || who.email), sentByEmail: low(who.email), via: 'crm-text' }); } catch (x) { rec = null; }
+    sentTo: S.tidy(to), sentBy: s(who.name || who.email), sentByEmail: low(who.email), via: 'crm-text', paper: EP.paperOf(b), cust: await EP.toCust(cr, { estId: estId, pid: pid, sentTo: to }) });
+    if (!held) await EP.toPortal(cr, rec, { name: s(who.name || who.email), email: low(who.email) });   /* patch ESTSENTSHARE */ } catch (x) { rec = null; }
   try { await JS.log(cr, { id: 'sh_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7), at: at, via: 'text', kind: 'estimate', pid: pid, by: s(who.name || who.email), byEmail: low(who.email), to: S.tidy(to), audience: 'customer', docs: [{ k: 'est', id: estId, name: name }], smsId: s(r.body.id), auto: auto, mms: mms, linkId: lk.id }); } catch (x) {}
   return { code: 200, body: Object.assign({}, r.body, { ok: true, estSend: true, mms: mms, portal: !!portal, pdfLinkExpiresAt: lk.expiresAt, sent: rec, version: rec ? rec.version : null }) };
 }
