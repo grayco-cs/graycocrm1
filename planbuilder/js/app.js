@@ -617,7 +617,7 @@ const app = {
     const bs = $('#pick-brand'); const keep = brands.includes(brand) ? brand : '';
     bs.innerHTML = '<option value="">All brands</option>' + brands.map(b => `<option>${esc(b)}</option>`).join(''); bs.value = keep;
     const list = $('#pick-list'); list.innerHTML = '';
-    const items = this.catalog.filter(p => !p.archived && (!cat || p.category === cat) && (!keep || p.brand === keep) && (!q || q.split(/\s+/).every(w => productText(p).includes(w))));
+    const items = this.catalog.filter(p => !p.archived && !p.style && (!cat || p.category === cat) && (!keep || p.brand === keep) && (!q || q.split(/\s+/).every(w => productText(p).includes(w))));
     if (!items.length) list.append(h('p', { class: 'hint' }, 'No products. Add some in 📦 Catalog.'));
     items.forEach(p => {
       list.append(h('div', { class: 'pcard' + (this.activeProduct && this.activeProduct.id === p.id ? ' on' : ''), title: p.notes || p.name, onclick: () => this.useProduct(p) },

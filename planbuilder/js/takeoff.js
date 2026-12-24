@@ -200,10 +200,13 @@ export function computeTakeoff(project, catalog, opts = {}) {
       const p = findProduct(catalog, it.productId);
       if (!p) { warnings.push(`A placed item uses "${it.productId}", which is not in the catalog.`); return; }
       if (it.od) { if (it.od.st !== '1') quantities(project, it, catalog).forEach(z => add(z.id, z.qty, z.base || findProduct(catalog, z.id).unit, `${level.name}: outdoor living`)); return; }   // patch OUTDOOR: every part measured from the drawing; staging is never on an estimate
-      const q = p.unit === 'LF' ? it.w : (p.unit === 'SF' ? (p.objType === 'panel' ? it.w * it.h : it.w * it.d) : 1);
+      const q = p.unit === 'LF' ? it.w : (p.unit === 'SF' ? (p.objType === 'panel' || (it.look && it.look.k === 'splash') ? it.w * it.h : it.w * it.d) : 1);
       add(it.productId, q, p.unit === 'SF' ? 'SF' : (p.unit === 'LF' ? 'LF' : 'EA'), `${level.name}: placed items`);
       if (it.look && it.look.tile && findProduct(catalog, it.look.tile)) { const sd = it.look.sides || '', tub = p.objType === 'tub', H = (tub ? 8 - it.h : it.h) || 0; add(it.look.tile, ((sd.includes('b') ? it.w : 0) + (sd.includes('f') ? it.w : 0) + (sd.includes('l') ? it.d : 0) + (sd.includes('r') ? it.d : 0)) * Math.max(0, H), 'SF', `${level.name}: placed items`); }   // patch ROOMDESIGN: the tiled walls of a shower
+      if (it.run && it.look && it.look.in && findProduct(catalog, 'rd-in-' + it.look.in)) add('rd-in-' + it.look.in, 1, 'EA', `${level.name}: placed items`);   // what is inside the cabinet
+      if (it.look && it.look.k === 'counter' && it.look.fall === 'yes' && /^isl/.test(it.run || '')) add(it.productId, 2 * it.d * 2.875, 'SF', `${level.name}: placed items`);   // the slab down both ends
       if (it.look && it.look.pan && p.objType === 'shower' && findProduct(catalog, it.look.pan)) add(it.look.pan, it.w * it.d, 'SF', `${level.name}: placed items`);
+      if (it.look) ['fst', 'trim', 'fill'].forEach(k => { const q = it.look[k] && findProduct(catalog, 'rd-' + (k === 'fst' ? 'fau' : k) + '-' + it.look[k]); if (q) add(q.id, k === 'fst' && it.look.sinks ? Math.max(1, Math.min(4, Math.round(+it.look.sinks) || 1)) : 1, 'EA', `${level.name}: placed items`); });   // a faucet, shower trim or tub filler that was chosen by itself
     });
     summary.newArea = (summary.newArea || 0) + (lv.newArea || 0); summary.existingArea = (summary.existingArea || 0) + (lv.existingArea || 0);
     summary.floorArea += lv.floorArea; summary.outdoorArea += lv.outdoorArea || 0; summary.extWallLF += lv.extWallLF; summary.intWallLF += lv.intWallLF;

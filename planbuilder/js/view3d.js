@@ -13,6 +13,7 @@ import { StudioScene } from './studio3d.js';
 import { buildFixture, fixtureKind, porcelain, roundedBox, sweepRoundedBoxes } from './fixtures3d.js';
 import { buildRoomFix, mergeGroup, tileMat as roomTile } from './roomfix3d.js';   // patch ROOMDESIGN
 import { outdoorMat, buildOutdoor, buildOutdoorOpening, finishOutdoor } from './outdoor3d.js';   // patch OUTDOOR
+import { opensUp } from './room-core.js';
 import { buildStorefront, buildSite, buildRTUs, contactShadow, floorAO, noisyBall } from './dress3d.js';
 import { frontOf } from './dress.js';
 import { applyLayers } from './layers.js';
@@ -431,12 +432,19 @@ export class View3D {
     });
   }
 
+  /* patch ROOMDESIGN: open one cabinet to see inside (again = shut). Only that piece is drawn again. */
+  openItem(id, on) {
+    const lv = this.app.project.levels.find(l => l.items.some(i => i.id === id)), it = lv && lv.items.find(i => i.id === id); const was = this.openId || '', next = it && opensUp(it, findProduct(this.app.catalog, it.productId)) && (on || (on !== false && was !== id)) ? id : ''; if (next === was) return false; this.openId = next;
+    [was, next].filter(Boolean).forEach(q => { const l = this.app.project.levels.find(x => x.items.some(i => i.id === q)), i = l && l.items.find(x => x.id === q); let g = null; this.root.traverse(o => { if (!g && o.isGroup && o.userData.pick && o.userData.pick.id === q && o.userData.pick.kind === 'item') g = o; }); if (!g || !i) return; const pa = g.parent, n0 = pa.children.length; this.buildItem(i, pa, l); pa.children.slice(n0).forEach(c => { if (g.userData.L3) c.userData.L3 = g.userData.L3; c.visible = g.visible; }); g.traverse(o => { if (o.geometry && !o.geometry.userData.keepGeo) o.geometry.dispose(); }); pa.remove(g); });
+    if (this._sel) this.setSelection(this._sel, true); if (this.renderer.shadowMap) this.renderer.shadowMap.needsUpdate = true; this.render(); return !!next;
+  }
+
   // ---- selection highlight ----
   setSelection(sel, again) {
     if (this.opts.studio) { this._sel = sel; return; }
     if (this._hl) this._hl.forEach(([o, m]) => { o.material = m; });
     this._hl = []; this._sel = sel;
-    if (sel) {
+    if (sel && sel.id !== (this.openId || '-')) {   /* an open cabinet keeps its true colors */
       this.root.traverse(o => {
         if (!o.isMesh || !o.userData.pick || o.userData.pick.id !== sel.id) return;
         const tint = m => { const c = m.clone(); if (c.emissive) { c.emissive.set('#3d7cff'); c.emissiveIntensity = 0.45; } return c; };
@@ -478,7 +486,7 @@ export class View3D {
       // an outside area (yard, deck) leaves holes for the smaller areas drawn inside it (patio, pool, bed)
       if (r.outdoor) level.rooms.forEach(o => { if (o !== r && o.outdoor && polyArea(o.points) < polyArea(r.points) && o.points.every(q => pointInPoly(q, r.points))) shape.holes.push(new THREE.Path(o.points.map(q => new THREE.Vector2(q.x, -q.y)))); });
       const geo = new THREE.ShapeGeometry(shape); geo.rotateX(-Math.PI / 2);
-      const m = this.productMat(r.floorId, '#cccccc', 2);
+      const fl = r.floorLay ? findProduct(this.app.catalog, r.floorId) : null, m = fl && fl.tw ? roomTile(fl, r.floorLay) : this.productMat(r.floorId, '#cccccc', 2); if (fl && fl.tw) m.userData.repeatFt = 1;   /* patch ROOMDESIGN: how a tile floor is laid */
       if (m.map) this._uvPlanar(geo, m.userData.repeatFt || 2);
       const mesh = new THREE.Mesh(geo, m); mesh.receiveShadow = true;
       // outside areas sit on the ground (first level only); rooms sit on the slab
@@ -1190,7 +1198,7 @@ export class View3D {
   }
 
   pick(e) {
-    if (LOOK) return;   // patch PHONELIGHT: view only
+    if (LOOK) { if (this.app.customer) { const q = this._hits(e)[0], k = q && q.object.userData.pick; if (k && k.kind === 'item') this.openItem(k.id); } return; }   // patch PHONELIGHT: view only (a cabinet opens at a tap)
     const h = this._hits(e)[0];
     if (h) this.app.pickFrom3D(h.object.userData.pick); else this.app.select(null);
   }
