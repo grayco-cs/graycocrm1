@@ -22,7 +22,7 @@ async function handle(event, deps){
     const D = DP.linesOf(b); if (!D) return J(event, 400, { ok: false }); const doc = await DP.load(), rec = await confirmed(b.pass, deps), known = !!rec, L0 = (rec && rec.lead) || {}, ours = known && DP.isOurs(doc, [L0.id, L0.crm]), key = (sure, ours) => JSON.stringify([doc.rev || 0, sure, ours, b.space || b.room, b.style, b.picks, b.layout, b.plan].concat(sure ? [b.budget] : [])), now = DP._D.now(), had = k => { const h = seen.get(k); return h && now - h.t < 30000 ? h.v : null; };
     let k = key(known, ours), hit = had(k), sure = known;
     if (hit) return J(event, 200, hit); if (known && !await DP.mayAsk(rec.key || rec.phone || L0.id || rec.id || s(b.pass))) { sure = false; k = key(false, false); }
-    const late = known && !sure, v = had(k) || DP.answer(doc, await DP.book(doc), D, b, sure, sure && ours); if (seen.size > 300) seen.clear(); seen.set(k, { t: now, v }); await DP.flushWant(); return J(event, 200, late ? Object.assign({}, v, { ask: DP.TOMORROW, late: true }) : v);
+    const late = known && !sure, v = had(k) || DP.answer(doc, await DP.book(doc), D, b, sure, sure && ours); if (seen.size > 300) seen.clear(); seen.set(k, { t: now, v }); await DP.flushWant(); return J(event, 200, late ? Object.assign({}, v, v.off ? {} : { ask: DP.TOMORROW }, { late: true }) : v);
   } catch (e) { try { console.log('[design-price] ' + s(e && e.message).slice(0, 160)); } catch (x) {} return J(event, 503, { ok: false, retry: true }); }
 }
 exports.handler = event => handle(event || {});

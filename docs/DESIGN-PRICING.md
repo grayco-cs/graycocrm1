@@ -39,7 +39,8 @@ It makes `window.GCDesignPrice`. It asks the server a moment after a change and 
 | `on(fn)` | `fn` runs when there is something new to show |
 | `text(choiceId)` | the line to show: the $ mark, "No change in price", or "We'll price this for you" |
 | `whole()`, `words[whole]` | the whole design: `under`, `within`, `over` or null (not confirmed yet, no budget, or no range). `card()` shows it next to the range. A part or a choice never has one; `label()` is always null |
-| `ask()` | "Confirm your number to see the budget" until it is confirmed, else ''. `textTotal()` and `card()` say it too |
+| `open()` | false until at least one price is marked "OK to show" (or before the first answer). Then every call is empty and `card()` takes no room: the page must show no budget field, no $ mark and no words about money of its own either |
+| `ask()` | "Confirm your number to see the budget" until it is confirmed, and only when this design has a range to show; else ''. `textTotal()` and `card()` say it too |
 | `mark(choiceId)`, `range(choiceId)` | the mark; the same as `{ mark }` or null. Never a number |
 | `set(part)` | the whole set: `set('cabinets')` → `{ count, mark }` |
 | `appliances()` | the box "Appliances you buy": `{ title, names, mark, text, note }` or null. `text` ("About … to …"), `low`, `high`, `levels` only once confirmed |
