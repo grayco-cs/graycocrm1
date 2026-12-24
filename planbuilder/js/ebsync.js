@@ -312,6 +312,17 @@ export function installEB(app) {
   // the CRM tells us when its prices or the estimate changed
   try { const B = bridge(); if (B && B.on) B.on('estimate', (d) => { if (d && app.project && d.planId === app.project.id) { app.eb.last = { est: d.est }; paint(); } }); } catch (e) { /* ignore */ }
 
+  /* patch PLANLATE: the plan on the screen is on no job (the list of jobs did not load, the job is not in it, or it is an older plan or a file): one quiet line and the choice */
+  const lineOff = () => { const b = document.getElementById('job-line'); if (b) b.remove(); };
+  function jobLine(from) {
+    lineOff(); const at = document.getElementById('levels'); if (!at) return; const b = document.createElement('div'); b.id = 'job-line'; b.setAttribute('role', 'status'); b.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:8px 12px';
+    const s = document.createElement('span'); s.textContent = 'This plan is not on a job yet.'; const sel = document.createElement('select'); sel.setAttribute('aria-label', 'Put it on a job'); sel.style.cssText = 'min-height:40px;max-width:100%';
+    let jobs = []; const fill = l => { jobs = [from].concat((l || []).filter(j => String(j.id) !== from.id)); sel.textContent = ''; [['', 'Pick the job…']].concat(jobs.slice(0, 800).map((j, i) => [String(i), i ? j.name + (j.client ? ', ' + j.client : '') + (j.kind === 'lead' ? ' (lead)' : '') : from.name || 'The job you came from'])).forEach(([v, n]) => sel.append(new Option(n, v))); };
+    fill([]); const get = () => { if (jobs.length < 2) app.ebJobs().then(l => { if (l && l.length && !sel.value) { const mine = l.find(j => String(j.id) === from.id); if (mine) from = { ...mine, id: String(mine.id) }; fill(l); } }).catch(() => {}); }; sel.onfocus = get;
+    sel.onchange = () => { const j = jobs[+sel.value]; if (sel.value === '' || !j) return; lineOff(); app.tieJob(j); }; b.append(s, sel); at.parentNode.insertBefore(b, at); get();
+  }
+  { const open0 = app.open; app.open = function () { lineOff(); return open0.apply(this, arguments); }; }
+
   // ---- opened from the CRM: ?job=<id> (&kind=lead) or ?plan=<id> ----
   (async () => {
     let q; try { q = new URLSearchParams(location.search); } catch (e) { return; }
@@ -341,7 +352,11 @@ export function installEB(app) {
     const was = app.project && app.project.id;
     const moved = async () => {
       const N = app.project; if (!N || N.id === was) return false; app.jobSoon = false;
-      if (N.id === app.tieLate && !(N.crmJob && N.crmJob.pid)) { const j = (await app.ebJobs()).find(x => String(x.id) === String(job)); if (j && app.project && app.project.id === N.id) { const P = app.project; P.crmJob = { pid: String(j.id), name: j.name || '', kind: j.kind || 'job' }; P.client = P.client || j.client || ''; P.address = P.address || j.address || ''; app.save(); } }
+      if (!(N.crmJob && N.crmJob.pid)) {   /* a plan on another job stays there */
+        const j = (await app.ebJobs()).find(x => String(x.id) === String(job)), P = app.project; if (!P || P.id !== N.id || (P.crmJob && P.crmJob.pid)) return true;
+        if (j && N.id === app.tieLate) { P.crmJob = { pid: String(j.id), name: j.name || '', kind: j.kind || 'job' }; P.client = P.client || j.client || ''; P.address = P.address || j.address || ''; app.save(); }
+        else jobLine(j ? { ...j, id: String(j.id) } : { id: String(job), name: q.get('name') || '', kind: q.get('kind') || 'job' });   /* no list of jobs, or an older plan or a file he opened: he says where it goes */
+      }
       return true;
     };
     const ids = app.jobIds(job), of = pid => ids.includes(String(pid || ''));
