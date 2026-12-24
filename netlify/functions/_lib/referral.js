@@ -130,15 +130,19 @@ function sameMember(m, o){
   const e = low(o.email), p = phone10(o.phone);
   return !!((e && low(m.email) === e) || (p.length === 10 && phone10(m.phone) === p));
 }
+/* whose credit is it (portal, website): a membership with an e-mail only by that e-mail; the phone counts only when it has none. Anybody can type a phone on the public form (security 12/24) */
+function sureMember(m, o){ const e = low(o.email), p = phone10(o.phone); return m.email ? !!e && low(m.email) === e : p.length === 10 && phone10(m.phone) === p; }
 /* o: { name, email, phone, how, source, pid, by } → { member, created } */
 async function upsertMember(o){
   o = o || {};
   const name = clip(o.name, 80), email = isEmail(o.email) ? low(o.email) : '', phone = phone10(o.phone).length === 10 ? tidyPhone(o.phone) : '';
   if (!name) throw plain('Please add your name.');
   if (!email && !phone) throw plain('Please add an e-mail address or a phone number.');
+  const open = o.source === 'website', same = open || o.source === 'portal' ? sureMember : sameMember;
   let out = null, created = false;
   await L().kvCas(K.members, function(v){
-    const list = arr(v), m = list.find(function(x){ return sameMember(x, { email, phone }); });
+    const list = arr(v), m = list.find(function(x){ return same(x, { email, phone }); });
+    if (m && open) { out = m; created = false; return undefined; }   /* the public form never changes a membership */
     if (m) {
       let ch = false;
       if (!m.email && email) { m.email = email; ch = true; }
@@ -457,6 +461,7 @@ async function join(o){
   const st = await settings();
   const j = await upsertMember(o);
   const m = j.member, out = { member: pubMember(m, st), created: j.created };
+  if (!j.created && o.source === 'website') Object.assign(out.member, { name: clip(o.name, 80), email: low(o.email), phone: s(o.phone), how: '', pid: '' });   /* never the member's own name or job to whoever typed their e-mail */
   const rf = o.referred || {};
   if (s(rf.name) && (isEmail(rf.email) || phone10(rf.phone).length === 10)) {
     out.referral = await refer(m, rf, { via: o.source || 'website', by: o.by, how: o.source === 'portal' ? 'from the customer portal (referral program)' : 'from the referral program on the website' });
@@ -553,7 +558,7 @@ async function sweep(opt){
 
 /* ── the customer portal (portal.js action "referral"; the job comes from the link / session) ── */
 function custOf(p){ return { name: s(p.client || p.customer || p.clientName), email: low(p.clientEmail || p.customerEmail || p.email), phone: s(p.clientPhone || p.customerPhone || p.phone) }; }
-async function memberForJob(p){ const cu = custOf(p); return (await members()).find(function(x){ return (x.pid && x.pid === s(p.id)) || sameMember(x, cu); }) || null; }
+async function memberForJob(p){ const cu = custOf(p); return (await members()).find(function(x){ return (x.pid && x.pid === s(p.id)) || sureMember(x, cu); }) || null; }
 function historyLine(e){
   const a = money(Math.abs(num(e.amount)));
   if (e.type === 'earn') return { at: e.at, amount: num(e.amount), text: e.referredName ? 'Earned ' + a + ' — you referred ' + shortName(e.referredName) : 'Earned ' + a + (s(e.note) && !/^Added by hand$/.test(e.note) ? ' — ' + clip(e.note, 80) : '') };
