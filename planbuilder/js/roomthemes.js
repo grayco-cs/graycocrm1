@@ -4,6 +4,7 @@
 import * as R from './room-core.js';
 import { noAccent, isTile, sideOn } from './accent.js';
 import { splitGrout, joinGrout } from './roomparts.js';
+import { pickedFloor } from './model.js';
 import { findProduct } from './catalog.js';
 
 export const TAGS = ['Light', 'Dark', 'Warm wood', 'Colorful', 'Classic', 'Modern'], T = { L: 'Light', D: 'Dark', W: 'Warm wood', C: 'Colorful', K: 'Classic', M: 'Modern' };
@@ -138,7 +139,7 @@ export function applyTheme(P, level, th, cat, o = {}) {
     }
     else if (on('metal')) L.metal = K.metal;
   });
-  arr(level.rooms).filter(r => !r.outdoor && (o.room ? r === o.room : arr(level.runs).some(q => { const F = R.frame(level, q); return F && R.roomOf(level, R.at(F, (R.ends(q)[0] + R.ends(q)[1]) / 2, 1)) === r; }) || level.items.some(i => !i.run && i.look && R.roomOf(level, i) === r))).forEach(r => { if (on('floor') && K.floor) { r.floorId = K.floor; delete r.floorLay; } if (on('paint') && K.paint) { r.wallFinishId = K.paint; if (th.id) noAccent(r); } if (K.acw === 'no') noAccent(r); else if (K.acw && K.acc) { r.accentId = K.acc; r.accentWall = +K.acw.slice(1) - 1; if (K.accl) r.accentLay = K.accl; else delete r.accentLay; if (!isTile(K.acc)) { delete r.accentLay; delete r.accentGrout; } }
+  arr(level.rooms).filter(r => !r.outdoor && (o.room ? r === o.room : arr(level.runs).some(q => { const F = R.frame(level, q); return F && R.roomOf(level, R.at(F, (R.ends(q)[0] + R.ends(q)[1]) / 2, 1)) === r; }) || level.items.some(i => !i.run && i.look && R.roomOf(level, i) === r))).forEach(r => { if (on('floor') && K.floor) { r.floorId = K.floor; pickedFloor(r); delete r.floorLay; } if (on('paint') && K.paint) { r.wallFinishId = K.paint; if (th.id) noAccent(r); } if (K.acw === 'no') noAccent(r); else if (K.acw && K.acc) { r.accentId = K.acc; r.accentWall = +K.acw.slice(1) - 1; if (K.accl) r.accentLay = K.accl; else delete r.accentLay; if (!isTile(K.acc)) { delete r.accentLay; delete r.accentGrout; } }
     /* the doors of the room: only when a person picked a metal, never by a whole style */ const hd = (on('mhdl') && K.mhdl) || (!th.id && on('metal') && K.metal) || '', hn = (on('mhng') && K.mhng) || (!th.id && on('metal') && K.metal) || ''; if (o.only && (hd || hn)) arr(level.openings).filter(q => q.type === 'door' && q.phase !== 'demo').forEach(q => { const w = level.walls.find(x => x.id === q.wallId); if (!w || sideOn(r, w) < 0) return; if (hd) q.mhdl = hd; if (hn) q.mhng = hn; }); });
   return R.applyRooms(P, cat);
 }

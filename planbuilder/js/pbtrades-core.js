@@ -14,7 +14,7 @@
 // marked to come out.
 
 import { polyArea, wallLength, roofMeasure, bbox, pointInPoly, fmtFtIn, parseFtIn } from './geom.js';
-import { roomStats, wallFaceArea, gableArea, wallsNotSure, roofsFromWalls, floorRead, NOT_PROVEN } from './takeoff.js';
+import { roomStats, wallFaceArea, gableArea, wallsNotSure, roofsFromWalls, floorRead, NOT_PROVEN, floorGuess } from './takeoff.js';
 import { accentArea } from './accent.js';
 import { findProduct } from './catalog.js';
 import { changeList, isRemodel } from './pbsetup.js';
@@ -135,13 +135,13 @@ export function tradeTakeoff(P, catalog, opts = {}) {
   const flAns = ansv('flooring');
   const flBy = {}, tileBy = {};
   newRooms.forEach(({ r }) => {
-    const p = prod(r.floorId), a = polyArea(r.points);
+    const p = floorGuess(r) ? null : prod(r.floorId), a = polyArea(r.points);   /* patch NOFLOOR: our usual floor in the picture is not a picked one */
     if (p && /tile|porcelain|ceramic/i.test(p.name)) { (tileBy[p.name] = tileBy[p.name] || { sf: 0, rooms: [], id: p.id }).sf += a; tileBy[p.name].rooms.push(r.name); return; }
     if (p) { (flBy[p.name] = flBy[p.name] || { sf: 0, rooms: [], id: p.id }).sf += a; flBy[p.name].rooms.push(r.name); return; }
     if (flAns === 'existing') return;
     if (flAns === 'tile') { (tileBy['Floor tile'] = tileBy['Floor tile'] || { sf: 0, rooms: [] }).sf += a; tileBy['Floor tile'].rooms.push(r.name); return; }
     if (flAns) { const k = { lvp: 'LVP', carpet: 'Carpet', wood: 'Hardwood', vct: 'VCT / LVT', concrete: 'Sealed concrete' }[flAns] || flAns; (flBy[k] = flBy[k] || { sf: 0, rooms: [] }).sf += a; flBy[k].rooms.push(r.name); return; }
-    need('flooring', `Floor for ${r.name}`, 'no floor on the plan and the flooring question is not answered');
+    need('flooring', `Floor for ${r.name}`, 'nobody picked a floor and the flooring question is not answered');
   });
   Object.keys(flBy).forEach(n => m('flooring', `${n} (${flBy[n].rooms.slice(0, 4).join(', ')}${flBy[n].rooms.length > 4 ? '…' : ''})`, flBy[n].sf, 'SF', 'room floor areas measured · no waste added', nameMatch(n), '', flBy[n].id));
   Object.keys(tileBy).forEach(n => m('tile', `Floor — ${n} (${tileBy[n].rooms.join(', ')})`, tileBy[n].sf, 'SF', 'room floor areas measured · no waste added', nameMatch(n), '', tileBy[n].id));

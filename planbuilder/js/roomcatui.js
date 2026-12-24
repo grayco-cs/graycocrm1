@@ -3,6 +3,7 @@
 // sections with pictures → tap one → it goes on the piece that is picked, or on the only one there is; else it waits for a tap where it goes.
 // The products and the sections are in roomcat.js; what a piece may take is decided here. No prices.
 import * as R from './room-core.js';
+import { pickedFloor } from './model.js';
 import { SECTIONS, SPLASH } from './roomcat.js';
 import { insideOf } from './roominside.js';
 
@@ -67,7 +68,7 @@ export function installRoomCatalog(app, U, H) {
     else if (it && swap(it, q)) return;
     C.arm = { p: q, sec, bas: q.rk === 'basin' || (look && q.rk === 'in'), inn: look && q.rk === 'in' }; U.mode = 'cat'; C.paint(); pal.dataset.k = ''; app.plan.cv.style.cursor = 'crosshair'; if (app.view === '3d' && !look) app.setView(H.small() ? 'plan' : 'split'); app.status(C.hint()); app.toast(C.hint(), 5000); if (H.small()) { const s = document.querySelector('#stage'); if (s) s.scrollIntoView({ block: 'nearest' }); }
   }
-  function floor(rm, q) { rm.floorId = q.id; delete rm.floorLay; app.selection = { kind: 'room', id: rm.id }; U.tab = 'floor'; U.last = 'room' + rm.id; H.end(H.short(q)); app.select(app.selection); H.palette(); app.status(H.short(q) + ' is on.'); seen(H.short(q) + ' is on.'); }
+  function floor(rm, q) { rm.floorId = q.id; pickedFloor(rm); delete rm.floorLay; app.selection = { kind: 'room', id: rm.id }; U.tab = 'floor'; U.last = 'room' + rm.id; H.end(H.short(q)); app.select(app.selection); H.palette(); app.status(H.short(q) + ' is on.'); seen(H.short(q) + ' is on.'); }
   /* the picked piece is of the same kind: this one takes its place */
   function swap(it, q) {
     const pt = H.partOf(it), p = H.prod(it.productId) || {}, k = R.partKind(q); if (pt ? pt.k !== k || !k : it.run || !p.rk || p.rk !== q.rk && !(k && R.partKind(p) === k)) return false; if (p.rk === 'light' && /van|sconce/.test(p.v) !== /van|sconce/.test(q.v)) return false;

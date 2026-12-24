@@ -8,6 +8,8 @@ import { structureEstimateLines, RATE_LIST, crmRateKeys } from './systems.js';
 import { normCode, convertUnit } from './pricebook.js';
 import { isPlaceholder } from './crm.js';
 import { estimateParts, areaQuantities } from './outdoor-core.js';   // patch OUTDOOR
+import { floorGuess } from './model.js';   // patch NOFLOOR
+export { floorGuess };
 
 // patch PBEST: the starting products, to tell a placeholder price from one a person set (crm.js isPlaceholder)
 let DEFAULTS = null;
@@ -139,7 +141,7 @@ export function computeTakeoff(project, catalog, opts = {}) {
   const summary = { levels: [], floorArea: 0, outdoorArea: 0, extWallLF: 0, intWallLF: 0, roofSquares: 0, roofArea: 0, roofs: [], openings: 0 };
 
   const measure = new Map();   // patch WALLSTOP: product + group → the sheets whose walls a person has to measure
-  const stopped = [];
+  const stopped = [], noFloor = [];
   const toMeasure = (level, id, group) => { const p = findProduct(catalog, id); if (!p) return; const k = id + '|' + group, m = measure.get(k) || { p, group, sheets: [] }; const sh = (level.wallsRead && level.wallsRead.sheet) || level.name; if (!m.sheets.includes(sh)) m.sheets.push(sh); measure.set(k, m); };
   project.levels.forEach(level => {
     const stop = wallsNotSure(level), addW = stop ? (id, q, base, src, waste, group) => { if (id && q > 0) toMeasure(level, id, group || ''); } : add;   // patch WALLSTOP: nothing from these walls, their outline or the gaps in them
@@ -180,7 +182,7 @@ export function computeTakeoff(project, catalog, opts = {}) {
         return;
       }
       lv.floorArea += st.area;
-      if (r.floorId) addW(r.floorId, st.area, 'SF', where, s.floorWaste);
+      if (floorGuess(r)) noFloor.push(r.name); else if (r.floorId) addW(r.floorId, st.area, 'SF', where, s.floorWaste);   // patch NOFLOOR
       const acc = Math.min(st.wallArea, accentArea(level, r));   // patch ROOMDESIGN: one wall in its own color
       if (r.wallFinishId) addW(r.wallFinishId, st.wallArea - acc, 'SF', where, s.wallWaste);
       if (acc > 0 && !isTile(r.accentId)) addW(r.accentId, acc, 'SF', where, s.wallWaste);
@@ -368,6 +370,7 @@ export function computeTakeoff(project, catalog, opts = {}) {
   const gkey = l => byRoom ? (l.sources && l.sources[0]) || l.source || 'Other' : l.category;
   out.forEach(l => { const k = gkey(l); let g = groups.find(x => x.key === k); if (!g) { g = { key: k, category: l.category, name: byRoom ? k : categoryName(l.category), lines: [], total: 0 }; groups.push(g); } g.lines.push(l); g.total += l.total; });
   if (byRoom) groups.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  if (noFloor.length) warnings.push(`Needs info: the floor of ${[...new Set(noFloor)].join(', ')}. Nobody picked it, so it is not counted. Tap the room and pick its floor.`);   // patch NOFLOOR
   return { lines: out, groups, totals, summary, warnings, needsPrice: needs, pricedFrom: book ? book.name : 'Your catalog prices', book: !!book, byRoom, noPlaceholders: noPh, held: heldF.map(L => ({ id: L.id, name: L.name, sheet: (L.planSrc && L.planSrc.sheet) || '' })),
     wallsNotSure: project.levels.filter(wallsNotSure).map(L => ({ id: L.id, name: L.name, sheet: L.wallsRead.sheet || '', why: L.wallsRead.why || [] })), wallsUnchecked: project.levels.filter(wallsUnchecked).map(L => ({ id: L.id, name: L.name, sheet: L.planSrc.sheet || '' })) };   /* patch WALLSTOP */
 }

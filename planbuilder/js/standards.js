@@ -7,7 +7,8 @@
 // o.plan = { floor: id, ... } (read from the plans). A field that matches neither was picked by hand.
 // sourceOf() turns that into the small "from plans / standard / picked" tag.
 
-import { buildingKind } from './model.js';
+import { buildingKind, floorGuess, pickedFloor } from './model.js';
+export { pickedFloor };
 import { findProduct } from './catalog.js';
 import { polyArea } from './geom.js';
 
@@ -98,7 +99,7 @@ function entryDoor(level) {
 /* What model.js addRoom gives a new room. Anything else in a room was chosen by a person, a design or an estimate:
  * the usual materials do not go over it. A room made out of others (split, joined) says so with r.own until its first save. */
 const AS_MADE = { floorId: 'flr-lvp-oak', wallFinishId: 'pnt-int-white' }, KEPT = Object.keys(AS_MADE);
-export function keepMaterials(room, from) { KEPT.forEach(k => { room[k] = from[k]; }); room.own = KEPT.slice(); return room; }
+export function keepMaterials(room, from) { KEPT.forEach(k => { room[k] = from[k]; }); room.own = KEPT.slice(); if (floorGuess(from)) room.looks = 1; return room; }   /* patch NOFLOOR: half of a floor nobody picked is not picked either */
 /* two rooms made into one: the materials of the bigger one. Returns the line for the screen when the other one had different ones. */
 export function joinMaterials(room, r1, r2) {
   const big = polyArea(r2.points) > polyArea(r1.points) ? r2 : r1; keepMaterials(room, big);
@@ -108,7 +109,7 @@ export function joinMaterials(room, r1, r2) {
 /**
  * Put the standard materials on a project (or only on pieces that have none yet).
  * opts.only: 'new' (pieces without o.std, the default) or 'all' (every piece; what came from the plans stays
- * unless opts.overPlans). opts.levels: limit to these levels. Returns { std, plan } counts of fields set.
+ * unless opts.overPlans). opts.said: a person pressed it, so the usual floors count. opts.levels: limit to these levels. Returns { std, plan } counts of fields set.
  */
 export function applyStandards(project, catalog, standards, opts = {}) {
   const kind = buildingKind(project.type), S = mergeStandards(standards)[kind];
@@ -138,7 +139,9 @@ export function applyStandards(project, catalog, standards, opts = {}) {
     level.rooms.forEach(r => {
       if (r.outdoor || !fresh(r)) return;
       const k = roomKind(r.name);
+      const mine = !all && ((r.own || []).includes('floorId') || (r.floorId && r.floorId !== AS_MADE.floorId));   /* patch NOFLOOR: there before the first save = picked, unless it came from a room where nobody had */
       set(r, 'floor', 'floorId', pick(floorSlot(k)));
+      if (r.looks && !all) r.std.floor = r.floorId; else if (mine || opts.said) r.std.ok = 1; delete r.looks;
       set(r, 'wall', 'wallFinishId', pick('paintWall'));
       if (kind === 'commercial' && k !== 'restroom' && k !== 'storage') set(r, 'ceiling', 'ceilingId', pick('ceiling'));
       if (kind === 'commercial' && ceilH && (level.height || 9) > ceilH && pick('ceiling') && !(r.plan && r.plan.height)) r.height = ceilH;   // a height from the plans (RCP) stays

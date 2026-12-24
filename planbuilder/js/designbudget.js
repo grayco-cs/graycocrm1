@@ -4,7 +4,7 @@
 import { selections, roomOf } from './room-core.js';
 import { findProduct } from './catalog.js';
 import * as OD from './outdoor-core.js';
-import { noSizesOut } from './takeoff.js';
+import { noSizesOut, floorGuess } from './takeoff.js';
 const arr = v => Array.isArray(v) ? v : [], r2 = v => Math.round(v * 100) / 100, gone = i => i.phase === 'existing' || i.phase === 'demo';
 /** the whole drawing. RL = roomlist.js (patch ROOMLIST), the one list of a designed room: kitchens, baths and every room with cabinets or fixtures come
     from it; the other rooms and everything outdoors from here. Without RL (it is not in this version yet) all of it is counted here. */
@@ -25,7 +25,7 @@ function garage(L, r, H) {
   const out = [], pt = r.points, n = pt.length, on = q => pt.some((a, i) => { const b = pt[(i + 1) % n], l = Math.hypot(b.x - a.x, b.y - a.y) || 1, t = ((q.x - a.x) * (b.x - a.x) + (q.y - a.y) * (b.y - a.y)) / l; return Math.abs((q.x - a.x) * (b.y - a.y) - (q.y - a.y) * (b.x - a.x)) / l < 0.8 && t > -0.8 && t < l + 0.8; });
   const sf = Math.abs(pt.reduce((s, a, i) => { const b = pt[(i + 1) % n]; return s + a.x * b.y - b.x * a.y; }, 0)) / 2, run = pt.reduce((s, a, i) => { const b = pt[(i + 1) % n]; return s + Math.hypot(b.x - a.x, b.y - a.y); }, 0), W = arr(L.walls).filter(w => w.a && w.b && on(w.a) && on(w.b)), open = id => arr(L.openings).filter(o => o.wallId === id).reduce((s, o) => s + (+o.width || 0) * (+o.height || 0), 0);
   const acc = W.filter(w => w.cave && w.finishIn && w.finishIn !== r.wallFinishId).map(w => ({ id: w.finishIn, q: Math.max(0, Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) * H - open(w.id)) })), all = run * H - W.reduce((s, w) => s + open(w.id), 0), put = (id, q) => { if (id && q > 0) out.push({ id, q: r2(q), unit: 'SF' }); };
-  put(r.floorId, sf); put(r.wallFinishId, all - acc.reduce((s, a) => s + a.q, 0)); acc.forEach(a => put(a.id, a.q)); put(r.ceilingId, sf); return out;
+  if (!floorGuess(r)) put(r.floorId, sf); put(r.wallFinishId, all - acc.reduce((s, a) => s + a.q, 0)); acc.forEach(a => put(a.id, a.q)); put(r.ceilingId, sf); return out;
 }
 /* [{ id, q, unit, w, d, h, k, in, cab, wet, whole, … }] for GCDesignCore.planLines */
 function listItems(P, catalog) {
