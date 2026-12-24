@@ -35,17 +35,17 @@ function nextId(p){ var n = 0; arr(p && p.workOrders).forEach(function(w){ var m
 
 /* invoices */
 function isClientInv(i){ var ty = low(i && i.type); return !!i && i.deleted !== true && !/^(sub|supplier|vendor|bill|expense)$/.test(ty) && !/void|deleted|cancel/.test(low(i.status)); }
+/* patch MONEYFLOW: the one paid / owed rule (/onesource-core.js) — the page's window.GCOneSrc, the server's file */
+function MF(){ return typeof window !== 'undefined' && window.GCOneSrc ? window.GCOneSrc.inv : require('../../../onesource-core.js').inv; }
 function invPaid(i){
   if (!i) return false;
-  if (i.paid === true || i.paidInFull === true || s(i.paidDate)) return true;
-  var st = low(i.status); if (/\bpaid\b/.test(st) && !/unpaid|partial/.test(st)) return true;
-  var amt = num(i.amt != null ? i.amt : (i.amount != null ? i.amount : i.total)), got = gotOf(i);   /* patch ACCTBOARD: a part payment was counted twice (the total and its rows), so half paid read as paid */
-  return amt > 0 && got >= amt - 0.005;
+  if (s(i.paidDate) && i.paid !== false && !arr(i.payments).length && !/unpaid|partial/.test(low(i.status))) return true;
+  return invAmt(i) > 0 ? MF().balance(i) <= 0.005 : MF().paid(i);
 }
 function invAmt(i){ return r2(num(i && (i.amt != null ? i.amt : (i.amount != null ? i.amount : i.total)))); }
 /* patch ACCTBOARD: money received on one invoice, and one invoice for several small jobs (invoice.woIds; each line names its small job) */
-function gotOf(i){ var rows = arr(i && i.payments).reduce(function(a, x){ return a + num(x.amt != null ? x.amt : x.amount); }, 0); return r2(rows || num(i && (i.paidAmt || i.amountPaid || i.received))); }
-function owedOf(i){ return invPaid(i) ? 0 : r2(Math.max(0, invAmt(i) - gotOf(i))); }
+function gotOf(i){ return r2(MF().got(i)); }   /* patch MONEYFLOW: the one paid / owed rule (the total and its rows are the same money) */
+function owedOf(i){ return invPaid(i) ? 0 : r2(Math.max(0, MF().balance(i))); }
 function hasWo(i, id){ return s(i.woId) === s(id) || (Array.isArray(i.woIds) && i.woIds.map(s).indexOf(s(id)) >= 0); }
 function shared(i){ return Array.isArray(i && i.woIds) && i.woIds.length > 1; }
 function partOf(i, w){

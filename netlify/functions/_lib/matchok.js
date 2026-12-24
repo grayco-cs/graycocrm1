@@ -189,7 +189,7 @@ function invoiceFor(item, invs){
   var h = L.filter(function(v){ return !v.deleted && /^(client|customer)$/i.test(s(v.type) || 'client') && (poN(v.invNum) === ref || poN(v.qbNum) === ref); });
   if (h.length !== 1) return h.length > 1 ? { ok: false, why: 'invoice #' + ref + ' is in the CRM ' + h.length + ' times' } : null;
   var v = h[0]; if (!s(v.pid)) return { ok: false, inv: v, why: 'invoice #' + ref + ' has no job' };
-  if (/^(payment|deposit|pay)$/i.test(s(item.kind))) { var open = v.openBalance != null && v.openBalance !== '' ? num(v.openBalance) : num(v.amt != null ? v.amt : v.amount) - num(v.amountPaid); if (cents(item.amount) > cents(open) + 1) return { ok: false, inv: v, why: 'the payment is more than invoice #' + ref + ' still owes (' + money(open) + ')' }; }
+  if (/^(payment|deposit|pay)$/i.test(s(item.kind))) { var open = (typeof window !== 'undefined' && window.GCOneSrc ? window.GCOneSrc : require('../../../onesource-core.js')).inv.balance(v);   /* patch MONEYFLOW */ if (cents(item.amount) > cents(open) + 1) return { ok: false, inv: v, why: 'the payment is more than invoice #' + ref + ' still owes (' + money(open) + ')' }; }
   return { ok: true, inv: v, why: 'invoice #' + ref + ' is on this job' };
 }
 function addrTxt(J){ return s(J.p.address || J.p.jobAddress || J.p.siteAddress).split(',')[0] || (J.street.n + ' ' + J.street.st); }

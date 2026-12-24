@@ -103,7 +103,8 @@ function invLabel(i){ return jobName(i.pid) || s(i.client || i.project) || 'Invo
 function invNo(i){ return s(i.invNum || i.qbNum || i.num || i.id); }
 function paid(i){ var M = DM(); return M ? M.paidOf(i) : []; }
 function invOn(i){ var M = DM(); return M ? M.invOn(i) : (day(i.date) || day(i.recvDate)); }
-function balance(i){ var b = num(i.amt != null ? i.amt : i.amount) - paid(i).reduce(function(t, q){ return t + q.amount; }, 0); return low(i.status) === 'paid' && !(num(i.amountPaid) > 0) ? 0 : r2(Math.max(0, b)); }
+function balance(i){ var _mf = (window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null); if (_mf) return Math.max(0, _mf.balance(i));   /* patch MONEYFLOW: a refund on a paid invoice is not money owed */
+  var b = num(i.amt != null ? i.amt : i.amount) - paid(i).reduce(function(t, q){ return t + q.amount; }, 0); return low(i.status) === 'paid' && !(num(i.amountPaid) > 0) ? 0 : r2(Math.max(0, b)); }
 function line(p){
   var e = num(p && p.expectedMargin);
   if (e > 0 && e < 100) return { pct: e, why: 'expected' };

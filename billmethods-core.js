@@ -127,12 +127,8 @@ function dueFor(b, d){ var t = b.terms; if (t.kind === 'pwp') return ''; if (t.k
 function isVoid(iv){ return /void|denied|rejected|cancel|deleted/.test(low(iv && iv.status)) || !!(iv && (iv.deleted === true || iv.archived === true)); }
 function isClient(iv){ return !!iv && !/sub|vendor|bill|expense|cost/.test(low(iv.type)) && (low(iv.type) === 'client' || low(iv.type) === 'customer' || !s(iv.type)); }
 function amtOf(iv){ return r2(iv.amt != null && iv.amt !== '' ? iv.amt : iv.amount); }
-function paidOf(iv){
-  var a = amtOf(iv);
-  if (/^paid$/.test(low(iv.status)) || iv.paid === true) return a;
-  var l = arr(iv.payments); if (l.length) return Math.min(a, r2(l.reduce(function(t, x){ return t + num(x.amount != null ? x.amount : x.amt); }, 0)));
-  var pd = num(iv.amountPaid) || num(iv.partialPaid) || num(iv.paidAmt); return Math.min(a, r2(pd));
-}
+function OSI(){ return (typeof window !== 'undefined' && window.GCOneSrc ? window.GCOneSrc : require('./onesource-core.js')).inv; }   /* patch MONEYFLOW: the one paid / owed rule; a "pending" invoice counts as billed here too, as in A/R, the P&L and the customer portal */
+function paidOf(iv){ return Math.min(amtOf(iv), OSI().got(iv)); }
 function kindOf(iv){
   var k = low(iv.billKind); if (k) return k;
   if (s(iv.payAppId)) return 'payapp';
@@ -145,13 +141,13 @@ function jobInvs(p, invs){ var pid = s(p && p.id); return arr(invs).filter(funct
 /* the bills (customer-safe fields only) and the totals — the Financial Summary and the portal show these same numbers */
 function summary(p, invs, opt){
   opt = opt || {};
-  var b = setupOf(p), L = jobInvs(p, invs).filter(function(iv){ return opt.includeDrafts || !/^(draft|pm_review|pending)$/.test(low(iv.status)); });
+  var b = setupOf(p), L = jobInvs(p, invs).filter(function(iv){ return opt.includeDrafts || !/^(draft|pm_review)$/.test(low(iv.status)); });
   var cos = r2(arr(opt.cos).reduce(function(t, c){ return t + num(c.amt != null ? c.amt : c.amount != null ? c.amount : c.total); }, 0));
   var contract = r2(p && (p.contract != null && p.contract !== '' ? p.contract : p.contractAmount));
   var bills = L.map(function(iv){
     var a = amtOf(iv), pd = paidOf(iv);
     return { id: s(iv.id), number: s(iv.invNum || iv.number || iv.num) || s(iv.id).slice(-6), kind: kindOf(iv), title: s(iv.drawType || iv.desc).slice(0, 90),
-      date: ymd(iv.date || iv.invoiceDate), due: ymd(iv.dueDate || iv.due), amount: a, paid: pd, balance: r2(Math.max(0, a - pd)), retainage: r2(iv.retainage),
+      date: ymd(iv.date || iv.invoiceDate), due: ymd(iv.dueDate || iv.due), amount: a, paid: pd, balance: r2(Math.max(0, OSI().balance(iv))), retainage: r2(iv.retainage),
       payAppId: s(iv.payAppId), drawId: s(iv.billDrawId || ''), status: s(iv.status), pwp: !!iv.payWhenPaid };
   }).sort(function(x, y){ return x.date < y.date ? -1 : x.date > y.date ? 1 : 0; });
   var sum = function(k, f){ return r2(bills.filter(f || function(){ return true; }).reduce(function(t, x){ return t + x[k]; }, 0)); };
@@ -186,7 +182,7 @@ function applyPayment(iv, pay){
   if (s(iv.billDrawId)) rec.drawId = s(iv.billDrawId);
   l.push(rec);
   var tot = r2(l.reduce(function(t, x){ return t + num(x.amount); }, 0)), full = tot >= a - 0.005;
-  var patch = { payments: l, partialPaid: full ? undefined : tot, amountPaid: tot, status: full ? 'paid' : 'partial' };
+  var patch = { payments: l, partialPaid: full ? undefined : tot, amountPaid: tot, openBalance: r2(Math.max(0, a - tot)), status: full ? 'paid' : 'partial' };   /* patch MONEYFLOW: + the open balance (the portal, reminders) */
   if (full) { patch.paidDate = rec.date; patch.paid = true; }
   if (full && kindOf(iv) === 'release') patch.retainageReleasedPaidAt = rec.date;
   return { patch: patch, total: tot, balance: r2(Math.max(0, a - tot)), full: full };
