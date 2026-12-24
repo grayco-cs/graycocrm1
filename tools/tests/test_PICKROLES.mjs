@@ -30,7 +30,8 @@ const P = {
   mkt: { id: 'p9', name: 'Mo Market', email: 'mo@grayco-cs.com', role: 'Marketing Manager' },
   estPm: { id: 'p10', name: 'Eve Estpm', email: 'eve@grayco-cs.com', role: 'Estimator', role2: 'Project Manager' },
   gone: { id: 'p11', name: 'Gil Gone', email: 'gil@grayco-cs.com', role: 'Project Manager', active: false },
-  estSup: { id: 'p12', name: 'Ezra Estsup', email: 'ezra@grayco-cs.com', role: 'Estimator', role2: 'Superintendent' }
+  estSup: { id: 'p12', name: 'Ezra Estsup', email: 'ezra@grayco-cs.com', role: 'Estimator', role2: 'Superintendent' },
+  ins: { id: 'p13', name: 'Ivy Inspm', email: 'ivy@grayco-cs.com', role: 'Insurance' }   /* + Add Employee → Insurance Restoration Manager (24 Dec) */
 };
 const USERS = Object.values(P);
 const names = l => l.map(u => u.name).sort().join(', ');
@@ -43,8 +44,9 @@ ok(!PR.canPm(P.est) && PR.onlyEstimator(P.est) && PR.canEstimate(P.est), 'R2 a p
 ok(PR.canEstimate(P.supFlag) && !PR.canEstimate(P.sup) && !PR.canPm(P.supFlag), 'R3 a Superintendent with "Can estimate" is in the estimator list, without it not (and neither is a PM)');
 ok(PR.canEstimate(P.supApm) && PR.canPm(P.supApm) && PR.canPm(P.estPm) && !PR.onlyEstimator(P.estPm) && !PR.canPm(P.estSup), 'R4 a second role counts: Super + APM → both lists; Estimator + PM → a PM; Estimator + Super → still not a PM');
 ok(PR.canEstimate(P.own) && PR.canPm(P.own) && !PR.canEstimate(P.off) && !PR.canPm(P.off) && !PR.canEstimate(P.mkt) && !PR.canEstimate(P.gone) && !PR.canPm(P.gone), 'R5 Owners both; the office, marketing and a deactivated PM neither');
-ok(EST === 'Amy Apm, Ann Owner, Eddie Est, Eve Estpm, Ezra Estsup, Pat Pm, Sam Super, Sue Super' && PMS === 'Amy Apm, Ann Owner, Eve Estpm, Pat Pm, Sam Super', 'R6 the two lists', { EST, PMS });
+ok(EST === 'Amy Apm, Ann Owner, Eddie Est, Eve Estpm, Ezra Estsup, Ivy Inspm, Pat Pm, Sam Super, Sue Super' && PMS === 'Amy Apm, Ann Owner, Eve Estpm, Ivy Inspm, Pat Pm, Sam Super', 'R6 the two lists', { EST, PMS });
 ok(['APM', 'Assistant PM', 'assistant p.m.', 'Assistant Project Manager'].every(r => PR.canPm({ role: r }) && PR.canEstimate({ role: r })) && PR.canEstimate({ role: 'Senior Estimator' }) && !PR.canPm({ role: 'Senior Estimator' }), 'R7 every APM spelling; any Estimator title (Senior Estimator) estimates only');
+ok(PR.canPm(P.ins) && ['Insurance PM', 'Senior Insurance PM', 'Insurance Restoration Manager', 'Roofing Manager'].every(r => PR.canPm({ role: r })) && PR.canPm(PR.person(null, { email: 'z@grayco-cs.com', role: 'staff', profile: 'insurance' })) && !['Insurance clerk', 'Insurance adjuster', 'Mitigation', 'Crew Lead'].some(r => PR.canPm({ role: r })), 'R7b the Insurance PM (role "Insurance", as + Add Employee writes it) is in the PM list; an insurance clerk is not');
 ok(PR.canEstimate(PR.person(null, { email: 'x@grayco-cs.com', role: 'admin' })) && !PR.canEstimate(PR.person(null, { email: 'office@grayco-cs.com', role: 'admin' })) && PR.canEstimate(PR.person(null, { email: 'y@grayco-cs.com', role: 'staff', profile: 'estimator' })) && !PR.canPm(PR.person(null, { email: 'y@grayco-cs.com', role: 'staff', profile: 'estimator' })), 'R8 a sign-in row alone: admin → both; office@ never; an estimator profile → estimator only');
 ok(PR.canEstimate(PR.person(P.supFlag, { email: P.supFlag.email, role: 'staff', profile: 'super' })) && !PR.canEstimate(PR.person(P.sup, { email: P.sup.email, role: 'staff', profile: 'super' })), 'R9 the people record + the sign-in row: the flag decides for a super');
 ok(!/\b(Ann|Pat|Amy|Eddie|Sam|Sue|Stan|Glenn|Nick|Wesley|Steven)\b/.test(fs.readFileSync(path.join(SRC, '_lib/pickroles.js'), 'utf8')), 'R10 no names in the rule');

@@ -6,7 +6,7 @@
      • ESTIMATOR picker: the person's role, or second role ("Also works as", people record role2), is Estimator (Senior / Commercial
        Estimator …), Project Manager, Assistant Project Manager (APM / Assistant PM), or the person is an Owner / Admin — or the person
        record has "Can estimate" on (canEstimate: true; Admin → Employees ✏️ EDIT, ➕ Add a person), e.g. a Superintendent who bids.
-     • PM picker: Project Manager, Assistant Project Manager or Owner / Admin (role or second role). Someone who is ONLY an Estimator
+     • PM picker: Project Manager (also the Insurance PM, whose role reads "Insurance"), Assistant Project Manager or Owner / Admin (role or second role). Someone who is ONLY an Estimator
        is never offered as a PM ("a pure estimator can only estimate").
      • Never: a deactivated person; the office (Office / Office Manager / reception / bookkeeping / accounting / marketing, office@) —
        the office is not an estimator pool (patch DUPJOB) unless that person's own "Can estimate" is on, and never a PM.
@@ -21,6 +21,8 @@ function low(v){ return s(v).toLowerCase(); }
 var EST = /estimat/;
 var APM = /(^|[^a-z])apm([^a-z]|$)|assistant\s*(p\.?\s*m\.?([^a-z]|$)|project\s*manager)/;
 var PM = /project\s*manager|(^|[^a-z])pm([^a-z]|$)/;
+/* patch INSPICK: the Insurance PM (+ Add Employee writes his role as "Insurance", the sign-in row's profile "insurance") and the Roofing Manager are PMs */
+var ALSO = /^(senior\s+)?insurance(\s+restoration)?(\s+manager)?$|^roofing\s+manager$/;
 var OWNER = /^(admin|administrator|owner|owner\s*\/\s*admin|admin\s*\/\s*owner)$/;
 var OFFICE = /office|reception|bookkeep|accounting|marketing/;
 function gone(u){ return !u || u.active === false || u.departed === true || u.deleted === true || /^(inactive|deactivated|disabled|former)$/.test(low(u.status)); }
@@ -35,7 +37,7 @@ function kinds(u){
   k.owner = !k.office && (OWNER.test(main) || u.admin === true || staffRole === 'admin' || staffRole === 'owner');
   texts(u).forEach(function(t){
     if (APM.test(t)) k.apm = true;
-    else if (PM.test(t)) k.pm = true;
+    else if (PM.test(t) || ALSO.test(t)) k.pm = true;
     if (EST.test(t)) k.est = true;
   });
   if (k.office) { k.est = false; k.pm = false; k.apm = false; }
