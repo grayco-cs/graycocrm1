@@ -92,6 +92,7 @@ async function run(opts){
     if (p.portalRemindersPaused === true || historyJob(p)) { rep.paused++; continue; }
     try { if (require('./invlink.js').notCounted(r, p)) { rep.skipped++; continue; } } catch (e) {}   /* INVLINK: a past job's CRM-made draw is not money owed — no reminder */
     if (!C.jaAllows(data, p, 'paymentReminders')) { rep.off++; continue; }
+    if (await require('./invhold.js').held(data, r, now)) { rep.notApproved = (rep.notApproved || 0) + 1; continue; }   /* patch ACCTANS: nobody approved this invoice yet — no reminder */
     const number = C.invNumber(r), amt = C.invAmount(r), pm = C.pmOf(data, p), client = s(p.client || p.customer || p.clientName);
     /* 45 days: the PM calls (once per invoice) */
     if (days >= CALL_DAYS) {

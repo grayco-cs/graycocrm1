@@ -9,6 +9,8 @@ import { DEFAULT_CATALOG } from './catalog.js';
 import { installRoom3D, roomFit, wallFit, walkIn, focusRoom } from './room3d.js';
 import { clearSize } from './room-core.js';
 import { swatchUrl } from './tilelook.js';
+import { swatch as odSwatch } from './outdoortex.js';   // patch OUTDOOR
+import { yardView } from './outdoorcam.js';
 import { modelUrl } from './roomthumb.js';
 
 export function start(M) {
@@ -16,6 +18,7 @@ export function start(M) {
   let P = M.model; const LK = (M.looks || []).map((k, i) => (i ? k.model : P));
   /* the pictures of the materials are drawn here, so the page stays small */
   $$('.mats img[data-m]').forEach(im => { const k = im.dataset.kind; im.src = k === 'metal' ? swatchUrl(null, 'metal', { metal: im.dataset.m }) : k === 'model' ? modelUrl(DEFAULT_CATALOG.find(p => p.id === im.dataset.m), {}, DEFAULT_CATALOG) : swatchUrl(DEFAULT_CATALOG.find(p => p.id === im.dataset.m), k, { lay: im.dataset.lay || '', metal: im.dataset.metal || '', hw: im.dataset.hw || '' }); if (!im.getAttribute('src')) im.remove(); });
+  $$('.mats img[data-od]').forEach(im => { const q = DEFAULT_CATALOG.find(p => p.id === im.dataset.od), u = odSwatch(q, 220, 4) || (q && /^(ctr|cnt)/.test(q.id) ? swatchUrl(q, 'slab') : ''); if (u) im.src = u; else im.remove(); });   /* patch OUTDOOR */
   const app = { project: P, catalog: DEFAULT_CATALOG, level: P.levels[0], selection: null, customer: true, plan: { drawSoon: none }, select: none, pickFrom3D: k => { if (k && k.kind === 'item' && v) v.openItem(k.id); }, commit: none, atticShow: { roof: 'off', house: true, frame: false, rooms: true } };
   let v; try { v = new View3D(el, app); } catch (e) { const d = document.createElement('div'); d.className = 'no3d'; d.textContent = 'This phone or computer cannot show the 3D model. The plan is described below.'; el.append(d); return null; }
   v._aoWanted = false; v.lookDir = -1;   /* a finger pulls the room around, like a street picture */ v.visible = true; if (at) installAttic3D(app);
@@ -26,7 +29,7 @@ export function start(M) {
   const plate = (w, d) => { const s = new THREE.Shape(), r = Math.min(5, w / 4, d / 4), a = w / 2, b = d / 2; s.moveTo(-a + r, -b); s.lineTo(a - r, -b); s.quadraticCurveTo(a, -b, a, -b + r); s.lineTo(a, b - r); s.quadraticCurveTo(a, b, a - r, b); s.lineTo(-a + r, b); s.quadraticCurveTo(-a, b, -a, b - r); s.lineTo(-a, -b + r); s.quadraticCurveTo(-a, -b, -a + r, -b); return new THREE.ExtrudeGeometry(s, { depth: 0.5, bevelEnabled: false }).rotateX(-Math.PI / 2); };
   const D = M.rooms ? installRoom3D(v, app) : null, pad = document.getElementById('pad'); if (D) { D.on = !!M.inside; D.id = M.rooms[0].id; }
   app.onWalk = on => { if (pad) pad.hidden = !on; }; if (pad) pad.querySelectorAll('button').forEach(b => { const k = b.dataset.k, off = () => v._keys.delete(k); b.addEventListener('pointerdown', e => { e.preventDefault(); v._keys.add(k); }); ['pointerup', 'pointerleave', 'pointercancel'].forEach(t => b.addEventListener(t, off)); b.addEventListener('contextmenu', e => e.preventDefault()); });
-  const S = { roof: 'off', cam: '3d', floor: P.levels.length - 1, names: !(D && M.inside), dims: false, look: 0, room: 0 }, dims = new THREE.Group(); v.scene.add(dims); let B = null;
+  const S = { roof: M.out ? 'solid' : 'off', cam: M.out && !M.rooms ? 'yard' : '3d', floor: P.levels.length - 1, names: !(D && M.inside) && !M.out, dims: false, look: 0, room: 0 }, dims = new THREE.Group(); v.scene.add(dims); let B = null;
   function build() {
     v.opts.showRoof = !at && S.roof !== 'off' && S.floor === P.levels.length - 1; v.opts.upTo = at ? -1 : S.floor; v.rebuild();
     if (!at && S.roof === 'ghost') v.root.children.forEach(g => { const k = g.userData.pick; if (k && k.kind === 'roof') g.traverse(o => { if (o.isMesh) { o.material = Object.assign(o.material.clone(), { transparent: true, opacity: 0.35, depthWrite: false }); o.castShadow = false; } }); });
@@ -35,7 +38,7 @@ export function start(M) {
   /* the box of the building itself (the base and the roof choice do not move the camera) */
   function measure() {
     const b = new THREE.Box3(); if (at) { const G = C.shape(P.attic), F = C.figures(G), L0 = P.levels[0], L1 = C.atticLevel(P); if (G.box) { const r = G.box; b.min.set(r.x - 1, P.attic.below ? L0.elevation : L1.elevation - 1, r.y - 1); b.max.set(r.x + r.w + 1, L1.elevation + (S.roof === 'off' ? Math.min(F.peak || 8, 8) : F.peak || 8), r.y + r.d + 1); } }
-    const fr = D && D.on && focusRoom(P, DEFAULT_CATALOG, D.id), fc = fr && clearSize(fr.level, fr.room); if (fr) { const X = fr.room.points.map(p => p.x), Z = fr.room.points.map(p => p.y); b.min.set(Math.min(...X), fr.level.elevation, Math.min(...Z)); b.max.set(Math.max(...X), fr.level.elevation + (fr.room.height || fr.level.height || 9), Math.max(...Z)); } disc.visible = !fr;
+    const fr = D && D.on && focusRoom(P, DEFAULT_CATALOG, D.id), fc = fr && clearSize(fr.level, fr.room); if (fr) { const X = fr.room.points.map(p => p.x), Z = fr.room.points.map(p => p.y); b.min.set(Math.min(...X), fr.level.elevation, Math.min(...Z)); b.max.set(Math.max(...X), fr.level.elevation + (fr.room.height || fr.level.height || 9), Math.max(...Z)); } disc.visible = !fr && !M.out;
     if (b.isEmpty()) v.root.children.forEach(o => { if (!o.userData.contact) b.expandByObject(o); }); if (b.isEmpty()) b.set(new THREE.Vector3(-5, 0, -5), new THREE.Vector3(5, 5, 5)); B = b;
     const c = b.getCenter(new THREE.Vector3()), z = b.getSize(new THREE.Vector3()); disc.geometry.dispose(); disc.geometry = plate(z.x + 6, z.z + 6); disc.position.set(c.x, b.min.y - 0.55, c.z); v._fitShadows(c, z);
     dims.clear(); const pts = [], y = b.min.y + 0.1, off = 2, w = at && C.shape(P.attic).box, X0 = w ? w.x : b.min.x, X1 = w ? w.x + w.w : b.max.x, Z0 = w ? w.y : b.min.z, Z1 = w ? w.y + w.d : b.max.z; const line = (a, q) => pts.push(new THREE.Vector3(...a), new THREE.Vector3(...q));
@@ -45,6 +48,7 @@ export function start(M) {
   }
   /* put the camera where the whole model fills the frame, whatever the shape of the screen */
   function fit(ms) {
+    if (M.out && !v.walk && !(D && D.on) && /^(yard|in|top)$/.test(S.cam) && yardView(v, P, ms, S.cam)) return;   /* patch OUTDOOR */
     if (D && D.on && !v.walk) { const m = /^w(\d+)$/.exec(S.cam); if (m) wallFit(v, P, DEFAULT_CATALOG, +m[1], ms, D.id); else if (S.cam !== 'walk') roomFit(v, P, DEFAULT_CATALOG, S.cam === 'top' ? 'top' : '3d', ms, D.id); return; } if (v.walk) return;
     const cor = []; [B.min.x, B.max.x].forEach(a => [B.min.z, B.max.z].forEach(d => { cor.push(new THREE.Vector3(a, B.max.y, d), new THREE.Vector3(a + Math.sign(a - (B.min.x + B.max.x) / 2) * 2.4, B.min.y - 0.6, d + Math.sign(d - (B.min.z + B.max.z) / 2) * 2.4)); })); if (S.dims) cor.push(new THREE.Vector3(B.max.x + 3, B.min.y, B.max.z + 3));
     const cam = v.camera, tall = cam.aspect < 0.95, wide = B.max.x - B.min.x > B.max.z - B.min.z; let dir;
@@ -79,6 +83,7 @@ export function start(M) {
     if (D && k === 'cam') { roomCam(val); press(k, val); return; }
     if (D && k === 'look') { const c = v.walk && { p: v.camera.position.clone(), y: v.walk.yaw, x: v.walk.pitch }; S.look = +val; P = app.project = LK[S.look]; app.level = P.levels[M.rooms[S.room].li]; build(); if (c) { v.camera.position.copy(c.p); v.walk.yaw = c.y; v.walk.pitch = c.x; } $$('.mats>[data-look],.walls>[data-look]').forEach(e => { e.hidden = +e.dataset.look !== S.look; }); press(k, val); v.render(); return; }
     if (D && k === 'room') { if (v.walk) v.toggleWalk(false); S.room = +val; D.id = M.rooms[S.room].id; app.level = P.levels[M.rooms[S.room].li]; wallButtons(); press(k, val); D.wall = null; S.cam = ''; if (D.on) v.rebuild(); roomCam(M.inside ? '3d' : 'room'); press('cam', S.cam); return; }
+    if (k === 'light') { (app.odView || (app.odView = {})).eve = val === 'eve'; build(); press(k, val); v.render(); return; }   /* patch OUTDOOR */
     if (k === 'roof') { S.roof = val; if (at) { app.atticShow.roof = val; showAttic(v, app.atticShow); measure(); labels(); v.render(); } else build(); }
     else if (k === 'cam') { S.cam = val; fit(700); } else if (k === 'floor') { S.floor = +val; build(); fit(500); }
     else if (k === 'names' || k === 'dims') { S[k] = !!val; dims.visible = S.dims; labels(); if (k === 'dims' && val) fit(400); v.render(); }

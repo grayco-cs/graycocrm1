@@ -86,6 +86,7 @@ var LOOKS = /^(k|cab|counter|splash|fau|hw|metal|tile|lay|grout|pan|glass|door|h
 /* patch ROOMDESIGN: the cabinet runs, only for a design the customer may choose colors on (the page works the cabinets out again) */
 var RUN = { id: ['id', 'kind', 'wall', 'cin', 'ucin'], num: ['side', 'at', 'len', 'x', 'y', 'd', 'rot', 'seat'], flag: ['base', 'up'] }, PART = { id: ['id', 'k', 'product', 'type', 'in'], num: ['at', 'w'] };
 function runOf(o){ var r = take(o, RUN); ['upH', 'splash', 'base', 'up'].forEach(function(k){ var v = o[k]; if (v === true || v === false) r[k] = v; else if (typeof v === 'number') r[k] = num(v); else if (v != null && id(v)) r[k] = id(v); }); r.parts = list(o.parts, PART, 200); r.extras = arr(o.extras).map(id).filter(Boolean).slice(0, 40); if (!r.look) r.look = {}; return r; }
+var ODK = /^(k|v|roof|tie|sides|post|wood|base|brace|gab|ceil|vault|frame|truss|joint|cans|fan|pend|string|oh|knee|door|front|axis|pitch|as|roofing|shape|leg|face|cab|top|hood|back|parts|hearth|chim|cap|mantle|mwood|tv|fuel|rail|steps|free|on|fabric|felt|neon|word|spa|shelf|fall)$/;   /* patch OUTDOOR */
 function take(o, S){
   var r = {};
   arr(S.id).forEach(function(k){ if (o[k] != null && o[k] !== '') { var v = id(o[k]); if (v) r[k] = v; } });
@@ -96,6 +97,7 @@ function take(o, S){
   arr(S.pts).forEach(function(k){ r[k] = arr(o[k]).slice(0, 400).map(pt); });
   if (/^(new|existing|demo)$/.test(s(o.phase))) r.phase = s(o.phase);
   if (o.look && typeof o.look === 'object') { var K = {}, some = false; Object.keys(o.look).forEach(function(k){ if (LOOKS.test(k)) { var v = id(o.look[k]); if (v) { K[k] = v; some = true; } } }); if (some) r.look = K; }   /* patch ROOMDESIGN: which door, tile, metal, glass — known words only */
+  if (o.od && typeof o.od === 'object') { var Q = {}, any = false; Object.keys(o.od).slice(0, 40).forEach(function(k){ if (ODK.test(k) && /^[A-Za-z0-9_.:-]{1,240}$/.test(s(o.od[k]))) { Q[k] = s(o.od[k]); any = true; } }); if (any) r.od = Q; }   /* patch OUTDOOR: roof shape, posts, stone, grill, pool shape: known words only */
   return r;
 }
 function list(l, S, max){ return arr(l).filter(function(x){ return x && typeof x === 'object'; }).slice(0, max || 4000).map(function(x){ return take(x, S); }); }

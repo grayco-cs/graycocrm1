@@ -163,4 +163,18 @@ function match(pay, ctx){
     return { decision: 'auto', pick: best, top: top, partial: k.amount === 'partial', how: 'matched by ' + k.strong.concat(k.support).join(' + ') + ' + amount ' + (k.amount === 'exact' ? 'exact' : k.amount === 'balance' ? '= the remaining balance' : 'part payment (lowers the balance)') };
   return { decision: 'ask', top: top, why: !k.strong.length ? 'only the amount' + (sameAmt >= 2 ? ' (' + sameAmt + ' open invoices have it)' : '') : rivals.length ? 'another invoice fits as well' : k.contra.length ? k.contra.join(', ') : 'the amount does not agree' };
 }
-module.exports = { match: match, keysFor: keysFor, openInvoice: openInvoice, balanceOf: balanceOf, normName: normName, normAddr: normAddr, addrCmp: addrCmp, money: money };
+/* patch ACCTANS (owner 12/24: "… match it to the correct job"): the ONE job a payment belongs to → { pid, how } or null. The job written on
+   it, else its PO, address, customer name and job name: every key that says something must leave the same single job. Two → null, no guess. */
+function jobOf(pay, projects){
+  var L = arr(projects).filter(function(p){ return s(p.id) && p.deleted !== true && !p.archived && !/lost|dead|cancel|archiv|void/i.test(s(p.status)); }), want = s(pay && (pay.pid || pay.projectId || pay.jobId));
+  if (!pay) return null;
+  if (want) { var at = L.filter(function(p){ return s(p.id) === want; })[0]; return at ? { pid: want, how: 'recorded on the job' } : null; }
+  var txt = payText(pay), tk = tokens(txt), ppo = low(s(pay.po)).replace(/[^a-z0-9]/g, ''), pn = normName(payName(pay)), pa = normAddr(s(pay.address || pay.jobAddress)), nt = ' ' + nk(txt) + ' ', hits = null, how = [];
+  function key(label, f){ var h = L.filter(f).map(function(p){ return s(p.id); }); if (!h.length) return; how.push(label); hits = hits ? hits.filter(function(x){ return h.indexOf(x) >= 0; }) : h; }
+  key('PO', function(p){ var po = s(p.autoPO || p.poNumber || p.po).replace(/[^A-Za-z0-9]/g, '').toLowerCase(); return po.length >= 3 && (!!tk[po] || ppo === po); });
+  key('address', function(p){ var c = addrCmp(pa, normAddr(s(p.address))); return c === 'match' || c === 'nozip'; });
+  key('customer name', function(p){ return !!pn && pn.length >= 4 && [p.client, p.customer, p.clientName].some(function(x){ return s(x) && normName(x) === pn; }); });
+  key('job name', function(p){ var jn = nk(p.name); return jn.length >= 5 && nt.indexOf(' ' + jn + ' ') >= 0; });
+  return hits && hits.length === 1 ? { pid: hits[0], how: 'matched by ' + how.join(' + ') } : null;
+}
+module.exports = { jobOf: jobOf, match: match, keysFor: keysFor, openInvoice: openInvoice, balanceOf: balanceOf, normName: normName, normAddr: normAddr, addrCmp: addrCmp, money: money };

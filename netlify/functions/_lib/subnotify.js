@@ -22,7 +22,7 @@
      every BID-SITE notice (the 'Bids' kinds: invites, re-invites, plans posted, addenda, bid-due reminders, Q&A answers, bid notes,
      award / not awarded …) is held in the same quiet hours — the e-mail too, not only the text — and goes at 7:00 AM Central (the
      sub-notify-scheduled run at :02 each hour; quiet hours from the Owner's 📬 Urgent for subs, 6 PM – 7 AM by default; the Central
-     clock with daylight saving). 2 AM → that same morning. Weekends: no weekend rule for bid-site notices (7–6 holds every day).
+     clock with daylight saving). 2 AM → that same morning. Weekends: a bid invite waits for Monday 7:00 AM (INVITEMON, below); the other bid-site notices: 7–6 every day.
      Transactional sends (sign-in / password links the person asked for) still go at once.
      SUB_BID_HOLD_OFF=1 on Netlify turns this e-mail hold off (texts keep the quiet hours, as before).
      · out.sendsAt — when a held notice goes; n.inviteId → the invite row is stamped (sendsAt) and, when it goes, mailedAt.
@@ -101,6 +101,10 @@ function nextOpen(ms, set){
   const d = new Date(Date.UTC(p.y, p.mo - 1, p.d + (p.h < to ? 0 : 1)));
   return CQ.atCentral(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), to);
 }
+/* patch INVITEMON (owner 12/24: "bid invites wait until Monday if in weekend … for us to assign or invite"): a bid INVITE to a sub made on
+   Saturday or Sunday (or held Friday evening) goes Monday 7:00 AM Central. Every other notice as before; a person's "Send now" still sends it at once. */
+function wkend(kind, ms){ if (s(kind) !== 'bid_invite') return false; const d = new Date(dayC(ms) + 'T12:00:00Z').getUTCDay(); return d === 0 || d === 6; }
+function nextFor(kind, ms, set){ let at = nextOpen(ms, set); for (let i = 0; i < 3 && wkend(kind, at); i++) at = nextOpen(at, set); return at; }
 
 /* ── patch BIDPATH SUB3 (owner 12/16: "Emails to subs only go 3 a day — if I have to group notifications together then do that, but max 3
    a day"). At most DAY_MAX (3) e-mails to one sub address per Central day, every kind together (invites, awards, updates / addenda,
@@ -249,8 +253,8 @@ async function send(n){
   const held = {}; if (s(n.jobId)) held.jobId = s(n.jobId); if (s(n.inviteId)) held.inviteId = s(n.inviteId);
   if (s(n.subId)) held.subId = s(n.subId); if (s(n.userId)) held.userId = s(n.userId);   /* patch SUBREPLY: who it is for (the reply address of a held e-mail) */
   const SR = require('./subreply.js'), mctx = SR.ctxForNotice(n, bidKind(kind));   /* patch SUBREPLY: From bids@ / portal@ + the reply address the CRM reads */
-  const bidHold = !trans && bidKind(kind) && quiet(t, set) && s(process.env.SUB_BID_HOLD_OFF) !== '1';   /* SUB_BID_HOLD_OFF=1 (Netlify): the bid-site e-mail hold is off — e-mails go at once, as before */
-  out.sendsAt = new Date(nextOpen(t, set)).toISOString();   /* quiet → this / next 7 AM; capped (one e-mail a day) → tomorrow's 7 AM */
+  const satSun = !n.now && wkend(kind, t), bidHold = !trans && bidKind(kind) && (quiet(t, set) || satSun) && s(process.env.SUB_BID_HOLD_OFF) !== '1';   /* SUB_BID_HOLD_OFF=1 (Netlify): the bid-site e-mail hold is off — e-mails go at once, as before */
+  out.sendsAt = new Date(nextFor(kind, t, set)).toISOString();   /* quiet → this / next 7 AM; capped (one e-mail a day) → tomorrow's 7 AM */
   /* 1. the portal, always (the transactional ones answer the person's own request — nothing to keep) */
   if (!trans && !n.portalDone) {
     for (const e of emails.length ? emails : ['']) {
@@ -302,10 +306,10 @@ async function send(n){
   /* 3. the text — never in quiet hours (it waits for the morning), urgent only */
   if (ph && s(n.text)) {
     if (!trans && ((!out.urgent && pm !== 'text') || pm === 'bell' || pm === 'email')) out.text = 'portal';   /* QUIETTEXT step B: the mode */
-    else if (!trans && capOn && !quiet(t, set) && !(await ST.claimAud('sub', ph, sset)).ok) { out.text = 'portal'; out.capped = true; }   /* QUIETTEXT step B: the sub cap */
+    else if (!trans && capOn && !quiet(t, set) && !satSun && !(await ST.claimAud('sub', ph, sset)).ok) { out.text = 'portal'; out.capped = true; }   /* QUIETTEXT step B: the sub cap */
     else {
       const item = Object.assign({ id: 'q_' + hid('text|' + kind + '|' + ph + '|' + s(n.text)), ch: 'text', key: ph, kind: kind, text: clip(n.text, 600), at: new Date(t).toISOString() }, held);
-      if (!trans && quiet(t, set)) out.text = await enqueue(item) ? 'queued' : 'failed';
+      if (!trans && (quiet(t, set) || satSun)) out.text = await enqueue(item) ? 'queued' : 'failed';
       else if (!trans && !(await claim('text', ph, set.cap, today))) out.text = await enqueue(item) ? 'queued' : 'failed';
       else {
         let ok = false; try { const r = await (n.sendText || D.sendText)(ph, s(n.text)); ok = !!(r && (r.ok === true || r === true)); } catch (e) { ok = false; }
@@ -317,7 +321,7 @@ async function send(n){
   if (out.mail !== 'queued' && out.text !== 'queued') delete out.sendsAt;   /* patch INVITEHOLD */
   else if (out.held === 'grouped' && out.groupAt) out.sendsAt = out.groupAt;   /* patch BIDPATH SUB3 */
   else if (bidHold) out.held = 'quiet';
-  else if (!out.held && out.text === 'queued' && quiet(t, set)) out.held = 'quiet';
+  else if (!out.held && out.text === 'queued' && (quiet(t, set) || satSun)) out.held = 'quiet';
   return out;
 }
 /* the old sendMail answer: true when an e-mail went out now */
@@ -409,7 +413,7 @@ async function flush(opts){
   /* a run that stopped while sending: dropped and logged — never sent a second time */
   const stale = st.q.filter(function(x){ return x.sending && t - Date.parse(x.sendingAt || 0) > STALE_MS; });
   if (stale.length) { await finish(stale, [], { at: new Date(t).toISOString(), stale: stale.map(function(x){ return { id: x.id, kind: x.kind }; }).slice(0, 20), why: 'stopped while sending — not sent again' }); st = load(await D.state().catch(function(){ return null; })); }
-  const ready = st.q.filter(function(x){ return !x.sending; });
+  const ready = st.q.filter(function(x){ return !x.sending && !wkend(x.kind, t); });   /* INVITEMON: an invite waits for Monday */
   if (!ready.length) return out;
   const groups = {}; ready.forEach(function(x){ const k = s(x.ch) + '|' + s(x.key); (groups[k] = groups[k] || []).push(x); });
   const tag = 'f' + t.toString(36) + Math.random().toString(36).slice(2, 6);
@@ -435,15 +439,15 @@ async function flush(opts){
 /* ── patch BIDPATH SUB3: the grouped e-mail for one sub address now (slot 3 — or tomorrow's first) ── */
 const FULL_SAY = 'This sub already had 3 GrayCo e-mails today (the 3-a-day limit) — it goes in tomorrow\'s grouped e-mail at 7:00 AM.';
 async function resched(items, t, set){
-  const at = new Date(nextOpen(t, set)).toISOString(), ids = {}; items.forEach(function(x){ ids[x.id] = 1; });
-  try { await D.cas(function(v){ const st = load(v); let ch = false; st.q.forEach(function(x){ if (ids[x.id] && x.sendsAt !== at) { x.sendsAt = at; ch = true; } }); return ch ? st : undefined; }); } catch (e) {}
-  await stampInvites(items.filter(function(x){ return s(x.inviteId); }), function(){ return { sendsAt: at, why: 'grouped' }; });
+  const at = new Date(nextOpen(t, set)).toISOString(), ids = {}, atOf = function(x){ return x.kind === 'bid_invite' ? new Date(nextFor('bid_invite', t, set)).toISOString() : at; }; items.forEach(function(x){ ids[x.id] = 1; });
+  try { await D.cas(function(v){ const st = load(v); let ch = false; st.q.forEach(function(x){ if (ids[x.id] && x.sendsAt !== atOf(x)) { x.sendsAt = atOf(x); ch = true; } }); return ch ? st : undefined; }); } catch (e) {}
+  await stampInvites(items.filter(function(x){ return s(x.inviteId); }), function(x){ return { sendsAt: atOf(x), why: 'grouped' }; });
   return at;
 }
 async function flushAddr(e, how){
   e = low(e); const t = D.now(), today = dayC(t), set = await settings();
   if (!(await claim('mail', e, DAY_MAX, today))) return { sent: false, full: true };
-  const mine = await take(function(x){ return x.ch === 'mail' && x.key === e; }, 'g' + t.toString(36) + Math.random().toString(36).slice(2, 6));
+  const mine = await take(function(x){ return x.ch === 'mail' && x.key === e && !wkend(x.kind, t); }, 'g' + t.toString(36) + Math.random().toString(36).slice(2, 6));
   if (!mine.length) { await unclaim('mail', e, today); return { sent: false }; }
   const r = await withSlot(function(){ return sendGroup(mine, how || 'group'); }, true);
   if (r.nothing || !r.ok) await unclaim('mail', e, today);
@@ -520,5 +524,5 @@ async function view(){
 }
 module.exports = { KEY, QKEY, KINDS, BY, TRANSACTIONAL, DEF, clean, quiet, dayC, hourC, urgent, why, settings, save, send, mail, handled, flush, bundle, view, _D: D,
   DAY_MAX, NOW_MAX, GROUP_HOUR, CODE_KINDS, FULL_SAY, gateMail, flushAddr, withSlot, inSlot, inGroup, groupTime,   /* patch BIDPATH SUB3 */
-  bidKind, nextOpen, addCheck, checkItem, sendNow, waiting,   /* patch INVITEHOLD */
+  bidKind, nextOpen, nextFor, wkend, addCheck, checkItem, sendNow, waiting,   /* patch INVITEHOLD */
   _reset: function(){ CACHE = null; ACC.clear(); } };

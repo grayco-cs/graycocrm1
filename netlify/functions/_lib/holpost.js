@@ -66,6 +66,7 @@ function day0(iso){ const q = iso.split('-').map(Number); return q; }
 function due(nowMs, days){
   const y0 = C.ctParts(nowMs).y, out = [];
   [y0, y0 + 1].forEach(function(y){ LIST.forEach(function(h){
+    if (SKIP['hol_' + y + '_' + h[0]]) return;
     const d = h[2](y), q = day0(d), at = C.ctToMs(q[0], q[1], q[2], HOUR, 0), e = new Date(Date.UTC(q[0], q[1] - 1, q[2] + h[3])), end = C.ctToMs(e.getUTCFullYear(), e.getUTCMonth() + 1, e.getUTCDate(), END_HOUR, 0);
     if (end <= nowMs || at - nowMs > (days == null ? LEAD_DAYS : days) * 864e5) return;
     out.push({ key: h[0], id: 'hol_' + y + '_' + h[0], title: h[1], day: d, at: at, end: end, caption: h[4](y) + '\n\n#GrayCo #MidSouth #BartlettTN', image: IMG + h[0] + '.jpg', video: VIDEO[h[0]] ? IMG + h[0] + '.mp4' : '' });
@@ -96,7 +97,9 @@ async function draft(o){
   }
   return { ok: true, made: made };
 }
-function passed(rec, nowMs){ return !!(rec && rec.holiday && Date.parse(rec.expireAt || 0) <= nowMs); }
+/* the owner posted this one himself (12/24): not made, and one already waiting or approved is closed, never posted */
+const SKIP = { hol_2026_wintertravel: 1 };
+function passed(rec, nowMs){ return !!(rec && rec.holiday && (Date.parse(rec.expireAt || 0) <= nowMs || SKIP[s(rec.id).replace(/_b$/, '')])); }
 /* one design was approved: the other one of that day leaves ✅ Approvals (a person may still have approved both — then both stand) */
 async function pickOne(o){
   const nowMs = o.now || Date.now(), m = M(), doc = await m.readDoc(), P = m._recs(doc, 'posts').filter(function(r){ return r && r.holiday && /^hol_\d{4}_/.test(s(r.id)); }), base = function(r){ return s(r.id).replace(/_b$/, ''); };
@@ -119,10 +122,10 @@ async function sweep(o){
   const old = m._recs(doc, 'posts').filter(function(r){ return passed(r, nowMs) && /^(draft|waiting|approved|failed)$/.test(s(r.status)); });
   if (!old.length) return { closed: 0 };
   const ids = old.map(function(r){ return s(r.apprId); }).filter(Boolean), at = new Date(nowMs).toISOString();
-  await m.update(function(d){ return old.map(function(x){ const r = m._get(d, 'posts', x.id); if (!r) return null; r.status = 'expired'; r.lastError = 'The day passed before it was posted.'; return ['posts', x.id]; }).filter(Boolean); });
+  await m.update(function(d){ return old.map(function(x){ const r = m._get(d, 'posts', x.id); if (!r) return null; r.status = 'expired'; r.lastError = SKIP[s(r.id).replace(/_b$/, '')] ? 'Skipped: GrayCo already posted this one.' : 'The day passed before it was posted.'; return ['posts', x.id]; }).filter(Boolean); });
   const K = o.core || core();
   if (ids.length) await K.kvListUpdate('gc_approval_queue', function(l){ let n = 0; arr(l).forEach(function(x){ if (x && ids.indexOf(s(x.id)) >= 0 && x.status === 'waiting') { x.status = 'expired'; x.expiredAt = at; x.updatedAt = at; x.note = 'The day passed — nothing was posted.'; n++; } }); return n ? { list: l } : null; });
   return { closed: old.length };
 }
 async function scheduled(o){ o = o || {}; const a = await sweep(o); await pickOne(o); const b = await draft(o); await addVideos(o, due(o.now || Date.now(), LEAD_DAYS)); return { closed: a.closed, made: b.made || [], error: b.error || '' }; }
-module.exports = { LIST: LIST, SECOND: SECOND, VIDEO: VIDEO, WORDS_B: WORDS_B, IMG: IMG, pickOne: pickOne, LEAD_DAYS: LEAD_DAYS, due: due, draft: draft, sweep: sweep, scheduled: scheduled, passed: passed, easter: easter };
+module.exports = { SKIP: SKIP, LIST: LIST, SECOND: SECOND, VIDEO: VIDEO, WORDS_B: WORDS_B, IMG: IMG, pickOne: pickOne, LEAD_DAYS: LEAD_DAYS, due: due, draft: draft, sweep: sweep, scheduled: scheduled, passed: passed, easter: easter };
