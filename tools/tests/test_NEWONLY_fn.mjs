@@ -31,6 +31,7 @@ const inv = o => Object.assign({ id: 'N1', pid: S.pid, invNum: '1042', type: 'cl
 const auto = async (to, meta, tag, body) => { const b = out(); fresh(); let r; await CQ.run(tag || 'customer', async () => { r = to.indexOf('@') > 0
   ? await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer x' }, body: JSON.stringify({ from: 'a@grayco-cs.com', to: [to], subject: body || 'News ' + Math.random(), html: '<p>' + (body || Math.random()) + '</p>' }) })
   : await fetch('https://api.twilio.com/2010-04-01/Accounts/ACtest/Messages.json', { method: 'POST', body: new URLSearchParams({ To: to, From: '+19015550000', Body: body || 'Hi ' + Math.random() }).toString() }); }, meta); return { sent: out() - b, ok: !!(r && r.ok), r }; };
+const putHeld = v => { const T = W.TABLES.gc_lead_inbox_kv = (W.TABLES.gc_lead_inbox_kv || []).filter(x => x.key !== 'gc_cust_quiet'); T.push({ key: 'gc_cust_quiet', value: v, updated_at: W.get ? new Date().toISOString() : '' }); };   /* the server-only store */
 const cust = (id, o) => Object.assign({ id, name: 'Casey ' + id, phone: '901-555-0' + id.slice(-3), email: 'casey' + id + '@example.com', address: id.slice(-3) + ' Oak St, Memphis, TN 38117' }, o);
 const add = (k, x) => W.put(k, (W.get(k) || []).concat([x]));
 
@@ -38,7 +39,7 @@ if (on('1')) { console.log('1 ten waiting messages of a customer from before, Ja
   world('2026-12-29T17:00:00Z', true);
   for (let i = 1; i <= 8; i++) { await queue({ id: 'H' + i, kind: 'document', subject: 'Paper ' + i, html: '<p>Paper number ' + i + '</p>', meta: { ref: 'T' + i } }); await call('admin', { op: 'approve', id: 'H' + i }); }
   await queue({ id: 'WAITS', kind: 'document', subject: 'Paper 9', html: '<p>Paper number 9</p>', meta: { ref: 'T9' } });
-  W.put('gc_cust_quiet', { items: [{ id: 'cq1', kind: 'email', to: S.customer.email, payload: { from: 'a@grayco-cs.com', to: [S.customer.email], subject: 'Paper 10', html: '<p>Paper number 10</p>' }, heldAt: '2027-01-03T23:30:00Z', releaseAt: '2027-01-04T15:00:00Z', status: 'held', tries: 0, meta: {}, rule: 'cust', who: ['e:' + S.customer.email] }] });
+  putHeld({ items: [{ id: 'cq1', kind: 'email', to: S.customer.email, payload: { from: 'a@grayco-cs.com', to: [S.customer.email], subject: 'Paper 10', html: '<p>Paper number 10</p>' }, heldAt: '2027-01-03T23:30:00Z', releaseAt: '2027-01-04T15:00:00Z', status: 'held', tries: 0, meta: {}, rule: 'cust', who: ['e:' + S.customer.email] }] });
   ok(out() === 0, '1a data-entry mode: nothing went in December', said());
   for (const d of ['2027-01-01', '2027-01-02']) await day(d, 9, 4); ok(out() === 0, '1b January 1 and 2: still nothing', said());
   await run('2027-01-04T14:50:00Z'); ok(out() === 0, '1c January 4, 8:50 AM: nothing', said());
@@ -51,7 +52,7 @@ if (on('1')) { console.log('1 ten waiting messages of a customer from before, Ja
 if (on('2')) { console.log('2 a customer from before gets a new job');
   world('2027-01-04T15:30:00Z'); await run('2027-01-04T15:30:00Z');
   const p = { id: 'PNEW2', name: 'Sample Customer — Deck', client: S.customer.name, customerId: S.customer.id, clientEmail: S.customer.email, clientPhone: S.customer.phone, address: '77 New Place, Memphis, TN 38104', pm: S.pm.name, status: 'active', contract: 5000, createdAt: '2027-01-05T15:00:00Z' };
-  W.setAt('2027-01-05T17:00:00Z'); add('projects', p); W.put('invs', [inv({ pid: 'PNEW2' })]); W.put('schedule', [{ id: 'AP2', type: 'Appointment', title: 'Appointment', appointment: true, pid: 'PNEW2', customerId: S.customer.id, date: '2027-01-07', time: '10:00 AM', createdAt: '2027-01-05T16:55:00Z', addedAt: '2027-01-05T16:55:00Z' }]); fresh();
+  W.setAt('2027-01-05T17:00:00Z'); add('projects', p); W.put('invs', [inv({ pid: 'PNEW2', emailedAt: '2027-01-05T17:01:00Z', emailedTo: S.customer.email })]); W.put('schedule', [{ id: 'AP2', type: 'Appointment', title: 'Appointment', appointment: true, pid: 'PNEW2', customerId: S.customer.id, date: '2027-01-07', time: '10:00 AM', createdAt: '2027-01-05T16:55:00Z', addedAt: '2027-01-05T16:55:00Z' }]); fresh();
   for (const t of ['2027-01-05T17:05:00Z', '2027-01-05T17:15:00Z', '2027-01-05T18:15:00Z', '2027-01-06T16:15:00Z']) { await run(t); fresh(); await L('_lib/custtext3.js').sweep({}); fresh(); await C.runReminders({}); }
   await queue({ id: 'TY2', pid: 'PNEW2', kind: 'payment_reminder', subject: 'A friendly reminder', html: '<p>Balance $900.00</p>', meta: { invoiceId: 'N1', invoiceNumber: '1042', balance: 900 } });
   ok(out() === 0, '2a nothing automatic went', said());
@@ -67,7 +68,7 @@ if (on('3')) { console.log('3 a new customer on January 5');
   W.put('schedule', [{ id: 'AP3', type: 'Appointment', title: 'Appointment', appointment: true, apptKind: 'estimate', pid: 'PN3', customerId: c.id, date: '2027-01-07', time: '10:00 AM', createdAt: '2027-01-05T15:55:00Z', addedAt: '2027-01-05T15:55:00Z' }]);
   WEL._D.portalUp = async () => ({ up: true }); await run(T); await run('2027-01-05T16:10:00Z'); await run('2027-01-05T16:20:00Z'); await day('2027-01-05', 11, 6);
   ok(SMS.length === 1 && /GrayCo/.test(SMS[0].Body) && /portal/.test(SMS[0].Body), '3a the welcome text with the portal link, once', [said(), Object.values((L('_lib/welcome.js')._t || {}).x || {})]);
-  const n = []; W.setAt('2027-01-06T16:00:00Z'); for (let i = 0; i < 6; i++) n.push((await auto(c.email, {}, 'x')).sent); ok(n.reduce((a, b) => a + b, 0) === PW.AUTO_DAY, '3b more the next day: the normal limit (' + PW.AUTO_DAY + ')', n);
+  const n = []; W.setAt('2027-01-07T18:00:00Z'); for (let i = 0; i < 6; i++) n.push((await auto(c.email, {}, 'x')).sent); ok(n.reduce((a, b) => a + b, 0) === PW.AUTO_DAY, '3b more the next day: the normal limit (' + PW.AUTO_DAY + ')', n);
 }
 if (on('4')) { console.log('4 no date on the record');
   world('2027-01-05T17:00:00Z'); add('customers', cust('U401')); add('customers', cust('CUST' + Date.parse('2027-01-05T16:00:00Z').toString(36), { email: 'idtime@example.com', phone: '901-555-0777', address: '' })); add('leads', cust('U402', { createdAt: '2027-01-05T16:00:00Z', importedHistory: true }));
