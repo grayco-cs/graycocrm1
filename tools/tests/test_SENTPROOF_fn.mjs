@@ -61,6 +61,18 @@ const DRAG = T.findIndex(x => /^progress drag/.test(x[0])), dg = T.splice(DRAG, 
 T.forEach(([w, j, r]) => ok(j.got().length === 1 && /is ready/.test(j.got()[0].Body), w, [j.got().map(x => x.Body.slice(0, 50)), r]));
 await workday('2026-12-01'); await workday('2026-12-02'); ok(T.every(x => x[1].got().length === 1), 'the next day: none of them again', T.map(x => x[1].got().length));
 
+console.log('A2. the due date in the page’s own invoice check (patch INVRULE)');
+{ const n0 = h.lastIndexOf('<script', h.indexOf('window._gcNormalizeInvoice = function')), n1 = h.indexOf('>', n0) + 1, src = h.slice(n1, h.indexOf('</script>', n1)); const any = new Proxy(function () {}, { get: (_, p) => p === Symbol.toPrimitive ? () => '' : any, apply: () => any, set: () => true });
+  const w = { console: { log() {}, warn() {} }, setTimeout() {}, setInterval() {}, localStorage: { getItem: () => null, setItem() {} }, addEventListener() {}, GCSentProof: require(path.join(W.ROOT, 'sentproof-core.js')), document: any, Date }; w.window = w; vm.createContext(w); try { vm.runInContext(src, w); } catch (e) {}
+  at('2026-12-10 10:00'); const run = (o, click) => { const i = Object.assign({ id: 'E', type: 'client', amt: 5, date: '2026-12-01' }, o); w.__GC_MANUAL_AT__ = click ? Date.now() : 0; w._gcNormalizeInvoice(i); w._gcNormalizeInvoice(i); return i; };
+  const snt = { status: 'sent', sentDate: '2026-12-08', sentBy: S.pm.name }, D15 = '2026-12-16';
+  ok(['draft', 'pending', 'pm_review'].every(st => { const a = run({ status: st, due: D15, dueDate: D15 }), b = run({ status: st, due: D15, dueDate: D15 }, 1); return a.due === D15 && a.dueDate === D15 && b.due === D15 && a.status === st; }), 'a draft’s due date is not emptied, also right after a click');
+  ok(run({ status: 'draft' }).due === undefined || run({ status: 'draft' }).due === '', 'a draft without one does not get one');
+  ok(run({ ...snt }).due === '2027-01-07', 'sent without a due date: 30 days, as before'); ok(run({ ...snt, payTerms: 'net15' }).due === '2026-12-23' && run({ ...snt, payTerms: 'receipt' }).due === '2026-12-08', 'sent without one on a net 15 / on receipt job: its own terms');
+  ok(run({ ...snt, due: D15 }).due === D15, 'sent with its own due date: stays'); { const x = run({ ...snt, due: '2026-12-02', dueDate: '2026-12-02', payTerms: 'net15' }); ok(x.due === '2026-12-23', 'a draw that waited past its due date: 15 days from the day it was sent', x); }
+  ok(run({ ...snt, due: '2026-12-08', dueTyped: true }).due === '2026-12-08' && run({ ...snt, due: '2026-12-08' }).due === '2027-01-07', 'due the day it is sent: stays when a person typed it');
+  const back = o => run(Object.assign({}, snt, { status: 'draft' }, o), 1); ok(!back({ due: '2027-01-07' }).due && back({ due: D15 }).due === D15 && back({ due: '2027-01-07', dueTyped: true }).due === '2027-01-07', 'put back to draft: only the counted date goes'); }
+
 console.log('B. nobody sent it: no text');
 at('2026-12-03 10:00'); const d3 = '2026-12-03', B = [], b = (l, o, c) => { const j = job(), id = 'N' + k; B.push([l, j]); put([mk(id, Object.assign({ pid: j.id }, o))]); if (c) W.put('gc_approval_queue', W.get('gc_approval_queue').concat([c(id)])); };
 b('a draft the clean-up turned into Sent (status and sent date only)', { status: 'sent', sentDate: d3, due: '2027-01-02' }); b('the same, now called Overdue', { status: 'overdue', sentDate: d3, due: d3 });
@@ -85,7 +97,7 @@ blind = true; let thr = false; try { await why('D4'); } catch (e) { thr = true; 
 const pj = cut('window._gcSetProjectPct = function', h.lastIndexOf('window._gcSetProjectPct = function', h.indexOf("createdBy: 'auto-draw'\n"))); ok(!/sentDate: *today/.test(pj) && /createdBy: 'auto-draw'/.test(pj), 'the older slider draw is made without a sent date');
 { const SP = require(path.join(W.ROOT, 'sentproof-core.js')); ok(SP.ofRecord({ sentBy: 'Cronin Automan' }) && !SP.ofRecord({ sentBy: 'cron' }) && !SP.ofRecord({ sentBy: 'auto (1-day)' }) && !SP.ofRecord({ sentBy: 'Automatic (Trust)' }), 'a person called Cronin is a person, a timer is not'); }
 /* the invoice editor itself, with a small stand-in for the form (a list without the right entry shows its first one, as in a browser) */
-{ const code = said + ';\n' + cut('window._gcInvoiceEditor = async function'), SP = require(path.join(W.ROOT, 'sentproof-core.js'));
+{ const code = 'var TERMS=30;' + said + ';\n' + cut('window._gcInvTerm = function') + ';\n' + cut('window._gcInvoiceEditor = async function'), SP = require(path.join(W.ROOT, 'sentproof-core.js'));
   const edit = async (rec, change) => { let list = [Object.assign({ id: 'A', pid: 'J', type: 'client', desc: 'x', amt: 900, date: '2026-10-20' }, rec)]; const els = {}, el = id => els[id] || null;
     const w = { console, Date, setTimeout() {}, alert() {}, today: () => '2026-12-24', uid: () => 'N', money: x => '$' + x, esc: v => String(v == null ? '' : v), GCSentProof: SP, _gcMeUser: () => ({ name: S.pm.name }), localStorage: { getItem: () => null }, _crm: {}, idbGet: async () => [{ id: 'J', name: 'Job' }], __GC_LIVE: () => [{ id: 'J', name: 'Job' }], __GC_NE: x => x, getInvs: async () => list, getPays: async () => ({}), setInvs: async l => { list = l; }, _gcInvoicePaid: () => 0 };
     w.document = { body: { appendChild() {} }, getElementById: el, createElement: () => { const o = { style: {}, remove() {} }; Object.defineProperty(o, 'innerHTML', { set(v) { for (const m of v.matchAll(/<(?:input|button|div) id="(_ie_\w+)"([^>]*)/g)) els[m[1]] = { value: (/value="([^"]*)"/.exec(m[2]) || ['', ''])[1], style: {} };
@@ -98,6 +110,8 @@ const pj = cut('window._gcSetProjectPct = function', h.lastIndexOf('window._gcSe
   ok(!bad2.length, 'a draft, one waiting for approval and one in review: stay too, no sent date, their own due date kept', bad2);
   let x = await edit({ status: 'overdue', ...SD }, e => { e._ie_status.value = 'draft'; }); ok(x.status === 'draft' && !x.sentDate && x.due === SD.due && SP.unsent(x), 'put back to draft by a person: the sent date goes', x);
   x = await edit({ status: 'draft' }, e => { e._ie_status.value = 'sent'; }); ok(x.status === 'sent' && x.sentDate && x.sentBy === S.pm.name, 'a draft set to sent: who sent it is on it', x);
+  x = await edit({ status: 'draft', payTerms: 'net15' }, e => { e._ie_sent.value = '2026-12-20'; e._ie_sent.onchange(); }); ok(x.due === '2027-01-04' && x.terms === 'Net 15', 'a sent date typed on a net 15 invoice: due 15 days later, not 30', x);
+  x = await edit({ status: 'draft' }, e => { e._ie_due.value = '2026-12-24'; e._ie_due.onchange(); e._ie_sent.value = '2026-12-24'; e._ie_sent.onchange(); }); ok(x.due === '2026-12-24' && x.dueTyped, 'a due date a person typed is not written over by the sent date', x);
   x = await edit({ status: 'draft' }, e => { e._ie_sent.value = '2026-12-20'; e._ie_sent.onchange(); }); ok(x.sentDate === '2026-12-20' && x.sentBy === S.pm.name && !SP.unsent(x), 'a sent date typed on a draft: counts as sent, as before', x); }
 ok(/if\(doEmail\) invRec=window\._gcSaidSent/.test(h), 'Preview / Save PDF is not a send');
 console.log(`${n - bad}/${n} passed`); process.exit(bad ? 1 : 0);

@@ -54,10 +54,25 @@ INDEX = [
  ("  var asked = askedGet(), now = Date.now();\n  var todo = invs", "  var asked = askedGet(), now = Date.now(), day = new Date(now).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });\n  var todo = invs"),
  ("      a.at = Date.now(); a.n = (a.n || 0) + 1;\n      if(j.ok || j.noEmail",
   "      a.at = Date.now(); if(j.__status === 404){ a.gone = a.goneOn === day ? (a.gone || 0) + 1 : 1; a.goneOn = day; } else a.n = (a.n || 0) + 1;   /* patch INVRULE: the cloud does not have it (yet): two tries a day */\n      if(j.ok || j.noEmail"),
- # a draft's own due date (net 15) stays: the clean-up emptied it, so the invoice went out with 30 days
+ # the due date a person typed, or the job's payment terms (net 15, on receipt), stays: the clean-up emptied it on a draft and gave every invoice 30 days
+ ("/* \u2500\u2500 make one invoice tell a consistent story \u2500", """/* patch INVRULE: the invoice's own payment terms; without any it is Net 30, as before */
+window._gcInvTerm = function(inv){
+  var t=String((inv&&inv.payTerms)||'').toLowerCase().replace(/[^a-z0-9]/g,''), m=/^net(\\d{1,3})$/.exec(t), n=/receipt/.test(t)?0:m?+m[1]:TERMS;
+  return { days:n, label:n?'Net '+n:'Due on receipt' };
+};
+/* \u2500\u2500 make one invoice tell a consistent story \u2500"""),
+ ("      var wantP=ymd(plus(sp,TERMS));", "      var wantP=ymd(plus(sp,window._gcInvTerm(inv).days));"),
+ ("      if(!haveP || String(haveP)<=ymd(sp)){ inv.due=inv.dueDate=wantP; }", "      if(!haveP || (String(haveP)<=ymd(sp) && !inv.dueTyped)){ inv.due=inv.dueDate=wantP; }"),
  ("    inv.due=''; inv.dueDate='';\n    return (inv.status+'|'+inv.due+'|'+inv.dueDate+'|'+inv.sentDate)!==before;\n  }\n\n  var s=window._gcInvSentDate(inv);",
-  "    if(before.split('|')[3]!==String(inv.sentDate)){ inv.due=''; inv.dueDate=''; }   /* patch INVRULE: only one that was sent loses its due date with the sent date */\n    return (inv.status+'|'+inv.due+'|'+inv.dueDate+'|'+inv.sentDate)!==before;\n  }\n\n  var s=window._gcInvSentDate(inv);"),
- ("  if(!s){\n    inv.status='draft';\n    inv.due=''; inv.dueDate='';", "  if(!s){\n    if(st!=='draft'){ inv.due=''; inv.dueDate=''; }   /* patch INVRULE: a draft keeps the due date somebody gave it */\n    inv.status='draft';"),
+  "    var _bs=before.split('|')[3], _bd=String(inv.due||inv.dueDate||'').slice(0,10);\n    if(/^\\d{4}-\\d{2}-\\d{2}/.test(_bs) && !inv.sentDate && !inv.dueTyped && _bd===ymd(plus(new Date(_bs.slice(0,10)+'T12:00:00'),window._gcInvTerm(inv).days))){ inv.due=''; inv.dueDate=''; }   /* patch INVRULE: only the date this check had counted from the sent date goes with it; one a person typed stays */\n    return (inv.status+'|'+inv.due+'|'+inv.dueDate+'|'+inv.sentDate)!==before;\n  }\n\n  var s=window._gcInvSentDate(inv);"),
+ ("  // 4. never sent: it is a draft, whatever it used to say. No due date.\n  if(!s){\n    inv.status='draft';\n    inv.due=''; inv.dueDate='';", "  // 4. never sent: it is a draft, whatever it used to say. Its due date is left as it is (patch INVRULE).\n  if(!s){\n    inv.status='draft';"),
+ ("  var want=ymd(plus(s,TERMS));\n  var have=inv.due||inv.dueDate||'';\n  if(!have || String(have)<=ymd(s)) {", "  var _tm=window._gcInvTerm(inv), want=ymd(plus(s,_tm.days));   /* patch INVRULE: its own payment terms */\n  var have=inv.due||inv.dueDate||'';\n  if(!have || (String(have)<=ymd(s) && !inv.dueTyped)) {"),
+ ("  inv.terms=inv.terms||'Net 30';\n  if(!inv.created", "  inv.terms=inv.terms||_tm.label;\n  if(!inv.created"),
+ # the invoice editor
+ ("    var _typed=false, _was=Object.assign({},inv), _st0=document.getElementById('_ie_status').value;", "    var _typed=false, _was=Object.assign({},inv), _st0=document.getElementById('_ie_status').value, _dt=false, _tm=window._gcInvTerm(inv);   /* patch INVRULE: _dt = a person typed the due date */\n    dueEl.onchange=function(){ _dt=!!dueEl.value; };"),
+ ("        var d=new Date(sentEl.value+'T12:00:00'); d.setDate(d.getDate()+30);\n        dueEl.value=", "        var d=new Date(sentEl.value+'T12:00:00'); d.setDate(d.getDate()+_tm.days);\n        if(!_dt && !inv.dueTyped) dueEl.value="),
+ ("        var d2=new Date(sent+'T12:00:00'); d2.setDate(d2.getDate()+30); due=d2.toISOString().slice(0,10);\n      }\n", "        var d2=new Date(sent+'T12:00:00'); d2.setDate(d2.getDate()+_tm.days); due=d2.toISOString().slice(0,10);\n      }\n      if(_dt && due) inv.dueTyped=true; else if(!due) delete inv.dueTyped;\n"),
+ ("        due:due, dueDate:due, terms:'Net 30',\n        type:inv.type||'client',", "        due:due, dueDate:due, terms:inv.terms||_tm.label,\n        type:inv.type||'client',"),
  # the old lists
 
  ('title:"Open the invoice, download the PDF to email, then mark it sent (logged)"', 'title:"Send it to the customer"'),

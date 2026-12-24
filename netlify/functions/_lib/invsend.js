@@ -90,6 +90,7 @@ function brought(body, data, D, who, em){
   if (deleted(data, body.invoiceId)) return { gone: true, error: 'This invoice was deleted.' };
   if (typeof v !== 'object' || Array.isArray(v) || s(v.id) !== s(body.invoiceId)) return NOT_YET;
   if (JSON.stringify(v).length > 300000 || v.type !== 'client' || !s(v.pid)) return old && s(old.pid || old.projectId) === s(v.pid) && Math.abs(D.amount(v) - D.amount(old)) < 0.005 ? null : NOT_YET;   /* too big to send along: the saved one only when it is the same money */
+  if (old && /^(sub|supplier|vendor|bill)$/.test(low(old.type))) return NOT_YET;   /* a bill somebody sent us never becomes a customer invoice */
   const was = typeof body.was === 'string' ? body.was : v.updatedAt, mine = old && old.sendPress && v.sendPress && s(old.sendPress.at) === s(v.sendPress.at) && low(old.sendPress.email) === low(v.sendPress.email);
   if (!mine && SR.newerEdit(old, was, v)) return { changed: true, error: CHANGED };
   if (old && s(old.pid || old.projectId) && s(old.pid || old.projectId) !== s(v.pid)) { const p0 = D.invoiceAndJob(data, s(v.id)); if (p0 && !(D.admin || D.office || roleFor(data, p0.p, em, D.pmOf))) return { error: NOTMINE }; }
