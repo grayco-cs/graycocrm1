@@ -9,7 +9,7 @@ import { smoothPoly, kidneyPts } from './geom.js';
 import { STYLES, styleById, applyStyle, autoFurnish, roomType } from './styles.js';
 import { normCode, parseEstimateText } from './pricebook.js';
 import { DEFAULT_CATALOG, CATEGORIES, UNITS, KINDS, findProduct, categoryName, CSV_COLUMNS, toCSV, catalogFromCSV, EXTERIOR_CATS, OUTDOOR_CATS } from './catalog.js';
-import { computeTakeoff, estimateCSV, lineItemsCSV, roomStats, defaultsMap, excludesPlaceholders, WALLS_OLD, NOT_PROVEN, waits, waitNames } from './takeoff.js';
+import { computeTakeoff, estimateCSV, lineItemsCSV, roomStats, defaultsMap, excludesPlaceholders, WALLS_OLD, NOT_PROVEN, waits, waitNames, noSizesOut } from './takeoff.js';
 import { isPlaceholder } from './crm.js';
 import { priceBookFromCSV } from './pricebook.js';
 import * as store from './store.js';
@@ -1307,7 +1307,7 @@ const app = {
     if (kind === 'json') { await this.saveToComputer(); return; }
     else if (kind === 'csv') { store.download(base + '-estimate.csv', estimateCSV(P, this.takeoffNow()), 'text/csv'); this.offerSent(); }
     else if (kind === 'lines') store.download(base + '-line-items.csv', lineItemsCSV(P, this.takeoffNow()), 'text/csv');
-    else if (kind === 'planpng') { const a = document.createElement('a'); a.href = await brandStamp(this.plan.snapshot()); a.download = base + '-' + this.level.name.replace(/\s+/g, '-') + '.png'; a.click(); }
+    else if (kind === 'planpng') { const a = document.createElement('a'); a.href = await brandStamp(this.plan.snapshot(1600, 1100, 'file')); if (noSizesOut(this.level)) this.toast('The sizes are left off: the walls are not checked against the sheet yet.'); a.download = base + '-' + this.level.name.replace(/\s+/g, '-') + '.png'; a.click(); }
     else if (kind === 'png' || kind === 'glb') {
       const v = await this.load3D(); if (!v) return;
       const wasHidden = $('#view-pane').hidden;

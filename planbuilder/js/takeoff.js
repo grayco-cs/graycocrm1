@@ -112,6 +112,8 @@ export const roofsFromWalls = P => { const L = (P.levels || [])[(P.levels || [])
 export const NOT_PROVEN = 'Not proven: measure before you use this';
 export const floorRead = L => !!(L && L.planSrc && (L.walls || []).length && !(L.wallsRead && L.wallsRead.ok));
 export const waits = l => !!(l && (l.measure || l.held));
+/* patch PBSIMPLE: a floor nobody has checked against its sheet: no size and no area of it goes to anybody outside (page, PDF, picture) */
+export const noSizesOut = L => floorRead(L) || wallsNotSure(L);
 export const wallsUnchecked = L => !!(L && L.planSrc && !L.wallsRead && (L.walls || []).length);
 
 // opts.book: a price list ({ name, items: {CODE: {desc, unit, replace, remove, material}} }) to price from
@@ -378,13 +380,14 @@ export function waitNames(t) { const L = t.lines.filter(waits), by = []; L.forEa
 export function estimateCSV(project, t) {
   const q = v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
   const rows = [['Group', 'Code', 'Item', 'Qty', 'Unit', 'Material/unit', 'Labor/unit', 'Material', 'Labor', 'Total', 'Priced from', 'Where']];
-  t.groups.forEach(g => g.lines.forEach(l => rows.push([g.name, l.code || '', l.name, l.measure ? '' : l.qty.toFixed(2), l.unit, l.price.toFixed(2), l.labor.toFixed(2), l.material.toFixed(2), l.laborTotal.toFixed(2), l.total.toFixed(2), l.priced === 'list' ? t.pricedFrom : 'Catalog', (l.held ? NOT_PROVEN + '. ' : '') + l.source])));
+  t.groups.forEach(g => g.lines.forEach(l => rows.push([g.name, l.code || '', l.name, waits(l) ? '' : l.qty.toFixed(2), l.unit, l.price.toFixed(2), l.labor.toFixed(2), ...[l.material, l.laborTotal, l.total].map(v => l.held ? '' : v.toFixed(2)), l.priced === 'list' ? t.pricedFrom : 'Catalog', (l.held ? NOT_PROVEN + ` (read from the sheet: ${l.qty.toFixed(2)} ${l.unit}). ` : '') + l.source])));
   rows.push([]);
   const T = t.totals, st = project.settings;
   const tot = (label, v) => rows.push(['', '', label, '', '', '', '', '', '', v.toFixed(2)]);
+  if (t.lines.some(l => l.held)) tot('Total without the lines not proven', provenTotal(t, st)); else {   /* patch PBSIMPLE: what waits is in no total that leaves */
   tot(t.book ? 'Line items' : 'Material', t.book ? T.material + T.labor : T.material);
   if (!t.book) tot('Labor', T.labor);
-  tot(`Tax ${st.taxRate}% on material`, T.tax); tot(`Overhead ${st.overheadPct}%`, T.overhead); tot(`Profit ${st.profitPct}%`, T.profit); tot('Total', T.grand);
+  tot(`Tax ${st.taxRate}% on material`, T.tax); tot(`Overhead ${st.overheadPct}%`, T.overhead); tot(`Profit ${st.profitPct}%`, T.profit); tot('Total', T.grand); }
   rows.push([]); rows.push(['', '', 'Prices from: ' + t.pricedFrom]);
   return rows.map(r => r.map(q).join(',')).join('\r\n');
 }

@@ -6,6 +6,7 @@ import { layerState } from './layers.js';
 import { dist, lerp, snapPt, snapAngle, projectOnSeg, pointInPoly, centroid, polyArea, fmtFtIn, wallLength, wallDir, wallOpenings, ridgeAxis, bbox, EPS } from './geom.js';
 import { addWall, addRoom, addOpening, addItem, addRoof, wallsAtPoint, wallsForRoom, rectPts, removeWall } from './model.js';
 import { findProduct } from './catalog.js';
+import { noSizesOut } from './takeoff.js';
 import { parseFtIn as parseLen } from './geom.js';
 import { ask } from './ask.js';
 
@@ -558,7 +559,7 @@ export class Plan2D {
     if (!archOff) { this.drawWalls(); this.drawOpenings(); if (LS.furn.on) this.drawItems(); }
     if (this.app.drawWater) this.app.drawWater(this);
     if (!archOff) this.drawRoomLabels();
-    if (this.app.drawPlanLayers && LS.notes.on) this.app.drawPlanLayers(this);   // plan-set layers + unverified marks (planset.js)
+    if (this.app.drawPlanLayers && LS.notes.on && this.out !== 'send') this.app.drawPlanLayers(this);   // plan-set layers + unverified marks (planset.js)
     this.drawSelectionDims();
     this._keepBase();
     this.drawTools();
@@ -622,15 +623,17 @@ export class Plan2D {
       }
     });
   }
+  /* patch PBSIMPLE: no size of a floor nobody checked on a drawing for somebody else: the PDF ('send'), the picture ('file'), the customer view */
+  noSizes() { return !!(this.out || this.app.customer) && noSizesOut(this.level); }
   drawRoomLabels() {
-    const c = this.ctx;
+    const c = this.ctx, no = this.noSizes();
     this.level.rooms.forEach(r => {
       const ct = this.app.rooms ? this.app.rooms.nameAt(r, centroid(r.points)) : centroid(r.points), s = this.toScreen(ct), cl = this.app.rooms && this.app.rooms.clear(r);
       if (this.view.scale > 5) {
         c.fillStyle = this.colors.text; c.textAlign = 'center';
         c.font = `600 ${Math.min(14, Math.max(10, this.view.scale * 0.8))}px system-ui, sans-serif`;
         c.lineJoin = 'round'; c.strokeStyle = this.colors.bg; c.lineWidth = 3.5;
-        c.strokeText(r.name, s.x, s.y - 2); c.fillText(r.name, s.x, s.y - 2);
+        c.strokeText(r.name, s.x, s.y - 2); c.fillText(r.name, s.x, s.y - 2); if (no) { c.textAlign = 'start'; return; }
         c.font = `${Math.min(12, Math.max(9, this.view.scale * 0.65))}px system-ui, sans-serif`;
         c.fillStyle = this.colors.dim;
         const bb = bbox(r.points);
@@ -672,7 +675,7 @@ export class Plan2D {
         if (isSel) { this.handle(w.a); this.handle(w.b); }
       }
       // length label
-      if (this.app.showDims && this.view.scale > 4) {
+      if (this.app.showDims && this.view.scale > 4 && !this.noSizes()) {
         const L = this.app.rooms ? this.app.rooms.wallLen(w, wallLength(w)) : wallLength(w); if (L < 1.5) return;
         const m = lerp(w.a, w.b, 0.5), d = wallDir(w), off = (w.thickness / 2) + 10 / this.view.scale;
         const n = { x: -d.y, y: d.x };
@@ -871,14 +874,14 @@ export class Plan2D {
   }
 
   // PNG of the plan for printing (white background, fitted).
-  snapshot(widthPx = 1600, heightPx = 1100) {
+  snapshot(widthPx = 1600, heightPx = 1100, out = '') {
     const saved = { view: { ...this.view }, w: this.w, h: this.h, dpr: this.dpr, sel: this.app.selection };
     const cv = document.createElement('canvas'); cv.width = widthPx; cv.height = heightPx;
     const oldCv = this.cv, oldCtx = this.ctx;
     this.cv = cv; this.ctx = cv.getContext('2d'); this.w = widthPx; this.h = heightPx; this.dpr = 1;
     this.app.selection = null; const oldTool = this.app.tool; this.app.tool = 'none'; this.snapMark = null;
-    document.documentElement.classList.add('print-colors');
-    this.fit();
+    document.documentElement.classList.add('print-colors'); this.out = out;
+    try { this.fit(); } finally { this.out = ''; }
     document.documentElement.classList.remove('print-colors');
     const url = cv.toDataURL('image/png');
     this.cv = oldCv; this.ctx = oldCtx; this.view = saved.view; this.w = saved.w; this.h = saved.h; this.dpr = saved.dpr; this.app.selection = saved.sel; this.app.tool = oldTool;

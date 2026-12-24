@@ -5,6 +5,7 @@
 // (designpage-core.js wordsOnly / forCustomer); one job at a time; nobody is texted or e-mailed by it. Someone from the website design tool has no
 // portal yet: finished pictures go to their own design page, and no portal is made.
 import { design, wordsOnly } from './designpage-core.js';
+import { noSizesOut } from './takeoff.js';
 import { needs } from './attic-core.js';
 import { hasRooms } from './room-core.js';
 import { bridge } from './ebsync.js';
@@ -58,7 +59,7 @@ export function installSend(app) {
   S.planPages = async () => {
     const lv = app.level, out = [], logo = await load(new URL('../img/grayco-logo-navy.png', import.meta.url).href).catch(() => null), title = wordsOnly((P().designPage || {}).title || design(P(), app.catalog).title, 80);
     for (const L of P().levels.filter(l => (l.walls || []).length || (l.rooms || []).length)) {
-      const u = L.underlay, uh = u && u.hidden; if (u) u.hidden = true; app.level = L; let img; try { img = await load(app.plan.snapshot(2000, 1290)); } finally { if (u) { if (uh === undefined) delete u.hidden; else u.hidden = uh; } }
+      const u = L.underlay, uh = u && u.hidden; if (u) u.hidden = true; app.level = L; let img; try { img = await load(app.plan.snapshot(2000, 1290, 'send')); } finally { if (u) { if (uh === undefined) delete u.hidden; else u.hidden = uh; } }
       const c = document.createElement('canvas'); c.width = 2200; c.height = 1700; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 2200, 1700); if (logo) { const h = 130; x.drawImage(logo, 100, 70, logo.width * h / logo.height, h); }
       x.fillStyle = '#12161b'; x.textAlign = 'right'; x.font = '700 46px Inter, Arial, sans-serif'; x.fillText(title, 2100, 130, 1300); x.font = '400 32px Inter, Arial, sans-serif'; x.fillStyle = '#4b5563'; x.fillText(wordsOnly(L.name, 60) + ' floor plan'.replace(/^ floor/, /floor/i.test(L.name) ? '' : ' floor'), 2100, 180); x.fillRect(100, 225, 2000, 2); x.drawImage(img, 100, 250); x.textAlign = 'left'; x.font = '400 26px Inter, Arial, sans-serif'; x.fillText('This is a design. Sizes are measured on site before anything is ordered. GrayCo Construction Services', 100, 1630);
       out.push({ src: c.toDataURL('image/jpeg', 0.86), w: 2200, h: 1700, name: L.name });
@@ -75,7 +76,7 @@ export function installSend(app) {
     if (!drawn()) { app.toast(P().attic ? 'First the size of the main attic.' : 'Draw or open a plan first.'); return; }
     if (app.frame) app.frame.more(false); if (app.hasJob && !app.hasJob.need('send it')) return;   /* patch PLANHASJOB */
     if (o.video) S.video = { ...o.video, plan: P().id }; if (S.video && S.video.plan !== P().id) S.video = null;
-    const D = design(P(), app.catalog), { o: ov, body } = X.sheet('dp-sheet', 'Send to customer'), dp0 = P().designPage || {}, photos = P().refPhotos || [], miss = P().attic ? needs(P()) : [], rooms = (() => { try { return hasRooms(P()); } catch (e) { return false; } })();
+    const D = design(P(), app.catalog), { o: ov, body } = X.sheet('dp-sheet', 'Send to customer'), dp0 = P().designPage || {}, photos = P().refPhotos || [], wait = [...new Set(P().levels.filter(noSizesOut).map(L => 'sheet ' + ((L.wallsRead && L.wallsRead.sheet) || (L.planSrc && L.planSrc.sheet) || L.name)))], miss = P().attic ? needs(P()) : [], rooms = (() => { try { return hasRooms(P()); } catch (e) { return false; } })();
     const st = { s: null, busy: false, pics: null, html: '', M: null, saved: '', place: 'portal', done: false, tick: { d3: true, pics: true, pdf: P().levels.some(l => (l.walls || []).length || (l.rooms || []).length), choose: rooms, video: !!S.video } }, T = st.tick, stale = dp0.text && dp0.base !== D.text;
     const row = (k, name, note, off) => `<label class="sd-k"${off ? ' aria-disabled="true"' : ''}><input type="checkbox" data-p="${k}"${T[k] && !off ? ' checked' : ''}${off ? ' disabled' : ''}><span><b>${name}</b>${note ? `<small data-n="${k}">${note}</small>` : ''}</span></label>`, extra = slots('send').filter(x => x.build), goes = slots('send').filter(x => !x.build && x.go); extra.forEach(x => { T['x:' + x.id] = x.on !== false; });
     body.innerHTML = `<div class="sd"><div class="sd-v" data-f><div class="w">Making the preview…</div></div><div class="sd-f">
@@ -87,6 +88,7 @@ export function installSend(app) {
         <label style="margin-bottom:4px"><span>Description</span><textarea data-d maxlength="600">${esc(dp0.text || D.text)}</textarea></label><p class="at-warn" data-stale ${stale ? '' : 'hidden'} style="margin:0 0 6px">The plan changed after this was written. Check the words.</p><button type="button" class="at-lnk" data-own ${dp0.text ? '' : 'hidden'}>Use the words from the plan</button>
         <b style="font-size:13.5px;display:block;margin-top:8px">Listed on the page</b><ul class="dp-list">${D.list.map(x => `<li>${esc(x)}</li>`).join('') || '<li>No rooms on the plan yet.</li>'}</ul>
         ${photos.length ? `<b style="font-size:13.5px;display:block;margin-bottom:6px">Photos for the customer</b>${photos.map(p => `<div class="dp-ph" data-ph="${esc(p.id)}"><input type="checkbox" aria-label="Put this photo on the page"${p.page ? ' checked' : ''}><img alt="" src="${esc(p.thumb || '')}"><input type="text" maxlength="100" placeholder="Words under it" value="${esc(p.cap || '')}"></div>`).join('')}` : ''}</details>
+      ${wait.length ? `<p class="at-warn" data-wait style="margin:0">Sizes stay off: nobody has checked the walls of ${esc(wait.join(', '))} yet. <button type="button" class="at-lnk" data-check>Check the walls</button></p>` : ''}
       ${miss.length ? `<p class="at-warn" style="margin:0">Still needs measuring: ${esc(miss.map(x => x.t).join(', '))}. The page leaves it out or says so.</p>` : ''}
       <div class="sd-b"><p class="dp-st" data-st role="status"></p><div class="r" data-b></div></div></div></div>`;
     const $ = q => body.querySelector(q), $$ = q => [...body.querySelectorAll(q)], say = (t, k) => { const e = $('[data-st]'); if (!e) return; e.textContent = t || ''; e.classList.toggle('bad', k === 'bad'); e.classList.toggle('ok', k === 'ok'); };
@@ -116,6 +118,7 @@ export function installSend(app) {
     $$('[data-p]').forEach(i => { i.onchange = () => { T[i.dataset.p] = i.checked; if (/^(d3|pics)$/.test(i.dataset.p)) draw(); }; });
     $$('.dp-ph').forEach(e => { const p = photos.find(x => x.id === e.dataset.ph), [c, t] = e.querySelectorAll('input'); c.onchange = () => { p.page = c.checked; changed(); }; t.onchange = () => { p.cap = wordsOnly(t.value, 100); if (p.page) changed(); else app.commit('Photo'); }; });
     $$('[data-go]').forEach(b => { b.onclick = () => { const g = goes.find(x => x.id === b.dataset.go); keep(); ov.querySelector('[data-x]').click(); g.go(app); }; });
+    if ($('[data-check]')) $('[data-check]').onclick = async () => { keep(); ov.querySelector('[data-x]').click(); await app.setView('estimate'); const e = document.querySelector('[data-walls]'); if (e) e.scrollIntoView({ block: 'center' }); };
     const need = x => { if (!x || !x.ok) throw new Error(x && x.error || 'it was not saved'); return x; };
     /* the page (3D and pictures), then the papers next to it */
     async function save(B, J) {
