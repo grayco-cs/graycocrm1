@@ -189360,7 +189360,7 @@ css.textContent = '.apf-box{margin-top:8px;padding:8px 10px;border:1px solid #fc
   var US = W._gcUniversalSearch; if (typeof US !== 'function' || US.__apf) return;
   var w = function(){
     try { if (W._gcOnePickerClose) W._gcOnePickerClose(); } catch (e) {}
-    var ins = D.querySelectorAll('#_usInput'); if (ins.length) { var ov = ins[ins.length - 1].closest('._gcSheetOv'); if (ov) { try { ins[ins.length - 1].focus(); } catch (e) {} return; } }
+    var ins = D.querySelectorAll('#_usInput'); if (ins.length) { var ov = ins[ins.length - 1].closest('._gcSheetOv'); if (ov) { try { D.body.appendChild(ov); /* patch SEARCHFRONT: on top of what covers it */ ins[ins.length - 1].focus(); } catch (e) {} return; } }
     return US.apply(this, arguments);
   };
   w.__apf = true; W._gcUniversalSearch = w;
