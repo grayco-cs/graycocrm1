@@ -369,6 +369,7 @@ async function staffAct(body, who){
     const items = act === 'quote' ? [{ planId: body.planId, contractId: body.contractId, price: body.price }] : (Array.isArray(body.items) ? body.items.slice(0, 30) : []);
     const tierQ = M.TIERS[s(body.tier).toLowerCase()] ? s(body.tier).toLowerCase() : 'bronze', portfolioId = s(body.portfolioId).slice(0, 60);   /* patch MAINTPLUS: the plan builder */
     if (!items.length) return { status: 400, out: { ok: false, error: 'Pick at least one plan.' } };
+    if (portfolioId && !(await tab().portfolioOk(portfolioId, Z))) return { status: 403, out: { ok: false, error: tab().NOT_YOURS } };   /* patch MAINTMONEY */
     for (const it of items) { const pr = money(it && it.price); if (!(pr > 0) || pr > 100000) return { status: 400, out: { ok: false, error: 'Enter the yearly price for this home' + (items.length > 1 ? ' for every plan you picked.' : '.') } }; }
     const c1 = items[0].contractId ? A.list.find(function(c){ return s(c.id) === s(items[0].contractId); }) : null;
     const pid = s(c1 ? c1.pid : body.pid), p = findProject(A.data, pid);

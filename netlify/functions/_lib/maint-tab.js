@@ -82,6 +82,7 @@ function cleanProspect(x, old){
      out    turned off in the people list → 401 (turned off in gc_staff: portal-plus.js staff())
    The roles come from positions-store.js / nomoney.js / jobpm.js; there is no list of roles here. */
 const NM = require('./nomoney.js'), JP = require('./jobpm.js'), PE = require('./people.js');
+const NO_VISIT = 'That visit is not on this plan’s schedule any more. Open the Maintenance tab again.';
 const NOT_YOURS = 'Only the PM of this job, the office or an admin can do this.', NO_MONEY = 'Prices and plan contracts are for the PM of the job, the office and admins.';
 /* actions with money, a contract or outreach in them: never the work level. The office-only ones refuse further down, as before. */
 const SELL = ['quote', 'quote-many', 'prospect-save', 'outreach', 'portfolio-save', 'pamphlet-mail', 'pcr'];
@@ -151,6 +152,7 @@ function make(ctx){
     return { level: level, own: own, seller: seller, contract: contract,
       list: function(l){ return level === 'all' ? l : l.filter(function(c){ return own(c.pid) && (level === 'pm' || c.status === 'signed'); }).map(contract); },
       settings: function(st){ return level === 'all' || level === 'pm' ? st : workSettings(st); },
+      portfolio: function(p){ return level === 'all' || (level === 'pm' && ((Array.isArray(p.pids) ? p.pids : []).some(own) || low(p.createdBy) === e)); },
       prospect: function(p){ return level === 'all' || (level === 'pm' && (me(p.assigned) || me(p.createdBy) || own(p.pid))); } };
   }
   /* may this person do this? null = yes, else the answer. Every staff action passes here first (portal-plus.js staffAct too). */
@@ -179,7 +181,7 @@ function make(ctx){
       const D = require('./maint-docs.js');
       return { status: 200, out: { ok: true, see: work ? 'work' : 'own', ledger: work ? [] : [].concat.apply([], A.list.filter(function(c){ return byPid(c) && Z.seller(c); }).map(M.commissionLines)), routeAreas: M.ROUTE.map(function(r){ return r[0]; }), commission: comm, area: area, contracts: L, settings: Z.settings(A.settings),
         prospects: X.prospects.filter(Z.prospect), props: props, stages: STAGES, visits: X.visits.filter(byPid).map(function(v){ return work ? workVisit(v) : v; }),
-        portfolios: work ? [] : X.portfolios.filter(function(p){ return (Array.isArray(p.pids) ? p.pids : []).some(Z.own) || low(p.createdBy) === low(who.email); }).map(function(p){ return Object.assign({}, p, { pids: (Array.isArray(p.pids) ? p.pids : []).filter(Z.own) }); }),
+        portfolios: work ? [] : X.portfolios.filter(Z.portfolio).map(function(p){ return Object.assign({}, p, { pids: (Array.isArray(p.pids) ? p.pids : []).filter(Z.own) }); }),
         priority: M.priorityList(A.list, A.data.projects, A.settings).filter(byPid), goldEntries: Object.keys(gold).map(function(k){ return gold[k]; }), letters: work ? {} : D.lettersOf(A.settings.letters), audiences: work ? [] : Object.keys(D.AUD) } };
     }
     if (a === 'tab') {
@@ -278,6 +280,8 @@ function make(ctx){
     if (a === 'visit-post') {
       const c0 = A.list.find(function(c){ return s(c.id) === s(body.contractId); }); if (!c0 || c0.status !== 'signed') return { status: 404, out: { ok: false, error: 'No signed plan like that.' } };
       const p = ctx.findProject(A.data, c0.pid); if (!p) return { status: 404, out: { ok: false, error: 'The job is not in the cloud yet.' } };
+      const vis = s(body.visitId) ? (await readExtra()).visits.find(function(v){ return v.id === s(body.visitId); }) : null;
+      if (vis && s(vis.contractId) !== s(c0.id)) return { status: 404, out: { ok: false, error: NO_VISIT } };   /* patch MAINTMONEY: before anything is written */
       const text = clip(body.text, 1800), photos = cleanRefs(body.photos), at = nowIso();
       if (!text && !photos.length && !arr(body.repairs).length) return { status: 400, out: { ok: false, error: 'Write what was done (and add photos).' } };
       const tier = M.bestTier(A.list.filter(function(c){ return s(c.pid) === s(c0.pid) && c.status === 'signed'; }));
@@ -300,7 +304,7 @@ function make(ctx){
         if (!q2) { repairId = ''; try { await C().officeTodo('maint_rep_' + c0.id + '_' + at.slice(0, 10), '🔧 Repair quote to send by hand — ' + job, repairs.map(function(x){ return x.desc + ' ' + usd(x.net); }).join('; ') + ' (no customer e-mail on file).'); } catch (e) {} }
         repairs.forEach(function(x){ x.approvalId = repairId; });
       }
-      const isHd = !!s(body.visitId) && (await readExtra()).visits.some(function(v){ return v.id === s(body.visitId) && v.kind === 'handyman'; });
+      const isHd = !!vis && vis.kind === 'handyman';
       const r = await ctx.contractChange(c0.id, function(c){
         const by = who.name || who.email;
         if (body.done !== false && isHd) { c.visits = arr(c.visits).concat([{ at: at, by: by, note: clip(text, 400), postId: postId, photos: photos.length, kind: 'handyman' }]); c.history = arr(c.history).concat([{ at: at, by: by, what: '🔧 Handyman Day done' }]); }
@@ -312,7 +316,7 @@ function make(ctx){
       if (body.done !== false) {   /* the Maintenance Schedule: the visit done (the chosen one, else the earliest planned); none left → next year's */
         const today = at.slice(0, 10);
         await ctx.listUpdate(VISITS_KEY, function(l){
-          let i = s(body.visitId) ? l.findIndex(function(v){ return v.id === s(body.visitId); }) : -1;
+          let i = s(body.visitId) ? l.findIndex(function(v){ return v.id === s(body.visitId) && s(v.contractId) === s(c0.id); }) : -1;
           if (i < 0) { const open = l.map(function(v, k){ return [v, k]; }).filter(function(x){ return s(x[0].contractId) === s(c0.id) && x[0].status === 'planned' && x[0].kind !== 'handyman'; }).sort(function(a, b){ return s(a[0].date) < s(b[0].date) ? -1 : 1; }); if (open.length) i = open[0][1]; }
           if (i >= 0) { l[i] = Object.assign({}, l[i], { status: 'done', doneAt: at, doneBy: who.name || who.email, note: clip(text, 300), postId: postId, tasksDone: (Array.isArray(body.tasksDone) ? body.tasksDone : []).map(function(x){ return clip(x, 120); }).slice(0, 40) }); }
           else l.push(Object.assign(visitRows(c0, p, at)[0] || {}, { id: 'mv_' + c0.id + '_' + today + '_x', date: today, status: 'done', doneAt: at, doneBy: who.name || who.email, note: clip(text, 300), postId: postId }));
@@ -357,11 +361,13 @@ function make(ctx){
       if (!c0 || !d) return { status: 400, out: { ok: false, error: 'Pick the plan and a date (YYYY-MM-DD).' } };
       const p = ctx.findProject(A.data, c0.pid) || {};
       const r = await ctx.listUpdate(VISITS_KEY, function(l){
-        const i = s(body.visitId) ? l.findIndex(function(v){ return v.id === s(body.visitId); }) : -1;
+        const i = s(body.visitId) ? l.findIndex(function(v){ return v.id === s(body.visitId) && s(v.contractId) === s(c0.id); }) : -1;   /* patch MAINTMONEY: a visit of this plan only */
+        if (s(body.visitId) && i < 0) return { list: null, result: 'no visit' };
         if (i >= 0) l[i] = Object.assign({}, l[i], { date: d, movedBy: who.email, movedAt: nowIso() });
         else l.push(Object.assign(visitRows(Object.assign({}, c0, { freq: 'once' }), p, d + 'T12:00:00Z')[0], { id: 'mv_' + c0.id + '_' + d + '_' + Date.now().toString(36), date: d, addedBy: who.email }));
         return { list: l };
       });
+      if (r.result === 'no visit') return { status: 404, out: { ok: false, error: NO_VISIT } };
       await ctx.contractChange(c0.id, function(c){ c.nextVisit = d; });
       return r.ok ? { status: 200, out: { ok: true } } : { status: 503, out: { ok: false, error: 'Could not save — try again.' } };
     }
@@ -413,6 +419,8 @@ function make(ctx){
     }
     return null;
   }
-  return { act: act, scope: scope, gate: gate, scheduleFor: scheduleFor };
+  /* a quote may only name a portfolio this person sees */
+  async function portfolioOk(id, Z){ return !id || Z.level === 'all' || (await readExtra()).portfolios.some(function(p){ return s(p.id) === id && Z.portfolio(p); }); }
+  return { act: act, scope: scope, gate: gate, portfolioOk: portfolioOk, NOT_YOURS: NOT_YOURS, scheduleFor: scheduleFor };
 }
 module.exports = { make, STAGES, PROS_KEY, PROPS_KEY, VISITS_KEY, PORT_KEY, visitRows, cleanProspect };
