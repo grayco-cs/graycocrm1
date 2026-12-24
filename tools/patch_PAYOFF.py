@@ -18,9 +18,11 @@ swap("  deletePayment: async function(payId){\n", """  /* patch PAYOFF: a person
   putBack: async function(invId, payId){
     await loadPayments(); var invs = await _gcPLInvs(), inv = invs.find(function(i){ return i && i.id===invId; }), off = inv && (inv.voidedPayments||[]).filter(function(p){ return p && String(p.id)===String(payId); }).pop(); if(!off) return {ok:false, why:'That payment is not on this computer yet. Try again in a moment.'};
     if((inv.payments||[]).some(function(p){ return p && String(p.id)===String(payId); })) return {ok:true, already:true};
-    var row = Object.assign({}, off, {at:new Date().toISOString(), putBackBy:_gcPLWho()}), amt = parseFloat(off.amount)||parseFloat(off.amountWas)||0; ['status','voided','voidedAt','voidedBy','voidWhy','amt','amountWas','updatedAt'].forEach(function(k){ delete row[k]; }); row.amount = amt; if(!(amt>0)) return {ok:false, why:'The amount of that payment is not known. Record it again.'};
+    var _late = (inv.voidedPayments||[]).concat(_allPayments[invId]||[]).reduce(function(m,p){ return p && String(p.id)===String(payId) && Date.parse(p.voidedAt)>=m ? Date.parse(p.voidedAt)+1 : m; }, Date.now());   /* the computer that took it off may have a clock that is ahead */
+    var row = Object.assign({}, off, {at:new Date(_late).toISOString(), putBackBy:_gcPLWho()}), amt = parseFloat(off.amount)||parseFloat(off.amountWas)||0; ['status','voided','voidedAt','voidedBy','voidWhy','amt','amountWas','updatedAt'].forEach(function(k){ delete row[k]; }); row.amount = amt; if(!(amt>0)) return {ok:false, why:'The amount of that payment is not known. Record it again.'};
     _allPayments[invId] = (_allPayments[invId]||[]).filter(function(p){ return p && String(p.id)!==String(payId); }).concat([row]); if(window._gcPayNote) window._gcPayNote(invId, row); await savePayments();
-    await _gcPLPut((await _gcPLInvs()).map(function(i){ return i && i.id===invId ? _gcPLFields(i, _allPayments[invId], null, row) || i : i; }), invId); return {ok:true};
+    await _gcPLPut((await _gcPLInvs()).map(function(i){ return i && i.id===invId ? _gcPLFields(i, _allPayments[invId], null, row) || i : i; }), invId);
+    var _now = (await _gcPLInvs()).find(function(i){ return i && i.id===invId; }); return ((_now||{}).payments||[]).some(function(p){ return p && String(p.id)===String(payId) && !p.voided; }) ? {ok:true} : {ok:false, why:'It is not on the invoice yet. Try again in a moment.'};
   },
   deletePayment: async function(payId){
 """)
