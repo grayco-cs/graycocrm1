@@ -12,7 +12,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const DB = {}; let lat = () => 1 + Math.random() * 4, hook = null, reqs = [];
 const pg = t => { const m = /^(\d{4}-\d\d-\d\d)[T ](\d\d:\d\d:\d\d)(?:\.(\d+))?(Z|\+00:00)$/.exec(t); if (!m) throw new Error('bad stamp ' + t); const f = ((m[3] || '') + '000000').slice(0, 6).replace(/0+$/, ''); return m[1] + 'T' + m[2] + (f ? '.' + f : '') + '+00:00'; };
 const J = (v, st = 200) => new Response(v === null ? null : JSON.stringify(v), { status: st, headers: { 'content-type': 'application/json' } });
-globalThis.fetch = async (u, o = {}) => {
+globalThis.fetch = (u, o = {}) => { const p = answer(u, o), sg = o.signal; if (!sg) return p; p.catch(() => 0); return Promise.race([p, new Promise((_, no) => { const f = () => no(Object.assign(new Error('aborted'), { name: 'AbortError' })); if (sg.aborted) f(); else sg.addEventListener('abort', f); })]); };
+const answer = async (u, o) => {
   const url = new URL(String(u)), q = url.searchParams, m = (o.method || 'GET').toUpperCase(); if (url.pathname !== '/rest/v1/gc_kv') return J([]);
   reqs.push(m); await sleep(lat());
   const body = o.body ? JSON.parse(o.body) : null, k = q.get('key') ? q.get('key').slice(3) : body && body.key;
@@ -74,6 +75,18 @@ c = 0; await F('429 twice, then fine: saved', x => x.m !== 'GET' && ++c < 3 ? J(
 c = 0; await F('written, but the answer was an error: saved once, said ok', x => { const r = x.run(); return x.m !== 'GET' && ++c === 1 ? J({}, 504) : r; }, (r, l) => r.ok && once(l));
 c = 0; await F('written, but the answer got lost: saved once, said ok', x => { const r = x.run(); if (x.m !== 'GET' && ++c === 1) throw new Error('reset'); return r; }, (r, l) => r.ok && once(l));
 { put('f', '[]'); c = 0; let id = 0; hook = x => { const r = x.run(); if (x.m !== 'GET' && ++c === 1) throw new Error('reset'); return r; }; const r = await A('f', l => ({ list: l.concat([{ id: 'k' + (++id) }]) })); hook = null; ok(r.ok && get('f').length === 1, 'the same for a change that has no check: still only once', get('f')); }
+/* the answer is lost AND somebody else saves right after, before we can look: a change with no check of its own (20 times each kind) */
+for (const [what, mk] of [['a row with an id', i => ({ id: 'n' + i, t: 'hello' })], ['a row without an id', i => ({ at: 't' + i, text: 'log line' })]]) {
+  let twice = 0, none = 0, said = 0; for (let i = 0; i < 20; i++) { put('f', '[{"id":"o"}]'); c = 0; hook = x => { const res = x.run(); if (x.m !== 'GET' && ++c === 1) { put('f', JSON.stringify(get('f').concat([{ id: 'other' }])), pg(new Date(Date.now() + 5).toISOString())); throw new Error('reset'); } return res; };
+    const res = await A('f', l => ({ list: l.concat([mk(i)]) })).catch(() => ({})); hook = null; const m = get('f').filter(x => JSON.stringify(x) === JSON.stringify(mk(i))).length; if (m > 1) twice++; if (!m) none++; if (res.ok) said++; }
+  ok(!twice && !none && said === 20, 'answer lost and somebody else saves in between, no check: ' + what + ' is in once', { twice, none, said }); }
+{ put('f', '[]'); c = 0; let got = false; hook = x => { const res = x.run(); if (x.m !== 'GET' && ++c === 1) { put('f', JSON.stringify(get('f').concat([{ k: 'other' }])), pg(new Date(Date.now() + 5).toISOString())); throw new Error('reset'); } return res; };
+  const res = await A('f', l => { got = false; if (l.some(x => x.k === 'claim')) return null; got = true; return { list: l.concat([{ k: 'claim' }]) }; }); hook = null; ok(res.ok && got && get('f').filter(x => x.k === 'claim').length === 1, 'the same for a "this one is mine" mark: it stays ours, so the text still goes once'); }
+/* the clock: a scheduled function has 30 seconds and may save more than once; one save must end long before that, with a true word */
+for (const [l, ms, want] of [['4 s an answer, nobody else writing: saved', 4000, true], ['6 s an answer: not saved, and it says so', 6000, false], ['the database never answers: it says so', 60000, false]]) {
+  put('t', '[]', '2025-01-02T03:04:05.123456+00:00'); lat = () => ms / 2; const t0 = Date.now(), res = await add(A, 't', 'x'); const took = Date.now() - t0; lat = () => 1; await sleep(20); ok(!!res.ok === want && took < 9000 && (want || (res.error === 'slow' && !get('t').length)), l, { ms: took, r: res.error || 'ok' }); }
+{ put('t', '[]'); lat = () => 2000; hook = x => { if (x.m === 'PATCH') put('t', '[{"id":"z"}]', pg(new Date(Date.now() + 5000 * Math.random()).toISOString())); return x.run(); }; const t0 = Date.now(), res = await add(A, 't', 'x'), took = Date.now() - t0; hook = null; lat = () => 1; ok(res.ok === false && took < 9000 && !get('t').some(x => x.id === 'x'), '4 s an answer and somebody else is always first: not saved, said in time', { ms: took, r: res.error }); }
+{ put('t', '[]'); hook = x => x.m === 'PATCH' ? new Promise(() => 0) : x.run(); const t0 = Date.now(), res = await add(A, 't', 'x'), took = Date.now() - t0; hook = null; ok(res.ok === false && res.error === 'slow' && took < 9000, 'the write hangs for ever: given up in time', { ms: took }); }
 /* never endless */
 { put('b', '[]'); hook = x => { if (x.m === 'PATCH') put('b', DB.b.value, pg(new Date(Date.now() + Math.random() * 1000).toISOString())); return x.run(); }; const t0 = Date.now(), r = await A('b', l => ({ list: l.concat([{ id: 1 }]), check: z => z.length > 0 }), { ms: 1500 }); hook = null; ok(r.ok === false && r.error === 'busy' && Date.now() - t0 < 2500, 'always somebody else first: it stops in time and says busy', { ms: Date.now() - t0 }); }
 /* the condition itself does not work (it never matches / is not understood): the saves go on the old way */
