@@ -81,7 +81,8 @@ function stripHtml(pid){
   if (L.length) {
     h += '<div style="margin-top:8px;font-weight:800;font-size:12px;color:#8A5A00">PORTAL SIGN-UPS FOR THIS JOB</div>';
     L.forEach(function(x){
-      h += '<div class="gcps-row" data-gcps-su="' + esc(x.id) + '"><div><b>' + esc(x.name) + '</b> <span class="gcps-m">' + esc([x.email, x.phone].filter(Boolean).join(' · ')) + '</span><div class="gcps-m">' + esc(ST_LABEL[x.status] || x.status) + (x.by ? ' · by ' + esc(x.by) : '') + (x.removedBy ? ' · removed by ' + esc(x.removedBy) : '') + (x.at ? ' · ' + esc(when(x.at)) : '') + '</div></div>'
+      h += '<div class="gcps-row" data-gcps-su="' + esc(x.id) + '"><div><b>' + esc(x.name) + '</b> <span class="gcps-m">' + esc([x.email, x.phone].filter(Boolean).join(' · ')) + '</span><div class="gcps-m">' + esc(ST_LABEL[x.status] || x.status) + (x.who === 'realtor' ? ' · 🏡 realtor' : '') + (x.by ? ' · by ' + esc(x.by) : '') + (x.removedBy ? ' · removed by ' + esc(x.removedBy) : '') + (x.at ? ' · ' + esc(when(x.at)) : '') + '</div></div>'
+        + (x.status === 'granted' && j.canRemove ? '<button type="button" data-gcps="who" data-who="' + (x.who === 'realtor' ? '' : 'realtor') + '" data-id="' + esc(x.id) + '">' + (x.who === 'realtor' ? 'Not a realtor' : '🏡 Make realtor') + '</button>' : '') /* patch REALTORREF */
         + (x.status === 'granted' && j.canRemove ? '<button type="button" data-gcps="remove" data-id="' + esc(x.id) + '">' + (ARM['rm' + x.id] ? 'Tap again to remove' : '🗄 Remove access') + '</button>' : '') + '</div>';
     });
   }
@@ -108,6 +109,8 @@ function wireStrip(st){
     if (a === 'copy' && JOB[pid] && JOB[pid].url) { copy(JOB[pid].url).then(function(ok){ NOTE[pid] = ok ? '✓ Link copied — paste it in a text or e-mail.' : '⚠ Could not copy — select the link above.'; repaint(pid); }); return; }
     if (a === 'mail' && JOB[pid] && !JOB[pid].email) { NOTE[pid] = 'No customer e-mail on the job — type their address in your mail app.'; repaint(pid); return; }
     if (a === 'sms' && JOB[pid] && !JOB[pid].phone) { NOTE[pid] = 'No customer phone on the job — type their number in your text app.'; repaint(pid); return; }
+    if (a === 'who') { NOTE[pid] = 'Saving…'; repaint(pid);
+      api({ action: 's-su-who', id: b.getAttribute('data-id'), who: b.getAttribute('data-who') }).then(function(j){ NOTE[pid] = j.ok ? (j.who ? '🏡 Marked as a realtor: they see this job as an invited guest and have their own referral program, never the customer’s credit.' : '✓ No longer marked as a realtor.') : '⚠ ' + j.error; api({ action: 's-su-link', projectId: pid }).then(function(x){ if (x.ok) JOB[pid] = x; repaint(pid); }); }); return; }
     if (a === 'remove') {
       var id = b.getAttribute('data-id');
       if (!ARM['rm' + id]) { ARM['rm' + id] = 1; repaint(pid); ST.call(W, function(){ delete ARM['rm' + id]; repaint(pid); }, 6000); return; }
@@ -222,7 +225,7 @@ W._gcPortalSignupMatch = function(id){
     if (!st.d) h += st.err ? '<div class="gcps-n bad">⚠ ' + esc(st.err) + '</div>' : '<div class="gcps-m">Loading the sign-up…</div>';
     else {
       var u = st.d.signup;
-      h += '<dl style="margin-top:8px"><dt>They typed</dt><dd>' + esc([u.name, u.email + ' (confirmed)', u.phone ? u.phone + ' (not confirmed)' : '', [u.address, u.zip].filter(Boolean).join(' '), u.po ? 'PO ' + u.po : '', u.contractName ? 'contract: ' + u.contractName : ''].filter(Boolean).join(' · ')) + '</dd></dl>';
+      h += '<dl style="margin-top:8px"><dt>They typed</dt><dd>' + esc([u.name, st.d.who === 'realtor' ? '🏡 realtor' : '', u.email + ' (confirmed)', u.phone ? u.phone + ' (not confirmed)' : '', [u.address, u.zip].filter(Boolean).join(' '), u.po ? 'PO ' + u.po : '', u.contractName ? 'contract: ' + u.contractName : ''].filter(Boolean).join(' · ')) + '</dd></dl>';
       if (!st.d.canMatch) h += '<div class="gcps-n">' + esc(u.status === 'granted' ? '🟢 Already let in.' : 'Only the office or an admin matches a sign-up to jobs, while it is waiting.') + '</div>';
       else {
         var ql = low(st.q), sel = Object.keys(st.sel), res = ql.length >= 2 ? projects().filter(function(p){ return low([p.name, p.address, p.client, p.autoPO, p.po].join(' ')).indexOf(ql) > -1; }).slice(0, 30) : [];

@@ -163,6 +163,7 @@ async function memberByCode(code){ const c = normMemberCode(code); if (!c) retur
 async function addReferral(o){
   const m = o.member; if (!m) throw new Error('no member');
   const email = isEmail(o.email) ? low(o.email) : '', phone = phone10(o.phone).length === 10 ? tidyPhone(o.phone) : '';
+  let pt = null; try { pt = await paidPartner(m); } catch (e) {}   /* patch REALTORREF: kept on the referral, so pausing the partner later does not add a credit on top of the fee */
   let out = null, created = false;
   await L().kvCas(K.referrals, function(v){
     const list = arr(v);
@@ -170,6 +171,7 @@ async function addReferral(o){
     if (hit) { out = hit; let ch = false; if (o.leadId && !hit.leadId) { hit.leadId = o.leadId; ch = true; } if (o.crmLeadId && !hit.crmLeadId) { hit.crmLeadId = o.crmLeadId; ch = true; } return ch ? list : undefined; }
     const rec = { id: 'RR_' + hex(5), memberId: m.id, memberName: m.name, name: clip(o.name, 80), email, phone, address: clip(o.address, 200), note: clip(o.note, 600),
       leadId: s(o.leadId), crmLeadId: s(o.crmLeadId), via: s(o.via) || 'crm', status: 'referred', createdAt: nowIso(), createdBy: s(o.by) };
+    if (pt) rec.partnerCode = s(pt.code);
     out = rec; created = true;
     return list.concat([rec]);
   });
@@ -178,14 +180,18 @@ async function addReferral(o){
 async function referrals(){ return arr(await L().kvGet(K.referrals)); }
 async function patchReferral(id, fn){ let out = null; await L().kvCas(K.referrals, function(v){ const list = arr(v), r = list.find(function(x){ return x.id === id; }); if (!r) return undefined; if (fn(r) === false) return undefined; out = r; return list; }); return out; }
 
+/* patch REALTORREF: a member who is an active, paid realtor partner earns the partner fee, not credit as well (mkt2.js). A read that fails throws. */
+async function paidPartner(m, fresh){ return m && s(m.email) ? require('./mkt2.js').realtorPartner(m.email, fresh) : null; }
+const PARTNER_WHY = 'paid as a realtor partner (the partner fee, no credit)';
 /* a referred person → a GrayCo lead in the Lead Inbox, "Referred by <member>"; the admins get the new-lead alert */
 async function referralLead(m, o, how){
+  let pt = null; try { pt = await paidPartner(m); } catch (e) {}
   const f = { type: 'estimate', name: clip(o.name, 80), email: isEmail(o.email) ? low(o.email) : '', phone: s(o.phone), address: clip(o.address, 200), city: clip(o.city, 60), state: s(o.state).toUpperCase().slice(0, 2), zip: s(o.zip).slice(0, 10),
     message: clip(('Referred by ' + m.name + ' (GrayCo referral program, member ' + m.code + ').') + (s(o.note) ? '\n\n' + s(o.note) : ''), 3000), company: '', service: clip(o.service, 120), property: '', bestTime: '', damageDate: '', carrier: '', claimFiled: '', claimNumber: '',
     project: '', bidDue: '', plansLink: '', buildings: '', plan: '', urgency: '', position: '', experience: '', availability: '', hp: '', token: '', turnstile: '', resume: null, via: 'referral', page: '' };
   const sid = sha('referral|' + m.id + '|' + low(f.email) + '|' + phone10(f.phone) + '|' + low(f.name)).slice(0, 24);
   const r = await WI().fileLead(f, { sid, source: 'Referral — ' + m.name, how: how || 'from the GrayCo referral program', title: 'Referral — ' + f.name + (s(f.address) ? ' — ' + s(f.address).split(',')[0] : '') + ' (by ' + m.name + ')',
-    leadExtra: { referredBy: m.name, referredByMember: m.id, referredByCode: m.code, referredByEmail: m.email, referralProgram: true, leadSource: 'Referral — ' + m.name } });
+    leadExtra: { referredBy: m.name, referredByMember: m.id, referredByCode: m.code, referredByEmail: m.email, referralProgram: true, leadSource: 'Referral — ' + m.name }, partner: pt });
   if (r.action === 'added') { try { await WI().alertLead(r.rec); } catch (e) {} }
   return r;
 }
@@ -423,6 +429,10 @@ async function onApproved(item, nowStr){
     return { ok: true, cardId: g.card.id };
   }
   /* refcredit: the credit is the point; the e-mail tells them (when there is an address) */
+  if (m.referralId) {   /* patch REALTORREF: never the credit and the partner fee for the same person */
+    let pt = null; try { pt = await paidPartner(mem, true); } catch (e) { return { ok: false, error: 'Could not check the referral partners just now — nothing was added. Try again in a minute.' }; }
+    if (pt) return { ok: false, error: mem.name + ' is ' + PARTNER_WHY + '. No credit was added — reject this card and pay the fee in Marketing → 🤝 Referral partners.' };
+  }
   const amount = clamp(m.amount);
   const e = await earn({ memberId: mem.id, memberName: mem.name, amount, by: by, note: m.manual ? (s(m.note) || 'Added by hand') : 'Referral: ' + s(m.referredName), referralId: m.referralId, referredName: m.referredName, approvalId: item.id });
   if (m.referralId) { try { await patchReferral(m.referralId, function(r){ r.status = 'credited'; r.ledgerId = e.entry.id; r.creditedAt = nowIso(); r.credit = amount; }); } catch (x) {} }
@@ -473,7 +483,8 @@ async function refer(m, rf, opt){
 }
 /* "🎁 Refer a friend" in the customer portal (portal-sign.js, patch AUTO5): the customer who referred is enrolled in the
    program (if they are not yet) and the friend's lead counts as their referral — credit follows when the friend pays */
-async function fromPortalReferral(p, friend, leadId){
+async function fromPortalReferral(p, friend, leadId, me){
+  if (me) return (await addReferral({ member: (await realtorJoin(me, p)).member, name: friend.name, email: friend.email, phone: friend.phone, address: friend.address, note: friend.note, leadId: s(leadId), via: 'portal', by: 'realtor (portal)' })).referral;   /* patch REALTORREF */
   const cu = custOf(p);
   if (!cu.name || (!isEmail(cu.email) && phone10(cu.phone).length !== 10)) return null;
   const j = await upsertMember({ name: cu.name, email: cu.email, phone: cu.phone, how: 'GrayCo customer', source: 'portal', pid: s(p.id), by: 'customer portal (Refer a friend)' });
@@ -534,6 +545,7 @@ async function sweep(opt){
     if (r.created) out.linked++;
   }
   let inbox = []; try { inbox = arr(await L().kvGet(L().KV)); } catch (e) {}
+  let partners = null; try { partners = await require('./mkt2.js').realtorPartners(true); } catch (e) {}   /* patch REALTORREF: not readable = nothing proposed this hour */
   for (const r of await referrals()) {
     if (r.ledgerId || r.approvalId || r.status === 'credited' || r.status === 'closed') continue;
     out.checked++;
@@ -543,6 +555,12 @@ async function sweep(opt){
     const ready = st.trigger === 'signed' ? signed(p) || hasPayment(data, p) : hasPayment(data, p);
     if (!ready) continue;
     const m = mems.find(function(x){ return x.id === r.memberId; }); if (!m) continue;
+    if (!partners) { out.waitPartners = (out.waitPartners || 0) + 1; continue; }
+    const pt = partners.find(function(x){ return s(m.email) && low(x.email) === low(m.email); }) || (s(r.partnerCode) ? { code: r.partnerCode } : null);
+    if (pt) {
+      await core().officeTodo('refpartner_' + r.id, '🤝 ' + m.name + ' referred ' + r.name + ', who hired us — partner fee, no referral credit', m.name + ' is ' + PARTNER_WHY + ', so no credit was proposed. Job: ' + s(p.name) + '. Pay the fee in Marketing → 🤝 Referral partners (partner ' + s(pt.code) + ').');
+      await patchReferral(r.id, function(z){ z.status = 'closed'; z.closedWhy = PARTNER_WHY; z.partnerCode = s(pt.code); z.closedAt = nowIso(); z.pid = s(p.id); }); out.partner = (out.partner || 0) + 1; continue;
+    }
     const pr = await propose({ member: m, referral: r, contract: contractOf(p), pid: p.id, settings: st, by: 'automatic (' + (st.trigger === 'signed' ? 'contract signed' : 'first payment') + ')' });
     if (pr.ok) { await patchReferral(r.id, function(z){ z.status = 'paid'; z.approvalId = pr.id; z.proposedAt = nowIso(); z.suggested = pr.amount; z.pid = s(p.id); }); out.proposed++; }
   }
@@ -552,6 +570,24 @@ async function sweep(opt){
 /* ── the customer portal (portal.js action "referral"; the job comes from the link / session) ── */
 function custOf(p){ return { name: s(p.client || p.customer || p.clientName), email: low(p.clientEmail || p.customerEmail || p.email), phone: s(p.clientPhone || p.customerPhone || p.phone) }; }
 async function memberForJob(p){ const cu = custOf(p); return (await members()).find(function(x){ return (x.pid && x.pid === s(p.id)) || sameMember(x, cu); }) || null; }
+/* patch REALTORREF: a realtor in somebody else's portal. me = { email, name } from their own confirmed sign-in (portaldef.js), never from the job or the form.
+   A membership that is (also) this job's customer's is not theirs to open. No job is kept on it. */
+async function realtorMember(me, p){
+  const m = (await members()).find(function(x){ return low(x.email) === low(me.email); }) || null;
+  if (m && (s(m.pid) === s(p.id) || sameMember(m, custOf(p)))) throw plain('Your e-mail is on another referral account. Call GrayCo ' + OFFICE + ' and we will set it right.');
+  return m;
+}
+async function realtorJoin(me, p){
+  const m = await realtorMember(me, p); if (m) return { member: m, created: false };
+  return upsertMember({ name: s(me.name) || low(me.email).split('@')[0], email: me.email, how: 'Realtor', source: 'portal', by: 'realtor (portal)' });
+}
+/* the customer's own contact first; a typed e-mail / phone never opens somebody else's membership */
+async function customerJoin(p, body){
+  const cu = custOf(p), own = await memberForJob(p), o = { name: s(body.name) || cu.name, email: cu.email || s(body.email), phone: cu.phone || s(body.phone), how: s(body.how) || 'GrayCo customer', source: 'portal', pid: s(p.id), by: 'customer portal' };
+  const other = function(x){ return !(own && x.id === own.id) && sameMember(x, o) && !sameMember(x, cu); };
+  if ((await members()).some(other)) { if (!isEmail(cu.email) && phone10(cu.phone).length !== 10) throw plain('That e-mail or phone is already on another referral account. Please use your own, or call GrayCo ' + OFFICE + '.'); o.email = cu.email; o.phone = cu.phone; }
+  return upsertMember(o);
+}
 function historyLine(e){
   const a = money(Math.abs(num(e.amount)));
   if (e.type === 'earn') return { at: e.at, amount: num(e.amount), text: e.referredName ? 'Earned ' + a + ' — you referred ' + shortName(e.referredName) : 'Earned ' + a + (s(e.note) && !/^Added by hand$/.test(e.note) ? ' — ' + clip(e.note, 80) : '') };
@@ -560,40 +596,41 @@ function historyLine(e){
   if (e.type === 'gift_void') return { at: e.at, amount: num(e.amount), text: 'Gift code …' + s(e.last4) + ' cancelled — ' + a + ' back' };
   return { at: e.at, amount: num(e.amount), text: (num(e.amount) >= 0 ? 'Added ' : 'Removed ') + a + (s(e.note) ? ' — ' + clip(e.note, 80) : '') };
 }
-async function portalState(p){
-  const st = await settings(), cu = custOf(p), m = await memberForJob(p);
+async function portalState(p, me){
+  const st = await settings(), cu = me ? { name: s(me.name), email: low(me.email), phone: '' } : custOf(p), m = me ? await realtorMember(me, p) : await memberForJob(p);
   const out = { ok: true, program: { min: MIN, max: MAX, giftMin: GIFT_MIN, text: 'Every friend you refer earns you $100–$500 in GrayCo credit. Credits stack and never expire — put them toward your kitchen, bathroom, floors, roof, maintenance or remodel, or turn them into a gift code for family.' },
     member: null, balance: 0, history: [], referrals: [], codes: [], you: { name: cu.name, email: cu.email, phone: cu.phone } };
+  if (me) { out.realtor = true; out.program.text = 'Every client or friend you refer earns you $100–$500 in GrayCo credit when they hire us. Credits stack and never expire — put them toward your own GrayCo project, or turn them into a gift code.'; }   /* patch REALTORREF */
   if (!m) return out;
   const led = await ledger();
   out.member = { code: m.code, name: m.name, link: memberLink(m, st), since: m.createdAt, email: m.email };
   out.balance = balanceOf(led, m.id);
   out.history = led.filter(function(e){ return e.memberId === m.id; }).sort(function(a, b){ return s(b.at).localeCompare(s(a.at)); }).slice(0, 50).map(historyLine);
-  out.referrals = (await referrals()).filter(function(r){ return r.memberId === m.id; }).map(function(r){ return { name: shortName(r.name), at: r.createdAt, status: r.status === 'credited' ? 'Credit earned' + (r.credit ? ' (' + money(r.credit) + ')' : '') : r.status === 'paid' ? 'Hired us — credit on its way' : r.status === 'job' ? 'Working with GrayCo' : 'Referred' }; });
+  out.referrals = (await referrals()).filter(function(r){ return r.memberId === m.id; }).map(function(r){ return { name: shortName(r.name), at: r.createdAt, status: r.status === 'credited' ? 'Credit earned' + (r.credit ? ' (' + money(r.credit) + ')' : '') : r.status === 'paid' ? 'Hired us — credit on its way' : r.status === 'job' ? 'Working with GrayCo' : r.closedWhy === PARTNER_WHY ? 'Hired us — your partner fee applies' : 'Referred' }; });
   out.codes = (await cards()).filter(function(c){ return c.memberId === m.id && /issued|redeemed|void/.test(c.status); }).map(function(c){ return { last4: c.last4, amount: c.amount, status: c.status, issuedAt: c.issuedAt, usedAt: s(c.redeemedAt) }; });
   return out;
 }
 /* body: { op: 'state' | 'join' | 'refer' | 'gift' | 'use' | 'redeem', … } */
 async function portal(data, p, body, ctx){
   ctx = ctx || {};
-  const op = s(body.op) || 'state';
+  const op = s(body.op) || 'state', me = ctx.me || null;
   try {
-    if (op === 'state') return { code: 200, body: await portalState(p) };
+    if (op === 'state') return { code: 200, body: await portalState(p, me) };
+    if (me && (op === 'use' || op === 'redeem')) return { code: 403, body: { ok: false, error: 'This is somebody else’s job. Your credit and gift codes work on your own GrayCo project — call GrayCo ' + OFFICE + '.' } };   /* patch REALTORREF */
     if (op === 'join' || op === 'refer') {
-      const cu = custOf(p);
-      const j = await upsertMember({ name: s(body.name) || cu.name, email: s(body.email) || cu.email, phone: s(body.phone) || cu.phone, how: s(body.how) || 'GrayCo customer', source: 'portal', pid: s(p.id), by: 'customer portal' });
-      if (op === 'refer') await refer(j.member, body.referred || {}, { via: 'portal', by: 'customer portal', how: 'from the customer portal (referral program)' });
-      else if (j.created) { try { await mailAdmins('🤝 New referral program member: ' + j.member.name, [j.member.name + ' joined the referral program from their customer portal (job ' + s(p.name) + ').', 'Member code ' + j.member.code + '.']); } catch (e) {} }
-      return { code: 200, body: Object.assign(await portalState(p), { done: op === 'refer' ? 'Thank you! We will reach out to them — and you earn GrayCo credit when they hire us.' : 'You are in the GrayCo referral program.' }) };
+      const j = me ? await realtorJoin(me, p) : await customerJoin(p, body);
+      if (op === 'refer') await refer(j.member, body.referred || {}, { via: 'portal', by: me ? 'realtor (portal)' : 'customer portal', how: me ? 'from a realtor in the portal (referral program)' : 'from the customer portal (referral program)' });
+      else if (j.created) { try { await mailAdmins('🤝 New referral program member: ' + j.member.name, [j.member.name + (me ? ', a realtor, joined the referral program from the portal.' : ' joined the referral program from their customer portal (job ' + s(p.name) + ').'), 'Member code ' + j.member.code + '.']); } catch (e) {} }
+      return { code: 200, body: Object.assign(await portalState(p, me), { done: op === 'refer' ? 'Thank you! We will reach out to them — and you earn GrayCo credit when they hire us.' : 'You are in the GrayCo referral program.' }) };
     }
-    const m = await memberForJob(p);
+    const m = me ? await realtorMember(me, p) : await memberForJob(p);
     if (op === 'gift') {
       if (!m) return { code: 400, body: { ok: false, error: 'Join the referral program first.' } };
       if (!isEmail(m.email)) return { code: 400, body: { ok: false, error: 'We need your e-mail address on file to send the gift code — call GrayCo ' + OFFICE + '.' } };
-      const g = await makeGift({ member: m, amount: body.amount, by: m.name + ' (customer portal)', via: 'portal', sentTo: m.email, key: s(body.nonce) ? 'portal|' + m.id + '|' + clip(body.nonce, 40) : '' });
+      const g = await makeGift({ member: m, amount: body.amount, by: m.name + (me ? ' (realtor, portal)' : ' (customer portal)'), via: 'portal', sentTo: m.email, key: s(body.nonce) ? 'portal|' + m.id + '|' + clip(body.nonce, 40) : '' });
       if (!g.ok) return { code: g.code || 409, body: { ok: false, error: g.error } };
       await giftMail(m.email, m, g);
-      return { code: 200, body: Object.assign(await portalState(p), { gift: { code: g.code, amount: g.card.amount }, done: 'Your ' + money(g.card.amount) + ' gift code is ready — it is shown here once and e-mailed to ' + m.email + '. ' + money(g.balance) + ' of credit is left.' }) };
+      return { code: 200, body: Object.assign(await portalState(p, me), { gift: { code: g.code, amount: g.card.amount }, done: 'Your ' + money(g.card.amount) + ' gift code is ready — it is shown here once and e-mailed to ' + m.email + '. ' + money(g.balance) + ' of credit is left.' }) };
     }
     if (op === 'use') {   /* a customer asks to use their credit on this job: the office applies it */
       if (!m) return { code: 400, body: { ok: false, error: 'Join the referral program first.' } };
@@ -643,7 +680,7 @@ async function overview(){
 }
 async function lookup(last4){ const q = s(last4).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(-4); if (q.length !== 4) return []; return (await cards()).filter(function(c){ return c.last4 === q && /issued|redeemed|void/.test(c.status); }).map(pubCard); }
 
-module.exports = { K, MIN, MAX, GIFT_MIN, RL, DEFAULTS, AD_COPY, normCode, cardHash, newCardCode, newMemberCode, normMemberCode, cleanSettings, settings, saveSettings, suggest, upsertMember, members, memberById, memberByCode, addReferral, referrals, patchReferral,
+module.exports = { realtorMember, K, MIN, MAX, GIFT_MIN, RL, DEFAULTS, AD_COPY, normCode, cardHash, newCardCode, newMemberCode, normMemberCode, cleanSettings, settings, saveSettings, suggest, upsertMember, members, memberById, memberByCode, addReferral, referrals, patchReferral,
   join, refer, fromRefCode, fromPortalReferral, propose, proposeGift, onApproved, earn, deduct, applyCredit, balance, ledger, makeGift, check, redeem, pending, claimApply, markApplied, voidCard, sweep, setAmount, portal, portalState, overview, lookup,
   matchJob, hasPayment, cardHtml, creditHtml, memberLink, clamp, introFromText, adForAutopilot };
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends

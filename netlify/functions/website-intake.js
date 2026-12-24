@@ -712,7 +712,8 @@ exports.handler = async function(event){
       const GUIDES = { storm: 'GrayCo-Storm-Damage-Checklist.pdf', hire: 'GrayCo-Before-You-Hire-a-Contractor.pdf' };
       return J(event, 200, { ok: true, received: true, kind: 'magnet', leadId: g.id, file: GUIDES[f.guide] || GUIDES.storm, message: 'Thank you! Your guide is downloading now. You will also get GrayCo News — unsubscribe any time.' });
     }
-    let partner = null; if (f.attrib && f.attrib.ref) { try { partner = await require('./_lib/mkt2.js').partnerFor(f.attrib.ref); } catch (e) {} }   /* patch MKT2 */
+    let partner = null; if (f.attrib && f.attrib.ref) { try { partner = await require('./_lib/mkt2.js').partnerFor(f.attrib.ref); } catch (e) {} }
+    if (!partner && refM) { try { partner = await require('./_lib/mkt2.js').realtorPartner(refM.email); } catch (e) {} }   /* patch REALTORREF: a realtor partner's member link = the partner fee, no credit */   /* patch MKT2 */
     const lead = await fileLead(f, Object.assign({}, refExtra, partner ? { partner: partner } : {}, { screened: true }));   /* patch SPAM2: screened above (screenForm) */
     await refNote(lead);
     if (lead.action === 'added') await Promise.all([alertLead(lead.rec), autoReply(f, lead.id)]);
@@ -885,12 +886,12 @@ exports._lib = { fileLead, alertLead, findCustomer, phone10, tidyPhone, SOURCE, 
    tagged "Referred by <customer>". The PM gets the e-mail from portal-sign.js; nothing goes to the friend by itself. */
 const REF_SOURCE = 'Customer referral';
 exports.fromReferral = async function(o){
-  o = o || {};
+  o = o || {}; let partner = null; if (o.realtor) { try { partner = await require('./_lib/mkt2.js').realtorPartner(o.referrerEmail); } catch (e) {} }   /* patch REALTORREF: a paid partner's lead carries their code (the fee) */
   const f = readForm({ type: 'estimate', name: o.name, email: o.email, phone: o.phone, address: o.address, message: o.note });
   const pm = o.pm && o.pm.name ? o.pm : null, at = nowIso();
-  const sid = crypto.createHash('sha256').update('referral|' + s(o.referrerPid) + '|' + low(f.email) + '|' + phone10(f.phone) + '|' + low(f.name) + '|' + at.slice(0, 10)).digest('hex').slice(0, 24);
-  const r = await fileLead(f, { sid, source: REF_SOURCE + ' — ' + clip(o.referrer, 80), how: 'referred by ' + clip(o.referrer, 80) + ' (' + clip(o.referrerJob, 80) + ') in their GrayCo Portal',
-    notes: ['REFERRED BY: ' + clip(o.referrer, 80) + (o.referrerEmail ? ' (' + low(o.referrerEmail) + ')' : '') + ' — job ' + clip(o.referrerJob, 80) + '. Thank them for the referral (referral program).'],
+  const sid = crypto.createHash('sha256').update('referral|' + (s(o.referrerPid) || low(o.referrerEmail)) + '|' + low(f.email) + '|' + phone10(f.phone) + '|' + low(f.name) + '|' + at.slice(0, 10)).digest('hex').slice(0, 24);
+  const r = await fileLead(f, { sid, source: REF_SOURCE + ' — ' + clip(o.referrer, 80), how: 'referred by ' + clip(o.referrer, 80) + ' (' + (o.realtor ? 'realtor' : clip(o.referrerJob, 80)) + ') in their GrayCo Portal', partner: partner,
+    notes: ['REFERRED BY: ' + clip(o.referrer, 80) + (o.referrerEmail ? ' (' + low(o.referrerEmail) + ')' : '') + (o.realtor ? ' — realtor' : ' — job ' + clip(o.referrerJob, 80)) + '. Thank them for the referral (referral program).'],
     leadExtra: { websiteLead: false, websiteForm: '', referral: true, referredBy: clip(o.referrer, 80), referrerPid: s(o.referrerPid), referrerJob: clip(o.referrerJob, 120), leadSource: REF_SOURCE, unassigned: true },
     patch: Object.assign({ origin: 'referral', sourceKind: 'referral', websiteLead: false, websiteForm: '', title: LN().nameFor({ name: f.name, address: f.address }), titleAuto: LN().nameFor({ name: f.name, address: f.address }) /* LEADNAME: the person (the referrer is in referredBy) */ },
       pm ? { hold: require('./_lib/leadsadm.js').suggestion({ field: 'pm', name: pm.name, email: pm.email, label: 'Customer’s PM', k: 'referral' }, Date.now(), 'the referring customer’s PM') } : {}) });   /* LEADSADM (owner 12/9): suggested, an Owner assigns */
