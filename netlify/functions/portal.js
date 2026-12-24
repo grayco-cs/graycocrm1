@@ -1151,7 +1151,7 @@ async function verDocs(data, p){
 }
 async function buildView(data, p, opts){
   opts = opts || {};
-  try { data = await require('./_lib/invhold.js').forCustomer(data, { keep: opts.keepInv }); } catch (e) { console.error('[invhold]', e && e.message); }   /* patch ACCTANS (owner 12/24): an invoice waiting for its approval is not the customer's yet */
+  try { data = await require('./_lib/invhold.js').forCustomer(data, { keep: opts.keepInv }); } catch (e) { console.error('[invhold]', e && e.message); data = require('./_lib/invhold.js').safe(data); }   /* patch ACCTANS (owner 12/24): an invoice waiting for its approval is not the customer's yet */
   const pid = s(p.id);
   let schedNow = data.schedule;   /* patch SCHEDPICK: the plan steps are checked against the real schedule */
   if (!Array.isArray(schedNow)) { try { schedNow = arr((await kvRead(['schedule'])).schedule); } catch (e) { schedNow = []; } }

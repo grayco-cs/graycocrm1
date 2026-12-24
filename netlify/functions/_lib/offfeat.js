@@ -316,6 +316,7 @@ async function lienCustomer(body, who){
   const r = c.listOf(data, ['invs', 'invoices']).find(function(x){ return s(x.id) === invId; });
   if (!r) return R(404, { ok: false, error: 'That invoice is not in the cloud yet.' });
   if (!c.isCustomerInvoice(r)) return R(400, { ok: false, error: 'Only customer invoices.' });
+  if (require('./invhold.js').workWait(data, r)) return R(200, { ok: false, workWaiting: true, error: 'The change-order work is not marked done yet, so the customer does not get this invoice. Mark the work done on the change order first.' });   /* patch COLOCK2 */
   const p = pidOf(r) ? c.findProject(data, pidOf(r)) : null; if (!p) return R(404, { ok: false, error: 'The job is not in the cloud.' });
   if (c.jaAllows && !c.jaAllows(data, p, 'lienWaivers')) return R(200, { ok: false, off: 'lienWaivers', error: '📑 Lien waivers are turned off for this job (⚙ Automations).' });
   const amt = c.invAmount(r), bal = c.invBalance(r), got = r2(Math.max(0, amt - bal));
