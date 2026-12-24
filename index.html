@@ -6475,7 +6475,7 @@ var ROWS = [
   ['warranty_checkup_offer', 'cust', 'C', 0, 0, 'server', 'Warranty check-up offer', 'One approval item per day offering a check-up. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['we_need_reminders', 'cust', 'A', 0, 0, 'server', '"We need from you" reminders', 'Insurance / adjuster paperwork only (claim papers, adjuster info, insurance papers, codes) — day 3 reminder on Approvals; day 7 sent by itself. Colors / photos / selections stay in the portal only. Only requests opened on / after the go-live cutoff. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['mkt_report_external', 'cust', 'A', 0, 0, 'server', 'Marketing report to the agency', 'Monthly marketing report to the outside agency and the report list.'],
-  ['referral_credits', 'cust', 'C', 0, 0, 'server', 'Referral credit queueing', 'A referred job’s first payment puts a credit proposal on ✅ Approvals.'],
+  ['referral_credits', 'cust', 'C', 0, 0, 'server', 'Referral credit queueing', 'A referred job’s first payment: the credit goes on by itself when it is certain, else a card on ✅ Approvals.'],
   ['past_due_31', 'cust', 'C', 0, 1, 'server', '💰 31 days unpaid: ask for payment', 'Owner 12/22: an invoice still unpaid on day 31 → ONE card for the office on ✅ Approvals: an e-mail with the invoice + a text with the portal link. Nothing goes until it is approved. No answer 3 hours later → ONE To-Do for the office to call. Only invoices made after the go-live.'],   /* patch DUE31 */
   ['ar_reminders', 'cust', 'C', 0, 0, 'server', 'Past-due reminders (AUTO-AR)', 'Past-due reminders. Owner 12/14 (MONEYREVIEW): OFF until data-entry mode ends January 4 (the go-live turns it on). Then the office approves the FIRST reminder of each invoice on ✅ Approvals; the later ones for that invoice go by themselves (customer quiet hours apply) while it stays unpaid. Owner 12/16 (GOLIVESCOPE): the go-live now leaves this OFF — customer updates go in the portal, or staff send them by hand. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['text_auto_answers', 'cust', 'A', 0, 0, 'server', 'Text auto-answers', 'Automatic replies to customers’ texts (rules, hours). STOP / HELP always answer.'],
@@ -160761,6 +160761,7 @@ function srcStored(out){
       if (t.kind === 'job_done') o.act = { l: '🏁 Mark complete', f: function(){ call('_gcJobDoneApprove', id); } };   /* JOBDONE */
       else if (t.kind === 'job_contact') o.act = { l: '📇 Fill them in', f: function(){ call('_gcJobContactSheet'); } };   /* JOBCONTACT */
       else if (t.kind === 'sub_confirm') o.act = { l: '👷 Confirm them', f: function(){ call('_gcSubConfirmSheet'); } };   /* SUBCONFIRM */
+      else if (t.kind === 'ref_autocredit' && t.ledgerId) o.act = { l: 'Take it back', f: function(){ if (W._gcRef && W._gcRef.takeBack) W._gcRef.takeBack(s(t.ledgerId), function(){ storeDone(n, id, true); dirty = true; }); } };   /* patch REFAUTO */
       else if (t.kind === 'portal_signup_match' && t.signupId) o.act = { l: '🔗 Match to jobs…', f: function(){ call('_gcPortalSignupMatch', s(t.signupId)); } };   /* PORTALJOBS */
       else if (t.kind === 'portal_wait' && t.pid) o.act = { l: '💬 Open thread', f: function(){ if (W._gcPortalEd && typeof W._gcPortalEd.open === 'function') { try { W._gcPortalEd.open(s(t.pid)); return; } catch (e) {} } if (!call('_navToJob', s(t.pid))) call('_gcOpenJobProfile', s(t.pid)); } };   /* patch PORTALTEXT2: a customer waiting 24h — the portal thread */
       else if (t.kind === 'scope_review') o.act = { l: '📋 Open the scope', f: function(){ call('_gcScopeReviewOpen', id); } };   /* SCOPEVER */
@@ -186198,7 +186199,7 @@ function codeChip(c){
   var m = { issued: ['Not used yet', '#e7f6ec', '#1f7a3d'], redeemed: ['Used', '#eef1f6', '#334'], void: ['Cancelled', '#fdecec', '#b91c1c'] }[c.status] || [c.status, '#eef1f6', '#334'];
   return '<span class="gmt-chip" style="background:' + m[1] + ';color:' + m[2] + '">' + esc(m[0]) + '</span>';
 }
-var TYPE = { earn: 'Earned', apply: 'Used on a job', gift: 'Gift code made', gift_void: 'Gift code cancelled (back)', adjust: 'Adjusted' };
+var TYPE = { earn: 'Earned', apply: 'Used on a job', gift: 'Gift code made', gift_void: 'Gift code cancelled (back)', takeback: 'Credit taken back', adjust: 'Adjusted' };
 function useCard(){
   var mode = S.f.mode, h = '<div class="gmt-card"><h2>💳 Use referral credit or a gift code on a job</h2>'
     + '<div class="gref-tabs"><button data-gref="mode" data-v="credit" class="' + (mode === 'credit' ? 'on' : '') + '">A member\'s credit</button><button data-gref="mode" data-v="code" class="' + (mode === 'code' ? 'on' : '') + '">A gift code</button></div>';
@@ -186250,7 +186251,7 @@ function mktHtml(){
       var row = '<tr><td><b>' + esc(m.name) + '</b><br><span class="gmt-muted">' + esc([m.email, m.phone].filter(Boolean).join(' · ')) + (m.how ? ' · ' + esc(m.how) : '') + ' · joined ' + day(m.createdAt) + ' (' + esc(m.source) + ')</span></td><td class="gref-code">' + esc(m.code) + '</td><td>' + m.referrals + (m.hired ? ' · ' + m.hired + ' hired' : '') + '</td>'
         + '<td><b class="gref-pos">' + money(m.balance) + '</b><br><span class="gmt-muted">earned ' + money(m.earned) + '</span></td><td><button class="gmt-btn o" data-gref="hist" data-id="' + esc(m.id) + '">' + (S.open[m.id] ? 'Hide' : 'History') + '</button>' + (d.readOnly ? '' : '<button class="gmt-btn o" data-gref="link" data-link="' + esc(m.link) + '">Copy link</button>')
         + (d.readOnly ? '' : '<button class="gmt-btn o" data-gref="use-member" data-id="' + esc(m.id) + '">Use credit…</button>') + (admin ? '<button class="gmt-btn o" data-gref="pick-add" data-id="' + esc(m.id) + '" data-k="credit">Add credit…</button><button class="gmt-btn o" data-gref="pick-add" data-id="' + esc(m.id) + '" data-k="gift">Gift code…</button>' : '') + '</td></tr>';
-      if (S.open[m.id]) { var es = arr(d.ledger).filter(function(e){ return e.memberId === m.id; }); row += '<tr><td colspan="5"><table><tr><th>When</th><th>What</th><th>Amount</th><th>By</th></tr>' + (es.length ? es.map(function(e){ return '<tr><td>' + day(e.at) + '</td><td>' + esc(TYPE[e.type] || e.type) + (e.referredName ? ' — referred ' + esc(e.referredName) : '') + (e.pid ? ' — ' + esc(jobName(e.pid)) : '') + (e.last4 ? ' — …' + esc(e.last4) : '') + (e.note && e.type !== 'earn' ? ' <span class="gmt-muted">' + esc(e.note) + '</span>' : '') + '</td><td class="' + (num(e.amount) >= 0 ? 'gref-pos' : 'gref-neg') + '">' + (num(e.amount) >= 0 ? '+' : '−') + money(Math.abs(num(e.amount))) + '</td><td>' + esc(e.by) + '</td></tr>'; }).join('') : '<tr><td colspan="4" class="gmt-muted">Nothing yet.</td></tr>') + '</table></td></tr>'; }
+      if (S.open[m.id]) { var es = arr(d.ledger).filter(function(e){ return e.memberId === m.id; }); row += '<tr><td colspan="5"><table><tr><th>When</th><th>What</th><th>Amount</th><th>By</th></tr>' + (es.length ? es.map(function(e){ return '<tr><td>' + day(e.at) + '</td><td>' + esc(TYPE[e.type] || e.type) + (e.referredName ? ' — referred ' + esc(e.referredName) : '') + (e.pid ? ' — ' + esc(jobName(e.pid)) : '') + (e.last4 ? ' — …' + esc(e.last4) : '') + (e.note && e.type !== 'earn' ? ' <span class="gmt-muted">' + esc(e.note) + '</span>' : '') + '</td><td class="' + (num(e.amount) >= 0 ? 'gref-pos' : 'gref-neg') + '">' + (num(e.amount) >= 0 ? '+' : '−') + money(Math.abs(num(e.amount))) + '</td><td>' + esc(e.by) + (d.admin && e.type === 'earn' && !arr(d.ledger).some(function(x){ return x.type === 'takeback' && x.takes === e.id; }) ? ' <button class="gmt-btn o" data-gref="takeback" data-id="' + esc(e.id) + '">Take it back</button>' : '') + '</td></tr>'; }).join('') : '<tr><td colspan="4" class="gmt-muted">Nothing yet.</td></tr>') + '</table></td></tr>'; }
       return row; }).join('') + '</table></div>' : '<div class="gmt-muted">No members yet.</div>') + '</div>';
   if (admin) h += '<div class="gmt-card" id="gref-add"><h2>➕ Add credit or make a gift code (admins)</h2><div class="gmt-muted">Both go on ✅ Approvals first (nothing changes until approved). Credit: $' + MIN + '–$' + MAX + '. A gift code comes out of the member\'s balance (at least $' + GMIN + ').</div>'
     + '<div class="gref-tabs"><button data-gref="akind" data-v="credit" class="' + (S.f.aKind === 'credit' ? 'on' : '') + '">Add credit</button><button data-gref="akind" data-v="gift" class="' + (S.f.aKind === 'gift' ? 'on' : '') + '">Gift code from their credit</button></div>'
@@ -186327,6 +186328,7 @@ D.addEventListener('click', function(ev){
     return;
   }
   if (a === 'hist') { S.open[id] = !S.open[id]; paintMkt(); return; }
+  if (a === 'takeback') { takeBack(id); return; }
   if (a === 'use-member') { S.f.mode = 'credit'; S.f.member = id; paintMkt(); try { D.querySelector('#gc-ref-mkt [data-gref-f="amount"]').scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {} return; }
   if (a === 'pick-add') { S.f.aMember = id; S.f.aKind = b.getAttribute('data-k'); S.f.aAmount = S.f.aKind === 'gift' ? '' : '250'; paintMkt(); var el = D.getElementById('gref-add'); if (el) try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {} return; }
   if (a === 'lookup' && !/^[A-Za-z0-9]{4}$/.test(String(S.last4 || '').trim())) { toast('Type the last 4 characters of the gift code.', true); return; }   /* patch MKTFIX4 */
@@ -186356,14 +186358,15 @@ D.addEventListener('click', function(ev){
 }, true);
 
 /* ── Admin → Admin settings → 🎁 Referral program ── */
-var AD = { st: null, err: '', box: null };
+var AD = { st: null, err: '', box: null };   /* patch REFAUTO */
 function adminHtml(){
   if (AD.err) return '<div id="gc-ref-adm"><div class="w" style="color:#b91c1c">' + esc(AD.err) + '</div></div>';
   if (!AD.st) return '<div id="gc-ref-adm"><div class="w">Loading…</div></div>';
   var st = AD.st, tiers = arr(st.tiers).slice(0, 6); while (tiers.length < 3) tiers.push({ upTo: 0, amount: MAX });
-  return '<div id="gc-ref-adm"><div class="w">Every successful referral earns the member $' + MIN + '–$' + MAX.toLocaleString('en-US') + ' of GrayCo credit. Credits stack on one balance and never expire; the member uses them on any GrayCo work or turns them into a one-time gift code. The CRM proposes the credit on ✅ Approvals; nothing changes until an admin approves it.</div>'
+  return '<div id="gc-ref-adm"><div class="w">Every successful referral earns the member $' + MIN + '–$' + MAX.toLocaleString('en-US') + ' of GrayCo credit. Credits stack on one balance and never expire; the member uses them on any GrayCo work or turns them into a one-time gift code. The credit goes on by itself when everything is certain (the friend\'s own job, one referrer, the contract amount and a real payment on file); anything else waits on ✅ Approvals with the reason.</div>'
     + '<label>Suggested credit by the referred job\'s contract</label>' + tiers.map(function(t, i){ return '<div class="row">' + (i < tiers.length - 1 ? (i < tiers.length - 2 ? 'Under $' : 'Up to $') + '<input type="number" min="0" step="1000" style="width:110px" data-ra="up' + i + '" value="' + esc(t.upTo || '') + '">' : 'Larger jobs') + ' → $<input type="number" min="' + MIN + '" max="' + MAX + '" step="25" style="width:90px" data-ra="amt' + i + '" value="' + esc(t.amount) + '"></div>'; }).join('')
     + '<label>Propose the credit when the referred job…</label><select data-ra="trigger"><option value="first_payment"' + (st.trigger === 'first_payment' ? ' selected' : '') + '>takes its first payment (recommended)</option><option value="signed"' + (st.trigger === 'signed' ? ' selected' : '') + '>has a signed contract</option><option value="manual"' + (st.trigger === 'manual' ? ' selected' : '') + '>never — admins add credit by hand</option></select>'
+    + '<label>Add the credit by itself</label><select data-ra="auto"><option value="on"' + (st.auto !== 'ask' ? ' selected' : '') + '>On — admins see one line, with "Take it back"</option><option value="ask"' + (st.auto === 'ask' ? ' selected' : '') + '>Ask first — every credit waits on ✅ Approvals</option></select>'
     + '<label>Website address for members\' links</label><input type="text" style="width:100%" data-ra="site" value="' + esc(st.siteUrl) + '">'
     + '<div class="row" style="margin-top:10px"><button class="b" data-ra-act="save">Save</button><button class="b o" data-ra-act="sweep">Check referrals now</button><span class="w">' + (st.updatedAt ? 'Last saved ' + day(st.updatedAt) + ' by ' + esc(st.updatedBy) : '') + '</span></div>'
     + '<div class="w" style="margin-top:8px">Members, balances, gift codes and the ready-made ads: Marketing → 🎁 Referral program.</div></div>';
@@ -186380,9 +186383,9 @@ D.addEventListener('click', function(ev){
   if (b.getAttribute('data-ra-act') === 'save') {
     var tiers = [].map.call(box.querySelectorAll('[data-ra^="amt"]'), function(el, i, all){ return { upTo: i < all.length - 1 ? num(v('up' + i)) : 0, amount: num(el.value) }; });   /* patch REFTIERS: as many steps as are shown */
     if (tiers.some(function(t){ return !(t.amount >= MIN && t.amount <= MAX); })) { toast('Every amount must be $' + MIN + '–$' + MAX + '.', true); return; }
-    api('?settings=1', { tiers: tiers, trigger: v('trigger'), siteUrl: v('site') }).then(function(j){ AD.st = j.settings; paintAdmin(); toast('Referral program saved'); }, function(e){ toast(e.message, true); });
+    api('?settings=1', { tiers: tiers, auto: v('auto'), trigger: v('trigger'), siteUrl: v('site') }).then(function(j){ AD.st = j.settings; paintAdmin(); toast('Referral program saved'); }, function(e){ toast(e.message, true); });
   } else {
-    api('?act=sweep', {}).then(function(j){ toast('Checked: ' + (j.proposed || 0) + ' credit' + (j.proposed === 1 ? '' : 's') + ' proposed'); load(true); }, function(e){ toast(e.message, true); });
+    api('?act=sweep', {}).then(function(j){ toast('Checked: ' + (j.credited ? j.credited + ' added by itself, ' : '') + (j.proposed || 0) + ' credit' + (j.proposed === 1 ? '' : 's') + ' proposed'); load(true); }, function(e){ toast(e.message, true); });
   }
 }, true);
 function addSection(){
@@ -186397,7 +186400,8 @@ if (!addSection()) { var tries = 0, iv = RI.call(W, function(){ if (addSection()
 later(function(){ applyPending(); }, 25000);
 RI.call(W, function(){ if (!D.hidden) applyPending(); }, 5 * 60000);
 
-W._gcRef = { fillMkt: fillMkt, renderAdmin: renderAdmin, applyPending: applyPending, state: function(){ return S; }, _addPayment: addPayment };
+function takeBack(id, done){ return api('?act=takeback', { ledgerId: id }).then(function(j){ toast(j.message || 'Taken back.'); if (done) done(); load(true); }, function(e){ toast(e.message, true); }); }
+W._gcRef = { takeBack: takeBack, fillMkt: fillMkt, renderAdmin: renderAdmin, applyPending: applyPending, state: function(){ return S; }, _addPayment: addPayment };
 try { console.log('[GC] Referral program: stacking credit + one-time gift codes (patch REF) — _gcRef.state()'); } catch (e) {}
 })();
 </script>

@@ -86,6 +86,7 @@ console.log('4 the friend hires us → credit proposed on ✅ Approvals → appr
 { const ps = W.get('projects'); ps.push({ id: 'PFRAN', name: 'Friendly Roof', client: FRAN.name, clientEmail: FRAN.email, clientPhone: FRAN.phone, address: '9 Friendly Rd, Memphis, TN 38103', pm: S.pm.name, status: 'active', contract: 18000, createdAt: new Date(Date.now() + 60e3).toISOString(), created: '2026-12-15' }); W.put('projects', ps);
   const iv = W.get('invs'); iv.push({ id: 'INVFRAN1', pid: 'PFRAN', invNum: '3001', type: 'client', amt: 6000, status: 'Paid', date: '2026-12-15', paidDate: '2026-12-15', payMethod: 'Check' }); W.put('invs', iv); W.resetCaches(); }
 W.setAt('2026-12-15T17:00:00Z');
+await R.saveSettings({ auto: 'ask' }, 'test');   /* REFAUTO: "Ask first"; the credit that goes on by itself is in test_REFTEXT_fn.mjs */
 const sw = await R.sweep({ force: true });
 const fref = (await R.referrals()).find(x => /Fran/.test(x.name));
 const card = AQ().find(x => x.kind === 'refcredit' && x.meta && x.meta.referralId === (fref && fref.id));

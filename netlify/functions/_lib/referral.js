@@ -11,7 +11,8 @@
              GrayCo lead in Leads → 📥 Lead Inbox, "Referred by <member>"; the admins are told.
    CREDIT    when a referred job takes its first payment (Admin setting: or has a signed contract) the CRM PROPOSES
              $100–$1,000 of GrayCo credit for the member on the approvals list (owner rule: nothing to a customer without
-             approval; suggested by the job's contract: under $10k $100, $10k–$25k $250, $25k–$50k $400, over $50k $1,000; the admin can
+             approval; patch REFAUTO, owner 12/24: the CREDIT goes on by itself when it is certain — see unsure() — with one line for
+             the admins and "Take it back"; Admin → "Add the credit by itself" On / Ask first; suggested by the job's contract: under $10k $100, $10k–$25k $250, $25k–$50k $400, over $50k $1,000; the admin can
              change it). Approved → added to the member's ONE balance (a ledger: every credit, every use, every gift code).
              Credits STACK and NEVER EXPIRE. An admin can also add credit by hand (same approval).
    USE       staff apply all or part of a member's balance to an invoice or an estimate (the job's next invoice): the
@@ -41,7 +42,7 @@ const AD_COPY = [
   { id: 'flyer', label: 'Flyer / door hanger blurb', autopilot: false, text: 'GRAYCO REFERRAL PROGRAM — Know someone who needs a roof, remodel or repair? Send them to GrayCo. When they hire us, you earn $100–$1,000 in GrayCo credit. Your credits add up and never expire: put them toward a new kitchen, bathroom, floors, roof or maintenance — or gift them to family as a one-time code. Join free at grayco-cs.com or ask your Project Manager. GrayCo Construction Services · 901-585-0944' }
 ];
 const OLD_TIERS = '10000:100,25000:250,0:500';   /* the amounts before 12/24: a saved copy of exactly these follows the new ones; amounts an admin changed stay */
-const DEFAULTS = { tiers: [{ upTo: 10000, amount: 100 }, { upTo: 25000, amount: 250 }, { upTo: 50000, amount: 400 }, { upTo: 0, amount: 1000 }], trigger: 'first_payment', siteUrl: 'https://grayco-cs.com', adCopy: AD_COPY };
+const DEFAULTS = { tiers: [{ upTo: 10000, amount: 100 }, { upTo: 25000, amount: 250 }, { upTo: 50000, amount: 400 }, { upTo: 0, amount: 1000 }], trigger: 'first_payment', auto: 'on', siteUrl: 'https://grayco-cs.com', adCopy: AD_COPY };
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -97,7 +98,8 @@ function cleanSettings(v){
   const site = /^https:\/\/[a-z0-9.-]+(\/[^\s"<>]*)?$/i.test(s(v.siteUrl)) ? s(v.siteUrl).replace(/\/$/, '') : DEFAULTS.siteUrl;
   const saved = arr(v.adCopy).map(function(x){ return x && x.text ? Object.assign({}, x, { text: s(x.text).replace(/\$100\s?–\s?\$500/g, '$100–$1,000') }) : x || {}; });   /* patch REFTIERS: a saved ad names the new amounts */
   const adCopy = AD_COPY.map(function(d){ const x = saved.find(function(y){ return y.id === d.id; }) || {}; return { id: d.id, label: d.label, text: clip(s(x.text) || d.text, 1200), autopilot: x.autopilot == null ? d.autopilot : x.autopilot === true, edited: !!s(x.text) && s(x.text) !== d.text }; });
-  return { tiers, trigger, siteUrl: site, adCopy, updatedBy: s(v.updatedBy), updatedAt: s(v.updatedAt) };
+  const auto = s(v.auto) === 'ask' ? 'ask' : 'on';   /* patch REFAUTO (owner 12/24: "auto credits them"): On = a certain referral is credited by itself; ask = every one waits in ✅ Approvals */
+  return { tiers, trigger, auto, siteUrl: site, adCopy, updatedBy: s(v.updatedBy), updatedAt: s(v.updatedAt) };
 }
 async function settings(){ return cleanSettings(await L().kvGet(K.settings)); }
 async function saveSettings(v, by){
@@ -254,15 +256,18 @@ function introFor(name, why){ return (first(name) ? 'Hi ' + first(name) + ',' : 
 async function ledger(){ return arr(await L().kvGet(K.ledger)); }
 function balanceOf(list, memberId){ return cents(arr(list).filter(function(e){ return e.memberId === memberId; }).reduce(function(t, e){ return t + num(e.amount); }, 0)); }
 async function balance(memberId){ return balanceOf(await ledger(), memberId); }
-function pubEntry(e){ return { id: e.id, memberId: e.memberId, type: e.type, amount: e.amount, at: e.at, by: s(e.by), note: s(e.note), referralId: s(e.referralId), referredName: s(e.referredName), pid: s(e.pid), invoiceId: s(e.invoiceId), cardId: s(e.cardId), last4: s(e.last4), appliedAt: s(e.appliedAt), appliedInvoiceId: s(e.appliedInvoiceId), memberName: s(e.memberName) }; }
+function pubEntry(e){ return { id: e.id, memberId: e.memberId, type: e.type, amount: e.amount, at: e.at, by: s(e.by), note: s(e.note), referralId: s(e.referralId), referredName: s(e.referredName), pid: s(e.pid), invoiceId: s(e.invoiceId), takes: s(e.takes), cardId: s(e.cardId), last4: s(e.last4), appliedAt: s(e.appliedAt), appliedInvoiceId: s(e.appliedInvoiceId), memberName: s(e.memberName) }; }
 /* add credit (an approved referral / an admin's) — once per approval */
 async function earn(o){
   let entry = null, dup = null, bal = 0;
   await L().kvCas(K.ledger, function(v){
     const list = arr(v);
     dup = o.approvalId ? list.find(function(e){ return e.approvalId === o.approvalId && e.type === 'earn'; }) : null;
+    /* patch REFAUTO: one credit per referral, and one referral credit per job, whoever adds it (two runs at once, a card and the run) */
+    if (!dup && s(o.referralId)) dup = list.find(function(e){ return e.type === 'earn' && (e.referralId === s(o.referralId) || (s(o.pid) && s(e.referralId) && s(e.pid) === s(o.pid) && !list.some(function(b){ return b.type === 'takeback' && b.takes === e.id; }))); }) || null;
     if (dup) { bal = balanceOf(list, dup.memberId); return undefined; }
     entry = { id: 'RL_' + hex(6), memberId: o.memberId, memberName: s(o.memberName), type: 'earn', amount: cents(o.amount), at: nowIso(), by: clip(o.by, 80), note: clip(o.note, 300), referralId: s(o.referralId), referredName: s(o.referredName), approvalId: s(o.approvalId) };
+    if (s(o.pid)) entry.pid = s(o.pid); if (o.auto) entry.auto = true;
     const next = list.concat([entry]); bal = balanceOf(next, o.memberId); return next;
   });
   return { entry: entry || dup, already: !!dup, balance: bal };
@@ -406,9 +411,9 @@ async function propose(o){
   const id = s(o.id) || ('appr_refcredit_' + (o.referral ? o.referral.id : 'm_' + hex(5)));
   const why = o.referral ? 'Thank you for referring ' + (first(o.referral.name || '') || 'a friend') + ' to GrayCo Construction Services! ' + money(amount) + ' of GrayCo credit has been added to your account.' : (s(o.note) || 'Thank you from GrayCo Construction Services! ' + money(amount) + ' of GrayCo credit has been added to your account.');
   const html = creditHtml({ amount, intro: introFor(m.name, why) });
-  const ok = await core().queueApproval({ id, kind: 'refcredit', pid: '', jobName: '🎁 ' + money(amount) + ' referral credit for ' + m.name + (o.referral ? ' — referred ' + o.referral.name : ''), pm: null, to: m.email || '',
+  const ok = await core().queueApproval({ id, kind: 'refcredit', pid: '', jobName: '🎁 ' + money(amount) + ' referral credit for ' + m.name + (o.referral ? ' — referred ' + o.referral.name : '') + (s(o.ask) ? ' · Please check: ' + s(o.ask) : '') /* patch REFAUTO: why it did not go by itself (staff only) */, pm: null, to: m.email || '',
     subject: 'You earned ' + money(amount) + ' in GrayCo credit — thank you!', html, attachments: [],
-    meta: { memberId: m.id, memberName: m.name, referralId: o.referral ? o.referral.id : '', referredName: o.referral ? o.referral.name : '', amount, contract: num(o.contract), pid: s(o.pid), by: s(o.by), manual: !o.referral, note: clip(o.note, 300) } });
+    meta: { memberId: m.id, memberName: m.name, referralId: o.referral ? o.referral.id : '', referredName: o.referral ? o.referral.name : '', amount, contract: num(o.contract), pid: s(o.pid), by: s(o.by), manual: !o.referral, ask: s(o.ask), note: clip(o.note, 300) } });
   return { ok: !!ok, id, amount };
 }
 async function proposeGift(o){
@@ -419,6 +424,10 @@ async function proposeGift(o){
   return { ok: !!ok, id, amount };
 }
 /* approved (portal.js aqSend → here) */
+async function tellMember(mem, to, o){
+  const intro = o.intro || introFor(mem.name, o.referredName ? 'Thank you for referring ' + (first(o.referredName) || 'a friend') + ' to GrayCo Construction Services! ' + money(o.amount) + ' of GrayCo credit has been added to your account.' : (s(o.note) || money(o.amount) + ' of GrayCo credit has been added to your account.'));
+  return mailMember(to, o.subject || 'You earned ' + money(o.amount) + ' in GrayCo credit', creditHtml({ amount: o.amount, balance: o.balance, intro }), intro + '\n\n+' + money(o.amount) + ' GrayCo credit. Your balance: ' + money(o.balance) + '. Credits stack and never expire.', o.cc);
+}
 async function onApproved(item, nowStr){
   const m = item.meta || {}, by = s(((item.approvals || []).slice(-1)[0] || {}).by);
   const mem = await memberById(m.memberId); if (!mem) return { ok: false, error: 'That member is no longer in the referral program.' };
@@ -436,13 +445,11 @@ async function onApproved(item, nowStr){
     if (pt) return { ok: false, error: mem.name + ' is ' + PARTNER_WHY + '. No credit was added — reject this card and pay the fee in Marketing → 🤝 Referral partners.' };
   }
   const amount = clamp(m.amount);
-  const e = await earn({ memberId: mem.id, memberName: mem.name, amount, by: by, note: m.manual ? (s(m.note) || 'Added by hand') : 'Referral: ' + s(m.referredName), referralId: m.referralId, referredName: m.referredName, approvalId: item.id });
+  const e = await earn({ memberId: mem.id, memberName: mem.name, amount, by: by, note: m.manual ? (s(m.note) || 'Added by hand') : 'Referral: ' + s(m.referredName), referralId: m.referralId, referredName: m.referredName, approvalId: item.id, pid: m.referralId ? s(m.pid) : '' });
+  if (e.already && m.referralId && e.entry.approvalId !== item.id) return { ok: false, error: 'This referral already has its credit (' + money(e.entry.amount) + ' for ' + s(e.entry.memberName || mem.name) + ', ' + day(e.entry.at) + '). Nothing was added.' };   /* patch REFAUTO */
   if (m.referralId) { try { await patchReferral(m.referralId, function(r){ r.status = 'credited'; r.ledgerId = e.entry.id; r.creditedAt = nowIso(); r.credit = amount; }); } catch (x) {} }
   const to = low(item.to);
-  if (isEmail(to) && !e.already) {
-    const intro = item.editedAt ? introFromText(item.text) : introFor(mem.name, m.referredName ? 'Thank you for referring ' + (first(m.referredName) || 'a friend') + ' to GrayCo Construction Services! ' + money(amount) + ' of GrayCo credit has been added to your account.' : (s(m.note) || money(amount) + ' of GrayCo credit has been added to your account.'));
-    await mailMember(to, s(item.subject) || 'You earned ' + money(amount) + ' in GrayCo credit', creditHtml({ amount, balance: e.balance, intro }), intro + '\n\n+' + money(amount) + ' GrayCo credit. Your balance: ' + money(e.balance) + '. Credits stack and never expire.', item.cc);
-  }
+  if (isEmail(to) && !e.already) await tellMember(mem, to, { amount: amount, balance: e.balance, referredName: m.referredName, note: m.note, intro: item.editedAt ? introFromText(item.text) : '', subject: s(item.subject), cc: item.cc });
   return { ok: true, credited: amount, balance: e.balance };
 }
 /* an admin changes a waiting credit / gift code's amount */
@@ -534,6 +541,79 @@ function crmLeadReferrals(data, mems){
   });
   return out;
 }
+/* ── patch REFAUTO (owner 12/24: "that referral will be linked to the first customer and it auto credits them") ──
+   The credit goes on the balance by itself only when everything below is certain; unsure() names the first thing that is not. */
+const DEAD_INV = /void|cancel|delet|archiv|reject|written.?off/, DEAD_ROW = /void|bounced|reversed|failed|returned|declined|refund|chargeback/;
+/* what really came in on the job: payments on its customer invoices; never a gift code or credit, a voided row counts nothing, a refund counts against */
+function realPaid(data, p){
+  return cents(invoicesOf(data, p).filter(function(r){ return customerInv(r) && !r.deleted && !r._deleted && !r.archived && !DEAD_INV.test(low(r.status)); }).reduce(function(t, r){
+    const rows = arr(r.payments).filter(function(x){ return !/gift|credit/i.test(s(x.method)) || /credit card/i.test(s(x.method)); });
+    if (arr(r.payments).length) return t + rows.reduce(function(a, x){ const v = num(x.amount != null && x.amount !== '' ? x.amount : x.amt); if (x.refund === true || /refund|chargeback/.test(low([x.type, x.kind].join(' ')))) return a - Math.abs(v); return x.deleted === true || x.voided === true || DEAD_ROW.test(low(x.status)) ? a : a + v; }, 0);
+    return t + (num(r.amountPaid || r.paidAmount) || (/^paid/.test(low(r.status)) && Date.parse(s(r.paidDate)) && !(/gift|credit/i.test(s(r.payMethod)) && !/card/i.test(s(r.payMethod))) ? num(r.amt != null && r.amt !== '' ? r.amt : r.amount) : 0));   /* marked paid with its day: the office wrote the payment down */
+  }, 0));
+}
+function unsure(o){
+  const r = o.r, m = o.m, p = o.p, NC = require('./newcust.js'), PW = require('./personwall.js'), LC = require('./leadcheck.js');
+  const marks = function(l){ return l.map(PW.clean).filter(Boolean); }, theirs = marks([r.email, r.phone]), job = PW.contactsOf(p), hit = function(a, b){ return a.some(function(x){ return b.indexOf(x) >= 0; }); };
+  /* the job is the referred friend's: made from that lead, or their own phone / e-mail on it */
+  const it = arr(o.inbox).find(function(x){ return r.leadId && x.id === r.leadId; }), ids = [r.leadId, r.crmLeadId, s(r.leadId).replace(/^LI-/, 'LEADIN-')].map(s).filter(Boolean);
+  const byLead = !!(it && s(it.pid) === s(p.id)) || [p.leadId, p.fromLeadId, p.fromLead, p.leadInboxId].some(function(v){ return s(v) && ids.indexOf(s(v)) >= 0; });
+  if (!byLead && !hit(theirs, job)) return 'the job was matched by the street address only';
+  if (/cancel|lost|dead|delet|archiv/.test(low(p.status)) || p.deleted) return 'the job is not active';
+  if (!(contractOf(p) > 0)) return 'the contract amount is not on the job';
+  if (!(realPaid(o.data, p) > 0)) return 'no payment is on file yet (only a signed contract, or an invoice marked paid without its day)';
+  /* one referrer */
+  const them = theirs.concat(job), same = o.all.filter(function(x){ return x.id !== r.id && (hit(marks([x.email, x.phone]), them) || (r.leadId && x.leadId === r.leadId) || o.jobOf[x.id] === s(p.id)); });
+  const other = same.find(function(x){ return x.memberId !== r.memberId; }); if (other) return 'two people referred them (' + s(m.name) + ' and ' + s(other.memberName) + ')';
+  if (same.some(function(x){ return x.ledgerId || x.approvalId || x.status === 'closed' || s(x.createdAt) < s(r.createdAt); })) return 'the same friend is on the list twice';
+  /* the friend is not the member */
+  const jobs = projOf(o.data), own = marks([m.email, m.phone]); if (hit(own, them)) return 'the friend has the member’s own phone or e-mail';
+  const homes = jobs.filter(function(x){ return (s(m.pid) && s(x.id) === s(m.pid)) || hit(own, PW.contactsOf(x)); }).map(function(x){ return x.address || x.jobAddress; }).concat(arr(o.data.customers).filter(function(c){ return hit(own, PW.contactsOf(c)); }).map(function(c){ return c.address; }));
+  if (homes.some(function(h){ return typeof h === 'string' && [p.address, p.jobAddress, r.address].some(function(a){ return typeof a === 'string' && LC.sameAddr(h, a); }); })) return 'the friend has the member’s own address';
+  /* the friend was not a customer before the referral (a record without a date counts as before) */
+  const ref = Date.parse(r.createdAt); if (!isFinite(ref)) return 'the referral has no date';
+  const before = function(x){ const t = NC.madeAt(x); if (!t) return true; const d = new Date(t); return d.getUTCHours() === 6 && !(t % 3600000) ? t + 86400000 <= ref : t < ref; };   /* a day without an hour: the same day is not "before" */
+  if (!byLead && before(p)) return 'the job was made before the referral, or has no date';
+  if (jobs.some(function(x){ return s(x.id) !== s(p.id) && hit(them, PW.contactsOf(x)) && before(x); }) || arr(o.data.customers).some(function(c){ return ((s(p.customerId) && s(c.id) === s(p.customerId)) || hit(them, PW.contactsOf(c))) && before(c); })) return 'they were a customer before the referral, or their record has no date';
+  return '';
+}
+async function admins(data){ try { return core().adminEmails(data || await core().crmData(false)); } catch (e) { return []; } }
+async function autoCredit(o){
+  const r = o.r, m = o.m, p = o.p, amount = clamp(suggest(contractOf(p), o.st));
+  const e = await earn({ memberId: m.id, memberName: m.name, amount: amount, by: 'automatic (first payment)', note: 'Referral: ' + r.name, referralId: r.id, referredName: r.name, pid: p.id, auto: true });
+  if (e.entry.referralId !== r.id) { await patchReferral(r.id, function(z){ z.status = 'closed'; z.closedWhy = 'the job already has its referral credit'; z.closedAt = nowIso(); }); return { added: false }; }
+  await patchReferral(r.id, function(z){ if (z.ledgerId) return false; z.status = 'credited'; z.ledgerId = e.entry.id; z.creditedAt = nowIso(); z.credit = e.entry.amount; z.pid = s(p.id); z.paidSeen = true; z.auto = true; });
+  /* one line for the admins, with "Take it back" (the fixed id: once, also when two runs meet here) */
+  await core().officeTodo('refauto_' + e.entry.id, '🎁 Credit added by itself: ' + money(e.entry.amount) + ' for ' + m.name, 'For referring ' + r.name + ' — first payment on ' + s(p.name) + ', contract ' + money(contractOf(p)) + '. Nothing to do; tap "Take it back" if it is wrong.',
+    { kind: 'ref_autocredit', ledgerId: e.entry.id, assignees: await admins(o.data), prio: 'low' });
+  if (!e.already && isEmail(m.email)) {   /* the member's e-mail as after an approval, through the customer guards (data-entry mode, the hours, new customers only) */
+    try { await require('./custquiet.js').run('customer', function(){ return tellMember(m, low(m.email), { amount: e.entry.amount, balance: e.balance, referredName: r.name }); }, { auto: true, msgKey: 'ref_credit:' + r.id }); } catch (x) {}
+  }
+  return { added: !e.already };
+}
+/* the first payment was refunded or voided: the admins decide, nothing is taken by itself */
+async function refundCheck(data, r){
+  const p = projOf(data).find(function(x){ return s(x.id) === s(r.pid); }); if (!p || !arr(data.invs).concat(arr(data.invoices)).length || realPaid(data, p) > 0) return false;
+  const e = (await ledger()).find(function(x){ return x.id === r.ledgerId; }); if (!e) return false;
+  await core().officeTodo('refrefund_' + r.id, '⚠️ Payment refunded or voided: ' + s(p.name) + ' — keep the ' + money(e.amount) + ' referral credit for ' + s(r.memberName) + '?', s(r.memberName) + ' got ' + money(e.amount) + ' for referring ' + r.name + ', and no payment is left on that job. Nothing was taken back. "Take it back" removes what is still on the balance.',
+    { kind: 'ref_autocredit', ledgerId: e.id, assignees: await admins(data), prio: 'high' });
+  await patchReferral(r.id, function(z){ z.refundTold = nowIso(); }); return true;
+}
+/* an admin takes a referral credit back: a new line in the ledger, never below zero, once */
+async function takeBack(ledgerId, by){
+  let e = null, had = null, amt = 0, bal = 0;
+  await L().kvCas(K.ledger, function(v){
+    const list = arr(v); had = null; e = list.find(function(x){ return x.id === s(ledgerId) && x.type === 'earn'; }) || null; if (!e) return undefined;
+    had = list.find(function(x){ return x.type === 'takeback' && x.takes === e.id; }) || null; bal = balanceOf(list, e.memberId); if (had) return undefined;
+    amt = Math.max(0, Math.min(num(e.amount), bal)); bal = cents(bal - amt);
+    return list.concat([{ id: 'RL_' + hex(6), memberId: e.memberId, memberName: s(e.memberName), type: 'takeback', amount: -amt, at: nowIso(), by: clip(by, 80), note: 'corrected by the GrayCo office', takes: e.id, referralId: s(e.referralId), referredName: s(e.referredName), pid: s(e.pid) }]);
+  });
+  if (!e) return { ok: false, error: 'That credit is not on the list.' };
+  if (s(e.referralId)) await patchReferral(e.referralId, function(z){ if (z.takenBackAt) return false; z.status = 'closed'; z.closedWhy = 'credit taken back by ' + clip(by, 80); z.takenBackAt = nowIso(); });
+  try { const ids = ['refauto_' + e.id, 'refrefund_' + s(e.referralId)]; await core().kvListUpdate('gc_office_tasks', function(l){ let n = 0; l.forEach(function(x){ if (ids.indexOf(s(x.id)) >= 0 && !x.done) { x.done = true; x.doneAt = nowIso(); x.doneBy = by; x.updatedAt = nowIso(); n++; } }); return n ? { list: l, check: function(){ return true; } } : null; }); } catch (x) {}
+  const used = cents(num(e.amount) - (had ? Math.abs(num(had.amount)) : amt));
+  return { ok: true, already: !!had, amount: had ? Math.abs(num(had.amount)) : amt, balance: bal, message: (had ? 'Already taken back.' : money(amt) + ' taken back from ' + s(e.memberName) + '.') + (used > 0 ? ' ' + money(used) + ' of it was already used.' : '') };
+}
 async function sweep(opt){
   opt = opt || {};
   const st = await settings(), out = { proposed: 0, matched: 0, linked: 0, checked: 0 };
@@ -548,12 +628,14 @@ async function sweep(opt){
   }
   let inbox = []; try { inbox = arr(await L().kvGet(L().KV)); } catch (e) {}
   let partners = null; try { partners = await require('./mkt2.js').realtorPartners(true); } catch (e) {}   /* patch REALTORREF: not readable = nothing proposed this hour */
-  for (const r of await referrals()) {
+  const all = await referrals(), jobOf = {}; all.forEach(function(r){ const p = matchJob(data, r, inbox); jobOf[r.id] = s(p ? p.id : r.pid); });
+  for (const r of all) {
+    if (r.paidSeen && r.ledgerId && !r.refundTold && r.status === 'credited') { if (await refundCheck(data, r)) out.refunds = (out.refunds || 0) + 1; continue; }
     if (r.ledgerId || r.approvalId || r.status === 'credited' || r.status === 'closed') continue;
     out.checked++;
     const p = matchJob(data, r, inbox);
     if (!p) continue;
-    if (s(r.pid) !== s(p.id)) { await patchReferral(r.id, function(z){ z.pid = s(p.id); z.jobName = s(p.name); z.status = 'job'; z.jobAt = z.jobAt || nowIso(); }); out.matched++; }
+    if (s(r.pid) !== s(p.id)) { await patchReferral(r.id, function(z){ if (z.ledgerId || z.approvalId || z.status === 'closed') return false; /* patch REFAUTO: another run finished it a moment ago */ z.pid = s(p.id); z.jobName = s(p.name); z.status = 'job'; z.jobAt = z.jobAt || nowIso(); }); out.matched++; }
     const ready = st.trigger === 'signed' ? signed(p) || hasPayment(data, p) : hasPayment(data, p);
     if (!ready) continue;
     const m = mems.find(function(x){ return x.id === r.memberId; }); if (!m) continue;
@@ -563,8 +645,14 @@ async function sweep(opt){
       await core().officeTodo('refpartner_' + r.id, '🤝 ' + m.name + ' referred ' + r.name + ', who hired us — partner fee, no referral credit', m.name + ' is ' + PARTNER_WHY + ', so no credit was proposed. Job: ' + s(p.name) + '. Pay the fee in Marketing → 🤝 Referral partners (partner ' + s(pt.code) + ').');
       await patchReferral(r.id, function(z){ z.status = 'closed'; z.closedWhy = PARTNER_WHY; z.partnerCode = s(pt.code); z.closedAt = nowIso(); z.pid = s(p.id); }); out.partner = (out.partner || 0) + 1; continue;
     }
-    const pr = await propose({ member: m, referral: r, contract: contractOf(p), pid: p.id, settings: st, by: 'automatic (' + (st.trigger === 'signed' ? 'contract signed' : 'first payment') + ')' });
-    if (pr.ok) { await patchReferral(r.id, function(z){ z.status = 'paid'; z.approvalId = pr.id; z.proposedAt = nowIso(); z.suggested = pr.amount; z.pid = s(p.id); }); out.proposed++; }
+    /* patch REFAUTO: certain → on the balance at once; anything else → ✅ Approvals, with the reason */
+    let ask = '';
+    if (st.auto === 'on' && st.trigger !== 'manual') {
+      try { ask = unsure({ data: data, r: r, m: m, p: p, inbox: inbox, all: all, jobOf: jobOf }); } catch (e) { ask = 'the check could not finish'; }
+      if (!ask) { const a = await autoCredit({ data: data, r: r, m: m, p: p, st: st }); if (a.added) out.credited = (out.credited || 0) + 1; continue; }
+    }
+    const pr = await propose({ member: m, referral: r, contract: contractOf(p), pid: p.id, settings: st, ask: ask, by: 'automatic (' + (st.trigger === 'signed' ? 'contract signed' : 'first payment') + ')' });
+    if (pr.ok) { await patchReferral(r.id, function(z){ z.status = 'paid'; z.approvalId = pr.id; z.proposedAt = nowIso(); z.suggested = pr.amount; z.pid = s(p.id); z.paidSeen = realPaid(data, p) > 0; }); out.proposed++; }
   }
   return out;
 }
@@ -592,6 +680,7 @@ async function customerJoin(p, body){
 function historyLine(e){
   const a = money(Math.abs(num(e.amount)));
   if (e.type === 'earn') return { at: e.at, amount: num(e.amount), text: e.referredName ? 'Earned ' + a + ' — you referred ' + shortName(e.referredName) : 'Earned ' + a + (s(e.note) && !/^Added by hand$/.test(e.note) ? ' — ' + clip(e.note, 80) : '') };
+  if (e.type === 'takeback') return { at: e.at, amount: num(e.amount), text: 'Removed ' + a + ' — ' + s(e.note) };
   if (e.type === 'apply') return { at: e.at, amount: num(e.amount), text: 'Used ' + a + ' on your GrayCo project' };
   if (e.type === 'gift') return { at: e.at, amount: num(e.amount), text: 'Gift code …' + s(e.last4) + ' made (' + a + ')' };
   if (e.type === 'gift_void') return { at: e.at, amount: num(e.amount), text: 'Gift code …' + s(e.last4) + ' cancelled — ' + a + ' back' };
@@ -681,7 +770,7 @@ async function overview(){
 }
 async function lookup(last4){ const q = s(last4).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(-4); if (q.length !== 4) return []; return (await cards()).filter(function(c){ return c.last4 === q && /issued|redeemed|void/.test(c.status); }).map(pubCard); }
 
-module.exports = { realtorMember, K, MIN, MAX, GIFT_MIN, RL, DEFAULTS, AD_COPY, normCode, cardHash, newCardCode, newMemberCode, normMemberCode, cleanSettings, settings, saveSettings, suggest, upsertMember, members, memberById, memberByCode, addReferral, referrals, patchReferral,
+module.exports = { takeBack, realPaid, realtorMember, K, MIN, MAX, GIFT_MIN, RL, DEFAULTS, AD_COPY, normCode, cardHash, newCardCode, newMemberCode, normMemberCode, cleanSettings, settings, saveSettings, suggest, upsertMember, members, memberById, memberByCode, addReferral, referrals, patchReferral,
   join, refer, fromRefCode, fromPortalReferral, propose, proposeGift, onApproved, earn, deduct, applyCredit, balance, ledger, makeGift, check, redeem, pending, claimApply, markApplied, voidCard, sweep, setAmount, portal, portalState, overview, lookup,
   matchJob, hasPayment, cardHtml, creditHtml, memberLink, clamp, introFromText, adForAutopilot };
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
