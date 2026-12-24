@@ -98,7 +98,7 @@ async function run(opts){
     const img = it.ref ? await imageB64(it.ref, f) : await urlB64(it.url, f);
     if (!img) { tags[it.key] = { skip: 'no picture', at: new Date().toISOString() }; failed++; continue; }
     const call = opts.ai ? await opts.ai(it, img) : await X.aiTool(X.PHOTO_TOOL, [{ type: 'image', source: { type: 'base64', media_type: img.media, data: img.data } }, { type: 'text', text: PROMPT + (it.note ? '\nThe photo\'s own note: ' + it.note.slice(0, 200) : '') }], { max: 300, fetch: opts.aiFetch });
-    if (!call || !call.ok) { failed++; if (call && !/limit|429|5\d\d|timed out|unreachable/.test(call.why || '')) paid++; if (call && /limit|429|5\d\d|timed out|unreachable/.test(call.why || '')) break; continue; }
+    if (!call || !call.ok) { failed++; if (call && !/limit|answered \d|429|5\d\d|timed out|unreachable|not set/.test(call.why || '')) { paid++; tags[it.key] = { skip: 'not readable', at: new Date().toISOString() }; } else if (call && /answered 40[13]|not set/.test(call.why || '')) break;   /* read and paid, but no tags in the answer: not again. An error answer is not paid and says nothing about the photo. */ if (call && /limit|429|5\d\d|timed out|unreachable/.test(call.why || '')) break; continue; }
     const t = X.cleanTag(call.input); t.jobId = it.jobId; t.at = new Date().toISOString(); t.words = X.tagWords(Object.assign({}, call.input, { stage: t.stage }));
     tags[it.key] = t; paid++; tagged++;
   }
