@@ -53,9 +53,11 @@ const card = (id, st, ap) => ({ id: 'appr_inv_' + id, kind: 'invoice', meta: { i
 console.log('A. sent by a person: one text, once');
 const T = []; for (const w of Object.keys(WAYS)) { const j = job(); let r; try { r = WAYS[w](mk('W' + k, { pid: j.id })); } catch (e) { r = null; ok(false, w + ': the page code ran', e.message); continue; } T.push([w, j, r]); }
 { const j = job(); T.push(['the card approved, the page closed before it marked the invoice (server list)', j, mk('W' + k, { pid: j.id, status: 'sent', sentDate: '2026-12-01' })]); W.put('gc_approval_queue', [card('W' + k, 'sent', { by: S.pm.name, email: S.pm.email, role: 'pm', at: 'x' })]); }
+{ const j = job(), x = WAYS['progress drag by a person'](mk('W' + k, { pid: j.id })); T.push(['a progress draw after the PM’s OK on its card', j, x]); W.put('gc_approval_queue', (W.get('gc_approval_queue') || []).concat([card('W' + k, 'sent', { by: S.pm.name, email: S.pm.email, role: 'pm', at: 'x' })])); }
 { const j = job(); T.push(['a change order’s invoice, its work done, then approved', j, mk('W' + k, { pid: j.id, coId: 'CO9', coWorkDone: { at: 'x' }, coWaitReleasedAt: '2026-11-28T14:00:00.000Z', status: 'sent', sentAt: '2026-11-28T15:00:00.000Z', emailedAt: '2026-11-28T15:00:00.000Z' })]); }
 /* a few a day: many at once would wait on the "not to many customers at once" card, as today */
-for (const [i, d] of ['11-28', '11-29', '11-30'].entries()) { put(T.slice(i * 3, i * 3 + 3).map(x => ({ ...x[2], date: '2026-' + d, ...(x[2].sentDate ? { sentDate: '2026-' + d } : {}) }))); await workday('2026-' + d); }
+for (const [i, d] of ['11-28', '11-29', '11-30'].entries()) { put(T.slice(i * 4, i * 4 + 4).map(x => ({ ...x[2], date: '2026-' + d, ...(x[2].sentDate ? { sentDate: '2026-' + d } : {}) }))); await workday('2026-' + d); }
+const DRAG = T.findIndex(x => /^progress drag/.test(x[0])), dg = T.splice(DRAG, 1)[0]; ok(!dg[1].got().length, 'the invoice a progress drag made: the CRM made it, so no text before a person’s OK (patch INVRULE)', dg[1].got().map(x => x.Body));
 T.forEach(([w, j, r]) => ok(j.got().length === 1 && /is ready/.test(j.got()[0].Body), w, [j.got().map(x => x.Body.slice(0, 50)), r]));
 await workday('2026-12-01'); await workday('2026-12-02'); ok(T.every(x => x[1].got().length === 1), 'the next day: none of them again', T.map(x => x[1].got().length));
 

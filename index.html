@@ -106514,7 +106514,7 @@ window._gcNormalizeInvoice = function(inv){
     if(inv.sentDate||inv.sentOn||inv.dateSent||inv.sent){
       delete inv.sentDate; delete inv.sentOn; delete inv.dateSent; delete inv.sent;
     }
-    inv.due=''; inv.dueDate='';
+    if(before.split('|')[3]!==String(inv.sentDate)){ inv.due=''; inv.dueDate=''; }   /* patch INVRULE: only one that was sent loses its due date with the sent date */
     return (inv.status+'|'+inv.due+'|'+inv.dueDate+'|'+inv.sentDate)!==before;
   }
 
@@ -106525,8 +106525,8 @@ window._gcNormalizeInvoice = function(inv){
 
   // 4. never sent: it is a draft, whatever it used to say. No due date.
   if(!s){
+    if(st!=='draft'){ inv.due=''; inv.dueDate=''; }   /* patch INVRULE: a draft keeps the due date somebody gave it */
     inv.status='draft';
-    inv.due=''; inv.dueDate='';
     return (inv.status+'|'+inv.due+'|'+inv.dueDate+'|'+inv.sentDate)!==before;
   }
 

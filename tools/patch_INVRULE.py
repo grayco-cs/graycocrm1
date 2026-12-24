@@ -54,6 +54,10 @@ INDEX = [
  ("  var asked = askedGet(), now = Date.now();\n  var todo = invs", "  var asked = askedGet(), now = Date.now(), day = new Date(now).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });\n  var todo = invs"),
  ("      a.at = Date.now(); a.n = (a.n || 0) + 1;\n      if(j.ok || j.noEmail",
   "      a.at = Date.now(); if(j.__status === 404){ a.gone = a.goneOn === day ? (a.gone || 0) + 1 : 1; a.goneOn = day; } else a.n = (a.n || 0) + 1;   /* patch INVRULE: the cloud does not have it (yet): two tries a day */\n      if(j.ok || j.noEmail"),
+ # a draft's own due date (net 15) stays: the clean-up emptied it, so the invoice went out with 30 days
+ ("    inv.due=''; inv.dueDate='';\n    return (inv.status+'|'+inv.due+'|'+inv.dueDate+'|'+inv.sentDate)!==before;\n  }\n\n  var s=window._gcInvSentDate(inv);",
+  "    if(before.split('|')[3]!==String(inv.sentDate)){ inv.due=''; inv.dueDate=''; }   /* patch INVRULE: only one that was sent loses its due date with the sent date */\n    return (inv.status+'|'+inv.due+'|'+inv.dueDate+'|'+inv.sentDate)!==before;\n  }\n\n  var s=window._gcInvSentDate(inv);"),
+ ("  if(!s){\n    inv.status='draft';\n    inv.due=''; inv.dueDate='';", "  if(!s){\n    if(st!=='draft'){ inv.due=''; inv.dueDate=''; }   /* patch INVRULE: a draft keeps the due date somebody gave it */\n    inv.status='draft';"),
  # the old lists
 
  ('title:"Open the invoice, download the PDF to email, then mark it sent (logged)"', 'title:"Send it to the customer"'),
