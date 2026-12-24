@@ -91,11 +91,12 @@ swap(AD, "    var pp = ppOf(), b0 = pp && pp.find(id), old = !pp ? '' : pp.stale
     }
     var pp = ppOf(), b0 = pp && pp.find(id), old = !pp ? '' : pp.stale(b0, (run.lines""")
 swap(AD, "    var pn = ppOf(), po = body.querySelector('#_pnInv').selectedOptions[0],", """    if (ppOf() && ppOf().pay) {   /* patch BILLONCE */
-      var o1 = body.querySelector('#_pnInv').selectedOptions[0], rn = await ppOf().pay(iid, { shown: o1 && o1.getAttribute('data-left'), checkNo: rf, method: 'check', by: me(), more: { paidVia: 'pay-now', payNow: { at: at, by: me(), reason: why } } });
+      var o1 = body.querySelector('#_pnInv').selectedOptions[0], rn = await ppOf().pay(iid, { shown: o1 && o1.getAttribute('data-left'), checkNo: rf, method: 'check', by: me(), anyway: true /* outside the run on purpose, with a reason */, more: { paidVia: 'pay-now', payNow: { at: at, by: me(), reason: why } } });
       if (!rn.ok) { SR.msg = rn.error; SR.bad = true; return renderSubs(body); }
       crsSave({ payNowLog: crs.payNowLog.concat([{ at: at, by: me(), invId: iid, sub: s(iv.sub), amt: rn.amount, reason: why, ref: rf }]) }); SR.msg = 'Paid now — logged with the reason.'; return renderSubs(body);
     }
     var pn = ppOf(), po = body.querySelector('#_pnInv').selectedOptions[0],""")
+swap(AD, "(iv.invNum ? ' · inv ' + iv.invNum : '')) + '</option>'; }).join('') + '</select>'\n    + '<input id=\"_pnReason\"", "(iv.invNum ? ' · inv ' + iv.invNum : '') + (ppOf() && ppOf().cleared && !ppOf().cleared(iv) ? ' · not approved yet' : '')) + '</option>'; }).join('') + '</select>'\n    + '<input id=\"_pnReason\"")
 
 # 6. payment details and lump-sum payments: the other computers are asked first
 pdnew = "  f = f || {};\n  if (isBill(r) && !isPaid(r) && !f.asked && W._gcPartPaid && W._gcPartPaid.look) return W._gcPartPaid.look(r.id, W._gcPartPaid(r).left).then(function(x){ return x.error ? { ok: false, error: x.error } : save(id, Object.assign({}, f, { asked: true })); });" + NOTE + "\n  var A = amtOf(r), before = get(r), pays = arr(r.payments).map(clone), amt = r2(f.amount)"

@@ -83565,7 +83565,7 @@ function n2(v){ var x = parseFloat(String(v == null ? '' : v).replace(/[$,]/g, '
 function r2(v){ return Math.round(n2(v) * 100) / 100; }
 function s(v){ return v == null ? '' : String(v).trim(); }
 function money(v){ return '$' + n2(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-function core(){ var o = W.GCOneSrc && W.GCOneSrc.inv; return o && o.balance && o.got ? o : null; }
+function core(){ var o = W.GCOneSrc && W.GCOneSrc.inv; return o && o.balance && o.got && o.join ? o : null; }
 function now(iv){
   iv = iv || {}; var bill = r2(iv.amt || iv.amount || 0), M = core(), paid = 0, left = bill;
   if (bill > 0) {
@@ -83582,10 +83582,13 @@ function html(t){ return t ? '<div data-partpaid style="font-size:11px;font-weig
 function find(id){ var l = (W._crm && W._crm.invoices) || []; return (Array.isArray(l) ? l : []).filter(function(x){ return x && s(x.id) === s(id); })[0] || null; }
 /* paid in part means its status is "partial" (or "sent" again after a void), not "approved": the approval given before still counts */
 function approved(iv){ var st = s(iv && iv.status).toLowerCase(); return st === 'approved' || ((st === 'partial' || st === 'sent') && !!(iv.approved === true || iv.approvedAt || (W._gcInvoiceApproved && W._gcInvoiceApproved(iv)))); }
+/* may a check go out for this bill? A sub bill has to be approved, as on every pay list (unless the office turned that rule off); a supplier bill has no approval */
+function cleared(iv){ if (!iv || /^supplier$/i.test(s(iv.type)) || approved(iv) || (W._gcInvoiceApproved && W._gcInvoiceApproved(iv))) return true; try { return (JSON.parse(localStorage.getItem('gc_checkrun_settings') || '{}') || {}).requireApproval === false; } catch (e) { return false; } }
+var NOTYET = 'This bill is not approved yet';
 function who(){ try { return s(localStorage.getItem('grayco_user')) || 'office'; } catch (e) { return 'office'; } }
 /* every payment of a bill gets its own row, so the rows add up to the bill and a voided check can be taken off again. The page can run one save twice, and two people can press
    at the same moment: the same payment always has the same id, so it is kept once. x.amount: only that much (the rest stays owed) */
-function rowId(iv){ return 'LEFT-' + s(iv.id) + '-' + ((iv.payments || []).length + (iv.voidedPayments || []).length + 1); }
+function rowId(iv){ var l = (iv.payments || []).concat(iv.voidedPayments || []), n = l.length + 1, id = function(){ return 'LEFT-' + s(iv.id) + '-' + n; }; while (l.some(function(p){ return p && s(p.id) === id(); })) n++; return id(); }
 function close(iv, x){
   var p = now(iv), M = core(), a = x.amount == null ? p.left : r2(x.amount); if (p.done || !(a > 0) || !M || !M.withPayment) return {};
   return M.withPayment(iv, { id: x.rowId || rowId(iv), amount: a, date: x.date || today(), method: x.method || 'check', checkNo: x.method && x.method !== 'check' ? '' : s(x.checkNo), ref: s(x.checkNo), by: s(x.by) || who(), at: x.at || new Date().toISOString(), source: 'check run' }) || {};
@@ -83622,15 +83625,16 @@ function check(c){
   if (dead(iv)) { o.hold = o.line = 'Its bill is void. Void this check'; return o; }
   var p = now(iv); o.part = p.part;
   if (p.done) { o.done = true; o.amount = 0; o.line = said(iv); return o; }
+  if (!cleared(iv)) { o.hold = o.line = NOTYET; return o; }
   if (p.retOnly) { o.hold = o.line = now.RET; o.amount = p.left; o.own = true; return o; }
   o.own = true; o.amount = Math.min(p.left, o.amount || p.left); o.line = line(iv); return o;
 }
 function draftAmount(id, amt){ var iv = find(id), p = iv ? now(iv) : null; return p && p.part && !p.done ? p.left : amt; }
 
-/* the bill as the other computers left it: read once, when a person pays. Newer there = taken over here. No answer = nothing is written. */
+/* the bill as the other computers left it: read once, when a person pays. The payments of both are kept, the newer copy gives the rest. No answer, or an empty one = nothing is written. */
 function read(path){
   var u = '', k = ''; try { u = s(localStorage.getItem('grayco_sb_url')).replace(/\/$/, ''); k = s(localStorage.getItem('grayco_sb_key')); } catch (e) {}
-  if (!u || !k || typeof W.fetch !== 'function') return Promise.resolve(null);
+  if (!u || !k || typeof W.fetch !== 'function') return Promise.reject(new Error('no answer'));   /* no address or key on this computer: nobody was asked */
   return W.fetch(u + '/rest/v1/' + path, { headers: { apikey: k, Authorization: 'Bearer ' + k }, cache: 'no-store' }).then(function(r){ if (!r || !r.ok) throw new Error('no answer'); return r.json(); }).then(function(l){ if (!Array.isArray(l)) throw new Error('no answer'); return l; });
 }
 function cloudBill(id){
@@ -83638,9 +83642,9 @@ function cloudBill(id){
   var hit = function(l){ return (Array.isArray(l) ? l : []).filter(function(x){ return x && s(x.id) === s(id); })[0] || null; };
   var job = rec ? read('gc_rec?select=id,data&kind=eq.inv&id=eq.' + encodeURIComponent(id)).then(function(l){ return l && l[0] && l[0].data || null; })
     : read('gc_kv?key=in.(invs,invs__manifest)&select=key,value').then(function(l){
-        if (!l) return null; var by = {}; l.forEach(function(r){ var v = r.value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } by[r.key] = v; });
-        if (by.invs__manifest && by.invs__manifest.chunked && W._gcSbReadChunked) return W._gcSbReadChunked('invs').then(function(c){ if (!c) throw new Error('no answer'); return hit(c); });
-        return hit(by.invs); });
+        var by = {}; l.forEach(function(r){ var v = r.value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } by[r.key] = v; });
+        if (by.invs__manifest && by.invs__manifest.chunked && W._gcSbReadChunked) return W._gcSbReadChunked('invs').then(function(c){ if (!Array.isArray(c) || !c.length) throw new Error('no answer'); return hit(c); });
+        if (!Array.isArray(by.invs) || !by.invs.length) throw new Error('no answer'); return hit(by.invs); });
   return Promise.race([job, new Promise(function(a, no){ (W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout).call(W, function(){ no(new Error('no answer')); }, 12000); })]);
 }
 function put(id, f){
@@ -83654,11 +83658,18 @@ function put(id, f){
 function look(id, shown){
   var iv = find(id), e = iv ? stale(iv, shown) : 'This bill is not on this computer yet. Nothing was recorded.'; if (e) return Promise.resolve({ error: e, iv: iv });
   return cloudBill(id).then(function(c){
+    if (!c) return { error: 'The other computers do not have this bill: it was just made here, or it was removed there. Nothing was recorded. Look at the bill and try again in a minute.', iv: iv };
     var M = core(), here = find(id) || iv, mine = s(here.updatedAt), theirs = s(c && c.updatedAt), y = here;
-    if (c) y = theirs > mine ? (M && M.joinInv ? M.joinInv(c, here) : c) : (M && M.joinInv ? M.joinInv(here, c) : here);
+    y = theirs > mine ? (M ? M.join(c, here) : c) : (M ? M.join(here, c) : here);
+    if (y !== here && !approved(y) && approved(theirs > mine ? c : here)) y = Object.assign({}, y, { approved: true });   /* its status is "partial" now; the approval stays */
     if (y !== here) put(id, function(){ return y; });
     var e2 = stale(y, shown); return e2 ? { error: e2, iv: y } : { iv: y };
   }, function(){ return { error: 'The other computers could not be asked if this bill is paid already. Nothing was recorded. Try again in a minute.', iv: iv }; });
+}
+/* the payment is on the bill? (the page saves a moment later) */
+function landed(id, row, a){
+  var t0 = Date.now(), yes = function(){ var b = find(id); return !!b && (b.payments || []).some(function(p){ return p && s(p.id) === row && Math.abs(r2(p.amount) - a) < 0.005; }); };
+  return new Promise(function(go){ (function again(){ if (yes()) return go(true); if (Date.now() - t0 > 6000) return go(false); (W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout).call(W, again, 60); })(); });
 }
 function reg(row){ try { if (W._gcAddToRegister) W._gcAddToRegister(row); } catch (e) {} }
 function regRow(iv, paid){
@@ -83690,10 +83701,13 @@ function pay(id, x){
     var iv = r.iv, p = now(iv), a = x.amount == null ? p.left : r2(x.amount), at = new Date().toISOString(), by = s(x.by) || who(), m = s(x.method) || 'check';
     if (x.seen != null && Math.abs(a - r2(x.seen)) > 0.004) return { ok: false, error: 'This bill changed: ' + money(a) + ' is to be paid now. Nothing was recorded. Open the list again.' };
     if (!(a > 0) || a > p.left + 0.004) return { ok: false, error: money(a) + ' is more than the ' + money(p.left) + ' that is left on this bill. Nothing was recorded.' };
+    if (!x.anyway && !cleared(iv)) return { ok: false, error: NOTYET + '. Nothing was recorded.' };
     if (!core()) return { ok: false, error: 'The page is still loading. Nothing was recorded. Try again.' };
     var P = { rowId: rowId(iv), amount: a, date: today(), checkNo: x.checkNo, method: m, by: by, at: at }, full = a >= p.left - 0.004, stamp = approved(iv) && !iv.approvedAt && iv.approved !== true ? { approved: true } : {};
     var more = Object.assign({}, stamp, full ? { checkNo: m === 'check' ? s(x.checkNo) : '', payRef: s(x.checkNo), paidVia: m, paidBy: by } : {}, x.more || {});
     put(id, function(b){ var f = close(b, P); return f.payments ? Object.assign({}, b, f, more, { updatedAt: at }) : b; });
+    return landed(id, P.rowId, a).then(function(yes){
+    if (!yes) return { ok: false, error: 'The payment could not be saved on the bill, so no check was recorded. Open the bill and look before you try again.' };
     /* a save that was already on its way with the bill as it was before may come in after this one: the payment stays (its row), its check number is put back */
     (W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout).call(W, function(){ var b = find(id), has = function(r){ return s(r && r.id) === P.rowId; }; if (b && (b.payments || []).some(has) && !(b.payments || []).filter(has)[0].editedAt && Object.keys(more).some(function(k){ return more[k] && !b[k]; })) put(id, function(z){ return Object.assign({}, z, more, { updatedAt: new Date().toISOString() }); }); }, 1500);
     if (full) reg(regRow(Object.assign({}, iv, { paidDate: P.date }), true));
@@ -83701,6 +83715,7 @@ function pay(id, x){
     /* the list of checks paid out: the same payment has the same id on every computer. The register has the bill itself, so it is not posted there again, and it is nobody's commission */
     if (x.book) try { var L = JSON.parse(localStorage.getItem('gc_employee_payments') || '[]'), bid = 'PAY-' + P.rowId; if (!L.some(function(y){ return y && y.id === bid; })) { L.unshift({ id: bid, emp: s(c && c.emp) || s(iv.sub || iv.supplier || iv.vendor), amount: a, kind: s(c && c.type) || 'sub invoice', jobId: s(iv.pid), note: s(c && c.ref) + ' (check written)', date: P.date, by: by, checkNo: s(x.checkNo), subInvId: id }); localStorage.setItem('gc_employee_payments', JSON.stringify(L.slice(0, 1000))); } } catch (e) {}
     return { ok: true, amount: a, left: r2(p.left - a), check: c && c.id };
+    });
   }).then(function(r){ delete BUSY[id]; now.err = r.ok ? '' : r.error; fire(); return r; }, function(){ delete BUSY[id]; now.err = 'That did not work. Nothing was recorded.'; return { ok: false, error: now.err }; });
 }
 function fire(){ try { if (W.__GC_REFRESH_UI__) setTimeout(W.__GC_REFRESH_UI__, 60); if (W._gcRefreshCheckRun) setTimeout(W._gcRefreshCheckRun, 200); } catch (e) {} }
@@ -83725,13 +83740,15 @@ function voided(c, why){
 function twins(){
   var q = queue(), by = {}, add = [], day = Date.now() - 45 * 864e5, up = /^(written|signed)$/;
   mine().forEach(function(m){
-    if (Date.parse(m.writtenAt) < day || !s(m.billPay)) return; var iv = find(billOf(m)), x = ((iv && iv.payments) || []).filter(function(p){ return p && s(p.id) === s(m.billPay); })[0]; if (!x || x.editedAt) return;   /* taken off again, or a person has answered */
+    if (Date.parse(m.writtenAt) < day || !s(m.billPay)) return; var iv = find(billOf(m)), x = ((iv && iv.payments) || []).filter(function(p){ return p && s(p.id) === s(m.billPay); })[0]; if (!x || (x.editedAt && !x.checkAt)) return; if (x.checkAt) { if (s(x.checkAt) === s(m.writtenAt) && !q.concat(add).some(function(k){ return k && s(k.billPay) === s(m.billPay) && s(k.writtenAt) === s(m.writtenAt); })) add.push(Object.assign({}, m, { id: 'TWIN-' + m.writeId })); return; }   /* taken off again, or a person has answered (checkAt = the check that went out) */
     var has = function(at){ return q.concat(add).some(function(k){ return k && s(k.billPay) === s(m.billPay) && s(k.writtenAt) === s(at); }); };
     var other = q.some(function(k){ return k && s(k.billPay) === s(m.billPay) && s(k.writtenAt) !== s(m.writtenAt) && up.test(s(k.status)); }), far = s(x.at) && s(x.at) !== s(m.writtenAt); if (!other && !far) return;
     if (!has(m.writtenAt)) add.push(Object.assign({}, m, { id: 'TWIN-' + m.writeId }));
     if (far && !has(x.at)) add.push(Object.assign({}, m, { id: 'TWIN-' + s(x.at) + '-' + s(m.billPay), checkNo: s(x.checkNo), writtenBy: s(x.by), writtenAt: s(x.at), updatedAt: s(x.at), writeId: s(x.at) }));   /* the other computer's check, as its payment says it */
   });
   if (add.length) { q = add.concat(q); keep(q); }
+  var over = 0; q = q.map(function(c){ if (!c || !s(c.billPay) || !up.test(s(c.status))) return c; var iv = find(billOf(c)), x = ((iv && iv.payments) || []).filter(function(p){ return p && s(p.id) === s(c.billPay); })[0]; if (!x || !x.checkAt || s(x.checkAt) === s(c.writtenAt)) return c; over++; return Object.assign({}, c, { status: 'voided', voidNote: 'Not written: check ' + (s(x.checkNo) || '(no number)') + ' paid this bill', updatedAt: s(x.editedAt) }); });
+  if (over) keep(q);   /* the same answer for the copy of another computer */
   q.forEach(function(c){ if (!c || !s(c.billPay) || !up.test(s(c.status))) return; var l = by[c.billPay] = by[c.billPay] || []; if (!l.some(function(k){ return s(k.writtenAt) === s(c.writtenAt); })) l.push(c); });
   return Object.keys(by).filter(function(k){ return by[k].length > 1; }).map(function(k){ return { id: k, checks: by[k] }; });
 }
@@ -83758,11 +83775,11 @@ function pick(id, after){
   if (t) return win(TWO, '<div style="font-size:14px;line-height:1.5">' + e(t.checks[0].emp) + ', ' + money(t.checks[0].amount) + '. The bill is paid once. Pick the check that went out; the other one is voided here. If both went out, stop one at the bank first.</div><select style="' + SEL + '"><option value="">Pick the check</option>' +
     t.checks.map(function(c){ return '<option value="' + e(c.id) + '">' + e('Check ' + (s(c.checkNo) || '(no number)') + ', ' + dayText(c.writtenAt) + ', by ' + s(c.writtenBy)) + '</option>'; }).join('') + '</select>', 'Save', function(ov){
     var v = ov.querySelector('select').value, w = t.checks.filter(function(c){ return c.id === v; })[0], a = at(); if (!w) return 'Pick the check that went out.';
-    keep(queue().map(function(c){ return c && c.id !== v && s(c.billPay) === t.id && /^(written|signed)$/.test(s(c.status)) ? Object.assign({}, c, { status: 'voided', voidNote: 'Not written: check ' + (s(w.checkNo) || '(no number)') + ' paid this bill (said by ' + who() + ')', updatedAt: a }) : c; }));
-    put(billOf(w), function(b){ return Object.assign({}, b, { checkNo: s(w.checkNo), payRef: s(w.checkNo), payments: (b.payments || []).map(function(p){ return s(p.id) === t.id ? Object.assign({}, p, { checkNo: s(w.checkNo), ref: s(w.checkNo), editedAt: a }) : p; }), updatedAt: a }); }); done(); return ''; });
+    keep(queue().map(function(c){ return c && c.id !== v && s(c.billPay) === t.id && /^(written|signed)$/.test(s(c.status)) ? Object.assign({}, c, { status: 'voided', voidNote: 'Not written: check ' + (s(w.checkNo) || '(no number)') + ' paid this bill (said by ' + who() + ')', updatedAt: a }) : c && c.id === v ? Object.assign({}, c, { updatedAt: a }) : c; }));
+    put(billOf(w), function(b){ return Object.assign({}, b, { checkNo: s(w.checkNo), payRef: s(w.checkNo), payments: (b.payments || []).map(function(p){ return s(p.id) === t.id ? Object.assign({}, p, { checkNo: s(w.checkNo), ref: s(w.checkNo), checkAt: s(w.writtenAt), editedAt: a }) : p; }), updatedAt: a }); }); done(); return ''; });
   var c = queue().filter(function(x){ return x && x.id === id; })[0]; if (!c) return null;
   var L = ((W._crm && W._crm.invoices) || []).filter(function(iv){ return iv && /^(sub|supplier)$/i.test(s(iv.type)) && !dead(iv); }), nm = function(iv){ return s(iv.sub || iv.supplier || iv.vendor); }, same = function(iv){ return nm(iv).toLowerCase() === s(c.emp).toLowerCase(); };
-  var opt = function(iv){ var p = now(iv); return '<option value="' + e(iv.id) + '">' + e([same(iv) ? '' : nm(iv), s(iv.invNum) ? 'Invoice ' + s(iv.invNum) : s(iv.desc) || 'Bill', s(iv.date), p.done ? said(iv) : money(p.left) + ' left'].filter(Boolean).join(' · ')) + '</option>'; }, grp = function(t, l){ return l.length ? '<optgroup label="' + e(t) + '">' + l.map(opt).join('') + '</optgroup>' : ''; };
+  var opt = function(iv){ var p = now(iv); return '<option value="' + e(iv.id) + '">' + e([same(iv) ? '' : nm(iv), s(iv.invNum) ? 'Invoice ' + s(iv.invNum) : s(iv.desc) || 'Bill', s(iv.date), p.done ? said(iv) : money(p.left) + ' left' + (cleared(iv) ? '' : ', not approved yet')].filter(Boolean).join(' · ')) + '</option>'; }, grp = function(t, l){ return l.length ? '<optgroup label="' + e(t) + '">' + l.map(opt).join('') + '</optgroup>' : ''; };
   return win('Which bill is this check for?', '<div style="font-size:14px;line-height:1.5"><b>' + money(c.amount) + '</b> to ' + e(c.emp) + (s(c.ref) ? '<br>' + e(c.ref) : '') + '</div><select style="' + SEL + '"><option value="">Pick the bill</option>' + grp(s(c.emp) + ', not paid', L.filter(function(iv){ return same(iv) && !now(iv).done; })) + grp(s(c.emp) + ', paid', L.filter(function(iv){ return same(iv) && now(iv).done; })) + grp('Other bills, not paid', L.filter(function(iv){ return !same(iv) && !now(iv).done; })) + '<option value="-">It is not for a bill</option></select>', 'Save', function(ov){
     var v = ov.querySelector('select').value; if (!v) return 'Pick the bill.'; var a = at(); keep(queue().map(function(x){ return x && x.id === id ? Object.assign({}, x, v === '-' ? { noBill: true } : { subInvId: v }, { billSaidBy: who(), billSaidAt: a, updatedAt: a }) : x; })); done(); return ''; });
 }
@@ -83771,7 +83788,7 @@ function askVoid(id, after){ return win('Void this check?', '<div style="font-si
 if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('click', function(ev){ var b = ev.target && ev.target.closest && ev.target.closest('[data-bill-ask]'); if (!b) return; ev.preventDefault(); ev.stopPropagation(); var id = b.getAttribute('data-bill-ask'); pick(id, function(){ if (document.getElementById('_peOv') && W._gcOpenPayEveryone) W._gcOpenPayEveryone(); else { var x = b.closest('tr'); if (x) x.remove(); } }); }, true);
 now.pay = pay; now.look = look; now.said = said; now.dead = dead; now.forBill = forBill; now.billOf = billOf; now.write = write; now.voided = voided; now.asks = asks; now.askBtn = askBtn; now.pick = pick; now.askVoid = askVoid; now.err = '';
 now.paid = function(id){ var iv = find(id); return !!iv && (now(iv).done || dead(iv)); };
-now.line = line; now.html = function(iv){ return html(line(iv)); }; now.box = html; now.find = find; now.approved = approved; now.close = close; now.stale = stale; now.say = say; now.check = check; now.draftAmount = draftAmount;
+now.line = line; now.html = function(iv){ return html(line(iv)); }; now.box = html; now.find = find; now.approved = approved; now.cleared = cleared; now.close = close; now.stale = stale; now.say = say; now.check = check; now.draftAmount = draftAmount;
 now.RET = 'Only retainage is left. Use Pay now when it is released';
 W._gcPartPaid = now;
 })();
@@ -98511,7 +98528,7 @@ function tbl(h, rows){ return '<div style="overflow-x:auto;"><table style="width
 function payNowCard(run, crs){
   var open = invs().filter(function(iv){ return iv && iv.type === 'sub' && !isPaid(iv) && !(ppOf() && ppOf()(iv).done); });
   return '<div style="' + C.card + '"><div style="' + C.h2 + '">Pay now (outside the run)</div><div style="' + C.sub + '">For a sub who must be paid right away. A reason is required and kept in the log.</div>'
-    + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:end;"><select id="_pnInv" style="' + C.inp + 'max-width:320px;">' + open.map(function(iv){ return '<option value="' + esc(iv.id) + '" data-left="' + leftOf(iv) + '">' + esc((iv.sub || '(no sub)') + ' · ' + money(leftOf(iv)) + (ppOf() && ppOf()(iv).part ? ' left' : '') + (iv.invNum ? ' · inv ' + iv.invNum : '')) + '</option>'; }).join('') + '</select>'
+    + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:end;"><select id="_pnInv" style="' + C.inp + 'max-width:320px;">' + open.map(function(iv){ return '<option value="' + esc(iv.id) + '" data-left="' + leftOf(iv) + '">' + esc((iv.sub || '(no sub)') + ' · ' + money(leftOf(iv)) + (ppOf() && ppOf()(iv).part ? ' left' : '') + (iv.invNum ? ' · inv ' + iv.invNum : '') + (ppOf() && ppOf().cleared && !ppOf().cleared(iv) ? ' · not approved yet' : '')) + '</option>'; }).join('') + '</select>'
     + '<input id="_pnReason" placeholder="Reason (required)" style="' + C.inp + 'width:220px;"><input id="_pnRef" placeholder="Check # / ACH ref" style="' + C.inp + 'width:130px;">'
     + '<button data-sr="payNow" style="' + C.btnW + '">Pay now</button></div>'
     + (crs.payNowLog.length ? '<div style="font-size:11px;color:#6b7280;margin-top:8px;" data-sr-log>' + crs.payNowLog.slice(-10).reverse().map(function(x){ return esc(s(x.at).slice(0, 16).replace('T', ' ') + ' ' + x.by + ' paid ' + x.sub + ' ' + money(x.amt) + ' — ' + x.reason); }).join('<br>') + '</div>' : '')
@@ -98561,7 +98578,7 @@ async function srAct(a, b, body, run, crs){
     if (why.length < 3) { SR.msg = 'Pay now needs a reason.'; SR.bad = true; return renderSubs(body); }
     var iv = invs().filter(function(x){ return x && x.id === iid; })[0] || {}, at = new Date().toISOString(), left = leftOf(iv);
     if (ppOf() && ppOf().pay) {   /* patch BILLONCE */
-      var o1 = body.querySelector('#_pnInv').selectedOptions[0], rn = await ppOf().pay(iid, { shown: o1 && o1.getAttribute('data-left'), checkNo: rf, method: 'check', by: me(), more: { paidVia: 'pay-now', payNow: { at: at, by: me(), reason: why } } });
+      var o1 = body.querySelector('#_pnInv').selectedOptions[0], rn = await ppOf().pay(iid, { shown: o1 && o1.getAttribute('data-left'), checkNo: rf, method: 'check', by: me(), anyway: true /* outside the run on purpose, with a reason */, more: { paidVia: 'pay-now', payNow: { at: at, by: me(), reason: why } } });
       if (!rn.ok) { SR.msg = rn.error; SR.bad = true; return renderSubs(body); }
       crsSave({ payNowLog: crs.payNowLog.concat([{ at: at, by: me(), invId: iid, sub: s(iv.sub), amt: rn.amount, reason: why, ref: rf }]) }); SR.msg = 'Paid now — logged with the reason.'; return renderSubs(body);
     }
