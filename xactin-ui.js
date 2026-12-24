@@ -113,7 +113,26 @@ function openZips(files){
   var X = RD(); if (!X || !X.unpack) return Promise.resolve({ files: files, left: [] }); var out = [], left = [];
   return files.reduce(function(p, f){ return p.then(function(){ if (!/\.zip$/i.test(s(f.name))) { out.push(f); return; } return X.unpack(f, { name: f.name }).catch(function(){ return null; }).then(function(z){ if (!z || !z.files.length) { out.push(f); return; } z.files.forEach(function(q){ var n = new File([q.d], q.name, { type: /\.pdf$/i.test(q.name) ? 'application/pdf' : '' }); n.__zip = f.name; out.push(n); }); left = left.concat(z.left); }); }); }, Promise.resolve()).then(function(){ return { files: out, left: left }; });
 }
-/* a sketch put into the job's or the lead's Files goes on its claim by the server (_lib/sketchin.js), whoever put it there */
+/* An estimate or a sketch that lies in the job's or the lead's own Files goes on its claim by the server (_lib/sketchin.js), whoever put it there. The page only leaves
+   a mark for it: one small row, gc_skm_…, no file is opened here. It looks at the lists this computer has in memory, right after one of them was saved or came
+   in (index.html, UPHASH block → _gcXactIn.changed(key)); no timer, nothing is read from the cloud for it. A mark that is there already changes nothing. */
+var MK = { t: 0, done: {}, n: 0 };
+function cloud(){ var g = function(k){ try { return s(W.localStorage.getItem(k)); } catch (e) { return ''; } }; return { u: g('grayco_sb_url').replace(/\/$/, ''), k: g('grayco_sb_key') }; }
+function changed(key){ if (!/^(leads|projectDocs|gc_claims|projects)(__chunk\d+)?$/.test(s(key))) return; clearTimeout(MK.t); MK.t = setTimeout(function(){ marks().catch(warn); }, 4000); }
+function marks(){
+  var X = RD(), g = G(), I = W._gcInsAuto || {}; if (!X || !X.filesDue || !g || !cloud().u || !cloud().k) return Promise.resolve(0);
+  var docs = arr(W._gcProjectDocs).length ? W._gcProjectDocs : arr(crm().projectDocs), L = X.filesDue({ claims: g.listAll(), docs: docs, leads: arr(crm().leads) }).filter(function(d){ return !MK.done[d.key]; }).slice(0, 20); if (!L.length) return Promise.resolve(0);
+  var at = nowIso(), rows = L.map(function(d){
+    var src = low(d.f.source), v = { open: true, at: at, f: { ref: s(d.f.ref), name: s(d.f.name).slice(0, 160), size: num(d.f.size), type: s(d.f.type), at: s(d.f.uploadedAt || d.f.uploaded || at) }, via: d.via, by: s(d.f.by) || myName(), claims: d.claims.map(function(c){ return s(c.id); }) };
+    if (/portal/.test(src) || /customer|portal/i.test(s(d.f.by))) v.cust = true;
+    var seeds = d.claims.filter(function(c){ return c.auto && I.real; }).map(function(c){ return I.real(c, 'GrayCo CRM'); }); if (seeds.length) v.seeds = seeds;   /* a claim that is only on the screen so far: the server saves it, but only if the file is an estimate or a sketch */
+    return { key: d.key, value: v, updated_at: at };
+  }), c = cloud();
+  return W.fetch(c.u + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: { apikey: c.k, Authorization: 'Bearer ' + c.k, 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates,return=minimal' }, body: JSON.stringify(rows) }).then(function(r){
+    if (!r || !r.ok || r.type === 'default') return 0;   /* held back by this computer (a phone without a tap, an old page): the next change tries again, or another computer does it */
+    L.forEach(function(d){ MK.done[d.key] = 1; }); MK.n += L.length; return L.length;
+  });
+}
 /* the newest sketch is one nobody can open and no floor plan came after it: one line on the claim until it is read or somebody says so */
 function lockedSketch(c){ var l = newer(c && c.sketches), x = l[l.length - 1]; return x && !x.open && !x.seen ? x : null; }
 
@@ -281,17 +300,22 @@ function waiting(A){
 function bytes(ref){ return Promise.resolve(typeof W._gcFileBlob === 'function' ? W._gcFileBlob(ref) : Promise.resolve(W._gcFileUrl(ref)).then(function(u){ return W.fetch(u); }).then(function(r){ return r.blob(); })); }
 function lookAt(A){
   var l = waiting(A); if (!l.length) return; if (A.busy) A.busy('Opening ' + (l.length === 1 ? l[0].name : l.length + ' files') + '…');
-  return l.slice(0, 8).reduce(function(p, q){ return p.then(function(o){ return bytes(q.ref).then(function(b){ var f = new File([b], q.name, { type: q.type || b.type }); return read(f).then(function(r){ var c = G().get(q.claimId); o.push({ file: f, r: r, q: q, found: { claim: c, by: 'the e-mail from ' + (q.from || 'claims@') }, to: q.claimId, side: q.side, look: r.ok && !clear(r.R) }); return o; }); }, function(){ o.push({ file: { name: q.name, size: 0 }, r: { ok: false, kind: 'gone', why: 'The file could not be opened just now. Try again in a minute.' }, q: q, found: { claim: G().get(q.claimId) }, to: q.claimId }); return o; }); }); }, Promise.resolve([]))
+  return l.slice(0, 8).reduce(function(p, q){ return p.then(function(o){ return bytes(q.ref).then(function(b){ var f = new File([b], q.name, { type: q.type || b.type }); return read(f).then(function(r){ var c = G().get(q.claimId); var ot = q.pick ? arr(G().listAll()).filter(function(y){ return (s(y.projectId) && s(y.projectId) === s(c && c.projectId)) || (s(y.leadId) && s(y.leadId) === s(c && c.leadId)); }) : [];   /* two claims on one job: the person says which */
+    if (ot.length > 1) { o.push({ file: f, r: r, q: q, found: { ask: ot.map(function(y){ return { claim: y, why: s(y.claimNumber) ? 'claim ' + s(y.claimNumber) : 'no claim number yet' }; }) }, to: '', side: q.side, look: r.ok && !clear(r.R) }); return o; }
+    o.push({ file: f, r: r, q: q, found: { claim: c, by: q.via === 'files' ? 'the job’s Files' : 'the e-mail from ' + (q.from || 'claims@') }, to: q.claimId, side: q.side, look: r.ok && !clear(r.R) }); return o; }); }, function(){ o.push({ file: { name: q.name, size: 0 }, r: { ok: false, kind: 'gone', why: 'The file could not be opened just now. Try again in a minute.' }, q: q, found: { claim: G().get(q.claimId) }, to: q.claimId }); return o; }); }); }, Promise.resolve([]))
     .then(function(items){ if (A.busy) A.busy(''); sheet(A, items, G().get(l[0].claimId)); });
 }
+var SET = {};
+function from2(l){ var f = l.filter(function(q){ return q.via === 'files'; }).length; return !f ? 'came by e-mail' : f === l.length ? (f === 1 ? 'is in the Files' : 'are in the Files') : 'came in'; }
 function bars(A){
   if (!A || !A.root || !A.S || !allowed()) return; var hd = A.root.querySelector('.gcbb-hd'); if (!hd) return; Array.prototype.forEach.call(A.root.querySelectorAll('.xin-bar'), function(n){ n.remove(); });
   var add = function(html){ css(); var d = D.createElement('div'); d.className = 'xin-bar'; d.innerHTML = html; hd.parentNode.insertBefore(d, hd.nextSibling); return d; }, u = A.S.undo;
   if (A.S.screen === 'board' || A.S.screen === 'settings') try { folderBar(A, add); } catch (e) { warn(e); }
   if (u) { var b = add('<span><b>' + esc(u.name) + '</b> is archived. Nothing was deleted.</span><button class="xin-b">Undo</button><button class="xin-b">Close</button>'), bs = b.querySelectorAll('button'); bs[0].onclick = function(){ A.S.undo = null; G().update(u.id, function(c){ c.deleted = false; c.restoredAt = nowIso(); c.restoredBy = myName(); }).then(function(){ A.S.screen = 'claim'; A.S.claimId = u.id; A.render(true); }); }; bs[1].onclick = function(){ A.S.undo = null; b.remove(); }; }
   var lk = A.S.screen === 'claim' ? lockedSketch(G().get(ctxOf(A).claimId)) : null; if (lk) add('<span><b>' + esc(lk.name) + '</b> is kept on the claim. ' + esc(lk.say) + '</span><button class="xin-b">OK</button>').querySelector('button').onclick = function(){ G().update(ctxOf(A).claimId, function(c){ arr(c.sketches).forEach(function(x){ if (x.id === lk.id) { x.seen = nowIso(); x.updatedAt = nowIso(); } }); }).then(function(){ A.render(true); }); };
+  if (A.S.screen === 'claim' && G().settle) { var oc = G().get(ctxOf(A).claimId); arr(oc && oc.estimates).forEach(function(x){ if (x && x.server && x.via === 'files' && !x.settled && !x.deleted && !SET[x.id]) { SET[x.id] = 1; Promise.resolve(G().settle(oc.id, x.id)).then(function(){ A.render(true); }).catch(warn); } }); }   /* filed out of the Files by the server: the page does its own part once, as for an e-mail */
   if (A.S.screen !== 'board' && A.S.screen !== 'claim') return; var w = waiting(A); if (!w.length) return;
-  add('<span><b>' + (w.length === 1 ? (w[0].sketch ? 'A sketch came by e-mail' : 'An estimate came by e-mail') : w.length + ' estimates came by e-mail') + '</b> ' + esc(w.length === 1 ? 'for ' + w[0].claim + ': ' + w[0].name : 'and need a look') + '. ' + (w.length === 1 && w[0].sketch ? esc(w[0].why) : 'Its numbers are not used yet.') + '</span><button class="xin-b go">Look at ' + (w.length === 1 ? 'it' : 'them') + '</button>').querySelector('button').onclick = function(){ lookAt(A); };
+  add('<span><b>' + (w.length === 1 ? (w[0].sketch ? 'A sketch ' + from2(w) : 'An estimate ' + from2(w)) : w.length + ' estimates ' + from2(w)) + '</b> ' + esc(w.length === 1 ? 'for ' + w[0].claim + ': ' + w[0].name : 'and need a look') + '. ' + (w.length === 1 && w[0].sketch ? esc(w[0].why) : 'Its numbers are not used yet.') + '</span><button class="xin-b go">Look at ' + (w.length === 1 ? 'it' : 'them') + '</button>').querySelector('button').onclick = function(){ lookAt(A); };
 }
 
 /* ══ 8. MY XACTIMATE FOLDER ════════════════════════════════════════════════════════════════════════
@@ -335,8 +359,8 @@ function folderBar(A, add){
 }
 setTimeout(startFolder, 6000);
 
-var AR0 = W._gcbbAfterRender; W._gcbbAfterRender = function(A){ if (AR0) AR0.apply(this, arguments); try { bars(A); } catch (e) { warn(e); } };
+var AR0 = W._gcbbAfterRender; W._gcbbAfterRender = function(A){ if (AR0) AR0.apply(this, arguments); try { bars(A); changed('gc_claims'); } catch (e) { warn(e); } };
 try { G() && G()._test.apps().forEach(bars); } catch (e) {}
 
-W._gcXactIn = { read: read, putSketch: putSketch, addSketch: addSketch, proofOf: proofOf, toEst: toEst, take: take, find: find, known: known, clear: clear, learn: learn, layouts: layouts, ctxOf: ctxOf, undo: undoVersion, close: close, sameAddr: sameAddr, sameName: sameName, waiting: waiting, bytes: bytes, state: function(){ return OPEN; }, folder: { state: FO, look: look, start: startFolder, stop: stopFolder } };
+W._gcXactIn = { read: read, changed: changed, marks: marks, putSketch: putSketch, addSketch: addSketch, proofOf: proofOf, toEst: toEst, take: take, find: find, known: known, clear: clear, learn: learn, layouts: layouts, ctxOf: ctxOf, undo: undoVersion, close: close, sameAddr: sameAddr, sameName: sameName, waiting: waiting, bytes: bytes, state: function(){ return OPEN; }, folder: { state: FO, look: look, start: startFolder, stop: stopFolder } };
 })(window, document);

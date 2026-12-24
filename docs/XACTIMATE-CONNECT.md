@@ -11,6 +11,7 @@ An estimate comes out of Xactimate Online this way: Projects, Export: "Save proj
 ## Sketch files (floor plans)
 
 Put the file on the claim, in the job's or the lead's Files, or mail it to claims@ (also in a ZIP). It goes on its claim by itself.
+An estimate PDF that lies only in the job's or the lead's Files goes the same way, within about 10 minutes. The same estimate by mail and in the Files counts once.
 
 | File | Read here? | Proof |
 |---|---|---|

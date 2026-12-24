@@ -748,5 +748,26 @@ function toEstimate(R, meta){
 var CARRIER = /state farm|allstate|usaa|farm bureau|liberty mutual|nationwide|progressive|travelers|farmers|erie|chubb|american family|auto.?owners|safeco|hartford|geico|amica|cincinnati|westfield|shelter|metlife|kemper|homesite|assurant|citizens|insurance|adjust|claims? (office|dept|department)|desk review|crawford|sedgwick|eberl|pilot catastrophe/i;
 function sideFrom(H, carrier){ H = H || {}; var who = [H.company, H.estimator, H.estimateName].map(s).join(' | '), c = s(carrier || H.carrier); if (/gray\s*co\b|grayco/i.test(who)) return 'grayco'; if (c.length >= 3 && low(who).indexOf(low(c)) >= 0) return 'carrier'; return (s(H.company) || s(H.estimator)) && CARRIER.test(who) ? 'carrier' : ''; }
 
-return { VERSION: VERSION, read: read, sketch: sketch, sketchOf: sketchOf, unpack: unpack, SK_EXT: SK_EXT, LOCKED_SK: LOCKED_SK, toEstimate: toEstimate, sideFrom: sideFrom, layKey: layKey, readPdf: readPdf, fromPages: fromPages, fromRows: fromRows, kindOf: kindOf, pdfPages: function(b){ return pdfObjects(u8(b)).then(pagesOf); }, _t: { place: place, valuesFrom: valuesFrom, headRow: headRow, rowsOf: rowsOf, feet: feet, numOf: numOf, ymd: ymd } };
+/* patch XACTSKETCH: the files in the jobs' and leads' own Files that may be an estimate or a sketch and are on none of that job's claims yet.
+   o = { claims, docs, leads, now } → [{ key, f, via: 'job'|'lead', claims: [claims, newest first] }]. Only names, sizes and dates are looked at; no file is opened. */
+var MARK_NAME = /\.(dxf|skx|sfz|esx|zip|pdf|xlsx|csv)$/i, MARK_REF = /^sb:crm-files\/([0-9a-f]{64})\.[a-z0-9]{1,8}$/i, MARK_MAX = 30 * 1048576, MARK_DAYS = 30;
+function refHash(r){ var m = MARK_REF.exec(s(r)); return m ? m[1].toLowerCase() : ''; }
+function filesDue(o){
+  var A = function(v){ return Array.isArray(v) ? v : []; }, by = {}, out = [], seen = {}, now = o.now || Date.now();
+  A(o.claims).forEach(function(c){ if (!c || c.deleted === true) return; [c.projectId && 'j' + c.projectId, c.leadId && 'l' + c.leadId].forEach(function(k){ if (k) (by[k] = by[k] || []).push(c); }); });
+  Object.keys(by).forEach(function(k){ by[k].sort(function(a, b){ return s(a.createdAt) < s(b.createdAt) ? 1 : -1; }); });
+  function one(f, k, via){
+    if (!f || !by[k] || f.deleted === true || f.archived === true || !MARK_NAME.test(s(f.name)) || (+f.size || 0) > MARK_MAX) return; var h = refHash(f.ref); if (!h) return;
+    if (!/\.(dxf|skx|sfz|esx)$/i.test(s(f.name))) { var t = Date.parse(s(f.uploadedAt || f.savedAt || f.uploaded || f.at || f.updatedAt)); if (!isFinite(t) || now - t > MARK_DAYS * 864e5) return; }   /* old papers of the job are left alone */
+    if (by[k].some(function(c){ return A(c.sketches).some(function(x){ return x && refHash(x.ref) === h; }) || A(c.estimates).some(function(x){ return x && refHash(x.fileRef) === h; }) || A(c.estIn).some(function(x){ return x && refHash(x.ref) === h; }); })) return;
+    var key = 'gc_skm_' + h.slice(0, 24) + '_' + by[k].map(function(c){ return s(c.id).replace(/[^A-Za-z0-9-]/g, ''); }).sort().join('.').slice(0, 80); if (seen[key]) return; seen[key] = 1; out.push({ key: key, f: f, via: via, claims: by[k] });
+  }
+  A(o.docs).forEach(function(d){ if (d) { one(d, 'j' + s(d.pid), 'job'); one(d, 'l' + s(d.pid), 'lead'); } });
+  A(o.leads).forEach(function(l){ if (l && l.deleted !== true) A(l.files).concat(A(l.docs)).forEach(function(f){ one(f, 'l' + s(l.id), 'lead'); [l.pid, l.projectId, l.convertedTo].forEach(function(p){ if (s(p)) one(f, 'j' + s(p), 'lead'); }); }); });
+  return out;
+}
+/* the same estimate again, whatever the file is called and however it came: every line, quantity and amount */
+function sameEst(a, b){ var x = a && a.lines, y = b && b.lines, n = function(v){ return Math.round((+v || 0) * 100); }; if (!x || !y || !x.length || x.length !== y.length || n((a.totals || {}).rcv) !== n((b.totals || {}).rcv)) return false; return x.every(function(l, i){ return low(l.desc) === low(y[i].desc) && n(l.qty) === n(y[i].qty) && n(l.rcv) === n(y[i].rcv); }); }
+
+return { filesDue: filesDue, refHash: refHash, sameEst: sameEst, VERSION: VERSION, read: read, sketch: sketch, sketchOf: sketchOf, unpack: unpack, SK_EXT: SK_EXT, LOCKED_SK: LOCKED_SK, toEstimate: toEstimate, sideFrom: sideFrom, layKey: layKey, readPdf: readPdf, fromPages: fromPages, fromRows: fromRows, kindOf: kindOf, pdfPages: function(b){ return pdfObjects(u8(b)).then(pagesOf); }, _t: { place: place, valuesFrom: valuesFrom, headRow: headRow, rowsOf: rowsOf, feet: feet, numOf: numOf, ymd: ymd } };
 });

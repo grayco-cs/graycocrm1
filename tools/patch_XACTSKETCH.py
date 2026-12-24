@@ -37,5 +37,15 @@ once("""    return r.ok ? { est: r.est, wait: !window._gcXactIn.clear(r.R) } : {
     if (!r) return null;   /* patch XACTSKETCH: it was a sketch, done */
 """, 'ownInbound end')
 once("""side: side, status: 'wait', why: s(r.why) }]); });""", """side: side, status: 'wait', why: s(r.why), sketch: r.sketch /* patch XACTSKETCH */ }]); });""", 'estIn')
+# the page's own part for an estimate the server took out of the Files (as for an e-mail), and which text it carries
+once("del: deleteClaim, update: mutate,\n", "del: deleteClaim, update: mutate, settle: settleInbound /* patch XACTSKETCH */,\n", 'settle')
+once("text: 'The adjuster’s estimate came by e-mail.' + (r ? '' : ' Add our estimate to compare them.') }; }", "text: 'The adjuster’s estimate ' + (x.via === 'files' /* patch XACTSKETCH */ ? 'came in from the Files.' : 'came by e-mail.') + (r ? '' : ' Add our estimate to compare them.') }; }", 'settle text')
+# the marks: the page looks at its own lists right after one was saved or came in (no timer, nothing read); the bulk pulls leave the mark rows out
+once("""function learn(key, value){
+""", """function skChanged(key){ try { if (W._gcXactIn && W._gcXactIn.changed) W._gcXactIn.changed(key); } catch (e) {} }   /* patch XACTSKETCH: a file in the Files that may be an estimate or a sketch */
+function learn(key, value){ skChanged(key);
+""", 'learn')
+once("if (hs[i] && r && r.key) KNOWN[s(r.key)] = hs[i]; }); else send.forEach(", "if (r && r.key) skChanged(r.key); if (hs[i] && r && r.key) KNOWN[s(r.key)] = hs[i]; }); else send.forEach(", 'saved')
+once("add += '&key=not.like.gc_activity_*&key=not.like.gc_problem_*';", "add += '&key=not.like.gc_activity_*&key=not.like.gc_problem_*&key=not.like.gc_skm_*' /* patch XACTSKETCH */;", 'bulk')
 if n: open(P, 'w', encoding='utf-8', newline='').write(t); print('XACTSKETCH: %d places' % n)
 else: print('XACTSKETCH: already patched')

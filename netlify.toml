@@ -85,7 +85,8 @@
 [functions."claim-mail-scheduled"]
   schedule = "*/5 * * * *"
 
-# patch XACTSKETCH: every 10 minutes, a sketch file from Xactimate in a job's or a lead's Files goes on its claim. Nothing is sent to anybody.
+# patch XACTSKETCH: every 10 minutes, a sketch file or an estimate from Xactimate in a job's or a lead's Files goes on its claim. Asks only for open
+# marks (no mark = under 1 KB, no list is read). Nothing is sent to anybody.
 [functions."sketchin-scheduled"]
   schedule = "2,12,22,32,42,52 * * * *"
 

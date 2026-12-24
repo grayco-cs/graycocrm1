@@ -6985,7 +6985,7 @@ function rewrite(u){
   var q = qs(u); if (!q || /(?:^|&)key=eq\./.test(q)) return u;
   var sel = selOf(q); if (!/\bvalue\b/.test(sel) || !/\bupdated_at\b/.test(sel)) return u;
   var add = '&key=not.like.projectDocs__*&key=not.like.estimates__chunk*';   /* old chunk generations: never in a bulk read */
-  if (!/(?:^|&)key=/.test(q)) add += '&key=not.like.gc_activity_*&key=not.like.gc_problem_*';   /* patch TEAMACTIVITY: the activity log / problem reports — only the admin screens read them */
+  if (!/(?:^|&)key=/.test(q)) add += '&key=not.like.gc_activity_*&key=not.like.gc_problem_*&key=not.like.gc_skm_*' /* patch XACTSKETCH */;   /* patch TEAMACTIVITY: the activity log / problem reports — only the admin screens read them */
   var pend = HEAVY.filter(function(k){ return !H.allowed[k]; });
   if (!H.allowed.estimates) pend = pend.concat(['estimates__manifest']);      /* the start-up manifest scan: not before the estimates load */
   if (pend.length) add += '&key=not.in.(' + pend.map(function(k){ return '%22' + k + '%22'; }).join(',') + ')';
@@ -177188,7 +177188,7 @@ function importInbound(claimId, x, f, i){
 /* patch XACTCMP: the server filed and compared it already (_lib/claimest.js): the page does its own part once — empty fields, the step, our own version to approve */
 function settleInbound(claimId, estId){
   var e = arr((claim(claimId) || {}).estimates).find(function(x){ return x.id === estId; }); if (!e || !e.server || e.settled || e.deleted) return Promise.resolve();
-  return mutate(claimId, function(c){ var x = arr(c.estimates).find(function(y){ return y.id === estId; }); x.settled = nowIso(); x.updatedAt = nowIso(); autoFillFrom(c, x); if (!c.inboxReview && sideOf(x) === 'carrier') { var r = arr(c.compares).find(function(y){ return y && y.carrierId === estId; }); if (!c.inboxReviewSeen || c.inboxReviewSeen.estId !== estId) c.inboxReview = { estId: estId, graycoId: r ? r.graycoId : '', at: nowIso(), text: 'The adjuster’s estimate came by e-mail.' + (r ? '' : ' Add our estimate to compare them.') }; } }).then(function(c){
+  return mutate(claimId, function(c){ var x = arr(c.estimates).find(function(y){ return y.id === estId; }); x.settled = nowIso(); x.updatedAt = nowIso(); autoFillFrom(c, x); if (!c.inboxReview && sideOf(x) === 'carrier') { var r = arr(c.compares).find(function(y){ return y && y.carrierId === estId; }); if (!c.inboxReviewSeen || c.inboxReviewSeen.estId !== estId) c.inboxReview = { estId: estId, graycoId: r ? r.graycoId : '', at: nowIso(), text: 'The adjuster’s estimate ' + (x.via === 'files' /* patch XACTSKETCH */ ? 'came in from the Files.' : 'came by e-mail.') + (r ? '' : ' Add our estimate to compare them.') }; } }).then(function(c){
     if (sideOf(e) === 'grayco') enqueue(c, 'estimate', e.id, e.label + ' (v' + e.version + '): RCV ' + money(e.totals.rcv) + ', depreciation ' + money(e.totals.dep) + ', ACV ' + money(e.totals.acv), null, { what: 'GrayCo estimate' });
     if (c.phase === 'New loss' || c.phase === 'Inspection') return movePhase(c.id, 'Estimate written');
     if (e.kind === 'supplement' && phaseIdx(c.phase) >= phaseIdx('Approved') && phaseIdx(c.phase) < phaseIdx('Work')) return movePhase(c.id, 'Supplement');
@@ -178951,7 +178951,7 @@ if (!DEMO) {
 window._gcClaims = {
   mailTouch: mailTouch,   /* patch CLAIMSTEPS */
   open: openOverlay, close: closeOverlay, mount: function(el, o){ ensureCss(); return App(el, o || {}); },
-  listAll: function(){ return claims().concat(autoClaims()); } /* patch CLAIMAUTO */, list: claims, get: claim, forProject: claimForProject, create: createClaim, move: movePhase, note: addNote, doc: addDoc, del: deleteClaim, update: mutate,
+  listAll: function(){ return claims().concat(autoClaims()); } /* patch CLAIMAUTO */, list: claims, get: claim, forProject: claimForProject, create: createClaim, move: movePhase, note: addNote, doc: addDoc, del: deleteClaim, update: mutate, settle: settleInbound /* patch XACTSKETCH */,
   addEstimate: addEstimate, importPdf: importPdf, importEsx: importEsx, outbox: outbox, retry: retry, runOutbox: runOutbox, settings: settings,
   saveSettings: function(o){ return ST.put(o); }, serverStatus: serverStatus, sync: function(){ return Promise.all([CL.push(), OB.push(), ST.push()]).then(function(){ return pullAll(true); }); },
   status: function(){ return { claims: claims().length, inbox: inboxItems().length, toMatch: toMatch().length, approvals: approvalsList(true).length, dirty: { claims: CL.dirty, outbox: OB.dirty, settings: ST.dirty, inbox: IB.dirty }, errors: { claims: CL.err, outbox: OB.err }, outbox: outboxBadge(outbox()), apps: APPS.length }; },
@@ -347764,7 +347764,8 @@ function docSig(d){ return [d.id, d.name || '', d.size || 0, d.uploaded || '', d
 function learnDocs(list){ arr(list).forEach(function(d){ if (d && d.id) CLOUDDOC[s(d.id)] = docSig(d); }); }
 W._gcDocCloudSame = function(d){ var ok = !!(d && d.id && CLOUDDOC[s(d.id)] && CLOUDDOC[s(d.id)] === docSig(d)); if (ok) UH.docKnown++; return ok; };
 function unwrapList(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return null; } } if (v && !Array.isArray(v) && Array.isArray(v.v)) v = v.v; return Array.isArray(v) ? v : null; }
-function learn(key, value){
+function skChanged(key){ try { if (W._gcXactIn && W._gcXactIn.changed) W._gcXactIn.changed(key); } catch (e) {} }   /* patch XACTSKETCH: a file in the Files that may be an estimate or a sketch */
+function learn(key, value){ skChanged(key);
   if (!key || NOSKIP.test(key)) return;
   try { KNOWN[key] = hashOf(value); UH.learned++; } catch (e) {}
   if (/^projectDocs(__chunk\d+)?$/.test(key)) { try { learnDocs(unwrapList(value)); } catch (e) {} }
@@ -347795,7 +347796,7 @@ W._gcUpHash = { stats: function(){ return Object.assign({ known: Object.keys(KNO
       UH.sent += send.length;
       return below.call(self, input, init2).then(function(res){
         /* learned only from the database's own answer (a page-made "ok" — a held or blocked upload — teaches nothing); documents are learned from reads only */
-        try { if (res && res.ok && res.type !== 'default') send.forEach(function(r, i){ if (hs[i] && r && r.key) KNOWN[s(r.key)] = hs[i]; }); else send.forEach(function(r){ if (r && r.key) delete KNOWN[s(r.key)]; }); } catch (e) {}
+        try { if (res && res.ok && res.type !== 'default') send.forEach(function(r, i){ if (r && r.key) skChanged(r.key); if (hs[i] && r && r.key) KNOWN[s(r.key)] = hs[i]; }); else send.forEach(function(r){ if (r && r.key) delete KNOWN[s(r.key)]; }); } catch (e) {}
         return res;
       }, function(e){ send.forEach(function(r){ if (r && r.key) delete KNOWN[s(r.key)]; }); throw e; });
     }
