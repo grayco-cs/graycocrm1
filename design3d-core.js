@@ -61,6 +61,7 @@ function pick(job, plans, ids, o){
   var page = {}; arr(o && o.pages).forEach(function(i){ page[s(i)] = 1; });   /* o.pages: plans whose customer page is on the portal — never the same plan twice */
   if (c.mode === 'on') { var hit = L.filter(function(x){ return s(x.id) === s(c.id); })[0]; if (hit && !real(hit)) return { plan: null, last: hit, why: 'none' }; if (hit && page[s(hit.id)]) return { plan: null, last: hit, why: 'page' }; if (hit) return { plan: hit, last: hit, why: 'on' }; }
   if (!any) return { plan: null, last: null, why: 'none' };
+  var top = newest(own); if (top && page[s(top.id)]) return { plan: null, last: top, why: 'page' };   /* the newest plan has its own customer page: an older 3D never goes out beside it */
   if (!made) return { plan: null, last: any, why: own.length ? (real(any) ? 'read' : 'none') : 'draft' };
   if (page[s(made.id)]) return { plan: null, last: made, why: 'page' };
   if (o && o.gc) return { plan: null, last: made, why: 'gc' };
