@@ -2,7 +2,7 @@
 // a wall, drop a range or a sink in, drag a rectangle for a shower. Tap a piece (drawing or 3D) and the panel shows pictures of the looks for that
 // piece only. The rules are in room-core.js, the 3D in roomfix3d.js / room3d.js. Nothing is changed behind the person's back: problems are said.
 import { findProduct, OUTDOOR_CATS, EXTERIOR_CATS } from './catalog.js';
-import { newProject, addItem, addRoom, wallsForRoom, rectPts, getDrawPhase } from './model.js';
+import { pickedFloor, newProject, addItem, addRoom, wallsForRoom, rectPts, getDrawPhase } from './model.js';
 import { parseFtIn, fmtFtIn, pointInPoly, bbox } from './geom.js';
 import * as R from './room-core.js';
 import { METALS, PULLS, BOXES, DOOR_STYLES } from './roomlib.js';
@@ -268,7 +268,7 @@ export function installRoomUI(app) {
     if (it && tab === 'bs' && !isRd(it)) { setLook(it, 'bs', id); return end(short(p)); }
     if (it && tab === 'inside') { U.putInside(it, p); return; } if (it && p.rk === 'ext' && runOf(it)) { U.toggleExt(runOf(it), p.v); return; }
     if (it && isRd(it)) { const pt = partOf(it), r = runOf(it); if (tab === 'model') { if (pt) { const g = R.dropIn(L(), r, pt.at + pt.w / 2, p, cat(), { part: { ...pt }, k: pt.k, free: true }); if (!g.ok) return app.toast(g.say, 6000); Object.assign(pt, g.part); } else { const o = prod(it.productId); it.productId = id; if (!/^(van|shower)$/.test(p.rk) && !(p.rk === 'tub' && /alcove|deck/.test(p.v) && /alcove|deck/.test(o.v || ''))) { it.w = p.w; it.d = p.d; } it.h = p.h; if (p.elev) it.elev = p.elev; if (p.rk === 'tub' && /alcove/.test(p.v) && !it.look.tile) it.look.tile = R.LOOK.splash; it.look = it.look || {}; settle(it, p); } } else setLook(it, tab, id, extra); return end(short(p)); }
-    const rm = roomFor(); if (tab === 'floor' && rm) { rm.floorId = id; delete rm.floorLay; } else if (tab === 'paint' && rm) { rm.wallFinishId = id; } else if (tab === 'roof') P().roofs.forEach(r => { r.materialId = id; }); else if (tab === 'siding' && s) { P().settings.exteriorFinishId = id; L().walls.forEach(w => { if (w.exterior && w.finishOut) w.finishOut = id; }); } else return; end(short(p));
+    const rm = roomFor(); if (tab === 'floor' && rm) { rm.floorId = id; pickedFloor(rm); delete rm.floorLay; } else if (tab === 'paint' && rm) { rm.wallFinishId = id; } else if (tab === 'roof') P().roofs.forEach(r => { r.materialId = id; }); else if (tab === 'siding' && s) { P().settings.exteriorFinishId = id; L().walls.forEach(w => { if (w.exterior && w.finishOut) w.finishOut = id; }); } else return; end(short(p));
   }
   const pane = $('#props');
   pane.addEventListener('click', e => {

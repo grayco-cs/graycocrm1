@@ -2,6 +2,7 @@
 // "Also have different styles 32+ for kitchen and bathroom"). Every theme is a set of picks from the catalog (ids only): a tap changes the looks
 // AND the pieces (door style, hood, sink, faucet, lights, mirror, tub, shower front), never the layout. Data first, then applyTheme. No prices.
 import * as R from './room-core.js';
+import { pickedFloor } from './model.js';
 import { findProduct } from './catalog.js';
 
 export const TAGS = ['Light', 'Dark', 'Warm wood', 'Colorful', 'Classic', 'Modern'], T = { L: 'Light', D: 'Dark', W: 'Warm wood', C: 'Colorful', K: 'Classic', M: 'Modern' };
@@ -122,6 +123,6 @@ export function applyTheme(P, level, th, cat, o = {}) {
     else if (R.isWet(p)) { const alc = /^(alcove|deck)/.test(p.v || '') || p.rk === 'shower'; if (alc) { L.tile = K.tile; if (K.lay) L.lay = K.lay; else delete L.lay; delete L.band; } if (p.rk === 'shower') { L.pan = K.pan; L.nich = K.pan; L.glass = v(K.glass); L.frame = K.frame; L.door = v(K.front); L.niche = 'yes'; if (th.id === 'b-easy-access') { L.door = 'zero'; L.bench = 'yes'; } if (p.v === 'base') i.productId = 'rd-shower-tile'; } else if (!alc && !/corner|walkin/.test(p.v || '')) { const q = G(K.tub); if (q && !/walkin|deck/.test(q.v || '')) { i.productId = q.id; i.w = Math.min(i.w, q.w); i.d = Math.min(i.d, q.d); i.h = q.h; } L.fill = v(K.fill) === 'deck' ? 'floor' : v(K.fill); } if (alc) L.trim = v(K.trim); L.metal = K.metal; }
     else L.metal = K.metal;
   });
-  arr(level.rooms).filter(r => !r.outdoor && (o.room ? r === o.room : arr(level.runs).some(q => { const F = R.frame(level, q); return F && R.roomOf(level, R.at(F, (R.ends(q)[0] + R.ends(q)[1]) / 2, 1)) === r; }) || level.items.some(i => !i.run && i.look && R.roomOf(level, i) === r))).forEach(r => { r.floorId = K.floor; delete r.floorLay; r.wallFinishId = K.paint; });
+  arr(level.rooms).filter(r => !r.outdoor && (o.room ? r === o.room : arr(level.runs).some(q => { const F = R.frame(level, q); return F && R.roomOf(level, R.at(F, (R.ends(q)[0] + R.ends(q)[1]) / 2, 1)) === r; }) || level.items.some(i => !i.run && i.look && R.roomOf(level, i) === r))).forEach(r => { r.floorId = K.floor; pickedFloor(r); delete r.floorLay; r.wallFinishId = K.paint; });
   return R.applyRooms(P, cat);
 }

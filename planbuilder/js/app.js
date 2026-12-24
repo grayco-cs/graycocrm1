@@ -3,7 +3,7 @@
 import { LOOK, lookSay } from './look.js';   // patch PHONELIGHT
 import { Plan2D } from './plan2d.js';
 import { fmtFtIn, parseFtIn, wallLength, wallDir, roofMeasure, bbox } from './geom.js';
-import { newLevel, restack, normalize, fromTemplate, TEMPLATES, PROJECT_TYPES, isRestoration, isCommercial, typeName, buildingKind, splitWall, wallsForRoom, autoRoof, markExterior, uid, swingDoorsIntoRooms, PHASES, setDrawPhase, getDrawPhase, addRoom, addItem, addOpening } from './model.js';
+import { floorGuess, newLevel, restack, normalize, fromTemplate, TEMPLATES, PROJECT_TYPES, isRestoration, isCommercial, typeName, buildingKind, splitWall, wallsForRoom, autoRoof, markExterior, uid, swingDoorsIntoRooms, PHASES, setDrawPhase, getDrawPhase, addRoom, addItem, addOpening } from './model.js';
 import { dressSettings, siteToDrawing, frontOf } from './dress.js';
 import { smoothPoly, kidneyPts } from './geom.js';
 import { STYLES, styleById, applyStyle, autoFurnish, roomType } from './styles.js';
@@ -15,7 +15,7 @@ import { priceBookFromCSV } from './pricebook.js';
 import * as store from './store.js';
 import { installStudio } from './studio.js';
 import { installImport, IMPORT_EXT } from './importui.js';
-import { applyStandards, mergeStandards, defaultStandards, SLOTS, sourceOf, SOURCE_TAG, missingProducts } from './standards.js';
+import { applyStandards, mergeStandards, defaultStandards, SLOTS, sourceOf, SOURCE_TAG, missingProducts, pickedFloor } from './standards.js';
 import { attachRefs, refPanel, exportFiles, importFiles } from './refmodel.js';
 import { installCmd } from './cmdline.js';
 import { installCRM } from './crmui.js';
@@ -309,7 +309,7 @@ const app = {
     } else if (p.kind === 'floor') {
       if (obj && sel.kind === 'room') {
         if (p.ceiling) obj.ceilingId = p.id;
-        else { obj.floorId = p.id; if (OUTDOOR_CATS.includes(p.category)) obj.outdoor = true; }
+        else { obj.floorId = p.id; pickedFloor(obj); if (OUTDOOR_CATS.includes(p.category)) obj.outdoor = true; }
         this.commit(`${p.ceiling ? 'Ceiling' : (obj.outdoor ? 'Surface' : 'Floor')}: ${p.name}`);
       } else this.toast(OUTDOOR_CATS.includes(p.category) ? 'Draw the yard, bed, patio or drive with the Room or Shape tool, then click this to cover it.' : 'Select a room first, then click a floor to apply it.');
     } else if (p.kind === 'wall') {
@@ -717,7 +717,8 @@ const app = {
       } else {
         const tags = [['floor', 'Floor', r.floorId], ['wall', 'Walls', r.wallFinishId], ['ceiling', 'Ceiling', r.ceilingId], ['base', 'Base', r.baseboardId]].map(([k, n, v]) => [n, sourceOf(r, k, v)]).filter(x => x[1]);
         if (tags.length) el.append(h('div', { class: 'src-tags' }, ...tags.map(([n, sv]) => h('span', { class: 'src-tag ' + sv, title: sv === 'plan' ? 'Read from the plans' : sv === 'std' ? 'The build standard' : 'Picked by hand' }, `${n}: ${SOURCE_TAG[sv]}`))));
-        el.append(field('Floor', productSelect(this.catalog, p => p.kind === 'floor' && !p.ceiling, r.floorId, v => { r.floorId = v; this.commit('Floor'); }, 'None')));
+        el.append(field('Floor', productSelect(this.catalog, p => p.kind === 'floor' && !p.ceiling, r.floorId, v => { r.floorId = v; pickedFloor(r); this.commit('Floor'); }, 'None')));
+        if (floorGuess(r)) el.append(h('div', { class: 'warn', 'data-floorguess': '1' }, 'Nobody picked this floor. It is only a look, not counted.'), r.floorId ? h('button', { class: 'btn small', 'data-floorok': '1', onclick: () => { pickedFloor(r); this.commit('Floor picked'); this.renderProps(); } }, 'This floor is right') : '');   // patch NOFLOOR
         el.append(field('Walls', productSelect(this.catalog, p => p.kind === 'wall' && !['drywall', 'trim', 'siding', 'masonry'].includes(p.category), r.wallFinishId, v => { r.wallFinishId = v; this.commit('Wall finish'); }, 'None')));
         el.append(field('Ceiling', productSelect(this.catalog, p => (p.kind === 'wall' && p.category === 'paint') || p.ceiling, r.ceilingId, v => { r.ceilingId = v; this.commit('Ceiling'); }, 'Project default')));
         el.append(lengthField('Ceiling height', r.height || 0, v => { r.height = v > 0 ? v : 0; this.commit('Ceiling height'); }, '', `Blank = level height (${fmtFtIn(this.level.height)})`));
@@ -1219,7 +1220,7 @@ const app = {
     this.modal(body);
   },
   applyStandardsToPlan() {
-    const n = applyStandards(this.project, this.catalog, this.standards(), { only: 'all' });
+    const n = applyStandards(this.project, this.catalog, this.standards(), { only: 'all', said: true });
     this.commit(`Build standards applied: ${n.std} from the standards, ${n.plan} kept from the plans`);
     this.toast(`Standards applied (${buildingKind(this.project.type)}): ${n.std} set from the standards · ${n.plan} kept from the plans.`, 6000);
   },
