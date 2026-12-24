@@ -492,6 +492,7 @@ function onPanel(e, jobId, p){
   if (a === 'rerun') return runNewest(jobId, { source: 'by hand' });
   var after = function(x, msg){ done(x, msg); if (x && x.record) S.rec[jobId] = x.record; return load(jobId, true).then(rpaint).then(function(){ paint(true); }); };
   if (a === 'savequ') {
+    var on = D.activeElement; if (on && on.blur && p.contains(on) && on.hasAttribute('data-qty')) on.blur();   /* the phone's keyboard closes; with the cursor left in a long list the phone stood still after the tap */
     var t = JSON.parse(JSON.stringify(r.trades[b.dataset.t])), changed = 0;
     p.querySelectorAll('[data-qty]').forEach(function(inp){ var it = t.items.find(function(i){ return i.id === inp.getAttribute('data-qty'); }); if (!it) return; var v = s(inp.value), q = v === '' ? null : +v.replace(/[, ]/g, ''); if (v !== '' && !isFinite(q)) return; if (q === it.qty) return;
       changed++; if (it.method !== 'manual') it.auto = { qty: it.qty, method: it.method, confidence: it.confidence }; it.qty = q; it.method = 'manual'; it.confidence = q == null ? null : 'manual'; });
