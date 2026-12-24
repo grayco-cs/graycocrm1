@@ -178,9 +178,9 @@ const PM_POS = ['insurance_pm', 'senior_insurance_pm'];
 const SOON = /\b(?:with)?in (?:the next )?(?:24|twenty[- ]?four) hours\b|\b(?:by|due|before) (?:end of (?:the )?day|eod|cob|close of business|today|tomorrow)\b/i;
 /* rings at night: a loss that is happening now or happened today or yesterday, whatever old things the mail also mentions. Silent until 7 AM: only a mail that
    clearly speaks of old damage (its date, or the words) with nothing happening now, and wind, hail or storm damage without a date. In doubt it rings. */
-const NOWL = [/\bwater\b(?!\s*(?:heater|proof|mark))|\bflood|\bburst|\bbroken pipe|\bleak(?:s|ing|age)?\b|\bsew(?:age|er)\b/i, /\bfire\b|\bsmoke\b|\bsoot\b/i, /\bboard(?:ed|ing)?[ -]?up\b|\btarp|\b(?:hole|opening) in (?:the|my|our|a) (?:roof|wall)|\broof (?:is |was )?(?:open|off|gone|blown|blew|collapsed|caved)|\bopen roof\b/i,
+const NOWL = [/\bwater\b(?!\s*(?:heater|proof|mark))|\bflood|\bburst|\bbroken pipe|\bleak(?:s|ed|ing|age)?\b|\bsew(?:age|er)\b/i, /\bfire\b|\bsmoke\b|\bsoot\b/i, /\bboard(?:ed|ing)?[ -]?up\b|\btarp|\b(?:hole|opening) in (?:the|my|our|a) (?:roof|wall)|\broof (?:is |was )?(?:open|off|gone|blown|blew|collapsed|caved)|\bopen roof\b/i,
   /\b(?:tree|limb)\b.{0,40}\b(?:on|onto|through|into|hit)\b.{0,20}\b(?:roof|house|home|garage|building)\b/i, /\b(?:no|without) heat\b|\b(?:heat|furnace) (?:is |went )?out\b/i, /(?<!non[- ])\bemergenc/i];
-const MOREL = /\boverflow|\bcollaps|\bcaved?\b|\bcoming in\b|\bsump pump\b|\b(?:car|truck|vehicle|suv|van)\b.{0,30}\b(?:into|through|hit|struck)\b.{0,20}\b(?:house|home|building|wall|garage|store|shop|office|porch|kitchen|room|apartment|unit)\b|\b(?:house|home|building|wall|garage|store|shop|office|apartment)\b.{0,20}\b(?:hit|struck) by an? (?:\w+ )?(?:car|truck|vehicle|suv|van)\b|\bwall is open\b|\bexplosion|\bexploded|\blightning\b|\btornado|\bgas leak/i;
+const MOREL = /\boverflow|\bcollaps|\bcaved?\b|\bcoming in\b|\bsump pump\b|\b(?:car|truck|vehicle|suv|van)\b.{0,30}\b(?:into|through|hit|struck)\b.{0,20}\b(?:house|home|building|wall|garage|store|shop|office|porch|kitchen|room|apartment|unit)\b|\b(?:house|home|building|wall|garage|store|shop|office|apartment)\b.{0,20}\b(?:hit|struck) by an? (?:\w+ )?(?:car|truck|vehicle|suv|van)\b|\bwall is open\b|\bexplosion|\bexploded|\blightning\b|\btornado|\bgas leak|\bsoak(?:ed|ing)\b|\bsaturated\b|\b(?:still|is|are|was|were|all|got) (?:\w+ )?wet\b|\bwet (?:floor|carpet|drywall|ceiling|wall|hardwood|cabinet|basement|kitchen|insulation)|\b(?:lines?|hoses?|pipes?|heater|fitting|valve|faucet|toilet|dishwasher|washing machine|ice ?maker|refrigerator)\b[^.!?\n]{0,30}\b(?:broke|failed|split|cracked|blew|let go|came (?:off|loose|apart))\b/i;
 const ONGOING = /\bright now\b|\bstill (?:leaking|coming|running|wet|open|burning|dripping)\b|\b(?:is|are|keeps?) (?:still )?(?:coming|pouring|leaking|running|flooding|rising|dripping)\b|\bcoming in\b|\bactive(?:ly)? (?:leak|water|fire)|\bstanding water\b|\b(?:feet|foot|ft|inch(?:es)?) of water\b|\bsewage\b|(?<!non[- ])\bemergenc|\basap\b|\b(?:no|without) heat\b|\bopen roof\b/i;
 const TODAY = /\btonight\b|\btoday\b|\byesterday\b|\bthis (?:morning|afternoon|evening|night)\b|\blast night\b|\bjust (?:now|happened|burst|broke|started|flooded|collapsed)\b|\b(?:an|one|two|three|a few|\d+) (?:minutes?|hours?) ago\b/i;
 const OLDL = /\bold(?:er)? (?:\w+ )?(?:hail|storm|wind|water|fire|smoke|roof|leak|damage|loss|claim)|\b(?:previous|prior|earlier|existing|historic\w*) (?:\w+ )?(?:damage|loss|leak|claim|fire|storm)|\blast (?:week|year|month|spring|summer|fall|autumn|winter|season|january|february|march|april|may|june|july|august|september|october|november|december)\b|\b(?:\d+|a|several|few|two|three|four|six) (?:weeks?|months?|years?) ago\b/i;
@@ -199,7 +199,7 @@ function nowLoss(text, lossDate){
 function urgent(o){
   const x = o.item || {}, all = [s(x.subject), s(x.text)].concat(arr(x.files).map(f => s(f && f.name).replace(/[_-]+/g, ' '))).join(' \n');
   /* patch XACTIN: a new loss with one of these words goes out at once, at night too; also when a sender we have not met writes it like an assignment */
-  if (o.kind === 'claim' || (o.kind === 'look' && s(x.sender && x.sender.kind) === 'new')) { let fresh = o.kind === 'claim'; if (!fresh) try { fresh = require('./claim-lead.js').looksNew({ subject: s(x.subject), text: s(x.text) }, {}).yes; } catch (e) {} return fresh && nowLoss(all, (x.facts || {}).date_of_loss); }
+  if (o.kind === 'claim' || o.kind === 'unsure' || (o.kind === 'look' && s(x.sender && x.sender.kind) === 'new')) { let fresh = o.kind !== 'look'; if (!fresh) try { fresh = require('./claim-lead.js').looksNew({ subject: s(x.subject), text: s(x.text) }, {}).yes; } catch (e) {} return fresh && nowLoss(all, (x.facts || {}).date_of_loss); }
   if (o.kind === 'late') return nowLoss(all, (x.facts || {}).date_of_loss);
   if (o.kind !== 'reply') return false; const v = Date.parse(s((x.facts || {}).site_visit)); return (isFinite(v) && v > D.now() && v - D.now() < 864e5) || SOON.test(s(x.subject) + ' ' + s(x.text));
 }
@@ -209,7 +209,7 @@ async function people(o){
   let pos = []; try { pos = (await pmHolders(P)).map(x => low(x && x.email || x)).filter(Boolean); } catch (e) {}
   if (o.kind === 'late') { [low(o.email)].concat(adm).forEach(e => { if (e) out.add(e); }); return Array.from(out); } if (o.kind === 'back') return adm;
   if (o.kind === 'hold') return adm;
-  if (o.kind === 'claim') { const had = o.alerts && o.alerts.pushed > 0 ? arr(o.alerts.to).map(low) : []; pos.forEach(e => out.add(e)); adm.forEach(e => { if (had.indexOf(e) < 0) out.add(e); }); return Array.from(out); }
+  if (o.kind === 'claim' || o.kind === 'unsure') { const had = o.alerts && o.alerts.pushed > 0 ? arr(o.alerts.to).map(low) : []; pos.forEach(e => out.add(e)); adm.forEach(e => { if (had.indexOf(e) < 0) out.add(e); }); return Array.from(out); }
   if (o.kind === 'reply' && o.claim) { const p = arr(o.projects).find(x => x && s(x.id) === s(o.claim.projectId)) || {}, nm = low(p.pm || p.projectManager);
     if (nm) { const live = arr(P.staff).filter(r => r && r.active !== false), u = users.find(x => x && x.active !== false && (low(x.name) === nm || low(x.email) === nm)) || live.find(r => low(r.name) === nm || low(r.email) === nm); if (u && live.some(r => low(r.email) === low(u.email))) return [low(u.email)]; } }
   if (o.kind === 'look' && s(o.item && o.item.sender && o.item.sender.kind) === 'new') return Array.from(new Set(pos.concat(adm)));
@@ -218,11 +218,12 @@ async function people(o){
 async function notice(o){
   try {
     const x = o.item || {}, job = s(o.claim && (o.claim.title || o.claim.insured)), to = await people(o); if (!to.length) return { skipped: 'nobody' };
-    const group = o.kind === 'reply' ? 'c-' + s(o.claim && o.claim.id) : o.kind === 'claim' ? 'n-' + s(x.id) : /^(again|late|back)$/.test(o.kind) ? o.kind[0] + '-' + s(o.lead) : o.kind + '-' + s(x.sender && x.sender.kind);
+    const group = o.kind === 'reply' ? 'c-' + s(o.claim && o.claim.id) : o.kind === 'claim' || o.kind === 'unsure' ? 'n-' + s(x.id) : /^(again|late|back)$/.test(o.kind) ? o.kind[0] + '-' + s(o.lead) : o.kind + '-' + s(x.sender && x.sender.kind);
     const n = await MG.D.hit('cmn:' + group, o.kind === 'hold' ? 3600 : 600); if (o.kind === 'hold' && n > 1) return { skipped: 'told this hour' };
     const what = s(x.sender && x.sender.kind), one = o.kind === 'hold' ? ['Claims mail is on hold', 'Too many e-mails came at once. All are kept in the Insurance tab. An admin can resume it in Security.']
       : o.kind === 'claim' ? ['New claim' + (s(o.name) ? ': ' + s(o.name) : ''), 'It came by e-mail to claims@ and waits in Leads.']
       : o.kind === 'late' ? ['Nobody has opened this new claim yet' + (s(o.name) ? ': ' + s(o.name) : ''), 'It has been waiting for ' + Math.round(+o.min || 15) + ' minutes. Please call the customer.'] : o.kind === 'back' ? ['A new claim was given back' + (s(o.name) ? ': ' + s(o.name) : ''), 'It needs a new project manager. Open it to give it to somebody.']
+      : o.kind === 'unsure' ? ['Possible new claim', 'The job list was not whole, so no lead was made by itself. Check if we have this job.']
       : o.kind === 'again' ? ['More mail on a new claim' + (s(o.name) ? ': ' + s(o.name) : ''), 'It is on the lead.']
       : o.kind === 'reply' ? [(o.adjuster ? 'The adjuster wrote' : 'New mail on the claim') + (job ? ': ' + job : ''), 'It is on the claim.']
       : what === 'new' ? ['Claims mail from a new sender', 'Look at it and let the sender in.'] : what === 'unconfirmed' ? ['Claims mail, sender not confirmed' + (job ? ': ' + job : ''), 'Look at it before it goes on the claim.'] : ['Claims mail to match' + (job ? ': ' + job : ''), 'Put it on its claim.'];
@@ -287,4 +288,4 @@ async function log(days){
   c.agree = c.in === c.shown + c.copies + c.own + c.notClaims + c.working;
   return { ok: true, days: days || 7, count: c, rows: rows.map(r => ({ id: s(r.id), at: r.at, st: r.st, what: s(r.what), claimId: s(r.claimId), itemId: s(r.itemId), tries: r.tries || 0, verdict: s(r.verdict), open: !!r.open })).sort((a, b) => a.at < b.at ? 1 : -1).slice(0, 2000) };
 }
-module.exports = { D, K_LIST, PRE, receive, lock, close, release, setRow, row, firstOf, messageKey, eventKey, putItem, merge, addItems, trim, change, readKv, writeKv, pmHolders, nowLoss, leadMark, late, pendingItems, openRows, loading, senderOf, verified, noMoney, notice, sweep, log };
+module.exports = { D, K_LIST, PRE, receive, lock, close, release, setRow, row, firstOf, messageKey, eventKey, putItem, merge, addItems, trim, change, readKv, writeKv, pmHolders, nowLoss, leadMark, late, pendingItems, openRows, loading, senderOf, verified, noMoney, urgent, notice, sweep, log };
