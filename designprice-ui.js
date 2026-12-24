@@ -57,7 +57,7 @@ function css() { if (!D.getElementById('gcdp-css')) { var e = D.createElement('s
 function mount(el) { css(); BOX = D.createElement('div'); BOX.className = 'gcdp'; el.innerHTML = ''; el.appendChild(BOX); wire(BOX); BOX.innerHTML = '<p class="nt">Opening the price list…</p>'; return load().then(function () { ST.room = ''; pickFirst(); paint(); }); }
 function open(tab) { css(); var o = D.getElementById('gcdp-ov'); if (o) o.remove(); o = D.createElement('div'); o.id = 'gcdp-ov'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Design pricing'); o.setAttribute('data-gc-keep', '1'); D.body.appendChild(o); if (tab) ST.tab = tab; ST.ov = true; return mount(o); }
 function shut() { flushOne(); var o = D.getElementById('gcdp-ov'); if (o) o.remove(); ST.ov = false; BOX = null; }
-function pickFirst() { if (!ST.st) return; var L = list(ST.mode); if (!L.length && ST.mode === 'need') { var o = ['show', 'old', 'skip'].filter(function (m) { return list(m).length; })[0]; } ST.cur = L[0] || ''; ST.back = []; }
+function pickFirst() { if (!ST.st) return; var L = list(ST.mode); ST.cur = L[0] || ''; ST.back = []; }
 var narrow = function () { return (BOX ? BOX.clientWidth : W.innerWidth) < 720; };
 function paint() {
   if (!BOX) return; if (!ST.st) { BOX.innerHTML = '<div class="err">' + esc(ST.err || 'Could not open the price list.') + '</div><p><button class="btn" data-a="reload">Try again</button></p>'; return; }

@@ -40,7 +40,6 @@ function plan(S, room, appl) {
 function rooms(S, open, appl) { return C.needs(S).filter(function (n) { return n.space !== 'outdoor'; }).map(function (n) { var p = plan(S, n, appl); return { space: n.space, id: n.id, n: n.n, left: p.ask.filter(function (a) { return a.cells.some(open); }).length, cabs: p.cabs.filter(open).length }; }).sort(function (a, b) { return a.left - b.left; }); }
 
 /* ── a supplier's list ── */
-function near(list, w) { return list.filter(function (x) { return x === w; })[0]; }
 function has(row) { return R.ROWS.some(function (r) { return r.id === row; }) ? row : ''; }
 /* a cabinet by its maker's number (B24, DB18, W1836, SB36, V48) or by its words */
 function cabOf(t) {
