@@ -8,7 +8,7 @@
 //   3. Questions: s-send question → "❓ …"; c-jobs counts it (questions); the customer's answer tells the job's PM (staff
 //      notifier, link to the portal editor) and e-mails / texts nobody; jobmsgnotify uses the given head / link.
 //   4. One-time portal links for ACTIVE jobs (nothing sent, logged, Undo turns off only those).
-//   5. Go-live (2027-01-01 00:00 Chicago): announcement the day before (staff, CRM only), then portals for OPEN jobs, data-entry
+//   5. Go-live (2027-01-04 09:00 Chicago): announcement the day before (staff, CRM only), then portals for OPEN jobs, data-entry
 //      mode OFF, the SWITCH automations ON — once; change date / cancel (admins only); automations.js op golive.
 import path from 'path'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
@@ -139,11 +139,11 @@ const G = require(FN + '/_lib/golive.js');
   ok(W.TABLES.gc_portal.filter(x => x.created_by === G.BACKFILL_TAG && !x.revoked).length === 0, 'undone stays undone (no re-make)');
 }
 
-console.log('5. the Jan 1 go-live');
+console.log('5. the January 4 go-live');
 {
-  ok(G.midnightUtc('2027-01-01') === '2027-01-01T06:00:00.000Z' && G.planOf({}).date === '2027-01-01' && G.planOf({}).at === '2027-01-01T06:00:00.000Z', 'default plan: 2027-01-01 00:00 America/Chicago (06:00 UTC)', G.planOf({}));
+  ok(G.midnightUtc('2027-01-01') === '2027-01-01T06:00:00.000Z' && G.planOf({}).date === '2027-01-04' && G.planOf({}).at === '2027-01-04T15:00:00.000Z', 'default plan: 2027-01-04 09:00 America/Chicago (15:00 UTC)', G.planOf({}));
   let r = await W.handlerCall('automations', { op: 'golive', sub: 'view' }, PM);
-  ok(r.status === 200 && r.data.plan.date === '2027-01-01' && r.data.keys.length === G.SWITCH.length && r.data.keys.some(k => k.key === 'customer_welcome') && !r.data.keys.some(k => k.key === 'lead_qualify_text') && r.data.admin === false, 'view (any staff): date, the switch list (lead_customer_autotext …), not admin', r.data.plan);
+  ok(r.status === 200 && r.data.plan.date === '2027-01-04' && r.data.keys.length === G.SWITCH.length && r.data.keys.some(k => k.key === 'customer_welcome') && !r.data.keys.some(k => k.key === 'lead_qualify_text') && r.data.admin === false, 'view (any staff): date, the switch list (lead_customer_autotext …), not admin', r.data.plan);
   ok(/Jan 3/.test(r.data.replaces), 'it says it replaces the Jan 3 plan', r.data.replaces);
   r = await W.handlerCall('automations', { op: 'golive', sub: 'date', date: '2027-01-05' }, PM);
   ok(r.status === 403, 'a PM cannot change the date', r.status);
@@ -154,24 +154,24 @@ console.log('5. the Jan 1 go-live');
   W.put('gc_automation_pause', { on: true, since: '2026-11-04T12:00:00Z', at: '2026-11-04T12:00:00Z', by: 'admin' });
   W.put('gc_automations', { _log: [] });
   W.put('users', [{ id: 'u1', name: 'Avery Admin', email: 'admin.sample@grayco-cs.com', role: 'Admin' }, { id: 'u2', name: S.pm.name, email: S.pm.email, role: 'Project Manager' }, { id: 'u3', name: 'Gone Guy', email: 'gone@grayco-cs.com', active: false }, { id: 'u4', name: 'A Sub', email: 'sub@example.com', role: 'Sub' }]);
-  W.setAt('2027-01-01T07:00:00Z'); W.resetCaches();
+  W.setAt('2027-01-04T16:00:00Z'); W.resetCaches();
   await G.tick();
   ok(W.get('gc_automation_pause').on === true && !W.TABLES.gc_portal.some(x => x.created_by === G.GOLIVE_TAG), 'cancelled: past the date nothing happens');
   W.setAt('2026-12-10T12:00:00Z');
   r = await W.handlerCall('automations', { op: 'golive', sub: 'resume' }, ADM);
-  ok(r.status === 200 && r.data.plan.cancelled === false && r.data.plan.date === '2027-01-01', 'planned again for Jan 1', r.data.plan);
+  ok(r.status === 200 && r.data.plan.cancelled === false && r.data.plan.date === '2027-01-04', 'planned again for January 4', r.data.plan);
   await G.tick();
   ok(!(W.get('gc_adm_msgs') || []).some(m => m.source === 'golive'), 'Dec 10: no announcement yet');
-  W.setAt('2026-12-31T07:00:00Z'); W.resetCaches();
+  W.setAt('2027-01-03T16:00:00Z'); W.resetCaches();
   await G.tick(); await G.tick();
   const msgs = (W.get('gc_adm_msgs') || []).filter(m => m.source === 'golive');
-  ok(msgs.length === 1 && msgs[0].channels.join() === 'crm' && msgs[0].recipients.map(x => x.email).sort().join() === ['admin.sample@grayco-cs.com', S.pm.email].sort().join() && /Go-live tomorrow/.test(msgs[0].text) && /data-entry mode OFF/.test(msgs[0].text), 'Dec 31 (the day before): ONE in-CRM announcement to active staff (no sub, no former staff)', msgs[0] && { r: msgs[0].recipients, t: msgs[0].text.slice(0, 160) });
-  ok(W.get('gc_automation_pause').on === true, 'still in data-entry mode before midnight');
+  ok(msgs.length === 1 && msgs[0].channels.join() === 'crm' && msgs[0].recipients.map(x => x.email).sort().join() === ['admin.sample@grayco-cs.com', S.pm.email].sort().join() && /Go-live tomorrow/.test(msgs[0].text) && /data-entry mode OFF/.test(msgs[0].text), 'January 3 (the day before): ONE in-CRM announcement to active staff (no sub, no former staff)', msgs[0] && { r: msgs[0].recipients, t: msgs[0].text.slice(0, 160) });
+  ok(W.get('gc_automation_pause').on === true, 'still in data-entry mode the day before');
   const mails0 = W.RESEND.length;
-  W.setAt('2027-01-01T06:04:00Z'); W.resetCaches();
+  W.setAt('2027-01-04T15:04:00Z'); W.resetCaches();
   const out = await G.tick();
   const gl = W.TABLES.gc_portal.filter(x => x.created_by === G.GOLIVE_TAG).map(x => x.project_id).sort();
-  ok(gl.join() === 'A1,A3,B1,L1', '00:04 Jan 1: links for every OPEN job with none (incl. bidding / lead), not complete / history / deleted / lost / one with a link', { gl, out });
+  ok(gl.join() === 'A1,A3,B1,L1', '9:04 AM January 4: links for every OPEN job with none (incl. bidding / lead), not complete / history / deleted / lost / one with a link', { gl, out });
   ok(W.get('gc_automation_pause').on === false && (W.get('gc_automation_pause_log') || [])[0].by === 'go-live', 'data-entry mode OFF (logged "go-live")', W.get('gc_automation_pause'));
   const A = require(FN + '/_lib/automations.js'), row = W.get('gc_automations');
   ok(G.SWITCH.every(k => A.valueOf(row, k) === true) && row._log.filter(x => x.op === 'golive' && x.on).length === G.SWITCH.filter(k => !A.defaults()[k]).length, 'every SWITCH automation is ON, each one it turned on logged', G.SWITCH.filter(k => !A.valueOf(row, k)));
@@ -179,8 +179,8 @@ console.log('5. the Jan 1 go-live');
   ok(W.RESEND.length === mails0, 'the go-live itself sends nothing');
   const st = W.get(G.KEY);
   ok(st.golive.state === 'done' && st.golive.steps.portals && st.golive.steps.pause && st.golive.steps.auto, 'state done (portals → pause off → automations on)', st.golive);
-  W.put('gc_automation_pause', { on: true, by: 'admin', at: '2027-01-02T00:00:00Z' });
-  W.setAt('2027-01-02T12:00:00Z'); await G.tick();
+  W.put('gc_automation_pause', { on: true, by: 'admin', at: '2027-01-05T00:00:00Z' });
+  W.setAt('2027-01-05T18:00:00Z'); await G.tick();
   ok(W.get('gc_automation_pause').on === true, 'it runs once: a pause turned on later is not undone');
   r = await W.handlerCall('automations', { op: 'golive', sub: 'date', date: '2027-02-01' }, ADM);
   ok(r.status === 409, 'after it ran the date cannot be changed', r.data);

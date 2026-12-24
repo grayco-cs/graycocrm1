@@ -5,7 +5,7 @@
        PDF attached) + a text with the portal link. Nothing goes until a person approves it.
      3 hours or more after it went, 9 AM–5 PM Central on a weekday, still unpaid and no answer → ONE office To-Do: call them.
    No other reminder follows. Never for: a paid / draft / in-review / history / copied invoice, one dated before the go-live, a paused or
-   history job, a job whose payment reminders are off, or while data-entry mode is on (nothing before Jan 1). ⚡ Automations "past_due_31".
+   history job, a job whose payment reminders are off, or while data-entry mode is on (nothing before January 4). ⚡ Automations "past_due_31".
    Run hourly by auto-wins.js. */
 'use strict';
 const A = require('./auto-common.js'), AR = require('./auto-ar.js');

@@ -4,7 +4,7 @@
 import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
 const HERE = path.dirname(fileURLToPath(import.meta.url)), src = fs.readFileSync(path.join(HERE, 'test_WELCOMEIN_fn.mjs'), 'utf8'), head = src.slice(0, src.indexOf('(async () => {\n  for (const paused')), out = path.join(HERE, '.planmake_run.mjs');
 fs.writeFileSync(out, head + `
-const M = require(path.join(SRC, '_lib/planmake.js')); M._D.now = clock; M._D.wait = ms => new Promise(r => setTimeout(r, 5));
+const M = require(path.join(SRC, '_lib/planmake.js')); M._D.now = clock; M._D.wait = ms => new Promise(r => setTimeout(r, 60));
 USERS.push({ id: 'u-apm', name: 'Abby Apm', email: 'abby@grayco-cs.com', role: 'Assistant Project Manager', active: true }, { id: 'u-sup', name: 'Sam Super', email: 'sam@grayco-cs.com', role: 'Superintendent', active: true });
 const by = (email, role, x) => ({ ok: true, email, role, name: '', admin: false, office: false, ...x }), PM = by(EM.pat, 'project manager'), OFF = by(EM.off, 'office', { office: true }), APM = by('abby@grayco-cs.com', 'assistant project manager'), SUP = by('sam@grayco-cs.com', 'superintendent');
 const form = (planId, name, phone, o) => ({ planId, planName: 'Demo plan', kind: 'lead', name, address: '44 Plan St, Memphis', phone, email: '', type: 'Residential', ...o }), quietNow = () => SMS.length + MAIL.length;

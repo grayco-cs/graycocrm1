@@ -19,7 +19,7 @@
      Autodesk, geocoding / solar, Turnstile, staff web-push (web-push only ever goes to staff phones).
    FAIL CLOSED: when the flag cannot be read (no service key, Supabase down, bad answer) the CRM counts as PAUSED.
    The flag is read only when something is about to be sent, and cached 30 s per function instance.
-   patch OWNERDEC (owner 12/4): data-entry mode ENDS BY ITSELF at 2027-01-01 00:00 America/Chicago — a date rule read here,
+   patch OWNERDEC (owner 12/4): data-entry mode ENDS BY ITSELF on Monday 2027-01-04 at 9:00 AM America/Chicago (owner 12/24, was January 1) — a date rule read here,
    no timer: a flag turned on before that moment counts as OFF from that moment on (customer automations resume). Staff can
    turn it on again afterwards (a flag saved on / after the end date is obeyed as usual). */
 'use strict';
@@ -37,8 +37,8 @@ const ALLOW_WRITE_HOSTS = [
   /^localhost$/i, /^127\.0\.0\.1$/i
 ];
 let state = { at: 0, paused: null, why: '' };
-const ENDS_AT = Date.parse('2027-01-01T06:00:00Z');   /* = 2027-01-01 00:00 America/Chicago (CST, UTC-6) */
-const ENDS_LABEL = 'Jan 1';
+const ENDS_AT = Date.parse('2027-01-04T15:00:00Z');   /* = Monday 2027-01-04 09:00 America/Chicago (CST, UTC-6); golive.js starts at the same moment */
+const ENDS_LABEL = 'Jan 4';
 const _clock = { now: function(){ return Date.now(); } };
 /* a flag turned on before the end date, read at / after it → ended (the flag's own `at` is when it was last saved) */
 function autoEnded(v, now){
@@ -64,7 +64,7 @@ function apptWelcomePass(){
 }
 /* patch WELCOMEAPPR (owner 12/15: "Let the welcome to Grayco texts and customer portals send out but keep all other auto texts and emails
    until January 1 … as approvals to admin"): an ADMIN-APPROVED "👋 Welcome to GrayCo" or customer-portal invite card (portal.js aqSend marks
-   exactly that one send with custquiet meta { welcomeAppr: <card id> }) passes data-entry mode — only before the Jan 1 end date (from then
+   exactly that one send with custquiet meta { welcomeAppr: <card id> }) passes data-entry mode — only before the January 4 end date (from then
    on the normal rules apply), never when WELCOME_APPR_OFF=1. Everything after this guard still applies (STOP, 🔕, quiet hours 7 PM–7 AM). */
 function welcomeApprOff(){ return /^(1|true|yes|on)$/i.test(s(process.env.WELCOME_APPR_OFF).trim()); }
 function welcomeApprPass(){
@@ -80,9 +80,15 @@ function welcomeApprPass(){
    back to held (data-entry mode) / approval cards. */
 function portalInviteAutoOff(){ return /^(1|true|yes|on)$/i.test(s(process.env.MAIN5_AUTO_OFF).trim()); }
 function mainFiveMeta(){ try { const c = require('./custquiet.js').ctx(); return c && c.meta && c.meta.mainFive ? s(c.meta.mainFive) : ''; } catch (e) { return ''; } }
+/* patch HOLDREMIND (owner 12/24: "No old messages or texts are going out, it's only for all new customers"; the start is Monday January 4, 9 AM):
+   the three reminders nobody presses (unsigned paper, invoice due soon, thank-you + review) wait for the start too. The invoice-sent text stays:
+   a person sent that invoice. The one welcome with the portal link stays (owner 12/21). _lib/custtext3.js does not even make them before it. */
+const _hold = { until: ENDS_AT };
+const REMINDERS = /^(ctext_sign7|ctext_due|thank_you_queue)(:|$)/;
+function reminderHeld(key){ return REMINDERS.test(s(key)) && _clock.now() < _hold.until; }
 function portalInvitePass(){
   if (portalInviteAutoOff() || !(_clock.now() < ENDS_AT)) return false;
-  return !!mainFiveMeta();
+  const k = mainFiveMeta(); return !!k && !reminderHeld(k);
 }
 function s(v){ return v == null ? '' : String(v); }
 /* patch HOLPOST (owner 12/23: "if we press approve it'll post for us"): a social post a PERSON approved (_lib/mkt.js runDue marks exactly that
@@ -407,11 +413,11 @@ function install(){
 async function shouldSkip(url, opts){ const c = classify(url, opts); if (c && c.twilio && PASS_TAGS[safetyTag()]) return false; if (c && c.mail && (safetyTag() === 'reply' || safetyTag() === 'subdoc')) return false; if (c && (c.mail || c.twilio) && safetyTag() === 'trade') return false; if (c && (c.mail || c.twilio) && apptWelcomePass()) return false; if (c && (c.mail || c.twilio) && welcomeApprPass()) return false; return !!(c && await isPaused()); }
 
 /* patch WELCOMEAPPR item 4 (owner 12/15): portal.js runs an approved card's send inside trackSkips — a customer e-mail / text this guard
-   skipped (data-entry mode) is reported back, so the card is kept "✅ Approved — held until Jan 1 (data-entry mode)" (not "sent") and
+   skipped (data-entry mode) is reported back, so the card is kept "✅ Approved — held until January 4 (data-entry mode)" (not "sent") and
    goes when the pause ends (cust-release, quiet hours kept). Only the kinds are recorded — never an address or a phone number. */
 const skipAls = new (require('async_hooks').AsyncLocalStorage)();
 async function trackSkips(fn){ const box = { skipped: [] }; const result = await skipAls.run(box, fn); return { result: result, skipped: box.skipped.slice() }; }
 
 /* patch PORTALFIX: did pause.js answer this send itself (skipped — NOT sent, nothing queued)? Callers report "held", never "e-mailed". */
 function heldAnswer(r){ try { return !!(r && r.headers && typeof r.headers.get === 'function' && s(r.headers.get('x-gc-paused')) === '1'); } catch (e) { return false; } }
-module.exports = { install, isPaused, heldAnswer, why, reset, classify, staffOnly, shouldSkip, KEY, PASS_TAGS, ENDS_AT, ENDS_LABEL, autoEnded, apptWelcomeOff, apptWelcomePass, welcomeApprOff, welcomeApprPass, portalInviteAutoOff, mainFiveMeta, portalInvitePass, davisWeekPass, trackSkips, _clock, _t: { readFlag, addrList, fakeResponse, sendKind, logSend } };
+module.exports = { install, isPaused, heldAnswer, why, reset, classify, staffOnly, shouldSkip, KEY, PASS_TAGS, ENDS_AT, ENDS_LABEL, autoEnded, apptWelcomeOff, apptWelcomePass, welcomeApprOff, welcomeApprPass, portalInviteAutoOff, mainFiveMeta, portalInvitePass, reminderHeld, _hold, davisWeekPass, trackSkips, _clock, _t: { readFlag, addrList, fakeResponse, sendKind, logSend } };
