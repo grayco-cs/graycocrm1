@@ -76,14 +76,7 @@ function rulesOf(h){
   var isClient = function(iv){ return !!(iv && (iv.type === 'client' || iv.type === 'customer')); };
   var needsReview = R && R.needsReview ? R.needsReview : function(iv){ return !!(iv && (iv.needsReview === true || low(iv.needsReview) === 'true' || low(iv.type) === 'client-review' || low(iv.status) === 'needs_review')); };
   var tomb = function(id){ try { return !!(h && h.tomb && h.tomb(id)); } catch (e) { return false; } };
-  var collected = R && R.collected ? R.collected : function(iv){
-    var a = amtOf(iv), p = arr(iv.payments);
-    if (p.length) return p.reduce(function(t, x){ return t + n2(x.amount != null ? x.amount : x.amt); }, 0);
-    if (low(iv.status) === 'paid' || iv.paid === true) return a;
-    var pd = n2(iv.amountPaid); if (pd > 0) return Math.min(pd, a);
-    if (iv.openBalance != null && iv.openBalance !== '' && /partial/.test(low(iv.status))) { var ob = n2(iv.openBalance); if (ob >= 0 && ob < a) return r2(a - ob); }
-    return 0;
-  };
+  var collected = R && R.collected ? R.collected : function(iv){ return (typeof window !== 'undefined' && window.GCOneSrc ? window.GCOneSrc : require('./onesource-core.js')).inv.got(iv); };   /* patch MONEYFLOW: the one paid / owed rule */
   var revenueRows = function(invoices){
     if (R && R.revenueRows && h.useAppRevenueRows) return R.revenueRows();
     var seen = {}, out = [];

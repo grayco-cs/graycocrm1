@@ -155,7 +155,7 @@ function openInvs(){
   });
   return out;
 }
-function balOf(r){ if (r.openBalance != null && r.openBalance !== '') return num(r.openBalance); var a = num(r.amt != null ? r.amt : r.amount); return Math.max(0, a - num(typeof r.paid === 'number' ? r.paid : (r.amountPaid || r.paidAmount))); }
+function balOf(r){ var _mf = (window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got?window.GCOneSrc.inv:null); if (_mf) return _mf.balance(r);   /* patch MONEYFLOW */ if (r.openBalance != null && r.openBalance !== '') return num(r.openBalance); var a = num(r.amt != null ? r.amt : r.amount); return Math.max(0, a - num(typeof r.paid === 'number' ? r.paid : (r.amountPaid || r.paidAmount))); }
 function hash(t){ var h = 0; t = s(t); for (var i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
 function addDays(d, n){ var t = Date.parse(d + 'T12:00:00Z'); return isFinite(t) ? new Date(t + n * 864e5).toISOString().slice(0, 10) : ''; }
 /* deposits: [{ date, amount, desc }] → { certain: [match], unsure: [{ dep, cands, why }] } */

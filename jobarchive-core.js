@@ -77,7 +77,7 @@ function lastPayment(p, data){
 function finishedOf(p, data){ var c = closeoutOf(p); if (!c) return ''; return maxYmd([c.at, lastPayment(p, data)]); }
 
 var CLOSED_RE = /paid|void|cancel|archiv|written\s*off|credit/i;
-function invOpen(i){ if (i.archived === true || CLOSED_RE.test(s(i.status))) return false; var bal = i.balance != null && i.balance !== '' ? num(i.balance) : num(i.amount || i.total) - num(i.paid || i.amountPaid); return bal > 0.009 || /draft|sent|due|open|partial|overdue|unpaid|pending/i.test(s(i.status)); }
+function invOpen(i){ if (i.archived === true || CLOSED_RE.test(s(i.status)) && !/unpaid/i.test(s(i.status))) return false; var bal = (typeof window !== 'undefined' && window.GCOneSrc ? window.GCOneSrc : require('./onesource-core.js')).inv.balance(i); return bal > 0.009 || /draft|sent|due|open|partial|overdue|unpaid|pending/i.test(s(i.status)) && i.paid !== true && !(bal <= 0.009 && i.openBalance === 0); }   /* patch MONEYFLOW: the one paid / owed rule */
 function subBillOpen(i){ if (i.archived === true || /void|cancel|archiv|reject|declin/i.test(s(i.status))) return false; return !/paid/i.test(s(i.status)) && !i.paidDate && !i.paidAt; }
 function coOpen(c){ return !/approved|signed|executed|accepted|declin|reject|void|cancel|complete|closed|billed|paid|archiv/i.test(s(c.status)) && c.archived !== true; }
 function punchOpen(x){ return !(x.done === true || x.completed === true || /done|complete|closed|resolved|verified|fixed/i.test(s(x.status))); }

@@ -323,13 +323,13 @@ try {
         const b = document.getElementById('gc-lo-form'); if (b) { const s = b.querySelector('select[data-lo="ch"]'); if (s) { s.value = 'ref_other'; s.dispatchEvent(new Event('change', { bubbles: true })); } const c = b.querySelector('input[data-lo="own"]'); if (c) { c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true })); } const w = b.querySelector('input[data-lo="why"]'); if (w) { w.value = 'my neighbor (made-up)'; w.dispatchEvent(new Event('input', { bubbles: true })); } }
         const rec = { id: 'MOWN1', name: 'Mpm Own Neighbor Deck', phone: '901-555-0909', address: '9 Neighbor Ct, Memphis TN', stage: 'New Lead', createdAt: new Date().toISOString() };
         const o = window._gcSelfStamp(rec, 'lead', 'desk'); window._setLeads(p => p.concat([o])); f.remove();
-        await new Promise(z => setTimeout(z, 600)); let L = null; window._setLeads(p => { L = p; return p; }); try { window._supaUpsertNow && window._supaUpsertNow('leads', L); } catch (e) {}
+        await new Promise(z => setTimeout(z, 600)); let L = null; window._setLeads(p => { L = p; return p; }); for (let i = 0; i < 40 && !L; i++) await new Promise(z => setTimeout(z, 100)); try { window._supaUpsertNow && window._supaUpsertNow('leads', L); } catch (e) {}
         const l = L.find(x => x.id === 'MOWN1'); return l && { pmOwn: l.pmOwn, pm: l.pm, origin: l.leadOrigin }; }).catch(e => ({ err: String(e).slice(0, 200) }));
       const selfOk = await P1.ev(() => window.GCLeadOriginUI.decide('MOWN1', 'approve')).catch(e => 'err ' + e);
       await sleep(2000);
       const ownNow = (await listIn(P1, 'leads')).find(l => l.id === 'MOWN1') || {};
-      ok('C11', own && own.pmOwn && own.pmOwn.state === 'pending', '"This is my own lead" ticked by a PM → waits for an admin (pending)', J(own));
-      ok('C12', selfOk === false && (ownNow.pmOwn || {}).state === 'pending', 'the PM cannot approve his own lead', J({ selfOk, state: (ownNow.pmOwn || {}).state }));
+      ok('C11', own && !own.err && own.pm === PMS[0].name, 'a lead a PM types in is saved and his (nothing to tick: the CRM decides whose lead it is, owner 12/23)', J(own));
+      ok('C12', selfOk === false && (ownNow.pmOwn || {}).state !== 'approved', 'the PM cannot approve his own lead', J({ selfOk, state: (ownNow.pmOwn || {}).state }));
       ok('C13', !ownNow.pm || ownNow.pm === PMS[0].name, 'a lead a PM types in is his to work (assigned to him, so it is in his own list)', J({ pm: ownNow.pm, inHisList: (await P1.ev(() => (window._crm.leads || []).some(l => l.id === 'MOWN1'))) }));
       await (async () => { for (let i = 0; i < 40; i++) { if (cloudArr('leads').some(l => l.id === 'MOWN1')) return; await sleep(500); } })();
       await A1.ev(() => { try { window._gcPullNow && window._gcPullNow(true); } catch (e) {} }); await waitFor(A1, () => (window._crm.leads || []).some(l => l.id === 'MOWN1'), null, 30000);

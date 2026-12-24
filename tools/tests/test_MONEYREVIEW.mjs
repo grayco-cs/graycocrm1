@@ -62,7 +62,7 @@ ok(!AA.seriesMaySend('payment_reminder', Object.assign({}, firstOk, { autoApprov
 console.log('A5 Money In: a partly paid invoice');
 const IDX = fs.readFileSync(path.join(build, 'index.html'), 'utf8');
 const cm = /  collected: function\(iv\)\{[\s\S]*?\n  \},/.exec(IDX);
-const collected = cm ? new Function('n2', 'low', 'amtOf', 'r2', 'return {' + cm[0] + '}.collected;')(v => +v || 0, v => String(v || '').toLowerCase(), iv => +iv.amt || 0, v => Math.round(v * 100) / 100) : null;
+const collected = cm ? new Function('n2', 'low', 'amtOf', 'r2', 'window', 'return {' + cm[0] + '}.collected;')(v => +v || 0, v => String(v || '').toLowerCase(), iv => +iv.amt || 0, v => Math.round(v * 100) / 100, { GCOneSrc: require(path.join(build, 'onesource-core.js')) }) : null;   /* the page's one paid / owed rule */
 ok(collected && collected({ amt: 1000, status: 'partial', partialPaid: 400 }) === 400 && collected({ amt: 1000, status: 'paid', partialPaid: 400 }) === 1000 && collected({ amt: 1000, status: 'sent' }) === 0, 'A5a partialPaid (portal card / bank payment, the payment ledger) counts as collected', !!cm);
 
 /* ══ B. server parts with fakes ══ */
