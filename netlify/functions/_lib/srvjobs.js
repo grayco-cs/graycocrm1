@@ -163,7 +163,7 @@ async function jobPOs(ctx){
     let i = have.filter(function(x){ return s(x.pid) === s(p.id); }).length;
     const list = Object.keys(groups).map(function(k){ const g = groups[k]; i++;
       return { id: 'PO_' + e.id + '_' + k, pid: p.id, estimateId: e.id, poNo: s(p.autoPO || 'PO') + '-' + i, supplier: g.v.name, supplierEmail: g.v.email, vendorId: g.v.id, items: g.items,
-        missingQty: g.items.filter(function(x){ return x.qty == null; }).length, status: 'draft', needsSupplier: !g.v.email || undefined, source: src, gate: src === 'takeoff' ? 1 : undefined, createdAt: ctx.iso, updatedAt: ctx.iso,
+        missingQty: g.items.filter(function(x){ return x.qty == null; }).length, status: 'draft', needsSupplier: !g.v.email || undefined, source: src, gate: src === 'takeoff' ? 2 : undefined, createdAt: ctx.iso, updatedAt: ctx.iso,
         by: 'CRM (server job, ' + (signed ? 'signed' : 'finished') + ' estimate' + (src === 'takeoff' ? ', takeoff materials' : '') + ')' }; });
     const hasAll = function(l){ return list.every(function(po){ return l.some(function(x){ return s(x.id) === po.id; }); }); };
     const w = await C.kvListUpdate('gc_supplier_pos', function(l){ const add = list.filter(function(po){ return !l.some(function(x){ return s(x.id) === po.id; }); }); return add.length ? { list: l.concat(add), check: hasAll } : null; });

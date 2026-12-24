@@ -12,7 +12,7 @@
    Bidding, its own PO, linked to the lead; the same customer + address → that job; one an open page is making right now is left to it).
    ONLY what was put in after this rule started (gc_welcome .entryArm.at; everything in the CRM at that moment is "seen"), for 7 days.
    NEVER: a Google / website / Lead Inbox lead (an admin qualifies those first), a bid, a GC / commercial customer, RoofScout / permits /
-   CompanyCam / QuickBooks / imports / data-entry records, a personal appointment, a lost lead, a customer we already had, or a list put in
+   CompanyCam / QuickBooks / imports / data-entry records, a lead made from a PlanBuilder plan (until an appointment is set on it), a personal appointment, a lost lead, a customer we already had, or a list put in
    at once (4 leads or more by one person in one minute).
    Tests: tools/tests/test_WELCOMEIN_fn.mjs.
    ========================================================================== */
@@ -39,6 +39,7 @@ function typedLead(l){
   if (!l || !s(l.id) || l.deleted || l._deleted || s(l.mergedInto)) return false;
   if (/^(LEADIN-|LEADMSG-|LI-|LEAD_RS_|LCC|QB_)/i.test(s(l.id)) || s(l.inboxId) || s(l.smsFrom)) return false;
   if (l.importedAt || l.importedHistory || l.dataEntry || l.historyOnly || l.noSend || s(l.qbId) || s(l.qbCustomerId) || s(l.ccamId) || s(l.fromProjectId) || l.websiteLead || s(l.campaignId) || s(l.maintPlanId) || s(l.renewalOf) || s(l.winbackId)) return false;
+  if (low(l.createdVia) === 'planbuilder') return false;   /* patch PLANHASJOB: made for a drawing, nobody asked for a message. An appointment set on it brings the one welcome */
   const by = byOf(l); if (!by || AUTO_BY.test(by)) return false;
   let C; try { C = LW(); } catch (e) { return false; }
   if (/^bad$/i.test(s(l.lsaCheck)) || l.archived || l.dismissed || l.notBidding || l.noBid || [l.stage, l.status, l.inboxState].some(v => GONE.test(s(v)))) return false;   /* Won / converted is still our customer */

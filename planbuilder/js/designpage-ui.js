@@ -47,6 +47,7 @@ export function installDesignPage(app) {
   }
 
   X.open = async () => {
+    if (app.hasJob && !app.hasJob.need('make the customer page')) return;   /* patch PLANHASJOB */
     if (!P().levels.some(l => (l.walls || []).length || (l.rooms || []).length)) { app.toast(P().attic ? 'First the size of the main attic.' : 'Draw or open a plan first.'); return; }
     const D = design(P(), app.catalog), { o, body } = sheet('dp-sheet', 'Customer page'), st = { cur: null, busy: false };
     const dp = () => P().designPage = P().designPage || {}, photos = P().refPhotos || [], miss = P().attic ? needs(P()) : [];
