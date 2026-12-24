@@ -145,13 +145,17 @@ try {
   await H.waitFor(A, () => !!(window._crm && (window._crm.users || []).length >= 5 && typeof window._setView === 'function'), null, 90000);
   await sleep(4000);
   await A.ev(() => { try { sessionStorage.setItem('grayco_openpid', 'P1'); } catch (e) {} window._setView('planbuilder'); });
-  const btn = await H.waitFor(A, () => { const b = document.querySelector('.mws-pbh [data-p3d-open]'); return b ? { text: b.textContent.trim(), pid: b.getAttribute('data-p3d-open') } : null; }, null, 30000);
-  ok(btn && btn.text === '🧊 3D model' && btn.pid === 'P1', 'PlanBuilder on job P1 shows "🧊 3D model" to the PM', btn);
-  if (shots) await A.page().screenshot({ path: path.join(shots, 'p3d_planbuilder_button_desktop.png') });
-  ok(await A.ev(() => !document.querySelector('script[src*="pascal3d/assets"]') && !window.THREE && !window.__p3d), 'nothing of the 3D editor is loaded on the CRM page');
   /* the CRM's own once-a-day pop-ups (daily digest, welcome) can sit over the page at this hour: out of the way first */
   await A.ev(() => { document.querySelectorAll('#_dailyDig,#_gcHelpWelcome').forEach(o => o.remove()); });
-  await H.mclick(A.page(), '.mws-pbmore > summary'); /* patch PBSIMPLE */ await H.mclick(A.page(), '.mws-pbh [data-p3d-open]');
+  await H.waitFor(A, () => !!document.querySelector('.mws-pbmore > summary'), null, 30000); await H.mclick(A.page(), '.mws-pbmore > summary');   /* patch PBSIMPLE: it is in More */
+  const btn = await H.waitFor(A, () => { const b = document.querySelector('.mws-pbh [data-p3d-open]'); return b ? { text: b.textContent.trim(), pid: b.getAttribute('data-p3d-open') } : null; }, null, 30000);
+  ok(btn && btn.text === '🧊 3D model' && btn.pid === 'P1', 'PlanBuilder on job P1 shows "🧊 3D model" to the PM', btn);
+  /* the line was written before the CRM knew who is signed in (a slow start): the button is there the next time More opens */
+  await H.mclick(A.page(), '.mws-pbmore > summary'); await A.ev(() => document.querySelectorAll('.mws-pbh [data-p3d-open]').forEach(b => b.remove())); await sleep(300); await H.mclick(A.page(), '.mws-pbmore > summary');
+  ok(await H.waitFor(A, () => { const b = document.querySelector('.mws-pbmore[open] [data-p3d-open]'); return !!(b && b.getClientRects().length && document.querySelectorAll('.mws-pbh [data-p3d-open]').length === 1); }, null, 10000), 'after a slow start it is there as soon as More is opened');
+  if (shots) await A.page().screenshot({ path: path.join(shots, 'p3d_planbuilder_button_desktop.png') });
+  ok(await A.ev(() => !document.querySelector('script[src*="pascal3d/assets"]') && !window.THREE && !window.__p3d), 'nothing of the 3D editor is loaded on the CRM page');
+  await H.mclick(A.page(), '.mws-pbh [data-p3d-open]');
   const sheet = await H.waitFor(A, () => { const s = document.getElementById('gc-p3d-sheet'); const f = s && s.querySelector('iframe'); return f ? { src: f.getAttribute('src'), full: s.getBoundingClientRect().width >= innerWidth - 1 && s.getBoundingClientRect().height >= innerHeight - 1 } : null; }, null, 10000);
   ok(sheet && /^\/pascal3d\/\?id=P1&name=Demo%20Kitchen%20Remodel$/.test(sheet.src) && sheet.full, 'clicking it opens /pascal3d/?id=P1 in a full-screen sheet', sheet);
   for (let i = 0; i < 120 && !p3d; i++) { await sleep(500); p3d = A.page().frames().find(f => /\/pascal3d\//.test(f.url())); }
@@ -206,7 +210,8 @@ console.log('== C. refused: a customer / non-staff session, a crew member');
     await sleep(3000);
     await C2.ev(() => { try { sessionStorage.setItem('grayco_openpid', 'P1'); } catch (e) {} window._setView('planbuilder'); });
     await H.waitFor(C2, () => !!document.querySelector('.mws-pbh'), null, 20000);
-    ok(await C2.ev(() => !!document.querySelector('.mws-pbh') && !document.querySelector('[data-p3d-open]')), 'no "🧊 3D model" button for a crew member');
+    await H.mclick(C2.page(), '.mws-pbmore > summary'); await sleep(500);
+    ok(await C2.ev(() => !!document.querySelector('.mws-pbmore[open]') && !document.querySelector('[data-p3d-open]')), 'no "🧊 3D model" button for a crew member');
     await C2.page().goto('http://app.local/pascal3d/?id=P1', { waitUntil: 'domcontentloaded' });
     const m = await H.waitFor(C2, () => { const x = document.querySelector('[data-p3d-msg]:not([data-p3d-msg="info"])'); return x ? { kind: x.getAttribute('data-p3d-msg'), t: x.innerText.slice(0, 200) } : null; }, null, 30000);
     ok(m && m.kind === 'refused' && /PMs, APMs, estimators/.test(m.t), 'the 3D page refuses the crew member (the server says no)', m);
@@ -234,6 +239,8 @@ console.log('== D. the phone');
     await H.waitFor(P, () => !!(window._crm && (window._crm.users || []).length >= 5 && typeof window._setView === 'function'), null, 90000);
     await sleep(3000);
     await P.ev(() => { try { sessionStorage.setItem('grayco_openpid', 'P1'); } catch (e) {} window._setView('planbuilder'); });
+    await P.ev(() => { document.querySelectorAll('#_dailyDig,#_gcHelpWelcome').forEach(o => o.remove()); });
+    await H.waitFor(P, () => !!document.querySelector('.mws-pbmore > summary'), null, 30000); await H.mclick(P.page(), '.mws-pbmore > summary');
     const b = await H.waitFor(P, () => !!document.querySelector('.mws-pbh [data-p3d-open]'), null, 30000);
     ok(b, 'the estimator sees "🧊 3D model" on the phone too');
     if (shots) await P.page().screenshot({ path: path.join(shots, 'p3d_planbuilder_button_phone.png') });

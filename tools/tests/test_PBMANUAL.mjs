@@ -95,8 +95,8 @@ try {
     p.levels[0].rooms.forEach(r => { r.floorId = 'flr-lvp-oak'; r.wallFinishId = 'pnt-int-white'; });
     PBA.open(p, true); return PBA.project.id;
   });
-  const topbar = await fr.evaluate(() => { const b = document.getElementById('btn-pbm-eb'), c = document.getElementById('btn-customer'); return { text: b && b.textContent, next: !!(b && c && c.closest('[data-g=money]') === b.closest('[data-g=money]')), inMore: !!(b && b.closest('#pbf-panel [data-g=money]')) }; });   /* patch PBSIMPLE: it moved from the bar into More, Money */
-  ok(topbar.text === 'Estimate Builder' && topbar.inMore && topbar.next && await reveal(fr, '#btn-pbm-eb'), 'PlanBuilder\'s More has "Estimate Builder" under Money, with the price switch', topbar);
+  const seenEB = await reveal(fr, '#btn-pbm-eb'), topbar = await fr.evaluate(() => { const b = document.getElementById('btn-pbm-eb'), c = document.getElementById('btn-customer'); return { text: b && b.textContent, next: !!(b && c && c.closest('[data-g=money]') === b.closest('[data-g=money]')), inMore: !!(b && b.closest('#pbf-panel [data-g=money]')) }; });   /* patch PBSIMPLE: it moved from the bar into More, Money */
+  ok(topbar.text === 'Estimate Builder' && topbar.inMore && topbar.next && seenEB, 'PlanBuilder\'s More has "Estimate Builder" under Money, with the price switch', topbar);
 
   // ── 1. the button opens the CRM's Estimate Builder with every saved estimate
   await fclick(fr, '#btn-pbm-eb');

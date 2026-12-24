@@ -161,6 +161,16 @@ async function tidy() {
   }
 }
 
+/* PlanBuilder opened from a job on a slow signal: a person starts his own plan before the job's answer comes. His plan stays, and it is that job's */
+async function slow() {
+  console.log('\nA SLOW SIGNAL'); const S = await open('pm', 1440, 900), { p, errs } = S;
+  await p.evaluate(() => { const B = window._gcPBEST, l = B.plans, j = B.jobs; B.plans = async () => { await new Promise(r => setTimeout(r, 9000)); return l(); }; B.jobs = j; localStorage.clear(); document.getElementById('pb').src = '/planbuilder/?job=J1'; });
+  const f = await until(() => p.frames().find(x => /job=J1/.test(x.url())), 30000); await f.waitForFunction(() => window.PlanBuilder && window.PlanBuilder.frame && window.PlanBuilder.jobSoon && document.getElementById('btn-pbe-start'), null, { timeout: 60000 });
+  const early = await f.evaluate(() => { document.getElementById('btn-pbe-start').click(); document.querySelector('#pbe-start [data-go="draw"]').click(); PlanBuilder.project.name = 'My own plan'; return { id: PlanBuilder.project.id, soon: PlanBuilder.jobSoon }; }); ok(early.soon, 'he starts to draw while the job is still looked up', early);
+  const at = await until(() => f.evaluate(() => !PlanBuilder.jobSoon && PlanBuilder.project.crmJob && { id: PlanBuilder.project.id, name: PlanBuilder.project.name, job: PlanBuilder.project.crmJob.pid }), 20000); await sleep(500);
+  ok(at && at.id === early.id && at.name === 'My own plan' && at.job === 'J1', 'his plan stays on the screen, and it belongs to that job', at); ok(!errs.length, 'no page errors', errs); await S.ctx.close();
+}
+
 /* a new person, no help: a stand-in who knows only what he wants, reads the words on the buttons he can see, and taps the one that sounds most like it.
    A wrong tap = a tap more than the shortest way there. (PBROOT=<an older copy> runs the same person on the older screens.) */
 async function person(kind, w, h) {
@@ -181,6 +191,6 @@ async function person(kind, w, h) {
   console.log('  PERSON ' + kind + ' ' + JSON.stringify(sums)); if (!OLD) ok(!errs.length, 'no page errors', errs); await S.ctx.close();
 }
 
-const PARTS = { pc: () => five('pc', 1440, 900), phone: () => five('ph', 390, 844), tiny, more: moved, roles, slots, tidy, person: () => person('pc', 1440, 900), personph: () => person('ph', 390, 844) };
+const PARTS = { pc: () => five('pc', 1440, 900), phone: () => five('ph', 390, 844), tiny, more: moved, roles, slots, tidy, slow, person: () => person('pc', 1440, 900), personph: () => person('ph', 390, 844) };
 for (const k of ONLY ? ONLY.split(',') : Object.keys(PARTS)) try { await PARTS[k](); } catch (e) { fail++; console.log('  ✗ FAIL ' + k + ' threw: ' + (e && e.stack || e)); }   /* several parts in one browser: more,person */
 await br.close(); srv.close(); console.log(`\nPBSIMPLE: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

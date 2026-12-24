@@ -1060,8 +1060,8 @@ export class View3D {
     if (box.isEmpty()) { this.camera.position.set(40, 40, 60); this.controls.target.set(0, 0, 0); this.render(); return; }
     const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
     this._fitShadows(c, size);
-    /* patch PBSIMPLE: the front corner of the house, from a little above a person's head; a room without a roof from higher up, to look in */
-    const roof = !this.opts.studio && this.opts.showRoof && !this.opts.cutaway && ((this.app.project || {}).roofs || []).length > 0, up = roof ? 0.3 : 0.8, [ox, oz] = this._toFront(0.62, 1.0);
+    /* patch PBSIMPLE: the front corner of the house, from a little above a person's head; a room without a roof from higher up, to look in, but low enough to see (and tap) the backsplash under the wall cabinets */
+    const roof = !this.opts.studio && this.opts.showRoof && !this.opts.cutaway && ((this.app.project || {}).roofs || []).length > 0, up = roof ? 0.3 : 0.56, [ox, oz] = this._toFront(0.62, 1.0);
     const dir = new THREE.Vector3(ox, up, oz).normalize(), aspect = this.camera.aspect || 1;
     this.flyTo(c.clone().addScaledVector(dir, this._fitDistance(box, c, dir, aspect < 1 ? 0.9 : 0.68, 0.72)), c, smooth ? 900 : 0); if (!smooth) this._clearTrees();
   }

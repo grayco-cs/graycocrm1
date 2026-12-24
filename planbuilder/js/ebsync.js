@@ -336,13 +336,20 @@ export function installEB(app) {
       return;
     }
     if (!job) return;
+    /* patch PBSIMPLE: on a slow signal the answer can come after somebody opened or started another plan: that one stays, and a new one gets the job */
+    const was = app.project; app.jobSoon = true;
+    const moved = async () => {
+      app.jobSoon = false; const N = app.project; if (N === was) return false;
+      if (N && N.id === app.tieLate && !(N.crmJob && N.crmJob.pid)) { const j = (await app.ebJobs()).find(x => String(x.id) === String(job)); if (j && app.project === N) { N.crmJob = { pid: String(j.id), name: j.name || '', kind: j.kind || 'job' }; N.client = N.client || j.client || ''; N.address = N.address || j.address || ''; app.save(); } }
+      return true;
+    };
     const ids = app.jobIds(job), of = pid => ids.includes(String(pid || ''));
     if (app.project && app.project.crmJob && of(app.project.crmJob.pid)) { app.toJob(job); return; }
     const mine = store.listProjects().map(x => store.loadProject(x.id)).find(p => p && p.crmJob && of(p.crmJob.pid));
     if (mine) { app.open(mine); app.toJob(job); return; }
-    const cloud = (await app.ebPlans()).filter(r => r && of(r.pid)).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0];
+    const cloud = (await app.ebPlans()).filter(r => r && of(r.pid)).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))[0]; if (await moved()) return;
     if (cloud) { app.openCloudPlan(cloud); app.toJob(job); return; }
-    const jobs = await app.ebJobs(); const j = jobs.find(x => x.id === job) || { id: job, name: q.get('name') || job, kind: q.get('kind') || 'job' };
+    const jobs = await app.ebJobs(); if (await moved()) return; const j = jobs.find(x => x.id === job) || { id: job, name: q.get('name') || job, kind: q.get('kind') || 'job' };
     const P = newProject(j.name || 'Plan', 'custom'); P.crmJob = { pid: String(j.id), name: j.name || '', kind: j.kind || 'job' }; P.client = j.client || ''; P.address = j.address || '';
     app.open(P, true);
     app.toast(`New plan for ${j.name || job}. Its estimate goes into the Estimate Builder on that job.`, 6000);
