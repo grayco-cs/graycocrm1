@@ -12,6 +12,7 @@ const H = await import(pathToFileURL(path.join(HERE, 'lib/wN/harness_N.mjs')).hr
 let pass = 0, fail = 0; const ok = (m, c, i) => { c ? pass++ : fail++; console.log((c ? '  ✓ ' : '  ✗ FAIL ') + m + (c || i === undefined ? '' : '  ' + JSON.stringify(i).slice(0, 700))); };
 const FX = fs.mkdtempSync('/dev/shm/xactin-fx-'); execFileSync('python3', [path.join(HERE, 'fixtures/xactin/make.py'), FX], { stdio: 'ignore' }); const truth = JSON.parse(fs.readFileSync(FX + '/truth.json', 'utf8'));
 resetCloud(); const now = new Date().toISOString();
+H.ACCOUNTS['admin.demo@grayco-cs.com'] = { id: 'u1', name: 'Demo Admin', role: 'admin' }; H.ACCOUNTS['holder.demo@grayco-cs.com'] = { id: 'u2', name: 'Demo Holder', role: 'staff' };
 cset('users', [{ id: 'u1', name: 'Demo Admin', email: 'admin.demo@grayco-cs.com', role: 'Admin', active: true }, { id: 'u2', name: 'Demo Holder', email: 'holder.demo@grayco-cs.com', role: 'Insurance', active: true }]);
 cset('projects', [{ id: 'P9', name: 'Other Demo', client: 'Other Demo', status: 'active', type: 'Insurance Claim', isInsurance: true, pm: 'Demo Holder', address: '900 Else Rd, Memphis, TN 38104', updatedAt: now }]);
 cset('gc_claims', [{ id: 'CL9', projectId: 'P9', title: 'Other Demo', phase: 'Inspection', scope: 'reconstruction', jobType: 'storm', claimNumber: 'ELSE-1', createdAt: now, updatedAt: now }]);

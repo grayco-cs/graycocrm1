@@ -6,7 +6,11 @@
               Never a superintendent, a field worker, an assistant PM, an estimator, sales or marketing, also when the job names them.
      to whom  only an address that is on this claim: adjuster, desk adjuster, adjusting firm, the claim or program address, the people picked for the claim,
               the standard claims address from Integrations, the customer of the job, or somebody whose e-mail is filed on this claim and was confirmed.
-     how many 30 e-mails an hour for one person.
+     how many 30 e-mails an hour for one person; 12 files in one e-mail.
+     files    only files of this claim or its job.
+     an OK    an estimate of ours, an invoice and the completion package go out only after an admin's OK of exactly that file. A file's address in the
+              storage is its own fingerprint (sha-256 of its bytes), so a changed file needs a new OK. The OK is kept where the page cannot write (approve()).
+              A supplement request is the project manager's own OK (owner 12/13).
      log      every e-mail is one line on the claim: who sent it, when, to whom, what; the first e-mail to a new address says so.
    A database that does not answer means: nothing goes out, it is tried again.
    ========================================================================== */
@@ -39,6 +43,26 @@ function addresses(c, job, settings, inbox){
   arr(inbox).forEach(x => { if (x && x.match && s(x.match.claimId) === s(c.id) && /^(matched|applying|applied)$/.test(x.status) && !(x.sender && x.sender.label)) add(x.from && x.from.email); });
   return out;
 }
+/* what goes with this item: [{ ref, name }] */
+function filesOf(item){ const ev = (item && item.event) || {}, one = f => f && s(f.ref) ? [{ ref: s(f.ref), name: s(f.name) || 'a file' }] : []; return ev.kind === 'reply' ? [].concat.apply([], arr((ev.reply || {}).files).map(one)) : one(ev.doc && ev.doc.ref ? ev.doc : ev.estimate); }
+const GUARDED = /^(estimate|invoice|package|final)$/, FP = /^sb:crm-files\/([0-9a-f]{64})\./;
+/* the files of the claim → { ref → needs an admin's OK } */
+function claimFiles(c){
+  const m = new Map(), add = (ref, g) => { if (s(ref)) m.set(s(ref), m.get(s(ref)) || !!g); }, theirs = {}; arr(c.estimates).forEach(e => { if (e && !e.deleted) { if (e.side === 'carrier') theirs[s(e.fileRef)] = 1; add(e.fileRef, e.side !== 'carrier'); } });
+  arr(c.docs).forEach(d => { if (d && !d.deleted) add(d.ref, GUARDED.test(s(d.kind)) && !d.inbound && !theirs[s(d.ref)]); }); arr(c.supplements).forEach(x => { if (x && !x.deleted) add(x.ref, false); }); arr(c.photos).forEach(x => add(x && x.ref, false)); return m;
+}
+/* the marks one item needs OK'd: its guarded files, or the item itself when it carries numbers and no file */
+function marks(item, c){ const m = claimFiles(c), F = filesOf(item), k = s(item.event && item.event.kind); const g = F.filter(f => m.get(f.ref) || GUARDED.test(k)).map(f => { const x = FP.exec(f.ref); return x ? x[1] : f.ref; }); return g.length || F.length || !GUARDED.test(k) ? g : ['item:' + s(item.id)]; }
+const okKey = id => 'claimok:' + s(id);
+async function jobFile(pid, ref){ return !!pid && (await kvList('projectDocs')).some(d => d && d.deleted !== true && s(d.pid || d.projectId) === s(pid) && [d.ref, d.fileRef, d.file].map(s).indexOf(ref) >= 0); }
+/* an admin's OK for the items of one approval: { claimId, items } */
+async function approve(who, o){
+  try { const P = await MG.D.people(), row = arr(P.staff).find(r => r && low(r.email) === low(who && who.email)); if (!row || row.active === false || !require('./staff-role.js').isAdmin(Object.assign({}, row, { ok: true }))) return { ok: false, status: 403, error: 'Only an admin can approve this.' };
+    const c = arr(await kv('gc_claims')).find(x => x && s(x.id) === s(o && o.claimId) && x.deleted !== true); if (!c) return { ok: false, error: 'This claim is not saved yet. Try again in a minute.' };
+    const l = [].concat.apply([], arr(o.items).slice(0, 40).map(i => i ? marks(i, c) : [])); if (!l.length) return { ok: true, n: 0 };
+    const T = await MG.D.table(), r = await CM.change(T, okKey(c.id), v => { const m = v && typeof v === 'object' ? v : {}; l.forEach(k => { m[k] = { by: low(who.email), at: new Date().toISOString() }; }); return m; }); return r.ok ? { ok: true, n: l.length } : { ok: false, error: 'The OK could not be saved. Try again.' };
+  } catch (e) { return { ok: false, error: 'The CRM database did not answer. Try again in a minute.' }; }
+}
 const no = (error, x) => Object.assign({ ok: false, error }, x);
 
 /* before an item goes out → { ok, who, claim, to } or the answer for the page. Nobody learns anything about a claim he may not work on. */
@@ -50,6 +74,9 @@ async function check(who, item, to){
     if (!c) return no('This claim is not saved yet. It is tried again by itself.');
     settings = await kv('gc_integration_settings'); inbox = await kv('gc_claim_inbox');
     const l = split(to); if (l.length) { const okA = addresses(c, job, settings, inbox), bad = l.filter(x => !okA.has(x)); if (bad.length) return no('Not sent: ' + bad.join(', ') + ' is not on this claim. Save the address on the claim first.'); }
+    const F = filesOf(item), own = claimFiles(c); if (F.length > 12) return no('12 files are the most for one e-mail. Send the others in a second one.', { permanent: true });
+    for (const f of F) if (!own.has(f.ref) && !(await jobFile(c.projectId, f.ref))) return no('Not sent: "' + f.name + '" is not a file of this claim or its job.');
+    const need = marks(item, c); if (need.length) { const have = (await MG.D.read(okKey(c.id))).v || {}; if (need.some(k => !have[k])) return no('It waits for an admin’s OK of exactly this file.', { needsOk: true }); }
     const u = arr(P.users).find(x => x && low(x.email) === low(who.email)), n = await MG.D.hit('csend:' + low(who.email), 3600);
     if (n > HOUR_MAX) return no('30 e-mails in one hour is the limit for one person. It goes out a little later.', { wait: 20 * 60e3 });
     return { ok: true, claimId: s(c.id), facts: { claimNumber: s(c.claimNumber), insured: s(c.insured || (job && job.client)), projectName: s(job && job.name), address: s(c.address || (job && (job.address || job.jobAddress))) }, role, name: s(u && u.name) || s(who.name) || low(who.email), first: l.filter(x => !arr(c.notes).some(y => y && arr(y.sentTo).indexOf(x) >= 0)) };
@@ -57,8 +84,8 @@ async function check(who, item, to){
 }
 /* one line on the claim (the claim's own time of change stays: the page's newer edits win as before) */
 async function log(ok, item, what, to, via, held){
-  const l = split(to), id = 'N-SENT-' + s(item.id), text = (l.length ? held ? 'E-mail waiting, it goes out in the morning or after an OK, to ' : 'E-mail sent to ' + l.join(', ') : 'Sent to ' + s(via)) + ': ' + (s(what) || 'Update') + (ok.first.length && l.length ? '. First e-mail to this address on the claim.' : '');
+  const l = split(to), id = 'N-SENT-' + s(item.id), text = (l.length ? held ? 'E-mail waiting, it goes out in the morning or after an OK, to ' : 'E-mail sent to ' + l.join(', ') : 'Sent to ' + s(via)) + ': ' + (s(what) || 'Update') + (filesOf(item).length ? ' (' + filesOf(item).map(f => f.name).join(', ') + ')' : '') + (ok.first.length && l.length ? '. First e-mail to this address on the claim.' : '');
   try { return await CM.change('gc_kv', 'gc_claims', v => { const c = arr(v).find(x => x && s(x.id) === ok.claimId); if (!c || arr(c.notes).some(n => n && n.id === id)) return undefined;
     c.notes = arr(c.notes).concat([{ id, at: new Date().toISOString(), by: ok.name, text, internal: true, sentTo: l, filedBy: 'server' }]); return v; }); } catch (e) { return { ok: false }; }
 }
-module.exports = { check, log, mayRole, addresses, HOUR_MAX };
+module.exports = { check, log, approve, marks, mayRole, addresses, HOUR_MAX };

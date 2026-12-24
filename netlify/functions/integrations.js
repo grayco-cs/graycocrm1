@@ -164,7 +164,7 @@ async function sendEmail(item){
     '<p style="margin:12px 0 0;color:#5B5F75;font-size:12px">' + escH([c.insured, c.address, c.dateOfLoss ? 'Loss ' + c.dateOfLoss : ''].filter(Boolean).join(' · ')) + '<br>GrayCo Construction Services · 901-585-0944</p></div>';
   const payload = { from: env('CLAIMS_FROM') || 'GrayCo Construction Services Claims <claims@grayco-cs.com>', reply_to: env('CLAIMS_REPLY_TO') || 'claims@grayco-cs.com', to: to, subject: d.subject, html: html, text: d.ref + '\n' + d.what + (d.by ? ' by ' + d.by : '') + '\n\n' + d.text, headers: { 'X-GrayCo-Item': s(item.id), 'X-GrayCo-CRM': 'claims' } };
   const att = ev.doc || ev.estimate;
-  if (att && att.ref) { const b = await fileBytes(att.ref); if (b) payload.attachments = [{ filename: s(att.name) || 'document', content: b.toString('base64') }]; }
+  if (att && att.ref) { const b = await fileBytes(att.ref); if (!b) return { ok: false, error: '"' + (s(att.name) || 'The file') + '" could not be attached, so nothing was sent. It is tried again.' }; payload.attachments = [{ filename: s(att.name) || 'document', content: b.toString('base64') }]; }
   const r = await fetch(RESEND_URL, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'Idempotency-Key': s(item.id).slice(0, 256) }, body: JSON.stringify(payload) });
   let j = {}; try { j = await r.json(); } catch (e) {}
   if (!r.ok) return { ok: false, permanent: r.status === 422 || r.status === 400, error: 'E-mail: ' + (s(j.message) || ('HTTP ' + r.status)) };
@@ -176,7 +176,7 @@ async function sendReply(item, to, key){
   let subject = s(R.subject).replace(/[\r\n]+/g, ' ').replace(/^((re|fw|fwd)\s*:\s*)+/i, '') || 'Your message'; if (no && alnum(subject).indexOf(alnum(no)) < 0) subject = 'Claim #' + no + ' — ' + subject; subject = ('Re: ' + subject).slice(0, 200);
   const h = { 'X-GrayCo-Item': s(item.id), 'X-GrayCo-CRM': 'claims' }, mid = s(R.mid).replace(/[\r\n<>\s]+/g, ''); if (/^[^@]+@[^@]+$/.test(mid)) { h['In-Reply-To'] = '<' + mid + '>'; h.References = '<' + mid + '>'; }
   const attachments = []; let size = 0;
-  for (const f of (Array.isArray(R.files) ? R.files : []).slice(0, 12)) { const b = await fileBytes(f && f.ref); if (!b) return { ok: false, error: '"' + s(f && f.name) + '" could not be attached. Take it out or try again.' }; size += b.length; if (size > 20 * 1024 * 1024) return { ok: false, permanent: true, error: 'The files are over 20 MB together. Send them in two e-mails.' }; attachments.push({ filename: s(f.name) || 'document', content: b.toString('base64') }); }
+  for (const f of (Array.isArray(R.files) ? R.files : [])) { const b = await fileBytes(f && f.ref); if (!b) return { ok: false, error: '"' + s(f && f.name) + '" could not be attached. Take it out or try again.' }; size += b.length; if (size > 20 * 1024 * 1024) return { ok: false, permanent: true, error: 'The files are over 20 MB together. Send them in two e-mails.' }; attachments.push({ filename: s(f.name) || 'document', content: b.toString('base64') }); }
   const payload = { from: env('CLAIMS_FROM') || 'GrayCo Construction Services Claims <claims@grayco-cs.com>', reply_to: env('CLAIMS_REPLY_TO') || 'claims@grayco-cs.com', to: to, subject: subject, text: s(ev.text), html: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#1f1d1a;white-space:pre-wrap">' + escH(ev.text) + '</div>', headers: h }; if (attachments.length) payload.attachments = attachments;
   const r = await fetch(RESEND_URL, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'Idempotency-Key': s(item.id).slice(0, 256) }, body: JSON.stringify(payload) }); let j = {}; try { j = await r.json(); } catch (e) {}
   return r.ok ? { ok: true, remoteId: s(j.id) } : { ok: false, permanent: r.status === 422 || r.status === 400, error: 'E-mail: ' + (s(j.message) || ('HTTP ' + r.status)) };
@@ -256,6 +256,7 @@ exports.handler = async function(event){
   let body; try { body = JSON.parse(event.body || '{}'); } catch (e) { return { statusCode: 400, headers, body: JSON.stringify({ error: 'Invalid JSON' }) }; }
   if (body.action === 'status') return { statusCode: 200, headers, body: JSON.stringify({ ok: true, programs: status() }) };
   if (body.action === 'send') { const r = await send(body.item, who); return { statusCode: r.status || 200, headers, body: JSON.stringify(r) }; }
+  if (body.action === 'approve') { const r = await require('./_lib/claimsend.js').approve(who, body); return { statusCode: r.status || 200, headers, body: JSON.stringify(r) }; }   /* patch CLAIMBOX: an admin's OK of exactly these files */
   return { statusCode: 400, headers, body: JSON.stringify({ error: 'Unknown action' }) };
 };
 exports._core = { status: status, send: send, describe: describe, adapters: ADAPTERS };
