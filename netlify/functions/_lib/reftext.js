@@ -49,6 +49,15 @@ async function state(memberName){
   return { on: on, from: p ? FROM : '', tpl: on ? t : '', ok: on ? OK_WORDS : '' };
 }
 
+/* every phone on a job, a sub or a vendor: adjusterPhone, gcPhone, apPhone, cell …, and the people in its contact lists (personwall reads only the main ones) */
+function phonesOf(r, deep){
+  return Object.keys(r).reduce(function(a, k){
+    const v = r[k];
+    if (/(phone|cell|mobile|tel)\d?$/i.test(k)) return a.concat((Array.isArray(v) ? v : [v]).filter(function(x){ return typeof x === 'string' || typeof x === 'number'; }).map(phone10));
+    if (deep !== false && v && typeof v === 'object') (Array.isArray(v) ? v : [v]).forEach(function(x){ if (x && typeof x === 'object' && !Array.isArray(x)) a = a.concat(phonesOf(x, false)); });
+    return a;
+  }, []);
+}
 /* why this number gets no text → '' = nobody we know. Throws when a list cannot be read (= no text). own: the friend's own new lead */
 async function known(ph, email, own){
   const C = core(), P = PW(), d = await C.kvRead(['projects', 'customers', 'subs', 'vendors', 'leads', 'users']);
@@ -62,6 +71,7 @@ async function known(ph, email, own){
   if (arr(d.users).some(function(u){ return has(u) || phone10(require('./staffphone.js').of(u)) === ph; })) return 'staff';
   if (arr(d.subs).concat(arr(d.vendors)).some(has)) return 'a sub';
   if (arr(d.customers).some(has) || arr(d.projects).some(has)) return 'a customer';
+  if (arr(d.projects).concat(arr(d.subs), arr(d.vendors)).some(function(x){ return phonesOf(x).indexOf(ph) >= 0; })) return 'on one of our jobs or subs';
   const lead = s(own), isOwn = function(l){ return !!lead && [l.id, l.inboxId, l.key, s(l.id).replace(/^LEADIN-/, 'LI-')].map(s).indexOf(lead) >= 0; };
   const inbox = await BI().kvGet('gc_lead_inbox');
   if (arr(d.leads).concat(arr(inbox)).some(function(l){ return !isOwn(l) && has(l); })) return 'a lead';
@@ -119,7 +129,7 @@ async function send(o){
 /* a text that waited: still true? (custstale.js, right before it goes) → '' or why it is dropped; throws = kept, not sent */
 async function stale(refId){
   const x = arr(await BI().kvGet(KEY)).find(function(y){ return y.refId === s(refId); }); if (!x) return 'its record is gone';
-  const w = await known(x.ph, '', x.leadId); if (w) await mark(x.ph, function(y){ y.status = 'not sent'; y.why = w; });
+  const w = (await switchedOff()) ? 'the owner switched the friend text off' : await known(x.ph, '', x.leadId); if (w) await mark(x.ph, function(y){ y.status = 'not sent'; y.why = w; });
   return w ? 'not sent: ' + w : '';
 }
 module.exports = { KEY, PER_MEMBER, PER_DAY, OK_WORDS, FROM, firstOf, memberOf, template, fill, state, known, check, send, stale, phone10 };

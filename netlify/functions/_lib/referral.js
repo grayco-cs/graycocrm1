@@ -553,8 +553,9 @@ const DEAD_INV = /void|cancel|delet|archiv|reject|written.?off/, DEAD_ROW = /voi
 function realPaid(data, p){
   return cents(invoicesOf(data, p).filter(function(r){ return customerInv(r) && !r.deleted && !r._deleted && !r.archived && !DEAD_INV.test(low(r.status)); }).reduce(function(t, r){
     const rows = arr(r.payments).filter(function(x){ return !/gift|credit/i.test(s(x.method)) || /credit card/i.test(s(x.method)); });
-    if (arr(r.payments).length) return t + rows.reduce(function(a, x){ const v = num(x.amount != null && x.amount !== '' ? x.amount : x.amt); if (x.refund === true || /refund|chargeback/.test(low([x.type, x.kind].join(' ')))) return a - Math.abs(v); return x.deleted === true || x.voided === true || DEAD_ROW.test(low(x.status)) ? a : a + v; }, 0);
-    return t + (num(r.amountPaid || r.paidAmount) || (/^paid/.test(low(r.status)) && Date.parse(s(r.paidDate)) && !(/gift|credit/i.test(s(r.payMethod)) && !/card/i.test(s(r.payMethod))) ? num(r.amt != null && r.amt !== '' ? r.amt : r.amount) : 0));   /* marked paid with its day: the office wrote the payment down */
+    if (arr(r.payments).length) return t + rows.reduce(function(a, x){ const v = num(x.amount != null && x.amount !== '' ? x.amount : x.amt); if (x.refund === true || /refund|chargeback/.test(low([x.type, x.kind].join(' ')))) return a - Math.abs(v); return x.deleted === true || x.voided === true || DEAD_ROW.test(low(x.status)) || /pending|processing/.test(low(x.status)) ? a : a + v; }, 0);
+    if (/gift|credit/i.test(s(r.payMethod)) && !/credit\s*card/i.test(s(r.payMethod))) return t;
+    return t + (num(r.amountPaid || r.paidAmount) || (/^paid/.test(low(r.status)) && Date.parse(s(r.paidDate)) ? num(r.amt != null && r.amt !== '' ? r.amt : r.amount) : 0));   /* marked paid with its day: the office wrote the payment down */
   }, 0));
 }
 function unsure(o){
@@ -578,6 +579,8 @@ function unsure(o){
   /* the friend was not a customer before the referral (a record without a date counts as before) */
   const ref = Date.parse(r.createdAt); if (!isFinite(ref)) return 'the referral has no date';
   const before = function(x){ const t = NC.madeAt(x); if (!t) return true; const d = new Date(t); return d.getUTCHours() === 6 && !(t % 3600000) ? t + 86400000 <= ref : t < ref; };   /* a day without an hour: the same day is not "before" */
+  /* the friend was not our lead already (the referral's own lead is made just before it; a lead without a date that is not this one counts as before) */
+  if (arr(o.inbox).concat(arr(o.data.leads)).some(function(l){ const t = NC.madeAt(l); return (hit(them, PW.contactsOf(l)) || ids.indexOf(s(l.id)) >= 0) && (t ? before(l) && t < ref - 600000 : ids.indexOf(s(l.id)) < 0); })) return 'they were already a lead before the referral';
   if (!byLead && before(p)) return 'the job was made before the referral, or has no date';
   if (jobs.some(function(x){ return s(x.id) !== s(p.id) && hit(them, PW.contactsOf(x)) && before(x); }) || arr(o.data.customers).some(function(c){ return ((s(p.customerId) && s(c.id) === s(p.customerId)) || hit(them, PW.contactsOf(c))) && before(c); })) return 'they were a customer before the referral, or their record has no date';
   return '';
