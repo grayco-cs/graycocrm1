@@ -54466,12 +54466,15 @@ function contractSigned(p){
     return { signed: true, via: 'contract', txt: 'signed contract' };
   try { var J = W._gcJobDocs, st = J && J.paperState ? J.paperState(p, 'gcb_contract') : null; if (st && st.done && !st.sent && !st.na && st.via !== 'estimate') return { signed: true, via: 'paper', txt: 'signed contract' }; /* patch R157FIX */ } catch (e) {}
   for (var hi = 0; hi < signedHooks.length; hi++) { try { var hr = signedHooks[hi](p, 'contract'); if (hr && hr.signed) return { signed: true, via: hr.via || 'contract', txt: hr.txt || 'signed contract' }; } catch (e) {} }   /* a shared signed-state function (another patch) plugs in here */
-  var E = estsOf(p.id).filter(estSigned);
+  var UN = Math.max(Date.parse(s(p.contractSignUndoneAt)) || 0, Date.parse(s(p.contractSignUndone && p.contractSignUndone.at)) || 0);   /* patch SIGNUNDO: the signing was undone: only a later one counts */
+  var after = function(l){ return !UN || l.some(function(v){ return (Date.parse(s(v)) || 0) > UN; }); };
+  var E = estsOf(p.id).filter(estSigned).filter(function(e){ return after([e.signedAt, e.esignedAt, e.contractSignedAt, e.acceptedAt]); });
   if (E.length) return { signed: true, via: isProposal(E[0]) ? 'proposal' : 'estimate', txt: isProposal(E[0]) ? 'signed proposal' : 'signed estimate' };
   var docs = arr(W._crm && W._crm.projectDocs).filter(function(d){ return d && s(d.pid || d.projectId) === s(p.id) && !d.deleted; });
   for (var i = 0; i < docs.length; i++) {
     var d = docs[i], t = [d.cat, d.category, d.name, d.title, d.filename].map(s).join(' ');
     if (/unsigned|draft|template/i.test(t)) continue;
+    if (!after(s(d.signedAt) ? [d.signedAt] : [d.uploadedAt, d.createdAt, d.at, d.uploaded])) continue;   /* patch SIGNUNDO */
     if (/signed/i.test(t) && /proposal/i.test(t)) return { signed: true, via: 'proposal', txt: 'signed proposal' };
     if (/signed/i.test(t) && /estimate/i.test(t)) return { signed: true, via: 'estimate', txt: 'signed estimate' };
     if (/contract|agreement/i.test(t) && (d.signed === true || s(d.signedAt) || /signed/i.test(t))) return { signed: true, via: 'contract', txt: 'signed contract' };
