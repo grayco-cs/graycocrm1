@@ -9479,7 +9479,7 @@ window._gcTeamAccess = async function(plain){
   m.card.appendChild(form);
   if (!plain && window._gcNewPerson) {   /* patch NEWPERSON: the one form (Employees list + sign-in); this short one is a tap away */
     var np = el('div', 'margin:0 0 12px'); form.style.display = 'none'; m.card.insertBefore(np, list);
-    np.innerHTML = '<button type="button" id="gcTaNew" style="width:100%;min-height:48px;border:none;border-radius:8px;background:#166534;color:#fff;font:700 16px Inter,sans-serif;cursor:pointer">➕ Add a person</button>';
+    np.innerHTML = '<button type="button" id="gcTaNew" style="width:100%;min-height:48px;border:none;border-radius:8px;background:#166534;color:#fff;font:700 16px Inter,sans-serif;cursor:pointer">+ Add a person</button>';
     var short = function(){ m.ov.remove(); window._gcTeamAccess(true); }; short.lbl = 'Sign-in only';
     np.querySelector('#gcTaNew').onclick = function(){ var b = this; b.disabled = true; b.textContent = 'One moment…'; window._gcNewPerson(short, function(){ m.ov.remove(); }); };
   }
@@ -225281,8 +225281,13 @@ function niceDay(iso){ var d = new Date(s(iso).slice(0, 10) + 'T12:00:00'); retu
 var lastSig = '', progSeen = {};
 function layout(){ var k = rk(); return LAYOUT[k] || LAYOUT.pm; }
 function model(){ var L = layout(), has = function(x){ return L.sections.indexOf(x) >= 0; }; return { L: L, J: myJobs(), ap: apprItems(), est: has('estimates') ? estToBuild() : [], n: apprCount(), bids: has('bids') ? bidRows() : [], claims: has('claims') ? claimRows() : null, dry: has('dry') ? dryRows() : null, score: has('scorecard') ? scoreNums() : null, todo: has('todos') ? todoCounts() : null }; }
+/* patch NEWPERSON2: an Assistant PM works the PM's screens but never reads as a PM; no word until the people list or the sign-in's position is here */
+function pmWord(){
+  try { if (W._gcIAmApm && W._gcIAmApm()) return 'Assistant PM'; if (!(W._gcRP && W._gcRP.profile && W._gcRP.profile()) && !arr(W._crm && W._crm.users).length) return ''; } catch (e) {}
+  return ROLE_NAMES.pm;
+}
 function sigOf(m){
-  return JSON.stringify([rk(), myName(), JSON.stringify(fset().roles || {}), PLAN_DOCS.list.length, m.J.today, m.J.company, TOOLS.map(function(t){ return t.id; }), m.J.list.map(function(p){ var d = dayState(p.id); return [p.id, p.name, p.address, p.client, pctOf(p), signed(p), d.started, d.ended, d.lines, phoneOf(p), (schedToday(p)[0] || {}).title, plansOf(p).length]; }), m.ap.slice(0, 5).map(function(x){ return [x.id, x.title, x.sub, x.tier]; }), m.n, m.est.map(function(l){ return l.id; }), m.bids.map(function(b){ return [b.id, b.due, b.name]; }), m.claims, m.dry, m.score, m.todo, commissionLine()]);
+  return JSON.stringify([rk(), pmWord(), myName(), JSON.stringify(fset().roles || {}), PLAN_DOCS.list.length, m.J.today, m.J.company, TOOLS.map(function(t){ return t.id; }), m.J.list.map(function(p){ var d = dayState(p.id); return [p.id, p.name, p.address, p.client, pctOf(p), signed(p), d.started, d.ended, d.lines, phoneOf(p), (schedToday(p)[0] || {}).title, plansOf(p).length]; }), m.ap.slice(0, 5).map(function(x){ return [x.id, x.title, x.sub, x.tier]; }), m.n, m.est.map(function(l){ return l.id; }), m.bids.map(function(b){ return [b.id, b.due, b.name]; }), m.claims, m.dry, m.score, m.todo, commissionLine()]);
 }
 function progressLines(m){
   m.J.list.forEach(function(p){
@@ -225358,7 +225363,7 @@ function render(force){
   render.__ffAt = Date.now();
   lastSig = sig;
   var k = rk(), dt = new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  var h = '<div class="fh-top"><div class="fh-brand"><img class="fh-logo" src="' + esc(fieldLogo(k)) + '" alt="GrayCo"><div style="min-width:0"><div class="fh-h">GrayCo</div><div class="fh-s">' + esc(myName()) + ' · ' + esc(((k === 'pm' && W._gcIAmApm && W._gcIAmApm()) ? 'Assistant PM' : ROLE_NAMES[k]) || '') + ' · ' + esc(dt) /* FIELDAPMLABEL */ + '</div></div></div>' + /* NOSAVEPILL: no save / sync pill in the header */ '' + (W._gcView && W._gcView.headBtn ? W._gcView.headBtn() : '') + '</div><div class="fh-wrap">' /* patch FIELDDESK */;
+  var h = '<div class="fh-top"><div class="fh-brand"><img class="fh-logo" src="' + esc(fieldLogo(k)) + '" alt="GrayCo"><div style="min-width:0"><div class="fh-h">GrayCo</div><div class="fh-s">' + [myName(), k === 'pm' ? pmWord() : ROLE_NAMES[k], dt].filter(Boolean).map(esc).join(' · ') /* FIELDAPMLABEL */ + '</div></div></div>' + /* NOSAVEPILL: no save / sync pill in the header */ '' + (W._gcView && W._gcView.headBtn ? W._gcView.headBtn() : '') + '</div><div class="fh-wrap">' /* patch FIELDDESK */;
   h += '<div class="fh-tiles">' + ((W._gcPostDoc && W._gcPostDoc.canPost()) ? ['postfiles'] : []).concat(m.L.tiles).map(function(t){ var x = TILES[t]; return x ? '<button type="button" class="fh-tile ' + x[2] + '" data-fa="tile" data-tile="' + t + '"><span class="e">' + x[0] + '</span>' + esc(x[1]) + '</button>' : ''; }).join('') + '</div>';
   m.L.sections.forEach(function(sec){
     if (sec === 'jobs') {
@@ -254319,7 +254324,7 @@ function addHtml(){
       + (R.tempPassword ? '<div style="margin-top:6px">Their sign-in: <b>' + esc(R.email) + '</b> at crm.grayco-cs.com, temporary password (shown once — give it to them in person or by phone):</div><div class="pw" data-pw>' + esc(R.tempPassword) + '</div> <button type="button" class="gpt-b g" data-a="copysign">📋 Copy the sign-in</button><div class="n">At the first sign-in they choose their own password. Next: give them a lead (Leads → 👤 Assign) or put them on a job (the job → 👥 Job team). They see only what is theirs.</div>'
         : '<div class="n">' + esc(R.note || 'Their sign-in was switched back on.') + '</div>')
       + (R.tempPassword && R.note ? '<div class="n">' + esc(R.note) + '</div>' : '')
-      + '<div class="gpt-row" style="margin-top:10px"><button type="button" class="gpt-b" data-a="again">➕ Add another person</button><button type="button" class="gpt-b g" data-a="tab" data-t="people">👥 See everyone</button></div></div>';
+      + '<div class="gpt-row" style="margin-top:10px"><button type="button" class="gpt-b" data-a="again">+ Add another person</button><button type="button" class="gpt-b g" data-a="tab" data-t="people">👥 See everyone</button></div></div>';
   }
   if (!M.canAdd) return '<div class="warn">Adding people is for the Owners' + (M.exec ? ' (an Owner can turn on 👥 Team access for you in ⚙ Admin → 👑 Owners & Executives)' : '') + '.</div>';
   var pos = S.custom ? null : posById(F.position);
@@ -254335,7 +254340,7 @@ function addHtml(){
     + (pos ? extrasHtml(pos) : '')
     + (S.err ? '<div class="bad" data-err>' + esc(S.err) + '</div>' : '')
     + (S.twin ? '<div class="warn" data-twin><b>' + esc(S.twin.name) + '</b> is already on the Employees list (' + esc([S.twin.email, S.twin.role].filter(Boolean).join(', ')) + '). Is it the same person?<div class="gpt-row" style="margin-top:8px"><button type="button" class="gpt-b" data-a="twin" data-id="' + esc(S.twin.id) + '">Yes, use that record</button><button type="button" class="gpt-b g" data-a="twin">No, somebody else</button></div></div>' : '')   /* patch NEWPERSON */
-    + '<div class="gpt-row" style="margin-top:12px"><button type="button" class="gpt-b" data-a="add"' + (S.sending || S.custom ? ' disabled' : '') + '>' + (S.sending ? 'Adding…' : '➕ Add them and make the sign-in') + '</button></div>'
+    + '<div class="gpt-row" style="margin-top:12px"><button type="button" class="gpt-b" data-a="add"' + (S.sending || S.custom ? ' disabled' : '') + '>' + (S.sending ? 'Adding…' : '+ Add them and make the sign-in') + '</button></div>'
     + '<div class="n" style="margin-top:6px">They get the normal CRM sign-in (a temporary password shown here once; they choose their own at the first sign-in). Pay amounts stay in Payroll.</div>'
     + (OLDADD ? '<div style="margin-top:8px"><button type="button" class="gpt-b g" data-a="payonly">' + esc(OLDADD.lbl || 'Pay record only, no sign-in') + '</button></div>' : '') + '</div>';   /* patch NEWPERSON */
   return '<div class="gpt-grid"><div class="gpt-col">' + form + '</div><div class="gpt-col">' + (pos ? previewHtml(pos, F.extras) : '<div class="gpt-card pv n">Make the new position first; its preview shows here.</div>') + '</div></div>';
@@ -254425,7 +254430,7 @@ function historyHtml(){
   if (!S.hist.length) return '<div class="n">No changes yet.</div>';
   return S.hist.map(function(h){ return '<div class="gpt-card"><div style="font-weight:700">' + esc(h.action) + (h.position_id ? ' · ' + esc((posById(h.position_id) || {}).title || h.position_id) : '') + (h.staff_email ? ' · ' + esc(h.staff_email) : '') + '</div><div class="n">' + esc(s(h.at).replace('T', ' ').slice(0, 16)) + ' · by ' + esc(h.actor) + '</div></div>'; }).join('');
 }
-var TABS = [['add', '➕ Add a person'], ['positions', '🧩 Positions'], ['alerts', '🔔 Alerts table'], ['routing', '🔀 Routing'], ['people', '👥 People'], ['history', '📜 History']];
+var TABS = [['add', '+ Add a person'], ['positions', '🧩 Positions'], ['alerts', '🔔 Alerts table'], ['routing', '🔀 Routing'], ['people', '👥 People'], ['history', '📜 History']];
 function paint(){
   var box = S.box; if (!box || !box.isConnected) return;
   css();
@@ -347345,8 +347350,9 @@ function welcome(force){
   var fold = function(any){ try {   /* patch WELCOMEWAIT-2 */
     if (shut || (touched && any !== true) || !t.isConnected || t.hasAttribute('data-gc-welcome-folded')) return;
     html = t.innerHTML; t.setAttribute('data-gc-welcome-folded', '1');
-    t.style.cssText = 'position:fixed;z-index:2147482900;' + (phone ? 'top:78px;right:10px' : 'right:24px;bottom:' + (s(t.style.bottom) || '24px')) + ';background:#fff;color:' + GREEN + ';border:2px solid ' + GREEN + ';border-radius:999px;padding:8px 14px;font:800 13px Inter,Arial,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer';
+    t.style.cssText = 'position:fixed;z-index:2147482900;' + (phone ? 'top:calc(3px + env(safe-area-inset-top,0px));right:62px' : 'right:24px;bottom:' + (s(t.style.bottom) || '24px')) /* patch NEWPERSON2: not over the home's own buttons */ + ';background:#fff;color:' + GREEN + ';border:2px solid ' + GREEN + ';border-radius:999px;' + (phone ? 'padding:4px 12px;font:800 12px/18px' : 'padding:8px 14px;font:800 13px') + ' Inter,Arial,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.18);cursor:pointer';
     t.innerHTML = '👋 Start here';
+    if (phone && !D.getElementById('gc-starttag-css')) { var stc = D.createElement('style'); stc.id = 'gc-starttag-css'; stc.textContent = 'html._fieldmode:not(:has(#_gcJobPick.gc-fh)) #_gcHelpWelcome[data-gc-welcome-folded],html._fieldmode:has(#_gcJobDash) #_gcHelpWelcome[data-gc-welcome-folded]{display:none!important}'; D.head.appendChild(stc); }   /* patch NEWPERSON2: on the home only */
     t.onclick = function(){ if (!html) return; t.onclick = null; t.removeAttribute('data-gc-welcome-folded'); t.style.cssText = full; t.innerHTML = html; html = null; touched = true; lift0(); wire(); };   /* patch HEALTH2: lift0 — opened again: above the tab bar */
   } catch (e) {} };
   setTimeout(fold, 30000);

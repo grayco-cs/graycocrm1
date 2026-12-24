@@ -18,7 +18,7 @@ R = [
  ('onClick:()=>{F({id:"NEW"}),$e(Re),Oe("info")},children:"+ Add Employee"',
   'onClick:()=>{const _go=()=>{F({id:"NEW"}),$e(Re),Oe("info")};window._gcNewPerson?window._gcNewPerson(_go):_go()}/* patch NEWPERSON */,children:"+ Add Employee"'),
  # the words: nothing is sent, the password shows here
- ("'➕ Add and send the sign-in'", "'➕ Add them and make the sign-in'"),
+ ("'➕ Add and send the sign-in'", "'+ Add them and make the sign-in'"),
  ("Pay amounts stay in Payroll.</div></div>';\n",
   "Pay amounts stay in Payroll.</div>'\n    + (OLDADD ? '<div style=\"margin-top:8px\"><button type=\"button\" class=\"gpt-b g\" data-a=\"payonly\">' + esc(OLDADD.lbl || 'Pay record only, no sign-in') + '</button></div>' : '') + '</div>';   /* patch NEWPERSON */\n"),
  ("temporary password (shown once — give it to them in person or by phone):</div><div class=\"pw\" data-pw>' + esc(R.tempPassword) + '</div><div class=\"n\">At the first sign-in they choose their own password.</div>'",
@@ -99,7 +99,7 @@ W._gcPersonRole = function(was, now){
   """  m.card.appendChild(form);
   if (!plain && window._gcNewPerson) {   /* patch NEWPERSON: the one form (Employees list + sign-in); this short one is a tap away */
     var np = el('div', 'margin:0 0 12px'); form.style.display = 'none'; m.card.insertBefore(np, list);
-    np.innerHTML = '<button type="button" id="gcTaNew" style="width:100%;min-height:48px;border:none;border-radius:8px;background:#166534;color:#fff;font:700 16px Inter,sans-serif;cursor:pointer">➕ Add a person</button>';
+    np.innerHTML = '<button type="button" id="gcTaNew" style="width:100%;min-height:48px;border:none;border-radius:8px;background:#166534;color:#fff;font:700 16px Inter,sans-serif;cursor:pointer">+ Add a person</button>';
     var short = function(){ m.ov.remove(); window._gcTeamAccess(true); }; short.lbl = 'Sign-in only';
     np.querySelector('#gcTaNew').onclick = function(){ var b = this; b.disabled = true; b.textContent = 'One moment…'; window._gcNewPerson(short, function(){ m.ov.remove(); }); };
   }

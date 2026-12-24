@@ -23,7 +23,7 @@ H.onFn('positions', ({ body: b, method, query }) => {
   return { ok: true };
 });
 H.onFn('exec-admin', ({ query }) => query.action === 'me' ? { ok: true, tier: { owner: true }, executives: [] } : { ok: true, ready: true, owners: [], executives: [], grants: [] });
-H.onFn('staff-admin', ({ query }) => query.action === 'list' ? { staff: Object.values(STAFF).map(p => ({ email: p.email, name: p.name, role: 'staff', active: true })) } : { email: OWN, role: 'admin' });
+H.onFn('staff-admin', ({ query, body: sb }) => sb && sb.action === 'remove' ? (CALLS.push(sb), delete STAFF[sb.email], { ok: true, email: sb.email, removed: true, signInBlocked: true }) : query.action === 'list' ? { staff: Object.values(STAFF).map(p => ({ email: p.email, name: p.name, role: 'staff', active: true })) } : { email: OWN, role: 'admin' });
 H.resetCloud();
 H.cset('users', [{ id: 'u1', name: 'Olive Owner', email: OWN, role: 'Admin', payType: 'owner', active: true }, { id: 'u4', name: 'Lee Marsh', email: 'lee.marsh@example.test', role: 'Project Manager', active: true, payType: 'salary' },
   { id: 'u7', name: 'Dana Typed', email: 'dana.typed@example.test', role: 'Project Manager', active: true, payType: 'revenue_pct', commPct: 7, baseSalary: 41000, phone: '901-555-0133' },
@@ -49,16 +49,16 @@ const emps = async P => { await P.ev(() => window._setView('admin')); await H.sl
 async function start(P){
   if (await isPhone(P)) for (let i = 0; i < 3; i++) {   /* the page still draws itself the first seconds after a sign-in on a slow computer: from Home again, like a person */
     await P.ev(() => { document.querySelectorAll('#gc-auth-modal-Dialog').forEach(e => e.remove()); }); taps = 0; const st = [];
-    for (const [r, ms] of [['Home$', 1500], ['More$', 2000], ['Team access', 2500], ['^➕ Add a person$', 3500]]) { const y = await tap(P, r, ms); st.push(r + ':' + (y ? 1 : 0)); if (!y) break; }
+    for (const [r, ms] of [['Home$', 1500], ['More$', 2000], ['Team access', 2500], ['^\\+ Add a person$', 3500]]) { const y = await tap(P, r, ms); st.push(r + ':' + (y ? 1 : 0)); if (!y) break; }
     if (st.length === 4 && / ?:1$/.test(st[3])) return true; console.log('  (try ' + (i + 1) + ': ' + st.join(' ') + ')'); await pic(P, 'try_' + i);
   }
   await emps(P); return tap(P, '^\\+ Add Employee$', 3000);
 }
 const A = await boot(OWN);
 async function form(p, P){ P = P || A; taps = 0; const again = await P.ev(() => { const b = document.querySelector('[data-gpt] [data-a="again"]'); return !!(b && b.offsetParent); });
-  const t = again ? await tap(P, '^➕ Add another person$') : await start(P); let up = await P.ev(() => { const i = document.querySelector('[data-gpt] [data-f="name"]'); return !!(i && i.offsetParent); }); if (!up) return { t, up };
+  const t = again ? await tap(P, '^\\+ Add another person$') : await start(P); let up = await P.ev(() => { const i = document.querySelector('[data-gpt] [data-f="name"]'); return !!(i && i.offsetParent); }); if (!up) return { t, up };
   const G = P.page(); for (const f of ['name', 'cell', 'email']) await G.fill('[data-gpt] [data-f="' + f + '"]', p[f] || ''); await G.selectOption('[data-gpt] select[data-f="position"]', p.pos); return { t, up }; }
-const add = () => tap(A, '^➕ Add them and make the sign-in$', 2500);
+const add = () => tap(A, '^\\+ Add them and make the sign-in$', 2500);
 const answer = () => A.ev(() => { const b = document.querySelector('[data-gpt]'); return b ? b.innerText : ''; });
 
 const NEW = [{ k: 'pm', name: 'Casey Newpm', pos: 'pm', role: 'Project Manager' }, { k: 'apm', name: 'Andy Newapm', pos: 'apm', role: 'Assistant Project Manager' }, { k: 'super', name: 'Sam Newsuper', pos: 'superintendent', role: 'Superintendent' },
@@ -94,11 +94,17 @@ await A.close();
 const LIM = { pm: { jobs: 0, leads: 0 }, apm: { jobs: 1, leads: 0, nomoney: 1 }, super: { jobs: 0, leads: 0, nomoney: 1 }, ins: { jobs: 0, leads: 0 }, office: { jobs: 1, leads: 1 } };
 for (const p of NEW) {
   if (!STAFF[p.email]) { ok('IN ' + p.k + ': can sign in', false, 'no sign-in was made'); continue; }
-  const B = await boot(p.email, true); await H.waitFor(B, () => !!(window._crm && Array.isArray(window._crm.leads) && Array.isArray(window._crm.projects) && document.querySelector('#_gcJobPick.gc-fh')), null, 90000); await H.sleep(5000); await pic(B, 'in_' + p.k); const L = LIM[p.k];
+  const B = await boot(p.email, true); await H.waitFor(B, () => !!(window._crm && Array.isArray(window._crm.leads) && Array.isArray(window._crm.projects) && document.querySelector('#_gcJobPick.gc-fh')), null, 90000); await H.waitFor(B, e => window._crm.projects.length > 0 && (window._crm.users || []).some(u => u && String(u.email).toLowerCase() === e), p.email, 60000).catch(() => 0); await H.sleep(5000); await pic(B, 'in_' + p.k); const L = LIM[p.k];
   const v = await B.ev(() => { const jobs = window._gcProjSeesAll && window._gcProjSeesAll() ? window._crm.projects : window._gcProjScope(window._crm.projects), LS = window._gcLeadScope; return { role: (window._gcRP && window._gcRP.role()) || '', pos: (window.GC && GC.position && GC.position() || {}).id, jobs: jobs.length, leads: window._crm.leads.filter(l => !LS || LS.has(l)).length, admin: !!window.__GC_AUTH__.isAdmin(), w: document.documentElement.scrollWidth, t: document.body.innerText }; });
   ok('IN ' + p.k + ': signs in on the phone (' + (v.role || v.pos) + ')', B.in && !v.admin && v.t.length > 150, { in: B.in, t: v.t.slice(0, 200) });
   ok('IN ' + p.k + ': the right limits (' + L.jobs + ' of the other PM\'s jobs, ' + L.leads + ' of his leads)', v.jobs === L.jobs && v.leads === L.leads, { jobs: v.jobs, leads: v.leads, role: v.role, pos: v.pos });
   if (!L.jobs) ok('IN ' + p.k + ': nothing of the other PM on the home screen', !/Mock Kitchen|Mock Porch|Lee Marsh|55,555/.test(v.t), v.t.match(/.{0,40}(Mock Kitchen|Mock Porch|Lee Marsh|55,555).{0,40}/));
+  if (p.k === 'apm') { const h = await H.waitFor(B, () => { const e = document.querySelector('.fh-s'); return e && /Assistant PM/.test(e.innerText) ? e.innerText : null; }, null, 15000); ok('IN apm: the home says Assistant PM, not a PM', /Assistant PM/.test(h || '') && !/Residential PM/.test(v.t), [h, (v.t.match(/.{0,30}Residential PM/) || [])[0]]);
+    const g = await B.ev(() => { const P = window._crm.projects.find(x => x.id === 'P1'), C = window._gcPayReviewCore, m = window._gcMeNow || {}; return { job: !!P, pmOfIt: !!(C && C.isJobPm({ id: m.id, name: 'Andy Newapm', email: 'andy.newapm@example.test' }, P)), appr: (window._gcApprovalSet() || {}).total, apm: window._gcIAmApm() }; });
+    await B.ev(() => window._setView('approvals')); await H.sleep(3500); const r = await B.ev(() => [...document.querySelectorAll('.apx-row')].filter(e => e.getClientRects().length).map(e => e.innerText.slice(0, 80)));
+    await B.ev(() => (window._gcJobDashboard || window._gcOpenJobProfile)('P1')); await H.sleep(4500); const c = await B.ev(() => [...document.querySelectorAll('[data-pmco="complete"],[data-pmco="force"],[data-pmco="confirm"]')].filter(e => e.getClientRects().length).map(e => e.innerText));
+    ok('IN apm: another PM\'s job: no approvals of his, no closing out', g.job && g.apm && !g.pmOfIt && !g.appr && !r.length && !c.length, { g, r, c }); await B.ev(() => window._gcField && window._gcField.open && window._gcField.open()); await H.sleep(1500); }
+  { const o = await B.ev(() => { const t = document.querySelector('#_gcHelpWelcome[data-gc-welcome-folded]'); if (!t || !t.getClientRects().length) return []; const a = t.getBoundingClientRect(); return [...document.querySelectorAll('button,a,[role=button]')].filter(b => !t.contains(b) && b.getClientRects().length).filter(b => { const r = b.getBoundingClientRect(); return r.left < a.right && r.right > a.left && r.top < a.bottom && r.bottom > a.top; }).map(b => b.innerText.trim().slice(0, 30)); }); ok('IN ' + p.k + ': the Start here tag covers no button', !o.length, o); await pic(B, 'home_' + p.k); }
   let money = ''; if (L.nomoney) for (const w of ['dashboard', 'projects', 'payroll', 'invoices']) { await B.ev(w => window._setView(w), w); await H.sleep(2500); const t = await B.ev(() => document.body.innerText); if (/55,555|77,000|52000|52,000/.test(t)) money += w + ' '; }
   if (L.nomoney) ok('IN ' + p.k + ': no contract or pay amounts on any screen', !money, money);
   ok('IN ' + p.k + ': the first screen fits the phone, no page error, no pop-up', v.w <= 392 && !B.errs.filter(e => !NOISE.test(e)).length && !B.dialogs.length, [v.w, B.errs, B.dialogs]); await B.close();
@@ -113,15 +119,14 @@ if (!ONLY || ONLY.test('edit')) {
   await D.ev(() => { const s = [...document.querySelectorAll('main select')].find(s => s.offsetParent && [...s.options].some(o => o.text === 'Superintendent')); let c = s; for (let i = 0; i < 14 && c; i++) { c = c.parentElement; const b = c && [...c.querySelectorAll('button')].find(b => /^(Save Changes|Save|Save Employee)$/i.test(b.innerText.trim())); if (b) { b.click(); return true; } } return false; }); await H.sleep(2500); await wait(() => STAFF[who].position === 'superintendent', 8000); await pic(D, 'edit_role');
   await H.waitFor(D, () => window._crm.users.some(u => u.name === 'Dana Typed' && u.role === 'Superintendent'), null, 20000); await wait(() => STAFF[who].position === 'superintendent' && recs(u => u.name === 'Dana Typed' && u.role === 'Superintendent').length === 1);
   const l = await people(D, 'Dana Typed'); ok('EDIT PM → Superintendent: the list and what they can open both change; pay kept', ed && set && l.length === 1 && l[0].role === 'Superintendent' && recs(u => u.name === 'Dana Typed')[0].role === 'Superintendent' && STAFF[who].position === 'superintendent' && l[0].pay === 'revenue_pct', { ed, set, l, st: STAFF[who] });
-  await D.ev(() => window._gcOpenOffboarding()); await H.sleep(1200); await D.ev(() => { document.getElementById('_ob_who').value = 'Dana Typed'; }); await tap(D, '^Mark as no longer employed$', 1200); await tap(D, '^Mark$', 2500); await H.waitFor(D, () => /sign-in still works/i.test((document.getElementById('_ob_msg') || {}).innerText || ''), null, 30000).catch(() => 0);
+  await D.ev(() => window._gcOpenOffboarding()); await H.sleep(1200); await D.ev(() => { document.getElementById('_ob_who').value = 'Dana Typed'; }); await tap(D, '^Mark as no longer employed$', 1200); await tap(D, '^Mark$', 2500); await H.waitFor(D, () => /sign-in has ended|not ended yet/i.test((document.getElementById('_ob_msg') || {}).innerText || ''), null, 30000).catch(() => 0);
   const m = await D.ev(() => (document.getElementById('_ob_msg') || {}).innerText || ''); await pic(D, 'leaves');
-  ok('LEAVES: marked, and it says the sign-in still works with a way to end it', /marked as departed/.test(m) && /sign-in still works/i.test(m) && !!(await D.ev(() => document.getElementById('_ob_signin'))), m);
+  ok('LEAVES: marked, and the same press ended the sign-in: said after the server confirmed it', /marked as departed/.test(m) && /sign-in has ended/i.test(m) && !STAFF[who] && CALLS.filter(c => c.action === 'remove' && c.email === who).length === 1, m);
   ok('LEAVES: not in any picker any more, the record is kept', !!(await H.waitFor(D, () => window._crm.users.some(u => u.name === 'Dana Typed') && !window._gcActivePeople().some(u => u.name === 'Dana Typed'), null, 10000)) && await D.ev(() => window._crm.users.some(u => u.name === 'Dana Typed') && !window._gcActivePeople().some(u => u.name === 'Dana Typed')));
-  await tap(D, 'Open the sign-in list', 1500); ok('LEAVES: the button opens the sign-in list with them on it', await H.waitFor(D, () => /dana\.typed@example\.test/.test(document.body.innerText) && /Team access/.test(document.body.innerText), null, 8000));
   ok('EDIT / LEAVES no page error', !D.errs.filter(e => !NOISE.test(e)).length, D.errs);
   /* and comes back */
-  delete STAFF[who]; await D.page().reload({ waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {}); await H.waitFor(D, () => !!(window._setView && window._gcPosTeam && window._crm && window._crm.users.length), null, 90000); await H.sleep(5000);
-  const bk = await form({ name: 'Dana Typed', cell: '', email: who, pos: 'pm' }, D); await tap(D, '^➕ Add them and make the sign-in$', 4000);
+  await D.page().reload({ waitUntil: 'domcontentloaded', timeout: 90000 }).catch(() => {}); await H.waitFor(D, () => !!(window._setView && window._gcPosTeam && window._crm && window._crm.users.length), null, 90000); await H.sleep(5000);
+  const bk = await form({ name: 'Dana Typed', cell: '', email: who, pos: 'pm' }, D); await tap(D, '^\\+ Add them and make the sign-in$', 4000);
   ok('BACK: hired again: one record, a current person again, pay kept', await D.ev(() => { const l = window._crm.users.filter(u => u.name === 'Dana Typed'); return l.length === 1 && l[0].payType === 'revenue_pct' && window._gcActivePeople().some(u => u.name === 'Dana Typed'); }), await people(D, 'Dana Typed'));
 }
 console.log('NEWPERSON: ' + (n - bad) + '/' + n); process.exit(bad ? 1 : 0);

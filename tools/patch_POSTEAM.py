@@ -135,7 +135,7 @@ function addHtml(){
       + (R.tempPassword ? '<div style="margin-top:6px">Their sign-in: <b>' + esc(R.email) + '</b> at crm.grayco-cs.com, temporary password (shown once — give it to them in person or by phone):</div><div class="pw" data-pw>' + esc(R.tempPassword) + '</div> <button type="button" class="gpt-b g" data-a="copysign">📋 Copy the sign-in</button><div class="n">At the first sign-in they choose their own password. Next: give them a lead (Leads → 👤 Assign) or put them on a job (the job → 👥 Job team). They see only what is theirs.</div>'
         : '<div class="n">' + esc(R.note || 'Their sign-in was switched back on.') + '</div>')
       + (R.tempPassword && R.note ? '<div class="n">' + esc(R.note) + '</div>' : '')
-      + '<div class="gpt-row" style="margin-top:10px"><button type="button" class="gpt-b" data-a="again">➕ Add another person</button><button type="button" class="gpt-b g" data-a="tab" data-t="people">👥 See everyone</button></div></div>';
+      + '<div class="gpt-row" style="margin-top:10px"><button type="button" class="gpt-b" data-a="again">+ Add another person</button><button type="button" class="gpt-b g" data-a="tab" data-t="people">👥 See everyone</button></div></div>';
   }
   if (!M.canAdd) return '<div class="warn">Adding people is for the Owners' + (M.exec ? ' (an Owner can turn on 👥 Team access for you in ⚙ Admin → 👑 Owners & Executives)' : '') + '.</div>';
   var pos = S.custom ? null : posById(F.position);
@@ -150,7 +150,7 @@ function addHtml(){
     + (pos ? extrasHtml(pos) : '')
     + (S.err ? '<div class="bad" data-err>' + esc(S.err) + '</div>' : '')
     + (S.twin ? '<div class="warn" data-twin><b>' + esc(S.twin.name) + '</b> is already on the Employees list (' + esc([S.twin.email, S.twin.role].filter(Boolean).join(', ')) + '). Is it the same person?<div class="gpt-row" style="margin-top:8px"><button type="button" class="gpt-b" data-a="twin" data-id="' + esc(S.twin.id) + '">Yes, use that record</button><button type="button" class="gpt-b g" data-a="twin">No, somebody else</button></div></div>' : '')   /* patch NEWPERSON */
-    + '<div class="gpt-row" style="margin-top:12px"><button type="button" class="gpt-b" data-a="add"' + (S.sending || S.custom ? ' disabled' : '') + '>' + (S.sending ? 'Adding…' : '➕ Add them and make the sign-in') + '</button></div>'
+    + '<div class="gpt-row" style="margin-top:12px"><button type="button" class="gpt-b" data-a="add"' + (S.sending || S.custom ? ' disabled' : '') + '>' + (S.sending ? 'Adding…' : '+ Add them and make the sign-in') + '</button></div>'
     + '<div class="n" style="margin-top:6px">They get the normal CRM sign-in (a temporary password shown here once; they choose their own at the first sign-in). Pay amounts stay in Payroll.</div>'
     + (OLDADD ? '<div style="margin-top:8px"><button type="button" class="gpt-b g" data-a="payonly">' + esc(OLDADD.lbl || 'Pay record only, no sign-in') + '</button></div>' : '') + '</div>';   /* patch NEWPERSON */
   return '<div class="gpt-grid"><div class="gpt-col">' + form + '</div><div class="gpt-col">' + (pos ? previewHtml(pos, F.extras) : '<div class="gpt-card pv n">Make the new position first; its preview shows here.</div>') + '</div></div>';
@@ -240,7 +240,7 @@ function historyHtml(){
   if (!S.hist.length) return '<div class="n">No changes yet.</div>';
   return S.hist.map(function(h){ return '<div class="gpt-card"><div style="font-weight:700">' + esc(h.action) + (h.position_id ? ' · ' + esc((posById(h.position_id) || {}).title || h.position_id) : '') + (h.staff_email ? ' · ' + esc(h.staff_email) : '') + '</div><div class="n">' + esc(s(h.at).replace('T', ' ').slice(0, 16)) + ' · by ' + esc(h.actor) + '</div></div>'; }).join('');
 }
-var TABS = [['add', '➕ Add a person'], ['positions', '🧩 Positions'], ['alerts', '🔔 Alerts table'], ['routing', '🔀 Routing'], ['people', '👥 People'], ['history', '📜 History']];
+var TABS = [['add', '+ Add a person'], ['positions', '🧩 Positions'], ['alerts', '🔔 Alerts table'], ['routing', '🔀 Routing'], ['people', '👥 People'], ['history', '📜 History']];
 function paint(){
   var box = S.box; if (!box || !box.isConnected) return;
   css();
