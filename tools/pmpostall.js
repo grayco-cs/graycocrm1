@@ -105,9 +105,9 @@ var NAV_HIDE = /^(customer portals?|estimates?|invoices?|payments?|accounting|ch
 var VIEW_HIDE = { custportals: 1, estimates: 1, estbuilder: 1, invoices: 1, payments: 1, taxcenter: 1, changeorders: 1, expenses: 1, qbimport: 1, templates: 1, products: 1, payroll: 1 };
 var TAB_HIDE = /^cos?$|^change orders?$|invoice|payment|estimate|expense|financ|budget|p\s*&\s*l|profit|change order|customer portal|proposal|^\W*contract\b|commission|job cost/i;
 var TAB_SUB = /subs?\b|vendor|bidding|bids?\b/i;
-var BTN_HIDE = /portal documents|who sees this job.s documents|customer billing portal|generate proposal|proposal|customer portal|make portal|portal invite|post to (the )?customer|invoice|request payment|send estimate|record payment|financials/i;
-var TILE_HIDE = /^(estimates?|change orders?|contract|contract value|spent|profit|margin|gross profit|net profit|invoiced|paid|collected|balance|balance due|budget|estimate total|estimates? total|revenue|commission|change orders total|retainage|deposit)$/i;
-var FIELD_HIDE = /^contract( amount| value)?\s*(\$|$)|^(deductible|retainage)/i;
+var BTN_HIDE = /portal documents|who sees this job.s documents|customer billing portal|generate proposal|proposal|customer portal|make portal|portal invite|post to (the )?customer|invoice|request payment|send estimate|record payment|financials|^(billing|cost codes|costs to confirm|accounting)$/i;
+var TILE_HIDE = /^(estimates?|change orders?|contract|contract value|spent|profit|margin|gross profit|net profit|invoiced|paid|collected|balance|balance due|budget|estimate total|estimates? total|revenue|commission|change orders total|retainage|deposit|expected margin|bid \/ estimate|next payment|draw schedule|costs waiting for approval)$/i;
+var FIELD_HIDE = /^contract( amount| value)?\s*(\$|$)|^(deductible|retainage|draw schedule|expected margin|commission)/i;
 var CARD_HIDE = /^(financial summary|financials?|profit( & loss)?|p\s*&\s*l|budgets?|commissions?|job costing|draw payment tracker|payment tracker|payments? received|invoices?|customer portal|proposals?|estimates? total)$/i;
 var DOC_PRICED = /estimate|proposal|invoice|contract|change order|(^|[^a-z])co[-\s#]?\d|receipt|payment|pay app|draw request|p\s*&\s*l|profit|price|pricing|quote to|bid to customer|statement|deposit/i;
 var DOC_OK = /\bsub\b|subcontract|sub-contract|sub bid|sub's|lien waiver|plan|spec|permit|photo|scope of work|drawing|w-?9|coi\b|insurance cert/i;
@@ -173,11 +173,11 @@ function folders(root){
     if (e.children.length > 1) continue; var t = bare(whole);
     if (t.length < 400 && /missing from the company file storage/i.test(t) && DOC_PRICED.test(t)) { hide(e.closest('div') || e, 'docmiss'); continue; }
     t = t.replace(/\s*\d+$/, '');
-    if (t.length > 40 || !FOLDER_HIDE.test(t)) continue;
+    if (t.length > 40 || !FOLDER_HIDE.test(t) || e.closest('.gc-fs-jm')) continue;   /* patch APMMARGIN: the phone job page's Receipt button is no folder (without Estimate beside it the whole row of buttons went) */
     /* the folder: the smallest ancestor holding its 📎 Upload, never one holding another folder */
     var c = e, up = 0; while (c.parentElement && c.parentElement !== root && up < 4 && !c.querySelector('button,input[type=file]')) { c = c.parentElement; up++; }
     var others = [].filter.call(c.querySelectorAll('div,span,b,strong,button'), function(x){ return x !== e && !e.contains(x) && !x.contains(e) && x.children.length <= 1 && FOLDER_ANY.test(bare(txt(x)).replace(/\s*\d+$/, '')); });
-    if (c !== root && !others.length && txt(c).length < 2500) hide(c, 'folder');
+    if (c !== root && !others.length && txt(c).length < 2500 && (/[📎📤]\s*upload/iu.test(txt(c)) || c.querySelector('input[type=file]')) && !c.querySelector('textarea')) hide(c, 'folder');   /* patch APMMARGIN: a folder has an Upload; the word Contract in Project Info took the job's Overview and Notes off his screen */
   }
 }
 /* patch APMJOBSCREENS: a job called "Sub floor repair" or "Bid package", a customer called "Vendor Row": the name says nothing about what a window or a paper

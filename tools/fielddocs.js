@@ -94,6 +94,8 @@ function items(pid){
       it.key = x.k + ':' + x.id;
       return it;
     });
+    /* patch APMMARGIN: the papers with a customer's price, as on the computer: not for an Assistant PM / superintendent */
+    try { if (W._gcNoCustMoney && W._gcNoCustMoney()) out = out.filter(function(it){ var d = it.d || {}; return !/^(est|inv|co|exp)$/.test(it.k) && !W._gcPMPostAll.docPriced([it.t, it.sub, it.name, d.cat, d.category, d.name, d.kind].map(s).join(' ')); }); } catch (e) { out = []; }
     a[1].forEach(function(f){ out.push({ k: 'plan', id: s(f.id), key: 'plan:' + s(f.id), g: 'plans', t: s(f.name), name: s(f.name).replace(/[\\/:*?"<>|]+/g, '-'), sub: 'Plan set (big file)', size: +f.size || 0, big: true, file: true, shown: false, at: s(f.uploadedAt), bp: f }); });
     return out;
   });
