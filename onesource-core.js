@@ -107,7 +107,7 @@ function invReceipts(r){
 function settle(r, rows, day){
   var amt = invAmount(r), tot = sumRows(rows.filter(function(x){ return !payDead(x); })), full = amt > 0 && tot >= amt - 0.005, f = { payments: rows, amountPaid: tot, partialPaid: full ? 0 : tot, openBalance: Math.max(0, money(amt - tot)) };
   if (full) { f.status = 'paid'; f.paid = true; f.paidDate = day || ymd(r.paidDate) || ''; }
-  else { f.status = tot > 0 ? 'partial' : (/paid|partial/.test(low(r.status)) ? 'sent' : r.status); f.paid = false; f.paidDate = ''; }
+  else { f.status = tot > 0 ? 'partial' : (/paid|partial/.test(low(r.status)) ? (isSubBill(r) && (r.approved === true || r.approvedAt) ? 'approved' : 'sent') : r.status); f.paid = false; f.paidDate = ''; }
   return f;
 }
 function withPayment(r, p){
@@ -182,8 +182,29 @@ function onlineBooked(r, eid){
   eid = s(eid); if (!r || !eid) return false; if (onlineIds(r).indexOf(eid) > -1) return true;
   return arr(r.payments).concat(arr(r.voidedPayments)).some(function(x){ return s(x.id) === 'PMT-' + eid || s(x.paymentId) === 'PMT-' + eid; });
 }
+/* patch PAYKEEP (12/25): Payment details writes every payment recorded, changed or undone into payHistory. Two copies meet: the one that does not know the newest of these entries is the
+   older one as far as the money goes, whatever its stamp says, and takes the payment fields of the other. */
+var PAYF = ['status', 'paid', 'paidDate', 'openBalance', 'amountPaid', 'checkNo', 'payMethod', 'payInfo'];
+function payEntries(r){ return arr(r && r.payHistory).filter(function(h){ return h && h.id && /^(record|edit|undo)$/.test(s(h.kind)); }); }
+function payKnown(r){ return payEntries(r).reduce(function(m, h){ return s(h.at) > m ? s(h.at) : m; }, ''); }
+function joinHist(win, other){
+  var W = arr(win.payHistory), O = arr(other.payHistory); if (!O.length) return win;
+  var by = {}, miss = false, list = W.slice(); W.forEach(function(h, i){ if (h && h.id) by[h.id] = i; });
+  O.forEach(function(h){ if (!h || !h.id) return; var i = by[h.id]; if (i === undefined) { list.push(h); miss = true; } else if (h.undone && !list[i].undone) { list[i] = h; miss = true; } });
+  if (!miss) return win;
+  list.sort(function(a, b){ return s(a && a.at) < s(b && b.at) ? -1 : s(a && a.at) > s(b && b.at) ? 1 : 0; });
+  var o = Object.assign({}, win, { payHistory: list.slice(-30) }), last = payEntries(other).filter(function(h){ return s(h.at) === payKnown(other); })[0];
+  if (last && by[last.id] === undefined && payKnown(other) > payKnown(win) && !isDeadInv(win)) {
+    /* both are paid: another program marked the older copy paid (from the books): only what it does not know (check number, how) is filled in; paid with its own check or payment row = left */
+    var both = last.kind === 'record' && invPaid(win) && invPaid(other), own = both && (payRows(win).length || (s(win.checkNo) && s(win.checkNo) !== s(other.checkNo)));
+    if (!own) PAYF.forEach(function(k){
+    if (other[k] !== undefined) o[k] = other[k]; else if (win[k] !== undefined) o[k] = k === 'payInfo' ? { none: true } : k === 'paid' ? false : k === 'openBalance' || k === 'amountPaid' ? null : ''; });
+  }
+  var at = stampAfter(stampOf(win), stampOf(other)); if (at) o.updatedAt = at; return o;
+}
 function joinInv(win, other){
   if (!win || !other || win === other) return win;
+  win = joinHist(win, other);   /* patch PAYKEEP */
   var y = joinPays(win, other), ids = onlineIds(y, other), have = Array.isArray(y.onlinePays) ? y.onlinePays : [];
   return ids.length > have.length ? Object.assign({}, y, { onlinePays: ids }) : y;
 }
@@ -273,6 +294,7 @@ function mergeLive(a, b){
 var inv = { mergeLive: mergeLive, isCustomer: isCustomerInvoice, isSubBill: isSubBill, isDead: isDeadInv, number: invNumber, amount: invAmount, ofJob: invOfJob, linked: invLinked, paid: invPaid, balance: invBalance, payments: invPayments,
   got: invGot, rows: payRows, receipts: invReceipts, overpaid: overpaidBy, withPayment: withPayment, withoutPayment: withoutPayment, withLedger: withLedger, jobReceipts: jobReceipts, otherCheck: otherCheck,
   onlineIds: onlineIds, onlineBooked: onlineBooked,   /* patch PAYMARK */
+  payKnown: payKnown, payFields: PAYF,   /* patch PAYKEEP */
   join: joinInv, joinRows: joinRows, joinMap: joinMap, changedBy: changedBy, missing: missingRows, offRow: offRow, keyed: keyed };   /* patch PAYJOIN */
 
 /* ── the data, from any shape (the CRM page's _crm, or the server's gc_kv read) ── */

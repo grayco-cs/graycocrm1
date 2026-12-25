@@ -60074,6 +60074,22 @@ function _gcsvAhead(mine, cloud){
     return false;
   }catch(e){ return false; }
 }
+/* patch PAYKEEP: a page left open since before this patch can write its old copy of a bill over the shared one, with a newer stamp: this computer still has the payment (or that a
+   person took it off), the cloud has not. The stamp does not tell, so the payment itself is looked at and the list goes up with the next normal push (no timer of its own; ten times at most). */
+var _gcsvPayTries = {};
+function _gcsvPayAhead(mine, cloud){
+  try{
+    var I = window.GCOneSrc && window.GCOneSrc.inv, c = {}, i, r, x, k, kc, hit = false, last; if(!I || !I.payKnown || !Array.isArray(mine) || !Array.isArray(cloud)) return false;
+    for(i = 0; i < cloud.length; i++) if(cloud[i] && cloud[i].id != null) c[String(cloud[i].id)] = cloud[i];
+    for(i = 0; i < mine.length; i++){
+      r = mine[i]; if(!r || !Array.isArray(r.payHistory) || !(x = c[String(r.id)]) || !(k = I.payKnown(r)) || I.isDead(x) || I.isDead(r)) continue;
+      kc = I.payKnown(x); last = r.payHistory.filter(function(h){ return h && h.at === k; })[0];
+      if(!(k > kc || (k === kc && last && last.kind === 'record' && !last.undone && I.paid(r) && !I.paid(x)))) continue;
+      k = r.id + '|' + k; if((_gcsvPayTries[k] = (_gcsvPayTries[k] || 0) + 1) <= 10) hit = true;
+    }
+    return hit;
+  }catch(e){ return false; }
+}
 /* SAVES: the same records (by id, any order) — a merged list that only re-orders the cloud's is not a change to send */
 function _gcsvSameList(a, b){
   try{
@@ -61242,7 +61258,7 @@ async function pullAll(force){
       // dashboard totals visibly jump on every 30s pull).
       var _rem;
       try{ _rem = JSON.stringify(_val); }catch(e){ _rem = null; }
-      if(_rem !== null && _idbSnapshot[row.key] === _rem){ _pmDone(row.key, row.updated_at, _rem, true); continue; }   /* patch FASTOPEN: already this */
+      if(_rem !== null && _idbSnapshot[row.key] === _rem && !(row.key === 'invs' && _gcsvPayAhead(_val, _cloudRaw))){ _pmDone(row.key, row.updated_at, _rem, true); continue; }   /* patch FASTOPEN: already this */
 
       // SAFETY NET: if this is a list of records (has ids) and not already handled
       // by a specific merge branch above, union-merge it with local rather than
@@ -61274,7 +61290,7 @@ async function pullAll(force){
          this one computer for good (a reload marks everything known too). Now the next push sends it. */
       try{ if(Array.isArray(_cloudRaw)) window._gcsvSeeCloud(row.key, _cloudRaw); }catch(_sc){}   /* SAVES: AFTER the merge — the base of the NEXT one */
       if(_rem !== null){
-        if(Array.isArray(_val) && Array.isArray(_cloudRaw) && _gcsvAhead(_val, _cloudRaw)){ _idbSnapshot[row.key] = '__gc_local_differs__'; try{ if(_spWritten) _spWritten[row.key] = 1; }catch(e){} _gcsvSoon(); }
+        if(Array.isArray(_val) && Array.isArray(_cloudRaw) && (_gcsvAhead(_val, _cloudRaw) || (row.key === 'invs' && _gcsvPayAhead(await idbGet('invs'), _cloudRaw)))){ _idbSnapshot[row.key] = '__gc_local_differs__'; try{ if(_spWritten) _spWritten[row.key] = 1; }catch(e){} _gcsvSoon(); }
         else if(row.key === '__est__gc_rates_v3' && window._gcRates && !window._gcRates.same(_val, _cloudRaw)){ _idbSnapshot[row.key] = '__gc_local_differs__'; try{ if(_spWritten) _spWritten[row.key] = 1; }catch(e){} _gcsvSoon(); }   /* RATEKEEP */
         else _idbSnapshot[row.key] = _rem;
       }
@@ -108447,33 +108463,26 @@ window._gcSubPayDate = function(iv){
 };
 
 /* write the terms onto every sub invoice so it is documented, not implied */
-window._gcStampSubTerms = async function(quiet){
-  var list=null;
-  try{ list=await window.idbGet('invs'); }catch(e){}
-  if(!Array.isArray(list)) return 0;
+window._gcStampSubTerms = async function(quiet){   /* patch STAMPSAFE */
   var changed=0;
-  list.forEach(function(iv){
-    if(!iv || String(iv.type||'').toLowerCase()!=='sub') return;
-    if(String(iv.status||'').toLowerCase()==='paid' && iv.payDate) return;
-    var t=window._gcSubTerms(iv);
-    var pd=window._gcSubPayDate(iv);
-    if(iv.payTerms!==t || iv.payTermsLabel!==TERMS[t] || (!iv.payDateOverride && iv.payDate!==pd)){
-      iv.payTerms=t;
-      iv.payTermsLabel=TERMS[t];
-      if(!iv.payDateOverride) iv.payDate=pd;
-      iv.updatedAt=new Date().toISOString();
-      changed++;
-    }
-  });
-  if(changed){
-    window.__GC_MANUAL_SAVE__=true;
-    try{ await window.idbSet('invs', list); }catch(e){}
-    try{ if(window._setInvoices){ var _jSt={}; list.forEach(function(iv){ if(iv && iv.id && String(iv.type||'').toLowerCase()==='sub' && iv.payTerms) _jSt[iv.id]=iv; });
-      window._setInvoices(function(prev){ return (prev||[]).map(function(x){ var s=x && _jSt[x.id]; if(!s) return x;
-        if(x.payTerms===s.payTerms && x.payTermsLabel===s.payTermsLabel && (x.payDateOverride || x.payDate===s.payDate)) return x;
-        var o=Object.assign({}, x, {payTerms:s.payTerms, payTermsLabel:s.payTermsLabel, updatedAt:s.updatedAt}); if(!x.payDateOverride) o.payDate=s.payDate; return o; }); }); } }catch(e){}   /* J: merge, never a whole older list */
-    try{ if(window._supaUpsert) window._supaUpsert('invs', list); }catch(e){}
-    setTimeout(function(){ window.__GC_MANUAL_SAVE__=false; }, 1500);
+  function row(iv){
+    if(!iv || String(iv.type||'').toLowerCase()!=='sub') return iv;
+    if(String(iv.status||'').toLowerCase()==='paid' && iv.payDate) return iv;
+    if(window._gcPayeeKnown && !window._gcPayeeKnown(iv)) return iv;   /* only when it is known who the bill is from */
+    var t=window._gcSubTerms(iv), pd=window._gcSubPayDate(iv);
+    if(iv.payTerms===t && iv.payTermsLabel===TERMS[t] && (iv.payDateOverride || iv.payDate===pd)) return iv;
+    var o=Object.assign({}, iv, {payTerms:t, payTermsLabel:TERMS[t]}); if(!iv.payDateOverride) o.payDate=pd;
+    var b=Date.parse(iv.updatedAt||iv.savedAt||iv.createdAt||iv.recvDate||iv.date||''); o.updatedAt=new Date((b||0)+1).toISOString();   /* newer than the version it was read from, older than any real change after it */
+    changed++; return o;
+  }
+  function all(l){ changed=0; var n=l.map(row); return changed?n:l; }
+  function keep(l){ try{ if(window.idbSet) window.idbSet('invs', l); }catch(e){} try{ if(window._supaUpsert) window._supaUpsert('invs', l); }catch(e){} }
+  if(window._setInvoices){
+    window._setInvoices(function(prev){ if(!Array.isArray(prev) || !prev.length) return prev; var n=all(prev); if(n!==prev) keep(n); return n; });
+  } else {
+    var list=null; try{ list=await window.idbGet('invs'); }catch(e){}
+    if(!Array.isArray(list)) return 0;
+    var n=all(list); if(n!==list) keep(n);
   }
   if(!quiet) try{ console.log('[GC] pay terms written onto '+changed+' sub invoice(s).'); }catch(e){}
   return changed;
@@ -295240,6 +295249,13 @@ function regRead(){
    {none:true}, which is not blank. checkNo / paidDate / payMethod are the CRM's shared fields (Mark paid, LUMPSUM, the lists). */
 var FIELDS = ['status', 'paid', 'paidDate', 'openBalance', 'amountPaid', 'checkNo', 'payMethod', 'payInfo', 'payments'];
 function snap(r){ var o = {}; FIELDS.forEach(function(k){ o[k] = r[k] === undefined ? null : clone(r[k]); }); return o; }
+/* patch PAYKEEP: what a person recorded, changed or undid here is kept as that person's decision, also while an automatic job is running */
+function keep(r, y, what){
+  try {
+    var f = {}; FIELDS.forEach(function(k){ if (k !== 'payments' && JSON.stringify(r[k]) !== JSON.stringify(y[k])) f[k] = y[k]; });
+    if (typeof W._gcDecide === 'function') W._gcDecide('invs', r.id, f, { src: 'person', by: myName(), what: what, knew: W.GCOneSrc && W.GCOneSrc.inv.payKnown ? W.GCOneSrc.inv.payKnown(y) : undefined });
+  } catch (e) {}
+}
 /* a field that was not there is written back EMPTY (never deleted): the sync's union merge keeps a key one copy still has */
 var EMPTY = { paid: false, payments: [], payInfo: { none: true } };
 function unsnap(y, p){
@@ -295309,6 +295325,7 @@ function save(id, f){
     y.payHistory = arr(r.payHistory).concat([entry]).slice(-30); y.updatedAt = at;
     var wasFull = isPaid(r);
     if (Object.keys(expNew).length) setExp(function(E){ return E.map(function(e){ return e && expNew[e.id] ? putBack(e, expNew[e.id]) : e; }); });
+    keep(r, y, 'Payment details');   /* patch PAYKEEP */
     setInv(function(L){ return L.map(function(x){ return x && String(x.id) === String(r.id) ? y : x; }); });
     if (r.pid) { if (full) reg(regRow(y, true, d, cl)); else if (wasFull) reg(cl ? invoicedRegRow(r) : unpaidRegRow(r)); }
     return { ok: true, entry: entry, invoice: y };
@@ -295327,6 +295344,7 @@ function undo(id, hid){
   y.payHistory = H.map(function(h){ return h.id === e.id ? Object.assign({}, h, { undone: true, undoneBy: by, undoneAt: at }) : h; })
     .concat([{ id: uid('PH'), at: at, by: by, kind: 'undo', undid: e.id, changes: diff(get(r), back) }]).slice(-30);
   y.updatedAt = at; y = window._gcPayChanged(r, y);   /* patch PAYJOIN */
+  keep(r, y, 'Payment details, undone');   /* patch PAYKEEP */
   setInv(function(L){ return L.map(function(x){ return x && String(x.id) === String(r.id) ? y : x; }); });
   var ep = e.expPrev || {};
   if (Object.keys(ep).length) setExp(function(E){ return E.map(function(x){ return x && ep[x.id] ? putBack(x, ep[x.id]) : x; }); });
@@ -295629,7 +295647,8 @@ function decide(list, idOrRec, fields, opt){
   opt = opt || {}; var L = lk(list); if (!L) return 0;
   var id = isObj(idOrRec) ? rid(L, idOrRec) : s(idOrRec); if (!id || !isObj(fields)) return 0;
   var at = s(opt.at) || nowIso(), by = s(opt.by) || me(), n = 0;
-  Object.keys(fields).forEach(function(f){ if (META.test(f)) return; var v = fields[f]; if (v === null && opt.nullIsClear !== false) v = undefined; if (v !== undefined && canon(v).length > MAXV * 4) return; if (put(L, id, f, entry(v, at, by, opt.src, opt.what))) n++; });
+  Object.keys(fields).forEach(function(f){ if (META.test(f)) return; var v = fields[f]; if (v === null && opt.nullIsClear !== false) v = undefined; if (v !== undefined && canon(v).length > MAXV * 4) return; var en = entry(v, at, by, opt.src, opt.what); if (opt.knew !== undefined && paySeen(L, f)) en.h = opt.knew;   /* patch PAYKEEP */
+    if (put(L, id, f, en)) n++; });
   if (n) { STATS.explicit += n; dirty(); }
   return n;
 }
@@ -295665,14 +295684,14 @@ function payFix(id, r){
   if (n) F = payFacts(id, r);
   var y = F ? I.join(r, F) : r, M = DL.invs && DL.invs[id], E = M && M.payments;
   if (E && canon(E.v) !== canon(arr(y.payments))) { var at0 = s(E.at0) || s(E.at), now = nowIso(); if (now <= s(E.at)) now = new Date((Date.parse(s(E.at)) || 0) + 1).toISOString();
-    Object.keys(M).forEach(function(f){ if (f !== 'payments' && !(MONEYF[f] && (M[f].pf || s(M[f].at) <= at0))) return; M[f] = entry(f === 'payments' ? arr(y.payments) : y[f], now, s(M[f].by), M[f].src); if (f === 'payments') { M[f].at0 = at0; M[f].j = 1; } else M[f].pf = 1; }); n++; }   /* at0 = when a person saved it; pf = follows the payments */
+    Object.keys(M).forEach(function(f){ if (f !== 'payments' && !(MONEYF[f] && (M[f].pf || s(M[f].at) <= at0))) return; M[f] = entry(f === 'payments' ? arr(y.payments) : y[f], now, s(M[f].by), M[f].src); if (paySeen('invs', f)) M[f].h = I.payKnown(y);   /* patch PAYKEEP */ if (f === 'payments') { M[f].at0 = at0; M[f].j = 1; } else M[f].pf = 1; }); n++; }   /* at0 = when a person saved it; pf = follows the payments */
   if (n) { DIRTY = true; if (!payFix.t) payFix.t = later(function(){ payFix.t = 0; saveLocal(); schedulePush(); }, 50); }
   return y;
 }
 /* a write that lost a payment this computer already had gets it back (a screen that had not caught up) */
 function payKeep(L, list){
   var I = L === 'invs' ? IV() : null, S = SNAP[L]; if (!I || !S || !Array.isArray(list)) return list; var out = null;
-  for (var i = 0; i < list.length; i++) { var r = list[i]; if (!isObj(r)) continue; var p = S[rid(L, r)]; if (!p || !p.r || p.r === r || (!arr(p.r.payments).length && !arr(p.r.voidedPayments).length)) continue; var y = I.join(r, p.r); if (y !== r) { out = out || list.slice(); out[i] = y; STATS.payKept = (STATS.payKept || 0) + 1; } }
+  for (var i = 0; i < list.length; i++) { var r = list[i]; if (!isObj(r)) continue; var p = S[rid(L, r)]; if (!p || !p.r || p.r === r || (!arr(p.r.payments).length && !arr(p.r.voidedPayments).length && !arr(p.r.payHistory).length)) continue;   /* patch PAYKEEP: a payment without a row stands in the history */ var y = I.join(r, p.r); if (y !== r) { out = out || list.slice(); out[i] = y; STATS.payKept = (STATS.payKept || 0) + 1; } }
   return out || list;
 }
 /* ── a list corrected to the decisions (the same array when nothing to do) ── */
@@ -295681,12 +295700,15 @@ function fixRec(L, r){
   var id = rid(L, r); if (!id) return null; var a = payFix(id, r), M = DL.invs && DL.invs[id], b = M ? fixRec0(L, a, { payments: 1, at: M.payments ? s(M.payments.at0) || s(M.payments.at) : '', live: IV().rows(a).length }) : null;
   return b || (a !== r ? a : null);
 }
+/* patch PAYKEEP: the fields a payment writes: a decision made on a screen that did not know the bill's newest payment yet does not count against it */
+function paySeen(L, f){ return L === 'invs' && !!IV() && !!IV().payKnown && IV().payFields.indexOf(f) > -1; }
 function fixRec0(L, r, pay){
   var id = rid(L, r); if (!id) return null; var M = DL[L] && DL[L][id]; if (!M) return null;
   var o = null, top = '';
   Object.keys(M).forEach(function(f){
     var E = M[f]; if (!E) return;
     if (pay && (f === 'payments' || (MONEYF[f] && ((pay.at && (E.pf || s(E.at) <= pay.at)) || (pay.live && f === 'status' && /^(sent|overdue|outstanding|partial|draft|)$/.test(low(E.v))))))) return;   /* follows the payments */
+    if (paySeen(L, f) && s(E.h !== undefined ? E.h : E.at) < IV().payKnown(r)) return;   /* patch PAYKEEP */
     if (f === 'onlinePays' && L === 'invs') return;   /* patch PAYMARK: marks are only added (the join in payFix), never set back to an older list */
     if (s(E.at) > top) top = s(E.at);
     if (E.del) { if (r[f] !== undefined && r[f] !== null && r[f] !== '' && !(Array.isArray(r[f]) && !r[f].length)) { o = o || Object.assign({}, r); delete o[f]; } return; }
@@ -295745,7 +295767,8 @@ function record(L, list){
       var cur = DL[L] && DL[L][id] && DL[L][id][f];
       if (cur && !cur.del && canon(cur.v) === canon(bv)) return;                 /* already the decision (the guard put it back) */
       if (cur && cur.del && (bv === undefined || bv === null || bv === '')) return;
-      if (put(L, id, f, entry(bv === null && a[f] !== undefined && a[f] !== null ? undefined : bv, at, by, 'person'))) { n++; hit[id] = 1; }
+      var en = entry(bv === null && a[f] !== undefined && a[f] !== null ? undefined : bv, at, by, 'person'); if (paySeen(L, f)) en.h = IV().payKnown(b);   /* patch PAYKEEP: which payment this screen knew */
+      if (put(L, id, f, en)) { n++; hit[id] = 1; }
     });
   });
   if (n) { STATS.recorded += n; dirty(); try { console.log('%c[GC] decision kept: ' + L + ' ' + Object.keys(hit).join(', ') + ' (' + n + ' field' + (n === 1 ? '' : 's') + ', ' + by + ')', 'background:#14532d;color:#fff;padding:2px 6px'); } catch (e) {} }
