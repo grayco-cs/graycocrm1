@@ -194,8 +194,12 @@ function joinHist(win, other){
   if (!miss) return win;
   list.sort(function(a, b){ return s(a && a.at) < s(b && b.at) ? -1 : s(a && a.at) > s(b && b.at) ? 1 : 0; });
   var o = Object.assign({}, win, { payHistory: list.slice(-30) }), last = payEntries(other).filter(function(h){ return s(h.at) === payKnown(other); })[0];
-  if (last && by[last.id] === undefined && payKnown(other) > payKnown(win) && !isDeadInv(win) && !(invPaid(win) && invPaid(other) && last.kind === 'record')) PAYF.forEach(function(k){
+  if (last && by[last.id] === undefined && payKnown(other) > payKnown(win) && !isDeadInv(win)) {
+    /* both are paid: another program marked the older copy paid (from the books): only what it does not know (check number, how) is filled in; paid with its own check or payment row = left */
+    var both = last.kind === 'record' && invPaid(win) && invPaid(other), own = both && (payRows(win).length || (s(win.checkNo) && s(win.checkNo) !== s(other.checkNo)));
+    if (!own) PAYF.forEach(function(k){
     if (other[k] !== undefined) o[k] = other[k]; else if (win[k] !== undefined) o[k] = k === 'payInfo' ? { none: true } : k === 'paid' ? false : k === 'openBalance' || k === 'amountPaid' ? null : ''; });
+  }
   var at = stampAfter(stampOf(win), stampOf(other)); if (at) o.updatedAt = at; return o;
 }
 function joinInv(win, other){

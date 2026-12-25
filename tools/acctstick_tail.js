@@ -133,7 +133,8 @@ function decide(list, idOrRec, fields, opt){
   opt = opt || {}; var L = lk(list); if (!L) return 0;
   var id = isObj(idOrRec) ? rid(L, idOrRec) : s(idOrRec); if (!id || !isObj(fields)) return 0;
   var at = s(opt.at) || nowIso(), by = s(opt.by) || me(), n = 0;
-  Object.keys(fields).forEach(function(f){ if (META.test(f)) return; var v = fields[f]; if (v === null && opt.nullIsClear !== false) v = undefined; if (v !== undefined && canon(v).length > MAXV * 4) return; if (put(L, id, f, entry(v, at, by, opt.src, opt.what))) n++; });
+  Object.keys(fields).forEach(function(f){ if (META.test(f)) return; var v = fields[f]; if (v === null && opt.nullIsClear !== false) v = undefined; if (v !== undefined && canon(v).length > MAXV * 4) return; var en = entry(v, at, by, opt.src, opt.what); if (opt.knew !== undefined && paySeen(L, f)) en.h = opt.knew;   /* patch PAYKEEP */
+    if (put(L, id, f, en)) n++; });
   if (n) { STATS.explicit += n; dirty(); }
   return n;
 }
@@ -169,7 +170,7 @@ function payFix(id, r){
   if (n) F = payFacts(id, r);
   var y = F ? I.join(r, F) : r, M = DL.invs && DL.invs[id], E = M && M.payments;
   if (E && canon(E.v) !== canon(arr(y.payments))) { var at0 = s(E.at0) || s(E.at), now = nowIso(); if (now <= s(E.at)) now = new Date((Date.parse(s(E.at)) || 0) + 1).toISOString();
-    Object.keys(M).forEach(function(f){ if (f !== 'payments' && !(MONEYF[f] && (M[f].pf || s(M[f].at) <= at0))) return; M[f] = entry(f === 'payments' ? arr(y.payments) : y[f], now, s(M[f].by), M[f].src); if (f === 'payments') { M[f].at0 = at0; M[f].j = 1; } else M[f].pf = 1; }); n++; }   /* at0 = when a person saved it; pf = follows the payments */
+    Object.keys(M).forEach(function(f){ if (f !== 'payments' && !(MONEYF[f] && (M[f].pf || s(M[f].at) <= at0))) return; M[f] = entry(f === 'payments' ? arr(y.payments) : y[f], now, s(M[f].by), M[f].src); if (paySeen('invs', f)) M[f].h = I.payKnown(y);   /* patch PAYKEEP */ if (f === 'payments') { M[f].at0 = at0; M[f].j = 1; } else M[f].pf = 1; }); n++; }   /* at0 = when a person saved it; pf = follows the payments */
   if (n) { DIRTY = true; if (!payFix.t) payFix.t = later(function(){ payFix.t = 0; saveLocal(); schedulePush(); }, 50); }
   return y;
 }
@@ -193,7 +194,7 @@ function fixRec0(L, r, pay){
   Object.keys(M).forEach(function(f){
     var E = M[f]; if (!E) return;
     if (pay && (f === 'payments' || (MONEYF[f] && ((pay.at && (E.pf || s(E.at) <= pay.at)) || (pay.live && f === 'status' && /^(sent|overdue|outstanding|partial|draft|)$/.test(low(E.v))))))) return;   /* follows the payments */
-    if (E.h !== undefined && paySeen(L, f) && s(E.h) < IV().payKnown(r)) return;   /* patch PAYKEEP */
+    if (paySeen(L, f) && s(E.h !== undefined ? E.h : E.at) < IV().payKnown(r)) return;   /* patch PAYKEEP */
     if (f === 'onlinePays' && L === 'invs') return;   /* patch PAYMARK: marks are only added (the join in payFix), never set back to an older list */
     if (s(E.at) > top) top = s(E.at);
     if (E.del) { if (r[f] !== undefined && r[f] !== null && r[f] !== '' && !(Array.isArray(r[f]) && !r[f].length)) { o = o || Object.assign({}, r); delete o[f]; } return; }

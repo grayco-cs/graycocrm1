@@ -4,7 +4,7 @@ row), so any program or computer that saved a copy from before it opened the bil
 person's own decision. Now (1) onesource-core.js: of two copies, the one that does not know the newest entry of the payment history (recorded, changed, undone) takes the
 payment from the other; (2) the disk guard does the same before it looks for a person's edits; (3) a decision made on a screen that did not know the payment does not count
 against it; (4) Payment details says itself what a person did, also while an automatic job runs. A person who undoes, changes or voids a payment has that entry on their copy:
-their change stands. Idempotent (page, onesource-core.js, tools/acctstick_tail.js, tools/paydetail_tail.js)."""
+their change stands. (5) localsafe-core.js: the "older whole-list save" guard no longer mixes the two copies. Idempotent (page, localsafe-core.js, localsafe.js, onesource-core.js, tools/acctstick_tail.js, tools/paydetail_tail.js)."""
 import os, sys
 R = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def go(name, pairs):
@@ -28,8 +28,12 @@ function joinHist(win, other){
   if (!miss) return win;
   list.sort(function(a, b){ return s(a && a.at) < s(b && b.at) ? -1 : s(a && a.at) > s(b && b.at) ? 1 : 0; });
   var o = Object.assign({}, win, { payHistory: list.slice(-30) }), last = payEntries(other).filter(function(h){ return s(h.at) === payKnown(other); })[0];
-  if (last && by[last.id] === undefined && payKnown(other) > payKnown(win) && !isDeadInv(win) && !(invPaid(win) && invPaid(other) && last.kind === 'record')) PAYF.forEach(function(k){
+  if (last && by[last.id] === undefined && payKnown(other) > payKnown(win) && !isDeadInv(win)) {
+    /* both are paid: another program marked the older copy paid (from the books): only what it does not know (check number, how) is filled in; paid with its own check or payment row = left */
+    var both = last.kind === 'record' && invPaid(win) && invPaid(other), own = both && (payRows(win).length || (s(win.checkNo) && s(win.checkNo) !== s(other.checkNo)));
+    if (!own) PAYF.forEach(function(k){
     if (other[k] !== undefined) o[k] = other[k]; else if (win[k] !== undefined) o[k] = k === 'payInfo' ? { none: true } : k === 'paid' ? false : k === 'openBalance' || k === 'amountPaid' ? null : ''; });
+  }
   var at = stampAfter(stampOf(win), stampOf(other)); if (at) o.updatedAt = at; return o;
 }
 function joinInv(win, other){
@@ -39,11 +43,14 @@ function joinInv(win, other){
 ("(/paid|partial/.test(low(r.status)) ? 'sent' : r.status)", "(/paid|partial/.test(low(r.status)) ? (isSubBill(r) && (r.approved === true || r.approvedAt) ? 'approved' : 'sent') : r.status)"),   # a sub bill open again is approved, not "sent"
 ("  join: joinInv, joinRows: joinRows,", "  payKnown: payKnown, payFields: PAYF,   /* patch PAYKEEP */\n  join: joinInv, joinRows: joinRows,")]
 
-STICK = [("(!arr(p.r.payments).length && !arr(p.r.voidedPayments).length)) continue;", "(!arr(p.r.payments).length && !arr(p.r.voidedPayments).length && !arr(p.r.payHistory).length)) continue;   /* patch PAYKEEP: a payment without a row stands in the history */"),
+STICK = [("s(M[f].by), M[f].src); if (f === 'payments')", "s(M[f].by), M[f].src); if (paySeen('invs', f)) M[f].h = I.payKnown(y);   /* patch PAYKEEP */ if (f === 'payments')"),
+("var v = fields[f]; if (v === null && opt.nullIsClear !== false) v = undefined; if (v !== undefined && canon(v).length > MAXV * 4) return; if (put(L, id, f, entry(v, at, by, opt.src, opt.what))) n++; });",
+ "var v = fields[f]; if (v === null && opt.nullIsClear !== false) v = undefined; if (v !== undefined && canon(v).length > MAXV * 4) return; var en = entry(v, at, by, opt.src, opt.what); if (opt.knew !== undefined && paySeen(L, f)) en.h = opt.knew;   /* patch PAYKEEP */\n    if (put(L, id, f, en)) n++; });"),
+("(!arr(p.r.payments).length && !arr(p.r.voidedPayments).length)) continue;", "(!arr(p.r.payments).length && !arr(p.r.voidedPayments).length && !arr(p.r.payHistory).length)) continue;   /* patch PAYKEEP: a payment without a row stands in the history */"),
 ("      if (put(L, id, f, entry(bv === null && a[f] !== undefined && a[f] !== null ? undefined : bv, at, by, 'person'))) { n++; hit[id] = 1; }",
  "      var en = entry(bv === null && a[f] !== undefined && a[f] !== null ? undefined : bv, at, by, 'person'); if (paySeen(L, f)) en.h = IV().payKnown(b);   /* patch PAYKEEP: which payment this screen knew */\n      if (put(L, id, f, en)) { n++; hit[id] = 1; }"),
 ("function fixRec0(L, r, pay){\n", "/* patch PAYKEEP: the fields a payment writes: a decision made on a screen that did not know the bill's newest payment yet does not count against it */\nfunction paySeen(L, f){ return L === 'invs' && !!IV() && !!IV().payKnown && IV().payFields.indexOf(f) > -1; }\nfunction fixRec0(L, r, pay){\n"),
-("    if (f === 'onlinePays' && L === 'invs') return;", "    if (E.h !== undefined && paySeen(L, f) && s(E.h) < IV().payKnown(r)) return;   /* patch PAYKEEP */\n    if (f === 'onlinePays' && L === 'invs') return;")]
+("    if (f === 'onlinePays' && L === 'invs') return;", "    if (paySeen(L, f) && s(E.h !== undefined ? E.h : E.at) < IV().payKnown(r)) return;   /* patch PAYKEEP */\n    if (f === 'onlinePays' && L === 'invs') return;")]
 
 S = "setInv(function(L){ return L.map(function(x){ return x && String(x.id) === String(r.id) ? y : x; }); });"
 a1 = S + "\n    if (r.pid) { if (full) reg("; a2 = "  " + S + "\n  var ep = e.expPrev || {};"
@@ -53,9 +60,12 @@ DET = [("function snap(r){ var o = {}; FIELDS.forEach(function(k){ o[k] = r[k] =
 function keep(r, y, what){
   try {
     var f = {}; FIELDS.forEach(function(k){ if (k !== 'payments' && JSON.stringify(r[k]) !== JSON.stringify(y[k])) f[k] = y[k]; });
-    if (typeof W._gcDecide === 'function') W._gcDecide('invs', r.id, f, { src: 'person', by: myName(), what: what });
+    if (typeof W._gcDecide === 'function') W._gcDecide('invs', r.id, f, { src: 'person', by: myName(), what: what, knew: W.GCOneSrc && W.GCOneSrc.inv.payKnown ? W.GCOneSrc.inv.payKnown(y) : undefined });
   } catch (e) {}
 }
 """),
 (a1, "keep(r, y, 'Payment details');   /* patch PAYKEEP */\n    " + a1), (a2, "  keep(r, y, 'Payment details, undone');   /* patch PAYKEEP */\n" + a2)]
-go('onesource-core.js', CORE); go('tools/acctstick_tail.js', STICK); go('tools/paydetail_tail.js', DET); go('index.html', STICK + DET)
+SAFE = [("function guardList(inc, cur, recent){", "/* join (patch PAYKEEP): bills and invoices — the kept copy first takes the payment only the other copy knows; a mix of the two (its history and check number, but \"approved\") is never made */\nfunction guardList(inc, cur, recent, join){"),
+("    if (!(sc > si)) return;\n    var m = Object.assign({}, c);\n", "    if (!(sc > si)) return;\n    if (join) { try { c = join(c, r) || c; } catch (e) {} }\n    var m = Object.assign({}, c);\n")]
+SAFEUI = [("C.guardList(v, LAST[k]);", "C.guardList(v, LAST[k], null, /^inv(s|oices)$/.test(k) && W.GCOneSrc && W.GCOneSrc.inv ? W.GCOneSrc.inv.join : null);   /* patch PAYKEEP */")]
+go('localsafe-core.js', SAFE); go('localsafe.js', SAFEUI); go('onesource-core.js', CORE); go('tools/acctstick_tail.js', STICK); go('tools/paydetail_tail.js', DET); go('index.html', STICK + DET)

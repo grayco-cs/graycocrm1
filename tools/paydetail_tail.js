@@ -110,7 +110,7 @@ function snap(r){ var o = {}; FIELDS.forEach(function(k){ o[k] = r[k] === undefi
 function keep(r, y, what){
   try {
     var f = {}; FIELDS.forEach(function(k){ if (k !== 'payments' && JSON.stringify(r[k]) !== JSON.stringify(y[k])) f[k] = y[k]; });
-    if (typeof W._gcDecide === 'function') W._gcDecide('invs', r.id, f, { src: 'person', by: myName(), what: what });
+    if (typeof W._gcDecide === 'function') W._gcDecide('invs', r.id, f, { src: 'person', by: myName(), what: what, knew: W.GCOneSrc && W.GCOneSrc.inv.payKnown ? W.GCOneSrc.inv.payKnown(y) : undefined });
   } catch (e) {}
 }
 /* a field that was not there is written back EMPTY (never deleted): the sync's union merge keeps a key one copy still has */

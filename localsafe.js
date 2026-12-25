@@ -120,7 +120,7 @@ function hookSet(){
     try {
       if (TRACK[k] && Array.isArray(v)) {
         if (LAST[k] && !W.__gcLsGuardOff) {
-          var g = C.guardList(v, LAST[k]);   /* the CRM's own Undo stamps a newer time, so it still wins */
+          var g = C.guardList(v, LAST[k], null, /^inv(s|oices)$/.test(k) && W.GCOneSrc && W.GCOneSrc.inv ? W.GCOneSrc.inv.join : null);   /* patch PAYKEEP */   /* the CRM's own Undo stamps a newer time, so it still wins */
           if (g.kept.length) { v = g.list; args = Array.prototype.slice.call(arguments); args[1] = v; log({ k: k, kept: g.kept.slice(0, 5) }); GUARDED.n += g.kept.length; GUARDED.last = { k: k, ids: g.kept.slice(0, 20), at: iso(nowMs()) }; }
         }
         seenList(k, v);

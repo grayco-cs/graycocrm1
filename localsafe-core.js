@@ -370,7 +370,8 @@ function liftTombs(map, restores){
    older copy changed with its own newer field stamp (_fe) still lands, a field only it has is kept, notes / logs keep both sides' entries.
    recent = { id: 1 } — records a person on this device just changed (an Undo puts back an older copy on purpose). → { list, kept: [ids] } */
 function ms(v){ if (typeof v === 'number') return v; var t = s(v); if (/^\d{10,}$/.test(t)) return +t; var n = Date.parse(t); return isFinite(n) ? n : 0; }
-function guardList(inc, cur, recent){
+/* join (patch PAYKEEP): bills and invoices — the kept copy first takes the payment only the other copy knows; a mix of the two (its history and check number, but "approved") is never made */
+function guardList(inc, cur, recent, join){
   if (!Array.isArray(inc) || !Array.isArray(cur) || !cur.length) return { list: inc, kept: [] };
   recent = recent || {};
   var byId = {}; cur.forEach(function(r){ var id = idOf(r); if (id && !(id in byId)) byId[id] = r; });
@@ -380,6 +381,7 @@ function guardList(inc, cur, recent){
     if (!c || c === r || recent[id]) return;
     var sc = ms(stampOf(c)), si = ms(stampOf(r));
     if (!(sc > si)) return;
+    if (join) { try { c = join(c, r) || c; } catch (e) {} }
     var m = Object.assign({}, c);
     Object.keys(r).forEach(function(f){
       if (META[f] || f === '_fe') return;
