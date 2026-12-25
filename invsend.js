@@ -68,7 +68,7 @@ function after(iv){
   try { if (W._gcApprHist && W._gcApprHist.log) W._gcApprHist.log({ key: 'inv:' + s(iv.id), src: 'inv', kind: 'Invoice sent', title: 'Invoice sent — ' + numOf(iv), pid: s(iv.pid), decision: 'approved' }); } catch (e) {}
   try { if (W._gcReconcileAccounting) later(W._gcReconcileAccounting, 500); } catch (e) {}
 }
-function redraw(){ try { if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {} try { if (W._gcApprovalSetFresh) W._gcApprovalSetFresh(); } catch (e) {} try { if (W._gcAPX && W._gcAPX.draw) W._gcAPX.draw(); } catch (e) {} }
+function redraw(){ try { if (D.querySelector('[data-inv-word]')) words(); else if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {} try { if (W._gcApprovalSetFresh) W._gcApprovalSetFresh(); } catch (e) {} try { if (W._gcAPX && W._gcAPX.draw) W._gcAPX.draw(); } catch (e) {} }
 /* the papers a final invoice waits for (patch JOBREQ) → the labels */
 function papers(iv){ var p = jobOf(iv); if (!p || !(iv.isFinal === true || /final/i.test(s(iv.drawType)))) return []; try { return arr(W._gcJobReq && W._gcJobReq.finalMissing(p)); } catch (e) { return []; } }
 var NOTMINE = 'Only the job’s PM, the office or an admin sends this invoice.';
@@ -145,6 +145,26 @@ function hand(id){ try { var iv = invOf(id); if (!iv || !may(iv)) return toast(N
   put(id, function(x){ return { handedAt: at, handedBy: me().name, sentHow: 'already had it', sentBy: s(x.sentBy) || me().name, sentDate: s(x.sentDate) || today(), updatedAt: at, savedAt: at }; });
   toast('Noted: they already have it. No “invoice is ready” text goes out.'); redraw(); } catch (e) { warn(e); } }
 
+/* ── the Invoices page (patch INVPAGESEND) ── */
+/* a customer invoice this person may send: not paid, not void, never a bill from a sub or a supplier */
+function can(iv){ return !!iv && iv.type === 'client' && !!jobOf(iv) && !/^(paid|void|voided|cancelled|canceled|written off|denied)$/.test(low(iv.status)) && iv.deleted !== true && !iv.archived && may(iv); }
+/* what really happened, from the records alone; '' when it is not certain. cards = the approvals list (null: not loaded).
+   Its card says how it really left (went: written by the server when the mail or text company took it; empty when a guard kept it back and on cards
+   from before this). No card at all and only the mark, with who pressed it → "Marked sent by hand". */
+function wordOf(iv, cards){
+  if (!iv || !cards || iv.type !== 'client' || !/^(sent|overdue|partial|paid)$/.test(low(iv.status))) return '';
+  var id = s(iv.id), mine = arr(cards).filter(function(x){ return s(x.id) === 'appr_inv_' + id || (s((x.meta || {}).invoiceId) === id && /^(invoice|final_invoice)$/.test(low(x.kind))); });
+  if (mine.length) { var x = mine.filter(function(y){ return low(y.status) === 'sent' && s(y.went) && isFinite(Date.parse(s(y.sentAt))); }).sort(function(a, b){ return s(b.sentAt).localeCompare(s(a.sentAt)); })[0];
+    return x ? ({ 'e-mail': 'E-mailed ', text: 'Texted ', portal: 'In their portal ' }[x.went] || 'Sent ') + new Date(x.sentAt).toLocaleDateString('en-US', { month: 'numeric', day: 'numeric', timeZone: 'America/Chicago' }) : ''; }
+  var l = arr(iv.sendLog); return l.length && s(l[l.length - 1].by) && !R.press(iv) && !iv.autoSentAt && !s(iv.sentHow) && !s(iv.emailedAt) && iv._sentFromField !== true && !s(iv._approvedBy) ? 'Marked sent by hand' : ''; }
+var ASKED = 0;
+function cardList(){ var a = null; try { a = W._gcCustApprovals ? W._gcCustApprovals() : null; } catch (e) {} return a && a.loadedAt ? a.all : null; }
+function word(n, iv){ if (iv) n._gcIv = iv; var l = cardList(), t = wordOf(n._gcIv, l); if (n.textContent !== t) n.textContent = t;
+  n.style.cssText = t ? 'display:block;margin-top:3px;font-size:11px;color:#4b5563;white-space:nowrap' : ''; if (!l && !ASKED) { ASKED = 1; later(words, 50); } }
+/* the list is read again after a Send; when the card is not in it yet (a read that had already started), up to two more times, never on its own */
+function words(again){ var k = again > 0 ? again : 0, f = function(){ var miss = false; D.querySelectorAll('[data-inv-word]').forEach(function(n){ word(n); var p = n._gcIv && !n.textContent && R.press(n._gcIv); if (p && Date.now() - Date.parse(p.at) < 6e5) miss = true; }); if (miss && k < 2) later(function(){ words(k + 1); }, 4000); };
+  try { if (D.querySelector('[data-inv-word]') && W._gcApprovalsRefresh) Promise.resolve(W._gcApprovalsRefresh()).then(f, f); } catch (e) { warn(e); } }
+
 /* ── from the one date on: the drafts the CRM made (called by the page's own invoice check) ── */
 function sweep(now){
   now = now || Date.now(); if (!R.on(now)) return 0;
@@ -178,5 +198,5 @@ W._gcApproveInvoice = keep(oldApprove, function(id, who, adm){
   var iv = invOf(id); if (/^auto/i.test(s(who)) || !iv || iv.type !== 'client') return oldApprove ? oldApprove.apply(this, arguments) : { sent: false };
   return { sent: true, done: quick(id) }; });   /* done: the answer, for the old lists that draw themselves again */
 
-W._gcInvSend = { ask: ask, go: go, may: may, sweep: sweep, made: made, hand: hand, state: function(){ return { from: R.FROM, on: R.on(), busy: Object.keys(BUSY), log: LOG.slice() }; } };
+W._gcInvSend = { ask: ask, go: go, may: may, can: can, word: word, wordOf: wordOf, sweep: sweep, made: made, hand: hand, state: function(){ return { from: R.FROM, on: R.on(), busy: Object.keys(BUSY), log: LOG.slice() }; } };
 })(window, document);

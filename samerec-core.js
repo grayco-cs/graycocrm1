@@ -21,7 +21,7 @@ function filled(r){
   if (!r || r.type !== 'client') return r;
   var due = s(r.due) || s(r.dueDate), d = /^\d{4}-\d{2}-\d{2}/.exec(s(r.sentDate || r.sent || r.date || r.created || r.invoiceDate));
   if (!due && d) { d = new Date(d[0] + 'T12:00:00Z'); if (isFinite(d.getTime())) { d.setUTCDate(d.getUTCDate() + 30); due = d.toISOString().slice(0, 10); } }
-  return Object.assign({}, r, { due: due, dueDate: due, terms: s(r.terms) || 'Net 30' });
+  return Object.assign({}, r, { due: s(r.due) || due, dueDate: s(r.dueDate) || due, terms: s(r.terms) || 'Net 30' });
 }
 function same(a, b){
   a = filled(a); b = filled(b);
