@@ -76,7 +76,16 @@ function invoicedOf(pid, invs){
   });
   return { total: r2(list.reduce(function(t, x){ return t + x.amt; }, 0)), n: list.length, list: list };
 }
-var core = { invoicedOf: invoicedOf, sourceOf: sourceOf, contractOf: contractOf, profitOf: profitOf, WAIT: WAIT, WAIT_SUB: WAIT_SUB, NEED: NEED };
+/* patch OFFICEINV: what is left to bill on a job, the same everywhere: contract (with its approved change orders), minus what is billed before, minus
+   this invoice once (cur; it may already be in the list, or be a draft that does not count yet). Never a negative "left": more billed than the
+   contract is `over`, said in words. known = the job has a contract amount. */
+function billOf(contract, cos, total, list, cur, paid){
+  var id = cur ? s(cur.id) : '', on = id ? arr(list).filter(function(x){ return x.id === id; })[0] : null, now = cur ? r2(cur.amt != null ? cur.amt : cur.amount) : 0;
+  var c = r2(contract), before = r2(num(total) - (on ? on.amt : 0)), left = r2(c - before - now), known = c > 0, over = known && left < 0 ? r2(-left) : 0;
+  return { known: known, contract: c, cos: r2(cos), before: before, now: now, paid: r2(paid), left: over ? 0 : left, over: over,
+    say: over ? money(over) + ' more is billed than the contract' + (r2(cos) ? ' with its approved change orders' : '') + '. A change order that is not approved yet does not count.' : '' };
+}
+var core = { billOf: billOf, invoicedOf: invoicedOf, sourceOf: sourceOf, contractOf: contractOf, profitOf: profitOf, WAIT: WAIT, WAIT_SUB: WAIT_SUB, NEED: NEED };
 if (!W || !D) { if (typeof module !== 'undefined') module.exports = core; return; }
 if (W._gcMoneyStrip) return;
 
@@ -358,7 +367,12 @@ function openContract(pid){
   inp.addEventListener('keydown', function(ev){ if (ev.key === 'Enter') save(); });
 }
 
-W._gcMoneyStrip = { core: core, invoiced: function(pid){ return invoicedOf(pid, arr(crm().invoices).concat(arr(crm().invs))); }, fix: fix, rows: rowsOf, open: openPanel, contract: openContract, install: install,
+function bill(p, o){
+  o = o || {}; p = p && typeof p === 'object' ? p : projById(p); if (!p || !p.id) return billOf(0, 0, 0, [], null, 0);
+  var l = invoicedOf(p.id, arr(o.invs).concat(arr(crm().invoices), arr(crm().invs))), f = function(n){ try { return typeof W[n] === 'function' ? num(W[n](p.id)) : 0; } catch (e) { warn(e); return 0; } };
+  return billOf(f('_gcContractWithCOs') || num(p.contract), f('_gcApprovedCOs'), l.total, l.list, o.cur, f('_gcJobCollected'));
+}
+W._gcMoneyStrip = { core: core, bill: bill, money: money, invoiced: function(pid){ return invoicedOf(pid, arr(crm().invoices).concat(arr(crm().invs))); }, fix: fix, rows: rowsOf, open: openPanel, contract: openContract, install: install,
   state: function(){ return { wraps: S.wraps, opened: S.opened, acted: S.acted.slice(-20), outermost: W._gcJobMoneyTiles === MINE }; } };
 try { console.log('[GC] 💵 Job money strip (patch MONEYSTRIP): Contract first · costs waiting for approval → tap to approve — _gcMoneyStrip.state()'); } catch (e) {}
 })(typeof window !== 'undefined' ? window : null, typeof document !== 'undefined' ? document : null);
