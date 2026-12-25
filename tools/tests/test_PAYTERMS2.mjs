@@ -40,6 +40,7 @@ function world(){
   H.cset('estimates', [{ id: 'EV1', pid: 'P1', name: 'Kitchen', estimator: 'Pat Sample', client: 'Sample Homeowner', jobType: 'Residential', status: 'Draft', lines: L, totalCharge: 9660, firstSavedAt: now, savedAt: now }]);
   H.cset('invs', []);
   for (const k of ['projectDocs', 'leads', 'cos', 'changeOrders']) H.cset(k, []);
+  for (const k of ['cos', 'changeOrders']) H.cset(k, [{ id: 'COZ', pid: 'PZ', desc: 'Extra outlet', amt: 900, status: 'approved', createdAt: now }]);   /* FINALLEFT: signed extra work goes on the final invoice */
 }
 H.onFn('automations', () => ({ ok: true, settings: true, row: {}, log: [], admin: true, held: {} }));   /* no saved switches: the defaults */
 H.onFn('portal', () => ({ ok: true }));
@@ -145,7 +146,7 @@ try {
   ok(io.length === 1, 'back to 90 and up to 100 again → the invoice stays, no second one', io.length);
   await person(); await A.ev(() => window._gcSetProjectPct('PZ', 100)); await sleep(1500);
   const iz = await invsOf(A, 'PZ');
-  ok(iz.length === 1 && iz[0].amt === 8000 && iz[0].isFinal && iz[0].status === 'sent', 'no draw schedule, 40 → 100 → ONE final invoice for the contract', iz);
+  ok(iz.length === 1 && iz[0].amt === 8900 && iz[0].isFinal && iz[0].status === 'sent', 'no draw schedule, 40 → 100 → ONE final invoice: the contract 8,000 + the signed change order 900', iz);
   await person(); await A.ev(() => window._gcSetProjectPct('PN', 100)); await sleep(1500);
   const nn = await A.ev(() => (window._gcPayTerms2.state().stats.notes || []).slice(-1)[0] || '');
   ok((await invsOf(A, 'PN')).length === 0 && /no contract amount/.test(nn), 'no contract amount → a note ("… has no contract amount — no invoice was made"), no invoice', nn);

@@ -57,16 +57,16 @@ function kindOf(p){
 }
 function daysOf(p, def){ var n = Math.round(num(p && p.payTermsDays)); return n > 0 ? n : def; }
 /* what a move from → to creates: { what: none | nocontract | plan | draw | final, amt, label, drawType, nums, due, days } */
-function plan(p, from, to, invs, today){
+function plan(p, from, to, invs, today, cos){
   from = num(from); to = num(to); today = s(today) || ymd(new Date());
   var k = kindOf(p), out = { what: 'none', kind: k };
   if (k === 'skip' || !(to > from)) return out;   /* dragging back never makes (or removes) an invoice */
-  var contract = contractOf(p), billed = billedOf(p.id, invs);
+  var contract = contractOf(p), TB = W._gcMoneyStrip && W._gcMoneyStrip.core.toBill, tb = TB && contract > 0 ? TB(p, invs, cos) : { base: contract, billed: billedOf(p.id, invs) }, base = tb.base, billed = tb.billed;   /* patch FINALLEFT: + the approved change orders */
   if (k === 'plan') { if (!contract && !num(p.drawPlan && p.drawPlan.total)) return Object.assign(out, { what: 'nocontract' }); return Object.assign(out, { what: 'plan' }); }
   if (k === 'oncomp' || k === 'none') {
     if (to < 100) return out;
     if (!contract) return Object.assign(out, { what: 'nocontract' });
-    var rem = r2(contract - billed); if (rem <= 0.01) return out;
+    var rem = r2(base - billed); if (rem <= 0.01) return out;
     var dd = daysOf(p, 15);
     return Object.assign(out, { what: 'final', amt: rem, label: 'Final invoice', drawType: billed > 0 ? 'Final' : 'Final (100%)', due: plus(today, dd), days: dd,
       desc: (k === 'oncomp' ? 'Final invoice — payment in full on completion' : 'Final invoice') + (billed > 0 ? ' (balance due)' : '') + ' — ' + s(p.name) });
@@ -77,10 +77,11 @@ function plan(p, from, to, invs, today){
   var crossed = ms.some(function(m){ return m.at > from && m.at <= to; });
   if (!contract) return crossed ? Object.assign(out, { what: 'nocontract' }) : out;
   var d2 = daysOf(p, 30);
-  if (to >= 100 && billed <= 0.01) return Object.assign(out, { what: 'final', amt: contract, label: 'Final invoice', drawType: 'Final (100%)', due: plus(today, d2), days: d2, desc: 'Final invoice — ' + s(p.name) + ' (full contract)' });
-  var top = sur[sur.length - 1], target = r2(contract * top.at / 100), amt = r2(target - billed);
+  if (!(base > 0.01)) return out;
+  if (to >= 100 && billed <= 0.01) return Object.assign(out, { what: 'final', amt: base, label: 'Final invoice', drawType: 'Final (100%)', due: plus(today, d2), days: d2, desc: 'Final invoice — ' + s(p.name) + ' (' + (base !== contract ? 'contract with approved change orders' : 'full contract') + ')' });
+  var top = sur[sur.length - 1], target = r2(base * top.at / 100), amt = r2(target - billed);
   if (amt <= 0.01) return out;
-  var donePct = contract > 0 ? billed / contract * 100 : 0;
+  var donePct = billed / base * 100;
   var nums = sur.filter(function(m){ return m.at > donePct + 0.01; }).map(function(m){ return m.n; }); if (!nums.length) nums = [top.n];
   var fin = top.at >= 100;
   return Object.assign(out, { what: 'draw', amt: amt, nums: nums, isFinal: fin, label: fin ? 'Final invoice' : 'Draw #' + nums.join(' + #'), drawType: fin ? 'Final' : 'Draw ' + top.n + ' (' + top.at + '%)',
@@ -155,7 +156,7 @@ function drag(p, val){
   if (!owns(p)) return false;
   STATS.drags++;
   var to = Math.max(0, Math.min(100, Math.round(num(val)))), from = num(p.pct), now = Date.now(), today = ymd(new Date(now));
-  var pl = plan(p, from, to, C().invoices, today), inv = null, label = '';
+  var pl = plan(p, from, to, C().invoices, today, C().changeOrders), inv = null, label = '';
   if (pl.what === 'nocontract') { var t = s(p.name || 'This job') + ' is at ' + to + '%, but it has no contract amount — no invoice was made. Add the contract amount on the job.'; STATS.notes.push(t); note(t); return true; }
   if (pl.what === 'plan') {
     var PT = W._gcPropTerms; if (!PT || typeof PT.makeDrawInvoice !== 'function') return true;

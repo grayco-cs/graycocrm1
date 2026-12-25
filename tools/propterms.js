@@ -629,14 +629,24 @@ function drawsDue(p, pct){
   var done = invoicedIds(p.id), ds = drawsOf(dp.key, baseOf(p), p);
   return ds.filter(function(d){ return d.amount > 0 && !done[d.id] && reached(d, p, pct); });
 }
+/* patch FINALLEFT: the plan's last draw closes the job: + its approved change orders (a deduct comes off), and never more than what is left. An amount a PM typed for a draw stays */
+function lastLines(p, due, amt){
+  var dp = p.drawPlan, ds = drawsOf(dp.key, baseOf(p), p), last = ds[ds.length - 1], TB = W._gcMoneyStrip && W._gcMoneyStrip.toBill;
+  if (!TB || !last || !(num(p.contract) > 0) || /^(mit|ins)$/.test(dp.key) || !due.some(function(d){ return d.id === last.id; })) return null;
+  var tb = TB(p), co = r2(tb.base - num(p.contract)), out = [], to = r2(amt + co), typed = dp.override && Object.keys(dp.override).some(function(k){ return s(dp.override[k]) !== ''; });
+  if (Math.abs(co) > 0.01) out.push({ id: 'left:co', desc: co > 0 ? 'Approved change orders' : 'Approved change orders (less work)', amt: co });
+  if (!typed && to > tb.left + 0.01) out.push({ id: 'left:billed', desc: 'Already billed on another invoice', amt: r2(tb.left - to) });
+  return out.length ? out : null;
+}
 function makeDrawInvoice(p, pct, why){
   var due = drawsDue(p, pct); if (!due.length) return null;
   if (p.drawPlan.key !== 'mit' && pastDue(p) && !p.stopWorkOverride && due.some(function(d){ return d.ms !== 'punch'; })) return null;   /* ⛔ a draw is past due: the next one waits until it is paid (or an admin overrides) */
   if (why !== 'milestone' && !(W._gcAutoGate ? W._gcAutoGate('progress_autodraw', 1, [s(p.name || p.id)]) : true)) return null;   /* the owner's 🤖 switch: OFF → held, no draft (patch PAYTERMS: a person's ✓ Mark reached is not automation) */
   var today = ymd(new Date()), amt = r2(due.reduce(function(a, d){ return a + d.amount; }, 0)), ret = due.filter(function(d){ return d.ms === 'punch'; })[0];
   var parts = due.map(function(d){ return d.row && W._gcPayTerms ? W._gcPayTerms.short(d) : /^insp:/.test(s(d.ms)) ? d.label.replace(/^Draw at /, '') : d.ms === 'ncdep' ? '20% deposit' : d.ms === 'mitstart' ? money(d.amount) + ' at the start' : d.ms === 'mitdone' ? 'balance at completion' + (d.pending ? ' (final amount follows the insurance approval)' : '') : d.pct ? d.pct + '%' + (d.ms === 'signing' ? ' deposit' : d.ms === 'punch' ? ' retainage' : '') : d.label; });
-  var n = Math.max(0, Math.round(num(p.payTermsDays != null ? p.payTermsDays : 15)));
-  var inv = { id: 'INV' + Date.now() + Math.random().toString(36).slice(2, 5), pid: p.id, type: 'client', drawType: 'Draw plan', drawIds: due.map(function(d){ return d.id; }), drawLines: due.map(function(d){ return { id: d.id, desc: drawLine(d), amt: d.amount }; }),
+  var extra = lastLines(p, due, amt), n = Math.max(0, Math.round(num(p.payTermsDays != null ? p.payTermsDays : 15)));
+  if (extra) { amt = r2(extra.reduce(function(a, x){ return a + x.amt; }, amt)); extra.forEach(function(x){ parts.push((x.amt < 0 ? 'minus ' : 'plus ') + money(Math.abs(x.amt)) + ' ' + x.desc.charAt(0).toLowerCase() + x.desc.slice(1)); }); if (!(amt > 0.01)) return null; }
+  var inv = { id: 'INV' + Date.now() + Math.random().toString(36).slice(2, 5), pid: p.id, type: 'client', drawType: 'Draw plan', drawIds: due.map(function(d){ return d.id; }), drawLines: due.map(function(d){ return { id: d.id, desc: drawLine(d), amt: d.amount }; }).concat(extra || []),
     client: p.client || '', customer: p.client || '', po: p.autoPO || p.po || '', autoPO: p.autoPO || p.po || '', project: p.name || '',
     desc: 'Draw ready — job at ' + Math.round(pct) + '%: ' + money(amt) + ' (' + parts.join(' + ') + ')', amt: amt, date: today,
     due: (function(){ if (p.drawPlan.key === 'oncomp') return plus(s(p.completionDate || p.completedAt || p.completedDate || today).slice(0, 10), n);   /* patch PAYTERMS2: pay on completion — completion + the job's 15 / 30 days */
@@ -650,7 +660,7 @@ function makeDrawInvoice(p, pct, why){
   if (open) {
     var ids0 = arr(open.drawIds), addL = inv.drawLines.filter(function(l){ return ids0.indexOf(l.id) < 0; }); if (!addL.length) return open;
     var lines = arr(open.drawLines).concat(addL), tot = r2(lines.reduce(function(a, l){ return a + num(l.amt); }, 0));
-    var mg = Object.assign({}, open, { drawIds: ids0.concat(addL.map(function(l){ return l.id; })), drawLines: lines, amt: tot, desc: 'Draw ready — job at ' + Math.round(pct) + '%: ' + money(tot) + ' (' + lines.map(function(l){ return s(l.desc); }).join(' + ') + ')', due: inv.due, why: inv.why, updatedAt: new Date().toISOString() });
+    var mg = Object.assign({}, open, { drawIds: ids0.concat(addL.map(function(l){ return l.id; }).filter(function(id){ return !/^left:/.test(id); })), drawLines: lines, amt: tot, desc: 'Draw ready — job at ' + Math.round(pct) + '%: ' + money(tot) + ' (' + lines.map(function(l){ return s(l.desc); }).join(' + ') + ')', due: inv.due, why: inv.why, updatedAt: new Date().toISOString() });
     var swap = function(l){ return (Array.isArray(l) ? l : []).map(function(x){ return x && s(x.id) === s(open.id) ? mg : x; }); };
     if (typeof W._setInvoices === 'function') W._setInvoices(swap); else if (W._gcApplySync) W._gcApplySync('invoices', swap(C().invoices));
     try { if (W._crm && Array.isArray(W._crm.invoices)) W._crm.invoices = swap(W._crm.invoices); } catch (x) {}
