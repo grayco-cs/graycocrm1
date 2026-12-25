@@ -10,7 +10,7 @@ if BLOCK not in src:
     a = src.index('<script id="gc-patch-fieldguard">'); src = src[:a] + BLOCK + '\n' + src[a:]
 def once(old, new):
     global src
-    if new in src: return
+    if new in src or '__GC_PATCH_IFSAME__' in src: return   # tools/patch_SENDLESS.py built on these lines
     assert src.count(old) == 1, ('anchor', src.count(old), old[:90]); src = src.replace(old, new)
 once("""                  try{ keepCloudOnly(b, cloud); fixBody(b);""",
      """                  var j3 = null; try{ if(window._gcJob3) j3 = window._gcJob3.wire(b, cloud, KEY); }catch(e){}   /* patch JOB3: combined, never one over the other */
