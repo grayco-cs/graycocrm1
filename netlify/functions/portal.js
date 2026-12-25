@@ -138,6 +138,7 @@ const KV_KEYS = ['projects', 'invs', 'invoices', 'cos', 'changeOrders', 'estimat
                  'customers', 'leads', 'punch', 'projectPayments', 'gc_deleted_projects', 'gc_tombstones' /* patch DELCASCADE */, 'gc_tombstones_cleared' /* patch INVRULE: brought back */, 'gc_claims', 'jobAutoDefaults', 'gc_companies',   /* patch COTRAIN: the marketing switch of each company */
                  'gc_app_news',   /* patch APPNEWS: news and offers on every customer's portal */
                  'gc_inv_sent',   /* patch INVRULE: an invoice a person just sent, until that computer's own save is in the list (_lib/invsend.js late) */
+                 'gc_est_late',   /* patch ESTSENTSHARE: an estimate that just went out, until a CRM page has saved it as sent (_lib/estpdf.js late) */
                  'gc_portal_auto_posts',   /* patch AUTAI: approved weekly updates / voice posts */
                  'gc_doc_categories',   /* patch PORTALFIX3: the company's own document categories (customer-visible ones are portal sections) */
                  'gc_senior_pm', 'gc_team_settings',   /* patch PMG: the Senior PM, "APMs may approve" (Admin → Employees) */
@@ -233,7 +234,7 @@ async function crmData(force){
   if (!force && kvCache && Date.now() - kvCache.at < KV_TTL) return kvCache.data;
   const data = await kvRead(KV_KEYS);
   try { const sv = await kvRead(['subs', 'vendors']); SUBN = DSC().subNameList(sv); } catch (e) {}   /* patch SCOPERULE: only the names are kept */
-  { const IS0 = require('./_lib/invsend.js'); IS0.dropDeleted(data); IS0.late(data); }   /* patch INVRULE: a deleted invoice is not the customer's; one just sent shows as it was sent */
+  { const IS0 = require('./_lib/invsend.js'); IS0.dropDeleted(data); IS0.late(data); require('./_lib/estpdf.js').late(data); }   /* patch INVRULE: a deleted invoice is not the customer's; one just sent shows as it was sent */
   kvCache = { at: Date.now(), data: data };
   return data;
 }
@@ -5116,7 +5117,7 @@ async function payAppsView(data, p){
 }
 /* for portal-reminders.js and the tests */
 exports._a2hs = { linkMailHtml: linkMailHtml };   /* patch A2HS: tests (the home-screen tip in the portal link e-mail) */
-exports._core = { gateSeen: gateSeen, gateSeenSet: gateSeenSet, estPaper: estPaper, estStop: estStop, invOfProject: invOfProject, gateQueue: gateQueue, isCustomerInvoice: isCustomerInvoice,   /* patch ACCTBOARD */
+exports._core = { gateSeen: gateSeen, gateSeenSet: gateSeenSet, gateScan: gateScan, estPaper: estPaper, estStop: estStop, invOfProject: invOfProject, gateQueue: gateQueue, isCustomerInvoice: isCustomerInvoice,   /* patch ACCTBOARD */
   verDocs: verDocs, docVerOf: docVerOf,   /* patch PORTALDOCS */
   starterFirst: starterFirst, pwSentence: pwSentence, withPwLine: withPwLine, firstForPid: firstForPid, seniorPm: async function(){ let d = {}; try { d = await crmData(true); } catch (e) {} return PEOPLE().seniorPm(d.users, d.gc_senior_pm); }, people: PEOPLE, JA: JA, jaAllows: jaAllows, pmByName: async function(name){ const n = s(name); if (!n) return null; let d = {}; try { d = await crmData(true); } catch (e) {} return pmOf(d, { pm: n }); }, officeTodo: officeTodo, taskListOf: taskListOf, kvListUpdate: kvListUpdate, queueApproval: queueApproval, gateScan: gateScan, gateState: gateState, gateGet: gateGet, gateAllows: gateAllows, staffLiveDoc: staffLiveDoc, gateKeyOf: gateKeyOf, gateSet: gateSet, GATE_KEY: GATE_KEY, _gateReset: function(){ GATE_LAST = null; GATE_AT = 0; }, approvalAction: approvalAction, aqMerge: aqMerge, AQ_KEY: AQ_KEY, LINK_PH: LINK_PH, notifyDocs: notifyDocs, notifyAll: notifyAll, noticeItems: noticeItems, sendLink: sendLink, settingsGet: settingsGet, warrantyOf: warrantyOf, buildView: buildView, runReminders: runReminders, stageOf: stageOf, gdocInfo: gdocInfo, ccIdOf: ccIdOf,
   newToken: newToken, invoiceAndJob: invoiceAndJob, grayCoPhotos: grayCoPhotos, escalateDue: escalateDue, apprSweep: apprSweep, trustSweep: trustSweep, apprTodo: apprTodo, aqOutcome: aqOutcome, mktTodoSweep: mktTodoSweep, isMktTodo: isMktTodo, apprCloseCopies: apprCloseCopies, apprDecidedInfo: apprDecidedInfo, apprAlreadySay: apprAlreadySay, apprAfter: apprAfter, escalatedOrDue: escalatedOrDue, ESC_MS: ESC_MS, PORTAL_ESC_MS: PORTAL_ESC_MS, portalSide: portalSide, approvedReminder: approvedReminder, aqSend: aqSend, replyToFor: replyToFor, invoiceDoc: invoiceDoc, invoicePdf: invoicePdf, invNumber: invNumber, invCustStatus: invCustStatus,

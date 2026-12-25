@@ -48,6 +48,10 @@ function put(id, f){ var one = null, map = function(l){ return (Array.isArray(l)
   try { if (W._crm && Array.isArray(W._crm.invoices)) W._crm.invoices = map(W._crm.invoices); } catch (e) {}
   if (one) save();
   return one; }
+/* patch OWNSAVE: refused because somebody changed it: this screen takes the cloud's copy, so "close it, open it again" shows what they made of it (nothing is saved here) */
+async function refresh(id){ try { var l = typeof W._gcCloudGet === 'function' ? await W._gcCloudGet('invs') : null, n = arr(l).filter(function(x){ return s(x.id) === s(id); })[0]; if (!n) return;
+  var map = function(l){ return (Array.isArray(l) ? l : []).map(function(x){ return x && s(x.id) === s(id) ? n : x; }); };
+  if (typeof W._setInvoices === 'function') W._setInvoices(map); if (W._crm && Array.isArray(W._crm.invoices)) W._crm.invoices = map(W._crm.invoices); } catch (e) { warn(e); } }
 /* the whole list, the CRM's own save (merged by id) */
 function save(){ try { var l = W._crm && W._crm.invoices; if (Array.isArray(l) && l.length && typeof W._supaUpsert === 'function') W._supaUpsert('invs', l); } catch (e) { warn(e); } }
 var KEYS = ['status', 'sentDate', 'sentBy', 'sendPress', 'autoSentAt'];
@@ -81,8 +85,9 @@ async function go(id, o){
     var c = await post({ op: 'invsend', invoiceId: id, check: true, inv: iv });
     if (c.offline) return { ok: false, offline: true, error: 'No internet. Nothing was sent. Press Send again when you are back online.' };
     if (c.already) { if (!/sent|paid/.test(low(iv.status))) { stamp(id, null); after(iv); } return { ok: true, already: true, say: c.say || 'Already sent.' }; }
+    if (c.changed) await refresh(id);
     if (!c.ok && !c.retry) return { ok: false, error: c.error || 'It could not be sent. Try again.' };
-    var u = me(), press = { by: u.name, email: u.email, at: new Date().toISOString() }, base = s(iv.updatedAt), was = stamp(id, press), j = null, T = [1200, 4000];
+    var u = me(), press = { by: u.name, email: u.email, at: new Date().toISOString() }, base = c.ok && Date.parse(s(c.base)) > (Date.parse(s(iv.updatedAt)) || 0) ? s(c.base) : s(iv.updatedAt) /* patch OWNSAVE: his own save's time */, was = stamp(id, press), j = null, T = [1200, 4000];
     for (var i = 0; i <= T.length; i++) {   /* the invoice goes with the press (this computer's own save can take half a minute); a dropped line: twice more */
       if (i) await wait(T[i - 1]);
       j = await post({ op: 'invsend', invoiceId: id, inv: invOf(id), was: base });   /* base: the invoice's own time before the stamp */

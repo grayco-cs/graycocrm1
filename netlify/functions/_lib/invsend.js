@@ -154,7 +154,7 @@ async function send(body, who, D){
   const went = mine(cur.list).find(function(x){ return /^(sent|recorded|scheduled|sending)$/.test(s(x.status)) && !(x.status === 'scheduled' && NC().cardOld(x)); });   /* NEWONLY: held since before January 4 = it never went; this press sends it */
   if (went) { const o = await settle(D, s(went.id)); return out(200, Object.assign({ ok: true, already: true, id: s(went.id), invoiceId: id, say: o.held || o.scheduled ? say(o, name) : 'Already sent to ' + (name || 'the customer') + '.' }, o)); }
   const no = await stop(D, data, p, r); if (no) return out(200, Object.assign({ ok: false, invoiceId: id }, no));
-  if (body.check === true) { if (!(await note(D, { id: id, at: new Date().toISOString(), by: em, ask: true }))) return out(502, { ok: false, retry: true, error: 'Could not save it. Press Send again.' }); return out(200, { ok: true, ready: true, invoiceId: id, to: name }); }
+  if (body.check === true) { if (!(await note(D, { id: id, at: new Date().toISOString(), by: em, ask: true }))) return out(502, { ok: false, retry: true, error: 'Could not save it. Press Send again.' }); return out(200, { ok: true, ready: true, invoiceId: id, to: name, base: got ? got.base : '' }); }   /* patch OWNSAVE: base = the time of the saved copy his was just compared with */
   if (!D.isCustomerInvoice(r)) return out(200, { ok: false, retry: true, notSaved: true, error: 'The invoice is not saved in the cloud yet.' });
   if (got) {   /* kept before anything goes out: the portal shows it as soon as the message is there */
     const k = await note(D, { id: id, at: new Date().toISOString(), by: em, base: got.base, inv: got.inv });

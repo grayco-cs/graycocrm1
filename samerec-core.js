@@ -15,7 +15,16 @@ var MONEY = ['payments', 'onlinePays', 'paid', 'paidInFull', 'paidAt', 'paidDate
 function s(v){ return v == null ? '' : String(v).trim(); }
 function ms(v){ var t = Date.parse(s(v)); return isFinite(t) ? t : 0; }
 function val(o, k){ var y = o[k]; return y == null || y === '' || y === false || (Array.isArray(y) && !y.length) ? '' : JSON.stringify(y); }
+/* patch OWNSAVE: a customer invoice without a due date gets one at its first save (30 days after its date, "Net 30"; index.html, the due-date stamp), and the
+   screen it was made on keeps the bare copy: read both filled in, so his own save is not somebody else's change */
+function filled(r){
+  if (!r || r.type !== 'client') return r;
+  var due = s(r.due) || s(r.dueDate), d = /^\d{4}-\d{2}-\d{2}/.exec(s(r.sentDate || r.sent || r.date || r.created || r.invoiceDate));
+  if (!due && d) { d = new Date(d[0] + 'T12:00:00Z'); if (isFinite(d.getTime())) { d.setUTCDate(d.getUTCDate() + 30); due = d.toISOString().slice(0, 10); } }
+  return Object.assign({}, r, { due: due, dueDate: due, terms: s(r.terms) || 'Net 30' });
+}
 function same(a, b){
+  a = filled(a); b = filled(b);
   var k = {}; Object.keys(a || {}).concat(Object.keys(b || {})).forEach(function(x){ if (STAMPS.indexOf(x) < 0 && x.charAt(0) !== '_') k[x] = 1; });
   return Object.keys(k).every(function(x){ return val(a, x) === val(b, x); }) && (s(a.status).toLowerCase() === s(b.status).toLowerCase() || /^(draft|pending|pm_review|sent|)$/.test(s(b.status).toLowerCase()));
 }
