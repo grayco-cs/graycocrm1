@@ -23,8 +23,10 @@ function invoiceOf(data, id){ return arr(data.invs).concat(arr(data.invoices)).f
 function dead(r){ return !r || r.deleted || r._deleted || r.archived || /void|cancel|delet|archiv|reject/.test(low(r.status)); }
 /* patch SENTFAIL: an invoice e-mail that waited on the ✋ "same e-mail to many people" card: is that invoice still what was sent? */
 async function heldInvoice(item){
-  if (!s(item && item.mass)) return ''; const c = (await _D.list('gc_approval_queue')).find(x => Array.isArray(x.massHeld) && x.massHeld.indexOf(s(item.id)) > -1), m = (c && c.meta) || {}; if (!c || !s(m.invoiceId)) return '';
+  if (!s(item && item.mass)) return ''; const l = await _D.list('gc_approval_queue'), has = (x, k) => Array.isArray(x[k]) && x[k].indexOf(s(item.id)) > -1, c = l.find(x => has(x, 'massHeld')), m = (c && c.meta) || {};
+  if (c ? c.status !== 'scheduled' : l.some(x => has(x, 'massWas'))) return 'it was taken back'; if (!c || !s(m.invoiceId)) return '';   /* Undo, or its own card was decided another way */
   const C = _D.core(), data = await _D.data(), r = invoiceOf(data, s(m.invoiceId)); if (dead(r) || require('./invsend.js').deleted(data, s(m.invoiceId))) return 'the invoice was voided or removed';
+  if (r.handedAt || r._sentFromField || (c.byClick && low(r.status) === 'sent' && !r.sendPress && !r.autoSentAt)) return 'marked as sent by hand';
   const b = C.invBalance(r); if (!(b > 0)) return 'the invoice is paid'; const b0 = Number(m.balance); return isFinite(b0) && Math.abs(b - b0) > 0.004 ? 'the invoice was changed while it waited' : '';
 }
 async function why(item, nowMs){

@@ -456,6 +456,16 @@ async function massSweep(){ const by = {}; (await list()).forEach(x => { if (x.s
 async function massApprove(id){ let n = 0; await cas(st => { n = 0; st.items.forEach(x => { if (x.mass !== id || x.status !== 'mass') return; x.status = 'held'; x.releaseAt = iso(now()); x.meta = Object.assign({}, x.meta, { massOk: true }); n++; }); return n > 0; }); await massNew(id); return n; }
 /* decided: a later flood of the same message is a new card */
 async function massNew(id){ try { await massCas(st => { const c = arr(st.c).find(x => x.id === id); if (c) { delete c.card; c.id = c.id.split('_')[0] + '_' + now().toString(36); } return true; }); } catch (e) {} }
+/* patch SENTFAIL: "↩ Undo" on an invoice that waits here: its message comes off the list → true; one already on its way or gone stays → false. An empty ✋ card is closed, the others get the right number */
+async function takeBack(ids, why){
+  let gone = false, left = {}; const r = await cas(st => { gone = false; left = {}; const l = st.items.filter(x => ids.indexOf(x.id) >= 0); if (l.some(x => /^(sending|sent)$/.test(x.status))) { gone = true; return false; }
+    let n = 0; l.forEach(x => { if (!/^(mass|held)$/.test(x.status)) return; if (x.status === 'mass') left[x.mass] = 0; x.status = 'skipped'; x.error = why; x.doneAt = iso(now()); delete x.claim; n++; });
+    st.items.forEach(x => { if (x.status === 'mass' && left[x.mass] !== undefined) left[x.mass]++; }); return n > 0; });
+  if (gone) return false; if (!r || !r.ok) return null;
+  for (const id of Object.keys(left)) { try { if (left[id]) await syncMassCard(id, 'appr_mass_' + id, left[id]); else { const C = require('../portal.js')._core, at = iso(now()), is = x => x && s((x.meta || {}).mass) === id && x.status === 'waiting';
+    await C.kvListUpdate(C.AQ_KEY, l => { const y = l.filter(is); if (!y.length) return null; y.forEach(x => { x.status = 'rejected'; x.rejectedBy = 'GrayCo'; x.rejectedAt = x.updatedAt = at; x.reason = 'nothing waits on it any more'; }); return { list: l, check: l2 => !l2.some(is) }; }); await massNew(id); } } catch (e) {} }
+  return true;
+}
 /* patch NEWONLY: January 4 — what was held before it never goes. A person's own scheduled text (rule 'post') and subs stay. → the list for the office */
 async function dropBefore(ms, why){
   let l = []; const go = () => cas(st => { l = []; st.items.forEach(x => { if (!/^(held|mass)$/.test(x.status) || ruleIt(x) !== 'cust' || Date.parse(x.heldAt || 0) >= ms) return;
@@ -622,7 +632,7 @@ async function sendNow(id){
 async function noteNotices(){ try { await cas(st => { if (st.notices) return false; st.notices = true; return true; }); } catch (e) {} }
 async function list(){ const cur = await store.read(); return load(cur.v).items; }
 
-module.exports = { dropBefore, holdStopped, massClass, mass, massApprove, massReject, massSweep, massBox, byPerson, personWrap, syncMassCard, MASS, MASS_KEY, POST_RUN, TZ, KEY, SAY, TEXT_SAY, POST_SAY, START_H, TEXT_START_H, END_H, POST_START_H, POST_END_H, GAP_MS, DAY_MAX, WEEK_MAX, ALLOW, parts, hour, quiet, textQuiet, postQuiet, quietFor, nextRelease, nextPost, slot, isAuto, windowStart, heldNow, atCentral, off, run, ctx, tag, allowed,
+module.exports = { takeBack, dropBefore, holdStopped, massClass, mass, massApprove, massReject, massSweep, massBox, byPerson, personWrap, syncMassCard, MASS, MASS_KEY, POST_RUN, TZ, KEY, SAY, TEXT_SAY, POST_SAY, START_H, TEXT_START_H, END_H, POST_START_H, POST_END_H, GAP_MS, DAY_MAX, WEEK_MAX, ALLOW, parts, hour, quiet, textQuiet, postQuiet, quietFor, nextRelease, nextPost, slot, isAuto, windowStart, heldNow, atCentral, off, run, ctx, tag, allowed,
   classify, decide, guard, hold, heldResponse, heldOf, release, sendNow, noteNotices, list, staffMail,
   _t: { groupItem, innerOf, setNow: f => { nowFn = f; }, setStore: st => { store = st || dbStore; massStore = st ? module.exports._t.memStore() : null; massMem = { c: [] }; }, setMassStore: st => { massStore = st || null; massMem = { c: [] }; }, massMemReset: () => { massMem = { c: [] }; }, setMassCard: f => { massCard = f || null; }, setSender: f => { sender = f || sendItem; }, setAfterSend: f => { afterSend = f || null; }, setStale: f => { staleFn = f || null; }, memStore: function(){
     let row = null, n = 0;
