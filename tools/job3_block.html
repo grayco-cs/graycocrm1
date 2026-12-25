@@ -179,8 +179,12 @@ var api = W._gcJob3 = {
   },
   /* the upload landed: what went up as it was here is now the common copy (a combined one comes back with the next read) */
   sent: function(rows, KEY, M){ (Array.isArray(rows) ? rows : [rows]).forEach(function(row){ if (!row || row.key !== KEY) return; var v = row.value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return; } } if (!Array.isArray(v)) return;
-    v.forEach(function(r){ var id = idOf(r); if (!id) return; SEEN[id] = r; if (M && M[id]) return;
-      var p = M && M['\u0000pre'] && M['\u0000pre'][id]; if (!p || same(p, r) || bare(p) === bare(r)) setBase(id, r); else if (!BASE[id]) BASE[id] = lack(r, p); }); }); }   /* patch SENDLESS: fields put in on the way out are not here yet */
+    v.forEach(function(r){ var id = idOf(r); if (!id) return; SEEN[id] = r;
+      /* field by field: only what this device has too is common now. What was put in on the way out is not here yet; the order of the words does not matter
+         (the database has its own), or a later "off again" would look like "never changed" and the cloud's "on" would win. */
+      var p = M && M['\u0000pre'] && M['\u0000pre'][id], b = BASE[id]; if (!p || same(p, r)) { setBase(id, r); return; } if (!b) { BASE[id] = lack(r, p); return; }
+      var q = Object.assign({}, b); Object.keys(Object.assign({}, b, p, r)).forEach(function(k){ if (META[k] || canon(p[k]) !== canon(r[k])) return; if (r[k] === undefined) delete q[k]; else q[k] = r[k]; });
+      if (at(p) > at(b)) { q.updatedAt = p.updatedAt; q.savedAt = p.savedAt; } setBase(id, q); }); }); }   /* patch SENDLESS */
 };
 /* this device's list as it was when the page opened, read before anything starts */
 try { var q = W.indexedDB.open('grayco_crm');

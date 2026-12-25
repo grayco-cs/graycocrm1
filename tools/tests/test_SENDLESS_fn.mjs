@@ -103,4 +103,15 @@ const open = l => { const p = page(); p.seen(C(l)); p.disk(C(l)); return p; };
   let l2 = C(l); const keep = J(l2); o.write('projectDocs', l2); ok(J(l2) === keep, 'the same list written again: nothing marked', n0);
   l2 = C(l2); delete l2[9].name; o.write('projectDocs', l2); ok(l2[9].updatedAt !== T(0), 'a field taken off marks that one');
   o = mk(); l = docs(); o.write('projectDocs', l); ok(changed(l) === 0, 'the first write after opening (nothing to compare with) marks nothing that already has a time', changed(l)); }
+{ /* 20. on, then off again, with the database that keeps the words of a record in ITS own order (length, then letters). A person's undo stays. (review of r355) */
+  const jb = v => Array.isArray(v) ? v.map(jb) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort((a, b) => a.length - b.length || (a < b ? -1 : 1)).map(k => [k, jb(v[k])])) : v, wait = ms => new Promise(r => setTimeout(r, ms));
+  const s0 = [{ id: 'A', name: 'Sample Kitchen', status: 'active', hot: false, updatedAt: T(0), notesList: [{ id: 'n1', text: 'one', at: 'x' }], punch: [{ id: 'p1', text: 'paint', done: false }] }], row = (o, n, x) => [Object.assign(C(o[0]), { updatedAt: T(n) }, x)];
+  const note = { notesList: [{ id: 'n1', text: 'one', at: 'x' }, { id: 'n2', text: 'mine', at: 'y', by: 'Pat' }] };
+  const save = (p, db, l) => { const b = { key: 'projects', value: C(l) }, cl = C(db.v); p.disk(C(l)); const m = p.wire(b, cl, 'projects'); p.settle(b, cl, 'projects'); db.v = jb(C(b.value)); p.sent([b], 'projects', m); return db.v[0]; };
+  for (const back of [false, true]) { const how = back ? ' (the list is read back after each save)' : '', go = async (first, on, off) => { const db = { v: jb(s0) }, p = open(C(db.v)); p._touch(); await wait(3); let l = s0; for (const x of [first, on, off]) { l = row(l, Date.now() % 1e4 + 1, x); save(p, db, l); if (back) { p.seen(C(db.v)); p.disk(C(l)); } } return db.v[0]; };
+    let o = await go(note, { punch: [{ id: 'p1', text: 'paint', done: true }] }, { punch: [{ id: 'p1', text: 'paint', done: false }] }); ok(o.punch[0].done === false && o.notesList.length === 2, 'a punch item ticked, then unticked: stays unticked' + how, o.punch);
+    o = await go(note, { hot: true }, { hot: false }); ok(o.hot === false, 'a switch on, then off: stays off' + how, o.hot);
+    o = await go({ punch: [{ id: 'p1', text: 'paint', done: false }, { id: 'p2', text: 'trim', done: false }] }, note, { notesList: [{ id: 'n1', text: 'one', at: 'x' }] }); ok(o.notesList.length === 1 && o.punch.length === 2, 'a note added, then deleted: stays gone' + how, o.notesList); }
+  const db = { v: jb(s0) }, p = open(C(db.v)); p._touch(); await wait(3); db.v = jb(row(db.v, 9, { client: 'Sample Two' })); const on = row(s0, 20, { hot: true }); save(p, db, on); const o = save(p, db, row(on, 30, { hot: false }));
+  ok(o.hot === false && o.client === 'Sample Two', 'a coworker saved in between, on, then off: off, and the coworker\'s change stays', [o.hot, o.client]); }
 console.log('\n' + pass + ' ok, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
