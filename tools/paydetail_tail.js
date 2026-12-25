@@ -168,7 +168,7 @@ function save(id, f){
     /* the register line that stands for this invoice: its own id, SUB_<id>, or (a bill) its cost row's line EXPENSE_<row> — the
        register posts the payment ONTO that line, so that is the one to put back on undo */
     var keys = [String(r.id), 'SUB_' + r.id].concat(isBill(r) ? arr(crm().expenses).filter(function(e){ return String(e.subInvId || '') === String(r.id); }).map(function(e){ return 'EXPENSE_' + e.id; }) : []);
-    var cur = null; keys.some(function(k){ cur = R.filter(function(x){ return x && String(x.srcInvId) === k; })[0] || null; return !!cur; });
+    var cur = null; keys.some(function(k){ cur = R.filter(function(x){ return x && String(x.srcInvId) === k && !x._dupOf; })[0] || null; return !!cur; });   /* patch TWINLINE: the line that counts */
     var expPrev = {}, expNew = {};
     /* the job's cost row (bills): worked out from what is on screen, then written in one go */
     if (isBill(r)) arr(crm().expenses).forEach(function(e){
@@ -184,7 +184,7 @@ function save(id, f){
     if (Object.keys(expNew).length) setExp(function(E){ return E.map(function(e){ return e && expNew[e.id] ? putBack(e, expNew[e.id]) : e; }); });
     keep(r, y, 'Payment details');   /* patch PAYKEEP */
     setInv(function(L){ return L.map(function(x){ return x && String(x.id) === String(r.id) ? y : x; }); });
-    if (r.pid) { if (full) reg(regRow(y, true, d, cl)); else if (wasFull) reg(cl ? invoicedRegRow(r) : unpaidRegRow(r)); }
+    if (r.pid) { if (full) reg(Object.assign(regRow(y, true, d, cl), cur && String(cur.srcInvId) === 'SUB_' + r.id ? { srcInvId: cur.srcInvId } : null));   /* patch TWINLINE: onto it */ else if (wasFull) reg(cl ? invoicedRegRow(r) : unpaidRegRow(r)); }
     return { ok: true, entry: entry, invoice: y };
   });
 }

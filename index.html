@@ -120011,7 +120011,7 @@ window._gcRefusedCount = function(){ console.log('[GC] '+refused.n+' duplicate r
           if(Array.isArray(rows) && exp.srcInvId){
             var _bare=String(exp.srcInvId).replace(/^(SUB_|SUPPLIER_|EXPENSE_)/,'');
             var _twin=rows.filter(function(r){ return r && r.srcInvId && String(r.srcInvId)!==String(exp.srcInvId) && String(r.srcInvId).replace(/^(SUB_|SUPPLIER_|EXPENSE_)/,'')===_bare; })[0];
-            if(_twin){
+            if(_twin && !(low(exp.status)==='paid' && rows.some(function(r){ return r && r.srcInvId===exp.srcInvId && !r._dupOf; }))){   /* patch TWINLINE: its own line */
               var _paidNow = low(exp.status)==='paid' && low(_twin.status)!=='paid';
               if(!_paidNow){ noteRefusal(exp); return; }
               exp=Object.assign({}, exp, {srcInvId:_twin.srcInvId, _id:_twin._id});
@@ -129871,6 +129871,16 @@ function mark(list, why){
       var keep=cluster[0]; cluster.forEach(function(ci){ if(score(out[ci])>score(out[keep])) keep=ci; });
       cluster.forEach(function(ci){ if(ci===keep) return; dup[ci]=idOf(out[keep]); reasons.push({id:idOf(out[ci]), amount:(amt(out[ci])/100).toFixed(2), date:date(out[ci]), desc:(out[ci].desc||'').slice(0,40), payee:out[ci].payee||out[ci].vendor||'', keptRow:idOf(out[keep]), keptDesc:(out[keep].desc||'').slice(0,40)}); });
     }
+  });
+  /* patch TWINLINE: the same bill */ /* its lines (SUB_x and x) are one movement of money on whatever day each was written */
+  var bills={};
+  for(var q=0;q<out.length;q++){ var rq=out[q]; if(!rq||dup[q]!==undefined||!rq.srcInvId||!idOf(rq)||!amt(rq)) continue;
+    var bk=[String(rq.srcInvId).replace(/^(SUB_|SUPPLIER_)/,''), amt(rq), inc(rq)?'in':'out'].join('|'); (bills[bk]=bills[bk]||[]).push(q); }
+  Object.keys(bills).forEach(function(k){
+    var c=bills[k]; if(c.length<2) return;
+    var keep=c[0]; c.forEach(function(ci){ if(score(out[ci])>score(out[keep])) keep=ci; });
+    c.forEach(function(ci){ if(ci===keep) return; dup[ci]=idOf(out[keep]); Object.keys(dup).forEach(function(o){ if(dup[o]===idOf(out[ci])) dup[o]=idOf(out[keep]); });
+      reasons.push({id:idOf(out[ci]), amount:(amt(out[ci])/100).toFixed(2), date:date(out[ci]), desc:(out[ci].desc||'').slice(0,40), payee:out[ci].payee||out[ci].vendor||'', keptRow:idOf(out[keep]), keptDesc:(out[keep].desc||'').slice(0,40)}); });
   });
   for(var m=0;m<out.length;m++){
     var r2=out[m]; if(!r2) continue;
@@ -295501,7 +295511,7 @@ function save(id, f){
     /* the register line that stands for this invoice: its own id, SUB_<id>, or (a bill) its cost row's line EXPENSE_<row> — the
        register posts the payment ONTO that line, so that is the one to put back on undo */
     var keys = [String(r.id), 'SUB_' + r.id].concat(isBill(r) ? arr(crm().expenses).filter(function(e){ return String(e.subInvId || '') === String(r.id); }).map(function(e){ return 'EXPENSE_' + e.id; }) : []);
-    var cur = null; keys.some(function(k){ cur = R.filter(function(x){ return x && String(x.srcInvId) === k; })[0] || null; return !!cur; });
+    var cur = null; keys.some(function(k){ cur = R.filter(function(x){ return x && String(x.srcInvId) === k && !x._dupOf; })[0] || null; return !!cur; });   /* patch TWINLINE: the line that counts */
     var expPrev = {}, expNew = {};
     /* the job's cost row (bills): worked out from what is on screen, then written in one go */
     if (isBill(r)) arr(crm().expenses).forEach(function(e){
@@ -295517,7 +295527,7 @@ function save(id, f){
     if (Object.keys(expNew).length) setExp(function(E){ return E.map(function(e){ return e && expNew[e.id] ? putBack(e, expNew[e.id]) : e; }); });
     keep(r, y, 'Payment details');   /* patch PAYKEEP */
     setInv(function(L){ return L.map(function(x){ return x && String(x.id) === String(r.id) ? y : x; }); });
-    if (r.pid) { if (full) reg(regRow(y, true, d, cl)); else if (wasFull) reg(cl ? invoicedRegRow(r) : unpaidRegRow(r)); }
+    if (r.pid) { if (full) reg(Object.assign(regRow(y, true, d, cl), cur && String(cur.srcInvId) === 'SUB_' + r.id ? { srcInvId: cur.srcInvId } : null));   /* patch TWINLINE: onto it */ else if (wasFull) reg(cl ? invoicedRegRow(r) : unpaidRegRow(r)); }
     return { ok: true, entry: entry, invoice: y };
   });
 }
