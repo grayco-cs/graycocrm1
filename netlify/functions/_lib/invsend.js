@@ -125,6 +125,7 @@ async function stop(D, data, p, r){
 }
 function say(o, name){
   const to = name || 'the customer';
+  if (o.waits) return s(o.error) || 'Waits in Approvals.';   /* patch SENTFAIL */
   if (o.held) return NC().started() ? 'Saved. It goes to ' + to + ' when data-entry mode ends.' : 'Saved, not sent. Messages to customers start January 4 and nothing from before goes out. Press Send again then.';
   if (o.scheduled) return 'Sent. ' + to + ' sees it in the portal now; the message goes at 9 AM.';
   if (o.sending) return 'It is on its way to ' + to + '.';
@@ -133,6 +134,12 @@ function say(o, name){
 }
 /* patch SENTFAIL: it did not go: the copy the press brought along is no longer laid over the saved invoice (the portal would show it as sent) */
 async function dropCopy(D, id, em){ try { await D.kvListUpdate(SENT, function(l){ const y = arr(l).filter(function(x){ return !(s(x.id) === id && x.inv && low(x.by) === em); }); return y.length === arr(l).length ? { list: null } : { list: y, check: function(l2){ return !arr(l2).some(function(x){ return s(x.id) === id && x.inv && low(x.by) === em; }); } }; }); } catch (e) {} }
+/* it waited on the ✋ card and went now: the customer's portal shows it at once; the CRM page that saves it as sent may come minutes later */
+async function wentLate(D, id, card, at){
+  const c = savedOf(D.data, id); if (!c || deleted(D.data, id) || !/^(|draft|pending|pm_review)$/.test(low(c.status))) return false;
+  const day = new Date(at).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }), due = rule().dueOn(c, day), b = card.byClick || {};
+  return note(D, { id: id, at: new Date().toISOString(), by: low(b.email) || 'crm', base: s(c.updatedAt) || new Date(0).toISOString(), inv: Object.assign({}, c, { status: 'sent', sentDate: day, sentBy: s(b.name), due: due, dueDate: due, sendWaits: '', sendFailed: '' }) });
+}
 /* another press (or the other computer) may be sending this same card right now: look again for a moment before saying anything */
 async function settle(D, cid){
   for (let i = 0; ; i++) {
@@ -159,7 +166,7 @@ async function send(body, who, D){
   const mine = function(l){ return arr(l).filter(function(x){ return s(x.id) === 'appr_inv_' + id || (s((x.meta || {}).invoiceId) === id && /^(invoice|final_invoice)$/.test(s(x.kind))); }); };
   const cur = await D.kvListRead(D.AQ_KEY); if (!cur) return out(502, { ok: false, retry: true, error: 'Could not read the approvals list.' });
   const went = mine(cur.list).find(function(x){ return /^(sent|recorded|scheduled|sending)$/.test(s(x.status)) && !(x.status === 'scheduled' && NC().cardOld(x)); });   /* NEWONLY: held since before January 4 = it never went; this press sends it */
-  if (went) { const o = await settle(D, s(went.id)); return out(200, Object.assign({ ok: true, already: true, id: s(went.id), invoiceId: id, say: o.held || o.scheduled ? say(o, name) : 'Already sent to ' + (name || 'the customer') + '.' }, o)); }
+  if (went) { const o = await settle(D, s(went.id)); if (o.waits) return out(200, Object.assign({}, o, { ok: false, id: s(went.id), invoiceId: id, say: say(o, name) })); return out(200, Object.assign({ ok: true, already: true, id: s(went.id), invoiceId: id, say: o.held || o.scheduled ? say(o, name) : 'Already sent to ' + (name || 'the customer') + '.' }, o)); }
   const no = await stop(D, data, p, r); if (no) return out(200, Object.assign({ ok: false, invoiceId: id }, no));
   if (body.check === true) { if (!(await note(D, { id: id, at: new Date().toISOString(), by: em, ask: true }))) return out(502, { ok: false, retry: true, error: 'Could not save it. Press Send again.' }); return out(200, { ok: true, ready: true, invoiceId: id, to: name, base: got ? got.base : '' }); }   /* patch OWNSAVE: base = the time of the saved copy his was just compared with */
   if (!D.isCustomerInvoice(r)) return out(200, { ok: false, retry: true, notSaved: true, error: 'The invoice is not saved in the cloud yet.' });
@@ -175,7 +182,7 @@ async function send(body, who, D){
     /* the card's words are from the day it was made: they are made new from the invoice he sends now (words a person typed stay while the amount is the same) */
     let fr = null; const b0 = Number((open.meta || {}).balance); if (/^(invoice|final_invoice)$/.test(s(open.kind)) && (!s(open.editedBy) || !isFinite(b0) || Math.abs(D.balance(r) - b0) > 0.004)) fr = await D.freshCard(open, data, true);
     const w = await D.kvListUpdate(D.AQ_KEY, function(l){ const x = l.find(function(y){ return y && s(y.id) === cid; }); if (!x || (/^(sent|recorded|scheduled|sending)$/.test(s(x.status)) && !(x.status === 'scheduled' && NC().cardOld(x)))) return { list: null, result: x };
-      ['pauseHeld', 'pauseHeld0', 'heldSay', 'releaseAt', 'startOff', 'expiredAt', 'cappedAt'].forEach(function(k){ delete x[k]; });
+      ['pauseHeld', 'pauseHeld0', 'heldSay', 'releaseAt', 'startOff', 'expiredAt', 'cappedAt', 'massHeld', 'reason'].forEach(function(k){ delete x[k]; });
       if (fr) Object.keys(fr).forEach(function(k){ if (fr[k] === undefined) delete x[k]; else x[k] = fr[k]; });
       x.status = 'waiting'; delete x.autoFailed; x.byClick = { name: press.by, email: em, at: at }; x.meta = Object.assign({}, x.meta || {}, { sourceAt: at }); delete x.meta.goesAlone; x.updatedAt = at;
       if (Date.parse(s(x.createdAt)) < Date.parse(at)) { x.madeAt = x.madeAt || x.createdAt; x.createdAt = at; }   /* the message is this press, not the older card */
@@ -187,6 +194,7 @@ async function send(body, who, D){
   }
   const o = await settle(D, cid);
   if (o.sent || o.scheduled) await NC().invDone(D.kvListUpdate, id, press.by);   /* NEWONLY: "was not sent, press Send again" */
+  if (o.waits) { await dropCopy(D, id, em); return out(200, Object.assign({}, o, { ok: false, id: cid, invoiceId: id, say: say(o, name) })); }   /* kept back by the ✋ guard: not sent until that card is approved */
   if (o.failed || o.card || /^(expired|rejected)$/.test(s(o.status))) {   /* patch SENTFAIL: also a card that was closed instead of sent */
     let why = s(o.error); if (!why) { const l = await D.kvListRead(D.AQ_KEY), x = l && arr(l.list).find(function(y){ return s(y.id) === cid; }); why = s(x && (x.lastError || x.note)) || 'it waits for a decision in Approvals'; }
     await dropCopy(D, id, em); return out(200, Object.assign({}, o, { ok: false, failed: true, id: cid, invoiceId: id, why: why.slice(0, 200), say: say({ failed: true, error: why }, name) }));
@@ -195,4 +203,4 @@ async function send(body, who, D){
 }
 /* what an approval on a "make this invoice" card does (staff text on the card) */
 function cardSay(amount){ return +amount > 0 ? 'Approve → the invoice is made and sent to the customer. One OK, no second card.' : 'Approve → the CRM makes the draft invoice. Type the amount on it, then press Send.'; }
-module.exports = { notSaved: notSaved, late: late, dropDeleted: dropDeleted, deleted: deleted, unsaved: unsaved, SENT: SENT, rule: rule, cardSay: cardSay, roleFor: roleFor, pressOf: pressOf, send: send };
+module.exports = { notSaved: notSaved, late: late, dropDeleted: dropDeleted, deleted: deleted, unsaved: unsaved, SENT: SENT, rule: rule, wentLate: wentLate, cardSay: cardSay, roleFor: roleFor, pressOf: pressOf, send: send };

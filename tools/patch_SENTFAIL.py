@@ -14,6 +14,9 @@ E = [("""    '<div id="gc-co-err" style="color:#dc2626;font-size:11px;margin-bot
     var doGen  = !!(document.getElementById('gc-co-mkdoc')||{}).checked;   /* patch SENTFAIL */
 
     if(!desc){""")]
+# an invoice card whose e-mail waits on the "same e-mail to many people" card says so
+E += [("var waits = step === 'scheduled' ? (x.pauseHeld === true ?", "var waits = step === 'scheduled' ? (Array.isArray(x.massHeld) ? 'Not sent yet: it waits on the ✋ card “The same e-mail to … more people” (an admin or the office decides)' /* patch SENTFAIL */ : x.pauseHeld === true ?"),
+ ("d.status === 'scheduled' ? (d.pauseHeld ? 'approved, not sent (messages to customers start January 4)' : 'approved (goes out at 7:00 AM)')", "d.status === 'scheduled' ? (d.waits ? 'not sent yet, it waits on the ✋ card' : d.pauseHeld ? 'approved, not sent (messages to customers start January 4)' : 'approved (goes out at 7:00 AM)')")]
 if 'id="gc-co-mkdoc"' in t: print('index.html: already patched')
 else:
     assert i > 0; z = t.index(");\n", i) + 3; t = t[:i] + t[z:]
