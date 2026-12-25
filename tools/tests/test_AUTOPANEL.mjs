@@ -412,8 +412,8 @@ bok(pan && pan.rows === AUTO.LIST.length, 'the panel lists every automation (' +
 bok(pan && ['Customer sends', 'Sub sends', 'Record changes', 'Staff alerts', 'Safety', 'Sync / backups / lead intake'].every(g => pan.groups.indexOf(g) >= 0), 'grouped: Customer sends · Sub sends · Record changes · Staff alerts · Safety · Sync / backups', pan && pan.groups);
 bok(pan && pan.locks === AUTO.LIST.filter(a => a.group === 'safety').length && pan.cc && pan.held && pan.before && pan.enabled > 80, 'safety lines carry 🔒, CompanyCam says it is how PM jobs arrive, "held N times" shows, the owner can switch', pan);
 /* switch the invoice auto-post ON in the panel */
-await ev(owner, () => { const i = document.querySelector('#gcap-ov input[data-gcap-sw="expense_autopost"]'); i.click(); }); await sleep(2500);
-bok(kv('gc_automations').expense_autopost === true && kv('gc_automations')._log[0].key === 'expense_autopost' && kv('gc_automations')._log[0].by === OWNER, 'owner: the switch in the panel turns an item ON (saved, logged)', (kv('gc_automations')._log || [])[0]);
+await ev(owner, () => { const i = document.querySelector('#gcap-ov input[data-gcap-sw="legacy_autoflag_notes"]'); i.click(); }); await sleep(2500);
+bok(kv('gc_automations').legacy_autoflag_notes === true && kv('gc_automations')._log[0].key === 'legacy_autoflag_notes' && kv('gc_automations')._log[0].by === OWNER, 'owner: the switch in the panel turns an item ON (saved, logged)', (kv('gc_automations')._log || [])[0]);
 /* a safety switch asks first */
 const sc = await ev(owner, async () => { const c0 = window.confirm; const asked = []; window.confirm = m => { asked.push(String(m)); return false; };
   const i = document.querySelector('#gcap-ov input[data-gcap-sw="missed_call_textback"]'); const was = i && i.checked; if (i) i.click(); await new Promise(r => setTimeout(r, 1500)); window.confirm = c0;
