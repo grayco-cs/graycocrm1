@@ -130,4 +130,16 @@ console.log('whose estimate is it: another person\u2019s paper with no claim num
   const goes = (n, c0, h) => { const x = one(c0, h); ok(n + ': filed as before', x.d === 'version' && x.c.estimates.length === 1, [x.d, x.c.estIn]); };
   goes('same claim number, another name and address', { ...base9, claimNumber: 'ZZ-998877' }, other9); goes('same address, another name (husband and wife)', base9, { ...other9, lossAddress: '10 First St, Memphis, TN' }); goes('same name, another address', base9, { ...other9, insured: 'SAMPLE, SAM' }); goes('an empty claim', {}, other9); goes('only a nickname differs, no address on our claim', { insured: 'Bob Sample' }, { insured: 'Robert Sample', lossAddress: '10 First St' }); }
 
+/* the second tester's remark: a claim without a name, or with a surname only, and a paper from another house */
+for (const [w, H, c, waits] of [
+  ['no name on our claim, another address', { insured: 'Pat Placeholder', lossAddress: '99 Last Ave, Memphis TN' }, { address: '10 First St, Memphis TN' }, true],
+  ['only a surname on our claim, another address', { insured: 'Mary Example', lossAddress: '99 Last Ave' }, { insured: 'Example', address: '10 First St' }, true],
+  ['only a surname on the paper, another address', { insured: 'Example', lossAddress: '99 Last Ave' }, { insured: 'Mary Example', address: '10 First St' }, true],
+  ['no name on the paper, another address', { lossAddress: '99 Last Ave' }, { insured: 'Mary Example', address: '10 First St' }, true],
+  ['no name on our claim, the same address', { insured: 'Pat Placeholder', lossAddress: '10 First Street' }, { address: '10 First St' }, false],
+  ['only a surname, the same address', { insured: 'Mary Example', lossAddress: '10 First Street' }, { insured: 'Example', address: '10 First St' }, false],
+  ['no name and no address to compare', { insured: 'Pat Placeholder', lossAddress: '99 Last Ave' }, {}, false],
+  ['the whole name fits, the paper has another address of his', { insured: 'EXAMPLE, MARY', lossAddress: '99 Last Ave' }, { insured: 'Mary Example', address: '10 First St' }, false],
+  ['the claim numbers can be compared', { insured: 'Example', lossAddress: '99 Last Ave', claimNumber: 'SMP-1' }, { address: '10 First St', claimNumber: 'SMP-1' }, false]])
+  { const r = RD.stranger(H, c); ok(w + ': ' + (waits ? 'waits for a person' : 'filed'), !!r === waits && !/undefined|for \./.test(r), r); }
 console.log('\n' + (fail ? 'FAILED' : 'PASSED') + ' — ' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

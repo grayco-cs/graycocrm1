@@ -778,12 +778,15 @@ var CO = /\b(llc|inc|corp|company|church|apartments?|properties|hoa|association|
 function names(n){ return low(n).replace(/\b(mr|mrs|ms|dr|and|jr|sr|the|estate of)\b/g, ' ').replace(/[^a-z ]/g, ' ').split(/\s+/).filter(function(x){ return x.length > 1; }); }
 function sameName(a, b){ var x = names(a), y = names(b); if (!x.length || !y.length) return false; if (CO.test(low(a)) || CO.test(low(b))) return x.join('') === y.join(''); var hit = x.filter(function(w){ return y.indexOf(w) >= 0; }).length; return hit >= Math.min(2, x.length, y.length) && hit >= 1 && (x.length > 1 && y.length > 1 ? hit >= 2 : hit === 1); }
 /* patch CLAIMWAY (12/24): an estimate (H = what it prints) for a claim that has no claim number to compare it with: does it speak of somebody else? Both the insured and the
-   address differ; or, with an address on one side only, not one word of the name fits. → '' = no, else the line for the person who looks */
+   address differ; both have an address, it is another house, and a name is missing or only a surname fits; or, with an address on one side only, not one word of the name fits. → '' = no, else the line for the person who looks */
 function stranger(H, c, job){
   H = H || {}; c = c || {}; job = job || {}; var n = function(v){ return low(v).replace(/[^a-z0-9]/g, '').replace(/^0+/, ''); }, a = n(H.claimNumber), b = n(c.claimNumber); if (a && b) return '';
-  var ours = s(c.insured) || s(job.client), addr1 = s(c.address) || s(job.address), x = names(H.insured), y = names(ours); if (!x.length || !y.length || sameAddr(H.lossAddress, addr1) || sameName(H.insured, ours)) return '';
-  if (!(addr(H.lossAddress) && addr(addr1)) && x.some(function(w){ return y.indexOf(w) >= 0; })) return '';
-  return 'It is for ' + s(H.insured) + (s(H.lossAddress) ? ', ' + s(H.lossAddress) : '') + '. This claim is for ' + ours + '. Is it the right one?';
+  var ours = s(c.insured) || s(job.client), addr1 = s(c.address) || s(job.address), x = names(H.insured), y = names(ours); if (sameAddr(H.lossAddress, addr1)) return '';
+  var other = !!(addr(H.lossAddress) && addr(addr1));   /* both have an address and it is another house: then no name, or only a surname that fits, is not enough */
+  if (sameName(H.insured, ours) && !(other && Math.min(x.length, y.length) < 2)) return '';
+  if ((!x.length || !y.length) && !other) return '';
+  if (!other && x.some(function(w){ return y.indexOf(w) >= 0; })) return '';
+  return 'It is for ' + [s(H.insured), s(H.lossAddress)].filter(Boolean).join(', ') + '. This claim is for ' + (x.length && ours && !sameName(H.insured, ours) ? ours : [ours, addr1].filter(Boolean).join(', ')) + '. Is it the right one?';
 }
 
 return { stranger: stranger, sameAddr: sameAddr, sameName: sameName, filesDue: filesDue, refHash: refHash, sameEst: sameEst, VERSION: VERSION, read: read, sketch: sketch, sketchOf: sketchOf, unpack: unpack, SK_EXT: SK_EXT, LOCKED_SK: LOCKED_SK, toEstimate: toEstimate, sideFrom: sideFrom, layKey: layKey, readPdf: readPdf, fromPages: fromPages, fromRows: fromRows, kindOf: kindOf, pdfPages: function(b){ return pdfObjects(u8(b)).then(pagesOf); }, _t: { place: place, valuesFrom: valuesFrom, headRow: headRow, rowsOf: rowsOf, feet: feet, numOf: numOf, ymd: ymd } };
