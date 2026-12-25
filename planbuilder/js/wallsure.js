@@ -68,3 +68,47 @@ export function wallsSure(plan, texts, m, ftPerPt) {
   if (mx > bw * 1.06 + 1.5 || my > bh * 1.06 + 1.5) { const x = mx > bw * 1.06 + 1.5; why.push(`the sheet prints ${Math.round(x ? mx : my)} ft for the building, the walls read are only ${Math.round(x ? bw : bh)} ft`); }
   return { v: 1, sure: !why.length, why, n };
 }
+
+/* PLANEXACT (owner, 12/25: "make sure my takeoffs are accurate"): made-up plans with known truth gave wrong amounts from walls that were
+   read right — the sheet was printed at another size, or the wrong sheets were added up. More checks, same rule: hold it back, say why,
+   guess nothing. */
+/** does anything on the sheet back the scale up? scale: planscale.sheetScale's answer → [reasons] (empty = backed up, or set by a person) */
+export function scaleWhy(scale) {
+  const k = scale && scale.ftPerPt; if (!(k > 0)) return [];
+  if (scale.mismatch) return ['the scale note and the printed dimensions disagree'];
+  if (scale.source !== 'note') return [];
+  const pairs = scale.pairs || [], bars = scale.bars || [], near = (v, t = 0.01) => pairs.filter(p => Math.abs(p.ftPerPt / v - 1) <= t).length, on = near(k);
+  if (pairs.length) {
+    const best = pairs.reduce((a, p) => Math.max(a, near(p.ftPerPt)), 0);
+    if (!on || (best >= 3 && best > on * 2 && pairs.filter(p => Math.abs(p.ftPerPt / k - 1) > 0.01).some(p => near(p.ftPerPt) === best))) return [`the printed dimensions do not measure as the scale note says (${scale.label || 'scale'}): the sheet may be printed at another size`];
+    return [];
+  }
+  if (bars.length) return bars.some(b => Math.abs(b.ftPerPt / k - 1) <= 0.015) ? [] : ['the scale bar and the scale note do not agree: the sheet may be printed at another size'];
+  return [`only the scale note gives the size (${scale.label || 'scale'}): no dimension or scale bar on the sheet proves it`];
+}
+/** two buildings (or two floors) on one sheet, read as one floor → [reasons]: two floor titles, or an empty strip with rooms on both sides
+    (walls in one line across such a strip are joined by the reader, so the walls alone do not show it) */
+export function apartWhy(plan, texts) {
+  const NAMES = new Set((texts || []).map(t => (/^\W*(?:\d\s+)?((?:BASEMENT|GROUND|FIRST|SECOND|THIRD|FOURTH|FIFTH|SIXTH|UPPER|LOWER|MAIN|LOFT|1ST|2ND|3RD|4TH|5TH|6TH)(?:\s+(?:FLOOR|LEVEL))?|(?:LEVEL|FLOOR)\s+\d{1,2})\s+(?:FLOOR\s+)?PLAN\W*$/i.exec(s(t.text)) || [])[1]).filter(Boolean).map(x => x.toUpperCase().replace(/\s+(FLOOR|LEVEL)$/, '')));
+  if (NAMES.size > 1) return [`the sheet shows more than one floor plan (${[...NAMES].map(x => x.toLowerCase()).join(', ')}) and they were read as one floor`];
+  const R = ((plan && plan.rooms) || []).filter(r => r.points && r.points.length > 2 && +r.area > 0), all = R.reduce((a, r) => a + +r.area, 0);
+  for (const ax of ['x', 'y']) {
+    const I = R.map(r => ({ a: Math.min(...r.points.map(p => p[ax])), b: Math.max(...r.points.map(p => p[ax])), sf: +r.area })).sort((p, q) => p.a - q.a); let end = -Infinity, sf = 0;
+    for (const i of I) { if (end > -Infinity && i.a - end >= 6 && sf > all * 0.2 && all - sf > all * 0.2) return [`two separate plans stand ${Math.round(i.a - end)} ft apart on this sheet and were read as one floor`]; end = Math.max(end, i.b); sf += i.sf; }
+  }
+  return [];
+}
+/** levels: [{ n, name, sheet: { number, title, scale, levelGuess }, plan, list: [all sheets of this floor] }] → Map(level → [reasons]) */
+export function floorsWhy(levels) {
+  const out = new Map(), len = p => ((p && p.walls) || []).filter(w => !w.deleted).reduce((a, w) => a + lenOf(w), 0);
+  levels.forEach(L => {
+    const S = L.sheet, title = s(S.title).toUpperCase(), why = [...scaleWhy(S.scale), ...(S.view ? [] : apartWhy(L.plan, S.texts))], more = (L.list || []).filter(x => x !== S);
+    // another sheet of the same floor with other walls: a part of the floor, a newer drawing, an option
+    const lf = len(S.plan || L.plan), other = more.filter(x => Math.abs(len(x.plan) / (lf || 1) - 1) > 0.02);
+    if (other.length && !L.picked) why.push(`${L.name} is drawn on ${more.length + 1} sheets (${[S, ...more].map(x => x.number).join(', ')}) that do not show the same walls; only one was read`);
+    if (levels.length > 1 && S.levelGuess) why.push(`the title of ${S.number} (“${s(S.title).slice(0, 60)}”) does not say which floor it is: it may be another version, option or part of the same floor`);
+    if (/\bTYP(ICAL|\.)?\s+(FLOOR|LEVEL)|\bTHRU\b|\bTHROUGH\b|(ST|ND|RD|TH)\s*(-|–|TO|&|AND)\s*\d+(ST|ND|RD|TH)\b|\b(FLOORS|LEVELS)\s+\d/.test(title)) why.push(`${S.number} (“${s(S.title).slice(0, 60)}”) stands for more than one floor and was counted once`);
+    if (why.length) out.set(L, why);
+  });
+  return out;
+}

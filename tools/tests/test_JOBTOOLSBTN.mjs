@@ -111,6 +111,14 @@ async function run(name, viewport) {
   await page.click('#gcjtb-head [data-jtb-x]');
   const m2 = await page.evaluate(() => { const e = document.getElementById('gc-jp2-measure'); return { disp: getComputedStyle(e).display, open: e.open }; });
   ok(m2.disp === 'none', name + ': ✕ Close', m2);
+  // 12/25: the real page scrolls inside <main>, and the site's own rule [style*="overflow"]{contain:paint} pins a fixed panel to it: after a little
+  // scrolling (the Job tools row is far down a job) the drawer opened above the screen, only its title showed
+  ok(/\[style\*="overflow"\] \{ contain: paint; \}/.test(html), name + ': the site rule this copies is still in the page');
+  const sc = await page.evaluate(() => { const st = document.createElement('style'); st.textContent = '[style*="overflow"] { contain: paint; }'; document.head.appendChild(st);
+    const mn = document.querySelector('main'); mn.setAttribute('style', 'height:100vh;overflow:auto;box-sizing:border-box'); const f = document.createElement('div'); f.style.height = '3000px'; mn.appendChild(f); mn.scrollTop = 600;
+    document.querySelector('#gc-jp2-tools [data-jtb-k="#gcsf-job"]').click(); const b = document.getElementById('gcsf-job').getBoundingClientRect(), hit = document.elementFromPoint(b.left + b.width / 2, b.top + 40);
+    const r = { t: Math.round(b.top), l: Math.round(b.left), right: Math.round(b.right), h: Math.round(b.height), vw: innerWidth, vh: innerHeight, scrolled: mn.scrollTop, hit: !!(hit && hit.closest('#gcsf-job')) }; document.querySelector('#gcjtb-head [data-jtb-x]').click(); r.after = mn.scrollTop; mn.scrollTop = 0; mn.removeAttribute('style'); f.remove(); st.remove(); return r; });
+  ok(sc.scrolled === 600 && sc.t > 0 && sc.t < sc.vh / 2 && sc.right <= sc.vw + 1 && sc.hit && sc.after === 600, name + ': with the job scrolled down the panel still opens on the screen, and the page stays where it was', sc);
   // the next-step line's buttons are the step's own
   await page.click('#gcjtb-now [data-jtb-done]');
   await page.click('#gcjtb-now [data-jtb-t="Send…"]');

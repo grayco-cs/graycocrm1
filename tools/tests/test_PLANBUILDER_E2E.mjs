@@ -274,6 +274,10 @@ try {
   });
   ok(link && link.price === 3.1 && link.labor === 1.5, 'B8. a floor product linked to the Rate Book takes its material and labor prices', link);
   await fr.evaluate(() => PlanBuilder.setView('estimate')); await sleep(2000);
+  /* patch PLANPIC: a plan read from a picture waits for a person, like every sheet: say the walls and the openings were checked, with the buttons on the screen */
+  ok(await fr.evaluate(() => !!document.querySelector('#est-pane [data-walls] button') && !PlanBuilder.takeoffNow().lines.some(l => l.qty > 0 && !l.held && !l.measure && /wall|floor|roof/i.test(l.name || ''))), 'B8. a plan read from a picture: no wall, floor or roof amount until somebody checked its walls');
+  await fr.click('#est-pane [data-walls] button', { timeout: 15000 }); await sleep(600);
+  if (await fr.$('#est-pane [data-opens] button')) { await fr.click('#est-pane [data-opens] button', { timeout: 15000 }); await sleep(600); }
   ok((await tap(A, '#eb-send', fr)).hit, 'B8. "Send to the Estimate Builder" answers');
   await sleep(3000);
   const E8 = await fr.evaluate(() => ({ grand: PlanBuilder.takeoffNow().totals.grand, nan: /NaN|undefined/.test(document.querySelector('#est-pane').innerText) }));
