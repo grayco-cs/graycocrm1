@@ -114,4 +114,12 @@ const open = l => { const p = page(); p.seen(C(l)); p.disk(C(l)); return p; };
     o = await go({ punch: [{ id: 'p1', text: 'paint', done: false }, { id: 'p2', text: 'trim', done: false }] }, note, { notesList: [{ id: 'n1', text: 'one', at: 'x' }] }); ok(o.notesList.length === 1 && o.punch.length === 2, 'a note added, then deleted: stays gone' + how, o.notesList); }
   const db = { v: jb(s0) }, p = open(C(db.v)); p._touch(); await wait(3); db.v = jb(row(db.v, 9, { client: 'Sample Two' })); const on = row(s0, 20, { hot: true }); save(p, db, on); const o = save(p, db, row(on, 30, { hot: false }));
   ok(o.hot === false && o.client === 'Sample Two', 'a coworker saved in between, on, then off: off, and the coworker\'s change stays', [o.hot, o.client]); }
+{ /* 21. JOB3 step B, now and then (12/25): this computer's start-up save is on its disk only; an upload that is the cloud's own copy goes out first; then the older copy with the start-up save.
+      The PM's new RFI was "deleted" by a page that had never shown it. */
+  const wait = ms => new Promise(r => setTimeout(r, ms)), R = (...a) => a.map(i => ({ id: i, n: i })), mk = (n, r, x) => [Object.assign({ id: 'A', name: 'Sample Kitchen', status: 'active', rfis: r, updatedAt: T(n) }, x || {})];
+  const send = (p, body, cloud) => { const b = { key: 'projects', value: C(body) }, cl = C(cloud); const m = p.wire(b, cl, 'projects'); p.settle(b, cl, 'projects'); p.sent([b], 'projects', m); return C(b.value); };
+  const page1 = () => { const p = open(mk(20, R('R1'), { addrSameAt: 'x' })); p.seen(mk(10, R('R1', 'R2'))); return p; };
+  let p = page1(), cloud = mk(10, R('R1', 'R2')); cloud = send(p, mk(10, R('R1', 'R2')), cloud); await wait(3); p.disk(mk(20, R('R1'), { addrSameAt: 'x' }));
+  let o = send(p, mk(20, R('R1'), { addrSameAt: 'x' }), cloud)[0]; ok(o.rfis.length === 2 && o.addrSameAt === 'x', "yesterday's copy with a start-up save: the PM's new item stays, the start-up save goes up", o);
+  p = page1(); cloud = send(p, mk(10, R('R1', 'R2')), mk(10, R('R1', 'R2'))); await wait(3); p.disk(C(cloud)); p._touch(); o = send(p, [Object.assign(C(cloud[0]), { rfis: R('R1'), updatedAt: new Date(Date.now() + 1000).toISOString() })], cloud)[0]; ok(o.rfis.length === 1, 'a person who sees it and takes it off: it is off', o); }
 console.log('\n' + pass + ' ok, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

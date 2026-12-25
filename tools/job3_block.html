@@ -71,7 +71,7 @@ function setBase(id, q, came){
   var b = BASE[id]; if (b === q) return;
   if (b && !same(b, q)) {
     var l = PREV[id] || []; l.push({ r: b }); PREV[id] = l.slice(-6);
-    var m = CAME[id] || (CAME[id] = {}), n = Date.now(); Object.keys(Object.assign({}, b, q)).forEach(function(k){ if (same(b[k], q[k])) return; if (came) m[k] = { t: n, from: b[k] }; else delete m[k]; });
+    var m = CAME[id] || (CAME[id] = {}), n = Date.now(); Object.keys(Object.assign({}, b, q)).forEach(function(k){ if (same(b[k], q[k])) return; if (came === true || (isO(came) && canon(came[k]) === canon(q[k]))) m[k] = { t: n, from: b[k] }; else delete m[k]; });
   }
   BASE[id] = q;
 }
@@ -145,7 +145,7 @@ var api = W._gcJob3 = {
   disk: function(l){ if (Array.isArray(l)) l.forEach(function(r){ var id = idOf(r), q = id && SEEN[id]; if (!q || !at(q) || at(q) !== at(r) || BASE[id] === q) return; if (q === r || bare(q) === bare(r)) setBase(id, q, true); else if (!BASE[id]) BASE[id] = lack(q, r); }); },   /* patch SENDLESS: the same time stamp with other content is not a common copy */
   /* right before the upload: rows = the parsed body, cloud = the list read a moment ago (null: no answer — the last one seen) */
   wire: function(rows, cloud, KEY){
-    var C = {}, M = {}, P = {}; Object.defineProperty(M, '\u0000pre', { value: P }); if (Array.isArray(cloud)) { cloud.forEach(function(r){ var id = idOf(r); if (id) C[id] = r; }); }
+    var C = {}, M = {}, P = {}; Object.defineProperty(M, '\u0000pre', { value: P }); Object.defineProperty(M, '\u0000cloud', { value: C }); if (Array.isArray(cloud)) { cloud.forEach(function(r){ var id = idOf(r); if (id) C[id] = r; }); }
     (Array.isArray(rows) ? rows : [rows]).forEach(function(row){
       if (!row || row.key !== KEY) return; var v = row.value, tx = false; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return; } tx = true; } if (!Array.isArray(v)) return;
       var ch = false, out = v.map(function(r){ var id = idOf(r), c = id && (C[id] || (cloud ? null : SEEN[id])), b = id && BASE[id]; if (id) P[id] = r; if (!c || !b) return r;
@@ -182,9 +182,10 @@ var api = W._gcJob3 = {
     v.forEach(function(r){ var id = idOf(r); if (!id) return; SEEN[id] = r;
       /* field by field: only what this device has too is common now. What was put in on the way out is not here yet; the order of the words does not matter
          (the database has its own), or a later "off again" would look like "never changed" and the cloud's "on" would win. */
-      var p = M && M['\u0000pre'] && M['\u0000pre'][id], b = BASE[id]; if (!p || same(p, r)) { setBase(id, r); return; } if (!b) { BASE[id] = lack(r, p); return; }
+      var p = M && M['\u0000pre'] && M['\u0000pre'][id], b = BASE[id], c = M && M['\u0000cloud'] && M['\u0000cloud'][id];   /* what the cloud had already: it came from there, this page may not show it yet */
+      if (!p || same(p, r)) { setBase(id, r, c); return; } if (!b) { BASE[id] = lack(r, p); return; }
       var q = Object.assign({}, b); Object.keys(Object.assign({}, b, p, r)).forEach(function(k){ if (META[k] || canon(p[k]) !== canon(r[k])) return; if (r[k] === undefined) delete q[k]; else q[k] = r[k]; });
-      if (at(p) > at(b)) { q.updatedAt = p.updatedAt; q.savedAt = p.savedAt; } setBase(id, q); }); }); }   /* patch SENDLESS */
+      if (at(p) > at(b)) { q.updatedAt = p.updatedAt; q.savedAt = p.savedAt; } setBase(id, q, c); }); }); }   /* patch SENDLESS */
 };
 /* this device's list as it was when the page opened, read before anything starts */
 try { var q = W.indexedDB.open('grayco_crm');
