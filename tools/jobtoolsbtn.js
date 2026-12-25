@@ -44,6 +44,7 @@ function css(){
     + '#gc-job-widgets>.gcjtb-open{position:fixed!important;top:52px!important;right:0!important;bottom:0!important;left:auto!important;width:min(780px,100vw)!important;max-width:100vw!important;max-height:none!important;margin:0!important;border-radius:0!important;box-sizing:border-box!important;overflow:auto!important;z-index:2147482991!important;background:#fff!important;padding:12px 16px 24px!important;box-shadow:-12px 0 30px rgba(15,23,42,.18)}'
     + '#gc-job-widgets>details.gcjtb-open>summary{display:none}'
     + '@media (max-width:640px){#gcjtb-head{top:6vh;width:100vw;border-radius:16px 16px 0 0}#gc-job-widgets>.gcjtb-open{top:calc(6vh + 52px)!important;width:100vw!important;padding:10px 12px 24px!important}}'
+    + 'html.gcjtb-lock [style*="overflow"]:has(.gcjtb-open){contain:none!important}'   /* the site rule contain:paint on the page's scroller pinned the open panel to it: off the screen once scrolled */
     + 'html.gcjtb-lock,html.gcjtb-lock body{overflow:hidden!important}';
   (D.head || D.documentElement).appendChild(st);
 }

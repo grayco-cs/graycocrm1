@@ -148,6 +148,8 @@ async function storageRoutes(A){
     return res.done ? r.fulfill({ status: 200, headers: ACAO, contentType: 'application/json', body: JSON.stringify(res.file) }) : r.fulfill({ status: 308, headers: Object.assign({ range: 'bytes=0-' + (cr ? cr[2] : 0) }, ACAO), body: '' });
   });
 }
+/* 12/25: the job page keeps its panels behind the 🧰 Job tools buttons: open 🗂 Plan files as a person does */
+const bpTap = async (A, sel) => { const b = A.page().locator('#gc-bp-card ' + sel); if (!await b.isVisible()) await A.page().locator('[data-jtb-k="#gc-bp-card"]').first().click({ timeout: 15000 }); await b.click({ timeout: 30000 }); };
 const go = async (A, id) => { for (let k = 0; k < 5; k++) { await A.ev(id => { window._gcOpenProject = { id }; window._setView('projects'); window._navToJob(id); }, id);
   if (await H.waitFor(A, id => window._gcOpenProject && window._gcOpenProject.id === id && /← All Projects/.test((document.querySelector('main') || {}).innerText || '') && document.querySelector('#gc-bp-card[data-pid="' + id + '"]'), id, 6000)) return true; } return false; };
 const card = A => A.ev(() => { const c = document.getElementById('gc-bp-card'); return c ? c.innerText : ''; });
@@ -223,7 +225,7 @@ try {
   bidJobs = [{ id: 'BJ1', title: 'Demo School Addition — subs', crmProjectId: 'P1', status: 'open', biddingClosed: true }];
   await A.ev(() => window._gcBigPlans.load('P1', true));
   await H.waitFor(A, () => { const b = document.querySelector('#gc-bp-card [data-bp-move]'); return b && !b.disabled; }, null, 10000);
-  await A.page().locator('#gc-bp-card [data-bp-move]').click();
+  await bpTap(A, '[data-bp-move]');
   const moved = await H.waitFor(A, () => { const s = document.querySelector('#gc-bp-card [data-bp-stub]'); return s && /Plans in Google Drive/.test(s.innerText) ? s.innerText : null; }, null, 120000);
   const r1 = kv.gc_bigplans.find(f => f.pid === 'P1'), dmove = Object.values(DRIVE).find(d => d.folder === 'plans-P1');
   ok(moved && /open/.test(moved) && /320 MB/.test(moved) && r1.state === 'moved' && !OBJ['crm-plans/' + r1.path] && dmove && md5(fs.readFileSync(dmove.file)) === BIGMD5, 'bidding closed → moved: Drive holds the same bytes (verified), the CRM copy is gone, the job shows "📁 Plans in Google Drive · open · date · size"', moved);
@@ -234,18 +236,18 @@ try {
   const due = new Date(Date.now() + 30 * 864e5).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'America/Chicago' });   /* the browser's (and the office's) day, not this computer's */
   ok(lost && lost.includes('Plans will be deleted ' + due) && /job lost/.test(lost) && /Keep plans/.test(lost), '"🗑 Plans will be deleted ' + due + ' — job lost · Keep plans"', lost);
   ok(kv.gc_bigplans_log.some(x => x.act === 'lost-scheduled' && x.pid === 'P2'), 'the schedule is logged');
-  await A.page().locator('#gc-bp-card [data-bp-keepall]').click();
+  await bpTap(A, '[data-bp-keepall]');
   ok(await H.waitFor(A, () => !document.querySelector('#gc-bp-card [data-bp-lost]') && document.querySelector('#gc-bp-card [data-bp-keep]').checked, null, 15000) && !kv.gc_bigplans.find(f => f.id === p2.id).lostDeleteAt, 'Keep plans → the deletion is cancelled, the plan set is kept for records');
 
   /* 5. P3 completed → the archive */
   ok(await go(A, 'P3'), 'P3 (Completed) opens');
   const offer = await H.waitFor(A, () => { const e = document.querySelector('#gc-bp-card [data-bp-closed]'); return e ? e.innerText : null; }, null, 20000);
   ok(offer && /This job is Completed/.test(offer) && /Archive job/.test(offer), 'the closed-job offer: "✅ This job is Completed … 📦 Archive job"', offer);
-  await A.page().locator('#gc-bp-card [data-bp-closed] [data-bp-arcopen]').click();
+  await bpTap(A, '[data-bp-closed] [data-bp-arcopen]');
   const panel = await H.waitFor(A, () => { const e = document.querySelector('#gc-bp-card [data-bp-arc]'); return e ? e.innerText : null; }, null, 10000);
   ok(panel && /Google Drive › GrayCo Closed Jobs › PO-3003 Demo Office Fit-out/.test(panel) && /✓ Contract \+ change orders/.test(panel) && /✓ Lien waivers/.test(panel) && /✓ Permits \/ inspections/.test(panel) && /✓ Warranty/.test(panel) && /✓ Punch list/.test(panel) && /✓ Invoices \/ payments/.test(panel) && /✓ Notes \/ messages/.test(panel) && /1 big plan file \(40 MB\)/.test(panel) && /1 kept for records stay/.test(panel), 'the 📦 Archive panel: where it goes, the closing-documents checklist, what will leave the CRM after it is verified', panel);
   await shot(A, 'bigplans-archive-panel.png', '#gc-bp-card [data-bp-arc]');
-  await A.page().locator('#gc-bp-card [data-bp-arcgo]').click();
+  await bpTap(A, '[data-bp-arcgo]');
   const arcDone = await H.waitFor(A, () => { const e = document.querySelector('#gc-bp-card [data-bp-arcmsg]'); return e && /Verified in Google Drive/.test(e.innerText) ? e.innerText : (e && /⚠/.test(e.innerText) ? e.innerText : null); }, null, 120000);
   ok(arcDone && /Verified in Google Drive/.test(arcDone) && /1 big plan file left the CRM/.test(arcDone), 'built, sent, verified: "✅ Verified in Google Drive … 1 big plan file left the CRM"', arcDone);
   const dz = Object.values(DRIVE).find(d => d.folder === 'closed-P3');
