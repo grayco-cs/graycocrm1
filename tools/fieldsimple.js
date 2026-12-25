@@ -81,6 +81,7 @@ function bidding(p){
 }
 var INS = [['carrier', 'Insurance company', ['insCarrier', 'carrier', 'insuranceCompany', 'insuranceCarrier', 'insuranceCo']], ['claim', 'Claim #', ['claimNumber', 'claimNo', 'claimId']],
   ['adjuster', 'Adjuster', ['adjuster', 'adjusterName']], ['adjPhone', 'Adjuster phone', ['adjusterPhone']], ['deductible', 'Deductible', ['deductible']]];
+function INSV(){ var no = false; try { no = !!(W._gcNoCustMoney && W._gcNoCustMoney()); } catch (e) {} return no ? INS.filter(function(f){ return f[0] !== 'deductible'; }) : INS; }   /* patch APMMARGIN: who sees no money sees no deductible */
 function insKey(p, keys){ for (var i = 0; i < keys.length; i++) if (s(p && p[keys[i]])) return keys[i]; return keys[0]; }
 function insVal(p, keys){ var k = insKey(p, keys); var v = p && p[k]; return v && typeof v === 'object' ? s(v.name || v.company) : s(v); }
 function isIns(p){
@@ -312,11 +313,11 @@ function dashPid(dash){
   var e = dash.querySelector('.gcfp-body [data-pid]') || dash.querySelector('[data-pid]'), pid = e ? s(e.getAttribute('data-pid')) : '';
   return pid || cj || '';
 }
-function infoSig(p, c){ return JSON.stringify([p.id, p.client, custPhone(p, c), custEmail(p, c), p.address, p.pm, p.stage, p.status, p.notes, INS.map(function(f){ return insVal(p, f[2]); }), isAcct(p), bidding(p), p.name]); }
+function infoSig(p, c){ return JSON.stringify([p.id, p.client, custPhone(p, c), custEmail(p, c), p.address, p.pm, p.stage, p.status, p.notes, INSV().map(function(f){ return insVal(p, f[2]); }), isAcct(p), bidding(p), p.name]); }
 function jobHtml(p, c){
   var pid = s(p.id), ph = custPhone(p, c), tel = telOf(ph), em = custEmail(p, c), ad = s(p.address || p.jobAddress), stg = s(p.stage || p.status);
   var r = function(k, v){ return '<div class="r"><span class="k">' + k + '</span>' + v + '</div>'; };
-  var ins = isIns(p) ? INS.map(function(f){ var v = insVal(p, f[2]); return v ? esc(f[1]) + ': <b>' + esc(f[0] === 'adjPhone' ? fmtPhone(v) : v) + '</b>' : ''; }).filter(Boolean) : [];
+  var ins = isIns(p) ? INSV().map(function(f){ var v = insVal(p, f[2]); return v ? esc(f[1]) + ': <b>' + esc(f[0] === 'adjPhone' ? fmtPhone(v) : v) + '</b>' : ''; }).filter(Boolean) : [];
   var notes = s(p.notes);
   var h = '<div class="gc-fs-job" data-fs-pid="' + esc(pid) + '">' +
     '<div class="gc-fs-top2"><a class="call' + (tel ? '' : ' dis') + '" data-fs-call="1" href="' + (tel ? 'tel:' + tel : '#') + '">📞 Call</a><a class="nav' + (ad ? '' : ' dis') + '" href="' + esc(mapUrl(ad)) + '" target="_blank" rel="noopener">🧭 Navigate</a></div>' +
@@ -332,6 +333,7 @@ function jobHtml(p, c){
   var acct = isAcct(p), bid = bidding(p);
   var B = [['update', '✏️', 'Update'], ['photos', '📸', 'Photos'], ['receipt', '🧾', 'Receipt'], ['sched', '📅', 'Schedule'], ['msg', '💬', 'Message'],
     bid ? ['est', '📐', 'Estimate'] : ['co', '🔁', 'Change order'], ['docs', '📄', 'Documents'], acct ? ['wo', '🧰', 'Work orders'] : ['punch', '☐', 'Punch / final']];
+  if (INSV().length < INS.length) B = B.filter(function(x){ return x[0] !== 'est'; });   /* patch APMMARGIN */
   h += '<div class="gc-fs-jm" data-fs-main="1">' + B.map(function(b){ return '<button type="button" data-fs-j="' + b[0] + '"><span class="e">' + b[1] + '</span><span>' + esc(b[2]) + '</span></button>'; }).join('') + '</div>' +
     '<div class="gc-fs-jm gc-fs-jm2"><button type="button" data-fs-j="portal"><span class="e">🌐</span><span>Customer portal</span></button><button type="button" data-fs-j="auto"><span class="e">⚙️</span><span>Automations</span></button></div>' +
     (W._gcVoiceLog ? W._gcVoiceLog.btn(p) : '') + /* VOICELOG */ '<button type="button" class="gc-fs-jmore" data-fs-j="more" aria-expanded="false">➕ More for this job</button>' + (W._gcTheirPortal ? W._gcTheirPortal.btn(p) : '') /* patch THEIRPORTAL: first under More */ + '</div>';
@@ -386,7 +388,7 @@ function editSheet(p){
   var h = '<div class="m">Job: <b>' + esc(p.name) + '</b>' + (c ? ' · customer record: <b>' + esc(c.name) + '</b> (their contact details are changed too)' : '') + '</div>' +
     '<div class="k">Customer</div>' + f('client', 'Customer name', init.client, 'text', ' autocomplete="name"') + f('phone', 'Phone', init.phone, 'tel', ' inputmode="tel" autocomplete="tel"') + f('email', 'E-mail', init.email, 'email', ' inputmode="email" autocomplete="email"') +
     '<div class="k">Job</div>' + f('address', 'Job address', init.address, 'text', ' autocomplete="street-address"') + f('name', 'Job name', init.name) +
-    (ins ? '<div class="k">Insurance / claim</div>' + INS.map(function(x){ return f(x[0], x[1], init[x[0]], x[0] === 'adjPhone' ? 'tel' : 'text'); }).join('') : '') +
+    (ins ? '<div class="k">Insurance / claim</div>' + INSV().map(function(x){ return f(x[0], x[1], init[x[0]], x[0] === 'adjPhone' ? 'tel' : 'text'); }).join('') : '') +
     '<label for="gcfs-notes">Notes</label><textarea id="gcfs-notes" data-fs-f="notes" rows="5">' + esc(init.notes) + '</textarea>' +
     '<div class="m">PM: <b>' + esc(s(p.pm) || '—') + '</b> · Stage: <b>' + esc(s(p.stage || p.status) || '—') + '</b> (✏️ Update changes the stage)</div>' +
     '<div class="st" data-fs-st role="status"></div>';

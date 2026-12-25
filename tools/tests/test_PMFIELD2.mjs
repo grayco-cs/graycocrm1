@@ -268,7 +268,7 @@ try {
   const b = await phone(APM, 'apm-phone');
   ok(await b.ev(() => window._gcPmJob.on() && !!document.querySelector('.gc-pj-home [data-pid="P1"]')), 'the APM (by role): the same Home block with the job he is on');
   await openJob(b, 'P1');
-  ok(await b.ev(() => document.querySelectorAll('.gc-pj-this .gc-pj-r').length === 7), 'the APM: the same job page rows');
+  ok(await b.ev(() => [...document.querySelectorAll('.gc-pj-this .gc-pj-r')].map(x => x.dataset.pj).join() === 'sheet:subs,sheet:rfi,sheet:punch,sheet:est' && !/estimate|budget|change order|invoice/i.test(document.querySelector('.gc-pj-this').innerText)), 'the APM: the same rows without the money ones; Estimate & plans is Plans (patch APMJOBSCREENS)');
   await SHOT(b, '9_apm_job.png');
   ok(b.errs.length === 0 && b.dialogs.length === 0, 'APM phone: no page errors, no dialogs', { e: b.errs, d: b.dialogs });
 
