@@ -96,6 +96,36 @@ function stamp(rec, f){
   if (tpa) { rec.tpa = tpa; x.tpa = tpa; }
   return rec;
 }
-return { verdict: verdict, claimNoOf: claimNoOf, claimNoInText: claimNoInText, textClaimNo: textClaimNo, tpaOf: tpaOf, saidNo: saidNo, loss: loss, key: key, stamp: stamp };
+/* patch CLAIMJOB: a job and its own lead are one claim. "Not insurance" on a job counts only when a person said it (insuranceTaggedBy carries who);
+   a job that was made by itself, or before this rule, carries a bare "false" that nobody said: then the lead's word counts */
+function ofJob(p, l){
+  p = obj(p); if (claimNoOf(p)) return true;
+  if (p.isInsurance === false && !s(p.insuranceTaggedBy) && l && typeof l === 'object') { var q = {}, k; for (k in p) q[k] = p[k]; delete q.isInsurance; if (saidNo(q)) return false; return verdict(l) === true; }
+  var v = verdict(p); return v !== null ? v : !!l && verdict(l) === true;
+}
+function leadOf(p, leads){
+  p = obj(p); var pid = s(p.id), own = [p.leadId, p.fromLeadId, p.fromLead, p.convertedFrom].map(s).filter(Boolean), i, l; if (!Array.isArray(leads)) return null;
+  for (i = 0; i < leads.length; i++) { l = leads[i]; if (l && s(l.id) && own.indexOf(s(l.id)) >= 0) return l; }
+  if (pid) for (i = 0; i < leads.length; i++) { l = leads[i]; if (l && (s(l.projectId) === pid || s(l.pid) === pid || s(l.convertedTo) === pid || s(l.jobId) === pid)) return l; }
+  return null;
+}
+/* the adjuster: his own fields, else the line the claims mailbox wrote in the lead's notes ("Adjuster: name · phone · e-mail") */
+function adjOf(r){
+  r = obj(r); var x = obj(r.leadExtra), a = obj(r.adjuster), o = { name: s(a.name) || s(r.adjusterName) || s(x.adjusterName) || s(r.adjuster), phone: s(a.phone) || s(r.adjusterPhone) || s(x.adjusterPhone), email: s(a.email) || s(r.adjusterEmail) || s(x.adjusterEmail) };
+  if (o.name || o.phone || o.email) return o;
+  var m = words(r).map(function(w){ return /(?:^|\n)\s*Adjuster:[ \t]*([^\n]{2,200})/i.exec(w); }).filter(Boolean)[0]; if (!m) return o;
+  m[1].split(' · ').map(s).filter(Boolean).forEach(function(v){ if (/^\S+@\S+\.\S+$/.test(v)) o.email = o.email || v; else if (v.replace(/\D/g, '').length >= 10 && !/[a-z]{4,}/i.test(v)) o.phone = o.phone || v; else if (!o.name) o.name = v.slice(0, 80); });
+  return o;
+}
+/* what the job made from a claim lead takes along, in the names the job page uses; {} = a normal lead, its job stays as it was */
+function toJob(l){
+  if (verdict(l) !== true) return {};
+  var x = obj(l.leadExtra), a = adjOf(l), f = function(){ for (var i = 0; i < arguments.length; i++) { var v = s(l[arguments[i]]) || s(x[arguments[i]]); if (v) return v; } return ''; }, tp = tpaOf(l);
+  var o = { isInsurance: true, insuranceTaggedBy: 'lead', claimNumber: claimNoOf(l) || textClaimNo(l), insCarrier: f('insCarrier', 'carrier', 'insuranceCompany', 'insuranceCarrier', 'insuranceCo'), tpa: tp, tpaName: tp, policyNumber: f('policyNumber', 'policyNo'),
+    dateOfLoss: f('dateOfLoss', 'lossDate', 'damageDate'), lossType: f('lossType', 'causeOfLoss'), deductible: f('deductible'), mortgageCo: f('mortgageCo'), adjusterName: a.name, adjusterPhone: a.phone, adjusterEmail: a.email, claimInboxId: f('claimInboxId') };
+  if (o.deductible) o.deductible = parseFloat(o.deductible.replace(/[^0-9.]/g, '')) || '';
+  Object.keys(o).forEach(function(k){ if (o[k] === '') delete o[k]; }); return o;
+}
+return { ofJob: ofJob, leadOf: leadOf, adjOf: adjOf, toJob: toJob, verdict: verdict, claimNoOf: claimNoOf, claimNoInText: claimNoInText, textClaimNo: textClaimNo, tpaOf: tpaOf, saidNo: saidNo, loss: loss, key: key, stamp: stamp };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = GC_INSRULE;

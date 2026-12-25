@@ -312,7 +312,10 @@ async function fromMail(mail, o){
   files.forEach((f, i) => { f.kind = classify(mail.files[i], i, facts); });
   const KP = require('./_lib/kvpieces.js'), claims = await KP.list('gc_claims'); let projects = [], noJobs = false; try { projects = await KP.list('projects'); } catch (e) { noJobs = true; }   /* in pieces or not */
   const old = !!(claims.taken || projects.taken); if (old) noJobs = true;   /* a list from a save that stopped half way: a job or claim can be missing */
-  const est = CE.words(looks), match = matchClaim(est ? Object.assign({}, mail, { text: mail.text + '\n' + est }) : mail, claims, projects);
+  /* patch CLAIMJOB: an insurance job with no saved claim yet is a claim too (the Insurance tab shows it): its claim number finds it; anything less is only a suggestion */
+  let auto = []; if (!noJobs) { try { auto = require('./_lib/jobclaim.js').list(projects, await KP.list('leads').catch(() => []), claims); } catch (e) { auto = []; } }
+  const known = auto.length ? (claims || []).concat(auto) : claims, est = CE.words(looks), match = matchClaim(est ? Object.assign({}, mail, { text: mail.text + '\n' + est }) : mail, known, projects), opens = auto.find(c => c.id === match.claimId) || null;
+  if (opens && match.conf < 0.95) match.claimId = '';
   /* patch XACTIN: the estimate carries another claim number than the claim the e-mail only seems to be about (same adjuster, same name): a person says where it goes */
   if (match.claimId && match.conf < 0.95) { const on = (claims || []).find(c => c && c.id === match.claimId) || {}, a = alnum(on.claimNumber); if (a && looks.some(l => l && l.ok && alnum(l.claimNumber).length >= 4 && alnum(l.claimNumber) !== a)) Object.assign(match, { claimId: '', conf: 0.5, why: match.why + '; the estimate carries another claim number' }); }
   /* the job list is not whole: a claim number is enough; else the mail is read again twice, then it shows with its text, without a lead made by itself */
@@ -322,7 +325,7 @@ async function fromMail(mail, o){
   if (noJobs && !match.claimId) match.why = [match.why, (old ? 'the job list is from a save that stopped half way' : 'the job list could not be read') + ', so no lead was made by itself: please check if we have this job'].filter(Boolean).join('; ');
   /* patch CLAIMLEAD: a claims@ e-mail that is a NEW claim (not any claim or job we have) is also a lead in the Lead Inbox. Never sends mail. */
   let leadRes = null;
-  const ownClaim = () => { const c = (claims || []).find(x => x && x.id === match.claimId) || {}, p = (projects || []).find(x => x && s(x.id) === s(c.projectId)) || {}; return [c.email, c.contactEmail, c.insuredEmail, p.clientEmail, p.email].map(low).indexOf(mail.from.email) >= 0; };
+  const ownClaim = () => { const c = (known || []).find(x => x && x.id === match.claimId) || {}, p = (projects || []).find(x => x && s(x.id) === s(c.projectId)) || {}; return [c.email, c.contactEmail, c.insuredEmail, p.clientEmail, p.email].map(low).indexOf(mail.from.email) >= 0; };
   const ask = !!(show || (snd && snd.kind === 'contact' && snd.ask && match.claimId && !ownClaim()));
   if (ask && match.claimId) Object.assign(match, { suggested: match.claimId, claimId: '' });   /* patch CLAIMSMAIL: not by itself, a person puts it on the claim */
   if (!show && !match.claimId && !noJobs && env('CLAIM_LEAD_OFF') !== '1') {
@@ -334,6 +337,7 @@ async function fromMail(mail, o){
   }
   const leadId = leadRes && (leadRes.id || ''), isLead = !!(leadRes && (leadRes.made || leadRes.duplicate));
   const item = { id, at: new Date().toISOString(), updatedAt: new Date().toISOString(), from: mail.from, to: mail.to.map(x => x.email), subject: mail.subject, text: mail.text.slice(0, 8000), date: mail.date, mid: s(mail.messageId).slice(0, 300) /* patch CLAIMBOX: our answer stays in his thread */, files, skipped: mail.skipped, facts: facts.ok ? (snd && !snd.money ? CM.noMoney(facts) : facts) : { ok: false, why: facts.why }, match, status: show === 'held' || show === 'auto' ? show : match.claimId ? 'matched' : isLead ? 'lead' : 'to-match' };
+  if (opens && item.status === 'matched') item.opens = opens;   /* patch CLAIMJOB */
   if (show === 'held' && s(snd && snd.code) === 'blocked') item.text = '';
   if (snd && (snd.label || snd.hold)) item.sender = { kind: s(snd.kind), label: s(snd.label), hold: !!snd.hold, code: s(snd.code), qid: s(o.qid) };
   if (snd && snd.kind === 'unconfirmed') item.from = Object.assign({}, item.from, { name: (item.from.name || item.from.email) + ' (sender not confirmed)' });   /* so it never reads as the adjuster on the claim */
@@ -348,7 +352,7 @@ async function fromMail(mail, o){
     try { const fr = await fileOnClaim(item); if (fr.ok) filed = item.at || '1'; else console.log('[claim-inbox] not on the claim yet (' + s(fr.why).slice(0, 40) + '): the sweep does it again'); } catch (e) { try { console.log('[claim-inbox] server filing skipped: ' + s(e && e.message).slice(0, 120)); } catch (x) {} }
   }
   await CM.setRow(key, { lock: undefined, filed, what: (item.sender && item.sender.label) || item.status });
-  const made = !!(leadRes && leadRes.made), on = (claims || []).find(c => c && c.id === (match.claimId || match.suggested)) || null;   /* who hears of it: _lib/claimmail.js notice() */
+  const made = !!(leadRes && leadRes.made), on = (known || []).find(c => c && c.id === (match.claimId || match.suggested)) || null;   /* who hears of it: _lib/claimmail.js notice() */
   const tell = show === 'held' || show === 'auto' ? null : { kind: made ? 'claim' : rings || (unsure && isNew()) ? 'unsure' : item.status === 'matched' ? 'reply' : item.status === 'lead' ? 'again' : 'look', item, claim: on, projects, adjuster: !!(snd && snd.kind === 'adjuster'), lead: leadId || '', name: isLead ? s((facts || {}).insured_name || (facts || {}).insured) : '', alerts: made ? leadRes.alerts : null, given: made ? leadRes.given : null };
   return { status: 200, tell, body: { ok: true, id, ask: ask || undefined, claimId: match.claimId, conf: match.conf, files: files.length, read: !!facts.ok, lead: leadRes ? { id: leadId || '', made: !!leadRes.made, duplicate: !!leadRes.duplicate, assignedTo: leadRes.assignedTo || null, why: leadRes.why || '' } : undefined } };
 }

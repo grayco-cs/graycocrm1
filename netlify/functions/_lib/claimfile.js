@@ -33,7 +33,9 @@ function suggestions(x){
 function fileMail(claims, x){
   const list = arr(claims).slice();
   if (!x || !s(x.id) || x.status !== 'matched' || !x.match || !s(x.match.claimId)) return { list: list, changed: false, why: 'not a matched e-mail' };
-  const i = list.findIndex(function(c){ return c && s(c.id) === s(x.match.claimId); });
+  let i = list.findIndex(function(c){ return c && s(c.id) === s(x.match.claimId); });
+  /* patch CLAIMJOB: the claim of an insurance job that nobody has touched yet (_lib/jobclaim.js): this e-mail is the first thing on it, so it is saved now, under the id the CRM uses */
+  const op = x.opens; if (i < 0 && op && s(op.id) === s(x.match.claimId) && !list.some(function(c){ return c && c.deleted !== true && s(c.projectId) && s(c.projectId) === s(op.projectId); })) i = list.push(JSON.parse(JSON.stringify(op))) - 1;
   if (i < 0) return { list: list, changed: false, why: 'claim not found' };
   const c0 = list[i]; if (c0.deleted === true) return { list: list, changed: false, why: 'claim deleted' };
   const c = JSON.parse(JSON.stringify(c0)), files = arr(x.files), noteId = 'N-' + x.id, fromL = s(x.from && (x.from.name || x.from.email));
