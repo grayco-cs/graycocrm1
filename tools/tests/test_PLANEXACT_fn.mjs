@@ -12,7 +12,7 @@ const LINES = [['ext', 'framing', /^exterior wall$/i], ['int', 'framing', /^inte
 // plans the software must still read (holding everything back would also be "never wrong")
 const READS = ['base', 'noScaleDims', 'nearDims', 'angled', 'rcpElec', 'site', 'rotated', 'demoAndNew', 'porch', 'poche', 'mirror', 'twoStorey', 'barOnly', 'doorTypeH', 'cutStair'];
 const count = { right: 0, held: 0, wrong: 0 }, runs = {};
-for (const k of Object.keys(P)) {
+for (const k of Object.keys(P).filter(k => k !== 'numbered')) {
   const [bytes, T] = P[k](), R = runs[k] = await runAutoTakeoff({ lib, data: new Uint8Array(bytes), meta: { jobId: 'J', planFiles: ['made-up.pdf'] } }); R.T = T;
   for (const [q, tr, re] of LINES) {
     const g = items(R, tr, re).filter(i => i.qty != null), all = items(R, tr, re), v = g.reduce((a, i) => a + i.qty, 0);
@@ -35,6 +35,12 @@ ok('two floors on one sheet', /more than one floor plan/.test(why('twoFloorsOneS
   ok('door schedule: all 8 rows read past the type H and W doors', rows === 8, rows); ok('door leaves held without a SINGLE / PAIR column', leaves && leaves.qty == null, leaves && leaves.qty); }
 { const h = items(runs.twoPlates, 'framing', /height/i); ok('two plates of different height: no wall height given', h.length && h.every(i => i.qty == null), h.map(i => [i.item, i.qty])); }
 { const h = items(runs.cutStair, 'framing', /^Wall height/); ok('one plate: the height is read', h.length === 1 && h[0].qty > 0, h.map(i => i.qty)); const st = items(runs.cutStair, 'stairs', /Interior stair/); ok('a stair cut on the plan: no riser count', st.length >= 2 && st.every(i => i.qty == null), st.map(i => [i.item, i.qty])); }
+// a tenant's layout sheet numbered SD-1 is a floor plan (it was taken for a structural sheet and nothing was read) · a page a person picks as the
+// floor plan is read as one, whatever its number · a page with no words is named by its own page number
+{ const { houseOneTruth, Pdf } = await import('../../planbuilder/tests/plangen.mjs'); const run = (bytes, o = {}) => runAutoTakeoff({ lib, data: new Uint8Array(bytes), meta: { jobId: 'J', planFiles: ['made-up.pdf'] }, ...o });
+  const [b1] = P.numbered('SD1K', 'LAYOUT FLOOR PLAN'), R1 = await run(b1), e1 = items(R1, 'framing', /^exterior wall$/i)[0]; ok('SD1K layout floor plan: read, 176 LF', e1 && Math.abs(e1.qty - 176) < 1.8, e1 && e1.qty);
+  const [b2] = P.numbered('S105', 'FIRST FLOOR BRACED WALL PLAN'), R0 = await run(b2), R2 = await run(b2, { pages: [1], forceKind: 'plan' }), e2 = items(R2, 'framing', /^exterior wall$/i)[0]; ok('S105 alone: not taken for a floor plan', !R0.set.levels.length); ok('S105 picked by a person: read as the plan', e2 && Math.abs(e2.qty - 176) < 1.8, e2 && e2.qty);
+  const d = new Pdf(), pg = d.page(1224, 792); houseOneTruth().walls.forEach(w => pg.line(100 + w.a[0] * 9, 100 + w.a[1] * 9, 100 + w.b[0] * 9, 100 + w.b[1] * 9, 1)); const R3 = await run(d.save()), f = (R3.record.flags || []).find(x => x.kind === 'unreadable'); ok('a page with no words: named page 1, no amount given', f && /page 1 \(/.test(f.text) && !Object.values(R3.record.trades).some(t => t.items.some(i => i.qty != null)), f && f.text); }
 // tags: twice at one opening · a washer and dryer · one unit on two views of a sheet
 const T = (text, x, y, h = 6) => ({ text, x, y, cx: x, cy: y, w: 8, h }), sheet = (o, texts) => ({ number: 'A1.0', disc: 'A', kind: 'plan', level: 1, W: 2592, H: 1728, scale: { ftPerPt: 1 / 18 }, texts, ...o });
 { const c = CM.tagCount({ sheets: [sheet({}, [T('E1', 500, 500), T('E1', 527, 500), T('E1', 1200, 500)])] }, 'E1', ['A']); ok('the same tag 1.5 ft apart: doubtful', c.n === 3 && !!c.doubt, c && c.doubt); }
@@ -51,5 +57,5 @@ if (AT.onceEach) {
   const per = (a, b) => `tags counted: floor 1: ${a} (A2.1), floor 2: ${b} (A2.2)`, Y = { doors: { items: [L('Door E2', 8, { mark: 'E2', method: per(4, 4) }), L('Door G1', 32, { mark: 'G1', method: per(16, 16) }), L('Door G3', 8, { mark: 'G3', method: per(4, 4) }), L('Door G4', 8, { mark: 'G4', method: per(4, 4) }), L('Door E3', 5, { mark: 'E3', method: per(2, 3) }), L('Doors in scope — total', 61, { total: true })] } }; AT.twinFloors(Y);
   const q = re => Y.doors.items.find(i => re.test(i.item)).qty; ok('floors alike but for E3: E3 and the total held, the rest kept', q(/E3/) == null && q(/total/) == null && q(/G1/) === 32, Y.doors.items.map(i => i.qty));
 } else ok('the same unit from three sources is counted once', false, 'no such check');
-console.log(`made-up plans: ${Object.keys(P).length} · amounts right ${count.right} · held back ${count.held} · WRONG and given ${count.wrong}`);
+console.log(`made-up plans: ${Object.keys(P).length - 1} · amounts right ${count.right} · held back ${count.held} · WRONG and given ${count.wrong}`);
 console.log(`test_PLANEXACT_fn: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

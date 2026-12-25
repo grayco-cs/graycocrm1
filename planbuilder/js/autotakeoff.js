@@ -263,7 +263,7 @@ export function sheetLines(sh) {
 }
 /** + ESTFIX5: what a set states and which sheets cannot be read → { pages, unreadable: [{sheet, why}], allUnreadable, walls, stated, templates } */
 export function setFacts(set, role) {
-  const sheets = set.sheets || [], pages = sheets.map(sh => ({ sheet: s(sh.number) || 'page ' + ((sh.i ?? 0) + 1), text: sheetLines(sh), sh }));
+  const sheets = set.sheets || [], pages = sheets.map(sh => ({ sheet: s(sh.number) || 'page ' + (sh.i || 1), text: sheetLines(sh), sh }));
   const unreadable = pages.map(p => { const r = EF.readability(p.text); return p.sh.scan && !r.ok ? { sheet: p.sheet, why: 'a scanned picture (no words in the PDF)' } : !r.ok && (/garbled/.test(r.why) || !s(p.text)) ? { sheet: p.sheet, why: r.why } : null; }).filter(Boolean);
   const est = new Set(EF.estimatePages(pages)), plan = pages.filter(p => !est.has(p)), all = plan.map(p => p.text).join('\n'), stated = EF.statedQuantities(plan.filter(p => EF.readability(p.text).ok));   /* patch COUNTSTOP: a printed estimate is not a plan */
   const walls = EF.wallSystems(all);
