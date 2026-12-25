@@ -5,7 +5,7 @@
 // width typed is scaled from its wall thickness and says so.
 import { runAutoTakeoff } from './autotakeoff-run.js';
 import { projectFromSet } from './automodel.js';
-import { detectWallsInImage, planFromImage, normalizePlan, applyImport } from './planimport.js';
+import { detectWallsInImage, planFromImage, normalizePlan, applyImport, markRead } from './planimport.js';
 import { addWall, addOpening, addRoom, swingDoorsIntoRooms, autoRoof, fromTemplate } from './model.js';
 import { DEFAULT_CATALOG } from './catalog.js';
 import { DETAIL_LEVELS, trimToDetail } from './pbshell-core.js';
@@ -34,6 +34,7 @@ export function roughFromImage(img, { widthFt = null, detail = 'standard', name 
   const P = fromTemplate('blank', DEFAULT_CATALOG); P.name = name; const L = P.levels[0]; L.walls = []; L.openings = []; L.rooms = []; L.items = [];
   const find = id => DEFAULT_CATALOG.find(p => p.id === id) || null;
   applyImport(L, plan, P.settings, { addWall, addOpening, addRoom, swingDoorsIntoRooms }, { door: find('dr-int-6p'), extDoor: find('dr-ext-steel'), window: find('wn-sh-3050'), garage: find('dr-garage-16'), cased: find('op-cased') || find('dr-int-6p') }, { height: 0 });
+  markRead(L, 'the picture', plan, { guess: flags.length ? 'the size is only a guess from the wall thickness: type the overall width' : '' });
   P.roofs = []; if (detail !== 'basic') { try { autoRoof(P, L, { style: 'gable', pitch: 6, overhang: 1 }); flags.push('Roof drawn as a placeholder (6/12) — a photo does not show the pitch.'); } catch (e) { /* no roof */ } }
   trimToDetail(P, detail);
   return { project: P, record: { trades: {} }, flags };

@@ -58,6 +58,7 @@ export function disciplineOf(number, title = '') {
   if (/\bELECTRICAL|LIGHTING|POWER\s+PLAN|PANEL\s+SCHED/.test(t)) return 'E';
   if (/\bLANDSCAPE|PLANTING|IRRIGATION/.test(t)) return 'L';
   if (/\bSITE\s+PLAN|GRADING|UTILITY\s+PLAN|CIVIL|PAVING/.test(t)) return 'C';
+  if (/^SD/i.test(String(number || '')) && /FLOOR\s+PLAN|LAYOUT|SPACE\s+PLAN/.test(t)) return 'A';   /* PLANEXACT: SD-1 on a tenant's layout = schematic design; structural details carry no floor plan */
   const m = String(number || '').toUpperCase().match(SHEET_NO);
   if (m) { const p = m[1]; if (PREFIX[p]) return PREFIX[p]; if (PREFIX[p[0]]) return PREFIX[p[0]]; }
   return t ? 'A' : 'G';
@@ -154,7 +155,7 @@ export function levelMarks(texts) {
   });
   // one mark per name (first wins), sorted
   const seen = new Set();
-  return marks.filter(m => { const k = m.name.toUpperCase(); if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.elev - b.elev);
+  return marks.filter(m => { const k = m.name.toUpperCase() + (m.top ? '|' + m.elev.toFixed(2) : ''); if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.elev - b.elev);
 }
 function valueIn(s) {
   const m = s.match(/(?:EL\.?|ELEV\.?|\+)?\s*(-?\d+\s*'\s*-?\s*\d*(?:\s+\d+\/\d+)?\s*"?)\s*(?:A\.?F\.?F\.?)?$/);

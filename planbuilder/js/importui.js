@@ -2,7 +2,7 @@
 // export, .glb / .obj / .dae / .fbx), check what was found, and the walls, doors, windows and rooms are drawn for
 // you (then the 3D builds). What the plans say about materials (schedules, notes) wins over the build standards.
 
-import { detectWallsInImage, planFromImage, parseDXF, dxfScale, DXF_UNIT_NAMES, planFromDXF, normalizePlan, applyImport, dxfDimensionUnits, findRooms, nameRooms, joinCorners } from './planimport.js';
+import { detectWallsInImage, planFromImage, parseDXF, dxfScale, DXF_UNIT_NAMES, planFromDXF, normalizePlan, applyImport, markRead, dxfDimensionUnits, findRooms, nameRooms, joinCorners } from './planimport.js';
 import { addWall, addOpening, addRoom, addItem, swingDoorsIntoRooms, autoRoof, fromTemplate, newLevel, restack, uid } from './model.js';
 import { parseFtIn, fmtFtIn } from './geom.js';
 import { readPlanText, applyPlanSpec } from './planspec.js';
@@ -435,6 +435,7 @@ export function installImport(app) {
     proj.roofs = proj.roofs.filter(r => r.levelId !== L.id);
     if (height > 0) L.height = height;
     const res = applyImport(L, P, proj.settings, { addWall, addOpening, addRoom, swingDoorsIntoRooms }, products(), { phase });
+    markRead(L, S.name, P, { guess: S.kind !== 'dxf' && !S.widthTyped ? 'the size is only a guess from the wall thickness: type the overall width' : '' });
     if ((S.kind === 'image' || S.kind === 'pdf') && keep && S.canvas) {
       const src = S.canvas.toDataURL('image/jpeg', 0.82);
       L.underlay = { src, x: -P.shift.x, y: -P.shift.y, scale: S.ftPerPx, opacity: 0.35 };
@@ -442,11 +443,11 @@ export function installImport(app) {
     // the plan's own text in plan feet (door tags, room numbers)
     const labels = S.kind === 'dxf' ? S.dxf.texts.map(t => ({ x: t.x * S.k - P.shift.x, y: -t.y * S.k - P.shift.y, text: t.text })) : (S.rawLabels || []).map(l => ({ x: l.x * S.ftPerPx - P.shift.x, y: l.y * S.ftPerPx - P.shift.y, text: l.text }));
     const sum = finish(proj, [L], () => labels, target === 'new');
-    if (roof) { const rf = autoRoof(proj, L, { ...app.roofDefaults(), phase }); if (rf && phase) rf.phase = phase; }
+    if (roof) { const rf = autoRoof(proj, L, { ...app.roofDefaults(), phase }); if (rf) rf.fromWalls = true; if (rf && phase) rf.phase = phase; }
     app.closeModal();
     app.commit(`Imported plan: ${res.walls} walls, ${res.doors} doors, ${res.windows} windows, ${res.rooms} rooms`);
     app.plan.fit();
-    app.toast(`Plan drawn: ${res.rooms} rooms, ${Math.round(res.area).toLocaleString()} SF. ${sumText(sum)}. Check the walls and room names, then fix anything with the Select tool.${replacing ? ' What was drawn on this level was replaced.' : ''}`, 9000, replacing ? { label: '↶ Undo', run: () => app.doUndo() } : undefined);
+    app.toast(`Plan drawn: ${res.rooms} rooms, ${Math.round(res.area).toLocaleString()} SF. ${sumText(sum)}. Check the walls and room names, fix anything with the Select tool, then say in the estimate that you checked the walls: until then its amounts are not used.${replacing ? ' What was drawn on this level was replaced.' : ''}`, 9000, replacing ? { label: '↶ Undo', run: () => app.doUndo() } : undefined);
     if (make3d) app.make3D();
   }
 

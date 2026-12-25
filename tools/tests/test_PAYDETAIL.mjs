@@ -24,6 +24,8 @@ const EXP = [
   { id: 'E1', pid: 'PJ1', subInvId: 'SI1', amt: 1500, amount: 1500, status: 'paid', paidDate: '2026-11-10', category: 'Subcontractor', vendor: 'Demo Plumbing LLC', date: '2026-11-02', desc: 'Rough plumbing' },
   { id: 'E2', pid: 'PJ1', subInvId: 'SI2', amt: 400, amount: 400, status: 'approved', category: 'Materials', vendor: 'Demo Lumber Supply', date: '2026-11-03', desc: 'Lumber' }];
 const REG = [{ _id: 'R1', id: 'R1', srcInvId: 'SI1', pid: 'PJ1', payee: 'Demo Plumbing LLC', desc: 'Sub Paid: Rough plumbing — check #1001', po: 'T601', amount: 1500, amt: 1500, category: 'Subcontractor', date: '2026-11-10', source: 'subinvoice', method: 'payment', direction: 'out', isIncome: false, status: 'paid' }];
+/* PD_TWIN=1 (patch TWINLINE, 12/25): the bill already has its second line, as a computer that posted before its register had loaded leaves it */
+if (process.env.PD_TWIN === '1') REG.push({ _id: 'EXPTWIN', id: 'EXPTWIN', srcInvId: 'SUB_SI1', pid: 'PJ1', type: 'expense', category: 'Subcontractor', desc: 'Demo Plumbing LLC — Rough plumbing', amt: 1500, date: '2026-11-02', paidDate: '2026-11-10', status: 'paid' });
 const USERS = [{ id: 'u-office', name: 'Office Demo', email: 'office@grayco-cs.com', role: 'Office Admin', active: true },
   { id: 'u-pm', name: 'Demo PM', email: 'pm@grayco-cs.com', role: 'Project Manager', active: true }];
 resetCloud();

@@ -181,7 +181,7 @@ ok((await SP.placePins(project, PINS.slice(0, 1), { planFile: 'SETA' })).missed[
     const c1 = it('drywall', /Ceiling board — First floor/), c2 = it('drywall', /Ceiling board — Second floor/);
     ok(c1 && c1.qty === 2400 && c2 && c2.qty === Math.round(2400 * Math.sqrt(1 + (4 / 12) ** 2)) && !it('drywall', /no finish/), '17 (round 3). ceilings from an RCP with no types: board over each floor (gypsum on the sections), the top floor at the 4:12 ceiling slope printed under the roof\'s', [c1, c2].map(x => x && x.item + '=' + x.qty));
     const top = it('casework', /^Countertop area/), toil = it('plumbing', /^Toilet/), lav = it('plumbing', /^Lavatory/);
-    ok(top && /Quartz/.test(top.item) && Math.abs(top.qty - (12 * 25.5 + 4 * 22) / 12) < 0.1 && toil && toil.qty === 3 && toil.review && lav && lav.qty === 5, '18 / 20 (round 3). countertop SF = runs × standard depths; toilets / bowls from their shapes as check counts', [top, toil, lav].map(x => x && x.item + '=' + x.qty));
+    ok(top && /Quartz/.test(top.item) && Math.abs(top.qty - (12 * 25.5 + 4 * 22) / 12) < 0.1 && toil && toil.qty === 3 && toil.review && lav && lav.qty == null, '18 / 20 (round 3). countertop SF = runs × standard depths; toilets from their shapes as a check count; round bowls alone give no count (12/25: they were wrong on real sets)', [top, toil, lav].map(x => x && x.item + '=' + x.qty));
     const si = it('stairs', /^Interior stair risers/), se = it('stairs', /^Exterior \/ deck stair risers/);
     ok(si && si.qty === 18 && se && se.qty === 12, '19 (round 3). stairs split interior / exterior (deck)', [si, se].map(x => x && x.item + '=' + x.qty));
     const po = it('specialties', /^Posts 8x8/), bm = it('specialties', /^Beam/), fp = it('specialties', /^Fireplace insert/);
