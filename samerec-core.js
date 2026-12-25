@@ -26,6 +26,7 @@ function filled(r){
 function same(a, b){
   a = filled(a); b = filled(b);
   var k = {}; Object.keys(a || {}).concat(Object.keys(b || {})).forEach(function(x){ if (STAMPS.indexOf(x) < 0 && x.charAt(0) !== '_') k[x] = 1; });
+  if (a && b && (s(a.sendFailed) || s(b.sendFailed)) && !a.dueTyped && !b.dueTyped) { delete k.due; delete k.dueDate; }   /* patch SENTFAIL: a Send that did not go had counted a due date; that is no person's change (one a person typed carries dueTyped) */
   return Object.keys(k).every(function(x){ return val(a, x) === val(b, x); }) && (s(a.status).toLowerCase() === s(b.status).toLowerCase() || /^(draft|pending|pm_review|sent|)$/.test(s(b.status).toLowerCase()));
 }
 function over(r, rec){ var o = Object.assign({}, r || {}, rec); MONEY.forEach(function(k){ if (r && r[k] !== undefined) o[k] = r[k]; else delete o[k]; }); return o; }
