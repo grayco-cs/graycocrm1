@@ -51442,21 +51442,19 @@ async function renderInvPayTab(mount){
   var projInvs = proj ? allInvs.filter(function(i){ return i.pid===proj.id && i.type==='client'; }) : [];
   var allPmts = await idb('invoicePayments') || {};
 
-  var contract = proj ? (parseFloat(proj.contract)||0) : 0;
-  var totalBilled = projInvs.reduce(function(s,i){return s+(parseFloat(i.amt)||0);},0);
-  var totalCollected = projInvs.filter(function(i){return i.status==='paid';}).reduce(function(s,i){return s+(parseFloat(i.amt)||0);},0);
-  var remaining = contract - totalBilled;
+  var bill = window._gcMoneyStrip.bill(proj, {invs: allInvs}), contract = bill.contract, totalBilled = bill.before, totalCollected = bill.paid, remaining = bill.left;   /* patch OFFICEINV: as on the job's head */
 
   mount.innerHTML = [
     '<div style="font-family:inherit;color:#e8eef5;padding:4px 0;">',
 
     // Summary
     '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px;">',
-      stat('Contract',fmt$(contract),'#d4a017'),
+      stat(bill.cos ? 'Contract + change orders' : 'Contract', bill.known ? fmt$(contract) : 'Not set', '#d4a017'),
       stat('Billed',fmt$(totalBilled),'#3498db'),
       stat('Collected',fmt$(totalCollected),'#16a34a'),
-      stat('To Bill',fmt$(remaining), remaining<0?'#dc2626':remaining===0?'#16a34a':'#e67e22'),
+      stat(bill.over ? 'Billed above the contract' : 'To Bill', !bill.known ? '\u2014' : fmt$(bill.over || remaining), bill.over ? '#dc2626' : remaining===0 ? '#16a34a' : '#e67e22'),
     '</div>',
+    bill.over ? '<div style="font-size:12px;margin:-6px 0 14px;">' + bill.say + '</div>' : '',
 
     // Create invoice form
     '<div style="background:#1a1a1a;border:1px solid #2a2a2a;border-radius:10px;padding:14px;margin-bottom:14px;">',
@@ -55791,14 +55789,11 @@ function hookDocLib(){
       var projInvs = j.id ? invs.filter(function(i){return i.pid===j.id && i.type==='client';}) : [];
       var lastInv = projInvs[projInvs.length-1] || {};
       try{ window.__gcInvoiceForDoc = { inv: lastInv, job: j }; }catch(_e){}
-      var totalBilled = projInvs.reduce(function(s,i){return s+(parseFloat(i.amt)||0);},0);
-      var totalPaid   = projInvs.filter(function(i){return i.status==='paid';}).reduce(function(s,i){return s+(parseFloat(i.amt)||0);},0);
+      var bill = window._gcMoneyStrip.bill(p, {invs: invs, cur: filled ? lastInv : null});   /* patch OFFICEINV: the contract with its approved change orders, this invoice once, the payments that really came */
       var invNum  = 'INV-'+(j.po||today().replace(/-/g,''))+'-'+(projInvs.length||1);
       var invAmt  = filled && lastInv.amt ? fmt$(lastInv.amt) : '$__________';
       var invDesc = filled ? (lastInv.desc||lastInv.drawType||'Services Rendered') : 'Draw #__ — Description of work completed';
       var dueDate = filled && lastInv.due ? fmtDate(lastInv.due) : '30 days from invoice date';
-      var balAfter = parseFloat(j.contract||0) - totalBilled - (filled&&lastInv.amt?parseFloat(lastInv.amt):0);
-      var invAmtRaw = filled&&lastInv.amt ? parseFloat(lastInv.amt) : 0;
 
       (window._gcOpenDocHTML||_gcOpenDocHTML)([
         '<!DOCTYPE html><html><head><meta charset="UTF-8">',
@@ -55904,13 +55899,13 @@ function hookDocLib(){
             '<div style="font-size:9pt;color:#888;margin-bottom:8px;font-weight:700;text-transform:uppercase;letter-spacing:.5px">Account Summary</div>',
             '<table style="width:100%;font-size:10.5pt">',
               '<tr><td style="padding:3px 0;color:#555">Previously Billed</td>',
-                '<td style="text-align:right;padding:3px 0">'+fmt$(totalBilled-invAmtRaw)+'</td></tr>',
+                '<td style="text-align:right;padding:3px 0">'+fmt$(bill.before)+'</td></tr>',
               '<tr><td style="padding:3px 0;color:#555">Payments Received</td>',
-                '<td style="text-align:right;padding:3px 0;color:#16a34a">'+fmt$(totalPaid)+'</td></tr>',
+                '<td style="text-align:right;padding:3px 0;color:#16a34a">'+fmt$(bill.paid)+'</td></tr>',
               '<tr><td style="padding:3px 0;color:#555;border-top:1px solid #eee">This Invoice</td>',
                 '<td style="text-align:right;padding:3px 0;border-top:1px solid #eee;font-weight:700">'+invAmt+'</td></tr>',
-              '<tr><td style="padding:3px 0;color:#555">Remaining Balance</td>',
-                '<td style="text-align:right;padding:3px 0;color:#dc2626;font-weight:700">'+fmt$(balAfter)+'</td></tr>',
+              !bill.known ? '' : '<tr><td style="padding:3px 0;color:#555">'+(bill.over?'Billed above the contract'+(bill.cos?' and its approved change orders':''):'Remaining Balance')+'</td>',
+              !bill.known ? '' : '<td style="text-align:right;padding:3px 0;color:#dc2626;font-weight:700">'+fmt$(bill.over||bill.left)+'</td></tr>',
             '</table>',
           '</div>',
           '<div style="background:#0c1e2b;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;text-align:center">',
@@ -59261,13 +59256,14 @@ window.gcCreateInvoice = async function(preselJobId){
       '</div>'+
       '<label style="font-size:12px;font-weight:700;color:#334155">Description of work'+
         '<input id="_ciDesc" placeholder="e.g. Draw #2 — drywall hung & finished, ready for paint" style="width:100%;margin-top:4px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px"></label>'+
-      '<label style="font-size:12px;font-weight:700;color:#334155">Customer email'+
-        '<input id="_ciEmail" type="email" placeholder="client@example.com" style="width:100%;margin-top:4px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px"></label>'+
-      '<div id="_ciBilled" style="font-size:11px;color:#64748b;background:#f8fafc;border-radius:6px;padding:8px"></div>'+
+      '<label style="font-size:12px;font-weight:700;color:#334155">Goes to (the address on the job)'+
+        '<input id="_ciEmail" type="email" readonly placeholder="No e-mail on this job" style="background:#f8fafc;width:100%;margin-top:4px;padding:8px;border:1px solid #cbd5e1;border-radius:6px;font-size:13px"></label>'+
+      '<div id="_ciBilled" style="font-size:12px;color:#334155;background:#f8fafc;border-radius:6px;padding:8px"></div>'+
+      '<div id="_ciErr" role="alert" style="font-size:13px;font-weight:700;color:#b91c1c"></div>'+
     '</div>'+
     '<div style="display:flex;gap:8px;margin-top:16px">'+
       '<button id="_ciPreview" style="flex:1;background:#1a3a5f;color:#fff;border:none;border-radius:8px;padding:12px;font-size:13px;font-weight:700;cursor:pointer">👁 Preview / Save PDF</button>'+
-      '<button id="_ciSend" style="flex:1;background:#16a34a;color:#fff;border:none;border-radius:8px;padding:12px;font-size:13px;font-weight:700;cursor:pointer">📧 Save & Email Customer</button>'+
+      '<button id="_ciSend" style="flex:1;background:#16a34a;color:#fff;border:none;border-radius:8px;padding:12px;font-size:13px;font-weight:700;cursor:pointer">📧 Save & Send to Customer</button>'+
     '</div>';
   bg.appendChild(m); document.body.appendChild(bg);
 
@@ -59282,8 +59278,8 @@ window.gcCreateInvoice = async function(preselJobId){
     var billed=jInvs.reduce(function(s,i){return s+(parseFloat(i.amt)||0);},0);
     drawEl.value=(jInvs.length+1);
     emailEl.value=p.clientEmail||(/@/.test(p.client||'')?p.client:'')||'';
-    var contract=parseFloat(p.contract||0);
-    billedEl.innerHTML='<b>'+(p.client||'—')+'</b> · Contract: $'+contract.toLocaleString()+' · Previously billed: $'+billed.toLocaleString()+' · Remaining: $'+(contract-billed).toLocaleString();
+    var bl=window._gcMoneyStrip.bill(p,{invs:invs}), f$=window._gcMoneyStrip.money;   /* patch OFFICEINV */
+    billedEl.innerHTML='<b>'+String(p.client||'—').replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c];})+'</b> · '+(bl.known?'Contract'+(bl.cos?' with change orders':'')+': '+f$(bl.contract):'No contract amount on this job yet')+' · Billed before: '+f$(bl.before)+(bl.known?' · '+(bl.over?bl.say:'Left to bill: '+f$(bl.left)):'');
   }
   jobSel.addEventListener('change', refreshJob);
   if(preselJobId){ jobSel.value=preselJobId; }
@@ -59296,14 +59292,17 @@ window.gcCreateInvoice = async function(preselJobId){
     var draw=parseInt(drawEl.value)||1;
     var desc=document.getElementById('_ciDesc').value || ('Draw #'+draw);
     var email=emailEl.value.trim();
-    if(!amt){ alert('Enter an invoice amount first.'); return; }
+    var ciErr=document.getElementById('_ciErr');
+    if(!amt){ if(ciErr) ciErr.textContent='Type the amount first.'; return; }
+    if(buildAndSave.busy) return; buildAndSave.busy=true;
     var p=projs.find(function(x){return x.id===jid;})||{};
-    // Save the client invoice record so it shows on the Invoices tab + P&L
-    var invRec={id:'INV_'+Date.now(),pid:jid,type:'client',sub:'',po:p.autoPO||'',amt:amt,desc:desc,drawNum:draw,drawType:'Draw #'+draw,status:'sent',recvDate:new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10),due:new Date(Date.now()+30*86400000-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10),client:p.client||'',by:'Invoices'};
-    if(doEmail) invRec=window._gcSaidSent(invRec,null);   /* patch SENTPROOF: a look at the PDF is no send */
-    var freshInvs=await _gcIDBget('invs'); freshInvs.push(invRec); await _gcIDBput('invs', freshInvs);
+    // Save the client invoice record so it shows on the Invoices tab + P&L. A draft: "sent" is said only when the server sent it (patch OFFICEINV)
+    var invRec={id:'INV_'+Date.now(),pid:jid,type:'client',sub:'',po:p.autoPO||'',amt:amt,desc:desc,drawNum:draw,drawType:'Draw #'+draw,status:'draft',date:new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10),createdAt:new Date().toISOString(),recvDate:new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10),due:new Date(Date.now()+30*86400000-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10),client:p.client||'',by:'Invoices'};
+    var freshInvs=await _gcIDBget('invs'); try{ freshInvs=window._gcMergeInvoiceLists(freshInvs,(window._crm&&window._crm.invoices)||[]); }catch(e){} freshInvs.push(invRec); await _gcIDBput('invs', freshInvs);
+    try{ if(window._gcMergeInvoices) window._gcMergeInvoices(freshInvs); }catch(e){}
+    try{ if(window._supaUpsert) window._supaUpsert('invs', freshInvs); }catch(e){}
     // reflect live in React
-    if(window._crm){ try{ window._crm.invoices && window._crm.invoices.push(invRec); }catch(e){} }
+    if(window._crm){ try{ if(window._crm.invoices && !window._crm.invoices.some(function(i){return i&&i.id===invRec.id;})) window._crm.invoices.push(invRec); }catch(e){} }
     // ── Also store the invoice in the project's Docs tab (category: Invoices) ──
     try{
       var _docs = await _gcIDBget('projectDocs');
@@ -59323,17 +59322,14 @@ window.gcCreateInvoice = async function(preselJobId){
       await _gcIDBput('projectDocs', _docs);
     }catch(e){}
     // Generate the filled professional invoice (it auto-reads the just-saved last invoice)
-    if(window.gcDocLib && window.gcDocLib.generate){
+    if(!doEmail && window.gcDocLib && window.gcDocLib.generate){
       window.gcDocLib.generate('invoice', p, true);
     }
-    if(doEmail){
-      var subject=encodeURIComponent('Invoice — '+(p.name||'GrayCo')+' — Draw #'+draw);
-      var body=encodeURIComponent('Hi '+(p.client||'')+',\n\nPlease find attached invoice for Draw #'+draw+' in the amount of $'+amt.toLocaleString()+' for '+(p.name||'your project')+'.\n\nUse the Print / Save as PDF button on the invoice that just opened, then attach the saved PDF to this email before sending.\n\nThank you,\nGrayCo Construction Services, LLC\n(901) 585-0944 · '+(window.GC_BILLING_EMAIL||'billing@grayco-cs.com'));   /* patch BILL */
-      if(email){
-        window.open('https://mail.google.com/mail/?view=cm&fs=1&to='+encodeURIComponent(email)+'&cc='+encodeURIComponent((window.GC_BILLING_EMAIL||'billing@grayco-cs.com'))+'&su='+subject+'&body='+body,'_blank');
-      } else {
-        alert('No customer email on file — enter one to email the invoice.');
-      }
+    if(doEmail){   /* patch OFFICEINV: the CRM's own Send, its paper and every hold; a draft until it really went */
+      bg.remove(); await new Promise(function(r){ setTimeout(r, 250); });
+      if(window._gcInvSend) window._gcInvSend.ask(invRec.id);
+      else { try{ window._gcToast&&window._gcToast('Saved as a draft, not sent. Open the CRM again, then press Send on the invoice.', true); }catch(e){} }
+      return;
     }
     bg.remove();
   }
