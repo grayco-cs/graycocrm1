@@ -111,7 +111,7 @@ function wrap(A, c, list, body, phases){
   if (!stepsOn()) return wrapPlain(A, c, list, body);
   css(); var r, t; try { r = of(c); t = tabs(A, list); } catch (e) { try { console.warn('[GC] claim steps', e); } catch (x) {} return ''; } if (!t) return '';
   later(function(){ run(c, r); });
-  return '<div class="cst"><aside class="cst-left" aria-label="Steps of this claim">' + nextCard(c, r) + stepsBox(A, c, r, A.S.cstAll == null ? wide(A) : A.S.cstAll, '<details class="cst-hand"><summary>Status: ' + esc(c.phase) + '. Change it by hand</summary>' + phases + '</details>') + noteHtml(A, c, r) + '</aside><section class="cst-right">' + t + body + '</section></div>';
+  return '<div class="cst"><aside class="cst-left" aria-label="Steps of this claim">' + nextCard(c, r) + stepsBox(A, c, r, A.S.cstAll == null ? wide(A) : A.S.cstAll, '<details class="cst-hand"><summary>Change the status by hand</summary>' + (W._gcClaimFacts && W._gcClaimFacts.statusBox ? W._gcClaimFacts.statusBox(c) : phases) + '</details>') + noteHtml(A, c, r) + '</aside><section class="cst-right">' + t + body + '</section></div>';
 }
 function easy(A, c){
   if (!stepsOn()) { try { var r0 = of(c); later(function(){ run(c, r0); }); } catch (e) {} return { next: W._gcClaimFacts.panel(A, c), strip: '' }; }

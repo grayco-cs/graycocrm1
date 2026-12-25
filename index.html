@@ -178224,7 +178224,8 @@ function App(root, opts){
     return h + '</div>';
   }
   function errBox(){ return A.S.err ? '<div class="gcbb-err" role="alert">' + esc(A.S.err) + '</div>' : ''; }
-  function phaseTag(ph){ var i = phaseIdx(ph); return '<span class="gcbb-tag" style="background:' + PHASE_COLOR[i] + '22;color:' + PHASE_COLOR[i] + '">' + esc(ph) + '</span>'; }
+  function statusWord(c){ try { var K = window._gcIns4.core, k = K.stageOf(c); return K.STAGES.filter(function(x){ return x.k === k; })[0].l; } catch (e) { return s(c.phase); } }   /* patch CLAIMSWITCH: one word for the status, in the list and on the claim */
+  function phaseTag(ph, word){ var i = phaseIdx(ph); return '<span class="gcbb-tag" style="background:' + PHASE_COLOR[i] + '22;color:' + PHASE_COLOR[i] + '">' + esc(word || ph) + '</span>'; }
   function filtered(){
     var q = low(A.S.q);
     return (window._gcIns3BoardFilter ? window._gcIns3BoardFilter(visClaims()) /* INS3-filter */ : visClaims()).filter(function(c){
@@ -178327,7 +178328,7 @@ function App(root, opts){
     var page = body(c, m, p), cst = window._gcClaimSteps ? window._gcClaimSteps.wrap(A, c, tabs, page, steps) : '';   /* patch CLAIMSTEPS */
     return head(claimTitle(c), [c.claimNumber ? 'Claim #' + c.claimNumber : '', c.address || p.address].filter(Boolean).join(' · '), A.opts.projectId ? null : 'board') +
       '<div class="gcbb-main">' + errBox() +
-      '<div class="gcbb-bar">' + phaseTag(c.phase) + '<span class="gcbb-tag mut">' + esc(SCOPES[c.scope] || 'Reconstruction') + '</span>' + (c.program && !/^none/i.test(c.program) ? '<span class="gcbb-tag mut">' + esc(c.program) + '</span>' : '') +
+      '<div class="gcbb-bar">' + phaseTag(c.phase, statusWord(c)) + '<span class="gcbb-tag mut">' + esc(SCOPES[c.scope] || 'Reconstruction') + '</span>' + (c.program && !/^none/i.test(c.program) ? '<span class="gcbb-tag mut">' + esc(c.program) + '</span>' : '') +
         (cst ? '' : slaChips(c)) + '<span class="gcbb-sp" style="flex:1"></span>' + (window._gcMsgOne && window._gcMsgOne.claimBtn ? window._gcMsgOne.claimBtn(c) : '') + '<button class="gcbb-btn sm" data-a="easyon">Easy view</button>' + cmpButton(c, 'hdr') + (c.projectId && !A.opts.projectId ? '<button class="gcbb-btn sm" data-a="project">Open project ›</button>' : '') + '</div>' +
       (window._gcClaimWay ? window._gcClaimWay.giveHtml(A, c) : '') + /* patch CLAIMWAY */
       (cst || steps + '<div class="gcbb-tabs" role="tablist">' + tabs.map(function(t){ return '<button role="tab" class="gcbb-tab' + (A.S.tab === t[0] ? ' on' : '') + '" data-a="tab" data-v="' + t[0] + '" aria-selected="' + (A.S.tab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div>' +
@@ -214093,18 +214094,20 @@ var STAGES = [
   { k: 'fnol', l: 'New loss / FNOL', ph: 'New loss', days: 1, todo: 'Call the customer and set the appointment' },
   { k: 'insp', l: 'Inspection scheduled', ph: 'Inspection', days: 2, todo: 'Inspect: photos, measurements, cause of loss, signed work authorization' },
   { k: 'mit', l: 'Mitigation', ph: 'Inspection', days: 1, todo: 'Mitigation: moisture readings and the equipment log today' },
+  { k: 'written', l: 'Estimate written', ph: 'Estimate written', days: 3, todo: 'Send the estimate and the photos to the adjuster' },   /* patch CLAIMSWITCH: written is not submitted */
   { k: 'est', l: 'Estimate submitted', ph: 'Submitted to carrier', days: 3, todo: 'Make sure the adjuster has the estimate and photos' },
   { k: 'review', l: 'Adjuster review', ph: 'Submitted to carrier', days: 5, todo: 'Follow up with the adjuster on the estimate' },
-  { k: 'supp', l: 'Supplement sent', ph: 'Supplement', days: 7, todo: 'Get an answer on the supplement' },
+  { k: 'supp', l: 'Supplement', ph: 'Supplement', days: 7, todo: 'Get an answer on the supplement' },
   { k: 'appr', l: 'Approved', ph: 'Approved', days: 7, todo: 'Collect the ACV check and the deductible; schedule the work' },
   { k: 'acv', l: 'ACV received', ph: 'Approved', days: 7, todo: 'Schedule the work; endorse / deposit the check' },
   { k: 'wip', l: 'Work in progress', ph: 'Work', days: 14, todo: 'Finish the work; get the certificate of satisfaction signed' },
+  { k: 'final', l: 'Final invoice', ph: 'Final invoice', days: 5, todo: 'Request the recoverable depreciation' },   /* patch CLAIMSWITCH */
   { k: 'depreq', l: 'Depreciation requested', ph: 'Final invoice', days: 10, todo: 'Follow up: release the recoverable depreciation' },
   { k: 'deprec', l: 'Depreciation received', ph: 'Depreciation released', days: 5, todo: 'Close out: final payment, warranty letter, review request' },
   { k: 'closed', l: 'Closed', ph: 'Closed', days: 0, todo: '' }
 ];
 var SK = {}; STAGES.forEach(function(x, i){ x.i = i; SK[x.k] = x; });
-var STAGE_COLOR = ['#8C90A6', '#0E7490', '#0284C7', '#2563EB', '#7C3AED', '#E08A00', '#1F9D55', '#15803D', '#B45309', '#B4236B', '#0F766E', '#3A2DB0'];
+var STAGE_COLOR = ['#8C90A6', '#0E7490', '#0284C7', '#0369A1', '#2563EB', '#7C3AED', '#E08A00', '#1F9D55', '#15803D', '#B45309', '#9F1239', '#B4236B', '#0F766E', '#3A2DB0'];
 var LOSS = [['water', 'Water'], ['fire', 'Fire / smoke'], ['storm', 'Storm'], ['tree', 'Tree'], ['hail', 'Hail'], ['wind', 'Wind'], ['mold', 'Mold'], ['vehicle', 'Vehicle'], ['theft', 'Theft / vandalism'], ['other', 'Other']];
 var LOSSN = {}; LOSS.forEach(function(x){ LOSSN[x[0]] = x[1]; });
 
@@ -214134,18 +214137,19 @@ function derivedStage(c){
   var ph = s(c.phase), m = null;
   if (ph === 'New loss') return 'fnol';
   if (ph === 'Inspection') return isMit(c) && arr(c.equipment).some(function(e){ return e && !e.deleted && !e.removedAt; }) ? 'mit' : 'insp';
-  if (ph === 'Estimate written' || ph === 'Submitted to carrier') return 'est';
+  if (ph === 'Estimate written') return 'written';   /* patch CLAIMSWITCH */
+  if (ph === 'Submitted to carrier') return 'est';
   if (ph === 'Supplement') return 'supp';
   if (ph === 'Approved') { return livePays(c).some(function(p){ return /carrier|mortgage|insur/i.test(s(p.from)) && !/deprec|supp/i.test(s(p.kind)); }) ? 'acv' : 'appr'; }
   if (ph === 'Work') return 'wip';
-  if (ph === 'Final invoice') return 'depreq';
+  if (ph === 'Final invoice') return s(c.depRequestedAt) ? 'depreq' : 'final';   /* patch CLAIMSWITCH */
   if (ph === 'Depreciation released') return 'deprec';
   if (ph === 'Closed') return 'closed';
   return m || 'fnol';
 }
 function stageOf(c){
   var x = c && c.ins4, k = x && x.stage;
-  if (k && SK[k] && SK[k].ph === s(c.phase)) return k;
+  if (k && SK[k] && SK[k].ph === s(c.phase)) return k === 'final' && s(c.depRequestedAt) ? 'depreq' : k;
   if (k && SK[k] && s(c.phase) === 'Estimate written' && (k === 'est' || k === 'review')) return k;
   return derivedStage(c || {});
 }
@@ -214221,10 +214225,10 @@ function docs(c){
     add('moist', 'Moisture readings + drying log (to the dry goal)', mo.length > 0 && Object.keys(moDays).length >= 1, i >= SK.insp.i, 'drying', mo.length ? Object.keys(moDays).length + ' day(s) logged' : '');
     add('equip', 'Equipment log (dehus / air movers, days on site)', eq.length > 0, i >= SK.insp.i, 'drying', eqDays ? eqDays + ' billable equipment-day(s)' : '');
   }
-  if (loss === 'fire' || loss === 'water' || arr(c.contents).length) add('contents', 'Contents inventory', arr(c.contents).filter(function(x){ return x && !x.deleted; }).length > 0, i >= SK.est.i && (loss === 'fire' || arr(c.contents).length > 0), 'contents');
-  add('xact', 'Xactimate estimate uploaded', L.hasEstimate, i >= SK.est.i, 'xact');
-  add('coc', 'Certificate of satisfaction (signed)', hasDoc(c, ['coc']), i >= SK.depreq.i, 'papers');
-  add('final', 'Final invoice', hasDoc(c, ['invoice']) || i >= SK.depreq.i && !!phaseAt(c, 'Final invoice'), i >= SK.depreq.i, 'closeout');
+  if (loss === 'fire' || loss === 'water' || arr(c.contents).length) add('contents', 'Contents inventory', arr(c.contents).filter(function(x){ return x && !x.deleted; }).length > 0, i >= SK.written.i && (loss === 'fire' || arr(c.contents).length > 0), 'contents');
+  add('xact', 'Xactimate estimate uploaded', L.hasEstimate, i >= SK.written.i, 'xact');
+  add('coc', 'Certificate of satisfaction (signed)', hasDoc(c, ['coc']), i >= SK.final.i, 'papers');
+  add('final', 'Final invoice', hasDoc(c, ['invoice']) || i >= SK.final.i && !!phaseAt(c, 'Final invoice'), i >= SK.final.i, 'closeout');
   var appl = out.filter(function(x){ return x.need || x.done; });
   return { items: out, done: appl.filter(function(x){ return x.done; }).length, total: appl.length, missing: out.filter(function(x){ return x.need && !x.done; }) };
 }
@@ -214270,7 +214274,7 @@ function needs(c){
   /* paperwork */
   docs(c).missing.forEach(function(m){ add('doc', 'med', 'Missing: ' + m.l, 'Open', 'ins4tab', c.id + '|' + m.tab); });
   /* depreciation, once the work is done */
-  if ((k === 'wip' && (hasDoc(c, ['coc']) || !!c.workDoneAt)) || (k === 'depreq' && !c.depRequestedAt)) { if (L.recDep > 0 && L.depOutstanding > 0 && !c.depRequestedAt) add('dep', 'high', 'Request the recoverable depreciation (' + money0(L.depOutstanding) + ')', '🏁 Closeout', 'ins4tab', c.id + '|closeout'); }
+  if ((k === 'wip' && (hasDoc(c, ['coc']) || !!c.workDoneAt)) || (/^(final|depreq)$/.test(k) && !c.depRequestedAt)) { if (L.recDep > 0 && L.depOutstanding > 0 && !c.depRequestedAt) add('dep', 'high', 'Request the recoverable depreciation (' + money0(L.depOutstanding) + ')', '🏁 Closeout', 'ins4tab', c.id + '|closeout'); }
   if (k === 'depreq' && c.depRequestedAt && daysBetween(c.depRequestedAt) >= C.nudgeDays && L.depOutstanding > 0) add('dep', 'med', 'Depreciation requested ' + Math.floor(daysBetween(c.depRequestedAt)) + ' days ago — not received', '✉️ Nudge draft', 'ins4draft', c.id + '|dep');
   /* overdue BB follow-ups / SLAs */
   /* patch BB's late SLAs only while the claim is still at the start (later they are history, not a to-do) */
@@ -214328,6 +214332,8 @@ var HO_TEXT = {
   fnol: 'We have your claim and are setting up the inspection. We will call you to pick a time.',
   insp: 'Your inspection is scheduled. We will document the damage with photos and measurements.',
   mit: 'Drying is under way. We check the moisture readings and the equipment every day until everything is dry.',
+  written: 'Our detailed estimate with photos is written. Next it goes to your insurance company.',   /* patch CLAIMSWITCH: never "we sent" before it went */
+  final: 'The work is done. We are finishing the last papers for your insurance company.',
   est: 'We sent our detailed estimate with photos to your insurance company and are waiting on their review.',
   review: 'Your insurance company is reviewing our estimate. We follow up with them regularly so it keeps moving.',
   supp: 'We found items that were missed and asked your insurance company to add them. We are waiting on their answer.',
@@ -214343,7 +214349,7 @@ function homeownerUpdate(c){
   var pm = s(p.pm), addr = s(p.address || c.address);
   /* patch BIDSITE3 G (owner 11/20): the customer's OWN insurance company and claim # may be named in their update */
   var carrier = s(c.carrier) || s(p.insCarrier || p.carrier || p.insuranceCompany), claimNo = s(c.claimNumber || c.claimNo || p.claimNumber);
-  var text = 'Hi ' + name + ',\n\nHere is where your project' + (addr ? ' at ' + addr : '') + ' stands: ' + HO_TEXT[k] + (carrier ? '\n\nYour insurance claim: ' + carrier + (claimNo ? ', claim # ' + claimNo : '') + '.' : '') + '\n\nIf you have any questions, call our office at ' + officePhone() + (pm ? ' and ask for ' + pm : '') + '.\n\nThank you,\nGrayCo Construction Services';
+  var text = 'Hi ' + name + ',\n\nHere is where your project' + (addr ? ' at ' + addr : '') + ' stands: ' + (k === 'supp' && !liveSupps(c).some(function(x){ return s(x.sentAt); }) ? 'We found items that were missed and are putting them together for your insurance company.' : HO_TEXT[k]) + (carrier ? '\n\nYour insurance claim: ' + carrier + (claimNo ? ', claim # ' + claimNo : '') + '.' : '') + '\n\nIf you have any questions, call our office at ' + officePhone() + (pm ? ' and ask for ' + pm : '') + '.\n\nThank you,\nGrayCo Construction Services';
   /* the adjusting company, the policy number and a program / TPA are never in it (the carrier is the customer's own — BIDSITE3) */
   [s((c.adjuster || {}).company), s((c.deskAdjuster || {}).company), s(c.policyNumber), s(c.program && !/^none/i.test(c.program) ? c.program : '')].filter(function(x){ return x.length > 2; }).forEach(function(w){ text = text.split(w).join('your insurance company'); });
   var html = '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#0f172a">' + esc(text).replace(/\n/g, '<br>') + '</div>';
@@ -214357,6 +214363,7 @@ function moveStage(id, k){
   var st = SK[k], c = G().get(id); if (!st || !c) return Promise.resolve(null);
   var from = stageOf(c);
   if (from === k) return Promise.resolve(c);
+  var stop = k === 'closed' && W._gcClaimWay && W._gcClaimWay.closeStop ? W._gcClaimWay.closeStop(c) : ''; if (stop) return Promise.reject(new Error(stop));   /* patch CLAIMSWITCH: asked before anything is written down */
   return mutate(id, function(x){
     x.ins4 = x.ins4 || {}; x.ins4.stage = k; x.ins4.stageAt = nowIso();
     if (k === 'depreq' && !x.depRequestedAt) x.depRequestedAt = nowIso();
@@ -215416,7 +215423,7 @@ var CSS = '.ins4b-top{display:flex;gap:8px;flex-wrap:wrap;align-items:center;mar
   '.ins4b-bulk{display:flex;gap:8px;align-items:center;flex-wrap:wrap;background:#eef2ff;border:1px solid #c7d2fe;border-radius:10px;padding:8px 10px;margin:0 0 8px;font-size:13px}.ins4b-bulk select{padding:5px 8px;border:1px solid #cbd5e1;border-radius:8px}' +
   '.ins4b-tblwrap{overflow-x:auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px}.ins4b-tbl{width:100%;border-collapse:collapse;font-size:13px}.ins4b-tbl th{position:sticky;top:0;background:#f8fafc;text-align:left;padding:0;border-bottom:1px solid #e2e8f0;white-space:nowrap}' +
   '.ins4b-sort{border:0;background:none;padding:8px 8px;font-size:11px;font-weight:800;text-transform:uppercase;color:#64748b;cursor:pointer;width:100%;text-align:left}.ins4b-sort.on{color:#1e293b}.ins4b-tbl td{padding:6px 8px;border-top:1px solid #f1f5f9;vertical-align:middle;white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis}' +
-  '.ins4b-tbl tr:hover td{background:#f8fafc}.ins4b-tbl tr:focus{outline:2px solid #2563eb;outline-offset:-2px}.ins4b-tbl tr.need td:first-child{box-shadow:inset 3px 0 0 #f59e0b}.ins4b-tbl td:last-child,.ins4b-tbl th:last-child{position:sticky;right:0;background:#fff}.ins4b-tbl select{font-size:12.5px;padding:3px 4px;border:1px solid #cbd5e1;border-radius:6px;max-width:150px}.ins4b-sub{display:block;color:#64748b;font-size:12px;max-width:210px;overflow:hidden;text-overflow:ellipsis}.ins4b-tbl td[data-c="tpa"]{max-width:130px}.ins4b-tbl td[data-c="next"]{white-space:normal;min-width:150px;max-width:260px}' +
+  '.ins4b-tbl tr:hover td{background:#f8fafc}.ins4b-tbl tr:focus{outline:2px solid #2563eb;outline-offset:-2px}.ins4b-tbl tr.need td:first-child{box-shadow:inset 3px 0 0 #f59e0b}.ins4b-tbl td:last-child,.ins4b-tbl th:last-child{position:sticky;right:0;background:#fff}.ins4b-tbl select{font-size:12.5px;padding:3px 4px;border:1px solid #cbd5e1;border-radius:6px;max-width:150px}.ins4b-sub{display:block;color:#64748b;font-size:12px;max-width:210px;overflow:hidden;text-overflow:ellipsis}.ins4b-tbl td[data-c="tpa"]{max-width:130px}.ins4b-tbl td[data-c="next"]{white-space:normal;min-width:120px;max-width:260px}@media(max-width:1700px){.ins4b-tbl td,.ins4b-tbl .ins4b-sort{padding-left:5px;padding-right:5px}.ins4b-tbl td[data-c="customer"],.ins4b-tbl td[data-c="claimNo"],.ins4b-tbl td[data-c="tpa"],.ins4b-tbl td[data-c="adjuster"]{white-space:normal;overflow-wrap:anywhere}.ins4b-tbl td[data-c="customer"]{min-width:130px}.ins4b-tbl td[data-c="claimNo"],.ins4b-tbl td[data-c="tpa"],.ins4b-tbl td[data-c="adjuster"]{min-width:76px}.ins4b-tbl .ins4b-sub{max-width:180px;white-space:normal}.ins4b-tbl select{max-width:124px;text-overflow:ellipsis}}' +
   '.ins4b-bad{color:#b91c1c;font-weight:800}.ins4b-pct{display:inline-block;width:40px;height:6px;background:#e2e8f0;border-radius:9px;overflow:hidden;vertical-align:middle}.ins4b-pct i{display:block;height:100%;background:#16a34a}' +
   '.ins4b-cards{display:flex;flex-direction:column;gap:8px}.ins4b-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:10px;font-size:13px;display:flex;flex-direction:column;gap:4px}.ins4b-card .m{color:#475569}' +
   '.ins4b-form{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px}.ins4b-form label{display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:700;color:#334155}.ins4b-form .full{grid-column:1/-1}.ins4b-form input,.ins4b-form select{padding:8px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;font-weight:400}' +

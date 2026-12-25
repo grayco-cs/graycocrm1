@@ -109,14 +109,13 @@ function panel(A, c, o){
   var dl = [['Claim number', esc(s(c.claimNumber) || 'Not known yet')], ['Insurance company', esc(s(c.carrier) || 'Not known yet')], ['TPA', esc(row('TPA'))], ['Loss', esc(row('Loss'))],
     ['Adjuster', esc(F.adj.name || 'Not known yet') + (F.adj.tel ? ' <button type="button" class="cf-l" data-cf-call="adj|' + esc(c.id) + '" data-href="tel:' + esc(F.adj.tel) + '">Call</button>' : '')],
     ['Our final estimate', fin ? esc((M && total(fin) ? money(total(fin)) + ', ' : '') + 'version ' + (s(fin.version) || '1') + (s(c.finalEstAt) ? '' : ', not approved yet')) : ours.length ? 'Not picked yet' : 'None yet'], ['Supplements', esc(row('Supplement') || (live(c.supplements).length ? 'Answered' : 'None'))]].filter(function(r){ return r[1]; });
-  var PH = []; try { PH = W._gcClaimStepsCore.PHASES; } catch (e) {}
   return '<section class="cf" data-cf="claim"><div class="cf-c"><h3>' + esc(s(c.insured) || s(p.client) || 'Customer') + '</h3>' + (s(c.address) || s(p.address) ? '<p>' + esc(s(c.address) || s(p.address)) + '</p>' : '')
     + (ph ? '' : '<p class="cf-w">No phone number yet</p>') + w.map(function(t){ return '<p class="cf-w">' + esc(t) + '</p>'; }).join('')
     + '<div class="cf-r">' + (tel(ph) ? '<button type="button" class="cf-b" data-cf-call="home|' + esc(c.id) + '" data-href="tel:' + esc(tel(ph)) + '">Call</button><button type="button" class="cf-b" data-a="cftext" data-v="' + esc(c.id) + '">Text</button>' : '') + (c.phase === 'Closed' ? '' : '<button type="button" class="cf-b" data-a="cfappt" data-v="' + esc(c.id) + '" aria-expanded="' + (FORM === c.id) + '">' + (a ? 'Move appointment' : 'Set appointment') + '</button>')
     + '<button type="button" class="cf-b" data-a="' + (s(c.projectId) ? 'openphotos' : 'cfphotos') + '">Take photos</button></div>'
     + (FORM === c.id ? apptForm(A, c, a) : a ? '<p class="cf-a"><b>Appointment</b> ' + esc([dayTxt(a.date), timeTxt(a.time)].filter(Boolean).join(', ')) + '</p>' : '') + '</div>'
     + '<dl>' + dl.map(function(r){ return '<div><dt>' + r[0] + '</dt><dd>' + r[1] + '</dd></div>'; }).join('')
-    + '<div><dt>Status</dt><dd><select class="gcbb-in" data-a="cfstatus" aria-label="Status of the claim">' + PH.map(function(x){ return '<option' + (x === c.phase ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join('') + '</select></dd></div></dl></section>';
+    + '<div><dt>Status</dt><dd>' + statusBox(c) + '</dd></div></dl></section>';
 }
 
 /* ══ ACTIONS ═════════════════════════════════════════════════════════════════════════════════════ */
@@ -137,7 +136,7 @@ function wire(){
   X.cfopen = function(A, v){ var q = s(v).split('|'); if (q[0] === 'l') { try { G().close(); } catch (e) {} if (typeof W._setView === 'function') W._setView('leads'); if (W._gcLeadsHub) W.setTimeout(function(){ W._gcLeadsHub.open(q[1]); }, 300); return; } return X.ins4open ? X.ins4open(A, q[1]) : G().open({ claimId: q[1] }); };
   X.cftext = function(A, v){ var c = G().get(v); if (c && W._gcMsgOne && W._gcMsgOne.claimOpen) W._gcMsgOne.claimOpen(c); };
   X.cfphotos = function(A){ if (A.S.easy) return X.ep(A, 'photos'); A.S.tab = 'photos'; return A.render(true); };
-  X.cfstatus = function(A, v, t, ev, c){ if (!c || v === c.phase) return; return G().move(c.id, v).then(function(){ A.toast('Status: ' + v); A.render(true); }, function(e){ A.fail(e); }); };
+  X.cfstatus = function(A, v, t, ev, c){ if (!c) return; var x = stages().filter(function(x){ return x.k === v; })[0]; return (x ? W._gcIns4.moveStage(c.id, v) : G().move(c.id, v)).then(function(){ A.toast('Status: ' + (x ? x.l : v)); A.render(true); }, function(e){ A.fail(e); }); };
   X.cfappt = function(A, v, t, ev, c){ var id = v === 'off' ? '' : s(v) || s(c && c.id); FORM = FORM === id && t && t.getAttribute && t.getAttribute('aria-expanded') ? '' : id; return A.render(true); };   /* only the button that opened it closes it: from the list the form is open already */
   X.cfapptsave = function(A, v){
     var c = G().get(v), g = function(n){ return s((A.root.querySelector('[name="' + n + '"]') || {}).value); }, d = g('cfDate'), t = g('cfTime'); if (!c) return; if (!/^\d{4}-\d\d-\d\d$/.test(d)) { A.S.err = 'Pick the day.'; return A.render(true); }
@@ -154,11 +153,14 @@ var CSS = '.cf{background:#fff;border:1px solid var(--line,#e2e5ee);border-radiu
   + '.cf-form{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.cf-form label{font-size:13.5px;color:#5B5F75}.cf-form .gcbb-in{width:100%}'
   + '.cf-list{background:#fff;border:1px solid var(--line,#e2e5ee);border-radius:10px;padding:6px 14px 8px;margin:0 0 14px;color:#1f2937}.cf-list .cf-h{font-size:17px;margin:8px 0 4px}.cf-list .cf-h span{color:#5B5F75;font-weight:400}.cf-list button{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;width:100%;background:none;border:0;border-top:1px solid #eef0f5;text-align:left;min-height:44px;padding:8px 0;font:15px Inter,Arial,sans-serif;color:#1f2937;cursor:pointer}.cf-list button b{flex:0 1 auto}.cf-list button span{color:#7a4b00}'
   + '@container gcbb (min-width:900px){.gcbb-easy .cf{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.gcbb-easy .cf-c{border-bottom:0;border-right:1px solid var(--line,#e2e5ee)}}';
+/* the same words as the Stage box of the list, and the same move */
+function stages(){ try { return arr(W._gcIns4.core.STAGES); } catch (e) { return []; } }
+function statusBox(c){ var l = stages(), k = l.length ? W._gcIns4.core.stageOf(c) : ''; if (!l.length) { l = arr((W._gcClaimStepsCore || {}).PHASES).map(function(x){ return { k: x, l: x }; }); k = c.phase; } return '<select class="gcbb-in" data-a="cfstatus" data-id="' + esc(c.id) + '" aria-label="Status of the claim">' + l.map(function(x){ return '<option value="' + esc(x.k) + '"' + (x.k === k ? ' selected' : '') + '>' + esc(x.l) + '</option>'; }).join('') + '</select>'; }
 function css(){ if (D.getElementById('gc-cf-css')) return; var t = D.createElement('style'); t.id = 'gc-cf-css'; t.textContent = CSS; (D.head || D.documentElement).appendChild(t); }
 
 /* a lead whose claim or itself stands on his list already: the To-Do says it once */
 function says(id){ id = s(id); return !!id && lines().some(function(x){ var g = x.go || {}, c = g.claim && G().get(g.claim), l = c && leadOf(c); return s(g.lead) === id || (!!l && s(l.id) === id); }); }
 css();
-W._gcClaimFacts = { says: says, on: on, form: function(c){ return FORM === c.id ? apptForm(null, c, apptOf(c)) : ''; }, why: why, lines: lines, listHtml: listHtml, planItems: planItems, panel: panel, reached: reached, sent: sent, wire: wire,
+W._gcClaimFacts = { says: says, statusBox: statusBox, on: on, form: function(c){ return FORM === c.id ? apptForm(null, c, apptOf(c)) : ''; }, why: why, lines: lines, listHtml: listHtml, planItems: planItems, panel: panel, reached: reached, sent: sent, wire: wire,
   text: function(){ var o = {}, l = lines(); l.forEach(function(x){ var g = x.go || {}; o[g.claim || g.lead] = s(x.label).replace(/^.*?: (?=(New claim|Appointment|The |Somebody|Drying|Supplement|Ready))/, ''); }); return o; } };
 })(window, document);
