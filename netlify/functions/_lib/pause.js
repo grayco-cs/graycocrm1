@@ -426,6 +426,7 @@ async function guardedFetch(raw, url, opts){
   const res = await guardAls.run(true, function(){ return SA ? SA.deliver(raw, url, opts) : raw.call(globalThis, url, opts); });
   if (lk && MGw && MGw.wallFailed && !(res && res.ok)) await MGw.wallFailed(lk, o, wi);
   if (lk) await logSend(lk, o, res && res.ok ? 'sent' : 'failed', res);
+  if (lk && res && res.ok && !(wi && wi.staffOnly)) { const b = skipAls.getStore(); if (b) b.went.push(lk === 'sms' ? 'text' : 'e-mail'); }   /* patch INVPAGESEND: it really left, past every guard, to somebody outside the company */
   return res;
 }
 /* install once per bundle: wraps the global fetch (the function files call this on their first line). Each wrapper
@@ -448,7 +449,7 @@ async function shouldSkip(url, opts){ const c = classify(url, opts); if (c && c.
    skipped (data-entry mode) is reported back, so the card is kept "✅ Approved — not sent (data-entry mode)" (not "sent") and
    goes when the pause ends (cust-release, quiet hours kept). Only the kinds are recorded — never an address or a phone number. */
 const skipAls = new (require('async_hooks').AsyncLocalStorage)();
-async function trackSkips(fn){ const box = { skipped: [] }; const result = await skipAls.run(box, fn); return { result: result, skipped: box.skipped.slice() }; }
+async function trackSkips(fn){ const box = { skipped: [], went: [] }; const result = await skipAls.run(box, fn); return { result: result, skipped: box.skipped.slice(), went: box.went.slice() }; }
 
 /* patch PORTALFIX: did pause.js answer this send itself (skipped — NOT sent, nothing queued)? Callers report "held", never "e-mailed". */
 function heldAnswer(r){ try { return !!(r && r.headers && typeof r.headers.get === 'function' && s(r.headers.get('x-gc-paused')) === '1'); } catch (e) { return false; } }
