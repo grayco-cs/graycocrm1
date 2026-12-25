@@ -133,7 +133,7 @@ async function queue(body, who, I){
   await I.kvListUpdate(I.AQ_KEY, function(l){
     const x = l.find(function(y){ return s(y.id) === qid; }); if (!x || x.claim !== claim) return null;
     if (sent.pauseHeld && I.pauseHoldOn) { I.pauseHoldOn(x, { by: 'Automatic (' + auto + ')', email: '', role: 'auto', at: new Date().toISOString(), auto: true }, new Date().toISOString(), sent.seen); return { list: l, check: function(){ return true; } }; }
-    if (sent.ok) { x.status = 'sent'; x.sentAt = new Date().toISOString(); x.sentBy = 'Automatic'; x.lastError = ''; }
+    if (sent.ok) { x.status = 'sent'; x.sentAt = new Date().toISOString(); x.sentBy = 'Automatic'; x.went = s(sent.went); x.lastError = ''; }
     else { x.status = 'waiting'; x.lastError = sent.error; x.approvals = (x.approvals || []).filter(function(a){ return !a.auto; }); }
     x.updatedAt = new Date().toISOString();
     return { list: l, check: function(){ return true; } };
