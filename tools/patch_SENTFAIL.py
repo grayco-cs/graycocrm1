@@ -14,9 +14,6 @@ E = [("""    '<div id="gc-co-err" style="color:#dc2626;font-size:11px;margin-bot
     var doGen  = !!(document.getElementById('gc-co-mkdoc')||{}).checked;   /* patch SENTFAIL */
 
     if(!desc){""")]
-# what a person typed in this form was white on white, "Cancel" light grey on white
-E += [("border:1px solid #e2e8f0;color:#fff;border-radius:6px;padding:8px 10px;font-size:12px;font-family:inherit;outline:none;width:100%;box-sizing:border-box;}.gc-co-inp:focus", "border:1px solid #e2e8f0;color:#111827;border-radius:6px;padding:8px 10px;font-size:12px;font-family:inherit;outline:none;width:100%;box-sizing:border-box;}.gc-co-inp:focus"),
- (".gc-co-btn-s{background:#ffffff;color:#ccc;", ".gc-co-btn-s{background:#ffffff;color:#334155;")]
 if 'id="gc-co-mkdoc"' in t: print('index.html: already patched')
 else:
     assert i > 0; z = t.index(");\n", i) + 3; t = t[:i] + t[z:]

@@ -99,7 +99,7 @@ async function go(id, o){
     if (j.ok) { after(invOf(id) || iv); return { ok: true, say: j.say || 'Sent.' }; }
     if (j.retry || j.offline || j.__status >= 500) { after(invOf(id) || iv); return { ok: true, later: true, say: 'Saved. The connection is slow: it goes out by itself as soon as it is through. No need to press again.' }; }
     if (j.failed || j.card) { unstamp(id, Object.assign({}, was, { sendFailed: whyOf(j.why || j.error) || 'it did not go' })); return { ok: false, error: j.say || 'Not sent. The invoice is a draft again. Press Send to try again.' }; }   /* patch SENTFAIL: never "sent" on the page while nothing went */
-    unstamp(id, was); return { ok: false, error: j.error || 'It could not be sent. Nothing was changed.' };
+    unstamp(id, j.changed || j.gone || j.paid || j.history || !j.error ? was : Object.assign({}, was, { sendFailed: whyOf(j.error) })); return { ok: false, error: j.error || 'It could not be sent. Nothing was changed.' };
   } finally { delete BUSY[id]; redraw(); }
 }
 
