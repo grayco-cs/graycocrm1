@@ -176,7 +176,7 @@ function payFix(id, r){
 /* a write that lost a payment this computer already had gets it back (a screen that had not caught up) */
 function payKeep(L, list){
   var I = L === 'invs' ? IV() : null, S = SNAP[L]; if (!I || !S || !Array.isArray(list)) return list; var out = null;
-  for (var i = 0; i < list.length; i++) { var r = list[i]; if (!isObj(r)) continue; var p = S[rid(L, r)]; if (!p || !p.r || p.r === r || (!arr(p.r.payments).length && !arr(p.r.voidedPayments).length)) continue; var y = I.join(r, p.r); if (y !== r) { out = out || list.slice(); out[i] = y; STATS.payKept = (STATS.payKept || 0) + 1; } }
+  for (var i = 0; i < list.length; i++) { var r = list[i]; if (!isObj(r)) continue; var p = S[rid(L, r)]; if (!p || !p.r || p.r === r || (!arr(p.r.payments).length && !arr(p.r.voidedPayments).length && !arr(p.r.payHistory).length)) continue;   /* patch PAYKEEP: a payment without a row stands in the history */ var y = I.join(r, p.r); if (y !== r) { out = out || list.slice(); out[i] = y; STATS.payKept = (STATS.payKept || 0) + 1; } }
   return out || list;
 }
 /* ── a list corrected to the decisions (the same array when nothing to do) ── */
@@ -185,12 +185,15 @@ function fixRec(L, r){
   var id = rid(L, r); if (!id) return null; var a = payFix(id, r), M = DL.invs && DL.invs[id], b = M ? fixRec0(L, a, { payments: 1, at: M.payments ? s(M.payments.at0) || s(M.payments.at) : '', live: IV().rows(a).length }) : null;
   return b || (a !== r ? a : null);
 }
+/* patch PAYKEEP: the fields a payment writes: a decision made on a screen that did not know the bill's newest payment yet does not count against it */
+function paySeen(L, f){ return L === 'invs' && !!IV() && !!IV().payKnown && IV().payFields.indexOf(f) > -1; }
 function fixRec0(L, r, pay){
   var id = rid(L, r); if (!id) return null; var M = DL[L] && DL[L][id]; if (!M) return null;
   var o = null, top = '';
   Object.keys(M).forEach(function(f){
     var E = M[f]; if (!E) return;
     if (pay && (f === 'payments' || (MONEYF[f] && ((pay.at && (E.pf || s(E.at) <= pay.at)) || (pay.live && f === 'status' && /^(sent|overdue|outstanding|partial|draft|)$/.test(low(E.v))))))) return;   /* follows the payments */
+    if (E.h !== undefined && paySeen(L, f) && s(E.h) < IV().payKnown(r)) return;   /* patch PAYKEEP */
     if (f === 'onlinePays' && L === 'invs') return;   /* patch PAYMARK: marks are only added (the join in payFix), never set back to an older list */
     if (s(E.at) > top) top = s(E.at);
     if (E.del) { if (r[f] !== undefined && r[f] !== null && r[f] !== '' && !(Array.isArray(r[f]) && !r[f].length)) { o = o || Object.assign({}, r); delete o[f]; } return; }
@@ -249,7 +252,8 @@ function record(L, list){
       var cur = DL[L] && DL[L][id] && DL[L][id][f];
       if (cur && !cur.del && canon(cur.v) === canon(bv)) return;                 /* already the decision (the guard put it back) */
       if (cur && cur.del && (bv === undefined || bv === null || bv === '')) return;
-      if (put(L, id, f, entry(bv === null && a[f] !== undefined && a[f] !== null ? undefined : bv, at, by, 'person'))) { n++; hit[id] = 1; }
+      var en = entry(bv === null && a[f] !== undefined && a[f] !== null ? undefined : bv, at, by, 'person'); if (paySeen(L, f)) en.h = IV().payKnown(b);   /* patch PAYKEEP: which payment this screen knew */
+      if (put(L, id, f, en)) { n++; hit[id] = 1; }
     });
   });
   if (n) { STATS.recorded += n; dirty(); try { console.log('%c[GC] decision kept: ' + L + ' ' + Object.keys(hit).join(', ') + ' (' + n + ' field' + (n === 1 ? '' : 's') + ', ' + by + ')', 'background:#14532d;color:#fff;padding:2px 6px'); } catch (e) {} }
