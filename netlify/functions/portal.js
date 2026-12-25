@@ -1688,8 +1688,10 @@ function insDocShown(d, pid, shownEst){
    an estimate, scope, proposal or supplement somebody only put in the job's files is not the customer's yet, whatever its name says. It waits
    for the PM on ✅ Approvals like any other paper (gateAllows) until it is approved there or switched on. Never held: a signed one, the PDF
    exactly as it was sent, one that belongs to an estimate the customer already has, and one the system itself stored as the adjuster's. */
+/* patch CLAIMJOB: the job carries a "no" that nobody said (it was made by itself) and its lead is a claim */
+function leadIns(data, p){ const R = require('./_lib/insrule.js'); return !!p && p.isInsurance === false && !s(p.insuranceTaggedBy) && R.ofJob(p, R.leadOf(p, arr(data && data.leads))); }
 const INS_KNOWN = new WeakSet();   /* jobs that are insurance only by their claim (gc_claims) */
-function insJobOf(data, p){ const y = isInsJob(p) || (p.isInsurance !== false && !!insClaim(data, s(p.id))); if (y) INS_KNOWN.add(p); return y; }
+function insJobOf(data, p){ const y = isInsJob(p) || leadIns(data, p) /* patch CLAIMJOB */ || (p.isInsurance !== false && !!insClaim(data, s(p.id))); if (y) INS_KNOWN.add(p); return y; }
 const INS_EST_PAPER = /estimate|scope|proposal|quote|supplement|xactimate/i;
 /* patch OFFERDRAFT (owner 12/24: "no drafts should show to customers anywhere"): the same on every job for what a customer takes for an offer or a bill */
 const OFFER_PAPER = /estimate|proposal|quot(e|ation)|contract|change.?order|\binvoice|receipt/i, OFFER_NOT = /work.?auth|authorization|completion|warrant|\blien|waiver|inspection|sign.?off|closeout|letter|endorsement/i;

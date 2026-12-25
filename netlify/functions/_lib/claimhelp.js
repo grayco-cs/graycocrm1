@@ -180,6 +180,7 @@ function insMarks(p, data){
 /* an insurance / restoration / mitigation job (the claim card, insurance wording, the welcome kind) */
 function insuranceType(p, data){
   if (!p) return false;
+  if (p.isInsurance === false && !s(p.insuranceTaggedBy) && data && data.leads) { const R = require('./insrule.js'); if (R.ofJob(p, R.leadOf(p, arr(data.leads)))) return true; }   /* patch CLAIMJOB */
   if (p.isInsurance === false) return false;   /* ruled out by hand on the job — final, as everywhere in the CRM */
   if (p.isInsurance === true && s(p.insuranceTaggedBy) !== 'auto') return true;   /* set by a person, or made from a claim */
   return !!insMarks(p, data);

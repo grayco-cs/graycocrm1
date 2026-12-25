@@ -119,6 +119,8 @@ async function ensureJob(o){
       notes: '[' + when(Date.parse(at)) + ' ' + s(who.name) + ', text] ' + (said || 'New lead texted in') };
     if (typed) { delete job.textJob; job.entryJob = { at: s(o.entryAt) || at, by: s(who.name) }; job.notes = s(L.note) || '[' + when(Date.parse(at)) + ' ' + s(who.name) + '] ' + said;
       if (s(L.pmEmail)) job.pmEmail = low(L.pmEmail); if (o.noLead) { job.leadId = ''; job.fromLeadId = ''; } if (s(L.customerId)) job.customerId = s(L.customerId); }
+    /* patch CLAIMJOB: a claim lead's job is a claim: marked, with its number, company, adjuster and date of loss, and it stays with the PM who has the lead */
+    const ins = require('./insrule.js').toJob(L); if (ins.isInsurance) { Object.assign(job, ins); if (s(L.pm)) { job.pm = s(L.pm); if (s(L.pmEmail)) job.pmEmail = low(L.pmEmail); } }
     if (isPm && s(job.pm) === s(who.name)) job.pmEmail = low(who.email);
     if (comm) job.customerType = 'General contractor / commercial';
     /* the same customer at the same address is that job already */

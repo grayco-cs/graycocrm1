@@ -203,6 +203,7 @@ async function newClaimLead(env, inp){
   const where = s(loc.address).split(',')[0] || loc.city;
   const patch = { origin: 'claims', sourceKind: 'claims-email', websiteLead: false, websiteForm: '', type: 'insurance', isInsurance: true,
     claimNumber: c.claimNumber, carrier: c.carrier, tpa: c.tpa, lossType: c.lossType, dateOfLoss: c.dateOfLoss,
+    adjusterName: s(facts.adjuster_name), adjusterPhone: s(facts.adjuster_phone), adjusterEmail: s(facts.adjuster_email),   /* patch CLAIMJOB */
     files, emails: [emailRow], emailIds: s(mail.id) ? [mail.id] : [], claimInboxId: inp.inboxId };
   /* pmAssign.role 'position': it is that person's lead, and pmlsa.js autoMarks keeps every text and e-mail about it off (the app notice is claimmail.js notice()) */
   if (mine) Object.assign(patch, { pm: mine.name, pmEmail: mine.email, assignedBy: mine.note.split('.')[0], assignedAt: at, leadRole: 'insurance', pmAssign: { email: mine.email, name: mine.name, by: mine.note.split('.')[0], byEmail: '', role: 'position', at } });
