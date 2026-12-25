@@ -143,8 +143,13 @@ function makeCO(id){
   if (!W.gcAddCO || typeof W.gcAddCO.open !== 'function') { toast('Open the job’s Change Orders to make it (the change order builder is not loaded).', true); return; }
   var before = {}; coList(j.id).forEach(function(x){ before[s(x.id)] = 1; });
   idbCos().then(function(l){ l.forEach(function(x){ if (x && s(x.pid) === s(j.id)) before[s(x.id)] = 1; }); });
-  W.gcAddCO.open(j.id, j.name, j.po, j.client, j.pm);
   var first = s(r.text).split('\n')[0], who = r.portal === 'gc' ? 'GC' : r.portal === 'pm' ? 'Property manager' : 'Customer';
+  if (W._gcCoAsk && W._gcCoAsk.on()) {   /* patch APMCO2: who sees no money: his own form, filled in, and what he sends stays linked */
+    if (W._gcCoAsk(j.id, { requestId: id, desc: first.length > 200 ? first.slice(0, 199) + '…' : first, reason: who + ' request (portal)', notes: s(r.text) + (r.where ? '\nWhere: ' + r.where : ''), done: function(co){ linkLater({ id: id, pid: s(j.id), before: before, co: co, at: Date.now() }, 0); } })) toast('🔁 The change order is filled in from the request. Check it and send it to the PM.');
+    else toast('This job is not on this device yet. Open the job first.', true);
+    return;
+  }
+  W.gcAddCO.open(j.id, j.name, j.po, j.client, j.pm);
   setVal(D.getElementById('gc-co-desc'), first.length > 200 ? first.slice(0, 199) + '…' : first);
   setVal(D.getElementById('gc-co-reason'), who + ' request (portal)');
   setVal(D.getElementById('gc-co-notes'), ['Portal request ' + r.id + ' from ' + s(r.by) + ' (' + new Date(r.createdAt).toLocaleDateString() + ').', s(r.text), r.where ? 'Where: ' + r.where : '', 'Urgency: ' + (URG[r.urgency] || r.urgency) + '.', arr(r.files).length ? arr(r.files).length + ' photo(s) / file(s) on the request.' : ''].filter(Boolean).join('\n'));
@@ -165,7 +170,7 @@ function wrapSave(){
 function linkLater(P, n){
   var ov = D.getElementById('gc-addco-overlay'); if (ov && ov.classList.contains('visible')) return;   /* not saved (a field missing): still open */
   var pick = function(list){ return arr(list).filter(function(c){ return c && s(c.pid) === P.pid && !P.before[s(c.id)]; }).sort(function(a, b){ return s(b.id) < s(a.id) ? -1 : 1; })[0] || null; };
-  var co = pick(coList(P.pid));
+  var co = P.co || pick(coList(P.pid));   /* patch APMCO2 */
   var go = function(co){
     if (!co) { if (n < 12) return ST.call(W, function(){ linkLater(P, n + 1); }, 300); return; }
     if (PENDING === P) PENDING = null;

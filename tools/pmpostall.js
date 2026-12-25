@@ -153,6 +153,7 @@ function hideByLabel(root){
     if (/^(📄\s*)?portal documents$|^👁?\s*who sees this job.s documents|^customer billing portal$|^🔗?\s*portals$/i.test(t.replace(/^[▸▾▶▼\s]+/, ''))) { var pr = e.parentElement; hide(pr && pr !== root && txt(pr).length < 300 ? pr : e, 'portal'); continue; }
     /* patch MONEYFLASH: the field and its label; the box keeps its value, so saving the form changes nothing */
     if (e.tagName === 'LABEL' && FIELD_HIDE.test(t) && e.parentElement !== root && e.parentElement.querySelector('input')) { hide(e.parentElement, 'field'); continue; }
+    if (/^change order$/i.test(t) && apmNow() && e.closest('[data-fs-j="co"]')) continue;   /* patch APMCO: his form asks no amount */
     if (TILE_HIDE.test(t)) { var tile = e.parentElement; if (tile && tile !== root && txt(tile).length < 160) hide(tile, 'tile'); continue; }
     if (CARD_HIDE.test(t) && /^(b|strong|h1|h2|h3|h4|div|span)$/i.test(e.tagName)) {
       /* the card: the first ancestor holding more than the heading (never the page, the tab strip or the back button) */
@@ -231,8 +232,9 @@ function aboutSubs(o){   /* patch APMJOBSCREENS */
 }
 /* an amount in a note: he reads a dash, the note keeps every word. The page's own box is put out of sight with what is in it; under the words he reads is a line to
    add something, and that goes under the note */
-var NOTE_BARE = /\b(contract|price|bid|estimate|budget|total|deposit|profit|balance|draws?|paid|owes?|deductible)\b([^\d\n$%#—]{0,14})(?!20[23]\d\b)\d[\d,]{2,}(?:\.\d+)?[kKmM]?(?!\s*[-\/]\s*\d)/gi, NOTE_PCT = /\b(margin|profit|commission|retainage|markup)\b([^\d\n—]{0,14})\d+(?:\.\d+)?\s?%/gi;
-function mask(t){ return String(t || '').replace(MONEY_G, '—').replace(NOTE_BARE, '$1$2—').replace(NOTE_PCT, '$1$2—'); }
+/* patch APMCO2: no look-behind in here: an iPhone before iOS 16.4 would drop this whole block, and with it what hides money */
+var NOTE_BARE = /\b(change order|contract|price|bid|estimate|budget|total|deposit|profit|balance|draws?|paid|owes?|deductible)\b([^\d\n$%#—]{0,14})(?!20[23]\d\b)\d[\d,]{2,}(?:\.\d+)?[kKmM]?(?![\d,]|\.\d|\s*[-\/]\s*\d|\s*(?:sf|sq|lf|ln|ft|feet|cfm|yds?|yards?|gal|btu|lbs?|pcs?)\b)/gi, NOTE_K = /(^|[^\d.,])(?:\d[\d,]*(?:\.\d+)?\s?(?:dollars?|bucks|usd)\b|\d+(?:\.\d+)?k\b(?!\s*(?:gal|gallons?|btu|lbs?|sf)\b)|\d+\.\d+m\b|usd\s?\d[\d,]*(?:\.\d+)?)/gi, NOTE_PRE = /(^|[^\d.,\/-])(?!20[23]\d\b)\d[\d,]{2,}(?:\.\d+)?(?=\s+(?:(?:is|was|as)\s+)?(?:(?:the|a|our)\s+)?(?:contract|price|bid|estimate|budget|total|deposit|balance)\b)/gi, NOTE_UNIT = /\b(?:unit|apt|suite|lot|code|po|no)\W{0,3}$/i, NOTE_PP = /\d+(?:\.\d+)?\s?%(?=\s+(?:margin|profit|commission|markup|retainage)\b)/gi, NOTE_PCT = /\b(margin|profit|commission|retainage|markup)\b([^\d\n—]{0,14})\d+(?:\.\d+)?\s?%/gi;
+function mask(t){ return String(t || '').replace(MONEY_G, '—').replace(NOTE_K, '$1—').replace(NOTE_PRE, function(m, a, at, all){ return NOTE_UNIT.test(all.slice(0, at + a.length)) ? m : a + '—'; }).replace(NOTE_PP, '—').replace(NOTE_BARE, '$1$2—').replace(NOTE_PCT, '$1$2—'); }
 var TYPED = typeof WeakSet === 'function' ? new WeakSet() : { add: function(){}, has: function(){ return false; } };
 D.addEventListener('input', function(e){ if (e.isTrusted && e.target && e.target.tagName === 'TEXTAREA') TYPED.add(e.target); }, true);
 function noteLike(e){ var l = e.id && D.querySelector('label[for="' + e.id.replace(/["\\]/g, '') + '"]'), p = e.previousElementSibling; return /note|comment|memo|descri|scope/i.test([e.id, e.name, e.placeholder, e.getAttribute('aria-label'), l && l.textContent, p && txt(p).slice(0, 60), e.parentElement && txt(e.parentElement).slice(0, 60)].join(' ')); }

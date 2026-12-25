@@ -62,7 +62,8 @@ function cosOf(pid){ var seen = {}; return arr(C().changeOrders).concat(arr(C().
 var CO_DONE = /approv|signed|accept|void|declin|reject|cancel|done|complete/i;
 function noCo(){ try { return !!(W._gcNoCustMoney && W._gcNoCustMoney()); } catch (e) { return false; } }
 var usd0 = usd;
-function coWaiting(c){ return !CO_DONE.test(s(c.status)); }
+function coWaiting(c){ return !CO_DONE.test(s(c.status)) && !(c.needPrice && !(+c.amt)); }
+function coPriceless(c){ return !!c.needPrice && !(+c.amt) && !CO_DONE.test(s(c.status)); }   /* patch APMCO */
 function invsOf(pid){ return arr(C().invoices).filter(function(i){ return pidOf(i) === pid && live(i) && low(i.type) !== 'sub' && !/void|cancel/i.test(s(i.status)); }); }
 var PLOAD = 0;
 function punchAll(){ var P2 = W._gcPunch2; if (P2 && P2.reload && !PLOAD) { PLOAD = 1; try { Promise.resolve(P2.reload()).then(function(){ repaintSoon(); }, function(){}); } catch (e) {} }   /* patch PUNCH2's list (the device store), read once */
@@ -87,7 +88,7 @@ function pct(p){ var v = p.pct != null && s(p.pct) !== '' ? p.pct : p.progress; 
 
 /* ═════ ▶ what this job needs next (most urgent first) ═════ */
 function nexts(p){ var L = nextsAll(p); return noCo() ? L.filter(function(x){ return !MONEY_K.test(x.k); }) : L; }
-var MONEY_K = /^(cc|co|inv|draw|est|send|sign)$/;   /* patch APMJOBSCREENS: not for an Assistant PM / superintendent */
+var MONEY_K = /^(cc|co|coprice|inv|draw|est|send|sign)$/;   /* patch APMJOBSCREENS: not for an Assistant PM / superintendent */
 function noScreen(k){ return noCo() && /^(cc|inv)$/.test(k); }
 function nextsAll(p){
   var pid = s(p.id), t = today(), out = [];
@@ -102,6 +103,7 @@ function nextsAll(p){
   } else if (!finished(p)) {
     var wk = schedOf(pid, t, addDays(7)); if (!wk.length) add('work', '🛠', 'Schedule the next work', 'Nothing on this job in the next 7 days', 'o', 'work');
     var tw = schedOf(pid, t, t), dy = dayOf(pid); if (tw.length && !dy.started && !dy.ended) add('log', '📒', 'Today\'s daily log', s(tw[0].title || tw[0].task) || 'Work today', 'b', 'log');
+    var cn = cosOf(pid).filter(coPriceless); if (cn.length) add('coprice', '💲', cn.length + ' change order' + (cn.length === 1 ? ' needs' : 's need') + ' a price', s(cn[0].desc), 'r', cn.length === 1 ? 'coprice:' + s(cn[0].id) : 'sheet:co');   /* patch APMCO */
     var cw = cosOf(pid).filter(coWaiting); if (cw.length) add('co', '🔁', cw.length + ' change order' + (cw.length === 1 ? '' : 's') + ' waiting on a signature', s(cw[0].desc || cw[0].title), 'o', 'sheet:co');
     var ro = rfisOf(p).filter(rfiOpen); if (ro.length) { var late = ro.filter(function(r){ return ymd(r.due) && ymd(r.due) < t; }).length; add('rfi', '❓', ro.length + ' open RFI' + (ro.length === 1 ? '' : 's') + (late ? ' (' + late + ' late)' : ''), s(ro[0].subject), late ? 'r' : 'b', 'sheet:rfi'); }
     var rep = ccRep(p); if (rep && rep.flag === 'red') add('cc', '💲', 'Over budget on ' + (rep.reds || 1) + ' cost code' + (rep.reds === 1 ? '' : 's'), 'Tap to see which', 'r', 'sheet:cc');
@@ -284,8 +286,9 @@ var SHEETS = {
     var tot = L.filter(function(c){ return /approv|signed|accept/i.test(s(c.status)); }).reduce(function(a, c){ return a + num(c.amt != null ? c.amt : c.amount); }, 0);
     var h = (L.length ? '<div class="gc-pj-big"><div><b>' + L.length + '</b><span>Change orders</span></div><div><b>' + wait.length + '</b><span>Waiting to sign</span></div>' + (noCo() ? '' : '<div><b>' + usd(tot) + '</b><span>Approved</span></div>') + '</div>' : '') +
       (L.length ? L.map(function(c){ var st = s(c.status) || 'pending', ph = W._gcCoWaits && W._gcCoWaits(c);
-        return '<div class="gc-pj-card"><div class="top"><div class="t"><b>' + (s(c.num || c.coNum || c.number) ? esc(c.num || c.coNum || c.number) + ' · ' : '') + esc(s(c.desc || c.description || c.title) || 'Change order') + '</b><div class="m">' + esc([dt(c.date || c.createdAt), s(c.by)].filter(Boolean).join(' · ')) + '</div></div><span class="gc-pj-amt">' + usd(c.amt != null ? c.amt : c.amount) + '</span></div><div style="margin-top:6px">' + chip(st, statTone(st)) + (ph ? ' ' + chip('Not with the customer yet', 'o') : '') + '</div>' +
+        return '<div class="gc-pj-card"><div class="top"><div class="t"><b>' + (s(c.num || c.coNum || c.number) ? esc(c.num || c.coNum || c.number) + ' · ' : '') + esc(s(c.desc || c.description || c.title) || 'Change order') + '</b><div class="m">' + esc([dt(c.date || c.createdAt), s(c.by)].filter(Boolean).join(' · ')) + '</div></div><span class="gc-pj-amt">' + usd(c.amt != null ? c.amt : c.amount) + '</span></div><div style="margin-top:6px">' + (coPriceless(c) ? chip('Price needed', 'r') : chip(st, statTone(st))) + (ph ? ' ' + chip('Not with the customer yet', 'o') : '') + '</div>' +
           (ph ? '<button type="button" class="gc-pj-sm" data-pj="coproof:' + esc(c.id) + '" data-pid="' + esc(pid) + '">📷 ' + (s(c.proofReason) || s(c.reason) ? 'Add a photo' : 'Say why and add a photo') + ' to send it</button>' : '') +
+          (coPriceless(c) && !noCo() ? '<button type="button" class="gc-pj-sm pri" data-pj="coprice:' + esc(c.id) + '" data-pid="' + esc(pid) + '">💲 Put in the price</button>' : '') +   /* patch APMCO */
           (coWaiting(c) ? '<button type="button" class="gc-pj-sm pri" data-pj="cosign" data-pid="' + esc(pid) + '">✍️ Sign it on the phone</button>' : '') + '</div>'; }).join('') : '<div class="gc-pj-empty">No change orders on this job yet.</div>') +
       '<div class="gc-pj-empty">A change order needs the customer\'s signature before the work — sign it with them on the phone, or it goes to their portal after ✅ Approvals.</div>';
     return frame('🔁 Change orders', p.name, h, btn('co', '＋ New change order', pid, 'pri full'));
@@ -482,6 +485,7 @@ function run(go, pid, el){
   if (k === 'rfiview') return rfiView(p, arg);
   if (k === 'draw') return drawSheet(p);
   if (k === 'rfimove') { if (el) { el.disabled = true; el.textContent = 'Moving…'; } moveLegacy(pid).then(function(n){ toast(n ? '❓ ' + n + ' old RFI' + (n === 1 ? '' : 's') + ' moved to the job.' : 'Nothing to move.'); var mv = D.getElementById('gc-pj-mv'); if (mv) mv.remove(); repaintSoon(); }, function(e){ warn(e); toast('Not moved — try again.'); }); return; }
+  if (k === 'coprice') { if (W._gcCoPrice) W._gcCoPrice(arg, function(){ if (D.getElementById('gc-pj-sh')) SHEETS.co(p); repaintSoon(); }); return; }   /* patch APMCO */
   if (k === 'coproof') { try { W._gcCoProof.open(arg, function(){ SHEETS.co(p); }); } catch (e) { warn(e); toast('Not on this phone yet.'); } return; }   /* patch COSEND */
   if (k === 'pdone') { var ok = false; try { ok = W._gcPunch2.done(arg, el && el.getAttribute('data-on') === '1'); } catch (e) { warn(e); } toast(ok ? (el && el.getAttribute('data-on') === '1' ? '✓ Marked done.' : '↺ Reopened.') : 'Not saved — try again.'); SHEETS.punch(p); repaintSoon(); return; }
   /* the rest open another screen of the CRM: this one closes first */
