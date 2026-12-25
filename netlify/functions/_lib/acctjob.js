@@ -176,7 +176,7 @@ function invoiceFor(p, w, o){
   var amt = r2(num(o.amt != null ? o.amt : w.price));
   if (!(amt > 0)) return null;
   var label = labelOf(w);
-  var today = ymd(o.at) || new Date().toISOString().slice(0, 10);
+  var today = ymd(o.at) || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
   return { id: s(o.id) || 'INV' + Date.now() + 'W', pid: s(p.id), type: 'client', drawType: clip('Work order ' + label, 120), desc: clip('Work order ' + label + ' — ' + s(p.name), 200),
     lines: [{ desc: clip(label + (s(w.what) ? ': ' + s(w.what) : ''), 400), qty: 1, rate: amt, amt: amt, woId: s(w.id) }],
     amt: amt, date: today, due: '', status: 'draft', po: s(p.autoPO || p.po), client: s(p.client || p.customer), created: today, woId: s(w.id), woTitle: clip(s(w.title), 120), woUnit: clip(s(w.unit), 40), custPo: s(w.custPo) || undefined,

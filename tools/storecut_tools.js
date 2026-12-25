@@ -160,7 +160,7 @@ async function docsClean(opt){
   var bad = files.filter(function(x){ return !x.inStorage; });
   if (bad.length) throw new Error('documents: ' + bad.length + ' file(s) are not in file storage — nothing changed');
   if (!opt.noBackup) {
-    try { rep.backup = saveFile('GrayCo_documents_backup_' + new Date().toISOString().slice(0, 10) + '.json', { _export: 'GrayCo projectDocs pieces before STORECUT', at: new Date().toISOString(), by: who(), projectDocs: plain, manifest: man, pieces: pieces.map(function(n){ return { piece: n, docs: chunks.filter(function(x){ return x.piece === n; }).map(function(x){ return x.d; }) }; }) }); }
+    try { rep.backup = saveFile('GrayCo_documents_backup_' + window._gcDay() + '.json', { _export: 'GrayCo projectDocs pieces before STORECUT', at: new Date().toISOString(), by: who(), projectDocs: plain, manifest: man, pieces: pieces.map(function(n){ return { piece: n, docs: chunks.filter(function(x){ return x.piece === n; }).map(function(x){ return x.d; }) }; }) }); }
     catch (e) { throw new Error('documents: backup file could not be made — nothing changed'); }
   }
   if (recovered.length) {
@@ -211,7 +211,7 @@ W._gcFoldTrimNow = async function(opt){
   if (!old.length) { rep.result = 'nothing older than ' + days + ' days'; return rep; }
   if (opt.dryRun) { rep.result = 'dry run: nothing written'; return rep; }
   var body = JSON.stringify({ _export: 'GrayCo gc_folded archive (patch STORECUT)', at: new Date().toISOString(), by: who(), days: days, count: old.length, records: old.map(function(f){ return { id: f.id, list: f.list, recordId: f.recordId, record: f.record }; }) });
-  var name = 'gc_folded_archive_' + new Date().toISOString().slice(0, 10) + '.json';
+  var name = 'gc_folded_archive_' + window._gcDay() + '.json';
   var meta = await storeAndCheck(c, new File([body], name, { type: 'application/json' }), { kind: 'doc', name: name });
   /* read it back: every archived copy must be in the file before the list lets go of it */
   var back = JSON.parse(await (await W._gcFileBlob(meta.ref)).text());

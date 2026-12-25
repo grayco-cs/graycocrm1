@@ -25,7 +25,7 @@ function staff(){ try { if (W._gcIsOfficeFull && W._gcIsOfficeFull()) return tru
 function F(){ return typeof W.__GC_AUTH_FETCH__ === 'function' ? W.__GC_AUTH_FETCH__ : W.fetch; }
 function toast(m, bad){ try { if (W._gcToast) return W._gcToast(m, bad); } catch (e) {} try { console.log('[GC PORTALSUBS] ' + m); } catch (e) {} }
 function day(v){ var d = s(v).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return ''; try { return new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); } catch (e) { return d; } }
-function daysTo(d){ d = s(d).slice(0, 10); if (!d) return null; return Math.round((Date.parse(d + 'T12:00:00') - Date.parse(new Date().toISOString().slice(0, 10) + 'T12:00:00')) / 864e5); }
+function daysTo(d){ d = s(d).slice(0, 10); if (!d) return null; return Math.round((Date.parse(d + 'T12:00:00') - Date.parse(window._gcDay() + 'T12:00:00')) / 864e5); }
 var STAT = { pending: ['⏳', 'pending', 'p'], approved: ['✅', 'approved', 'a'], suspended: ['⛔', 'suspended', 'x'] };
 var SAYS = { company: 'Company', contact: 'Contact', contactTitle: 'Title', phone: 'Phone', email: 'E-mail', address: 'Address', city: 'City', state: 'State', zip: 'ZIP', web: 'Website', dba: 'DBA',
   serviceArea: 'Service area', license: 'License #', trade: 'Trades', insExp: 'GL insurance expires', wcExp: 'Workers\' comp expires', licenseExp: 'License expires' };
