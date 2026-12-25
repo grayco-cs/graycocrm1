@@ -129,7 +129,7 @@ r = await call(OFFICE, 'POST', 'automations', '', { set: { price_index_monthly: 
 ok(r.status === 403 && !kv('gc_automations'), 'office POST a switch → 403, nothing saved', [r.status, kv('gc_automations')]);
 r = await call(OFFICE, 'POST', 'automations', '', { op: 'before' });
 ok(r.status === 403 && !kv('gc_automations'), 'office "Turn on everything" → 403');
-r = await call(PM, 'POST', 'automations', '', { set: { invoice_autopost: true } });
+r = await call(PM, 'POST', 'automations', '', { set: { expense_autopost: true } });
 ok(r.status === 403, 'a PM → 403');
 r = await call(RANDOM, 'GET', 'automations');
 ok(r.status === 403, 'a signed-in non-staff account → 403', r.status);
@@ -137,20 +137,20 @@ r = await call(RANDOM, 'POST', 'automations', '', { set: { price_index_monthly: 
 ok(r.status === 403 && !kv('gc_automations'), 'a non-staff POST → 403, nothing saved', r.status);
 r = await call(null, 'POST', 'automations', '', { op: 'before' });
 ok(r.status === 401 && !kv('gc_automations'), 'no sign-in → 401', r.status);
-r = await call(OWNER, 'POST', 'automations', '', { set: { invoice_autopost: true, cloud_sync: false, nope: true } });
+r = await call(OWNER, 'POST', 'automations', '', { set: { expense_autopost: true, cloud_sync: false, nope: true } });
 let row = kv('gc_automations');
-ok(r.status === 200 && row && row.invoice_autopost === true && !('cloud_sync' in row) && !('nope' in row), 'owner switches one ON → saved (an always-on item and an unknown key are ignored)', [r.status, row]);
-ok(Array.isArray(row._log) && row._log[0].key === 'invoice_autopost' && row._log[0].on === true && row._log[0].by === OWNER && !!Date.parse(row._log[0].at), 'the change is logged: key, on, who, when', row && row._log);
-r = await call(OWNER, 'POST', 'automations', '', { set: { invoice_autopost: false } });
-ok(kv('gc_automations').invoice_autopost === false && kv('gc_automations')._log.length === 2, 'and back OFF (logged too)');
+ok(r.status === 200 && row && row.expense_autopost === true && !('cloud_sync' in row) && !('nope' in row), 'owner switches one ON → saved (an always-on item and an unknown key are ignored)', [r.status, row]);
+ok(Array.isArray(row._log) && row._log[0].key === 'expense_autopost' && row._log[0].on === true && row._log[0].by === OWNER && !!Date.parse(row._log[0].at), 'the change is logged: key, on, who, when', row && row._log);
+r = await call(OWNER, 'POST', 'automations', '', { set: { expense_autopost: false } });
+ok(kv('gc_automations').expense_autopost === false && kv('gc_automations')._log.length === 2, 'and back OFF (logged too)');
 r = await call(OWNER, 'POST', 'automations', '', { op: 'before' });
 ok(r.status === 200 && AUTO.LIST.every(a => AUTO.valueOf(kv('gc_automations'), a.key) === !a.optIn) && jb(r).settings.price_index_monthly === true && jb(r).settings.call_recording === false, '"Turn on everything I had before" → every automation ON (LSAREC 6389089: not call recording / voicemail — opt-in by hand)', jb(r).error);
 r = await call(OWNER, 'POST', 'automations', '', { op: 'defaults' });
 ok(r.status === 200 && AUTO.LIST.every(a => AUTO.valueOf(kv('gc_automations'), a.key) === a.defaultOn), '"Back to defaults" → the defaults');
-r = await call(OFFICE, 'POST', 'automations', '', { op: 'held', key: 'invoice_autopost', n: 3, sample: ['INV-1', 'INV-2'] });
-ok(r.status === 200 && kv('gc_auto_held').invoice_autopost.n === 1 && kv('gc_auto_held').invoice_autopost.would === 3, 'any staff page records "held: would have done 3"', kv('gc_auto_held'));
-r = await call(RANDOM, 'POST', 'automations', '', { op: 'held', key: 'invoice_autopost', n: 3 });
-ok(r.status === 403 && kv('gc_auto_held').invoice_autopost.n === 1, 'a non-staff account cannot write held records');
+r = await call(OFFICE, 'POST', 'automations', '', { op: 'held', key: 'expense_autopost', n: 3, sample: ['INV-1', 'INV-2'] });
+ok(r.status === 200 && kv('gc_auto_held').expense_autopost.n === 1 && kv('gc_auto_held').expense_autopost.would === 3, 'any staff page records "held: would have done 3"', kv('gc_auto_held'));
+r = await call(RANDOM, 'POST', 'automations', '', { op: 'held', key: 'expense_autopost', n: 3 });
+ok(r.status === 403 && kv('gc_auto_held').expense_autopost.n === 1, 'a non-staff account cannot write held records');
 const sqlTxt = fs.readFileSync(path.join(BUILD, 'docs', 'automation-pause.sql'), 'utf8');
 ok(/'gc_automations', 'gc_auto_held'/.test(sqlTxt), 'docs/automation-pause.sql makes gc_automations / gc_auto_held admin-write in the database (no side door)');
 
@@ -398,11 +398,11 @@ bok(Array.isArray(r1.sweep) && r1.sweep.length === 0, 'the automatic commission 
 bok(r2.inv === 'pending', 'invoice 1-day auto-post OFF: the 3-day-old draft is still pending (not sent)', r2);
 bok(!!jobB && r2.invs === invN0 && !(r1.alerts || []).some(a => /DRAFT/.test(a)), 'progress-slider auto-draw OFF: dragging ' + (jobB ? jobB.name : '(no job)') + ' to 100 % made no invoice', [invN0, r2.invs, r1.alerts]);
 bok(!!r1.a100job && r1.a100pct !== 100, 'auto-100 % OFF: a completed job is not moved to 100 %', r1);
-const PAGE_KEYS = ['invoice_autopost', 'expense_autopost', 'commission_sweep', 'progress_autodraw', 'auto_100', 'job_stages', 'legacy_progress_billing', 'legacy_autoflag_notes', 'dup_invoice_delete'];
+const PAGE_KEYS = ['expense_autopost', 'commission_sweep', 'progress_autodraw', 'auto_100', 'job_stages', 'legacy_progress_billing', 'legacy_autoflag_notes', 'dup_invoice_delete'];
 bok(PAGE_KEYS.every(k => r2.held.indexOf(k) >= 0), 'every page automation that came due recorded "held" on this computer', PAGE_KEYS.filter(k => r2.held.indexOf(k) < 0));
 await ev(owner, () => window._gcAutomations.flush()); await sleep(2500);
 const heldB = kv('gc_auto_held') || {};
-bok(['invoice_autopost', 'expense_autopost', 'job_stages'].every(k => heldB[k] && heldB[k].n >= 1), 'and sent them to gc_auto_held (the panel shows "held N times since …")', Object.keys(heldB));
+bok(['expense_autopost', 'job_stages'].every(k => heldB[k] && heldB[k].n >= 1), 'and sent them to gc_auto_held (the panel shows "held N times since …")', Object.keys(heldB));
 bok(JSON.stringify(kv('projects') || '').split('AUTO-FLAG').length === flagsBefore, 'no new AUTO-FLAG note on any job');
 /* the panel */
 await ev(owner, () => window._gcAutoPanel.open()); await sleep(2500);
@@ -412,8 +412,8 @@ bok(pan && pan.rows === AUTO.LIST.length, 'the panel lists every automation (' +
 bok(pan && ['Customer sends', 'Sub sends', 'Record changes', 'Staff alerts', 'Safety', 'Sync / backups / lead intake'].every(g => pan.groups.indexOf(g) >= 0), 'grouped: Customer sends · Sub sends · Record changes · Staff alerts · Safety · Sync / backups', pan && pan.groups);
 bok(pan && pan.locks === AUTO.LIST.filter(a => a.group === 'safety').length && pan.cc && pan.held && pan.before && pan.enabled > 80, 'safety lines carry 🔒, CompanyCam says it is how PM jobs arrive, "held N times" shows, the owner can switch', pan);
 /* switch the invoice auto-post ON in the panel */
-await ev(owner, () => { const i = document.querySelector('#gcap-ov input[data-gcap-sw="invoice_autopost"]'); i.click(); }); await sleep(2500);
-bok(kv('gc_automations').invoice_autopost === true && kv('gc_automations')._log[0].key === 'invoice_autopost' && kv('gc_automations')._log[0].by === OWNER, 'owner: the switch in the panel turns "Invoice 1-day auto-post" ON (saved, logged)', (kv('gc_automations')._log || [])[0]);
+await ev(owner, () => { const i = document.querySelector('#gcap-ov input[data-gcap-sw="legacy_autoflag_notes"]'); i.click(); }); await sleep(2500);
+bok(kv('gc_automations').legacy_autoflag_notes === true && kv('gc_automations')._log[0].key === 'legacy_autoflag_notes' && kv('gc_automations')._log[0].by === OWNER, 'owner: the switch in the panel turns an item ON (saved, logged)', (kv('gc_automations')._log || [])[0]);
 /* a safety switch asks first */
 const sc = await ev(owner, async () => { const c0 = window.confirm; const asked = []; window.confirm = m => { asked.push(String(m)); return false; };
   const i = document.querySelector('#gcap-ov input[data-gcap-sw="missed_call_textback"]'); const was = i && i.checked; if (i) i.click(); await new Promise(r => setTimeout(r, 1500)); window.confirm = c0;
@@ -435,8 +435,8 @@ bok(sc2.off && sc2.now === false && sc2.lock && sc2.asked.length === 2 && /Turn 
 await ev(owner, () => { const b = document.querySelector('#gcap-ov [data-gcap="before"]'); b.click(); }); await sleep(3000);
 bok(AUTO.LIST.every(a => AUTO.valueOf(kv('gc_automations'), a.key) === !a.optIn) && AUTO.valueOf(kv('gc_automations'), 'call_recording') === false, '"↺ Turn on everything I had before" → every automation ON (LSAREC 6389089: not call recording)');
 const r3 = await ev(owner, async () => { await window._gcAutomations.load(); return { a: window._gcAutoOn('invoice_autopost'), b: window._gcAutoOn('expense_autopost'), c: window._gcAutoSince('expense_autopost'), st: window._gcAutomations.state().err, log: (window._gcAutomations.state().log || []).length }; });
-/* STALE (owner 12/13): invoice_autopost is opt-in now — never part of "turn on everything" — so it stays OFF */
-bok(!r3.a && r3.b && r3.c > 0, 'the page sees them ON again (invoice auto-post stays OFF: opt-in); time-based ones count from now (no burst)', r3);
+/* patch SENTTRUTH: invoice_autopost is retired — always OFF */
+bok(!r3.a && r3.b && r3.c > 0, 'the page sees them ON again (invoice auto-post stays OFF: retired); time-based ones count from now (no burst)', r3);
 const lt = (await ev(owner, () => window.__LT)).filter(x => x.d > MAXTASK);
 bok(!lt.length, 'owner: no long task over ' + MAXTASK + ' ms', lt.slice(0, 5));
 bok(!owner.errs.length, 'owner: no page error', owner.errs.slice(0, 5));

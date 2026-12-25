@@ -950,9 +950,14 @@ function gateAllows(G, p, key, rec, pending, info){
   if (G.gf[s(p.id)] && G.gf[s(p.id)][key]) return true;
   if (e) return false;                                           /* pending / rejected / recorded */
   if (historyJob(p) || historyRec(rec)) return false;           /* history never goes up and never asks */
+  if (key.slice(0, 2) === 'd:' && invEntry(rec)) return false;   /* patch INVPAGESEND: nothing to put there and nobody is asked */
   if (pending && info) pending.push(Object.assign({ key: key }, info));
   return false;
 }
+/* the line the job page writes in Docs when a customer invoice is saved (gcProjInvoices.create, the draw invoice): a name and an amount, no file.
+   The customer has the invoice itself. A line somebody marked for the portal still asks, and one approved before stays as it is. */
+function invEntry(d){ return !!d && ((low(d.type) === 'invoice' && s(d.by) === 'Invoices') || (low(d.type) === 'co' && !!s(d.coId) && d.autoFiled === true)) /* patch SENTTRUTH: + a change order's own line (the customer signs the change order itself) */ && d.portalShare !== true
+  && !['ref', 'fileRef', 'docRef', 'file', 'fileId', 'fileUrl', 'pdf', 'url', 'link', 'dataUrl', 'data', 'html', 'content', 'driveId', 'driveUrl', 'webViewLink', 'path', 'storagePath', 'src'].some(function(k){ return !!d[k]; }); }
 function gateLabel(t){ return { e: 'Proposal / estimate', d: 'Document', l: 'Link', g: 'Google Doc' }[t] || 'Document'; }
 /* patch OFFERDRAFT: one press on a card with several papers must not show a draft: offers and bills start "left out" there; when the card has
    nothing else, only the ones called a draft do */
@@ -2626,6 +2631,7 @@ async function glCustText(item){
   if (opt[ph]) return { ok: false, error: 'The customer texted STOP — not sent.' };
   let no = false; try { no = await SA._D.consentNo(ph); } catch (e) {}
   if (no) return { ok: false, error: 'The customer declined texts — not sent.' };
+  { const B = require('./_lib/subblock.js'); let hit = null; try { hit = B.phoneIn(await B.load(), ph); } catch (e) {} if (hit) return { ok: false, blocked: true, error: B.SAY_CUST }; }   /* patch SENTTRUTH */
   let co = null; try { co = await require('./_lib/contactpref.js').checkItem({ channel: 'sms', to: ph }); } catch (e) { co = null; }
   if (co) return { ok: false, contactOff: 'text', error: co.error };
   const body = clip(s(item.text).replace(/\s+/g, ' '), 900);
@@ -2683,6 +2689,7 @@ async function aqSendHold(item, now){
   const bySelf = !!(item && (item.autoApproved || item.trustAuto)), nm = item && NCU().custCard(item) ? (bySelf ? { self: 1 } : NCU().byCrm(item, item) ? { made: 1 } : null) : null;
   const bx = await CQ().massBox(function(){ const go0 = function(){ return P.trackSkips(function(){ return aqSend(item, now); }); }, go = nm ? function(){ return CQ().run(CQ().tag() || null, go0, nm); } : go0; return item && (item.autoApproved || item.trustAuto) ? go() : CQ().byPerson(go); });
   const r = bx.result, sent = r.result || { ok: false, error: 'No answer.' };
+  if (sent.ok) sent.went = r.went.indexOf('e-mail') > -1 ? 'e-mail' : r.went.length ? 'text' : sent.posted || sent.portalOnly ? 'portal' : '';   /* patch INVPAGESEND: how it really reached them; kept on the card */
   if (bx.held && sent.ok) sent.note = 'Not out yet: the same message was going to many people — it waits on the ✋ card in ✅ Approvals.';
   { const nb = r.skipped.map(s).filter(function(w){ return /^before: /.test(w); })[0], un = r.skipped.some(function(w){ return /customer list could not be read/.test(s(w)); });   /* patch NEWONLY */
     if (nb && (sent.posted || sent.portalOnly)) return Object.assign({}, sent, { pauseNote: 'On their portal page; no message went out (a customer from before January 4).' });
@@ -2861,18 +2868,20 @@ async function aqSend0(item, now){
     }
   }
   if (dvP && dvP.files.length) { payload.attachments = (payload.attachments || []).concat(dvP.files); if (dvP.cc && payload.to.concat(payload.cc || []).map(low).indexOf(dvP.cc) < 0) payload.cc = (payload.cc || []).concat([dvP.cc]); }   /* patch DAVIS */
-  let res;
+  let res, blk = false;   /* patch SENTTRUTH: every address of it is on the blocked subs list (that guard answers like the mail company): nothing left, so it is not "sent" */
   try {
     const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + s(process.env.RESEND_API_KEY), 'Content-Type': 'application/json' },
       body: JSON.stringify(payload) });
+    blk = require('./_lib/subblock.js').blockedAnswer(r);
     res = { ok: r.ok, status: r.status, left: await require('./_lib/davissend.js').left(r) };
   } catch (e) { res = { ok: false }; }
   if (!res.ok) return { ok: false, error: 'The e-mail did not go out (' + (res.status || 'no answer') + ').' };
   if (dvP && res.left) { try { await require('./_lib/davissend.js').done(item, dvP, payload.to.concat(payload.cc || [])); } catch (e) {} }   /* patch DAVIS: marked sent, never added again */
   if (item.meta && item.meta.reach && item.meta.reach.alsoText && s(item.meta.reach.alsoText.to)) {   /* patch CUSTREACH: Text + E-mail — the short text too */
     try { const at = item.meta.reach.alsoText; let body = s(at.text); if (body.indexOf(LINK_PH) >= 0) { let tk = token; if (!tk) { try { tk = await createFor(item.jobId, 'approved: ' + item.kind); } catch (e) {} } body = body.split(LINK_PH).join(tk ? linkFor(null, tk) : PORTAL_HOST); }
-      const tr = await glCustText(Object.assign({}, item, { to: at.to, text: body })); item.meta.reach.textResult = tr.ok ? 'sent' : s(tr.error); } catch (e) {}
+      const tr = await glCustText(Object.assign({}, item, { to: at.to, text: body })); item.meta.reach.textResult = tr.ok ? 'sent' : s(tr.error); if (tr.ok) blk = false; } catch (e) {}
   }
+  if (blk) return { ok: false, blocked: true, error: require('./_lib/subblock.js').SAY_CUST };
   if (AUTAI_POST[item.kind]) await autaiText(item);   /* patch AUTAI: the job's text switch */
   const m = item.meta || {};
   try {   /* patch AP2: a FINAL invoice e-mailed this way is the first final-invoice e-mail: the 15-day reminders follow */
@@ -3536,7 +3545,7 @@ async function approvalAction(body, who){
   const stOk = sent.ok ? 'sent' : sent.pauseHeld || sent.capped ? 'scheduled' : sent.startOff ? 'expired' : 'waiting';
   r = await upd(function(x){
     if (x.claim !== claim) return false;
-    if (sent.ok) { x.status = 'sent'; x.sentAt = new Date().toISOString(); x.sentBy = me.by; x.lastError = ''; if (sent.pauseNote || sent.note) x.note = sent.pauseNote || sent.note; }
+    if (sent.ok) { x.status = 'sent'; x.sentAt = new Date().toISOString(); x.sentBy = me.by; x.went = s(sent.went); x.lastError = ''; if (sent.pauseNote || sent.note) x.note = sent.pauseNote || sent.note; }
     else if (sent.capped) capHoldOn(x, me, new Date().toISOString(), sent);
     else if (sent.pauseHeld) pauseHoldOn(x, me, new Date().toISOString(), sent.seen);   /* patch WELCOMEAPPR item 4 */
     else if (sent.startOff) startOffOn(x, sent.error);   /* patch NEWONLY */
@@ -3572,7 +3581,7 @@ async function sendScheduled(id, how, me){
   r = await kvListUpdate(AQ_KEY, function(l){
     const x = l.find(function(y){ return y && s(y.id) === s(id); }); if (!x || x.claim !== claim) return null;
     const t1 = new Date().toISOString();
-    if (sent.ok) { x.status = 'sent'; x.sentAt = t1; x.sentBy = s(who0.by); x.releasedAt = t1; x.releasedHow = how; x.lastError = ''; if (sent.pauseNote) x.note = sent.pauseNote; if (wasHeld) x.pauseReleased = t1; }
+    if (sent.ok) { x.status = 'sent'; x.sentAt = t1; x.sentBy = s(who0.by); x.went = s(sent.went); x.releasedAt = t1; x.releasedHow = how; x.lastError = ''; if (sent.pauseNote) x.note = sent.pauseNote; if (wasHeld) x.pauseReleased = t1; }
     else if (sent.capped) capHoldOn(x, null, t1, sent);
     else if (sent.pauseHeld) pauseHoldOn(x, null, t1, sent.seen);   /* still in data-entry mode (e.g. "Send now"): held again, never "sent" */
     else if (sent.startOff) startOffOn(x, sent.error);
@@ -3864,7 +3873,7 @@ async function autoSendOne(id, cfg, nowMs, ro){   /* APPRINBOX: ro = { ok(x), no
     const x = l.find(function(y){ return y && s(y.id) === s(id); }); if (!x || x.claim !== claim) return null;
     const t1 = new Date().toISOString();
     if (sent.pauseHeld || sent.capped) { if (sent.capped) capHoldOn(x, me, t1, sent); else pauseHoldOn(x, me, t1, sent.seen); return { list: l, check: function(l2){ const z = l2.find(function(y){ return y && s(y.id) === s(id); }); return !!(z && z.status === 'scheduled'); }, result: x }; }   /* WELCOMEAPPR item 4 */
-    if (sent.ok) { x.status = 'sent'; x.sentAt = t1; x.sentBy = note; x.lastError = ''; }
+    if (sent.ok) { x.status = 'sent'; x.sentAt = t1; x.sentBy = note; x.went = s(sent.went); x.lastError = ''; }
     else if (sent.startOff) startOffOn(x, sent.error);   /* patch NEWONLY */
     else { x.status = 'waiting'; x.lastError = s(sent.error); x.autoFailed = { at: t1, error: clip(sent.error, 160) }; x.log = arr(x.log).concat([{ at: t1, by: 'GrayCo', what: 'The automatic send failed — needs a person: ' + clip(sent.error, 120) }]).slice(-30); }
     x.updatedAt = t1;
