@@ -206,7 +206,11 @@ export function siteLines(set) {
     if (d.railLF != null) out.push({ trade: 'stairs', item: 'Deck railing' + (railName ? ' — ' + railName.name : ''), qty: d.railLF, unit: 'LF', ref, method: 'measured: the railing lines drawn along the decking' + (railName ? ` (type as called out on ${railName.sheet})` : '') + ' — stair rails not included' });
     else out.push({ trade: 'stairs', kind: 'railing', flag: `${d.sheet}: no railing lines found along the ${d.label.toLowerCase()} — check whether it has a railing.` });
   });
+  /* PLANEXACT: a flight drawn up to the plan's cut line shows only some of its steps. Its floor's flights together must climb to the next
+     floor (8 1/4" a step at most); if they do not, or that height is not known and it is short, no count is given */
+  const climb = s => { const L = (set.levels || []).find(l => l.n === s.level), nx = L && (set.levels || []).filter(l => l.elev != null && L.elev != null && l.elev > L.elev).sort((a, b) => a.elev - b.elev)[0], h = nx ? nx.elev - L.elev : L && L.height && !/standard|not on plans/i.test(String(L.heightSrc || '')) ? L.height : 8; return A.stairs.filter(o => o.level === s.level && o.inside === s.inside).reduce((a, o) => a + (o.risers || 0), 0) * 8.25 / 12 >= h - 0.05; };
   A.stairs.forEach(s => {
+    if (s.inside === true && !climb(s)) { ['risers', 'treads'].forEach(k => out.push({ trade: 'stairs', item: `Interior stair ${k} — ${s.levelName}, ${s.widthFt}' wide`, qty: null, unit: 'EA', ref: `${s.sheet} ${s.levelName}`, method: `${s.lines} tread lines drawn in plan: not enough to reach the next floor (the plan shows part of the flight) — count them on the stair section`, extra: { measure: true } })); return; }
     const ref = `${s.sheet} ${s.levelName}`, w = `${s.widthFt}' wide`, where = s.inside === true ? 'Interior stair' : s.inside === false ? 'Exterior / deck stair' : 'Stair';   /* + PBSWEEP round 3: interior vs. exterior */
     out.push({ trade: 'stairs', item: `${where} risers — ${s.levelName}, ${w}, ${s.treadIn}" treads`, qty: s.risers, unit: 'EA', ref, method: `counted: ${s.lines} tread lines drawn in plan (a riser at each; check the top / bottom)` + (s.alsoOn.length ? ' — the same stair on the other floor’s plan is not counted again' : ''), extra: { treads: s.treads, runFt: s.runFt } });
     out.push({ trade: 'stairs', item: `${where} treads — ${s.levelName}, ${w}`, qty: s.treads, unit: 'EA', ref, method: `counted: the spaces between the ${s.lines} tread lines drawn in plan` });
@@ -232,6 +236,22 @@ export function stoneLines(set) {
     height: !e.interior && height ? height.ft : null,
     method: 'named on the sheets; the area is not measured here' + (!e.interior && height ? ' — height printed: ' + height.text + ' at T.O. STONE (' + height.sheet + ')' : ''),
     needsInfo: e.interior ? 'the surround size (an interior elevation dimension)' : height ? 'the wall lengths that get stone (elevations)' : 'the stone height — no T.O. STONE / wainscot height is printed' }));
+}
+const holdIt = (it, why) => { it.alt = [{ method: s(it.method).slice(0, 120), qty: it.qty }]; Object.assign(it, { qty: null, confidence: null, measure: true, method: why }); };
+export function onceEach(T) {
+  Object.values(T).forEach(t => { const by = new Map(), kind = new Map(), first = new Map(), gone = new Set(), also = (f, it) => { f.method = `${s(f.method)} — also read as “${s(it.item).slice(0, 50)}” (${it.ref}), counted once`; };
+    t.items.forEach(it => { const g = s(it.tag).toUpperCase(); if (!g || it.qty == null) return; if (by.has(g)) { const f = by.get(g); if (f.qty === it.qty) { also(f, it); gone.add(it); } else holdIt(it, `${it.qty} here, ${f.qty} on the line “${s(f.item).slice(0, 60)}” — they disagree: count them`); return; } by.set(g, it); const k = g.replace(/-?\d.*$/, ''); kind.set(k, (kind.get(k) || 0) + it.qty); if (!first.has(k)) first.set(k, it); });
+    if (!by.size) return;
+    t.items.forEach(it => { if (it.tag || it.qty == null) return; const m = /^(Unit|Fixture) ([A-Z]{1,5}(?:-?\d+[A-Z]?)?)$/.exec(s(it.item)), bowl = it.fromShapes && /^Toilet/.test(it.item);
+      if (!m && !bowl) return; const g = bowl ? 'WC' : m[2], n = by.has(g) ? by.get(g).qty : kind.get(g); if (n == null) return;
+      if (n === it.qty) { also(by.get(g) || first.get(g), it); gone.add(it); } else holdIt(it, `${it.qty} counted here, ${n} by the scheduled tags — they disagree: count them`); });
+    t.items = t.items.filter(i => !gone.has(i)); });
+}
+export function twinFloors(T) {
+  const rows = []; Object.values(T).forEach(t => t.items.forEach(it => { if (it.qty == null) return; const n = [...s(it.method).matchAll(/floor \d+: (\d+) \(/g)].map(m => +m[1]); if (n.length > 1) rows.push({ it, t, same: n.every(v => v === n[0]) }); }));
+  const odd = rows.filter(r => !r.same), even = rows.length - odd.length; if (!odd.length || even < 3 || even < odd.length * 2) return;
+  odd.forEach(({ it, t }) => { const mk = s(it.mark); holdIt(it, `${s(it.method)} — the floors match in ${even} other counts but not here: count it`);
+    if (mk) t.items.forEach(o => { if (o !== it && o.qty != null && (o.total || /× (their )?tags/.test(s(o.method)) && (!/\(/.test(o.method) || new RegExp('\\b' + mk + '\\b').test(o.method)) && !o.mark)) holdIt(o, `waits on ${mk}: its count is not sure`); }); });
 }
 const flag = (kind, text, extra) => Object.assign({ kind, text }, extra || {});
 /* + ESTFIX5: one sheet's words as printed lines (text runs on the same baseline joined, top to bottom) — what the stated-quantity
@@ -412,8 +432,8 @@ export function tradesFromSet(set, opts = {}) {
       const areaPlan = rpl ? rpl.area : plan;
       if (rpl) add(item('roofing', 'Roof plan area (roof plan outline, overhangs and porch roofs included)', r1(rpl.area), 'SF', RP.number, `measured: the roof outline on ${RP.number} at ${rpl.scaleLabel}` + (plan ? ` (the ${top.name} walls enclose ${r1(plan)} SF)` : ''), 'yellow'));
       else add(item('roofing', `Roof plan area over the ${top.name} walls (no overhangs or porch roofs)`, plan ? r1(plan) : null, 'SF', top.sheet, plan ? `measured: inside the ${top.name} exterior walls (${r1(wd)}′ × ${r1(dp)}′ overall) — overhangs, porch and deck roofs on the roof plan are NOT included (check the roof plan)` : 'no exterior walls read — enter value', plan ? 'yellow' : null));
-      const surf = areaPlan && sf ? areaPlan * sf : null;
-      add(item('roofing', 'Roof surface (plan area × slope factor)', surf ? r1(surf) : null, 'SF', ref, surf ? `derived: ${r1(areaPlan)} SF × ${sf.toFixed(3)} (${rp.rise}:12) — no waste` + (rp.others && rp.others.length ? `; other slopes printed (${rp.others.map(r => r + ':12').join(', ')}) taken at ${rp.rise}:12 — check` : '') : 'waits on the roof area and pitch', surf ? 'yellow' : null));
+      const slopes = !!(rp && rp.others && rp.others.length), surf = areaPlan && sf && !slopes ? areaPlan * sf : null;   /* PLANEXACT: two slopes printed = each part of the roof has its own surface: not known here */
+      add(item('roofing', 'Roof surface (plan area × slope factor)', surf ? r1(surf) : null, 'SF', ref, surf ? `derived: ${r1(areaPlan)} SF × ${sf.toFixed(3)} (${rp.rise}:12) — no waste` + (rp.others && rp.others.length ? `; other slopes printed (${rp.others.map(r => r + ':12').join(', ')}) taken at ${rp.rise}:12 — check` : '') : slopes ? `more than one slope is printed (${[rp.rise, ...rp.others].map(r => r + ':12').join(', ')}): measure each part of the roof` : 'waits on the roof area and pitch', surf ? 'yellow' : null));
       add(item('roofing', 'Roofing squares (surface ÷ 100, no waste)', surf ? r1(surf / 100) : null, 'SQ', ref, surf ? 'derived from the roof surface' : 'waits on the roof surface', surf ? 'yellow' : null));
       if (rpl) {
         add(item('roofing', 'Eaves', rpl.eaveLF, 'LF', RP.number, 'measured: roof outline edges square to the seams / courses', 'yellow'));
@@ -725,13 +745,18 @@ export function tradesFromSet(set, opts = {}) {
     const fx = { toilet: [], lav: [], tub: [] }; let fxSeen = false;
     if (!T.plumbing.items.some(i => i.symbol)) levels.forEach(L => { const x = sheetOfLevel(L); if (!x || !x.fixtures) return; fxSeen = true; Object.keys(fx).forEach(kd => { if (x.fixtures[kd]) fx[kd].push(L.name + ' ' + x.fixtures[kd]); }); });
     const fxN = kd => fx[kd].reduce((a, t) => a + +t.split(' ').pop(), 0);
-    [['toilet', 'Toilet (drawn symbol: bowl + tank)'], ['lav', 'Lavatory / sink (drawn bowl)'], ['tub', 'Bathtub (drawn basin)']].forEach(([kd, name]) => { if (fxN(kd)) add(item('plumbing', name, fxN(kd), 'EA', levelRef, `counted: the shapes drawn on the floor plans (${fx[kd].join(', ')}) — check the count (a faucet / shower valve drawn round can count as a bowl; a toilet drawn without a tank is not counted)`, 'yellow', { review: true, fromShapes: true })); });
+    [['toilet', 'Toilet (drawn symbol: bowl + tank)'], ['lav', 'Lavatory / sink (drawn bowl)'], ['tub', 'Bathtub (drawn basin)']].forEach(([kd, name]) => { if (fxN(kd)) add(kd === 'toilet' ? item('plumbing', name, fxN(kd), 'EA', levelRef, `counted: the shapes drawn on the floor plans (${fx[kd].join(', ')}) — check the count (a toilet drawn without a tank is not counted)`, 'yellow', { review: true, fromShapes: true })
+      /* PLANEXACT: bowls and basins counted from round shapes were wrong on every real set checked (7 for 4, 2 for 16, 7 for 8) — the shape says there are some, not how many */
+      : item('plumbing', name, null, 'EA', levelRef, `about ${fxN(kd)} round shapes look like one (${fx[kd].join(', ')}) — not sure enough to give a number: count them`, null, { review: true, fromShapes: true, measure: true, alt: [{ method: 'round shapes drawn', qty: fxN(kd) }] })); });
     if (fxSeen && (fxN('toilet') || fxN('lav'))) fl('plumbing', flag('symbols', 'Toilets, lavatories / sinks and tubs are counted from their drawn shapes (check); showers, square sinks and fixtures in elevations only are not counted — check the plans.'));
     else if (T.plumbing.items.some(i => i.fromLabels)) fl('plumbing', flag('symbols', 'Plumbing fixtures drawn as symbols (toilets, sinks, showers, tubs) are not counted — only labelled items (water heater, hose bibs, drains). Count the fixtures on the plans.'));
   } catch (e) { /* no labels read */ }
   const heads = cnt('FP', 'head'); if (heads.length && !(set.symbols || []).some(x => x.disc === 'FP' && x.n)) add(item('fire', 'Sprinkler head', heads.length, 'EA', refs('FP'), 'counted: head symbols on the fire protection sheets', 'yellow'));
-  const cols = cnt('S', 'column'); if (cols.length) add(item('concrete', 'Column (footing locations)', cols.length, 'EA', refs('S') || levelRef, 'counted: columns in the drawing', 'yellow'));
-  const ftg = cnt('S', 'footing'); if (ftg.length) { const unsized = ftg.filter(f => !f.size); add(item('concrete', 'Spread footing', ftg.length, 'EA', refs('S'), 'counted: footing marks on the foundation plan', 'yellow')); if (unsized.length) fl('concrete', flag('footing', `${unsized.length} footing${unsized.length > 1 ? 's have' : ' has'} no size in a footing schedule.`)); }
+  /* PLANEXACT: columns and footings check each other on the foundation sheet: given only when both are there and equal. The same column is
+     drawn again on every floor's framing plan, and a floor plan's small dark squares are not all columns */
+  const cols = cnt('S', 'column'), ftg = cnt('S', 'footing'), fSheets = new Set(ftg.map(f => f.sheet)), colF = ftg.length ? cols.filter(c => fSheets.has(c.sheet)) : cols, pair = ftg.length > 0 && colF.length === ftg.length;
+  if (cols.length) add(item('concrete', 'Column (footing locations)', pair ? colF.length : null, 'EA', refs('S') || levelRef, pair ? 'counted: columns in the drawing, the same number as the footing marks' : `about ${colF.length} column shapes${ftg.length ? ` and ${ftg.length} footing marks` : ''} in the drawing — ${ftg.length ? 'they do not agree' : 'nothing else proves it'}: count them on the foundation plan`, pair ? 'yellow' : null, pair ? {} : { measure: true, alt: [{ method: 'column shapes', qty: colF.length }] }));
+  if (ftg.length) { const unsized = ftg.filter(f => !f.size); add(item('concrete', 'Spread footing', pair ? ftg.length : null, 'EA', refs('S'), pair ? 'counted: footing marks on the foundation plan, the same number as the columns' : `${ftg.length} footing marks and ${colF.length} column shapes on the foundation plan do not agree — count them`, pair ? 'yellow' : null, pair ? {} : { measure: true, alt: [{ method: 'footing marks', qty: ftg.length }] })); if (unsized.length) fl('concrete', flag('footing', `${unsized.length} footing${unsized.length > 1 ? 's have' : ' has'} no size in a footing schedule.`)); }
   const slabSaid = FX.pages.some(p => p.text.split('\n').some(l => /\bSLAB\b/i.test(l) && !E6.negated(l)));   /* + ESTFIX6: "SLAB BY OTHERS" / "EXISTING SLAB" is not ours */
   if (Lr.S && Lr.S.slab && !slabSaid && FX.pages.some(p => /\bSLAB\b/i.test(p.text))) fl(null, flag('question', '⚠ Question: the only slab notes say by others / existing — no slab taken off. Is any slab in our scope?'));
   if (Lr.S && Lr.S.slab && (slabSaid || !FX.pages.some(p => /\bSLAB\b/i.test(p.text)))) {
@@ -764,7 +789,7 @@ export function tradesFromSet(set, opts = {}) {
 
   /* + AUTOTAKEOFF round 3: stone / brick veneer and wainscots named on the sheets — a blank line (the area is not measured here);
      the height only when a dimension is printed beside a "T.O. STONE" / "WAINSCOT" label, else it stays Needs info — never guessed */
-  try { siteLines(set).forEach(x => x.flag ? fl(x.trade, flag(x.kind, x.flag)) : add(item(x.trade, x.item, x.qty, x.unit, x.ref, x.method, 'yellow', x.extra))); } catch (e) { /* none read */ }   /* + AUTOTAKEOFF round 4 */
+  try { siteLines(set).forEach(x => x.flag ? fl(x.trade, flag(x.kind, x.flag)) : add(item(x.trade, x.item, x.qty, x.unit, x.ref, x.method, x.qty == null ? null : 'yellow', x.extra))); } catch (e) { /* none read */ }   /* + AUTOTAKEOFF round 4 */
   /* + PBSWEEP round 3: named items — posts drawn as squares of their labelled size, beams / fireplace inserts / storm-shelter doors /
      a concrete shelter as their labels name them (labels wrapped onto two or three lines joined). Counts are "check" quantities. */
   try {
@@ -786,7 +811,7 @@ export function tradesFromSet(set, opts = {}) {
     });
   } catch (e) { /* no named items */ }
   try { const venSF = sheets.reduce((a, x) => a + ((x.veneer && x.veneer.stoneSF) || 0), 0);   /* + PBSWEEP round 3: the stone measured on the elevations */
-    stoneLines(set).forEach(x => { const meas = venSF && /exterior/.test(x.item); add(item('specialties', x.item, meas ? Math.round(venSF) : null, 'SF', x.ref, meas ? 'measured: the stone pattern drawn on the exterior elevations (see Siding & envelope)' : x.method, meas ? 'yellow' : null, meas ? {} : { needsInfo: x.needsInfo, height: x.height })); }); } catch (e) { /* no stone */ }
+    stoneLines(set).forEach(x => { const meas = venSF && /exterior/.test(x.item); add(item('specialties', x.item, null, 'SF', x.ref, meas ? `the ${Math.round(venSF)} SF of stone measured on the elevations is counted once, under Siding & envelope — split it here if there is more than one material` : x.method, null, meas ? { needsInfo: 'counted under Siding & envelope' } : {   /* PLANEXACT: one stone area, one line — it was given again for every name the material has on the sheets */ needsInfo: x.needsInfo, height: x.height })); }); } catch (e) { /* no stone */ }
   /* + ESTFIX5: quantities printed on the plans (🔵 with the sheet) and the scope templates the set calls for (site / civil, metal
      building, CMU, EIFS, the GC block) — a template line has a quantity only when the plans state one, else it is blank ("enter value") */
   try {
@@ -805,6 +830,10 @@ export function tradesFromSet(set, opts = {}) {
     const one = (trade, what, unit, rs, fn, method) => { const per = rs.map(r => ({ r, room: s(r.name) || 'Room', qty: fn(r) })).filter(x => x.qty > 0); if (per.length) add(item(trade, `${what} — material not on the plans`, per.reduce((a, x) => a + x.qty, 0), unit, [...new Set(per.map(x => x.r.sheet))].join(', '), method, 'yellow', { pick: 1, rooms: per.map(x => x.room), byRoom: per.map(x => ({ room: x.room, qty: r1(x.qty) })), proven: (unit === 'SF' && printedOk(per.map(x => x.r))) || undefined })); };
     one('flooring', 'Floor', 'SF', rooms('floor'), r => { const v = areaOf(r); return v.v == null ? 0 : v.v; }, 'room areas measured on the plan'); one('trim', 'Base', 'LF', rooms('base'), r => Math.max(0, r.perim - r.doorW), 'room perimeters measured on the plan − door widths');
   }
+  /* PLANEXACT: (1) the same unit is listed by its tag, by its schedule and by the panel's connection schedule — its count is given on one
+     line only; (2) floors that match in every other type but not in this one: the odd count is held back */
+  try { onceEach(T); twinFloors(T); } catch (e) { /* the lines stay as they are, marked not proven */ }
+
   /* patch WALLSTOP: a floor whose walls were not read for sure gives no wall amount — drywall, primer, paint, framing, insulation, siding,
      house wrap, sheathing, base, footing — nor anything worked out from their outline: roof over them, drip edge, slab, ceilings, floors
      (kept only when the sheet prints the area and ours is within 1 %). The line stays: "Needs measuring". Doors and windows stay when

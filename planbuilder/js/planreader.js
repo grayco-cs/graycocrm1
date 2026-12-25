@@ -20,7 +20,7 @@ import { readCommercial } from './commercial.js';
 import { smallPrims, hasSymbolLegend, legendSymbols, countOnSheet } from './symbols.js';   /* + ROUND 5 */   /* + AUTOTAKEOFF: commercial schedules (opening / finish key / … SCHEDULE) */
 import { normalizePlan, findRooms } from './planimport.js';
 import { readCasework, readDecks, readStairs } from './casework.js';   /* + AUTOTAKEOFF round 4 */
-import { wallsSure } from './wallsure.js';   /* patch WALLSTOP */
+import { wallsSure, floorsWhy } from './wallsure.js';   /* patch WALLSTOP */
 import * as EFNS from '../../estfix-core.js';   /* + ESTFIX5: readability (scans / garbled font text) */
 const EF = (typeof self !== 'undefined' && self.GCEstFix) || (EFNS && EFNS.default) || EFNS;
 
@@ -167,13 +167,13 @@ export function buildSet(sheets, answers = {}, opts = {}) {
   const levelNs = [...byLevel.keys()].sort((a, b) => a - b);
   const levels = [];
   levelNs.forEach(n => {
-    let list = byLevel.get(n);
+    let list = byLevel.get(n), picked = false; const all = list;
     if (list.length > 1) {
       const q = Q(questions, { kind: 'twoPlans', sheet: list.map(s => s.number).join(' / '), text: `${levelName(n)} has ${list.length} floor plan sheets (${list.map(s => s.number + ' ' + s.title).join('; ')}). Which one is the plan to build?`, suggestion: { label: list[0].number + ' (most walls)', value: list.slice().sort((a, b) => b.plan.walls.length - a.plan.walls.length)[0].number }, choices: list.map(s => ({ label: s.number + ' ' + s.title, value: s.number })) });
       const a = q && answers[q.id]; const pick = list.find(s => s.number === a) || list.slice().sort((x, y) => y.plan.walls.length - x.plan.walls.length)[0];
-      list = [pick];
+      list = [pick]; picked = !!a;
     }
-    levels.push({ n, name: levelName(n), sheet: list[0] });
+    levels.push({ n, name: levelName(n), sheet: list[0], list: all, picked });
   });
   // the building frame: the lowest level's plan, moved to (0, 0)
   const out = { levels: [], grid: null, spec: mergeSpecs(live), layers: {}, questions, cantRead, sheets: live };
@@ -270,12 +270,16 @@ export function buildSet(sheets, answers = {}, opts = {}) {
     levels.forEach((L, i) => {
       const h = hs.get(L.n), top = i === levels.length - 1;
       let height = null, src = '';
-      if (h && h.f2f) { height = top ? h.f2f : h.f2f - 1; src = `${h.f2f === height ? 'floor to top' : 'floor to floor ' + fmt(h.f2f) + ' less 1′ of floor framing'} (sections / elevations)`; L.elev = h.elev; }
+      /* PLANEXACT: the top floor goes up to ONE printed plate; several plates (parts of the building at different heights) do not give one
+         wall height — ask, never take the lowest */
+      const T = top && h ? marks.filter(m => m.top && m.elev > h.elev + 0.01) : [], P = T.filter(m => !/ROOF|RIDGE|PEAK|PARAPET/i.test(m.name) || /BEAR|PLATE/i.test(m.name)), many = [...new Set(P.map(m => Math.round(m.elev * 4) / 4))].sort((a, b) => a - b);
+      const split = many.length > 1 ? many.map(e => fmt(e - h.elev)) : null;
+      if (h && h.f2f && !split) { height = top ? h.f2f : h.f2f - 1; src = `${h.f2f === height ? 'floor to top' : 'floor to floor ' + fmt(h.f2f) + ' less 1′ of floor framing'} (sections / elevations)`; L.elev = h.elev; }
       else if (note) { height = note.h; src = `general note on ${note.sheet} (“${note.text}”)`; }
       /* + PBSWEEP: a printed CEILING HEIGHT on the section beats "floor to floor less 1′" (the walls stop at the ceiling plate) */
       if (secC0 && secC0.level === L.n && (!height || /less 1/.test(src)) && (!h || !h.f2f || secC0.h < h.f2f)) { height = secC0.h; src = `ceiling height printed on ${secC0.sheet} (“${secC0.text}”)`; if (h) L.elev = h.elev; }
       let q = null;
-      if (!height) q = Q(questions, { kind: 'height', sheet: L.sheet.number, key: 'L' + L.n, text: `${L.name}: no wall / ceiling height is given on the plans (no section, elevation, RCP or note with it).`, suggestion: { label: `9'-0" (standard, not on plans)`, value: 9 }, input: 'length', affects: [{ level: L.n }] });
+      if (!height) q = Q(questions, { kind: 'height', sheet: L.sheet.number, key: 'L' + L.n, text: split ? `${L.name}: the sections / elevations print more than one wall height (${split.join(', ')}). Which one is it, or measure each part?` : `${L.name}: no wall / ceiling height is given on the plans (no section, elevation, RCP or note with it).`, suggestion: { label: `9'-0" (standard, not on plans)`, value: 9 }, input: 'length', affects: [{ level: L.n }] });
       const a = q && answers[q.id];
       L.height = a != null && a !== '' ? +a : (height || 9); L.heightSrc = a != null && a !== '' ? 'answer' : src || 'standard (not on plans)'; L.heightQ = q && !(a != null && a !== '') ? q.id : null;
     });
@@ -327,7 +331,8 @@ export function buildSet(sheets, answers = {}, opts = {}) {
     try { out.symbols = symbolCounts(live); } catch (e) { out.symbols = []; }   /* + ROUND 5 */
     // + AUTOTAKEOFF round 3: walls cross-checked against the wall layers of the other sheets of the same level (lined up on the grid)
     levels.forEach(L => { if (L.plan.byLayers) return; L.wallCheck = confirmWalls(L, live.filter(s => s.ocWalls && s.m && s !== L.sheet && (s.level ?? (levels[0] && levels[0].n)) === L.n)); });
-    out.levels = levels.map(L => ({ notPlaced: L.notPlaced || [], n: L.n, name: L.name, sheet: L.sheet.number, page: L.sheet.i, view: L.sheet.view ? L.sheet.view.n : null, height: L.height, heightSrc: L.heightSrc, ceiling: L.ceiling || null, wallCheck: L.wallCheck || null, wallsRead: Object.assign({ level: L.name, sheet: L.sheet.number }, wallsSure(L.plan, L.sheet.texts, L.sheet.m, L.sheet.scale && L.sheet.scale.ftPerPt)), doubtful: L.doubtful || [], elev: L.elev, alignBy: L.alignBy, plan: L.plan, m: L.sheet.m, confidence: L.sheet.plan.confidence, scale: L.sheet.scale }));
+    const more = floorsWhy(levels), held = (L, r) => { const y = more.get(L); if (y) { r.sure = false; r.why = r.why.concat(y); } return r; };   /* PLANEXACT */
+    out.levels = levels.map(L => ({ notPlaced: L.notPlaced || [], n: L.n, name: L.name, sheet: L.sheet.number, page: L.sheet.i, view: L.sheet.view ? L.sheet.view.n : null, height: L.height, heightSrc: L.heightSrc, ceiling: L.ceiling || null, wallCheck: L.wallCheck || null, wallsRead: held(L, Object.assign({ level: L.name, sheet: L.sheet.number }, wallsSure(L.plan, L.sheet.texts, L.sheet.m, L.sheet.scale && L.sheet.scale.ftPerPt))), doubtful: L.doubtful || [], elev: L.elev, alignBy: L.alignBy, plan: L.plan, m: L.sheet.m, confidence: L.sheet.plan.confidence, scale: L.sheet.scale }));
   } else if (opts.frame) {
     // a discipline upload added to a job whose architectural plans were read before: line it up with them
     out.grid = opts.frame.grid; out.baseBox = opts.frame.baseBox;
@@ -811,7 +816,8 @@ export async function readPdfSet(pdf, OPS, opts = {}) {
     if (opts.cancelled && opts.cancelled()) return { sheets, cancelled: true };
   }
   useIndex(sheets);
-  if (opts.forceKind) sheets.forEach(s => { if (!GEOM_KINDS.has(s.kind) || s.kind === 'roof') { s.kind = opts.forceKind; if (!s.disc || s.disc === 'G') s.disc = 'A'; } });   /* + PBSHELL: "this page is a floor plan" */
+  if (opts.forceKind === 'plan') sheets.forEach(s => { s.kind = 'plan'; if (s.disc !== 'I') s.disc = 'A'; });   /* PLANEXACT: a person picked this page as the floor plan: also when its number says structural */
+  else if (opts.forceKind) sheets.forEach(s => { if (!GEOM_KINDS.has(s.kind) || s.kind === 'roof') { s.kind = opts.forceKind; if (!s.disc || s.disc === 'G') s.disc = 'A'; } });   /* + PBSHELL: "this page is a floor plan" */
   const need = sheets.filter(needsGeometry);
   if (opts.first) need.sort((a, b) => opts.first(b) - opts.first(a));   // e.g. the floor plans first: a read stopped early still has walls to build
   for (let j = 0; j < need.length; j++) {

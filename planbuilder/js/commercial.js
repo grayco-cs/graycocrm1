@@ -87,8 +87,8 @@ function readDoorTables(rows) {
     let last = r.y;
     for (let k = ri + 1; k < rows.length && rows[k].y - last < 140; k++) {
       const row = rows[k]; const cells = row.cells.filter(c => c.x >= x0 && c.x <= x1);
-      if (cells.some(c => /^(W|H|MTL)$/.test(up(c.text)))) break;   // the next table
       const mk = cells.find(c => MARK_RE.test(up(c.text)) && nearestCol(cols, c) === markCol);
+      if (cells.filter(c => /^(W|H|MTL)$/.test(up(c.text))).length > (mk ? 1 : 0)) break;   // the next table (PLANEXACT: a row with its door number and ONE such letter is a door of type H / W, not a header)
       if (!mk) continue;
       last = row.y;
       const d = { mark: up(mk.text) };
@@ -485,26 +485,27 @@ export function commercialTrades(set, extra = []) {
   const typeSched = C.doors.length > 0 && [...dTags.values()].filter(c => c && c.n > 1).length >= Math.max(1, C.doors.length / 2);
   const outScope = new Set((C.scope && C.scope.marks) || []);
   if (typeSched) {
-    const groups = new Map(), frames = new Map(), hw = new Map(), fire = new Map(); let leaves = 0, leavesKnown = true;
+    const groups = new Map(), frames = new Map(), hw = new Map(), fire = new Map(); let leaves = 0, leavesKnown = true; const short = new Set();   /* PLANEXACT: what a door type with a doubtful count belongs to has no total either */
+    const tot = (k, q) => short.has(k) ? { qty: null, confidence: null } : { qty: q, confidence: 'yellow' };
     C.doors.forEach(d => {
-      const ct = dTags.get(d.mark), n = ct ? ct.n : null, ty = doorTypeOf(d, C.remarks, extra), size = d.width && d.height ? `${d.width} x ${d.height}` : '';
-      const where = ct ? ct.per.join(', ') : 'no tag found on the floor plans';
+      const ct = dTags.get(d.mark), n = ct && !ct.doubt ? ct.n : null, ty = doorTypeOf(d, C.remarks, extra), size = d.width && d.height ? `${d.width} x ${d.height}` : '';
+      const where = ct ? ct.per.join(', ') + (ct.doubt ? ` — ${ct.doubt}` : '') : 'no tag found on the floor plans';
       if (outScope.has(d.mark)) {   // the door itself is by others; the framed opening is ours
         add('framing', { item: `Rough opening — door ${d.mark}${size ? ' ' + size : ''} (door not in scope)`, qty: n, unit: 'EA', ref: [d.sheet, ...(ct ? ct.sheets : [])].join(' / '), method: n != null ? `tags "${d.mark}" counted on the plans: ${where} — ${C.scope.sheet}: ${C.scope.note.slice(0, 120)}` : `${where} — count it`, confidence: n != null ? 'yellow' : null, mark: d.mark, size, commercial: true, at: ct ? ct.at : undefined });
         return;
       }
       if (n == null) leavesKnown = false; else leaves += (ty.pair || /^(\d{2,})'/.test(s(d.width)) && +RegExp.$1 >= 5 && /PAIR|DOUBLE/.test(up(d.type + ' ' + d.remarks)) ? 2 : 1) * n;
       add('doors', { item: `Door ${d.mark} — ${ty.door ? ty.door.label : titleCase([d.material, d.type && 'type ' + d.type].filter(Boolean).join(' ') || 'type not named')}${size ? ' — ' + size : ''}${ty.fire ? ` — ${ty.fire} min` : ''}`, qty: n, unit: 'EA', ref: [d.sheet, ...(ct ? ct.sheets : [])].join(' / '), method: n != null ? `door type schedule ${d.sheet} × tags "${d.mark}" counted on the plans: ${where}` : `in the door schedule (${d.sheet}); ${where} — count it`, confidence: n != null ? 'yellow' : null, type: ty.door ? ty.door.id : '', look: ty.door ? ty.door.look : '', mark: d.mark, size, fire: ty.fire || 0, commercial: true, at: ct ? ct.at : undefined, tagCount: true });
-      if (n == null) return;
+      if (n == null) { if (ct) { if (ty.frame) short.add(ty.frame.label); ty.hardware.forEach(h => short.add(h.label)); if (ty.fire) short.add(ty.fire); } return; }
       if (ty.frame) { const f = frames.get(ty.frame.label) || { qty: 0, type: ty.frame, sheet: d.sheet, marks: [] }; f.qty += n; f.marks.push(d.mark); frames.set(ty.frame.label, f); }
       ty.hardware.forEach(h => { const x = hw.get(h.label) || { qty: 0, type: h, marks: [], sheet: d.sheet }; x.qty += n; x.marks.push(d.mark); hw.set(h.label, x); });
       if (ty.fire) { const x = fire.get(ty.fire) || { qty: 0, sheet: d.sheet }; x.qty += n; fire.set(ty.fire, x); }
     });
-    const untag = C.doors.filter(d => !outScope.has(d.mark) && !dTags.get(d.mark)).map(d => d.mark);
-    add('doors', { item: 'Door leaves — total (pairs count 2)', qty: leaves, unit: 'EA', ref: C.doors[0].sheet, method: 'the door types in scope × their tags on the plans' + (leavesKnown ? '' : ` (${untag.join(', ')}: no tag found on the plans — not counted, see that line)`), confidence: 'yellow', commercial: true });
-    frames.forEach((f, k) => add('doors', { item: k, qty: f.qty, unit: 'EA', ref: f.sheet, method: `door schedule FRAME column × tags (${f.marks.join(', ')})`, confidence: 'yellow', type: f.type.id, look: f.type.look, commercial: true }));
-    fire.forEach((f, min) => add('doors', { item: `Fire-rated label — ${min} min (door + frame)`, qty: f.qty, unit: 'EA', ref: f.sheet, method: 'door schedule LABEL column × tags', confidence: 'yellow', commercial: true }));
-    hw.forEach((h, k) => add('doors', { item: k, qty: h.qty, unit: 'EA', ref: h.sheet, method: `door schedule remarks (${h.marks.join(', ')}) × tags`, confidence: 'yellow', type: h.type.id, commercial: true }));
+    const untag = C.doors.filter(d => !outScope.has(d.mark) && (!dTags.get(d.mark) || dTags.get(d.mark).doubt)).map(d => d.mark), sure = !C.doors.some(d => (dTags.get(d.mark) || {}).doubt);
+    add('doors', { item: 'Door leaves — total (pairs count 2)', qty: sure ? leaves : null, unit: 'EA', ref: C.doors[0].sheet, method: 'the door types in scope × their tags on the plans' + (leavesKnown ? '' : ` (${untag.join(', ')}: ${sure ? 'no tag found on the plans — not counted' : 'not sure'}, see that line)`), confidence: sure ? 'yellow' : null, commercial: true });
+    frames.forEach((f, k) => add('doors', { item: k, ...tot(k, f.qty), unit: 'EA', ref: f.sheet, method: `door schedule FRAME column × tags (${f.marks.join(', ')})`, type: f.type.id, look: f.type.look, commercial: true }));
+    fire.forEach((f, min) => add('doors', { item: `Fire-rated label — ${min} min (door + frame)`, ...tot(min, f.qty), unit: 'EA', ref: f.sheet, method: 'door schedule LABEL column × tags', commercial: true }));
+    hw.forEach((h, k) => add('doors', { item: k, ...tot(k, h.qty), unit: 'EA', ref: h.sheet, method: `door schedule remarks (${h.marks.join(', ')}) × tags`, type: h.type.id, commercial: true }));
   } else if (C.doors.length) {
     const groups = new Map(), frames = new Map(), hw = new Map(), fire = new Map(); let leaves = 0;
     C.doors.forEach(d => {
@@ -517,7 +518,8 @@ export function commercialTrades(set, extra = []) {
       if (ty.fire) { const x = fire.get(ty.fire) || { qty: 0, sheet: d.sheet }; x.qty++; fire.set(ty.fire, x); }
     });
     groups.forEach((g, key) => add('doors', { item: key, qty: g.unknown ? null : g.qty, unit: 'EA', ref: g.sheet, method: g.unknown ? `door type "${g.text}" — not a PlanBuilder type yet (see 🧩 Build plan)` : `opening schedule rows (${g.marks.slice(0, 12).join(', ')}${g.marks.length > 12 ? ' …' : ''})`, confidence: g.unknown ? null : 'blue', type: g.type ? g.type.id : '', look: g.type ? g.type.look : '', marks: g.marks, size: g.size, fire: g.fire || 0, commercial: true }));
-    add('doors', { item: 'Door leaves — total (pairs count 2)', qty: leaves, unit: 'EA', ref: C.doors[0].sheet, method: 'opening schedule SINGLE / PAIR column', confidence: 'blue', commercial: true });
+    const said = C.doors.every(d => /^[SP12]/i.test(s(d.pair)));   /* PLANEXACT: no SINGLE / PAIR column (or not filled in) = not known which doors are pairs */
+    add('doors', { item: 'Door leaves — total (pairs count 2)', qty: said ? leaves : null, unit: 'EA', ref: C.doors[0].sheet, method: said ? 'opening schedule SINGLE / PAIR column' : `the schedule does not say for each door if it is single or a pair — count the leaves (${C.doors.length} openings listed)`, confidence: said ? 'blue' : null, commercial: true });
     frames.forEach((f, k) => add('doors', { item: k, qty: f.qty, unit: 'EA', ref: f.sheet, method: 'opening schedule FRAME MTL column', confidence: 'blue', type: f.type.id, look: f.type.look, commercial: true }));
     fire.forEach((f, min) => add('doors', { item: `Fire-rated label — ${min} min (door + frame)`, qty: f.qty, unit: 'EA', ref: f.sheet, method: 'opening schedule FIRE RATING column', confidence: 'blue', commercial: true }));
     hw.forEach((h, k) => add('doors', { item: k, qty: h.qty, unit: 'EA', ref: h.sheet, method: `opening schedule remarks / access column (${h.marks.slice(0, 10).join(', ')}${h.marks.length > 10 ? ' …' : ''})`, confidence: 'blue', type: h.type.id, commercial: true }));
@@ -526,7 +528,7 @@ export function commercialTrades(set, extra = []) {
   // letter is bigger and is left out); sizes are on the type elevations (left blank, a review item)
   (C.windowTypes || []).forEach(w => {
     const ct = letterTagCount(set, w.mark), ty = typeOf(w.desc, 'window', extra);
-    add('windows', { item: `Window ${w.mark} — ${titleCase(w.desc)}`, qty: ct ? ct.n : null, unit: 'EA', ref: [w.sheet, ...(ct ? ct.sheets : [])].join(' / '), method: ct ? `window types legend ${w.sheet} × tags "${w.mark}" counted on the plans: ${ct.per.join(', ')} (size: on the type elevation — confirm)` : `window types legend ${w.sheet}; tag "${w.mark}" not found on the floor plans — count it`, confidence: ct ? 'yellow' : null, type: ty ? ty.id : '', look: ty ? ty.look : 'window', mark: w.mark, commercial: true, at: ct ? ct.at : undefined, tagCount: true });
+    add('windows', { item: `Window ${w.mark} — ${titleCase(w.desc)}`, qty: ct && !ct.doubt ? ct.n : null, unit: 'EA', ref: [w.sheet, ...(ct ? ct.sheets : [])].join(' / '), method: ct && ct.doubt ? `window types legend ${w.sheet}; tag "${w.mark}": ${ct.per.join(', ')} — ${ct.doubt} (count it)` : ct ? `window types legend ${w.sheet} × tags "${w.mark}" counted on the plans: ${ct.per.join(', ')} (size: on the type elevation — confirm)` : `window types legend ${w.sheet}; tag "${w.mark}" not found on the floor plans — count it`, confidence: ct && !ct.doubt ? 'yellow' : null, type: ty ? ty.id : '', look: ty ? ty.look : 'window', mark: w.mark, commercial: true, at: ct ? ct.at : undefined, tagCount: true });
   });
   // schedules (specialties, MEP)
   C.schedules.forEach(sc => sc.entries.forEach(e => {
@@ -539,6 +541,7 @@ export function commercialTrades(set, extra = []) {
     const base = { item: `${e.tag} — ${titleCase(e.desc || e.model || ty && ty.label || 'item')}`, unit: ty ? ty.unit || 'EA' : 'EA', ref: sc.sheet, type: ty ? ty.id : '', look: ty ? ty.look : '', tag: e.tag, size: e.size || '', schedule: sc.title, commercial: true, unknownType: !ty, text, brand: s(e.mfr), model: s(e.model) };
     if (ct && q != null && ct.n !== q) add(trade, { ...base, qty: null, confidence: null, method: `the schedule's QTY and the tags on the plans disagree — left blank`, alt: [{ method: `${sc.title} — QTY column`, qty: q }, { method: `tag "${e.tag}" printed on ${ct.sheets.join(', ')}`, qty: ct.n }] });
     else if (q != null) add(trade, { ...base, qty: q, confidence: 'blue', method: `${sc.title} — QTY column${ct ? ' (the plan tags agree)' : ''}`, at: ct ? ct.at : undefined });
+    else if (ct && ct.doubt) add(trade, { ...base, qty: null, confidence: null, method: `tag "${e.tag}" on the plans: ${ct.per.join(', ')} — ${ct.doubt} (count it)`, ref: [sc.sheet, ...ct.sheets].join(' / ') });
     else if (ct) add(trade, { ...base, qty: ct.n, confidence: 'blue', method: `tag "${e.tag}" printed on the plans, counted: ${ct.per.join(', ')}`, ref: [sc.sheet, ...ct.sheets].join(' / '), at: ct.at });
     else add(trade, { ...base, qty: null, confidence: null, method: `${sc.title} names it — count it from the plans (the tag "${e.tag}" ${tagCountable(e.tag) ? 'is not found on the floor plans read' : 'is too short to count automatically'})` });
   }));
@@ -548,6 +551,22 @@ export function commercialTrades(set, extra = []) {
 const DISC_OF = { hvac: ['M'], plumbing: ['P'], electrical: ['E', 'M'], fire: ['FP'], specialties: [] };
 // a tag we count on a plan: letters + a number (EF-1, B1, DSI-1.1) — a single letter or a bare number is not counted
 export const tagCountable = tag => /^[A-Z]{1,5}-?\d{1,3}(\.\d{1,2})?[A-Z]?$/.test(s(tag).toUpperCase()) && s(tag).length >= 2;
+/* PLANEXACT: is this tag count safe? The same tag printed twice at one opening, a W and a D side by side (washer and dryer), or a sheet
+   with several views that can show one unit twice → the reason (no count is given), else '' */
+function tagDoubt(rows, openings) {
+  const c = t => ({ x: t.cx ?? (t.x + (t.w || 0) / 2), y: t.cy ?? t.y });
+  for (const { sh, hits } of rows) {
+    const k = (sh.scale && sh.scale.ftPerPt) || 0, P = hits.map(c);
+    if (openings && k) {
+      if (P.some((p, i) => P.slice(i + 1).some(q => Math.hypot(p.x - q.x, p.y - q.y) * k < 2.5))) return `the same tag is printed twice within 2'-6" on ${sh.number}: one opening or two`;
+      const T = up(hits[0] && hits[0].text), mate = T === 'D' ? 'W' : T === 'W' ? 'D' : ''; if (mate && sh.texts.some(t => up(t.text) === mate && P.some(p => { const q = c(t); return Math.hypot(p.x - q.x, p.y - q.y) * k < 4.5; }))) return `a W and a D stand side by side on ${sh.number}: a washer and dryer, not window tags`;
+    } else if (!openings && hits.length > 1) {
+      const views = new Set(sh.texts.filter(t => /\bPLAN\b/i.test(t.text) && !/[.,]|\b(SEE|REFER|NOTE|TO|ON|PER)\b/i.test(t.text) && s(t.text).length < 60 && sh.texts.some(q => q !== t && /=\s*1\s*'|\b1\s*:\s*\d{2,3}\b/.test(q.text) && Math.abs(q.x - t.x) < 200 && Math.abs(q.y - t.y) < 40)).map(t => up(t.text)));
+      if (views.size > 1) return `${sh.number} has ${views.size} plan views that can show the same unit twice`;
+    }
+  }
+  return '';
+}
 /** a schedule tag on the floor plans of one discipline → { n, per: ['First floor 12 (E200)'], sheets, at: [{x, y, level, sheet}] } | null */
 export function tagCount(set, tag, disc) {
   if (!disc || ![].concat(disc).length || !tagCountable(tag)) return null;
@@ -563,7 +582,7 @@ export function tagCount(set, tag, disc) {
     n += hits.length; per.push(`floor ${lv}: ${hits.length} (${sh.number})`); sheets.push(sh.number);
     if (Array.isArray(sh.m)) hits.forEach(t => { const x = t.cx ?? (t.x + (t.w || 0) / 2), y = t.cy ?? t.y; at.push({ x: sh.m[0] * x + sh.m[2] * y + sh.m[4], y: sh.m[1] * x + sh.m[3] * y + sh.m[5], level: lv, sheet: sh.number }); });
   });
-  return { n, per, sheets: [...new Set(sheets)], at: at.slice(0, 600) };
+  return { n, per, sheets: [...new Set(sheets)], at: at.slice(0, 600), doubt: tagDoubt([...byLevel.values()], [].concat(disc).includes('A')) };
 }
 /* + ROUND 5: a one-letter window tag on the architectural floor plans: exact text, no bigger than the smallest tag text on the
    sheet × 1.4 (grid bubbles are printed bigger), per floor the plan showing it most → same shape as tagCount */
@@ -583,7 +602,7 @@ export function letterTagCount(set, letter) {
     n += hits.length; per.push(`floor ${lv}: ${hits.length} (${sh.number})`); sheets.push(sh.number);
     if (Array.isArray(sh.m)) hits.forEach(t => { const x = t.cx ?? (t.x + (t.w || 0) / 2), y = t.cy ?? t.y; at.push({ x: sh.m[0] * x + sh.m[2] * y + sh.m[4], y: sh.m[1] * x + sh.m[3] * y + sh.m[5], level: lv, sheet: sh.number }); });
   });
-  return { n, per, sheets: [...new Set(sheets)], at };
+  return { n, per, sheets: [...new Set(sheets)], at, doubt: tagDoubt([...byLevel.values()], true) };
 }
 /** the counted schedule items → layer items the 3D draws (a unit / diffuser / light / fixture box where its tag is) */
 export function placeTagged(set, trades) {
@@ -734,7 +753,10 @@ function reconcileOpenings(B, trades, C, set, winOnly = false) {
   const swap = (k, label, n, mark) => { const t = B(k), tot = t.items.find(i => i.total); const alt = tot && tot.alt ? tot.alt.slice() : [];
     t.items = t.items.filter(i => !i.total && !/with no tag on the plan/.test(i.item));
     t.flags = t.flags.filter(f => !(f.kind === 'mismatch' && !f.mark) && f.kind !== 'noSchedule' && f.kind !== 'untagged');
-    t.items.push({ trade: k, item: `${label} — total (tags on the plans)`, qty: n, unit: 'EA', ref: tot ? tot.ref : '', method: `${mark} tags counted on the floor plans; the drawing shows ${alt.map(a => a.method + ' = ' + a.qty).join(', ') || 'no other count'}`, confidence: 'yellow', total: true, alt }); };
+    /* PLANEXACT: a total is given only when every type was counted and the drawing does not show another number (the same rule as without a type schedule) */
+    const part = (k === 'doors' ? dIt : wIt).some(i => i.qty == null && !/no tag found|not found on the floor plans/.test(i.method)), drew = alt.find(a => /in the drawing/.test(a.method)), off = !!(drew && drew.qty > 0 && drew.qty !== n), ok = !part && !off;
+    if (!ok && !alt.some(a => /^tags/.test(a.method))) alt.push({ method: 'tags on the plans' + (part ? ' (one type not sure)' : ''), qty: n });
+    t.items.push({ trade: k, item: `${label} — total (tags on the plans)`, qty: ok ? n : null, unit: 'EA', ref: tot ? tot.ref : '', method: `${mark} tags counted on the floor plans; the drawing shows ${alt.map(a => a.method + ' = ' + a.qty).join(', ') || 'no other count'}${ok ? '' : ' — left blank: count them'}`, confidence: ok ? 'yellow' : null, total: true, alt }); };
   if (!winOnly && dIt.length) swap('doors', 'Doors in scope', dN, 'door');
   if (wIt.length) swap('windows', 'Windows', wN, 'window');
   const tagged = (winOnly ? 0 : dN + rN) + wN, diff = drawn - tagged;
