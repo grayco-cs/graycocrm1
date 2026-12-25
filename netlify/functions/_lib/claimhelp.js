@@ -217,8 +217,8 @@ function adjusterOf(p, c){
   if (p.portalShowAdjuster === false || jobState(p).hideAdjuster === true) return null;
   const ca = c && c.adjuster && typeof c.adjuster === 'object' ? c.adjuster : {};
   const pa = p.adjuster && typeof p.adjuster === 'object' ? p.adjuster : {};
-  const name = clip(ca.name || p.adjusterName || (typeof p.adjuster === 'string' ? p.adjuster : pa.name), 60);
-  const phone = clip(ca.phone || p.adjusterPhone || pa.phone, 40);
+  const IR = require('./insrule.js'), name = clip(IR.personName(ca.name || p.adjusterName || (typeof p.adjuster === 'string' ? p.adjuster : pa.name)), 60);   /* patch CLAIMJOB: a name and a number, or nothing */
+  const phone = clip(IR.phoneOnly(ca.phone || p.adjusterPhone || pa.phone), 40);
   return name || phone ? { name: name, phone: phone } : null;
 }
 /* opts: { inspNow: number (INSP's automatic step, when the job has the insurance view), words: [carrier names …] } */

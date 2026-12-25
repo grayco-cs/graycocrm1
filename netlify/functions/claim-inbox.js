@@ -309,6 +309,7 @@ async function fromMail(mail, o){
   /* patch CLAIMJOB: an insurance job with no saved claim yet is a claim too (the Insurance tab shows it): its claim number finds it; anything less is only a suggestion */
   let auto = []; if (!noJobs) { try { auto = require('./_lib/jobclaim.js').list(projects, await KP.list('leads').catch(() => []), claims); } catch (e) { auto = []; } }
   const known = auto.length ? (claims || []).concat(auto) : claims, match = matchClaim(mail, known, projects), opens = auto.find(c => c.id === match.claimId) || null;
+  if (opens && opens.twice) { match.conf = Math.min(match.conf, 0.6); match.why += ' (the same claim number is also on the job ' + opens.twice + ': please choose)'; }   /* never the first one taken */
   if (opens && match.conf < 0.95) match.claimId = '';
   /* the job list is not whole: a claim number is enough; else the mail is read again twice, then it shows with its text, without a lead made by itself */
   /* it may be a new claim, but we cannot tell: it says so, and a loss that is happening now does not wait and rings at once */
