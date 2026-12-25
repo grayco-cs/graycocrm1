@@ -15,7 +15,7 @@
 if (window.GCSignup) return;
 var ACC = '/.netlify/functions/portal-access';
 var T = {
-  en: { newHere: '✨ New here? Sign up', title: 'Sign up for the GrayCo Portal', iam: 'I am a:', cust: '🏠 Customer', sub: '🔨 Subcontractor', sup: '🧱 Supplier', other: '✉️ Other',
+  en: { newHere: 'New here? Sign up', title: 'Sign up for the GrayCo Portal', iam: 'I am a:', cust: '🏠 Customer', sub: '🔨 Subcontractor', sup: '🧱 Supplier', other: '✉️ Other',
     custWhy: 'Your own project page: updates, photos, documents and payments. Tell us who you are and where the job is — GrayCo connects you to your job.',
     linkNote: 'GrayCo sent you this link for your project. Fill in your details — we confirm your e-mail first.',
     otherWhy: 'Not a customer, sub or supplier? Send GrayCo a note — we confirm your e-mail first.',
@@ -25,7 +25,7 @@ var T = {
     checkT: '✉️ Check your e-mail', again: 'Send it again', againDone: '✓ Sent again — check your e-mail', wait: 'Please wait a minute, then try again.', fail: 'That did not go through. Check your connection and try again.',
     confT: 'Confirm your e-mail', confWhy: 'Tap the button to confirm your e-mail and finish signing up.', confGo: 'Confirm my e-mail', confBusy: 'Confirming…', doneT: '✅ Thank you', home: 'Go to sign in',
     supT: 'Supplier sign-up', supWhy: 'Create your supplier account: GrayCo reviews it, then you see the jobs to quote, your purchase orders and bills.', supTrades: 'What you supply (e.g. lumber, roofing materials, windows)' },
-  es: { newHere: '✨ ¿Nuevo aquí? Regístrese', title: 'Regístrese en el Portal GrayCo', iam: 'Yo soy:', cust: '🏠 Cliente', sub: '🔨 Subcontratista', sup: '🧱 Proveedor', other: '✉️ Otro',
+  es: { newHere: '¿Nuevo aquí? Regístrese', title: 'Regístrese en el Portal GrayCo', iam: 'Yo soy:', cust: '🏠 Cliente', sub: '🔨 Subcontratista', sup: '🧱 Proveedor', other: '✉️ Otro',
     custWhy: 'Su propia página del proyecto: avances, fotos, documentos y pagos. Díganos quién es y dónde es el trabajo — GrayCo lo conecta con su trabajo.',
     linkNote: 'GrayCo le envió este enlace para su proyecto. Escriba sus datos — primero confirmamos su correo.',
     otherWhy: '¿No es cliente, subcontratista ni proveedor? Envíe una nota a GrayCo — primero confirmamos su correo.',
@@ -85,7 +85,7 @@ function choose(){
 function pick(kind){
   if (kind === 'customer') return form('customer');
   if (kind === 'other') return form('other');
-  if (kind === 'sub') { if (door().subSignup) return door().subSignup(); return; }   /* the existing sign-up, as "New subcontractor?" opens it */
+  if (kind === 'sub') { if (door().subSignup) return door().subSignup(); return; }   /* the sub sign-up form (portal-app.js) */
   if (kind === 'supplier') return supplier();
 }
 /* 🧱 Supplier: the same sign-up form (portal-app.js) as a supplier account (the bid site's register with acctType 'supplier') */
@@ -195,9 +195,8 @@ function decorate(){
   var box = $('signinBox'); if (!box || $('siNewHere')) return;
   if (!$('siLogin') && !$('siEmail')) return;   /* only the e-mail + password step */
   css();
-  var b = h('button', { type: 'button', class: 'btn navy', id: 'siNewHere', text: t('newHere'), on: { click: function(){ choose(); } } });
-  var anchor = $('siSignup') || $('siForgot');
-  if (anchor && anchor.parentNode === box) box.insertBefore(b, anchor); else box.appendChild(b);
+  var b = h('button', { type: 'button', class: 'si-link', id: 'siNewHere', text: t('newHere'), on: { click: function(){ choose(); } } });
+  ($('siLinks') || box).appendChild(b);   /* SIMPLESIGN: a small link beside "Forgot password?" */
 }
 function watch(){
   var m = main(); if (!m || m.__su2) return; m.__su2 = true;
