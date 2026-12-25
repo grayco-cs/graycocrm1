@@ -278,12 +278,12 @@ exports.handler = async function (event) {
     const email = cleanEmail(body.email);
     if (!okEmail(email)) return J(400, { error: 'A valid email address is required.' });
 
-    /* patch CLAIMSWITCH (owner 12/24: "if I want to turn on steps for a pm I can"): the steps on insurance claims, one switch per person, off unless an Admin turned it on.
+    /* patch CLAIMSWITCH (owner 12/24: "if I want to turn on steps for a pm I can"): the steps on insurance claims, one switch per person. Owner 12/25: on for everybody; an off is written down (false), so it stays off.
        Kept with the team settings (gc_kv gc_team_settings.claimSteps, by sign-in e-mail), which the database lets only an Admin write; a change of the role leaves it as it is */
     if (action === 'claim-steps') {
       const g = await fetch(sbUrl() + '/rest/v1/gc_kv?key=eq.gc_team_settings&select=value', { headers: svcHeaders(), cache: 'no-store' }); if (!g.ok) return J(502, { error: 'That did not save. Try again.' });
       const rows = await g.json(), v = Object.assign({}, (rows && rows[0] && rows[0].value) || {}), l = Object.assign({}, v.claimSteps || {}), at = new Date().toISOString();
-      if (body.on === true) l[email] = true; else delete l[email]; v.claimSteps = l; v.claimStepsAt = at; v.claimStepsBy = who.email;
+      l[email] = body.on === true; v.claimSteps = l; v.claimStepsAt = at; v.claimStepsBy = who.email;
       const w = await fetch(sbUrl() + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: svcHeaders({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify({ key: 'gc_team_settings', value: v, updated_at: at }) });
       return w.ok ? J(200, { ok: true, claimSteps: l }) : J(502, { error: 'That did not save. Try again.' });
     }

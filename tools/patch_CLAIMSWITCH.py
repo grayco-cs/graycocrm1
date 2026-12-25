@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """patch CLAIMSWITCH (owner 12/24: "Don't have insurance pm guy click I called them don't give him steps he knows what to do"; then "I don't hate the steps … default that off
-and if I want to turn on steps for a pm I can but the new guy we hire doesn't need those steps"): the steps on insurance claims show only for a person an Admin turned them on
-for (Admin, Team roles, "Show claim steps"; saved by staff-admin.js with the team settings). For everybody else the claim opens on the claim (claimfacts-ui.js). No "I called them"
+and if I want to turn on steps for a pm I can but the new guy we hire doesn't need those steps"; then, 12/25: "I do like that steps thing as default I said not default earlier but
+I like this page keep that one"): the steps on insurance claims show for everybody, but for a person an Admin turned them off for (Admin, Team roles, "Show claim steps"; saved by
+staff-admin.js with the team settings). For him the claim opens on the claim (claimfacts-ui.js). No "I called them"
 click in either setting: a call, a text, an appointment or a note counts by itself. The short list empties itself (insfacts-core.js). Needs CLAIMSTEPS, CLAIMWAY, INSEND. Idempotent."""
 import os, sys
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); P = os.path.join(R, 'index.html'); n = 0
@@ -16,26 +17,39 @@ NS = "(window._gcNoSteps && window._gcNoSteps())"
 # ── the files ──
 once('<script src="claimway-ui.js" defer></script>', '<script src="claimway-ui.js" defer></script><script src="insfacts-core.js" defer></script><script src="claimfacts-ui.js" defer></script>', 'the script tags')
 
-# ── the switch: one per person, off when nobody turned it on; only an Admin saves it, on the server ──
+# ── the switch: one per person, on until an Admin turns it off (owner 12/25: "I do like that steps thing as default … I like this page keep that one"); only an Admin saves it, on the server ──
+# a page patched before 12/25 has the old rule: it gets the new one here
+for a, b in [('''/* patch CLAIMSWITCH: "Show claim steps", one per person (by the sign-in, so it stays when the role changes). Off for everybody nobody turned it on for */
+function claimStepsFor(e){ var l = teamSettings().claimSteps; e = low(e); return !!e && !!l && typeof l === 'object' && l[e] === true; }''', '''/* patch CLAIMSWITCH: "Show claim steps", one per person (by the sign-in, so it stays when the role changes). On for everybody but the people an Admin turned it off for */
+function claimStepsFor(e){ var l = teamSettings().claimSteps; e = low(e); return !(e && l && typeof l === 'object' && l[e] === false); }'''),
+             ('Next step and step list on insurance claims. Off for everybody until you tick it here.', 'Next step and step list on insurance claims. On for everybody until you untick it here.')]:
+    if a in t: t = t.replace(a, b); n += 1
 once("function setTeam(patch){ TEAM.v = Object.assign({}, TEAM.v || {}, patch, { at: nowIso() }); lsSet(K_TEAM, TEAM.v); return kvPut(K_TEAM, TEAM.v); }",
 """function setTeam(patch){   /* patch CLAIMSWITCH: on top of what the cloud has now, so that a page left open never puts back an old switch */
   var at = nowIso(); TEAM.v = Object.assign({}, TEAM.v || {}, patch, { at: at }); lsSet(K_TEAM, TEAM.v);
   return kvGet(K_TEAM).then(function(v){ return v; }, function(){ return null; }).then(function(v){ if (v && typeof v === 'object' && !Array.isArray(v)) TEAM.v = Object.assign({}, v, patch, { at: at }); lsSet(K_TEAM, TEAM.v); return kvPut(K_TEAM, TEAM.v); });
 }
-/* patch CLAIMSWITCH: "Show claim steps", one per person (by the sign-in, so it stays when the role changes). Off for everybody nobody turned it on for */
-function claimStepsFor(e){ var l = teamSettings().claimSteps; e = low(e); return !!e && !!l && typeof l === 'object' && l[e] === true; }
+/* patch CLAIMSWITCH: "Show claim steps", one per person (by the sign-in, so it stays when the role changes). On for everybody but the people an Admin turned it off for */
+function claimStepsFor(e){ var l = teamSettings().claimSteps; e = low(e); return !(e && l && typeof l === 'object' && l[e] === false); }
 W._gcNoSteps = function(){ var e = ''; try { e = W.__GC_AUTH__ && W.__GC_AUTH__.email ? W.__GC_AUTH__.email() : ''; } catch (x) {} return !claimStepsFor(e); };
 function setClaimSteps(e, on){
   var f = typeof W.__GC_AUTH_FETCH__ === 'function' ? W.__GC_AUTH_FETCH__ : W.fetch;
   return f('/.netlify/functions/staff-admin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'claim-steps', email: low(e), on: !!on }) })
     .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ if (!r.ok || !j.ok) return { ok: false, error: s(j.error) || 'That did not save. Try again.' }; TEAM.v = Object.assign({}, TEAM.v || {}, { claimSteps: j.claimSteps || {} }); lsSet(K_TEAM, TEAM.v); return { ok: true }; }); }, function(){ return { ok: false, error: 'No answer. Try again.' }; });
 }""", 'the team settings')
+once("""  kvGet(K_TEAM).then(function(v){ TEAM.loaded = true; if (v && typeof v === 'object') { TEAM.v = v; lsSet(K_TEAM, v); } }, function(){});""", """  kvGet(K_TEAM).then(function(v){ TEAM.loaded = true; if (v && typeof v === 'object') { var was = W._gcNoSteps(); TEAM.v = v; lsSet(K_TEAM, v);
+    if (was !== W._gcNoSteps()) try { W._gcClaims._test.apps().forEach(function(a){ if (a && !a.dead && a.render) a.render(); }); } catch (x) {} } }, function(){});   /* patch CLAIMSWITCH: a claim opened before the answer came */""", 'the team settings arrive')
+once("""function easyPref(){ return getPref('easy', '1') !== '0'; }""", """/* patch CLAIMSWITCH (owner 12/25): with the steps on, a computer opens the claim on the page with the steps; its own choice is kept apart from the older one, which the phone and the claim without steps use */
+function easyKey(){ var wide = true; try { wide = window.matchMedia('(min-width:701px)').matches; } catch (e) {} return wide && !(window._gcNoSteps && window._gcNoSteps()) ? 'easywide' : 'easy'; }
+function easyPref(){ var k = easyKey(); return getPref(k, k === 'easy' ? '1' : '0') !== '0'; }""", 'which page a claim opens on')
+once("A.S.easy = false; A.S.ep = ''; setPref('easy', '0');", "A.S.easy = false; A.S.ep = ''; setPref(easyKey(), '0');", 'Show everything')
+once("A.S.easy = true; A.S.ep = ''; setPref('easy', '1');", "A.S.easy = true; A.S.ep = ''; setPref(easyKey(), '1');", 'Easy view')
 once("""<th>APM assists</th><th></th></tr></thead><tbody>'""", """<th>APM assists</th><th>Insurance claims</th><th></th></tr></thead><tbody>'""", 'the head of the people table')
 once("""peopleOpts(pms(), namesOf(u.assistsPm)[0] || '', '— none —') + '</select>' : '') + '</td>'""", """peopleOpts(pms(), namesOf(u.assistsPm)[0] || '', '— none —') + '</select>' : '') + '</td>'
           + '<td>' + (s(u.email) ? '<label style="display:inline-flex;gap:8px;align-items:center;min-height:44px;cursor:pointer;white-space:nowrap"><input type="checkbox" data-pmg-steps="' + esc(low(u.email)) + '" aria-label="Show claim steps for ' + esc(u.name) + '"' + (claimStepsFor(u.email) ? ' checked' : '') + ' style="width:20px;height:20px"> Show claim steps</label>' : '<span style="color:#64748b">No sign-in e-mail</span>') + '</td>'   /* patch CLAIMSWITCH */""", 'a row of the people table')
 once("""shows up in every PM / APM / Super pick-list, the routing and "View as" with no other step.</div>'
     + '<table style="width:100%;border-collapse:collapse">""", """shows up in every PM / APM / Super pick-list, the routing and "View as" with no other step.</div>'
-    + '<div data-pmg-stepsay="1" style="color:#1f2937;margin-bottom:6px"><b>Show claim steps.</b> Next step and step list on insurance claims. Off for everybody until you tick it here.<style>@media(max-width:640px){[data-pmg-stepsay]+table,[data-pmg-stepsay]+table tbody{display:block}[data-pmg-stepsay]+table thead{display:none}[data-pmg-stepsay]+table tr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:2px 12px;align-items:center;padding:10px 0}[data-pmg-stepsay]+table td{display:block;padding:0;min-width:0}[data-pmg-stepsay]+table td:first-child{font-weight:700}[data-pmg-stepsay]+table td:nth-child(6){order:1;grid-column:1/3}[data-pmg-stepsay]+table td:nth-child(7){order:1}[data-pmg-stepsay]+table td:nth-child(4){order:2;grid-column:1/-1}[data-pmg-stepsay]+table td:nth-child(5){order:3;grid-column:1/-1}[data-pmg-stepsay]+table td:empty{display:none}}</style></div>'   /* patch CLAIMSWITCH */
+    + '<div data-pmg-stepsay="1" style="color:#1f2937;margin-bottom:6px"><b>Show claim steps.</b> Next step and step list on insurance claims. On for everybody until you untick it here.<style>@media(max-width:640px){[data-pmg-stepsay]+table,[data-pmg-stepsay]+table tbody{display:block}[data-pmg-stepsay]+table thead{display:none}[data-pmg-stepsay]+table tr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:2px 12px;align-items:center;padding:10px 0}[data-pmg-stepsay]+table td{display:block;padding:0;min-width:0}[data-pmg-stepsay]+table td:first-child{font-weight:700}[data-pmg-stepsay]+table td:nth-child(6){order:1;grid-column:1/3}[data-pmg-stepsay]+table td:nth-child(7){order:1}[data-pmg-stepsay]+table td:nth-child(4){order:2;grid-column:1/-1}[data-pmg-stepsay]+table td:nth-child(5){order:3;grid-column:1/-1}[data-pmg-stepsay]+table td:empty{display:none}}</style></div>'   /* patch CLAIMSWITCH */
     + '<table style="width:100%;border-collapse:collapse">""", 'the line above the people table')
 once("""  if (t.getAttribute('data-pmg') === 'apmApprove') setTeam(""", """  if (t.hasAttribute('data-pmg-steps')) {   /* patch CLAIMSWITCH */
     var se = t.getAttribute('data-pmg-steps'), so = !!t.checked, su = findUser(se); if (!isAdminHere()) { t.checked = !so; toast('Only an Admin turns the claim steps on or off.', true); return; }

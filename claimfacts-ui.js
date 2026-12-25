@@ -1,9 +1,9 @@
 /* ============================================================================
    GrayCo CRM — THE CLAIM ITSELF, without steps.   /claimfacts-ui.js   (patch CLAIMSWITCH)
    Owner (12/24): "Don't have insurance pm guy click I called them don't give him steps he knows what to do"; then "I don't hate the
-   steps … default that off and if I want to turn on steps for a pm I can".
-   · on(): the steps show only for a person an Admin turned them on for (Admin, Team roles, "Show claim steps"; saved with the team
-     settings, which only an Admin can write). Everybody else, now and hired later, sees this page: the customer with Call / Text /
+   steps … default that off and if I want to turn on steps for a pm I can"; 12/25: "I do like that steps thing as default".
+   · on(): the steps show for everybody but a person an Admin turned them off for (Admin, Team roles, "Show claim steps"; saved with the team
+     settings, which only an Admin can write). That person sees this page: the customer with Call / Text /
      Set appointment, the claim number and the adjuster, our final estimate, the supplements, the status; the tools beside it.
    · what happened is noted by itself: a call or text from here, an appointment, a typed note. Nobody confirms anything.
    · the short list (who waits, a clock that runs) is worked out from the claim each time (insfacts-core.js): a line is gone when it is done.
@@ -33,7 +33,7 @@ function dayTxt(d){ var x = new Date(s(d).slice(0, 10) + 'T12:00:00'); return is
 function timeTxt(t){ var m = /^(\d{1,2}):(\d\d)/.exec(s(t)); return m ? ((+m[1] % 12) || 12) + ':' + m[2] + (+m[1] < 12 ? ' AM' : ' PM') : ''; }
 function tel(v){ v = s(v); return v.replace(/\D/g, '').length >= 7 ? v.replace(/[^\d+]/g, '') : ''; }
 
-/* ══ THE SWITCH: one per person, off unless an Admin turned it on ═════════════════════════════════ */
+/* ══ THE SWITCH: one per person, on until an Admin turns it off ═════════════════════════════════ */
 function on(){ return !!W._gcNoSteps && !W._gcNoSteps(); }   /* the rule itself is in index.html (team settings) */
 
 /* ══ THE SHORT LIST ══════════════════════════════════════════════════════════════════════════════ */

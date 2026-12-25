@@ -1,6 +1,6 @@
 /* ============================================================================
    GrayCo CRM — THE STEPS OF A CLAIM, on the page.   /claimsteps-ui.js   (patch CLAIMSTEPS)
-   · only for a person an Admin turned them on for (patch CLAIMSWITCH); everybody else sees the claim itself (claimfacts-ui.js);
+   · for everybody but a person an Admin turned them off for (patch CLAIMSWITCH), who sees the claim itself (claimfacts-ui.js);
    · on a claim: the steps on the left (a computer) or folded under the next step (a phone), one next button, at most six tabs and "More";
    · on the Insurance page: "Do these today", one line per claim;
    · for a claim from a program with its own system: the note, written from the finished steps, to copy.
