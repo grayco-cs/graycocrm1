@@ -161,7 +161,9 @@ var ASKED = 0;
 function cardList(){ var a = null; try { a = W._gcCustApprovals ? W._gcCustApprovals() : null; } catch (e) {} return a && a.loadedAt ? a.all : null; }
 function word(n, iv){ if (iv) n._gcIv = iv; var l = cardList(), t = wordOf(n._gcIv, l); if (n.textContent !== t) n.textContent = t;
   n.style.cssText = t ? 'display:block;margin-top:3px;font-size:11px;color:#4b5563;white-space:nowrap' : ''; if (!l && !ASKED) { ASKED = 1; later(words, 50); } }
-function words(){ var f = function(){ D.querySelectorAll('[data-inv-word]').forEach(word); }; try { if (D.querySelector('[data-inv-word]') && W._gcApprovalsRefresh) Promise.resolve(W._gcApprovalsRefresh()).then(f, f); } catch (e) { warn(e); } }
+/* the list is read again after a Send; when the card is not in it yet (a read that had already started), up to two more times, never on its own */
+function words(again){ var k = again > 0 ? again : 0, f = function(){ var miss = false; D.querySelectorAll('[data-inv-word]').forEach(function(n){ word(n); var p = n._gcIv && !n.textContent && R.press(n._gcIv); if (p && Date.now() - Date.parse(p.at) < 6e5) miss = true; }); if (miss && k < 2) later(function(){ words(k + 1); }, 4000); };
+  try { if (D.querySelector('[data-inv-word]') && W._gcApprovalsRefresh) Promise.resolve(W._gcApprovalsRefresh()).then(f, f); } catch (e) { warn(e); } }
 
 /* ── from the one date on: the drafts the CRM made (called by the page's own invoice check) ── */
 function sweep(now){

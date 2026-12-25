@@ -66,12 +66,12 @@ E2 = [
   var remaining = contract - totalBilled;
 """, """  var bill = window._gcMoneyStrip.bill(proj, {invs: allInvs}), contract = bill.contract, totalBilled = bill.before, totalCollected = bill.paid, remaining = bill.left;   /* patch OFFICEINV: as on the job's head */
 """),
- ("""      stat('Contract',fmt$(contract),'#d4a017'),""", """      stat(bill.cos ? 'Contract + change orders' : 'Contract', bill.known ? fmt$(contract) : 'Not set', '#d4a017'),"""),
+ ("""      stat('Contract',fmt$(contract),'#d4a017'),""", """      stat('Contract', bill.known ? fmt$(contract) : 'Not set', '#d4a017'),"""),
  ("""      stat('To Bill',fmt$(remaining), remaining<0?'#dc2626':remaining===0?'#16a34a':'#e67e22'),
     '</div>',
 """, """      stat(bill.over ? 'Billed above the contract' : 'To Bill', !bill.known ? '\\u2014' : fmt$(bill.over || remaining), bill.over ? '#dc2626' : remaining===0 ? '#16a34a' : '#e67e22'),
     '</div>',
-    bill.over ? '<div style="font-size:12px;margin:-6px 0 14px;">' + bill.say + '</div>' : '',
+    bill.cos || bill.over ? '<div data-pi-say style="font-size:12px;margin:-6px 0 14px;">' + (bill.cos ? 'The contract has ' + fmt$(bill.cos) + ' of approved change orders in it. ' : '') + bill.say + '</div>' : '',
 """),
  # 3 the paper
  ("""      var totalBilled = projInvs.reduce(function(s,i){return s+(parseFloat(i.amt)||0);},0);

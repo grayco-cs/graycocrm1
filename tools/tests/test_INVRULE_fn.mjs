@@ -38,6 +38,7 @@ let r = await press('pm', 'A1', { check: true }); ok(r.ok && r.ready && !cards()
 W.put('invs', [inv('A1', { sendPress: { by: S.pm.name, email: PM, at: new Date().toISOString() } })]);
 r = await press('pm', 'A1'); ok(r.ok && r.sent && /^Sent to /.test(r.say || ''), '1b "Sent to …"', r);
 ok(card('A1') && card('A1').status === 'sent' && !cards().some(x => x.status === 'waiting'), '1c no approval card waits', cards().map(x => [x.id, x.status, x.lastError]));
+ok(card('A1').went === 'e-mail', '1d the card says how it really left: by e-mail', card('A1'));   /* patch INVPAGESEND */
 ok(await seen('A1'), '1d the customer sees it in the portal'); const n1 = mails(); ok(n1 === 1 || card('A1').channel === 'portal', '1e one message, the way this customer is reached', [n1, card('A1').channel]);
 console.log('2 once');
 r = await press('pm', 'A1'); ok(r.ok && r.already && mails() === n1, '2a pressed again: already sent, nothing more goes', r);

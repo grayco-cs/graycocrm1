@@ -51449,12 +51449,12 @@ async function renderInvPayTab(mount){
 
     // Summary
     '<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:14px;">',
-      stat(bill.cos ? 'Contract + change orders' : 'Contract', bill.known ? fmt$(contract) : 'Not set', '#d4a017'),
+      stat('Contract', bill.known ? fmt$(contract) : 'Not set', '#d4a017'),
       stat('Billed',fmt$(totalBilled),'#3498db'),
       stat('Collected',fmt$(totalCollected),'#16a34a'),
       stat(bill.over ? 'Billed above the contract' : 'To Bill', !bill.known ? '\u2014' : fmt$(bill.over || remaining), bill.over ? '#dc2626' : remaining===0 ? '#16a34a' : '#e67e22'),
     '</div>',
-    bill.over ? '<div style="font-size:12px;margin:-6px 0 14px;">' + bill.say + '</div>' : '',
+    bill.cos || bill.over ? '<div data-pi-say style="font-size:12px;margin:-6px 0 14px;">' + (bill.cos ? 'The contract has ' + fmt$(bill.cos) + ' of approved change orders in it. ' : '') + bill.say + '</div>' : '',
 
     // Create invoice form
     '<div style="background:#1a1a1a;border:1px solid #2a2a2a;border-radius:10px;padding:14px;margin-bottom:14px;">',
