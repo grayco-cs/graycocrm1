@@ -31,6 +31,8 @@ if (ONLY.includes('A')) {
 if (ONLY.includes('B')) {
   /* invoices and payments */
   const inv = []; const w = world({ _gcClientInvoiced: () => 0, _gcDrawInvoiced: () => false, _setInvoices: f => { const l = f(inv.slice()); inv.length = 0; inv.push(...l); }, _gcMergeInvoices: null });
+  if (!w._gcDrawMilestones) w._gcDrawMilestones = () => []; if (!w._gcDrawInvoiced) w._gcDrawInvoiced = () => false;
+  { const f = path.join(path.dirname(file), 'moneystrip.js'), m = { exports: {} }; if (fs.existsSync(f)) { new Function('module', 'window', 'document', fs.readFileSync(f, 'utf8'))(m, undefined, undefined); const K = m.exports; if (K.toBill) w._gcMoneyStrip = { core: K, toBill: p => K.toBill(p, (w._crm && w._crm.invoices) || [], []) }; } }   /* the page loads moneystrip.js before anybody can press (patch FINALLEFT) */
   vm.runInContext(cut('window._gcCreateFinalInvoice = function') + '\n' + cut('window._gcCreateDrawInvoice = function') + '\n' + cut('window._gcMarkJobPaid = function'), w);
   const P = { id: 'P1', name: 'Mock Kitchen', contract: 1000 };
   await at('B the final invoice of a job', () => { const i = w._gcCreateFinalInvoice(P); return [i.date, i.created]; }, d => [d, d]); await at('B a draw invoice', () => w._gcCreateDrawInvoice(P, { n: 1, pctOfContract: .25, share: 25, at: 25 }).date);
