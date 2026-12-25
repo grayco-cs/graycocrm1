@@ -153,8 +153,8 @@ const C = await portalCtx();
 const P = await newPage(C);
 let pendTok = '';
 {
-  await P.goto('https://portal.test/'); await P.waitForSelector('#siSignup', { timeout: 20000 });
-  await P.click('#siSignup'); await P.waitForSelector('#signupBox', { timeout: 15000 });
+  await P.goto('https://portal.test/'); await P.waitForSelector('#siNewHere', { timeout: 20000 });
+  await P.click('#siNewHere'); await P.click('[data-su-kind=sub]'); await P.waitForSelector('#signupBox', { timeout: 15000 });
   const v = { company: 'Sample New Paint LLC', name: 'John Sample', email: 'John@SampleNewPaint.test', phone: '901-555-0177', city: 'Memphis', state: 'tn', area: 'Shelby County', desc: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', pw: PW, pw2: PW };
   for (const k of Object.keys(v)) await P.fill('#su_' + k, v[k]);
   await P.click('[data-su-trade="Paint"]'); await P.check('#pp_w9_later'); await P.check('#su_agree');
