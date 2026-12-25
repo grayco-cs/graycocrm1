@@ -629,11 +629,11 @@ function drawsDue(p, pct){
   var done = invoicedIds(p.id), ds = drawsOf(dp.key, baseOf(p), p);
   return ds.filter(function(d){ return d.amount > 0 && !done[d.id] && reached(d, p, pct); });
 }
-/* patch FINALLEFT: the plan's last draw closes the job: + its approved change orders (a deduct comes off), and never more than what is left. An amount a PM typed for a draw stays */
+/* patch FINALLEFT: no draw is more than what is left; the plan's last one also closes the job: + its approved change orders (a deduct comes off). An amount a PM typed for a draw stays */
 function lastLines(p, due, amt){
   var dp = p.drawPlan, ds = drawsOf(dp.key, baseOf(p), p), last = ds[ds.length - 1], TB = W._gcMoneyStrip && W._gcMoneyStrip.toBill;
-  if (!TB || !last || !(num(p.contract) > 0) || /^(mit|ins)$/.test(dp.key) || !due.some(function(d){ return d.id === last.id; })) return null;
-  var tb = TB(p), co = r2(tb.base - num(p.contract)), out = [], to = r2(amt + co), typed = dp.override && Object.keys(dp.override).some(function(k){ return s(dp.override[k]) !== ''; });
+  if (!TB || !last || !(num(p.contract) > 0) || /^(mit|ins)$/.test(dp.key)) return null;
+  var tb = TB(p), co = due.some(function(d){ return d.id === last.id; }) ? r2(tb.base - num(p.contract)) : 0, out = [], to = r2(amt + co), typed = dp.override && Object.keys(dp.override).some(function(k){ return s(dp.override[k]) !== ''; });
   if (Math.abs(co) > 0.01) out.push({ id: 'left:co', desc: co > 0 ? 'Approved change orders' : 'Approved change orders (less work)', amt: co });
   if (!typed && to > tb.left + 0.01) out.push({ id: 'left:billed', desc: 'Already billed on another invoice', amt: r2(tb.left - to) });
   return out.length ? out : null;

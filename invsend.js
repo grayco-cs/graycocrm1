@@ -78,6 +78,7 @@ async function go(id, o){
   if (!iv) return { ok: false, error: 'This invoice is not on this computer yet.' };
   if (BUSY[id]) return { ok: false, busy: true, error: 'It is being sent.' };
   if (!may(iv)) return { ok: false, notYours: true, error: NOTMINE };
+  if (amtOf(iv) < 0) return { ok: false, noAmount: true, less: true, error: LESS };
   if (!(amtOf(iv) > 0) || iv.needsAmount === true) return { ok: false, noAmount: true, error: 'Type the amount on this invoice first.' };
   var miss = papers(iv); if (miss.length && !(o.noPapers && isAdmin())) return { ok: false, papers: true, error: 'The final invoice waits for: ' + miss.map(function(x){ return s(x.label); }).join(', ') + '. (Job → Paperwork)' };
   BUSY[id] = Date.now();
@@ -114,19 +115,22 @@ function nice(d){ var x = new Date(s(d).slice(0, 10) + 'T12:00:00Z'); return isN
 function dueSay(iv, done){ var have = s(iv.due || iv.dueDate).slice(0, 10), due = done && have ? have : R.dueOn(iv, s(iv.sentDate).slice(0, 10) || today());
   return '<b>Due ' + esc(nice(due)) + '</b>' + (have && have !== due ? ' (new: ' + esc(nice(have)) + ' has passed)' : due < today() ? ' (already passed)' : ''); }
 function close(){ var o = D.getElementById('gc-is'); if (o) o.remove(); }
+/* patch FINALLEFT: less work (a minus paper) is no bill. It lowers the next draw or the final invoice; only when everything is billed already it is given back */
+var LESS = 'This is less work, not a bill. It comes off the next draw or the final invoice by itself. Nothing to send.';
+function giveBack(iv){ try { var tb = W._gcMoneyStrip.toBill(jobOf(iv)); return tb.over > 0 && tb.over >= -amtOf(iv) - 0.01; } catch (e) { return false; } }
 function ask(id){
   var iv = invOf(id); if (!iv) { toast('This invoice is not on this computer yet.', true); return; }
   if (!may(iv)) { toast(NOTMINE, true); return; }
   css(); close();
-  var p = jobOf(iv), who = s(iv.client || iv.customer || (p && (p.client || p.customer))) || 'the customer', st = low(iv.status), done = /sent|paid/.test(st) && !/unsent|unpaid/.test(st), miss = papers(iv), o = D.createElement('div');
+  var less = amtOf(iv) < 0, back = less && giveBack(iv), p = jobOf(iv), who = s(iv.client || iv.customer || (p && (p.client || p.customer))) || 'the customer', st = low(iv.status), done = /sent|paid/.test(st) && !/unsent|unpaid/.test(st), miss = papers(iv), o = D.createElement('div');
   o.id = 'gc-is'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-label', 'Send invoice');
-  o.innerHTML = '<div class="b"><h3>Send invoice</h3><div class="t"><b>Invoice #' + esc(numOf(iv)) + '</b> · ' + esc(s(p && p.name) || s(iv.project)) + '</div><div class="a">' + esc(money(amtOf(iv))) + '</div>'
-    + '<div class="t" data-is-due>' + dueSay(iv, done) + '</div><div class="t">' + (done ? 'Marked sent' + (s(iv.sentDate) ? ' on ' + esc(iv.sentDate) : '') + (s(iv.sentBy) ? ' by ' + esc(iv.sentBy) : '') + '.' : 'To ' + esc(who) + ', the way they get our messages (e-mail, text or portal).') + '</div>'
+  o.innerHTML = '<div class="b"><h3>' + (less ? 'Less work' : 'Send invoice') + '</h3><div class="t"><b>Invoice #' + esc(numOf(iv)) + '</b> · ' + esc(s(p && p.name) || s(iv.project)) + '</div><div class="a">' + (less ? '−' : '') + esc(money(Math.abs(amtOf(iv)))) + '</div>'
+    + (less ? '<div class="m">' + (done ? 'The customer has it: it comes off what they owe.' : back ? 'Everything on this job is billed already, so this amount goes back to the customer.' : LESS) + '</div>' : '<div class="t" data-is-due>' + dueSay(iv, done) + '</div>') + '<div class="t"' + (less ? ' hidden' : '') + '>' + (done ? 'Marked sent' + (s(iv.sentDate) ? ' on ' + esc(iv.sentDate) : '') + (s(iv.sentBy) ? ' by ' + esc(iv.sentBy) : '') + '.' : 'To ' + esc(who) + ', the way they get our messages (e-mail, text or portal).') + '</div>'
     + (miss.length ? '<div class="m">The final invoice waits for: ' + esc(miss.map(function(x){ return s(x.label); }).join(', ')) + '. (Job → Paperwork)</div>' : '')
     + '<div class="m" data-is-msg hidden></div>'
-    + '<button type="button" class="go" data-is="send"' + (miss.length && !isAdmin() ? ' disabled' : '') + '>' + (miss.length && isAdmin() ? 'Send anyway' : 'Send to ' + esc(who.length > 28 ? 'the customer' : who)) + '</button>'
+    + '<button type="button" class="go" data-is="send"' + (less ? ' hidden style="display:none"' : '') + (miss.length && !isAdmin() ? ' disabled' : '') + '>' + (miss.length && isAdmin() ? 'Send anyway' : 'Send to ' + esc(who.length > 28 ? 'the customer' : who)) + '</button>'
     + '<div class="two"><button type="button" data-is="pdf">Open PDF</button><button type="button" data-is="x">Cancel</button></div>'
-    + (done ? '' : '<button type="button" class="ln" data-is="hand">I already gave it to them another way</button>') + '</div>';
+    + (done || (less && !back) ? '' : '<button type="button" class="ln" data-is="hand">' + (less ? 'Take it off what they owe' : 'I already gave it to them another way') + '</button>') + '</div>';
   D.body.appendChild(o);
   var say = function(m, good){ var x = o.querySelector('[data-is-msg]'); if (x) { x.hidden = false; x.className = 'm' + (good ? ' ok' : ''); x.textContent = m; } }, b = o.querySelector('[data-is="send"]');
   o.addEventListener('click', function(e){
@@ -141,9 +145,9 @@ function ask(id){
   b.focus();
 }
 /* handed over or sent from his own phone: recorded with who and when; no "your invoice is ready" text for it (custtext3.js reads handedAt) */
-function hand(id){ try { var iv = invOf(id); if (!iv || !may(iv)) return toast(NOTMINE, true); if (W._gcMarkInvoiceSentFromField) W._gcMarkInvoiceSentFromField(id); var at = new Date().toISOString();
-  put(id, function(x){ return { handedAt: at, handedBy: me().name, sentHow: 'already had it', sentBy: s(x.sentBy) || me().name, sentDate: s(x.sentDate) || today(), updatedAt: at, savedAt: at }; });
-  toast('Noted: they already have it. No “invoice is ready” text goes out.'); redraw(); } catch (e) { warn(e); } }
+function hand(id){ try { var iv = invOf(id); if (!iv || !may(iv)) return toast(NOTMINE, true); var less = amtOf(iv) < 0; if (less && !giveBack(iv)) return toast(LESS, true); if (W._gcMarkInvoiceSentFromField) W._gcMarkInvoiceSentFromField(id); var at = new Date().toISOString();
+  put(id, function(x){ return { status: /^(|draft|pending|pm_review)$/.test(low(x.status)) ? 'sent' : x.status, coWorkDone: less ? { by: me().name, at: at, how: 'less work, given back' } : x.coWorkDone, handedAt: at, handedBy: me().name, sentHow: 'already had it', sentBy: s(x.sentBy) || me().name, sentDate: s(x.sentDate) || today(), updatedAt: at, savedAt: at }; });
+  toast(less ? 'Noted: it comes off what they owe.' : 'Noted: they already have it. No “invoice is ready” text goes out.'); redraw(); } catch (e) { warn(e); } }
 
 /* ── the Invoices page (patch INVPAGESEND) ── */
 /* a customer invoice this person may send: not paid, not void, never a bill from a sub or a supplier */
