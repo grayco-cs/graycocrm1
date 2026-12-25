@@ -102,9 +102,10 @@ function jobsTurn(){
 }
 function keepCloudOnly(body, cloud){""")
 once("""                return freshCloud(nf, self2, url).then(function(cloud){
-""", """                var ini0 = ini, left = 4, turn = function(){ b = JSON.parse(ini0.body); ini = ini0; return freshCloud(nf, self2, url).then(function(cloud){   /* patch SENDLESS: again when somebody else saved in between */
+""", """                var t0 = Date.now(), ini0 = ini, left = 4, turn = function(){ b = JSON.parse(ini0.body); ini = ini0; return freshCloud(nf, self2, url).then(function(cloud){   /* patch SENDLESS: again when somebody else saved in between */
                   var readAt = Array.isArray(cloud) && (Array.isArray(b) ? b.length === 1 : true) ? cloud.gcAt || '' : '';
 """)
+once("""if(window._gcJob3) j3 = window._gcJob3.wire(b, cloud, KEY); }""", """if(window._gcJob3) j3 = window._gcJob3.wire(b, cloud, KEY, t0); }""")   # t0 = when this upload began: a tap after that is newer than what it brings back
 once("""                    ini = Object.assign({}, ini, { body: JSON.stringify(b) }); }catch(e){}
                   return Promise.resolve(nf.call(self2, inp, ini)).then(function(rsp){ try{""", """                    ini = Object.assign({}, ini, { body: JSON.stringify(b) }); }catch(e){}
                   try{ if(window._gcJob3 && window._gcJob3.settle && window._gcJob3.settle(b, cloud, KEY)) ini = Object.assign({}, ini, { body: JSON.stringify(b) }); }catch(e){}   /* patch SENDLESS */

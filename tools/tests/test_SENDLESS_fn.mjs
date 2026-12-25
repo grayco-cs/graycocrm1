@@ -122,4 +122,15 @@ const open = l => { const p = page(); p.seen(C(l)); p.disk(C(l)); return p; };
   let p = page1(), cloud = mk(10, R('R1', 'R2')); cloud = send(p, mk(10, R('R1', 'R2')), cloud); await wait(3); p.disk(mk(20, R('R1'), { addrSameAt: 'x' }));
   let o = send(p, mk(20, R('R1'), { addrSameAt: 'x' }), cloud)[0]; ok(o.rfis.length === 2 && o.addrSameAt === 'x', "yesterday's copy with a start-up save: the PM's new item stays, the start-up save goes up", o);
   p = page1(); cloud = send(p, mk(10, R('R1', 'R2')), mk(10, R('R1', 'R2'))); await wait(3); p.disk(C(cloud)); p._touch(); o = send(p, [Object.assign(C(cloud[0]), { rfis: R('R1'), updatedAt: new Date(Date.now() + 1000).toISOString() })], cloud)[0]; ok(o.rfis.length === 1, 'a person who sees it and takes it off: it is off', o); }
+{ /* 22. weak signal: a person taps again WHILE an upload is on its way. Their last tap counts (review of r355). */
+  let now = 1.8e12; class D extends Date { constructor(...a){ a.length ? super(...a) : super(now); } static now(){ return now; } } const iso = () => new Date(now).toISOString();
+  const world = () => { now = 1.8e12; const w = { localStorage: { getItem: () => null }, indexedDB: { open: () => ({}) } }; w.IDBObjectStore = function(){}; w.IDBObjectStore.prototype.put = function(){};
+    vm.runInContext(block('gc-patch-job3'), vm.createContext({ window: w, console, JSON, Date: D, Object, Array, String, Math, isNaN })); const p = w._gcJob3, W = { db: [{ id: 'A', name: 'Sample', updatedAt: iso(), hot: false, notesList: [{ id: 'n1', text: 'one' }] }] }; W.l = C(W.db); p.seen(C(W.db)); p.disk(C(W.db));
+    W.edit = x => { now += 300; p._touch(); now += 20; W.l = p.fresh(W.l, [Object.assign(C(W.l[0]), x, { updatedAt: iso() })]); p.disk(C(W.l)); }; W.other = x => { now += 500; W.db = [Object.assign(C(W.db[0]), x, { updatedAt: iso() })]; };
+    W.start = () => { const t0 = now, b = { key: 'projects', value: C(W.l) }; now += 400; const c = C(W.db); now += 100; const m = p.wire(b, c, 'projects', t0); p.settle(b, c, 'projects'); W.db = C(b.value); return lost => { now += 2000; if (!lost) p.sent([b], 'projects', m); }; }; return W; };
+  const N = (...l) => ({ notesList: l.map(i => ({ id: i, text: i })) });
+  for (const [n, a, z, get] of [['switch', { hot: true }, { hot: false }, r => r.hot === false], ['note', N('n1', 'n2'), N('n1'), r => r.notesList.length === 1]]) {
+    let w = world(); w.edit(a); w.start()(true); let r = w.start(); w.edit(z); r(); w.start()(); ok(get(w.db[0]), n + ': on, the answer got lost, sent again, off while that is on its way: off', w.db[0]);
+    w = world(); w.other(a); w.edit(a); r = w.start(); w.edit(z); r(); w.start()(); ok(get(w.db[0]), n + ': a coworker had put it on too, I tap on, then off while it is on its way: off', w.db[0]); }
+  ok(/var t0 = Date\.now\(\), ini0 = ini/.test(html) && /_gcJob3\.wire\(b, cloud, KEY, t0\)/.test(html), 'the job upload tells when it began'); }
 console.log('\n' + pass + ' ok, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
