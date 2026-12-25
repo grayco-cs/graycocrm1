@@ -16,7 +16,7 @@ ed("""(c.program && !/^none/i.test(c.program) ? '<span class="gcbb-tag mut">' + 
       '<label class="r" data-a="noop\"""", """(c.program && !/^none/i.test(c.program) ? '<span class="gcbb-tag mut">' + esc(c.program) + '</span>' : '') + '</span>' +
       '<span class="r">' + """ + BTN % '' + """ + '</span>' +   /* patch CLAIMMSGS */
       '<label class="r" data-a="noop\"""")
-ed("""slaChips(c) + '<span class="gcbb-sp" style="flex:1"></span><button class="gcbb-btn sm" data-a="easyon">""", """slaChips(c) + '<span class="gcbb-sp" style="flex:1"></span>' + """ + BTN % '' + """ + '<button class="gcbb-btn sm" data-a="easyon">""")
+ed("""'<span class="gcbb-sp" style="flex:1"></span><button class="gcbb-btn sm" data-a="easyon">""", """'<span class="gcbb-sp" style="flex:1"></span>' + """ + BTN % '' + """ + '<button class="gcbb-btn sm" data-a="easyon">""")
 ed("""data-v="1" aria-label="Bigger text">A+</button><span class="gcbb-sp" style="flex:1"></span><button""", """data-v="1" aria-label="Bigger text">A+</button><span class="gcbb-sp" style="flex:1"></span>' + """ + BTN % ", 'gcbb-big ghost sm'" + """ + '<button""")
 ed("""EXT_ACT.easyoff = function(A){""", """EXT_ACT.msgs = function(A, v){ var m = window._gcMsgOne; if (m && m.claimOpen) m.claimOpen(claim(v)); };   /* patch CLAIMMSGS: 💬 every message of this claim */
 EXT_ACT.easyoff = function(A){""")

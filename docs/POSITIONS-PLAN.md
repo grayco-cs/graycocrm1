@@ -286,7 +286,7 @@ Full cap lists are in `docs/positions-catalog.json` → `presets`. Summary:
 | Assistant PM | 23 (no PM step unless `apmCanApprove`) | jobs: team (PMs assisted) | — | Project Manager | profile apm, assistsPm |
 | Estimator | 20 | own | Senior Estimator | Estimator | profile estimator |
 | Senior Estimator | 22 | leads: team | Senior Estimator | Estimator | estimator.js |
-| Insurance Restoration PM | 28 | own | Senior Insurance PM | Insurance | profile insurance |
+| Insurance Project Manager | 28 | own | Senior Insurance PM | Insurance | profile insurance |
 | Senior Insurance PM | 29 | leads / jobs: team | Senior Insurance PM, Senior Roofing PM | Insurance | leadRoles.insurancePm |
 | Mitigation Manager | 21 | jobs: company | Mitigation Manager, On call | Mitigation | profile mitigation; emergency.js |
 | Superintendent | 15 | own (jobs where super = me) | On call | Superintendent | profile super |

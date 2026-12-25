@@ -1,0 +1,13 @@
+#,Group Code,Group Description,Desc,Age,Condition,Qty,Item Amount,Reported Cost,Unit Cost,Unit,Coverage,Activity,Sales Tax,RCV,Life,Depreciation Type,Depreciation Amount,Recoverable,ACV,Cat,Sel,Note 1
+1,R1,Kitchen,"R&R Baseboard - 3 1/4""",5,Avg.,52.0,212.68,,4.09,LF,Dwelling,&,8.51,221.19,15,Percent,22.12,Yes,199.07,FNC,B1,
+2,R2,Kitchen,"R&R 1/2"" drywall - hung, taped, floated, ready for paint",5,Avg.,208.0,682.24,,3.28,SF,Dwelling,&,27.29,709.53,15,Percent,23.63,Yes,685.9,DRY,1/2,2 ft flood cut on all four walls.
+3,R3,Kitchen,"Batt insulation - 4"" - R13 - paper / foil faced",5,Avg.,104.0,113.36,,1.09,SF,Dwelling,+,4.53,117.89,15,Percent,0.0,Yes,117.89,INS,BT4,
+4,R4,Kitchen,Seal/prime then paint the walls (2 coats),5,Avg.,416.0,465.92,,1.12,SF,Dwelling,+,18.64,484.56,15,Percent,161.5,Yes,323.06,PNT,SP2,
+5,R5,Kitchen,R&R Vinyl plank flooring - High grade,5,Avg.,168.25,1349.37,,8.02,SF,Dwelling,&,53.97,1403.34,15,Percent,280.67,No,1122.67,FCV,PLK+,
+6,R6,Hall Bath,Toilet - Detach & reset,5,Avg.,1.0,268.14,,268.14,EA,Dwelling,R,0.54,268.68,15,Percent,0.0,Yes,268.68,PLM,TLTRS,
+7,R7,Hall Bath,R&R Vanity,5,Avg.,3.5,783.93,,223.98,LF,Dwelling,&,31.36,815.29,15,Percent,81.53,Yes,733.76,CAB,VAN,
+8,R8,Hall Bath,Floor protection - plastic and tape - 10 mil,5,Avg.,48.0,17.76,,0.37,SF,Dwelling,+,0.71,18.47,15,Percent,0.0,Yes,18.47,PNT,MASKFL,
+9,R9,Hallway,Air mover (per 24 hour period) - No monitoring,5,Avg.,12.0,357.0,,29.75,EA,Dwelling,+,0.0,357.0,15,Percent,0.0,Yes,357.0,WTR,DRY,
+10,R10,Hallway,Dehumidifier (per 24 hour period) - 70-109 ppd - No monitoring,5,Avg.,4.0,284.8,,71.2,EA,Dwelling,+,0.0,284.8,15,Percent,0.0,Yes,284.8,WTR,DHM>,
+11,R11,Hallway,"Equipment setup, take down, and monitoring (hourly charge)",5,Avg.,3.5,217.28,,62.08,HR,Dwelling,+,0.0,217.28,15,Percent,0.0,Yes,217.28,WTR,EQ,
+12,R12,Hallway,"Tear out wet non-salvageable carpet, cut & bag for disposal",5,Avg.,120.0,85.2,,0.71,SF,Dwelling,-,0.85,86.05,15,Percent,0.0,Yes,86.05,WTR,FCC,

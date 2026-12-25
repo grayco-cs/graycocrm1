@@ -936,6 +936,8 @@ function gateAllows(G, p, key, rec, pending, info){
     return false;
   }
   if (gateExempt(p, key, rec)) return true;   /* the insurance Work Authorization (owner, 10/24) */
+  if (/^(carrier|final)$/.test(s(rec && rec.claimSide)) && rec.portalShare !== false) { const gw = G || GATE_LAST, ew = gw && gw.ok ? gw.map[key] : null; if (!(ew && /rejected|recorded/.test(s(ew.st)))) return true; }   /* patch CLAIMWAY */
+  if (rec && rec.claimSide === 'ours' && insEstOpen(p, rec)) { const go = G || GATE_LAST, eo = go && go.ok ? go.map[key] : null; return !!(eo && eo.st === 'approved') || !eo && !!(go && go.ok && go.gf[s(p.id)] && go.gf[s(p.id)][key]); }   /* no card: "This is our final estimate" opens it */
   try { if (!historyJob(p) && require('./_lib/portalpapers.js').crmMade(key, rec)) { const gc = G || GATE_LAST, ec = gc && gc.ok ? gc.map[key] : null; if (!(ec && /rejected|recorded/.test(s(ec.st)))) return true; } } catch (e) {}   /* patch PORTALREVIEW (owner 12/13): a paper the CRM made shows by itself; a person's ✕ still wins */
   if (staffLiveDoc(key, rec)) {   /* patch PORTALPOL */
     const g0 = G || GATE_LAST, e0 = g0 && g0.ok ? g0.map[key] : null;
@@ -947,6 +949,7 @@ function gateAllows(G, p, key, rec, pending, info){
   if (!G || !G.ok) return false;
   const e = G.map[key];
   if (e && e.st === 'approved') return true;
+  if (e && e.st === 'rejected' && e.via === 'office-list') return false;   /* patch CLAIMWAY: the office pressed Hide */
   if (G.gf[s(p.id)] && G.gf[s(p.id)][key]) return true;
   if (e) return false;                                           /* pending / rejected / recorded */
   if (historyJob(p) || historyRec(rec)) return false;           /* history never goes up and never asks */
@@ -1169,6 +1172,29 @@ function gateCandidates(data, p){
   arr(p.portalLinks).forEach(function(l){ if (l && l.hidden !== true && httpsUrl(l.url)) out.push({ key: gateKeyOf('l', l), rec: l, info: { type: 'l', title: s(l.title) || 'Link', refId: s(l.id) } }); });
   return out;
 }
+/* patch CLAIMWAY: "Estimates customers can already see": papers of ours that nobody sent, approved or signed and that stay in a portal because the customer may have
+   used them (the October list, papers filed before the rule). The office says Keep or Hide per paper; nothing is hidden by itself, no card, no message. */
+function seenOpen(p, d){ if (insEstOpen(p, d)) return true; const t = paperWords(d); return OFFER_PAPER.test(t) && !paperDone(d, t) && !/\blien|waiver/i.test(t) && (!OFFER_NOT.test(t) || /estimate|proposal|quot(e|ation)|\binvoice|change.?order|contract letter/i.test(t)); }
+async function gateSeen(){
+  let data = await crmData(true); const G = await gateGet(data, true); if (!G.ok) return { ok: false, error: 'The list could not be read. Try again.' }; const jobs = [];
+  arr(data.projects).forEach(function(p){
+    if (!p || p.id == null || !findProject(data, p.id)) return; const d2 = claimPapersIn(data, p);
+    const rows = gateCandidates(d2, p).filter(function(c){ return c.key.slice(0, 2) === 'd:'; }).filter(function(c){ const e = G.map[c.key]; return !(e && e.st === 'approved') && seenOpen(p, c.rec) && gateAllows(G, p, c.key, c.rec, null, null); })
+      .map(function(c){ return { key: c.key, title: clip(c.info.title, 120), at: s(c.rec.uploadedAt || c.rec.savedAt || c.rec.uploaded).slice(0, 10), ref: s(c.rec.ref) }; });
+    if (rows.length) jobs.push({ pid: s(p.id), job: clip(p.name, 90), rows: rows });
+  });
+  return { ok: true, jobs: jobs, n: jobs.reduce(function(n, j){ return n + j.rows.length; }, 0) };
+}
+/* Keep = a person's yes, Hide = a person's no; both are the gate's own words, so every other rule reads them already */
+async function gateSeenSet(pid, keys, hide, who){
+  const now = new Date().toISOString(), data = await crmData(true), p = findProject(data, pid); if (!p) return { ok: false, error: 'That job is not in the CRM.' };
+  const by = {}; gateCandidates(claimPapersIn(data, p), p).forEach(function(c){ by[c.key] = c; }); keys = keys.filter(function(k){ return by[k] && seenOpen(p, by[k].rec); }); if (!keys.length) return { ok: false, error: 'That paper is not on the list any more.' };
+  const r = await kvListUpdate(GATE_KEY, function(l){
+    keys.forEach(function(k){ let e = l.find(function(x){ return x && x.id === k; }); if (!e) { e = { id: k, pid: s(p.id), type: 'd', title: clip(by[k].info.title, 120), refId: by[k].info.refId, at: now }; l.push(e); } e.st = hide ? 'rejected' : 'approved'; e.by = who; e.decidedAt = now; e.via = 'office-list'; });
+    return { list: l, check: function(l2){ return keys.every(function(k){ return l2.some(function(x){ return x && x.id === k && x.decidedAt === now; }); }); } };
+  });
+  GATE_AT = 0; return r && r.ok ? { ok: true, n: keys.length } : { ok: false, error: 'That did not save. Try again.' };
+}
 /* what is waiting on the gate (the CRM shows "⏳ Waiting for approval — not in portal") */
 async function gateState(pid){
   const G = await gateGet(null, true);
@@ -1214,6 +1240,7 @@ async function buildView(data, p, opts){
   opts = opts || {};
   try { data = await require('./_lib/invhold.js').forCustomer(data, { keep: opts.keepInv }); } catch (e) { console.error('[invhold]', e && e.message); data = require('./_lib/invhold.js').safe(data); }   /* patch ACCTANS (owner 12/24): an invoice waiting for its approval is not the customer's yet */
   const pid = s(p.id);
+  try { data = claimPapersIn(data, p); } catch (e) { console.error('[claim papers]', e && e.message); }   /* patch CLAIMWAY */
   let schedNow = data.schedule;   /* patch SCHEDPICK: the plan steps are checked against the real schedule */
   if (!Array.isArray(schedNow)) { try { schedNow = arr((await kvRead(['schedule'])).schedule); } catch (e) { schedNow = []; } }
   const G = await gateGet(data), gatePend = [];   /* patch PORTALGATE */
@@ -1723,8 +1750,27 @@ function offerOpen(p, d){
 /* a status that says yes: "sent", "approved", "signed" … — never "not signed", "unsigned", "needs-sign", "waiting for approval" */
 function yesStatus(st, re){ st = low(st); if (re.test(st) && require('./_lib/portalpapers.js').saidYes(st)) return true;   /* "Signed, deposit pending" */ return re.test(st) && !/\b(not|un|needs?|to be|waiting|awaiting|pending|for)[ _-]?(yet |to )?(be )?(sent|sign|approv|accept|final|execut)|\bapproval\b|pending|declin|disapprov|reject|draft|void/.test(st); }
 function coShown(r, extra){ return r.deleted !== true && yesStatus(r.status, extra || /approv|sign|accept/); }
+/* patch CLAIMWAY (owner 12/24: "all estimates from adjuster and final ones from us show in the insurance customer portal"): the claim record says whose each estimate is.
+   The adjuster's versions show with their date, the newest first, also one that was only put on the claim; of ours only the one marked final. Only their PDF files.
+   Any other of ours on the claim waits, whatever its file is called. Nobody gets a message about it. A person's switch (portalShare false) or "no" in Approvals wins. */
+function claimPapersIn(data, p){
+  if (!insJobOf(data, p)) return data; const c = insClaim(data, s(p.id)); if (!c) return data;
+  /* patch INSEND: a supplement only when a person switched it on, and only one that went out or was approved */
+  const saidOn = function(x){ return x && x.deleted !== true && x.portalShare === true && /sent|submitted|approv|partial|paid|den(y|ied)/i.test(s(x.status) + (s(x.sentAt) ? ' sent' : '')) && !/pending|waiting|draft|review/i.test(s(x.status)); };
+  const E = arr(c.estimates).filter(function(e){ return e && e.deleted !== true && /^sb:/.test(s(e.fileRef)); }).concat(arr(c.supplements).filter(function(x){ return saidOn(x) && /^sb:.*\.pdf$/i.test(s(x.ref)); }).map(function(x){ return { id: s(x.id), side: 'supp', fileRef: s(x.ref), importedAt: s(x.sentAt) || s(x.at) }; })), by = {}, have = {}; if (!E.length) return data;
+  const when = function(e){ return s(e.importedAt || e.createdAt || e.at); };
+  const theirs = E.filter(function(e){ return low(e.side) === 'carrier' && !/gr[ae]yco/i.test([e.fileName, (e.header || {}).company, (e.header || {}).estimateName].map(s).join(' ')); }).sort(function(a, b){ return when(a) < when(b) ? -1 : 1; });
+  E.forEach(function(e){ const n = theirs.indexOf(e), sup = e.side === 'supp' || (n < 0 && low(e.side) === 'grayco' && /supplement/i.test(s(e.label)) && saidOn(e)), fin = !sup && n < 0 && low(e.side) === 'grayco' && !/supplement/i.test(s(e.label)) && s(c.finalEstId) === s(e.id) && !!s(c.finalEstAt);
+    by[s(e.fileRef)] = { kind: n >= 0 ? 'carrier' : fin || sup ? 'final' : low(e.side) === 'grayco' ? 'ours' : '', e: e, name: n >= 0 ? 'Insurance company estimate' + (theirs.length > 1 ? ', version ' + (n + 1) : '') : sup ? 'Supplement to our estimate' : fin ? 'Our final estimate' : '' }; });
+  const docs0 = arr(data.projectDocs).map(function(d){ const x = d && pidOf(d) === s(p.id) && by[s(d.ref)]; if (!x || !x.kind) return d; if (x.e.side === 'supp') return null;   /* its internal copy on the job stays internal */ have[s(d.ref)] = 1; return x.kind === 'ours' ? Object.assign({}, d, { claimSide: 'ours' }) : Object.assign({}, d, { claimSide: x.kind, portalGroup: x.kind === 'final' ? 'grayco' : 'carrier', name: x.name, title: x.name, uploadedAt: when(x.e) || d.uploadedAt }, x.e.portalShare === false ? { portalShare: false } : {}); });
+  const docs = docs0.filter(Boolean), add = Object.keys(by).filter(function(r){ const x = by[r]; return (x.kind === 'carrier' || x.kind === 'final') && !have[r] && /\.pdf$/i.test(r); }).map(function(r){ const x = by[r], e = x.e; return { id: 'clmest_' + s(e.id), pid: s(p.id), projectId: s(p.id), name: x.name, title: x.name, cat: 'Insurance', type: 'application/pdf', ref: r, source: 'claim-estimate', portalGroup: x.kind === 'final' ? 'grayco' : 'carrier', claimSide: x.kind, portalShare: e.portalShare, uploadedAt: when(e), savedAt: when(e) }; });
+  const mine = docs.concat(add).filter(function(d){ return d && /^(carrier|final)$/.test(s(d.claimSide)); }).sort(function(a, b){ return s(a.uploadedAt) < s(b.uploadedAt) ? 1 : -1; });
+  return Object.assign({}, data, { projectDocs: mine.concat(docs.filter(function(d){ return mine.indexOf(d) < 0; })) });
+}
 function insEstOpen(p, d){
   if (!p || !d || !(isInsJob(p) || INS_KNOWN.has(p))) return false;
+  if (d.claimSide === 'carrier' || d.claimSide === 'final') return false;
+  if (d.claimSide === 'ours') return !(d.portalShare === true || d.sentPdf === true || s(d.source) === 'estimate-sent' || d.customerSigned === true || s(d.signedAt));   /* the claim says it is ours and not the final one */
   const g = insGroupOf(d), t = paperWords(d);
   if (!INS_EST_PAPER.test(t) && g !== 'grayco' && g !== 'supplement') return false;
   if (g === 'auth' || g === 'coc') return false;   /* the work authorization, the contract, the certificate */
@@ -4786,6 +4832,10 @@ exports.handler = async function (event) {
     if (action === 'gate') {   /* patch PORTALGATE: what waits to go in a portal (op state), or look for new things now (op scan) */
       try {
         if (s(body.op) === 'scan') return reply(200, headers, await gateScan({ pid: s(body.projectId) }));
+        if (/^seen/.test(s(body.op))) {   /* patch CLAIMWAY: the office's Keep / Hide list */
+          if (!(require('./_lib/staff-role.js').isAdmin(who) || await isOffice(who))) return reply(403, headers, { ok: false, error: 'The office and the admins look after this list.' });
+          return reply(200, headers, s(body.op) === 'seen' ? await gateSeen() : await gateSeenSet(s(body.projectId), strs(body.keys).slice(0, 100), s(body.op) === 'seen_hide', low(who.email)));
+        }
         return reply(200, headers, await gateState(s(body.projectId)));
       } catch (e) { return reply(502, headers, { ok: false, error: 'The portal gate hit a problem: ' + clip(e && e.message || e, 120) }); }
     }
@@ -5110,7 +5160,7 @@ async function payAppsView(data, p){
 }
 /* for portal-reminders.js and the tests */
 exports._a2hs = { linkMailHtml: linkMailHtml };   /* patch A2HS: tests (the home-screen tip in the portal link e-mail) */
-exports._core = { gateScan: gateScan, estPaper: estPaper, estStop: estStop, invOfProject: invOfProject, gateQueue: gateQueue, isCustomerInvoice: isCustomerInvoice,   /* patch ACCTBOARD */
+exports._core = { gateSeen: gateSeen, gateSeenSet: gateSeenSet, gateScan: gateScan, estPaper: estPaper, estStop: estStop, invOfProject: invOfProject, gateQueue: gateQueue, isCustomerInvoice: isCustomerInvoice,   /* patch ACCTBOARD */
   verDocs: verDocs, docVerOf: docVerOf,   /* patch PORTALDOCS */
   starterFirst: starterFirst, pwSentence: pwSentence, withPwLine: withPwLine, firstForPid: firstForPid, seniorPm: async function(){ let d = {}; try { d = await crmData(true); } catch (e) {} return PEOPLE().seniorPm(d.users, d.gc_senior_pm); }, people: PEOPLE, JA: JA, jaAllows: jaAllows, pmByName: async function(name){ const n = s(name); if (!n) return null; let d = {}; try { d = await crmData(true); } catch (e) {} return pmOf(d, { pm: n }); }, officeTodo: officeTodo, taskListOf: taskListOf, kvListUpdate: kvListUpdate, queueApproval: queueApproval, gateScan: gateScan, gateState: gateState, gateGet: gateGet, gateAllows: gateAllows, staffLiveDoc: staffLiveDoc, gateKeyOf: gateKeyOf, gateSet: gateSet, GATE_KEY: GATE_KEY, _gateReset: function(){ GATE_LAST = null; GATE_AT = 0; }, approvalAction: approvalAction, aqMerge: aqMerge, AQ_KEY: AQ_KEY, LINK_PH: LINK_PH, notifyDocs: notifyDocs, notifyAll: notifyAll, noticeItems: noticeItems, sendLink: sendLink, settingsGet: settingsGet, warrantyOf: warrantyOf, buildView: buildView, runReminders: runReminders, stageOf: stageOf, gdocInfo: gdocInfo, ccIdOf: ccIdOf,
   newToken: newToken, invoiceAndJob: invoiceAndJob, grayCoPhotos: grayCoPhotos, escalateDue: escalateDue, apprSweep: apprSweep, trustSweep: trustSweep, apprTodo: apprTodo, aqOutcome: aqOutcome, mktTodoSweep: mktTodoSweep, isMktTodo: isMktTodo, apprCloseCopies: apprCloseCopies, apprDecidedInfo: apprDecidedInfo, apprAlreadySay: apprAlreadySay, apprAfter: apprAfter, escalatedOrDue: escalatedOrDue, ESC_MS: ESC_MS, PORTAL_ESC_MS: PORTAL_ESC_MS, portalSide: portalSide, approvedReminder: approvedReminder, aqSend: aqSend, replyToFor: replyToFor, invoiceDoc: invoiceDoc, invoicePdf: invoicePdf, invNumber: invNumber, invCustStatus: invCustStatus,

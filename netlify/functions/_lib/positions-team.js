@@ -146,7 +146,7 @@ var PICKER = [
   { id: 'roofing_manager', label: 'Roofing Manager' },
   { id: 'marketing_manager', label: 'Marketing Manager' },
   { id: 'sales_canvasser', label: 'Sales / Canvasser' },
-  { id: 'insurance_pm', label: 'Insurance Restoration Manager' },
+  { id: 'insurance_pm', label: 'Insurance Project Manager' },
   { id: 'bookkeeper', label: 'Bookkeeper' },
   { id: 'field_tech', label: 'Crew / hourly' },
   { id: 'office', label: 'Office' },
@@ -246,7 +246,7 @@ var ROUTING = {
              spread: 'Always the least-busy estimator (the seat is ignored)' } },
   insurance: { label: 'Insurance / restoration leads', seat: 'Senior Insurance PM', positions: ['insurance_pm', 'senior_insurance_pm'],
     modes: { seat: 'The Senior Insurance PM seat gets them; no seat → nobody (an Owner / the office assigns, as today)',
-             spread: 'No seat → the least-busy Insurance Restoration Manager / PM' } },
+             spread: 'No seat → the least-busy Insurance Project Manager' } },
   roofing: { label: 'Residential roofing leads', seat: 'Senior Roofing PM', positions: ['roofing_manager'],
     modes: { seat: 'The Senior Roofing PM seat gets them; no seat → nobody — the CRM suggests a Roofing Manager to an Owner, it never assigns one by itself' } }
 };

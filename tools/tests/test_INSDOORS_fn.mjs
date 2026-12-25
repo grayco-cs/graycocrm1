@@ -2,6 +2,8 @@
 // position; never on another PM's job; an "Insurance Coordinator / Billing / Assistant", a superintendent and a field person stay out; and nothing goes to
 // a customer because of it. The real functions on a made-up database and mail service. Made-up people. Usage: node tools/tests/test_INSDOORS_fn.mjs [root]
 import path from 'path'; import { createRequire } from 'module';
+/* the test's day is always a Tuesday, 10 AM: after 5 PM an e-mail to a customer waits for the morning and the last check counted none */
+{ const R = Date, off = R.parse('2026-12-22T10:00:00-06:00') - R.now(); globalThis.Date = class extends R { constructor(...a) { if (a.length) super(...a); else super(R.now() + off); } static now() { return R.now() + off; } }; }
 const ROOT = path.resolve(process.argv[2] || '.'), req = createRequire(path.join(ROOT, 'x.js')), FN = ROOT + '/netlify/functions/';
 let n = 0, bad = 0; const ok = (m, c, i) => { n++; if (!c) bad++; console.log((c ? 'PASS ' : 'FAIL ') + m + (c || i === undefined ? '' : '  ' + JSON.stringify(i).slice(0, 500))); };
 Object.assign(process.env, { SUPABASE_SERVICE_KEY: 't', SUPABASE_SERVICE_ROLE_KEY: 't', SUPABASE_URL: 'https://sb.test', RESEND_API_KEY: 're_test' }); for (const k of ['URL', 'OWNER_EMAILS', 'STAFF_EMAILS', 'ANTHROPIC_API_KEY']) delete process.env[k];

@@ -5,8 +5,8 @@
 --
 -- Every person on the staff list gets a job PROFILE: what their CRM shows (left menu, home dashboard,
 -- field view). It is set in the CRM by an admin: 💎 → Team access → Profile.
---     estimator   Glenn — Leads, 🧮 Estimate Builder, Estimates, Customers, plans, products …
---     insurance   insurance restoration (Bobby; program work) — 🛡️ Insurance claims home
+--     estimator   the Estimator — Leads, 🧮 Estimate Builder, Estimates, Customers, plans, products …
+--     insurance   the Insurance Project Manager (program work) — 🛡️ Insurance claims home
 --     mitigation  the mitigation manager — 💧 Mitigation drying home
 --     super       the superintendent — 🏗️ My jobs today, 📒 Site Book (daily log, permits, subs, QC, safety, RFIs)
 --     pm, office, field

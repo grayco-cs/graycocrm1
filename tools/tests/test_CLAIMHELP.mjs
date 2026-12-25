@@ -15,6 +15,7 @@
            for lawyer review, edit → publish → the portal shows it, reset, preview, view-only for a non-admin) · the job's
            "🛡 Claim step ▾" → saved on the job, "What the customer sees", "Tell the customer" → ✅ Approvals · screenshot ·
            no page errors. */
+import { crmReady } from './lib/crmready.mjs';   // the CRM loads a second time after a first sign-in on a slow computer
 import { createRequire } from 'module';
 import fs from 'fs';
 import path from 'path';
@@ -434,7 +435,7 @@ if (!process.argv.includes('--no-browser') && !process.argv.includes('--no-crm')
     return r.fulfill({ status: out.statusCode, contentType: 'application/json', body: out.body });
   });
   await t('CRM', async () => {
-    await signIn(A, 'wjohnson@grayco-cs.com', 12000);
+    await signIn(A, 'wjohnson@grayco-cs.com', 12000); await crmReady(A);
     const p = A.page();
     await H.waitFor(A, () => !!window.__GC_PATCH_CLAIMHELP__ && window._crm && (window._crm.projects || []).length >= 2, null, 60000);
     ok(await A.ev(() => !!window._gcClaimHelp && typeof window._gcClaimHelp.open === 'function'), 'patch CLAIMHELP loaded (_gcClaimHelp)');

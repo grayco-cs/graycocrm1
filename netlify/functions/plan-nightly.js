@@ -34,6 +34,7 @@ const D = {
   },
   kv: function(keys){ return C.kvRead(keys); },
   crm: function(){ return C.crmData(true); },
+  waiting: async function(){ let M = null; try { M = require('./_lib/claimmsgs.js'); } catch (e) { return []; } return await M.waiting(); },
   svc: async function(key){ try { return await require('./bid-inbox.js')._lib.kvGet(key); } catch (e) { return null; } },
   listUpdate: function(key, fn){ return C.kvListUpdate(key, fn); },
   mail: async function(o){
@@ -46,7 +47,9 @@ function owners(users){ return require('./_lib/owners.js').emailsNow(users).map(
 
 async function gather(){
   const data = await D.crm();
-  const more = await D.kv(['schedule', 'gc_orders', 'gc_approval_queue', 'gc_office_tasks', 'gc_warranty_tickets', 'gc_equipment', 'users', PREFS]);
+  const more = await D.kv(['schedule', 'gc_orders', 'gc_approval_queue', 'gc_office_tasks', 'gc_warranty_tickets', 'gc_equipment', 'users', 'gc_integration_outbox', 'gc_claim_inbox', 'gc_team_settings', PREFS]);
+  /* patch INSEND: who waits for our answer on a claim; no answer of the database = no such line */
+  let waiting = []; try { waiting = await D.waiting(); } catch (e) {}
   const staff = await D.staff();
   const needs = arr(await D.svc('gc_cust_needs')), subbids = arr(await D.svc('gc_sub_bids_email'));
   let head = '';
@@ -54,7 +57,7 @@ async function gather(){
   const src = Object.assign({}, data, {
     users: arr(data.users).length ? data.users : more.users, staff: staff, schedule: more.schedule, gc_orders: more.gc_orders,
     gc_approval_queue: more.gc_approval_queue, gc_office_tasks: more.gc_office_tasks, gc_warranty_tickets: more.gc_warranty_tickets,
-    gc_equipment: more.gc_equipment, gc_cust_needs: needs, gc_sub_bids_email: subbids
+    gc_equipment: more.gc_equipment, gc_integration_outbox: more.gc_integration_outbox, gc_claim_inbox: more.gc_claim_inbox, gc_team_settings: data.gc_team_settings || more.gc_team_settings, gc_claim_waiting: waiting, gc_cust_needs: needs, gc_sub_bids_email: subbids
   });
   return { src: src, head: head, prefs: obj(more[PREFS]) };
 }

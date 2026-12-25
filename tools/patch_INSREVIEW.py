@@ -28,7 +28,7 @@ orig = src
 
 def rep(old, new, mark):
     global src
-    if mark in src:
+    if mark in src or (mark == 'INSREVIEW-M4' and "' % target margin</b> (alert under ' + Math.round(" in src):   # CLAIMSWITCH took the code word off the page
         return
     n = src.count(old)
     assert n == 1, (mark, n)
