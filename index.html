@@ -4270,6 +4270,35 @@ W.__gcFsNet = { state: function(){ return Object.assign({}, ST, { waiting: HELD.
   };
 })();
 </script>
+<script id="gc-patch-ifsame">
+/* __GC_PATCH_IFSAME__ (SENDLESS): the lowest layer under every upload guard. An upload that carries init.__gcIfAt (the row's updated_at as read a
+   moment ago) is written only while the row still has it; otherwise the answer is 409 + x-gc-raced and nothing was written. If the
+   conditional write itself is not possible (refused, no answer), the plain upload goes as before. */
+(function(){
+'use strict';
+var W = window, inner = W.fetch; if (typeof inner !== 'function' || W.__gcIfSame) return;
+var S = W.__gcIfSame = { sent: 0, raced: 0, plain: 0 };
+W.fetch = function(input, init){
+  var at = init && init.__gcIfAt; if (!at) return inner.apply(this, arguments);
+  var self = this, i2 = Object.assign({}, init), b = null; delete i2.__gcIfAt;
+  var plain = function(){ S.plain++; return inner.call(self, input, i2); };
+  try { b = JSON.parse(init.body); } catch (e) { return plain(); }
+  if (Array.isArray(b)) { if (b.length !== 1) return plain(); b = b[0]; }
+  if (!b || !b.key || !('value' in b)) return plain();
+  var u = String(typeof input === 'string' ? input : (input && input.url) || '').split('?')[0] + '?key=eq.' + encodeURIComponent(b.key) + '&updated_at=eq.' + encodeURIComponent(at) + '&select=updated_at';
+  var h = {}; try { new Headers(init.headers || undefined).forEach(function(v, k){ h[k] = v; }); } catch (e) {} h['prefer'] = 'return=representation'; h['content-type'] = 'application/json';
+  var row = Object.assign({}, b); delete row.key;
+  return inner.call(self, u, Object.assign({}, i2, { method: 'PATCH', headers: h, body: JSON.stringify(row) })).then(function(r){
+    if (!r || !r.ok) return plain();
+    return r.json().then(function(x){
+      if (!Array.isArray(x)) return plain();
+      if (x.length) { S.sent++; return new Response(null, { status: 201 }); }
+      S.raced++; return new Response('{}', { status: 409, headers: { 'x-gc-raced': '1', 'Content-Type': 'application/json' } });
+    }, plain);
+  });
+};
+})();
+</script>
 <script id="gc-patch-samekv">
 /* __GC_PATCH_SAMEKV__ — an upload of a list the cloud already has, exactly, is not sent again (APPLAG, QA gate 11/19).
    Measured on the real data (owner's iPhone at 400 kbps, and the office desk): the same lists went up again and again with
@@ -4300,7 +4329,8 @@ try {
   var fp = function(str){ var h1 = 2166136261, h2 = 5381, n = str.length; for (var i = 0; i < n; i++) { var c = str.charCodeAt(i); h1 ^= c; h1 = Math.imul(h1, 16777619); h2 = (Math.imul(h2, 33) + c) | 0; } return n + ':' + (h1 >>> 0).toString(36) + ':' + (h2 >>> 0).toString(36); };
   var STAMPF = { updatedAt: 1, updated_at: 1, savedAt: 1, modifiedAt: 1, _autoAssignChecked: 1 };
   var bareRep = function(k, v){ return STAMPF[k] ? undefined : v; };
-  var fpBare = function(v){ if (!Array.isArray(v) || !v.length || typeof v[0] !== 'object') return ''; try { return fp(JSON.stringify(v, bareRep)); } catch (e) { return ''; } };
+  var fpBare = function(v){ if (!Array.isArray(v) || !v.length || typeof v[0] !== 'object') return ''; try { return fp(JSON.stringify(v.length > 2000 ? inOrder(v) : v, bareRep)); } catch (e) { return ''; } };
+  var inOrder = function(v){ for (var i = 0; i < v.length; i++) if (!v[i] || v[i].id == null || Array.isArray(v[i])) return v; return v.map(function(r){ var o = {}; Object.keys(r).sort().forEach(function(k){ o[k] = r[k]; }); return o; }).sort(function(a, b){ var x = String(a.id), y = String(b.id); return x < y ? -1 : x > y ? 1 : 0; }); };   /* patch SENDLESS: big lists, any order */
   /* this page's own pulls (select … value, updated_at): kept as text, read only when a row is needed */
   var ONE = {}, BULK = [];
   var seePull = function(r, url){
@@ -4474,8 +4504,70 @@ function m3(b, c, r, mine, d){
 }
 var META = { updatedAt: 1, savedAt: 1 };
 var bare = function(r){ var o = {}; Object.keys(r).sort().forEach(function(k){ if (!META[k]) o[k] = r[k]; }); return J(o); };
-function one(b, c, r){
-  var o = m3(b, c, r, at(r) >= at(c), 0); if (!isO(o)) return r;
+/* patch SENDLESS (owner 12/24: "27mb at once shouldn't happen"): another page saved a moment ago with a clock time a little OLDER than ours. What it
+   ADDED (a field, a list entry with its own id) stays; a value it shows differently is never turned back to it. */
+function add3(b, c, r, d){
+  if (c === undefined || same(c, r)) return r;
+  if (r === undefined) return b === undefined ? c : r;
+  if (Array.isArray(c) && Array.isArray(r)) {
+    var kb = {}, kc = {}, kr = {}, dup = false, idx = function(l, m){ (Array.isArray(l) ? l : []).forEach(function(x){ var k = ikey(x); if (k in m) dup = true; m[k] = x; }); };
+    idx(b, kb); idx(c, kc); idx(r, kr); if (dup) return r;
+    return r.map(function(x){ var k = ikey(x); return k in kc && k.charAt(0) === 'i' ? add3(kb[k], kc[k], x, d + 1) : x; }).concat(c.filter(function(x){ var k = ikey(x); return k.charAt(0) === 'i' && !(k in kr) && !(k in kb); }));
+  }
+  if (isO(c) && isO(r) && d < 6) {
+    var o = Object.assign({}, r), bb = isO(b) ? b : {};
+    Object.keys(c).forEach(function(k){ var v = add3(bb[k], c[k], r[k], d + 1); if (v !== undefined) o[k] = v; });
+    return o;
+  }
+  return r;
+}
+/* the copy to compare with next time, when this device's own copy is not the cloud's word for word: what is missing here was not received, not deleted */
+function lack(q, r){ var o = {}; Object.keys(q).forEach(function(k){ if (r[k] !== undefined) o[k] = q[k]; }); return o; }
+/* patch SENDLESS: the common copies this device had before (PREV), and per field the last change that came IN from the cloud (CAME: from → to, when).
+   A page nobody has touched since can still be working on the copy from before (its screen, an automatic step): what it shows as before is
+   "not caught up", never a change made here. As soon as a person taps or types on this page, what the page says counts as before. */
+var PREV = {}, CAME = {}, lastIn = 0;
+try { ['pointerdown', 'keydown', 'touchstart', 'change', 'input'].forEach(function(ev){ W.addEventListener(ev, function(e){ if (e && e.isTrusted) lastIn = Date.now(); }, true); }); } catch (e) {}
+function setBase(id, q, came, t0){
+  var b = BASE[id]; if (b === q) return;
+  if (b && !same(b, q)) {
+    var l = PREV[id] || []; l.push({ r: b }); PREV[id] = l.slice(-6);
+    var m = CAME[id] || (CAME[id] = {}), n = t0 || Date.now(); Object.keys(Object.assign({}, b, q)).forEach(function(k){ if (same(b[k], q[k])) return; if (came === true || (isO(came) && canon(came[k]) === canon(q[k]))) m[k] = { t: n, from: b[k] }; else delete m[k]; });
+  }
+  BASE[id] = q;
+}
+function mineAt(r, c, k){ var f = isO(r._fe) && r._fe[k], g = isO(c._fe) && c._fe[k]; return !!f && ts(f.at) > ts(g && g.at) && (f.v === r[k] || same(f.v, r[k])); }
+/* a half copy: its own note still has the value, the field is missing. Not received, not emptied by anybody. */
+function half(r, k){ var f = isO(r._fe) && r._fe[k]; return r[k] === undefined && !!f && f.v !== undefined && f.v !== null && f.v !== ''; }
+/* field k: the newer copy's value nv plus what only the old copy ov has, never what an earlier common copy had (that was taken off since) */
+function plusNew(nv, ov, was){
+  if (ov === undefined || same(nv, ov)) return nv;
+  if (nv === undefined) return was.length ? undefined : ov;
+  if (Array.isArray(nv) && Array.isArray(ov)) { var kn = {}; [nv].concat(was).forEach(function(l){ (Array.isArray(l) ? l : []).forEach(function(x){ kn[ikey(x)] = 1; }); }); var add = ov.filter(function(x){ var k = ikey(x); return k.charAt(0) === 'i' && !kn[k]; }); return add.length ? nv.concat(add) : nv; }
+  if (isO(nv) && isO(ov)) { var o = null; Object.keys(ov).forEach(function(k){ if (nv[k] === undefined && ov[k] !== undefined && !was.some(function(w){ return isO(w) && w[k] !== undefined; })) { if (!o) o = Object.assign({}, nv); o[k] = ov[k]; } }); return o || nv; }
+  return nv;
+}
+function catchUp(id, b, c, r){
+  var o = null, take = function(k, v){ if (!o) o = Object.assign({}, r); if (v === undefined) delete o[k]; else o[k] = v; };
+  var had = function(k){ return (PREV[id] || []).map(function(p){ return p.r[k]; }).filter(function(v){ return v !== undefined; }); };
+  if (at(r) < at(b)) {   /* older than what this device already had: the newer one, plus what only this copy has */
+    o = Object.assign({}, b); Object.keys(r).forEach(function(k){ if (META[k] || k === '_fe') return; if (mineAt(r, c, k)) o[k] = r[k]; else { var v = plusNew(b[k], r[k], had(k)); if (v !== undefined) o[k] = v; } });
+    if (isO(r._fe) && Object.keys(r._fe).some(function(k){ return mineAt(r, c, k); })) { o._fe = Object.assign({}, b._fe); Object.keys(r._fe).forEach(function(k){ if (mineAt(r, c, k)) { o._fe[k] = r._fe[k]; if (r[k] === undefined) delete o[k]; } }); }
+    return bare(o) === bare(b) ? b : o;
+  }
+  Object.keys(Object.assign({}, b, r)).forEach(function(k){
+    if (META[k] || k === '_fe' || same(r[k], b[k]) || mineAt(r, c, k)) return;
+    if (half(r, k)) { take(k, b[k]); return; }
+    var m = CAME[id] && CAME[id][k]; if (!m || lastIn >= m.t) return;
+    if (same(m.from, r[k])) { take(k, b[k]); return; }
+    if (Array.isArray(r[k]) && Array.isArray(b[k]) && Array.isArray(m.from)) {   /* a list made longer or shorter here from the earlier copy: entries gone since stay gone, entries new since stay */
+      var kr = {}, kb = {}, kp = {}, fill = function(L, h){ L.forEach(function(x){ h[ikey(x)] = 1; }); }; fill(r[k], kr); fill(b[k], kb); fill(m.from, kp);
+      var id1 = function(q){ return q.charAt(0) === 'i'; }, v = r[k].filter(function(x){ var q = ikey(x); return !(id1(q) && kp[q] && !kb[q]); }).concat(b[k].filter(function(x){ var q = ikey(x); return id1(q) && !kr[q] && !kp[q]; }));
+      if (!same(v, r[k])) take(k, v); } });
+  return o ? (bare(o) === bare(b) ? b : o) : r;
+}
+function one(b, c, r, older){
+  var o = older ? add3(b, c, r, 0) : m3(b, c, r, at(r) >= at(c), 0); if (!isO(o)) return r;
   /* a person's edit notes: per field, the newest */
   if (isO(c._fe) && isO(r._fe)) { var fe = Object.assign({}, c._fe); Object.keys(r._fe).forEach(function(f){ if (!fe[f] || ts(r._fe[f] && r._fe[f].at) >= ts(fe[f] && fe[f].at)) fe[f] = r._fe[f]; }); o = Object.assign({}, o, { _fe: fe }); }
   if (bare(o) === bare(c)) { N.theirs++; return c; }
@@ -4484,8 +4576,20 @@ function one(b, c, r){
   N.merged++; N.log.push([o.updatedAt, idOf(r)]); if (N.log.length > 40) N.log.shift();
   return o;
 }
+/* patch SENDLESS: the words of a value in one fixed order; fact() without who / when / its own number; idle() = a job without its save marks */
+var canon = function(v){ return v === undefined ? '~' : JSON.stringify(v, function(k, x){ if (!isO(x)) return x; var o = {}; Object.keys(x).sort().forEach(function(q){ o[q] = x[q]; }); return o; }); };
+var WHOWHEN = { at: 1, by: 1, id: 1, email: 1, signedAt: 1 }, NOTE = ['estimateFrom', 'jobYearFrom'];
+var fact = function(v){ return v === undefined ? '~' : JSON.stringify(v, function(k, x){ if (WHOWHEN[k]) return undefined; if (!isO(x)) return x; var o = {}; Object.keys(x).sort().forEach(function(q){ o[q] = x[q]; }); return o; }); };
+/* the contract log only grows: the cloud's lines stay; ours are added unless the cloud has the same event (same paper, same amount, within 10 minutes) */
+var event = function(x){ return isO(x) ? fact({ how: x.how, src: x.src, now: x.now, of: x.of }) : '~'; };
+var logs = function(c, r){
+  if (!Array.isArray(c) || !Array.isArray(r) || !c.length) return r; var ids = {}; c.forEach(function(x){ ids[ikey(x)] = 1; });
+  var add = r.filter(function(x){ return !ids[ikey(x)] && !c.some(function(y){ return event(x) === event(y) && Math.abs(ts(x && x.at) - ts(y && y.at)) < 600000; }); });
+  return add.length ? c.concat(add) : c;
+};
+var idle = function(r){ var o = {}; Object.keys(r).forEach(function(k){ if (!META[k] && k !== 'updatedBy' && k !== '_lastEdit') o[k] = r[k]; }); return canon(o); };
 var api = W._gcJob3 = {
-  one: one, state: function(){ return { merged: N.merged, theirs: N.theirs, log: N.log.slice(), base: Object.keys(BASE).length, seen: Object.keys(SEEN).length }; },
+  one: one, _touch: function(){ lastIn = Date.now(); }, base: function(id){ return BASE[id] || null; }, state: function(){ return { caught: N.caught || 0, merged: N.merged, theirs: N.theirs, log: N.log.slice(), base: Object.keys(BASE).length, seen: Object.keys(SEEN).length }; },
   /* the cloud's list, as just read (our own parsed copy) */
   seen: function(l){ if (Array.isArray(l)) l.forEach(function(r){ var id = idOf(r); if (id && (!SEEN[id] || at(r) >= at(SEEN[id]))) SEEN[id] = r; }); },
   /* a save made here just now must carry a later stamp than the copy it changes. A copy saved by a phone or computer whose clock is hours ahead
@@ -4499,21 +4603,50 @@ var api = W._gcJob3 = {
     return out || next;
   },
   /* this device's list is written: where it is the cloud's copy, that is the new common copy */
-  disk: function(l){ if (Array.isArray(l)) l.forEach(function(r){ var id = idOf(r), q = id && SEEN[id]; if (q && at(q) && at(q) === at(r)) BASE[id] = q; }); },
+  disk: function(l){ if (Array.isArray(l)) l.forEach(function(r){ var id = idOf(r), q = id && SEEN[id]; if (!q || !at(q) || at(q) !== at(r) || BASE[id] === q) return; if (q === r || bare(q) === bare(r)) setBase(id, q, true); else if (!BASE[id]) BASE[id] = lack(q, r); }); },   /* patch SENDLESS: the same time stamp with other content is not a common copy */
   /* right before the upload: rows = the parsed body, cloud = the list read a moment ago (null: no answer — the last one seen) */
-  wire: function(rows, cloud, KEY){
-    var C = {}, M = {}; if (Array.isArray(cloud)) { cloud.forEach(function(r){ var id = idOf(r); if (id) C[id] = r; }); }
+  wire: function(rows, cloud, KEY, t0){
+    var C = {}, M = {}, P = {}; Object.defineProperty(M, '\u0000pre', { value: P }); Object.defineProperty(M, '\u0000cloud', { value: C }); Object.defineProperty(M, '\u0000t', { value: t0 || Date.now() }); if (Array.isArray(cloud)) { cloud.forEach(function(r){ var id = idOf(r); if (id) C[id] = r; }); }
     (Array.isArray(rows) ? rows : [rows]).forEach(function(row){
       if (!row || row.key !== KEY) return; var v = row.value, tx = false; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return; } tx = true; } if (!Array.isArray(v)) return;
-      var ch = false, out = v.map(function(r){ var id = idOf(r), c = id && (C[id] || (cloud ? null : SEEN[id])), b = id && BASE[id]; if (!c || !b || !(at(c) > at(b)) || at(c) === at(r)) return r;
-        try { var o = one(b, c, r); if (o !== r) { ch = true; M[id] = 1; } return o; } catch (e) { return r; } });
+      var ch = false, out = v.map(function(r){ var id = idOf(r), c = id && (C[id] || (cloud ? null : SEEN[id])), b = id && BASE[id]; if (id) P[id] = r; if (!c || !b) return r;
+        var r0 = r; try { r = catchUp(id, b, c, r); } catch (e) { r = r0; }
+        if (r !== r0) { ch = true; M[id] = 1; N.caught = (N.caught || 0) + 1; if (same(b, c) && r === b) return c; if (r !== b) { r = Object.assign({}, r); r.updatedAt = r.savedAt = new Date(Math.max(Date.now(), at(c) + 1)).toISOString(); } }
+        var older = !(at(c) > at(b)); if ((older && at(b) - at(c) > 600000) || same(c, r) || same(c, b)) return r;   /* patch SENDLESS: by content, not by the clock alone; a much older copy is an old copy */
+        try { var o = one(b, c, r, older); if (o !== r) { ch = true; M[id] = 1; } return o; } catch (e) { return r; } });
       if (ch) row.value = tx ? JSON.stringify(out) : out;
     });
     api.seen(cloud); return M;
   },
+  /* last step before the upload (patch SENDLESS): two people's pages fill in the same automatic note (which estimate an amount came from, the contract
+     log line, who touched the job last), each with its own name and time. Each page put its own over the other's, again and again, and every
+     time the whole job list went up. Where the cloud already says the same thing, its own stays; a job that then says nothing new is the cloud's copy. */
+  settle: function(body, cloud, KEY){
+    if (!Array.isArray(cloud)) return 0; var C = {}, n = 0; cloud.forEach(function(r){ var id = idOf(r); if (id) C[id] = r; });
+    (Array.isArray(body) ? body : [body]).forEach(function(row){
+      if (!row || row.key !== KEY) return; var v = row.value, tx = false; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return; } tx = true; } if (!Array.isArray(v)) return;
+      var ch = false, out = v.map(function(r){ var id = idOf(r), c = id && C[id]; if (!c || r === c) return r;
+        try { var o = Object.assign({}, r);
+          NOTE.forEach(function(k){ if (o[k] !== undefined && c[k] !== undefined && fact(o[k]) === fact(c[k])) o[k] = c[k]; });
+          if (c.contractLog !== undefined && o.contractLog !== undefined) { o.contractLog = logs(c.contractLog, o.contractLog);
+            if (isO(o._fe) && o._fe.contractLog && isO(c._fe) && c._fe.contractLog) { o._fe = Object.assign({}, o._fe); o._fe.contractLog = o.contractLog === c.contractLog ? c._fe.contractLog : Object.assign({}, o._fe.contractLog, { v: o.contractLog }); } }
+          if (isO(o._fe) && isO(c._fe)) { o._fe = Object.assign({}, o._fe); Object.keys(o._fe).forEach(function(f){ if (c._fe[f] && fact((o._fe[f] || {}).v) === fact(c._fe[f].v)) o._fe[f] = c._fe[f]; }); }
+          if (isO(o.gcTouch) && isO(c.gcTouch) && !(ts(o.gcTouch.at) > ts(c.gcTouch.at))) o.gcTouch = c.gcTouch;
+          if (idle(o) === idle(c)) { o = c; } else Object.keys(o).forEach(function(k){ if (o[k] !== c[k] && canon(o[k]) === canon(c[k])) o[k] = c[k]; });
+          if (o === c ? J(r) !== J(c) : J(o) !== J(r)) { ch = true; n++; return o; } return r; } catch (e) { return r; } });
+      if (ch) { if (out.length === cloud.length && cloud.every(function(r){ return idOf(r); })) { var at0 = {}; out.forEach(function(r){ at0[idOf(r)] = r; }); if (cloud.every(function(r){ return at0[idOf(r)]; })) out = cloud.map(function(r){ return at0[idOf(r)]; }); }
+        row.value = tx ? JSON.stringify(out) : out; } });
+    N.settled = (N.settled || 0) + n; return n;
+  },
   /* the upload landed: what went up as it was here is now the common copy (a combined one comes back with the next read) */
   sent: function(rows, KEY, M){ (Array.isArray(rows) ? rows : [rows]).forEach(function(row){ if (!row || row.key !== KEY) return; var v = row.value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return; } } if (!Array.isArray(v)) return;
-    v.forEach(function(r){ var id = idOf(r); if (!id) return; SEEN[id] = r; if (!M || !M[id]) BASE[id] = r; }); }); }
+    v.forEach(function(r){ var id = idOf(r); if (!id) return; SEEN[id] = r;
+      /* field by field: only what this device has too is common now. What was put in on the way out is not here yet; the order of the words does not matter
+         (the database has its own), or a later "off again" would look like "never changed" and the cloud's "on" would win. */
+      var p = M && M['\u0000pre'] && M['\u0000pre'][id], b = BASE[id], c = M && M['\u0000cloud'] && M['\u0000cloud'][id], t = M && M['\u0000t'];   /* what the cloud had already: it came from there when this upload began, this page may not show it yet; a tap since then is newer */
+      if (!p || same(p, r)) { setBase(id, r, c, t); return; } if (!b) { BASE[id] = lack(r, p); return; }
+      var q = Object.assign({}, b); Object.keys(Object.assign({}, b, p, r)).forEach(function(k){ if (META[k] || canon(p[k]) !== canon(r[k])) return; if (r[k] === undefined) delete q[k]; else q[k] = r[k]; });
+      if (at(p) > at(b)) { q.updatedAt = p.updatedAt; q.savedAt = p.savedAt; } setBase(id, q, c, t); }); }); }   /* patch SENDLESS */
 };
 /* this device's list as it was when the page opened, read before anything starts */
 try { var q = W.indexedDB.open('grayco_crm');
@@ -12780,7 +12913,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.624-2026-12-25-r354 -->
+<!-- GrayCo CRM Build: 33.624-2026-12-25-r355 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -13769,7 +13902,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.624-2026-12-25-r354");
+  console.log("[GC] Build 33.624-2026-12-25-r355");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -13817,7 +13950,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.624-2026-12-25-r354"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.624-2026-12-25-r355"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -60074,6 +60207,22 @@ function _gcsvAhead(mine, cloud){
     return false;
   }catch(e){ return false; }
 }
+/* patch PAYKEEP: a page left open since before this patch can write its old copy of a bill over the shared one, with a newer stamp: this computer still has the payment (or that a
+   person took it off), the cloud has not. The stamp does not tell, so the payment itself is looked at and the list goes up with the next normal push (no timer of its own; ten times at most). */
+var _gcsvPayTries = {};
+function _gcsvPayAhead(mine, cloud){
+  try{
+    var I = window.GCOneSrc && window.GCOneSrc.inv, c = {}, i, r, x, k, kc, hit = false, last; if(!I || !I.payKnown || !Array.isArray(mine) || !Array.isArray(cloud)) return false;
+    for(i = 0; i < cloud.length; i++) if(cloud[i] && cloud[i].id != null) c[String(cloud[i].id)] = cloud[i];
+    for(i = 0; i < mine.length; i++){
+      r = mine[i]; if(!r || !Array.isArray(r.payHistory) || !(x = c[String(r.id)]) || !(k = I.payKnown(r)) || I.isDead(x) || I.isDead(r)) continue;
+      kc = I.payKnown(x); last = r.payHistory.filter(function(h){ return h && h.at === k; })[0];
+      if(!(k > kc || (k === kc && last && last.kind === 'record' && !last.undone && I.paid(r) && !I.paid(x)))) continue;
+      k = r.id + '|' + k; if((_gcsvPayTries[k] = (_gcsvPayTries[k] || 0) + 1) <= 10) hit = true;
+    }
+    return hit;
+  }catch(e){ return false; }
+}
 /* SAVES: the same records (by id, any order) — a merged list that only re-orders the cloud's is not a change to send */
 function _gcsvSameList(a, b){
   try{
@@ -61242,7 +61391,7 @@ async function pullAll(force){
       // dashboard totals visibly jump on every 30s pull).
       var _rem;
       try{ _rem = JSON.stringify(_val); }catch(e){ _rem = null; }
-      if(_rem !== null && _idbSnapshot[row.key] === _rem){ _pmDone(row.key, row.updated_at, _rem, true); continue; }   /* patch FASTOPEN: already this */
+      if(_rem !== null && _idbSnapshot[row.key] === _rem && !(row.key === 'invs' && _gcsvPayAhead(_val, _cloudRaw))){ _pmDone(row.key, row.updated_at, _rem, true); continue; }   /* patch FASTOPEN: already this */
 
       // SAFETY NET: if this is a list of records (has ids) and not already handled
       // by a specific merge branch above, union-merge it with local rather than
@@ -61274,7 +61423,7 @@ async function pullAll(force){
          this one computer for good (a reload marks everything known too). Now the next push sends it. */
       try{ if(Array.isArray(_cloudRaw)) window._gcsvSeeCloud(row.key, _cloudRaw); }catch(_sc){}   /* SAVES: AFTER the merge — the base of the NEXT one */
       if(_rem !== null){
-        if(Array.isArray(_val) && Array.isArray(_cloudRaw) && _gcsvAhead(_val, _cloudRaw)){ _idbSnapshot[row.key] = '__gc_local_differs__'; try{ if(_spWritten) _spWritten[row.key] = 1; }catch(e){} _gcsvSoon(); }
+        if(Array.isArray(_val) && Array.isArray(_cloudRaw) && (_gcsvAhead(_val, _cloudRaw) || (row.key === 'invs' && _gcsvPayAhead(await idbGet('invs'), _cloudRaw)))){ _idbSnapshot[row.key] = '__gc_local_differs__'; try{ if(_spWritten) _spWritten[row.key] = 1; }catch(e){} _gcsvSoon(); }
         else if(row.key === '__est__gc_rates_v3' && window._gcRates && !window._gcRates.same(_val, _cloudRaw)){ _idbSnapshot[row.key] = '__gc_local_differs__'; try{ if(_spWritten) _spWritten[row.key] = 1; }catch(e){} _gcsvSoon(); }   /* RATEKEEP */
         else _idbSnapshot[row.key] = _rem;
       }
@@ -98994,7 +99143,7 @@ function readKV(key, _again){
       try{
         if(!db.objectStoreNames.contains('kv')){ res(null); return; }
         var g = db.transaction('kv','readonly').objectStore('kv').get(key);
-        g.onsuccess = function(){ res(unwrap(g.result)); };
+        g.onsuccess = function(){ var _uv = unwrap(g.result); if(CORE[key]) _wkSeed(key, _uv); res(_uv); };   /* patch SENDLESS */
         g.onerror   = function(){ res(null); };
       }catch(e){ if(!_again && _oneStale(e)){ _oneDB = null; res(readKV(key, true)); return; } res(null); }
     });
@@ -99022,14 +99171,37 @@ var CORE = {projects:1,invs:1,invoices:1,estimates:1,expenses:1,schedule:1,cos:1
             subs:1,vendors:1,customers:1,leads:1,scopes:1,projectPayments:1,projectDocs:1,gcAcctRegister:1};
 /* patch RTSTAMP: for a big list, only rows that are not the very objects written last time are stamped */
 var _wkLast = {};
+/* patch SENDLESS: what each row said when it was last read or written here (without its save times), so only a changed row is marked changed */
+var _wkSig = {};
+function _wkOf(r){ var o = {}; Object.keys(r).sort().forEach(function(k){ if(k !== 'updatedAt' && k !== 'savedAt') o[k] = r[k]; }); return JSON.stringify(o); }
+function _wkAt(r){ var t = Date.parse((r && (r.updatedAt || r.savedAt)) || ''); return isNaN(t) ? 0 : t; }
+function _wkSeed(key, list){ try{ if(!CORE[key] || _wkSig[key] || !Array.isArray(list) || list.length <= 2000) return; var m = new Map(); list.forEach(function(r){ if(r && r.id != null) m.set(String(r.id), { s:_wkOf(r), t:_wkAt(r) }); }); _wkSig[key] = m; }catch(e){} }
+function _wkMark(key, value, now, act){
+  var had = _wkLast[key], old = _wkSig[key], m = new Map(), back = [];
+  var put = function(r){ r.updatedAt = now; if(!r.savedAt) r.savedAt = now; };
+  value.forEach(function(r){
+    if(!r || typeof r !== 'object') return;
+    var id = r.id != null ? String(r.id) : '', p = old && id ? old.get(id) : null;
+    if(p && had && had.has(r)){ m.set(id, p); return; }   /* the very object written last time */
+    var sig = _wkOf(r);
+    if(act){
+      if(!old || !id){ if(!_wkAt(r)) put(r); }            /* nothing to compare with yet: a time only where there is none */
+      else if(!p) put(r);                                  /* added */
+      else if(p.s !== sig && !(_wkAt(r) > p.t)){ if(_wkAt(r) < p.t) back.push(r); else put(r); }   /* a later time of its own: it came with it */
+    }
+    if(id) m.set(id, { s:sig, t:_wkAt(r) });
+  });
+  if(back.length <= 20) back.forEach(function(r){ put(r); if(r.id != null) m.get(String(r.id)).t = _wkAt(r); });   /* one or a few: a person's edit on an older copy. Many: an old list, never marked new */
+  _wkSig[key] = m;
+}
 function writeKV(key, value){
   try{
     // keep the "a manual save always wins" stamping the app relies on
     if(CORE[key] && Array.isArray(value)){
       var _act = !!(window.__GC_IS_ACTIVE__ || window.__GC_IS_TYPING__ || window.__GC_MANUAL_SAVE__);   /* patch STATUSFIX */
       var now=new Date().toISOString();
-      var big = value.length > 2000 && typeof WeakSet === 'function', had = big ? _wkLast[key] : null;
-      if(big){ if(_act) value.forEach(function(r){ if(r && typeof r==='object'){ if(had && had.has(r)) return; r.updatedAt=now; if(!r.savedAt) r.savedAt=now; } }); }
+      var big = value.length > 2000 && typeof WeakSet === 'function' && typeof Map === 'function';
+      if(big) _wkMark(key, value, now, _act && window.__GC_NOSTAMP__ !== true);   /* patch SENDLESS */
       else if(window.__GC_STATUSFIX__) window.__GC_STATUSFIX__.stampChanged(key, value, now, !_act);
     }
   }catch(e){}
@@ -108447,33 +108619,26 @@ window._gcSubPayDate = function(iv){
 };
 
 /* write the terms onto every sub invoice so it is documented, not implied */
-window._gcStampSubTerms = async function(quiet){
-  var list=null;
-  try{ list=await window.idbGet('invs'); }catch(e){}
-  if(!Array.isArray(list)) return 0;
+window._gcStampSubTerms = async function(quiet){   /* patch STAMPSAFE */
   var changed=0;
-  list.forEach(function(iv){
-    if(!iv || String(iv.type||'').toLowerCase()!=='sub') return;
-    if(String(iv.status||'').toLowerCase()==='paid' && iv.payDate) return;
-    var t=window._gcSubTerms(iv);
-    var pd=window._gcSubPayDate(iv);
-    if(iv.payTerms!==t || iv.payTermsLabel!==TERMS[t] || (!iv.payDateOverride && iv.payDate!==pd)){
-      iv.payTerms=t;
-      iv.payTermsLabel=TERMS[t];
-      if(!iv.payDateOverride) iv.payDate=pd;
-      iv.updatedAt=new Date().toISOString();
-      changed++;
-    }
-  });
-  if(changed){
-    window.__GC_MANUAL_SAVE__=true;
-    try{ await window.idbSet('invs', list); }catch(e){}
-    try{ if(window._setInvoices){ var _jSt={}; list.forEach(function(iv){ if(iv && iv.id && String(iv.type||'').toLowerCase()==='sub' && iv.payTerms) _jSt[iv.id]=iv; });
-      window._setInvoices(function(prev){ return (prev||[]).map(function(x){ var s=x && _jSt[x.id]; if(!s) return x;
-        if(x.payTerms===s.payTerms && x.payTermsLabel===s.payTermsLabel && (x.payDateOverride || x.payDate===s.payDate)) return x;
-        var o=Object.assign({}, x, {payTerms:s.payTerms, payTermsLabel:s.payTermsLabel, updatedAt:s.updatedAt}); if(!x.payDateOverride) o.payDate=s.payDate; return o; }); }); } }catch(e){}   /* J: merge, never a whole older list */
-    try{ if(window._supaUpsert) window._supaUpsert('invs', list); }catch(e){}
-    setTimeout(function(){ window.__GC_MANUAL_SAVE__=false; }, 1500);
+  function row(iv){
+    if(!iv || String(iv.type||'').toLowerCase()!=='sub') return iv;
+    if(String(iv.status||'').toLowerCase()==='paid' && iv.payDate) return iv;
+    if(window._gcPayeeKnown && !window._gcPayeeKnown(iv)) return iv;   /* only when it is known who the bill is from */
+    var t=window._gcSubTerms(iv), pd=window._gcSubPayDate(iv);
+    if(iv.payTerms===t && iv.payTermsLabel===TERMS[t] && (iv.payDateOverride || iv.payDate===pd)) return iv;
+    var o=Object.assign({}, iv, {payTerms:t, payTermsLabel:TERMS[t]}); if(!iv.payDateOverride) o.payDate=pd;
+    var b=Date.parse(iv.updatedAt||iv.savedAt||iv.createdAt||iv.recvDate||iv.date||''); o.updatedAt=new Date((b||0)+1).toISOString();   /* newer than the version it was read from, older than any real change after it */
+    changed++; return o;
+  }
+  function all(l){ changed=0; var n=l.map(row); return changed?n:l; }
+  function keep(l){ try{ if(window.idbSet) window.idbSet('invs', l); }catch(e){} try{ if(window._supaUpsert) window._supaUpsert('invs', l); }catch(e){} }
+  if(window._setInvoices){
+    window._setInvoices(function(prev){ if(!Array.isArray(prev) || !prev.length) return prev; var n=all(prev); if(n!==prev) keep(n); return n; });
+  } else {
+    var list=null; try{ list=await window.idbGet('invs'); }catch(e){}
+    if(!Array.isArray(list)) return 0;
+    var n=all(list); if(n!==list) keep(n);
   }
   if(!quiet) try{ console.log('[GC] pay terms written onto '+changed+' sub invoice(s).'); }catch(e){}
   return changed;
@@ -140629,11 +140794,21 @@ function freshCloud(nf, self, url){
   var base = String(url).split('/rest/v1/')[0], k = '';
   try{ k = lsGet.call(localStorage, 'grayco_sb_key') || ''; }catch(e){}
   return Promise.race([
-    nf.call(self, base + '/rest/v1/gc_kv?key=eq.' + KEY + '&select=value', { headers:{ apikey:k, Authorization:'Bearer ' + k }, cache:'no-store' })
+    nf.call(self, base + '/rest/v1/gc_kv?key=eq.' + KEY + '&select=value,updated_at', { headers:{ apikey:k, Authorization:'Bearer ' + k }, cache:'no-store' })
       .then(function(r){ return r && r.ok ? r.json() : null; })
-      .then(function(rows){ var v = rows && rows[0] && rows[0].value; if(typeof v === 'string') v = jparse(v, null); return Array.isArray(v) ? v : null; }),
+      .then(function(rows){ var v = rows && rows[0] && rows[0].value; var ra = (rows && rows[0] && rows[0].updated_at) || '';   /* patch SENDLESS */ if(typeof v === 'string') v = jparse(v, null); if(Array.isArray(v)) v.gcAt = ra; return Array.isArray(v) ? v : null; }),
     new Promise(function(res){ ST.call(window, function(){ res(window._gcJob3 && !window._gcJob3.state().seen ? 'slow' : null); }, window._gcJob3 ? 12000 : 4000); })   /* patch JOB3 */
   ]);
+}
+/* patch SENDLESS: a page's own automatic steps go up together, at most about every 10 s; a person's change (or leaving the page) at once */
+var lastJobs = 0;
+function jobsTurn(){
+  var n0 = Date.now(), due = lastJobs + 10000 + Math.round(Math.random() * 4000);
+  return new Promise(function(res){ (function look(){
+    var n = Date.now();
+    if(n >= due || n - n0 > 14000 || document.hidden || n - lastInput < 10000 || n - lastManual < 10000){ lastJobs = Date.now(); res(); return; }
+    ST.call(window, look, 400);
+  })(); });
 }
 function keepCloudOnly(body, cloud){
   if(!Array.isArray(cloud) || !cloud.length) return;
@@ -140684,15 +140859,21 @@ function keepCloudOnly(body, cloud){
                 if(!whole){ if(fixBody(b)) ini = Object.assign({}, ini, { body: JSON.stringify(b) }); return nf.call(self2, inp, ini); }
                 /* the whole job list replaces the cloud's row: what the cloud gained since this computer read it (a job
                    another computer added a moment ago) is read again right before the write and kept */
-                return freshCloud(nf, self2, url).then(function(cloud){
+                var t0 = Date.now(), ini0 = ini, left = 4, turn = function(){ b = JSON.parse(ini0.body); ini = ini0; return freshCloud(nf, self2, url).then(function(cloud){   /* patch SENDLESS: again when somebody else saved in between */
+                  var readAt = Array.isArray(cloud) && (Array.isArray(b) ? b.length === 1 : true) ? cloud.gcAt || '' : '';
                   if(cloud === 'slow') return Promise.reject(new Error('held: the cloud has not answered yet — the job list goes up on the next try'));   /* patch JOB3 */
-                  var j3 = null; try{ if(window._gcJob3) j3 = window._gcJob3.wire(b, cloud, KEY); }catch(e){}   /* patch JOB3: combined, never one over the other */
+                  var j3 = null; try{ if(window._gcJob3) j3 = window._gcJob3.wire(b, cloud, KEY, t0); }catch(e){}   /* patch JOB3: combined, never one over the other */
                   try{ keepCloudOnly(b, cloud); fixBody(b);
                     /* CTRFIX2: a job copy older than the cloud's (contract log / status stamp) never replaces it */
                     if(Array.isArray(cloud)) (Array.isArray(b) ? b : [b]).forEach(function(row){ if(!row || row.key !== KEY) return; var v = row.value, tx = false; if(typeof v === 'string'){ v = jparse(v, null); tx = true; } if(!Array.isArray(v)) return; var g2 = stampFix(v, cloud, true); if(g2 !== v){ row.value = tx ? JSON.stringify(g2) : g2; stats.wireStamp = (stats.wireStamp || 0) + 1; } });
                     ini = Object.assign({}, ini, { body: JSON.stringify(b) }); }catch(e){}
-                  return Promise.resolve(nf.call(self2, inp, ini)).then(function(rsp){ try{ if(window._gcJob3 && rsp && rsp.ok && !(rsp.headers && rsp.headers.get && rsp.headers.get('x-gc-held'))) window._gcJob3.sent(JSON.parse(ini.body), KEY, j3); }catch(e){} return rsp; });
-                }, function(){ try{ if(fixBody(b)) ini = Object.assign({}, ini, { body: JSON.stringify(b) }); }catch(e){} return nf.call(self2, inp, ini); });
+                  try{ if(window._gcJob3 && window._gcJob3.settle && window._gcJob3.settle(b, cloud, KEY)) ini = Object.assign({}, ini, { body: JSON.stringify(b) }); }catch(e){}   /* patch SENDLESS */
+                  if(readAt && left > 0) ini = Object.assign({}, ini, { __gcIfAt: readAt });
+                  return Promise.resolve(nf.call(self2, inp, ini)).then(function(rsp){
+                    if(rsp && rsp.status === 409 && rsp.headers && rsp.headers.get && rsp.headers.get('x-gc-raced')){ left--; stats.raced = (stats.raced || 0) + 1; return new Promise(function(res){ ST.call(window, res, 150 + Math.random() * 900); }).then(turn); }
+                    try{ if(window._gcJob3 && rsp && rsp.ok && !(rsp.headers && rsp.headers.get && rsp.headers.get('x-gc-held'))) window._gcJob3.sent(JSON.parse(ini.body), KEY, j3); }catch(e){} return rsp; });
+                }, function(){ try{ if(fixBody(b)) ini = Object.assign({}, ini, { body: JSON.stringify(b) }); }catch(e){} return nf.call(self2, inp, ini); }); };
+                return jobsTurn().then(turn);
               }
             }catch(e){}
             return nf.call(this, inp, ini);
@@ -259485,6 +259666,11 @@ function writeDocs(next, rec){
   try { if (W._crm) W._crm.projectDocs = next; } catch (e) {}
   try { if (W._supaUpsert) W._supaUpsert('projectDocs', next); } catch (e) {}
 }
+/* patch SENDLESS: several documents in one save; change() says true where it changed something; nothing changed = nothing written */
+function setDocs(ids, change){ var want = {}; ids.forEach(function(i){ want[String(i)] = 1; }); return allDocs().then(function(all){ var hits = {}, n = 0, next = all.map(function(d){ if (!d || !want[String(d.id)]) return d; var c = Object.assign({}, d); if (change(c) !== true) return d; c.updatedAt = nowIso(); c.savedAt = c.updatedAt; hits[String(d.id)] = c; n++; return c; });
+  if (!n) return 0; try { if (W.idbSet) W.idbSet('projectDocs', next); } catch (e) {}
+  try { if (W._setProjectDocs) W._setProjectDocs(function(prev){ return Array.isArray(prev) ? prev.map(function(d){ return (d && hits[String(d.id)]) || d; }) : next; }); } catch (e) {}
+  try { if (W._crm) W._crm.projectDocs = next; } catch (e) {} try { if (W._supaUpsert) W._supaUpsert('projectDocs', next); } catch (e) {} return n; }); }
 function addDoc(rec){ return allDocs().then(function(all){ if (all.some(function(d){ return d && d.id === rec.id; })) return false; writeDocs(all.concat([rec]), rec); return true; }); }
 function setDoc(id, change){ return allDocs().then(function(all){ var hit = null; var next = all.map(function(d){ if (d && String(d.id) === String(id)) { hit = Object.assign({}, d); change(hit); hit.updatedAt = nowIso(); hit.savedAt = hit.updatedAt; return hit; } return d; }); if (hit) writeDocs(next, hit); return hit; }); }
 var CAT = { lien: 'Lien Waivers', sub_agreement: 'Sub Docs', change_order: 'Change Orders', work_order: 'Sub Docs', scope: 'Sub Docs', coi: 'Insurance Certs', w9: 'Sub Docs', plans: 'Plans/Drawings', addendum: 'Plans/Drawings', invoice: 'Invoices', pay_app: 'Invoices', permit: 'Permits', warranty: 'Warranty Docs', contract: 'Contracts', proposal: 'Contracts', other: 'Other' };
@@ -259899,7 +260085,7 @@ W.addEventListener('drop', function(e){
   if (!D.getElementById('gcpd-sheet')) open({ pid: pid });
   files(fl);
 });
-W._gcPostDoc = { open: open, make: make, files: files, pull: pull, attach: attach, canPost: canPost, _one: one, _setDoc: setDoc, _ctx: function(o){ if (o) { if (o.pid != null) CTX.pid = s(o.pid); if (o.picked != null) CTX.picked = !!o.picked; } return CTX; } };   /* patch DOCUNIFY: _ctx (the job chooser) */   /* patch DOCFILL: _setDoc */
+W._gcPostDoc = { open: open, make: make, files: files, pull: pull, attach: attach, canPost: canPost, _one: one, _setDoc: setDoc, _setDocs: setDocs, _ctx: function(o){ if (o) { if (o.pid != null) CTX.pid = s(o.pid); if (o.picked != null) CTX.picked = !!o.picked; } return CTX; } };   /* patch DOCUNIFY: _ctx (the job chooser) */   /* patch DOCFILL: _setDoc */
 })(window);
 </script>
 <script id="gc-patch-docfill">
@@ -260357,10 +260543,17 @@ function putIn(d, v, auto){
 
 /* ── one paper → the reader (the same as 📄 Post job files), quietly, once ── */
 var INFLIGHT = {}, QUEUE = Promise.resolve(), WAIT = {};
+var NOF = {}, NOFT = 0;   /* patch SENDLESS: no file behind it → marked together, 15–45 s later; a paper another page marked meanwhile is left alone */
+function noFile(id){
+  NOF[String(id)] = 1;
+  if (!NOFT) NOFT = setTimeout(function(){ NOFT = 0; var ids = Object.keys(NOF).filter(function(i){ var d = docById(i); return !d || !d.docRead; }); NOF = {}; if (!ids.length || !PD()._setDocs) return;
+    PD()._setDocs(ids, function(q){ if (q.docRead) return false; q.docRead = { at: nowIso(), by: me(), via: 'intake', kind: 'no-file' }; return true; }); }, 15000 + Math.round(Math.random() * 30000));
+  return Promise.resolve(null);
+}
 function readNow(d, o){
   o = o || {};
   return ensureRef(d).then(function(ref){
-    if (!ref) return setDoc(d.id, function(q){ if (!q.docRead) q.docRead = { at: nowIso(), by: me(), via: 'intake', kind: 'no-file' }; }).then(function(){ return null; });
+    if (!ref) return noFile(d.id);   /* patch SENDLESS */
     var pid = s(d.pid);
     return setDoc(d.id, function(q){ q.docRead = Object.assign({}, q.docRead || {}, { at: nowIso(), by: me(), via: 'intake', state: 'reading' }); }).then(function(){
       var it = { ref: ref, name: docName(d), mime: s(d.type), size: +d.size || 0, docId: s(d.id), host: cardsOf(pid), quiet: true, preRead: o.preRead || null,
@@ -260381,7 +260574,7 @@ function settle(it){
 }
 function intake(d, o){
   o = o || {};
-  if (!d || !d.id || INFLIGHT[d.id] || (d.docRead && !o.again) || d.deleted === true || d.archived === true || !canRead()) return Promise.resolve(null);
+  if (!d || !d.id || INFLIGHT[d.id] || (NOF[d.id] && !o.again) || (d.docRead && !o.again) || d.deleted === true || d.archived === true || !canRead()) return Promise.resolve(null);
   if (!s(d.pid) || !proj(d.pid)) { if (hasRef(d) || dataUrl(d)) tell(d, 'nojob'); return Promise.resolve(null); }
   if (navigator.onLine === false) { WAIT[d.id] = 1; return Promise.resolve(null); }
   INFLIGHT[d.id] = 1;
@@ -295240,6 +295433,13 @@ function regRead(){
    {none:true}, which is not blank. checkNo / paidDate / payMethod are the CRM's shared fields (Mark paid, LUMPSUM, the lists). */
 var FIELDS = ['status', 'paid', 'paidDate', 'openBalance', 'amountPaid', 'checkNo', 'payMethod', 'payInfo', 'payments'];
 function snap(r){ var o = {}; FIELDS.forEach(function(k){ o[k] = r[k] === undefined ? null : clone(r[k]); }); return o; }
+/* patch PAYKEEP: what a person recorded, changed or undid here is kept as that person's decision, also while an automatic job is running */
+function keep(r, y, what){
+  try {
+    var f = {}; FIELDS.forEach(function(k){ if (k !== 'payments' && JSON.stringify(r[k]) !== JSON.stringify(y[k])) f[k] = y[k]; });
+    if (typeof W._gcDecide === 'function') W._gcDecide('invs', r.id, f, { src: 'person', by: myName(), what: what, knew: W.GCOneSrc && W.GCOneSrc.inv.payKnown ? W.GCOneSrc.inv.payKnown(y) : undefined });
+  } catch (e) {}
+}
 /* a field that was not there is written back EMPTY (never deleted): the sync's union merge keeps a key one copy still has */
 var EMPTY = { paid: false, payments: [], payInfo: { none: true } };
 function unsnap(y, p){
@@ -295309,6 +295509,7 @@ function save(id, f){
     y.payHistory = arr(r.payHistory).concat([entry]).slice(-30); y.updatedAt = at;
     var wasFull = isPaid(r);
     if (Object.keys(expNew).length) setExp(function(E){ return E.map(function(e){ return e && expNew[e.id] ? putBack(e, expNew[e.id]) : e; }); });
+    keep(r, y, 'Payment details');   /* patch PAYKEEP */
     setInv(function(L){ return L.map(function(x){ return x && String(x.id) === String(r.id) ? y : x; }); });
     if (r.pid) { if (full) reg(regRow(y, true, d, cl)); else if (wasFull) reg(cl ? invoicedRegRow(r) : unpaidRegRow(r)); }
     return { ok: true, entry: entry, invoice: y };
@@ -295327,6 +295528,7 @@ function undo(id, hid){
   y.payHistory = H.map(function(h){ return h.id === e.id ? Object.assign({}, h, { undone: true, undoneBy: by, undoneAt: at }) : h; })
     .concat([{ id: uid('PH'), at: at, by: by, kind: 'undo', undid: e.id, changes: diff(get(r), back) }]).slice(-30);
   y.updatedAt = at; y = window._gcPayChanged(r, y);   /* patch PAYJOIN */
+  keep(r, y, 'Payment details, undone');   /* patch PAYKEEP */
   setInv(function(L){ return L.map(function(x){ return x && String(x.id) === String(r.id) ? y : x; }); });
   var ep = e.expPrev || {};
   if (Object.keys(ep).length) setExp(function(E){ return E.map(function(x){ return x && ep[x.id] ? putBack(x, ep[x.id]) : x; }); });
@@ -295629,7 +295831,8 @@ function decide(list, idOrRec, fields, opt){
   opt = opt || {}; var L = lk(list); if (!L) return 0;
   var id = isObj(idOrRec) ? rid(L, idOrRec) : s(idOrRec); if (!id || !isObj(fields)) return 0;
   var at = s(opt.at) || nowIso(), by = s(opt.by) || me(), n = 0;
-  Object.keys(fields).forEach(function(f){ if (META.test(f)) return; var v = fields[f]; if (v === null && opt.nullIsClear !== false) v = undefined; if (v !== undefined && canon(v).length > MAXV * 4) return; if (put(L, id, f, entry(v, at, by, opt.src, opt.what))) n++; });
+  Object.keys(fields).forEach(function(f){ if (META.test(f)) return; var v = fields[f]; if (v === null && opt.nullIsClear !== false) v = undefined; if (v !== undefined && canon(v).length > MAXV * 4) return; var en = entry(v, at, by, opt.src, opt.what); if (opt.knew !== undefined && paySeen(L, f)) en.h = opt.knew;   /* patch PAYKEEP */
+    if (put(L, id, f, en)) n++; });
   if (n) { STATS.explicit += n; dirty(); }
   return n;
 }
@@ -295665,14 +295868,14 @@ function payFix(id, r){
   if (n) F = payFacts(id, r);
   var y = F ? I.join(r, F) : r, M = DL.invs && DL.invs[id], E = M && M.payments;
   if (E && canon(E.v) !== canon(arr(y.payments))) { var at0 = s(E.at0) || s(E.at), now = nowIso(); if (now <= s(E.at)) now = new Date((Date.parse(s(E.at)) || 0) + 1).toISOString();
-    Object.keys(M).forEach(function(f){ if (f !== 'payments' && !(MONEYF[f] && (M[f].pf || s(M[f].at) <= at0))) return; M[f] = entry(f === 'payments' ? arr(y.payments) : y[f], now, s(M[f].by), M[f].src); if (f === 'payments') { M[f].at0 = at0; M[f].j = 1; } else M[f].pf = 1; }); n++; }   /* at0 = when a person saved it; pf = follows the payments */
+    Object.keys(M).forEach(function(f){ if (f !== 'payments' && !(MONEYF[f] && (M[f].pf || s(M[f].at) <= at0))) return; M[f] = entry(f === 'payments' ? arr(y.payments) : y[f], now, s(M[f].by), M[f].src); if (paySeen('invs', f)) M[f].h = I.payKnown(y);   /* patch PAYKEEP */ if (f === 'payments') { M[f].at0 = at0; M[f].j = 1; } else M[f].pf = 1; }); n++; }   /* at0 = when a person saved it; pf = follows the payments */
   if (n) { DIRTY = true; if (!payFix.t) payFix.t = later(function(){ payFix.t = 0; saveLocal(); schedulePush(); }, 50); }
   return y;
 }
 /* a write that lost a payment this computer already had gets it back (a screen that had not caught up) */
 function payKeep(L, list){
   var I = L === 'invs' ? IV() : null, S = SNAP[L]; if (!I || !S || !Array.isArray(list)) return list; var out = null;
-  for (var i = 0; i < list.length; i++) { var r = list[i]; if (!isObj(r)) continue; var p = S[rid(L, r)]; if (!p || !p.r || p.r === r || (!arr(p.r.payments).length && !arr(p.r.voidedPayments).length)) continue; var y = I.join(r, p.r); if (y !== r) { out = out || list.slice(); out[i] = y; STATS.payKept = (STATS.payKept || 0) + 1; } }
+  for (var i = 0; i < list.length; i++) { var r = list[i]; if (!isObj(r)) continue; var p = S[rid(L, r)]; if (!p || !p.r || p.r === r || (!arr(p.r.payments).length && !arr(p.r.voidedPayments).length && !arr(p.r.payHistory).length)) continue;   /* patch PAYKEEP: a payment without a row stands in the history */ var y = I.join(r, p.r); if (y !== r) { out = out || list.slice(); out[i] = y; STATS.payKept = (STATS.payKept || 0) + 1; } }
   return out || list;
 }
 /* ── a list corrected to the decisions (the same array when nothing to do) ── */
@@ -295681,12 +295884,15 @@ function fixRec(L, r){
   var id = rid(L, r); if (!id) return null; var a = payFix(id, r), M = DL.invs && DL.invs[id], b = M ? fixRec0(L, a, { payments: 1, at: M.payments ? s(M.payments.at0) || s(M.payments.at) : '', live: IV().rows(a).length }) : null;
   return b || (a !== r ? a : null);
 }
+/* patch PAYKEEP: the fields a payment writes: a decision made on a screen that did not know the bill's newest payment yet does not count against it */
+function paySeen(L, f){ return L === 'invs' && !!IV() && !!IV().payKnown && IV().payFields.indexOf(f) > -1; }
 function fixRec0(L, r, pay){
   var id = rid(L, r); if (!id) return null; var M = DL[L] && DL[L][id]; if (!M) return null;
   var o = null, top = '';
   Object.keys(M).forEach(function(f){
     var E = M[f]; if (!E) return;
     if (pay && (f === 'payments' || (MONEYF[f] && ((pay.at && (E.pf || s(E.at) <= pay.at)) || (pay.live && f === 'status' && /^(sent|overdue|outstanding|partial|draft|)$/.test(low(E.v))))))) return;   /* follows the payments */
+    if (paySeen(L, f) && s(E.h !== undefined ? E.h : E.at) < IV().payKnown(r)) return;   /* patch PAYKEEP */
     if (f === 'onlinePays' && L === 'invs') return;   /* patch PAYMARK: marks are only added (the join in payFix), never set back to an older list */
     if (s(E.at) > top) top = s(E.at);
     if (E.del) { if (r[f] !== undefined && r[f] !== null && r[f] !== '' && !(Array.isArray(r[f]) && !r[f].length)) { o = o || Object.assign({}, r); delete o[f]; } return; }
@@ -295745,7 +295951,8 @@ function record(L, list){
       var cur = DL[L] && DL[L][id] && DL[L][id][f];
       if (cur && !cur.del && canon(cur.v) === canon(bv)) return;                 /* already the decision (the guard put it back) */
       if (cur && cur.del && (bv === undefined || bv === null || bv === '')) return;
-      if (put(L, id, f, entry(bv === null && a[f] !== undefined && a[f] !== null ? undefined : bv, at, by, 'person'))) { n++; hit[id] = 1; }
+      var en = entry(bv === null && a[f] !== undefined && a[f] !== null ? undefined : bv, at, by, 'person'); if (paySeen(L, f)) en.h = IV().payKnown(b);   /* patch PAYKEEP: which payment this screen knew */
+      if (put(L, id, f, en)) { n++; hit[id] = 1; }
     });
   });
   if (n) { STATS.recorded += n; dirty(); try { console.log('%c[GC] decision kept: ' + L + ' ' + Object.keys(hit).join(', ') + ' (' + n + ' field' + (n === 1 ? '' : 's') + ', ' + by + ')', 'background:#14532d;color:#fff;padding:2px 6px'); } catch (e) {} }

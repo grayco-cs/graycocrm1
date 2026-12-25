@@ -226,10 +226,17 @@ function putIn(d, v, auto){
 
 /* ── one paper → the reader (the same as 📄 Post job files), quietly, once ── */
 var INFLIGHT = {}, QUEUE = Promise.resolve(), WAIT = {};
+var NOF = {}, NOFT = 0;   /* patch SENDLESS: no file behind it → marked together, 15–45 s later; a paper another page marked meanwhile is left alone */
+function noFile(id){
+  NOF[String(id)] = 1;
+  if (!NOFT) NOFT = setTimeout(function(){ NOFT = 0; var ids = Object.keys(NOF).filter(function(i){ var d = docById(i); return !d || !d.docRead; }); NOF = {}; if (!ids.length || !PD()._setDocs) return;
+    PD()._setDocs(ids, function(q){ if (q.docRead) return false; q.docRead = { at: nowIso(), by: me(), via: 'intake', kind: 'no-file' }; return true; }); }, 15000 + Math.round(Math.random() * 30000));
+  return Promise.resolve(null);
+}
 function readNow(d, o){
   o = o || {};
   return ensureRef(d).then(function(ref){
-    if (!ref) return setDoc(d.id, function(q){ if (!q.docRead) q.docRead = { at: nowIso(), by: me(), via: 'intake', kind: 'no-file' }; }).then(function(){ return null; });
+    if (!ref) return noFile(d.id);   /* patch SENDLESS */
     var pid = s(d.pid);
     return setDoc(d.id, function(q){ q.docRead = Object.assign({}, q.docRead || {}, { at: nowIso(), by: me(), via: 'intake', state: 'reading' }); }).then(function(){
       var it = { ref: ref, name: docName(d), mime: s(d.type), size: +d.size || 0, docId: s(d.id), host: cardsOf(pid), quiet: true, preRead: o.preRead || null,
@@ -250,7 +257,7 @@ function settle(it){
 }
 function intake(d, o){
   o = o || {};
-  if (!d || !d.id || INFLIGHT[d.id] || (d.docRead && !o.again) || d.deleted === true || d.archived === true || !canRead()) return Promise.resolve(null);
+  if (!d || !d.id || INFLIGHT[d.id] || (NOF[d.id] && !o.again) || (d.docRead && !o.again) || d.deleted === true || d.archived === true || !canRead()) return Promise.resolve(null);
   if (!s(d.pid) || !proj(d.pid)) { if (hasRef(d) || dataUrl(d)) tell(d, 'nojob'); return Promise.resolve(null); }
   if (navigator.onLine === false) { WAIT[d.id] = 1; return Promise.resolve(null); }
   INFLIGHT[d.id] = 1;

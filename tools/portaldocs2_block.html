@@ -63,6 +63,11 @@ function writeDocs(next, rec){
   try { if (W._crm) W._crm.projectDocs = next; } catch (e) {}
   try { if (W._supaUpsert) W._supaUpsert('projectDocs', next); } catch (e) {}
 }
+/* patch SENDLESS: several documents in one save; change() says true where it changed something; nothing changed = nothing written */
+function setDocs(ids, change){ var want = {}; ids.forEach(function(i){ want[String(i)] = 1; }); return allDocs().then(function(all){ var hits = {}, n = 0, next = all.map(function(d){ if (!d || !want[String(d.id)]) return d; var c = Object.assign({}, d); if (change(c) !== true) return d; c.updatedAt = nowIso(); c.savedAt = c.updatedAt; hits[String(d.id)] = c; n++; return c; });
+  if (!n) return 0; try { if (W.idbSet) W.idbSet('projectDocs', next); } catch (e) {}
+  try { if (W._setProjectDocs) W._setProjectDocs(function(prev){ return Array.isArray(prev) ? prev.map(function(d){ return (d && hits[String(d.id)]) || d; }) : next; }); } catch (e) {}
+  try { if (W._crm) W._crm.projectDocs = next; } catch (e) {} try { if (W._supaUpsert) W._supaUpsert('projectDocs', next); } catch (e) {} return n; }); }
 function addDoc(rec){ return allDocs().then(function(all){ if (all.some(function(d){ return d && d.id === rec.id; })) return false; writeDocs(all.concat([rec]), rec); return true; }); }
 function setDoc(id, change){ return allDocs().then(function(all){ var hit = null; var next = all.map(function(d){ if (d && String(d.id) === String(id)) { hit = Object.assign({}, d); change(hit); hit.updatedAt = nowIso(); hit.savedAt = hit.updatedAt; return hit; } return d; }); if (hit) writeDocs(next, hit); return hit; }); }
 var CAT = { lien: 'Lien Waivers', sub_agreement: 'Sub Docs', change_order: 'Change Orders', work_order: 'Sub Docs', scope: 'Sub Docs', coi: 'Insurance Certs', w9: 'Sub Docs', plans: 'Plans/Drawings', addendum: 'Plans/Drawings', invoice: 'Invoices', pay_app: 'Invoices', permit: 'Permits', warranty: 'Warranty Docs', contract: 'Contracts', proposal: 'Contracts', other: 'Other' };
@@ -459,6 +464,6 @@ W.addEventListener('drop', function(e){
   if (!D.getElementById('gcpd-sheet')) open({ pid: pid });
   files(fl);
 });
-W._gcPostDoc = { open: open, make: make, files: files, pull: pull, attach: attach, canPost: canPost, _one: one, _setDoc: setDoc, _ctx: function(o){ if (o) { if (o.pid != null) CTX.pid = s(o.pid); if (o.picked != null) CTX.picked = !!o.picked; } return CTX; } };   /* patch DOCUNIFY: _ctx (the job chooser) */   /* patch DOCFILL: _setDoc */
+W._gcPostDoc = { open: open, make: make, files: files, pull: pull, attach: attach, canPost: canPost, _one: one, _setDoc: setDoc, _setDocs: setDocs, _ctx: function(o){ if (o) { if (o.pid != null) CTX.pid = s(o.pid); if (o.picked != null) CTX.picked = !!o.picked; } return CTX; } };   /* patch DOCUNIFY: _ctx (the job chooser) */   /* patch DOCFILL: _setDoc */
 })(window);
 </script>

@@ -25,7 +25,7 @@ try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e) {}
 const H = await import(pathToFileURL(process.env.GC_HARNESS || path.join(REPO, 'tools/tests/lib/wN/harness_N.mjs')).href);
 const { sleep, cset, cget, waitFor } = H;
 /* the harness keeps every write's whole value (and the one before): with whole lists from 12 browsers that is gigabytes — only sizes are kept */
-setInterval(() => { for (const w of H.writes) { if (w.value !== undefined) { delete w.value; delete w.prev; } } }, 2000).unref();
+setInterval(() => { for (const w of H.writes) { if (w.value !== undefined) { if (process.env.MPM_WHY && w.table === 'gc_kv') try { w.why = whyOf(w); } catch (e) { w.why = String(e); } delete w.value; delete w.prev; } } }, 2000).unref();
 const SKIP = new Set(String(process.env.MPM_SKIP || '').split(',').filter(Boolean));
 
 /* ── the report ── */
@@ -136,11 +136,20 @@ const PHONEUA = `(() => { try { Object.defineProperty(Navigator.prototype, 'user
 const NOISE = /ResizeObserver|Failed to fetch|NetworkError|Load failed|AbortError|net::ERR|held: this copy/i;
 const OPEN = [];
 const readyFn = n => !!(window._setView && window._crm && (window._crm.users || []).length >= n && (window._crm.leads || []).length >= 1 && ((document.querySelector('nav, aside') || {}).innerText || document.body.innerText || '').length > 200);
+const COND = { seen: 0, yes: 0, no: 0, norow: 0 };
+const rowAt = k => { const c = H.cloud, pick = o => o && (typeof o.get === 'function' ? o.get(k) : o[k]); const T = [c, H.tables, typeof c === 'function' ? c() : null].filter(Boolean).flatMap(o => [o, typeof o.get === 'function' ? o.get('gc_kv') : o.gc_kv]); for (const o of T) { const r = pick(o); if (r && r.updated_at) return r.updated_at; if (Array.isArray(o)) { const x = o.find(q => q && q.key === k); if (x) return x.updated_at; } } return null; };
 async function boot(p, o){
   o = o || {};
   const t0 = Date.now();
   const A = await H.computer(p.key, Object.assign({ build: REPO, init: [NOLINK, NOWRONG, SEEN].concat(o.phone ? [PHONEUA] : []) }, o.phone ? { mobile: true, viewport: { width: 390, height: 844 } } : { viewport: { width: 1440, height: 900 } }));
   OPEN.push(A); A.who = p;
+  /* the database's own rule for a save that says "only while the row still has this time" (PATCH … updated_at=eq.…): no row matches → [] and nothing written */
+  await A.ctx.route(u => /\/rest\/v1\/gc_kv\?.*updated_at=eq\./.test(u.href), async (r, q) => {
+    if (q.method() !== 'PATCH') return r.fallback();
+    const u = new URL(q.url()), k = (u.searchParams.get('key') || '').slice(3), at = (u.searchParams.get('updated_at') || '').slice(3), row = rowAt(k); COND.seen++;
+    if (!row) { COND.norow++; return r.fallback(); }
+    if (Date.parse(row) !== Date.parse(at)) { COND.no++; return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '[]' }); }
+    COND.yes++; return r.fallback(); });
   /* a busy machine (12 CRMs + other runs): no call into a page may hang the run — 90 s, then it counts as failed */
   const ev0 = A.ev.bind(A); A.ev = (fn, arg) => Promise.race([ev0(fn, arg), new Promise((_, no) => setTimeout(() => no(new Error('page call timed out (90 s)')), 90000))]);
   const okIn = await H.signIn(A, p.email, 120000).catch(() => false);
@@ -171,7 +180,19 @@ const view = (A, v) => A.ev(v => window._setView(v), v);
 async function timeView(A, v, test, arg){ const t0 = Date.now(); await view(A, v); const r = await waitFor(A, test, arg, 60000); return { ms: Date.now() - t0, ok: !!r }; }
 const writesSince = (t, k) => H.writes.filter(w => w.at >= t && w.table === 'gc_kv' && (!k || w.key === k || w.key.startsWith(k + '__')));
 const sumKB = ws => (ws.reduce((a, w) => a + (w.len || 0), 0) / 1024).toFixed(0) + ' KB';
-async function idleWrites(ms){ const t = Date.now(); await sleep(ms); const ws = writesSince(t); const by = {}; ws.forEach(w => { const k = w.key.replace(/__(chunk\d+|manifest)$/, ''); by[k] = by[k] || { n: 0, kb: 0, same: 0 }; by[k].n++; by[k].kb += (w.len || 0) / 1024; if (w.same) by[k].same++; }); return { n: ws.length, kb: sumKB(ws), by: Object.keys(by).sort((a, b) => by[b].kb - by[a].kb).slice(0, 8).map(k => k + ' ×' + by[k].n + ' (' + by[k].kb.toFixed(0) + ' KB' + (by[k].same ? ', ' + by[k].same + ' unchanged' : '') + ')') }; }
+/* what an idle upload changed (made-up data): rows changed + per field how often, with two samples; computed before the values are let go */
+const listOf = v => { try { if (typeof v === 'string') v = JSON.parse(v); } catch (e) { return null; } if (v && !Array.isArray(v) && Array.isArray(v.items)) v = v.items; return Array.isArray(v) ? v : null; };
+function whyOf(w){ if (w.same) return { same: 1 }; const a = listOf(w.prev), b = listOf(w.value); if (!a || !b) return { kind: typeof w.value };
+  const o = { rows: 0, plus: 0, minus: 0, f: {}, eg: {} }, m = new Map(a.filter(Boolean).map(r => [String(r.id), r]));
+  b.forEach(r => { if (!r) return; const p = m.get(String(r.id)); m.delete(String(r.id)); if (!p) { o.plus++; return; } if (J(p) === J(r)) return; o.rows++; new Set([...Object.keys(p), ...Object.keys(r)]).forEach(x => { if (J(p[x]) !== J(r[x])) { const n = x + (p[x] === undefined ? '+' : r[x] === undefined ? '-' : ''); o.f[n] = (o.f[n] || 0) + 1; if (!o.eg[n]) o.eg[n] = [r.id, String(J(p[x])).slice(0, 260), String(J(r[x])).slice(0, 260)]; } }); }); o.minus = m.size; return o; }
+function whyDump(ws, tag){ ws.forEach(w => { if (!w.why && w.value !== undefined) w.why = whyOf(w); }); if (process.env.MPM_WHY_FILE) fs.appendFileSync(process.env.MPM_WHY_FILE, ws.filter(w => (w.len || 0) > 8000).map(w => J({ tag, at: w.at, key: w.key, len: w.len, why: w.why })).join('\n') + '\n'); }
+/* why an upload leaves out a field the cloud has: counted inside each page, around the job combine */
+const SPY = () => { const G = window._gcJob3; if (!G || G.__spy) return; G.__spy = { calls: 0, noseen: 0, nobase: 0, basehad: 0, stale: 0, eg: [] }; const S = G.__spy, w = G.wire;
+  G.wire = function(rows, cloud, K){ const pre = JSON.parse(JSON.stringify(rows)), M = w.apply(this, arguments); try { S.calls++; const C = {}; (cloud || []).forEach(r => { C[r.id] = r; }); const R = Array.isArray(rows) ? rows : [rows];
+    R.forEach(row => { let v = row.value; if (typeof v === 'string') v = JSON.parse(v); (Array.isArray(v) ? v : []).forEach(r => { const c = C[r.id]; if (!c) return; const lost = Object.keys(c).filter(k => r[k] === undefined && c[k] !== undefined && !/^(updatedAt|savedAt)$/.test(k)); if (!lost.length) return;
+      const b = G.base ? G.base(r.id) : null; if (!b) S.nobase++; else S.basehad++; if (b && Date.parse(r.updatedAt) < Date.parse(b.updatedAt)) S.stale++; if (S.eg.length < 6) S.eg.push([r.id, lost.join(), 'mine ' + r.updatedAt, 'cloud ' + c.updatedAt, 'base ' + (b && b.updatedAt), 'baseHas ' + (b && lost.filter(k => b[k] !== undefined).length)]); }); }); } catch (e) { S.err = String(e); } return M; }; };
+async function spyDump(tag){ num(tag + 'c', 'saves on condition: ' + J(COND)); for (const k of Object.keys(CTX)) { const r = await CTX[k].ev(() => ({ ifsame: window.__gcIfSame && { sent: window.__gcIfSame.sent, raced: window.__gcIfSame.raced, plain: window.__gcIfSame.plain }, spy: window._gcJob3 && window._gcJob3.__spy, j3: (x => x && { merged: x.merged, theirs: x.theirs, base: x.base, seen: x.seen })(window._gcJob3 && window._gcJob3.state()) })).catch(e => String(e)); fs.appendFileSync(process.env.MPM_WHY_FILE + '.spy', tag + ' ' + k + ' ' + J(r) + '\n'); } }
+async function idleWrites(ms){ const t = Date.now(); await sleep(ms); const ws = writesSince(t); if (process.env.MPM_WHY) whyDump(ws, ms); const by = {}; ws.forEach(w => { const k = w.key.replace(/__(chunk\d+|manifest)$/, ''); by[k] = by[k] || { n: 0, kb: 0, same: 0 }; by[k].n++; by[k].kb += (w.len || 0) / 1024; if (w.same) by[k].same++; }); return { n: ws.length, kb: sumKB(ws), by: Object.keys(by).sort((a, b) => by[b].kb - by[a].kb).slice(0, 8).map(k => k + ' ×' + by[k].n + ' (' + by[k].kb.toFixed(0) + ' KB' + (by[k].same ? ', ' + by[k].same + ' unchanged' : '') + ')') }; }
 
 async function scalePhase(x){
   world(x); const P = 'A' + x + '.';
@@ -242,12 +263,16 @@ try {
     const up = SIGNED.filter(p => CTX[p.key]);
     num('B1', SIGNED.length + ' browsers signed in (3 at a time) in ' + ((Date.now() - t0) / 1000).toFixed(0) + ' s: ' + times.join(', '));
     ok('B1ok', up.length === SIGNED.length, 'all ' + SIGNED.length + ' people are signed in at the same time', J(times));
+    if (process.env.MPM_WHY) for (const k of Object.keys(CTX)) await CTX[k].ev(SPY).catch(() => {});
     const idle = await idleWrites(60000);
+    if (process.env.MPM_WHY) await spyDump('B2');
     num('B2', '12 idle CRMs for 60 s: ' + idle.n + ' uploads, ' + idle.kb, idle.by.join(' · '));
     ok('B2ok', idle.n <= 12 * 6, 'idle CRMs do not keep re-sending whole lists (≤ 6 uploads per person per minute)', J(idle));
     /* the same people a minute later, once the sign-in work has settled: an idle CRM should send (almost) nothing */
     const idle2 = await idleWrites(60000);
     num('B3', 'the same idle CRMs, the next 60 s (settled): ' + idle2.n + ' uploads, ' + idle2.kb, idle2.by.join(' · '));
+    if (process.env.MPM_WHY) await spyDump('B3');
+    if (process.env.MPM_WHY) for (const q of (process.env.MPM_WHY === '2' ? [] : ['B4', 'B5'])) { const i3 = await idleWrites(60000); await spyDump(q); num(q, 'one minute more: ' + i3.n + ' uploads, ' + i3.kb, i3.by.join(' · ')); }
   }
 
   } catch (e) { rec('FAIL', 'X', 'a phase stopped: ' + String(e && e.stack || e).split('\n').slice(0, 2).join(' | '), ''); }

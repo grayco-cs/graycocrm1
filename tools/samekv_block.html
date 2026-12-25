@@ -28,7 +28,8 @@ try {
   var fp = function(str){ var h1 = 2166136261, h2 = 5381, n = str.length; for (var i = 0; i < n; i++) { var c = str.charCodeAt(i); h1 ^= c; h1 = Math.imul(h1, 16777619); h2 = (Math.imul(h2, 33) + c) | 0; } return n + ':' + (h1 >>> 0).toString(36) + ':' + (h2 >>> 0).toString(36); };
   var STAMPF = { updatedAt: 1, updated_at: 1, savedAt: 1, modifiedAt: 1, _autoAssignChecked: 1 };
   var bareRep = function(k, v){ return STAMPF[k] ? undefined : v; };
-  var fpBare = function(v){ if (!Array.isArray(v) || !v.length || typeof v[0] !== 'object') return ''; try { return fp(JSON.stringify(v, bareRep)); } catch (e) { return ''; } };
+  var fpBare = function(v){ if (!Array.isArray(v) || !v.length || typeof v[0] !== 'object') return ''; try { return fp(JSON.stringify(v.length > 2000 ? inOrder(v) : v, bareRep)); } catch (e) { return ''; } };
+  var inOrder = function(v){ for (var i = 0; i < v.length; i++) if (!v[i] || v[i].id == null || Array.isArray(v[i])) return v; return v.map(function(r){ var o = {}; Object.keys(r).sort().forEach(function(k){ o[k] = r[k]; }); return o; }).sort(function(a, b){ var x = String(a.id), y = String(b.id); return x < y ? -1 : x > y ? 1 : 0; }); };   /* patch SENDLESS: big lists, any order */
   /* this page's own pulls (select … value, updated_at): kept as text, read only when a row is needed */
   var ONE = {}, BULK = [];
   var seePull = function(r, url){
