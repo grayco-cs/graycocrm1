@@ -1,0 +1,29 @@
+// test_SENTTRUTH.mjs <build-dir> [pictures] — "sent" is said only when it went (12/25). Made-up people, real server code.
+//   job → Invoices & Payments: "Save Invoice" saves a draft; "Deductible" without an amount on the job is typed in the form, no browser box
+//   phone → Invoices: Download PDF and Text it mark nothing; Send opens the CRM's Send window, one message goes
+//   a draft that waited two days, with the old "1-day auto-post" switch left on: it stays a draft
+import { H, P, SENT, part, ok, note, open, rows, until, sleep, sentTo, iso, day } from './wholepath_world.mjs';
+await part('SENTTRUTH', '', async () => {
+  const J = n => 'PRJ_S_' + n, ML = n => 'nora' + n + '@example.test', at = id => rows('invs').find(x => x.id === id);
+  H.cset('projects', [1, 2].map(n => ({ id: J(n), name: 'Nora ' + (n > 1 ? 'Two' : 'One'), client: 'Nora ' + (n > 1 ? 'Two' : 'One'), clientEmail: ML(n), clientPhone: '901555020' + n, address: n + '2 Sample Ave, Memphis, TN 38104', autoPO: 'B550' + n, status: 'active', type: n > 1 ? 'Residential Reno' : 'Insurance', contract: 6000, pm: P.pm[1], startDate: day(0), created: day(-1), createdAt: iso(-1), updatedAt: iso(-1) })));
+  H.cset('invs', [2, 3].map(n => ({ id: 'INV-S-' + n, pid: J(2), type: 'client', drawType: 'Draw ' + n, desc: 'Part ' + n, amt: 1000 + n, date: day(-1), terms: 'Net 30', status: 'draft', po: 'B5502', client: 'Nora Two', createdAt: iso(-2), updatedAt: iso(-2) }))); H.cset('gc_automations', { invoice_autopost: true });
+  const c = await open('office');
+  await c.ev(() => { window.__pr = []; window.prompt = m => { window.__pr.push(String(m)); return '750'; }; localStorage.setItem('gc_invoice_approvals', JSON.stringify([{ invId: 'INV-S-3', pid: 'PRJ_S_2', amt: 1003, status: 'pending', createdAt: Date.now() - 2 * 864e5 }])); });
+  await c.view('projects'); await sleep(2500); await c.job(J(1)); await sleep(4000); await c.press('Invoices & Payments$'); await sleep(3000);
+  ok('the status box starts on Draft', await c.ev(() => (document.getElementById('gc-pi-status') || {}).value) === 'draft', await c.ev(() => (document.getElementById('gc-pi-status') || {}).value));
+  const ded = await c.act(() => { const t = document.getElementById('gc-pi-type'), o = t && [...t.options].find(x => x.text === 'Deductible'); if (!o) return 'no Deductible in the list'; __setv(t, 'Deductible'); const a = document.getElementById('gc-pi-amt'); return { amt: a.value, here: document.activeElement === a, note: (document.getElementById('gc-pi-note') || { innerText: '' }).innerText, asked: window.__pr }; });
+  await sleep(500); await c.act(() => { const f = document.getElementById('gc-pi-amt'); if (f) f.scrollIntoView({ block: 'center' }); }); await c.shot('truth_deductible'); ok('"Deductible" without an amount on the job: the amount box is empty and ready, no browser box', !!ded && ded.amt === '' && ded.here && /deductible/i.test(ded.note) && !ded.asked.length, ded);
+  await c.act(() => __setv(document.getElementById('gc-pi-amt'), '750')); await c.press('Save Invoice$'); const iv = await until(() => rows('invs').find(x => x.pid === J(1)), 30000);
+  ok('"Save Invoice" saves a draft of $750.00, nothing goes out', !!iv && +iv.amt === 750 && iv.status === 'draft' && !iv.sentDate && !sentTo(ML(1)).length, iv);
+  await sleep(22000); ok('a draft that waited two days stays a draft, also with the old auto-post switch on', at('INV-S-3').status === 'draft' && !at('INV-S-3').sentDate && !at('INV-S-3')._approvedBy && !await c.ev(() => window._gcAutoOn('invoice_autopost')), [at('INV-S-3').status, at('INV-S-3')._approvedBy, await c.ev(() => window._gcAutoOn('invoice_autopost'))]);
+  await c.done();
+  const m = await open('pm', { phone: true }); await m.ev(() => { window.__op = []; window.open = u => { window.__op.push(String(u || '')); return null; }; });
+  const bar = await m.act(() => { const b = [...document.querySelectorAll('._fmTab')].find(x => /Invoices/.test(x.textContent)); if (b) { b.click(); return 'the Invoices tab'; } window._gcFieldInvoice(); return 'opened by its name'; }); note(bar); await sleep(1500); await m.shot('truth_phone');
+  const btn = (rx) => m.act(r => { const b = [...document.querySelectorAll('[data-inv="INV-S-2"] button')].find(x => new RegExp(r, 'i').test(x.textContent)); if (!b) return null; const q = b.getBoundingClientRect(); b.click(); return { t: b.textContent.trim(), h: Math.round(q.height), in: q.left >= 0 && q.right <= innerWidth }; }, rx);
+  let b = await btn('PDF'); await sleep(5000); const lab = await m.ev(() => [...document.querySelectorAll('[data-inv="INV-S-2"] button')].map(x => x.textContent.trim()));
+  ok('phone: "Download PDF" only downloads: nothing says sent', !!b && b.h >= 44 && b.in && !lab.some(x => /sent/i.test(x)) && at('INV-S-2').status === 'draft' && await m.ev(() => window._crm.invoices.find(x => x.id === 'INV-S-2').status) === 'draft', [b, lab, at('INV-S-2').status]);
+  b = await btn('^\\W*Text'); await sleep(5000); ok('phone: "Text it" marks nothing either', !!b && await m.ev(() => window._crm.invoices.find(x => x.id === 'INV-S-2').status) === 'draft' && at('INV-S-2').status === 'draft', [b, at('INV-S-2').status]);
+  b = await btn('Send'); await sleep(2500); await m.shot('truth_phone_window'); ok('phone: "Send" opens the Send window', !!b && await m.ev(() => !!document.getElementById('gc-is')), b);
+  await m.act(() => { const x = document.querySelector('#gc-is [data-is="send"]'); if (x) x.click(); }); await until(() => sentTo(ML(2)).length, 25000); await sleep(3000); ok('… and the customer gets it once', sentTo(ML(2)).length === 1, sentTo(ML(2)).map(x => x.subject));
+  const row = await m.ev(() => { const r = document.querySelector('[data-inv="INV-S-2"]'); return r ? r.innerText.replace(/\s+/g, ' ') : ''; }); await m.shot('truth_phone_after'); ok('… and only now the sheet says sent', /\bsent\b/i.test(row), row); await m.done();
+});
