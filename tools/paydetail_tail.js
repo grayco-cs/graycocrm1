@@ -334,6 +334,7 @@ function paint(){
   for (var i = 0; i < rows.length; i++) {
     var tr = rows[i], k = fiberKey(tr); if (!k) continue;
     var have = tr.querySelector('.gc-pd-btn');
+    if (have && have.parentNode !== tr.lastElementChild) { have.parentNode.classList.remove('gc-inv-acts'); have.remove(); have = null; }   /* patch PDCELL: never left behind in another column */
     if (have && have.getAttribute('data-pd-open') === k) { if (!have.parentNode.classList.contains('gc-inv-acts')) have.parentNode.classList.add('gc-inv-acts'); continue; }
     if (!byId) { byId = {}; invoices().forEach(function(r){ byId[String(r.id)] = r; }); }
     if (!byId[k]) { if (have) have.remove(); continue; }
