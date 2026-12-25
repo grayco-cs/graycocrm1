@@ -39,10 +39,13 @@ const H = 3600e3;
 const RULES = {
   mit: { rule: 'mit', label: 'Mitigation Manager', after: 0, max: 24 * H, field: 'pm', by: 'Mitigation rule — the Mitigation Manager role', head: '🚨 Mitigation lead — it\'s yours', emergency: true },
   ins: { rule: 'ins', label: 'Lead Insurance PM', after: 2 * H, max: 7 * 24 * H, field: 'pm', by: '2-hour insurance rule — the Lead Insurance PM role', head: 'Insurance lead not assigned in 2 h — it\'s yours' },
+  /* D. 'clm' (owner 12/24: a new claim from claims@ goes straight to the Insurance Project Manager, the admins are told) — the one exception to "a PM gets a
+     lead only from an admin or the office". Never from the sweep below: only _lib/claim-lead.js gives it, for a claim that came to claims@. */
+  clm: { rule: 'clm', label: 'Insurance Project Manager', after: Infinity, max: 0, field: 'pm', by: 'claims@ rule — the Insurance Project Manager position' },
   est: { rule: 'est', label: 'Lead Estimator', after: 48 * H, max: 7 * 24 * H, field: 'estimator', by: '48-hour rule (nobody assigned it)', head: 'Nobody assigned this lead in 48 h — it\'s yours' }
 };
 /* an assignedBy written by one of these rules (pmlsa.verdict: owner-chosen, so it counts) */
-const RULE_BY = /^(Mitigation rule — the Mitigation Manager role|2-hour insurance rule — the Lead Insurance PM role|48-hour rule \(nobody assigned it\))$/;
+const RULE_BY = /^(Mitigation rule — the Mitigation Manager role|2-hour insurance rule — the Lead Insurance PM role|48-hour rule \(nobody assigned it\)|claims@ rule — the Insurance Project Manager position)$/;
 const BAD_STATUS = /^(dismissed|merged|deleted|archived|closed|lost|won|converted|not ?a ?lead|not ?good|bad|spam|junk)$/i;
 function LW(){ return require('./lead-watch.js'); }
 function PL(){ return require('./pmlsa.js'); }

@@ -130,11 +130,13 @@ function assigneeFor(settings, team, users, staff){
 
 /* patch CLAIMSTRAIGHT (owner 12/24): a new claim from claims@ goes straight to the insurance PM — by position, never by name, never a normal PM.
    One active person holds insurance_pm → theirs. None, but one Senior Insurance PM → his. Several → the one Senior Insurance PM has it and picks. Else null: the Admins assign, as before. */
-async function straightTo(){
+async function straightTo(set){
   try {
+    set = set || {}; if (s(set.mode) === 'admins') return null;   /* Leads settings: the admins decide */
     const PS = require('./positions-store.js'), P = await require('./mailguard.js').D.people(), st = await PS.load(), off = {}; arr(P.staff).concat(arr(P.users)).forEach(r => { if (r && (!isActive(r) || r.offboarded || r.deactivated || r.archived || r.disabled)) off[low(r.email)] = 1; });
     const by = id => PS.holders([id], st, P).filter(x => EMAIL.test(low(x.email)) && s(x.name) && !off[low(x.email)]), one = by('insurance_pm'), sr = by('senior_insurance_pm');
     if (!one.length && sr.length === 1) one.push(sr[0]);   /* the only insurance person has the Senior position (or sits in its seat): he is the insurance PM */
+    if (one.length > 1 && s(set.email)) { const pk = one.concat(sr).find(x => low(x.email) === low(set.email)); if (pk) return { name: pk.name, email: low(pk.email), source: 'position', label: 'insurance PM', note: 'Given to the insurance PM picked in the Leads settings' }; }
     if (one.length === 1) return { name: one[0].name, email: low(one[0].email), source: 'position', label: 'insurance PM', note: 'Given to the insurance PM' };
     if (one.length > 1 && sr.length === 1) return { name: sr[0].name, email: low(sr[0].email), source: 'position', label: 'Senior Insurance PM', picks: true, note: 'Given to the Senior Insurance PM. The Senior Insurance PM picks who takes it' };
   } catch (e) {}
@@ -183,7 +185,7 @@ async function newClaimLead(env, inp){
     return { made: false, duplicate: true, id: dup.id, why: 'already a lead (same ' + dup.by + ')' };
   }
   const settings = await L.kvGet(L.KV_SET), team = await env.kv('gc_team_settings'), users = await env.kv('users'), staff = env.staff ? await env.staff() : [];
-  const mine = await straightTo(), who = mine || assigneeFor(settings, team, users, staff);
+  const mine = await straightTo((settings || {}).claimsTo), who = mine || assigneeFor(settings, team, users, staff);
   const files = arr(inp.files).filter(f => f && f.ref).map(f => ({ ref: f.ref, name: f.name, type: f.type, size: f.size, hash: s(f.ref).replace(/^.*\//, '').replace(/\.[^.]+$/, ''), kind: f.kind || 'claim-doc', at }));
   const sid = 'claims@|' + (alnum(c.claimNumber).length >= 5 ? 'cn:' + alnum(c.claimNumber) : phone10(c.phone).length === 10 ? 'ph:' + phone10(c.phone) : street(loc.address).length >= 8 ? 'ad:' + street(loc.address) : 'mail:' + s(mail.id || mail.subject + mail.date));
   const notes = ['Insurance claim — new ' + (nw.kind || 'assignment').replace(/_/g, ' ') + ' from claims@grayco-cs.com, ' + at.slice(0, 16).replace('T', ' ') + ' UTC (' + nw.why + ').'];
@@ -203,6 +205,7 @@ async function newClaimLead(env, inp){
   const where = s(loc.address).split(',')[0] || loc.city;
   const patch = { origin: 'claims', sourceKind: 'claims-email', websiteLead: false, websiteForm: '', type: 'insurance', isInsurance: true,
     claimNumber: c.claimNumber, carrier: c.carrier, tpa: c.tpa, lossType: c.lossType, dateOfLoss: c.dateOfLoss,
+    adjusterName: s(facts.adjuster_name), adjusterPhone: s(facts.adjuster_phone), adjusterEmail: s(facts.adjuster_email),   /* patch CLAIMJOB */
     files, emails: [emailRow], emailIds: s(mail.id) ? [mail.id] : [], claimInboxId: inp.inboxId };
   /* pmAssign.role 'position': it is that person's lead, and pmlsa.js autoMarks keeps every text and e-mail about it off (the app notice is claimmail.js notice()) */
   if (mine) Object.assign(patch, { pm: mine.name, pmEmail: mine.email, assignedBy: mine.note.split('.')[0], assignedAt: at, leadRole: 'insurance', pmAssign: { email: mine.email, name: mine.name, by: mine.note.split('.')[0], byEmail: '', role: 'position', at } });
@@ -213,6 +216,6 @@ async function newClaimLead(env, inp){
   let alerts = null;
   /* an emergency starts the same texts, pages and calls as before, whoever has the lead (patch CLAIMSTRAIGHT); only the ordinary "new lead" is the app notice alone */
   if (r.action === 'added' && s(process.env.CLAIM_LEAD_ALERTS) !== '0' && !(inp && inp.quiet)) { try { alerts = await (mine ? WI.alertLead(Object.assign({}, r.rec, { pm: '', pmEmail: '', assignedBy: '', assignedAt: '', pmAssign: undefined }), { onlyUrgent: true }) : WI.alertLead(r.rec)); } catch (e) { alerts = { error: s(e && e.message) }; } }
-  return { made: r.action === 'added', id: r.id, action: r.action, assignedTo: who.email ? { name: who.name, email: who.email, source: who.source } : null, warning: who.email ? '' : NO_CLAIM_SET, alerts, given: mine && r.action === 'added' ? { email: mine.email, label: mine.label, picks: !!mine.picks } : null };
+  return { made: r.action === 'added', id: r.id, action: r.action, assignedTo: who.email ? { name: who.name, email: who.email, source: who.source, now: !!mine } : null, warning: who.email ? '' : NO_CLAIM_SET, alerts, given: mine && r.action === 'added' ? { email: mine.email, label: mine.label, picks: !!mine.picks } : null };
 }
 module.exports = { looksNew, insuredFacts, splitAddress, existingJob, assigneeFor, straightTo, findDup, newClaimLead, people, titleCandidates, NO_CLAIM_SET, KINDS };

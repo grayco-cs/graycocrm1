@@ -11,6 +11,7 @@
 //     "Send to carrier" → a PM card; a supplement → PM only; a claim paper → portal e-sign request (refId <paper>_<claim>) + "Print
 //     instead"; the carrier tag says the homeowner sees it; the margin line says 40 % / alert 30 %; no dialogs, no page errors.
 // Usage: NODE_PATH=/opt/node22/lib/node_modules node tools/tests/test_INSREVIEW.mjs <dir with index.html>   (INSREVIEW_SHOTS=<dir>)
+import { crmReady } from './lib/crmready.mjs';   // the CRM loads a second time after a first sign-in on a slow computer
 import fs from 'fs'; import path from 'path'; import os from 'os'; import { createRequire } from 'module'; import { pathToFileURL, fileURLToPath } from 'url'; import { execFileSync } from 'child_process';
 const require = createRequire(import.meta.url);
 const HERE = path.dirname(fileURLToPath(import.meta.url)), ROOT = path.resolve(HERE, '..', '..');
@@ -39,7 +40,7 @@ const DAY = 864e5, T0 = Date.parse('2027-02-10T15:00:00Z');   /* 9 AM Central */
 let NOW = T0;
 const pkt = new Date(T0 - 8 * DAY).toISOString();
 const claimRec = () => ({ id: 'CLX', projectId: 'P1', claimNumber: 'D-9', insured: 'Demo Lane', address: '10 Demo Ln', phase: 'Supplement', phaseHistory: [{ id: 'h1', phase: 'Supplement', at: new Date(T0 - 20 * DAY).toISOString() }],
-  adjuster: { email: 'adj@carrier.test' }, closeout: { supp: { state: 'requested', requested: 1200, sentAt: pkt } } });
+  adjuster: { email: 'adj@carrier.test' }, closeout: { supp: { state: 'none' }, dep: { requestedAt: pkt, sentAt: pkt } } });   /* patch INSEND: the series is for the depreciation; a supplement has its own card (test_INSEND_fn) */
 let CLAIMS = [claimRec()], INBOX = [];
 C.crmData = async () => ({ gc_claims: CLAIMS, projects: [{ id: 'P1', name: 'Demo Lane', pm: 'Demo PM' }], users: [{ name: 'Demo PM', email: 'pm@grayco-cs.com' }] });
 C.kvRead = async keys => ({ gc_integration_outbox: [], gc_claim_inbox: INBOX });
@@ -59,14 +60,14 @@ ok('a second run while it waits: no second card, no e-mail', QUEUED.length === 1
 /* the PM approves; the approvals list sends it */
 AQ[0] = Object.assign({}, AQ[0], { status: 'sent', sentAt: new Date(T0).toISOString(), approvals: [{ step: 'pm', by: 'Demo PM', email: 'pm@grayco-cs.com', role: 'staff' }] });
 await T.runCloseout({ force: true });
-ok('once approved and sent it is logged as follow-up 1 (approved)', (lists.gc_ins_closeout.find(x => x.id === 'CLX') || {}).supp && lists.gc_ins_closeout.find(x => x.id === 'CLX').supp[0].how === 'approved' && MAILS.length === 0);
+ok('once approved and sent it is logged as follow-up 1 (approved)', (lists.gc_ins_closeout.find(x => x.id === 'CLX') || {}).dep && lists.gc_ins_closeout.find(x => x.id === 'CLX').dep[0].how === 'approved' && MAILS.length === 0);
 NOW = T0 + 3 * DAY; await T.runCloseout({ force: true });
 ok('3 days later: nothing (every 7 days)', MAILS.length === 0);
 NOW = T0 + 7 * DAY; r = await T.runCloseout({ force: true });
-ok('7 days later: follow-up 2 goes by itself (the approved series)', MAILS.length === 1 && /follow-up \(2\)/.test(MAILS[0].subject) && MAILS[0].to[0] === 'adj@carrier.test' && r.supp === 1, { r, s: MAILS.map(m => m.subject) });
+ok('7 days later: follow-up 2 goes by itself (the approved series)', MAILS.length === 1 && /follow-up \(2\)/.test(MAILS[0].subject) && MAILS[0].to[0] === 'adj@carrier.test' && r.dep === 1, { r, s: MAILS.map(m => m.subject) });
 INBOX = [{ id: 'IN-1', at: new Date(T0 + 8 * DAY).toISOString(), status: 'applied', match: { claimId: 'CLX' }, from: { email: 'adj@carrier.test' } }];
 NOW = T0 + 14 * DAY; r = await T.runCloseout({ force: true });
-ok('the adjuster replied → the series stops (no follow-up 3)', MAILS.length === 1 && r.stopped === 1 && /replied/.test(lists.gc_ins_closeout.find(x => x.id === 'CLX').stopped.supp.why), r);
+ok('the adjuster replied → the series stops (no follow-up 3)', MAILS.length === 1 && r.stopped === 1 && /replied/.test(lists.gc_ins_closeout.find(x => x.id === 'CLX').stopped.dep.why), r);
 /* a fresh claim: the claim moves → stops; an auto-approved first card never starts a series */
 lists.gc_ins_closeout = []; lists.gc_field_auto = []; AQ = []; QUEUED.length = 0; MAILS.length = 0; INBOX = []; NOW = T0;
 CLAIMS = [claimRec()]; CLAIMS[0].phaseHistory.push({ id: 'h2', phase: 'Work', at: new Date(T0 - 2 * DAY).toISOString() });
@@ -81,7 +82,7 @@ ok('the switch stays OFF by default (adjuster_followups)', require(FN('_lib/auto
 /* ═══ 3. claims@ mail filed on the claim by the server ═══ */
 const CF = require(FN('_lib/claimfile.js'));
 const mail = { id: 'IN-abc', status: 'matched', at: '2027-02-10T15:00:00.000Z', match: { claimId: 'CL1', conf: 0.98 }, from: { name: 'Adj', email: 'adj@carrier.test' }, subject: 'Claim D-200 update', text: 'Approved.',
-  files: [{ name: 'photo1.jpg', kind: 'photo', ref: 'sb:crm-files/a.jpg', type: 'image/jpeg', size: 10 }, { name: 'est.pdf', kind: 'xactimate', ref: 'sb:crm-files/b.pdf', type: 'application/pdf', size: 10 }, { name: 'letter.pdf', kind: 'letter', ref: 'sb:crm-files/c.pdf' }],
+  files: [{ name: 'photo1.jpg', kind: 'photo', ref: 'sb:crm-files/' + 'a'.repeat(64) + '.jpg', type: 'image/jpeg', size: 10 }, { name: 'est.pdf', kind: 'xactimate', ref: 'sb:crm-files/' + 'b'.repeat(64) + '.pdf', type: 'application/pdf', size: 10 }, { name: 'letter.pdf', kind: 'letter', ref: 'sb:crm-files/' + 'c'.repeat(64) + '.pdf' }],
   facts: { approved_amount: 5000, payment_amount: 2500, check_number: '77', summary: 'Approved' } };
 const cl0 = [{ id: 'CL1', projectId: 'P1', updatedAt: '2027-01-01T00:00:00.000Z', notes: [], docs: [] }, { id: 'CL2', deleted: true }];
 const f1 = CF.fileMail(cl0, mail), c1 = f1.list[0];
@@ -97,14 +98,15 @@ ok('… a deleted claim / an unmatched mail is skipped', CF.fileMail(cl0, Object
   process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-only';
   const rows = { gc_claims: { value: cl0, updated_at: '2027-01-01T00:00:00Z' } }; let puts = 0;
   const realFetch = global.fetch;
-  global.fetch = async (u, o) => { const url = new URL(u); const key = decodeURIComponent((url.searchParams.get('key') || '').replace(/^eq\./, ''));
+  const FILE = (await import('fs')).readFileSync(new URL('./fixtures/xactin/files/15_photo_report.pdf', import.meta.url));   /* patch XACTIN: the server opens the mail's files, so the storage answers */
+  global.fetch = async (u, o) => { const url = new URL(u); if (/\/storage\//.test(url.pathname)) return { ok: true, status: 200, headers: { get: () => null }, arrayBuffer: async () => new Uint8Array(FILE).buffer }; const key = decodeURIComponent((url.searchParams.get('key') || '').replace(/^eq\./, ''));
     if (!o || !o.method || o.method === 'GET') { const r0 = rows[key]; return { ok: true, json: async () => r0 ? [{ value: r0.value, updated_at: r0.updated_at }] : [] }; }
     const b = JSON.parse(o.body), k = b.key || key, at = url.searchParams.get('updated_at'); if (at && at !== 'eq.' + (rows[k] || {}).updated_at) return { ok: true, status: 200, json: async () => [] };   /* patch CLAIMSMAIL: the write is a compare-and-set now */
     rows[k] = { value: b.value, updated_at: b.updated_at || new Date().toISOString() + (puts + 1) }; puts++; return { ok: true, status: 200, json: async () => [rows[k]] }; };
   const CI = require(FN('claim-inbox.js'));
-  const a = await CI._test.fileOnClaim(mail), b = await CI._test.fileOnClaim(mail);
+  const a = await CI._test.fileOnClaim(mail), first = puts, b = await CI._test.fileOnClaim(mail);
   global.fetch = realFetch;
-  ok('claim-inbox fileOnClaim writes gc_claims once and checks it (second call: already there)', a.ok && a.claimId === 'CL1' && b.ok && b.already && puts === 1 && rows.gc_claims.value[0].notes[0].id === 'N-IN-abc', { a, b, puts });
+  ok('claim-inbox fileOnClaim: the mail and what the file says are on the claim after the first call, the second call writes nothing', a.ok && a.claimId === 'CL1' && b.ok && b.already && first <= 2 && puts === first && rows.gc_claims.value[0].notes.length === new Set(rows.gc_claims.value[0].notes.map(n => n.id)).size && rows.gc_claims.value[0].notes[0].id === 'N-IN-abc', { a, b, puts });
 }
 
 /* ═══ 4. the patch: idempotent; page copy = server ═══ */
@@ -140,7 +142,7 @@ const errs = []; let A;
 try {
   A = await computer('wjohnson@grayco-cs.com', { build: BUILD });
   A.page().on('pageerror', e => errs.push(String(e.message).slice(0, 200)));
-  await signIn(A, 'wjohnson@grayco-cs.com', 15000);
+  await signIn(A, 'wjohnson@grayco-cs.com', 15000); await crmReady(A);
   await waitFor(A, () => !!window._gcClaims && window._gcClaims.list().length >= 1 && !!window._gcPortalESign, null, 60000);
   await sleep(3000);
   await A.ev(() => { let n = 0; window._gcStoreFile = (f, o) => Promise.resolve({ ref: 'sb:crm-files/' + String(++n).padStart(64, 'a') + '.pdf', name: f.name }); });

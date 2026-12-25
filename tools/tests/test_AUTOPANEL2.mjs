@@ -87,6 +87,7 @@ async function slider(row){
   w._setInvoices = f => { inv.push(f([])); };
   w._setProjects = f => { saves.push(f([w.__proj])); };
   w.alert = m => alerts.push(String(m)); w._setView = () => {};
+  vm.runInContext((/<script id="gc-patch-dayhere">\n([\s\S]*?)<\/script>/.exec(html) || [])[1] || '', w);   /* window._gcDay: the page has it first */
   vm.runInContext(PCT, w);
   return { w, inv, saves, alerts };
 }

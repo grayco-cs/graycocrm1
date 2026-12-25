@@ -124,7 +124,7 @@ function statusOf(due, aim, today, done){
 }
 /* everything the job page shows. today: 'YYYY-MM-DD' */
 function compute(p, today){
-  today = ymd(today) || new Date().toISOString().slice(0, 10);
+  today = ymd(today) || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
   var S = stateOf(p), R = roleOf(p), RS = residentialOf(p), D = datesOf(p || {}, today), done = lt(p).done || {};
   var out = { version: VERSION, disclaimer: DISCLAIMER, on: on(p), state: S.st, stateHow: S.how, role: R.role, roleHow: R.how, residential: RS.res, resHow: RS.how,
     start: D.start, last: D.last, lastHow: D.lastHow, filed: D.filed, items: [], notes: [] };

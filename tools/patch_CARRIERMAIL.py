@@ -51,10 +51,8 @@ once("""(nNew ? '<button class="gcbb-big pri" data-a="photosend">""", """(nNew &
 once("""what('The photos the carrier expects for this kind of job. Missing ones are in red. Photos go to the carrier only when you tap ✉ Send.')""", """what(A.S.work ? 'The photos this kind of job needs. Missing ones are in red.' : 'The photos the carrier expects for this kind of job. Missing ones are in red. Photos go to the carrier only when you tap ✉ Send.')""", 'the photo words')
 once("""    (mitigationLines(c, eqCfg(settings())).length ? '<p style="margin:10px 0 4px;font-weight:700">Suggested mitigation invoice lines</p>""", """    (!A.S.work && mitigationLines(c, eqCfg(settings())).length ? '<p style="margin:10px 0 4px;font-weight:700">Suggested mitigation invoice lines</p>""", 'the invoice lines')
 once("""(dryOutState(c) ? '<span class="gcbb-tag ' + (dryOutState(c) === 'sent' ? 'ok' : 'warn')""", """(A.S.work ? '' : dryOutState(c) ? '<span class="gcbb-tag ' + (dryOutState(c) === 'sent' ? 'ok' : 'warn')""", 'the report to the carrier')
-once("""W._gcInsVisible = function(c, p){
-  if (effRole() !== 'Project Manager') return true;
-""", """W._gcInsVisible = function(c, p){
-  if (typeof W._gcClaimRole === 'function') { var cr = W._gcClaimRole(); if (cr !== 'pm' && effRole() !== 'Project Manager') return cr === 'all'; if (!cr) return false; }   /* patch CARRIERMAIL */
+once("""  if (effRole() !== 'Project Manager') return true;
+""", """  if (typeof W._gcClaimRole === 'function') { var cr = W._gcClaimRole(); if (cr !== 'pm' && effRole() !== 'Project Manager') return cr === 'all'; if (!cr) return false; }   /* patch CARRIERMAIL */
   else if (effRole() !== 'Project Manager') return true;
 """, 'the lists')
 once("""    var role = effRole(n), l = ux()[role];

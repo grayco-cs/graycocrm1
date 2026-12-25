@@ -249,7 +249,7 @@ function driveSink(url, onp){
 function archive(pid, opt){
   opt = opt || {}; pid = s(pid);
   var A = S.arc[pid] = { stage: 'start', sent: 0, msg: 'Starting…' }; paint(true);
-  var inv = inventory(pid), p = proj(pid) || {}, name = CORE.safeName([s(p.po || p.autoPO), s(p.name)].filter(Boolean).join(' ') || 'Job', 100) + ' — closed-job archive ' + new Date().toISOString().slice(0, 10) + '.zip';
+  var inv = inventory(pid), p = proj(pid) || {}, name = CORE.safeName([s(p.po || p.autoPO), s(p.name)].filter(Boolean).join(' ') || 'Job', 100) + ' — closed-job archive ' + window._gcDay() + '.zip';
   return fn({ action: 'archive-start', pid: pid, name: name, files: inv.removable.map(function(f){ return f.id; }), where: opt.where }).then(async function(st){
     if (!st.ok) throw new Error(st.error || 'The archive could not start.');
     A.id = st.archiveId; A.where = st.where; A.folderUrl = st.folderUrl; A.name = st.name;

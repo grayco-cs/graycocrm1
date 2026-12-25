@@ -62,7 +62,7 @@ function people(src, opts){
     if (active === false) p.active = false;
   };
   arr(src.staff).forEach(function(r){ if (r) put(r.email, r.name, r.role, r.profile, r.active !== false); });
-  arr(src.users).forEach(function(u){ if (u) put(u.email, u.name, require('./roles.js').gateText(u.role, src) || u.title, u.profile, !(u.active === false || u.offboarded || u.deactivated || u.archived)); });
+  arr(src.users).forEach(function(u){ if (u) put(u.email, u.name, require('./roles.js').gateText(u.role, src) || u.title, u.profile, !(u.active === false || u.offboarded || u.deactivated || u.archived)); if (u && u.position && by[low(u.email)]) by[low(u.email)].position = s(u.position); });
   return Object.keys(by).map(function(k){
     const p = by[k], r = low(p.role), pr = p.profile;
     const roles = {
@@ -71,12 +71,12 @@ function people(src, opts){
       apm: pr === 'apm' || /assistant pm|assistant project|\bapm\b/.test(r) || require('./apmrole.js').isApmRole(r),
       super: pr === 'super' || pr === 'apm' || /superintendent|^super\b/.test(r) || require('./apmrole.js').isApmRole(r),   /* APMROLE: an APM is also the super (the super's jobs, the safety sign-in) */
       estimator: pr === 'estimator' || /estimat/.test(r),
-      insurance: pr === 'insurance' || /insurance|claims?/.test(r),
+      insurance: pr === 'insurance' || /insurance|claims?/.test(r) || /^(senior_)?insurance_pm$/.test(s(p.position)),
       mitigation: pr === 'mitigation' || /mitigation/.test(r),
       office: pr === 'office' || /office/.test(r) || /^office@/.test(p.email)
     };
     if (!p.name) p.name = p.email.split('@')[0];
-    p.roles = roles;
+    p.roles = roles; p.senior = p.position === 'senior_insurance_pm' || /^senior insurance/.test(r) || /\bsenior insurance/.test(r);   /* patch INSEND: by position */
     p.money = roles.admin || roles.office;
     return p;
   }).filter(function(p){ return p.active; });
@@ -127,7 +127,7 @@ function build(src, opts){
 
   team.forEach(function(me){
     const R = me.roles, items = [], seen = {};
-    const add = function(key, cat, label, go){ key = s(key); if (!key || seen[key]) return; seen[key] = 1; items.push({ key: key, cat: cat, label: clip(label, 160), go: go || null }); };
+    const add = function(key, cat, label, go, more){ key = s(key); if (!key || seen[key]) return; seen[key] = 1; items.push(Object.assign({ key: key, cat: cat, label: clip(label, 160), go: go || null }, more || {})); };
     const myJob = function(p){ return samePerson(p.pm, me) || samePerson(p.apm, me) || samePerson(p.assistantPm, me) || samePerson(p.projectManager, me); };
     const superJob = function(p){ return samePerson(p.superintendent || p.super, me); };
 
@@ -136,7 +136,7 @@ function build(src, opts){
       if (!q || !/^(waiting|sending)$/.test(s(q.status))) return;
       const atAdmin = s(q.step) === 'admin', mine = s(q.step) === 'pm' && (low(q.pmEmail) === me.email || samePerson(q.pm, me));
       const escalated = atAdmin && q.adminSince && (now - Date.parse(q.adminSince)) > 24 * 3600e3;
-      if (mine || (atAdmin && R.admin) || (escalated && R.office && !R.admin)) add('appr:' + s(q.id), 'appr', '✅ Approve: ' + clip(q.title || q.subject || q.kind, 90) + (q.jobName ? ' — ' + clip(q.jobName, 40) : ''), { tab: 'approvals' });
+      if (mine || (atAdmin && R.admin) || (escalated && R.office && !R.admin)) add('appr:' + s(q.id), 'appr', '✅ Approve: ' + clip(q.title || q.subject || q.kind, 90) + (q.jobName ? ' — ' + clip(q.jobName, 40) : ''), { tab: 'approvals' }, { aq: { claim: s((q.meta || {}).claimId), pid: s(q.jobId), kind: s(q.kind) } });
     });
     /* everyone: my to-dos due by today (overdue included) — not the plans themselves */
     arr(src.gc_office_tasks).forEach(function(t){
@@ -145,7 +145,7 @@ function build(src, opts){
       const who = arr(t.assignees).map(low);
       const forMe = who.indexOf(me.email) >= 0 || (!who.length && (R.office || R.admin)) || (t.shared && who.indexOf(me.email) >= 0);
       if (!forMe) return;
-      add('todo:' + s(t.id), 'todo', (due < day ? '⏰ Overdue to-do: ' : '📌 Due today: ') + clip(t.label, 100), t.pid ? { pid: s(t.pid) } : { tab: 'todo' });
+      add('todo:' + s(t.id), 'todo', (due < day ? '⏰ Overdue to-do: ' : '📌 Due today: ') + clip(t.label, 100), t.pid ? { pid: s(t.pid) } : { tab: 'todo' }, t.kind === 'appr' ? { apprTodo: true } : null);
     });
     /* everyone: open warranty tickets on my jobs */
     arr(src.gc_warranty_tickets).forEach(function(w){
@@ -284,6 +284,21 @@ function build(src, opts){
       const np = leads.filter(function(l){ return !num(l.priority); });
       if (np.length) add('noprio:' + day, 'leads', '⭐ ' + np.length + ' lead' + (np.length > 1 ? 's' : '') + ' need a priority (1–10)', { tab: 'leads' });
     }
+
+    /* patch INSEND (owner 12/24: "don't remind so many things to insurance pms"): an Insurance PM gets one line per claim, only for the six things
+       that must not be forgotten (insmorning.js); the rest of a claim is on its own list. His other jobs keep the lines every PM has. */
+    if (R.insurance && !R.admin && !R.office) {
+      const LR = require('./lead-roles.js'), claimJob = {}, insLeads = leads.filter(function(l){ return LR.classify(l, isBid) === 'insurance'; }), hold = LR.holder('insurance', src.gc_team_settings, src.users);
+      arr(src.gc_claims).forEach(function(c){ if (c && !c.deleted && c.projectId) claimJob[s(c.projectId)] = 1; });
+      const senior = me.senior || !!(hold && low(hold.email) === me.email), byLead = {}; insLeads.forEach(function(l){ byLead[s(l.id)] = 1; });
+      const mineLines = require('./insmorning.js').lines(me, senior, function(v){ return samePerson(v, me); }, { now: now, day: day, contacted: contacted, jobBy: jobBy, leads: insLeads, claims: arr(src.gc_claims), schedule: arr(src.schedule), outbox: arr(src.gc_integration_outbox), inbox: arr(src.gc_claim_inbox), waiting: arr(src.gc_claim_waiting) });
+      const cards = items.filter(function(i){ return i.aq && (i.aq.claim || claimJob[i.aq.pid]); });
+      const rest = items.filter(function(i){ if (cards.indexOf(i) >= 0) return false; if (i.apprTodo) return false; if (/^todo:/.test(i.key)) return true; const g = i.go || {}; if (/^(close|df|equip|mtg):/.test(i.key)) return false; if (/^lead:/.test(i.key)) return !byLead[g.lead]; return !(g.pid && claimJob[g.pid]); });
+      items.length = 0; mineLines.forEach(function(i){ items.push({ key: i.key, cat: 'ins', label: clip(i.label, 160), go: i.go }); });
+      const wait = cards.filter(function(i){ return i.aq.kind !== 'adjuster_followup'; }).length; if (wait) items.push({ key: 'appr:claims', cat: 'appr', label: '✅ ' + wait + ' paper' + (wait === 1 ? '' : 's') + ' of your claims wait' + (wait === 1 ? 's' : '') + ' for your OK', go: { tab: 'approvals' } });
+      rest.forEach(function(i){ items.push(i); });
+    }
+    items.forEach(function(i){ delete i.aq; delete i.apprTodo; });
 
     out[me.email] = { name: me.name, email: me.email, roles: Object.keys(R).filter(function(k){ return R[k]; }), items: items.slice(0, MAX_ITEMS), more: Math.max(0, items.length - MAX_ITEMS) };
   });

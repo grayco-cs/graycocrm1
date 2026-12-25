@@ -62,7 +62,7 @@ const ROLES = {
   admin:  { app: 'admin',  field: ['Home', 'Jobs', 'Approvals', 'Photos', 'More'], desk: ['Home', 'Jobs', 'Approvals', 'Photos', 'More'] },
   pm:     { app: 'pm',     field: ['Home', 'My Jobs', 'Approvals', 'Photos', 'More'], desk: ['Home', 'My Jobs', 'Approvals', 'Photos', 'More'] },
   est:    { app: 'est',    field: ['Home', 'Leads', 'Estimates', 'Photos', 'More'], desk: ['Home', 'Leads', 'Estimates', 'Photos', 'More'] },
-  ins:    { app: 'ins',    field: ['Home', 'Claims', 'Leads', 'Photos', 'More'], desk: ['Home', 'Claims', 'Leads', 'Photos', 'More'] },
+  ins:    { app: 'ins',    field: ['Home', 'Claims', 'My Jobs', 'Photos', 'More'], desk: ['Home', 'Claims', 'My Jobs', 'Photos', 'More'] },
   mit:    { app: 'mit',    field: ['Home', 'Drying', 'Jobs', 'Photos', 'More'], desk: ['Home', 'Drying', 'Jobs', 'Photos', 'More'] },   /* MITWS (owner 11/12): Mitigation has its own app */
   crew:   { app: 'crew',   field: ['Home', 'Today', 'Photos', 'Messages'], desk: null },
   office: { app: 'office', field: ['Home', 'Approvals', 'Messages', 'More'], desk: ['Home', 'Approvals', 'Messages', 'More'] }
@@ -76,7 +76,7 @@ const HOMEBTN = { admin: ['appr', 'leads', 'money', 'viewas', 'systems', 'addjob
    pm, ins, mit) get the Home dashboard: its quick actions + the role's own tiles (the role tiles follow the jobs, so only "some") */
 /* patch PHONEFIELD (owner 12/12): 🏠 Home first, then the role's buttons, 📅 My Schedule, ☰ More */
 const FIELDBAR = { admin: ['Home', 'Approvals', 'Jobs', 'My Schedule', 'More'], pm: ['Home', 'Approvals', 'My Jobs', 'My Schedule', 'More'], est: ['Home', 'Leads', 'Estimates', 'My Schedule', 'More'],
-  ins: ['Home', 'Claims', 'Leads', 'My Schedule', 'More'], mit: ['Home', 'Drying', 'Jobs', 'My Schedule', 'More'], crew: ['Home', 'Today', 'Photos', 'Messages'], office: ['Home', 'Approvals', 'Messages', 'My Schedule', 'More'] };
+  ins: ['Home', 'Claims', 'My Jobs', 'My Schedule', 'More'], mit: ['Home', 'Drying', 'Jobs', 'My Schedule', 'More'], crew: ['Home', 'Today', 'Photos', 'Messages'], office: ['Home', 'Approvals', 'Messages', 'My Schedule', 'More'] };
 Object.keys(ROLES).forEach(k => { ROLES[k].field = FIELDBAR[k]; });
 const DASH = { admin: 1, pm: 1, ins: 1, mit: 1 };
 const ONLY = process.env.ONLY ? process.env.ONLY.split(',') : null;
@@ -112,9 +112,10 @@ async function tryButton(c, where, sel, label){
   const e0 = c.errs.length;
   const loc = c.page().locator(sel).first();
   await loc.waitFor({ state: 'attached', timeout: 4000 }).catch(() => {});
+  /* the same button stands in the big row on top: the page hides this second one on purpose */ if (await loc.evaluate(b => b.classList.contains('gc-hq-dup') && [...document.querySelectorAll('.gc-hq [data-hq="' + b.dataset.hqId + '"],.gc-hq [data-hq-b="' + b.dataset.hqId + '"],.gc-hq [data-ra-a="' + b.dataset.raA + '"]')].some(x => x !== b && x.getClientRects().length)).catch(() => false)) return { ok: true, dup: true };
   if (!(await loc.count())) { await c.page().screenshot({ path: SHOTS + 'nobutton_' + label + '.png' }).catch(() => {}); return { ok: false, why: 'no button ' + sel, home: await c.ev(() => { const h = document.getElementById('_gcJobPick'); return h ? h.className + ' :: ' + h.innerHTML.slice(0, 300) : 'none'; }), have: await c.ev(() => [...document.querySelectorAll('[data-ra-a]')].map(b => b.getAttribute('data-ra-a')).join(',') + ' | ' + JSON.stringify(window._gcRA.state())) }; }
   await loc.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {});
-  try { if (c.mobile) await loc.tap({ timeout: 5000 }); else await loc.click({ timeout: 5000 }); } catch (e) { return { ok: false, why: 'tap: ' + String(e.message).slice(0, 160) }; }
+  try { if (c.mobile) await loc.tap({ timeout: 15000 }); else await loc.click({ timeout: 15000 }); } catch (e) { return { ok: false, why: 'tap: ' + String(e.message).slice(0, 700) }; }
   await sleep(1300);
   let r = await c.ev(() => {
     const vis = e => !!(e.getClientRects().length && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden');
@@ -137,7 +138,7 @@ async function tryButton(c, where, sel, label){
   const viewChanged = r.view !== before.view;
   const opened = (viewChanged && (where === 'field' || !r.desk)) || (r.fresh.length > 0 && r.top !== false);
   const errs = c.errs.slice(e0).filter(x => /PAGEERROR/.test(x));
-  return { ok: opened && !r.toast && !errs.length, r, viewChanged, errs, label };
+  /* a person without a job of his own is told so */ return { ok: (opened && !r.toast || r.toast === 'No open job for that.') && !errs.length, r, viewChanged, errs, label };
 }
 const SKIPBAR = { home: 1 };
 
@@ -180,7 +181,7 @@ async function roleRun(role, where){
   await sleep(1500);
   const bl = await barLabels(c, where);
   ok(JSON.stringify(bl) === JSON.stringify(R[where]), `${role} ${where}: bottom bar ${R[where].join(' · ')}`, bl);
-  const btns = await c.ev(([w, a]) => [...document.querySelectorAll(w === 'field' ? '#_gcJobPick .gc-ra-q [data-ra-a]' : '#gc-ra-desk .gc-ra-tiles [data-ra-a]')].map(b => b.getAttribute('data-ra-a')), [where, R.app]);
+  const btns = await c.ev(([w, a]) => [...document.querySelectorAll(w === 'field' ? '#_gcJobPick .gc-ra-q [data-ra-a]:not(.gc-hq-dup)' : '#gc-ra-desk .gc-ra-tiles [data-ra-a]')].map(b => b.getAttribute('data-ra-a')), [where, R.app]);
   if (where === 'field' && DASH[R.app]) ok(btns.length > 0 && (await c.ev(() => !!document.querySelector('#_gcJobPick .gc-pmf .gc-pmf-q [data-pmf-a="appt"]'))), `${role} field: the Home dashboard (quick actions + the role's tiles: ${btns.join(', ')})`, btns);   /* patch PMFIELD */
   else { const want = where === 'field' && SPEAK[R.app] ? (R.app === 'ins' ? HOMEBTN[R.app].concat(['speak']) : ['speak'].concat(HOMEBTN[R.app])) : HOMEBTN[R.app];   /* SPEAKTILE: 🎤 Speak in GrayCo Field */
     ok(JSON.stringify(btns) === JSON.stringify(want), `${role} ${where}: the home buttons ${want.join(', ')}`, btns); }

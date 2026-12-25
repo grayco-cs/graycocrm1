@@ -40,7 +40,7 @@ function G(){ return W._gcClaims && W._gcClaims.settings ? W._gcClaims : null; }
 
 var DEFAULTS = { xactimate: 'https://www.xactimate.com', mica: 'https://www.xactware.com' };
 var PROG = {
-  xact: { k: 'xactimate', name: 'Xactimate', accept: '.pdf,.esx,application/pdf' },
+  xact: { k: 'xactimate', name: 'Xactimate', accept: '.pdf,.esx,.dxf,.skx,.sfz,.zip,application/pdf,*/*' },
   mica: { k: 'mica', name: 'MICA', accept: '.pdf,.esx,application/pdf' }
 };
 var DRY_RX = /dry(ing)?[\s_-]*(log|report|out)|moisture|psychrometric|atmospheric|readings?\b|monitoring/i;
@@ -121,7 +121,8 @@ function paintRoot(root, A0){
   Array.prototype.forEach.call(old, function(n){ if (!have || !have.contains(n)) n.remove(); });
   if (have) have.remove();
   var w = D.createElement('span'); w.className = 'gcxb-wrap'; w.setAttribute('data-k', key); w.setAttribute('data-claim', pl.claimId);
-  w.innerHTML = pl.progs.map(function(k){ return groupHtml(k, pl.where); }).join('');
+  w.innerHTML = '<button type="button" class="gcbb-btn sm gcxb-m" aria-expanded="false" aria-label="' + pl.progs.map(function(k){ return PROG[k].name; }).join(', ') + '">' + (pl.where === 'claim' ? 'More' : pl.progs.map(function(k){ return PROG[k].name; }).join(', ')) + ' ▾</button>' + pl.progs.map(function(k){ return groupHtml(k, pl.where); }).join('');
+  var mb = w.querySelector('.gcxb-m'), fold = function(){ w.classList.toggle('open', !!A.S.gcxbOpen); mb.setAttribute('aria-expanded', String(!!A.S.gcxbOpen)); }; mb.onclick = function(e){ e.stopPropagation(); A.S.gcxbOpen = !A.S.gcxbOpen; fold(); }; fold();   /* patch INSPLAIN: one button on a phone */
   var before = hd.querySelector('[data-a="settings"]') || hd.querySelector('[data-a="mitall"]') || hd.querySelector('[data-a="close"]');
   if (before && before.parentNode === hd) hd.insertBefore(w, before); else hd.appendChild(w);
 }
@@ -142,7 +143,7 @@ W._gcbbAfterRender = function(A){ try { if (!A || !A.root || PAINTING) return; c
 function css(){
   if (D.getElementById('gcxb-css')) return;
   var st = D.createElement('style'); st.id = 'gcxb-css';
-  st.textContent = '.gcxb-wrap{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center}.gcxb{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}' +
+  st.textContent = '.gcxb-m{display:none!important}@media (max-width:700px){.gcxb-m{display:inline-flex!important;min-height:44px}.gcxb-wrap:not(.open)>.gcxb{display:none}}.gcxb-wrap{display:inline-flex;gap:8px;flex-wrap:wrap;align-items:center}.gcxb{display:inline-flex;gap:6px;align-items:center;flex-wrap:wrap}' +
     '.gcxb a.gcbb-btn{text-decoration:none}.gcbb-hd .gcxb .gcxb-imp{background:#fff;color:var(--brand,#241968);border-color:#fff}' +
     '.gcxb-ov{position:fixed;inset:0;z-index:2147483200;background:rgba(15,12,40,.45);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 12px;min-height:0}' +
     '.gcxb-ov .gcxb-sh{width:100%;max-width:560px;background:var(--card,#fff);border-radius:14px;box-shadow:0 20px 50px rgba(0,0,0,.3);padding:16px}' +
@@ -212,6 +213,7 @@ function importDrying(claimId, file){
 function runImport(prog, claimId, file, kind){
   var program = PROG[prog].name;
   if (!file) return Promise.resolve(null);
+  if (prog === 'xact' && W._gcXactIn && G() && G()._test.importer && !G()._test.importer()) return W._gcXactIn.take([file], { A: apps().filter(function(a){ return a && !a.dead && a.root && a.root.isConnected; })[0], claimId: claimId });   /* patch XACTIN */
   if (prog === 'mica' && (kind === 'dry' || (isPdf(file) && DRY_RX.test(s(file.name))))) {   /* a PDF named "drying / moisture …" is the report */
     return importDrying(claimId, file).then(function(d){ busy(''); toast('📄 Drying report saved to the claim’s documents (Mitigation / moisture)'); afterImport(claimId, 'dry'); return { kind: 'dry', doc: d }; });
   }
@@ -251,8 +253,10 @@ function openSheet(prog, claimId){
   var S = { kind: 'estimate', q: '' };
   function rows(){
     var q = low(S.q), l = claimList(prog).filter(function(c){ return !q || low([titleOf(c), c.insured, c.address, c.claimNumber, c.carrier].join(' ')).indexOf(q) >= 0; });
+    var own = !mica && !q && W._gcXactIn ? '<button type="button" class="gcxb-row" data-gcxb-claim=""><b>New claim, or let the file find it</b><span>By claim number and address. In doubt it asks you.</span></button>' : '';   /* the first estimate of a new customer: there is no claim to pick yet */
+    if (!l.length && own) return own;
     if (!l.length) return '<div class="gcbb-empty">' + (q ? 'No claim matches “' + esc(S.q) + '”.' : mica ? 'No mitigation jobs yet — start one with “+ New mitigation job”.' : 'No claims yet — open one with “+ New claim”.') + '</div>';
-    return l.slice(0, 80).map(function(c){ return '<button type="button" class="gcxb-row" data-gcxb-claim="' + esc(c.id) + '"><b>' + esc(titleOf(c)) + '</b><span>' + esc([c.claimNumber ? '#' + c.claimNumber : '', c.carrier, c.address, c.phase].filter(Boolean).join(' · ')) + '</span></button>'; }).join('');
+    return own + l.slice(0, 80).map(function(c){ return '<button type="button" class="gcxb-row" data-gcxb-claim="' + esc(c.id) + '"><b>' + esc(titleOf(c)) + '</b><span>' + esc([c.claimNumber ? '#' + c.claimNumber : '', c.carrier, c.address, c.phase].filter(Boolean).join(' · ')) + '</span></button>'; }).join('');
   }
   function kindBox(){
     if (!mica) return '';

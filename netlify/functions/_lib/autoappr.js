@@ -146,7 +146,7 @@ function excluded(x, cfg){
   return '';
 }
 /* ── patch INSREVIEW: the per-kind series allowlist (see the header) ── */
-const SERIES_AUTO = Object.freeze({ adjuster_followup: 'Adjuster follow-ups (every 7 days): only the first one per claim needs approval; the rest go by themselves while the adjuster has not answered', payment_reminder: 'Past-due invoice reminders: the office approves the FIRST reminder per invoice; the later steps of that invoice go by themselves (customer quiet hours; data-entry mode holds all of them until January 4)' });   /* patch MONEYREVIEW (owner 12/14, Review 6 decision 5): + payment_reminder (_lib/auto-ar.js) */
+const SERIES_AUTO = Object.freeze({ adjuster_followup: 'Depreciation follow-ups to the adjuster (every 7 days): only the first one per claim needs approval; the rest go by themselves while the adjuster has not answered', payment_reminder: 'Past-due invoice reminders: the office approves the FIRST reminder per invoice; the later steps of that invoice go by themselves (customer quiet hours; data-entry mode holds all of them until January 4)' });   /* patch MONEYREVIEW (owner 12/14, Review 6 decision 5): + payment_reminder (_lib/auto-ar.js) */
 function personApproved(x){
   if (!x || typeof x !== 'object' || s(x.status) !== 'sent' || x.autoApproved) return false;
   const ap = arr(x.approvals); if (!ap.length) return false;

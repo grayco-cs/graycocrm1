@@ -79,7 +79,7 @@ try {
   ok(noNote && !noNote.ok && /note/i.test(noNote.error || ''), 'decline without a note → refused (the sub needs the reason)', noNote);
   await ad.ev(() => window._gcMatReq.decide('mr_2', 'decline', 'Use the studs already on site (Bay 2).'));
   ok(POSTS.some(p => p.id === 'mr_2' && p.act === 'decline' && /Bay 2/.test(p.note)), '✕ Decline with the note → op matreq decline (the sub sees the note on the bid site)', POSTS.slice(-1));
-  ok(await ad.ev(() => { const r = typeof window._gcRoles === 'function' ? window._gcRoles() : []; return r.indexOf('Insurance Restoration Manager') > -1; }), 'the role "Insurance Restoration Manager" is offered in Admin → people');
+  ok(await ad.ev(() => { const r = typeof window._gcRoles === 'function' ? window._gcRoles() : []; return r.indexOf('Insurance Restoration Manager') < 0; }), 'the older title is not offered any more (the position Insurance Project Manager is)');
 
   /* ══ H. the call script ══ */
   console.log('H. 📋 the call script');

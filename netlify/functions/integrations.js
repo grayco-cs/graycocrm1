@@ -142,7 +142,8 @@ async function giveBack(id, me, lost){ return change(m => { if (!m[id] || m[id].
 function refPath(ref){ const m = /^sb:crm-files\/([0-9a-f]{64}\.[a-z0-9]{1,8})$/.exec(s(ref)); return m ? m[1] : ''; }
 async function fileBytes(ref){
   const path = refPath(ref); if (!path || !svcKey()) return null;
-  try { const r = await fetch(sbUrl() + '/storage/v1/object/crm-files/' + path, { headers: SH() }); if (!r.ok) return null; return Buffer.from(await r.arrayBuffer()); } catch (e) { return null; }
+  try { const r = await fetch(sbUrl() + '/storage/v1/object/crm-files/' + path, { headers: SH() }); if (!r.ok) return null; const b = Buffer.from(await r.arrayBuffer());
+    return crypto.createHash('sha256').update(b).digest('hex') === path.slice(0, 64) ? b : null; }   /* the address is the file's fingerprint: other bytes there are not the file somebody OK'd */ catch (e) { return null; }
 }
 /* patch HELDMAIL: a file that cannot be read or is too big for an e-mail: nothing goes out, and it says so. Never the e-mail without its file. → { bytes } or the answer */
 async function mustHave(f){
@@ -173,6 +174,7 @@ async function sendEmail(item){
   const to = s(c.emailTo).split(/[,;\s]+/).map(s).filter(function(x){ return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x); });
   if (!to.length) return { ok: false, permanent: true, error: 'No e-mail address for this claim — add one in the claim’s Sync tab (DASH job e-mail, desk adjuster, TPA inbox).' };
   const d = describe(item), ev = item.event || {};
+  if (ev.kind === 'reply') return sendReply(item, to, key);   /* patch CLAIMBOX */
   const html = '<div style="font-family:Arial,sans-serif;font-size:14px;color:#171A2B">' +
     '<p style="margin:0 0 6px;color:#5B5F75">' + escH(d.ref || 'GrayCo Construction Services') + '</p>' +
     '<p style="margin:0 0 6px"><b>' + escH(d.what) + '</b>' + (d.by ? ' by ' + escH(d.by) : '') + (d.at ? ' · ' + escH(d.at.replace('T', ' ').slice(0, 16)) + ' UTC' : '') + '</p>' +
@@ -187,10 +189,22 @@ async function sendEmail(item){
   if (!r.ok) return { ok: false, permanent: r.status === 422 || r.status === 400, error: 'E-mail: ' + (s(j.message) || ('HTTP ' + r.status)) };
   return { ok: true, remoteId: s(j.id), skipped: s(j.skipped) };
 }
+/* patch CLAIMBOX: an answer written on the claim: only the person's words and signature, "Re:" with the claim number, in the adjuster's own thread, the picked files */
+async function sendReply(item, to, key){
+  const c = item.claim || {}, ev = item.event || {}, R = ev.reply || {}, no = s(c.claimNumber), alnum = v => s(v).toLowerCase().replace(/[^a-z0-9]/g, '');
+  let subject = s(R.subject).replace(/[\r\n]+/g, ' ').replace(/^((re|fw|fwd)\s*:\s*)+/i, '') || 'Your message'; if (no && alnum(subject).indexOf(alnum(no)) < 0) subject = 'Claim #' + no + ' — ' + subject; subject = ('Re: ' + subject).slice(0, 200);
+  const h = { 'X-GrayCo-Item': s(item.id), 'X-GrayCo-CRM': 'claims' }, mid = s(R.mid).replace(/[\r\n<>\s]+/g, ''); if (/^[^@]+@[^@]+$/.test(mid)) { h['In-Reply-To'] = '<' + mid + '>'; h.References = '<' + mid + '>'; }
+  const attachments = []; let size = 0;
+  for (const f of (Array.isArray(R.files) ? R.files : [])) { const b = await fileBytes(f && f.ref); if (!b) return { ok: false, error: '"' + s(f && f.name) + '" could not be attached. Take it out or try again.' }; size += b.length; if (size > 20 * 1024 * 1024) return { ok: false, permanent: true, error: 'The files are over 20 MB together. Send them in two e-mails.' }; attachments.push({ filename: s(f.name) || 'document', content: b.toString('base64') }); }
+  const payload = { from: env('CLAIMS_FROM') || 'GrayCo Construction Services Claims <claims@grayco-cs.com>', reply_to: env('CLAIMS_REPLY_TO') || 'claims@grayco-cs.com', to: to, subject: subject, text: s(ev.text), html: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#1f1d1a;white-space:pre-wrap">' + escH(ev.text) + '</div>', headers: h }; if (attachments.length) payload.attachments = attachments;
+  const r = await fetch(RESEND_URL, { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'Idempotency-Key': s(item.id).slice(0, 256) }, body: JSON.stringify(payload) }); let j = {}; try { j = await r.json(); } catch (e) {}
+  return r.ok ? { ok: true, remoteId: s(j.id) } : { ok: false, permanent: r.status === 422 || r.status === 400, error: 'E-mail: ' + (s(j.message) || ('HTTP ' + r.status)) };
+}
 async function sendWebhook(item){
   const url = env('GC_WEBHOOK_URL'); if (!url) return { ok: false, needsAccess: true, error: 'GC_WEBHOOK_URL is not set on Netlify.' };
   if (!/^https:\/\//i.test(url)) return { ok: false, permanent: true, error: 'GC_WEBHOOK_URL must start with https://' };
   const ev = Object.assign({}, item.event || {});
+  for (const f of [ev.doc, ev.estimate]) if (f && f.ref && !(await fileBytes(f.ref))) return { ok: false, error: '"' + (s(f.name) || 'The file') + '" could not be read, so nothing was sent. It is tried again.' };
   if (ev.doc && ev.doc.ref) ev.doc = Object.assign({}, ev.doc, { url: await signedLink(ev.doc.ref) });
   if (ev.estimate && ev.estimate.ref) ev.estimate = Object.assign({}, ev.estimate, { url: await signedLink(ev.estimate.ref) });
   for (const f of [ev.doc, ev.estimate]) if (f && f.ref && !f.url) return { ok: false, error: '"' + (s(f.name) || 'The file') + '" could not be read, so nothing was sent. It is tried again by itself.' };   /* patch HELDMAIL */
@@ -272,6 +286,7 @@ exports.handler = async function(event){
   let body; try { body = JSON.parse(event.body || '{}'); } catch (e) { return { statusCode: 400, headers, body: JSON.stringify({ error: 'Invalid JSON' }) }; }
   if (body.action === 'status') return { statusCode: 200, headers, body: JSON.stringify({ ok: true, programs: status() }) };
   if (body.action === 'send') { const r = await send(body.item, who); return { statusCode: r.status || 200, headers, body: JSON.stringify(r) }; }
+  if (body.action === 'approve') { const r = await require('./_lib/claimsend.js').approve(who, body); return { statusCode: r.status || 200, headers, body: JSON.stringify(r) }; }   /* patch CLAIMBOX: an admin's OK of exactly these files */
   return { statusCode: 400, headers, body: JSON.stringify({ error: 'Unknown action' }) };
 };
 exports._core = { status: status, send: send, describe: describe, adapters: ADAPTERS };

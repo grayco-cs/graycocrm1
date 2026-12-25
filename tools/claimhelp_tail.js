@@ -265,7 +265,7 @@ function sampleJob(){
   var steps = arr(ED.draft && ED.draft.steps).filter(function(x){ return !x.hidden; });
   var d = new Date(Date.now() - 21 * 864e5).toISOString().slice(0, 10);
   return { type: 'Insurance Claim', isInsurance: true, name: 'Sample job', claimNumber: 'SAMPLE-0042', dateOfLoss: d, adjusterName: 'Pat Sample (adjuster)', adjusterPhone: '901-555-0100',
-    claimHelp: { step: steps[Math.min(2, steps.length - 1)] ? steps[Math.min(2, steps.length - 1)].id : '', note: 'Sample note: the adjuster visit went well. We will call you when their estimate comes in.', noteAt: new Date().toISOString().slice(0, 10) } };
+    claimHelp: { step: steps[Math.min(2, steps.length - 1)] ? steps[Math.min(2, steps.length - 1)].id : '', note: 'Sample note: the adjuster visit went well. We will call you when their estimate comes in.', noteAt: window._gcDay() } };
 }
 function previewDraft(){
   var O = overlay('👁 Preview as customer', 'What a customer sees under “🛡 Your insurance claim” with this ' + (ED.dirty || (ST.data && ST.data.unpublished) ? 'draft (not published yet)' : 'version') + ' — on a sample job (claim number, adjuster and note are made up).', 'gcch-prev');
@@ -338,7 +338,7 @@ function setStep(pid, step){
 }
 function setNote(pid, note){
   note = s(note).slice(0, 400);
-  return saveProject(pid, function(x){ x.claimHelp = Object.assign({}, state(x), { note: note, noteAt: note ? new Date().toISOString().slice(0, 10) : '', at: nowIso(), by: me() }); });
+  return saveProject(pid, function(x){ x.claimHelp = Object.assign({}, state(x), { note: note, noteAt: note ? window._gcDay() : '', at: nowIso(), by: me() }); });
 }
 function setFeature(pid, on){
   return saveProject(pid, function(x){ x.features = Object.assign({}, x.features && typeof x.features === 'object' && !Array.isArray(x.features) ? x.features : {}, { claimHelp: !!on }); });

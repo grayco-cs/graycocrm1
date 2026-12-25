@@ -151,7 +151,7 @@ function docInfo(doc, items){
   var it0 = arr(items)[0] || {}, Cx = C();
   var dd = it0.dd ? { date: s(it0.dd), why: s(it0.ddWhy) || 'printed' } : Cx.docDate(s(doc._text), doc.name, postedIso(doc));
   if (dd.why === 'upload' && /^\d{4}-\d{2}-\d{2}/.test(s(doc.signedAt))) dd = { date: s(doc.signedAt).slice(0, 10), why: 'signed' };   /* a signed paper: the day it was signed */
-  if (!dd.date) dd = { date: nowIso().slice(0, 10), why: 'upload' };
+  if (!dd.date) dd = { date: window._gcDay(), why: 'upload' };
   return Object.assign({}, doc, { uploadedAt: postedIso(doc), docDate: dd.date, docDateWhy: dd.why, contract: doc._contract === true || Cx.isContractDoc(doc) });
 }
 /* post(pid, doc, items) → the number of rows added + changed (the ZIP import's count) */
@@ -244,7 +244,7 @@ function viaAdd(recs, plain){
 var TXT_OK = /\.(pdf|docx)$/i, SCH_OK = /\.(xlsx|xlsm|xls|csv|txt|pdf|docx)$/i;
 var CT_NAME = /\b(contract|agreement|exhibit|appendix|attachment)\b/i, CT_NOT = /\bsub\b|subcontract|sub-?contractor|change\s*order|invoice|lien|waiver|insurance|\bcoi\b|\bw-?9\b|payroll|pay\s*app|schedule\s+of\s+values/i;
 function posted(d){ return s(d.uploadedAt || d.savedAt || d.createdAt || d.uploaded || d.date); }
-function postedIso(d){ var t = s(d.uploadedAt || d.savedAt || d.createdAt); if (/^\d{4}-\d{2}-\d{2}T/.test(t)) return t; var u = s(d.uploaded || d.date).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(u)) return nowIso(); return u === nowIso().slice(0, 10) ? nowIso() : u + 'T12:00:00.000Z'; }   /* a job upload keeps only the day */
+function postedIso(d){ var t = s(d.uploadedAt || d.savedAt || d.createdAt); if (/^\d{4}-\d{2}-\d{2}T/.test(t)) return t; var u = s(d.uploaded || d.date).slice(0, 10); if (!/^\d{4}-\d{2}-\d{2}$/.test(u)) return nowIso(); return u === window._gcDay() ? nowIso() : u + 'T12:00:00.000Z'; }   /* a job upload keeps only the day */
 function isNew(d){ return posted(d).slice(0, 10) >= SINCE.slice(0, 10); }
 function owns(d){ return !!d && (!!d.schedNew || isNew(d)); }
 function kindOf(d){

@@ -2922,7 +2922,7 @@ function cleanSettings(b, cur){
   if (b.claimsTo && typeof b.claimsTo === 'object') {   /* patch CLAIMLEAD */
     const em = low(b.claimsTo.email);
     if (em && !/^[^@\s]+@[^@\s]+\.[a-z]{2,}$/.test(em)) throw new Error('The claims assignee e-mail does not look right.');
-    out.claimsTo = { name: s(b.claimsTo.name).slice(0, 80), email: em };
+    out.claimsTo = { name: s(b.claimsTo.name).slice(0, 80), email: em, mode: s(b.claimsTo.mode) === 'admins' ? 'admins' : '' };   /* patch CLAIMGIVE */
   }
   if (b.alertTo != null) {   /* patch ALERTTO */
     const l = (Array.isArray(b.alertTo) ? b.alertTo : s(b.alertTo).split(/[,;\s]+/)).map(x => low(x && typeof x === 'object' ? x.email : x)).filter(Boolean);

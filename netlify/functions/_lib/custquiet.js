@@ -335,7 +335,7 @@ let massStore = null, massMem = { c: [] }, massCard = null;
 const personAls = new (require('async_hooks').AsyncLocalStorage)();
 /* a staff member's own click: their whole request runs inside. box.held = how many of its messages now wait on the card */
 function byPerson(fn){ return personAls.run({ person: true, held: 0, up: personAls.getStore() }, fn); }
-function massBox(fn){ const up = personAls.getStore() || {}; return personAls.run({ person: !!up.person, held: 0, up: personAls.getStore() }, async () => { const r = await fn(); return { result: r, held: personAls.getStore().held }; }); }
+function massBox(fn){ const up = personAls.getStore() || {}; return personAls.run({ person: !!up.person, held: 0, up: personAls.getStore() }, async () => { const r = await fn(), b = personAls.getStore(); return { result: r, held: b.held, ids: b.ids || [] }; }); }
 function personWrap(h){ return function(event, c){ return byPerson(async () => { const r = await h(event, c), n = (personAls.getStore() || {}).held;
   if (n && r && typeof r.body === 'string') { try { const j = JSON.parse(r.body); if (j && typeof j === 'object' && !Array.isArray(j)) { j.massHeld = n; j.massSay = MASS_SAY(n); r.body = JSON.stringify(j); } } catch (e) {} } return r; }); }; }
 function MASS_SAY(n){ return '✋ ' + n + (n === 1 ? ' message waits' : ' messages wait') + ' on ✅ Approvals — the same message was going to many people'; }
@@ -405,7 +405,7 @@ async function mass(lk, opts, info){
   const c = lk === 'sms' ? classify('https://api.twilio.com/Messages.json', { method: 'POST', body: bodyText(opts) }) : massItem(lk, opts);
   let h = null; try { h = await holdMass(c, r, cls, to); } catch (e) { h = null; }
   if (!h) return refuse('The same message was going to many people — it was NOT sent.');
-  { let b = personAls.getStore(); while (b) { b.held = (b.held || 0) + 1; b = b.up; } }
+  { let b = personAls.getStore(); while (b) { b.held = (b.held || 0) + 1; b.ids = (b.ids || []).concat([{ id: h.id, dup: h.dup === true }]); b = b.up; } }
   try { await syncMassCard(r.id, r.card, h.n); } catch (e) { try { console.log('[nomass] card: ' + s(e && e.message)); } catch (x) {} }
   try { console.log('[nomass] held (' + cls + ', ' + lk + ') #' + h.n + ' of ' + r.card); } catch (e) {}
   const res = heldResponse(c, { id: h.id, releaseAt: iso(nextRelease(t)) }); try { res.headers.set('x-gc-mass', '1'); } catch (e) {} return res;
@@ -417,7 +417,7 @@ async function holdMass(c, r, cls, to){
   const t = now(), c0 = ctx(), meta = Object.assign({}, (c0 && c0.meta) || {}), sub = subCtx(), ak = autoKind(), big = JSON.stringify(c.payload || '').length > 400000; let out = null;
   await cas(st => {
     out = null; const same = st.items.filter(x => x.mass === r.id && x.status === 'mass'), dup = same.find(x => meets(x.massTo, to));
-    if (dup) { out = { id: dup.id, n: same.length }; return false; }
+    if (dup) { out = { id: dup.id, n: same.length, dup: true }; return false; }
     if (same.length >= MASS_KEEP || big) { out = null; return false; }
     const item = { id: newId(), kind: c.kind, to: s(c.to).slice(0, 300), from: s(c.from).slice(0, 40), body: c.kind === 'sms' ? s(c.body).slice(0, 1600) : undefined, media: c.media, payload: c.kind === 'sms' ? undefined : c.payload,
       heldAt: iso(t), releaseAt: iso(t), status: 'mass', mass: r.id, massTo: to, tries: 0, meta: Object.assign(meta, sub ? { sub: true } : {}), rule: sub || meta.manual ? 'post' : 'cust', auto: isAuto() || undefined, autoKind: ak ? s(ak.kind) : undefined, tag0: tag() || undefined,
@@ -426,9 +426,8 @@ async function holdMass(c, r, cls, to){
   });
   return out;
 }
-/* the ONE card (made at the first held one; its number refreshed at 2, 5, 10, 25 … and by the 5-minute run) */
+/* the ONE card (made at the first held one; its number is right after every one: patch SENTFAIL) */
 async function syncMassCard(id, card, n, force){
-  if (!force && [1, 2, 5, 10, 25, 50, 75, 100].indexOf(n) < 0) return;
   const its = (await list()).filter(x => x.mass === id && x.status === 'mass'); if (!its.length) return;
   if (massCard) return massCard({ id: card, mass: id, items: its });
   const C = require('../portal.js')._core, x0 = its[0], sms = x0.kind === 'sms', m0 = Array.isArray(x0.payload) ? x0.payload[0] : x0.payload || {}, at = iso(now()), esc = v => s(v).replace(/[&<>"]/g, k => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[k]));
@@ -457,6 +456,16 @@ async function massSweep(){ const by = {}; (await list()).forEach(x => { if (x.s
 async function massApprove(id){ let n = 0; await cas(st => { n = 0; st.items.forEach(x => { if (x.mass !== id || x.status !== 'mass') return; x.status = 'held'; x.releaseAt = iso(now()); x.meta = Object.assign({}, x.meta, { massOk: true }); n++; }); return n > 0; }); await massNew(id); return n; }
 /* decided: a later flood of the same message is a new card */
 async function massNew(id){ try { await massCas(st => { const c = arr(st.c).find(x => x.id === id); if (c) { delete c.card; c.id = c.id.split('_')[0] + '_' + now().toString(36); } return true; }); } catch (e) {} }
+/* patch SENTFAIL: "↩ Undo" on an invoice that waits here: its message comes off the list → true; one already on its way or gone stays → false. An empty ✋ card is closed, the others get the right number */
+async function takeBack(ids, why){
+  let gone = false, left = {}; const r = await cas(st => { gone = false; left = {}; const l = st.items.filter(x => ids.indexOf(x.id) >= 0); if (l.some(x => /^(sending|sent)$/.test(x.status))) { gone = true; return false; }
+    let n = 0; l.forEach(x => { if (!/^(mass|held)$/.test(x.status)) return; if (x.status === 'mass') left[x.mass] = 0; x.status = 'skipped'; x.error = why; x.doneAt = iso(now()); delete x.claim; n++; });
+    st.items.forEach(x => { if (x.status === 'mass' && left[x.mass] !== undefined) left[x.mass]++; }); return n > 0; });
+  if (gone) return false; if (!r || !r.ok) return null;
+  for (const id of Object.keys(left)) { try { if (left[id]) await syncMassCard(id, 'appr_mass_' + id, left[id]); else { const C = require('../portal.js')._core, at = iso(now()), is = x => x && s((x.meta || {}).mass) === id && x.status === 'waiting';
+    await C.kvListUpdate(C.AQ_KEY, l => { const y = l.filter(is); if (!y.length) return null; y.forEach(x => { x.status = 'rejected'; x.rejectedBy = 'GrayCo'; x.rejectedAt = x.updatedAt = at; x.reason = 'nothing waits on it any more'; }); return { list: l, check: l2 => !l2.some(is) }; }); await massNew(id); } } catch (e) {} }
+  return true;
+}
 /* patch NEWONLY: January 4 — what was held before it never goes. A person's own scheduled text (rule 'post') and subs stay. → the list for the office */
 async function dropBefore(ms, why){
   let l = []; const go = () => cas(st => { l = []; st.items.forEach(x => { if (!/^(held|mass)$/.test(x.status) || ruleIt(x) !== 'cust' || Date.parse(x.heldAt || 0) >= ms) return;
@@ -623,7 +632,7 @@ async function sendNow(id){
 async function noteNotices(){ try { await cas(st => { if (st.notices) return false; st.notices = true; return true; }); } catch (e) {} }
 async function list(){ const cur = await store.read(); return load(cur.v).items; }
 
-module.exports = { dropBefore, holdStopped, massClass, mass, massApprove, massReject, massSweep, massBox, byPerson, personWrap, syncMassCard, MASS, MASS_KEY, POST_RUN, TZ, KEY, SAY, TEXT_SAY, POST_SAY, START_H, TEXT_START_H, END_H, POST_START_H, POST_END_H, GAP_MS, DAY_MAX, WEEK_MAX, ALLOW, parts, hour, quiet, textQuiet, postQuiet, quietFor, nextRelease, nextPost, slot, isAuto, windowStart, heldNow, atCentral, off, run, ctx, tag, allowed,
+module.exports = { takeBack, dropBefore, holdStopped, massClass, mass, massApprove, massReject, massSweep, massBox, byPerson, personWrap, syncMassCard, MASS, MASS_KEY, POST_RUN, TZ, KEY, SAY, TEXT_SAY, POST_SAY, START_H, TEXT_START_H, END_H, POST_START_H, POST_END_H, GAP_MS, DAY_MAX, WEEK_MAX, ALLOW, parts, hour, quiet, textQuiet, postQuiet, quietFor, nextRelease, nextPost, slot, isAuto, windowStart, heldNow, atCentral, off, run, ctx, tag, allowed,
   classify, decide, guard, hold, heldResponse, heldOf, release, sendNow, noteNotices, list, staffMail,
   _t: { groupItem, innerOf, setNow: f => { nowFn = f; }, setStore: st => { store = st || dbStore; massStore = st ? module.exports._t.memStore() : null; massMem = { c: [] }; }, setMassStore: st => { massStore = st || null; massMem = { c: [] }; }, massMemReset: () => { massMem = { c: [] }; }, setMassCard: f => { massCard = f || null; }, setSender: f => { sender = f || sendItem; }, setAfterSend: f => { afterSend = f || null; }, setStale: f => { staleFn = f || null; }, memStore: function(){
     let row = null, n = 0;

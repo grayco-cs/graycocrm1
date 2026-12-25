@@ -67,6 +67,7 @@ globalThis.fetch = async (url, o) => {
   await new Promise(r => setImmediate(r));
   const u = new URL(url);
   CALLS.push(method + ' ' + u.host + u.pathname);
+  if (u.hostname === 'api.resend.com' && globalThis.GC_MAIL_DOWN) return res(500, { message: 'The mail company does not answer' });
   if (u.hostname === 'api.resend.com') { RESEND.push(body(o)); return res(200, { id: 'em_' + RESEND.length }); }
   if (u.hostname === 'api.companycam.com') return res(200, []);
   if (u.hostname !== SB_HOST) return res(404, {});

@@ -310,18 +310,19 @@ function closeoutState(c, p, opts){
       : supp.state === 'requested' ? 'Supplement requested ' + money0(supp.requested) + (supp.sentAt ? ' · sent ' + ymd(supp.sentAt) : ' · waiting for approval')
       : supp.state === 'approved' ? 'Supplement approved ' + money0(supp.approved != null ? supp.approved : supp.requested)
       : supp.state === 'denied' ? 'Supplement denied' : 'Not checked yet — always first' });
-  var depOpen = !(dep.received && num(dep.received.amount) >= 0 && dep.received.at) && !dep.denied;
+  var paidAll = m.hasEstimate === true && num(m.paidCarrier) > 0 && num(m.carrierOwes) < 1;   /* patch INSEND: one check that paid everything closes this step too */
+  var depOpen = !(dep.received && num(dep.received.amount) >= 0 && dep.received.at) && !dep.denied && !paidAll;
   steps.push({ k: 'dep', l: 'Depreciation release', done: !depOpen,
-    text: dep.received ? 'Received ' + money0(dep.received.amount) + ' ' + ymd(dep.received.at) : dep.denied ? 'Denied ' + ymd(dep.deniedAt)
+    text: dep.received ? 'Received ' + money0(dep.received.amount) + ' ' + ymd(dep.received.at) : dep.denied ? 'Denied ' + ymd(dep.deniedAt) : paidAll ? 'The insurance company has paid everything'
       : dep.requestedAt ? 'Requested ' + ymd(dep.requestedAt) + (dep.sentAt ? ' · sent ' + ymd(dep.sentAt) : ' · waiting for approval') : 'Not requested yet' });
   var suppOpen = supp.state === 'requested';
-  var nextFollow = function(sentAt, list){ var last = [s(sentAt)].concat(arr(list).map(function(x){ return s(x.at); })).filter(Boolean).sort().pop(); return last ? addDays(last, FOLLOW_DAYS) : ''; };
-  var open = due && (!suppDone || depOpen || suppOpen);
+  var nextFollow = function(sentAt, list, every){ var last = [s(sentAt)].concat(arr(list).map(function(x){ return s(x.at); })).filter(Boolean).sort().pop(); return last ? addDays(last, every || FOLLOW_DAYS) : ''; };
+  var open = due && s(c && c.phase) !== 'Closed' && (!suppDone || depOpen || suppOpen);
   return {
     due: due, open: open, steps: steps, suppDone: suppDone, suppOpen: suppOpen, depOpen: depOpen,
     canRequestDep: suppDone, depRequested: !!dep.requestedAt,
     followDep: dep.sentAt && depOpen ? { next: nextFollow(dep.sentAt, f.dep), count: arr(f.dep).length } : null,
-    followSupp: supp.sentAt && suppOpen ? { next: nextFollow(supp.sentAt, f.supp), count: arr(f.supp).length } : null,
+    followSupp: supp.sentAt && suppOpen ? { next: nextFollow(supp.sentAt, f.supp, 14) /* patch INSEND */, count: arr(f.supp).length } : null,
     depOwed: depOpen ? r2(m.depOutstanding) : 0, suppPending: suppOpen ? r2(supp.requested) : 0
   };
 }

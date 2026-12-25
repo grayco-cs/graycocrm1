@@ -180,6 +180,7 @@ function insMarks(p, data){
 /* an insurance / restoration / mitigation job (the claim card, insurance wording, the welcome kind) */
 function insuranceType(p, data){
   if (!p) return false;
+  if (p.isInsurance === false && !s(p.insuranceTaggedBy) && data && data.leads) { const R = require('./insrule.js'); if (R.ofJob(p, R.leadOf(p, arr(data.leads)))) return true; }   /* patch CLAIMJOB */
   if (p.isInsurance === false) return false;   /* ruled out by hand on the job — final, as everywhere in the CRM */
   if (p.isInsurance === true && s(p.insuranceTaggedBy) !== 'auto') return true;   /* set by a person, or made from a claim */
   return !!insMarks(p, data);
@@ -216,8 +217,8 @@ function adjusterOf(p, c){
   if (p.portalShowAdjuster === false || jobState(p).hideAdjuster === true) return null;
   const ca = c && c.adjuster && typeof c.adjuster === 'object' ? c.adjuster : {};
   const pa = p.adjuster && typeof p.adjuster === 'object' ? p.adjuster : {};
-  const name = clip(ca.name || p.adjusterName || (typeof p.adjuster === 'string' ? p.adjuster : pa.name), 60);
-  const phone = clip(ca.phone || p.adjusterPhone || pa.phone, 40);
+  const IR = require('./insrule.js'), name = clip(IR.personName(ca.name || p.adjusterName || (typeof p.adjuster === 'string' ? p.adjuster : pa.name)), 60);   /* patch CLAIMJOB: a name and a number, or nothing */
+  const phone = clip(IR.phoneOnly(ca.phone || p.adjusterPhone || pa.phone), 40);
   return name || phone ? { name: name, phone: phone } : null;
 }
 /* opts: { inspNow: number (INSP's automatic step, when the job has the insurance view), words: [carrier names …] } */

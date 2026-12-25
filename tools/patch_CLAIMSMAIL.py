@@ -6,7 +6,7 @@ R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); P = os.path.joi
 t = open(P, encoding='utf-8', newline='').read()
 def once(a, b, what):
     global t, n
-    if b in t: return
+    if b in t or 'patch CLAIMBOX' in t: return   # CLAIMBOX comes after this one and changes some of its lines
     if t.count(a) != 1: sys.exit('CLAIMSMAIL: %s found %d times' % (what, t.count(a)))
     t = t.replace(a, b); n += 1
 once("""function toMatch(){ return inboxItems().filter(function(x){ return x.status === 'to-match'; })""", """function toMatch(){ return inboxItems().filter(function(x){ return (x.status === 'to-match' || x.status === 'loading') && !MAIL_LET[x.id]; })""", 'toMatch')

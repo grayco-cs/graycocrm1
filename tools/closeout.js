@@ -207,7 +207,7 @@ function combined(pid, list){
           put('Closeout package', 22, bold); y -= 4;
           put(s(p.name), 14, bold); if (s(p.address)) put(s(p.address), 11);
           var pl = W._gcPoLine ? W._gcPoLine(p) : (s(p.autoPO) ? 'Our PO: ' + s(p.autoPO) : ''); if (pl) put(pl, 11);
-          put('GrayCo Construction Services, LLC - ' + new Date().toISOString().slice(0, 10), 10); y -= 10;
+          put('GrayCo Construction Services, LLC - ' + window._gcDay(), 10); y -= 10;
           put('Contents', 13, bold);
           var skipped = [], k = 0;
           list.forEach(function(it, i){ if (y > 60) put((i + 1) + '. ' + (rowOf(it.row) || {}).l + ' - ' + s(it.name), 10); });

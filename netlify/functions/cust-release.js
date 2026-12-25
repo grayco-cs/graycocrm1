@@ -32,6 +32,7 @@ async function customerTurn(out){
   const a = async function(){ try { out.approvals = await core().releaseScheduled({}); } catch (e) { out.approvals = { error: s(e && e.message || e) }; } };
   try { await CQ.massSweep(); } catch (e) {}   /* patch NOMASS */
   if (Math.floor(Date.now() / 300000) % 2) { await a(); await q(); } else { await q(); await a(); }
+  try { out.waited = await core().massSettle(); } catch (e) { out.waited = { error: s(e && e.message || e) }; }   /* patch SENTFAIL: invoices that waited on a ✋ card: gone or refused */
   return out;
 }
 /* patch CUST95: a waiting message that is not true any more was dropped — the job's 💬 says so; an appointment notice → the office calls */

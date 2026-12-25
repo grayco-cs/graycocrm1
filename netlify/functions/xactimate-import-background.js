@@ -164,15 +164,15 @@ function toEstimate(j){
     lines: lines, totals: totals, warnings: (Array.isArray(j.notes) ? j.notes : []).map(s).filter(Boolean).slice(0, 12) };
 }
 async function extract(b64){
-  if (!s(process.env.ANTHROPIC_API_KEY)) throw new Error('ANTHROPIC_API_KEY is not set on Netlify.');
+  if (!s(process.env.ANTHROPIC_API_KEY)) throw new Error('The scan reader is not set up yet. Type the totals in, or ask for the PDF from Xactimate.');
   const rq = request(b64);
   const resp = await fetch(API, { method: 'POST', headers: rq.headers, body: JSON.stringify(rq.body) });
-  if (!resp.ok) { let m = ''; try { const j = await resp.json(); m = s(j && j.error && j.error.message); } catch (e) {} throw new Error('Claude: ' + (m || 'HTTP ' + resp.status)); }
+  if (!resp.ok) { let m = ''; try { const j = await resp.json(); m = s(j && j.error && j.error.message); } catch (e) {} throw new Error('The scan reader did not answer: ' + (m || 'HTTP ' + resp.status)); }
   const st = await readStream(resp);
-  if (st.error) throw new Error('Claude: ' + st.error);
-  if (st.stop === 'refusal') throw new Error('Claude declined to read this file.');
+  if (st.error) throw new Error('The scan reader did not answer: ' + st.error);
+  if (st.stop === 'refusal') throw new Error('The scan reader could not read this file.');
   if (st.stop === 'max_tokens') throw new Error('The estimate is too long to read in one pass — split the PDF (e.g. by coverage) and import each part.');
-  let j; try { j = JSON.parse(st.text); } catch (e) { throw new Error('Claude’s answer was not readable JSON.'); }
+  let j; try { j = JSON.parse(st.text); } catch (e) { throw new Error('The scan reader’s answer was not complete. Try again.'); }
   return toEstimate(j);
 }
 async function saveResult(jobId, rec){

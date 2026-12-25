@@ -10,7 +10,7 @@
    ========================================================================== */
 (function (root, make) { var o = make(); if (typeof module === 'object' && module.exports) module.exports = o; else root.GCSameRec = o; })(typeof self !== 'undefined' ? self : this, function () {
 'use strict';
-var STAMPS = ['updatedAt', 'savedAt', 'sendPress', 'sentBy', 'sentDate', 'sendLog', 'status', 'autoSentAt'];
+var STAMPS = ['updatedAt', 'savedAt', 'sendPress', 'sentBy', 'sentDate', 'sendLog', 'status', 'autoSentAt', 'sendFailed', 'sendWaits'];
 var MONEY = ['payments', 'onlinePays', 'paid', 'paidInFull', 'paidAt', 'paidDate', 'paidAmt', 'amtPaid', 'amountPaid', 'partialPaid', 'openBalance'];
 function s(v){ return v == null ? '' : String(v).trim(); }
 function ms(v){ var t = Date.parse(s(v)); return isFinite(t) ? t : 0; }
@@ -21,11 +21,12 @@ function filled(r){
   if (!r || r.type !== 'client') return r;
   var due = s(r.due) || s(r.dueDate), d = /^\d{4}-\d{2}-\d{2}/.exec(s(r.sentDate || r.sent || r.date || r.created || r.invoiceDate));
   if (!due && d) { d = new Date(d[0] + 'T12:00:00Z'); if (isFinite(d.getTime())) { d.setUTCDate(d.getUTCDate() + 30); due = d.toISOString().slice(0, 10); } }
-  return Object.assign({}, r, { due: s(r.due) || due, dueDate: s(r.dueDate) || due, terms: s(r.terms) || 'Net 30' });
+  return Object.assign({}, r, { due: s(r.due) || due, dueDate: s(r.dueDate) || due, terms: s(r.terms) || 'Net 30', created: s(r.created) || s(r.date) });
 }
 function same(a, b){
   a = filled(a); b = filled(b);
   var k = {}; Object.keys(a || {}).concat(Object.keys(b || {})).forEach(function(x){ if (STAMPS.indexOf(x) < 0 && x.charAt(0) !== '_') k[x] = 1; });
+  if (a && b && (s(a.sendFailed) || s(b.sendFailed) || s(a.sendWaits) || s(b.sendWaits)) && !a.dueTyped && !b.dueTyped) { delete k.due; delete k.dueDate; }   /* patch SENTFAIL: a Send that did not go had counted a due date, and its late save can put that date on the cloud's copy after this screen took it back; that is no person's change (one a person typed carries dueTyped) */
   return Object.keys(k).every(function(x){ return val(a, x) === val(b, x); }) && (s(a.status).toLowerCase() === s(b.status).toLowerCase() || /^(draft|pending|pm_review|sent|)$/.test(s(b.status).toLowerCase()));
 }
 function over(r, rec){ var o = Object.assign({}, r || {}, rec); MONEY.forEach(function(k){ if (r && r[k] !== undefined) o[k] = r[k]; else delete o[k]; }); return o; }

@@ -8,6 +8,7 @@
 The same in tools/fieldsimple.js and tools/pmfield2_tail.js. A second run prints "already patched"."""
 import os
 R = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
+if 'patch APMCO' in open(os.path.join(R, 'index.html'), encoding='utf-8').read(): print('COSEND already patched (patch APMCO is on top of it)'); raise SystemExit(0)
 HOLD = "'<div style=\"margin:10px 0 0\"><label style=\"display:flex;align-items:center;justify-content:center;min-height:48px;border:1px solid #d1d5db;border-radius:12px;background:#fff;font-weight:700;font-size:16px;margin:0;cursor:pointer\">"
 E = [
  # ── 1a. the desk form's own save takes the proof along ──
