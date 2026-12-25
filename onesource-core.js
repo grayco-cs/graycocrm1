@@ -202,10 +202,16 @@ function joinHist(win, other){
   }
   var at = stampAfter(stampOf(win), stampOf(other)); if (at) o.updatedAt = at; return o;
 }
+/* patch PARTLABEL (12/25): the same payments on both copies, one says part paid, the other overdue or sent: part paid */
+function partLabel(y, said){
+  if (!/^(overdue|sent|viewed)$/.test(low(y.status))) return y; var sum = sumRows(payRows(y)); if (!(sum > 0.004) || sum > invAmount(y) - 0.005) return y;
+  return said.some(function(c){ return low(c.status) === 'partial' && Math.abs(sumRows(payRows(c)) - sum) < 0.005; }) ? Object.assign({}, y, { status: 'partial', updatedAt: stampAfter(stampOf(said[0]), stampOf(said[1])) || y.updatedAt }) : y;
+}
 function joinInv(win, other){
   if (!win || !other || win === other) return win;
+  var said = [win, other];
   win = joinHist(win, other);   /* patch PAYKEEP */
-  var y = joinPays(win, other), ids = onlineIds(y, other), have = Array.isArray(y.onlinePays) ? y.onlinePays : [];
+  var y = partLabel(joinPays(win, other), said), ids = onlineIds(y, other), have = Array.isArray(y.onlinePays) ? y.onlinePays : [];
   return ids.length > have.length ? Object.assign({}, y, { onlinePays: ids }) : y;
 }
 function joinPays(win, other){
