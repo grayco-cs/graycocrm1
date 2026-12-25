@@ -351180,7 +351180,7 @@ function hideByLabel(root){
     if (TILE_HIDE.test(t)) { var tile = e.parentElement; if (tile && tile !== root && txt(tile).length < 160) hide(tile, 'tile'); continue; }
     if (CARD_HIDE.test(t) && /^(b|strong|h1|h2|h3|h4|div|span)$/i.test(e.tagName)) {
       /* the card: the first ancestor holding more than the heading (never the page, the tab strip or the back button) */
-      var c = e, up = 0; while (c.parentElement && c.parentElement !== root && up < 4 && txt(c).length <= t.length + 4) { c = c.parentElement; up++; }
+      var c = e, up = 0; while (c.parentElement && c.parentElement !== root && up < 4 && txt(c).length <= t.length + 4) { if (/(^| )gc-fs-job( |$)/.test(c.parentElement.className)) { hide(c, 'card'); c = root; break; } c = c.parentElement; up++; }   /* patch APMJOBPHONE: the row, never the whole job page on the phone */
       if (c !== root && txt(c).length > t.length + 4 && txt(c).length < 3000 && !/←\s*All Projects/.test(txt(c)) && !c.querySelector('[data-gc-pmtabs]')) hide(c, 'card');
     }
   }
