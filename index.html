@@ -214157,9 +214157,9 @@ function derivedStage(c){
   return m || 'fnol';
 }
 function stageOf(c){
-  var x = c && c.ins4, k = x && x.stage;
+  var x = c && c.ins4, k = x && x.stage, F = W._gcClaimSteps, to = F && F.shown ? F.shown(c) : ''; if (to) return derivedStage(Object.assign({}, c, { phase: to }));   /* patch CLAIMSWITCH: the proof is ahead of the saved status: the list says what the claim says */
   if (k && SK[k] && SK[k].ph === s(c.phase)) return k === 'final' && s(c.depRequestedAt) ? 'depreq' : k;
-  if (k && SK[k] && s(c.phase) === 'Estimate written' && (k === 'est' || k === 'review')) return k;
+  /* patch CLAIMSWITCH: a written estimate is written, whatever was picked before */
   return derivedStage(c || {});
 }
 function stageSince(c){

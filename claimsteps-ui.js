@@ -119,7 +119,17 @@ function easy(A, c){
 
 /* the status follows newer proof, forward only, once per claim and status */
 var RAN = {};
-function run(c, r){ if (c.auto || c.deleted) return; var to = K.follow(r.f); if (!to || RAN[c.id + to]) return; RAN[c.id + to] = 1; G().move(c.id, to).catch(function(){}); }
+/* the status the proof says, when it is ahead of the saved one ('' = the saved one stands). The list, the board and the claim all ask this, so
+   they never say two different things; it is saved when the claim is opened or worked on, never by looking at the list. A status a person picked
+   stands until there is newer proof. Asked many times while a list is drawn: kept for a moment. */
+function ahead(c, f){ return K.follow(Object.assign({}, f, { phaseAt: [s(f.phaseAt), s((c.ins4 || {}).stageAt)].sort().pop() })); }
+var KEPT = {}, ASKING = false;
+function shown(c){
+  if (!c || c.auto || c.deleted || ASKING || K.PHASES.indexOf(s(c.phase)) < 0 || K.PHASES.indexOf(s(c.phase)) >= K.PHASES.indexOf('Submitted to carrier')) return '';
+  var k = [c.phase, c.updatedAt, (c.ins4 || {}).stageAt, arr(c.phaseHistory).length, arr(c.estimates).length].join('|'), h = KEPT[c.id]; if (h && h.k === k && Date.now() - h.at < 5000 && Date.now() >= h.at) return h.v;
+  var v = ''; ASKING = true; try { v = ahead(c, facts(c)); } catch (e) {} ASKING = false; KEPT[c.id] = { k: k, at: Date.now(), v: v }; return v;
+}
+function run(c, r){ if (c.auto || c.deleted) return; var to = ahead(c, r.f); if (!to || RAN[c.id + to]) return; RAN[c.id + to] = 1; G().move(c.id, to).catch(function(){}); }
 
 /* ══ DO THESE TODAY ══════════════════════════════════════════════════════════════════════════════ */
 function today(claims){
@@ -200,5 +210,5 @@ var CSS = '@media (max-width:700px){.gcbb .gcbb-bar:has(+.cst) .gcbb-cmpbtn{disp
   '@container gcbb (max-width:640px){.cst-t{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px}.cst-t .cst-alt{grid-column:1/-1;width:100%}}';
 function css(){ if (D.getElementById('gc-cst-css')) return; var t = D.createElement('style'); t.id = 'gc-cst-css'; t.textContent = CSS; (D.head || D.documentElement).appendChild(t); }
 
-W._gcClaimSteps = { of: of, facts: facts, wrap: wrap, tabs: tabs, easy: easy, today: today, todayHtml: todayHtml, wire: wire };
+W._gcClaimSteps = { shown: shown, of: of, facts: facts, wrap: wrap, tabs: tabs, easy: easy, today: today, todayHtml: todayHtml, wire: wire };
 })(window, document);
