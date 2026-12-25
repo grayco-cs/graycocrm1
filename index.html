@@ -60058,6 +60058,22 @@ function _gcsvAhead(mine, cloud){
     return false;
   }catch(e){ return false; }
 }
+/* patch PAYKEEP: a page left open since before this patch can write its old copy of a bill over the shared one, with a newer stamp: this computer still has the payment (or that a
+   person took it off), the cloud has not. The stamp does not tell, so the payment itself is looked at and the list goes up with the next normal push (no timer of its own; ten times at most). */
+var _gcsvPayTries = {};
+function _gcsvPayAhead(mine, cloud){
+  try{
+    var I = window.GCOneSrc && window.GCOneSrc.inv, c = {}, i, r, x, k, kc, hit = false, last; if(!I || !I.payKnown || !Array.isArray(mine) || !Array.isArray(cloud)) return false;
+    for(i = 0; i < cloud.length; i++) if(cloud[i] && cloud[i].id != null) c[String(cloud[i].id)] = cloud[i];
+    for(i = 0; i < mine.length; i++){
+      r = mine[i]; if(!r || !Array.isArray(r.payHistory) || !(x = c[String(r.id)]) || !(k = I.payKnown(r)) || I.isDead(x) || I.isDead(r)) continue;
+      kc = I.payKnown(x); last = r.payHistory.filter(function(h){ return h && h.at === k; })[0];
+      if(!(k > kc || (k === kc && last && last.kind === 'record' && !last.undone && I.paid(r) && !I.paid(x)))) continue;
+      k = r.id + '|' + k; if((_gcsvPayTries[k] = (_gcsvPayTries[k] || 0) + 1) <= 10) hit = true;
+    }
+    return hit;
+  }catch(e){ return false; }
+}
 /* SAVES: the same records (by id, any order) — a merged list that only re-orders the cloud's is not a change to send */
 function _gcsvSameList(a, b){
   try{
@@ -61226,7 +61242,7 @@ async function pullAll(force){
       // dashboard totals visibly jump on every 30s pull).
       var _rem;
       try{ _rem = JSON.stringify(_val); }catch(e){ _rem = null; }
-      if(_rem !== null && _idbSnapshot[row.key] === _rem){ _pmDone(row.key, row.updated_at, _rem, true); continue; }   /* patch FASTOPEN: already this */
+      if(_rem !== null && _idbSnapshot[row.key] === _rem && !(row.key === 'invs' && _gcsvPayAhead(_val, _cloudRaw))){ _pmDone(row.key, row.updated_at, _rem, true); continue; }   /* patch FASTOPEN: already this */
 
       // SAFETY NET: if this is a list of records (has ids) and not already handled
       // by a specific merge branch above, union-merge it with local rather than
@@ -61258,7 +61274,7 @@ async function pullAll(force){
          this one computer for good (a reload marks everything known too). Now the next push sends it. */
       try{ if(Array.isArray(_cloudRaw)) window._gcsvSeeCloud(row.key, _cloudRaw); }catch(_sc){}   /* SAVES: AFTER the merge — the base of the NEXT one */
       if(_rem !== null){
-        if(Array.isArray(_val) && Array.isArray(_cloudRaw) && _gcsvAhead(_val, _cloudRaw)){ _idbSnapshot[row.key] = '__gc_local_differs__'; try{ if(_spWritten) _spWritten[row.key] = 1; }catch(e){} _gcsvSoon(); }
+        if(Array.isArray(_val) && Array.isArray(_cloudRaw) && (_gcsvAhead(_val, _cloudRaw) || (row.key === 'invs' && _gcsvPayAhead(await idbGet('invs'), _cloudRaw)))){ _idbSnapshot[row.key] = '__gc_local_differs__'; try{ if(_spWritten) _spWritten[row.key] = 1; }catch(e){} _gcsvSoon(); }
         else if(row.key === '__est__gc_rates_v3' && window._gcRates && !window._gcRates.same(_val, _cloudRaw)){ _idbSnapshot[row.key] = '__gc_local_differs__'; try{ if(_spWritten) _spWritten[row.key] = 1; }catch(e){} _gcsvSoon(); }   /* RATEKEEP */
         else _idbSnapshot[row.key] = _rem;
       }
