@@ -190267,7 +190267,7 @@ function workload(){
   aq.concat(arr(localStorage.getItem('gc_approval_queue')), AQC).forEach(function(x){ if (!x || seenA[x.id] || x.status !== 'waiting' || x.step !== 'pm') return; seenA[x.id] = 1; var w = out[s(x.pm)]; if (w) w.approvals++; });
   return Object.keys(out).map(function(k){ return out[k]; }).sort(function(a, b){ return (b.jobs + b.leads) - (a.jobs + a.leads); });
 }
-function loadLine(w){ return w.jobs + ' job' + (w.jobs === 1 ? '' : 's') + ' · ' + w.leads + ' lead' + (w.leads === 1 ? '' : 's') + ' · ' + k0(w.contract) + (w.overdue ? ' · ' + w.overdue + ' overdue' : ''); }
+function loadLine(w){ return w.jobs + ' job' + (w.jobs === 1 ? '' : 's') + ' · ' + w.leads + ' lead' + (w.leads === 1 ? '' : 's') + (W._gcSeesMoney && !W._gcSeesMoney.yes() ? '' : ' · ' + k0(w.contract)) /* patch PMLISTAMT: never written for a person who sees no money */ + (w.overdue ? ' · ' + w.overdue + ' overdue' : ''); }
 function renderWorkload(box){
   css();
   var rows = workload();
