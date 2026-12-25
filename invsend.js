@@ -54,13 +54,15 @@ async function refresh(id){ try { var l = typeof W._gcCloudGet === 'function' ? 
   if (typeof W._setInvoices === 'function') W._setInvoices(map); if (W._crm && Array.isArray(W._crm.invoices)) W._crm.invoices = map(W._crm.invoices); } catch (e) { warn(e); } }
 /* the whole list, the CRM's own save (merged by id) */
 function save(){ try { var l = W._crm && W._crm.invoices; if (Array.isArray(l) && l.length && typeof W._supaUpsert === 'function') W._supaUpsert('invs', l); } catch (e) { warn(e); } }
-var KEYS = ['status', 'sentDate', 'sentBy', 'sendPress', 'autoSentAt'];
+/* sendFailed: the reason as plain words (a list or object would not survive a late save of the older copy) */
+var KEYS = ['status', 'sentDate', 'sentBy', 'sendPress', 'autoSentAt', 'sendFailed'];
 function today(){ return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); }
-function stamp(id, press, auto){ var iv = invOf(id), was = {}, at = new Date().toISOString(); KEYS.forEach(function(k){ was[k] = iv[k]; });
-  var due = R.dueOn(iv, s(iv.sentDate) || today()); was.due = iv.due; was.dueDate = iv.dueDate;
-  put(id, Object.assign({ due: due, dueDate: due, status: /^paid/.test(low(iv.status)) ? iv.status : 'sent', sentDate: s(iv.sentDate) || today(), updatedAt: at, savedAt: at }, press ? { sentBy: press.by, sendPress: press } : auto ? { autoSentAt: at } : {}));
+function stamp(id, press, auto){ var iv = invOf(id), was = {}, at = new Date().toISOString(); KEYS.forEach(function(k){ was[k] = iv[k] !== undefined ? iv[k] : /^(sent(Date|By)|sendFailed)$/.test(k) ? '' : null; });   /* a missing one is written as empty: a dropped key would come back from the cloud's copy (SENTFAIL) */
+  var due = R.dueOn(iv, s(iv.sentDate) || today()); was.due = iv.due || ''; was.dueDate = iv.dueDate || '';
+  put(id, Object.assign({ due: due, dueDate: due, status: /^paid/.test(low(iv.status)) ? iv.status : 'sent', sentDate: s(iv.sentDate) || today(), updatedAt: at, savedAt: at, sendFailed: '' }, press ? { sentBy: press.by, sendPress: press } : auto ? { autoSentAt: at } : {}));
   return was; }
 function unstamp(id, was){ var at = new Date().toISOString(); put(id, function(x){ return Object.assign({}, was, { updatedAt: at, savedAt: at }); }); }
+function whyOf(v){ return s(v).replace(/^not sent:?\s*/i, '').slice(0, 140); }
 /* what followed a send before: the income line, and the old list on this computer */
 function after(iv){
   try { if (W._gcAddToRegister && iv.pid && iv.type === 'client') W._gcAddToRegister({ srcInvId: iv.id, pid: iv.pid, type: 'income', category: 'Invoice', desc: iv.desc || ('Invoice ' + iv.id), amt: amtOf(iv), date: today(), status: 'invoiced' }); } catch (e) { warn(e); }
@@ -96,7 +98,7 @@ async function go(id, o){
     LOG.push({ id: id, at: press.at, n: i + 1, ok: !!j.ok, why: s(j.error) }); if (LOG.length > 30) LOG.shift();
     if (j.ok) { after(invOf(id) || iv); return { ok: true, say: j.say || 'Sent.' }; }
     if (j.retry || j.offline || j.__status >= 500) { after(invOf(id) || iv); return { ok: true, later: true, say: 'Saved. The connection is slow: it goes out by itself as soon as it is through. No need to press again.' }; }
-    if (j.failed || j.card) return { ok: false, error: j.say || j.error || 'It could not be sent. It waits in Approvals.' };
+    if (j.failed || j.card) { unstamp(id, Object.assign({}, was, { sendFailed: whyOf(j.why || j.error) || 'it did not go' })); return { ok: false, error: j.say || 'Not sent. The invoice is a draft again. Press Send to try again.' }; }   /* patch SENTFAIL: never "sent" on the page while nothing went */
     unstamp(id, was); return { ok: false, error: j.error || 'It could not be sent. Nothing was changed.' };
   } finally { delete BUSY[id]; redraw(); }
 }
@@ -142,16 +144,26 @@ function ask(id){
 }
 /* handed over or sent from his own phone: recorded with who and when; no "your invoice is ready" text for it (custtext3.js reads handedAt) */
 function hand(id){ try { var iv = invOf(id); if (!iv || !may(iv)) return toast(NOTMINE, true); if (W._gcMarkInvoiceSentFromField) W._gcMarkInvoiceSentFromField(id); var at = new Date().toISOString();
-  put(id, function(x){ return { handedAt: at, handedBy: me().name, sentHow: 'already had it', sentBy: s(x.sentBy) || me().name, sentDate: s(x.sentDate) || today(), updatedAt: at, savedAt: at }; });
+  put(id, function(x){ return { status: /^(|draft|pending|pm_review)$/.test(low(x.status)) ? 'sent' : x.status, sendFailed: '', handedAt: at, handedBy: me().name, sentHow: 'already had it', sentBy: s(x.sentBy) || me().name, sentDate: s(x.sentDate) || today(), updatedAt: at, savedAt: at }; });
   toast('Noted: they already have it. No “invoice is ready” text goes out.'); redraw(); } catch (e) { warn(e); } }
 
 /* ── the Invoices page (patch INVPAGESEND) ── */
 /* a customer invoice this person may send: not paid, not void, never a bill from a sub or a supplier */
 function can(iv){ return !!iv && iv.type === 'client' && !!jobOf(iv) && !/^(paid|void|voided|cancelled|canceled|written off|denied)$/.test(low(iv.status)) && iv.deleted !== true && !iv.archived && may(iv); }
+/* patch SENTFAIL: marked sent here (a person's Send, or by itself), but its card came back: nothing went → the reason, else '' */
+function fell(iv, cards){
+  if (!iv || !cards || iv.type !== 'client' || low(iv.status) !== 'sent' || !(R.press(iv) || iv.autoSentAt)) return '';
+  var x = arr(cards).filter(function(y){ return s(y.id) === 'appr_inv_' + s(iv.id); })[0], at = Date.parse(s((R.press(iv) || {}).at || iv.autoSentAt));
+  return x && low(x.status) === 'waiting' && x.autoFailed && Date.parse(s(x.autoFailed.at)) >= at - 6e4 ? whyOf(x.lastError || x.autoFailed.error) || 'it did not go' : ''; }
+/* the page was closed before the answer came: back to draft, with the reason (called by the page's own invoice check) */
+function putBack(){ var l = cardList(), n = 0; if (!l) return; arr(crm().invoices).forEach(function(r){ if (n >= 3 || BUSY[s(r.id)] || !may(r) || arr(r.payments).length) return; var w = fell(r, l); if (!w) return; n++;
+  var at = new Date().toISOString(); put(s(r.id), { status: 'draft', sentDate: '', sentBy: '', sendPress: null, sendFailed: w, updatedAt: at, savedAt: at }); }); }
 /* what really happened, from the records alone; '' when it is not certain. cards = the approvals list (null: not loaded).
    Its card says how it really left (went: written by the server when the mail or text company took it; empty when a guard kept it back and on cards
    from before this). No card at all and only the mark, with who pressed it → "Marked sent by hand". */
 function wordOf(iv, cards){
+  if (iv && iv.type === 'client' && low(iv.status) === 'draft' && s(iv.sendFailed)) return 'Not sent: ' + s(iv.sendFailed).slice(0, 90);   /* patch SENTFAIL */
+  var fx = fell(iv, cards); if (fx) return 'Not sent: ' + fx.slice(0, 90);
   if (!iv || !cards || iv.type !== 'client' || !/^(sent|overdue|partial|paid)$/.test(low(iv.status))) return '';
   var id = s(iv.id), mine = arr(cards).filter(function(x){ return s(x.id) === 'appr_inv_' + id || (s((x.meta || {}).invoiceId) === id && /^(invoice|final_invoice)$/.test(low(x.kind))); });
   if (mine.length) { var x = mine.filter(function(y){ return low(y.status) === 'sent' && s(y.went) && isFinite(Date.parse(s(y.sentAt))); }).sort(function(a, b){ return s(b.sentAt).localeCompare(s(a.sentAt)); })[0];
@@ -160,18 +172,18 @@ function wordOf(iv, cards){
 var ASKED = 0;
 function cardList(){ var a = null; try { a = W._gcCustApprovals ? W._gcCustApprovals() : null; } catch (e) {} return a && a.loadedAt ? a.all : null; }
 function word(n, iv){ if (iv) n._gcIv = iv; var l = cardList(), t = wordOf(n._gcIv, l); if (n.textContent !== t) n.textContent = t;
-  n.style.cssText = t ? 'display:block;margin-top:3px;font-size:11px;color:#4b5563;white-space:nowrap' : ''; if (!l && !ASKED) { ASKED = 1; later(words, 50); } }
+  n.style.cssText = t ? 'display:block;margin-top:3px;font-size:11px;' + (/^Not sent/.test(t) ? 'color:#9a3412;max-width:190px;white-space:normal' : 'color:#4b5563;white-space:nowrap') : ''; if (!l && !ASKED) { ASKED = 1; later(words, 50); } }
 /* the list is read again after a Send; when the card is not in it yet (a read that had already started), up to two more times, never on its own */
 function words(again){ var k = again > 0 ? again : 0, f = function(){ var miss = false; D.querySelectorAll('[data-inv-word]').forEach(function(n){ word(n); var p = n._gcIv && !n.textContent && R.press(n._gcIv); if (p && Date.now() - Date.parse(p.at) < 6e5) miss = true; }); if (miss && k < 2) later(function(){ words(k + 1); }, 4000); };
   try { if (D.querySelector('[data-inv-word]') && W._gcApprovalsRefresh) Promise.resolve(W._gcApprovalsRefresh()).then(f, f); } catch (e) { warn(e); } }
 
 /* ── from the one date on: the drafts the CRM made (called by the page's own invoice check) ── */
 function sweep(now){
-  now = now || Date.now(); if (!R.on(now)) return 0;
+  now = now || Date.now(); try { putBack(); } catch (e) { warn(e); } if (!R.on(now)) return 0;
   try { if (W._gcStaleGate && W._gcStaleGate.holdSweeps()) return 0; } catch (e) {}
   var n = 0; arr(crm().invoices).forEach(function(r){
     if (n >= 3 || r.type !== 'client' || low(r.status) !== 'draft' || r.deleted === true || r.archived || r.coWait || r._pmDenied === true || r.needsReview === true || BUSY[s(r.id)]) return;
-    if (r.autoSentAt || s(r.draftBy) || (W.GCSentProof && W.GCSentProof.ofRecord(r))) return;   /* it went out before and somebody put it back to draft: a person decides now */
+    if (r.autoSentAt || r.sendFailed || s(r.draftBy) || (W.GCSentProof && W.GCSentProof.ofRecord(r))) return;   /* it went out before and somebody put it back to draft: a person decides now */
     if (!R.goesAlone(r, now) || !jobOf(r) || !may(r) || papers(r).length) return;
     n++; stamp(s(r.id), null, true); });
   return n;

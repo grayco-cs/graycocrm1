@@ -10,7 +10,7 @@
    ========================================================================== */
 (function (root, make) { var o = make(); if (typeof module === 'object' && module.exports) module.exports = o; else root.GCSameRec = o; })(typeof self !== 'undefined' ? self : this, function () {
 'use strict';
-var STAMPS = ['updatedAt', 'savedAt', 'sendPress', 'sentBy', 'sentDate', 'sendLog', 'status', 'autoSentAt'];
+var STAMPS = ['updatedAt', 'savedAt', 'sendPress', 'sentBy', 'sentDate', 'sendLog', 'status', 'autoSentAt', 'sendFailed'];
 var MONEY = ['payments', 'onlinePays', 'paid', 'paidInFull', 'paidAt', 'paidDate', 'paidAmt', 'amtPaid', 'amountPaid', 'partialPaid', 'openBalance'];
 function s(v){ return v == null ? '' : String(v).trim(); }
 function ms(v){ var t = Date.parse(s(v)); return isFinite(t) ? t : 0; }

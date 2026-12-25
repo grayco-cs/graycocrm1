@@ -128,9 +128,11 @@ function say(o, name){
   if (o.held) return NC().started() ? 'Saved. It goes to ' + to + ' when data-entry mode ends.' : 'Saved, not sent. Messages to customers start January 4 and nothing from before goes out. Press Send again then.';
   if (o.scheduled) return 'Sent. ' + to + ' sees it in the portal now; the message goes at 9 AM.';
   if (o.sending) return 'It is on its way to ' + to + '.';
-  if (o.failed) return 'Could not send it: ' + s(o.error) + '. It waits in Approvals.';
+  if (o.failed) return 'Not sent: ' + (s(o.error).replace(/^not sent:?\s*/i, '').replace(/[\s.]+$/, '') || 'it did not go') + '. The invoice is a draft again. Press Send to try again.';   /* patch SENTFAIL */
   return 'Sent to ' + to + '.';
 }
+/* patch SENTFAIL: it did not go: the copy the press brought along is no longer laid over the saved invoice (the portal would show it as sent) */
+async function dropCopy(D, id, em){ try { await D.kvListUpdate(SENT, function(l){ const y = arr(l).filter(function(x){ return !(s(x.id) === id && x.inv && low(x.by) === em); }); return y.length === arr(l).length ? { list: null } : { list: y, check: function(l2){ return !arr(l2).some(function(x){ return s(x.id) === id && x.inv && low(x.by) === em; }); } }; }); } catch (e) {} }
 /* another press (or the other computer) may be sending this same card right now: look again for a moment before saying anything */
 async function settle(D, cid){
   for (let i = 0; ; i++) {
@@ -185,7 +187,11 @@ async function send(body, who, D){
   }
   const o = await settle(D, cid);
   if (o.sent || o.scheduled) await NC().invDone(D.kvListUpdate, id, press.by);   /* NEWONLY: "was not sent, press Send again" */
-  return out(200, Object.assign({ ok: !(o.failed || o.card), id: cid, invoiceId: id, say: say(o.card ? { failed: true, error: 'it needs a decision' } : o, name) }, o));
+  if (o.failed || o.card || /^(expired|rejected)$/.test(s(o.status))) {   /* patch SENTFAIL: also a card that was closed instead of sent */
+    let why = s(o.error); if (!why) { const l = await D.kvListRead(D.AQ_KEY), x = l && arr(l.list).find(function(y){ return s(y.id) === cid; }); why = s(x && (x.lastError || x.note)) || 'it waits for a decision in Approvals'; }
+    await dropCopy(D, id, em); return out(200, Object.assign({}, o, { ok: false, failed: true, id: cid, invoiceId: id, why: why.slice(0, 200), say: say({ failed: true, error: why }, name) }));
+  }
+  return out(200, Object.assign({ ok: true, id: cid, invoiceId: id, say: say(o, name) }, o));
 }
 /* what an approval on a "make this invoice" card does (staff text on the card) */
 function cardSay(amount){ return +amount > 0 ? 'Approve → the invoice is made and sent to the customer. One OK, no second card.' : 'Approve → the CRM makes the draft invoice. Type the amount on it, then press Send.'; }

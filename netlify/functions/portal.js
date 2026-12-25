@@ -3448,6 +3448,10 @@ async function approvalAction(body, who){
     return { status: 200, out: { ok: true, released: true, sent: false, item: rr.result, hold: await holdForItem(rr.result) } };
   }
   if (op === 'approve' && body.noSend !== true) { const hd = await holdForItem(it0); if (hd && hd.active) return { status: 409, out: { ok: false, held: true, hold: hd, error: holdSay(hd) } }; }   /* patch CARDSRC */
+  if (op === 'approve' && body.noSend !== true && /^(invoice|final_invoice)$/.test(s(it0.kind)) && s((it0.meta || {}).invoiceId)) {   /* patch SENTFAIL: a draft never goes out from its card (a Send that failed put it back to draft): Send on the invoice does both */
+    let ij = null; try { ij = invoiceAndJob(await crmData(true), s(it0.meta.invoiceId)); } catch (e) {}
+    if (ij && low(ij.r.status) === 'draft') return { status: 409, out: { ok: false, draft: true, invoiceId: s(ij.r.id), error: 'This invoice is a draft. Press Send on the invoice (job → Invoices & Payments). This card then closes by itself.' } };
+  }
   if (op === 'reject') {
     if (body.sendBack === true && s(body.reason).length < 3) return { status: 400, out: { ok: false, needsReason: true, error: 'A send-back needs a reason — say what needs fixing.' } };   /* patch APPRFAST */
     let massNo = '';

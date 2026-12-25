@@ -6521,7 +6521,7 @@ var ROWS = [
   ['x10_code_wipe', 'rec', 'C', 0, 0, 'server', 'Access-code wipe', 'Deletes the stored door / gate codes of closed jobs.'],
   ['auto_clockout', 'rec', 'C', 0, 1, 'server', 'Auto clock-out after 5 PM', 'An hourly person still clocked in after 5 PM Central with no CRM activity after 5 PM (checked 30 minutes after, Payroll → Settings) is clocked out AT 5:00 PM, marked "auto clock-out (left after 5 PM)", and a ⏱ Check clock-out card goes to the office; a To-Do of their own the next morning. Someone who clocked in at / after 5 PM (or worked late) is never clocked out — flagged only. Never texts or e-mails.'],   /* STAYIN (owner 12/9); PAYREVIEW (owner 12/14): 5:00 PM + office card */
   ['payroll_server_draft', 'rec', 'C', 0, 1, 'server', 'Payroll draft by the server (every 2 weeks)', 'At 6 AM Central the day after each pay-period cut-off the server figures the payroll draft (hours, overtime per work week, salary, commission paid when the customer pays — gross pay and hours only; ADP does taxes) and puts ONE card on ✅ Approvals for the office / an owner. Nothing is paid or sent.'],   /* PAYREVIEW (owner 12/14) */
-  ['invoice_autopost', 'rec', 'C', 0, 0, 'page', 'Invoice 1-day auto-post — retired', 'Stays OFF (patch SENTTRUTH): it wrote “Sent” on a draft after a day while nothing went to the customer. A draft waits for a person’s Send; from Feb 1 the invoices the CRM makes go out by themselves. Never part of “turn on everything”.', 0, 1, 1],
+  ['invoice_autopost', 'rec', 'C', 0, 0, 'page', 'Invoice 1-day auto-post — retired', 'Stays OFF: it wrote “Sent” on a draft after a day while nothing went to the customer. A draft waits for a person’s Send; from Feb 1 the invoices the CRM makes go out by themselves. Never part of “turn on everything”.', 0, 1, 1],
   ['expense_autopost', 'rec', 'C', 0, 0, 'page', 'Expense 5-day auto-post', 'Matched expenses are posted to the job P&L after 5 days; unmatched ones escalated.'],
   ['progress_autodraw', 'rec', 'C', 0, 1, 'page', 'Progress-slider auto-draw', 'A person dragging a job\'s progress past a draw milestone makes that draw\'s invoice (several at once: one invoice). Pay on completion or no schedule: only 100% makes the final invoice, due on completion + the job\'s 15 / 30 days. It reaches the customer portal 2 minutes later (Undo until then). No e-mail or text; a past job and automatic % changes are never billed this way.'],   /* patch PAYTERMS2 (owner 12/17): ON by default */
   /* patch CLOSEOUT2 (owner 12/17: "take it off"): 'cc_pct_sync' (CompanyCam % -> job %) is retired — removed from this list; the page's code path is archived (tools/archive/cc_pct_sync_page.js). */
@@ -55427,7 +55427,7 @@ function today(){return new Date(Date.now()-new Date().getTimezoneOffset()*6e4).
 function fmt$(n){return '$'+(parseFloat(n)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});}
 
 var css = document.createElement('style');
-css.textContent = '#gc-addco-overlay{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.85);z-index:9800;display:none;align-items:center;justify-content:center;}#gc-addco-overlay.visible{display:flex;}#gc-addco-box{background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;width:min(560px,96vw);padding:24px;font-family:inherit;}.gc-co-inp{background:#ffffff;border:1px solid #e2e8f0;color:#fff;border-radius:6px;padding:8px 10px;font-size:12px;font-family:inherit;outline:none;width:100%;box-sizing:border-box;}.gc-co-inp:focus{border-color:#d4a017;}.gc-co-btn{padding:8px 18px;border-radius:6px;border:none;cursor:pointer;font-size:12px;font-weight:700;font-family:inherit;}.gc-co-btn-p{background:#d4a017;color:#000;}.gc-co-btn-s{background:#ffffff;color:#ccc;border:1px solid #e2e8f0;}';
+css.textContent = '#gc-addco-overlay{position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.85);z-index:9800;display:none;align-items:center;justify-content:center;}#gc-addco-overlay.visible{display:flex;}#gc-addco-box{background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;width:min(560px,96vw);padding:24px;font-family:inherit;}.gc-co-inp{background:#ffffff;border:1px solid #e2e8f0;color:#111827;border-radius:6px;padding:8px 10px;font-size:12px;font-family:inherit;outline:none;width:100%;box-sizing:border-box;}.gc-co-inp:focus{border-color:#d4a017;}.gc-co-btn{padding:8px 18px;border-radius:6px;border:none;cursor:pointer;font-size:12px;font-weight:700;font-family:inherit;}.gc-co-btn-p{background:#d4a017;color:#000;}.gc-co-btn-s{background:#ffffff;color:#334155;border:1px solid #e2e8f0;}';
 document.head.appendChild(css);
 
 var overlay = document.createElement('div');
@@ -55469,6 +55469,7 @@ function open(pid, projName, po, client, pm){
       '<div><div style="font-size:10px;color:#64748b;margin-bottom:4px;">Reason / Type</div><input id="gc-co-reason" class="gc-co-inp" placeholder="Owner request, unforeseen..."></div>',
     '</div>',
     '<div id="gc-co-thresh" style="font-size:11px;margin-bottom:10px;padding:8px 10px;border-radius:6px;background:#eff6ff;color:#1e40af;">Enter an amount above to see approval requirements.</div>','<div id="gc-co-sigwrap" style="display:none;border:1px solid #e2e8f0;border-radius:8px;padding:10px;margin-bottom:14px;">','<div style="font-size:11px;font-weight:700;color:#334155;margin-bottom:8px;">Signatures required (over $2,500)</div>','<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">','<div><div style="font-size:10px;color:#64748b;margin-bottom:4px;">PM signature (type full name)</div><input id="gc-co-sigpm" class="gc-co-inp" placeholder="PM types name to sign"></div>','<div><div style="font-size:10px;color:#64748b;margin-bottom:4px;">Customer signature (type full name)</div><input id="gc-co-sigcust" class="gc-co-inp" placeholder="Customer types name to sign"></div>','</div>','<div style="font-size:10px;color:#334155;margin-top:6px;">Typing a full name in each box records the signature with today\u2019s date &amp; time.</div>','</div>','<div style="margin-bottom:16px;"><div style="font-size:10px;color:#64748b;margin-bottom:4px;">Notes</div><textarea id="gc-co-notes" class="gc-co-inp" style="min-height:60px;resize:vertical;" placeholder="Additional details..."></textarea></div>',
+    '<label style="display:flex;align-items:center;gap:10px;min-height:44px;margin-bottom:6px;font-size:13px;font-weight:600;color:#334155;cursor:pointer;"><input type="checkbox" id="gc-co-mkdoc" style="width:20px;height:20px;flex:none;accent-color:#2563eb;">Also make the change order document to print or send</label>',   /* patch SENTFAIL */
     '<div id="gc-co-err" style="color:#dc2626;font-size:11px;margin-bottom:8px;"></div>',
     '<div style="display:flex;gap:8px;justify-content:flex-end;">',
       '<button class="gc-co-btn gc-co-btn-s" onclick="window.gcAddCO.close()">Cancel</button>',
@@ -55566,6 +55567,7 @@ window.gcAddCO = {
     var reason = ((document.getElementById('gc-co-reason')||{}).value||'').trim();
     var notes  = ((document.getElementById('gc-co-notes')||{}).value||'').trim();
     var errEl  = document.getElementById('gc-co-err');
+    var doGen  = !!(document.getElementById('gc-co-mkdoc')||{}).checked;   /* patch SENTFAIL */
 
     if(!desc){ if(errEl) errEl.textContent='Description is required.'; return; }
     if(!amt) { if(errEl) errEl.textContent='Amount is required.'; return; }
@@ -55640,11 +55642,6 @@ window.gcAddCO = {
         date: date, amt: amt, desc: desc, reason: reason, notes: notes,
         status: status, id: newCO.id
       };
-      var doGen = confirm(
-        '✅ Change Order saved!\n\n' +
-        'Generate the Change Order document now?\n' +
-        '(Pre-filled with all job and CO info — ready to print and send to client)'
-      );
       if(doGen){
         window.gcDocLib.open(_ctx.pid);
         setTimeout(function(){ window.gcDocLib.tab('client'); }, 300);
