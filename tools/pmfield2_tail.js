@@ -86,7 +86,10 @@ function nextInv(pid){ try { return W._gcX12 && W._gcX12.nextInvoice ? W._gcX12.
 function pct(p){ var v = p.pct != null && s(p.pct) !== '' ? p.pct : p.progress; return v != null && s(v) !== '' ? Math.max(0, Math.min(100, num(v))) : null; }
 
 /* ═════ ▶ what this job needs next (most urgent first) ═════ */
-function nexts(p){
+function nexts(p){ var L = nextsAll(p); return noCo() ? L.filter(function(x){ return !MONEY_K.test(x.k); }) : L; }
+var MONEY_K = /^(cc|co|inv|draw|est|send|sign)$/;   /* patch APMJOBSCREENS: not for an Assistant PM / superintendent */
+function noScreen(k){ return noCo() && /^(cc|inv)$/.test(k); }
+function nextsAll(p){
   var pid = s(p.id), t = today(), out = [];
   var add = function(k, ic, tx, sub, tone, go){ out.push({ k: k, ic: ic, t: tx, sub: sub || '', tone: tone || 'b', go: go }); };
   var ap = apprFor(p).filter(function(x){ return !/^mat:/.test(s(x.id)); }); if (ap.length) add('appr', '✅', ap.length + ' approval' + (ap.length === 1 ? '' : 's') + ' waiting on you', s(ap[0].title), 'r', 'appr');
@@ -112,7 +115,8 @@ function nexts(p){
 }
 
 /* ═════ the rows of "This job" ═════ */
-function rows(p){
+function rows(p){ var L = rowsAll(p); return noCo() ? L.filter(function(x){ return x.k === 'est' || !MONEY_K.test(x.k); }).map(function(x){ return x.k === 'est' ? { k: 'est', ic: '📐', l: 'Plans', sub: 'PlanBuilder plans of this job', tone: '' } : x; }) : L; }
+function rowsAll(p){
   var pid = s(p.id), R = [];
   var rep = ccRep(p);
   R.push({ k: 'cc', ic: '💲', l: 'Budget', sub: !ccOn() ? 'Cost codes are not turned on yet' : !rep ? 'No budget for this job yet' : rep.flag === 'red' ? 'Over budget on ' + rep.reds + ' code' + (rep.reds === 1 ? '' : 's') : rep.flag === 'amber' ? 'Watch ' + rep.ambers + ' code' + (rep.ambers === 1 ? '' : 's') : 'On budget' + (rep.total && rep.total.pctUsed != null ? ' · ' + rep.total.pctUsed + '% used' : ''), tone: rep ? (rep.flag === 'red' ? 'r' : rep.flag === 'amber' ? 'o' : 'g') : '' });
@@ -206,7 +210,7 @@ function homeHtml(){
 
 /* ═════ paint: after patch FIELDSIMPLE's own look at the page (its hook — no timer, no observer of our own) ═════ */
 var OPEN_ALL = {};
-function refs(p){ var c = C(); var ap = 0; try { ap = typeof W._gcApprovalCount === 'function' ? +W._gcApprovalCount() || 0 : 0; } catch (e) {} return [p, c.projects, c.changeOrders, c.invoices, c.punch, c.schedule, c.estimates, W._gcEstimatesState, ap, today(), !!W._gcCostCodes, !!W._gcSubmittals, OPEN_ALL[s(p && p.id)] ? 1 : 0]; }
+function refs(p){ var c = C(); var ap = 0; try { ap = typeof W._gcApprovalCount === 'function' ? +W._gcApprovalCount() || 0 : 0; } catch (e) {} return [p, c.projects, c.changeOrders, c.invoices, c.punch, c.schedule, c.estimates, W._gcEstimatesState, ap, today(), !!W._gcCostCodes, !!W._gcSubmittals, OPEN_ALL[s(p && p.id)] ? 1 : 0, noCo()]; }
 function sameRefs(a, b){ if (!a || !b || a.length !== b.length) return false; for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; }
 function paintJob(force){
   var box = D.querySelector('#_gcJobDash .gc-fs-job[data-fs-pid]'); if (!box) return;
@@ -221,7 +225,7 @@ function paintJob(force){
 }
 function paintHome(force){
   var root = D.querySelector('#_gcJobPick .gc-pmf'); if (!root) return;
-  var c = C(), R = [c.projects, c.changeOrders, c.invoices, c.punch, c.schedule, c.estimates, today()], ex = root.querySelector('.gc-pj-home');
+  var c = C(), R = [c.projects, c.changeOrders, c.invoices, c.punch, c.schedule, c.estimates, today(), noCo()], ex = root.querySelector('.gc-pj-home');
   if (!force && ex && sameRefs(root.__pjRefs, R)) return;
   root.__pjRefs = R; css();
   var t = D.createElement('div'); t.innerHTML = homeHtml(); var nb = t.firstChild;
@@ -340,6 +344,7 @@ var SHEETS = {
   /* 📐 Estimate & plans (PlanBuilder's plans: read only) */
   est: function(p){
     var pid = s(p.id), E = estsOf(pid);
+    if (noCo()) { var o1 = frame('📐 Plans', p.name, '<div data-pj-plans="' + esc(pid) + '"><div class="gc-pj-empty">⏳ Looking for PlanBuilder plans…</div></div>'); plansInto(o1, pid); return o1; }
     var h = '<div class="gc-pj-sec">Estimates (' + E.length + ')</div>' + (E.length ? E.map(function(e){ var st = s(e.status) || 'draft', tot = e.total != null ? e.total : e.grandTotal != null ? e.grandTotal : e.amount;
         return '<div class="gc-pj-card"><div class="top"><div class="t"><b>' + esc(s(e.name || e.title) || 'Estimate') + '</b><div class="m">' + esc([dt(e.updatedAt || e.date || e.createdAt), s(e.source) === 'planbuilder' ? 'from PlanBuilder' : ''].filter(Boolean).join(' · ')) + '</div></div>' + (tot != null && s(tot) !== '' ? '<span class="gc-pj-amt">' + usd(tot) + '</span>' : '') + '</div><div style="margin-top:6px">' + chip(st, statTone(st)) + '</div>' +
           (W._gcEstPdf && W._gcEstPdf.openSend && s(e.id) ? '<button type="button" class="gc-pj-sm" data-pj="sendest:' + esc(e.id) + '" data-pid="' + esc(pid) + '">📤 Send to the customer</button>' : '') + '</div>'; }).join('') : '<div class="gc-pj-empty">No estimate on this job yet.</div>') +
@@ -391,7 +396,7 @@ function plansInto(o, pid){
       var lines = arr(pl.est && pl.est.lines).filter(function(l){ return s(l.part) !== 'lab' && s(l.type) !== 'labor'; }), seen = {}, rooms = [];
       lines.forEach(function(l){ var r = s(l.room); if (r && !seen[r]) { seen[r] = 1; rooms.push(r); } });
       return '<div class="gc-pj-card"><div class="top"><div class="t"><b>📐 ' + esc(s(pl.name) || 'Plan') + '</b><div class="m">' + esc([dt(pl.updatedAt || pl.savedAt), s(pl.by), lines.length + ' item' + (lines.length === 1 ? '' : 's'), rooms.length ? rooms.length + ' room' + (rooms.length === 1 ? '' : 's') : ''].filter(Boolean).join(' · ')) + '</div></div>' +
-        (pl.est && pl.est.total != null ? '<span class="gc-pj-amt">' + usd(pl.est.total) + '</span>' : '') + '</div>' +
+        (pl.est && pl.est.total != null && !noCo() ? '<span class="gc-pj-amt">' + usd(pl.est.total) + '</span>' : '') + '</div>' +
         (lines.length ? '<div class="m" style="margin-top:8px;line-height:1.55">' + lines.slice(0, 8).map(function(l){ return '• ' + esc(s(l.desc).replace(/ \(material\)$/, '')) + (l.qty != null && s(l.qty) !== '' ? ' — ' + esc(l.qty) + ' ' + esc(l.unit) : ''); }).join('<br>') + (lines.length > 8 ? '<br>+ ' + (lines.length - 8) + ' more' : '') + '</div>' : '') +
         '<button type="button" class="gc-pj-sm" data-pj="pbopen:' + esc(pl.id) + '" data-pid="' + esc(pid) + '">Open in PlanBuilder (computer / tablet)</button></div>'; }).join('')
       : '<div class="gc-pj-empty">No PlanBuilder plan on this job.</div>';
@@ -471,6 +476,7 @@ function run(go, pid, el){
   if (go === 'more') { OPEN_ALL[pid] = !OPEN_ALL[pid]; paintJob(true); return; }
   if (!p) { toast('Open the job again.'); return; }
   var m = /^([a-z]+):(.*)$/.exec(go), k = m ? m[1] : go, arg = m ? m[2] : '';
+  if (k === 'sheet' && noScreen(arg) || k === 'draw' && noCo()) { toast('The job\'s PM has that screen.'); return; }
   if (k === 'sheet') { if (SHEETS[arg]) { ST.opens.push(arg); SHEETS[arg](p); } return; }
   if (k === 'rfinew') return rfiNew(p);
   if (k === 'rfiview') return rfiView(p, arg);
@@ -570,7 +576,7 @@ function boot(n){ wrapDash(); try { if (W._crm && arr(W._crm.projects).length) {
 if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', function(){ boot(0); }); else boot(0);
 
 var API = W._gcPmJob = { paint: paint, on: on, nexts: function(pid){ var p = proj(pid); return p ? nexts(p).map(function(x){ return x.k; }) : []; }, rows: function(pid){ var p = proj(pid); return p ? rows(p) : []; },
-  open: function(k, pid){ var p = proj(pid); return p && SHEETS[k] ? SHEETS[k](p) : null; }, close: closeSheet, inbox: null, costMoney: costMoney,
+  open: function(k, pid){ var p = proj(pid); return p && SHEETS[k] && !noScreen(k) ? SHEETS[k](p) : null; }, close: closeSheet, inbox: null, costMoney: costMoney,
   legacy: function(pid){ return pid ? legacyFor(pid).length : Object.keys(legacyAll()).length; }, move: moveLegacy, deskPaint: deskPaint,
   state: function(){ return { on: on(), paints: ST.paints, opens: ST.opens.slice(-10), saves: ST.saves.slice(-10), acts: ST.acts.slice(-10), cc: ccOn(), submittals: !!W._gcSubmittals }; } };
 try { console.log('[GC] 🧰 PM job hub on the phone: Next up · This job · My jobs what\'s next (patch PMFIELD2) — _gcPmJob.state()'); } catch (e) {}

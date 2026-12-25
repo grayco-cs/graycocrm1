@@ -135,11 +135,11 @@ function halves(root, hit){
     d = /\$\s?-?$/.test(v) ? n : null; }
 }
 function near(a, b){ var p = a.parentElement; for (var i = 0; p && i < 3; i++, p = p.parentElement) if (p.contains(b)) return (p.textContent || '').length <= 60 || p === a.parentElement; return false; }
-function scrubText(root){
+function scrubText(root, stop){
   var tw = D.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), n, hit = [];
-  while ((n = tw.nextNode())) { if (MONEY_RE.test(n.nodeValue || '')) hit.push(n); }
+  while ((n = tw.nextNode())) { if (MONEY_RE.test(n.nodeValue || '') && !past(stop, n)) hit.push(n); }
   /* patch MONEYFLASH: an amount in two pieces, "$" and "27,311" */
-  halves(root, hit);
+  if (!stop) halves(root, hit);
   hit.forEach(function(t){
     var p = t.parentElement; if (!p || p.closest(p.tagName === 'OPTION' && p.hasAttribute('value') ? '[data-gc-nm-keep]' : '[data-gc-nm-keep],input,textarea,select,script,style') || p.isContentEditable) return;   /* the words of a list to pick from as well (a PM's total next to his name); what it picks stays */
     t.nodeValue = t.nodeValue.replace(MONEY_G, '—');
@@ -180,12 +180,23 @@ function folders(root){
     if (c !== root && !others.length && txt(c).length < 2500) hide(c, 'folder');
   }
 }
+/* patch APMJOBSCREENS: a job called "Sub floor repair" or "Bid package", a customer called "Vendor Row": the name says nothing about what a window or a paper
+   is about, it is left out before the words are looked at */
+var NAMES = { k: [], re: null };
+function nameRe(){
+  var c = W._crm || {}, k = [c.projects, c.customers, c.leads, c.estimates, c.changeOrders, W._gcEstimatesState]; if (NAMES.k.length && k.every(function(x, i){ return x === NAMES.k[i]; })) return NAMES.re;
+  var seen = {}, L = []; k.forEach(function(l){ (Array.isArray(l) ? l : []).forEach(function(x){ if (x) ['name', 'client', 'customer', 'company', 'address', 'title', 'desc'].forEach(function(f){ var v = typeof x[f] === 'string' ? s(x[f]) : ''; if (v.length > 3 && v.length < 160 && !seen[v] && (WIN_OK.test(v) || DOC_OK.test(v) || /sub/i.test(v))) { seen[v] = 1; L.push(v); } }); }); });
+  L.sort(function(a, b){ return b.length - a.length; }); NAMES.k = k;
+  NAMES.re = L.length ? new RegExp('(^|[^a-z0-9])(?:' + L.map(function(v){ return v.split(/[\s_\-]+/).map(function(w){ return w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }).join('[\\s_\\-]+'); }).join('|') + ')(?![a-z0-9])', 'gi') : null;
+  return NAMES.re;
+}
+function unname(t){ var re = null; try { re = nameRe(); } catch (e) { warn(e); } return re ? String(t || '').replace(re, '$1') : String(t || ''); }
 function docRows(root){
   folders(root);
   var rows = root.querySelectorAll('tr,li,[data-doc-id],[data-docid],[data-gc-doc],[data-pdoc]');
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i], t = txt(r); if (!t || r.querySelector('th') || t.length > 600) continue;
-    if (DOC_PRICED.test(t) && !DOC_OK.test(t)) hide(r, 'doc');
+    if (DOC_PRICED.test(t) && !DOC_OK.test(unname(t))) hide(r, 'doc');
   }
 }
 function projectsTable(m){
@@ -203,7 +214,7 @@ function navHide(){
   });
 }
 /* patch MONEYFLASH: first, and on its own: neither the screen behind it nor a fault there may leave it out. The phone job screen and its sheets (outside main) */
-function phone(){ ['_gcJobDash', '_gcFieldHomeOv'].forEach(function(id){ var o = D.getElementById(id); if (o) { hideByLabel(o); docRows(o); [].forEach.call(o.querySelectorAll('button'), function(b){ var t = bare(txt(b)); if (t && t.length < 50 && (BTN_HIDE.test(t) || /^(customer portal|financials, invoices & cos|💰)/i.test(t)) && !/sub/i.test(t)) hide(b, 'btn'); }); scrubText(o); } }); }
+function phone(){ ['_gcJobDash', '_gcFieldHomeOv'].forEach(function(id){ var o = D.getElementById(id); if (o) { hideByLabel(o); docRows(o); [].forEach.call(o.querySelectorAll('button'), function(b){ var t = bare(txt(b)); if (t && t.length < 50 && (BTN_HIDE.test(t) || /^(customer portal|financials, invoices & cos|💰)/i.test(t)) && !/sub/i.test(unname(t))) hide(b, 'btn'); }); scrubText(o); [].forEach.call(o.querySelectorAll('[data-fs-v="notes"]'), function(e){ var t = e.textContent, x = mask(t); if (x !== t) e.textContent = x; }); noteBoxes(o); } }); }
 var BUSY = false;
 /* patch MONEYFLASH */
 function isMk(){ return /marketing/i.test(W._gcSeesMoney ? W._gcSeesMoney.role() : ''); }
@@ -212,9 +223,37 @@ function allow(){ var v = ''; try { v = localStorage.getItem('grayco_view') || '
 /* the windows over the page (search, notices, approvals, claims …): an amount reads a dash, except in a window about subs, bids from subs, receipts or the
    person's own pay and time, going by the window's first words; text somebody is writing is never touched */
 var WIN_OK = /\bsubs?\b|subcontract|vendor|supplier|\bbids?\b|pay ?stub|my pay|time ?clock|timesheet|receipt/i;
+var TITLE_CUST = /estimate|proposal|invoice|contract\b|change order|\bdraws?\b|payment|budget|customer portal/i;
+function aboutSubs(o){   /* patch APMJOBSCREENS */
+  if (o.id === 'gc-pj-sh') return false;   /* the phone's job screens */
+  var x = unname(s(o.innerText || o.textContent).slice(0, 400)), h = s(x).slice(0, 90), t = x.split('\n').filter(function(l){ return /[a-z]{3}/i.test(l) && !/^\W*(back|close|cancel|done)\W*$/i.test(l); })[0] || '';
+  return WIN_OK.test(h) && !/^\W*search|proposal|invoice|contract\b/i.test(h) && !/^_?gc.?(univ|search)/i.test(o.id) && !(TITLE_CUST.test(t.slice(0, 90)) && !WIN_OK.test(t.slice(0, 90)));
+}
+/* an amount in a note: he reads a dash, the note keeps every word. The page's own box is put out of sight with what is in it; under the words he reads is a line to
+   add something, and that goes under the note */
+var NOTE_BARE = /\b(contract|price|bid|estimate|budget|total|deposit|profit|balance|draws?|paid|owes?|deductible)\b([^\d\n$%#—]{0,14})(?!20[23]\d\b)\d[\d,]{2,}(?:\.\d+)?[kKmM]?(?!\s*[-\/]\s*\d)/gi, NOTE_PCT = /\b(margin|profit|commission|retainage|markup)\b([^\d\n—]{0,14})\d+(?:\.\d+)?\s?%/gi;
+function mask(t){ return String(t || '').replace(MONEY_G, '—').replace(NOTE_BARE, '$1$2—').replace(NOTE_PCT, '$1$2—'); }
+var TYPED = typeof WeakSet === 'function' ? new WeakSet() : { add: function(){}, has: function(){ return false; } };
+D.addEventListener('input', function(e){ if (e.isTrusted && e.target && e.target.tagName === 'TEXTAREA') TYPED.add(e.target); }, true);
+function noteLike(e){ var l = e.id && D.querySelector('label[for="' + e.id.replace(/["\\]/g, '') + '"]'), p = e.previousElementSibling; return /note|comment|memo|descri|scope/i.test([e.id, e.name, e.placeholder, e.getAttribute('aria-label'), l && l.textContent, p && txt(p).slice(0, 60), e.parentElement && txt(e.parentElement).slice(0, 60)].join(' ')); }
+function noteBoxes(root, stop){
+  [].forEach.call(root.querySelectorAll('textarea'), function(e){
+    var n = e.__gcNote; if (n && n.sent !== e.value) { n.el.remove(); e.removeAttribute('data-gc-nm'); e.style.removeProperty('display'); e.__gcNote = n = null; }
+    if (n) { hide(e, 'note'); if (!n.el.isConnected && e.parentNode) e.parentNode.insertBefore(n.el, e.nextSibling); return; }
+    if (e === D.activeElement || TYPED.has(e) || past(stop, e) || mask(e.value) === e.value || !noteLike(e)) return;
+    var d = D.createElement('div'), t = D.createElement('div'), i = D.createElement('input'), base = e.value; d.setAttribute('data-gc-nm-note', '1'); d.style.cssText = 'margin:0 0 8px;font-size:14px;line-height:1.45;color:#111827';
+    t.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;background:#f9fafb;border:1px solid #e5e7eb;border-radius:8px;padding:8px 10px;margin:0 0 6px;max-height:240px;overflow:auto'; t.textContent = mask(base);
+    i.type = 'text'; i.placeholder = 'Add to this note'; i.setAttribute('aria-label', 'Add to this note'); i.style.cssText = 'width:100%;box-sizing:border-box;min-height:40px;border:1px solid #d1d5db;border-radius:8px;padding:8px 10px;font:inherit;background:#fff;color:#111827';
+    d.appendChild(t); d.appendChild(i); e.__gcNote = { el: d, sent: base }; hide(e, 'note'); e.parentNode.insertBefore(d, e.nextSibling);
+    var put = function(){ var a = s(i.value), v = a ? base.replace(/\s+$/, '') + '\n' + a : base; if (v === e.value) return; e.__gcNote.sent = v; Object.getOwnPropertyDescriptor(W.HTMLTextAreaElement.prototype, 'value').set.call(e, v); e.__gcNote.sent = e.value; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); };
+    i.addEventListener('input', function(ev){ ev.stopPropagation(); put(); }); i.addEventListener('blur', function(){ e.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+  });
+}
+/* is this node past the point where the job page's own sub tab starts? */
+function past(stop, e){ return !!stop && !!(stop.compareDocumentPosition(e) & 4) && !stop.contains(e) && !(e.parentElement || e).closest('#gc-job-widgets'); }
 function windows(m){ [].forEach.call(D.body.children, function(o){
-  if (o === m || o.contains(m) || /^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT|LINK|IFRAME)$/.test(o.tagName) || /^(_gcJobDash|_gcFieldHomeOv)$/.test(o.id) || !MONEY_RE.test(o.textContent || '')) return;
-  if (o.querySelector('main')) return; var h = s(o.innerText || o.textContent).slice(0, 90); if (WIN_OK.test(h) && !/^\W*search|proposal|invoice|contract\b/i.test(h) && !/^_?gc.?(univ|search)/i.test(o.id)) return; scrubText(o); }); }
+  if (o === m || o.contains(m) || /^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT|LINK|IFRAME)$/.test(o.tagName) || /^(_gcJobDash|_gcFieldHomeOv)$/.test(o.id)) return;
+  var mo = MONEY_RE.test(o.textContent || ''), ta = !!o.querySelector('textarea'); if (!mo && !ta || o.querySelector('main') || aboutSubs(o)) return; if (mo) scrubText(o); if (ta) noteBoxes(o); }); }
 function paint(){
   if (BUSY) return; if (!noCust()) return;
   BUSY = true; var bad = false; try { phone(); } catch (e) { bad = true; warn(e); }   /* patch MONEYFLASH */
@@ -227,11 +266,12 @@ function paint(){
     if (VIEW_HIDE[v] && W._setView) { try { scrubText(m); } catch (e) {} try { W._setView('projects'); } catch (e) {} return; }
     if (deskJobPage(m)) {
       var tabs = [].slice.call(m.querySelectorAll('button'));
-      tabs.forEach(function(b){ var t = bare(txt(b)); if (!t || t.length > 40) return; if (TAB_HIDE.test(t) && !TAB_SUB.test(t)) hide(b, 'tab'); else if (BTN_HIDE.test(t) && !/sub/i.test(t)) hide(b, 'btn'); });
-      var at = activeTab(m);
+      tabs.forEach(function(b){ var t = bare(txt(b)); if (!t || t.length > 40) return; var u = unname(t); if (TAB_HIDE.test(t) && !TAB_SUB.test(u)) hide(b, 'tab'); else if (BTN_HIDE.test(t) && !/sub/i.test(u)) hide(b, 'btn'); });
+      var at = unname(activeTab(m));
       if (at && TAB_HIDE.test(at) && !TAB_SUB.test(at)) { var ov = tabs.filter(function(b){ return /^overview$/i.test(bare(txt(b))); })[0]; if (ov) { try { ov.click(); } catch (e) {} } }
       hideByLabel(m); docRows(m);
-      if (!(at && TAB_SUB.test(at))) scrubText(m);
+      var st = at && TAB_SUB.test(at) ? (tabs.filter(function(b){ return /^overview$/i.test(bare(txt(b))); })[0] || {}).parentElement : null;   /* patch APMJOBSCREENS: a sub tab: what stands above the tabs */
+      if (st || !(at && TAB_SUB.test(at))) { scrubText(m, st); noteBoxes(m, st); }
     } else {
       projectsTable(m);
       /* 💬 Messages: the customer's questions stay (reply right there) — no way into the portal itself */
@@ -241,7 +281,7 @@ function paint(){
         if (t && t.length < 50 && /customer portal|open (the )?portal|view as (the )?customer|portal preview|see (it )?in the portal|^🏠?\s*portal$/i.test(txt(b)) && !/sub/i.test(t)) hide(b, 'portal');
       });
       if (/^(forms|docs|projects|dashboard|sitebook|schedule|dailylogs|punchlist|messages|todo|allphotos)$/.test(v) || !v) { hideByLabel(m); docRows(m); }
-      if (v !== 'subs' && v !== 'vendors' && v !== 'subportal' && v !== 'bidportal') scrubText(m);
+      if (v !== 'subs' && v !== 'vendors' && v !== 'subportal' && v !== 'bidportal') { scrubText(m); noteBoxes(m); }
     }
     windows(m);
   } catch (e) { bad = true; warn(e); } finally { BUSY = false; if (!bad && W._gcSeesMoney) W._gcSeesMoney.looked(); }   /* MONEYFLASH: what is left may be seen */
@@ -257,6 +297,6 @@ function start(){
 }
 if (D.body) start(); else D.addEventListener('DOMContentLoaded', start);
 /* the screens an APM / super never opens (estimates, invoices, payments, accounting, customer portals …): paint() sends them to Projects */
-W._gcPMPostAll = { noCust: noCust, postAll: postAll, paint: paint, allow: allow, isApm: isApm, docPriced: function(t){ t = s(t); return DOC_PRICED.test(t) && !DOC_OK.test(t); } };
+W._gcPMPostAll = { noCust: noCust, postAll: postAll, paint: paint, allow: allow, isApm: isApm, docPriced: function(t){ t = s(t); return DOC_PRICED.test(t) && !DOC_OK.test(unname(t)); }, unname: unname, mask: mask };
 try { console.log('[GC] PMPOSTALL: a PM sees his own jobs and can post on any job; an APM sees every job; APMs / supers see no customer money and no customer portal'); } catch (e) {}
 })();
