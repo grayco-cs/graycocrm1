@@ -315,6 +315,7 @@ async function fromMail(mail, o){
   /* patch CLAIMJOB: an insurance job with no saved claim yet is a claim too (the Insurance tab shows it): its claim number finds it; anything less is only a suggestion */
   let auto = []; if (!noJobs) { try { auto = require('./_lib/jobclaim.js').list(projects, await KP.list('leads').catch(() => []), claims); } catch (e) { auto = []; } }
   const known = auto.length ? (claims || []).concat(auto) : claims, est = CE.words(looks), match = matchClaim(est ? Object.assign({}, mail, { text: mail.text + '\n' + est }) : mail, known, projects), opens = auto.find(c => c.id === match.claimId) || null;
+  if (opens && opens.twice) { match.conf = Math.min(match.conf, 0.6); match.why += ' (the same claim number is also on the job ' + opens.twice + ': please choose)'; }   /* never the first one taken */
   if (opens && match.conf < 0.95) match.claimId = '';
   /* patch XACTIN: the estimate carries another claim number than the claim the e-mail only seems to be about (same adjuster, same name): a person says where it goes */
   if (match.claimId && match.conf < 0.95) { const on = (claims || []).find(c => c && c.id === match.claimId) || {}, a = alnum(on.claimNumber); if (a && looks.some(l => l && l.ok && alnum(l.claimNumber).length >= 4 && alnum(l.claimNumber) !== a)) Object.assign(match, { claimId: '', conf: 0.5, why: match.why + '; the estimate carries another claim number' }); }

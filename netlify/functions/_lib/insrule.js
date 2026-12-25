@@ -110,12 +110,23 @@ function leadOf(p, leads){
   return null;
 }
 /* the adjuster: his own fields, else the line the claims mailbox wrote in the lead's notes ("Adjuster: name · phone · e-mail") */
+/* a name as people write it: one to four words of letters with capitals ("Ada Adjuster", "J. van Dyke", "Smith, John", "Pat Sample (adjuster)"), or two
+   small ones typed on a phone. A sentence, an e-mail, a phone number or a remark is not a name: then ''. The customer's page shows only this. */
+var NOT_NAME = /^(a|the|and|or|but|not?|yes|us|we|our|he|him|his|she|her|hers|they|them|their|it|its|you|your|me|i|is|was|are|be|has|had|have|to|of|for|on|at|by|with|this|that|too|very|wont|won't|dont|don't|cant|can't|does|did|do|call|called|calls|ask|push|pushed|wait|waiting|hard|bad|slow|rude|mean|liar|lies|lied|lowball|lowballed|lowballs|cheap|idiot|jerk|difficult|stubborn|never|always|again|need|needs|send|sent|tbd|tba|none|unknown|pending|unassigned|denied|denies|refused|refuses|claim|estimate|supplement|office|lady|someone|still|new|old|same|see|check|today|tomorrow|soon)$/i;
+function personName(v){
+  v = s(v).replace(/\s+/g, ' ').slice(0, 200); var tag = (/ \((?:(?:desk|field|independent) )?adjuster\)$/i.exec(v) || [''])[0], n = tag ? v.slice(0, -tag.length) : v, w = n.replace(/, /g, ' ').split(' '), L = 'A-Za-z\\u00C0-\\u024F';
+  if (!n || n.length > 50 || w.length > 4 || (n.match(/,/g) || []).length > 1 || !w.every(function(x){ return new RegExp('^[' + L + "][" + L + ".'\\u2019-]*$").test(x) && !NOT_NAME.test(x.replace(/\.$/, '')) && !/^(an|my|will|guy|soon|nice)$/.test(x); })) return '';
+  if (w.every(function(x){ return x === x.toLowerCase(); })) return w.length === 2 ? w.map(function(x){ return x.charAt(0).toUpperCase() + x.slice(1); }).join(' ') + tag : '';
+  return w.every(function(x, i){ return x.charAt(0) !== x.charAt(0).toLowerCase() || (i > 0 && /^(van|von|der|den|de|del|della|da|di|du|la|le|bin|al|el|y|ter)$/.test(x)); }) ? v : '';
+}
+/* a phone number out of its box: the number (and extension), never the words around it */
+function phoneOnly(v){ var m = /(?:\+|\()?\d[\d\s().-]{5,18}\d(?:\s*(?:x|ext\.?|#)\s*\d{1,6})?/i.exec(s(v)); return m ? m[0].trim() : ''; }
 function adjOf(r){
   r = obj(r); var x = obj(r.leadExtra), a = obj(r.adjuster), o = { name: s(a.name) || s(r.adjusterName) || s(x.adjusterName) || s(r.adjuster), phone: s(a.phone) || s(r.adjusterPhone) || s(x.adjusterPhone), email: s(a.email) || s(r.adjusterEmail) || s(x.adjusterEmail) };
   if (o.name || o.phone || o.email) return o;
   var m = words(r).map(function(w){ return /(?:^|\n)\s*Adjuster:[ \t]*([^\n]{2,200})/i.exec(w); }).filter(Boolean)[0]; if (!m) return o;
-  m[1].split(' · ').map(s).filter(Boolean).forEach(function(v){ if (/^\S+@\S+\.\S+$/.test(v)) o.email = o.email || v; else if (v.replace(/\D/g, '').length >= 10 && !/[a-z]{4,}/i.test(v)) o.phone = o.phone || v; else if (!o.name) o.name = v.slice(0, 80); });
-  return o;
+  m[1].split(' · ').map(s).filter(Boolean).forEach(function(v){ if (/^\S+@\S+\.\S+$/.test(v)) o.email = o.email || v; else if (v.replace(/\D/g, '').length >= 10 && !/[a-z]{4,}/i.test(v)) o.phone = o.phone || v; else if (!o.name) o.name = personName(v); });
+  return o.phone || o.email ? o : { name: '', phone: '', email: '' };   /* a remark that starts with "Adjuster:" is not an adjuster: his line has a phone or an e-mail */
 }
 /* what the job made from a claim lead takes along, in the names the job page uses; {} = a normal lead, its job stays as it was */
 function toJob(l){
@@ -126,6 +137,6 @@ function toJob(l){
   if (o.deductible) o.deductible = parseFloat(o.deductible.replace(/[^0-9.]/g, '')) || '';
   Object.keys(o).forEach(function(k){ if (o[k] === '') delete o[k]; }); return o;
 }
-return { ofJob: ofJob, leadOf: leadOf, adjOf: adjOf, toJob: toJob, verdict: verdict, claimNoOf: claimNoOf, claimNoInText: claimNoInText, textClaimNo: textClaimNo, tpaOf: tpaOf, saidNo: saidNo, loss: loss, key: key, stamp: stamp };
+return { ofJob: ofJob, leadOf: leadOf, adjOf: adjOf, personName: personName, phoneOnly: phoneOnly, toJob: toJob, verdict: verdict, claimNoOf: claimNoOf, claimNoInText: claimNoInText, textClaimNo: textClaimNo, tpaOf: tpaOf, saidNo: saidNo, loss: loss, key: key, stamp: stamp };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = GC_INSRULE;

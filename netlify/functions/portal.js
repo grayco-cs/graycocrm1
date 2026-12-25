@@ -959,7 +959,8 @@ function gateAllows(G, p, key, rec, pending, info){
 }
 /* the line the job page writes in Docs when a customer invoice is saved (gcProjInvoices.create, the draw invoice): a name and an amount, no file.
    The customer has the invoice itself. A line somebody marked for the portal still asks, and one approved before stays as it is. */
-function invEntry(d){ return !!d && low(d.type) === 'invoice' && s(d.by) === 'Invoices' && d.portalShare !== true && !['ref', 'fileRef', 'url', 'link', 'dataUrl', 'data', 'html', 'content', 'driveId', 'driveUrl', 'webViewLink', 'path', 'storagePath', 'src'].some(function(k){ return !!d[k]; }); }
+function invEntry(d){ return !!d && ((low(d.type) === 'invoice' && s(d.by) === 'Invoices') || (low(d.type) === 'co' && !!s(d.coId) && d.autoFiled === true)) /* patch SENTTRUTH: + a change order's own line (the customer signs the change order itself) */ && d.portalShare !== true
+  && !['ref', 'fileRef', 'docRef', 'file', 'fileId', 'fileUrl', 'pdf', 'url', 'link', 'dataUrl', 'data', 'html', 'content', 'driveId', 'driveUrl', 'webViewLink', 'path', 'storagePath', 'src'].some(function(k){ return !!d[k]; }); }
 function gateLabel(t){ return { e: 'Proposal / estimate', d: 'Document', l: 'Link', g: 'Google Doc' }[t] || 'Document'; }
 /* patch OFFERDRAFT: one press on a card with several papers must not show a draft: offers and bills start "left out" there; when the card has
    nothing else, only the ones called a draft do */
@@ -1672,12 +1673,15 @@ function portalInsWords(data, p){
     .forEach(function(v){ v = s(v); if (v.length >= 3 && own.indexOf(low(v)) < 0 && out.indexOf(v) < 0) out.push(v); });
   return out;
 }
+/* patch CLAIMJOB: the last guard: what the customer sees as the adjuster is a name and a phone number, or nothing (a remark, a sentence or an e-mail in the box stays with us) */
+function custAdj(v){ return clip(require('./_lib/insrule.js').personName(v), 60); }
+function custPhone(v){ return clip(require('./_lib/insrule.js').phoneOnly(v), 40); }
 /* the project details' "Your insurance": carrier, claim number, adjuster (name / phone; the job's switch hides the adjuster) — null when none stored */
 function portalInsDetails(data, p){
   const c = insClaim(data, p.id) || {};
   const adj = (c.adjuster && typeof c.adjuster === 'object') ? c.adjuster : {}, pa = (p.adjuster && typeof p.adjuster === 'object') ? p.adjuster : {};
   const carrier = clip(s(c.carrier) || ownCarriers(data, p)[0] || '', 60), claimNumber = clip(c.claimNumber || p.claimNumber || p.claimNo, 40);
-  const an = clip(adj.name || p.adjusterName || (typeof p.adjuster === 'string' ? p.adjuster : pa.name), 60), ap = clip(adj.phone || p.adjusterPhone || pa.phone, 40);
+  const an = custAdj(adj.name || p.adjusterName || (typeof p.adjuster === 'string' ? p.adjuster : pa.name)), ap = custPhone(adj.phone || p.adjusterPhone || pa.phone);
   const adjuster = p.portalShowAdjuster !== false && (an || ap) ? { name: an, phone: ap } : null;
   if (!carrier && !claimNumber && !adjuster) return null;
   return { carrier: carrier, claimNumber: claimNumber, adjuster: adjuster };
@@ -1937,8 +1941,8 @@ function insuranceView(data, p, ctx){
     lossType: insLossType(p, c),
     deductible: money(num(c.deductible) || num(p.deductible)),
     carrier: s(c.carrier || carrierWords(p)[0]),
-    adjusterName: clip(adj.name || p.adjusterName || (typeof p.adjuster === 'string' ? p.adjuster : pa.name), 60),
-    adjusterPhone: clip(adj.phone || p.adjusterPhone || pa.phone, 40),
+    adjusterName: custAdj(adj.name || p.adjusterName || (typeof p.adjuster === 'string' ? p.adjuster : pa.name)),
+    adjusterPhone: custPhone(adj.phone || p.adjusterPhone || pa.phone),
     adjusterMeeting: ymd(c.adjusterMeetingAt || p.adjusterMeetingAt || p.adjusterMeeting || p.adjusterVisit),
     mortgageCo: clip(c.mortgageCo || p.mortgageCo || p.mortgageCompany, 80)
   };
@@ -2678,6 +2682,7 @@ async function glCustText(item){
   if (opt[ph]) return { ok: false, error: 'The customer texted STOP — not sent.' };
   let no = false; try { no = await SA._D.consentNo(ph); } catch (e) {}
   if (no) return { ok: false, error: 'The customer declined texts — not sent.' };
+  { const B = require('./_lib/subblock.js'); let hit = null; try { hit = B.phoneIn(await B.load(), ph); } catch (e) {} if (hit) return { ok: false, blocked: true, error: B.SAY_CUST }; }   /* patch SENTTRUTH */
   let co = null; try { co = await require('./_lib/contactpref.js').checkItem({ channel: 'sms', to: ph }); } catch (e) { co = null; }
   if (co) return { ok: false, contactOff: 'text', error: co.error };
   const body = clip(s(item.text).replace(/\s+/g, ' '), 900);
@@ -2914,18 +2919,20 @@ async function aqSend0(item, now){
     }
   }
   if (dvP && dvP.files.length) { payload.attachments = (payload.attachments || []).concat(dvP.files); if (dvP.cc && payload.to.concat(payload.cc || []).map(low).indexOf(dvP.cc) < 0) payload.cc = (payload.cc || []).concat([dvP.cc]); }   /* patch DAVIS */
-  let res;
+  let res, blk = false;   /* patch SENTTRUTH: every address of it is on the blocked subs list (that guard answers like the mail company): nothing left, so it is not "sent" */
   try {
     const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + s(process.env.RESEND_API_KEY), 'Content-Type': 'application/json' },
       body: JSON.stringify(payload) });
+    blk = require('./_lib/subblock.js').blockedAnswer(r);
     res = { ok: r.ok, status: r.status, left: await require('./_lib/davissend.js').left(r) };
   } catch (e) { res = { ok: false }; }
   if (!res.ok) return { ok: false, error: 'The e-mail did not go out (' + (res.status || 'no answer') + ').' };
   if (dvP && res.left) { try { await require('./_lib/davissend.js').done(item, dvP, payload.to.concat(payload.cc || [])); } catch (e) {} }   /* patch DAVIS: marked sent, never added again */
   if (item.meta && item.meta.reach && item.meta.reach.alsoText && s(item.meta.reach.alsoText.to)) {   /* patch CUSTREACH: Text + E-mail — the short text too */
     try { const at = item.meta.reach.alsoText; let body = s(at.text); if (body.indexOf(LINK_PH) >= 0) { let tk = token; if (!tk) { try { tk = await createFor(item.jobId, 'approved: ' + item.kind); } catch (e) {} } body = body.split(LINK_PH).join(tk ? linkFor(null, tk) : PORTAL_HOST); }
-      const tr = await glCustText(Object.assign({}, item, { to: at.to, text: body })); item.meta.reach.textResult = tr.ok ? 'sent' : s(tr.error); } catch (e) {}
+      const tr = await glCustText(Object.assign({}, item, { to: at.to, text: body })); item.meta.reach.textResult = tr.ok ? 'sent' : s(tr.error); if (tr.ok) blk = false; } catch (e) {}
   }
+  if (blk) return { ok: false, blocked: true, error: require('./_lib/subblock.js').SAY_CUST };
   if (AUTAI_POST[item.kind]) await autaiText(item);   /* patch AUTAI: the job's text switch */
   const m = item.meta || {};
   try {   /* patch AP2: a FINAL invoice e-mailed this way is the first final-invoice e-mail: the 15-day reminders follow */
@@ -4302,14 +4309,14 @@ function noticeItems(data, p){
   const shownEst = {}; ests.forEach(function(e){ shownEst[s(e.id)] = 1; });
   ests.forEach(function(e){ if (e.noNotice === true) return;   /* patch GDOCS: brought in from Google Docs — no e-mail unless the admin turned it on */
     out.push({ key: 'est:' + s(e.id), title: s(e.name) || 'Your proposal', kind: 'proposal', at: ymd(e.sentDate || e.finalizedDate || e.date || e.updatedAt) }); });
-  const insJ = insJobOf(data, p);   /* patch INSP */
-  arr(data.projectDocs).filter(function(d){ return (insJ ? insDocShown(d, pid, shownEst) : docShown(d, pid, shownEst)) && gateAllows(null, p, gateKeyOf('d', d), d); }).forEach(function(d){   /* patch PORTALGATE */
+  const insJ = insJobOf(data, p), was = leadIns(data, p);   /* patch INSP; patch CLAIMJOB: a job that is a claim only through its lead: its papers show, but none is announced that was not before */
+  arr(data.projectDocs).filter(function(d){ return (insJ ? insDocShown(d, pid, shownEst) : docShown(d, pid, shownEst)) && (!was || docShown(d, pid, shownEst)) && gateAllows(null, p, gateKeyOf('d', d), d); }).forEach(function(d){   /* patch PORTALGATE */
     if (d.estimateId && shownEst[s(d.estimateId)]) return;               /* the estimate already counts */
     if (d.noNotice === true) return;                                       /* patch GDOCS */
     if (s(d.signedVia) === 'paper') return;                                /* patch SIGNBOTH: the customer's own hand-signed copy — never announced */
     if (VP().visitReport(d)) return;                                       /* patch VISITPORTAL: portal content only — no "new in your portal" e-mail */
     if (/final invoice|\binvoice/i.test(s(d.name) + ' ' + s(d.cat)) && !/proposal/i.test(s(d.cat))) return;
-    if (!(d.portalShare === true && /customer portal/i.test(s(d.cat))) && !NOTIFY_DOC.test(s(d.cat) + ' ' + s(d.name)) && !(insJ && insGroupOf(d))) return;
+    if (!(d.portalShare === true && /customer portal/i.test(s(d.cat))) && !NOTIFY_DOC.test(s(d.cat) + ' ' + s(d.name)) && !(insJ && !was && insGroupOf(d))) return;
     out.push({ key: 'doc:' + s(d.id), title: (function(){ try { return PSEC().cleanTitle(d.portalTitleText || d.name); } catch (e) { return s(d.name); } })() || 'Document', kind: 'doc', at: ymd(d.uploadedAt || d.uploaded || d.savedAt) });   /* patch PORTALFIX3: the clean title */
   });
   arr(p.portalLinks).forEach(function(l){ if (l.hidden !== true && httpsUrl(l.url) && gateAllows(null, p, gateKeyOf('l', l), l)) out.push({ key: 'link:' + s(l.id), title: s(l.title) || 'Document', kind: 'doc', at: ymd(l.at) }); });

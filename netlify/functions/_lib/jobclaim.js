@@ -30,8 +30,9 @@ function list(projects, leads, claims){
     if (!openJob(p) || jobs[s(p.id)] || ids['CLM-J-' + s(p.id).replace(/[|<>"'\s]/g, '_')]) return;
     if (p.isInsurance !== true && !R.claimNoOf(p) && !s(p.leadId) && !s(p.fromLeadId)) return;
     const l = R.leadOf(p, leads); if ((l && by[s(l.id)]) || !R.ofJob(p, l)) return;
-    const c = make(p, l), n = R.key(c.claimNumber); if (!n || nos[n]) return;   /* no number: nothing to find it by */
-    nos[n] = 1; out.push(c);
+    const c = make(p, l), n = R.key(c.claimNumber); if (!n || nos[n] === 1) return;   /* no number: nothing to find it by */
+    if (nos[n]) { nos[n].twice = nos[n].twice || c.title || c.insured || c.id; return; }   /* the same number on two open jobs: claim-inbox.js asks a person */
+    nos[n] = c; out.push(c);
   });
   return out;
 }
