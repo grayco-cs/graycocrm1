@@ -1186,6 +1186,8 @@ function coThumbs(o){   /* patch APMCO: also the photos that are saved already *
 function noUrl(l){ return arr(l).map(function(x){ var y = Object.assign({}, x); delete y._u; return y; }); }
 /* patch APMCO: who sees no money (by role) writes no amount: his change order waits for the PM's price */
 function coNoMoney(){ return INSV().length < INS.length; }
+function coUnpriced(c){ return !!c && c.needPrice === true && !(+c.amt); }   /* patch APMCO2: on no signing list */
+W._gcCoNoPrice = coUnpriced;
 function coStorePut(fn){
   return Promise.resolve(W.idbGet ? W.idbGet('cos') : null).then(function(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
     var next = fn(arr(v)); return Promise.resolve(W.idbSet ? W.idbSet('cos', next) : null).then(function(){
@@ -1198,6 +1200,7 @@ function coAskPut(p, f){
   var r = { id: 'CO' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase(), pid: s(p.id), po: s(p.po || p.autoPO), client: s(p.client), pm: pm, projName: s(p.name), date: s(f.date) || ymdLocal(), amt: '',
     desc: s(f.desc), reason: s(f.reason), notes: s(f.notes), status: 'draft', needPrice: true, proofReason: s(f.reason), proofPhotos: arr(f.photos), by: me, askedBy: me, askedAt: at, created: ymdLocal(), createdAt: at, updatedAt: at };
   if (r.proofReason && r.proofPhotos.length) { r.proofBy = me; r.proofAt = at; }
+  if (f.portalRequestId) r.portalRequestId = s(f.portalRequestId);   /* patch APMCO2 */
   return coStorePut(function(l){ return l.some(function(c){ return c && c.id === r.id; }) ? l : l.concat([r]); }).then(function(){
     var t = { id: 'COPRICE_' + r.id, kind: 'co_price', coId: r.id, pid: r.pid, prio: 'high', label: 'Price needed: change order "' + r.desc.slice(0, 80) + '" — ' + (r.projName || r.client), note: (r.reason ? 'Why: ' + r.reason.slice(0, 200) + ' · ' : '') + 'from ' + me, assignees: to ? [to] : [], addedBy: me, addedAt: at, updatedAt: at, done: false };
     if (W._gcTD2 && W._gcTD2.addRec) W._gcTD2.addRec(t);
@@ -1205,17 +1208,17 @@ function coAskPut(p, f){
   });
 }
 /* the computer's "Add Change Order": true = he got this form instead */
-W._gcCoAsk = function(pid){ if (!coNoMoney()) return false; var p = proj(s(pid)); if (!p) return false; coSheet(p); return true; };
+W._gcCoAsk = function(pid, pre){ if (!coNoMoney()) return false; var p = proj(s(pid)); if (!p) return false; coSheet(p, null, pre); return true; };   /* pre (patch APMCO2): what a customer's request says already */
 W._gcCoAsk.on = coNoMoney; W._gcCoAsk.put = coAskPut;
 function coTodoDone(id){ try { if (W._gcTD2) W._gcTD2.complete('st:gc_office_tasks:COPRICE_' + id, true); } catch (e) { warn(e); } }
 W._gcCoPrice = function(id, cb){
   if (coNoMoney()) return null;
   var c = arr(C2().changeOrders).concat(arr(C2().cos)).filter(function(x){ return x && s(x.id) === s(id) && x.deleted !== true; })[0], p = c && proj(s(c.pid));
   if (!p) { toast('This change order is not on this device yet. Open the job again.'); return null; }
-  if (!c.needPrice) { coTodoDone(s(c.id)); toast('This change order has its price.'); if (cb) cb(); return null; }
+  if (!coUnpriced(c)) { coTodoDone(s(c.id)); toast('This change order has its price.'); if (cb) cb(); return null; }
   var o = coSheet(p, c); o.__cb = cb; return o;
 };
-function coSheet(p, ed){
+function coSheet(p, ed, pre){
   css2(); var pid = s(p.id), ask = !ed && coNoMoney();
   var o = sheet('🔁 Change order — ' + s(p.name || p.client || ''),
     '<div class="m">' + esc([p.po || p.autoPO, p.client].filter(Boolean).join(' · ')) + '</div>' + (ed ? '<div class="m">Written by ' + esc(s(ed.askedBy || ed.by)) + '. Put in the price.</div>' : '') +   /* patch APMCO */
@@ -1232,6 +1235,7 @@ function coSheet(p, ed){
     '<div class="st" data-fs-st></div>',
     '<button type="button" class="pri" data-fs-cosave>' + (ask ? '📤 Send to the PM' : '💾 Save') + '</button>', 'gc-fs-sh');
   o.setAttribute('data-fs-co-pid', pid); o.__ph = []; o.__up = Promise.resolve();
+  if (pre) { o.__pre = pre; ['desc', 'notes', 'reason'].forEach(function(k){ var e = o.querySelector('[data-fs-co="' + k + '"]'); if (e && s(pre[k])) e.value = s(pre[k]); }); }   /* patch APMCO2 */
   if (ed) {   /* patch APMCO: what he wrote, to price */
     o.__ed = ed; ['desc', 'notes', 'reason', 'date'].forEach(function(k){ var e = o.querySelector('[data-fs-co="' + k + '"]'); if (e && s(ed[k])) e.value = s(ed[k]); });
     o.__ph = arr(ed.proofPhotos).slice(); coThumbs(o);
@@ -1263,7 +1267,8 @@ function coSheet(p, ed){
 function coSavedForm(o, foot){ var ft = o.querySelector('.ft'); if (ft) ft.innerHTML = '<button type="button" data-fs-x>‹ Back to the job</button>' + (foot || ''); Array.prototype.forEach.call(o.querySelectorAll('.bd input,.bd textarea,.bd .seg button'), function(e){ e.disabled = true; }); }
 function coAskSave(o, p, V){
   if (o.__co) return; if (!V('desc')) return stat(o, 'Say what changed.', 'warn'); if (!V('reason')) return stat(o, 'Say why.', 'warn');
-  return coAskPut(p, { desc: V('desc'), reason: V('reason'), notes: V('notes'), date: V('date'), photos: noUrl(o.__ph) }).then(function(r){
+  return coAskPut(p, { desc: V('desc'), reason: V('reason'), notes: V('notes'), date: V('date'), photos: noUrl(o.__ph), portalRequestId: o.__pre && s(o.__pre.requestId) }).then(function(r){
+    if (o.__pre && o.__pre.done) { try { o.__pre.done(r.co); } catch (e) { warn(e); } }   /* patch APMCO2 */
     o.__co = { id: r.co.id, pid: s(p.id) }; var bx = o.querySelector('[data-fs-cophbox]'); if (bx) bx.hidden = true; coSavedForm(o);
     stat(o, '✅ Sent to ' + (r.to ? esc(r.to) : 'the office') + '. The price goes in there, then the customer gets it to sign.' + (o.__ph.length ? '' : ' There is no photo with it yet: the customer needs one.'), 'ok');
   }, function(e){ warn(e); stat(o, 'Not saved — try again.', 'warn'); });
@@ -1272,7 +1277,12 @@ function coPriceSave(o, p, amt, V){
   var id = s(o.__ed.id), at = new Date().toISOString(), ph = noUrl(o.__ph), f = { amt: amt, desc: V('desc'), reason: V('reason'), notes: V('notes'), date: V('date') || s(o.__ed.date), status: 'pending', needPrice: false, pricedBy: who(), pricedAt: at, updatedAt: at, proofReason: V('reason'), proofPhotos: ph,
     sigPM: V('sigpm') ? { name: V('sigpm'), at: at } : null, sigCustomer: V('sigcust') ? { name: V('sigcust'), at: at } : null };
   if (f.proofReason && ph.length) { f.proofBy = who(); f.proofAt = at; }
-  return coStorePut(function(l){ return l.map(function(c){ return c && s(c.id) === id ? Object.assign({}, c, f) : c; }); }).then(function(){
+  var same = function(c){ return c && s(c.id) === id; }, late = function(){ coTodoDone(id); coSavedForm(o); stat(o, 'This change order has its price already. Nothing was changed.', 'warn'); };   /* patch APMCO2: somebody else was first */
+  return Promise.resolve(W.idbGet ? W.idbGet('cos') : null).then(function(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
+    if (arr(v).concat(arr(C2().changeOrders), arr(C2().cos)).filter(same).some(function(c){ return !coUnpriced(c); })) return false;
+    return coStorePut(function(l){ return l.map(function(c){ return same(c) && coUnpriced(c) ? Object.assign({}, c, f) : c; }); }).then(function(){ return true; });
+  }).then(function(put){
+    if (!put) return late();
     o.__co = Object.assign({}, o.__ed, f); coSavedForm(o, '<button type="button" class="pri" data-fs-codoc>📄 Make the document</button>');
     coTodoDone(id); var ready = !!(f.proofReason && ph.length); coSaid(o, ready);
     if (ready && W._gcCoProof) Promise.resolve(W._gcCoProof.flag(o.__co)).catch(warn);
@@ -1323,6 +1333,7 @@ function coSave(o, p, amt, V){
 }
 function money(n){ var v = Math.abs(+n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); return (n < 0 ? '−$' : '$') + v; }
 function coDoc(c){
+  if (coUnpriced(c)) { toast('Put in the price first.'); return; }   /* patch APMCO2 */
   if (!c || !W.gcDocLib) { toast('The document maker is not on this phone yet.'); return; }
   W._pendingCO = Object.assign({}, c);
   try { W.gcDocLib.open(c.pid); } catch (e) { warn(e); return; }

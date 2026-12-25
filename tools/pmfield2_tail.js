@@ -62,8 +62,8 @@ function cosOf(pid){ var seen = {}; return arr(C().changeOrders).concat(arr(C().
 var CO_DONE = /approv|signed|accept|void|declin|reject|cancel|done|complete/i;
 function noCo(){ try { return !!(W._gcNoCustMoney && W._gcNoCustMoney()); } catch (e) { return false; } }
 var usd0 = usd;
-function coWaiting(c){ return !CO_DONE.test(s(c.status)) && !c.needPrice; }
-function coPriceless(c){ return !!c.needPrice && !CO_DONE.test(s(c.status)); }   /* patch APMCO */
+function coWaiting(c){ return !CO_DONE.test(s(c.status)) && !(c.needPrice && !(+c.amt)); }
+function coPriceless(c){ return !!c.needPrice && !(+c.amt) && !CO_DONE.test(s(c.status)); }   /* patch APMCO */
 function invsOf(pid){ return arr(C().invoices).filter(function(i){ return pidOf(i) === pid && live(i) && low(i.type) !== 'sub' && !/void|cancel/i.test(s(i.status)); }); }
 var PLOAD = 0;
 function punchAll(){ var P2 = W._gcPunch2; if (P2 && P2.reload && !PLOAD) { PLOAD = 1; try { Promise.resolve(P2.reload()).then(function(){ repaintSoon(); }, function(){}); } catch (e) {} }   /* patch PUNCH2's list (the device store), read once */
