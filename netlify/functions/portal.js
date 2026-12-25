@@ -1646,12 +1646,15 @@ function portalInsWords(data, p){
     .forEach(function(v){ v = s(v); if (v.length >= 3 && own.indexOf(low(v)) < 0 && out.indexOf(v) < 0) out.push(v); });
   return out;
 }
+/* patch CLAIMJOB: the last guard: what the customer sees as the adjuster is a name and a phone number, or nothing (a remark, a sentence or an e-mail in the box stays with us) */
+function custAdj(v){ return clip(require('./_lib/insrule.js').personName(v), 60); }
+function custPhone(v){ return clip(require('./_lib/insrule.js').phoneOnly(v), 40); }
 /* the project details' "Your insurance": carrier, claim number, adjuster (name / phone; the job's switch hides the adjuster) — null when none stored */
 function portalInsDetails(data, p){
   const c = insClaim(data, p.id) || {};
   const adj = (c.adjuster && typeof c.adjuster === 'object') ? c.adjuster : {}, pa = (p.adjuster && typeof p.adjuster === 'object') ? p.adjuster : {};
   const carrier = clip(s(c.carrier) || ownCarriers(data, p)[0] || '', 60), claimNumber = clip(c.claimNumber || p.claimNumber || p.claimNo, 40);
-  const an = clip(adj.name || p.adjusterName || (typeof p.adjuster === 'string' ? p.adjuster : pa.name), 60), ap = clip(adj.phone || p.adjusterPhone || pa.phone, 40);
+  const an = custAdj(adj.name || p.adjusterName || (typeof p.adjuster === 'string' ? p.adjuster : pa.name)), ap = custPhone(adj.phone || p.adjusterPhone || pa.phone);
   const adjuster = p.portalShowAdjuster !== false && (an || ap) ? { name: an, phone: ap } : null;
   if (!carrier && !claimNumber && !adjuster) return null;
   return { carrier: carrier, claimNumber: claimNumber, adjuster: adjuster };
@@ -1689,8 +1692,10 @@ function insDocShown(d, pid, shownEst){
    an estimate, scope, proposal or supplement somebody only put in the job's files is not the customer's yet, whatever its name says. It waits
    for the PM on ✅ Approvals like any other paper (gateAllows) until it is approved there or switched on. Never held: a signed one, the PDF
    exactly as it was sent, one that belongs to an estimate the customer already has, and one the system itself stored as the adjuster's. */
+/* patch CLAIMJOB: the job carries a "no" that nobody said (it was made by itself) and its lead is a claim */
+function leadIns(data, p){ const R = require('./_lib/insrule.js'); return !!p && p.isInsurance === false && !s(p.insuranceTaggedBy) && R.ofJob(p, R.leadOf(p, arr(data && data.leads))); }
 const INS_KNOWN = new WeakSet();   /* jobs that are insurance only by their claim (gc_claims) */
-function insJobOf(data, p){ const y = isInsJob(p) || (p.isInsurance !== false && !!insClaim(data, s(p.id))); if (y) INS_KNOWN.add(p); return y; }
+function insJobOf(data, p){ const y = isInsJob(p) || leadIns(data, p) /* patch CLAIMJOB */ || (p.isInsurance !== false && !!insClaim(data, s(p.id))); if (y) INS_KNOWN.add(p); return y; }
 const INS_EST_PAPER = /estimate|scope|proposal|quote|supplement|xactimate/i;
 /* patch OFFERDRAFT (owner 12/24: "no drafts should show to customers anywhere"): the same on every job for what a customer takes for an offer or a bill */
 const OFFER_PAPER = /estimate|proposal|quot(e|ation)|contract|change.?order|\binvoice|receipt/i, OFFER_NOT = /work.?auth|authorization|completion|warrant|\blien|waiver|inspection|sign.?off|closeout|letter|endorsement/i;
@@ -1890,8 +1895,8 @@ function insuranceView(data, p, ctx){
     lossType: insLossType(p, c),
     deductible: money(num(c.deductible) || num(p.deductible)),
     carrier: s(c.carrier || carrierWords(p)[0]),
-    adjusterName: clip(adj.name || p.adjusterName || (typeof p.adjuster === 'string' ? p.adjuster : pa.name), 60),
-    adjusterPhone: clip(adj.phone || p.adjusterPhone || pa.phone, 40),
+    adjusterName: custAdj(adj.name || p.adjusterName || (typeof p.adjuster === 'string' ? p.adjuster : pa.name)),
+    adjusterPhone: custPhone(adj.phone || p.adjusterPhone || pa.phone),
     adjusterMeeting: ymd(c.adjusterMeetingAt || p.adjusterMeetingAt || p.adjusterMeeting || p.adjusterVisit),
     mortgageCo: clip(c.mortgageCo || p.mortgageCo || p.mortgageCompany, 80)
   };
@@ -4258,14 +4263,14 @@ function noticeItems(data, p){
   const shownEst = {}; ests.forEach(function(e){ shownEst[s(e.id)] = 1; });
   ests.forEach(function(e){ if (e.noNotice === true) return;   /* patch GDOCS: brought in from Google Docs — no e-mail unless the admin turned it on */
     out.push({ key: 'est:' + s(e.id), title: s(e.name) || 'Your proposal', kind: 'proposal', at: ymd(e.sentDate || e.finalizedDate || e.date || e.updatedAt) }); });
-  const insJ = insJobOf(data, p);   /* patch INSP */
-  arr(data.projectDocs).filter(function(d){ return (insJ ? insDocShown(d, pid, shownEst) : docShown(d, pid, shownEst)) && gateAllows(null, p, gateKeyOf('d', d), d); }).forEach(function(d){   /* patch PORTALGATE */
+  const insJ = insJobOf(data, p), was = leadIns(data, p);   /* patch INSP; patch CLAIMJOB: a job that is a claim only through its lead: its papers show, but none is announced that was not before */
+  arr(data.projectDocs).filter(function(d){ return (insJ ? insDocShown(d, pid, shownEst) : docShown(d, pid, shownEst)) && (!was || docShown(d, pid, shownEst)) && gateAllows(null, p, gateKeyOf('d', d), d); }).forEach(function(d){   /* patch PORTALGATE */
     if (d.estimateId && shownEst[s(d.estimateId)]) return;               /* the estimate already counts */
     if (d.noNotice === true) return;                                       /* patch GDOCS */
     if (s(d.signedVia) === 'paper') return;                                /* patch SIGNBOTH: the customer's own hand-signed copy — never announced */
     if (VP().visitReport(d)) return;                                       /* patch VISITPORTAL: portal content only — no "new in your portal" e-mail */
     if (/final invoice|\binvoice/i.test(s(d.name) + ' ' + s(d.cat)) && !/proposal/i.test(s(d.cat))) return;
-    if (!(d.portalShare === true && /customer portal/i.test(s(d.cat))) && !NOTIFY_DOC.test(s(d.cat) + ' ' + s(d.name)) && !(insJ && insGroupOf(d))) return;
+    if (!(d.portalShare === true && /customer portal/i.test(s(d.cat))) && !NOTIFY_DOC.test(s(d.cat) + ' ' + s(d.name)) && !(insJ && !was && insGroupOf(d))) return;
     out.push({ key: 'doc:' + s(d.id), title: (function(){ try { return PSEC().cleanTitle(d.portalTitleText || d.name); } catch (e) { return s(d.name); } })() || 'Document', kind: 'doc', at: ymd(d.uploadedAt || d.uploaded || d.savedAt) });   /* patch PORTALFIX3: the clean title */
   });
   arr(p.portalLinks).forEach(function(l){ if (l.hidden !== true && httpsUrl(l.url) && gateAllows(null, p, gateKeyOf('l', l), l)) out.push({ key: 'link:' + s(l.id), title: s(l.title) || 'Document', kind: 'doc', at: ymd(l.at) }); });
