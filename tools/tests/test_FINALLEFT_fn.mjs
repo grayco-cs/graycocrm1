@@ -26,6 +26,7 @@ const CASES = [
   ['an old imported 3,000 invoice without a type', J(), [I(3000, { type: undefined })], [], 7000],
   ['a 3,000 sub bill on the job (typed, and an old one without a type)', J(), [I(3000, { type: 'sub', sub: 'Sample Sub' }), I(2000, { type: undefined, sub: 'Sample Sub' })], [], 10000],
   ['a minus invoice of 500 typed by hand, still a draft, no change order', J(), [I(-500, { status: 'draft', drawType: '' })], [], 10000],
+  ['the same draft minus, and less work of 500 signed as well', J(), [I(-500, { status: 'draft', drawType: '' })], [C(-500, 'approved')], 9500],
   ['a voided 3,000 invoice', J(), [I(3000, { status: 'void' })], [], 10000],
   ['a 3,000 draft still open', J(), [I(3000, { status: 'draft' })], [], 7000],
   ['fully billed, signed less work 1,000', J(), [I(10000)], [C(-1000, 'approved')], 0],
