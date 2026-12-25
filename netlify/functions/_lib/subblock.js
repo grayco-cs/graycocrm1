@@ -115,6 +115,7 @@ async function matcher(){ const idx = await load(); return function(e){ return h
 /* the first blocked address among many (a sub record's e-mails, a profile's e-mail + its company's) */
 async function anyHit(list){ const idx = await load(); const l = addrs(list); for (const e of l) { const h = hitIn(idx, e); if (h) return h; } return null; }
 const MSG = 'This account is closed. GrayCo is not taking bids or work from it.';
+const SAY_CUST = 'Not sent: this customer\u2019s e-mail or phone is on the blocked subs list. Take it off that list, or put another one on the job, then press Send.';   /* patch SENTTRUTH */
 const MSG_ES = 'Esta cuenta está cerrada. GrayCo no acepta ofertas ni trabajo de ella.';
 function say(h, es){ return es ? MSG_ES : MSG; }
 /* the staff message for a refused invite / pick */
@@ -242,5 +243,5 @@ async function keepMail(rec){
 }
 async function mailList(){ try { return arr((await _D.mailRead()).v).slice(-200).reverse(); } catch (e) { return []; } }
 
-module.exports = { KEY, MAIL_KEY, PUBLIC, MSG, MSG_ES, load, reset, index, hit, hitIn, phoneIn, isBlocked, matcher, anyHit, say, sayStaff, guard, blockedAnswer,
+module.exports = { KEY, MAIL_KEY, PUBLIC, MSG, MSG_ES, SAY_CUST, load, reset, index, hit, hitIn, phoneIn, isBlocked, matcher, anyHit, say, sayStaff, guard, blockedAnswer,
   canBlock, canUnblock, block, unblock, list, view, noteApplied, keepMail, mailList, domainOf, publicDomain, domainBlockable, blockId, okEmail, addrs, ph10, _D };

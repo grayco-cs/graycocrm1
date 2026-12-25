@@ -92,6 +92,11 @@ async function seed(docs){
   ok('A6 an invoice saved on the job: its own line in Docs asks nobody, and does not show in the portal', pubs().length === 0 && !C.gateAllows(await C.gateGet(null, true), J1, C.gateKeyOf('d', ln), ln, null, null), pubs().map(x => x.title));
   await seed([file]); await C.gateScan({}); const pf = pubs().length; await seed([mk]); await C.gateScan({});
   ok('A7 … a real invoice file, or a line a person marked for the portal, still asks', pf === 1 && pubs().length === 1, [pf, pubs().length]);
+  /* patch SENTTRUTH: a saved change order writes its own line too; the customer signs the change order itself */
+  const cl = o => Object.assign({ id: 'DOC_' + (++n), pid: 'PJ1', coId: 'CO9', cat: 'Change Orders', name: 'Change Order \u2014 Pantry \u2014 2027-01-12', type: 'co', amt: 700, date: NOW.slice(0, 10), status: 'approved', autoFiled: true }, o || {}), cn = cl();
+  await seed([cn]); await C.gateScan({}); const c1 = pubs().length; await seed([cl({ ref: 'sb:crm-files/' + 'a'.repeat(64) + '.pdf' })]); await C.gateScan({}); const c2 = pubs().length; await seed([cl({ portalShare: true })]); await C.gateScan({}); const c3 = pubs().length;
+  const odd = []; for (const k of ['file', 'docRef', 'fileUrl', 'fileId', 'pdf']) { await seed([line({ [k]: 'x' })]); await C.gateScan({}); odd.push(pubs().length); }
+  ok('A8 a change order\u2019s own line without a file asks nobody; with a file, or marked for the portal, it asks', c1 === 0 && c2 === 1 && c3 === 1, [c1, c2, c3]); ok('A9 a file under any other name still asks', odd.every(x => x === 1), odd);
 }
 /* ── B. unsure files: one card for the batch ── */
 let BID = '';

@@ -68,7 +68,7 @@ function after(iv){
   try { if (W._gcApprHist && W._gcApprHist.log) W._gcApprHist.log({ key: 'inv:' + s(iv.id), src: 'inv', kind: 'Invoice sent', title: 'Invoice sent — ' + numOf(iv), pid: s(iv.pid), decision: 'approved' }); } catch (e) {}
   try { if (W._gcReconcileAccounting) later(W._gcReconcileAccounting, 500); } catch (e) {}
 }
-function redraw(){ try { if (D.querySelector('[data-inv-word]')) words(); else if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {} try { if (W._gcApprovalSetFresh) W._gcApprovalSetFresh(); } catch (e) {} try { if (W._gcAPX && W._gcAPX.draw) W._gcAPX.draw(); } catch (e) {} }
+function redraw(){ try { D.dispatchEvent(new Event('gc:inv-sent')); } catch (e) {} try { if (D.querySelector('[data-inv-word]')) words(); else if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {} try { if (W._gcApprovalSetFresh) W._gcApprovalSetFresh(); } catch (e) {} try { if (W._gcAPX && W._gcAPX.draw) W._gcAPX.draw(); } catch (e) {} }
 /* the papers a final invoice waits for (patch JOBREQ) → the labels */
 function papers(iv){ var p = jobOf(iv); if (!p || !(iv.isFinal === true || /final/i.test(s(iv.drawType)))) return []; try { return arr(W._gcJobReq && W._gcJobReq.finalMissing(p)); } catch (e) { return []; } }
 var NOTMINE = 'Only the job’s PM, the office or an admin sends this invoice.';

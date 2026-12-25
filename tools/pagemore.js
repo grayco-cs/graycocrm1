@@ -12,7 +12,7 @@ var D = W.document, JM = function(){ return W._gcJobMore; };
 function s(v){ return v == null ? '' : String(v).replace(/\s+/g, ' ').trim(); }
 var INS = '.gcbb-hd:not(.in):has(>[data-pgm=ins])', NEWC = '.gcbb-hd:not(:has(~ .gcbb-main .ins4b-top))>[data-a=new]', HUB = '#gc-leads-hub';
 var LIST = {
-  est: '[data-pgh=est]', sch: '[data-pgh=sch],#gc-sched-subbtns>button', inv: '[data-pgh=inv],#gc-create-inv-btn,div:has(>div>h1)+.gc-lumpbar>button:not(.flag),#gc-il-btn,#_invMergeBtn', cus: '[data-gc-custall]', ven: '[data-pgh=ven]', venl: '[data-pgh=venl]', exp: '[data-pgh=exp]',
+  est: '[data-pgh=est]', sch: '[data-pgh=sch],#gc-sched-subbtns>button', inv: '[data-pgh=inv],div:has(>div>h1)+.gc-lumpbar>button:not(.flag),#gc-il-btn,#_invMergeBtn', cus: '[data-gc-custall]', ven: '[data-pgh=ven]', venl: '[data-pgh=venl]', exp: '[data-pgh=exp]',
   subs: '[data-gcps-host] [data-gcps-run],[data-pgh=subs]',
   ins: INS + '>:is(button,a):not([data-pgm]):not([data-a=close]):not(' + NEWC + '),' + INS + '>.gcxb :is(button,a)',
   todo: '[data-te-open],.gcn-add[data-gcn-sheet],[data-pp-b=arch]:not([data-on]),[data-pp-b=sel]:not([data-on])',
@@ -54,7 +54,9 @@ function make(els, long){
   });
   return out;
 }
-function items(k){ return make(D.querySelectorAll(LIST[k] || '#none')); }
+/* lines that are always there, whatever is on the page (patch SENTTRUTH) */
+var FIXED = { inv: [{ name: '📄 Create & Send Invoice', title: '', off: false, run: function(){ if (W.gcCreateInvoice) W.gcCreateInvoice(); } }] };
+function items(k){ return (FIXED[k] || []).concat(make(D.querySelectorAll(LIST[k] || '#none'))); }
 function rowItems(b){ var tr = b.closest('.gcl-lr'); return tr ? make(tr.querySelectorAll('td.c-name>.gclu-nb:not(.gclu-rm),.gcl-tc>.gcl-del'), true) : []; }
 /* an estimate's row: its job and 🗑 Delete */
 function estItems(b){ return make(b.parentNode.querySelectorAll('[data-ac=job],[data-ac=del]')).map(function(x){ x.name = x.name === 'Job' ? '🏗 Open the job' : /🗑/.test(x.name) ? '🗑 Delete' : x.name; return x; }); }
