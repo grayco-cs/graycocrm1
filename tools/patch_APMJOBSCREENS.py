@@ -90,6 +90,7 @@ ed(PP, "if (TAB_HIDE.test(t) && !TAB_SUB.test(t)) hide(b, 'tab'); else if (BTN_H
 ed(PP, "      if (!(at && TAB_SUB.test(at))) scrubText(m);\n",
        "      var st = at && TAB_SUB.test(at) ? (tabs.filter(function(b){ return /^overview$/i.test(bare(txt(b))); })[0] || {}).parentElement : null;   /* patch APMJOBSCREENS: a sub tab: what stands above the tabs */\n      if (st || !(at && TAB_SUB.test(at))) { scrubText(m, st); noteBoxes(m, st); }\n")
 
+if 'patch APMCO' in open(IDX, encoding='utf-8').read(): print('APMJOBSCREENS already patched (patch APMCO is on top of it)'); sys.exit(0)
 done = 0; src = {p: open(p, encoding='utf-8', newline='').read() for p in (IDX, PJ, PP)}
 for tail, a, b in E:
     for p in (IDX, tail):

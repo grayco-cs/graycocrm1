@@ -26,11 +26,11 @@ for (const [k, role] of [['apm', 'Assistant PM'], ['super', 'Superintendent'], [
   ok(role + ': the job is on the phone home', await tap('^Mock Kitchen One')); await H.sleep(2500); if ((await look()).none) { await tap('^Open job$'); await H.sleep(2500); }   /* a superintendent's home: the job's missing papers, then Open job */ const a = await look(); await H.sleep(6000); const b = await look(); await pic('job');
   const sup = k === 'super', all = l => sup ? ['Update Progress', 'Add Photo', 'Daily Log', 'Schedule', 'Punch', 'receipt', 'Documents', 'Message'].every(w => l.words.some(x => x.includes(w))) : WORK.every(x => l.b.includes(x));
   ok(role + ': the job page has its work buttons, also some seconds later', all(a) && all(b) && (sup || b.more), [a, b]);
-  if (no) ok(role + ': no amount, and no portal, change order or invoice button', !b.money.length && !b.b.some(x => /^(portal|co)$/.test(x)) && !b.words.some(x => /customer portal|change order|invoice/i.test(x) && !/sub/i.test(x)), [b.money, b.b, b.words]);
+  if (no) ok(role + ': no amount, and no portal or invoice button' + (sup ? ', no change order button' : '; Change order is there, it asks no amount (patch APMCO)'), !b.money.length && !b.b.includes('portal') && b.b.includes('co') === !sup && !b.words.some(x => (sup ? /customer portal|change order|invoice/i : /customer portal|change orders|invoice/i).test(x) && !/sub/i.test(x)), [b.money, b.b, b.words]);
   else ok(role + ': change order and Customer portal are there as before', b.b.includes('co') && b.b.includes('portal'), b);
   if (!sup) {
   ok(role + ': ➕ More opens', await tap('More for this job')); await H.sleep(4000); const c = await look(); await pic('more');
-  ok(role + ': under More there are more buttons' + (no ? ', still no money' : ''), c.words.length > b.words.length && (!no || (!c.money.length && !c.words.some(x => /customer portal|change order|enter invoice/i.test(x)))), [b.words.length, c.words, c.money]);
+  ok(role + ': under More there are more buttons' + (no ? ', still no money' : ''), c.words.length > b.words.length && (!no || (!c.money.length && !c.words.some(x => (sup ? /customer portal|change order|enter invoice/i : /customer portal|change orders|enter invoice/i).test(x)))), [b.words.length, c.words, c.money]);
   }
   ok(role + ': no page error', !A.errs.filter(e => !/ResizeObserver|Failed to fetch|net::ERR|Load failed|AbortError/i.test(e)).length, A.errs); await A.close();
 }
