@@ -19,7 +19,7 @@ import { fmtFtIn, parseFtIn, wallLength, polyArea, centroid, bbox, projectOnSeg 
 import * as store from './store.js';
 import * as SU from './pbsetup.js';
 import * as PH from './pbphoto.js';
-import { detectWallsInImage, planFromImage, applyImport } from './planimport.js';
+import { detectWallsInImage, planFromImage, applyImport, markRead } from './planimport.js';
 import { bridge } from './ebsync.js';
 import { icon } from './pbframe.js';
 import { keepMaterials, joinMaterials } from './standards.js';
@@ -537,6 +537,7 @@ export function installEasy(app) {
     app.open(p, true); p = app.project;   // the plan as opened (normalized)
     const L = app.level, find = id => app.catalog.find(x => x.id === id), pick = (...ids) => ids.map(find).find(Boolean) || null;
     const res = applyImport(L, fixed, p.settings, { addWall, addOpening, addRoom, swingDoorsIntoRooms }, { door: pick('dr-int-6p'), extDoor: pick('dr-ext-steel'), window: pick('wn-sh-3050'), garage: pick('dr-garage-16'), cased: pick('op-cased', 'dr-int-6p') }, { phase: remodel ? 'existing' : 'new' });
+    markRead(L, 'the photo', fixed, { guess: S.kOk || S.kTyped ? '' : 'the size is only a guess: type one length from the plan' });
     try { L.underlay = { src: S.canvas.toDataURL('image/jpeg', 0.8), x: 0, y: 0, scale: S.k, opacity: 0.3 }; } catch (e) { /* too big */ }
     p.planPhoto = { at: new Date().toISOString(), scaleLabel: S.kTyped ? 'from ' + (S.scaleFrom || S.dimText) + ' (you entered)' : S.auto ? 'from the room labels' : '', k: S.k, turn: S.turn, skew: S.skew, labels: S.labels.map(l => l.name + ' ' + fmtFtIn(l.a) + ' × ' + fmtFtIn(l.b)), dropped: S.removed.size };
     p.setup = { v: 1, answers: {}, changes: [], remodel: !!remodel };

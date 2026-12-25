@@ -7,6 +7,8 @@
 // Straight walls at any angle from DXF; pictures are read for square (horizontal / vertical) walls.
 // No network: everything runs in the browser.
 
+import { wallsSure } from './wallsure.js';
+
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const hyp = Math.hypot;
 
@@ -625,6 +627,15 @@ export function applyImport(level, plan, settings, M, products, opts = {}) {
   }
   level.openings.forEach(o => { delete o._keepSwing; });
   return { walls: made.length, doors, windows, rooms: rooms.length, area: rooms.reduce((a, r) => a + r.area, 0) };
+}
+
+/* patch PLANPIC: a floor read from a picture, a PDF page or a drawing file is read by the computer like any plan sheet: nothing of it counts until
+   a person has checked its walls (takeoff.js floorRead). It used to pass for a floor drawn by hand, and its amounts went out unmarked.
+   guess: the size was not typed, only guessed. texts: the words on it, if they were read */
+export function markRead(level, name, plan, { guess = '' } = {}) {
+  const w = wallsSure(plan, [], null), why = w.why.concat(guess ? [guess] : []);
+  level.planSrc = { sheet: String(name || 'the picture').slice(0, 80), picture: true };
+  level.wallsRead = { sure: !why.length, sheet: level.planSrc.sheet, why }; delete level.opensOk;
 }
 
 /** Everything for a picture: pixels → feet. ftPerPx from the user's overall width. */
