@@ -55904,8 +55904,7 @@ function hookDocLib(){
                 '<td style="text-align:right;padding:3px 0;color:#16a34a">'+fmt$(bill.paid)+'</td></tr>',
               '<tr><td style="padding:3px 0;color:#555;border-top:1px solid #eee">This Invoice</td>',
                 '<td style="text-align:right;padding:3px 0;border-top:1px solid #eee;font-weight:700">'+invAmt+'</td></tr>',
-              !bill.known ? '' : '<tr><td style="padding:3px 0;color:#555">'+(bill.over?'Billed above the contract'+(bill.cos?' and its approved change orders':''):'Remaining Balance')+'</td>',
-              !bill.known ? '' : '<td style="text-align:right;padding:3px 0;color:#dc2626;font-weight:700">'+fmt$(bill.over||bill.left)+'</td></tr>',
+              !bill.known || bill.over ? '' : '<tr><td style="padding:3px 0;color:#555">Remaining Balance</td><td style="text-align:right;padding:3px 0;font-weight:700">'+fmt$(bill.left)+'</td></tr>',   /* the customer's paper: no line when more is billed than the contract (staff see that in the form and on the job's tab) */
             '</table>',
           '</div>',
           '<div style="background:#0c1e2b;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;text-align:center">',

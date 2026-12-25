@@ -2,7 +2,7 @@
 """patch OFFICEINV: 1) Invoices page → "Create & Send Invoice" saves a draft and opens the CRM's own Send window (invsend.js); it is "sent" only when the
 server says so, and no Gmail window is left to finish by hand. "Preview / Save PDF" saves a draft too. 2) What is left on the job (that form, the job's
 invoice tab, the invoice paper) comes from one place, _gcMoneyStrip.bill: the contract with its approved change orders, minus what is billed (this
-invoice once). More billed than the contract is said in words, never as a negative balance. A second run prints "already patched"."""
+invoice once). More billed than the contract: staff read it in words in the form and on the tab; the customer's paper leaves the line out. A second run prints "already patched"."""
 import os
 p = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'index.html')
 t = open(p, encoding='utf-8', newline='').read()
@@ -87,8 +87,7 @@ E2 = [
               '<tr><td style="padding:3px 0;color:#555;border-top:1px solid #eee">This Invoice"""),
  ("""              '<tr><td style="padding:3px 0;color:#555">Remaining Balance</td>',
                 '<td style="text-align:right;padding:3px 0;color:#dc2626;font-weight:700">'+fmt$(balAfter)+'</td></tr>',
-""", """              !bill.known ? '' : '<tr><td style="padding:3px 0;color:#555">'+(bill.over?'Billed above the contract'+(bill.cos?' and its approved change orders':''):'Remaining Balance')+'</td>',
-              !bill.known ? '' : '<td style="text-align:right;padding:3px 0;color:#dc2626;font-weight:700">'+fmt$(bill.over||bill.left)+'</td></tr>',
+""", """              !bill.known || bill.over ? '' : '<tr><td style="padding:3px 0;color:#555">Remaining Balance</td><td style="text-align:right;padding:3px 0;font-weight:700">'+fmt$(bill.left)+'</td></tr>',   /* the customer's paper: no line when more is billed than the contract (staff see that in the form and on the job's tab) */
 """),
 ]
 n = 0
