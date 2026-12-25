@@ -23716,6 +23716,11 @@ window._invStatus=function(inv,crm){
     if(inv.status==="draw"||inv.status==="draft") return inv.status; // manual overrides respected
     crm=crm||window._crm||{};
     var amt=parseFloat(inv.amt)||0;if(amt<0&&inv.type==="client")return "paid";
+    /* patch REFON: the row */ /* what came in on the invoice itself (the same rule as Payment details); late is still said next to the due date */
+    if(inv.type==="client"&&!/^(void|voided|cancelled|canceled|deleted)$/i.test(String(inv.status||""))){
+      var O1=window.GCOneSrc&&window.GCOneSrc.inv, had=O1&&O1.got?O1.got(inv):(inv.payments||[]).reduce(function(s,x){return s+(x&&!/void|pending|failed/i.test(String(x.status||""))&&!x.voided&&!x.deleted?parseFloat(x.amount)||0:0);},0);
+      had=parseFloat(had)||0; if(had>0.004&&had<amt-0.004) return "partial";
+    }
     var clientInvs=(crm.invoices||[]).filter(function(x){return x.type==="client"&&x.pid===inv.pid;})
       .sort(function(a,b){return String(a.recvDate||a.date||"").localeCompare(String(b.recvDate||b.date||""));});
     var proj=(crm.projects||[]).find(function(p){return p.id===inv.pid;});
