@@ -6521,7 +6521,7 @@ var ROWS = [
   ['x10_code_wipe', 'rec', 'C', 0, 0, 'server', 'Access-code wipe', 'Deletes the stored door / gate codes of closed jobs.'],
   ['auto_clockout', 'rec', 'C', 0, 1, 'server', 'Auto clock-out after 5 PM', 'An hourly person still clocked in after 5 PM Central with no CRM activity after 5 PM (checked 30 minutes after, Payroll → Settings) is clocked out AT 5:00 PM, marked "auto clock-out (left after 5 PM)", and a ⏱ Check clock-out card goes to the office; a To-Do of their own the next morning. Someone who clocked in at / after 5 PM (or worked late) is never clocked out — flagged only. Never texts or e-mails.'],   /* STAYIN (owner 12/9); PAYREVIEW (owner 12/14): 5:00 PM + office card */
   ['payroll_server_draft', 'rec', 'C', 0, 1, 'server', 'Payroll draft by the server (every 2 weeks)', 'At 6 AM Central the day after each pay-period cut-off the server figures the payroll draft (hours, overtime per work week, salary, commission paid when the customer pays — gross pay and hours only; ADP does taxes) and puts ONE card on ✅ Approvals for the office / an owner. Nothing is paid or sent.'],   /* PAYREVIEW (owner 12/14) */
-  ['invoice_autopost', 'rec', 'C', 0, 0, 'page', 'Invoice 1-day auto-post', 'A client draft waiting 24 h is approved by itself → sent (shows in the portal). Owner decision 12/13: stays OFF — it sends to a customer without a person approving it. Never part of “turn on everything”.', 0, 1],
+  ['invoice_autopost', 'rec', 'C', 0, 0, 'page', 'Invoice 1-day auto-post — retired', 'Stays OFF (patch SENTTRUTH): it wrote “Sent” on a draft after a day while nothing went to the customer. A draft waits for a person’s Send; from Feb 1 the invoices the CRM makes go out by themselves. Never part of “turn on everything”.', 0, 1, 1],
   ['expense_autopost', 'rec', 'C', 0, 0, 'page', 'Expense 5-day auto-post', 'Matched expenses are posted to the job P&L after 5 days; unmatched ones escalated.'],
   ['progress_autodraw', 'rec', 'C', 0, 1, 'page', 'Progress-slider auto-draw', 'A person dragging a job\'s progress past a draw milestone makes that draw\'s invoice (several at once: one invoice). Pay on completion or no schedule: only 100% makes the final invoice, due on completion + the job\'s 15 / 30 days. It reaches the customer portal 2 minutes later (Undo until then). No e-mail or text; a past job and automatic % changes are never billed this way.'],   /* patch PAYTERMS2 (owner 12/17): ON by default */
   /* patch CLOSEOUT2 (owner 12/17: "take it off"): 'cc_pct_sync' (CompanyCam % -> job %) is retired — removed from this list; the page's code path is archived (tools/archive/cc_pct_sync_page.js). */
@@ -12759,7 +12759,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.624-2026-12-24-r351 -->
+<!-- GrayCo CRM Build: 33.624-2026-12-25-r352 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -13748,7 +13748,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.624-2026-12-24-r351");
+  console.log("[GC] Build 33.624-2026-12-25-r352");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -13796,7 +13796,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.624-2026-12-24-r351"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.624-2026-12-25-r352"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -51479,8 +51479,9 @@ async function renderInvPayTab(mount){
         '<div><div style="font-size:10px;color:#888;margin-bottom:4px;">Description</div>',
           '<input id="gc-pi-desc" class="gc-pi-inp" placeholder="e.g. Framing complete — 30%"></div>',
         '<div><div style="font-size:10px;color:#888;margin-bottom:4px;">Status</div>',
-          '<select id="gc-pi-status" class="gc-pi-inp"><option value="sent">Sent</option><option value="draft">Draft</option><option value="paid">Paid</option></select></div>',
+          '<select id="gc-pi-status" class="gc-pi-inp"><option value="draft">Draft</option><option value="sent">They already have it</option><option value="paid">Paid</option></select></div>',   /* patch SENTTRUTH: "Send" is what sends it */
       '</div>',
+      '<div id="gc-pi-note" style="color:#fbbf24;font-size:12px;font-weight:600;margin-bottom:6px;"></div>',
       '<div id="gc-pi-err" style="color:#dc2626;font-size:11px;margin-bottom:6px;"></div>',
       '<button onclick="window.gcProjInvoices.create()" style="padding:8px 18px;background:#16a34a;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;margin-right:8px;">💾 Save Invoice</button>',
       '<button onclick="window.gcProjInvoices.createAndSend()" style="padding:8px 18px;background:#1a3a5f;color:#fff;border:none;border-radius:6px;font-size:12px;font-weight:700;cursor:pointer;">📧 Save &amp; Send to Customer</button>',
@@ -52072,13 +52073,15 @@ window.gcProjInvoices = {
     var typeEl = document.getElementById('gc-pi-type');
     var amtEl = document.getElementById('gc-pi-amt');
     var descEl = document.getElementById('gc-pi-desc');
+    var noteEl = document.getElementById('gc-pi-note');
     if(!typeEl || !amtEl) return;
+    if(noteEl) noteEl.textContent = '';
     if(typeEl.value === 'Deductible'){
       var mount = document.getElementById('gc-projinv-mount');
       var proj = mount && mount._gcProj;
       var ded = proj ? (parseFloat(proj.deductible)||0) : 0;
       if(ded > 0) amtEl.value = ded.toFixed(2);
-      else { var manual = prompt('No deductible amount is on file for this job — enter it:'); if(manual && !isNaN(parseFloat(manual))) amtEl.value = parseFloat(manual).toFixed(2); }
+      else { amtEl.value = ''; if(noteEl) noteEl.textContent = 'No deductible is saved on this job yet. Type the amount.'; amtEl.focus(); }   /* patch SENTTRUTH */
       if(descEl && !descEl.value) descEl.value = 'Insurance deductible';
     }
   },
@@ -52091,7 +52094,7 @@ window.gcProjInvoices = {
     var date = (document.getElementById('gc-pi-date')||{}).value;
     var due = (document.getElementById('gc-pi-due')||{}).value||'';
     var desc = (document.getElementById('gc-pi-desc')||{}).value||type;
-    var status = (document.getElementById('gc-pi-status')||{}).value||'sent';
+    var status = (document.getElementById('gc-pi-status')||{}).value||'draft';
     if(asDraft===true && status!=='paid') status='draft';   /* patch COSEND: "Sent" only once it went */
     if(!amt||!date){ if(errEl) errEl.textContent='Amount and date required.'; return; }
     if(errEl) errEl.textContent='';
@@ -59335,39 +59338,6 @@ window.gcCreateInvoice = async function(preselJobId){
   document.getElementById('_ciPreview').addEventListener('click',function(){ buildAndSave(false); });
   document.getElementById('_ciSend').addEventListener('click',function(){ buildAndSave(true); });
 };
-
-// Inject a "📄 Create & Send Invoice" button when the Invoices tab is visible
-function _gcInjectCreateInvoiceBtn(){
-  try{
-    var onInvoices=false;
-    document.querySelectorAll('h1').forEach(function(h){ if((h.textContent||'').trim()==='Invoices') onInvoices=true; });
-    // Also treat "+ New Invoice" being present as being on the invoices view (resilient to h1 re-renders).
-    if(!onInvoices){ document.querySelectorAll('button').forEach(function(b){ if((b.textContent||'').indexOf('New Invoice')>=0) onInvoices=true; }); }
-    var existing=document.getElementById('gc-create-inv-btn');
-    // FLICKER GUARD: don't remove on a single transient miss. Only remove after 2 consecutive
-    // checks confirm we've truly left the invoices view (prevents on/off flicker during re-renders).
-    if(!onInvoices){
-      window.__gcInvBtnMiss = (window.__gcInvBtnMiss||0) + 1;
-      if(existing && window.__gcInvBtnMiss >= 2){ existing.remove(); }
-      return;
-    }
-    window.__gcInvBtnMiss = 0;
-    // If it already exists AND is still attached to the document, leave it (no thrash).
-    if(existing && document.body.contains(existing)) return;
-    if(existing && !document.body.contains(existing)){ try{ existing.remove(); }catch(e){} }
-    // Find the "+ New Invoice" button row to place next to it
-    var target=null;
-    document.querySelectorAll('button').forEach(function(b){ if((b.textContent||'').indexOf('New Invoice')>=0) target=b; });
-    var btn=document.createElement('button');
-    btn.id='gc-create-inv-btn';
-    btn.textContent='📄 Create & Send Invoice';
-    btn.style.cssText='background:#16a34a;color:#fff;border:none;border-radius:6px;padding:7px 14px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;margin-left:6px;';
-    btn.addEventListener('click',function(){ window.gcCreateInvoice && window.gcCreateInvoice(); });
-    if(target && target.parentElement){ target.parentElement.appendChild(btn); }
-    else { document.body.appendChild(btn); btn.style.cssText+='position:fixed;bottom:70px;right:20px;z-index:99998;box-shadow:0 4px 16px rgba(0,0,0,0.3);'; }
-  }catch(e){}
-}
-setInterval(function(){ if(window.__GC_IS_TYPING__||window.__GC_IS_ACTIVE__) return; if(document.getElementById('_ciModalWrap')||document.getElementById('_ciModal')) return; _gcInjectCreateInvoiceBtn(); }, 10000);
 
 function injectInvoicePDFButtons(){
   // Cheap guard first: if we're not looking at invoices, don't touch the DOM.
@@ -81760,26 +81730,17 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     }catch(e){}
   };
 
-  // The 1-day auto-post sweep
+  // The approvals list on this computer: a line whose invoice was sent, paid or deleted since is done. (patch SENTTRUTH: this pass used to mark a draft
+  // "Sent" after a day; nothing went to the customer. A draft now stays a draft until a person sends it, or from Feb 1 the CRM's own send, invsend.js.)
   function autoPostSweep(){
     if(window.__GC_IS_TYPING__) return;
     var q=[]; try{ q=JSON.parse(localStorage.getItem('gc_invoice_approvals')||'[]'); }catch(e){ return; }
-    var now=Date.now(); var changed=false;
-    /* patch AUTOPANEL: "Invoice 1-day auto-post" (default OFF). ON: the day counts from when it was switched on — no burst */
-    var _apSince = window._gcAutoSince ? window._gcAutoSince('invoice_autopost') : 0;
-    if(!(window._gcAutoGate ? window._gcAutoGate('invoice_autopost', function(){ var invs=(window._crm&&window._crm.invoices)||[]; var due=q.filter(function(a){ if(a.status!=='pending'||(now-a.createdAt)<DAY_MS) return false; var iv=invs.find(function(x){return x&&x.id===a.invId;}); return !!iv&&(iv.status==='draft'||iv.status==='pm_review'||iv.status==='pending'); }); return { n: due.length, sample: due.slice(0,3).map(function(a){ return a.desc||a.invId; }) }; }) : false)) return;
+    var now=Date.now(), changed=false, invs=(window._crm&&window._crm.invoices)||[];
+    if(!invs.length) return;
     q.forEach(function(a){
-      if(a.status==='pending' && (now - Math.max(+a.createdAt||0, _apSince)) >= DAY_MS){
-        // still a draft? auto-post it
-        var invs=(window._crm&&window._crm.invoices)||[];
-        var iv=invs.find(function(x){return x&&x.id===a.invId;});
-        if(iv && (iv.status==='draft'||iv.status==='pm_review'||iv.status==='pending')){
-          window._gcApproveInvoice(a.invId, 'auto (1-day)', true);
-          a.status='auto_posted'; changed=true;
-        } else {
-          a.status='resolved'; changed=true; // already sent/paid/deleted
-        }
-      }
+      if(!a || a.status!=='pending' || (now-(+a.createdAt||0)) < DAY_MS) return;
+      var iv=invs.find(function(x){return x&&x.id===a.invId;});
+      if(!iv || !(iv.status==='draft'||iv.status==='pm_review'||iv.status==='pending')){ a.status='resolved'; changed=true; }
     });
     if(changed){ try{ localStorage.setItem('gc_invoice_approvals', JSON.stringify(q)); }catch(e){} }
   }
@@ -82777,7 +82738,8 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     ov.onclick=function(e){ if(e.target===ov) ov.remove(); };
 
     var html='<div style="color:#fff;font-size:22px;font-weight:800;margin-bottom:4px;">Invoices</div>'+
-      '<div style="color:#8fa8c4;font-size:13px;margin-bottom:16px;">Open, download the PDF, or text it to the customer.</div>';
+      '<div style="color:#8fa8c4;font-size:13px;margin-bottom:16px;">Send goes out from the CRM. Gave it to them yourself? Tap Send, then \u201cI already gave it to them another way\u201d.</div>';   /* patch SENTTRUTH */
+    var IS=window._gcInvSend, toSend=function(x){ return !!(IS&&x&&IS.can(x)&&/^(draft|pending|pm_review|)$/i.test(String(x.status||''))); };
     if(!myInvs.length){ html+='<div style="color:#64748b;padding:24px;text-align:center;">No invoices yet.</div>'; }
     myInvs.forEach(function(iv){
       var j=projects.find(function(p){return p.id===iv.pid;});
@@ -82785,10 +82747,11 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
       var stColor=st==='paid'?'#16a34a':(st==='sent'?'#3b82f6':'#f0c451');
       html+='<div style="background:#0a1628;border:1px solid #1e3a5f;border-radius:12px;padding:14px;margin-bottom:10px;" data-inv="'+iv.id+'">'+
         '<div style="display:flex;justify-content:space-between;align-items:baseline;"><span style="color:#fff;font-weight:700;font-size:15px;">'+(j?j.name:'Job')+'</span><span style="color:'+stColor+';font-weight:800;">'+money(iv.amt||iv.amount)+'</span></div>'+
-        '<div style="color:#94a3b8;font-size:12px;margin:4px 0 10px;">'+(iv.desc||iv.drawType||'Invoice')+' \u2022 <span style="color:'+stColor+';">'+st+'</span></div>'+
+        '<div style="color:#94a3b8;font-size:12px;margin:4px 0 10px;">'+(iv.desc||iv.drawType||'Invoice')+' \u2022 <span class="_fiSt" style="color:'+stColor+';">'+st+'</span></div>'+
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">'+
-          '<button class="_fiPdf" style="padding:11px;border-radius:9px;border:none;background:#2563eb;color:#fff;font-weight:700;font-size:13px;cursor:pointer;">\uD83D\uDCC4 Download PDF</button>'+
-          '<button class="_fiText" style="padding:11px;border-radius:9px;border:none;background:#16a34a;color:#fff;font-weight:700;font-size:13px;cursor:pointer;">\uD83D\uDCF2 Text It</button>'+
+          (toSend(iv)?'<button class="_fiSend" style="grid-column:1/-1;min-height:48px;padding:12px;border-radius:9px;border:none;background:#15803d;color:#fff;font-weight:700;font-size:15px;cursor:pointer;">Send to customer</button>':'')+
+          '<button class="_fiPdf" style="min-height:44px;padding:11px;border-radius:9px;border:1px solid #cbd5e1;background:#fff;color:#111827;font-weight:700;font-size:13px;cursor:pointer;">\uD83D\uDCC4 Download PDF</button>'+
+          '<button class="_fiText" style="min-height:44px;padding:11px;border-radius:9px;border:1px solid #cbd5e1;background:#fff;color:#111827;font-weight:700;font-size:13px;cursor:pointer;">\uD83D\uDCF2 Text it</button>'+
         '</div>'+
       '</div>';
     });
@@ -82800,28 +82763,33 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
       var id=row.getAttribute('data-inv');
       var iv=myInvs.find(function(x){return x.id===id;});
       var j=projects.find(function(p){return p.id===iv.pid;});
-      row.querySelector('._fiPdf').onclick=function(){
+      var snd=row.querySelector('._fiSend'); if(snd) snd.onclick=function(){ IS.ask(id); };
+      row.querySelector('._fiPdf').onclick=function(){   /* patch SENTTRUTH: a download is not a send */
         this.textContent='\u2026'; var btn=this;
         window._gcBuildInvoicePDF(iv, j).then(function(doc){
           if(window.GC_pdfFooter)window.GC_pdfFooter(doc);doc.save((window._gcDocNameFor&&window._gcDocNameFor(j,'Invoice',{n:iv&&(iv.number||iv.invoiceNumber||iv.invNum||iv.num),date:iv&&(iv.date||iv.issued)}))||('Invoice_'+(j?j.name.replace(/[^a-z0-9]/gi,'_'):id)+'.pdf'));   /* patch DOCNAMES */
-          if(window._gcMarkInvoiceSentFromField) window._gcMarkInvoiceSentFromField(iv.id);
-          btn.textContent='\u2713 Sent';
-        }).catch(function(){ (window._gcNbAlert || alert)('Could not build PDF.'); btn.textContent='\uD83D\uDCC4 Download PDF'; });
+          btn.textContent='\uD83D\uDCC4 Download PDF';
+        }).catch(function(){ btn.textContent='No PDF. Try again'; });
       };
       row.querySelector('._fiText').onclick=function(){
         var btn=this; btn.textContent='\u2026';
         window._gcBuildInvoicePDF(iv, j).then(function(doc){
           // download the PDF so the PM can attach it, then open SMS with a message
           if(window.GC_pdfFooter)window.GC_pdfFooter(doc);doc.save((window._gcDocNameFor&&window._gcDocNameFor(j,'Invoice',{n:iv&&(iv.number||iv.invoiceNumber||iv.invNum||iv.num),date:iv&&(iv.date||iv.issued)}))||('Invoice_'+(j?j.name.replace(/[^a-z0-9]/gi,'_'):id)+'.pdf'));   /* patch DOCNAMES */
-          if(window._gcMarkInvoiceSentFromField) window._gcMarkInvoiceSentFromField(iv.id);
           var phone=(j&&(j.clientPhone||j.customerPhone))||'';
           var amt=money(iv.amt||iv.amount);
-          var body='Hi'+(j&&j.client?(' '+window.gcGreetName.hi(j)):'')+', here is your invoice from GrayCo Construction for '+(j?j.name:'your project')+' \u2014 '+amt+'. The PDF just downloaded to your phone; please attach it. Thank you!';
+          var body='Hi'+(j&&j.client?(' '+window.gcGreetName.hi(j)):'')+', here is your invoice from GrayCo Construction for '+(j?j.name:'your project')+' \u2014 '+amt+'. Thank you!';
           var sms='sms:'+phone.replace(/[^0-9+]/g,'')+(/(iPhone|iPad|Macintosh)/.test(navigator.userAgent)?'&':'?')+'body='+encodeURIComponent(body);
-          setTimeout(function(){ window.location.href=sms; btn.textContent='\uD83D\uDCF2 Text It'; }, 600);
-        }).catch(function(){ (window._gcNbAlert || alert)('Could not build PDF.'); btn.textContent='\uD83D\uDCF2 Text It'; });
+          setTimeout(function(){ window.location.href=sms; btn.textContent='\uD83D\uDCF2 Text it'; if(window._gcToast) window._gcToast('The PDF is on your phone. Attach it to the text.'); }, 600);
+        }).catch(function(){ btn.textContent='No PDF. Try again'; });
       };
     });
+    var fresh=function(){   /* after the Send window: what the list says now */
+      if(!ov.isConnected){ document.removeEventListener('gc:inv-sent',fresh); return; }
+      Array.prototype.forEach.call(card.querySelectorAll('[data-inv]'),function(row){ var x=((window._crm&&window._crm.invoices)||[]).find(function(v){return v&&v.id===row.getAttribute('data-inv');}); if(!x) return;
+        var a=row.querySelector('._fiSt'), b=row.querySelector('._fiSend'); if(a) a.textContent=x.status||'draft'; if(b) b.style.display=toSend(x)?'':'none'; });
+    };
+    document.addEventListener('gc:inv-sent',fresh);
   };
 
   // Field: open contracts / estimates / documents for a job
@@ -267907,7 +267875,7 @@ var D = W.document, JM = function(){ return W._gcJobMore; };
 function s(v){ return v == null ? '' : String(v).replace(/\s+/g, ' ').trim(); }
 var INS = '.gcbb-hd:not(.in):has(>[data-pgm=ins])', NEWC = '.gcbb-hd:not(:has(~ .gcbb-main .ins4b-top))>[data-a=new]', HUB = '#gc-leads-hub';
 var LIST = {
-  est: '[data-pgh=est]', sch: '[data-pgh=sch],#gc-sched-subbtns>button', inv: '[data-pgh=inv],#gc-create-inv-btn,div:has(>div>h1)+.gc-lumpbar>button:not(.flag),#gc-il-btn,#_invMergeBtn', cus: '[data-gc-custall]', ven: '[data-pgh=ven]', venl: '[data-pgh=venl]', exp: '[data-pgh=exp]',
+  est: '[data-pgh=est]', sch: '[data-pgh=sch],#gc-sched-subbtns>button', inv: '[data-pgh=inv],div:has(>div>h1)+.gc-lumpbar>button:not(.flag),#gc-il-btn,#_invMergeBtn', cus: '[data-gc-custall]', ven: '[data-pgh=ven]', venl: '[data-pgh=venl]', exp: '[data-pgh=exp]',
   subs: '[data-gcps-host] [data-gcps-run],[data-pgh=subs]',
   ins: INS + '>:is(button,a):not([data-pgm]):not([data-a=close]):not(' + NEWC + '),' + INS + '>.gcxb :is(button,a)',
   todo: '[data-te-open],.gcn-add[data-gcn-sheet],[data-pp-b=arch]:not([data-on]),[data-pp-b=sel]:not([data-on])',
@@ -267949,7 +267917,9 @@ function make(els, long){
   });
   return out;
 }
-function items(k){ return make(D.querySelectorAll(LIST[k] || '#none')); }
+/* lines that are always there, whatever is on the page (patch SENTTRUTH) */
+var FIXED = { inv: [{ name: '📄 Create & Send Invoice', title: '', off: false, run: function(){ if (W.gcCreateInvoice) W.gcCreateInvoice(); } }] };
+function items(k){ return (FIXED[k] || []).concat(make(D.querySelectorAll(LIST[k] || '#none'))); }
 function rowItems(b){ var tr = b.closest('.gcl-lr'); return tr ? make(tr.querySelectorAll('td.c-name>.gclu-nb:not(.gclu-rm),.gcl-tc>.gcl-del'), true) : []; }
 /* an estimate's row: its job and 🗑 Delete */
 function estItems(b){ return make(b.parentNode.querySelectorAll('[data-ac=job],[data-ac=del]')).map(function(x){ x.name = x.name === 'Job' ? '🏗 Open the job' : /🗑/.test(x.name) ? '🗑 Delete' : x.name; return x; }); }

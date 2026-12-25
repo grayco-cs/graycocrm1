@@ -113,9 +113,14 @@ async function stop(D, data, p, r){
   const hd = await D.holdForItem({ meta: { invoiceId: s(r.id) } }, data); if (hd && hd.active) return { held: true, error: D.holdSay(hd) };
   if (!D.jaAllows(data, p, 'invoiceEmail')) return { off: 'invoiceEmail', error: 'Invoice messages are turned off for this job (job → Automations). Turn them on, then press Send.' };
   let rr = null; try { const v = await D.buildView(data, p, { noGateQueue: true }); rr = await require('./custreach.js').routeFor(data, p, 'invoice', { email: s(v.customer.email), phone: s(v.customer.phone), hand: true }); } catch (e) { rr = null; }
-  const mail = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(require('./apmail.js').firstTo(data, p, '') || s(p.clientEmail || p.customerEmail || p.email));
+  const to = require('./apmail.js').firstTo(data, p, '') || s(p.clientEmail || p.customerEmail || p.email), mail = /^[^@\s]+@[^@\s]+\.[a-z]{2,}$/i.test(to);
   const reach = rr && (rr.route === 'portal' || rr.active || (/text|both/.test(s(rr.route)) && s(rr.phone)) || (/email|both/.test(s(rr.route)) && s(rr.email)));
   if (!reach && !mail) return { noContact: true, error: 'No e-mail or cell phone for ' + (s(p.client || p.customer) || 'this customer') + '. Add one on the job, then press Send. The invoice is unchanged.' };
+  if (!(rr && (rr.route === 'portal' || rr.active))) {   /* patch SENTTRUTH: every way to this customer is on the blocked subs list: said before anything is marked */
+    try { const B = require('./subblock.js'), ix = await B.load(), rt = s(rr && rr.route), way = [];
+      if (/text|both/.test(rt) && s(rr.phone)) way.push(!!B.phoneIn(ix, rr.phone)); if (!/^text$/.test(rt) && (mail || s(rr && rr.email))) way.push(!!B.hitIn(ix, mail ? to : rr.email));
+      if (way.length && way.every(Boolean)) return { blocked: true, error: B.SAY_CUST }; } catch (e) {}
+  }
   return null;
 }
 function say(o, name){
