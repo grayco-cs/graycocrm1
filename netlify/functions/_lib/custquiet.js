@@ -335,7 +335,7 @@ let massStore = null, massMem = { c: [] }, massCard = null;
 const personAls = new (require('async_hooks').AsyncLocalStorage)();
 /* a staff member's own click: their whole request runs inside. box.held = how many of its messages now wait on the card */
 function byPerson(fn){ return personAls.run({ person: true, held: 0, up: personAls.getStore() }, fn); }
-function massBox(fn){ const up = personAls.getStore() || {}; return personAls.run({ person: !!up.person, held: 0, up: personAls.getStore() }, async () => { const r = await fn(); return { result: r, held: personAls.getStore().held }; }); }
+function massBox(fn){ const up = personAls.getStore() || {}; return personAls.run({ person: !!up.person, held: 0, up: personAls.getStore() }, async () => { const r = await fn(), b = personAls.getStore(); return { result: r, held: b.held, ids: b.ids || [] }; }); }
 function personWrap(h){ return function(event, c){ return byPerson(async () => { const r = await h(event, c), n = (personAls.getStore() || {}).held;
   if (n && r && typeof r.body === 'string') { try { const j = JSON.parse(r.body); if (j && typeof j === 'object' && !Array.isArray(j)) { j.massHeld = n; j.massSay = MASS_SAY(n); r.body = JSON.stringify(j); } } catch (e) {} } return r; }); }; }
 function MASS_SAY(n){ return '✋ ' + n + (n === 1 ? ' message waits' : ' messages wait') + ' on ✅ Approvals — the same message was going to many people'; }
@@ -405,7 +405,7 @@ async function mass(lk, opts, info){
   const c = lk === 'sms' ? classify('https://api.twilio.com/Messages.json', { method: 'POST', body: bodyText(opts) }) : massItem(lk, opts);
   let h = null; try { h = await holdMass(c, r, cls, to); } catch (e) { h = null; }
   if (!h) return refuse('The same message was going to many people — it was NOT sent.');
-  { let b = personAls.getStore(); while (b) { b.held = (b.held || 0) + 1; b = b.up; } }
+  { let b = personAls.getStore(); while (b) { b.held = (b.held || 0) + 1; b.ids = (b.ids || []).concat([{ id: h.id, dup: h.dup === true }]); b = b.up; } }
   try { await syncMassCard(r.id, r.card, h.n); } catch (e) { try { console.log('[nomass] card: ' + s(e && e.message)); } catch (x) {} }
   try { console.log('[nomass] held (' + cls + ', ' + lk + ') #' + h.n + ' of ' + r.card); } catch (e) {}
   const res = heldResponse(c, { id: h.id, releaseAt: iso(nextRelease(t)) }); try { res.headers.set('x-gc-mass', '1'); } catch (e) {} return res;
@@ -417,7 +417,7 @@ async function holdMass(c, r, cls, to){
   const t = now(), c0 = ctx(), meta = Object.assign({}, (c0 && c0.meta) || {}), sub = subCtx(), ak = autoKind(), big = JSON.stringify(c.payload || '').length > 400000; let out = null;
   await cas(st => {
     out = null; const same = st.items.filter(x => x.mass === r.id && x.status === 'mass'), dup = same.find(x => meets(x.massTo, to));
-    if (dup) { out = { id: dup.id, n: same.length }; return false; }
+    if (dup) { out = { id: dup.id, n: same.length, dup: true }; return false; }
     if (same.length >= MASS_KEEP || big) { out = null; return false; }
     const item = { id: newId(), kind: c.kind, to: s(c.to).slice(0, 300), from: s(c.from).slice(0, 40), body: c.kind === 'sms' ? s(c.body).slice(0, 1600) : undefined, media: c.media, payload: c.kind === 'sms' ? undefined : c.payload,
       heldAt: iso(t), releaseAt: iso(t), status: 'mass', mass: r.id, massTo: to, tries: 0, meta: Object.assign(meta, sub ? { sub: true } : {}), rule: sub || meta.manual ? 'post' : 'cust', auto: isAuto() || undefined, autoKind: ak ? s(ak.kind) : undefined, tag0: tag() || undefined,
@@ -426,9 +426,8 @@ async function holdMass(c, r, cls, to){
   });
   return out;
 }
-/* the ONE card (made at the first held one; its number refreshed at 2, 5, 10, 25 … and by the 5-minute run) */
+/* the ONE card (made at the first held one; its number is right after every one: patch SENTFAIL) */
 async function syncMassCard(id, card, n, force){
-  if (!force && [1, 2, 5, 10, 25, 50, 75, 100].indexOf(n) < 0) return;
   const its = (await list()).filter(x => x.mass === id && x.status === 'mass'); if (!its.length) return;
   if (massCard) return massCard({ id: card, mass: id, items: its });
   const C = require('../portal.js')._core, x0 = its[0], sms = x0.kind === 'sms', m0 = Array.isArray(x0.payload) ? x0.payload[0] : x0.payload || {}, at = iso(now()), esc = v => s(v).replace(/[&<>"]/g, k => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[k]));

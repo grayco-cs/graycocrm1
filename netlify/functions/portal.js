@@ -2695,6 +2695,9 @@ async function aqSendHold(item, now){
   const bx = await CQ().massBox(function(){ const go0 = function(){ return P.trackSkips(function(){ return aqSend(item, now); }); }, go = nm ? function(){ return CQ().run(CQ().tag() || null, go0, nm); } : go0; return item && (item.autoApproved || item.trustAuto) ? go() : CQ().byPerson(go); });
   const r = bx.result, sent = r.result || { ok: false, error: 'No answer.' };
   if (sent.ok) sent.went = r.went.indexOf('e-mail') > -1 ? 'e-mail' : r.went.length ? 'text' : sent.posted || sent.portalOnly ? 'portal' : '';   /* patch INVPAGESEND: how it really reached them; kept on the card */
+  /* patch SENTFAIL: an invoice the "same message to many people" guard kept back is not sent: it waits for the ✋ card and says so (massSettle marks it when it went or was refused) */
+  if (bx.held && sent.ok && !sent.went && item && MASS_INV.test(s(item.kind))) { const own = arr(bx.ids).filter(function(h){ return !h.dup; }).map(function(h){ return s(h.id); });
+    return own.length ? { ok: false, capped: true, massHeld: own, retryAt: '', error: MASS_WAITS } : { ok: false, error: MASS_DUP }; }
   if (bx.held && sent.ok) sent.note = 'Not out yet: the same message was going to many people — it waits on the ✋ card in ✅ Approvals.';
   { const nb = r.skipped.map(s).filter(function(w){ return /^before: /.test(w); })[0], un = r.skipped.some(function(w){ return /customer list could not be read/.test(s(w)); });   /* patch NEWONLY */
     if (nb && (sent.posted || sent.portalOnly)) return Object.assign({}, sent, { pauseNote: 'On their portal page; no message went out (a customer from before January 4).' });
@@ -2711,7 +2714,28 @@ async function aqSendHold(item, now){
 const CAP_SAY = 'Not sent yet: this customer already got the most automatic messages for one day. It goes tomorrow.';
 /* the next day, 9 AM Memphis time */
 function capNext(nowMs){ const d = new Date(new Date(nowMs + 86400000).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }) + 'T15:00:00Z'), h = +d.toLocaleString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hourCycle: 'h23' }); return new Date(d.getTime() + (9 - h) * 3600000).toISOString(); }
+/* patch SENTFAIL */
+const MASS_INV = /^(invoice|final_invoice)$/, MASS_WAITS = 'Waits in Approvals: many people get nearly the same e-mail. It goes when an admin or the office approves the ✋ card.', MASS_DUP = 'another e-mail to this customer already waits in Approvals (✋ card). Decide that one first';
+/* what waited on a ✋ card: it went → its invoice card says sent; refused, dropped or failed → the reason. The customer's portal shows the invoice from then on; the CRM's own
+   page marks the invoice (invsend.js). After every release run and right after a ✋ card is refused. */
+async function massSettle(){
+  const cur = await kvListRead(AQ_KEY), wait = cur ? cur.list.filter(function(x){ return x && x.status === 'scheduled' && Array.isArray(x.massHeld); }) : []; if (!wait.length) return 0;
+  const items = await CQ().list(), D = {}; wait.forEach(function(x){
+    const l = x.massHeld.map(function(id){ return items.find(function(y){ return s(y.id) === s(id); }); }), went = l.find(function(y){ return y && y.status === 'sent'; });
+    if (went) D[s(x.id)] = { at: s(went.doneAt) || new Date().toISOString(), went: went.kind === 'sms' ? 'text' : 'e-mail' };
+    else if (l.every(function(y){ return !y || /^(skipped|failed)$/.test(s(y.status)); })) { const y = l.find(Boolean); D[s(x.id)] = { no: !y ? 'it is no longer on the waiting list. Look in Sent by the CRM before you send it again' : s(y.error) === 'not approved' ? 'not approved in Approvals (✋ card)' : s(y.error) || 'it did not go' }; } });
+  const ids = Object.keys(D); if (!ids.length) return 0; const now = new Date().toISOString();
+  const r = await kvListUpdate(AQ_KEY, function(l){ let n = 0; l.forEach(function(x){ const d = x && D[s(x.id)]; if (!d || x.status !== 'scheduled' || !Array.isArray(x.massHeld)) return; n++;
+      x.massWas = x.massHeld; ['massHeld', 'heldSay', 'cappedAt', 'releaseAt'].forEach(function(k){ delete x[k]; }); x.updatedAt = now;
+      if (d.no) { x.status = 'rejected'; x.rejectedBy = 'Approvals'; x.rejectedAt = now; x.reason = d.no; } else { x.status = 'sent'; x.sentAt = d.at; x.sentBy = s((x.byClick || {}).name) || s(x.scheduledBy); x.went = d.went; }
+      x.log = arr(x.log).concat([{ at: now, by: 'GrayCo', what: d.no ? 'Not sent: ' + d.no : 'Went out after the ✋ card was approved' }]).slice(-30); });
+    return n ? { list: l, check: function(l2){ return ids.every(function(id){ const z = l2.find(function(y){ return y && s(y.id) === id; }); return !z || !Array.isArray(z.massHeld); }); } } : null; });
+  if (!r || !r.ok) return 0;
+  for (const x of wait) { const d = D[s(x.id)]; if (d && !d.no) { try { await require('./_lib/invsend.js').wentLate({ kvListUpdate: kvListUpdate, data: await crmData(true) }, s((x.meta || {}).invoiceId), x, d.at); } catch (e) {} } }
+  return ids.length;
+}
 function capHoldOn(x, me, at, sent){
+  if (sent.massHeld) { x.massHeld = sent.massHeld; x.heldSay = MASS_WAITS; } else delete x.massHeld;
   x.status = 'scheduled'; x.releaseAt = s(sent.retryAt); x.scheduledAt = s(x.scheduledAt) || at; x.scheduledBy = s(me && me.by) || s(x.scheduledBy) || 'GrayCo'; if (me && !x.scheduledMe) x.scheduledMe = me; x.lastError = ''; x.updatedAt = at;
   if (!x.cappedAt) x.log = arr(x.log).concat([{ at: at, by: 'GrayCo', what: s(sent.error) || CAP_SAY }]).slice(-30); x.cappedAt = at;
 }
@@ -2973,11 +2997,11 @@ function apprDecidedInfo(x){
   const by = st === 'sent' ? s(x.sentBy) || s(ap.by) : st === 'rejected' ? s(x.rejectedBy) : st === 'recorded' ? s(x.noSendBy) || s(x.recordedBy) || s(ap.by)
     : st === 'scheduled' ? s(x.scheduledBy) || s(ap.by) : s(ap.by);
   const at = st === 'sent' ? s(x.sentAt) : st === 'rejected' ? s(x.rejectedAt) : st === 'recorded' ? s(x.noSendAt) || s(x.recordedAt) : st === 'scheduled' ? s(x.scheduledAt) : '';
-  return { status: st, by: by, role: s(ap.role), at: at || s(ap.at) || s(x.updatedAt), pauseHeld: x.pauseHeld === true && st === 'scheduled', cust: cqCust(x) };
+  return { status: st, by: by, role: s(ap.role), at: at || s(ap.at) || s(x.updatedAt), waits: Array.isArray(x.massHeld), pauseHeld: x.pauseHeld === true && st === 'scheduled', cust: cqCust(x) };
 }
 function apprAlreadySay(d){
   if (!d) return '';
-  const what = d.status === 'rejected' ? 'not approved' : d.status === 'recorded' ? 'approved without sending' : d.status === 'scheduled' ? (d.pauseHeld ? 'approved, not sent (messages to customers start January 4)' : (d.cust ? 'approved (goes out from 9:00 AM)' : 'approved (goes out at 7:00 AM)')) : d.status === 'expired' ? 'expired, not sent' : d.status === 'sending' ? 'being sent' : d.status === 'sent' ? 'approved and sent' : s(d.status);
+  const what = d.status === 'rejected' ? 'not approved' : d.status === 'recorded' ? 'approved without sending' : d.status === 'scheduled' ? (d.waits ? 'not sent yet, it waits on the ✋ card' : d.pauseHeld ? 'approved, not sent (messages to customers start January 4)' : (d.cust ? 'approved (goes out from 9:00 AM)' : 'approved (goes out at 7:00 AM)')) : d.status === 'expired' ? 'expired, not sent' : d.status === 'sending' ? 'being sent' : d.status === 'sent' ? 'approved and sent' : s(d.status);
   return 'Already handled' + (d.by ? ' by ' + d.by + (d.role && d.role !== 'auto' ? ' (' + d.role + ')' : '') : '') + (d.at ? ' at ' + nsWhen(d.at) : '') + ' — ' + what + '.';
 }
 /* the escalation's copies of decided items: the office To-Do done, the notices marked closed (one write each, only when something is open) */
@@ -3002,7 +3026,7 @@ async function aqOutcome(id){
   if (!x) return {};
   const portal = s(x.channel) === 'portal';
   if (x.status === 'sent' || x.status === 'recorded') return { sent: true, portal: portal, status: x.status };
-  if (x.status === 'scheduled') return x.pauseHeld ? { held: true, portal: portal, status: x.status } : { scheduled: true, releaseAt: s(x.releaseAt), portal: portal, status: x.status };
+  if (x.status === 'scheduled') return Array.isArray(x.massHeld) ? { waits: true, error: MASS_WAITS, status: x.status } : x.pauseHeld ? { held: true, portal: portal, status: x.status } : { scheduled: true, releaseAt: s(x.releaseAt), portal: portal, status: x.status };
   if (x.status === 'waiting' && x.byClick) return { failed: true, error: clip(x.lastError || 'the send did not go', 160), status: x.status };
   if (x.status === 'waiting') return { card: true, status: x.status };
   return { status: s(x.status) };
@@ -3400,6 +3424,7 @@ async function approvalAction(body, who){
   if (op === 'sendnow') {
     if (!admin) return { status: 403, out: { ok: false, adminOnly: true, error: 'Only Owner 1 or Owner 2 (an admin) can send before its time.' } };
     if (it0.status !== 'scheduled') return { status: 409, out: { ok: false, error: it0.status === 'sent' ? 'Already sent.' : 'It is not scheduled (' + it0.status + ').', item: it0 } };
+    if (Array.isArray(it0.massHeld)) return { status: 409, out: { ok: false, error: MASS_WAITS, item: it0 } };   /* patch SENTFAIL: its e-mail waits on the ✋ card; a second one never goes */
     const sn = await sendScheduled(id, 'override', { by: myName || who.email, email: low(who.email), role: 'admin', at: new Date().toISOString() });
     if (sn.skipped) return { status: 409, out: { ok: false, error: 'Someone else is on this one — look again.', item: sn.item } };
     if (sn.pauseHeld) return { status: 200, out: { ok: true, sent: false, held: true, pauseHeld: true, say: PAUSE_HELD_SAY, item: sn.item } };   /* WELCOMEAPPR item 4 */
@@ -3453,12 +3478,16 @@ async function approvalAction(body, who){
     return { status: 200, out: { ok: true, released: true, sent: false, item: rr.result, hold: await holdForItem(rr.result) } };
   }
   if (op === 'approve' && body.noSend !== true) { const hd = await holdForItem(it0); if (hd && hd.active) return { status: 409, out: { ok: false, held: true, hold: hd, error: holdSay(hd) } }; }   /* patch CARDSRC */
+  if (op === 'approve' && body.noSend !== true && /^(invoice|final_invoice)$/.test(s(it0.kind)) && s((it0.meta || {}).invoiceId)) {   /* patch SENTFAIL: a draft never goes out from its card (a Send that failed put it back to draft): Send on the invoice does both */
+    let ij = null; try { ij = invoiceAndJob(await crmData(true), s(it0.meta.invoiceId)); } catch (e) {}
+    if (ij && low(ij.r.status) === 'draft') return { status: 409, out: { ok: false, draft: true, invoiceId: s(ij.r.id), error: 'This invoice is a draft. Press Send on the invoice (job → Invoices & Payments). This card then closes by itself.' } };
+  }
   if (op === 'reject') {
     if (body.sendBack === true && s(body.reason).length < 3) return { status: 400, out: { ok: false, needsReason: true, error: 'A send-back needs a reason — say what needs fixing.' } };   /* patch APPRFAST */
     let massNo = '';
     const r = await upd(function(x){ if (x.status !== 'waiting' && !stale) return false; x.status = 'rejected'; x.rejectedBy = me.by; x.rejectedEmail = me.email; x.rejectedAt = now; x.reason = clip(body.reason, 500); if (s(x.kind) === 'mass_hold') massNo = s((x.meta || {}).mass); }, function(z){ return z.status === 'rejected'; });
     if (!r.ok || !r.result || r.result.status !== 'rejected') return { status: 409, out: { ok: false, error: 'Could not record it — try again.', item: r.result } };
-    if (massNo) { try { await CQ().massReject(massNo); } catch (e) {} }   /* patch NOMASS: nobody gets it */
+    if (massNo) { try { await CQ().massReject(massNo); await massSettle(); } catch (e) {} }   /* patch NOMASS: nobody gets it */
     const m = it0.meta || {};
     if (mktLib().isMktKind(it0.kind)) { try { await mktLib().onRejected(r.result, me); } catch (e) {} }   /* patch MKT */
     if (s(it0.kind) === 'portal_publish' && (it0.meta || {}).gateKey) { try { const ks = Array.isArray(it0.meta.gateKeys) && it0.meta.gateKeys.length ? it0.meta.gateKeys : [it0.meta.gateKey]; for (const k of ks) await gateSet(k, 'rejected', me, clip(body.reason, 100)); } catch (e) {} }   /* + patch DOCBATCH: every file of a batch card */
@@ -3571,7 +3600,7 @@ async function approvalAction(body, who){
 async function sendScheduled(id, how, me){
   const claim = 'q' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'), at0 = new Date().toISOString();
   let r = await kvListUpdate(AQ_KEY, function(l){
-    const x = l.find(function(y){ return y && s(y.id) === s(id); }); if (!x || x.status !== 'scheduled') return { list: null, result: x };
+    const x = l.find(function(y){ return y && s(y.id) === s(id); }); if (!x || x.status !== 'scheduled' || Array.isArray(x.massHeld)) return { list: null, result: x };
     x.status = 'sending'; x.claim = claim; x.updatedAt = at0;
     return { list: l, check: function(l2){ const z = l2.find(function(y){ return y && s(y.id) === s(id); }); return !!(z && z.claim === claim); }, result: x };
   });
@@ -3680,7 +3709,7 @@ async function releaseScheduled(opts){
   /* patch WELCOMEAPPR item 4: a card held for data-entry mode goes once the pause is over */
   let paused = true;
   if (cur.list.some(function(x){ return x && x.status === 'scheduled' && x.pauseHeld === true; })) { try { paused = !!(await require('./_lib/pause.js').isPaused({ fresh: true })); } catch (e) { paused = true; } }
-  const due = cur.list.filter(function(x){ return x && x.status === 'scheduled' && (x.pauseHeld === true ? !paused && !(x.cappedAt && Date.parse(x.releaseAt || 0) > nowMs) : Date.parse(x.releaseAt || 0) <= nowMs); })
+  const due = cur.list.filter(function(x){ return x && x.status === 'scheduled' && !Array.isArray(x.massHeld) && (x.pauseHeld === true ? !paused && !(x.cappedAt && Date.parse(x.releaseAt || 0) > nowMs) : Date.parse(x.releaseAt || 0) <= nowMs); })
     .sort(function(a, b){ return s(a.scheduledAt).localeCompare(s(b.scheduledAt)) || s(a.id).localeCompare(s(b.id)); });
   const out = { ok: true, sent: 0, failed: 0, items: [] };
   /* HELDCHECK: old held messages come back as a question; the records are read once for this run */
@@ -5108,7 +5137,7 @@ Object.assign(exports._core, { portalSteps: portalSteps, portalStyle: portalStyl
    the real time. */
 const aqSendRaw = aqSend;
 aqSend = async function(item, now){ return require('./_lib/estpdf.js').aroundSend(exports._core, item, now, aqSendRaw); };   /* patch ESTPDF */
-Object.assign(exports._core, { receiptSweep: receiptSweep, approvalNeeded: approvalNeeded, janReplay: janReplay, jobPaidOffAt: jobPaidOffAt, glCustomerKind: glCustomerKind, aqSend: function(item, now){ return aqSend(item, now); }, aqSendHold: function(item, now){ return aqSendHold(item, now); }, pauseHoldOn: pauseHoldOn, PAUSE_HELD_SAY: PAUSE_HELD_SAY, buildView: function(data, p, opts){ return buildView(data, p, opts); }, estViewed: estViewed });   /* patch ESTPDF (tests: the portal's copy) */
+Object.assign(exports._core, { massSettle: massSettle, receiptSweep: receiptSweep, approvalNeeded: approvalNeeded, janReplay: janReplay, jobPaidOffAt: jobPaidOffAt, glCustomerKind: glCustomerKind, aqSend: function(item, now){ return aqSend(item, now); }, aqSendHold: function(item, now){ return aqSendHold(item, now); }, pauseHoldOn: pauseHoldOn, PAUSE_HELD_SAY: PAUSE_HELD_SAY, buildView: function(data, p, opts){ return buildView(data, p, opts); }, estViewed: estViewed });   /* patch ESTPDF (tests: the portal's copy) */
 Object.assign(exports._core, { storeImage: storeImage, centralDay: centralDay, kvListUpdate: kvListUpdate, signRefs: signRefs });   /* patch ROOMDESIGN */
 Object.assign(exports._core, { releaseScheduled: releaseScheduled, sendScheduled: sendScheduled, cqHoldsKind: cqHoldsKind, kvListRead: kvListRead });   /* patch CUSTQUIET */
 Object.assign(exports._core, { claimHelpAction: claimHelpAction, chWords: chWords, chAttach: chAttach });   /* patch CLAIMHELP */
