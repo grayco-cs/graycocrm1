@@ -1,0 +1,12 @@
+// test_INVPARTBADGE_fn.mjs [repo] — the word on a row of the Invoices page. An invoice with a part payment recorded on it must not read "sent" as if nothing had come in
+// (whole path R, 12/25: $400 of $2,000 was in, the job and the customer's portal said so, the Invoices page said "$2,000.00 SENT"). Made-up numbers only.
+import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url'; import { createRequire } from 'module';
+const R = path.resolve(process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '../..')), t = fs.readFileSync(path.join(R, 'index.html'), 'utf8'), a = t.indexOf('window._invStatus=function(inv,crm){');
+let e = a, d = 0; for (let i = t.indexOf('{', a); i < t.length; i++) { if (t[i] === '{') d++; else if (t[i] === '}' && !--d) { e = i + 1; break; } }
+const window = {}; new Function('window', t.slice(a, e))(window); const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10); let n = 0, bad = 0;
+const say = (m, inv, want) => { const got = window._invStatus(inv, { invoices: [inv], projects: [{ id: 'P1' }] }); n++; if (got !== want) bad++; console.log((got === want ? 'PASS ' : 'FAIL ') + m + (got === want ? '' : '  it says "' + got + '"')); };
+const inv = o => Object.assign({ id: 'I1', pid: 'P1', type: 'client', amt: 2000, status: 'sent', date: day(-3), dueDate: day(10) }, o), pay = [{ id: 'A', amount: 400, date: day(-1), method: 'Check' }];
+for (const src of [null, createRequire(import.meta.url)(path.join(R, 'onesource-core.js'))]) { window.GCOneSrc = src;   /* without and with the page's own payment rule */
+say('nothing paid: sent', inv(), 'sent'); say('$400 of $2,000 by check, saved as partial: partial', inv({ status: 'partial', payments: pay, amountPaid: 400, openBalance: 1600 }), 'partial');
+say('$400 of $2,000 by referral credit: partial', inv({ status: 'partial', payments: [Object.assign({}, pay[0], { method: 'referral credit' })] }), 'partial'); say('paid in full: paid', inv({ status: 'paid', payments: [{ id: 'B', amount: 2000 }] }), 'paid'); say('past its day, nothing paid: overdue', inv({ dueDate: day(-2) }), 'overdue'); say('a voided payment does not count: sent', inv({ payments: [Object.assign({}, pay[0], { status: 'void' })] }), 'sent'); say('part paid and past its day: partial (the due date says it is late)', inv({ status: 'partial', dueDate: day(-2), payments: pay }), 'partial'); say('a draft stays a draft', inv({ status: 'draft', payments: pay }), 'draft'); }
+console.log('INVPARTBADGE ' + (n - bad) + '/' + n); process.exit(bad ? 1 : 0);

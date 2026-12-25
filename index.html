@@ -6629,7 +6629,8 @@ var ROWS = [
   ['warranty_checkup_offer', 'cust', 'C', 0, 0, 'server', 'Warranty check-up offer', 'One approval item per day offering a check-up. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['we_need_reminders', 'cust', 'A', 0, 0, 'server', '"We need from you" reminders', 'Insurance / adjuster paperwork only (claim papers, adjuster info, insurance papers, codes) — day 3 reminder on Approvals; day 7 sent by itself. Colors / photos / selections stay in the portal only. Only requests opened on / after the go-live cutoff. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['mkt_report_external', 'cust', 'A', 0, 0, 'server', 'Marketing report to the agency', 'Monthly marketing report to the outside agency and the report list.'],
-  ['referral_credits', 'cust', 'C', 0, 0, 'server', 'Referral credit queueing', 'A referred job with a signed contract that is an active project: the credit goes on by itself when it is certain, else a card on ✅ Approvals.'],
+  ['referral_credits', 'cust', 'C', 0, 1, 'server', 'Referral credit by itself', 'Owner 12/24: a referred job with a signed contract that is an active project: the credit goes on by itself when it is certain, else a card on ✅ Approvals. Shows in the member’s portal; no text or e-mail goes out from it.'],   /* patch REFON: on as it comes */
+  ['referral_credit_mail', 'cust', 'A', 0, 0, 'server', 'E-mail about a referral credit that went on by itself', 'OFF: the member sees the credit in their portal. ON: they also get one e-mail (customer rules: 9–5, new customers only).'],   /* patch REFON */
   ['past_due_31', 'cust', 'C', 0, 1, 'server', '💰 31 days unpaid: ask for payment', 'Owner 12/22: an invoice still unpaid on day 31 → ONE card for the office on ✅ Approvals: an e-mail with the invoice + a text with the portal link. Nothing goes until it is approved. No answer 3 hours later → ONE To-Do for the office to call. Only invoices made after the go-live.'],   /* patch DUE31 */
   ['ar_reminders', 'cust', 'C', 0, 0, 'server', 'Past-due reminders (AUTO-AR)', 'Past-due reminders. Owner 12/14 (MONEYREVIEW): OFF until data-entry mode ends January 4 (the go-live turns it on). Then the office approves the FIRST reminder of each invoice on ✅ Approvals; the later ones for that invoice go by themselves (customer quiet hours apply) while it stays unpaid. Owner 12/16 (GOLIVESCOPE): the go-live now leaves this OFF — customer updates go in the portal, or staff send them by hand. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['text_auto_answers', 'cust', 'A', 0, 0, 'server', 'Text auto-answers', 'Automatic replies to customers’ texts (rules, hours). STOP / HELP always answer.'],
@@ -12913,7 +12914,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.624-2026-12-25-r355 -->
+<!-- GrayCo CRM Build: 33.624-2026-12-25-r356 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -13902,7 +13903,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.624-2026-12-25-r355");
+  console.log("[GC] Build 33.624-2026-12-25-r356");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -13950,7 +13951,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.624-2026-12-25-r355"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.624-2026-12-25-r356"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -23715,6 +23716,11 @@ window._invStatus=function(inv,crm){
     if(inv.status==="draw"||inv.status==="draft") return inv.status; // manual overrides respected
     crm=crm||window._crm||{};
     var amt=parseFloat(inv.amt)||0;if(amt<0&&inv.type==="client")return "paid";
+    /* patch REFON: the row */ /* what came in on the invoice itself (the same rule as Payment details); late is still said next to the due date */
+    if(inv.type==="client"&&!/^(void|voided|cancelled|canceled|deleted)$/i.test(String(inv.status||""))){
+      var O1=window.GCOneSrc&&window.GCOneSrc.inv, had=O1&&O1.got?O1.got(inv):(inv.payments||[]).reduce(function(s,x){return s+(x&&!/void|pending|failed/i.test(String(x.status||""))&&!x.voided&&!x.deleted?parseFloat(x.amount)||0:0);},0);
+      had=parseFloat(had)||0; if(had>0.004&&had<amt-0.004) return "partial";
+    }
     var clientInvs=(crm.invoices||[]).filter(function(x){return x.type==="client"&&x.pid===inv.pid;})
       .sort(function(a,b){return String(a.recvDate||a.date||"").localeCompare(String(b.recvDate||b.date||""));});
     var proj=(crm.projects||[]).find(function(p){return p.id===inv.pid;});
@@ -186633,7 +186639,7 @@ function addPayment(it){
   var next = list.map(function(r){
     if (r !== target) return r;
     var ps = arr(r.payments).concat([pay]), tot = ps.reduce(function(t, x){ return t + num(x.amount); }, 0), amt = num(r.amt != null ? r.amt : r.amount), full = amt > 0 && tot >= amt;
-    var u = Object.assign({}, r, { payments: ps, status: full ? 'paid' : (r.status || 'outstanding'), paidDate: full ? (r.paidDate || today()) : (r.paidDate || ''), updatedAt: now, savedAt: now });
+    var u = Object.assign({}, r, { payments: ps, status: full ? 'paid' : tot > 0.004 && !/^(draft|void|cancel|partial)/i.test(s(r.status)) ? 'partial' : (r.status || 'outstanding') /* patch REFON: part paid */, paidDate: full ? (r.paidDate || today()) : (r.paidDate || ''), updatedAt: now, savedAt: now });
     try { if (W._gcNormalizeInvoice) W._gcNormalizeInvoice(u); } catch (e) {}
     return u;
   });

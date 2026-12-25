@@ -611,7 +611,7 @@ async function autoCredit(o){
   /* one line for the admins, with "Take it back" (the fixed id: once, also when two runs meet here) */
   await core().officeTodo('refauto_' + e.entry.id, '🎁 Credit added by itself: ' + money(e.entry.amount) + ' for ' + m.name, 'For referring ' + r.name + ' — ' + s(p.name) + ' is signed and active, contract ' + money(contractOf(p)) + '. Nothing to do; tap "Take it back" if it is wrong.',
     { kind: 'ref_autocredit', ledgerId: e.entry.id, assignees: await admins(o.data), prio: 'low' });
-  if (!e.already && isEmail(m.email)) {   /* the member's e-mail as after an approval, through the customer guards (data-entry mode, the hours, new customers only) */
+  if (!e.already && isEmail(m.email) && await require('./automations.js').isOn('referral_credit_mail').catch(function(){ return false; })) {   /* patch REFON: off as it comes (owner: customer messages that are off stay off) — the member's e-mail as after an approval, through the customer guards (data-entry mode, the hours, new customers only) */
     try { await require('./custquiet.js').run('customer', function(){ return tellMember(m, low(m.email), { amount: e.entry.amount, balance: e.balance, referredName: r.name }); }, { auto: true, msgKey: 'ref_credit:' + r.id }); } catch (x) {}
   }
   return { added: !e.already };
