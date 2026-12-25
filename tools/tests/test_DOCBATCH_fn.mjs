@@ -85,6 +85,13 @@ async function seed(docs){
   await seed(field); await C.gateScan({});
   ok('A4 a field upload by a person (one file) → no card either', pubs().length === 0, pubs().map(x => x.title));
   ok('A5 no e-mail or text to anyone', SENT.length === 0, SENT.length);
+  /* patch INVPAGESEND: saving a customer invoice writes a line in Docs (a name and an amount, no file) */
+  const line = o => Object.assign({ id: 'DOC_' + (++n), pid: 'PJ1', cat: 'Invoices', name: 'Invoice \u2014 Draw 1 \u2014 Sample Chapel ($1,500).pdf', type: 'invoice', amount: 1500, uploaded: NOW.slice(0, 10), by: 'Invoices', note: 'Draw 1' }, o || {});
+  const ln = line(), file = doc({ name: 'Invoice 12 signed.pdf', cat: 'Invoices', type: 'application/pdf', by: 'GrayCo', source: 'intake' }), mk = line({ portalShare: true });
+  await seed([ln]); await C.gateScan({});
+  ok('A6 an invoice saved on the job: its own line in Docs asks nobody, and does not show in the portal', pubs().length === 0 && !C.gateAllows(await C.gateGet(null, true), J1, C.gateKeyOf('d', ln), ln, null, null), pubs().map(x => x.title));
+  await seed([file]); await C.gateScan({}); const pf = pubs().length; await seed([mk]); await C.gateScan({});
+  ok('A7 … a real invoice file, or a line a person marked for the portal, still asks', pf === 1 && pubs().length === 1, [pf, pubs().length]);
 }
 /* ── B. unsure files: one card for the batch ── */
 let BID = '';
