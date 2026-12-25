@@ -1014,6 +1014,7 @@ function css2(){
     '.gc-fs-sheet .ft.msg .row2{display:flex;gap:8px}.gc-fs-sheet .ft.msg .row2 button{flex:1;min-height:48px}',
     /* 🔁 Change order */
     '.gc-fs-sheet .seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px}.gc-fs-sheet .seg button{min-height:48px;border-radius:12px;border:1px solid #d1d5db;background:#fff;color:#111827;font:800 15px Inter,Arial,sans-serif}.gc-fs-sheet .seg button[aria-pressed=true]{background:#111827;border-color:#111827;color:#fff}',
+    '@media (max-width:600px){.gc-fs-sheet .seg[data-fs-coseg=reason]{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}}',   /* patch COSEG */
     '.gc-fs-sheet .amt{font-size:22px!important;font-weight:800}.gc-fs-sheet .sig{border:1px solid #fde68a;background:#fffbeb;border-radius:12px;padding:4px 10px 10px;margin-top:10px}',
     /* 🧲 Leads */
     '.gc-fs-sheet .ld{border:1px solid #e5e7eb;border-radius:14px;padding:8px 10px;margin:0 0 8px;background:#fff}.gc-fs-sheet .ld b{display:block;font-size:16px;overflow-wrap:anywhere}.gc-fs-sheet .ld small{display:block;color:#4b5563;font-size:13px;margin:2px 0 6px;overflow-wrap:anywhere}',
