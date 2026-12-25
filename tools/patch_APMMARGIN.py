@@ -22,7 +22,7 @@ ed(PP, "    if (t.length > 40 || !FOLDER_HIDE.test(t)) continue;\n", "    if (t.
 ed(PP, "|^(deductible|retainage)/i;", "|^(deductible|retainage|draw schedule|expected margin|commission)/i;")
 ed(PP, "|record payment|financials/i;", "|record payment|financials|^(billing|cost codes|costs to confirm|accounting)$/i;")
 ed(PP, "    if (c !== root && !others.length && txt(c).length < 2500) hide(c, 'folder');\n",
-       "    if (c !== root && !others.length && txt(c).length < 2500 && (/[📎📤]\\s*upload/iu.test(txt(c)) || c.querySelector('input[type=file]')) && !c.querySelector('textarea')) hide(c, 'folder');   /* patch APMMARGIN: a folder has an Upload; the word Contract in Project Info took the job's Overview and Notes off his screen */\n")
+       "    if (c !== root && !others.length && txt(c).length < 2500 && !c.querySelector('.gcnt')) hide(c, 'folder');   /* patch APMMARGIN: never the box with the job's notes in it (patch JOBNOTESTAB): the word Contract in Project Info took the whole Overview and Notes off his screen */\n")
 ed(FS, "function insKey(p, keys){", "function INSV(){ var no = false; try { no = !!(W._gcNoCustMoney && W._gcNoCustMoney()); } catch (e) {} return no ? INS.filter(function(f){ return f[0] !== 'deductible'; }) : INS; }   /* patch APMMARGIN: who sees no money sees no deductible */\nfunction insKey(p, keys){")
 ed(FS, "p.status, p.notes, INS.map(", "p.status, p.notes, INSV().map(")
 ed(FS, "var ins = isIns(p) ? INS.map(", "var ins = isIns(p) ? INSV().map(")

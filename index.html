@@ -351206,7 +351206,7 @@ function folders(root){
     /* the folder: the smallest ancestor holding its 📎 Upload, never one holding another folder */
     var c = e, up = 0; while (c.parentElement && c.parentElement !== root && up < 4 && !c.querySelector('button,input[type=file]')) { c = c.parentElement; up++; }
     var others = [].filter.call(c.querySelectorAll('div,span,b,strong,button'), function(x){ return x !== e && !e.contains(x) && !x.contains(e) && x.children.length <= 1 && FOLDER_ANY.test(bare(txt(x)).replace(/\s*\d+$/, '')); });
-    if (c !== root && !others.length && txt(c).length < 2500 && (/[📎📤]\s*upload/iu.test(txt(c)) || c.querySelector('input[type=file]')) && !c.querySelector('textarea')) hide(c, 'folder');   /* patch APMMARGIN: a folder has an Upload; the word Contract in Project Info took the job's Overview and Notes off his screen */
+    if (c !== root && !others.length && txt(c).length < 2500 && !c.querySelector('.gcnt')) hide(c, 'folder');   /* patch APMMARGIN: never the box with the job's notes in it (patch JOBNOTESTAB): the word Contract in Project Info took the whole Overview and Notes off his screen */
   }
 }
 /* patch APMJOBSCREENS: a job called "Sub floor repair" or "Bid package", a customer called "Vendor Row": the name says nothing about what a window or a paper
