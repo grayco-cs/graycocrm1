@@ -107,6 +107,7 @@ async function stop(D, data, p, r){
   const st = low(r.status), no = '#' + D.invNumber(r);
   if (/void|cancel|delet|denied/.test(st) || r.deleted === true || r.archived) return { gone: true, error: 'Invoice ' + no + ' is void.' };
   if (D.isHistoryInvoice(r)) return { history: true, error: 'Invoice ' + no + ' is an old record. It is not sent.' };
+  if (D.amount(r) < 0) return { noAmount: true, error: 'This is less work, not a bill. With an approved change order it comes off the next draw or the final invoice by itself. Nothing to send.' };   /* patch FINALLEFT */
   if (!(D.amount(r) > 0) || r.needsAmount === true) return { noAmount: true, error: 'Type the amount on invoice ' + no + ' first.' };
   if (D.paid(r) || D.balance(r) <= 0) return { paid: true, error: 'Invoice ' + no + ' is already paid. Nothing to send.' };
   const cw = D.coWaitOf(data, r); if (cw || require('./invhold.js').workWait(data, r)) return { coWait: true, error: 'The change-order work is not marked done yet, so invoice ' + no + ' waits. Mark the work done, then press Send.' };

@@ -33,7 +33,7 @@ function drawsWaiting(){
       if (!p || p.deleted || p.importedHistory || p.noAutomations || /lost|dead|cancel|complete|closed/i.test(s(p.status))) return;
       var c = parseFloat(String(p.contract || '').replace(/[$,]/g, '')) || 0, pct = parseFloat(p.pct) || 0; if (!c || !pct) return;
       var sur = W._gcDrawMilestones(p).filter(function(m){ return pct >= m.at; }); if (!sur.length) return;
-      if (Math.round(c * sur[sur.length - 1].at) / 100 - (W._gcClientInvoiced(p.id) || 0) > 0.01) n++;
+      var tb = W._gcMoneyStrip.toBill(p); if (Math.round(tb.base * sur[sur.length - 1].at) / 100 - tb.billed > 0.01) n++;   /* patch FINALLEFT */
     });
     return n;
   } catch (e) { return null; }

@@ -209,21 +209,17 @@ function oneLineSov(data, p){
    the CRM page makes the DRAFT invoice and it goes through the normal invoice approval before the customer sees anything) ── */
 const DONE = /^(complete|completed|closeout|closed|done|finished)$/;
 function doneJob(p){ return DONE.test(stOf(p)) || num(p.pct != null ? p.pct : (p.progress != null ? p.progress : p.percentComplete)) >= 100; }
-function invoicedFor(data, pid){
-  const seen = {}; let t = 0;
-  ['invs', 'invoices'].forEach(function(k){ arr(data && data[k]).forEach(function(i){ const id = s(i.id); if (seen[id] || s(i.pid || i.projectId) !== s(pid) || i.deleted || i.archived || /void|draft|denied/i.test(s(i.status)) || /^sub$/i.test(s(i.type))) return; seen[id] = 1; t += cents(i.amt != null ? i.amt : i.amount); }); });
-  return t / 100;
-}
-function approvedCos(data, pid){ let t = 0; ['cos', 'changeOrders'].forEach(function(k){ arr(data && data[k]).forEach(function(c){ if (s(c.pid || c.projectId) === s(pid) && c.deleted !== true && /approv|sign|accept|execut/i.test(s(c.status))) t += cents(c.amount != null ? c.amount : (c.amt != null ? c.amt : c.total)); }); }); return t / 100; }
 async function finalCard(data, p){
-  const pid = s(p.id), k = contractOf(p, null), cos = approvedCos(data, pid), billed = invoicedFor(data, pid);
-  const amt = k.amount > 0 ? Math.round((cents(k.amount) + cents(cos) - cents(billed))) / 100 : null;
+  const pid = s(p.id), k = contractOf(p, null);
+  /* patch FINALLEFT: what is left, by the page's rule (moneystrip.js): + approved change orders without their own invoice, − every invoice, drafts too */
+  const tb = require('../../../moneystrip.js').toBill(Object.assign({}, p, { contract: k.amount }), arr(data && data.invs).concat(arr(data && data.invoices)), arr(data && data.cos).concat(arr(data && data.changeOrders)));
+  const cos = Math.round((tb.base - tb.contract) * 100) / 100, billed = tb.billed, amt = k.amount > 0 ? tb.left : null;
   const day = ymdC(_D.now()), job = s(p.name) || 'the job', invId = 'INV_FIN_' + safeId(pid), po = s(p.autoPO || p.po);
   const inv = { id: invId, pid: pid, type: 'client', drawType: 'Final', client: s(p.client), customer: s(p.client), po: po, autoPO: po, project: job, desc: 'Final invoice — payment in full upon completion — ' + job + (amt == null ? ' (enter amount)' : ''),
     amt: amt, date: day, due: day, status: 'draft', createdBy: 'pay on completion (approved card)', created: day, createdAt: iso(), needsAmount: amt == null || undefined };
   if (amt != null && amt <= 0) return false;
   return card({ id: 'appr_gcdocs_final_' + safeId(pid), kind: 'draw_draft', pid: pid, jobName: job, pm: _D.pmOf(data, p), title: ('🧾 Final invoice draft (pay on completion) — ' + job).slice(0, 120), subject: ('Final invoice draft — ' + job).slice(0, 200),
-    html: '<p>' + esc(job) + ' is complete and is billed <b>pay on completion</b>.</p><p>Final invoice: <b>' + (amt == null ? 'enter value' : esc(money(amt))) + '</b>' + (k.amount > 0 ? ' — contract ' + esc(money(k.amount)) + (cos ? ' + approved change orders ' + esc(money(cos)) : '') + (billed ? ' − already invoiced ' + esc(money(billed)) : '') : ' — no contract amount on the job') + '.</p><p style="color:#55626F">' + require('./invsend.js').cardSay(amt) + '</p>',
+    html: '<p>' + esc(job) + ' is complete and is billed <b>pay on completion</b>.</p><p>Final invoice: <b>' + (amt == null ? 'enter value' : esc(money(amt))) + '</b>' + (k.amount > 0 ? ' — contract ' + esc(money(k.amount)) + (cos ? (cos < 0 ? ' − ' : ' + ') + 'approved change orders ' + esc(money(Math.abs(cos))) : '') + (billed ? ' − already invoiced (drafts too) ' + esc(money(billed)) : '') : ' — no contract amount on the job') + '.</p><p style="color:#55626F">' + require('./invsend.js').cardSay(amt) + '</p>',
     meta: { risk: 'medium', amount: amt, kickoff: true, apply: { op: 'create_invoice', target: invId, pid: pid, data: { invoice: inv } } } });
 }
 

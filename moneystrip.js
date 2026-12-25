@@ -85,7 +85,29 @@ function billOf(contract, cos, total, list, cur, paid){
   return { known: known, contract: c, cos: r2(cos), before: before, now: now, paid: r2(paid), left: over ? 0 : left, over: over,
     say: over ? money(over) + ' more is billed than the contract' + (r2(cos) ? ' with its approved change orders' : '') + '. A change order that is not approved yet does not count.' : '' };
 }
-var core = { billOf: billOf, invoicedOf: invoicedOf, sourceOf: sourceOf, contractOf: contractOf, profitOf: profitOf, WAIT: WAIT, WAIT_SUB: WAIT_SUB, NEED: NEED };
+/* patch FINALLEFT: what the CRM may still bill on a job (its draws and the final invoice): the contract with its approved change orders, minus every invoice that is not
+   void, drafts too (a draft is billed later). A change order that has its own invoice stays out on both sides (that invoice bills it), a minus paper (less
+   work) counts only when the customer has it: then it already comes off what he owes. As a draft it is never sent, so the deduct lowers the next bill instead. An
+   invoice for a change order nobody approved counts on neither. left is never below zero.
+   → { contract, cos, own (on their own invoices), base (what the draws are shares of), billed, left, over (billed too much: he gets this back) } */
+/* a customer's invoice, by the customer's own rule (onesource-core.js); an old or imported one has no type */
+function cust(r){ var t = low(r.type); return t ? !/sub|vendor|bill|expense|cost|review/.test(t) && /client|customer|draw|progress|final|invoice/.test(t) : !(r.sub || r.subId || r.vendor); }
+/* the customer has it, or gets it back when its work is done (cardsrc.js) */
+function hasIt(r){ var st = low(r.status); return r.needsReview !== true && r.reviewHold !== true && (!/draft|pm_review/.test(st) || !!(r.coWait && s(r.coWaitWas) && !/draft/.test(low(r.coWaitWas)))); }
+function coYes(v){ v = low(v); return /approv|sign|accept/.test(v) && !/unsign|unapprov|pending|declin|reject|await|wait|need|review|for approval|not |void|cancel|archiv|draft|deleted/.test(v); }   /* as the customer's own total: onesource-core.js contractWith */
+function toBill(p, invs, cos){
+  var pid = s(p && p.id), seen = {}, ok = [], own = 0, add = 0, billed = 0, c = r2(num(p && p.contract) || num(p && p.contractAmount) || num(p && p.contractAmt)), amt = function(r){ return r2(r.amt != null && r.amt !== '' ? r.amt : r.amount != null ? r.amount : r.total); };
+  arr(cos).forEach(function(x){ var id = s(x.id); if (s(x.pid || x.projectId) !== pid || (id && seen['c' + id]) || x.deleted === true || x.archived === true || !coYes(x.status)) return; if (id) seen['c' + id] = 1; ok.push({ id: id, amt: amt(x), used: false }); if (!x._filed) add += amt(x); });
+  var rest = [];
+  arr(invs).forEach(function(r){ var id = s(r.id); if (s(r.pid || r.projectId) !== pid || (id && seen['i' + id]) || !cust(r) || r.deleted === true || r.archived === true || r._pmDenied === true || /void|deleted|declined|denied|cancel|rejected/.test(low(r.status))) return;
+    if (id) seen['i' + id] = 1; if (amt(r) < 0 && !hasIt(r)) return;   /* a minus typed by hand, still a draft: the customer does not have it */
+    if (low(r.drawType) !== 'change_order' && !s(r.coId)) { billed += amt(r); return; } if (!(amt(r) > 0) && !hasIt(r)) return;
+    var hit = s(r.coId) ? ok.filter(function(x){ return x.id === s(r.coId); })[0] : null; if (hit) { hit.used = true; own += amt(r); } else if (!s(r.coId)) rest.push(amt(r)); });
+  rest.forEach(function(a){ var hit = ok.filter(function(x){ return !x.used && Math.abs(x.amt - a) < 1; })[0]; if (hit) { hit.used = true; own += a; } });
+  var base = c > 0 ? Math.max(0, r2(c + add - own)) : 0;
+  return { contract: c, cos: r2(add), own: r2(own), base: base, billed: r2(billed), left: Math.max(0, r2(base - billed)), over: c > 0 ? Math.max(0, r2(billed - base)) : 0 };
+}
+var core = { toBill: toBill, billOf: billOf, invoicedOf: invoicedOf, sourceOf: sourceOf, contractOf: contractOf, profitOf: profitOf, WAIT: WAIT, WAIT_SUB: WAIT_SUB, NEED: NEED };
 if (!W || !D) { if (typeof module !== 'undefined') module.exports = core; return; }
 if (W._gcMoneyStrip) return;
 
@@ -372,7 +394,7 @@ function bill(p, o){
   var l = invoicedOf(p.id, arr(o.invs).concat(arr(crm().invoices), arr(crm().invs))), f = function(n){ try { return typeof W[n] === 'function' ? num(W[n](p.id)) : 0; } catch (e) { warn(e); return 0; } };
   return billOf(f('_gcContractWithCOs') || num(p.contract), f('_gcApprovedCOs'), l.total, l.list, o.cur, f('_gcJobCollected'));
 }
-W._gcMoneyStrip = { core: core, bill: bill, money: money, invoiced: function(pid){ return invoicedOf(pid, arr(crm().invoices).concat(arr(crm().invs))); }, fix: fix, rows: rowsOf, open: openPanel, contract: openContract, install: install,
+W._gcMoneyStrip = { core: core, bill: bill, toBill: function(p, o){ o = o || {}; return toBill(p, arr(o.invs || crm().invoices), arr(crm().changeOrders)); }, money: money, invoiced: function(pid){ return invoicedOf(pid, arr(crm().invoices).concat(arr(crm().invs))); }, fix: fix, rows: rowsOf, open: openPanel, contract: openContract, install: install,
   state: function(){ return { wraps: S.wraps, opened: S.opened, acted: S.acted.slice(-20), outermost: W._gcJobMoneyTiles === MINE }; } };
 try { console.log('[GC] 💵 Job money strip (patch MONEYSTRIP): Contract first · costs waiting for approval → tap to approve — _gcMoneyStrip.state()'); } catch (e) {}
 })(typeof window !== 'undefined' ? window : null, typeof document !== 'undefined' ? document : null);
