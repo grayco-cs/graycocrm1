@@ -215341,6 +215341,7 @@ function bulk(A, files){
 /* ══ THE CLAIM WORKSPACE ═══════════════════════════════════════════════════════════════════════════ */
 var MAIN = [['cc', '🧭 Overview'], ['ct4', '👥 Contacts'], ['mn4', '💵 Money'], ['xa4', '📐 Xactimate'], ['docs', '📄 Documents'], ['gallery', '📸 Photos'], ['drying', '💧 Mitigation'], ['sp4', '➕ Supplements'], ['tk4', '✅ Tasks'], ['tl4', '🕑 Timeline'], ['notes', '📝 Notes']];
 function tabs(orig, c){
+  try { I().ensureCss(); css(); } catch (e) {}   /* patch CLAIMSWITCH: a claim opened from a job or a lead, before the Insurance list was ever drawn */
   var by = {}; arr(orig).forEach(function(t){ by[t[0]] = t; });
   var out = MAIN.map(function(t){ var o = by[t[0]]; if (t[0] === 'notes' && o) return ['notes', '📝 ' + o[1]]; if (t[0] === 'docs' && o) return ['docs', '📄 ' + o[1]]; if (t[0] === 'ct4' || t[0] === 'mn4' || t[0] === 'xa4' || t[0] === 'sp4' || t[0] === 'tk4' || t[0] === 'tl4' || t[0] === 'cc') return t; return o ? [t[0], t[1]] : null; }).filter(Boolean);
   var mainK = {}; MAIN.forEach(function(t){ mainK[t[0]] = 1; });
@@ -215403,7 +215404,8 @@ function xactTab(A, c){
   var X = A.S.x4 = A.S.x4 || {};
   var a = X.a && ests.some(function(e){ return e.id === X.a; }) ? X.a : (ests.length > 1 ? ests[ests.length - 2].id : ''), b = X.b && ests.some(function(e){ return e.id === X.b; }) ? X.b : (ests.length ? ests[ests.length - 1].id : '');
   var unread = arr(c.docs).filter(function(d){ return d && !d.deleted && d.kind === 'estimate' && d.unread; });
-  var h = '<div class="ins4"><div class="ins4-sec" data-ins4b="xup"><h3>📐 Xactimate</h3><div class="ins4-row">' +
+  var CWx = W._gcClaimWay || {};   /* patch CLAIMSWITCH */
+  var h = '<div class="ins4">' + (CWx.threeLines ? CWx.threeLines(c) : '') + '<div class="ins4-sec" data-ins4b="xup"><h3>📐 Xactimate</h3><div class="ins4-row">' +
     '<label class="ins4-btn pri ins4b-big">⬆ Add an estimate file<input type="file" multiple accept=".esx,.pdf,.xlsx,.csv,.dxf,.skx,.sfz,.zip,application/pdf,application/zip,*/*" data-a="ins4bxup" style="display:none"></label>' +
     '<select class="ins4-in" data-x4="side" aria-label="Whose estimate"><option value="">Whose estimate? auto</option><option value="carrier">Carrier’s</option><option value="grayco">Ours (GrayCo)</option></select>' +
     '<span style="font-size:12.5px;color:#475569">Read right here — ESX (zip) and PDF. The original file always stays on the claim.</span></div>' +
@@ -215412,7 +215414,7 @@ function xactTab(A, c){
   else {
     h += '<div class="ins4-sec" data-ins4b="versions"><h3>🗂 Versions <span class="ins4-chip">' + ests.length + '</span></h3><table class="ins4-tbl"><thead><tr><th>v</th><th>Label</th><th>Whose</th><th>From</th><th>Price list</th><th>Lines</th>' + (M ? '<th>RCV</th><th>Dep.</th><th>ACV</th>' : '') + '<th>Read</th></tr></thead><tbody>' +
       ests.map(function(e){ var T = e.totals || {}; return '<tr data-ver="' + esc(e.id) + '"><td>v' + esc(e.version) + '</td><td>' + esc(e.label || '') + '</td><td><select data-a="ins4bxside" data-id="' + esc(e.id) + '"><option value="carrier"' + (e.side !== 'grayco' ? ' selected' : '') + '>carrier</option><option value="grayco"' + (e.side === 'grayco' ? ' selected' : '') + '>ours</option></select></td><td>' + esc(e.source || '') + (e.fileName ? ' · ' + esc(e.fileName) : '') + '</td><td>' + esc((e.header || {}).priceList || '') + '</td><td>' + arr(e.lines).length + '</td>' +
-        (M ? '<td>' + money0(T.rcv) + '</td><td>' + money0(T.dep) + '</td><td>' + money0(T.acv) + '</td>' : '') + '<td>' + esc(md(e.importedAt)) + (arr(e.warnings).length ? ' <span class="ins4-chip warn" title="' + esc(e.warnings.join(' ')) + '">⚠ ' + e.warnings.length + '</span>' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+        (M ? '<td>' + money0(T.rcv) + '</td><td>' + money0(T.dep) + '</td><td>' + money0(T.acv) + '</td>' : '') + '<td>' + esc(md(e.importedAt)) + (arr(e.warnings).length ? ' <span class="ins4-chip warn" title="' + esc(e.warnings.join(' ')) + '">⚠ ' + e.warnings.length + '</span>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' + ests.map(function(e){ var x = CWx.finalHtml ? CWx.finalHtml(A, c, e) : ''; return x ? '<div class="gcbb-note"><b>v' + esc(e.version) + ' · ' + esc(e.label || '') + '</b><span>' + esc(CWx.tag(c, e)) + '</span></div>' + x : ''; }).join('') + '</div>';   /* patch CLAIMSWITCH */
     if (ests.length > 1) {
       var opt = function(sel){ return ests.map(function(e){ return '<option value="' + esc(e.id) + '"' + (e.id === sel ? ' selected' : '') + '>v' + esc(e.version) + ' · ' + (e.side === 'grayco' ? 'ours' : 'carrier') + '</option>'; }).join(''); };
       var A1 = ests.filter(function(e){ return e.id === a; })[0], B1 = ests.filter(function(e){ return e.id === b; })[0], d = A1 && B1 ? G().core.diffEstimates(A1, B1) : null;

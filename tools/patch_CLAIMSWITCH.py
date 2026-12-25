@@ -108,6 +108,15 @@ once("function tpaDates(){\n", "function tpaDates(){\n  if (W._gcNoSteps && W._g
 once("l: 'TPA dates', show: claimsApi,", "l: 'TPA dates', show: function(){ return claimsApi() && !(W._gcNoSteps && W._gcNoSteps()); } /* patch CLAIMSWITCH */,", 'the TPA button')
 once("    h += card('tpa', '📆 TPA dates (' + T.length + ')', tpaHtml(T));", "    if (!(W._gcNoSteps && W._gcNoSteps())) h += card('tpa', '📆 TPA dates (' + T.length + ')', tpaHtml(T));   /* patch CLAIMSWITCH */", 'the TPA card')
 
+# ── the page a computer opens on now: its Estimates tab also says which one is our final, and has the three lines (they were only behind the Easy view) ──
+once("""  var h = '<div class="ins4"><div class="ins4-sec" data-ins4b="xup"><h3>📐 Xactimate</h3>""", """  var CWx = W._gcClaimWay || {};   /* patch CLAIMSWITCH */
+  var h = '<div class="ins4">' + (CWx.threeLines ? CWx.threeLines(c) : '') + '<div class="ins4-sec" data-ins4b="xup"><h3>📐 Xactimate</h3>""", 'the three lines on Estimates')
+once("""+ '</td></tr>'; }).join('') + '</tbody></table></div>';
+    if (ests.length > 1) {""", """+ '</td></tr>'; }).join('') + '</tbody></table>' + ests.map(function(e){ var x = CWx.finalHtml ? CWx.finalHtml(A, c, e) : ''; return x ? '<div class="gcbb-note"><b>v' + esc(e.version) + ' · ' + esc(e.label || '') + '</b><span>' + esc(CWx.tag(c, e)) + '</span></div>' + x : ''; }).join('') + '</div>';   /* patch CLAIMSWITCH */
+    if (ests.length > 1) {""", 'our final on Estimates')
+
+once("function tabs(orig, c){\n  var by = {}; arr(orig)", "function tabs(orig, c){\n  try { I().ensureCss(); css(); } catch (e) {}   /* patch CLAIMSWITCH: a claim opened from a job or a lead, before the Insurance list was ever drawn */\n  var by = {}; arr(orig)", 'the look of the tabs')
+
 # ── a lead: no "Contacted" to press on an insurance lead ──
 once("(!contacted(l) && !closed(l) ? '<button type=\"button\" class=\"gcl-mv\" data-gcl-contact=", "(!contacted(l) && !closed(l) && !insLead(l) ? '<button type=\"button\" class=\"gcl-mv\" data-gcl-contact=", 'the lead card')
 once("(!contacted(l) && !closed(l) ? '<button type=\"button\" class=\"b\" data-d=\"contacted\">", "(!contacted(l) && !closed(l) && !insLead(l) ? '<button type=\"button\" class=\"b\" data-d=\"contacted\">", 'the open lead', 2)
