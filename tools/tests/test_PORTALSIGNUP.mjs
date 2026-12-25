@@ -433,7 +433,7 @@ if (!NO_BROWSER) {
     const ctx = await ctxOf(w, hgt, mob), p = await page(ctx);
     await p.goto('https://portal.test/');
     await p.waitForSelector('#siNewHere', { timeout: 20000 });
-    ok('B ' + tag + ': the sign-in page has "✨ New here? Sign up" (the old buttons stay)', /New here\? Sign up/.test(await txt(p, '#siNewHere')) && !!(await p.$('#siLogin')) && !!(await p.$('#siSignup')));
+    ok('B ' + tag + ': the sign-in page is just sign in: Sign in or Sign in with your address, two small links (owner 12/24: "not all those buttons")', /^New here\? Sign up$/.test((await txt(p, '#siNewHere')).trim()) && !!(await p.$('#siLogin')) && await p.$$eval('#signinBox button', l => l.filter(b => b.classList.contains('btn')).length === 2 && l.length === 4), await p.$$eval('#signinBox button', l => l.map(b => b.textContent + ' / ' + b.className)));
     await p.click('#siNewHere');
     await p.waitForSelector('#suChoose');
     const kinds = await p.$$eval('#suChoose [data-su-kind]', b => b.map(x => x.getAttribute('data-su-kind') + '=' + x.textContent));
@@ -483,7 +483,7 @@ if (!NO_BROWSER) {
     /* Other */
     const c3 = await ctxOf(w, hgt, mob), o = await page(c3);
     await o.goto('https://portal.test/'); await o.waitForSelector('#siNewHere'); await o.click('#siNewHere'); await o.click('[data-su-kind=other]');
-    await o.waitForSelector('#su2Other');
+    await o.waitForSelector('#su2Other'); await o.click('#su2Who input[value=other]');   /* REALTORREF asks this first */
     const OE = 'other.' + tag + '@othercorp.test';
     await o.fill('#su2_name', 'Olive Other'); await o.fill('#su2_email', OE); await o.fill('#su2_message', 'Question about a warranty');
     await o.click('#su2Go'); await o.waitForSelector('#su2Check');

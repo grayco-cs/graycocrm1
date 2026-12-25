@@ -251,7 +251,7 @@ async function run(kind, job){
   ok(tag + 'the sign-in page opens', /sign in|e-?mail/i.test(await text(p0)));
   /* patch SUBSIGNUP (owner 11/11): the one sub word on the shared sign-in page is the "New subcontractor? Create your account" button */
   const siText = (await text(p0)).replace(await p0.$eval('#siSignup', b => b.innerText).catch(() => '\u0000'), '');
-  ok(tag + 'the sign-in page (customers use it too) never names the sub portal — only the "New subcontractor? Create your account" button', !!(await p0.$('#siSignup')) && !/sub portal|subcontractor/i.test(siText), siText.slice(-300));
+  ok(tag + 'the sign-in page (customers use it too) never names the sub portal — only the "New subcontractor? Create your account" button', !!(await p0.waitForSelector('#siNewHere')) && !(await p0.$('#siSignup')) && !/sub portal|subcontractor/i.test(siText), siText.slice(-300));
   await p0.close();
 
   const p = await S.page(DB.SESSION);

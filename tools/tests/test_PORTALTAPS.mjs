@@ -623,7 +623,7 @@ async function portalApp(){
     const tap = async sel => { const b = await pg.waitForSelector(sel, { timeout: 15000 }); if (kind === 'phone') await b.tap(); else await b.click(); };
     const email = 'otis@samplenewroof.test', pw = 'Otis-Pass-31';
     await pg.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
-    await step('sign up', 'New subcontractor? Create your account → the form', async () => { await tap('#siSignup'); await pg.waitForSelector('#su_company', { timeout: 15000 }); });
+    await step('sign up', 'New subcontractor? Create your account → the form', async () => { await tap('#siNewHere'); await tap('[data-su-kind=sub]'); await pg.waitForSelector('#su_company', { timeout: 15000 }); });
     await step('sign up', 'fill it in + a trade + W-9 later + I agree → Create my account', async () => {
       const v = { company: 'Sample New Roof LLC', name: 'Otis Sample', email, phone: '901-555-0188', city: 'Memphis', state: 'TN', area: 'Shelby County', desc: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', pw, pw2: pw };
       for (const k of Object.keys(v)) if (await pg.$('#su_' + k)) await pg.fill('#su_' + k, v[k]);

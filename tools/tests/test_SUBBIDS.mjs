@@ -408,16 +408,16 @@ if (chromium) {
     for (const k of Object.keys(v)) await p.fill('#su_' + k, v[k]);
     if (!(o && 'tradeOther' in o) && !(await p.$('[data-su-trade="Drywall"].on'))) await p.click('[data-su-trade="Drywall"]');
   }
-  async function toSignup(p){ await p.goto('https://portal.test/'); await p.waitForSelector('#siSignup', { timeout: 15000 }); await p.click('#siSignup'); await p.waitForSelector('#signupBox', { timeout: 15000 }); await sleep(200); }
+  async function toSignup(p){ await p.goto('https://portal.test/'); await p.waitForSelector('#siNewHere', { timeout: 15000 }); await p.click('#siNewHere'); await p.click('[data-su-kind=sub]'); await p.waitForSelector('#signupBox', { timeout: 15000 }); await sleep(200); }
   for (const kind of ['phone', 'desktop']) {
     const S = await browserFor(kind), tag = '[' + kind + '] ';
     /* ── sign-up ── */
-    await t(tag + 'sign-in screen: "New subcontractor? Create your account" opens the form (all the fields, the terms checkbox)', async () => {
+    await t(tag + 'sign-in screen: "New here? Sign up" → subcontractor opens the form (all the fields, the terms checkbox)', async () => {
       const p = await S.page('');
-      await p.goto('https://portal.test/'); await p.waitForSelector('#siSignup', { timeout: 15000 });
-      eq(await p.$eval('#siSignup', b => b.textContent), 'New subcontractor? Create your account');
-      await shot(p, '01_signin_with_signup', 'Sign-in screen with "New subcontractor? Create your account"');
-      await p.click('#siSignup'); await p.waitForSelector('#signupBox', { timeout: 15000 });
+      await p.goto('https://portal.test/'); await p.waitForSelector('#siNewHere', { timeout: 15000 });
+      eq(await p.$eval('#siNewHere', b => b.textContent), 'New here? Sign up');
+      await shot(p, '01_signin_with_signup', 'Sign-in screen with "New here? Sign up"');
+      await p.click('#siNewHere'); await p.click('[data-su-kind=sub]'); await p.waitForSelector('#signupBox', { timeout: 15000 });
       for (const k of ['company', 'name', 'email', 'phone', 'city', 'state', 'crew', 'tradeOther', 'area', 'pw', 'pw2', 'agree']) yes(await p.$('#su_' + k), 'field ' + k);
       for (const k of ['first', 'last', 'dba', 'addr', 'zip', 'lic', 'ein']) yes(!(await p.$('#su_' + k)), 'no extra field ' + k);   /* patch SIGNUPPAPERS: short */
       yes((await p.$$('[data-su-trade]')).length >= 6, 'trade buttons');
@@ -507,7 +507,7 @@ if (chromium) {
       await p.click('#langBtn'); await p.waitForSelector('#signupBox'); await sleep(200);
       const tx = await text(p); yes(/Cree su cuenta de subcontratista/.test(tx) && /Crear mi cuenta/.test(tx), tx.slice(0, 300));
       eq(await p.inputValue('#su_company'), 'Sample Yeso LLC');
-      await p.click('#suBack'); await p.waitForSelector('#siSignup'); eq(await p.$eval('#siSignup', b => b.textContent), '¿Subcontratista nuevo? Cree su cuenta');
+      await p.click('#suBack'); await p.waitForSelector('#siNewHere'); eq(await p.$eval('#siNewHere', b => b.textContent), '¿Nuevo aquí? Regístrese');
       await shot(p, '06_signin_es', 'Sign-in screen in Spanish');
       await p.click('#langBtn'); await p.close();
     });
