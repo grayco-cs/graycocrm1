@@ -70,7 +70,7 @@ function lastLines(p, due, amt){
   if (!TB || !last || !(num(p.contract) > 0) || /^(mit|ins)$/.test(dp.key)) return null;
   var tb = TB(p), co = due.some(function(d){ return d.id === last.id; }) ? r2(tb.base - num(p.contract)) : 0, out = [], to = r2(amt + co), typed = dp.override && Object.keys(dp.override).some(function(k){ return s(dp.override[k]) !== ''; });
   if (Math.abs(co) > 0.01) out.push({ id: 'left:co', desc: co > 0 ? 'Approved change orders' : 'Approved change orders (less work)', amt: co });
-  if (!typed && to > tb.left + 0.01) out.push({ id: 'left:billed', desc: 'Already billed on another invoice', amt: r2(tb.left - to) });
+  if (!typed && to > tb.left + 0.01) out.push({ id: 'left:billed', desc: 'Not more than what is left on the contract', amt: r2(tb.left - to) });
   return out.length ? out : null;
 }
 function makeDrawInvoice(p, pct, why){

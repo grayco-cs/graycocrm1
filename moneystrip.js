@@ -100,7 +100,8 @@ function toBill(p, invs, cos){
   arr(cos).forEach(function(x){ var id = s(x.id); if (s(x.pid || x.projectId) !== pid || (id && seen['c' + id]) || x.deleted === true || x.archived === true || !coYes(x.status)) return; if (id) seen['c' + id] = 1; ok.push({ id: id, amt: amt(x), used: false }); if (!x._filed) add += amt(x); });
   var rest = [];
   arr(invs).forEach(function(r){ var id = s(r.id); if (s(r.pid || r.projectId) !== pid || (id && seen['i' + id]) || !cust(r) || r.deleted === true || r.archived === true || r._pmDenied === true || /void|deleted|declined|denied|cancel|rejected/.test(low(r.status))) return;
-    if (id) seen['i' + id] = 1; if (low(r.drawType) !== 'change_order' && !s(r.coId)) { billed += amt(r); return; } if (!(amt(r) > 0) && !hasIt(r)) return;
+    if (id) seen['i' + id] = 1; if (amt(r) < 0 && !hasIt(r)) return;   /* a minus typed by hand, still a draft: the customer does not have it */
+    if (low(r.drawType) !== 'change_order' && !s(r.coId)) { billed += amt(r); return; } if (!(amt(r) > 0) && !hasIt(r)) return;
     var hit = s(r.coId) ? ok.filter(function(x){ return x.id === s(r.coId); })[0] : null; if (hit) { hit.used = true; own += amt(r); } else if (!s(r.coId)) rest.push(amt(r)); });
   rest.forEach(function(a){ var hit = ok.filter(function(x){ return !x.used && Math.abs(x.amt - a) < 1; })[0]; if (hit) { hit.used = true; own += a; } });
   var base = c > 0 ? Math.max(0, r2(c + add - own)) : 0;

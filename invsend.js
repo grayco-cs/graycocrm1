@@ -116,7 +116,7 @@ function dueSay(iv, done){ var have = s(iv.due || iv.dueDate).slice(0, 10), due 
   return '<b>Due ' + esc(nice(due)) + '</b>' + (have && have !== due ? ' (new: ' + esc(nice(have)) + ' has passed)' : due < today() ? ' (already passed)' : ''); }
 function close(){ var o = D.getElementById('gc-is'); if (o) o.remove(); }
 /* patch FINALLEFT: less work (a minus paper) is no bill. It lowers the next draw or the final invoice; only when everything is billed already it is given back */
-var LESS = 'This is less work, not a bill. It comes off the next draw or the final invoice by itself. Nothing to send.';
+var LESS = 'This is less work, not a bill. With an approved change order it comes off the next draw or the final invoice by itself. Nothing to send.';
 function giveBack(iv){ try { var tb = W._gcMoneyStrip.toBill(jobOf(iv)); return tb.over > 0 && tb.over >= -amtOf(iv) - 0.01; } catch (e) { return false; } }
 function ask(id){
   var iv = invOf(id); if (!iv) { toast('This invoice is not on this computer yet.', true); return; }
