@@ -168,10 +168,10 @@ function waitsOn(iv, cards){ var x = cards && iv && iv.type === 'client' ? cardO
 /* an invoice whose e-mail waits on the ✋ card is no "sent": draft with "Waits in Approvals"; when it went it is marked sent by itself, when it was refused the reason stands there */
 function waited(r, l){
   var x = cardOf(r, l), at = new Date().toISOString(), f = null, st = low(r.status), cs = low(x && x.status); if (!x) return null;
-  if (waitsOn(r, l)) { if (st === 'sent' && !arr(r.payments).length) f = { status: 'draft', sentDate: '', sentBy: '', sendPress: null, sendFailed: '', sendWaits: at }; }
+  if (waitsOn(r, l)) { if (st === 'sent' && !arr(r.payments).length && !r.handedAt && (R.press(r) || r.autoSentAt)) f = { status: 'draft', sentDate: '', sentBy: '', sendPress: null, sendFailed: '', sendWaits: at }; }
   else if (st === 'draft' && s(r.sendWaits)) {
     if (cs === 'sent' && Date.parse(s(x.sentAt)) >= Date.parse(s(r.sendWaits)) - 6e5) { var day = new Date(x.sentAt).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }), due = R.dueOn(r, day); f = { status: 'sent', sentDate: day, sentBy: s((x.byClick || {}).name) || s(x.sentBy), due: due, dueDate: due, sendWaits: '', sendFailed: '' }; }
-    else if (/^(rejected|expired|recorded)$/.test(cs) || (cs === 'waiting' && x.autoFailed)) f = { sendWaits: '', sendFailed: whyOf(x.reason || x.lastError || x.note) || 'not approved in Approvals' }; }
+    else if (/^(rejected|expired|recorded)$/.test(cs) || (cs === 'waiting' && (x.autoFailed || x.undone))) f = { sendWaits: '', sendFailed: cs === 'waiting' && x.undone ? 'taken back (Undo)' : whyOf(x.reason || x.lastError || x.note) || 'not approved in Approvals' }; }
   if (!f) return null; said(s(r.id), f);
   put(s(r.id), Object.assign(f, { updatedAt: at, savedAt: at })); if (f.status === 'sent') after(invOf(s(r.id)) || r); return f; }
 /* the page was closed before the answer came: back to draft, with the reason (called by the page's own invoice check) */

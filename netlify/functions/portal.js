@@ -2772,7 +2772,7 @@ async function massSettle(){
     else if (l.every(function(y){ return !y || /^(skipped|failed)$/.test(s(y.status)); })) { const y = l.find(Boolean); D[s(x.id)] = { no: !y ? 'it is no longer on the waiting list. Look in Sent by the CRM before you send it again' : s(y.error) === 'not approved' ? 'not approved in Approvals (✋ card)' : s(y.error) || 'it did not go' }; } });
   const ids = Object.keys(D); if (!ids.length) return 0; const now = new Date().toISOString();
   const r = await kvListUpdate(AQ_KEY, function(l){ let n = 0; l.forEach(function(x){ const d = x && D[s(x.id)]; if (!d || x.status !== 'scheduled' || !Array.isArray(x.massHeld)) return; n++;
-      x.massWas = x.massHeld; ['massHeld', 'heldSay', 'cappedAt', 'releaseAt'].forEach(function(k){ delete x[k]; }); x.updatedAt = now;
+      x.massWas = (x.massWas || []).concat(x.massHeld).slice(-40); ['massHeld', 'heldSay', 'cappedAt', 'releaseAt'].forEach(function(k){ delete x[k]; }); x.updatedAt = now;
       if (d.no) { x.status = 'rejected'; x.rejectedBy = 'Approvals'; x.rejectedAt = now; x.reason = d.no; } else { x.status = 'sent'; x.sentAt = d.at; x.sentBy = s((x.byClick || {}).name) || s(x.scheduledBy); x.went = d.went; }
       x.log = arr(x.log).concat([{ at: now, by: 'GrayCo', what: d.no ? 'Not sent: ' + d.no : 'Went out after the ✋ card was approved' }]).slice(-30); });
     return n ? { list: l, check: function(l2){ return ids.every(function(id){ const z = l2.find(function(y){ return y && s(y.id) === id; }); return !z || !Array.isArray(z.massHeld); }); } } : null; });
@@ -3321,7 +3321,10 @@ async function approvalAction(body, who){
     if (!mayU) return { status: 403, out: { ok: false, error: 'Only the job\'s people, the office or an admin can undo it.' } };
     if (x0.status !== 'scheduled') return { status: 409, out: { ok: false, error: x0.status === 'sent' ? 'It already went out — it cannot be taken back.' : 'It is ' + s(x0.status) + ' — nothing to undo.' } };
     const atU = new Date().toISOString(), byU = myName || low(who.email);
+    /* patch SENTFAIL: its e-mail waits on a ✋ card: that one comes off first, so an approved ✋ card never sends what was taken back */
+    if (Array.isArray(x0.massHeld)) { let off = null; try { off = await CQ().takeBack(x0.massHeld.map(s), 'taken back by ' + byU); } catch (e) {} if (off !== true) return { status: 409, out: { ok: false, error: off === false ? 'It already went out — it cannot be taken back.' : 'Could not undo it — try again.' } }; }
     const ru = await kvListUpdate(AQ_KEY, function(l){ const x = l.find(function(y){ return s(y.id) === id; }); if (!x || x.status !== 'scheduled') return null;
+      if (Array.isArray(x.massHeld)) { x.massWas = (x.massWas || []).concat(x.massHeld).slice(-40); delete x.massHeld; delete x.heldSay; delete x.cappedAt; }
       x.status = 'waiting'; x.undone = { at: atU, by: byU, was: x.trustAuto ? 'auto' : 'click' }; delete x.releaseAt; delete x.scheduledMe; delete x.claim; delete x.trustRun; delete x.trustAuto; delete x.byClick;
       x.approvals = arr(x.approvals).filter(function(a){ return !(a && (a.auto || a.click)); }); x.log = arr(x.log).concat([{ at: atU, by: byU, what: '↩ Undo — not sent; it waits on ✅ Approvals for a person' }]).slice(-30); x.updatedAt = atU;
       return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === id; }); return !!(z && z.undone && z.undone.at === atU); }, result: x }; });
