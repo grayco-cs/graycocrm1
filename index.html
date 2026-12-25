@@ -292599,7 +292599,8 @@ function coWrap(){
 W._gcTodoExt = arr(W._gcTodoExt);
 W._gcTodoExt.push(function(){
   var co = admin() || office(), me = myEmail(), nm = low(myName()), t0 = day(now());
-  return list().filter(function(z){ var l = z.l; return co || (me && low(l.pmEmail) === me) || (nm && low(l.pm) === nm); }).map(function(z){
+  var said = function(l){ try { return !co && !!(W._gcClaimFacts && W._gcClaimFacts.says(l.id)); } catch (e) { return false; } };   /* patch CLAIMSWITCH */
+  return list().filter(function(z){ var l = z.l; if (said(l)) return false; return co || (me && low(l.pmEmail) === me) || (nm && low(l.pm) === nm); }).map(function(z){
     var l = z.l, c = obj(l.contact), who = s(l.pm || l.estimator || l.apm), nmL = s(c.name || l.contactName) || s(l.name) || 'Lead';
     return { key: 'lw:' + l.id, cat: 'leads', prio: 'high', due: t0, pid: '', title: '🚨 Lead at risk: ' + nmL + ' — ' + (z.r.k === 'nopm' || z.r.k === 'nopm24' ? 'no PM' : 'not contacted'), sub: z.r.label,
       who: who ? [who] : [], vis: 'both', act: { l: 'Open lead', f: function(){ try { if (W._setView) W._setView('leads'); } catch (x) {} ST.call(W, function(){ try { W._gcLeadsHub.open(l.id); } catch (x) {} }, 300); } } };
