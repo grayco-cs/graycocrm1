@@ -111612,7 +111612,7 @@ window._gcReconcilePaid = async function(){
   var paid={};
   function scan(list){
     (list||[]).forEach(function(iv){
-      if(iv && iv.id!=null && window._gcInvIsPaid && window._gcInvIsPaid(iv)) paid[iv.id]=iv.paidDate||today();
+      if(iv && iv.id!=null && window._gcInvIsPaid && window._gcInvIsPaid(iv) && !(window.GCOneSrc && window.GCOneSrc.inv && window.GCOneSrc.inv.lostPay && window.GCOneSrc.inv.lostPay(iv))/* patch PAYLOST: a person decides in Data check, never today's date */) paid[iv.id]=iv.paidDate||today();
     });
   }
   scan(a); scan(b);
@@ -295506,7 +295506,7 @@ function save(id, f){
   if (!canUse()) return Promise.resolve({ ok: false, error: 'Only admins and the office can change payment details.' });
   var r = findInv(id); if (!r) return Promise.resolve({ ok: false, error: 'That invoice is not loaded.' });
   if (typeof W._setInvoices !== 'function') return Promise.resolve({ ok: false, error: 'Invoices are not ready on this screen yet — try again in a moment.' });
-  f = f || {};
+  f = f || {}; if (f.back && !arr(r.payments).length) r = Object.assign({}, r, { paid: false, amountPaid: f.was, partialPaid: f.was, openBalance: null, checkNo: '' });   /* patch PAYLOST: what the lost payment left behind does not count twice */
   if (isBill(r) && !isPaid(r) && !f.asked && W._gcPartPaid && W._gcPartPaid.look) return W._gcPartPaid.look(r.id, W._gcPartPaid(r).left).then(function(x){ return x.error ? { ok: false, error: x.error } : save(id, Object.assign({}, f, { asked: true })); });   /* patch BILLONCE */
   var A = amtOf(r), before = get(r), pays = arr(r.payments).map(clone), amt = r2(f.amount), date = s(f.date).slice(0, 10), mk = methodKey(f.method) || 'check';
   var add = !!f.add || before.paid <= 0.004;
@@ -295522,10 +295522,10 @@ function save(id, f){
   var y = Object.assign({}, r);
   /* the payment rows: kept when there are some, started when a payment leaves money open (so its date is kept) */
   if (!add && last) { pays[pays.length - 1] = Object.assign({}, last, row, { editedBy: by, editedAt: at }); y.payments = pays; }
-  else if (!add) { if (!full) y.payments = [Object.assign({ id: uid('PD_'), source: 'paydetail' }, row)]; }
+  else if (!add) { if (!full) y.payments = [Object.assign({ id: f.back ? 'PD_' + f.back : uid('PD_'), source: 'paydetail' }, row)]; }
   else if (add && (pays.length || !full || before.paid > 0.004)) {
     if (!pays.length && before.paid > 0.004) pays.push({ id: 'PRIOR_' + r.id, amt: before.paid, amount: before.paid, date: s(r.paidDate), method: methodKey(r.payMethodKey || r.payMethod) || 'earlier', checkNo: s(r.checkNo), source: 'prior', note: 'paid before', at: at });
-    pays.push(Object.assign({ id: uid('PD_'), source: 'paydetail' }, row)); y.payments = pays;
+    pays.push(Object.assign({ id: f.back ? 'PD_' + f.back : uid('PD_'), source: 'paydetail' }, row)); y.payments = pays;   /* patch PAYLOST: put back by two people at once = the same row, counted once */
   }
   if (full) { y.status = 'paid'; y.paid = true; y.paidDate = date; y.openBalance = 0; y.amountPaid = A; }
   else { y.status = 'partial'; y.paid = false; y.paidDate = ''; y.openBalance = r2(A - newPaid); y.amountPaid = newPaid; }
@@ -295547,6 +295547,7 @@ function save(id, f){
       else if (low(e.status) === 'paid') { expPrev[e.id] = pv; expNew[e.id] = { status: e.statusWas || 'approved', paidDate: null, statusWas: null }; }
     });
     y = window._gcPayChanged(r, y);   /* patch PAYJOIN */
+    if (f.back) changes = changes.concat([{ f: 'Data check', from: 'lost', to: 'put back' }]);   /* patch PAYLOST */
     var entry = { id: uid('PH'), at: at, by: by, kind: add ? 'record' : 'edit', changes: changes, prev: snap(r), regPrev: cur ? clone(cur) : null, expPrev: expPrev };
     y.payHistory = arr(r.payHistory).concat([entry]).slice(-30); y.updatedAt = at;
     var wasFull = isPaid(r);
@@ -295580,6 +295581,16 @@ function undo(id, hid){
   return Promise.resolve({ ok: true, undid: e.id });
 }
 
+/* patch PAYLOST: 🧮 Data check: a payment the history holds but the bill lost. off = a person says it was taken off on purpose (only written down); else it is recorded again as it was, like a person typing it */
+function back(id, hid, off){
+  if (!canUse()) return Promise.resolve({ ok: false, error: 'Only admins and the office can change payment details.' });
+  var M = W.GCOneSrc && W.GCOneSrc.inv, r = findInv(id), h = r && M && M.lostPay ? M.lostPay(r) : null; if (!h || (hid && h.id !== hid)) return Promise.resolve({ ok: false, error: 'Somebody changed this bill in the meantime. Look at it again.' });
+  if (!off) return save(id, { add: true, amount: h.amount, date: h.date, method: h.method, ref: h.ref, paidFrom: h.paidFrom, note: h.note, back: h.id, was: h.before, asked: h.half });
+  var at = nowIso(), by = myName();
+  setInv(function(L){ return L.map(function(x){ if (!x || String(x.id) !== String(r.id)) return x;
+    return Object.assign({}, x, { updatedAt: at, payHistory: arr(x.payHistory).map(function(e){ return e.id === h.id ? Object.assign({}, e, { undone: true, undoneBy: by, undoneAt: at }) : e; }).concat([{ id: uid('PH'), at: at, by: by, kind: 'undo', undid: h.id, changes: [{ f: 'Data check', from: money(h.amount) + ' was not on the bill any more', to: 'taken off on purpose' }] }]).slice(-30) }); }); });
+  return Promise.resolve({ ok: true });
+}
 /* a note in the history when the PDF is attached / replaced (not undoable: the old file is kept by no one) */
 function notePdf(id, from, to){
   var r = findInv(id); if (!r) return;
@@ -295734,7 +295745,7 @@ D.addEventListener('click', function(e){
 }, true);
 SI(paint, 1500); ST(paint, 800);
 
-W._gcPayDetail = { open: open, close: close, get: get, save: save, undo: undo, canUse: canUse, paint: paint };
+W._gcPayDetail = { open: open, close: close, get: get, save: save, undo: undo, back: back, canUse: canUse, paint: paint };
 try { console.log('[GC] patch PAYDETAIL: 💳 Payment details on invoices / bills — _gcPayDetail.open(invId)'); } catch (e) {}
 })(window, document);
 </script>

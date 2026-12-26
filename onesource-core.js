@@ -187,6 +187,17 @@ function onlineBooked(r, eid){
 var PAYF = ['status', 'paid', 'paidDate', 'openBalance', 'amountPaid', 'checkNo', 'payMethod', 'payInfo'];
 function payEntries(r){ return arr(r && r.payHistory).filter(function(h){ return h && h.id && /^(record|edit|undo)$/.test(s(h.kind)); }); }
 function payKnown(r){ return payEntries(r).reduce(function(m, h){ return s(h.at) > m ? s(h.at) : m; }, ''); }
+/* patch PAYLOST: the payment the bill's own history ends with, when it is not on the bill any more (null = nothing is missing). An undone one, or one a person took off later, is no loss. */
+function lostPay(r){
+  if (!r || isDeadInv(r)) return null; var L = payEntries(r).filter(function(h){ return !h.undone; }).sort(function(a, b){ return s(a.at) < s(b.at) ? -1 : 1; }), h = L[L.length - 1]; if (!h || h.kind === 'undo' || !h.prev) return null;
+  if (arr(r.voidedPayments).some(function(x){ return s(x.voidedAt) > s(h.at); })) return null;
+  var P = h.prev, i = P.payInfo && typeof P.payInfo === 'object' && !P.payInfo.none ? P.payInfo : {}, rows = payRows(P), last = rows[rows.length - 1] || null, to = {}, was = {}; arr(h.changes).forEach(function(c){ to[c.f] = s(c.to); was[c.f] = s(c.from); });
+  var num = function(v){ return money(String(v == null ? '' : v).replace(/[$,\s]/g, '')); }, before = invGot(Object.assign({}, r, { paid: false, amountPaid: null, partialPaid: null, openBalance: null }, P, { payments: arr(P.payments), voidedPayments: [] })), pick = function(f, v){ return f in to ? to[f] : s(v); };
+  var had = last ? money(payAmt(last)) : before, amt = 'Amount paid' in to ? num(to['Amount paid']) : had, all = h.kind === 'record' ? money(before + amt) : money(before - had + amt), now = invGot(r);
+  /* "half lost": the totals still say paid, only the status was opened again (two copies mixed) */
+  var half = now > all - 0.005; if (!(amt > 0) || (half && (invPaid(r) || all < invAmount(r) - 0.005 || payRows(r).length))) return null;
+  return { id: s(h.id), at: s(h.at), by: s(h.by), amount: half ? amt : Math.min(amt, money(all - now)), half: half, before: half ? money(all - amt) : now, open: half ? amt : invBalance(r), date: ymd(pick('Paid date', last ? last.date : P.paidDate)), method: pick('Method', last ? last.method : i.method || P.payMethod), ref: pick('Check # / ref', last ? last.checkNo || last.ref : i.ref || P.checkNo), paidFrom: pick('Paid from', last ? last.paidFrom : i.paidFrom), note: pick('Note', last ? last.payNote || last.note : i.note) };
+}
 function joinHist(win, other){
   var W = arr(win.payHistory), O = arr(other.payHistory); if (!O.length) return win;
   var by = {}, miss = false, list = W.slice(); W.forEach(function(h, i){ if (h && h.id) by[h.id] = i; });
@@ -300,6 +311,7 @@ function mergeLive(a, b){
 var inv = { mergeLive: mergeLive, isCustomer: isCustomerInvoice, isSubBill: isSubBill, isDead: isDeadInv, number: invNumber, amount: invAmount, ofJob: invOfJob, linked: invLinked, paid: invPaid, balance: invBalance, payments: invPayments,
   got: invGot, rows: payRows, receipts: invReceipts, overpaid: overpaidBy, withPayment: withPayment, withoutPayment: withoutPayment, withLedger: withLedger, jobReceipts: jobReceipts, otherCheck: otherCheck,
   onlineIds: onlineIds, onlineBooked: onlineBooked,   /* patch PAYMARK */
+  lostPay: lostPay,   /* patch PAYLOST */
   payKnown: payKnown, payFields: PAYF,   /* patch PAYKEEP */
   join: joinInv, joinRows: joinRows, joinMap: joinMap, changedBy: changedBy, missing: missingRows, offRow: offRow, keyed: keyed };   /* patch PAYJOIN */
 
