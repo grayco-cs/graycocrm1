@@ -175,14 +175,14 @@ await t('an ignored e-mail still logs ONE line saying why, and 📬 lists it wit
   assert.strictEqual(r.logs.length, 1); assert.match(r.logs[0], /"stored":false/); assert.match(r.logs[0], /ignored: no invoice attached/);
   const row = W.kv(BI._test.KV_RECV, 'gc_lead_inbox_kv')[0]; assert.strictEqual(row.retry, true); assert.match(row.what, /^ignored: /);
 });
-await t('re-forward of the same PDF: blocked as "same file" only while the first copy is live; a set-aside one never blocks', async () => {
+await t('the same forward again: known as the same e-mail only while the first copy is live; a set-aside one never blocks', async () => {
   const W = world({ headers: JOURNAL });
   await background(W, hook(W));
   const W2id = 'e5b1c0de-0000-4000-8000-000000000002';
   const again = async () => { const of = W.fetchImpl; const evt = hook(W); evt.data.email_id = W2id; evt.data.message_id = '<CAFwd0002@mail.gmail.com>'; W.full.message_id = '<CAFwd0002@mail.gmail.com>'; W.full.headers['message-id'] = '<CAFwd0002@mail.gmail.com>'; return background(W, evt); };
   let r = await again();
-  assert.strictEqual(r.body.already, true); assert.ok(r.body.sameFileAs); assert.strictEqual(W.kv('gc_mail_money').length, 1);
-  W.tables.gc_kv.gc_mail_money_done = { key: 'gc_mail_money_done', value: { [r.body.sameFileAs]: { done: true, skip: true, at: '2026-10-27T21:30:00Z' } }, updated_at: 'x' };
+  assert.strictEqual(r.body.already, true); assert.ok(r.body.sameMailAs); assert.strictEqual(W.kv('gc_mail_money').length, 1);
+  W.tables.gc_kv.gc_mail_money_done = { key: 'gc_mail_money_done', value: { [r.body.sameMailAs]: { done: true, skip: true, at: '2026-10-27T21:30:00Z' } }, updated_at: 'x' };
   r = await again();
   assert.ok(!r.body.already, JSON.stringify(r.body)); assert.strictEqual(W.kv('gc_mail_money').length, 2); assert.strictEqual(r.body.route, 'book', r.body.why);
 });
@@ -221,7 +221,7 @@ await t('… and a sub\'s bid that passed through as a history copy, then forwar
   const rows = () => (W.kv('gc_sub_bids_email', 'gc_lead_inbox_kv') || []);
   assert.strictEqual(rows().length, 1, JSON.stringify(r.body)); assert.strictEqual(rows()[0].files.length, 1);
   r = await background(W, bid('e5b1c0de-0000-4000-8000-0000000000c2', '<bidfwd2@mail.gmail.com>'));
-  assert.strictEqual(r.body.guard, 'dup', JSON.stringify(r.body)); assert.strictEqual(rows().length, 1);
+  assert.ok(r.body.already, JSON.stringify(r.body)); assert.strictEqual(rows().length, 1);
 });
 await t('an invoice from a sender the CRM does not know is HELD for review (🛡 Quarantine), never thrown away and never a bill by itself', async () => {
   const W = world({ headers: JOURNAL }); const evt = hook(W); evt.data.from = W.full.from = 'Someone New <ar@newvendor.test>'; W.full.headers.from = W.full.from; W.full.headers['x-original-sender'] = 'ar@newvendor.test';

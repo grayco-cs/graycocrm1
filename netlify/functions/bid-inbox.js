@@ -434,7 +434,7 @@ async function readMail(data, asIs){   /* asIs: after a day of tries, take what 
     if (!buf || !buf.length) { skipped.push({ name, why: 'could not be downloaded' }); continue; }
     if (buf.length > MAX_BYTES) { skipped.push({ name, why: 'over 25 MB — use the plan link instead' }); continue; }
     if (type === 'application/pdf' && buf.slice(0, 5).toString('latin1') !== '%PDF-') { skipped.push({ name, why: 'not a real PDF' }); continue; }
-    files.push({ name, type, size: buf.length, buf });
+    files.push(Object.assign({ name, type, size: buf.length, buf }, /inline/i.test(s(a.content_disposition || a.disposition)) ? { inline: true } : {}));
   }
   const html = s(m.html);
   const H0 = headerMap(m.headers || d.headers), via = groupSender(s(m.from || d.from), H0, m.reply_to || m.replyTo || d.reply_to);   /* patch VIAGROUP */
@@ -1139,11 +1139,11 @@ async function bidsKind(mail){
 async function unsortedBidsMail(mail0){
   const SB = require('./_lib/subbids.js'), mail = SB.unforward(mail0);   /* patch BIDSITEOK */
   const id = 'sbu_' + itemId('unsorted|' + (mail.messageId || mail.id || (mail.from.email + mail.subject + mail.date)));
-  if (arr(await kvGet(KV_SUBBIDS)).some(x => x && x.id === id)) return { ok: true, already: true, id };
-  const files = [];
+  const have = arr(await kvGet(KV_SUBBIDS)), SM = require('./_lib/mailsame.js'), twin = have.find(x => x && (x.id === id || SM.same(mail0, x))); if (twin) return { ok: true, already: true, id: twin.id };
+  const pb = SM.paperIn(mail0, have), files = [];
   for (const f of mail.files) { const st = await storeFile(f.buf, f.type, f.name); files.push({ name: f.name, type: f.type, size: f.size, ref: st.ref, stored: st.stored }); }
   const rec = { id, at: nowIso(), kind: 'unsorted', status: 'unsorted', sub: SB.subName(mail), subject: s(mail.subject).slice(0, 240), text: s(mail.text).replace(/\n>.*$/s, '').slice(0, 3000),
-    files, jobId: '', jobTitle: '', leadId: '', match: '', estimator: '' };
+    files, jobId: '', jobTitle: '', leadId: '', match: pb ? SM.doubleOf(pb.row) : '', estimator: '', sg: SM.sig(mail0) };
   /* patch MYSCOPE (owner 12/8): an unsorted sub bid is on no estimator's bid → no estimator (the owners / office sort it), not the Senior Estimator seat */
   await kvCas(KV_SUBBIDS, v => arr(v).filter(x => x && x.id !== id).concat([rec]).slice(-500));
   return { ok: true, id, unsorted: true };
@@ -1155,6 +1155,9 @@ async function subBidFromEmail(mail0){
   const old = have.find(x => x && x.id === id);
   /* kept already, but the server stopped before the job's people were told (`told` is not there yet) → only that is left to do */
   if (old && (old.told || !(Date.now() - Date.parse(old.at) < 3 * 864e5))) return { ok: true, already: true, id };
+  /* the very same e-mail under another Message-ID (a mailbox copy, sent twice): once. Anything else is a bid of its own, with "Possible double of …" when it has a paper that came before (_lib/mailsame.js) */
+  const SM = require('./_lib/mailsame.js'), twin = have.find(x => x && x.id !== id && x.kind !== 'reply' && SM.same(mail0, x)); if (twin) return { ok: true, already: true, id: twin.id };
+  const pb = SM.paperIn(mail0, have.filter(x => x && x.id !== id));
   const mail = SB.unforward(mail0);   /* patch BIDSITEOK: a staff forward → the original sender is the bidder */
   const jobs = await portalJobs();
   let m = SB.matchJobNoted(mail, jobs);   /* patch MAILQUOTE: the job GrayCo's own note names comes first */
@@ -1171,8 +1174,10 @@ async function subBidFromEmail(mail0){
   const rec = { id, at: nowIso(), sub: SB.subName(mail), subject: s(mail.subject).slice(0, 240), text: s(mail.text).replace(/\n>.*$/s, '').slice(0, 3000),
     files, jobId: m ? m.job.id : '', jobTitle: m ? m.job.title : '', leadId: m ? m.job.leadId : '', match: m ? m.why.join(', ') : '', estimator: est ? est.email : '', status: m ? 'matched' : 'unmatched' };
   if (mail.fwdBy) rec.fwdBy = mail.fwdBy;   /* patch BIDSITEOK: who on staff forwarded it (shown as "✉ forwarded by …") */
+  rec.sg = SM.sig(mail0); if (pb) rec.dbl = { of: s(pb.row.id), why: SM.doubleOf(pb.row) + ' (it has the paper ' + pb.name.slice(0, 60) + ' too)' };
   if (s(mail0.messageId)) rec.mid = s(mail0.messageId).slice(0, 300);   /* patch MAILQUOTE: a later staff reply in this thread finds it */
   if (arr(mail.staffNotes).length) rec.staffNotes = mail.staffNotes.map(n => ({ at: nowIso(), by: n.by, text: s(n.text).slice(0, 1500), via: 'forward' })).filter(n => n.text);   /* patch MAILQUOTE: GrayCo's words — staff only */
+  if (rec.dbl) rec.staffNotes = arr(rec.staffNotes).concat([{ at: nowIso(), by: { email: '', name: 'CRM' }, text: rec.dbl.why, via: 'double' }]);
   await kvCas(KV_SUBBIDS, v => arr(v).some(x => x && x.id === id) ? undefined : arr(v).concat([rec]).slice(-500));
   const told = await subBidMailTo(rec, contacts);
   try { await kvCas(KV_SUBBIDS, v => { const l = arr(v); const x = l.find(y => y && y.id === id); if (!x) return undefined; x.told = { ok: told.ok, to: told.to || [], held: told.held || [], already: told.already || [], why: told.why || '' }; return l; }); } catch (e) {}
@@ -1206,7 +1211,7 @@ function outcomeOf(r){
   if (b.inbox === 'history') return b.stored ? { stored: true, what: 'saved: job e-mail history' + (b.pid ? ' (job ' + s(b.pid) + ')' : '') } : { stored: false, what: 'ignored: taken for an e-mail-history copy and thrown away (' + s(b.why || 'not a job e-mail') + ')', retry: true };
   if (b.inbox === 'sub-invoices' || b.inbox === 'receipts') {
     if (b.notice) return { stored: true, what: 'saved: Gmail forwarding code (office To-Do)' };
-    if (b.already) return { stored: true, what: b.sameFileAs ? 'already in the CRM (the same file came in before: ' + s(b.sameFileAs) + ')' : 'already in the CRM (' + s(b.id) + ')' };
+    if (b.already) return { stored: true, what: b.sameMailAs ? 'already in the CRM (the same e-mail came in before: ' + s(b.sameMailAs) + ')' : 'already in the CRM (' + s(b.id) + ')' };
     if (b.kind === 'receipt') return { stored: true, what: 'waiting for the office: receipt (📧 Receipts e-mailed in)' };
     if (b.route === 'book') return { stored: true, what: 'saved: sub invoice on job ' + (s(b.job) || s(b.jobId) || '?') + ' (to approve)' };
     return { stored: true, what: 'waiting to match: ' + (s(b.why) || s(b.route) || 'pick the job') + ' (✅ Approvals → 🧾 Match this invoice)' };
@@ -1311,29 +1316,6 @@ async function processEvent(evt, opts){
   try { if (mc && r && r.status < 500) { const cq = await require('./_lib/coireq.js').onInbound(mc); if (cq && cq.hit) console.log('[coireq] ' + JSON.stringify({ matched: !!cq.matched, by: cq.by || '', already: !!cq.already })); } } catch (e) { try { console.log('[coireq] not kept: ' + String(e && e.message).slice(0, 120)); } catch (x) {} }   /* patch COIREQ: the agent's COI → the request (never a guess) */   /* patch W9AUTO: a company asking for GrayCo's W-9 → a reply on ✅ Approvals (never sent by itself) */
   return r;
 }
-/* patch SEENKEEP: "the same file was already received" is the guard's flood count — it counts a file that only passed through (the
-   e-mail-history copy, leads@, a mailbox copy) or that the office SET ASIDE, so a forwarded invoice, receipt or sub's bid was ignored
-   although it is nowhere in the CRM. A repeated file stays out only when that inbox still HAS it: invoices@ / receipts@ (gc_mail_money,
-   not set aside), bids@ (the sub bids list); crm@ keeps one card per file itself. Never touches a blocked / unknown / forged hold. */
-async function notLost(mail, data, rc, all, sk, g){
-  const out = all.filter(f => arr(mail.files).indexOf(f) < 0), why = arr(mail.skipped).slice(sk);
-  const rep = out.filter((f, i) => f && f.buf && /already received/.test(s(why[i] && why[i].why)));
-  if (!rep.length) return g;
-  const MM = require('./_lib/money-mail.js'), mk = MM.kindOf(rc, mail.headers), crm = !mk && require('./_lib/crminbox.js').forCrm(data, mail.headers);
-  if (!mk && !crm && !forBids(mail, data)) return g;
-  const have = new Set();
-  try {
-    if (mk) { const dp = require('./_lib/money-box.js').moneyDeps(storeFile, {}), cur = await dp.kvListRead('gc_mail_money'), done = (await dp.doneRead()) || {};
-      arr(cur && cur.list).forEach(x => { if (x && x.kind === mk && !(done[x.id] && done[x.id].skip)) arr(x.files).forEach(f => { if (f && f.sha) have.add(s(f.sha)); }); }); }
-    else if (!crm) arr(await kvGet(KV_SUBBIDS)).forEach(x => arr(x && x.files).forEach(f => { const m = /[0-9a-f]{64}/.exec(s(f && f.ref)); if (m) have.add(m[0]); }));
-  } catch (e) {}   /* cannot tell → keep the paper (that inbox's own duplicate check still runs) */
-  let back = rep.filter(f => !have.has(sha256(f.buf)));
-  if (!back.length && mk && !arr(mail.files).length) back = rep;   /* all of it is there: money-mail answers "already in the CRM" and notes the other mailbox */
-  if (!back.length) return g;
-  mail.files = all.filter(f => arr(mail.files).indexOf(f) >= 0 || back.indexOf(f) >= 0);
-  const gone = back.map(f => why[out.indexOf(f)]); mail.skipped = arr(mail.skipped).filter(x => gone.indexOf(x) < 0);
-  return g && g.body && g.body.guard === 'dup' ? null : g;
-}
 /* patch BIDCOPY: the copy of a bid board's invite to a person's own GrayCo inbox (the Google routing copies: invoicecopy@ / the e-mail history) */
 const BOARD_MAIL = /(^|\.)(buildingconnected\.com|planhub\.com|planhubprojects\.com|isqft\.com|constructconnect\.com|smartbidnet\.com|pantera(tools|bid)\.com|bidclerk\.com|procoretech\.com|procore\.com)$/i;
 function isBoardCopy(mail, data){
@@ -1353,7 +1335,7 @@ async function processEventCore(evt, opts){
   if (otherInbox(data)) return { status: 200, body: { ok: true, ignored: 'not addressed to the bid inbox' } };
   if (!opts.mgRelease) { const g = await require('./_lib/mailguard.js').pre(data, 'bid', { again: !!opts.again }); if (g) return g; }   /* patch MAILGUARD: blocked sender / paused address / flood → quarantine (nothing downloaded) */
   const mail = await readMail(data, opts.asIs);
-  if (!opts.mgRelease) { let rc = []; try { rc = recipients(mail, data); } catch (e) { rc = []; } const all = arr(mail.files).slice(), sk = arr(mail.skipped).length; let g = await require('./_lib/mailguard.js').post(data, mail, rc, 'bid'); g = await notLost(mail, data, rc, all, sk, g);   /* patch SEENKEEP */ if (g) return g; }   /* patch MAILGUARD: crm@ team + SPF/DKIM/DMARC, known senders, file caps + repeats */
+  if (!opts.mgRelease) { let rc = []; try { rc = recipients(mail, data); } catch (e) { rc = []; } const g = await require('./_lib/mailguard.js').post(data, mail, rc, 'bid'); if (g) return g; }   /* patch MAILGUARD: crm@ team + SPF/DKIM/DMARC, known senders, file caps + repeats */
   opts._w9mail = mail;   /* patch W9AUTO */
   /* patch INVMAIL: a Google routing-rule copy of mail to the owners (Owner 1 / Owner 2) / office@ (envelope: invoicecopy@in.grayco-cs.com) — only the
      invoice detector reads it (an invoice → the invoices@ intake, a receipt → the receipts flow, unsure → 📥 Possible invoices from

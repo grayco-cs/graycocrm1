@@ -26,9 +26,8 @@
                     Floods: > senderHour from one sender (5× for a known sender / team member before a block) → that sender is
                     BLOCKED (quarantined from then on); > boxHour to one address → that address is PAUSED (everything to it waits in
                     quarantine) until an Admin resumes it; > allHour in total → every address paused.
-                    Per message: at most maxFiles attachments, maxFileMB each, maxTotalMB in all (the rest are dropped, noted);
-                    the same file (SHA-256) already received in another e-mail within dedupeDays → that file is ignored; an e-mail
-                    whose files were ALL already received (invoices@ / receipts@ / claims@ / bids@) is ignored.
+                    Per message: at most maxFiles attachments, maxFileMB each, maxTotalMB in all (the rest are dropped, noted). The same
+                    e-mail again is known by the inboxes themselves (_lib/mailsame.js), never by one file in common.
      readers / AI   pause.js: an AI call (api.anthropic.com / api.openai.com) made while an inbound e-mail or a public request is
                     being handled counts against reader.pagesHour / pagesDay (pages estimated from the documents sent). Over budget →
                     the call is refused with 429 (the callers fall back to their plain rules) and the incident is noted.
@@ -372,23 +371,19 @@ async function post(data, mail, recips, src){
     } else if (pol === 'known') {
       if (!(await isKnown(from, box))) return await quarantine(src, data, mail, box, 'Unknown sender — review (Approve sender once and it is known from then on)', 'unknown', v);
     }
-    /* per message: attachment caps + the same file only once */
+    /* per message: attachment caps */
     const files = Array.isArray(mail.files) ? mail.files : [], keep = [], skipped = Array.isArray(mail.skipped) ? mail.skipped : (mail.skipped = []);
-    let total = 0, dups = 0;
+    let total = 0;
     for (const f of files) {
       const size = f && f.buf ? f.buf.length : +(f && f.size) || 0;
       if (keep.length >= st.mail.maxFiles) { skipped.push({ name: s(f.name), why: 'more than ' + st.mail.maxFiles + ' files in one e-mail (🛡 guard)' }); continue; }
       if (size > st.mail.maxFileMB * 1048576) { skipped.push({ name: s(f.name), why: 'over ' + st.mail.maxFileMB + ' MB (🛡 guard)' }); continue; }
       if (total + size > st.mail.maxTotalMB * 1048576) { skipped.push({ name: s(f.name), why: 'over ' + st.mail.maxTotalMB + ' MB in one e-mail (🛡 guard)' }); continue; }
-      if (f && f.buf) {
-        const fh = crypto.createHash('sha256').update(f.buf).digest('hex'), mid = midKey(mail.messageId) || s(mail.id || (data && data.email_id)) || 'x';   /* the Message-ID (however written) first: every copy of ONE e-mail (Resend id per delivery, < > or not) counts once */
-        const win = st.mail.dedupeDays * 86400, nAll = await D.hit('mf:' + box + ':' + fh.slice(0, 40), win), nThis = await D.hit('mfm:' + box + ':' + fh.slice(0, 32) + ':' + h(mid).slice(0, 12), win);   /* patch SEENKEEP: counted per inbox — a file claims@ / orders@ never had is not a repeat because another inbox saw it */
-        if (nAll > nThis) { dups++; skipped.push({ name: s(f.name), why: 'the same file was already received (🛡 guard)' }); continue; }
-      }
       total += size; keep.push(f);
     }
     mail.files = keep;
-    if (files.length && !keep.length && dups && /^(invoices|receipts|claims|bids)$/.test(box)) { await incident('dup-files', box, 'Repeated files ignored (' + box + '@)', 'info'); return { status: 200, body: { ok: true, inbox: box, ignored: 'every file was already received (🛡 guard)', guard: 'dup' } }; }
+    /* The same e-mail again is not looked for here: every inbox looks in what it keeps (_lib/mailsame.js; claims@: _lib/claimmail.js firstOf). One file in
+       common — a logo — made a new invoice or bid "already received" and it was nowhere (12/24). */
   } catch (e) { if (e && e.unread) return { status: 503, body: { ok: false, inbox: box, error: UNREAD + ' — retry' } }; try { console.log('[mailguard] post check skipped: ' + s(e && e.message).slice(0, 80)); } catch (x) {} }
   return null;
 }
