@@ -709,12 +709,13 @@ function identOf(who){
   if (p) return { kind: 'phone', value: p, key: 'p:' + p };
   return null;
 }
+function CREC(){ return require('./_lib/custrec.js'); }   /* which customer record a job has: by its number, never the first one with that name */
 /* customers: a job whose customer e-mail / phone matches AND that has an active link */
 async function customerMatch(data, id, noTeam){
   const custs = arr(data.customers);
   const pids = [];
   liveProjects(data).forEach(function(p){
-    const c = custs.find(function(x){ return low(x.name || x.company) === low(p.client) && s(p.client); }) || {};
+    const c = CREC().sure(custs, p) || {};
     const emails = [p.clientEmail, p.email, c.email].map(low).filter(Boolean);
     const phones = [p.clientPhone, p.phone, c.phone].map(phone10).filter(Boolean);
     if ((id.kind === 'email' && emails.indexOf(id.value) > -1) || (id.kind === 'phone' && phones.indexOf(id.value) > -1)) pids.push(s(p.id));
@@ -730,7 +731,7 @@ async function customerMatch(data, id, noTeam){
   if (!live.length) return null;
   if (!noTeam && await teamPrimaryOff(id, function(m){ return /^cu:/.test(s(m.company)); })) return teamCustMatch(data, id);   /* patch PORTALTEAM: the account holder was taken off the team */
   const p0 = arr(data.projects).find(function(p){ return s(p.id) === s(live[0].project_id); }) || {};
-  const c0 = custs.find(function(x){ return low(x.name || x.company) === low(p0.client); }) || {};
+  const c0 = CREC().sure(custs, p0) || {};
   if (suOnly) return { kind: 'customer', links: live.map(function(x){ return x.token; }), pids: live.map(function(x){ return s(x.project_id); }), name: s(p0.client), email: id.kind === 'email' ? id.value : suOnly.email, lang: 'en', member: { signup: true } };   /* patch PORTALSIGNUP: codes go to THEIR e-mail; their own password */
   return { kind: 'customer', links: live.map(function(x){ return x.token; }), pids: live.map(function(x){ return s(x.project_id); }), name: s(p0.client), email: low(p0.clientEmail || p0.email || c0.email), lang: 'en' };
 }
@@ -1077,7 +1078,7 @@ async function customerLogin(data, id){
   const custs = arr(data.customers);
   liveProjects(data).forEach(function(p){
     if (!live.has(s(p.id))) return;
-    const c = custs.find(function(x){ return low(x.name || x.company) === low(p.client) && s(p.client); }) || {};
+    const c = CREC().sure(custs, p) || {};
     const sw = require('./_lib/greetname.js').G.starter(p, custs);   /* patch COSTARTER: the company word (new) + the first name (as before) */
     [starterOf(sw.word), starterOf(sw.legacy || c.firstName || p.clientFirstName || p.client || c.name)].forEach(function(st){ if (st && names.indexOf(st) < 0) names.push(st); });
   });
@@ -1152,7 +1153,7 @@ const PWCHANGE = 'pwfirst', CUST_KINDS = 'customer,handoff,pwfirst,pwchange';
 function custKeys(data, pids){
   const keys = [], custs = arr(data.customers);
   liveProjects(data).filter(function(p){ return pids.indexOf(s(p.id)) > -1; }).forEach(function(p){
-    const c = custs.find(function(x){ return low(x.name || x.company) === low(p.client) && s(p.client); }) || {};
+    const c = CREC().sure(custs, p) || {};
     [p.clientEmail, p.email, c.email].map(low).filter(okEmail).forEach(function(e){ if (keys.indexOf('e:' + e) < 0) keys.push('e:' + e); });
     [p.clientPhone, p.phone, c.phone].map(phone10).filter(Boolean).forEach(function(x){ if (keys.indexOf('p:' + x) < 0) keys.push('p:' + x); });
   });
@@ -1177,7 +1178,7 @@ async function pwChangeSession(token){
 function startersFor(data, pids){
   const out = [], custs = arr(data && data.customers);
   liveProjects(data).filter(function(p){ return pids.indexOf(s(p.id)) > -1; }).forEach(function(p){
-    const c = custs.find(function(x){ return low(x.name || x.company) === low(p.client) && s(p.client); }) || {};
+    const c = CREC().sure(custs, p) || {};
     let sw = {}; try { sw = require('./_lib/greetname.js').G.starter(p, custs) || {}; } catch (e) { sw = {}; }
     [sw.word, sw.legacy, c.firstName, p.clientFirstName, p.client, c.name].forEach(function(v){ const st = starterOf(v); if (st && out.indexOf(st) < 0) out.push(st); });
   });
@@ -2695,7 +2696,28 @@ async function customerPids(event){
   const token = s(gcHeader(event, 'x-portal-token'));
   if (TOKEN_RE.test(token)) { const c = await custLinkRow(token); return c ? [s(c.project_id)] : null; }
   const sess = await sessionOf(gcHeader(event, 'x-portal-session'));
-  return sess && sess.kind === 'customer' ? sess.pids : null;
+  if (!sess || sess.kind !== 'customer') return null;
+  const off = await sameNameOff(sess); if (!off.length) return sess.pids;
+  const left = sess.pids.filter(function(x){ return off.indexOf(x) < 0; }); return left.length ? left : null;
+}
+/* A sign-in from before the customer number decided could hold the job of ANOTHER customer with the same name: that job is taken off the saved
+   sign-in (every portal page reads that row). Only when this sign-in is a same-named customer's e-mail / mobile that is not on the job; a job
+   opened by a team invitation or a portal sign-up stays. */
+async function sameNameOff(sess){
+  if (!sess.ident) return [];
+  let data = null; try { data = await crmData(false); } catch (e) { return []; }
+  const custs = arr(data.customers), jobs = liveProjects(data).filter(function(p){ return sess.pids.indexOf(s(p.id)) > -1; }), cids = {}, me = function(k){ return hmac(k) === sess.ident; };
+  const mine = jobs.filter(function(p){ return custKeys(data, [s(p.id)]).some(me); }); mine.forEach(function(p){ if (s(p.customerId)) cids[s(p.customerId)] = 1; });
+  const other = function(p){ const l = CREC().sameName(custs, p), c = l.find(function(x){ return [okEmail(low(x.email)) ? 'e:' + low(x.email) : '', phone10(x.phone) ? 'p:' + phone10(x.phone) : ''].filter(Boolean).some(me); }), own = CREC().named(custs, p); return !!c && own !== c && (!!own || l.length > 1); };
+  let off = jobs.filter(function(p){ return mine.indexOf(p) < 0 && !cids[s(p.customerId)] && other(p); }).map(function(p){ return s(p.id); });
+  if (!off.length) return [];
+  if (await teamMemberBySession(sess, 'customer')) return [];
+  const gk = (await SUL().grantKeysForIdent(suDeps(), sess.ident)).find(me); if (gk) { const g = await SUL().grantPids(suDeps(), { key: gk }); off = off.filter(function(x){ return g.pids.indexOf(x) < 0; }); }
+  if (!off.length) return [];
+  const row = (await dbGet('gc_portal_session', 'select=links&id=' + eq(sess.id)))[0], bad = (await dbGet('gc_portal', 'select=token,project_id&project_id=' + inq(off))).map(function(x){ return s(x.token); });
+  const links = (row && Array.isArray(row.links) ? row.links : []).map(String).filter(function(t){ return bad.indexOf(t) < 0; });
+  await dbPatch('gc_portal_session', 'id=' + eq(sess.id), links.length ? { links: links } : { links: [], revoked: true });
+  return off;
 }
 /* patch SCHEDSYNC (owner 12/03): several jobs → one "📅 Your schedule — next 2 weeks", color per job, one estimated completion per job */
 function cSched2w(data, projects){
@@ -3059,7 +3081,7 @@ async function staffAction(action, body, who){
     const p = arr(data.projects).find(function(x){ return s(x.id) === s(body.projectId); });
     if (!p) throw Fail(404, 'That job is not in the cloud yet.');
     const custs = arr(data.customers);
-    const c = custs.find(function(x){ return low(x.name || x.company) === low(p.client) && s(p.client); }) || {};
+    const c = CREC().sure(custs, p) || {};
     const email = okEmail(low(p.clientEmail || p.email || c.email)) ? low(p.clientEmail || p.email || c.email) : '';
     const phone = phone10(p.clientPhone || p.phone || c.phone);
     const sw = require('./_lib/greetname.js').G.starter(p, custs);   /* patch COSTARTER */

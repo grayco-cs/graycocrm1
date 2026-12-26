@@ -114,8 +114,7 @@ function qualify(data, p){
 
 /* ── the customer (certificate holder) ── */
 function custOf(data, p){
-  const name = low(p.client || p.customer || p.clientName);
-  return arr(data && data.customers).find(function(c){ return c.deleted !== true && ((s(c.id) && s(c.id) === s(p.customerId)) || (name && low(c.name || c.company) === name)); }) || null;
+  return require('./custrec.js').any(data && data.customers, p);
 }
 function holderOf(data, p){
   const c = custOf(data, p) || {};

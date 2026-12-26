@@ -180,7 +180,7 @@ async function run(opts){
     const f = factsFor(p, d, now, prev ? num(prev.meta.pct) : null);
     if (!hasNews(f)) { why('nothing new this week'); continue; }
     const w = await writeUp(f);
-    const cust = arr(d.customers).find(function(c){ return low(c.name || c.company) === low(p.client); }) || {};
+    const cust = require('./_lib/custrec.js').named(d.customers, p) || {};
     const email = s(p.clientEmail || p.customerEmail || cust.email), phone = s(p.clientPhone || p.customerPhone || cust.phone);
     /* patch GOLIVE2 (owner 12/4): the weekly update is PORTAL ONLY — posted in the customer's portal when approved, never e-mailed
        or texted. The company default for weekly e-mail is OFF (and aqSend never e-mails a weekly_update, whatever a job says). */

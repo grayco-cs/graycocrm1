@@ -583,7 +583,7 @@ const COMMERCIAL_TYPE = /commercial|new construction|tenant|\bti\b|government|mu
 const GC_NAME = /\b(construction|constructors?|contractors?|contracting|builders?|building group|general contract)/i;
 const COMPANY_NAME = /\b(inc|llc|l\.l\.c|co|corp|corporation|company|construction|constructors?|contractors?|contracting|builders?|group|ltd|lp|llp|pllc|services|enterprises|properties|property management|management|holdings|partners|associates|church|school|district|city of|county|authority|university|hospital|apartments|investments|realty|industries)\b\.?/i;
 function jobLead(data, p){ const pid = s(p.id); return arr(data.leads).find(function(l){ return l && (s(l.projectId) === pid || s(l.pid) === pid || s(l.fromProjectId) === pid || (s(p.leadId) && s(l.id) === s(p.leadId)) || (s(p.fromLeadId) && s(l.id) === s(p.fromLeadId))); }) || null; }
-function custRecOf(data, p){ const nm = low(p.client || p.customer || p.clientName); return arr(data.customers).find(function(c){ return c && c.deleted !== true && ((s(c.id) && s(c.id) === s(p.customerId)) || (nm && low(c.name || c.company) === nm)); }) || null; }
+function custRecOf(data, p){ return require('./_lib/custrec.js').any(data.customers, p); }
 function portalStyle(data, p){
   const o = low(p && p.portalStyle);
   if (o === 'gc') return { gc: true, why: 'set on the job (GC — we are the sub)' };
@@ -1268,7 +1268,7 @@ async function buildView(data, p, opts){
   const lead = arr(data.leads).find(function(l){ return s(l.fromProjectId) === pid || pidOf(l) === pid; }) || null;
 
   const clientName = s(p.client || p.customer || p.clientName);
-  const cust = customers.find(function(c){ return clientName && low(c.name || c.company) === low(clientName); }) || {};
+  const cust = require('./_lib/custrec.js').sure(customers, Object.assign({}, p, { client: clientName })) || {};
   const pmName = s(p.pm || p.projectManager);
   const pmUser = users.find(function(u){ return pmName && low(u.name) === low(pmName); }) || {};
 
@@ -2230,7 +2230,7 @@ function subcLib(){ return require('./_lib/subcontact.js'); }   /* patch SUBCONT
 function invoiceDoc(data, p, r){
   const users = arr(data.users), customers = arr(data.customers);
   const clientName = s(p.client || p.customer || p.clientName || r.client || r.customer);
-  const cust = customers.find(function(c){ return clientName && low(c.name || c.company) === low(clientName); }) || {};
+  const cust = require('./_lib/custrec.js').sure(customers, Object.assign({}, p, { client: clientName })) || {};
   const pmName = s(p.pm || p.projectManager);
   const pmUser = users.find(function(u){ return pmName && low(u.name) === low(pmName); }) || {};
   const total = invAmount(r), bal = invBalance(r);
