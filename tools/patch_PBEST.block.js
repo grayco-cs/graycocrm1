@@ -212,7 +212,7 @@ function writeEst(est){
   if (ebReady()) {
     var i = estimates.findIndex(function(e){ return e && e.id === est.id; }); if (i >= 0) estimates[i] = est; else estimates.unshift(est);
     /* an open tab of the builder shows the new lines (what a person typed there is in est already: it was the newest copy) */
-    try { openSlots.forEach(function(sl, ix){ if (sl && sl._savedEstId === est.id) { sl.lines = est.lines.slice(); sl.pbRev = est.pbRev; if (ix === activeSlot) { lines = sl.lines.slice(); try { renderLines(); renderSummary(); } catch (e) {} } } }); } catch (e) {}
+    try { openSlots.forEach(function(sl, ix){ if (sl && sl._savedEstId === est.id) { sl.lines = est.lines.slice(); sl.pbRev = est.pbRev; sl.pbBase = baseOf(est.lines); if (ix === activeSlot) { lines = sl.lines.slice(); try { renderLines(); renderSummary(); } catch (e) {} } } }); } catch (e) {}
     /* the open-tabs store too (the builder restores its tabs from it when it is idle): an older copy of these lines
        must never come back on the screen and be saved again */
     try { if (typeof _gcSaveSlots === 'function') _gcSaveSlots(); } catch (e) {}
@@ -232,6 +232,31 @@ function writeEst(est){
     try { if (ebReady() && typeof renderSaved === 'function') renderSaved(); } catch (e) {}
   });
 }
+/* patch PLANHAND: what a tab was opened from (each line's values), and what the person did since, put on a newer record */
+var HF = FIELDS.concat(['unit', 'notes', 'supplier']);
+function hv(l){ return HF.map(function(f){ return l[f] == null ? '' : String(l[f]); }); }
+function baseOf(L){ var o = {}; arr(L).forEach(function(l){ if (l && l.id) o[l.id] = hv(l); }); return o; }
+function handOnto(est, scr, base, planId){
+  var have = {}, on = {}, mine = function(l){ return !!(l.pb && (!planId || l.pb.planId === planId)); }, byKey = {};
+  est.lines = arr(est.lines).slice();
+  est.lines.forEach(function(l){ if (l && l.id) have[l.id] = l; if (l && l.pb) byKey[l.pb.planId + '|' + l.pb.key] = l; });
+  arr(scr).forEach(function(l){
+    if (!l || !l.id) return; on[l.id] = 1;
+    if (mine(l)) { var p = byKey[l.pb.planId + '|' + l.pb.key]; if (p && l.pbEdited) Object.keys(l.pbEdited).forEach(function(f){ if (!p.pbEdited || !p.pbEdited[f] || s(l.pbEdited[f].at) > s(p.pbEdited[f].at)) { p.pbEdited = p.pbEdited || {}; p.pbEdited[f] = l.pbEdited[f]; p[f] = l[f]; } }); return; }
+    var b = base && base[l.id], now = hv(l), ch = b ? HF.filter(function(f, i){ return now[i] !== b[i]; }) : [];
+    if (have[l.id]) ch.forEach(function(f){ have[l.id][f] = l[f]; });
+    else if (!b || ch.length) { var c = JSON.parse(JSON.stringify(l)); est.lines.push(c); have[c.id] = c; }
+  });
+  if (base) est.lines = est.lines.filter(function(l){ return !l || !l.id || mine(l) || on[l.id] || !base[l.id]; });
+}
+/* the open tabs of this estimate onto the newest record of it */
+function screenOnto(est, planId){
+  if (!est || !ebReady()) return;
+  try { openSlots.forEach(function(sl, ix){ if (!sl || sl._savedEstId !== est.id) return; var scr = ix === activeSlot ? lines : (sl.lines || []);
+    var same = sl.pbRev == null ? !scr.some(function(l){ return l && l.pb && l.pb.rev != null && l.pb.rev < (+est.pbRev || 0); }) : +sl.pbRev === (+est.pbRev || 0);
+    if (same) est.lines = JSON.parse(JSON.stringify(scr)); else handOnto(est, scr, sl.pbBase, planId); }); } catch (e) { warn(e); }
+}
+PB._screenOnto = screenOnto; PB._handOnto = handOnto; PB._baseOf = baseOf;
 var EQ = Promise.resolve();
 /* patch ONEEST: one estimate per plan. What a person did to the plan's own estimate since PlanBuilder last wrote it: a changed, removed or typed line */
 PB.touched = function(est, planId){
@@ -253,11 +278,8 @@ PB.upsertEstimate = function(plan){
       var one = r[0] ? (r[0].pbTradesAll === true ? r[0] : null) : r[3]; if (one) return summary(one, r[1], plan, { kept: [], deleted: [], archived: [], sections: true });
       var est = r[0], st = r[1], fresh = !est, at = nowIso(), who = s(plan.by) || meName();
       /* open in the builder: what is on the screen is the newest (a line a person deleted there, not saved yet, stays deleted) */
-      /* ...but only a screen that holds this revision (or the copy it was opened from): a tab the builder restored from an
-         older copy is put back in step with the record instead of being saved over it */
-      if (est && ebReady()) { try { openSlots.forEach(function(sl, ix){ if (!sl || sl._savedEstId !== id) return; var scr = ix === activeSlot ? lines : (sl.lines || []);
-        var ok = sl.pbRev == null ? !scr.some(function(l){ return l && l.pb && l.pb.rev != null && l.pb.rev < (+est.pbRev || 0); }) : +sl.pbRev === (+est.pbRev || 0);
-        if (ok) est.lines = JSON.parse(JSON.stringify(scr)); }); } catch (e) {} }
+      /* ...a screen that holds this revision as it is; an older tab gives only what the person did there since (patch PLANHAND) */
+      if (est) screenOnto(est, plan.id);
       /* every line a person deleted — recorded when they deleted it (any copy of the estimate, this page's memory) — stays deleted */
       if (est) {
         var dels = arr(est.pbDeleted).slice();
@@ -739,6 +761,16 @@ try {
   }
 } catch (e) { warn(e); }
 try {
+  if (typeof loadEst === 'function' && !loadEst.__pbhand) {   /* patch PLANHAND */
+    var _le0 = loadEst;
+    loadEst = function(id){
+      var r = _le0.apply(this, arguments);
+      try { var e = estimates.find(function(x){ return x && x.id === id; }), sl = openSlots[activeSlot]; if (e && sl && sl._savedEstId === id) { sl.pbRev = +e.pbRev || 0; sl.pbBase = baseOf(sl.lines); } } catch (e) {}
+      return r;
+    };
+    for (var _lk in _le0) loadEst[_lk] = _le0[_lk];
+    loadEst.__pbhand = true;
+  }
   if (typeof ul === 'function' && !ul.__pbest) {
     var _ul0 = ul;
     ul = function(id, f, v){
