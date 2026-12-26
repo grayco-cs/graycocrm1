@@ -137,6 +137,7 @@ function mergeWrite(real, mine, ctx){
       if (c === 'cfg') {
         rec = Object.assign({}, cur || { id: id });
         CFG_OK.forEach(function(k){ if (k in inc) rec[k] = inc[k]; });
+        if (rec.autopilot && typeof rec.autopilot === 'object') { const a0 = (cur && cur.autopilot) || {}, a1 = Object.assign({}, rec.autopilot); ['on', 'onBy', 'onAt', 'ticked'].forEach(function(k){ if (k in a0) a1[k] = a0[k]; else delete a1[k]; }); rec.autopilot = a1; }   /* patch MKTCONNECT: only an admin switches auto marketing, the customer e-mail and the door-hanger lists */
         rec.at = s(inc.at) || nowIso(); rec.by = s(ctx.name) || 'Marketing Manager';
       } else {
         rec = Object.assign({}, cur || {}, redact(inc));

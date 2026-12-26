@@ -456,7 +456,7 @@ var GETTING_STARTED = [
   { id: 'gs_ig', t: 'Switch Instagram to a Business account and link it to the Page', how: 'Instagram app → Settings → Account type → Switch to professional → Business. Then Facebook Page → Settings → Linked accounts → Instagram.', url: 'https://www.instagram.com/' },
   { id: 'gs_connect', t: 'Connect them to the CRM (docs/SOCIAL-SETUP.md)', how: 'Follow docs/SOCIAL-SETUP.md step by step — or ask whoever set up Netlify to paste the keys. The status lights in Social turn green when it works.', sec: 'social' },
   { id: 'gs_review', t: 'Add the Google review link', how: 'Google Business Profile → “Ask for reviews” → copy the link → paste it in Google → Review link.', sec: 'google' },
-  { id: 'gs_autopilot', t: 'Turn on Autopilot', how: 'Marketing → Autopilot → On. The CRM drafts the posts and e-mails; you just approve them on your phone.', sec: 'autopilot' }
+  { id: 'gs_autopilot', t: 'Auto marketing', how: 'It is on. The CRM makes the posts. You approve them on your phone.', sec: 'autopilot' }
 ];
 
 return {

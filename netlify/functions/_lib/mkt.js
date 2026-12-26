@@ -87,9 +87,22 @@ function get(doc, coll, id){ const r = doc && doc[coll] && doc[coll][id]; return
 function cfg(doc){ return get(doc, 'cfg', 'main') || {}; }
 function autoCfg(doc){
   const a = cfg(doc).autopilot || {};
-  return { on: a.on === true, postsPerWeek: Math.max(1, Math.min(7, +a.postsPerWeek || 3)), networks: arr(a.networks).length ? arr(a.networks) : ['facebook', 'instagram', 'gbp'],
+  /* patch MKTCONNECT (owner 12/25: "I need to make sure my auto marketing is on"): what makes DRAFTS is on by default — off only when a person
+     switched it off (onAt says so; an old saved "false" without it was only a default). The customer e-mail and the door-hanger lists stay
+     off until an admin ticks them (ticked: { monthlyEmail: { on, by, at } }; an old saved "true" was only a default too). */
+  return { on: !(a.on === false && !!s(a.onAt)), postsPerWeek: Math.max(1, Math.min(7, +a.postsPerWeek || 3)), networks: arr(a.networks).length ? arr(a.networks) : ['facebook', 'instagram', 'gbp'],
     times: (function(){ const t = cfg(doc).trendTimes; return t && t.on !== false && arr(t.times).length >= 2 ? arr(t.times) : null; })() || (arr(a.times).length ? arr(a.times) : C.DEFAULT_TIMES),   /* patch MKTTRENDS: the best times from 📈 Trends */
-    trend: (function(){ const t = cfg(doc).trendTimes; return !!(t && t.on !== false && arr(t.times).length >= 2); })(), monthlyEmail: a.monthlyEmail !== false, neighbor: a.neighbor !== false, reviewThanks: a.reviewThanks !== false, gbpWeekly: a.gbpWeekly !== false };
+    trend: (function(){ const t = cfg(doc).trendTimes; return !!(t && t.on !== false && arr(t.times).length >= 2); })(), monthlyEmail: ticked(a, 'monthlyEmail'), neighbor: ticked(a, 'neighbor'), reviewThanks: a.reviewThanks !== false, gbpWeekly: a.gbpWeekly !== false };
+}
+function ticked(a, k){ const t = a && a.ticked && a.ticked[k]; return !!(t && t.on === true); }
+/* the Sunday plan (Mon / Wed / Fri, ONE card a week): on unless a person switched it off on 🗓 Week plan. With auto marketing itself switched off it runs only when a person had switched the plan on. */
+function planOn(doc){ const p = cfg(doc).socPlan || {}; if (p.on === false && s(p.atSet)) return false; return autoCfg(doc).on || p.on === true; }
+/* what the Marketing front page says: { on, off: who switched it off, gate, plan, … } */
+async function autoState(doc){
+  const a = cfg(doc).autopilot || {}, A = autoCfg(doc); let gate = true, waiting = 0;
+  try { gate = await require('./automations.js').isOn('mkt_autopilot', { noRan: true }); } catch (e) {}
+  try { waiting = arr((await kvRow(AQ_KEY)).v).filter(function(x){ return x && x.status === 'waiting' && MKT_KINDS[s(x.kind)]; }).length; } catch (e) { waiting = null; }
+  return { on: A.on && gate, gate: gate, offBy: A.on ? '' : s(a.onBy), offAt: A.on ? '' : s(a.onAt), plan: planOn(doc), gbp: A.gbpWeekly, thanks: A.reviewThanks, email: A.monthlyEmail, doors: A.neighbor, waiting: waiting };
 }
 async function readDoc(){ const r = await kvRow(KEY); return r.v && typeof r.v === 'object' ? r.v : {}; }
 /* change records: mutate(doc) returns [[coll, id], …] it changed (or null). Each changed record gets a new .at. */
@@ -184,7 +197,7 @@ async function queueForApproval(body, who, core){
     title = (rec.holiday ? '📣 ' + s(rec.title) + ' post' : '📣 Marketing — social post (' + (nets || 'no network') + ')') + (rec.scheduleAt ? ' · ' + C.ctLabel(rec.scheduleAt) : '');
     to = nets; subject = s(rec.title) || 'Social post';
     html = (img ? '<img src="' + C.esc(img) + '" alt="post picture" style="max-width:100%;border-radius:8px;display:block;margin:0 0 10px">' : '') + '<div>' + C.esc(rec.caption).replace(/\n/g, '<br>') + '</div>';
-    meta.image = img; meta.postAt = s(rec.scheduleAt); if (rec.holiday && /^https:\/\/crm\.grayco-cs\.com\/img\//.test(s(rec.videoRef))) meta.video = s(rec.videoRef);   /* patch HOLCARD: the card shows when it posts */
+    meta.image = img; meta.postAt = s(rec.scheduleAt); if ((rec.holiday || rec.ready) && /^https:\/\/crm\.grayco-cs\.com\/img\//.test(s(rec.videoRef))) meta.video = s(rec.videoRef);   /* patch HOLCARD: the card shows when it posts */
     if (rec.versions) html += SC().PLATS.filter(function(x){ return rec.versions[x.v] && arr(rec.networks).indexOf(x.v) >= 0; }).map(function(x){ return '<div style="margin-top:8px"><b>' + C.esc(x.ic + ' ' + x.l) + '</b><br>' + C.esc(SC().captionFor(x.v, rec.versions[x.v])).replace(/\n/g, '<br>') + '</div>'; }).join('');   /* patch SOC */
   } else if (kind === 'mkt_campaign') {
     let aud; try { aud = await audienceFor(rec, data); } catch (e) { return { status: 503, out: { ok: false, error: 'The GrayCo News unsubscribe list cannot be read (run docs/news-unsubscribe.sql) — nothing can be queued blind.' } }; }
@@ -221,6 +234,7 @@ async function queueForApproval(body, who, core){
   if (ttPost) { rt.auto = false; rt.office = false; meta.neverAuto = true; meta.trendTimed = true; }
   if (rec.holiday) { rt.auto = false; meta.neverAuto = true; meta.holiday = s(rec.holiday); }   /* patch HOLPOST (owner 12/23): a holiday post always waits for a person (an admin or the office) */
   const calPost = kind === 'social_post' && rec.cal === true; if (calPost) { rt.auto = false; meta.neverAuto = true; }   /* patch POSTCAL: a post from the calendar too — never by itself, at any stage */
+  if (body.system) { rt.auto = false; meta.neverAuto = true; }   /* patch MKTCONNECT: what the CRM made by itself always waits for a person's Approve, at any stage */
   meta.stage = rt.stage; meta.flags = rt.flags;
   if (rt.auto) {
     const veto = new Date(nowFn() + rt.veto * 3600e3).toISOString();
@@ -450,7 +464,7 @@ async function autopilot(o){
   const JAc = require('./job-auto.js');
   const projects = arr(data.projects).filter(function(p){ return p && p.deleted !== true && !JAc.otherCo(p); });   /* patch COTRAIN: Autopilot is Construction's — never a Mitigation / Environmental job's photos, address or customer */
   const newRecs = [];
-  const socOn = !!(cfg(doc).socPlan && cfg(doc).socPlan.on === true);   /* patch SOC: the Mon / Wed / Fri plan (soc.scheduled) has the week */
+  const socOn = planOn(doc);   /* patch MKTCONNECT: on by default */   /* patch SOC: the Mon / Wed / Fri plan (soc.scheduled) has the week */
   const weekly = (!state.weeks[wk] || o.forceWeek) && !socOn;
   if (weekly) {
     const slots = C.nextSlots(nowMs, A.postsPerWeek + 1, A.times);
@@ -513,7 +527,8 @@ async function autopilot(o){
         const r = { id: rid('rev'), gid: g.gid, source: 'google', author: g.author, rating: g.rating, text: g.text, date: g.date, reply: g.reply || '', replyStatus: g.replied ? 'posted' : 'draft', createdAt: nowIso() };
         if (!g.replied) r.replyDraft = reviewReplyDraft(r);
         newRecs.push(['reviews', r]); made.reviews.push(r.id);
-        if (A.reviewThanks && g.rating >= 5 && g.text) { const pid = rid('post'); r.thanksPostId = pid; newRecs.push(['posts', { id: pid, title: 'Review thank-you', kind: 'review', reviewId: r.id, caption: C.reviewCaption(r), networks: A.networks.filter(function(n){ return n !== 'instagram' && n !== 'gbp'; }).concat([]), scheduleAt: C.nextSlots(nowMs, 1, A.times)[0], status: 'draft', autopilot: true, trendTimed: A.trend /*MKTTRENDS*/, createdAt: nowIso() }]); }
+        if (A.reviewThanks && !socOn && g.rating >= 5 && g.text) {   /* patch MKTCONNECT: with the week plan on, the thank-you is one of the week's three posts (soc.planWeek), not another card */
+           const pid = rid('post'); r.thanksPostId = pid; newRecs.push(['posts', { id: pid, title: 'Review thank-you', kind: 'review', reviewId: r.id, caption: C.reviewCaption(r), networks: A.networks.filter(function(n){ return n !== 'instagram' && n !== 'gbp'; }).concat([]), scheduleAt: C.nextSlots(nowMs, 1, A.times)[0], status: 'draft', autopilot: true, trendTimed: A.trend /*MKTTRENDS*/, createdAt: nowIso() }]); }
       });
     } catch (e) { made.reviewError = s(e.message); }
   }
@@ -531,6 +546,8 @@ async function autopilot(o){
     made[x[0]].push(x[1].id);
     try { await queueForApproval({ kind: kind, recId: x[1].id, system: true }, who, core); } catch (e) {}
   }
+  /* patch MKTCONNECT: "Draft this week's posts now" with the week plan on → that plan, now */
+  if (o.forceWeek && socOn) { const p = await soc().planWeek({ week: 'next' }); made.week = { ok: !!p.ok, week: s(p.week), existing: p.existing === true }; if (p.ok) made.posts = made.posts.concat(arr(p.postIds)); }
   return { ok: true, made: made };
 }
 
@@ -587,4 +604,5 @@ module.exports = { FEATURE_KEY: FEATURE_KEY, featureLog: featureLog, kvRow: kvRo
   queueForApproval: queueForApproval, onApproved: onApproved, onRejected: onRejected, reconcile: reconcile, runDue: runDue, autopilot: autopilot,
   approveReply: approveReply, refreshInsights: refreshInsights, audienceFor: audienceFor, readDoc: readDoc, update: update, crmData: crmData, roleOf: roleOf, signRef: signRef,
   reviewReplyDraft: reviewReplyDraft, publishPost: publishPost, _recs: recs, _get: get, _put: put, _rid: rid, _cfg: cfg,   /* patch SOC */
+  autoCfg: autoCfg, planOn: planOn, autoState: autoState,   /* patch MKTCONNECT */
   _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; } };

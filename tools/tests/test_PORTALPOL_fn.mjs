@@ -175,7 +175,7 @@ console.log('5. the January 4 go-live');
   ok(W.get('gc_automation_pause').on === false && (W.get('gc_automation_pause_log') || [])[0].by === 'go-live', 'data-entry mode OFF (logged "go-live")', W.get('gc_automation_pause'));
   const A = require(FN + '/_lib/automations.js'), row = W.get('gc_automations');
   ok(G.SWITCH.every(k => A.valueOf(row, k) === true) && row._log.filter(x => x.op === 'golive' && x.on).length === G.SWITCH.filter(k => !A.defaults()[k]).length, 'every SWITCH automation is ON, each one it turned on logged', G.SWITCH.filter(k => !A.valueOf(row, k)));
-  ok(['call_recording', 'mkt_autopilot', 'social_drafts', 'bid_result_emails'].every(k => A.valueOf(row, k) === false) && A.valueOf(row, 'portal_gate_queue') === A.defaults().portal_gate_queue && !row._log.some(x => x.op === 'golive' && x.key === 'portal_gate_queue'), 'the others stay as they were (recording, marketing, GC bid e-mails, the gate queue)');
+  ok(['call_recording', 'social_drafts', 'bid_result_emails'].every(k => A.valueOf(row, k) === false) && A.valueOf(row, 'mkt_autopilot') === A.defaults().mkt_autopilot /* owner 12/25: auto marketing is on by default (drafts only) */ && A.valueOf(row, 'portal_gate_queue') === A.defaults().portal_gate_queue && !row._log.some(x => x.op === 'golive' && x.key === 'portal_gate_queue'), 'the others stay as they were (recording, marketing, GC bid e-mails, the gate queue)');
   ok(W.RESEND.length === mails0, 'the go-live itself sends nothing');
   const st = W.get(G.KEY);
   ok(st.golive.state === 'done' && st.golive.steps.portals && st.golive.steps.pause && st.golive.steps.auto, 'state done (portals → pause off → automations on)', st.golive);

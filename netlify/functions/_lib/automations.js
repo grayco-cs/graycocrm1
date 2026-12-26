@@ -113,7 +113,7 @@ var ROWS = [
   ['winback', 'cust', 'C', 0, 0, 'server', 'Lost-lead win-back', 'Leads lost 6 / 12 months ago get an approval item; 30–90 days get a draft. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['inspection_offer', 'cust', 'C', 0, 0, 'server', 'Free roof inspection offer', 'From 15 Mar and 15 Sep: one approval item listing past customers. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['social_drafts', 'cust', 'C', 0, 0, 'server', 'Before / after social drafts', 'Daily before/after social post drafts for ✅ Approvals.'],
-  ['mkt_autopilot', 'cust', 'C', 0, 0, 'server', 'Marketing autopilot', 'Weekly posts, monthly e-mail, door-hanger lists, review replies, Sunday plan. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
+  ['mkt_autopilot', 'staff', 'B', 0, 1, 'server', 'Auto marketing (drafts)', 'Owner 12/25: ON. Every Sunday next week\'s three posts (with the Google Business post and a thank-you after a 5-star review) go on ✅ Approvals as ONE card; replies to reviews are drafted. Nothing posts until a person approves it. The monthly customer e-mail and the door-hanger lists stay OFF until an admin ticks them in Marketing → Auto marketing.'],   /* patch MKTCONNECT */
   ['mkt_trends', 'staff', 'B', 0, 1, 'server', 'Marketing trends + spend suggestions', 'Monday morning: the 📈 Trends snapshot, the best posting times for the Week plan / Autopilot, and ad spend suggestions on ✅ Approvals (Owner / Admin). Nothing changes and nothing posts until a person approves.'],   /* patch MKTTRENDS */
   ['mkt_holposts', 'staff', 'B', 0, 1, 'server', '🎄 Holiday posts (drafts)', 'Owner 12/23: 10 days before each holiday, one post with a picture for GrayCo\'s own pages goes on ✅ Approvals for the admins and the office. Nothing posts until one of them approves it.'],   /* patch HOLPOST */
   ['mkt_dailyposts', 'staff', 'B', 0, 1, 'server', 'Daily posts (drafts)', 'Owner 12/23: a ready post with words and a picture for every day, two weeks ahead, in Marketing → Content calendar. Drafts only: a post goes out only after a person drops it on a day (an admin or the office) or approves it.'],   /* patch POSTCAL */
@@ -231,7 +231,9 @@ var MIGRATIONS = [
   /* patch PORTALFIRST */
   { id: '_gcAutoMig_portalfirst1', why: 'Owner 12/22 (PORTALFIRST): very few e-mails and texts — updates, reminders and offers live in the customer portal; the welcome, papers to sign, invoices and the thank-you stay; the portal app’s own notifications (only phones that turned them on) are ON',
     set: { portal_docs_notice: false, weekly_update: false, customer_app_push: true, monthly_statements: false, one_year_note: false, warranty_checkup_offer: false, estimate_followups: false, invoice_email_queue: false,
-      final_invoice_reminders: false, ar_reminders: false, we_need_reminders: false, portal_invite_email: false, appt_confirmations: false, winback: false, inspection_offer: false, event_reminders: false } }
+      final_invoice_reminders: false, ar_reminders: false, we_need_reminders: false, portal_invite_email: false, appt_confirmations: false, winback: false, inspection_offer: false, event_reminders: false } },
+  /* patch MKTCONNECT: a saved "off" that was only the old default becomes on; one a person switched off by hand (_log, op "set") stays off */
+  { id: '_gcAutoMig_automkt1', why: 'Owner 12/25 (MKTCONNECT): auto marketing drafts ON', set: { mkt_autopilot: true }, keepChosen: true }
 ];
 /* → { row (a copy, the pending passes applied), applied: [ids] }; a row that already has every flag comes back unchanged (applied []) */
 function migrate(row, nowIso){
@@ -239,7 +241,7 @@ function migrate(row, nowIso){
   MIGRATIONS.forEach(function(m){
     if (r[m.id]) return;
     var log = Array.isArray(r._log) ? r._log.slice() : [];
-    Object.keys(m.set || {}).forEach(function(k){ if (!BY[k]) return; var was = valueOf(r, k); r[k] = m.set[k]; if (was !== m.set[k]) log.unshift({ key: k, on: m.set[k], by: 'owner defaults', byName: m.why, at: at, op: m.id }); });
+    Object.keys(m.set || {}).forEach(function(k){ if (!BY[k]) return; if (m.keepChosen) { var last = log.filter(function(e){ return e && e.key === k; })[0]; if (last && last.on === false && last.op === 'set') return; } var was = valueOf(r, k); r[k] = m.set[k]; if (was !== m.set[k]) log.unshift({ key: k, on: m.set[k], by: 'owner defaults', byName: m.why, at: at, op: m.id }); });
     (m.drop || []).forEach(function(k){ if (k in r) delete r[k]; });
     r._log = log.slice(0, 200);
     r[m.id] = { at: at, set: Object.keys(m.set || {}), drop: (m.drop || []).slice() };

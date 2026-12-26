@@ -310,7 +310,14 @@ async function planWeek(o){
   const last = lastWk ? arr(lastWk.types) : [];
   const wn = SC.weekNo(Date.parse(monday + 'T12:00:00Z'));
   const mix = o.mix || SC.planMix({ week: wn, weights: cfg.socFocus, history: hist, avail: avail, team: team, last: last });
-  const slots = slotsFor(monday, cfg), nets = arr(cfg.socNetworks).length ? arr(cfg.socNetworks).filter(function(n){ return SC.PLAT_IDS.indexOf(n) >= 0; }) : SC.PLAT_IDS.slice();
+  /* patch MKTCONNECT: a new 5-star review → its thank-you is one of the three posts (never a card of its own) */
+  const A = M().autoCfg(doc);
+  if (!o.mix && A.reviewThanks && mix.length && !mix.some(function(m){ return m.type === 'testimonial'; })) { const sv = Object.keys(cands).find(function(k){ return cands[k].testimonial.some(function(x){ return x.r; }); }); if (sv) mix[mix.length - 1] = Object.assign({}, mix[mix.length - 1], { service: sv, type: 'testimonial' }); }
+  const slots = slotsFor(monday, cfg);
+  let nets = arr(cfg.socNetworks).length ? arr(cfg.socNetworks).filter(function(n){ return SC.PLAT_IDS.indexOf(n) >= 0; }) : SC.PLAT_IDS.slice();
+  const pick = arr((cfg.autopilot || {}).networks); if (!arr(cfg.socNetworks).length && pick.length) nets = nets.filter(function(n){ return pick.indexOf(n) >= 0 || /^(tiktok|linkedin)$/.test(n); });   /* the places ticked in Marketing → Auto marketing */
+  if (!A.gbpWeekly && !arr(cfg.socNetworks).length) nets = nets.filter(function(n){ return n !== 'gbp'; });
+  if (!arr(cfg.socNetworks).length) { let st = {}; try { st = await status(); } catch (e) {} nets = nets.filter(function(n){ return !/^(tiktok|linkedin)$/.test(n) || st[n]; }); }   /* TikTok / LinkedIn only once connected: no copy-and-paste to-do for them */
   const ctx = { nowMs: nowMs, week: monday, wn: wn, subs: subs, i: 0 }, posts = [];
   for (let i = 0; i < mix.length; i++) {
     ctx.i = i;
@@ -462,7 +469,7 @@ async function scheduled(o){
   const c = M()._cfg(doc), sc = SC.stageCfg(c), st = M()._get(doc, 'auto', 'soc') || { id: 'soc', plans: {}, tomorrow: {}, digests: {} };
   ['plans', 'tomorrow', 'digests'].forEach(function(k){ st[k] = st[k] || {}; });
   const today = new Date(Date.UTC(p.y, p.mo - 1, p.d)).toISOString().slice(0, 10), wk = C.weekKey(nowMs), ch = {};
-  if (c.socPlan && c.socPlan.on === true && ((p.wd === 0 && p.h >= 7) || o.forcePlan)) {
+  if (M().planOn(doc) /* patch MKTCONNECT: on by default */ && ((p.wd === 0 && p.h >= 7) || o.forcePlan)) {
     const next = mondayOf(nowMs, 'next');
     if (!st.plans[next] || o.forcePlan) { out.plan = await planWeek({ week: next }); if (out.plan.ok) { st.plans[next] = nowIso(); ch.plans = 1; } }
   }
