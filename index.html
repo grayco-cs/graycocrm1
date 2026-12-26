@@ -111811,7 +111811,8 @@ if(!window.__GC_WAIT){ window.__GC_WAIT=function(n,f){ var i=setInterval(functio
 function today(){ return new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10); }
 
 window._gcReconcilePaid = async function(){
-  var a=null, b=null;
+  var a=null, b=null, _rule=function(){ return !!(window.GCOneSrc && window.GCOneSrc.inv && window.GCOneSrc.inv.lostPay); };
+  for(var _w=0; _w<120 && !_rule(); _w++) await new Promise(function(r){ setTimeout(r,500); });   /* patch PAYLOST2: a slow computer runs this before the money rule is loaded */
   try{ a=await window.idbGet('invs'); }catch(e){}
   try{ b=await window.idbGet('invoices'); }catch(e){}
   var lists=[a,b].filter(Array.isArray);
@@ -111821,7 +111822,7 @@ window._gcReconcilePaid = async function(){
   var paid={};
   function scan(list){
     (list||[]).forEach(function(iv){
-      if(iv && iv.id!=null && window._gcInvIsPaid && window._gcInvIsPaid(iv) && !(window.GCOneSrc && window.GCOneSrc.inv && window.GCOneSrc.inv.lostPay && window.GCOneSrc.inv.lostPay(iv))/* patch PAYLOST: a person decides in Data check, never today's date */) paid[iv.id]=iv.paidDate||today();
+      if(iv && iv.id!=null && window._gcInvIsPaid && window._gcInvIsPaid(iv) && !(window.GCOneSrc && window.GCOneSrc.inv && window.GCOneSrc.inv.lostPay && window.GCOneSrc.inv.lostPay(iv)) && (_rule() || !(iv.payHistory && iv.payHistory.length))/* patch PAYLOST: a person decides in Data check, never today's date */) paid[iv.id]=iv.paidDate||today();
     });
   }
   scan(a); scan(b);

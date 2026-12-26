@@ -69,3 +69,16 @@ DET += [
 REC = [('      if(iv && iv.id!=null && window._gcInvIsPaid && window._gcInvIsPaid(iv)) paid[iv.id]=iv.paidDate||today();',
   "      if(iv && iv.id!=null && window._gcInvIsPaid && window._gcInvIsPaid(iv) && !(window.GCOneSrc && window.GCOneSrc.inv && window.GCOneSrc.inv.lostPay && window.GCOneSrc.inv.lostPay(iv))/* patch PAYLOST: a person decides in Data check, never today's date */) paid[iv.id]=iv.paidDate||today();")]
 go('tools/paydetail_tail.js', DET); go('index.html', DET + REC)
+
+# 12/26: on a slow computer the sweep ran before /onesource-core.js was there, so the check above was skipped and a bill with a lost payment was marked paid with today's date.
+# The sweep now waits for the rule (at most a minute); without it, a bill that has a payment history is left alone.
+def slow():
+    p = os.path.join(R, 'index.html'); s = open(p, encoding='utf-8', newline='').read()
+    if 'patch PAYLOST2' in s: print('PAYLOST2: already patched'); return
+    a = "window._gcReconcilePaid = async function(){\n  var a=null, b=null;\n"
+    b = "window.GCOneSrc.inv.lostPay && window.GCOneSrc.inv.lostPay(iv))/* patch PAYLOST:"
+    assert s.count(a) == 1 and s.count(b) == 1, (s.count(a), s.count(b))
+    s = s.replace(a, "window._gcReconcilePaid = async function(){\n  var a=null, b=null, _rule=function(){ return !!(window.GCOneSrc && window.GCOneSrc.inv && window.GCOneSrc.inv.lostPay); };\n  for(var _w=0; _w<120 && !_rule(); _w++) await new Promise(function(r){ setTimeout(r,500); });   /* patch PAYLOST2: a slow computer runs this before the money rule is loaded */\n")
+    s = s.replace(b, "window.GCOneSrc.inv.lostPay && window.GCOneSrc.inv.lostPay(iv)) && (_rule() || !(iv.payHistory && iv.payHistory.length))/* patch PAYLOST:")
+    open(p, 'w', encoding='utf-8', newline='').write(s); print('PAYLOST2: patched')
+slow()
