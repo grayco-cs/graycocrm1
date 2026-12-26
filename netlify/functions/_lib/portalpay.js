@@ -107,7 +107,7 @@ async function viewInfo(data, p, view, opts){
   /* receipts: signed links to the receipt PDFs (private storage) */
   const refs = mine.map(function(e){ return e.receipt && e.receipt.ref; }).filter(Boolean);
   let signed = {}; try { signed = refs.length ? await core().signRefs(refs) : {}; } catch (e) { signed = {}; }
-  let youLeft = ins ? money(ins.balance) : null;
+  let youLeft = ins ? money(ins.askNow != null ? ins.askNow : ins.balance) : null;   /* askNow: without what the office is still checking (who paid) */
   let addPaid = 0;
   arr(money0.invoices).forEach(function(x){
     const id = s(x.id), r = crmInv[id] || null, es = mine.filter(function(e){ return s(e.invId) === id; });
@@ -115,7 +115,7 @@ async function viewInfo(data, p, view, opts){
     if (paidNew > 0) {   /* paid online, not booked yet: the customer sees it paid right away */
       x.balance = money(Math.max(0, num(x.balance) - paidNew)); addPaid += paidNew;
       x.status = x.balance <= 0 ? 'Paid' : 'Partly paid';
-      if (ins) { ins.paidByYou = money(num(ins.paidByYou) + paidNew); ins.balance = money(Math.max(0, num(ins.balance) - paidNew)); youLeft = ins.balance; }
+      if (ins) { ins.paidByYou = money(num(ins.paidByYou) + paidNew); ins.balance = money(Math.max(0, num(ins.balance) - paidNew)); youLeft = money(Math.max(0, youLeft - paidNew)); if (ins.askNow != null) { ins.askNow = youLeft; ins.checking = money(Math.max(0, ins.balance - youLeft)); } }
     }
     const proc = es.filter(function(e){ return e.status === 'processing'; })[0] || null;
     const lastFail = es.filter(function(e){ return e.status === 'failed'; }).sort(function(a, b){ return s(a.updatedAt) < s(b.updatedAt) ? 1 : -1; })[0] || null;
@@ -126,7 +126,7 @@ async function viewInfo(data, p, view, opts){
     if (!(pay > 0)) { pay = 0; state = paidList.length ? 'paid-online' : 'paid'; }
     else if (proc) { pay = 0; state = 'processing'; why = 'Your bank payment of ' + usd(proc.amount) + ' is processing — bank payments take a few business days.'; }
     else if (ins && billedToInsurance(r)) { pay = 0; state = 'insurance'; why = 'Your insurance company pays this invoice.'; }
-    else if (ins) { pay = money(Math.min(pay, Math.max(0, num(youLeft)))); if (!(pay > 0)) { state = 'insurance'; why = 'Your part (deductible and upgrades) is paid — your insurance company pays the rest.'; } }
+    else if (ins) { pay = money(Math.min(pay, Math.max(0, num(youLeft)))); if (!(pay > 0)) { state = 'insurance'; why = num(ins.checking) > 0 ? 'We have a payment on this job and our office is checking who made it. You do not need to pay your part right now.' : 'Your part (deductible and upgrades) is paid — your insurance company pays the rest.'; } }
     if (state === 'payable' && repSum > 0 && repSum >= pay - 0.009) { state = 'reported'; why = 'You told us you paid — the office is confirming it.'; }   /* patch PAYOPTS: never paid by a report; no second payment asked */
     else if (state === 'payable' && repSum > 0) pay = money(pay - repSum);
     if (state === 'payable' && !out.on) { why = CHECK_SAY; }
