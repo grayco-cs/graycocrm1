@@ -12,7 +12,8 @@
 //   POST ?op=start  { want: ['mail','youtube'] }   asks Google only for that (signed into the state); nothing given = Drive + auto-reply as before
 //                   { want: ['business'] }          admin: the company's Google Business Profile (kept sealed for posting, _lib/connlink.js)
 //   POST ?op=status / ?op=off                       this person's own connection: yes / no and what it allows; forget it
-//   mail: anyone on staff, their own address only (the Google account must be the CRM sign-in's e-mail) · youtube: admins + Marketing Manager
+//   mail: anyone on staff with a GrayCo address (My email never reads a personal mailbox), their own only (the Google account must be the CRM
+//   sign-in's e-mail) · youtube: admins + Marketing Manager · drive: Google Docs · away: the auto-reply while away
 
 require('./_lib/pause').install();   /* patch PAUSE: data-entry mode — every outbound send is checked here first */
 const crypto = require('crypto');
@@ -165,11 +166,13 @@ async function start(event){
   if (!who.ok) return J(who.statusCode || 401, { ok: false, error: who.error });
   let body = {}; try { body = JSON.parse(event.body || '{}') || {}; } catch (e) {}
   const mm = who.role === 'marketing', adm = isAdmin(who), GPr = GP();
-  if (event.queryStringParameters.op === 'status') return J(200, Object.assign({ ok: true, want: mm ? ['youtube'] : adm ? ['mail', 'youtube'] : ['mail'] }, await GPr.state(who)));
+  const ours = require('./_lib/apprsend.js').inDomain(who.email);
+  if (event.queryStringParameters.op === 'status') return J(200, Object.assign({ ok: true, want: (mm || !ours ? [] : ['mail']).concat(mm || adm ? ['youtube'] : []) }, await GPr.state(who)));
   if (event.queryStringParameters.op === 'off') return J(200, { ok: !!(await GPr.off(who)) });
   const want = (Array.isArray(body.want) ? body.want : []).map(String).filter((x, i, l) => GPr.NEED[x] && l.indexOf(x) === i);
-  const no = want.filter(x => (x === 'mail' && mm) || (x === 'drive' && mm) || (x === 'youtube' && !adm && !mm) || (x === 'business' && !adm));
-  if (no.length || (mm && !want.length) || (want.indexOf('business') >= 0 && want.length > 1)) return J(403, { ok: false, error: 'That part of Google is for ' + (no[0] === 'mail' || no[0] === 'drive' ? 'the staff.' : no[0] === 'youtube' ? 'the admins and the Marketing Manager.' : 'the admins.') });
+  if (!ours && want.indexOf('mail') >= 0) return J(403, { ok: false, error: 'E-mail in the CRM is for GrayCo addresses. A personal mailbox is never read here.' });
+  const no = want.filter(x => (/^(mail|drive|away)$/.test(x) && mm) || (x === 'youtube' && !adm && !mm) || (x === 'business' && !adm));
+  if (no.length || (mm && !want.length) || (want.indexOf('business') >= 0 && want.length > 1)) return J(403, { ok: false, error: 'That part of Google is for ' + (/^(mail|drive|away)$/.test(no[0]) ? 'the staff.' : no[0] === 'youtube' ? 'the admins and the Marketing Manager.' : 'the admins.') });
   await GPr.configured();   /* the keys an admin pasted once, where Netlify has none */
   const clientId = process.env.GOOGLE_CLIENT_ID, redirectUri = redirectOf();
   if (!clientId || !process.env.GOOGLE_CLIENT_SECRET || !redirectUri) return J(503, { ok: false, notConfigured: true, error: 'Google sign-in is not set up yet (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REDIRECT_URI in Netlify).' });

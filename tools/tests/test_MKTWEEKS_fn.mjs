@@ -29,7 +29,7 @@ const P = require(path.join(SRC, 'portal.js')), H = L('holpost.js'), M = L('mkt.
 let NOW = Date.parse('2026-12-06T15:00:00Z'); Date.now = () => NOW; M._setNow(() => NOW); S._setNow(() => NOW);
 const at = t => { NOW = Date.parse(t); }, q = () => KV.gc_approval_queue, cards = () => q().filter(x => x.kind === 'soc_week'), posts = () => Object.values((KV.gc_mkt_v1 || {}).posts || {}).filter(p => !p.del), sent = () => OUT.filter(x => /ayrshare/.test(x.u) && x.m === 'POST'), week = m => posts().filter(p => p.socWeek === m);
 const approve = id => P._core.approvalAction({ op: 'approve', id }, { ok: true, email: staff[0].email, name: 'Ann Owner', role: 'admin' });
-const ran = async n => { for (let i = 0; i < n; i++) { await S.scheduled({}); await M.autopilot({}); await M.runDue({}); NOW += 15 * 60e3; } };
+const ran = async n => { for (let i = 0; i < n; i++) { await M.runDue({}); await M.autopilot({}); await S.scheduled({}); NOW += 15 * 60e3; } };
 const day = t => new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
 
 console.log('1. nobody looks at the cards for three weeks');

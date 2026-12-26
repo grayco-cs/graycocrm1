@@ -19,16 +19,17 @@ var back = ''; try { var hm = /^#gc-connect=([a-z-]{4,20})$/.exec(W.location.has
   else { hm = s(W.sessionStorage.getItem('gc_mkl_back')).split(' '); if (WORDS[hm[0]] && Date.now() - hm[1] < 180000) back = hm[0]; } } catch (e) {}   /* the CRM loaded itself once more (its own update) right after Google: still go back to where he started */
 
 /* ── everybody's own Google ── */
-var G = { d: null, busy: false, at: 0, msg: back && /^google/.test(back) ? back : '', err: '', off: false, drive: false, going: false };
+var G = { d: null, busy: false, at: 0, msg: back && /^google/.test(back) ? back : '', err: '', off: false, need: null, sheet: null, going: false };
 function gLoad(force){ if (G.busy || (!force && G.d && Date.now() - G.at < 60000)) return Promise.resolve(G.d); G.busy = true; return post('gcal-oauth?op=status').then(function(j){ G.busy = false; G.at = Date.now(); if (j && j.ok) { G.d = j; G.err = ''; } else G.err = s(j && j.error) || 'Try again.'; paint(); return G.d; }); }
-function gWant(){ var w = (G.d && G.d.want || []).slice(); if (G.drive && w.indexOf('mail') >= 0) w.push('drive'); return w; }
+function gWant(){ return (G.need || (G.d && G.d.want) || []).slice(); }   /* a button of one part (Google Docs, the away reply) asks for that part only */
 function gDone(){ return !!(G.d && G.d.connected && gWant().every(function(k){ return G.d[k]; })); }
-function gGo(want, from){ if (G.going) return Promise.resolve(''); G.going = true; G.err = ''; try { if (from) W.sessionStorage.setItem('gc_google_from', from); else W.sessionStorage.removeItem('gc_google_from'); } catch (e) {} paint(); return post('gcal-oauth?op=start', { want: want || gWant() }).then(function(j){ if (j && j.ok && /^https:\/\/accounts\.google\.com\//.test(s(j.url))) { W.location.href = j.url; return ''; } G.going = false; G.err = j && j.notConfigured ? 'An admin has to do the one-time Google setup first (Marketing, Connect).' : s(j && j.error) || 'Try again.'; paint(); return G.err; }); }
-var NAMES = { mail: 'your e-mail', youtube: 'YouTube', drive: 'Google Docs' };
+function gGo(want, from){ if (G.going) return Promise.resolve(''); want = want || gWant(); G.going = true; G.err = ''; try { if (from) W.sessionStorage.setItem('gc_google_from', from + (from === 'own' && G.need ? ' ' + G.need.join(' ') : '')); else W.sessionStorage.removeItem('gc_google_from'); } catch (e) {} paint(); return post('gcal-oauth?op=start', { want: want }).then(function(j){ if (j && j.ok && /^https:\/\/accounts\.google\.com\//.test(s(j.url))) { W.location.href = j.url; return ''; } G.going = false; G.err = j && j.notConfigured ? 'An admin has to do the one-time Google setup first (Marketing, Connect).' : s(j && j.error) || 'Try again.'; paint(); return G.err; }); }
+var NAMES = { mail: 'your e-mail', youtube: 'YouTube', drive: 'Google Docs', away: 'your away reply' };
 function names(){ return gWant().map(function(k){ return NAMES[k]; }).join(', ').replace(/, ([^,]*)$/, ' and $1'); }
 function gBody(admin){
   if (!G.d) return G.err ? bad(G.err) + btn('g-again', 'Try again', 1) : '<p class="gmt-muted">Looking…</p>';
   var h = '';
+  if (!gWant().length) return '<p>Your CRM sign-in is not a GrayCo mailbox. A personal mailbox is never read here.</p>';
   if (gDone()) h += '<div class="mkl-ok">✓ Connected as ' + esc(G.d.as) + '</div>';
   else if (!G.d.can) h += '<p>' + (admin ? 'Do the one-time Google setup below first.' : 'An admin has to do the one-time Google setup first (Marketing, Connect).') + '</p>';
   else h += (G.d.lost ? '<p>The sign-in ended. Connect again.</p>' : G.d.connected ? '<p>Connected as ' + esc(G.d.as) + '. One more OK is needed for ' + esc(names()) + '.</p>' : '') + btn('g-go', G.going ? 'Opening Google…' : 'Connect Google', 0, G.going);
@@ -40,9 +41,9 @@ function bad(t){ return '<p role="alert" style="color:#b42318">' + esc(t) + '</p
 function word(k){ var w = WORDS[k]; return w ? '<div class="mkl-note' + (w[0] ? '' : ' no') + '" role="status">' + esc(w[1]) + '</div>' : ''; }
 
 /* ── the sheet anybody can open ── */
-function open(o){ G.drive = !!(o && o.drive); G.off = false; close(); css(); var v = D.createElement('div'); v.id = 'gc-mkl-sheet'; v.setAttribute('data-gc-keep', '1'); v.setAttribute('data-gc-linked', '1'); v.innerHTML = '<div class="mkl-p mkc gmt-card" role="dialog" aria-modal="true" aria-label="Connect Google"></div>'; v.addEventListener('click', function(e){ if (e.target === v) close(); }); D.body.appendChild(v); paint(); gLoad(true); }
+function open(o){ G.sheet = o && o.need ? o.need.filter(function(k){ return NAMES[k]; }) : null; G.off = false; close(); css(); var v = D.createElement('div'); v.id = 'gc-mkl-sheet'; v.setAttribute('data-gc-keep', '1'); v.setAttribute('data-gc-linked', '1'); v.innerHTML = '<div class="mkl-p mkc gmt-card" role="dialog" aria-modal="true" aria-label="Connect Google"></div>'; v.addEventListener('click', function(e){ if (e.target === v) close(); }); D.body.appendChild(v); paint(); gLoad(true); }
 function close(){ var v = D.getElementById('gc-mkl-sheet'); if (v) v.remove(); }
-function sheet(){ var p = D.querySelector('#gc-mkl-sheet .mkl-p'); if (!p) return; var on = G.d && G.d.connected; p.innerHTML = '<div class="mkl-h"><h2>Google</h2>' + btn('close', 'Close', 1) + '</div><p>Connect ' + esc(G.d ? names() : 'your Google') + ' to the CRM. Only you see your mail here.</p>' + word(G.msg) + gBody(false) + (on && G.d.mail && W._gcMyEmail && W._gcMyEmail.can() ? '<p>' + btn('mail', 'Open my e-mail') + '</p>' : '') + (on ? '<p>' + btn('g-off', G.off ? 'Press again to disconnect' : 'Disconnect', 1) + '</p>' : ''); }
+function sheet(){ var p = D.querySelector('#gc-mkl-sheet .mkl-p'); if (!p) return; var on = G.d && G.d.connected; G.need = G.sheet; p.innerHTML = '<div class="mkl-h"><h2>Google</h2>' + btn('close', 'Close', 1) + '</div>' + (G.d && !gWant().length ? '' : '<p>Connect ' + esc(G.d ? names() : 'your Google') + ' to the CRM.' + (gWant().indexOf('mail') >= 0 ? ' Only you see your mail here.' : '') + '</p>') + word(G.msg) + gBody(false) + (on && G.d.mail && W._gcMyEmail && W._gcMyEmail.can() ? '<p>' + btn('mail', 'Open my e-mail') + '</p>' : '') + (on ? '<p>' + btn('g-off', G.off ? 'Press again to disconnect' : 'Disconnect', 1) + '</p>' : ''); G.need = null; }
 function paint(){ sheet(); if (X && X.UI.sec === 'connect' && X.UI.root && X.UI.root.isConnected && !typing()) X.draw(); }
 function typing(){ var a = D.activeElement; return !!(a && a.closest && a.closest('[data-mkl-form]') && s(a.value)); }
 D.addEventListener('keydown', function(e){ if (e.key === 'Escape' && D.getElementById('gc-mkl-sheet')) close(); });
@@ -54,7 +55,7 @@ function css(){ if (D.getElementById('gc-mkl-css')) return; var c = D.createElem
     '@media(max-width:700px){.mkl-row{flex-wrap:wrap}.mkl-row>div{text-align:left;flex:1 1 100%}.mkl-row>div .gmt-btn{width:100%}.mkl-row>div .gmt-btn+.gmt-btn{margin-top:8px}}';
   D.head.appendChild(c); }
 W._gcGoogle = { open: open, close: close, load: gLoad, state: function(){ return G.d; }, go: gGo, word: function(){ var m = G.msg; return m && WORDS[m] ? { ok: !!WORDS[m][0], t: WORDS[m][1] } : null; } };
-W._gcConnectGoogleCal = function(){ open({ drive: true }); };   /* the old buttons (Settings, Google Docs): the same card, no pop-up boxes */
+W._gcConnectGoogleCal = function(k){ open({ need: [k === 'away' ? 'away' : 'drive'] }); };   /* the old buttons (Settings, Google Docs): the same card, no pop-up boxes */
 
 /* ── Marketing → Connect ── */
 var C = { d: null, at: 0, busy: false, err: '', msg: back && !/^google/.test(back) ? back : '', open: {}, bad: {}, saved: {}, off: '', going: '', vals: {} };
@@ -95,7 +96,7 @@ function view(){
   if (!d) return h + (C.err ? bad(C.err) + btn('again', 'Try again', 1) : '<p class="gmt-muted">Looking…</p>') + '</div>';
   var adm = d.admin, R = d.rows, mm = X.role() === 'marketing';
   h += row('Facebook and Instagram', comp(R.facebook, 'facebook', 'facebook', adm), 'facebook');
-  h += row(mm || (G.d && G.d.want.indexOf('mail') < 0) ? 'Google: YouTube' : G.d && G.d.want.indexOf('youtube') >= 0 ? 'Google: my e-mail and YouTube' : 'Google: my e-mail', gBody(adm).replace('Do the one-time Google setup below first.</p>', 'First do the one-time setup.</p>' + btn('need', 'Set up', 1, false, ' data-app="google"')), 'google');
+  h += row(mm || (G.d && G.d.want.indexOf('youtube') >= 0 && G.d.want.indexOf('mail') < 0) ? 'Google: YouTube' : G.d && G.d.want.indexOf('youtube') >= 0 ? 'Google: my e-mail and YouTube' : 'Google: my e-mail', gBody(adm).replace('Do the one-time Google setup below first.</p>', 'First do the one-time setup.</p>' + btn('need', 'Set up', 1, false, ' data-app="google"')), 'google');
   h += row('Google Business Profile', comp(R.business, 'business', 'google', adm), 'business') + row('TikTok', comp(R.tiktok, 'tiktok', 'tiktok', adm), 'tiktok') + row('LinkedIn', comp(R.linkedin, 'linkedin', 'linkedin', adm), 'linkedin');
   if (C.err) h += bad(C.err);
   h += '</div>';
@@ -103,7 +104,7 @@ function view(){
   return h;
 }
 var ACTS = {
-  close: close, mail: function(){ close(); W._gcMyEmail.open(); }, 'g-go': function(b){ gGo(null, b.closest('#gc-mkl-sheet') ? 'own' : ''); }, 'g-again': function(){ G.err = ''; paint(); gLoad(true); }, 'g-off': gOff, again: function(){ C.err = ''; load(true); paint(); },
+  close: close, mail: function(){ close(); W._gcMyEmail.open(); }, 'g-go': function(b){ var own = !!b.closest('#gc-mkl-sheet'); G.need = own ? G.sheet : null; gGo(null, own ? 'own' : ''); }, 'g-again': function(){ G.err = ''; paint(); gLoad(true); }, 'g-off': gOff, again: function(){ C.err = ''; load(true); paint(); },
   need: function(b){ var a = b.getAttribute('data-app'); C.open.first = true; C.open[a] = true; X.draw(); nST(function(){ var e = D.querySelector('[data-mkl-fold="' + a + '"]'); if (e) e.scrollIntoView({ block: 'start' }); }, 40); },
   copy: function(b){ X.copyText(b.getAttribute('data-v')).then(function(ok){ b.textContent = ok ? 'Copied' : 'Copy it by hand'; }); },
   go: function(b){ var id = b.getAttribute('data-id'); if (id === 'business') { C.going = id; paint(); G.err = ''; post('gcal-oauth?op=start', { want: ['business'] }).then(away); return; } C.going = id; paint(); post(id === 'facebook' ? 'mkt-connect' : 'soc', id === 'facebook' ? { op: 'fb_start' } : { op: 'connect', platform: id }).then(away); },
@@ -126,7 +127,7 @@ D.addEventListener('submit', function(e){ var f = e.target, a = f && f.getAttrib
   if (back) ret(0); })();
 /* back from Google / Facebook: open the place it was started from. Only when the whole page is read: "My email" is its last part */
 function ret(n){ var up = false; try { up = !!(D.body && D.readyState !== 'loading' && X && s(X.myEmail()) && W._gcMkt && (!W.__GC_AUTH__ || W.__GC_AUTH__.mode() !== 'none') && (W._gcMMData || (W._crm && (W._crm.users || []).length))); } catch (e) {} if (!up) { if (n < 120) nST(function(){ ret(n + 1); }, 500); return; }
-  var from = ''; try { from = W.sessionStorage.getItem('gc_google_from') || ''; W.sessionStorage.removeItem('gc_google_from'); W.sessionStorage.removeItem('gc_mkl_back'); } catch (e) {}
-  if (from === 'mail' && /^google/.test(back) && W._gcMyEmail && W._gcMyEmail.can()) W._gcMyEmail.open(); else if (from !== 'own' && X.full()) W._gcMkt.open('connect'); else open(); }
+  var from = '', need = null; try { need = (W.sessionStorage.getItem('gc_google_from') || '').split(' '); from = need.shift(); need = need.length ? need : null; W.sessionStorage.removeItem('gc_google_from'); W.sessionStorage.removeItem('gc_mkl_back'); } catch (e) {}
+  if (from === 'mail' && /^google/.test(back) && W._gcMyEmail && W._gcMyEmail.can()) W._gcMyEmail.open(); else if (from !== 'own' && X.full()) W._gcMkt.open('connect'); else open({ need: need }); }
 })();
 </script>

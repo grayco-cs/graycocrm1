@@ -85,7 +85,9 @@ async function syncBox(box, state, match, deadline){
 }
 async function runSync(opts){
   opts = opts || {};
-  if (!G.configured()) { const r0 = { ok: false, skipped: 'not set up' }; try { const sw = await require('./_lib/money-box.js').sameSweep(); if (sw && sw.marked && sw.marked.length) r0.sameMarked = sw.marked.length; } catch (e) {} return r0; }   /* patch SAMEBUY2: the same-purchase pass runs on this schedule */
+  if (!G.configured()) { const r0 = { ok: false, skipped: 'not set up' };
+    try { const MB = require('./_lib/money-box.js'), q = await require('./portal.js')._core.kvListRead(MB.QKEY); if (q && q.list.some(x => x && !x.done && x.got) && !(await require('./bid-inbox.js')._lib.handOffJson({ type: 'money.pull' }))) await MB.drain({ budgetMs: 12000, max: 3 }); } catch (e) {}   /* patch MYEMAIL: a file handed over from somebody's own mailbox */
+     try { const sw = await require('./_lib/money-box.js').sameSweep(); if (sw && sw.marked && sw.marked.length) r0.sameMarked = sw.marked.length; } catch (e) {} return r0; }   /* patch SAMEBUY2: the same-purchase pass runs on this schedule */
   const deadline = Date.now() + (opts.budgetMs || 20000);
   const boxes = await mailboxes();
   const state = (await X.get(X.STATE_KEY)) || {};

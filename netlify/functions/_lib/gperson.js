@@ -5,7 +5,7 @@
    · Tokens stay in the service-only store (_lib/gtok.js); they never go to the browser, a log or an error line. */
 'use strict';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token', G = 'https://www.googleapis.com/auth/';
-const NEED = { mail: [G + 'gmail.readonly', G + 'gmail.send'], youtube: [G + 'youtube.readonly'], business: [G + 'business.manage'], drive: [G + 'drive.readonly', G + 'drive.file', G + 'gmail.settings.basic'] };
+const NEED = { mail: [G + 'gmail.readonly', G + 'gmail.send'], youtube: [G + 'youtube.readonly'], business: [G + 'business.manage'], drive: [G + 'drive.readonly', G + 'drive.file'], away: [G + 'gmail.settings.basic'] };   /* each button asks only for its own part (Google Docs = drive, the away reply = away) */
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 const _D = { fetch: function(u, o){ return fetch(u, o); }, gtok: function(){ return require('./gtok.js'); }, now: function(){ return Date.now(); }, keys: function(){ return require('./mktkeys.js'); } };
@@ -43,7 +43,7 @@ async function tokenFor(who, need){
 /* what the screen may know: yes / no and the person's own address */
 async function state(who){
   const row = await find(who), v = row && row.value, on = !!(v && !v.lost && (s(v.refresh_token) || s(v.access_token)));
-  return { can: await configured(), connected: on, lost: !!(v && v.lost), as: on ? low(v.email) : '', mail: on && granted(v, 'mail'), youtube: on && granted(v, 'youtube'), drive: on && (!s(v.scope) || /\/auth\/drive/.test(v.scope)) };
+  return { can: await configured(), connected: on, lost: !!(v && v.lost), as: on ? low(v.email) : '', mail: on && granted(v, 'mail'), youtube: on && granted(v, 'youtube'), drive: on && (!s(v.scope) || /\/auth\/drive/.test(v.scope)), away: on && (!s(v.scope) || granted(v, 'away')) };
 }
 async function off(who){ const row = await find(who); if (!row) return true; return _D.gtok().set(row.user, { revoked: true, revokedAt: new Date(_D.now()).toISOString(), why: 'person' }); }
 module.exports = { NEED: NEED, granted: granted, configured: configured, find: find, save: save, tokenFor: tokenFor, state: state, off: off, _D: _D };

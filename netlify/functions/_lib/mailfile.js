@@ -103,18 +103,28 @@ async function fileToJob(o){
   return had ? done : { ok: true, added: true, already: false, docId: id, pid: pid, kind: kind, where: 'Files & Docs', why: '' };
 }
 
-/* an invoice / receipt / payment: the whole mail goes to the money reader's own list (money-box.js, once per message). Nothing is booked here. */
+/* an invoice / receipt / payment goes to the money reader's own list (money-box.js). Nothing is booked here.
+     · read through the company permission: the mail's id is enough, once per message.
+     · read through the person's OWN Google sign-in (o.file, o.mail given): the reader cannot open his mailbox, so the pressed file and the mail's
+       words are kept now in the CRM's private file store and only their address goes on the list; once per file. Not kept → he is told so. */
+const NOT_SENT = 'It could not be handed to Accounting just now. Try again.';
+async function handOver(o){
+  const L = require('../bid-inbox.js')._lib, f = o.file, m = o.mail || {}, st = await L.storeFile(f.bytes, s(f.type), s(f.name)); if (!st || !st.stored || !st.ref) return null;
+  const h = sha(f.bytes), note = { from: m.from || {}, to: arr(m.to), cc: arr(m.cc), subject: s(m.subject), text: s(m.text).slice(0, 40000), date: s(m.date), messageId: o.only ? s(o.mid) : '', file: { name: s(f.name), type: s(f.type), size: f.bytes.length, ref: st.ref } };
+  const k = await L.storeFile(Buffer.from(JSON.stringify(note)), 'text/plain', 'e-mail for Accounting.txt'); return k && k.stored && k.ref ? { sha: h, ref: k.ref } : null;
+}
 async function toMoney(o){
   o = o || {}; const box = low(o.mailbox), id = s(o.msgId); if (!box || !id) return { ok: false, why: 'Which e-mail?' };
-  const key = box + ':' + id, want = o.kind === 'receipt' ? 'receipt' : o.kind === 'invoice' ? 'sub_invoice' : '';
+  let key = box + ':' + id, got = null; if (o.file) { try { got = await handOver(o); } catch (e) { got = null; } if (!got) return { ok: false, why: NOT_SENT }; key += ':' + got.sha.slice(0, 16); }
+  const want = o.kind === 'receipt' ? 'receipt' : o.kind === 'invoice' ? 'sub_invoice' : '';
   let w; try {
     w = await core().kvListUpdate(require('./money-box.js').QKEY, function(l){
       const x = l.find(function(y){ return y && y.key === key; });
       if (x) { if (x.asked !== undefined || (x.done && x.result && x.result.kind && !x.result.ignored)) return null; x.asked = want; x.askedBy = low(o.by); if (x.done) { x.done = false; x.tries = 0; } }
-      else l.push({ key: key, box: box, id: id, mid: clip(o.mid, 300), subject: clip(o.subject, 160), at: new Date().toISOString(), asked: want, askedBy: low(o.by) });
+      else l.push(Object.assign({ key: key, box: box, id: id, mid: clip(o.mid, 300), subject: clip(o.subject, 160), at: new Date().toISOString(), asked: want, askedBy: low(o.by) }, got ? { got: got.ref, file: clip(o.file.name, 140) } : {}));
       return { list: l.slice(-1500), check: function(l2){ return l2.some(function(y){ return y && y.key === key && y.asked !== undefined; }); } };
     });
   } catch (e) { w = null; }
-  return w && w.ok ? { ok: true } : { ok: false, why: 'It could not be handed to Accounting just now. Try again.' };
+  return w && w.ok ? { ok: true } : { ok: false, why: NOT_SENT };
 }
 module.exports = { KEY, KINDS, LABEL, MAX, fileToJob, toMoney, jobNow, kindOf, isPrivate, pdfWords, docIdOf, sha };

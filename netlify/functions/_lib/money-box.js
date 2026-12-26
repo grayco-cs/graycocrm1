@@ -154,23 +154,36 @@ function moneyDeps(storeFile, extra){
   }, extra || {});
 }
 
+/* patch MYEMAIL: a file somebody handed over from "My email" (read with his own Google sign-in): from the CRM's private file store */
+async function mailOfKept(q){
+  const b = await IM().loadRef(q.got), n = b && b.length ? JSON.parse(b.toString('utf8')) : null, f = n && n.file, buf = f ? await IM().loadRef(f.ref) : null;
+  if (!buf || !buf.length) throw new Error('the kept file could not be read');
+  return { id: 'mf_' + q.key, from: n.from || {}, to: arr(n.to), cc: arr(n.cc), subject: s(n.subject), text: s(n.text), html: '', date: s(n.date), files: [{ name: f.name, type: f.type, size: buf.length, buf: buf }], skipped: [], headers: {}, messageId: s(n.messageId) };
+}
+/* a person pressed Save on it and the reader could not place it: never lost, it waits under 📥 Possible invoices with its file (no file to show: an office to-do) */
+async function toOffice(q, mail, why, storeFile, C){
+  if (mail) { const r = await IM().addMaybe(mail, { score: 0, reasons: [], why: 'sent from My email by ' + s(q.askedBy) + ' (' + why + ')' }, { via: q.box + ' mailbox', boxes: [q.box], storeFile: storeFile }, moneyDeps(storeFile, {})); if (r && (r.already || r.files)) return true; }
+  const T = C.officeTodo || core().officeTodo;
+  return !!(await T('mailmoney_' + require('crypto').createHash('sha256').update(q.key).digest('hex').slice(0, 16), 'Money paper from an e-mail: ' + (s(q.file) || s(q.subject)).slice(0, 100), s(q.askedBy) + ' sent it from My email, but the CRM could not read it. Ask for the file and add it under Accounting.'));
+}
+
 /* the slow half: fetch and file what the queue holds (bid-inbox-background, or inline when that is not available) */
 async function drain(opts){
   opts = opts || {};
   const G = opts.gmail || require('./gmail.js');
-  if (!G.configured()) return { ok: true, skipped: 'Gmail reading is not set up' };
-  const C = opts.core || core();
+  const C = opts.core || core(), all = G.configured();
   const deadline = Date.now() + (opts.budgetMs || 600000);
   const MM = require('./money-mail.js'), FA = require('./fa-orders.js');
   const storeFile = opts.storeFile || require('../bid-inbox.js')._lib.storeFile;
   const cur = await C.kvListRead(QKEY);
-  const todo = (cur ? cur.list : []).filter(function(x){ return x && !x.done; }).slice(0, opts.max || 40);
+  const todo = (cur ? cur.list : []).filter(function(x){ return x && !x.done && (all || x.got); }).slice(0, opts.max || 40);
+  if (!all && !todo.length) return { ok: true, skipped: 'Gmail reading is not set up' };
   const out = { ok: true, read: 0, filed: [] };
   for (const q of todo) {
     if (Date.now() > deadline) break;
-    let res;
+    let res, mail = null;
     try {
-      const mail = await mailOf(G, q.box, q.id);
+      mail = q.got ? await mailOfKept(q) : await mailOf(G, q.box, q.id);
       out.read++;
       const fwd = /^\s*(fwd?|fw)\s*:/i.test(mail.subject);
       let inv = null;
@@ -200,7 +213,11 @@ async function drain(opts){
         else res = { ignored: 'not an invoice, receipt or order' };
       }
     } catch (e) { res = { error: s(e && e.message).slice(0, 160) }; }
-    const fail = !!res.error && !/404|not found/i.test(res.error);
+    let fail = !!res.error && !/404|not found/i.test(res.error);
+    if (q.asked !== undefined && (res.ignored || res.error) && (!fail || (q.tries || 0) >= 2)) {   /* patch MYEMAIL */
+      let told = false; try { told = await toOffice(q, mail, res.ignored || res.error, storeFile, C); } catch (e) {}
+      if (told) res = Object.assign({}, res, { route: 'office' }); else if ((q.tries || 0) < 20) { out.filed.push({ key: q.key, error: 'the office could not be told yet' }); await C.kvListUpdate(QKEY, function(l){ const x = l.find(function(y){ return y && y.key === q.key; }); if (!x) return null; x.tries = (x.tries || 0) + 1; return { list: l }; }); continue; }
+    }
     out.filed.push({ key: q.key, kind: res.kind || '', route: res.route || '', ignored: res.ignored || '', error: res.error || '' });
     await C.kvListUpdate(QKEY, function(l){
       const x = l.find(function(y){ return y && y.key === q.key; }); if (!x) return null;

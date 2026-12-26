@@ -177,7 +177,10 @@ async function work(me, op, q, b){
   if (op === 'save') {
     const p = await jobFor(me, b.pid), f = await fileOf(box, m, b.n), MF = require('./_lib/mailfile.js'), o = { mailbox: box, msgId: row.id, mid: row.mid, pid: s(p.id), by: low(me.who.email), from: row.from, to: row.to, subject: row.subject, at: row.at, dir: row.dir };
     const r = await MF.fileToJob(Object.assign({ file: f }, o));
-    if (r.money) { const t = await MF.toMoney(Object.assign({ kind: r.kind }, o)); return t.ok ? { ok: true, money: true, say: MF.LABEL[r.kind] + ' sent to Accounting. Money papers are filed there, not in the job files.' } : { ok: false, error: t.why }; }
+    if (r.money) { const own = !!G.ownToken(box), B = own ? G.bodyOf(m) : null;   /* his own connection: nobody else can open this mail later, so the file goes along now */
+      const t = await MF.toMoney(Object.assign({ kind: r.kind }, o, own ? { file: f, only: fileParts(m).length === 1, mail: { from: { email: row.from, name: row.fromName }, to: SA.addrs(hdr(m, 'to')).map(e => ({ email: e, name: '' })), cc: SA.addrs(hdr(m, 'cc')).map(e => ({ email: e, name: '' })), subject: row.subject, date: row.at, text: B.text || SA.textOf(B.html) } } : {}));
+      if (t.ok && own) { try { await require('./bid-inbox.js')._lib.handOffJson({ type: 'money.pull' }); } catch (e) {} }   /* read now; else the 15-minute run (mail-all.js) */
+      return t.ok ? { ok: true, money: true, say: MF.LABEL[r.kind] + ' sent to Accounting. Money papers are filed there, not in the job files.' } : { ok: false, error: t.why }; }
     return r.ok ? r : { ok: false, error: r.why };
   }
   throw err(400, 'Bad request.');
