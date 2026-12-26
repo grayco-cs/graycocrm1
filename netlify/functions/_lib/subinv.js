@@ -675,20 +675,18 @@ async function analyze(mail, files, deps){
   /* the best paper: an invoice-looking file first (by name), then PDF / Word / sheet / photo */
   const rank = { pdf: 5, docx: 5, doc: 4, xlsx: 4, xls: 3, csv: 3, image: 2, txt: 1 };
   papers.sort(function(a, b){ return ((/inv|bill|statement|pay\s*app/i.test(b.name) ? 10 : 0) + rank[b.kind]) - ((/inv|bill|statement|pay\s*app/i.test(a.name) ? 10 : 0) + rank[a.kind]); });
-  if (deps.main) papers.sort(function(a, b){ return (b.buf === deps.main ? 1 : 0) - (a.buf === deps.main ? 1 : 0); });   /* several bills in the e-mail: the sub's own one is read, not the backup */
   let used = papers[0] || null, text = used && used.buf ? textOf(used.buf, used.kind) : '';   /* patch BULKDROP: a dropped file comes already read (deps.read), without its bytes */
   let src = used ? used.kind : '';
   const bodyText = s(mail.text).replace(/\n>.*$/gm, '');
   if (!used && /\b(invoice|amount\s+due|balance\s+due|total)\b/i.test(bodyText) && /\$?\s*\d[\d,]*\.\d{2}/.test(bodyText)) { text = bodyText; src = 'email body'; }
-  /* paperOnly: the e-mail has several invoices, so its words (another invoice's PO or address) never say which job THIS paper is for */
-  const fileHay = papers.map(function(p){ return p.name; }).join(' ') + (deps.paperOnly ? '' : ' ' + subject);
+  const fileHay = papers.map(function(p){ return p.name; }).join(' ') + ' ' + subject;
   let f = null;
   if (deps.read && typeof deps.read === 'object') f = Object.assign({ by: 'crm' }, deps.read);   /* patch BULKDROP: read in the CRM (the 💳 receipt reader's AI) */
   else if (text || used) { try { f = await aiRead(deps.ai, used, text, ctx); } catch (e) { f = null; } }
-  const rx = parseText(text, { subject: deps.paperOnly ? '' : subject, vendor: who.name });
+  const rx = parseText(text, { subject: subject, vendor: who.name });
   if (!f) f = rx;
   else { ['invoiceNumber', 'invoiceDate', 'dueDate', 'terms', 'po', 'jobAddress'].forEach(function(k){ if (!s(f[k]) && s(rx[k])) f[k] = rx[k]; }); if (!(f.total > 0) && rx.total > 0) f.total = rx.total; }
-  if (!s(f.jobAddress)) f.jobAddress = (deps.paperOnly ? '' : findAddress('', subject)) || findAddress(fileHay, '');
+  if (!s(f.jobAddress)) f.jobAddress = findAddress('', subject) || findAddress(fileHay, '');
   const recvDate = centralYmd(mail.date || now);
   const read = { vendor: s(f.vendor) || who.name, vendorEmail: s(f.vendorEmail), invoiceNumber: s(f.invoiceNumber), invoiceDate: s(f.invoiceDate), dueDate: s(f.dueDate), terms: s(f.terms),
     jobAddress: s(f.jobAddress), po: s(f.po), customer: s(f.customer), lines: arr(f.lines), subtotal: r2(f.subtotal), tax: r2(f.tax), retainage: r2(f.retainage), total: r2(f.total),
@@ -706,7 +704,7 @@ async function analyze(mail, files, deps){
   if (!paperFromStaff && isOurs(read.vendorEmail, data)) read.vendorEmail = '';
   const sub = matchSub(payees, { email: who.email || read.vendorEmail, emails: [read.vendorEmail], name: who.name, vendor: read.vendor, hay: fileHay });
   /* the job: the CRM PO on the invoice first (patch MONEY), then the address / customer / job name, then the sub's open jobs */
-  const hay = text.slice(0, 20000) + ' ' + fileHay + (deps.paperOnly ? '' : ' ' + bodyText.slice(0, 4000));
+  const hay = text.slice(0, 20000) + ' ' + fileHay + ' ' + bodyText.slice(0, 4000);
   /* patch SHIPTO (owner 11/13: "match invoices from companies for job address like on ABC"): every address on the paper with the label
      it sits under (ship to / job site / deliver to / job name …; never GrayCo's own, the bill-to / remit-to last) is tried against the
      jobs, this vendor's usual spot first (_lib/shipto.js) */
@@ -813,7 +811,7 @@ async function analyze(mail, files, deps){
   const pay = payDateFor(recvDate, read);
   const proj = job ? arr(data.projects).find(function(p){ return s(p.id) === job.pid; }) : null;
   /* patch ACCTJOB: an account job (a running list of small jobs) — the work order the invoice / bill names ("WO-3", the unit, its title); none named → it stays on the account */
-  if (proj && job && AJ().isAcct(proj)) { const wo = AJ().woFor(proj, [hay, s(read.customer), s(read.jobAddress), s(read.memo), s(read.description), arr(read.lines).map(function(l){ return s(l && (l.desc || l.description)); }).join(' '), deps.paperOnly ? '' : s(subject)].join(' ')); job = Object.assign({}, job, { wo: wo || null, acct: true }); }
+  if (proj && job && AJ().isAcct(proj)) { const wo = AJ().woFor(proj, [hay, s(read.customer), s(read.jobAddress), s(read.memo), s(read.description), arr(read.lines).map(function(l){ return s(l && (l.desc || l.description)); }).join(' '), s(subject)].join(' ')); job = Object.assign({}, job, { wo: wo || null, acct: true }); }
   const subRec = sub ? payees.find(function(x){ return s(x.id) === sub.id; }) : null;
   const retPct = proj ? retainageFor(proj, subRec || (sub ? { id: sub.id, name: sub.name, retainagePct: sub.retainagePct } : null)) : 0;
   const retainage = read.retainage > 0 ? read.retainage : (retPct ? r2(read.total * retPct / 100) : 0);
