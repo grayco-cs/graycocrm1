@@ -198,6 +198,9 @@ async function take(mail, o){
   const cur = await list(o);
   const same = cur.find(x => x && (x.id === id || (mid && x.mid === mid))) || (shas.length ? cur.find(x => x && arr(x.files).some(f => f && shas.indexOf(f.sha) >= 0)) : null);
   if (same) {
+    /* this very e-mail again (the server stopped half-way): its Approvals card may still be missing */
+    if (same.id === id && same.status === 'open') { let d = {}; try { d = (o.crmData ? await o.crmData() : await core().kvRead(['projects', 'customers', 'subs', 'vendors', 'ccw_suppliers', 'gc_claims', 'gc_deleted_projects'])) || {}; } catch (e) { d = {}; }
+      const r = await (o.ensureCards ? o.ensureCards([same], d) : require('./crmappr.js').ensure([same], d)).catch(() => null); if (!r || r.ok === false) throw new Error('its Approvals card could not be checked'); }
     await store(o).cas(KEY, v => { const l = arr(v), x = l.find(y => y && y.id === same.id); if (!x) return undefined; x.again = (x.again || 0) + 1; x.againAt = at; return l; });
     return { ok: true, already: true, id: same.id, sameFile: same.id !== id && !(mid && same.mid === mid) };
   }

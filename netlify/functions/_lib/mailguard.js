@@ -99,6 +99,10 @@ function ctxKind(){ const c = ALS && ALS.getStore(); return c ? c.kind : ''; }
 /* ── the store (tests swap D) ── */
 const MEM = { kv: {}, hits: {} };
 let TABLE = null, TABLE_AT = 0, HITS_RPC = null;
+/* a read that failed because the database was busy: asked once more */
+function busyAnswer(r){ return !!r && (r.status >= 500 || r.status === 408 || r.status === 429); }
+async function twice(get){ let r = null, err = null; for (let i = 0; i < 2; i++) { if (i) await new Promise(z => setTimeout(z, 200 + Math.random() * 300)); err = null; try { r = await get(); if (!busyAnswer(r)) return r; } catch (e) { err = e; } } if (err) throw err; return r; }
+const UNREAD = 'the list of known senders could not be read yet';
 const D = {
   now: () => Date.now(),
   async sb(path, opts){ const k = sbKey(); if (!k) throw new Error('no service key'); opts = opts || {};
@@ -114,10 +118,12 @@ const D = {
     return { exists: !!row, v: v, at: row ? s(row.updated_at) : '' }; },
   async cas(key, fn){
     const T = await D.table();
-    for (let i = 0; i < 6; i++) {
+    const end = process.hrtime.bigint() + 5000000000n;   /* five seconds with random waits: twenty holds at one moment all get their turn */
+    for (let i = 0; i < 200; i++) {
+      if (i) { if (process.hrtime.bigint() > end) break; await new Promise(z => setTimeout(z, 15 + Math.random() * Math.min(600, 60 * Math.pow(1.5, Math.min(i, 6))))); }
       const cur = await D.read(key), next = fn(cur.v == null ? null : JSON.parse(JSON.stringify(cur.v)));
       if (next === undefined) return { ok: true, unchanged: true, value: cur.v };
-      const at = new Date().toISOString(); let r;
+      const at = require('./kvlist.js').newStamp(cur.at); let r;
       if (cur.exists) { r = await D.sb(T + '?key=eq.' + encodeURIComponent(key) + '&updated_at=eq.' + encodeURIComponent(cur.at), { method: 'PATCH', headers: { Prefer: 'return=representation' }, body: JSON.stringify({ value: next, updated_at: at }) });
         if (r.ok) { const rows = await r.json().catch(() => []); if (Array.isArray(rows) && rows.length) return { ok: true, value: next }; } }
       else { r = await D.sb(T, { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ key: key, value: next, updated_at: at }) }); if (r.ok) return { ok: true, value: next }; }
@@ -136,16 +142,16 @@ const D = {
   },
   /* the people: active team e-mails (gc_staff + the CRM's users list) and the Admins */
   async people(){
-    let users = [], staff = [];
-    try { const r = await D.sb('gc_kv?select=value&key=eq.users'); if (r.ok) { const rows = await r.json(); users = list(rows && rows[0] && rows[0].value); } } catch (e) {}
-    try { const r = await D.sb('gc_staff?select=*'); if (r.ok) staff = list(await r.json()); } catch (e) {}
-    return { users, staff };
+    let users = [], staff = [], bad = false;   /* bad: a list could not be read (database busy) — never taken for "there is nobody" */
+    try { const r = await twice(() => D.sb('gc_kv?select=value&key=eq.users')); if (r.ok) { const rows = await r.json(); users = list(rows && rows[0] && rows[0].value); } else bad = busyAnswer(r); } catch (e) { bad = true; }
+    try { const r = await twice(() => D.sb('gc_staff?select=*')); if (r.ok) staff = list(await r.json()); else bad = bad || busyAnswer(r); } catch (e) { bad = true; }
+    return { users, staff, bad };
   },
   /* the e-mail addresses the CRM's own lists hold (subs, vendors, suppliers, customers, claims) — scraped, never shown */
   async crmEmails(keys){
     const out = new Set(); keys = [].concat.apply([], keys.map(require('./kvpieces.js').keysOf));   /* a long list is kept in pieces */
-    try { const r = await D.sb('gc_kv?select=key,value&key=in.(' + keys.map(encodeURIComponent).join(',') + ')'); if (r.ok) { const rows = await r.json();
-      (Array.isArray(rows) ? rows : []).forEach(row => { (JSON.stringify(row.value || '').match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi) || []).forEach(e => out.add(low(e))); }); } } catch (e) {}
+    try { const r = await twice(() => D.sb('gc_kv?select=key,value&key=in.(' + keys.map(encodeURIComponent).join(',') + ')')); if (!r.ok) out.bad = busyAnswer(r); if (r.ok) { const rows = await r.json();
+      (Array.isArray(rows) ? rows : []).forEach(row => { (JSON.stringify(row.value || '').match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi) || []).forEach(e => out.add(low(e))); }); } } catch (e) { out.bad = true; }
     return out;
   },
   /* the digest's delivery: an Approvals card + phone push + e-mail to every Admin (by role) */
@@ -235,10 +241,10 @@ async function alertNow(label){ const a = await adminEmails(); if (a.length) awa
 
 /* ── who ── */
 let PPL = null, PPL_AT = 0;
-async function people(){ if (PPL && D.now() - PPL_AT < 300000) return PPL; const p = await D.people(); PPL = p; PPL_AT = D.now(); return p; }
+async function people(){ if (PPL && D.now() - PPL_AT < 300000) return PPL; const p = await D.people(); if (p && p.bad) { if (PPL) return PPL; return p; } PPL = p; PPL_AT = D.now(); return p; }
 function activeUser(u){ try { return require('./people.js').isActive(u); } catch (e) { return u.active !== false && !u.departed; } }
 async function teamSet(){
-  const p = await people(), set = new Set(), off = new Set();
+  const p = await people(), set = new Set(), off = new Set(); set.bad = !!p.bad;   /* bad: a list could not be read */
   list(p.staff).forEach(r => { const e = low(r.email); if (!e) return; if (r.active === false) off.add(e); else set.add(e); });
   list(p.users).forEach(u => { const e = low(u.email); if (e && /@([a-z0-9-]+\.)*grayco-cs\.com$/.test(e) && activeUser(u) && !off.has(e)) set.add(e); });
   return set;
@@ -277,21 +283,25 @@ function spoofed(v){ return v.dmarc === 'fail' || (v.spf === 'fail' && v.dkim !=
 
 /* ── known senders (per address) ── */
 let KN = null, KN_AT = 0, CRMK = {}, CRMK_AT = {};
-async function knownList(fresh){ if (!fresh && KN && D.now() - KN_AT < 60000) return KN; try { KN = list((await D.read(KEYS.known)).v); } catch (e) { KN = KN || []; } KN_AT = D.now(); return KN; }
+async function knownList(fresh){ if (!fresh && KN && D.now() - KN_AT < 60000) return KN; try { KN = list((await D.read(KEYS.known)).v); } catch (e) { if (KN) return KN; const l = []; l.bad = true; return l; } KN_AT = D.now(); return KN; }
 const CRM_KEYS = { invoices: ['subs', 'vendors', 'gc_supplier_accounts'], receipts: ['subs', 'vendors', 'gc_supplier_accounts'], orders: ['subs', 'vendors', 'gc_supplier_accounts'],
   claims: ['gc_claims', 'customers', 'subs', 'vendors'], bids: ['subs', 'vendors', 'gc_supplier_accounts', 'gc_bid_bidders'] };
+/* true / false; when a list could not be read and the sender is on none of the others: throws (the e-mail is tried again, never held as a stranger) */
 async function isKnown(email, box){
   email = low(email); const dom = domOf(email); if (!email || !dom) return false;
-  if ((await teamSet()).has(email)) return true;
+  const team = await teamSet(); if (team.has(email)) return true;
+  let bad = team.bad;
   const st = await settings();
   if ((box === 'bids' || box === 'leads') /* SEENKEEP: plan rooms write to leads@ too; a busy bid day must not block them */ && st.mail.knownDomains.some(d => dom === d || dom.endsWith('.' + d))) return true;
   if (box === 'claims' && st.mail.knownDomains.some(d => dom === d || dom.endsWith('.' + d))) return true;
-  const kn = await knownList();
+  const kn = await knownList(); bad = bad || !!kn.bad;
   if (kn.some(k => (k.v === email || (k.v === '@' + dom && !FREE.test(email))) && (!Array.isArray(k.boxes) || k.boxes.indexOf('*') >= 0 || k.boxes.indexOf(box) >= 0))) return true;
-  const keys = CRM_KEYS[box]; if (!keys) return false;
-  if (!CRMK[box] || D.now() - (CRMK_AT[box] || 0) > 600000) { CRMK[box] = await D.crmEmails(keys); CRMK_AT[box] = D.now(); }
-  const set = CRMK[box]; if (set.has(email)) return true;
+  const keys = CRM_KEYS[box]; if (!keys) { if (bad) throw Object.assign(new Error(UNREAD), { unread: true }); return false; }
+  let set = CRMK[box];
+  if (!set || D.now() - (CRMK_AT[box] || 0) > 600000) { const got = await D.crmEmails(keys); if (!got.bad) { CRMK[box] = set = got; CRMK_AT[box] = D.now(); } else if (!set) { set = got; bad = true; } }
+  if (set.has(email)) return true;
   if (!FREE.test(email) && !/grayco-cs\.com$/.test(dom)) { for (const e of set) if (domOf(e) === dom) return true; }
+  if (bad) throw Object.assign(new Error(UNREAD), { unread: true });
   return false;
 }
 async function addKnown(email, box, by){
@@ -321,7 +331,7 @@ async function quarantine(src, data, mail, box, reason, code, v){
 }
 
 /* ── inbound, before anything is downloaded ── */
-async function pre(data, src){
+async function pre(data, src, o){   /* o.again: the same e-mail tried once more — it is not counted a second time for the flood limits */
   let st; try { st = await settings(); } catch (e) { return null; }
   if (!st.on) return null;
   const d = data || {}, from = emailOf(d.from), box = src === 'claims' ? 'claims' : boxOf([].concat(d.to || [], d.cc || []));
@@ -330,11 +340,11 @@ async function pre(data, src){
     if (from && !FREE.test(from) && await isBlocked('domain', domOf(from))) return await quarantine(src, d, null, box, 'Blocked e-mail domain', 'blocked');
     const S = await state();
     if (S.paused && (S.paused[box] || S.paused.all)) return await quarantine(src, d, null, box, 'This address is paused after a flood — waiting for an Admin to resume it', 'paused');
-    const n1 = from ? await D.hit('ms:' + h(from), 3600) : 0, n2 = await D.hit('mb:' + box, 3600), n3 = await D.hit('ma', 3600);
+    const one = o && o.again ? 0 : 1, n1 = from ? await D.hit('ms:' + h(from), 3600, one) : 0, n2 = await D.hit('mb:' + box, 3600, one), n3 = await D.hit('ma', 3600, one);
     if (n3 > st.mail.allHour) { await setState(o => { o.paused = obj(o.paused); if (o.paused.all) return undefined; o.paused.all = { at: new Date(D.now()).toISOString(), why: n3 + ' e-mails in one hour (limit ' + st.mail.allHour + ')' }; });
       await incident('mail-flood-all', 'all', 'Mail flood — every CRM address paused (' + st.mail.allHour + '+ e-mails / hour)', 'critical'); return await quarantine(src, d, null, box, 'Mail flood — all addresses paused', 'flood'); }
     if (n1 > st.mail.senderHour) {
-      const known = await isKnown(from, box).catch(() => false);
+      const known = await isKnown(from, box).catch(e => !!(e && e.unread));
       if (!known || n1 > st.mail.senderHour * st.mail.knownMult) { await block('sender', from, n1 + ' e-mails in one hour', from); return await quarantine(src, d, null, box, 'Too many e-mails from this sender — blocked until an Admin reviews', 'flood'); }
       if (box === 'claims') { await incident('mail-busy-claims', h(from), 'A known sender sent more than ' + st.mail.senderHour + ' claim e-mails in an hour (all kept)', 'info'); return null; }   /* patch CLAIMSMAIL: a busy adjuster or program is never held */
       await incident('mail-slow-known', h(from), 'A known sender passed ' + st.mail.senderHour + ' e-mails / hour — held for review', 'medium');
@@ -356,6 +366,7 @@ async function post(data, mail, recips, src){
     if (spoofed(v)) { await incident('spoof', box, 'Spoofed sender rejected (' + box + '@)', box === 'crm' ? 'high' : 'medium'); return await quarantine(src, data, mail, box, 'Failed SPF / DKIM / DMARC — the From address looks forged', 'spoof', v); }
     if (pol === 'team') {
       const team = await teamSet();
+      if (!team.has(from) && team.bad) return { status: 503, body: { ok: false, inbox: box, error: UNREAD + ' — retry' } };
       if (!team.has(from)) { await incident('crm-outsider', box, box + '@: e-mail from someone not on the GrayCo team (dropped)', 'medium'); return await quarantine(src, data, mail, box, 'Not an active GrayCo team member — ' + box + '@ takes only GrayCo people', 'not-team', v); }
       if (!passes(v, from) && !(st.mail.noVerdict === 'allow' && !v.any)) { await incident('crm-unverified', box, box + '@: a GrayCo address that did not pass SPF / DKIM / DMARC', 'high'); return await quarantine(src, data, mail, box, v.any ? 'Did not pass SPF / DKIM / DMARC' : 'No SPF / DKIM / DMARC verdict from the mail provider', 'unverified', v); }
     } else if (pol === 'known') {
@@ -378,7 +389,7 @@ async function post(data, mail, recips, src){
     }
     mail.files = keep;
     if (files.length && !keep.length && dups && /^(invoices|receipts|claims|bids)$/.test(box)) { await incident('dup-files', box, 'Repeated files ignored (' + box + '@)', 'info'); return { status: 200, body: { ok: true, inbox: box, ignored: 'every file was already received (🛡 guard)', guard: 'dup' } }; }
-  } catch (e) { try { console.log('[mailguard] post check skipped: ' + s(e && e.message).slice(0, 80)); } catch (x) {} }
+  } catch (e) { if (e && e.unread) return { status: 503, body: { ok: false, inbox: box, error: UNREAD + ' — retry' } }; try { console.log('[mailguard] post check skipped: ' + s(e && e.message).slice(0, 80)); } catch (x) {} }
   return null;
 }
 

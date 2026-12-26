@@ -394,9 +394,12 @@ async function fileLead(f, extra){
   const toMit = !rec.companyId && (rec.emergency === true || ex0.emergency === true || /emergency/i.test(String(rec.urgency || ex0.urgency || f.urgency || '')) || /emergency/i.test(String(f.service || '')) || emWords || /board[- ]?up|\btarp/i.test(emTxt));
   let action = '', dupOf = null;   /* patch LSA2 */
   const noRepeat = !!extra.partner || /^(Customer referral|Portal request|Referral\b|Warranty|Seasonal)/i.test(src) || f.type === 'magnet' || (extra.leadExtra || {}).notSpam === true;   /* patch APPRFAST */
-  await L().kvCas(L().KV, v => { const have = arr(v).some(x => x && String(x.id) === String(id)); const r2 = (toMit && !have) ? Object.assign({}, rec, { companyId: 'mitigation' }) : rec; if (r2 !== rec) rec.companyId = 'mitigation'; if (!have) { const dup = lsaDupOf(arr(v), rec, id); if (dup) { lsaFold(dup, rec, at); action = 'merged'; dupOf = dup; return arr(v); } }   /* patch LSA2: LSADEDUPE */
-    if (!have && !noRepeat) { const rp = repeatOf(arr(v), rec, id); if (rp) { repeatFold(rp, rec, at); action = 'merged'; dupOf = rp; return arr(v); } }
-    if (!have && !noRepeat) { let nd = null; try { nd = NODUP().guardLead(arr(v), rec); } catch (e) { nd = null; } if (nd) { NODUP().foldLead(nd, rec, at, extra.formLabel || T.label); action = 'merged'; dupOf = nd; return arr(v); } }   /* patch NODUPES: an exact copy of an OPEN lead (same phone / e-mail, no other address or name — dupes-core.js) older than 30 days joins it too */   /* patch APPRFAST: a repeat within 30 days joins the open lead */ const o = L().upsert(arr(v), r2); action = o.action; return o.items; });
+  /* joined to a lead that is there: which one, kept on it, so the same e-mail filed again after a stop is not "sent again" */
+  const joined = x => { x.leadExtra = Object.assign({}, x.leadExtra || {}, { joinedIds: arr((x.leadExtra || {}).joinedIds).concat([id]).slice(-20) }); };
+  await L().kvCas(L().KV, v => { const was = arr(v).find(x => x && arr((x.leadExtra || {}).joinedIds).indexOf(id) >= 0); if (was) { action = 'merged'; dupOf = was; return undefined; }
+    const have = arr(v).some(x => x && String(x.id) === String(id)); const r2 = (toMit && !have) ? Object.assign({}, rec, { companyId: 'mitigation' }) : rec; if (r2 !== rec) rec.companyId = 'mitigation'; if (!have) { const dup = lsaDupOf(arr(v), rec, id); if (dup) { lsaFold(dup, rec, at); joined(dup); action = 'merged'; dupOf = dup; return arr(v); } }   /* patch LSA2: LSADEDUPE */
+    if (!have && !noRepeat) { const rp = repeatOf(arr(v), rec, id); if (rp) { repeatFold(rp, rec, at); joined(rp); action = 'merged'; dupOf = rp; return arr(v); } }
+    if (!have && !noRepeat) { let nd = null; try { nd = NODUP().guardLead(arr(v), rec); } catch (e) { nd = null; } if (nd) { NODUP().foldLead(nd, rec, at, extra.formLabel || T.label); joined(nd); action = 'merged'; dupOf = nd; return arr(v); } }   /* patch NODUPES: an exact copy of an OPEN lead (same phone / e-mail, no other address or name — dupes-core.js) older than 30 days joins it too */   /* patch APPRFAST: a repeat within 30 days joins the open lead */ const o = L().upsert(arr(v), r2); action = o.action; return o.items; });
   if (dupOf) return { id: dupOf.id, rec: dupOf, action, customer: cust, mergedFrom: id };   /* patch LSA2 */
   if (action === 'added') { try { const p = await L().routeLead(id); if (p) Object.assign(rec, p); } catch (e) {} }   /* patch HOT2: routed by its type (lead roles) */
   return { id, rec, action, customer: cust };
@@ -862,7 +865,11 @@ exports.fromEmail = async function(mail, opts){
   if (f.type === 'roofprice') f.type = 'estimate';
   const sid = crypto.createHash('sha256').update('leads@|' + (s(mail.messageId) || s(mail.id) || (low(f.email) + '|' + f.phone + '|' + s(mail.subject) + '|' + s(mail.date)))).digest('hex').slice(0, 24);
   const r = await fileLead(f, { sid, screened: true /* patch SPAM2: screenForm above */, source: lsa ? 'Google LSA' : MAIL_SOURCE, leadExtra: lsa ? Object.assign({ mkSource: 'Google Ads', leadSource: 'Google LSA', lsaCheck: 'pending', lsaLink: lsaLinkOf(s(mail.html) + ' ' + text) }, lsaMore, /phone (call|lead)|call lead|called (you|your business)|missed (a )?call|new call|answered call/i.test(s(mail.subject) + ' ' + text.slice(0, 2000)) ? { lsaCall: true } : {}) : undefined   /* LSACALL: Google's "phone lead" e-mail */ /* LSACHECK */, how: 'from an e-mail to leads@grayco-cs.com' + (s(mail.subject) ? ' ("' + clip(mail.subject, 80) + '")' : ''), notes: mail.rawRef ? ['The e-mail is kept on the lead (Lead Inbox).'] : [] });
-  const alerts = r.action === 'added' && !quiet ? await alertLead(r.rec) : { skipped: quiet ? 'filed from crm@' : r.action };
+  /* the same e-mail again: the lead is there, but the server may have stopped before anyone was told. The alert claims each lead once, so it never goes twice */
+  let tell = r.action === 'added' ? r.rec : null;
+  if (!tell && !quiet && !r.mergedFrom && r.id) { const it = arr(await L().kvGet(L().KV)).find(x => x && x.id === r.id); if (it && it.status === 'new' && Date.now() - Date.parse(it.receivedAt || 0) < 864e5) tell = it; }
+  const alerts = tell && !quiet ? await alertLead(tell) : { skipped: quiet ? 'filed from crm@' : r.action };
+  if (alerts && alerts.error) throw new Error('the lead is kept, but its people could not be told yet');   /* tried again */
   return { ok: true, lead: r.id, action: r.action, alerts, type: f.type };
 };
 

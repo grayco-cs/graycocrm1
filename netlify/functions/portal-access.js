@@ -2668,6 +2668,8 @@ async function pBidSave(sub, body){
 /* ── messages (customer per job; sub per job + sub) ─────────────────────────── */
 async function msgInsert(pid, party, side, author, text, files, opt){
   const id = opt && opt.id ? opt.id : newId(opt && opt.via === 'text' ? 'MTX' : opt && opt.auto ? 'MAU' : 'M');   /* patch PORTALREPLY: MAU = the system's own post, not an answer */   /* patch MSGONE: opt.id = the page's own id for this message */   /* patch PORTALTEXT: a PM's answer by text (the CRM shows "via text") */
+  /* opt.again: this id is made from the e-mail; is it there already (the server stopped half-way), only what comes after it is done */
+  if (!(opt && opt.again && ((await dbGet('gc_portal_msg', 'select=id&id=' + eq(id) + '&limit=1')) || []).some(function(x){ return x && s(x.id) === id; })))
   await dbPost('gc_portal_msg', { id: id, project_id: s(pid), party: party, side: side, author: clip(author, 80), text: clip(text, 4000),
     files: (files || []).map(function(f){ return { ref: s(f.ref), name: clip(f.name, 120), type: s(f.type) }; }).filter(function(f){ return refPath(f.ref); }) });
   /* patch PORTALTEXT2: a GrayCo answer in a customer's thread (the CRM or a text code) stops that thread's escalation (office / Owners) */
