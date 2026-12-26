@@ -4289,12 +4289,14 @@ W.fetch = function(input, init){
   var h = {}; try { new Headers(init.headers || undefined).forEach(function(v, k){ h[k] = v; }); } catch (e) {} h['prefer'] = 'return=representation'; h['content-type'] = 'application/json';
   var row = Object.assign({}, b); delete row.key;
   return inner.call(self, u, Object.assign({}, i2, { method: 'PATCH', headers: h, body: JSON.stringify(row) })).then(function(r){
+    var raced = function(){ S.raced++; return new Response('{}', { status: 409, headers: { 'x-gc-raced': '1', 'Content-Type': 'application/json' } }); };
+    if (r && r.status >= 500) return raced();   /* patch SAVEFAULT: it may have landed: read again and join, never the whole list over it */
     if (!r || !r.ok) return plain();
     return r.json().then(function(x){
       if (!Array.isArray(x)) return plain();
       if (x.length) { S.sent++; return new Response(null, { status: 201 }); }
-      S.raced++; return new Response('{}', { status: 409, headers: { 'x-gc-raced': '1', 'Content-Type': 'application/json' } });
-    }, plain);
+      return raced();
+    }, raced);
   });
 };
 })();
@@ -4522,7 +4524,7 @@ function add3(b, c, r, d){
   return r;
 }
 /* the copy to compare with next time, when this device's own copy is not the cloud's word for word: what is missing here was not received, not deleted */
-function lack(q, r){ var o = {}; Object.keys(q).forEach(function(k){ if (r[k] !== undefined) o[k] = q[k]; }); return o; }
+function both(q, r){ var o = {}; Object.keys(q).forEach(function(k){ if (r[k] === undefined) return; var v = META[k] ? q[k] : com(undefined, r[k], q[k], 0); if (v !== undefined) o[k] = v; }); return o; }   /* patch SAVEFAULT */
 /* patch SENDLESS: the common copies this device had before (PREV), and per field the last change that came IN from the cloud (CAME: from → to, when).
    A page nobody has touched since can still be working on the copy from before (its screen, an automatic step): what it shows as before is
    "not caught up", never a change made here. As soon as a person taps or types on this page, what the page says counts as before. */
@@ -4539,8 +4541,36 @@ function setBase(id, q, came, t0){
 function mineAt(r, c, k){ var f = isO(r._fe) && r._fe[k], g = isO(c._fe) && c._fe[k]; return !!f && ts(f.at) > ts(g && g.at) && (f.v === r[k] || same(f.v, r[k])); }
 /* a half copy: its own note still has the value, the field is missing. Not received, not emptied by anybody. */
 function half(r, k){ var f = isO(r._fe) && r._fe[k]; return r[k] === undefined && !!f && f.v !== undefined && f.v !== null && f.v !== ''; }
+/* patch SAVEFAULT: what both sides have after an upload: p = what this device had, r = what went up (with what others added), b = the common copy before.
+   Item by item and field by field; what is only in r was not received here yet, so it is not common (and never looks deleted here later) */
+function com(b, p, r, d){
+  if (canon(p) === canon(r)) return r;
+  if (p === undefined || r === undefined) return b;
+  if (Array.isArray(p) && Array.isArray(r)) {
+    var kb = {}, kp = {}, kr = {}, dup = false, idx = function(l, m){ (Array.isArray(l) ? l : []).forEach(function(x){ var k = ikey(x); if (k in m) dup = true; m[k] = x; }); };
+    idx(b, kb); idx(p, kp); idx(r, kr); if (dup) return b;
+    var out = []; r.forEach(function(x){ var k = ikey(x), v = k in kp ? com(kb[k], kp[k], x, d + 1) : kb[k]; if (v !== undefined) out.push(v); });
+    Object.keys(kb).forEach(function(k){ if (!(k in kr) && k in kp) out.push(kb[k]); });
+    return out;
+  }
+  if (isO(p) && isO(r) && d < 8) { var o = {}, bb = isO(b) ? b : {}; Object.keys(Object.assign({}, bb, p, r)).forEach(function(k){ var v = com(bb[k], p[k], r[k], d + 1); if (v !== undefined) o[k] = v; }); return o; }
+  return b;
+}
+/* patch SAVEFAULT: an item both copies have, changed here (it is like no earlier common copy of it): that change goes onto the newer item. Compared with the
+   earlier copy it is closest to, so an item that is only behind changes nothing */
+function ticks(nv, ov, was){
+  var ko = {}, ch = false; ov.forEach(function(x){ ko[ikey(x)] = x; });
+  var far = function(a, b){ if (!isO(a) || !isO(b)) return 99; return Object.keys(Object.assign({}, a, b)).filter(function(k){ return canon(a[k]) !== canon(b[k]); }).length; };
+  var out = nv.map(function(x){
+    var k = ikey(x), y = ko[k]; if (k.charAt(0) !== 'i' || y === undefined || canon(x) === canon(y)) return x;
+    var best = null, n = 1e9; was.forEach(function(l){ (Array.isArray(l) ? l : []).forEach(function(w){ if (ikey(w) !== k) return; var f = far(w, y); if (f <= n) { n = f; best = w; } }); });
+    if (!best || n === 0) return x; var v = m3(best, x, y, false, 1); if (canon(v) !== canon(x)) { ch = true; return v; } return x;
+  });
+  return ch ? out : nv;
+}
 /* field k: the newer copy's value nv plus what only the old copy ov has, never what an earlier common copy had (that was taken off since) */
-function plusNew(nv, ov, was){
+function plusNew(nv, ov, was, here){
+  if (here && Array.isArray(nv) && Array.isArray(ov)) nv = ticks(nv, ov, was);   /* patch SAVEFAULT */
   if (ov === undefined || same(nv, ov)) return nv;
   if (nv === undefined) return was.length ? undefined : ov;
   if (Array.isArray(nv) && Array.isArray(ov)) { var kn = {}; [nv].concat(was).forEach(function(l){ (Array.isArray(l) ? l : []).forEach(function(x){ kn[ikey(x)] = 1; }); }); var add = ov.filter(function(x){ var k = ikey(x); return k.charAt(0) === 'i' && !kn[k]; }); return add.length ? nv.concat(add) : nv; }
@@ -4551,7 +4581,8 @@ function catchUp(id, b, c, r){
   var o = null, take = function(k, v){ if (!o) o = Object.assign({}, r); if (v === undefined) delete o[k]; else o[k] = v; };
   var had = function(k){ return (PREV[id] || []).map(function(p){ return p.r[k]; }).filter(function(v){ return v !== undefined; }); };
   if (at(r) < at(b)) {   /* older than what this device already had: the newer one, plus what only this copy has */
-    o = Object.assign({}, b); Object.keys(r).forEach(function(k){ if (META[k] || k === '_fe') return; if (mineAt(r, c, k)) o[k] = r[k]; else { var v = plusNew(b[k], r[k], had(k)); if (v !== undefined) o[k] = v; } });
+    var old1 = (PREV[id] || [])[0], here = !!old1 && at(r) > at(old1.r);   /* patch SAVEFAULT: saved here after a copy this page knows */
+    o = Object.assign({}, b); Object.keys(r).forEach(function(k){ if (META[k] || k === '_fe') return; if (mineAt(r, c, k)) o[k] = r[k]; else { var v = plusNew(b[k], r[k], had(k), here); if (v !== undefined) o[k] = v; } });
     if (isO(r._fe) && Object.keys(r._fe).some(function(k){ return mineAt(r, c, k); })) { o._fe = Object.assign({}, b._fe); Object.keys(r._fe).forEach(function(k){ if (mineAt(r, c, k)) { o._fe[k] = r._fe[k]; if (r[k] === undefined) delete o[k]; } }); }
     return bare(o) === bare(b) ? b : o;
   }
@@ -4603,7 +4634,7 @@ var api = W._gcJob3 = {
     return out || next;
   },
   /* this device's list is written: where it is the cloud's copy, that is the new common copy */
-  disk: function(l){ if (Array.isArray(l)) l.forEach(function(r){ var id = idOf(r), q = id && SEEN[id]; if (!q || !at(q) || at(q) !== at(r) || BASE[id] === q) return; if (q === r || bare(q) === bare(r)) setBase(id, q, true); else if (!BASE[id]) BASE[id] = lack(q, r); }); },   /* patch SENDLESS: the same time stamp with other content is not a common copy */
+  disk: function(l){ if (Array.isArray(l)) l.forEach(function(r){ var id = idOf(r), q = id && SEEN[id]; if (!q || !at(q) || at(q) !== at(r) || BASE[id] === q) return; if (q === r || bare(q) === bare(r)) setBase(id, q, true); else if (!BASE[id]) BASE[id] = both(q, r); }); },   /* patch SENDLESS: the same time stamp with other content is not a common copy */
   /* right before the upload: rows = the parsed body, cloud = the list read a moment ago (null: no answer — the last one seen) */
   wire: function(rows, cloud, KEY, t0){
     var C = {}, M = {}, P = {}; Object.defineProperty(M, '\u0000pre', { value: P }); Object.defineProperty(M, '\u0000cloud', { value: C }); Object.defineProperty(M, '\u0000t', { value: t0 || Date.now() }); if (Array.isArray(cloud)) { cloud.forEach(function(r){ var id = idOf(r); if (id) C[id] = r; }); }
@@ -4644,8 +4675,8 @@ var api = W._gcJob3 = {
       /* field by field: only what this device has too is common now. What was put in on the way out is not here yet; the order of the words does not matter
          (the database has its own), or a later "off again" would look like "never changed" and the cloud's "on" would win. */
       var p = M && M['\u0000pre'] && M['\u0000pre'][id], b = BASE[id], c = M && M['\u0000cloud'] && M['\u0000cloud'][id], t = M && M['\u0000t'];   /* what the cloud had already: it came from there when this upload began, this page may not show it yet; a tap since then is newer */
-      if (!p || same(p, r)) { setBase(id, r, c, t); return; } if (!b) { BASE[id] = lack(r, p); return; }
-      var q = Object.assign({}, b); Object.keys(Object.assign({}, b, p, r)).forEach(function(k){ if (META[k] || canon(p[k]) !== canon(r[k])) return; if (r[k] === undefined) delete q[k]; else q[k] = r[k]; });
+      if (!p || same(p, r)) { setBase(id, r, c, t); return; } if (!b) { BASE[id] = both(r, p); return; }
+      var q = Object.assign({}, b); Object.keys(Object.assign({}, b, p, r)).forEach(function(k){ if (META[k]) return; var v = com(b[k], p[k], r[k], 0); if (v === undefined) delete q[k]; else q[k] = v; });   /* patch SAVEFAULT */
       if (at(p) > at(b)) { q.updatedAt = p.updatedAt; q.savedAt = p.savedAt; } setBase(id, q, c, t); }); }); }   /* patch SENDLESS */
 };
 /* this device's list as it was when the page opened, read before anything starts */
@@ -99384,8 +99415,10 @@ var _wkSig = {};
 function _wkOf(r){ var o = {}; Object.keys(r).sort().forEach(function(k){ if(k !== 'updatedAt' && k !== 'savedAt') o[k] = r[k]; }); return JSON.stringify(o); }
 function _wkAt(r){ var t = Date.parse((r && (r.updatedAt || r.savedAt)) || ''); return isNaN(t) ? 0 : t; }
 function _wkSeed(key, list){ try{ if(!CORE[key] || _wkSig[key] || !Array.isArray(list) || list.length <= 2000) return; var m = new Map(); list.forEach(function(r){ if(r && r.id != null) m.set(String(r.id), { s:_wkOf(r), t:_wkAt(r) }); }); _wkSig[key] = m; }catch(e){} }
+/* patch SAVEFAULT: h = what the row said before (the last 4 copies seen here), so an old copy is told from a change made on a copy a little behind */
+function _wkKnow(p, sig, t){ return { s:sig, t:t, h: p && p.s !== sig ? (p.h || []).concat([{ s:p.s, t:p.t }]).slice(-4) : p && p.h }; }
 function _wkMark(key, value, now, act){
-  var had = _wkLast[key], old = _wkSig[key], m = new Map(), back = [];
+  var had = _wkLast[key], old = _wkSig[key], m = new Map(), back = [], late = [], n0 = Date.now(), near = !act && window.__GC_NOSTAMP__ !== true && n0 - (+window.__GC_LAST_INPUT__ || 0) < 1200000;
   var put = function(r){ r.updatedAt = now; if(!r.savedAt) r.savedAt = now; };
   value.forEach(function(r){
     if(!r || typeof r !== 'object') return;
@@ -99395,10 +99428,12 @@ function _wkMark(key, value, now, act){
     if(act){
       if(!old || !id){ if(!_wkAt(r)) put(r); }            /* nothing to compare with yet: a time only where there is none */
       else if(!p) put(r);                                  /* added */
-      else if(p.s !== sig && !(_wkAt(r) > p.t)){ if(_wkAt(r) < p.t) back.push(r); else put(r); }   /* a later time of its own: it came with it */
-    }
-    if(id) m.set(id, { s:sig, t:_wkAt(r) });
+      else if(p.s !== sig && !(_wkAt(r) > p.t)){ if(_wkAt(r) < p.t){ if(!(p.h || []).some(function(q){ return q.s === sig; })){ if((p.h || []).some(function(q){ return q.t === _wkAt(r); })) put(r); else back.push(r); } } else put(r); }   /* a later time of its own: it came with it */
+    } else if(old && p && p.s !== sig && _wkAt(r) === p.t && !(p.h || []).some(function(q){ return q.s === sig; })){ late.push([r, p]); }   /* patch SAVEFAULT: changed with no time of its own and nobody clicking */
+    if(id) m.set(id, _wkKnow(p, sig, _wkAt(r)));
   });
+  /* patch SAVEFAULT: a person was here a moment ago and one or a few rows finished late (an upload): marked now. Else they stay "not marked yet" for the next click */
+  late.forEach(function(x){ var r = x[0], id = String(r.id); if(near && late.length <= 20){ put(r); m.get(id).t = _wkAt(r); } else m.set(id, x[1]); });
   if(back.length <= 20) back.forEach(function(r){ put(r); if(r.id != null) m.get(String(r.id)).t = _wkAt(r); });   /* one or a few: a person's edit on an older copy. Many: an old list, never marked new */
   _wkSig[key] = m;
 }
@@ -349439,17 +349474,24 @@ W._gcDocShareRef = function(pid, name, data){
 function noteTxt(v){ return s(v).replace(/\r/g, '').trim(); }
 function lines(v){ return noteTxt(v).split('\n').map(function(x){ return x.trim(); }).filter(Boolean); }
 function has(notes, t){ var L = lines(t); if (!L.length) return true; var N = {}; lines(notes).forEach(function(x){ N[x] = 1; }); return L.every(function(x){ return N[x]; }); }   /* whole lines, never a part of a longer line */
+/* patch NOTETAIL: the lines of was in notes, replaced by t (null: they are not there) */
+function swapLines(notes, was, t){ var N = s(notes).split('\n'), W1 = lines(was), i, j; if (!W1.length) return null; for (i = 0; i + W1.length <= N.length; i++) { for (j = 0; j < W1.length && N[i + j].replace(/\r/g, '').trim() === W1[j]; j++); if (j === W1.length) { N.splice(i, j, noteTxt(t)); return N.join('\n'); } } return null; }
 /* a job's notes changed from prev to next by a person (the job writer, the disk's edit stamp): the added text is an entry; an entry
    whose line a person took out is marked removed (never put back) */
 function onJobNoteEdit(rec, prev, next, at, by){
   try {
     if (!rec || typeof rec !== 'object') return;
     prev = s(prev); next = s(next); if (prev === next) return;
-    var list = arr(rec.noteAdds).slice(), ch = false;
+    var list = arr(rec.noteAdds).slice(), ch = false, was = '', tail = next.slice(prev.length);
+    if (prev && next.indexOf(prev) === 0 && noteTxt(tail) && !/\n\s*$/.test(prev) && !/^[ \t\r]*\n/.test(tail)) {   /* patch NOTETAIL: typed on at the end of the last line */
+      var i0 = prev.lastIndexOf('\n') + 1; was = noteTxt(prev.slice(i0)); var full = noteTxt(next.slice(i0)), own = false;
+      if (was) { list = list.map(function(e){ if (own || !e || e.removed || !e.t || s(e.by) !== s(by) || lines(e.t).pop() !== was || !(Date.parse(at) - Date.parse(s(e.editedAt || e.at)) < 90000)) return e; own = ch = true;   /* still typing: the same entry */ return Object.assign({}, e, { t: (lines(e.t).slice(0, -1).concat([full]).join('\n')).slice(0, 4000), was: arr(e.was).concat([e.t]).slice(-6), editedAt: at }); });
+        if (own) was = ''; tail = own ? '' : full; }
+    }
     list = list.map(function(e){ if (e && !e.removed && e.t && !has(next, e.t)) { ch = true; return Object.assign({}, e, { removed: true, removedAt: at, removedBy: by }); } return e; });
-    var add = next.indexOf(prev) === 0 ? noteTxt(next.slice(prev.length)) : '';
+    var add = next.indexOf(prev) === 0 ? noteTxt(tail) : '';
     if (add && !list.some(function(e){ return e && !e.removed && noteTxt(e.t) === add; })) {
-      list.push({ id: 'NA_' + Date.parse(at).toString(36) + Math.random().toString(36).slice(2, 7), t: add.slice(0, 4000), at: at, by: s(by) }); ch = true;
+      var ne = { id: 'NA_' + Date.parse(at).toString(36) + Math.random().toString(36).slice(2, 7), t: add.slice(0, 4000), at: at, by: s(by) }; if (was) { ne.was = [was]; list.forEach(function(e){ if (e && e.removedAt === at && e.t && lines(e.t).pop() === was) ne.was = arr(e.was).concat(ne.was).slice(-6); }); } list.push(ne); ch = true;
     }
     if (ch) rec.noteAdds = list.slice(-120);
   } catch (e) {}
@@ -349476,7 +349518,7 @@ function fillJobs(out, a, b){
     if (!miss.length && !needList) continue;
     var o = Object.assign({}, r);
     if (needList) o.noteAdds = nextList.slice(-120);
-    if (miss.length) { miss.sort(function(x, y){ return s(x.at) < s(y.at) ? -1 : s(x.at) > s(y.at) ? 1 : (s(x.id) < s(y.id) ? -1 : 1); }); o.notes = miss.reduce(function(n, e){ return (noteTxt(n) ? s(n).replace(/\s+$/, '') + '\n' : '') + noteTxt(e.t); }, s(r.notes)); }
+    if (miss.length) { miss.sort(function(x, y){ return s(x.at) < s(y.at) ? -1 : s(x.at) > s(y.at) ? 1 : (s(x.id) < s(y.id) ? -1 : 1); }); o.notes = miss.reduce(function(n, e){ for (var w = arr(e.was).length - 1; w >= 0; w--) { var sw = swapLines(n, e.was[w], e.t); if (sw !== null) return sw; } return (noteTxt(n) ? s(n).replace(/\s+$/, '') + '\n' : '') + noteTxt(e.t); }, s(r.notes)); }
     (res = res || out.slice())[i] = o; NM.jobs++;
   }
   return res || out;
