@@ -135,6 +135,12 @@ try {
     ok(/^complet/i.test(cJ.status), '…Completed in the cloud too', cJ.status);
     await P.ev(() => window._navToJob('P1')); await sleep(2500);
     await waitFor(P, () => !!document.querySelector('#_gcJobDash [data-chk-open="P1"]'), null, 8000).catch(() => false);
+    /* 12/26: after typing, the page's shared watcher waits up to 45 s; a redraw of the job box in that time took the button away until then */
+    const back = await P.ev(async () => { const w = ms => new Promise(r => (window.__GC_NATIVE_SETTIMEOUT__ || setTimeout)(r, ms)), hid = () => !document.querySelector('#_gcJobDash [data-chk-host] [data-chk-open]');
+      const i = document.createElement('input'); document.body.appendChild(i); i.focus(); i.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true })); i.dispatchEvent(new Event('input', { bubbles: true })); await w(700);
+      const box = document.querySelector('#_gcJobDash .gc-fs-job'), h = document.querySelector('#_gcJobDash [data-chk-host]'); if (h) h.remove(); if (box) box.appendChild(document.createElement('i')); const gone = hid();
+      let ms = 0; while (hid() && ms < 4000) { await w(100); ms += 100; } const out = { gone, back: !hid(), ms, one: document.querySelectorAll('#_gcJobDash [data-chk-host]').length }; i.remove(); return out; });
+    ok(back.gone && back.back && back.one === 1, 'right after typing, the job box redraws → 🧾 Got a check is back within 4 seconds, once', back);
     const lone = await P.ev(() => (document.querySelector('#_gcJobDash [data-chk-host]') || {}).innerText || '');
     ok(lone.trim() === '🧾 Got a check', 'the job screen shows only the button — no payments box or words (owner 12/22)', lone);
     await tap(P, '#_gcJobDash [data-chk-open="P1"]'); await sleep(500); await P.ev(() => { const d = document.querySelector('#gc-chk-ov .gc-chk-far'); if (d) d.open = true; });
