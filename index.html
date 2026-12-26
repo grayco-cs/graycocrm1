@@ -10258,7 +10258,7 @@ window._gcIsGonePerson = function(x){
    estimating; Active = approved, active, on hold) */
 window._gcJobBuckets = function(list){
   var P = { bidding:1, estimating:1 }, A = { approved:1, active:1, on_hold:1 }, out = { pipeline:0, active:0 };
-  (Array.isArray(list) ? list : ((window._crm && window._crm.projects) || [])).forEach(function(p){ if(!p) return; if(P[p.status]) out.pipeline++; else if(A[p.status]) out.active++; });
+  (Array.isArray(list) ? list : ((window._crm && window._crm.projects) || [])).forEach(function(p){ if(!p) return; var st = String(p.status || '').trim().toLowerCase().replace(/[\s-]+/g, '_'); /* patch JOBCAPS */ if(P[st]) out.pipeline++; else if(A[st]) out.active++; });
   return out;
 };
 })();
@@ -18682,7 +18682,7 @@ var _contact=(fullIdx>=0?(r[fullIdx]||""):"").replace(/^"|"$/g,"").trim();
 var _isCommercial=name.toLowerCase().includes("llc")||name.toLowerCase().includes("inc")||name.toLowerCase().includes("construction")||name.toLowerCase().includes("corp")||name.toLowerCase().includes("enterprise")||name.toLowerCase().includes("holdings")||name.toLowerCase().includes("bank")||name.toLowerCase().includes("medical")||name.toLowerCase().includes("school")||name.toLowerCase().includes("roofing")||name.toLowerCase().includes("restoration")||name.toLowerCase().includes("flooring")||name.toLowerCase().includes("packaging");
 var _type=_isCommercial?"commercial":"homeowner";
 var _jobType=_isCommercial?"Commercial TI":"Residential Reno";
-Wn(function(prev){return[].concat(prev,[{id:Date.now()+"_"+Math.random().toString(36).slice(2,6),name:name,client:name,phone:_phone,clientPhone:_phone,clientEmail:_email,address:_type==="homeowner"?_addr:"",company:_isCommercial?name:"",contract:balIdx>=0?(r[balIdx]||"").replace(/[$,]/g,""):"",status:"Active",autoPO:PO,type:_jobType,pm:"",subs:[],created:window._gcDay(),source:"QuickBooks",importedHistory:window._gcQbHistoryMode!==false,noSend:window._gcQbHistoryMode!==false,portalRemindersPaused:window._gcQbHistoryMode!==false,photos:[],checklist:[],contactName:_contact}])});
+Wn(function(prev){return[].concat(prev,[{id:Date.now()+"_"+Math.random().toString(36).slice(2,6),name:name,client:name,phone:_phone,clientPhone:_phone,clientEmail:_email,address:_type==="homeowner"?_addr:"",company:_isCommercial?name:"",contract:balIdx>=0?(r[balIdx]||"").replace(/[$,]/g,""):"",status:"active",autoPO:PO,type:_jobType,pm:"",subs:[],created:window._gcDay(),source:"QuickBooks",importedHistory:window._gcQbHistoryMode!==false,noSend:window._gcQbHistoryMode!==false,portalRemindersPaused:window._gcQbHistoryMode!==false,photos:[],checklist:[],contactName:_contact}])});
 added++}
 }
 se(added+" customers/jobs imported from QuickBooks. "+rows.length+" rows processed.")
@@ -18705,7 +18705,7 @@ if(!prj){
 var _letters2="ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 var _ep=Wt.map(function(p){return p.autoPO});
 var _po;do{_po=_letters2[Math.floor(Math.random()*26)]+(window._gcPO4?window._gcPO4.d():String(Math.floor(100+Math.random()*900)))}while(_ep.includes(_po));
-var _newP={id:Date.now()+"_"+Math.random().toString(36).slice(2,8),name:cust,client:cust,phone:"",clientPhone:"",clientEmail:"",address:"",status:"Active",autoPO:_po,type:"Residential Reno",pm:"",subs:[],created:window._gcDay(),source:"QuickBooks",importedHistory:window._gcQbHistoryMode!==false,noSend:window._gcQbHistoryMode!==false,portalRemindersPaused:window._gcQbHistoryMode!==false,photos:[],checklist:[]};   /* patch LCLEAN-H */
+var _newP={id:Date.now()+"_"+Math.random().toString(36).slice(2,8),name:cust,client:cust,phone:"",clientPhone:"",clientEmail:"",address:"",status:"active",autoPO:_po,type:"Residential Reno",pm:"",subs:[],created:window._gcDay(),source:"QuickBooks",importedHistory:window._gcQbHistoryMode!==false,noSend:window._gcQbHistoryMode!==false,portalRemindersPaused:window._gcQbHistoryMode!==false,photos:[],checklist:[]};   /* patch LCLEAN-H */
 Wn(function(prev){return[].concat(prev,[_newP])});
 prj=_newP;
 }Oa(function(prev){return[].concat(prev,[{id:Date.now()+"_"+Math.random().toString(36).slice(2,6),pid:prj?prj.id:"",type:"client",sub:"",po:prj?prj.autoPO||"":"",amt:amt,desc:"QB #"+(invNum||"")+(desc?" — "+desc:"")+" — "+cust,recvDate:invDate,dueDate:dueDate,status:isPaid?"paid":"received",by:"QuickBooks",client:cust,openBalance:bal,files:[]}])});added++;}se(added+" invoices imported. Paid: "+lines.slice(headerIdx+1).filter(function(l){var p=[];var iq=false;var cu="";for(var ci=0;ci<l.length;ci++){var ch=l[ci];if(ch==='"'){iq=!iq}else if(ch===","&&!iq){p.push(cu.trim());cu=""}else{cu+=ch}}p.push(cu.trim());p=p.map(function(x){return x.replace(/^"|"$/g,"")});return balIdx>=0&&p[balIdx]&&parseFloat(p[balIdx].replace(/[$,]/g,""))===0}).length+", Outstanding: "+lines.slice(headerIdx+1).filter(function(l){var p=[];var iq=false;var cu="";for(var ci=0;ci<l.length;ci++){var ch=l[ci];if(ch==='"'){iq=!iq}else if(ch===","&&!iq){p.push(cu.trim());cu=""}else{cu+=ch}}p.push(cu.trim());p=p.map(function(x){return x.replace(/^"|"$/g,"")});return balIdx>=0&&p[balIdx]&&parseFloat(p[balIdx].replace(/[$,]/g,""))>0}).length)}catch(err){se("Error: "+err.message)}
@@ -252857,7 +252857,7 @@ var KEEP = '.gc-a8-bar,#gc-jp2-tools,.gcja-bar,#gc-jp2-auto,#gc-jp2-portals,.gcc
 /* nicer names for the panels we know (anything else: its own heading) */
 var NAMES = [['#gc-js', '🧭 Steps & papers'], ['#gcsf-job', '🦺 Safety docs'], ['#gc-jp2-measure', '📏 Measure / Plans'], ['#gc-payterms-job', '💵 Payment schedule'],
   ['#gc-ec', '🌿 Environmental'], ['#gc-sds-jc', '🧪 Materials & SDS'], ['#gc-ownrules-job', '💲 Costs to confirm'], ['.gcx9-bars', '💬 Communication'],
-  ['.gcx10-jobbar', '🏠 Home & codes'], ['.gcgp-bar', '🏗 GC portal'], ['.gcsp-bar', '📋 Templates'], ['#gc-bidgc', '🏗 Bidding to'], ['.gcsrc-line', '🏷 Lead source'],
+  ['.gcx10-jobbar', '📋 Inspections & codes'], ['.gcgp-bar', '🏗 GC portal'], ['.gcsp-bar', '📋 Templates'], ['#gc-bidgc', '🏗 Bidding to'], ['.gcsrc-line', '🏷 Lead source'],
   ['#gc-jd', '📑 Paperwork'], ['.bks', '✍️ Needs signing'], ['#gc-bp-card', '🗂 Plan files'], ['.gcacct', '🧾 Accounting']];
 var FIRST = ['#gc-js', '#gcsf-job'];
 /* owner 12/14: the job's info table (Project Info / Financial Summary) always stays on the page */
@@ -353139,7 +353139,7 @@ function saveNew(){
   var J = jobsFor().filter(function(p){ return low(s(p.name || p.client) + (s(p.autoPO) ? ' · ' + s(p.autoPO) : '')) === low(n) || low(p.name) === low(n); });
   if (J.length) { var r = A().setAcct(J[0].id, true); if (!r.ok) return say(false, r.error); S.pid = s(J[0].id); }
   else {
-    var at = new Date().toISOString(), m = A().me(), j = { id: 'PRJ' + Date.now().toString(36).toUpperCase() + 'AC', name: n.slice(0, 120), client: n.slice(0, 120), contactName: g('contact'), clientPhone: g('phone'), address: g('address'), type: 'Commercial', status: 'Active', stage: 'Active', contract: 0, pct: 0, pm: m.priv ? '' : m.name,
+    var at = new Date().toISOString(), m = A().me(), j = { id: 'PRJ' + Date.now().toString(36).toUpperCase() + 'AC', name: n.slice(0, 120), client: n.slice(0, 120), contactName: g('contact'), clientPhone: g('phone'), address: g('address'), type: 'Commercial', status: 'active', stage: 'Active', contract: 0, pct: 0, pm: m.priv ? '' : m.name,
       acctJob: true, acctSince: at, acctBy: m.name, workOrders: [], created: at.slice(0, 10), createdAt: at, updatedAt: at, createdBy: m.name, createdFrom: 'Running accounts', source: 'running account' };
     if (!A().addJob(j)) return say(false, 'The jobs list is not ready yet. Try again in a moment.'); S.pid = j.id;
   }

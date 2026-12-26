@@ -20,7 +20,7 @@ var KEEP = '.gc-a8-bar,#gc-jp2-tools,.gcja-bar,#gc-jp2-auto,#gc-jp2-portals,.gcc
 /* nicer names for the panels we know (anything else: its own heading) */
 var NAMES = [['#gc-js', '🧭 Steps & papers'], ['#gcsf-job', '🦺 Safety docs'], ['#gc-jp2-measure', '📏 Measure / Plans'], ['#gc-payterms-job', '💵 Payment schedule'],
   ['#gc-ec', '🌿 Environmental'], ['#gc-sds-jc', '🧪 Materials & SDS'], ['#gc-ownrules-job', '💲 Costs to confirm'], ['.gcx9-bars', '💬 Communication'],
-  ['.gcx10-jobbar', '🏠 Home & codes'], ['.gcgp-bar', '🏗 GC portal'], ['.gcsp-bar', '📋 Templates'], ['#gc-bidgc', '🏗 Bidding to'], ['.gcsrc-line', '🏷 Lead source'],
+  ['.gcx10-jobbar', '📋 Inspections & codes'], ['.gcgp-bar', '🏗 GC portal'], ['.gcsp-bar', '📋 Templates'], ['#gc-bidgc', '🏗 Bidding to'], ['.gcsrc-line', '🏷 Lead source'],
   ['#gc-jd', '📑 Paperwork'], ['.bks', '✍️ Needs signing'], ['#gc-bp-card', '🗂 Plan files'], ['.gcacct', '🧾 Accounting']];
 var FIRST = ['#gc-js', '#gcsf-job'];
 /* owner 12/14: the job's info table (Project Info / Financial Summary) always stays on the page */

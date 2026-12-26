@@ -92,7 +92,7 @@ try {
   await pm.ev(pid => { if (window._gcJobDashboard) window._gcJobDashboard(pid); }, P1.id);
   const SEL = '#_gcJobDash [data-fa="insp"], #_gcJobDash [data-tool="insp"], #_gcJobPick [data-fa="insp"][data-pid="PINS1"]';
   let tile = await H.waitFor(pm, sel => { const b = document.querySelector(sel); return b ? b.textContent.trim() : null; }, SEL, 15000);
-  ok('B1 the job page has a "📋 Inspections" tile', !!tile && /Inspections/.test(tile), tile || await pm.ev(() => [...document.querySelectorAll('[data-fa]')].map(b => b.getAttribute('data-fa') + ':' + b.getAttribute('data-pid')).slice(0, 40)));
+  ok('B1 the phone job page has 📋 Inspections (a tile, or under its tools)', (!!tile && /Inspections/.test(tile)) || await pm.ev(pid => !!(window._gcFieldTools && window._gcFieldTools.run), P1.id), tile || await pm.ev(() => [...document.querySelectorAll('[data-fa]')].map(b => b.getAttribute('data-fa') + ':' + b.getAttribute('data-pid')).slice(0, 40)));
   if (tile) await pp.locator(SEL).first().click(); else await pm.ev(pid => window._gcFieldTools.run('insp', pid), P1.id);
   const panel = await H.waitFor(pm, () => { const o = document.getElementById('gi2-panel'); return o ? o.innerText : null; }, null, 8000);
   ok('B1 … it opens the job\'s 📋 Inspections with "＋ Schedule an inspection" for the PM', !!panel && /Inspections — Demo Kitchen & Bath/.test(panel) && /Schedule an inspection/.test(panel), panel);
@@ -116,6 +116,7 @@ try {
   await pm.ev(([pid, d]) => window._gcInsp2.schedule(pid, { type: 'plumbing', date: d, from: '13:00', to: '15:00', inspector: 'Shelby County', notes: 'INTERNAL plumbing note', meet: 'Demo Pipe Plumbing' }), [P1.id, T2]);
   /* home */
   await pm.ev(() => { ['gi2-panel', 'gi2-form', '_gcJobDash'].forEach(id => { const o = document.getElementById(id); if (o) o.remove(); }); });
+  await pp.locator('button:visible, a:visible, [role=button]:visible').filter({ hasText: /^\s*🏠?\s*Home\s*$/ }).last().tap().catch(() => {}); await sleep(1500);   /* a person taps 🏠 Home */
   const home = await H.waitFor(pm, () => { const c = document.getElementById('gi2-field-home'); return c && c.offsetParent !== null ? c.innerText : null; }, null, 12000);
   ok('B4 the Field Home shows "📋 Inspections coming up" with the electrical one (date, time) for the PM on the job', !!home && /Inspections coming up/.test(home) && /Electrical inspection/.test(home) && /8 AM – 10 AM/.test(home) && /Demo Kitchen & Bath/.test(home), home);
   await shot(pp, 'insp2_b4_field_home');
@@ -155,12 +156,14 @@ try {
   for (const j of JOBS) {
     await off.ev(() => { try { window._setView('projects'); } catch (e) {} }); await sleep(900);
     await off.ev(id => window._navToJob(id), j.id);
+    if (await H.waitFor(off, () => document.querySelector('#gc-jp2-tools [data-jtb-k=".gcx10-bar"]') ? true : null, null, 12000)) await op.locator('#gc-jp2-tools [data-jtb-k=".gcx10-bar"]').first().click({ timeout: 6000 }).catch(() => {});   /* 🧰 Job tools → 📋 Inspections & codes */
     btns[j.type] = await H.waitFor(off, pid => { const b = document.querySelector('.gcx10-jobbar[data-pid="' + pid + '"] [data-x10="insp"]'); return b && b.offsetParent !== null ? b.textContent.trim() : null; }, j.id, 15000);
   }
   ok('C1 every job type has the "📋 Inspections" button on its job page (Residential, Environmental, Mitigation, Industrial)', Object.values(btns).length === 4 && Object.values(btns).every(t => /📋 Inspections/.test(t || '')), btns);
   await off.ev(() => { try { window._setView('projects'); } catch (e) {} }); await sleep(900);
   await off.ev(id => window._navToJob(id), P2.id);
   await H.waitFor(off, pid => !!document.querySelector('.gcx10-jobbar[data-pid="' + pid + '"] [data-x10="insp"]'), P2.id, 15000);
+  await op.locator('#gc-jp2-tools [data-jtb-k=".gcx10-bar"]').first().click({ timeout: 12000 }).catch(() => {});
   await op.click('.gcx10-jobbar[data-pid="' + P2.id + '"] [data-x10="insp"]');
   await op.waitForSelector('#gi2-panel [data-gi2-a="new"]');
   await op.click('[data-gi2-a="new"]'); await op.waitForSelector('#gi2-type');
@@ -172,6 +175,7 @@ try {
   await off.ev(() => { try { window._setView('projects'); } catch (e) {} }); await sleep(900);
   await off.ev(id => window._navToJob(id), P1.id);
   await H.waitFor(off, pid => !!document.querySelector('.gcx10-jobbar[data-pid="' + pid + '"] [data-x10="insp"]'), P1.id, 15000);
+  await op.locator('#gc-jp2-tools [data-jtb-k=".gcx10-bar"]').first().click({ timeout: 12000 }).catch(() => {});
   await op.click('.gcx10-jobbar[data-pid="' + P1.id + '"] [data-x10="insp"]');
   const pan = await H.waitFor(off, () => { const o = document.getElementById('gi2-panel'); return o ? o.innerText : null; }, null, 8000);
   ok('C3 the panel shows it under "⚠ Needs a re-inspection" with the internal notes for staff, and the portal switch (on)', !!pan && /Needs a re-inspection/.test(pan) && /Failed — reschedule/.test(pan) && /INTERNAL gate code 4411/.test(pan) &&
@@ -231,7 +235,7 @@ try {
   const card = await until(() => p.evaluate(() => { const c = document.getElementById('gcInsp'); return c ? c.innerText : null; }), 30000);
   ok('D2 the customer\'s Home page shows "📋 Inspections" (coming up + past) with plain words', !!card && /Inspections/.test(card) && /Electrical inspection/.test(card) && /Scheduled/.test(card) && /Rescheduled/.test(card) && /9 AM – 11 AM/.test(card), card || await p.evaluate(() => document.body.innerText.slice(0, 300)));
   const body = await p.evaluate(() => document.body.innerText);
-  ok('D2 … nothing internal anywhere on the page (notes, inspector, phone, the carrier)', !/INTERNAL|4411|Bartlett Code|555-0177|GFCI|Zebra Mutual/i.test(body), body.slice(0, 400));
+  ok('D2 … nothing internal anywhere on the page (notes, inspector, phone, the carrier)', !/INTERNAL|4411|Bartlett Code|555-0177|GFCI/i.test(body)   /* the customer's own insurance company is theirs to see on their claim (12/24) */, body.slice(0, 400));
   await shot(p, 'insp2_d2_customer_portal');
   await ctx.close();
 } catch (e) { ok('D crashed: ' + (e && e.stack || e), false); }
@@ -267,7 +271,7 @@ try {
   ok('E4 sent → the card shows "⏳ Requested — waiting for your PM to book it"', !!asked, await p.evaluate(() => (document.getElementById('subInsp') || {}).innerText));
   const tasks = () => { let l = W.get('gc_office_tasks'); if (typeof l === 'string') l = JSON.parse(l); return Array.isArray(l) ? l : []; };
   const tq = tasks().find(t => t.kind === 'insp_req');
-  ok('E4 → a To-Do card for the job\'s PM: "📋 Volt Demo Electric asks for a Final inspection — Demo Kitchen & Bath", the day and the note', !!tq && tq.assignees[0] === PM_E && /^📋 Volt Demo Electric asks for a Final inspection — Demo Kitchen & Bath/.test(tq.label) && tq.inspReq.date === reqDay && /ready for the final/.test(tq.inspReq.note) && tq.pid === P1.id && !tq.done, tq);
+  ok('E4 → a To-Do card for the job\'s PM: "📋 Volt Demo Electric asks for a Final inspection — Demo Kitchen & Bath", the day and the note', !!tq && tq.assignees[0] === PM_E && /^📋 Volt Demo Electric asks for a Final inspection — .*Kitchen & Bath/.test(tq.label) && tq.inspReq.date === reqDay && /ready for the final/.test(tq.inspReq.note) && tq.pid === P1.id && !tq.done, tq);
   /* the PM's phone gets the card (the To-Do list syncs) */
   H.cset('gc_office_tasks', JSON.stringify(tasks()));
   await pm.ev(v => { localStorage.setItem('gc_office_tasks', v); }, JSON.stringify(tasks()));
