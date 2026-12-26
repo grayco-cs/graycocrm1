@@ -95,9 +95,42 @@ function sameInvoice(list, rec, done){
   }) || null;
 }
 
+/* One e-mail can bring several invoices (or receipts): each one is its own record. Only what the papers say themselves decides: another invoice number
+   with its own total is another invoice. A waiver, a W-9, a second copy or the backup of the same invoice stays with the first one. What cannot be read
+   here (a scan, a photo) but looks like another bill is never passed over in silence: the record waits for a person and says so (more).
+   → { parts: [[files of record 1], [files of record 2] …], more: [names] } */
+const NOT_BILL = /\b(w-?9|waiver|lien|coi|certificate|insurance|licen[cs]e|contract|agreement|proposal|quote|estimate|scope|plans?|drawing|photos?|warranty|ach|statement)\b/i;
+function papersOf(mail, kind){
+  const files = (mail.files || []).filter(function(f){ return kind === 'receipt' ? receiptFile(f) : invoiceFile(f); }), out = { parts: [], more: [] };
+  if (files.length < 2 || !(kind === 'sub_invoice' || kind === 'receipt')) return out;
+  const looks = /inv|bill|statement|pay\s*app|receipt|rcpt/i;
+  const rows = files.map(function(f, i){
+    const k = SI().kindOf(f.name, f.type), pic = !SAME.isPaper(f); let t = '', x = {}; if (!pic && k !== 'image') { try { t = s(SI().textOf(f.buf, k)); x = SI().parseText(t, { subject: '', vendor: '' }) || {}; } catch (e) { t = ''; x = {}; } }
+    return { f: f, i: i, k: k, pic: pic, text: t.trim().length > 40, no: SI().invKey(x.invoiceNumber), total: num(x.total), bill: x.isInvoice === true || kind === 'receipt', named: looks.test(s(f.name)), not: NOT_BILL.test(s(f.name).replace(/[_.]+/g, ' ')) };
+  });
+  const own = rows.filter(function(r){ return r.no && r.total > 0 && r.bill && !r.not; }), nos = [];
+  own.forEach(function(r){ if (nos.indexOf(r.no) < 0) nos.push(r.no); });
+  const rest = rows.filter(function(r){ return own.indexOf(r) < 0; });
+  if (nos.length > 1) out.parts = nos.map(function(n, i){ return own.filter(function(r){ return r.no === n; }).concat(i ? [] : rest).map(function(r){ return r.f; }); });
+  /* the one that is read on the first record: the best paper (like _lib/subinv.js analyze) */
+  const main = own[0] || rest.filter(function(r){ return !r.pic && !r.not; }).sort(function(a, b){ return (b.named ? 1 : 0) - (a.named ? 1 : 0) || (b.k !== 'image' ? 1 : 0) - (a.k !== 'image' ? 1 : 0); })[0];
+  out.more = rest.filter(function(r){ return r !== main && !r.pic && !r.not && (kind === 'receipt' ? !r.no : r.named && (!r.text || r.total > 0) || !r.text && r.k !== 'image'); }).map(function(r){ return s(r.f.name).slice(0, 80); });
+  return out;
+}
 async function fromEmail(mail, kind, deps){
-  const id = mailId(mail);
-  const cameTo = cameToOf(mail, deps), via0 = s(deps && deps.via) || (kind === 'receipt' ? 'receipts@' : 'invoices@'), mid0 = midKey(mail.messageId);
+  let P = { parts: [], more: [] }; if (!(kind === 'sub_invoice' && SI().ownInvoice(mail))) { try { P = papersOf(mail, kind); } catch (e) { P = { parts: [], more: [] }; } }
+  if (P.parts.length < 2) return oneMail(mail, kind, Object.assign({}, deps, { more: P.more }));
+  const got = [];
+  for (let i = 0; i < P.parts.length; i++) {   /* every part has its own number, made from the e-mail's: the same e-mail again is the same records */
+    const part = i ? '#' + (i + 1) + '-' + SI().invKey((SI().parseText(SI().textOf(P.parts[i][0].buf, SI().kindOf(P.parts[i][0].name, P.parts[i][0].type)), {}) || {}).invoiceNumber) : '';
+    got.push(await oneMail(Object.assign({}, mail, { files: P.parts[i] }), kind, Object.assign({}, deps, { part: part, parts: P.parts.length, more: i ? [] : P.more })));
+  }
+  return Object.assign({}, got[0], { already: got.every(function(r){ return r.already; }), records: got.map(function(r){ return s(r.id); }), files: (mail.files || []).length });
+}
+async function oneMail(mail, kind, deps){
+  const id = s(deps && deps.part) ? 'MM-' + crypto.createHash('sha256').update(mailId(mail) + s(deps.part)).digest('hex').slice(0, mailId(mail).length - 3) : mailId(mail);
+  const midP = midKey(mail.messageId) ? midKey(mail.messageId) + s(deps && deps.part) : '';
+  const cameTo = cameToOf(mail, deps), via0 = s(deps && deps.via) || (kind === 'receipt' ? 'receipts@' : 'invoices@'), mid0 = midP;
   /* patch MONEY: GrayCo's own invoice e-mailed by QuickBooks (a copy sent to office@ / invoices@) is a CLIENT invoice — never a bill */
   if (kind === 'sub_invoice' && SI().ownInvoice(mail)) kind = 'client_invoice';
   const files = [], keep = [];
@@ -127,7 +160,7 @@ async function fromEmail(mail, kind, deps){
   const list = cur && Array.isArray(cur.list) ? cur.list : [];
   if (list.some(function(x){ return x && s(x.id) === id; })) { await noteCame(deps, id, cameTo, via0, mid0); return { ok: true, kind: kind, id: id, already: true, cameTo: cameTo }; }
   let done = {}; try { done = deps.doneRead ? (await deps.doneRead()) || {} : {}; } catch (e) { done = {}; }
-  const sg = SAME.sig(mail), me = { messageId: mail.messageId, sg: sg, from: mail.from, subject: mail.subject, text: mail.text, files: mail.files };
+  const sg = SAME.sig(mail), me = { messageId: midP, sg: sg, from: mail.from, subject: mail.subject, text: mail.text, files: mail.files };
   const same = deps.rerun ? null : seenMail(list, kind, me, id, done);   /* a by-hand re-run: analyze's own duplicate check still flags a booked one */
   if (same) { await noteCame(deps, s(same.id), cameTo, via0, mid0); return { ok: true, kind: kind, id: id, already: true, sameMailAs: same.id }; }
   const rec = { id: id, kind: kind, at: new Date().toISOString(), from: low(mail.from && mail.from.email).slice(0, 120), fromName: s(mail.from && mail.from.name).slice(0, 120),
@@ -158,7 +191,7 @@ async function fromEmail(mail, kind, deps){
   let data = {};
   if (kind === 'sub_invoice' || kind === 'receipt' || kind === 'client_invoice') {
     try { data = deps.crmData ? (await deps.crmData()) || {} : {}; } catch (e) { data = {}; }
-    try { rec.si = await SI().analyze(mail, keep, { data: data, mailList: list.filter(function(x){ return !(x && done[x.id] && done[x.id].skip); }), selfId: id, ai: deps.ai, fetch: deps.fetch, driveExport: deps.driveExport, now: deps.now, kind: kind }); }
+    try { rec.si = await SI().analyze(mail, keep, { data: data, mailList: list.filter(function(x){ return !(x && done[x.id] && done[x.id].skip); }), selfId: id, ai: deps.ai, fetch: deps.fetch, driveExport: deps.driveExport, now: deps.now, kind: kind, paperOnly: !!(deps.parts > 1) }); }
     catch (e) { rec.si = { v: 1, route: 'match', why: 'it could not be read (' + s(e && e.message).slice(0, 80) + ')', read: {}, top: [], at: rec.at }; }
     if (rec.si && rec.si.kind === 'client_invoice' && kind === 'sub_invoice') { kind = 'client_invoice'; rec.kind = kind; }   /* patch PMINV: a PM's own GrayCo invoice */
     if (rec.si && rec.si.forwardedBy) { rec.forwardedBy = rec.si.forwardedBy; rec.from = rec.si.fromEmail || rec.from; rec.fromName = rec.si.fromName || rec.fromName; }
@@ -209,8 +242,16 @@ async function fromEmail(mail, kind, deps){
   if (rec.si && !deps.rerun) { const twin = sameInvoice(list, rec, done); if (twin) { await noteCame(deps, s(twin.id), cameTo, via0, mid0); return { ok: true, kind: kind, id: s(twin.id), already: true, sameInvoiceAs: s(twin.id), cameTo: cameTo }; } }
   /* a paper that came in before, in another e-mail: kept, and a person decides (never booked by itself) */
   if (!deps.rerun && rec.si && rec.si.route !== 'dup') {
-    const pb = SAME.paperIn(mail, live(list, id, done));
+    /* a paper that only came along with another invoice and was never read there (one e-mail, two invoices, before each one got its own record) is not a double */
+    const unread = function(x){ const r = (x.si && x.si.file && s(x.si.file.ref)) || ''; return r && (x.files || []).length > 1 ? Object.assign({}, x, { files: x.files.filter(function(f){ return s(f && f.ref) === r || !f; }) }) : x; };
+    const pb = SAME.paperIn(mail, live(list, id, done).map(unread));
     if (pb) { rec.dbl = { of: s(pb.row.id), why: SAME.doubleOf(pb.row) + ' (it has the paper ' + pb.name.slice(0, 60) + ' too)' }; rec.si.dup = { mailId: s(pb.row.id), why: rec.dbl.why }; rec.si.route = 'dup'; rec.si.why = rec.dbl.why; }
+  }
+  /* another paper in this e-mail looks like a bill and is not read: a person looks before anything is booked */
+  if (deps.more && deps.more.length && rec.si && kind !== 'client_invoice') {
+    const n = deps.more.length, say = n + ' more ' + (kind === 'receipt' ? 'receipt' : 'invoice') + (n === 1 ? '' : 's') + ' may be in this e-mail: ' + deps.more.slice(0, 4).join(', ');
+    rec.si.more = deps.more.slice(0, 12); if (rec.si.route === 'book') { rec.si.route = 'match'; rec.si.why = say; } else rec.si.why = [s(rec.si.why), say].filter(Boolean).join(' · ');
+    if (kind === 'receipt' && rec.si.placedBy) delete rec.si.placedBy;
   }
   const has = function(l){ return l.some(function(x){ return x && s(x.id) === id; }); };
   let twin2 = null;
@@ -591,5 +632,5 @@ function setType(list, id, payee, who){
   x.si.payee = payee; x.si.typeBy = String(who || ''); x.si.typeAt = at;
   return { ok: true, list: l, rec: x };
 }
-module.exports = { setType, fromEmail, seenMail, kindOf, mailId, midKey, cameToOf, sameInvoice, noteCame, receiptAddrs, invoiceAddrs, kindFromWords, fromDrop, dropId, dropRead, nameMatch, sameFile, KEY, DONE_KEY: 'gc_mail_money_done',
+module.exports = { setType, fromEmail, papersOf, seenMail, kindOf, mailId, midKey, cameToOf, sameInvoice, noteCame, receiptAddrs, invoiceAddrs, kindFromWords, fromDrop, dropId, dropRead, nameMatch, sameFile, KEY, DONE_KEY: 'gc_mail_money_done',
   pmOld, pmOwn, pmFix, pmRecheck, receiptFill, placedBy, bankFill, stmtNotice, dropStatement, sameSweep };   /* patch GCINVFIX */
