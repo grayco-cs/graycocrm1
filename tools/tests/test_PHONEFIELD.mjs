@@ -134,7 +134,7 @@ try {
     deskHidden: o.querySelector('.gc-pf-host').hidden, hubPanels: document.querySelectorAll('.gc-hub-panel').length, deskTxt: o.querySelector('[data-pf-desk]').innerText.replace(/\s+/g, ' ') }; });
   const ADM = ['upload', 'photo', 'docs', 'log', 'receipt', 'work', 'appt', 'punch', 'nav', 'call', 'mat', 'problem'];
   ok(JSON.stringify(m.tiles) === JSON.stringify(ADM), 'admin tiles (the admin role has no 🦺 Safety tool, so no Safety tile)', m.tiles);
-  ok(JSON.stringify(m.list) === JSON.stringify(['sched', 'msgs', 'todo']), 'Quick: My schedule, Messages, To-dos', m.list);
+  ok(JSON.stringify(m.list.filter(x => x !== 'mymail')) === JSON.stringify(['sched', 'msgs', 'todo']), 'Quick: My schedule, Messages, To-dos (and My email for a GrayCo sign-in, patch MYEMAIL)', m.list);
   ok(m.deskHidden && m.hubPanels === 0 && /All desktop tools ▸/.test(m.deskTxt), '🖥 All desktop tools ▸ is collapsed (no desk panel drawn)', m);
   console.log('    menu items: before ' + before + ' (the desk 💎 panel on the phone) → after ' + (m.tiles.length + m.list.length + 1) + ' (' + m.tiles.length + ' tiles + ' + m.list.length + ' quick + 1 collapsed row)');
   await SHOT(a, 'menu_admin.png');

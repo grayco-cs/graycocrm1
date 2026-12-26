@@ -140,7 +140,14 @@ async function pmOf(pid){
   try { const d = await X.crmData(['projects']); const p = arr(d.projects).find(x => x && s(x.id) === s(pid)); return p ? { pm: low(p.pm || p.projectManager), email: low(p.pmEmail) } : null; } catch (e) { return null; }
 }
 
-exports.runSync = runSync;
+/* patch MYEMAIL: one person's own mailbox, now ("Refresh" in My email): the same look as the 15-minute one */
+async function syncOne(box){
+  const state = (await X.get(X.STATE_KEY)) || {}; let match = () => ({}), st;
+  try { match = X.matcher(await X.crmData(['customers', 'projects', 'leads'])); } catch (e) {}
+  st = await syncBox(box, state, match, Date.now() + 8000);
+  await X.cas(X.STATE_KEY, v => Object.assign({}, v || {}, { [box]: st })); return st;
+}
+exports.runSync = runSync; exports.syncOne = syncOne; exports.mailboxes = mailboxes; exports.SETUP = SETUP;
 exports.handler = async function(event){
   event = event || {};
   const C = cors(event), qs = event.queryStringParameters || {}, m = s(event.httpMethod).toUpperCase(), op = s(qs.op) || 'status';

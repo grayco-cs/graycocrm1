@@ -19,7 +19,22 @@ function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&am
 function crm(){ return W._crm || {}; }
 function creds(){ try { return { u: (localStorage.getItem('grayco_sb_url') || SB).replace(/\/$/, ''), k: localStorage.getItem('grayco_sb_key') || '' }; } catch (e) { return { u: SB, k: '' }; } }
 function docs(){ var d = arr(W._gcProjectDocs); if (!d.length) d = arr(crm().projectDocs); return d; }
-function docId(r){ return 'SENTPDF_' + s(r.id); }
+function docId(r){ return isMail(r) ? s(r.id) : 'SENTPDF_' + s(r.id); }
+/* patch MYEMAIL: a file saved from an e-mail (gc_mail_files, _lib/mailfile.js): the same road, its own words */
+function isMail(r){ return /^mf_[0-9a-f]+$/.test(s(r && r.id)); }
+function mailOld(r){ var id = docId(r); return docs().filter(function(d){ return d && s(d.id) === id; })[0] || null; }
+/* a contract paper from an e-mail never sets a contract amount by itself: it waits (mailWait) until a person says it is the signed one (signOk) */
+function mailSign(r){ return r.signOk === true ? { mailWait: false, signed: true, signedAt: s(r.signOkAt) } : { mailWait: s(r.kind) === 'contract' || !!s(r.sign) }; }
+function mailNeeds(r){ var o = mailOld(r), g; if (r.gone === true) return !!o && o.archived !== true; if (!o) return !haveDoc(r); g = mailSign(r); return Object.keys(g).some(function(k){ return o[k] !== g[k] && !(g[k] === false && o[k] == null); }); }
+function mailDoc(r, p){
+  var id = docId(r);
+  if (r.gone === true) { if (mailOld(r)) upsertDoc({ id: id, archived: true, archivedWhy: 'Moved to another job' }); return true; }   /* the new job has its own row; nothing is deleted */
+  if (mailOld(r)) { upsertDoc(Object.assign({ id: id }, mailSign(r))); return true; }   /* a name or note somebody changed stays */
+  var d = { id: id, pid: p.id, projectId: p.id, cat: 'From e-mail', kind: s(r.kind), name: s(r.name) || 'File from e-mail', ref: s(r.ref), sha256: s(r.sha256), type: s(r.type), size: +r.size || 0, uploadedAt: s(r.savedAt) || s(r.at), uploaded: (s(r.savedAt) || s(r.at)).slice(0, 10),
+    by: s(r.by), source: 'email', from: s(r.from), mailbox: s(r.mailbox), subject: s(r.subject), sentAt: s(r.at), notes: 'From an e-mail by ' + s(r.from) + ' on ' + day(r.at) + (r.subject ? ': "' + s(r.subject) + '"' : ''), portalShare: false, staffOnly: true, hideSubs: true };
+  if (r.priced) d.priced = true; if (s(r.sign)) d.sign = s(r.sign); if (s(r.signFor)) d.signFor = s(r.signFor);
+  upsertDoc(Object.assign(d, mailSign(r))); return true;
+}
 function haveDoc(r){ var id = docId(r), sha = s(r.sha256); return docs().some(function(d){ return d && (s(d.id) === id || (sha && s(d.sha256) === sha && s(d.pid || d.projectId) === s(r.pid))); }); }
 function idb(k){ try { return Promise.resolve(W.idbGet ? W.idbGet(k) : null).then(function(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v; }, function(){ return null; }); } catch (e) { return Promise.resolve(null); } }
 function upsertDoc(d){
@@ -36,29 +51,31 @@ function jobOf(pid){ return arr(crm().projects).filter(function(p){ return p && 
 function day(v){ var t = Date.parse(v); return isFinite(t) ? new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''; }
 function file(r, pid){
   var p = jobOf(pid); if (!p) return false;
+  if (isMail(r)) return mailDoc(r, p);
   upsertDoc({ id: docId(r), pid: p.id, projectId: p.id, cat: 'Sent PDFs', name: s(r.name) || 'Sent PDF.pdf', ref: s(r.ref), sha256: s(r.sha256), type: 'application/pdf', size: +r.size || 0,
     uploadedAt: s(r.at) || new Date().toISOString(), uploaded: s(r.at).slice(0, 10), by: s(r.by), source: 'sent-email', sentTo: arr(r.to).join(', '), subject: s(r.subject),
     notes: 'E-mailed by ' + s(r.by) + ' to ' + arr(r.to).join(', ') + ' on ' + day(r.at) + (r.subject ? ' — "' + s(r.subject) + '"' : ''), portalShare: false, staffOnly: true, hideSubs: true });
   return true;
 }
 function pull(force){
+  if (S.busy && force) S.again = true;   /* two files saved right after each other: look once more when this look is done */
   if (S.busy || (!force && Date.now() - S.at < 170000)) return Promise.resolve(S.rows);
   var c = creds(); if (!c.u || !c.k) return Promise.resolve(S.rows);
   S.busy = true;
-  return W.fetch(c.u + '/rest/v1/gc_kv?select=value&key=eq.gc_sent_pdfs', { headers: { apikey: c.k, Authorization: 'Bearer ' + c.k }, cache: 'no-store' })
+  return W.fetch(c.u + '/rest/v1/gc_kv?select=key,value&key=in.("gc_sent_pdfs","gc_mail_files")' + (force ? '&limit=' + (10 + (S.n = (S.n || 0) + 1) % 900) : '') /* right after a save: a new question, not the answer the page keeps for 2 seconds */, { headers: { apikey: c.k, Authorization: 'Bearer ' + c.k }, cache: 'no-store' })
     .then(function(r){ return r.ok ? r.json() : null; }, function(){ return null; })
     .then(function(rows){
-      S.busy = false; S.at = Date.now();
+      S.busy = false; S.at = Date.now(); if (S.again) { S.again = false; ST(function(){ pull(true); }, 60); }
       if (!Array.isArray(rows)) return S.rows;
-      var v = rows[0] ? rows[0].value : []; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } }
-      S.rows = arr(v).filter(function(r){ return r && r.ref; });
-      var n = 0; S.rows.forEach(function(r){ if (r.pid && jobOf(r.pid) && !haveDoc(r)) { if (file(r, r.pid)) n++; } });
-      if (n) { try { console.log('[GC] 📎 ' + n + ' PDF(s) e-mailed out put in their jobs (patch SENTPDF)'); } catch (e) {} }
+      var v = []; rows.forEach(function(x){ var y = x && x.value; if (typeof y === 'string') { try { y = JSON.parse(y); } catch (e) { y = []; } } v = v.concat(arr(y)); });
+      S.rows = v.filter(function(r){ return r && r.ref; });
+      var n = 0; S.rows.forEach(function(r){ if (r.pid && jobOf(r.pid) && (isMail(r) ? mailNeeds(r) : !haveDoc(r))) { if (file(r, r.pid)) n++; } });
+      if (n) { try { console.log('[GC] 📎 ' + n + ' file(s) from e-mail put in their jobs (patch SENTPDF)'); } catch (e) {} }
       paint();
       return S.rows;
     }, function(){ S.busy = false; return S.rows; });
 }
-function unmatched(){ return S.rows.filter(function(r){ return !(r.pid && jobOf(r.pid)) && !docs().some(function(d){ return d && s(d.id) === docId(r); }); }); }
+function unmatched(){ return S.rows.filter(function(r){ return !isMail(r) && !(r.pid && jobOf(r.pid)) && !docs().some(function(d){ return d && s(d.id) === docId(r); }); }); }
 function open(r){ try { if (typeof W._gcFileBlob === 'function') { W._gcFileBlob(r.ref).then(function(b){ var u = URL.createObjectURL(b); W.open(u, '_blank'); ST(function(){ URL.revokeObjectURL(u); }, 60000); }); } } catch (e) {} }
 function link(r){
   var q = W.prompt('Which job is "' + s(r.name) + '" for? Type part of the job name, the customer or the PO (e.g. S251):', '');
@@ -88,6 +105,7 @@ function paint(){
   } catch (e) {}
 }
 W._gcSentPdfs = { pull: pull, list: function(){ return S.rows.slice(); }, unmatched: unmatched, link: link, open: open, _file: file };
+W._gcMailFiles = { pull: pull, list: function(){ return S.rows.filter(isMail); } };
 ST(function(){ pull(true); }, 20000);
 SI(function(){ if (!D.hidden) pull(false); }, 180000);
 SI(function(){ if (!D.hidden && S.rows.length) paint(); }, 4000);

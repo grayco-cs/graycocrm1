@@ -243,7 +243,10 @@ function sendKind(url, opts){
   if (host === 'api.twilio.com' && /\/Messages(\.json)?$/i.test(u.pathname)) return 'sms';
   return null;
 }
+/* patch MYEMAIL: a person writes from his own mailbox in "My email" and presses Send (my-email.js). It is in his own Sent folder, so the CRM keeps no copy of it */
+function ownMail(){ try { const c = require('./apprsend.js').senderOf(); return !!(c && c.own === true && safetyTag() === 'manual'); } catch (e) { return false; } }
 async function logSend(kind, opts, status, res){
+  if (kind === 'email' && ownMail()) return;
   try {
     const X = require('./mailidx.js');
     let ids = [];
@@ -301,6 +304,7 @@ async function guardedFetch(raw, url, opts){
   /* patch BIDINVITE (owner 11/20: "I need to be able to send links right now to subs to sign up for the portal, with data entry still on"):
      a bid invite / sign-up link to a SUB or SUPPLIER (tagged custquiet.run('trade', …) — bid-hub invite / signuplink, subportal invite-send)
      is not a customer send: its e-mail and its text go in data-entry mode. Customer sends stay blocked. */
+  if (c && c.kind === 'e-mail' && ownMail()) c = null;   /* patch MYEMAIL: a person's own Send is not an automatic message: the pause does not stop it; every guard below still looks */
   if (c && (c.mail || c.twilio) && safetyTag() === 'trade' && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (sub / supplier invite)'); } catch (e) {} c = null; }
   if (c && (c.mail || c.twilio) && apptWelcomePass() && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (first-appointment welcome, owner 12/10)'); } catch (e) {} c = null; }   /* patch APPTWELCOME */
   if (c && (c.mail || c.twilio) && welcomeApprPass() && await isPaused()) { try { console.log('[pause] let through ' + c.kind + ' (admin-approved welcome / portal invite card, owner 12/15)'); } catch (e) {} c = null; }   /* patch WELCOMEAPPR */
