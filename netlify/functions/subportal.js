@@ -3359,8 +3359,8 @@ async function kvRead(keys){
       } catch (e) {}
     }
     out[k] = (typeof val === 'string') ? (function(){ try { return JSON.parse(val); } catch (e) { return val; } })() : val;
-    if (k === 'schedule') out[k] = require('./_lib/schedvis.js').visible(out[k]);
-    out[k] = ATC().stripInternal(out[k]);   /* patch AUTOTAKEOFF: internal-only fields never leave the CRM */   /* patch SCHEDPICK: template suggestions are not the schedule (no sub sees them) */
+    out[k] = ATC().stripInternal(out[k]);   /* patch AUTOTAKEOFF: internal-only fields never leave the CRM */
+    if (k === 'schedule') out[k] = require('./_lib/schedvis.js').visible(out[k]);   /* patch SCHEDPICK: template suggestions are not the schedule (no sub sees them) */
   }
   return out;
 }

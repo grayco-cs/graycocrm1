@@ -33,7 +33,7 @@ var GO = /^(active|approved|in[ _-]?progress)$/i;
 function projects(){ return arr(W._crm && W._crm.projects); }
 function proj(pid){ return projects().filter(function(p){ return s(p.id) === s(pid); })[0] || null; }
 function sched(){ return arr(W._crm && W._crm.schedule); }
-function isTent(x){ return !!x && !x.deleted && (x.tentative === true || s(x.scope) === 'tentative'); }
+function isTent(x){ return !!x && !x.deleted && !(x.heldByStatus && x.tentative === true) && (x.tentative === true || s(x.scope) === 'tentative'); }   /* SCHEDHOLD2: held with its job = not posted from here */
 function tentOf(pid){ return sched().filter(function(x){ return isTent(x) && s(x.pid) === s(pid); }); }
 function myName(){ try { var u = typeof W._gcMeUser === 'function' ? W._gcMeUser() : null; if (u && u.name) return s(u.name); } catch (e) {} try { var j = JSON.parse(localStorage.getItem('grayco_user') || '{}'); if (j && j.name) return s(j.name); } catch (e) {} return s(localStorage.getItem('grayco_user')) || 'GrayCo'; }
 function meKeys(){ var k = {}; try { var e = W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email(); if (e) k[low(e)] = 1; } catch (x) {} try { var g = localStorage.getItem('grayco_user'); if (g) k[low(g)] = 1; } catch (x) {} var n = myName(); if (n) k[low(n)] = 1; return k; }
@@ -59,6 +59,7 @@ function wrapSync(){
   if (f.__tp) return;
   var w = function(pid, st){
     try {
+      if (pid && GO.test(s(st)) && W._gcSchedBack) W._gcSchedBack(pid);   /* patch SCHEDHOLD */
       if (pid && GO.test(s(st)) && tentOf(pid).length) {
         STATS.deskHeld++; RECENT[s(pid)] = Date.now();
         later(function(){ ask(pid, 'desk'); }, 300);
@@ -83,6 +84,7 @@ function scan(){
     var key = s(p.id) + '|' + s(fe.at); if (seen(key)) return;
     markSeen(key);
     var r = RECENT[s(p.id)]; if (r && Math.abs(r - at) < 180e3 && OPEN[s(p.id)]) return;   /* the desk save already asked */
+    if (W._gcSchedBack) W._gcSchedBack(p.id);   /* patch SCHEDHOLD */
     ask(p.id, 'status');
   });
 }

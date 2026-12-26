@@ -48,7 +48,7 @@ function events(o){
       const mand = m.mandatory === true;
       if (!mand) continue;   /* PREBIDCAL2: MANDATORY pre-bids only (the owner's 12/14 rule: optional ones are not on the auto schedule) */
       if (who) {
-        const hit = onLead(l).some(n => n.indexOf(who) > -1);
+        const hit = onLead(l).some(n => n.split(/\s*(?:[,;\/&+|]|\band\b)\s*/).indexOf(who) > -1);   /* patch FEEDOWN: whole names */
         if (hit) { if (estOnly(users, who) && !commercial(l)) continue; }
         else if (!(mand && nobodyOn(l) && isAdmin(users, who))) continue;
       }

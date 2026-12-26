@@ -40,7 +40,7 @@ function visible(list){
   if (WM) { var c = WM.get(list); if (c) return c; }
   var ix = null, out = null;
   for (var i = 0; i < list.length; i++) {
-    var r = list[i], hide = isDraft(r) || custGone(r);
+    var r = list[i], hide = isDraft(r) || custGone(r) || !!(r && r.heldByStatus && r.tentative === true);   /* patch SCHEDHOLD: on hold with its job (posted by a person = no longer held) */
     if (!hide && r && r._autoBookend) { if (!ix) ix = personIndex(list); hide = hiddenBookend(r, ix); }
     if (hide) { if (!out) out = list.slice(0, i); } else if (out) out.push(r);
   }
