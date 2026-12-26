@@ -48,7 +48,7 @@ console.log('A. the switches: the four kinds ON by default; every other automati
 ok(!!CT, 'the sender exists (_lib/custtext3.js)');
 const by = {}; AUTO.LIST.forEach(r => { by[r.key] = r; });
 ok(['ctext_sign7', 'ctext_invoice', 'ctext_due', 'thank_you_queue'].every(k => by[k] && by[k].defaultOn === true), 'ctext_sign7 / ctext_invoice / ctext_due / thank_you_queue default ON', ['ctext_sign7', 'ctext_invoice', 'ctext_due', 'thank_you_queue'].map(k => by[k] && by[k].defaultOn));
-const OTHERS = ['invoice_email_queue', 'final_invoice_reminders', 'portal_docs_notice', 'estimate_followups', 'one_year_note', 'event_reminders', 'monthly_statements', 'warranty_checkup_offer', 'we_need_reminders', 'ar_reminders', 'inspection_offer', 'winback', 'mkt_autopilot', 'portal_invite_email'];
+const OTHERS = ['invoice_email_queue', 'final_invoice_reminders', 'portal_docs_notice', 'estimate_followups', 'one_year_note', 'event_reminders', 'monthly_statements', 'warranty_checkup_offer', 'we_need_reminders', 'ar_reminders', 'inspection_offer', 'winback', 'portal_invite_email'];
 ok(OTHERS.every(k => by[k] && by[k].defaultOn === false && /only the main 5/.test(by[k].desc)), 'every other automatic customer message: OFF by default, "off — owner: only the main 5"', OTHERS.filter(k => !(by[k] && by[k].defaultOn === false && /only the main 5/.test(by[k].desc))));
 ok(CT && ['ctext_sign7', 'ctext_invoice', 'ctext_due', 'thank_you_queue'].every(k => /Reply STOP/.test(CT.preview(k))), 'each has a preview for ⚙ Admin → ⚡ Automations', CT && CT.preview('thank_you_queue'));
 

@@ -92,6 +92,8 @@ async function ownToken(person){
   for (const key of keys) {
     let tok = await GTOK.get(key.slice(GTOK.PFX.length));   /* patch GTOK: server-only table (an old gc_kv copy is moved there) */
     if (!tok || typeof tok !== 'object') continue;
+    if (tok.email && person.email && s(tok.email).toLowerCase() !== s(person.email).toLowerCase()) continue;   /* patch MKTCONNECT: never another person's connection (two people with one name) */
+    if (s(tok.scope) && !/\/auth\/drive/.test(s(tok.scope))) continue;   /* connected for mail or YouTube only: Drive was not allowed */
     const access = s(tok.access_token || tok.access), refresh = s(tok.refresh_token || tok.refresh), exp = Number(tok.expiry) || 0;
     if (access && exp - 60000 > Date.now()) return { ok: true, t: access, via: 'own' };
     if (!refresh || !process.env.GOOGLE_CLIENT_ID) continue;

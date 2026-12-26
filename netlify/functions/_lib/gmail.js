@@ -10,7 +10,7 @@ const crypto = require('crypto');
 const SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me';
-const META_HEADERS = ['From', 'To', 'Cc', 'Subject', 'Date', 'Message-ID'];
+const META_HEADERS = ['From', 'To', 'Cc', 'Subject', 'Date', 'Message-ID', 'List-Unsubscribe', 'Precedence', 'Auto-Submitted'];   /* patch MYEMAIL: + the marks of a newsletter / an automatic mail */
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function arr(v){ return Array.isArray(v) ? v : []; }
@@ -48,7 +48,13 @@ async function gfetch(url, opts, tries){
   }
   return r;
 }
+/* patch MKTCONNECT: the person's OWN Google connection (_lib/gperson.js) for one call of my-email.js. It opens his mailbox only: while it is
+   in use every other mailbox is refused, the company permission is not asked. */
+const OWN = new (require('async_hooks').AsyncLocalStorage)();
+function withOwn(mailbox, t, fn){ return OWN.run({ box: low(mailbox), t: s(t) }, fn); }
+function ownToken(mailbox){ const o = OWN.getStore(); return o && o.t && o.box === low(mailbox) ? o.t : ''; }
 async function token(mailbox){
+  if (OWN.getStore()) { const o = ownToken(mailbox); if (o) return o; throw Object.assign(new Error('Only your own mailbox.'), { code: 'denied' }); }
   const acc = account(); if (!acc.ok) throw Object.assign(new Error('Gmail reading is not set up (GOOGLE_SA_EMAIL / GOOGLE_SA_KEY).'), { code: 'not_configured' });
   const box = low(mailbox);
   if (!box.endsWith('@' + acc.domain)) throw Object.assign(new Error('Only ' + acc.domain + ' mailboxes can be read.'), { code: 'bad_mailbox' });
@@ -79,10 +85,11 @@ function rowOf(mailbox, m){
   const p = m.payload || {}, from = hdr(p, 'From'), labels = arr(m.labelIds);
   const fromAddr = addrs(from)[0] || '';
   const at = m.internalDate ? new Date(parseInt(m.internalDate, 10)).toISOString() : (Date.parse(hdr(p, 'Date')) ? new Date(hdr(p, 'Date')).toISOString() : new Date().toISOString());
-  return { id: s(m.id), thread: s(m.threadId), mid: hdr(p, 'Message-ID'), mailbox: low(mailbox), at, from: fromAddr, fromName: (/^\s*"?([^"<]+?)"?\s*</.exec(from) || [])[1] || '',
+  const auto = hdr(p, 'Auto-Submitted'), bulk = !!hdr(p, 'List-Unsubscribe') || /^(bulk|list|junk)$/i.test(hdr(p, 'Precedence')) || (!!auto && !/^no$/i.test(auto)) || labels.some(l => /^CATEGORY_(PROMOTIONS|SOCIAL|FORUMS)$/.test(l));
+  return Object.assign(bulk ? { bulk: true } : {}, { id: s(m.id), thread: s(m.threadId), mid: hdr(p, 'Message-ID'), mailbox: low(mailbox), at, from: fromAddr, fromName: (/^\s*"?([^"<]+?)"?\s*</.exec(from) || [])[1] || '',
     to: addrs(hdr(p, 'To')), cc: addrs(hdr(p, 'Cc')), subject: hdr(p, 'Subject'), snippet: s(m.snippet).replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&amp;/g, '&'),
     labels: labels.filter(l => /^(INBOX|SENT|IMPORTANT|STARRED|UNREAD|SPAM|TRASH|DRAFT)$/.test(l)), att: hasAtt(p),
-    dir: labels.indexOf('SENT') >= 0 || fromAddr === low(mailbox) ? 'out' : 'in', src: 'gmail' };
+    dir: labels.indexOf('SENT') >= 0 || fromAddr === low(mailbox) ? 'out' : 'in', src: 'gmail' });
 }
 /* the readable body of a full message: text and html parts, attachment names (never stored — shown once) */
 function bodyOf(m){
@@ -130,5 +137,5 @@ async function pool(items, n, fn){
   return out;
 }
 
-module.exports = { SCOPE, TOKEN_URL, API, account, configured, jwt, token, api, rowOf, bodyOf, profile, listIds, meta, full, thread, history, pool,
+module.exports = { withOwn, ownToken, SCOPE, TOKEN_URL, API, account, configured, jwt, token, api, rowOf, bodyOf, profile, listIds, meta, full, thread, history, pool,
   _t: { reset: () => { Object.keys(TOKENS).forEach(k => delete TOKENS[k]); }, b64u, fromB64u } };

@@ -49,6 +49,8 @@ async function auth(event){
   if (!isMarketingRow(row)) return { ok: false, statusCode: 403, error: 'This account is not on the GrayCo staff list.' };
   return { ok: true, email: email, name: s(row.name), role: 'marketing', marketing: true };
 }
+/* patch MKTCONNECT: is this e-mail an active admin right now? (a sign-in that comes back from Facebook) */
+async function isAdminNow(email){ try { const r = await fetch(sbUrl() + '/rest/v1/gc_staff?select=email,role,active&email=eq.' + encodeURIComponent(low(email)), { headers: svcH() }); const row = r.ok && ((await r.json()) || [])[0]; return !!(row && row.active !== false && /^(admin|owner)$/.test(low(row.role))); } catch (e) { return false; } }
 /* a staff function's check said "not staff" (403): is it the Marketing Manager? */
 async function orStaff(staffWho, event){
   if (staffWho && staffWho.ok) return staffWho;
@@ -137,6 +139,7 @@ function mergeWrite(real, mine, ctx){
       if (c === 'cfg') {
         rec = Object.assign({}, cur || { id: id });
         CFG_OK.forEach(function(k){ if (k in inc) rec[k] = inc[k]; });
+        if (rec.autopilot && typeof rec.autopilot === 'object') { const a0 = (cur && cur.autopilot) || {}, a1 = Object.assign({}, rec.autopilot); ['on', 'onBy', 'onAt', 'ticked'].forEach(function(k){ if (k in a0) a1[k] = a0[k]; else delete a1[k]; }); rec.autopilot = a1; }   /* patch MKTCONNECT: only an admin switches auto marketing, the customer e-mail and the door-hanger lists */
         rec.at = s(inc.at) || nowIso(); rec.by = s(ctx.name) || 'Marketing Manager';
       } else {
         rec = Object.assign({}, cur || {}, redact(inc));
@@ -383,5 +386,5 @@ function roleMine(t, role){ return (role === true || role === 'marketing') && t.
 function mine(t, email, role){ return !!t && !t.deleted && (roleMine(t, role) || arr(t.assignees).map(low).indexOf(email) >= 0 || low(t.assignee) === email || low(t.assigneeEmail) === email || low(t.owner) === email || low(t.addedByEmail) === email && t.personal); }   /* patch MMTABS: + assigneeEmail (voice / AI to-dos) */
 function myTasks(list, email, role){ return arr(list).filter(function(t){ return mine(t, email, role); }).map(function(t){ return { id: s(t.id), label: scrubText(s(t.label)), note: scrubText(s(t.note)).slice(0, 600), due: s(t.due), done: !!t.done, by: scrubText(s(t.addedBy)).slice(0, 60), self: low(t.addedByEmail) === email || !!t.self /* patch MMTABS */, priority: s(t.priority), plan: !!(t.plan || t.kind === 'plan' || /^plan_/.test(s(t.id))), items: arr(t.items).map(function(i){ return { id: s(i.id), label: scrubText(s(i.label)), done: !!i.done }; }) }; }); }
 
-module.exports = { photoRefs, addPhoto, jobsFull, photosAll, teamSchedule, maskMoney, expMatch, expResults, scorecard, expStage, auth, orStaff, isMarketingRow, settings, setSettings, settingsOf, ADMIN_KEY, redact, redactDoc, scrubText, mergeWrite, jobs, photos, allowedRefs, sourceOf, stageOf, myLeads, funnel, myTasks, mine, STAGES, PII_KEYS,
+module.exports = { isAdminNow: isAdminNow, photoRefs, addPhoto, jobsFull, photosAll, teamSchedule, maskMoney, expMatch, expResults, scorecard, expStage, auth, orStaff, isMarketingRow, settings, setSettings, settingsOf, ADMIN_KEY, redact, redactDoc, scrubText, mergeWrite, jobs, photos, allowedRefs, sourceOf, stageOf, myLeads, funnel, myTasks, mine, STAGES, PII_KEYS,
   _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; } };

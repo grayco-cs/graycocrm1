@@ -87,9 +87,23 @@ function get(doc, coll, id){ const r = doc && doc[coll] && doc[coll][id]; return
 function cfg(doc){ return get(doc, 'cfg', 'main') || {}; }
 function autoCfg(doc){
   const a = cfg(doc).autopilot || {};
-  return { on: a.on === true, postsPerWeek: Math.max(1, Math.min(7, +a.postsPerWeek || 3)), networks: arr(a.networks).length ? arr(a.networks) : ['facebook', 'instagram', 'gbp'],
+  /* patch MKTCONNECT (owner 12/25: "I need to make sure my auto marketing is on"): what makes DRAFTS is on by default — off only when a person
+     switched it off (onAt says so; an old saved "false" without it was only a default). The customer e-mail and the door-hanger lists stay
+     off until an admin ticks them (ticked: { monthlyEmail: { on, by, at } }; an old saved "true" was only a default too). */
+  return { on: !(a.on === false && !!s(a.onAt)), postsPerWeek: Math.max(1, Math.min(7, +a.postsPerWeek || 3)), networks: arr(a.networks).length ? arr(a.networks) : ['facebook', 'instagram', 'gbp'],
     times: (function(){ const t = cfg(doc).trendTimes; return t && t.on !== false && arr(t.times).length >= 2 ? arr(t.times) : null; })() || (arr(a.times).length ? arr(a.times) : C.DEFAULT_TIMES),   /* patch MKTTRENDS: the best times from 📈 Trends */
-    trend: (function(){ const t = cfg(doc).trendTimes; return !!(t && t.on !== false && arr(t.times).length >= 2); })(), monthlyEmail: a.monthlyEmail !== false, neighbor: a.neighbor !== false, reviewThanks: a.reviewThanks !== false, gbpWeekly: a.gbpWeekly !== false };
+    trend: (function(){ const t = cfg(doc).trendTimes; return !!(t && t.on !== false && arr(t.times).length >= 2); })(), monthlyEmail: ticked(a, 'monthlyEmail'), neighbor: ticked(a, 'neighbor'), reviewThanks: a.reviewThanks !== false, gbpWeekly: a.gbpWeekly !== false };
+}
+function ticked(a, k){ const t = a && a.ticked && a.ticked[k]; return !!(t && t.on === true); }
+/* the Sunday plan (three posts, ONE card a week): on unless a person switched it off on 🗓 Week plan; auto marketing switched off by a person
+   switches it off too, whatever was ticked on that page before */
+function planOn(doc){ const p = cfg(doc).socPlan || {}; return autoCfg(doc).on && !(p.on === false && !!s(p.atSet)); }
+/* what the Marketing front page says: { on, off: who switched it off, gate, plan, … } */
+async function autoState(doc){
+  const a = cfg(doc).autopilot || {}, A = autoCfg(doc); let gate = true, waiting = 0;
+  try { gate = await require('./automations.js').isOn('mkt_autopilot', { noRan: true }); } catch (e) {}
+  try { waiting = arr((await kvRow(AQ_KEY)).v).filter(function(x){ return x && x.status === 'waiting' && MKT_KINDS[s(x.kind)]; }).length; } catch (e) { waiting = null; }
+  return { on: A.on && gate, gate: gate, offBy: A.on ? '' : s(a.onBy), offAt: A.on ? '' : s(a.onAt), plan: planOn(doc), gbp: A.gbpWeekly, thanks: A.reviewThanks, email: A.monthlyEmail, doors: A.neighbor, waiting: waiting };
 }
 async function readDoc(){ const r = await kvRow(KEY); return r.v && typeof r.v === 'object' ? r.v : {}; }
 /* change records: mutate(doc) returns [[coll, id], …] it changed (or null). Each changed record gets a new .at. */
@@ -184,7 +198,7 @@ async function queueForApproval(body, who, core){
     title = (rec.holiday ? '📣 ' + s(rec.title) + ' post' : '📣 Marketing — social post (' + (nets || 'no network') + ')') + (rec.scheduleAt ? ' · ' + C.ctLabel(rec.scheduleAt) : '');
     to = nets; subject = s(rec.title) || 'Social post';
     html = (img ? '<img src="' + C.esc(img) + '" alt="post picture" style="max-width:100%;border-radius:8px;display:block;margin:0 0 10px">' : '') + '<div>' + C.esc(rec.caption).replace(/\n/g, '<br>') + '</div>';
-    meta.image = img; meta.postAt = s(rec.scheduleAt); if (rec.holiday && /^https:\/\/crm\.grayco-cs\.com\/img\//.test(s(rec.videoRef))) meta.video = s(rec.videoRef);   /* patch HOLCARD: the card shows when it posts */
+    meta.image = img; meta.postAt = s(rec.scheduleAt); if ((rec.holiday || rec.ready) && /^https:\/\/crm\.grayco-cs\.com\/img\//.test(s(rec.videoRef))) meta.video = s(rec.videoRef);   /* patch HOLCARD: the card shows when it posts */
     if (rec.versions) html += SC().PLATS.filter(function(x){ return rec.versions[x.v] && arr(rec.networks).indexOf(x.v) >= 0; }).map(function(x){ return '<div style="margin-top:8px"><b>' + C.esc(x.ic + ' ' + x.l) + '</b><br>' + C.esc(SC().captionFor(x.v, rec.versions[x.v])).replace(/\n/g, '<br>') + '</div>'; }).join('');   /* patch SOC */
   } else if (kind === 'mkt_campaign') {
     let aud; try { aud = await audienceFor(rec, data); } catch (e) { return { status: 503, out: { ok: false, error: 'The GrayCo News unsubscribe list cannot be read (run docs/news-unsubscribe.sql) — nothing can be queued blind.' } }; }
@@ -221,6 +235,7 @@ async function queueForApproval(body, who, core){
   if (ttPost) { rt.auto = false; rt.office = false; meta.neverAuto = true; meta.trendTimed = true; }
   if (rec.holiday) { rt.auto = false; meta.neverAuto = true; meta.holiday = s(rec.holiday); }   /* patch HOLPOST (owner 12/23): a holiday post always waits for a person (an admin or the office) */
   const calPost = kind === 'social_post' && rec.cal === true; if (calPost) { rt.auto = false; meta.neverAuto = true; }   /* patch POSTCAL: a post from the calendar too — never by itself, at any stage */
+  if (body.system) { rt.auto = false; meta.neverAuto = true; }   /* patch MKTCONNECT: what the CRM made by itself always waits for a person's Approve, at any stage */
   meta.stage = rt.stage; meta.flags = rt.flags;
   if (rt.auto) {
     const veto = new Date(nowFn() + rt.veto * 3600e3).toISOString();
@@ -397,10 +412,12 @@ async function runDue(o){
   let doc = await readDoc();
   out.reconciled = await reconcile(doc);
   if (out.reconciled) doc = await readDoc();
+  try { out.passed = await soc().sweepPassed(doc); } catch (e) { out.passedError = s(e && e.message); }   /* patch MKTCONNECT: a week that is over leaves Approvals; an old post never goes out late */
+  if (out.passed !== 0) doc = await readDoc();
   const now = nowFn();
   for (const p of recs(doc, 'posts')) {
     if (nowFn() > deadline) break;
-    if (require('./holpost.js').passed(p, now)) continue;   /* patch HOLPOST: a late holiday greeting never posts */
+    if (require('./holpost.js').passed(p, now) || soc().tooLate(p, now)) continue;   /* patch HOLPOST: a late holiday greeting never posts */
     if (p.needsManual && now - (Date.parse(p.scheduleAt || p.approvedAt || p.updatedAt || p.at) || 0) > 2 * 864e5) continue;   /* patch FBLINK: the day Facebook is linked, old copy-and-paste posts do not all go out at once */
     if (p.vetoUntil && Date.parse(p.vetoUntil) > now) continue;   /* patch SOC: stage 3 — the 24-hour veto window */
     if ((p.status === 'approved' || p.status === 'posting') && (!p.scheduleAt || Date.parse(p.scheduleAt) <= now) && !(p.needsManual && !social().status().any)) {
@@ -443,51 +460,15 @@ async function autopilot(o){
   let doc = await readDoc();
   const A = autoCfg(doc);
   if (!A.on && !o.force) return { off: true };
-  const nowMs = nowFn(), wk = C.weekKey(nowMs), mo = C.monthKey(nowMs), month = +mo.slice(5, 7);
+  const nowMs = nowFn(), mo = C.monthKey(nowMs), month = +mo.slice(5, 7);
   const state = get(doc, 'auto', 'state') || { id: 'state', weeks: {}, months: {}, jobs: {}, reviews: {} };
   const made = { posts: [], campaigns: [], neighbors: [], reviews: [] };
   let data = {}; try { data = await crmData(['customers', 'projects', 'users', 'gc_photos']); } catch (e) {}
   const JAc = require('./job-auto.js');
   const projects = arr(data.projects).filter(function(p){ return p && p.deleted !== true && !JAc.otherCo(p); });   /* patch COTRAIN: Autopilot is Construction's — never a Mitigation / Environmental job's photos, address or customer */
   const newRecs = [];
-  const socOn = !!(cfg(doc).socPlan && cfg(doc).socPlan.on === true);   /* patch SOC: the Mon / Wed / Fri plan (soc.scheduled) has the week */
-  const weekly = (!state.weeks[wk] || o.forceWeek) && !socOn;
-  if (weekly) {
-    const slots = C.nextSlots(nowMs, A.postsPerWeek + 1, A.times);
-    const usedJobs = recs(doc, 'posts').map(function(p){ return s(p.jobId); }).filter(Boolean);
-    const usedTips = recs(doc, 'posts').map(function(p){ return s(p.tipId); }).filter(Boolean);
-    const cutoff = new Date(nowMs - 120 * 864e5).toISOString().slice(0, 10);
-    const jobs = projects.filter(function(p){ return C.isDone(p) && (C.doneDate(p) || '9999') >= cutoff && usedJobs.indexOf(s(p.id)) < 0; })
-      .map(function(p){ const ph = sharedPhotos(data, p.id); return { p: p, after: ph.find(function(x){ return x.tag === 'After'; }) || null, before: ph.find(function(x){ return x.tag === 'Before'; }) || null }; })
-      .filter(function(x){ return x.after; });
-    const plan = [];
-    if (jobs[0]) plan.push({ kind: 'job', jobId: s(jobs[0].p.id), jobName: s(jobs[0].p.name), caption: C.jobCaption(jobs[0].p), photoRef: jobs[0].after.ref, beforeRef: jobs[0].before ? jobs[0].before.ref : '', jobAddresses: [s(jobs[0].p.address)] });
-    const tip = C.tipFor(month, usedTips); plan.push({ kind: 'tip', tipId: tip.id, caption: tip.t + '\n\n' + C.BRAND.hashtags });
-    const rv = recs(doc, 'reviews').filter(function(r){ return (+r.rating || 0) >= 5 && !r.thanksPostId && s(r.text); })[0];
-    const evs = recs(doc, 'events').filter(function(e){ const d = s(e.date); if (!d) return false; const ms = Date.parse(d + 'T12:00:00Z'); return ms > nowMs - 7 * 864e5 && ms < nowMs + 14 * 864e5 && !e.postedBefore; });
-    if (rv) plan.push({ kind: 'review', reviewId: rv.id, caption: C.reviewCaption(rv) });
-    else if (evs[0]) plan.push({ kind: 'event', eventId: evs[0].id, caption: C.eventCaption(evs[0], Date.parse(evs[0].date + 'T23:00:00Z') < nowMs), photoRef: s((arr(evs[0].photos)[0] || {}).ref) });
-    if (plan.length < A.postsPerWeek) { try { const ra = await require('./referral.js').adForAutopilot(mo, usedTips); if (ra) plan.push({ kind: 'tip', tipId: ra.id, caption: ra.text + '\n\n' + C.BRAND.hashtags }); } catch (e) {} }   /* patch REF: one referral-program post a month (Marketing → 🎁 Referral program → ad copy) */
-    while (plan.length < A.postsPerWeek) { const t2 = C.tipFor(month, usedTips.concat(plan.map(function(x){ return x.tipId; }).filter(Boolean))); plan.push({ kind: 'tip', tipId: t2.id, caption: t2.t + '\n\n' + C.BRAND.hashtags }); }
-    plan.slice(0, A.postsPerWeek).forEach(function(x, i){
-      const nets = A.networks.filter(function(n){ return n !== 'gbp' && (n !== 'instagram' || x.photoRef); });
-      if (!nets.length) return;
-      newRecs.push(['posts', Object.assign({ id: rid('post'), title: ({ job: 'Before / after', tip: 'Tip', review: 'Review thank-you', event: 'Community' })[x.kind], networks: nets, scheduleAt: slots[i] || slots[0], status: 'draft', autopilot: true, trendTimed: A.trend /*MKTTRENDS*/, createdAt: nowIso() }, x)]);
-    });
-    if (A.gbpWeekly && A.networks.indexOf('gbp') >= 0) {
-      const g = plan[0];
-      /* patch SOC: the topic follows the marketing focus (restoration first); a job post only when the job is that service */
-      const gh = {}, gs = {}; recs(doc, 'posts').forEach(function(x){ if (x.kind === 'gbp' && x.socService) gh[x.socService] = (gh[x.socService] || 0) + 1; if (x.socSub) gs[x.socSub] = (gs[x.socSub] || 0) + 1; });
-      const gsvc = SC().allocate(1, cfg(doc).socFocus, gh)[0], gjob = g.kind === 'job' ? projects.find(function(p){ return s(p.id) === g.jobId; }) : null;
-      const useJob = gjob && (SC().serviceOf(gjob) || 'remodel') === gsvc;
-      const gidea = { type: 'seasonal', service: gsvc, city: useJob ? C.areaOf(gjob) : 'Bartlett', season: SC().SEASON[month], week: wk }; if (gsvc === 'restoration') gidea.sub = SC().nextSub(gs);
-      const gv = SC().templates(gidea).gbp;
-      newRecs.push(['posts', { id: rid('post'), title: 'Google Business weekly — ' + gsvc, kind: 'gbp', networks: ['gbp'], caption: useJob ? C.gbpFromCaption(C.jobCaption(gjob, 'gbp')) : gv.text, link: gv.url, socService: gsvc, socSub: gidea.sub || '',
-        photoRef: useJob ? g.photoRef || '' : '', jobId: useJob ? g.jobId || '' : '', jobAddresses: useJob ? g.jobAddresses || [] : [], scheduleAt: slots[0], status: 'draft', autopilot: true, trendTimed: A.trend /*MKTTRENDS*/, createdAt: nowIso() }]);
-    }
-    if (rv) state.reviews[rv.id] = state.reviews[rv.id] || 'thanks';
-    state.weeks[wk] = nowIso();
-  }
+  const socOn = planOn(doc);   /* the week's posts are the Sunday plan's (soc.scheduled: ONE card). Switched off by a person = no weekly posts, never single cards instead */
+  let thanks = A.reviewThanks && !socOn && !recs(doc, 'posts').some(function(p){ return p.kind === 'review' && p.autopilot && nowMs - (Date.parse(p.createdAt) || 0) < 7 * 864e5; });   /* without the plan: one thank-you card a week at most */
   if (A.monthlyEmail && (!state.months[mo] || o.forceMonth)) {
     const t = C.seasonalFor(month)[0];
     const sendAt = C.nextSlots(nowMs, 1, [{ d: 2, h: 10, m: 0 }])[0];
@@ -513,7 +494,8 @@ async function autopilot(o){
         const r = { id: rid('rev'), gid: g.gid, source: 'google', author: g.author, rating: g.rating, text: g.text, date: g.date, reply: g.reply || '', replyStatus: g.replied ? 'posted' : 'draft', createdAt: nowIso() };
         if (!g.replied) r.replyDraft = reviewReplyDraft(r);
         newRecs.push(['reviews', r]); made.reviews.push(r.id);
-        if (A.reviewThanks && g.rating >= 5 && g.text) { const pid = rid('post'); r.thanksPostId = pid; newRecs.push(['posts', { id: pid, title: 'Review thank-you', kind: 'review', reviewId: r.id, caption: C.reviewCaption(r), networks: A.networks.filter(function(n){ return n !== 'instagram' && n !== 'gbp'; }).concat([]), scheduleAt: C.nextSlots(nowMs, 1, A.times)[0], status: 'draft', autopilot: true, trendTimed: A.trend /*MKTTRENDS*/, createdAt: nowIso() }]); }
+        if (thanks && g.rating >= 5 && g.text) { thanks = false;   /* patch MKTCONNECT: with the week plan on, the thank-you is one of the week's three posts (soc.planWeek), not another card */
+           const pid = rid('post'); r.thanksPostId = pid; newRecs.push(['posts', { id: pid, title: 'Review thank-you', kind: 'review', reviewId: r.id, caption: C.reviewCaption(r), networks: A.networks.filter(function(n){ return n !== 'instagram' && n !== 'gbp'; }).concat([]), scheduleAt: C.nextSlots(nowMs, 1, A.times)[0], status: 'draft', autopilot: true, trendTimed: A.trend /*MKTTRENDS*/, createdAt: nowIso() }]); }
       });
     } catch (e) { made.reviewError = s(e.message); }
   }
@@ -531,6 +513,8 @@ async function autopilot(o){
     made[x[0]].push(x[1].id);
     try { await queueForApproval({ kind: kind, recId: x[1].id, system: true }, who, core); } catch (e) {}
   }
+  /* patch MKTCONNECT: a person pressed "Draft this week's posts now" → the week plan, now (one card) */
+  if (o.forceWeek) { const p = await soc().planWeek({ week: 'next' }); made.week = { ok: !!p.ok, week: s(p.week), existing: p.existing === true }; if (p.ok) made.posts = made.posts.concat(arr(p.postIds)); }
   return { ok: true, made: made };
 }
 
@@ -587,4 +571,5 @@ module.exports = { FEATURE_KEY: FEATURE_KEY, featureLog: featureLog, kvRow: kvRo
   queueForApproval: queueForApproval, onApproved: onApproved, onRejected: onRejected, reconcile: reconcile, runDue: runDue, autopilot: autopilot,
   approveReply: approveReply, refreshInsights: refreshInsights, audienceFor: audienceFor, readDoc: readDoc, update: update, crmData: crmData, roleOf: roleOf, signRef: signRef,
   reviewReplyDraft: reviewReplyDraft, publishPost: publishPost, _recs: recs, _get: get, _put: put, _rid: rid, _cfg: cfg,   /* patch SOC */
+  autoCfg: autoCfg, planOn: planOn, autoState: autoState,   /* patch MKTCONNECT */
   _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; } };

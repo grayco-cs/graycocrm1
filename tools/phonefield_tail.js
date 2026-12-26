@@ -68,7 +68,8 @@ var TILES = [
 var LIST = [
   { id: 'sched', ic: '📅', l: 'My schedule', ok: function(){ try { return !!(PMF() && PMF().open && !PMF().state().off); } catch (e) { return false; } }, run: function(){ PMF().open({ reset: true }); } },
   { id: 'msgs', ic: '💬', l: 'Messages', ok: function(){ return raShown('msgs'); }, run: function(){ raRun('msgs'); } },
-  { id: 'todo', ic: '☑', l: 'To-dos', ok: function(){ return raShown('todo'); }, run: function(){ raRun('todo'); } }
+  { id: 'todo', ic: '☑', l: 'To-dos', ok: function(){ return raShown('todo'); }, run: function(){ raRun('todo'); } },
+  { id: 'mymail', ic: '📧', l: 'My email', ok: function(){ return !!(W._gcMyEmail && W._gcMyEmail.can()); }, run: function(){ W._gcMyEmail.open(); } }   /* patch MYEMAIL */
 ];
 /* the role's defaults (then only what the person's role may use — each tile's own gate) */
 var ALL = TILES.map(function(t){ return t.id; });

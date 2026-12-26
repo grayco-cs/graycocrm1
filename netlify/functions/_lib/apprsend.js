@@ -112,6 +112,7 @@ const TOKENS = {};
 /* → { ok, token } | { ok:false, code: 'not_configured' | 'bad_mailbox' | 'denied' | 'unreachable', error } — never throws, never logs the key */
 async function token(mailbox, f){
   f = f || globalThis.fetch;
+  const mine = G().ownToken ? G().ownToken(mailbox) : ''; if (mine) return { ok: true, token: mine };   /* patch MKTCONNECT: his own Google connection (My email) */
   const acc = G().account(); if (!acc.ok) return { ok: false, code: 'not_configured', error: 'The Google service account is not set up (GOOGLE_SA_EMAIL / GOOGLE_SA_KEY).' };
   const box = low(mailbox); if (!box.endsWith('@' + acc.domain)) return { ok: false, code: 'bad_mailbox', error: box + ' is not a ' + acc.domain + ' mailbox.' };
   const c = TOKENS[box]; if (c && c.exp - 120000 > D.now()) return { ok: true, token: c.t };
@@ -196,9 +197,11 @@ async function deliver(raw, url, opts){
   const go = function(o2){ return raw.call(globalThis, url, o2 || opts); };
   if (!ctx || !p || !ctx.sender) return go();
   const all = addrs(p.to).concat(addrs(p.cc), addrs(p.bcc));
-  if (!all.length || all.every(inDomain)) return go();   /* our own staff notice inside an approved send: as it was */
+  const own = ctx.own === true;   /* patch MYEMAIL: a person's own Send from "My email": only from their own Gmail (colleagues too), never the company address instead */
+  if (!all.length || (!own && all.every(inDomain))) return go();   /* our own staff notice inside an approved send: as it was */
   const snd = ctx.sender, at = new Date(D.now()).toISOString();
   const fallback = async function(why){
+    if (own) { ctx.result = { via: 'none', ok: false, from: snd.email, why: why, at: at }; return answer(409, { error: 'Not sent: ' + why }); }
     const q = Object.assign({}, p, { reply_to: snd.email });
     const bcc = addrs(p.bcc); if (inDomain(snd.email) && bcc.indexOf(snd.email) < 0 && addrs(p.to).indexOf(snd.email) < 0) q.bcc = bcc.concat([snd.email]);
     q.headers = Object.assign({}, p.headers || {}, { 'X-GrayCo-Send-As': 'fallback' });
@@ -208,16 +211,16 @@ async function deliver(raw, url, opts){
   };
   if (!on()) return fallback('send-as-staff is switched off (APPRSEND_OFF=1)');
   if (!inDomain(snd.email)) return fallback(snd.email + ' is not a ' + domain() + ' mailbox');
-  if (!G().account().ok) return fallback('send-as-staff is not set up (Google service account)');
+  if (!G().account().ok && !(own && G().ownToken(snd.email))) return fallback('send-as-staff is not set up (Google service account)');
   const t = await token(snd.email, raw);
   if (!t.ok) return fallback(t.error);
   let r, j = {};
   try {
-    r = await raw.call(globalThis, SEND_URL, { method: 'POST', headers: { Authorization: 'Bearer ' + t.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ raw: b64u(Buffer.from(mime(p, snd, { apprId: ctx.apprId }), 'utf8')) }) });
+    r = await raw.call(globalThis, SEND_URL, { method: 'POST', headers: { Authorization: 'Bearer ' + t.token, 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ raw: b64u(Buffer.from(mime(p, snd, { apprId: ctx.apprId }), 'utf8')) }, own && s(ctx.threadId) ? { threadId: s(ctx.threadId) } : {})) });
     j = await r.json().catch(function(){ return {}; });
   } catch (e) { r = null; }
   if (r && (r.status === 401 || r.status === 403)) { delete TOKENS[low(snd.email)]; return fallback('Gmail refused the send (' + r.status + ')'); }
-  if (!r || !r.ok) { ctx.result = { via: 'gmail', ok: false, from: snd.email, why: 'Gmail did not send it (' + (r ? r.status : 'no answer') + ')', at: at }; return answer(r ? r.status : 502, { error: 'Gmail did not send it (' + (r ? r.status : 'no answer') + ') — not sent.' }); }
+  if (!r || !r.ok) { ctx.result = { via: 'gmail', ok: false, status: r ? r.status : 0, from: snd.email, why: 'Gmail did not send it (' + (r ? r.status : 'no answer') + ')', at: at }; return answer(r ? r.status : 502, { error: 'Gmail did not send it (' + (r ? r.status : 'no answer') + ') — not sent.' }); }
   ctx.result = { via: 'gmail', ok: true, from: snd.email, fromName: snd.name, replyTo: snd.email, to: addrs(p.to), cc: addrs(p.cc), id: s(j.id), thread: s(j.threadId), at: at };
   return answer(200, { id: s(j.id) || 'gmail', via: 'gmail', thread: s(j.threadId) });
 }

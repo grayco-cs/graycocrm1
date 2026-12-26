@@ -219,12 +219,16 @@ function mondayOf(nowMs, which){
   const p = C.ctParts(nowMs), add = which === 'this' ? -((p.wd + 6) % 7) : (p.wd === 0 ? 1 : 8 - p.wd);
   return new Date(Date.UTC(p.y, p.mo - 1, p.d + add)).toISOString().slice(0, 10);
 }
+/* patch MKTCONNECT: a day with a holiday post (_lib/holpost.js) gets no other post: that day's slot moves to a free day next to it */
+function isHoliday(ms){ const H = require('./holpost.js'), d = new Date(ms).toISOString().slice(0, 10), y = +d.slice(0, 4); return H.LIST.some(function(h){ return h[2](y) === d && !H.SKIP['hol_' + y + '_' + h[0]]; }); }
+function offsFor(base){ const got = []; [[0, 1], [2, 3, 1], [4, 3, 5]].forEach(function(l){ const x = l.find(function(o){ return got.indexOf(o) < 0 && !isHoliday(base + o * 864e5); }); got.push(x == null ? l[0] : x); }); return got; }
+const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 function slotsFor(monday, cfg){
   const tt = cfg && cfg.trendTimes, useT = !!(tt && tt.on !== false && tt.soc && Object.keys(tt.soc).length);   /* patch MKTTRENDS: the best hours from 📈 Trends (a day with too little data keeps its own time) */
   const t = Object.assign({}, (cfg && cfg.socTimes) || {}, useT ? tt.soc : {}), base = Date.parse(monday + 'T12:00:00Z');
-  const out = [0, 2, 4].map(function(off, i){ const d = new Date(base + off * 864e5), hm = s(t[['mon', 'wed', 'fri'][i]] || '11:00').split(':');
+  const offs = offsFor(base), out = offs.map(function(off, i){ const d = new Date(base + off * 864e5), hm = s(t[['mon', 'wed', 'fri'][i]] || '11:00').split(':');
     return new Date(C.ctToMs(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), +hm[0] || 11, +hm[1] || 0)).toISOString(); });
-  out.trend = useT; return out;
+  out.trend = useT; out.days = offs.map(function(o){ return WD[o]; }); return out;
 }
 function cityName(slug){ return s(slug).split('-').map(function(w){ return w.charAt(0).toUpperCase() + w.slice(1); }).join(' '); }
 /* everything the planner can use this week */
@@ -234,7 +238,7 @@ async function inputs(doc){
   let testi = []; try { testi = arr(await L().kvGet('gc_x10_testimonials')); } catch (e) {}
   return { data: data, ai: ai, testi: testi };
 }
-function usedIds(doc, k){ return M()._recs(doc, 'posts').map(function(p){ return s(p[k]); }).filter(Boolean); }
+function usedIds(doc, k){ return M()._recs(doc, 'posts').filter(function(p){ return p.status !== 'expired'; }).map(function(p){ return s(p[k]); }).filter(Boolean); }
 /* the candidates per service and type: { restoration: { beforeafter: [..], progress: [..], testimonial: [..] }, … } */
 function candidates(doc, inp, nowMs){
   const out = {}; SC.SERVICES.forEach(function(x){ out[x.v] = { progress: [], beforeafter: [], testimonial: [] }; });
@@ -249,7 +253,7 @@ function candidates(doc, inp, nowMs){
     }
     if (isActive(p)) {
       const fresh = ph.filter(function(x){ return x.at >= recent; });
-      const used = M()._recs(doc, 'posts').some(function(x){ return s(x.jobId) === s(p.id) && x.socType === 'progress' && Date.parse(x.createdAt || 0) > nowMs - 28 * 864e5; });
+      const used = M()._recs(doc, 'posts').some(function(x){ return s(x.jobId) === s(p.id) && x.status !== 'expired' && x.socType === 'progress' && Date.parse(x.createdAt || 0) > nowMs - 28 * 864e5; });
       if (fresh.length && !used) out[svc].progress.push({ p: p, photo: fresh[0].ref, refs: fresh.slice(0, 4).map(function(x){ return x.ref; }) });
     }
   });
@@ -300,22 +304,29 @@ async function planWeek(o){
   const nowMs = nowFn(); let doc = await M().readDoc();
   const cfg = M()._cfg(doc), monday = mondayOf(nowMs, o.week || 'next');
   const have = M()._get(doc, 'socweeks', monday);
-  if (have && !o.replace && have.status !== 'rejected') return { ok: true, week: monday, existing: true, postIds: arr(have.postIds) };
+  if (have && !o.replace && !/^(rejected|expired)$/.test(s(have.status))) return { ok: true, week: monday, existing: true, postIds: arr(have.postIds) };
   if (have && o.replace && /^(approved|waiting)$/.test(s(have.status))) return { ok: false, error: 'This week is already ' + have.status + ' — edit the posts one by one.' };
   const inp = await inputs(doc), cands = candidates(doc, inp, nowMs);
   const hist = {}, subs = {}, lastWk = M()._recs(doc, 'socweeks').filter(function(w){ return w.id < monday; }).sort(function(a, b){ return a.id < b.id ? 1 : -1; })[0];
-  M()._recs(doc, 'posts').forEach(function(p){ if (p.socService && p.status !== 'rejected') hist[p.socService] = (hist[p.socService] || 0) + 1; if (p.socSub) subs[p.socSub] = (subs[p.socSub] || 0) + 1; });
+  M()._recs(doc, 'posts').forEach(function(p){ if (p.socService && !/^(rejected|expired)$/.test(s(p.status))) hist[p.socService] = (hist[p.socService] || 0) + 1; if (p.socSub) subs[p.socSub] = (subs[p.socSub] || 0) + 1; });
   const avail = {}; Object.keys(cands).forEach(function(k){ avail[k] = { progress: cands[k].progress.length > 0, beforeafter: cands[k].beforeafter.length > 0, testimonial: cands[k].testimonial.length > 0 }; });
   const team = M()._recs(doc, 'media').some(function(m){ return m.type === 'team' && s(m.ref); });
   const last = lastWk ? arr(lastWk.types) : [];
   const wn = SC.weekNo(Date.parse(monday + 'T12:00:00Z'));
   const mix = o.mix || SC.planMix({ week: wn, weights: cfg.socFocus, history: hist, avail: avail, team: team, last: last });
-  const slots = slotsFor(monday, cfg), nets = arr(cfg.socNetworks).length ? arr(cfg.socNetworks).filter(function(n){ return SC.PLAT_IDS.indexOf(n) >= 0; }) : SC.PLAT_IDS.slice();
+  /* patch MKTCONNECT: a new 5-star review → its thank-you is one of the three posts (never a card of its own) */
+  const A = M().autoCfg(doc);
+  if (!o.mix && A.reviewThanks && mix.length && !mix.some(function(m){ return m.type === 'testimonial'; })) { const sv = Object.keys(cands).find(function(k){ return cands[k].testimonial.some(function(x){ return x.r; }); }); if (sv) mix[mix.length - 1] = Object.assign({}, mix[mix.length - 1], { service: sv, type: 'testimonial' }); }
+  const slots = slotsFor(monday, cfg);
+  let nets = arr(cfg.socNetworks).length ? arr(cfg.socNetworks).filter(function(n){ return SC.PLAT_IDS.indexOf(n) >= 0; }) : SC.PLAT_IDS.slice();
+  const pick = arr((cfg.autopilot || {}).networks); if (!arr(cfg.socNetworks).length && pick.length) nets = nets.filter(function(n){ return pick.indexOf(n) >= 0 || /^(tiktok|linkedin)$/.test(n); });   /* the places ticked in Marketing → Auto marketing */
+  if (!A.gbpWeekly && !arr(cfg.socNetworks).length) nets = nets.filter(function(n){ return n !== 'gbp'; });
+  if (!arr(cfg.socNetworks).length) { let st = {}; try { st = await status(); } catch (e) {} nets = nets.filter(function(n){ return !/^(tiktok|linkedin)$/.test(n) || st[n]; }); }   /* TikTok / LinkedIn only once connected: no copy-and-paste to-do for them */
   const ctx = { nowMs: nowMs, week: monday, wn: wn, subs: subs, i: 0 }, posts = [];
   for (let i = 0; i < mix.length; i++) {
     ctx.i = i;
     const x = ideaFor(mix[i], cands, doc, inp, ctx), a = await adapt(x.idea, x.rules);
-    posts.push(Object.assign({ id: M()._rid('post'), kind: 'soc', socWeek: monday, socDay: ['Mon', 'Wed', 'Fri'][i], networks: nets.slice(), versions: a.versions, ai: a.ai,
+    posts.push(Object.assign({ id: M()._rid('post'), kind: 'soc', socWeek: monday, socDay: slots.days[i], networks: nets.slice(), versions: a.versions, ai: a.ai,
       caption: SC.captionFor('facebook', a.versions.facebook), names: x.rules.names, nameOk: x.rules.nameOk, scheduleAt: slots[i], status: 'draft', autopilot: true, trendTimed: !!slots.trend /*MKTTRENDS*/, createdAt: nowIso() }, x.rec));
   }
   const week = { id: monday, week: monday, postIds: posts.map(function(p){ return p.id; }), types: mix.map(function(m){ return m.type; }), services: mix.map(function(m){ return m.service; }), status: 'draft', createdAt: nowIso(), by: o.by || 'Autopilot' };
@@ -341,7 +352,7 @@ async function swapPost(id, type, service, by){
   const svc = SC.SERVICES.some(function(x){ return x.v === service; }) ? service : old.socService || 'restoration';
   let t = SC.TYPES.some(function(x){ return x.v === type; }) ? type : 'tip';
   if ({ progress: 1, beforeafter: 1, testimonial: 1 }[t] && !(cands[svc] && cands[svc][t] && cands[svc][t].length)) return { ok: false, error: 'No ' + SC.typeLabel(t).replace(/^\S+\s/, '').toLowerCase() + ' for ' + svc + ' with photos and the customer\'s OK — pick another.' };
-  const ctx = { nowMs: nowMs, week: old.socWeek, wn: SC.weekNo(Date.parse(old.socWeek + 'T12:00:00Z')), subs: subs, i: ['Mon', 'Wed', 'Fri'].indexOf(old.socDay) };
+  const ctx = { nowMs: nowMs, week: old.socWeek, wn: SC.weekNo(Date.parse(old.socWeek + 'T12:00:00Z')), subs: subs, i: Math.max(0, arr((M()._get(doc, 'socweeks', old.socWeek) || {}).postIds).indexOf(id)) };
   const x = ideaFor({ service: svc, type: t }, cands, doc, inp, ctx), a = await adapt(x.idea, x.rules);
   const keep = { id: id, kind: 'soc', socWeek: old.socWeek, socDay: old.socDay, networks: arr(old.networks), scheduleAt: old.scheduleAt, status: 'draft', autopilot: true, createdAt: old.createdAt, swappedBy: s(by), swappedAt: nowIso() };
   const rec = Object.assign(keep, x.rec, { versions: a.versions, ai: a.ai, caption: SC.captionFor('facebook', a.versions.facebook), names: x.rules.names, nameOk: x.rules.nameOk });
@@ -369,12 +380,30 @@ async function weekApproval(rec, doc){
       (img ? '<img src="' + C.esc(img) + '" alt="" style="max-width:100%;border-radius:8px;display:block;margin:8px 0">' : '') +
       arr(p.networks).map(function(n){ const pl = SC.plat(n); const v = (p.versions || {})[n]; if (!v) return ''; return '<div style="margin:6px 0"><b>' + C.esc(pl ? pl.ic + ' ' + pl.l : n) + '</b>' + (v.hook ? '<div><i>Hook:</i> ' + C.esc(v.hook) + '</div>' : '') + '<div>' + C.esc(SC.captionFor(n, v)).replace(/\n/g, '<br>') + '</div></div>'; }).join('') + '</div>';
   }
-  return { title: '📣 Marketing — the week of ' + rec.week + ': 3 posts (Mon / Wed / Fri)', to: posts.length + ' posts × ' + arr((posts[0] || {}).networks).length + ' platforms', subject: 'Social posts — week of ' + rec.week, html: html, meta: { posts: posts.length } };
+  return { title: '📣 Marketing — the week of ' + rec.week + ': 3 posts (' + posts.map(function(p){ return s(p.socDay); }).join(' / ') + ')', to: posts.length + ' posts × ' + arr((posts[0] || {}).networks).length + ' platforms', subject: 'Social posts — week of ' + rec.week, html: html, meta: { posts: posts.length } };
 }
 function afterWeekApproved(d, rec, by){
   const ch = [];
   arr(rec.postIds).forEach(function(id){ const p = M()._get(d, 'posts', id); if (!p || !/^(draft|waiting|rejected)$/.test(s(p.status) || 'draft')) return; p.status = 'approved'; p.approvedBy = s(by.by) || 'admin'; p.approvedEmail = s(by.email); p.approvedAt = nowIso(); p.apprId = s(by.apprId); p.weekApproved = true; ch.push(['posts', id]); });
   return ch;
+}
+
+/* patch MKTCONNECT: what the CRM made by itself never goes out long after its time (nobody pressed Approve for a while, then on everything).
+   A post: 36 hours after its time. A week: when its last post is that old, its card leaves ✅ Approvals. All kept, marked "expired".
+   Not touched: a post a person wrote or dated himself, a holiday post (holpost.js), one that waits for a hand post or is tried again. */
+const LATE = 36 * 36e5;
+function old(p, now){ const t = Date.parse(p && p.scheduleAt); return !!t && now - t > LATE; }
+function tooLate(p, now){ return !!(p && p.autopilot === true && !p.holiday && !p.cal && p.status === 'approved' && !p.needsManual && !Object.keys(p.results || {}).length && old(p, now)); }
+async function sweepPassed(doc){
+  const now = nowFn(), P = M()._recs(doc, 'posts'), by = {}; P.forEach(function(p){ by[p.id] = p; });
+  const open = function(x){ return /^(draft|waiting)$/.test(s(x.status) || 'draft'); };
+  const weeks = M()._recs(doc, 'socweeks').filter(function(w){ const l = arr(w.postIds).map(function(id){ return by[id]; }).filter(Boolean); return open(w) && l.length && l.every(function(p){ return old(p, now); }); }), inWk = {}; weeks.forEach(function(w){ arr(w.postIds).forEach(function(id){ inWk[id] = 1; }); });
+  const posts = P.filter(function(p){ return tooLate(p, now) || (inWk[p.id] && open(p)) || (p.autopilot === true && !p.holiday && !p.cal && !p.socWeek && s(p.status) === 'waiting' && old(p, now)); });
+  if (!weeks.length && !posts.length) return 0;
+  const why = 'Its day passed before it was approved.', ids = weeks.concat(posts).filter(open).map(function(x){ return s(x.apprId); }).filter(Boolean), at = nowIso();
+  await M().update(function(d){ const ch = [], end = function(c, x){ const r = M()._get(d, c, x.id); if (!r || s(r.status) !== s(x.status)) return; r.status = 'expired'; r.lastError = why; ch.push([c, x.id]); }; weeks.forEach(function(w){ end('socweeks', w); }); posts.forEach(function(p){ end('posts', p); }); return ch; });
+  if (ids.length) await require('../portal.js')._core.kvListUpdate('gc_approval_queue', function(l){ let n = 0; arr(l).forEach(function(x){ if (x && ids.indexOf(s(x.id)) >= 0 && x.status === 'waiting') { x.status = 'expired'; x.expiredAt = at; x.updatedAt = at; x.note = 'The week passed. Nothing was posted.'; n++; } }); return n ? { list: l } : null; });
+  return weeks.length + posts.length;
 }
 
 /* ── per-network captions for posting, and the Ready-to-post To-Do ── */
@@ -462,7 +491,7 @@ async function scheduled(o){
   const c = M()._cfg(doc), sc = SC.stageCfg(c), st = M()._get(doc, 'auto', 'soc') || { id: 'soc', plans: {}, tomorrow: {}, digests: {} };
   ['plans', 'tomorrow', 'digests'].forEach(function(k){ st[k] = st[k] || {}; });
   const today = new Date(Date.UTC(p.y, p.mo - 1, p.d)).toISOString().slice(0, 10), wk = C.weekKey(nowMs), ch = {};
-  if (c.socPlan && c.socPlan.on === true && ((p.wd === 0 && p.h >= 7) || o.forcePlan)) {
+  if (M().planOn(doc) /* patch MKTCONNECT: on by default */ && ((p.wd === 0 && p.h >= 7) || o.forcePlan)) {
     const next = mondayOf(nowMs, 'next');
     if (!st.plans[next] || o.forcePlan) { out.plan = await planWeek({ week: next }); if (out.plan.ok) { st.plans[next] = nowIso(); ch.plans = 1; } }
   }
@@ -484,5 +513,5 @@ async function scheduled(o){
 }
 
 module.exports = { setStage, stageHint, digestHtml, scheduled, status, authUrl, callback, forget, tokens, publishTo, insights, adapt, planWeek, swapPost, readapt, weekApproval, afterWeekApproved, captionsFor, readyTodo,
-  listingsSync, mediaToken, readMediaToken, mondayOf, slotsFor, candidates, VTOOL, redirectUri, TK,
+  sweepPassed, tooLate, listingsSync, mediaToken, readMediaToken, mondayOf, slotsFor, candidates, VTOOL, redirectUri, TK,
   _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; } };
