@@ -110,7 +110,8 @@ var TILE_HIDE = /^(estimates?|change orders?|contract|contract value|spent|profi
 var FIELD_HIDE = /^contract( amount| value)?\s*(\$|$)|^(deductible|retainage|draw schedule|expected margin|commission)/i;
 var CARD_HIDE = /^(financial summary|financials?|profit( & loss)?|p\s*&\s*l|budgets?|commissions?|job costing|draw payment tracker|payment tracker|payments? received|invoices?|customer portal|proposals?|estimates? total)$/i;
 var DOC_PRICED = /estimate|proposal|invoice|contract|change order|(^|[^a-z])co[-\s#]?\d|receipt|payment|pay app|draw request|p\s*&\s*l|profit|price|pricing|quote to|bid to customer|statement|deposit/i;
-var DOC_OK = /\bsub\b|subcontract|sub-contract|sub bid|sub's|lien waiver|plan|spec|permit|photo|scope of work|drawing|w-?9|coi\b|insurance cert/i;
+var DOC_OK = /\bsub\b|subcontract|sub-contract|sub bid|sub's|lien waiver|\bplans?\b|\bspecs?\b|\bpermits?\b|\bphotos?\b|scope of work|\bdrawings?\b|w-?9|coi\b|insurance cert/i;   /* patch PAPERWORDS: whole words */
+var DOC_SUBS = /\bsub(?:'s)?[\s-]*(?:bid|contract|quote|estimate|proposal|invoice|agreement|receipt|payment|pay app|change order)|subcontract(?!or)|\blien waiver|\bcontract (?:drawing|plan|spec)s?\b/i;
 
 function vis(e){ return !!e && !!e.offsetParent; }
 function txt(e){ return s(e && (e.innerText || e.textContent)).replace(/\s+/g, ' '); }
@@ -227,6 +228,7 @@ var WIN_OK = /\bsubs?\b|subcontract|vendor|supplier|\bbids?\b|pay ?stub|my pay|t
 var TITLE_CUST = /estimate|proposal|invoice|contract\b|change order|\bdraws?\b|payment|budget|customer portal/i;
 function aboutSubs(o){   /* patch APMJOBSCREENS */
   if (o.id === 'gc-pj-sh') return false;   /* the phone's job screens */
+  if (o.id === 'gcb-ov') return false;   /* patch BRAINNOMONEY: the Business Brain answers about jobs */
   var x = unname(s(o.innerText || o.textContent).slice(0, 400)), h = s(x).slice(0, 90), t = x.split('\n').filter(function(l){ return /[a-z]{3}/i.test(l) && !/^\W*(back|close|cancel|done)\W*$/i.test(l); })[0] || '';
   return WIN_OK.test(h) && !/^\W*search|proposal|invoice|contract\b/i.test(h) && !/^_?gc.?(univ|search)/i.test(o.id) && !(TITLE_CUST.test(t.slice(0, 90)) && !WIN_OK.test(t.slice(0, 90)));
 }
@@ -299,6 +301,6 @@ function start(){
 }
 if (D.body) start(); else D.addEventListener('DOMContentLoaded', start);
 /* the screens an APM / super never opens (estimates, invoices, payments, accounting, customer portals …): paint() sends them to Projects */
-W._gcPMPostAll = { noCust: noCust, postAll: postAll, paint: paint, allow: allow, isApm: isApm, docPriced: function(t){ t = s(t); return DOC_PRICED.test(t) && !DOC_OK.test(unname(t)); }, unname: unname, mask: mask };
+W._gcPMPostAll = { noCust: noCust, postAll: postAll, paint: paint, allow: allow, isApm: isApm, docPriced: function(t){ t = unname(s(t).replace(/[_\s]+/g, ' ')).replace(/contractors?/gi, ' '); return DOC_PRICED.test(t) && !DOC_SUBS.test(t); }, unname: unname, mask: mask };
 try { console.log('[GC] PMPOSTALL: a PM sees his own jobs and can post on any job; an APM sees every job; APMs / supers see no customer money and no customer portal'); } catch (e) {}
 })();

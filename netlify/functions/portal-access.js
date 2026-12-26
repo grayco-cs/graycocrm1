@@ -2846,7 +2846,7 @@ async function staffAction(action, body, who){
     if (!okId(body.projectId) || !/^(c|s:[A-Za-z0-9_.:-]{1,80})$/.test(s(body.party))) throw Fail(400, 'Bad request');
     if (s(body.party) === 'c') {   /* patch PORTALREPLY: waiting = { since, n } while nobody has answered the customer */
       const th = await threadOut(s(body.projectId), 'c', 'gc'); try { const w = await require('./_lib/portaltext.js').waiting(s(body.projectId)); if (w) th.waiting = w; } catch (e) {}
-      return require('./_lib/nomoney.js').noMoney(who, data) ? require('./_lib/nomoney.js').thread(th) : th; }   /* patch PMPOSTALL: an APM / super reads the customer's questions from 💬 Messages — no amounts, no priced papers */
+      return require('./_lib/nomoney.js').noMoney(who, data) ? require('./_lib/nomoney.js').thread(th, arr(data.projects).find(function(x){ return x && s(x.id) === s(body.projectId); })) : th; }   /* patch PMPOSTALL: an APM / super reads the customer's questions from 💬 Messages — no amounts, no priced papers */
     return threadOut(s(body.projectId), s(body.party), 'gc');
   }
   if (action === 's-answered') {   /* patch PORTALREPLY: "✓ No reply needed" on the thread: the reminders stop; nothing goes to the customer */
