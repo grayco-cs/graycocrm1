@@ -254816,7 +254816,8 @@ var WORDS = {
   'fb-old': [0, 'That took too long. Press Connect again.'], 'fb-perm': [0, 'Facebook did not get the OK to post. Press Connect again and leave every switch on.'], 'fb-nopage': [0, 'Facebook showed us no Page. Press Connect again and tick our Page there. You must be an admin of the Page.'], 'fb-fail': [0, 'Facebook did not finish. Try again. If it keeps failing, check the App ID and secret under First time only.'],
   'google-ok': [1, 'Google is connected.'], 'google-cancel': [0, 'Google was not connected. You pressed Cancel there.'], 'google-less': [0, 'A box was left empty at Google. Press Connect again and tick every box.'], 'google-other': [0, 'That was a different Google account. Pick the one with your CRM e-mail.'], 'google-old': [0, 'That took too long. Press Connect again.'], 'google-fail': [0, 'Google did not finish. Try again.'],
   'biz-ok': [1, 'Google Business Profile is connected.'], 'biz-pick': [1, 'Almost done. Pick our business below.'], 'biz-wait': [0, 'Signed in. Google still has to approve our request. Press Check again in a few days.'], 'biz-none': [0, 'That Google account has no business on it. Press Connect and pick the account that manages our business.'], 'biz-fail': [0, 'Google did not finish. Try again.'] };
-var back = ''; try { var hm = /^#gc-connect=([a-z-]{4,20})$/.exec(W.location.hash || ''); if (hm && WORDS[hm[1]]) { back = hm[1]; W.history.replaceState(null, '', W.location.pathname + W.location.search); } } catch (e) {}
+var back = ''; try { var hm = /^#gc-connect=([a-z-]{4,20})$/.exec(W.location.hash || ''); if (hm && WORDS[hm[1]]) { back = hm[1]; W.history.replaceState(null, '', W.location.pathname + W.location.search); W.sessionStorage.setItem('gc_mkl_back', back + ' ' + Date.now()); }
+  else { hm = s(W.sessionStorage.getItem('gc_mkl_back')).split(' '); if (WORDS[hm[0]] && Date.now() - hm[1] < 180000) back = hm[0]; } } catch (e) {}   /* the CRM loaded itself once more (its own update) right after Google: still go back to where he started */
 
 /* ── everybody's own Google ── */
 var G = { d: null, busy: false, at: 0, msg: back && /^google/.test(back) ? back : '', err: '', off: false, drive: false, going: false };
@@ -254924,9 +254925,9 @@ D.addEventListener('submit', function(e){ var f = e.target, a = f && f.getAttrib
 (function boot(){ X = W._gcMktExt; if (!X || !X.VIEWS || !X.VIEWS.connect || !X.copyText) { X = null; if (tries++ < 240) nST(boot, 500); return; }
   X.VIEWS.connect = view; X.SECS.forEach(function(x){ if (x.id === 'connect') { x.l = 'Connect'; x.d = 'Facebook, Instagram, Google, YouTube, TikTok, LinkedIn'; } });
   if (back) ret(0); })();
-/* back from Google / Facebook: open the place it was started from */
-function ret(n){ var up = false; try { up = !!(D.body && X && s(X.myEmail()) && W._gcMkt && (!W.__GC_AUTH__ || W.__GC_AUTH__.mode() !== 'none') && (W._gcMMData || (W._crm && (W._crm.users || []).length))); } catch (e) {} if (!up) { if (n < 120) nST(function(){ ret(n + 1); }, 500); return; }
-  var from = ''; try { from = W.sessionStorage.getItem('gc_google_from') || ''; W.sessionStorage.removeItem('gc_google_from'); } catch (e) {}
+/* back from Google / Facebook: open the place it was started from. Only when the whole page is read: "My email" is its last part */
+function ret(n){ var up = false; try { up = !!(D.body && D.readyState !== 'loading' && X && s(X.myEmail()) && W._gcMkt && (!W.__GC_AUTH__ || W.__GC_AUTH__.mode() !== 'none') && (W._gcMMData || (W._crm && (W._crm.users || []).length))); } catch (e) {} if (!up) { if (n < 120) nST(function(){ ret(n + 1); }, 500); return; }
+  var from = ''; try { from = W.sessionStorage.getItem('gc_google_from') || ''; W.sessionStorage.removeItem('gc_google_from'); W.sessionStorage.removeItem('gc_mkl_back'); } catch (e) {}
   if (from === 'mail' && /^google/.test(back) && W._gcMyEmail && W._gcMyEmail.can()) W._gcMyEmail.open(); else if (from !== 'own' && X.full()) W._gcMkt.open('connect'); else open(); }
 })();
 </script>
