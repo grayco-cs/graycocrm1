@@ -25025,8 +25025,12 @@ window._cjEsc=function(x){return String(x==null?"":x).replace(/&/g,"&amp;").repl
 
 // Balance owed for a job from its invoices (unpaid/partial/draw amounts)
 window._cjBalance=function(pid,invs){
-  var owed=0;(invs||[]).forEach(function(x){if(x&&x.pid===pid){var st=(x.status||"").toLowerCase();if(st!=="paid"&&x.type!=="payment")owed+=parseFloat(x.amt)||0;}});
-  return Math.round(owed*100)/100;
+  /* patch CJBAL: the customer's own live invoices and what is left on each — never a sub's bill, a voided invoice or money already paid */
+  var M=window.GCOneSrc.inv,owed=0;(invs||[]).forEach(function(x){if(x&&x.pid===pid&&x.type!=="payment"&&M.isCustomer(x)&&!M.isDead(x)&&!/draft|pm_review/i.test(x.status||""))owed+=M.balance(x);});
+  return Math.max(0,Math.round(owed*100)/100);
+};
+window._cjUnsent=function(pid,invs){
+  var M=window.GCOneSrc.inv;return (invs||[]).some(function(x){return !!(x&&x.pid===pid&&!M.isSubBill(x)&&!M.isDead(x)&&/draft|pm_review/i.test(x.status||"")&&M.amount(x)>0.005);});
 };
 
 // Warranty rows for the scope (reuses the scope filter from proposals)
@@ -25064,7 +25068,7 @@ window._cjPacketHTML=function(proj,owed,invs,note){
   var checklist=window._CJ_CHECKLIST.map(function(c){return '<li>'+window._cjEsc(c)+'</li>';}).join("");
   var signItems=(window._cjSignItems||[]);
   var signRows=(signItems.length?signItems:[{label:"All work completed per the agreed scope of work",done:true}]).map(function(it){return '<tr><td style="width:34px;text-align:center;font-size:17px">'+(it.done?'\u2611':'\u2610')+'</td><td>'+window._cjEsc(it.label)+'</td></tr>';}).join("");
-  var bal=owed<=0?'<b style="color:#1E7145">PAID IN FULL — $0.00 owed</b>':'<b style="color:#b91c1c">Balance due: $'+owed.toLocaleString()+'</b>';
+  var bal=owed<=0?(window._cjUnsent(proj.id,invs)?'<b>Nothing is due today. Your last invoice will follow.</b>':'<b style="color:#1E7145">PAID IN FULL — $0.00 owed</b>'):'<b style="color:#b91c1c">Balance due: $'+owed.toLocaleString("en-US",{minimumFractionDigits:2})+'</b>';
   return '<!doctype html><html><head><meta charset="utf-8"><title>Completion Packet — '+window._cjEsc(proj.name||"")+'</title>'
    +'<style>body{font-family:Arial,Helvetica,sans-serif;color:#1a2332;max-width:820px;margin:0 auto;padding:32px;line-height:1.5}'
    +'h1{color:#1E2060;font-size:22px;margin:0} h2{color:#1E2060;font-size:15px;border-bottom:2px solid #c4a469;padding-bottom:4px;margin-top:30px}'
@@ -25109,8 +25113,8 @@ window._completeJob=function(pid){
     var _si=[];(_r[1]||[]).forEach(function(x){if(x&&x.pid===pid)_si.push({label:x.item||"",done:(x.status||"").toLowerCase()==="done"});});var _ck=(_r[2]||[]).find(function(x){return x&&x.pid===pid;});if(_ck&&_ck.items)_ck.items.forEach(function(it){if(it&&it.t)_si.push({label:it.t,done:!!it.done});});if(!_si.length&&proj.scope)_si.push({label:"All work completed per the agreed scope of work",done:true});window._cjSignItems=_si;
     var owed=window._cjBalance(pid,invs||[]);
     var b=document.getElementById("_cjBody");if(!b)return;
-    var paid=owed<=0;
-    var h='<div style="background:'+(paid?"#dcfce7":"#fef9c3")+';border:1px solid '+(paid?"#86efac":"#fde047")+';border-radius:8px;padding:10px 12px;font-size:13px;margin-bottom:14px">'+(paid?'✓ <b>Paid in full</b> — $0.00 owed':'⚠ <b>Balance due: $'+owed.toLocaleString()+'</b> — collect final payment to auto-complete')+'</div>';
+    var _wait=owed<=0&&window._cjUnsent(pid,invs),paid=owed<=0&&!_wait;   /* patch CJBAL */
+    var h='<div style="background:'+(paid?"#dcfce7":"#fef9c3")+';border:1px solid '+(paid?"#86efac":"#fde047")+';border-radius:8px;padding:10px 12px;font-size:13px;margin-bottom:14px">'+(paid?'✓ <b>Paid in full</b> — $0.00 owed':_wait?'⚠ <b>An invoice on this job is still a draft</b> — send it before the packet can say paid in full':'⚠ <b>Balance due: $'+owed.toLocaleString("en-US",{minimumFractionDigits:2})+'</b> — collect final payment to auto-complete')+'</div>';
     h+='<div style="font-size:11px;font-weight:800;color:#1e3a5f;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Completion packet for the PM to send</div>';
     h+='<div style="font-size:12.5px;color:#334;line-height:1.7;margin-bottom:12px">This one document includes the <b>Certificate of Completion</b>, the <b>warranty</b> (only the trades in this job\u2019s scope), the <b>final invoice &amp; balance</b>, the <b>lien-waiver</b> note, a <b>Google review</b> request, and the <b>closeout checklist</b>.</div>';
     h+='<div style="font-size:11px;font-weight:700;color:#1e3a5f;margin-bottom:4px">\u270d\ufe0f Personal note to the client (optional \u2014 added to the thank-you letter)</div>';h+='<textarea id="_cjNote" rows="3" placeholder="e.g. It was a joy working with you \u2014 enjoy the new space!" style="width:100%;padding:9px;border:1px solid #cdd8e3;border-radius:8px;font-size:13px;font-family:inherit;margin-bottom:12px"></textarea>';h+='<div style="display:flex;flex-direction:column;gap:8px">';
@@ -25147,7 +25151,7 @@ window._cjSaveAndEmail=function(pid,silent){
   });
   // flag CoC issued on the project + auto-complete if paid
   window._setJobStatus(pid,{_coc:true,_cocDate:window._cjToday()},function(){
-    if(owed<=0)window._cjMarkComplete(pid,owed,true);
+    if(owed<=0&&!window._cjUnsent(pid,window._cjInvCache||[]))window._cjMarkComplete(pid,owed,true);
   });
   if(silent)return;
   // email client
@@ -25180,7 +25184,7 @@ window._cjMarkComplete=function(pid,owed,silent,ok){
 window._cjAfterPayment=function(pid){
   window._ehSb("invs").then(function(invs){
     var owed=window._cjBalance(pid,invs||[]);
-    if(owed>0)return;
+    if(owed>0||window._cjUnsent(pid,invs||[]))return;
     var projects=((window._crm||{}).projects||[]).filter(Boolean);var p=projects.find(function(x){return x.id===pid;});
     if(p&&p._coc&&p.status!=="completed"){window._cjMarkComplete(pid,0,true);}
   });
