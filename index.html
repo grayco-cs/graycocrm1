@@ -47519,8 +47519,10 @@ function buildTodoItems(){
     p.forEach(function(job){
       if(!job || !job._commissionUnlocked) return;
       var _cw = window._gcCommToWrite ? window._gcCommToWrite(job.id) : null;   /* patch COMMSEEN: the ledger's amount, until its check is written */
+      var _ce = window._gcCommLog ? window._gcCommLog()[job.id] : null;
+      if(!_cw && window._gcCommRestOpen && window._gcCommRestOpen(_ce)) items.push({priority:'high', icon:'\uD83D\uDCB0', text:'Commission: '+fmt$(window._gcCommTotal(_ce))+' was paid by hand to '+(_ce.pm||'the PM')+', the rest is not worked out yet', sub:(job.name||'')+(_ce.restWhy?' \u2014 '+_ce.restWhy:''), tag:'Commission', action:"if(window._gcOpenOwnerFinancials)window._gcOpenOwnerFinancials()"});
       if(!_cw) return;
-      items.push({priority:'high', icon:'\uD83D\uDCB0', text:'Commission ready: '+fmt$(_cw.amount)+' to '+(_cw.pm||job.pm||'PM'), sub:(job.name||'')+' \u2014 job fully paid & thank-you sent', tag:'Commission', action:"if(window._gcOpenOwnerFinancials)window._gcOpenOwnerFinancials()"});
+      (_cw.all||[_cw]).forEach(function(c){ items.push({priority:'high', icon:'\uD83D\uDCB0', text:'Commission ready: '+fmt$(c.amount)+' to '+(c.pm||job.pm||'PM')+(c.hand>0?' ('+fmt$(c.hand)+' was also paid by hand: check the amount)':''), sub:(job.name||'')+' \u2014 job fully paid & thank-you sent', tag:'Commission', action:"if(window._gcOpenOwnerFinancials)window._gcOpenOwnerFinancials()"}); });
     });
   }catch(e){}
 
@@ -83337,20 +83339,50 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
   };
   /* a commission still to be paid: in the ledger, and its check is entered but not written → {pm, amount}, else null */
   window._gcCommToWrite = function(jobId){
-    var e=window._gcCommLog()[jobId], q=[]; if(!e||!e.checkId) return null;
+    var e=window._gcCommLog()[jobId], q=[]; if(!e||!(e.checkId||e.checkId2)) return null;
     try{ q=JSON.parse(localStorage.getItem('gc_check_queue')||'[]'); }catch(x){}
-    var c=(Array.isArray(q)?q:[]).filter(function(x){ return x&&x.id===e.checkId&&x.status==='entered'; })[0];
-    return c&&parseFloat(c.amount)>0 ? { pm:c.emp||e.pm||'', amount:parseFloat(c.amount) } : null;
+    var L=[[e.checkId,e.pm],[e.checkId2,e.bringer]].map(function(k){
+      var c=k[0]&&(Array.isArray(q)?q:[]).filter(function(x){ return x&&x.id===k[0]&&x.status==='entered'; })[0]; if(!c||!(parseFloat(c.amount)>0)) return null;
+      var who=c.emp||k[1]||'', w=low(who); return { pm:who, amount:parseFloat(c.amount), hand:r2((num((e.hand||{})[w]))-num((e.handDone||{})[w])) };
+    }).filter(Boolean);
+    return L.length ? Object.assign({}, L[0], { all:L }) : null;
   };
-  window._gcMarkCommissionPaid = function(jobId, pm, amount){
+  /* COMMSEEN 2: a commission has up to two checks (who ran the job: checkId, who brought it in: checkId2) and each one is paid by its own check
+     (paidChecks). A commission paid by hand is kept in `hand` (person → paid so far): until the rest is worked out (restAt, or a check of
+     the ledger) the job is still open for the sweep, which takes off what was paid. */
+  function low(v){ return String(v==null?'':v).trim().toLowerCase(); }
+  function num(v){ return parseFloat(v)||0; }
+  function r2(v){ return Math.round(num(v)*100)/100; }
+  function handSum(e){ return r2(Object.keys((e&&e.hand)||{}).reduce(function(t,k){ return t+num(e.hand[k]); },0)); }
+  window._gcCommRestOpen = function(e){ return !!(e&&e.hand&&handSum(e)>0&&!e.restAt&&!e.checkId&&!e.checkId2); };
+  window._gcCommTotal = function(e){ return !e ? 0 : r2(((e.hand&&!e.checkId&&!e.checkId2) ? 0 : num(e.amount))+handSum(e)); };
+  /* one person's commission on a job: { paid, queued, got (paid so far) } */
+  window._gcCommOf = function(jobId, name, share){
+    var e=window._gcCommLog()[jobId], w=low(name), q=[]; try{ q=JSON.parse(localStorage.getItem('gc_check_queue')||'[]'); }catch(x){}
+    q=(Array.isArray(q)?q:[]).filter(function(x){ return x&&String(x.jobId||x.pid)===String(jobId)&&/entered|queued/i.test(x.status||''); });
+    var mine=q.some(function(x){ return !x.emp||low(x.emp)===w; }); if(!e) return { paid:false, queued:mine, got:0 };
+    var got=num((e.hand||{})[w]), ids=[]; if(e.checkId&&low(e.pm)===w) ids.push([e.checkId,e.amount]); if(e.checkId2&&low(e.bringer)===w) ids.push([e.checkId2,e.bringerAmount]);
+    if(ids.length){ var pc=e.paidChecks, ok=function(i){ return pc ? !!pc[i[0]] : e.paid===true; }; ids.forEach(function(i){ if(ok(i)) got+=num(i[1]); }); return { paid:ids.every(ok), queued:mine, got:r2(got) }; }
+    if(e.hand) return { paid:got>0&&(!!e.restAt||got>=num(share)-0.005), queued:mine, got:r2(got) };
+    return { paid:!!(e.paid===true||e.paidAt||e.checkNo), queued:mine||q.length>0, got:0 };
+  };
+  window._gcMarkCommissionPaid = function(jobId, pm, amount, checkId){
     try{
-      var log=window._gcCommLog(), now=new Date().toISOString();
-      log[jobId]=Object.assign(log[jobId]||{ pm:pm||'', amount:parseFloat(amount)||0, at:now, by:'recorded by hand' }, { paid:true, paidAt:now });
+      var log=window._gcCommLog(), now=new Date().toISOString(), e=log[jobId], w=low(pm), h=Object.assign({}, e&&e.hand), pc;
+      if(e&&checkId&&(e.checkId===checkId||e.checkId2===checkId)){   /* one of the ledger's own checks: paid when each of them is written */
+        pc=Object.assign({}, e.paidChecks); pc[checkId]=now;
+        log[jobId]=Object.assign({}, e, { paidChecks:pc }, [e.checkId,e.checkId2].filter(Boolean).every(function(id){ return pc[id]; }) ? { paid:true, paidAt:now } : {});
+      } else {
+        if(w&&num(amount)>0) h[w]=r2(num(h[w])+num(amount)); else h=null;
+        if(!e) log[jobId]=Object.assign({ pm:pm||'', amount:num(amount), at:now, by:'recorded by hand', paid:true, paidAt:now }, h?{ hand:h }:{});
+        else if(e.checkId||e.checkId2) log[jobId]=Object.assign({}, e, h?{ hand:h }:{});   /* its own check still waits: that one is not paid by this */
+        else log[jobId]=Object.assign({}, e, { paid:true, paidAt:now }, h?{ hand:h }:{}, h&&e.hand&&!e.restAt?{ amount:num(h[low(e.pm)]) }:{}, h&&!e.hand?{ restAt:now }:{});
+      }
       localStorage.setItem('gc_commission_paid', JSON.stringify(log));
     }catch(e){}
   };
-  window._gcRecordEmployeePayment = function(empName, amount, kind, note, jobId){
-    if(jobId && /commission/i.test(kind||'commission') && window._gcMarkCommissionPaid) window._gcMarkCommissionPaid(jobId, empName, amount);   /* patch COMMSEEN */
+  window._gcRecordEmployeePayment = function(empName, amount, kind, note, jobId, checkId){
+    if(jobId && /commission/i.test(kind||'commission') && window._gcMarkCommissionPaid) window._gcMarkCommissionPaid(jobId, empName, amount, checkId);   /* patch COMMSEEN */
     try{
       var pays=JSON.parse(localStorage.getItem('gc_employee_payments')||'[]');
       pays.unshift({ id:'PAY'+Date.now(), emp:empName, amount:parseFloat(amount)||0, kind:kind||'commission', jobId:jobId||'', note:note||'', date:new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10), by:(localStorage.getItem('grayco_user')||'admin') });
@@ -84150,7 +84182,7 @@ W._gcPartPaid = now;
     var by=localStorage.getItem('grayco_user')||'office';
     // finalize the money now (written = paid)
     if(chk.dir==='out'){
-      if(window._gcRecordEmployeePayment) window._gcRecordEmployeePayment(chk.emp, chk.amount, chk.type||'commission', (chk.ref||'')+' (check written)', chk.jobId||undefined);
+      if(window._gcRecordEmployeePayment) window._gcRecordEmployeePayment(chk.emp, chk.amount, chk.type||'commission', (chk.ref||'')+' (check written)', chk.jobId||undefined, chk.id);
     } else if(chk.dir==='in'){
       if(window._gcAddToRegister){ window._gcAddToRegister({ srcInvId:'PAYIN_'+chk.id, pid:chk.jobId, type:'income', category:'Customer Payment', desc:'Payment received'+(chk.ref?(' \u2014 '+chk.ref):''), amt:chk.amount, date:new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10), paidDate:new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10), status:'paid' }); }
       if(window._gcMarkJobPaid) window._gcMarkJobPaid(chk.jobId, !!chk.isFinal, chk.amount);   /* patch PAIDTRUE */
@@ -108803,7 +108835,7 @@ window._gcJobFullyCollected = async function(pid){
   return {ok:true, billed:billed, paid:paid, owing:0};
 };
 
-function commissionLog(){ return ls('gc_commission_paid','{}')||{}; }
+function commissionLog(){ return window._gcCommLog ? window._gcCommLog() : (ls('gc_commission_paid','{}')||{}); }
 
 /* everything this job cost us: materials, labor, subs, supplier bills */
 window._gcJobExpenses = async function(pid){
@@ -108869,7 +108901,8 @@ window._gcQueueCommissionForJob = async function(pid, opts){
   if(!job) return {ok:false, why:'job not found'};
 
   var log=commissionLog();
-  if(log[pid] && !opts.force) return {ok:false, why:'commission already worked out for this job', already:log[pid]};
+  var had=(log[pid]&&log[pid].hand)||null;   /* COMMSEEN 2: what was paid by hand comes off, person by person */
+  if(log[pid] && !opts.force && !window._gcCommRestOpen(log[pid])) return {ok:false, why:'commission already worked out for this job', already:log[pid]};
 
   var col=await window._gcJobFullyCollected(pid);
   if(!col.ok && !opts.force) return {ok:false, why:col.why, collected:col};
@@ -108945,6 +108978,14 @@ window._gcQueueCommissionForJob = async function(pid, opts){
   var amt=_sh ? r2(_sh.runnerAmt) : r2(calc && calc.pmShare);
   var _bring=(_sh && _sh.bringer && _sh.bringerAmt>0) ? _sh : null;
   if(!(amt>0) && !_bring) return {ok:false, why:(_sh&&_sh.method==='unbilled')?'nothing billed yet — no commission':'no commission owed on this job', calc:calc, costs:costs, pay:_sh};
+  var _full=r2(n(amt)+(_bring?n(_bring.bringerAmt):0)), _hn='';
+  if(had){
+    var _off=function(nm){ return n(had[String(nm||'').trim().toLowerCase()]); };
+    amt=Math.max(0, r2(amt-_off(pm)));
+    if(_bring){ var _ba=Math.max(0, r2(n(_bring.bringerAmt)-_off(_bring.bringer))); _bring=_ba>0?Object.assign({}, _bring, {bringerAmt:_ba}):null; }
+    if(!(amt>0) && !_bring){ log[pid]=Object.assign({}, log[pid], {restAt:new Date().toISOString(), full:_full, restWhy:''}); put('gc_commission_paid', log); return {ok:false, settled:true, why:'the whole commission was already paid by hand'}; }
+    _hn=' (the rest: '+Object.keys(had).map(function(k){ return money(had[k]); }).join(' + ')+' was paid by hand before)';
+  }
 
   var _cpd=window._gcStaffCommissionPayDate||window._gcCommissionPayDate;   /* COMMPAYDAY: a staff commission → the next payday */
   var payDate=_cpd ? _cpd(opts.turnedIn||today(), pm).payDate : window._gcNextPayrollDate(today());
@@ -108969,7 +109010,7 @@ window._gcQueueCommissionForJob = async function(pid, opts){
   try{
     if(window._gcDraftCheck){
       if(amt>0) rec=window._gcDraftCheck({ dir:'out', emp:pm, amount:amt, type:'commission',
-        ref:(job.name||job.address||pid)+' — collected in full'+(_bring?' (handoff, running it)':''), jobId:pid, payDate:payDate });
+        ref:(job.name||job.address||pid)+' — collected in full'+(_bring?' (handoff, running it)':'')+_hn, jobId:pid, payDate:payDate });
     }
   }catch(e){}
   var rec2=null;
@@ -108977,7 +109018,7 @@ window._gcQueueCommissionForJob = async function(pid, opts){
     if(_bring && window._gcDraftCheck){
       var _pd2=_cpd ? _cpd(opts.turnedIn||today(), _bring.bringer).payDate : payDate;
       rec2=window._gcDraftCheck({ dir:'out', emp:_bring.bringer, amount:r2(_bring.bringerAmt), type:'commission',
-        ref:(job.name||job.address||pid)+' — handoff, brought in', jobId:pid, payDate:_pd2 });
+        ref:(job.name||job.address||pid)+' — handoff, brought in'+_hn, jobId:pid, payDate:_pd2 });
     }
   }catch(e){}
 
@@ -108986,6 +109027,7 @@ window._gcQueueCommissionForJob = async function(pid, opts){
              revenue:calc.revenue, msTax:calc.msTax, overhead:calc.overhead,
              expenses:costs.total, profit:calc.profit, pmPct:calc.pmPct,
              structure:calc.structureUsed, collected:col.paid };
+  if(had) Object.assign(log[pid], { hand:had, handDone:Object.assign({}, had), restAt:log[pid].at, full:_full });
   put('gc_commission_paid', log);
 
   try{ console.log('[GC] commission queued: '+pm+' '+money(amt)+' for '+(job.name||pid)+', pay run '+payDate); }catch(e){}
@@ -109001,11 +109043,16 @@ window._gcSweepCommissions = async function(quiet){
   var done=[], skipped=0;
   for(var i=0;i<pj.length;i++){
     var p=pj[i]; if(!p||!p.id) continue;
-    if(log[p.id]){ skipped++; continue; }
+    var _part=window._gcCommRestOpen(log[p.id]);
+    if(log[p.id] && !_part){ skipped++; continue; }
     var col=await window._gcJobFullyCollected(p.id);
     if(!col.ok) continue;
     var r=await window._gcQueueCommissionForJob(p.id);
     if(r && r.ok) done.push(r);
+    else if(_part && r && !r.settled){   /* the rest is not worked out: the office sees why on the To-Do; no commission by the rules = nothing left */
+      var _L=commissionLog(), _e=_L[p.id], _w=String(r.why||''), _no=r.history||/gets no commission|is an owner|has left|no commission owed/i.test(_w);
+      if(_e && (_no || _e.restWhy!==_w)){ _L[p.id]=Object.assign({}, _e, _no?{restAt:new Date().toISOString()}:{}, {restWhy:_w}); put('gc_commission_paid', _L); }
+    }
   }
   if(!quiet){
     console.log('%c[GC] commission sweep','background:#7c3aed;color:#fff;padding:2px 6px;font-weight:bold');
@@ -111073,7 +111120,7 @@ window._gcJobPnL = async function(pid){
   var commission=0, commTo='';
   try{
     var log=ls('gc_commission_paid','{}');
-    if(log[pid]){ commission=n(log[pid].amount); commTo=log[pid].pm||''; }
+    if(log[pid]){ commission=window._gcCommTotal ? window._gcCommTotal(log[pid]) : n(log[pid].amount); commTo=log[pid].pm||''; }
   }catch(e){}
 
   var profit=r2(revenue - msTax - costs.total - commission);
@@ -190108,7 +190155,7 @@ function commLog(){ try { var v = JSON.parse(lsGet('gc_commission_paid') || '{}'
 function checkQueue(){ try { var q = JSON.parse(lsGet('gc_check_queue') || '[]'); return Array.isArray(q) ? q : []; } catch (e) { return []; } }
 function myJobsOf(u){ var nm = low(u && u.name), em = low(u && u.email); return projects().filter(function(p){ return p && !p.deleted && ((nm && [p.pm, p.apm, p.superintendent, p.super, p.estimator, p.soldBy].map(low).indexOf(nm) >= 0) || (em && [p.pmEmail, p.apmEmail].map(low).indexOf(em) >= 0)); }); }
 function commissionFor(u){
-  var jobs = myJobsOf(u), log = commLog(), q = checkQueue(), out = { expected: 0, paid: 0, pending: 0, jobs: [] };
+  var jobs = myJobsOf(u), out = { expected: 0, paid: 0, pending: 0, jobs: [] };
   var tasks = jobs.map(function(p){
     return Promise.resolve().then(function(){
       if (typeof W._gcCommissionForJob !== 'function') return null;
@@ -190116,14 +190163,14 @@ function commissionFor(u){
       return Promise.resolve(exp).then(function(c){ var bl = typeof W._gcJobBilled === 'function' ? W._gcJobBilled(p.id) : num(p.contract);
         var calc = W._gcCommissionForJob(p, { pm: p.pm || u.name, expenses: num(c && c.total), revenue: bl }); var share = num(calc && calc.pmShare);
         if (typeof W._gcPmJobPay === 'function') { try { var sp = W._gcPmJobPay(p, { billed: bl, costs: num(c && c.total), splitPool: share }); if (sp) share = num(sp.runnerAmt) + num(sp.bringerAmt); } catch (e) {} }
-        var lg = log[p.id], paid = !!(lg && (lg.paid === true || lg.paidAt || lg.checkNo)), queued = q.some(function(x){ return x && String(x.jobId || x.pid) === String(p.id) && /entered|queued/i.test(s(x.status)); });
+        var of = W._gcCommOf(p.id, u.name, share);   /* COMMSEEN 2: this person's own check, not the other one's */
         var done = /complete|closed|done/i.test(s(p.status));
-        var state = paid ? 'paid' : queued ? 'check queued' : done ? 'earned — pending' : 'job running';
-        return { name: s(p.name), po: s(p.autoPO || p.po), share: Math.max(0, share), state: state, src: typeof W._gcLeadSourceTag === 'function' ? W._gcLeadSourceTag(p) : '' };   /* patch SRC */
+        var state = of.paid ? 'paid' : of.queued ? 'check queued' : of.got > 0 ? 'part paid' : done ? 'earned — pending' : 'job running';
+        return { name: s(p.name), po: s(p.autoPO || p.po), share: Math.max(0, share), got: of.paid ? Math.max(0, share) : Math.min(Math.max(0, share), of.got), state: state, src: typeof W._gcLeadSourceTag === 'function' ? W._gcLeadSourceTag(p) : '' };   /* patch SRC */
       });
     }).catch(function(){ return null; });
   });
-  return Promise.all(tasks).then(function(rows){ rows.filter(Boolean).forEach(function(r){ out.jobs.push(r); if (r.state === 'paid') out.paid += r.share; else if (r.state !== 'job running') out.pending += r.share; if (r.state !== 'job running') out.expected += r.share; }); return out; });
+  return Promise.all(tasks).then(function(rows){ rows.filter(Boolean).forEach(function(r){ out.jobs.push(r); out.paid += r.got; if (r.state !== 'job running') out.pending += r.share - r.got; if (r.state !== 'job running') out.expected += r.share; }); return out; });
 }
 function myDataHtml(u, srv, com, fl){
   var n = (srv && srv.numbers) || {}, appr = 0; try { appr = typeof W._gcApprovalCount === 'function' ? num(W._gcApprovalCount()) : 0; } catch (e) {}
@@ -250302,13 +250349,14 @@ function ledgerFor(ledger, name, projects){
   Object.keys(ledger).forEach(function(pid){
     var e = ledger[pid]; if(!e || typeof e !== 'object') return;
     var d = ymd(e.payDate || e.at || e.date), jn = s(e.job || (pj[pid] && (pj[pid].name || pj[pid].address)) || pid);
-    if(low(e.pm || e.who) === w && n2(e.amount != null ? e.amount : e.amt)) out.push({ pid:pid, job:jn, amount:r2(e.amount != null ? e.amount : e.amt), payDate:d, share:'runner' });
-    if(e.bringer && low(e.bringer) === w && n2(e.bringerAmount)) out.push({ pid:pid, job:jn, amount:r2(e.bringerAmount), payDate:d, share:'handoff' });
+    if(low(e.pm || e.who) === w && n2(e.amount != null ? e.amount : e.amt)) out.push({ pid:pid, job:jn, amount:r2(e.amount != null ? e.amount : e.amt), payDate:d, share:'runner', checkId:s(e.checkId) });
+    if(e.bringer && low(e.bringer) === w && n2(e.bringerAmount)) out.push({ pid:pid, job:jn, amount:r2(e.bringerAmount), payDate:d, share:'handoff', checkId:s(e.checkId2) });
   });
   return out;
 }
-function writtenCheck(queue, name, pid){
-  var w = low(name);
+function writtenCheck(queue, name, pid, checkId){
+  var w = low(name), own = checkId ? arr(queue).filter(function(c){ return c && s(c.id) === checkId; })[0] : null;
+  if(own) return /^(written|signed)$/.test(low(own.status)) ? own : null;   /* the ledger's own check, not another one of the same job */
   return arr(queue).filter(function(c){ return c && low(c.dir) === 'out' && /commission/i.test(s(c.type)) && low(c.status) === 'written' && low(c.emp) === w && s(c.jobId) === s(pid); })[0] || null;
 }
 function sig(f){ return r2(f.expected).toFixed(2) + '|' + r2(f.paid).toFixed(2); }
@@ -250361,7 +250409,7 @@ function compute(o){
     var mine = function(L){ return L && (s(L.empId) === pm.key || (pm.user && s(L.empId) === s(pm.user.id)) || low(L.name) === low(pm.name)); };
     var led = ledgerFor(o.ledger, pm.name, o.projects), sepPaid = [];
     if(typeof o.payday === 'function') led.forEach(function(e){ try{ var _pd = ymd(o.payday(e.payDate, pm.prof)); if(_pd && e.payDate) e.payDate = _pd; }catch(_np){} });   /* NOPAYFRIDAY: a commission is due on the payday it lands on (every 2 weeks) — an old off-week Friday date is not "late" early */
-    led = led.filter(function(e){ var c = writtenCheck(o.checkQueue, pm.name, e.pid); if(c){ sepPaid.push({ entry:e, check:c }); return false; } return true; });
+    led = led.filter(function(e){ var c = writtenCheck(o.checkQueue, pm.name, e.pid, e.checkId); if(c){ sepPaid.push({ entry:e, check:c }); return false; } return true; });
     var anyCommLine = runs.some(function(x){ return arr(x.r.lines).some(function(L){ return mine(L) && lineComm(L) > 0; }); });
     var needsComm = /commission/.test(pt) || led.length > 0 || anyCommLine || isPmUser(pm.user);
     if(needsComm && !setup){
@@ -338067,11 +338115,11 @@ function checkStatus(id){ var q = lsJ('gc_check_queue', []); var c = arr(q).filt
 function paidLog(){ var l = lsJ('gc_commission_paid', {}); return l && !Array.isArray(l) && typeof l === 'object' ? l : {}; }
 /* what a confirmed change does to a commission already worked out (never a paid one by itself) */
 function moneyAfter(j, choice, m){
-  var pid = s(j.id), e = paidLog()[pid]; if (!e) return Promise.resolve({ action: 'none' });
+  var pid = s(j.id), e = paidLog()[pid], hp = Number(((e && e.hand) || {})[s(e && e.pm).toLowerCase()]) || 0; if (!e || (e.hand && !e.checkId && !e.checkId2)) return Promise.resolve({ action: 'none' });
   var calc = null;
   try { calc = W._gcCalcCommission ? W._gcCalcCommission({ pm: s(e.pm), source: choice === 'self' ? 'self' : 'gray', revenue: e.revenue, expenses: e.expenses, isMS: Number(e.msTax) > 0, jobId: pid }) : null; } catch (x) { calc = null; }
   if (!calc) return Promise.resolve({ action: 'none', why: 'the commission rules are not loaded' });
-  var eff = LC.commissionEffect({ entry: e, checkStatus: checkStatus(e.checkId), newSource: choice, newAmount: calc.pmShare });
+  var eff = LC.commissionEffect({ entry: e, checkStatus: checkStatus(e.checkId), newSource: choice, newAmount: Math.max(0, calc.pmShare - hp) });
   if (eff.action === 'recalc') {
     /* not paid yet: the waiting check and the old working are archived (never purged), then the normal run works it out again */
     var log = paidLog(), q = lsJ('gc_check_queue', []), arch = lsJ('gc_commission_recalc_archive', []);
@@ -338079,7 +338127,8 @@ function moneyAfter(j, choice, m){
     arch.push({ at: nowIso(), by: m.name, jobId: pid, why: 'lead source confirmed ' + choice, entry: log[pid], checks: old });
     lsPut('gc_commission_recalc_archive', arch.slice(-2000));
     lsPut('gc_check_queue', arr(q).filter(function(c){ return old.indexOf(c) < 0; }));
-    delete log[pid]; lsPut('gc_commission_paid', log);
+    if (e.hand) log[pid] = { pm: e.pm, amount: hp, at: e.at, by: e.by, hand: e.hand, paid: true }; else delete log[pid];   /* a part paid by hand stays on file */
+    lsPut('gc_commission_paid', log);
     try { if (W._supaUpsert) { W._supaUpsert('gc_commission_paid', log); W._supaUpsert('gc_check_queue', lsJ('gc_check_queue', [])); W._supaUpsert('gc_commission_recalc_archive', lsJ('gc_commission_recalc_archive', [])); } } catch (x) {}
     logDecision({ job: pid, name: s(j.name), action: 'recalc', from: s(e.source), to: choice, note: 'unpaid commission ' + money(eff.from) + ' worked out again' });
     return Promise.resolve(W._gcQueueCommissionForJob ? W._gcQueueCommissionForJob(pid) : null).then(function(r){ return Object.assign(eff, { result: r }); }, function(){ return eff; });

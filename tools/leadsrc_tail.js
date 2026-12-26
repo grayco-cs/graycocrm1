@@ -289,11 +289,11 @@ function checkStatus(id){ var q = lsJ('gc_check_queue', []); var c = arr(q).filt
 function paidLog(){ var l = lsJ('gc_commission_paid', {}); return l && !Array.isArray(l) && typeof l === 'object' ? l : {}; }
 /* what a confirmed change does to a commission already worked out (never a paid one by itself) */
 function moneyAfter(j, choice, m){
-  var pid = s(j.id), e = paidLog()[pid]; if (!e) return Promise.resolve({ action: 'none' });
+  var pid = s(j.id), e = paidLog()[pid], hp = Number(((e && e.hand) || {})[s(e && e.pm).toLowerCase()]) || 0; if (!e || (e.hand && !e.checkId && !e.checkId2)) return Promise.resolve({ action: 'none' });
   var calc = null;
   try { calc = W._gcCalcCommission ? W._gcCalcCommission({ pm: s(e.pm), source: choice === 'self' ? 'self' : 'gray', revenue: e.revenue, expenses: e.expenses, isMS: Number(e.msTax) > 0, jobId: pid }) : null; } catch (x) { calc = null; }
   if (!calc) return Promise.resolve({ action: 'none', why: 'the commission rules are not loaded' });
-  var eff = LC.commissionEffect({ entry: e, checkStatus: checkStatus(e.checkId), newSource: choice, newAmount: calc.pmShare });
+  var eff = LC.commissionEffect({ entry: e, checkStatus: checkStatus(e.checkId), newSource: choice, newAmount: Math.max(0, calc.pmShare - hp) });
   if (eff.action === 'recalc') {
     /* not paid yet: the waiting check and the old working are archived (never purged), then the normal run works it out again */
     var log = paidLog(), q = lsJ('gc_check_queue', []), arch = lsJ('gc_commission_recalc_archive', []);
@@ -301,7 +301,8 @@ function moneyAfter(j, choice, m){
     arch.push({ at: nowIso(), by: m.name, jobId: pid, why: 'lead source confirmed ' + choice, entry: log[pid], checks: old });
     lsPut('gc_commission_recalc_archive', arch.slice(-2000));
     lsPut('gc_check_queue', arr(q).filter(function(c){ return old.indexOf(c) < 0; }));
-    delete log[pid]; lsPut('gc_commission_paid', log);
+    if (e.hand) log[pid] = { pm: e.pm, amount: hp, at: e.at, by: e.by, hand: e.hand, paid: true }; else delete log[pid];   /* a part paid by hand stays on file */
+    lsPut('gc_commission_paid', log);
     try { if (W._supaUpsert) { W._supaUpsert('gc_commission_paid', log); W._supaUpsert('gc_check_queue', lsJ('gc_check_queue', [])); W._supaUpsert('gc_commission_recalc_archive', lsJ('gc_commission_recalc_archive', [])); } } catch (x) {}
     logDecision({ job: pid, name: s(j.name), action: 'recalc', from: s(e.source), to: choice, note: 'unpaid commission ' + money(eff.from) + ' worked out again' });
     return Promise.resolve(W._gcQueueCommissionForJob ? W._gcQueueCommissionForJob(pid) : null).then(function(r){ return Object.assign(eff, { result: r }); }, function(){ return eff; });
