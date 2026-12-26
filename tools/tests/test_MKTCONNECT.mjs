@@ -58,6 +58,11 @@ async function partA(c, tag){
     S.auto = Object.assign({}, S.auto, { on: true }); await press(c, '[data-a="mkc-on"]'); await until(async () => /: ON/.test(await txt(c, '[data-mkc-auto]'))); a = (await cfg(c)).autopilot;
     ok(a.on === true && KV.gc_mkt_v1.cfg.main.autopilot.on === true && S.calls.some(x => x[0] === 'automations' && /mkt_autopilot/.test(x[1])), 'Turn it on: on and saved, the Admin switch too', a); S.auto.gate = true;
     await go(c, 'socweek'); t = await txt(c, '.gmt-body'); ok(!/undefined|hit a problem/.test(t), 'the week plan page works');
+    ok(await c.p.evaluate(() => { const b = document.querySelector('[data-a="soc-plan-on"]'); return b.checked && !b.disabled; }), 'the week plan is on');
+    const set = (on, plan) => { const m = KV.gc_mkt_v1.cfg.main; m.autopilot.on = on; m.socPlan = plan; m.at = new Date(Date.now() + (tk += 1000)).toISOString(); }; let tk = 5000;
+    set(false, { on: true, atSet: '2026-11-01T12:00:00Z' }); await c.load(); await go(c, "socweek"); await sleep(900);
+    ok(await c.p.evaluate(() => { const b = document.querySelector('[data-a="soc-plan-on"]'); return !b.checked && b.disabled; }) && /Auto marketing is off/.test(await txt(c, '.gmt-body')), 'auto marketing off: the week plan says off too, whatever was ticked before'); await shot(c, 'A7_week_off_' + tag);
+    set(true, { on: false, atSet: '2026-11-01T12:00:00Z' }); await c.load(); await go(c, "autopilot"); await sleep(900); t = await txt(c, '.gmt-body'); ok(/switched off/.test(t) && !/Posts per week/i.test(t), 'only the week plan off: Auto marketing says so', t.slice(0, 400)); set(true, {}); await c.load();
   } else ok(await c.p.evaluate(() => !document.querySelector('[data-a="ap-toggle"]') && [...document.querySelectorAll('[data-ch="ap-opt"]')].every(x => x.disabled)), 'only an admin has the switch');
   /* YouTube */
   S.channel = adm ? null : CH; await go(c, 'youtube'); await until(async () => !/Loading/.test(await txt(c, '[data-mkc-ours]')));
@@ -90,7 +95,7 @@ async function partA(c, tag){
   await until(async () => !(await has(c, '[data-a="rp-use"]'))); await press(c, '[data-mkc-ready] .mkc-v'); await press(c, '[data-a="rp-open"][data-id=""]'); ok(await has(c, '[data-mkc-ready] .mkc-v'), 'Back');
 }
 /* ── the Connect page ── */
-const G0 = () => ({ ok: true, connected: false, as: '', can: true, lost: false, mail: false, youtube: false, drive: false, want: [] });
+const G0 = () => ({ ok: true, connected: false, as: '', can: true, lost: false, mail: false, youtube: false, drive: false, away: false, want: [] });
 const resetB = () => { reset(); S.g = { admin: G0(), mm: G0(), pm: G0(), office: G0() }; S.g.admin.want = ['mail', 'youtube']; S.g.office.want = S.g.pm.want = ['mail']; S.g.mm.want = ['youtube']; S.starts = [];
   S.rows = { facebook: { on: false, can: true, name: '', ig: false, igName: '', pick: null }, business: { on: false, can: true, name: '', pick: null, wait: false }, tiktok: { on: false, can: false, name: '' }, linkedin: { on: false, can: false, name: '' } };
   S.conn = b => { const adm = S.who === 'admin';
@@ -146,9 +151,10 @@ async function partB(c, tag){
 }
 /* anybody's own Google card (Settings, Google Docs) */
 async function card(c, tag){
-  await c.p.evaluate(() => window._gcConnectGoogleCal()); await until(() => has(c, '#gc-mkl-sheet [data-mkl="g-go"]')); await shot(c, 'B6_my_google_' + tag); S.starts = []; ok(await gone(c, '#gc-mkl-sheet [data-mkl="g-go"]', 'accounts.google.com') && JSON.stringify(S.starts) === '[["mail","drive"]]', 'a PM connects his own Google from Settings', S.starts);
+  await c.p.evaluate(() => window._gcConnectGoogleCal()); await until(() => has(c, '#gc-mkl-sheet [data-mkl="g-go"]')); await shot(c, 'B6_my_google_' + tag); S.starts = []; ok(await gone(c, '#gc-mkl-sheet [data-mkl="g-go"]', 'accounts.google.com') && JSON.stringify(S.starts) === '[["drive"]]', 'a PM connects his own Google from Settings: Docs only, not his mail', S.starts);
   Object.assign(S.g.pm, { connected: true, as: 'pat@example.test', mail: true, drive: true }); await c.load('#gc-connect=google-ok');  await until(async () => /Connected as pat@example.test/.test(await txt(c, '#gc-mkl-sheet'))); ok(/Google is connected/.test(await txt(c, '#gc-mkl-sheet')), 'back: his card says connected');
   await press(c, '[data-mkl="g-off"]'); ok(S.g.pm.connected, 'Disconnect needs two presses'); await press(c, '[data-mkl="g-off"]'); await until(() => has(c, '#gc-mkl-sheet [data-mkl="g-go"]')); ok(!S.g.pm.connected, 'disconnected'); await c.p.keyboard.press('Escape'); ok(!(await has(c, '#gc-mkl-sheet')), 'Escape closes it');
+  await c.p.evaluate(() => window._gcConnectGoogleCal('away')); await until(() => has(c, '#gc-mkl-sheet [data-mkl="g-go"]')); S.starts = []; ok(await gone(c, '#gc-mkl-sheet [data-mkl="g-go"]', 'accounts.google.com') && JSON.stringify(S.starts) === '[["away"]]', 'the away reply asks for the away reply only', S.starts); await c.load();
   S.g.pm.can = false; await c.p.evaluate(() => window._gcGoogle.open()); await until(async () => /An admin has to do/.test(await txt(c, '#gc-mkl-sheet'))); ok(!(await has(c, '#gc-mkl-sheet [data-mkl="g-go"]')), 'not set up yet: no button, one line who must do what'); await press(c, '#gc-mkl-sheet [data-mkl="close"]'); ok(!(await has(c, '#gc-mkl-sheet')), 'Close');
 }
 const w = await H.world(build, ['gc-patch-mkt', 'gc-patch-mkt2', 'gc-patch-soc', 'gc-patch-mm', 'gc-patch-mktconn'].concat(PART === 'A' ? [] : ['gc-patch-mktlink']), FN, KV);
