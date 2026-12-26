@@ -76,16 +76,16 @@ async function getKv(){
   try {
     const url = process.env.SUPABASE_URL;
     const key = process.env.SUPABASE_SERVICE_KEY;
-    if(!url || !key) return { schedule: [], leads: [], users: [] };
+    if(!url || !key) return { down: true };   /* patch FEEDOWN: could not be read: "try again", never an empty calendar */
     const q = url.replace(/\/$/,'') + '/rest/v1/gc_kv?key=in.(schedule,leads,users)&select=key,value';
     const resp = await fetch(q, { headers: { apikey: key, Authorization: 'Bearer '+key } });
-    if(!resp.ok) return { schedule: [], leads: [], users: [] };
+    if(!resp.ok) return { down: true };
     const rows = await resp.json(), o = {};
     (Array.isArray(rows) ? rows : []).forEach(function(r){ if (r && r.key) o[r.key] = r.value; });
     const list = function(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } } if (v && !Array.isArray(v) && Array.isArray(v.v)) v = v.v; return Array.isArray(v) ? v : []; };
     return { schedule: require('./_lib/schedvis.js').visible(list(o.schedule)),   /* patch SCHEDPICK: no template suggestions / hidden duplicate bookends in the phone calendar */
       leads: list(o.leads), users: list(o.users) };
-  } catch(e){ return { schedule: [], leads: [], users: [] }; }
+  } catch(e){ return { down: true }; }
 }
 
 function pad(n){ return String(n).padStart(2,'0'); }
@@ -99,6 +99,20 @@ function toIcsDate(dateStr, timeStr){
 }
 
 function esc(s){ return String(s||'').replace(/\\/g,'\\\\').replace(/;/g,'\\;').replace(/,/g,'\\,').replace(/\n/g,'\\n'); }
+
+/* patch FEEDOWN (code check 12/26): a feed belongs to one person: whole names ("Lee" is not "Ashleen"), nothing once that person is switched off in the
+   people list, no amounts for the roles that see no money, and staff who are not admin or office only get the link of their own name. */
+function low(v){ return String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, ' '); }
+function isName(field, who){ const f = low(field); return !!f && (f === who || f.replace(/\s*\([^)]*\)/g, '').split(/\s*(?:[,;\/&+|]|\band\b)\s*/).indexOf(who) > -1); }
+function personOf(users, who){ const L = users.filter(function(u){ return u && low(u.name) === who; }); return L.find(function(u){ return !gone(u); }) || L[0] || null; }
+function gone(u){ return u.active === false || low(u.active) === 'false' || !!(u.offboarded || u.deactivated || u.deleted || u.archived) || /^(inactive|deactivated|disabled|offboarded|terminated)$/.test(low(u.status)); }
+async function mayAsk(me, name){
+  const SR = require('./_lib/staff-role.js'); if (SR.isOfficeOrAdmin(me)) return true;
+  try { if (await require('./_lib/office-access.js').isOffice(me.email)) return true; } catch (e) {}
+  const kv = await getKv(); if (kv.down) return null;
+  const own = kv.users.filter(function(u){ return u && low(u.email) === low(me.email); }).map(function(u){ return low(u.name); }).concat([low(me.name)]).filter(Boolean);
+  return own.indexOf(low(name)) > -1;
+}
 
 const crypto = require('crypto');
 /* A feed link is  ...calendar-feed?who=<name>&t=<signature>.  The signature is an
@@ -133,6 +147,8 @@ exports.handler = async function(event){
     const me = await gcStaffAuth(event);
     if (!me.ok) return { statusCode: me.statusCode, headers: cors, body: JSON.stringify({ error: me.error }) };
     const name = String(qp.who || '').trim();
+    const may = await mayAsk(me, name);
+    if (may !== true) return { statusCode: may === null ? 503 : 403, headers: cors, body: JSON.stringify({ error: may === null ? 'Could not read the people list. Try again.' : 'You can get the link of your own schedule. Ask the office for another one.' }) };
     const sig = feedSig(name);
     if (!sig) return { statusCode: 500, headers: cors, body: JSON.stringify({ error: 'SUPABASE_SERVICE_KEY / CALENDAR_FEED_SECRET not set on Netlify.' }) };
     const base = 'https://' + (gcHeader(event, 'host') || 'graycocrm1.netlify.app') + '/.netlify/functions/calendar-feed';
@@ -144,22 +160,18 @@ exports.handler = async function(event){
       body: 'This calendar link is not valid any more. Open the GrayCo CRM, sign in, and copy your new link from the \uD83D\uDCC5 Schedule to Phone button.' };
   }
   const kv = await getKv(), sched = kv.schedule;
+  const person = who && !kv.down ? personOf(kv.users, low(who)) : null;
+  if (kv.down || (who && !kv.users.length)) return { statusCode: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '600' }, body: 'The schedule could not be read just now. The calendar tries again by itself.' };
+  const off = !!person && gone(person), NM = require('./_lib/nomoney.js');
+  const noMoney = !!person && (NM.noMoney({ email: person.email, role: person.role }, { users: [person] }) || !NM.moneyRole(person.role));
 
   let items = Array.isArray(sched) ? sched : [];
   items = items.filter(function(it){ return it && it.deleted !== true && it.archived !== true; });   /* P10SCHED: an archived row (e.g. an owner pre-bid below Priority 10) is not on the phone calendar */
-  if(who){
-    items = items.filter(function(it){
-      if(!it) return false;
-      const a = (it.assignee||'').toLowerCase();
-      const b = (it.by||'').toLowerCase();
-      const sf = (it.schedFor||'').toLowerCase();
-      const v = (it.vendor||'').toLowerCase();
-      return a.indexOf(who)>-1 || b.indexOf(who)>-1 || sf.indexOf(who)>-1 || v.indexOf(who)>-1;
-    });
-  }
+  if (off) items = [];
+  else if (who) items = items.filter(function(it){ return (person ? [it.assignee, it.by, it.schedFor, it.vendor] : [it.vendor]).some(function(n){ return isName(n, low(who)); }); });
 
   /* patch PREBIDCAL: the pre-bid / site walk of every open bid lead (derived, never saved; not twice next to a real entry) */
-  try { items = items.concat(require('./_lib/prebidcal.js').events({ leads: kv.leads, users: kv.users, have: items, who: who })); } catch(e){}
+  if (!off) try { items = items.concat(require('./_lib/prebidcal.js').events({ leads: kv.leads, users: kv.users, have: items, who: who })); } catch(e){}
 
   let ics = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//GrayCo//CRM Schedule//EN\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nX-WR-CALNAME:GrayCo Schedule'+(who?(' - '+who):'')+'\r\n';
 
@@ -169,9 +181,9 @@ exports.handler = async function(event){
     const end = toIcsDate(it.endDateSch || it.date, it.endTime || '17:00');
     if(!start) return;
     const uid = (it.id || ('gc'+idx)) + '@grayco-cs.com';
-    const title = it.title || it.type || 'Work';
+    const title = noMoney ? NM.scrub(it.title || it.type || 'Work') : (it.title || it.type || 'Work');
     const loc = it.address || '';
-    const desc = [it.notes, it.vendor?('Sub: '+it.vendor):'', it.assignee?('Assigned: '+it.assignee):''].filter(Boolean).join(' \\n ');
+    const desc = [noMoney ? NM.scrub(it.notes) : it.notes, it.vendor?('Sub: '+it.vendor):'', it.assignee?('Assigned: '+it.assignee):''].filter(Boolean).join(' \\n ');
     ics += 'BEGIN:VEVENT\r\n';
     ics += 'UID:'+uid+'\r\n';
     ics += 'DTSTART:'+start+'\r\n';
