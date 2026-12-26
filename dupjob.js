@@ -42,13 +42,14 @@ function job(id){ return jobs().filter(function(p){ return p && s(p.id) === s(id
 function warn(e){ try { console.warn('[GC DUPJOB5]', e && e.message || e); } catch (x) {} }
 function nowIso(){ return new Date().toISOString(); }
 function ms(v){ if (v == null || v === '') return 0; if (typeof v === 'number') return v < 1e12 ? v * 1000 : v; var n = Date.parse(v); return isNaN(n) ? 0 : n; }
+function hereDay(){ try { return W._gcDay ? s(W._gcDay()) : new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); } catch (e) { return ''; } }
 function born(j){
   var a = ms(j && j.createdAt); if (a) return a;
   var c = s(j && j.created);
   /* ROLEDAY fix: Projects → + New Project writes only created: 'YYYY-MM-DD' (the UTC day, no time). Read as midnight it looked hours old, so
      the guard waved the new job through as "an older job a sync brought in" and the office never got the duplicate question. Today's bare
      date = just made (checked as new); an earlier day = that day. */
-  if (/^\d{4}-\d{2}-\d{2}$/.test(c)) return c === new Date().toISOString().slice(0, 10) ? 0 : ms(c);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(c)) return c === new Date().toISOString().slice(0, 10) || c === hereDay() ? 0 : ms(c);   /* the date is the Memphis day now: after 6 PM it is one behind the UTC day */
   return ms(c) || 0;
 }
 var S = { held: 0, attached: 0, asked: 0, created: 0, opened: 0, merged: 0, unmerged: 0, linkedLeads: 0, repeat: 0, log: [] };
