@@ -33,6 +33,11 @@ SA._D.send = s0; add = 140 * M; await SA.flushHeld(); ok(sent.length === 1 && /c
 /* the switch is off */
 const AU = w.req(F + 'automations.js'), on0 = AU.isOn; AU.isOn = async id => id === 'staff_text_alerts' ? false : on0(id); hold([item('waits')]); await SA.flushHeld(); ok(held().length === 1, 'staff texts are switched off: nothing leaves the list', held()); AU.isOn = on0; hold([]);
 
+/* staff texts were off for weeks: the old ones do not go out in a pile when they are turned on again */
+const ago = (d, x) => item('old ' + d, Object.assign({ at: new Date(t0 + add - d * 864e5).toISOString() }, x)); sent.length = 0; add += 60 * M;
+hold([ago(20), ago(4), ago(2.6)]); await SA.flushHeld(); ok(sent.length === 1 && /old 2\.6/.test(sent[0]) && !held().length && !todo().some(x => /old/.test(x.note)), 'texts held more than 3 days are dropped, one from a long weekend goes', [sent, held()]);
+hold([ago(4, { from: 'lead', nw: undefined, sq: undefined }), ago(6, { from: 'lead', nw: undefined, sq: undefined })]); await SA.flushHeld(); ok(!sent.concat(held().map(x => x.text)).some(x => /old 6/.test(x)) && sent.concat(held().map(x => x.text)).some(x => /old 4/.test(x)), 'a lead text held over a holiday weekend (the office was closed) is kept, 5 days at most', [sent, held()]); hold([]);
+
 /* e-mail held overnight */
 let down = true, mails = 0; const f0 = globalThis.fetch; globalThis.fetch = async (u, i = {}) => { if (String(u) === 'https://api.resend.com/emails') { if (!down) mails++; return new Response(JSON.stringify(down ? {} : { id: 'x' }), { status: down ? 429 : 200 }); } return f0(u, i); };
 const mh = () => w.put(HK, [{ id: 'H1', email: E, kind: 'mail', title: 'Sub bid came in', subject: 'Sub bid came in', html: '<p>x</p>', at: new Date(t0 + add).toISOString() }]);

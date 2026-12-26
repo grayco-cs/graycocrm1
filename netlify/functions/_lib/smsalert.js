@@ -804,6 +804,8 @@ async function digestRun(){
    leaves st.going the moment it went, and a failed one goes back to st.held: again after 4 and 30 minutes (the quiet hours are asked again each
    time), then an Office To-Do says what could not be texted to whom. A run that was cut off: what is still in st.going after 20 minutes is held again. */
 const HELD_TRIES = 3, HELD_WAIT = [4, 30], GOING_MS = 20 * 60e3;
+/* too old to send (staff texts were switched off meanwhile): 3 days, as for held e-mails; a lead text 5, it waits while the office is closed over a holiday weekend */
+function heldOld(x, t){ const at = Date.parse(s(x && x.at)); return isFinite(at) && t - at > (x.from === 'lead' ? 5 : 3) * 864e5; }
 function heldBack(st, e, x, lost, cut){
   x = Object.assign({}, x, { n: (+x.n || 0) + 1 }); delete x.hid;
   if (x.n >= HELD_TRIES) { lost.push({ e: e, x: x }); return; }
@@ -835,7 +837,8 @@ async function flushHeld(){
   const morning = hours ? sevenOk(t, hours) : false;   /* LSAHOLD: lead texts go at 7:00 AM on an open day */
   if (!(await require('./automations.js').isOn('staff_text_alerts'))) return { sent: 0, held: 'staff_text_alerts' };   /* patch AUTOPANEL (staff texts go in data-entry mode) — HELDKEEP: asked before anything leaves the held list */
   const opt = await _D.optouts(); let lost = [], hn = 0; const run = 'T' + t.toString(36) + Math.random().toString(36).slice(2, 7), fail = [];
-  const cl = await _D.kvCas(SKEY, v => { const st = loadState(v), was = arr(st.going); held = {}; lost = [];
+  let old = 0; const cl = await _D.kvCas(SKEY, v => { const st = loadState(v), was = arr(st.going); held = {}; lost = []; old = 0;
+    Object.keys(st.held).forEach(e => { const l0 = arr(st.held[e]), l = l0.filter(x => !heldOld(x, t)); if (l.length === l0.length) return; old += l0.length - l.length; if (l.length) st.held[e] = l; else delete st.held[e]; });
     st.going = was.filter(g => g && t - (+g.at || 0) < GOING_MS); was.filter(g => g && g.x && st.going.indexOf(g) < 0).forEach(g => { heldBack(st, g.e, g.x, lost, true); });
     Object.keys(st.held).forEach(e => { const qAll = sqFor(e), qN = sqNight(e); if (qAll && qN) return;
     const p = R[e], ps = sqP(e), l = arr(st.held[e]).filter(x => !(+x.after > t) && !(x.nw ? qN : qAll));   /* QUIET6: nw = only the night window (staffDirect) */
@@ -844,8 +847,8 @@ async function flushHeld(){
     const keep = arr(st.held[e]).filter(x => go.indexOf(x) < 0);   /* QUIET6: what is still quiet stays held too */
     if (go.length) { held[e] = go.map(x => Object.assign({}, x, { hid: run + (hn++) })); held[e].forEach(x => st.going.push({ e: e, at: t, x: x })); if (keep.length) st.held[e] = keep; else delete st.held[e]; if (!R[e]) R[e] = ps || { name: e, phone: '' }; } });
     if (!st.going.length) delete st.going;
-    return Object.keys(held).length || was.length !== arr(st.going).length ? st : undefined; });
-  const out = { sent: 0 };
+    return old || Object.keys(held).length || was.length !== arr(st.going).length ? st : undefined; });
+  const out = { sent: 0 }; if (old) out.tooOld = old;
   if (cl && cl.ok === false) return Object.assign(out, { error: 'busy' });   /* the list did not take the change: nothing is sent, all stays held */
   if (lost.length) await heldLost(lost, R);
   if (!Object.keys(held).length) return out;
