@@ -45363,8 +45363,12 @@ window.gcTaxDocs = {
 };
 
 // ── TAX CENTER ───────────────────────────────────────────────────────────
+/* patch MONEYSAME: the year on the Tax page — picked there, else last year from January 1 to April 15 (the year being filed) */
+var _taxYear = 0;
+function taxYear(){ var d = new Date(); return _taxYear || (d.getMonth() < 3 || (d.getMonth() === 3 && d.getDate() <= 15) ? d.getFullYear() - 1 : d.getFullYear()); }
 function renderTax(){
-  var year = new Date().getFullYear();
+  var year = taxYear(), thisYear = new Date().getFullYear();
+  var years = getAvailableYears(); [year, thisYear - 1].forEach(function(y){ if (years.indexOf(y) < 0) years.push(y); }); years.sort(function(a,b){return b-a;});
   // EXCLUDE INCOME: client invoices / payments coming IN are NOT expenses. Filter them out so they
   // never pollute the expense breakdown or the P&L expense side.
   function _isIncomeRow(e){
@@ -45399,13 +45403,15 @@ function renderTax(){
   var grossRevenue = yearClientInv.reduce(function(s,i){return s+(parseFloat(i.amt)||0);},0);
   // Cash basis: money collected goes on the year it was paid (paidDate)
   var collectedRevenue = DATA.invs.filter(function(i){return i.type==='client'&&i.status==='paid'&&inPeriodPaid(i);}).reduce(function(s,i){return s+(parseFloat(i.amt)||0);},0);
+  if (window._gcYearMoney) { grossRevenue = window._gcYearMoney.billed(DATA.invs, year); collectedRevenue = window._gcYearMoney.collected(DATA.invs, year); }   /* patch MONEYSAME: as Overview and P&L */
   var netProfitAccrual = grossRevenue - totalDeductible;
   var netProfitCash = collectedRevenue - totalDeductible;
   var partnerShareAccrual = netProfitAccrual / 2;
   var partnerShareCash = netProfitCash / 2;
 
-  var _thisYear = year;
+  var _thisYear = thisYear;
   return [
+    '<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;"><label for="gc-da-taxyear" style="font-size:12px;font-weight:700;color:#888;">Show tax year</label><select id="gc-da-taxyear" class="gc-da-input" onchange="gcDarkAcct.taxYear(this.value)">'+years.map(function(y){return '<option value="'+y+'"'+(y===year?' selected':'')+'>'+y+'</option>';}).join('')+'</select></div>',
     // ── Returns on file ──
     '<div class="gc-da-card" style="border-left:3px solid #2ecc71;margin-bottom:14px;">',
       '<div style="font-size:14px;font-weight:700;color:#fff;margin-bottom:4px;">\uD83D\uDCC1 Tax Returns on File</div>',
@@ -45502,6 +45508,11 @@ window.gcDarkAcct = {
   gotoPage: function(tabKey, page){
     _pages[tabKey] = page;
     this.tab(tabKey);
+  },
+  taxYear: function(y){   /* patch MONEYSAME */
+    _taxYear = parseInt(y, 10) || 0;
+    var body = document.getElementById('gc-da-body');
+    if(body){ body.innerHTML = renderTax(); try{ window.gcTaxDocs.refresh(); }catch(e){} }
   },
   reassignInvoiceJob: async function(invId, pid){
     var invs = await _gcDA('invs') || [];
@@ -83377,6 +83388,11 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     });
     expenses.forEach(function(e){ if(e&&e.status!=='denied'&&!(window._gcCostCounts&&!window._gcCostCounts(e))/* patch ACCTFIX2-B19 */&&e.type!=='mpo'&&!(window._gcIsIncome&&window._gcIsIncome(e))){ totalExpenses+=parseFloat(e.amt||e.amount)||0; var y=yearOf(e.date); profitByYear[y]=(profitByYear[y]||0); } });
     if (window._gcYearMoney) revByYear = window._gcYearMoney.collectedByYear(invoices);   /* patch YEARMONEY */
+    if (window._gcYearMoney) {   /* patch MONEYSAME: billed and collected by the same rule as the years below */
+      totalBilled=0; totalCollected=0;
+      window._gcYearMoney.clientInvoices(invoices).forEach(function(iv){ totalBilled+=window._gcYearMoney.num(iv.amt!=null?iv.amt:iv.amount); });
+      Object.keys(revByYear).forEach(function(y){ totalCollected+=revByYear[y]; });
+    }
     // profit by year = revenue - expenses (rough)
     Object.keys(revByYear).forEach(function(y){ profitByYear[y]=(revByYear[y]||0)-(expensesByYear(y)); });
     function expensesByYear(y){ return expenses.filter(function(e){return e&&e.status!=='denied'&&!(window._gcCostCounts&&!window._gcCostCounts(e))/* patch ACCTFIX2-B19 */&&e.type!=='mpo'&&!(window._gcIsIncome&&window._gcIsIncome(e))&&yearOf(e.date)===y;}).reduce(function(s,e){return s+(parseFloat(e.amt||e.amount)||0);},0); }
@@ -84474,22 +84490,18 @@ W._gcPartPaid = now;
     if(!isAdminLike()){ alert('Cost verification is for office/admin.'); return; }
     var projects=(window._crm&&window._crm.projects)||[];
     var invoices=(window._crm&&window._crm.invoices)||[];
-    var expenses=(window._crm&&window._crm.expenses)||[];
     var job=projects.find(function(p){return p.id===jobId;});
     if(!job){ alert('Job not found.'); return; }
 
     // Gather all costs tied to this job
-    var jobExpenses=expenses.filter(function(e){return e&&e.pid===jobId&&e.status!=='denied'&&!e._dupOf&&e.archived!==true;});   /*PMEXP*/
-    var subInvs=invoices.filter(function(iv){return iv&&iv.pid===jobId&&iv.type==='sub';});
-    var contract=parseFloat(job.contract||job.contractAmt||0)||0;
-
-    var expTotal=jobExpenses.reduce(function(s,e){return s+(parseFloat(e.amt||e.amount)||0);},0);
-    var subTotal=subInvs.reduce(function(s,iv){return s+(parseFloat(iv.amt||iv.amount)||0);},0);
-    var totalCosts=expTotal+subTotal;
+    var contract=(window._gcAcctTotal&&window._gcAcctTotal(job))||parseFloat(job.contract||job.contractAmt||0)||0;   /* patch MONEYSAME: with approved change orders */
 
     // Categorize expenses (materials, CC, fees, other)
     function catOf(e){ var c=(e.category||e.cat||'').toLowerCase(); if(/material/.test(c))return 'Materials'; if(/companycam|cc|photo/.test(c))return 'CompanyCam'; if(/fee|permit|dump|fuel|gas/.test(c))return 'Fees'; if(/labor|payroll/.test(c))return 'Labor'; return e.category||e.cat||'Other'; }
-    var byCat={}; jobExpenses.forEach(function(e){ var k=catOf(e); byCat[k]=(byCat[k]||0)+(parseFloat(e.amt||e.amount)||0); });
+    /* patch MONEYSAME: the total and its list from the one job cost rule; a sub or supplier bill and its own cost line are one cost */
+    var byCat={}, subTotal=0, supTotal=0, bills={}; invoices.forEach(function(iv){ if(iv&&(iv.type==='sub'||iv.type==='supplier')) bills[iv.id]=iv; });
+    var totalCosts=window._gcJobCostsSync(jobId, function(r, a){ var b=r.subInvId?bills[r.subInvId]:(bills[r.id]===r?r:null);
+      if(b&&b.type==='supplier') supTotal+=a; else if(b||r.subInvId) subTotal+=a; else { var k=catOf(r); byCat[k]=(byCat[k]||0)+a; } });
 
     var ov=document.createElement('div');
     ov.style.cssText='position:fixed;inset:0;z-index:100006;background:rgba(6,12,20,0.93);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto;-webkit-overflow-scrolling:touch;font-family:Inter,-apple-system,sans-serif;';
@@ -84511,6 +84523,7 @@ W._gcPartPaid = now;
         '<div style="color:#f0c451;font-weight:700;font-size:13px;margin-bottom:10px;">Costs on this job</div>';
     Object.keys(byCat).forEach(function(k){ html+='<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0;"><span style="color:#cbd5e1;">'+k+'</span><span style="color:#e2e8f0;font-weight:700;">'+money(byCat[k])+'</span></div>'; });
     html+='<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0;border-top:1px solid #1e3a5f;margin-top:4px;"><span style="color:#cbd5e1;">Subcontractors</span><span style="color:#e2e8f0;font-weight:700;">'+money(subTotal)+'</span></div>';
+    if(supTotal) html+='<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0;"><span style="color:#cbd5e1;">Suppliers</span><span style="color:#e2e8f0;font-weight:700;">'+money(supTotal)+'</span></div>';
     html+='<div style="display:flex;justify-content:space-between;font-size:14px;padding:8px 0 0;border-top:1px solid #1e3a5f;margin-top:6px;"><span style="color:#fff;font-weight:800;">Projected profit</span><span style="color:'+(profit>=0?'#22c55e':'#ef4444')+';font-weight:800;">'+money(profit)+'</span></div>';
     html+='</div>';
 
@@ -125524,7 +125537,7 @@ window._gcJobBilled = function(pid){
 };
 
 /* the commission engine's job costs (_gcJobExpenses), synchronously */
-window._gcJobCostsSync = function(pid){
+window._gcJobCostsSync = function(pid, each){   /* patch MONEYSAME: each(row, amount) = every row that is counted */
   var tot=0, subSeen={};
   (crm().expenses||[]).forEach(function(e){
     if(!e || e.pid!==pid) return;
@@ -125536,7 +125549,7 @@ window._gcJobCostsSync = function(pid){
     if(/customer payment|payment received|draw|deposit|income/.test(low(e.category||e.cat||e.type))) return;
     if(amt<0 && window._gcIsMoneyIn(e)) return;
     if(e.subInvId) subSeen[String(e.subInvId)]=1;
-    tot+=amt;
+    tot+=amt; if(each) each(e, amt);
   });
   invs().forEach(function(b){
     if(!b || b.pid!==pid) return;
@@ -125544,7 +125557,7 @@ window._gcJobCostsSync = function(pid){
     if(subSeen[String(b.id)]) return;
     var st=low(b.status); if(st==='rejected'||st==='void'||st==='cancelled') return;
     if((window._gcCostCounts&&!window._gcCostCounts(b))) return;   /* patch ACCTFIX2-B5 */
-    tot+=n(b.amt||b.amount);
+    tot+=n(b.amt||b.amount); if(each) each(b, n(b.amt||b.amount));
   });
   return r2(tot);
 };
