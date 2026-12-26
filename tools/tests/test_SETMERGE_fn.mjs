@@ -10,10 +10,11 @@ const MERGE = between('var PULL_SKIP = { navOrders:1', '/* before each push: the
 const pk = L.findIndex(x => x.startsWith('async function pushKey(')), LIVE = []; for (const n of ['recIdOf', 'isRecList', 'learnRow', 'learnDrain', 'learn', 'deadFor', 'union', 'sigOf', 'pushKey']) { let i = L.findIndex((x, k) => k > pk - 400 && (x.startsWith('function ' + n + '(') || x.startsWith('async function ' + n + '('))), j = i; try { new vm.Script(L[i]); } catch (e) { while (L[++j] !== '}'); } LIVE.push(L.slice(i, j + 1).join('\n')); }
 const si = L.findIndex(x => x.startsWith('var SET_DEFAULT = {')), STORE = L.slice(si, L.findIndex((x, k) => k > si && x.startsWith('window._gcPayrollSettings = settings'))).join('\n');
 const LS = { gc_checkrun_settings: 1, gc_job_source: 1, gc_compliance_dates: 1 };
-const cloud = {};
-const net = async (url, o) => { if (o && o.method === 'POST') { const b = JSON.parse(o.body); (Array.isArray(b) ? b : [b]).forEach(r => { cloud[r.key] = J(r.value); }); return { ok: true, status: 201 }; } const k = decodeURIComponent(/key=eq\.([^&]+)/.exec(url)[1]); return { ok: true, status: 200, json: async () => cloud[k] === undefined ? [] : [{ value: J(cloud[k]) }] }; };
-function computer(){
+const cloud = {}; let down = false;
+const net = async (url, o) => { if (o && o.method === 'POST') { const b = JSON.parse(o.body); (Array.isArray(b) ? b : [b]).forEach(r => { cloud[r.key] = J(r.value); }); return { ok: true, status: 201 }; } if (down) return { ok: false, status: 503, json: async () => ({}) }; const k = decodeURIComponent(/key=eq\.([^&]+)/.exec(url)[1]); return { ok: true, status: 200, json: async () => cloud[k] === undefined ? [] : [{ value: J(cloud[k]) }] }; };
+function computer(init){   /* init: what the browser holds as the page opens */
   const ls = {}, disk = {}, w = { console, Date, JSON, Promise, Object, Array, String, Number, Math, performance: { now: () => 0 }, localStorage: { getItem: k => k in ls ? ls[k] : null, setItem: (k, v) => { ls[k] = String(v); }, removeItem: k => { delete ls[k]; } }, fetch: net };
+  Object.keys(init || {}).forEach(k => { ls[k] = JSON.stringify(init[k]); });
   w.window = w; w._ccSyncKeys = []; w.__gcUL = {}; w.idbGet = async k => disk[k] === undefined ? null : J(disk[k]); w.idbSet = async (k, v) => { disk[k] = J(v); return true; }; vm.createContext(w);
   vm.runInContext('(function(){function union(a,b){return b}\n' + MERGE + '\n' + POST + '\n})()', w);
   vm.runInContext('(function(){' + 'var learnQ=[],learnT=null,seenRec={},seenVal={},UL={},cloudSig={},sent={},ownStamp={},stats={skipped:0,pushes:0,pushMs:[]},_rsigStep=null;function rsig(r){return JSON.stringify(r)}function stampOfRec(r){return String(r&&r.updatedAt||"")}function editAtOf(){return new Date().toISOString()}function expectEcho(){}function lsBacked(){return false}\n' +
@@ -51,4 +52,20 @@ for (const way of ['live', 'main']) {
 }
 /* first run after this update: nothing remembered yet */
 { const c = computer(); c.put('payrollSettings', OLD); cloud.payrollSettings = Object.assign(J(OLD), { sutaRate: 0.041 }); await c.pull('payrollSettings'); ok('first pull after the update: the cloud\'s newer rate is taken', (await c.settings()).sutaRate === 0.041); }
+/* a computer that was out of date on release day: no shared copy, and the kept pull mark skips the list, so its upload comes first */
+for (const way of ['live', 'main']) {
+  const NEW = Object.assign(J(OLD), { sutaRate: 0.041, taxYear: 2027 });
+  let c = computer(); c.put('payrollSettings', OLD); cloud.payrollSettings = J(NEW); await c[way]('payrollSettings');
+  ok(way + ': no shared copy: its old rates never go over the cloud\'s', cloud.payrollSettings.sutaRate === 0.041 && cloud.payrollSettings.taxYear === 2027, cloud.payrollSettings);
+  ok(way + ': … and it still asks for the cloud\'s copy', !!(c.w._gcSetSync.need && (await c.w._gcSetSync.need()).payrollSettings)); await c.pull('payrollSettings'); ok(way + ': … takes it, and asks no more', (await c.settings()).sutaRate === 0.041 && !(await c.w._gcSetSync.need()).payrollSettings);
+  c = computer(); c.put('payrollSettings', OLD); cloud.payrollSettings = J(NEW); { const s = await c.settings(); s.nextCheckNo = 1010; s.ssWageBase = 200000; await c.save(s); } await c[way]('payrollSettings');
+  ok(way + ': what a person changed there before the first pull does go up', cloud.payrollSettings.ssWageBase === 200000 && cloud.payrollSettings.nextCheckNo === 1010 && cloud.payrollSettings.sutaRate === 0.041, cloud.payrollSettings);
+  await c.pull('payrollSettings'); ok(way + ': … and stays after the pull', (await c.settings()).ssWageBase === 200000 && (await c.settings()).taxYear === 2027);
+  for (const [k, a, b] of [['gc_checkrun_settings', { cutoffDay: 3 }, { cutoffDay: 2 }], ['gc_job_source', { P1: 'company' }, { P1: 'self' }], ['gc_compliance_dates', { items: [{ id: 'gl', date: '2026-12-31' }] }, { items: [{ id: 'gl', date: '2027-12-31' }] }]]) { c = computer({ [k]: a }); cloud[k] = J(b); await c[way](k); ok(way + ': the same for ' + k, JSON.stringify(cloud[k]) === JSON.stringify(b), cloud[k]);
+    c = computer({ [k]: a }); cloud[k] = J(b); const e = Object.assign(J(a), { extra: 'typed' }); await new Promise(z => setTimeout(z, 5)); c.put(k, e); await c[way](k); ok(way + ': … and a change made there goes up beside them', JSON.stringify(cloud[k]) === JSON.stringify(Object.assign(J(b), { extra: 'typed' })), cloud[k]); }
+}
+{ const c = computer(); c.put('payrollSettings', OLD); cloud.payrollSettings = Object.assign(J(OLD), { sutaRate: 0.041 }); down = true; await c.main('payrollSettings').catch(() => {}); down = false; ok('the cloud\'s copy cannot be read: nothing is written over it', cloud.payrollSettings.sutaRate === 0.041, cloud.payrollSettings); }
+{ const i = T.indexOf('var _changed = _heads.filter(function(h){'), j = T.indexOf('try{ var _scD = window._gcStoreCut', i), a = T.lastIndexOf("if(!Array.isArray(_heads)) throw", i), AF = Object.getPrototypeOf(async function(){}).constructor;
+  const run = async need => { const mark = '2026-12-25T00:00:00Z', w = { _gcSetSync: { need: async () => need } }; return (await new AF('window', '_heads', '_pmHeadsNow', '_pmSeedHeads', '_lastPull', '_pmSnapKeep', '_pmStat', T.slice(a, j) + ';return _changed;')(w, [{ key: 'payrollSettings', updated_at: mark }, { key: 'leads', updated_at: mark }], {}, { payrollSettings: mark, leads: mark }, { payrollSettings: mark, leads: mark }, {}, { unchanged: 0, changed: 0 })).map(h => h.key).join(); };
+  ok('the pull takes the list although its kept mark says "unchanged", only while there is no shared copy', await run({ payrollSettings: 1 }) === 'payrollSettings' && await run({}) === '', [await run({ payrollSettings: 1 }), await run({})]); }
 console.log('SETMERGE: ' + p + '/' + (p + f)); process.exit(f ? 1 : 0);

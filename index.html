@@ -61199,9 +61199,11 @@ async function pullAll(force){
     );
     var _heads = await _hr.json();
     if(!Array.isArray(_heads)) throw new Error('Bad response: '+JSON.stringify(_heads).slice(0,100));
+    var _s3Need = {}; try{ if(window._gcSetSync && window._gcSetSync.need) _s3Need = await window._gcSetSync.need(); }catch(_s3){}   /* SETMERGE2: settings this computer has not taken from the cloud yet */
     var _changed = _heads.filter(function(h){
       if(!h || !h.key) return false;
       _pmHeadsNow[h.key] = h.updated_at;   /* patch FASTOPEN */
+      if(_s3Need[h.key]){ delete _pmSeedHeads[h.key]; delete _lastPull[h.key]; delete _pmSnapKeep[h.key]; return true; }
       if(Object.prototype.hasOwnProperty.call(_pmSeedHeads, h.key)){   /* kept from the last open: unchanged only if the cloud's stamp is EXACTLY the one seen then */
         if(h.updated_at === _pmSeedHeads[h.key]){ _pmStat.unchanged++; return false; }
         delete _pmSeedHeads[h.key]; delete _lastPull[h.key]; delete _pmSnapKeep[h.key]; _pmStat.changed++; return true;
@@ -96110,6 +96112,7 @@ async function saveSettings(s){
     _seenSet.slice().reverse().forEach(function(j){ var o=JSON.parse(j), d=setDiffs(o,JSON.parse(JSON.stringify(next))); if(d<best){ best=d; was=o; } });
     next=S3.three(was, JSON.parse(JSON.stringify(next)), Object.assign({},SET_DEFAULT,cur), false);
   }
+  if(S3 && S3.note) await S3.note(K_SET, Object.assign({}, SET_DEFAULT, (cur && typeof cur==='object' && !Array.isArray(cur)) ? cur : {}));   /* SETMERGE2 */
   await put(K_SET,next); return noteSet(next);
 }
 window._gcPayrollSettings = settings;
@@ -131012,9 +131015,27 @@ window._gcSetSync = (function(){
   }
   async function base(k){ try{ var v = await window.idbGet('gc_setbase_' + k); return v === null ? undefined : v; }catch(e){ return undefined; } }
   async function shared(k, v){ try{ await window.idbSet('gc_setbase_' + k, v); }catch(e){} }
-  return { has: function(k){ return !!SET3[k]; }, three: three, same: same, shared: shared,
-    down: async function(k, mine, cloud){ if(mine == null){ await shared(k, cloud); return cloud; } var b = await base(k), v = three(b, mine, cloud, b === undefined); await shared(k, cloud); return v; },
-    up: async function(k, mine, cloud){ return cloud == null ? mine : three(await base(k), mine, cloud, false); } };
+  /* SETMERGE2: no shared copy yet → what was here before a person touched it is noted (first come). The cloud's values are taken, only what a
+     person changed since the note stays / goes up. The note is there until the cloud's copy was taken once: need() = still to be taken. */
+  var taken = {};
+  async function start(k){ try{ var v = await window.idbGet('gc_setstart_' + k); return v === null ? undefined : v; }catch(e){ return undefined; } }
+  async function note(k, v){ try{ if(await base(k) === undefined && await start(k) === undefined) await window.idbSet('gc_setstart_' + k, JSON.parse(JSON.stringify(v == null ? {} : v))); }catch(e){} }
+  async function join(k, mine, cloud){
+    var b = await base(k); if(b !== undefined) return three(b, mine, cloud, false);
+    await note(k, mine); var st = await start(k); if(st === undefined) st = mine;
+    return three(st, mine, three(undefined, st, cloud, true), false);
+  }
+  /* what this computer's own storage holds as the page opens */
+  Object.keys(SET3).forEach(function(k){
+    var v; try{ v = JSON.parse(localStorage.getItem(k) || 'null'); }catch(e){}
+    if(k === 'payrollSettings' || typeof window.idbGet !== 'function') return;   /* payroll settings: noted by their own store before a save */
+    if(v != null){ note(k, v); return; }
+    Promise.resolve(window.idbGet(k)).then(function(d){ return note(k, d); }).catch(function(){});
+  });
+  return { has: function(k){ return !!SET3[k]; }, three: three, same: same, shared: shared, note: note,
+    need: async function(){ var o = {}, ks = Object.keys(SET3); for(var i=0;i<ks.length;i++) if(!taken[ks[i]] && (await base(ks[i]) === undefined || await start(ks[i]) !== undefined)) o[ks[i]] = 1; return o; },
+    down: async function(k, mine, cloud){ var v = mine == null ? cloud : await join(k, mine, cloud); await shared(k, cloud); taken[k] = 1; try{ await window.idbSet('gc_setstart_' + k, null); }catch(e){} return v; },
+    up: async function(k, mine, cloud){ return cloud == null ? mine : join(k, mine, cloud); } };
 })();
 /* patch LSSLIM: the copy this computer already has is slimmed once at load (the next sync keeps it slim) */
 try{ var _dnaRaw = localStorage.getItem(DNA_KEY); if(_dnaRaw){ var _dnaV = JSON.parse(_dnaRaw); if(Array.isArray(_dnaV)){ var _dnaS = JSON.stringify(dnaSlim(_dnaV)); if(_dnaS !== _dnaRaw) localStorage.setItem(DNA_KEY, _dnaS); } } }catch(_dnaE){}
@@ -131106,6 +131127,7 @@ window._gcPullMerge = async function(key, inc, idbLocal){
       try{
         var base = String(url).split('/rest/v1/')[0];
         var r = await window.fetch(base+'/rest/v1/gc_kv?key=eq.'+encodeURIComponent(b.key)+'&select=value', { headers: hdrs(opts.headers) });
+        if(mine3[b.key] && r && !r.ok) return r;   /* SETMERGE2: the cloud's copy cannot be read: not sent over it, tried again */
         if(!r || !r.ok) continue;
         var got = await r.json(); var cloud = Array.isArray(got) && got[0] ? got[0].value : null;
         if(typeof cloud === 'string'){ try{ cloud = JSON.parse(cloud); }catch(e){} }
@@ -131113,7 +131135,7 @@ window._gcPullMerge = async function(key, inc, idbLocal){
         if(CCW[b.key]){ if(!Array.isArray(cloud) || !cloud.length) continue; b.value = union(b.key, b.value, cloud); }
         else b.value = mine3[b.key] && isObj(cloud) ? await window._gcSetSync.up(b.key, b.value, cloud) : mergeVal(b.key, b.value, cloud);
         touched = true;
-      }catch(e){}
+      }catch(e){ if(mine3[b.key]) throw e; }
     }
     if(touched) opts = Object.assign({}, opts, { body: JSON.stringify(Array.isArray(body) ? rows : rows[0]) });
     var k3 = Object.keys(mine3), res3 = await prevFetch.call(window, url, opts);
