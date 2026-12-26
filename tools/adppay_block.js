@@ -188,14 +188,16 @@ function weeklyPayDate(ds, crs){
 }
 function termsOfInv(inv){ return low(inv && inv.payTerms) || 'friday'; }   /* in the page: window._gcSubTerms */
 function enteredOf(inv){ return s(inv.recvDate || inv.date || inv.createdAt).slice(0, 10); }
+/* patch SUBHOLIDAY: a weekend or bank holiday → the business day before, as payroll does */
+function bizDay(d){ return d && typeof window !== 'undefined' && window._gcPayDateAdjust ? window._gcPayDateAdjust(d) : d; }
 /* the run a sub invoice belongs to (a date), or '' for a manual sub */
 function subRunDate(inv, crs, cfg, today, termsOf){
   var sch = schedOfTerms((termsOf || termsOfInv)(inv));
   if (s(inv.payDateOverride)) return s(inv.payDateOverride).slice(0, 10);
   if (sch === 'manual') return '';
   var wk = weeklyPayDate(enteredOf(inv) || today, crs);
-  if (sch === 'terms') return s(inv.payDate).slice(0, 10) || wk;
-  return sch === 'payroll' ? payDateOnOrAfter(cfg, wk, today) : wk;
+  if (sch === 'terms') return bizDay(s(inv.payDate).slice(0, 10) || wk);
+  return bizDay(sch === 'payroll' ? payDateOnOrAfter(cfg, wk, today) : wk);
 }
 function isPaid(inv){ var st = low(inv.status); return st === 'paid' || st === 'rejected' || st === 'void' || st === 'voided' || !!inv.deleted; }
 function ppOf(){ return typeof window !== 'undefined' && window._gcPartPaid || null; }   /* patch PARTPAID: what is still owed on a bill */
@@ -219,9 +221,9 @@ function subRun(runDate, invs, crs, cfg, today, termsOf){
 }
 /* the next run dates: each weekly pay day + each payroll pay date */
 function subRunDates(crs, cfg, today, n){
-  var first = weeklyPayDate(today, crs), set = {}, i;
-  var wd = dow(today); if (wd >= 0) set[addDays(today, (crs.payDay - wd + 7) % 7)] = 'weekly';   /* patch PAYFRI: this week's pay day, also on Thursday and Friday */
-  for (i = -1; i < (n || 3); i++) set[addDays(first, 7 * i)] = 'weekly';
+  var first = weeklyPayDate(today, crs), set = {}, i, biz = function(d){ return typeof window !== 'undefined' && window._gcPayDateAdjust ? window._gcPayDateAdjust(d) : d; };   /* patch SUBHOLIDAY */
+  var wd = dow(today); if (wd >= 0) set[biz(addDays(today, (crs.payDay - wd + 7) % 7))] = 'weekly';   /* patch PAYFRI: this week's pay day, also on Thursday and Friday */
+  for (i = -1; i < (n || 3); i++) set[biz(addDays(first, 7 * i))] = 'weekly';
   periodsAround(cfg, today, 1, 1).forEach(function(p){ set[p.payDate] = set[p.payDate] ? 'both' : 'payroll'; });
   return Object.keys(set).sort().map(function(d){ return { date: d, kind: set[d] }; });
 }
