@@ -11,7 +11,7 @@
      1. CLEAR construction-work phrase (renovation, construction of, reroof, roof replacement, replacement of
         roof/windows/HVAC…, demolition, abatement, restoration, paving, design-build, CMAR, JOC, CSI division,
         NAICS 236/237/238 …)                                              → LEAD   (beats every purchase / vehicle / service word)
-     2. "installation of …" / "<thing> installation" / "furnish and install"
+     2. "installation of …" / "<thing> installation" / "furnish and install" / "supply and install <building word>"
         — unless a HARD non-construction word is present (a vehicle, software, copier …) → LEAD
      3. a HARD non-construction word (loader, truck, vehicle, janitorial, software, mowing, consulting …)  → SKIP
      4. a purchase / supply / rental word (purchase, supplies, materials, equipment, lease …):
@@ -40,6 +40,7 @@ const INCLUDE = ['roof', 'roofing', 'reroof', 're-roof', 'shingle', 'tpo', 'epdm
   'construction', 'renovation', 'remodel', 'addition', 'alteration', 'repair', 'repairs', 'maintenance', 'restoration', 'demolition', 'abatement', 'water damage', 'mold', 'fire damage', 'storm damage',
   'improvements', 'facility improvements', 'ada', 'elevator', 'boiler', 'chiller', 'sprinkler', 'fire alarm', 'lighting', 'wiring', 'stucco', 'retaining wall', 'culvert', 'sewer', 'sanitary sewer',
   'water line', 'manhole', 'pump station', 'lift station', 'road', 'street', 'overlay', 'striping', 'guardrail', 'storefront', 'envelope', 'framing', 'general contractor', 'design-build', 'cmar',
+  'locker', 'lockers', 'garage', 'shed', 'barn', 'warehouse', 'hangar',   /* LEADSCAN: a school's locker replacement and small buildings are our work */
   'job order contracting', 'idiq', 'tenant improvement', 'build-out', 'finish-out', 'excavation', 'foundation', 'bridge'];
 /* HARD non-construction words: vehicles, equipment, supplies, services, buying things … */
 const EXCLUDE = ['loader', 'track loader', 'skid steer', 'excavators', 'backhoe', 'bulldozer', 'tractor', 'mower', 'mowing', 'lawn care', 'lawn', 'landscaping maintenance', 'landscape maintenance',
@@ -51,7 +52,7 @@ const EXCLUDE = ['loader', 'track loader', 'skid steer', 'excavators', 'backhoe'
   'sand and salt', 'pest control', 'security services', 'security guard', 'guard services', 'towing', 'medical', 'pharmacy', 'pharmaceutical', 'textbook', 'textbooks', 'books', 'library books',
   'furniture', 'athletic equipment', 'sports equipment', 'athletic supplies', 'ammunition', 'firearms', 'radios', 'staffing', 'lobbying', 'tires', 'batteries', 'lubricants', 'office supplies', 'mattress',
   'lab equipment', 'materials testing', 'geotechnical', 'testing services', 'inspection services', 'engineering services', 'architectural services', 'professional services', 'design services',
-  'facility management', 'property management', 'management services', 'mosquito', 'laundry', 'translation', 'training', 'advertising', 'marketing'];
+  'facility management', 'property management', 'management services', 'floor mat', 'first aid', 'mosquito', 'laundry', 'translation', 'training', 'advertising', 'marketing'];
 /* purchase / supply words (the SUPPLY group) and equipment / rental words (the EQUIP group) — kept apart, see rule 4 */
 const SUPPLY = ['purchase', 'purchases', 'purchasing', 'supply', 'supplies', 'materials', 'material', 'bulk', 'delivery of', 'sale of', 'buy'];
 const EQUIP = ['equipment', 'rental', 'rent', 'rentals', 'lease', 'leasing'];
@@ -71,6 +72,11 @@ const CLEAR = [
 ];
 /* "installation of …", "generator installation", "furnish and install" (rule 2) */
 const INSTALL = [/\binstall(ation|ing)? of\b/, /\b[a-z]+ installations?\b/, /\bfurnish\w* (and|&) install/, /\binstallation (and|&) (replacement|repair|removal)\b/];
+/* LEADSCAN: "To Supply and Install New Windows": labor is in it, so it is work, not a purchase — with a building word next to it */
+const SUPPLY_INSTALL = /\b(suppl(y|ying)|provid(e|ing)|deliver(y|ing)?|purchas(e|ing)) (and|&) install(ing|ation)?\b/;
+/* LEADSCAN: a building named after what is in it is still a building ("New Industrial Training Facility", "Bus Garage", "Vehicle Storage Building"):
+   the word before it is not what is being bought */
+const PLACE = /\b(?:training|medical|vehicles?|bus|trucks?|fire truck|fleet|fuel|food service|food|bank|insurance|equipment|salt|laundry|computer|heavy equipment|athletic equipment|van|police car) ((?:(?!and |of |for )[a-z]+ )?(?:buildings?|facility|facilities|center|garage|barn|shed|bay|bays|canopy|depot|warehouse|hangar))\b/g;
 /* text that must not count as an "installation" or as "construction" in the pre-pass */
 const NEUTRAL = /\b(military|army|navy|air force) installations?\b|\b(mosquito|pest|weed) abatement\b|\binstallation support\b|\bconstruction (equipment|supplies|vehicles?|materials|testing|inspection|software|machinery)\b/g;
 const WORK = /\b(work|works|labor|contractor)\b/, WORK_ANY = /\b(work|works|labor|contractor|replacement|replace|repair|repairs|install\w*|resurfacing|upgrade|upgrades|retrofit|rehab\w*)\b/;
@@ -107,13 +113,14 @@ function clean(list, drop){ const d = {}; arr(drop).forEach(x => { d[low(x)] = 1
 function evalText(text, extra){
   const env = EW.hits(text);   /* patch LEADBOTH: asbestos / lead / mold abatement is always our work (Environmental) — before any skip word */
   if (env.length) return { ok: true, rule: 0, hit: env[0], env: env };
-  const t = normalize(text).replace(NEUTRAL, ' ').replace(/\s+/g, ' ');
+  const t = normalize(text).replace(NEUTRAL, ' ').replace(PLACE, '$1').replace(/\s+/g, ' ');
   const clear = anyRx(t, CLEAR), inst = anyRx(t, INSTALL);
   const hard = anyWord(t, extra.exclude) || anyWord(t, EXCLUDE);
   const sup = anyWord(t, SUPPLY), eq = anyWord(t, EQUIP);
   const trade = anyWord(t, extra.include) || anyWord(t, INCLUDE);
   if (clear) return { ok: true, rule: 1, hit: clear };
   if (inst && !hard) return { ok: true, rule: 2, hit: inst };
+  if (!hard && trade && SUPPLY_INSTALL.test(t)) return { ok: true, rule: 2, hit: trade };
   if (hard) return { ok: false, rule: 3, hit: hard, why: 'not construction (' + hard + ')' };
   if (sup || eq) {
     if (trade && ((sup && WORK.test(t)) || (!sup && WORK_ANY.test(t)))) return { ok: true, rule: 4, hit: trade };

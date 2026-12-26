@@ -174,3 +174,10 @@ It fires the event `gc:leads-changed`.
 - **No menu label is changed.** Badges are numbers.
 - **Dialogs** have a ✕ in the header, so NAV's Back closes them.
 - **The page never polls.**
+
+## Lead scan repair (12/26, owner: "I should be getting a lot more leads in")
+- The morning look runs in `bid-inbox-background` (15 minutes); the scheduled `bid-watch` only hands it over (a scheduled function is cut off at 30 seconds).
+- Plan rooms (MR, A2H, RKA, Barge): only their open jobs (`?status=bidding`), up to 4 pages, 6 seconds between requests, two more tries when they answer 403.
+- A bid the filter leaves out is not remembered as "seen": when the filter, a reader, the words or the miles change, every page is looked at once more. Leads already there (also dismissed ones) are not touched.
+- City of Memphis is on Beacon and Shelby County's page refuses robots: only their e-mail notices to leads@ bring those bids.
+- `localsafe?digest=1` → `leads`: did the look run, seconds, quiet sites, rough counts of new leads and of mail to leads@ / bids@. Test: tools/tests/test_LEADSCAN_fn.mjs.

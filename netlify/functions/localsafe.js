@@ -227,7 +227,18 @@ async function subsWhy(st, now){
   });
   return out;
 }
-const DIG = new Map(); let DCACHE = null, COPYC = null, SUBC = null;
+/* LEADSCAN: "leads" in the same answer: did the morning look at the public bid sites run, how long it took, how many sites have given nothing for
+   three days, and roughly how many leads came in by the sites and by leads@ / bids@ (steps, never exact; no names, no sites, no bids). Only reads. */
+const SCAN_KEEP = 10 * 60e3;
+async function leadsWhy(now){
+  const tb = 'gc_lead_inbox_kv', T4 = 4000, days = n => now - n * DAY, after = (t, n) => Date.parse(s(t)) > days(n);
+  const val = async k => { let tm; try { let v = (await Promise.race([(async () => { const a = await kvRead(k, tb).catch(() => null); return a && a.exists ? a : kvRead(k, 'gc_kv'); })(), new Promise((a, b) => { tm = setTimeout(() => b(new Error('late')), T4); })])).value; if (typeof v === 'string') v = JSON.parse(v); return v; } catch (e) { return null; } finally { clearTimeout(tm); } };
+  const [st, items, log] = await Promise.all([val('gc_bid_watch_status'), val('gc_lead_inbox'), val('gc_mail_log')]), S0 = Object.values(obj(obj(st).sources)).filter(x => x && !x.off), run = obj(obj(st).lastRun);
+  const cnt = f => [7, 30].map(n => byStep(f(n))), it = n => arr(items).filter(x => x && after(x.receivedAt, n)), ml = (n, a) => arr(log).filter(x => x && after(x.at, n) && arr(x.to).some(t => s(t).toLowerCase().indexOf(a + '@') === 0));
+  return { looked: !!st, ranHoursAgo: run.at ? Math.round((now - Date.parse(run.at)) / 36e5) : null, seconds: run.ms ? Math.round(run.ms / 1000) : null, runs14: arr(obj(st).runs).length, sites: S0.length, quietSites: S0.filter(x => x.badSince && Date.parse(x.badSince) < days(3)).length, noWord: S0.filter(x => !x.ok).length,
+    newFromSites: items && cnt(n => it(n).filter(x => s(x.origin) === 'watch').length), newOther: items && cnt(n => it(n).filter(x => s(x.origin) !== 'watch').length), mailLeads: log && cnt(n => ml(n, 'leads').length), mailBids: log && cnt(n => ml(n, 'bids').length) };
+}
+const DIG = new Map(); let DCACHE = null, COPYC = null, SUBC = null, SCANC = null;
 async function digest(event, headers, now){
   const h = event.headers || {}, ip = s(h['x-nf-client-connection-ip'] || s(h['x-forwarded-for']).split(',')[0] || 'unknown').trim().slice(0, 64), k = hash('lsd|' + ip).slice(0, 16);
   const plain = Object.assign({}, headers, { 'X-Robots-Tag': 'noindex, nofollow, noarchive' });
@@ -242,7 +253,8 @@ async function digest(event, headers, now){
     if (!COPYC || now - COPYC.at >= 60e3) COPYC = { at: now, p: copies(now).catch(() => null) };   /* also when it failed, also when two ask at once: once a minute at most */
     const cp = await COPYC.p, sc = SUBC && now - SUBC.at < SUBC.keep ? SUBC : (SUBC = { at: now, keep: SUBS_KEEP, p: subsWhy(st, now).catch(() => null) }), sw = await sc.p;
     if (!sw || Object.keys(sw).some(k => Object.keys(sw[k]).some(x => sw[k][x] === null))) sc.keep = 60e3;   /* could not be looked at: again after a minute */
-    DCACHE = { at: now, body: { ok: true, copies: cp, subs: sw, at: new Date(now).toISOString(), devices, lists: arr(st.flags).slice(-20).map(f => ({ at: s(f.at), key: plainList(s(f.key)), less: byStep((+f.have || 0) - (+f.cloud || 0)), devices: byStep(f.devices) })), uncounted: Object.keys(obj(st.unsure)).map(k => ({ key: plainList(k), nights: +obj(st.unsure[k]).n > 1 ? '2 or more' : '1' })), checkedAt: s(st.checkedAt) } };
+    if (!SCANC || now - SCANC.at >= SCAN_KEEP) SCANC = { at: now, p: leadsWhy(now).catch(() => null) };
+    DCACHE = { at: now, body: { ok: true, copies: cp, subs: sw, leads: await SCANC.p, at: new Date(now).toISOString(), devices, lists: arr(st.flags).slice(-20).map(f => ({ at: s(f.at), key: plainList(s(f.key)), less: byStep((+f.have || 0) - (+f.cloud || 0)), devices: byStep(f.devices) })), uncounted: Object.keys(obj(st.unsure)).map(k => ({ key: plainList(k), nights: +obj(st.unsure[k]).n > 1 ? '2 or more' : '1' })), checkedAt: s(st.checkedAt) } };
   }
   return J(Object.assign({}, plain, { 'Cache-Control': 'public, max-age=300' }), 200, DCACHE.body);
 }
