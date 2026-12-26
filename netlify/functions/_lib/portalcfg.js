@@ -23,11 +23,10 @@ function arr(v){ return Array.isArray(v) ? v : []; }
 function obj(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
 function nameKey(v){ return low(v).replace(/\s+/g, ' '); }
 
-/* the customer record of a job (the same match as portal.js custRecOf: its customerId, else the client's name) */
+/* the customer record of a job (the same match as portal.js custRecOf: its customer number first, else the client's name) */
 function custRec(data, p){
   if (!p) return null;
-  const nm = nameKey(p.client || p.customer || p.clientName);
-  return arr(data && data.customers).find(function(c){ return c && c.deleted !== true && ((s(c.id) && s(c.id) === s(p.customerId)) || (nm && nameKey(c.name || c.company) === nm)); }) || null;
+  return require('./custrec.js').any(arr(data && data.customers).filter(function(c){ return c && c.deleted !== true; }), p);
 }
 function custKey(data, p){
   const c = custRec(data, p);

@@ -132,18 +132,19 @@ async function remind(body, who){
 async function statement(body, who){
   body = body || {};
   const c = C(), data = await require('./invhold.js').forCustomer(await c.crmData(true)) /* patch ACCTANS */, ST = require('./statement.js'), BR = require('./brand.js');
-  const st = ST.build({ invs: c.listOf(data, ['invs', 'invoices']), projects: arr(data.projects), customers: arr(data.customers) }, { customer: s(body.customer), pid: s(body.pid), from: ymd(body.from), to: ymd(body.to), today: today() });
+  const st = ST.build({ invs: c.listOf(data, ['invs', 'invoices']), projects: arr(data.projects), customers: arr(data.customers) }, { customer: s(body.customer), customerId: s(body.customerId), pid: s(body.pid), from: ymd(body.from), to: ymd(body.to), today: today() });
+  if (st.sameName) return R(409, { ok: false, sameName: st.sameName, error: st.sameName + ' customers are named ' + s(body.customer) + '. Open the job and make the statement there, so it never shows another person\'s invoices.' });
   if (!st.invoiceCount) return R(404, { ok: false, error: 'No invoices for ' + (s(body.customer) || 'this customer') + ' in the cloud yet.' });
   let addr = ''; try { addr = BR.companyAddress(); } catch (e) {}
   const page = ST.html(st, { BRAND: BR.BRAND, logo: BR.logoColorUrl(), address: addr, email: BR.billingEmail() });
   if (body.send !== true) return R(200, { ok: true, statement: st, html: page });
   const P = arr(data.projects);
-  const p = st.job ? c.findProject(data, st.job.id) : P.find(function(x){ return x && !x.deleted && low(x.client || x.customer) === low(st.customer.name); }) || null;
+  const p = st.job ? c.findProject(data, st.job.id) : P.find(function(x){ return x && s(x.id) === st.firstPid; }) || null;
   if (p && p.portalRemindersPaused === true) return R(200, { ok: false, off: 'paused', error: 'Customer e-mails are paused on this job (Customer portal → More). Print the statement instead.' });
   const to = okEmail(body.to) ? low(body.to) : (okEmail(st.customer.email) ? low(st.customer.email) : (p ? custEmail(data, p) : ''));
   if (!to) return R(200, { ok: false, noEmail: true, error: 'No customer e-mail on file — add it to the customer, or print the statement.' });
   const list = await aqList(); if (!list) return R(502, { ok: false, error: 'Could not read ✅ Approvals — try again.' });
-  const key = low(st.customer.name) + '|' + s(st.job && st.job.id) + '|' + st.from + '|' + st.to;
+  const key = low(st.customer.name) + (s(body.customerId) ? '#' + s(body.customerId) : '') + '|' + s(st.job && st.job.id) + '|' + st.from + '|' + st.to;
   const waiting = list.find(function(x){ return x && x.kind === 'customer_statement' && open(x) && s((x.meta || {}).key) === key; });
   if (waiting) return R(200, { ok: true, already: true, id: s(waiting.id), error: 'This statement is already waiting on ✅ Approvals.' });
   const qid = 'appr_stmt_' + safeId(low(st.customer.name).replace(/[^a-z0-9]+/g, '-')) + '_' + stamp();

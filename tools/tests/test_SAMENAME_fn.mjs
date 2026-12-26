@@ -43,4 +43,21 @@ ok(S('addrsign.js').emailsOf(p2, cu).join() === B && !S('addrsign.js').emailsOf(
 ok(S('portalteam.js').custOf(p2, cu).id === 'C2' && !S('portalteam.js').custOf(p0, cu).id, 'the household / team belongs to the job\'s own customer');
 ok(C.custRecOf(d, p2).id === 'C2', 'the portal defaults: the job\'s own customer');
 const v = await C.buildView(Object.assign({}, await C.crmData(true), { customers: cu }), job('J2', { customerId: 'C2' }), { noGateQueue: true }); ok(v.customer.email === B && /0102/.test(v.customer.phone), 'the portal page shows the job\'s own customer\'s e-mail and phone', v.customer);
+/* a second, empty copy of the same customer (no e-mail, no phone) is not another person: the sign-in stays */
+const E = o => Object.assign({ id: 'C8', name: 'John Smith' }, o), full = Object.assign({}, cu[0], { address: '5 Oak St, Memphis TN' });
+world([cu[0], E()], [job('J1')]); r = [await opens(A)]; ok(r.join() === 'J1', 'an empty copy in the list, the job has no number: the sign-in opens it', r);
+world([E(), cu[0]], [job('J1', { customerId: 'C8' })]); r = [await opens(A)]; ok(r.join() === 'J1', 'the job\'s number points to the empty copy: the sign-in opens it', r);
+await PA._acct.crmData(true); r = await sess(A, ['J1']); ok(r.jobs === 'J1' && !r.off, 'and a phone that is signed in stays signed in', r);
+world([cu[0], cu[1], E()], [job('J1', { customerId: 'C8' }), job('J2')]); r = [await opens(A), await opens(B)]; ok(r.join('|') === '|', 'two real people and an empty copy: nobody gets in by the name', r);
+world([full, E({ address: '77 Pine Rd, Memphis TN' })], [job('J1', { customerId: 'C8' })]); r = [await opens(A)]; ok(r.join() === '', 'the record without contacts has another address: another person, no sign-in', r);
+world([cu[0], E()], [job('J1', { customerId: 'C8', clientEmail: B })]); r = [await opens(A), await opens(B)]; ok(r.join('|') === '|J1', 'the job\'s own e-mail is somebody else: only that e-mail', r);
+const PC = S('portalcfg.js'); ok(PC.custKey({ customers: cu }, p2) === 'c:C2', 'the portal picks of a job: the customer number first', PC.custKey({ customers: cu }, p2));
+/* the customer statement: the customer number first, never two people's invoices */
+const ST = S('statement.js'), bill = (id, pid, o) => Object.assign({ id, type: 'client', pid, client: 'John Smith', invNum: id, amt: 100, date: '2026-10-01', status: 'sent' }, o), sd = c => ({ customers: c, projects: [job('J1', { customerId: 'C1' }), job('J2', { customerId: 'C2' })], invs: [bill('N1', 'J1'), bill('N2', 'J2')] });
+const nos = x => x.open.map(o => o.ref).sort().join(), T = { to: '2026-11-01', today: '2026-11-01' };
+let q = ST.build(sd(cu), Object.assign({ customerId: 'C2' }, T)); ok(nos(q) === 'N2' && q.customer.email === B, 'a statement by customer number: only his invoices, his e-mail', [nos(q), q.customer]);
+q = ST.build(sd(cu), Object.assign({ pid: 'J2' }, T)); ok(nos(q) === 'N2' && q.customer.email === B, 'a statement from the job: the job\'s own customer', [nos(q), q.customer]);
+q = ST.build(sd(cu), Object.assign({ customer: 'John Smith' }, T)); ok(!q.invoiceCount && q.sameName === 2, 'by a name two people have: no invoices, and it says so', [nos(q), q.sameName]);
+q = ST.build(sd([cu[0], E({ id: 'C2' })]), Object.assign({ customer: 'John Smith' }, T)); ok(nos(q) === 'N1,N2' && q.customer.email === A, 'one person with an empty copy: all their invoices, as before', [nos(q), q.customer]);
+q = ST.build(Object.assign(sd([]), { invs: [bill('N1', 'J1'), bill('N3', '')] }), Object.assign({ customer: 'John Smith' }, T)); ok(nos(q) === 'N1,N3', 'nobody in the customer list: by the name, as before', nos(q));
 console.log(bad ? 'FAILED ' + bad : 'ALL OK'); process.exit(bad ? 1 : 0);
