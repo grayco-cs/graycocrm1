@@ -352021,6 +352021,7 @@ var WIN_OK = /\bsubs?\b|subcontract|vendor|supplier|\bbids?\b|pay ?stub|my pay|t
 var TITLE_CUST = /estimate|proposal|invoice|contract\b|change order|\bdraws?\b|payment|budget|customer portal/i;
 function aboutSubs(o){   /* patch APMJOBSCREENS */
   if (o.id === 'gc-pj-sh') return false;   /* the phone's job screens */
+  if (o.id === 'gcb-ov') return false;   /* patch BRAINNOMONEY: the Business Brain answers about jobs */
   var x = unname(s(o.innerText || o.textContent).slice(0, 400)), h = s(x).slice(0, 90), t = x.split('\n').filter(function(l){ return /[a-z]{3}/i.test(l) && !/^\W*(back|close|cancel|done)\W*$/i.test(l); })[0] || '';
   return WIN_OK.test(h) && !/^\W*search|proposal|invoice|contract\b/i.test(h) && !/^_?gc.?(univ|search)/i.test(o.id) && !(TITLE_CUST.test(t.slice(0, 90)) && !WIN_OK.test(t.slice(0, 90)));
 }

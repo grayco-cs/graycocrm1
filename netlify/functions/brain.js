@@ -127,6 +127,7 @@ function brainText(files){
 function systemFor(v, files){
   const who = v.admin ? 'an OWNER / ADMIN — sees everything, including payroll'
     : v.office ? 'the OFFICE — sees every job, but not payroll'
+    : v.noMoney ? 'a ' + (v.role || 'staff member') + ' — sees NO money at all (no contract, price, estimate, invoice, cost, change order amount, margin or percent of budget): say plainly that amounts are for the PM, the office and the owners' + (v.everyJob ? '; sees every job without its money' : '; sees only their own jobs and leads') + '; no payroll'   /* patch BRAINNOMONEY */
     : 'a ' + (v.role || 'staff member') + ' — sees ONLY their own jobs and leads (the tools already narrow the records); no payroll, no other people\'s numbers';
   return `You are the GrayCo Business Brain, built into the GrayCo CRM. You answer from the LIVE CRM records through your tools and help the team get work done.
 
