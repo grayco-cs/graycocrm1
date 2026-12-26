@@ -96047,6 +96047,15 @@ var SET_DEFAULT = {
   /* unemployment by the state the work is reported to; TN uses sutaRate / sutaWageBase above */
   suta: { MS: { rate: 0.010, base: 14000, verified: false } }
 };
+/* patch CHKNEXT: the next check number — the larger counter wins, unless a person typed a newer one (nextCheckSetAt) */
+window._gcCheckCounter={
+  newer:function(a,b){ a=a||{}; b=b||{}; var x=String(a.nextCheckSetAt||''), y=String(b.nextCheckSetAt||''), n=function(o){ return parseInt(o.nextCheckNo,10)||0; }, w=x!==y?(x>y?a:b):(n(b)>n(a)?b:a), o={ nextCheckNo:n(w)||n(a)||n(b)||1001 }; if(w.nextCheckSetAt) o.nextCheckSetAt=w.nextCheckSetAt; return o; },
+  /* after the highest number already on a run (runs approved before a typed number do not count; a bank reference is not a check number) */
+  next:function(set,runs){ var at=String((set||{}).nextCheckSetAt||''), no=parseInt((set||{}).nextCheckNo,10)||1001;
+    (Array.isArray(runs)?runs:[]).forEach(function(r){ if(!r||(at&&String(r.approvedAt||'')<at)) return; (r.lines||[]).forEach(function(L){ var c=L&&String(L.checkNo==null?'':L.checkNo).trim(); if(/^\d{1,6}$/.test(c||'')&&+c>=no) no=+c+1; }); });
+    return no; },
+  from:async function(set,runs){ var st=null; try{ st=await window.idbGet('payrollSettings'); }catch(e){} Object.assign(set, window._gcCheckCounter.newer(set, st&&typeof st==='object'?st:null)); return window._gcCheckCounter.next(set,runs); }
+};
 var _set=null;
 async function settings(){
   if(_set) return _set;
@@ -96054,7 +96063,7 @@ async function settings(){
   _set = Object.assign({}, SET_DEFAULT, (s && typeof s==='object' && !Array.isArray(s)) ? s : {});
   return _set;
 }
-async function saveSettings(s){ _set=Object.assign({},SET_DEFAULT,s||{}); await put(K_SET,_set); return _set; }
+async function saveSettings(s){ var was=null; try{ was=await get(K_SET); }catch(e){} _set=Object.assign({},SET_DEFAULT,s||{}); Object.assign(_set, window._gcCheckCounter.newer(_set, was)); await put(K_SET,_set); return _set; }   /* patch CHKNEXT */
 window._gcPayrollSettings = settings;
 
 /* ── IRS Pub 15-T percentage method, STANDARD withholding (annual, W-4 2020+)
@@ -97510,7 +97519,7 @@ async function approveRun(runId, _la){   /* patch LINEAPPR */
     +'This records every check, posts '+money(t.gross)+' of wages and '+money(t.employerTotal)+' of employer taxes to the books, and draws '+money(t.net)+' from the payroll account.')) return;
 
   var set=await P.settings();
-  var no=n2(set.nextCheckNo)||1001;
+  var no=await window._gcCheckCounter.from(set, all);   /* patch CHKNEXT */
   for(var i=0;i<live.length;i++){ if(!live[i].checkNo){ live[i].checkNo=String(no++); } live[i].status='approved'; }
   set.nextCheckNo=no; await P.saveSettings(set);
 
@@ -97727,6 +97736,7 @@ async function renderSettings(body){
     });
     var _ps=body.querySelector('[data-paysched]'); if(_ps && window._gcPaySetSchedule){ var _pv=_ps.value.split('|'); var _sc=window._gcPaySetSchedule({weekStartDay:+_pv[0], payLagDays:+_pv[1]}); out.weekStartDay=_sc.weekStartDay; out.payLagDays=_sc.payLagDays; out.hoursCutoffDay=_sc.endDay; }   /* patch PAYWEEK */
     try{ if(window._gcPayReview) window._gcPayReview.readSettings(body, out); }catch(_prE){}   /* patch PAYREVIEW */
+    if(n2(out.nextCheckNo)!==n2(s.nextCheckNo)) out.nextCheckSetAt=new Date().toISOString();   /* patch CHKNEXT */
     await P.saveSettings(out); alert('Payroll settings saved.'); render();   /* patch AUTO-PAYWEEK */
   };
 }
@@ -124997,7 +125007,7 @@ window._gcApprovePayrollRun = async function(runId, opts){
   try{
     if(P && P.settings && P.saveSettings){
       var set = await P.settings();
-      var no = n2(set.nextCheckNo)||1001;
+      var no = await window._gcCheckCounter.from(set, runs);   /* patch CHKNEXT */
       for(var i=0;i<live.length;i++){ if(!live[i].checkNo) live[i].checkNo=String(no++); }
       set.nextCheckNo = no;
       await P.saveSettings(set);
@@ -130924,6 +130934,7 @@ function mergeVal(key, local, inc){
       if(Array.isArray(a) && Array.isArray(b)){ o[k] = mergeVal(key, a, b); return; }
       /* a plain value on both sides: this computer's stays */
     });
+    if(key === 'payrollSettings' && window._gcCheckCounter && local.nextCheckNo && inc.nextCheckNo) Object.assign(o, window._gcCheckCounter.newer(local, inc));   /* patch CHKNEXT */
     return o;
   }
   return local;                                                 /* settings / text / different shapes */
