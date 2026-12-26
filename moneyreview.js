@@ -9,7 +9,7 @@
    2. PAY APP = THE INVOICE (decision 3): when a pay app's ✅ Approvals card is approved (sent / scheduled), the CRM makes — or
       updates — its customer invoice by itself: id INV_PA_<job>_<pay app>, payAppId on it, amount = the pay app's current payment
       due, source 'pay-app' (the pay app already went out with its PDF — portal.js invMailWanted makes no second e-mail). An invoice the office already typed for the
-      same job and the exact same amount, not tied to any pay app, is LINKED instead of a second one being made — so Money In,
+      same job and the exact same amount, not tied to any pay app and not from an older draw (patch PAYAPPONE), is LINKED instead of a second one being made — so Money In,
       the cash forecast and the AR reminders count it once. A pay app marked paid marks its invoice paid.
       Runs after the lists arrive / the approvals change ("gc-sync-updated", "gc-approvals-changed") and when the job tiles draw —
       never on a timer. The ids are fixed, so two computers doing it at once make the same one invoice.
@@ -61,7 +61,16 @@ function approvedCard(p, a, cards){
 }
 function invIdFor(p, a){ return 'INV_PA_' + s(p.id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) + '_' + s(a.id).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40); }
 /* what to do with one approved / paid pay app → { op: 'none' | 'make' | 'update' | 'link', id, inv?, patch? } */
-function planFor(p, a, card, invs){
+/* patch PAYAPPONE: is this typed invoice (same job, same amount) the pay app's own? 'yes' · 'no' · 'ask'. Equal draws are common: an invoice
+   from before the pay app's period, or money that came in before the pay app was made, belongs to an older draw. */
+function sameBill(p, a, card, iv){
+  var prev = sentApps(p).filter(function(x){ return n2(x.n) < n2(a.n) && s(x.periodTo); }).pop(), from = day(a.periodFrom), after = !from && prev ? day(prev.periodTo) : '';
+  var d = day(iv.date || iv.invoiceDate || iv.created), got = day(iv.paidDate || iv.lastPaidDate), made = day(a.date || a.createdAt || a.queuedAt) || day(a.periodTo) || day(card && card.sentAt);
+  if (d && ((from && d < from) || (after && d <= after))) return 'no';
+  if (got && made && got < made) return 'no';
+  return isPaid(iv) && a.status !== 'paid' ? 'ask' : 'yes';
+}
+function planFor(p, a, card, invs, taken){
   var due = r2(a.due != null ? a.due : a.amount), pid = s(p.id);
   var mine = arr(invs).filter(function(iv){ return s(iv.payAppId) === s(a.id) && s(iv.pid || iv.projectId) === pid && !isVoid(iv); })[0];
   if (mine) {
@@ -73,8 +82,9 @@ function planFor(p, a, card, invs){
   if (!(due > 0)) return { op: 'none' };
   var typed = arr(invs).filter(function(iv){
     if (s(iv.pid || iv.projectId) !== pid || !/^(client|customer)$/.test(low(iv.type)) || isVoid(iv) || s(iv.payAppId)) return false;
-    return Math.abs(r2(iv.amt != null ? iv.amt : iv.amount) - due) < 0.005;
-  })[0];
+    return !(taken && taken[s(iv.id)]) && Math.abs(r2(iv.amt != null ? iv.amt : iv.amount) - due) < 0.005;
+  }).map(function(iv){ return { iv: iv, is: sameBill(p, a, card, iv) }; }).filter(function(x){ return x.is !== 'no'; });
+  var ask = typed.filter(function(x){ return x.is === 'ask'; })[0]; typed = (typed.filter(function(x){ return x.is === 'yes'; })[0] || {}).iv;
   if (typed) {
     var lp = { payAppId: s(a.id), payApp: s(a.n), payAppLinked: 'auto — same job and amount (owner 12/14: the pay app IS the invoice)' };
     if (a.status === 'paid' && !isPaid(typed)) { lp.status = 'paid'; lp.paidDate = day(a.paidAt) || day(new Date().toISOString()); }
@@ -88,17 +98,20 @@ function planFor(p, a, card, invs){
     status: a.status === 'paid' ? 'paid' : 'sent', sentAt: s(card && card.sentAt) || '', source: 'pay-app', fileRef: s(a.ref),
     createdBy: 'Pay app approved (MONEYREVIEW)', created: d, createdAt: new Date().toISOString() };
   if (a.status === 'paid') inv.paidDate = day(a.paidAt) || d;
+  if (arr(invs).some(function(iv){ return s(iv.id) === inv.id; })) return { op: 'none', id: inv.id };   /* it was made before and voided by a person */
+  if (ask) { inv.status = 'pm_review'; inv.sentAt = ''; inv.reviewWhy = 'Invoice ' + (s(ask.iv.invNum || ask.iv.num) || s(ask.iv.id)) + ' on this job has the same amount and is already paid. If that was pay application #' + s(a.n) + ', void this one; if not, approve it.'; }   /* not sure: it waits in Approvals */
   return { op: 'make', id: inv.id, inv: inv };
 }
 function plans(projects, invs, cardList){
   var cards = {}; arr(cardList).forEach(function(c){ if (s(c.id)) cards[s(c.id)] = c; });
-  var out = [];
+  var out = [], taken = {};
   arr(projects).forEach(function(p){
     if (!p.id || p.deleted) return;
     sentApps(p).forEach(function(a){
       var card = approvedCard(p, a, cards);
       if (!card && a.status !== 'paid') return;       /* not approved yet: nothing (the pay app is not money owed until it went out) */
-      var pl = planFor(p, a, card, invs.concat(out.filter(function(x){ return x.inv; }).map(function(x){ return x.inv; })));
+      var pl = planFor(p, a, card, invs.concat(out.filter(function(x){ return x.inv; }).map(function(x){ return x.inv; })), taken);
+      if (pl.op === 'link') taken[pl.id] = 1;   /* patch PAYAPPONE: one invoice, one pay app */
       if (pl.op !== 'none') { pl.pid = s(p.id); pl.app = s(a.id); out.push(pl); }
     });
   });

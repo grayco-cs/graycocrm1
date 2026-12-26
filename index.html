@@ -187633,7 +187633,7 @@ function rowSub(a, mine, now){
 }
 function rowInv(iv, mine, now){
   var p = proj(iv.pid), id = s(iv.id);
-  return { key: 'inv:' + id, id: id, src: 'inv', kind: 'invoice_signoff', kindL: 'Invoice to sign off', icon: '🧾', title: 'Invoice to sign off — ' + (s(iv.desc || iv.drawType) || 'Invoice') + (iv.invNum ? ' #' + s(iv.invNum) : ''),
+  return { key: 'inv:' + id, id: id, src: 'inv', kind: 'invoice_signoff', kindL: 'Invoice to sign off', icon: '🧾', title: 'Invoice to sign off — ' + (s(iv.desc || iv.drawType) || 'Invoice') + (iv.invNum ? ' #' + s(iv.invNum) : '') + (iv.source === 'pay-app' && iv.reviewWhy ? ' — ⚠ ' + s(iv.reviewWhy) : ''),   /* patch PAYAPPONE */
     pid: s(iv.pid), job: jobLine(p, iv.client), pm: s(p && p.pm), step: 'pm', waits: s(p && p.pm) ? 'PM — ' + s(p.pm) : 'The office or an admin' /* patch INVRULE */, since: Date.parse(iv.created || iv.date || 0) || now, clock: '',
     amount: num(iv.amt || iv.amount), mine: mine, escalated: false, chain: '',
     approve: mine || adminLike() ? { l: '✅ Approve', mode: adminLike() ? 'confirm' : 'defer', what: 'This sends invoice ' + (iv.invNum ? '#' + s(iv.invNum) + ' ' : '') + 'for ' + money(iv.amt || iv.amount) + ' to the customer.', f: function(){ return call('_gcApproveInvoice', id, myName(), adminLike()); } } : null,
