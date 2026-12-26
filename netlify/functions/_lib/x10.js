@@ -128,11 +128,11 @@ function vehicleClean(v){
 /* what each vehicle needs: oil by miles (within 300 mi) or by months since the last one; registration / insurance within 30 days */
 function vehicleDue(v, today){
   v = vehicleClean(v); const out = []; if (v.retired) return out;
-  if (v.oilEvery && v.miles && v.oilAtMiles >= 0 && v.miles - v.oilAtMiles >= v.oilEvery - 300) out.push({ k: 'oil', label: 'Oil change due (' + (v.miles - v.oilAtMiles).toLocaleString('en-US') + ' mi since the last one)', over: v.miles - v.oilAtMiles >= v.oilEvery });
-  else if (v.oilDate && v.serviceEveryMonths && dayNum(today) - dayNum(v.oilDate) >= v.serviceEveryMonths * 30 - 7) out.push({ k: 'oil', label: 'Oil / service due (last ' + v.oilDate + ')', over: dayNum(today) - dayNum(v.oilDate) >= v.serviceEveryMonths * 30 });
+  if (v.oilEvery && v.miles && v.oilAtMiles >= 0 && v.miles - v.oilAtMiles >= v.oilEvery - 300) out.push({ k: 'oil', label: 'Oil change due (' + (v.miles - v.oilAtMiles).toLocaleString('en-US') + ' mi since the last one)', over: v.miles - v.oilAtMiles >= v.oilEvery, at: 'mi' + (v.oilAtMiles + v.oilEvery) });
+  else if (v.oilDate && v.serviceEveryMonths && dayNum(today) - dayNum(v.oilDate) >= v.serviceEveryMonths * 30 - 7) out.push({ k: 'oil', label: 'Oil / service due (last ' + v.oilDate + ')', over: dayNum(today) - dayNum(v.oilDate) >= v.serviceEveryMonths * 30, at: v.oilDate, left: v.serviceEveryMonths * 30 - (dayNum(today) - dayNum(v.oilDate)) });
   [['reg', 'regExp', 'Registration'], ['ins', 'insExp', 'Insurance card']].forEach(function(x){
     const d = v[x[1]]; if (!d) return; const left = dayNum(d) - dayNum(today);
-    if (left <= 30) out.push({ k: x[0], label: x[2] + (left < 0 ? ' EXPIRED ' + d : ' expires ' + d + ' (' + left + ' days)'), over: left < 0 });
+    if (left <= 30) out.push({ k: x[0], label: x[2] + (left < 0 ? ' EXPIRED ' + d : ' expires ' + d + ' (' + left + ' days)'), over: left < 0, at: d, left: left });
   });
   return out;
 }

@@ -193,21 +193,24 @@ async function take(mail, o){
     if (!st || !st.stored) throw new Error('could not keep ' + s(f.name) + ' (' + (s(st && st.why) || 'storage') + ')');
     files.push({ name: s(f.name).slice(0, 160), type: type, size: f.size || f.buf.length, ref: st.ref, sha: st.hash || SI().fileHash(f.buf) });
   }
-  const shas = files.map(f => f.sha);
+  const SM = require('./mailsame.js');
   /* the same e-mail (Message-ID) or the same attachment already has a card → noted there, no second card */
   const cur = await list(o);
-  const same = cur.find(x => x && (x.id === id || (mid && x.mid === mid))) || (shas.length ? cur.find(x => x && arr(x.files).some(f => f && shas.indexOf(f.sha) >= 0)) : null);
+  const same = cur.find(x => x && (x.id === id || (mid && x.mid === mid))) || cur.find(x => x && SM.same(mail, Object.assign({}, x, { sender: x.raw && x.raw.from, subject: x.raw ? x.raw.subject : x.subject, text: x.raw && x.raw.text })));   /* never one file in common: a signature logo is in every e-mail (_lib/mailsame.js) */
   if (same) {
+    /* this very e-mail again (the server stopped half-way): its Approvals card may still be missing */
+    if (same.id === id && same.status === 'open') { let d = {}; try { d = (o.crmData ? await o.crmData() : await core().kvRead(['projects', 'customers', 'subs', 'vendors', 'ccw_suppliers', 'gc_claims', 'gc_deleted_projects'])) || {}; } catch (e) { d = {}; }
+      const r = await (o.ensureCards ? o.ensureCards([same], d) : require('./crmappr.js').ensure([same], d)).catch(() => null); if (!r || r.ok === false) throw new Error('its Approvals card could not be checked'); }
     await store(o).cas(KEY, v => { const l = arr(v), x = l.find(y => y && y.id === same.id); if (!x) return undefined; x.again = (x.again || 0) + 1; x.againAt = at; return l; });
     return { ok: true, already: true, id: same.id, sameFile: same.id !== id && !(mid && same.mid === mid) };
   }
   /* also sent to one of the CRM's own addresses, or already kept by invoices@ / receipts@ → that intake has it */
   const also = alsoTo(o.recipients);
-  let kept = null;
+  let kept = null, dbl = null;
   try {
     const mm = o.moneyRead ? await o.moneyRead() : await core().kvListRead(MM().KEY);
     const ml = arr(mm && mm.list), mmId = MM().mailId(mail);
-    kept = ml.find(x => x && (s(x.id) === mmId || (shas.length && arr(x.files).some(f => f && shas.indexOf(f.sha) >= 0)))) || null;
+    kept = ml.find(x => x && (s(x.id) === mmId || SM.same(mail, x))) || null; dbl = kept ? null : SM.paperIn(mail, ml);
   } catch (e) { kept = null; }
   let data = {}; try { data = (o.crmData ? await o.crmData() : await core().kvRead(['projects', 'customers', 'subs', 'vendors', 'ccw_suppliers', 'gc_claims', 'gc_deleted_projects'])) || {}; } catch (e) { data = {}; }
   const c = classify(mail, u, data, {});
@@ -219,6 +222,7 @@ async function take(mail, o){
     raw: { from: { email: low(mail.from && mail.from.email), name: s(mail.from && mail.from.name) }, to: arr(mail.to).map(x => ({ email: low(x.email), name: s(x.name) })).slice(0, 12),
       cc: arr(mail.cc).map(x => ({ email: low(x.email), name: s(x.name) })).slice(0, 12), subject: s(mail.subject).slice(0, 300), text: s(mail.text).slice(0, TEXT_MAX),
       headers: { 'reply-to': s(H['reply-to']).slice(0, 300), 'in-reply-to': s(H['in-reply-to']).slice(0, 300), references: s(H.references).slice(0, 1000) } } };
+  rec.sg = SM.sig(mail); { const pb = dbl || SM.paperIn(mail, cur); if (pb) { rec.dbl = { of: s(pb.row.id), why: SM.doubleOf(pb.row) + ' (it has the paper ' + pb.name.slice(0, 60) + ' too)' }; rec.sug.why = rec.dbl.why + (rec.sug.why ? ' · ' + rec.sug.why : ''); } }
   if (also.length) { rec.status = 'dup'; rec.dupOf = { where: also.join(', '), why: 'also sent to ' + also.join(', ') + ' — filed there' }; }
   else if (kept) { rec.status = 'dup'; rec.dupOf = { where: kept.kind === 'receipt' ? 'receipts@' : 'invoices@', id: s(kept.id), why: 'already in the CRM (' + (kept.kind === 'receipt' ? 'receipts' : 'invoices') + ')' }; }
   let added = false;

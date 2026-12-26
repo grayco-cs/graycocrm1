@@ -1870,7 +1870,8 @@ function insPay(){
       h('div', null, [h('span', { class: 'muted', text: 'Your deductible' }), h('b', { text: usd(m.deductible) })]),
       h('div', null, [h('span', { class: 'muted', text: 'Upgrades / not covered' }), h('b', { text: usd(m.upgradesTotal) })]),
       h('div', null, [h('span', { class: 'muted', text: 'Paid by you' }), h('b', { text: usd(m.paidByYou) })]),
-      h('div', null, [h('span', { class: 'muted', text: 'Your balance' }), h('b', { text: usd(m.balance) })])])]);
+      h('div', null, [h('span', { class: 'muted', text: 'Your balance' }), h('b', { text: usd(m.checking > 0 ? m.askNow : m.balance) })])])]);
+  if (m.checking > 0) owe.appendChild(h('div', { class: 'muted', 'data-ins-checking': '1', text: 'We have a payment on this job and our office is checking who made it. ' + usd(m.checking) + ' of your part waits for that. You do not need to pay it right now.' }));
   (m.upgrades || []).forEach(function(u){ owe.appendChild(h('div', { class: 'line' }, [h('span', { text: u.title }), h('span', { text: usd(u.amount) })])); });
   owe.appendChild(h('div', { class: 'line total' }, [h('span', { text: 'Your part (deductible + upgrades)' }), h('span', { text: usd(m.youOwe) })]));
   owe.appendChild(h('div', { class: 'how' }, [h('b', { text: 'How to pay your part' }),

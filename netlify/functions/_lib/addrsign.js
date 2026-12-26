@@ -37,7 +37,7 @@ function jobsAt(projects, k){
   if (!k) return [];
   return arr(projects).filter(p => { if (p.portalOff === true) return false; const j = key(p.address || p.jobAddress); return !!j && j.id === k.id; });
 }
-function custOf(p, customers){ return arr(customers).find(c => s(p.client) && low(c.name || c.company) === low(p.client)) || {}; }
+function custOf(p, customers){ return require('./custrec.js').sure(customers, p) || {}; }
 function phonesOf(p, customers){ const c = custOf(p, customers); return [p.clientPhone, p.phone, p.clientCell, c.phone, c.cell, c.mobile].map(phone10).filter(Boolean); }
 function emailsOf(p, customers){ const c = custOf(p, customers); return [p.clientEmail, p.email, c.email].map(low).filter(e => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(e)); }
 /* the phone on file whose last 4 are these (one phone — two different customers' phones ending the same → no) */

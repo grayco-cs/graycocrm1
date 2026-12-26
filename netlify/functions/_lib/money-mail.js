@@ -42,13 +42,12 @@ function mailId(mail){ return 'MM-' + crypto.createHash('sha256').update(midKey(
 function invoiceFile(f){ const k = SI().kindOf(f.name, f.type); return !!k && (k !== 'txt' || /inv|bill|statement/i.test(s(f.name))); }
 function receiptFile(f){ return /^(application\/pdf|image\/)/i.test(s(f.type)) || /^(pdf|image)$/.test(SI().kindOf(f.name, f.type)); }
 function SI(){ return require('./subinv.js'); }
-/* the same file already came in (an invoices@ copy and the office@ mailbox, a re-forward): its SHA-256 */
-/* patch MAILFIX: a copy the office SET ASIDE (gc_mail_money_done skip) never blocks the same file coming in again */
-function seenFile(list, kind, hashes, id, done){
-  if (!hashes.length) return null;
-  done = done || {};
-  return list.find(function(x){ return x && s(x.id) !== id && x.kind === kind && !(done[x.id] && done[x.id].skip) && (x.files || []).some(function(f){ return f && f.sha && hashes.indexOf(f.sha) >= 0; }); }) || null;
-}
+const SAME = require('./mailsame.js');
+/* the same E-MAIL already came in (an invoices@ copy and the office@ mailbox, a re-send): _lib/mailsame.js — never one file in common: a logo is in every
+   e-mail of a company, and a new invoice was "already in the CRM" and gone (12/24) */
+/* patch MAILFIX: a copy the office SET ASIDE (gc_mail_money_done skip) never blocks the same mail coming in again */
+function live(list, id, done){ done = done || {}; return list.filter(function(x){ return x && s(x.id) !== id && !(done[x.id] && done[x.id].skip); }); }
+function seenMail(list, kind, me, id, done){ return live(list, id, done).find(function(x){ return x.kind === kind && SAME.same(me, x); }) || null; }
 
 /* bid-inbox.js (and the office@ mailbox reader) hands over the e-mail;
    deps = { storeFile(buf, type, name), kvListUpdate(key, fn), kvListRead?(key), crmData?(), ai?, fetch?, driveExport?, via? } */
@@ -128,11 +127,12 @@ async function fromEmail(mail, kind, deps){
   const list = cur && Array.isArray(cur.list) ? cur.list : [];
   if (list.some(function(x){ return x && s(x.id) === id; })) { await noteCame(deps, id, cameTo, via0, mid0); return { ok: true, kind: kind, id: id, already: true, cameTo: cameTo }; }
   let done = {}; try { done = deps.doneRead ? (await deps.doneRead()) || {} : {}; } catch (e) { done = {}; }
-  const same = deps.rerun ? null : seenFile(list, kind, files.map(function(f){ return f.sha; }), id, done);   /* a by-hand re-run: analyze's own duplicate check still flags a booked one */
-  if (same) { await noteCame(deps, s(same.id), cameTo, via0, mid0); return { ok: true, kind: kind, id: id, already: true, sameFileAs: same.id }; }
+  const sg = SAME.sig(mail), me = { messageId: mail.messageId, sg: sg, from: mail.from, subject: mail.subject, text: mail.text, files: mail.files };
+  const same = deps.rerun ? null : seenMail(list, kind, me, id, done);   /* a by-hand re-run: analyze's own duplicate check still flags a booked one */
+  if (same) { await noteCame(deps, s(same.id), cameTo, via0, mid0); return { ok: true, kind: kind, id: id, already: true, sameMailAs: same.id }; }
   const rec = { id: id, kind: kind, at: new Date().toISOString(), from: low(mail.from && mail.from.email).slice(0, 120), fromName: s(mail.from && mail.from.name).slice(0, 120),
     subject: s(mail.subject).slice(0, 200), text: body.slice(0, 1500), files: files, skipped: (mail.skipped || []).slice(0, 8), via: via0,
-    cameTo: cameTo, vias: [via0], mids: mid0 ? [mid0] : [] };   /* patch INVMAIL */
+    cameTo: cameTo, vias: [via0], mids: mid0 ? [mid0] : [], sg: sg };   /* patch INVMAIL */
   /* patch MONEY: receipts and QuickBooks client invoices are read and placed too (receipt → an Expense on the job its PO / address
      names; client invoice → ▥ Invoices) — the same reader, job match and duplicate check as a sub invoice */
   /* patch ACCTSIMPLE: a supplier's monthly STATEMENT (ABC Supply and the like) is kept as kind 'statement' — never read as a new
@@ -207,11 +207,16 @@ async function fromEmail(mail, kind, deps){
   } catch (e) {}
   /* patch INVMAIL: the same invoice already came in another way (invoices@ and the owners' / office@'s mailbox) → noted on that one */
   if (rec.si && !deps.rerun) { const twin = sameInvoice(list, rec, done); if (twin) { await noteCame(deps, s(twin.id), cameTo, via0, mid0); return { ok: true, kind: kind, id: s(twin.id), already: true, sameInvoiceAs: s(twin.id), cameTo: cameTo }; } }
+  /* a paper that came in before, in another e-mail: kept, and a person decides (never booked by itself) */
+  if (!deps.rerun && rec.si && rec.si.route !== 'dup') {
+    const pb = SAME.paperIn(mail, live(list, id, done));
+    if (pb) { rec.dbl = { of: s(pb.row.id), why: SAME.doubleOf(pb.row) + ' (it has the paper ' + pb.name.slice(0, 60) + ' too)' }; rec.si.dup = { mailId: s(pb.row.id), why: rec.dbl.why }; rec.si.route = 'dup'; rec.si.why = rec.dbl.why; }
+  }
   const has = function(l){ return l.some(function(x){ return x && s(x.id) === id; }); };
   let twin2 = null;
   const w = await deps.kvListUpdate(KEY, function(l){
     twin2 = null;
-    const ex = l.find(function(x){ return x && s(x.id) === id; }) || (!deps.rerun && seenFile(l, kind, files.map(function(f){ return f.sha; }), id, done)) || (rec.si && !deps.rerun ? sameInvoice(l, rec, done) : null);
+    const ex = l.find(function(x){ return x && s(x.id) === id; }) || (!deps.rerun && seenMail(l, kind, me, id, done)) || (rec.si && !deps.rerun ? sameInvoice(l, rec, done) : null);
     if (ex) { twin2 = s(ex.id); return noteOn(ex, cameTo, via0, mid0) ? { list: l, check: function(){ return true; } } : null; }   /* written meanwhile by another copy */
     return { list: l.concat([rec]).slice(-KEEP), check: has };
   });
@@ -586,5 +591,5 @@ function setType(list, id, payee, who){
   x.si.payee = payee; x.si.typeBy = String(who || ''); x.si.typeAt = at;
   return { ok: true, list: l, rec: x };
 }
-module.exports = { setType, fromEmail, seenFile, kindOf, mailId, midKey, cameToOf, sameInvoice, noteCame, receiptAddrs, invoiceAddrs, kindFromWords, fromDrop, dropId, dropRead, nameMatch, sameFile, KEY, DONE_KEY: 'gc_mail_money_done',
+module.exports = { setType, fromEmail, seenMail, kindOf, mailId, midKey, cameToOf, sameInvoice, noteCame, receiptAddrs, invoiceAddrs, kindFromWords, fromDrop, dropId, dropRead, nameMatch, sameFile, KEY, DONE_KEY: 'gc_mail_money_done',
   pmOld, pmOwn, pmFix, pmRecheck, receiptFill, placedBy, bankFill, stmtNotice, dropStatement, sameSweep };   /* patch GCINVFIX */

@@ -144,8 +144,7 @@ const _D = {
 
 /* ── who the customer is, for a job ── */
 function custOf(data, p){
-  const nm = low(p && (p.client || p.customer || p.clientName));
-  return arr(data && data.customers).find(function(c){ return c && c.deleted !== true && ((s(c.id) && s(c.id) === s(p && p.customerId)) || (nm && low(c.name || c.company) === nm)); }) || null;
+  return require('./custrec.js').named(data && data.customers, p);
 }
 /* the keys the setting may be under (index.html writes customer:<id or name>; a job with no customer record: job:<id>) */
 function keysFor(data, p){

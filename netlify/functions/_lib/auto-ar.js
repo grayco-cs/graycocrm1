@@ -43,8 +43,7 @@ function firstCardOf(list, invId){ return arr(list).filter(function(x){ return x
 function qbCopy(r){ return /quickbooks|^qb/i.test(s(r.source)) || !!r.qbId || !!r.qbKey; }
 function custEmail(data, p){
   const e = s(p.clientEmail || p.customerEmail || p.email); if (okEmail(e)) return low(e);
-  const nm = low(p.client || p.customer || p.clientName);
-  const c = arr(data.customers).find(function(x){ return nm && low(x.name || x.company) === nm; });
+  const c = require('./custrec.js').named(data.customers, p);
   if (c && okEmail(c.email)) return low(c.email);
   try { return require('./apmail.js').firstTo(data, p, ''); } catch (e) { return ''; }   /* patch APEMAILS: or the account's accounts payable */
 }

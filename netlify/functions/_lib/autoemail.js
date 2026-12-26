@@ -92,7 +92,7 @@ function cleanRule(r, was){
 /* ── the job's people ── */
 function custOf(data, p){ try { return require('./gcp.js').custOf ? require('./gcp.js').custOf(data, p) : null; } catch (e) { return null; } }
 function customerOf(data, p){
-  const c = (function(){ const name = low(p.client || p.customer || p.clientName); return arr(data.customers).find(function(x){ return x.deleted !== true && ((s(x.id) && s(x.id) === s(p.customerId)) || (name && low(x.name || x.company) === name)); }) || null; })();
+  const c = require('./custrec.js').named(data.customers, p);
   const email = [p.clientEmail, p.customerEmail, p.email, c && c.email].map(low).find(okEmail) || '';
   const name = s(p.clientName || p.client || p.customer || (c && (c.name || c.company)));
   return { email: email, name: name, first: s(p.clientFirst || (c && c.firstName)) || name.split(/\s+/)[0] || '' };
@@ -339,4 +339,4 @@ async function preview(body){
   return { status: 200, out: { ok: true, subject: r.subject, text: r.text, fields: r.fields, to: rc.map(function(x){ return x.email; }), noAddress: !!p && !rc.length } };
 }
 
-module.exports = { KEY, STATE, TRIGGERS, FIELDS, TO, MERGE, cleanRule, recipients, applies, fieldsFor, merge, render, eventsFor, draft, tick, onApproved, list, save, setStatus, preview, canManage, _D: D };
+module.exports = { customerOf, KEY, STATE, TRIGGERS, FIELDS, TO, MERGE, cleanRule, recipients, applies, fieldsFor, merge, render, eventsFor, draft, tick, onApproved, list, save, setStatus, preview, canManage, _D: D };

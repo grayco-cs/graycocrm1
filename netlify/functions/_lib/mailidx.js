@@ -207,7 +207,7 @@ function matcher(data){
   const projects = arr(data.projects).filter(p => p && p.id && p.deleted !== true);
   /* open jobs first, then newest: an address belongs to the most recent open job of that customer */
   projects.slice().sort((a, b) => (/complete|closed|done|paid/i.test(s(a.status)) ? 1 : 0) - (/complete|closed|done|paid/i.test(s(b.status)) ? 1 : 0) || s(b.startDate || b.createdAt).localeCompare(s(a.startDate || a.createdAt))).forEach(p => {
-    const c = custs.find(x => s(x.id) === s(p.customerId || p.clientId)) || custs.find(x => norm(x.name) && norm(x.name) === norm(p.customer || p.client || p.clientName));
+    const c = require('./custrec.js').sure(custs, p);
     const em = emails([p.email, p.customerEmail, p.clientEmail, p.gcEmail, p.contactEmail, p.adjusterEmail].concat(c ? custEm[c.id] : []));
     em.forEach(e => { byEmail[e] = byEmail[e] || {}; if (!byEmail[e].pid) byEmail[e].pid = s(p.id); if (!byEmail[e].cust && c) byEmail[e].cust = s(c.id); });
     const po = s(p.po || p.poNumber || p.PO); if (/^[A-Z]\d{3,4}$/i.test(po)) byPo[po.toUpperCase()] = s(p.id);

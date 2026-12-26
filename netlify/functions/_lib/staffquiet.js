@@ -92,19 +92,39 @@ async function hold(emails, rec){
   const r = await core().kvListUpdate(HELD, function(l){ return { list: l.filter(function(x){ return x && s(x.at) >= cut; }).concat(add).slice(-600), check: function(l2){ return add.every(function(a){ return l2.some(function(x){ return x && x.id === a.id; }); }); } }; });
   return { held: r && r.ok ? add.length : 0 };
 }
-/* take (and remove) what is held for these people → { email: [recs] } */
+/* take what is held for these people → { email: [recs] }. HELDKEEP: taken = marked (taking: the time), not removed — deliver() removes what really
+   went (settle), so nothing is lost when the push / e-mail service does not answer. A mark older than 20 minutes = that run was cut off: taken again. */
+const TAKE_MS = 20 * 60e3, TRIES = 3, WAIT = [4, 30];
 async function take(emails){
   const fn = typeof emails === 'function' ? emails : null;   /* QUIET6: or a test (email) → take it */
-  const want = emails && !fn ? (Array.isArray(emails) ? emails : [emails]).map(low) : null, out = {};
+  const want = emails && !fn ? (Array.isArray(emails) ? emails : [emails]).map(low) : null, out = {}, t = D.now();
   const r = await core().kvListUpdate(HELD, function(l){
     Object.keys(out).forEach(function(k){ delete out[k]; });
-    const keep = [];
-    l.forEach(function(x){ if (x && (fn ? fn(low(x.email)) : (!want || want.indexOf(low(x.email)) >= 0))) (out[low(x.email)] = out[low(x.email)] || []).push(x); else keep.push(x); });
-    if (keep.length === l.length) return null;
-    return { list: keep, check: function(l2){ return l2.length <= keep.length + 50; } };
+    let n = 0;
+    const list = l.map(function(x){
+      if (!x || !(fn ? fn(low(x.email)) : (!want || want.indexOf(low(x.email)) >= 0)) || +x.after > t || t - (+x.taking || 0) < TAKE_MS) return x;
+      const y = Object.assign({ id: 'H' + t.toString(36) + n }, x, { taking: t }); n++; (out[low(x.email)] = out[low(x.email)] || []).push(y); return y;
+    });
+    if (!n) return null;
+    return { list: list, check: function(l2){ return Object.keys(out).every(function(e){ return out[e].every(function(a){ return l2.some(function(x){ return x && x.id === a.id && x.taking === t; }); }); }); } };
   });
   if (!r || !r.ok) return {};
   return out;
+}
+/* after the try: what went leaves the list; what did not go is held again (after 4 and 30 minutes), the third time an Office To-Do says so */
+async function settle(email, recs, went, pushed){
+  recs = (recs || []).filter(function(x){ return x && x.id; }); if (!recs.length) return;
+  const ok = {}, all = {}; went.forEach(function(x){ ok[x.id] = 1; }); recs.forEach(function(x){ all[x.id] = 1; }); let lost = [];
+  await core().kvListUpdate(HELD, function(l){
+    lost = [];
+    const list = l.map(function(x){
+      if (!x || !all[x.id]) return x; if (ok[x.id]) return null;
+      const n = (+x.n || 0) + 1; if (n >= TRIES) { lost.push(x); return null; }
+      const y = Object.assign({}, x, { n: n, after: D.now() + WAIT[n - 1] * 60e3 }); delete y.taking; if (pushed) y.pushed = 1; return y;
+    }).filter(Boolean);
+    return { list: list, check: function(l2){ return recs.every(function(a){ const x = l2.find(function(y){ return y && y.id === a.id; }); return !x || !x.taking; }); } };
+  });
+  if (lost.length) { try { await core().officeTodo('heldmail_' + recs[0].id, '📨 ' + (lost.length === 1 ? 'A message' : lost.length + ' messages') + ' from overnight could not reach ' + low(email) + ' — tell them', 'Tried ' + TRIES + ' times. ' + lines(lost).join(' · ').slice(0, 1500)); } catch (e) {} }
 }
 /* one push line per held thing */
 function lines(recs){ return (recs || []).map(function(x){ return s(x.title || x.subject); }).filter(Boolean); }
@@ -130,7 +150,8 @@ async function deliver(email, recs, approvals, base){
   const title = n === 1 ? (approvals && approvals.length ? '✅ Approval waiting' : s(recs[0].title || recs[0].subject).slice(0, 100) || 'GrayCo CRM') : '🌙 ' + n + ' waiting from overnight';
   const body = n === 1 ? (approvals && approvals.length ? s(approvals[0].title) : s(recs[0].body || recs[0].subject)) : all.slice(0, 4).map(function(t){ return t.slice(0, 60); }).join(' · ') + (n > 4 ? ' · +' + (n - 4) + ' more' : '');
   const url = one ? (s(one.url || one.link) || base + '/#apx=mine') : base + '/#apx=mine';
-  const p = await SP.send([email], { title: title, body: body, url: url, tag: 'gc-morning', count: n }, { noAway: true, noQuiet: true });
+  const again = (recs || []).length > 0 && !(approvals && approvals.length) && recs.every(function(x){ return x.pushed; });   /* HELDKEEP: the phone had it already, only its e-mail did not go */
+  const p = again ? { to: [low(email)] } : await SP.send([email], { title: title, body: body, url: url, tag: 'gc-morning', count: n }, { noAway: true, noQuiet: true });
   if (p && Array.isArray(p.to) && p.to.indexOf(low(email)) >= 0) { out.pushed = 1; out.how = 'push'; }
   const mails = (recs || []).filter(function(x){ return x.kind === 'mail' && s(x.html); });
   if (mails.length || !out.pushed) {
@@ -140,7 +161,9 @@ async function deliver(email, recs, approvals, base){
     const subj = mails.length === 1 && !out.pushed && n === 1 ? s(mails[0].subject) : '🌙 ' + n + ' from overnight — GrayCo CRM';
     const r = await A.staffMail(email, subj, html, { noAway: true, noQuiet: true });
     if (r && r.ok) { out.mailed = 1; if (out.how === 'none') out.how = 'email'; }
+    if (r && r.skipped === 'no staff address') { await settle(email, recs, recs || [], false); return out; }   /* not on the team any more */
   }
+  await settle(email, recs, out.mailed ? (recs || []) : (out.pushed ? (recs || []).filter(function(x){ return mails.indexOf(x) < 0; }) : []), !!out.pushed);
   return out;
 }
 function _reset(){ CACHE = null; OCACHE = null; }

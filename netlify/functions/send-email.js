@@ -281,8 +281,8 @@ async function bidPortalLine(body, to){
     }
     if (!p || p.deleted || p.importedHistory === true || p.historyOnly === true || p.noSend === true) return null;
     const custs = list('customers').filter(function(c){ return !c.deleted; });
-    const cust = (String(p.customerId || '') && custs.find(function(c){ return String(c.id) === String(p.customerId); }))
-      || custs.find(function(c){ const n = low(c.company || c.name); return !!n && n === low(p.client) && (!low(body.gc) || n === low(body.gc)); }) || null;
+    const same = custs.filter(function(c){ const n = low(c.company || c.name); return !!n && n === low(p.client) && (!low(body.gc) || n === low(body.gc)); });   /* by name only when it is one customer: two can have the same name */
+    const cust = (String(p.customerId || '') ? custs.find(function(c){ return String(c.id) === String(p.customerId); }) : same.length === 1 ? same[0] : null) || null;
     const onFile = cust ? low(cust.email) : '';
     if (!onFile || !EMAIL_RE.test(onFile) || onFile !== low(to[0])) return null;
     const token = await C.createFor(String(p.id), 'bid e-mail (company e-mail on file)');

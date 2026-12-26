@@ -129,7 +129,7 @@ const held = () => { let v = (KV.get(SQ.HELD) || {}).value; if (typeof v === 'st
   let k = MAIL.length;
   await mailIn('Ann Demo <ann@demodrywall.test>', 'Alpha Clinic Remodel PO A101 drywall', 'Our price for Alpha Clinic Remodel PO A101 is $18,900.\n\nAnn Demo\nDemo Drywall LLC');
   ok(sentSince(k).length === 0, 'the same bid posted again (a new e-mail, same bid) → no second e-mail', toOf(sentSince(k)));
-  const bA = bidOf('ann@demodrywall.test'); ok(bA && bA.told && bA.told.already.sort().join() === [E.est, E.pm].sort().join(), 'the second copy notes who was already told', bA && bA.told);
+  const bA = bidOf('ann@demodrywall.test'); ok(bids().filter(x => x.sub && x.sub.email === 'ann@demodrywall.test').length === 1 && bA.told && bA.told.to.slice().sort().join() === [E.est, E.pm].sort().join(), 'the very same e-mail (sender, subject, words) is kept once (_lib/mailsame.js), with who was told', bA && bA.told);
   k = MAIL.length; await mailIn('Ann Demo <ann@demodrywall.test>', 'Alpha Clinic Remodel PO A101 drywall', 'Our price for Alpha Clinic Remodel PO A101 is $18,900.', '<bn1@demo.test>');
   ok(sentSince(k).length === 0, 'the same e-mail delivered twice → no second e-mail');
   k = MAIL.length; await mailIn('Ann Demo <ann@demodrywall.test>', 'RE: Alpha Clinic Remodel PO A101 drywall', 'Revised: our price for Alpha Clinic Remodel PO A101 is now $17,500.\n\nAnn Demo\nDemo Drywall LLC');

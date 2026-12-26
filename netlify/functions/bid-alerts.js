@@ -98,6 +98,8 @@ async function run(){
 }
 exports.handler = async function(){
   if (!L.dbReady()) return { statusCode: 500, body: JSON.stringify({ error: 'Supabase is not configured on Netlify.' }) };
+  let mail = null; try { mail = await L.pickUp(); } catch (e) { mail = { error: String(e && e.message || e).slice(0, 100) }; }   /* e-mails that were not filed yet (_lib/mailkeep.js): tried again */
+  if (mail && (mail.due || mail.error)) console.log('[bid-alerts] ' + JSON.stringify({ mailNotFiled: mail }));
   const out = await run();
   console.log('[bid-alerts] ' + JSON.stringify({ reminders: out.remind && out.remind.sent, roofscout: out.roofscout && out.roofscout.sent, retried: out.retry && out.retry.sent,
     drafts: out.portalQueue && out.portalQueue.created, waiting: out.portalQueue && out.portalQueue.left, held: out.holds && out.holds.assigned && out.holds.assigned.length }));
