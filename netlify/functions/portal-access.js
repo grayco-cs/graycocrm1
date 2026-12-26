@@ -2725,6 +2725,24 @@ async function sameNameOff(sess){
   await dbPatch('gc_portal_session', 'id=' + eq(sess.id), links.length ? { links: links } : { links: [], revoked: true });
   return off;
 }
+/* A customer who is still signed in gets a new job that was made since: a job of the SAME customer number as the job their own e-mail / mobile is on,
+   whose link is on (just what a new sign-in would open). Never by a name; not for a team member, a portal sign-up, somebody taken off the account or
+   a sign-in by address only; and a job whose link this sign-in had and GrayCo turned off does not come back. */
+async function newJobsOn(sess, pids){
+  if (!sess || !sess.ident) return pids;
+  try {
+    const data = await crmData(false), all = liveProjects(data), me = function(k){ return hmac(k) === sess.ident; }, cids = {}; let key = '';
+    all.forEach(function(p){ if (pids.indexOf(s(p.id)) < 0 || !s(p.customerId)) return; const k = custKeys(data, [s(p.id)]).find(me); if (k) { key = k; cids[s(p.customerId)] = 1; } });
+    if (!key) return pids;
+    let add = all.filter(function(p){ return cids[s(p.customerId)] && pids.indexOf(s(p.id)) < 0; }).map(function(p){ return s(p.id); }); if (!add.length) return pids;
+    if (await teamMemberBySession(sess, 'customer') || await ADM.needsCode(sess.id) || await teamPrimaryOff({ kind: key[0] === 'e' ? 'email' : 'phone', value: key.slice(2), key: key }, function(m){ return /^cu:/.test(s(m.company)); })) return pids;
+    const row = (await dbGet('gc_portal_session', 'select=links&id=' + eq(sess.id)))[0], links = (row && Array.isArray(row.links) ? row.links : []).map(String); if (!links.length) return pids;
+    const had = (await dbGet('gc_portal', 'select=token,project_id&token=' + inq(links))).map(function(x){ return s(x.project_id); }); add = add.filter(function(x){ return had.indexOf(x) < 0; }).slice(0, 50); if (!add.length) return pids;
+    const live = await dbGet('gc_portal', 'select=token,project_id&revoked=eq.false&project_id=' + inq(add)); if (!live.length) return pids;
+    await dbPatch('gc_portal_session', 'id=' + eq(sess.id), { links: links.concat(live.map(function(x){ return s(x.token); })) });
+    return pids.concat(live.map(function(x){ return s(x.project_id); }).filter(function(x, i, l){ return l.indexOf(x) === i; }));
+  } catch (e) { return pids; }
+}
 /* patch SCHEDSYNC (owner 12/03): several jobs → one "📅 Your schedule — next 2 weeks", color per job, one estimated completion per job */
 function cSched2w(data, projects){
   try {
@@ -3412,6 +3430,7 @@ exports.handler = async function (event) {
       const pids = await customerPids(event);
       if (!pids) { noteBad(ip, 'pub'); return notActive(headers, t0); }
       if (/^c-team/.test(action)) return reply(200, await cTeam(event, action, body, pids));   /* patch PORTALTEAM: 👥 Household / My team */
+      if (action === 'c-jobs' && !TOKEN_RE.test(s(gcHeader(event, 'x-portal-token')))) { const more = await newJobsOn(await sessionOf(gcHeader(event, 'x-portal-session')), pids); more.forEach(function(x){ if (pids.indexOf(x) < 0) pids.push(x); }); }
       if (action === 'c-jobs') return reply(200, await withToSign(await customerAction(action, body, pids, event)));   /* patch PORTALFIX2: "✍️ N to sign" on the job switcher */
       return reply(200, await customerAction(action, body, pids, event));   /* patch PORTALTEAM: + event (who is writing) */
     }
