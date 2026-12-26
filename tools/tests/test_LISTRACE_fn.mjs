@@ -1,7 +1,7 @@
 // test_LISTRACE_fn.mjs [index.html] — patch LISTRACE, in node (vm), MADE-UP records only. A coworker saves an estimate (invoice, expense …) between this page's
 // read and its upload: the coworker's stays. The page's own code: the layer gc-patch-ifsame and the union push.
 import fs from 'fs'; import vm from 'vm'; import path from 'path';
-const html = fs.readFileSync(path.resolve(process.argv[2] || 'index.html'), 'utf8');
+let P = path.resolve(process.argv[2] || 'index.html'); if (fs.statSync(P).isDirectory()) P = path.join(P, 'index.html'); const html = fs.readFileSync(P, 'utf8');
 let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); } };
 const i0 = html.indexOf('<script id="gc-patch-ifsame">'), IF = html.slice(html.indexOf('>', i0) + 1, html.indexOf('</script>', i0));
 const u0 = html.indexOf('if(window.__GC_UNIONPUSH__) return;'), us = html.lastIndexOf('(function(){', u0), UP = html.slice(us, html.indexOf('</script>', u0));
