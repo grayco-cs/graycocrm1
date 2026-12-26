@@ -24,13 +24,14 @@ const CQ = require(path.join(FN, '_lib/custquiet.js')), workday = async d => { f
 let n = 0, bad = 0; const ok = (c, l, x) => { n++; if (!c) bad++; console.log((c ? '  ok   ' : '  FAIL ') + l + (c ? '' : ' ' + String(JSON.stringify(x)).slice(0, 500))); };
 
 /* ── the page ── */
+const DAY = fs.readFileSync(path.join(W.ROOT, 'tools/dayhere.js'), 'utf8');   /* the page's own day helper */
 const h = fs.readFileSync(path.join(process.argv[2] || W.ROOT, 'index.html'), 'utf8');
 const cut = (start, from) => { const a = h.indexOf(start, from || 0); if (a < 0) throw new Error('not in index.html: ' + start); let i = h.indexOf('{', a), d = 0; for (; ; i++) { if (h[i] === '{') d++; else if (h[i] === '}' && !--d) break; } return h.slice(a, i + 1); };
 const page = (rec, code, call) => { let list = [JSON.parse(JSON.stringify(rec))]; const RD = Date, D2 = class extends RD { constructor(...a) { super(...(a.length ? a : [Date.now()])); } static now() { return Date.now(); } };
   const w = { console: { log() {}, warn() {} }, setTimeout: f => f(), Date: D2, confirm: () => true, alert() {}, open() {}, localStorage: { getItem: k => k === 'grayco_user' ? S.pm.name : null, setItem() {} }, _setInvoices: v => { list = typeof v === 'function' ? v(list) : v; }, _gcMeUser: () => ({ name: S.pm.name, role: 'Admin' }), GC_uiDrawPlan: 0 };
   try { w.GCSentProof = require(path.join(W.ROOT, 'sentproof-core.js')); } catch (e) {}
   w._crm = { users: [{ name: S.pm.name, role: 'Admin' }], projects: W.get('projects'), get invoices() { return list; } }; w.window = w; w.s = v => v == null ? '' : String(v).trim(); w.low = v => w.s(v).toLowerCase(); w.INV = rec.id;
-  vm.createContext(w); vm.runInContext(code + ';\n' + call, w); return list[0]; };
+  vm.createContext(w); vm.runInContext(DAY, w); vm.runInContext(code + ';\n' + call, w); return list[0]; };
 const said = (() => { try { return cut('window._gcSaidSent = function'); } catch (e) { return 'window._gcSaidSent=function(x){return x;}'; } })();
 const chip = (h.match(/Oa\(de=>de\.map\(Oe=>Oe\.id===W\.id\?(.{10,90}?):Oe\)\)/) || [])[1];
 const mk = (id, o) => Object.assign({ id, pid: '', invNum: id, type: 'client', amt: 500, status: 'draft', date: new Date(Date.now()).toISOString().slice(0, 10), createdAt: new Date(Date.now() - 4 * 864e5).toISOString(), dueDate: '2027-02-01' }, o);
@@ -64,7 +65,7 @@ await workday('2026-12-01'); await workday('2026-12-02'); ok(T.every(x => x[1].g
 
 console.log('A2. the due date in the page’s own invoice check (patch INVRULE)');
 { const n0 = h.lastIndexOf('<script', h.indexOf('window._gcNormalizeInvoice = function')), n1 = h.indexOf('>', n0) + 1, src = h.slice(n1, h.indexOf('</script>', n1)); const any = new Proxy(function () {}, { get: (_, p) => p === Symbol.toPrimitive ? () => '' : any, apply: () => any, set: () => true });
-  const w = { console: { log() {}, warn() {} }, setTimeout() {}, setInterval() {}, localStorage: { getItem: () => null, setItem() {} }, addEventListener() {}, GCAcctAns: require(path.join(W.ROOT, 'acctans-core.js')), GCSentProof: require(path.join(W.ROOT, 'sentproof-core.js')), document: any, Date }; w.window = w; vm.createContext(w); try { vm.runInContext(src, w); } catch (e) {}
+  const w = { console: { log() {}, warn() {} }, setTimeout() {}, setInterval() {}, localStorage: { getItem: () => null, setItem() {} }, addEventListener() {}, _gcDay: () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date()), GCAcctAns: require(path.join(W.ROOT, 'acctans-core.js')), GCSentProof: require(path.join(W.ROOT, 'sentproof-core.js')), document: any, Date }; w.window = w; vm.createContext(w); try { vm.runInContext(src, w); } catch (e) {}
   at('2026-12-10 10:00'); const run = (o, click) => { const i = Object.assign({ id: 'E', type: 'client', amt: 5, date: '2026-12-01' }, o); w.__GC_MANUAL_AT__ = click ? Date.now() : 0; w._gcNormalizeInvoice(i); w._gcNormalizeInvoice(i); return i; };
   const snt = { status: 'sent', sentDate: '2026-12-08', sentBy: S.pm.name }, D15 = '2026-12-16';
   ok(['draft', 'pending', 'pm_review'].every(st => { const a = run({ status: st, due: D15, dueDate: D15 }), b = run({ status: st, due: D15, dueDate: D15 }, 1); return a.due === D15 && a.dueDate === D15 && b.due === D15 && a.status === st; }), 'a draft’s due date is not emptied, also right after a click');
@@ -115,5 +116,5 @@ const pj = cut('window._gcSetProjectPct = function', h.lastIndexOf('window._gcSe
   x = await edit({ status: 'draft', payTerms: 'net15' }, e => { e._ie_sent.value = '2026-12-20'; e._ie_sent.onchange(); }); ok(x.due === '2027-01-04' && x.terms === 'Net 15', 'a sent date typed on a net 15 invoice: due 15 days later, not 30', x);
   x = await edit({ status: 'draft' }, e => { e._ie_due.value = '2026-12-24'; e._ie_due.onchange(); e._ie_sent.value = '2026-12-24'; e._ie_sent.onchange(); }); ok(x.due === '2026-12-24' && x.dueTyped, 'a due date a person typed is not written over by the sent date', x);
   x = await edit({ status: 'draft' }, e => { e._ie_sent.value = '2026-12-20'; e._ie_sent.onchange(); }); ok(x.sentDate === '2026-12-20' && x.sentBy === S.pm.name && !SP.unsent(x), 'a sent date typed on a draft: counts as sent, as before', x); }
-ok(/if\(doEmail\) invRec=window\._gcSaidSent/.test(h), 'Preview / Save PDF is not a send');
+ok(/if\(doEmail\)\{\s*\/\* patch OFFICEINV/.test(h) && /status:'draft'/.test(h.slice(h.indexOf('async function buildAndSave(doEmail)'), h.indexOf('async function buildAndSave(doEmail)') + 3000)), 'Preview / Save PDF is not a send (the invoice stays a draft; only the CRM\'s own Send marks it)');
 console.log(`${n - bad}/${n} passed`); process.exit(bad ? 1 : 0);

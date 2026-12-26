@@ -28,7 +28,7 @@ const ctx = { console: { log(){}, warn(){}, error(){}, info(){} }, navigator: { 
   alert(){}, confirm: () => false, prompt: () => null, fetch: () => new Promise(() => {}), Event: class {}, CustomEvent: class {}, MutationObserver: class { observe(){} disconnect(){} },
   Blob: class { constructor(p){ docs.push(String(p.join(''))); } }, URL: { createObjectURL: () => 'blob:x', revokeObjectURL(){} },
   performance: { now: () => Date.now() }, addEventListener(){}, removeEventListener(){}, matchMedia: () => ({ matches: false, addListener(){} }), getComputedStyle: () => ({}) };
-ctx.window = ctx; ctx.self = ctx; ctx.storage = { get: async () => null, set: async () => true }; ctx._crm = { projects: [], estimates: [] };
+ctx.window = ctx; ctx.self = ctx; ctx.storage = { get: async () => null, set: async () => true }; ctx._crm = { projects: [], estimates: [] }; ctx._gcDay = add => { const d = new Date(); d.setDate(d.getDate() + (add || 0)); return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(d); };   /* the page's own Central day helper */
 vm.createContext(ctx);
 for (const [n, src] of [['builder', BUILDER], ['proposal', PROPOSAL], ['word', WORD]]) { try { vm.runInContext(src, ctx, { filename: n + '.js' }); } catch (e) { /* page-only start-up */ } }
 timers.length = 0;
@@ -92,7 +92,7 @@ ok(wTot(tn.word) === money(tn.builderTotal) && !/contractor/i.test(tn.word.repla
 /* 5. the contract's price section */
 const contract = (j) => { const c = { j, fmt$: n => '$' + (parseFloat(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) }; vm.createContext(c); return vm.runInContext(CONTRACT, c); };
 const k1 = contract({ state: 'MS', address: 'Olive Branch, Ms.', contract: 100000, type: 'Commercial' });
-ok(/Total Contract Price \(contractor's tax included\)<\/b><\/td><td[^>]*>\$100,000\.00/.test(k1) && /\$3,381\.64/.test(k1) && !/103,500/.test(k1), 'contract, MS commercial $100,000: total stays $100,000.00 with $3,381.64 tax included (was $103,500.00)', k1.replace(/<[^>]+>/g, ' ').slice(0, 300));
+ok(/Total Contract Price \(contractor's tax included\):?\s*\$100,000\.00/.test(k1.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')) && /\$3,381\.64/.test(k1) && !/103,500/.test(k1), 'contract, MS commercial $100,000: total stays $100,000.00 with $3,381.64 tax included (was $103,500.00)', k1.replace(/<[^>]+>/g, ' ').slice(0, 300));
 const k2 = contract({ state: 'TN', address: 'Memphis, TN', contract: 100000, type: 'Commercial' });
 ok(!/contractor's tax/i.test(k2) && !/3\.5%/.test(k2), 'contract, TN: no MS tax', k2.slice(0, 200));
 console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
