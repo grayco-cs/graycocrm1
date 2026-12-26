@@ -6613,7 +6613,7 @@ var ROWS = [
   ['winback', 'cust', 'C', 0, 0, 'server', 'Lost-lead win-back', 'Leads lost 6 / 12 months ago get an approval item; 30–90 days get a draft. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['inspection_offer', 'cust', 'C', 0, 0, 'server', 'Free roof inspection offer', 'From 15 Mar and 15 Sep: one approval item listing past customers. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
   ['social_drafts', 'cust', 'C', 0, 0, 'server', 'Before / after social drafts', 'Daily before/after social post drafts for ✅ Approvals.'],
-  ['mkt_autopilot', 'cust', 'C', 0, 0, 'server', 'Marketing autopilot', 'Weekly posts, monthly e-mail, door-hanger lists, review replies, Sunday plan. Owner 12/17 (CUSTTEXT3): off — owner: only the main 5 (welcome with the portal link, unsigned paper at 7 days, invoice sent, due in 3 / 1 days, thank-you + review on paid completion). An admin may switch it on.'],
+  ['mkt_autopilot', 'staff', 'B', 0, 1, 'server', 'Auto marketing (drafts)', 'Owner 12/25: ON. Every Sunday next week\'s three posts (with the Google Business post and a thank-you after a 5-star review) go on ✅ Approvals as ONE card; replies to reviews are drafted. Nothing posts until a person approves it. The monthly customer e-mail and the door-hanger lists stay OFF until an admin ticks them in Marketing → Auto marketing.'],   /* patch MKTCONNECT */
   ['mkt_trends', 'staff', 'B', 0, 1, 'server', 'Marketing trends + spend suggestions', 'Monday morning: the 📈 Trends snapshot, the best posting times for the Week plan / Autopilot, and ad spend suggestions on ✅ Approvals (Owner / Admin). Nothing changes and nothing posts until a person approves.'],   /* patch MKTTRENDS */
   ['mkt_holposts', 'staff', 'B', 0, 1, 'server', '🎄 Holiday posts (drafts)', 'Owner 12/23: 10 days before each holiday, one post with a picture for GrayCo\'s own pages goes on ✅ Approvals for the admins and the office. Nothing posts until one of them approves it.'],   /* patch HOLPOST */
   ['mkt_dailyposts', 'staff', 'B', 0, 1, 'server', 'Daily posts (drafts)', 'Owner 12/23: a ready post with words and a picture for every day, two weeks ahead, in Marketing → Content calendar. Drafts only: a post goes out only after a person drops it on a day (an admin or the office) or approves it.'],   /* patch POSTCAL */
@@ -6731,7 +6731,9 @@ var MIGRATIONS = [
   /* patch PORTALFIRST */
   { id: '_gcAutoMig_portalfirst1', why: 'Owner 12/22 (PORTALFIRST): very few e-mails and texts — updates, reminders and offers live in the customer portal; the welcome, papers to sign, invoices and the thank-you stay; the portal app’s own notifications (only phones that turned them on) are ON',
     set: { portal_docs_notice: false, weekly_update: false, customer_app_push: true, monthly_statements: false, one_year_note: false, warranty_checkup_offer: false, estimate_followups: false, invoice_email_queue: false,
-      final_invoice_reminders: false, ar_reminders: false, we_need_reminders: false, portal_invite_email: false, appt_confirmations: false, winback: false, inspection_offer: false, event_reminders: false } }
+      final_invoice_reminders: false, ar_reminders: false, we_need_reminders: false, portal_invite_email: false, appt_confirmations: false, winback: false, inspection_offer: false, event_reminders: false } },
+  /* patch MKTCONNECT: a saved "off" that was only the old default becomes on; one a person switched off by hand (_log, op "set") stays off */
+  { id: '_gcAutoMig_automkt1', why: 'Owner 12/25 (MKTCONNECT): auto marketing drafts ON', set: { mkt_autopilot: true }, keepChosen: true }
 ];
 /* → { row (a copy, the pending passes applied), applied: [ids] }; a row that already has every flag comes back unchanged (applied []) */
 function migrate(row, nowIso){
@@ -6739,7 +6741,7 @@ function migrate(row, nowIso){
   MIGRATIONS.forEach(function(m){
     if (r[m.id]) return;
     var log = Array.isArray(r._log) ? r._log.slice() : [];
-    Object.keys(m.set || {}).forEach(function(k){ if (!BY[k]) return; var was = valueOf(r, k); r[k] = m.set[k]; if (was !== m.set[k]) log.unshift({ key: k, on: m.set[k], by: 'owner defaults', byName: m.why, at: at, op: m.id }); });
+    Object.keys(m.set || {}).forEach(function(k){ if (!BY[k]) return; if (m.keepChosen) { var last = log.filter(function(e){ return e && e.key === k; })[0]; if (last && last.on === false && last.op === 'set') return; } var was = valueOf(r, k); r[k] = m.set[k]; if (was !== m.set[k]) log.unshift({ key: k, on: m.set[k], by: 'owner defaults', byName: m.why, at: at, op: m.id }); });
     (m.drop || []).forEach(function(k){ if (k in r) delete r[k]; });
     r._log = log.slice(0, 200);
     r[m.id] = { at: at, set: Object.keys(m.set || {}), drop: (m.drop || []).slice() };
@@ -10209,11 +10211,11 @@ W._gcMMTabs = [
   { id: 'mmt_cal', ic: '🗓', l: 'Content calendar', sec: 'calendar', also: [] },
   { id: 'mmt_reviews', ic: '⭐', l: 'Reviews & referrals', sec: 'reviews', also: ['refprog'] },
   { id: 'mmt_ads', ic: '🎯', l: 'Ads', sec: 'adshub', also: ['adsrest', 'ads', 'library'] },
-  { id: 'mmt_media', ic: '🗂', l: 'Media library', sec: 'media', also: [] },
+  { id: 'mmt_media', ic: '🗂', l: 'Media library', sec: 'media', also: ['youtube'] },
   { id: 'mmt_jobs', ic: '🏗', l: 'Jobs & photos', sec: 'mmjobs', also: [] },   /* MMJOBS (owner 11/10): every job, its photos and notes — no money */
   { id: 'mmt_team', ic: '📅', l: 'Team schedule', sec: 'mmteam', also: [] },   /* MMJOBS: where the team is this week and next */
   { id: 'mmt_ideas', ic: '💡', l: 'Ideas board', sec: 'experiments', also: ['ideas'] },
-  { id: 'mmt_logins', ic: '🔗', l: 'Marketing logins', sec: 'logins', also: [] }
+  { id: 'mmt_logins', ic: '🔗', l: 'Marketing logins', sec: 'logins', also: ['connect'] }
 ];
 /* patch MMTABS: the marketing sign-in pages (links only — never a password or key); soon = not set up yet */
 W._gcMktLogins = [
@@ -12968,7 +12970,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.627-2026-12-26-r360 -->
+<!-- GrayCo CRM Build: 33.628-2026-12-26-r361 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -13957,7 +13959,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.627-2026-12-26-r360");
+  console.log("[GC] Build 33.628-2026-12-26-r361");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -14005,7 +14007,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.627-2026-12-26-r360"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.628-2026-12-26-r361"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -166182,9 +166184,9 @@ var GETTING_STARTED = [
   { id: 'gs_gbp', t: 'Claim / verify the Google Business Profile', how: 'Go to business.google.com, search GrayCo Construction Services, claim it and finish the verification (postcard, phone or video).', url: 'https://business.google.com/' },
   { id: 'gs_fb', t: 'Make sure the Facebook Page exists and is a business Page', how: 'facebook.com/pages → your Page → Settings. It must be a Page (not a personal profile) and you must be its admin.', url: 'https://www.facebook.com/pages/?category=your_pages' },
   { id: 'gs_ig', t: 'Switch Instagram to a Business account and link it to the Page', how: 'Instagram app → Settings → Account type → Switch to professional → Business. Then Facebook Page → Settings → Linked accounts → Instagram.', url: 'https://www.instagram.com/' },
-  { id: 'gs_connect', t: 'Connect them to the CRM (docs/SOCIAL-SETUP.md)', how: 'Follow docs/SOCIAL-SETUP.md step by step — or ask whoever set up Netlify to paste the keys. The status lights in Social turn green when it works.', sec: 'social' },
+  { id: 'gs_connect', t: 'Connect them to the CRM', how: 'Press Connect next to each one. Green means it works.', sec: 'connect' },
   { id: 'gs_review', t: 'Add the Google review link', how: 'Google Business Profile → “Ask for reviews” → copy the link → paste it in Google → Review link.', sec: 'google' },
-  { id: 'gs_autopilot', t: 'Turn on Autopilot', how: 'Marketing → Autopilot → On. The CRM drafts the posts and e-mails; you just approve them on your phone.', sec: 'autopilot' }
+  { id: 'gs_autopilot', t: 'Auto marketing', how: 'It is on. The CRM makes the posts. You approve them on your phone.', sec: 'autopilot' }
 ];
 
 return {
@@ -166547,7 +166549,7 @@ function F(k, label, type, extra){
   if (type === 'checkbox') return '<label style="display:flex;gap:6px;align-items:center;font-weight:600"><input type="checkbox" data-f="' + k + '"' + (v ? ' checked' : '') + '> ' + esc(label) + '</label>';
   return '<label>' + esc(label) + '</label><input data-f="' + k + '" type="' + (type || 'text') + '" value="' + esc(v) + '" style="width:100%"' + (extra && extra.ph ? ' placeholder="' + esc(extra.ph) + '"' : '') + '>';
 }
-function chip(st){ st = s(st) || 'draft'; var L = { draft: 'Draft', waiting: 'Waiting for approval', approved: 'Approved — scheduled', sending: 'Sending…', sent: 'Sent', posting: 'Posting…', posted: 'Posted', rejected: 'Not approved', failed: 'Failed', done: 'Done' }; return '<span class="gmt-chip ' + esc(st) + '">' + esc(L[st] || st) + '</span>'; }
+function chip(st){ st = s(st) || 'draft'; var L = { draft: 'Draft', waiting: 'Waiting for approval', approved: 'Approved — scheduled', sending: 'Sending…', sent: 'Sent', posting: 'Posting…', posted: 'Posted', rejected: 'Not approved', failed: 'Failed', done: 'Done', expired: 'Day passed' }; return '<span class="gmt-chip ' + esc(st) + '">' + esc(L[st] || st) + '</span>'; }
 
 /* ══════════════════════════════════ the sections ══════════════════════════════════ */
 var VIEWS = {};
@@ -166731,14 +166733,7 @@ function netLights(){
     (st.ayrshare ? ' <span class="gmt-chip approved">via Ayrshare</span>' : '');
 }
 function setupCard(){
-  return '<div class="gmt-card" data-gmt="social-setup" style="border-color:' + B.gold + '"><h2>🔌 Connect Facebook, Instagram and Google so the CRM can post for you</h2>' +
-    '<div>Until they are connected, every approved post waits with a <b>“Copy + open”</b> button: one tap copies the caption, downloads the picture and opens Facebook or Google Business — you paste and post.</div>' +
-    '<h3>What you (the owner) need to do — about 30 minutes, once</h3><ol style="margin:0;padding-left:20px;line-height:1.7">' +
-    '<li><b>Facebook + Instagram:</b> make a free Meta developer app (developers.facebook.com → My Apps → Create app → “Business”), add yourself as admin, get a <b>long-lived Page token</b>. In development mode it can post to your own Page — no App Review needed.</li>' +
-    '<li>Put <code>META_PAGE_ID</code>, <code>META_PAGE_TOKEN</code> and <code>META_IG_USER_ID</code> in Netlify → Site settings → Environment variables.</li>' +
-    '<li><b>Google Business Profile:</b> request API access from Google (a form — it can take several days), then add <code>GBP_ACCOUNT_ID</code>, <code>GBP_LOCATION_ID</code>, <code>GBP_REFRESH_TOKEN</code>.</li>' +
-    '<li><b>Easier option:</b> sign up for Ayrshare (one paid key posts to all of them) and add just <code>AYRSHARE_API_KEY</code>.</li></ol>' +
-    '<div class="gmt-muted" style="margin-top:6px">Every click is written out in <b>docs/SOCIAL-SETUP.md</b>. Keys go in Netlify only — never in an e-mail, a text or the CRM.</div></div>';
+  return '<div class="gmt-card" data-gmt="social-setup"><h2>Facebook, Instagram and Google are not connected</h2><p>Until then an approved post waits with a “Copy + open” button.</p>' + (full() ? '<button class="gmt-btn" data-a="go" data-sec="connect">Connect</button>' : '') + '</div>';   /* patch MKTCONNECT */
 }
 VIEWS.social = function(){
   if (UI.form && UI.form.kind === 'post') return postEditor();
@@ -167204,29 +167199,29 @@ ACT['idea-start'] = function(b){
 };
 
 /* ── Autopilot ── */
-function autoCfg(){ var a = cfg().autopilot || {}; return { on: a.on === true, postsPerWeek: +a.postsPerWeek || 3, networks: arr(a.networks).length ? arr(a.networks) : ['facebook', 'instagram', 'gbp'], times: arr(a.times).length ? arr(a.times) : C.DEFAULT_TIMES, monthlyEmail: a.monthlyEmail !== false, neighbor: a.neighbor !== false, reviewThanks: a.reviewThanks !== false, gbpWeekly: a.gbpWeekly !== false }; }
+function autoCfg(){ var a = cfg().autopilot || {}, tick = function(k){ return !!(a.ticked && a.ticked[k] && a.ticked[k].on === true); }; return { on: !(a.on === false && !!s(a.onAt)),   /* patch MKTCONNECT: same rule as _lib/mkt.js */ postsPerWeek: +a.postsPerWeek || 3, networks: arr(a.networks).length ? arr(a.networks) : ['facebook', 'instagram', 'gbp'], times: arr(a.times).length ? arr(a.times) : C.DEFAULT_TIMES, monthlyEmail: tick('monthlyEmail'), neighbor: tick('neighbor'), reviewThanks: a.reviewThanks !== false, gbpWeekly: a.gbpWeekly !== false }; }
 VIEWS.autopilot = function(){
-  var A = autoCfg(), x = monthSummary(), adm = isAdmin();
-  var h = '<div class="gmt-card" data-gmt="autopilot"><h2>🤖 Marketing Autopilot — ' + (A.on ? '<span class="gmt-chip posted">ON</span>' : '<span class="gmt-chip">OFF</span>') + '</h2>' +
-    '<div>You don’t need to know marketing. Every week the CRM drafts <b>3 social posts</b> (a finished job’s before/after, a tip, a review or community post) and <b>1 Google Business post</b>; every month the <b>seasonal news@ e-mail</b>; after each finished job the <b>neighbor door-hanger list</b>; after each new 5-star review a <b>thank-you post</b>. Everything lands in <b>Approvals</b> — tap ✅ and it goes out on schedule.</div>' +
-    (adm ? '<div class="gmt-row" style="margin-top:10px"><button class="gmt-btn ' + (A.on ? 'r' : 'g') + '" data-a="ap-toggle">' + (A.on ? 'Turn Autopilot off' : '▶ Turn Autopilot on') + '</button><button class="gmt-btn o" data-a="ap-now" data-w="1">Draft this week’s posts now</button><button class="gmt-btn o" data-a="ap-now" data-m="1">Draft this month’s e-mail now</button><button class="gmt-btn o" data-a="ap-run">Send / post what is approved and due</button></div>' : '<div class="gmt-muted" style="margin-top:6px">Owner 1 or Owner 2 turn it on.</div>') + '</div>';
+  var A = autoCfg(), x = monthSummary(), adm = isAdmin(), sp0 = cfg().socPlan || {}, PLAN = !(sp0.on === false && sp0.atSet);
+  var h = '<div class="gmt-card" data-gmt="autopilot"><h2>🤖 Auto marketing: ' + (A.on ? '<span class="gmt-chip posted">ON</span>' : '<span class="gmt-chip">OFF</span>') + '</h2>' +
+    '<div>' + (PLAN ? 'Every Sunday the CRM makes next week’s <b>three posts</b> (a finished job, a tip, or a thank-you after a 5-star review; also for Google Business). You get <b>one card</b> for the week on <b>Approvals</b>.' : 'The three posts a week are <b>switched off</b> on the Week plan page.') + ' Nothing goes out until someone approves it. The customer e-mail and the door-hanger lists are made only when you tick them below.</div>' +
+    (adm ? '<div class="gmt-row" style="margin-top:10px"><button class="gmt-btn ' + (A.on ? 'r' : 'g') + '" data-a="ap-toggle">' + (A.on ? 'Turn auto marketing off' : 'Turn auto marketing on') + '</button><button class="gmt-btn o" data-a="ap-now" data-w="1">Draft this week’s posts now</button><button class="gmt-btn o" data-a="ap-now" data-m="1">Draft this month’s e-mail now</button><button class="gmt-btn o" data-a="ap-run">Send / post what is approved and due</button></div>' : '<div class="gmt-muted" style="margin-top:6px">An admin turns it on or off.</div>') + '</div>';
   h += '<div class="gmt-two"><div class="gmt-card"><h2>⚙ Settings</h2>' + (adm ? '' : '<div class="gmt-muted">Only an admin can change these.</div>') +
-    '<label>Posts per week</label><select data-ch="ap-ppw"' + (adm ? '' : ' disabled') + '>' + [1, 2, 3, 4, 5].map(function(n){ return '<option' + (A.postsPerWeek === n ? ' selected' : '') + '>' + n + '</option>'; }).join('') + '</select>' +
+    '' +
     '<label>Networks</label>' + NETS.map(function(n){ return '<label style="display:inline-flex;gap:6px;margin-right:12px;font-weight:600"><input type="checkbox" data-ch="ap-net" data-net="' + n.v + '"' + (A.networks.indexOf(n.v) >= 0 ? ' checked' : '') + (adm ? '' : ' disabled') + '> ' + n.ic + ' ' + n.l + '</label>'; }).join('') +
-    '<label>Best posting times (Central)</label>' + A.times.map(function(t, i){ return '<div class="gmt-row" style="margin:3px 0"><select data-ch="ap-time" data-i="' + i + '" data-k="d"' + (adm ? '' : ' disabled') + '>' + C.DAYS.map(function(d, di){ return '<option value="' + di + '"' + (+t.d === di ? ' selected' : '') + '>' + d + '</option>'; }).join('') + '</select><select data-ch="ap-time" data-i="' + i + '" data-k="h"' + (adm ? '' : ' disabled') + '>' + [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20].map(function(hh){ return '<option value="' + hh + '"' + (+t.h === hh ? ' selected' : '') + '>' + ((hh % 12) || 12) + (hh < 12 ? ' AM' : ' PM') + '</option>'; }).join('') + '</select></div>'; }).join('') +
-    [['monthlyEmail', 'Monthly seasonal e-mail (+ anniversary home reports)'], ['neighbor', 'Door-hanger list after each finished job'], ['reviewThanks', 'Thank-you post after each new 5-star Google review'], ['gbpWeekly', 'Weekly Google Business post']].map(function(o){ return '<label style="display:flex;gap:6px;font-weight:600"><input type="checkbox" data-ch="ap-opt" data-k="' + o[0] + '"' + (A[o[0]] ? ' checked' : '') + (adm ? '' : ' disabled') + '> ' + esc(o[1]) + '</label>'; }).join('') + '</div>';
+    '' +
+    [['monthlyEmail', 'Monthly e-mail to customers'], ['neighbor', 'Door-hanger list after each finished job'], ['reviewThanks', 'Thank-you post after a new 5-star review'], ['gbpWeekly', 'Google Business post every week']].map(function(o){ return '<label style="display:flex;gap:6px;font-weight:600"><input type="checkbox" data-ch="ap-opt" data-k="' + o[0] + '"' + (A[o[0]] ? ' checked' : '') + (adm ? '' : ' disabled') + '> ' + esc(o[1]) + '</label>'; }).join('') + '</div>';
   h += '<div class="gmt-card"><h2>📈 Marketing this month</h2><div class="gmt-kpis">' + monthSummaryKpis() + '</div>' +
     '<h3>What went out</h3>' + (x.posted.length || x.mails.length ? '<ul style="margin:0;padding-left:18px;font-size:13px">' + x.posted.map(function(p){ var r = p.results || {}; var l = Object.keys(r).filter(function(k){ return r[k] && r[k].url; }).map(function(k){ return '<a href="' + esc(r[k].url) + '" target="_blank" rel="noopener">' + esc(k) + '</a>'; }).join(' · '); var i = p.insights || {}; var f = i.facebook || {}; return '<li>📱 ' + esc(p.title || 'Post') + ' — ' + esc(s(p.postedAt).slice(0, 10)) + (l ? ' · ' + l : '') + (f.likes || f.reach ? ' · ' + (f.likes || 0) + ' likes, ' + (f.reach || 0) + ' reached' : '') + '</li>'; }).join('') + x.mails.map(function(c){ return '<li>✉️ ' + esc(c.title || c.subject) + ' — ' + ((c.stats && c.stats.sent) || 0) + ' sent</li>'; }).join('') + '</ul>' : '<div class="gmt-muted">Nothing yet this month.</div>') +
     '<h3>Leads by UTM (this month)</h3>' + (x.utmLeads.length ? '<table>' + (function(){ var by = {}; x.utmLeads.forEach(function(l){ var k = s(l.utmCampaign || l.utm_campaign || (l.attribution && l.attribution.fields && l.attribution.fields.utm_campaign)); by[k] = (by[k] || 0) + 1; }); return Object.keys(by).map(function(k){ return '<tr><td>' + esc(k) + '</td><td>' + by[k] + '</td></tr>'; }).join(''); })() + '</table>' : '<div class="gmt-muted">No tagged leads yet — use the UTM builder (Google).</div>') +
     (isAdmin() ? '<button class="gmt-btn o" data-a="ap-ins" style="margin-top:8px">Refresh likes / reach</button>' : '') + '</div></div>';
   return h;
 };
-function setAuto(patch){ setCfg({ autopilot: Object.assign({}, cfg().autopilot || {}, autoCfg(), patch) }); }
-ACT['ap-toggle'] = function(){ var on = !autoCfg().on; setAuto({ on: on, onBy: myName(), onAt: nowIso() }); var gs = Object.assign({}, cfg().gs || {}); if (on) { gs.gs_autopilot = true; setCfg({ gs: gs }); } toast(on ? 'Autopilot is ON — drafts arrive in Approvals.' : 'Autopilot is off.'); draw(); };
+function setAuto(patch){ setCfg({ autopilot: Object.assign({}, cfg().autopilot || {}, patch) }); }   /* patch MKTCONNECT: only what a person changed is kept */
+ACT['ap-toggle'] = function(){ var on = !autoCfg().on; setAuto({ on: on, onBy: myName(), onAt: nowIso() }); var gs = Object.assign({}, cfg().gs || {}); if (on) { gs.gs_autopilot = true; setCfg({ gs: gs }); } toast(on ? 'Auto marketing is on. The posts wait on Approvals.' : 'Auto marketing is off.'); draw(); };
 ACT['ap-ppw'] = function(t){ setAuto({ postsPerWeek: +t.value }); };
 ACT['ap-net'] = function(t){ var n = autoCfg().networks.filter(function(x){ return x !== t.getAttribute('data-net'); }); if (t.checked) n.push(t.getAttribute('data-net')); setAuto({ networks: n }); };
 ACT['ap-time'] = function(t){ var tm = JSON.parse(JSON.stringify(autoCfg().times)); tm[+t.getAttribute('data-i')][t.getAttribute('data-k')] = +t.value; setAuto({ times: tm }); };
-ACT['ap-opt'] = function(t){ var p = {}; p[t.getAttribute('data-k')] = t.checked; setAuto(p); };
+ACT['ap-opt'] = function(t){ var p = {}, k = t.getAttribute('data-k'); if (!isAdmin()) return; if (k === 'monthlyEmail' || k === 'neighbor') { p.ticked = Object.assign({}, (cfg().autopilot || {}).ticked || {}); p.ticked[k] = { on: t.checked, by: myName(), at: nowIso() }; } else p[k] = t.checked; setAuto(p); };   /* patch MKTCONNECT */
 ACT['ap-now'] = function(b){ b.disabled = true; MK.push().then(function(){ return api('mkt', { op: 'autopilot', force: true, forceWeek: b.getAttribute('data-w') === '1', forceMonth: b.getAttribute('data-m') === '1' }); }).then(function(j){ var m = j.made || {}; toast(j.ok ? 'Drafted: ' + arr(m.posts).length + ' posts, ' + arr(m.campaigns).length + ' e-mails, ' + arr(m.neighbors).length + ' door-hanger lists — see Approvals.' : 'Autopilot: ' + (j.error || 'try again'), !j.ok); MK.pull(true); try { if (W._gcApprovalsRefresh) W._gcApprovalsRefresh(); } catch (e) {} b.disabled = false; }); };
 ACT['ap-run'] = function(b){ b.disabled = true; api('mkt', { op: 'run' }).then(function(j){ toast(j.ok ? 'Done: ' + arr(j.posts).length + ' posts, ' + arr(j.campaigns).length + ' e-mails handled.' : (j.error || 'try again'), !j.ok); MK.pull(true); b.disabled = false; }); };
 ACT['ap-ins'] = function(){ api('mkt', { op: 'insights' }).then(function(j){ toast(j.ok ? 'Updated ' + j.updated + ' posts.' : (j.error || 'try again'), !j.ok); MK.pull(true); }); };
@@ -169765,7 +169760,7 @@ function weeks(){ return MK.all('socweeks').sort(function(a, b){ return a.id < b
 function curWeek(){ var ws = weeks(); if (STATE.wk) { var w = MK.get('socweeks', STATE.wk); if (w) return w; } var mon = mondayIso(0); return ws.filter(function(w){ return w.id >= mon; }).slice(-1)[0] || ws[0] || null; }
 function mondayIso(addWeeks){ var p = C.ctParts(Date.now()), back = (p.wd + 6) % 7; return new Date(Date.UTC(p.y, p.mo - 1, p.d - back + 7 * (addWeeks || 0))).toISOString().slice(0, 10); }
 function svcLabel(v){ return ({ restoration: '🚨 Restoration', roofing: '🏠 Roofing', remodel: '🛠 Remodel', commercial: '🏢 Commercial' })[v] || v || ''; }
-function stLabel(st){ return ({ draft: 'Draft', waiting: 'Waiting for approval', approved: 'Approved — scheduled', paused: '⏸ Paused', posting: 'Posting…', posted: 'Posted', rejected: 'Not approved', failed: 'Failed' })[st] || st; }
+function stLabel(st){ return ({ draft: 'Draft', waiting: 'Waiting for approval', approved: 'Approved — scheduled', paused: '⏸ Paused', posting: 'Posting…', posted: 'Posted', rejected: 'Not approved', failed: 'Failed', expired: 'Not posted: its day passed' })[st] || st; }
 function versionEditor(p, n){
   var v = (p.versions || {})[n] || {}, k = function(f){ return 'data-soc="' + esc(p.id) + '|' + n + '|' + f + '"'; }, ta = function(f, label, rows, val){ return '<label>' + esc(label) + '</label><textarea ' + k(f) + ' rows="' + rows + '">' + esc(val == null ? v[f] : val) + '</textarea>'; };
   var lines = function(f){ return arr(v[f]).join('\n'); };
@@ -169807,10 +169802,10 @@ function postCard(p, st){
 }
 VIEWS.socweek = function(){
   loadStatus(); loadLib();
-  var st = STATE.st, c = cfg(), sp = c.socPlan || {}, w = curWeek(), h = '';
+  var st = STATE.st, c = cfg(), AON = !(c.autopilot && c.autopilot.on === false && c.autopilot.onAt), sp = { on: AON && !(c.socPlan && c.socPlan.on === false && c.socPlan.atSet) }, w = curWeek(), h = '';   /* patch MKTCONNECT: on by default (planOn in _lib/mkt.js) */
   h += '<div class="gmt-card"><div class="gmt-row" style="justify-content:space-between"><div><h2 style="margin:0">🤖 3-a-week Autopilot plan</h2><div class="gmt-muted">Every Sunday the CRM proposes Monday / Wednesday / Friday posts — a mix of job progress, before/after, testimonials, team, tips and seasonal, ' +
     'restoration first. Each post is written for every platform. Nothing goes out until the week is approved (stage ' + SC.stageCfg(c).stage + ').</div></div>' +
-    '<label style="display:flex;gap:6px;align-items:center;font-weight:800"><input type="checkbox" data-a="soc-plan-on"' + (sp.on ? ' checked' : '') + (office() ? '' : ' disabled') + '> ' + (sp.on ? 'On' : 'Off') + '</label></div>' +
+    '<label style="display:flex;gap:6px;align-items:center;font-weight:800"><input type="checkbox" data-a="soc-plan-on"' + (sp.on ? ' checked' : '') + (office() && AON ? '' : ' disabled') + '> ' + (sp.on ? 'On' : 'Off') + '</label></div>' + (AON ? '' : '<p class="gmt-muted" style="margin:6px 0 0">Auto marketing is off. An admin turns it on under Auto marketing.</p>') +
     '<div class="gmt-row" style="margin-top:8px">' + (office() ? '<button class="gmt-btn" data-a="soc-plan" data-w="next">🗓 Plan next week now</button><button class="gmt-btn o" data-a="soc-plan" data-w="this">Plan this week</button>' : '') +
     '<select data-soc-week>' + weeks().map(function(x){ return '<option value="' + esc(x.id) + '"' + (w && w.id === x.id ? ' selected' : '') + '>Week of ' + esc(x.id) + ' — ' + esc(stLabel(x.status)) + '</option>'; }).join('') + '</select></div></div>';
   if (!w) return h + '<div class="gmt-card"><div class="gmt-muted">No week planned yet — tap “Plan next week now”.</div></div>';
@@ -169819,7 +169814,7 @@ VIEWS.socweek = function(){
   h += '<div class="gmt-card" data-soc-week-card="' + esc(w.id) + '"><div class="gmt-row" style="justify-content:space-between"><div><h2 style="margin:0">The week of ' + esc(w.id) + '</h2><div class="gmt-muted">' +
     posts.map(function(p){ return esc(p.socDay + ': ' + SC.typeLabel(p.socType) + ' · ' + svcLabel(p.socService)); }).join(' &nbsp;·&nbsp; ') + '</div></div>' +
     '<div class="gmt-row">' + chipS(allOk ? 'approved' : w.status, allOk ? 'Approved' : stLabel(w.status)) +
-    (!allOk && office() ? (W._gcMMData && +((STATE.st || {}).stage || 1) < 2 && w.status === 'waiting' ? '<span class="gmt-muted">⏳ Waiting for an admin on ✅ Approvals (stage 1)</span>' : '<button class="gmt-btn g" data-a="soc-approve-week" data-id="' + esc(w.id) + '"' + (STATE.busy === 'week' ? ' disabled' : '') + '>' + (W._gcMMData && +((STATE.st || {}).stage || 1) < 2 ? '📤 Send the week for approval' : '✅ Approve the week') + '</button>')   /* patch MKTFIX8 */ : '') +
+    (!allOk && w.status !== 'expired' && office() ? (W._gcMMData && +((STATE.st || {}).stage || 1) < 2 && w.status === 'waiting' ? '<span class="gmt-muted">⏳ Waiting for an admin on ✅ Approvals (stage 1)</span>' : '<button class="gmt-btn g" data-a="soc-approve-week" data-id="' + esc(w.id) + '"' + (STATE.busy === 'week' ? ' disabled' : '') + '>' + (W._gcMMData && +((STATE.st || {}).stage || 1) < 2 ? '📤 Send the week for approval' : '✅ Approve the week') + '</button>')   /* patch MKTFIX8 */ : '') +
     (w.status === 'draft' && office() ? '<button class="gmt-btn o" data-a="soc-plan" data-w="' + esc(w.id) + '" data-replace="1">↻ Re-plan</button>' : '') + '</div></div>' +
     (w.reason ? '<div class="gmt-warn">Not approved: ' + esc(w.reason) + '</div>' : '') + '</div>';
   posts.forEach(function(p){ h += postCard(p, st); });
@@ -170021,6 +170016,7 @@ function steps(p){
   return '<ol class="gmt-muted"><li>Optional — brightlocal.com → Citation Tracker → create a report for GrayCo.</li><li>Netlify: <code>BRIGHTLOCAL_API_KEY</code>, <code>BRIGHTLOCAL_API_SECRET</code>, <code>BRIGHTLOCAL_REPORT_ID</code>. Then 📍 Listings → “Check with BrightLocal” fills what each site shows.</li></ol>';
 }
 /* patch FBLINK: one key links Facebook and Instagram */
+W._gcSocConn = { one: fbLink, steps: steps, msg: function(){ return FBL.msg; } };   /* patch MKTCONNECT: shown under Connect, First time only */
 var FBL = { busy: false, msg: '', bad: false, pick: null, tok: '' };
 function fbDone(){ return FBL.msg ? '<div class="' + (FBL.bad ? 'gmt-warn' : 'gmt-ok') + '" data-fbl-msg>' + esc(FBL.msg) + '</div>' : ''; }
 function fbLink(){
@@ -254733,7 +254729,22 @@ function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&am
 function crm(){ return W._crm || {}; }
 function creds(){ try { return { u: (localStorage.getItem('grayco_sb_url') || SB).replace(/\/$/, ''), k: localStorage.getItem('grayco_sb_key') || '' }; } catch (e) { return { u: SB, k: '' }; } }
 function docs(){ var d = arr(W._gcProjectDocs); if (!d.length) d = arr(crm().projectDocs); return d; }
-function docId(r){ return 'SENTPDF_' + s(r.id); }
+function docId(r){ return isMail(r) ? s(r.id) : 'SENTPDF_' + s(r.id); }
+/* patch MYEMAIL: a file saved from an e-mail (gc_mail_files, _lib/mailfile.js): the same road, its own words */
+function isMail(r){ return /^mf_[0-9a-f]+$/.test(s(r && r.id)); }
+function mailOld(r){ var id = docId(r); return docs().filter(function(d){ return d && s(d.id) === id; })[0] || null; }
+/* a contract paper from an e-mail never sets a contract amount by itself: it waits (mailWait) until a person says it is the signed one (signOk) */
+function mailSign(r){ return r.signOk === true ? { mailWait: false, signed: true, signedAt: s(r.signOkAt) } : { mailWait: s(r.kind) === 'contract' || !!s(r.sign) }; }
+function mailNeeds(r){ var o = mailOld(r), g; if (r.gone === true) return !!o && o.archived !== true; if (!o) return !haveDoc(r); g = mailSign(r); return Object.keys(g).some(function(k){ return o[k] !== g[k] && !(g[k] === false && o[k] == null); }); }
+function mailDoc(r, p){
+  var id = docId(r);
+  if (r.gone === true) { if (mailOld(r)) upsertDoc({ id: id, archived: true, archivedWhy: 'Moved to another job' }); return true; }   /* the new job has its own row; nothing is deleted */
+  if (mailOld(r)) { upsertDoc(Object.assign({ id: id }, mailSign(r))); return true; }   /* a name or note somebody changed stays */
+  var d = { id: id, pid: p.id, projectId: p.id, cat: 'From e-mail', kind: s(r.kind), name: s(r.name) || 'File from e-mail', ref: s(r.ref), sha256: s(r.sha256), type: s(r.type), size: +r.size || 0, uploadedAt: s(r.savedAt) || s(r.at), uploaded: (s(r.savedAt) || s(r.at)).slice(0, 10),
+    by: s(r.by), source: 'email', from: s(r.from), mailbox: s(r.mailbox), subject: s(r.subject), sentAt: s(r.at), notes: 'From an e-mail by ' + s(r.from) + ' on ' + day(r.at) + (r.subject ? ': "' + s(r.subject) + '"' : ''), portalShare: false, staffOnly: true, hideSubs: true };
+  if (r.priced) d.priced = true; if (s(r.sign)) d.sign = s(r.sign); if (s(r.signFor)) d.signFor = s(r.signFor);
+  upsertDoc(Object.assign(d, mailSign(r))); return true;
+}
 function haveDoc(r){ var id = docId(r), sha = s(r.sha256); return docs().some(function(d){ return d && (s(d.id) === id || (sha && s(d.sha256) === sha && s(d.pid || d.projectId) === s(r.pid))); }); }
 function idb(k){ try { return Promise.resolve(W.idbGet ? W.idbGet(k) : null).then(function(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v; }, function(){ return null; }); } catch (e) { return Promise.resolve(null); } }
 function upsertDoc(d){
@@ -254750,29 +254761,31 @@ function jobOf(pid){ return arr(crm().projects).filter(function(p){ return p && 
 function day(v){ var t = Date.parse(v); return isFinite(t) ? new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : ''; }
 function file(r, pid){
   var p = jobOf(pid); if (!p) return false;
+  if (isMail(r)) return mailDoc(r, p);
   upsertDoc({ id: docId(r), pid: p.id, projectId: p.id, cat: 'Sent PDFs', name: s(r.name) || 'Sent PDF.pdf', ref: s(r.ref), sha256: s(r.sha256), type: 'application/pdf', size: +r.size || 0,
     uploadedAt: s(r.at) || new Date().toISOString(), uploaded: s(r.at).slice(0, 10), by: s(r.by), source: 'sent-email', sentTo: arr(r.to).join(', '), subject: s(r.subject),
     notes: 'E-mailed by ' + s(r.by) + ' to ' + arr(r.to).join(', ') + ' on ' + day(r.at) + (r.subject ? ' — "' + s(r.subject) + '"' : ''), portalShare: false, staffOnly: true, hideSubs: true });
   return true;
 }
 function pull(force){
+  if (S.busy && force) S.again = true;   /* two files saved right after each other: look once more when this look is done */
   if (S.busy || (!force && Date.now() - S.at < 170000)) return Promise.resolve(S.rows);
   var c = creds(); if (!c.u || !c.k) return Promise.resolve(S.rows);
   S.busy = true;
-  return W.fetch(c.u + '/rest/v1/gc_kv?select=value&key=eq.gc_sent_pdfs', { headers: { apikey: c.k, Authorization: 'Bearer ' + c.k }, cache: 'no-store' })
+  return W.fetch(c.u + '/rest/v1/gc_kv?select=key,value&key=in.("gc_sent_pdfs","gc_mail_files")' + (force ? '&limit=' + (10 + (S.n = (S.n || 0) + 1) % 900) : '') /* right after a save: a new question, not the answer the page keeps for 2 seconds */, { headers: { apikey: c.k, Authorization: 'Bearer ' + c.k }, cache: 'no-store' })
     .then(function(r){ return r.ok ? r.json() : null; }, function(){ return null; })
     .then(function(rows){
-      S.busy = false; S.at = Date.now();
+      S.busy = false; S.at = Date.now(); if (S.again) { S.again = false; ST(function(){ pull(true); }, 60); }
       if (!Array.isArray(rows)) return S.rows;
-      var v = rows[0] ? rows[0].value : []; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } }
-      S.rows = arr(v).filter(function(r){ return r && r.ref; });
-      var n = 0; S.rows.forEach(function(r){ if (r.pid && jobOf(r.pid) && !haveDoc(r)) { if (file(r, r.pid)) n++; } });
-      if (n) { try { console.log('[GC] 📎 ' + n + ' PDF(s) e-mailed out put in their jobs (patch SENTPDF)'); } catch (e) {} }
+      var v = []; rows.forEach(function(x){ var y = x && x.value; if (typeof y === 'string') { try { y = JSON.parse(y); } catch (e) { y = []; } } v = v.concat(arr(y)); });
+      S.rows = v.filter(function(r){ return r && r.ref; });
+      var n = 0; S.rows.forEach(function(r){ if (r.pid && jobOf(r.pid) && (isMail(r) ? mailNeeds(r) : !haveDoc(r))) { if (file(r, r.pid)) n++; } });
+      if (n) { try { console.log('[GC] 📎 ' + n + ' file(s) from e-mail put in their jobs (patch SENTPDF)'); } catch (e) {} }
       paint();
       return S.rows;
     }, function(){ S.busy = false; return S.rows; });
 }
-function unmatched(){ return S.rows.filter(function(r){ return !(r.pid && jobOf(r.pid)) && !docs().some(function(d){ return d && s(d.id) === docId(r); }); }); }
+function unmatched(){ return S.rows.filter(function(r){ return !isMail(r) && !(r.pid && jobOf(r.pid)) && !docs().some(function(d){ return d && s(d.id) === docId(r); }); }); }
 function open(r){ try { if (typeof W._gcFileBlob === 'function') { W._gcFileBlob(r.ref).then(function(b){ var u = URL.createObjectURL(b); W.open(u, '_blank'); ST(function(){ URL.revokeObjectURL(u); }, 60000); }); } } catch (e) {} }
 function link(r){
   var q = W.prompt('Which job is "' + s(r.name) + '" for? Type part of the job name, the customer or the PO (e.g. S251):', '');
@@ -254802,6 +254815,7 @@ function paint(){
   } catch (e) {}
 }
 W._gcSentPdfs = { pull: pull, list: function(){ return S.rows.slice(); }, unmatched: unmatched, link: link, open: open, _file: file };
+W._gcMailFiles = { pull: pull, list: function(){ return S.rows.filter(isMail); } };
 ST(function(){ pull(true); }, 20000);
 SI(function(){ if (!D.hidden) pull(false); }, 180000);
 SI(function(){ if (!D.hidden && S.rows.length) paint(); }, 4000);
@@ -255083,6 +255097,288 @@ D.addEventListener('change', function(e){ var t = e.target; if (!t || !t.getAttr
 var qT = 0; D.addEventListener('input', function(e){ var t = e.target, a = t && t.hasAttribute && (t.hasAttribute('data-mka-q') ? 'q' : t.hasAttribute('data-mka-pq') ? 'pq' : ''); if (!a) return; ST[a] = t.value; ST.n = 60; clearTimeout(qT); qT = nST(function(){ var p = t.selectionStart; X.draw(); var n = D.querySelector('[data-mka-' + a + ']'); if (n) { n.focus(); try { n.setSelectionRange(p, p); } catch (x) {} } }, 250); }, true);
 }
 W._gcMktActive = { state: function(){ var j = ST.d && ST.d.j; return { mm: isMM(), jobs: j && (j.jobs || []).length, photos: j && (j.photos || []).length, f: ST.f }; } };
+})();
+</script>
+<script id="gc-patch-mktconn">
+/* __GC_PATCH_MKTCONN__ (patch MKTCONNECT; owner 12/25: "I need to make sure my auto marketing is on", "pull up YouTube videos and see our
+   YouTube"). The "Auto marketing" card on the Marketing front page, 📺 YouTube, and "Ready to post" in the Media library.
+   Server: netlify/functions/mkt-connect.js. No timers; a post goes out only after Approve. Copy: tools/mktconn_block.js. Console: _gcMktConn.state() */
+(function(){
+'use strict';
+if (window.__GC_PATCH_MKTCONN__) return; window.__GC_PATCH_MKTCONN__ = true;
+var W = window, D = document, nST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout.bind(W), X = null, tries = 0;
+(function boot(){ X = W._gcMktExt; if (!X || !X.VIEWS || !X.SECS || !X.ACT || !X.VIEWS.media) { if (tries++ < 240) nST(boot, 500); return; } install(); })();
+var A = { d: null, at: 0, busy: false }, Y = { d: null, at: 0, busy: false, play: '', title: '', msg: '', edit: false, saving: false, hits: null, q: '', st: null }, R = { items: null, busy: false, err: '', g: '', all: false, id: '', w: 0, text: null, day: null, busyUse: false };
+var LIVE = 'https://crm.grayco-cs.com', GROUPS = ['Fire', 'Water', 'Storm and trees', 'Construction', 'Awareness', 'Holidays'];
+function install(){
+var VIEWS = X.VIEWS, ACT = X.ACT, esc = X.esc, s = X.s, arr = X.arr, api = X.api, draw = X.draw, toast = X.toast, MK = X.MK, C = X.C;
+var css = D.createElement('style'); css.id = 'gc-mkc-css';
+css.textContent = '.mkc h2{color:#1f2937!important;font-size:17px}.mkc .gmt-btn{min-height:44px;font-size:14px}.mkc .gmt-btn.o{color:#1f2937;border-color:#cbd5e1}.mkc .gmt-muted{color:#4b5563;font-size:13px}.mkc p{margin:4px 0;font-size:14px;line-height:1.45}.mkc input:not([type=checkbox]),.mkc textarea,.mkc select{font-size:16px;min-height:44px;box-sizing:border-box}' +
+  '.mkc-on{display:inline-block;padding:2px 10px;border-radius:99px;font-weight:800;background:#dcfce7;color:#166534}.mkc-off{background:#e5e7eb;color:#374151}.mkc-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}' +
+  '.mkc-ask{display:flex;gap:8px;margin-top:10px}.mkc-ask input{flex:1;min-width:0}.mkc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-top:12px}.mkc-v{border:0;background:none;padding:0;text-align:left;font:inherit;color:#1f2937;cursor:pointer;min-width:0}' +
+  '.mkc-v span.p{position:relative;display:block;border-radius:10px;overflow:hidden;background:#111827;aspect-ratio:16/9}.mkc-v span.p.sq{aspect-ratio:1/1;background:#e5e7eb}.mkc-v img{width:100%;height:100%;object-fit:cover;display:block}.mkc-v .go{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:46px;height:46px;border-radius:50%;background:rgba(17,24,39,.78);color:#fff;display:flex;align-items:center;justify-content:center;font-size:18px;padding-left:3px;box-sizing:border-box}' +
+  '.mkc-v b{display:block;font-size:14px;margin-top:6px;line-height:1.3;overflow-wrap:anywhere}.mkc-v small{color:#4b5563;font-size:13px}.mkc-pl{position:relative;aspect-ratio:16/9;background:#111827;border-radius:12px;overflow:hidden;margin-top:12px;max-width:900px}.mkc-pl iframe{position:absolute;inset:0;width:100%;height:100%;border:0}' +
+  '.mkc-big{width:100%;max-width:520px;max-height:70vh;object-fit:contain;border-radius:12px;background:#111827;display:block}.mkc-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}' +
+  '@media(max-width:700px){.mkc-two{grid-template-columns:1fr}.mkc-grid{grid-template-columns:1fr 1fr;gap:10px}.mkc-row>.gmt-btn{flex:1 1 140px}.mkc-ask{flex-wrap:wrap}.mkc-ask .gmt-btn{flex:1 1 100%}}';
+D.head.appendChild(css);
+var at = X.SECS.findIndex(function(x){ return x.id === 'media'; });
+[{ id: 'youtube', ic: '📺', l: 'YouTube', d: 'Our newest videos, and any YouTube video, played here' }].forEach(function(x){ if (!X.SECS.some(function(y){ return y.id === x.id; })) X.SECS.splice(at < 0 ? X.SECS.length : at, 0, x); });
+X.SECS.forEach(function(x){ if (x.id === 'autopilot') { x.l = 'Auto marketing'; x.d = 'The CRM makes your posts every week. You approve them'; } });
+function call(o){ return api('mkt-connect', o).then(null, function(){ return { ok: false, error: 'No connection. Try again.' }; }); }
+function isUp(sec){ return X.UI.sec === sec; }
+/* a list that came in while somebody types: draw, then put the cursor back */
+function again(sec){ if (!isUp(sec)) return; var a = D.activeElement, n = a && a.closest && a.closest('.mkc') && a.name ? [a.closest('form') && a.closest('form').getAttribute('data-mkc-form'), a.selectionStart] : null; draw(); if (n && n[0]) { var f = D.querySelector('[data-mkc-form="' + n[0] + '"] input'); if (f) { f.focus(); try { f.setSelectionRange(n[1], n[1]); } catch (e) {} } } }
+
+/* ── 1. the card on the front page ── */
+function loadAuto(force){
+  if (A.busy || (!force && A.d && Date.now() - A.at < 60000)) return; A.busy = true;
+  api('mkt', { op: 'status' }).then(function(j){ A.busy = false; A.at = Date.now(); A.d = j && j.ok && j.auto ? j : (A.d || { bad: true }); if (isUp('home')) X.redrawSoon(); }, function(){ A.busy = false; A.at = Date.now(); A.d = A.d || { bad: true }; });
+}
+var PL = [['facebook', 'Facebook'], ['instagram', 'Instagram'], ['gbp', 'Google Business'], ['tiktok', 'TikTok'], ['linkedin', 'LinkedIn']];
+function list(l){ return l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]; }
+function autoCard(){
+  loadAuto(); var j = A.d, a = j && j.auto; if (!a) return j && j.bad ? '' : '<div class="gmt-card mkc" data-mkc-auto><h2>Auto marketing</h2><p class="gmt-muted">Looking…</p></div>';
+  var P = j.places || {}, up = PL.filter(function(p){ return P[p[0]]; }).map(function(p){ return p[1]; }), main = PL.slice(0, 3).filter(function(p){ return !P[p[0]]; }).map(function(p){ return p[1]; });
+  var on = [], off = []; (a.plan ? on : off).push('three posts a week' + (a.gbp ? ', also for Google Business' : '')); (a.thanks ? on : off).push('a thank-you after a 5-star review'); on.push('answers to reviews'); (a.email ? on : off).push('the monthly customer e-mail'); (a.doors ? on : off).push('door-hanger lists');
+  var n = a.waiting, adm = X.isAdmin();
+  var h = '<div class="gmt-card mkc" data-mkc-auto><h2>Auto marketing: <span class="mkc-on' + (a.on ? '' : ' mkc-off') + '">' + (a.on ? 'ON' : 'OFF') + '</span></h2>';
+  if (a.on) h += '<p><b>It makes:</b> ' + esc(list(on)) + '.</p>' + (off.length ? '<p class="gmt-muted">Off: ' + esc(list(off)) + '.</p>' : '') + '<p>Nothing goes out until someone approves it.</p>';
+  else h += '<p>' + (a.offBy ? esc(a.offBy) + ' turned it off' + (a.offAt ? ' on ' + esc(day(a.offAt)) : '') + '.' : 'It is switched off in Admin, Automations.') + '</p>';
+  h += '<p><b>Posts to:</b> ' + (up.length ? esc(list(up)) : 'nowhere yet') + (main.length ? '. <span style="color:#9a3412">Not connected: ' + esc(list(main)) + '.</span>' : '.') + '</p><div class="mkc-row">';
+  if (n) h += '<button class="gmt-btn" data-a="mkc-wait">' + n + ' waiting for approval</button>';
+  if (!a.on && adm) h += '<button class="gmt-btn" data-a="mkc-on">Turn it on</button>';
+  if (main.length) h += '<button class="gmt-btn' + (n ? ' o' : '') + '" data-a="mkc-connect">Connect</button>';
+  h += '<button class="gmt-btn o" data-a="go" data-sec="autopilot">Settings</button></div></div>';
+  return h;
+}
+function day(iso){ var d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
+var home0 = VIEWS.home; VIEWS.home = function(){ var h = home0.apply(this, arguments); return X.full() ? autoCard() + h : h; };
+ACT['mkc-wait'] = function(){ var mm = false; try { mm = W._gcIsMM && W._gcIsMM(); } catch (e) {} X.go(mm && VIEWS.mmappr ? 'mmappr' : 'approvals'); };
+ACT['mkc-connect'] = function(){ X.go('connect'); };
+ACT['mkc-on'] = function(b){
+  if (!X.isAdmin()) return; b.disabled = true;
+  X.setCfg({ autopilot: Object.assign({}, X.cfg().autopilot || {}, { on: true, onBy: X.myName(), onAt: X.nowIso() }) });
+  MK.push().then(function(){ return A.d && A.d.auto && A.d.auto.gate === false ? api('automations', { set: { mkt_autopilot: true } }) : { ok: true }; }).then(function(j){ if (j && j.error) toast(j.error, true); else toast('Auto marketing is on. The posts wait on Approvals.'); loadAuto(true); }, function(){ toast('Not saved. Try again.', true); b.disabled = false; });
+};
+
+/* ── 2. YouTube ── */
+var RX = /(?:youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^#\s]*&)?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/i;
+function vid(t){ var m = RX.exec(s(t)); return m ? m[1] : ''; }
+function loadYt(force){ if (Y.busy || (!force && Y.d && Date.now() - Y.at < 5 * 60e3)) return; Y.busy = true; call({ op: 'yt_get' }).then(function(j){ Y.busy = false; Y.at = Date.now(); if (j && j.ok) Y.d = j; else Y.d = Y.d || { ok: false, videos: [], error: s(j && j.error) || 'YouTube could not be loaded. Try again.' }; again('youtube'); }); }
+function tile(v){ var n = Y.d && Y.d.views && Y.d.views[v.id]; if (n == null) n = v.views; return '<button type="button" class="mkc-v" data-a="yt-play" data-id="' + esc(v.id) + '" data-t="' + esc(v.title) + '"><span class="p"><img loading="lazy" alt="" src="https://i.ytimg.com/vi/' + esc(v.id) + '/mqdefault.jpg"><span class="go">▶</span></span><b>' + esc(v.title || 'Video') + '</b><small>' + esc([v.by, day(v.at), n ? Number(n).toLocaleString('en-US') + ' views' : ''].filter(Boolean).join(' · ')) + '</small></button>'; }
+function player(){ if (!Y.play) return ''; return '<div class="gmt-card mkc" data-mkc-player><div class="gmt-row" style="justify-content:space-between"><h2 style="margin:0;flex:1;min-width:0;overflow-wrap:anywhere">' + esc(Y.title || 'Video') + '</h2><button class="gmt-btn o" data-a="yt-stop">Close</button></div><div class="mkc-pl"><iframe title="' + esc(Y.title || 'YouTube video') + '" src="https://www.youtube-nocookie.com/embed/' + esc(Y.play) + '?autoplay=1&rel=0" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div></div>'; }
+VIEWS.youtube = function(){
+  loadYt(); var d = Y.d, ch = d && d.channel, h = player();
+  h += '<div class="gmt-card mkc"><h2>Find or play a video</h2><form class="mkc-ask" data-mkc-form="find"><input name="q" value="' + esc(Y.q) + '" placeholder="Paste a YouTube link, or type what to look for" aria-label="YouTube link or words to look for" autocomplete="off"><button type="submit" class="gmt-btn">Go</button></form><div class="gmt-muted" role="status" data-mkc-msg>' + esc(Y.msg) + '</div>' + (Y.hits ? '<div class="mkc-grid" data-mkc-hits>' + Y.hits.map(tile).join('') + '</div>' : '') + '</div>';
+  h += '<div class="gmt-card mkc" data-mkc-ours><div class="gmt-row" style="justify-content:space-between"><h2 style="margin:0">' + esc(ch ? ch.name || 'Our channel' : 'Our channel') + '</h2>' + (ch && !Y.edit ? '<span>' + (d.canSet ? '<button class="gmt-btn o" data-a="yt-edit">Change</button> ' : '') + '<button class="gmt-btn o" data-a="open" data-url="' + esc(ch.url) + '">Open on YouTube</button></span>' : '') + '</div>';
+  if (!d) return h + '<p class="gmt-muted">Loading…</p></div>';
+  if (d.subscribers != null) h += '<p>' + Number(d.subscribers).toLocaleString('en-US') + ' subscribers</p>';
+  if (!ch || Y.edit) h += d.canSet ? '<p>Paste the link of our YouTube channel. You do this once.</p><form class="mkc-ask" data-mkc-form="chan"><input name="q" value="' + esc(Y.cq || '') + '" placeholder="youtube.com/@name" aria-label="Link of our YouTube channel" autocomplete="off" autocapitalize="off"><button type="submit" class="gmt-btn"' + (Y.saving ? ' disabled' : '') + '>' + (Y.saving ? 'Looking…' : 'Save') + '</button>' + (Y.edit ? '<button type="button" class="gmt-btn o" data-a="yt-edit">Cancel</button>' : '') + '</form><div role="status" style="color:#b42318;font-size:14px" data-mkc-cerr>' + esc(Y.cerr || '') + '</div>' : (d.ok ? '<p>An admin adds the link of our channel here once.</p>' : '');
+  if (d.error) h += '<p style="color:#b42318">' + esc(d.error) + ' <button class="gmt-btn o" data-a="yt-again">Try again</button></p>';
+  if (d.note) h += '<p class="gmt-muted">' + esc(d.note) + '</p>';
+  if (ch) h += d.videos.length ? '<div class="mkc-grid" data-mkc-vids>' + d.videos.map(tile).join('') + '</div>' : (d.note ? '' : '<p>No videos on the channel yet.</p>');
+  return h + '</div>';
+};
+function up(){ nST(function(){ var p = D.querySelector('[data-mkc-player]'); if (p) try { p.scrollIntoView({ block: 'nearest' }); } catch (e) {} }, 30); }
+ACT['yt-play'] = function(b){ X.UI.editing = true; Y.play = b.getAttribute('data-id'); Y.title = b.getAttribute('data-t') || ''; draw(); up(); };
+ACT['yt-stop'] = function(){ X.UI.editing = false; Y.play = ''; draw(); };
+ACT['yt-edit'] = function(){ Y.edit = !Y.edit; Y.cerr = ''; draw(); };
+ACT['yt-again'] = function(){ Y.d = null; loadYt(true); draw(); };
+function find(q){
+  Y.q = q = s(q); Y.msg = ''; Y.hits = null; if (!q) { Y.msg = 'Paste a link or type a few words.'; draw(); return; }
+  var id = vid(q); if (id) { X.UI.editing = true; Y.play = id; Y.title = ''; draw(); up(); return; }
+  if (/^https?:\/\//i.test(q)) { Y.msg = 'That is not a link to a YouTube video.'; draw(); return; }
+  if (Y.d && Y.d.google) { Y.msg = 'Looking…'; draw(); call({ op: 'yt_search', q: q }).then(function(j){ if (Y.q !== q) return; if (j && j.ok) { Y.hits = arr(j.videos); Y.msg = Y.hits.length ? '' : 'Nothing found. Try other words.'; } else { if (j && j.connect && Y.d) Y.d.google = false; Y.msg = 'YouTube did not answer. Press Go again.'; } again('youtube'); }); return; }
+  X.openUrl('https://www.youtube.com/results?search_query=' + encodeURIComponent(q)); Y.msg = 'YouTube opened in a new tab. Copy a video’s link and paste it here to play it in the CRM.'; draw();
+}
+function setChan(q){ if (Y.saving) return; q = s(q); if (!q) { Y.cerr = 'Paste the link first.'; draw(); return; } Y.saving = true; Y.cerr = ''; draw(); call({ op: 'yt_set', link: q }).then(function(j){ Y.saving = false; if (j && j.ok) { Y.d = j; Y.at = Date.now(); Y.edit = false; Y.cq = ''; X.UI.editing = false; MK.pull(true); toast('Saved.'); } else Y.cerr = s(j && j.error) || 'That did not work. Try again.'; draw(); }); }
+D.addEventListener('submit', function(e){ var f = e.target, k = f && f.getAttribute && f.getAttribute('data-mkc-form'); if (!k) return; e.preventDefault(); var q = f.elements.q ? f.elements.q.value : ''; if (k === 'find') find(q); else if (k === 'chan') setChan(q); }, true);
+
+/* ── 3. Ready to post (Media library) ── */
+function loadReady(force){
+  if (R.busy || (R.items && !force)) return; R.busy = true; R.err = '';
+  var ok = function(x){ return x && s(x.id) && /^\/img\/[\w\/.-]+\.(jpg|jpeg|png|webp)$/i.test(s(x.jpg)) && (!s(x.mp4) || /^\/img\/[\w\/.-]+\.mp4$/i.test(s(x.mp4))); };
+  var a = W.fetch('/img/posts/list.json', { cache: 'no-cache' }).then(function(r){ return r.ok ? r.json() : []; }).then(function(l){ return arr(Array.isArray(l) ? l : l && l.items); }, function(){ R.err = 'Some pictures could not be loaded.'; return []; });
+  Promise.all([a, call({ op: 'ready' })]).then(function(z){ var seen = {}; R.busy = false; if (!(z[1] && z[1].ok)) R.err = 'Some pictures could not be loaded.'; R.items = z[0].concat(arr(z[1] && z[1].items)).filter(function(x){ if (!ok(x) || seen[x.id]) return false; seen[x.id] = 1; return true; }); if (isUp('media')) draw(); });
+}
+function one(){ return arr(R.items).filter(function(x){ return x.id === R.id; })[0] || null; }
+function words(x){ return arr(x.words).map(s).filter(Boolean); }
+function rtile(x){ return '<button type="button" class="mkc-v" data-a="rp-open" data-id="' + esc(x.id) + '"><span class="p sq"><img loading="lazy" alt="" src="' + esc(x.jpg) + '">' + (s(x.mp4) ? '<span class="go">▶</span>' : '') + '</span><b>' + esc(x.title) + '</b></button>'; }
+function readyCard(){
+  loadReady(); var h = '<div class="gmt-card mkc" data-mkc-ready><h2>Ready to post</h2>', x = one();
+  if (!R.items) return h + '<p class="gmt-muted">Loading…</p></div>';
+  if (x) {
+    var w = words(x), t = R.text != null ? R.text : (w[R.w] || '');
+    return h + '<div class="mkc-two"><div>' + (s(x.mp4) ? '<video class="mkc-big" controls playsinline preload="metadata" poster="' + esc(x.jpg) + '" src="' + esc(x.mp4) + '"></video>' : '<img class="mkc-big" alt="" src="' + esc(x.jpg) + '">') + '</div><div><b style="font-size:16px">' + esc(x.title) + '</b>' + (x.computerPicture ? '<div class="gmt-muted">Made on a computer. It is not a photo of one of our jobs.</div>' : '') +
+      '<label for="mkc-rw" style="font-size:14px">Words</label><textarea id="mkc-rw" rows="8" data-mkc-words>' + esc(t) + '</textarea>' + (w.length > 1 ? '<button class="gmt-btn o" data-a="rp-words">Other words</button>' : '') +
+      '<label for="mkc-rd" style="font-size:14px">Post on (empty: as soon as it is approved)</label><input type="date" id="mkc-rd" data-mkc-day value="' + esc(R.day) + '">' +
+      '<div class="mkc-row"><button class="gmt-btn" data-a="rp-use"' + (R.busyUse ? ' disabled' : '') + '>' + (R.busyUse ? 'Sending…' : 'Use this') + '</button><button class="gmt-btn o" data-a="rp-save">Save to my phone</button><button class="gmt-btn o" data-a="rp-open" data-id="">Back</button></div><p class="gmt-muted">Use this sends it to Approvals. It is posted after someone approves it.' + (x.group === 'Holidays' ? ' The CRM also makes this one by itself before the day.' : '') + '</p></div></div></div>';
+  }
+  var G = GROUPS.filter(function(g){ return R.items.some(function(y){ return y.group === g; }); }); if (G.indexOf(R.g) < 0) R.g = G[0] || '';
+  var L = R.items.filter(function(y){ return y.group === R.g; }), n = R.all ? L.length : 8;
+  return h + '<p>Pictures and videos you can use today. Tap one to see it.</p><div class="mkc-row">' + G.map(function(g){ return '<button class="gmt-btn' + (g === R.g ? '' : ' o') + '" data-a="rp-g" data-g="' + esc(g) + '" aria-pressed="' + (g === R.g) + '">' + esc(g) + '</button>'; }).join('') + '</div>' +
+    (R.err ? '<p style="color:#b42318">' + esc(R.err) + ' <button class="gmt-btn o" data-a="rp-again">Try again</button></p>' : '') + (L.length ? '<div class="mkc-grid">' + L.slice(0, n).map(rtile).join('') + '</div>' : '<p>Nothing here yet.</p>') + (L.length > n ? '<div class="mkc-row"><button class="gmt-btn o" data-a="rp-all">Show all ' + L.length + '</button></div>' : '') + '</div>';
+}
+var media0 = VIEWS.media; VIEWS.media = function(){ if (!X.full()) return media0.apply(this, arguments); var h = readyCard(); return one() ? h : h + media0.apply(this, arguments); };
+ACT['rp-g'] = function(b){ R.g = b.getAttribute('data-g'); R.all = false; draw(); };
+ACT['rp-all'] = function(){ R.all = true; draw(); };
+ACT['rp-again'] = function(){ R.items = null; loadReady(true); draw(); };
+ACT['rp-open'] = function(b){ R.id = b.getAttribute('data-id') || ''; R.w = 0; R.text = null; var x = one(); X.UI.editing = !!x; R.day = x && /^\d{4}-\d\d-\d\d$/.test(s(x.day)) ? x.day : ''; draw(); if (x) nST(function(){ var c = D.querySelector('[data-mkc-ready]'); if (c) try { c.scrollIntoView({ block: 'start' }); } catch (e) {} }, 30); };
+ACT['rp-words'] = function(){ var w = words(one() || {}); R.w = (R.w + 1) % (w.length || 1); R.text = null; draw(); };
+D.addEventListener('input', function(e){ var t = e.target; if (!t || !t.hasAttribute) return; if (t.hasAttribute('data-mkc-words')) R.text = t.value; else if (t.hasAttribute('data-mkc-day')) R.day = t.value; else { var f = t.closest && t.closest('[data-mkc-form]'), k = f && f.getAttribute('data-mkc-form'); if (k === 'find') { Y.q = t.value; X.UI.editing = true; } else if (k === 'chan') { Y.cq = t.value; X.UI.editing = true; } } }, true);
+ACT['rp-use'] = function(){
+  var x = one(); if (!x || R.busyUse) return; var t = s(R.text != null ? R.text : words(x)[R.w]); if (!t) { toast('Write some words first.', true); return; }
+  var pr = C.guard(t, []); if (pr.length) { toast(pr[0].l, true); return; }
+  var when = ''; if (s(R.day)) { var q = s(R.day).split('-').map(Number), ms = C.ctToMs(q[0], q[1], q[2], 9, 0); if (ms < Date.now() - 864e5) { toast('That day is over. Pick another one.', true); return; } if (ms > Date.now()) when = new Date(ms).toISOString(); }
+  R.busyUse = true; draw(); var id = X.uid('post');
+  MK.put('posts', { id: id, title: s(x.title), kind: 'ready', ready: x.id, caption: t, photoRef: LIVE + x.jpg, videoRef: s(x.mp4) ? LIVE + x.mp4 : '', networks: ['facebook', 'instagram', 'gbp'], scheduleAt: when, jobAddresses: [], status: 'draft', createdAt: X.nowIso() });
+  X.sendForApproval('social_post', 'posts', id).then(function(j){ R.busyUse = false; if (j && j.ok) { R.id = ''; A.at = 0; X.UI.editing = false; } draw(); }, function(){ R.busyUse = false; toast('Not sent. Try again.', true); draw(); });
+};
+ACT['rp-save'] = function(b){
+  var x = one(); if (!x) return; var u = s(x.mp4) || s(x.jpg), n = x.id + (s(x.mp4) ? '.mp4' : '.jpg'), t = b.textContent; b.disabled = true; b.textContent = 'Getting it…';
+  W.fetch(u).then(function(r){ if (!r.ok) throw 0; return r.blob(); }).then(function(bl){
+    var f = null; try { f = new File([bl], n, { type: bl.type || (s(x.mp4) ? 'video/mp4' : 'image/jpeg') }); } catch (e) {}
+    if (f && navigator.canShare && navigator.maxTouchPoints > 0 && navigator.canShare({ files: [f] })) return navigator.share({ files: [f] }).then(null, function(e){ if (e && e.name !== 'AbortError') down(bl, n); });
+    down(bl, n);
+  }).then(function(){ b.disabled = false; b.textContent = t; }, function(){ b.disabled = false; b.textContent = t; toast('Not saved. Try again.', true); });
+};
+function down(bl, n){ var a = D.createElement('a'); a.href = URL.createObjectURL(bl); a.download = n; D.body.appendChild(a); a.click(); a.remove(); nST(function(){ URL.revokeObjectURL(a.href); }, 30000); }
+if (X.UI.root && isUp('home')) draw();
+}
+W._gcMktConn = { state: function(){ return { auto: A.d && A.d.auto, places: A.d && A.d.places, yt: Y.d, play: Y.play, ready: R.items && R.items.length }; } };
+})();
+</script>
+<script id="gc-patch-mktlink">
+/* __GC_PATCH_MKTLINK__ (patch MKTCONNECT, part B; owner 12/25: "Make sure I can connect my Facebook Gmail YouTube etc very easily in my CRM").
+   Marketing → Connect: one row per service, green "Connected as …" or one button. Everybody's own Google card: _gcGoogle.open().
+   The keys stay on the server; the page learns only yes / no and a name. Copy: tools/mktconn_connect.js. Console: _gcGoogle.state() */
+(function(){
+'use strict';
+if (window.__GC_PATCH_MKTLINK__) return; window.__GC_PATCH_MKTLINK__ = true;
+var W = window, D = document, nST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout.bind(W), X = null, tries = 0;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function post(name, b){ return W.fetch('/.netlify/functions/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b || {}) }).then(function(r){ return r.json().catch(function(){ return { ok: false, error: 'The server did not answer. Try again.' }; }); }, function(){ return { ok: false, error: 'No connection. Try again.' }; }); }
+/* the way back from Google / Facebook: a short word → our own words (nothing from the address is shown) */
+var WORDS = {
+  'fb-ok': [1, 'Facebook and Instagram are connected.'], 'fb-noig': [1, 'Facebook is connected. No Instagram business account is linked to that Page yet.'], 'fb-pick': [1, 'Almost done. Pick our Page below.'], 'fb-cancel': [0, 'Facebook was not connected. You pressed Cancel there.'],
+  'fb-old': [0, 'That took too long. Press Connect again.'], 'fb-perm': [0, 'Facebook did not get the OK to post. Press Connect again and leave every switch on.'], 'fb-nopage': [0, 'Facebook showed us no Page. Press Connect again and tick our Page there. You must be an admin of the Page.'], 'fb-fail': [0, 'Facebook did not finish. Try again. If it keeps failing, check the App ID and secret under First time only.'],
+  'google-ok': [1, 'Google is connected.'], 'google-cancel': [0, 'Google was not connected. You pressed Cancel there.'], 'google-less': [0, 'A box was left empty at Google. Press Connect again and tick every box.'], 'google-other': [0, 'That was a different Google account. Pick the one with your CRM e-mail.'], 'google-old': [0, 'That took too long. Press Connect again.'], 'google-fail': [0, 'Google did not finish. Try again.'],
+  'biz-ok': [1, 'Google Business Profile is connected.'], 'biz-pick': [1, 'Almost done. Pick our business below.'], 'biz-wait': [0, 'Signed in. Google still has to approve our request. Press Check again in a few days.'], 'biz-none': [0, 'That Google account has no business on it. Press Connect and pick the account that manages our business.'], 'biz-fail': [0, 'Google did not finish. Try again.'] };
+var back = ''; try { var hm = /^#gc-connect=([a-z-]{4,20})$/.exec(W.location.hash || ''); if (hm && WORDS[hm[1]]) { back = hm[1]; W.history.replaceState(null, '', W.location.pathname + W.location.search); W.sessionStorage.setItem('gc_mkl_back', back + ' ' + Date.now()); }
+  else { hm = s(W.sessionStorage.getItem('gc_mkl_back')).split(' '); if (WORDS[hm[0]] && Date.now() - hm[1] < 180000) back = hm[0]; } } catch (e) {}   /* the CRM loaded itself once more (its own update) right after Google: still go back to where he started */
+
+/* ── everybody's own Google ── */
+var G = { d: null, busy: false, at: 0, msg: back && /^google/.test(back) ? back : '', err: '', off: false, need: null, sheet: null, going: false };
+function gLoad(force){ if (G.busy || (!force && G.d && Date.now() - G.at < 60000)) return Promise.resolve(G.d); G.busy = true; return post('gcal-oauth?op=status').then(function(j){ G.busy = false; G.at = Date.now(); if (j && j.ok) { G.d = j; G.err = ''; } else G.err = s(j && j.error) || 'Try again.'; paint(); return G.d; }); }
+function gWant(){ return (G.need || (G.d && G.d.want) || []).slice(); }   /* a button of one part (Google Docs, the away reply) asks for that part only */
+function gDone(){ return !!(G.d && G.d.connected && gWant().every(function(k){ return G.d[k]; })); }
+function gGo(want, from){ if (G.going) return Promise.resolve(''); want = want || gWant(); G.going = true; G.err = ''; try { if (from) W.sessionStorage.setItem('gc_google_from', from + (from === 'own' && G.need ? ' ' + G.need.join(' ') : '')); else W.sessionStorage.removeItem('gc_google_from'); } catch (e) {} paint(); return post('gcal-oauth?op=start', { want: want }).then(function(j){ if (j && j.ok && /^https:\/\/accounts\.google\.com\//.test(s(j.url))) { W.location.href = j.url; return ''; } G.going = false; G.err = j && j.notConfigured ? 'An admin has to do the one-time Google setup first (Marketing, Connect).' : s(j && j.error) || 'Try again.'; paint(); return G.err; }); }
+var NAMES = { mail: 'your e-mail', youtube: 'YouTube', drive: 'Google Docs', away: 'your away reply' };
+function names(){ return gWant().map(function(k){ return NAMES[k]; }).join(', ').replace(/, ([^,]*)$/, ' and $1'); }
+function gBody(admin){
+  if (!G.d) return G.err ? bad(G.err) + btn('g-again', 'Try again', 1) : '<p class="gmt-muted">Looking…</p>';
+  var h = '';
+  if (!gWant().length) return '<p>Your CRM sign-in is not a GrayCo mailbox. A personal mailbox is never read here.</p>';
+  if (gDone()) h += '<div class="mkl-ok">✓ Connected as ' + esc(G.d.as) + '</div>';
+  else if (!G.d.can) h += '<p>' + (admin ? 'Do the one-time Google setup below first.' : 'An admin has to do the one-time Google setup first (Marketing, Connect).') + '</p>';
+  else h += (G.d.lost ? '<p>The sign-in ended. Connect again.</p>' : G.d.connected ? '<p>Connected as ' + esc(G.d.as) + '. One more OK is needed for ' + esc(names()) + '.</p>' : '') + btn('g-go', G.going ? 'Opening Google…' : 'Connect Google', 0, G.going);
+  return h + (G.err ? bad(G.err) : '');
+}
+function gOff(b){ if (!G.off) { G.off = true; paint(); return; } G.off = false; b.disabled = true; post('gcal-oauth?op=off').then(function(j){ G.err = j && j.ok ? '' : 'Not disconnected. Try again.'; G.msg = ''; gLoad(true); }); }
+function btn(a, l, o, dis, more){ return '<button type="button" class="gmt-btn' + (o ? ' o' : '') + '" data-mkl="' + a + '"' + (dis ? ' disabled' : '') + (more || '') + '>' + esc(l) + '</button>'; }
+function bad(t){ return '<p role="alert" style="color:#b42318">' + esc(t) + '</p>'; }
+function word(k){ var w = WORDS[k]; return w ? '<div class="mkl-note' + (w[0] ? '' : ' no') + '" role="status">' + esc(w[1]) + '</div>' : ''; }
+
+/* ── the sheet anybody can open ── */
+function open(o){ G.sheet = o && o.need ? o.need.filter(function(k){ return NAMES[k]; }) : null; G.off = false; close(); css(); var v = D.createElement('div'); v.id = 'gc-mkl-sheet'; v.setAttribute('data-gc-keep', '1'); v.setAttribute('data-gc-linked', '1'); v.innerHTML = '<div class="mkl-p mkc gmt-card" role="dialog" aria-modal="true" aria-label="Connect Google"></div>'; v.addEventListener('click', function(e){ if (e.target === v) close(); }); D.body.appendChild(v); paint(); gLoad(true); }
+function close(){ var v = D.getElementById('gc-mkl-sheet'); if (v) v.remove(); }
+function sheet(){ var p = D.querySelector('#gc-mkl-sheet .mkl-p'); if (!p) return; var on = G.d && G.d.connected; G.need = G.sheet; p.innerHTML = '<div class="mkl-h"><h2>Google</h2>' + btn('close', 'Close', 1) + '</div>' + (G.d && !gWant().length ? '' : '<p>Connect ' + esc(G.d ? names() : 'your Google') + ' to the CRM.' + (gWant().indexOf('mail') >= 0 ? ' Only you see your mail here.' : '') + '</p>') + word(G.msg) + gBody(false) + (on && G.d.mail && W._gcMyEmail && W._gcMyEmail.can() ? '<p>' + btn('mail', 'Open my e-mail') + '</p>' : '') + (on ? '<p>' + btn('g-off', G.off ? 'Press again to disconnect' : 'Disconnect', 1) + '</p>' : ''); G.need = null; }
+function paint(){ sheet(); if (X && X.UI.sec === 'connect' && X.UI.root && X.UI.root.isConnected && !typing()) X.draw(); }
+function typing(){ var a = D.activeElement; return !!(a && a.closest && a.closest('[data-mkl-form]') && s(a.value)); }
+D.addEventListener('keydown', function(e){ if (e.key === 'Escape' && D.getElementById('gc-mkl-sheet')) close(); });
+function css(){ if (D.getElementById('gc-mkl-css')) return; var c = D.createElement('style'); c.id = 'gc-mkl-css';
+  c.textContent = '#gc-mkl-sheet{position:fixed;inset:0;z-index:2147482000;background:rgba(17,24,39,.45);display:flex;align-items:center;justify-content:center;padding:14px;font-family:Inter,-apple-system,Segoe UI,Arial,sans-serif;color:#1f2937}#gc-mkl-sheet .mkl-p{background:#fff;border-radius:14px;padding:16px;width:460px;max-width:100%;max-height:88vh;overflow:auto;box-sizing:border-box}#gc-mkl-sheet h2{font-size:17px;margin:0}#gc-mkl-sheet p{font-size:15px;line-height:1.45;margin:8px 0}' +
+    '#gc-mkl-sheet .gmt-btn{background:#15803d;color:#fff;border:1px solid transparent;border-radius:8px;min-height:44px;padding:9px 14px;font:700 14px Inter,Arial,sans-serif;cursor:pointer}#gc-mkl-sheet .gmt-btn.o{background:#fff;color:#1f2937;border-color:#cbd5e1}.mkl-h{display:flex;justify-content:space-between;align-items:center;gap:10px}' +
+    '.mkl-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-top:1px solid #e5e7eb}.mkl-row:first-of-type{border-top:0}.mkl-row>b{font-size:16px;flex:1 1 180px;min-width:0}.mkl-row>div{flex:0 1 auto;text-align:right;min-width:0}.mkl-row p{margin:0 0 6px}.mkl-ok{color:#166534;font-weight:800;overflow-wrap:anywhere}.mkl-note{background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;border-radius:10px;padding:10px 12px;font-size:15px;margin:0 0 12px}.mkl-note.no{background:#fff7ed;border-color:#fed7aa;color:#9a3412}' +
+    '.mkl-f>summary{cursor:pointer;font-weight:800;font-size:15px;min-height:44px;display:flex;align-items:center}.mkl-f>summary:before{content:"▸";margin-right:8px}.mkl-f[open]>summary:before{content:"▾"}.mkl-f .mkl-f{border-top:1px solid #e5e7eb}.mkl-f ol{margin:4px 0 10px;padding-left:22px;font-size:14px;line-height:1.6}.mkl-f li{margin:0 0 8px}.mkl-f a{color:#166534;font-weight:800}.mkl-cp{display:flex;gap:8px;margin-top:4px}.mkl-cp input,.mkl-in input{flex:1;min-width:0;width:100%}.mkl-in{display:grid;gap:8px;max-width:560px;margin-bottom:12px}' +
+    '@media(max-width:700px){.mkl-row{flex-wrap:wrap}.mkl-row>div{text-align:left;flex:1 1 100%}.mkl-row>div .gmt-btn{width:100%}.mkl-row>div .gmt-btn+.gmt-btn{margin-top:8px}}';
+  D.head.appendChild(c); }
+W._gcGoogle = { open: open, close: close, load: gLoad, state: function(){ return G.d; }, go: gGo, word: function(){ var m = G.msg; return m && WORDS[m] ? { ok: !!WORDS[m][0], t: WORDS[m][1] } : null; } };
+W._gcConnectGoogleCal = function(k){ open({ need: [k === 'away' ? 'away' : 'drive'] }); };   /* the old buttons (Settings, Google Docs): the same card, no pop-up boxes */
+
+/* ── Marketing → Connect ── */
+var C = { d: null, at: 0, busy: false, err: '', msg: back && !/^google/.test(back) ? back : '', open: {}, bad: {}, saved: {}, off: '', going: '', vals: {} };
+function load(force){ if (C.busy || (!force && C.d && Date.now() - C.at < 60000)) return; C.busy = true; post('mkt-connect', { op: 'status' }).then(function(j){ C.busy = false; C.at = Date.now(); if (j && j.ok) { C.d = j; C.err = ''; } else C.err = s(j && j.error) || 'Try again.'; paint(); }); }
+function row(name, inner, id){ return '<div class="mkl-row" data-mkl-row="' + id + '"><b>' + esc(name) + '</b><div>' + inner + '</div></div>'; }
+function okLine(t){ return '<div class="mkl-ok">✓ Connected' + (t ? ' as ' + esc(t) : '') + '</div>'; }
+function need(app, adm){ return adm ? '<p>First do the one-time setup.</p>' + btn('need', 'Set up', 1, false, ' data-app="' + app + '"') : '<p>An admin has to do the one-time setup first.</p>'; }
+function picks(l, a){ return '<p>Which one is ours?</p>' + l.map(function(p){ return btn(a, p.name, 1, !!C.going, ' data-id="' + esc(p.id) + '"'); }).join(' '); }
+function comp(r, id, app, adm){
+  if (r.pick && r.pick.length && adm) return picks(r.pick, id === 'facebook' ? 'fb-pick' : 'biz-pick');
+  if (r.on) return okLine(id === 'facebook' ? [r.name || (r.igName ? '' : 'our Page'), r.igName ? '@' + r.igName : ''].filter(Boolean).join(' and ') + (r.ig ? '' : ' (no Instagram yet)') : r.name);
+  if (r.wait) return '<p>Google still has to approve our request.</p>' + (adm ? btn('biz-check', C.going === 'biz-check' ? 'Checking…' : 'Check again', 1, !!C.going) : '');
+  if (!r.can) return need(app, adm);
+  if (!adm) return '<p>An admin connects it.</p>';
+  return (r.late ? '<p>The sign-in ended.</p>' : '') + btn('go', C.going === id ? 'Opening…' : 'Connect', 0, !!C.going, ' data-id="' + id + '"');
+}
+function link(u, t){ return '<a href="' + u + '" target="_blank" rel="noopener">' + t + ' ↗</a>'; }
+function addr(v){ return '<div class="mkl-cp"><input readonly value="' + esc(v) + '" aria-label="Address to paste"><button type="button" class="gmt-btn o" data-mkl="copy" data-v="' + esc(v) + '">Copy</button></div>'; }
+function form(app, l1, l2){ var v = C.vals[app] || {}; return '<form class="mkl-in" data-mkl-form="' + app + '" autocomplete="off"><input name="id" value="' + esc(v.id) + '" placeholder="' + l1 + '" aria-label="' + l1 + '" autocomplete="off" autocapitalize="off" spellcheck="false"><input name="secret" type="password" placeholder="' + l2 + '" aria-label="' + l2 + '" autocomplete="new-password"><div><button type="submit" class="gmt-btn"' + (C.going === 'setup-' + app ? ' disabled' : '') + '>' + (C.going === 'setup-' + app ? 'Saving…' : 'Save') + '</button></div>' + (C.bad[app] ? bad(C.bad[app]) : '') + (C.saved[app] ? '<div class="mkl-ok" role="status">✓ Saved. Now press Connect above.</div>' : '') + '</form>'; }
+function fold(id, t, on, inner){ return '<details class="mkl-f" data-mkl-fold="' + id + '"' + (C.open[id] ? ' open' : '') + '><summary>' + esc(t) + (on ? ' <span class="mkl-ok">&nbsp;✓ done</span>' : '') + '</summary>' + inner + '</details>'; }
+function first(){
+  var R = C.d.rows, B = C.d.back || {}, h = '<p class="gmt-muted">Somebody does this once, at a computer. Paste the keys only here, never in a text or a chat.</p>';
+  h += fold('facebook', 'Facebook and Instagram', R.facebook.can, '<ol><li>' + link('https://developers.facebook.com/apps/creation/', 'Make the app') + ' Name it GrayCo Posts. Tick “Manage everything on your Page” and “Manage messaging & content on Instagram”. Choose GrayCo as the business.</li><li>In the app open Facebook Login, Settings. Paste this in “Valid OAuth Redirect URIs” and save:' + addr(B.facebook) + '</li><li>Press Publish so the app is Live. Privacy page: crm.grayco-cs.com/privacy.html</li><li>Open App settings, Basic. Copy the App ID and the App secret here:</li></ol>' + form('facebook', 'App ID', 'App secret') +
+    (SO().one && !R.facebook.on ? fold('onekey', 'Another way: paste one key', false, SO().one()) : ''));
+  h += fold('google', 'Google (e-mail, YouTube, Business Profile)', R.business.can, '<ol><li>' + link('https://console.cloud.google.com/projectcreate', 'Make a project') + ' Sign in with the GrayCo Google admin account.</li><li>' + link('https://console.cloud.google.com/flows/enableapi?apiid=gmail.googleapis.com,youtube.googleapis.com,drive.googleapis.com', 'Turn on Gmail, YouTube and Drive') + '</li><li>' + link('https://console.cloud.google.com/auth/overview', 'Name the app') + ' Name it GrayCo CRM and choose <b>Internal</b>.</li><li>' + link('https://console.cloud.google.com/auth/clients/create', 'Make the sign-in') + ' Choose Web application. Paste this in “Authorized redirect URIs”:' + addr(B.google) + '</li><li>Copy the Client ID and the Client secret here:</li></ol>' + form('google', 'Client ID', 'Client secret') +
+    '<p>For posting on Google Business Profile, Google has to say yes first: ' + link('https://support.google.com/business/contact/api_default', 'Ask Google') + '</p>');
+  h += fold('tiktok', 'TikTok', R.tiktok.can, '<ol><li>' + link('https://developers.tiktok.com/apps/', 'Make the app') + ' Add Login Kit and Content Posting API.</li><li>Paste this as the Redirect URI:' + addr(B.tiktok) + '</li><li>Send it to TikTok for review. They answer in a few days or weeks.</li><li>Copy the Client key and the Client secret here:</li></ol>' + form('tiktok', 'Client key', 'Client secret'));
+  h += fold('linkedin', 'LinkedIn', R.linkedin.can, '<ol><li>' + link('https://www.linkedin.com/developers/apps/new', 'Make the app') + ' Link it to the GrayCo company page.</li><li>Under Products ask for Share on LinkedIn, Sign In with LinkedIn, and Community Management API. LinkedIn reviews it.</li><li>Under Auth paste this Redirect URL:' + addr(B.linkedin) + '</li><li>Copy the Client ID and the Client secret here:</li></ol>' + form('linkedin', 'Client ID', 'Client secret'));
+  if (SO().steps) h += fold('bl', 'BrightLocal (listings, optional)', false, SO().steps('bl'));
+  return h;
+}
+function discs(){ var R = C.d.rows, L = []; if (R.facebook.on && !R.facebook.keepNetlify) L.push(['facebook', 'Facebook and Instagram']); if (R.business.on && !R.business.keepNetlify) L.push(['business', 'Google Business Profile']); if (R.tiktok.on || R.tiktok.late) L.push(['tiktok', 'TikTok']); if (R.linkedin.on || R.linkedin.late) L.push(['linkedin', 'LinkedIn']); if (G.d && G.d.connected) L.push(['google', 'my Google']);
+  return L.length ? fold('off', 'Disconnect', false, '<div class="mkc-row" style="margin-bottom:10px">' + L.map(function(x){ return btn('off', C.off === x[0] ? 'Press again: ' + x[1] : x[1], 1, false, ' data-id="' + x[0] + '"'); }).join('') + '</div>') : ''; }
+function SO(){ return W._gcSocConn || {}; }
+var oneMsg = '';
+function view(){
+  css(); if (SO().msg && SO().msg() !== oneMsg) { oneMsg = SO().msg(); load(true); } load(); gLoad(); var d = C.d, h = word(C.msg) + (G.msg && G.msg !== C.msg ? word(G.msg) : '') + '<div class="gmt-card mkc" data-mkl-page data-gc-linked="1"><h2 style="margin-top:0">Connect</h2>';
+  if (!d) return h + (C.err ? bad(C.err) + btn('again', 'Try again', 1) : '<p class="gmt-muted">Looking…</p>') + '</div>';
+  var adm = d.admin, R = d.rows, mm = X.role() === 'marketing';
+  h += row('Facebook and Instagram', comp(R.facebook, 'facebook', 'facebook', adm), 'facebook');
+  h += row(mm || (G.d && G.d.want.indexOf('youtube') >= 0 && G.d.want.indexOf('mail') < 0) ? 'Google: YouTube' : G.d && G.d.want.indexOf('youtube') >= 0 ? 'Google: my e-mail and YouTube' : 'Google: my e-mail', gBody(adm).replace('Do the one-time Google setup below first.</p>', 'First do the one-time setup.</p>' + btn('need', 'Set up', 1, false, ' data-app="google"')), 'google');
+  h += row('Google Business Profile', comp(R.business, 'business', 'google', adm), 'business') + row('TikTok', comp(R.tiktok, 'tiktok', 'tiktok', adm), 'tiktok') + row('LinkedIn', comp(R.linkedin, 'linkedin', 'linkedin', adm), 'linkedin');
+  if (C.err) h += bad(C.err);
+  h += '</div>';
+  if (adm) h += '<div class="gmt-card mkc" data-mkl-first>' + fold('first', 'First time only', false, first()) + discs() + '</div>'; else if (discs()) h += '<div class="gmt-card mkc">' + discs() + '</div>';
+  return h;
+}
+var ACTS = {
+  close: close, mail: function(){ close(); W._gcMyEmail.open(); }, 'g-go': function(b){ var own = !!b.closest('#gc-mkl-sheet'); G.need = own ? G.sheet : null; gGo(null, own ? 'own' : ''); }, 'g-again': function(){ G.err = ''; paint(); gLoad(true); }, 'g-off': gOff, again: function(){ C.err = ''; load(true); paint(); },
+  need: function(b){ var a = b.getAttribute('data-app'); C.open.first = true; C.open[a] = true; X.draw(); nST(function(){ var e = D.querySelector('[data-mkl-fold="' + a + '"]'); if (e) e.scrollIntoView({ block: 'start' }); }, 40); },
+  copy: function(b){ X.copyText(b.getAttribute('data-v')).then(function(ok){ b.textContent = ok ? 'Copied' : 'Copy it by hand'; }); },
+  go: function(b){ var id = b.getAttribute('data-id'); if (id === 'business') { C.going = id; paint(); G.err = ''; post('gcal-oauth?op=start', { want: ['business'] }).then(away); return; } C.going = id; paint(); post(id === 'facebook' ? 'mkt-connect' : 'soc', id === 'facebook' ? { op: 'fb_start' } : { op: 'connect', platform: id }).then(away); },
+  'fb-pick': function(b){ pick('fb_pick', b, 'fb-ok'); }, 'biz-pick': function(b){ pick('biz_pick', b, 'biz-ok'); },
+  'biz-check': function(){ C.going = 'biz-check'; paint(); post('mkt-connect', { op: 'biz_check' }).then(function(j){ C.going = ''; C.msg = j && j.ok && WORDS[j.note] ? j.note : ''; C.err = j && j.ok ? '' : s(j && j.error) || 'Try again.'; load(true); paint(); }); },
+  off: function(b){ var id = b.getAttribute('data-id'); if (C.off !== id) { C.off = id; X.draw(); return; } C.off = ''; b.disabled = true; C.msg = ''; (id === 'google' ? post('gcal-oauth?op=off') : id === 'facebook' || id === 'business' ? post('mkt-connect', { op: 'off', which: id }) : post('soc', { op: 'disconnect', platform: id })).then(function(j){ C.err = j && j.ok ? '' : 'Not disconnected. Try again.'; G.msg = ''; load(true); gLoad(true); paint(); }); }
+};
+function away(j){ if (j && j.ok && /^https:\/\/(www\.facebook\.com|accounts\.google\.com|www\.tiktok\.com|www\.linkedin\.com)\//.test(s(j.url))) { W.location.href = j.url; return; } C.going = ''; C.err = s(j && j.error) || 'Try again.'; paint(); }
+function pick(op, b, w){ C.going = op; b.disabled = true; post('mkt-connect', { op: op, id: b.getAttribute('data-id') }).then(function(j){ C.going = ''; if (j && j.ok) { C.msg = op === 'fb_pick' && !j.instagram ? 'fb-noig' : w; C.err = ''; } else { C.msg = ''; C.err = s(j && j.error) || 'Try again.'; } load(true); paint(); }); }
+D.addEventListener('click', function(e){ var b = e.target && e.target.closest && e.target.closest('[data-mkl]'); if (!b) return; var f = ACTS[b.getAttribute('data-mkl')]; if (f) { e.preventDefault(); f(b); } }, true);
+D.addEventListener('toggle', function(e){ var t = e.target, k = t && t.getAttribute && t.getAttribute('data-mkl-fold'); if (k) C.open[k] = t.open; }, true);
+D.addEventListener('input', function(e){ var f = e.target && e.target.closest && e.target.closest('[data-mkl-form]'); if (!f) return; var a = f.getAttribute('data-mkl-form'); C.vals[a] = { id: f.elements.id.value }; C.saved[a] = false; if (X) X.UI.editing = true; }, true);
+D.addEventListener('submit', function(e){ var f = e.target, a = f && f.getAttribute && f.getAttribute('data-mkl-form'); if (!a) return; e.preventDefault(); if (C.going) return;
+  C.vals[a] = { id: f.elements.id.value }; var sec = f.elements.secret.value; if (!s(f.elements.id.value) || !s(sec)) { C.bad[a] = 'Paste both.'; if (D.activeElement) D.activeElement.blur(); X.draw(); return; }
+  C.going = 'setup-' + a; C.bad[a] = ''; if (D.activeElement) D.activeElement.blur(); X.draw();
+  post('mkt-connect', { op: 'setup', app: a, id: s(f.elements.id.value), secret: s(sec) }).then(function(j){ C.going = ''; X.UI.editing = false; if (j && j.ok) { C.saved[a] = true; C.vals[a] = {}; } else C.bad[a] = s(j && j.error) || 'Not saved. Try again.'; load(true); gLoad(true); X.draw(); }); }, true);
+
+(function boot(){ X = W._gcMktExt; if (!X || !X.VIEWS || !X.VIEWS.connect || !X.copyText) { X = null; if (tries++ < 240) nST(boot, 500); return; }
+  X.VIEWS.connect = view; X.SECS.forEach(function(x){ if (x.id === 'connect') { x.l = 'Connect'; x.d = 'Facebook, Instagram, Google, YouTube, TikTok, LinkedIn'; } });
+  if (back) ret(0); })();
+/* back from Google / Facebook: open the place it was started from. Only when the whole page is read: "My email" is its last part */
+function ret(n){ var up = false; try { up = !!(D.body && D.readyState !== 'loading' && X && s(X.myEmail()) && W._gcMkt && (!W.__GC_AUTH__ || W.__GC_AUTH__.mode() !== 'none') && (W._gcMMData || (W._crm && (W._crm.users || []).length))); } catch (e) {} if (!up) { if (n < 120) nST(function(){ ret(n + 1); }, 500); return; }
+  var from = '', need = null; try { need = (W.sessionStorage.getItem('gc_google_from') || '').split(' '); from = need.shift(); need = need.length ? need : null; W.sessionStorage.removeItem('gc_google_from'); W.sessionStorage.removeItem('gc_mkl_back'); } catch (e) {}
+  if (from === 'mail' && /^google/.test(back) && W._gcMyEmail && W._gcMyEmail.can()) W._gcMyEmail.open(); else if (from !== 'own' && X.full()) W._gcMkt.open('connect'); else open({ need: need }); }
 })();
 </script>
 <script id="gc-patch-enviro">
@@ -281678,12 +281974,7 @@ function draw(box, st, who){
   };
 }
 /* the Google sign-in again (gcal-oauth: + Gmail settings, for the auto-reply) */
-function google(){
-  var w = null; try { w = W.open('', '_blank'); } catch (e) {}
-  W.fetch('/.netlify/functions/gcal-oauth?op=start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(function(r){ return r.json(); }).then(function(j){
-    if (j && j.url) { if (w) w.location = j.url; else W.location.href = j.url; } else { if (w) w.close(); toast('⚠ ' + ((j && j.error) || 'Google sign-in is not set up.')); }
-  }, function(){ if (w) w.close(); toast('⚠ No internet.'); });
-}
+function google(){ if (typeof W._gcConnectGoogleCal === 'function') W._gcConnectGoogleCal('away'); }   /* patch MKTCONNECT */
 
 /* ── 📊 Approvals this week (admins) ── */
 function dur(min){ min = +min || 0; if (min < 60) return Math.max(1, Math.round(min)) + ' min'; var h = min / 60; return h < 48 ? Math.round(h) + ' h' : Math.round(h / 24) + ' days'; }
@@ -343342,7 +343633,8 @@ var TILES = [
 var LIST = [
   { id: 'sched', ic: '📅', l: 'My schedule', ok: function(){ try { return !!(PMF() && PMF().open && !PMF().state().off); } catch (e) { return false; } }, run: function(){ PMF().open({ reset: true }); } },
   { id: 'msgs', ic: '💬', l: 'Messages', ok: function(){ return raShown('msgs'); }, run: function(){ raRun('msgs'); } },
-  { id: 'todo', ic: '☑', l: 'To-dos', ok: function(){ return raShown('todo'); }, run: function(){ raRun('todo'); } }
+  { id: 'todo', ic: '☑', l: 'To-dos', ok: function(){ return raShown('todo'); }, run: function(){ raRun('todo'); } },
+  { id: 'mymail', ic: '📧', l: 'My email', ok: function(){ return !!(W._gcMyEmail && W._gcMyEmail.can()); }, run: function(){ W._gcMyEmail.open(); } }   /* patch MYEMAIL */
 ];
 /* the role's defaults (then only what the person's role may use — each tile's own gate) */
 var ALL = TILES.map(function(t){ return t.id; });
@@ -354217,5 +354509,197 @@ function soon(){ [120, 400, 1200, 3000].forEach(function(ms){ setTimeout(functio
 W.addEventListener('click', function(e){ var b = e.target && e.target.closest && e.target.closest('[data-dzp]'); if (b) { e.preventDefault(); e.stopImmediatePropagation(); var o = b.closest('.gc-fh-sheet'); if (o) o.remove(); open('start'); return; } soon(); }, true); W.addEventListener('hashchange', soon);
 W.addEventListener('hashchange', function(){ if (/^#designpricing\b/.test(location.hash)) open('start'); });
 W._gcDesignPrice = { open: open, load: load, can: can, look: look, need: function(id, j){ needIt(s(id), j); }, todo: function(){ return TD; } };
+})(window, document);
+</script>
+<script id="gc-patch-myemail">/* __GC_PATCH_MYEMAIL__ "My email" (owner: "Still do want employees to be able to have their email in the CRM"): every employee with a
+   GrayCo mailbox reads and answers his OWN mail here. The server (netlify/functions/my-email.js) decides whose mailbox it is from the
+   sign-in; this page never names one. On the Gmail tab it stands on top (the Email Center stays below); a role whose menu has no Gmail
+   tab gets "My email" in its menu, a phone in ☰ More. Loads when opened and on Refresh, no timers. Copy: tools/myemail_tail.js */
+(function(W, D){
+'use strict';
+if (W.__GC_PATCH_MYEMAIL__) return; W.__GC_PATCH_MYEMAIL__ = true;
+var FN = '/.netlify/functions/my-email', ST = { d: null, busy: false, err: '', q: '', open: {}, all: {} }, ROOTS = [], DR = {};
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function myMail(){ try { return low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) { return ''; } }
+function can(){ return /@grayco-cs\.com$/.test(myMail()); }
+function call(op, q, body){
+  var u = FN + '?op=' + op; Object.keys(q || {}).forEach(function(k){ u += '&' + k + '=' + encodeURIComponent(q[k]); });
+  return W.fetch(u, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' })
+    .then(function(r){ return r.json().catch(function(){ return { ok: false, error: 'The server did not answer. Try again.' }; }); }, function(){ return { ok: false, error: 'No connection. Try again.' }; });
+}
+/* ── jobs (the ones this page already has) ── */
+function jobs(){ return arr((W._crm || {}).projects).filter(function(p){ return p && p.id && p.deleted !== true && p.archived !== true && !s(p.mergedInto) && !/^(archived|deleted)$/i.test(s(p.status)); }); }
+function job(pid){ return pid ? arr((W._crm || {}).projects).filter(function(p){ return p && s(p.id) === s(pid); })[0] || null : null; }
+function jobName(p){ return s(p.name) || s(p.client) || s(p.address) || 'Job'; }
+function when(at){ var d = new Date(at), n = new Date(); if (isNaN(d)) return ''; return d.toDateString() === n.toDateString() ? d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : d.toLocaleDateString('en-US', d.getFullYear() === n.getFullYear() ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' }); }
+function css(){
+  if (D.getElementById('gcme-css')) return; var st = D.createElement('style'); st.id = 'gcme-css';
+  st.textContent = '.gcme{font:14px/1.45 Inter,Arial,sans-serif;color:#1f2328;background:#fff;border:1px solid #e5e7eb;border-radius:12px;padding:16px;margin:16px;box-sizing:border-box}.gcme *{box-sizing:border-box}'
+    + '.gcme h2{font-size:18px;font-weight:800;margin:0;color:#1f2328}.gcme h3{font-size:14px;font-weight:800;margin:20px 0 4px;color:#1f2328}.gcme-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-right:120px}.gcme-top .sp{flex:1}.gcme-mut{color:#6b7280;font-size:13px}'
+    + '.gcme button,.gcme a.b{font:600 14px Inter,Arial,sans-serif;border:1px solid #d1d5db;background:#fff;color:#1f2328;border-radius:8px;padding:8px 14px;min-height:38px;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}.gcme button.g,.gcme a.g{background:#d4a017;border-color:#d4a017;color:#1c1503}.gcme button:disabled{opacity:.6;cursor:default}'
+    + '.gcme input,.gcme textarea{font:15px/1.4 Inter,Arial,sans-serif;border:1px solid #d1d5db;border-radius:8px;padding:9px 11px;width:100%;background:#fff;color:#1f2328}.gcme form.q{display:flex;gap:8px;margin-top:12px}.gcme form.q input{flex:1;min-width:0}'
+    + '.gcme-r{display:grid;grid-template-columns:190px minmax(0,1fr) auto;gap:2px 14px;align-items:center;padding:10px 6px;border-top:1px solid #eef0f2;cursor:pointer}.gcme-r:hover{background:#fafaf7}.gcme-r .w{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.gcme-r .x{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.gcme-r .x span{color:#6b7280}.gcme-r .t{color:#6b7280;font-size:13px;text-align:right;white-space:nowrap}.gcme-r .j{grid-column:2/4;font-size:13px}.gcme-r.un .w,.gcme-r.un .x b{font-weight:800}.gcme-r .x b{font-weight:600}'
+    + '.gcme .lk{border:0;background:none;color:#7a5800;padding:2px 0;min-height:0;font-size:13px;text-decoration:underline}.gcme .jb{color:#166534;font-weight:600}.gcme details{border-top:1px solid #eef0f2}.gcme summary{cursor:pointer;padding:11px 6px;font-weight:700}.gcme summary span{color:#6b7280;font-weight:400}.gcme-no{color:#b42318}.gcme-ok{color:#166534}'
+    + 'html:has(.gcme-ov) #_gcHelpWelcome[data-gc-welcome-folded],html:has(.gcme-page) #_gcHelpWelcome[data-gc-welcome-folded]{display:none!important}'   /* the folded "Start here" lay on the mail's title */
+    + '.gcme-ov{position:fixed;inset:0;z-index:100200;background:rgba(17,17,17,.45);display:flex;justify-content:flex-end}.gcme-pn{background:#fff;width:min(780px,100%);height:100%;overflow:auto;margin:0!important;border-radius:0!important;border:0!important;padding:18px 20px calc(28px + env(safe-area-inset-bottom,0px))!important;-webkit-overflow-scrolling:touch}'
+    + '.gcme-hd{display:flex;gap:10px;align-items:flex-start;justify-content:space-between}.gcme-ac{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.gcme-f{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border-top:1px solid #eef0f2;padding:8px 0}.gcme-f .n{flex:1;min-width:170px;overflow-wrap:anywhere}.gcme-bd{border:1px solid #e5e7eb;border-radius:10px;margin-top:12px;overflow:hidden}.gcme-bd iframe{width:100%;height:56vh;border:0;display:block;background:#fff}.gcme-bd pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:14px;font:14px/1.55 Inter,Arial,sans-serif}'
+    + '.gcme label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}.gcme-pk{border:1px solid #e5e7eb;border-radius:10px;padding:10px;margin:8px 0;width:100%}.gcme-pk button{display:block;width:100%;text-align:left;border:0;border-top:1px solid #eef0f2;border-radius:0;min-height:44px;font-weight:500}.gcme-say:empty{display:none}.gcme-say{margin-top:10px}.gcme-hide .gcm-root{display:none}'
+    + '@media(max-width:700px){.gcme{margin:0;border-radius:0;border-left:0;border-right:0;padding:14px}.gcme-top{padding-right:0}.gcme-top.tab{padding-top:44px}.gcme button,.gcme a.b{min-height:44px}.gcme .lk{min-height:32px}.gcme input,.gcme textarea{font-size:16px}.gcme-r{grid-template-columns:minmax(0,1fr) auto;padding:11px 2px}.gcme-r .x{grid-column:1/3}.gcme-r .j{grid-column:1/3}.gcme-r .t{grid-row:1;grid-column:2}.gcme-bd iframe{height:62vh}}';
+  (D.head || D.documentElement).appendChild(st);
+}
+/* ── the list: one line per conversation ── */
+function threads(){
+  var by = {}, out = []; arr(ST.d && ST.d.rows).forEach(function(r){ var k = r.thread || r.id; if (!by[k]) { by[k] = { k: k, r: r, n: 0, pid: '', att: false }; out.push(by[k]); } by[k].n++; if (r.pid && !by[k].pid) by[k].pid = r.pid; if (r.att) by[k].att = true; }); return out;
+}
+function who(r){ var me = myMail(); if (r.dir === 'out') return 'To ' + (arr(r.to).filter(function(e){ return e !== me; })[0] || 'me'); return s(r.fromName) || r.from; }
+function line(t, noJob){
+  var r = t.r, p = job(t.pid);
+  return '<div class="gcme-r' + (r.unread ? ' un' : '') + '" data-me="open" data-id="' + esc(r.id) + '" role="button" tabindex="0"><div class="w">' + esc(who(r)) + (t.n > 1 ? ' <span class="gcme-mut">' + t.n + '</span>' : '') + '</div><div class="x"><b>' + esc(r.subject || '(no subject)') + '</b> <span>' + esc(r.snippet) + '</span></div><div class="t">' + (t.att ? '📎 ' : '') + esc(when(r.at)) + '</div>'
+    + (noJob ? '' : '<div class="j">' + (t.pid ? '<span class="jb">' + esc(p ? jobName(p) : 'On a job') + '</span>' : '<button type="button" class="lk" data-me="pick" data-id="' + esc(r.id) + '">Link to job</button>') + '</div>') + '</div>';
+}
+function group(key, title, list, noJob){
+  var lim = ST.all[key] ? list.length : 25;
+  return '<details data-gk="' + esc(key) + '"' + (ST.open[key] ? ' open' : '') + '><summary>' + esc(title) + ' <span>' + list.length + '</span></summary>' + list.slice(0, lim).map(function(t){ return line(t, noJob); }).join('') + (list.length > lim ? '<button type="button" class="lk" data-me="all" data-k="' + esc(key) + '">Show all ' + list.length + '</button>' : '') + '</details>';
+}
+function html(tab){
+  var d = ST.d, h = '<div class="gcme-top' + (tab ? ' tab' : '') + '"><div><h2>My email</h2><div class="gcme-mut">' + esc(d && d.mailbox || myMail()) + '</div></div><span class="sp"></span>';
+  if (d && d.configured && d.mailbox) h += (d.canSend ? '<button type="button" class="g" data-me="new">New</button>' : '<a class="b g" target="_blank" rel="noopener" href="' + esc(compose({})) + '">New in Gmail</a>') + '<button type="button" data-me="refresh"' + (ST.busy ? ' disabled' : '') + '>' + (ST.busy ? 'Looking…' : 'Refresh') + '</button>';
+  h += '</div>';
+  if (ST.err) h += '<div class="gcme-say gcme-no">' + esc(ST.err) + ' <button type="button" class="lk" data-me="again">Try again</button></div>';
+  if (!d) return h + (ST.err ? '' : '<div class="gcme-mut" style="margin-top:12px">Loading your mail…</div>');
+  if (d.why) {   /* patch MKTCONNECT: his own Connect Google */
+    var gw = W._gcGoogle && W._gcGoogle.word && W._gcGoogle.word(); if (gw && !gw.ok) h += '<div class="gcme-say gcme-no">' + esc(gw.t) + '</div>';
+    h += '<div style="margin-top:12px">' + esc(d.why) + '</div>'; if (d.connect && W._gcGoogle) h += '<p style="margin:12px 0 0"><button type="button" class="g" data-me="connect"' + (ST.going ? ' disabled' : '') + '>' + (ST.going ? 'Opening Google…' : 'Connect Google') + '</button></p>';
+    if (d.admin && W._gcMkt) h += '<p style="margin:12px 0 0"><button type="button" class="g" data-me="setup">Set it up once</button></p>'; return h; }
+  h += '<form class="q" data-me-q><input type="search" name="q" value="' + esc(ST.q) + '" placeholder="Search my mail" aria-label="Search my mail"><button type="submit">Search</button>' + (ST.q ? '<button type="button" data-me="clear">Clear</button>' : '') + '</form>';
+  var T = threads();
+  if (ST.q) return h + '<h3>Found for “' + esc(ST.q) + '”</h3>' + (T.length ? T.map(function(t){ return line(t); }).join('') : '<div class="gcme-mut">Nothing found.</div>');
+  var W8 = arr(d.waiting), wait = W8.map(function(id){ return T.filter(function(t){ return t.r.id === id; })[0]; }).filter(Boolean), used = {}; wait.forEach(function(t){ used[t.k] = 1; });
+  h += '<h3>Waiting for your answer' + (wait.length ? ' (' + wait.length + ')' : '') + '</h3>' + (wait.length ? wait.map(function(t){ return line(t); }).join('') : '<div class="gcme-mut">Nobody is waiting for an answer.</div>');
+  var J = {}, order = [], rest = [], bulk = [];
+  T.forEach(function(t){ if (t.pid) { if (!J[t.pid]) { J[t.pid] = []; order.push(t.pid); } J[t.pid].push(t); } else if (used[t.k]) return; else (t.r.bulk ? bulk : rest).push(t); });
+  if (order.length) h += '<h3>By job</h3>' + order.map(function(pid){ var p = job(pid); return group('j:' + pid, p ? jobName(p) : 'A job that is not on your list', J[pid], true); }).join('');
+  h += '<h3>Everything else</h3>' + (rest.length ? rest.slice(0, ST.all.rest ? rest.length : 25).map(function(t){ return line(t); }).join('') + (rest.length > 25 && !ST.all.rest ? '<button type="button" class="lk" data-me="all" data-k="rest">Show all ' + rest.length + '</button>' : '') : '<div class="gcme-mut">No other mail.</div>');
+  if (bulk.length) h += group('bulk', 'Newsletters and notices', bulk);
+  return h;
+}
+function paint(){ ROOTS = ROOTS.filter(function(r){ return r.isConnected; }); ROOTS.forEach(function(r){ var h = html(r.getAttribute('data-tab') === '1'); if (r.__h === h) return; r.__h = h; r.innerHTML = h; }); }
+function take(j, q){ ST.busy = false; if (j && j.ok) { ST.d = j; ST.err = ''; ST.q = s(q); } else ST.err = s(j && j.error) || 'Your e-mail could not be loaded.'; paint(); return j; }
+function load(q){ if (ST.busy) return Promise.resolve(null); ST.busy = true; ST.err = ''; paint(); return call('list', q ? { q: q } : {}).then(function(j){ return take(j, q); }); }
+function refresh(){ if (ST.busy) return; ST.busy = true; ST.err = ''; paint(); call('refresh', {}, {}).then(function(j){ take(j, ''); }); }
+/* ── the sheet: one mail, or writing one ── */
+var OV = null;
+function sheet(){ css(); close(); OV = D.createElement('div'); OV.className = 'gcme-ov'; OV.setAttribute('data-gc-keep', '1'); OV.setAttribute('data-gc-linked', '1'); var pn = D.createElement('div'); pn.className = 'gcme gcme-pn'; pn.setAttribute('role', 'dialog'); pn.setAttribute('aria-modal', 'true'); OV.appendChild(pn); D.body.appendChild(OV); OV.addEventListener('mousedown', function(e){ if (e.target === OV) close(); }); bind(pn); return pn; }
+function close(){ if (OV) { keep(); OV.remove(); OV = null; } }
+function pane(){ return OV && OV.firstChild; }
+function head(t, sub){ return '<div class="gcme-hd"><div><h2 style="overflow-wrap:anywhere">' + esc(t) + '</h2>' + (sub || '') + '</div><button type="button" data-me="x">Close</button></div>'; }
+function say(t, bad){ var p = pane(), e = p && p.querySelector('.gcme-say'); if (e) { e.className = 'gcme-say ' + (bad ? 'gcme-no' : 'gcme-ok'); e.textContent = t; } }
+function rowOf(id){ return arr(ST.d && ST.d.rows).filter(function(r){ return r.id === id; })[0] || null; }
+function openMail(id){
+  var r = rowOf(id) || { id: id }, pn = sheet(); pn.innerHTML = head(r.subject || 'E-mail') + '<div class="gcme-mut" style="margin-top:12px">Opening…</div>';
+  call('get', { id: id }).then(function(j){ if (pane() !== pn) return; if (!j.ok) { pn.innerHTML = head(r.subject || 'E-mail') + '<div class="gcme-say gcme-no">' + esc(j.error) + '</div>'; return; } pn.__m = j; drawMail(pn); });
+}
+function drawMail(pn){
+  var j = pn.__m, r = j.row, B = j.body || {}, k = r.thread || r.id, inList = rowOf(r.id), pid = s(r.pid) || s(inList && inList.pid), p = job(pid), older = arr(ST.d && ST.d.rows).filter(function(x){ return (x.thread || x.id) === k && x.id !== r.id; }), waits = arr(ST.d && ST.d.waiting).indexOf(r.id) >= 0;
+  var more = arr(j.replyAll && j.replyAll.cc).length > 0 || arr(j.replyAll && j.replyAll.to).length > 1;
+  pn.__pid = pid; pn.innerHTML = head(r.subject || '(no subject)', '<div class="gcme-mut">' + esc((r.fromName ? r.fromName + ' ' : '') + '<' + r.from + '>') + '<br>To ' + esc(arr(r.to).concat(arr(r.cc)).join(', ')) + '<br>' + esc(new Date(r.at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })) + '</div>')
+    + '<div style="margin-top:8px">' + (pid ? 'Job: <span class="jb">' + esc(p ? jobName(p) : 'on a job') + '</span> <button type="button" class="lk" data-me="pick" data-id="' + esc(r.id) + '">Change</button>' : '<button type="button" class="lk" data-me="pick" data-id="' + esc(r.id) + '">Link to job</button>') + '</div>'
+    + '<div class="gcme-ac">' + (j.canSend ? '<button type="button" class="g" data-me="reply">Reply</button>' + (more ? '<button type="button" data-me="replyall">Reply all</button>' : '') + '<a class="b" target="_blank" rel="noopener" href="' + esc(j.gmail) + '">Open in Gmail</a>' : '<a class="b g" target="_blank" rel="noopener" href="' + esc(j.gmail) + '">Reply in Gmail</a>') + (waits ? '<button type="button" data-me="done" data-id="' + esc(r.id) + '">No answer needed</button>' : '') + '</div><div class="gcme-say" role="status"></div><div data-me-w></div>'
+    + arr(B.files).map(function(f, i){ return '<div class="gcme-f" data-file="' + i + '"><div class="n">📎 ' + esc(f.name) + ' <span class="gcme-mut">' + (f.size > 1048576 ? (f.size / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(f.size / 1024)) + ' KB') + '</span></div><button type="button" data-me="file" data-n="' + i + '">Open</button><button type="button" data-me="save" data-n="' + i + '">Save to the job</button><div class="gcme-say" style="width:100%;margin:0"></div></div>'; }).join('')
+    + '<div class="gcme-bd">' + (B.html ? '<iframe title="The e-mail" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe>' : '<pre>' + esc(B.text || '(empty)') + '</pre>') + '</div>'
+    + (B.html && /<img[^>]+src\s*=\s*["']?https?:/i.test(B.html) ? '<button type="button" class="lk" data-me="pics">Show pictures from the internet</button>' : '')
+    + (older.length ? '<h3>In this conversation</h3>' + older.map(function(x){ return line({ r: x, n: 1, pid: pid, att: x.att }, true); }).join('') : '');
+  body(pn, false);
+}
+/* the mail's own page runs no scripts and fetches nothing (no tracking pictures) until the person asks for the pictures */
+function body(pn, pics){ var f = pn.querySelector('.gcme-bd iframe'); if (f) f.srcdoc = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:' + (pics ? ' https:' : '') + '"><meta name="referrer" content="no-referrer"><base target="_blank"><style>body{font:14px/1.5 Arial,sans-serif;margin:14px;overflow-wrap:anywhere}img{max-width:100%;height:auto}</style>' + pn.__m.body.html; }
+/* pick the job */
+function picker(host, done){
+  var L = jobs(), box = D.createElement('div'); box.className = 'gcme-pk'; box.innerHTML = '<input type="search" placeholder="Job name, customer or PO" aria-label="Find the job"><div data-l></div>'; host.innerHTML = ''; host.appendChild(box);
+  var inp = box.querySelector('input'), ls = box.querySelector('[data-l]');
+  function draw(){ var q = low(inp.value), hit = L.filter(function(p){ return !q || low([p.name, p.client, p.customer, p.po, p.autoPO, p.address].join(' ')).indexOf(q) >= 0; }).slice(0, 8); ls.innerHTML = hit.length ? hit.map(function(p){ return '<button type="button" data-pid="' + esc(p.id) + '">' + esc(jobName(p)) + ' <span class="gcme-mut">' + esc([p.client, p.po || p.autoPO].filter(Boolean).join(' · ')) + '</span></button>'; }).join('') : '<div class="gcme-mut" style="padding:10px">No job found.</div>'; }
+  inp.addEventListener('input', draw); ls.addEventListener('click', function(e){ var b = e.target.closest('[data-pid]'); if (b) { e.stopPropagation(); host.innerHTML = ''; done(b.getAttribute('data-pid')); } }); draw(); try { inp.focus(); } catch (e) {}
+}
+function setPid(id, pid){ var r = rowOf(id); if (!r) return; arr(ST.d.rows).forEach(function(x){ if (x.id === id || (r.thread && x.thread === r.thread)) x.pid = pid; }); }
+function linkTo(id, host){ picker(host, function(pid){ call('link', {}, { id: id, pid: pid }).then(function(j){ if (!j.ok) return say(j.error, true); setPid(id, pid); var pn = pane(); if (pn && pn.__m) { pn.__m.row.pid = pid; drawMail(pn); say('Linked to ' + jobName(job(pid) || {}) + '.'); } else close(); paint(); }); }); }
+function save(n){
+  var pn = pane(), m = pn.__m, el = pn.querySelector('[data-file="' + n + '"]'), out = el.querySelector('.gcme-say'), pid = s(pn.__pid);   /* the job the page shows (from the list when the opened mail does not name it) */
+  var go = function(p){ var b = el.querySelector('[data-me="save"]'); b.disabled = true; out.className = 'gcme-say gcme-mut'; out.textContent = 'Saving…'; call('save', {}, { id: m.row.id, n: n, pid: p }).then(function(j){ b.disabled = false; out.className = 'gcme-say ' + (j.ok ? 'gcme-ok' : 'gcme-no'); out.textContent = j.ok ? (j.money ? j.say : (j.already ? 'Already on ' : 'Saved to ') + jobName(job(p) || {}) + ', Files & Docs.') : j.error; if (j.ok && !j.money) { try { W._gcMailFiles.pull(true); } catch (e) {} } }); };
+  if (pid) return go(pid); out.className = 'gcme-say'; picker(out, go);
+}
+function openFile(n, b){
+  var pn = pane(), m = pn.__m, out = pn.querySelector('[data-file="' + n + '"] .gcme-say'); b.disabled = true; b.textContent = 'Opening…';
+  call('file', { id: m.row.id, n: n }).then(function(j){
+    b.disabled = false; b.textContent = 'Open'; if (!j.ok) { out.className = 'gcme-say gcme-no'; out.textContent = j.error; return; }
+    var raw = atob(j.data), u8 = new Uint8Array(raw.length); for (var i = 0; i < raw.length; i++) u8[i] = raw.charCodeAt(i);
+    var ext = low(j.name).split('.').pop(), T = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }[ext] || '', a = D.createElement('a');   /* only a PDF or a picture is shown; everything else is downloaded, never opened as a page */
+    a.href = URL.createObjectURL(new Blob([u8], { type: T || 'application/octet-stream' })); a.rel = 'noopener'; if (T) a.target = '_blank'; else a.download = j.name; a.className = 'b'; a.textContent = (T ? 'Show ' : 'Download ') + j.name; out.className = 'gcme-say'; out.textContent = ''; out.appendChild(a); try { a.click(); } catch (e) {}
+  });
+}
+/* ── writing: goes out only when the person presses Send ── */
+function compose(o){ var u = 'https://mail.google.com/mail/?authuser=' + encodeURIComponent(myMail()) + '&view=cm&fs=1'; if (o.to) u += '&to=' + encodeURIComponent(arr(o.to).join(',')); return u; }
+function key(){ var a = new Uint8Array(16); W.crypto.getRandomValues(a); return Array.prototype.map.call(a, function(x){ return ('0' + x.toString(16)).slice(-2); }).join(''); }
+function keep(){ var f = OV && OV.querySelector('form[data-me-c]'); if (f && f.__k) DR[f.__k] = f.__sent ? null : { to: f.to.value, cc: f.cc.value, su: f.su.value, text: f.text.value, key: f.__key }; }   /* closed by mistake: the words are still there (this page only) */
+function write(o){
+  var pn = sheet(), k = o.k || 'new', d = DR[k] || {}, v = function(a, b){ return d[a] != null ? d[a] : b || ''; };
+  pn.innerHTML = head(o.title) + '<form data-me-c autocomplete="off"><label>To</label><input name="to" value="' + esc(v('to', arr(o.to).join(', '))) + '" inputmode="email" autocapitalize="off"><label>Cc</label><input name="cc" value="' + esc(v('cc', arr(o.cc).join(', '))) + '" inputmode="email" autocapitalize="off"><label>Subject</label><input name="su" value="' + esc(v('su', o.su)) + '"><label>Message</label><textarea name="text" rows="11">' + esc(v('text', '')) + '</textarea><div class="gcme-ac"><button type="submit" class="g">Send</button><span class="gcme-mut" style="align-self:center">From ' + esc(myMail()) + (o.id ? '. Their message is added below yours.' : '') + '</span></div><div class="gcme-say" role="status"></div></form>';
+  var f = pn.querySelector('form'); f.__k = k; f.__key = d.key || key(); f.__id = o.id || ''; try { (o.to ? f.text : f.to).focus(); } catch (e) {}
+}
+function re(su){ su = s(su); return /^re:/i.test(su) ? su : 'Re: ' + su; }
+function sendIt(f){
+  if (f.__busy || f.__sent) return; f.__busy = true; var b = f.querySelector('[type=submit]'); b.disabled = true; b.textContent = 'Sending…'; say('');
+  var list = function(v){ return s(v).split(/[,;\s]+/).filter(Boolean); };
+  call('send', {}, { key: f.__key, to: list(f.to.value), cc: list(f.cc.value), subject: f.su.value, text: f.text.value, replyTo: f.__id }).then(function(j){
+    f.__busy = false; b.textContent = 'Send';
+    if (j.ok) { f.__sent = true; DR[f.__k] = null; if (j.held) return say(j.say); if (rowOf(f.__id)) ST.d.waiting = arr(ST.d.waiting).filter(function(id){ return id !== f.__id; }); b.textContent = 'Sent'; say('Sent. It is in your Sent mail in Gmail too.'); paint(); return; }
+    if (!j.unsure) b.disabled = false; say(j.error || 'Not sent. Try again.', true);
+    if (j.gmail && OV) { var a = D.createElement('a'); a.className = 'b'; a.target = '_blank'; a.rel = 'noopener'; a.href = j.gmail; a.textContent = 'Open in Gmail'; a.style.marginLeft = '8px'; OV.querySelector('.gcme-say').appendChild(a); }
+  });
+}
+/* ── taps ── */
+function act(e){
+  var b = e.target.closest && e.target.closest('[data-me]'); if (!b) return; var a = b.getAttribute('data-me'), id = b.getAttribute('data-id'), pn = pane(), m = pn && pn.__m; e.stopPropagation();
+  if (a === 'open') openMail(id); else if (a === 'x') close(); else if (a === 'refresh') refresh();
+  else if (a === 'connect') { ST.going = true; ST.err = ''; paint(); W._gcGoogle.go(['mail'], 'mail').then(function(e){ if (e) { ST.going = false; ST.err = e; paint(); } }); }
+  else if (a === 'setup') { var pg = D.querySelector('.gcme-page'); if (pg) pg.remove(); W._gcMkt.open('connect'); }
+  else if (a === 'again' || a === 'clear') load('');
+  else if (a === 'all') { ST.all[b.getAttribute('data-k')] = 1; paint(); }
+  else if (a === 'pick') { if (m) linkTo(id, pn.querySelector('[data-me-w]')); else { var r = rowOf(id), p2 = sheet(); p2.innerHTML = head('Link to job', '<div class="gcme-mut">' + esc(r && r.subject) + '</div>') + '<div class="gcme-say" role="status"></div><div data-me-w></div>'; linkTo(id, p2.querySelector('[data-me-w]')); } }
+  else if (a === 'done') call('done', {}, { id: id }).then(function(j){ if (!j.ok) return say(j.error, true); ST.d.waiting = arr(ST.d.waiting).filter(function(x){ return x !== id; }); close(); paint(); });
+  else if (a === 'file') openFile(b.getAttribute('data-n'), b); else if (a === 'save') save(+b.getAttribute('data-n'));
+  else if (a === 'pics') { body(pn, true); b.remove(); }
+  else if (a === 'new') write({ title: 'New e-mail' });
+  else if (a === 'reply' || a === 'replyall') { var R = a === 'reply' ? m.reply : m.replyAll; write({ title: a === 'reply' ? 'Reply' : 'Reply all', k: a + m.row.id, id: m.row.id, to: R.to, cc: R.cc, su: re(m.row.subject) }); }
+}
+function bind(el){
+  el.addEventListener('click', act);
+  el.addEventListener('keydown', function(e){ if (e.key === 'Enter' && e.target.getAttribute && e.target.getAttribute('data-me') === 'open') act(e); if (e.key === 'Escape') close(); });
+  el.addEventListener('submit', function(e){ e.preventDefault(); if (e.target.hasAttribute('data-me-c')) sendIt(e.target); else if (e.target.hasAttribute('data-me-q')) load(s(e.target.q.value)); });
+  el.addEventListener('toggle', function(e){ var k = e.target.getAttribute && e.target.getAttribute('data-gk'); if (k) ST.open[k] = e.target.open; }, true);
+}
+function mount(host, tab){ css(); var r = D.createElement('div'); r.className = 'gcme'; r.setAttribute('data-gc-keep', '1'); r.setAttribute('data-gc-linked', '1');   /* the CRM's phone / e-mail linker leaves the mail alone: a tap opens the mail, not a new Gmail tab */ if (tab) r.setAttribute('data-tab', '1'); host.insertBefore(r, host.firstChild); ROOTS.push(r); bind(r); r.innerHTML = html(tab); load(''); return r; }
+/* the Gmail tab: on top, drawn when the Email Center draws */
+var added = false, slot0 = W._gcMailAllSlot;
+W._gcMailAllSlot = function(root){
+  try { var host = D.getElementById('gmail-mount'); if (can() && host && !host.querySelector('.gcme')) { host.style.overflow = 'auto'; root.style.height = 'auto'; root.style.overflow = 'visible'; mount(host, true); } if (host) host.classList.toggle('gcme-hide', added); } catch (e) {}
+  return slot0 ? slot0.apply(this, arguments) : undefined;
+};
+/* a role without the Gmail tab: "My email" in the menu */
+function menu(){
+  var R = W._gcRP; if (!R || typeof R.menu !== 'function' || R.menu.__me) return; var f = R.menu;
+  var m = function(){ var l = f.apply(this, arguments); try { if (can() && Array.isArray(l) && l.length) { added = !l.some(function(g){ return g && g.id === 'gmail'; }); if (added) { var i = l.findIndex(function(g){ return g && g.id === 'myprofile'; }), x = { id: 'gmail', l: 'My email', ic: '📧' }; l = i < 0 ? l.concat([x]) : l.slice(0, i).concat([x], l.slice(i)); } } } catch (e) {} return l; };
+  for (var k in f) m[k] = f[k]; m.__me = true; R.menu = m;
+  var a = W._gcViewAllowed; if (typeof a === 'function' && !a.__me) { var w = function(v){ return v === 'gmail' && can() ? true : a.apply(this, arguments); }; for (var k2 in a) w[k2] = a[k2]; w.__me = true; W._gcViewAllowed = w; }
+}
+menu();
+/* the phone: ☰ More → My email, a page of its own */
+function page(){ css(); var o = D.createElement('div'); o.className = 'gcme-page'; o.setAttribute('data-gc-keep', '1'); o.style.cssText = 'position:fixed;inset:0;z-index:100150;background:#fff;overflow:auto;-webkit-overflow-scrolling:touch;padding:env(safe-area-inset-top,0px) 0 calc(24px + env(safe-area-inset-bottom,0px))'; o.innerHTML = '<div style="padding:10px 14px 0"><button type="button" data-me-back style="font:600 15px Inter,Arial,sans-serif;border:0;background:none;color:#7a5800;min-height:44px;padding:0">‹ Back</button></div>'; D.body.appendChild(o); o.querySelector('[data-me-back]').addEventListener('click', function(){ o.remove(); }); var h = D.createElement('div'); o.appendChild(h); mount(h, false); return o; }
+function more(){ if (!can()) return; Array.prototype.forEach.call(D.querySelectorAll('.gc-fh-sheet[data-ra-more] .pick'), function(pk){ if (pk.querySelector('[data-me-more]')) return; var b = D.createElement('button'); b.type = 'button'; b.className = 'gc-fm-r'; b.setAttribute('data-me-more', '1'); b.innerHTML = '<span class="e">📧</span><span>My email<small>Your own GrayCo mailbox</small></span>'; var g = pk.querySelector('[data-fs-grp="tools"]'), h = g && g.querySelector('.gc-fs-gh'); if (h) g.insertBefore(b, h.nextSibling); else (g || pk).insertBefore(b, (g || pk).firstChild); }); }
+W.addEventListener('click', function(e){ var b = e.target && e.target.closest && e.target.closest('[data-me-more]'); if (b) { e.preventDefault(); e.stopImmediatePropagation(); var o = b.closest('.gc-fh-sheet'); if (o) o.remove(); page(); return; } [120, 400, 1200].forEach(function(ms){ setTimeout(more, ms); }); }, true);
+/* a super / the crew has no ☰ More on the phone: their row stands in the 💎 Menu under Quick (patch PHONEFIELD's own list, tools/phonefield_tail.js) */
+W._gcMyEmail = { open: page, load: load, can: can, _state: function(){ return ST; } };
 })(window, document);
 </script>

@@ -34,6 +34,12 @@ async function look(tok){
   return { ok: true, pages: pages, scopes: scopes, expiresAt: +x.expires_at > 0 ? new Date(+x.expires_at * 1000).toISOString() : '' };
 }
 
+/* the Page's own key, sealed; its name and the Instagram name are kept next to it for the Connect page (patch MKTCONNECT) */
+async function savePage(P, by, via){
+  const r = await _D.keys().save('meta', { pageId: P.id, pageToken: P.token, igUserId: P.ig || '' }, by, { name: s(P.name).slice(0, 100), ig: P.ig ? s(P.igName).slice(0, 60) : '', via: via });
+  if (r.ok) await _D.keys().loadEnv(true);
+  return r.ok ? { ok: true, page: s(P.name), instagram: P.ig ? (s(P.igName) || 'connected') : '' } : r;
+}
 /* o: { token, pageId } → { ok, page, instagram, missing, warn } | { ok:false, pick:[{id,name}] } | { ok:false, error } */
 async function link(o, by){
   const tok = s(o && o.token).replace(/\s+/g, '');
@@ -50,13 +56,12 @@ async function link(o, by){
   const missIg = NEED_IG.filter(lacks), ig = P.ig && !missIg.length ? P.ig : '';
   const left = L.expiresAt ? (Date.parse(L.expiresAt) - _D.now()) / 864e5 : null;
   if (left != null && left < 2) return { ok: false, error: 'This key runs out within hours. Make it from Settings → System users and choose “Never” for when it ends.' };
-  const r = await _D.keys().save('meta', { pageId: P.id, pageToken: P.token, igUserId: ig }, by);
+  const r = await savePage(Object.assign({}, P, { ig: ig }), by, 'key');
   if (!r.ok) return r;
-  await _D.keys().loadEnv(true);
   const warn = [];
   if (!P.ig) warn.push('Instagram is not linked to this Page yet. In the Instagram app switch to a Business account and link it to the Page, then paste the key here again.');
   else if (missIg.length) warn.push('Instagram is linked, but the key may not post there. Make the key again and also tick: ' + missIg.join(', ') + '.');
   if (left != null) warn.push('This key stops working on ' + L.expiresAt.slice(0, 10) + '. A System user key set to “Never” does not.');
   return { ok: true, page: P.name, instagram: ig ? (P.igName || 'connected') : '', warn: warn };
 }
-module.exports = { link: link, _D: _D };
+module.exports = { link: link, look: look, savePage: savePage, _D: _D };

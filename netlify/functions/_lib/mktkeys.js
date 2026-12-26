@@ -32,7 +32,10 @@ const PLATS = {
   gbp: { key: 'srv_gbp', label: 'Google Business Profile', fields: [
     ['accountId', 'GBP_ACCOUNT_ID', 'Account ID', false], ['locationId', 'GBP_LOCATION_ID', 'Location ID', false], ['refresh', 'GBP_REFRESH_TOKEN', 'Refresh token', true],
     ['clientId', 'GOOGLE_CLIENT_ID', 'OAuth client ID (if not on Netlify)', false], ['clientSecret', 'GOOGLE_CLIENT_SECRET', 'OAuth client secret (if not on Netlify)', true]] },
-  tiktok: { key: 'srv_tiktok', label: 'TikTok (Content Posting API)', fields: [['clientKey', 'TIKTOK_CLIENT_KEY', 'Client key', false], ['clientSecret', 'TIKTOK_CLIENT_SECRET', 'Client secret', true]] }
+  tiktok: { key: 'srv_tiktok', label: 'TikTok (Content Posting API)', fields: [['clientKey', 'TIKTOK_CLIENT_KEY', 'Client key', false], ['clientSecret', 'TIKTOK_CLIENT_SECRET', 'Client secret', true]] },
+  /* patch MKTCONNECT: the one-time app keys behind the "Connect" buttons (Marketing → Connect → First time only) */
+  fbapp: { key: 'srv_fbapp', label: 'Facebook sign-in (Connect button)', fields: [['appId', 'META_APP_ID', 'App ID', false], ['appSecret', 'META_APP_SECRET', 'App secret', true]] },
+  linkedin: { key: 'srv_linkedin', label: 'LinkedIn', fields: [['clientId', 'LINKEDIN_CLIENT_ID', 'Client ID', false], ['clientSecret', 'LINKEDIN_CLIENT_SECRET', 'Client secret', true]] }
 };
 let deps = null;   /* tests: { adminKv(key, value?) } */
 function L(){ return require('../bid-inbox.js')._lib; }
@@ -54,13 +57,13 @@ async function status(){
   for (const plat of Object.keys(PLATS)) {
     const P = PLATS[plat], row = (await adminKv(P.key).catch(function(){ return null; })) || {};
     const l4 = row.last4 || {};
-    out[plat] = { label: P.label, at: s(row.at), by: s(row.by), fields: P.fields.map(function(f){ return { id: f[0], label: f[2], secret: !!f[3], set: !!l4[f[0]] || !!s(process.env[f[1]]), last4: s(l4[f[0]]), fromNetlify: !!s(process.env[f[1]]) }; }) };
+    out[plat] = { label: P.label, at: s(row.at), by: s(row.by), info: row.info || null, fields: P.fields.map(function(f){ return { id: f[0], label: f[2], secret: !!f[3], set: !!l4[f[0]] || !!s(process.env[f[1]]), last4: s(l4[f[0]]), fromNetlify: !!s(process.env[f[1]]) }; }) };
     out[plat].ready = out[plat].fields.filter(function(f){ return !/optional|if not on/i.test(f.label); }).every(function(f){ return f.set; });
   }
   return out;
 }
 /* save: only the fields given (an empty string clears that field) */
-async function save(plat, vals, by){
+async function save(plat, vals, by, info){
   const P = PLATS[plat]; if (!P) return { ok: false, error: 'Unknown platform.' };
   if (!svc()) return { ok: false, error: 'The server has no service key — keys cannot be sealed.' };
   const cur = await read(plat), row = (await adminKv(P.key).catch(function(){ return null; })) || {}, l4 = Object.assign({}, row.last4 || {});
@@ -70,7 +73,9 @@ async function save(plat, vals, by){
     if (v && /\s/.test(v)) return;
     if (v) { cur[f[0]] = v; l4[f[0]] = v.slice(-4); } else { delete cur[f[0]]; delete l4[f[0]]; }
   });
-  const ok = await adminKv(P.key, { sealed: seal(JSON.stringify(cur)), last4: l4, at: new Date().toISOString(), by: s(by) });
+  if (Object.keys(l4).length) delete cur._off; else cur._off = '1';   /* patch MKTCONNECT: everything taken out → loadEnv drops the old keys too */
+  const out = { sealed: seal(JSON.stringify(cur)), last4: l4, at: new Date().toISOString(), by: s(by) }, inf = info !== undefined ? info : row.info; if (inf) out.info = inf;   /* info: names for the screen, never a key */
+  const ok = await adminKv(P.key, out);
   return ok ? { ok: true } : { ok: false, error: 'Could not save (gc_admin_kv).' };
 }
 /* put the sealed keys into this function's process.env (memory only) where Netlify has none */

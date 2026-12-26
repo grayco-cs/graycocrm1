@@ -81,6 +81,8 @@ async function gcStaffAuth(event){
 const L = require('./_lib/mkt.js');
 const MMH = new WeakSet();   /* patch MM: answers to the Marketing Manager are redacted (no customer e-mail / phone / address) */
 function reply(code, headers, o){ return { statusCode: code, headers: headers, body: JSON.stringify(MMH.has(headers) ? require('./_lib/mm.js').redact(o) : o) }; }
+/* patch MKTCONNECT: which places take a post right now (yes / no only) */
+async function placesNow(){ let st = {}; try { st = await require('./_lib/soc.js').status(); } catch (e) {} const o = {}; ['facebook', 'instagram', 'gbp', 'tiktok', 'linkedin'].forEach(function(k){ o[k] = !!st[k]; }); return o; }
 exports.handler = async function(event){
   const headers = Object.assign(gcCors(event, 'POST, OPTIONS'), { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
   if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: headers, body: '' };
@@ -98,8 +100,8 @@ exports.handler = async function(event){
     if (/^(status|run|insights|review_reply|cal_view)$/.test(op)) { try { await require('./_lib/mktkeys.js').loadEnv(); } catch (e) {} }   /* patch FBLINK: the keys linked in the CRM */
     if (op === 'status') {
       const st = require('./_lib/social.js').status();
-      const doc = await L.readDoc(); const a = (doc.cfg && doc.cfg.main && doc.cfg.main.autopilot) || {};
-      return reply(200, headers, { ok: true, role: role, social: st, email: !!process.env.RESEND_API_KEY, ai: !!process.env.ANTHROPIC_API_KEY, autopilot: !!a.on,
+      const doc = await L.readDoc();
+      return reply(200, headers, { ok: true, role: role, social: st, email: !!process.env.RESEND_API_KEY, ai: !!process.env.ANTHROPIC_API_KEY, autopilot: L.autoCfg(doc).on, auto: await L.autoState(doc), places: await placesNow(),   /* patch MKTCONNECT */
         leadKeys: Object.keys(process.env).filter(function(k){ return k.indexOf('LEAD_KEY_') === 0 && process.env[k]; }).map(function(k){ return k.slice(9); }) });
     }
     if (op === 'audience') {

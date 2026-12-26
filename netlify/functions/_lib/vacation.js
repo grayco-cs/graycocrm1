@@ -45,8 +45,9 @@ function body(rec, other, on){
 async function tokenFor(email, name){
   const G = D.gtok();
   let t = null;
-  try { const all = await G.list(); const hit = all.filter(function(x){ return x && x.value && low(x.value.email) === low(email); })[0] || all.filter(function(x){ return x && low(x.user) === low(name); })[0]; t = hit ? { user: hit.user, value: hit.value } : null; } catch (e) { t = null; }
-  if (!t && s(name)) { try { const v = await G.get(name); if (v) t = { user: name, value: v }; } catch (e) {} }
+  try { const all = await G.list(); const hit = all.filter(function(x){ return x && x.value && low(x.value.email) === low(email); })[0] || all.filter(function(x){ return x && low(x.user) === low(name) && !(x.value && s(x.value.email)); })[0]   /* patch MKTCONNECT: a row with another e-mail is another person's */
+     ; t = hit ? { user: hit.user, value: hit.value } : null; } catch (e) { t = null; }
+  if (!t && s(name)) { try { const v = await G.get(name); if (v && (!s(v.email) || low(v.email) === low(email))) t = { user: name, value: v }; } catch (e) {} }
   return t;
 }
 async function access(t){
