@@ -335,6 +335,10 @@ function heardChannel(v){
   const h = heardNorm(v);
   return ({ 'Google': 'Google organic', 'Facebook': 'Facebook/Instagram Ads', 'A friend or neighbor (referral)': 'Referral', 'Yard sign': 'Yard sign', 'Our truck': 'Yard sign', 'Repeat customer': 'Repeat customer' })[h] || 'Other';
 }
-function nextYear(iso, months){ const d = new Date(iso || Date.now()); if (isNaN(d)) return ''; d.setUTCMonth(d.getUTCMonth() + (months || 12)); return d.toISOString().slice(0, 10); }
+/* n months after a date, the same day of the month; a month without that day → its last day (Jan 31 + 1 = Feb 28 / 29, never Mar 3).
+   Always count from the first date (Jan 31 + 2 = Mar 31), never from the one before. */
+function addMonths(iso, n){ const d = new Date(iso); if (isNaN(d)) return null; const day = d.getUTCDate(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + n);
+  d.setUTCDate(Math.min(day, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate())); return d; }
+function nextYear(iso, months){ const d = addMonths(iso || Date.now(), months || 12); return d ? d.toISOString().slice(0, 10) : ''; }
 
-module.exports = { repairPrice, marginAfter, HANDYMAN_NOTE, HANDYMAN_TASKS, addonFits, MONTHLY, monthlyOf, ROUTE, routeArea, onAreaDay, commissionLines, commission, areaOf, AREA, ADDONS, planVisits, TIERS, tiersOf, tierOf, bestTier, discounted, templatesOf, nextFrom, priorityList, matchPriority, digits, CATALOG_V, FREQS, FREQ_N, marketOf, firstVisit, freqOf, freqLabel, billsPerYear, plainIncludes, PLANS_KEY, LIST_KEY, HEARD_KEY, DEFAULT_PLANS, HEARD_OPTS, settingsOf, plansFor, eligible, workOf, groupOf, contractsFor, offerLine, heardNorm, heardChannel, nextYear, num };
+module.exports = { addMonths, repairPrice, marginAfter, HANDYMAN_NOTE, HANDYMAN_TASKS, addonFits, MONTHLY, monthlyOf, ROUTE, routeArea, onAreaDay, commissionLines, commission, areaOf, AREA, ADDONS, planVisits, TIERS, tiersOf, tierOf, bestTier, discounted, templatesOf, nextFrom, priorityList, matchPriority, digits, CATALOG_V, FREQS, FREQ_N, marketOf, firstVisit, freqOf, freqLabel, billsPerYear, plainIncludes, PLANS_KEY, LIST_KEY, HEARD_KEY, DEFAULT_PLANS, HEARD_OPTS, settingsOf, plansFor, eligible, workOf, groupOf, contractsFor, offerLine, heardNorm, heardChannel, nextYear, num };

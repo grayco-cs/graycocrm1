@@ -17,7 +17,7 @@ function usd(n){ return '$' + (Math.round(M.num(n) * 100) / 100).toLocaleString(
 function core(){ return require('./portal.js')._core; }
 function px(){ return require('./portal-plus.js'); }
 function isScheduled(event){ try { const b = JSON.parse((event && event.body) || '{}'); return !!(b && b.next_run); } catch (e) { return false; } }
-function addMonths(iso, n){ const d = new Date(iso); if (isNaN(d)) return null; d.setUTCMonth(d.getUTCMonth() + n); return d; }
+const addMonths = M.addMonths;   /* the last day of a short month, never the 3rd of the next one */
 function niceDay(d){ try { return new Date(s(d).slice(0, 10) + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }); } catch (e) { return s(d); } }
 const DONE = /^(completed?|closed|paid|paid in full|finished|done|warranty|archived)$/i;
 
@@ -57,7 +57,7 @@ async function run(now){
       const port = c.portfolioId && PORTS[s(c.portfolioId)] && PORTS[s(c.portfolioId)].combined ? PORTS[s(c.portfolioId)] : null;
       if (port) { const key = port.id + '|' + due.toISOString().slice(0, 7); (combos[key] = combos[key] || { port: port, month: due.toISOString().slice(0, 7), parts: [] }).parts.push({ contractId: c.id, year: year, amount: amount, planName: s(c.planName), job: job, period: due.toISOString().slice(0, 10) }); continue; }
       const to = s(p.clientEmail || p.customerEmail || p.email);
-      const id = 'appr_mti_' + c.id + '_' + year.replace('.', '_'), period = due.toISOString().slice(0, 10) + ' – ' + addMonths(due.toISOString(), step).toISOString().slice(0, 10);
+      const id = 'appr_mti_' + c.id + '_' + year.replace('.', '_'), period = due.toISOString().slice(0, 10) + ' – ' + addMonths(signed, step * (k + 1)).toISOString().slice(0, 10);
       const html = '<p>Hi ' + require('./_lib/greetname.js').hi(p) + ',</p><p>Here is the invoice for ' + label + ' of your <b>' + s(c.planName) + '</b> (' + period + '): <b>' + usd(amount) + '</b>' + (bills > 1 ? ' (part ' + (k % bills + 1) + ' of ' + bills + ' of the ' + usd(c.price) + ' yearly price)' : '') + '. The invoice is attached.</p><p>Thank you for letting GrayCo take care of your home! Questions? Call ' + (pm ? pm.name : 'us') + ' or the office at 901-585-0944.</p>';
       if (bills === 12 && to) {   /* owner: monthly subscriptions → ONE approval a month for all of them */
         const mo = due.toISOString().slice(0, 7);
