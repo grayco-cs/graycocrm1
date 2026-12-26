@@ -398,13 +398,26 @@ function lastPayOf(pid){
     arr(i.payments).forEach(function(x){ [x.receivedAt, x.at, x.recordedAt, x.date].forEach(function(v){ if (s(v) > t) t = s(v); }); }); });
   return t;
 }
+/* patch PAIDCO (12/26): a computer that had the invoices but not yet the change orders completed a job whose signed change order was still open (and started the commission).
+   Nothing is completed before the shared lists have come in once, and the change orders saved here (the screen may still wait for them) count too. */
+function cosHere(){
+  if ('__gcPulledOkAt' in W ? !W.__gcPulledOkAt : typeof W._gcPullsDone === 'function') return Promise.resolve(null);
+  if (typeof W.idbGet !== 'function') return Promise.resolve([]);
+  return Promise.all(['cos', 'changeOrders'].map(function(k){ return Promise.resolve(W.idbGet(k)); })).then(function(l){ return arr(l[0]).concat(arr(l[1])); }, function(){ return null; });
+}
 var RUNNING = false;
 function paidRule(){
-  if (RUNNING) return Promise.resolve({ completed: [], queued: 0, paidInFull: [], busy: true });
+  var open = arr(C().projects).some(function(p){ if (!p || p.id == null || CORE.isDone(p.status) || !CORE.moneyOpen) return false; var m = CORE.moneyOpen(p, invs(), arr(C().changeOrders)); return m.ok && m.billed > 0; });
+  if (!open || RUNNING) return Promise.resolve(paidRun([]));
+  return cosHere().then(function(l){ return l ? paidRun(l) : { completed: [], queued: 0, paidInFull: [], skipped: [], waiting: true }; });
+}
+function paidRun(more){
+  if (RUNNING) return { completed: [], queued: 0, paidInFull: [], busy: true };
   RUNNING = true;
   var out = { completed: [], queued: 0, paidInFull: [], skipped: [] };
   try {
     var cos = arr(C().changeOrders).concat(arr(C().cos)), now = new Date().toISOString();
+    var on = {}; cos.forEach(function(c){ if (c) on[s(c.id)] = 1; }); cos = cos.concat(more.filter(function(c){ return c && !on[s(c.id)]; }));
     arr(C().projects).forEach(function(p){
       if (!p || p.id == null || CORE.isDone(p.status)) return;
       var mo = CORE.moneyOpen ? CORE.moneyOpen(p, invs(), cos) : null; if (!mo || !mo.ok || !(mo.billed > 0)) return;
@@ -422,7 +435,7 @@ function paidRule(){
   } catch (e) { try { console.warn('[GC] PAIDCHECKS paid rule', e); } catch (x) {} }
   RUNNING = false;
   out.note = out.completed.length ? 'Paid in full → Completed (no closeout tap needed).' : '';
-  return Promise.resolve(out);
+  return out;
 }
 paidRule.__pmco = true; paidRule.__paid = true;
 var SOON = false;
