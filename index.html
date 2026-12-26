@@ -238507,7 +238507,7 @@ function itemsOn(a, b, all){ var ids = myJobIds(), S0 = sched(), L = S0.filter(f
 function tmin(t){ var m = /^(\d{1,2})(?::(\d{2}))?\s*([ap])?/i.exec(s(t)); if (!m) return 9999; var h = +m[1], mi = +(m[2] || 0); if (m[3]) { var pm = /p/i.test(m[3]); if (h === 12) h = pm ? 12 : 0; else if (pm) h += 12; } return h * 60 + mi; }
 function t12(t){ var v = s(t); var m = /^(\d{2}):(\d{2})$/.exec(v); if (!m) return v; var h = +m[1], ap = h >= 12 ? 'PM' : 'AM'; h = h % 12 || 12; return h + ':' + m[2] + ' ' + ap; }
 function t24(t){ var n = tmin(t); return n >= 9999 ? '' : pad(Math.floor(n / 60)) + ':' + pad(n % 60); }
-function kindIc(x){ if (x.subEntryId || x.fromSubPortal) return '🔨'; if (/appoint|inspect|meeting|walk|estimate/i.test(s(x.type) + ' ' + s(x.apptKind))) return '📅'; if (x.pmfKind === 'next') return '➡️'; return '🛠'; }
+function kindIc(x){ if (x.subEntryId || x.fromSubPortal) return '🔨'; if (/appoint|inspect|meeting|walk|estimate|visit/i.test(s(x.type) + ' ' + s(x.apptKind))) return '📅'; if (x.pmfKind === 'next') return '➡️'; return '🛠'; }
 function whoOf(x){ return s(x._hsWho || x.vendor || x.sub || x.subName || x.assignee || x.who); }   /* patch HOMESCHED: _hsWho = the person (+ PM) on 🏢 Company */
 /* who may change it: the admin / office — everything; a PM — his own items and the items on his jobs; nobody — a sub's own portal days */
 function canEdit(x){
@@ -238560,8 +238560,22 @@ function keepSched(up, rm){
   }, ms); });
 }
 var SAVES = 0;
+/* patch APPTKEEP: an inspection's day and time live in the job's 📋 Inspections list — every phone save that moves or cancels its schedule
+   row (My Schedule and the job's own schedule page) moves / archives it there first */
+function inspFollow(up, ids){
+  try {
+    var cur = function(id){ return arr(C().schedule).filter(function(y){ return y && s(y.id) === s(id); })[0]; }, I = W._gcInsp2;
+    up.forEach(function(x){
+      var o = cur(x.id), r = o && inspRow(o); if (!r) return;
+      if (dayOf(o) === dayOf(x) && t24(o.time) === t24(x.time) && t24(o.endTime) === t24(x.endTime)) return;
+      I.reschedule(r.pid, r.id, { date: dayOf(x), from: t24(x.time), to: t24(x.endTime), note: 'moved on the phone schedule' });
+    });
+    ids.forEach(function(id){ var o = cur(id), r = o && inspRow(o); if (r && I.archive) I.archive(r.pid, r.id, 'cancelled on the phone schedule'); });
+  } catch (e) { warn(e); }
+}
 function saveSched(up, rmIds){
-  up = arr(up); var rm = {}; arr(rmIds).forEach(function(id){ rm[id] = 1; try { if (W._gcTombstone) W._gcTombstone('schedule', id); } catch (e) {} });
+  up = arr(up); inspFollow(up, arr(rmIds));   /* patch APPTKEEP */
+  var rm = {}; arr(rmIds).forEach(function(id){ rm[id] = 1; try { if (W._gcTombstone) W._gcTombstone('schedule', id); } catch (e) {} });
   if (!PEND.at || Date.now() - PEND.at > 90000) PEND = { up: {}, rm: {}, at: 0 };
   up.forEach(function(x){ PEND.up[x.id] = x; delete PEND.rm[x.id]; }); Object.keys(rm).forEach(function(id){ PEND.rm[id] = 1; delete PEND.up[id]; }); PEND.at = Date.now();
   try { W.__GC_MANUAL_SAVE__ = true; } catch (e) {}
@@ -239154,10 +239168,10 @@ function formSheet(kind, x, preset){
   var grp = x && x.groupId ? sched().filter(function(y){ return y.groupId === x.groupId; }).sort(function(a, b){ return dayOf(a) < dayOf(b) ? -1 : 1; }) : [];
   var h = '<div class="gc-pmf-f" data-kind="' + kind + '">';
   if (kind === 'appt') {
-    var ak = s(it.apptKind) || (APPT_KINDS.filter(function(k){ return new RegExp('^' + k, 'i').test(s(it.title)); })[0]) || 'Estimate';
+    var ak = isNew ? 'Estimate' : apptKnown(it);   /* patch APPTKEEP: an item with no known kind keeps its own name */
     var sel = preset.pid ? 'j:' + preset.pid : preset.leadId ? 'l:' + preset.leadId : it.pid ? 'j:' + it.pid : it.leadId ? 'l:' + it.leadId : '';
     var LL = myLeads(); if (it.leadId && !LL.some(function(l){ return s(l.id) === s(it.leadId); })) { var l0 = leadById(it.leadId); if (l0) LL = [l0].concat(LL); }
-    h += '<label>What</label><div class="gc-pmf-seg wide" data-seg="ak">' + APPT_KINDS.map(function(k){ return '<button type="button" data-v="' + k + '"' + (k === ak ? ' class="on"' : '') + '>' + k + '</button>'; }).join('') + '</div>' +
+    h += '<label>What' + (isNew ? '' : ' <small>(it keeps its name unless you tap another one)</small>') + '</label><div class="gc-pmf-seg wide" data-seg="ak">' + APPT_KINDS.map(function(k){ return '<button type="button" data-v="' + k + '"' + (k === ak ? ' class="on"' : '') + '>' + k + '</button>'; }).join('') + '</div>' +
       '<label>With</label><select data-f="with"><option value="">— pick a job or lead —</option>' + (!J.length && !LL.length && W._gcDataLoaded && !W._gcDataLoaded() ? '<option value="" disabled>⏳ Loading jobs and leads…</option>' : '') /* patch FIELDFAST */ + (J.length ? '<optgroup label="My jobs">' + jobOpts(sel, J) + '</optgroup>' : '') +
       (LL.length ? '<optgroup label="My leads">' + LL.slice(0, 150).map(function(l){ return opt('l:' + l.id, s(l.client || l.contactName || l.name) + (l.address ? ' — ' + s(l.address).slice(0, 28) : ''), sel === 'l:' + l.id); }).join('') + '</optgroup>' : '') +
       '<option value="new"' + (!sel && it.customer ? ' selected' : '') + '>＋ A new customer…</option></select>' +
@@ -239218,7 +239232,7 @@ function saveForm(o, btn){
   if (kind === 'appt') {
     /* SPEAKTILE: the record is built by apptRec (the 🎤 Speak sheet's New appointment uses it too) */
     var af = { ak: segv(o, 'ak'), with: w, cname: val(o, 'cname'), cphone: val(o, 'cphone'), caddr: val(o, 'caddr'), date: date, time: time, etime: val(o, 'etime'), for: val(o, 'for') };
-    var aerr = apptCheck(af); if (aerr) return err(o, aerr);
+    var aerr = x && !w && !s(x.pid) && !s(x.leadId) ? '' : apptCheck(af); if (aerr) return err(o, aerr);   /* patch APPTKEEP: an office meeting has no job */
     var rec = apptRec(af, x, base, me, at, all);
     if (w === 'new' && !x) {   /* patch PROPFIX: the new customer → a lead + a customer, the appointment on the lead (not a job) */
       var mm = pflMatch(af.cphone, val(o, 'cemail'), af.caddr);
@@ -239233,7 +239247,7 @@ function saveForm(o, btn){
     if (mode === 'sub' && !sub && val(o, 'whotx')) crew = val(o, 'whotx');
     if (!sub && !crew) return err(o, 'Pick the sub or the crew.');
     var task = val(o, 'title') || (sub && s(sub.trade)) || 'Work', vend = sub ? s(sub.name || sub.company) : crew;
-    var common = Object.assign({}, base, { pid: pid, type: 'work', title: task, time: t12(time), vendor: vend, assignee: vend, subId: sub ? s(sub.id) : '', address: s(p && p.address), po: s(p && (p.autoPO || p.po)), companyId: coOf(p) });
+    var common = Object.assign({}, base, { pid: pid, type: (x && s(x.type)) || 'work', title: task, time: t12(time), vendor: vend, assignee: vend, subId: sub ? s(sub.id) : '', address: x && s(x.pid) === pid && s(x.address) ? s(x.address) : s(p && p.address), po: s(p && (p.autoPO || p.po)), companyId: coOf(p) });
     if (!x) {
       var days = workDays(date, val(o, 'end')), g = days.length > 1 ? uid('PMF_') : '';
       days.forEach(function(d, i){ up.push(Object.assign({}, common, { id: uid('SCHpm'), date: d, by: me, createdBy: me, createdAt: at }, g ? { groupId: g, dayNum: i + 1, totalDays: days.length } : {})); });
@@ -239253,6 +239267,13 @@ function saveForm(o, btn){
 }
 /* SPEAKTILE: 📅 New appointment — one record builder (the form above and the 🎤 Speak sheet) */
 function apptCheck(f){ if (s(f.with) === 'new' && !s(f.cname) && !s(f.caddr)) return 'Type the customer\'s name or address.'; if (!s(f.with)) return 'Pick a job or a lead (or ＋ A new customer).'; return ''; }
+/* patch APPTKEEP: the kind an item already has ('' = none of ours) · the same customer / job as before · an inspection's own record */
+function apptKnown(x){ var k = low(x.apptKind) || low(x.type); return APPT_KINDS.filter(function(a){ return low(a) === k; })[0] || APPT_KINDS.filter(function(a){ return low(x.title).indexOf(low(a)) === 0; })[0] || ''; }
+function apptSame(x, w){ return w === (s(x.pid) ? 'j:' + s(x.pid) : s(x.leadId) ? 'l:' + s(x.leadId) : s(x.customer) ? 'new' : ''); }
+function inspRow(x){
+  var id = s(x.insId) || (/^SCH_INS_/.test(s(x.id)) ? s(x.id).slice(8) : ''), I = W._gcInsp2; if (!id || !s(x.pid) || !I || !I.list) return null;
+  try { return arr(I.list(s(x.pid), true)).filter(function(r){ return r && s(r.id) === id; }).map(function(r){ return { id: s(r.id), pid: s(x.pid) }; })[0] || null; } catch (e) { return null; }
+}
 function apptRec(f, x, base, me, at, all){
   var w = s(f.with), pid = /^j:/.test(w) ? w.slice(2) : '', leadId = /^l:/.test(w) ? w.slice(2) : '', p = pid ? proj(pid) : null, l = leadId ? leadById(leadId) : null;
   var ak = s(f.ak) || 'Estimate', who = l ? s(l.client || l.contactName || l.name) : p ? s(p.client || p.name) : s(f.cname);
@@ -239260,6 +239281,12 @@ function apptRec(f, x, base, me, at, all){
     assignee: all && s(f.for) ? s(f.for) : (x ? s(x.assignee) || me : me), pid: pid, leadId: leadId, address: s(p ? p.address : l ? (l.address || l.jobAddress) : f.caddr), companyId: coOf(p) || (x && x.companyId) || '' });
   if (w === 'new') { rec.customer = s(f.cname); rec.phone = s(f.cphone); rec.pid = ''; rec.leadId = ''; } else { delete rec.customer; }
   if (!x) { rec.by = me; rec.createdBy = me; rec.createdAt = at; }
+  else {   /* patch APPTKEEP: only what the person changed */
+    var same = apptSame(x, w), known = apptKnown(x);
+    if (!s(f.ak) || s(f.ak) === known) { rec.type = x.type; if (x.apptKind === undefined) delete rec.apptKind; else rec.apptKind = x.apptKind; if (same || !known || low(x.title).indexOf(low(known)) !== 0) rec.title = x.title; }
+    if (same) { rec.pid = s(x.pid); rec.leadId = s(x.leadId); if (w !== 'new') { rec.address = s(x.address) || rec.address; if (x.customer !== undefined) rec.customer = x.customer; } if (x.companyId) rec.companyId = x.companyId; }
+    if (!s(x.assignee) && (!s(f.for) || s(f.for) === me)) rec.assignee = s(x.assignee);
+  }
   return rec;
 }
 /* the same checks and the same save as the form's 📅 Add to my schedule; { ok, rec } */
