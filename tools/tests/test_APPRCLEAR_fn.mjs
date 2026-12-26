@@ -13,6 +13,9 @@ import { createRequire } from 'module';
 import path from 'path';
 import { fileURLToPath } from 'url';
 const require = createRequire(import.meta.url);
+/* the clock stands in late January 2027: messages to customers start January 4 and nothing made before that day goes out (NEWONLY) */
+const RD = Date, SHIFT = RD.parse('2027-01-20T18:00:00Z') - RD.now();
+globalThis.Date = class extends RD { constructor(...a) { if (a.length) super(...a); else super(RD.now() + SHIFT); } static now() { return RD.now() + SHIFT; } };
 const ROOT = process.argv[2] ? path.resolve(process.argv[2]) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const FN = path.join(ROOT, 'netlify/functions');
 Object.assign(process.env, { SUPABASE_URL: 'https://sb.test', SUPABASE_SERVICE_KEY: 'svc-key-test', RESEND_API_KEY: 're_test_only', CUST_QUIET_OFF: '1', CRM_URL: 'https://crm.test' });
@@ -65,6 +68,7 @@ function seed(items, extraTasks){
   for (const k of Object.keys(KV)) delete KV[k]; SENT.length = 0;
   set('users', USERS);
   set('projects', [{ id: 'P1', name: 'Sample Reroof', client: 'Pat Sample', clientEmail: 'pat@sample-customer.test', address: '1 Sample Ln', pm: 'Demo PM', status: 'Active' }]);
+  set('leads', items.map(i => ({ id: String(i.jobId || i.id), name: i.jobName, email: i.to, createdAt: ago(71), updatedAt: ago(71) })));   /* new customers: first added after January 4 */
   set('gc_automation_pause', { on: false }); PZ.reset();
   set('gc_approval_queue', JSON.stringify(items));
   set('gc_office_tasks', JSON.stringify(extraTasks || []));

@@ -11244,6 +11244,9 @@ function again(name, key, kept){                                    /* once, a m
   }, 400);
 }
 var made = new WeakMap();
+/* patch DOCDEL: an older copy of the job files (a sync, a paper being filed) never brings a deleted document back; Restore lifts the mark first */
+window._gcLiveRows = function(key, l){ try{ if(!Array.isArray(l)) return l; var d = window._gcxDeadIds ? window._gcxDeadIds(key) : {}, x = window._gcApplyTombstoneFilter ? window._gcApplyTombstoneFilter(key, l) : l;
+  x = x.filter(function(r){ return !(r && r.id != null && d[r.id]); }); return x.length === l.length ? l : x; }catch(e){ return l; } };
 window.__gcSafeSetter = function(name, raw){
   if(typeof raw !== 'function' || !KEY_OF[name]) return raw;
   if(raw.__gcSafe) return raw;
@@ -11253,6 +11256,7 @@ window.__gcSafeSetter = function(name, raw){
     var N = typeof window.__gcNoDupes === 'function' ? window.__gcNoDupes : null;   /* patch NODUPES */ /* never a second copy of any record, after the job guard */
     if(G){ if(typeof v === 'function'){ var fv = v; v = function(prev){ return G(fv(prev)); }; } else if(Array.isArray(v)) v = G(v); }
     if(N){ if(typeof v === 'function'){ var nv = v; v = function(prev){ return N(name, nv(prev), prev); }; } else if(Array.isArray(v)) v = N(name, v, null); }
+    if(name === '_setProjectDocs'){ var dv = v; v = typeof dv === 'function' ? function(prev){ return window._gcLiveRows('projectDocs', dv(prev)); } : window._gcLiveRows('projectDocs', dv); return w2.call(this, v); }   /* patch DOCDEL */
     if(G || N) return w2.call(this, v);
     return w2.apply(this, arguments);
   };
@@ -12914,7 +12918,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.624-2026-12-25-r357 -->
+<!-- GrayCo CRM Build: 33.625-2026-12-25-r358 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -13903,7 +13907,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.624-2026-12-25-r357");
+  console.log("[GC] Build 33.625-2026-12-25-r358");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -13951,7 +13955,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.624-2026-12-25-r357"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.625-2026-12-25-r358"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -94424,6 +94428,9 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
             var local=await idbGet(key);
             var m=window._gcUnionMerge(key, Array.isArray(local)?local:[], val);
             await idbSet(key, m);
+            /* patch DOCDEL: deleted while this pull was reading or writing: not put back, here or on the screen */
+            var _live=window._gcLiveRows || function(k, l){ return l; };
+            var _m1=_live(key, m); if(_m1!==m){ m=_m1; await idbSet(key, m); }
             try{ if(window._applyOrQueue) window._applyOrQueue(key, m); }catch(e){}
             /* patch LEADPERF (LEADKEEP restore race): "local" above is this computer's saved copy, which is written a moment AFTER
                the screen changes — a lead added (or a value set) less than ~1 s before this pull (a pull runs on every tab change)
@@ -94441,11 +94448,12 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
                 /* patch DOCSRACE: the job files have no screen copy in window._crm, so the join above never ran for them — a file added
                    to a job less than a moment before this pull (not in this computer's saved copy yet) was thrown away. For them the
                    list on the screen is read where React keeps it (the setter's own "previous list") and joined the same way. */
-                if(key==='projectDocs' && !(Array.isArray(_cur) && _cur.length) && window._gcUnionMerge){
-                  _s(function(prev){ try{ if(!Array.isArray(prev) || !prev.length) return _out; var _in2={}; m.forEach(function(r){ if(r && r.id!=null) _in2[r.id]=1; });
+                if(key==='projectDocs' && window._gcUnionMerge){   /* patch DOCDEL: always from the screen's own list (window._crm may hold an old copy) */
+                  /* patch DOCMIX: this runs later, when the loop is already on another list: keep this list's own m / _out / key */
+                  _s((function(m, _out, key){ return function(prev){ m=_live(key, m); _out=_live(key, _out); try{ if(!Array.isArray(prev) || !prev.length) return _out; var _in2={}; m.forEach(function(r){ if(r && r.id!=null) _in2[r.id]=1; });
                     var _ex2=prev.filter(function(r){ return r && typeof r==='object' && r.id!=null && !_in2[r.id]; }); if(!_ex2.length) return _out;
-                    _ex2=window._gcUnionMerge(key, _ex2, []); return Array.isArray(_ex2) && _ex2.length ? m.concat(_ex2) : _out; }catch(_p){ return _out; } });
-                } else _s(_out); } }catch(e){}
+                    _ex2=window._gcUnionMerge(key, _ex2, []); return Array.isArray(_ex2) && _ex2.length ? m.concat(_ex2) : _out; }catch(_p){ return _out; } }; })(m, _out, key));
+                } else _s(_live(key, _out)); } }catch(e){}
           }
         }
       }
@@ -137507,6 +137515,7 @@ window._gcxDel = function(key, id){
     try{ by = (window.__GC_AUTH__ && window.__GC_AUTH__.email()) || ''; }catch(e){}
     markGesture(true, 'delete ' + type);
     tombstone(type, String(id), by, 'deleted on the ' + type + ' screen');
+    try{ if(type === 'projectDocs' && window._crm && Array.isArray(window._crm.projectDocs)) window._crm.projectDocs = window._gcLiveRows('projectDocs', window._crm.projectDocs); }catch(e){}   /* patch DOCDEL */
     ST.call(window, async function(){
       try{
         var keys = type === 'invs' ? ['invs','invoices'] : [type];
@@ -149216,7 +149225,7 @@ function stampText(){
 function vCamera(){
   var it = itemById(S.jobId), lastId = S.shots[S.shots.length - 1];
   var h = '<div class="gcu-cam"><div class="gcu-view" id="gcu-view"><video id="gcu-video" playsinline muted autoplay></video>' +
-    '<span class="gcu-ov" style="left:10px;top:10px;font-weight:700">' + esc(it ? it.name : 'Pick the job below') + '</span><span class="gcu-ov" id="gcu-stamp" style="left:10px;bottom:10px">' + esc(stampText()) + '</span>' +
+    '<span class="gcu-ov" style="left:10px;top:10px;font-weight:700">' + esc(it ? it.name : camWaitText()) + '</span><span class="gcu-ov" id="gcu-stamp" style="left:10px;bottom:10px">' + esc(stampText()) + '</span>' +
     '<span id="gcu-camnote" style="position:relative;font-size:14px">Starting the camera…</span><div id="gcu-flash" style="position:absolute;inset:0;background:#fff;opacity:0;transition:opacity .15s;pointer-events:none"></div></div>' +
     '<div style="padding:0 12px 12px;display:flex;flex-direction:column;gap:10px">';
   if (!it || S.camPick) h += '<label class="gcu-sm" for="gcu-camjob" style="color:#BDB8E6;font-weight:700">Job</label><select id="gcu-camjob" class="gcu-in"><option value="">Pick the job…</option>' +
@@ -149272,8 +149281,13 @@ function shutter(){
     capture(it.id, [file], S.tag, { now: true, shot: true }).then(function(r){ S.shots = S.shots.concat(r.added); camRefresh(); });
   }, 'image/jpeg', 0.72);
 }
+/* patch PHOTOWAIT: pictures taken before the job is picked wait here (never thrown away) */
+function camWaitN(){ return (S.camWait || []).length; }
+function camWaitText(){ var n = camWaitN(); return n ? (n > 1 ? n + ' photos are' : 'Your photo is') + ' waiting — pick the job below' : 'Pick the job below'; }
+function camWaitShow(){ var ov = root.querySelector('.gcu-view .gcu-ov'), sel = el('gcu-camjob'); if (ov && !itemById(S.jobId)) ov.textContent = camWaitText(); if (sel) { sel.style.borderColor = '#f59e0b'; sel.style.borderWidth = '3px'; } }
+function camWaitGo(){ if (!camWaitN() || !itemById(S.jobId)) return; var f = S.camWait; S.camWait = []; camFiles(f); }
 function camFiles(files){
-  var it = itemById(S.jobId); if (!it) { toast('Pick the job first.', '#92400e'); return; }
+  var it = itemById(S.jobId); if (!it) { S.camWait = (S.camWait || []).concat(Array.prototype.slice.call(files)); camWaitShow(); toast(camWaitText() + '.', '#92400e'); return; }
   capture(it.id, files, S.tag).then(function(r){
     S.shots = S.shots.concat(r.added);
     if (r.dup) toast(r.dup + ' photo' + (r.dup > 1 ? 's were' : ' was') + ' already on this job — not added twice.', '#1e3a5f');
@@ -149288,6 +149302,7 @@ function askGps(){
   return d;
 }
 function camDone(){
+  if (camWaitN()) { if (itemById(S.jobId)) { camWaitGo(); return; } camWaitShow(); toast(camWaitText() + '.', '#92400e'); return; }   /* patch PHOTOWAIT */
   var ids = S.shots.slice(); S.shots = [];
   if (!ids.length) return go('job', { jobTab: 'photos' });
   if (pmHidden(S.jobId)) go('projects'); else go('job', { jobTab: 'photos' });   /* patch PHOTOSPM */
@@ -149603,8 +149618,8 @@ function onClick(ev){
     case 'jmore': S.jm = (S.jm || 120) + 240; return renderMain();   /* patch CCPHOTOS1 */
     case 'photo': if (!dlOn() && /^cc_/.test(id || '')) cixFresh(id);   /* patch CCPHOTOS1: its fresh links (the original for Download) */
       if (dlOn()) return dlPick(id); closeLayer(); var r0 = photoById(id); return go('photo', { photoId: id, jobId: (r0 && r0.jobId) || b.getAttribute('data-job') || S.jobId, showOrig: false });
-    case 'camera': S.shots = []; S.camPick = !S.jobId || !itemById(S.jobId); return go('camera');
-    case 'fab': S.shots = []; S.camPick = !(S.screen === 'job' && itemById(S.jobId)); if (S.camPick && S.screen !== 'job') S.jobId = ''; return go('camera');
+    case 'camera': S.shots = []; S.camPick = !S.jobId || !itemById(S.jobId); if (camWaitN()) { S.jobId = ''; S.camPick = true; } return go('camera');   /* patch PHOTOWAIT: waiting pictures get their own job picked, never the job that happens to be open */
+    case 'fab': S.shots = []; S.camPick = !(S.screen === 'job' && itemById(S.jobId)); if ((S.camPick && S.screen !== 'job') || camWaitN()) { S.jobId = ''; S.camPick = true; } return go('camera');
     case 'ctag': S.tag = v; return camRefresh();
     case 'shutter': return shutter();
     case 'camdone': return camDone();
@@ -149679,7 +149694,7 @@ function onChange(ev){
   if (t.hasAttribute && t.hasAttribute('data-pmset')) { var pj = t.getAttribute('data-pmset'), pv = t.value; t.blur(); return pmAssign(pj, pv); }
   if (t.hasAttribute && t.hasAttribute('data-psort')) { S.psort = t.value; S.pm = 24; t.blur(); return renderMain(); }
   if (t.id === 'gcu-capf' || t.id === 'gcu-libf') { var fl = Array.prototype.slice.call(t.files || []); t.value = ''; if (fl.length) camFiles(fl); return; }
-  if (t.id === 'gcu-camjob') { S.jobId = t.value; t.blur(); S.camPick = true; var vv = el('gcu-video'); renderHeaderOnly(); var ov = root.querySelector('.gcu-view .gcu-ov'); if (ov) { var it = itemById(S.jobId); ov.textContent = it ? it.name : 'Pick the job below'; } camRefresh(); return; }
+  if (t.id === 'gcu-camjob') { S.jobId = t.value; t.blur(); S.camPick = true; var vv = el('gcu-video'); renderHeaderOnly(); var ov = root.querySelector('.gcu-view .gcu-ov'); if (ov) { var it = itemById(S.jobId); ov.textContent = it ? it.name : camWaitText(); } camRefresh(); camWaitGo(); return; }
   if (t.id === 'gcu-attf') { pendingAtt = Array.prototype.slice.call(t.files || []).slice(0, 6); t.value = ''; var l = el('gcu-attl'); if (l) l.textContent = pendingAtt.length ? pendingAtt.length + ' photo' + (pendingAtt.length > 1 ? 's' : '') + ' attached' : ''; return; }
   if (t.id === 'gcu-note') { var r = photoById(S.photoId); if (r && r.source !== 'companycam' && s(t.value) !== s(r.note)) update(r.id, function(n){ n.note = s(t.value).slice(0, 500); }).then(function(){ toast('Note saved.'); }); return; }
   if (t.id === 'gcu-dlf' || t.id === 'gcu-dlt') { dlF()[t.id === 'gcu-dlf' ? 'from' : 'to'] = s(t.value); return dlSheetPaint(); }

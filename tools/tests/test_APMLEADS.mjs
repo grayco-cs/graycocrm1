@@ -186,7 +186,7 @@ console.log('C. the CRM — him, and a plain superintendent');
   await J.close();
   const S = await desk(W2S, 'w2super');
   const w = await S.ev(() => ({ nav: __nav(), st: window._gcRole2.state() }));
-  ok('C5 a plain superintendent (no second role): no Leads / Estimates tab — unchanged', !w.nav.some(x => /Leads|Estimates/.test(x)) && w.nav.some(x => /Daily Logs/.test(x)) && w.st.role2 === '' && !w.st.added.length, w);
+  ok('C5 a plain superintendent (no second role): no Leads / Estimates tab — unchanged', !w.nav.some(x => /Leads|Estimates/.test(x)) && w.nav.some(x => /Daily Logs|Site Book/.test(x)) && w.st.role2 === '' && !w.st.added.length, w);
   await S.close();
 }
 

@@ -18,7 +18,7 @@ const win = { addEventListener: noop, removeEventListener: noop,
   idbGet: async k => DB[k], idbSet: async (k, v) => { DB[k] = v; },
   _crm: { users: [], projects: [] }, console: { log: noop, warn: noop, error: noop, info: noop } };
 const ctx = vm.createContext(Object.assign(win, { window: win, Date: FakeDate, setTimeout: noop, setInterval: noop, clearInterval: noop, clearTimeout: noop, MutationObserver: function(){ this.observe = noop; } }));
-ctx.self = ctx;
+ctx.self = ctx; vm.runInContext(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dayhere.js'), 'utf8'), ctx);   /* the page's own day helper */
 vm.runInContext(pick('patch PAYWEEK: ONE company pay schedule'), ctx);
 vm.runInContext(pick('__GC_PAYROLL2__'), ctx);
 let pass = 0, fail = 0;

@@ -53,7 +53,8 @@ function finish(){
   process.exit(bad.length ? 1 : 0);
 }
 const ago = d => new Date(Date.now() - d * 864e5).toISOString();
-const ymd = d => new Date(Date.now() + d * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
+const RealNow = Date;   /* the browser runs on the real day; the made-up schedule must too */
+const ymd = d => new RealNow(RealNow.now() + d * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64');
 const SECRET_PRICE = 17345;      /* the customer contract on P1 — never shown to a super, a sub or the customer */
 const SUB_PRICE = 6420;          /* Demo Drywall's price on P1 — never to another sub / the customer */
@@ -63,7 +64,8 @@ const fmt = n => Number(n).toLocaleString('en-US');
 const CRM_ROLES = { owner: 1, office: 1, pm: 1, apm: 1, estimator: 1, super: 1 };
 if (CRM_ROLES[ROLE]) {
   /* a weekday 10 AM Central clock in node (the approvals server code: quiet hours never hold a send) */
-  const RealDate = Date, OFF = RealDate.parse('2026-12-15T16:00:00Z') - RealDate.now();
+  const RealDate = Date, DAY = new RealDate(RealDate.now() - 864e5); while ([2, 3, 4].indexOf(DAY.getUTCDay()) < 0) DAY.setUTCDate(DAY.getUTCDate() - 1);   /* the last Tuesday–Thursday, 10 AM: a fixed date went stale (bid dates passed) */
+  const OFF = RealDate.parse(DAY.toISOString().slice(0, 10) + 'T16:00:00Z') - RealDate.now();
   class FakeDate extends RealDate { constructor(...a){ if (a.length) super(...a); else super(RealDate.now() + OFF); } static now(){ return RealDate.now() + OFF; } }
   FakeDate.parse = RealDate.parse; FakeDate.UTC = RealDate.UTC; globalThis.Date = FakeDate;
   const H = await import(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs');
@@ -206,7 +208,7 @@ if (CRM_ROLES[ROLE]) {
     await step('Estimates: the clinic estimate is listed and opens in the Estimate Builder', async () => {
       await view('estimates'); await pause(1200);
       const listed = /Demo Clinic TI estimate|C-201/.test(await bodyText());
-      let clicked = false; try { await page.locator('div', { has: page.getByText('Demo Clinic TI estimate', { exact: true }) }).getByRole('button', { name: 'Open', exact: true }).last().click({ timeout: 5000 }); clicked = true; } catch (e) {}
+      let clicked = false; try { await page.locator('div', { has: page.getByText('Demo Clinic TI estimate', { exact: true }) }).getByRole('button', { name: /^(✏ )?(Open|Edit)$/ }).last().click({ timeout: 5000 }); clicked = true; } catch (e) {}
       const open = await until(() => { const sm = document.getElementById('est-summary'); return sm && sm.offsetParent && typeof lines !== 'undefined' && lines.some(l => l && l.desc === 'Drywall (sample)') ? true : null; }, null, 30000);
       await shot('3estimate');
       return { ok: listed && clicked && !!open, why: 'listed ' + listed + ', Open clicked ' + clicked + ', builder ' + open };
@@ -316,7 +318,7 @@ if (CRM_ROLES[ROLE]) {
   const visBtns = () => ev(() => [...document.querySelectorAll('button, a, [role=button]')].filter(b => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0 && r.top < innerHeight && r.bottom > 0 && getComputedStyle(b).visibility !== 'hidden'; }).map(b => b.textContent.replace(/\s+/g, ' ').trim().slice(0, 24)).filter(Boolean).slice(-40));
   const tap = async (rx, within) => { const loc = page.locator((within || '') + ' button:visible, ' + (within || '') + ' [role=button]:visible, ' + (within || '') + ' a:visible').filter({ hasText: rx }).last(); await loc.scrollIntoViewIfNeeded({ timeout: 3000 }).catch(() => {}); await loc.tap({ timeout: 5000 }); };
   const topSheet = () => ev(() => { const c = [...document.querySelectorAll('.gc-ra-sheet, .gc-fs-sheet, .gc-fh-sheet, #gc-ps-page, #gc-fs-sh, #gc-pj-sh, [role=dialog], .gcu-layer')].filter(x => x.getClientRects().length && x.offsetHeight > 50); const x = c[c.length - 1]; return x ? { id: x.id, cls: String(x.className).slice(0, 40), text: x.innerText.replace(/\s+/g, ' ').slice(0, 400) } : null; });
-  const closeSheets = () => ev(() => { try { if (window._gcPhotos && window._gcPhotos.state && window._gcPhotos.state.open) window._gcPhotos.close(); } catch (e) {} document.querySelectorAll('.gc-ra-sheet, .gc-fs-sheet, .gc-fh-sheet, #gc-ps-page, #gc-fs-sh, #gc-pj-sh, .gcu-layer').forEach(o => o.remove()); document.documentElement.classList.remove('gc-ps-open'); });
+  const closeSheets = () => ev(() => { try { if (window._gcPhotos && window._gcPhotos.state && window._gcPhotos.state.open) window._gcPhotos.close(); } catch (e) {} document.querySelectorAll('.gc-ra-sheet, .gc-fs-sheet, .gc-fh-sheet, #gc-ps-page, #gc-fs-sh, #gc-pj-sh, #_gcJobMsgOv, .gcu-layer').forEach(o => o.remove()); document.documentElement.classList.remove('gc-ps-open'); });
   const openJob = async () => {
     await closeSheets();
     if (!(await ev(() => /Edit job info/.test(document.body.innerText) && /Change order/.test(document.body.innerText)))) {
@@ -328,8 +330,10 @@ if (CRM_ROLES[ROLE]) {
   if (ROLE === 'pm' || ROLE === 'apm') {
     const who = ROLE === 'pm' ? 'Demo PM' : 'Demo APM';
     await step('Home (phone): my job is on "My jobs"; the other PM\'s job is not', async () => {
+      await until(() => document.querySelector('.gc-pj-home') ? true : null, null, 6000); await pause(400);   /* "My jobs — what's next" comes in a moment later: read it too */
       const t = await bodyText(); await shot('1home');
-      return { ok: /Demo Kitchen Remodel/.test(t) && !/Other PM Bath/.test(t), perm: /Other PM Bath/.test(t), why: t.replace(/\s+/g, ' ').slice(0, 300) };
+      const other = ROLE === 'pm' && /Other PM Bath/.test(t);   /* an APM works on every job (patch PMPOSTALL, owner) */
+      return { ok: /Demo Kitchen Remodel/.test(t) && !other, perm: other, why: t.replace(/\s+/g, ' ').slice(0, 300) };
     });
     await step('Tap the job → the job page: Call / Navigate and the job buttons (Update, Photos, Message, Change order, Documents …)', async () => {
       const okJ = await openJob(); await pause(500);
@@ -409,11 +413,15 @@ if (CRM_ROLES[ROLE]) {
       const amt = page.locator('[data-fs-co="amt"]:visible, input[inputmode=decimal]:visible').first();
       const has = await amt.count();
       if (has) { const d = page.locator('[data-fs-co="desc"]:visible, textarea:visible').first(); if (await d.count()) await d.fill('Add a pantry cabinet'); const t = page.locator('[data-fs-co="title"]:visible').first(); if (await t.count()) await t.fill('Pantry cabinet'); await amt.fill('850'); await tap(/^(💾\s*|✓\s*)?(Save|Create|Send to)\b/i).catch(() => {}); }
+      else if (ROLE === 'apm') {   /* an APM writes what changed; the price is the PM's */
+        await page.locator('.gc-fs-sheet textarea:visible, #gc-fs-sh textarea:visible, #gc-fs-sh input[type=text]:visible, textarea:visible').first().fill('Add a pantry cabinet').catch(() => {});
+        await page.locator('button:visible, label:visible').filter({ hasText: /^Owner request$/ }).first().tap({ timeout: 2000 }).catch(() => {});
+        await tap(/Send to the PM$/).catch(() => {}); }
       const co = await until(() => { const l = [].concat((window._crm || {}).changeOrders || [], (window._crm || {}).change_orders || []); const p = ((window._crm || {}).projects || []).find(x => x.id === 'P1') || {}; const all = l.concat(p.changeOrders || []); const c = all.find(x => /pantry/i.test(JSON.stringify(x))); return c ? { amt: c.amount || c.amt || c.total, status: c.status } : null; }, null, 8000);
       await shot('6co');
-      return { ok: !!has && !!co, why: JSON.stringify({ sheet: sh && sh.text.slice(0, 300), co }) };
+      return { ok: (ROLE === 'apm' ? !has : !!has) && !!co, why: JSON.stringify({ sheet: sh && sh.text.slice(0, 300), co }) };
     });
-    await step(ROLE === 'apm' ? '✅ Approvals: the PM\'s cards are not the APM\'s (APMs may approve is off); the other PM\'s never shown' : '✅ Approvals: my job\'s customer e-mail is mine to approve; the other PM\'s is not shown', async () => {
+    await step(ROLE === 'apm' ? '✅ Approvals: my job\'s customer e-mail is mine first (APM → PM, owner 12/16); the other PM\'s never shown' : '✅ Approvals: the customer e-mail waits on the job\'s APM first and the PM may act on it; the other PM\'s is not shown', async () => {
       await closeSheets();
       await ev(() => { try { window._gcApprovalsRefresh(); } catch (e) {} });
       await page.locator('#gc-fh-tabs [data-t="appr"]').tap({ timeout: 5000 }).catch(() => {});
@@ -421,12 +429,11 @@ if (CRM_ROLES[ROLE]) {
       if (ROLE === 'apm') {   /* an APM takes the PM's step only when an admin turned "APMs may approve" on (off here): none of the PM cards are his */
         await until(() => window._gcCustApprovals && window._gcCustApprovals().loadedAt ? true : null, null, 15000); await pause(800);
         const c = await ev(() => window._gcCustApprovals().mine.map(x => x.id)), t = await bodyText(); await shot('7approvals');
-        return { ok: !c.length && !/Other PM Bath/.test(t), perm: true, why: JSON.stringify({ mine: c }) };
+        return { ok: c.join() === 'AQ1' && !/Other PM Bath/.test(t), perm: true, why: JSON.stringify({ mine: c }) };
       }
-      const r = await until(() => { const t = document.body.innerText; return /Portal link — Demo Kitchen Remodel/.test(t) ? { mine: true, other: /Other PM Bath/.test(t) } : null; }, null, 20000);
-      await shot('7approvals');
-      const ca = await ev(() => { try { const c = window._gcCustApprovals(); return { all: c.all.map(x => x.id + ':' + x.step + ':' + x.status), mine: c.mine.map(x => x.id), loadedAt: c.loadedAt, name: c.name }; } catch (e) { return String(e); } });
-      return { ok: !!r && !r.other, perm: !!r && r.other, why: JSON.stringify(r) + ' ' + JSON.stringify(ca) + ' ' + (r ? '' : (await bodyText()).replace(/\s+/g, ' ').slice(0, 300)) };
+      const r = await until(() => { const c = window._gcCustApprovals && window._gcCustApprovals(), x = c && c.loadedAt && c.all.find(y => y.id === 'AQ1'); return x ? { holder: (x.holder || {}).role, may: (x.chain || []).some(p => p.role === 'pm' && p.name === 'Demo PM') || x.pm === 'Demo PM' } : null; }, null, 20000);
+      await shot('7approvals'); const t = await bodyText();
+      return { ok: !!r && r.holder === 'apm' && r.may && !/Other PM Bath/.test(t), perm: /Other PM Bath/.test(t), why: JSON.stringify(r) };
     });
     await step('Permission (server): approving the other PM\'s card is refused', async () => {
       const o = await PC.approvalAction({ op: 'approve', id: 'AQ2' }, whoOf(EMAIL));
@@ -452,11 +459,14 @@ if (CRM_ROLES[ROLE]) {
       await ev(() => { [...document.querySelectorAll('button')].filter(b => b.offsetParent && /^[✕×✖]$/.test(b.textContent.trim())).forEach(b => b.click()); });
       await page.keyboard.press('Escape').catch(() => {});
       await view('estimates'); await pause(1200);
-      await page.locator('div', { has: page.getByText('Demo Clinic TI estimate', { exact: true }) }).getByRole('button', { name: 'Open', exact: true }).last().click({ timeout: 6000 });
+      await page.locator('div', { has: page.getByText('Demo Clinic TI estimate', { exact: true }) }).getByRole('button', { name: /^(✏ )?(Open|Edit)$/ }).last().click({ timeout: 6000 });
       const open = await until(() => { const sm = document.getElementById('est-summary'); return sm && sm.offsetParent && typeof lines !== 'undefined' && lines.some(l => l && l.desc === 'Drywall (sample)') ? true : null; }, null, 30000);
       return { ok: !!open, why: 'builder ' + open };
     });
     await step('📉 Low-bid panel shows under the totals', async () => {
+      const underMore = async rx => { if (await page.locator('button:visible').filter({ hasText: rx }).count()) return; await page.locator('button:visible').filter({ hasText: /^⋯ More$/ }).first().click({ timeout: 4000 }).catch(() => {}); await pause(500); };   /* folded under More */
+      await until(() => document.querySelector('#gc-lb-panel .p-thin, #gc-lb-panel .pill') ? true : null, null, 10000);   /* the panel comes a moment after the builder opens */
+      await underMore(/Low-bid check/); await page.locator('button:visible').filter({ hasText: /Low-bid check/ }).last().click({ timeout: 3000 }).catch(() => {});
       const r = await until(() => { const el = document.getElementById('gc-lb-panel'); return el && el.offsetParent ? el.innerText.replace(/\s+/g, ' ').slice(0, 160) : null; }, null, 12000);
       return { ok: !!r, why: r };
     });
@@ -486,7 +496,9 @@ if (CRM_ROLES[ROLE]) {
     });
     await step('📢 Put on bid portal from the builder → posted (one post)', async () => {
       const n0 = BH.length;
-      await page.getByRole('button', { name: /Put on bid portal/ }).first().click({ timeout: 6000 });
+      const underMore = async rx => { if (await page.locator('button:visible').filter({ hasText: rx }).count()) return; await page.locator('button:visible').filter({ hasText: /^⋯ More$/ }).first().click({ timeout: 4000 }).catch(() => {}); await pause(500); };   /* folded under More */
+      await until(() => document.querySelector('#gcbp-est>[data-bidpost]') ? true : null, null, 10000);
+      await underMore(/Put on bid portal/); await page.locator('button:visible').filter({ hasText: /Put on bid portal/ }).last().click({ timeout: 6000 });
       const m = await until(() => document.querySelector('#gcbp-modal [data-bp="post"]') ? document.querySelector('#gcbp-modal').innerText.replace(/\s+/g, ' ').slice(0, 200) : null, null, 15000);
       await ev(() => { const t = document.querySelector('#gcbp-modal [data-bp="trade"]'); if (t && !t.checked) t.click(); const b = document.querySelector('#gcbp-modal [data-bp="post"]'); if (b) b.click(); });
       for (let i = 0; i < 30 && BH.length === n0; i++) await sleep(300);
@@ -515,8 +527,9 @@ if (CRM_ROLES[ROLE]) {
     });
     await step('No prices on Home (contract, sub price, money)', async () => { const l = await leakAt(); await ev(() => scrollTo(0, 0)); return { ok: !l, perm: true, why: l }; });
     await step('📒 Daily log (top tile) → what we did → Save → in the Site Book\'s log', async () => {
-      await home(); await tap(/^📒?\s*Daily log$/); await pause(1200);
+      await home(); await tap(/^\S*\s*Daily log$/); await pause(1200);
       if (await page.locator('button:visible', { hasText: /^Start the daily log$/ }).count()) { await tap(/^Start the daily log$/); await pause(1200); }
+      if (await page.locator('button:visible', { hasText: /Fill in today$/ }).count()) { await tap(/Fill in today$/); await pause(1200); }   /* the tile opens My day */
       const sh = await ev(() => [...document.querySelectorAll('textarea, input:not([type=date]):not([type=hidden]), button')].filter(x => x.offsetParent).map(x => (x.tagName === 'BUTTON' ? 'B:' + x.textContent.trim() : x.tagName[0] + ':' + (x.getAttribute('placeholder') || x.name || x.id || x.getAttribute('data-sb') || '')).slice(0, 40)).slice(0, 40).join(' | '));
       const box = page.locator('#gc-fs-sh [data-fs-l="work"]:visible, textarea:visible').first(); const has = await box.count();
       if (has) { await box.fill('Cabinets out, dumpster swapped'); const sv = page.locator('#gc-fs-sh [data-fs-lsave]:visible'); if (await sv.count()) await sv.tap(); else await tap(/^(💾\s*|✓\s*)?Save/i).catch(() => {}); }
@@ -534,7 +547,12 @@ if (CRM_ROLES[ROLE]) {
       const fc = page.waitForEvent('filechooser', { timeout: 6000 }).catch(() => null);
       await page.locator('label:visible', { hasText: /Phone camera/ }).first().tap({ timeout: 4000 }).catch(() => {});
       const ch = await fc; if (ch) await ch.setFiles({ name: 'dumpster.png', mimeType: 'image/png', buffer: Buffer.concat([PNG, Buffer.from(' dmp')]) });
-      await pause(1000); let asked = false;
+      await pause(1000);
+
+
+      let waits = ''; if (ROLE === 'super' && await page.locator('#gcu-camjob').count() && !(await page.locator('#gcu-camjob').inputValue())) {   /* the picture was taken first, the job is picked after: the picture must not be lost */
+        waits = await ev(() => (document.querySelector('.gcu-view .gcu-ov') || {}).innerText || ''); await shot('4wait'); await page.locator('#gcu-camjob').selectOption('P1'); await pause(600); }
+      let asked = false;
       if (await page.getByText('Customer can see this photo?').count()) { asked = true; await shot('4share'); await page.getByText('No — GrayCo only').first().tap({ timeout: 3000 }).catch(() => {}); await page.locator('button:visible', { hasText: /^Upload$/ }).first().tap({ timeout: 3000 }).catch(() => {}); }
       let stored = false; for (let i = 0; i < 40 && !stored; i++) { stored = await ev(() => { try { return window._gcPhotos.records().some(r => String(r.jobId) === 'P1'); } catch (e) { return false; } }); if (!stored) await sleep(300); }
       await shot('4photo');
