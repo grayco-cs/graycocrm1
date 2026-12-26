@@ -119433,7 +119433,7 @@ window.__GC_LAST_SYNC_ERROR__ = null;
     if(!isSync) return p;
     return p.then(function(res){
       try{
-        if(!res.ok){
+        if(!res.ok && !(res.status === 409 && res.headers.get('x-gc-raced'))){   /* LISTRACE: somebody saved first: joined and sent again, no error */
           res.clone().text().then(function(body){
             var why='';
             try{ var j=JSON.parse(body); why=j.message||j.hint||j.details||body; }catch(e){ why=body; }
@@ -130273,25 +130273,38 @@ var LISTS = { projects:1, invs:1, invoices:1, expenses:1, estimates:1, subs:1, v
               payrollRuns:1, payrollProfiles:1, timesheets:1, gc_check_queue:1, gc_sub_approvals:1, gc_invoice_approvals:1, gc_expense_approvals:1, gc_project_approvals:1 };
 var rawFetch = window.fetch;
 function creds(){ try{ return { u:(localStorage.getItem('grayco_sb_url')||'').replace(/\/$/,''), k:localStorage.getItem('grayco_sb_key')||'' }; }catch(e){ return {u:'',k:''}; } }
-async function cloudList(key){
+async function cloudList(key, out){
   var c=creds(); if(!c.u||!c.k) return null;
   try{
-    var r = await rawFetch.call(window, c.u+'/rest/v1/gc_kv?key=eq.'+encodeURIComponent(key)+'&select=value', { headers:{ 'apikey':c.k, 'Authorization':'Bearer '+c.k } });
+    var r = await rawFetch.call(window, c.u+'/rest/v1/gc_kv?key=eq.'+encodeURIComponent(key)+'&select=value,updated_at', { headers:{ 'apikey':c.k, 'Authorization':'Bearer '+c.k } });
     if(!r || !r.ok) return null;
     var rows = await r.json();
     if(!Array.isArray(rows) || !rows.length) return [];
+    if(out) out.at = rows[0].updated_at || '';   /* patch LISTRACE */
     var v = rows[0].value; if(typeof v==='string'){ try{ v=JSON.parse(v); }catch(e){} }
     return Array.isArray(v) ? v : null;
   }catch(e){ return null; }
 }
 var unions = 0, kept = 0;
+/* patch LISTRACE: one list on its own goes up only while nobody else saved it since it was read; else read, join and send again (4 times, then as before).
+   The job list has its own guard further out (SENDLESS) */
+var raced = 0;
 async function unionPost(url, opts){
+  for(var left=4; left>0; left--){
+    var g = { left:left }, r = await unionOnce(url, opts, g);
+    if(!(g.at && r && r.status === 409 && r.headers && r.headers.get && r.headers.get('x-gc-raced'))) return r;
+    raced++; await new Promise(function(ok){ (window.__GC_NATIVE_SETTIMEOUT__||setTimeout).call(window, ok, 100 + Math.random() * 500); });
+  }
+  return unionOnce(url, opts, {});
+}
+async function unionOnce(url, opts, g){
   var body; try{ body = JSON.parse(opts.body); }catch(e){ return rawFetch.call(window, url, opts); }
   var rows = Array.isArray(body) ? body : [body];
   var touched = false;
   for(var i=0;i<rows.length;i++){
     var b = rows[i]; if(!b || !LISTS[b.key] || !Array.isArray(b.value)) continue;
-    var cloud = await cloudList(b.key);
+    var out = {}, cloud = await cloudList(b.key, out);
+    if(g.left && rows.length === 1 && b.key !== 'projects' && Array.isArray(cloud)) g.at = out.at || '';
     if(!Array.isArray(cloud) || !cloud.length) continue;          /* nothing there, or unreadable: push as is */
     var merged = null;
     try{ if(window._gcUnionMerge) merged = window._gcUnionMerge(b.key, b.value, cloud); }catch(e){ merged=null; }
@@ -130301,6 +130314,7 @@ async function unionPost(url, opts){
     b.value = merged; touched = true; unions++;
   }
   if(touched) opts = Object.assign({}, opts, { body: JSON.stringify(Array.isArray(body)?rows:rows[0]) });
+  if(g.at) opts = Object.assign({}, opts, { __gcIfAt: g.at });
   return rawFetch.call(window, url, opts);
 }
 window.fetch = function(url, opts){
@@ -130313,7 +130327,7 @@ window.fetch = function(url, opts){
   return rawFetch.apply(this, arguments);
 };
 try{ window.fetch.__gcUnionPush = true; }catch(e){}
-window._gcUnionPushStats = function(){ return { listsPushedAsUnion: unions, recordsKeptForOthers: kept }; };
+window._gcUnionPushStats = function(){ return { listsPushedAsUnion: unions, recordsKeptForOthers: kept, savedAgain: raced }; };
 console.log('[GC] A push adds to the cloud, it never replaces it — lists go up as the union of this computer and the cloud.');
 })();
 </script>
