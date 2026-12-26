@@ -11244,6 +11244,9 @@ function again(name, key, kept){                                    /* once, a m
   }, 400);
 }
 var made = new WeakMap();
+/* patch DOCDEL: an older copy of the job files (a sync, a paper being filed) never brings a deleted document back; Restore lifts the mark first */
+window._gcLiveRows = function(key, l){ try{ if(!Array.isArray(l)) return l; var d = window._gcxDeadIds ? window._gcxDeadIds(key) : {}, x = window._gcApplyTombstoneFilter ? window._gcApplyTombstoneFilter(key, l) : l;
+  x = x.filter(function(r){ return !(r && r.id != null && d[r.id]); }); return x.length === l.length ? l : x; }catch(e){ return l; } };
 window.__gcSafeSetter = function(name, raw){
   if(typeof raw !== 'function' || !KEY_OF[name]) return raw;
   if(raw.__gcSafe) return raw;
@@ -11253,6 +11256,7 @@ window.__gcSafeSetter = function(name, raw){
     var N = typeof window.__gcNoDupes === 'function' ? window.__gcNoDupes : null;   /* patch NODUPES */ /* never a second copy of any record, after the job guard */
     if(G){ if(typeof v === 'function'){ var fv = v; v = function(prev){ return G(fv(prev)); }; } else if(Array.isArray(v)) v = G(v); }
     if(N){ if(typeof v === 'function'){ var nv = v; v = function(prev){ return N(name, nv(prev), prev); }; } else if(Array.isArray(v)) v = N(name, v, null); }
+    if(name === '_setProjectDocs'){ var dv = v; v = typeof dv === 'function' ? function(prev){ return window._gcLiveRows('projectDocs', dv(prev)); } : window._gcLiveRows('projectDocs', dv); return w2.call(this, v); }   /* patch DOCDEL */
     if(G || N) return w2.call(this, v);
     return w2.apply(this, arguments);
   };
@@ -94424,6 +94428,9 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
             var local=await idbGet(key);
             var m=window._gcUnionMerge(key, Array.isArray(local)?local:[], val);
             await idbSet(key, m);
+            /* patch DOCDEL: deleted while this pull was reading or writing: not put back, here or on the screen */
+            var _live=window._gcLiveRows || function(k, l){ return l; };
+            var _m1=_live(key, m); if(_m1!==m){ m=_m1; await idbSet(key, m); }
             try{ if(window._applyOrQueue) window._applyOrQueue(key, m); }catch(e){}
             /* patch LEADPERF (LEADKEEP restore race): "local" above is this computer's saved copy, which is written a moment AFTER
                the screen changes — a lead added (or a value set) less than ~1 s before this pull (a pull runs on every tab change)
@@ -94441,12 +94448,12 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
                 /* patch DOCSRACE: the job files have no screen copy in window._crm, so the join above never ran for them — a file added
                    to a job less than a moment before this pull (not in this computer's saved copy yet) was thrown away. For them the
                    list on the screen is read where React keeps it (the setter's own "previous list") and joined the same way. */
-                if(key==='projectDocs' && !(Array.isArray(_cur) && _cur.length) && window._gcUnionMerge){
+                if(key==='projectDocs' && window._gcUnionMerge){   /* patch DOCDEL: always from the screen's own list (window._crm may hold an old copy) */
                   /* patch DOCMIX: this runs later, when the loop is already on another list: keep this list's own m / _out / key */
-                  _s((function(m, _out, key){ return function(prev){ try{ if(!Array.isArray(prev) || !prev.length) return _out; var _in2={}; m.forEach(function(r){ if(r && r.id!=null) _in2[r.id]=1; });
+                  _s((function(m, _out, key){ return function(prev){ m=_live(key, m); _out=_live(key, _out); try{ if(!Array.isArray(prev) || !prev.length) return _out; var _in2={}; m.forEach(function(r){ if(r && r.id!=null) _in2[r.id]=1; });
                     var _ex2=prev.filter(function(r){ return r && typeof r==='object' && r.id!=null && !_in2[r.id]; }); if(!_ex2.length) return _out;
                     _ex2=window._gcUnionMerge(key, _ex2, []); return Array.isArray(_ex2) && _ex2.length ? m.concat(_ex2) : _out; }catch(_p){ return _out; } }; })(m, _out, key));
-                } else _s(_out); } }catch(e){}
+                } else _s(_live(key, _out)); } }catch(e){}
           }
         }
       }
@@ -137508,6 +137515,7 @@ window._gcxDel = function(key, id){
     try{ by = (window.__GC_AUTH__ && window.__GC_AUTH__.email()) || ''; }catch(e){}
     markGesture(true, 'delete ' + type);
     tombstone(type, String(id), by, 'deleted on the ' + type + ' screen');
+    try{ if(type === 'projectDocs' && window._crm && Array.isArray(window._crm.projectDocs)) window._crm.projectDocs = window._gcLiveRows('projectDocs', window._crm.projectDocs); }catch(e){}   /* patch DOCDEL */
     ST.call(window, async function(){
       try{
         var keys = type === 'invs' ? ['invs','invoices'] : [type];
