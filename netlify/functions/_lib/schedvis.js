@@ -40,7 +40,7 @@ function visible(list){
   let ix = null, out = null;
   for (let i = 0; i < list.length; i++) {
     const r = list[i];
-    let hide = isDraft(r) || custGone(r);
+    let hide = isDraft(r) || custGone(r) || !!(r && r.heldByStatus && r.tentative === true);   /* patch SCHEDHOLD: on hold with its job (posted by a person = no longer held) */
     if (!hide && r && r._autoBookend) { if (!ix) ix = personIndex(list); hide = hiddenBookend(r, ix); }
     if (hide) { if (!out) out = list.slice(0, i); } else if (out) out.push(r);
   }

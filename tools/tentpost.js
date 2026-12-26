@@ -59,6 +59,7 @@ function wrapSync(){
   if (f.__tp) return;
   var w = function(pid, st){
     try {
+      if (pid && GO.test(s(st)) && W._gcSchedBack) W._gcSchedBack(pid);   /* patch SCHEDHOLD */
       if (pid && GO.test(s(st)) && tentOf(pid).length) {
         STATS.deskHeld++; RECENT[s(pid)] = Date.now();
         later(function(){ ask(pid, 'desk'); }, 300);
@@ -83,6 +84,7 @@ function scan(){
     var key = s(p.id) + '|' + s(fe.at); if (seen(key)) return;
     markSeen(key);
     var r = RECENT[s(p.id)]; if (r && Math.abs(r - at) < 180e3 && OPEN[s(p.id)]) return;   /* the desk save already asked */
+    if (W._gcSchedBack) W._gcSchedBack(p.id);   /* patch SCHEDHOLD */
     ask(p.id, 'status');
   });
 }

@@ -7103,7 +7103,7 @@ function visible(list){
   if (WM) { var c = WM.get(list); if (c) return c; }
   var ix = null, out = null;
   for (var i = 0; i < list.length; i++) {
-    var r = list[i], hide = isDraft(r) || custGone(r);
+    var r = list[i], hide = isDraft(r) || custGone(r) || !!(r && r.heldByStatus && r.tentative === true);   /* patch SCHEDHOLD: on hold with its job (posted by a person = no longer held) */
     if (!hide && r && r._autoBookend) { if (!ix) ix = personIndex(list); hide = hiddenBookend(r, ix); }
     if (hide) { if (!out) out = list.slice(0, i); } else if (out) out.push(r);
   }
@@ -16788,7 +16788,7 @@ Return ONLY a JSON array of transactions: {date, vendor, description, amount, ca
   var _pbv=/*PREBIDSCHED*/(window._gcPrebidSched?window._gcPrebidSched.ver(la):0);var _ck=la.length+"|"+Wt.length+"|"+U+"|"+De,_ncL=_ncS?new Set(window._gcPMNoCo.sched(la)):null;
   if(window._gcSchedCache&&window._gcSchedCache.ref===la&&window._gcSchedCache.wt===Wt&&window._gcSchedCache.U===U&&window._gcSchedCache.De===De&&window._gcSchedCache.pv===_pbv&&window._gcSchedCache.nc===_ncS)return window._gcSchedCache.val;
   var _pmIds=Wt.filter(de=>de.pm===De||_ncS&&window._gcPMNoCo.own(de)).map(de=>de.id);
-  var _r=la.filter(F=>{const xe=De,X=_pmIds;return U==="mine"?(F.assignee===xe||F.scope==="personal"&&F.by===xe||F.by===xe||F.pid&&X.includes(F.pid))&&!(F.pid&&F.scope==="tentative"&&Wt.find(jb=>jb.id===F.pid&&jb.status==="bidding")):U==="company"?F.scope!=="personal"&&F.scope!=="tentative"&&!(F.pid&&F.scope==="tentative"&&Wt.find(jb=>jb.id===F.pid&&jb.status==="bidding")):U==="tentative"?(!_ncL||_ncL.has(F))&&((F.scope==="tentative")||(F.pid&&!!Wt.find(jb=>jb.id===F.pid&&jb.status==="bidding"))):U==="personal"?F.scope==="personal"&&F.by===xe:!0});
+  var _r=la.filter(F=>{const xe=De,X=_pmIds;return U==="mine"?!(F.heldByStatus&&F.tentative===!0)&&(F.assignee===xe||F.scope==="personal"&&F.by===xe||F.by===xe||F.pid&&X.includes(F.pid))&&!(F.pid&&F.scope==="tentative"&&Wt.find(jb=>jb.id===F.pid&&jb.status==="bidding")):U==="company"?F.scope!=="personal"&&F.scope!=="tentative"&&!(F.pid&&F.scope==="tentative"&&Wt.find(jb=>jb.id===F.pid&&jb.status==="bidding")):U==="tentative"?(!_ncL||_ncL.has(F))&&((F.scope==="tentative")||(F.pid&&!!Wt.find(jb=>jb.id===F.pid&&jb.status==="bidding"))):U==="personal"?F.scope==="personal"&&F.by===xe:!0});
   try{if(window._gcPrebidSched)_r=window._gcPrebidSched.mix(_r,U,De,la);}catch(_pb){}/*PREBIDSCHED*/
   window._gcSchedCache={ref:la,wt:Wt,U:U,De:De,val:_r,pv:_pbv,nc:_ncS};
   return _r;
@@ -78100,6 +78100,28 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
   function isFuture(s){ try{ return (s.date||'') >= todayStr(); }catch(e){ return false; } }
   function norm(x){ return String(x||'').toLowerCase().trim(); }
 
+  /* patch SCHEDHOLD: which rows are held, and a held row as it was before */
+  function isHeld(s){ return !!(s && s.heldByStatus && s.tentative === true); }
+  function canHold(s, pid){ return !!(s && s.pid===pid && isFuture(s) && !isHeld(s) && s.deleted !== true && s.archived !== true && s.scope !== 'personal'); }
+  function unhold(s){
+    var w = s.heldWas || {}, x = Object.assign({}, s, { scope: w.scope || 'company', tentative: w.tentative === true, heldByStatus: '', updatedAt: new Date().toISOString() });
+    delete x.heldWas; delete x.heldAt; return x;
+  }
+  window._gcSchedBack = function(pid){
+    var L = (window._crm && window._crm.schedule) || [], n = L.filter(function(s){ return isHeld(s) && s.pid===pid; }).length;
+    if(!n || !window._setSchedule) return 0;
+    var back = function(prev){ return (Array.isArray(prev) ? prev : []).map(function(s){ return isHeld(s) && s.pid===pid ? unhold(s) : s; }); };
+    window._setSchedule(function(prev){
+      var out = back(prev);
+      try{ if(window.idbSet) window.idbSet('schedule', out); }catch(e){}
+      try{ if(window._supaUpsert) window._supaUpsert('schedule', out); }catch(e){}
+      return out;
+    });
+    try{ window._crm.schedule = back(window._crm.schedule); }catch(e){}
+    try{ if(window._gcFoNote) window._gcFoNote('\uD83D\uDCC5 ' + n + ' schedule item' + (n===1?' is':'s are') + ' back on the schedule.', 'ok'); }catch(e){}
+    return n;
+  };
+
   // Called whenever a project's status changes. Operates ONLY on the live schedule (prev) -
   // it can promote, demote, or remove items for THIS job, and never touches other jobs' items.
   window._gcSyncScheduleToStatus = function(pid, newStatus){
@@ -78109,6 +78131,8 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
       var goLive = ACTIVE.indexOf(st) >= 0;
       var takeOff = OFF.indexOf(st) >= 0;
       if(!goLive && !takeOff) return;   // neutral status - leave schedule as-is
+      if(takeOff){ var nh = ((window._crm && window._crm.schedule) || []).filter(function(s){ return canHold(s, pid); }).length;   /* patch SCHEDHOLD */
+        try{ if(nh && window._gcFoNote) window._gcFoNote('\uD83D\uDCC5 ' + nh + ' coming schedule item' + (nh===1?' is':'s are') + ' on hold with the job. ' + (nh===1?'It comes':'They come') + ' back when the job is active again.', 'info'); }catch(e){} }
 
       window._setSchedule(function(prev){
         var live = Array.isArray(prev) ? prev : [];
@@ -78116,15 +78140,14 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
         if(goLive){
           // Promote this job's tentative items to active/company schedule.
           out = live.map(function(s){
+            if(isHeld(s) && s.pid===pid) return /^complete/.test(st) ? s : unhold(s);   /* patch SCHEDHOLD */
             if(s && s.pid===pid && s.tentative){ return Object.assign({}, s, {tentative:false, scope:'company'}); }
             return s;
           });
         } else {
-          // Demoted / on hold: drop this job's FUTURE items (past stays as history).
-          out = live.filter(function(s){
-            if(s && s.pid===pid && isFuture(s)) return false;   // remove upcoming
-            return true;
-          });
+          // Demoted / on hold: HOLD this job's future items (patch SCHEDHOLD: they used to be taken off for good).
+          var at = new Date().toISOString();
+          out = live.map(function(s){ return canHold(s, pid) ? Object.assign({}, s, { heldByStatus: st, heldAt: at, heldWas: { scope: s.scope || '', tentative: s.tentative === true }, tentative: true, scope: 'tentative', updatedAt: at }) : s; });
         }
         try{ if(window.idbSet) window.idbSet('schedule', out); }catch(e){}
         try{ if(window._supaUpsert) window._supaUpsert('schedule', out); }catch(e){}
@@ -233270,6 +233293,7 @@ function wrapSync(){
   if (f.__tp) return;
   var w = function(pid, st){
     try {
+      if (pid && GO.test(s(st)) && W._gcSchedBack) W._gcSchedBack(pid);   /* patch SCHEDHOLD */
       if (pid && GO.test(s(st)) && tentOf(pid).length) {
         STATS.deskHeld++; RECENT[s(pid)] = Date.now();
         later(function(){ ask(pid, 'desk'); }, 300);
@@ -233294,6 +233318,7 @@ function scan(){
     var key = s(p.id) + '|' + s(fe.at); if (seen(key)) return;
     markSeen(key);
     var r = RECENT[s(p.id)]; if (r && Math.abs(r - at) < 180e3 && OPEN[s(p.id)]) return;   /* the desk save already asked */
+    if (W._gcSchedBack) W._gcSchedBack(p.id);   /* patch SCHEDHOLD */
     ask(p.id, 'status');
   });
 }
