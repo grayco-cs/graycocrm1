@@ -48313,7 +48313,7 @@ window.gcPaymentLedger = {
     }
 
     if(type==='Refund'){ amount=-Math.abs(amount); if(Math.abs(amount) > _gcPLRows(_ci).reduce(function(s,p){return s+(parseFloat(p.amount)||0);},0)+0.005){ if(statusEl){ statusEl.style.color='#e74c3c'; statusEl.textContent='A refund cannot be more than what was received on this invoice.'; } return; } }   /* patch MONEYFLOW */
-    var payment = {id:_gcPLUid(), type:type, amount:amount, date:date, method:method, note:note, /*__GC_PAIDCHECKS_WHO__*/by:(function(){try{var e=String((window.__GC_AUTH__&&window.__GC_AUTH__.email&&window.__GC_AUTH__.email())||localStorage.getItem('grayco_user')||'').toLowerCase();var u=(((window._crm||{}).users)||[]).filter(function(x){return x&&String(x.email||'').toLowerCase()===e;})[0];return (u&&u.name)||e||'staff';}catch(x){return 'staff';}})(), at:new Date().toISOString()};
+    var payment = {id:_gcPLUid(), type:type, amount:amount, date:date, method:method, note:note, /*__GC_PAIDCHECKS_WHO__*/by:(function(){try{var e=String((window.__GC_AUTH__&&window.__GC_AUTH__.email&&window.__GC_AUTH__.email())||localStorage.getItem('grayco_user')||'').toLowerCase();var L=(((window._crm||{}).users)||[]).filter(function(x){return x&&String(x.email||'').toLowerCase()===e;}),u=L.filter(function(x){return !(String(x.id)==='U5'&&x.name==='Office');})[0]||L[0];/* patch WHOPAID */return (u&&u.name)||e||'staff';}catch(x){return 'staff';}})(), at:new Date().toISOString()};
     _pjBusy[_ci.id] = Date.now(); try {
     if(!_allPayments[_ci.id]) _allPayments[_ci.id] = [];
     _allPayments[_ci.id].push(payment);
