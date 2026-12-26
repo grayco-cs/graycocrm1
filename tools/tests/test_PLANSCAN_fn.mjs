@@ -22,7 +22,7 @@ const SB = require(path.join(BUILD, 'netlify/functions/_lib/subbids.js'));
 const ROLE = require(path.join(BUILD, 'netlify/functions/_lib/bid-role.js'));
 const PR = require(path.join(BUILD, 'netlify/functions/_lib/planroom.js'));
 const T = BW._test;
-const A2H_URL = 'https://www.a2hplanroom.com/projects/public';
+const A2H_URL = 'https://www.a2hplanroom.com/projects/public?status=bidding';   /* LEADSCAN: its open jobs only */
 
 /* ── A. the sources ── */
 const byId = id => BW.SOURCES.find(x => x.id === id) || {};
