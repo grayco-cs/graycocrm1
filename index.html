@@ -83419,6 +83419,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
 
       // ── CHECKS TO BE MADE (subs + employees) ──
       (function(){
+        function money(n){ return '$'+(parseFloat(n)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }   /* patch CHKCENTS */
         var chkQueue=[]; try{ chkQueue=JSON.parse(localStorage.getItem('gc_check_queue')||'[]'); }catch(e){}
         var subAppr=[]; try{ subAppr=JSON.parse(localStorage.getItem('gc_sub_approvals')||'[]'); }catch(e){}
         // Sub checks to make: PM-approved sub invoices that don't yet have a check in the queue
@@ -83727,7 +83728,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
 <script>
 /* ===== GrayCo Record a Check — customer payment (marks job paid) or employee check ===== */
 (function(){
-  function money(n){ return '$'+Math.round(parseFloat(n)||0).toLocaleString(); }
+  function money(n){ return '$'+(parseFloat(n)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }   /* patch CHKCENTS */
   function isAdminUser(){
     try{ var me=localStorage.getItem('grayco_user')||''; var u=(window._crm&&window._crm.users)||[]; var mu=u.find(function(x){return x&&(x.email===me||x.name===me);}); return !!(mu&&(String(mu.payType||'').toLowerCase()==='owner'||mu.role==='Admin'||/office/i.test(mu.role||''))); }catch(e){ return false; }
   }
@@ -84102,7 +84103,7 @@ W._gcPartPaid = now;
 <script>
 /* ===== GrayCo Check Approval — checks route to Owner 1/Owner 2 for sign-off ===== */
 (function(){
-  function money(n){ return '$'+Math.round(parseFloat(n)||0).toLocaleString(); }
+  function money(n){ return '$'+(parseFloat(n)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }   /* patch CHKCENTS */
   function meRole(){ try{ var me=localStorage.getItem('grayco_user')||''; var u=(window._crm&&window._crm.users)||[]; var mu=u.find(function(x){return x&&(x.email===me||x.name===me);}); return mu||null; }catch(e){ return null; } }
   function isOwner(){ var u=meRole(); return !!(u&&(String(u.payType||'').toLowerCase()==='owner'||u.role==='Admin')); } // Owner 1/Owner 2 = Admin owners
 
@@ -84223,7 +84224,7 @@ W._gcPartPaid = now;
 /* ===== GrayCo Sub Payment Chain: PM approves -> office check -> owner signs ===== */
 (function(){
   var WEEK_MS = 7*24*60*60*1000;
-  function money(n){ return '$'+Math.round(parseFloat(n)||0).toLocaleString(); }
+  function money(n){ return '$'+(parseFloat(n)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }   /* patch CHKCENTS */
   function meU(){ try{ var me=localStorage.getItem('grayco_user')||''; var u=(window._crm&&window._crm.users)||[]; return u.find(function(x){return x&&(x.email===me||x.name===me);})||null; }catch(e){ return null; } }
   function myName(){ var u=meU(); return (u&&u.name)||(localStorage.getItem('grayco_user')||''); }
   function isAdminLike(){ var u=meU(); return !!(u&&(String(u.payType||'').toLowerCase()==='owner'||u.role==='Admin'||/office/i.test(u.role||''))); }
