@@ -192,7 +192,9 @@ try {
   /* ── E. an online payment ── */
   console.log('E. an online payment (customer portal) — no PM action');
   cset('gc_portal_payments', [{ id: 'pp_demo_1', status: 'paid', invId: 'I2', invNum: '1002', pid: 'P2', amount: 5000, method: 'card', pi: 'pi_demo_123', paidAt: new Date().toISOString() }]);
-  await O.ev(() => { window.__q = window.__q || []; return window._gcAuto5 && window._gcAuto5.pullPays ? window._gcAuto5.pullPays(true) : null; }); await sleep(4000);
+  await O.ev(() => { window.__q = window.__q || []; return window._gcAuto5 && window._gcAuto5.pullPays ? window._gcAuto5.pullPays(true) : null; }); const paidT = Date.now(); await sleep(1000);
+  while (Date.now() - paidT < 20000 && !/^complet/i.test((await projOf(O, 'P2')).status)) await sleep(250);   /* it waits for the job's receipt and the change orders first: 0.2 to 5 s on this computer */
+  console.log('  (the job was Completed ' + ((Date.now() - paidT) / 1000).toFixed(1) + ' s after the payment came in)'); await sleep(2500);
   const i2 = await invOf(O, 'I2'), j2 = await projOf(O, 'P2');
   ok(i2.status === 'paid' && /^complet/i.test(j2.status) && j2.pmCloseout && j2.pmCloseout.how === 'paid', 'the online payment books itself → invoice paid → the job Completed, no tap', { inv: i2.status, job: j2.status, co: j2.pmCloseout });
   ok((await O.ev(() => (window.__q || []).filter(x => x.pid === 'P2' && x.o.via === 'paid in full').length)) === 1 && (await O.ev(() => (window.__q || []).filter(x => x.pid === 'P2' && x.ok).length)) <= 1, 'the commission for it is queued once');
