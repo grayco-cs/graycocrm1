@@ -54,6 +54,13 @@ else:
     a = '.skel{height:84px;'; assert p.count(a) == 1
     p = p.replace(a, '.skel.gcload{height:auto;border-radius:0;background:none;animation:none;width:min(260px,62vw);margin:16vh auto}\n' + a)
     p = p.replace(a, '.skel:not(.gcload){height:84px;')
+    # the page was white on a slow phone until these six files had come (about 320 KB): they now load after the logo, same order, still before the page's own code
+    lines = p.split('\n'); head = next(i for i, l in enumerate(lines) if l == '</head>'); mv = []
+    for f in ('gc-address', 'portal-i18n', 'trades-core', 'portal-signup', 'legal2', 'portal-claimhelp'):
+        k = [i for i in range(head) if lines[i].startswith('<script src="/' + f + '.js"></script>')]; assert len(k) == 1, f; mv.append(k[0])
+    mv.sort(); moved = [lines[i] for i in mv]; lines = [l for i, l in enumerate(lines) if i not in mv]; p = '\n'.join(lines)
+    a = '</div>\n<script>\n(function(){\n\'use strict\';\nvar FN = \'/.netlify/functions/portal\';'; assert p.count(a) == 1
+    p = p.replace(a, '</div>\n<!-- patch GCLOAD: after the logo, so a slow phone shows it at once -->\n' + '\n'.join(moved) + a[6:])
     wr('portal.html', p); print('GCLOAD: patched portal.html')
 for f, k in (('portal-app.js', 2), ('portal-signup.js', 1)):
     s = rd(f); a = """.innerHTML = '<div class="skel"></div>'"""

@@ -11,7 +11,7 @@ const srv = http.createServer((q, r) => {
   let u = decodeURIComponent(q.url.split('?')[0]); if (u.endsWith('/')) u += 'index.html'; if (hold(u)) { open.add(r); return; }
   const f = path.join(root, u); if (!f.startsWith(root) || !fs.existsSync(f)) { r.writeHead(404); return r.end(); }
   r.writeHead(200, { 'content-type': (TY[path.extname(f).slice(1)] || 'application/octet-stream') + (/html|js|css/.test(f) ? '; charset=utf-8' : '') });
-  if (u === '/index.html') { const s = fs.readFileSync(f, 'utf8'), i = s.search(/\n<body[^>]*>/); r.write(s.slice(0, s.indexOf('>', i) + 1) + '<p>…</p>'); open.add(r); return; }   // the CRM's page is still arriving
+  if (u === '/index.html') { const s = fs.readFileSync(f, 'utf8'), i = s.indexOf('<body', s.indexOf('\n</head>')); r.write(s.slice(0, s.indexOf('>', i) + 1) + '<p>…</p>'); open.add(r); return; }   // the CRM's page is still arriving
   r.end(fs.readFileSync(f)); });
 await new Promise((k) => srv.listen(0, '127.0.0.1', k)); const base = 'http://127.0.0.1:' + srv.address().port;
 const CASES = [['crm', '/index.html', () => false], ['portal', '/portal.html?t=made-up-for-the-test', (u) => /functions|portal-/.test(u)], ['bids', '/subportal/index.html', (u) => /subportal\/assets/.test(u)],
