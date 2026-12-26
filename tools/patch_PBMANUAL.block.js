@@ -369,7 +369,7 @@ function edit(id, fn){
   var go = LQ.then(function(){
     return Promise.resolve(PB._newestEst ? PB._newestEst(id) : null).then(function(est){
       if (!est) return { ok: false, why: 'that estimate is not on this computer' };
-      if (ready()) { try { openSlots.forEach(function(sl, ix){ if (sl && sl._savedEstId === id) est.lines = clone(ix === activeSlot ? lines : (sl.lines || [])); }); } catch (e) {} }
+      if (PB._screenOnto) PB._screenOnto(est, est.fromPlan);   /* patch PLANHAND */
       var r = fn(est); if (r && r.ok === false) return r;
       var st = {}; try { st = Object.assign({}, settings); } catch (e) {}
       Object.assign(est, PB.totalsOf(arr(est.lines), st));
