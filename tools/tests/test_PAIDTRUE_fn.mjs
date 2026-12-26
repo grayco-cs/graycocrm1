@@ -37,4 +37,13 @@ console.log('4 commission');
   ok(!/clientInvs=invoices\.filter/.test(P.cut('function jobPay(job){', '    }')), '4b the My pay screen uses the same rule'); }
 { const { createRequire } = await import('module'); const srv = createRequire(import.meta.url)(P.dir + '/netlify/functions/_lib/payreview-srv.js'); const f = srv.structureJobs;
   if (f) { const r = f({ name: 'Made Up PM' }, {}, { projects: [{ id: 'J1', pm: 'Made Up PM', contract: 50000 }], invs: [I('I1', 50000, 'paid'), I('I3', 50000, 'void')], expenses: [] }, {}); ok(r[0].allPaid === true && r[0].revenue === 50000, '4c the payroll draft on the server: a voided invoice does not count', r[0]); } else ok(false, '4c structureJobs is not exported'); }
+console.log('5 FINAL ticked while an invoice is open is remembered');
+{ const go = (l, contract = 60000) => { const w = mk(l, { job: { contract } }); w._gcMarkJobPaid('J1', true); w.later(); return w; }, pay = (w, id, st = 'paid') => { w._crm.invoices = w._crm.invoices.map(x => x.id === id ? Object.assign({}, x, { status: st }) : x); };
+  const two = () => [I('I1', 40000, 'paid'), I('I2', 10000, 'sent')];
+  { const w = go(two()); w._gcRunJobCompleteChain(); ok(job(w).status === 'active' && !job(w)._finalPaymentRecorded, '5a still owed: the job stays open', job(w)); pay(w, 'I2'); w._gcRunJobCompleteChain(); ok(job(w).status === 'completed' && job(w)._finalPaymentRecorded === true && !job(w)._finalTicked, '5b then it is paid (billed less than the contract): the job completes by itself', job(w)); }
+  { const w = go(two()); pay(w, 'I2', 'void'); w._gcRunJobCompleteChain(); ok(job(w).status === 'completed', '5c the open one is voided: completes too', job(w)); }
+  { const w = go(two()); pay(w, 'I2'); w._crm.invoices.push(I('I4', 5000, 'draft')); w._gcRunJobCompleteChain(); ok(job(w).status === 'active', '5d a draft invoice is still to go out: not by itself', job(w)); }
+  { const w = go(two()); w._crm.invoices = w._crm.invoices.filter(x => x.id !== 'I2'); w._gcRunJobCompleteChain(); ok(job(w).status === 'active', '5e a computer that has not loaded the open invoice does not complete the job', job(w)); }
+  { const w = go(two()); w._crm.projects[0].status = 'cancelled'; pay(w, 'I2'); w._gcRunJobCompleteChain(); ok(job(w).status === 'cancelled', '5f a cancelled job is left alone', job(w)); }
+  { const w = mk(two(), { job: { contract: 60000 } }); w._gcMarkJobPaid('J1', false); w.later(); pay(w, 'I2'); w._gcRunJobCompleteChain(); ok(job(w).status === 'active', '5g FINAL not ticked: nothing completes', job(w)); } }
 T.end();

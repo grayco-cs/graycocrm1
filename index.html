@@ -83669,8 +83669,28 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     if(window._gcRunJobCompleteChain) setTimeout(window._gcRunJobCompleteChain, 800);
   };
 
+  /* PAIDTRUE 2: a job whose FINAL payment was ticked while an invoice was open → completed once each of those invoices is paid or voided,
+     nothing else is owed and no draft invoice is still to go out. An invoice this computer has not loaded counts as open. */
+  window._gcFinalLater = function(){
+    var C=window._crm||{}, invs=C.invoices||[], M=window.GCOneSrc&&window.GCOneSrc.inv, go={}, drop={}, any=false;
+    function dead(iv){ return M&&M.isDead ? M.isDead(iv) : /void|deleted|declined|denied|cancel|rejected/i.test(iv.status||''); }
+    function settled(iv){ return M&&M.balance ? M.balance(iv)<=0.005 : (iv.status||'').toLowerCase()==='paid'; }
+    (C.projects||[]).forEach(function(p){
+      var f=p&&p._finalTicked; if(!f||!f.at) return;
+      if(/completed|closed|archiv|cancel|lost|dead/i.test(p.status||'')||p.archived||p.deleted){ drop[p.id]=1; any=true; return; }
+      var mine=invs.filter(function(iv){ return iv&&iv.pid===p.id&&iv.type==='client'&&!dead(iv); }), live=window._gcLiveInvs(invs, p.id);
+      if(!live.length||mine.length>live.length||!live.every(settled)) return;
+      if(!(f.open||[]).every(function(id){ return invs.some(function(iv){ return iv&&String(iv.id)===id&&(dead(iv)||settled(iv)); }); })) return;
+      go[p.id]=1; any=true;
+    });
+    if(any&&window._setProjects) window._setProjects(function(list){ return (list||[]).map(function(p){
+      return p&&go[p.id] ? Object.assign({}, p, { pct:100, status:'completed', _finalPaymentRecorded:true, _finalPaidDate:window._gcDay(), _finalTicked:null }) : p&&drop[p.id] ? Object.assign({}, p, { _finalTicked:null }) : p;
+    }); });
+  };
+
   window._gcRunJobCompleteChain = function(){
     if(window.__GC_IS_TYPING__ || document.hidden) return;
+    try{ window._gcFinalLater(); }catch(e){}
     if(!(window._gcAutoGate ? window._gcAutoGate('thank_you_queue') : false)) return;   /* patch AUTOPANEL */
     var projects=(window._crm&&window._crm.projects)||[];
     var invoices=(window._crm&&window._crm.invoices)||[];
@@ -83790,10 +83810,10 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
   // Mark a job fully paid: mark all its client invoices paid + trigger the complete chain
   /* patch PAIDTRUE: only money really received closes an invoice. amt = a customer's check not yet on an invoice: it goes on the oldest open ones */
   window._gcMarkJobPaid = function(jobId, isFinal, amt){
-    var today=window._gcDay(), M=window.GCOneSrc&&window.GCOneSrc.inv, payId='PAY-'+Date.now().toString(36).toUpperCase(), left=null;
+    var today=window._gcDay(), M=window.GCOneSrc&&window.GCOneSrc.inv, payId='PAY-'+Date.now().toString(36).toUpperCase(), left=null, openIds=[];
     function owed(iv){ return M&&M.balance ? M.balance(iv) : ((iv.status||'').toLowerCase()==='paid' ? 0 : (parseFloat(iv.amt||iv.amount)||0)); }
     function settle(list){
-      var put=Math.max(0, parseFloat(amt)||0), next={}, open=0;
+      var put=Math.max(0, parseFloat(amt)||0), next={}, open=0; openIds=[];
       window._gcLiveInvs(list, jobId).sort(function(a,b){ return String(a.date||a.due||'').localeCompare(String(b.date||b.due||'')); }).forEach(function(iv){
         var n=iv, b=owed(iv);
         if(b>0.005 && put>0.005 && M && M.withPayment){
@@ -83801,7 +83821,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
           if(f){ n=Object.assign({}, iv, f); put=Math.round((put-take)*100)/100; b=owed(n); }
         }
         if(Math.abs(b)<=0.005){ if((n.status||'').toLowerCase()!=='paid'){ var d=n.paidDate||n.lastPaidDate||today; n=Object.assign({}, n, { status:'paid', paidDate:d, recvDate:n.recvDate||d }); } }
-        else if(b>0) open+=b;
+        else if(b>0){ open+=b; openIds.push(String(iv.id)); }
         if(n!==iv) next[iv.id]=Object.assign(n, { updatedAt:new Date().toISOString() });
       });
       left=open;
@@ -83811,7 +83831,9 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     // if final, also mark the job complete so the chain (thank-you + commission) fires — only when no invoice of the job is still open
     function finish(){
       if(left===null) settle((window._crm&&window._crm.invoices)||[]);
-      if(left>0.005){ setTimeout(function(){ if(window._gcPT2Note||window._gcToast) (window._gcPT2Note||window._gcToast)('The job is not completed: an invoice on it still has money owed. It can be completed when that is paid or voided.'); }, 700); return; }
+      if(left>0.005){   /* PAIDTRUE 2: FINAL is remembered, with the invoices still open (_gcFinalLater completes the job when they are paid) */
+        if(window._setProjects) window._setProjects(function(list){ return (list||[]).map(function(p){ return p&&p.id===jobId&&!/(completed|closed)/i.test(p.status||'') ? Object.assign({}, p, { _finalTicked:{ at:today, open:openIds.slice() } }) : p; }); });
+        setTimeout(function(){ if(window._gcPT2Note||window._gcToast) (window._gcPT2Note||window._gcToast)('The job is not completed yet: an invoice on it still has money owed. It completes by itself when that is paid or voided.'); }, 700); return; }
       if(window._setProjects) window._setProjects(function(list){ return (list||[]).map(function(p){
         return p&&p.id===jobId ? Object.assign({}, p, { pct:100, status:(/(completed|closed)/i.test(p.status||'')?p.status:'completed'), _finalPaymentRecorded:true, _finalPaidDate:today }) : p;
       }); });
