@@ -46694,8 +46694,7 @@ async function checkAlerts(){
   try{
     if(isAdmin){
       var _crmP=(window._crm&&window._crm.projects)||[];
-      var _paidComm=[]; try{ _paidComm=JSON.parse(localStorage.getItem('gc_commission_paid')||'[]'); }catch(e){}
-      var _readyComm=_crmP.filter(function(j){ return j&&j._commissionUnlocked&&_paidComm.indexOf(j.id)<0; });
+      var _readyComm=_crmP.filter(function(j){ return j&&j._commissionUnlocked&&window._gcCommToWrite&&window._gcCommToWrite(j.id); });   /* patch COMMSEEN */
       if(_readyComm.length){
         alerts.push({
           type:'commission_ready',
@@ -47508,16 +47507,9 @@ function buildTodoItems(){
     var expenses = (window._crm && window._crm.expenses) || [];
     p.forEach(function(job){
       if(!job || !job._commissionUnlocked) return;
-      var pmU = users.find(function(u){ return u && u.name===job.pm; });
-      if(!pmU) return;
-      var _c = window._gcResolvePayStructure ? window._gcResolvePayStructure(job, pmU) : {overhead:15,split:40};
-      var rev = parseFloat(job.contract||job.contractAmt||0)||0;
-      var costs = (window._gcJobSpent?window._gcJobSpent(job.id):expenses.filter(function(e){return e&&e.pid===job.id&&e.status!=='denied';}).reduce(function(s,e){return s+(parseFloat(e.amt)||0);},0));
-      var pay = Math.max(0, (rev - rev*(_c.overhead/100) - costs) * (_c.split/100));
-      // skip if already paid out
-      var already=false; try{ already=(JSON.parse(localStorage.getItem('gc_commission_paid')||'[]')).indexOf(job.id)>=0; }catch(e){}
-      if(already) return;
-      items.push({priority:'high', icon:'\uD83D\uDCB0', text:'Commission ready: '+fmt$(pay)+' to '+(job.pm||'PM'), sub:(job.name||'')+' \u2014 job fully paid & thank-you sent', tag:'Commission', action:"if(window._gcOpenOwnerFinancials)window._gcOpenOwnerFinancials()"});
+      var _cw = window._gcCommToWrite ? window._gcCommToWrite(job.id) : null;   /* patch COMMSEEN: the ledger's amount, until its check is written */
+      if(!_cw) return;
+      items.push({priority:'high', icon:'\uD83D\uDCB0', text:'Commission ready: '+fmt$(_cw.amount)+' to '+(_cw.pm||job.pm||'PM'), sub:(job.name||'')+' \u2014 job fully paid & thank-you sent', tag:'Commission', action:"if(window._gcOpenOwnerFinancials)window._gcOpenOwnerFinancials()"});
     });
   }catch(e){}
 
@@ -83326,14 +83318,28 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
   }
 
   // Record a check / payment to an employee
-  window._gcMarkCommissionPaid = function(jobId){
+  /* patch COMMSEEN: the commission ledger is a map (job → what was worked out); an older computer may still have the plain list of paid jobs */
+  window._gcCommLog = function(){
+    var v=null; try{ v=JSON.parse(localStorage.getItem('gc_commission_paid')||'{}'); }catch(e){}
+    if(Array.isArray(v)){ var m={}; v.forEach(function(id){ if(id&&typeof id!=='object') m[id]={paid:true}; }); return m; }
+    return v&&typeof v==='object' ? v : {};
+  };
+  /* a commission still to be paid: in the ledger, and its check is entered but not written → {pm, amount}, else null */
+  window._gcCommToWrite = function(jobId){
+    var e=window._gcCommLog()[jobId], q=[]; if(!e||!e.checkId) return null;
+    try{ q=JSON.parse(localStorage.getItem('gc_check_queue')||'[]'); }catch(x){}
+    var c=(Array.isArray(q)?q:[]).filter(function(x){ return x&&x.id===e.checkId&&x.status==='entered'; })[0];
+    return c&&parseFloat(c.amount)>0 ? { pm:c.emp||e.pm||'', amount:parseFloat(c.amount) } : null;
+  };
+  window._gcMarkCommissionPaid = function(jobId, pm, amount){
     try{
-      var arr=JSON.parse(localStorage.getItem('gc_commission_paid')||'[]');
-      if(arr.indexOf(jobId)<0){ arr.push(jobId); localStorage.setItem('gc_commission_paid', JSON.stringify(arr)); }
+      var log=window._gcCommLog(), now=new Date().toISOString();
+      log[jobId]=Object.assign(log[jobId]||{ pm:pm||'', amount:parseFloat(amount)||0, at:now, by:'recorded by hand' }, { paid:true, paidAt:now });
+      localStorage.setItem('gc_commission_paid', JSON.stringify(log));
     }catch(e){}
   };
   window._gcRecordEmployeePayment = function(empName, amount, kind, note, jobId){
-    if(jobId && window._gcMarkCommissionPaid) window._gcMarkCommissionPaid(jobId);
+    if(jobId && /commission/i.test(kind||'commission') && window._gcMarkCommissionPaid) window._gcMarkCommissionPaid(jobId, empName, amount);   /* patch COMMSEEN */
     try{
       var pays=JSON.parse(localStorage.getItem('gc_employee_payments')||'[]');
       pays.unshift({ id:'PAY'+Date.now(), emp:empName, amount:parseFloat(amount)||0, kind:kind||'commission', jobId:jobId||'', note:note||'', date:new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10), by:(localStorage.getItem('grayco_user')||'admin') });
@@ -90860,7 +90866,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
 
     // I) COMMISSION RULE — commission marked ready/paid before the job is fully collected.
     (function(){
-      var paid=[]; try{ paid=JSON.parse(localStorage.getItem('gc_commission_paid')||'[]'); }catch(e){}
+      var paid=window._gcCommLog ? Object.keys(window._gcCommLog()).map(function(id){ return { pid:id }; }) : [];   /* patch COMMSEEN */
       paid.forEach(function(cp){
         if(!cp || !cp.pid) return;
         var p=_pid2proj(cp.pid); if(!p) return;
