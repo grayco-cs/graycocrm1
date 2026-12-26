@@ -178,7 +178,9 @@ try {
   ok(await a.ev(() => !document.getElementById('gc-pf')), 'a bottom-bar tab closes the 💎 menu');
 
   console.log('5. a Monday bid and its Friday review (My Schedule)');
-  ok(dow(FRI) === 5 && dow(MON) === 1, 'the review (' + FRI + ') is the Friday before the Monday due day (' + MON + ')');
+  /* a Friday that is a holiday (New Year's Day 2027): the review is on the workday before it */
+  const hol = /-(01-01|07-04|12-24|12-25)$/.test(new Date(new Date(FRI + 'T12:00:00Z').getTime() + 864e5).toISOString().slice(0, 10));
+  ok((dow(FRI) === 5 || (dow(FRI) === 4 && hol)) && dow(MON) === 1, 'the review (' + FRI + ') is the Friday (or the workday before a holiday Friday) before the Monday due day (' + MON + ')');
   const thu = new Date(new Date(FRI + 'T12:00:00Z').getTime() - 864e5).toISOString().slice(0, 10);
   await a.ev(d => window._gcPmField.open({ view: 'week', day: d }), thu); await sleep(900);
   const wk = await a.ev(([f, mo]) => { const o = document.querySelector('.gc-pmf-sheet[data-pmf-sheet="sched"],.gc-ra-sheet.sched'); if (!o) return null; const F = o.querySelector('.gc-pmf-day[data-day="' + f + '"]'), M = o.querySelector('.gc-pmf-day[data-day="' + mo + '"]'); return { fri: F ? F.innerText.replace(/\s+/g, ' ') : '', mon: M ? M.innerText.replace(/\s+/g, ' ') : '' }; }, [FRI, MON]);
