@@ -365,7 +365,7 @@ async function storeFile(b64, name){
   }
   return { ref: 'sb:crm-files/' + path, name: clip(name || ('file.' + FILE_TYPES[type]), 120), type: type, size: buf.length, hash: hash };
 }
-function refPath(ref){ const m = /^sb:crm-files\/([0-9a-f]{64}\.[a-z0-9]{1,8})$/.exec(s(ref)); return m ? m[1] : ''; }
+function refPath(ref){ const m = /^sb:crm-files\/((?:tickets\/)?[0-9a-f]{64}\.[a-z0-9]{1,8})$/.exec(s(ref));   /* tickets/: the photos of a customer's reported issue (portal-extra.js) */ return m ? m[1] : ''; }
 async function signRefs(refs){
   const paths = Array.from(new Set(refs.map(refPath).filter(Boolean))).slice(0, 200);
   const out = {};
