@@ -351,7 +351,7 @@ async function actAll(deps, who, body){
     const acc = await deps.kvGet(C.ACC_KEY).catch(() => null);
     /* + PBSHELL: the build sequence follows the job's CRM schedule (gc_kv "schedule", this job's entries) when it has one */
     let schedule = [];
-    try { if (deps.kvList && !C.isSandbox(jobId)) schedule = arr(await deps.kvList('schedule')).filter(x => x && s(x.pid) === jobId && x.deleted !== true && !x.archived && s(x.title) && !/meeting|walk|inspection/i.test(s(x.type)))
+    try { if (deps.kvList && !C.isSandbox(jobId)) schedule = arr(await deps.kvList('schedule')).filter(x => x && s(x.pid) === jobId && x.deleted !== true && !x.archived && !require('./schedvis.js').isHeld(x) && s(x.title) && !/meeting|walk|inspection/i.test(s(x.type)))
       .slice(0, 300).map(x => ({ title: clip(x.title, 80), date: s(x.date).slice(0, 10), endDate: s(x.endDate || x.end || '').slice(0, 10), done: x.done === true || x.status === 'done' })); } catch (e) { schedule = []; }
     if (r && r.record && !can.prices) r.record = C.stripPrices(r.record);   /* + PBSHELL: no $ without the role (server-side) */
     /* patch ESTFIX6 (owner 12/14): no price book from past jobs — other jobs' approved prices and the sent-proposal scope book are no

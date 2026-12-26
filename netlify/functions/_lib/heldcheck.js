@@ -49,6 +49,7 @@ const no = function(why, quiet){ return { drop: why, quiet: !!quiet }; }, wait =
 /* → {} (send it) · { drop, quiet } · { again:[…], words } · { later } */
 async function look(item, data, nowMs){
   const m = obj(item.meta), k = s(item.kind), seen = obj(item.seen), pid = s(item.jobId), C = _D.core(), ch = []; let words = false;
+  if (/^appt_(confirm|reminder)$/.test(k) && require('./schedvis.js').heldIn(data.schedule)[s(m.ref).replace(/_\d{8,}$/, '')]) return wait('the appointment is on hold with its job');   /* SCHEDHOLD */
   const id = invId(item);
   if (id) {
     const d = await gone(data, ['invs:' + id, 'invoices:' + id]); if (d) return no('the invoice was deleted' + (d > 1 ? on(d) : ''));

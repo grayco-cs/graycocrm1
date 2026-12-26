@@ -55,6 +55,7 @@ async function why(item, nowMs){
     if (a.status === 'cancelled') return 'the appointment was cancelled';
     if (a.startMs <= nowMs) return 'the appointment time passed';
     if (s(it.sentKey) && s(a.key) !== s(it.sentKey)) return 'the appointment was moved';
+    if (require('./schedvis.js').heldIn((await _D.data() || {}).schedule)[s(it.apptId)]) throw new Error('the appointment is on hold with its job');   /* SCHEDHOLD: it keeps waiting */
     return '';
   }
   if (/^estimate_followup$/.test(kind)) { const id = ref.replace(/_\d+$/, ''), q = (await _D.list('gc_sign_requests')).find(x => s(x.id) === id || s(x.key) === id); return q && /signed|cancel/.test(low(q.status)) ? 'it was signed meanwhile' : ''; }

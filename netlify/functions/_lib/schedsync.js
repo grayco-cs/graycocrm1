@@ -342,11 +342,13 @@ async function staff(body, who, me, deps){
   if (op !== 'decline' && cur.subId && deps.holdCheck) await deps.holdCheck(cur.subId);   /* patch SUBREVIEW: an expired COI on an active job → no new date for that sub */
   if (op === 'decline' && note.length < 3) throw deps.Fail(400, 'Type a short note for them (it goes to their portal thread).');
   const at = new Date().toISOString();
-  let moved = null, old = null;
+  let moved = null, old = null, onHold = false;
   if (op !== 'decline') {
     const why = (cur.kind === 'cust' ? 'Customer asked' : (cur.who || 'Sub') + (cur.kind === 'cant' ? ' can\'t make it' : ' proposed')) + (cur.reason ? ': ' + cur.reason : '') + (note ? ' — ' + note : '');
     const w = await core.kvListUpdate('schedule', function(l){ const i = l.findIndex(function(r){ return r && s(r.id) === s(cur.rowId); }); if (i < 0) return null;
+      if (require('./schedvis.js').isHeld(l[i])) { onHold = true; return null; }   /* SCHEDHOLD: nobody is told a new day for a job on hold */
       old = l[i]; l[i] = moveRow(l[i], to, me, why, at); moved = l[i]; return { list: l, check: function(a){ return a.some(function(r){ return r && s(r.id) === s(cur.rowId) && s(r.date) === to.date; }); } }; });
+    if (onHold) throw deps.Fail(409, 'This job is on hold, so its schedule is too. Set the job back to Active first.');
     if (!w.ok || !moved) throw deps.Fail(w.ok ? 404 : 503, w.ok ? 'That schedule entry is gone from the schedule.' : 'The schedule was busy — try again.');
     try {
       const changes = [{ f: 'date', from: startOf(old), to: startOf(moved) }]; if (endOf(old) !== endOf(moved)) changes.push({ f: 'endDate', from: endOf(old), to: endOf(moved) });

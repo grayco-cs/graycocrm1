@@ -263,7 +263,7 @@ function reach(data, job, lead, row){
 async function entryStep(t){
   let data; try { data = await _D.data(); } catch (e) { return { data: null }; }
   data = data || {}; if (!(arr(data.projects).length || arr(data.customers).length)) return { data };
-  data.projects = projects(data); data.leads = arr(data.leads); data.schedule = arr(data.schedule);
+  data.projects = projects(data); data.leads = arr(data.leads); data.schedule = SV().keep(data.schedule, arr(data.schedule));
   const st = (await readState()).st, last = Date.parse(st.entryArm.last || '');
   if (!st.entryArm.at || !(t - last < DAY)) { await change(x => { x.entryArm = Object.assign(EJ().armWith(data, t), { last: iso(t) }); x.leadArm = armLeads(data, t); return true; }); return { data, armed: true }; }   /* the first run, or it was switched off for a day: what is there now is known (never a backlog) */
   if (t - last > 6 * HOUR) await change(x => { x.entryArm.last = iso(t); return true; });
@@ -292,7 +292,11 @@ function emergencyOf(x){
   x = obj(x); const ex = obj(x.leadExtra);
   return x.emergency === true || x.isEmergency === true || ex.emergency === true || /^emergency$/i.test(s(x.urgency || ex.urgency)) || /emergenc/i.test(s(x.priority)) || /emergenc/i.test(s(x.emergencyType || x.jobFlag));
 }
+function SV(){ return require('./schedvis.js'); }
+/* patch SCHEDHOLD: the appointment is on hold with its job. Nobody is told anything about it (no confirmation, no "cancelled"); what waits goes when it is back */
+function heldRow(data, id){ const r = SV().heldIn(data && data.schedule)[s(id)]; return r && !rowCancelled(r) ? r : null; }
 function isApptRow(r){
+  if (SV().isHeld(r)) return false;
   if (!r || !s(r.id) || r.deleted === true || r._deleted === true || r.internal === true || r.private === true || r.personal === true || /^(mine|private|personal)$/i.test(s(r.scope))) return false;   /* somebody's private appointment is no customer visit, also when it stands on a lead or a job */
   if ((s(r.vendor) || s(r.subId) || s(r.sub)) && !s(r.leadId)) return false;   /* a sub's / crew's day, not a customer appointment */
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s(r.date))) return false;
@@ -645,6 +649,7 @@ async function tick0(opts){
   Object.keys(st0.appts).forEach(id => {
     const a = st0.appts[id]; if (a.status !== 'set' || a.startMs < t - HOUR) return;
     const r = schedById[id];
+    if (heldRow(data, id)) { if (a.missingSince) changes.push({ id, kind: 'back' }); return; }   /* SCHEDHOLD */
     if (!r) { if (sched.length && readable) changes.push({ id, kind: 'missing' }); return; }
     if (rowCancelled(r)) { changes.push({ id, kind: 'cancel', row: r }); return; }
     if (a.missingSince) changes.push({ id, kind: 'back' });
@@ -813,6 +818,7 @@ async function apptNoticesPaused(t, D0){
   Object.keys(st0.appts).forEach(id => {
     const a = st0.appts[id]; if (a.status !== 'set' || a.startMs < t - HOUR) return;
     const r = schedById[id];
+    if (heldRow(data, id)) { if (a.missingSince) changes.push({ id, kind: 'back' }); return; }   /* SCHEDHOLD */
     if (!r) { if (sched.length && readable) changes.push({ id, kind: 'missing' }); return; }
     if (rowCancelled(r)) { changes.push({ id, kind: 'cancel', row: r }); return; }
     if (a.missingSince) changes.push({ id, kind: 'back' });
@@ -1073,9 +1079,13 @@ async function sendDue(o){
   /* patch CUST95 (owner 12/23: no mass texts, "I don't want to do it too many times"): ONE automatic welcome / notice per run, and only
      when the customer has room today (custquiet.slot — 1 a day, 3 a week over every automatic message, some minutes between two) */
   let pick = '', later = {}, callNow = '', waits = [];
+  /* SCHEDHOLD: a notice about an appointment on hold with its job keeps waiting (never claimed, never in the way of another customer) */
+  let D1 = o.data || null, held = {};
+  try { if ((await readState()).st.items.some(i => i.status === 'held' && i.auto && i.apptId && Date.parse(i.releaseAt || 0) <= t)) { if (!D1) D1 = await _D.data(); held = SV().heldIn(D1 && D1.schedule); } } catch (e) {}
+  const onHold = (i, st) => { const a = st.appts[i.apptId], r = i.auto && !/^(appt_cancel|reminder)$/.test(i.kind) && i.apptId ? held[s(i.apptId)] : null; return !!(r && a && a.startMs > t && !rowCancelled(r)); };
   if (!CQ().off()) { try {
     const st0 = (await readState()).st, startOfIt = i => { const a = i.apptId && st0.appts[i.apptId]; return a && a.startMs ? a.startMs : Infinity; };
-    const cand = st0.items.filter(i => i.status === 'held' && i.auto && i.kind !== 'reminder' && !(o.passOnly && !i.pausePass) && Date.parse(i.releaseAt || 0) <= t).sort((a, b) => startOfIt(a) - startOfIt(b) || s(a.createdAt).localeCompare(s(b.createdAt)));
+    const cand = st0.items.filter(i => i.status === 'held' && i.auto && i.kind !== 'reminder' && !(o.passOnly && !i.pausePass) && !onHold(i, st0) && Date.parse(i.releaseAt || 0) <= t).sort((a, b) => startOfIt(a) - startOfIt(b) || s(a.createdAt).localeCompare(s(b.createdAt)));
     for (const i of cand) { const r = await CQ().slot({ peek: true, auto: true, key: i.kind + ':' + i.id, who: whoIds(i) }); if (r.ok) { pick = i.id; break; } if (r.why === 'gap' || r.why === 'hours') break;
       if (/^appt/.test(i.kind) && startOfIt(i) <= r.at) { pick = callNow = i.id; break; }   /* today's one message is used and the appointment comes first: the office calls instead */
       later[i.id] = iso(r.at); if (/^appt/.test(i.kind)) waits.push({ i, a: st0.appts[i.apptId] || null, at: r.at }); }
@@ -1085,6 +1095,7 @@ async function sendDue(o){
     let ch = false;
     st.items.forEach(i => {
       if (i.status === 'sending' && t - Date.parse(i.claimAt || 0) > 10 * MIN) { i.status = 'failed'; i.doneAt = iso(t); i.result = { why: 'stopped while sending — not sent again' }; ch = true; }
+      if (i.status === 'held' && onHold(i, st)) return;   /* SCHEDHOLD */
       if (i.status === 'held' && o.passOnly && !i.pausePass) return;   /* patch APPTWELCOME: data-entry mode — only the exempt welcome */
       if (i.status === 'held' && (i.pausePass || APPT_PASS[i.kind]) && Date.parse(i.releaseAt || 0) <= t && relAt(i.kind, t, i.emergency) > t) { i.releaseAt = iso(relAt(i.kind, t, i.emergency)); ch = true; return; }   /* CUSTMSG: appointment notices 9 AM–5 PM */   /* a late sweep in quiet hours / a weekend: wait again */
       if (i.status === 'held' && i.auto && i.kind !== 'reminder' && pick !== '*' && i.id !== pick) { if (later[i.id] && Date.parse(i.releaseAt || 0) <= t) { i.releaseAt = later[i.id]; ch = true; } return; }   /* CUST95: its turn is later */
@@ -1096,7 +1107,7 @@ async function sendDue(o){
   });
   if (o._arch && o._arch.length) { const byYear = {}; o._arch.forEach(x => { const y = s(x.doneAt || x.at || iso(t)).slice(0, 4); (byYear[y] = byYear[y] || []).push(x); }); for (const y of Object.keys(byYear)) { try { await _D.archive(y, byYear[y]); } catch (e) {} } }
   if (!claimed.length) return [];
-  const data = o.data || await _D.data().catch(() => ({})) || {};
+  const data = D1 || await _D.data().catch(() => ({})) || {};
   const res = [];
   let apS = {}; try { apS = (await readState()).st.appts || {}; } catch (e) { apS = {}; }
   let cardsL; const cardsLazy = async () => { if (cardsL === undefined) { try { cardsL = await _D.apprList(); } catch (e) { cardsL = null; } } return cardsL; };   /* WELCOMEAUTO: read once, only when needed */
@@ -1168,7 +1179,8 @@ async function deliver(it, data){
   const pass = pz.paused && !!it.pausePass && (it.kind === 'welcome' || APPT_PASS[it.kind]) && !!pz.real && !apptWelcomeOff();   /* + patch CUSTMSG: the appointment notices (owner 12/17) */   /* CUSTTEXT3: the job-event welcome too (no card) */   /* WELCOMEAPPR: a job welcome (→ an approval card) */
   if (pz.paused && !pass) return { ok: false, skip: true, why: it.waJob ? 'data-entry mode (the welcome card is off: WELCOME_APPR_OFF / January 4)' : apptWelcomeOff() && it.pausePass ? 'data-entry mode (APPT_WELCOME_OFF)' : 'data-entry mode' };
   const st = (await readState()).st;
-  let a = it.apptId ? st.appts[it.apptId] : null;
+  let a = it.apptId ? st.appts[it.apptId] : null; const rowHeld = it.apptId ? heldRow(data, it.apptId) : null;
+  if (it.auto && rowHeld && it.kind !== 'appt_cancel') return { ok: false, skip: true, why: 'the appointment is on hold with its job' };   /* SCHEDHOLD */
   if (it.pausePass && !it.waJob && !it.apptOver && it.kind !== 'appt_cancel') {   /* (CUSTMSG: a cancellation notice is about a cancelled row) the appointment as it is NOW on the schedule: gone / cancelled / past → nothing (no notice-less welcome) */
     const live = a ? arr(data.schedule).find(r => s(r.id) === s(a.id)) || null : null;
     if (!a || !live || rowCancelled(live) || a.status !== 'set') return { ok: false, skip: true, why: 'the appointment was cancelled or removed before the welcome went' };
@@ -1197,7 +1209,7 @@ async function deliver(it, data){
   if (it.auto && isOurs(data, [ph, em])) return { ok: false, skip: true, why: 'this number or e-mail is on our own sub, supplier or staff list' };
   { const adj = adjusterOf(data, job || lead || {}); if (it.auto && (adj.ph.indexOf(ph) > -1 && ph || adj.em.indexOf(em) > -1 && em) && !(c && (c.phone || c.email))) return { ok: false, skip: true, why: 'the number on it is the adjuster\'s' }; }
   const pm = pmCard(data, { job, lead, row, byEmail: it.by });
-  const apptOk = a && a.status === 'set' && !it.apptGone && (a.startMs || 0) > now() - (it.kind === 'welcome' ? 0 : HOUR);
+  const apptOk = a && !rowHeld && a.status === 'set' && !it.apptGone && (a.startMs || 0) > now() - (it.kind === 'welcome' ? 0 : HOUR);
   const appt = a && (apptOk || /^appt_cancel$/.test(it.kind)) ? { date: a.date, time: a.time, address: a.address, who: comingCard(data, row || { assigneeEmail: a.assigneeEmail, assignee: a.assignee }, pm) } : null;
   const wantsLink = it.kind === 'welcome' || it.kind === 'newproj' || (it.kind === 'appt' && it.newProj);
   const linkJob = wantsLink ? (job || latestJob(data, c || { id: it.custId, phones: [ph].filter(Boolean), emails: [em].filter(Boolean), name: it.name })) : null;

@@ -78160,10 +78160,13 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
     var w = s.heldWas || {}, x = Object.assign({}, s, { scope: w.scope || 'company', tentative: w.tentative === true, heldByStatus: '', updatedAt: new Date().toISOString() });
     delete x.heldWas; delete x.heldAt; return x;
   }
+  var passedAt = {};   /* SCHEDHOLD2: a held item whose day passed was no visit: it stays off the schedule, and one line says so */
   window._gcSchedBack = function(pid){
-    var L = (window._crm && window._crm.schedule) || [], n = L.filter(function(s){ return isHeld(s) && s.pid===pid; }).length;
+    var L = ((window._crm && window._crm.schedule) || []).filter(function(s){ return isHeld(s) && s.pid===pid && s.deleted !== true && s.archived !== true; }), n = L.filter(isFuture).length, m = L.length - n;
+    if(m && !(Date.now() - passedAt[pid] < 600000)){ passedAt[pid] = Date.now();
+      try{ if(window._gcFoNote) window._gcFoNote('\uD83D\uDCC5 ' + m + ' schedule item' + (m===1?' was':'s were') + ' on hold and the day has passed. Pick a new day on Schedule, Tentative.', 'info'); }catch(e){} }
     if(!n || !window._setSchedule) return 0;
-    var back = function(prev){ return (Array.isArray(prev) ? prev : []).map(function(s){ return isHeld(s) && s.pid===pid ? unhold(s) : s; }); };
+    var back = function(prev){ return (Array.isArray(prev) ? prev : []).map(function(s){ return isHeld(s) && s.pid===pid && isFuture(s) ? unhold(s) : s; }); };
     window._setSchedule(function(prev){
       var out = back(prev);
       try{ if(window.idbSet) window.idbSet('schedule', out); }catch(e){}
@@ -78193,7 +78196,7 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
         if(goLive){
           // Promote this job's tentative items to active/company schedule.
           out = live.map(function(s){
-            if(isHeld(s) && s.pid===pid) return /^complete/.test(st) ? s : unhold(s);   /* patch SCHEDHOLD */
+            if(isHeld(s) && s.pid===pid) return /^complete/.test(st) || !isFuture(s) ? s : unhold(s);   /* patch SCHEDHOLD */
             if(s && s.pid===pid && s.tentative){ return Object.assign({}, s, {tentative:false, scope:'company'}); }
             return s;
           });
@@ -233382,7 +233385,7 @@ var GO = /^(active|approved|in[ _-]?progress)$/i;
 function projects(){ return arr(W._crm && W._crm.projects); }
 function proj(pid){ return projects().filter(function(p){ return s(p.id) === s(pid); })[0] || null; }
 function sched(){ return arr(W._crm && W._crm.schedule); }
-function isTent(x){ return !!x && !x.deleted && (x.tentative === true || s(x.scope) === 'tentative'); }
+function isTent(x){ return !!x && !x.deleted && !(x.heldByStatus && x.tentative === true) && (x.tentative === true || s(x.scope) === 'tentative'); }   /* SCHEDHOLD2: held with its job = not posted from here */
 function tentOf(pid){ return sched().filter(function(x){ return isTent(x) && s(x.pid) === s(pid); }); }
 function myName(){ try { var u = typeof W._gcMeUser === 'function' ? W._gcMeUser() : null; if (u && u.name) return s(u.name); } catch (e) {} try { var j = JSON.parse(localStorage.getItem('grayco_user') || '{}'); if (j && j.name) return s(j.name); } catch (e) {} return s(localStorage.getItem('grayco_user')) || 'GrayCo'; }
 function meKeys(){ var k = {}; try { var e = W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email(); if (e) k[low(e)] = 1; } catch (x) {} try { var g = localStorage.getItem('grayco_user'); if (g) k[low(g)] = 1; } catch (x) {} var n = myName(); if (n) k[low(n)] = 1; return k; }

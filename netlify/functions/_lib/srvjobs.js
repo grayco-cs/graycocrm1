@@ -253,7 +253,7 @@ const CUST_TYPES = /^(appointment|inspection|meeting|walkthrough|estimate|site.?
 const CUST_WORDS = /estimate|walk.?through|consult|measure|site visit|inspection|appointment|\bstart\b|install|tear.?off|kick.?off|selection/i;
 const NOT_CUST = /^(personal|reminder|sub_work|delivery)$/i;
 function isCustomerItem(r, p){
-  if (!r || !r.id || !r.pid || !p) return false;
+  if (!r || !r.id || !r.pid || !p || require('./schedvis.js').isHeld(r)) return false;   /* SCHEDHOLD: on hold with its job */
   if (r.customerVisible === false || r.notify === false) return false;
   /* patch SCHEDREVIEW: a sub's work row (their portal days, a row with a sub / vendor on it) is never a customer appointment */
   try { const SY = require('./schedsync.js'); if (SY.subAssigned(r) && r.notify !== true && r.customerVisible !== true) return false; } catch (e) {}
@@ -319,6 +319,7 @@ async function jobAppts(ctx){
       markDone(L, 'appt_reminder', rk, ctx.iso);
     }
   }
+  Object.keys(require('./schedvis.js').heldIn(sk.schedule)).forEach(function(id){ if (seen[id]) next[id] = seen[id]; else delete next[id]; });   /* SCHEDHOLD: back at the same time = not a new appointment */
   L.seen.appt = next;
   return out;
 }
@@ -618,12 +619,23 @@ const JOBS = { closeout_autopilot: jobCloseout, companycam_new_jobs: jobPhotoRev
   progress_autodraw: jobDraws, auto_mark_paid: jobMarkPaid, expense_job_autofill: jobExpenseJob, legacy_po_route: jobInvoiceJob, dup_invoice_delete: jobDupInvoices, expense_autopost: jobExpensePost };
 
 /* one run of every job: OFF → held; data-entry mode → nothing; else the job; then the ledger once */
+/* patch SCHEDHOLD: the schedule items held with a job go back whichever way the job became active again (the server, another person, another
+   computer). Only the schedule rows change; nothing is sent. The page does the same at once when the person here changes the status. */
+async function schedBack(C, now){
+  const SV = require('./schedvis.js'), held = SV.heldIn((await C.kvRead(['schedule'])).schedule), today = central(now).ymd;
+  if (!Object.keys(held).some(function(id){ return s(held[id].date).slice(0, 10) >= today; })) return 0;
+  const ids = SV.backIds(held, arr((await C.kvRead(['projects'])).projects), now, today); if (!Object.keys(ids).length) return 0;
+  const iso = new Date(now).toISOString(); let n = 0;
+  const w = await C.kvListUpdate('schedule', function(l){ n = 0; l.forEach(function(r, i){ if (SV.isHeld(r) && ids[s(r.id)]) { l[i] = SV.unhold(r, iso); n++; } }); return n ? { list: l, check: function(a){ return !a.some(function(r){ return SV.isHeld(r) && ids[s(r.id)]; }); } } : null; });
+  return w && w.ok ? n : 0;
+}
 async function run(opts){
   opts = opts || {};
   const now = D.now(), iso = new Date(now).toISOString(), AUTO = D.auto(), C = D.core();
   const L = ledgerOf(await D.kv.get(LEDGER).catch(function(){ return null; }));
   const res = { at: iso, jobs: {} };
   if (typeof AUTO.migrateNow === 'function') { try { const mg = await AUTO.migrateNow(iso); if (mg && mg.applied && mg.applied.length) res.migrated = mg.applied; } catch (e) {} }   /* patch CLOSEOUT2b: one-time owner defaults */
+  if (!opts.only) { try { const n = await schedBack(C, now); if (n) res.schedBack = n; } catch (e) { res.schedBackError = s(e && e.message).slice(0, 120); } }   /* SCHEDHOLD */
   const only = opts.only ? [].concat(opts.only) : KEYS;
   let paused = null, data = null;
   for (const key of only) {
