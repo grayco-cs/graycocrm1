@@ -32,6 +32,7 @@ async function once(key, fn){
   if (!mine) return { skipped: true };
   return fn();
 }
+async function unmark(keys){ try { await L().kvCas(MARKS, function(v){ v = v && typeof v === 'object' && !Array.isArray(v) ? v : {}; let n = 0; keys.forEach(function(k){ if (v[k]) { delete v[k]; n++; } }); return n ? v : undefined; }); } catch (e) {} }
 async function mail(to, subject, html, hint){
   const key = s(process.env.RESEND_API_KEY); if (!key || !to.length) return false;
   try {
@@ -43,6 +44,7 @@ async function mail(to, subject, html, hint){
 function box(title, body){ return '<div style="font:14px Arial;color:#1b1640;max-width:620px"><div style="background:#241968;color:#fff;padding:14px 18px;font-weight:700">' + esc(title) + '</div><div style="padding:8px 18px">' + body + '</div></div>'; }
 
 /* ── 🚚 vehicles ── */
+function step(left){ return left == null ? 'wk' + Math.floor(now() / 6048e5) : left <= -7 ? 'w' + Math.floor(-left / 7) : left < 1 ? '0' : left <= 1 ? '1' : left <= 7 ? '7' : left <= 14 ? '14' : '30'; }
 async function fleetDaily(data){
   const v = arr(await L().kvGet('gc_x10_fleet')), today = X.wall(now()).day;
   let n = 0;
@@ -50,7 +52,12 @@ async function fleetDaily(data){
     const due = X.vehicleDue(x, today); if (!due.length) continue;
     const label = due.map(function(d){ return d.label; }).join(' · ');
     try { await C().officeTodo('x10_fleet_' + x.id + '_' + due.map(function(d){ return d.k; }).join('') + '_' + today.slice(0, 7), '🚚 ' + (x.name || 'Vehicle') + ': ' + label, 'Driver: ' + (x.driverName || x.driver || 'not assigned') + '. Mark it done in Admin → 🚚 Vehicles & gas.'); } catch (e) {}
-    if (X.okEmail(x.driver) && due.some(function(d){ return d.over || d.k !== 'oil'; })) await mail([low(x.driver)], '🚚 ' + (x.name || 'Your vehicle') + ': ' + label, box('Your company vehicle', '<p><b>' + esc(x.name) + '</b>' + (x.plate ? ' · ' + esc(x.plate) : '') + '</p><p>' + esc(label) + '</p><p>Log it in the CRM (My Profile → 📊 My data → 🚚) once it is done.</p>'), 'area:Fleet');
+    if (!X.okEmail(x.driver)) { n++; continue; }
+    /* the driver's e-mail: at 30, 14, 7 and 1 days, on the day, then once a week while it is overdue — not every morning. A new date starts again. */
+    const say = [], keys = [];
+    for (const d of due.filter(function(d){ return d.over || d.k !== 'oil'; })) { const k = 'fleet:' + low(x.driver) + ':' + s(x.id) + ':' + d.k + ':' + s(d.at) + ':' + step(d.left);
+      if (!(await once(k, function(){ return true; })).skipped) { say.push(d.label); keys.push(k); } }
+    if (say.length && !(await mail([low(x.driver)], '🚚 ' + (x.name || 'Your vehicle') + ': ' + say.join(' · '), box('Your company vehicle', '<p><b>' + esc(x.name) + '</b>' + (x.plate ? ' · ' + esc(x.plate) : '') + '</p><p>' + esc(say.join(' · ')) + '</p><p>Log it in the CRM (My Profile → 📊 My data → 🚚) once it is done.</p>'), 'area:Fleet'))) await unmark(keys);   /* it did not go: tomorrow again */
     n++;
   }
   return n;
