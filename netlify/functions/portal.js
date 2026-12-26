@@ -1355,7 +1355,8 @@ async function buildView(data, p, opts){
   const jobPays = arr(p.drawPayments).concat(arr(p.payments)).concat(arr(data.projectPayments).filter(function(x){ return pidOf(x) === pid && x.deleted !== true; }));
   /* patch MONEYFLOW: every payment once — the ones on the invoices and the ones kept on the job (/onesource-core.js jobReceipts, the same
      rule as the CRM); two equal payments on one day are two payments */
-  payments = OS1().inv.jobReceipts(invoices.filter(function(r){ return !(invAmount(r) < 0); }), jobPays).map(function(x){ return { date: x.date, amount: x.amount, method: methodOf(x.row || x.inv || {}) }; });
+  const receipts = OS1().inv.jobReceipts(invoices.filter(function(r){ return !(invAmount(r) < 0); }), jobPays);
+  payments = receipts.map(function(x){ return { date: x.date, amount: x.amount, method: methodOf(x.row || x.inv || {}) }; });
   const paid = money(payments.reduce(function(t, x){ return t + x.amount; }, 0));
   const due = Math.max(0, money(invOut.reduce(function(t, x){ return t + (x.status === 'Not due yet' ? 0 : x.balance); }, 0)));   /* patch MONEYFLOW: a credit (below 0) comes off what is due */
   const paySched = paySchedView(p, invoices, cos);   /* patch PAYTERMS */
@@ -1408,8 +1409,7 @@ async function buildView(data, p, opts){
   view.job.insurance = insMarked ? portalInsDetails(data, p) : null;   /* patch PORTALPOL: "Your insurance" in the project details (carrier, claim number, adjuster — when stored); PORTALKIND: never on a cash / non-insurance job */
   if (ins) {   /* patch INSP: the insurance-claim view */
     insTagDocs(view.docs, pdocs, signed);
-    view.insurance = insuranceView(data, p, { stage: stage, cos: cos, invoices: invoices, docs: view.docs,
-      payments: arr(p.drawPayments).concat(arr(p.payments), arr(data.projectPayments).filter(function(x){ return pidOf(x) === pid && x.deleted !== true; })) });
+    view.insurance = insuranceView(data, p, { stage: stage, cos: cos, invoices: invoices, docs: view.docs, receipts: receipts });   /* the same payments as the money page: also the ones booked on an invoice */
     return chAttach(scrub(view, portalInsWords(data, p)), data, p, view.insurance.now);   /* patch CLAIMHELP; PORTALPOL: the customer's own carrier is shown */
   }
   /* patch GCPORTAL: the company client is greeted by its name; a GC job gets the GC variant — commercial sub stages, no homeowner
@@ -1840,19 +1840,35 @@ function insMoney(p, c, ctx){
   if (!upgrades.length && extras > 0) upgrades.push({ title: 'Upgrades / items your insurance does not cover', amount: money(extras) });
   const upgradesTotal = money(upgrades.reduce(function(t, x){ return t + x.amount; }, 0));
 
-  /* every payment, split into the customer's own and the insurance checks */
-  const yours = [], checks = [], seen = {};
-  function addPay(x, forceIns){
-    const a = money(num(x.amt != null ? x.amt : x.amount)); if (!(a > 0) || x.deleted === true || /void/i.test(s(x.status))) return;
-    const date = ymd(x.date || x.at || x.receivedAt), ins = forceIns || insIsPay(x);
-    const k = date + '|' + a; if (seen[k]) return; seen[k] = 1;
-    if (ins) checks.push({ date: date, amount: a, kind: insCheckKind(x), endorse: insToEndorse(x) });
-    else yours.push({ date: date, amount: a, method: methodOf(x) });
+  /* every payment, split into the customer's own and the insurance checks. Three lists may hold the same money (the job's checks, the claim's
+     payments, the receipts on the job and its invoices): one row there is one row here — the same id, else the same amount on the same day
+     (a receipt: within 2 weeks, like jobReceipts). Two equal payments in ONE list are two payments. */
+  const yours = [], checks = [], had = [];
+  function addList(list, days){
+    const before = had.slice(), ids = {};
+    list.forEach(function(e){
+      const x = e.x, a = money(num(x.amt != null ? x.amt : x.amount)), id = s(x.id); if (!(a > 0) || x.deleted === true || /void/i.test(s(x.status)) || (id && ids[id])) return; if (id) ids[id] = 1;
+      const date = ymd(x.date || x.at || x.receivedAt), gap = function(h){ return h.date === date ? 0 : h.date && date ? Math.abs(Date.parse(h.date) - Date.parse(date)) / 864e5 : 999; };
+      const free = before.filter(function(h){ return !h.used && !(e.own && h.ins); });
+      const same = free.find(function(h){ return id && h.id === id; }) || free.filter(function(h){ return h.amount === a && gap(h) <= days; }).sort(function(m, n){ return gap(m) - gap(n); })[0];
+      if (same) { same.used = 1; return; }
+      had.push({ id: id, date: date, amount: a, ins: e.ins });
+      if (e.ins) checks.push({ date: date, amount: a, kind: insCheckKind(x), endorse: insToEndorse(x) });
+      else yours.push({ date: date, amount: a, method: methodOf(x) });
+    });
   }
-  arr(p.insChecks).forEach(function(x){ addPay(x, true); });
-  arr(c.payments).forEach(function(x){ if (/carrier|mortgage|insur/i.test(s(x.from))) addPay(x, true); else if (/owner|home|customer/i.test(s(x.from))) addPay(x, false); });
-  ctx.payments.forEach(function(x){ addPay(x, false); });
-  if (!yours.length && !checks.length) ctx.invoices.forEach(function(r){ if (invPaid(r)) addPay({ date: r.paidDate || r.payDate || r.date, amount: num(r.amt != null ? r.amt : r.amount), method: r.method, note: r.payer }, false); });
+  addList(arr(p.insChecks).map(function(x){ return { x: x, ins: true }; }), 0);
+  had.forEach(function(h){ h.used = 0; });
+  addList(arr(c.payments).filter(function(x){ return /carrier|mortgage|insur|owner|home|customer/i.test(s(x.from)); }).map(function(x){ return { x: x, ins: /carrier|mortgage|insur/i.test(s(x.from)) || insIsPay(x) }; }), 0);
+  had.forEach(function(h){ h.used = 0; });
+  const PPAY = require('./_lib/portalpay.js');
+  addList(arr(ctx.receipts).map(function(r){
+    const row = r.row || {}, iv = r.inv || {}, paidBy = r.row ? '' : s(iv.method || iv.payMethod);
+    const ins = insIsPay(row) || insIsPay({ note: iv.payer }) || PPAY.billedToInsurance(iv);
+    /* surely the customer's own: paid online, or on the deductible's / an upgrade's invoice → never taken for an insurance check of the same amount */
+    const own = !ins && (/online/i.test(s(row.method)) || /deduct|upgrade|not covered/i.test([iv.drawType, iv.desc, iv.title].map(s).join(' ')));
+    return { x: Object.assign({}, row, { id: r.id, date: r.date, amount: r.amount, amt: r.amount }, paidBy ? { method: paidBy } : {}), ins: ins, own: own };
+  }), 14);
   yours.sort(function(a, b){ return a.date < b.date ? -1 : 1; }); checks.sort(function(a, b){ return a.date < b.date ? -1 : 1; });
   const paidByYou = money(yours.reduce(function(t, x){ return t + x.amount; }, 0));
   const youOwe = money(deductible + upgradesTotal);
