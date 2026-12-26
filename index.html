@@ -94442,9 +94442,10 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
                    to a job less than a moment before this pull (not in this computer's saved copy yet) was thrown away. For them the
                    list on the screen is read where React keeps it (the setter's own "previous list") and joined the same way. */
                 if(key==='projectDocs' && !(Array.isArray(_cur) && _cur.length) && window._gcUnionMerge){
-                  _s(function(prev){ try{ if(!Array.isArray(prev) || !prev.length) return _out; var _in2={}; m.forEach(function(r){ if(r && r.id!=null) _in2[r.id]=1; });
+                  /* patch DOCMIX: this runs later, when the loop is already on another list: keep this list's own m / _out / key */
+                  _s((function(m, _out, key){ return function(prev){ try{ if(!Array.isArray(prev) || !prev.length) return _out; var _in2={}; m.forEach(function(r){ if(r && r.id!=null) _in2[r.id]=1; });
                     var _ex2=prev.filter(function(r){ return r && typeof r==='object' && r.id!=null && !_in2[r.id]; }); if(!_ex2.length) return _out;
-                    _ex2=window._gcUnionMerge(key, _ex2, []); return Array.isArray(_ex2) && _ex2.length ? m.concat(_ex2) : _out; }catch(_p){ return _out; } });
+                    _ex2=window._gcUnionMerge(key, _ex2, []); return Array.isArray(_ex2) && _ex2.length ? m.concat(_ex2) : _out; }catch(_p){ return _out; } }; })(m, _out, key));
                 } else _s(_out); } }catch(e){}
           }
         }
