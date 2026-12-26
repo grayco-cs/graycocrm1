@@ -208386,12 +208386,13 @@ function url(e, kind, who){
 function load(force){
   if (!force && DATA.set && Date.now() - DATA.loaded < 120000) return Promise.resolve(DATA);
   return j(FN + '?settings=1').then(function(o){
-    if (o && o.ok) { DATA = { set: o.settings, routing: !!o.routingConfirmed, admin: !!o.admin, me: o.me, loaded: Date.now() }; }
+    if (o && o.ok) { DATA = { set: o.settings, routing: !!o.routingConfirmed, admin: !!o.admin, allLog: !!(o.allLog || o.admin), me: o.me, loaded: Date.now() }; }   /* patch MAILOWN */
     else if (!DATA.set) DATA.err = s(o && o.error) || 'Could not load the company addresses.';
     return DATA;
   });
 }
 function loadLog(){
+  if (!DATA.allLog) return Promise.resolve(LOG);   /* patch MAILOWN: admins and the office */
   return j(FN + '?log=1&limit=200' + (LOG.addr ? '&addr=' + encodeURIComponent(LOG.addr) : '') + (LOG.q ? '&q=' + encodeURIComponent(LOG.q) : '')).then(function(o){
     if (o && o.ok) { LOG.rows = arr(o.rows); LOG.counts = o.counts || {}; LOG.total = o.total || 0; LOG.err = ''; } else LOG.err = s(o && o.error) || 'Could not load.';
     LOG.at = Date.now(); return LOG;
@@ -208439,7 +208440,7 @@ function html(){
   /* 📥 All company mail */
   var crmAddrs = list.filter(function(x){ return x.crm; }).map(function(x){ return x.address; });
   var notIn = list.filter(function(x){ return !x.crm; }).map(function(x){ return x.address; });
-  h += '<div class="gcm-card" data-gcm-log><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><div style="font-weight:800">📥 All company mail the CRM receives</div><button type="button" class="gcm-chip" data-gcm-refresh>↻ Refresh</button></div>'
+  if (DATA.allLog) h += '<div class="gcm-card" data-gcm-log><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><div style="font-weight:800">📥 All company mail the CRM receives</div><button type="button" class="gcm-chip" data-gcm-refresh>↻ Refresh</button></div>'
     + '<div class="gcm-mut" style="margin-top:4px">Only e-mail that is copied to the CRM shows here (to an <b>in.grayco-cs.com</b> address): '
     + (crmAddrs.length ? crmAddrs.map(esc).join(', ') : 'none set') + (DATA.routing ? ', plus <b>every job e-mail</b> (the Google routing rule to mail@in is on)' : '. The Google routing rule for job e-mail (mail@in.grayco-cs.com) is <b>not</b> confirmed yet') + '. '
     + 'Not included: ' + (notIn.length ? notIn.map(esc).join(', ') : '—') + ' — use the Gmail buttons above for those. Who sent it, the subject and what the CRM did are kept — not the message body (open it in Gmail).</div>'

@@ -21,6 +21,17 @@ function cors(event){
   return { 'Access-Control-Allow-Origin': allowed.indexOf(origin) > -1 ? origin : allowed[0], Vary: 'Origin', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
 }
 
+/* patch MAILOWN (code check 12/26): the whole company's mail list (who wrote what to which address) is for admins and the office. Anybody
+   else gets the mail of the jobs that are his (an Assistant PM works on every job), without amounts when his role sees no money. */
+async function ownRows(all, who){
+  const NM = require('./_lib/nomoney.js'), JP = require('./_lib/jobpm.js'), users = (await L().kvGet('users')) || [], rows = (Array.isArray(all) ? all : []).filter(x => x && s(x.pid));
+  if (!rows.length || NM.switchedOff(who, { users })) return [];
+  const me = users.filter(u => u && u.active !== false && low(u.email) === low(who.email))[0], name = low(me && me.name), mine = {};
+  (await require('./_lib/kvpieces.js').list('projects')).forEach(p => { if (p && p.deleted !== true && (NM.isApm(me && me.role) || JP.assigned(who, p, users) || (name && [p.pm2, p.superintendent, p.estimator].some(n => low(n) === name)))) mine[s(p.id)] = 1; });
+  const nm = NM.noMoney(who, { users });
+  return rows.filter(x => mine[s(x.pid)]).map(x => nm ? Object.assign({}, x, { subject: NM.scrub(x.subject) }) : x);
+}
+
 exports.handler = async function(event){
   event = event || {};
   const C = cors(event), qs = event.queryStringParameters || {}, m = s(event.httpMethod).toUpperCase();
@@ -30,7 +41,7 @@ exports.handler = async function(event){
     if (qs.settings && m === 'GET') {
       const set = MC.settings(await L().kvGet(MC.SET_KEY));
       let routing = false; try { const c = (await L().kvGet('gc_comms_settings')) || {}; routing = !!c.routingConfirmed; } catch (e) {}
-      return J(200, { ok: true, settings: set, defaults: MC.DEFAULT_ALIASES, routingConfirmed: routing, me: low(who.email), admin: !!who.admin }, C);
+      return J(200, { ok: true, settings: set, defaults: MC.DEFAULT_ALIASES, routingConfirmed: routing, me: low(who.email), admin: !!who.admin, allLog: !!(who.admin || who.office) }, C);
     }
     if (qs.settings && m === 'POST') {
       if (!(who.admin || who.office)) return J(403, { ok: false, error: 'Only an admin or the office can change the company addresses.' }, C);   /* patch OFFICEFULL */
@@ -40,7 +51,8 @@ exports.handler = async function(event){
       return J(200, { ok: true, settings: v }, C);
     }
     if (qs.log && m === 'GET') {
-      const all = (await L().kvGet(MC.LOG_KEY)) || [];
+      let all = (await L().kvGet(MC.LOG_KEY)) || [];
+      if (!(who.admin || who.office)) all = await ownRows(all, who);   /* patch MAILOWN */
       const rows = MC.query(all, { addr: qs.addr, q: qs.q, limit: qs.limit });
       const counts = {};
       (Array.isArray(all) ? all : []).forEach(x => (x && Array.isArray(x.to) ? x.to : []).forEach(t => { const k = low(t).replace('@in.grayco-cs.com', '@grayco-cs.com'); counts[k] = (counts[k] || 0) + 1; }));
