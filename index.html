@@ -238573,6 +238573,24 @@ function inspFollow(up, ids){
     ids.forEach(function(id){ var o = cur(id), r = o && inspRow(o); if (r && I.archive) I.archive(r.pid, r.id, 'cancelled on the phone schedule'); });
   } catch (e) { warn(e); }
 }
+/* patch APPTGONE: the lead that carries this appointment (apptSchedId): cancelled → not booked any more, with a line in its history; moved → the new day */
+function leadAppt(up, rm){
+  try {
+    arr(C().leads).forEach(function(l0){
+      var id = s(l0 && l0.apptSchedId); if (!id) return;
+      var x = up.filter(function(y){ return s(y.id) === id; })[0], gone = !!rm[id], t = x ? t24(x.time) : '';
+      if (!gone && (!x || (dayOf(x) === s(l0.apptDate).slice(0, 10) && t === s(l0.apptTime)))) return;
+      var at = nowIso(), me = myName(), act = gone ? '📅 Appointment cancelled (' + s(l0.apptDate).slice(0, 10) + (s(l0.apptTime) ? ' ' + t12(l0.apptTime) : '') + ')' : '📅 Appointment moved to ' + dayOf(x) + (t ? ' ' + t12(t) : '');
+      var ch = function(l){
+        var f = gone ? { apptDate: '', apptTime: '', apptSetAt: '', apptSchedId: '' } : { apptDate: dayOf(x), apptTime: t }, fe = Object.assign({}, l._fe);
+        Object.keys(f).forEach(function(k){ l[k] = f[k]; fe[k] = { v: f[k], at: at, by: me }; }); l._fe = fe; l.updatedAt = at;
+        l.activity = arr(l.activity).concat([{ id: 'APPT_' + at, type: 'appointment', text: act, at: at, by: me }]).slice(-200); return l;
+      };
+      if (W._gcLeadsHub && typeof W._gcLeadsHub.patchLead === 'function') { W._gcLeadsHub.patchLead(s(l0.id), function(l){ ch(l); }); return; }
+      if (typeof W._setLeads === 'function') W._setLeads(function(prev){ return arr(prev).map(function(l){ return l && s(l.id) === s(l0.id) ? ch(Object.assign({}, l)) : l; }); });
+    });
+  } catch (e) { warn(e); }
+}
 function saveSched(up, rmIds){
   up = arr(up); inspFollow(up, arr(rmIds));   /* patch APPTKEEP */
   var rm = {}; arr(rmIds).forEach(function(id){ rm[id] = 1; try { if (W._gcTombstone) W._gcTombstone('schedule', id); } catch (e) {} });
@@ -238590,6 +238608,7 @@ function saveSched(up, rmIds){
       try { var f = W._supaUpsertNow || W._supaUpsert; if (f) f('schedule', out); } catch (e) { warn(e); }
       try { if (typeof W._gcSyncDirty === 'function') W._gcSyncDirty(['schedule']); } catch (e) {}   /* patch SAVES: up within seconds, retried if it fails */
       SAVES++; HC.k = null; later(repaint, 300);
+      leadAppt(up, rm);   /* patch APPTGONE */
       return true;
     });
   }).catch(function(e){ warn(e); toast('Not saved — try again.'); return false; });
