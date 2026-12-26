@@ -145,8 +145,8 @@ ${files ? '\n## Business Brain files (Brain Manager)\n' + files : ''}`;
 
 /* ── the records ─────────────────────────────────────────────────────────── */
 async function loadFor(who){
-  const raw0 = await core().kvRead(['users']);
-  const v = BT.viewerOf(who, raw0.users);
+  const raw0 = await core().kvRead(['users', 'gc_roles']);
+  const v = BT.viewerOf(who, raw0.users, { gc_roles: raw0.gc_roles });
   const raw = await core().kvRead(BT.KEYS.concat(v.payroll ? BT.PAYROLL_KEYS : []));
   return { v, raw, d: BT.scope(raw, v) };
 }

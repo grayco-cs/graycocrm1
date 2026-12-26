@@ -77,14 +77,14 @@ async function getKv(){
     const url = process.env.SUPABASE_URL;
     const key = process.env.SUPABASE_SERVICE_KEY;
     if(!url || !key) return { down: true };   /* patch FEEDOWN: could not be read: "try again", never an empty calendar */
-    const q = url.replace(/\/$/,'') + '/rest/v1/gc_kv?key=in.(schedule,leads,users)&select=key,value';
+    const q = url.replace(/\/$/,'') + '/rest/v1/gc_kv?key=in.(schedule,leads,users,gc_roles)&select=key,value';
     const resp = await fetch(q, { headers: { apikey: key, Authorization: 'Bearer '+key } });
     if(!resp.ok) return { down: true };
     const rows = await resp.json(), o = {};
     (Array.isArray(rows) ? rows : []).forEach(function(r){ if (r && r.key) o[r.key] = r.value; });
     const list = function(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } } if (v && !Array.isArray(v) && Array.isArray(v.v)) v = v.v; return Array.isArray(v) ? v : []; };
     return { schedule: require('./_lib/schedvis.js').visible(list(o.schedule)),   /* patch SCHEDPICK: no template suggestions / hidden duplicate bookends in the phone calendar */
-      leads: list(o.leads), users: list(o.users) };
+      leads: list(o.leads), users: list(o.users), gc_roles: o.gc_roles };   /* + the roles an admin created */
   } catch(e){ return { down: true }; }
 }
 
@@ -163,7 +163,8 @@ exports.handler = async function(event){
   const person = who && !kv.down ? personOf(kv.users, low(who)) : null;
   if (kv.down || (who && !kv.users.length)) return { statusCode: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '600' }, body: 'The schedule could not be read just now. The calendar tries again by itself.' };
   const off = !!person && gone(person), NM = require('./_lib/nomoney.js');
-  const noMoney = !!person && (NM.noMoney({ email: person.email, role: person.role }, { users: [person] }) || !NM.moneyRole(person.role));
+  const role = person ? require('./_lib/roles.js').gateText(person.role, { gc_roles: kv.gc_roles }) : '';   /* a created role counts as the one it is based on */
+  const noMoney = !!person && (NM.noMoney({ email: person.email, role: role }, { users: [Object.assign({}, person, { role: role })] }) || !NM.moneyRole(role));
 
   let items = Array.isArray(sched) ? sched : [];
   items = items.filter(function(it){ return it && it.deleted !== true && it.archived !== true; });   /* P10SCHED: an archived row (e.g. an owner pre-bid below Priority 10) is not on the phone calendar */

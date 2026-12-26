@@ -18,6 +18,13 @@ for (const u of users.slice(0, 3)) {
   ok(u.role + ': the money tools are not offered', !r.tools.some(t => /money|receiv|estimate|payroll|source/.test(t)) && r.tools.includes('job_detail'), r.tools);
   const j = r.all.job_detail; ok(u.role + ': the job itself still answers (dates, schedule, notes, address)', j.name === 'Demo Clinic' && j.end === '2027-02-01' && j.upcomingSchedule.length === 1 && /start Monday 8 AM/.test(j.recentNotes[0].text) && j.address === '12 Sample Rd', j);
 }
+for (const u of users.slice(0, 3)) { const r = ask(u), z = JSON.stringify([r.all.find_jobs, r.all.job_detail, r.all.portfolio]); ok(u.role + ': no "$0 cost to date" and no "no change orders" (left out, not empty)', !/costToDate|changeOrders|pendingCOs|"[A-Za-z]*(COs|ToDate)"/.test(z), z); }
+/* a role an admin created counts as the role it is based on */
+{ const roles = { v: 1, roles: { r_site: { id: 'r_site', name: 'Site Boss', base: 'Superintendent', createdAt: '1' }, r_lead: { id: 'r_lead', name: 'Regional Builder', base: 'Project Manager', createdAt: '2' }, r_help: { id: 'r_help', name: 'Job Helper', base: 'Assistant Project Manager', createdAt: '3' } } };
+  const v = (name, role) => { const u = P(name, role); return BT.viewerOf({ ok: true, email: u.email, role: 'staff', name }, users.concat([u]), { gc_roles: roles }); };
+  ok('a created role based on Project Manager sees money', v('Rita Region', 'Regional Builder').noMoney === false, v('Rita Region', 'Regional Builder')); ok('… based on Superintendent sees none', v('Steve Site', 'Site Boss').noMoney === true);
+  const h = v('Hal Helper', 'Job Helper'); ok('… based on Assistant PM: none, but every job', h.noMoney === true && h.everyJob === true, h); ok('a role nobody knows sees none', v('Uma Unknown', 'Wizard').noMoney === true);
+  ok('the server reads the created roles for it', BT.KEYS.includes('gc_roles') || /gc_roles/.test(fs.readFileSync(path.join(B, 'netlify/functions/brain.js'), 'utf8'))); }
 ok('the Assistant PM can ask about every job', ask(users[1]).d.jobs.length === 2); ok('the superintendent only about his own', ask(users[0]).d.jobs.length === 1);
 { const m = ask(users[3]), o = ask(users[4]); ok('a PM keeps the numbers of his job', m.all.job_detail.contract === 48250 && m.all.job_detail.invoiced === 12345 && m.d.jobs.length === 1 && m.tools.includes('receivables'), m.all.job_detail); ok('the office too', o.all.job_detail.contract === 48250 && o.d.jobs.length === 2); }
 const L = fs.readFileSync(path.join(B, 'index.html'), 'utf8').split('\n'), a = L.findIndex(x => x.startsWith('function aboutSubs(')), b = L.findIndex((x, i) => i > a && x === '}'), one = re => L.filter((x, i) => i > a - 400 && i < a && re.test(x)).pop();

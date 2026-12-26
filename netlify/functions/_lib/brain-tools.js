@@ -32,24 +32,26 @@ const KEYS = ['projects', 'invs', 'invoices', 'expenses', 'cos', 'changeOrders',
 const PAYROLL_KEYS = ['payrollRuns', 'timesheets'];
 
 /* ── who is asking ─────────────────────────────────────────────────────────── */
-function viewerOf(who, users){
+function viewerOf(who, users, src){   /* src: { gc_roles } — a role an admin created counts as the role it is based on */
   const email = low(who.email);
-  const u = arr(users).find(x => low(x.email) === email) || null;
+  const RL = require('./roles.js'), u0 = arr(users).find(x => low(x.email) === email) || null, u = u0 ? Object.assign({}, u0, { role: RL.gateText(u0.role, src) }) : null;
   const name = s(u && u.name) || s(who.name) || email;
   const admin = require('./staff-role.js').isAdmin(who);   /* patch AUTHFIX */
   const office = !admin && (/^office@/.test(email) || /office/i.test(s(u && (u.role || u.title))));
   /* patch BRAINNOMONEY: by the one role rule; a title that is not known to work with prices sees no money either */
-  const role = s(u && (u.role || u.title)) || s(who.role);
-  const noMoney = !admin && !office && (NM.noMoney(who, { users: arr(users) }) || !NM.moneyRole(role));
+  const role = RL.gateText(s(u && (u.role || u.title)) || s(who.role), src);
+  const noMoney = !admin && !office && (NM.noMoney(who, { users: u ? [u] : [] }) || !NM.moneyRole(role));
   return { email, name, admin, office, role: admin ? 'admin' : office ? 'office' : (s(u && u.role) || 'staff'), seesAll: admin || office, payroll: admin, noMoney, everyJob: !admin && !office && NM.isApm(role) };
 }
 /* patch BRAINNOMONEY: a record without its money: amount fields out, amounts in the text a dash */
 const NM = require('./nomoney.js');
 const MONEY_KEY = /amt|amount|price|value|cost|margin|profit|contract(?!or)|deposit|retain|budget|balance|invoic|paid|payment|collected|billed|commission|overhead|deductible|receivable|overdue|variance|openar|^money$|^cos$|approvedcos|estval|estimatetotal|^total|rate$/i;
 const KEEP_KEY = /^(id|pid|po|autoPO|jobId|estimateId|email|phone|clientEmail|clientPhone|date|start|end|due|at|from|to|asOf|address)$|(date|At|Email|Phone)$/;
+/* left out, never a zero or an empty list ("cost to date is $0", "there are no change orders" would be false) */
+const LEFT_OUT = /ToDate$|^(changeOrders|pendingCOs)$/;
 function noMoneyOut(o){
   if (Array.isArray(o)) return o.map(noMoneyOut);
-  if (o && typeof o === 'object') { const x = {}; Object.keys(o).forEach(k => { if (MONEY_KEY.test(k) && !/date$/i.test(k)) return; x[k] = KEEP_KEY.test(k) && typeof o[k] !== 'object' ? o[k] : noMoneyOut(o[k]); }); return x; }
+  if (o && typeof o === 'object') { const x = {}; Object.keys(o).forEach(k => { if ((MONEY_KEY.test(k) && !/date$/i.test(k)) || LEFT_OUT.test(k)) return; x[k] = KEEP_KEY.test(k) && typeof o[k] !== 'object' ? o[k] : noMoneyOut(o[k]); }); return x; }
   return typeof o === 'string' ? NM.scrub(o) : o;
 }
 function samePerson(a, b){ a = low(a); b = low(b); if (!a || !b) return false; if (a === b) return true; const fa = a.split(/\s+/), fb = b.split(/\s+/); return fa[0] === fb[0] && fa[fa.length - 1] === fb[fb.length - 1]; }

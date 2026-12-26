@@ -19,15 +19,17 @@ function isSuper(r){ r = s(r); return /^(superintendent|field supervisor)$/i.tes
 function adminish(r){ return /admin|owner|office|book|account/i.test(s(r)); }
 /* the role text alone */
 function isNoMoneyRole(r){ r = s(r); if (!r || adminish(r)) return false; return isApm(r) || isSuper(r); }
+/* a role an admin created counts as the role it is based on (gc_roles: in data, or the one last read here) */
+function based(r, data){ try { return require('./roles.js').gateText(r, data); } catch (e) { return s(r); } }
 /* who = gcStaffAuth's answer; data = the CRM lists (users). The people role decides (gc_staff says 'staff' for most). */
 function noMoney(who, data){
   if (!who) return false;
   try { if (who.admin || require('./staff-role.js').isAdmin(who)) return false; } catch (e) {}
-  if (adminish(who.role)) return false;
+  if (adminish(based(who.role, data))) return false;
   const em = low(who.email);
   const u = arr(data && data.users).find(function(x){ return x && em && low(x.email) === em && x.active !== false; });
-  if (u && adminish(s(u.role) + ' ' + s(u.payType))) return false;
-  return isNoMoneyRole(u ? u.role : who.role);
+  if (u && adminish(based(u.role, data) + ' ' + s(u.payType))) return false;
+  return isNoMoneyRole(based(u ? u.role : who.role, data));
 }
 /* patch TKNOMONEY: may this person see our prices and costs (the takeoff)? Admins and the office yes; else the role in the people list decides (a PM, an
    estimator, a position that may see estimates in positions-core, sales); a superintendent, an APM, the field, marketing and a role nobody knows: no.
@@ -42,7 +44,7 @@ function seesPrices(who, data){
   if (who.office === true) return true;
   if (!data || noMoney(who, data)) return false;
   const P = require('./positions-core.js'), R = rowsOf(who, data).filter(function(x){ return !isOff(x) && s(x.role || x.title); });
-  const ofRole = function(r){ r = s(r); if (!r) return null; if (isNoMoneyRole(r)) return false; if (/^(owner|admin|administrator|office|office manager|bookkeeper|accounting|accountant)$/i.test(r) || /^sales\b/i.test(r)) return true;
+  const ofRole = function(r){ r = based(r, data); if (!r) return null; if (isNoMoneyRole(r)) return false; if (/^(owner|admin|administrator|office|office manager|bookkeeper|accounting|accountant)$/i.test(r) || /^sales\b/i.test(r)) return true;
     const id = P.fromPeopleRole(r), p = P.PRESETS[id] || Object.keys(P.PRESETS).map(function(k){ return P.PRESETS[k]; }).find(function(x){ return low(x.title) === low(r); });
     if (p) return p.caps.indexOf('estimates.view') > -1;
     return /estimat/i.test(r) || postAll(r) ? true : null; };
