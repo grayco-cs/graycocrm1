@@ -205373,7 +205373,15 @@ function fieldsFor1(pj){
   };
 }
 /* EPAHUD: what else the CRM knows about the job (year built, dates, the firm / renovator / supervisor numbers from 📜 Certifications …) */
-function fieldsFor0(pj){ var f = fieldsFor1(pj); try { if (typeof W._gcDocFieldsExtra === 'function') { var x = W._gcDocFieldsExtra(pj, f) || {}; Object.keys(x).forEach(function(k){ if (f[k] == null || f[k] === '') f[k] = x[k]; }); } } catch (e) {} return f; }
+function fieldsFor0(pj){ var f = fieldsFor1(pj); try { if (typeof W._gcDocFieldsExtra === 'function') { var x = W._gcDocFieldsExtra(pj, f) || {}; Object.keys(x).forEach(function(k){ if (f[k] == null || f[k] === '') f[k] = x[k]; }); } } catch (e) {} return noAmt(f); }
+/* patch PAPERAMT: roles that see no customer money get a blank line for the amount, and no priced papers in their lists */
+function noMoneyNow(){ try { return !!(W._gcNoCustMoney && W._gcNoCustMoney()); } catch (e) { return false; } }
+function noAmt(f){ if (noMoneyNow()) f.contract_amount = ''; return f; }
+W._gcPricedPaper = function(id){
+  if (!noMoneyNow()) return false;
+  if (/^(gcb_)?(contract|sov|payment_terms|change_order|pay_app|lien_notice\w*)$/.test(s(id))) return true;
+  var t = byId(id); return !!(t && s(t.html).indexOf('{contract_amount}') >= 0);
+};
 function coLegal(){ try { var C = W._gcCo, co = W._gcDocCo && W._gcDocCo.get ? W._gcDocCo.get() : ''; if (C && C.valid && C.valid(co)) return s(C.get(co).legal) || GCO; } catch (e) {} return GCO; }
 var FIELDS = ['customer', 'gc', 'job_name', 'job_address', 'po', 'date', 'contract_amount', 'pm', 'office_phone', 'billing_email', 'license', 'employee', 'position', 'company'];   /* HRDOCS-patch: employee / position / company (HR papers) */
 function fill(html, f){
@@ -205398,6 +205406,7 @@ function render(id, pid, opts){
     try { if (W._gcCoBrand) W._gcCoBrand.pick(id, pid); } catch (e) {}   /* patch COTRAIN: the paper's company before the letterhead is drawn */
     var pj = pid ? job(pid) : null, f = fieldsFor0(pj);
     if (opts.fields) Object.keys(opts.fields).forEach(function(k){ if (FIELDS.indexOf(k) >= 0 && s(opts.fields[k])) f[k] = s(opts.fields[k]); });   /* HRDOCS-patch */
+    noAmt(f);   /* patch PAPERAMT */
     var body = fill(t.html, f);
     try { if (typeof W._gcDocAutoFill === 'function') body = W._gcDocAutoFill(body, pj, f, id, t.html) || body; } catch (e) {}   /* EPAHUD: a blank row the CRM knows (year built, start date, renovator …) is filled */
     body = amtBox(body, t.name);   /* patch AMTCENTER */
@@ -206384,6 +206393,9 @@ W._jobDocPack = function(pid){
   Promise.all([W._fetchDocIndex(), forJob(pid)]).then(function(a){
     var idx = a[0] || [], set = a[1], admin = isAdmin();
     var b = D.getElementById('_jdpBody'); if (!b) return;
+    /* patch PAPERAMT: the priced papers are not listed for a role that sees no money; saving the set keeps them on the job */
+    var pricedId = function(id){ return !!(W._gcPricedPaper && W._gcPricedPaper(id)); };
+    W._jdpHidden = set.ids.filter(pricedId); idx = idx.filter(function(d){ return !pricedId(d.id); });
     var hh = '<div style="font-size:12.5px;color:#334;line-height:1.6;margin-bottom:8px">Tick the papers <b>this job</b> uses, then <b>💾 Save this job\'s set</b>. ' + (set.saved ? 'This job has its own saved set.' : 'Started from the <b>' + esc(lab) + '</b> defaults' + (namesOf(pj).length ? ' and this customer\'s documents' : '') + '.') + ' <span style="color:#64748b">👁 preview · 🖨 print · 💾 save to Files &amp; Docs · 📧 send (waits in ✅ Approvals)</span></div>';
     var groups = {}, order = [];
     var TGj = W._gcCoTag, jco = TGj && W._gcCo ? W._gcCo.ofJob(pj) : '';   /* patch COTRAIN: other papers = the ones this job's company uses */
@@ -206407,7 +206419,7 @@ D.addEventListener('click', function(e){
   var ov = el.closest('#_jdpOv'); if (!ov) return;
   var ids = [].slice.call(ov.querySelectorAll('input[type=checkbox][data-id]')).filter(function(c){ return c.checked; }).map(function(c){ return c.getAttribute('data-id'); });
   var msg = D.getElementById('_jdpMsg'); if (msg) msg.textContent = 'Saving…';
-  save(W._jdpPid, ids).then(function(r){ if (msg) msg.textContent = r.ok ? '✓ Saved — ' + r.docSet.ids.length + ' document(s) for this job.' : '⚠ ' + (r.error || 'Not saved'); if (r.ok) later(function(){ W._jobDocPack(W._jdpPid); }, 300); });
+  save(W._jdpPid, ids.concat(W._jdpHidden || [])).then(function(r){ if (msg) msg.textContent = r.ok ? '✓ Saved — ' + r.docSet.ids.length + ' document(s) for this job.' : '⚠ ' + (r.error || 'Not saved'); if (r.ok) later(function(){ W._jobDocPack(W._jdpPid); }, 300); });
 }, true);
 
 /* ── modal helper ── */
@@ -232946,6 +232958,7 @@ function papers(p){
     var set = a[3], lib = []; try { lib = arr(W._gcDocLib && W._gcDocLib.builtins && W._gcDocLib.builtins()); } catch (e) {}
     arr(set && set.ids).forEach(function(id){
       var tpl = lib.filter(function(x){ return x && (s(x.id) === s(id) || s(x.file) === s(id)); })[0]; if (!tpl) return;
+      if (W._gcPricedPaper && W._gcPricedPaper(tpl.id)) return;   /* patch PAPERAMT */
       var made = docs.some(function(d){ return low(d.name).indexOf(low(tpl.name)) >= 0; }); if (made) return;   /* already a file above */
       out.push({ k: 'paper', id: s(id), g: groupOf(s(tpl.name) + ' ' + s(tpl.category)), t: '📋 ' + s(tpl.name), sub: (tpl.clientFacing ? 'Job paper — ' : 'Internal paper — ') + 'opens filled in for this job', at: '', shown: false, paper: true });
     });
