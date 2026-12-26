@@ -464,6 +464,8 @@ if (CRM_ROLES[ROLE]) {
       return { ok: !!open, why: 'builder ' + open };
     });
     await step('📉 Low-bid panel shows under the totals', async () => {
+      const underMore = async rx => { if (await page.locator('button:visible').filter({ hasText: rx }).count()) return; await page.locator('#gc-est-overlay button:visible').filter({ hasText: /^(⋯|⋮|\+)?\s*More/ }).first().click({ timeout: 4000 }).catch(() => {}); await pause(500); };   /* folded under More */
+      await underMore(/Low-bid check/); await page.locator('button:visible').filter({ hasText: /Low-bid check/ }).first().click({ timeout: 3000 }).catch(() => {});
       const r = await until(() => { const el = document.getElementById('gc-lb-panel'); return el && el.offsetParent ? el.innerText.replace(/\s+/g, ' ').slice(0, 160) : null; }, null, 12000);
       return { ok: !!r, why: r };
     });
@@ -493,7 +495,8 @@ if (CRM_ROLES[ROLE]) {
     });
     await step('📢 Put on bid portal from the builder → posted (one post)', async () => {
       const n0 = BH.length;
-      await page.getByRole('button', { name: /Put on bid portal/ }).first().click({ timeout: 6000 });
+      const underMore = async rx => { if (await page.locator('button:visible').filter({ hasText: rx }).count()) return; await page.locator('#gc-est-overlay button:visible').filter({ hasText: /^(⋯|⋮|\+)?\s*More/ }).first().click({ timeout: 4000 }).catch(() => {}); await pause(500); };   /* folded under More */
+      await underMore(/Put on bid portal/); await page.locator('button:visible').filter({ hasText: /Put on bid portal/ }).last().click({ timeout: 6000 });
       const m = await until(() => document.querySelector('#gcbp-modal [data-bp="post"]') ? document.querySelector('#gcbp-modal').innerText.replace(/\s+/g, ' ').slice(0, 200) : null, null, 15000);
       await ev(() => { const t = document.querySelector('#gcbp-modal [data-bp="trade"]'); if (t && !t.checked) t.click(); const b = document.querySelector('#gcbp-modal [data-bp="post"]'); if (b) b.click(); });
       for (let i = 0; i < 30 && BH.length === n0; i++) await sleep(300);
