@@ -19,6 +19,8 @@ const CASES = [['crm', '/index.html', () => false], ['portal', '/portal.html?t=m
 const b = await chromium.launch();
 for (const [name, url, h] of CASES) for (const phone of [false, true]) {
   hold = h; const c = await b.newContext(phone ? { ...devices['iPhone 14'], defaultBrowserType: undefined } : { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 }), p = await c.newPage(), tag = name + (phone ? ' phone' : ' computer');
+  /* the CRM on a phone: somebody who is already signed in (their page never shows the sign-in form; a signed-out phone goes straight to it) */
+  if (name === 'crm' && phone) await p.addInitScript(() => { const f = () => { const y = document.createElement('style'); y.textContent = ':is(html, body) > :not(body):has(#gc-auth-email){display:none!important}'; document.documentElement.appendChild(y); }; if (document.documentElement) f(); else new MutationObserver((m, o) => { if (document.documentElement) { o.disconnect(); f(); } }).observe(document, { childList: true }); });
   await p.route((x) => x.origin !== base, (x) => x.abort()); p.goto(base + url, { waitUntil: 'commit' }).catch(() => {}); await p.waitForSelector('.gclogo', { timeout: 15000 }).catch(() => {}); await p.waitForTimeout(1300);
   const s = await p.evaluate(() => { const l = [...document.querySelectorAll('.gclogo')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 150 && r.top >= 0 && r.bottom <= innerHeight && getComputedStyle(e).visibility === 'visible'; }), e = l[0]; if (!e) return { count: l.length };
     const r = e.getBoundingClientRect(), top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2), L = [...e.querySelectorAll('.gclr,.gcll')];
