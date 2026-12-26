@@ -330002,18 +330002,19 @@ function declineInv(pid, mailId, subId){
   return save(pid, function(q){ q.invPromptNo = arr(q.invPromptNo).slice(); if (q.invPromptNo.some(function(x){ return s(x.mailId) === s(mailId); })) return; q.invPromptNo.push({ mailId: s(mailId), subId: s(subId), at: nowIso(), by: me() }); })
     .then(function(ok){ log('inv-decline', { pid: pid, mail: mailId }); repaintHosts(pid); return ok; });
 }
-/* a sub-portal invoice that is the same as one already booked (same sub, same invoice # — or no # and the same job + amount within 30 days): not booked twice */
+/* a sub-portal invoice that is the same as one already booked (same sub, same job, same invoice # — or no # and the same amount within 30 days): not booked twice */
 function invNo(v){ return low(v).replace(/[^a-z0-9]/g, '').replace(/^0+/, ''); }
 function dropDupInvs(invs, onProj, activity){
-  var have = invList().filter(function(i){ return i && i.type === 'sub' && !/void|rejected|cancel|deleted/i.test(s(i.status)); });
+  var have = invList().filter(function(i){ return i && i.type === 'sub' && i.deleted !== true && i._pmDenied !== true && !/void|reject|cancel|deleted|declin|denied/i.test(s(i.status)); });   /* patch SUBTWIN: really booked */
   return arr(invs).filter(function(iv){
     if (iv.type !== 'sub' || !/sub-portal/.test(s(iv.source))) return true;
     var k = invNo(iv.invNum), t = Date.parse(s(iv.recvDate || iv.date)) || 0;
     var hit = have.filter(function(h){
       if (s(h.id) === s(iv.id) || /sub-portal/.test(s(h.source)) || !(s(h.subId) && s(h.subId) === s(iv.subId))) return false;
+      if (s(h.pid) !== s(iv.pid)) return false;   /* patch SUBTWIN: on this job */
       if (k) return invNo(h.invNum || h.invNo) === k;
       var th = Date.parse(s(h.recvDate || h.date)) || 0;
-      return s(h.pid) === s(iv.pid) && Math.round(num(h.amt) * 100) === Math.round(num(iv.amt) * 100) && th && t && Math.abs(th - t) <= 30 * 864e5;
+      return Math.round(num(h.amt) * 100) === Math.round(num(iv.amt) * 100) && th && t && Math.abs(th - t) <= 30 * 864e5;
     })[0];
     if (!hit) return true;
     log('portal-dup', { inv: iv.id, of: hit.id });

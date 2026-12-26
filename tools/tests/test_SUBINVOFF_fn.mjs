@@ -25,4 +25,19 @@ W.TABLES.gc_sub_event = [ev('EAAAAAA1', '', 4000)]; r = await look([iv({ id: 'ML
 W.TABLES.gc_sub_event = [ev('EAAAAAA1', '104', 4000), ev('EAAAAAA2', '105', 4000)]; r = await look([mailed]); ok(r.list.sort().join() === '104 paid,105 submitted' && r.used === 8000, 'a second real invoice for the same amount stays', r);
 W.TABLES.gc_sub_event = [ev('EAAAAAA1', '104', 4000)]; W.put('subs', [SUB, Object.assign({}, SUB, { id: 'SUB2', name: 'Other Made Up Co', company: 'Other Made Up Co', email: 'other@example.com' })]);
 r = await look([iv({ subId: 'SUB2', sub: 'Other Made Up Co' })]); ok(!r.list.length && !r.used, 'the office moved it to another sub: not this one\'s money', r);
+/* only the same invoice, on the same job, that is really booked hides the new one */
+W.TABLES.gc_sub_event = [ev('EAAAAAA1', '104', 4000)];
+r = await look([iv({ id: 'ML_104', status: 'declined' })]); ok(r.list.sort().join() === '104 declined,104 submitted' && r.sub === 4000 && r.used === 4000, '#104 was not approved and is sent again as #104: waiting, counted', r);
+r = await look([iv({ id: 'ML_104', pid: 'OTHERJOB', status: 'paid', paid: true, paidDate: '2025-10-30', recvDate: '2025-10-19' })]); ok(r.list.sort().join() === '104 paid,104 submitted' && r.sub === 4000 && r.used === 4000, 'an old paid #104 on another job: the new #104 for this job is waiting, counted', r);
+
+/* the CRM's own double check when it files the portal invoice: the same rule, on the page and in its copy in tools/ */
+const fs = require('fs');
+for (const file of ['index.html', 'tools/subscope_tail.js']) {
+  const src = fs.readFileSync(A + '/' + file, 'utf8'), b = src.indexOf('function dropDupInvs('), a0 = src.lastIndexOf('function invNo(v)', b), z = src.indexOf('/* the hooks:', b);
+  const drop = (have, inv) => new Function('invList', 'log', 's', 'low', 'arr', 'num', src.slice(a0, z) + '; return dropDupInvs;')(() => have, () => {}, v => v == null ? '' : String(v).trim(), v => (v == null ? '' : String(v).trim()).toLowerCase(), v => Array.isArray(v) ? v : [], v => parseFloat(v) || 0)([inv]).length;
+  const N = iv({ id: 'SPI_NEW', source: 'sub-portal' }), H = o => [iv(Object.assign({ id: 'ML_104', source: 'email' }, o))];
+  ok(drop(H({}), N) === 0, file + ': the same invoice already booked on this job is not booked twice');
+  ok(['declined', 'denied', 'rejected', 'void', 'cancelled'].every(st => drop(H({ status: st }), N) === 1) && drop(H({ deleted: true }), N) === 1, file + ': one that was not approved, voided or deleted does not stop the new one');
+  ok(drop(H({ pid: 'OTHERJOB', status: 'paid' }), N) === 1, file + ': the same number on another job does not stop it');
+}
 console.log(bad ? bad + ' of ' + n + ' FAILED' : 'all ok ' + n); process.exit(bad ? 1 : 0);

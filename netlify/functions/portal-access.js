@@ -1570,10 +1570,11 @@ async function partnerInvoices(ctx){
       payDate: st === 'approved' ? ymd(iv.payDateOverride || iv.payDate) || payDateFor(iv.recvDate || iv.date) : '', paidDate: st === 'paid' ? ymd(iv.paidDate || iv.date) : '' };
   }).filter(function(x){ return x.state !== 'void'; });
   /* sent from the portal, not filed by the CRM yet. Every invoice the CRM ever had counts as filed (void, archived, moved to another sub, deleted):
-     one GrayCo took off shows as "Cancelled by GrayCo", never as waiting money; one that also came by e-mail and is booked there shows once */
+     one GrayCo took off shows as "Cancelled by GrayCo", never as waiting money; one that also came by e-mail and is booked on the same job shows once.
+     A declined one sent again, or the same number on another job, is a new invoice: it waits and counts */
   const all = {}; arr(ctx.data.invs).concat(arr(ctx.data.invoices)).forEach(function(iv){ if (!all[s(iv.id)]) all[s(iv.id)] = iv; });
   const have = new Set(out.map(function(x){ return x.id; })), nk = require('./_lib/subinv.js').invKey, day = function(v){ return Date.parse(s(v).slice(0, 10)) || 0; }, booked = out.slice();
-  const twin = function(d, e){ const k = nk(d.invNum); return booked.some(function(x){ return k ? nk(x.number) === k : x.pid === s(e.project_id) && Math.round(x.amount * 100) === Math.round(num(d.amount) * 100) && Math.abs(day(x.submitted) - day(e.created_at)) <= 30 * 864e5; }); };
+  const twin = function(d, e){ const k = nk(d.invNum); return booked.some(function(x){ return x.pid === s(e.project_id) && x.state !== 'declined' && (k ? nk(x.number) === k : Math.round(x.amount * 100) === Math.round(num(d.amount) * 100) && Math.abs(day(x.submitted) - day(e.created_at)) <= 30 * 864e5); }); };
   (await dbGet('gc_sub_event', 'select=id,project_id,data,created_at&kind=eq.invoice&sub_id=' + eq(ctx.sub.id) + '&order=created_at.desc&limit=200')).forEach(function(e){
     const d = e.data || {}; if (have.has(s(d.invId)) || twin(d, e)) return;
     const was = all[s(d.invId)], off = !!was || gone('invs', s(d.invId)); if (was && s(was.subId) && s(was.subId) !== s(ctx.sub.id)) return;
