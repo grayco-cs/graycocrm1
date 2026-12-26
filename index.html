@@ -219697,8 +219697,34 @@ function vk(v){ try { return W._gcMoney && W._gcMoney.vendorKey ? W._gcMoney.ven
 function expList(){ return arr(crm().expenses).filter(function(e){ return !e.deleted && !/^(void|deleted|rejected|denied)$/i.test(s(e.status)); }); }
 function dayDiff(a, b){ var x = Date.parse(s(a).slice(0, 10) + 'T12:00:00Z'), y = Date.parse(s(b).slice(0, 10) + 'T12:00:00Z'); return isFinite(x) && isFinite(y) ? Math.abs(x - y) / 864e5 : 99; }
 function stmtKey(acct, r){ return low(acct) + '|' + r.date + '|' + cents(r.amount) + '|' + r.dir + '|' + (r.checkNo || vk(r.desc)); }
+/* patch CHKSEEN: a check is the same check by its number and its money, however long it took to clear (180 days) */
+function ckNo(x){ var m = /^(?:check|chk|ck)?\s*(?:no\.?|number)?\s*#?\s*0*(\d{2,10})$/i.exec(s(x.checkNo || x.checkNum || x.checkNumber || x.ref || x.reference)); return m ? m[1] : ''; }
+function bills(){ var I = W.GCOneSrc && W.GCOneSrc.inv; return I ? arr(crm().invoices || crm().invs).filter(function(b){ return I.isSubBill(b) && !I.isDead(b); }) : []; }
+function sameCheck(r, acct){
+  var no = r.dir !== 'in' && ckNo({ checkNo: r.checkNo }), c = cents(r.amount); if (!no) return null;
+  var near = function(a){ return Math.abs(cents(a) - c) < 100; }, by = {}, hit = null;
+  function on(kind, rec, amt, day){ if (hit || dayDiff(day, r.date) > 180) return; if (near(amt)) { hit = rec; return; } by[kind] = (by[kind] || 0) + cents(amt); if (near(by[kind] / 100)) hit = rec; }
+  expList().forEach(function(e){ if (ckNo(e) === no && !(e.bankAcct && acct.key && low(e.bankAcct) !== low(acct.key))) on('cost', e, e.amt != null && e.amt !== '' ? e.amt : e.amount, e.paidDate || e.date); });
+  bills().forEach(function(b){
+    var I = W.GCOneSrc.inv, p = I.rows(b).filter(function(x){ return ckNo(x) === no; });
+    if (p.length) p.forEach(function(x){ on('bill', b, x.amount != null && x.amount !== '' ? x.amount : x.amt, x.date || b.paidDate); });
+    else if (ckNo({ checkNo: b.checkNo || b.checkNum || b.checkNumber }) === no) on('bill', b, I.got(b) || I.amount(b), b.paidDate || b.date);
+  });
+  return hit;
+}
+function looksLike(r, mode){
+  if (mode === 'card' || r.kind !== 'check') return '';
+  var no = ckNo({ checkNo: r.checkNo }), I = W.GCOneSrc && W.GCOneSrc.inv, c = cents(r.amount);
+  var b = bills().filter(function(x){
+    var nos = [x].concat(I.rows(x)).map(function(y){ return ckNo({ checkNo: y.checkNo || y.checkNum || y.checkNumber }); }).filter(Boolean);
+    if (nos.length && (!no || nos.indexOf(no) < 0)) return false;   /* paid with another check */
+    return dayDiff(x.paidDate || x.date, r.date) <= 180 && (cents(I.amount(x)) === c || (I.balance(x) > 0 && cents(I.balance(x)) === c));
+  })[0];
+  return b ? 'looks like bill ' + I.number(b) + ' — ' + (s(b.sub || b.vendor) || 'a sub') + (I.balance(b) > 0 ? ' (open: record the check on the bill)' : ' (paid)') : '';
+}
 function findDup(r, mode, acct){
-  var L = expList(), c = cents(r.amount), key = stmtKey(acct.key, r);
+  var L = expList(), c = cents(r.amount), key = stmtKey(acct.key, r), ck = mode === 'card' ? null : sameCheck(r, acct);
+  if (ck) return ck;
   return L.filter(function(e){
     if (e.stmtKey && e.stmtKey === key) return true;
     var ea = e.amt != null && e.amt !== '' ? e.amt : e.amount;
@@ -219799,7 +219825,7 @@ function openImport(o){
     if (r.kind === 'fee' && (c.category === 'Misc' || !c.category)) c = { category: 'Bank/Card Fees', why: 'a fee' };
     if (r.kind === 'check' && c.category === 'Misc') c = { category: 'Subcontractor', why: 'a check (change it if it was not a sub)' };
     var ov2 = (r.kind === 'interest' || (r.kind === 'fee' && mode === 'card')) && !sg.pid;
-    return Object.assign(r, { alts: arr(sg.alts), on: importable(r, mode) && !r.dup, vendor: r.desc, category: c.category, pid: sg.pid || '', overhead: !!sg.overhead || ov2, how: sg.how || (ov2 ? 'kind' : ''),
+    return Object.assign(r, { alts: arr(sg.alts), on: importable(r, mode) && !r.dup && !(r.like = r.dup ? '' : looksLike(r, mode)), vendor: r.desc, category: c.category, pid: sg.pid || '', overhead: !!sg.overhead || ov2, how: sg.how || (ov2 ? 'kind' : ''),
       why: [sg.why, c.why ? 'category: ' + c.why : ''].filter(Boolean).join(' · '), dirOut: dirOut });
   }
   function useResult(r0){
@@ -219849,7 +219875,7 @@ function openImport(o){
     q('prev').innerHTML = '<table style="width:100%;border-collapse:collapse;font-size:12.5px"><tr style="text-align:left;background:#f1f5f9"><th style="padding:5px"><input type="checkbox" data-c="all" checked></th><th>Date</th><th>Description</th><th style="text-align:right">Amount</th><th>Category</th><th>Job</th><th>Why</th><th>Type</th></tr>' +
       imp.map(function(i){ var r = rows[i];
         return '<tr data-r="' + i + '" style="border-top:1px solid #e2e8f0' + (r.dup ? ';background:#fff7ed' : '') + '"><td style="padding:4px"><input type="checkbox" data-c="on"' + (r.on ? ' checked' : '') + '></td><td style="white-space:nowrap">' + esc(r.date) + '</td><td>' + esc(r.desc) +
-          (r.checkNo ? ' <span style="color:#475569">(check #' + esc(r.checkNo) + ')</span>' : '') + (r.memo ? '<div style="color:#64748b">' + esc(r.memo) + '</div>' : '') + (r.dup ? '<div data-c="dup" style="color:#b45309;font-weight:700">already in the CRM — not added again</div>' : '') + '</td>' +
+          (r.checkNo ? ' <span style="color:#475569">(check #' + esc(r.checkNo) + ')</span>' : '') + (r.memo ? '<div style="color:#64748b">' + esc(r.memo) + '</div>' : '') + (r.dup ? '<div data-c="dup" style="color:#b45309;font-weight:700">already in the CRM — not added again</div>' : r.like ? '<div data-c="like" style="color:#b45309;font-weight:700">' + esc(r.like) + ' — tick it only if it is another cost</div>' : '') + '</td>' +
           '<td style="text-align:right;white-space:nowrap' + ((r.signed || 0) < 0 ? ';color:#b91c1c' : '') + '">' + amtTxt(r) + '</td>' +
           '<td><select data-c="cat" style="padding:4px;max-width:150px">' + catOpts(r.category) + '</select></td>' +
           '<td><select data-c="job" style="padding:4px;max-width:240px">' + jobOpts(r.overhead && !r.pid ? '__oh' : r.pid) + '</select>' + arr(r.alts).filter(function(x){ return x.pid !== r.pid; }).slice(0, 3).map(function(x){ return '<button type="button" data-c="alt" data-pid="' + esc(x.pid) + '" title="' + esc(x.why) + '" style="display:block;margin-top:3px;border:1px solid #bfdbfe;background:#eff6ff;color:#1e3a8a;border-radius:6px;padding:2px 6px;font-size:11px;cursor:pointer;text-align:left;max-width:240px">→ ' + esc(x.name) + ' (' + x.conf + '%) <span style="color:#475569">' + esc(x.why) + '</span></button>'; }).join('') + '</td><td style="color:#475569;font-size:11.5px">' + esc(r.why) + '</td><td style="font-size:11.5px">' + esc(KL[r.kind] || r.kind) + '</td></tr>'; }).join('') + '</table>' +
@@ -219883,12 +219909,12 @@ function openImport(o){
     if (t === q('file') && t.files && t.files[0]) { takeFile(t.files[0]); return; }
     if ((t === q('card') || t === q('acct')) && rows.length) {   /* another card / account: re-check the duplicates (redraw only if one changed) */
       var A2 = acct(), changed = false;
-      rows.forEach(function(r){ var d = findDup(r, mode, A2), v = d ? (s(d.id) || 'yes') : ''; if (!!v !== !!r.dup) { changed = true; r.dup = v; r.on = importable(r, mode) && !v; } });
+      rows.forEach(function(r){ var d = findDup(r, mode, A2), v = d ? (s(d.id) || 'yes') : ''; if (!!v !== !!r.dup) { changed = true; r.dup = v; r.on = importable(r, mode) && !v && !r.like; } });
       if (changed) draw();
       return;
     }
     var tr = t.closest && t.closest('[data-r]');
-    if (t.getAttribute('data-c') === 'all') { rows.forEach(function(r){ if (importable(r, mode) && !r.dup) r.on = t.checked; }); draw(); return; }
+    if (t.getAttribute('data-c') === 'all') { rows.forEach(function(r){ if (importable(r, mode) && !r.dup && !r.like) r.on = t.checked; }); draw(); return; }
     if (!tr) return; var r = rows[+tr.getAttribute('data-r')];
     if (t.getAttribute('data-c') === 'on') { r.on = t.checked; var sm = q('sum'); if (sm) { var on = rows.filter(function(x){ return importable(x, mode) && x.on; }); sm.textContent = on.length + ' ticked · ' + money(on.reduce(function(x, y){ return x + (y.dir === 'out' ? y.amount : -y.amount); }, 0)); } var g = q('go'); if (g) g.textContent = 'Import ' + rows.filter(function(x){ return importable(x, mode) && x.on; }).length + (card ? ' charges' : ' costs'); }
     if (t.getAttribute('data-c') === 'cat') { r.category = t.value; r.catPicked = true; }
