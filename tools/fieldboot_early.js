@@ -61,13 +61,11 @@ try {
     '#gc-fb-splash{display:none}' +
     'html.gc-boot-field #gc-fb-splash{display:flex;position:fixed;inset:0;width:100vw;height:100vh;margin:0;padding:16px;box-sizing:border-box;z-index:2147483646;background:#fff;' +
     'flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#0f2440;font:800 22px/1.2 Inter,-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;-webkit-user-select:none;user-select:none}' +
-    '#gc-fb-splash img{width:96px;height:96px;border-radius:22px;object-fit:contain;background:#fff;box-shadow:0 6px 24px rgba(15,36,64,.14)}' +
-    '#gc-fb-splash i{display:block;width:22px;height:22px;border:3px solid #dbe3ee;border-top-color:#2563eb;border-radius:50%;animation:gcFbSpin .8s linear infinite;margin-top:6px}' +
-    '@keyframes gcFbSpin{to{transform:rotate(360deg)}}';
+    '#gc-fb-splash .gclogo{width:min(280px,68vw)}';   /* patch GCLOAD: the logo that draws itself */
   (D.head || H).appendChild(css);
   var sp = D.createElement('div'); sp.id = 'gc-fb-splash'; sp.setAttribute('data-gc-keep', '1'); sp.setAttribute('data-gcnav-ignore', '1');
   sp.setAttribute('role', 'status'); sp.setAttribute('aria-label', 'Opening GrayCo');
-  sp.innerHTML = '<img src="grayco-logo.jpg" alt="GrayCo" onerror="this.style.display=\'none\'"><div>GrayCo</div><i></i>';
+  sp.innerHTML = W.__GCLOAD || '<div>GrayCo</div>';
   H.appendChild(sp);
 
   var gone = false, readAt = 0, mo = null;
