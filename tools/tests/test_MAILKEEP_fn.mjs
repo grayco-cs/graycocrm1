@@ -66,9 +66,11 @@ if (run('history')) {
 const mk = { invoices: i => [inv, 'Invoice 7' + i, 'Invoice 7' + i + ' amount due $' + (100 + i) + '.00', [w.pdf('7' + i)]], receipts: i => [inv, 'Receipt 8' + i, 'Receipt total $' + (10 + i) + '.00', [w.pdf('rc' + i)]], bids: i => [sub, 'Bid for Tower ' + i, 'Our bid for drywall is $' + (4100 + i) + '.00', [w.pdf('bd' + i)]],
   leads: i => ['pat' + i + '@home' + i + '-example.com', 'Need a new roof ' + i, 'Hi, my name is Pat ' + i + '. I need a new roof at ' + (100 + i) + ' Sample St, Memphis TN 38104. Call 901-555-01' + String(10 + i), []], subs: i => [sub, 'Question ' + i, 'When can we start the drywall, part ' + i + '?', []] };
 const count = (box, i) => { const m = 'ZZ' + box + i + 'Z'; return Object.entries(w.DB).filter(([k]) => !/mailin:|mg_|recv|mailcenter|mail_log|comms_log/i.test(k)).reduce((s, [k, v]) => { let l = v.value; if (typeof l === 'string') { try { l = JSON.parse(l); } catch (e) {} } l = Array.isArray(l) ? l : l && Array.isArray(l.v) ? l.v : [l]; const c = l.filter(x => JSON.stringify(x).includes(m)).length; return Math.max(s, c); }, 0); };
+/* the flood limits are not what is tested from here on: wide open, and the counts of the parts above are forgotten */
+const wide = () => { w.req(w.W + '_lib/mailguard.js')._reset(); w.put('mg_settings', { on: true, mail: { senderHour: 200, boxHour: 2000, allHour: 4000, maxFiles: 10, maxFileMB: 25, maxTotalMB: 50, dedupeDays: 30, knownMult: 5 } }, 'gc_guard_kv'); };
 for (const box of Object.keys(mk)) if (run('many') || run(box)) for (const N of [10, 20, 50]) {
   reset(); const base = N * 100, es = Array.from({ length: N }, (_, k) => { const i = base + k, [f, s, t, a] = mk[box](i); return { i, e: w.mail(f, box + '@' + (box === 'subs' ? 'in.' : '') + 'grayco-cs.com', s, t + ' ZZ' + box + i + 'Z', a) }; });
-  if (w.get('mg_settings', 'gc_guard_kv') == null) w.put('mg_settings', { on: true, mail: { senderHour: 200, boxHour: 2000, allHour: 4000, maxFiles: 10, maxFileMB: 25, maxTotalMB: 50, dedupeDays: 30, knownMult: 5 } }, 'gc_guard_kv');
+  wide();
   const t0 = Date.now(), rs = await Promise.all(es.map(x => w.send(x.e))); await w.idle();
   const c = es.map(x => count(box, x.i)); ok(rs.every(r => r.status === 200) && c.every(x => x === 1), box + '@ ' + N + ' at once: every one filed, none twice', { filed: c.filter(x => x).length, twice: c.filter(x => x > 1).length, waiting: w.rows().filter(r => r.st === 'wait').length, ms: Date.now() - t0 });
 }
