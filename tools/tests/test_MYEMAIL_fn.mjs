@@ -105,7 +105,32 @@ W.gmailOff = true; r = await call('pat.pm', 'list'); ok('Gmail not turned on in 
 { const rec = await GP.find({ email: PAT, name: 'Pat Miller' }); await require(path.join(FN, '_lib/gtok.js')).set(rec.user, Object.assign({}, rec.value, { expiry: 1 })); W.OAUTH = { dead: true }; r = await call('pat.pm', 'list'); ok('ended at Google: Connect again', r.connect === true && /ended/.test(r.why) && !r.rows.length, r); W.OAUTH = {}; }
 await press('pat.pm'); await GO.handler({ httpMethod: 'POST', headers: { authorization: 'Bearer tok-pat.pm' }, queryStringParameters: { op: 'off' }, body: '{}' }); r = await call('pat.pm', 'list'); ok('disconnected: no mail', r.connect === true && !r.rows.length, r);
 { const st = await GO.handler({ httpMethod: 'POST', headers: { authorization: 'Bearer tok-pat.pm' }, queryStringParameters: { op: 'status' }, body: '{}' }); ok('no key is ever in an answer', !/rt-|OWN /.test(st.body + JSON.stringify([l, r])), st.body); }
+/* 7. what an independent check found (12/26) */
+const MB = require(path.join(FN, '_lib/money-box.js')), BI = require(path.join(FN, 'bid-inbox.js')), GT = require(path.join(FN, '_lib/gtok.js')), VAC = require(path.join(FN, '_lib/vacation.js'));
+fill(); google(false); kv('gc_automation_pause', { on: false }); await PZ.isPaused({ fresh: true }); await press('pat.pm');
+mail('pat.pm', { id: 'i1', thread: 'tI', from: 'Ray Tile <ray@raytile.test>', subject: 'Papers', text: 'Here you go. Total due $1,250.00', at: '2026-12-15T15:00:00Z', files: [{ name: 'Invoice 77.txt', type: 'text/plain', bytes: Buffer.from('INVOICE 77\nRay Tile\nBill to GrayCo\nPO S251\nAmount due $1,250.00') }, { name: 'Invoice 78.txt', type: 'text/plain', bytes: Buffer.from('INVOICE 78\nRay Tile\nBill to GrayCo\nPO S251\nAmount due $310.00') }, { name: 'Payment confirmation.pdf', type: 'application/pdf', bytes: Buffer.from('paid') }] });
+const HANDED = []; BI._lib.handOffJson = async o => { HANDED.push(o); return true; };
+const q = () => kv('gc_mail_money_q') || [], money = () => kv('gc_mail_money') || [];
+r = await call('pat.pm', 'save', { id: 'i1', n: 0, pid: 'P1' }, true); ok('his own connection only: the invoice is handed over', r.ok && r.money && q().length === 1 && HANDED.some(x => x.type === 'money.pull'), [r, q()]);
+ok('the list everybody’s page can read holds no message text', !/Here you go|1,250/.test(JSON.stringify(q())), q());
+let dr = await MB.drain({ budgetMs: 20000 }); ok('and Accounting really gets it', dr.read === 1 && money().length === 1 && money()[0].kind === 'sub_invoice' && /Invoice 77/.test(money()[0].files[0].name) && money()[0].from === 'ray@raytile.test' && q()[0].done === true, [dr, q(), money()]);
+r = await call('pat.pm', 'save', { id: 'i1', n: 0, pid: 'P1' }, true); await MB.drain({ budgetMs: 20000 }); ok('pressed again: still once', r.ok && money().length === 1 && q().length === 1, q());
+r = await call('pat.pm', 'save', { id: 'i1', n: 1, pid: 'P1' }, true); await MB.drain({ budgetMs: 20000 }); ok('a second invoice in the same e-mail is its own invoice', r.ok && money().length === 2 && /Invoice 78/.test(money()[1].files[0].name), money().map(x => [x.id, x.files.map(f => f.name)]));
+r = await call('pat.pm', 'save', { id: 'i1', n: 2, pid: 'P1' }, true); dr = await MB.drain({ budgetMs: 20000 }); const mb = svc('gc_invmail_maybe') || [], mbl = typeof mb === 'string' ? JSON.parse(mb) : mb; ok('a paper the reader cannot place waits for the office, with its file', r.ok && mbl.some(x => x.status === 'open' && x.files.some(f => /Payment confirmation/.test(f.name))), [r, dr, mbl]);
+{ const n = q().length, f0 = globalThis.fetch; globalThis.fetch = async (u, o) => /\/storage\/v1\//.test(String(u)) ? new Response('{}', { status: 500 }) : f0(u, o); mail('pat.pm', { id: 'i2', from: 'ray@raytile.test', subject: 'x', at: '2026-12-15T16:00:00Z', files: [{ name: 'Invoice 80.pdf', type: 'application/pdf', bytes: Buffer.from('i80') }] }); r = await call('pat.pm', 'save', { id: 'i2', n: 0, pid: 'P1' }, true); globalThis.fetch = f0; ok('it could not be handed over: he is told, not “sent”', !r.ok && !r.say && /could not/i.test(r.error) && q().length === n, r); }
+{ HANDED.length = 0; await call('pat.pm', 'save', { id: 'i2', n: 0, pid: 'P1' }, true); HANDED.length = 0; await MA.runSync({ budgetMs: 9000 }); ok('nobody read it at once: the 15-minute run hands it over, also without the company permission', HANDED.some(x => x.type === 'money.pull'), HANDED); }
+/* two people with one name: the away reply */
+STAFF.push({ email: 'pat.two' + DOM, name: 'Pat Miller', role: 'staff', profile: 'super', active: true });
+{ const row = await GT.get('Pat Miller'); await GT.set('Pat Miller', Object.assign({}, row, { scope: VAC.SCOPE, expiry: Date.now() + 9e5 })); const put = [], d0 = VAC.D.fetch; VAC.D.fetch = async (u, o) => { put.push(o.headers.Authorization); return new Response('{}', { status: 200 }); };
+  r = await VAC.set({ email: 'pat.two' + DOM, name: 'Pat Miller', from: '2026-12-28', to: '2026-12-30' }, null, true); ok('the away reply never goes on the mailbox of another person with the same name', !put.length && r.needReconnect === true, [r, put]);
+  r = await VAC.set({ email: PAT, name: 'Pat Miller', from: '2026-12-28', to: '2026-12-30' }, null, true); ok('his own still works', r.ok && put.length === 1, r); VAC.D.fetch = d0; }
+/* only what the pressed button needs */
+const want = async (who, w) => { const a = await GO.handler({ httpMethod: 'POST', headers: { authorization: 'Bearer tok-' + who }, queryStringParameters: { op: 'start' }, body: JSON.stringify({ want: w }) }), j = JSON.parse(a.body); return { code: a.statusCode, sc: j.url ? new URL(j.url).searchParams.get('scope') : '', error: j.error }; };
+r = await want('pat.pm', ['drive']); ok('Google Docs: the files only, no mail', /drive\.readonly/.test(r.sc) && !/gmail/.test(r.sc), r);
+r = await want('pat.pm', ['away']); ok('the away reply: that setting only', /gmail\.settings\.basic/.test(r.sc) && !/gmail\.readonly|gmail\.send|drive/.test(r.sc), r);
+r = await want('home.hal@mail.test', ['mail']); ok('a personal address is not asked for mail', r.code === 403 && !r.sc && /GrayCo/.test(r.error), r);
+{ const s = JSON.parse((await GO.handler({ httpMethod: 'POST', headers: { authorization: 'Bearer tok-home.hal@mail.test' }, queryStringParameters: { op: 'status' }, body: '{}' })).body); ok('nor offered it', s.ok && s.want.indexOf('mail') < 0, s); }
 google(true);
-/* 7. no timers, no pushes in the code */
+/* 8. no timers, no pushes in the code */
 const src = fs.readFileSync(path.join(FN, 'my-email.js'), 'utf8'); ok('the server file has no timer and no push', !/setInterval|staffpush|twilio/i.test(src));
 T.end();

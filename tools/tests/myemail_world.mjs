@@ -49,7 +49,7 @@ export async function fakeFetch(u, o){
   u = String(u && u.url || u); o = o || {}; const x = new URL(u), meth = String(o.method || 'GET').toUpperCase(), H = o.headers || {}, auth = String(H.Authorization || H.authorization || '');
   if (x.host === 'sb.test') {
     if (x.pathname === '/auth/v1/user') { const e = /^Bearer tok-(.+)$/.exec(auth); return e ? R({ id: 'x', email: e[1].indexOf('@') > 0 ? e[1] : e[1] + DOM }) : R({}, 401); }
-    if (x.pathname.startsWith('/storage/v1/object/crm-files/')) { W.FILES[x.pathname.split('/').pop()] = Buffer.from(o.body || ''); return R({}); }
+    if (x.pathname.startsWith('/storage/v1/object/crm-files/')) { if (meth === 'GET') { const f = W.FILES[x.pathname.split('/').pop()]; return f ? R(f) : R({}, 404); } W.FILES[x.pathname.split('/').pop()] = Buffer.from(o.body || ''); return R({}); }
     const t = x.pathname.split('/').pop();
     if (t === 'gc_staff') { if (W.staffDown) return R({}, 500); const e = /^eq\.(.+)$/.exec(x.searchParams.get('email') || ''); return R(STAFF.filter(s => !e || s.email === e[1])); }
     if (t === 'gc_admin_kv') W.T.gc_admin_kv = W.T.gc_admin_kv || {};
