@@ -96046,14 +96046,24 @@ var SET_DEFAULT = {
   /* unemployment by the state the work is reported to; TN uses sutaRate / sutaWageBase above */
   suta: { MS: { rate: 0.010, base: 14000, verified: false } }
 };
-var _set=null;
+/* patch SETMERGE: read from the store each time (another computer may have changed them); _seenSet = the last copies handed out, so a
+   save changes only what the person changed since the copy their page was drawn from */
+var _seenSet=[];
+function noteSet(o){ var j=JSON.stringify(o); if(_seenSet[_seenSet.length-1]!==j){ _seenSet.push(j); if(_seenSet.length>12) _seenSet.shift(); } return o; }
+function setDiffs(a,b){ if(a&&b&&typeof a==='object'&&typeof b==='object'){ var n=0; Object.keys(Object.assign({},a,b)).forEach(function(k){ n+=setDiffs(a[k],b[k]); }); return n; } return a===b?0:1; }
 async function settings(){
-  if(_set) return _set;
   var s=await get(K_SET);
-  _set = Object.assign({}, SET_DEFAULT, (s && typeof s==='object' && !Array.isArray(s)) ? s : {});
-  return _set;
+  return noteSet(Object.assign({}, SET_DEFAULT, (s && typeof s==='object' && !Array.isArray(s)) ? s : {}));
 }
-async function saveSettings(s){ _set=Object.assign({},SET_DEFAULT,s||{}); await put(K_SET,_set); return _set; }
+async function saveSettings(s){
+  var next=Object.assign({},SET_DEFAULT,s||{}), S3=window._gcSetSync, cur=await get(K_SET);
+  if(S3 && _seenSet.length && cur && typeof cur==='object' && !Array.isArray(cur)){
+    var was=null, best=Infinity;
+    _seenSet.slice().reverse().forEach(function(j){ var o=JSON.parse(j), d=setDiffs(o,JSON.parse(JSON.stringify(next))); if(d<best){ best=d; was=o; } });
+    next=S3.three(was, JSON.parse(JSON.stringify(next)), Object.assign({},SET_DEFAULT,cur), false);
+  }
+  await put(K_SET,next); return noteSet(next);
+}
 window._gcPayrollSettings = settings;
 
 /* ── IRS Pub 15-T percentage method, STANDARD withholding (annual, W-4 2020+)
@@ -130928,6 +130938,36 @@ function mergeVal(key, local, inc){
   return local;                                                 /* settings / text / different shapes */
 }
 window._gcMergeValue = mergeVal;
+/* patch SETMERGE: settings with no time stamp — value by value against the copy this computer last shared with the cloud */
+var SET3 = { payrollSettings:1, gc_checkrun_settings:1, gc_job_source:1, gc_compliance_dates:1 };
+window._gcSetSync = (function(){
+  function sorted(v){ if(Array.isArray(v)) return v.map(sorted); if(isObj(v)){ var o = {}; Object.keys(v).sort().forEach(function(k){ if(v[k] !== undefined) o[k] = sorted(v[k]); }); return o; } return v; }
+  function same(a, b){ return a === b || JSON.stringify(sorted(a)) === JSON.stringify(sorted(b)); }
+  function recs(v){ return Array.isArray(v) && v.every(function(x){ return isObj(x) && x.id != null; }); }
+  /* undefined = the entry is not there. Changed on both sides: this computer's (not sent yet), or the cloud's when nothing was ever shared (first) */
+  function three(base, mine, cloud, first, name){
+    if(same(mine, cloud)) return cloud;
+    if(base !== undefined){ if(same(mine, base)) return cloud; if(same(cloud, base)) return mine; }
+    if(mine === undefined) return cloud; if(cloud === undefined) return mine;
+    if(isObj(mine) && isObj(cloud)){
+      var b = isObj(base) ? base : {}, o = {};
+      Object.keys(Object.assign({}, cloud, mine)).forEach(function(k){ var v = three(b[k], mine[k], cloud[k], first, k); if(v !== undefined) o[k] = v; });
+      return o;
+    }
+    if(recs(mine) && recs(cloud) && (mine.length || cloud.length)){
+      var by = function(l){ var m = {}; (recs(l) ? l : []).forEach(function(r){ m[String(r.id)] = r; }); return m; }, B = by(base), M = by(mine), C = by(cloud), out = [];
+      Object.keys(Object.assign({}, C, M)).forEach(function(id){ var v = three(B[id], M[id], C[id], first); if(v !== undefined) out.push(v); });
+      return out;
+    }
+    if(name === 'nextCheckNo') return Math.max(parseFloat(mine) || 0, parseFloat(cloud) || 0) || cloud;
+    return first ? cloud : mine;
+  }
+  async function base(k){ try{ var v = await window.idbGet('gc_setbase_' + k); return v === null ? undefined : v; }catch(e){ return undefined; } }
+  async function shared(k, v){ try{ await window.idbSet('gc_setbase_' + k, v); }catch(e){} }
+  return { has: function(k){ return !!SET3[k]; }, three: three, same: same, shared: shared,
+    down: async function(k, mine, cloud){ if(mine == null){ await shared(k, cloud); return cloud; } var b = await base(k), v = three(b, mine, cloud, b === undefined); await shared(k, cloud); return v; },
+    up: async function(k, mine, cloud){ return cloud == null ? mine : three(await base(k), mine, cloud, false); } };
+})();
 /* patch LSSLIM: the copy this computer already has is slimmed once at load (the next sync keeps it slim) */
 try{ var _dnaRaw = localStorage.getItem(DNA_KEY); if(_dnaRaw){ var _dnaV = JSON.parse(_dnaRaw); if(Array.isArray(_dnaV)){ var _dnaS = JSON.stringify(dnaSlim(_dnaV)); if(_dnaS !== _dnaRaw) localStorage.setItem(DNA_KEY, _dnaS); } } }catch(_dnaE){}
 function lsRead(k){ var raw = null; try{ raw = localStorage.getItem(k); }catch(e){} if(raw==null) return undefined; try{ return JSON.parse(raw); }catch(e){ return raw; } }
@@ -130936,7 +130976,8 @@ window._gcPullMerge = async function(key, inc, idbLocal){
   if(PULL_PASS[key] || PULL_SKIP[key]) return inc;
   var lsKey = LS_BACKED[key] || (lsRead(key) !== undefined && (idbLocal === null || idbLocal === undefined));
   var local = lsKey ? lsRead(key) : idbLocal;
-  var merged = mergeVal(key, local, inc);
+  if(SET3[key] && typeof inc === 'string'){ try{ inc = JSON.parse(inc); }catch(_s3){} }
+  var merged = SET3[key] && isObj(inc) && (local == null || isObj(local)) ? await window._gcSetSync.down(key, local, inc) : mergeVal(key, local, inc);   /* patch SETMERGE */
   if(Array.isArray(merged) && /^gc_(sub|invoice|expense)_approvals$/.test(key) && window._gcEnsureRecordIds){ try{ window._gcEnsureRecordIds(merged, key); }catch(e){} }   /* patch SYNCFIX */
   /* patch SYNCFIX: the same fold written on two computers (each with its own copy of the row: amt here, amount there)
      — both keep the same one: an undo / re-fold by its newer stamp, otherwise the first fold, then the smaller text */
@@ -131009,10 +131050,11 @@ window._gcPullMerge = async function(key, inc, idbLocal){
   }
   async function unionPost(url, opts){
     var body; try{ body = JSON.parse(opts.body); }catch(e){ return prevFetch.call(window, url, opts); }
-    var rows = Array.isArray(body) ? body : [body], touched = false;
+    var rows = Array.isArray(body) ? body : [body], touched = false, mine3 = {};   /* patch SETMERGE */
     for(var i=0;i<rows.length;i++){
       var b = rows[i]; if(!b || !(CCW[b.key] || SHARED[b.key]) || b.value == null) continue;
       if(CCW[b.key] && !Array.isArray(b.value)) continue;
+      if(SET3[b.key] && isObj(b.value)) mine3[b.key] = b.value;
       try{
         var base = String(url).split('/rest/v1/')[0];
         var r = await window.fetch(base+'/rest/v1/gc_kv?key=eq.'+encodeURIComponent(b.key)+'&select=value', { headers: hdrs(opts.headers) });
@@ -131021,12 +131063,14 @@ window._gcPullMerge = async function(key, inc, idbLocal){
         if(typeof cloud === 'string'){ try{ cloud = JSON.parse(cloud); }catch(e){} }
         if(cloud == null) continue;
         if(CCW[b.key]){ if(!Array.isArray(cloud) || !cloud.length) continue; b.value = union(b.key, b.value, cloud); }
-        else b.value = mergeVal(b.key, b.value, cloud);
+        else b.value = mine3[b.key] && isObj(cloud) ? await window._gcSetSync.up(b.key, b.value, cloud) : mergeVal(b.key, b.value, cloud);
         touched = true;
       }catch(e){}
     }
     if(touched) opts = Object.assign({}, opts, { body: JSON.stringify(Array.isArray(body) ? rows : rows[0]) });
-    return prevFetch.call(window, url, opts);
+    var k3 = Object.keys(mine3), res3 = await prevFetch.call(window, url, opts);
+    if(res3 && res3.ok) for(var j3=0;j3<k3.length;j3++) await window._gcSetSync.shared(k3[j3], mine3[k3[j3]]);   /* sent: what this computer had is the shared copy */
+    return res3;
   }
   window.fetch = function(url, opts){
     try{
@@ -135554,6 +135598,7 @@ async function pushKey(k, cr){
   var asText = false;
   if(typeof cloud === 'string' && /^\s*[\[{]/.test(cloud)){ try{ cloud = JSON.parse(cloud); asText = true; }catch(e){} }   /* some lists are kept as text in the cloud: merged as lists, sent back as text */
   try{ if(window._gcScope && cloud !== undefined) window._gcScope.seen(k, cloud); }catch(_sn){}   /* patch SCOPESTORE */
+  var S3 = window._gcSetSync, up3 = S3 && S3.has(k) && local && typeof local === 'object' && !Array.isArray(local) && cloud && typeof cloud === 'object' && !Array.isArray(cloud) ? await S3.up(k, local, cloud) : undefined;   /* patch SETMERGE */
   learnDrain();   /* patch RTFAST */
   var before = seenRec[k] ? JSON.parse(JSON.stringify(seenRec[k])) : {};
   var prevSeen = function(id, g){ return !!(before[id] && before[id][g]); };
@@ -135561,17 +135606,18 @@ async function pushKey(k, cr){
   try{
   learn(k, cloud);
   var stamp = new Date().toISOString(); ownStamp[stamp] = 1;
-  var merged = union(k, cloud, local, stamp, editAtOf(k), prevSeen);
+  var merged = up3 !== undefined ? up3 : union(k, cloud, local, stamp, editAtOf(k), prevSeen);
   }finally{ _rsigStep = null; }
   var ms = JSON.stringify(merged);
   var cs = cloud === undefined ? '' : JSON.stringify(cloud);
   var sendValue = asText ? ms : merged;
-  if(ms === cs){ cloudSig[k] = sigOf(cs); stats.skipped++; return; }
+  if(ms === cs || (up3 !== undefined && S3.same(up3, cloud))){ if(up3 !== undefined) await S3.shared(k, local); cloudSig[k] = sigOf(cs); stats.skipped++; return; }
   /* a union never makes the cloud's list shorter unless a person deleted (the tombstones decide) */
   var w = await fetch(cr.u + '/rest/v1/gc_kv?on_conflict=key', { method:'POST',
     headers:{ apikey:cr.k, Authorization:'Bearer ' + cr.k, 'Content-Type':'application/json', Prefer:'resolution=merge-duplicates,return=minimal' },
     body: JSON.stringify({ key:k, value:sendValue, updated_at:stamp }) });
   if(!w.ok) throw new Error('write ' + w.status);
+  if(up3 !== undefined) await S3.shared(k, local);
   try{ if(window._gcScope) window._gcScope.sent(k, merged); }catch(_ss){}   /* patch SCOPESTORE */
   sent[k] = { at:Date.now(), sig:sigOf(ms) }; cloudSig[k] = sigOf(ms); learn(k, merged);
   stats.pushes++; stats.byKey = stats.byKey || {}; stats.byKey[k] = (stats.byKey[k]||0) + 1; stats.lastPushAt = Date.now(); stats.pushMs.push(Math.round(performance.now() - t0)); if(stats.pushMs.length > 50) stats.pushMs.shift();
