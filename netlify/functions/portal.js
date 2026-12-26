@@ -1868,8 +1868,11 @@ function insMoney(p, c, ctx){
   addList(arr(ctx.receipts).map(function(r){
     const row = r.row || {}, iv = r.inv || {}, paidBy = r.row ? '' : s(iv.method || iv.payMethod);
     const ins = insIsPay(row) || insIsPay({ note: iv.payer }) || PPAY.billedToInsurance(iv), says = [row.from, row.payer, iv.payer].map(s).join(' ');
+    /* the invoice is for their part: its type says so, or its words do and it is not more than their part ("ACV less $2,500 deductible" is an insurance payment) */
+    const named = function(v){ return /deduct|upgrade|not covered/i.test(s(v.drawType)) || (num(v.amt != null ? v.amt : v.amount) <= youOwe + 0.004 &&
+      /deduct|upgrade|not covered/i.test([v.desc, v.title].map(s).join(' ').replace(/\b(less|minus|after|without|excluding|net of)\b[^;]{0,40}?(deductible|upgrades?)/ig, ''))); };
     /* surely the customer's own: paid online, or on the deductible's / an upgrade's invoice → never taken for an insurance check of the same amount */
-    const own = !ins && (/online/i.test(s(row.method)) || /owner|customer|client/i.test(says) || /deduct|upgrade|not covered/i.test([iv.drawType, iv.desc, iv.title].map(s).join(' ').replace(/\b(less|minus|after|without|excluding|net of)\s+(the |your )?(deductible|upgrades?)/ig, '')));
+    const own = !ins && (/online/i.test(s(row.method)) || /owner|customer|client/i.test(says) || named(iv));
     const small = !r.inv && r.amount <= youOwe + 0.004;   /* kept on the job itself, not on an invoice, and not more than their part */
     return { x: Object.assign({}, row, { id: r.id, date: r.date, amount: r.amount, amt: r.amount }, paidBy ? { method: paidBy } : {}), ins: ins, own: own, unsure: !ins && !own && !small, inv: r.inv || null };
   }), 14);
