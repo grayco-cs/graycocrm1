@@ -2566,7 +2566,7 @@ function pendStart(opts){
   PD.opts = opts; session = opts.session; H = opts.host;
   LANG = opts.lang === 'es' ? 'es' : 'en';
   suCss(); pdCss(); pdStop();
-  var main = document.getElementById('main'); main.innerHTML = '<div class="skel"></div>';
+  var main = document.getElementById('main'); main.innerHTML = window.GCLOAD || '<div class="skel"></div>';
   function load(){
     return pdCall('pend-me').then(function(d){ PD.data = d; if (!opts.langPicked && d.lang && d.lang !== LANG && H.setLang) { LANG = d.lang; H.setLang(d.lang); } pendPaint(main, d, load); },
       function(e){ if (e.quiet) return; if (!PD.data) { main.innerHTML = ''; main.appendChild(h('div', { class: 'off', id: 'pendFail' }, [h('p', { text: e.message || t('pdLoadFail') }), h('button', { type: 'button', class: 'btn gold', text: t('retry'), on: { click: load } })])); } else toast(e.message || t('pdLoadFail'), true); });
@@ -3029,7 +3029,7 @@ window.GCPartner = {
       if (ENDED) return;   /* signed out for real (H.ended showed that) */
       /* patch SUBSESS: could not load (no signal / a hiccup): still signed in — try again by itself */
       var main = document.getElementById('main'); main.innerHTML = '';
-      var again = function(){ cleanup(); main.innerHTML = '<div class="skel"></div>'; window.GCPartner.start(opts); };
+      var again = function(){ cleanup(); main.innerHTML = window.GCLOAD || '<div class="skel"></div>'; window.GCPartner.start(opts); };
       var onShow = function(){ if (!document.hidden) again(); };
       var iv = setInterval(function(){ if (!document.hidden) again(); }, 15e3);
       var cleanup = function(){ clearInterval(iv); window.removeEventListener('online', again); document.removeEventListener('visibilitychange', onShow); };
