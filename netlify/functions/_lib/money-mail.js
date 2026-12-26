@@ -98,32 +98,67 @@ function sameInvoice(list, rec, done){
 /* One e-mail can bring several invoices (or receipts): each one is its own record. Only what the papers say themselves decides: another invoice number
    with its own total is another invoice. A waiver, a W-9, a second copy or the backup of the same invoice stays with the first one. What cannot be read
    here (a scan, a photo) but looks like another bill is never passed over in silence: the record waits for a person and says so (more).
-   → { parts: [[files of record 1], [files of record 2] …], more: [names] } */
+   A sub's e-mail often carries a supplier's bill as backup: a paper that names another seller, or is sold to somebody else than GrayCo, is never a second bill
+   to the sub. Clear → it stays with the first invoice; not clear (another seller, but billed to GrayCo) → a person decides (more).
+   → { parts: [[files of record 1], [files of record 2] …], more: [names], main: the first invoice when there are several papers } */
 const NOT_BILL = /\b(w-?9|waiver|lien|coi|certificate|insurance|licen[cs]e|contract|agreement|proposal|quote|estimate|scope|plans?|drawing|photos?|warranty|ach|statement)\b/i;
+const BILL_TO = /\b(?:bill(?:ed)?|sold|invoiced?|charge)\s*-?\s*to\b|^\s*customer\b(?!\s*(?:#|no\b|p\.?o|service|id\b|copy))/i, SHIP_TO = /\b(?:ship(?:ped)?|deliver(?:ed)?|remit)\s*-?\s*to\b/i;
+const FIRM = /\b(llc|inc|corp|co|company|ltd|supply|supplies|lumber|materials?|depot|lowe'?s|warehouse|distribut\w*|hardware|rentals?|wholesale|stone|steel|glass|electric|plumbing|roofing|construction|contractors?|services?)\b/i;
+/* who a paper is from and who it is billed to, by its own words */
+function whoOf(text){
+  const l = s(text).split('\n').map(s).filter(Boolean), us = /\bgray\s?co\b/i, skip = {}; let to = '';
+  l.forEach(function(x, i){
+    const b = BILL_TO.exec(x), m = b || SHIP_TO.exec(x); if (!m) return;
+    const same = s(x.slice(m.index + m[0].length).replace(/\b(?:ship(?:ped)?|deliver(?:ed)?|remit)\s*-?\s*to\b|\b(?:invoice|date|due|terms|no|number|p\.?o|job|site|project|address|information|details)\b/ig, ' ').replace(/^[\s:#.\/-]+/, '')), named = /[a-z]{3}/i.test(same);
+    skip[i] = 1; if (!named) { skip[i + 1] = 1; skip[i + 2] = 1; }   /* the labels can stand in one line ("Bill To  Ship To"), the names under them */
+    if (b && !to) to = named ? same : [l[i + 1], l[i + 2]].map(s).join(' ');
+  });
+  const rest = l.filter(function(x, i){ return !skip[i]; });
+  const head = rest.slice(0, 8).find(function(x){ return /[a-z]{3}/i.test(x) && !/\d|:|@|\b(invoice|bill|page|date|total|due|terms|statement|phone|fax)\b/i.test(x); }) || '';
+  return { to: !to ? '' : us.test(to) ? 'us' : 'other', toName: SI().normName(to), head: us.test(head) ? '' : head, words: ' ' + SI().normName(rest.join(' ')) + ' ' };
+}
+/* the sub's own second invoice / clear backup / not sure */
+function splitSellers(mail, own){
+  const fw = SI().forwarded ? SI().forwarded(mail) : null, names = [fw ? fw.name : s(mail.from && mail.from.name)].map(SI().normName).filter(function(n){ return n.length > 4; });
+  const has = function(r, n){ return !!n && r.who.words.indexOf(' ' + n + ' ') >= 0; };
+  own.forEach(function(r){ r.who = whoOf(r.words); });
+  const score = function(r){ return (r.who.to === 'us' ? 4 : r.who.to ? 0 : 2) + (names.some(function(n){ return has(r, n); }) ? 3 : 0); };
+  const main = own.slice().sort(function(a, b){ return score(b) - score(a) || a.i - b.i; })[0], mh = SI().normName(main.who.head); if (mh.length > 4) names.push(mh);
+  const out = { main: main, own: [], backup: [], ask: [] };
+  own.forEach(function(r){
+    if (r === main || r.no === main.no) { out.own.push(r); return; }
+    const same = names.some(function(n){ return has(r, n); }), h = SI().normName(r.who.head);
+    if (same) { (r.who.to === 'other' ? out.ask : out.own).push(r); return; }
+    const firm = FIRM.test(r.who.head) && names.indexOf(h) < 0, toSub = r.who.to === 'other' && names.some(function(n){ return (' ' + r.who.toName + ' ').indexOf(' ' + n + ' ') >= 0; });
+    (toSub || firm && r.who.to !== 'us' ? out.backup : out.ask).push(r);
+  });
+  return out;
+}
 function papersOf(mail, kind){
   const files = (mail.files || []).filter(function(f){ return kind === 'receipt' ? receiptFile(f) : invoiceFile(f); }), out = { parts: [], more: [] };
   if (files.length < 2 || !(kind === 'sub_invoice' || kind === 'receipt')) return out;
   const looks = /inv|bill|statement|pay\s*app|receipt|rcpt/i;
   const rows = files.map(function(f, i){
     const k = SI().kindOf(f.name, f.type), pic = !SAME.isPaper(f); let t = '', x = {}; if (!pic && k !== 'image') { try { t = s(SI().textOf(f.buf, k)); x = SI().parseText(t, { subject: '', vendor: '' }) || {}; } catch (e) { t = ''; x = {}; } }
-    return { f: f, i: i, k: k, pic: pic, text: t.trim().length > 40, no: SI().invKey(x.invoiceNumber), total: num(x.total), bill: x.isInvoice === true || kind === 'receipt', named: looks.test(s(f.name)), not: NOT_BILL.test(s(f.name).replace(/[_.]+/g, ' ')) };
+    return { f: f, i: i, k: k, pic: pic, words: t, text: t.trim().length > 40, no: SI().invKey(x.invoiceNumber), total: num(x.total), bill: x.isInvoice === true || kind === 'receipt', named: looks.test(s(f.name)), not: NOT_BILL.test(s(f.name).replace(/[_.]+/g, ' ')) };
   });
-  const own = rows.filter(function(r){ return r.no && r.total > 0 && r.bill && !r.not; }), nos = [];
+  let own = rows.filter(function(r){ return r.no && r.total > 0 && r.bill && !r.not; }), ask = []; const nos = [];
+  if (kind === 'sub_invoice' && own.some(function(r){ return r.no !== own[0].no; })) { const S = splitSellers(mail, own); out.main = S.main.f; ask = S.ask.concat(S.backup); out.more = S.ask.map(function(r){ return s(r.f.name).slice(0, 80); }); own = [S.main].concat(S.own.filter(function(r){ return r !== S.main; })); }
   own.forEach(function(r){ if (nos.indexOf(r.no) < 0) nos.push(r.no); });
-  const rest = rows.filter(function(r){ return own.indexOf(r) < 0; });
+  const rest = rows.filter(function(r){ return own.indexOf(r) < 0; });   /* also the backup and what a person must look at: both stay with the first invoice */
   if (nos.length > 1) out.parts = nos.map(function(n, i){ return own.filter(function(r){ return r.no === n; }).concat(i ? [] : rest).map(function(r){ return r.f; }); });
   /* the one that is read on the first record: the best paper (like _lib/subinv.js analyze) */
   const main = own[0] || rest.filter(function(r){ return !r.pic && !r.not; }).sort(function(a, b){ return (b.named ? 1 : 0) - (a.named ? 1 : 0) || (b.k !== 'image' ? 1 : 0) - (a.k !== 'image' ? 1 : 0); })[0];
-  out.more = rest.filter(function(r){ return r !== main && !r.pic && !r.not && (kind === 'receipt' ? !r.no : r.named && (!r.text || r.total > 0) || !r.text && r.k !== 'image'); }).map(function(r){ return s(r.f.name).slice(0, 80); });
+  out.more = out.more.concat(rest.filter(function(r){ return r !== main && ask.indexOf(r) < 0 && !r.pic && !r.not && (kind === 'receipt' ? !r.no : r.named && (!r.text || r.total > 0) || !r.text && r.k !== 'image'); }).map(function(r){ return s(r.f.name).slice(0, 80); }));
   return out;
 }
 async function fromEmail(mail, kind, deps){
   let P = { parts: [], more: [] }; if (!(kind === 'sub_invoice' && SI().ownInvoice(mail))) { try { P = papersOf(mail, kind); } catch (e) { P = { parts: [], more: [] }; } }
-  if (P.parts.length < 2) return oneMail(mail, kind, Object.assign({}, deps, { more: P.more }));
+  if (P.parts.length < 2) return oneMail(mail, kind, Object.assign({}, deps, { more: P.more, main: P.main }));
   const got = [];
   for (let i = 0; i < P.parts.length; i++) {   /* every part has its own number, made from the e-mail's: the same e-mail again is the same records */
     const part = i ? '#' + (i + 1) + '-' + SI().invKey((SI().parseText(SI().textOf(P.parts[i][0].buf, SI().kindOf(P.parts[i][0].name, P.parts[i][0].type)), {}) || {}).invoiceNumber) : '';
-    got.push(await oneMail(Object.assign({}, mail, { files: P.parts[i] }), kind, Object.assign({}, deps, { part: part, parts: P.parts.length, more: i ? [] : P.more })));
+    got.push(await oneMail(Object.assign({}, mail, { files: P.parts[i] }), kind, Object.assign({}, deps, { part: part, parts: P.parts.length, more: i ? [] : P.more, main: i ? null : P.main })));
   }
   return Object.assign({}, got[0], { already: got.every(function(r){ return r.already; }), records: got.map(function(r){ return s(r.id); }), files: (mail.files || []).length });
 }
@@ -191,7 +226,7 @@ async function oneMail(mail, kind, deps){
   let data = {};
   if (kind === 'sub_invoice' || kind === 'receipt' || kind === 'client_invoice') {
     try { data = deps.crmData ? (await deps.crmData()) || {} : {}; } catch (e) { data = {}; }
-    try { rec.si = await SI().analyze(mail, keep, { data: data, mailList: list.filter(function(x){ return !(x && done[x.id] && done[x.id].skip); }), selfId: id, ai: deps.ai, fetch: deps.fetch, driveExport: deps.driveExport, now: deps.now, kind: kind, paperOnly: !!(deps.parts > 1) }); }
+    try { rec.si = await SI().analyze(mail, keep, { data: data, mailList: list.filter(function(x){ return !(x && done[x.id] && done[x.id].skip); }), selfId: id, ai: deps.ai, fetch: deps.fetch, driveExport: deps.driveExport, now: deps.now, kind: kind, paperOnly: !!(deps.parts > 1), main: deps.main && deps.main.buf }); }
     catch (e) { rec.si = { v: 1, route: 'match', why: 'it could not be read (' + s(e && e.message).slice(0, 80) + ')', read: {}, top: [], at: rec.at }; }
     if (rec.si && rec.si.kind === 'client_invoice' && kind === 'sub_invoice') { kind = 'client_invoice'; rec.kind = kind; }   /* patch PMINV: a PM's own GrayCo invoice */
     if (rec.si && rec.si.forwardedBy) { rec.forwardedBy = rec.si.forwardedBy; rec.from = rec.si.fromEmail || rec.from; rec.fromName = rec.si.fromName || rec.fromName; }

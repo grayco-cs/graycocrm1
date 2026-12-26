@@ -675,6 +675,7 @@ async function analyze(mail, files, deps){
   /* the best paper: an invoice-looking file first (by name), then PDF / Word / sheet / photo */
   const rank = { pdf: 5, docx: 5, doc: 4, xlsx: 4, xls: 3, csv: 3, image: 2, txt: 1 };
   papers.sort(function(a, b){ return ((/inv|bill|statement|pay\s*app/i.test(b.name) ? 10 : 0) + rank[b.kind]) - ((/inv|bill|statement|pay\s*app/i.test(a.name) ? 10 : 0) + rank[a.kind]); });
+  if (deps.main) papers.sort(function(a, b){ return (b.buf === deps.main ? 1 : 0) - (a.buf === deps.main ? 1 : 0); });   /* several bills in the e-mail: the sub's own one is read, not the backup */
   let used = papers[0] || null, text = used && used.buf ? textOf(used.buf, used.kind) : '';   /* patch BULKDROP: a dropped file comes already read (deps.read), without its bytes */
   let src = used ? used.kind : '';
   const bodyText = s(mail.text).replace(/\n>.*$/gm, '');

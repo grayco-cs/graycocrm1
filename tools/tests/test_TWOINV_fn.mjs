@@ -52,4 +52,20 @@ start(); await MM.fromEmail(mail('k', 'Invoice 501', [jpg, A]), 'sub_invoice', d
 ok(L.length === 1 && L[0].si.route === 'book', 'an invoice with a signature logo: booked as before', L.map(x => [x.si.route, x.si.why]));
 start(); await MM.fromEmail(mail('r', 'Receipts', [P('r1.pdf', inv('R1', 'K101', '12 Oak St, Memphis TN 38104', '88.10')), P('r2.pdf', inv('R2', 'K102', '44 Elm St, Memphis TN 38111', '91.55'))]), 'receipt', deps());
 ok(L.length === 2 && L.map(x => x.si && x.si.read && x.si.read.total).sort().join() === '88.1,91.55', 'two receipts in one e-mail: two records', L.map(x => x.si && x.si.read && x.si.read.total));
+/* another company's paper with the sub's invoice: backup, never a second bill to the sub; not sure → a person */
+const abc = (name, to, t) => P(name, pdf(['ABC Supply Co', 'INVOICE', 'Invoice #: 77812', 'Date: 12/20/2026'].concat(to ? ['Sold To:', to, '9 Shop Rd, Memphis TN 38118'] : [], ['PO #: K101', 'Ship To: 12 Oak St, Memphis TN 38104', 'Shingles', 'Total Due: $' + t]))), books = () => L.filter(x => x.si && x.si.route === 'book');
+for (const [nm, files] of [['after', [A, abc('ABC 77812.pdf', 'Sample Roofing LLC', '900.00')]], ['before', [abc('invoice 77812.pdf', 'Sample Roofing LLC', '900.00'), P('oak st.pdf', A.buf)]]]) {
+  start(); await MM.fromEmail(mail('s' + nm, 'Invoice 501', files), 'sub_invoice', deps());
+  ok(L.length === 1 && L[0].si.route === 'book' && L[0].si.read.total === 1200 && L[0].si.read.invoiceNumber === '501' && L[0].files.length === 2, 'a supplier bill sold to the sub (' + nm + ' the invoice): one record of 1,200 with the backup on it', L.map(x => [x.si.read.invoiceNumber, x.si.read.total, x.si.route, x.si.why])); }
+start(); await MM.fromEmail(mail('s3', 'Invoice 501', [A, abc('ABC 77812.pdf', '', '900.00')]), 'sub_invoice', deps());
+ok(L.length === 1 && L[0].si.read.total === 1200 && books().length === 1, 'another seller, no name it was sold to: backup', L.map(x => [x.si.read.total, x.si.route, x.si.why]));
+start(); await MM.fromEmail(mail('s4', 'Invoice 501', [A, abc('ABC 77812.pdf', 'GrayCo Construction Services', '900.00')]), 'sub_invoice', deps());
+ok(L.length === 1 && L[0].si.read.total === 1200 && L[0].si.route === 'match' && /1 more invoice may be in this e-mail: ABC 77812\.pdf/.test(L[0].si.why), 'another seller billed to GrayCo: a person decides, nothing books', L.map(x => [x.si.read.total, x.si.route, x.si.why]));
+start(); await MM.fromEmail(mail('s5', 'Invoice 501', [A, P('inv 9001.pdf', pdf(['Sample Roofing LLC', 'INVOICE', 'Invoice #: 9001', 'Bill To: Some Other Builder', 'Total Due: $700.00']))]), 'sub_invoice', deps());
+ok(L.length === 1 && L[0].si.route === 'match' && /inv 9001\.pdf/.test(L[0].si.why), 'the sub\'s own bill to somebody else: a person decides', L.map(x => [x.si.read.total, x.si.route, x.si.why]));
+start(); m = mail('s6', 'Two invoices', [A, B, abc('ABC 77812.pdf', 'Sample Roofing LLC', '900.00')]); m.from.name = 'Pat Jones'; await MM.fromEmail(m, 'sub_invoice', deps());
+ok(L.length === 2 && books().length === 2 && L.reduce((t, x) => t + x.si.read.total, 0) === 4600, 'two real invoices and one backup, sent by a person\'s name: two records', L.map(x => [x.si.read.invoiceNumber, x.si.route, x.si.why]));
+const two = (no, po, ad, t) => pdf(['INVOICE', 'Sample Roofing LLC', '5 Shop Rd, Memphis TN 38118', 'Bill To     Ship To', 'GrayCo Construction Services   ' + ad, 'Invoice #: ' + no, 'PO #: ' + po, 'Total Due: $' + t]);
+start(); m = mail('s7', 'Two invoices', [P('a.pdf', two('601', 'K101', '12 Oak St, Memphis TN 38104', '1,000.00')), P('b.pdf', two('602', 'K102', '44 Elm St, Memphis TN 38111', '2,000.00'))]); m.from.name = 'Pat Jones'; await MM.fromEmail(m, 'sub_invoice', deps());
+ok(L.length === 2 && row('601').length === 1 && row('602').length === 1, 'Bill To and Ship To side by side: still two records', L.map(x => [x.si.read.invoiceNumber, x.si.route, x.si.why]));
 console.log(bad ? bad + ' of ' + n + ' FAILED' : 'all ok ' + n); process.exit(bad ? 1 : 0);
