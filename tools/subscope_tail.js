@@ -559,7 +559,7 @@ function dropDupInvs(invs, onProj, activity){
     var k = invNo(iv.invNum), t = Date.parse(s(iv.recvDate || iv.date)) || 0;
     var hit = have.filter(function(h){
       if (s(h.id) === s(iv.id) || /sub-portal/.test(s(h.source)) || !(s(h.subId) && s(h.subId) === s(iv.subId))) return false;
-      if (s(h.pid) !== s(iv.pid)) return false;   /* patch SUBTWIN: on this job */
+      if (s(h.pid) !== s(iv.pid) && !(k && !s(h.pid) && Math.round(num(h.amt) * 100) === Math.round(num(iv.amt) * 100))) return false;   /* patch SUBTWIN: on this job */   /* patch SUBTWIN2: */ /* or it has no job yet and is the same number and amount */
       if (k) return invNo(h.invNum || h.invNo) === k;
       var th = Date.parse(s(h.recvDate || h.date)) || 0;
       return Math.round(num(h.amt) * 100) === Math.round(num(iv.amt) * 100) && th && t && Math.abs(th - t) <= 30 * 864e5;
