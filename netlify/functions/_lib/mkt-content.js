@@ -454,7 +454,7 @@ var GETTING_STARTED = [
   { id: 'gs_gbp', t: 'Claim / verify the Google Business Profile', how: 'Go to business.google.com, search GrayCo Construction Services, claim it and finish the verification (postcard, phone or video).', url: 'https://business.google.com/' },
   { id: 'gs_fb', t: 'Make sure the Facebook Page exists and is a business Page', how: 'facebook.com/pages → your Page → Settings. It must be a Page (not a personal profile) and you must be its admin.', url: 'https://www.facebook.com/pages/?category=your_pages' },
   { id: 'gs_ig', t: 'Switch Instagram to a Business account and link it to the Page', how: 'Instagram app → Settings → Account type → Switch to professional → Business. Then Facebook Page → Settings → Linked accounts → Instagram.', url: 'https://www.instagram.com/' },
-  { id: 'gs_connect', t: 'Connect them to the CRM (docs/SOCIAL-SETUP.md)', how: 'Follow docs/SOCIAL-SETUP.md step by step — or ask whoever set up Netlify to paste the keys. The status lights in Social turn green when it works.', sec: 'social' },
+  { id: 'gs_connect', t: 'Connect them to the CRM', how: 'Press Connect next to each one. Green means it works.', sec: 'connect' },
   { id: 'gs_review', t: 'Add the Google review link', how: 'Google Business Profile → “Ask for reviews” → copy the link → paste it in Google → Review link.', sec: 'google' },
   { id: 'gs_autopilot', t: 'Auto marketing', how: 'It is on. The CRM makes the posts. You approve them on your phone.', sec: 'autopilot' }
 ];

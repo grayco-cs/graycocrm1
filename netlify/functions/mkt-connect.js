@@ -71,9 +71,14 @@ async function gcStaffAuth(event){
 //   POST { op:'yt_get' }              admin / office / Marketing Manager → our channel and its newest videos (no key needed)
 //   POST { op:'yt_set', link }        admin → our channel, from the link pasted once ('' forgets it)
 //   POST { op:'ready' }               admin / office / Marketing Manager → the holiday pictures and videos with their words
+//   POST { op:'status' }              admin / office / Marketing Manager → who is connected to what (names, yes / no; never a key)
+//   POST { op:'fb_start' }            admin → Facebook's sign-in link · GET ?code&state → Facebook comes back here (signed state, 15 minutes)
+//   POST { op:'fb_pick' | 'biz_pick', id } admin → which Page / which business, when there are several · { op:'biz_check' } asks Google again
+//   POST { op:'setup', app, id, secret } admin → the one-time app keys, sealed (never shown back) · { op:'off', which:'facebook'|'business' }
+//   POST { op:'yt_search', q }        with the person's own Google connection → videos to play inside the CRM
 // Signed-in people only; nothing is posted from here.
 'use strict';
-const M = require('./_lib/mkt.js'), MM = require('./_lib/mm.js'), YT = require('./_lib/ytube.js');
+const M = require('./_lib/mkt.js'), MM = require('./_lib/mm.js'), YT = require('./_lib/ytube.js'), CL = require('./_lib/connlink.js'), K = require('./_lib/mktkeys.js'), GP = require('./_lib/gperson.js');
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function reply(code, headers, o){ return { statusCode: code, headers: headers, body: JSON.stringify(o) }; }
@@ -82,7 +87,46 @@ function channelOf(doc){ const y = M._cfg(doc).youtube || {}; return YT.CID.test
 async function ytGet(who){
   const doc = await M.readDoc(), ch = channelOf(doc); if (!ch) return { ok: true, channel: null, videos: [] };
   const f = await YT.feed(ch.id);
-  return { ok: true, channel: { id: ch.id, name: s(f.name) || s(ch.name), url: 'https://www.youtube.com/channel/' + ch.id }, videos: f.ok ? f.videos : [], at: s(f.at), note: f.ok ? f.note : f.error };
+  const out = { ok: true, channel: { id: ch.id, name: s(f.name) || s(ch.name), url: 'https://www.youtube.com/channel/' + ch.id }, videos: f.ok ? f.videos : [], at: s(f.at), note: f.ok ? f.note : f.error };
+  return Object.assign(out, await numbers(ch.id, out.videos, who));
+}
+/* subscribers and views, only with the person's own Google connection; kept 15 minutes (the same public numbers for everybody) */
+let nums = null;
+async function numbers(id, vids, who){
+  let t = null; try { t = await GP.tokenFor(who, 'youtube'); } catch (e) {} if (!t || !t.ok) return {};
+  if (nums && nums.id === id && Date.now() - nums.at < 15 * 60e3) return Object.assign({ google: true }, nums.v);
+  const r = await YT.stats(id, vids.map(function(v){ return v.id; }), t.token); if (!r.ok) return { google: true };
+  nums = { id: id, at: Date.now(), v: { subscribers: r.subscribers, views: r.views } }; return Object.assign({ google: true }, nums.v);
+}
+async function ytSearch(q, who){
+  q = s(q).slice(0, 120); if (!q) return { ok: false, error: 'Type a few words.' };
+  const t = await GP.tokenFor(who, 'youtube'); if (!t.ok) return { ok: false, connect: true };
+  const r = await YT.search(q, t.token); return r.ok ? r : { ok: false, connect: r.status === 401, error: r.error };
+}
+
+/* ── the Connect page ── */
+const APPS = { facebook: ['fbapp', 'appId', 'appSecret', /^\d{6,24}$/], google: ['gbp', 'clientId', 'clientSecret', /^[\w.-]{10,200}\.apps\.googleusercontent\.com$/], tiktok: ['tiktok', 'clientKey', 'clientSecret', /^[\w-]{6,80}$/], linkedin: ['linkedin', 'clientId', 'clientSecret', /^[\w-]{6,80}$/] };
+async function status(role){
+  await K.loadEnv(true); const st = await require('./_lib/soc.js').status(), keys = await K.status(), adm = role === 'admin', w = adm ? await CL.waiting() : {}, mi = (keys.meta || {}).info || {}, gi = (keys.gbp || {}).info || {}, site = CL.site();
+  const has = function(p, f){ return ((keys[p] || {}).fields || []).some(function(x){ return x.id === f && x.set; }); }, app = function(a){ const d = APPS[a]; return has(d[0], d[1]) && has(d[0], d[2]); }, net = function(p, f){ return ((keys[p] || {}).fields || []).some(function(x){ return x.id === f && x.fromNetlify && !x.last4; }); };
+  const soc = function(p){ const i = st[p + 'Info'] || {}; return { on: !!st[p], can: app(p), name: s(i.name), late: !st[p] && !!i.connected }; };
+  return { ok: true, admin: adm, rows: {
+    facebook: { on: !!st.facebook, can: app('facebook'), name: s(mi.name), ig: !!st.instagram, igName: s(mi.ig), pick: w.fb || null, keepNetlify: net('meta', 'pageToken') },
+    business: { on: !!st.gbp, can: app('google'), name: s(gi.name), pick: w.biz || null, wait: !!w.bizWait, keepNetlify: net('gbp', 'refresh') },
+    tiktok: soc('tiktok'), linkedin: soc('linkedin') },
+    back: adm ? { facebook: CL.fbBack(), google: s(process.env.GOOGLE_REDIRECT_URI) || site + '/.netlify/functions/gcal-oauth', tiktok: site + '/.netlify/functions/soc?callback=1', linkedin: site + '/.netlify/functions/soc?callback=1' } : null };
+}
+async function setup(b, who){
+  const d = APPS[s(b.app)]; if (!d) return { ok: false, error: 'Unknown app.' };
+  const id = s(b.id), sec = s(b.secret);
+  if (!d[3].test(id)) return { ok: false, error: b.app === 'google' ? 'The Client ID ends with .apps.googleusercontent.com. Copy the whole line.' : b.app === 'facebook' ? 'The App ID is a long number. Copy it from the top of the app page.' : 'Copy the whole ID.' };
+  if (sec.length < 8 || sec.length > 400 || /\s/.test(sec)) return { ok: false, error: 'Copy the whole secret. Press Show next to it first.' };
+  const v = {}; v[d[1]] = id; v[d[2]] = sec; const r = await K.save(d[0], v, low(who.email)); if (!r.ok) return { ok: false, error: 'Not saved. Try again.' };
+  await K.loadEnv(true); return { ok: true };
+}
+async function off(which, who){
+  const p = which === 'facebook' ? ['meta', { pageId: '', pageToken: '', igUserId: '' }] : which === 'business' ? ['gbp', { accountId: '', locationId: '', refresh: '' }] : null; if (!p) return { ok: false, error: 'Unknown.' };
+  const r = await K.save(p[0], p[1], low(who.email), null); if (r.ok) await K.loadEnv(true); return r.ok ? { ok: true } : { ok: false, error: 'Not saved. Try again.' };
 }
 async function ytSet(link, who){
   let row = null, r = { ok: true };
@@ -102,6 +146,10 @@ exports.handler = async function(event){
   event = event || {};
   const headers = Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, gcCors(event));
   if (event.httpMethod === 'OPTIONS') return { statusCode: 204, headers: headers, body: '' };
+  if (event.httpMethod === 'GET') {   /* Facebook comes back: nothing is shown here, the CRM opens again with one short word */
+    let word = 'fb-fail'; try { word = await CL.fbCallback(event.queryStringParameters || {}, function(em){ return MM.isAdminNow(em); }); } catch (e) {}
+    return { statusCode: 302, headers: { Location: 'https://crm.grayco-cs.com/#gc-connect=' + word, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }, body: '' };
+  }
   if (event.httpMethod !== 'POST') return reply(405, headers, { ok: false, error: 'POST only' });
   const who = await MM.orStaff(await gcStaffAuth(event), event);
   if (!who.ok) return reply(who.statusCode || who.code || 401, headers, { ok: false, error: who.error });
@@ -113,6 +161,12 @@ exports.handler = async function(event){
     if (!full) return reply(403, headers, { ok: false, error: 'Marketing is for the admins, the office and the Marketing Manager.' });
     if (op === 'yt_get') return reply(200, headers, Object.assign(await ytGet(who), { canSet: role === 'admin' }));
     if (op === 'yt_set') { if (role !== 'admin') return reply(403, headers, { ok: false, error: 'An admin sets our channel.' }); return reply(200, headers, Object.assign(await ytSet(body.link, who), { canSet: true })); }
+    if (op === 'yt_search') return reply(200, headers, await ytSearch(body.q, who));
+    if (op === 'status') return reply(200, headers, await status(role));
+    if (/^(fb_start|fb_pick|biz_pick|biz_check|setup|off)$/.test(op)) {
+      if (role !== 'admin') return reply(403, headers, { ok: false, error: 'An admin connects the company’s accounts.' });
+      return reply(200, headers, op === 'fb_start' ? await CL.fbStart(low(who.email)) : op === 'fb_pick' ? await CL.fbPick(body.id, low(who.email)) : op === 'biz_pick' ? await CL.bizPick(body.id, low(who.email)) : op === 'biz_check' ? await CL.bizCheck(low(who.email)) : op === 'setup' ? await setup(body, who) : await off(s(body.which), who));
+    }
     if (op === 'ready') return reply(200, headers, ready());
     return reply(400, headers, { ok: false, error: 'Unknown op' });
   } catch (e) { return reply(500, headers, { ok: false, error: 'That did not work just now. Try again.' }); }

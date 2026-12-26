@@ -43,7 +43,12 @@ BLOCKS = [('gc-patch-mktconn', 'tools/mktconn_block.js')]
 if os.path.exists(os.path.join(R, 'tools/mktconn_connect.js')):
     BLOCKS.append(('gc-patch-mktlink', 'tools/mktconn_connect.js'))
     t = ed(t, "sec: 'logins', also: [] }", "sec: 'logins', also: ['connect'] }", 'his Connect tab')
-    t = ed(t, "/* patch FBLINK: one key links Facebook and Instagram */\n", "/* patch FBLINK: one key links Facebook and Instagram */\nX.fbLink = fbLink; X.socSteps = steps;   /* patch MKTCONNECT: shown under Connect, First time only */\n", 'one key')
+    t = ed(t, "/* patch FBLINK: one key links Facebook and Instagram */\n", "/* patch FBLINK: one key links Facebook and Instagram */\nW._gcSocConn = { one: fbLink, steps: steps, msg: function(){ return FBL.msg; } };   /* patch MKTCONNECT: shown under Connect, First time only */\n", 'one key')
+    t = ed(t, "{ id: 'gs_connect', t: 'Connect them to the CRM (docs/SOCIAL-SETUP.md)', how: 'Follow docs/SOCIAL-SETUP.md step by step — or ask whoever set up Netlify to paste the keys. The status lights in Social turn green when it works.', sec: 'social' }", "{ id: 'gs_connect', t: 'Connect them to the CRM', how: 'Press Connect next to each one. Green means it works.', sec: 'connect' }", 'getting started, connect')
+    i = t.find("  return '<div class=\"gmt-card\" data-gmt=\"social-setup\" style=")
+    if i >= 0:   # a page of developer steps -> one button
+        j = t.index("</b>. Keys go in Netlify only — never in an e-mail, a text or the CRM.</div></div>';", i); j = t.index("\n", j)
+        t = t[:i] + "  return '<div class=\"gmt-card\" data-gmt=\"social-setup\"><h2>Facebook, Instagram and Google are not connected</h2><p>Until then an approved post waits with a “Copy + open” button.</p>' + (full() ? '<button class=\"gmt-btn\" data-a=\"go\" data-sec=\"connect\">Connect</button>' : '') + '</div>';   /* patch MKTCONNECT */" + t[j:]
 for bid, f in BLOCKS:
     blk = rd(os.path.join(R, f)).strip('\n'); m = re.search('<script id="' + bid + '">.*?</script>', t, re.S)
     if m: t = t[:m.start()] + blk + t[m.end():]
