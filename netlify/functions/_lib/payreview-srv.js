@@ -88,7 +88,7 @@ function jobOf(p, pays, u, P, tba){
 function structureJobs(prof, u, data, paidLog){
   const invs = arr(data.invs).concat(arr(data.invoices)), exps = arr(data.expenses), em = low(u && u.email), seen = {};
   return arr(data.projects).filter(function(p){ return sameName(p.pm, prof.name) || (em && low(p.pmEmail) === em); }).map(function(p){
-    const ci = invs.filter(function(iv){ const id = s(iv.id); if (seen[id]) return false; const ok = s(iv.pid) === s(p.id) && iv.type === 'client' && !iv.archived; if (ok) seen[id] = 1; return ok; });
+    const ci = invs.filter(function(iv){ const id = s(iv.id); if (seen[id]) return false; const ok = s(iv.pid) === s(p.id) && iv.type === 'client' && !iv.archived && iv.deleted !== true && !/void|declined|denied|cancel|rejected|draft|pm_review/.test(low(iv.status)) /* patch PAIDTRUE */; if (ok) seen[id] = 1; return ok; });
     const billed = ci.reduce(function(t, iv){ return t + n2(iv.amt || iv.amount); }, 0), contract = n2(p.contract || p.contractAmount) || billed;
     const costs = exps.filter(function(e){ return s(e.pid) === s(p.id) && s(e.status) !== 'denied' && e.type !== 'mpo'; }).reduce(function(t, e){ return t + n2(e.amt || e.amount); }, 0);
     const paidDates = ci.map(function(iv){ return s(iv.paidDate).slice(0, 10); }).filter(Boolean).sort();
