@@ -15,12 +15,15 @@ tax IDs, bank/card numbers or live amounts in this file.
   short and plain (yes/no or one line). Fix errors quietly; talk about features and decisions.
 - Usage must stay low: few, meaningful checks. Each new test runs once, plus one rerun on failure.
 - Say "live" only when it is live and checked. Screenshots before anything goes live.
-- Push to main (= live) only with the owner's OK for that change.
+- Finished, fully tested updates he asked for go live by themselves (push to main = live); tell him after (owner 12/25). Stop and ask first
+  for: possible data loss, spending money, SQL, changing live records, messages to real people or a new automatic customer message.
+  Show pictures first: the Design Studio going public, changes to accounting numbers, anything he asked to see.
+- He wants it fast and short: do it, then say what changed, whether it works, and what is needed from him.
 
 ## Product rules (never break)
 - Gate by ROLE, never by a person's name. Archive, never purge or delete.
 - Never contact customers automatically or in a new way unless the owner approved it. Data-entry mode pauses customer
-  automations until 2027-01-01, except the welcome text with the portal link, which sends automatically while the portal is
+  automations until Monday 2027-01-04, 9 AM Central (then only customers first added on or after that day), except the welcome text with the portal link, which sends automatically while the portal is
   live (owner 12/21); portal invites by other means stay admin/office approval cards.
 - Quiet hours: employees 6 PM–7 AM, owners until 9 PM. Manual texts are exempt.
 - Prices, margins and all takeoff data are staff-only. Never show sub data to customers or to other subs.
