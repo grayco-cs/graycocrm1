@@ -121,7 +121,10 @@ async function flushHeld(pp){
   for (const e of Object.keys(take)) {
     const mm = mgrs.filter(function(m){ return m.email === e; })[0]; if (!mm || !mm.cell) continue;
     const x = take[e]; let body = s(x.body); if (+x.n > 1) body = body.replace(/^GrayCo(?: \(\+\d+ more\))?:/, 'GrayCo (+' + (+x.n - 1) + ' more):');
-    try { await _D.sms(mm.cell, body); sent.push(e); } catch (e2) {}
+    let r = null; try { r = await _D.sms(mm.cell, body); if (r === undefined) r = { ok: true }; } catch (e2) { r = null; }
+    if (r && r.ok !== false) { sent.push(e); continue; }
+    /* HELDKEEP: it did not go → held again (3 tries); the message itself is in the CRM either way. A newer held text keeps its words */
+    if ((+x.tries || 0) < 2) { try { await _D.kvCas(STATE, function(v){ const st = obj(v), h = obj(st.__held); const y = obj(h[e]); h[e] = y.at ? Object.assign({}, y, { n: (+y.n || 1) + (+x.n || 1), tries: (+x.tries || 0) + 1 }) : Object.assign({}, x, { tries: (+x.tries || 0) + 1 }); st.__held = h; return st; }); } catch (e3) {} }
   }
   return sent;
 }

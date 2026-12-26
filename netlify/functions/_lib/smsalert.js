@@ -81,6 +81,7 @@ const _D = {
   now: () => Date.now(),
   kvGet: k => L().kvGet(k),
   kvCas: (k, f) => L().kvCas(k, f),
+  officeTodo: (id, label, note) => require('../portal.js')._core.officeTodo(id, label, note),   /* HELDKEEP */
   send: (to10, body, from, tag, click) => require('./custquiet.js').run(tag || 'staff', () => MC().sendSms(to10, body, from), click ? { click: 1 } : undefined),   /* patch CUSTQUIET: alerts go to staff cells (not held); a reply relayed to a customer is tagged by the caller */
   /* the saved 📞 Call order business hours (defaults when never saved); null when it can't be read → per-person window only */
   hours: async () => { try { const CO = require('./callorder.js'); const raw = await _D.kvGet(CO.KEY); return (raw && typeof raw === 'object' ? CO.clean(raw) : CO.defaults()).hours || null; } catch (e) { return null; } },
@@ -799,6 +800,21 @@ async function digestRun(){
     text: async (e, body) => { const r = await notify({ type: 'system', only: [e], text: body, link: site() + '/#todo', thread: 'digest', isDigest: true }); return !!(r && r.sent); },
     email: (e, subj, html) => _D.mail(e, subj, html) }); } catch (e) { return { error: s(e && e.message).slice(0, 100) }; }
 }
+/* HELDKEEP: a held text is never lost when the text service does not answer. It moves from st.held to st.going (with the time) before it is sent,
+   leaves st.going the moment it went, and a failed one goes back to st.held: again after 4 and 30 minutes (the quiet hours are asked again each
+   time), then an Office To-Do says what could not be texted to whom. A run that was cut off: what is still in st.going after 20 minutes is held again. */
+const HELD_TRIES = 3, HELD_WAIT = [4, 30], GOING_MS = 20 * 60e3;
+function heldBack(st, e, x, lost, cut){
+  x = Object.assign({}, x, { n: (+x.n || 0) + 1 }); delete x.hid;
+  if (x.n >= HELD_TRIES) { lost.push({ e: e, x: x }); return; }
+  if (!cut) x.after = now() + HELD_WAIT[x.n - 1] * 60e3; else delete x.after; st.held[e] = arr(st.held[e]).concat([x]);
+}
+async function heldLost(lost, R){
+  const by = {}; lost.forEach(l => { (by[l.e] = by[l.e] || []).push(l.x); });
+  for (const e of Object.keys(by)) { const who = s(R[e] && R[e].name) || e, hs = by[e].map(x => clip(s(x.body || x.text), 200));
+    try { await _D.officeTodo('heldtext_' + centralDay(now()) + '_' + require('crypto').createHash('sha256').update(e + '|' + hs.join('|')).digest('hex').slice(0, 10),
+      '📱 ' + (hs.length === 1 ? 'A text' : hs.length + ' texts') + ' from overnight could not be sent to ' + who + ' — tell them', 'Tried ' + HELD_TRIES + ' times. ' + hs.join(' · ').slice(0, 1500)); } catch (er) {} }
+}
 /* held (quiet-hours) system alerts: sent on the next daytime run (crm-health daily) */
 async function flushHeld(){
   try { await digestRun(); } catch (e) {}   /* step B */
@@ -817,17 +833,26 @@ async function flushHeld(){
   const SL = {}; staffList(pp).forEach(x => { SL[x.email] = x; });
   const sqP = e => { if (R[e]) return R[e]; const x = SL[e], sp = set.people[e]; return x && x.phone && (!sp || sp.on !== false) ? { on: true, name: x.name, phone: x.phone } : null; };
   const morning = hours ? sevenOk(t, hours) : false;   /* LSAHOLD: lead texts go at 7:00 AM on an open day */
-  await _D.kvCas(SKEY, v => { const st = loadState(v); held = {}; Object.keys(st.held).forEach(e => { const qAll = sqFor(e), qN = sqNight(e); if (qAll && qN) return;
-    const p = R[e], ps = sqP(e), l = arr(st.held[e]).filter(x => !(x.nw ? qN : qAll));   /* QUIET6: nw = only the night window (staffDirect) */
+  if (!(await require('./automations.js').isOn('staff_text_alerts'))) return { sent: 0, held: 'staff_text_alerts' };   /* patch AUTOPANEL (staff texts go in data-entry mode) — HELDKEEP: asked before anything leaves the held list */
+  const opt = await _D.optouts(); let lost = [], hn = 0; const run = 'T' + t.toString(36) + Math.random().toString(36).slice(2, 7), fail = [];
+  const cl = await _D.kvCas(SKEY, v => { const st = loadState(v), was = arr(st.going); held = {}; lost = [];
+    st.going = was.filter(g => g && t - (+g.at || 0) < GOING_MS); was.filter(g => g && g.x && st.going.indexOf(g) < 0).forEach(g => { heldBack(st, g.e, g.x, lost, true); });
+    Object.keys(st.held).forEach(e => { const qAll = sqFor(e), qN = sqNight(e); if (qAll && qN) return;
+    const p = R[e], ps = sqP(e), l = arr(st.held[e]).filter(x => !(+x.after > t) && !(x.nw ? qN : qAll));   /* QUIET6: nw = only the night window (staffDirect) */
     const open = p ? !quietNow(p, t, hours) : false, leadOk = p ? (open || (morning && !(!p.qOff && inQuiet(p, t)))) : false, sqOk = !!ps && !(!ps.qOff && inQuiet(ps, t));
     const go = l.filter(x => x.ph ? true : x.sq ? sqOk : (x.from === 'lead' ? leadOk : open));   /* QUIET6: a staffDirect text (ph) goes to its own number */
     const keep = arr(st.held[e]).filter(x => go.indexOf(x) < 0);   /* QUIET6: what is still quiet stays held too */
-    if (go.length) { held[e] = go; if (keep.length) st.held[e] = keep; else delete st.held[e]; if (!R[e]) R[e] = ps || { name: e, phone: '' }; } });
-    return Object.keys(held).length ? st : undefined; });
+    if (go.length) { held[e] = go.map(x => Object.assign({}, x, { hid: run + (hn++) })); held[e].forEach(x => st.going.push({ e: e, at: t, x: x })); if (keep.length) st.held[e] = keep; else delete st.held[e]; if (!R[e]) R[e] = ps || { name: e, phone: '' }; } });
+    if (!st.going.length) delete st.going;
+    return Object.keys(held).length || was.length !== arr(st.going).length ? st : undefined; });
   const out = { sent: 0 };
+  if (cl && cl.ok === false) return Object.assign(out, { error: 'busy' });   /* the list did not take the change: nothing is sent, all stays held */
+  if (lost.length) await heldLost(lost, R);
   if (!Object.keys(held).length) return out;
-  if (!(await require('./automations.js').isOn('staff_text_alerts'))) return Object.assign(out, { held: 'staff_text_alerts' });   /* patch AUTOPANEL (staff texts go in data-entry mode) */
-  const opt = await _D.optouts(); let PTIX = null;
+  let PTIX = null; const took = []; Object.keys(held).forEach(e => held[e].forEach(x => took.push(x.hid)));
+  /* sent → off the going list at once (a run cut off later never sends it twice); not sent → back on the held list at the end */
+  const went = async (r, e, xs) => { if (!(r && r.ok)) { xs.forEach(x => fail.push({ e: e, x: x })); return; } const ids = xs.map(x => x.hid);
+    await _D.kvCas(SKEY, v => { const st = loadState(v), l = arr(st.going).filter(g => g && g.x && ids.indexOf(g.x.hid) < 0); if (l.length === arr(st.going).length) return undefined; if (l.length) st.going = l; else delete st.going; return st; }).catch(() => {}); };
   for (const e of Object.keys(held)) {
     /* HELDREASSIGN: a held "assigned to you" text goes only to someone still on that lead */
     try { const keep = []; for (const x of arr(held[e])) { const lid = x && (x.asgLead || (x.kind === 'assigned' && x.lsa && x.lsa.staffEmail && s(x.lsa.leadId)) || ''); if (!lid || (await _D.onLead(lid, e, pp)) !== false) keep.push(x);   /* texts held before this release carry lsa.leadId */ else out.dropped = (out.dropped || 0) + 1; } held[e] = keep; } catch (er) {}
@@ -836,7 +861,7 @@ async function flushHeld(){
     if (!arr(held[e]).length) continue;
     const p = R[e];
     for (const x of arr(held[e]).filter(y => y.ph)) {   /* QUIET6: staffDirect — the same text, to the number it was meant for */
-      if (opt[x.ph]) continue; try { const r = await sendL(x.ph, s(x.body || x.text).slice(0, 600), s(x.fromN) || fromNum(), 'staff', { kind: 'staff', email: e, overnight: true }); if (r && r.ok) out.sent++; } catch (e2) {} }
+      if (opt[x.ph]) continue; let r = null; try { r = await sendL(x.ph, s(x.body || x.text).slice(0, 600), s(x.fromN) || fromNum(), 'staff', { kind: 'staff', email: e, overnight: true }); if (r && r.ok) out.sent++; } catch (e2) {} await went(r, e, [x]); }
     if (!p.phone || opt[p.phone]) continue;
     const all = arr(held[e]).filter(y => !y.ph), pmA = all.filter(x => x.pmAsg && x.from === 'lead'), leadsH = all.filter(x => x.from === 'lead' && !x.pmAsg), sys = all.filter(x => x.from !== 'lead');   /* PMTEXTONLY: each held assignment text goes as itself (never bundled) */
     /* OVERNIGHT: each overnight lead as its own text (the same text it would have been, with its reply code), oldest first
@@ -844,24 +869,33 @@ async function flushHeld(){
     const bundles = leadsH.length > 1 ? bundleTexts(leadsH) : null;
     if (bundles) {
       let ok1 = false;
-      for (const b of bundles) { let r = null; try { r = await sendL(p.phone, b, leadNum(), undefined, { who: p.name, type: 'lead', overnight: true, bundle: leadsH.length }); } catch (e2) {} if (r && r.ok) { out.sent++; ok1 = true; } }
+      for (const b of bundles) { let r = null; try { r = await sendL(p.phone, b, leadNum(), undefined, { who: p.name, type: 'lead', overnight: true, bundle: leadsH.length }); } catch (e2) {} if (r && r.ok) { out.sent++; ok1 = true; } await went(r, e, leadsH.filter((x, i) => b.indexOf('\n' + (i + 1) + ') ') >= 0)); }
       if (ok1) { const ph = p.phone; const mine = leadsH.filter(x => x.lsa && (!x.lsa.adminsOnly || lsaAdmins().indexOf(low(e)) >= 0)); if (mine.length) await _D.kvCas(SKEY, v => { const st = loadState(v); let l = arr(st.lsa[ph]);
         mine.forEach(x => { const was = l.find(y => y.leadId === x.lsa.leadId); l = l.filter(y => y.leadId !== x.lsa.leadId); l.push(Object.assign({}, x.lsa, { at: new Date(now()).toISOString() }, was && was.done && !('done' in x.lsa) ? { done: was.done } : {})); }); st.lsa[ph] = l.slice(-12); return st; }).catch(() => {}); }
     }
     for (const x of pmA) {   /* PMTEXTONLY: the held assignment text, as itself, on the lead's activity ("assigned", overnight) */
       let r = null; try { r = await sendL(p.phone, s(x.body || x.text).slice(0, 600), leadNum(), undefined, { who: p.name, leadId: s(x.pmLog) || s(x.lsa && x.lsa.leadId), code: s(x.lsa && x.lsa.code), type: 'assigned', overnight: true }); } catch (e2) {}
+      await went(r, e, [x]);
       if (r && r.ok) { out.sent++; if (x.lsa) { const ph = p.phone; await _D.kvCas(SKEY, v => { const st = loadState(v); const l0 = arr(st.lsa[ph]), was = l0.find(y => y.leadId === x.lsa.leadId), l = l0.filter(y => y.leadId !== x.lsa.leadId); l.push(Object.assign({}, x.lsa, { at: new Date(now()).toISOString() }, was && was.done && !('done' in x.lsa) ? { done: was.done } : {})); st.lsa[ph] = l.slice(-12); return st; }).catch(() => {}); } }
     }
     for (const x of (bundles ? [] : leadsH)) {
       let r = null; try { r = await sendL(p.phone, s(x.body || x.text).slice(0, 600), leadNum(), undefined, { who: p.name, leadId: s(x.lsa && x.lsa.leadId), code: s(x.lsa && x.lsa.code), type: 'lead', overnight: true }); } catch (e2) {}
+      await went(r, e, [x]);
       if (r && r.ok) { out.sent++; if (x.lsa && (!x.lsa.adminsOnly || lsaAdmins().indexOf(low(e)) >= 0)) { const ph = p.phone; await _D.kvCas(SKEY, v => { const st = loadState(v); const l0 = arr(st.lsa[ph]), was = l0.find(y => y.leadId === x.lsa.leadId), l = l0.filter(y => y.leadId !== x.lsa.leadId); l.push(Object.assign({}, x.lsa, { at: new Date(now()).toISOString() }, was && was.done && !('done' in x.lsa) ? { done: was.done } : {})); st.lsa[ph] = l.slice(-12); return st; }).catch(() => {}); } }
     }
     for (const x of sys.filter(y => y.leadId && y.kind === 'assigned' && y.body)) {   /* ASGTEXT: the assignee's held text, as itself, on the lead's activity */
-      try { const r = await sendL(p.phone, s(x.body).slice(0, 600), fromNum(), undefined, { who: p.name, leadId: s(x.leadId), type: 'assigned', overnight: true }); if (r && r.ok) out.sent++; } catch (e2) {} }
+      let r = null; try { r = await sendL(p.phone, s(x.body).slice(0, 600), fromNum(), undefined, { who: p.name, leadId: s(x.leadId), type: 'assigned', overnight: true }); if (r && r.ok) out.sent++; } catch (e2) {} await went(r, e, [x]); }
     const sysOk = sys.filter(x => !(x.leadId && x.kind === 'assigned' && x.body)).filter(x => x.kind !== 'system' || p.system);   /* QUIET: every held alert (a system one only for whoever wants those) */
     if (sysOk.length) { const sys2 = sysOk; const text = sys2.length === 1 ? sys2[0].text : sys2.length + ' overnight alerts: ' + sys2.map(x => x.text).join(' · ');
-      try { const r = await sendL(p.phone, compose(0, text, sys2[0] && sys2[0].link), fromNum()); if (r && r.ok) out.sent++; } catch (e2) {} }
+      let r = null; try { r = await sendL(p.phone, compose(0, text, sys2[0] && sys2[0].link), fromNum()); if (r && r.ok) out.sent++; } catch (e2) {} await went(r, e, sys2); }
   }
+  /* the end: this run's texts leave the going list; the ones that did not go are held again */
+  let gone3 = [];
+  await _D.kvCas(SKEY, v => { const st = loadState(v), l = arr(st.going).filter(g => g && g.x && took.indexOf(g.x.hid) < 0); gone3 = [];
+    if (!fail.length && l.length === arr(st.going).length) return undefined;
+    fail.forEach(f => heldBack(st, f.e, f.x, gone3)); if (l.length) st.going = l; else delete st.going; return st; }).catch(() => {});
+  if (gone3.length) await heldLost(gone3, R);
+  if (fail.length) out.failed = fail.length;
   return out;
 }
 

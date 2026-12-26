@@ -139,10 +139,11 @@ const msg = (only, o) => SA.notify(Object.assign({ type: 'jobmsg', only, hold: t
   const HL = [{ email: OWN, title: 'a' }, { email: EMP, title: 'b' }];
   const portal = require(path.join(FN, 'portal.js'));
   require(path.join(FN, '_lib/newcust.js'))._t.set({ off: true });   /* the new-customers-only rule has its own test (NEWONLY) */
-  const kvl0 = portal._core.kvListUpdate; portal._core.kvListUpdate = async (k, fn) => { const r2 = fn(HL.slice()); taken = r2 && r2.list; return { ok: true }; };
+  const kvl0 = portal._core.kvListUpdate; portal._core.kvListUpdate = async (k, fn) => { const r2 = fn(HL.slice()); taken = taken || r2 && r2.list; return { ok: true }; };
   const dl0 = SQ.deliver; const got = [];
   NOW = C('08', '20:00'); const fl = await SQ.flush({ now: NOW });
-  ok(taken && taken.length === 1 && taken[0].email === EMP && fl.people === 1, 'the bundle at 8 PM takes the Owner\'s held push, keeps the employee\'s', { taken, fl });
+  ok(taken && taken.filter(x => x.taking).map(x => x.email).join() === OWN && taken.length === 2 && fl.people === 1,   /* taken = marked; it leaves the list once it went (HELDKEEP) */
+     'the bundle at 8 PM takes the Owner\'s held push, keeps the employee\'s', { taken, fl });
   NOW = C('09', '06:30'); taken = null; const fl2 = await SQ.flush({ now: NOW });
   ok(fl2.quiet === true && taken === null, 'nothing before 7 AM', fl2);
   portal._core.kvListUpdate = kvl0;
