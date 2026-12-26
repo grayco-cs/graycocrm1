@@ -261,8 +261,15 @@ async function run1(opts){
       if (hold) rep.held.push({ email: e, n: urgNow.length, why: hold });
       else {
         const d = await deliver(e, urgNow, g.base, { noText: !!obj(g.office)[e], key: 'appr:' + urgNow.map(function(it){ return it.ck; }).sort().join('+').slice(0, 200) });
-        urgNow.forEach(function(it){ seen[it.ck].n = 1; seen[it.ck].u = iso; seen[it.ck].how = d.how; seen[it.ck].sent = iso; });
-        st.last[e] = iso; rep.sent.push({ email: e, n: urgNow.length, how: d.how, url: d.m.url, title: d.m.title, urgent: true });
+        /* done only when it reached a phone or a mailbox; nobody reached ("none" / only the CRM) = tried again at the next runs, 3 times in all */
+        const got = d.how === 'push' || d.how === 'text' || d.how === 'email';
+        urgNow.forEach(function(it){ const x = seen[it.ck]; if (!got && (x.tr = (+x.tr || 0) + 1) < 3) return; x.n = 1; x.u = iso; x.how = d.how; x.sent = iso; });
+        if (got) st.last[e] = iso;
+        else {   /* no phone and no mailbox: the 🔔 rings, once (one that was texted is not belled too) */
+          const ring = urgNow.filter(function(it){ return !seen[it.ck].b && seen[it.ck].how !== 'bell'; });
+          for (const it of ring) { try { await D.bell([e], { kind: 'a_approvals', key: 'appr:' + it.ck, title: '✅ Approval waiting (urgent): ' + clip(it.title, 120), body: clip(it.sub, 100), link: linkOf(it, g.base) }); seen[it.ck].b = iso; } catch (er) {} }
+        }
+        rep.sent.push({ email: e, n: urgNow.length, how: d.how, url: d.m.url, title: d.m.title, urgent: true });
       }
     }
     Object.keys(seen).forEach(function(k){ if (!here[k] && !seen[k].gone) seen[k].gone = iso; });
