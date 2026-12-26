@@ -3,8 +3,6 @@
 <head>
 <script src="/fieldwatch.js" data-gc-fieldwatch></script><!-- patch FIELDWATCH (owner 12/16): what breaks for people is noticed silently (no names, no customer data) -->
 <script src="/portalwatch.js" data-gc-portalwatch></script><!-- patch PORTALWATCH (owner 12/15): a failure a sub hits is reported to the CRM (nothing is sent while all works; ends 2027-01-15) -->
-<script src="/gc-address.js"></script>
-<script src="/portal-i18n.js"></script>   <!-- patch PORTALLANG: 🌐 the portal in English, Español, العربية, 中文, 日本語, Tiếng Việt, 한국어 (the dictionary + the picker) -->
 <script>/* patch SUBJOBS: a staff preview of a sub's / customer's portal (#sp= / #cp=) — read only, this tab only, nothing stored */
 (function(){ try {
   var h = location.hash || '', m = /(?:^#|&)(sp|cp)=([A-Za-z0-9_-]{20,80})(?:&|$)/.exec(h); if (!m) return;
@@ -24,8 +22,6 @@
   });
 } catch (e) {} })();</script>
 <script>/* patch PORTALDOCS2: the "Sign in your GrayCo portal" e-mail link (#job=…&sign=<id>) — kept through sign-in, then the paper opens */try{var m=/[#&]sign=([A-Za-z0-9_.:%-]{3,120})/.exec(location.hash||'');if(m)sessionStorage.setItem('gc_sign_go',decodeURIComponent(m[1]));}catch(e){}</script>
-<script src="/trades-core.js"></script>   <!-- patch SUBTRADES: the master trade list + service areas (sign-up) -->
-<script src="/portal-signup.js"></script>   <!-- PORTALSIGNUP: "New here? Sign up" (Customer / Subcontractor / Supplier / Other) -->
 <script>
 /* patch LOGO: the GrayCo header on every document view in the portal (customer portal + sub portal): logo at the left, name, phone, licenses */
 window.gcDocHead = function(){
@@ -149,7 +145,8 @@ nav.tabs button{min-height:48px;border:none;background:transparent;font-family:i
 nav.tabs button[aria-selected="true"]{color:var(--navy);font-weight:700;box-shadow:inset 0 -3px 0 var(--gold)}
 .badge{display:inline-block;min-width:18px;height:18px;line-height:18px;border-radius:9px;background:#B42318;color:#fff;font-size:11px;font-weight:700;padding:0 5px;margin-left:4px}
 .empty{color:var(--mute);font-size:14px;text-align:center;padding:12px 0}
-.skel{height:84px;border-radius:14px;background:linear-gradient(90deg,#ece7dc,#f4f0e8,#ece7dc);background-size:200% 100%;animation:sk 1.2s infinite}
+.skel.gcload{height:auto;border-radius:0;background:none;animation:none;width:min(260px,62vw);margin:16vh auto}
+.skel:not(.gcload){height:84px;border-radius:14px;background:linear-gradient(90deg,#ece7dc,#f4f0e8,#ece7dc);background-size:200% 100%;animation:sk 1.2s infinite}
 @keyframes sk{to{background-position:-200% 0}}
 .lb{position:fixed;inset:0;background:rgba(6,12,20,.96);z-index:30;display:flex;flex-direction:column}
 .lb .top{display:flex;justify-content:space-between;align-items:center;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 6px;color:#fff;font-size:14px;gap:8px}
@@ -304,8 +301,6 @@ ul.tips{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;fo
 .rf input,.rf textarea{width:100%;min-height:46px;border:1px solid #C9C2B2;border-radius:10px;padding:8px 12px;font-size:16px;font-family:inherit;box-sizing:border-box}.rf textarea{min-height:70px}
 /* patch SUBTXT */.late-wrap{display:flex;flex-direction:column;gap:6px}.late-btn{min-height:38px;font-size:13px;border-color:#b45309;color:#9a3412;align-self:flex-start;padding:0 12px}.late-form{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--rule);border-radius:10px;background:#fffaf0}.late-ks{display:flex;gap:6px;flex-wrap:wrap}.late-ks .btn{min-height:38px;font-size:13px;padding:0 10px}.late-k[aria-pressed=true]{background:var(--navy2);color:#fff}.late-ta{width:100%;box-sizing:border-box;font:inherit;padding:8px;border:1px solid var(--rule);border-radius:8px}
 </style>
-<script src="/legal2.js"></script>   <!-- LEGAL2-patch: in the head so it is loaded before the signing code runs -->
-<script src="/portal-claimhelp.js"></script>   <!-- patch CLAIMHELP: "🛡 Your insurance claim" (insurance / restoration / mitigation jobs) -->
 <script src="/gc-hp.js" defer></script>   <!-- patch MAILGUARD: the hidden honeypot field (robots fill it; the server blocks them) -->
 </head>
 <body>
@@ -333,10 +328,18 @@ ul.tips{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;fo
     <button type="button" role="tab" data-tab="msgs" aria-selected="false">Messages</button>
   </div></nav>
   <main id="main">
-    <div class="skel"></div><div class="skel"></div><div class="skel"></div>
+    <div class="skel gcload"><div class="gclogo" role="img" aria-label="GrayCo"><style>.gclogo{position:relative;width:100%;aspect-ratio:728/266}.gclogo i,.gclogo b{position:absolute;inset:0;display:block;margin:0;font-style:normal}.gclogo svg{position:absolute;inset:0;width:100%;height:100%;display:block}.gclogo .gclr{overflow:hidden;animation:gclr 3s cubic-bezier(.6,.05,.25,1) infinite both;will-change:transform,opacity}.gclogo .gclr b{animation:gclb 3s cubic-bezier(.6,.05,.25,1) infinite both;will-change:transform}.gclogo .gcll{clip-path:inset(0 0 1.7% 0);animation:gcll 3s ease-out infinite both;will-change:transform,opacity}@keyframes gclr{0%{transform:translateX(-100%);opacity:1}17%,78%{transform:none;opacity:1}88%,100%{transform:none;opacity:0}}@keyframes gclb{0%{transform:translateX(100%)}17%,100%{transform:none}}@keyframes gcll{0%{opacity:0;transform:translateY(7%)}9%,70%{opacity:1;transform:none}80%,100%{opacity:0;transform:none}}@media(prefers-reduced-motion:reduce){.gclogo .gclr,.gclogo .gclr b,.gclogo .gcll{animation:none}}</style><i class="gclr" style="animation-delay:0s"><b style="animation-delay:0s"><svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -2 728 266" fill="none" stroke="#23272e" stroke-width="10.6" stroke-linecap="round" stroke-linejoin="round"><path d="M82.5 158.5 317 8 550 158.5"/></svg></b></i><i class="gclr" style="animation-delay:0.14s"><b style="animation-delay:0.14s"><svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -2 728 266" fill="none" stroke="#23272e" stroke-width="10.6" stroke-linecap="round" stroke-linejoin="round"><path d="M163.2 105V38.6H205.6V74"/></svg></b></i><i class="gclr" style="animation-delay:0.1s"><b style="animation-delay:0.1s"><svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -2 728 266" fill="none" stroke="#23272e" stroke-width="10.6" stroke-linecap="round" stroke-linejoin="round"><path d="M368.5 41 416 10.8 637 155.5"/></svg></b></i><i class="gcll" style="animation-delay:0.12s"><svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -2 728 266" fill="none" stroke="#23272e" stroke-width="10.6"><path d="M100.4 199.5V199A20.7 20.7 0 0 0 79.7 178.3H28.2A20.7 20.7 0 0 0 7.5 199V233.4A20.7 20.7 0 0 0 28.2 254.1H79.7A20.7 20.7 0 0 0 100.4 233.4V220.3H54"/></svg></i><i class="gcll" style="animation-delay:0.16s"><svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -2 728 266" fill="none" stroke="#23272e" stroke-width="10.6"><path d="M132.4 259.6V178.3H209.5A16 16 0 0 1 225.5 194.3V205.7A16 16 0 0 1 209.5 221.7H132.4M209.5 221.7A16 16 0 0 1 225.5 237.7V259.6"/></svg></i><i class="gcll" style="animation-delay:0.21s"><svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -2 728 266" fill="none" stroke="#23272e" stroke-width="10.6"><path d="M244.4 265.6 308.8 168M361.4 265.6 296.6 168M271 234.2H334"/></svg></i><i class="gcll" style="animation-delay:0.26s"><svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -2 728 266" fill="none" stroke="#23272e" stroke-width="10.6"><path d="M369 167.4 424.6 214 480 167.4M424.6 212V259.6"/></svg></i><i class="gcll" style="animation-delay:0.30s"><svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -2 728 266" fill="none" stroke="#23272e" stroke-width="10.6"><path d="M591 199.5V199A20.7 20.7 0 0 0 570.3 178.3H518.5A20.7 20.7 0 0 0 497.8 199V233.4A20.7 20.7 0 0 0 518.5 254.1H570.3A20.7 20.7 0 0 0 591 233.4V232.4"/></svg></i><i class="gcll" style="animation-delay:0.34s"><svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -2 728 266" fill="none" stroke="#23272e" stroke-width="10.6"><path d="M666 178.3H640.4A20.7 20.7 0 0 0 619.7 199V233.4A20.7 20.7 0 0 0 640.4 254.1H691.9A20.7 20.7 0 0 0 712.6 233.4V199A20.7 20.7 0 0 0 691.9 178.3H666"/></svg></i></div></div>   <!-- patch GCLOAD: the GrayCo loading logo -->
+<script>window.GCLOAD="<div class=\"skel gcload\"><div class=\"gclogo\" role=\"img\" aria-label=\"GrayCo\"><style>.gclogo{position:relative;width:100%;aspect-ratio:728/266}.gclogo i,.gclogo b{position:absolute;inset:0;display:block;margin:0;font-style:normal}.gclogo svg{position:absolute;inset:0;width:100%;height:100%;display:block}.gclogo .gclr{overflow:hidden;animation:gclr 3s cubic-bezier(.6,.05,.25,1) infinite both;will-change:transform,opacity}.gclogo .gclr b{animation:gclb 3s cubic-bezier(.6,.05,.25,1) infinite both;will-change:transform}.gclogo .gcll{clip-path:inset(0 0 1.7% 0);animation:gcll 3s ease-out infinite both;will-change:transform,opacity}@keyframes gclr{0%{transform:translateX(-100%);opacity:1}17%,78%{transform:none;opacity:1}88%,100%{transform:none;opacity:0}}@keyframes gclb{0%{transform:translateX(100%)}17%,100%{transform:none}}@keyframes gcll{0%{opacity:0;transform:translateY(7%)}9%,70%{opacity:1;transform:none}80%,100%{opacity:0;transform:none}}@media(prefers-reduced-motion:reduce){.gclogo .gclr,.gclogo .gclr b,.gclogo .gcll{animation:none}}<\/style><i class=\"gclr\" style=\"animation-delay:0s\"><b style=\"animation-delay:0s\"><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-4 -2 728 266\" fill=\"none\" stroke=\"#23272e\" stroke-width=\"10.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M82.5 158.5 317 8 550 158.5\"/><\/svg><\/b><\/i><i class=\"gclr\" style=\"animation-delay:0.14s\"><b style=\"animation-delay:0.14s\"><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-4 -2 728 266\" fill=\"none\" stroke=\"#23272e\" stroke-width=\"10.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M163.2 105V38.6H205.6V74\"/><\/svg><\/b><\/i><i class=\"gclr\" style=\"animation-delay:0.1s\"><b style=\"animation-delay:0.1s\"><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-4 -2 728 266\" fill=\"none\" stroke=\"#23272e\" stroke-width=\"10.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M368.5 41 416 10.8 637 155.5\"/><\/svg><\/b><\/i><i class=\"gcll\" style=\"animation-delay:0.12s\"><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-4 -2 728 266\" fill=\"none\" stroke=\"#23272e\" stroke-width=\"10.6\"><path d=\"M100.4 199.5V199A20.7 20.7 0 0 0 79.7 178.3H28.2A20.7 20.7 0 0 0 7.5 199V233.4A20.7 20.7 0 0 0 28.2 254.1H79.7A20.7 20.7 0 0 0 100.4 233.4V220.3H54\"/><\/svg><\/i><i class=\"gcll\" style=\"animation-delay:0.16s\"><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-4 -2 728 266\" fill=\"none\" stroke=\"#23272e\" stroke-width=\"10.6\"><path d=\"M132.4 259.6V178.3H209.5A16 16 0 0 1 225.5 194.3V205.7A16 16 0 0 1 209.5 221.7H132.4M209.5 221.7A16 16 0 0 1 225.5 237.7V259.6\"/><\/svg><\/i><i class=\"gcll\" style=\"animation-delay:0.21s\"><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-4 -2 728 266\" fill=\"none\" stroke=\"#23272e\" stroke-width=\"10.6\"><path d=\"M244.4 265.6 308.8 168M361.4 265.6 296.6 168M271 234.2H334\"/><\/svg><\/i><i class=\"gcll\" style=\"animation-delay:0.26s\"><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-4 -2 728 266\" fill=\"none\" stroke=\"#23272e\" stroke-width=\"10.6\"><path d=\"M369 167.4 424.6 214 480 167.4M424.6 212V259.6\"/><\/svg><\/i><i class=\"gcll\" style=\"animation-delay:0.30s\"><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-4 -2 728 266\" fill=\"none\" stroke=\"#23272e\" stroke-width=\"10.6\"><path d=\"M591 199.5V199A20.7 20.7 0 0 0 570.3 178.3H518.5A20.7 20.7 0 0 0 497.8 199V233.4A20.7 20.7 0 0 0 518.5 254.1H570.3A20.7 20.7 0 0 0 591 233.4V232.4\"/><\/svg><\/i><i class=\"gcll\" style=\"animation-delay:0.34s\"><svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-4 -2 728 266\" fill=\"none\" stroke=\"#23272e\" stroke-width=\"10.6\"><path d=\"M666 178.3H640.4A20.7 20.7 0 0 0 619.7 199V233.4A20.7 20.7 0 0 0 640.4 254.1H691.9A20.7 20.7 0 0 0 712.6 233.4V199A20.7 20.7 0 0 0 691.9 178.3H666\"/><\/svg><\/i><\/div><\/div>";</script>
   </main>
   <footer class="lic" data-gc-brand="1"><b>GrayCo Construction Services, LLC</b> &middot; <span data-gc-addr>4007 Broadway Rd, Bartlett, TN 38135</span><br><a href="tel:9015850944">(901) 585-0944</a> &middot; <a href="mailto:office@grayco-cs.com">office@grayco-cs.com</a><br>TN #85034 BCB &middot; AR #0486990627 &middot; MS #27769<br><span data-gc-legal-links="1" style="font-size:12px"><a href="/portal-terms.html" target="_blank" rel="noopener">Customer Portal Terms of Use</a> &middot; <a href="/privacy.html" target="_blank" rel="noopener">Privacy</a> &middot; <a href="/esign-consent.html" target="_blank" rel="noopener">E-SIGN Disclosure</a></span><br><span style="font-size:11px">Form rev. 10/26/2026</span></footer>
 </div>
+<!-- patch GCLOAD: after the logo, so a slow phone shows it at once -->
+<script src="/gc-address.js"></script>
+<script src="/portal-i18n.js"></script>   <!-- patch PORTALLANG: 🌐 the portal in English, Español, العربية, 中文, 日本語, Tiếng Việt, 한국어 (the dictionary + the picker) -->
+<script src="/trades-core.js"></script>   <!-- patch SUBTRADES: the master trade list + service areas (sign-up) -->
+<script src="/portal-signup.js"></script>   <!-- PORTALSIGNUP: "New here? Sign up" (Customer / Subcontractor / Supplier / Other) -->
+<script src="/legal2.js"></script>   <!-- LEGAL2-patch: in the head so it is loaded before the signing code runs -->
+<script src="/portal-claimhelp.js"></script>   <!-- patch CLAIMHELP: "🛡 Your insurance claim" (insurance / restoration / mitigation jobs) -->
 <script>
 (function(){
 'use strict';
@@ -711,7 +714,7 @@ function inviteOf(){
 }
 function signup(){
   $('tabs').hidden = true; $('hello').hidden = true;
-  $('main').innerHTML = '<div class="skel"></div>';
+  $('main').innerHTML = window.GCLOAD;
   loadApp(function(){
     var inv = inviteOf() || {};
     window.GCPartner.signup({ main: $('main'), lang: LANG, invite: inv.invite || '', job: inv.job || '', keep: SIGNUP_KEEP, back: function(email){ signin('pw', email || ''); },
@@ -759,7 +762,7 @@ function route(kind){
 function startPending(){
   if (window.GCI18N) window.GCI18N.partner(true);   /* patch PORTALLANG: subs keep English / Español */
   $('tabs').hidden = true; $('hello').hidden = true; $('signOut').hidden = !session;
-  $('main').innerHTML = '<div class="skel"></div>';
+  $('main').innerHTML = window.GCLOAD;
   var picked = ''; try { picked = localStorage.getItem('gc_lang') || ''; } catch (e) {}
   var host = {
     ended: function(){ store('gc_portal_s', ''); session = ''; signin(); },
@@ -773,7 +776,7 @@ function startPartner(){
   $('tabs').hidden = true;
   /* patch SUBPORTAL3: a sub's footer links the Sub Portal terms / privacy notice, not the customer portal's */
   try { var lk = document.querySelector('[data-gc-legal-links]'); if (lk) lk.innerHTML = window.GCLegal && window.GCLegal.linksHtml ? window.GCLegal.linksHtml('', 'sub') : '<a href="/sub-terms.html" target="_blank" rel="noopener">Sub Portal Terms of Use</a> &middot; <a href="/sub-privacy.html" target="_blank" rel="noopener">Sub Portal Privacy Notice</a> &middot; <a href="/esign-consent.html" target="_blank" rel="noopener">E-SIGN Disclosure</a>'; } catch (e) {}
-  $('main').innerHTML = '<div class="skel"></div><div class="skel"></div>';
+  $('main').innerHTML = window.GCLOAD;
   var host = {
     hello: function(big, small, line3){ $('hi').textContent = big; $('jobName').textContent = small; $('jobSub').textContent = line3 || ''; $('hello').hidden = false; },
     ended: function(){ store('gc_portal_s', ''); session = ''; notActive(); },
@@ -820,7 +823,7 @@ function picker(){
   V = null; $('tabs').hidden = true; $('hello').hidden = true;
   var main = $('main'); main.innerHTML = '';
   /* patch PROPMGR: a property manager's Home — every project by property, ＋ Request work / ＋ Unit turn, the boards, the profile (portal-pm.js) */
-  if (PMMODE && !window.GCPM && !PMTRIED) { main.innerHTML = '<div class="skel"></div><div class="skel"></div>'; pmReady(function(){ if (!V && !PID) picker(); }); return; }   /* the Home file is still on its way (slow phone) */
+  if (PMMODE && !window.GCPM && !PMTRIED) { main.innerHTML = window.GCLOAD; pmReady(function(){ if (!V && !PID) picker(); }); return; }   /* the Home file is still on its way (slow phone) */
   if (PMMODE && window.GCPM && window.GCPM.home) { try { window.GCPM.home(main, { jobs: JOBS, lang: LANG, preview: !!PREVIEW || !!window.__GC_PREVIEW__, open: function(pid, tab){ PID = pid; PHOTOS = null; MSGS = null; TAB = /^(home|pay|photos|docs|msgs)$/.test(tab || '') ? tab : 'home'; loadView(); } }); return; } catch (e) { main.innerHTML = ''; } }
   var s2w = sched2wCard(); if (s2w) main.appendChild(s2w);   /* patch SCHEDSYNC: one combined 2-week schedule for every job */
   main.appendChild(card(tr('pick'), [h('p', { class: 'muted', text: tr('pickNote') })].concat(JOBS.map(function(j){
@@ -844,7 +847,7 @@ function coBrand(c){
 }
 window._gcPortalReload = function(){ return loadView(); };   /* patch ESTSIGN: a newer paper: the estimate card is read again too */
 function loadView(){
-  $('main').innerHTML = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
+  $('main').innerHTML = window.GCLOAD;
   return api('view').then(function(r){
     if (!r.data || !r.data.ok) { notActive(r.data && r.data.error); return; }
     V = r.data;
@@ -1867,7 +1870,8 @@ function insPay(){
       h('div', null, [h('span', { class: 'muted', text: 'Your deductible' }), h('b', { text: usd(m.deductible) })]),
       h('div', null, [h('span', { class: 'muted', text: 'Upgrades / not covered' }), h('b', { text: usd(m.upgradesTotal) })]),
       h('div', null, [h('span', { class: 'muted', text: 'Paid by you' }), h('b', { text: usd(m.paidByYou) })]),
-      h('div', null, [h('span', { class: 'muted', text: 'Your balance' }), h('b', { text: usd(m.balance) })])])]);
+      h('div', null, [h('span', { class: 'muted', text: 'Your balance' }), h('b', { text: usd(m.checking > 0 ? m.askNow : m.balance) })])])]);
+  if (m.checking > 0) owe.appendChild(h('div', { class: 'muted', 'data-ins-checking': '1', text: 'We have a payment on this job and our office is checking who made it. ' + usd(m.checking) + ' of your part waits for that. You do not need to pay it right now.' }));
   (m.upgrades || []).forEach(function(u){ owe.appendChild(h('div', { class: 'line' }, [h('span', { text: u.title }), h('span', { text: usd(u.amount) })])); });
   owe.appendChild(h('div', { class: 'line total' }, [h('span', { text: 'Your part (deductible + upgrades)' }), h('span', { text: usd(m.youOwe) })]));
   owe.appendChild(h('div', { class: 'how' }, [h('b', { text: 'How to pay your part' }),
@@ -1950,7 +1954,7 @@ function reconnect(again){
     h('button', { type: 'button', class: 'btn gold', id: 'rcNow', text: tr('retryNow'), on: { click: function(){ go(); } } }),
     h('a', { class: 'btn', href: 'tel:9015850944', text: 'Call GrayCo ' + OFFICE })
   ]));
-  function go(){ stop(); main.innerHTML = '<div class="skel"></div><div class="skel"></div>'; again(); }
+  function go(){ stop(); main.innerHTML = window.GCLOAD; again(); }
   function onShow(){ if (!document.hidden) go(); }
   function stop(){ clearInterval(rcTimer); rcTimer = null; window.removeEventListener('online', go); document.removeEventListener('visibilitychange', onShow); }
   stop(); rcTimer = setInterval(function(){ if (!document.hidden) go(); }, 15e3);
@@ -3113,7 +3117,7 @@ function gcStart(){
   if (m && !PREVIEW_ANY) ls('gc_portal_g', G.tok);
   document.title = 'GrayCo — Project page';
   $('tabs').hidden = true; $('signOut').hidden = true;
-  $('main').innerHTML = '<div class="skel"></div><div class="skel"></div>';
+  $('main').innerHTML = window.GCLOAD;
   gcApi({ action: 'gc-view', preview: PREVIEW_ANY || undefined }).then(function(r){
     if (!r.data.ok) { if (r.status === 404) ls('gc_portal_g', ''); return gcStop(r.data.error || ('We could not load your project just now — call GrayCo ' + OFFICE)); }
     G.v = r.data; gcDraw();

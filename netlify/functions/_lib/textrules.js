@@ -131,6 +131,8 @@ function apprDeadline(raw){
 function apprUrgent(it, now){
   const r = obj(it && it.raw), m = obj(r.meta), t = typeof now === 'number' ? now : Date.now();
   if (r.emergency === true || m.emergency === true || /emergenc|call-?out/i.test(s(r.kind) + ' ' + s(r.type))) return 'emergency';
+  /* a customer's portal request marked Emergency carries it in urgency (a 24 to 48 hour service call is calm: it waits like the rest) */
+  if (/^emergency$/i.test(s(r.urgency) || s(m.urgency)) && !(r.calm === true || m.calm === true || r.notAsap === true || m.notAsap === true)) return 'emergency';
   if (r.urgent === true || m.urgent === true || /^(urgent|asap|emergency|critical)$/i.test(s(r.urgency) || s(m.urgency))) return 'urgent';
   const d = apprDeadline(r);
   if (isFinite(d) && d <= t + URGENT_H * H && d >= t - 12 * H) return 'deadline';

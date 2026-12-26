@@ -200,14 +200,35 @@ const ADMIN = { email: 'wes@grayco-cs.com', name: 'Wes Admin', role: 'admin', ad
   g = await call(PAT, 'GET', { pm: EM.est });
   ok(g.status === 403, 'a PM cannot read someone else\'s defaults', g.status);
 
+  console.log('8b. a job on hold (data-entry mode on): the visits held with it bring no text at all; Active brings the waiting one');
+  const hold = (ids, on) => schedule.forEach(r => { if (ids.indexOf(r.id) < 0) return; if (on) Object.assign(r, { heldByStatus: 'on_hold', heldAt: iso(T), heldWas: { scope: r.scope, tentative: false }, tentative: true, scope: 'tentative' }); else { r.heldByStatus = ''; r.tentative = false; r.scope = r.heldWas.scope; delete r.heldWas; } });
+  const HB = '9015557310', jobSt = v => { projects.find(p => p.id === 'P-10').status = v; };
+  setCM({}); T = CT('2026-12-29 09:30');
+  addLead('L-10', 'Holly Hold', HB, 'holly@example.com'); addJob('P-10', 'Hold Porch', 'L-10');
+  addAppt('S-10', { leadId: 'L-10', pid: 'P-10', date: '2027-01-05', time: '10:00', address: '10 Elm St' }); await run(); T += 10 * 60e3; await run();
+  ok(textsTo(HB).length === 1 && /^Welcome/.test(textsTo(HB)[0]), 'she was told about the first visit', textsTo(HB));
+  addAppt('S-11', { leadId: 'L-10', pid: 'P-10', date: '2027-01-06', time: '09:00', address: '10 Elm St' }); T += 10 * 60e3; await run();
+  hold(['S-10', 'S-11'], true); jobSt('on_hold'); T = CT('2026-12-29 13:00'); await run(); T = CT('2026-12-30 09:05'); await run(); T = CT('2026-12-30 11:00'); await run();
+  ok(textsTo(HB).length === 1, 'on hold: no confirmation of the waiting visit and no surprise "cancelled" text', textsTo(HB).slice(1));
+  ok((store().appts || {})['S-10'].status === 'set', 'the visit she knows about is not marked cancelled', (store().appts || {})['S-10']);
+  hold(['S-10', 'S-11'], false); jobSt('active'); T = CT('2026-12-30 12:00'); await run(); T += 10 * 60e3; await run();
+  ok(textsTo(HB).length === 2 && /set for .*9:00 AM/.test(textsTo(HB)[1]), 'active again: the waiting confirmation goes, once', textsTo(HB).slice(1));
+
   console.log('9. data-entry mode OFF: a later appointment → one confirmation, still no approval card');
   setCM({}); setKv('gc_automation_pause', { on: false }); P.reset();
-  T = CT('2026-12-30 09:00'); await run(); T += 10 * 60e3; await run();   /* the first run with data-entry mode off arms (nothing from before goes) */
+  T = CT('2026-12-30 14:00'); await run(); T += 10 * 60e3; await run();   /* the first run with data-entry mode off arms (nothing from before goes) */
   const n9 = textsTo('9015557302').length;
   addAppt('S-8', { leadId: 'L-2', pid: 'P-2', date: '2026-12-31', time: '15:00', address: '2 Elm St' }); T += 10 * 60e3; await run(); T += 10 * 60e3; await run();
   const c9 = textsTo('9015557302').slice(n9);
   ok(c9.length === 1 && /your appointment is set for .*3:00 PM/.test(c9[0]), 'one confirmation text', c9);
   ok(!cardsOf().length, 'no approval card', cardsOf().map(x => x.title));
+
+  console.log('10. the same with data-entry mode off');
+  T = CT('2026-12-30 15:30'); addAppt('S-12', { leadId: 'L-10', pid: 'P-10', date: '2027-01-07', time: '11:00', address: '10 Elm St' }); await run(); const n10 = textsTo(HB).length;
+  hold(['S-10', 'S-11', 'S-12'], true); jobSt('on_hold'); T = CT('2026-12-31 09:05'); await run(); T = CT('2026-12-31 11:00'); await run();
+  ok(textsTo(HB).length === n10, 'on hold: nothing goes', textsTo(HB).slice(n10));
+  hold(['S-10', 'S-11', 'S-12'], false); jobSt('active'); T = CT('2026-12-31 12:00'); await run(); T += 10 * 60e3; await run();
+  ok(textsTo(HB).length === n10 + 1 && /set for .*11:00 AM/.test(textsTo(HB)[n10]), 'active again: the one confirmation', textsTo(HB).slice(n10));
 
   console.log('\n' + pass + ' passed, ' + fail + ' failed');
   process.exit(fail ? 1 : 0);

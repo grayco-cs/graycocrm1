@@ -314,28 +314,30 @@ function liteScreened(items){
     .sort((a, b) => s(b.updatedAt) < s(a.updatedAt) ? -1 : s(b.updatedAt) > s(a.updatedAt) ? 1 : 0).slice(0, 400)
     .map(x => ({ id: s(x.id), at: s(x.updatedAt), why: s(x.dismissReason).slice(0, 200) }));
 }
+/* One save of one row: only if nobody wrote it since it was read, else read again and change again. It keeps trying for 8 seconds (in the
+   background half 30), not a fixed number of times: twenty e-mails at one moment all get their turn. tries: at most so many (a caller
+   that must be quick). Every save has its own stamp, to the microsecond (two saves in one millisecond are never taken for one). */
+let CAS_MS = 8000;
 async function kvCas(key, change, tries){
-  tries = tries || 6;
-  const T = await kvTable();
-  for (let i = 0; i < tries; i++) {
-    const cur = await kvRead(key);
-    const next = change(cur.v == null ? null : JSON.parse(JSON.stringify(cur.v)));
-    if (next === undefined) return { ok: true, unchanged: true, value: cur.v };
-    const at = nowIso();
-    let r;
-    if (cur.exists) {
-      r = await sb(T + '?key=eq.' + encodeURIComponent(key) + '&updated_at=eq.' + encodeURIComponent(cur.at), { method: 'PATCH',
+  const T = await kvTable(), NS = require('./_lib/kvlist.js').newStamp, end = process.hrtime.bigint() + BigInt(CAS_MS) * 1000000n, mine = [];
+  let bad = '';
+  for (let i = 0; ; i++) {
+    if (i) { if (tries ? i >= tries : (i >= 400 || process.hrtime.bigint() > end)) break; await new Promise(res => setTimeout(res, 20 + Math.random() * Math.min(900, 80 * Math.pow(1.5, Math.min(i, 6))))); }
+    let r, at = '', next, own = false;
+    try {
+      const cur = await kvRead(key);
+      if (cur.exists && mine.indexOf(require('./_lib/kvlist.js').micros(cur.at)) >= 0) { await leadSig(key, cur.v); return { ok: true, value: cur.v }; }   /* our save was in, only its answer got lost */
+      own = true; next = change(cur.v == null ? null : JSON.parse(JSON.stringify(cur.v))); own = false;
+      if (next === undefined) return { ok: true, unchanged: true, value: cur.v };
+      at = NS(cur.at);
+      if (cur.exists) r = await sb(T + '?key=eq.' + encodeURIComponent(key) + '&updated_at=eq.' + encodeURIComponent(cur.at), { method: 'PATCH',
         headers: { Prefer: 'return=representation' }, body: JSON.stringify({ value: next, updated_at: at }) });
-      if (r.ok) { const rows = await r.json().catch(() => []); if (Array.isArray(rows) && rows.length) { await leadSig(key, next); return { ok: true, value: next }; } }   /* patch LEADSEE: the marker */
-      else if (r.status >= 500) throw new Error('database write failed (' + r.status + ')');
-    } else {
-      r = await sb(T, { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ key, value: next, updated_at: at }) });
-      if (r.ok) { await leadSig(key, next); return { ok: true, value: next }; }   /* patch LEADSEE */
-      if (r.status >= 500) throw new Error('database write failed (' + r.status + ')');
-    }
-    await new Promise(res => setTimeout(res, 120 + Math.floor(Math.random() * 400)));
+      else r = await sb(T, { method: 'POST', headers: { Prefer: 'return=minimal' }, body: JSON.stringify({ key, value: next, updated_at: at }) });
+      if (r.ok) { const rows = cur.exists ? await r.json().catch(() => []) : [1]; if (Array.isArray(rows) && rows.length) { await leadSig(key, next); return { ok: true, value: next }; } }   /* patch LEADSEE: the marker */
+    } catch (e) { if (own) throw e; bad = s(e && e.message) || 'network'; if (at) mine.push(require('./_lib/kvlist.js').micros(at)); if (i >= 4) throw e; continue; }
+    if (r.status >= 500) { bad = 'database write failed (' + r.status + ')'; mine.push(require('./_lib/kvlist.js').micros(at)); if (i >= 4) throw new Error(bad); }
   }
-  throw new Error('the lead inbox was busy — try again');
+  throw new Error(bad || 'the lead inbox was busy — try again');
 }
 async function kvPut(key, value){
   const r = await sb((await kvTable()) + '?on_conflict=key', { method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: JSON.stringify({ key, value, updated_at: nowIso() }) });
@@ -356,9 +358,22 @@ async function storeFile(buf, type, name){
 }
 
 /* ── 2. the e-mail itself, from Resend (the webhook carries metadata only) ─── */
+/* null = it says no (not there, no key). Busy (429) or down: asked again a few times, then thrown — an e-mail is never kept with an empty
+   text or without its files because the mail service was busy for a moment (the whole e-mail is tried again later). */
+const LOADING = 'the mail service did not give the whole e-mail yet';
+async function askAgain(get){
+  let last = null;
+  for (let i = 0; i < 4; i++) {
+    if (i) { const ra = last && last.headers && last.headers.get ? parseFloat(last.headers.get('retry-after')) : NaN; await new Promise(z => setTimeout(z, Math.min(5000, (ra > 0 ? ra * 1000 : 300 * Math.pow(2, i)) + Math.random() * 300))); }
+    try { last = await get(); if (last && (last.ok || (last.status >= 400 && last.status < 500 && last.status !== 408 && last.status !== 429))) return last; } catch (e) { last = null; }
+  }
+  return null;
+}
 async function resendGet(path){
   const key = env('RESEND_API_KEY'); if (!key) return null;
-  try { const r = await fetch('https://api.resend.com' + path, { headers: { Authorization: 'Bearer ' + key } }); return r.ok ? await r.json() : null; } catch (e) { return null; }
+  const r = await askAgain(() => fetch('https://api.resend.com' + path, { headers: { Authorization: 'Bearer ' + key } }));
+  if (!r) throw new Error(LOADING);
+  try { return r.ok ? await r.json() : null; } catch (e) { throw new Error(LOADING); }
 }
 function typeOf(a){
   let t = low(a.content_type || a.contentType || a.type || a.mime_type || a.mimeType).split(';')[0];
@@ -384,22 +399,23 @@ function groupSender(raw, H, replyTo){
   }
   return null;
 }
-async function readMail(data){
+async function readMail(data, asIs){   /* asIs: after a day of tries, take what there is (a file that cannot be loaded is named on the record) */
   const d = data || {};
+  const get = async path => { try { return await resendGet(path); } catch (e) { if (asIs) return null; throw e; } };
   const id = s(d.email_id || d.emailId || d.id);
-  let full = id ? await resendGet('/emails/receiving/' + encodeURIComponent(id)) : null;
+  let full = id ? await get('/emails/receiving/' + encodeURIComponent(id)) : null;
   if (full && full.data && !full.subject && !full.text) full = full.data;
   const m = Object.assign({}, d, full || {});
   let atts = arr(d.attachments).slice();
   if (id) {   /* always ask: the webhook does not always list the attachments */
-    const al = await resendGet('/emails/receiving/' + encodeURIComponent(id) + '/attachments');
+    const al = await get('/emails/receiving/' + encodeURIComponent(id) + '/attachments').catch(e => { if (!atts.length) throw e; return null; });
     const a2 = al && (Array.isArray(al.data) ? al.data : (Array.isArray(al) ? al : null));
     if (a2 && a2.length) { const by = {}; atts.forEach(a => { if (a && a.id) by[a.id] = a; }); atts = a2.map(a => Object.assign({}, by[a.id] || {}, a)); }
     else {   /* patch MAILFIX: the list call failed — ask for each attachment the webhook named (its signed download_url) */
       const one = [];
       for (const a of atts.slice(0, MAX_FILES)) {
         if (!a || !a.id || a.content || a.download_url) { one.push(a); continue; }
-        const g = await resendGet('/emails/receiving/' + encodeURIComponent(id) + '/attachments/' + encodeURIComponent(a.id));
+        const g = await get('/emails/receiving/' + encodeURIComponent(id) + '/attachments/' + encodeURIComponent(a.id));
         one.push(Object.assign({}, a, (g && (g.data && !g.download_url ? g.data : g)) || {}));
       }
       atts = one.concat(atts.slice(MAX_FILES));
@@ -414,11 +430,11 @@ async function readMail(data){
     if (files.length >= MAX_FILES) { skipped.push({ name, why: 'more than ' + MAX_FILES + ' files in one e-mail' }); continue; }
     let buf = null;
     if (a.content) { try { buf = Buffer.from(String(a.content), 'base64'); } catch (e) {} }
-    else if (a.download_url || a.downloadUrl || a.url) { try { const r = await fetch(a.download_url || a.downloadUrl || a.url); if (r.ok) buf = Buffer.from(await r.arrayBuffer()); } catch (e) {} }
+    else if (a.download_url || a.downloadUrl || a.url) { let busy = false; try { const r = await askAgain(() => fetch(a.download_url || a.downloadUrl || a.url)); if (!r) busy = true; else if (r.ok) buf = Buffer.from(await r.arrayBuffer()); } catch (e) { busy = true; } if (busy && !asIs) throw new Error(LOADING); }
     if (!buf || !buf.length) { skipped.push({ name, why: 'could not be downloaded' }); continue; }
     if (buf.length > MAX_BYTES) { skipped.push({ name, why: 'over 25 MB — use the plan link instead' }); continue; }
     if (type === 'application/pdf' && buf.slice(0, 5).toString('latin1') !== '%PDF-') { skipped.push({ name, why: 'not a real PDF' }); continue; }
-    files.push({ name, type, size: buf.length, buf });
+    files.push(Object.assign({ name, type, size: buf.length, buf }, /inline/i.test(s(a.content_disposition || a.disposition)) ? { inline: true } : {}));
   }
   const html = s(m.html);
   const H0 = headerMap(m.headers || d.headers), via = groupSender(s(m.from || d.from), H0, m.reply_to || m.replyTo || d.reply_to);   /* patch VIAGROUP */
@@ -1123,11 +1139,11 @@ async function bidsKind(mail){
 async function unsortedBidsMail(mail0){
   const SB = require('./_lib/subbids.js'), mail = SB.unforward(mail0);   /* patch BIDSITEOK */
   const id = 'sbu_' + itemId('unsorted|' + (mail.messageId || mail.id || (mail.from.email + mail.subject + mail.date)));
-  if (arr(await kvGet(KV_SUBBIDS)).some(x => x && x.id === id)) return { ok: true, already: true, id };
-  const files = [];
+  const have = arr(await kvGet(KV_SUBBIDS)), SM = require('./_lib/mailsame.js'), twin = have.find(x => x && (x.id === id || SM.same(mail0, x))); if (twin) return { ok: true, already: true, id: twin.id };
+  const pb = SM.paperIn(mail0, have), files = [];
   for (const f of mail.files) { const st = await storeFile(f.buf, f.type, f.name); files.push({ name: f.name, type: f.type, size: f.size, ref: st.ref, stored: st.stored }); }
   const rec = { id, at: nowIso(), kind: 'unsorted', status: 'unsorted', sub: SB.subName(mail), subject: s(mail.subject).slice(0, 240), text: s(mail.text).replace(/\n>.*$/s, '').slice(0, 3000),
-    files, jobId: '', jobTitle: '', leadId: '', match: '', estimator: '' };
+    files, jobId: '', jobTitle: '', leadId: '', match: pb ? SM.doubleOf(pb.row) : '', estimator: '', sg: SM.sig(mail0) };
   /* patch MYSCOPE (owner 12/8): an unsorted sub bid is on no estimator's bid → no estimator (the owners / office sort it), not the Senior Estimator seat */
   await kvCas(KV_SUBBIDS, v => arr(v).filter(x => x && x.id !== id).concat([rec]).slice(-500));
   return { ok: true, id, unsorted: true };
@@ -1136,7 +1152,12 @@ async function subBidFromEmail(mail0){
   const SB = require('./_lib/subbids.js');
   const id = 'sbe_' + itemId('subbid|' + (mail0.messageId || mail0.id || (mail0.from.email + mail0.subject + mail0.date)));
   const have = arr(await kvGet(KV_SUBBIDS));
-  if (have.some(x => x && x.id === id)) return { ok: true, already: true, id };
+  const old = have.find(x => x && x.id === id);
+  /* kept already, but the server stopped before the job's people were told (`told` is not there yet) → only that is left to do */
+  if (old && (old.told || !(Date.now() - Date.parse(old.at) < 3 * 864e5))) return { ok: true, already: true, id };
+  /* the very same e-mail under another Message-ID (a mailbox copy, sent twice): once. Anything else is a bid of its own, with "Possible double of …" when it has a paper that came before (_lib/mailsame.js) */
+  const SM = require('./_lib/mailsame.js'), twin = have.find(x => x && x.id !== id && x.kind !== 'reply' && SM.same(mail0, x)); if (twin) return { ok: true, already: true, id: twin.id };
+  const pb = SM.paperIn(mail0, have.filter(x => x && x.id !== id));
   const mail = SB.unforward(mail0);   /* patch BIDSITEOK: a staff forward → the original sender is the bidder */
   const jobs = await portalJobs();
   let m = SB.matchJobNoted(mail, jobs);   /* patch MAILQUOTE: the job GrayCo's own note names comes first */
@@ -1153,9 +1174,11 @@ async function subBidFromEmail(mail0){
   const rec = { id, at: nowIso(), sub: SB.subName(mail), subject: s(mail.subject).slice(0, 240), text: s(mail.text).replace(/\n>.*$/s, '').slice(0, 3000),
     files, jobId: m ? m.job.id : '', jobTitle: m ? m.job.title : '', leadId: m ? m.job.leadId : '', match: m ? m.why.join(', ') : '', estimator: est ? est.email : '', status: m ? 'matched' : 'unmatched' };
   if (mail.fwdBy) rec.fwdBy = mail.fwdBy;   /* patch BIDSITEOK: who on staff forwarded it (shown as "✉ forwarded by …") */
+  rec.sg = SM.sig(mail0); if (pb) rec.dbl = { of: s(pb.row.id), why: SM.doubleOf(pb.row) + ' (it has the paper ' + pb.name.slice(0, 60) + ' too)' };
   if (s(mail0.messageId)) rec.mid = s(mail0.messageId).slice(0, 300);   /* patch MAILQUOTE: a later staff reply in this thread finds it */
   if (arr(mail.staffNotes).length) rec.staffNotes = mail.staffNotes.map(n => ({ at: nowIso(), by: n.by, text: s(n.text).slice(0, 1500), via: 'forward' })).filter(n => n.text);   /* patch MAILQUOTE: GrayCo's words — staff only */
-  await kvCas(KV_SUBBIDS, v => arr(v).filter(x => x && x.id !== id).concat([rec]).slice(-500));
+  if (rec.dbl) rec.staffNotes = arr(rec.staffNotes).concat([{ at: nowIso(), by: { email: '', name: 'CRM' }, text: rec.dbl.why, via: 'double' }]);
+  await kvCas(KV_SUBBIDS, v => arr(v).some(x => x && x.id === id) ? undefined : arr(v).concat([rec]).slice(-500));
   const told = await subBidMailTo(rec, contacts);
   try { await kvCas(KV_SUBBIDS, v => { const l = arr(v); const x = l.find(y => y && y.id === id); if (!x) return undefined; x.told = { ok: told.ok, to: told.to || [], held: told.held || [], already: told.already || [], why: told.why || '' }; return l; }); } catch (e) {}
   if (rec.jobId && arr(rec.staffNotes).length) { try { await require('./bid-hub.js')._test.noteToJob(rec.jobId, rec.staffNotes, rec); } catch (e) {} }   /* patch MAILQUOTE: the note on the job (staff only) */
@@ -1174,11 +1197,13 @@ function recvKind(evt){
   const d = (evt && (evt.data || evt)) || {};
   const to = list(d.to).concat(list(d.cc)).map(x => x.email);
   const hit = (name) => to.some(e => e === name + '@in.grayco-cs.com' || e === name + '@grayco-cs.com');
-  return ['invoices', 'receipts', 'leads', 'bids', 'crm'].filter(hit)[0] || '';   /* patch CRMINBOX: + crm@ */
+  return ['invoices', 'receipts', 'leads', 'bids', 'crm'].filter(hit)[0] || (hit('subs') || to.some(e => /^sub\+[^@]+@in\.grayco-cs\.com$/.test(e)) ? 'subs' : '');   /* patch CRMINBOX: + crm@ */
 }
 function outcomeOf(r){
   const b = (r && r.body) || {}, st = r ? r.status : 0;
+  if (st >= 500 && b.again) return { stored: false, what: 'Not filed yet, the CRM tries again by itself (' + s(b.error || 'status ' + st).replace(/\s*[—-]\s*(please )?retry\.?$/i, '').slice(0, 150) + ')', retry: true };
   if (st >= 500 || b.ok === false) return { stored: false, what: 'error: ' + s(b.error || 'status ' + st).slice(0, 160), retry: true };
+  if (b.quarantined) return { stored: true, what: 'waiting for an Admin: held by the mail guard (' + s(b.why).slice(0, 110) + ')' };
   if (b.ignored) return { stored: false, what: 'ignored: ' + s(b.ignored).slice(0, 140), retry: true };
   if (b.inbox === 'subreply') return b.stored ? { stored: true, what: b.thread ? 'saved: sub reply on the job\'s messages' : b.bid ? 'saved: bidder reply on the bid job' : 'saved: sub reply in 💬 Messages → 📥 Unsorted' } : { stored: false, what: b.already ? 'already filed' : 'ignored: ' + s(b.why || 'not kept').slice(0, 140) };   /* patch SUBREPLY */
   if (b.inbox === 'leadlog') return b.stored ? { stored: true, what: 'saved: e-mail on a lead (Notes & activity)' } : { stored: false, what: 'ignored: ' + s(b.why || 'not kept').slice(0, 140) };   /* patch LEADLOG */
@@ -1186,7 +1211,7 @@ function outcomeOf(r){
   if (b.inbox === 'history') return b.stored ? { stored: true, what: 'saved: job e-mail history' + (b.pid ? ' (job ' + s(b.pid) + ')' : '') } : { stored: false, what: 'ignored: taken for an e-mail-history copy and thrown away (' + s(b.why || 'not a job e-mail') + ')', retry: true };
   if (b.inbox === 'sub-invoices' || b.inbox === 'receipts') {
     if (b.notice) return { stored: true, what: 'saved: Gmail forwarding code (office To-Do)' };
-    if (b.already) return { stored: true, what: b.sameFileAs ? 'already in the CRM (the same file came in before: ' + s(b.sameFileAs) + ')' : 'already in the CRM (' + s(b.id) + ')' };
+    if (b.already) return { stored: true, what: b.sameMailAs ? 'already in the CRM (the same e-mail came in before: ' + s(b.sameMailAs) + ')' : 'already in the CRM (' + s(b.id) + ')' };
     if (b.kind === 'receipt') return { stored: true, what: 'waiting for the office: receipt (📧 Receipts e-mailed in)' };
     if (b.route === 'book') return { stored: true, what: 'saved: sub invoice on job ' + (s(b.job) || s(b.jobId) || '?') + ' (to approve)' };
     return { stored: true, what: 'waiting to match: ' + (s(b.why) || s(b.route) || 'pick the job') + ' (✅ Approvals → 🧾 Match this invoice)' };
@@ -1228,6 +1253,50 @@ async function mailRecv(evt, r, opts){
   return row;
 }
 
+/* ── no e-mail is lost (_lib/mailkeep.js): its own row before the work, tries for up to two minutes, then picked up every 10 minutes ── */
+function keepApi(){ return require('./_lib/mailkeep.js').make({ sb: sb, table: kvTable }); }
+const TRY_MS = 120000, DAY_TRIES = 30;
+let TRY_WAIT = i => Math.min(30000, 3000 * Math.pow(1.7, i)) * (0.7 + Math.random() * 0.6);
+/* o: { ms (how long to keep trying), rerun, inline, before (tries already made) }. Every try starts from the e-mail as it came; each inbox
+   keeps an e-mail once (its Message-ID), so a second try never makes a second record. */
+async function fileMail(evt, o){
+  o = o || {}; const K = keepApi(), end = Date.now() + (o.ms || 0), raw = JSON.stringify(evt); let r = null, n = 0;
+  for (;;) {
+    const last = Date.now() >= end;
+    r = await processEvent(JSON.parse(raw), { inline: !!o.inline, rerun: !!o.rerun, again: n > 0 || (o.before || 0) > 0, asIs: (o.before || 0) >= DAY_TRIES, last });
+    n++;
+    if (!r || r.status < 500 || last) break;
+    await new Promise(z => setTimeout(z, Math.min(TRY_WAIT(n - 1), Math.max(0, end - Date.now()))));
+  }
+  const out = outcomeOf(r), b = (r && r.body) || {}, ok = !!r && r.status < 500;
+  try { await K.finish(evt, { ok, what: out.what, stored: out.stored, inbox: b.inbox, ref: b.id }, n); } catch (e) {}
+  return r;
+}
+/* bid-alerts.js, every 10 minutes: what was not filed (busy database, a server that stopped in the middle) → tried again */
+async function pickUp(opts){
+  opts = opts || {}; const K = keepApi(), now = Date.now(), out = { open: 0, taken: 0, filed: 0 };
+  if (!dbReady()) return out;
+  const rows = await K.open(200); out.open = rows.length;
+  const ids = rows.filter(x => K.due(x.v, now)).map(x => x.v.id).slice(0, 40); out.due = ids.length;
+  if (!ids.length) return out;
+  if (!opts.here && await handOff(JSON.stringify({ type: 'mail.retry', ids }))) { out.handed = true; return out; }
+  return Object.assign(out, await retryMail(ids, opts.ms || 15000));
+}
+async function retryMail(ids, ms){
+  const K = keepApi(), end = Date.now() + ms, out = { taken: 0, filed: 0 };
+  for (const id of ids) {
+    if (Date.now() > end) break;
+    let x = null; try { x = await K.get(id); } catch (e) { x = null; }
+    if (!x || !K.due(x.v, Date.now()) || !x.v.evt) continue;
+    let v = null; try { v = await K.claim(x); } catch (e) { v = null; } if (!v) continue;
+    out.taken++;
+    const r = await fileMail(v.evt, { ms: 0, rerun: !!v.evt.rerun, before: Math.max(1, v.tries || 0) });
+    if (r && r.status < 500) out.filed++;
+    (r && r.status < 500 ? console.log : console.error)(logLine(v.evt, r, 0));
+  }
+  return out;
+}
+
 /* patch MAILC: every e-mail this webhook gets is noted for the Email Center's "📥 All company mail" (who, to which
    address, the subject, what the CRM did — never the body). The note never holds up or changes the result. */
 async function processEvent(evt, opts){
@@ -1237,36 +1306,15 @@ async function processEvent(evt, opts){
   opts.mgRelease = opts.mgRelease || MGd.releaseOk(evt);
   try { r = await MGd.within('inbound', () => processEventCore(evt, opts)); }   /* patch MAILGUARD: AI readers count against the reader budget */
   catch (e) { r = { status: 503, body: { ok: false, error: 'could not handle this e-mail yet (' + s(e && e.message).slice(0, 160) + ') — retry' } }; }   /* patch MAILFIX: a throw is an outcome too */
-  try { await mailRecv(evt, r, opts); } catch (e) {}   /* patch MAILFIX: 📬 Mail received */
+  if (r && r.status >= 500 && r.body && !opts.inline) r.body.again = true;
+  if (!(r && r.status >= 500 && opts.last === false)) try { await mailRecv(evt, r, opts); } catch (e) {}   /* patch MAILFIX: 📬 Mail received */
+  if (r && r.status >= 500 && opts.last === false) return r;   /* it is tried again in a moment: noted once, at the end */
   try { await require('./_lib/mailcenter.js').log(evt, r, { kvCas }); } catch (e) {}
   try { await require('./_lib/sentlog.js').onInboundEvent(evt); } catch (e) {}   /* patch SENTLOG: a reply answers a waiting request */
   const mc = opts._w9mail;   /* patch COIREQ: the same e-mail, for our insurance agent's COI reply */
   try { const m9 = opts._w9mail; opts._w9mail = null; if (m9 && r && r.status < 500) await require('./_lib/w9auto.js').onInbound(m9, r); } catch (e) {}
   try { if (mc && r && r.status < 500) { const cq = await require('./_lib/coireq.js').onInbound(mc); if (cq && cq.hit) console.log('[coireq] ' + JSON.stringify({ matched: !!cq.matched, by: cq.by || '', already: !!cq.already })); } } catch (e) { try { console.log('[coireq] not kept: ' + String(e && e.message).slice(0, 120)); } catch (x) {} }   /* patch COIREQ: the agent's COI → the request (never a guess) */   /* patch W9AUTO: a company asking for GrayCo's W-9 → a reply on ✅ Approvals (never sent by itself) */
   return r;
-}
-/* patch SEENKEEP: "the same file was already received" is the guard's flood count — it counts a file that only passed through (the
-   e-mail-history copy, leads@, a mailbox copy) or that the office SET ASIDE, so a forwarded invoice, receipt or sub's bid was ignored
-   although it is nowhere in the CRM. A repeated file stays out only when that inbox still HAS it: invoices@ / receipts@ (gc_mail_money,
-   not set aside), bids@ (the sub bids list); crm@ keeps one card per file itself. Never touches a blocked / unknown / forged hold. */
-async function notLost(mail, data, rc, all, sk, g){
-  const out = all.filter(f => arr(mail.files).indexOf(f) < 0), why = arr(mail.skipped).slice(sk);
-  const rep = out.filter((f, i) => f && f.buf && /already received/.test(s(why[i] && why[i].why)));
-  if (!rep.length) return g;
-  const MM = require('./_lib/money-mail.js'), mk = MM.kindOf(rc, mail.headers), crm = !mk && require('./_lib/crminbox.js').forCrm(data, mail.headers);
-  if (!mk && !crm && !forBids(mail, data)) return g;
-  const have = new Set();
-  try {
-    if (mk) { const dp = require('./_lib/money-box.js').moneyDeps(storeFile, {}), cur = await dp.kvListRead('gc_mail_money'), done = (await dp.doneRead()) || {};
-      arr(cur && cur.list).forEach(x => { if (x && x.kind === mk && !(done[x.id] && done[x.id].skip)) arr(x.files).forEach(f => { if (f && f.sha) have.add(s(f.sha)); }); }); }
-    else if (!crm) arr(await kvGet(KV_SUBBIDS)).forEach(x => arr(x && x.files).forEach(f => { const m = /[0-9a-f]{64}/.exec(s(f && f.ref)); if (m) have.add(m[0]); }));
-  } catch (e) {}   /* cannot tell → keep the paper (that inbox's own duplicate check still runs) */
-  let back = rep.filter(f => !have.has(sha256(f.buf)));
-  if (!back.length && mk && !arr(mail.files).length) back = rep;   /* all of it is there: money-mail answers "already in the CRM" and notes the other mailbox */
-  if (!back.length) return g;
-  mail.files = all.filter(f => arr(mail.files).indexOf(f) >= 0 || back.indexOf(f) >= 0);
-  const gone = back.map(f => why[out.indexOf(f)]); mail.skipped = arr(mail.skipped).filter(x => gone.indexOf(x) < 0);
-  return g && g.body && g.body.guard === 'dup' ? null : g;
 }
 /* patch BIDCOPY: the copy of a bid board's invite to a person's own GrayCo inbox (the Google routing copies: invoicecopy@ / the e-mail history) */
 const BOARD_MAIL = /(^|\.)(buildingconnected\.com|planhub\.com|planhubprojects\.com|isqft\.com|constructconnect\.com|smartbidnet\.com|pantera(tools|bid)\.com|bidclerk\.com|procoretech\.com|procore\.com)$/i;
@@ -1285,9 +1333,9 @@ async function processEventCore(evt, opts){
   const data = (evt && (evt.data || evt)) || {};
   /* mail plainly for the bill or claim inbox (same webhook) is not even downloaded */
   if (otherInbox(data)) return { status: 200, body: { ok: true, ignored: 'not addressed to the bid inbox' } };
-  if (!opts.mgRelease) { const g = await require('./_lib/mailguard.js').pre(data, 'bid'); if (g) return g; }   /* patch MAILGUARD: blocked sender / paused address / flood → quarantine (nothing downloaded) */
-  const mail = await readMail(data);
-  if (!opts.mgRelease) { let rc = []; try { rc = recipients(mail, data); } catch (e) { rc = []; } const all = arr(mail.files).slice(), sk = arr(mail.skipped).length; let g = await require('./_lib/mailguard.js').post(data, mail, rc, 'bid'); g = await notLost(mail, data, rc, all, sk, g);   /* patch SEENKEEP */ if (g) return g; }   /* patch MAILGUARD: crm@ team + SPF/DKIM/DMARC, known senders, file caps + repeats */
+  if (!opts.mgRelease) { const g = await require('./_lib/mailguard.js').pre(data, 'bid', { again: !!opts.again }); if (g) return g; }   /* patch MAILGUARD: blocked sender / paused address / flood → quarantine (nothing downloaded) */
+  const mail = await readMail(data, opts.asIs);
+  if (!opts.mgRelease) { let rc = []; try { rc = recipients(mail, data); } catch (e) { rc = []; } const g = await require('./_lib/mailguard.js').post(data, mail, rc, 'bid'); if (g) return g; }   /* patch MAILGUARD: crm@ team + SPF/DKIM/DMARC, known senders, file caps + repeats */
   opts._w9mail = mail;   /* patch W9AUTO */
   /* patch INVMAIL: a Google routing-rule copy of mail to the owners (Owner 1 / Owner 2) / office@ (envelope: invoicecopy@in.grayco-cs.com) — only the
      invoice detector reads it (an invoice → the invoices@ intake, a receipt → the receipts flow, unsure → 📥 Possible invoices from
@@ -1496,7 +1544,7 @@ async function processEventCore(evt, opts){
       try { const ur = await unsortedBidsMail(mail);
         /* patch BIDSFWD (owner 11/25: "yes for bids to office if CRM can't sort it"): a bids@ e-mail the CRM could not sort also goes to office@
            (the same forward as leads@'s "not a lead": never our own mail, a forward, spam / a pitch or a blocked sender; once per e-mail) */
-        let fw = null; if (!ur.already) { try { fw = await leadsFwd(mail, 'bids@', 'the CRM could not sort it'); } catch (e) { fw = { forwarded: false, why: s(e && e.message).slice(0, 80) }; } }
+        let fw = null; { try { fw = await leadsFwd(mail, 'bids@', 'the CRM could not sort it'); } catch (e) { fw = { forwarded: false, why: s(e && e.message).slice(0, 80) }; } }
         return { status: 200, body: Object.assign({ inbox: 'unsorted' }, ur, { officeFwd: fw }, bidDocsOut ? { bidDocs: bidDocsOut } : {}) }; }
       catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not keep this bids@ e-mail yet (' + (e && e.message) + ') — retry.' } }; }
     }
@@ -1702,7 +1750,13 @@ async function bfApi(event, qs, who, C){
     await kvCas(KV, v => { let items = arr(v); results.length = 0; recs.forEach(r => { const o = bfUpsert(items, r); items = o.items; results.push({ action: o.action, id: o.id, title: r.title, sooner: o.sooner, prNew: o.prNew, dueMove: o.dueMove }); });   /* patch BIDMERGE: + sooner · DUEFIX: + dueMove */ stored2 = items; return items; });
   } catch (e) { return { status: 503, body: { ok: false, error: 'GrayCo could not store this yet (' + (e && e.message) + ') — retry.' } }; }
   try { await bfAfter(recs, results, stored2); } catch (e) {}   /* patch BIDFULL */
-  const after = await afterStore(results, stored2, { group: true, quiet: !!(opts && opts.quiet), released: !!(opts && opts.mgRelease) });   /* patch CRMINBOX: quiet = filed from crm@ */   /* one e-mail → one alert, listing every new lead it brought */
+  const after = await afterStore(results, stored2, { group: true, quiet: !!(opts && opts.quiet), released: !!(opts && opts.mgRelease) });
+  /* the same e-mail again: its own new leads are there, but the server may have stopped before anyone was told (each lead is told once, bid-alerts.js claims it) */
+  if (!(opts && opts.quiet) && !(after.alerts && !after.alerts.error)) {
+    const own = stored2.filter(x => x && results.some(r => r.id === x.id) && x.status === 'new' && arr(x.emailIds)[0] === s(mail.id) && s(mail.id) && Date.now() - Date.parse(x.receivedAt || 0) < 864e5);
+    if (own.length) { try { after.alerts = await alertsApi().notifyNew(own, { group: true, again: true, released: !!(opts && opts.mgRelease) }); } catch (e) { return { status: 503, body: { ok: false, error: 'the lead is kept, but its people could not be told yet (' + s(e && e.message) + ') — retry.' } }; } }
+  }
+    /* patch CRMINBOX: quiet = filed from crm@ */   /* one e-mail → one alert, listing every new lead it brought */
   let plans = null; try { plans = await planPickMail(mail, results); } catch (e) { plans = { error: s(e && e.message).slice(0, 160) }; }   /* patch PLANPICK: a plan-room e-mail's plan links → the lead */
   return { status: 200, body: { ok: true, leads: results, read: ai.ok, files: stored.length, skipped: mail.skipped, portal: after.portal, alerts: after.alerts, sooner: after.sooner, plans: plans || undefined } };   /* patch BIDMERGE: + sooner */
 }
@@ -3207,17 +3261,20 @@ exports.handler = async function(event){
     if (!(who.admin || who.office || /^office/.test(s(who.role)))) return J(403, { error: 'Only an admin or the office sees the mail received.' }, C);   /* patch OFFICEFULL: who.office */
     if (!dbReady()) return J(500, { error: 'Supabase is not configured on Netlify.' }, C);
     if (event.httpMethod === 'GET') {
-      try { return J(200, { ok: true, rows: arr(await kvGet(KV_RECV)).slice().sort((a, b) => s(b.ran || b.at).localeCompare(s(a.ran || a.at))), at: nowIso() }, C); }
+      try { const got = arr(await kvGet(KV_RECV)).slice(), have = new Set(got.map(x => s(x && x.id)));
+        /* what is not filed yet has its own row: shown even when its note in the list could not be written */
+        try { (await keepApi().open(200)).forEach(({ v }) => { if (!v.box || have.has(v.id) || (v.st === 'work' && v.until > Date.now())) return; got.push({ id: v.id, eid: v.eid, at: v.at, inbox: v.box, from: v.from, fromName: v.fromName, to: v.to, subject: v.subject, what: s(v.what) || 'Not filed yet, the CRM tries again by itself', stored: false, retry: !!v.eid, ran: v.in, reruns: 0 }); }); } catch (e) {}
+        return J(200, { ok: true, rows: got.sort((a, b) => s(b.ran || b.at).localeCompare(s(a.ran || a.at))), at: nowIso() }, C); }
       catch (e) { return J(502, { error: 'Could not read the mail received.' }, C); }
     }
     let b = {}; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
     if (s(b.op) !== 'rerun') return J(400, { error: 'Unknown op.' }, C);
-    const row = arr(await kvGet(KV_RECV)).find(x => x && x.id === s(b.id));
+    let row = arr(await kvGet(KV_RECV)).find(x => x && x.id === s(b.id)); if (!row) { try { const k = await keepApi().get(s(b.id)); if (k && k.v.box) row = k.v; } catch (e) {} }
     if (!row || !row.eid) return J(404, { error: 'That e-mail is not in the list (or Resend did not name it).' }, C);
     const evt = { type: 'email.received', rerun: true, by: who.email, data: { email_id: row.eid, to: arr(row.to), from: row.fromName ? row.fromName + ' <' + row.from + '>' : row.from, subject: row.subject, created_at: row.at } };
     const raw = JSON.stringify(evt);
     if (await handOff(raw)) return J(200, { ok: true, queued: true }, C);
-    const t0 = Date.now(), r = await processEvent(evt, { inline: true, rerun: true });
+    const t0 = Date.now(), r = await fileMail(evt, { inline: true, rerun: true });
     console.log(logLine(evt, r, Date.now() - t0));
     return J(200, { ok: r.status < 500, status: r.status, outcome: outcomeOf(r).what }, C);
   }
@@ -3592,8 +3649,10 @@ exports.handler = async function(event){
   /* cheap routing before the hand-off: mail plainly for bills@ / claims@ is not touched */
   if (otherInbox(evt.data || evt)) { try { await require('./_lib/mailcenter.js').log(evt, { status: 200, body: { ok: true, ignored: 'for bills@ / claims@ (their own inbox handles it)' } }, { kvCas }); } catch (e) {} return J(200, { ok: true, ignored: 'not addressed to the bid inbox' }); }
   { const h = await require('./_lib/automations.js').gate('bids_inbox', 1, [s(evt.data && evt.data.subject).slice(0, 80)]); if (h) return J(503, { ok: false, held: h.held, error: 'bids@ / leads@ intake is switched off in ⚡ Automations — try again later.' }); }   /* patch AUTOPANEL */
+  /* its own row first: if not even that can be written, the mail service is told so and sends it again */
+  if (dbReady() && await keepApi().accept(evt) === 'down') return J(503, { ok: false, error: 'GrayCo could not keep this e-mail yet — retry.' });
   if (await handOff(raw)) return J(200, { ok: true, accepted: true, how: v.how });
-  const t0 = Date.now(), r = await processEvent(evt, { inline: true });
+  const t0 = Date.now(), r = await fileMail(evt, { inline: true });
   (r.status >= 500 ? console.error : console.log)(logLine(evt, r, Date.now() - t0));   /* patch MAILFIX */
   return J(r.status, r.body);
 };
@@ -3614,7 +3673,9 @@ exports.backgroundHandler = async function(event){
   if (evt && evt.type === 'planpick.list') { try { const r = await planRoomLeads({ budgetMs: 780000 }); console.log('[bid-inbox] ' + JSON.stringify({ planRoomLeads: { found: r.found, added: r.added, known: r.known } })); return J(200, { ok: true }); } catch (e) { console.error('[bid-inbox] planpick.list ' + s(e && e.message)); return J(200, { ok: false }); } }   /* patch PPLOGIN */
   if (evt && evt.type === 'planpick.nightly') { try { const r = await planPickNightly({ budgetMs: 780000 }); console.log('[bid-inbox] ' + JSON.stringify({ planPickNightly: { open: r.open, checked: r.checked, added: r.added } })); return J(200, r); } catch (e) { console.error('[bid-inbox] nightly plan pickup failed: ' + s(e && e.message).slice(0, 160)); return J(500, { error: 'nightly plan pickup failed' }); } }   /* patch PLANPICK */
   if (evt && evt.type === 'watch.run') { try { const out = await require('./bid-watch.js').runAll({ only: s(evt.source), by: s(evt.by) }); console.log('[bid-inbox] ' + JSON.stringify({ inbox: 'bid watcher', source: s(evt.source) || 'all', ok: !!(out && out.ok !== false) })); return J(200, out); } catch (e) { console.error('[bid-inbox] watcher failed: ' + (e && e.message)); return J(500, { error: 'watcher failed' }); } }
-  const t0 = Date.now(), r = await processEvent(evt, { rerun: !!(evt && evt.rerun) });
+  CAS_MS = 30000;
+  if (evt && evt.type === 'mail.retry') { try { const out = await retryMail(arr(evt.ids).map(s).slice(0, 40), 720000); console.log('[bid-inbox] ' + JSON.stringify({ mailRetry: out })); return J(200, out); } catch (e) { console.error('[bid-inbox] mail retry: ' + s(e && e.message).slice(0, 160)); return J(500, { error: 'mail retry failed' }); } }
+  const t0 = Date.now(), r = await fileMail(evt, { rerun: !!(evt && evt.rerun), ms: TRY_MS });
   (r.status >= 500 ? console.error : console.log)(logLine(evt, r, Date.now() - t0));   /* patch MAILFIX: ONE line per e-mail, always — the outcome and why */
   return J(r.status, r.body);
 };
@@ -3625,6 +3686,8 @@ exports._lib = { handOff, lqDeps, auto48, roleRules, emergLadder, emergTick2, el
 exports._test = { bfUpsert, bfApi, bfRole, bfAdmin, rawText, bidDocsFromEmail, KV_BIDDOCS, radiusGate, miles, bidPath, noticeGate, cleanupPick, CLEANUP_REASON, BF, bidsKind, knownSubs, repliesApi, unsortedBidsMail, fetchPlans, leadItem, isCommercial, estimatorOf, subBidFromEmail, portalJobs, KV_SUBBIDS, svixOk, verified, forBids, forLeads, leadAddrs, forOrders, orderAddrs, otherInbox, ownOrAuto, linksOf, sourceHint, recordsFrom, extract, readMail, processEvent, applyAct, upsert, findMatch, trim, handoffSig, staffAuth, cleanSettings, LEAD_TOOL, afterStore, flushPortal, kvTable, resetKvTable: () => { KVT = null; } };
 /* patch WEB: website-intake.js keeps an applicant's résumé in crm-files the same way */
 exports._lib.storeFile = storeFile;
+exports._lib.pickUp = pickUp;
+Object.assign(exports._test, { fileMail, retryMail, keepApi, resendGet, setTry: (f, cas) => { TRY_WAIT = f || TRY_WAIT; CAS_MS = cas || CAS_MS; } });
 exports._lib.handOffJson = function(obj){ return handOff(JSON.stringify(obj)); };   /* patch SUBINV: mail-all-sync → the office@ mailbox reader in the background */
 exports._test.processEvent = processEvent;
 exports._test.planRoomRun = planRoomRun; exports._test.planRoomAuto = planRoomAuto; exports._test.prBudget = prBudget; exports._test.KV_PR = KV_PR;   /* patch PLANROOM */

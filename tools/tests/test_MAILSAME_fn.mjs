@@ -1,0 +1,28 @@
+/* A signature logo is in every e-mail of a company: a new invoice, or a second bid typed in the mail, was "already received" because of it and was nowhere (12/24).
+   Run: NODE_PATH=/opt/node22/lib/node_modules TZ=America/Chicago node tools/tests/test_MAILSAME_fn.mjs [root]   (made-up data, no network) */
+import { world, quiet } from './mailsafe_world.mjs';
+const root = process.argv[2] || process.cwd(), say = quiet(), w = world(root, { at: '2026-12-22T17:00:00Z' }); w.B();
+let bad = 0, n = 0; const ok = (c, t, x) => { n++; if (!c) bad++; say((c ? 'ok   ' : 'FAIL ') + t + (x !== undefined ? '  ' + JSON.stringify(x) : '')); };
+const png = (seed, size) => { const b = Buffer.alloc(size, seed); Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10]).copy(b); return b; };
+const pic = (name, seed, size) => ({ name, type: 'image/png', buf: png(seed, size) });
+const logo = pic('image001.png', 'L', 9000), inv = 'billing@supply-example.com', sub = 'pat@sub-example.com';
+w.put('subs', [{ id: 'S1', name: 'Sample Drywall LLC', email: sub }]); w.put('vendors', [{ id: 'V1', name: 'Sample Supply', email: inv }]);
+const go = async (from, box, subject, text, files, mid) => { const e = w.mail(from, box + '@grayco-cs.com', subject, text, files); if (mid) { e.data.message_id = mid; const m = w.mails[e.data.email_id]; if (m) { m.mid = mid; if (m.headers) m.headers['message-id'] = mid; m.message_id = mid; } } const r = await w.send(e); await w.idle(); return r; };
+const money = () => w.get('gc_mail_money') || [], bids = () => (w.get('gc_sub_bids_email', 'gc_lead_inbox_kv') || []), crm = () => (w.get('gc_crm_inbox', 'gc_lead_inbox_kv') || []);
+for (const box of ['invoices', 'receipts']) {
+  const W = box === 'invoices' ? 'Invoice' : 'Receipt', m0 = money().length, cnt = () => money().length - m0;
+  await go(inv, box, W + ' 100', W + ' 100. Amount due $100.00', [w.pdf(box + '100'), logo]);
+  await go(inv, box, W + ' 101', W + ' 101. Amount due $210.00', [w.pdf(box + '101'), logo]); ok(cnt() === 2, box + '@: a new one with the same logo is kept', { rows: cnt() });
+  if (box === 'invoices') { await go(inv, box, 'Invoice 102', 'Invoice 102. Amount due $320.00, no paper today.', [logo]); await go(inv, box, 'Invoice 103', 'Invoice 103. Amount due $430.00, no paper today.', [logo]); ok(cnt() === 4, box + '@: typed in the mail, only the logo attached: both kept', { rows: cnt() }); }
+  const c1 = cnt(); await go(inv, box, W + ' 101', W + ' 101. Amount due $210.00', [w.pdf(box + '101'), logo]); ok(cnt() === c1, box + '@: the very same e-mail sent again: once', { rows: cnt() - c1 });
+  await go(inv, box, 'Reminder: please pay', 'Hello, we have not seen your payment for the attached yet. Total $210.00', [w.pdf(box + '101'), logo]); const last = money()[money().length - 1];
+  ok(cnt() === c1 + 1 && last.si && last.si.route === 'dup' && !!last.si.dup && /Possible double of|same sub and invoice|same amount/.test(last.si.why), box + '@: the same paper in another e-mail: kept, waits for a person, never booked by itself', { route: last.si && last.si.route, why: last.si && last.si.why });
+}
+{ const g = pic('photo.png', 'A', 60000), h = pic('photo.png', 'B', 60000), m0 = money().length; await go(inv, 'receipts', '', '', [g]); await go(inv, 'receipts', '', '', [h]); ok(money().length - m0 === 2, 'two small receipt photos without a word are two receipts', { rows: money().length - m0 }); await go(inv, 'receipts', '', '', [h]); ok(money().length - m0 === 2, '… and the second one sent again is not a third', { rows: money().length - m0 }); }
+{ await go(sub, 'bids', 'Bid for Sample Tower', 'Our bid for the drywall is $4,900.00', [logo]); await go(sub, 'bids', 'Bid for Sample School', 'Our bid for the painting is $7,100.00', [logo]); ok(bids().length === 2, 'bids@: a second bid typed in the mail with the same logo is there', { rows: bids().length });
+  await go(sub, 'bids', 'Bid for Sample School', 'Our bid for the painting is $7,100.00', [logo]); ok(bids().length === 2, 'bids@: the very same e-mail again: once', { rows: bids().length });
+  await go(sub, 'bids', 'Bid for Sample Mall', 'Our bid is attached, $9,000.00', [w.pdf('mall'), logo]); await go(sub, 'bids', 'Bid for Sample Mall, new price', 'Our new bid is $8,500.00, same paper', [w.pdf('mall'), logo]); const l = bids()[bids().length - 1]; ok(bids().length === 4 && l.dbl && /^Possible double of “Bid for Sample Mall”/.test(l.dbl.why) && (l.staffNotes || []).some(x => /Possible double/.test(x.text)), 'bids@: the same paper with a new price: both, the second one says "Possible double of …"', { rows: bids().length, why: l.dbl && l.dbl.why }); }
+{ w.put('users', [{ id: 'U3', name: 'PM One', email: 'pm1@grayco-cs.com', role: 'pm', active: true }]); w.req(w.W + '_lib/mailguard.js')._reset(); const c0 = crm().length;
+  await go('pm1@grayco-cs.com', 'crm', 'Fwd: plans', 'Please file the plans', [w.pdf('pl1'), logo]); await go('pm1@grayco-cs.com', 'crm', 'Fwd: a permit', 'Please file this permit', [w.pdf('pm1'), logo]); ok(crm().length - c0 === 2, 'crm@: two forwards with the same signature logo are two cards', { rows: crm().length - c0 }); }
+{ const SM = w.req(w.W + '_lib/mailsame.js'), a = { messageId: '<A1@x>', from: { email: inv }, subject: 'Invoice 1', text: 'hello', files: [{ name: 'a.pdf', sha: 'f'.repeat(64) }] }; ok(SM.same({ ...a, messageId: 'a1@X', text: 'other' }, a) && SM.same({ ...a, messageId: '<b>' }, a) && !SM.same({ ...a, messageId: '<b>', text: 'other' }, a) && !SM.same({ ...a, messageId: '<b>', from: 'x@y.z' }, a) && !SM.same({ ...a, messageId: '<b>', files: [] }, a), 'same(): Message-ID, or sender + subject + words + every paper'); }
+say((bad ? bad + ' FAILED of ' : 'all ok, ') + n); process.exit(bad ? 1 : 0);

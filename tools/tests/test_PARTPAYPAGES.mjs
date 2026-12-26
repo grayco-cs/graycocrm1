@@ -1,0 +1,15 @@
+// test_PARTPAYPAGES.mjs <build-dir> [pictures] — a customer paid $400 of a $2,000 invoice on a $6,000 job with an $850 change order (whole path R, 12/25). Every money page must say the same:
+// Invoices, Payments, the dashboard, Accounting. The Payments page said "Paid: $0.00" and "$6,000.00 owed". Made-up people only.
+import { H, P, part, ok, open, sleep, iso, day } from './wholepath_world.mjs';
+await part('PARTPAYPAGES', '', async () => {
+  const J = 'PRJ_TEST_1'; H.cset('projects', [{ id: J, name: 'Nora Newcomb', client: 'Nora Newcomb', address: '22 Sample Ave, Memphis, TN 38104', autoPO: 'B5393', status: 'active', contractStatus: 'signed', type: 'Residential Reno', contract: 6000, pm: P.pm[1], startDate: day(0), endDate: day(20), createdAt: iso(-1), updatedAt: iso(-1) }]);
+  const co = [{ id: 'CO1', pid: J, num: 1, title: 'Heated floor mat', desc: 'Heated floor mat', amt: 850, status: 'approved', date: day(0), createdAt: iso(), updatedAt: iso() }]; H.cset('cos', co); H.cset('changeOrders', co);
+  H.cset('customers', [{ id: 'CU1', name: 'Nora Newcomb', type: 'homeowner', address: '22 Sample Ave, Memphis, TN 38104', createdAt: iso(-1), updatedAt: iso(-1) }]);
+  H.cset('invs', [{ id: 'INV1', pid: J, type: 'client', num: 'T-1', invNum: 'T-1', amt: 2000, status: 'partial', client: 'Nora Newcomb', date: day(-2), sentDate: day(-2), dueDate: day(12), due: day(12), payments: [{ id: 'PAY1', amount: 400, date: day(-1), method: 'Check', ref: '77', by: P.office[1], at: iso(-1) }], amountPaid: 400, openBalance: 1600, partialPaid: 400, createdAt: iso(-2), updatedAt: iso(-1) }]);
+  const c = await open('office'), main = () => c.ev(() => (document.querySelector('#root main') || document.body).innerText.replace(/\s+/g, ' ')); let t;
+  await c.view('invoices'); await sleep(4000); t = await c.ev(() => { const r = [...document.querySelectorAll('tr')].filter(x => /T-1/.test(x.innerText)).pop(); return r ? r.innerText.replace(/\s+/g, ' ') : ''; }); ok('Invoices: the row says partial', /partial/i.test(t), t);
+  await c.view('payments'); await sleep(4000); t = await main(); await c.shot('partpay_payments'); const m = /Nora Newcomb.{0,60}?(\$[\d,.]+) owed Billed: (\$[\d,.]+) · Paid: (\$[\d,.]+)/.exec(t) || []; ok('Payments: Billed $2,000.00 · Paid $400.00', m[2] === '$2,000.00' && m[3] === '$400.00', m[0] || t.slice(0, 500));
+  ok('Payments: what is still owed counts the $400 and the change order ($6,450.00 on the job; $1,600.00 if it means the invoices)', ['$6,450.00', '$1,600.00'].includes(m[1]), m[1]);
+  await c.view('customers'); await sleep(3000); t = await main(); await c.shot('partpay_customers'); const r = /Total Revenue\s*\$([\d,.]+)/i.exec(t) || []; ok('Customers: Total Revenue is the contract with the change order ($6,850)', r[1] === '6,850', r[0] || t.slice(0, 400));
+  await c.view('dashboard'); await sleep(5000); t = await c.text(); ok('Dashboard: collected $400.00', /COLLECTED \(CASH IN\) \$400\.00/i.test(t), (t.match(/COLLECTED.{0,60}/i) || [])[0]); await c.done();
+});

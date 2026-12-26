@@ -224,8 +224,8 @@ async function kvRead(keys){
       } catch (e) {}
     }
     out[k] = (typeof val === 'string') ? (function(){ try { return JSON.parse(val); } catch (e) { return val; } })() : val;
-    if (k === 'schedule') out[k] = SCHEDVIS.visible(out[k]);
     out[k] = ATC().stripInternal(out[k]);   /* patch AUTOTAKEOFF: internal-only fields never leave the CRM */
+    if (k === 'schedule') out[k] = SCHEDVIS.visible(out[k]);   /* last (SCHEDHOLD): the list says which rows are held */
     if (k === 'gc_roles') { try { require('./_lib/roles.js').remember(out[k]); } catch (e) {} }   /* patch ROLEADMIN */   /* patch SCHEDPICK: suggestions (template drafts) and hidden duplicate bookends are not the schedule */
   }
   return out;
@@ -583,7 +583,7 @@ const COMMERCIAL_TYPE = /commercial|new construction|tenant|\bti\b|government|mu
 const GC_NAME = /\b(construction|constructors?|contractors?|contracting|builders?|building group|general contract)/i;
 const COMPANY_NAME = /\b(inc|llc|l\.l\.c|co|corp|corporation|company|construction|constructors?|contractors?|contracting|builders?|group|ltd|lp|llp|pllc|services|enterprises|properties|property management|management|holdings|partners|associates|church|school|district|city of|county|authority|university|hospital|apartments|investments|realty|industries)\b\.?/i;
 function jobLead(data, p){ const pid = s(p.id); return arr(data.leads).find(function(l){ return l && (s(l.projectId) === pid || s(l.pid) === pid || s(l.fromProjectId) === pid || (s(p.leadId) && s(l.id) === s(p.leadId)) || (s(p.fromLeadId) && s(l.id) === s(p.fromLeadId))); }) || null; }
-function custRecOf(data, p){ const nm = low(p.client || p.customer || p.clientName); return arr(data.customers).find(function(c){ return c && c.deleted !== true && ((s(c.id) && s(c.id) === s(p.customerId)) || (nm && low(c.name || c.company) === nm)); }) || null; }
+function custRecOf(data, p){ return require('./_lib/custrec.js').any(data.customers, p); }
 function portalStyle(data, p){
   const o = low(p && p.portalStyle);
   if (o === 'gc') return { gc: true, why: 'set on the job (GC — we are the sub)' };
@@ -1268,7 +1268,7 @@ async function buildView(data, p, opts){
   const lead = arr(data.leads).find(function(l){ return s(l.fromProjectId) === pid || pidOf(l) === pid; }) || null;
 
   const clientName = s(p.client || p.customer || p.clientName);
-  const cust = customers.find(function(c){ return clientName && low(c.name || c.company) === low(clientName); }) || {};
+  const cust = require('./_lib/custrec.js').sure(customers, Object.assign({}, p, { client: clientName })) || {};
   const pmName = s(p.pm || p.projectManager);
   const pmUser = users.find(function(u){ return pmName && low(u.name) === low(pmName); }) || {};
 
@@ -1352,10 +1352,11 @@ async function buildView(data, p, opts){
       woId: s(r.woId) ? clip(r.woId, 20) : Array.isArray(r.woIds) && r.woIds.length ? clip(r.woIds.map(s).join(', '), 80) : undefined /* patch ACCTBOARD */, woTitle: s(r.woId) || (Array.isArray(r.woIds) && r.woIds.length) ? clip((s(r.woUnit) ? s(r.woUnit) + ' — ' : '') + s(r.woTitle), 120) : undefined };   /* the PDF: action 'invoice' with this id */   /* patch ACCTJOB: the work order it is for */
   }).sort(function(a, b){ return a.date < b.date ? -1 : 1; });
   let payments = [];
-  const jobPays = arr(p.drawPayments).concat(arr(p.payments)).concat(arr(data.projectPayments).filter(function(x){ return pidOf(x) === pid && x.deleted !== true; }));
+  const jobPays = jobPaysOf(data, p);
   /* patch MONEYFLOW: every payment once — the ones on the invoices and the ones kept on the job (/onesource-core.js jobReceipts, the same
      rule as the CRM); two equal payments on one day are two payments */
-  payments = OS1().inv.jobReceipts(invoices.filter(function(r){ return !(invAmount(r) < 0); }), jobPays).map(function(x){ return { date: x.date, amount: x.amount, method: methodOf(x.row || x.inv || {}) }; });
+  const receipts = OS1().inv.jobReceipts(invoices.filter(function(r){ return !(invAmount(r) < 0); }), jobPays);
+  payments = receipts.map(function(x){ return { date: x.date, amount: x.amount, method: methodOf(x.row || x.inv || {}) }; });
   const paid = money(payments.reduce(function(t, x){ return t + x.amount; }, 0));
   const due = Math.max(0, money(invOut.reduce(function(t, x){ return t + (x.status === 'Not due yet' ? 0 : x.balance); }, 0)));   /* patch MONEYFLOW: a credit (below 0) comes off what is due */
   const paySched = paySchedView(p, invoices, cos);   /* patch PAYTERMS */
@@ -1408,8 +1409,7 @@ async function buildView(data, p, opts){
   view.job.insurance = insMarked ? portalInsDetails(data, p) : null;   /* patch PORTALPOL: "Your insurance" in the project details (carrier, claim number, adjuster — when stored); PORTALKIND: never on a cash / non-insurance job */
   if (ins) {   /* patch INSP: the insurance-claim view */
     insTagDocs(view.docs, pdocs, signed);
-    view.insurance = insuranceView(data, p, { stage: stage, cos: cos, invoices: invoices, docs: view.docs,
-      payments: arr(p.drawPayments).concat(arr(p.payments), arr(data.projectPayments).filter(function(x){ return pidOf(x) === pid && x.deleted !== true; })) });
+    view.insurance = insuranceView(data, p, { stage: stage, cos: cos, invoices: invoices, docs: view.docs, receipts: receipts });   /* the same payments as the money page: also the ones booked on an invoice */
     return chAttach(scrub(view, portalInsWords(data, p)), data, p, view.insurance.now);   /* patch CLAIMHELP; PORTALPOL: the customer's own carrier is shown */
   }
   /* patch GCPORTAL: the company client is greeted by its name; a GC job gets the GC variant — commercial sub stages, no homeowner
@@ -1820,6 +1820,7 @@ function claimTotals(c){
   return e ? { rcv: num(e.totals.rcv), acv: num(e.totals.acv), recDep: num(e.totals.recDep) } : { rcv: 0, acv: 0, recDep: 0 };
 }
 function claimRecDep(c){ return claimTotals(c).recDep; }
+function jobPaysOf(data, p){ return arr(p.drawPayments).concat(arr(p.payments)).concat(arr(data.projectPayments).filter(function(x){ return pidOf(x) === s(p.id) && x.deleted !== true; })); }
 function insMoney(p, c, ctx){
   const today = require('./_lib/memday.js').day();
   const deductible = money(num(c.deductible) || num(p.deductible));   /* patch BB2: the claim first */
@@ -1838,24 +1839,54 @@ function insMoney(p, c, ctx){
   });
   const extras = num(p.ownerExtras) || num(c.ownerExtras);
   if (!upgrades.length && extras > 0) upgrades.push({ title: 'Upgrades / items your insurance does not cover', amount: money(extras) });
-  const upgradesTotal = money(upgrades.reduce(function(t, x){ return t + x.amount; }, 0));
+  const upgradesTotal = money(upgrades.reduce(function(t, x){ return t + x.amount; }, 0)), youOwe = money(deductible + upgradesTotal);
 
-  /* every payment, split into the customer's own and the insurance checks */
-  const yours = [], checks = [], seen = {};
-  function addPay(x, forceIns){
-    const a = money(num(x.amt != null ? x.amt : x.amount)); if (!(a > 0) || x.deleted === true || /void/i.test(s(x.status))) return;
-    const date = ymd(x.date || x.at || x.receivedAt), ins = forceIns || insIsPay(x);
-    const k = date + '|' + a; if (seen[k]) return; seen[k] = 1;
-    if (ins) checks.push({ date: date, amount: a, kind: insCheckKind(x), endorse: insToEndorse(x) });
-    else yours.push({ date: date, amount: a, method: methodOf(x) });
+  /* every payment, split into the customer's own and the insurance checks. Three lists may hold the same money (the job's checks, the claim's
+     payments, the receipts on the job and its invoices): one row there is one row here — the same id, else the same amount on the same day
+     (a receipt: within 2 weeks, like jobReceipts). Two equal payments in ONE list are two payments.
+     A receipt that does not say who paid (an invoice marked "Check") is not the customer's own: it waits in `unsure` */
+  const yours = [], checks = [], had = [], unsure = [];
+  function addList(list, days){
+    const before = had.slice(), ids = {};
+    list.forEach(function(e){
+      const x = e.x, a = money(num(x.amt != null ? x.amt : x.amount)), id = s(x.id); if (!(a > 0) || x.deleted === true || /void/i.test(s(x.status)) || (id && ids[id])) return; if (id) ids[id] = 1;
+      const date = ymd(x.date || x.at || x.receivedAt), gap = function(h){ return h.date === date ? 0 : h.date && date ? Math.abs(Date.parse(h.date) - Date.parse(date)) / 864e5 : 999; };
+      const free = before.filter(function(h){ return !h.used && !(e.own && h.ins); });
+      const same = free.find(function(h){ return id && h.id === id; }) || free.filter(function(h){ return h.amount === a && gap(h) <= days; }).sort(function(m, n){ return gap(m) - gap(n); })[0];
+      if (same) { same.used = 1; return; }
+      if (e.unsure) { unsure.push({ id: id, date: date, amount: a, inv: e.inv }); return; }
+      had.push({ id: id, date: date, amount: a, ins: e.ins });
+      if (e.ins) checks.push({ date: date, amount: a, kind: insCheckKind(x), endorse: insToEndorse(x) });
+      else yours.push({ date: date, amount: a, method: methodOf(x) });
+    });
   }
-  arr(p.insChecks).forEach(function(x){ addPay(x, true); });
-  arr(c.payments).forEach(function(x){ if (/carrier|mortgage|insur/i.test(s(x.from))) addPay(x, true); else if (/owner|home|customer/i.test(s(x.from))) addPay(x, false); });
-  ctx.payments.forEach(function(x){ addPay(x, false); });
-  if (!yours.length && !checks.length) ctx.invoices.forEach(function(r){ if (invPaid(r)) addPay({ date: r.paidDate || r.payDate || r.date, amount: num(r.amt != null ? r.amt : r.amount), method: r.method, note: r.payer }, false); });
+  addList(arr(p.insChecks).map(function(x){ return { x: x, ins: true }; }), 0);
+  had.forEach(function(h){ h.used = 0; });
+  addList(arr(c.payments).filter(function(x){ return /carrier|mortgage|insur|owner|home|customer/i.test(s(x.from)); }).map(function(x){ return { x: x, ins: /carrier|mortgage|insur/i.test(s(x.from)) || insIsPay(x) }; }), 0);
+  had.forEach(function(h){ h.used = 0; });
+  const PPAY = require('./_lib/portalpay.js'), told = had.slice();   /* told: what the job's check list and the claim say */
+  addList(arr(ctx.receipts).map(function(r){
+    const row = r.row || {}, iv = r.inv || {}, paidBy = r.row ? '' : s(iv.method || iv.payMethod);
+    const ins = insIsPay(row) || insIsPay({ note: iv.payer }) || PPAY.billedToInsurance(iv), says = [row.from, row.payer, iv.payer].map(s).join(' ');
+    /* the invoice is for their part: its type says so, or its words do and it is not more than their part ("ACV less $2,500 deductible" is an insurance payment) */
+    const named = function(v){ return /deduct|upgrade|not covered/i.test(s(v.drawType)) || (num(v.amt != null ? v.amt : v.amount) <= youOwe + 0.004 &&
+      /deduct|upgrade|not covered/i.test([v.desc, v.title].map(s).join(' ').replace(/\b(less|minus|after|without|excluding|net of)\b[^;]{0,40}?(deductible|upgrades?)/ig, ''))); };
+    /* surely the customer's own: paid online, or on the deductible's / an upgrade's invoice → never taken for an insurance check of the same amount */
+    const own = !ins && (/online/i.test(s(row.method)) || /owner|customer|client/i.test(says) || named(iv));
+    const small = !r.inv && r.amount <= youOwe + 0.004;   /* kept on the job itself, not on an invoice, and not more than their part */
+    return { x: Object.assign({}, row, { id: r.id, date: r.date, amount: r.amount, amt: r.amount }, paidBy ? { method: paidBy } : {}), ins: ins, own: own, unsure: !ins && !own && !small, inv: r.inv || null };
+  }), 14);
+  /* insurance money that was split over invoices, booked as one deposit or booked late: the sums say so. Only sums above the customer's part (a smaller one could be theirs) */
+  const pool = told.filter(function(h){ return h.ins && !h.used; });
+  const sumOf = function(target, l){ l = l.slice(0, 10); for (let k = 1; k < (1 << l.length); k++) { const got = l.filter(function(x, i){ return k & (1 << i); }); if (money(got.reduce(function(t, x){ return t + x.amount; }, 0)) === target) return got; } return null; };
+  const free = function(l){ return l.filter(function(x){ return !x.used; }); };
+  pool.forEach(function(h){ if (!(h.amount > youOwe + 0.004)) return; const got = sumOf(h.amount, free(unsure)); if (got) { h.used = 1; got.forEach(function(x){ x.used = 1; }); } });
+  unsure.forEach(function(u){ if (u.used || !(u.amount > youOwe + 0.004)) return; const got = sumOf(u.amount, free(pool)); if (got) { u.used = 1; got.forEach(function(x){ x.used = 1; }); } });
   yours.sort(function(a, b){ return a.date < b.date ? -1 : 1; }); checks.sort(function(a, b){ return a.date < b.date ? -1 : 1; });
   const paidByYou = money(yours.reduce(function(t, x){ return t + x.amount; }, 0));
-  const youOwe = money(deductible + upgradesTotal);
+  /* what is still open and nobody can say who paid: never "paid", and not asked for until the office knows (insWhoPaid tells the office) */
+  const left = money(Math.max(0, youOwe - paidByYou)), open = free(unsure), checking = money(Math.min(left, open.reduce(function(t, x){ return t + x.amount; }, 0)));
+  if (checking > 0) ctx.unsure = open;
 
   /* recoverable depreciation: held back by the insurance company until the work is done */
   const ct = claimTotals(c);   /* patch BB2: the carrier's approved estimate on the claim */
@@ -1877,7 +1908,7 @@ function insMoney(p, c, ctx){
   }[status] || '';
   return {
     deductible: deductible, upgrades: upgrades, upgradesTotal: upgradesTotal, youOwe: youOwe, paidByYou: paidByYou,
-    balance: money(Math.max(0, youOwe - paidByYou)),
+    balance: left, checking: checking, askNow: money(left - checking),
     claimTotal: rcv > 0 ? rcv : null,
     checksReceived: checks.filter(function(x){ return !x.endorse; }).map(function(x){ return { date: x.date, amount: x.amount, kind: x.kind }; }),
     checksToEndorse: checks.filter(function(x){ return x.endorse; }).map(function(x){ return { date: x.date, amount: x.amount, kind: x.kind }; }),
@@ -1887,6 +1918,23 @@ function insMoney(p, c, ctx){
       .sort(function(a, b){ return a.date < b.date ? -1 : 1; }),
     today: today
   };
+}
+/* every hour: an insurance job where the customer's part is still open and a payment does not say who paid → one Office To-Do per job and payment (no amounts).
+   The customer is not asked meanwhile. Answered on the claim ("Money received": Carrier or Homeowner), it goes on by itself. */
+async function insWhoPaid(data){
+  const out = { todos: 0 };
+  for (const p of arr(data.projects)) {
+    const pid = s(p.id); if (!pid || p.deleted === true || historyJob(p) || /lost|dead|cancel/.test(low(p.status)) || !insJobOf(data, p)) continue;
+    try {
+      const invoices = listOf(data, ['invs', 'invoices']).filter(function(r){ return invOfProject(r, p) && isCustomerInvoice(r) && !(invAmount(r) < 0); });
+      const ctx = { cos: listOf(data, ['cos', 'changeOrders']).filter(function(r){ return pidOf(r) === pid && coShown(r); }), receipts: OS1().inv.jobReceipts(invoices, jobPaysOf(data, p)) };
+      insMoney(p, insClaim(data, pid) || {}, ctx); if (!ctx.unsure) continue;
+      const nos = ctx.unsure.map(function(u){ return u.inv ? 'invoice #' + invNumber(u.inv) : 'the job'; }).filter(function(x, i, a){ return a.indexOf(x) === i; }).join(', ');
+      if (await officeTodo('ins_whopaid_' + pid + '_' + gHash(ctx.unsure.map(function(u){ return s(u.inv && u.inv.id) + '|' + u.id + '|' + u.date + '|' + u.amount; }).join(';')), '🛡 Who paid? A payment on ' + clip(p.name || 'an insurance job', 80) + ' does not say if it is the insurance or the homeowner',
+        'The payment is on ' + clip(nos, 200) + '. The deductible or upgrades are not shown as paid, and the customer portal does not ask for them until you answer. Open the claim and add it under payments: From = Carrier, or From = Homeowner.', { pid: pid })) out.todos++;
+    } catch (e) { out.errors = (out.errors || 0) + 1; }
+  }
+  return out;
 }
 function insTimeline(p, c, stage, f, m, groups, cos, invoices){
   /* the step the claim is IN = the furthest step reached; everything before it is done */
@@ -2214,7 +2262,7 @@ function subcLib(){ return require('./_lib/subcontact.js'); }   /* patch SUBCONT
 function invoiceDoc(data, p, r){
   const users = arr(data.users), customers = arr(data.customers);
   const clientName = s(p.client || p.customer || p.clientName || r.client || r.customer);
-  const cust = customers.find(function(c){ return clientName && low(c.name || c.company) === low(clientName); }) || {};
+  const cust = require('./_lib/custrec.js').sure(customers, Object.assign({}, p, { client: clientName })) || {};
   const pmName = s(p.pm || p.projectManager);
   const pmUser = users.find(function(u){ return pmName && low(u.name) === low(pmName); }) || {};
   const total = invAmount(r), bal = invBalance(r);
@@ -5195,7 +5243,7 @@ Object.assign(exports._core, { storeImage: storeImage, centralDay: centralDay, k
 Object.assign(exports._core, { releaseScheduled: releaseScheduled, sendScheduled: sendScheduled, cqHoldsKind: cqHoldsKind, kvListRead: kvListRead });   /* patch CUSTQUIET */
 Object.assign(exports._core, { claimHelpAction: claimHelpAction, chWords: chWords, chAttach: chAttach });   /* patch CLAIMHELP */
 Object.assign(exports._core, { commercialKind: commercialKind, payAppFormat: payAppFormat, payAppsView: payAppsView, PAYFMT: PAYFMT });   /* patch PORTALKIND2 */
-Object.assign(exports._core, { isInsJob: isInsJob, insDocShown: insDocShown, insInternal: insInternal, insGroupOf: insGroupOf, insuranceView: insuranceView, INS_STEPS: INS_STEPS });
+Object.assign(exports._core, { insWhoPaid: insWhoPaid, isInsJob: isInsJob, insDocShown: insDocShown, insInternal: insInternal, insGroupOf: insGroupOf, insuranceView: insuranceView, INS_STEPS: INS_STEPS });
 /* patch AUTO5: portal-sign.js (signatures in the portal, estimate follow-ups) */
 Object.assign(exports._core, { createFor: createFor, linkFor: linkFor, withJob: withJob, replyToFor: replyToFor });
 /* patch WEB: the website intake (website-intake.js) and the Business Brain (brain.js) read the CRM's records the same way */

@@ -121,6 +121,9 @@ function act(a){
     if (a.act === 'dupMerge' || a.act === 'dupUnmerge') { if (!W._gcDupJob) return toast('Reload the page and try again.'); return a.act === 'dupMerge' ? W._gcDupJob.openMerge(a.pids || []) : W._gcDupJob.unmerge(a.pid); }   /* patch DUPJOB5 */
     if (a.act === 'linkInvoice') return confirmBox('Link this invoice to the job?', 'It stays exactly as it is (same amount, same status) — it just gets this job’s id, so the job’s money, folders and reports count it like the portal does.', function(){ linkInvoice(a.id, a.pid); });
     if (a.act === 'applyLedger') return confirmBox('Put the recorded payment on the invoice?', 'The payment is already in the payment list. This writes it on the invoice too, so the invoice, the customer portal and what is owed all agree. No message is sent.', function(){ applyLedger(a.id); });   /* patch MONEYFLOW */
+    if (a.act === 'payBack') return confirmBox('Put this payment back?', 'It is written on ' + a.no + ' again as it was: ' + a.say + '. Look at the bank or the check first if you are not sure. No money moves and no message is sent.', function(){ payBack(a.id, a.h); });   /* patch PAYLOST */
+    if (a.act === 'payOffOk') return confirmBox('Was it taken off on purpose?', 'Then ' + a.no + ' stays as it is now and leaves this list. Your name is written in its history.', function(){ payOffOk(a.id, a.h); });
+    if (a.act === 'payOpen') { if (!W._gcPayDetail) return toast('Reload the page and try again.'); return W._gcPayDetail.open(a.id); }
     if (a.act === 'cardBack') return confirmBox('Put the card payment back on the invoice?', a.both ? 'Only if the refund on this invoice was for this card payment. The refund stays written down. No message is sent.' : 'If the money was given back to the customer, write that down as a refund on the invoice too. No message is sent.', function(){ if (!W.gcPaymentLedger || !W.gcPaymentLedger.putBack) return toast('Reload the page and try again.'); W.gcPaymentLedger.putBack(a.id, a.pay).then(function(r){ CACHE = {}; toast(r && r.ok ? 'The payment is on the invoice again.' : (r && r.why) || 'Try again in a moment.'); later(repaint, 300); }); });   /* patch PAYOFF */
     if (a.act === 'showCO') return confirmBox('Show this invoice to the customer?', 'It goes into the customer’s portal as a sent invoice, with its amount and due date. No text or e-mail is sent now.', function(){ showCO(a.id); });   /* patch COSHOW */
     if (a.act === 'wsSent') return wasSentAsk(a);   /* patch WASSENT */
@@ -152,6 +155,19 @@ function linkInvoice(id, pid){
   setI(function(l){ return (l || []).map(function(r){ return r && s(r.id) === s(id) && !s(r.pid) ? Object.assign({}, r, { pid: pid, linkedBy: who + ' (Data check)', linkedAt: now, updatedAt: now }) : r; }); });
   S.acted.push({ op: 'link', id: id, pid: pid, at: now }); CACHE = {}; toast('Linked to the job.'); later(repaint, 300);
 }
+/* patch PAYLOST: bills and invoices whose own history holds a payment that is not on them any more. Admin and office only; a person decides each one. */
+function lostList(){
+  var P = W._gcPayDetail; if (!isAdminish() || outsider() || !P || !P.back || !P.canUse() || !C.inv.lostPay) return [];
+  return arr(crm().invoices).map(function(r){
+    var h = C.inv.lostPay(r); if (!h) return null; var cust = C.inv.isCustomer(r), p = projOf({ id: r.pid }) || {}, who = s(cust ? r.client : r.sub || r.vendor), no = s(r.invNum || r.num || r.number || r.qbNum), kind = cust ? 'invoice' : low(r.type) === 'supplier' || r.isSupplier ? 'supplier bill' : 'sub bill';
+    var say = C._u.usd(h.amount) + (h.date ? ', ' + usDay(h.date) : '') + (h.method ? ', ' + h.method : '') + (h.ref ? ' ' + h.ref : ''), name = (cust ? 'invoice ' : 'bill ') + (no || 'without a number') + (who ? ' (' + who + ')' : '');
+    return { id: 'pay_lost:' + s(r.id) + ':' + h.id, key: 'pay_lost:' + s(r.id), sev: 'high', area: cust ? 'ar' : 'ap', code: 'pay_lost', what: name.charAt(0).toUpperCase() + name.slice(1) + ' says ' + C._u.usd(h.open) + ' is open, but its own history has a payment that is not on it any more.',
+      list: ['The payment: ' + say, 'Recorded by ' + (h.by || 'somebody') + (h.at ? ' on ' + usDay(new Date(h.at).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })) : '')], where: { kind: kind, name: s(p.name), po: s(p.autoPO || p.po), pid: s(r.pid) },
+      fix: { label: 'Put it back', act: 'payBack', id: s(r.id), h: h.id, no: name, say: say }, more: [{ label: 'It was taken off on purpose', act: 'payOffOk', id: s(r.id), h: h.id, no: name }, { label: 'Payment details', act: 'payOpen', id: s(r.id) }] };
+  }).filter(Boolean);
+}
+function payBack(id, h){ W._gcPayDetail.back(id, h).then(function(r){ toast(r.ok ? 'The payment is back on the bill.' : 'Not put back. ' + r.error); if (r.ok) S.acted.push({ op: 'payBack', id: id }); CACHE = {}; later(repaint, 300); }); }
+function payOffOk(id, h){ W._gcPayDetail.back(id, h, true).then(function(r){ toast(r.ok ? 'Noted. It stays off.' : 'Not saved. ' + r.error); if (r.ok) S.acted.push({ op: 'payOffOk', id: id }); CACHE = {}; later(repaint, 300); }); }
 function applyLedger(id){   /* patch MONEYFLOW: a person tapped the fix */
   var setI = W._setInvoices, L = EXTRA.ledger && EXTRA.ledger[s(id)]; if (typeof setI !== 'function' || !L) return toast('Reload the page and try again.');
   var now = new Date().toISOString(), who = s(me().name) || 'CRM';
@@ -352,6 +368,7 @@ function allFlags(){ return cached('all', function(){ var r = C.checkAll(data(),
   arr(EXTRA.report && EXTRA.report.flags).forEach(function(f){ if (/^(ledger_off|ledger_like|card_off|co_hidden|portal_pay_unbooked|inv_no_job|overpaid|lines_sum)$/.test(f.code)) return;   /* patch MONEYFLOW: this page works these out itself — a fixed one must not stay until tomorrow's check */ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } });
   coStuck().forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } });   /* patch COSHOW */
   wasSent().forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } });   /* patch WASSENT */
+  lostList().forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.unshift(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } });   /* patch PAYLOST */
   noProof().forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } });   /* patch NOPROOF */
   try { arr(W._gcDupJob && W._gcDupJob.undoFlags()).forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } }); } catch (e) {}   /* patch DUPJOB5: merges of the last 7 days → ↩ Undo */
   try { arr(W._gcLeftCheck && W._gcLeftCheck.flags()).forEach(function(f){ if (!have[f.id]) { have[f.id] = 1; r.flags.push(f); r.counts[f.sev] = (r.counts[f.sev] || 0) + 1; r.counts.total++; } }); } catch (e) {}   /* patch LEFTPERSON: left, sign-in still on */

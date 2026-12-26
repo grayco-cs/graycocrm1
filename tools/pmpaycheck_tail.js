@@ -55,13 +55,14 @@ function ledgerFor(ledger, name, projects){
   Object.keys(ledger).forEach(function(pid){
     var e = ledger[pid]; if(!e || typeof e !== 'object') return;
     var d = ymd(e.payDate || e.at || e.date), jn = s(e.job || (pj[pid] && (pj[pid].name || pj[pid].address)) || pid);
-    if(low(e.pm || e.who) === w && n2(e.amount != null ? e.amount : e.amt)) out.push({ pid:pid, job:jn, amount:r2(e.amount != null ? e.amount : e.amt), payDate:d, share:'runner' });
-    if(e.bringer && low(e.bringer) === w && n2(e.bringerAmount)) out.push({ pid:pid, job:jn, amount:r2(e.bringerAmount), payDate:d, share:'handoff' });
+    if(low(e.pm || e.who) === w && n2(e.amount != null ? e.amount : e.amt)) out.push({ pid:pid, job:jn, amount:r2(e.amount != null ? e.amount : e.amt), payDate:d, share:'runner', checkId:s(e.checkId) });
+    if(e.bringer && low(e.bringer) === w && n2(e.bringerAmount)) out.push({ pid:pid, job:jn, amount:r2(e.bringerAmount), payDate:d, share:'handoff', checkId:s(e.checkId2) });
   });
   return out;
 }
-function writtenCheck(queue, name, pid){
-  var w = low(name);
+function writtenCheck(queue, name, pid, checkId){
+  var w = low(name), own = checkId ? arr(queue).filter(function(c){ return c && s(c.id) === checkId; })[0] : null;
+  if(own) return /^(written|signed)$/.test(low(own.status)) ? own : null;   /* the ledger's own check, not another one of the same job */
   return arr(queue).filter(function(c){ return c && low(c.dir) === 'out' && /commission/i.test(s(c.type)) && low(c.status) === 'written' && low(c.emp) === w && s(c.jobId) === s(pid); })[0] || null;
 }
 function sig(f){ return r2(f.expected).toFixed(2) + '|' + r2(f.paid).toFixed(2); }
@@ -114,7 +115,7 @@ function compute(o){
     var mine = function(L){ return L && (s(L.empId) === pm.key || (pm.user && s(L.empId) === s(pm.user.id)) || low(L.name) === low(pm.name)); };
     var led = ledgerFor(o.ledger, pm.name, o.projects), sepPaid = [];
     if(typeof o.payday === 'function') led.forEach(function(e){ try{ var _pd = ymd(o.payday(e.payDate, pm.prof)); if(_pd && e.payDate) e.payDate = _pd; }catch(_np){} });   /* NOPAYFRIDAY: a commission is due on the payday it lands on (every 2 weeks) — an old off-week Friday date is not "late" early */
-    led = led.filter(function(e){ var c = writtenCheck(o.checkQueue, pm.name, e.pid); if(c){ sepPaid.push({ entry:e, check:c }); return false; } return true; });
+    led = led.filter(function(e){ var c = writtenCheck(o.checkQueue, pm.name, e.pid, e.checkId); if(c){ sepPaid.push({ entry:e, check:c }); return false; } return true; });
     var anyCommLine = runs.some(function(x){ return arr(x.r.lines).some(function(L){ return mine(L) && lineComm(L) > 0; }); });
     var needsComm = /commission/.test(pt) || led.length > 0 || anyCommLine || isPmUser(pm.user);
     if(needsComm && !setup){

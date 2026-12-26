@@ -365,7 +365,7 @@ async function storeFile(b64, name){
   }
   return { ref: 'sb:crm-files/' + path, name: clip(name || ('file.' + FILE_TYPES[type]), 120), type: type, size: buf.length, hash: hash };
 }
-function refPath(ref){ const m = /^sb:crm-files\/([0-9a-f]{64}\.[a-z0-9]{1,8})$/.exec(s(ref)); return m ? m[1] : ''; }
+function refPath(ref){ const m = /^sb:crm-files\/((?:tickets\/)?[0-9a-f]{64}\.[a-z0-9]{1,8})$/.exec(s(ref));   /* tickets/: the photos of a customer's reported issue (portal-extra.js) */ return m ? m[1] : ''; }
 async function signRefs(refs){
   const paths = Array.from(new Set(refs.map(refPath).filter(Boolean))).slice(0, 200);
   const out = {};
@@ -709,12 +709,13 @@ function identOf(who){
   if (p) return { kind: 'phone', value: p, key: 'p:' + p };
   return null;
 }
+function CREC(){ return require('./_lib/custrec.js'); }   /* which customer record a job has: by its number, never the first one with that name */
 /* customers: a job whose customer e-mail / phone matches AND that has an active link */
 async function customerMatch(data, id, noTeam){
   const custs = arr(data.customers);
   const pids = [];
   liveProjects(data).forEach(function(p){
-    const c = custs.find(function(x){ return low(x.name || x.company) === low(p.client) && s(p.client); }) || {};
+    const c = CREC().sure(custs, p) || {};
     const emails = [p.clientEmail, p.email, c.email].map(low).filter(Boolean);
     const phones = [p.clientPhone, p.phone, c.phone].map(phone10).filter(Boolean);
     if ((id.kind === 'email' && emails.indexOf(id.value) > -1) || (id.kind === 'phone' && phones.indexOf(id.value) > -1)) pids.push(s(p.id));
@@ -730,7 +731,7 @@ async function customerMatch(data, id, noTeam){
   if (!live.length) return null;
   if (!noTeam && await teamPrimaryOff(id, function(m){ return /^cu:/.test(s(m.company)); })) return teamCustMatch(data, id);   /* patch PORTALTEAM: the account holder was taken off the team */
   const p0 = arr(data.projects).find(function(p){ return s(p.id) === s(live[0].project_id); }) || {};
-  const c0 = custs.find(function(x){ return low(x.name || x.company) === low(p0.client); }) || {};
+  const c0 = CREC().sure(custs, p0) || {};
   if (suOnly) return { kind: 'customer', links: live.map(function(x){ return x.token; }), pids: live.map(function(x){ return s(x.project_id); }), name: s(p0.client), email: id.kind === 'email' ? id.value : suOnly.email, lang: 'en', member: { signup: true } };   /* patch PORTALSIGNUP: codes go to THEIR e-mail; their own password */
   return { kind: 'customer', links: live.map(function(x){ return x.token; }), pids: live.map(function(x){ return s(x.project_id); }), name: s(p0.client), email: low(p0.clientEmail || p0.email || c0.email), lang: 'en' };
 }
@@ -1077,7 +1078,7 @@ async function customerLogin(data, id){
   const custs = arr(data.customers);
   liveProjects(data).forEach(function(p){
     if (!live.has(s(p.id))) return;
-    const c = custs.find(function(x){ return low(x.name || x.company) === low(p.client) && s(p.client); }) || {};
+    const c = CREC().sure(custs, p) || {};
     const sw = require('./_lib/greetname.js').G.starter(p, custs);   /* patch COSTARTER: the company word (new) + the first name (as before) */
     [starterOf(sw.word), starterOf(sw.legacy || c.firstName || p.clientFirstName || p.client || c.name)].forEach(function(st){ if (st && names.indexOf(st) < 0) names.push(st); });
   });
@@ -1152,7 +1153,7 @@ const PWCHANGE = 'pwfirst', CUST_KINDS = 'customer,handoff,pwfirst,pwchange';
 function custKeys(data, pids){
   const keys = [], custs = arr(data.customers);
   liveProjects(data).filter(function(p){ return pids.indexOf(s(p.id)) > -1; }).forEach(function(p){
-    const c = custs.find(function(x){ return low(x.name || x.company) === low(p.client) && s(p.client); }) || {};
+    const c = CREC().sure(custs, p) || {};
     [p.clientEmail, p.email, c.email].map(low).filter(okEmail).forEach(function(e){ if (keys.indexOf('e:' + e) < 0) keys.push('e:' + e); });
     [p.clientPhone, p.phone, c.phone].map(phone10).filter(Boolean).forEach(function(x){ if (keys.indexOf('p:' + x) < 0) keys.push('p:' + x); });
   });
@@ -1177,7 +1178,7 @@ async function pwChangeSession(token){
 function startersFor(data, pids){
   const out = [], custs = arr(data && data.customers);
   liveProjects(data).filter(function(p){ return pids.indexOf(s(p.id)) > -1; }).forEach(function(p){
-    const c = custs.find(function(x){ return low(x.name || x.company) === low(p.client) && s(p.client); }) || {};
+    const c = CREC().sure(custs, p) || {};
     let sw = {}; try { sw = require('./_lib/greetname.js').G.starter(p, custs) || {}; } catch (e) { sw = {}; }
     [sw.word, sw.legacy, c.firstName, p.clientFirstName, p.client, c.name].forEach(function(v){ const st = starterOf(v); if (st && out.indexOf(st) < 0) out.push(st); });
   });
@@ -1542,7 +1543,7 @@ function invState(iv){
   const st = low(iv.status) || 'received';
   if (st === 'paid' || iv.paid === true) return 'paid';
   if (/reject|denied|declin/.test(st)) return 'declined';
-  if (st === 'void' || iv.deleted === true) return 'void';
+  if (/^void|cancel/.test(st) || iv.deleted === true) return 'void';
   if (st === 'approved' || st === 'ready' || iv.approved === true) return 'approved';
   return 'submitted';
 }
@@ -1568,11 +1569,16 @@ async function partnerInvoices(ctx){
       state: st, submitted: ymd(iv.recvDate || iv.date), approved: ymd(iv.approvedDate || iv.approvedAt),
       payDate: st === 'approved' ? ymd(iv.payDateOverride || iv.payDate) || payDateFor(iv.recvDate || iv.date) : '', paidDate: st === 'paid' ? ymd(iv.paidDate || iv.date) : '' };
   }).filter(function(x){ return x.state !== 'void'; });
-  /* sent from the portal, not filed by the CRM yet */
-  const have = new Set(out.map(function(x){ return x.id; }));
+  /* sent from the portal, not filed by the CRM yet. Every invoice the CRM ever had counts as filed (void, archived, moved to another sub, deleted):
+     one GrayCo took off shows as "Cancelled by GrayCo", never as waiting money; one that also came by e-mail and is booked on the same job shows once.
+     A declined one sent again, or the same number on another job, is a new invoice: it waits and counts */
+  const all = {}; arr(ctx.data.invs).concat(arr(ctx.data.invoices)).forEach(function(iv){ if (!all[s(iv.id)]) all[s(iv.id)] = iv; });
+  const have = new Set(out.map(function(x){ return x.id; })), nk = require('./_lib/subinv.js').invKey, day = function(v){ return Date.parse(s(v).slice(0, 10)) || 0; }, booked = out.slice();
+  const twin = function(d, e){ const k = nk(d.invNum); return booked.some(function(x){ const same = Math.round(x.amount * 100) === Math.round(num(d.amount) * 100); return (x.pid === s(e.project_id) || (!x.pid && k && same)) && x.state !== 'declined' && (k ? nk(x.number) === k : Math.round(x.amount * 100) === Math.round(num(d.amount) * 100) && Math.abs(day(x.submitted) - day(e.created_at)) <= 30 * 864e5); }); };
   (await dbGet('gc_sub_event', 'select=id,project_id,data,created_at&kind=eq.invoice&sub_id=' + eq(ctx.sub.id) + '&order=created_at.desc&limit=200')).forEach(function(e){
-    const d = e.data || {}; if (have.has(s(d.invId))) return;
-    out.push({ id: s(d.invId), pid: s(e.project_id), job: jobName[s(e.project_id)] || '', number: s(d.invNum), po: s(d.po), amount: money(d.amount), state: 'submitted', made: d.made === true, file: arr(d.files).length > 0,   /* patch SUBINVMAKE */
+    const d = e.data || {}; if (have.has(s(d.invId)) || twin(d, e)) return;
+    const was = all[s(d.invId)], off = !!was || gone('invs', s(d.invId)); if (was && s(was.subId) && s(was.subId) !== s(ctx.sub.id)) return;
+    out.push({ id: s(d.invId), pid: s(e.project_id), job: jobName[s(e.project_id)] || '', number: s(d.invNum), po: s(d.po), amount: money(d.amount), state: off ? 'void' : 'submitted', made: d.made === true, file: arr(d.files).length > 0,   /* patch SUBINVMAKE */
       submitted: ymd(e.created_at), approved: '', payDate: '', paidDate: '' });
   });
   out.sort(function(a, b){ return (b.paidDate || b.submitted).localeCompare(a.paidDate || a.submitted); });
@@ -2667,6 +2673,8 @@ async function pBidSave(sub, body){
 /* ── messages (customer per job; sub per job + sub) ─────────────────────────── */
 async function msgInsert(pid, party, side, author, text, files, opt){
   const id = opt && opt.id ? opt.id : newId(opt && opt.via === 'text' ? 'MTX' : opt && opt.auto ? 'MAU' : 'M');   /* patch PORTALREPLY: MAU = the system's own post, not an answer */   /* patch MSGONE: opt.id = the page's own id for this message */   /* patch PORTALTEXT: a PM's answer by text (the CRM shows "via text") */
+  /* opt.again: this id is made from the e-mail; is it there already (the server stopped half-way), only what comes after it is done */
+  if (!(opt && opt.again && ((await dbGet('gc_portal_msg', 'select=id&id=' + eq(id) + '&limit=1')) || []).some(function(x){ return x && s(x.id) === id; })))
   await dbPost('gc_portal_msg', { id: id, project_id: s(pid), party: party, side: side, author: clip(author, 80), text: clip(text, 4000),
     files: (files || []).map(function(f){ return { ref: s(f.ref), name: clip(f.name, 120), type: s(f.type) }; }).filter(function(f){ return refPath(f.ref); }) });
   /* patch PORTALTEXT2: a GrayCo answer in a customer's thread (the CRM or a text code) stops that thread's escalation (office / Owners) */
@@ -2695,7 +2703,46 @@ async function customerPids(event){
   const token = s(gcHeader(event, 'x-portal-token'));
   if (TOKEN_RE.test(token)) { const c = await custLinkRow(token); return c ? [s(c.project_id)] : null; }
   const sess = await sessionOf(gcHeader(event, 'x-portal-session'));
-  return sess && sess.kind === 'customer' ? sess.pids : null;
+  if (!sess || sess.kind !== 'customer') return null;
+  const off = await sameNameOff(sess); if (!off.length) return sess.pids;
+  const left = sess.pids.filter(function(x){ return off.indexOf(x) < 0; }); return left.length ? left : null;
+}
+/* A sign-in from before the customer number decided could hold the job of ANOTHER customer with the same name: that job is taken off the saved
+   sign-in (every portal page reads that row). Only when this sign-in is a same-named customer's e-mail / mobile that is not on the job; a job
+   opened by a team invitation or a portal sign-up stays. */
+async function sameNameOff(sess){
+  if (!sess.ident) return [];
+  let data = null; try { data = await crmData(false); } catch (e) { return []; }
+  const custs = arr(data.customers), jobs = liveProjects(data).filter(function(p){ return sess.pids.indexOf(s(p.id)) > -1; }), cids = {}, me = function(k){ return hmac(k) === sess.ident; };
+  const mine = jobs.filter(function(p){ return custKeys(data, [s(p.id)]).some(me); }); mine.forEach(function(p){ if (s(p.customerId)) cids[s(p.customerId)] = 1; });
+  const other = function(p){ const l = CREC().sameName(custs, p), c = l.find(function(x){ return [okEmail(low(x.email)) ? 'e:' + low(x.email) : '', phone10(x.phone) ? 'p:' + phone10(x.phone) : ''].filter(Boolean).some(me); }), own = CREC().named(custs, p); return !!c && own !== c && (!!own || l.length > 1); };
+  let off = jobs.filter(function(p){ return mine.indexOf(p) < 0 && !cids[s(p.customerId)] && other(p); }).map(function(p){ return s(p.id); });
+  if (!off.length) return [];
+  if (await teamMemberBySession(sess, 'customer')) return [];
+  const gk = (await SUL().grantKeysForIdent(suDeps(), sess.ident)).find(me); if (gk) { const g = await SUL().grantPids(suDeps(), { key: gk }); off = off.filter(function(x){ return g.pids.indexOf(x) < 0; }); }
+  if (!off.length) return [];
+  const row = (await dbGet('gc_portal_session', 'select=links&id=' + eq(sess.id)))[0], bad = (await dbGet('gc_portal', 'select=token,project_id&project_id=' + inq(off))).map(function(x){ return s(x.token); });
+  const links = (row && Array.isArray(row.links) ? row.links : []).map(String).filter(function(t){ return bad.indexOf(t) < 0; });
+  await dbPatch('gc_portal_session', 'id=' + eq(sess.id), links.length ? { links: links } : { links: [], revoked: true });
+  return off;
+}
+/* A customer who is still signed in gets a new job that was made since: a job of the SAME customer number as the job their own e-mail / mobile is on,
+   whose link is on (just what a new sign-in would open). Never by a name; not for a team member, a portal sign-up, somebody taken off the account or
+   a sign-in by address only; and a job whose link this sign-in had and GrayCo turned off does not come back. */
+async function newJobsOn(sess, pids){
+  if (!sess || !sess.ident) return pids;
+  try {
+    const data = await crmData(false), all = liveProjects(data), me = function(k){ return hmac(k) === sess.ident; }, cids = {}; let key = '';
+    all.forEach(function(p){ if (pids.indexOf(s(p.id)) < 0 || !s(p.customerId)) return; const k = custKeys(data, [s(p.id)]).find(me); if (k) { key = k; cids[s(p.customerId)] = 1; } });
+    if (!key) return pids;
+    let add = all.filter(function(p){ return cids[s(p.customerId)] && pids.indexOf(s(p.id)) < 0; }).map(function(p){ return s(p.id); }); if (!add.length) return pids;
+    if (await teamMemberBySession(sess, 'customer') || await ADM.needsCode(sess.id) || await teamPrimaryOff({ kind: key[0] === 'e' ? 'email' : 'phone', value: key.slice(2), key: key }, function(m){ return /^cu:/.test(s(m.company)); })) return pids;
+    const row = (await dbGet('gc_portal_session', 'select=links&id=' + eq(sess.id)))[0], links = (row && Array.isArray(row.links) ? row.links : []).map(String); if (!links.length) return pids;
+    const had = (await dbGet('gc_portal', 'select=token,project_id&token=' + inq(links))).map(function(x){ return s(x.project_id); }); add = add.filter(function(x){ return had.indexOf(x) < 0; }).slice(0, 50); if (!add.length) return pids;
+    const live = await dbGet('gc_portal', 'select=token,project_id&revoked=eq.false&project_id=' + inq(add)); if (!live.length) return pids;
+    await dbPatch('gc_portal_session', 'id=' + eq(sess.id), { links: links.concat(live.map(function(x){ return s(x.token); })) });
+    return pids.concat(live.map(function(x){ return s(x.project_id); }).filter(function(x, i, l){ return l.indexOf(x) === i; }));
+  } catch (e) { return pids; }
 }
 /* patch SCHEDSYNC (owner 12/03): several jobs → one "📅 Your schedule — next 2 weeks", color per job, one estimated completion per job */
 function cSched2w(data, projects){
@@ -2846,7 +2893,7 @@ async function staffAction(action, body, who){
     if (!okId(body.projectId) || !/^(c|s:[A-Za-z0-9_.:-]{1,80})$/.test(s(body.party))) throw Fail(400, 'Bad request');
     if (s(body.party) === 'c') {   /* patch PORTALREPLY: waiting = { since, n } while nobody has answered the customer */
       const th = await threadOut(s(body.projectId), 'c', 'gc'); try { const w = await require('./_lib/portaltext.js').waiting(s(body.projectId)); if (w) th.waiting = w; } catch (e) {}
-      return require('./_lib/nomoney.js').noMoney(who, data) ? require('./_lib/nomoney.js').thread(th) : th; }   /* patch PMPOSTALL: an APM / super reads the customer's questions from 💬 Messages — no amounts, no priced papers */
+      return require('./_lib/nomoney.js').noMoney(who, data) ? require('./_lib/nomoney.js').thread(th, arr(data.projects).find(function(x){ return x && s(x.id) === s(body.projectId); })) : th; }   /* patch PMPOSTALL: an APM / super reads the customer's questions from 💬 Messages — no amounts, no priced papers */
     return threadOut(s(body.projectId), s(body.party), 'gc');
   }
   if (action === 's-answered') {   /* patch PORTALREPLY: "✓ No reply needed" on the thread: the reminders stop; nothing goes to the customer */
@@ -3059,7 +3106,7 @@ async function staffAction(action, body, who){
     const p = arr(data.projects).find(function(x){ return s(x.id) === s(body.projectId); });
     if (!p) throw Fail(404, 'That job is not in the cloud yet.');
     const custs = arr(data.customers);
-    const c = custs.find(function(x){ return low(x.name || x.company) === low(p.client) && s(p.client); }) || {};
+    const c = CREC().sure(custs, p) || {};
     const email = okEmail(low(p.clientEmail || p.email || c.email)) ? low(p.clientEmail || p.email || c.email) : '';
     const phone = phone10(p.clientPhone || p.phone || c.phone);
     const sw = require('./_lib/greetname.js').G.starter(p, custs);   /* patch COSTARTER */
@@ -3384,6 +3431,7 @@ exports.handler = async function (event) {
       const pids = await customerPids(event);
       if (!pids) { noteBad(ip, 'pub'); return notActive(headers, t0); }
       if (/^c-team/.test(action)) return reply(200, await cTeam(event, action, body, pids));   /* patch PORTALTEAM: 👥 Household / My team */
+      if (action === 'c-jobs' && !TOKEN_RE.test(s(gcHeader(event, 'x-portal-token')))) { const more = await newJobsOn(await sessionOf(gcHeader(event, 'x-portal-session')), pids); more.forEach(function(x){ if (pids.indexOf(x) < 0) pids.push(x); }); }
       if (action === 'c-jobs') return reply(200, await withToSign(await customerAction(action, body, pids, event)));   /* patch PORTALFIX2: "✍️ N to sign" on the job switcher */
       return reply(200, await customerAction(action, body, pids, event));   /* patch PORTALTEAM: + event (who is writing) */
     }

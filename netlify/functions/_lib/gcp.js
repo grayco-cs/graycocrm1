@@ -110,8 +110,7 @@ function cas(key, change){ return L().kvCas(key, change); }
 
 /* ── which jobs, which people ───────────────────────────────────────────────── */
 function custOf(data, p){
-  const name = low(p.client || p.customer || p.clientName);
-  return arr(data.customers).find(function(c){ return c && c.deleted !== true && (s(c.id) && s(c.id) === s(p.customerId) || (name && low(c.name || c.company) === name)); }) || null;
+  return require('./custrec.js').any(data.customers, p);
 }
 function isGcJob(data, p){
   if (!p) return false;

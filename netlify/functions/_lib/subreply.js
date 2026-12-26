@@ -153,7 +153,7 @@ const _D = {
   subJobs: (data, sub) => PA()._subreply.subJobs(data, sub),
   project: (data, pid) => arr(data && data.projects).find(p => p && s(p.id) === s(pid) && p.deleted !== true) || null,
   /* the sub's message on the job, exactly as the portal writes it (→ 💬 Messages) */
-  insert: (pid, subId, author, text, files) => PA()._core.msgInsert(s(pid), 's:' + s(subId), 'them', author, text, files),
+  insert: (pid, subId, author, text, files, id) => PA()._core.msgInsert(s(pid), 's:' + s(subId), 'them', author, text, files, id ? { id: id, again: true } : undefined),
   /* the PM / estimator hear it by the job-message rules (the same call as the portal's p-send) */
   tellPm: (p, sub, msgId, text, n) => require('./jobmsgnotify.js').run({ email: 'sub@portal.invalid', name: s(sub.name) }, { pid: s(p.id), msgId: 'SPM_' + s(msgId), text: '💬 ' + s(sub.name) + ' (e-mail): ' + (text || '📎 ' + n + ' file(s)').slice(0, 1800), head: s(sub.name) + ' (sub e-mail) on ' + (s(p.name) || 'a job') }),
   /* a bidder's reply → their bid-site message on the job (subportal) */
@@ -205,7 +205,7 @@ async function toThread(mail, id, text, fl, p, sub, flag){
   const from = mail.from || {};
   const author = (s(from.name) || s(sub.contact || sub.name)).slice(0, 60) + ' (e-mail)';
   const body = (flag ? '⚠️ ' + flag + '\n' : '') + (text ? '✉️ ' + text : '');
-  const mid = await _D.insert(p.id, sub.id, author, body || '✉️ 📎', fl);
+  const mid = await _D.insert(p.id, sub.id, author, body || '✉️ 📎', fl, 'ME' + id.slice(4));   /* the message's id is made from the e-mail: filed again after a stop, it is the same message */
   try { await _D.tellPm(p, sub, mid, text, fl.length); } catch (e) {}
   return { ok: true, stored: true, thread: true, pid: s(p.id), subId: s(sub.id), flagged: !!flag };
 }

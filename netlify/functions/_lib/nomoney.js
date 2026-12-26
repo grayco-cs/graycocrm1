@@ -19,15 +19,17 @@ function isSuper(r){ r = s(r); return /^(superintendent|field supervisor)$/i.tes
 function adminish(r){ return /admin|owner|office|book|account/i.test(s(r)); }
 /* the role text alone */
 function isNoMoneyRole(r){ r = s(r); if (!r || adminish(r)) return false; return isApm(r) || isSuper(r); }
+/* a role an admin created counts as the role it is based on (gc_roles: in data, or the one last read here) */
+function based(r, data){ try { return require('./roles.js').gateText(r, data); } catch (e) { return s(r); } }
 /* who = gcStaffAuth's answer; data = the CRM lists (users). The people role decides (gc_staff says 'staff' for most). */
 function noMoney(who, data){
   if (!who) return false;
   try { if (who.admin || require('./staff-role.js').isAdmin(who)) return false; } catch (e) {}
-  if (adminish(who.role)) return false;
+  if (adminish(based(who.role, data))) return false;
   const em = low(who.email);
   const u = arr(data && data.users).find(function(x){ return x && em && low(x.email) === em && x.active !== false; });
-  if (u && adminish(s(u.role) + ' ' + s(u.payType))) return false;
-  return isNoMoneyRole(u ? u.role : who.role);
+  if (u && adminish(based(u.role, data) + ' ' + s(u.payType))) return false;
+  return isNoMoneyRole(based(u ? u.role : who.role, data));
 }
 /* patch TKNOMONEY: may this person see our prices and costs (the takeoff)? Admins and the office yes; else the role in the people list decides (a PM, an
    estimator, a position that may see estimates in positions-core, sales); a superintendent, an APM, the field, marketing and a role nobody knows: no.
@@ -42,7 +44,7 @@ function seesPrices(who, data){
   if (who.office === true) return true;
   if (!data || noMoney(who, data)) return false;
   const P = require('./positions-core.js'), R = rowsOf(who, data).filter(function(x){ return !isOff(x) && s(x.role || x.title); });
-  const ofRole = function(r){ r = s(r); if (!r) return null; if (isNoMoneyRole(r)) return false; if (/^(owner|admin|administrator|office|office manager|bookkeeper|accounting|accountant)$/i.test(r) || /^sales\b/i.test(r)) return true;
+  const ofRole = function(r){ r = based(r, data); if (!r) return null; if (isNoMoneyRole(r)) return false; if (/^(owner|admin|administrator|office|office manager|bookkeeper|accounting|accountant)$/i.test(r) || /^sales\b/i.test(r)) return true;
     const id = P.fromPeopleRole(r), p = P.PRESETS[id] || Object.keys(P.PRESETS).map(function(k){ return P.PRESETS[k]; }).find(function(x){ return low(x.title) === low(r); });
     if (p) return p.caps.indexOf('estimates.view') > -1;
     return /estimat/i.test(r) || postAll(r) ? true : null; };
@@ -86,31 +88,46 @@ function amount(all, pre, n, big, post, off, str){
 function scrub(t){ return s(t).replace(MONEY_G, '—').replace(NUM_G, function(all, lead, n, big, post, off, str){
   const pre = /^us/i.test(lead), k = lead.length; return amount(all.slice(k), pre, n, big, post, off + k, str) ? (pre ? '' : lead) + '—' : all; }); }
 /* ══ end of the shared rule ══ */
-const DOC_PRICED = /estimate|proposal|invoice|contract|change order|(^|[^a-z])co[-\s#]?\d|receipt|payment|pay app|draw request|p\s*&\s*l|profit|price|pricing|quote to|bid to customer|statement|deposit/i;
-const DOC_OK = /\bsub\b|subcontract|sub-contract|sub bid|lien waiver|plan|spec|permit|photo|scope of work|drawing|w-?9|coi\b/i;
-/* a document is priced (hidden from an APM / super) by its kind / title / file name; unknown customer-facing money paper → priced */
-function docPriced(d){
+const DOC_PRICED = /estimate|proposal|invoice|contract(?!or)|change order|(^|[^a-z])co[-\s#]?\d|receipt|payment|pay app|draw request|p\s*&\s*l|profit|price|pricing|quote to|bid to customer|statement|deposit/i;
+/* patch PAPERWORDS (code check 12/26): a priced word wins ("Proposal - Sub floor repair", "Invoice - Planters Row"); only a paper that clearly is a sub's, a lien
+   waiver or the contract drawings stays open. The page's docPriced (tools/pmpostall.js) is the same rule. */
+const DOC_SUBS = /\bsub(?:'s)?[\s-]*(?:bid|contract|quote|estimate|proposal|invoice|agreement|receipt|payment|pay app|change order)|subcontract(?!or)|\blien waiver|\bcontract (?:drawing|plan|spec)s?\b/i;
+const CAT_OPEN = /^(?:job |site |floor |building )*(?:plans?|drawings?|blueprints?|specs?|specifications|permits?|photos?|pictures|coi|w-?9|insurance certificates?|sub (?:bids?|contracts?)|subcontracts?|lien waivers?)$/i;
+const words = function(v){ return s(v).replace(/[_\s]+/g, ' '); };
+/* the job's, customer's and street's own words say nothing about what a paper is */
+function unname(t, names){
+  arr(names).map(words).filter(function(n){ return n.length > 3; }).sort(function(a, b){ return b.length - a.length; }).forEach(function(n){
+    t = t.replace(new RegExp('(^|[^a-z0-9])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '[ -]+') + '(?![a-z0-9])', 'gi'), '$1 '); });
+  return t;
+}
+/* the names of one job, for unname() */
+function namesOf(p){ if (!p) return []; const a = s(p.address); return [p.name, p.client, p.customer, p.customerName, p.clientName, p.gc, a, a.split(',')[0], a.split(',')[0].replace(/^\s*\d+\s+/, '')].map(s).filter(Boolean); }
+/* a document is priced (hidden from an APM / super) by its kind / category, else by its title / file name */
+function docPriced(d, names){
   if (!d) return false;
-  const t = [d.kind, d.type, d.category, d.cat, d.folder, d.title, d.name, d.fileName, d.label, d.source].map(s).join(' ');
   if (d.priced === true || d.hasPrices === true) return true;
   if (d.priced === false) return false;
-  return DOC_PRICED.test(t) && !DOC_OK.test(t);
+  const cat = [d.category, d.cat, d.folder, d.kind].map(words).filter(Boolean);
+  if (cat.some(function(c){ return DOC_PRICED.test(c) && !DOC_SUBS.test(c); })) return true;
+  if (cat.some(function(c){ return CAT_OPEN.test(c); })) return false;
+  const t = unname([d.type, d.title, d.name, d.fileName, d.label, d.source].concat(cat).map(words).join(' '), names);
+  return DOC_PRICED.test(t) && !DOC_SUBS.test(t);
 }
 /* a portal message thread for an APM / super: text without amounts, no priced attachments */
-function thread(out){
+function thread(out, job){
   if (!out || typeof out !== 'object') return out;
-  const o = Object.assign({}, out);
+  const o = Object.assign({}, out), names = namesOf(job);
   ['messages', 'msgs', 'thread', 'items'].forEach(function(k){
     if (!Array.isArray(o[k])) return;
     o[k] = o[k].map(function(m){
       if (!m || typeof m !== 'object') return m;
       const c = Object.assign({}, m);
       ['text', 'body', 'message', 'preview'].forEach(function(f){ if (typeof c[f] === 'string') c[f] = scrub(c[f]); });
-      ['files', 'attachments'].forEach(function(f){ if (Array.isArray(c[f])) c[f] = c[f].filter(function(x){ return !docPriced(x); }); });
+      ['files', 'attachments'].forEach(function(f){ if (Array.isArray(c[f])) c[f] = c[f].filter(function(x){ return !docPriced(x, names); }); });
       return c;
     });
   });
   return o;
 }
 const REFUSE = 'That is customer portal / pricing information — it is for PMs, the office and admins. Reply to the customer from 💬 Messages.';
-module.exports = { isApm: isApm, isSuper: isSuper, isNoMoneyRole: isNoMoneyRole, noMoney: noMoney, seesPrices: seesPrices, switchedOff: switchedOff, moneyRole: moneyRole, postAll: postAll, scrub: scrub, docPriced: docPriced, thread: thread, REFUSE: REFUSE };
+module.exports = { isApm: isApm, isSuper: isSuper, isNoMoneyRole: isNoMoneyRole, noMoney: noMoney, seesPrices: seesPrices, switchedOff: switchedOff, moneyRole: moneyRole, postAll: postAll, scrub: scrub, docPriced: docPriced, namesOf: namesOf, thread: thread, REFUSE: REFUSE };

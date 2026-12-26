@@ -401,6 +401,13 @@ var pend = false;
 try { new MutationObserver(function(muts){
   if (pend) return; if (muts.every(function(m){ var t = m.target; return t && t.closest && t.closest('.gc-chk-panel,[data-chk-desk],[data-chk-host],#gc-chk-ov,#gc-chk-toast'); })) return;
   pend = true; ST.call(W, function(){ pend = false; paintAll(); }, 300); }).observe(D.body || D.documentElement, { childList: true, subtree: true }); } catch (e) {}
+/* patch CHKSTAY (12/26): after typing, the page's shared watcher (above) waits until the person is quiet, up to 45 seconds. The phone job
+   screen redraws its boxes in that time, and the button was gone until then. So the browser's own watcher looks after this one screen. */
+var dashOn = null, dashT = 0;
+function dashLook(){ if (dashT) return; dashT = ST.call(W, function(){ dashT = 0; try { dashWatch(); var d = D.getElementById('_gcJobDash'); if (d && !d.querySelector('[data-chk-host]')) { css(); mountPhone(); } } catch (e) { try { console.warn('[GC] Got a check button', e); } catch (x) {} } }, 150); }
+function ownWatch(el, opts){ var MO = W.MutationObserver, g = new MO(function(){}), N = g._n && g._n.constructor; new (typeof N === 'function' ? N : MO)(dashLook).observe(el, opts); }
+function dashWatch(){ var d = D.getElementById('_gcJobDash'); if (d && d !== dashOn) { dashOn = d; ownWatch(d, { childList: true, subtree: true }); } }
+try { ownWatch(D.body || D.documentElement, { childList: true }); dashLook(); } catch (e) {}
 try { W.addEventListener('gc-sync-updated', function(){ PAYS_AT = 0; paintAll(); }); W.addEventListener('gc:portal-paid', function(){ PAYS_AT = 0; paintAll(); }); } catch (e) {}
 
 W._gcPaidChecks = { open: open, held: held, deposit: deposit, openDeposits: openDeposits, timeline: timeline, panelHtml: panelHtml, canLog: canLog, canDeposit: canDeposit, me: me, paint: paintAll, _pays: function(){ return PAYS; } };

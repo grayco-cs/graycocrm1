@@ -9,6 +9,8 @@
      · the office (office@, or a CRM role with "office") — every job, no payroll;
      · everyone else (PMs, estimators, field) — ONLY their own jobs (PM / estimator on the job), their own leads
        and bids, the invoices / costs / change orders / schedule of those jobs. No payroll, no other PM's numbers.
+     · superintendents, Assistant PMs and field people (patch BRAINNOMONEY, by role: _lib/nomoney.js) — no money at all: no invoices,
+       costs, change orders or estimates, no contract or value on a job, no money tools; an Assistant PM sees every job (without money).
    Read-only. The only "doing" tool is propose_action: it returns a preview the person must tap to carry out
    (brain.js → execute, which checks the same rules again).
    ========================================================================== */
@@ -30,13 +32,27 @@ const KEYS = ['projects', 'invs', 'invoices', 'expenses', 'cos', 'changeOrders',
 const PAYROLL_KEYS = ['payrollRuns', 'timesheets'];
 
 /* ── who is asking ─────────────────────────────────────────────────────────── */
-function viewerOf(who, users){
+function viewerOf(who, users, src){   /* src: { gc_roles } — a role an admin created counts as the role it is based on */
   const email = low(who.email);
-  const u = arr(users).find(x => low(x.email) === email) || null;
+  const RL = require('./roles.js'), u0 = arr(users).find(x => low(x.email) === email) || null, u = u0 ? Object.assign({}, u0, { role: RL.gateText(u0.role, src) }) : null;
   const name = s(u && u.name) || s(who.name) || email;
   const admin = require('./staff-role.js').isAdmin(who);   /* patch AUTHFIX */
   const office = !admin && (/^office@/.test(email) || /office/i.test(s(u && (u.role || u.title))));
-  return { email, name, admin, office, role: admin ? 'admin' : office ? 'office' : (s(u && u.role) || 'staff'), seesAll: admin || office, payroll: admin };
+  /* patch BRAINNOMONEY: by the one role rule; a title that is not known to work with prices sees no money either */
+  const role = RL.gateText(s(u && (u.role || u.title)) || s(who.role), src);
+  const noMoney = !admin && !office && (NM.noMoney(who, { users: u ? [u] : [] }) || !NM.moneyRole(role));
+  return { email, name, admin, office, role: admin ? 'admin' : office ? 'office' : (s(u && u.role) || 'staff'), seesAll: admin || office, payroll: admin, noMoney, everyJob: !admin && !office && NM.isApm(role) };
+}
+/* patch BRAINNOMONEY: a record without its money: amount fields out, amounts in the text a dash */
+const NM = require('./nomoney.js');
+const MONEY_KEY = /amt|amount|price|value|cost|margin|profit|contract(?!or)|deposit|retain|budget|balance|invoic|paid|payment|collected|billed|commission|overhead|deductible|receivable|overdue|variance|openar|^money$|^cos$|approvedcos|estval|estimatetotal|^total|rate$/i;
+const KEEP_KEY = /^(id|pid|po|autoPO|jobId|estimateId|email|phone|clientEmail|clientPhone|date|start|end|due|at|from|to|asOf|address)$|(date|At|Email|Phone)$/;
+/* left out, never a zero or an empty list ("cost to date is $0", "there are no change orders" would be false) */
+const LEFT_OUT = /ToDate$|^(changeOrders|pendingCOs)$/;
+function noMoneyOut(o){
+  if (Array.isArray(o)) return o.map(noMoneyOut);
+  if (o && typeof o === 'object') { const x = {}; Object.keys(o).forEach(k => { if ((MONEY_KEY.test(k) && !/date$/i.test(k)) || LEFT_OUT.test(k)) return; x[k] = KEEP_KEY.test(k) && typeof o[k] !== 'object' ? o[k] : noMoneyOut(o[k]); }); return x; }
+  return typeof o === 'string' ? NM.scrub(o) : o;
 }
 function samePerson(a, b){ a = low(a); b = low(b); if (!a || !b) return false; if (a === b) return true; const fa = a.split(/\s+/), fb = b.split(/\s+/); return fa[0] === fb[0] && fa[fa.length - 1] === fb[fb.length - 1]; }
 function isMineJob(p, v){ return samePerson(p.pm, v.name) || samePerson(p.estimator, v.name) || samePerson(p.pm2, v.name) || samePerson(p.superintendent, v.name) || (v.email && low(p.pmEmail) === v.email); }
@@ -48,7 +64,7 @@ function scope(raw, v){
   const dead = {}; arr(raw.gc_deleted_projects).forEach(x => { dead[s(typeof x === 'object' ? x.id : x)] = 1; });
   if (Array.isArray(raw.gc_deleted_projects)) raw.gc_deleted_projects.forEach(x => { if (typeof x !== 'object') dead[s(x)] = 1; });
   const allJobs = arr(raw.projects).filter(p => p.id && !dead[s(p.id)] && p.deleted !== true);
-  const jobs = v.seesAll ? allJobs : allJobs.filter(p => isMineJob(p, v));
+  const jobs = v.seesAll || v.everyJob ? allJobs : allJobs.filter(p => isMineJob(p, v));
   const ids = {}; jobs.forEach(p => { ids[s(p.id)] = 1; });
   const ofJobs = list => list.filter(r => r.deleted !== true && (v.seesAll ? true : ids[pidOf(r)]));
   const leads = arr(raw.leads).filter(l => l.deleted !== true && (v.seesAll || isMineLead(l, v) || ids[pidOf(l)]));
@@ -65,6 +81,10 @@ function scope(raw, v){
     register: v.seesAll ? arr(raw.gcAcctRegister) : [],
     payroll: v.payroll ? { runs: arr(raw.payrollRuns), timesheets: arr(raw.timesheets) } : null
   };
+  if (v.noMoney) {   /* patch BRAINNOMONEY */
+    out.invoices = []; out.expenses = []; out.cos = []; out.estimates = []; out.register = [];
+    ['jobs', 'leads', 'schedule', 'tasks'].forEach(k => { out[k] = noMoneyOut(out[k]); });
+  }
   return out;
 }
 
@@ -303,14 +323,24 @@ const DEFS = [
       date: STR('appointment: YYYY-MM-DD'), time: STR('appointment: HH:MM 24h'), title: STR('appointment: title') }, ['type', 'summary']) }
 ];
 const PAYROLL_DEF = { name: 'payroll_summary', description: 'ADMIN ONLY: payroll runs (gross / net) and timesheet hours by person in a date range.', input_schema: OBJ({ from: STR('YYYY-MM-DD'), to: STR('YYYY-MM-DD') }) };
-function toolDefs(v){ return v.payroll ? DEFS.concat([PAYROLL_DEF]) : DEFS.slice(); }
+/* patch BRAINNOMONEY: the tools a person without money may use, described without the money */
+const NO_MONEY_TOOLS = {
+  overview: 'Today\'s snapshot of the jobs the person can see: active and bidding jobs, bids due this week, jobs behind schedule, new leads, open to-dos. Start here for broad questions.',
+  find_jobs: 'List jobs with status, PM, address, dates, % complete and behind-schedule flag. Filter by status (active|bidding|complete|all), pm, type, text, or behind_schedule. No amounts.',
+  job_detail: 'One job without money: status, dates, upcoming schedule, recent notes, customer contact, scope.',
+  bids_due: '', pm_workload: 'Per person: active jobs, bidding jobs, jobs behind schedule, open leads, bids due in 14 days, open to-dos.', search: '', propose_action: '' };
+function toolDefs(v){
+  if (v.noMoney) return DEFS.filter(t => t.name in NO_MONEY_TOOLS).map(t => NO_MONEY_TOOLS[t.name] ? Object.assign({}, t, { description: NO_MONEY_TOOLS[t.name] }) : t);
+  return v.payroll ? DEFS.concat([PAYROLL_DEF]) : DEFS.slice();
+}
 
 /* run one tool; the answer is kept small (it goes back to Claude) */
 function runTool(name, input, d, now){
   const a = Object.assign({}, input || {}, { now });
   if (name === 'payroll_summary' && !d.viewer.payroll) return { error: 'Payroll is admin-only — this person cannot see it.' };
   const f = T[name]; if (!f || name === 'propose_action') return { error: 'unknown tool ' + name };
-  try { return f(d, a); } catch (e) { return { error: 'tool failed: ' + s(e && e.message) }; }
+  if (d.viewer.noMoney && !(name in NO_MONEY_TOOLS)) return { error: 'Amounts are not shown to this person\'s role.' };   /* patch BRAINNOMONEY */
+  try { const r = f(d, a); return d.viewer.noMoney ? noMoneyOut(r) : r; } catch (e) { return { error: 'tool failed: ' + s(e && e.message) }; }
 }
 function clipJson(o, max){ let t = JSON.stringify(o); if (t.length <= max) return t; return t.slice(0, max) + '… [cut — ask for a narrower question]'; }
 

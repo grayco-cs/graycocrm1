@@ -1,7 +1,8 @@
 // netlify/functions/_lib/statement.js — patch ACCTFIX2: the CUSTOMER STATEMENT (owner: the office prints / e-mails a
 // statement of account). Pure: build(data, opts) → the statement; html(st, brand) → the letterhead page (print / PDF /
 // e-mail body). One builder for the screen, the PDF and the e-mail (office-board action 'statement').
-//   · the customer's invoices (by job client / invoice client / the job asked for), payments (inv.payments[], else the paid
+//   · the customer's invoices (by the customer number of the job first, then job client / invoice client; never two people
+//     with one name: asked by such a name it has no invoices and says sameName; or the job asked for), payments (inv.payments[], else the paid
 //     amount on its paid date), credits (credit memos / negative customer invoices);
 //   · a date range: activity before "from" is the opening balance; the balance due is as of "to";
 //   · aging of what is still open on "to": Current (not yet due) · 1–30 · 31–60 · 61–90 · 90+ days past due;
@@ -41,17 +42,23 @@ function paymentsOf(r){
 function closedShort(r){ return !isPaid(r) ? 0 : Math.max(0, r2(invAmount(r) - paymentsOf(r).reduce(function(a, x){ return a + x.amount; }, 0))); }
 function dueOf(r){ return ymd(r.dueDate || r.due) || (ymd(r.date || r.sentDate) ? addDays(ymd(r.date || r.sentDate), 30) : ''); }
 
-/* data: { invs | invoices, projects, customers }; opts: { customer, pid, from, to, today } */
+/* data: { invs | invoices, projects, customers }; opts: { customerId, customer, pid, from, to, today } */
 function build(data, opts){
   opts = opts || {};
   const today = ymd(opts.today) || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });   /* the day in Memphis: after 6 PM the world clock is already on tomorrow */
   const to = ymd(opts.to) || today, from = ymd(opts.from) || '';
   const P = arr(data.projects).filter(function(p){ return !p.deleted; });
   const job = opts.pid ? P.find(function(p){ return s(p.id) === s(opts.pid); }) : null;
-  const custName = s(opts.customer) || s(job && (job.client || job.customer)) || '';
+  const CR = require('./custrec.js'), custs = arr(data.customers).filter(function(c){ return c.deleted !== true; }), asked = !job && s(opts.customerId) ? CR.byId(custs, opts.customerId) : null;
+  const custName = s(asked && (asked.name || asked.company)) || s(opts.customer) || s(job && (job.client || job.customer)) || '';
   const cn = nk(custName);
-  const cust = arr(data.customers).find(function(c){ return cn && nk(c.name || c.company) === cn; }) || null;
-  const jobsOf = job ? [job] : P.filter(function(p){ return cn && (nk(p.client || p.customer) === cn || (cust && s(p.customerId) && s(p.customerId) === s(cust.id))); });
+  /* the people with this name; more than one and no customer number: whose invoices they are is not known */
+  const like = custs.filter(function(c){ return cn && !s(c.mergedInto) && nk(c.name || c.company) === cn; }), groups = CR.people(like.map(function(c){ return Object.assign({}, c, { name: custName }); }), custName);
+  const mineG = asked ? groups.find(function(g){ return g.some(function(c){ return s(c.id) === s(asked.id); }); }) || [asked] : groups.length === 1 ? groups[0] : [], sameName = !job && !asked && groups.length > 1 ? groups.length : 0;
+  const cust = job ? CR.named(custs, job) : asked && (mineG[0] || asked) || mineG[0] || null;
+  const ids = {}, others = {}; mineG.forEach(function(c){ ids[s(c.id)] = 1; }); groups.forEach(function(g){ if (g !== mineG) g.forEach(function(c){ others[s(c.id)] = 1; }); });
+  const whose = function(x, name){ const c = CR.byId(custs, CR.idOf(x)), id = s(c && c.id) || CR.idOf(x); return id && ids[id] ? true : (id && others[id]) || sameName || groups.length > 1 ? false : !!cn && nk(name) === cn; };
+  const jobsOf = job ? [job] : P.filter(function(p){ return whose(p, p.client || p.customer); });
   const jobIds = {}; jobsOf.forEach(function(p){ jobIds[s(p.id)] = p; });
   const seen = {}, invs = [];
   const all = arr(data.invs).concat(arr(data.invoices));
@@ -59,7 +66,7 @@ function build(data, opts){
     const id = s(r.id); if (!id || seen[id]) return; seen[id] = 1;
     if (!isCustomerInvoice(r)) return;
     const pid = s(r.pid || r.projectId);
-    if (job ? pid !== s(job.id) : !(jobIds[pid] || (cn && nk(r.client || r.customer) === cn))) return;
+    if (job ? pid !== s(job.id) : !jobIds[pid]) { if (job) return; const on = P.find(function(x){ return s(x.id) === pid; }); if ((on && others[CR.idOf(on)]) || !whose(r, r.client || r.customer)) return; }
     invs.push(r);
   });
   const lines = [];
@@ -98,7 +105,7 @@ function build(data, opts){
     invoiced: r2(rows.filter(inRange).reduce(function(a, l){ return a + l.charge; }, 0)),
     paid: r2(rows.filter(function(l){ return l.kind === 'Payment'; }).reduce(function(a, l){ return a + l.credit; }, 0)),
     credits: r2(rows.filter(function(l){ return l.kind === 'Credit'; }).reduce(function(a, l){ return a + l.credit; }, 0)),
-    closing: r2(bal), balanceDue: balanceDue, aging: aging, open: open, invoiceCount: invs.length
+    closing: r2(bal), balanceDue: balanceDue, aging: aging, open: open, invoiceCount: invs.length, sameName: sameName || undefined, firstPid: s(jobsOf[0] && jobsOf[0].id)
   };
 }
 

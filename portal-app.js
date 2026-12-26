@@ -27,7 +27,7 @@ var L = {
     pct: '% done', postProgress: 'Post progress', progressNote: 'What got done today', noProgress: 'No progress posted yet.',
     noPunch: 'No punch items for you on this job.', markDone: 'Mark done with a photo', isDone: 'Done', due: 'due',
     newInvoice: '🧾 Send an invoice', amount: 'Amount', invNum: 'Your invoice #', againstScope: 'For', whole: 'This job', invFile: 'Invoice (PDF or photo)', invNote: 'Note (optional)',
-    payRule: 'Invoices in by Wednesday are paid the Friday of the following week; later invoices are paid the Friday after that. Only a GrayCo admin can move one invoice up to that same week’s Friday. Send invoices to invoices@grayco-cs.com (include the job name/PO).', stSubmitted: 'Submitted', stApproved: 'Approved', stScheduled: 'Scheduled for Friday pay', stPaid: 'Paid', stDeclined: 'Not approved — call the office', noInvoices: 'No invoices yet.', payOn: 'pay date', paidOn: 'paid',
+    payRule: 'Invoices in by Wednesday are paid the Friday of the following week; later invoices are paid the Friday after that. Only a GrayCo admin can move one invoice up to that same week’s Friday. Send invoices to invoices@grayco-cs.com (include the job name/PO).', stSubmitted: 'Submitted', stApproved: 'Approved', stScheduled: 'Scheduled for Friday pay', stPaid: 'Paid', stDeclined: 'Not approved — call the office', stVoid: 'Cancelled by GrayCo', noInvoices: 'No invoices yet.', payOn: 'pay date', paidOn: 'paid',
     lien: 'A signed lien waiver is required for this job. Upload it under Papers.',
     msgPh: 'Write a message', noMsgs: 'No messages yet. Write to your Project Manager here.', read: 'Read', sentM: 'Sent', attach: '📎 Photo / file',
     w9: 'W-9', coi: 'Insurance certificate (COI)', agreement: 'Agreement with GrayCo', lienW: 'Lien waivers', onFile: 'On file', missing: 'Not on file', sentFile: 'Sent — GrayCo is filing it', expires: 'Expires', expired: 'Expired', upload: 'Upload', uploadNew: 'Upload new', expDate: 'Date it runs out', language: 'Language', score: 'Your GrayCo scorecard', scoreShow: 'Show my scorecard', scoreHide: 'Hide', scoreTips: 'How to raise it', scoreNote: 'From your on-time work, punch items, callbacks, paperwork and your PM\u2019s rating. Only you and GrayCo see it.',
@@ -55,7 +55,7 @@ var L = {
     pct: '% hecho', postProgress: 'Publicar avance', progressNote: 'Lo que se hizo hoy', noProgress: 'Todavía no hay avance publicado.',
     noPunch: 'No tiene pendientes en este trabajo.', markDone: 'Marcar hecho con una foto', isDone: 'Hecho', due: 'para el',
     newInvoice: '🧾 Enviar una factura', amount: 'Monto', invNum: 'Su factura #', againstScope: 'Por', whole: 'Este trabajo', invFile: 'Factura (PDF o foto)', invNote: 'Nota (opcional)',
-    payRule: 'Las facturas recibidas hasta el miércoles se pagan el viernes de la semana siguiente; las demás, el viernes posterior. Solo un administrador de GrayCo puede adelantar una factura al viernes de esa misma semana. Envíe las facturas a invoices@grayco-cs.com (con el nombre del trabajo y el PO).', stSubmitted: 'Enviada', stApproved: 'Aprobada', stScheduled: 'Programada para el pago del viernes', stPaid: 'Pagada', stDeclined: 'No aprobada — llame a la oficina', noInvoices: 'Todavía no hay facturas.', payOn: 'fecha de pago', paidOn: 'pagada',
+    payRule: 'Las facturas recibidas hasta el miércoles se pagan el viernes de la semana siguiente; las demás, el viernes posterior. Solo un administrador de GrayCo puede adelantar una factura al viernes de esa misma semana. Envíe las facturas a invoices@grayco-cs.com (con el nombre del trabajo y el PO).', stSubmitted: 'Enviada', stApproved: 'Aprobada', stScheduled: 'Programada para el pago del viernes', stPaid: 'Pagada', stDeclined: 'No aprobada — llame a la oficina', stVoid: 'Anulada por GrayCo', noInvoices: 'Todavía no hay facturas.', payOn: 'fecha de pago', paidOn: 'pagada',
     lien: 'Este trabajo requiere una renuncia de gravamen (lien waiver) firmada. Súbala en Papeles.',
     msgPh: 'Escriba un mensaje', noMsgs: 'Todavía no hay mensajes. Escríbale a su Gerente de Proyecto aquí.', read: 'Leído', sentM: 'Enviado', attach: '📎 Foto / archivo',
     w9: 'W-9', coi: 'Certificado de seguro (COI)', agreement: 'Acuerdo con GrayCo', lienW: 'Renuncias de gravamen', onFile: 'En archivo', missing: 'No está en archivo', sentFile: 'Enviado — GrayCo lo está archivando', expires: 'Vence', expired: 'Vencido', upload: 'Subir', uploadNew: 'Subir nuevo', expDate: 'Fecha en que vence', language: 'Idioma', score: 'Su calificación con GrayCo', scoreShow: 'Ver mi calificación', scoreHide: 'Ocultar', scoreTips: 'Cómo subirla', scoreNote: 'Según trabajos a tiempo, pendientes, llamadas de garantía, papeles y la calificación de su gerente. Solo usted y GrayCo la ven.',
@@ -968,12 +968,12 @@ function jobsTab(){ return [card(t('yourJobs'), (HOME.jobs || []).length ? HOME.
 
 /* ── PAY ── */
 function invRow(x){
-  var st = x.state === 'paid' ? t('stPaid') : x.state === 'approved' ? (x.payDate ? t('stScheduled') : t('stApproved')) : x.state === 'declined' ? t('stDeclined') : t('stSubmitted');
+  var st = x.state === 'paid' ? t('stPaid') : x.state === 'approved' ? (x.payDate ? t('stScheduled') : t('stApproved')) : x.state === 'declined' ? t('stDeclined') : x.state === 'void' ? t('stVoid') : t('stSubmitted');
   var steps = ['submitted', 'approved', 'scheduled', 'paid'], at = x.state === 'paid' ? 3 : x.state === 'approved' ? (x.payDate ? 2 : 1) : 0;
   var bar = h('ol', { class: 'track', 'aria-label': st }, steps.map(function(k, i){ return h('li', { class: i <= at ? 'on' : '' }, [h('span', { text: t(k === 'submitted' ? 'stSubmitted' : k === 'approved' ? 'stApproved' : k === 'scheduled' ? 'stScheduled' : 'stPaid') })]); }));
   var when = x.state === 'paid' ? t('paidOn') + ' ' + dt(x.paidDate) : x.payDate ? t('payOn') + ' ' + dt(x.payDate) : dt(x.submitted);
   return h('div', { class: 'inv' }, [h('div', { class: 'row' }, [h('span', null, [h('b', { text: usd(x.amount) }), ' ', h('span', { class: 'muted', text: [x.job, x.number ? '#' + x.number : '', x.po ? t('po') + ' ' + x.po : ''].filter(Boolean).join(' · ') })]), pill(st, x.state === 'paid' ? 'ok' : x.state === 'declined' ? 'due' : 'now')]),
-    x.state !== 'declined' ? bar : null, h('div', { class: 'muted', text: when }), mkInvExtras(x)]);   /* patch SUBINVMAKE: ✍️ made here · ⬇️ PDF */
+    x.state !== 'declined' && x.state !== 'void' ? bar : null, h('div', { class: 'muted', text: when }), mkInvExtras(x)]);   /* patch SUBINVMAKE: ✍️ made here · ⬇️ PDF */
 }
 function payTab(){
   /* patch SUBSIMPLE: 💵 How to get paid (plain steps) → 📄 Upload an invoice · ⚡ Quick invoice ($300, this job) · ✍️ Make an invoice → money → their invoices */
@@ -2566,7 +2566,7 @@ function pendStart(opts){
   PD.opts = opts; session = opts.session; H = opts.host;
   LANG = opts.lang === 'es' ? 'es' : 'en';
   suCss(); pdCss(); pdStop();
-  var main = document.getElementById('main'); main.innerHTML = '<div class="skel"></div>';
+  var main = document.getElementById('main'); main.innerHTML = window.GCLOAD || '<div class="skel"></div>';
   function load(){
     return pdCall('pend-me').then(function(d){ PD.data = d; if (!opts.langPicked && d.lang && d.lang !== LANG && H.setLang) { LANG = d.lang; H.setLang(d.lang); } pendPaint(main, d, load); },
       function(e){ if (e.quiet) return; if (!PD.data) { main.innerHTML = ''; main.appendChild(h('div', { class: 'off', id: 'pendFail' }, [h('p', { text: e.message || t('pdLoadFail') }), h('button', { type: 'button', class: 'btn gold', text: t('retry'), on: { click: load } })])); } else toast(e.message || t('pdLoadFail'), true); });
@@ -3029,7 +3029,7 @@ window.GCPartner = {
       if (ENDED) return;   /* signed out for real (H.ended showed that) */
       /* patch SUBSESS: could not load (no signal / a hiccup): still signed in — try again by itself */
       var main = document.getElementById('main'); main.innerHTML = '';
-      var again = function(){ cleanup(); main.innerHTML = '<div class="skel"></div>'; window.GCPartner.start(opts); };
+      var again = function(){ cleanup(); main.innerHTML = window.GCLOAD || '<div class="skel"></div>'; window.GCPartner.start(opts); };
       var onShow = function(){ if (!document.hidden) again(); };
       var iv = setInterval(function(){ if (!document.hidden) again(); }, 15e3);
       var cleanup = function(){ clearInterval(iv); window.removeEventListener('online', again); document.removeEventListener('visibilitychange', onShow); };

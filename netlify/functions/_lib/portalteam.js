@@ -294,7 +294,7 @@ function signupMatch(email, company, profiles, sameCompany, teamRows){
 }
 
 /* ── customers: the company key(s) of a job's customer, and residential vs GC / commercial ── */
-function custOf(p, custs){ return arr(custs).find(function(x){ return low(x.name || x.company) === low(p && p.client) && s(p && p.client); }) || {}; }
+function custOf(p, custs){ return require('./custrec.js').sure(custs, p) || {}; }   /* by the job's customer number: two customers can have one name */
 function custKeys(p, c){
   const out = [];
   [p && p.clientEmail, p && p.email, c && c.email].map(low).filter(okEmail).forEach(function(e){ const k = keyCust('e:' + e); if (out.indexOf(k) < 0) out.push(k); });

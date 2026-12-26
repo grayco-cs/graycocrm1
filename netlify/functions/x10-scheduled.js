@@ -32,6 +32,22 @@ async function once(key, fn){
   if (!mine) return { skipped: true };
   return fn();
 }
+async function marked(key){ const v = await L().kvGet(MARKS); return !!(v && typeof v === 'object' && v[key]); }
+/* the daily / monthly job: marked only once the people and the jobs really came back (a busy database = the next run does it). When it stops half
+   way it is tried again after 10 minutes, at most 5 times; every mail and card inside has its own mark or id, so nothing goes twice. */
+async function onceWith(key, getData, fn){
+  if (await marked(key)) return { skipped: true };
+  const d = await getData(); if (!d || !arr(d.users).length || !arr(d.projects).length) return { waiting: 'the people / jobs list did not load' };
+  const v = (await L().kvGet(MARKS)) || {}; let n = 0; while (v[key + ':try' + (n + 1)]) n++;
+  if (n && now() - Date.parse(v[key + ':try' + n]) < 10 * 60e3) return { waiting: 'tried again soon' };
+  let bad = '', out = null;
+  const r = await once(key, async function(){ try { out = await fn(d); } catch (e) { bad = s(e && e.message) || 'stopped'; } if (out && out.failed) bad = out.failed + ' mail(s) did not go'; return true; });
+  if (r && r.skipped) return r;
+  if (bad && n < 4) await L().kvCas(MARKS, function(v){ v = v && typeof v === 'object' && !Array.isArray(v) ? v : {}; delete v[key]; v[key + ':try' + (n + 1)] = nowIso(); return v; });
+  if (bad && !out) throw new Error(bad);
+  return out;
+}
+async function unmark(keys){ try { await L().kvCas(MARKS, function(v){ v = v && typeof v === 'object' && !Array.isArray(v) ? v : {}; let n = 0; keys.forEach(function(k){ if (v[k]) { delete v[k]; n++; } }); return n ? v : undefined; }); } catch (e) {} }
 async function mail(to, subject, html, hint){
   const key = s(process.env.RESEND_API_KEY); if (!key || !to.length) return false;
   try {
@@ -43,6 +59,7 @@ async function mail(to, subject, html, hint){
 function box(title, body){ return '<div style="font:14px Arial;color:#1b1640;max-width:620px"><div style="background:#241968;color:#fff;padding:14px 18px;font-weight:700">' + esc(title) + '</div><div style="padding:8px 18px">' + body + '</div></div>'; }
 
 /* ── 🚚 vehicles ── */
+function step(left){ return left == null ? 'wk' + Math.floor(now() / 6048e5) : left <= -7 ? 'w' + Math.floor(-left / 7) : left < 1 ? '0' : left <= 1 ? '1' : left <= 7 ? '7' : left <= 14 ? '14' : '30'; }
 async function fleetDaily(data){
   const v = arr(await L().kvGet('gc_x10_fleet')), today = X.wall(now()).day;
   let n = 0;
@@ -50,7 +67,12 @@ async function fleetDaily(data){
     const due = X.vehicleDue(x, today); if (!due.length) continue;
     const label = due.map(function(d){ return d.label; }).join(' · ');
     try { await C().officeTodo('x10_fleet_' + x.id + '_' + due.map(function(d){ return d.k; }).join('') + '_' + today.slice(0, 7), '🚚 ' + (x.name || 'Vehicle') + ': ' + label, 'Driver: ' + (x.driverName || x.driver || 'not assigned') + '. Mark it done in Admin → 🚚 Vehicles & gas.'); } catch (e) {}
-    if (X.okEmail(x.driver) && due.some(function(d){ return d.over || d.k !== 'oil'; })) await mail([low(x.driver)], '🚚 ' + (x.name || 'Your vehicle') + ': ' + label, box('Your company vehicle', '<p><b>' + esc(x.name) + '</b>' + (x.plate ? ' · ' + esc(x.plate) : '') + '</p><p>' + esc(label) + '</p><p>Log it in the CRM (My Profile → 📊 My data → 🚚) once it is done.</p>'), 'area:Fleet');
+    if (!X.okEmail(x.driver)) { n++; continue; }
+    /* the driver's e-mail: at 30, 14, 7 and 1 days, on the day, then once a week while it is overdue — not every morning. A new date starts again. */
+    const say = [], keys = [];
+    for (const d of due.filter(function(d){ return d.over || d.k !== 'oil'; })) { const k = 'fleet:' + low(x.driver) + ':' + s(x.id) + ':' + d.k + ':' + s(d.at) + ':' + step(d.left);
+      if (!(await once(k, function(){ return true; })).skipped) { say.push(d.label); keys.push(k); } }
+    if (say.length && !(await mail([low(x.driver)], '🚚 ' + (x.name || 'Your vehicle') + ': ' + say.join(' · '), box('Your company vehicle', '<p><b>' + esc(x.name) + '</b>' + (x.plate ? ' · ' + esc(x.plate) : '') + '</p><p>' + esc(say.join(' · ')) + '</p><p>Log it in the CRM (My Profile → 📊 My data → 🚚) once it is done.</p>'), 'area:Fleet'))) await unmark(keys);   /* it did not go: tomorrow again */
     n++;
   }
   return n;
@@ -109,7 +131,7 @@ async function statementsMonthly(data){
   return { customers: groups.length, queued: queued, calls: calls };
 }
 /* ── 📊 each person's own monthly statement ── */
-async function myDataMonthly(data){
+async function myDataMonthly(data, rep){
   const last = new Date(now() - 5 * 864e5).toISOString().slice(0, 7);   /* the month that just ended */
   const snaps = (await L().kvGet('gc_x10_mydata')) || {};
   const people = arr(data.users).filter(function(u){ return u && u.active !== false && X.okEmail(u.email) && /pm|project|apm|assistant|super|estimat|field/i.test(s(u.role) + ' ' + s(u.profile) + ' ' + s(u.title)); });
@@ -122,7 +144,8 @@ async function myDataMonthly(data){
         .map(function(r){ return '<tr><td style="padding:3px 12px 3px 0;color:#555">' + esc(r[0]) + '</td><td style="font-weight:700">' + esc(r[1]) + '</td></tr>'; }).join('') + '</table>' +
       (sn ? '<p><b>Commission</b> (as of ' + esc(s(sn.at).slice(0, 10)) + '): earned ' + usd(sn.expected) + ' · paid ' + usd(sn.paid) + ' · pending ' + usd(sn.pending) + '</p>' : '') +
       '<p><a href="' + esc((process.env.CRM_URL || 'https://crm.grayco-cs.com').replace(/\/$/, '')) + '/#myprofile">Open 📊 My data in the CRM</a> for every job.</p>');
-    if (await mail([low(u.email)], '📊 Your GrayCo numbers — ' + last, html, 'area:Reports')) sent++;
+    const mk = 'mydata:' + last + ':' + low(u.email); if ((await once(mk, function(){ return true; })).skipped) continue;   /* one each, also when the job runs again */
+    if (await mail([low(u.email)], '📊 Your GrayCo numbers — ' + last, html, 'area:Reports')) sent++; else { if (rep) rep.failed++; await unmark([mk]); }
   }
   return sent;
 }
@@ -163,10 +186,10 @@ async function run(){
   try { out.autoClockOut = await autoClockOut(); } catch (e) { out.autoClockOutError = s(e && e.message); }
   const w = X.wall(now());
   if (w.hm >= '07:00') {
-    try { out.daily = await once('daily:' + w.day, async function(){ const d = await getData(); return { fleet: (await AUTO.gate('x10_vehicle')) || await fleetDaily(d), codesWiped: (await AUTO.gate('x10_code_wipe', function(){ return codesWipeCount(d); })) || await codesWipe(d) }; }); } catch (e) { out.dailyError = s(e && e.message); }
+    try { out.daily = await onceWith('daily:' + w.day, getData, async function(d){ return { fleet: (await AUTO.gate('x10_vehicle')) || await fleetDaily(d), codesWiped: (await AUTO.gate('x10_code_wipe', function(){ return codesWipeCount(d); })) || await codesWipe(d) }; }); } catch (e) { out.dailyError = s(e && e.message); }
   }
   if (w.day.slice(8) === '01' && w.hm >= '08:00') {
-    try { out.monthly = await once('monthly:' + w.day.slice(0, 7), async function(){ const d = await getData(); return { statements: (await AUTO.gate('monthly_statements')) || await statementsMonthly(d), mydata: (await AUTO.gate('x10_mydata')) || await myDataMonthly(d) }; }); } catch (e) { out.monthlyError = s(e && e.message); }
+    try { out.monthly = await onceWith('monthly:' + w.day.slice(0, 7), getData, async function(d){ const st = (await AUTO.gate('monthly_statements')) || await statementsMonthly(d), my = { failed: 0 }; const n = (await AUTO.gate('x10_mydata')) || await myDataMonthly(d, my); return { statements: st, mydata: n, failed: my.failed || undefined }; }); } catch (e) { out.monthlyError = s(e && e.message); }
   }
   return out;
 }

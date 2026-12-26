@@ -135,6 +135,12 @@ try {
     ok(/^complet/i.test(cJ.status), '…Completed in the cloud too', cJ.status);
     await P.ev(() => window._navToJob('P1')); await sleep(2500);
     await waitFor(P, () => !!document.querySelector('#_gcJobDash [data-chk-open="P1"]'), null, 8000).catch(() => false);
+    /* 12/26: after typing, the page's shared watcher waits up to 45 s; a redraw of the job box in that time took the button away until then */
+    const back = await P.ev(async () => { const w = ms => new Promise(r => (window.__GC_NATIVE_SETTIMEOUT__ || setTimeout)(r, ms)), hid = () => !document.querySelector('#_gcJobDash [data-chk-host] [data-chk-open]');
+      const i = document.createElement('input'); document.body.appendChild(i); i.focus(); i.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true })); i.dispatchEvent(new Event('input', { bubbles: true })); await w(700);
+      const box = document.querySelector('#_gcJobDash .gc-fs-job'), h = document.querySelector('#_gcJobDash [data-chk-host]'); if (h) h.remove(); if (box) box.appendChild(document.createElement('i')); const gone = hid();
+      let ms = 0; while (hid() && ms < 4000) { await w(100); ms += 100; } const out = { gone, back: !hid(), ms, one: document.querySelectorAll('#_gcJobDash [data-chk-host]').length }; i.remove(); return out; });
+    ok(back.gone && back.back && back.one === 1, 'right after typing, the job box redraws → 🧾 Got a check is back within 4 seconds, once', back);
     const lone = await P.ev(() => (document.querySelector('#_gcJobDash [data-chk-host]') || {}).innerText || '');
     ok(lone.trim() === '🧾 Got a check', 'the job screen shows only the button — no payments box or words (owner 12/22)', lone);
     await tap(P, '#_gcJobDash [data-chk-open="P1"]'); await sleep(500); await P.ev(() => { const d = document.querySelector('#gc-chk-ov .gc-chk-far'); if (d) d.open = true; });
@@ -192,7 +198,9 @@ try {
   /* ── E. an online payment ── */
   console.log('E. an online payment (customer portal) — no PM action');
   cset('gc_portal_payments', [{ id: 'pp_demo_1', status: 'paid', invId: 'I2', invNum: '1002', pid: 'P2', amount: 5000, method: 'card', pi: 'pi_demo_123', paidAt: new Date().toISOString() }]);
-  await O.ev(() => { window.__q = window.__q || []; return window._gcAuto5 && window._gcAuto5.pullPays ? window._gcAuto5.pullPays(true) : null; }); await sleep(4000);
+  await O.ev(() => { window.__q = window.__q || []; return window._gcAuto5 && window._gcAuto5.pullPays ? window._gcAuto5.pullPays(true) : null; }); const paidT = Date.now(); await sleep(1000);
+  while (Date.now() - paidT < 20000 && !/^complet/i.test((await projOf(O, 'P2')).status)) await sleep(250);   /* it waits for the job's receipt and the change orders first: 0.2 to 5 s on this computer */
+  console.log('  (the job was Completed ' + ((Date.now() - paidT) / 1000).toFixed(1) + ' s after the payment came in)'); await sleep(2500);
   const i2 = await invOf(O, 'I2'), j2 = await projOf(O, 'P2');
   ok(i2.status === 'paid' && /^complet/i.test(j2.status) && j2.pmCloseout && j2.pmCloseout.how === 'paid', 'the online payment books itself → invoice paid → the job Completed, no tap', { inv: i2.status, job: j2.status, co: j2.pmCloseout });
   ok((await O.ev(() => (window.__q || []).filter(x => x.pid === 'P2' && x.o.via === 'paid in full').length)) === 1 && (await O.ev(() => (window.__q || []).filter(x => x.pid === 'P2' && x.ok).length)) <= 1, 'the commission for it is queued once');

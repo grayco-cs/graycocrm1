@@ -190,7 +190,7 @@ function splitJob(p, w, o){
   var j = { id: s(o.id) || 'PRJ' + Date.now().toString(36).toUpperCase() + 'WO', name: clip(s(p.client || p.name) + ' – ' + s(w.title) + (s(w.unit) ? ' (' + s(w.unit) + ')' : ''), 120),
     client: s(p.client), clientName: s(p.clientName), clientPhone: s(p.clientPhone), clientEmail: s(p.clientEmail), customerId: s(p.customerId), company: s(p.company),
     address: s(p.address) + (s(w.unit) && low(p.address).indexOf(low(w.unit)) < 0 ? ', ' + s(w.unit) : ''), jobAddress: s(p.jobAddress), type: s(p.type) || 'Commercial', pm: s(w.pm) || s(p.pm),
-    status: 'Bidding', stage: 'Bidding', contract: s(w.price) === '' ? 0 : r2(num(w.price)), pct: 0, scope: s(w.what), notes: notes, created: at.slice(0, 10), createdAt: at, updatedAt: at, createdBy: s(o.by),
+    status: 'bidding', stage: 'Bidding', contract: s(w.price) === '' ? 0 : r2(num(w.price)), pct: 0, scope: s(w.what), notes: notes, created: at.slice(0, 10), createdAt: at, updatedAt: at, createdBy: s(o.by),
     createdFrom: 'work order ' + s(w.id) + ' on ' + s(p.name), source: 'account work order',
     fromWorkOrder: { pid: s(p.id), po: s(p.autoPO || p.po), acct: s(p.name), woId: s(w.id), title: s(w.title), unit: s(w.unit), files: arr(w.files).slice(0, 60), at: at, by: s(o.by) } };
   ['companyId', 'coId', 'sharedWith', 'leadSource', 'commissionSource', 'graycoOrigin', 'leadIsMine', 'broughtInBy', 'leadOwner', 'ownLead', 'howHeard', 'portalCompany', 'gcCompany', 'isCommercial'].forEach(function(k){ if (p[k] !== undefined && j[k] === undefined) j[k] = p[k]; });

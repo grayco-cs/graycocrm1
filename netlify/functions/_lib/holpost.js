@@ -18,10 +18,10 @@ const LEAD_DAYS = 10, HOUR = 9, END_HOUR = 20;
 const IMG = 'https://crm.grayco-cs.com/img/holiday/';
 /* patch HOLVID (owner 12/23: "short videos animating our designs but not long, couple seconds"): the days that also have /img/holiday/<key>.mp4.
    Facebook and Instagram get the video; Google Business takes pictures only and gets the picture. */
-const VIDEO = { christmas: 1, wintertravel: 1, newyear: 1 };
+const VIDEO = { christmas: 1, wintertravel: 1, newyear: 1, easter: 1, mothersday: 1, memorialday: 1, fathersday: 1, july4: 1, laborday: 1, halloween: 1, veteransday: 1, thanksgiving: 1 };   /* all twelve days: owner OK 12/25 */
 /* patch HOLTWO (owner 12/23: "give me a couple different designs, posts, videos for each holiday to approve too"): the days that also have a
    second design, /img/holiday/<key>_b.jpg (+ .mp4), with its own words. Each design is its own card; once one is approved the other goes away. */
-const SECOND = { christmas: { v: 1 }, wintertravel: { v: 1 }, newyear: { v: 1 } };   /* key: { v: 1 when there is a video } */
+const SECOND = { christmas: { v: 1 }, wintertravel: { v: 1 }, newyear: { v: 1 }, easter: { v: 1 }, mothersday: { v: 1 }, memorialday: { v: 1 }, fathersday: { v: 1 }, july4: { v: 1 }, laborday: { v: 1 }, halloween: { v: 1 }, veteransday: { v: 1 }, thanksgiving: { v: 1 } };   /* key: { v: 1 when there is a video } */
 const LINE = 'Water, fire or storm emergency? We answer 24/7: (901) 582-8255';   /* the emergency line (owner 12/23: "we answer 24/7 is the 582 number not 585"); 585 is the office */
 function s(v){ return v == null ? '' : String(v).trim(); }
 function arr(v){ return Array.isArray(v) ? v : []; }

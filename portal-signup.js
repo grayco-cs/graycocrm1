@@ -90,7 +90,7 @@ function pick(kind){
 }
 /* 🧱 Supplier: the same sign-up form (portal-app.js) as a supplier account (the bid site's register with acctType 'supplier') */
 function supplier(){
-  chrome(); main().innerHTML = '<div class="skel"></div>';
+  chrome(); main().innerHTML = window.GCLOAD || '<div class="skel"></div>';
   var go = function(){
     if (!window.GCPartner || !window.GCPartner.signup) return;
     window.GCPartner.signup({ main: main(), lang: lang(), acctType: 'supplier', keep: door().keep || {}, back: function(email){ toSignin(email); },

@@ -95,8 +95,7 @@ function addrMatch(typed, typedZip, target){
 }
 function normPo(v){ return low(v).replace(/^(po|job|#)\s*/, '').replace(/[^a-z0-9]/g, ''); }
 function custOf(data, p){
-  const custs = arr(data.customers), id = s(p.customerId || p.clientId || p.custId);
-  return (id && custs.find(function(c){ return s(c.id) === id; })) || custs.find(function(c){ return s(p.client) && low(c.name || c.company) === low(p.client); }) || {};
+  return require('./custrec.js').sure(data.customers, p) || {};
 }
 function evidenceFor(data, p, row){
   const c = custOf(data, p), why = [];

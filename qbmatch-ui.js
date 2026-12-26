@@ -278,7 +278,7 @@ function createNew(mk, snap, at, by, changed, ledger, rows){
     /* a row: a new job for it (and its customer when the CRM has none by that name) */
     var r = c.rec || {}, cust = Q.custPart(r.cust) || r.name, jp = Q.jobPart(r.cust), pid = 'PJQ' + Q.hash(c.key);
     if (!pj.some(function(p){ return p && p.id === pid; })) {
-      pj.push(Object.assign({ id: pid, name: jp || (cust + ' — imported job'), client: cust, address: r.address || '', status: 'Active', type: '', pm: '', subs: [], created: at.slice(0, 10) }, HIST)); ch.projects = true;
+      pj.push(Object.assign({ id: pid, name: jp || (cust + ' — imported job'), client: cust, address: r.address || '', status: 'active', type: '', pm: '', subs: [], created: at.slice(0, 10) }, HIST)); ch.projects = true;
       var cn = Q.normName(cust);
       if (cust && !cu.some(function(y){ return y && (Q.normName(y.name) === cn || Q.normName(y.acctName) === cn); })) { cu.push(Object.assign({ id: 'CUQ' + Q.hash('c|' + cn), name: cust, address: r.address || '', acctName: cust, acctNames: [cust] }, HIST)); ch.customers = true; }
     }
