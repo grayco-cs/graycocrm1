@@ -96064,8 +96064,10 @@ var SET_DEFAULT = {
 window._gcCheckCounter={
   newer:function(a,b){ a=a||{}; b=b||{}; var x=String(a.nextCheckSetAt||''), y=String(b.nextCheckSetAt||''), n=function(o){ return parseInt(o.nextCheckNo,10)||0; }, w=x!==y?(x>y?a:b):(n(b)>n(a)?b:a), o={ nextCheckNo:n(w)||n(a)||n(b)||1001 }; if(w.nextCheckSetAt) o.nextCheckSetAt=w.nextCheckSetAt; return o; },
   /* after the highest number already on a run (runs approved before a typed number do not count; a bank reference is not a check number) */
+  /* CHKNEXT 2: past payroll typed from old paystubs keeps the old check book's numbers: it never moves the counter */
+  past:function(x){ return !!x&&(x.source==='paystub-entry'||x.enteredManually===true||x.noBooks===true); },
   next:function(set,runs){ var at=String((set||{}).nextCheckSetAt||''), no=parseInt((set||{}).nextCheckNo,10)||1001;
-    (Array.isArray(runs)?runs:[]).forEach(function(r){ if(!r||(at&&String(r.approvedAt||'')<at)) return; (r.lines||[]).forEach(function(L){ var c=L&&String(L.checkNo==null?'':L.checkNo).trim(); if(/^\d{1,6}$/.test(c||'')&&+c>=no) no=+c+1; }); });
+    (Array.isArray(runs)?runs:[]).forEach(function(r){ if(!r||window._gcCheckCounter.past(r)||(at&&String(r.approvedAt||'')<at)) return; (r.lines||[]).forEach(function(L){ if(window._gcCheckCounter.past(L)) return; var c=L&&String(L.checkNo==null?'':L.checkNo).trim(); if(/^\d{1,6}$/.test(c||'')&&+c>=no) no=+c+1; }); });
     return no; },
   from:async function(set,runs){ var st=null; try{ st=await window.idbGet('payrollSettings'); }catch(e){} Object.assign(set, window._gcCheckCounter.newer(set, st&&typeof st==='object'?st:null)); return window._gcCheckCounter.next(set,runs); }
 };

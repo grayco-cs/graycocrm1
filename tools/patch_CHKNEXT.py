@@ -6,6 +6,7 @@ The next check number was a plain number in the payroll settings, and a computer
 the cloud: the second computer started at 1001 again. Now both approvals start after the highest number on any payroll run and the
 highest counter known, and the larger counter wins when settings are merged or saved. A number typed in Payroll settings (a new
 check book, also a lower one) is stamped and wins until a newer one is typed.
+Past payroll typed from old paystubs (paystub-entry, entered by hand, not booked) never moves the counter: those are old check books.
 Idempotent: a re-run prints "already patched". Every anchor must be there the expected number of times.
 """
 import os, sys
@@ -65,12 +66,24 @@ r"""      /* a plain value on both sides: this computer's stays */
     return o;
 """),
 ]
+MARK2 = '/* CHKNEXT 2'
+MORE = [   # on top of EDITS (also for a page that already has them)
+ ('past payroll', 1,
+r"""  next:function(set,runs){ var at""",
+r"""  /* CHKNEXT 2: past payroll typed from old paystubs keeps the old check book's numbers: it never moves the counter */
+  past:function(x){ return !!x&&(x.source==='paystub-entry'||x.enteredManually===true||x.noBooks===true); },
+  next:function(set,runs){ var at"""),
+ ('skip a run', 1, r"""if(!r||(at&&String(r.approvedAt||'')<at)) return;""", r"""if(!r||window._gcCheckCounter.past(r)||(at&&String(r.approvedAt||'')<at)) return;"""),
+ ('skip a line', 1, r"""(r.lines||[]).forEach(function(L){ var c=L&&String""", r"""(r.lines||[]).forEach(function(L){ if(window._gcCheckCounter.past(L)) return; var c=L&&String"""),
+]
 src = open(path, encoding='utf-8', newline='').read()
-if MARK in src:
+todo = [e for m, e in ((MARK, EDITS), (MARK2, MORE)) if m not in src]
+if not todo:
     print('already patched'); sys.exit(0)
-for name, want, old, new in EDITS:
-    n = src.count(old)
-    if n != want: sys.exit('CHKNEXT: "%s" found %d times, expected %d — nothing written' % (name, n, want))
-for name, want, old, new in EDITS: src = src.replace(old, new)
+for edits in todo:
+    for name, want, old, new in edits:
+        n = src.count(old)
+        if n != want: sys.exit('CHKNEXT: "%s" found %d times, expected %d — nothing written' % (name, n, want))
+        src = src.replace(old, new)
 open(path, 'w', encoding='utf-8', newline='').write(src)
 print('patched: CHKNEXT')

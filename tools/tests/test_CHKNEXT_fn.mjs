@@ -24,4 +24,10 @@ for (const which of [1, 2]) {
   ok(await A.approve(1, [run('R1', [{ checkNo: '10009' }])], lines(1)) === '2001', '5 and the next check uses it'); }
 ok(/nextCheckSetAt/.test(P.cut("body.querySelector('#_setSave').onclick=async function(){", '  };')), '6 the Settings button stamps a typed number');
 { const A = computer({ payrollSettings: { nextCheckNo: 1001 } }); ok(await A.approve(2, [run('R1', [{ checkNo: '993311228844' }, { checkNo: 'ACH 5' }])], lines(1)) === '1001', '7 a bank reference is not a check number'); }
+/* past payroll typed from old paystubs: approvedAt is the day it was typed, the numbers are from an old check book */
+for (const [nm, mk] of [['from paystubs', { source: 'paystub-entry', noBooks: true, enteredManually: true }], ['entered by hand', { enteredManually: true }], ['not booked', { noBooks: true }]]) {
+  const old = Object.assign(run('PS1', [{ checkNo: '20415' }]), mk);
+  const A = computer({ payrollSettings: { nextCheckNo: 1001 } }); ok(await A.approve(1, [old, run('R1', [{ checkNo: '1001' }])], lines(1)) === '1002', '8 past payroll ' + nm + ' does not move the counter');
+  const B = computer({ payrollSettings: { nextCheckNo: 2001, nextCheckSetAt: '2026-12-01T10:00:00Z' } }); ok(await B.approve(2, [old], lines(1)) === '2001', '9 ' + nm + ': also after a number typed earlier'); }
+{ const A = computer({ payrollSettings: { nextCheckNo: 1001 } }); ok(await A.approve(2, [run('R1', [{ checkNo: '20415', source: 'paystub-entry' }, { checkNo: '1004' }])], lines(1)) === '1005', '10 a paystub line inside another run does not count either'); }
 T.end();
