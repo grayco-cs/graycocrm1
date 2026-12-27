@@ -134675,7 +134675,8 @@ function subPayDate(iv){ try{ if(window._gcSubPayDate) return day(window._gcSubP
 function subBillsOpen(){
   var P=projMap(), out=[];
   L('invoices').forEach(function(iv){
-    if(!iv || low(iv.type)!=='sub') return;
+    if(!iv || (low(iv.type)!=='sub' && low(iv.type)!=='supplier')) return;   /* patch SUPPLIEROWED: the supplier bills too, on their due date */
+    var sp=low(iv.type)==='supplier';
     var st=low(iv.status);
     if(st==='paid'||st==='void'||st==='denied'||st==='rejected'||st==='cancelled'||st==='canceled') return;
     if(RULES.needsReview(iv)) return;
@@ -134683,10 +134684,10 @@ function subBillsOpen(){
     var a=amtOf(iv); if(!a) return;
     var pp=window._gcPartPaid(iv); if(pp.done) return; if(pp.part) a=pp.left;   /* patch PARTPAID */
     var p=P[iv.pid];
-    var held=''; try{ if(window._gcInvoiceApproved && !window._gcInvoiceApproved(iv)) held='waiting on approval'; }catch(e){}
+    var held=''; try{ if(!sp && window._gcInvoiceApproved && !window._gcInvoiceApproved(iv)) held='waiting on approval'; }catch(e){}
     if(!held && pp.retOnly) held='only retainage is left';
-    out.push({ kind:'sub', part:window._gcPartPaid.line(iv), id:iv.id, inv:iv, pid:iv.pid||'', job:p?(p.name||''):'(no job)', who:iv.sub||'(sub not set)', num:iv.invNum||'',
-      recv:day(iv.recvDate||iv.date), pay:subPayDate(iv), amount:r2(a), held:held,
+    out.push({ kind:'sub', part:window._gcPartPaid.line(iv), id:iv.id, inv:iv, pid:iv.pid||'', job:p?(p.name||''):'(no job)', supplier:sp, who:sp?(iv.supplier||iv.vendor||iv.sub||'(supplier not set)'):(iv.sub||'(sub not set)'), num:iv.invNum||'',
+      recv:day(iv.recvDate||iv.date||iv.billDate), pay:sp?(day(iv.dueDate||iv.due)||today()):subPayDate(iv), amount:r2(a), held:held,
       always:!!(window._gcAlwaysThisFriday && window._gcAlwaysThisFriday(iv.sub)) });
   });
   return out;
@@ -134779,7 +134780,7 @@ function computeWeeks(){
     w.draws+=a; w.items.push({dir:'in', what:'Draw not sent yet · '+((P[iv.pid]||{}).name||iv.project||''), amount:a, date:d, kind:'inv', id:iv.id});
   });
   var out=computeOut();
-  out.all.forEach(function(x){ var w=wk(x.pay); if(!w) return; var k=x.kind==='sub'?'subs':x.kind==='card'?'cards':'payroll'; w[k]+=x.amount; w.items.push({dir:'out', what:(x.kind==='sub'?'Sub bill · ':x.kind==='card'?'Card payment · ':'')+x.who, amount:x.amount, date:x.pay, kind:x.kind, id:x.id}); });
+  out.all.forEach(function(x){ var w=wk(x.pay); if(!w) return; var k=x.kind==='sub'?'subs':x.kind==='card'?'cards':'payroll'; w[k]+=x.amount; w.items.push({dir:'out', what:(x.kind==='sub'?(x.supplier?'Supplier bill · ':'Sub bill · '):x.kind==='card'?'Card payment · ':'')+x.who, amount:x.amount, date:x.pay, kind:x.kind, id:x.id}); });
   payrollEstimate(mon, W).forEach(function(x){ var w=wk(x.date); if(!w) return; w.payrollEst+=x.amount; w.items.push({dir:'out', what:'Payroll estimate · '+x.who, amount:x.amount, date:x.date, kind:'est'}); });
   /* 33.151: the same monthly overhead number as the Monthly Overhead window and the Accounting card */
   var ohMonthly=0, _ohD=null; try{ if(window._gcOverheadMonthly) _ohD=window._gcOverheadMonthly(); }catch(e){ _ohD=null; }
@@ -135166,7 +135167,7 @@ function drawOut(m){
     h+='<div class="gck-sec"><div class="gck-sech"><h2>'+esc(g[1])+'</h2><div class="r"><b>'+money(sum(gr))+'</b></div></div>'
       +table('out_'+g[0],[
         {h:'Pay date', v:function(x){ return x.pay; }, f:function(x){ return fmtDay(x.pay); }},
-        {h:'What', v:function(x){ return x.kind; }, f:function(x){ return '<span class="gck-tag">'+(x.kind==='sub'?'Sub bill':x.kind==='card'?'Card':'Payroll')+'</span>'; }},
+        {h:'What', v:function(x){ return x.kind; }, f:function(x){ return '<span class="gck-tag">'+(x.kind==='sub'?(x.supplier?'Supplier bill':'Sub bill'):x.kind==='card'?'Card':'Payroll')+'</span>'; }},
         {h:'Who', v:function(x){ return x.who; }, f:function(x){ return esc(x.who)+(x.always?' <span class="gck-tag" title="Always paid this Friday">always this Friday</span>':'')+(x.held?' <span class="gck-flag">'+esc(x.held)+'</span>':'')+(window._gcAsap?window._gcAsap.btn(x):'')+window._gcPartPaid.box(x.part); }},   /* patch AUTO-ASAP */
         {h:'Job', m:1, v:function(x){ return x.job||''; }, f:function(x){ return x.kind==='sub'?jobLink(x.pid, x.job):'<span class="gck-note" style="padding:0">'+esc(x.note||'')+'</span>'; }},
         {h:'Received', m:1, v:function(x){ return x.recv||''; }, f:function(x){ return x.recv?fmtDay(x.recv):''; }},
@@ -135175,7 +135176,7 @@ function drawOut(m){
   });
   if(!rows.length) h+='<div class="gck-sec"><div class="gck-empty">Nothing waiting to be paid'+(q()?' for “'+esc(q())+'”':'')+'.</div></div>';
   if(!o.cards.length) h+='<div class="gck-note">Card payments: no card has a due day stored yet — add the due day in <button class="gck-a" data-act="cards">Credit Cards</button> and its payment will show here.</div>';
-  h+='<div class="gck-note">Sub bills follow the owner’s rule: in by Wednesday → paid the following Friday; Thursday–Sunday → the following Friday; subs marked “always this Friday” are paid this Friday. A pay date typed on an invoice wins. Each sub bill is listed once.</div>';
+  h+='<div class="gck-note">Sub bills follow the owner’s rule: in by Wednesday → paid the following Friday; Thursday–Sunday → the following Friday; subs marked “always this Friday” are paid this Friday. A pay date typed on an invoice wins. Supplier bills are listed on their due date. Each bill is listed once.</div>';
   CSV.k_out=function(){ return [['Pay date','Group','Type','Who','Job','Invoice','Received','Amount','Note']].concat(rows.map(function(x){ return [x.pay,x.when,x.kind,x.who,x.job||'',x.num||'',x.recv||'',x.amount,[x.held||x.note||'',x.part].filter(Boolean).join(' · ')]; })); };
   return h;
 }
@@ -194969,7 +194970,7 @@ function custData(c){
   var lds = leads().filter(function(l){ return l && !l.deleted && matchesCust(k, l.contactName || l.client || l.name, l.email || (l.contact && l.contact.email), l.phone || (l.contact && l.contact.phone)); });
   var invs = invoices().filter(function(i){ return i && pids[i.pid] && (i.type === 'client' || !i.type) && !i.deleted; });
   var invoiced = invs.reduce(function(a, i){ return a + num(i.amt != null ? i.amt : i.amount); }, 0);
-  var collected = invs.reduce(function(a, i){ return a + (/paid/i.test(s(i.status)) ? num(i.amt != null ? i.amt : i.amount) : num(i.paidAmt || i.paid)); }, 0);
+  var MFI = W.GCOneSrc && W.GCOneSrc.inv, collected = invs.reduce(function(a, i){ if (MFI && MFI.got) return a + MFI.got(i);   /* patch SUPPLIEROWED: part payments count */ return a + (/paid/i.test(s(i.status)) ? num(i.amt != null ? i.amt : i.amount) : num(i.paidAmt || i.paid)); }, 0);
   var contracted = jobs.reduce(function(a, p){ return a + contractOf(p); }, 0);
   var dates = jobs.map(function(p){ return ymd(p.startDate || p.created || p.createdAt || p.date); }).concat(lds.map(function(l){ return ymd(l.createdAt || l.date); })).concat([ymd(c.created || c.createdAt)]).filter(Boolean).sort();
   var lastJob = jobs.map(function(p){ return ymd(p.endDate || p.completedAt || p.startDate || p.created); }).filter(Boolean).sort().pop() || '';
@@ -279883,9 +279884,10 @@ function bizDay(v){ return v && typeof W._gcPayDateAdjust === 'function' ? W._gc
 function recvOf(iv){ return s(iv.recvDate || iv.receivedDate || iv.date || iv.billDate).slice(0, 10) || today(); }
 function netDue(iv, t){ var m = /^net(\d+)$/.exec(t || ''); return m ? plus(recvOf(iv), +m[1]) : ''; }
 function netPayDate(iv){ var t = termsFor(iv); var due = netDue(iv, t); return due ? weekPayDay(due) : ''; }
+function selfNet(iv){ return !!iv && !iv.termsSetBy && !!iv.payDateAuto && /^net/.test(low(iv.payTerms)) && / — received /.test(s(iv.payDateRule)) && subsIn(); }   /* patch SUPPLIEROWED: Net 30 this page wrote itself, on a bill that is a sub's */
 function hookTerms(){
   var fT = W._gcSubTerms, fP = W._gcSubPayDate;
-  if (typeof fT === 'function' && !fT.__lumpnet) { var wT = function(iv){ var t = termsFor(iv); return t || fT.apply(this, arguments); }; wT.__lumpnet = true; W._gcSubTerms = wT; }
+  if (typeof fT === 'function' && !fT.__lumpnet) { var wT = function(iv){ var t = termsFor(iv); return t || (selfNet(iv) ? (W._gcSubDefaultTerms ? W._gcSubDefaultTerms(iv.sub) : 'friday') : fT.apply(this, arguments)); }; wT.__lumpnet = true; W._gcSubTerms = wT; }
   if (typeof fP === 'function' && !fP.__lumpnet) {
     var wP = function(iv){ if (iv && !iv.payDateOverride) { var t = termsFor(iv); if (t && /^net\d+$/.test(t)) return netPayDate(iv); } return fP.apply(this, arguments); };
     wP.__lumpnet = true; wP.__subfri = fP.__subfri; W._gcSubPayDate = wP;
@@ -315670,7 +315672,7 @@ function contractOf(p){ var v = 0; ['contractAmount', 'contractAmt', 'contract',
 
 /* ── invoices (client draws) ── */
 function invoices(data){ var a = arr(data && data.invoices); return a.length ? a : arr(data && data.invs); }
-function isClientInv(i){ return !!i && i.deleted !== true && low(i.type) !== 'sub' && !/void|cancel/i.test(s(i.status)) && !s(i.subId); }
+function isClientInv(i){ return !!i && i.deleted !== true && !/^(sub|supplier|vendor|bill|mpo)$/.test(low(i.type)) /* patch SUPPLIEROWED */ && !/void|cancel/i.test(s(i.status)) && !s(i.subId); }
 function invTotal(i){ return num(i.amount != null ? i.amount : (i.total != null ? i.total : i.amt)); }
 /* patch MONEYFLOW: the one paid / owed rule (/onesource-core.js) — the page's window.GCOneSrc, the server's file */
 function MF(){ return typeof window !== 'undefined' && window.GCOneSrc ? window.GCOneSrc.inv : require('../../../onesource-core.js').inv; }
@@ -344042,7 +344044,7 @@ function noCo(){ try { return !!(W._gcNoCustMoney && W._gcNoCustMoney()); } catc
 var usd0 = usd;
 function coWaiting(c){ return !CO_DONE.test(s(c.status)) && !(c.needPrice && !(+c.amt)); }
 function coPriceless(c){ return !!c.needPrice && !(+c.amt) && !CO_DONE.test(s(c.status)); }   /* patch APMCO */
-function invsOf(pid){ return arr(C().invoices).filter(function(i){ return pidOf(i) === pid && live(i) && low(i.type) !== 'sub' && !/void|cancel/i.test(s(i.status)); }); }
+function invsOf(pid){ return arr(C().invoices).filter(function(i){ return pidOf(i) === pid && live(i) && !/^(sub|supplier|vendor|bill|mpo)$/.test(low(i.type)) /* patch SUPPLIEROWED */ && !/void|cancel/i.test(s(i.status)); }); }
 var PLOAD = 0;
 function punchAll(){ var P2 = W._gcPunch2; if (P2 && P2.reload && !PLOAD) { PLOAD = 1; try { Promise.resolve(P2.reload()).then(function(){ repaintSoon(); }, function(){}); } catch (e) {} }   /* patch PUNCH2's list (the device store), read once */
   var L = []; try { L = P2 && P2.list ? arr(P2.list()) : []; } catch (e) {} return L.length ? L : arr(C().punch); }

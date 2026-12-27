@@ -64,7 +64,7 @@ function noCo(){ try { return !!(W._gcNoCustMoney && W._gcNoCustMoney()); } catc
 var usd0 = usd;
 function coWaiting(c){ return !CO_DONE.test(s(c.status)) && !(c.needPrice && !(+c.amt)); }
 function coPriceless(c){ return !!c.needPrice && !(+c.amt) && !CO_DONE.test(s(c.status)); }   /* patch APMCO */
-function invsOf(pid){ return arr(C().invoices).filter(function(i){ return pidOf(i) === pid && live(i) && low(i.type) !== 'sub' && !/void|cancel/i.test(s(i.status)); }); }
+function invsOf(pid){ return arr(C().invoices).filter(function(i){ return pidOf(i) === pid && live(i) && !/^(sub|supplier|vendor|bill|mpo)$/.test(low(i.type)) /* patch SUPPLIEROWED */ && !/void|cancel/i.test(s(i.status)); }); }
 var PLOAD = 0;
 function punchAll(){ var P2 = W._gcPunch2; if (P2 && P2.reload && !PLOAD) { PLOAD = 1; try { Promise.resolve(P2.reload()).then(function(){ repaintSoon(); }, function(){}); } catch (e) {} }   /* patch PUNCH2's list (the device store), read once */
   var L = []; try { L = P2 && P2.list ? arr(P2.list()) : []; } catch (e) {} return L.length ? L : arr(C().punch); }
