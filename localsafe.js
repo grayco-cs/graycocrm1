@@ -133,6 +133,12 @@ function hookSet(){
 }
 /* no signal: many screens write their list to the device directly, not through window.idbSet. Nothing is sent then, so nothing fails either, and at the
    next signal the cloud's newer copy of that job came in over the change. Every write of a record list with no signal is looked at here */
+/* a copy came in from the cloud while a change of that list still waits: the change goes onto it (at most every 5 s, never on a timer of its own) */
+var againT = 0;
+function again(k){
+  if (againT || !firstPull || stale() || navigator.onLine === false || !C.pending(OB, k).length) return;
+  againT = 1; NST.call(W, function(){ againT = 0; if (!flushing && C.pending(OB).length) flush('pull'); }, Math.max(1500, 5000 - (nowMs() - lastFlush.at)));
+}
 function hookPut(){
   try {
     var P = W.IDBObjectStore && W.IDBObjectStore.prototype, put = P && P.put; if (!put || put.__ls) return;
@@ -146,7 +152,7 @@ function hookSee(){
   var w = function(key, list){
     var r = f.apply(this, arguments);
     try {
-      var k = s(key); setBase(k, list); onPull();
+      var k = s(key); setBase(k, list); onPull(); if (TRACK[k]) again(k);
       if (TRACK[k] && LAST[k]) idbGet(k).then(function(l){ if (Array.isArray(l)) seenList(k, l, 'pull'); });   /* the pull's own write may not pass through window.idbSet */
     } catch (e) {}
     return r;
@@ -192,7 +198,7 @@ function failed(k, why, st){ return capture(k, C.classify(st, { online: navigato
 var lastSaveFlush = 0;
 function ok(k){
   k = norm(k); if (!k) return;
-  ACK[k] = iso(nowMs()); LSset('gc_localsafe_ack', JSON.stringify(ACK));
+  UPOK[k] = nowMs(); ACK[k] = iso(nowMs()); LSset('gc_localsafe_ack', JSON.stringify(ACK));
   delete BASE[k]; LASTSIG[k] = '';
   idle(function(){ idbGet(k).then(function(l){ if (Array.isArray(l) && TRACK[k] && !C.pending(OB, k).length) BASE[k] = C.baseOf(l); }); });   /* this device's copy is the cloud's now */
   if (firstPull && !digested) digest();
@@ -209,6 +215,16 @@ function current(){ flush('current'); }
 var flushing = null, lastFlush = { at: 0, why: '' };
 function tombs(){ try { return (W._gcTombstones ? W._gcTombstones() : jparse(LSget('gc_tombstones') || '{}', {})) || {}; } catch (e) { return {}; } }
 function unsentMap(){ var m = {}; try { (W._gcUnsent ? W._gcUnsent() : []).forEach(function(x){ if (x && x.key) m[x.key] = x; }); } catch (e) {} try { (W._gcSending ? W._gcSending() : []).forEach(function(x){ if (x && x.key) m[x.key] = Object.assign({ sending: 1 }, m[x.key] || {}); }); } catch (e) {} return m; }
+/* "sent" only when the cloud has it: an upload of that list went through since the try began (UPOK), or the cloud's copy as last read says the same.
+   This device's own list carrying the change is not enough: with the signal just back a send could be skipped (a read was running), the change was
+   taken off the waiting list, and the read then put the cloud's copy over it */
+var UPOK = {};
+function inCloud(k, e, list){
+  if (e.id === '*' || !Array.isArray(list)) return true;
+  if (UPOK[k] && UPOK[k] >= (flushing ? lastFlush.at : +e.whyAt || 0)) return true;
+  var b = BASE[k] && BASE[k][e.id], r = list.filter(function(x){ return C.idOf(x) === e.id; })[0];
+  return !!b && !!r && Object.keys(e.f).every(function(f){ return (b.f[f] || C.fh(undefined)) === C.fh(r[f]); });
+}
 function verify(keys, settle){
   var U = unsentMap(), T = tombs(), now = nowMs();
   return keys.reduce(function(p, k){
@@ -220,12 +236,12 @@ function verify(keys, settle){
         /* QUIETCRM: "nothing to change" is sent only when the list really carries it — an edit set aside (archived / deleted later, gone from the
            list) is kept in the backup, and a list that could not be read settles nothing (both were marked sent before) */
         var done = [];
-        C.pending(OB, k).forEach(function(e){ var r = C.applyEntries(list, [e], T); if (r.changed) return; if (!r.skipped.length) { done.push(e.id); return; } if (Array.isArray(list)) C.park(OB, k, e.id, r.skipped[0].why, now); });
+        C.pending(OB, k).forEach(function(e){ var r = C.applyEntries(list, [e], T); if (r.changed) return; if (!r.skipped.length) { if (inCloud(k, e, list) || (settle && navigator.onLine !== false && (e.unsure = (+e.unsure || 0) + 1) >= 5)) done.push(e.id); return; } if (Array.isArray(list)) C.park(OB, k, e.id, r.skipped[0].why, now); });
         if (done.length) C.markSent(OB, k, done, now);
         /* LSSETTLE (owner 12/22: 381 "unsent" on 12/17, still 376 five days later): this whole list is in the cloud (nothing of it is waiting),
            yet the change still does not match — the CRM itself rewrites that field on every save. After 3 such rounds it is done: out of the
            queue, kept with its change in the backup (Restore from team devices). */
-        if (settle && navigator.onLine !== false && Array.isArray(list)) C.pending(OB, k).forEach(function(e){ e.settle = (+e.settle || 0) + 1; if (e.settle >= 3) C.park(OB, k, e.id, 'settled', now); });
+        if (settle && navigator.onLine !== false && Array.isArray(list)) C.pending(OB, k).forEach(function(e){ if (e.unsure && !C.applyEntries(list, [e], T).changed) return; e.settle = (+e.settle || 0) + 1; if (e.settle >= 3) C.park(OB, k, e.id, 'settled', now); });
       });
     });
   }, Promise.resolve()).then(save);

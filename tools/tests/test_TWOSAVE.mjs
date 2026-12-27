@@ -4,7 +4,7 @@
    copy comes in first   4 the database answers with an error after the save landed   5 two people save a list of the second set (daily logs, payroll approvals) */
 import path from 'path'; import { pathToFileURL } from 'url';
 const B = path.resolve(process.argv[2] || '.'), H = await import(pathToFileURL(path.join(B, 'tools/tests/lib/wN/harness_demo.mjs')).href);
-let good = 0, bad = 0; const ok = (c, t, x) => { if (c) good++; else bad++; console.log((c ? '  ✓ ' : '  ✗ FAIL ') + t + (c ? '' : '  ' + JSON.stringify(x === undefined ? null : x).slice(0, 700))); };
+let good = 0, bad = 0; const ok = (c, t, x) => { if (c) good++; else bad++; console.log((c ? '  ✓ ' : '  ✗ FAIL ') + t + (c ? '' : '  ' + JSON.stringify(x === undefined ? null : x).slice(0, 2500))); };
 const at = new Date(Date.now() - 864e5).toISOString(), EM = Object.keys(H.ACCOUNTS), AD = EM.find(e => H.ACCOUNTS[e].role === 'admin'), PM = EM.find(e => H.ACCOUNTS[e].role === 'staff'), I = (id, x) => Object.assign({ id, n: id, subject: 'Question ' + id, status: 'open' }, x || {});
 H.resetCloud(); H.cset('users', [{ id: 'u1', name: 'Ada Admin', email: AD, role: 'Admin', active: true }, { id: 'u2', name: 'Pat Pm', email: PM, role: 'Project Manager', active: true }]);
 const J = n => ({ id: 'P' + n, name: 'Demo Job ' + n, client: 'Zed ' + n, address: n + '00 Demo St', status: 'active', pm: 'Pat Pm', pmEmail: PM, autoPO: 'T200' + n, rfis: [I('R1'), I('R2')], createdAt: at, updatedAt: at });
@@ -36,7 +36,7 @@ console.log('2. two ticks on two items, one is taken back');
 if (want(3)) {
 console.log('3. no signal: a tick, and the office changes the same job');
 { let off = true; const cut = r => off ? r.abort('internetdisconnected') : r.fallback(); await p.page().route(u => u.hostname === H.SBH, cut); await p.ctx.setOffline(true); await rfis(p, 3, 'answered', 'R1'); await H.sleep(3000);
-  await rfis(a, 3, 'add', 'THEIRS'); ok(await until(() => /THEIRS/.test(ids(3)), 60), 'the office\'s is in', ids(3)); await H.sleep(3000); off = false; await p.ctx.setOffline(false); ok(await until(() => st(3, 'R1') === 'answered', 120), 'the signal is back: his tick reaches the office', job(3).rfis); ok(ids(3) === 'R1,R2,THEIRS', 'and the office\'s item stays', ids(3)); } }
+  await rfis(a, 3, 'add', 'THEIRS'); ok(await until(() => /THEIRS/.test(ids(3)), 60), 'the office\'s is in', ids(3)); await H.sleep(3000); off = false; await p.ctx.setOffline(false); ok(await until(() => st(3, 'R1') === 'answered', 120), 'the signal is back: his tick reaches the office', [job(3).rfis.map(r => r.id + ' ' + r.status).join(), await p.ev(() => { const L = window._gcLocalSafe; return { kept: L.pending(), aside: L.parked(), sent: L._ob().sent.slice(-3), st: L.state().last, log: L._log().slice(-9) }; })]); ok(ids(3) === 'R1,R2,THEIRS', 'and the office\'s item stays', ids(3)); } }
 if (want(4)) {
 console.log('4. the database says error although the save landed');
 { fault = 1; await rfis(p, 4, 'add', 'MINE'); await until(() => !fault && /MINE/.test(ids(4)), 60); await H.sleep(15000); ok(ids(4) === 'MINE,R1,R2,R9', 'his and what a coworker saved right after it are both there', ids(4)); } }
