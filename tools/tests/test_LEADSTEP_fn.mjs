@@ -18,7 +18,7 @@ globalThis.fetch = async (u, o) => {
     if (m === 'GET') { const r = DB[(q.get('key') || '').slice(3)]; return js(r ? [r] : []); }
     if (m === 'POST') { [].concat(JSON.parse(o.body)).forEach(x => put(x.key, x.value)); return resp(201, '', u); }
     if (m === 'PATCH') { const k = q.get('key').slice(3); if (!DB[k] || DB[k].updated_at !== (q.get('updated_at') || '').slice(3)) return js([]); put(k, JSON.parse(o.body).value); return js([DB[k]]); } return js([]); }
-  if (m === 'POST' && /admin-ajax\.php\?action=get_wdtable&table_id=8$/.test(u)) { asked.push(u); return pages.TABLE ? resp(200, pages.TABLE, u) : resp(500, '', u); }
+  if (m === 'POST' && /admin-ajax\.php\?action=get_wdtable&table_id=8$/.test(u)) { asked.push(u); return pages.TABLE === 'PAUSED' ? resp(503, '{"paused":true}', u, { 'x-gc-paused': '1' }) : pages.TABLE ? resp(200, pages.TABLE, u) : resp(500, '', u); }
   if (m !== 'GET' || /resend|twilio|webpush/.test(u)) { sent.push(u); return resp(200, '{}', u); }
   asked.push(u); const p = pages[u]; if (p === undefined) return resp(404, '', u);
   if (o.headers && p.etag && o.headers['If-None-Match'] === p.etag) return resp(304, '', u);
@@ -73,7 +73,8 @@ const lost = async (look, extra) => { DB = {}; load('"same"'); const st = JSON.p
   ok('7a a site that refuses robots: "needs an e-mail sign-up" and how', /needs an e-mail sign-up/.test(s1.why) && /leads@/.test(s1.why) && !s1.ok && s1.need === 'signup', s1); ok('7b a "prove you are a person" page is not "the page changed"', /needs an e-mail sign-up/.test(s2.why) && !s2.ok, s2);
   ok('7c a page with no bids on it today is fine', /no open bids/.test(s3.why) && s3.ok && !s3.badSince, s3);
   ok('7d the wrong Lakeland (New York) is not read any more, Williamson County is by e-mail now', !src('lakeland-schools').auto && !src('williamson-county-tn').auto && !asked.some(u => /lakelandschools\.org|williamsoncounty/.test(u)));
-  const u = src('mt-juliet').url, was = pages[u]; pages[u] = { status: 403, html: 'no' }; await run(); ok('7e one bad morning on a good site: "tried again tomorrow", no sign-up talk', /tried again tomorrow/.test(stat('mt-juliet').why) && !stat('mt-juliet').need, stat('mt-juliet')); pages[u] = was; }
+  const u = src('mt-juliet').url, was = pages[u]; pages[u] = { status: 403, html: 'no' }; await run(); ok('7e one bad morning on a good site: "tried again tomorrow", no sign-up talk', /tried again tomorrow/.test(stat('mt-juliet').why) && !stat('mt-juliet').need, stat('mt-juliet')); pages[u] = was;
+  pages.TABLE = 'PAUSED'; const n = inbox().length; await run(); ok('7f Arkansas while data-entry mode holds the call: nothing lost, and it says so', /data-entry mode/.test(stat('ar-dba').why) && inbox().length === n, stat('ar-dba')); pages.TABLE = fx('ar-dba.table.json'); }
 /* 8. the morning check: steps only */
 { const LS = require(path.join(BUILD, 'netlify/functions/localsafe.js')), r = await LS.handler({ httpMethod: 'GET', headers: {}, queryStringParameters: { digest: '1' } }), l = JSON.parse(r.body || '{}').leads || {};
   const words = ['0', '1–5', '6–50', 'more than 50']; ok('8a found / over / filtered / too far / known / set aside / joined / added, in steps', l.lastLook && Object.keys(l.lastLook).length === 9 && Object.values(l.lastLook).every(v => words.includes(v)) && l.siteLeadsNow && Object.values(l.siteLeadsNow).every(v => words.includes(v)), l);

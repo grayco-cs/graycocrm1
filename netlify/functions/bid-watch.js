@@ -363,13 +363,14 @@ function arDbaRows(rows, base){
   return out;
 }
 function parseArDba(html, base){ return arDbaRows((String(html || '').match(/<tr\b[\s\S]*?<\/tr>/gi) || []).map(r => (r.match(/<td\b[\s\S]*?<\/td>/gi) || [])).filter(r => r.length >= 7), base); }
-/* the rest of that public table, asked for the way the page itself does (newest line first); null = could not be read */
+/* the rest of that public table, asked for the way the page itself does (newest line first); null = could not be read, 'paused' = data-entry mode */
 async function arDbaMore(html, base, f){
   const m = /id="wdtNonceFrontendServerSide_(\d+)"[^>]*value="([^"]+)"/i.exec(String(html || '')); if (!m) return null;
   const q = new URLSearchParams({ draw: '1', start: '0', length: '50', 'order[0][column]': '0', 'order[0][dir]': 'desc', 'search[value]': '', 'search[regex]': 'false', wdtNonce: m[2] });
   for (let i = 0; i < 8; i++) { q.set('columns[' + i + '][data]', String(i)); q.set('columns[' + i + '][searchable]', 'true'); q.set('columns[' + i + '][orderable]', 'true'); q.set('columns[' + i + '][search][value]', ''); q.set('columns[' + i + '][search][regex]', 'false'); }
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
   try { const r = await (f || fetch)(new URL('/wp-admin/admin-ajax.php?action=get_wdtable&table_id=' + m[1], base).href, { method: 'POST', headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', Accept: 'application/json' }, body: q.toString(), signal: ctl.signal });
+    if (r.headers && r.headers.get && r.headers.get('x-gc-paused')) return 'paused';   /* data-entry mode holds every outside call that is not a plain read (_lib/pause.js): respected, said plainly */
     const j = r.status === 200 ? JSON.parse(await r.text()) : null; return j && Array.isArray(j.data) ? arDbaRows(j.data, base) : null; }
   catch (e) { return null; } finally { clearTimeout(timer); }
 }
@@ -821,7 +822,7 @@ async function runAll(opts){
       const relook = prev.look !== look; if (relook) relooked = true;   /* LEADSCAN */
       const slow = src.kind === 'rka', rest = () => new Promise(r => setTimeout(r, opts.pauseMs != null ? opts.pauseMs : ROOM_PAUSE_MS));
       if (slow) await rest();   /* LEADSCAN: a plan room refuses (403) a page asked for right after its robots.txt */
-      const cond = {}; if (!relook && !src.also && prev.etag && prev.url === src.url) cond['If-None-Match'] = prev.etag; if (!relook && !src.also && prev.lastModified && prev.url === src.url) cond['If-Modified-Since'] = prev.lastModified;
+      const cond = {}; if (!relook && !src.also && src.kind !== 'ardba' && prev.etag && prev.url === src.url) cond['If-None-Match'] = prev.etag; if (!relook && !src.also && src.kind !== 'ardba' && prev.lastModified && prev.url === src.url) cond['If-Modified-Since'] = prev.lastModified;
       let page = await get(src.url, cond, f, slow);
       for (let n = 0; slow && n < 2 && page.status === 403; n++) { await rest(); await rest(); page = await get(src.url, cond, f, true); }   /* refused for being quick: wait, then ask again, twice at most */
       let items = [];
@@ -830,7 +831,7 @@ async function runAll(opts){
       else if (page.status === 200 && page.text.length < 60000 && WALL_RE.test(page.text)) { st.need = 'signup'; st.why = 'the site now asks for proof that a person is looking, so it can not be read here. This site needs an e-mail sign-up: ' + signUp(src); }   /* LEADSTEP */
       else if (page.status === 200) {
         items = readPage(src, page.text, src.url);
-        if (src.kind === 'ardba') { await new Promise(r => setTimeout(r, opts.pauseMs != null ? opts.pauseMs : 10000)); const all = await arDbaMore(page.text, src.url, f); if (all) items = all; else st.why = 'only the first lines of its table could be read today'; }   /* LEADSTEP */
+        if (src.kind === 'ardba') { await new Promise(r => setTimeout(r, opts.pauseMs != null ? opts.pauseMs : 10000)); const all = await arDbaMore(page.text, src.url, f); if (Array.isArray(all)) items = all; else st.why = 'only the oldest lines of its list could be read' + (all === 'paused' ? ': the rest is read by itself once data-entry mode ends. Until then open the page to see its new bids' : ' today'); }   /* LEADSTEP */
         if (src.also) for (const u2 of src.also(today)) { await new Promise(r => setTimeout(r, opts.pauseMs != null ? opts.pauseMs : PAUSE_MS)); const p2 = await get(u2, {}, f); if (p2.status !== 200) { st.why = 'next month\'s list could not be read today'; continue; } const have = {}; items.forEach(x => { have[x.id] = 1; }); readPage(src, p2.text, src.url).forEach(x => { if (!have[x.id]) { have[x.id] = 1; items.push(x); } }); }   /* LEADSTEP */
         /* LEADSCAN: a plan room's open jobs on more than one page → the next pages too (a pause between, never more than src.pages) */
         if (src.pages > 1) {
