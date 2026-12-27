@@ -4534,12 +4534,35 @@ function both(q, r){ var o = {}; Object.keys(q).forEach(function(k){ if (r[k] ==
    A page nobody has touched since can still be working on the copy from before (its screen, an automatic step): what it shows as before is
    "not caught up", never a change made here. As soon as a person taps or types on this page, what the page says counts as before. */
 var PREV = {}, CAME = {}, lastIn = 0;
+/* patch NOTSHOWN: per field that came in: scr = what the screen still has of it (none once it showed all of it). WAIT = the jobs with such a field.
+   caught(): f = what the screen had, b = the newer value, x = what the screen says now → what it has now. behind(): what in x is still as in f → b's */
+var WAIT = {}, SCREEN = false;
+function keyed(l){ var m = {}; for (var i = 0; i < l.length; i++) { var k = ikey(l[i]); if (k.charAt(0) !== 'i' || k in m) return null; m[k] = l[i]; } return m; }
+function caught(f, b, x, d){
+  if (canon(x) === canon(b)) return b; if (canon(x) === canon(f)) return f;
+  if (Array.isArray(b) && Array.isArray(x) && (f === undefined || Array.isArray(f))) { var kf = keyed(f || []), kb = keyed(b), kx = keyed(x); if (!kf || !kb || !kx) return b; var o = [];
+    Object.keys(kb).forEach(function(k){ if (!(k in kf)) { if (k in kx) o.push(kb[k]); } else o.push(k in kx ? caught(kf[k], kb[k], kx[k], d + 1) : kb[k]); }); Object.keys(kf).forEach(function(k){ if (!(k in kb) && k in kx) o.push(kf[k]); });
+    var ko = keyed(o); return o.length === b.length && Object.keys(kb).every(function(k){ return k in ko && canon(ko[k]) === canon(kb[k]); }) ? b : o; }
+  if (isO(b) && isO(x) && isO(f) && d < 5) { var q = {}; Object.keys(Object.assign({}, f, b)).forEach(function(k){ var v = canon(f[k]) === canon(b[k]) ? b[k] : caught(f[k], b[k], x[k], d + 1); if (v !== undefined) q[k] = v; }); return q; }
+  return b;
+}
+function behind(f, b, x, d){
+  if (canon(x) === canon(b)) return x; if (canon(x) === canon(f)) return b;
+  if (Array.isArray(b) && Array.isArray(x) && (f === undefined || Array.isArray(f))) { var kf = keyed(f || []), kb = keyed(b), kx = keyed(x); if (!kf || !kb || !kx) return x;
+    var o = []; x.forEach(function(y){ var k = ikey(y); if (!(k in kb)) { if (!(k in kf) || canon(kf[k]) !== canon(y)) o.push(y); } else o.push(k in kf ? behind(kf[k], kb[k], y, d + 1) : y); });
+    b.forEach(function(y){ var k = ikey(y); if (!(k in kx) && !(k in kf)) o.push(y); }); return o; }
+  if (isO(b) && isO(x) && isO(f) && d < 5) { var q = Object.assign({}, x); Object.keys(Object.assign({}, f, b)).forEach(function(k){ if (canon(f[k]) === canon(b[k])) return; var v = behind(f[k], b[k], x[k], d + 1); if (v === undefined) delete q[k]; else q[k] = v; }); return q; }
+  return x;
+}
+/* a job as the screen has it (the page's own list, just before and after a change) */
+function onScreen(l){ if (!Array.isArray(l)) return; l.forEach(function(r){ var id = idOf(r), m = id && WAIT[id] && CAME[id], b = m && BASE[id], left = false; if (!b) return;
+  Object.keys(m).forEach(function(k){ var w = m[k]; if (!w.scr) return; var v = caught(w.scr.v, b[k], r[k], 0); if (canon(v) === canon(b[k])) w.scr = null; else { w.scr = { v: v }; left = true; } }); if (!left) delete WAIT[id]; }); }
 try { ['pointerdown', 'keydown', 'touchstart', 'change', 'input'].forEach(function(ev){ W.addEventListener(ev, function(e){ if (e && e.isTrusted) lastIn = Date.now(); }, true); }); } catch (e) {}
 function setBase(id, q, came, t0){
   var b = BASE[id]; if (b === q) return;
   if (b && !same(b, q)) {
     var l = PREV[id] || []; l.push({ r: b }); PREV[id] = l.slice(-6);
-    var m = CAME[id] || (CAME[id] = {}), n = t0 || Date.now(); Object.keys(Object.assign({}, b, q)).forEach(function(k){ if (same(b[k], q[k])) return; if (came === true || (isO(came) && canon(came[k]) === canon(q[k]))) m[k] = { t: n, from: b[k] }; else delete m[k]; });
+    var m = CAME[id] || (CAME[id] = {}), n = t0 || Date.now(); Object.keys(Object.assign({}, b, q)).forEach(function(k){ if (same(b[k], q[k])) return; if (came === true || (isO(came) && canon(came[k]) === canon(q[k]))) { var w = m[k] && m[k].scr; m[k] = { t: n, from: b[k] }; if (!META[k] && k !== '_fe') { m[k].scr = w || { v: b[k] }; WAIT[id] = 1; } } else if (!(m[k] && m[k].scr)) delete m[k]; });   /* patch NOTSHOWN */
   }
   BASE[id] = q;
 }
@@ -4594,7 +4617,9 @@ function catchUp(id, b, c, r){
   Object.keys(Object.assign({}, b, r)).forEach(function(k){
     if (META[k] || k === '_fe' || same(r[k], b[k]) || mineAt(r, c, k)) return;
     if (half(r, k)) { take(k, b[k]); return; }
-    var m = CAME[id] && CAME[id][k]; if (!m || lastIn >= m.t) return;
+    var m = CAME[id] && CAME[id][k]; if (!m) return;
+    if (m.scr && SCREEN) { var w = behind(m.scr.v, b[k], r[k], 0); if (canon(w) !== canon(r[k])) { take(k, w); return; } }   /* patch NOTSHOWN: it has not been on this screen yet: not taken off, not changed back */
+    if (lastIn >= m.t) return;
     if (same(m.from, r[k])) { take(k, b[k]); return; }
     if (Array.isArray(r[k]) && Array.isArray(b[k]) && Array.isArray(m.from)) {   /* a list made longer or shorter here from the earlier copy: entries gone since stay gone, entries new since stay */
       var kr = {}, kb = {}, kp = {}, fill = function(L, h){ L.forEach(function(x){ h[ikey(x)] = 1; }); }; fill(r[k], kr); fill(b[k], kb); fill(m.from, kp);
@@ -4631,6 +4656,7 @@ var api = W._gcJob3 = {
   /* a save made here just now must carry a later stamp than the copy it changes. A copy saved by a phone or computer whose clock is hours ahead
      (or this one's clock behind) had the "newer" stamp, so everybody else's saves on that job stayed on their own computer. */
   fresh: function(prev, next){
+    SCREEN = true; if (Object.keys(WAIT).length) { try { onScreen(prev); onScreen(next); } catch (e) {} }   /* patch NOTSHOWN */
     var n = Date.now(), P = null, out = null;
     for (var i = 0; i < next.length; i++) { var r = next[i], q = Array.isArray(prev) ? prev[i] : null; if (!r || r === q) continue; var t = at(r), id = idOf(r); if (!id || !(t > n - 60000 && t < n + 5000)) continue;
       if (!P) { P = {}; (Array.isArray(prev) ? prev : []).forEach(function(x){ var k = idOf(x); if (k) P[k] = x; }); }
