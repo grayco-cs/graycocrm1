@@ -13308,7 +13308,7 @@ function openStatement(o){
     '<div data-st="msg" style="font-size:13px;min-height:18px;margin-bottom:6px"></div><div data-st="page" style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;min-height:120px">Loading…</div></div>';
   D.body.appendChild(ov);
   var q = function(k){ return ov.querySelector('[data-st="' + k + '"]'); }, cur = null;
-  function body(extra){ return Object.assign({ action: 'statement', customer: s(o.customer), pid: s(o.pid), from: q('from').value, to: q('to').value }, extra || {}); }
+  function body(extra){ return Object.assign({ action: 'statement', customer: s(o.customer), customerId: s(o.customerId), pid: s(o.pid), from: q('from').value, to: q('to').value }, extra || {}); }
   function msg(t, bad){ var m = q('msg'); m.textContent = t || ''; m.style.color = bad ? '#b91c1c' : '#166534'; }
   function load(){ msg(''); q('page').textContent = 'Loading…'; return fnPost(body()).then(function(j){ if (!j.ok) { cur = null; q('page').textContent = ''; msg(j.error || 'Could not build the statement.', true); return j; } cur = j; q('page').innerHTML = j.html; ov.__statement = j.statement; return j; }); }
   ov.addEventListener('click', function(ev){
@@ -13332,7 +13332,7 @@ function wrapProfile(){
   var w = function(idOrName){
     var r = f.apply(this, arguments);
     try { if (canStatement()) { var ovs = D.querySelectorAll('._gcSheetOv'), ov = ovs[ovs.length - 1]; var c = arr(crm().customers).filter(function(x){ return String(x.id) === String(idOrName); })[0]; var name = c ? (c.name || c.company) : s(idOrName);
-      if (ov && !ov.querySelector('[data-acctstmt]')) { var b = D.createElement('button'); b.type = 'button'; b.setAttribute('data-acctstmt', name); b.textContent = '🧾 Statement'; b.style.cssText = 'margin:10px 16px 0;padding:9px 14px;border:none;border-radius:9px;background:#D4A017;color:#0F1D2F;font-weight:800;cursor:pointer;align-self:flex-start'; var hd = ov.children[0]; if (hd && hd.nextSibling) ov.insertBefore(b, hd.nextSibling); else ov.appendChild(b); } } } catch (e) {}
+      if (ov && !ov.querySelector('[data-acctstmt]')) { var b = D.createElement('button'); b.type = 'button'; b.setAttribute('data-acctstmt', name); if (c && c.id) b.setAttribute('data-acctstmt-cid', c.id);   /* patch ACCTWEEK: his number, not only his name */ b.textContent = '🧾 Statement'; b.style.cssText = 'margin:10px 16px 0;padding:9px 14px;border:none;border-radius:9px;background:#D4A017;color:#0F1D2F;font-weight:800;cursor:pointer;align-self:flex-start'; var hd = ov.children[0]; if (hd && hd.nextSibling) ov.insertBefore(b, hd.nextSibling); else ov.appendChild(b); } } } catch (e) {}
     return r;
   };
   Object.keys(f).forEach(function(k){ try { w[k] = f[k]; } catch (e) {} });
@@ -13347,7 +13347,7 @@ function wrapDeco(){
 D.addEventListener('click', function(ev){
   var t = ev.target && ev.target.closest && ev.target.closest('[data-acctstmt],[data-acctstmt-pid]'); if (!t) return;
   ev.preventDefault(); ev.stopPropagation();
-  if (t.hasAttribute('data-acctstmt-pid')) openStatement({ pid: t.getAttribute('data-acctstmt-pid') }); else openStatement({ customer: t.getAttribute('data-acctstmt') });
+  if (t.hasAttribute('data-acctstmt-pid')) openStatement({ pid: t.getAttribute('data-acctstmt-pid') }); else openStatement({ customer: t.getAttribute('data-acctstmt'), customerId: t.getAttribute('data-acctstmt-cid') || '' });
 }, true);
 RI.call(W, function(){ wrapProfile(); wrapDeco(); }, 2000); ST.call(W, function(){ wrapProfile(); wrapDeco(); }, 600);
 try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refunds take money off, bank deposits match invoices, 🧾 customer statement'); } catch (e) {}
@@ -83230,6 +83230,10 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     if(!window._gcAddToRegister) return;
     try{
       var _offers = [], _offer = function(o){ _offers.push(o); };   /* SYNCCPU (REGRECON) */
+      /* patch REGLOAD: the paid day a line already has (kept when the bill itself does not say one) */
+      var _hadDay = {}, _bareSrc = function(v){ return String(v || '').replace(/^(SUB_|SUPPLIER_)/, ''); };
+      try{ ((await window.idbGet('gcAcctRegister')) || []).forEach(function(r){ if(r && r.srcInvId && r.paidDate && !r.deleted && String(r.status || '').toLowerCase() === 'paid') _hadDay[_bareSrc(r.srcInvId)] = r.paidDate; }); }catch(e){}
+      var _lastPay = function(iv){ var d = String(iv.lastPaidDate || ''); (Array.isArray(iv.payments) ? iv.payments : []).forEach(function(x){ if(!x || x.void || x.voided || x.deleted || !((parseFloat(x.amount != null ? x.amount : x.amt)) > 0)) return; var y = String(x.date || x.at || ''); if(y > d) d = y; }); return d.slice(0, 10); };
       var invoices=(window._crm&&window._crm.invoices)||[];
       var projects=(window._crm&&window._crm.projects)||[];
       var changeOrders=(window._crm&&window._crm.changeOrders)||[];
@@ -83249,7 +83253,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
           desc: iv.desc||('Invoice '+iv.id),
           amt: parseFloat(iv.amt||iv.amount)||0,
           date: iv.sentDate||iv.date||window._gcDay(),
-          paidDate: st==='paid'?(iv.paidDate||iv.recvDate||new Date().toLocaleDateString('en-CA',{timeZone:'America/Chicago'})):'',
+          paidDate: st==='paid'?(iv.paidDate||iv.recvDate||_lastPay(iv)||_hadDay[_bareSrc(iv.id)]||new Date().toLocaleDateString('en-CA',{timeZone:'America/Chicago'})):'',
           status: st==='paid'?'paid':'invoiced'
         });
       });
@@ -83270,7 +83274,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
           desc: (iv.sub||'Sub')+' \u2014 '+(iv.desc||'work'),
           amt: _amt,
           date: iv.recvDate||iv.date||window._gcDay(),
-          paidDate: st==='paid'?(iv.paidDate||''):'',
+          paidDate: st==='paid'?(iv.paidDate||_lastPay(iv)||_hadDay[_bareSrc(iv.id)]||''):'',
           status: st==='paid'?'paid':'owed'
         });
       });
@@ -83360,6 +83364,8 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
       if(busy){ (window.__GC_NATIVE_SETTIMEOUT__||setTimeout)(window._gcReconcileAccounting, 20000); return; }
       /* patch REGFIX: not on an out-of-date copy of the CRM (it only tries again; the 2-minute pass picks it up after the update) */
       if(window._gcStaleGate && window._gcStaleGate.holdSweeps()){ if(window._gcStaleGate.state()==='unknown') (window.__GC_NATIVE_SETTIMEOUT__||setTimeout)(window._gcReconcileAccounting, 20000); return; }
+      /* patch REGLOAD: never before the shared register is here (no signal: this computer's own copy) */
+      if(!window.__gcPulledOkAt && navigator.onLine === true){ if(!window.__gcRegWait){ window.__gcRegWait = (window.__GC_NATIVE_SETTIMEOUT__||setTimeout)(function(){ window.__gcRegWait = 0; window._gcReconcileAccounting(); }, 5000); } return; }
     }catch(e){}
     return _recAcctReal.apply(this, arguments);
   };
@@ -96200,9 +96206,11 @@ window._gcCheckCounter={
   newer:function(a,b){ a=a||{}; b=b||{}; var x=String(a.nextCheckSetAt||''), y=String(b.nextCheckSetAt||''), n=function(o){ return parseInt(o.nextCheckNo,10)||0; }, w=x!==y?(x>y?a:b):(n(b)>n(a)?b:a), o={ nextCheckNo:n(w)||n(a)||n(b)||1001 }; if(w.nextCheckSetAt) o.nextCheckSetAt=w.nextCheckSetAt; return o; },
   /* after the highest number already on a run (runs approved before a typed number do not count; a bank reference is not a check number) */
   /* CHKNEXT 2: past payroll typed from old paystubs keeps the old check book's numbers: it never moves the counter */
-  past:function(x){ return !!x&&(x.source==='paystub-entry'||x.enteredManually===true||x.noBooks===true); },
+  /* patch ACCTWEEK: the current week typed by hand (paid from 6 days before it was typed) uses today's check book: it counts */
+  now:function(r){ var p=String((r&&(r.payDate||r.payday))||'').slice(0,10), at=Date.parse((r&&(r.enteredAt||r.createdAt||r.approvedAt))||''); return !!p&&!!at&&r.source!=='paystub-entry'&&r.noBooks!==true&&Date.parse(p+'T12:00:00Z')>=at-6*864e5; },
+  past:function(x,cur){ return !!x&&(x.source==='paystub-entry'||(x.enteredManually===true&&!cur)||x.noBooks===true); },
   next:function(set,runs){ var at=String((set||{}).nextCheckSetAt||''), no=parseInt((set||{}).nextCheckNo,10)||1001;
-    (Array.isArray(runs)?runs:[]).forEach(function(r){ if(!r||window._gcCheckCounter.past(r)||(at&&String(r.approvedAt||'')<at)) return; (r.lines||[]).forEach(function(L){ if(window._gcCheckCounter.past(L)) return; var c=L&&String(L.checkNo==null?'':L.checkNo).trim(); if(/^\d{1,6}$/.test(c||'')&&+c>=no) no=+c+1; }); });
+    (Array.isArray(runs)?runs:[]).forEach(function(r){ var cur=window._gcCheckCounter.now(r); if(!r||window._gcCheckCounter.past(r,cur)||(at&&String(r.approvedAt||'')<at)) return; (r.lines||[]).forEach(function(L){ if(window._gcCheckCounter.past(L,cur)) return; var c=L&&String(L.checkNo==null?'':L.checkNo).trim(); if(/^\d{1,6}$/.test(c||'')&&+c>=no) no=+c+1; }); });
     return no; },
   from:async function(set,runs){ var st=null; try{ st=await window.idbGet('payrollSettings'); }catch(e){} Object.assign(set, window._gcCheckCounter.newer(set, st&&typeof st==='object'?st:null)); return window._gcCheckCounter.next(set,runs); }
 };
@@ -279742,7 +279750,8 @@ function termsFor(iv){
 }
 function payDay(){ try { var x = W._gcCheckRunSettings && W._gcCheckRunSettings(); if (x && x.payDay != null) return +x.payDay; } catch (e) {} return 5; }
 /* the pay day (Friday) of the Monday-Sunday week the due date falls in */
-function weekPayDay(due){ var d = dt(due); if (!d) return ''; var mon = new Date(d); mon.setDate(d.getDate() - ((d.getDay() + 6) % 7)); var p = new Date(mon); p.setDate(mon.getDate() + ((payDay() + 6) % 7)); return ymd(p); }
+function weekPayDay(due){ var d = dt(due); if (!d) return ''; var mon = new Date(d); mon.setDate(d.getDate() - ((d.getDay() + 6) % 7)); var p = new Date(mon); p.setDate(mon.getDate() + ((payDay() + 6) % 7)); return bizDay(ymd(p)); }
+function bizDay(v){ return v && typeof W._gcPayDateAdjust === 'function' ? W._gcPayDateAdjust(v) : v; }   /* patch ACCTWEEK: a pay day on a bank holiday is the business day before */
 function recvOf(iv){ return s(iv.recvDate || iv.receivedDate || iv.date || iv.billDate).slice(0, 10) || today(); }
 function netDue(iv, t){ var m = /^net(\d+)$/.exec(t || ''); return m ? plus(recvOf(iv), +m[1]) : ''; }
 function netPayDate(iv){ var t = termsFor(iv); var due = netDue(iv, t); return due ? weekPayDay(due) : ''; }
@@ -279764,7 +279773,7 @@ function stampNet(){
     if (!L() || !L().isBill(iv) || !L().isOpen(iv) || iv.payDateOverride) return;
     var t = termsFor(iv); if (!t || !/^net\d+$/.test(t)) return;
     var pd = netPayDate(iv), due = netDue(iv, t);
-    if (iv.payDate !== pd || iv.payTerms !== t || iv.netDue !== due) ch[iv.id] = { payDate: pd, payDateAuto: pd, payTerms: t, payTermsLabel: TERMS[t], netDue: due, payDateRule: TERMS[t] + ' — received ' + recvOf(iv).slice(5) + ', due ' + due.slice(5) + ', paid Friday ' + pd.slice(5) };
+    if (iv.payDate !== pd || iv.payTerms !== t || iv.netDue !== due) ch[iv.id] = { payDate: pd, payDateAuto: pd, payTerms: t, payTermsLabel: TERMS[t], netDue: due, payDateRule: TERMS[t] + ' — received ' + recvOf(iv).slice(5) + ', due ' + due.slice(5) + ', paid ' + ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][dt(pd).getDay()] + ' ' + pd.slice(5) };
   });
   var ids = Object.keys(ch); if (!ids.length) return 0;
   W._setInvoices(function(l){ return (Array.isArray(l) ? l : []).map(function(x){ return x && ch[x.id] && !x.payDateOverride ? Object.assign({}, x, ch[x.id]) : x; }); });
@@ -279814,7 +279823,7 @@ SI(hookLists, 2500); hookLists();
 function dueOf(iv){
   var core = L(); if (!core.isBill(iv)) return { due: s(iv.dueDate || iv.due).slice(0, 10), pays: '' };
   var t = termsFor(iv), due = netDue(iv, t) || s(iv.netDue);
-  var pays = s(iv.payDateOverride || iv.payDate); if (!pays) { try { pays = W._gcSubPayDate ? s(W._gcSubPayDate(iv)) : ''; } catch (e) {} }
+  var pays = s(iv.payDateOverride) || bizDay(s(iv.payDate).slice(0, 10)); if (!pays) { try { pays = W._gcSubPayDate ? s(W._gcSubPayDate(iv)) : ''; } catch (e) {} }
   return { due: due || pays, pays: pays, terms: t ? TERMS[t] : s(iv.payTermsLabel) };
 }
 function ledger(name, side){
@@ -279994,11 +280003,11 @@ function printLedger(lg){
 /* 🧾 this week's supplier checks: bills due by this week's pay day, approved, not held — one check per vendor */
 function weekGroups(day){
   var core = L(); if (!core) return [];
-  var t = day || today(), d = dt(t), fri = new Date(d); fri.setDate(d.getDate() + ((payDay() - d.getDay() + 7) % 7)); var pd = ymd(fri), by = {};
+  var t = day || today(), d = dt(t), fri = new Date(d); fri.setDate(d.getDate() + ((payDay() - d.getDay() + 7) % 7)); var pd = bizDay(ymd(fri)), by = {};
   invoices().forEach(function(r){
     if (!core.isBill(r) || !core.isOpen(r) || r.payHold) return;
     var t2 = termsFor(r); if (!(isSupplier(r) || (t2 && /^net/.test(t2)))) return;
-    var p = dueOf(r).pays; if (!p || p > pd) return;
+    var p = dueOf(r).pays; if (!p || bizDay(p) > pd) return;
     var n = core.partyOf(r), k = core.normParty(n), g = by[k] || (by[k] = { name: n, payDay: pd, ids: [], total: 0, waiting: 0 });
     var ok = typeof W._gcInvoiceApproved === 'function' ? !!W._gcInvoiceApproved(r) : /approved|partial/.test(low(r.status));
     if (!ok) { g.waiting++; return; }

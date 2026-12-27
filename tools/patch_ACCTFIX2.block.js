@@ -234,7 +234,7 @@ function openStatement(o){
     '<div data-st="msg" style="font-size:13px;min-height:18px;margin-bottom:6px"></div><div data-st="page" style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;min-height:120px">Loading…</div></div>';
   D.body.appendChild(ov);
   var q = function(k){ return ov.querySelector('[data-st="' + k + '"]'); }, cur = null;
-  function body(extra){ return Object.assign({ action: 'statement', customer: s(o.customer), pid: s(o.pid), from: q('from').value, to: q('to').value }, extra || {}); }
+  function body(extra){ return Object.assign({ action: 'statement', customer: s(o.customer), customerId: s(o.customerId), pid: s(o.pid), from: q('from').value, to: q('to').value }, extra || {}); }
   function msg(t, bad){ var m = q('msg'); m.textContent = t || ''; m.style.color = bad ? '#b91c1c' : '#166534'; }
   function load(){ msg(''); q('page').textContent = 'Loading…'; return fnPost(body()).then(function(j){ if (!j.ok) { cur = null; q('page').textContent = ''; msg(j.error || 'Could not build the statement.', true); return j; } cur = j; q('page').innerHTML = j.html; ov.__statement = j.statement; return j; }); }
   ov.addEventListener('click', function(ev){
@@ -258,7 +258,7 @@ function wrapProfile(){
   var w = function(idOrName){
     var r = f.apply(this, arguments);
     try { if (canStatement()) { var ovs = D.querySelectorAll('._gcSheetOv'), ov = ovs[ovs.length - 1]; var c = arr(crm().customers).filter(function(x){ return String(x.id) === String(idOrName); })[0]; var name = c ? (c.name || c.company) : s(idOrName);
-      if (ov && !ov.querySelector('[data-acctstmt]')) { var b = D.createElement('button'); b.type = 'button'; b.setAttribute('data-acctstmt', name); b.textContent = '🧾 Statement'; b.style.cssText = 'margin:10px 16px 0;padding:9px 14px;border:none;border-radius:9px;background:#D4A017;color:#0F1D2F;font-weight:800;cursor:pointer;align-self:flex-start'; var hd = ov.children[0]; if (hd && hd.nextSibling) ov.insertBefore(b, hd.nextSibling); else ov.appendChild(b); } } } catch (e) {}
+      if (ov && !ov.querySelector('[data-acctstmt]')) { var b = D.createElement('button'); b.type = 'button'; b.setAttribute('data-acctstmt', name); if (c && c.id) b.setAttribute('data-acctstmt-cid', c.id);   /* patch ACCTWEEK: his number, not only his name */ b.textContent = '🧾 Statement'; b.style.cssText = 'margin:10px 16px 0;padding:9px 14px;border:none;border-radius:9px;background:#D4A017;color:#0F1D2F;font-weight:800;cursor:pointer;align-self:flex-start'; var hd = ov.children[0]; if (hd && hd.nextSibling) ov.insertBefore(b, hd.nextSibling); else ov.appendChild(b); } } } catch (e) {}
     return r;
   };
   Object.keys(f).forEach(function(k){ try { w[k] = f[k]; } catch (e) {} });
@@ -273,7 +273,7 @@ function wrapDeco(){
 D.addEventListener('click', function(ev){
   var t = ev.target && ev.target.closest && ev.target.closest('[data-acctstmt],[data-acctstmt-pid]'); if (!t) return;
   ev.preventDefault(); ev.stopPropagation();
-  if (t.hasAttribute('data-acctstmt-pid')) openStatement({ pid: t.getAttribute('data-acctstmt-pid') }); else openStatement({ customer: t.getAttribute('data-acctstmt') });
+  if (t.hasAttribute('data-acctstmt-pid')) openStatement({ pid: t.getAttribute('data-acctstmt-pid') }); else openStatement({ customer: t.getAttribute('data-acctstmt'), customerId: t.getAttribute('data-acctstmt-cid') || '' });
 }, true);
 RI.call(W, function(){ wrapProfile(); wrapDeco(); }, 2000); ST.call(W, function(){ wrapProfile(); wrapDeco(); }, 600);
 try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refunds take money off, bank deposits match invoices, 🧾 customer statement'); } catch (e) {}
