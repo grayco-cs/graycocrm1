@@ -12,7 +12,7 @@ def swap(a, b):
 swap("window._gcOneList = function(){ return run(true); };\n", """window._gcOneList = function(){ return run(true); };
 /* patch SUBSHOWN */
 /* have the shared lists come in at least once on this page? (offline: what is here is all there is) */
-window._gcSubsReady = function(){ if(navigator.onLine === false || performance.now() > 60000) return true; var t = window.__gcPulledOkAt; return !!t && (Date.now() - t > 15000 || ((window._crm && window._crm.subs) || []).some(function(x){ return x && x.isSub === true; })); };   /* in, and on this page: a slow computer shows them some seconds later */
+window._gcSubsReady = function(){ if(navigator.onLine === false || performance.now() > 120000) return true; var t = window.__gcPulledOkAt; return !!t && (Date.now() - t > 30000 || ((window._crm && window._crm.subs) || []).some(function(x){ return x && x.isSub === true; })); };   /* in, and on this page: a slow computer shows them some seconds later */
 """)
 swap("      var opts='<option value=\"\">\\u2014 pick a sub \\u2014</option>'+subs.map(function(s){ var n=s.name||s.company; return '<option value=\"'+n+'\">'+n+'</option>'; }).join('');\n",
 """      var _optsOf=function(){ var ready=!window._gcSubsReady||window._gcSubsReady(), l=(window._crm&&window._crm.subs)||[];   /* patch SUBSHOWN */

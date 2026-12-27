@@ -128854,7 +128854,7 @@ RI.call(window, function(){ run(false); }, 120000);
 window._gcOneList = function(){ return run(true); };
 /* patch SUBSHOWN */
 /* have the shared lists come in at least once on this page? (offline: what is here is all there is) */
-window._gcSubsReady = function(){ if(navigator.onLine === false || performance.now() > 60000) return true; var t = window.__gcPulledOkAt; return !!t && (Date.now() - t > 15000 || ((window._crm && window._crm.subs) || []).some(function(x){ return x && x.isSub === true; })); };   /* in, and on this page: a slow computer shows them some seconds later */
+window._gcSubsReady = function(){ if(navigator.onLine === false || performance.now() > 120000) return true; var t = window.__gcPulledOkAt; return !!t && (Date.now() - t > 30000 || ((window._crm && window._crm.subs) || []).some(function(x){ return x && x.isSub === true; })); };   /* in, and on this page: a slow computer shows them some seconds later */
 window._gcOneListState = function(){ return { writing:!!writing, biggestSeen:biggestSeen }; };
 window._gcSubVendorCounts = async function(){
   var V = await read('vendors'), S = await read('subs'), live = onScreen() || [];
