@@ -131305,7 +131305,16 @@ window._gcPullMerge = async function(key, inc, idbLocal){
     var out = {}; Object.keys(o).forEach(function(k){ if(/^(apikey|authorization)$/i.test(k)) out[k]=o[k]; });
     return out;
   }
+  /* patch LISTRACE2: one list on its own goes up only while nobody else saved it since it was read; else read, join and send again (4 times, then as before) */
   async function unionPost(url, opts){
+    for(var left=4; left>0; left--){
+      var g = { left:left }, r = await unionOnce(url, opts, g);
+      if(!(g.at && r && r.status === 409 && r.headers && r.headers.get && r.headers.get('x-gc-raced'))) return r;
+      await new Promise(function(ok){ (window.__GC_NATIVE_SETTIMEOUT__||setTimeout).call(window, ok, 100 + Math.random() * 500); });
+    }
+    return unionOnce(url, opts, {});
+  }
+  async function unionOnce(url, opts, g){
     var body; try{ body = JSON.parse(opts.body); }catch(e){ return prevFetch.call(window, url, opts); }
     var rows = Array.isArray(body) ? body : [body], touched = false, mine3 = {};   /* patch SETMERGE */
     for(var i=0;i<rows.length;i++){
@@ -131314,10 +131323,11 @@ window._gcPullMerge = async function(key, inc, idbLocal){
       if(SET3[b.key] && isObj(b.value)) mine3[b.key] = b.value;
       try{
         var base = String(url).split('/rest/v1/')[0];
-        var r = await window.fetch(base+'/rest/v1/gc_kv?key=eq.'+encodeURIComponent(b.key)+'&select=value', { headers: hdrs(opts.headers) });
+        var r = await window.fetch(base+'/rest/v1/gc_kv?key=eq.'+encodeURIComponent(b.key)+'&select=value,updated_at', { headers: hdrs(opts.headers) });
         if(mine3[b.key] && r && !r.ok) return r;   /* SETMERGE2: the cloud's copy cannot be read: not sent over it, tried again */
         if(!r || !r.ok) continue;
         var got = await r.json(); var cloud = Array.isArray(got) && got[0] ? got[0].value : null;
+        if(g.left && rows.length === 1 && Array.isArray(got) && got[0]) g.at = got[0].updated_at || '';
         if(typeof cloud === 'string'){ try{ cloud = JSON.parse(cloud); }catch(e){} }
         if(cloud == null) continue;
         if(CCW[b.key]){ if(!Array.isArray(cloud) || !cloud.length) continue; b.value = union(b.key, b.value, cloud); }
@@ -131326,6 +131336,7 @@ window._gcPullMerge = async function(key, inc, idbLocal){
       }catch(e){ if(mine3[b.key]) throw e; }
     }
     if(touched) opts = Object.assign({}, opts, { body: JSON.stringify(Array.isArray(body) ? rows : rows[0]) });
+    if(g.at) opts = Object.assign({}, opts, { __gcIfAt: g.at });
     var k3 = Object.keys(mine3), res3 = await prevFetch.call(window, url, opts);
     if(res3 && res3.ok) for(var j3=0;j3<k3.length;j3++) await window._gcSetSync.shared(k3[j3], mine3[k3[j3]]);   /* sent: what this computer had is the shared copy */
     return res3;
