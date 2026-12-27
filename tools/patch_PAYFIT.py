@@ -66,3 +66,12 @@ if 'patch PAYFIT (2)' in t: print('index.html (2): already patched')
 elif t.count(A) != 1: print('patch_PAYFIT: index.html (2) has the place %d times' % t.count(A)); sys.exit(1)
 else:
     open(P + '.tmp', 'w', encoding='utf-8', newline='').write(t.replace(A, B)); os.replace(P + '.tmp', P); print('index.html (2): patched PAYFIT')
+
+# 3: the shared "an invoice as a person left it" step wrote this computer's own time over the later one
+t = open(P, encoding='utf-8', newline='').read()
+A = "if(M&&M.changedBy) return Object.assign(M.changedBy(was, now), {updatedAt:new Date().toISOString()}); }catch(e){} return now; };"
+B = "if(M&&M.changedBy){ var _n=new Date().toISOString(), _w=Date.parse((was&&was.updatedAt)||'')||0; if(_w>=Date.parse(_n)) _n=new Date(_w+1).toISOString(); if(now&&String(now.updatedAt||'')>_n&&Date.parse(now.updatedAt)) _n=String(now.updatedAt); return Object.assign(M.changedBy(was, now), {updatedAt:_n}); /* patch PAYFIT (3): never earlier than the bill as it was */ } }catch(e){} return now; };"
+if 'patch PAYFIT (3)' in t: print('index.html (3): already patched')
+elif t.count(A) != 1: print('patch_PAYFIT: index.html (3) has the place %d times' % t.count(A)); sys.exit(1)
+else:
+    open(P + '.tmp', 'w', encoding='utf-8', newline='').write(t.replace(A, B)); os.replace(P + '.tmp', P); print('index.html (3): patched PAYFIT')

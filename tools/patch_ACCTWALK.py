@@ -54,6 +54,11 @@ if 'patch ACCTWALK:' not in t: one(); did.append('supplier bill due date, every 
 if 'patch ACCTWALK (2)' not in t: two(); did.append('customer payment list')
 if 'patch ACCTWALK (3)' not in t: three(); did.append('PM morning list')
 if 'patch ACCTWALK (4)' not in t: four(); did.append('statement button on the customer page')
+B = os.path.join(os.path.dirname(P), 'tools', 'patch_ACCTFIX2.block.js'); b = open(B, encoding='utf-8', newline='').read()   # the word-for-word copy
+a = "print: printPage, pdf: savePdf };"
+if 'patch ACCTWALK (4)' not in b:
+    if b.count(a) != 1: print('ACCTWALK: the copy has the place %d times' % b.count(a)); sys.exit(1)
+    open(B, 'w', encoding='utf-8', newline='').write(b.replace(a, "print: printPage, pdf: savePdf, can: canStatement };   /* patch ACCTWALK (4) */")); did.append('the copy')
 if not did: print('ACCTWALK: already patched'); sys.exit(0)
 open(P, 'w', encoding='utf-8', newline='').write(t)
 print('ACCTWALK: patched — ' + ', '.join(did))

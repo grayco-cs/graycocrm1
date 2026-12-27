@@ -251,7 +251,7 @@ function openStatement(o){
   ov.__ready = load();
   return ov;
 }
-W._gcStatement = { open: openStatement, print: printPage, pdf: savePdf };
+W._gcStatement = { open: openStatement, print: printPage, pdf: savePdf, can: canStatement };   /* patch ACCTWALK (4) */
 /* the doors: the customer's profile, and the job's 🧰 Job tools */
 function wrapProfile(){
   var f = W._gcOpenCustomerProfile; if (typeof f !== 'function' || f.__acctfix2) return;

@@ -17,4 +17,10 @@ for (const type of ['sub', 'supplier', 'client']) {
   const less = { ...paid, amt: 400 }; eq(J.payFit(less) === less, true, type + ': corrected to less: not touched');
   const rows = { ...paid, amt: 700, payments: [{ id: 'P1', amount: 200, date: '2026-12-20' }, { id: 'PD_x', amount: 300, date: '2026-12-28' }] }; eq(st(J.payFit(rows)), 'partial false 500 200 2', type + ': paid in two parts: both stay, 200 open');
 }
+{ /* undone on another computer than the one with the fast clock: the undo carries a later time than the payment it undoes (index.html, _gcPayChanged) */
+  const src = (await import('fs')).readFileSync(R + '/index.html', 'utf8').split('\n').find(l => l.startsWith('window._gcPayChanged=')), W = { GCOneSrc: { inv: J } }; new Function('window', src)(W);
+  const fast = new Date(Date.now() + 12e5).toISOString(), was = { id: 'B', type: 'sub', amt: 600, status: 'paid', updatedAt: fast }, back = { ...was, status: 'approved' };
+  eq(W._gcPayChanged(was, back).updatedAt > fast, true, 'a change to a bill saved by a fast clock is later than that'); const late = new Date(Date.parse(fast) + 5).toISOString(); eq(W._gcPayChanged(was, { ...back, updatedAt: late }).updatedAt, late, 'the later time given to it stays');
+  const n = W._gcPayChanged({ ...was, updatedAt: '2026-01-01T10:00:00.000Z' }, { ...back, updatedAt: '' }).updatedAt; eq(Math.abs(Date.now() - Date.parse(n)) < 5000, true, 'otherwise the time now');
+}
 console.log(`PAYFIT_fn: ${p} passed, ${f} failed`); process.exit(f ? 1 : 0);

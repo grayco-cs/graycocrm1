@@ -12874,7 +12874,7 @@ console.log('[GC] Files go to the company file storage; records keep a small ref
    in-memory list is briefly empty, the code read it as "this job has no costs
    at all".  __GC_NE hands back nothing when the list is empty, so the fallback
    to the database actually happens, which is what was meant all along. */
-window._gcPayChanged=function(was, now){ try{ var M=window.GCOneSrc&&window.GCOneSrc.inv; if(M&&M.changedBy) return Object.assign(M.changedBy(was, now), {updatedAt:new Date().toISOString()}); }catch(e){} return now; };   /* patch PAYJOIN: an invoice as a person left it — a payment taken off keeps its mark */
+window._gcPayChanged=function(was, now){ try{ var M=window.GCOneSrc&&window.GCOneSrc.inv; if(M&&M.changedBy){ var _n=new Date().toISOString(), _w=Date.parse((was&&was.updatedAt)||'')||0; if(_w>=Date.parse(_n)) _n=new Date(_w+1).toISOString(); if(now&&String(now.updatedAt||'')>_n&&Date.parse(now.updatedAt)) _n=String(now.updatedAt); return Object.assign(M.changedBy(was, now), {updatedAt:_n}); /* patch PAYFIT (3): never earlier than the bill as it was */ } }catch(e){} return now; };   /* patch PAYJOIN: an invoice as a person left it — a payment taken off keeps its mark */
 window.__GC_NE=function(v){ return (Array.isArray(v) && v.length===0) ? null : v; };
 
 /* Same problem, but for the calculators that cannot wait on the database
