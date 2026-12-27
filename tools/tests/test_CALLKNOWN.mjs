@@ -2,7 +2,7 @@
    the "Watched boards" card lists every site the scanner reads, with a warning only on the ones that gave no answer.
    run: GC_HARNESS=… node tools/tests/test_CALLKNOWN.mjs <build>. Made-up people only. */
 import { pathToFileURL } from 'url'; import fs from 'fs';
-const H = await import(pathToFileURL(process.env.GC_HARNESS).href), build = process.argv[2] || '.', SH = process.env.GC_SHOTS; let good = 0, bad = 0; const ok = (c, n, x) => { c ? good++ : bad++; console.log((c ? '  ok   ' : '  FAIL ') + n, c || x === undefined ? '' : JSON.stringify(x).slice(0, 500)); };
+const H = await import(pathToFileURL(process.env.GC_HARNESS || new URL('./lib/wN/harness_N.mjs', import.meta.url).pathname).href), build = process.argv[2] || '.', SH = process.env.GC_SHOTS; let good = 0, bad = 0; const ok = (c, n, x) => { c ? good++ : bad++; console.log((c ? '  ok   ' : '  FAIL ') + n, c || x === undefined ? '' : JSON.stringify(x).slice(0, 500)); };
 const ADMIN = Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].id === 'u-wesley'), old = new Date(Date.now() - 40 * 864e5).toISOString(), now = new Date().toISOString();
 H.resetCloud(); H.cset('users', [{ id: 'U1', name: 'Owner Demo', email: ADMIN, role: 'Admin', active: true, payType: 'owner' }, { id: 'U2', name: 'Demo PM', email: 'pm@grayco-cs.com', role: 'Project Manager', active: true }]);
 H.cset('projects', [{ id: 'P1', name: 'Hollis Kitchen', client: 'Demo Hollis', clientPhone: '901-555-0142', address: '100 Demo Lane, Memphis, TN 38104', status: 'Active', type: 'Residential', pm: 'Demo PM', autoPO: 'D101', createdAt: old, updatedAt: old },
