@@ -383,7 +383,7 @@ function paint(){
     if (!bar) { bar = D.createElement('div'); bar.id = 'gcfdl-bar'; bar.setAttribute('data-gc-keep', '1'); }
     var c = showCt ? o.cts[0] : null;
     bar.innerHTML = (o.miss.length ? '<div class="row miss" data-gcfdl-misscount="' + o.miss.length + '"><span>⚠ <b>' + o.miss.length + ' file' + (o.miss.length === 1 ? '' : 's') + '</b> on this job ' + (o.miss.length === 1 ? 'is' : 'are') + ' missing from the company file storage: ' +
-        o.miss.slice(0, 4).map(function(d){ return '<b>' + esc(nameOf(d)) + '</b>'; }).join(', ') + (o.miss.length > 4 ? ' …' : '') + '. Each shows “File missing — upload again” on its row.</span></div>' : '') +
+        o.miss.slice(0, 4).map(function(d){ var nm = nameOf(d); try { if (W._gcJobUpdates && W._gcJobUpdates.words) nm = W._gcJobUpdates.words(nm); } catch (x) {} /* patch CLAIMAMT: an amount in a file's name is never drawn for people who see no money */ return '<b>' + esc(nm) + '</b>'; }).join(', ') + (o.miss.length > 4 ? ' …' : '') + '. Each shows “File missing — upload again” on its row.</span></div>' : '') +
       (c ? '<div class="row ct" data-gcfdl-ctrow="' + esc(c.id) + '"><span>💲 This job has no contract amount yet' + (o.cts.length > 1 ? ' (' + o.cts.length + ' contract files)' : '') + '.</span>' +
         '<button type="button" class="gcfdl-b pri" data-gcfdl-ct="' + esc(c.id) + '">📄 Read contract amount from ' + esc(nameOf(c)) + '</button><button type="button" class="gcfdl-b" data-gcfdl-ctno="1">Not now</button></div>' : '');
     if (bar.parentNode !== st.parentNode || bar.previousElementSibling !== st) st.parentNode.insertBefore(bar, st.nextSibling);

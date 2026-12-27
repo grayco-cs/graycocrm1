@@ -405,6 +405,7 @@ function bindInfo(o, pid){
       setStatus(pid, to, to === 'active' ? 'Mark Active' : 'status ' + stLabel(to)).then(function(ok){
         b.disabled = false; if (!ok) { toast('Not saved — try again.'); return; }
         toast(to === 'active' ? '✅ Job marked Active' : 'Status: ' + stLabel(to));
+        try { if (to === 'active') { if (W._gcSchedBack) W._gcSchedBack(pid); } else if (to !== 'completed' && to !== 'approved' && W._gcSyncScheduleToStatus) W._gcSyncScheduleToStatus(pid, to); } catch (x) { oops(x); }   /* patch HOLDPHONE: the coming visits are held / come back, as on the computer */
         var st = box.querySelector('.gcji-st'); if (st) { var t = D.createElement('div'); t.innerHTML = statusHtml(proj(pid) || Object.assign({}, p, { status: to }), true); st.parentNode.replaceChild(t.firstChild, st); }
         try { paintCard(pid); } catch (x) {}
       });

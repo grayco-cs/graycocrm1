@@ -139,6 +139,8 @@ const jarA = {}, statA = [];
 if (A) try {
   await A.page().clock.install({ time: new RealDate() });
   await wireFns(A, jarA, statA);
+  /* the job itself, as the server answers it: the harness's plain "ok" has no job in it, which the real one always has (it made a page error of its own) */
+  await A.ctx.route(/\/\.netlify\/functions\/portal(\?|$)/, r => { let b = {}; try { b = JSON.parse(r.request().postData() || '{}'); } catch (e) {} return b.action === 'view' ? r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, customer: { firstName: 'Pat' }, job: { id: 'P1', name: 'Sample Kitchen', address: '1 Sample St', stage: 1, stages: ['Estimate sent', 'Contract signed + scheduled', 'In progress'] } }) }) : r.fallback(); });
   let bumpPortal = false;
   await A.ctx.route(/app\.local\/portal\.html/, async r => { const f = fs.readFileSync(build + '/portal.html', 'utf8'); return r.fulfill({ contentType: 'text/html', body: bumpPortal ? f.replace(/portal-app\.js\?v=[^"']*/g, 'portal-app.js?v=bumped-next').replace('</head>', '<meta name="gc-build" content="next"></head>') : f }); });
   const goP = async () => { await A.page().goto('http://app.local/portal.html', { waitUntil: 'domcontentloaded' }); await sleep(2500); };

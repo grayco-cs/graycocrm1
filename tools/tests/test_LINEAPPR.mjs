@@ -65,12 +65,17 @@ ok(btn.join() === '012,012,012,012', 'every line: ✓ Approve this check, ✕ De
 ok(await A.ev(() => !!document.querySelector('[data-appr="RUN1"]') && !!document.querySelector('[data-deny="RUN1"]') && !document.body.textContent.includes('Hold this one')), 'run buttons stay; "Hold this one" is gone');
 ok(!(await A.ev(() => document.getElementById('gc-payroll-mount').textContent.includes('7.60'))), 'approvals show no $7.60 draft');
 
-// ── 1. approve Cal alone ──
+// ── 1. approve Cal alone ── (patch PAYASK: asked in the CRM's own box; the browser's confirm / prompt froze the page)
 let nd = A.dialogs.length;
-await A.ev(() => document.querySelector('[data-lappr="RUN1"][data-idx="2"]').click());
+const box = async (yes, typed) => { await waitFor(A, () => !!document.querySelector('#gc-fa-ask'), null, 15000, 200); await sleep(300); if (process.env.GC_SHOTS) await p.screenshot({ path: process.env.GC_SHOTS + '/payask_' + yes.replace(/\W+/g, '') + '.png' }).catch(() => {});
+  return A.ev(([yes, typed]) => { const o = document.getElementById('gc-fa-ask'); if (!o) return ''; const m = o.innerText, i = o.querySelector('input'); if (i && typed != null) i.value = typed; const b = [...o.querySelectorAll('button')].find(x => new RegExp(yes).test(x.textContent)); if (b) b.click(); return b ? m : 'no button: ' + m; }, [yes, typed == null ? null : typed]); };
+const note1 = () => A.ev(() => { const n = [...document.querySelectorAll('.gc-note-sheet,#_gcNbAlert,[id*=Alert],[role=alertdialog],[role=status]')].map(x => x.innerText).join(' | '); document.querySelectorAll('.gc-note-sheet').forEach(x => x.remove()); return n; });
+await A.ev(() => document.querySelector('[data-lappr="RUN1"][data-idx="2"]').click()); const no1 = await box('^Cancel$'); await sleep(800);
+ok(/^Approve only Cal Test's check/.test(no1) && !(await RUNS()).some(r => r.splitFrom === 'RUN1'), 'Cancel in the box approves nothing', no1);
+await A.ev(() => document.querySelector('[data-lappr="RUN1"][data-idx="2"]').click()); const q1 = await box('Approve this check');
 await waitFor(A, async () => (await window.__GC_PAY.runs()).some(r => r.splitFrom === 'RUN1' && r.status === 'approved'), null, 20000, 300); await sleep(2500);
-const d1 = A.dialogs.slice(nd);
-ok(d1.filter(d => /^confirm:/.test(d)).length === 1 && /^confirm: Approve only Cal Test's check/.test(d1[0]) && d1.some(d => /^alert: Approved Cal Test — check 5001/.test(d)), 'one confirm ("Approve only Cal Test\'s check"), then "Approved Cal Test — check 5001"', d1);
+const d1 = await note1();
+ok(/^Approve only Cal Test's check/.test(q1) && /net \$1,093\.17/.test(q1) && A.dialogs.length === nd && /Approved Cal Test — check 5001/.test(d1), 'asked in the page ("Approve only Cal Test\'s check"), no browser box, then "Approved Cal Test — check 5001"', [q1, d1, A.dialogs.slice(nd)]);
 let all = await RUNS(); const N = all.find(r => r.splitFrom === 'RUN1'), R1 = all.find(r => r.id === 'RUN1');
 ok(N && N.status === 'approved' && N.from === FROM && N.to === TO && N.payDate === PD && N.lines.length === 1 && N.lines[0].name === 'Cal Test' && N.lines[0].status === 'approved' && N.lines[0].checkNo === '5001',
   'Cal: own run, same week + payday, approved, check 5001', N);
@@ -85,8 +90,7 @@ ok(b1.pay.join() === 'Cal Test 1093.17 #5001', 'payment history: Cal\'s check', 
 
 // ── 2. deny Ann with a reason ──
 await A.ev(() => { const b = document.querySelector('[data-open="RUN1"]'); if (b && !document.querySelector('[data-ldeny="RUN1"]')) b.click(); }); await sleep(1200);
-await A.ev(() => { window.prompt = () => 'hours are wrong — fix her timesheet'; });   /* the harness dismisses a prompt; here the admin types the reason */
-await A.ev(() => document.querySelector('[data-ldeny="RUN1"][data-idx="0"]').click()); await sleep(2500);
+await A.ev(() => document.querySelector('[data-ldeny="RUN1"][data-idx="0"]').click()); await box('Deny this check', 'hours are wrong — fix her timesheet'); await sleep(2500);
 all = await RUNS(); const R2 = all.find(r => r.id === 'RUN1'), ann = R2.lines[0];
 ok(ann.status === 'denied' && ann.denyReason === 'hours are wrong — fix her timesheet' && R2.status === 'pending', 'Ann denied with the reason; the run still waits for Ben', { ann, st: R2.status });
 ok(await A.ev(() => document.getElementById('gc-payroll-mount').textContent.includes('denied: hours are wrong') && !!document.querySelector('[data-line="RUN1"][data-idx="0"][data-act="pending"]')), 'her row shows the reason and Undo');
@@ -102,9 +106,9 @@ ok(ben.hours === 30 && ben.gross === 750 && R3.status === 'pending' && R3.lines[
 // ── 4. approve the rest ──
 await A.ev(() => window._gcOpenPayrollTab('approvals')); await sleep(2000);
 nd = A.dialogs.length;
-await A.ev(() => document.querySelector('[data-appr="RUN1"]').click());
+await A.ev(() => document.querySelector('[data-appr="RUN1"]').click()); const q4 = await box('Approve and record');
 await waitFor(A, async () => (await window.__GC_PAY.runs()).find(r => r.id === 'RUN1').status === 'approved', null, 20000, 300); await sleep(2500);
-ok(A.dialogs.slice(nd).some(d => /^confirm: Approve 1 check /.test(d)), '✓ Approve all & record: "Approve 1 check" (Ben)', A.dialogs.slice(nd));
+ok(/^Approve 1 check /.test(q4) && A.dialogs.length === nd, '✓ Approve all & record: "Approve 1 check" (Ben), asked in the page', [q4, A.dialogs.slice(nd)]);
 all = await RUNS(); const R4 = all.find(r => r.id === 'RUN1'), N4 = all.find(r => r.id === N.id);
 ok(R4.lines.map(L => L.name + ':' + L.status + ':' + (L.checkNo || '')).join() === 'Ann Test:denied:,Ben Test:approved:5002' && N4.lines[0].checkNo === '5001', 'Ben check 5002, Ann no check, Cal keeps 5001', R4.lines);
 const b2 = await book();
