@@ -261,6 +261,7 @@ W._gcPortalSignupMatch = function(id){
 function tick(){ try { decorateJobs(); } catch (e) { warn(e); } decorateCards(); }
 var q = false;
 try { new MutationObserver(function(){ if (q) return; q = true; Promise.resolve().then(function(){ q = false; tick(); }); }).observe(D.documentElement, { childList: true, subtree: true }); } catch (e) { warn(e); }
+var tyT = 0; D.addEventListener('input', function(){ if (tyT) return; tyT = setTimeout(function(){ tyT = 0; try { decorateJobs(); } catch (e) { warn(e); } }, 700); }, true);   /* patch TYPEBTN: the watcher waits while a person types — the button does not */
 tick();
 W._gcPortalSignup = { tick: tick, state: function(){ return { jobs: Object.keys(JOB).length, cards: Object.keys(CARD).length, open: OPEN }; } };
 try { console.log('[GC] 🔗 Portal sign-up link + the sign-up ✅ Approvals card (patch PORTALSIGNUP) — _gcPortalSignup'); } catch (e) {}

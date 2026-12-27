@@ -195241,6 +195241,7 @@ function fieldSubCards(){
 }
 function tick(){ try { wrapFieldProfile(); jobToolsBtn(); deskSubPage(); fieldSubCards(); } catch (e) {} }
 var mo = new MutationObserver(function(){ if (tick.t) return; tick.t = setTimeout(function(){ tick.t = 0; tick(); }, 250); });
+D.addEventListener('input', function(){ if (tick.i) return; tick.i = setTimeout(function(){ tick.i = 0; try { jobToolsBtn(); } catch (e) {} }, 700); }, true);   /* patch TYPEBTN: the watcher waits while a person types — the button does not */
 function start(){ loadCust(); setInterval(function(){ if (!D.hidden) loadCust(); }, 60000); tick(); try { mo.observe(D.body, { childList: true, subtree: true }); } catch (e) {} }
 if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', start); else start();
 try { console.log('[GC] Customer + subcontractor profiles (patch DEPTH1): _gcCustomer360(name), _gcSub360(name)'); } catch (e) {}
@@ -300955,6 +300956,7 @@ W._gcPortalSignupMatch = function(id){
 function tick(){ try { decorateJobs(); } catch (e) { warn(e); } decorateCards(); }
 var q = false;
 try { new MutationObserver(function(){ if (q) return; q = true; Promise.resolve().then(function(){ q = false; tick(); }); }).observe(D.documentElement, { childList: true, subtree: true }); } catch (e) { warn(e); }
+var tyT = 0; D.addEventListener('input', function(){ if (tyT) return; tyT = setTimeout(function(){ tyT = 0; try { decorateJobs(); } catch (e) { warn(e); } }, 700); }, true);   /* patch TYPEBTN: the watcher waits while a person types — the button does not */
 tick();
 W._gcPortalSignup = { tick: tick, state: function(){ return { jobs: Object.keys(JOB).length, cards: Object.keys(CARD).length, open: OPEN }; } };
 try { console.log('[GC] 🔗 Portal sign-up link + the sign-up ✅ Approvals card (patch PORTALSIGNUP) — _gcPortalSignup'); } catch (e) {}
