@@ -146,7 +146,7 @@ function hookSee(){
 }
 
 /* ── 1. capture ── */
-var CAP = {}, LASTSIG = {};
+var CAP = {}, LASTSIG = {}, CAPB = {};   /* CAPB: the base the last capture of a list was made against */
 function sigOf(v){ try { return C.fnv(JSON.stringify(v)); } catch (e) { return String(Math.random()); } }
 function capture(k, why, v){
   if (off) return Promise.resolve(0);
@@ -161,13 +161,17 @@ function capture(k, why, v){
 }
 var CHAIN = {};
 function w0(k){ return CHAIN[k] || Promise.resolve(); }
+/* the job's list as this device and the cloud both had it last (nothing while the screen has not shown all of it yet) */
+function jobWas(id, f){ try { var J3 = W._gcJob3, b = J3 && J3.base(id); return b && !(J3.behind && J3.behind(id, f)) ? b[f] : null; } catch (e) { return null; } }
 function doCapture(k, why, v){
   return Promise.resolve(SEEDP).then(function(){ return BASEP[k]; }).then(function(){ return v !== undefined && Array.isArray(v) ? v : idbGet(k); }).then(function(list){
     if (list == null) return 0;
     var now = nowMs(), sig = sigOf(list);
     if (LASTSIG[k] === sig && C.pending(OB, k).length) { C.setReason(OB, k, why, now); return save().then(function(){ after(); return 0; }); }
-    var es = C.diff(k, list, BASE[k] || null, { now: now, since: ACK[k] || iso(now - 24 * 3600e3), why: why });
+    var es = C.diff(k, list, BASE[k] || null, { now: now, since: ACK[k] || iso(now - 24 * 3600e3), why: why, itemsWas: k === 'projects' ? jobWas : null });
     LASTSIG[k] = sig;
+    if (BASE[k] && CAPB[k] === BASE[k]) C.takenBack(OB, k, list, BASE[k]);
+    CAPB[k] = BASE[k] || null;
     C.addEntries(OB, es, why, now); C.setReason(OB, k, why, now);
     return save().then(function(){ after(); return es.length; });
   });

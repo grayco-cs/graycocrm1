@@ -43,7 +43,8 @@ function onScreen(l){ if (!Array.isArray(l)) return; l.forEach(function(r){ var 
     if (lastIn >= m.t) return;
 """),
 ("""  fresh: function(prev, next){
-""", """  fresh: function(prev, next){
+""", """  behind: function(id, k){ var m = CAME[id] && CAME[id][k]; return !!(m && m.scr); },   /* patch NOTSHOWN: something of this field came in and has not been on the screen yet */
+  fresh: function(prev, next){
     SCREEN = true; if (Array.isArray(next)) for (var h = 0; h < next.length; h++) { var y = next[h], yi = y !== (Array.isArray(prev) ? prev[h] : null) && idOf(y), l = yi && (HIST[yi] || (HIST[yi] = [])); if (l && l[l.length - 1] !== y) { l.push(y); if (l.length > 6) l.shift(); } }
     if (Object.keys(WAIT).length) { try { onScreen(prev); onScreen(next); } catch (e) {} }   /* patch NOTSHOWN */
 """),
