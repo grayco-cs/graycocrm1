@@ -8,7 +8,7 @@
 import os, sys
 P = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'index.html')
 t = open(P, encoding='utf-8', newline='').read()
-if 'patch REGLOAD' in t and 'patch REGLOAD (2)' in t: print('REGLOAD: already patched'); sys.exit(0)
+if all(x in t for x in ('patch REGLOAD:', 'patch REGLOAD (2)', 'patch REGLOAD (3)')): print('REGLOAD: already patched'); sys.exit(0)
 def sub(a, b):
     global t
     n = t.count(a)
@@ -44,7 +44,21 @@ def two():
     sub("""              paidDate:iv.paidDate||today(),
               source:low(iv.type)+'invoice'""", """              paidDate:iv.paidDate||String(iv.lastPaidDate||'').slice(0,10)||today(),
               source:low(iv.type)+'invoice'""")
+def three():
+    # a paid customer invoice without a paid day gets "today" from the page's own status rules, and the pass wrote that over the day its line had
+    sub("""          paidDate: st==='paid'?(iv.paidDate||iv.recvDate||""", """          paidDate: st==='paid'?((!_proof(iv)&&_hadDay[_bareSrc(iv.id)])||iv.paidDate||iv.recvDate||""")
+    sub("""      var invoices=(window._crm&&window._crm.invoices)||[];
+      var projects=(window._crm&&window._crm.projects)||[];
+      var changeOrders=(window._crm&&window._crm.changeOrders)||[];
+      var expenses=(window._crm&&window._crm.expenses)||[];
+      var deletedInv={};""", """      var _proof = function(iv){ var d = String(iv.paidDate || '').slice(0, 10); return !!((d && d !== new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })) || String(iv.lastPaidDate || '') || (Array.isArray(iv.payments) && iv.payments.length) || (Array.isArray(iv.payHistory) && iv.payHistory.length)); };   /* patch REGLOAD (3): the invoice itself knows when it was paid (a day of "today" with nothing behind it was only filled in) */
+      var invoices=(window._crm&&window._crm.invoices)||[];
+      var projects=(window._crm&&window._crm.projects)||[];
+      var changeOrders=(window._crm&&window._crm.changeOrders)||[];
+      var expenses=(window._crm&&window._crm.expenses)||[];
+      var deletedInv={};""")
 if 'patch REGLOAD' not in t: one()
 if 'patch REGLOAD (2)' not in t: two()
+if 'patch REGLOAD (3)' not in t: three()
 open(P, 'w', encoding='utf-8', newline='').write(t)
 print('REGLOAD: patched')

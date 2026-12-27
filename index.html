@@ -83234,6 +83234,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
       var _hadDay = {}, _bareSrc = function(v){ return String(v || '').replace(/^(SUB_|SUPPLIER_)/, ''); };
       try{ ((await window.idbGet('gcAcctRegister')) || []).forEach(function(r){ if(r && r.srcInvId && r.paidDate && !r.deleted && String(r.status || '').toLowerCase() === 'paid') _hadDay[_bareSrc(r.srcInvId)] = r.paidDate; }); }catch(e){}
       var _lastPay = function(iv){ var d = String(iv.lastPaidDate || ''); (Array.isArray(iv.payments) ? iv.payments : []).forEach(function(x){ if(!x || x.void || x.voided || x.deleted || !((parseFloat(x.amount != null ? x.amount : x.amt)) > 0)) return; var y = String(x.date || x.at || ''); if(y > d) d = y; }); return d.slice(0, 10); };
+      var _proof = function(iv){ var d = String(iv.paidDate || '').slice(0, 10); return !!((d && d !== new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' })) || String(iv.lastPaidDate || '') || (Array.isArray(iv.payments) && iv.payments.length) || (Array.isArray(iv.payHistory) && iv.payHistory.length)); };   /* patch REGLOAD (3): the invoice itself knows when it was paid (a day of "today" with nothing behind it was only filled in) */
       var invoices=(window._crm&&window._crm.invoices)||[];
       var projects=(window._crm&&window._crm.projects)||[];
       var changeOrders=(window._crm&&window._crm.changeOrders)||[];
@@ -83253,7 +83254,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
           desc: iv.desc||('Invoice '+iv.id),
           amt: parseFloat(iv.amt||iv.amount)||0,
           date: iv.sentDate||iv.date||window._gcDay(),
-          paidDate: st==='paid'?(iv.paidDate||iv.recvDate||_lastPay(iv)||_hadDay[_bareSrc(iv.id)]||new Date().toLocaleDateString('en-CA',{timeZone:'America/Chicago'})):'',
+          paidDate: st==='paid'?((!_proof(iv)&&_hadDay[_bareSrc(iv.id)])||iv.paidDate||iv.recvDate||_lastPay(iv)||_hadDay[_bareSrc(iv.id)]||new Date().toLocaleDateString('en-CA',{timeZone:'America/Chicago'})):'',
           status: st==='paid'?'paid':'invoiced'
         });
       });
