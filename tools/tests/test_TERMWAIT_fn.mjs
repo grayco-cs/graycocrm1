@@ -1,0 +1,23 @@
+// test_TERMWAIT_fn.mjs [repo] — a sub's $1,500 bill of 12/15: the page has the bill but not yet the Subs list. The page's own terms code runs; then the list comes in.
+// Before: "Net 30", pay day 1/14, for good. Made-up rows only.
+import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
+const R = path.resolve(process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '../..')), t = fs.readFileSync(path.join(R, 'index.html'), 'utf8');
+const cut = (a, b) => { const i = t.indexOf(a), e = t.indexOf(b, i + 1); if (i < 0 || e < 0) throw new Error('not found: ' + a.slice(0, 60)); return t.slice(i, e); };
+const s = v => v == null ? '' : String(v).trim(), low = v => s(v).toLowerCase(), arr = a => Array.isArray(a) ? a : [], pad = n => String(n).padStart(2, '0'), ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()), dt = v => v ? new Date(v + 'T12:00:00') : null, plus = (v, n) => { const d = dt(v); d.setDate(d.getDate() + n); return ymd(d); };
+const W = globalThis; W.window = W; Object.defineProperty(W, 'navigator', { value: { onLine: true }, configurable: true }); W.localStorage = { getItem: () => null, setItem() {} }; W._crm = { subs: [], vendors: [], invoices: [] }; W._setInvoices = f => { W._crm.invoices = f(W._crm.invoices); };
+const m = /window\._gcSubsReady = function\(\)\{.*\};/.exec(t); if (m) new Function(m[0])();
+const CORE = new Function('s', 'low', 'arr', cut('var SUP = /\\b(suppl(y|ies|ier)|lumber|building products|materials?|hardware|home ?depot|lowe\'?s|menards|ferguson|beacon|srs distribution|abc supply|84 lumber', "/* a sub's / supplier's bill → its job") + 'return { payableKind: payableKind };')(s, low, arr);
+W._gcIsSupplierInv = i => CORE.payableKind(i, { subs: W._crm.subs, vendors: W._crm.vendors, overrides: {} }).kind !== 'sub';
+/* the first pay-terms part */
+const T1 = cut('window._gcSubTerms = function(iv){', '/* the Friday on or after a date */'), S1 = cut('window._gcStampSubTerms = async function(quiet){', '\n};') + '\n};', TERMS = { friday: 'Paid Friday', net15: 'Net 15', net30: 'Net 30', net45: 'Net 45' };
+new Function('TERMS', T1 + S1)(TERMS); W._gcSubDefaultTerms = () => 'friday'; W._gcSubPayDate = iv => W._gcSubTerms(iv) === 'friday' ? '2026-12-24' : plus(s(iv.recvDate), 30);
+/* the vendor account part, as it is on the page */
+let q = []; const ST = (f, ms) => { q.push(f); return q.length; }, flush = async () => { const l = q; q = []; for (const f of l) await f(); };
+const api = new Function('W', 'D', 's', 'low', 'arr', 'dt', 'ymd', 'plus', 'today', 'TERMS', 'L', 'invoices', 'crm', 'vendorRec', 'ST', 'SI', cut("function isSupplier(iv){ try { if (typeof W._gcIsSupplierInv === 'function')", 'SI(hookTerms, 1500);') + '; hookTerms(); return { restamp: restamp, stampNet: stampNet };')(W, { hidden: false }, s, low, arr, dt, ymd, plus, () => '2026-12-27', TERMS, () => ({ isBill: i => /sub|supplier/.test(i.type), isOpen: i => i.status !== 'paid' }), () => W._crm.invoices, () => W._crm, n => W._crm.vendors.find(v => low(v.name) === low(n)), ST, () => 0);
+let n = 0, bad = 0; const ok = (c, x, i) => { n++; if (!c) bad++; console.log((c ? 'PASS ' : 'FAIL ') + x + (c ? '' : '  ' + JSON.stringify(i))); }, row = id => { const i = W._crm.invoices.find(x => x.id === id); return [i.payTerms, i.payDate]; };
+W._crm.invoices = [{ id: 'B1', type: 'sub', sub: 'Sample Tile LLC', amt: 1500, status: 'approved', recvDate: '2026-12-15' }, { id: 'B2', type: 'sub', sub: 'Sample Supply House', amt: 95, status: 'approved', recvDate: '2026-12-15' }, { id: 'B3', type: 'sub', sub: 'Sample Paint Co', amt: 700, status: 'approved', recvDate: '2026-12-15', payTerms: 'net30', termsSetBy: 'Office Demo' }];
+W._crm.vendors = [{ id: 'V1', name: 'Sample Supply House', isSub: false }]; api.restamp(); await flush(); await W._gcStampSubTerms(true); api.stampNet();
+ok(row('B1')[0] !== 'net30', 'the Subs list is not in yet: no Net 30 is written on the sub\'s bill', row('B1'));
+W.__gcPulledOkAt = Date.now(); W._crm.subs = [{ id: 'S1', name: 'Sample Tile LLC', isSub: true, trade: 'Tile' }, { id: 'S2', name: 'Sample Paint Co', isSub: true, trade: 'Paint' }]; api.restamp(); await flush(); await flush(); await flush(); await new Promise(r => setTimeout(r, 20));
+ok(row('B1').join() === 'friday,2026-12-24', 'the list is in: paid Friday, 12/24', row('B1')); ok(row('B2').join() === 'net30,2027-01-14' || row('B2')[0] === 'net30', 'a supplier\'s bill still gets Net 30', row('B2')); ok(row('B3')[0] === 'net30', 'terms a person set stay', row('B3'));
+console.log('TERMWAIT ' + (n - bad) + '/' + n); process.exit(bad ? 1 : 0);
