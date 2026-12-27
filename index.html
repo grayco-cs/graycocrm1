@@ -84192,7 +84192,7 @@ function voided(c, why){
   if (queue().some(function(k){ return k && k.id !== c.id && s(k.billPay) === row && /^(written|signed)$/.test(s(k.status)); })) return false;   /* another check stands for this payment */
   var at = new Date().toISOString(), sup = /^supplier$/i.test(s(iv.type)), was = now(iv).done;
   put(id, function(b){ var f = M.withoutPayment(b, row, s(why) || 'Check voided'); if (!f) return b; if (f.status === 'sent') f.status = sup ? 'open' : approved(b) || b.approved === true ? 'approved' : 'sent'; return Object.assign({}, b, f, { checkNo: '', payRef: '', paidVia: '', updatedAt: at }); });
-  if (was) reg(regRow(iv, false));
+  if (was) reg(Object.assign(regRow(iv, false), { _reopen: 1 }));   /* patch VOIDLINE: the bill's own line on the register says owed again */
   try { var L = JSON.parse(localStorage.getItem('gc_employee_payments') || '[]'), n = 0; L = L.map(function(y){ if (!y || y.id !== 'PAY-' + row || y.voided) return y; n++; return Object.assign({}, y, { voided: true, amountWas: y.amount, amount: 0, voidWhy: s(why), updatedAt: at }); }); if (n) localStorage.setItem('gc_employee_payments', JSON.stringify(L)); } catch (e) {}
   fire(); return true;
 }
@@ -120253,6 +120253,12 @@ window._gcRefusedCount = function(){ console.log('[GC] '+refused.n+' duplicate r
       try{
         if(exp){
           var rows=await cachedRegister();
+          if(exp._reopen){   /* patch VOIDLINE: its check was voided. The bill's own line says owed again; never a second line */
+            var _rb=function(v){ return String(v||'').replace(/^(SUB_|SUPPLIER_|EXPENSE_)/,''); }, _own=(Array.isArray(rows)?rows:[]).filter(function(r){ return r && !r.deleted && low(r.status)==='paid' && ((exp._id && (r._id===exp._id || r.id===exp._id)) || (r.srcInvId && _rb(r.srcInvId)===_rb(exp.srcInvId))); });
+            for(var _oi=0;_oi<_own.length;_oi++){ var _o=_own[_oi], _oe={ srcInvId:_o.srcInvId||'', _id:_o._id||_o.id, pid:_o.pid||'', projName:_o.projName||'', projPO:_o.projPO||'', projAddr:_o.projAddr||'', amt:_o.amt!=null?_o.amt:_o.amount, desc:String(_o.desc||'').replace(/^(Sub|Supplier) paid: /,'$1 invoice: '), status:'owed', paidDate:'', updatedAt:new Date().toISOString() }; await f.apply(self, [_oe]); Object.assign(_o, _oe); }
+            if(_own.length) return;
+            exp=Object.assign({}, exp); delete exp._reopen; args=[exp];   /* no paid line: as before */
+          }
           /* 33.129 (audit): the reconciler posts a sub bill as SUB_<id>; the paid-invoice poster
              posts the same bill as <id>. One bill, one row: the second name updates the first. */
           if(Array.isArray(rows) && exp.srcInvId){

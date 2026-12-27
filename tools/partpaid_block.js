@@ -175,7 +175,7 @@ function voided(c, why){
   if (queue().some(function(k){ return k && k.id !== c.id && s(k.billPay) === row && /^(written|signed)$/.test(s(k.status)); })) return false;   /* another check stands for this payment */
   var at = new Date().toISOString(), sup = /^supplier$/i.test(s(iv.type)), was = now(iv).done;
   put(id, function(b){ var f = M.withoutPayment(b, row, s(why) || 'Check voided'); if (!f) return b; if (f.status === 'sent') f.status = sup ? 'open' : approved(b) || b.approved === true ? 'approved' : 'sent'; return Object.assign({}, b, f, { checkNo: '', payRef: '', paidVia: '', updatedAt: at }); });
-  if (was) reg(regRow(iv, false));
+  if (was) reg(Object.assign(regRow(iv, false), { _reopen: 1 }));   /* patch VOIDLINE: the bill's own line on the register says owed again */
   try { var L = JSON.parse(localStorage.getItem('gc_employee_payments') || '[]'), n = 0; L = L.map(function(y){ if (!y || y.id !== 'PAY-' + row || y.voided) return y; n++; return Object.assign({}, y, { voided: true, amountWas: y.amount, amount: 0, voidWhy: s(why), updatedAt: at }); }); if (n) localStorage.setItem('gc_employee_payments', JSON.stringify(L)); } catch (e) {}
   fire(); return true;
 }
