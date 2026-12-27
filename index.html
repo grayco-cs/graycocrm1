@@ -239721,7 +239721,8 @@ function saveUpdate(o, btn){
     if (note) q.updates = [{ text: note, by: me, at: at, via: 'GrayCo Field' }].concat(arr(q.updates));
     if (next !== s(q.nextStep) || nd !== ymd(q.nextStepDate)) { q.nextStep = next; q.nextStepDate = nd; q.nextStepBy = me; q.nextStepAt = at; }
     q.updatedBy = me;
-  })).catch(function(e){ warn(e); });
+  })).then(function(r){ try { var c1 = W._gcStCode(stage), c0 = W._gcStCode(was); if (r !== false && c1 !== c0) { if (c1 === 'active') { if (W._gcSchedBack) W._gcSchedBack(s(p.id)); } else if (!/^(completed|approved)$/.test(c1) && W._gcSyncScheduleToStatus) W._gcSyncScheduleToStatus(s(p.id), c1); } } catch (x) { warn(x); } return r; })   /* patch HOLDPHONE */
+    .catch(function(e){ warn(e); });
   /* the % goes through the Field's own progress save AFTER the job save (both write the job list — one after the other, never racing) */
   if (pctCh) jobs.push(first.then(function(){ try { if (typeof W._gcSetProjectPct === 'function') return W._gcSetProjectPct(p.id, pctNew); } catch (e) { warn(e); } }));
   else jobs.push(first);
