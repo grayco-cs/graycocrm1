@@ -136,14 +136,23 @@ function halves(root, hit){
     d = /\$\s?-?$/.test(v) ? n : null; }
 }
 function near(a, b){ var p = a.parentElement; for (var i = 0; p && i < 3; i++, p = p.parentElement) if (p.contains(b)) return (p.textContent || '').length <= 60 || p === a.parentElement; return false; }
+/* patch CLAIMAMT: an amount without a dollar sign ("They paid 12437", "RCV: 38112.44", "approved 47k"): the one shared rule of _lib/nomoney.js. The answer for a
+   text is kept, so a screen that is painted again costs nothing */
+var BARE = /\d{3}|\d\s?k\b|\d (?:million|thousand|grand|bucks|dollars?)\b/i, SAID = {}, SAIDN = 0;
+function plain(t){
+  if (!BARE.test(t) || !W._gcJobUpdates || !W._gcJobUpdates.words) return t; var o = SAID[t]; if (typeof o === 'string') return o;
+  var m = /^(\s*)([\s\S]*?)(\s*)$/.exec(t); try { o = m[1] + W._gcJobUpdates.words(m[2]) + m[3]; } catch (e) { return t; }
+  if (++SAIDN > 4000) { SAID = {}; SAIDN = 0; } if (t.length < 4000) SAID[t] = o; return o;
+}
+function bareAmt(t){ return BARE.test(t) && plain(t) !== t; }
 function scrubText(root, stop){
   var tw = D.createTreeWalker(root, NodeFilter.SHOW_TEXT, null), n, hit = [];
-  while ((n = tw.nextNode())) { if (MONEY_RE.test(n.nodeValue || '') && !past(stop, n)) hit.push(n); }
+  while ((n = tw.nextNode())) { var nv = n.nodeValue || ''; if ((MONEY_RE.test(nv) || bareAmt(nv)) && !past(stop, n)) hit.push(n); }
   /* patch MONEYFLASH: an amount in two pieces, "$" and "27,311" */
   if (!stop) halves(root, hit);
   hit.forEach(function(t){
     var p = t.parentElement; if (!p || p.closest(p.tagName === 'OPTION' && p.hasAttribute('value') ? '[data-gc-nm-keep]' : '[data-gc-nm-keep],input,textarea,select,script,style') || p.isContentEditable) return;   /* the words of a list to pick from as well (a PM's total next to his name); what it picks stays */
-    t.nodeValue = t.nodeValue.replace(MONEY_G, '—');
+    t.nodeValue = plain(t.nodeValue.replace(MONEY_G, '—'));
   });
 }
 function hideByLabel(root){
@@ -236,7 +245,7 @@ function aboutSubs(o){   /* patch APMJOBSCREENS */
    add something, and that goes under the note */
 /* patch APMCO2: no look-behind in here: an iPhone before iOS 16.4 would drop this whole block, and with it what hides money */
 var NOTE_BARE = /\b(change order|contract|price|bid|estimate|budget|total|deposit|profit|balance|draws?|paid|owes?|deductible)\b([^\d\n$%#—]{0,14})(?!20[23]\d\b)\d[\d,]{2,}(?:\.\d+)?[kKmM]?(?![\d,]|\.\d|\s*[-\/]\s*\d|\s*(?:sf|sq|lf|ln|ft|feet|cfm|yds?|yards?|gal|btu|lbs?|pcs?)\b)/gi, NOTE_K = /(^|[^\d.,])(?:\d[\d,]*(?:\.\d+)?\s?(?:dollars?|bucks|usd)\b|\d+(?:\.\d+)?k\b(?!\s*(?:gal|gallons?|btu|lbs?|sf)\b)|\d+\.\d+m\b|usd\s?\d[\d,]*(?:\.\d+)?)/gi, NOTE_PRE = /(^|[^\d.,\/-])(?!20[23]\d\b)\d[\d,]{2,}(?:\.\d+)?(?=\s+(?:(?:is|was|as)\s+)?(?:(?:the|a|our)\s+)?(?:contract|price|bid|estimate|budget|total|deposit|balance)\b)/gi, NOTE_UNIT = /\b(?:unit|apt|suite|lot|code|po|no)\W{0,3}$/i, NOTE_PP = /\d+(?:\.\d+)?\s?%(?=\s+(?:margin|profit|commission|markup|retainage)\b)/gi, NOTE_PCT = /\b(margin|profit|commission|retainage|markup)\b([^\d\n—]{0,14})\d+(?:\.\d+)?\s?%/gi;
-function mask(t){ return String(t || '').replace(MONEY_G, '—').replace(NOTE_K, '$1—').replace(NOTE_PRE, function(m, a, at, all){ return NOTE_UNIT.test(all.slice(0, at + a.length)) ? m : a + '—'; }).replace(NOTE_PP, '—').replace(NOTE_BARE, '$1$2—').replace(NOTE_PCT, '$1$2—'); }
+function mask(t){ return plain(String(t || '').replace(MONEY_G, '—')).replace(NOTE_K, '$1—').replace(NOTE_PRE, function(m, a, at, all){ return NOTE_UNIT.test(all.slice(0, at + a.length)) ? m : a + '—'; }).replace(NOTE_PP, '—').replace(NOTE_BARE, '$1$2—').replace(NOTE_PCT, '$1$2—'); }
 var TYPED = typeof WeakSet === 'function' ? new WeakSet() : { add: function(){}, has: function(){ return false; } };
 D.addEventListener('input', function(e){ if (e.isTrusted && e.target && e.target.tagName === 'TEXTAREA') TYPED.add(e.target); }, true);
 function noteLike(e){ var l = e.id && D.querySelector('label[for="' + e.id.replace(/["\\]/g, '') + '"]'), p = e.previousElementSibling; return /note|comment|memo|descri|scope/i.test([e.id, e.name, e.placeholder, e.getAttribute('aria-label'), l && l.textContent, p && txt(p).slice(0, 60), e.parentElement && txt(e.parentElement).slice(0, 60)].join(' ')); }
@@ -257,7 +266,7 @@ function noteBoxes(root, stop){
 function past(stop, e){ return !!stop && !!(stop.compareDocumentPosition(e) & 4) && !stop.contains(e) && !(e.parentElement || e).closest('#gc-job-widgets'); }
 function windows(m){ [].forEach.call(D.body.children, function(o){
   if (o === m || o.contains(m) || /^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT|LINK|IFRAME)$/.test(o.tagName) || /^(_gcJobDash|_gcFieldHomeOv)$/.test(o.id)) return;
-  var mo = MONEY_RE.test(o.textContent || ''), ta = !!o.querySelector('textarea'); if (!mo && !ta || o.querySelector('main') || aboutSubs(o)) return; if (mo) scrubText(o); if (ta) noteBoxes(o); }); }
+  var tc = o.textContent || '', mo = MONEY_RE.test(tc) || BARE.test(tc), ta = !!o.querySelector('textarea'); if (!mo && !ta || o.querySelector('main') || aboutSubs(o)) return; if (mo) scrubText(o); if (ta) noteBoxes(o); }); }
 function paint(){
   if (BUSY) return; if (!noCust()) return;
   BUSY = true; var bad = false; try { phone(); } catch (e) { bad = true; warn(e); }   /* patch MONEYFLASH */

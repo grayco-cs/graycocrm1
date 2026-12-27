@@ -101,9 +101,12 @@ W._gcLineApprove = async function(runId, idx){
     var waiting = R.lines.filter(function(x){ return x && x.status !== 'denied'; });
     if (!W._gcPayApproveRun) { alert('Payroll is still loading — try again in a moment.'); return; }
     if (waiting.length === 1) { await W._gcPayApproveRun(R.id); return; }   /* the last one: the run itself (its own confirm) */
-    if (!confirm('Approve only ' + s(L.name) + '\'s check — net ' + money(L.net) + ' (gross ' + money(L.gross) + ')?\n\n'
+    var was = JSON.stringify(L), left = waiting.length; busyNow = false;   /* patch PAYASK: asked in the page; read again after the answer */
+    if (!(await W._gcFoAsk('Approve only ' + s(L.name) + '\'s check — net ' + money(L.net) + ' (gross ' + money(L.gross) + ')?\n\n'
       + 'It is recorded and booked now (check number, wages, employer taxes, payroll account) as its own run for ' + s(R.from) + ' → ' + s(R.to) + ', checks dated ' + s(R.payDate) + '.\n'
-      + 'The other ' + (waiting.length - 1) + ' check' + (waiting.length > 2 ? 's stay' : ' stays') + ' Waiting on admin.')) return;
+      + 'The other ' + (waiting.length - 1) + ' check' + (waiting.length > 2 ? 's stay' : ' stays') + ' Waiting on admin.', '✓ Approve this check')) || busyNow) return;
+    busyNow = true; all = await p.runs(); R = find(all, runId); L = R && (R.lines || [])[idx];
+    if (!L || s(R.status) !== 'pending' || JSON.stringify(L) !== was || R.lines.filter(function(x){ return x && x.status !== 'denied'; }).length !== left) { alert('Not approved: this run was changed while you were reading. Look at it again.'); rerender(); return; }
     var me = who(), N = splitLine(all, R.id, idx, me);
     await p.saveRuns(all);
     try { await W._gcPayApproveRun(N.id, { yes: true, quiet: true }); }
@@ -120,7 +123,8 @@ W._gcLineDeny = async function(runId, idx){
   var p = P(); if (!p) return; if (!p.isAdmin()) { alert('Only an admin can deny payroll.'); return; }
   var all = await p.runs(), R = find(all, runId), L = R && (R.lines || [])[idx];
   if (!L || s(R.status) !== 'pending') { alert('That check is not waiting on admin any more.'); rerender(); return; }
-  var why = prompt('Deny ' + s(L.name) + '\'s check (' + money(L.net) + ') — what is wrong?'); if (why === null) return;
+  var was = JSON.stringify(L), why = await W._gcFoPrompt('Deny ' + s(L.name) + '\'s check (' + money(L.net) + ') — what is wrong?', '', 'Deny this check'); if (why === null) return;   /* patch PAYASK */
+  all = await p.runs(); R = find(all, runId); L = R && (R.lines || [])[idx]; if (!L || JSON.stringify(L) !== was) { alert('Not denied: this run was changed while you were typing. Look at it again.'); rerender(); return; }
   try { var st = denyLine(R, idx, why.trim(), who()); await p.saveRuns(all);
     if (st) alert(st === 'denied' ? 'Every check on this run is denied — the run is closed as Denied.' : 'Every check on this run is decided — the run is closed (the approved ones went out alone).');
   } catch (e) { alert('Not denied: ' + (e && e.message || e)); }
