@@ -14,7 +14,7 @@ GrayCo never signs in to someone else's site with a robot. Every source is reach
   - Shelby County, City of Memphis, MSCS, Memphis airport (MSCAA), Memphis Housing Authority
   - Cities and towns: Bartlett, Millington, **Arlington**, **Lakeland**, **Munford**, Olive Branch, Southaven, **Jonesboro AR**
   - Counties: DeSoto County MS (RSS / Bids page), **Fayette County TN public notices** (the county's and its towns' bids)
-  - Schools: Collierville, Bartlett, Millington, Lakeland and Fayette County schools
+  - Schools: Collierville, Bartlett, Millington and Fayette County schools
   - Higher ed and public bodies: **University of Memphis bid openings**, **Arkansas State University**, **MATA**
   - States: TN STREAM (West TN projects), TN CPO, Arkansas OSP, Arkansas Building Authority, Mississippi Bureau of Building
 - **The official APIs (optional).** SAM.gov (federal: USACE Memphis District, VA Memphis, NSA Mid-South and other notices in TN / MS / AR with construction NAICS) is **off until a free api.data.gov key is entered** in the CRM (🔎 Bid boards) or set as `SAM_API_KEY` on Netlify; no key is stored in the code. BuildingConnected's API, only if Autodesk grants access.
@@ -35,6 +35,8 @@ Checked from the build on 2026-12-04 (robots.txt, the page itself, the site's te
 | Arkansas State University | kb.astate.edu/books/current-bids-legal-notice-bid-results/page/bids-rfp-and-results | `links` |
 
 A list that says it is empty ("There are no open bid postings at this time") shows **no open bids posted right now** in the CRM instead of "page changed".
+
+By e-mail sign-up since 12/27 (patch LEADSTEP): Lakeland schools TN (browser check; the address read before was a New York district), Williamson County TN (moved to Vendor Registry, whose terms forbid readers). Arlington town, Bartlett schools and Lafayette County schools ask for a browser check: still tried each morning, and "Watched boards" says they need an e-mail sign-up. Arkansas Building Authority: its table is asked for page by page, which data-entry mode holds until it ends; until then only its oldest lines are read. A bid counts as known only when it is a lead (or was set aside), not because it was seen once.
 
 Not read, and why: Germantown and Collierville town sites, Germantown and Arlington schools, Marion AR and Hernando answer robots with "Access Denied" / a browser check; Ole Miss's bid list asks robots not to read it; the Mississippi State plan room's terms forbid systematic collecting; MLGW's bid list, Beacon (City of Memphis), Central Bidding, WT Plan Room and Ion Wave need a sign-in or refuse robots; Mississippi's state procurement search (where Horn Lake, Hernando, DeSoto County Schools, Marshall and Tate counties and Northwest MS CC post) blocks automated readers; Tipton County, West Memphis, Covington and Crittenden County have no bid list on their sites; Southwest TN CC's page only lists goods and services (its building work is on STREAM). The Port of Memphis is a City of Memphis division (its bids are on the City's pages).
 

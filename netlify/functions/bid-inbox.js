@@ -804,6 +804,7 @@ function upsert(items, rec){
   }
   if (hit.status === 'dismissed') {
     hit.repeats = (hit.repeats || 0) + 1; hit.lastSeenAt = t;
+    if (arr(rec.watchKeys).length) hit.watchKeys = uniqBy(arr(hit.watchKeys).concat(rec.watchKeys), x => x);   /* LEADSTEP: the bid watcher knows it is this one next time */
     return { items: trim(items), action: 'dismissed-repeat', id: hit.id };
   }
   if (!hit.bidRole) { const br = BR.roleOf(Object.assign({}, rec, hit)); if (br.role) { hit.bidRole = br.role; hit.bidRoleWhy = br.why; } }   /* patch PRIMESUB: an older item gets it when the project comes in again (quietly: no new revision, no re-draft for this alone) */
