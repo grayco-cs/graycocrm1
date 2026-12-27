@@ -50,4 +50,5 @@ STICK = [
     var E = M[f]; if (!E) return;
     if (kn && s(E.h) === kn && s(E.at) <= kt && (MONEYF[f] || paySeen(L, f))) return;
 """)]
-go('tools/acctstick_tail.js', STICK); go('tools/paydetail_tail.js', DET); go('index.html', DET + STICK)
+STAMP = [("    r.updatedAt = now; if (!r.savedAt) r.savedAt = now; n++;\n  }\n  LAST[key] = next;", "    var was = Date.parse(r.updatedAt || ''); r.updatedAt = /^inv(s|oices)$/.test(key) && was >= Date.parse(now) ? new Date(was + 1).toISOString() : now;   /* patch PAYFIT: a changed bill is never stamped earlier than the copy it changes (saved by a computer whose clock is fast): the change did not leave this computer */\n    if (!r.savedAt) r.savedAt = now; n++;\n  }\n  LAST[key] = next;")]
+go('tools/statusfix_core.js', STAMP); go('tools/acctstick_tail.js', STICK); go('tools/paydetail_tail.js', DET); go('index.html', DET + STICK + STAMP)

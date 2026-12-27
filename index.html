@@ -12935,7 +12935,8 @@ function stampChanged(key, list, now, seedOnly){
     var g = sig(r); next[id] = g;
     if (seedOnly || !prev) continue;                 /* first write seen here: the baseline, not a change */
     if (prev[id] === g){ stats.kept++; continue; }   /* unchanged: keeps the stamp of its last real change */
-    r.updatedAt = now; if (!r.savedAt) r.savedAt = now; n++;
+    var was = Date.parse(r.updatedAt || ''); r.updatedAt = /^inv(s|oices)$/.test(key) && was >= Date.parse(now) ? new Date(was + 1).toISOString() : now;   /* patch PAYFIT: a changed bill is never stamped earlier than the copy it changes (saved by a computer whose clock is fast): the change did not leave this computer */
+    if (!r.savedAt) r.savedAt = now; n++;
   }
   LAST[key] = next; stats.writes++; stats.stamped += n;
   return n;
