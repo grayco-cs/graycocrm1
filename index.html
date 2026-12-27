@@ -87748,7 +87748,11 @@ W._gcPartPaid = now;
     // sub dropdown for sub/manual
     var subSelect='';
     if(kind==='sub'||kind==='manual'){
-      var opts='<option value="">\u2014 pick a sub \u2014</option>'+subs.map(function(s){ var n=s.name||s.company; return '<option value="'+n+'">'+n+'</option>'; }).join('');
+      var _optsOf=function(){ var ready=!window._gcSubsReady||window._gcSubsReady(), l=(window._crm&&window._crm.subs)||[];   /* patch SUBSHOWN */
+        return '<option value="">'+(ready?'\u2014 pick a sub \u2014':'Loading the subs\u2026')+'</option>'+l.map(function(s){ var n=s.name||s.company; return '<option value="'+n+'">'+n+'</option>'; }).join(''); };
+      var opts=_optsOf(), _optN=((window._crm&&window._crm.subs)||[]).length, _optR=!window._gcSubsReady||window._gcSubsReady();
+      var _optT=setInterval(function(){ var el=ov.querySelector('#_ifSub'), n=((window._crm&&window._crm.subs)||[]).length, r=!window._gcSubsReady||window._gcSubsReady(); if(!el||!document.body.contains(ov)){ clearInterval(_optT); return; }
+        if(document.activeElement===el||(n===_optN&&r===_optR)) return; _optN=n; _optR=r; var v=el.value; el.innerHTML=_optsOf(); if(v&&![].some.call(el.options,function(o){ return o.value===v; })) el.add(new Option(v,v)); el.value=v; },1000);   /* only looks at this page's own list, while the form is open */
       subSelect='<div style="margin-bottom:14px;"><label style="color:#8fa8c4;font-size:12px;font-weight:700;display:block;margin-bottom:5px;">Subcontractor</label><select id="_ifSub" style="width:100%;padding:14px;border-radius:12px;border:1px solid #1e3a5f;background:#0f2440;color:#fff;font-size:16px;box-sizing:border-box;">'+opts+'</select></div>';
     }
 
@@ -128838,6 +128842,9 @@ function land(snap, attempt){
 RI.call(window, function(){ run(false); }, 120000);
 
 window._gcOneList = function(){ return run(true); };
+/* patch SUBSHOWN */
+/* have the shared lists come in at least once on this page? (offline: what is here is all there is) */
+window._gcSubsReady = function(){ return !!window.__gcPulledOkAt || navigator.onLine === false || performance.now() > 60000; };
 window._gcOneListState = function(){ return { writing:!!writing, biggestSeen:biggestSeen }; };
 window._gcSubVendorCounts = async function(){
   var V = await read('vendors'), S = await read('subs'), live = onScreen() || [];
@@ -182488,6 +182495,7 @@ function check(invId){
   /* patch SUPPLIERPAY: a supplier (record marked "not a sub") is not held to the sub rules -- no COI / W-9 / agreement */
   if (r && (r.isSub === false || /supplier|vendor|material/i.test(s(r.type || r.kind || r.vendorType)))) { out.supplier = true; out.ok = true; return out; }
   if (!r && !sub) { out.noSub = true; out.problems.push('Pick the sub — this invoice has no sub set' + (who.file ? ' (only its file name, “' + who.file + '”)' : '') + '.'); }   /* patch ADMDISMISS */
+  else if (!r && W._gcSubsReady && !W._gcSubsReady()) { out.loading = true; out.problems.push('The Subs list is still loading \u2014 one moment.'); }   /* patch SUBSHOWN */
   else if (!r) { out.notListed = true; out.problems.push('“' + sub + '” is not on the Subs list — no COI or W-9 on file.'); }
   else {
     /* patch PAYOVER (owner 12/11, Q&A bills #1530 / #1531 "No COI on file for <the contact person>"): the sub COMPANY's COI — an
