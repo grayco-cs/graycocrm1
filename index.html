@@ -118036,7 +118036,7 @@ window._gcPostPaidInvoices = async function(opts){
               vendor:sh.who, payee:sh.who, desc:sh.desc, po:iv.po||'',
               amt:Math.abs(amt), amount:Math.abs(amt),
               date:iv.paidDate||iv.date||today(),
-              paidDate:iv.paidDate||today(),
+              paidDate:iv.paidDate||String(iv.lastPaidDate||'').slice(0,10)||today(),
               source:low(iv.type)+'invoice', method:'payment',
               direction:sh.direction, isIncome:sh.isIncome, status:'paid' };
     if(opts.dryRun){ posted.push(row); have[String(iv.id)]=1; continue; }
@@ -118053,6 +118053,7 @@ window.__GC_BEAT('paid invoices reach the books', function(){
   try{
     if(busy) return;
     if(Date.now()-lastRun < 20000) return;       // once every twenty seconds is plenty
+    if(!window.__gcPulledOkAt && navigator.onLine === true) return;   /* patch REGLOAD (2): not before the shared register is here */
     if(window.__GC_IS_TYPING__) return;
     if(window._gcEntryInProgress && window._gcEntryInProgress()) return;   // he is filling something in
     if(window._gcFileWindowOpen && window._gcFileWindowOpen()) return;     // he is choosing a file
