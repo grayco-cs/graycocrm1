@@ -279784,10 +279784,13 @@ function hookTerms(){
   }
 }
 var RS = 0;
-function restamp(){ if (RS) return; RS = ST(function(){ RS = 0; try { if (typeof W._gcStampSubTerms === 'function') W._gcStampSubTerms(true); } catch (e) {} stampNet(); }, 400); }
+function subsIn(){ try { return !W._gcSubsReady || !!W._gcSubsReady(); } catch (e) { return true; } }   /* patch TERMWAIT: until the Subs list is in, nobody knows who is a sub and who a supplier: write nothing */
+W._gcPayeeKnown = function(){ return subsIn(); };
+function restamp(){ if (RS) return; RS = ST(function(){ RS = 0; if (!subsIn()) { RS = ST(function(){ RS = 0; restamp(); }, 4000); return; } try { if (typeof W._gcStampSubTerms === 'function') W._gcStampSubTerms(true); } catch (e) {} stampNet(); }, 400); }
 /* the CRM's own list too (the stamper above reads this computer's saved copy): a supplier bill's payDate follows its terms */
 function stampNet(){
   if (typeof W._setInvoices !== 'function') return 0;
+  if (!subsIn()) return 0;
   var ch = {};
   invoices().forEach(function(iv){
     if (!L() || !L().isBill(iv) || !L().isOpen(iv) || iv.payDateOverride) return;
