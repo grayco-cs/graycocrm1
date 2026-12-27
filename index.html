@@ -131399,7 +131399,7 @@ window._gcPullMerge = async function(key, inc, idbLocal){
       if(SET3[b.key] && isObj(b.value)) mine3[b.key] = b.value;
       try{
         var base = String(url).split('/rest/v1/')[0];
-        var r = await window.fetch(base+'/rest/v1/gc_kv?key=eq.'+encodeURIComponent(b.key)+'&select=value,updated_at', { headers: hdrs(opts.headers) });
+        var r = await window.fetch(base+'/rest/v1/gc_kv?key=eq.'+encodeURIComponent(b.key)+'&select=value,updated_at', { headers: hdrs(opts.headers), cache:'no-store' });   /* patch FRESHREAD: never this page's remembered answer */
         if(mine3[b.key] && r && !r.ok) return r;   /* SETMERGE2: the cloud's copy cannot be read: not sent over it, tried again */
         if(!r || !r.ok) continue;
         var got = await r.json(); var cloud = Array.isArray(got) && got[0] ? got[0].value : null;
