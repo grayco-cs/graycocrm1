@@ -105,13 +105,12 @@ async function tap(A, re, sel){
 }
 const homeTab = async A => { await tap(A, /Home$/, '#gc-fh-tabs button'); await sleep(800); };
 const gotIt = async A => { for (let i = 0; i < 3; i++) { const r = await tap(A, /^✓ Got it$/); if (!r) break; } };
-/* the 📌 Follow-up card's Open (it waits behind other new To-Do cards: ✓ Got it on those first) */
+/* the 📌 Follow-up: the computer's card is kept off the phone app (patch TYPECALM); its row stands in ⚡ Needs you on the phone's Home (patch FUPHONE) */
 async function followUpOpen(A){
   for (let i = 0; i < 25; i++) {
-    const c = await A.ev(() => { const b = [...document.querySelectorAll('[data-gcn-copen]')].filter(b => b.getClientRects().length)[0]; if (!b) return null; const card = b.parentElement && b.parentElement.parentElement; const q = b.getBoundingClientRect(); return { txt: (card ? card.innerText : '').replace(/\s+/g, ' ').slice(0, 140), x: q.left + q.width / 2, y: q.top + q.height / 2 }; });
+    const c = await A.ev(() => { const b = [...document.querySelectorAll('#_gcJobPick .gc-pmf-need button')].filter(b => b.getClientRects().length && /Follow-up from/.test(b.innerText))[0]; if (!b) return null; b.scrollIntoView({ block: 'center' }); const q = b.getBoundingClientRect(), x = q.left + q.width / 2, y = q.top + q.height / 2, t = document.elementFromPoint(x, y); return t && b.contains(t) ? { txt: b.innerText.replace(/\s+/g, ' ').slice(0, 140), x, y } : null; });
     if (!c) { await sleep(1000); continue; }
-    if (/Follow-up/.test(c.txt)) { await A.page().touchscreen.tap(c.x, c.y); await sleep(3500); return c.txt; }
-    await tap(A, /^✓ Got it$/); await sleep(600);
+    await shot(A, 'followup_row.png'); await A.page().touchscreen.tap(c.x, c.y); await sleep(3500); return c.txt;
   }
   return null;
 }

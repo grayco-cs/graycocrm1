@@ -239359,7 +239359,8 @@ try {
 function dashHtml(a, h0){
   var k = K(), t = today(), all = a === 'admin' && seesAll();
   var qi = s(h0).indexOf('</div>'), rest = /^<div class="gc-ra-q"/.test(s(h0)) && qi > 0 ? s(h0).slice(qi + 6) : '';
-  var key = [a, t, C().schedule, C().projects, C().leads, C().users, k.apprCount(), vasOn(), myName(), SAVES, pausedOn(), rest, coF(), jmCount(), Math.floor(Date.now() / 30000), (W._gcApprPhone ? W._gcApprPhone.sig() : ''), TW.ex.mine, TW.ex.co, !!W._gcHomeDup/*HOMEDUP*/, HDV.v/*HOMEDUP2*/, !!(W._gcHomeDup && W._gcHomeDup.ready && W._gcHomeDup.ready())/*HOMEDUP3*/];   /* patch FIELDSCHEDOPEN: + Show all */   /* patch APPRPHONE: + the approvals acted on here */
+  var NW = []; try { NW = W._gcNudge && W._gcNudge.fresh ? W._gcNudge.fresh() : []; } catch (e) {}   /* patch FUPHONE */
+  var key = [a, t, NW.map(function(x){ return x.id + x.t; }).join('|'), C().schedule, C().projects, C().leads, C().users, k.apprCount(), vasOn(), myName(), SAVES, pausedOn(), rest, coF(), jmCount(), Math.floor(Date.now() / 30000), (W._gcApprPhone ? W._gcApprPhone.sig() : ''), TW.ex.mine, TW.ex.co, !!W._gcHomeDup/*HOMEDUP*/, HDV.v/*HOMEDUP2*/, !!(W._gcHomeDup && W._gcHomeDup.ready && W._gcHomeDup.ready())/*HOMEDUP3*/];   /* patch FIELDSCHEDOPEN: + Show all */   /* patch APPRPHONE: + the approvals acted on here */
   if (HC.k && same(HC.k, key)) return HC.h;
   var adm = a === 'admin', T = adm ? [] : itemsOn(t, t, all);
   try { if (all && T.length && window._gcHomeDup) T = window._gcHomeDup.fold(T); } catch (e) { warn(e); }   /*HOMEDUP*/
@@ -239387,6 +239388,7 @@ function dashHtml(a, h0){
   /* 3. Needs you */
   var AP = apprList(), FU = followUps(), JM = jmList(), n = AP.length;
   h += '<div class="fh-sec"><span>⚡ Needs you</span></div><div class="gc-pmf-need">' +
+    NW.map(function(x){ var w = x.t; try { w = W._gcJobUpdates.words(w); } catch (e) {} return '<button type="button" class="gc-pmf-nd hot" data-gcn-ph="' + esc(x.id) + '"><span class="e">' + (x.f ? '📌' : '📋') + '</span><span class="tx"><b>' + esc(w) + '</b><small>' + (x.f ? 'Follow-up' : 'New To-Do') + ' from ' + esc(x.by) + (x.sub ? ' · ' + esc(x.sub) : '') + '</small></span><span class="go">›</span></button>'; }).join('') +   /* patch FUPHONE */
     '<button type="button" class="gc-pmf-nd' + (n ? ' hot' : '') + '" data-ra-a="appr"><span class="e">✅</span><span class="tx"><b>' + (n ? n + ' approval' + (n === 1 ? '' : 's') + ' waiting on you' : 'Approvals — all caught up') + '</b><small>Tap to open ✅ Approvals</small></span><span class="go">›</span></button>' +
     ((a === 'pm' || (a === 'admin' && alsoPm())) && k.shown('bids') ? (function(){ var bn = k.count('bids') || 0; return '<button type="button" class="gc-pmf-nd' + (bn ? ' hot' : '') + '" data-ra-a="bids"><span class="e">⏰</span><span class="tx"><b>' + (bn ? bn + ' bid' + (bn === 1 ? '' : 's') + ' due in 3 days' : 'Bids due') + '</b><small>My bids and their due dates</small></span><span class="go">›</span></button>'; })() : '') +
     (pausedOn() && a === 'admin' ? '<button type="button" class="gc-pmf-nd hot" data-pmf-a="m-pause"><span class="e">⏸</span><span class="tx"><b>Data-entry mode is ON</b><small>Nothing goes to customers, subs or GCs — tap to see or turn off</small></span><span class="go">›</span></button>' : '') +
@@ -270351,7 +270353,11 @@ W.addEventListener('storage', function(e){ if (e.key === OT) { IDX.sig = ''; lat
 
 W._gcNudge = { canNudge: canNudge, send: send, give: give, sweep: sweep, openFor: openFor, sheet: sheet, reasons: REASONS.slice(), canGive: canGive, staff: staff,
   state: function(){ var x = index(); return { open: Object.keys(x.lead).map(function(k){ return { lead: k, to: x.lead[k].assignee, n: x.lead[k].repeats }; }).concat(Object.keys(x.job).map(function(k){ return { job: k, to: x.job[k].assignee, n: x.job[k].repeats }; })), mine: forMe().map(function(r){ return r.id; }), given: givenRows().map(function(g){ return { id: g.r.id, st: g.st, to: g.r.assignee, label: g.r.label }; }), log: LOG.slice() }; },
+  /* patch FUPHONE: the new ones for the phone's Home, and its tap */
+  fresh: function(){ return authEmail() ? forMe().slice(0, 3).map(function(r){ var L = r.kind === 'nudge' ? lastOf(r) : { by: r.addedBy, at: r.addedAt }; return { id: s(r.id), t: s(r.label).replace(/^\W*Follow-up from [^:]{1,40}:\s*/, ''), f: r.kind === 'nudge', by: first(L.by), sub: [ago(L.at), r.due ? 'due ' + dueTxt(r.due) : '', s(L.note || r.givenNote).slice(0, 90)].filter(Boolean).join(' · ') }; }) : []; },
+  openId: function(id){ var r = index().all.filter(function(y){ return s(y.id) === s(id); })[0]; if (r) openRec(r); return !!r; },
   errs: function(){ return ERRS.slice(); }, records: function(){ return index().all.map(function(r){ return JSON.parse(JSON.stringify(r)); }); } };
+D.addEventListener('click', function(e){ var b = e.target && e.target.closest ? e.target.closest('[data-gcn-ph]') : null; if (!b) return; e.preventDefault(); e.stopPropagation(); W._gcNudge.openId(b.getAttribute('data-gcn-ph')); }, true);
 try { console.log('[GC] 👉 Nudge + ➕ To-Do for someone (patch NUDGE) — _gcNudge.state()'); } catch (e) {}
 })(window);
 </script>
