@@ -13325,7 +13325,7 @@ function openStatement(o){
   ov.__ready = load();
   return ov;
 }
-W._gcStatement = { open: openStatement, print: printPage, pdf: savePdf };
+W._gcStatement = { open: openStatement, print: printPage, pdf: savePdf, can: canStatement };   /* patch ACCTWALK (4) */
 /* the doors: the customer's profile, and the job's 🧰 Job tools */
 function wrapProfile(){
   var f = W._gcOpenCustomerProfile; if (typeof f !== 'function' || f.__acctfix2) return;
@@ -103747,7 +103747,7 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
     var pays=await getPays();
     var open=invs.filter(function(i){
       if(!i) return false;
-      if(String(i.type||'client').toLowerCase()==='sub') return false;    // money we owe
+      if(/^(sub|supplier|vendor|bill|mpo)$/i.test(String(i.type||'client').trim())) return false;    // money we owe   (patch ACCTWALK (2): a supplier's bill too)
       var st=String(i.status||'').toLowerCase();
       if(st==='void'||st==='cancelled'||st==='draft') return false;
       return window._gcInvoiceBalance(i, pays) > 0.005;
@@ -194920,6 +194920,7 @@ function draw360(idOrName, opts){
     '<button class="gcd1-btn o" data-a="newjob">＋ New project</button><button class="gcd1-btn" data-a="newlead">➕ New lead</button>' +
     (W._gcCoiReq ? W._gcCoiReq.custButton(c, x) : '') +   /* patch COIREQ */
     (x.jobs.length ? '<button class="gcd1-btn" data-a="portal">🔗 Send portal link</button>' : '') +
+    (W._gcStatement && W._gcStatement.can && W._gcStatement.can() ? '<button type="button" class="gcd1-btn" data-acctstmt="' + esc(name) + '" data-acctstmt-cid="' + esc(c._pseudo ? '' : c.id) + '">🧾 Statement</button>' : '') +   /* patch ACCTWALK (4): the office's statement, on the customer page the list opens */
     (!c._pseudo && W._gcEditCustomer ? '<button class="gcd1-btn" data-a="edit">✏️ Edit</button>' : '') + '</div>';
   if (dup.length) h += '<div class="gcd1-row" style="background:#fff7e6;border-radius:9px;padding:8px 10px;border:0"><span>⚠️ Looks like a duplicate of <b>' + dup.map(function(d){ return esc(d.name); }).join(', ') + '</b> (same e-mail, phone or name + street).</span>' + (isAdmin() && W._gcOpenCustomerMerge ? '<span class="r"><button class="gcd1-btn s o" data-a="merge">Merge…</button></span>' : '<span class="r gcd1-muted">An admin can merge them.</span>') + '</div>';
   h += '<div class="gcd1-grid2"><div><div class="gcd1-muted" style="font-weight:700;margin-bottom:4px">CONTACTS</div>' + contacts.map(function(p, i){
@@ -315618,7 +315619,7 @@ function myDay(data, me, o){
     out.estimates.push({ id: s(e.id), pid: p ? s(p.id) : '', days: d, label: '✍️ ' + clip(e.name || e.title || (p && p.name) || 'Estimate', 60) + ' — unsigned ' + d + ' days' });
   });
   invoices(data).forEach(function(i){
-    if (!isClientInv(i) || isDraft(i)) return;
+    if (!isClientInv(i) || isDraft(i) || /^(supplier|vendor|bill|mpo)$/.test(low(i.type))) return;   /* patch ACCTWALK (3): a supplier's bill is not a draw */
     var pid = pidOf(i); if (!mineId[pid]) return;
     var due = invDue(i); if (!due || due >= today || invBal(i) <= 0) return;
     out.draws.push({ id: invNo(i), pid: pid, days: daysBetween(due, today), label: '💵 Draw #' + invNo(i) + ' overdue ' + daysBetween(due, today) + ' days — ' + jobTag(byId[pid]) });   /* no amounts: the PM list never carries money */
