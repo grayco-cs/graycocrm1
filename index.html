@@ -345510,15 +345510,16 @@ function openJob(pid){
 /* ═════ the page: switch, 📊 Whole job buttons, the board ═════ */
 function setView(v, keep){ S.v = v === 'board' ? 'board' : 'list'; if (!keep) setPref(S.v); if (S.v === 'list') { S.card = ''; } paint(); }
 /* a phone in field mode (no desk Schedule page): the same board as a full-screen sheet (✕ / Esc close it) */
-function openSheet(pid){ S.sheet = true; S.focus = pid ? String(pid) : ''; S.zoom = pid ? 'fit' : '2w'; S.shift = 0; S.start = monday(today()); paint(); }
+function openSheet(pid){ S.sheet = true; S.up = false; S.focus = pid ? String(pid) : ''; S.zoom = pid ? 'fit' : '2w'; S.shift = 0; S.start = monday(today()); paint(); }
 function closeSheet(){ S.sheet = false; S.card = ''; S.focus = ''; var sh = D.getElementById('gc-jb-sheet'); if (sh) sh.remove(); paint(); }
 function sheetPaint(){
   css(); var sh = D.getElementById('gc-jb-sheet');
   if (!sh) { var old = D.getElementById('gc-jb'); if (old) old.remove(); ROOT.classList.remove('gc-jb-on');
-    sh = D.createElement('div'); sh.id = 'gc-jb-sheet'; sh.setAttribute('data-gc-keep', '1'); sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-label', 'Job board');
+    S.up = true; sh = D.createElement('div'); sh.id = 'gc-jb-sheet'; sh.setAttribute('data-gc-keep', '1'); sh.setAttribute('role', 'dialog'); sh.setAttribute('aria-label', 'Job board');
     sh.innerHTML = '<div class="sh-hd"><b>📊 Job board</b><button type="button" data-jb-close>✕ Close</button></div><div id="gc-jb"></div>'; D.body.appendChild(sh); }
   var box = sh.querySelector('#gc-jb'); if (!DRAG) render(box, null); card();
 }
+W.addEventListener('click', function(e){ if (S.sheet && e.target && e.target.closest && e.target.closest('#gc-fh-tabs')) closeSheet(); }, true);   /* patch JBBAR: the bottom bar goes there, the board does not stay on top */
 /* field mode: "📊 Job board" next to the home's "My Schedule ›" */
 function fieldBtn(){
   var b = D.getElementById('gc-jb-fopen');
@@ -345534,6 +345535,7 @@ var BUSY = false;
 function paint(){
   if (BUSY) return; BUSY = true;
   try {
+    if (S.sheet && S.up && !D.getElementById('gc-jb-sheet')) { S.sheet = false; S.card = ''; S.focus = ''; }   /* patch JBBAR: taken away by the bottom bar = closed */
     if (S.sheet) { sheetPaint(); return; }
     var osh = D.getElementById('gc-jb-sheet'); if (osh) osh.remove();
     var h1 = schedH1(), hdr = h1 && hdrOf(h1), box = D.getElementById('gc-jb'), sw = D.getElementById('gc-jb-switch');

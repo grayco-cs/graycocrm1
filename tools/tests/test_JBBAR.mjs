@@ -1,0 +1,10 @@
+// test_JBBAR.mjs <build-dir> [pictures] — a PM on his phone opens 📊 Job board from Home and taps the bottom bar (12/27: nothing seemed to happen, the board stayed on top until "‹ Back"). Made-up people only.
+import { H, P, part, ok, note, step, open, rows, sleep, iso, day } from './wholepath_world.mjs';
+await part('JBBAR', '', async () => {
+  H.cset('projects', [{ id: 'PRJ_0', name: 'Clara Claim', client: 'Clara Claim', clientPhone: '9015550200', address: '22 Sample Ave, Memphis, TN 38104', autoPO: 'B5390', status: 'active', type: 'Residential Reno', pm: P.pm[1], startDate: day(-2), createdAt: iso(-1), updatedAt: iso(-1) }]);
+  H.cset('schedule', [{ id: 'S1', pid: 'PRJ_0', title: 'Drywall', date: day(0), endDate: day(2), time: '8:00 AM', assignee: P.pm[1], scope: 'company', createdAt: iso(-1), updatedAt: iso(-1) }]);
+  const c = await open('pm', { phone: true, settle: 6000 }), up = () => c.ev(() => __vis(document.getElementById('gc-jb-sheet'))), bar = async rx => { const l = c.page().locator('#gc-fh-tabs button, #gc-fh-tabs a').filter({ hasText: rx }).first(); return l.click({ timeout: 6000 }).then(() => true, () => false); };
+  for (const [to, rx] of [['My Jobs', /My Jobs/], ['Home', /Home/], ['More', /More/]]) { step(to); await bar(/Home/); await sleep(1500); const o = await c.tap('#gc-jb-fopen'); await sleep(1500); ok('the Job board opens', o && await up()); if (to === 'My Jobs') await c.shot('jbbar_board');
+    ok('the bottom bar is there: ' + to + ' is tapped', await bar(rx)); await sleep(700); const a = await up(); await sleep(3500); ok('the board is gone, at once and 4 seconds later', !a && !await up(), [a, await up()]); await c.shot('jbbar_' + to.replace(/\W/g, '')); await c.page().keyboard.press('Escape'); await sleep(600); }
+  step('✕ / Back still closes it'); await bar(/Home/); await sleep(1500); await c.tap('#gc-jb-fopen'); await sleep(1800); await c.press('^(‹ Back|✕ Close)$'); await sleep(2500); ok('closed with its own button', !await up()); await c.done();
+});
