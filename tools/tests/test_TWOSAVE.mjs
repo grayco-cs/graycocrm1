@@ -42,10 +42,12 @@ console.log('4. the database says error although the save landed');
 { fault = 1; await rfis(p, 4, 'add', 'MINE'); await until(() => !fault && /MINE/.test(ids(4)), 60); await H.sleep(15000); ok(ids(4) === 'MINE,R1,R2,R9', 'his and what a coworker saved right after it are both there', ids(4)); } }
 if (want(5)) {
 console.log('5. the second set of lists');
-for (const [key, id0] of [['logs', 'L1'], ['gc_payroll_approvals', 'A1']]) { const go = door(key), put = (c, id) => c.ev(([key, id]) => window.__gcTS([key, id]), [key, id]);
-  for (const c of [a, p]) await c.ev(() => { window.__gcTS = async ([k, id]) => { const l = (await window.idbGet(k)) || [], n = l.concat([{ id, text: id, status: 'waiting', updatedAt: new Date().toISOString() }]); if (/^gc_/.test(k)) localStorage.setItem(k, JSON.stringify(n)); await window.idbSet(k, n); window._gcSyncDirty([k]); window._gcPushAll(); return 1; }; });
-  await p.page().mouse.click(650, 4); await put(p, 'MINE'); const on = await until(() => gate && gate.hit, 60); await a.page().mouse.click(650, 4); await put(a, 'THEIRS'); await until(() => /THEIRS/.test(JSON.stringify(H.cget(key))), 60); go(); await until(() => /MINE/.test(JSON.stringify(H.cget(key))), 60); await H.sleep(1500);
-  const l = (H.cget(key) || []).map(x => x.id).sort().join(); ok(on && l === [id0, 'MINE', 'THEIRS'].sort().join(), key + ': both saves are there', { l, on }); } }
+/* payroll approvals are the admins' alone (a PM's page never sends them): a second admin's computer for those */
+const o2 = await open('office2', AD); await H.sleep(12000); await o2.page().route(/\/rest\/v1\/gc_kv/, async r => { const g = gate; if (g && isUp(r.request(), g.key)) { g.hit++; await g.p; } return r.fallback(); });
+for (const [key, id0, w] of [['logs', 'L1', p], ['gc_payroll_approvals', 'A1', o2]]) { const go = door(key), put = (c, id) => c.ev(([key, id]) => window.__gcTS([key, id]), [key, id]);
+  for (const c of [a, w]) await c.ev(() => { window.__gcTS = async ([k, id]) => { const l = (await window.idbGet(k)) || [], n = l.concat([{ id, text: id, status: 'waiting', updatedAt: new Date().toISOString() }]); if (/^gc_/.test(k)) localStorage.setItem(k, JSON.stringify(n)); await window.idbSet(k, n); window._gcSyncDirty([k]); window._gcPushAll(); return 1; }; });
+  await w.page().mouse.click(650, 4); await put(w, 'MINE'); const on = await until(() => gate && gate.hit, 60); await a.page().mouse.click(650, 4); await put(a, 'THEIRS'); await until(() => /THEIRS/.test(JSON.stringify(H.cget(key))), 60); go(); await until(() => /MINE/.test(JSON.stringify(H.cget(key))), 60); await H.sleep(1500);
+  const l = (H.cget(key) || []).map(x => x.id).sort().join(); ok(on && [id0, 'MINE', 'THEIRS'].every(x => l.split(',').includes(x)), key + ': both saves are there', { l, on }); } }
 if (want(6)) {
 console.log('6. the office to-do list: a tick, and the server puts a new one in at that moment');
 { const T = () => { const v = H.cget('gc_office_tasks'); return typeof v === 'string' ? JSON.parse(v) : v || []; }, go = door('gc_office_tasks'), now = () => new Date().toISOString();

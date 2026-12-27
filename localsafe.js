@@ -131,6 +131,15 @@ function hookSet(){
   };
   w.__ls = true; try { W.idbSet = w; } catch (e) { return false; } SET_ON = W.idbSet === w; return SET_ON;
 }
+/* no signal: many screens write their list to the device directly, not through window.idbSet. Nothing is sent then, so nothing fails either, and at the
+   next signal the cloud's newer copy of that job came in over the change. Every write of a record list with no signal is looked at here */
+function hookPut(){
+  try {
+    var P = W.IDBObjectStore && W.IDBObjectStore.prototype, put = P && P.put; if (!put || put.__ls) return;
+    var w = function(v, k){ try { if (this.name === 'kv' && TRACK[k] && Array.isArray(v) && navigator.onLine === false && signedIn()) capture(k, 'offline', v); } catch (e) {} return put.apply(this, arguments); };
+    w.__ls = true; P.put = w;
+  } catch (e) {}
+}
 function hookSee(){
   var f = W._gcsvSeeCloud;
   if (typeof f !== 'function' || f.__ls) return !!(f && f.__ls);
@@ -500,7 +509,7 @@ var API = W._gcLocalSafe = {
   gone: function(){ return goneLoad().then(function(){ return Object.keys(GONE); }); },
   ready: function(){ return load(); }, _log: function(){ return LOG.slice(); }, guarded: function(){ return JSON.parse(JSON.stringify(GUARDED)); }, _ob: function(){ return OB; }, _base: function(k){ return BASE[k]; }
 };
-try { hookSee(); hookSet(); } catch (e) {}   /* before this open's first pull */
+try { hookSee(); hookSet(); hookPut(); } catch (e) {}   /* before this open's first pull */
 try { liftLocal(restoresKept()); } catch (e) {}
 if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', startup); else startup();
 })(typeof window !== 'undefined' ? window : null);
