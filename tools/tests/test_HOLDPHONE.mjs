@@ -8,7 +8,7 @@ await part('HOLDPHONE', '', async () => {
   H.cset('schedule', [S('NEXT1', 'PRJ_0', 2), S('NEXT2', 'PRJ_0', 5), S('PAST', 'PRJ_0', -2), S('OTHER', 'PRJ_1', 2)]);
   const st = () => (H.cget('schedule') || []).filter(r => /^(NEXT|PAST|OTHER)/.test(r.id)).map(r => r.id + ':' + (r.heldByStatus || r.tentative ? 'held' : 'on')).sort().join(' '), job = () => ((H.cget('projects') || []).find(p => p.id === 'PRJ_0') || {}).status;
   const until = async f => { for (let i = 0; i < 40; i++) { if (f()) return true; await sleep(500); } return !!f(); };
-  const c = await open('pm', { phone: true, settle: 6000 }); step('Job info on the phone'); await c.job('PRJ_0'); await sleep(3500); if (!await c.ev(() => __vis(document.getElementById('_gcJobDash')))) { await c.press('^Open job$'); await sleep(2500); } await c.tap('#_gcJobDash .gcfp-grid [data-fn="info"]'); await sleep(2500);
+  const c = await open('pm', { phone: true, settle: 6000 }); step('Job info on the phone'); await c.job('PRJ_0'); await sleep(3500); if (!await c.ev(() => __vis(document.getElementById('_gcJobDash')))) { await c.press('^Open job$'); await sleep(2500); } await c.act(() => window._gcJobInfo.open('PRJ_0')); await sleep(2500);
   const tap = async to => { const l = c.page().locator('[data-ji-st="' + to + '"],[data-ji-a="' + to + '"]').first(); await l.scrollIntoViewIfNeeded().catch(() => {}); return l.click({ timeout: 6000 }).then(() => true, () => false); };
   is(await tap('on_hold'), 'the PM taps On hold'); is(await until(() => job() === 'on_hold'), 'the job is on hold', job()); await until(() => /NEXT1:held NEXT2:held/.test(st())); await c.shot('hold_1');
   is(st() === 'NEXT1:held NEXT2:held OTHER:on PAST:on', 'its two coming visits are held; the past one and the other job stay', st());

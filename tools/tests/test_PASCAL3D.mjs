@@ -164,7 +164,7 @@ try {
   ok(ready && ready.conv && ready.conv.from === 'plan' && ready.walls >= 5 && ready.conv.walls === 5, 'the editor loaded and started from the PlanBuilder plan: 5 walls', ready);
   ok(ready && ready.conv && ready.conv.openings >= 1 && ready.job === 'Demo Kitchen Remodel', "openings converted; the job's name is on the bar", ready && { o: ready.conv && ready.conv.openings, r: ready.conv && ready.conv.rooms, sk: ready.conv && ready.conv.skipped, errs: ready.conv && ready.conv.errors, job: ready.job });
   console.log('     (graphics in this browser: ' + JSON.stringify(ready && ready.gfx) + ')');
-  const saved1 = p3d && await p3d.waitForFunction(() => window.__p3d && window.__p3d.rev() >= 1 && !window.__p3d.saving() && /All saved/.test(window.__p3d.status().text), null, { timeout: 60000 }).then(() => p3d.evaluate(() => ({ rev: window.__p3d.rev(), pill: (document.querySelector('[data-p3d-save]') || {}).textContent }))).catch(() => null);
+  const saved1 = p3d && await p3d.waitForFunction(() => window.__p3d && window.__p3d.rev() >= 1 && !window.__p3d.saving() && /All saved/.test(window.__p3d.status().text) && /All saved/.test((document.querySelector('[data-p3d-save]') || {}).textContent || ''), null, { timeout: 60000 }).then(() => p3d.evaluate(() => ({ rev: window.__p3d.rev(), pill: (document.querySelector('[data-p3d-save]') || {}).textContent }))).catch(() => null);
   ok(saved1 && saved1.rev >= 1 && /All saved/.test(saved1.pill), 'the started model is autosaved: "All saved" (rev ' + (saved1 && saved1.rev) + ')', saved1);
   if (shots) { await sleep(8000); await A.page().screenshot({ path: path.join(shots, 'p3d_editor_desktop.png') }); }
   /* add a wall, wait for the autosave, reload, still there */
@@ -240,9 +240,9 @@ console.log('== D. the phone');
     await sleep(3000);
     await P.ev(() => { try { sessionStorage.setItem('grayco_openpid', 'P1'); } catch (e) {} window._setView('planbuilder'); });
     await P.ev(() => { document.querySelectorAll('#_dailyDig,#_gcHelpWelcome').forEach(o => o.remove()); });
-    await H.waitFor(P, () => !!document.querySelector('.mws-pbmore > summary'), null, 30000); await H.mclick(P.page(), '.mws-pbmore > summary');
-    const b = await H.waitFor(P, () => !!document.querySelector('.mws-pbh [data-p3d-open]'), null, 30000);
-    ok(b, 'the estimator sees "🧊 3D model" on the phone too');
+    /* the phone app has no builder (owner 12/23, patch PHONELIGHT): the plan page there says so and takes a note; the saved model itself still opens on the phone (next check) */
+    const b = await H.waitFor(P, () => /This is built on the computer/.test(document.body.innerText) ? { note: [...document.querySelectorAll('textarea')].some(e => e.getClientRects().length > 0), builder: [...document.querySelectorAll('iframe[src*="/planbuilder/"],.mws-pbmore')].some(e => e.getClientRects().length > 0) } : null, null, 30000);
+    ok(b && b.note && !b.builder, 'on the phone the plan page says "This is built on the computer" with a box for a note, and no builder', b);
     if (shots) await P.page().screenshot({ path: path.join(shots, 'p3d_planbuilder_button_phone.png') });
     await P.page().goto('http://app.local/pascal3d/?id=P1&name=Demo%20Kitchen%20Remodel', { waitUntil: 'domcontentloaded' });
     const st = await H.waitFor(P, () => (window.__p3d && window.__p3d.walls().length > 0 && /All saved/.test(window.__p3d.status().text)) ? { note: !!document.querySelector('[data-p3d-phone]'), wide: document.documentElement.scrollWidth - innerWidth } : null, null, 150000);
