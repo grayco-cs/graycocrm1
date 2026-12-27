@@ -243,6 +243,19 @@ function staffPick(sel){
   return '<option value="">— leave it for an admin to assign —</option>' + l.map(function(u){ return '<option value="' + esc(low(u.email)) + '"' + (low(sel) === low(u.email) ? ' selected' : '') + '>' + esc(nm(u)) + (u.role ? ' — ' + esc(u.role) : '') + '</option>'; }).join('');
 }
 function guessService(t){ t = low(t); if (/\bmold|mould/.test(t)) return 'mold'; if (/asbestos/.test(t)) return 'asbestos'; if (/\blead paint|\blead test/.test(t)) return 'lead'; if (/water|flood|leak|pipe/.test(t)) return 'water'; if (/fire|smoke|soot/.test(t)) return 'fire'; if (/storm|tree|tarp|board/.test(t)) return 'storm'; if (/roof|shingle/.test(t)) return 'roofing'; if (/addition/.test(t)) return 'addition'; if (/build-?out|tenant|office space|commercial/.test(t)) return 'buildout'; if (/insurance|claim|adjuster/.test(t)) return 'insrepair'; if (/remodel|renovat|kitchen|bath/.test(t)) return 'remodel'; return ''; }
+/* patch LEADSTEP: is this caller in the CRM already? The same rules as "Already in the CRM" on the lead page (LEADSRC2 matchesFor); a hint only */
+function callKnown(phone, address, name){
+  try {
+    var p = d10(phone).length === 10 ? tidy(phone) : '', a = /\d+\s+\S{2,}/.test(s(address)) ? s(address) : ''; if (!p && !a) return '';
+    if (!W._gcLeadSrc2 || !W._gcLeadSrc2.matchesFor) return '';
+    var done = function(r){ return /complet|closed|paid|done/i.test(s(r.status)); };
+    var M = arr(W._gcLeadSrc2.matchesFor({ id: '__call__', phone: p, address: a, name: s(name) })).sort(function(x, y){ return (x.kind === 'job' && !done(x.rec) ? 0 : 1) - (y.kind === 'job' && !done(y.rec) ? 0 : 1); });
+    if (!M.length) return '';
+    if (isMM()) return '⚠ This caller may already be in the CRM. Ask the office.';
+    var one = function(x){ var r = x.rec, po = s(r.autoPO || r.po); return (x.kind === 'job' ? (done(r) ? 'finished job ' : 'open job ') + (po ? po + ' ' : '') : 'lead ') + '<b>' + esc(s(r.name) || s(r.client) || po || 'no name') + '</b>' + (s(r.pm) ? ' (PM ' + esc(r.pm) + ')' : ''); };
+    return '⚠ Already in the CRM: ' + M.slice(0, 3).map(one).join(' · ') + (M.length > 3 ? ' and ' + (M.length - 3) + ' more' : '') + '. Is this call about that? You can still save a new lead.';
+  } catch (e) { return ''; }
+}
 function openForm(pre){
   if (!canLog()) { toast('Logging a phone call lead is for the office, admins and marketing.'); return null; }
   pre = pre || {};
@@ -253,6 +266,7 @@ function openForm(pre){
   ov.innerHTML = '<div class="mko-box" role="dialog" aria-label="Log a phone call lead"><div class="mko-hd"><b>📞 Log a phone call lead</b><button type="button" class="mko-x" data-cl-x aria-label="Close">✕</button></div>'
     + '<div class="mko-note">For every call that is a real lead (not LSA / website — those come in by themselves). Nothing is sent to the caller.</div>'
     + '<div class="mko-g2"><label>Name<input data-cl="name" autocomplete="off" value="' + esc(pre.name) + '"></label><label>Phone<input data-cl="phone" type="tel" inputmode="tel" value="' + esc(tidy(pre.phone)) + '"></label></div>'
+    + '<div data-cl-known role="status" hidden style="margin:6px 0;padding:7px 10px;border-radius:8px;background:#fef9c3;border:1px solid #facc15;color:#1f2937"></div>'   /* patch LEADSTEP */
     + '<label>What they need<textarea data-cl="need" rows="3">' + esc(pre.need) + '</textarea></label>'
     + '<div class="mko-g2"><label>Service / company<select data-cl="service">' + svcOpts(sv) + '</select></label><label>Address<input data-cl="address" value="' + esc(pre.address) + '"></label></div>'
     + '<label>How did you hear about us? <span class="mko-req">*</span><select data-cl="heard" required><option value="__pick__">— ask the caller —</option>' + heardOpts(heardSel) + '</select></label>'
@@ -277,6 +291,8 @@ function openForm(pre){
     if (!touchedTo && q('to') && r.who && r.who.email) { q('to').value = r.who.email; if (q('to').value !== r.who.email) q('to').value = ''; }
   }
   ov.addEventListener('change', function(e){ if (e.target === q('to')) touchedTo = true; sync(); });
+  var kT = 0, known = function(){ var k = ov.querySelector('[data-cl-known]'), h = callKnown(q('phone').value, q('address').value, q('name').value); if (k && k.__h !== h) { k.__h = h; k.innerHTML = h; k.hidden = !h; } };   /* patch LEADSTEP */
+  ov.addEventListener('input', function(e){ if (e.target !== q('phone') && e.target !== q('address')) return; clearTimeout(kT); kT = later(known, 350); }); known();
   ov.addEventListener('input', function(e){ if (e.target === q('need') && !q('service').value) { var g = guessService(q('need').value); if (g) { q('service').value = g; sync(); } } });
   ov.addEventListener('click', function(e){
     var t = e.target;

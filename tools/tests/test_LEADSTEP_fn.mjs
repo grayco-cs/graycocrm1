@@ -8,7 +8,7 @@ const RealDate = Date; let SHIFT = RealDate.UTC(2026, 11, 27, 18, 0, 0) - RealDa
 globalThis.Date = class extends RealDate { constructor(...a){ if (a.length) super(...a); else super(RealDate.now() + SHIFT); } static now(){ return RealDate.now() + SHIFT; } };
 const BI = require(path.join(BUILD, 'netlify/functions/bid-inbox.js'));
 const BW = require(path.join(BUILD, 'netlify/functions/bid-watch.js'));
-const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (c || i === undefined ? '' : '  ' + JSON.stringify(i).slice(0, 900))); };
+const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (c || i === undefined ? '' : '  ' + JSON.stringify(i).slice(0, 3000))); };
 let DB = {}, n0 = 0; const put = (k, v) => { DB[k] = { key: k, value: JSON.parse(JSON.stringify(v)), updated_at: new Date(Date.now() + ++n0).toISOString() }; };
 const resp = (status, body, u, h) => ({ ok: status < 300, status, url: u, headers: { get: k => (h || {})[k.toLowerCase()] || null }, text: async () => body, json: async () => JSON.parse(body || 'null'), arrayBuffer: async () => new ArrayBuffer(0) });
 const fx = f => fs.readFileSync(path.join(FX, f), 'utf8'), pages = {}, asked = [], sent = [];
@@ -26,6 +26,7 @@ globalThis.fetch = async (u, o) => {
 const src = id => BW.SOURCES.find(x => x.id === id), kv = k => (DB[k] || {}).value, inbox = () => kv('gc_lead_inbox') || [], stat = id => kv('gc_bid_watch_status').sources[id] || {};
 const NEXT = 'https://www.scsk12.org/procurement25/?PN=232&byyear=2027&bym=January&page=1';
 const load = etag => { ['mscaa', 'tn-stream', 'a2h-planroom', 'mr-planroom', 'ms-bob', 'ar-dba', 'mt-juliet', 'cookeville', 'astate', 'mata', 'fayette-schools', 'fayette-county', 'jonesboro', 'gallatin', 'uofm', 'tn-cpo', 'arlington', 'collierville-schools', 'mscs'].forEach(id => { pages[src(id).url] = { html: fx(id + '.html'), etag }; });
+  pages[src('desoto-county').url] = { html: '<rss><channel><item><title>Parks</title><link>https://www.desotocountyms.gov/101/Parks</link><description>County parks</description></item></channel></rss>', etag };   /* its feed lists web pages, so the Bids page is read (as live) */
   pages[src('desoto-county').html] = { html: fx('desoto-county.html'), etag }; pages[src('bartlett-schools').url] = { html: fx('bartlett-schools.html'), status: 403 }; pages[NEXT] = { html: fx('mscs.next.html') }; pages.TABLE = fx('ar-dba.table.json'); };
 const run = () => { BI._test.resetKvTable(); return BW.runAll({ pauseMs: 0, noFlush: true, by: 'schedule' }); };
 const staff = async () => { const f = BI._test.liteList || BI._lib.liteList; return f(inbox()).items; };   /* what the CRM's Leads page is given (?leads=1) */
@@ -44,6 +45,8 @@ ok('1e Memphis-Shelby County Schools: next month\'s list is read too', asked.inc
 ok('1f old, closed and awarded ones, vehicles, supplies and services stay out', !/Tabulation|Tanker|Sheriff Vehicles|Janitorial|Legal|Insurance|Uniform|Awarded/i.test(T1), T1);
 ok('1g one project on two plan rooms / two pages = one lead', ['Overton Park Conservancy', 'National Guard Armory', 'Boswell Regional', 'Boiler Repair'].every(x => L1.filter(i => i.title.indexOf(x) >= 0).length === 1), T1);
 ok('1h the steps add up: found = over + filtered + too far + known + set aside + joined + added', S.found > 60 && S.found === S.over + S.filtered + S.tooFar + S.known + S.aside + S.joined + S.added, S);
+
+const FIRST = ['bartlett-schools', 'arlington', 'collierville-schools'].map(stat);
 
 /* 2. the day after: nothing twice, nobody told again */
 { const n = inbox().length, t = told.length; await run(); ok('2 the next morning the same pages add nothing and tell nobody', inbox().length === n && told.length === t, [n, inbox().length, told]); }
@@ -66,7 +69,7 @@ const lost = async (look, extra) => { DB = {}; load('"same"'); const st = JSON.p
 { const u = src('cookeville').url; pages[u] = { etag: '"n2"', html: fx('cookeville.html').replace(/<\/body>/i, '<a href="bids.aspx?bidID=999">Sample City Hall Roof Replacement</a> Bid No. 26-999 Status: Open Closes: 1/20/2027 2:00 PM</body>') }; told.length = 0; await run();
   ok('6 a new bid: one lead, the normal alert', inbox().filter(i => /Sample City Hall Roof/.test(i.title)).length === 1 && told.length === 1 && told[0].n === 1, told); }
 /* 7. sites that can not be read say what to do */
-{ const s1 = stat('bartlett-schools'), s2 = stat('arlington'), s3 = stat('collierville-schools');
+{ const [s1, s2, s3] = FIRST;
   ok('7a a site that refuses robots: "needs an e-mail sign-up" and how', /needs an e-mail sign-up/.test(s1.why) && /leads@/.test(s1.why) && !s1.ok && s1.need === 'signup', s1); ok('7b a "prove you are a person" page is not "the page changed"', /needs an e-mail sign-up/.test(s2.why) && !s2.ok, s2);
   ok('7c a page with no bids on it today is fine', /no open bids/.test(s3.why) && s3.ok && !s3.badSince, s3);
   ok('7d the wrong Lakeland (New York) is not read any more, Williamson County is by e-mail now', !src('lakeland-schools').auto && !src('williamson-county-tn').auto && !asked.some(u => /lakelandschools\.org|williamsoncounty/.test(u)));

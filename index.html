@@ -146160,7 +146160,7 @@ function bwRender(el){
       + (src.defaults ? '<div class="row"><button type="button" class="hb" data-bw="kwdef">＋ Add the recommended construction keywords</button><span class="mini">(' + arr(src.defaults.keywords).length + ' words: new construction, remodel, addition, bathroom, kitchen, framing, concrete, ADA, build-out, mitigation …)</span></div>' : '')
       + '<label>Leave out bids that mention<textarea id="ldi-ex" rows="3">' + esc(arr(st.exclude).join(', ')) + '</textarea></label>'
       + form()
-      + '<h4>Public bid sites read automatically <span class="mini">(weekdays, every 3 hours · switch any off · built-ins can\'t be deleted)</span></h4>'
+      + '<h4>Public bid sites read automatically <span class="mini">(every morning · switch any off · built-ins can\'t be deleted)</span></h4>'
       + built.filter(function(x){ return x.auto; }).map(function(x){ return autoRow(x, false); }).join('')
       + custom.filter(function(x){ return x.auto; }).map(function(x){ return autoRow(x, true); }).join('')
       + samBox()
@@ -146339,29 +146339,70 @@ window._gcUnassignedLeadCount = function(){ try { return assignList().length; } 
 })();
 
 /* the public sources (names + how to sign up), the same list bid-watch.js uses */
-window.__GC_LDI_SOURCES__ = [
+window.__GC_LDI_SOURCES__ = [   /* patch LEADSTEP */
+  { id: 'barge-planroom', auto: true, name: 'Barge Design Solutions — public plan room', url: 'https://bidding.bargedesign.com/projects/public?status=bidding' },
+  { id: 'a2h-planroom', auto: true, name: 'A2H — public plan room (a2hplanroom.com)', url: 'https://www.a2hplanroom.com/projects/public?status=bidding' },
+  { id: 'mr-planroom', auto: true, name: 'Memphis Reprographics — public plan room (mrplanroom.com)', url: 'https://www.mrplanroom.com/projects/public?status=bidding' },
+  { id: 'rka-planroom', auto: true, name: 'RKA Construction — public plan room', url: 'https://www.rkaplanroom.build/projects/public?status=bidding' },
   { id: 'shelby-county', auto: true, name: 'Shelby County Government — bid postings', url: 'https://bids.shelbycountytn.gov/' },
-  { id: 'city-of-memphis', auto: true, name: 'City of Memphis — RFPs & RFQs', url: 'https://www.memphistn.gov/business/rfps-rfqs/' },
-  { id: 'mscs', auto: true, name: 'Memphis-Shelby County Schools — bids', url: 'https://www.scsk12.org/procurement/bids' },
+  { id: 'city-of-memphis', auto: true, name: 'City of Memphis — RFPs & RFQs', url: 'https://memphistn.gov/rfp-rfq/' },
+  { id: 'mscs', auto: true, name: 'Memphis-Shelby County Schools — bids', url: 'https://www.scsk12.org/procurement25/?PN=232' },
   { id: 'mscaa', auto: true, name: 'Memphis-Shelby County Airport Authority — RFPs/RFQs', url: 'https://flymemphis.com/rfps-rfqs/' },
-  { id: 'desoto-county', auto: true, name: 'DeSoto County MS — bid postings (RSS)', url: 'https://www.desotocountyms.gov/RSSFeed.aspx?ModID=76&CID=All-bids.xml' },
-  { id: 'tn-stream', auto: true, name: 'State of Tennessee — STREAM construction bid list', url: 'https://www.tn.gov/generalservices/real-estate-/redirect-stream/contractors/construction-bid-list.html' },
-  { id: 'tn-cpo', auto: true, name: 'State of Tennessee — CPO invitations to bid', url: 'https://www.tn.gov/generalservices/procurement/central-procurement-office--cpo-/supplier-information/invitations-to-bid--itb-.html' },
+  { id: 'desoto-county', auto: true, name: 'DeSoto County MS — bid postings', url: 'https://www.desotocountyms.gov/Bids.aspx' },
+  { id: 'tn-stream', auto: true, name: 'State of Tennessee — STREAM construction bid list (West TN projects)', url: 'https://www.tn.gov/generalservices/stream/stream/contractors/construction-bid-list.html' },
+  { id: 'tn-cpo', auto: true, name: 'State of Tennessee — Central Procurement Office invitations to bid', url: 'https://www.tn.gov/generalservices/procurement/central-procurement-office--cpo-/supplier-information/invitations-to-bid--itb-.html' },
   { id: 'arkansas-osp', auto: true, name: 'State of Arkansas — current solicitations', url: 'https://www.arkansas.gov/dfa/procurement/bids/index.php' },
+  { id: 'bartlett', auto: true, name: 'City of Bartlett — bid postings', url: 'https://www.cityofbartlett.org/bids.aspx' },
+  { id: 'millington', auto: true, name: 'City of Millington — bid postings', url: 'https://www.millingtontn.gov/bids.aspx' },
+  { id: 'olive-branch-bids', auto: true, name: 'City of Olive Branch — bid postings', url: 'https://www.obms.us/bids.aspx' },
+  { id: 'southaven-bids', auto: true, name: 'City of Southaven — bid postings', url: 'https://www.southaven.org/bids.aspx' },
+  { id: 'collierville-schools', auto: true, name: 'Collierville Schools — bid & RFP opportunities', url: 'https://www.colliervilleschools.org/bidopportunities' },
+  { id: 'bartlett-schools', auto: true, name: 'Bartlett City Schools — bid & RFP opportunities', url: 'https://www.bartlettschools.org/departments/purchasing/bid-rfp-opportunities' },
+  { id: 'millington-schools', auto: true, name: 'Millington Municipal Schools — bid & RFP opportunities', url: 'https://www.millingtonschools.org/16897_4' },
+  { id: 'fayette-schools', auto: true, name: 'Fayette County Public Schools — bids & RFPs', url: 'https://www.fcsk12.net/apps/pages/index.jsp?uREC_ID=1650948&type=d' },
+  { id: 'mha', auto: true, name: 'Memphis Housing Authority — procurement solicitations', url: 'https://www.mha-tn.org/Procurement.aspx' },
+  { id: 'ms-bob', auto: true, name: 'Mississippi DFA Bureau of Building — construction solicitations', url: 'https://www.dfa.ms.gov/construction-solicitations-bid-tabs' },
+  { id: 'ar-dba', auto: true, name: 'Arkansas Division of Building Authority — bid announcements', url: 'https://sas.arkansas.gov/building-authority/bid-announcements/' },
+  { id: 'arlington', auto: true, name: 'Town of Arlington — bids and RFQs', url: 'https://www.townofarlington.org/page/bids-and-rfqs' },
+  { id: 'lakeland', auto: true, name: 'City of Lakeland — bid postings', url: 'https://www.lakelandtn.gov/bids.aspx' },
+  { id: 'munford', auto: true, name: 'City of Munford — current solicitations and requests for quotes', url: 'https://www.munford.com/current-sealed-submission-solicitations-and-requests-for-quotes/' },
+  { id: 'fayette-county', auto: true, name: 'Fayette County TN — public notices (county and its towns\' bids)', url: 'https://fayettetn.us/contact/public-notices/' },
+  { id: 'jonesboro', auto: true, name: 'City of Jonesboro AR — bid postings', url: 'https://www.jonesboroar.gov/bids.aspx' },
+  { id: 'uofm', auto: true, name: 'University of Memphis — bid openings (Procurement and Contract Services)', url: 'https://umwa.memphis.edu/bid_openings/index.php/main/report' },
+  { id: 'mata', auto: true, name: 'MATA (Memphis Area Transit Authority) — current solicitations', url: 'https://www.matatransit.com/doing-business/' },
+  { id: 'astate', auto: true, name: 'Arkansas State University — bids, RFPs and results', url: 'https://kb.astate.edu/books/current-bids-legal-notice-bid-results/page/bids-rfp-and-results' },
+  { id: 'lafayette-schools', auto: true, name: 'Lafayette County School District (Oxford MS) — requests for proposals', url: 'https://www.gocommodores.org/page/finance-department/' },
+  { id: 'gallatin', auto: true, name: 'City of Gallatin — bid postings', url: 'https://www.gallatintn.gov/Bids.aspx' },
+  { id: 'mt-juliet', auto: true, name: 'City of Mt. Juliet — bid postings', url: 'https://www.mtjuliet-tn.gov/Bids.aspx' },
+  { id: 'cookeville', auto: true, name: 'City of Cookeville — bid postings', url: 'https://www.cookeville-tn.gov/Bids.aspx' },
+  { id: 'cabot', auto: true, name: 'City of Cabot AR — bid postings', url: 'https://www.cabotar.gov/Bids.aspx' },
+  { id: 'west-memphis', auto: true, name: 'City of West Memphis AR — bid postings', url: 'https://www.westmemphisar.gov/Bids.aspx' },
+  { id: 'marion-ar', auto: true, name: 'City of Marion AR — bid postings', url: 'https://www.marionar.gov/Bids.aspx' },
+  { id: 'paragould', auto: true, name: 'City of Paragould AR — bid postings', url: 'https://www.paragouldcityar.gov/Bids.aspx' },
   { id: 'bc', auto: false, name: 'BuildingConnected', how: 'Profile → Notifications: invitations and addenda by e-mail to leads@grayco-cs.com (or add leads@ as a team member e-mail). Optional API: see docs/LEAD-INBOX.md.' },
   { id: 'ph', auto: false, name: 'PlanHub', how: 'Profile → notification settings: project invitations / new projects in your trades and area by e-mail to leads@grayco-cs.com.' },
   { id: 'ab', auto: false, name: 'A&B Planroom (aandbplanroom.com)', how: 'Sign in → your profile / notification settings: new-project and addendum e-mails to leads@grayco-cs.com.' },
-  { id: 'rka', auto: false, name: 'RKA Planroom (rkaplanroom.com)', how: 'Sign in → your profile / notification settings: new-project and addendum e-mails to leads@grayco-cs.com.' },
-  { id: 'mlgw', auto: false, name: 'MLGW', how: 'Register in MLGW\'s Bid Notification System (services) and the iSupplier Portal (materials) with leads@grayco-cs.com.' },
-  { id: 'central', auto: false, name: 'Southaven / Olive Branch / DeSoto County (Central Bidding)', how: 'Its bid lists need a sign-in. Central Bidding vendor account (e-mail notifications come with its paid subscription); follow those agencies; notification e-mail leads@grayco-cs.com.' },
-  { id: 'mscs-iw', auto: false, name: 'MSCS e-bids (Ion Wave)', how: 'Ion Wave asks robots not to read it. Register free at mscsprocurementservices.ionwave.net with the construction / roofing categories and leads@grayco-cs.com.' },
-  { id: 'a2h', auto: true, name: 'A2H plan room — public projects', url: 'https://www.a2hplanroom.com/projects/public' },   /* PLANSCAN */
-  { id: 'wtpr', auto: false, name: 'West Tennessee Plan Room (wtplanroom.com)', how: 'Members only ($65 a quarter): subscribe and have the weekly bulletin e-mailed to leads@grayco-cs.com.' },
-  { id: 'memphis-sp', auto: false, name: 'City of Memphis supplier portal', how: 'Become a Supplier → commodity codes for construction / roofing; e-mail leads@grayco-cs.com.' },
-  { id: 'mscaa-og', auto: false, name: 'MSCAA on OpenGov', how: 'Follow the Memphis-Shelby County Airport Authority on OpenGov Procurement; e-mail leads@grayco-cs.com.' },
-  { id: 'tn-edison', auto: false, name: 'Tennessee Edison', how: 'Register and pick the UNSPSC codes for roofing / building repair; alerts to leads@grayco-cs.com.' },
-  { id: 'arbuy', auto: false, name: 'Arkansas ARBuy', how: 'Register free with the NIGP codes for roofing / construction; e-mail leads@grayco-cs.com.' },
-  { id: 'magic', auto: false, name: 'Mississippi MAGIC', how: 'Register free as a supplier with the construction / roofing codes; e-mail leads@grayco-cs.com.' }
+  { id: 'williamson-county-tn', auto: false, name: 'Williamson County TN — bids (Vendor Registry)', how: 'The county moved its bids to Vendor Registry (12/2026), whose terms forbid automatic readers, so it is not read here. williamsoncounty-tn.gov → Purchasing → Bids & Bid Registration: register free with leads@grayco-cs.com and the construction / roofing categories; new bids then come by e-mail.' },
+  { id: 'little-rock-bonfire', auto: false, name: 'City of Little Rock — Bonfire bid portal', how: 'Little Rock posts its bids on Bonfire (littlerock.bonfirehub.com), whose robots.txt says "Disallow: /", so it is not read here. littlerock.bonfirehub.com → Register (free vendor account) with leads@grayco-cs.com and the construction / roofing commodity codes; Bonfire e-mails each new opportunity to leads@ (bids@ / leads@ mail already becomes a lead).' },
+  { id: 'pulaski-county-ar', auto: false, name: 'Pulaski County AR — purchasing (Ion Wave)', how: 'Pulaski County takes bids on Arkansas Ion Wave (arkansas.ionwave.net, a sign-in; robots refuse readers), so it is not read here. arkansas.ionwave.net → Supplier Registration (free) with leads@grayco-cs.com and the construction codes; the county\'s "Bidding Specifications" page lists the documents.' },
+  { id: 'nashville-metro', auto: false, name: 'Metro Nashville — procurement solicitations (iSupplier)', how: 'Metro Nashville\'s solicitations are in its supplier portal (a sign-in), so they are not read here. nashville.gov/departments/finance/procurement → Supplier Registration (free) with leads@grayco-cs.com and the construction / roofing commodity codes; Metro e-mails new solicitations to registered suppliers.' },
+  { id: 'bid-hosts', auto: false, name: 'Bid hosts — Bonfire, BidNet Direct, DemandStar, OpenGov Procurement, Periscope (BidSync), Bid Express', how: 'These hosts keep their bid lists behind a vendor sign-in (or ask robots not to read them), so they are not read here. Each has a free vendor registration that e-mails new bids from the agencies you follow: register each with leads@grayco-cs.com, the construction / roofing / renovation codes and the TN / AR / MS agencies. The e-mails become leads through bids@ / leads@ like any other invitation (duplicates merge).' },
+  { id: 'mlgw', auto: false, name: 'MLGW — Bid Notification System / iSupplier', how: 'MLGW\'s bid list is behind a sign-in (public.mlgw.org/bidtracker is a log-in page), so it is not read here. mlgw.com/purchasingcontracting → Current Bid Solicitations → MLGW Bid Notification Service (https://public.mlgw.org/bidtracker/) → New Users: create an account with leads@grayco-cs.com; to bid, also register on the MLGW iSupplier Portal (New Suppliers) linked on that page.' },
+  { id: 'central-bidding', auto: false, name: 'Central Bidding — Mississippi / Arkansas / Alabama agencies (centralbidding.com)', how: 'Its bid lists need a sign-in, so they are not read here. centralbidding.com → Register Now: vendor account with leads@grayco-cs.com as the e-mail. E-mail bid notifications come with a paid subscription (its Pricing page, 11/2026: $99–$109 a month, $499–$549 for 6 months or $899 a year). Then pick the Mississippi agencies (City of Southaven, City of Olive Branch, DeSoto County…) and the construction / roofing categories, with notifications to leads@grayco-cs.com.' },
+  { id: 'southaven', auto: false, name: 'City of Southaven — Central Bidding', how: 'Central Bidding vendor account (see “Central Bidding”), follow City of Southaven, notification e-mail leads@grayco-cs.com.' },
+  { id: 'olive-branch', auto: false, name: 'City of Olive Branch — bid notices', how: 'Follow the City of Olive Branch on Central Bidding (see “Central Bidding”) or its legal notices; notification e-mail leads@grayco-cs.com.' },
+  { id: 'desoto-central', auto: false, name: 'DeSoto County — Central Bidding documents', how: 'Follow DeSoto County on Central Bidding (see “Central Bidding”) for bid packages; notification e-mail leads@grayco-cs.com.' },
+  { id: 'wt-planroom', auto: false, name: 'West Tennessee Plan Room (wtplanroom.com, Jackson TN)', how: 'Members only (password protected), so it is not read here. wtplanroom.com → New Account, or call the plan room: a subscription is $65 a quarter (its Services/Rates page, 11/2026) and brings the weekly bulletin (published each Tuesday) by e-mail. Ask for the bulletin to go to leads@grayco-cs.com (one subscription may send it to several addresses).' },
+  { id: 'arbuy', auto: false, name: 'Arkansas — state eProcurement (SAP Ariba; replaced ARBuy)', how: 'Arkansas moved state purchasing from ARBuy to SAP Ariba (July 2026); ARBuy accounts were not carried over, so register again. sas.arkansas.gov/procurement → Vendor Registration & Resources → "Arkansas Vendor Registration Portal" (Ariba self-registration, free: https://745308655.sourcing3.ariba.com/ad/selfRegistration): company details, leads@grayco-cs.com as the contact e-mail, and the commodity codes for building construction, roofing and repair, so new state bids are e-mailed to leads@.' },
+  { id: 'ms-magic', auto: false, name: 'Mississippi — MAGIC procurement', how: 'dfa.ms.gov/vendors → Vendor Registration / Self Service (MAGIC eProcurement, free): register with the construction / roofing product codes and leads@grayco-cs.com as the e-mail. Mississippi cities, counties, school districts and colleges (Horn Lake, Hernando, DeSoto County Schools, Marshall and Tate counties, Northwest MS CC, Ole Miss) post their bids on the state\'s procurement search, whose site blocks automated readers — the MAGIC registration and Central Bidding are how they reach leads@.' },
+  { id: 'tn-edison', auto: false, name: 'Tennessee — Edison supplier alerts', how: 'Register in Edison and choose the UNSPSC codes for roofing / building repair; alerts go to leads@grayco-cs.com.' },
+  { id: 'mscs-ionwave', auto: false, name: 'MSCS — Ion Wave e-bid alerts', how: 'Ion Wave asks robots not to read it (robots.txt), so it is not read here. mscsprocurementservices.ionwave.net → Supplier Registration (free): company details, leads@grayco-cs.com as the contact e-mail, and the commodity codes for construction, roofing, maintenance and repair; e-mail notifications of new bid events then reach leads@.' },
+  { id: 'memphis-oracle', auto: false, name: 'City of Memphis — supplier registration and Beacon bid alerts', how: 'memphistn.gov/become-a-supplier → register as a City supplier (Purchasing Service Center) with the construction / roofing commodity codes and leads@grayco-cs.com; on the same page, "Register for Beacon Bids" (the City now shares its solicitations on Beacon, free) with leads@grayco-cs.com so new solicitations are e-mailed. The City\'s RFP page is also read here.' },
+  { id: 'shelby-notify', auto: false, name: 'Shelby County — vendor registration', how: 'No current online registration page was found: call Shelby County Purchasing (160 N Main St, Suite 500, Memphis) to keep the county vendor registration (BRN + vendor number) current with the NIGP codes for roofing / building repair and leads@grayco-cs.com as the e-mail. Its bid list is read here.' },
+  { id: 'mscaa-opengov', auto: false, name: 'MSCAA — OpenGov procurement portal', how: 'flymemphis.com/rfps-rfqs says MEM\'s bid listings are moving to OpenGov Procurement: "Register your account early" (procurement.opengov.com/signup, free) with leads@grayco-cs.com and follow the Memphis-Shelby County Airport Authority, so its bid / RFP / RFQ notices reach leads@. The airport\'s RFP page is also read here.' },
+  { id: 'munford-register', auto: false, name: 'City of Munford — bid and RFP vendor registration', how: 'Its current solicitations are read here. To be e-mailed bids too: munford.com → Bid and RFP Vendor Registration form (business name, contact, services: general construction / roofing / renovation) with leads@grayco-cs.com.' },
+  { id: 'olemiss', auto: false, name: 'University of Mississippi (Ole Miss) — current bids, RFPs, RFQs', how: 'Its "Current Bids, RFPs, RFQs, and Sole Source Notices" list (secure24.olemiss.edu) asks robots not to read it (robots.txt: Disallow /), so it is not read here. Ole Miss construction bids are also posted on Mississippi\'s procurement search: register in MAGIC (see "Mississippi — MAGIC procurement") with leads@grayco-cs.com; a person can check the list from olemiss.edu/procurement/purchasing.' },
+  { id: 'msstate-planroom', auto: false, name: 'Mississippi State University — plan room (plans.fm.msstate.edu)', how: 'A public ReproConnect plan room like A2H\'s, but its terms of use forbid "systematically collecting" its content and data mining, so it is not read here. Starkville / Meridian work: a person checks the public list now and then; downloading plans needs a plan-room login.' }
 ];
 
 /* ── events (one listener on the inbox; nothing per card) ─────────────────── */
@@ -171156,6 +171197,19 @@ function staffPick(sel){
   return '<option value="">— leave it for an admin to assign —</option>' + l.map(function(u){ return '<option value="' + esc(low(u.email)) + '"' + (low(sel) === low(u.email) ? ' selected' : '') + '>' + esc(nm(u)) + (u.role ? ' — ' + esc(u.role) : '') + '</option>'; }).join('');
 }
 function guessService(t){ t = low(t); if (/\bmold|mould/.test(t)) return 'mold'; if (/asbestos/.test(t)) return 'asbestos'; if (/\blead paint|\blead test/.test(t)) return 'lead'; if (/water|flood|leak|pipe/.test(t)) return 'water'; if (/fire|smoke|soot/.test(t)) return 'fire'; if (/storm|tree|tarp|board/.test(t)) return 'storm'; if (/roof|shingle/.test(t)) return 'roofing'; if (/addition/.test(t)) return 'addition'; if (/build-?out|tenant|office space|commercial/.test(t)) return 'buildout'; if (/insurance|claim|adjuster/.test(t)) return 'insrepair'; if (/remodel|renovat|kitchen|bath/.test(t)) return 'remodel'; return ''; }
+/* patch LEADSTEP: is this caller in the CRM already? The same rules as "Already in the CRM" on the lead page (LEADSRC2 matchesFor); a hint only */
+function callKnown(phone, address, name){
+  try {
+    var p = d10(phone).length === 10 ? tidy(phone) : '', a = /\d+\s+\S{2,}/.test(s(address)) ? s(address) : ''; if (!p && !a) return '';
+    if (!W._gcLeadSrc2 || !W._gcLeadSrc2.matchesFor) return '';
+    var done = function(r){ return /complet|closed|paid|done/i.test(s(r.status)); };
+    var M = arr(W._gcLeadSrc2.matchesFor({ id: '__call__', phone: p, address: a, name: s(name) })).sort(function(x, y){ return (x.kind === 'job' && !done(x.rec) ? 0 : 1) - (y.kind === 'job' && !done(y.rec) ? 0 : 1); });
+    if (!M.length) return '';
+    if (isMM()) return '⚠ This caller may already be in the CRM. Ask the office.';
+    var one = function(x){ var r = x.rec, po = s(r.autoPO || r.po); return (x.kind === 'job' ? (done(r) ? 'finished job ' : 'open job ') + (po ? po + ' ' : '') : 'lead ') + '<b>' + esc(s(r.name) || s(r.client) || po || 'no name') + '</b>' + (s(r.pm) ? ' (PM ' + esc(r.pm) + ')' : ''); };
+    return '⚠ Already in the CRM: ' + M.slice(0, 3).map(one).join(' · ') + (M.length > 3 ? ' and ' + (M.length - 3) + ' more' : '') + '. Is this call about that? You can still save a new lead.';
+  } catch (e) { return ''; }
+}
 function openForm(pre){
   if (!canLog()) { toast('Logging a phone call lead is for the office, admins and marketing.'); return null; }
   pre = pre || {};
@@ -171166,6 +171220,7 @@ function openForm(pre){
   ov.innerHTML = '<div class="mko-box" role="dialog" aria-label="Log a phone call lead"><div class="mko-hd"><b>📞 Log a phone call lead</b><button type="button" class="mko-x" data-cl-x aria-label="Close">✕</button></div>'
     + '<div class="mko-note">For every call that is a real lead (not LSA / website — those come in by themselves). Nothing is sent to the caller.</div>'
     + '<div class="mko-g2"><label>Name<input data-cl="name" autocomplete="off" value="' + esc(pre.name) + '"></label><label>Phone<input data-cl="phone" type="tel" inputmode="tel" value="' + esc(tidy(pre.phone)) + '"></label></div>'
+    + '<div data-cl-known role="status" hidden style="margin:6px 0;padding:7px 10px;border-radius:8px;background:#fef9c3;border:1px solid #facc15;color:#1f2937"></div>'   /* patch LEADSTEP */
     + '<label>What they need<textarea data-cl="need" rows="3">' + esc(pre.need) + '</textarea></label>'
     + '<div class="mko-g2"><label>Service / company<select data-cl="service">' + svcOpts(sv) + '</select></label><label>Address<input data-cl="address" value="' + esc(pre.address) + '"></label></div>'
     + '<label>How did you hear about us? <span class="mko-req">*</span><select data-cl="heard" required><option value="__pick__">— ask the caller —</option>' + heardOpts(heardSel) + '</select></label>'
@@ -171190,6 +171245,8 @@ function openForm(pre){
     if (!touchedTo && q('to') && r.who && r.who.email) { q('to').value = r.who.email; if (q('to').value !== r.who.email) q('to').value = ''; }
   }
   ov.addEventListener('change', function(e){ if (e.target === q('to')) touchedTo = true; sync(); });
+  var kT = 0, known = function(){ var k = ov.querySelector('[data-cl-known]'), h = callKnown(q('phone').value, q('address').value, q('name').value); if (k && k.__h !== h) { k.__h = h; k.innerHTML = h; k.hidden = !h; } };   /* patch LEADSTEP */
+  ov.addEventListener('input', function(e){ if (e.target !== q('phone') && e.target !== q('address')) return; clearTimeout(kT); kT = later(known, 350); }); known();
   ov.addEventListener('input', function(e){ if (e.target === q('need') && !q('service').value) { var g = guessService(q('need').value); if (g) { q('service').value = g; sync(); } } });
   ov.addEventListener('click', function(e){
     var t = e.target;
@@ -212731,7 +212788,7 @@ function wbHtml(){
   var h = '<div class="wb-hd"><b>🔎 Watched boards</b><span class="wb-sub">' + auto.length + ' read automatically' + (mail ? ' · ' + mail + ' by e-mail alert' : '') + ' · last check ' + (last ? esc(new Date(last).toLocaleString()) : 'not yet') + '</span><span style="flex:1"></span>' +
     (isAdmin() ? '<button type="button" data-wb="run">↻ Check now</button>' : '') + '</div><div class="wb-list">';
   h += auto.map(function(x){
-    var w = watch[x.id], line = !w ? 'not checked yet' : w.off ? 'switched off' : (w.why ? '⚠️ ' + esc(w.why) : esc(w.parsed || 0) + ' read · ' + esc(w.matched || 0) + ' matched · ' + esc(w.added || 0) + ' new') + ' · ' + esc(s(w.at) ? new Date(w.at).toLocaleString() : '');
+    var w = watch[x.id], line = !w ? 'not checked yet' : w.off ? 'switched off' : (w.why && w.ok !== true ? '⚠️ ' + esc(w.why) : w.why ? esc(w.why) : esc(w.parsed || 0) + ' read · ' + esc(w.matched || 0) + ' matched · ' + esc(w.added || 0) + ' new')/* patch LEADSTEP */ + ' · ' + esc(s(w.at) ? new Date(w.at).toLocaleString() : '');
     return '<div class="wb-r"><span>' + esc(x.name) + '</span><span class="wb-sub">' + line + '</span></div>';
   }).join('') || '<div class="wb-sub">No boards listed yet.</div>';
   return h + '</div>';
