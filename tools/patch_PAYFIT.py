@@ -52,3 +52,17 @@ STICK = [
 """)]
 STAMP = [("    r.updatedAt = now; if (!r.savedAt) r.savedAt = now; n++;\n  }\n  LAST[key] = next;", "    var was = Date.parse(r.updatedAt || ''); r.updatedAt = /^inv(s|oices)$/.test(key) && was >= Date.parse(now) ? new Date(was + 1).toISOString() : now;   /* patch PAYFIT: a changed bill is never stamped earlier than the copy it changes (saved by a computer whose clock is fast): the change did not leave this computer */\n    if (!r.savedAt) r.savedAt = now; n++;\n  }\n  LAST[key] = next;")]
 go('tools/statusfix_core.js', STAMP); go('tools/acctstick_tail.js', STICK); go('tools/paydetail_tail.js', DET); go('index.html', DET + STICK + STAMP)
+
+# 2: the last stamp before the disk (index.html, "a record that changed is stamped when it is written") lowered it again on a computer with the right clock
+P = os.path.join(R, 'index.html'); t = open(P, encoding='utf-8', newline='').read()
+A = """        now = now || new Date().toISOString();
+        try{ r.updatedAt = now; }catch(e){}
+"""
+B = """        now = now || new Date().toISOString();
+        var was = /^inv(s|oices)$/.test(k) ? Date.parse(u) || 0 : 0;   /* patch PAYFIT (2): a changed bill is never stamped earlier than it was */
+        try{ r.updatedAt = was >= Date.parse(now) ? new Date(was + 1).toISOString() : now; }catch(e){}
+"""
+if 'patch PAYFIT (2)' in t: print('index.html (2): already patched')
+elif t.count(A) != 1: print('patch_PAYFIT: index.html (2) has the place %d times' % t.count(A)); sys.exit(1)
+else:
+    open(P + '.tmp', 'w', encoding='utf-8', newline='').write(t.replace(A, B)); os.replace(P + '.tmp', P); print('index.html (2): patched PAYFIT')
