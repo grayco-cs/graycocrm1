@@ -1,0 +1,20 @@
+/* test_PAYFIT_fn.mjs [repo] — patch PAYFIT (12/27) without a browser: a bill paid in full and then corrected to more keeps what was paid and shows the rest open, once. Made-up bills only. */
+import path from 'path'; import { createRequire } from 'module';
+const R = path.resolve(process.argv[2] || '.'), J = createRequire(import.meta.url)(R + '/onesource-core.js').inv; let p = 0, f = 0;
+const eq = (a, b, m) => { a === b ? p++ : f++; console.log((a === b ? '  ok ' : '  FAIL ') + m + (a === b ? '' : '  got ' + a + ', want ' + b)); }, T = n => '2026-12-28T15:' + String(n).padStart(2, '0') + ':00.000Z', st = r => [r.status, r.paid, J.got(r), J.balance(r), (r.payments || []).length].join(' ');
+for (const type of ['sub', 'supplier', 'client']) {
+  const open = { id: 'B', type, amt: 500, status: type === 'client' ? 'sent' : 'approved', updatedAt: T(0) }, h = { id: 'H1', kind: 'record', at: T(5), by: 'Sam', of: 500, got: 500, prev: { status: open.status } };
+  const paid = { ...open, status: 'paid', paid: true, paidDate: '2026-12-28', amountPaid: 500, openBalance: 0, checkNo: '4470', payInfo: { method: 'check', ref: '4470' }, payHistory: [h], updatedAt: T(5) };
+  eq(J.payFit(paid) === paid, true, type + ': a paid bill is left alone');
+  const z = J.payFit({ ...paid, amt: 700, updatedAt: T(9) }); eq(st(z), 'partial false 500 200 1', type + ': corrected to 700 here: 500 paid, 200 open'); eq(z.payments[0].checkNo + ' ' + z.payments[0].date + ' ' + (z.updatedAt > T(9)), '4470 2026-12-28 true', type + ': the check stays on it, and this copy is the newer one');
+  eq(J.payFit(z) === z, true, type + ': done once');
+  const far = J.join({ ...open, amt: 700, updatedAt: T(8) }, paid); eq(st(J.payFit(far)), 'partial false 500 200 1', type + ': corrected on a computer that had not seen the payment');
+  const both = J.payFit(J.join(J.payFit(far), z)); eq(st(both), 'partial false 500 200 1', type + ': the two meet again: once');
+  eq(st(J.payFit({ ...z, status: 'paid', paid: true, openBalance: 0 }, true)), 'partial false 500 200 1', type + ': the old "paid" of that same payment laid over it again changes nothing');
+  const done = { ...z, status: 'paid', paid: true, amountPaid: 700, openBalance: 0, updatedAt: T(20) }; eq(J.payFit(done) === done, true, type + ': marked paid afterwards: stays paid');
+  const un = { ...paid, amt: 700, payHistory: [{ ...h, undone: true }, { id: 'H2', kind: 'undo', at: T(7), undid: 'H1' }] }; eq(J.payFit(un) === un, true, type + ': an undone payment gives nothing back');
+  const old = { ...paid, amt: 700, payHistory: [{ ...h, of: undefined, got: undefined }] }; eq(J.payFit(old) === old, true, type + ': a payment from before this version is not touched');
+  const less = { ...paid, amt: 400 }; eq(J.payFit(less) === less, true, type + ': corrected to less: not touched');
+  const rows = { ...paid, amt: 700, payments: [{ id: 'P1', amount: 200, date: '2026-12-20' }, { id: 'PD_x', amount: 300, date: '2026-12-28' }] }; eq(st(J.payFit(rows)), 'partial false 500 200 2', type + ': paid in two parts: both stay, 200 open');
+}
+console.log(`PAYFIT_fn: ${p} passed, ${f} failed`); process.exit(f ? 1 : 0);

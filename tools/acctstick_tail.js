@@ -184,6 +184,7 @@ function payKeep(L, list){
 function fixRec(L, r){
   if (L !== 'invs' || !IV()) return fixRec0(L, r, null);
   var id = rid(L, r); if (!id) return null; var a = payFix(id, r), M = DL.invs && DL.invs[id], b = M ? fixRec0(L, a, { payments: 1, at: M.payments ? s(M.payments.at0) || s(M.payments.at) : '', live: IV().rows(a).length }) : null;
+  var y = b || a, z = IV().payFit ? IV().payFit(y) : y; if (z !== y) return z;   /* patch PAYFIT */
   return b || (a !== r ? a : null);
 }
 /* patch PAYKEEP: the fields a payment writes: a decision made on a screen that did not know the bill's newest payment yet does not count against it */
@@ -191,8 +192,10 @@ function paySeen(L, f){ return L === 'invs' && !!IV() && !!IV().payKnown && IV()
 function fixRec0(L, r, pay){
   var id = rid(L, r); if (!id) return null; var M = DL[L] && DL[L][id]; if (!M) return null;
   var o = null, top = '';
+  var kn = L === 'invs' && r.payFit && IV() && IV().payKnown ? IV().payKnown(r) : '', kt = kn ? new Date((Date.parse(kn) || 0) + 15000).toISOString() : '';   /* patch PAYFIT: that payment closed a smaller bill; what is written on the bill now follows its row */
   Object.keys(M).forEach(function(f){
     var E = M[f]; if (!E) return;
+    if (kn && s(E.h) === kn && s(E.at) <= kt && (MONEYF[f] || paySeen(L, f))) return;
     if (pay && (f === 'payments' || (MONEYF[f] && ((pay.at && (E.pf || s(E.at) <= pay.at)) || (pay.live && f === 'status' && /^(sent|overdue|outstanding|partial|draft|)$/.test(low(E.v))))))) return;   /* follows the payments */
     if (paySeen(L, f) && s(E.h !== undefined ? E.h : E.at) < IV().payKnown(r)) return;   /* patch PAYKEEP */
     if (f === 'onlinePays' && L === 'invs') return;   /* patch PAYMARK: marks are only added (the join in payFix), never set back to an older list */
@@ -209,7 +212,7 @@ function fixRec0(L, r, pay){
   return o;
 }
 function guard(key, list){
-  var L = lk(key); if (!L || !Array.isArray(list) || (!DL[L] && !(L === 'invs' && DL.invpay))) return list;
+  var L = lk(key); if (!L || !Array.isArray(list) || (!DL[L] && L !== 'invs')) return list;   /* patch PAYFIT: bills always */
   var out = null;
   for (var i = 0; i < list.length; i++) { var r = list[i]; if (!isObj(r)) continue; var f = fixRec(L, r); if (f) { out = out || list.slice(); out[i] = f; } }
   if (out) STATS.restored += out.filter(function(x, i){ return x !== list[i]; }).length;
