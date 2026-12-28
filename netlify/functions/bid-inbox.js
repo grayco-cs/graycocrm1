@@ -701,6 +701,7 @@ function normCity(c){ return low(c).replace(/,.*$/, '').replace(/\b(tn|ms|ar|ten
 function normNum(n){ const v = low(n).replace(/[^a-z0-9]+/g, ''); return v.length >= 4 ? v : ''; }
 function tokens(t){ return normTitle(t).split(' ').filter(Boolean); }
 function jaccard(a, b){ const A = {}, B = {}; a.forEach(x => A[x] = 1); b.forEach(x => B[x] = 1); const all = Object.keys(Object.assign({}, A, B)); if (!all.length) return 0; return all.filter(x => A[x] && B[x]).length / all.length; }
+function holds(a, b){ const x = a.length <= b.length ? a : b, y = {}; (x === a ? b : a).forEach(w => { y[w] = 1; }); return x.length >= 4 && x.every(w => y[w]); }
 function dayOf(due){ return s(due).slice(0, 10); }
 function dueGap(a, b){ if (!a || !b) return 0; return Math.abs(Date.parse(dayOf(a)) - Date.parse(dayOf(b))) / 86400000; }
 function liveTarget(items, it){ let x = it, n = 0; while (x && x.status === 'merged' && x.mergedInto && n++ < 10) x = items.find(y => y.id === x.mergedInto) || null; return x || it; }
@@ -729,6 +730,7 @@ function findMatch(items, rec){
       const sameDay = rec.bidDue && it.bidDue && dayOf(rec.bidDue) === dayOf(it.bidDue);
       if (j >= 0.67 && city && ic && (sameDay || !rec.bidDue || !it.bidDue || rec.addendum)) sc = j;
       else if (j >= 0.8 && sameDay) sc = j;
+      else if (sameDay && !(num && normNum(it.bidNumber)) && holds(tk, tokens(it.title))) sc = 0.8;   /* BIDSITES: the plan room's short name of the architect's long one, bids due the same day */
     }
     if (sc > bestScore) { bestScore = sc; best = it; }
   }

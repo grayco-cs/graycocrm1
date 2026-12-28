@@ -15,7 +15,7 @@ const s = v => (v == null ? '' : String(v)), one = v => s(v).replace(/\s+/g, ' '
 /* West Tennessee: the counties a statewide list is kept for */
 const WEST = /\b(Shelby|Tipton|Fayette|Lauderdale|Haywood|Hardeman|Madison|Dyer|Crockett|McNairy|Gibson|Chester|Lake|Obion|Weakley|Henry|Henderson|Hardin|Carroll|Decatur|Benton)\b/i;
 /* a state list names the park or the town, not the county: near ones get their town, far ones (East Tennessee) stay out */
-const PARKS = [[/fuller/i, 'Memphis'], [/meeman/i, 'Millington'], [/fort pillow/i, 'Henning'], [/reelfoot/i, 'Tiptonville'], [/chickasaw/i, 'Henderson'], [/big hill pond/i, 'Pocahontas'], [/pickwick/i, 'Counce'], [/natchez trace/i, 'Wildersville'], [/pinson/i, 'Pinson'], [/big cypress/i, 'Greenfield'], [/paris landing/i, 'Buchanan'], [/wolf river|ghost river/i, 'Memphis'], [/middle fork/i, 'Jackson']];
+const PARKS = [[/fuller/i, 'Memphis'], [/meeman/i, 'Millington'], [/herb parsons/i, 'Collierville'], [/glenn springs/i, 'Drummonds'], [/fort pillow/i, 'Henning'], [/reelfoot/i, 'Tiptonville'], [/chickasaw/i, 'Henderson'], [/big hill pond/i, 'Pocahontas'], [/pickwick/i, 'Counce'], [/natchez trace/i, 'Wildersville'], [/pinson/i, 'Pinson'], [/big cypress/i, 'Greenfield'], [/paris landing/i, 'Buchanan'], [/wolf river|ghost river/i, 'Memphis'], [/middle fork/i, 'Jackson']];
 const FAR = /\b(Roan|Knox(?:ville)?|Chattanooga|Johnson City|Kingsport|Bristol|Greeneville|Sevier|Gatlinburg|Morristown|Cumberland Gap|Norris Dam|Big Ridge|Warriors.? Path|Panther Creek|Sycamore Shoals|Rocky Fork|Harrison Bay|Hiwassee|Ocoee|Frozen Head|Cleveland|Oak Ridge|Maryville|Erwin|Mountain City|Elizabethton|Rogersville|Hamblen|Hawkins|Sullivan County|Washington County|Carter County|Unicoi|Blount|Loudon|Anderson County|Campbell County|Claiborne|Hamilton County|Bradley County|McMinn|Monroe County|Polk County|Rhea|Meigs|Roane)\b/i;
 function parkCity(t){ const p = PARKS.find(x => x[0].test(t)); return p ? p[1] : ''; }
 
@@ -35,7 +35,8 @@ function parseRows(html, base, opt, H){
     const cells = (raw.match(/<t[dh]\b[^>]*>[\s\S]*?(?=<\/t[dh]>|<t[dh]\b|$)/gi) || []).map(txt), links = [];
     raw.replace(/<a\b[^>]*href\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi, (x, a, b, tx) => { const h = s(a || b); if (h && !/^(mailto|tel|javascript):|^\s*mailto/i.test(h)) links.push({ href: H.absUrl(h, base), text: txt(tx) }); return x; });
     const c = { cells, raw, text: txt(raw), links, hrefs: links.map(l => l.href) };
-    let r = null; try { r = opt.map(c, H); } catch (e) { r = null; }
+    let rs = null; try { rs = opt.map(c, H); } catch (e) { rs = null; }
+    for (const r of [].concat(rs || [])) {   /* one line can hold several bids (the City of Memphis notice) */
     if (!r || !one(r.title)) continue;
     const title = one(r.title).replace(/\.pdf$/i, '').slice(0, 180), number = one(r.number);
     const id = r.id ? s(r.id) : number ? number.toLowerCase().replace(/[^a-z0-9]+/g, '') : H.sha256(title.toLowerCase()).slice(0, 16);
@@ -44,6 +45,7 @@ function parseRows(html, base, opt, H){
     if (!status && !r.due && r.posted && opt.maxAgeDays) { const d = Date.parse(H.isoDay(r.posted) + 'T12:00:00'); if (isFinite(d) && d < Date.now() - opt.maxAgeDays * 86400000) status = 'closed'; }
     out.push({ id, title, number, due: r.due || '', url: r.url || c.hrefs[0] || H.absUrl('#' + encodeURIComponent(number || title.slice(0, 50)), base), context: one((r.posted ? 'Posted ' + one(r.posted) + '. ' : '') + (r.context != null ? r.context : c.text)).slice(0, 600),
       status, city: r.city || '', state: r.state || '', gc: r.gc || '', owner: r.owner || '', preBid: r.preBid || '', dueSlip: r.note || '' });
+    }
   }
   return out;
 }
@@ -53,10 +55,11 @@ function parseRows(html, base, opt, H){
 const cut = (t, re) => { const m = re.exec(t); return m ? one(m[1]).replace(/[\s,;:.]+$/, '') : ''; };
 function noticeParts(text){
   let t = one(text).replace(/^View\s*/, '').replace(/\s*\.\.\. more$/i, '').replace(/\s*(?:(?:Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec)[a-z]*\.?[\d,\s]*(?:20\d\d)?,?\s*)+B[dD]\d+\s*$/, '').replace(/\?\s+(?=[A-Z])/g, '; ').replace(/•/g, ';');
-  const title = cut(t, /CONSTRUCTION OF:\s*(.{6,120}?)(?=\s\d{2,5}\s+[A-Z]|\s(?:Plans|Specifications|Bid)\b|(?<!\b(?:Inc|Co|St|Dr|Ave))\.\s|$)/i)
-    || cut(t, /MEMPHIS, TENNESSEE ([A-Z][A-Z0-9 &,'’/.-]{8,120}?)(?=\s+CONTRACT NO|\s+NOTICE TO)/)
+  const title = cut(t, /(?:requesting|inviting|seeking) Bids for the construction of the following Projects?:\s*(.{6,140}?)(?=\s+(?:Bids|Sealed Bids|The Project)\b|\.\s|$)/i)
+    || cut(t, /CONSTRUCTION OF:\s*(.{6,120}?)(?=\s\d{2,5}\s+[A-Z]|\s(?:Plans|Specifications|Bid)\b|(?<!\b(?:Inc|Co|St|Dr|Ave))\.\s|$)/i)
+    || cut(t, /MEMPHIS, TENNESSEE (?:CONTRACT NAME:?\s+)?(?:MLGW\s+)?([A-Z][A-Z0-9 &,'’/.-]{8,120}?)(?=\s+CONTRACT NO|\s+NOTICE TO)/)
     || cut(t, /\b(?:RFP|IFB|RFQ|RFB)\s*#?\s*\w*\d\w*\s+(.{6,140}?)(?=\s*;?\s*(?:(?:RFP|IFB|RFQ|Bid)\s+)?Due Date)/i)
-    || cut(t, /Bid (?:number|no\.?)\s*[A-Z]*\d+,\s*(.{6,140}?)(?=\s\(|\.\s|$)/i)
+    || cut(t, /Bid (?:number|no\.?)\s*[A-Z]*-?\d+\s*[,–—-]\s*(.{6,140}?)(?=\s\(|\.\s|$)/i)
     || cut(t, /(?:furnishing|installation of|seeking bids for|bids for)?\s*the following(?: projects?)?\s*:\s*;?\s*(?:(?:the )?installation of the following(?: projects?)?\s*:\s*;?\s*)?(.{4,170}?)(?=\s+(?:RFP TIMELINE|The deadline|All vendors|The selection|Specification)|\.\s|$)/i)
     || cut(t, /\b1\.\s+(.{8,140}?)(?=,?\s+(?:some of which|and\s+2\.)|\.\s)/)
     || cut(t, /\bfor (?:the )?((?:construction|furnishing|installation|renovation|repair|replacement|demolition|removal|roof|painting|abatement|improvements?)\b.{4,140}?)(?=\.\s|\swill be\b|,?\s+(?:RFQ|RFP|IFB|in accordance|located at)\b|$)/i)
@@ -66,9 +69,25 @@ function noticeParts(text){
   const num = cut(t, /\b((?:RFP|IFB|RFQ|RFB)\s*#?\s*\d[\w-]*)/i) || cut(t, /Bid (?:number|no\.?)\s*([A-Z]*\d{4,})/i) || cut(t, /SEALED BID[\s-]*([A-Z]*\d{5,})/i) || cut(t, /CONTRACT NO[.:]*\s*([A-Z]?\d{3,})/);
   return { text: t, title, owner: /^(?:a |an |office)/i.test(owner) ? '' : owner, number: num.replace(/#/, ' ').replace(/\s+/g, ' ') };
 }
+/* the City of Memphis puts all its bids of the week in ONE notice: "DUE JANUARY 6, 2027 (1) RFQ/ITB #395777 FENCING … Project Note: … (2) …": one line each */
+function cityLot(text, H){
+  const t = one(text), out = []; if (!/City of Memphis Purchasing Agent/i.test(t) || !/\(\d{1,2}\)\s*(?:RFQ|RFP|IFB|ITB|RFB)/.test(t)) return out;
+  const end = '(?=\\s+(?:DIVISION:|Project Notes?\\b|\\(\\d{1,2}\\)\\s*(?:RFQ|RFP|IFB|ITB|RFB)|DUE [A-Z]+ \\d|REQUESTS? FOR (?:PROPOSALS|QUAL)|CONSTRUCTION PROJECTS|GOODS AND|For additional|By Order|This RF|A Mandatory)|$)';
+  const re = new RegExp('\\bDUE ([A-Z]+ \\d{1,2},? 20\\d\\d)|\\(\\d{1,2}\\)\\s*(RFQ|RFP|IFB|ITB|RFB)(?:/ITB)?\\s*#?\\s*(\\d{4,})\\s+(.{4,170}?)' + end, 'g'); let m, due = '', last = null;
+  while ((m = re.exec(t))) {
+    if (last) { last.context = one(last.title + '. ' + t.slice(last.at, m.index)); delete last.at; last = null; }
+    if (m[1]) { due = H.isoDay(m[1]); continue; }
+    last = { id: 'mem' + m[3], number: m[2] + ' ' + m[3], title: one(m[4]).replace(/[\s.]+$/, ''), due: due ? due + 'T12:00' : '', owner: 'City of Memphis', at: re.lastIndex, url: '' }; out.push(last);
+  }
+  if (last) { last.context = one(last.title + '. ' + t.slice(last.at)); delete last.at; }
+  return out;
+}
 const PRESS_DAY = d => { const x = new Date(d + 'T12:00:00Z'), w = x.getUTCDay(); if (w === 6) x.setUTCDate(x.getUTCDate() - 1); if (w === 0) x.setUTCDate(x.getUTCDate() - 2); return x.toISOString().slice(0, 10); };
 const press = d => 'https://www.memphisdailynews.com/notices/' + d.slice(0, 4) + '/' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+d.slice(5, 7) - 1] + '/' + d.slice(8, 10) + '/';
-const pressBefore = d => { const x = new Date(PRESS_DAY(d) + 'T12:00:00Z'), w = x.getUTCDay(); x.setUTCDate(x.getUTCDate() - (w === 5 ? 1 : w + 2)); return press(x.toISOString().slice(0, 10)); };   /* + last Friday's paper (the big legal-notice day); on a Friday, Thursday's */
+const pressBack = (d, n) => { const x = new Date(PRESS_DAY(d) + 'T12:00:00Z'), out = []; while (out.length < n) { x.setUTCDate(x.getUTCDate() - 1); if (x.getUTCDay() % 6) out.push(x.toISOString().slice(0, 10)); } return out; };
+/* every morning: today's paper, the one before it (today's may not be up yet) and last Friday's (the big legal-notice day). The FIRST look goes back 16 papers:
+   a bid due in January was printed once or twice early in December */
+const pressAlso = (d, first) => { const b = pressBack(d, 16), fri = b.find(x => new Date(x + 'T12:00:00Z').getUTCDay() === 5); return (first ? b : [b[0]].concat(fri !== b[0] ? [fri] : [])).map(press); };
 
 /* the second date of "posted <br> due", with the slips a person types there ("01/042027") */
 function slipDate(t){ const m = /(\d{1,2})\/(\d{1,2})\/?(20\d\d)/.exec(s(t)); return m ? m[1].padStart(2, '0') + '/' + m[2].padStart(2, '0') + '/' + m[3] : ''; }
@@ -81,8 +100,8 @@ const ASK = /\b(bids?|rfp|rfq|rfb|proposals?|sealed|solicitation|advertis\w+|con
 
 const ADD = [
   { id: 'daily-news', name: 'The Daily News (Memphis) — bid notices in the legal notices', label: 'Legal notice (The Daily News)', owner: '', city: 'Memphis', state: 'TN', kind: 'rows', slowMs: 28000,
-    url: 'https://www.memphisdailynews.com/notices/', urlFor: d => press(PRESS_DAY(d)), also: d => [pressBefore(d)], emptyRe: /PUBLIC NOTICES|Notices/i,
-    rows: { from: /<a id="bid"/i, to: /<a id="(?!bid")/i, map: (c, H) => { const k = /\bB[dD](\d{4,})\b/.exec(c.text); if (!k) return null; const p = noticeParts(c.cells[2] || c.text);
+    url: 'https://www.memphisdailynews.com/notices/', urlFor: d => press(PRESS_DAY(d)), also: pressAlso, alsoPauseMs: 3000, emptyRe: /PUBLIC NOTICES|Notices/i,
+    rows: { from: /<a id="bid"/i, to: /<a id="(?!bid")/i, map: (c, H) => { const k = /\bB[dD](\d{4,})\b/.exec(c.text); if (!k) return null; const lot = cityLot(c.cells[2] || c.text, H); if (lot.length) return lot; const p = noticeParts(c.cells[2] || c.text);
       if (/Light, Gas and Water/i.test(p.text) && /for furnishing/i.test(p.text) && !/\b(labor|install|construct|repair|renovat|roof|paint|demoli|maintenance|services?)\w*/i.test(p.text.replace(/specialist.*$/i, ''))) return null;   /* goods for the utility: MLGW's own list by e-mail */
       return { id: k[1], title: p.title, number: p.number, owner: p.owner, due: H.firstDue(p.text), context: p.text, url: '' }; } } },
   { id: 'tn-gobid', name: 'State of Tennessee — GO-BID: bids of towns and counties with state grant money (West TN)', label: 'GO-BID (state grants)', owner: '', city: '', state: 'TN', kind: 'rows',
@@ -91,7 +110,8 @@ const ADD = [
   { id: 'hubcity-room', name: 'Hub City Blueprint (Jackson TN) — public plan room', label: 'Hub City plan room', owner: '', city: '', state: 'TN', kind: 'rows', url: 'https://planroom.hubcityblueprint.com/', rows: hub },
   { id: 'tlm-bids', name: 'TLM Associates (architects, Jackson TN) — projects out for bid', label: 'TLM Associates (architect)', owner: '', city: '', state: 'TN', kind: 'rows', url: 'https://tlmae.com/bids/', companyIs: 'designer',
     rows: { row: /<h4[^>]*fusion-title-heading[\s\S]*?(?=<h4[^>]*fusion-title-heading|<\/main>|$)/, map: (c, H) => { const t = /<h4[^>]*>([\s\S]*?)<\/h4>/i.exec(c.raw), d = /Bids Due:\s*([A-Z][a-z]+ \d{1,2},\s*20\d\d(?:,? at [\d:]+ [ap]\.?m)?)/i.exec(c.text), n = /Job No\.\s*([\w-]+)/.exec(c.text); return t && d ? { title: H.htmlToText(t[1]), due: H.firstDue('Bids due: ' + d[1]), number: n ? n[1] : '', gc: 'TLM Associates', url: c.hrefs.find(h => /DisplayJob/.test(h)) || '', preBid: H.isoDay((/Prebid[^.]*?((?:January|February|March|April|May|June|July|August|September|October|November|December) \d{1,2}, 20\d\d)/i.exec(c.text) || [])[1] || '') } : null; } } },
-  { id: 'midsouth-room', name: 'Mid-South Planroom — public jobs', label: 'Mid-South plan room', owner: '', city: '', state: '', kind: 'rka', companyIs: 'owner', radius: true, noAi: true, pages: 2, url: 'https://www.midsouthplanroom.com/projects/public?status=bidding' },
+  { id: 'midsouth-room', name: 'Mid-South Planroom — public jobs', label: 'Mid-South plan room', owner: '', city: '', state: '', kind: 'rka', companyIs: 'designer', radius: true, noAi: true, pages: 2, url: 'https://www.midsouthplanroom.com/projects/public?status=bidding' },
+  { id: 'mills-room', name: 'Mills & Mills Architects (North Mississippi) — public plan room', label: 'Mills & Mills plan room', owner: '', city: '', state: 'MS', kind: 'rka', companyIs: 'designer', radius: true, noAi: true, pages: 2, url: 'https://www.millsandmillsplans.com/projects/public?status=bidding' },
   { id: 'tbr-bids', name: 'Tennessee Board of Regents — construction bids (community and technical colleges)', label: 'TN Board of Regents', owner: 'Tennessee Board of Regents', city: '', state: 'TN', kind: 'rows', url: 'https://www.tbr.edu/facilities/construction-bid', emptyRe: /Solicitor|no (?:current )?bids/i,
     rows: { map: (c, H) => { if (c.cells.length < 4) return null; const p = c.raw.split(/<td\b/i)[2] || '', L = H.htmlToText(p.slice(p.indexOf('>') + 1)).split(/\n+/).map(one).filter(Boolean), w = /\bin ([A-Z][A-Za-z. ]+?),? TN\b/.exec(c.cells[1]), n = /\b(\d{3}[\d/]*-\d\d-\d{4}[A-Z]*)\b/.exec(c.cells[1]); if (!n) return null;
       const i = L.findIndex(x => x.indexOf(n[1]) >= 0), school = L[i + 1] || '', name = L[i + 2] || c.cells[2]; return { title: name.replace(/\s*\|\s*/g, ': '), number: 'SBC ' + n[1], due: H.firstDue('Bids due ' + c.cells[0]), city: w ? w[1] : '', owner: school, gc: c.cells[3].split(/\s*Contact:/)[0], context: school + '. ' + c.cells[2], status: w && FAR.test(w[1]) ? 'far' : '' }; } }, companyIs: 'designer' },
@@ -161,4 +181,4 @@ function apply(list){
   ADD.concat(SIGN).forEach(x => { if (!have[x.id]) list.push(x); });
   return list;
 }
-module.exports = { REV, ADD, SIGN, FIX, apply, parseRows, noticeParts, press, PRESS_DAY, pressBefore, parkCity, WEST, FAR };
+module.exports = { REV, ADD, SIGN, FIX, apply, parseRows, noticeParts, press, PRESS_DAY, pressAlso, parkCity, WEST, FAR };

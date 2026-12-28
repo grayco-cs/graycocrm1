@@ -54,7 +54,7 @@ const PAUSE_MS = 1500, TIMEOUT_MS = 10000, MAX_PAGE = 3 * 1024 * 1024, CONCURREN
    auto:false → e-mail alerts to leads@ (login needed, or automated reading not allowed);
                 listed so the CRM can show how to sign up.                         */
 /* West Tennessee counties / towns within about 100 miles of Memphis (STREAM lists the whole state) */
-const TN_WEST = /\b(Shelby|Fayette|Tipton|Lauderdale|Haywood|Hardeman|Madison|Crockett|Dyer|Gibson|Chester|Henderson|McNairy|Obion|Weakley|Hardin|Memphis|Millington|Bartlett|Germantown|Collierville|Covington|Somerville|Union City|Dyersburg)\b/;
+const TN_WEST = /\b(Shelby|Fayette|Tipton|Lauderdale|Haywood|Hardeman|Madison|Crockett|Dyer|Gibson|Chester|Henderson|McNairy|Obion|Weakley|Hardin|Memphis|Millington|Bartlett|Germantown|Collierville|Covington|Somerville|Union City|Dyersburg|Arlington|Lakeland|Bolivar|Brownsville|Ripley|Henning|Tiptonville|Savannah|Selmer|Trenton|Humboldt|Milan)\b/;
 /* PLANSCAN3 (owner 12/9: "anything within 150 miles of Memphis, Little Rock and Nashville"): the State's STREAM list is kept for West
    AND Middle Tennessee — the counties / cities within ~150 miles of Nashville join the West TN list (state work in East TN still stays out) */
 const TN_MIDDLE = /\b(Davidson|Nashville|Williamson|Rutherford|Sumner|Wilson|Montgomery|Maury|Robertson|Dickson|Cheatham|Bedford|Coffee|Franklin|Warren|Putnam|Lawrence|Giles|Marshall|Lincoln|Hickman|Humphreys|Houston|Stewart|Benton|Carroll|Perry|Wayne|Lewis|Decatur|Moore|Cannon|DeKalb|Smith|Macon|Trousdale|Clay|Jackson|Overton|White|Van Buren|Grundy|Murfreesboro|Clarksville|Columbia|Cookeville|Tullahoma|Lebanon|Gallatin|Hendersonville|Brentwood|Smyrna|Shelbyville|Manchester|McMinnville|Pulaski|Fayetteville|Lewisburg|Springfield|Dover|Camden|Huntingdon|Waverly|Centerville|Lawrenceburg|Hohenwald|Linden|Waynesboro|Sewanee|Winchester)\b/;
@@ -94,7 +94,7 @@ const SOURCES = [
   { id: 'desoto-county', name: 'DeSoto County MS — bid postings', label: 'DeSoto County', owner: 'DeSoto County Board of Supervisors', city: 'Hernando', state: 'MS',
     auto: true, kind: 'rss', url: 'https://www.desotocountyms.gov/RSSFeed.aspx?ModID=76&CID=All-bids.xml', html: 'https://www.desotocountyms.gov/Bids.aspx' },
   { id: 'tn-stream', name: 'State of Tennessee — STREAM construction bid list (West TN projects)', label: 'State of TN (STREAM)', owner: 'State of Tennessee (STREAM)', city: '', state: 'TN',
-    auto: true, kind: 'stream', near: TN_NEAR, url: 'https://www.tn.gov/generalservices/stream/stream/contractors/construction-bid-list.html' },
+    auto: true, kind: 'stream', near: { test: x => TN_NEAR.test(x) || !!BS.parkCity(x) }, url: 'https://www.tn.gov/generalservices/stream/stream/contractors/construction-bid-list.html' },
   { id: 'tn-cpo', name: 'State of Tennessee — Central Procurement Office invitations to bid', label: 'State of TN (CPO)', owner: 'State of Tennessee (Central Procurement Office)', city: '', state: 'TN',
     auto: true, kind: 'links', url: 'https://www.tn.gov/generalservices/procurement/central-procurement-office--cpo-/supplier-information/invitations-to-bid--itb-.html' },
   { id: 'arkansas-osp', name: 'State of Arkansas — current solicitations', label: 'State of AR', owner: 'State of Arkansas (Office of State Procurement)', city: '', state: 'AR',
@@ -283,16 +283,19 @@ const NAV_RE = /^(home|contact|login|log in|sign in|register|faq|help|search|bac
 const GENERIC = /^(click here|here|download|view|view (bid|details|document|more)|pdf|details|more info|read more|documents?|link|open|bid info(rmation)?|bid packet|advertisement|ad|[\d\-\s.]{3,14})$/i;
 const CLOSED_RE = /\b(closed|awarded|cancel+ed|rescinded|bid results?|tabulation|intent to award)\b/i;
 function absUrl(href, base){ try { return new URL(decodeEntities(href), base).href; } catch (e) { return ''; } }
+const WORKDONE_RE = new RegExp('\\b(?:must|shall|will|to) be (?:fully |substantially )?(?:installed|completed?|billed|finished)\\b(?:(?!\\b(?:bids?|proposals?|submi\\w*|receiv\\w*|respon\\w*)\\b)[^.]){0,80}?\\b(?:no later than|by|before|on or before)\\s+' + DATE_RE.source, 'ig');
+const PREBID_DATE_RE = new RegExp('\\bpre-?\\s?(?:bid|proposal|submittal)\\s+(?:meeting|conference|walk\\S*|site)[^.]{0,140}?' + DATE_RE.source, 'ig');
 function firstDue(ctx){
-  const t = s(ctx); if (!t) return '';
+  /* the day the WORK must be done is not the bid date ("must be installed and billed to the county no later than February 28, 2027") */
+  const t = s(ctx).replace(WORKDONE_RE, ' '); if (!t.trim()) return '';
   /* LA: a labelled bid date ("Bid Opening: …", "Closes …", "Proposals due …"), with its time and time zone */
   const bd = BD.findDue(t); if (bd.due) return bd.due;
   const m = /(due|clos\w*|deadline|opening|open date|submi\w*|receiv\w*|response)[^0-9a-z]{0,30}/i.exec(t);
   const at = (txt, d) => { const iso = isoDay(d); const k = txt.indexOf(d) + d.length; const tm = L.hhmm(txt.slice(k, k + 20)); return iso ? (tm ? iso + 'T' + tm : iso) : ''; };
   if (m) { const rest = t.slice(m.index); const d = rest.match(DATE_RE); DATE_RE.lastIndex = 0; if (d) { const v = at(rest, d[0]); if (v) return v; } }
   /* a table row with no words by the dates (Pre-bid | Bid opening columns): the last date is the bid date */
-  const all = t.match(DATE_RE) || []; DATE_RE.lastIndex = 0;
-  if (all.length) { const last = all[all.length - 1]; const k = t.lastIndexOf(last); return at(t.slice(k), last); }
+  const t2 = t.replace(PREBID_DATE_RE, ' '), all = t2.match(DATE_RE) || []; DATE_RE.lastIndex = 0;   /* a pre-bid meeting alone is not a bid date either */
+  if (all.length) { const last = all[all.length - 1]; const k = t2.lastIndexOf(last); return at(t2.slice(k), last); }
   return '';
 }
 function numberOf(t){ const m = NUM_RE.exec(t); if (!m || !/\d/.test(m[2])) return ''; return (m[1].toUpperCase() === 'BID' || m[1].toUpperCase() === 'PROJECT' || m[1].toUpperCase() === 'CONTRACT' || m[1].toUpperCase() === 'EVENT' ? '' : m[1].toUpperCase() + ' ') + m[2].replace(/[.\/-]+$/, ''); }
@@ -583,10 +586,12 @@ function expired(due){ if (!due) return false; const d = Date.parse(s(due).slice
 function signUp(src){ return s(src.how) || 'ask ' + (s(src.owner) || s(src.name)) + ' to e-mail its bid notices to leads@grayco-cs.com.'; }   /* LEADSTEP */
 
 /* a listing → a lead-inbox record (only what the page says) */
+/* a name of one word ("ADA RFQ") says nothing, and it would join every other job of that town: the place's name goes in front */
+function fullTitle(src, t){ const w = low(t).split(/[^a-z0-9]+/).filter(x => x && !/^(rfp|rfq|rfb|ifb|itb|bids?|the|for|of|and|\d+)$/.test(x)); return w.length < 2 && src.label && low(t).indexOf(low(src.label)) < 0 ? src.label + ': ' + t : t; }
 function toRecord(src, it, hits){
   let host = ''; try { host = new URL(it.url).hostname; } catch (e) {}
   return {
-    id: itemId('watch|' + src.id + '|' + it.id), title: it.title, source: src.label, sourceKind: 'public_bid', sourceRef: src.name, type: src.type || 'government',
+    id: itemId('watch|' + src.id + '|' + it.id), title: fullTitle(src, it.title), source: src.label, sourceKind: 'public_bid', sourceRef: src.name, type: src.type || 'government',
     owner: (src.companyIs === 'owner' ? it.gc : '') || it.owner || src.owner || '', gc: src.companyIs ? '' : (it.gc || ''),   /* PLANSCAN: 'designer' = the architect / engineer, neither */ address: '', city: it.city || src.city || '', state: it.state || src.state || '', zip: '', bidDue: it.due || '', preBid: it.preBid || '', trades: [], scope: it.context ? it.context.slice(0, 300) : '',
     bidNumber: it.number || '', contact: { name: '', email: '', phone: '' }, estValue: null,
     plansLinks: it.url ? [{ url: it.url, label: 'Solicitation & documents (' + src.label + ')', board: 'Government', host }] : [],
@@ -811,6 +816,7 @@ async function runAll(opts){
     const cfg = (settings.sources || {})[src0.id] || {};
     const prev = status.sources[src0.id] || {};
     if (cfg.on === false || src0.on === false) { status.sources[src0.id] = Object.assign({}, prev, { off: true }); return; }
+    const slowMs = budget >= 60000 ? src0.slowMs : 0;   /* the short look (cut off after 30 s) never waits for a slow page */
     const src = Object.assign({}, src0, src0.urlFor ? { url: src0.urlFor(today) } : {}, cfg.url && !src0.custom && !src0.urlFor ? { url: cfg.url } : {});
     const calm = !!src.rev && prev.rev !== src.rev;   /* BIDSITES: the first look at a new page comes in quietly */
     if (src.custom && !urlOk(src.url)) { status.sources[src.id] = { at: nowIso(), url: src.url, http: 0, parsed: 0, matched: 0, added: 0, why: 'not a public https address — edit it in 🔎 Bid boards' }; return; }
@@ -827,8 +833,8 @@ async function runAll(opts){
       const slow = src.kind === 'rka', rest = () => new Promise(r => setTimeout(r, opts.pauseMs != null ? opts.pauseMs : ROOM_PAUSE_MS));
       if (slow) await rest();   /* LEADSCAN: a plan room refuses (403) a page asked for right after its robots.txt */
       const cond = {}; if (!relook && !src.also && src.kind !== 'ardba' && prev.etag && prev.url === src.url) cond['If-None-Match'] = prev.etag; if (!relook && !src.also && src.kind !== 'ardba' && prev.lastModified && prev.url === src.url) cond['If-Modified-Since'] = prev.lastModified;
-      let page = await get(src.url, cond, f, slow, src.slowMs);
-      if (src.slowMs && !page.robots && (!page.status || page.status >= 500)) { await new Promise(r => setTimeout(r, opts.pauseMs != null ? opts.pauseMs : 15000)); page = await get(src.url, cond, f, slow, src.slowMs); }   /* BIDSITES: the newspaper's site is slow in the morning: once more, a little later */
+      let page = await get(src.url, cond, f, slow, slowMs);
+      if (slowMs && !page.robots && (!page.status || page.status >= 500)) { await new Promise(r => setTimeout(r, opts.pauseMs != null ? opts.pauseMs : 15000)); page = await get(src.url, cond, f, slow, slowMs); }   /* BIDSITES: the newspaper's site is slow in the morning: once more, a little later */
       for (let n = 0; slow && n < 2 && page.status === 403; n++) { await rest(); await rest(); page = await get(src.url, cond, f, true); }   /* refused for being quick: wait, then ask again, twice at most */
       let items = [];
       st.http = page.status;
@@ -837,7 +843,7 @@ async function runAll(opts){
       else if (page.status === 200) {
         items = readPage(src, page.text, src.url);
         if (src.kind === 'ardba') { await new Promise(r => setTimeout(r, opts.pauseMs != null ? opts.pauseMs : 10000)); const all = await arDbaMore(page.text, src.url, f); if (Array.isArray(all)) items = all; else st.why = 'only the oldest lines of its list could be read' + (all === 'paused' ? ': the rest is read by itself once data-entry mode ends. Until then open the page to see its new bids' : ' today'); }   /* LEADSTEP */
-        if (src.also) for (const u2 of src.also(today)) { await new Promise(r => setTimeout(r, opts.pauseMs != null ? opts.pauseMs : PAUSE_MS)); const p2 = await get(u2, {}, f, false, src.slowMs); if (p2.status !== 200) { st.why = src.urlFor ? 'last week\'s page could not be read today' : 'next month\'s list could not be read today'; continue; } const have = {}; items.forEach(x => { have[x.id] = 1; }); readPage(src, p2.text, src.url).forEach(x => { if (!have[x.id]) { have[x.id] = 1; items.push(x); } }); }   /* LEADSTEP */
+        if (src.also) for (const u2 of src.also(today, calm)) { if (Date.now() - t0 > budget * 0.6) { st.why = 'the older pages are read tomorrow (out of time today)'; st.cut = true; break; } await new Promise(r => setTimeout(r, opts.pauseMs != null ? opts.pauseMs : src.alsoPauseMs || PAUSE_MS)); const p2 = await get(u2, {}, f, false, slowMs); if (p2.status !== 200) { st.why = src.urlFor ? 'last week\'s page could not be read today' : 'next month\'s list could not be read today'; continue; } const have = {}; items.forEach(x => { have[x.id] = 1; }); readPage(src, p2.text, src.url).forEach(x => { if (!have[x.id]) { have[x.id] = 1; items.push(x); } }); }   /* LEADSTEP */
         /* LEADSCAN: a plan room's open jobs on more than one page → the next pages too (a pause between, never more than src.pages) */
         if (src.pages > 1) {
           const last = Math.min(src.pages, +(/Page\s+1\s+of\s+(\d+)/i.exec(htmlToText(page.text)) || [])[1] || 1), have = {}; items.forEach(x => { have[x.id] = 1; });
@@ -895,7 +901,7 @@ async function runAll(opts){
     } catch (e) { st.why = 'could not read: ' + s(e && e.message); }
     finally {
       /* LEADSCAN: since when this page gives nothing it should (an honest "no open bids" is fine) — counted in the morning check */
-      st.look = st.ok ? look : prev.look || ''; if (src.rev || prev.rev) st.rev = st.ok ? src.rev || '' : prev.rev || '';
+      st.look = st.ok ? look : prev.look || ''; if (src.rev || prev.rev) st.rev = st.ok && !st.cut ? src.rev || '' : prev.rev || '';
       const fine = st.ok && (st.parsed > 0 || /^no open bids|^no change/.test(st.why)); st.okAt = fine ? st.at : prev.okAt || ''; st.badSince = fine ? '' : prev.badSince || st.at;
       status.sources[src.id] = st; summary.push({ id: src.id, http: st.http, parsed: st.parsed, matched: st.matched, why: st.why });
       setTimeout(release, opts.pauseMs != null ? opts.pauseMs : src.kind === 'rka' ? ROOM_PAUSE_MS : PAUSE_MS);
