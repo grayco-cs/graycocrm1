@@ -3,7 +3,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm';
 const html = fs.readFileSync(path.join(process.argv[2] || '.', 'index.html'), 'utf8'); let pass = 0, fail = 0;
 const ok = (c, m, x) => { c ? pass++ : fail++; console.log((c ? '  ✓ ' : '  ✗ FAIL ') + m + (c ? '' : '  ' + JSON.stringify(x))); };
-const mid = html.indexOf("/*FVH2*/ if(document.getElementById('_gcJobPick')"), from = html.lastIndexOf('setTimeout(function(){', mid), piece = html.slice(from, html.indexOf('}, 1200);', mid) + 9);
+const mid = html.indexOf('/*FVH2*/ if('), from = html.lastIndexOf('setTimeout(function(){', mid), piece = html.slice(from, html.indexOf('}, 1200);', mid) + 9);
 function run({ phone, pref = '', field = true, screens = [] }){
   const cls = new Set(field ? ['_fieldmode', '_fmAppOpen'] : []); let f = null;
   vm.runInNewContext(piece, { window: { _gcView: { phone: () => phone, pref: () => pref } }, FM_KEY: 'k', addToggle() {}, setTimeout: g => { f = g; }, localStorage: { setItem() {} },
