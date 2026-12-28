@@ -17,11 +17,11 @@ API = [("  fresh: function(prev, next){\n", """  /* patch JOBTYPE: r = the job a
   },
   fresh: function(prev, next){
 """),
-("var WAIT = {}, HIST = {}, SCREEN = false;\n", """var WAIT = {}, HIST = {}, SCREEN = false;
-/* patch JOBTYPE: what a person added on this screen (job -> list -> item -> when): not on the screen before and not known from the office */
+("var api = W._gcJob3 = {\n", """/* patch JOBTYPE: what a person added on this screen (job -> list -> item -> when): not on the screen before and not known from the office */
 var NEWI = {}, hasItem = function(x, k, q){ return isO(x) && Array.isArray(x[k]) && x[k].some(function(y){ return isO(y) && y.id === q; }); };
 var newItems = function(id, was, y){ var n = Date.now(); if (!was) return;
   Object.keys(y).forEach(function(k){ if (y[k] === was[k] || !Array.isArray(y[k])) return; y[k].forEach(function(e){ if (!isO(e) || e.id == null || hasItem(was, k, e.id) || hasItem(SEEN[id], k, e.id) || hasItem(BASE[id], k, e.id)) return; var m = NEWI[id] || (NEWI[id] = {}); if (!m[k] || Object.keys(m[k]).length > 60) m[k] = {}; m[k][e.id] = n; }); }); };
+var api = W._gcJob3 = {
 """),
 ("      q = P[id]; if (q === r) continue; var m = Math.max(", """      q = P[id]; if (q === r) continue; try { newItems(id, q, r); } catch (e) {}   /* patch JOBTYPE */
       var m = Math.max("""),

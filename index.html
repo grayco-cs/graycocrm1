@@ -4538,10 +4538,6 @@ var PREV = {}, CAME = {}, lastIn = 0;
    HIST = the last copies of a job the screen had. caught(): f = what the screen had, b = the newer value, x = what the screen says now → what it has now
    (old = x is an earlier copy: only what it shows of b counts). behind(): what in x is still as in f → b's */
 var WAIT = {}, HIST = {}, SCREEN = false;
-/* patch JOBTYPE: what a person added on this screen (job -> list -> item -> when): not on the screen before and not known from the office */
-var NEWI = {}, hasItem = function(x, k, q){ return isO(x) && Array.isArray(x[k]) && x[k].some(function(y){ return isO(y) && y.id === q; }); };
-var newItems = function(id, was, y){ var n = Date.now(); if (!was) return;
-  Object.keys(y).forEach(function(k){ if (y[k] === was[k] || !Array.isArray(y[k])) return; y[k].forEach(function(e){ if (!isO(e) || e.id == null || hasItem(was, k, e.id) || hasItem(SEEN[id], k, e.id) || hasItem(BASE[id], k, e.id)) return; var m = NEWI[id] || (NEWI[id] = {}); if (!m[k] || Object.keys(m[k]).length > 60) m[k] = {}; m[k][e.id] = n; }); }); };
 function keyed(l){ var m = {}; for (var i = 0; i < l.length; i++) { var k = ikey(l[i]); if (k.charAt(0) !== 'i' || k in m) return null; m[k] = l[i]; } return m; }
 function caught(f, b, x, d, old){
   if (canon(x) === canon(b)) return b; if (canon(x) === canon(f)) return f;
@@ -4654,6 +4650,10 @@ var logs = function(c, r){
   return add.length ? c.concat(add) : c;
 };
 var idle = function(r){ var o = {}; Object.keys(r).forEach(function(k){ if (!META[k] && k !== 'updatedBy' && k !== '_lastEdit') o[k] = r[k]; }); return canon(o); };
+/* patch JOBTYPE: what a person added on this screen (job -> list -> item -> when): not on the screen before and not known from the office */
+var NEWI = {}, hasItem = function(x, k, q){ return isO(x) && Array.isArray(x[k]) && x[k].some(function(y){ return isO(y) && y.id === q; }); };
+var newItems = function(id, was, y){ var n = Date.now(); if (!was) return;
+  Object.keys(y).forEach(function(k){ if (y[k] === was[k] || !Array.isArray(y[k])) return; y[k].forEach(function(e){ if (!isO(e) || e.id == null || hasItem(was, k, e.id) || hasItem(SEEN[id], k, e.id) || hasItem(BASE[id], k, e.id)) return; var m = NEWI[id] || (NEWI[id] = {}); if (!m[k] || Object.keys(m[k]).length > 60) m[k] = {}; m[k][e.id] = n; }); }); };
 var api = W._gcJob3 = {
   one: one, _touch: function(){ lastIn = Date.now(); }, base: function(id){ return BASE[id] || null; }, state: function(){ return { caught: N.caught || 0, merged: N.merged, theirs: N.theirs, log: N.log.slice(), base: Object.keys(BASE).length, seen: Object.keys(SEEN).length }; },
   /* the cloud's list, as just read (our own parsed copy) */
