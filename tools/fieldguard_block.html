@@ -206,9 +206,7 @@ try {
 
   var EMPTY = function(pref){ var rep = /return=representation/.test(pref || ''); return new Response(rep ? '[]' : null, { status: 201, headers: rep ? { 'Content-Type': 'application/json' } : {} }); };
   /* sent: the database said OK — a person's change of that key is up (unless the key was changed again meanwhile) */
-  /* patch PIECESEND: a list in pieces goes up as one set. Decided at its first piece; the others and the manifest follow that decision */
-  var SETS = {}, setGo = function(k, a){ var m = /__(?:chunk(\d+)|manifest)$/.exec(k); if (!m) return a; var b = base(k), g = SETS[b]; if (m[1] === '0') g = SETS[b] = { a: a }; if (!g || g.t && now() - g.t > 1200000) return a; g.t = now(); if (!m[1]) delete SETS[b]; return g.a; };
-  var sentOk = function(keys, at){ var ch = false; keys.forEach(function(k){ var b = base(k); note(b, 'ok'); if (/__chunk\d+$/.test(k)) return;   /* one piece is not the list */ if (FG.dirty[b] && FG.dirty[b] <= at) { delete FG.dirty[b]; ch = true; } }); if (ch) saveDirty(); };
+  var sentOk = function(keys, at){ var ch = false; keys.forEach(function(k){ var b = base(k); note(b, 'ok'); if (FG.dirty[b] && FG.dirty[b] <= at) { delete FG.dirty[b]; ch = true; } }); if (ch) saveDirty(); };
   var allowed = function(k){ return !k || mine(k) || !!FG.dirty[base(k)]; };
   var guardedFetch = function(input, init){
     try {
@@ -238,7 +236,7 @@ try {
       if (m !== 'POST' || !init || typeof init.body !== 'string') return inner.apply(this, arguments);
       var b; try { b = JSON.parse(init.body); } catch (e) { return inner.apply(this, arguments); }
       var rows = Array.isArray(b) ? b : [b], keep = [];
-      rows.forEach(function(r){ var k = r && r.key != null ? String(r.key) : ''; touchKey(k, POSTWIN); if (setGo(k, allowed(k))) keep.push(r); else hold(k); });
+      rows.forEach(function(r){ var k = r && r.key != null ? String(r.key) : ''; touchKey(k, POSTWIN); if (allowed(k)) keep.push(r); else hold(k); });
       if (!keep.length) return Promise.resolve(EMPTY(pref));
       var self = this;
       return Promise.all(keep.map(function(r){ var k = String(r.key || ''); return mine(k) ? Promise.resolve(r) : unstamp(url, init, k, r.value).then(function(v){ if (v === null) return null; if (v === r.value) return r; var c = Object.assign({}, r); c.value = v; return c; }); })).then(function(out){

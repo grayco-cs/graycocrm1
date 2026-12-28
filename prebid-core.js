@@ -139,13 +139,11 @@ var POS_RE2 = new RegExp([
   '\\bfail(?:ure|s|ing)?\\s+to\\s+attend\\b[^.;]{0,120}\\b(?:disqualif\\w*|reject\\w*|non-?responsive|not\\s+(?:be\\s+)?(?:accepted|considered|eligible))',
   '\\b(?:disqualif\\w*|reject\\w*|non-?responsive)\\b[^.;]{0,80}\\b(?:not|fail\\w*\\s+to)\\s+attend'
 ].join('|'), 'i');
-/* split(), where the first group stays with the piece before it (older iPhones cannot read a look-behind) */
-function cutAt(t, re){ var o = [], i = 0, m; re.lastIndex = 0; while ((m = re.exec(t))) { o.push(t.slice(i, m.index + (m[1] || '').length)); i = m.index + m[0].length; } o.push(t.slice(i)); return o; }
 function sentencesOf(t){
   t = String(t == null ? '' : t).replace(/\r/g, '');
   /* keep "a.m." / "No." / "St." inside their sentence */
   var safe = t.replace(/\b([ap])\.\s?m\./gi, function(x){ return x.replace(/\./g, '\u2024'); }).replace(/\b(No|St|Ave|Rd|Dr|Blvd|Ste|Bldg|Rm|Mr|Ms|Mrs|Inc|Co|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec|p|pp|pg)\.(?=\s)/g, '$1\u2024');
-  return cutAt(safe, /([.!?])\s+|\n+|\s+\u2022\s+|\s{3,}/g).map(function(x){ return one(x.replace(/\u2024/g, '.')); }).filter(Boolean);
+  return safe.split(/(?<=[.!?])\s+|\n+|\s+\u2022\s+|\s{3,}/).map(function(x){ return one(x.replace(/\u2024/g, '.')); }).filter(Boolean);
 }
 function clausesOf(st){ return st.split(/;|\s+but\s+|,\s+however,?\s+|\s+however,\s+|\s+(?:—|–)\s+|,\s+and\s+(?=(?:a|an|the|all|bid|proposal|insurance|bonds?)\b)/i).map(one).filter(Boolean); }
 function aboutMeeting(c){

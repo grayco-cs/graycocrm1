@@ -84,13 +84,11 @@ var ALLOW_RX = /\ballowances?\b/i;
 var ALT_RX = /\balternates?\b|\balt\.?\s*#?\s*\d|\badd\s+alternate\b|\boption(al)?\s+(price|add)\b/i;
 var PRICE_RX = /[$€£]\s?-?\d|\b\d[\d,]*(\.\d+)?\s*(dollars|usd)\b|\b(unit\s*(price|cost)s?|markup|margin|overhead|profit|labor\s*(rates?|hours?|costs?)|man[- ]?hours?|crew[- ]?hours?|hourly|per\s*hour|\/\s?hr\b|wages?)\b/i;
 var JUNK_RX = /^(hi|hello|hey|dear|good\s+(morning|afternoon|evening)|thanks?\b|thank\s+you|regards|best\b|sincerely|cheers|sent\s+from|please\s+(find|see|let|call)|attached|let\s+me\s+know|call\s+(me|us)|from:|to:|subject:|date:|cc:|-{2,})/i;
-/* split(), where the first group stays with the piece before it (older iPhones cannot read a look-behind) */
-function cutAt(t, re){ var o = [], i = 0, m; re.lastIndex = 0; while ((m = re.exec(t))) { o.push(t.slice(i, m.index + (m[1] || '').length)); i = m.index + m[0].length; } o.push(t.slice(i)); return o; }
 function lines(text){
   var out = [];
   s(text).replace(/\r/g, '').split(/\n|(?:^|\s)[•▪◦●]\s*|\s+-\s+(?=[A-Z])|;\s*/).forEach(function(x){
     x = s(x).replace(/^([-*•▪◦●]|\(?\d{1,2}[.)]|[a-z][.)])\s+/i, '').trim(); if (!x) return;
-    cutAt(x, /([a-z0-9)][.!?])\s+(?=[A-Z0-9#])|,\s*(?=(?:but\s+|and\s+)?(?:exclud|not\s+includ|no\s|by\s+others|allowance|alternate))/gi).forEach(function(y){ y = s(y).replace(/[.]+$/, ''); if (y) out.push(y); });
+    x.split(/(?<=[a-z0-9)][.!?])\s+(?=[A-Z0-9#])|,\s*(?=(?:but\s+|and\s+)?(?:exclud|not\s+includ|no\s|by\s+others|allowance|alternate))/i).forEach(function(y){ y = s(y).replace(/[.]+$/, ''); if (y) out.push(y); });
   });
   return out;
 }
