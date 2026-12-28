@@ -191888,6 +191888,10 @@ function delId(id, ok){
   if (M.sess && M.sess.id === id) M.sess = null;
   toast('🗑 Moved to Recently deleted (30 days).'); M.listSig = ''; renderList(true);
 }
+/* patch ESTMINE: the list a person sees — a PM / estimator: his own (patch MYSCOPE's rule); nobody's estimate stays visible to all */
+function scopeOn(){ try { return !!(W._gcMyScope && W._gcMyScope.on()); } catch (e) { return false; } }
+function seenBy(e){ try { if (W._gcMyScope.estMine(e)) return true; } catch (x) { return false; }
+  return !s(e.pid || e.projectId || e.jobId) && !s(e.leadId || e.lead) && ![e.estimator, e.estimatorEmail, e.estimatorName, e.createdBy, e.by, e.preparedBy, e.author].some(function(v){ return !!s(v); }); }
 function renderList(force){
   if (view() !== 'estbuilder' || M.mode !== 'list') return;
   css();
@@ -191896,9 +191900,9 @@ function renderList(force){
   /* a cheap look first (count + newest stamp): the full fold only when something changed */
   var c1 = crmList(), b1 = arr(bEsts()), top = '';
   c1.forEach(function(e){ var t = stamp(e); if (t > top) top = t; }); b1.forEach(function(e){ var t = stamp(e); if (t > top) top = t; });
-  var sig = c1.length + ':' + b1.length + ':' + top + '#' + M.q + '#' + M.fStatus + '#' + M.fWho + '#' + M.pricesAt + '#' + M.sortBy + '#' + JSON.stringify(M.openG);   /* patch VAS2 */
+  var sig = c1.length + ':' + b1.length + ':' + top + '#' + M.q + '#' + M.fStatus + '#' + M.fWho + '#' + M.pricesAt + '#' + M.sortBy + '#' + JSON.stringify(M.openG) + (scopeOn() ? '#mine' + Object.keys(W._gcMyScope.jobIds() || {}).join() + '|' + arr(W._crm && W._crm.leads).length : '');   /* patch VAS2, ESTMINE */
   if (!force && sig === M.listSig) return; M.listSig = sig;
-  var all = allEsts();
+  var all = allEsts(); if (scopeOn()) all = all.filter(seenBy);   /* patch ESTMINE */
   var people = {}; all.forEach(function(e){ var w = whoOf(e); if (w.pm) people[w.pm] = 1; if (w.est) people[w.est] = 1; });
   var sel = h.querySelector('#gc-est3-who'), opts = '<option value="">Everyone</option>' + Object.keys(people).sort().map(function(n){ return '<option' + (n === M.fWho ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('');
   if (sel.__o !== opts) { sel.__o = opts; sel.innerHTML = opts; }
