@@ -267,6 +267,11 @@ function joinInv(win, other){
   var y = partStay(joinPays(win, other), said), ids = onlineIds(y, other), have = Array.isArray(y.onlinePays) ? y.onlinePays : [];
   return ids.length > have.length ? Object.assign({}, y, { onlinePays: ids }) : y;
 }
+/* patch OFFPRIOR: is this rest exactly one or more of the payments that were taken off? then it is an older total, not money from before the list */
+function offRest(rest, off){
+  var sums = [0]; off.slice(0, 10).forEach(function(x){ var a = payAmt(x); if (a > 0) sums = sums.concat(sums.map(function(t){ return t + a; })); });
+  return sums.some(function(t){ return t > 0 && Math.abs(t - rest) < 0.005; });
+}
 function joinPays(win, other){
   var oR = arr(other.payments), oV = arr(other.voidedPayments); if (!oR.length && !oV.length) return win;
   var id = s(win.id), wR = arr(win.payments), wV = arr(win.voidedPayments), marks = marksOf(id, wV, oV), rows = joinRows(id, wR, oR, marks, other.__at);
@@ -277,7 +282,7 @@ function joinPays(win, other){
   var o = Object.assign({}, win); if (vAll.length) o.voidedPayments = vNew ? vAll : wV;
   if (changed) {
     var live = rows.filter(function(x){ return !payDead(x); }), sum = sumRows(live), was = invGot(win), wLive = payRows(win), gone = keyed(id, wR).some(function(e){ return !payDead(e.x) && isOff(marks[e.k], e.x); });
-    if (!wLive.length && !invPaid(win) && was > sum + 0.004) rows = [{ id: 'PRIOR-' + id, amount: money(was - sum), date: ymd(win.lastPaidDate || win.paidDate || win.date), method: 'earlier', note: 'Received before this list was kept' }].concat(rows);
+    if (!wLive.length && !invPaid(win) && was > sum + 0.004 && !offRest(was - sum, vAll)) rows = [{ id: 'PRIOR-' + id, amount: money(was - sum), date: ymd(win.lastPaidDate || win.paidDate || win.date), method: 'earlier', note: 'Received before this list was kept' }].concat(rows);
     var ord = function(e){ return (/^PRIOR[-_]/.test(e.k) ? '0' : '1') + '|' + (ymd(e.x.date || e.x.at) || '') + '|' + rowAt(e.x) + '|' + e.k; };
     rows = keyed(id, rows).sort(function(a, b){ var x = ord(a), y = ord(b); return x < y ? -1 : x > y ? 1 : 0; }).map(function(e){ return e.x; });
     var last = live.reduce(function(m, x){ var d = ymd(x.date || x.at); return d > m ? d : m; }, ''), st = low(win.status);
