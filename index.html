@@ -4836,7 +4836,10 @@ try {
   /* patch PHONEMARK: the list as this phone wrote it last. behind = the upload lacks one of its records, or carries an older copy of one (it began before the last save) */
   var LAST = {}, stampOf = function(r){ return String(r.updatedAt || r.updated_at || r.savedAt || ''); };
   /* patch MARKWORD: a word, a photo, a note or a payment on this phone is not in what went up, whatever the times say (another computer's clock may be ahead) */
+  var says = function(e){ return JSON.stringify(e, function(k, v){ if (!v || typeof v !== 'object' || Array.isArray(v)) return v; var o = {}; Object.keys(v).sort().forEach(function(q){ o[q] = v[q]; }); return o; }); };   /* patch NOTEMARK: a note of a job has no id */
+  var noId = function(e){ return e != null && e !== '' && (typeof e !== 'object' || e.id == null); };
   var lacks = function(x, r){ return Object.keys(r).some(function(f){ var v = r[f], t = typeof v; if (f.charAt(0) === '_') return false;
+    if (Array.isArray(v) && v.some(noId) && JSON.stringify(v) !== JSON.stringify(x[f])) { var had = {}; (Array.isArray(x[f]) ? x[f] : []).forEach(function(q){ if (noId(q)) had[says(q)] = 1; }); if (v.some(function(e){ return noId(e) && !had[says(e)]; })) return true; }   /* patch NOTEMARK */
     if (Array.isArray(v)) return v.some(function(e){ return e && typeof e === 'object' && e.id != null && !(Array.isArray(x[f]) && x[f].some(function(q){ return q && q.id === e.id; })); });
     return x[f] === undefined && ((t === 'string' && v !== '' && v.length < 2000 && v.slice(0, 5) !== 'data:') || t === 'number' || v === true); }); };
   var behind = function(b, rows){
