@@ -10,7 +10,8 @@ const users = o => U.map(u => Object.assign({ id: 'u-' + u[0], name: u[1], email
 H.resetCloud(); H.cset('users', users()); const day = d => new Date(Date.now() + d * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
 H.cset('projects', [{ id: 'P1', name: 'Demo Kitchen', client: 'Zed Homeowner', address: '100 Demo St', city: 'Memphis', state: 'TN', pm: 'Pat Pm', superintendent: 'Sam Super', status: 'active', contractStatus: 'signed', contract: 25750, pct: 40, type: 'Residential', createdAt: new Date(Date.now() - 9e8).toISOString(), updatedAt: new Date().toISOString() }]);
 H.cset('invs', [{ id: 'I1', pid: 'P1', type: 'client', num: '2001', amt: 10300, status: 'sent', date: day(-3), client: 'Zed Homeowner' }]);
-/* the real Away code over a made-up store */
+/* the real Away code over a made-up store; nothing of the server code reaches the network */
+const out = []; globalThis.fetch = async (u, o) => { out.push(((o || {}).method || 'GET') + ' ' + String(u).slice(0, 60)); return new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } }); };
 const C = require(path.join(BUILD, 'netlify/functions/portal.js'))._core, KV = {}; C.crmData = async () => ({ users: users(), projects: H.cget('projects') }); C.adminEmails = () => [E('own'), E('two')]; C.kvRead = async ks => { const o = {}; ks.forEach(k => { o[k] = KV[k]; }); return o; };
 C.kvListRead = async k => ({ list: JSON.parse(JSON.stringify(KV[k] || [])) }); C.kvListUpdate = async (k, f) => { const r = f(JSON.parse(JSON.stringify(KV[k] || []))); if (r) KV[k] = r.list; return { ok: true, result: r && r.result }; };
 require(path.join(BUILD, 'netlify/functions/_lib/vacation.js')).set = async () => ({ ok: false, needReconnect: true, error: 'Reconnect Google to turn on the auto-reply.' });
@@ -33,7 +34,7 @@ if (/role/.test(PART)) {
   await p.close(); await q.close(); H.cset('users', users()); }
 
 if (/off/.test(PART)) {
-  const p = await open('pm'); await p.ev(() => window._setView('projects')); await H.sleep(1500);
+  const p = await open('pm'); for (let i = 0; i < 3; i++) { if (await p.ev(() => { window._setView('projects'); return true; }).catch(() => false)) break; await H.sleep(4000); } await H.sleep(1500);
   H.cset('users', users({ pm: { active: false } })); H.SS.staff[E('pm')] = { mkt: true }; H.onFn('texts', () => ({ status: 403, body: { ok: false, error: 'This account is not on the GrayCo staff list.' } }));
   const t = Date.now(); let left = null, a = null; while (Date.now() - t < 90e3) { a = await money(p); if (a.gate) { left = Math.round((Date.now() - t) / 1000); break; } await H.sleep(2500); }
   ok('switched off while the page is open: the sign-in screen comes by itself (after ' + left + ' s)', left !== null, a); await shot(p, 'off_open.jpg');

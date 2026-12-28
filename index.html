@@ -21800,6 +21800,13 @@ window._gcHit=function(txt,q){
   var w=q.split(/[\s,]+/).map(function(x){return x.replace(/^#+|[:#]+$/g,"")}).filter(Boolean), k=w.filter(function(x){return !/^(p\.?o\.?|invoice|inv|no\.?|the)$/.test(x)}); if(!k.length) return false;
   return k.every(function(x){return txt.indexOf(x)>-1});
 };
+/* __GC_PATCH_SEARCHCLAIM__ — the claim number of a job, from the job or from its claim (read only for a text with a number in it) */
+var _clW={at:0,of:{}};
+window._gcHitClaim=function(p,q){
+  try{ if(!p||!/\d{3}/.test(String(q||""))) return false;
+    if(Date.now()-_clW.at>3000){ _clW={at:Date.now(),of:{}}; ((window._gcClaims&&window._gcClaims.list&&window._gcClaims.list())||[]).forEach(function(c){ if(c&&c.projectId) _clW.of[c.projectId]=(_clW.of[c.projectId]||"")+" "+[c.claimNumber,c.carrier].filter(Boolean).join(" "); }); }
+    return window._gcHit(["claim",p.claimNumber,p.claimNo,p.carrier,_clW.of[p.id]].filter(Boolean).join(" "),q); }catch(e){ return false; }
+};
 function noMoney(){ try{ return !!(window._gcSeesMoney&&window._gcSeesMoney.no()); }catch(e){ return false; } }
 
 function doSearch(){
@@ -21816,7 +21823,7 @@ function doSearch(){
   // 1. PROJECTS - search name, client, address, PO, PM, scope, status, phone, email
   projects.forEach(function(p){
     if(!p)return;var txt=[p.name,p.client,p.customer,p.address,p.city,p.autoPO,p.po,p.poNum,p.pm,p.scope,p.phone,p.clientEmail,p.clientPhone,p.status,p.company,_nm?"":(p.contract||"").toString(),p.type,(window._gcJobLabel?window._gcJobLabel(p):"")].filter(function(x){return typeof x==="string"||typeof x==="number"}).join(" ").toLowerCase();   /* patch SEARCHFIX */
-    if(window._gcHit(txt,q)){
+    if(window._gcHit(txt,q)||window._gcHitClaim(p,q)){
       var subs=(p.subs||[]).filter(function(s){return s.status==="In Progress"||s.status==="Awarded"});
       var subList=subs.map(function(s){return s.name+" ("+s.trade+")"}).join(", ");
       hits.push({type:"project",icon:"◫",label:(window._gcJobLabel?window._gcJobLabel(p):p.name),detail:[
@@ -87383,7 +87390,7 @@ W._gcPartPaid = now;
       var html='';
       // JOBS
       var _ptJ=(window._gcPtScope?window._gcPtScope(crm.projects||[]):(crm.projects||[]));   /* patch PHONETABS: a PM on the phone — his own jobs */
-      var jobs=_ptJ.filter(function(p){ return p&&p.name&&window._gcHit([p.name,p.address,p.city,p.po,p.autoPO,p.client,p.clientPhone,p.phone,p.clientEmail,p.claimNumber].join(' '),q) /* patch SEARCHWORDS */; }).slice(0,8);
+      var jobs=_ptJ.filter(function(p){ return p&&p.name&&window._gcHit([p.name,p.address,p.city,p.po,p.autoPO,p.client,p.clientPhone,p.phone,p.clientEmail,p.claimNumber].join(' '),q)||p&&p.name&&window._gcHitClaim(p,q) /* patch SEARCHWORDS */; }).slice(0,8);
       if(jobs.length){ html+=section('JOBS'); jobs.forEach(function(p){ html+=row('\uD83D\uDCCB',p.name,(p.po?('PO '+p.po+'  \u2022  '):'')+(p.address||''),'_usJob',p.id); }); }
       // CUSTOMERS
       var custs=(crm.customers||[]).filter(function(c){ var n=c.name||c.company||''; return n && window._gcHit([n,c.phone,c.email,c.address].join(' '),q); }).slice(0,6);
