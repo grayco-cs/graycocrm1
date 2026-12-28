@@ -57,7 +57,7 @@ async function one(mode){
   down = false; if (mode === 'off') await c.ev(() => { window.__on = true; window.dispatchEvent(new Event('online')); }); await sleep(mode === 'lost' ? 5000 : 0); await c.ev(() => { delete sessionStorage.__lost; }).catch(() => {}); slow = 0;
   if (mode === 'shut') { await c.goto(); }
   /* at the office: how many times each one is there */
-  const rows = k => { const v = H.cget(k); return Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : []; }, has = (k, t) => rows(k).filter(r => r && !r.deleted && JSON.stringify(r).includes(t));
+  const rows = k => { let v = H.cget(k); if (typeof v === 'string') try { v = JSON.parse(v); } catch (e) {} return Array.isArray(v) ? v : v && typeof v === 'object' ? Object.values(v) : []; }, has = (k, t) => rows(k).filter(r => r && !r.deleted && JSON.stringify(r).includes(t));
   const P = id => rows('projects').find(p => p.id === id) || {};
   const want = { 'the note': () => (P('P7').updates || []).filter(u => u.text === 'Note ' + M).length, 'the work': () => has('schedule', 'Work ' + M).length, 'the visit at 2 PM': () => rows('schedule').filter(r => r.id === 'SV1' && /^(14:00|2:00 ?PM)/i.test(r.time)).length,
     'the to-do': () => Math.max(...['gc_office_tasks', 'gc_todos', 'todos', 'gc_todo_items'].map(k => has(k, 'Todo ' + M).length)), 'the lead': () => has('leads', 'Lead ' + M).length, 'the daily log': () => (JSON.stringify(H.cget('gc_sitebook') || '').match(new RegExp('"work":"Log ' + M, 'g')) || []).length,
