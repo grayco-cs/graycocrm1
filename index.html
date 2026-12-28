@@ -199296,7 +199296,7 @@ function drawerHtml0(l){
 function wonNext(l){
   if (stageOf(l) !== 'Won') return ''; var id = s(l.pid || l.projectId || l.convertedTo), j = null;
   try { j = arr(W._crm && W._crm.projects).filter(function(p){ return p && p.id && (id ? s(p.id) === id : s(p.leadId) === s(l.id)) && !/archiv/i.test(s(p.status)); })[0] || null; } catch (e) {}
-  return '<div class="row gcl-wonnext" style="padding:10px 16px 0">' + (j ? '<button type="button" class="b pri" data-lw-jobopen="' + esc(j.id) + '">◫ Open the job</button>' : '<button type="button" class="b pri" data-d="convert">＋ Make it a project</button>') + '</div>';
+  return '<div class="row gcl-wonnext" style="order:1;padding:10px 16px 0">' + (j ? '<button type="button" class="b pri" data-lw-jobopen="' + esc(j.id) + '">◫ Open the job</button>' : '<button type="button" class="b pri" data-d="convert">＋ Make it a project</button>') + '</div>';
 }
 /* patch DRAWERTOP2: a window opened from the drawer (or while it is open) stands in front of it; the class does nothing once the drawer is gone */
 var ONTOP = null;
@@ -262424,7 +262424,7 @@ function tidy(){
   nav(d, st);
 }
 function group(x){
-  if (wonJob(x) || x.hasAttribute('data-gcw-box')) return '';
+  if (x.classList.contains('gcl-wonnext') /* patch WONNEXT: always in sight */ || wonJob(x) || x.hasAttribute('data-gcw-box')) return '';
   var i = x.id, k = x.getAttribute('data-lps'), h;
   if (x.classList.contains('gc-pu-bar') /* the phone app's own top bar: ‹ Back and the name */ || x.classList.contains('hd') || x.classList.contains('gclp-hd') || k === 'contact' || k === 'bid' || i === 'gc-lsa-dispute' || (i === 'gc-call-rec' && x.querySelector('[data-rec-play],[data-rec-google],[data-rec-texts],[data-rec-mark]')) /* patch LSATOP */ /* patch CALLTEXTS */ || i === 'gcbf-lead' || i === 'gcpb-lead' || /^(STYLE|SCRIPT)$/.test(x.tagName)) return '';
   if (k === 'status') return 'status'; if (k === 'takeoff') return 'at'; if (k === 'notes') return 'notes'; if (i === 'gc-lead-said') return 'said'; if (i === 'gcpp-lead' || i === 'gcpr-lead') return 'plans';
