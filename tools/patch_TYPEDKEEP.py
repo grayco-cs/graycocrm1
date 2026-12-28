@@ -18,6 +18,7 @@ def put(s, pairs, name):
         s = s.replace(a, b)
     return s
 JOB3 = [
+ ("      if (ch) row.value = tx ? JSON.stringify(out) : out;\n    });\n    api.seen(cloud); return M;", "      if (TK) { var o2 = TK.less(KEY, out, C); if (o2 !== out) { o2.forEach(function(r, i){ if (r !== out[i]) M[idOf(r)] = 1; }); out = o2; ch = true; } }\n      if (ch) row.value = tx ? JSON.stringify(out) : out;\n    });\n    api.seen(cloud); return M;"),
  ("  seen: function(l){ if (Array.isArray(l)) l.forEach(", "  seen: function(l){ if (Array.isArray(l) && W._gcTypedKeep) W._gcTypedKeep.cloud('projects', l, true);   /* patch TYPEDKEEP */\n    if (Array.isArray(l)) l.forEach("),
  ("var same = function(a, b){ return a === b || J(a) === J(b); };\n", "var same = function(a, b){ if (a === b) return true; var x = J(a), y = J(b); return x === y || (x.length === y.length && canon(a) === canon(b)); };   /* patch TYPEDKEEP: the database keeps the words in its own order: that is not a change */\n"),
  ("return 'i:' + id; } return 'j:' + J(x); };", "return 'i:' + id; if (/^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d/.test(String(x.at || x.ts || x.createdAt || ''))) return 'i:~' + canon(x); } return 'j:' + canon(x); };   /* patch TYPEDKEEP: a note's time and words are its number, in whatever order the database gives them */"),

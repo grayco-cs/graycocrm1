@@ -214,6 +214,7 @@ var api = W._gcJob3 = {
         if (r !== r0) { ch = true; M[id] = 1; N.caught = (N.caught || 0) + 1; if (same(b, c) && r === b) return c; if (r !== b) { r = Object.assign({}, r); r.updatedAt = r.savedAt = new Date(Math.max(Date.now(), at(c) + 1)).toISOString(); } }
         var older = !(at(c) > at(b)); if ((older && at(b) - at(c) > 600000) || same(c, r) || same(c, b)) return r;   /* patch SENDLESS: by content, not by the clock alone; a much older copy is an old copy */
         try { var o = one(b, c, r, older); if (o !== r) { ch = true; M[id] = 1; } return o; } catch (e) { return r; } });
+      if (TK) { var o2 = TK.less(KEY, out, C); if (o2 !== out) { o2.forEach(function(r, i){ if (r !== out[i]) M[idOf(r)] = 1; }); out = o2; ch = true; } }
       if (ch) row.value = tx ? JSON.stringify(out) : out;
     });
     api.seen(cloud); return M;
