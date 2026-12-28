@@ -2867,7 +2867,7 @@ async function staffAction(action, body, who){
   const me = staffName(data, who);
   /* patch DOORGUARD: by ROLE. price = admins, the office, estimators, PMs; sub = those + superintendents and Assistant PMs (the subs of their jobs). The field,
      marketing and a role nobody knows: how many messages wait, nothing else (no sign-in code, no link, no sub's paper) */
-  const DG = require('./_lib/doorguard.js'), dm = DG.may(Object.assign({}, who, { office: who.office === true || officeUser(data, who) }), data), codeFor = function(pids){ return dm.office || (Array.isArray(pids) && pids.some(function(p){ return canApproveFor(data, who, p); })); };
+  const DG = require('./_lib/doorguard.js'), dm = await DG.mayOf(Object.assign({}, who, { office: who.office === true || officeUser(data, who) }), data), codeFor = function(pids){ return dm.office || (Array.isArray(pids) && pids.some(function(p){ return canApproveFor(data, who, p); })); };
   if (!dm.sub && /^s-(scopes|scope-save|scope-approve|scope-void|link|link-send|ack)$/.test(action) && !(action === 's-link' && s(body.op) === 'account')) throw Fail(403, DG.REFUSE);
   if (action === 's-sync') {
     const events = !dm.sub ? [] : await dbGet('gc_sub_event', 'select=*&applied_at=is.null&kind=neq.upload&order=created_at.asc&limit=300');

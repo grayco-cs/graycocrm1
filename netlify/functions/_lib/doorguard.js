@@ -15,18 +15,28 @@ function arr(v){ return Array.isArray(v) ? v : []; }
 
 /* ── who may do what ── */
 function row(who, data){ const em = low(who && who.email); return arr(data && data.users).filter(function(u){ return u && em && low(u.email) === em; }); }
+const PROFILES = { pm: 'Project Manager', apm: 'Assistant Project Manager', super: 'Superintendent', estimator: 'Estimator', insurance: 'Insurance', mitigation: 'Mitigation Manager', office: 'Office' };
 function may(who, data){
   const NM = require('./nomoney.js'), no = { off: true, office: false, price: false, sub: false, pm: false };
   if (!who || who.ok === false || NM.switchedOff(who, data)) return no;
   let admin = who.admin === true; try { admin = admin || require('./staff-role.js').isAdmin(who); } catch (e) {}
-  const roles = [who.role].concat(row(who, data).filter(function(u){ return u.active !== false; }).map(function(u){ return u.role || u.title; })).map(s).filter(Boolean);
+  /* no role in the people list: the profile an admin picked in Team access says what the person does */
+  const mine = row(who, data).filter(function(u){ return u.active !== false; }).map(function(u){ return s(u.role || u.title); }).filter(Boolean), pf = low(who.profile);
+  const roles = [s(who.role)].concat(mine.length ? mine : [PROFILES[pf] || '']).filter(Boolean);
   let R = null; try { R = require('./roles.js'); } catch (e) {}
   const txt = roles.map(function(r){ try { return R ? R.gateText(r, data) : r; } catch (e) { return r; } });
-  const office = admin || who.office === true || (txt.some(function(r){ return /^(office|office manager|office admin|bookkeeper|accounting|accountant)\b/i.test(r); }) && !txt.some(function(r){ return /marketing/i.test(r); }));
-  const price = office || NM.seesPrices(who, data);
+  const office = admin || who.office === true || pf === 'office' || (txt.some(function(r){ return /^(office|office manager|office admin|bookkeeper|accounting|accountant)\b/i.test(r); }) && !txt.some(function(r){ return /marketing/i.test(r); }));
+  /* a position that works with prices, in any spelling the CRM has used ("Mitigation", "P.M."): the page's own list of those (nomoney.js moneyRole) */
+  const priced = function(l){ return l.length > 0 && l.every(function(r){ return NM.moneyRole(r) && !/canvasser/i.test(r); }); };
+  const price = office || NM.seesPrices(who, data) || (!NM.noMoney(who, data) && pf !== 'marketing' && priced(mine.length ? txt.slice(-mine.length) : [PROFILES[pf] || ''].filter(Boolean)));
   /* a superintendent and an Assistant PM work with the subs of their jobs (their bids and signed papers), never with the customer's money */
   const sub = price || txt.some(function(r){ return NM.isApm(r) || NM.isSuper(r); });
   return { off: false, admin: admin, office: office, price: price, sub: sub, pm: txt.some(function(r){ return !NM.isApm(r) && !NM.isSuper(r) && NM.postAll(r); }) };
+}
+/* the same, for a caller that did not read the profile: it is looked up only for somebody without a role in the people list */
+async function mayOf(who, data){
+  if (who && who.ok !== false && who.profile === undefined && !row(who, data).some(function(u){ return u.active !== false && s(u.role || u.title); })) { try { const r = await require('./office-access.js').staffRow(who.email); if (r) who = Object.assign({}, who, { profile: s(r.profile) }); } catch (e) {} }
+  return may(who, data);
 }
 const REFUSE = 'That is for the office, the estimators and the project managers. Ask your PM.';
 
@@ -104,4 +114,4 @@ function fileHeaders(type, more){
   const h = { 'Content-Type': ct, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }; if (ct !== 'application/pdf') h['Content-Security-Policy'] = "default-src 'none'; media-src 'self'; img-src 'self'; style-src 'unsafe-inline'; sandbox";
   return Object.assign(h, more || {});
 }
-module.exports = { fileHeaders: fileHeaders, may: may, REFUSE: REFUSE, code: code, inScript: inScript, page: page, deadPage: deadPage, clean: clean, cleanBody: cleanBody, innerIp: innerIp, openAddress: openAddress, fetchOut: fetchOut, CLOSED: CLOSED, staffDomain: staffDomain, note: note, D: D };
+module.exports = { fileHeaders: fileHeaders, may: may, mayOf: mayOf, REFUSE: REFUSE, code: code, inScript: inScript, page: page, deadPage: deadPage, clean: clean, cleanBody: cleanBody, innerIp: innerIp, openAddress: openAddress, fetchOut: fetchOut, CLOSED: CLOSED, staffDomain: staffDomain, note: note, D: D };

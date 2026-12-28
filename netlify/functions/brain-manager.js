@@ -80,7 +80,7 @@ async function gcStaffAuth(event){
 //   brain_changelog(id bigserial PK, file_name text, action text, actor text, note text, created_at timestamptz default now())
 
 /* patch DOORGUARD: changing what the Business Brain knows: admins, the office, estimators, PMs; taking a file away: an admin or the office */
-async function doorOf(who){ let d = null; try { d = await require('./portal.js')._core.crmData(false); } catch (e) {} return require('./_lib/doorguard.js').may(who, d || {}); }
+async function doorOf(who){ let d = null; try { d = await require('./portal.js')._core.crmData(false); } catch (e) {} return require('./_lib/doorguard.js').mayOf(who, d || {}); }
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY;
 

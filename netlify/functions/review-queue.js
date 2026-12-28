@@ -142,7 +142,7 @@ exports.handler = async function (event) {
       const action = body.action;
       /* patch DOORGUARD: approve / reject / remove: an admin or the office; how much is reviewed: an admin; the name on it is the signed-in person's */
       const me = who.name || who.email, gate = /^(approve|reject|mark_reviewed|delete|set_review_mode)$/.test(String(action));
-      if (gate) { let d = null; try { d = await require('./portal.js')._core.crmData(false); } catch (e) {} const dm = require('./_lib/doorguard.js').may(who, d || {});
+      if (gate) { let d = null; try { d = await require('./portal.js')._core.crmData(false); } catch (e) {} const dm = await require('./_lib/doorguard.js').mayOf(who, d || {});
         if (!(action === 'set_review_mode' ? dm.admin : dm.office)) return { statusCode: 403, headers, body: JSON.stringify({ error: action === 'set_review_mode' ? 'Only an admin changes that.' : 'Only an admin or the office does that.' }) }; }
 
       if (action === 'enqueue') {

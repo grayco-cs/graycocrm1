@@ -4843,7 +4843,7 @@ exports.handler = async function (event) {
     /* patch DOORGUARD: the customer's portal (its private link, the invoices, the papers) by ROLE: admins, the office, estimators and PMs; the field, marketing and a
        role nobody knows get a plain no. The people list not readable = try again, never a yes. The trade contacts (subshare): the superintendent too; ✅ Approvals has its own rules inside */
     { let nmD = null; try { nmD = await crmData(false); } catch (e) {}
-      const DG = require('./_lib/doorguard.js'), dm = DG.may(who, nmD || {}), admA = require('./_lib/staff-role.js').isAdmin(who);
+      const DG = require('./_lib/doorguard.js'), dm = await DG.mayOf(who, nmD || {}), admA = require('./_lib/staff-role.js').isAdmin(who);
       if (!nmD && !admA && !(await isOffice(who).catch(function(){ return false; }))) return reply(503, headers, { ok: false, error: 'The team list could not be read just now. Try again.' });
       if (nmD && !(action === 'subshare' ? dm.sub : action === 'approval' ? !dm.off && !require('./_lib/nomoney.js').noMoney(who, nmD) : dm.price) && !(await isOffice(who).catch(function(){ return false; }))) return reply(403, headers, { ok: false, error: require('./_lib/nomoney.js').REFUSE });
       if (['regenerate', 'revoke', 'devices'].indexOf(action) > -1) { const pn = findProject(nmD || {}, s(body.projectId)); await DG.note('portal', who, ({ regenerate: 'made a new portal link', revoke: 'turned the portal link off', devices: 'signed all devices out' })[action] + ' for ' + clip(pn && pn.name || s(body.projectId), 60)); }

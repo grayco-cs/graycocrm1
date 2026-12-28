@@ -354,7 +354,7 @@ function EP(){ return require('./_lib/estpdf.js'); }
 function portalCore(){ return require('./portal.js')._core; }
 async function doorOf(who){ let d = null; try { d = await portalCore().crmData(false); } catch (e) { d = null; }
   if (!d && !require('./_lib/staff-role.js').isOfficeOrAdmin(who)) return { fail: true };
-  return require('./_lib/doorguard.js').may(who, d || {}); }
+  return require('./_lib/doorguard.js').mayOf(who, d || {}); }
 async function noteEstAttachments(body, o){
   try {
     const refs = (Array.isArray(body.attachments) ? body.attachments : []).map(function(a){ return a && a.ref; }).filter(function(r){ return EP().isPdfRef(r); });
