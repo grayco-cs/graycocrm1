@@ -116,7 +116,7 @@ var CALLOUTS = [
   ['TPO roofing', /\bTPO\b/i], ['EPDM roofing', /\bEPDM\b/i], ['Shingle roofing', /\bSHINGLES?\b/i], ['Metal roofing', /\bSTANDING\s+SEAM\b/i],
   ['Fiber cement siding', /\b(FIBER\s*CEMENT|HARDIE)\b[^\n]{0,20}\bSIDING\b|\bLAP\s+SIDING\b/i], ['Vinyl siding', /\bVINYL\s+SIDING\b/i],
   ['Concrete', /\b\d+"\s*(THICK\s+)?(CONC(RETE)?\.?\s+)?SLAB(\s+ON\s+GRADE)?\b|\bCONC(RETE|\.)?\s+(SLAB|FOOTINGS?|FOUNDATIONS?|SIDEWALKS?|STOOP|PIERS?)\b|\bSLAB\s+ON\s+GRADE\b/i],
-  ['Gutters', /\b(?<!CURB (AND|&) )GUTTERS?\b|\bDOWNSPOUTS?\b/i],
+  ['Gutters', { test: function(t){ return /\bGUTTERS?\b|\bDOWNSPOUTS?\b/i.test(s(t).replace(/CURB (AND|&) GUTTERS?\b/gi, 'CURB ')); } }],   /* a road's curb and gutter is none; no look-behind (older iPhones) */
   ['Demolition', /\bDEMOLISH\b|\bDEMOLITION\b/i],
   /* patch SCOPEACC (the labelled benchmark, owner 12/16): the plain words a sheet uses for the other trades — each names the WORK, never a
      sheet number; a line that gives the work to others is skipped (callouts() → negated) */

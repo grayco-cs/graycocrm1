@@ -68,6 +68,7 @@ function paidOf(r){
   var p = arr(r.payments);
   if (p.length) return r2(p.reduce(function(a, x){ return a + payAmt(x); }, 0));
   if (isPaid(r)) return amtOf(r);
+  if (W.GCOneSrc && W.GCOneSrc.inv && W.GCOneSrc.inv.undone && W.GCOneSrc.inv.undone(r)) return 0;   /* patch PAYTOTAL */
   if (num(r.amountPaid) > 0) return r2(r.amountPaid);
   if (num(r.partialPaid) > 0) return r2(r.partialPaid);   /* patch MONEYFLOW */
   if (/partial/.test(low(r.status)) && r.openBalance != null && r.openBalance !== '') return r2(Math.max(0, amtOf(r) - num(r.openBalance)));
@@ -104,19 +105,26 @@ function regRead(){
 /* what this sheet writes on the invoice. Its own details (method, reference, paid from, note) live in ONE object, payInfo, written
    whole: the sync never lets a blank value replace a filled one, so a cleared text field would come back — a cleared payInfo is
    {none:true}, which is not blank. checkNo / paidDate / payMethod are the CRM's shared fields (Mark paid, LUMPSUM, the lists). */
-var FIELDS = ['status', 'paid', 'paidDate', 'openBalance', 'amountPaid', 'checkNo', 'payMethod', 'payInfo', 'payments'];
+var FIELDS = ['status', 'paid', 'paidDate', 'openBalance', 'amountPaid', 'partialPaid', 'checkNo', 'payMethod', 'payInfo', 'payments'];   /* partialPaid: patch PAYTOTAL */
 function snap(r){ var o = {}; FIELDS.forEach(function(k){ o[k] = r[k] === undefined ? null : clone(r[k]); }); return o; }
 /* patch PAYKEEP: what a person recorded, changed or undid here is kept as that person's decision, also while an automatic job is running */
 function keep(r, y, what){
   try {
     var f = {}; FIELDS.forEach(function(k){ if (k !== 'payments' && JSON.stringify(r[k]) !== JSON.stringify(y[k])) f[k] = y[k]; });
-    if (typeof W._gcDecide === 'function') W._gcDecide('invs', r.id, f, { src: 'person', by: myName(), what: what, knew: W.GCOneSrc && W.GCOneSrc.inv.payKnown ? W.GCOneSrc.inv.payKnown(y) : undefined });
+    /* patch PAYTOTAL: the payment rows in the same moment as the totals, or the total reaches another computer first and is counted twice there */
+    if (typeof W._gcPayNote === 'function') { var had = {}, off = {}; arr(r.payments).forEach(function(x){ if (x.id) had[x.id] = JSON.stringify(x); }); arr(r.voidedPayments).forEach(function(x){ if (x.id) off[x.id] = 1; });
+      arr(y.payments).forEach(function(x){ if (x.id && had[x.id] !== JSON.stringify(x)) W._gcPayNote(r.id, x, false, y.updatedAt); }); arr(y.voidedPayments).forEach(function(x){ if (x.id && !off[x.id]) W._gcPayNote(r.id, x, true, y.updatedAt); }); }
+    if (typeof W._gcDecide === 'function') W._gcDecide('invs', r.id, f, { src: 'person', by: myName(), what: what, at: y.updatedAt, knew: W.GCOneSrc && W.GCOneSrc.inv.payKnown ? W.GCOneSrc.inv.payKnown(y) : undefined });   /* at: patch PAYWORD */
+    if (typeof W._gcPayLine === 'function') { var ph = {}; arr(r.payHistory).forEach(function(h){ if (h.id) ph[h.id] = h; }); arr(y.payHistory).forEach(function(h){ if (h.id && (!ph[h.id] || (h.undone && !ph[h.id].undone))) W._gcPayLine(r.id, h, y.updatedAt); }); }
   } catch (e) {}
 }
 /* a field that was not there is written back EMPTY (never deleted): the sync's union merge keeps a key one copy still has */
 var EMPTY = { paid: false, payments: [], payInfo: { none: true } };
 function unsnap(y, p){
-  FIELDS.forEach(function(k){ if (p[k] === null || p[k] === undefined) { if (y[k] !== undefined || k === 'payInfo') y[k] = k in EMPTY ? clone(EMPTY[k]) : (k === 'openBalance' || k === 'amountPaid' ? null : ''); } else y[k] = clone(p[k]); });
+  /* patch PAYTOTAL: an entry written before partialPaid was kept: what was paid before that payment, as far as the bill says it */
+  if (!('partialPaid' in p)) { var pr = arr(p.payments), pw = arr(y.payments).filter(function(x){ return /^PRIOR[-_]/.test(s(x.id)); }), op = p.openBalance != null && p.openBalance !== '' ? r2(amtOf(y) - num(p.openBalance)) : 0, part = /partial/.test(low(p.status));
+    p = Object.assign({}, p, { partialPaid: p.paid === true || low(p.status) === 'paid' ? 0 : pr.length ? r2(pr.reduce(function(a, x){ return a + payAmt(x); }, 0)) : num(p.amountPaid) > 0 ? r2(p.amountPaid) : part && op > 0 ? op : pw.length ? payAmt(pw[0]) : part ? num(y.partialPaid) : 0 }); }
+  FIELDS.forEach(function(k){ if (p[k] === null || p[k] === undefined) { if (y[k] !== undefined || k === 'payInfo') y[k] = k in EMPTY ? clone(EMPTY[k]) : (k === 'partialPaid' ? 0 : k === 'openBalance' || k === 'amountPaid' ? null : ''); } else y[k] = clone(p[k]); });
   if (y.openBalance === null || y.amountPaid === null) { var A = amtOf(y), pd = paidOf(Object.assign({}, y, { amountPaid: 0, openBalance: '' })); if (y.amountPaid === null) y.amountPaid = pd; if (y.openBalance === null) y.openBalance = r2(Math.max(0, A - pd)); }
 }
 function view(d){ return { 'Paid date': d.date, 'Amount paid': d.amountPaid ? money(d.amountPaid) : '', 'Method': MLABEL[d.method] || d.method, 'Check # / ref': d.ref, 'Paid from': d.paidFrom, 'Note': d.note, 'Status': d.status }; }
@@ -135,6 +143,14 @@ function unpaidRegRow(r){ return { srcInvId: r.id, pid: r.pid, payee: r.sub || r
    otherwise the latest payment is edited. Resolves {ok, entry} | {ok:false, error}. */
 /* patch PAYFIT: a person's change is later than everything on the bill he looks at, also when the computer that saved it last has a fast clock */
 function laterThan(r){ var now = nowIso(), top = arr(r.payHistory).reduce(function(m, h){ var x = s(h.at); return x > m ? x : m; }, s(r.updatedAt)), t = Date.parse(top); return t && t >= Date.parse(now) ? new Date(t + 1).toISOString() : now; }
+/* patch PAYWORDS: x = the bill on the screen now, r = as it was at the click, y = r with the payment on it. Words that changed since the click and that the payment did not touch stay; money fields: y's */
+var MONEYISH = /pay|paid|balance|amt|amount|total|status|approv|void|check|register|updatedAt|savedAt|^id$|^_/i;
+function wordsNow(x, r, y){
+  if (x === r) return y; var o = null, j = function(v){ return JSON.stringify(v); };
+  Object.keys(x).forEach(function(k){ if (MONEYISH.test(k) || j(x[k]) === j(r[k]) || j(y[k]) !== j(r[k])) return; o = o || Object.assign({}, y); o[k] = x[k]; });
+  if (o && s(x.updatedAt) >= s(o.updatedAt)) o.updatedAt = new Date((Date.parse(s(x.updatedAt)) || Date.now()) + 1).toISOString();
+  return o || y;
+}
 function save(id, f){
   if (!canUse()) return Promise.resolve({ ok: false, error: 'Only admins and the office can change payment details.' });
   var r = findInv(id); if (!r) return Promise.resolve({ ok: false, error: 'That invoice is not loaded.' });
@@ -160,8 +176,8 @@ function save(id, f){
     if (!pays.length && before.paid > 0.004) pays.push({ id: 'PRIOR_' + r.id, amt: before.paid, amount: before.paid, date: s(r.paidDate), method: methodKey(r.payMethodKey || r.payMethod) || 'earlier', checkNo: s(r.checkNo), source: 'prior', note: 'paid before', at: at });
     pays.push(Object.assign({ id: f.back ? 'PD_' + f.back : uid('PD_'), source: 'paydetail' }, row)); y.payments = pays;   /* patch PAYLOST: put back by two people at once = the same row, counted once */
   }
-  if (full) { y.status = 'paid'; y.paid = true; y.paidDate = date; y.openBalance = 0; y.amountPaid = A; }
-  else { y.status = 'partial'; y.paid = false; y.paidDate = ''; y.openBalance = r2(A - newPaid); y.amountPaid = newPaid; }
+  if (full) { y.status = 'paid'; y.paid = true; y.paidDate = date; y.openBalance = 0; y.amountPaid = A; y.partialPaid = 0; }
+  else { y.status = 'partial'; y.paid = false; y.paidDate = ''; y.openBalance = r2(A - newPaid); y.amountPaid = newPaid; y.partialPaid = newPaid; }   /* partialPaid: patch PAYTOTAL */
   y.payMethod = MLABEL[mk]; y.payInfo = { method: mk, ref: d.ref, paidFrom: d.paidFrom, note: d.note, by: by, at: at };
   y.checkNo = mk === 'check' ? d.ref : '';
   var after = get(y), changes = diff(before, after);
@@ -187,12 +203,23 @@ function save(id, f){
     var wasFull = isPaid(r);
     if (Object.keys(expNew).length) setExp(function(E){ return E.map(function(e){ return e && expNew[e.id] ? putBack(e, expNew[e.id]) : e; }); });
     keep(r, y, 'Payment details');   /* patch PAYKEEP */
-    setInv(function(L){ return L.map(function(x){ return x && String(x.id) === String(r.id) ? y : x; }); });
+    setInv(function(L){ return L.map(function(x){ return x && String(x.id) === String(r.id) ? wordsNow(x, r, y) : x; }); });
     if (r.pid) { if (full) reg(Object.assign(regRow(y, true, d, cl), cur && String(cur.srcInvId) === 'SUB_' + r.id ? { srcInvId: cur.srcInvId } : null));   /* patch TWINLINE: onto it */ else if (wasFull) reg(cl ? invoicedRegRow(r) : unpaidRegRow(r)); }
     return { ok: true, entry: entry, invoice: y };
   });
 }
 
+/* patch UNDOONE: r = the bill now, y = as it was before the change e, e = that change. Only e's own payment goes; what other people recorded or took off in between stays that way */
+function onlyMine(r, y, e){
+  var dead = function(x){ return /^void/.test(low(x && x.status)); }, off = {}, was = {}, mine = 0, more = 0; arr(r.voidedPayments).forEach(function(x){ if (x && x.id) off[x.id] = 1; });
+  var old = arr(y.payments).filter(function(x){ return x && !dead(x); }), kept = old.filter(function(x){ return !(x.id && off[x.id]); }); old.forEach(function(x){ if (x.id) was[x.id] = x; });
+  var rows = [], pri = []; arr(r.payments).forEach(function(x){ if (!x || dead(x)) return; if (s(x.at) === s(e.at)) { if (x.source === 'prior') { pri.push(x); return; } mine++; if (was[x.id] && !off[x.id]) rows.push(was[x.id]); return; } if (!(x.id && was[x.id])) more++; rows.push(x); });
+  if (!mine || !more) { if (kept.length === old.length) return; rows = kept; } else rows = pri.concat(rows);
+  var A = amtOf(y), t = r2(rows.reduce(function(a, x){ return a + payAmt(x); }, 0)), full = A > 0 && t >= A - 0.004, l = rows[rows.length - 1], k = l ? s(l.methodKey || l.method) : '';
+  y.payments = rows; y.amountPaid = full ? A : t; y.partialPaid = full ? 0 : t; y.openBalance = full ? 0 : r2(A - t); y.paid = full; y.paidDate = full ? s(l.date) : '';
+  y.status = full ? 'paid' : t > 0.004 ? 'partial' : /paid|partial/.test(low(y.status)) ? (isBill(r) && (r.approved === true || r.approvedAt) ? 'approved' : 'sent') : y.status;
+  y.checkNo = l ? s(l.checkNo) : ''; y.payMethod = l ? MLABEL[k] || k : ''; y.payInfo = l ? { method: k, ref: s(l.ref || l.checkNo), paidFrom: s(l.paidFrom), note: s(l.payNote || l.note), by: s(l.by), at: s(l.at) } : { none: true };
+}
 /* ↩ undo the latest change: the invoice, its cost row and its register row as they were */
 function undo(id, hid){
   if (!canUse()) return Promise.resolve({ ok: false, error: 'Only admins and the office can undo payment changes.' });
@@ -200,7 +227,7 @@ function undo(id, hid){
   var H = arr(r.payHistory), live = H.filter(function(h){ return !h.undone && h.kind !== 'undo' && h.prev; }), e = live[live.length - 1];
   if (!e || (hid && e.id !== hid)) return Promise.resolve({ ok: false, error: 'Only the latest change can be undone.' });
   var at = laterThan(r), by = myName(), y = Object.assign({}, r);
-  unsnap(y, e.prev);
+  unsnap(y, e.prev); onlyMine(r, y, e);   /* patch UNDOONE */
   var back = get(y);
   y.payHistory = H.map(function(h){ return h.id === e.id ? Object.assign({}, h, { undone: true, undoneBy: by, undoneAt: at }) : h; })
     .concat([{ id: uid('PH'), at: at, by: by, kind: 'undo', undid: e.id, changes: diff(get(r), back) }]).slice(-30);
@@ -232,7 +259,7 @@ function notePdf(id, from, to){
   setInv(function(L){ return L.map(function(x){ return x && String(x.id) === String(id) ? y : x; }); });
 }
 function pdfOf(id){
-  var p; try { p = W.idbGet ? W.idbGet('gc_sub_pdfs') : null; } catch (e) { p = null; }
+  var p; try { p = W._gcSubPdfs ? W._gcSubPdfs(15000) : W.idbGet ? W.idbGet('gc_sub_pdfs') : null; } catch (e) { p = null; }   /* patch PDFSHARE: also what another computer hung on it */
   return Promise.resolve(p).then(function(v){ if (!v || typeof v !== 'object') { try { v = JSON.parse(localStorage.getItem('gc_sub_pdfs') || '{}'); } catch (e) { v = {}; } } var x = v && v[id]; return x && x.data ? { name: s(x.name) || 'invoice.pdf', at: s(x.at), by: s(x.by) } : null; }, function(){ return null; });
 }
 
