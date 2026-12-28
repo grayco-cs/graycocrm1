@@ -141458,8 +141458,8 @@ function freshCloud(nf, self, url){
   try{ k = lsGet.call(localStorage, 'grayco_sb_key') || ''; }catch(e){}
   return Promise.race([
     nf.call(self, base + '/rest/v1/gc_kv?key=eq.' + KEY + '&select=value,updated_at', { headers:{ apikey:k, Authorization:'Bearer ' + k }, cache:'no-store' })
-      .then(function(r){ return r && r.ok ? r.json() : null; })
-      .then(function(rows){ var v = rows && rows[0] && rows[0].value; var ra = (rows && rows[0] && rows[0].updated_at) || '';   /* patch SENDLESS */ if(typeof v === 'string') v = jparse(v, null); if(Array.isArray(v)) v.gcAt = ra; return Array.isArray(v) ? v : null; }),
+      .then(function(r){ if(!r || r.status >= 500 || r.status === 408 || r.status === 429) return 'slow'; return r.ok ? r.json() : null; })   /* patch JOBREAD: not read = not sent, held like a slow answer */
+      .then(function(rows){ if(rows === 'slow') return 'slow'; var v = rows && rows[0] && rows[0].value; var ra = (rows && rows[0] && rows[0].updated_at) || '';   /* patch SENDLESS */ if(typeof v === 'string') v = jparse(v, null); if(Array.isArray(v)) v.gcAt = ra; return Array.isArray(v) ? v : null; }),
     new Promise(function(res){ ST.call(window, function(){ res(window._gcJob3 && !window._gcJob3.state().seen ? 'slow' : null); }, window._gcJob3 ? 12000 : 4000); })   /* patch JOB3 */
   ]);
 }
@@ -141535,7 +141535,7 @@ function keepCloudOnly(body, cloud){
                   return Promise.resolve(nf.call(self2, inp, ini)).then(function(rsp){
                     if(rsp && rsp.status === 409 && rsp.headers && rsp.headers.get && rsp.headers.get('x-gc-raced')){ left--; stats.raced = (stats.raced || 0) + 1; return new Promise(function(res){ ST.call(window, res, 150 + Math.random() * 900); }).then(turn); }
                     try{ if(window._gcJob3 && rsp && rsp.ok && !(rsp.headers && rsp.headers.get && rsp.headers.get('x-gc-held'))) window._gcJob3.sent(JSON.parse(ini.body), KEY, j3); }catch(e){} return rsp; });
-                }, function(){ try{ if(fixBody(b)) ini = Object.assign({}, ini, { body: JSON.stringify(b) }); }catch(e){} return nf.call(self2, inp, ini); }); };
+                }, function(){ return Promise.reject(new Error('held: the cloud could not be read — the job list goes up on the next try')); }); };   /* patch JOBREAD */
                 return jobsTurn().then(turn);
               }
             }catch(e){}
