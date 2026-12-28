@@ -73,6 +73,7 @@ async function gcStaffAuth(event){
     } catch (e) {}
   }
   if (!listed) {
+    if (svc) return { ok: false, statusCode: 503, error: 'The staff list could not be read just now. Try again in a minute.' };   /* patch DOORGUARD: not readable = try again, never a yes */
     const env = (process.env.STAFF_EMAILS || '').split(',').map(function(s){ return s.trim().toLowerCase(); }).filter(Boolean);
     if (env.indexOf(email) > -1) role = 'staff';
   }
@@ -119,13 +120,14 @@ async function readAll(table){
 // its source is 'fresh-start/<table>' anyway) is never selected. The database
 // also refuses to delete a keep row (trigger gc_backups_keep_guard).
 async function prune(table){
-  const q = sbUrl() + '/rest/v1/gc_backups?select=id&source=eq.' + encodeURIComponent(table) +
+  const q = sbUrl() + '/rest/v1/gc_backups?select=id,taken_at&source=eq.' + encodeURIComponent(table) +
     '&order=taken_at.desc&offset=' + KEEP + '&limit=500';
   let r = await fetch(q + '&keep=not.is.true', { headers: H() });
   if (r.status === 400) r = await fetch(q, { headers: H() });   // before fresh-start.sql there is no keep column (and no kept rows)
   if (!r.ok) return 0;
-  const old = await r.json();
-  if (!Array.isArray(old) || !old.length) return 0;
+  const cut = Date.now() - KEEP * 864e5 * 0.9;   /* patch DOORGUARD: more than KEEP copies AND older than about KEEP days: many copies made in one day never push the history out */
+  const old = (await r.json() || []).filter(function(x){ return x && Date.parse(x.taken_at) < cut; });
+  if (!old.length) return 0;
   await fetch(sbUrl() + '/rest/v1/gc_backups?id=in.(' + old.map(function(x){ return Number(x.id); }).join(',') + ')',
     { method: 'DELETE', headers: H({ Prefer: 'return=minimal' }) });
   return old.length;

@@ -59,6 +59,7 @@ async function gcStaffAuth(event){
     } catch (e) {}
   }
   if (!listed) {
+    if (svc) return { ok: false, statusCode: 503, error: 'The staff list could not be read just now. Try again in a minute.' };   /* patch DOORGUARD: not readable = try again, never a yes */
     const env = (process.env.STAFF_EMAILS || '').split(',').map(function(s){ return s.trim().toLowerCase(); }).filter(Boolean);
     if (env.indexOf(email) > -1) role = 'staff';
   }
@@ -351,6 +352,9 @@ async function sendBid(body, who, key, headers){
    (the job / lead history). ── */
 function EP(){ return require('./_lib/estpdf.js'); }
 function portalCore(){ return require('./portal.js')._core; }
+async function doorOf(who){ let d = null; try { d = await portalCore().crmData(false); } catch (e) { d = null; }
+  if (!d && !require('./_lib/staff-role.js').isOfficeOrAdmin(who)) return { fail: true };
+  return require('./_lib/doorguard.js').may(who, d || {}); }
 async function noteEstAttachments(body, o){
   try {
     const refs = (Array.isArray(body.attachments) ? body.attachments : []).map(function(a){ return a && a.ref; }).filter(function(r){ return EP().isPdfRef(r); });
@@ -398,6 +402,7 @@ async function sendEstimate(body, who, key, headers){
     const okRole = u && u.active !== false && /^[^@\s<>"]+@grayco-cs\.com$/.test(pick) && !/^(office|billing|news|portal)@/.test(pick) && /admin|owner|estimat|project manager|\bpm\b/i.test(require('./_lib/apmrole.js').gateText(require('./_lib/roles.js').gateText(u.role)) + ' ' + String(u.payType || ''));   /* + patch ROLEADMIN */
     if (!okRole) return J(403, { error: 'You cannot send as ' + pick + ' — pick the PM, the estimator, an admin or yourself.' });
     const nm = cleanName(u.name) || pick.split('@')[0];
+    await require('./_lib/doorguard.js').note('mail', who, 'sent an estimate in the name of ' + pick);   /* patch DOORGUARD */
     snd = { from: nm + ' <' + pick + '>', replyTo: pick, bcc: [pick].concat(pick === me ? [] : [me]), sig: { email: pick, name: u.name }, how: 'picked by the sender' };
   } else if (pick && pick === me && snd.sig && String(snd.sig.email || '').toLowerCase() !== me) {
     snd = { from: name + ' <' + me + '>', replyTo: me, bcc: [me], sig: who, how: 'sender' };
@@ -526,6 +531,9 @@ exports.handler = async function (event) {
   try { body = JSON.parse(event.body); }
   catch { return { statusCode: 400, headers, body: JSON.stringify({ error: 'Invalid JSON' }) }; }
 
+  if (/^(bid|estimate|estimate-record)$/.test(String(body.mode || ''))) { const m = await doorOf(who);   /* patch DOORGUARD: bids and estimates have prices: the office, estimators and PMs */
+    if (m.fail) return { statusCode: 503, headers, body: JSON.stringify({ error: 'The team list could not be read just now. Try again.' }) };
+    if (!m.price) return { statusCode: 403, headers, body: JSON.stringify({ error: require('./_lib/doorguard.js').REFUSE }) }; }
   if (body.mode === 'personal') return sendPersonal(body, who, key, headers);   /* patch AP2 */
   if (body.mode === 'bid') return sendBid(body, who, key, headers);             /* patch BIDSEND */
   if (body.mode === 'estimate') return sendEstimate(body, who, key, headers);   /* patch ESTPDF */
@@ -540,6 +548,11 @@ exports.handler = async function (event) {
   }
 
   const from = resolveFrom(body.from, body.fromName);
+  /* patch DOORGUARD: by ROLE. billing@ and news@: the office, estimators and PMs. office@ and portal@ to somebody outside GrayCo: those + superintendents and
+     Assistant PMs. Anybody may write to the team from office@, and to anybody from their own address */
+  { const box = addrOf(from || ''), out = emails([].concat(to || [], body.cc || [])).some(function(e){ return !/@([a-z0-9-]+\.)*grayco-cs\.com$/.test(e); });
+    if (SHARED_BOXES.indexOf(box) > -1 && (out || !/^office@/.test(box))) { const m = await doorOf(who); if (m.fail) return { statusCode: 503, headers, body: JSON.stringify({ error: 'The team list could not be read just now. Try again.' }) };
+      if (!(/^(office|portal)@/.test(box) ? m.sub : m.price)) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Send this one from your own address, or ask your PM to send it from ' + box + '.' }) }; } }
   if(!from){
     return { statusCode: 400, headers, body: JSON.stringify({ error: 'Sender must be an @grayco-cs.com address (the verified domain).' }) };
   }

@@ -59,6 +59,7 @@ async function gcStaffAuth(event){
     } catch (e) {}
   }
   if (!listed) {
+    if (svc) return { ok: false, statusCode: 503, error: 'The staff list could not be read just now. Try again in a minute.' };   /* patch DOORGUARD: not readable = try again, never a yes */
     const env = (process.env.STAFF_EMAILS || '').split(',').map(function(s){ return s.trim().toLowerCase(); }).filter(Boolean);
     if (env.indexOf(email) > -1) role = 'staff';
   }
@@ -78,6 +79,8 @@ async function gcStaffAuth(event){
 //   brain_files    (name text PK, category text, content text, updated_at timestamptz)
 //   brain_changelog(id bigserial PK, file_name text, action text, actor text, note text, created_at timestamptz default now())
 
+/* patch DOORGUARD: changing what the Business Brain knows: admins, the office, estimators, PMs; taking a file away: an admin or the office */
+async function doorOf(who){ let d = null; try { d = await require('./portal.js')._core.crmData(false); } catch (e) {} return require('./_lib/doorguard.js').may(who, d || {}); }
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_KEY;
 
@@ -152,7 +155,8 @@ exports.handler = async function (event) {
       let body;
       try { body = JSON.parse(event.body); } catch { return { statusCode: 400, headers, body: JSON.stringify({ error: 'Invalid JSON' }) }; }
       const action = body.action;
-      const actor = (body.actor || body.currentUser || 'unknown') + ' <' + who.email + '>';
+      const actor = (who.name || who.email) + ' <' + who.email + '>', dm = await doorOf(who);
+      if ((action === 'update' && !dm.price) || (action === 'delete' && !dm.office)) return { statusCode: 403, headers, body: JSON.stringify({ error: action === 'delete' ? 'Only an admin or the office removes a file here.' : require('./_lib/doorguard.js').REFUSE }) };
 
       if (action === 'update') {
         const name = body.name;
@@ -182,6 +186,10 @@ exports.handler = async function (event) {
       if (action === 'delete') {
         const name = body.name;
         if (!name) return { statusCode: 400, headers, body: JSON.stringify({ error: 'name required' }) };
+        /* the text stays in the change log, so it can be put back */
+        const old = await sb('brain_files?name=eq.' + encodeURIComponent(name) + '&select=name,category,content').then(function(x){ return x.ok ? x.json() : null; }).catch(function(){ return null; });
+        if (!Array.isArray(old)) return { statusCode: 503, headers, body: JSON.stringify({ error: 'That file could not be read just now, so it was not removed. Try again.' }) };
+        if (old[0]) { const k = await sb('brain_changelog', { method: 'POST', body: JSON.stringify({ file_name: name, action: 'archive', actor: actor, note: JSON.stringify(old[0]) }) }).catch(function(){ return null; }); if (!k || !k.ok) return { statusCode: 503, headers, body: JSON.stringify({ error: 'A copy could not be kept, so it was not removed. Try again.' }) }; }
         const r = await sb('brain_files?name=eq.' + encodeURIComponent(name), { method: 'DELETE' });
         if (!r.ok) { const t = await r.text(); return { statusCode: r.status, headers, body: JSON.stringify({ error: t }) }; }
         await logChange(name, 'delete', actor, body.note || '');

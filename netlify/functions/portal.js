@@ -96,6 +96,7 @@ async function gcStaffAuth(event){
     } catch (e) { down = true; }
   }
   if (!listed) {
+    if (svc) return { ok: false, statusCode: 503, error: 'The staff list could not be read just now. Try again in a minute.' };   /* patch DOORGUARD: not readable = try again, never a yes */
     const env = (process.env.STAFF_EMAILS || '').split(',').map(function(s){ return s.trim().toLowerCase(); }).filter(Boolean);
     if (env.indexOf(email) > -1) role = 'staff';
   }

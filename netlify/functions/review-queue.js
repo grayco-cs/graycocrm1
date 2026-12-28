@@ -59,6 +59,7 @@ async function gcStaffAuth(event){
     } catch (e) {}
   }
   if (!listed) {
+    if (svc) return { ok: false, statusCode: 503, error: 'The staff list could not be read just now. Try again in a minute.' };   /* patch DOORGUARD: not readable = try again, never a yes */
     const env = (process.env.STAFF_EMAILS || '').split(',').map(function(s){ return s.trim().toLowerCase(); }).filter(Boolean);
     if (env.indexOf(email) > -1) role = 'staff';
   }
@@ -139,6 +140,10 @@ exports.handler = async function (event) {
       let body;
       try { body = JSON.parse(event.body); } catch { return { statusCode: 400, headers, body: JSON.stringify({ error: 'Invalid JSON' }) }; }
       const action = body.action;
+      /* patch DOORGUARD: approve / reject / remove: an admin or the office; how much is reviewed: an admin; the name on it is the signed-in person's */
+      const me = who.name || who.email, gate = /^(approve|reject|mark_reviewed|delete|set_review_mode)$/.test(String(action));
+      if (gate) { let d = null; try { d = await require('./portal.js')._core.crmData(false); } catch (e) {} const dm = require('./_lib/doorguard.js').may(who, d || {});
+        if (!(action === 'set_review_mode' ? dm.admin : dm.office)) return { statusCode: 403, headers, body: JSON.stringify({ error: action === 'set_review_mode' ? 'Only an admin changes that.' : 'Only an admin or the office does that.' }) }; }
 
       if (action === 'enqueue') {
         const row = {
@@ -146,7 +151,7 @@ exports.handler = async function (event) {
           summary: body.summary || '',
           payload: body.payload || {},
           status: 'pending',
-          requested_by: body.requestedBy || body.actor || 'agent'
+          requested_by: String(body.requestedBy || body.actor || 'agent').slice(0, 80) + ' (' + who.email + ')'
         };
         const r = await sb('review_queue', {
           method: 'POST',
@@ -164,9 +169,9 @@ exports.handler = async function (event) {
         const id = body.id;
         if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
         const patch = { notes: body.notes || '', resolved_at: new Date().toISOString() };
-        if (action === 'approve') { patch.status = 'approved'; patch.approved_by = body.approvedBy || 'admin'; }
-        if (action === 'reject') { patch.status = 'rejected'; patch.rejected_by = body.rejectedBy || 'admin'; }
-        if (action === 'mark_reviewed') { patch.status = 'reviewed'; patch.reviewed_by = body.reviewedBy || 'admin'; }
+        if (action === 'approve') { patch.status = 'approved'; patch.approved_by = me; }
+        if (action === 'reject') { patch.status = 'rejected'; patch.rejected_by = me; }
+        if (action === 'mark_reviewed') { patch.status = 'reviewed'; patch.reviewed_by = me; }
         const r = await sb('review_queue?id=eq.' + encodeURIComponent(id), {
           method: 'PATCH',
           headers: {
@@ -182,7 +187,7 @@ exports.handler = async function (event) {
       if (action === 'delete') {
         const id = body.id;
         if (!id) return { statusCode: 400, headers, body: JSON.stringify({ error: 'id required' }) };
-        const r = await sb('review_queue?id=eq.' + encodeURIComponent(id), { method: 'DELETE' });
+        const r = await sb('review_queue?id=eq.' + encodeURIComponent(id), { method: 'PATCH', body: JSON.stringify({ status: 'archived', notes: 'Taken off the list by ' + me, resolved_at: new Date().toISOString() }) });   /* kept, not deleted */
         return { statusCode: r.ok ? 200 : r.status, headers, body: JSON.stringify({ ok: r.ok }) };
       }
 

@@ -330,6 +330,7 @@ function lsaFold(x, rec, at){
 }
 async function fileLead(f, extra){
   extra = extra || {};
+  f = Object.assign({}, f); require('./_lib/doorguard.js').cleanBody(f);   /* patch DOORGUARD: whatever door it came by (form, mail, text): plain words only */
   const T = TYPES[f.type] || TYPES.estimate, at = nowIso();
   /* the same person sending the same form the same day is one lead (a double click, a re-send); anyone else is a new one */
   const sid = extra.sid || crypto.createHash('sha256').update([f.type, low(f.email), phone10(f.phone), low(f.address), low(f.company), at.slice(0, 10)].join('|')).digest('hex').slice(0, 24);
@@ -723,7 +724,7 @@ exports.handler = async function(event){
     return J(event, 200, { ok: true, received: true, kind: 'lead', leadId: lead.id, existingCustomer: !!lead.customer, duplicate: lead.action !== 'added',
       message: f.type === 'problem' ? 'Thank you — we received your message and someone from our team will call you shortly. If water is coming in right now, call 901-585-0944.' : 'Thank you — we received your message and someone from our team will call you shortly.' });   /* patch SALESBLOCK: no time promise */
   } catch (e) {
-    return J(event, 503, { ok: false, error: 'We could not take this right now — please call us at 901-585-0944.', why: s(e && e.message) });
+    return J(event, 503, { ok: false, error: 'We could not take this right now — please call us at 901-585-0944.' });
   }
 };
 

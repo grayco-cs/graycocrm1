@@ -70,6 +70,7 @@ async function staff(event, opts){
   if (!email) return { ok: false, statusCode: 401, error: 'Your sign-in has expired. Sign in again.' };
   let row = null, listed = false;
   if (svc()) { try { const rows = await getJson('/rest/v1/gc_staff?select=*&email=eq.' + encodeURIComponent(email)); listed = true; row = arr(rows)[0] || null; } catch (e) {} }
+  if (!listed && svc()) return { ok: false, statusCode: 503, error: 'The staff list could not be read just now. Try again in a minute.' };   /* patch DOORGUARD */
   if (!listed && envList('STAFF_EMAILS').indexOf(email) > -1) row = { email, role: 'staff', active: true };   /* the same fallback as gcStaffAuth */
   if (!row) return { ok: false, statusCode: 403, error: 'This account (' + email + ') is not on the GrayCo staff list.' };
   const users = arr(parse(await kvValue('users')));
