@@ -13,11 +13,12 @@ const J = { id: 'J1', name: 'Made-up job', contract: 95000, status: 'active' };
     { id: 'S3', pid: 'J1', type: 'supplier', vendor: 'Made Up Supply', amt: 9000, status: 'open' }],
     expenses: [{ id: 'x1', pid: 'J1', amt: 18000, subInvId: 'S1', category: 'Subcontractor', status: 'approved' }, { id: 'x2', pid: 'J1', amt: 5000, category: 'Materials', status: 'approved' }, { id: 'x3', pid: 'J1', amt: 700, category: 'Materials', status: 'denied' }] }));
   w._gcAcctTotal = j => j.contract + 5000;   /* 5,000 approved change order */
+  w._gcIsMoneyIn = () => false; w.idbGet = async () => []; w.run(P.block('W._gcCostGate = function(e){')); w.run(P.block('window._gcSpendRows = function(opts)'));   /* patch ONECOST: the shared count, to the cent */
   w.run(P.block('window._gcJobCostsSync = function(pid')); w.run(P.block('window._gcOpenCostVerify = function(jobId){')); w._gcOpenCostVerify('J1');
   const h = screen(w), t = OUT.verify = tile(h); OUT.verifyHtml = h;
-  ok(w._gcJobCostsSync('J1') === 32000 && t['Total costs'] === '$32,000', '5a Total costs is the job cost rule: 32,000', t);
-  ok(t.Subcontractors === '$18,000' && t.Suppliers === '$9,000' && t.Materials === '$5,000', '5b the list adds up: sub 18,000 once, supplier 9,000, materials 5,000', t);
-  ok(t.Contract === '$100,000' && t['Projected profit'] === '$68,000', '5c contract with the approved change order, profit 68,000', t); }
+  ok(w._gcJobCostsSync('J1') === 32000 && t['Total costs'] === '$32,000.00', '5a Total costs is the job cost rule: 32,000', t);
+  ok(t.Subcontractors === '$18,000.00' && t.Suppliers === '$9,000.00' && t.Materials === '$5,000.00', '5b the list adds up: sub 18,000 once, supplier 9,000, materials 5,000', t);
+  ok(t.Contract === '$100,000.00' && t['Projected profit'] === '$68,000.00', '5c contract with the approved change order, profit 68,000', t); }
 /* 6. Tax Center */
 const DATA = { projects: [], cos: [], expenses: [{ date: '2026-11-02', amt: 20000, category: 'Materials', status: 'paid' }], invs: [
   { id: 'a', pid: 'J1', type: 'client', amt: 50000, status: 'paid', date: '2026-11-01', paidDate: '2026-11-20' }, { id: 'b', pid: 'J1', type: 'client', amt: 40000, status: 'partial', amountPaid: 25000, payments: [{ amount: 25000, date: '2026-12-10' }], date: '2026-12-01' },
