@@ -85,7 +85,7 @@ function rid(L, r){
   return s(r.id != null && r.id !== '' ? r.id : r._id);
 }
 /* fields that are never a person's decision: save stamps, ids, and what background code computes or appends */
-var META = /^(id|_id|updatedAt|updated_at|savedAt|modified|modifiedAt|lastModified|updatedBy|createdAt|created|_fe|__.*)$/;
+var META = /^(id|_id|updatedAt|updated_at|savedAt|modified|modifiedAt|lastModified|updatedBy|createdAt|created|billAt|billBy|_fe|__.*)$/;   /* patch OFFHOLES: + when a bill's lines and amount were made */
 var AUTOF = /^(payDate|payDateAuto|payDateRule|payTerms|payTermsLabel|netDue|late|due|dueDate|_job(Conf|Guess|GuessName|Certain)|_autoRouted|_subRouted|_autoDrafted|_autoDrawKey|autoLinkWhy|autoLinked|matchWhy|readAmountHow|sendState|sentNote|remindLog|remindersPaused|noReminders|noAutoReminders|linkLog|statusHistory|history|payHistory|files|_files|fileData|fileName|fileLink|lines|views|opens|seen|lastSeen|readAt|readBy|_gc.*|_ai.*|ai[A-Z].*|.*(Log|Cache|Count|Summary))$/;
 var MAXV = 4000;   /* a value bigger than this (as text) is not kept as a decision */
 
@@ -258,6 +258,7 @@ function fixRec0(L, r, pay){
     if (kn && s(E.h) === kn && s(E.at) <= kt && (MONEYF[f] || paySeen(L, f))) return;
     if (pay && (f === 'payments' || (MONEYF[f] && ((pay.at && (E.pf || s(E.at) <= pay.at)) || (pay.live && f === 'status' && /^(sent|overdue|outstanding|partial|draft|)$/.test(low(E.v))))))) return;   /* follows the payments */
     if (paySeen(L, f) && s(E.h !== undefined ? E.h : E.at) < IV().payKnown(r)) return;   /* patch PAYKEEP */
+    if (L === 'invs' && (f === 'amt' || f === 'amount' || f === 'total') && arr(r.lines).length && W._gcTypedKeep && W._gcTypedKeep.bills) return;   /* patch OFFHOLES: the amount goes with its lines, never alone */
     if (f === 'onlinePays' && L === 'invs') return;   /* patch PAYMARK: marks are only added (the join in payFix), never set back to an older list */
     if (s(E.at) > top && !(E.pf && L === 'invs')) top = s(E.at);   /* patch OLDROW: a total worked out here from the payments is nobody's save */
     if (E.del) { if (r[f] !== undefined && r[f] !== null && r[f] !== '' && !(Array.isArray(r[f]) && !r[f].length)) { o = o || Object.assign({}, r); delete o[f]; } return; }
@@ -443,7 +444,8 @@ function screen(key){
     var c = W._crm || {}, fixed = false;
     (L === 'invs' ? ['invs', 'invoices'] : [L]).forEach(function(k){ if (Array.isArray(c[k])) { var g = guard(L, payKeep(L, c[k])); if (g !== c[k]) { c[k] = g; fixed = true; } } });
     var fn = W[SETTER[L]];
-    if (typeof fn === 'function') fn(function(prev){ var g = Array.isArray(prev) ? guard(L, payKeep(L, prev)) : prev; return g; });
+    var TKP = L === 'invs' && W._gcTypedKeep && W._gcTypedKeep.prog; if (TKP) TKP(true);   /* patch OFFHOLES: this program, not a person */
+    try { if (typeof fn === 'function') fn(function(prev){ var g = Array.isArray(prev) ? guard(L, payKeep(L, prev)) : prev; return g; }); } finally { if (TKP) TKP(false); }
     return fixed;
   } catch (e) { warn(e); return false; }
 }
