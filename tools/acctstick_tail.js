@@ -298,6 +298,14 @@ function oldCopies(L, list){
   for (var i = 0; i < list.length; i++) { var r = list[i], id = rid(L, r), h = id && past[id], p = h && prev[id]; if (!p || r === p.r || !(s(r.updatedAt) < s(p.r.updatedAt))) continue; var b = body(r); if (b !== p.b && h.indexOf(b) >= 0) { out = out || list.slice(); out[i] = p.r; STATS.oldCopy = (STATS.oldCopy || 0) + 1; } }
   return out || list;
 }
+/* the screen is a step behind on this very record and a person changed something else on it: a field nobody changed on this page keeps the newer value from the office */
+function theirs(L, list){
+  var prev = SNAP[L], TK = W._gcTypedKeep, out = null; if (!prev || !TK || !TK.notSaid) return list;
+  for (var i = 0; i < list.length; i++) { var r = list[i], id = rid(L, r), p = id && prev[id] && prev[id].r, o = null; if (!p || p === r) continue;
+    for (var f in p) { var a = p[f], b = r[f]; if (a === b || a === undefined || a === null || typeof a === 'object' || (b && typeof b === 'object') || !takeable(f, a) || !TK.notSaid(L, id, f, b)) continue; o = o || Object.assign({}, r); o[f] = a; }
+    if (o) { if (s(o.updatedAt) < s(p.updatedAt)) o.updatedAt = p.updatedAt; out = out || list.slice(); out[i] = o; STATS.theirs = (STATS.theirs || 0) + 1; } }
+  return out || list;
+}
 function pastOf(L, prev, next, hit){
   var past = PAST[L] || (PAST[L] = {}); Object.keys(next).forEach(function(id){ var p = prev[id]; if (!p || p.b === next[id].b) return; if (hit && hit[id]) { delete past[id]; return; } past[id] = [p.b].concat(arr(past[id]).filter(function(b){ return b !== p.b; })).slice(0, 3); });
 }
@@ -375,7 +383,7 @@ function wrapPull(){
           else if (isObj(value) && Array.isArray(value.value)) { list = value.value; shape = 2; }
         }
         if (L && Array.isArray(list)) {
-          var lk0 = payKeep(L, oldCopies(L, list)), rr = record(L, lk0), g0 = stampIds(L, lk0, rr), g = guard(kn, g0);   /* patch PAYJOIN: payKeep */
+          var lk0 = payKeep(L, theirs(L, oldCopies(L, list))), rr = record(L, lk0), g0 = stampIds(L, lk0, rr), g = guard(kn, g0);   /* patch PAYJOIN: payKeep */
           if (g !== list) {
             arguments[0] = value = shape === 1 ? Object.assign({}, value, { v: JSON.stringify(g) }) : shape === 2 ? Object.assign({}, value, { value: g }) : g;
             STATS.disk++; SNAP[L] = snapOf(L, g); screenSoon(kn);

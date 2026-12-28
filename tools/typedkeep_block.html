@@ -24,7 +24,7 @@ var stamped = function(x){ return isO(x) && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(St
 var each = function(l){ return !l || l.every(function(x){ return isO(x) && ((x.id != null && x.id !== '') || (x._id != null && x._id !== '') || stamped(x)); }); };
 var keyed = function(l){ var m = new Map(); for (var i = 0; i < l.length; i++) m.set(ikey(l[i]), l[i]); return m; };
 var list = function(v){ return Array.isArray(v) && (!v.length || isO(v[0])); };
-var data = function(k){ return D[k] || (D[k] = { live: new Map(), cloud: new Map(), add: new Map(), off: new Map(), gone: new Map() }); };
+var data = function(k){ return D[k] || (D[k] = { live: new Map(), cloud: new Map(), add: new Map(), off: new Map(), gone: new Map(), said: new Map() }); };
 var slot = function(m, id, f, mk){ var a = m.get(id); if (!a) { if (!mk) return null; m.set(id, a = {}); } return a[f] || (mk ? (a[f] = new Map()) : null); };
 /* the same words = nothing to look at (a list of hundreds of jobs in a moment) */
 var eq = function(a, b){ return a === b || (!!a && !!b && typeof a === 'object' && JSON.stringify(a) === JSON.stringify(b)); };
@@ -87,10 +87,12 @@ function mine(k, id, p, r, fn){
     if (back) { var v = {}; v[f] = b; var g = {}; g[f] = a; g = keep(k, id, g, v, false); if (g[f] !== b) { if (!o) o = Object.assign({}, r); o[f] = g[f]; } } });
   return o || r;
 }
+/* patch OLDCOPY: which plain words and numbers of a record were changed on this page (a copy that comes in with another value ends it) */
+function said(k, id, p, v, how){ var m = data(k).said, o = m.get(id), n = Date.now(); Object.keys(Object.assign({}, p, v)).forEach(function(f){ var a = p[f], b = v[f]; if (a === b || (a && typeof a === 'object') || (b && typeof b === 'object')) return; if (how === 'sync') { if (o) delete o[f]; } else { if (!o) m.set(id, o = {}); o[f] = n; } }); }
 /* the screen's list is about to change from prev to next. sync = it comes from the company sync, not from this page */
 function done(k, prev, next, how, fn){
   if (!Array.isArray(next) || next === prev) return next; var d = data(k), P = new Map(), out = null; if (Array.isArray(prev)) prev.forEach(function(r){ var id = idOf(r); if (id) P.set(id, r); });
-  next.forEach(function(r, i){ var id = idOf(r), p = id && P.get(id); if (!id) return; var v = r; if (p && p !== r) { try { v = how === 'sync' || SHOWN.has(r) ? keep(k, id, p, r, false) : mine(k, id, p, r, fn); } catch (e) { v = r; } } if (v !== r) { if (!out) out = next.slice(); out[i] = v; } if (v !== p || !d.live.has(id)) { shown(v); d.live.set(id, v); } });
+  next.forEach(function(r, i){ var id = idOf(r), p = id && P.get(id); if (!id) return; var v = r; if (p && p !== r) { try { v = how === 'sync' || SHOWN.has(r) ? keep(k, id, p, r, false) : mine(k, id, p, r, fn); } catch (e) { v = r; } } if (v !== r) { if (!out) out = next.slice(); out[i] = v; } if (p && v !== p) said(k, id, p, v, how === 'sync' || SHOWN.has(r) ? 'sync' : how); if (v !== p || !d.live.has(id)) { shown(v); d.live.set(id, v); } });
   return out || next;
 }
 var NAME = { _setProjects: 'projects', _setInvoices: 'invs', _setExpenses: 'expenses', _setSchedule: 'schedule', _setLeads: 'leads' };
@@ -102,6 +104,8 @@ W._gcTypedKeep = {
   set: function(name, v, how, fn){ var k = NAME[name]; if (!k) return v; return function(prev){ var nx = typeof v === 'function' ? v(prev) : v; try { nx = done(k, prev, nx, how, fn); if (Array.isArray(nx)) SHOWN.add(nx); } catch (e) {} return nx; }; },
   /* a list a person's tap made while the screen is held: what it takes off and puts in is known now; it is drawn later, as an old copy */
   held: function(name, cur, l){ try { var k = NAME[name], P = new Map(); if (k && Array.isArray(cur) && Array.isArray(l) && Date.now() - lastTap < 1500) { cur.forEach(function(r){ var id = idOf(r); if (id) P.set(id, r); }); l.forEach(function(r){ var id = idOf(r), p = id && P.get(id); if (p && p !== r && !SHOWN.has(r)) mine(k, id, p, r, false); }); } } catch (e) {} },
+  /* patch OLDCOPY: is v in field f only what the screen still shows, not changed on this page in the last 10 minutes? Then a newer value on the disk is a coworker's */
+  notSaid: function(k, id, f, v){ var d = D[k], p = d && d.live.get(id), o = d && d.said.get(id); return !!p && p[f] === v && !(o && Date.now() - (o[f] || 0) < 600000); },
   over: function(k, l, why){ try { return over(k, l, why || 'disk', false); } catch (e) { return l; } },
   /* right before the job list goes up, next to what the cloud has now: something only leaves the cloud when a person took it off on this page */
   up: function(k, l, C){ try { l = over(k, l, 'wire', false); if (!D[k]) return l; var d = D[k], out = null;
