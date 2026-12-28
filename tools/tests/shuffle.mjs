@@ -11,7 +11,7 @@ export async function round(seed){
   let on = { A: 1, B: 1, P: 1 }, faultsOn = has('fault') && q() < .7, nf = 0; const rate = .05 + q() * .25;
   const fault = (name, m) => { if (!faultsOn || !/POST|PATCH/.test(m) || q() > rate) return null; nf++; const d = q(); return d < .2 ? { drop: 1 } : d < .35 ? { status: 500 } : d < .55 ? { status: 503, landed: 1 } : d < .7 ? { status: 409 } : d < .8 ? { status: 409, landed: 1 } : d < .9 ? { hang: 1 } : { slow: 5000 + q() * 25000 }; };
   const W = world(path.resolve(B0), seed, { raw: !M.has('stamped'), fault, slow: has('slow') && q() < .4 ? 1500 : 0, busy: q() < .3 ? q() * 250 : 0 });
-  const skew = has('skew') && q() < .6 ? [0, (q() < .5 ? -1 : 1) * 180000, (q() < .5 ? -1 : 1) * q() * 180000] : [0, 0, 0];
+  const skew = has('skew') && q() < .6 ? (g => [0, g * 180000, g * q() * 180000])(q() < .5 ? -1 : 1) : [0, 0, 0];
   W.cset('invs', [sub('PART', 900), sub('BILL', 600), sub('SUPP', 700, { sub: 'Sample Lumber Supply' }), cus('CUST', 8000), cus('CUS2', 900)]);
   W.cset('expenses', [{ id: 'E0', pid: 'J1', desc: 'old receipt', amount: 10, date: R0, updatedAt: U0 }]);
   W.cset('projects', [{ id: 'J1', name: 'Sample Kitchen', client: 'Sample Customer', status: 'active', contract: 60000, rfis: [{ id: 'n0', text: 'first' }], photos: [{ id: 'p0', url: 'x' }], updatedAt: U0, savedAt: U0 }, { id: 'J2', name: 'Sample Bath', client: 'Sample Customer', status: 'active', contract: 9000, rfis: [], photos: [], updatedAt: U0, savedAt: U0 }]);
