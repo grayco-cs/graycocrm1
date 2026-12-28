@@ -231,7 +231,7 @@ function jobMoney(pid){
   try { if (W._gcFpMoney && W._gcFpMoney.of) { var x = W._gcFpMoney.of(p); m = { contract: num(x.contract), co: num(x.co), billed: num(x.invoiced), cost: num(x.costs) }; } } catch (e) { m = null; }
   if (!m) {
     var billed = 0; invoices().forEach(function(v){ if (s(v.pid) === s(pid) && !v.deleted && /^(client|customer)?$/i.test(s(v.type))) billed += amtOf(v); });
-    var cost = 0; try { cost = typeof W._gcJobSpent === 'function' ? num(W._gcJobSpent(pid)) : 0; } catch (e) {}
+    var cost = 0; try { cost = typeof W._gcJobCost === 'function' ? W._gcJobCost(pid).total : typeof W._gcJobSpent === 'function' ? num(W._gcJobSpent(pid)) : 0; } catch (e) {}   /* patch ONECOST */
     m = { contract: num(p.contract || p.contractAmount), co: 0, billed: billed, cost: cost };
   }
   return (MC[pid] = m);

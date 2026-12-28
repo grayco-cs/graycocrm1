@@ -105,8 +105,8 @@ w = await A.staff(ev('')); ok(!w.ok && w.statusCode === 401, 'no token → 401')
 w = await A.staff(ev('tok-expired')); ok(!w.ok && w.statusCode === 401, 'expired token → 401');
 w = await A.staff(ev('tok-stranger@example.test')); ok(!w.ok && w.statusCode === 403, 'not on the staff list → 403');
 STAFF_DOWN = true; process.env.STAFF_EMAILS = 'listed@example.test';
-w = await A.staff(ev('tok-listed@example.test')); ok(w.ok && w.preset === 'staff', 'staff list unreadable + STAFF_EMAILS → staff (the gcStaffAuth fallback)');
-w = await A.staff(ev('tok-stranger@example.test')); ok(!w.ok && w.statusCode === 403, 'staff list unreadable, not in STAFF_EMAILS → 403');
+w = await A.staff(ev('tok-listed@example.test')); ok(!w.ok && w.statusCode === 503, 'staff list unreadable → try again (503), also for a STAFF_EMAILS address (DOORGUARD)');
+w = await A.staff(ev('tok-stranger@example.test')); ok(!w.ok && w.statusCode === 503, 'staff list unreadable, anybody else → try again (503), never in');
 STAFF_DOWN = false; delete process.env.STAFF_EMAILS;
 const sp = FIX.find(f => f.id === 'senior_pm');
 w = await A.staff(ev('tok-' + sp.email)); ok(w.ok && w.preset === 'pm', 'seats are read only when asked (seats: false → pm)');

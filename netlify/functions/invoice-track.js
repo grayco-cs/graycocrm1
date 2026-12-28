@@ -59,6 +59,7 @@ async function gcStaffAuth(event){
     } catch (e) {}
   }
   if (!listed) {
+    if (svc) return { ok: false, statusCode: 503, error: 'The staff list could not be read just now. Try again in a minute.' };   /* patch DOORGUARD: not readable = try again, never a yes */
     const env = (process.env.STAFF_EMAILS || '').split(',').map(function(s){ return s.trim().toLowerCase(); }).filter(Boolean);
     if (env.indexOf(email) > -1) role = 'staff';
   }
@@ -115,6 +116,9 @@ async function writeViews(key, arr) {
   } catch (e) {}
 }
 
+/* patch DOORGUARD: a view is written for an invoice that exists, a few times a minute; anything else gets the picture and nothing is written */
+async function roomFor(event, id){ try { const MG = require('./_lib/mailguard.js'); return (await MG.D.hit('invhit:' + MG.h(id), 3600)) <= 60 && (await MG.D.hit('invhit:all', 60)) <= 240; } catch (e) { return true; } }
+async function isInvoice(id){ let d = null; try { d = await require('./portal.js')._core.crmData(false); } catch (e) { return false; } return (Array.isArray(d && d.invoices) ? d.invoices : []).some(function(x){ return x && (String(x.id) === id || String(x.number || '') === id || String(x.num || '') === id); }); }
 exports.handler = async function (event) {
   const cors = {
     'Access-Control-Allow-Origin': '*',
@@ -146,10 +150,11 @@ exports.handler = async function (event) {
   }
 
   // Log a view (pixel/beacon)
-  if (qs.hit) {
+  if (qs.hit && /^[A-Za-z0-9_.:-]{1,60}$/.test(qs.hit) && await roomFor(event, qs.hit)) {
     const key = 'gc_invoice_views:' + qs.hit;
     try {
       const arr = await readViews(key);
+      if (!arr.length && !(await isInvoice(qs.hit))) throw new Error('no such invoice');
       const now = Date.now();
       const ua = (event.headers['user-agent'] || '').slice(0, 160);
       // De-dupe rapid duplicate hits (same load firing pixel + beacon) within 20 seconds.
@@ -164,5 +169,6 @@ exports.handler = async function (event) {
     return { statusCode: 200, headers: Object.assign({ 'Content-Type': 'image/gif', 'Cache-Control': 'no-store, no-cache, must-revalidate, private' }, cors), body: PIXEL.toString('base64'), isBase64Encoded: true };
   }
 
+  if (qs.hit) return { statusCode: 200, headers: Object.assign({ 'Content-Type': 'image/gif', 'Cache-Control': 'no-store' }, cors), body: PIXEL.toString('base64'), isBase64Encoded: true };
   return { statusCode: 400, headers: Object.assign({ 'Content-Type': 'application/json' }, cors), body: JSON.stringify({ error: 'need ?hit= or ?views=' }) };
 };

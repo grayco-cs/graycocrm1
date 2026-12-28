@@ -58,7 +58,7 @@ const nav = await A.ev(() => {
     cards: shown('#gck-body .gck-grid > .gck-card h3') };
 });
 /* patch CASHFLOW added 📈 Cash forecast (admins and, by OFFICEFULL, the office) between Next 8 weeks and Tools */
-ok(JSON.stringify(nav.tabs) === JSON.stringify(['🏠 Home', '⬇ Money in', '⬆ Money out', '✅ Match', '🏗 Job profit', '💰 Profit & loss', '📅 Next 8 weeks', '📈 Cash forecast', '💰 Budgets', '🧰 Tools']) && nav.navs === 1, 'N1 one tab bar: Home · Money in · Money out · Match · Job profit · Profit & loss · Next 8 weeks · Cash forecast · Budgets · Tools', nav);
+ok(JSON.stringify(nav.tabs) === JSON.stringify(['🏠 Home', '⬇ Money in', '⬆ Money out', '✅ Match', '🏗 Job profit', '💰 Profit & loss', '📈 Cash forecast', '💰 Budgets', '🧰 Tools']) && nav.navs === 1, 'N1 one tab bar: Home · Money in · Money out · Match · Job profit · Profit & loss · Cash forecast · Budgets · Tools (Next 8 weeks: hidden, patch MENUTIDY — Search tabs opens it)', nav);
 ok(Object.values(nav.old).every(x => !x) && !nav.words, 'N2 the old layers are not shown: big tiles, the old tabs, "Also:", "More tools:", the navy overhead card, the unstyled row, CSV / Print in the header', nav.old);
 ok(nav.head.q && nav.head.y && nav.head.add && nav.head.row && nav.head.imports === 0, 'N3 one header row: search · year · ➕ Add (its menu closed)', nav.head);
 ok(nav.cards.length === 6 && /Cash today/i.test(nav.cards[0]) && /Money coming in/i.test(nav.cards[1]) && /Collections/i.test(nav.cards[2]) && /Bills due/i.test(nav.cards[3]) && /Match queue/i.test(nav.cards[4]) && /Monthly overhead/i.test(nav.cards[5]), 'N4 Home: 6 clean cards — Cash today · Money coming in · Collections · Bills due · Match queue · Monthly overhead', nav.cards);
@@ -125,7 +125,7 @@ ok((await calls()).includes('accts') && (await calls()).includes('week'), 'R8 �
 await A.ev(() => { [...document.querySelectorAll('[data-lp="close"],[data-lp="x"]')].forEach(b => b.click()); }); await H.sleep(300);
 /* the other tabs */
 for (const [k, t] of [['jobs', 'k_jobs'], ['pnl', 'k_pnl'], ['w8', 'k_w8'], ['home', 'k_home']]) {
-  await click(A, '#acu-nav [data-acu-go="' + k + '"]');
+  if (k === 'w8') { await A.ev(() => window._gcTabVisOpen('dom:tidy:acct:k_w8')); await H.sleep(1200); } else await click(A, '#acu-nav [data-acu-go="' + k + '"]');   /* MENUTIDY: Next 8 weeks opens from Search tabs */
   const x = await A.ev(() => ({ st: window._gcAcctUI.state(), tab: (document.querySelector('#gck-tabs .gck-tab.on') || {}).getAttribute?.('data-tab'), body: window.__vis(document.getElementById('gck-body')) }));
   ok(x.st.cur === k && x.tab === t && x.body, 'R9 ' + k + ' → the ' + t + ' section', x);
   const Lk = await look(A); ok(!Lk.bad.length && !Lk.navy.length, 'S4 ' + k + ': no unstyled button, no navy', Lk);
@@ -160,8 +160,8 @@ ok(reach.bank && reach.ss && reach.drop, 'R17 🏦 Import bank statement · 🧾
 /* Tools: everything rare */
 await click(A, '#acu-nav [data-acu-go="tools"]');
 const tl = await A.ev(() => ({ st: window._gcAcctUI.state(), b: [...document.querySelectorAll('#acu-tools button')].filter(window.__vis).map(b => b.textContent.trim()), body: window.__vis(document.getElementById('gck-body')) }));
-const want = ['QuickBooks import with preview', 'QuickBooks ↔ CRM', 'Supplier statements', 'Statement e-mails', 'Classic overview', 'Classic P&L', 'Transactions', 'Reports', 'Est vs Actual', 'Tax Center', 'Expense Center', 'CSV', 'Print'];
-ok(tl.st.cur === 'tools' && !tl.body && want.every(w => tl.b.some(t => t.includes(w))), 'R18 Tools lists every rare tool: QuickBooks import with preview · QuickBooks ↔ CRM · Supplier statements · Statement e-mails · Classic overview · Classic P&L · Transactions · Reports · Est vs Actual · Tax Center · Expense Center · CSV · Print', tl);
+const want = ['QuickBooks import with preview', 'QuickBooks ↔ CRM', 'Supplier statements', 'Statement e-mails', 'Reports', 'Est vs Actual', 'Tax Center', 'Expense Center', 'CSV', 'Print'], old = ['Classic overview', 'Classic P&L', 'Transactions'];   /* the 3 old screens: hidden (patch MENUTIDY), Search tabs opens them */
+ok(tl.st.cur === 'tools' && !tl.body && want.every(w => tl.b.some(t => t.includes(w))) && !old.some(w => tl.b.includes(w)), 'R18 Tools lists every rare tool: QuickBooks import with preview · QuickBooks ↔ CRM · Supplier statements · Statement e-mails · Reports · Est vs Actual · Tax Center · Expense Center · CSV · Print', tl);
 if (SHOTS) await A.page().screenshot({ path: SHOTS + '/acctui_after_tools.png' });
 const L5 = await look(A); ok(!L5.bad.length && !L5.navy.length, 'S6 Tools: no unstyled button, no navy', L5);
 for (const [sel, want] of [['[data-acu-do="gas:qbpreview"]', 'qbpreview'], ['[data-acu-do="gas:qbcheck"]', 'qbcheck'], ['[data-acu-do="gas:stmts"]', 'stmts'], ['[data-more="gcexpenses"]', 'expcenter']]) {
@@ -176,7 +176,7 @@ await click(A, '#acu-tools [data-acu-do="gas:senders"]');
 const snd = await A.ev(() => ({ st: window._gcAcctUI.state(), ta: window.__vis(document.getElementById('gas-senders')) }));
 ok(snd.ta && snd.st.cur === 'tools', 'R22 Tools → 📧 Statement e-mails shows the list of statement e-mails (inline, Tools stays)', snd);
 for (const k of ['overview', 'pnl', 'cctrans', 'reports', 'estvactual', 'tax']) {
-  await click(A, '#acu-tools [data-more="' + k + '"]');
+  if (/^(overview|pnl|cctrans)$/.test(k)) { await A.ev(k => window._gcTabVisOpen('dom:tidy:acct:' + k), k); await H.sleep(1200); } else await click(A, '#acu-tools [data-more="' + k + '"]');
   const x = await A.ev(k => ({ st: window._gcAcctUI.state(), on: !!document.querySelector('#gck-more .gck-mt.on[data-more="' + k + '"]'), btn: !!document.querySelector('#acu-tools [data-more="' + k + '"].on') }), k);
   ok(x.st.cur === 'tools' && x.on && x.btn, 'R23 Tools → ' + k + ' opens that classic screen (Tools stays the tab)', x);
 }
@@ -193,7 +193,7 @@ const B = await H.computer('office', { build: BUILD });
 await H.signIn(B, OFFICE, 60000);
 await openAcct(B);
 const ob = await B.ev(() => ({ tabs: [...document.querySelectorAll('#acu-nav .acu-t')].filter(window.__vis).length, cash: window.__vis(document.getElementById('gck-cash')), cards: [...document.querySelectorAll('#gck-body .gck-grid > .gck-card')].filter(window.__vis).length, add: !!document.getElementById('acu-add-up') }));
-ok(ob.tabs === 9 /* incl. 📈 Cash forecast (patch CASHFLOW + OFFICEFULL) */ && ob.cash && ob.cards === 6 && ob.add, 'G1 the office: the same tab bar, ➕ Add and the same 6 cards (💵 Cash today is for the owners and the office, as before)', ob);
+ok(ob.tabs === 8 /* incl. 📈 Cash forecast (patch CASHFLOW + OFFICEFULL); Next 8 weeks is hidden (MENUTIDY) */ && ob.cash && ob.cards === 6 && ob.add, 'G1 the office: the same tab bar, ➕ Add and the same 6 cards (💵 Cash today is for the owners and the office, as before)', ob);
 const LB = await B.ev(() => { const q = window._gcMatchOkUI.questions().filter(x => !x.skipped).length; return { q, n: [...document.querySelectorAll('#gck-root [data-acu-n]')].filter(window.__vis).map(e => +e.textContent) }; });
 ok(LB.n.length === 2 && LB.n.every(n => n === LB.q), 'G2 the office sees one match count too', LB);
 ok(!B.dialogs.length && !B.errs.length, 'Z2 no pop-ups, no page errors (office)', { d: B.dialogs, e: B.errs.slice(0, 3) });

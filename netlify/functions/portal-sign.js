@@ -65,6 +65,7 @@ async function gcStaffAuth(event){
       if (r.ok) { listed = true; const rows = await r.json(); const row = Array.isArray(rows) && rows[0]; if (row && row.active !== false) { role = low(row.role || 'staff'); name = s(row.name); } }
     } catch (e) {}
   }
+  if (!listed && svcKey()) return { ok: false, statusCode: 503, error: 'The staff list could not be read just now. Try again in a minute.' };   /* patch DOORGUARD */
   if (!listed) { const env = (process.env.STAFF_EMAILS || '').split(',').map(low).filter(Boolean); if (env.indexOf(email) > -1) role = 'staff'; }
   if (!role) return { ok: false, statusCode: 403, error: 'This account (' + email + ') is not on the GrayCo staff list.' };
   return { ok: true, email: email, role: role, name: name };
@@ -837,6 +838,10 @@ exports.handler = async function(event){
     const who = await gcStaffAuth(event);
     if (!who.ok) return reply(who.statusCode, headers, { ok: false, error: who.error });
     if (!svcKey()) return reply(500, headers, { ok: false, error: 'Server setting missing: SUPABASE_SERVICE_KEY.' });
+    { let d0 = null; try { d0 = await core().crmData(false); } catch (e) {}   /* patch DOORGUARD: papers to sign are the office's, the estimators' and the job team's (PM, Assistant PM, superintendent), by role */
+      const DG = require('./_lib/doorguard.js'); if (!d0 && !require('./_lib/staff-role.js').isAdmin(who)) return reply(503, headers, { ok: false, error: 'The team list could not be read just now. Try again.' });
+      if (d0 && !(await DG.mayOf(who, d0)).sub && !(await core().isOffice(who).catch(function(){ return false; }))) return reply(403, headers, { ok: false, error: DG.REFUSE });
+      if (action === 'void') await DG.note('sign', who, 'cancelled a paper that waited for a signature'); }
     try {
       if (action === 'request') { const r = await request(body, who); return reply(r.status, headers, r.out); }
       if (action === 'request-many') { const r = await requestMany(body, who); return reply(r.status, headers, r.out); }   /*DOCAUTO*/

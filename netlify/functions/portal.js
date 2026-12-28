@@ -96,6 +96,7 @@ async function gcStaffAuth(event){
     } catch (e) { down = true; }
   }
   if (!listed) {
+    if (svc) return { ok: false, statusCode: 503, error: 'The staff list could not be read just now. Try again in a minute.' };   /* patch DOORGUARD: not readable = try again, never a yes */
     const env = (process.env.STAFF_EMAILS || '').split(',').map(function(s){ return s.trim().toLowerCase(); }).filter(Boolean);
     if (env.indexOf(email) > -1) role = 'staff';
   }
@@ -4839,7 +4840,14 @@ exports.handler = async function (event) {
     if (!who.ok && who.statusCode === 403 && !svcKey()) return reply(500, headers, { ok: false, error: 'Server setting missing: SUPABASE_SERVICE_KEY (without it the staff list cannot be read).' });
     if (!who.ok) return reply(who.statusCode, headers, { ok: false, error: who.error });
     if (!svcKey()) return reply(500, headers, { ok: false, error: 'Server setting missing: SUPABASE_SERVICE_KEY (Netlify → Environment variables).' });
-    if (action !== 'subshare') { let nmD = null; try { nmD = await crmData(false); } catch (e) {} if (require('./_lib/nomoney.js').noMoney(who, nmD)) return reply(403, headers, { ok: false, error: require('./_lib/nomoney.js').REFUSE }); }   /* patch PMPOSTALL: no customer portal for an APM / super */
+    /* patch DOORGUARD: the customer's portal (its private link, the invoices, the papers) by ROLE: admins, the office, estimators and PMs; the field, marketing and a
+       role nobody knows get a plain no. The people list not readable = try again, never a yes. The trade contacts (subshare): the superintendent too; ✅ Approvals has its own rules inside */
+    { let nmD = null; try { nmD = await crmData(false); } catch (e) {}
+      const DG = require('./_lib/doorguard.js'), dm = await DG.mayOf(who, nmD || {}), admA = require('./_lib/staff-role.js').isAdmin(who);
+      if (!nmD && !admA && !(await isOffice(who).catch(function(){ return false; }))) return reply(503, headers, { ok: false, error: 'The team list could not be read just now. Try again.' });
+      if (nmD && !(action === 'subshare' ? dm.sub : action === 'approval' ? !dm.off && !require('./_lib/nomoney.js').noMoney(who, nmD) : dm.price) && !(await isOffice(who).catch(function(){ return false; }))) return reply(403, headers, { ok: false, error: require('./_lib/nomoney.js').REFUSE });
+      if (['regenerate', 'revoke', 'devices'].indexOf(action) > -1) { const pn = findProject(nmD || {}, s(body.projectId)); await DG.note('portal', who, ({ regenerate: 'made a new portal link', revoke: 'turned the portal link off', devices: 'signed all devices out' })[action] + ' for ' + clip(pn && pn.name || s(body.projectId), 60)); }
+    }   /* patch PMPOSTALL: no customer portal for an APM / super */
     if (action === 'settings') {
       try {
         if (body.set && typeof body.set === 'object') {
@@ -5211,7 +5219,7 @@ async function payAppsView(data, p){
 }
 /* for portal-reminders.js and the tests */
 exports._a2hs = { linkMailHtml: linkMailHtml };   /* patch A2HS: tests (the home-screen tip in the portal link e-mail) */
-exports._core = { gateSeen: gateSeen, gateSeenSet: gateSeenSet, gateScan: gateScan, estPaper: estPaper, estStop: estStop, invOfProject: invOfProject, gateQueue: gateQueue, isCustomerInvoice: isCustomerInvoice,   /* patch ACCTBOARD */
+exports._core = { isOffice: isOffice, gateSeen: gateSeen, gateSeenSet: gateSeenSet, gateScan: gateScan, estPaper: estPaper, estStop: estStop, invOfProject: invOfProject, gateQueue: gateQueue, isCustomerInvoice: isCustomerInvoice,   /* patch ACCTBOARD */
   verDocs: verDocs, docVerOf: docVerOf,   /* patch PORTALDOCS */
   starterFirst: starterFirst, pwSentence: pwSentence, withPwLine: withPwLine, firstForPid: firstForPid, seniorPm: async function(){ let d = {}; try { d = await crmData(true); } catch (e) {} return PEOPLE().seniorPm(d.users, d.gc_senior_pm); }, people: PEOPLE, JA: JA, jaAllows: jaAllows, pmByName: async function(name){ const n = s(name); if (!n) return null; let d = {}; try { d = await crmData(true); } catch (e) {} return pmOf(d, { pm: n }); }, officeTodo: officeTodo, taskListOf: taskListOf, kvListUpdate: kvListUpdate, queueApproval: queueApproval, gateScan: gateScan, gateState: gateState, gateGet: gateGet, gateAllows: gateAllows, staffLiveDoc: staffLiveDoc, gateKeyOf: gateKeyOf, gateSet: gateSet, GATE_KEY: GATE_KEY, _gateReset: function(){ GATE_LAST = null; GATE_AT = 0; }, approvalAction: approvalAction, aqMerge: aqMerge, AQ_KEY: AQ_KEY, LINK_PH: LINK_PH, notifyDocs: notifyDocs, notifyAll: notifyAll, noticeItems: noticeItems, sendLink: sendLink, settingsGet: settingsGet, warrantyOf: warrantyOf, buildView: buildView, runReminders: runReminders, stageOf: stageOf, gdocInfo: gdocInfo, ccIdOf: ccIdOf,
   newToken: newToken, invoiceAndJob: invoiceAndJob, grayCoPhotos: grayCoPhotos, escalateDue: escalateDue, apprSweep: apprSweep, trustSweep: trustSweep, apprTodo: apprTodo, aqOutcome: aqOutcome, mktTodoSweep: mktTodoSweep, isMktTodo: isMktTodo, apprCloseCopies: apprCloseCopies, apprDecidedInfo: apprDecidedInfo, apprAlreadySay: apprAlreadySay, apprAfter: apprAfter, escalatedOrDue: escalatedOrDue, ESC_MS: ESC_MS, PORTAL_ESC_MS: PORTAL_ESC_MS, portalSide: portalSide, approvedReminder: approvedReminder, aqSend: aqSend, replyToFor: replyToFor, invoiceDoc: invoiceDoc, invoicePdf: invoicePdf, invNumber: invNumber, invCustStatus: invCustStatus,
@@ -5242,7 +5250,7 @@ Object.assign(exports._core, { massSettle: massSettle, receiptSweep: receiptSwee
 Object.assign(exports._core, { storeImage: storeImage, centralDay: centralDay, kvListUpdate: kvListUpdate, signRefs: signRefs });   /* patch ROOMDESIGN */
 Object.assign(exports._core, { releaseScheduled: releaseScheduled, sendScheduled: sendScheduled, cqHoldsKind: cqHoldsKind, kvListRead: kvListRead });   /* patch CUSTQUIET */
 Object.assign(exports._core, { claimHelpAction: claimHelpAction, chWords: chWords, chAttach: chAttach });   /* patch CLAIMHELP */
-Object.assign(exports._core, { commercialKind: commercialKind, payAppFormat: payAppFormat, payAppsView: payAppsView, PAYFMT: PAYFMT });   /* patch PORTALKIND2 */
+Object.assign(exports._core, { insJobOf: insJobOf /* patch HOMEPAPERS */, commercialKind: commercialKind, payAppFormat: payAppFormat, payAppsView: payAppsView, PAYFMT: PAYFMT });   /* patch PORTALKIND2 */
 Object.assign(exports._core, { insWhoPaid: insWhoPaid, isInsJob: isInsJob, insDocShown: insDocShown, insInternal: insInternal, insGroupOf: insGroupOf, insuranceView: insuranceView, INS_STEPS: INS_STEPS });
 /* patch AUTO5: portal-sign.js (signatures in the portal, estimate follow-ups) */
 Object.assign(exports._core, { createFor: createFor, linkFor: linkFor, withJob: withJob, replyToFor: replyToFor });
