@@ -134,9 +134,14 @@ function openDoc(d){ return viewer({ ref: s(d.ref), data: s(d.dataUrl || d.url),
 function openOrig(id){
   var e = allEsts()[s(id)]; if (!e) { toast('That estimate is not on this phone.'); return null; }
   var o = origOf(e); S.last = o.kind;
+  /* patch ESTPDFOPEN: the same door as the computer (a file that cannot be read, no lines yet: said, with the way on) */
+  if (W._gcEstPdfDoor && e.id) return W._gcEstPdfDoor.open(e, o.kind !== 'paper' ? {} : { paper: function(){ return paperView(e); } });
   if (o.kind === 'signed') return openDoc(o.doc);
   if (o.kind === 'sent') { try { return W._gcEstPdf.view(e.id); } catch (x) { warn(x); } }
   if (o.kind === 'upload') return viewer({ ref: s(e.sourceRef), name: s(e.sourceName) || (baseName(e) + '.pdf'), type: s(e.sourceType) || 'application/pdf' });
+  return paperView(e);
+}
+function paperView(e){
   var html = ''; try { html = W._gcEstPdf && W._gcEstPdf.proposalHtml ? W._gcEstPdf.proposalHtml(e, s(e.proposalTemplate) || undefined) : ''; } catch (x) { warn(x); }
   if (!html) { toast('No paper view for this estimate on this phone — ✏ Edit opens it.'); return null; }
   return viewer({ html: html, name: s(e.name) || 'Estimate', edit: !lock(e) ? function(){ edit(e.id); } : undefined });

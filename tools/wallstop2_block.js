@@ -52,7 +52,7 @@ API.gate = function(e, again, go){
     var x = API.of(e); if (!x.n) return false;
     var old = D.getElementById('gc-estwait'); if (old) old.remove();
     var ov = D.createElement('div'); ov.id = 'gc-estwait'; ov.setAttribute('data-gc-keep', '1');
-    ov.style.cssText = 'position:fixed;inset:0;background:rgba(17,17,17,.55);z-index:1000030;display:flex;align-items:center;justify-content:center;padding:16px';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(17,17,17,.55);z-index:2147483620' /* patch ESTPDFOPEN: in front of every window */ + ';display:flex;align-items:center;justify-content:center;padding:16px';
     ov.innerHTML = '<div role="dialog" aria-modal="true" aria-label="Lines that are not measured" style="background:#fff;color:#1f2328;border-radius:12px;max-width:460px;width:100%;padding:18px;box-sizing:border-box;font-size:15px;line-height:1.45">' +
       (x.empty ? ['Nothing is measured yet, so this page would be empty.'] : API.text(x)).map(function(t){ return '<p style="margin:0 0 10px;font-weight:700">' + esc(t) + '</p>'; }).join('') + '<p style="margin:0 0 14px;font-size:13px;color:#57606a">Only you see this. The customer reads nothing about it.</p>' +
       '<div style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" data-w="measure" style="flex:1 1 150px;min-height:44px;border:0;border-radius:9px;background:#b45309;color:#fff;font-weight:700;font-size:15px;cursor:pointer">Measure now</button>' +
