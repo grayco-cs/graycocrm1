@@ -337420,9 +337420,9 @@ function fromLead(l){
 }
 
 /* ── the check: only what the portal and the papers need ── */
-var CO_WORD = /\b(inc|llc|l\.l\.c|corp|corporation|company|ltd|lp|llp|pllc|holdings|enterprises|construction|contractors?|contracting|builders?|properties|realty|apartments|hoa|associates|association|church|ministries|school|schools|academy|university|college|hospital|clinic|hotel|county|city of|authority|department)\b/i;
+var CO_WORD = /\b(inc|llc|l\.l\.c|corp|corporation|company|ltd|lp|llp|pllc|holdings|enterprises|construction|contractors|contracting|builders|properties|realty|apartments|hoa|associates|association|ministries|university|city of)\b/i, CO_WORD3 = /\S+ \S+ .*\b(church|schools?|academy|college|hospital|clinic|hotel|county|authority|department)\b/i;   /* the second list are also last names: only in a longer name */
 /* a company's name with no type picked: Commercial / GC, so nothing treats it as a homeowner */
-function settle(v){ v = Object.assign({}, obj(v)); if (!v.kind && (s(v.company) || CO_WORD.test(fullOf(v)))) { v.kind = 'gc'; v.company = s(v.company) || fullOf(v); v.first = ''; v.last = ''; } return v; }
+function settle(v){ v = Object.assign({}, obj(v)); if (!v.kind && (s(v.company) || CO_WORD.test(fullOf(v)) || CO_WORD3.test(fullOf(v)))) { v.kind = 'gc'; v.company = s(v.company) || fullOf(v); v.first = ''; v.last = ''; } return v; }
 function two(v){ return !!s(v.first) && !!s(v.last); }
 function fullOf(v){ return [s(v.first), s(v.last)].filter(Boolean).join(' '); }
 /* an appointment (patch BOOKTHREE): a name, a phone or an e-mail, the street. What is typed is still checked. */
