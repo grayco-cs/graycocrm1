@@ -84,9 +84,9 @@ function myLeads(){
     (all || [l.pm, l.estimator, l.assignedTo, l.owner].some(function(v){ return low(v) === me || (m && low(v) === m); })); }).slice(0, 60);
 }
 /* the job's quick draft (newest, not sent yet) — opening the form on the job again resumes it */
-function draftOf(pid){
-  pid = s(pid); if (!pid) return null;
-  return ests().filter(function(e){ return s(e.pid) === pid && s(e.source) === SRC && e.quick && e.deleted !== true && e.estinHold === true && !/won|signed|accept|lost|declin|dead|void|cancel/i.test(s(e.status)); })
+function draftOf(pid, lid){   /* patch LEADDRAFT: on a lead too */
+  pid = s(pid); lid = s(lid); if (!pid && !lid) return null;
+  return ests().filter(function(e){ return (pid ? s(e.pid) === pid : s(e.leadId) === lid) && s(e.source) === SRC && e.quick && e.deleted !== true && e.estinHold === true && !/won|signed|accept|lost|declin|dead|void|cancel/i.test(s(e.status)); })
     .sort(function(a, b){ return s(b.savedAt) < s(a.savedAt) ? -1 : 1; })[0] || null;
 }
 
@@ -471,7 +471,7 @@ function open(ctx){
   ctx = ctx || {}; css(); close(); wrapPaper();
   var pid = s(ctx.pid), lead = ctx.lead || leadById(ctx.leadId);
   if (!pid && lead) { var lp = proj(lead.projectId || lead.pid || lead.convertedTo || lead.jobId); if (lp) pid = s(lp.id); }
-  var dr = ctx.estId ? estById(ctx.estId) : ctx.sections ? null : draftOf(pid);   /* patch DESIGNPRICE: a design's list starts its own estimate */
+  var dr = ctx.estId ? estById(ctx.estId) : ctx.sections ? null : draftOf(pid, lead && lead.id);   /* patch DESIGNPRICE: a design's list starts its own estimate */
   S.cur = dr && dr.quick ? fromEst(dr) : fresh({ pid: pid, leadId: s(lead && lead.id) });
   var o = D.createElement('div'); o.id = 'gc-qe'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-gcnav-ignore', '1'); o.setAttribute('data-gc-pu-own', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'New estimate');
   if (!phone()) o.className = 'desk';

@@ -87563,7 +87563,7 @@ W._gcPartPaid = now;
     window._gcCurrentJob = null;
     var crm=window._crm||{};
     var admin=isAdmin(), name=myName();
-    /*FVH*/var _fvhT0=Date.now(); function _fvhJobs(){ var c=window._crm||{}; var a=isAdmin(), nm=myName(), mu=myUser(); var all=(c.projects||[]).filter(function(p){ return p&&p.name && !/(lost)/i.test(p.status||''); }); return { ready: all.length>0 && (c.users||[]).length>0, list: (!a && window._gcPtPMPhone && window._gcPtPMPhone()) ? window._gcPtScope(all) /* patch PHONETABS: a PM — his own jobs, by role */ : all.filter(function(p){ return a || !mu || p.pm===nm; }) }; } var jobs=_fvhJobs().list;
+    /*FVH*/var _fvhT0=Date.now(); function _fvhJobs(){ var _cj={}; try{ (window._gcField&&window._gcField.crewJobs?window._gcField.crewJobs():[]).forEach(function(p){ _cj[p.id]=1; }); }catch(e){} /* patch CREWJOBS */ var c=window._crm||{}; var a=isAdmin(), nm=myName(), mu=myUser(); var all=(c.projects||[]).filter(function(p){ return p&&p.name && !/(lost)/i.test(p.status||''); }); return { ready: all.length>0 && (c.users||[]).length>0, list: (!a && window._gcPtPMPhone && window._gcPtPMPhone()) ? window._gcPtScope(all) /* patch PHONETABS: a PM — his own jobs, by role */ : all.filter(function(p){ return a || !mu || p.pm===nm || _cj[p.id]; }) }; } var jobs=_fvhJobs().list;
 
     var ov=document.createElement('div'); ov.id='_gcJobPick';
     ov.style.cssText='position:fixed;inset:0;z-index:99980;background:linear-gradient(180deg,#0a1628,#0f2440);display:flex;flex-direction:column;font-family:Inter,-apple-system,sans-serif;';
@@ -185641,14 +185641,14 @@ function openEquipment(pid){
   var p = proj(pid); if (!p) { toast('Open a job first.'); return; }
   var O = overlay('gc-a8-eq', 'Dumpsters & equipment');
   function paint(){
-    p = proj(pid) || p; var l = eqOf(p);
-    O.sh.innerHTML = '<h2>🚛 Dumpsters & equipment — ' + esc(poTag(p)) + '</h2><div class="gc-a8-note">What is on site, how long, what it costs. A swap or pick-up date puts a reminder on the PM\'s and the office\'s to-do that morning; the running cost is posted to the job.</div>' +
-      '<div class="gc-a8-tw"><table><thead><tr><th>What</th><th>Vendor</th><th>Delivered</th><th>Swap</th><th>Pick up</th><th class="n">Days</th><th>Rate</th><th class="n">Cost so far</th><th></th></tr></thead><tbody>' +
+    p = proj(pid) || p; var l = eqOf(p), nom = !!(W._gcNoCustMoney && W._gcNoCustMoney());   /* CREWJOBS: people who see no money */
+    O.sh.innerHTML = '<h2>🚛 Dumpsters & equipment — ' + esc(poTag(p)) + '</h2><div class="gc-a8-note">What is on site' + (nom ? ' and how long' : ', how long, what it costs') + '. A swap or pick-up date puts a reminder on the PM\'s and the office\'s to-do that morning' + (nom ? '' : '; the running cost is posted to the job') + '.</div>' +
+      '<div class="gc-a8-tw"><table><thead><tr><th>What</th><th>Vendor</th><th>Delivered</th><th>Swap</th><th>Pick up</th><th class="n">Days</th>' + (nom ? '' : '<th>Rate</th><th class="n">Cost so far</th>') + '<th></th></tr></thead><tbody>' +
       (l.length ? l.map(function(x){ return '<tr data-eq="' + esc(x.id) + '"><td><b>' + esc(x.kind) + '</b>' + (x.size ? ' ' + esc(x.size) : '') + '</td><td>' + esc(x.vendor) + (x.phone ? '<br><a href="tel:' + esc(s(x.phone).replace(/[^0-9+]/g, '')) + '">' + esc(x.phone) + '</a>' : '') + '</td><td>' + esc(x.delivered) + '</td>' +
         '<td><input type="date" data-eqf="swap" value="' + esc(x.swap) + '"></td><td>' + (x.pickedUp ? '✓ ' + esc(x.pickedUp) : '<input type="date" data-eqf="pickup" value="' + esc(x.pickup) + '">') + '</td><td class="n">' + eqDays(x) + '</td>' +
-        '<td>' + (num(x.flat) ? money0(x.flat) + ' flat' : '') + (num(x.rate) ? (num(x.flat) ? ' + ' : '') + money0(x.rate) + '/' + esc(x.rateBy || 'day') : '') + '</td><td class="n">' + money(eqCost(x)) + '</td>' +
-        '<td>' + (x.pickedUp ? '' : '<button type="button" class="gc-a8-btn" data-eqa="picked">Picked up today</button>') + '<button type="button" class="gc-a8-btn" data-eqa="rm" aria-label="Remove">✕</button></td></tr>'; }).join('') : '<tr><td colspan="9" style="color:#64748b">Nothing on site yet.</td></tr>') +
-      '</tbody></table></div><div style="margin-top:4px"><b>Total so far: ' + money(l.reduce(function(t, x){ return t + eqCost(x); }, 0)) + '</b></div>' +
+        (nom ? '' : '<td>' + (num(x.flat) ? money0(x.flat) + ' flat' : '') + (num(x.rate) ? (num(x.flat) ? ' + ' : '') + money0(x.rate) + '/' + esc(x.rateBy || 'day') : '') + '</td><td class="n">' + money(eqCost(x)) + '</td>') +
+        '<td>' + (x.pickedUp ? '' : '<button type="button" class="gc-a8-btn" data-eqa="picked">Picked up today</button>') + '<button type="button" class="gc-a8-btn" data-eqa="rm" aria-label="Remove">✕</button></td></tr>'; }).join('') : '<tr><td colspan="' + (nom ? 7 : 9) + '" style="color:#64748b">Nothing on site yet.</td></tr>') +
+      '</tbody></table></div>' + (nom ? '' : '<div style="margin-top:4px"><b>Total so far: ' + money(l.reduce(function(t, x){ return t + eqCost(x); }, 0)) + '</b></div>') +
       '<h3>＋ Add</h3><form data-eqform style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end">' +
       '<label>What<br><select name="kind">' + EQ_KINDS.map(function(k){ return '<option>' + k + '</option>'; }).join('') + '</select></label><label>Size / note<br><input name="size" placeholder="20 yd"></label>' +
       '<label>Vendor<br><input name="vendor" required></label><label>Vendor phone<br><input name="phone" type="tel"></label><label>Delivered<br><input name="delivered" type="date" value="' + today() + '"></label>' +
@@ -227548,7 +227548,7 @@ D.addEventListener('click', function(ev){ if (ev.target && ev.target.closest && 
 W.addEventListener('storage', soon);
 builtIns(); wrapPicker(); hookApprovals(); later(soon, 1200); if (D.documentElement.classList.contains('gc-boot-field')) soon(); /* patch FIELDBOOT */
 W._gcFieldTools = Tools;
-W._gcField = { open: openHome, render: function(){ lastSig = ''; render(true); }, eligible: eligible, phone: phoneDevice, jobs: function(){ return myJobs(); }, approvals: apprItems, matSheet: function(id){ return matSheet(id); } /* patch PMFIELD2 */, sync: syncState, signed: function(pid){ var p = proj(pid); return p ? signed(p) : null; }, day: dayState,
+W._gcField = { crewJobs: function(){ return rk() === 'super' ? arr(C().projects).filter(active).filter(mine) : []; } /* patch CREWJOBS */, open: openHome, render: function(){ lastSig = ''; render(true); }, eligible: eligible, phone: phoneDevice, jobs: function(){ return myJobs(); }, approvals: apprItems, matSheet: function(id){ return matSheet(id); } /* patch PMFIELD2 */, sync: syncState, signed: function(pid){ var p = proj(pid); return p ? signed(p) : null; }, day: dayState,
   mat: { pending: matPending, open: matSheet }, addJob: addJobSheet, measure: measure, measurements: measurementsOf, plansN: function(pid){ var p = proj(pid); return p ? plansOf(p).length : 0; } /* patch PHONEFIELD */, roleTools: function(k){ return toolIds(k || rk()); }, layout: function(k){ return LAYOUT[k || rk()] || LAYOUT.pm; }, roleEditor: roleEditor, estimate: estPicker, settings: settingsSheet, more: moreSheet, createJob: fieldCreate, ccCreate: ccCreate,
   state: function(){ return { eligible: eligible(), phone: phoneDevice(), desk: deskPref(), role: role(), rk: rk(), me: myName(), home: !!D.querySelector('#_gcJobPick.gc-fh'), tools: TOOLS.length, sig: lastSig.length }; } };
 W._gcField.saveProject = saveProject;   /* patch PMFIELD: the Field's own job save (SYNCQ path) for ✏️ Update job */
@@ -232641,7 +232641,9 @@ function rawLoad(){
 function allJobs(){ var l = arr(C().projects); if (!l.length) { rawLoad(); l = arr(RAWJ); } return l.filter(function(p){ return p && p.id && !p.deleted && !p.tombstoned; }); }
 function scoped(list){ try { if (typeof W._gcProjScope === 'function') return arr(W._gcProjScope(list)); } catch (e) {} return list; }
 function proj(pid){ return allJobs().filter(function(p){ return s(p.id) === s(pid); })[0] || null; }
-W._gcFPJobs = function(){ return scoped(allJobs()); };
+W._gcFPJobs = function(){ var a = allJobs(), l = scoped(a), c = crewJobs(); if (!c.length) return l; var h = {}; l.concat(c).forEach(function(p){ h[s(p.id)] = 1; }); return a.filter(function(p){ return h[s(p.id)]; }); };
+/* patch CREWJOBS: a field person's own jobs, as his Home lists them (named on the crew or on today's schedule) */
+function crewJobs(){ try { return W._gcField && W._gcField.crewJobs ? arr(W._gcField.crewJobs()) : []; } catch (e) { return []; } }
 /* the order of a job list: Active / In progress · the other open stages · Completed / Lost; latest activity on top */
 function grp(p){ var st = low(p.status); if (p.history || p.recordOnly || /complete|closed|lost|cancel|archiv|dead|void|history/.test(st)) return 2; if (!st || /active|in.?progress|started|underway|production|working/.test(st)) return 0; return 1; }
 function lastAt(p){
@@ -232939,7 +232941,7 @@ function run(a, p){
   if (a === 'fp-add' && pm.photos) { addPhotoFile(p); return true; }
   if (a === 'fp-money' && pm.photos) { moneySheet(p); return true; }
   if (a === 'fp-sched' && pm.photos) { schedSheet(p); return true; }
-  if (a === 'fp-log' && pm.photos) { try { W._gcRP.site().open(p.id, 'log'); } catch (e) { toast('The daily log is not on this phone yet.'); } return true; }
+  if (a === 'fp-log' && (pm.photos || crewJobs().some(function(j){ return s(j.id) === s(p.id); }))) {   /* CREWJOBS */ try { W._gcRP.site().open(p.id, 'log'); } catch (e) { toast('The daily log is not on this phone yet.'); } return true; }
   return false;
 }
 
@@ -318026,9 +318028,9 @@ function myLeads(){
     (all || [l.pm, l.estimator, l.assignedTo, l.owner].some(function(v){ return low(v) === me || (m && low(v) === m); })); }).slice(0, 60);
 }
 /* the job's quick draft (newest, not sent yet) — opening the form on the job again resumes it */
-function draftOf(pid){
-  pid = s(pid); if (!pid) return null;
-  return ests().filter(function(e){ return s(e.pid) === pid && s(e.source) === SRC && e.quick && e.deleted !== true && e.estinHold === true && !/won|signed|accept|lost|declin|dead|void|cancel/i.test(s(e.status)); })
+function draftOf(pid, lid){   /* patch LEADDRAFT: on a lead too */
+  pid = s(pid); lid = s(lid); if (!pid && !lid) return null;
+  return ests().filter(function(e){ return (pid ? s(e.pid) === pid : s(e.leadId) === lid) && s(e.source) === SRC && e.quick && e.deleted !== true && e.estinHold === true && !/won|signed|accept|lost|declin|dead|void|cancel/i.test(s(e.status)); })
     .sort(function(a, b){ return s(b.savedAt) < s(a.savedAt) ? -1 : 1; })[0] || null;
 }
 
@@ -318413,7 +318415,7 @@ function open(ctx){
   ctx = ctx || {}; css(); close(); wrapPaper();
   var pid = s(ctx.pid), lead = ctx.lead || leadById(ctx.leadId);
   if (!pid && lead) { var lp = proj(lead.projectId || lead.pid || lead.convertedTo || lead.jobId); if (lp) pid = s(lp.id); }
-  var dr = ctx.estId ? estById(ctx.estId) : ctx.sections ? null : draftOf(pid);   /* patch DESIGNPRICE: a design's list starts its own estimate */
+  var dr = ctx.estId ? estById(ctx.estId) : ctx.sections ? null : draftOf(pid, lead && lead.id);   /* patch DESIGNPRICE: a design's list starts its own estimate */
   S.cur = dr && dr.quick ? fromEst(dr) : fresh({ pid: pid, leadId: s(lead && lead.id) });
   var o = D.createElement('div'); o.id = 'gc-qe'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-gcnav-ignore', '1'); o.setAttribute('data-gc-pu-own', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'New estimate');
   if (!phone()) o.className = 'desk';
