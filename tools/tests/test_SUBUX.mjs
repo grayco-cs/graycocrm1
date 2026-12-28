@@ -113,7 +113,7 @@ async function sweep(P, kind, where, back){
     const covered = () => P.evaluate(() => { const n = document.querySelector('[data-nav]'); if (!n) return false; n.scrollIntoView({ block: 'center' }); const r = n.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && !n.contains(e); });
     if (await covered()) {
       const closed = await P.evaluate(() => { const n = document.querySelector('[data-nav]'); const r = n.getBoundingClientRect(); let e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        const RX = /^(✕|×|X|Close|Cancel|Cancelar|Cerrar|Got it|Entendido|Not now|Ahora no|Done|Listo|Back|Volver)$/i;
+        const RX = /^(✕ Close|✕ Cerrar|✕|×|X|Close|Cancel|Cancelar|Cerrar|Got it|Entendido|Not now|Ahora no|Done|Listo|Back|Volver)$/i;
         for (; e && e !== document.body; e = e.parentElement) { const c = [...e.querySelectorAll('button, [role=button]')].find(x => RX.test((x.innerText || x.getAttribute('aria-label') || '').trim())); if (c) { c.click(); return (c.innerText || c.getAttribute('aria-label') || '').trim(); } }
         return ''; });
       await sleep(300);
