@@ -41,7 +41,9 @@ const T = { gc_portal_session: [], gc_sub_link: [{ token: 'o'.repeat(43), sub_id
 const res = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => (typeof body === 'string' ? JSON.parse(body) : body), text: async () => typeof body === 'string' ? body : JSON.stringify(body), arrayBuffer: async () => new ArrayBuffer(0) });
 const dv = v => decodeURIComponent(String(v || ''));
 const inl = v => dv(v).replace(/^in\.\(/, '').replace(/\)$/, '').split(',').map(x => x.replace(/"/g, ''));
+const MAILED = [];
 global.fetch = async (url, init) => {
+  if (/^https:\/\/api\.resend\.com\//.test(String(url && url.url || url))) { MAILED.push(JSON.parse(init.body)); return new Response(JSON.stringify({ id: 'm' + MAILED.length }), { status: 200 }); }
   init = init || {}; const u = new URL(url), q = u.searchParams, m = (init.method || 'GET').toUpperCase(), hd = init.headers || {};
   if (u.host !== 'sb.test') return res(404, {});
   if (u.pathname === '/auth/v1/user') {
@@ -163,10 +165,13 @@ let pendTok = '';
   const held = await P.waitForSelector('#svCheck', { timeout: 20000 }).catch(() => null);
   const p0 = profOf(EMAIL);
   ok('1 SIGNUPVERIFY: sign-up → "✉️ Check your e-mail to confirm" with a Resend link; no session, no waiting page yet', !!held && /Check your e-mail to confirm/.test(await txt(P, '#svCheck')) && !!(await P.$('#svResend')) && !(await stored(P)) && !(await P.$('#pendBox')) && p0 && p0.emailUnverified === true, await txt(P, '#main'));
+  delete process.env.PORTAL_MAIL_OFF; process.env.RESEND_API_KEY = 're_test';   /* mail on for this step (kept in MAILED): the page only says "Sent" when a letter really went */
   await P.click('#svResend');
   { const bs = await P.$eval('#svCheck [data-bids-same]', e => ({ t: e.textContent, h: (e.querySelector('a') || {}).href })).catch(() => null);
     ok('1 BIDSSAME (owner 11/24): "Check your e-mail" says the same e-mail and password sign in at bids.grayco-cs.com (a link)', !!bs && /also sign you in to GrayCo/.test(bs.t) && /Same sign-in for both/.test(bs.t) && /^https:\/\/bids\.grayco-cs\.com\/?$/.test(bs.h), bs); }
   ok('1 SIGNUPVERIFY: Resend link → "Sent — check your e-mail"', !!(await waitFor(async () => /Sent/.test(await txt(P, '#svNote')))), await txt(P, '#svNote'));
+  ok('1 … and one confirm letter went to that address', MAILED.length === 1 && /confirm/i.test(MAILED[0].subject) && JSON.stringify(MAILED[0].to).toLowerCase().includes(EMAIL.toLowerCase()), MAILED.map(m => [m.to, m.subject]));
+  process.env.PORTAL_MAIL_OFF = '1'; delete process.env.RESEND_API_KEY;
   await signinPw(P, EMAIL, PW);
   ok('1 SIGNUPVERIFY: signing in before the confirm → "Check your e-mail to confirm" + Resend link (no waiting page)', !!(await waitFor(async () => /Check your e-mail to confirm/.test(await txt(P, '#siErr')) && !!(await P.$('#siResendLink')))) && !(await stored(P)), await txt(P, '#siErr'));
   { const row = T.sp_rows.find(r => r.collection === 'users' && r.email === EMAIL), tk = crypto.randomBytes(32).toString('base64url');   /* the test plays the mailbox */
@@ -260,7 +265,7 @@ let pendTok = '';
   const none = await pa('signin-password', { email: 'nobody@sample.test', password: 'whatever-1' });
   ok('6 an unknown e-mail → the same "don\'t match"', none.status === 401 && /don't match/.test(none.data.error));
   await P.click('#signOut'); await P.waitForSelector('#siEmail'); await signinPw(P, EMAIL, 'not-my-pass');
-  ok('6 on the page: wrong password → "don\'t match" under the box', !!(await waitFor(async () => /don't match/.test(await txt(P, '#siErr')), 10000)), await txt(P, '#siErr'));
+  ok('6 on the page: wrong password → "don\'t match" under the box', !!(await waitFor(async () => /don't match/.test(await txt(P, '#siErr')), 10000)), [await txt(P, '#siErr'), (await txt(P, '#main') || '').slice(0, 300), P.url()]);
   await P.fill('#siPw', PW); await P.click('#siLogin'); await P.waitForSelector('#pendBox', { timeout: 15000 });
   pendTok = await stored(P);
 }

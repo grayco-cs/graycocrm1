@@ -203,15 +203,15 @@ try {
   ok(!E.length, 'no page errors', E);
   const navy = await a.ev(() => [...document.querySelectorAll('#gcsr-up, #gcsr-up *, #gcsr-job, #gcsr-job *')].some(e => /rgb\(0, 0, 128\)|rgb\(30, 58, 95\)|rgb\(15, 29, 47\)/.test(getComputedStyle(e).backgroundColor)));
   ok(!navy, 'no navy');
-  /* phone */
-  const p = await computer(PM, 'pm', true);
+  /* the PM, on a computer (owner 12/9: a phone never shows the desk job page — GrayCo Field is the phone's own screen) */
+  const p = await computer(PM, 'pm');
   const box = () => H.waitFor(p, () => { const h = document.getElementById('gcsr-job'); return h ? { t: h.innerText, wide: document.documentElement.scrollWidth <= innerWidth + 1 } : null; }, null, 15000).catch(() => null);
   await toFiles(p);
   let pj = await box();
   if (!pj) { await toFiles(p); pj = await box(); }   /* the late-match reload can land after the first visit */
-  ok(pj && /Replaced by signed copy/.test(pj.t) && pj.wide, 'a PM on a phone sees the job\'s "✍ Signed copies" box; no sideways scrolling', pj);
+  ok(pj && /Replaced by signed copy/.test(pj.t) && pj.wide, 'the PM sees the job\'s "✍ Signed copies" box; no sideways scrolling', pj);
   await p.page().evaluate(() => document.getElementById('gcsr-job').scrollIntoView({ block: 'center' }));
-  await p.page().screenshot({ path: path.join(SHOTS, '3_phone_job_signed_copies.png') });
+  await p.page().screenshot({ path: path.join(SHOTS, '3_pm_job_signed_copies.png') });
   /* by role: a field tech gets no card */
   const noRole = await p.ev(() => { const r = window._gcRP; const orig = r && r.role; if (r) r.role = () => 'Field Tech'; const u = (window._crm.users || []).find(x => x.name === 'Demo PM'); const ur = u && u.role; if (u) u.role = 'Field Tech'; const can = window._gcSignedRep.state().canUse; if (r) r.role = orig; if (u) u.role = ur; return can; });
   ok(noRole === false, 'a field tech (no file-filing role) does not get it');
