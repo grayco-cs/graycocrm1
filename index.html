@@ -22157,6 +22157,8 @@ function later(f, ms){ return setTimeout(f, ms); }   /* local waits only — not
 
 /* ── the words people use for a feature (added to its title and description) ── */
 var SYN = [
+  [/^quick add|^(?:job )?expenses/, 'receipt receipts expense expenses cost scan'],
+  [/^timesheets?|^time clock/, 'hours time clock timesheet timesheets'],
   [/^team roles/, 'team roles roles owner 1 owner 2 owners owner seats seat safety coordinator senior pm apm assistant pm job teams titles who does what positions'],
   [/^team & positions|^positions\b/, 'roles positions permissions access what each role can do job titles team roles'],
   [/^owner 1 \/ owner 2|^safety coordinator/, 'team roles roles owners owner seats seat'],
@@ -87366,6 +87368,7 @@ W._gcPartPaid = now;
       '<button id="_usClose" style="background:#2563eb;color:#fff;border:none;border-radius:20px;padding:10px 20px;font-size:15px;font-weight:800;cursor:pointer;">\u2190 Back</button></div>'+
       '<input id="_usInput" placeholder="Search jobs, customers, subs, POs, address..." style="width:100%;padding:14px 16px;border-radius:14px;border:1px solid #1e3a5f;background:#0a1628;color:#fff;font-size:16px;box-sizing:border-box;" autocomplete="off">';
     ov.appendChild(head);
+    var _usI=document.getElementById('_usInput'); if(_usI){ _usI._acInit=true; }   /* __GC_PATCH_PHONESEARCH__: its own results only, no second list of names over them */
     var results=document.createElement('div');
     results.style.cssText='flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:14px 16px calc(20px + env(safe-area-inset-bottom,0px));';
     ov.appendChild(results);
