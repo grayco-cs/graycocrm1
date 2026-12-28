@@ -12,9 +12,10 @@ const A = await H.computer('PM', { build, mobile: true }), p = A.page(); await H
 await p.evaluate(() => document.querySelector('#gc-fh-tabs [data-t="jobs"]').click()); await sleep(1500);
 await p.evaluate(() => { const b = [...document.querySelectorAll('button,[role=button]')].filter(e => e.getClientRects().length && /^Sample Kitchen/.test(e.innerText.trim())).pop(); b && b.click(); });
 await H.waitFor(A, () => !!document.querySelector('#_gcJobDash [data-pj-full]'), null, 15000); await sleep(800);
+const slow = await p.context().newCDPSession(p); await slow.send('Emulation.setCPUThrottlingRate', { rate: +(process.env.SLOW || 10) });   /* an older phone */
 for (let i = 0; i < 20 && !(await p.evaluate(() => { const b = document.querySelector('#_gcJobDash [data-pj-full]'); if (b) b.click(); return !!b; })); i++) await sleep(300); const t0 = Date.now(); let at = 0;
 const there = () => p.evaluate(() => { const m = document.querySelector('main'); return !!m && /All Projects/.test(m.innerText) && [...m.querySelectorAll('h1')].some(h => /Sample Kitchen/.test(h.textContent)) && !document.getElementById('_gcJobDash'); });
-while (Date.now() - t0 < 8000) { if (await there()) { at = Date.now() - t0; break; } await sleep(150); }
+while (Date.now() - t0 < 12000) { if (await there()) { at = Date.now() - t0; break; } await sleep(150); }
 ok(at > 0, 'the full page of that job opens', await p.evaluate(() => (document.querySelector('main') || document.body).innerText.slice(0, 200))); if (at) console.log('     after ' + at + ' ms');
 await sleep(5000); ok(await there(), 'and it stays');
 await p.evaluate(() => { const b = [...document.querySelectorAll('main button')].find(e => /All Projects/.test(e.textContent)); b && b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); b && b.click(); }); await sleep(2500);

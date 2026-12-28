@@ -318500,6 +318500,8 @@ function secHtml(sec, si){
 }
 function paint(){
   var o = D.getElementById('gc-qe'), st = S.cur; if (!o || !st) return;
+  var lk = D.activeElement && o.contains(D.activeElement) && D.activeElement.getAttribute('data-qe-lt'), was = lk ? st.editing[lk] : 1; if (W.event && W.event.type === 'click') lk = '';   /* patch QETYPE: the line someone is typing in stays a box */
+  if (lk && !was) st.editing[lk] = true;
   var dk = o.className === 'desk', y = o.querySelector('.in').scrollTop, pays = payList(), ps = papers(), stx = starters();
   var opt = function(val, t, cur){ return '<option value="' + esc(val) + '"' + (val === cur ? ' selected' : '') + '>' + esc(t) + '</option>'; };
   var h = '<div class="hd">' + (dk ? '<button type="button" class="b hdb" data-qe="x">← ' + (curView() === 'estbuilder' ? 'Estimates' : 'Back') + '</button>' : '') + '<div style="flex:1;min-width:0"><h3>📐 ' + (st.id ? 'Estimate' : 'New estimate') + '</h3><div class="job" data-qe-head>' + esc(head()) + (st.id ? ' · saved' : '') + '</div></div><span class="tot" data-qe-total>' + totTxt(st) + '</span>' +
@@ -318536,6 +318538,7 @@ function paint(){
   if (fe && o.contains(fe) && /^(INPUT|TEXTAREA)$/.test(fe.tagName)) { Array.prototype.forEach.call(fe.attributes, function(x){ if (/^(id|data-qe[a-z-]*|data-k)$/.test(x.name)) fk += '[' + x.name + '="' + String(x.value).replace(/["\\]/g, '\\$&') + '"]'; }); try { fs = [fe.selectionStart, fe.selectionEnd]; } catch (e) {} }
   o.querySelector('.in').innerHTML = h;
   o.querySelector('.in').scrollTop = y;
+  if (lk && !was) delete st.editing[lk];
   if (fk) try { var fn1 = o.querySelector(fe.tagName + fk); if (fn1) { fn1.focus({ preventScroll: true }); if (fs && fs[0] != null) fn1.setSelectionRange(fs[0], fs[1]); } } catch (e) {}
   if (S.edit) paintEditor();
   if (S.msg) status(S.msg[0], S.msg[1]);
