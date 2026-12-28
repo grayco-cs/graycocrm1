@@ -116,7 +116,7 @@ function withPayment(r, p){
   if (id && (all.some(function(x){ return s(x.id) === id || s(x.paymentId) === id; }) || arr(r.voidedPayments).some(function(x){ return (s(x.id) === id || s(x.paymentId) === id) && isOff(x, p); }) || s(r.paymentId) === id)) return null;
   var rows = all.slice(), was = invGot(r), have = sumRows(payRows(r)), row0 = Object.assign({}, p, { amount: money(payAmt(p)) });
   if (invPaid(r) && payAmt(p) > 0) return { payments: rows.concat([row0]), amountPaid: Math.max(invAmount(r), money(have + payAmt(p))), lastPaidDate: day };   /* already marked paid: this row is the proof of it; only rows above the total are "too much" */
-  if (was > have + 0.004) rows.unshift({ id: 'PRIOR-' + s(r.id), amount: money(was - have), date: ymd(r.lastPaidDate || r.paidDate || r.date), method: 'earlier', note: 'Received before this list was kept' });
+  if (was > have + 0.004 && !offTotal(was, payRows(r), r.voidedPayments)) rows.unshift({ id: 'PRIOR-' + s(r.id), amount: money(was - have), date: ymd(r.lastPaidDate || r.paidDate || r.date), method: 'earlier', note: 'Received before this list was kept' });
   rows.push(row0);
   if (payAmt(p) < 0 && invPaid(r)) { var t = sumRows(rows); return { payments: rows, amountPaid: t }; }   /* money given back on a paid invoice: it stays closed, what was received goes down */
   var f = settle(r, rows, day); f.lastPaidDate = day; return f;
@@ -272,6 +272,11 @@ function offRest(rest, off){
   var sums = [0]; off.slice(0, 10).forEach(function(x){ var a = payAmt(x); if (a > 0) sums = sums.concat(sums.map(function(t){ return t + a; })); });
   return sums.some(function(t){ return t > 0 && Math.abs(t - rest) < 0.005; });
 }
+/* patch OFFWHOLE: a kept total that only counts payments taken off, alone or on top of lines still there: an older total */
+function offTotal(was, live, off){
+  off = arr(off).filter(function(x){ return payAmt(x) > 0; }).slice(0, 10); if (!off.length) return false; if (offRest(was - sumRows(live), off)) return true;
+  return offRest(was, off) || (live.length < 7 && off.length < 7 && was > sumRows(live) + 0.004 && offRest(was, off.concat(live).slice(0, 10)));
+}
 function joinPays(win, other){
   var oR = arr(other.payments), oV = arr(other.voidedPayments); if (!oR.length && !oV.length) return win;
   var id = s(win.id), wR = arr(win.payments), wV = arr(win.voidedPayments), marks = marksOf(id, wV, oV), rows = joinRows(id, wR, oR, marks, other.__at);
@@ -282,7 +287,7 @@ function joinPays(win, other){
   var o = Object.assign({}, win); if (vAll.length) o.voidedPayments = vNew ? vAll : wV;
   if (changed) {
     var live = rows.filter(function(x){ return !payDead(x); }), sum = sumRows(live), was = invGot(win), wLive = payRows(win), gone = keyed(id, wR).some(function(e){ return !payDead(e.x) && isOff(marks[e.k], e.x); });
-    if (!wLive.length && !invPaid(win) && was > sum + 0.004 && !offRest(was - sum, vAll)) rows = [{ id: 'PRIOR-' + id, amount: money(was - sum), date: ymd(win.lastPaidDate || win.paidDate || win.date), method: 'earlier', note: 'Received before this list was kept' }].concat(rows);
+    if (!wLive.length && !invPaid(win) && was > sum + 0.004 && !offTotal(was, live, vAll)) rows = [{ id: 'PRIOR-' + id, amount: money(was - sum), date: ymd(win.lastPaidDate || win.paidDate || win.date), method: 'earlier', note: 'Received before this list was kept' }].concat(rows);
     var ord = function(e){ return (/^PRIOR[-_]/.test(e.k) ? '0' : '1') + '|' + (ymd(e.x.date || e.x.at) || '') + '|' + rowAt(e.x) + '|' + e.k; };
     rows = keyed(id, rows).sort(function(a, b){ var x = ord(a), y = ord(b); return x < y ? -1 : x > y ? 1 : 0; }).map(function(e){ return e.x; });
     var last = live.reduce(function(m, x){ var d = ymd(x.date || x.at); return d > m ? d : m; }, ''), st = low(win.status);
@@ -362,7 +367,7 @@ var inv = { mergeLive: mergeLive, isCustomer: isCustomerInvoice, isSubBill: isSu
   undone: undone, priorTwin: priorTwin,   /* patch PAYTOTAL */
   payFit: payFit,   /* patch PAYFIT */
   payKnown: payKnown, payFields: PAYF,   /* patch PAYKEEP */
-  join: joinInv, offRest: offRest, joinRows: joinRows, joinMap: joinMap, changedBy: changedBy, missing: missingRows, offRow: offRow, keyed: keyed };   /* patch PAYJOIN */
+  join: joinInv, offRest: offRest, offTotal: offTotal, settle: settle, joinRows: joinRows, joinMap: joinMap, changedBy: changedBy, missing: missingRows, offRow: offRow, keyed: keyed };   /* patch PAYJOIN */
 
 /* ── the data, from any shape (the CRM page's _crm, or the server's gc_kv read) ── */
 function norm(d){
