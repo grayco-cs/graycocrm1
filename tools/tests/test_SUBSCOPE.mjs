@@ -191,6 +191,8 @@ async function portalPage(vp, name){
   await Pp.goto('http://app.local/portal.html#sp=' + tok, { waitUntil: 'domcontentloaded' });
   const W2 = { ev: (f, a) => Pp.evaluate(f, a) };
   await HN.waitFor(W2, () => /Zedd Kitchen/.test((document.getElementById('main') || {}).innerText || ''), null, 20000);
+  await Pp.evaluate(() => { const b = document.querySelector('#tabs [data-tab="home"]'); if (b) b.click(); });   /* My jobs has its own tab since the simple phone layout */
+  await HN.waitFor(W2, () => !!document.querySelector('[data-myjob-open="PJ1"]'), null, 15000);
   await Pp.evaluate(() => { const b = [...document.querySelectorAll('[data-myjob-open], button')].find(x => x.offsetParent && (x.getAttribute('data-myjob-open') === 'PJ1')); if (b) b.click(); });
   const txt = await HN.waitFor(W2, () => { const c = document.querySelector('[data-assigned]'); return c ? c.innerText : null; }, null, 15000);
   const wide = await Pp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);

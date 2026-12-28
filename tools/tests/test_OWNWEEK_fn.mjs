@@ -260,7 +260,7 @@ const NAVY = /#0f1d2f|#241968|#1b1640|navy/i;
     estimates: [{ id: 'e1', sentAt: day(-4), total: 12000 }, { id: 'e2', signedAt: day(-2), total: 8000 }],
     projects: [{ id: 'p1', name: 'Smith roof', startedAt: day(-3) }, { id: 'p2', name: 'Jones siding', completedAt: day(-1) }, { id: 'p3', name: 'Oak St gutters', startDate: day(4) }],
     invoices: [{ id: 'i1', sentAt: day(-2), amount: 5000, dueDate: day(-40), balance: 5000 }, { id: 'i2', paidAt: day(-1), amount: 3000 }],
-    isInv: () => true, bal: r => +r.balance || 0, schedule: [], payrollRuns: [{ id: 'PR1', payDate: day(7), status: 'pending', lines: [{}, {}], totals: { gross: 9100 } }],
+    isInv: () => true, bal: r => +r.balance || 0, schedule: [], payrollRuns: [{ id: 'PR1', payDate: '2026-12-24', status: 'pending', lines: [{}, {}], totals: { gross: 9100 } }],
     queue: [{ id: 'Q1', kind: 'pay_change', status: 'waiting', title: 'Raise for a PM' }, { id: 'Q2', kind: 'change_order', status: 'waiting', title: 'CO 4' }],
     came: { a: { goneAt: day(-2), to: [EM.off] }, b: { goneAt: day(-2), to: [EM.o1] } }, office: [EM.off], stuckLog: [{ day: day(-2), n: 2, ids: ['td:a', 'td:b'] }],
     stash: [{ kind: 'scorecard', title: 'Weekly scorecard', lines: ['New leads 9'], at: iso(FRI - 4 * 864e5) }, { kind: 'payroll', title: 'Payroll not drafted', lines: ['No draft yet for the 12/18 pay day'], at: iso(FRI - 864e5) }],
@@ -270,7 +270,7 @@ const NAVY = /#0f1d2f|#241968|#1b1640|navy/i;
   ok(M.week.est.sent === 1 && M.week.est.sentAmt === 12000 && M.week.est.won === 1 && M.week.est.wonAmt === 8000, 'estimates sent / won (count + $)', M.week.est);
   ok(M.week.jobs.started === 1 && M.week.jobs.finished === 1 && M.week.inv.sent === 1 && M.week.inv.paid === 1 && M.week.ar.d60 === 5000, 'jobs started / finished, invoices sent / paid, overdue A/R buckets', [M.week.jobs, M.week.inv, M.week.ar]);
   ok(M.week.officeAppr === 1 && M.week.stuck === 2, 'approvals the office handled; items escalated as stuck', [M.week.officeAppr, M.week.stuck]);
-  ok(M.next.jobs.length === 1 && M.next.bids.length === 1 && M.next.payroll.date === day(7) && M.next.docs.length === 1 && M.next.oncall === 'Project Manager', 'next week: jobs starting, bids due, payroll, docs expiring, on call (a title)', M.next);
+  ok(M.next.jobs.length === 1 && M.next.bids.length === 1 && M.next.payroll.date === '2026-12-24' && M.next.payroll.status === 'pending' /* every 2 weeks; Dec 25 is a bank holiday */ && M.next.docs.length === 1 && M.next.oncall === 'Project Manager', 'next week: jobs starting, bids due, payroll, docs expiring, on call (a title)', M.next);
   ok(M.needN === 3 && M.need.some(n => n.sub === 'Pay change' && /#apx=/.test(n.link)) && M.need.some(n => n.sub === 'Payroll sign-off') && M.need.some(n => n.sub === 'Held big delete') && !M.need.some(n => /CO 4/.test(n.title)), 'needs an Owner: pay change, payroll sign-off, held big delete — each with an Open link (not a change order)', M.need);
   ok(M.week.notes.length === 2 && M.week.notes.some(n => n.kind === 'scorecard') && M.week.notes.some(n => n.kind === 'payroll'), 'the reports (scorecard, payroll set-up) from the stash', M.week.notes);
   const E0 = OW.build({}, FRI), S0 = OW.sections(E0);

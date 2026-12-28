@@ -28,13 +28,15 @@ const line = (name, gross, net, x) => Object.assign({ empId: name, name, payType
 function r2(v){ return Math.round(v * 100) / 100; }
 const run = (id, from, to, payDate, status, by, lines, x) => Object.assign({ id, from, to, payDate, payday: payDate, date: payDate, status, createdBy: by, createdAt: '2026-09-20T15:00:00.000Z', lines,
   totals: { gross: lines.reduce((s, L) => s + L.gross, 0), net: lines.reduce((s, L) => s + L.net, 0) } }, x);
+/* the unpaid ones are later than 11/3: entering a paid run by hand puts older unpaid runs of the same people away (patch PAYREPLACE) */
+const said = X => X.dialogs.map(d => typeof d === 'string' ? d : d.type + ': ' + d.message);
 const RUNS = [
   run('RPTPAID', '2026-09-03', '2026-09-09', '2026-09-11', 'paid', 'Tess Admin', [line('Avery Testworth', 880, 762.68, { status: 'paid', checkNo: '9001', paidOut: true })], { approvedBy: 'Tess Admin', checksWritten: true }),
-  run('RPTPEND', '2026-09-10', '2026-09-16', '2026-09-18', 'pending', 'Office', [line('Avery Testworth', 660, 569.51)], { submittedBy: 'Office' }),
+  run('RPTPEND', '2026-11-05', '2026-11-11', '2026-11-13', 'pending', 'Office', [line('Avery Testworth', 660, 569.51)], { submittedBy: 'Office' }),
   run('RPTAPPR', '2026-09-17', '2026-09-23', '2026-09-25', 'approved', 'Office', [line('Blake Sampleton', 1000, 873.50, { status: 'approved', checkNo: '9002' })], { approvedBy: 'Tess Admin' }),
-  run('RPTODRAFT', '2026-09-24', '2026-09-30', '2026-10-02', 'draft', 'Office', [line('Avery Testworth', 440, 386.34)]),
-  run('RPTXDRAFT', '2026-10-01', '2026-10-07', '2026-10-09', 'draft', 'Someone Else', [line('Avery Testworth', 220, 193.17)]),
-  run('RPTDENY', '2026-10-08', '2026-10-14', '2026-10-16', 'denied', 'Office', [line('Avery Testworth', 330, 289.75)], { deniedBy: 'Tess Admin', denyReason: 'wrong hours' })];
+  run('RPTODRAFT', '2026-11-12', '2026-11-18', '2026-11-20', 'draft', 'Office', [line('Avery Testworth', 440, 386.34)]),
+  run('RPTXDRAFT', '2026-11-19', '2026-11-25', '2026-11-27', 'draft', 'Someone Else', [line('Avery Testworth', 220, 193.17)]),
+  run('RPTDENY', '2026-11-26', '2026-12-02', '2026-12-04', 'denied', 'Office', [line('Avery Testworth', 330, 289.75)], { deniedBy: 'Tess Admin', denyReason: 'wrong hours' })];
 const REG = [
   { id: 'RGT1', srcInvId: 'PAYROLL_RPTAPPR_Blake Sampleton_WAGES', type: 'expense', category: 'Payroll — Wages', payee: 'Blake Sampleton', amt: 1000, date: '2026-09-25', status: 'paid' },
   { id: 'RGT2', srcInvId: 'PAYROLL_RPTAPPR_ERTAX', type: 'expense', category: 'Payroll — Employer Taxes', payee: 'IRS / State', amt: 76.5, date: '2026-09-25', status: 'pending' },
@@ -57,7 +59,7 @@ async function ready(c){
 }
 const disk = c => c.ev(async () => { const v = await window.idbGet('payrollRuns'); return (Array.isArray(v) ? v : []).map(r => ({ id: r.id, status: r.status, to: r.to, by: r.createdBy, man: !!r.enteredManually, n: (r.lines || []).length })); });
 const readRuns = c => c.ev(async () => (await window.__GC_PAY.runs()).map(r => ({ id: r.id, status: r.status })));
-async function toTab(c, tab){ await c.ev(t => window._gcOpenPayrollTab(t), tab); await sleep(1800); }
+async function toTab(c, tab){ await c.ev(t => { document.querySelectorAll('.gc-note-sheet button').forEach(b => b.click()); /* the person presses OK on the note first */ window._gcOpenPayrollTab(t); }, tab); await sleep(1800); }
 const has = (c, sel) => c.ev(s => !!document.querySelector(s), sel);
 
 const A = await computer('A', { build }); await login(A, ADMIN);
@@ -81,9 +83,9 @@ async function pickWeek(day){ await A.ev(d => { const e = document.querySelector
 /* 2. the duplicate-week warning */
 await pickWeek('2026-09-05');
 const dupBox = await A.ev(() => { const b = document.querySelector('#_pmDup'); return { shown: b && b.style.display !== 'none', text: b && b.textContent, end: document.querySelector('#_pmEnd').value }; });
-ok(dupBox.end === '2026-09-09', '2 any date is moved to the payroll week it falls in (Sat 9/5 → week ending Wed 9/9)', dupBox);
+ok(dupBox.end === '2026-09-16', '2 any date is moved to the pay period it falls in (every 2 weeks: Sat 9/5 → the period ending Wed 9/16)', dupBox);
 ok(dupBox.shown && /already a payroll run/.test(dupBox.text) && /Paid/.test(dupBox.text), '2 a week that already has a run shows the warning (the paid run for 9/3–9/9)', dupBox);
-await pickWeek('2026-08-26');
+await pickWeek('2026-09-02');
 ok(await A.ev(() => document.querySelector('#_pmDup').style.display === 'none'), '2 an empty week shows no warning');
 
 /* 3. add a manual week (admin, paid) through the screen */
@@ -97,29 +99,29 @@ await typeIn(A, 1, 'gross', 1000); await typeIn(A, 1, 'fed', 90); await typeIn(A
 if (SHOTS) await pa.screenshot({ path: SHOTS + '/paym_form_admin.png' });
 const nd0 = A.dialogs.length;
 await pa.locator('#_pmPaid').click(); await sleep(2500);
-let d = await disk(A); const man = d.filter(r => r.man && r.to === '2026-08-26');
-ok(man.length === 1 && man[0].status === 'paid' && man[0].n === 2, '3 saved into payrollRuns: week ending 8/26, paid, 2 lines, enteredManually', man);
-const m1 = await A.ev(async () => (await window.__GC_PAY.runs()).find(r => r.enteredManually && r.to === '2026-08-26'));
-ok(m1 && m1.from === '2026-08-20' && m1.payDate === '2026-08-28' && m1.lines[1].checkNo === 'M-1' && m1.lines[1].net === 833.5 && m1.totals.gross === 1880 && m1.checksWritten === true,
+let d = await disk(A); const man = d.filter(r => r.man && r.to === '2026-09-02');
+ok(man.length === 1 && man[0].status === 'paid' && man[0].n === 2, '3 saved into payrollRuns: period ending 9/2, paid, 2 lines, enteredManually', man);
+const m1 = await A.ev(async () => (await window.__GC_PAY.runs()).find(r => r.enteredManually && r.to === '2026-09-02'));
+ok(m1 && m1.from === '2026-08-20' && m1.payDate === '2026-09-04' && m1.lines[1].checkNo === 'M-1' && m1.lines[1].net === 833.5 && m1.totals.gross === 1880 && m1.checksWritten === true,
   '3 the run carries its week, Friday check date, check #, net and totals', m1 && { from: m1.from, pay: m1.payDate, l: m1.lines.map(L => [L.name, L.gross, L.net, L.checkNo]), t: m1.totals });
-ok(A.dialogs.slice(nd0).some(x => /entered by hand/.test(x)), '3 it says what was saved', A.dialogs.slice(nd0));
+ok(said(A).slice(nd0).some(x => /entered by hand/.test(x)), '3 it says what was saved', said(A).slice(nd0));
 const MAN1 = m1 && m1.id;
 let cr = null; for (let i = 0; i < 30 && !cr; i++) { await sleep(1000); cr = cloudRuns().find(r => r.id === MAN1); }
 ok(!!cr && cr.enteredManually === true, '3 the hand-entered run reached the cloud, where payroll is kept now (payrollRuns)');
 
 /* 4. the same week again: warned on screen and asked once more before saving */
 await toTab(A, 'run'); await pa.locator('#_pManual').click(); await sleep(1200);
-await pickWeek('2026-08-26');
+await pickWeek('2026-09-02');
 ok(await A.ev(() => /already a payroll run/.test(document.querySelector('#_pmDup').textContent || '')), '4 the run just entered is found for the same week');
 await addPerson(A, 'Avery Testworth'); await typeIn(A, 0, 'gross', 100);
 const nd1 = A.dialogs.length;
 await pa.locator('#_pmApproved').click(); await sleep(2500);
-ok(A.dialogs.slice(nd1).some(x => /^confirm: There is already a payroll run for the week/.test(x)), '4 saving asks "There is already a payroll run for the week … save another?"', A.dialogs.slice(nd1));
+ok(said(A).slice(nd1).some(x => /^confirm: There is already a payroll run for the week/.test(x)), '4 saving asks "There is already a payroll run for the week … save another?"', said(A).slice(nd1));
 d = await disk(A);
-const two = d.filter(r => r.to === '2026-08-26');
+const two = d.filter(r => r.to === '2026-09-02');
 ok(two.length === 2 && two.some(r => r.status === 'approved'), '4 only after yes is the second run saved (approved)', two);
 const MAN2 = (two.find(r => r.status === 'approved') || {}).id;
-const refused = await A.ev(() => window._gcPayManualSave({ weekEnding: '2026-08-26', status: 'approved', lines: [{ name: 'Avery Testworth', gross: 10 }] }));
+const refused = await A.ev(() => window._gcPayManualSave({ weekEnding: '2026-09-02', status: 'approved', lines: [{ name: 'Avery Testworth', gross: 10 }] }));
 ok(!refused.ok && refused.dup && refused.dup.length === 2, '4 without that yes the save is refused (the duplicate list is returned)', { ok: refused.ok, why: refused.why });
 
 /* 5. the Approvals tab: who may delete what (admin) */
@@ -135,13 +137,13 @@ ok(btnsA.chips, '5 a hand-entered run is tagged "entered by hand"');
 /* 6. delete a waiting (pending) run: the question names the week and the total; the delete list keeps it deleted */
 const nd2 = A.dialogs.length;
 await pa.locator('[data-del="RPTPEND"]').click(); await sleep(2500);
-const q6 = A.dialogs.slice(nd2).join(' | ');
-ok(/^confirm: Delete the payroll run for the week Thu 9\/10\/2026 → Wed 9\/16\/2026\?/.test(A.dialogs[nd2] || '') && /\$569\.51 net/.test(q6) && /Waiting on admin/.test(q6), '6 the question names the week and the total', q6);
+const q6 = said(A).slice(nd2).join(' | ');
+ok(/^confirm: Delete the payroll run for the week Thu 11\/5\/2026 → Wed 11\/11\/2026\?/.test(said(A)[nd2] || '') && /\$569\.51 net/.test(q6) && /Waiting on admin/.test(q6), '6 the question names the week and the total', q6);
 d = await disk(A);
 ok(!d.some(r => r.id === 'RPTPEND'), '6 the pending run is gone from this computer');
 ok(await A.ev(() => !!window._gcxDead('payrollRuns', 'RPTPEND')), '6 it is on the app\'s delete list (gc_tombstones: payrollRuns:RPTPEND)');
 const log6 = await A.ev(() => (window._gcxDeleteLog() || []).filter(e => e.list === 'payrollRuns' && e.id === 'RPTPEND').slice(-1)[0]);
-ok(log6 && /payroll week 2026-09-10 → 2026-09-16/.test(log6.why) && /\$569\.51/.test(log6.why), '6 the delete is in the app\'s delete log with the week and the total', log6);
+ok(log6 && /payroll week 2026-11-05 → 2026-11-11/.test(log6.why) && /\$569\.51/.test(log6.why), '6 the delete is in the app\'s delete log with the week and the total', log6);
 let t6 = false, c6 = true; for (let i = 0; i < 30; i++) { await sleep(1000); t6 = !!cloudTomb()['payrollRuns:RPTPEND']; c6 = cloudRuns().some(r => r.id === 'RPTPEND'); if (t6 && !c6) break; }
 ok(t6, '6 the delete mark reached the cloud');
 ok(!c6, '6 the cloud copy of payroll no longer has the run');
@@ -155,7 +157,7 @@ const due0 = await A.ev(async m2 => { const x = await window._gcChecksDue('2026-
 A.prompts = ['void'];
 const nd3 = A.dialogs.length;
 await toTab(A, 'approvals'); await pa.locator('[data-void="RPTPAID"]').click(); await sleep(2500);
-ok(/^prompt: Type VOID to void the PAID payroll run for the week Thu 9\/3\/2026 → Wed 9\/9\/2026/.test(A.dialogs[nd3] || '') && /\$762\.68 net/.test(A.dialogs[nd3] || ''), '7 Void asks for the typed word, naming the week and the total', A.dialogs.slice(nd3));
+ok(/^prompt: Type VOID to void the PAID payroll run for the week Thu 9\/3\/2026 → Wed 9\/9\/2026/.test(said(A)[nd3] || '') && /\$762\.68 net/.test(said(A)[nd3] || ''), '7 Void asks for the typed word, naming the week and the total', said(A).slice(nd3));
 const v7 = await A.ev(async () => (await window.idbGet('payrollRuns')).find(r => r.id === 'RPTPAID'));
 ok(v7 && v7.status === 'voided' && v7.voidedFrom === 'paid' && !!v7.voidedBy && (v7.history || []).some(h => h.action === 'voided'), '7 the run is kept, marked voided, with who and when in its history', v7 && { st: v7.status, by: v7.voidedBy, h: v7.history });
 ok(await A.ev(() => /Voided/.test((document.querySelector('#gc-payroll-mount') || {}).innerText || '')), '7 the Approvals tab shows it as Voided');
