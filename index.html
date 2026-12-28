@@ -5862,7 +5862,8 @@ try {
     a.concat(b).forEach(function(x){ var j = JSON.stringify(x); if (seen[j]) return; seen[j] = 1; out.push(x); });
     S.merged++; return JSON.stringify(out.slice(-LOGK[k]));
   }
-  function mark(k){ if (!disk(k) || failed) return; DIRTY[k] = 1; if (!flushT) flushT = NST.call(W, flush, 1500); }
+  function mark(k){ if (!disk(k) || failed) return; DIRTY[k] = 1; if (k === 'gc_decisions_v1' && ready && dbh) { if (flushT) NCT.call(W, flushT); flush(); return; } if (!flushT) flushT = NST.call(W, flush, 1500); }
+  try { W.addEventListener('beforeunload', function(){ if (flushT) { NCT.call(W, flushT); flush(); } }, true); } catch (e) {}   /* patch KEEPNOW: what people decided (a payment, an approval) is written at once; what waits goes as soon as the page is about to close */
   function flush(){
     flushT = 0; if (!dbh || failed) return;
     var ks = Object.keys(DIRTY); if (!ks.length) return; DIRTY = Object.create(null);
