@@ -9,7 +9,7 @@ const U = '2026-12-20T10:00:00.000Z'; H.resetCloud(); H.ACCOUNTS[OFFICE].role = 
 H.cset('users', [{ id: 'u2', name: 'Office Demo', email: OFFICE, role: 'Office Manager', active: true }]);
 const J = (id, name) => ({ id, name, client: 'Pat Sample', status: 'active', companyId: 'construction', contract: 20000, contractSigned: true, autoPO: id, created: '2026-10-05', updatedAt: U, pm: 'Ann Demo' });
 H.cset('projects', [J('C1', 'Sample Kitchen'), J('C2', 'Sample Garage')]);
-H.cset('sched', [{ id: 'E1', pid: 'C1', projectId: 'C1', title: 'Tile', date: '2027-02-01', companyId: 'construction' }, { id: 'E2', pid: 'C2', projectId: 'C2', title: 'Slab', date: '2027-03-08', companyId: 'construction' }]);
+H.cset('schedule', [{ id: 'E1', pid: 'C1', projectId: 'C1', title: 'Tile', date: '2027-02-01', companyId: 'construction' }, { id: 'E2', pid: 'C2', projectId: 'C2', title: 'Slab', date: '2027-03-08', companyId: 'construction' }]);
 H.cset('subs', ['Sample Tile LLC', 'Sample Paint LLC'].map((x, i) => ({ id: 'S' + i, name: x, company: x, trade: 'Tile', isSub: true, coi: true, insExp: '2027-12-01', w9: true })));
 const day = k => new Date(Date.now() - k * 864e5).toISOString().slice(0, 10), I = (id, sub, amt, d) => ({ id, type: 'sub', companyId: 'construction', pid: 'C1', sub, invNum: id, amt, date: d, recvDate: d, desc: 'Work ' + id, status: 'approved', approved: true, updatedAt: U, savedAt: U });
 H.cset('invs', [I('T1', 'Sample Tile LLC', 500, day(9)), I('T2', 'Sample Paint LLC', 800, day(0))]); for (const k of ['vendors', 'customers', 'expenses', 'cos', 'changeOrders', 'gcAcctRegister', 'projectPayments', 'leads', 'estimates']) H.cset(k, []); H.cset('gc_tombstones', {});
