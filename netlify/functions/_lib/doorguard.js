@@ -53,7 +53,30 @@ function deadPage(){ return page('<!doctype html><html lang="en"><head><meta cha
 
 /* ══ the shared rule: index.html has these lines word for word ══ */
 function clean(v){
-  return String(v).replace(/<(?=[a-z!\/?])(?![a-z0-9._%+-]+@[a-z0-9.-]+>)/gi, '\u2039').replace(/\b(on[a-z]{3,20})(\s*)=/gi, '$1$2\uA78A').replace(/\b(java|vb)script(\s*):/gi, '$1script$2\uA789').replace(/'(\s*\)\s*[;,+])/g, '\u2019$1');
+  v = String(v).replace(/<(?=[a-z!\/?])(?![a-z0-9._%+-]+@[a-z0-9.-]+>)/gi, '\u2039'); return soft(v, 1);
+}
+/* the code only: an "on…=" in a tag, a "javascript:", and a quote that ends a button's text and goes on with a command. A measurement (12'); a quoted
+   'word'); a style's url('a.png'); and words such as only, onsite, once stay letter for letter. */
+var WS = '(?:\\s|\\\\+[ntrf])*', ONW = '(?:^|[^?&\\w-]|\\\\[ntrf])on(?!(?:ly|ce|to|es?|line|set|site|going|wards?|board|ions?|yx|shore|stage|us|sale|hand|call|demand|street|screen|top)\\b)[a-z]{3,24}' + WS + '=';
+var ON = new RegExp(ONW, 'i'), ONG = new RegExp('(' + ONW.slice(0, -1) + ')=', 'gi'), JSW = 'javascript'.replace(/[a-z](?=[a-z])/g, '$&' + WS) + WS, JS = new RegExp(JSW + ':', 'i'), JSG = new RegExp('(' + JSW + '):', 'gi');
+var ENT = /&(?:#0*(?:9|10|13|58|6[5-9]|[78]\d|90|9[7-9]|1[01]\d|12[0-2])(?!\d)|#x0*(?:9|a|d|3a|[46][1-9a-f]|[57][0-9a])(?![0-9a-f])|colon|tab|newline)/i;
+function hid(v){ if (!ENT.test(v)) return false; return JS.test(v.replace(/&(?:#(x?)([0-9a-f]{1,8});?|(colon|tab|newline);)/gi, function(m, x, n, w){ var c = w ? (/colon/i.test(w) ? 58 : 10) : parseInt(n, x ? 16 : 10); return c < 32 ? '' : c < 128 ? String.fromCharCode(c) : ' '; })); }
+/* where a quote ends the text and a command follows that also ends itself: the place of the quote, or -1 */
+var QT = /'(?:\s|\\+[ntr])*(?:[)\]}][\s)\]}]*;|[)\]}]*[-+*\/|&?^%,:<>=]+\s*[\w$.\[\]]+\s*(?:\((?!e?s\))|`))/g, DO = /`|=|[\w$\])]\s*\(/g, END = /(?:^|[^:])\/\/|\/\*|<!--/g, ENDQ = /[)`;}\]]\s*"/g;
+function lastAt(re, v){ var m, i = -1; re.lastIndex = 0; while ((m = re.exec(v))) i = re.lastIndex; return i; }
+function brk(v, from){
+  var m, w = null, till = -1, tillq = -1; QT.lastIndex = from || 0;
+  while ((m = QT.exec(v))) {
+    var i = m.index; QT.lastIndex = i + 1;
+    if (w === null) { w = v.replace(/\b(?:url|format|local)\(\s*'[^'()`]*'\s*\)/gi, function(x){ return x.replace(/[^]/g, 'x'); }); var q = w.lastIndexOf("'"), t = /[(\[{,;+\-*\/=|&?:!~<>^%]\s*$/.test(w.slice(Math.max(0, q - 40), q)) ? q : -1; var go = lastAt(DO, w); till = Math.min(go, Math.max(lastAt(END, w), t)); tillq = Math.min(go, lastAt(ENDQ, w)); }
+    if (i >= till && i >= tillq) return -1; if (w.charAt(i) === "'" && (i < till || /^'(?:\s|\\+[ntr])*[)\]}]/.test(m[0]))) return i;
+  }
+  return -1;
+}
+function soft(v, q){
+  v = v.replace(/<(?=\/?(?:script|iframe|object|embed)\b)/gi, '\u2039').replace(ONG, '$1\uA78A').replace(JSG, '$1\uA789'); if (hid(v)) v = v.replace(/&/g, '\uFF06');
+  if (q) for (var i = brk(v, 0), n = 0; i >= 0 && n < 500; i = brk(v, i + 1), n++) v = v.slice(0, i) + '\u2019' + v.slice(i + 1);
+  return v;
 }
 /* ══ end of the shared rule ══ */
 const KEEP = /pass|^pw|pw$|^html$/i, LINK = /url$|^link$|^href$|^website$/i;
