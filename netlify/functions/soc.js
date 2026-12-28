@@ -127,6 +127,13 @@ async function ideasView(who, admin, month){
   const sc = MM.scorecard(rows, { month: month, focus: M._cfg(doc).socFocus, soldValues: st.soldValues, reviews: M._recs(doc, 'reviews'), posts: M._recs(doc, 'posts'), listings: M._recs(doc, 'listings') });
   return { ok: true, results: results, scorecard: sc, soldValues: st.soldValues };
 }
+/* patch MKTPHOTOS: the job photos (looking, and adding his own). The only calls an employee whose position is Marketing Manager gets too. */
+const PHOTO_OPS = { mm_photos: 1, mm_files: 1, mm_jobsfull: 1, mm_addphoto: 1 };
+async function mmPhotoOps(op, body, who, headers){
+  const PH = require('./_lib/mmphotos.js');
+  if (op === 'mm_addphoto') { const a = await MM.addPhoto({ M: M, core: require('./portal.js')._core }, body, who); return reply(a.status, headers, a.out); }   /* patch MKTACTIVE: his photo goes on that job's GrayCo Photos */
+  return reply(200, headers, await (op === 'mm_photos' ? PH.list(M, body) : op === 'mm_files' ? PH.files(M, body) : PH.jobsFull(M, body)));
+}
 async function mmOps(op, body, who, headers){
   const R = function(code, o){ return reply(code, headers, MM.redact(o)); };
   if (op === 'status') { const st = await S.status(), doc = await M.readDoc(), sc = SC.stageCfg(M._cfg(doc)); return R(200, { ok: true, role: 'marketing', platforms: st, stage: sc.stage, flags: sc.flags, mm: await MM.settings() }); }
@@ -154,19 +161,13 @@ async function mmOps(op, body, who, headers){
   }
   /* the jobs as a marketing projection, the photos he may use, and one picture link at a time */
   if (op === 'mm_jobs') { const data = await M.crmData(['projects', 'gc_photos']), doc = await M.readDoc(); return reply(200, headers, { ok: true, jobs: MM.jobs(data, doc), photos: MM.photos(data, doc) }); }   /* built safe: no customer, no money, no house number */
-  if (op === 'mm_jobsfull') { const data = await M.crmData(['projects', 'gc_photos', 'gc_deleted_projects']); return reply(200, headers, { ok: true, jobs: MM.jobsFull(data), photos: MM.photosAll(data) }); }   /* MMJOBS */
+  if (PHOTO_OPS[op]) return await mmPhotoOps(op, body, who, headers);   /* patch MKTPHOTOS: every photo of every job, as an admin has them in GrayCo Photos (+ MMJOBS, MKTACTIVE) */
   if (op === 'mm_team') { const data = await M.crmData(['projects', 'schedule', 'gc_deleted_projects']); const f = String(body.from || '').slice(0, 10), t2 = String(body.to || '').slice(0, 10); return reply(200, headers, { ok: true, items: MM.teamSchedule(data, f, t2) }); }   /* MMJOBS */
   if (op === 'ba_picks') return reply(200, headers, Object.assign({ ok: true }, await require('./_lib/bapicks.js').load({ M: M })));   /* patch BAPICKS: built safe — city + job tail, no customer, address or money */
-  if (op === 'mm_files') {   /* patch MKTACTIVE: up to 60 picture links in one call */
-    const want = (Array.isArray(body.refs) ? body.refs : []).map(String).slice(0, 60); const data = await M.crmData(['projects', 'gc_photos', 'gc_deleted_projects']), okRefs = MM.photoRefs(data), urls = {};
-    await Promise.all(want.filter(function(r){ return okRefs[r]; }).map(async function(r){ const u = await M.signRef(r, 3600); if (u) urls[r] = u; }));
-    return reply(200, headers, { ok: true, urls: urls });
-  }
-  if (op === 'mm_addphoto') { const a = await MM.addPhoto({ M: M, core: require('./portal.js')._core }, body, who); return reply(a.status, headers, a.out); }   /* patch MKTACTIVE: his photo goes on that job's GrayCo Photos */
   if (op === 'mm_file') {
-    const ref = String(body.ref || ''); const data = await M.crmData(['projects', 'gc_photos', 'gc_deleted_projects']), doc = await M.readDoc();
+    const ref = String(body.ref || ''); const data = await M.crmData(['projects', 'gc_photos', 'gc_deleted_projects']), doc = await M.readDoc(), ix = await require('./_lib/mmphotos.js').index().catch(function(){ return { refs: {} }; });
     let testi = []; try { testi = (await require('./bid-inbox.js')._lib.kvGet('gc_x10_testimonials')) || []; } catch (e) {}
-    if (!MM.allowedRefs(data, doc, Array.isArray(testi) ? testi : (testi.list || []))[ref]) return reply(403, headers, { ok: false, error: 'That file is not part of marketing.' });
+    if (!ix.refs[ref] /* patch MKTPHOTOS */ && !MM.allowedRefs(data, doc, Array.isArray(testi) ? testi : (testi.list || []))[ref]) return reply(403, headers, { ok: false, error: 'That file is not part of marketing.' });
     const url = await M.signRef(ref, 3600); return reply(url ? 200 : 404, headers, { ok: !!url, url: url });
   }
   /* My leads */
@@ -267,6 +268,7 @@ exports.handler = async function(event){
   const op = String(body.op || '');
   let data = {}; try { data = await M.crmData(['users']); } catch (e) {}
   const role = M.roleOf(who, data), admin = role === 'admin', office = admin || role === 'office';
+  if (PHOTO_OPS[op] && !who.marketing && !office && await MM.isPosition(who, data.users)) { try { return await mmPhotoOps(op, body, who, headers); } catch (e) { return reply(500, headers, { ok: false, error: 'Marketing hit a problem: ' + String(e && e.message || e).slice(0, 160) }); } }   /* patch MKTPHOTOS: an employee whose position is Marketing Manager */
   if (who.marketing) { try { return await mmOps(op, body, who, headers); } catch (e) { return reply(500, headers, { ok: false, error: 'Marketing hit a problem: ' + String(e && e.message || e).slice(0, 160) }); } }   /* patch MM */
   try {
     if (op === 'mm_settings') {   /* patch MM: the admin settings of the Marketing Manager profile (gc_kv gc_mkt_admin) */

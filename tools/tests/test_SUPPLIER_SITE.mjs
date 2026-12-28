@@ -1,6 +1,6 @@
 // test_SUPPLIER_SITE.mjs <build-dir> [shot-dir] — patch SUPPLIER in the browser: the built subportal/ in Chromium against the REAL
-// subportal.js on qaa_world's in-memory Supabase (made-up data only). A supplier signs up (🧱 Supplier, W-9 only), waits; an admin
-// approves it in Pending, ticks "Suppliers can quote" + the material list on ✎ Edit Job Details; the supplier sees only that job with
+// subportal.js on qaa_world's in-memory Supabase (made-up data only). A supplier signs up (🧱 Supplier, W-9 only), confirms its e-mail (no approval needed
+// after that); an admin ticks "Suppliers can quote" + the material list on ✎ Edit Job Details; the supplier sees every job on the portal, that one with
 // the material list, sends a material quote with line items; the admin sees it under "Material quotes" and accepts it; the supplier's
 // My Quotes says Accepted; Suppliers → the likely CRM vendor match (e-mail) → Link it; the supplier's My Work shows the sent PO and bill.
 import path from 'path'; import fs from 'fs'; import { createRequire } from 'module';
@@ -25,7 +25,7 @@ W.H.cset('invs', [{ id: 'B1', type: 'supplier', supplier: 'Demo Supply Co', vend
 DB.gc_staff.push({ email: 'owner@grayco-cs.com', name: 'Demo Owner', role: 'admin', active: true });
 putRow('users', 'st_owner', { id: 'st_owner', email: 'owner@grayco-cs.com', name: 'Demo Owner', phone: '901-555-0100', title: 'Owner', role: 'admin', approved: true, company: 'GrayCo Construction Services' }, { user_id: 'st_owner', email: 'owner@grayco-cs.com' });
 ACC['owner@grayco-cs.com'] = { pw: 'Admin-Pass-1', id: 'auth-owner' };
-const job = (id, x) => putRow('jobs', id, Object.assign({ id, status: 'open', visibility: 'public', draft: false, bidDueDate: DAY(20), pmId: 'st_owner', estimatorId: 'st_owner', grayCoRole: 'gc', tradesSought: 'HVAC', createdAt: now }, x), { job_id: id });
+const job = (id, x) => putRow('jobs', id, Object.assign({ id, status: 'open', visibility: 'public', draft: false, bidDueDate: DAY(20), pmId: 'st_owner', estimatorId: 'st_owner', grayCoRole: 'gc', tradesSought: 'HVAC', createdAt: now, postedAt: now, postedBy: 'st_owner' }, x), { job_id: id });
 job('J_MAT', { title: 'School HVAC Demo', address: '1 Demo Rd', tradeScopes: [{ id: 't1', trade: 'HVAC', scope: 'Labour scope text' }] });
 job('J_LAB', { title: 'Labour Only Demo' });
 
@@ -47,7 +47,10 @@ try {
   await S.fill('[data-su="tradeOther"]', 'HVAC equipment'); await S.fill('[data-su="pw"]', 'Supply-Pass-1'); await S.fill('[data-su="area"]', 'Shelby county');   /* patch SUBTRADES: the service area is required */ if (await S.$('[data-sp-desc]')) await S.fill('[data-sp-desc]', 'We are a made-up demo company for this test. We do the trade picked above on commercial jobs around Memphis.');   /* patch SUBPRICE: "What your company does" is required */
   await shot(S, 'supplier_signup');
   await S.locator('button:has-text("Request Access")').last().click();
-  ok('3 the account: role supplier, approved at once (BIDSITE3: supplier sign-ups need no approval)', await until(() => rowsOf('users').some(r => r.email === 'sales@supply.test' && r.data.role === 'supplier' && r.data.approved === true)), rowsOf('users').map(r => r.email + ':' + r.data.role));
+  const me = () => (rowsOf('users').find(r => r.email === 'sales@supply.test') || {}).data || {};
+  ok('3 the account: role supplier, waits for its e-mail to be confirmed (owner 11/23) and says so', await until(() => me().role === 'supplier' && me().approved !== true) && !!(await S.waitForSelector('#sv-wait', { timeout: 15000 }).catch(() => null)), rowsOf('users').map(r => r.email + ':' + r.data.role));
+  { const row = rowsOf('users').find(r => r.email === 'sales@supply.test'), tk = 'sup' + 'x'.repeat(40); row.data.emailVerify = Object.assign({}, row.data.emailVerify, { hash: require('crypto').createHash('sha256').update(tk).digest('hex'), exp: new Date(Date.now() + 864e5).toISOString() });
+    const cf = await F.sp.handler({ httpMethod: 'POST', headers: { origin: 'https://bids.test' }, body: JSON.stringify({ action: 'signup-confirm', token: tk }) }); ok('3 the link in the e-mail confirms it; a supplier needs no approval after that (BIDSITE3)', JSON.parse(cf.body).ok === true && me().approved === true, [cf.body, me().approved]); }
   const SID = (rowsOf('users').find(r => r.email === 'sales@supply.test') || {}).id;
 
   /* ═══ the admin: Pending → approve; ✎ Edit Job Details → Suppliers can quote ═══ */
@@ -56,7 +59,7 @@ try {
   await A.waitForSelector('h3:has-text("School HVAC Demo")', { timeout: 30000 });
   await A.click('button:has-text("Pending Approvals")');
   await sleep(1500);
-  ok('4 Pending does not list the supplier (approved at once)', !(await A.$('[data-pending-supplier]')));
+  ok('4 Pending does not list the supplier (approved when the e-mail was confirmed)', !(await A.$('[data-pending-supplier]')));
   ok('5 approved; still a supplier', await until(() => (rowData('users/' + SID) || {}).approved === true && rowData('users/' + SID).role === 'supplier'), rowData('users/' + SID));
   await A.click('button:has-text("Open Jobs")');
   await A.click('h3:has-text("School HVAC Demo")'); await A.click('button:has-text("Edit Job Details")');
@@ -67,14 +70,14 @@ try {
   ok('6 saved on the job: suppliersCanQuote + the material list', await until(() => (rowData('jobs/J_MAT') || {}).suppliersCanQuote === true && /4 roof curbs/.test(rowData('jobs/J_MAT').materialList)), rowData('jobs/J_MAT'));
 
   /* ═══ the supplier ═══ */
-  await S.reload();
+  await S.goto('https://bids.test/'); await W.bidsLogin(S, 'sales@supply.test', 'Supply-Pass-1');
   await S.waitForSelector('h3:has-text("School HVAC Demo")', { timeout: 30000 });
   const sl = await body(S);
-  ok('7 the supplier sees only the job open for material quotes', /School HVAC Demo/.test(sl) && !/Labour Only Demo/.test(sl));
+  ok('7 the supplier sees every job on the portal (SUPALL, owner 11/24)', /School HVAC Demo/.test(sl) && /Labour Only Demo/.test(sl), sl.slice(0, 500));
   await S.click('h3:has-text("School HVAC Demo")');
   await S.waitForSelector('[data-mq-form]', { timeout: 10000 });
   const sj = await body(S);
-  ok('8 the job page: the material list, the quote form; no labour scope, no labour bid form', /4 roof curbs/.test(sj) && !/Labour scope text/.test(sj) && !(await S.$('text=Submit Bid')), sj.slice(0, 300));
+  ok('8 the job page: the material list, the scope (SUPSCOPE, owner 11/24), the quote form; no labour bid form, no GrayCo cost', /4 roof curbs/.test(sj) && /Labour scope text/.test(sj) && !/9,?000/.test(sj) && !(await S.$('text=Submit Bid')), sj.slice(0, 300));
   await S.fill('[data-mq-line="0"] [data-mq="desc"]', 'RTU 10 ton'); await S.fill('[data-mq-line="0"] [data-mq="qty"]', '4');
   await S.fill('[data-mq-line="0"] [data-mq="unit"]', 'ea'); await S.fill('[data-mq-line="0"] [data-mq="price"]', '9500');
   await S.click('[data-mq="add"]');

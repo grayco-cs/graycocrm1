@@ -63,13 +63,15 @@ function One({ x, onDone }) {
   );
 }
 
-export function SubSubmittals({ cardStyle, titleStyle }) {
+/* onlyItems: 🧰 My jobs shows the card only when GrayCo asked this sub for something (there it is seen; the full list stays on 💵 Pay & agreements) */
+export function SubSubmittals({ cardStyle, titleStyle, onlyItems }) {
   const [data, setData] = useState(null), [err, setErr] = useState(''), [msg, setMsg] = useState('');
   function load() { api('submittals', { op: 'list' }).then(setData).catch(e => setErr(e.message)); }
   useEffect(load, []);
-  if (err) return <div style={cardStyle}><div style={{ color: K.red, fontSize: 13 }}>{err}</div></div>;
+  if (err) return onlyItems ? null : <div style={cardStyle}><div style={{ color: K.red, fontSize: 13 }}>{err}</div></div>;
   if (!data || !data.linked) return null;
   const items = data.items || [];
+  if (onlyItems && !items.length) return null;
   const todo = items.filter(x => x.canSubmit).length;
   return (
     <div style={cardStyle} data-sub-submittals="1">

@@ -1,0 +1,21 @@
+/* 12/28: a field technician named on a job's crew, on his phone: 📝 Daily log said "Not on this job for you.", "All jobs" and 💬 Messages were empty and a photo could only go on a
+   NEW job. He must find his job in each, must not find other people's jobs there, and must see no money (dumpster cost too). Made-up data only. */
+import path from 'path'; import { fileURLToPath, pathToFileURL } from 'url';
+const HERE = path.dirname(fileURLToPath(import.meta.url)), B = path.resolve(process.argv[2] || path.join(HERE, '..', '..')); const H = await import(pathToFileURL(path.join(HERE, 'lib', 'wN', 'harness_demo.mjs')).href);
+let bad = 0, good = 0; const ok = (c, t, x) => { if (c) good++; else bad++; console.log((c ? '  ✓ ' : '  ✗ FAIL ') + t + (c ? '' : '  ' + JSON.stringify(x === undefined ? null : x).slice(0, 400))); };
+const at = new Date(Date.now() - 864e5).toISOString(), ME = Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].role === 'staff'); H.resetCloud();
+H.cset('users', [{ id: 'u5', name: 'Fred Field', email: ME, role: 'Field Technician', active: true }]);
+const P = (id, name, crew) => ({ id, name, client: 'Zed ' + id, address: '10' + id.slice(1) + ' Demo St, Memphis, TN 38103', status: 'active', pm: 'Pat Pm', crew, autoPO: 'T200' + id.slice(1), contractAmount: 48000, createdAt: at, updatedAt: at,
+  equipment: [{ id: 'EQ1', kind: 'Dumpster', size: '20 yd', vendor: 'Demo Haul', delivered: at.slice(0, 10), flat: 431, rate: 0, rateBy: 'day' }] });
+H.cset('projects', [P('J1', 'Demo Kitchen', ['Fred Field']), P('J2', 'Other Bath', ['Lee Other'])]);
+const c = await H.computer('ph', { build: B, mobile: true }); await H.signIn(c, ME, 6000);
+await H.waitFor(c, () => document.querySelector('#_gcJobPick .gc-hq') && /Demo Kitchen/.test(document.querySelector('#_gcJobPick').innerText) && window._gcFPJobs && !document.querySelector('#gc-boot-cover'), null, 90000); await H.sleep(3000);
+const text = () => c.ev(() => document.body.innerText), tapT = (t, all) => c.ev(([t, all]) => { const L = [...document.querySelectorAll('button,[role=button],a')].filter(b => b.getClientRects().length && b.innerText.replace(/\s+/g, ' ').trim().match(new RegExp(t))); const b = L[all ? L.length - 1 : 0]; if (b) b.click(); return !!b; }, [t, all]);
+const home = async () => { await c.ev(() => { document.querySelectorAll('.gc-a8-ov,#gc-a8-eq').forEach(x => x.remove()); }); for (let i = 0; i < 5 && !await c.ev(() => { const f = document.elementFromPoint(195, 330); return !!(f && f.closest('#_gcJobPick.gc-fh')); }); i++) { if (!await tapT('^(‹|←|❮)\\s*(Back|Jobs|Home)|^✕$', true)) await c.ev(() => window._gcField.open()); await H.sleep(900); } };
+ok(await tapT('^📝 Daily log'), 'the Daily log button is on his Home'); await H.sleep(2500); let t = await text(); ok(!/Not on this job for you/.test(t) && /Fill in today|Daily log —|Work performed/i.test(t), '📝 Daily log opens his job\'s log', t.slice(0, 200)); ok(!/\$\s?48,000/.test(t), 'no contract amount on it');
+await home(); const l = await c.ev(() => window._gcFPJobs().map(p => p.id)); ok(l.length === 1 && l[0] === 'J1', 'his job list: his job, and not the other crew\'s', l);
+await c.ev(() => window._gcPickJobForMessages()); await H.sleep(800); t = await c.ev(() => document.querySelector('#_jpList').innerText); ok(/Demo Kitchen/.test(t) && !/Other Bath/.test(t), '💬 Messages lists his job only', t); await c.ev(() => { let e = document.querySelector('#_jpList'); while (e.parentElement !== document.body) e = e.parentElement; e.remove(); });
+await home(); await tapT('^All jobs'); await H.sleep(2500); t = await text(); ok(/Demo Kitchen/.test(t) && !/No jobs found/.test(t) && !/Other Bath/.test(t), '"All jobs" lists his job only', t.slice(0, 300));
+await c.ev(() => window._gcA8.equipment('J1')); await H.sleep(900); t = await c.ev(() => document.querySelector('#gc-a8-eq').innerText); ok(/Demo Haul/.test(t) && !/431|Cost so far|Total so far/.test(t), '🚛 what is on site, without what it costs', t.slice(0, 400));
+ok(await c.ev(() => window._gcFP.perms('J1').money === false && window._gcFP.perms('J1').cust === false), 'what he may see on the job did not grow');
+await c.close().catch(() => {}); console.log('CREWJOBS ' + good + ' passed, ' + bad + ' failed'); process.exit(bad ? 1 : 0);

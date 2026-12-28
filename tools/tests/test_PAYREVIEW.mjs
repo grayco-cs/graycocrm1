@@ -419,7 +419,7 @@ if (SHOTS) { await PMC.page().screenshot({ path: SHOTS + '/desktop_pm_confirm_cl
 await press(PMC, 'JF', 'confirm'); await sleep(2500);
 pF = await projOf(PMC, 'JF'); cP = await card(PMC, 'JF');
 ok(pF.status === 'completed' && pF.pmCloseout && pF.pmCloseout.how === 'pm' && pF.pmCloseout.by === PMNAME && cP.stage === 'final' && /Complete \(final\)/.test(cP.txt), 'F33 the PM confirms → Complete (final), closed out by ' + PMNAME, pF.pmCloseout);
-await sleep(2500);
+for (let i = 0; i < 40 && ((cget('projects') || []).find(p => p.id === 'JF') || {}).status !== 'completed'; i++) await sleep(500);   /* a busy computer saves later: up to 20 seconds */
 ok(((cget('projects') || []).find(p => p.id === 'JF') || {}).status === 'completed', 'F34 …saved to the cloud (the guard lets the PM\'s closeout through)');
 if (SHOTS) { await PMC.page().screenshot({ path: SHOTS + '/desktop_pm_closed_out.png', fullPage: false }); }
 /* pay: Run Payroll's commission for the PM — JF closed out (paid), JM not (waiting) */

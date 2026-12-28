@@ -76,6 +76,7 @@ exports.handler = async function(event){
   if (!who.ok && who.code === 403) { const mm = await require('./_lib/mm.js').auth(event); if (mm.ok) who = mm; }   /* patch MM: the Marketing Manager — read-only, redacted */
   if (!who.ok) return J(event, who.code || 401, { ok: false, error: who.error });
   if (who.marketing) {
+    if (m === 'GET' && qs.pending === '1') return J(event, 200, { ok: true, cards: [] });   /* patch MKTPHOTOS: a page left open from before asks this in the background; putting a credit on an invoice is never his */
     if (m === 'GET' && qs.list === '1') return J(event, 200, require('./_lib/mm.js').redact(mmView(Object.assign({ ok: true, admin: false, readOnly: true }, await R.overview()))));
     if (m === 'GET' && qs.settings === '1') return J(event, 200, { ok: true, settings: await R.settings(), min: R.MIN, max: R.MAX });
     return J(event, 403, { ok: false, error: 'The Marketing Manager profile sees the referral program read-only.' });
@@ -85,7 +86,8 @@ exports.handler = async function(event){
   let b = {};
   if (m === 'POST') { try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(event, 400, { ok: false, error: 'Body must be JSON.' }); } }
   try {
-    if (m === 'GET' && qs.list === '1') { if (!office) return J(event, 403, { ok: false, error: 'Admins and the office only.' }); return J(event, 200, Object.assign({ ok: true, admin: who.admin }, await R.overview())); }
+    if (m === 'GET' && qs.list === '1') { if (!office && await require('./_lib/mm.js').isPosition(who, await require('./_lib/office-access.js').people())) return J(event, 200, require('./_lib/mm.js').redact(mmView(Object.assign({ ok: true, admin: false, readOnly: true }, await R.overview()))));   /* patch MKTPHOTOS: an employee whose position is Marketing Manager: the same read-only list */
+      if (!office) return J(event, 403, { ok: false, error: 'Admins and the office only.' }); return J(event, 200, Object.assign({ ok: true, admin: who.admin }, await R.overview())); }
     if (m === 'GET' && qs.lookup) { if (!office) return J(event, 403, { ok: false, error: 'Admins and the office only.' }); return J(event, 200, { ok: true, cards: await R.lookup(qs.lookup) }); }
     if (m === 'GET' && qs.pending === '1') return J(event, 200, { ok: true, cards: await R.pending() });
     if (qs.settings === '1') {

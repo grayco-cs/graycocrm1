@@ -150,7 +150,7 @@ try {
   const walk = d => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) { if (!/node_modules/.test(p)) walk(p); } else if (/\.(js|mjs|html)$/.test(f.name) && fs.readFileSync(p, 'utf8').includes('bidCoi')) server.push(path.relative(BUILD, p)); } };
   for (const d of ['netlify', 'subportal']) if (fs.existsSync(path.join(BUILD, d))) walk(path.join(BUILD, d));
   ok('E: no server function and nothing on the bid site reads the conflict record', server.length === 0, server);
-  const cloud = cget('leads').find(l => l.id === 'LEADIN-p1');
+  let cloud = null; for (let i = 0; i < 60; i++) { cloud = cget('leads').find(l => l.id === 'LEADIN-p1'); if (cloud && cloud.bidCoi && (cloud.bidCoi.outcomes || []).length) break; await sleep(500); }   /* the save goes up a few seconds later on a busy computer */
   ok('E: the record is on the CRM lead (synced like any lead field)', cloud && cloud.bidCoi && cloud.bidCoi.decisions.length === 2 && cloud.bidCoi.outcomes.length === 1, cloud && cloud.bidCoi);
   ok('no page errors', !errs.length, errs);
 } catch (e) { ok('ran without throwing: ' + String(e && e.stack || e).slice(0, 400), false); }

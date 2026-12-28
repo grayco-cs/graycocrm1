@@ -23,7 +23,7 @@ var S = {
     urgency: 'How soon?', u_normal: 'Normal', u_soon: 'Soon', u_emergency: '🚨 Emergency', em1: 'Water coming in, fire, or someone could get hurt? Call now: ', em2: '. Send this too.',
     photos: 'Photos / videos', addPhotos: '📷 Add photos or a short video', photoNote: 'Up to 8. Photos are made smaller for you; a video must be under 4 MB.', access: 'Access / best time', phAccess: 'e.g. key at the office, tenant home after 3 PM',
     po: 'PO number', poReq: 'PO number (your company needs one)', moveOut: 'Move-out date', readyBy: 'Ready by', checklist: 'What does the unit need?', notes: 'Notes', phNotes: 'Anything else (optional)',
-    turnTitle: '＋ Unit turn', workTitle: '＋ Request work', ePreview: 'Preview — only the customer can send.', eProp: 'Pick the property.', eUnit: 'Type the unit.', eNeed: 'Pick what is needed.', eText: 'Tell us what you need (a few words is fine).',
+    turnTitle: '＋ Unit turn', workTitle: '＋ Request work', ePreview: 'Preview — only the customer can send.', eProp: 'Pick the property.', eUnit: 'Type the unit.', eNeed: 'Pick what is needed.', ePo: 'Your company needs a PO number. Type it, or tap Send again to send without one.', eText: 'Tell us what you need (a few words is fine).',
     thanks: '✓ Thank you — GrayCo has your request.', thanksNote: 'Someone from our team will be with you shortly. You can follow it under “Your requests”.', filesBad: 'Sent, but {n} file(s) did not go — post them on the message board.',
     boardTitle: '💬 Message board', general: 'General', phPost: 'Write a message…', post: 'Post', posting: 'Posting…', addPhoto: '📷', noPosts: 'No messages yet. Ask anything — your GrayCo team answers here.', grayco: 'GrayCo',
     profTitle: '👤 Profile & yearly budget', company: 'Management company', yourName: 'Your name', title: 'Your title', phone: 'Phone', email: 'E-mail', reach: 'Best way to reach you',
@@ -43,7 +43,7 @@ var S = {
     urgency: '¿Qué tan pronto?', u_normal: 'Normal', u_soon: 'Pronto', u_emergency: '🚨 Emergencia', em1: '¿Entra agua, hay fuego, o alguien podría lastimarse? Llame ahora: ', em2: '. Envíe esto también.',
     photos: 'Fotos / videos', addPhotos: '📷 Agregar fotos o un video corto', photoNote: 'Hasta 8. Las fotos se achican solas; un video debe pesar menos de 4 MB.', access: 'Acceso / mejor hora', phAccess: 'p. ej. llave en la oficina, inquilino en casa después de las 3 PM',
     po: 'Número de PO', poReq: 'Número de PO (su compañía lo pide)', moveOut: 'Fecha de salida', readyBy: 'Lista para', checklist: '¿Qué necesita la unidad?', notes: 'Notas', phNotes: 'Algo más (opcional)',
-    turnTitle: '＋ Preparar unidad', workTitle: '＋ Pedir trabajo', ePreview: 'Vista previa — solo el cliente puede enviar.', eProp: 'Escoja la propiedad.', eUnit: 'Escriba la unidad.', eNeed: 'Escoja qué se necesita.', eText: 'Díganos qué necesita (unas palabras están bien).',
+    turnTitle: '＋ Preparar unidad', workTitle: '＋ Pedir trabajo', ePreview: 'Vista previa — solo el cliente puede enviar.', eProp: 'Escoja la propiedad.', eUnit: 'Escriba la unidad.', eNeed: 'Escoja qué se necesita.', ePo: 'Su compañía pide un número de PO. Escríbalo, o toque Enviar otra vez para enviarlo sin número.', eText: 'Díganos qué necesita (unas palabras están bien).',
     thanks: '✓ Gracias — GrayCo recibió su solicitud.', thanksNote: 'Alguien de nuestro equipo se comunicará con usted en breve. Puede seguirla en “Sus solicitudes”.', filesBad: 'Enviada, pero {n} archivo(s) no se enviaron — publíquelos en el tablero.',
     boardTitle: '💬 Tablero de mensajes', general: 'General', phPost: 'Escriba un mensaje…', post: 'Publicar', posting: 'Publicando…', addPhoto: '📷', noPosts: 'Todavía no hay mensajes. Pregunte lo que sea — su equipo de GrayCo contesta aquí.', grayco: 'GrayCo',
     profTitle: '👤 Perfil y presupuesto anual', company: 'Compañía administradora', yourName: 'Su nombre', title: 'Su cargo', phone: 'Teléfono', email: 'Correo', reach: 'La mejor forma de contactarle',
@@ -123,7 +123,8 @@ function card(kids, attrs){ return h('section', Object.assign({ class: 'card' },
 function sheet(id, title, kids){
   var ov = h('div', { class: 'pmx-ov', id: id, role: 'dialog', 'aria-modal': 'true' });
   var sh = h('div', { class: 'pmx-sheet' }, [h('button', { type: 'button', class: 'pmx-x', 'data-pmx-close': '1', text: T('close'), on: { click: function(){ close(); } } }), h('h2', { text: title })].concat(kids));
-  ov.appendChild(sh); ov.addEventListener('click', function(e){ if (e.target === ov) close(); });
+  var typed = false; sh.addEventListener('input', function(){ typed = true; }); sh.addEventListener('change', function(){ typed = true; });
+  ov.appendChild(sh); ov.addEventListener('click', function(e){ if (e.target === ov && !(typed && sh.querySelector('input,textarea,select'))) close(); });   /* a slip beside a half-written form never throws it away: Close does */
   function close(){ try { ov.remove(); } catch (e) {} document.body.style.overflow = ''; }
   document.body.appendChild(ov); document.body.style.overflow = 'hidden';
   return { el: sh, close: close };
@@ -139,9 +140,20 @@ function load(){
   return post(FN, { action: 'home' }).then(function(r){
     if (!(r.data && r.data.ok)) { MAIN.innerHTML = ''; MAIN.appendChild(card([h('div', { class: 'pmx-err', text: (r.data && r.data.error) || T('loadFail') }), h('button', { type: 'button', class: 'btn', text: T('retry'), on: { click: load } })])); return; }
     if (!r.data.pm) { D = null; plain(); return; }
-    D = r.data; paint();
+    D = r.data; D_AT = Date.now(); paint();
   });
 }
+/* the page was left open and is looked at again ("This page shows when help is on the way"): read again after half a minute, never over an open sheet */
+var D_AT = 0;
+function freshen(){
+  if (document.hidden || !D || !D_AT || !MAIN || preview() || Date.now() - D_AT < 30e3 || document.querySelector('.pmx-ov') || !MAIN.querySelector('[data-pmx-home], #pmx-back')) return;
+  D_AT = Date.now(); var was = D;
+  post(FN, { action: 'home' }).then(function(r){
+    if (!(r.data && r.data.ok && r.data.pm) || D !== was || document.querySelector('.pmx-ov') || !MAIN.querySelector('[data-pmx-home], #pmx-back') || JSON.stringify(r.data) === JSON.stringify(was)) return;
+    var y = window.scrollY; D = r.data; paint(); window.scrollTo(0, y);
+  });
+}
+document.addEventListener('visibilitychange', freshen); window.addEventListener('focus', freshen); window.addEventListener('pageshow', freshen);
 /* not a property manager after all (the server decides): the plain project list */
 function plain(){
   MAIN.innerHTML = '';
@@ -329,7 +341,7 @@ function reqForm(kind, propPick){
   kids.push(field(T('access'), access), field(P.billing && P.billing.poRequired ? T('poReq') : T('po'), po));
   var err = h('div', { class: 'pmx-err', role: 'alert' }), go = h('button', { type: 'button', class: 'pmx-go', id: 'pmx-send', text: T('send') });
   kids.push(err, go);
-  var sh = sheet('pmx-reqsheet', kind === 'turn' ? T('turnTitle') : T('workTitle'), kids);
+  var noPo = false, sh = sheet('pmx-reqsheet', kind === 'turn' ? T('turnTitle') : T('workTitle'), kids);
   sh.el.setAttribute('data-pmx-kind', kind);
   go.addEventListener('click', function(){
     if (busy) return; err.textContent = '';
@@ -338,6 +350,7 @@ function reqForm(kind, propPick){
     if (kind === 'turn' && unit.value.trim().length < 1) { err.textContent = T('eUnit'); unit.focus(); return; }
     if (kind === 'work' && !need.value) { err.textContent = T('eNeed'); need.focus(); return; }
     if (kind === 'work' && details.value.trim().length < 5) { err.textContent = T('eText'); details.focus(); return; }
+    if (P.billing && P.billing.poRequired && !po.value.trim() && !noPo) { noPo = true; err.textContent = T('ePo'); po.focus(); return; }   /* they told us every job needs a PO: asked once, never blocked */
     busy = true; go.disabled = true; go.textContent = T('sending');
     var pm = { type: kind, building: bld.value, unit: unit.value, access: access.value, po: po.value };
     if (kind === 'work') pm.need = need.value; else { pm.moveOut = moveOut.value; pm.readyBy = readyBy.value; pm.checklist = cks.filter(function(c){ return c.checked; }).map(function(c){ return c.value; }); }

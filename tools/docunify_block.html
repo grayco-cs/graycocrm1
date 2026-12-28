@@ -397,7 +397,8 @@ function undo(S, host){
   var at = nowIso(), by = me(), msg = '';
   if (S.made) { patchInv(S.made, function(n){ n.status = 'void'; n.archived = true; n.voidReason = 'Undone (read from a document)'; n.undoneAt = at; n.undoneBy = by; }); msg = 'The invoice made from this paper is voided (archived, not deleted).'; }
   if (S.link) { patchInv(S.link, function(n){ var w = null; S.asks.forEach(function(q){ if (!q.pay && q.decided === 'used') w = arr(n.amtWas).slice(-1)[0]; }); if (w) { n.amt = w.amt; if (n.amount != null) n.amount = w.amt; }
-    if (!S.linkHad) n.files = arr(n.files).filter(function(f){ return !f.fromDoc || !host.__ref || s(f.ref) !== host.__ref; }); n.docLinks = arr(n.docLinks).map(function(x){ return Object.assign({}, x, { undoneAt: at, undoneBy: by }); }); }); msg = msg || 'The invoice is back as it was.'; }
+    if (!S.linkHad) { n.files = arr(n.files).filter(function(f){ return !f.fromDoc || !host.__ref || s(f.ref) !== host.__ref; }); if (host.__ref) n.filesOff = arr(n.filesOff).concat([{ ref: host.__ref, at: at }]); }   /* patch BILLPAPER */
+    n.docLinks = arr(n.docLinks).map(function(x){ return Object.assign({}, x, { undoneAt: at, undoneBy: by }); }); }); msg = msg || 'The invoice is back as it was.'; }
   try { host.remove(); } catch (e) {}
   return Promise.resolve(msg || 0);
 }

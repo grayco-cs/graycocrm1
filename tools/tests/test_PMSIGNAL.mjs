@@ -22,6 +22,7 @@ const open = async () => { await H.waitFor(A, () => (window._crm && window._crm.
 const write = async txt => {
   await A.ev(() => { document.querySelectorAll('#_gcJobPick,#_gcHelpWelcome,.gc-fs-sheet').forEach(o => o.remove()); window._gcJobDashboard('P1'); });
   await H.waitFor(A, () => !!document.querySelector('#_gcJobDash .gcfp-t[data-fp="log"]'), null, 9000);
+  for (let i = 0; i < 20 && !await A.ev(() => !!document.querySelector('#_gcJobDash .gcfp-t[data-fp="log"]')); i++) await new Promise(z => setTimeout(z, 250));   /* the tiles are put in order a moment after the job page opens */
   await A.ev(() => document.querySelector('#_gcJobDash .gcfp-t[data-fp="log"]').click()); await H.waitFor(A, () => !!document.getElementById('gcfs-lwork'), null, 9000);
   down = true; await sleep(500);
   await A.page().fill('#gcfs-lwork', txt); await A.ev(() => [...document.querySelectorAll('.gc-fs-sheet button')].find(b => /Save log/.test(b.textContent)).click()); await sleep(1500);

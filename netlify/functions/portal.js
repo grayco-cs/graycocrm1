@@ -161,7 +161,8 @@ function money(n){ return Math.round(num(n) * 100) / 100; }
 function ymd(v){
   if (!v) return '';
   if (typeof v === 'number') { const d = new Date(v > 1e12 ? v : v * 1000); return isNaN(d) ? '' : d.toISOString().slice(0, 10); }
-  const t = s(v); if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
+  const t = s(v); if (/T\d\d:\d\d.*(?:Z|[+-]\d\d:?\d\d)$/i.test(t) && !/T00:00:00(?:\.0+)?(?:Z|\+00:?00)$/i.test(t)) return require('./_lib/memday.js').day(0, t);   /* a moment, not a date: its day in Memphis (after 6 PM the server's own day is already tomorrow) */
+  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
   const d = new Date(t); return isNaN(d) ? '' : d.toISOString().slice(0, 10);
 }
 function clip(v, n){ const t = s(v); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
@@ -1908,7 +1909,8 @@ function insMoney(p, c, ctx){
     none: 'No depreciation was held back on this claim.'
   }[status] || '';
   return {
-    deductible: deductible, upgrades: upgrades, upgradesTotal: upgradesTotal, youOwe: youOwe, paidByYou: paidByYou,
+    deductible: deductible, deductibleSet: deductible > 0,   /* false = nobody typed it in yet (the CRM keeps 0 for an empty box): the page asks for it, never "$0.00" */
+    upgrades: upgrades, upgradesTotal: upgradesTotal, youOwe: youOwe, paidByYou: paidByYou,
     balance: left, checking: checking, askNow: money(left - checking),
     claimTotal: rcv > 0 ? rcv : null,
     checksReceived: checks.filter(function(x){ return !x.endorse; }).map(function(x){ return { date: x.date, amount: x.amount, kind: x.kind }; }),

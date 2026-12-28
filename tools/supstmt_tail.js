@@ -299,6 +299,7 @@ function paidOf(r){
   var p = (r && Array.isArray(r.payments) ? r.payments : []).filter(function(x){ return x && typeof x === 'object'; });
   if (p.length) return r2(p.filter(function(x){ return !/void|bounced|reversed/.test(low(x.status)); }).reduce(function(a, x){ return a + payAmt(x); }, 0));
   if (low(r.status) === 'paid' || r.paid === true) return amtOf(r);
+  if (W.GCOneSrc && W.GCOneSrc.inv && W.GCOneSrc.inv.undone && W.GCOneSrc.inv.undone(r)) return 0;   /* patch PAYTOTAL */
   if (num(r.amountPaid) > 0) return r2(r.amountPaid);
   if (num(r.partialPaid) > 0) return r2(r.partialPaid);   /* patch MONEYFLOW: the payment ledger / an online payment */
   if (r.openBalance != null && r.openBalance !== '' && isFinite(parseFloat(r.openBalance))) return r2(Math.max(0, amtOf(r) - num(r.openBalance)));

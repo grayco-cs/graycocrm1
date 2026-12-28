@@ -28,7 +28,7 @@ function crm(){ return W._crm || {}; }
 function warn(e){ try { console.warn('[GC INVRULE]', e && e.message || e); } catch (x) {} }
 function invOf(id){ return arr(crm().invoices).filter(function(x){ return s(x.id) === s(id); })[0] || null; }
 function jobOf(iv){ var id = s(iv && (iv.pid || iv.projectId)); return id ? arr(crm().projects).filter(function(p){ return s(p.id) === id; })[0] || null : null; }
-function numOf(iv){ return s(iv.invNum || iv.number || iv.invoiceNumber) || s(iv.id).slice(-6); }
+function numOf(iv){ return s(iv.invNum || iv.number || iv.invoiceNumber || iv.gcNo) || s(iv.id).slice(-6); }
 function amtOf(iv){ return num(iv.amt != null ? iv.amt : iv.amount); }
 function me(){ var e = ''; try { e = low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (x) {}
   var u = arr(crm().users).filter(function(x){ return e && low(x.email) === e; })[0]; return { email: e, name: s(u && u.name) || e, role: s(u && u.role), pay: low(u && u.payType) }; }
