@@ -72,7 +72,7 @@ async function unsaved(D, now){
   if (!arr(data.invs).length) return rep;   /* the list could not be read or is empty: nothing is concluded from that */
   for (const e of L) { const id = s(e.id), c = savedOf(data, id); done[id] = s(e.at);
     if (deleted(data, id) || (c && ms(c.updatedAt) > ms(e.base))) continue;
-    const n = s(e.inv.invNum || e.inv.number || e.inv.invoiceNumber) || id.slice(-6);
+    const n = s(e.inv.invNum || e.inv.number || e.inv.invoiceNumber || e.inv.gcNo) || id.slice(-6);
     if (await D.todo('invunsaved_' + id, '🧾 Invoice #' + n + ' went to the customer but is not saved', { pid: s(e.inv.pid), by: 'CRM', note: 'Sent by ' + s(e.by) + ' for $' + D.amount(e.inv).toLocaleString('en-US', { minimumFractionDigits: 2 }) + '. That computer never saved it. Ask them to open the CRM there, or make the invoice again with the same number and amount.' })) rep.told++; else delete done[id]; }
   await D.kvListUpdate(SENT, function(x){ let ch = false; const y = arr(x).map(function(e){ if (done[s(e.id)] === s(e.at) && !e.told) { ch = true; return Object.assign({}, e, { told: true }); } return e; }); return ch ? { list: y, check: function(){ return true; } } : { list: null }; });
   return rep;

@@ -56,7 +56,7 @@ function isCustomerInvoice(r){
 function isSubBill(r){ var ty = low(r.type); return /sub|vendor|supplier|bill/.test(ty) || (!ty && !!(r.sub || r.subId || r.vendor)); }
 function isDeadInv(r){ return r.deleted === true || r.archived === true || /void|deleted|declined|denied|cancel|rejected/.test(low(r.status)) || r._pmDenied === true; }
 function invNumber(r){
-  var n = s(r.invNum || r.num || r.number || r.docNumber || r.qbNum);
+  var n = s(r.invNum || r.num || r.number || r.docNumber || r.qbNum || r.gcNo);   /* gcNo: the CRM's own number (patch INVNO) */
   if (n) return clip(n, 30);
   return s(r.po) ? clip('INV-' + s(r.po), 30) : 'INV-' + s(r.id).slice(-6);
 }
