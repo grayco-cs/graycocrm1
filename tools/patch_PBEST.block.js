@@ -541,7 +541,7 @@ function batchText(b, pend){
   var bits = [];
   if (up.length) bits.push('Up most: ' + up.slice(0, 3).map(function(c){ return c.name + ' +' + pc(c) + '%'; }).join(', '));
   if (dn.length) bits.push('Down most: ' + dn.slice(0, 3).map(function(c){ return c.name + ' ' + pc(c) + '%'; }).join(', '));
-  if (nw) bits.push(nw + ' had no price before');
+  if (nw) bits.push(nw + ' with no price yet');
   if (gone) bits.push(gone + ' with no price now');
   return { title: title, body: bits.join(' · ') };
 }

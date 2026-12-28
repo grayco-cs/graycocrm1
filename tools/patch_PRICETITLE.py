@@ -5,8 +5,7 @@ index.html and its word-for-word copy tools/patch_PBEST.block.js.   python3 tool
 import sys, os
 H = os.path.dirname(os.path.abspath(__file__)); F = sys.argv[1] if len(sys.argv) > 1 else os.path.join(H, '..', 'index.html')
 R = [("') + ': ' + (up.length + dn.length) + ' changed (' + up.length + ' up, ' + dn.length + ' down) — review';\n",
-      "') + ': ' + ([up.length + dn.length ? (up.length + dn.length) + ' changed (' + up.length + ' up, ' + dn.length + ' down)' : '', nw ? nw + ' new' : '', gone ? gone + ' with no price now' : ''].filter(Boolean).join(', ') || pend.length + ' to look at') + ' — review';   /* patch PRICETITLE: 33 new prices are not \"0 changed\" */\n"),
-     ("  if (nw) bits.push(nw + ' with no price yet');\n", "  if (nw) bits.push(nw + ' had no price before');\n")]
+      "') + ': ' + ([up.length + dn.length ? (up.length + dn.length) + ' changed (' + up.length + ' up, ' + dn.length + ' down)' : '', nw ? nw + ' new' : '', gone ? gone + ' with no price now' : ''].filter(Boolean).join(', ') || pend.length + ' to look at') + ' — review';   /* patch PRICETITLE: 33 new prices are not \"0 changed\" */\n")]
 for p in (F, os.path.join(H, 'patch_PBEST.block.js')):
     s = open(p, encoding='utf-8').read()
     if 'patch PRICETITLE' in s: print('already patched ' + os.path.basename(p)); continue
