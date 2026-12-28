@@ -167330,8 +167330,8 @@ ACT['nb-done'] = function(b){ MK.put('neighbors', { id: b.getAttribute('data-id'
 VIEWS.storm = function(){
   var hook = typeof W._gcStorm === 'object' && W._gcStorm && typeof W._gcStorm.open === 'function';
   var surl = s(cfg().stormUrl) || utm(B.web.replace(/\/$/, '') + '/storm', 'storm', 'landing', 'hail');
-  var h = '<div class="gmt-card"><h2>🌩 Storm alerts</h2>' + (hook ? '<button class="gmt-btn" data-a="storm-hook">Open storm alerts</button>' : '<div class="gmt-muted">The automatic “storm → leads” alerts are next on the roadmap (#1). Until then: check the hail reports here after any storm.</div>') +
-    '<div class="gmt-row" style="margin-top:8px"><button class="gmt-btn" data-a="hail" data-d="3">Hail reports — last 3 days</button><button class="gmt-btn o" data-a="hail" data-d="14">Last 14 days</button><button class="gmt-btn o" data-a="go-rs">Open RoofScout map</button></div></div>';
+  var h = '<div class="gmt-card"><h2>🌩 Storm alerts</h2>' + (hook ? '<button class="gmt-btn" data-a="storm-hook">Open storm alerts</button>' : '<div class="gmt-muted">Nothing is sent by itself. Check the hail reports here after any storm.</div>') +
+    '<div class="gmt-row" style="margin-top:8px"><button class="gmt-btn" data-a="hail" data-d="3">Hail reports — last 3 days</button><button class="gmt-btn o" data-a="hail" data-d="14">Last 14 days</button>' + (tabOn('roofscout') ? '<button class="gmt-btn o" data-a="go-rs">Open RoofScout map</button>' : '') + '</div></div>';
   if (UI.hail) {
     if (UI.hail.err) h += '<div class="gmt-warn">' + esc(UI.hail.err) + '</div>';
     else if (!UI.hail.zips) h += '<div class="gmt-muted">Loading the NOAA reports…</div>';
@@ -167357,6 +167357,7 @@ ACT.hail = function(b){
     UI.hail = { n: inArea.length, zips: M.stormZips(reps, { minHail: 0.75, radius: 5 }) }; draw();
   });
 };
+function tabOn(v){ try { return typeof W._gcViewAllowed !== 'function' || !!W._gcViewAllowed(v); } catch (e) { return true; } }   /* patch MKTDEAD: no button to a screen this person cannot open */
 ACT['go-rs'] = function(){ if (typeof W._setView === 'function') W._setView('roofscout'); };
 ACT['storm-hook'] = function(){ W._gcStorm.open(); };
 ACT['storm-mail'] = function(){ var z = pickedZips(); if (!z.length) { toast('Tick at least one ZIP.', true); return; } var f = newCampaignForm('hail_alert', { type: 'zips', zips: z }, { city: (M.ZIPS[z[0]] || [''])[0].replace(/ \(.*\)$/, ''), zip: z[0] }); f.title = 'Hail alert — ' + z.join(', '); go('campaigns', f); };
@@ -167373,7 +167374,7 @@ VIEWS.brand = function(){
   var links = cfg().printLinks || {}, portal = 'https://portal.grayco-cs.com/', web = utm(B.web, 'qr', 'print', 'brand'), rl = reviewLink();
   var h = '<div class="gmt-two"><div class="gmt-card"><h2>🖨 Print pack</h2><div class="gmt-muted">The GrayCo Print Pack (OFFICE versions print on a desk printer; PRINTSHOP versions have bleed + crop marks). Paste where each folder lives (Company Docs / Google Drive) once.</div>' +
     PRINT_PACK.map(function(p, i){ var u = s(links[p[1]]); return '<div class="gmt-check"><div style="flex:1"><b>' + esc(p[0]) + '</b><div class="gmt-muted">' + esc(p[1]) + '</div>' + (full() ? '<div class="gmt-row"><input data-pl="' + esc(p[1]) + '" value="' + esc(u) + '" placeholder="https://… link to the folder" style="flex:1;min-width:180px"><button class="gmt-btn o" data-a="pl-save" data-k="' + esc(p[1]) + '">Save</button>' + (u ? '<button class="gmt-btn" data-a="open" data-url="' + esc(u) + '">Open</button>' : '') + '</div>' : '') + '</div></div>'; }).join('') +
-    '<div class="gmt-row" style="margin-top:8px"><button class="gmt-btn" data-a="pp-open">🖨 Open the Print pack (PDFs + links)</button><button class="gmt-btn o" data-a="go-docs">Company Docs</button></div></div>';
+    '<div class="gmt-row" style="margin-top:8px"><button class="gmt-btn" data-a="pp-open">🖨 Open the Print pack (PDFs + links)</button>' + (tabOn('docs') ? '<button class="gmt-btn o" data-a="go-docs">Company Docs</button>' : '') + '</div></div>';
   h += '<div class="gmt-card"><h2>🎨 Logos & colors</h2><div class="gmt-row" style="align-items:center"><img src="grayco-logo.jpg" alt="GrayCo logo" style="height:70px;border:1px solid #dce3ee;border-radius:6px"><div style="background:' + B.navy2 + ';padding:10px;border-radius:6px"><img src="img/grayco-logo-white.png" alt="GrayCo white logo" style="height:50px"></div></div>' +
     '<div class="gmt-row" style="margin-top:8px"><a class="gmt-btn o" style="text-decoration:none" href="grayco-logo.jpg" download>⬇ Logo (JPG)</a><a class="gmt-btn o" style="text-decoration:none" href="img/grayco-logo-white.png" download>⬇ White logo (PNG)</a><a class="gmt-btn o" style="text-decoration:none" href="portal-logo.png" download>⬇ Portal logo</a></div>' +
     '<div class="gmt-row" style="margin-top:10px">' + [['Navy', B.navy], ['Dark navy', B.navy2], ['Gold', B.gold], ['Ink', B.ink], ['Light', B.soft]].map(function(c){ return '<div style="text-align:center;font-size:11px"><div style="width:64px;height:40px;border-radius:6px;border:1px solid #ccc;background:' + c[1] + '"></div>' + c[0] + '<br><code>' + c[1] + '</code></div>'; }).join('') + '</div>' +
