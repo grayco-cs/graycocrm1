@@ -53,6 +53,7 @@ function press(sel, n, h){   /* the page may still be drawing itself and fall ba
 }
 function open(x){
   var p = String(x).split(':'), k = p[0], v = p[1]; if (!can(k, v)) return false;
+  hand++;   /* an earlier press stops looking */
   if (k === 'view') { W._setView(v); return true; }
   if (k === 'mkt') { W._gcMkt.open(v); return true; }
   W._setView(k === 'acct' ? 'taxcenter' : 'leads'); setTimeout(function(){ press(k === 'acct' ? '#gck-tabs [data-tab="' + v + '"],#gck-root .gck-mt[data-more="' + v + '"]' : '#gc-leads-hub [data-gcl-v="' + v + '"]', 40); }, 150);
