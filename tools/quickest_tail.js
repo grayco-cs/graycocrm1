@@ -582,8 +582,11 @@ function paint(){
     '<div class="pg" style="margin-top:0"><div></div><div>' + (phone() ? '' : '<button type="button" class="lnk" data-qe="full">🧮 Open the full estimate builder instead</button>') +
     (S.oldOpen && phone() ? '<button type="button" class="lnk" data-qe="other">📋 Paste their text, 🖼 a screenshot or 📎 a paper instead</button>' : '') +
     '<div class="note">Saves as an estimate on the job — the office sees it under 📐 Estimates and can open it in the full builder. Prices are only what you type or pick from our price list; a new material or labor price is kept in the price list for the next bid (bid items are not). 📤 Send puts the proposal on ✅ Approvals; nothing goes to the customer until it is approved.</div></div></div>';
+  var fe = D.activeElement, fk = '', fs = null;   /* patch QETYPE: a redraw never takes the box away from under the fingers */
+  if (fe && o.contains(fe) && /^(INPUT|TEXTAREA)$/.test(fe.tagName)) { Array.prototype.forEach.call(fe.attributes, function(x){ if (/^(id|data-qe[a-z-]*|data-k)$/.test(x.name)) fk += '[' + x.name + '="' + String(x.value).replace(/["\\]/g, '\\$&') + '"]'; }); try { fs = [fe.selectionStart, fe.selectionEnd]; } catch (e) {} }
   o.querySelector('.in').innerHTML = h;
   o.querySelector('.in').scrollTop = y;
+  if (fk) try { var fn1 = o.querySelector(fe.tagName + fk); if (fn1) { fn1.focus({ preventScroll: true }); if (fs && fs[0] != null) fn1.setSelectionRange(fs[0], fs[1]); } } catch (e) {}
   if (S.edit) paintEditor();
   if (S.msg) status(S.msg[0], S.msg[1]);
 }
