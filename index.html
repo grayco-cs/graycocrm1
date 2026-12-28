@@ -4486,8 +4486,8 @@ var at = function(r){ return ts(r && (r.updatedAt || r.savedAt)); };
 var idOf = function(r){ return r && typeof r === 'object' && r.id != null && r.id !== '' ? String(r.id) : ''; };
 var isO = function(v){ return !!v && typeof v === 'object' && !Array.isArray(v); };
 var J = function(v){ return v === undefined ? '~' : JSON.stringify(v); };
-var same = function(a, b){ return a === b || J(a) === J(b); };
-var ikey = function(x){ if (isO(x)) { var id = x.id != null && x.id !== '' ? x.id : x._id; if (id != null && id !== '') return 'i:' + id; } return 'j:' + J(x); };
+var same = function(a, b){ if (a === b) return true; var x = J(a), y = J(b); return x === y || (x.length === y.length && canon(a) === canon(b)); };   /* patch TYPEDKEEP: the database keeps the words in its own order: that is not a change */
+var ikey = function(x){ if (isO(x)) { var id = x.id != null && x.id !== '' ? x.id : x._id; if (id != null && id !== '') return 'i:' + id; } return 'j:' + canon(x); };   /* patch TYPEDKEEP: the same words in another order are the same note */
 /* b = the last common copy, c = the cloud's, r = this device's; mine = ours is the newer save */
 function m3(b, c, r, mine, d){
   if (same(c, r) || same(b, c)) return r;
@@ -4653,7 +4653,8 @@ var idle = function(r){ var o = {}; Object.keys(r).forEach(function(k){ if (!MET
 var api = W._gcJob3 = {
   one: one, _touch: function(){ lastIn = Date.now(); }, base: function(id){ return BASE[id] || null; }, state: function(){ return { caught: N.caught || 0, merged: N.merged, theirs: N.theirs, log: N.log.slice(), base: Object.keys(BASE).length, seen: Object.keys(SEEN).length }; },
   /* the cloud's list, as just read (our own parsed copy) */
-  seen: function(l){ if (Array.isArray(l)) l.forEach(function(r){ var id = idOf(r); if (id && (!SEEN[id] || at(r) >= at(SEEN[id]))) SEEN[id] = r; }); },
+  seen: function(l){ if (Array.isArray(l) && W._gcTypedKeep) W._gcTypedKeep.cloud('projects', l);   /* patch TYPEDKEEP */
+    if (Array.isArray(l)) l.forEach(function(r){ var id = idOf(r); if (id && (!SEEN[id] || at(r) >= at(SEEN[id]))) SEEN[id] = r; }); },
   /* a save made here just now must carry a later stamp than the copy it changes. A copy saved by a phone or computer whose clock is hours ahead
      (or this one's clock behind) had the "newer" stamp, so everybody else's saves on that job stayed on their own computer. */
   behind: function(id, k){ var m = CAME[id] && CAME[id][k]; return !!(m && m.scr); },   /* patch NOTSHOWN: something of this field came in and has not been on the screen yet */
@@ -4672,9 +4673,11 @@ var api = W._gcJob3 = {
   /* right before the upload: rows = the parsed body, cloud = the list read a moment ago (null: no answer — the last one seen) */
   wire: function(rows, cloud, KEY, t0){
     var C = {}, M = {}, P = {}; Object.defineProperty(M, '\u0000pre', { value: P }); Object.defineProperty(M, '\u0000cloud', { value: C }); Object.defineProperty(M, '\u0000t', { value: t0 || Date.now() }); if (Array.isArray(cloud)) { cloud.forEach(function(r){ var id = idOf(r); if (id) C[id] = r; }); }
+    var TK = W._gcTypedKeep; if (TK && Array.isArray(cloud)) TK.cloud(KEY, cloud);   /* patch TYPEDKEEP */
     (Array.isArray(rows) ? rows : [rows]).forEach(function(row){
       if (!row || row.key !== KEY) return; var v = row.value, tx = false; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return; } tx = true; } if (!Array.isArray(v)) return;
-      var ch = false, out = v.map(function(r){ var id = idOf(r), c = id && (C[id] || (cloud ? null : SEEN[id])), b = id && BASE[id]; if (id) P[id] = r; if (!c || !b) return r;
+      var v0 = v; if (TK) v = TK.over(KEY, v, 'wire');
+      var ch = v !== v0, out = v.map(function(r){ var id = idOf(r), c = id && (C[id] || (cloud ? null : SEEN[id])), b = id && BASE[id]; if (id) P[id] = r; if (!c || !b) return r;
         var r0 = r; try { r = catchUp(id, b, c, r); } catch (e) { r = r0; }
         if (r !== r0) { ch = true; M[id] = 1; N.caught = (N.caught || 0) + 1; if (same(b, c) && r === b) return c; if (r !== b) { r = Object.assign({}, r); r.updatedAt = r.savedAt = new Date(Math.max(Date.now(), at(c) + 1)).toISOString(); } }
         var older = !(at(c) > at(b)); if ((older && at(b) - at(c) > 600000) || same(c, r) || same(c, b)) return r;   /* patch SENDLESS: by content, not by the clock alone; a much older copy is an old copy */
@@ -11152,6 +11155,100 @@ if (access().known) S.purgeHere();
 })();
 </script>
 
+<script id="gc-patch-typedkeep">
+/* __GC_PATCH_TYPEDKEEP__ (12/28): what a person typed on this page is never drawn over by an older copy, and what a person took off is never put back by one.
+   Found with three computers open on a slow machine: a note written on one job was gone when a coworker's save of ANOTHER job came in. The company
+   sync reads this computer's saved copy, waits for the cloud, then puts the joined list on the disk and on the screen; a list held back while
+   somebody types is drawn later. What was typed in between (or came in between from a coworker) is in neither. It went from the screen, then from the disk, and the next save took it out of the cloud too.
+   This page remembers, item by item inside a record (a job's notes, requests, photos, to-dos, an invoice's payments ...): ADD = put in or changed here by a person,
+   OFF = taken off here by a person, NEW = the cloud's newest copy of the record. A list that comes from the sync only decides about items when the
+   cloud's newest copy says so (a coworker took it off); otherwise what is on the screen stays. In doubt it stays.
+   _gcTypedKeep.state()   Off: localStorage gc_typedkeep_off = '1'.   Word for word: tools/typedkeep_block.html */
+(function(){
+'use strict';
+var W = window; if (W._gcTypedKeep) return;
+try { if (W.localStorage && W.localStorage.getItem('gc_typedkeep_off') === '1') return; } catch (e) {}
+var KEYS = { projects: 1, invs: 1, expenses: 1, schedule: 1, leads: 1 }, D = {}, N = { kept: 0, off: 0, wire: 0, disk: 0 }, lastTap = 0, drawing = 0;
+var SKIP = { _fe: 1, contractLog: 1, gcTouch: 1 };
+var isO = function(v){ return !!v && typeof v === 'object' && !Array.isArray(v); };
+var idOf = function(r){ return isO(r) && r.id != null && r.id !== '' ? String(r.id) : ''; };
+var ts = function(r){ var t = Date.parse((r && (r.updatedAt || r.savedAt)) || ''); return isNaN(t) ? 0 : t; };
+var canon = function(v){ return v === undefined ? '~' : JSON.stringify(v, function(k, x){ if (!isO(x)) return x; var o = {}; Object.keys(x).sort().forEach(function(q){ o[q] = x[q]; }); return o; }); };
+var ikey = function(x){ var id = isO(x) ? (x.id != null && x.id !== '' ? x.id : x._id) : null; return id != null && id !== '' ? 'i:' + id : 'j:' + canon(x); };
+var keyed = function(l){ var m = new Map(); for (var i = 0; i < l.length; i++) m.set(ikey(l[i]), l[i]); return m; };
+var list = function(v){ return Array.isArray(v) && (!v.length || isO(v[0])); };
+var data = function(k){ return D[k] || (D[k] = { live: new Map(), cloud: new Map(), add: new Map(), off: new Map(), gone: new Map() }); };
+var slot = function(m, id, f, mk){ var a = m.get(id); if (!a) { if (!mk) return null; m.set(id, a = {}); } return a[f] || (mk ? (a[f] = new Map()) : null); };
+var SHOWN = new WeakSet(), FROM = new WeakSet();
+var shown = function(r){ try { SHOWN.add(r); Object.keys(r).forEach(function(f){ if (Array.isArray(r[f])) SHOWN.add(r[f]); }); } catch (e) {} };
+try { ['pointerdown', 'keydown', 'touchstart', 'change', 'input'].forEach(function(ev){ W.addEventListener(ev, function(e){ if (e && e.isTrusted) lastTap = Date.now(); }, true); }); } catch (e) {}
+
+/* the cloud's copy of a list came in */
+function cloud(k, l){
+  if (!KEYS[k] || !Array.isArray(l)) return; var d = data(k);
+  l.forEach(function(r){ var id = idOf(r); if (!id) return; var o = d.cloud.get(id); if (o === r || (o && ts(r) < ts(o))) return; d.cloud.set(id, r);
+    Object.keys(Object.assign({}, o || {}, r)).forEach(function(f){ var a = o && o[f], b = r[f]; if (SKIP[f] || (!list(a) && !list(b)) || a === b) return; a = list(a) ? a : []; b = list(b) ? b : [];
+      if (!a.length && !b.length) return; var ka = keyed(a), kb = keyed(b), add = slot(d.add, id, f), off = slot(d.off, id, f), gone = slot(d.gone, id, f);
+      ka.forEach(function(x, q){ var m = add && add.get(q); if (!kb.has(q)) { (gone || (gone = slot(d.gone, id, f, true))).set(q, 1); if (add) add.delete(q); } else if (m && m.c === canon(x) && m.c !== canon(kb.get(q))) add.delete(q); });   /* a coworker took it off, or changed it after us */
+      kb.forEach(function(x, q){ if (gone) gone.delete(q); if (off && o && !ka.has(q) && off.get(q) === 2) off.delete(q); });   /* somebody put it back */
+      if (off) off.forEach(function(v, q){ if (!kb.has(q)) off.set(q, 2); });   /* 2 = the cloud knows it is off */
+    }); });
+}
+/* r = a copy that is about to replace what is on the screen (or go to the disk or the cloud), p = the job as the screen has it: r with what p has and r only does not have YET, without what was taken off here. young: only what was typed in the last seconds */
+function keep(k, id, p, r, young){
+  var d = data(k), c = d.cloud.get(id), o = null;
+  Object.keys(p).concat(Object.keys(r).filter(function(f){ return !(f in p); })).forEach(function(f){
+    var a = p[f], b = r[f]; if (SKIP[f] || a === b) return; if (!(list(a) || (a == null && list(b))) || !(b == null || list(b))) return;
+    var add = slot(d.add, id, f), off = slot(d.off, id, f), gone = slot(d.gone, id, f), cf = c && list(c[f]) ? c[f] : null; if (!add && !off && !gone && !cf) return; a = a || []; var L = b || [];
+    var kb = keyed(L), kc = cf && keyed(cf), out = L, n = Date.now();
+    var dead = function(x){ var q = ikey(x); return (off && off.has(q)) || (gone && gone.has(q) && !(add && add.has(q))); };   /* taken off here, or by a coworker (the cloud's newest copy) */
+    if ((off || gone) && L.some(dead)) { out = L.filter(function(x){ return !dead(x); }); N.off++; }
+    var top = [], end = [], first = true, swap = null;
+    a.forEach(function(x){ var q = ikey(x), m = add && add.get(q), y = kb.get(q);
+      if (y !== undefined) { first = false; if (y === x || q.charAt(0) === 'j') return; var cx = canon(x); if (canon(y) === cx) return;
+        if ((m && m.c === cx && m.was !== undefined && canon(y) === m.was) || (!young && kc && kc.has(q) && canon(kc.get(q)) === cx)) (swap || (swap = new Map())).set(q, x); return; }
+      if ((gone && gone.has(q)) || (off && off.has(q))) return; if (young ? !(m && n - m.t < 8000) : !(m || (kc && kc.has(q)))) return; (first ? top : end).push(x); });
+    if (swap) out = out.map(function(y){ return swap.get(ikey(y)) || y; }); if (top.length || end.length) out = top.concat(out, end);
+    if (out !== L) { if (!o) o = Object.assign({}, r); o[f] = out; } });
+  if (o) { N.kept++; if (o.updatedAt || p.updatedAt) o.updatedAt = o.savedAt = new Date(Math.max(ts(r), ts(p)) + 1).toISOString(); } return o || r;
+}
+function over(k, l, why, young){
+  if (!KEYS[k] || !Array.isArray(l) || !D[k]) return l; var d = D[k], out = null;
+  l.forEach(function(r, i){ var id = idOf(r), p = id && d.live.get(id); if (!p || p === r) return; var o = keep(k, id, p, r, young); if (o !== r) { if (!out) out = l.slice(); out[i] = o; N[why]++; } });
+  return out || l;
+}
+/* a change made on this page: what was put in, changed and taken off. A list inside the job that was on the screen before is an old copy, not a change */
+function mine(k, id, p, r, fn){
+  var d = data(k), n = Date.now(), tap = n - lastTap < 15000, o = null;
+  Object.keys(Object.assign({}, p, r)).forEach(function(f){ var a = p[f], b = r[f]; if (SKIP[f] || a === b || !(a == null || list(a)) || !(b == null || list(b))) return; a = a || []; var L = b || []; if (!a.length && !L.length) return;
+    var ka = keyed(a), kb = keyed(L), old = b && SHOWN.has(b), same = L.some(function(x){ return isO(x) && ka.get(ikey(x)) === x; }), did = !old && (same || (fn && !L.length) || tap), back = false;
+    ka.forEach(function(x, q){ if (kb.has(q)) return; var m = slot(d.add, id, f), y = m && m.get(q); if (!did || (y && !same && !(fn && !L.length) && n - y.t < 8000)) { back = true; return; } if (y) m.delete(q); slot(d.off, id, f, true).set(q, 1); });
+    if (!old) kb.forEach(function(x, q){ var y = ka.get(q); if (y === x) return; var c = canon(x), w = y === undefined ? undefined : canon(y); if (w === c) return; var z = slot(d.off, id, f); if (z) z.delete(q); slot(d.add, id, f, true).set(q, { c: c, was: w, t: n }); });
+    else if (!back) back = true;
+    if (back) { var v = {}; v[f] = b; var g = {}; g[f] = a; g = keep(k, id, g, v, false); if (g[f] !== b) { if (!o) o = Object.assign({}, r); o[f] = g[f]; } } });
+  return o || r;
+}
+/* the screen's list is about to change from prev to next. sync = it comes from the company sync, not from this page */
+function done(k, prev, next, how, fn){
+  if (!Array.isArray(next) || next === prev) return next; var d = data(k), P = new Map(), out = null; if (Array.isArray(prev)) prev.forEach(function(r){ var id = idOf(r); if (id) P.set(id, r); });
+  next.forEach(function(r, i){ var id = idOf(r), p = id && P.get(id); if (!id) return; var v = r; if (p && p !== r) { try { v = how === 'sync' || SHOWN.has(r) ? keep(k, id, p, r, false) : mine(k, id, p, r, fn); } catch (e) { v = r; } } if (v !== r) { if (!out) out = next.slice(); out[i] = v; } if (v !== p || !d.live.has(id)) { shown(v); d.live.set(id, v); } });
+  return out || next;
+}
+var NAME = { _setProjects: 'projects', _setInvoices: 'invs', _setExpenses: 'expenses', _setSchedule: 'schedule', _setLeads: 'leads' };
+W._gcTypedKeep = {
+  cloud: function(k, l){ try { cloud(k, l); } catch (e) {} },
+  from: function(l){ try { if (l && typeof l === 'object' || typeof l === 'function') FROM.add(l); } catch (e) {} return l; },
+  how: function(v){ return v && (typeof v === 'object' || typeof v === 'function') && (FROM.has(v) || (Array.isArray(v) && SHOWN.has(v))) ? 'sync' : 'page'; },
+  /* the last layer before the page's own setter */
+  set: function(name, v, how, fn){ var k = NAME[name]; if (!k) return v; return function(prev){ var nx = typeof v === 'function' ? v(prev) : v; try { nx = done(k, prev, nx, how, fn); if (Array.isArray(nx)) SHOWN.add(nx); } catch (e) {} return nx; }; },
+  /* a list a person's tap made while the screen is held: what it takes off and puts in is known now; it is drawn later, as an old copy */
+  held: function(name, cur, l){ try { var k = NAME[name], P = new Map(); if (k && Array.isArray(cur) && Array.isArray(l) && Date.now() - lastTap < 1500) { cur.forEach(function(r){ var id = idOf(r); if (id) P.set(id, r); }); l.forEach(function(r){ var id = idOf(r), p = id && P.get(id); if (p && p !== r && !SHOWN.has(r)) mine(k, id, p, r, false); }); } } catch (e) {} },
+  over: function(k, l, why){ try { return over(k, l, why || 'disk', false); } catch (e) { return l; } },
+  state: function(){ return Object.assign({}, N); }
+};
+try { var IP = W.IDBObjectStore.prototype, put = IP.put; IP.put = function(v, k){ try { if (this.name === 'kv' && KEYS[k] && Array.isArray(v)) { var o = over(k, v, 'disk', Date.now() - lastTap < 15000); if (o !== v) { var a = Array.prototype.slice.call(arguments); a[0] = o; return put.apply(this, a); } } } catch (e) {} return put.apply(this, arguments); }; } catch (e) {}
+})();
+</script>
 <script>
 /* ═══ J: NO OLDER LIST EVER REPLACES A NEWER ONE ON SCREEN ═══════════════════════════════════════════
    Owner rule #1: no data loss.
@@ -11254,13 +11351,13 @@ window.__gcSafePark = function(name, args, before){
         var cur = screenList(name);
         if(Array.isArray(cur)) tag(a0, makeRec(cur, 'held:'+name));
       }
-      var u = toUpdate(a0, name);
-      if(u){ args[0] = u; a0 = u; }
+      var tk = window._gcTypedKeep; if(tk && tk.how(a0) === 'page') tk.held(name, screenList(name), a0); var u = toUpdate(a0, name);
+      if(u){ if(tk) tk.from(u); args[0] = u; a0 = u; }   /* patch TYPEDKEEP: a held list is an old copy when it is drawn */
     }
     var b0 = before && before[0];
     if(typeof a0 === 'function' && typeof b0 === 'function' && b0 !== a0){
       var first = b0, then = a0;
-      args[0] = function(prev){ return then(first(prev)); };
+      args[0] = function(prev){ return then(first(prev)); }; if(window._gcTypedKeep) window._gcTypedKeep.from(args[0]);   /* patch TYPEDKEEP */
     }
   }catch(e){}
 };
@@ -11380,7 +11477,10 @@ window.__gcSafeSetter = function(name, raw){
   if(typeof raw !== 'function' || !KEY_OF[name]) return raw;
   if(raw.__gcSafe) return raw;
   var have = made.get(raw); if(have) return have;
+  var raw0 = raw, TK = window._gcTypedKeep, how = 'page', isFn = false;   /* patch TYPEDKEEP: the last look before the screen changes */
+  if(TK){ raw = function(v){ return raw0.call(this, TK.set(name, v, how, isFn)); }; }
   var w = function(v){
+    if(TK){ how = TK.how(v); isFn = typeof v === 'function'; }
     var G = name === '_setProjects' && typeof window.__gcJobGuard === 'function' ? window.__gcJobGuard : null;   /* patch CCMATCH: never a second copy of a job */
     var N = typeof window.__gcNoDupes === 'function' ? window.__gcNoDupes : null;   /* patch NODUPES */ /* never a second copy of any record, after the job guard */
     if(G){ if(typeof v === 'function'){ var fv = v; v = function(prev){ return G(fv(prev)); }; } else if(Array.isArray(v)) v = G(v); }
@@ -11396,7 +11496,7 @@ window.__gcSafeSetter = function(name, raw){
     return raw.call(this, u);
   };
   w.__gcSafe = true;
-  made.set(raw, w);
+  made.set(raw0, w);
   return w;
 };
 window._gcSafeListStats = function(){ return Object.assign({}, stats); };
@@ -94790,6 +94890,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
           if(CORE.indexOf(key)<0) continue;
           try{ if(window._gcScope){ if(window._gcScope.pullSkip(key)) continue; window._gcScope.seen(key, val); } }catch(_sn){}   /* patch SCOPESTORE */
           try{ if(window._gcCloudSeen) window._gcCloudSeen(key, val); }catch(_cs){}   /* patch CUSTSYNC */
+          var _tk=window._gcTypedKeep; if(_tk) _tk.cloud(key, val);   /* patch TYPEDKEEP */
           try{ if(key === 'users' && window._gcSeesMoney) window._gcSeesMoney.heard(val); }catch(_ms){}   /* patch MONEYFLASH */
           if(key==='gc_tombstones'){
             // merge tombstones (union) so deletes from any machine apply here
@@ -94803,6 +94904,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
           if(Array.isArray(val) && window._gcUnionMerge){
             var local=await idbGet(key);
             var m=window._gcUnionMerge(key, Array.isArray(local)?local:[], val);
+            if(_tk) m=_tk.over(key, m);   /* patch TYPEDKEEP: typed or shown since "local" was read */
             var _was={}; try{ m.forEach(function(r){ if(r && r.id!=null) _was[r.id]=String(r.updatedAt||''); }); }catch(_w0){}   /* patch PULLTYPE: the stamps as they came (the store may re-stamp) */
             await idbSet(key, m);
             /* patch DOCDEL: deleted while this pull was reading or writing: not put back, here or on the screen */
@@ -94836,7 +94938,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
                   _s((function(m, _out, key){ return function(prev){ m=_live(key, m); _out=_live(key, _out); try{ if(!Array.isArray(prev) || !prev.length) return _out; var _in2={}; m.forEach(function(r){ if(r && r.id!=null) _in2[r.id]=1; });
                     var _ex2=prev.filter(function(r){ return r && typeof r==='object' && r.id!=null && !_in2[r.id]; }); if(!_ex2.length) return _out;
                     _ex2=window._gcUnionMerge(key, _ex2, []); return Array.isArray(_ex2) && _ex2.length ? m.concat(_ex2) : _out; }catch(_p){ return _out; } }; })(m, _out, key));
-                } else _s(_live(key, _out)); } }catch(e){}
+                } else _s(_tk ? _tk.from(_live(key, _out)) : _live(key, _out)); } }catch(e){}   /* patch TYPEDKEEP */
           }
         }
       }
@@ -136457,10 +136559,11 @@ async function applyNow(){
       var inc = await cloudValue(k);
       if(!Array.isArray(inc)) continue;
       try{ if(typeof window._gcApplyTombstoneFilter === 'function') inc = window._gcApplyTombstoneFilter(k, inc) || inc; }catch(e){}
+      var _tk = window._gcTypedKeep, _tf = _tk ? _tk.from : function(f){ return f; }; if(_tk) _tk.cloud(k, inc);   /* patch TYPEDKEEP */
       var cur = window._crm && window._crm[CRMPROP[k] || k];
       if(Array.isArray(cur) && overlay(k, cur, inc) === cur) continue;   /* nothing newer than what is on the screen */
       if(held()){ toApply[k] = since; evVal[k] = inc; continue; }
-      (function(kk, ii){ set(function(prev){ var _o = overlay(kk, prev, ii); if(kk === 'schedule' && Array.isArray(_o)){ try{ if(window._crm) window._crm.schedule = _o; }catch(e){} } return _o; }); })(k, inc);   /* the updater runs later: bind this key and this list — /* patch SCHEDQUIET: and the CRM's schedule mirror follows */
+      (function(kk, ii){ set(_tf(function(prev){ var _o = overlay(kk, prev, ii); if(kk === 'schedule' && Array.isArray(_o)){ try{ if(window._crm) window._crm.schedule = _o; }catch(e){} } return _o; })); })(k, inc);   /* the updater runs later: bind this key and this list — /* patch SCHEDQUIET: and the CRM's schedule mirror follows */
       stats.applyLag.push(Date.now() - since); if(stats.applyLag.length > 50) stats.applyLag.shift();
     }catch(e){}
   }
