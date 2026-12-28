@@ -59,7 +59,7 @@ exports.handler = async function(event){
         if (c) { const r = await require('./_lib/claimmsgs.js').forStaff(who, c.id, all); if (r) return J(200, Object.assign({ ok: true, job: pid }, r), C); } }
       let items = await require('./_lib/carriermail.js').forPerson(who, pid, await timeline(pid), core().kvRead);
       /* patch MSGONE: an APM / super reads the history from 💬 Messages: no amounts, no priced papers (by role); patch APPRSAFE: every role that sees no money */
-      const NM = require('./_lib/nomoney.js'), U = await core().kvRead(['users']);
+      const NM = require('./_lib/nomoney.js'), U = await core().kvRead(['users', 'gc_roles']);
       if (!(await require('./_lib/doorguard.js').mayOf(who, U)).price) items = NM.thread({ items: items }).items.map(function(x){ return Object.assign({}, x, { subject: NM.scrub(x.subject) }); });
       return J(200, { ok: true, job: pid, items: items }, C);
     }

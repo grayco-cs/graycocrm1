@@ -19,7 +19,9 @@ const NM = require('./nomoney.js'), AT = require('./apprtrust.js'), DG = require
 function make(who, data, m){
   who = who || {}; const em = low(who.email), U = arr(data && data.users).filter(function(u){ return em && low(u.email) === em && u.active !== false; })[0];
   const roles = [s(U && U.role), s(who.role), s(who.profile)].join(' ');
-  return { email: em, name: s(U && U.name) || s(who.name), off: m.off === true, admin: m.admin === true, office: m.office === true, price: m.price === true, pm: m.pm === true && m.price === true,
+  const offc = m.off !== true && (m.office === true || ([U && U.role, who.role].some(function(r){ return /office/i.test(s(r)); }) && !/market/i.test(roles)));   /* the office as the approvals know it (portal.js isOffice): "Front Office" too */
+  if (offc && m.price !== true) m = Object.assign({}, m, { price: true });
+  return { email: em, name: s(U && U.name) || s(who.name), off: m.off === true, admin: m.admin === true, office: offc, price: m.price === true, pm: m.pm === true && m.price === true,
     field: !m.off && !m.price && m.sub === true, marketing: who.marketing === true || /market/i.test(roles), data: data || {} };
 }
 async function viewer(who, data){ return make(who, data, await DG.mayOf(who, data || {})); }
@@ -48,7 +50,7 @@ function sees(x, V){
 }
 
 /* ── amounts ── */
-const COUNT = /^(n|no|num|number|count|qty|quantity|hours|hrs|days?|crew|people|men|photos?|steps?|version|v|pages?|sheets?|lat|lng|lon|temp|high|low|wind|rain|min|mins|minutes|size|w|h|width|height|order|index|i|seq|year|month|week|ms|ts|at|jobNo|floor|unit)$/i;
+const COUNT = /^(n|no|num|number|count|qty|quantity|hours|hrs|days?|crew|people|men|photos?|steps?|version|v|pages?|sheets?|lat|lng|lon|temp|wind|rain|mins|minutes|size|w|h|width|height|index|i|seq|year|month|week|ms|ts|at|jobNo|floor)$/i, DEGREES = /^(high|low|min|max)$/i;   /* the weather; a price range is no count */
 const COUNT_END = /(At|Ms|Count|Qty|Hours|Days|Pages|Sheets)$/, ASIS = /^(id|key|ref|kind|status|step|role|email|phone|channel|device|level|to|by|at)$|(Id|Key|Email|Phone|At|By|Date)$/, PICT = /photo|image|thumb|picture/i;
 function plainText(h){ return s(h).replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>|<\/(p|div|li|tr|h\d)>/gi, '\n').replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').replace(/&#36;|&dollar;/g, '$').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\n{3,}/g, '\n\n').trim(); }
 function esc(v){ return s(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -56,7 +58,7 @@ function esc(v){ return s(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 function word(v, W){ const t = s(v), c = NM.scrub(t); if (c !== t) { W.hit = true; return c; } return v; }
 function clean(v, key, W, depth){
   if (v == null || typeof v === 'boolean') return v;
-  if (typeof v === 'number' || (typeof v === 'string' && /^\s*[-−]?\$?\s?[\d,]*\.?\d+\s*$/.test(v) && !ASIS.test(key))) { const n = parseFloat(s(v).replace(/[$,\s]/g, '')); if (COUNT.test(key) || COUNT_END.test(key)) return v; if (n) W.hit = true; return undefined; }
+  if (typeof v === 'number' || (typeof v === 'string' && /^\s*[-−]?\$?\s?[\d,]*\.?\d+\s*$/.test(v) && !ASIS.test(key))) { const n = parseFloat(s(v).replace(/[$,\s]/g, '')); if (!/\$/.test(s(v)) && (COUNT.test(key) || COUNT_END.test(key) || (DEGREES.test(key) && Math.abs(n) <= 130))) return v; if (n) W.hit = true; return undefined; }
   if (typeof v === 'string') {
     if (/^html$|Html$/.test(key)) return esc(word(plainText(v), W)).replace(/\n/g, '<br>');
     if (/^(https?:|data:|blob:|\/)/i.test(v)) return PICT.test(key) ? v : undefined;
@@ -67,7 +69,7 @@ function clean(v, key, W, depth){
   if (Array.isArray(v)) return v.map(function(x){ return clean(x, key, W, depth + 1); }).filter(function(x){ return x !== undefined; });
   const o = {}; Object.keys(v).forEach(function(k){ const c = clean(v[k], k, W, depth + 1); if (c !== undefined) o[k] = c; }); return o;
 }
-function files(l, W){ return arr(l).filter(function(a){ if (NM.docPriced(a) || a.invoiceId || NM.scrub(s(a.name).replace(/\.[a-z0-9]{2,5}$/i, '')) !== s(a.name).replace(/\.[a-z0-9]{2,5}$/i, '')) { W.hit = true; return false; } return true; }).map(function(a){ const o = {}; ['kind', 'name', 'ref', 'type', 'size', 'id'].forEach(function(k){ if (a[k] != null) o[k] = a[k]; }); return o; }); }
+function files(l, W){ return arr(l).filter(function(a){ if (NM.docPriced(a) || a.invoiceId || NM.docPriced({ name: s(a.ref).split(/[\/?#]/).pop() }) || NM.scrub(s(a.name).replace(/\.[a-z0-9]{2,5}$/i, '')) !== s(a.name).replace(/\.[a-z0-9]{2,5}$/i, '')) { W.hit = true; return false; } return true; }).map(function(a){ const o = {}; ['kind', 'name', 'ref', 'type', 'size', 'id'].forEach(function(k){ if (a[k] != null) o[k] = a[k]; }); return o; }); }
 const OPEN = ['id', 'kind', 'jobId', 'jobName', 'pm', 'pmEmail', 'channel', 'to', 'toMore', 'cc', 'steps', 'step', 'status', 'priority', 'urgency', 'createdAt', 'updatedAt', 'holder', 'holderSince', 'chain', 'chainSay', 'enteredBy', 'byClick', 'trustAuto', 'editedBy', 'editedEmail', 'editedAt',
   'rejectedBy', 'rejectedEmail', 'rejectedAt', 'recordedBy', 'recordedEmail', 'recordedAt', 'noSend', 'noSendBy', 'noSendAt', 'sentAt', 'sentBy', 'scheduledAt', 'scheduledBy', 'releaseAt', 'pauseHeld', 'resubmittedAt', 'resubmittedBy', 'adminSince', 'officeSince', 'officeOk', 'officeMay', 'adminMay', 'mmOk', 'noResubmit', 'byCrm'];
 const SAID = ['title', 'subject', 'text', 'html', 'reason', 'note', 'lastError', 'heldSay', 'sentNote', 'approvals', 'log', 'denials', 'edits', 'onHold', 'archived', 'escalated', 'undone', 'watch', 'flags', 'madeBy', 'meta'];
@@ -83,8 +85,10 @@ function hasMoney(x){
   const W = {}; ['title', 'subject', 'text', 'html', 'meta', 'amount', 'total', 'flags'].forEach(function(k){ if (x[k] !== undefined) clean(x[k], k, W, 0); }); files(x.attachments, W);
   return !!W.hit || AT.amountOf(x) !== 0;
 }
+/* the field card's rule holds for a superintendent and an Assistant PM, and for anybody else without money who stands on this job as one (a crew lead) */
+function fieldHand(x, V){ return !!V && !V.off && !V.price && !V.marketing && (V.field || arr(x && x.chain).some(function(p){ return /^(super|apm)$/.test(s(p.role)) && AT.inChain({ kind: x.kind, chain: [p] }, V); })); }
 /* the card for this person: null = not theirs */
-function card(x, V){ if (!sees(x, V)) return null; if (V.price) return x; const o = noAmounts(x); o.fieldOk = !V.field ? undefined : !why(x, V); return o; }
+function card(x, V){ if (!sees(x, V)) return null; if (V.price) return x; const o = noAmounts(x); o.fieldOk = !fieldHand(x, V) ? undefined : !why(x, V); return o; }
 function cards(l, V){ return arr(l).map(function(x){ return card(x, V); }).filter(Boolean); }
 function say(t, V){ return V && V.price ? t : NM.scrub(t); }
 /* an answer that carries cards, for this person */
@@ -104,7 +108,7 @@ function answer(out, V){
 /* ── the field cards a superintendent / an Assistant PM decides ── '' = yes, else why not */
 const NOT = 'This one is for the job\'s PM, the office or an admin.';
 function why(x, V){
-  if (!x || !V || V.off || !V.field) return NOT;
+  if (!x || !fieldHand(x, V)) return NOT;
   if (x.status !== 'waiting') return 'It is not waiting any more.';
   const k = low(x.kind), d = AT.def(k), lv = s(x.trust && x.trust.level) || (d && d.level) || '';
   if (x.step !== 'pm' || arr(x.chain).length === 0 || !AT.inChain(x, V) || (Array.isArray(x.steps) && x.steps.some(function(z){ return z !== 'pm'; }))) return NOT;
@@ -112,25 +116,27 @@ function why(x, V){
   if (s(x.to) || (x.toMore || []).length || (x.cc || []).length || /^(sms|portal)$/.test(low(x.channel)) || (x.meta && x.meta.reach)) return NOT;
   return hasMoney(x) ? 'There is an amount on this one, so the PM decides it.' : '';
 }
-/* before a decision goes in: null = as before; { status, out } = refused; the body is made one that sends nothing */
+/* before a decision goes in: null = as before; { status, out } = refused; the body is made one that sends nothing. approvalAction asks it before anything else and once
+   more (still) in the same step that writes the card, so a card that changed or moved on in between is not decided. */
 function guard(body, V, list){
   if (!V || V.price) return null;
   const op = s(body && body.op), no = function(m){ return { status: 403, out: { ok: false, error: m || NM.REFUSE } }; };
-  if (!V.field && op !== 'edit') return null;   /* the field, marketing, no role: the card's own rules decide, as before */
   if (V.field && !/^(list|approve|reject|edit)$/.test(op)) return no();
   if (op === 'list') return null;
-  const x = arr(list).find(function(y){ return s(y.id) === s(body.id); }); if (!x) return null;
-  if (V.field) { const w = sees(x, V) ? why(x, V) : NOT; if (w) return no(w); }
-  else if (hasMoney(x)) return no('There is an amount on this one, so the PM changes it.');
+  const x = arr(list).find(function(y){ return s(y.id) === s(body && body.id); }), hand = V.field || fieldHand(x, V); if (!x) return null;
+  if (hand && !/^(approve|reject|edit)$/.test(op)) return no();
+  if (!hand) return op === 'edit' && hasMoney(x) ? no('There is an amount on this one, so the PM changes it.') : null;   /* the field, marketing, no role: the card's own rules decide, as before */
+  const w = sees(x, V) ? why(x, V) : NOT; if (w) return no(w);
   const e = body.edit && typeof body.edit === 'object' ? body.edit : null;
-  if (e && V.field) {
+  if (e) {
     if (s(e.to) || (Array.isArray(e.cc) ? e.cc.length : s(e.cc))) return no('This one is not sent to anybody.');
     if (hasMoney({ subject: e.subject, text: e.text })) return no('An amount on a card is the PM\'s.');
     body.edit = { subject: e.subject, text: e.text };
   }
-  if (V.field && op === 'approve') body.noSend = true;
+  if (op === 'approve') body.noSend = true;
   return null;
 }
+function still(x, V){ return !V || V.price || !fieldHand(x, V) || (sees(x, V) && !why(x, V)); }
 
 /* ── one line of a notice / the inbox ({ title, sub, amt, raw }): the same thing without amounts for somebody who sees none ── */
 function line(it){ const o = Object.assign({}, it, { title: NM.scrub(it.title), sub: NM.scrub(it.sub) }); delete o.amt; if (it.raw && typeof it.raw === 'object') { const m = it.raw.meta; o.raw = noAmounts(it.raw); if (it.raw.risk !== undefined) o.raw.risk = it.raw.risk; if (it.raw.emergency === true) o.raw.emergency = true; if (m && m.emergency === true) o.raw.meta.emergency = true; ['link', 'pid'].forEach(function(k){ if (it.raw[k] !== undefined) o.raw[k] = it.raw[k]; }); } return o; }
@@ -139,4 +145,4 @@ function forPeople(data, o){
   o = o || {}; const P = {}, M = new Map(), has = function(l, e){ return (l || []).map(low).indexOf(e) >= 0; };
   return function(email, it){ const e = low(email); if (P[e] === undefined) { try { P[e] = byEmail(e, data, { admin: has(o.admins, e), office: has(o.office, e) }).price; } catch (er) { P[e] = false; } } if (P[e]) return it; if (!M.has(it)) M.set(it, line(it)); return M.get(it); };
 }
-module.exports = { viewer: viewer, byEmail: byEmail, sees: sees, myJob: myJob, card: card, cards: cards, answer: answer, say: say, hasMoney: hasMoney, why: why, guard: guard, line: line, forPeople: forPeople };
+module.exports = { viewer: viewer, byEmail: byEmail, sees: sees, myJob: myJob, card: card, cards: cards, answer: answer, say: say, hasMoney: hasMoney, why: why, guard: guard, still: still, line: line, forPeople: forPeople };
