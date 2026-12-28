@@ -87587,7 +87587,7 @@ W._gcPartPaid = now;
       if(window._gcFPSort){ f=window._gcFPSort(f); } else f.sort(function(a,b){ var ac=/complete|closed/i.test(a.status||'')?1:0, bc=/complete|closed/i.test(b.status||'')?1:0; return ac-bc; });   /* patch FIELDPORTAL */
       if(!f.length){ var _fvhRd=_fvhJobs().ready, _fvhW=!_fvhRd && Date.now()-_fvhT0<90000; list.innerHTML=_fvhW?'<div style="color:#8fa8c4;text-align:center;padding:40px 20px;">Loading your jobs\u2026</div>':'<div style="color:#64748b;text-align:center;padding:40px 20px;">No jobs found.</div>'; if(!_fvhRd){ clearTimeout(ov._fvhTm); ov._fvhTm=setTimeout(function(){ if(ov.isConnected){ var _s=document.getElementById('_jpSearch'); draw(_s?_s.value:''); } },_fvhW?1000:3000); } return; }
       list.innerHTML=f.map(function(p){
-        var status=p.status||'Active';
+        var status=String(p.status||'Active').replace(/_/g,' ');   /* patch HOLDTXT */
         var alerts=window._gcJobAlertCount?window._gcJobAlertCount(p):0;
         return '<button class="_jpItem" data-id="'+p.id+'" style="position:relative;display:block;width:100%;text-align:left;background:#0f2440;border:1px solid #1e3a5f;border-radius:16px;padding:18px;margin-bottom:11px;cursor:pointer;">'+
           '<div style="color:#fff;font-size:17px;font-weight:800;">'+p.name+'</div>'+
