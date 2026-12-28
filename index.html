@@ -213687,7 +213687,7 @@ function reasonFor(job, tab){
       return { tab: tab, empty: true, text: 'Photos come from ' + CC_HINT + ' and the field app. ' + cc, fix: { k: 'systems', t: '🧭 CompanyCam status' } };
     case 'schedule':
       if (c.schedule) return null;
-      return { tab: tab, empty: true, text: 'No schedule yet. It is built from the job type\'s template when the contract is signed in the portal, or import one (📥 Import Excel/CSV) / add items.', fix: null };
+      return { tab: tab, empty: true, text: 'No schedule yet. When the customer signs, a “🗓 Draft schedule” card waits in ✅ Approvals; approve it and the job type\'s usual tasks land here. Or import one (📥 Import Excel/CSV) / add items.', fix: null };
     case 'punch':
       return null;
     case 'bidding':
