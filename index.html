@@ -145420,13 +145420,18 @@ function addPlansToJob(pid, docs, leadId){
 }
 /* patch TEXTJOB: the job a staff text made for this lead has no PM yet → the lead's PM / estimator (never over one that is there) */
 function fillJob(leadId){
-  var l = findLead(leadId); if (!l) return Promise.resolve(false);
+  var l = newestLead(leadId); if (!l) return Promise.resolve(false);
   var on = function(p){ return p && s(p.createdVia) === 'staff text' && s(p.leadId) === s(l.id) && !p.deleted && ((s(l.pm) && !s(p.pm)) || (s(l.estimator) && !s(p.estimator))); };
   if (!projects().some(on)) return Promise.resolve(false);
   return setList('_setProjects', function(list){ var k = 0; list = list.map(function(p){ if (!on(p)) return p; k++; return stamp(Object.assign({}, p, s(p.pm) || !s(l.pm) ? {} : { pm: l.pm, pmEmail: s(l.pmEmail) }, s(p.estimator) || !s(l.estimator) ? {} : { estimator: l.estimator })); }); return k ? list : null; });
 }
+/* patch JOBSPM: the lead as the screen has it now (its PM was picked a moment ago), when that is newer than the Lead Inbox's own copy */
+function newestLead(id){
+  var l = findLead(id), c = null, k = s(l ? l.id : id); try { c = arr(window._crm && window._crm.leads).find(function(x){ return x && s(x.id) === k; }) || null; } catch (e) {}
+  return c && (!l || (Date.parse(c.updatedAt || '') || 0) > (Date.parse(l.updatedAt || '') || 0)) ? c : l;
+}
 function createJob(id){
-  var l = findLead(id); if (!l) return Promise.reject(new Error('Lead not found.'));
+  var l = newestLead(id); if (!l) return Promise.reject(new Error('Lead not found.'));
   if (isRs(l)) return Promise.reject(new Error('A RoofScout lead becomes a job from RoofScout ("Bring to CRM as a job").'));
   var _nc = ''; try { _nc = window._gcLeadWatch && window._gcLeadWatch.notCustomer ? s(window._gcLeadWatch.notCustomer(l)) : ''; } catch (_e) {}   /* patch FAKEJOB */
   if (_nc && !(l.pid && projects().some(function(p){ return p && p.id === l.pid; }))) return Promise.reject(new Error('Not a customer lead — ' + _nc + '. It cannot become a job.'));
