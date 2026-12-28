@@ -32,6 +32,8 @@ const T = [
   ['a brought-in paper that only says "sent"', L(), { estimates: [E({ leadId: 'L1', status: 'sent', source: 'upload', sentDate: '2026-12-22' })] }, ['Estimating', 'estimate started', '2026-12-20']],
   ['saved as "submitted" in small letters', L({ bidStatus: 'submitted', submittedAt: D(23) }), {}, ['Submitted', 'submitted', '2026-12-23']],
   ['marked submitted a day after it was sent', L({ bidStatus: 'Submitted', submittedAt: D(23), bidStatusAt: D(23) }), { estimates: [E({ leadId: 'L1', sentPdf: { sentAt: D(22) } })] }, ['Submitted', 'submitted', '2026-12-22']],
+  ['an estimate from two years ago, same name and address', L({ createdAt: D(10), address: '12 Demo St' }), { estimates: [E({ name: 'Demo Library Roof', address: '12 Demo St', createdAt: '2024-12-01T15:00:00.000Z', savedAt: '2024-12-02T15:00:00.000Z', sentDate: '2024-12-02' })] }, ['Reviewing', '', '']],
+  ['an old estimate on a job the new bid also points to', L({ createdAt: D(10), pid: 'P1' }), { projects: [{ id: 'P1', proposalSentAt: '2024-12-02T15:00:00.000Z' }], estimates: [E({ pid: 'P1', createdAt: '2024-12-01T15:00:00.000Z', sentDate: '2024-12-02' })] }, ['Reviewing', '', '']],
   ['Won stays', L({ bidStatus: 'Reviewing', stage: 'Won' }), { estimates: [E({ leadId: 'L1' })] }, ['Won', '', '']],
   ['Lost stays', L({ stage: 'Lost' }), { estimates: [E({ leadId: 'L1' })] }, ['Lost', '', '']],
   ['No bid stays', L({ notBidding: true }), { estimates: [E({ leadId: 'L1' })] }, ['No bid', '', '']],
@@ -41,11 +43,17 @@ for (const [n, l, o, want] of T) { const g = st(l, o); ok(JSON.stringify(g) === 
   const e = E({ leadId: 'L1' }), a = L(), seen = C.build({ leads: [a], estimates: [e] }).of(a).seen, b = L({ bidStatusAt: D(23), bidStatusBy: 'Demo Estimator', bidStatusSeen: seen });
   ok(st(b, { estimates: [e] })[0] === 'Reviewing' && /set by Demo/.test(st(b, { estimates: [e] })[1]), 'set back to Reviewing by hand: it stays', st(b, { estimates: [e] }));
   ok(st(b, { estimates: [Object.assign({}, e, { updatedAt: D(24), savedAt: D(24) })] })[0] === 'Reviewing', 'saved again with nothing changed: it still stays');
-  ok(st(b, { estimates: [Object.assign({}, e, { totalCharge: 900 })] })[0] === 'Estimating', 'the estimate changed: Estimating again');
+  ok(st(b, { estimates: [Object.assign({}, e, { totalCharge: 900, updatedAt: D(24) })] })[0] === 'Estimating', 'the estimate changed: Estimating again');
   ok(st(b, { estimates: [Object.assign({}, e, { sentPdf: { sentAt: D(24) } })] })[0] === 'Submitted', 'it was sent after that: Submitted');
+  const early = L({ bidStatusAt: D(23), bidStatusBy: 'Demo Estimator', bidStatusSeen: [] });
+  ok(st(early, { estimates: [e] })[0] === 'Reviewing', 'picked before this computer had the (older) estimate: it is not "new" when it arrives', st(early, { estimates: [e] }));
+  ok(st(early, { plans: [{ id: 'pl1', pid: 'L1', by: 'Demo Estimator', createdAt: D(18), updatedAt: D(18), est: { lines: line, total: 5 } }] })[0] === 'Reviewing', 'the same with a plan that arrives later');
   const c = L({ bidStatus: 'Estimating', bidStatusAt: D(23), bidStatusSeen: C.build({ leads: [a], estimates: [Object.assign({}, e, { sentPdf: { sentAt: D(22) } })] }).of(a).seen });
   ok(st(c, { estimates: [Object.assign({}, e, { sentPdf: { sentAt: D(22) } })] })[0] === 'Estimating', 'set from Submitted back to Estimating by hand: it stays');
 }
+{ /* two leads merged: the estimate that belonged to the copy still counts, also when the copy is gone */
+  const k = L({ mergedFrom: ['L0'] }), copy = L({ id: 'L0', archived: true, mergedInto: 'L1' }), e = E({ leadId: 'L0' });
+  for (const [n, list] of [['the copy is archived', [k, copy]], ['the copy is gone', [k]]]) { const X = C.build({ leads: list, estimates: [e] }); ok(X.of(k).status === 'Estimating' && X.estimates(k).length === 1, 'merged leads, ' + n + ': the estimate counts for the one that is left', X.of(k)); } }
 const P = [
   ['a bid number in front of one', { name: '63801 - Demo Aquatic Center' }, { name: 'Demo Aquatic Center' }, true],
   ['two bid numbers, one name, one due day', { name: '63801 - Demo State Park Cabins', bidNumber: '63801' }, { name: 'RFQ 32110-27 - Demo State Park Cabins', bidNumber: '32110-27' }, true],
@@ -54,6 +62,12 @@ const P = [
   ['different streets', { name: 'Demo Mill', address: '1 Demo St' }, { name: 'Demo Mill', address: '9 Test Rd' }, false],
   ['a name everybody uses', { name: 'Roof Replacement' }, { name: 'Roof Replacement' }, false],
   ['a suite number is not a bid number', { name: 'Suite 200 - Demo Dental' }, { name: 'Suite 300 - Demo Dental' }, false],
+  ['two schools with their number in front', { name: 'PS118 - Demo Gymnasium Floor' }, { name: 'PS119 - Demo Gymnasium Floor' }, false],
+  ['two stores of one chain', { name: '#1201 - Demo Dollar Remodel' }, { name: '#1202 - Demo Dollar Remodel' }, false],
+  ['two stores, three digits', { name: '#118 - Demo Dollar Remodel' }, { name: '#131 - Demo Dollar Remodel' }, false],
+  ['two bid numbers of one list', { name: '27-014 - Demo Dollar Remodel', source: 'Plan room' }, { name: '27-215 - Demo Dollar Remodel', source: 'Plan room' }, false],
+  ['two years', { name: '2026 - Demo Paving' }, { name: '2027 - Demo Paving' }, false],
+  ['two packages', { name: 'Demo Mill - Bid Package 1' }, { name: 'Demo Mill - Bid Package 2' }, false],
   ['the same street, one without a due day', { name: 'Demo Mill', address: '1 Demo St', bidDue: '' }, { name: 'Demo Mill', address: '1 Demo Street' }, true],
 ];
 for (const [n, a, b, want] of P) { const g = C.sameBid(L(Object.assign({ id: 'A' }, a)), L(Object.assign({ id: 'B' }, b))); ok(g === want, n + (want ? ' → one row' : ' → two rows'), g); }

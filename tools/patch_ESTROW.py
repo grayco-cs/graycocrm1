@@ -114,6 +114,12 @@ r("if (/^submitted$/i.test(b) || s(l.submittedAt)) return 'Submitted'; return b 
 r("if (b === 'submitted' || s(l && l.submittedAt)) return 'Submitted'; return ''; }", "if (b === 'submitted' || s(l && l.submittedAt) || (l && W._gcBidStatus && W._gcBidStatus(l).status === 'Submitted') /* patch ESTROW */) return 'Submitted'; return ''; }")
 r("function sentL(l){ return stageOf(l) === 'Estimate Sent' || /submit/i.test(s(l.bidStatus)); }", "function sentL(l){ return stageOf(l) === 'Estimate Sent' || /submit/i.test(s(l.bidStatus)) || !!(W._gcBidStatus && W._gcBidStatus(l).status === 'Submitted'); }   /* patch ESTROW */")
 
+# --- Leads: an EMPTY estimate row (opening something used to save one) does not move a lead to Estimating by itself either
+r("  var hit = ctx.list.filter(function(e){ return esActive(e, ctx.dead) && (eids[s(e.id)]", "  var hit = ctx.list.filter(function(e){ return esActive(e, ctx.dead) && (!W._gcEstRowCore || W._gcEstRowCore.lines(e) > 0 || W._gcEstRowCore.total(e) > 0) /* patch ESTROW: not an empty row */ && (eids[s(e.id)]")
+# --- two leads merged into one: our own estimate files come along (bid-merge.js has the second one word for word)
+r("['files', 'plansLinks', 'contacts', 'estimates', 'stageHistory', 'coAssignees'].forEach(", "['files', 'ourEst' /* patch ESTROW */, 'plansLinks', 'contacts', 'estimates', 'stageHistory', 'coAssignees'].forEach(")
+r("['docs', 'files', 'plansLinks', 'emails', 'contacts', 'coAssignees', 'stageHistory', 'matchNotes'].forEach(", "['docs', 'files', 'ourEst', 'plansLinks', 'emails', 'contacts', 'coAssignees', 'stageHistory', 'matchNotes'].forEach(")
+
 # --- the block, right after LA
 r('<script id="gc-patch-ap3">', '<script id="gc-patch-estrow">\n' + core + ui + '</script>\n<script id="gc-patch-ap3">')
 bad = [(t.count(x), x[:90]) for x, y in E if t.count(x) != 1]

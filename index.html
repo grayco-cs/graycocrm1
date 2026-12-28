@@ -156434,13 +156434,15 @@ function sentAt(e){ var c = sends(e); return c.length ? c[0] : NaN; }
 function startedAt(e){ return first([e.createdAt, e.firstSavedAt, e.date, e.created, e.savedAt, e.updatedAt]); }
 
 /* ── the project's name: without a bid number in front, in one spelling */
+/* a school, a store, a unit or a year in front is part of the name, not the number of a bid */
+var NOT_NO = /^(?:(?:ps|ms|is|hs|es|jhs|bldg|unit|site|lot|store|pkg|bp|area|zone|wing|group|ph|phase|fy|cr|sr|hwy|us)[-.]?\d|(?:19|20)\d\d$)/i;
 var LEAD_NO = /^\s*(?:(?:bid|itb|ifb|rfp|rfq|rfb|sbc|project|proj|no|number)\b\.?\s*)*(?:#\s*)?([a-z]{0,6}[-.]?\d[\w.\/-]*?)(?:\s+[-–—:|]\s*|\s*[-–—:|]\s+|\)\s*|-(?=[a-z]{3}))(?=\S)/i;
 function splitName(v){
   var t = s(v), no = '', m = LEAD_NO.exec(t);
-  if (m && (m[1].match(/\d/g) || []).length >= 3 && t.length - m[0].length >= 4) { no = m[1]; t = t.slice(m[0].length); }
+  if (m && !NOT_NO.test(m[1]) && (m[1].match(/\d/g) || []).length >= 3 && t.length - m[0].length >= 4) { no = m[1]; t = t.slice(m[0].length); }
   var W = { st: 'street', bldg: 'building', ctr: 'center', centre: 'center', ph: 'phase', ii: '2', iii: '3', iv: '4', i: '1', one: '1', two: '2', three: '3', four: '4' };
   t = low(t).replace(/['’.]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').map(function(w){ return W[w] || w; }).filter(function(w){ return w !== 'the'; }).join(' ');
-  return { name: t, no: noKey(no) };
+  return { name: t, no: noKey(no), front: low(no).replace(/[^a-z0-9]+/g, '') };
 }
 function noKey(n){ n = low(n).replace(/[^a-z0-9]+/g, ''); return n.length >= 4 && /\d/.test(n) ? n : ''; }
 /* a name everybody uses ("Roof repair") says nothing about which project it is */
@@ -156462,6 +156464,9 @@ function sameBid(a, b){
   var s1 = street(a.address), s2 = street(b.address); if (s1 && s2 && s1 !== s2) return false;
   var c1 = cityOf(a), c2 = cityOf(b); if (c1 && c2 && c1 !== c2) return false;
   if (s1 && s1 === s2) return true;
+  /* two numbers of one kind (#1201 and #1202, 27-014 and 27-015) are two bids: two stores, two schools. Numbers of two kinds are one bid on two lists */
+  var n1 = A.front || noKey(a.bidNumber), n2 = B.front || noKey(b.bidNumber), kind = function(n){ return n.replace(/\d/g, '9').replace(/[a-z]/g, 'a'); };
+  if (n1 && n2 && n1 !== n2 && ((kind(n1) === kind(n2) && low(a.source || a.leadSource) === low(b.source || b.leadSource)) || (/^\d+$/.test(n1 + n2) && Math.abs(n1 - n2) < 100))) return false;
   return !!d1 && d1 === d2 && !plainName(A.name);
 }
 
@@ -156480,37 +156485,43 @@ function build(D){
   /* a closed bid whose person closed "both" on the one row */
   leads.forEach(function(l){ arr(l && l.bidStatusFor).forEach(function(id){ if (byId[id] && id !== l.id && byId[l.id]) { var g = groupOf[id] || [id]; if (g.indexOf(l.id) < 0) g = g.concat([l.id]); g.forEach(function(x){ if (x !== l.id) groupOf[x] = g; }); groupOf[l.id] = g; } }); });
   /* the jobs made from a lead */
-  var pidsOf = {}, jobOf = {}, leadOfPid = {}, estIds = {};
-  var tie = function(lid, pid){ if (!lid || !pid || !byId[lid]) return; (pidsOf[lid] = pidsOf[lid] || {})[pid] = 1; (leadOfPid[pid] = leadOfPid[pid] || {})[lid] = 1; };
+  var pidsOf = {}, jobOf = {}, leadOfPid = {}, estIds = {}, into = {};
+  /* a copy that was merged into another lead: what belonged to it belongs to the one that is left */
+  leads.forEach(function(l){ if (!l || !l.id) return; if (s(l.mergedInto)) into[l.id] = s(l.mergedInto); arr(l.mergedFrom).forEach(function(x){ x = s(x); if (x && !into[x] && byId[l.id]) into[x] = s(l.id); }); });
+  var now1 = function(id){ id = s(id); for (var n = 0; n < 8 && id && !byId[id] && into[id]; n++) id = into[id]; return id; };
+  var tie = function(lid, pid){ lid = now1(lid); if (!lid || !pid || !byId[lid]) return; (pidsOf[lid] = pidsOf[lid] || {})[pid] = 1; (leadOfPid[pid] = leadOfPid[pid] || {})[lid] = 1; };
   projs.forEach(function(p){ if (!p || !s(p.id) || p.deleted) return; jobOf[s(p.id)] = p; tie(s(p.leadId), s(p.id)); tie(s(p.fromLeadId), s(p.id)); });
-  leads.forEach(function(l){ if (!l || !byId[l.id]) return; [l.pid, l.projectId, l.convertedTo, l.convertedProjectId, l.jobId].forEach(function(x){ x = s(x); if (x && x !== s(l.id)) tie(s(l.id), x); }); if (s(l.estimateId)) estIds[s(l.estimateId)] = s(l.id); });
+  leads.forEach(function(l){ if (!l || !byId[now1(l.id)]) return; [l.pid, l.projectId, l.convertedTo, l.convertedProjectId, l.jobId].forEach(function(x){ x = s(x); if (x && x !== s(l.id)) tie(s(l.id), x); }); if (s(l.estimateId)) estIds[s(l.estimateId)] = now1(l.id); });
   /* a safe match: the same name AND the same street / bid number, one bid and one estimate that fit */
   var key = {}, put = function(k, id){ var g = (groupOf[id] || [id]).slice().sort()[0]; (key[k] = key[k] || {})[g] = id; };
   leads.forEach(function(l){ if (!l || !byId[l.id] || !isBid(l)) return; var n = splitName(l.name || l.title); if (!n.name) return; var st = street(l.address);
     if (st) put('a|' + n.name + '|' + st, l.id); [noKey(l.bidNumber), n.no].forEach(function(x){ if (x) put('n|' + n.name + '|' + x, l.id); }); });
   var mine = {}, loose = {};
-  var give = function(lid, e, via){ var a = mine[lid] = mine[lid] || []; if (!a.some(function(x){ return x.e.id === e.id; })) a.push({ e: e, via: via }); };
+  /* an estimate made long before this bid came in (an earlier job of the same name or on the same job) is not the work on this bid */
+  var born = function(l){ var c = [l.createdAt, l.receivedAt, l.date].map(ms).filter(isFinite); return c.length ? Math.min.apply(null, c) - 45 * 864e5 : -Infinity; };
+  var early = function(lid, e){ return !!byId[lid] && startedAt(e) < born(byId[lid]); };
+  var give = function(lid, e, via){ if (via !== 'lead' && early(lid, e)) return; var a = mine[lid] = mine[lid] || []; if (!a.some(function(x){ return x.e.id === e.id; })) a.push({ e: e, via: via }); };
   ests.forEach(function(e){
     if (!real(e) || gone(e)) return;
-    var own = [e.leadId, e.gdocLeadId, e.estinLeadId].map(s).filter(Boolean), hit = 0;
+    var own = [e.leadId, e.gdocLeadId, e.estinLeadId].map(now1).filter(Boolean), hit = 0;
     own.forEach(function(x){ if (byId[x]) { give(x, e, 'lead'); hit = 1; } });
     if (own.length) return;
-    [e.pid, e.projectId, e.jobId].map(s).filter(Boolean).forEach(function(p){ if (byId[p]) { give(p, e, 'lead'); hit = 1; } Object.keys(leadOfPid[p] || {}).forEach(function(lid){ give(lid, e, 'job'); hit = 1; }); });
+    [e.pid, e.projectId, e.jobId].map(now1).filter(Boolean).forEach(function(p){ if (byId[p]) { give(p, e, 'lead'); hit = 1; } Object.keys(leadOfPid[p] || {}).forEach(function(lid){ give(lid, e, 'job'); hit = 1; }); });
     if (!hit && estIds[s(e.id)] && byId[estIds[s(e.id)]]) { give(estIds[s(e.id)], e, 'lead'); hit = 1; }
     if (hit) return;
     var n = splitName(e.name || e.title || e.jobName); if (!n.name) return;
     var st = street(e.address || e.jobAddr || e.projectAddress), ks = []; if (st) ks.push('a|' + n.name + '|' + st);
     [noKey(e.bidNumber), noKey(e.num), n.no].forEach(function(x){ if (x) ks.push('n|' + n.name + '|' + x); });
     var to = {}; ks.forEach(function(k){ var c = key[k]; if (c) Object.keys(c).forEach(function(g){ to[g] = c[g]; }); });
-    var g = Object.keys(to); if (g.length === 1) (loose[g[0]] = loose[g[0]] || []).push({ e: e, lid: to[g[0]] });
+    var g = Object.keys(to); if (g.length === 1 && !early(to[g[0]], e)) (loose[g[0]] = loose[g[0]] || []).push({ e: e, lid: to[g[0]] });
   });
   Object.keys(loose).forEach(function(g){ if (loose[g].length === 1) give(loose[g][0].lid, loose[g][0].e, 'match'); });
   /* a plan or a takeoff a person made for it */
-  var work = {}, addWork = function(t, pid){ pid = s(pid); if (!pid) return; (byId[pid] ? [pid] : Object.keys(leadOfPid[pid] || {})).forEach(function(lid){ (work[lid] = work[lid] || []).push(t); }); };
+  var work = {}, addWork = function(t, pid){ pid = now1(pid); if (!pid) return; (byId[pid] ? [pid] : Object.keys(leadOfPid[pid] || {})).forEach(function(lid){ (work[lid] = work[lid] || []).push(t); }); };
   arr(D.plans).forEach(function(p){
     if (!p || p.archived || p.deleted || /^auto_/.test(s(p.id)) || AUTO_BY.test(s(p.by))) return;
     var n = arr(p.est && p.est.lines).length || num(p.lines), t = num(p.est && p.est.total) || num(p.total); if (!n && !t) return;
-    addWork({ k: 'p:' + s(p.id) + ':' + n + ':' + Math.round(t), at: first([p.createdAt, p.at, p.updatedAt]), why: 'plan priced' }, p.pid || (p.crmJob && p.crmJob.pid));
+    addWork({ k: 'p:' + s(p.id) + ':' + n + ':' + Math.round(t), at: first([p.createdAt, p.at, p.updatedAt]), chg: first([p.updatedAt, p.at, p.createdAt]), why: 'plan priced' }, p.pid || (p.crmJob && p.crmJob.pid));
   });
   arr(D.takeoffs).forEach(function(t){ if (!t || !/^(draft|review|done|final)?$/.test(low(t.status)) || AUTO_BY.test(s(t.by) || s(t.createdBy)) || t.auto === true) return; addWork({ k: 't:' + s(t.id), at: first([t.createdAt, t.at, t.updatedAt]), why: 'takeoff started' }, t.pid); });
 
@@ -156518,13 +156529,13 @@ function build(D){
   function proof(l){
     var out = [];
     arr(mine[l.id]).forEach(function(x){ var e = x.e, at = startedAt(e);
-      out.push({ k: 'e:' + s(e.id) + ':' + lines(e) + ':' + Math.round(total(e)), rank: 1, at: at, why: 'estimate started', est: s(e.id) });
+      out.push({ k: 'e:' + s(e.id) + ':' + lines(e) + ':' + Math.round(total(e)), rank: 1, at: at, chg: ms(stamp(e)), why: 'estimate started', est: s(e.id) });
       sends(e).forEach(function(m){ out.push({ k: 's:' + s(e.id) + ':' + iso(m).slice(0, 16), rank: 2, at: m, why: 'estimate sent', est: s(e.id) }); }); });
     arr(l.ourEst).forEach(function(f){ if (f && (f.ref || f.name) && !f.removedAt) out.push({ k: 'f:' + s(f.id || f.ref), rank: 1, at: ms(f.at), why: /\.pdf$/i.test(s(f.name)) || /pdf/i.test(s(f.type)) ? 'estimate PDF added' : 'estimate file added', file: s(f.id || f.ref) }); });
-    arr(work[l.id]).forEach(function(w){ out.push({ k: w.k, rank: 1, at: w.at, why: w.why }); });
+    arr(work[l.id]).forEach(function(w){ out.push({ k: w.k, rank: 1, at: w.at, chg: w.chg, why: w.why }); });
     var h = arr(l.stageHistory), z = h[h.length - 1];   /* a person moved the lead there and it is still there */
     if (z && s(z.by) && !AUTO_BY.test(s(z.by)) && !s(z.why) && s(z.to) === s(l.stage)) { if (s(z.to) === 'Estimating') out.push({ k: 'h:' + s(z.at), rank: 1, at: ms(z.at), why: 'moved to Estimating' }); else if (s(z.to) === 'Estimate Sent') out.push({ k: 'h:' + s(z.at), rank: 2, at: ms(z.at), why: 'marked sent' }); }
-    var s0 = [l.estimateSentAt, l.proposalSentAt]; Object.keys(pidsOf[l.id] || {}).forEach(function(p){ var j = jobOf[p]; if (j && Object.keys(leadOfPid[p]).every(function(x){ return x === l.id || (groupOf[l.id] || []).indexOf(x) > -1; })) s0.push(j.estimateSentAt, j.proposalSentAt); });
+    var s0 = [l.estimateSentAt, l.proposalSentAt]; Object.keys(pidsOf[l.id] || {}).forEach(function(p){ var j = jobOf[p]; if (j && Object.keys(leadOfPid[p]).every(function(x){ return x === l.id || (groupOf[l.id] || []).indexOf(x) > -1; })) [j.estimateSentAt, j.proposalSentAt].forEach(function(x){ if (ms(x) >= born(l)) s0.push(x); }); });
     s0 = s0.map(ms).filter(isFinite); if (s0.length) { var m = Math.min.apply(null, s0); out.push({ k: 'j:' + iso(m).slice(0, 16), rank: 2, at: m, why: 'estimate sent' }); }
     return out;
   }
@@ -156544,7 +156555,7 @@ function build(D){
     G.forEach(function(x){ var st = stored(x); if (RANK[st] === undefined) return; P = P.concat(proof(x)); var p = pickOf(x); if (p && (!pick || p.at > pick.at)) pick = p; });
     G.forEach(function(x){ var st = stored(x); if (RANK[st] === undefined) return; if (RANK[st] > RANK[base]) base = st; if (st === 'Submitted' && isFinite(ms(x.submittedAt)) && !(ms(x.submittedAt) > sub)) sub = ms(x.submittedAt); });
     if (pick) base = pick.status;
-    var fresh = pick ? P.filter(function(p){ return pick.seen ? pick.seen.indexOf(p.k) < 0 : isFinite(p.at) && p.at > pick.at; }) : P;
+    var fresh = pick ? P.filter(function(p){ return pick.seen ? pick.seen.indexOf(p.k) < 0 && !((isFinite(p.chg) ? p.chg : p.at) <= pick.at) /* it only arrived later on this computer: not new */ : isFinite(p.at) && p.at > pick.at; }) : P;
     var up = fresh.filter(function(p){ return p.rank > RANK[base]; }), seen = P.map(function(p){ return p.k; });
     if (up.length) {
       var top = Math.max.apply(null, up.map(function(p){ return p.rank; }));
@@ -156564,7 +156575,9 @@ function build(D){
     out.forEach(function(x){ if (x.kind === 'file' && refs[s(x.f.ref)]) { x.old = true; x.read = true; } });
     return out.sort(function(a, b){ return (a.old ? 1 : 0) - (b.old ? 1 : 0) || (a.at < b.at ? 1 : a.at > b.at ? -1 : s(a.st) < s(b.st) ? 1 : -1); });
   }
-  return { of: of, estimates: estimates, group: function(l){ return l ? members(l) : []; } };
+  /* another open bid with this very name that is NOT the same project: the row has to say which is which */
+  function twin(l){ var n = names['=' + splitName(l.name || l.title).name], g = groupOf[l.id] || [l.id]; return !!n && n.some(function(x){ return g.indexOf(x.id) < 0; }); }
+  return { of: of, twin: twin, estimates: estimates, group: function(l){ return l ? members(l) : []; } };
 }
 var API = { build: build, stored: stored, norm: norm, real: real, lines: lines, total: total, sentAt: sentAt, sameBid: sameBid, splitName: splitName, street: street, STATUSES: STATUSES };
 if (typeof module === 'object' && module && module.exports) module.exports = API;
@@ -156644,7 +156657,7 @@ function groups(list){
   return out;
 }
 /* the other leads of the same project a person may open; the ones he may not are only named */
-function also(l, person){ return ix().group(l).filter(function(x){ return x.id !== l.id; }).map(function(x){ return { id: x.id, src: s(x.source || x.leadSource) || 'another lead', no: s(x.bidNumber), may: mayLead(x, person) }; }); }
+function also(l, person){ return ix().group(l).filter(function(x){ return x.id !== l.id; }).map(function(x){ return { id: x.id, src: s(x.source || x.leadSource) || 'another lead', no: s(x.bidNumber), to: s(x.dueToCompany) && low(x.dueToCompany) !== low(l.dueToCompany) ? s(x.dueToCompany) : '', may: mayLead(x, person) }; }); }
 /* amounts: the roles that see estimate amounts today (never a superintendent or the field) */
 function seesAmt(){
   try { if (W._gcSeesMoney && W._gcSeesMoney.no && W._gcSeesMoney.no()) return false; } catch (e) {}
@@ -156703,15 +156716,17 @@ var btn = function(k, t, tip, x){ return '<button type="button" data-er="' + k +
 function isPdf(x){ return /\.pdf$/i.test(s(x.name)) || /pdf/i.test(s(x.f && x.f.type)); }
 function whyHtml(l){ var t = label(ix().of(l)); return t ? '<div class="gc-er-why">' + esc(t) + '</div>' : ''; }
 function alsoHtml(l, person){
-  var a = also(l, person); if (!a.length) return '';
-  return '<div class="sub gc-er-also">also from ' + a.map(function(x){ return x.may ? '<a href="#" data-er="lead" data-x="' + esc(x.id) + '" title="Open that lead too">' + esc(x.src) + (x.no ? ' (' + esc(x.no) + ')' : '') + '</a>' : esc(x.src) + ' (another estimator)'; }).join(', ') + '</div>';
+  var a = also(l, person), tw = ix().twin(l) && [l.address, l.city, l.bidNumber && 'bid ' + s(l.bidNumber)].map(s).filter(Boolean).join(' · '), h = tw ? '<div class="sub gc-er-at"><b>' + esc(tw) + '</b></div>' : ''; if (!a.length) return h;
+  return h + '<div class="sub gc-er-also">also from ' + a.map(function(x){ return (x.may ? '<a href="#" data-er="lead" data-x="' + esc(x.id) + '" title="Open that lead too">' + esc(x.src) + (x.no ? ' (' + esc(x.no) + ')' : '') + '</a>' : esc(x.src) + ' (another estimator)') + (x.to ? ', <b>also due to ' + esc(x.to) + '</b>' : ''); }).join(', ') + '</div>';
 }
 function estHtml(l, person){
   var it = itemsOf(l, person), z = it.filter(function(x){ return !x.old; })[0], st = ix().of(l).status, amt = seesAmt(), h = '';
+  /* what was typed when it went out is the bid; our estimate may say something else */
+  var bid = st === 'Submitted' ? num((ix().group(l).filter(function(x){ return num(x.bidAmount) > 0; })[0] || {}).bidAmount) : 0;
   if (z) {
-    h = '<div class="gc-er-amt">' + (amt && z.total > 0 ? money0(z.total) : z.kind === 'file' ? '<span class="gc-er-none">' + esc(z.name) + '</span>' : amt ? '<span class="gc-er-none">no amount yet</span>' : 'Estimate') + '</div>'
+    h = '<div class="gc-er-amt">' + (amt && bid > 0 && Math.abs(bid - z.total) >= 1 ? money0(bid) + '<div class="gc-er-none">' + (z.total > 0 ? 'our estimate: ' + money0(z.total) : esc(z.name)) + '</div>' : amt && z.total > 0 ? money0(z.total) : z.kind === 'file' ? '<span class="gc-er-none">' + esc(z.name) + '</span>' : amt ? '<span class="gc-er-none">no amount yet</span>' : 'Estimate') + '</div>'
       + '<div class="gc-er-b">' + btn('pdf', z.kind === 'file' && !isPdf(z) ? 'Open' : 'PDF', 'See the estimate here: ' + z.name) + btn('edit', 'Edit', z.kind === 'file' ? 'Read this file into an estimate you can change' : 'Open this estimate in the builder') + (st === 'Submitted' ? '' : btn('sub', 'Submitted', 'It went out: mark the bid submitted')) + btn('more', 'More ▾', 'Open lead, plans, other estimates') + '</div>';
-  } else h = '<div class="gc-er-b">' + btn('start', 'Start estimate', 'A new estimate tied to this bid') + btn('add', 'Add PDF', 'Our estimate as a PDF or Excel file; you can drop it on this row') + btn('more', 'More ▾', 'Open lead, plans, mark submitted') + '</div>';
+  } else h = (amt && bid > 0 ? '<div class="gc-er-amt">' + money0(bid) + '</div>' : '') + '<div class="gc-er-b">' + btn('start', 'Start estimate', 'A new estimate tied to this bid') + btn('add', 'Add PDF', 'Our estimate as a PDF or Excel file; you can drop it on this row') + btn('more', 'More ▾', 'Open lead, plans, mark submitted') + '</div>';
   arr(UP[l.id]).forEach(function(u){ h += '<div class="gc-er-up' + (u.state === 'up' ? '' : ' bad') + '" role="status">' + (u.state === 'up' ? 'Saving ' + esc(u.name) + ' …' : esc(u.name) + ' ' + esc(u.msg) + ' ' + (u.state === 'no' ? '' : btn('retry', 'Try again', '', u.id) + ' ') + (u.state === 'wait' ? '' : btn('drop', 'Leave it out', '', u.id))) + '</div>'; });
   return '<div class="gc-er-est">' + h + '</div>';
 }
@@ -156826,7 +156841,7 @@ function act(k, l, x, b){
 }
 D.addEventListener('click', function(ev){
   var t = ev.target, b = t && t.closest ? t.closest('[data-er]') : null, m = D.getElementById('gc-er-menu');
-  if (!b) { if (m && !m.contains(t)) closeMenu(); return; }
+  if (!b) { if (m && !m.contains(t)) closeMenu(); var fl = t && t.closest ? t.closest('[data-er-file]') : null; if (fl) { ev.preventDefault(); ev.stopPropagation(); if (typeof W._gcOpenRef === 'function') W._gcOpenRef(fl.getAttribute('data-er-file'), fl.getAttribute('data-x')); } return; }
   var k = b.getAttribute('data-er'), x = b.getAttribute('data-x') || '';
   if (CK && CK.o.contains(b)) { ev.preventDefault(); ev.stopPropagation();
     if (k === 'ckback') shut(); else if (k === 'ckfile') seeIt(CK.l, CK.x); else if (k === 'ckhave') { var h = CK.res.have, l0 = CK.l; shut(); leaveFor(l0.id); W._gcEST3.open(h.id); } else if (k === 'ckadd') { CK.lines.push({ d: '', q: 1, u: '', c: 0 }); draw(); var a = CK.o.querySelectorAll('[data-er-l="d"]'); a[a.length - 1].focus(); } else if (k === 'ckdel') { CK.lines.splice(+b.closest('tr').getAttribute('data-i'), 1); draw(); } else if (k === 'save') saveCheck(); else if (k === 'cktot') saveTotal(); return; }
@@ -156842,10 +156857,15 @@ W.addEventListener('popstate', function(){ closeMenu(); });
 }, true); });
 
 /* ── Leads: the same words there ── */
+/* on the lead's own page: our own files stay in reach after the bid is won or lost and left the card (who may see the amounts and the lead only) */
+function fileLine(l, stage){
+  if (stage !== undefined || !seesAmt() || !mayLead(l, LA().who ? LA().who() : '')) return ''; var a = arr(l.ourEst).filter(function(f){ return f && s(f.ref) && !f.removedAt; }); if (!a.length) return '';
+  return '<div class="note">Our estimate (staff only): ' + a.map(function(f){ return '<a href="#" data-er-file="' + esc(f.ref) + '" data-x="' + esc(f.name) + '">' + esc(f.name) + '</a>' + (num(f.amount) > 0 ? ' ' + money0(f.amount) : ''); }).join(', ') + '</div>';
+}
 function chip(l, stage){
-  try { if (!l || !W._gcIsBidLead || !W._gcIsBidLead(l)) return ''; var r = W._gcBidStatus(l); if (r.status !== 'Estimating' && r.status !== 'Submitted') return ''; var t = label(r), full = 'Bid: ' + r.status + (t && low(t).indexOf(low(r.status)) !== 0 ? ', ' + t : day(r.at) ? ' ' + day(r.at) : '');
+  try { if (!l || !W._gcIsBidLead || !W._gcIsBidLead(l)) return ''; var r = W._gcBidStatus(l); if (stage === undefined ? r.status !== 'Estimating' && r.status !== 'Submitted' : r.status !== 'Estimating' && r.status !== 'Submitted' && !(r.status === 'Reviewing' && /^(Estimating|Estimate Sent)$/.test(stage))) return fileLine(l, stage); var t = label(r), full = 'Bid: ' + r.status + (t && low(t).indexOf(low(r.status)) !== 0 ? ', ' + t : day(r.at) ? ' ' + day(r.at) : '');
     if (stage === r.status) return '';   /* the list says it already */
-    return '<div class="gclu-nt" data-er-chip="' + esc(l.id) + '" title="' + esc(full) + '">' + esc(stage === undefined ? full : 'Bid: ' + r.status) + '</div>'; } catch (e) { return ''; }
+    return '<div class="gclu-nt" data-er-chip="' + esc(l.id) + '" title="' + esc(full) + '">' + esc(stage === undefined ? full : 'Bid: ' + r.status) + '</div>' + fileLine(l, stage); } catch (e) { return ''; }
 }
 function css(){
   if (D.getElementById('gc-er-css')) return; var e = D.createElement('style'); e.id = 'gc-er-css';
@@ -199396,7 +199416,7 @@ function esFor(l, ctx, jobs, projs){
   if (s(l.estimateId)) eids[s(l.estimateId)] = 1;
   arr(projs).forEach(function(p){ if (p && pids[s(p.id)]) { if (s(p.estimateId)) eids[s(p.estimateId)] = 1; if (s(p._lastEstId)) eids[s(p._lastEstId)] = 1; } });
   psJobsOf(l, jobs, projs, false).forEach(function(j){ if (s(j.crmEstId)) eids[s(j.crmEstId)] = 1; });   /* bid items posted for sub prices */
-  var hit = ctx.list.filter(function(e){ return esActive(e, ctx.dead) && (eids[s(e.id)] || [e.leadId, e.gdocLeadId, e.estinLeadId].some(function(x){ return s(x) && s(x) === lid; })
+  var hit = ctx.list.filter(function(e){ return esActive(e, ctx.dead) && (!W._gcEstRowCore || W._gcEstRowCore.lines(e) > 0 || W._gcEstRowCore.total(e) > 0) /* patch ESTROW: not an empty row */ && (eids[s(e.id)] || [e.leadId, e.gdocLeadId, e.estinLeadId].some(function(x){ return s(x) && s(x) === lid; })
     || [e.pid, e.projectId].some(function(x){ return s(x) && (s(x) === lid || pids[s(x)]); })); })
     .sort(function(a, b){ return esStamp(b).localeCompare(esStamp(a)); })[0];
   if (hit) { var hu = seCreator(hit); return { id: s(hit.id), name: esName(hit), via: 'estimate', by: hu ? s(hu.name) : '', byEmail: hu ? low(hu.email) : '' }; }
@@ -210417,7 +210437,7 @@ function mergeInto(list, keeperId, ids, by, at){
   if (notes.length) { if ('notes' in keep || !('note' in keep)) keep.notes = notes.join('\n'); else keep.note = notes.join('\n'); }
   var all = [keep].concat(others);
   keep.activity = uniqBy([].concat.apply([], all.map(function(l){ return arr(l.activity); })), function(a){ var t = Date.parse(s(a.at)); return (isFinite(t) ? Math.floor(t / 1000) : s(a.at)) + '|' + s(a.type) + '|' + s(a.text) + '|' + s(a.by); /* PRIODUP */ }).sort(function(a, b){ return tms(a.at) - tms(b.at); }).slice(-200);
-  ['files', 'plansLinks', 'contacts', 'estimates', 'stageHistory', 'coAssignees'].forEach(function(f){
+  ['files', 'ourEst' /* patch ESTROW */, 'plansLinks', 'contacts', 'estimates', 'stageHistory', 'coAssignees'].forEach(function(f){
     var merged = uniqBy([].concat.apply([], all.map(function(l){ return arr(l[f]); })), function(x){ return typeof x === 'object' ? s(x.ref || x.url || x.id || x.email || x.name) || JSON.stringify(x) : s(x); });
     if (merged.length) keep[f] = merged;
   });
@@ -210983,7 +211003,7 @@ function mergeLeads(keeper, others, o){
   k.gcs = gcs; k.trades = tradesOf(k).slice(0, 40);
   var nm = cleanTitle(s(keeper.name || keeper.title), cityOf(keeper)); if (nm && nm !== s(keeper.name || keeper.title)) { k.nameWas = s(keeper.name || keeper.title); if ('name' in keeper || !('title' in keeper)) k.name = nm; else k.title = nm; }
   var key = function(x){ return typeof x === 'object' ? s(x.hash || x.ref || x.url || x.id || x.subject + '|' + x.date || x.email || x.name) || JSON.stringify(x) : low(x); };
-  ['docs', 'files', 'plansLinks', 'emails', 'contacts', 'coAssignees', 'stageHistory', 'matchNotes'].forEach(function(f){
+  ['docs', 'files', 'ourEst', 'plansLinks', 'emails', 'contacts', 'coAssignees', 'stageHistory', 'matchNotes'].forEach(function(f){
     var m = uniq([].concat.apply([], all.map(function(l){ return arr(l[f]); })), key); if (m.length) k[f] = m;
   });
   k.sources = uniq([].concat.apply([], all.map(function(l){ return arr(l.sources).concat([l.source]); })).filter(Boolean));

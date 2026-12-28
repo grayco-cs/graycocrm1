@@ -72,7 +72,7 @@ function groups(list){
   return out;
 }
 /* the other leads of the same project a person may open; the ones he may not are only named */
-function also(l, person){ return ix().group(l).filter(function(x){ return x.id !== l.id; }).map(function(x){ return { id: x.id, src: s(x.source || x.leadSource) || 'another lead', no: s(x.bidNumber), may: mayLead(x, person) }; }); }
+function also(l, person){ return ix().group(l).filter(function(x){ return x.id !== l.id; }).map(function(x){ return { id: x.id, src: s(x.source || x.leadSource) || 'another lead', no: s(x.bidNumber), to: s(x.dueToCompany) && low(x.dueToCompany) !== low(l.dueToCompany) ? s(x.dueToCompany) : '', may: mayLead(x, person) }; }); }
 /* amounts: the roles that see estimate amounts today (never a superintendent or the field) */
 function seesAmt(){
   try { if (W._gcSeesMoney && W._gcSeesMoney.no && W._gcSeesMoney.no()) return false; } catch (e) {}
@@ -131,15 +131,17 @@ var btn = function(k, t, tip, x){ return '<button type="button" data-er="' + k +
 function isPdf(x){ return /\.pdf$/i.test(s(x.name)) || /pdf/i.test(s(x.f && x.f.type)); }
 function whyHtml(l){ var t = label(ix().of(l)); return t ? '<div class="gc-er-why">' + esc(t) + '</div>' : ''; }
 function alsoHtml(l, person){
-  var a = also(l, person); if (!a.length) return '';
-  return '<div class="sub gc-er-also">also from ' + a.map(function(x){ return x.may ? '<a href="#" data-er="lead" data-x="' + esc(x.id) + '" title="Open that lead too">' + esc(x.src) + (x.no ? ' (' + esc(x.no) + ')' : '') + '</a>' : esc(x.src) + ' (another estimator)'; }).join(', ') + '</div>';
+  var a = also(l, person), tw = ix().twin(l) && [l.address, l.city, l.bidNumber && 'bid ' + s(l.bidNumber)].map(s).filter(Boolean).join(' · '), h = tw ? '<div class="sub gc-er-at"><b>' + esc(tw) + '</b></div>' : ''; if (!a.length) return h;
+  return h + '<div class="sub gc-er-also">also from ' + a.map(function(x){ return (x.may ? '<a href="#" data-er="lead" data-x="' + esc(x.id) + '" title="Open that lead too">' + esc(x.src) + (x.no ? ' (' + esc(x.no) + ')' : '') + '</a>' : esc(x.src) + ' (another estimator)') + (x.to ? ', <b>also due to ' + esc(x.to) + '</b>' : ''); }).join(', ') + '</div>';
 }
 function estHtml(l, person){
   var it = itemsOf(l, person), z = it.filter(function(x){ return !x.old; })[0], st = ix().of(l).status, amt = seesAmt(), h = '';
+  /* what was typed when it went out is the bid; our estimate may say something else */
+  var bid = st === 'Submitted' ? num((ix().group(l).filter(function(x){ return num(x.bidAmount) > 0; })[0] || {}).bidAmount) : 0;
   if (z) {
-    h = '<div class="gc-er-amt">' + (amt && z.total > 0 ? money0(z.total) : z.kind === 'file' ? '<span class="gc-er-none">' + esc(z.name) + '</span>' : amt ? '<span class="gc-er-none">no amount yet</span>' : 'Estimate') + '</div>'
+    h = '<div class="gc-er-amt">' + (amt && bid > 0 && Math.abs(bid - z.total) >= 1 ? money0(bid) + '<div class="gc-er-none">' + (z.total > 0 ? 'our estimate: ' + money0(z.total) : esc(z.name)) + '</div>' : amt && z.total > 0 ? money0(z.total) : z.kind === 'file' ? '<span class="gc-er-none">' + esc(z.name) + '</span>' : amt ? '<span class="gc-er-none">no amount yet</span>' : 'Estimate') + '</div>'
       + '<div class="gc-er-b">' + btn('pdf', z.kind === 'file' && !isPdf(z) ? 'Open' : 'PDF', 'See the estimate here: ' + z.name) + btn('edit', 'Edit', z.kind === 'file' ? 'Read this file into an estimate you can change' : 'Open this estimate in the builder') + (st === 'Submitted' ? '' : btn('sub', 'Submitted', 'It went out: mark the bid submitted')) + btn('more', 'More ▾', 'Open lead, plans, other estimates') + '</div>';
-  } else h = '<div class="gc-er-b">' + btn('start', 'Start estimate', 'A new estimate tied to this bid') + btn('add', 'Add PDF', 'Our estimate as a PDF or Excel file; you can drop it on this row') + btn('more', 'More ▾', 'Open lead, plans, mark submitted') + '</div>';
+  } else h = (amt && bid > 0 ? '<div class="gc-er-amt">' + money0(bid) + '</div>' : '') + '<div class="gc-er-b">' + btn('start', 'Start estimate', 'A new estimate tied to this bid') + btn('add', 'Add PDF', 'Our estimate as a PDF or Excel file; you can drop it on this row') + btn('more', 'More ▾', 'Open lead, plans, mark submitted') + '</div>';
   arr(UP[l.id]).forEach(function(u){ h += '<div class="gc-er-up' + (u.state === 'up' ? '' : ' bad') + '" role="status">' + (u.state === 'up' ? 'Saving ' + esc(u.name) + ' …' : esc(u.name) + ' ' + esc(u.msg) + ' ' + (u.state === 'no' ? '' : btn('retry', 'Try again', '', u.id) + ' ') + (u.state === 'wait' ? '' : btn('drop', 'Leave it out', '', u.id))) + '</div>'; });
   return '<div class="gc-er-est">' + h + '</div>';
 }
@@ -254,7 +256,7 @@ function act(k, l, x, b){
 }
 D.addEventListener('click', function(ev){
   var t = ev.target, b = t && t.closest ? t.closest('[data-er]') : null, m = D.getElementById('gc-er-menu');
-  if (!b) { if (m && !m.contains(t)) closeMenu(); return; }
+  if (!b) { if (m && !m.contains(t)) closeMenu(); var fl = t && t.closest ? t.closest('[data-er-file]') : null; if (fl) { ev.preventDefault(); ev.stopPropagation(); if (typeof W._gcOpenRef === 'function') W._gcOpenRef(fl.getAttribute('data-er-file'), fl.getAttribute('data-x')); } return; }
   var k = b.getAttribute('data-er'), x = b.getAttribute('data-x') || '';
   if (CK && CK.o.contains(b)) { ev.preventDefault(); ev.stopPropagation();
     if (k === 'ckback') shut(); else if (k === 'ckfile') seeIt(CK.l, CK.x); else if (k === 'ckhave') { var h = CK.res.have, l0 = CK.l; shut(); leaveFor(l0.id); W._gcEST3.open(h.id); } else if (k === 'ckadd') { CK.lines.push({ d: '', q: 1, u: '', c: 0 }); draw(); var a = CK.o.querySelectorAll('[data-er-l="d"]'); a[a.length - 1].focus(); } else if (k === 'ckdel') { CK.lines.splice(+b.closest('tr').getAttribute('data-i'), 1); draw(); } else if (k === 'save') saveCheck(); else if (k === 'cktot') saveTotal(); return; }
@@ -270,10 +272,15 @@ W.addEventListener('popstate', function(){ closeMenu(); });
 }, true); });
 
 /* ── Leads: the same words there ── */
+/* on the lead's own page: our own files stay in reach after the bid is won or lost and left the card (who may see the amounts and the lead only) */
+function fileLine(l, stage){
+  if (stage !== undefined || !seesAmt() || !mayLead(l, LA().who ? LA().who() : '')) return ''; var a = arr(l.ourEst).filter(function(f){ return f && s(f.ref) && !f.removedAt; }); if (!a.length) return '';
+  return '<div class="note">Our estimate (staff only): ' + a.map(function(f){ return '<a href="#" data-er-file="' + esc(f.ref) + '" data-x="' + esc(f.name) + '">' + esc(f.name) + '</a>' + (num(f.amount) > 0 ? ' ' + money0(f.amount) : ''); }).join(', ') + '</div>';
+}
 function chip(l, stage){
-  try { if (!l || !W._gcIsBidLead || !W._gcIsBidLead(l)) return ''; var r = W._gcBidStatus(l); if (r.status !== 'Estimating' && r.status !== 'Submitted') return ''; var t = label(r), full = 'Bid: ' + r.status + (t && low(t).indexOf(low(r.status)) !== 0 ? ', ' + t : day(r.at) ? ' ' + day(r.at) : '');
+  try { if (!l || !W._gcIsBidLead || !W._gcIsBidLead(l)) return ''; var r = W._gcBidStatus(l); if (stage === undefined ? r.status !== 'Estimating' && r.status !== 'Submitted' : r.status !== 'Estimating' && r.status !== 'Submitted' && !(r.status === 'Reviewing' && /^(Estimating|Estimate Sent)$/.test(stage))) return fileLine(l, stage); var t = label(r), full = 'Bid: ' + r.status + (t && low(t).indexOf(low(r.status)) !== 0 ? ', ' + t : day(r.at) ? ' ' + day(r.at) : '');
     if (stage === r.status) return '';   /* the list says it already */
-    return '<div class="gclu-nt" data-er-chip="' + esc(l.id) + '" title="' + esc(full) + '">' + esc(stage === undefined ? full : 'Bid: ' + r.status) + '</div>'; } catch (e) { return ''; }
+    return '<div class="gclu-nt" data-er-chip="' + esc(l.id) + '" title="' + esc(full) + '">' + esc(stage === undefined ? full : 'Bid: ' + r.status) + '</div>' + fileLine(l, stage); } catch (e) { return ''; }
 }
 function css(){
   if (D.getElementById('gc-er-css')) return; var e = D.createElement('style'); e.id = 'gc-er-css';
