@@ -133,12 +133,13 @@ iframe.prev{width:100%;height:420px;border:1px solid var(--edge);border-radius:1
 .money3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .money div,.money3 div{background:var(--bg);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:4px;min-width:0}
 .money b,.money3 b{font-size:17px;overflow-wrap:anywhere}
+@media(max-width:480px){.money3{grid-template-columns:1fr;gap:6px}.money3 div{flex-direction:row;justify-content:space-between;align-items:center;gap:10px}.money3 b{white-space:nowrap;overflow-wrap:normal}}   /* three amounts side by side broke "$3,200.0 / 0" over two lines on a phone */
 .line{display:flex;justify-content:space-between;gap:10px;font-size:14px;border-top:1px solid var(--rule);padding-top:10px}
 .line > span:last-child{font-weight:600;text-align:right}
 .how{background:var(--navy);color:#fff;border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.45}
 .box{border:1px solid var(--edge);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:6px}
-dl.info{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;font-size:14px}
-dl.info dt{color:var(--mute)}dl.info dd{margin:0;overflow-wrap:anywhere;font-weight:600}
+dl.info,dl.kv{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;font-size:14px}
+dl.info dt,dl.kv dt{color:var(--mute)}dl.info dd,dl.kv dd{margin:0;overflow-wrap:anywhere;font-weight:600}
 nav.tabs{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--edge);padding:6px 4px calc(10px + env(safe-area-inset-bottom,0px));z-index:5}
 nav.tabs .in{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
 nav.tabs button{min-height:48px;border:none;background:transparent;font-family:inherit;border-radius:10px;cursor:pointer;color:var(--mute);font-weight:500;font-size:13px;position:relative}
@@ -242,6 +243,7 @@ ul.tips{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;fo
 .lang{white-space:nowrap}
 [dir="rtl"] .hbtns{right:auto;left:12px}[dir="rtl"] .hbtns.l{left:auto;right:12px}
 [dir="rtl"] body{text-align:right}
+[dir="rtl"] [data-gc-esign],[dir="rtl"] [data-gc-cancel],[dir="rtl"] [data-gc-cancel-copy],[dir="rtl"] label.sel-agree,[dir="rtl"] [data-i18n-legal]{direction:ltr;text-align:left}
 [dir="rtl"] .sel-opt,[dir="rtl"] .jobrow{text-align:right}
 [dir="rtl"] input[type="tel"],[dir="rtl"] input[type="email"],[dir="rtl"] input[inputmode="numeric"],[dir="rtl"] input[inputmode="decimal"]{direction:ltr;text-align:right}
 @media (min-width:1000px){[dir="rtl"] .hbtns{left:28px;right:auto}[dir="rtl"] .hbtns.l{right:28px;left:auto}}
@@ -348,7 +350,7 @@ var ACC = '/.netlify/functions/portal-access';
 var OFFICE = '901-585-0944';
 /* patch PAYCARD: "We do not take credit cards yet" — or, once an admin saves a pay link in the CRM, 💳 Pay by credit card */
 function payCardH(){ if (V && V.payNow && V.payNow.on) return [h('span', { style: 'display:block;margin-top:8px', 'data-pp-online': '1' }, [h('b', { text: '💳 Pay online: ' }), 'card or bank account (ACH) — tap ', h('b', { text: 'Pay now' }), (V.payNow.cardFee && V.payNow.cardFee.card ? ' on an invoice below. Bank account: no fee. Card: a ' + V.payNow.cardFee.card.pct + '% card fee is added — you see it before you pay.' : ' on an invoice below. You pay the amount due, no extra fee.')])];   /* patch PORTALREVIEW: the card fee, said up front */   /* patch PORTALPAY */
-  var c = V && V.payCard; if (!(c && /^https:\/\//.test(c.url || ''))) return [h('span', { class: 'muted', style: 'display:block;margin-top:6px', text: 'We do not take credit cards yet.' })];
+  var c = V && V.payCard; if (!(c && /^https:\/\//.test(c.url || ''))) return [h('span', { style: 'display:block;margin-top:6px', text: 'We do not take credit cards yet.' })];
   return [h('span', { style: 'display:block;margin-top:8px' }, [h('b', { text: 'We accept credit cards. ' }), c.note ? c.note + ' ' : '']), h('a', { class: 'btn', href: c.url, target: '_blank', rel: 'noopener', style: 'display:inline-block;margin-top:6px', text: '💳 Pay by credit card' })]; }
 var V = null, PHOTOS = null, TAB = 'home', token = '', session = '', JOBS = null, PID = '', MSGS = null, UNREAD = 0, UNREADQ = 0, PMMODE = false;   /* patch PROPMGR: 🏢 a property manager's Home */
 var S = {
@@ -357,7 +359,7 @@ var S = {
     code: '6-digit code', signIn: 'Sign in', other: 'Use a different e-mail or number', resend: 'Send a new code', badCode: 'That code is not right or has run out. Ask for a new one.', wait: 'Too many tries. Wait a few minutes.',
     needWho: 'Enter your e-mail or mobile number.', signOut: 'Sign out', pick: 'Your projects', pickNote: 'Pick a project to open it.', home: 'Home', photos: 'Photos', docs: 'Documents', pay: 'Payments', msgs: 'Messages',
     device: 'Confirm this phone', deviceNote: 'The first time this link opens on a new phone or computer, we send a 6-digit code to {to}.', deviceSend: 'Send the code', remember: 'This phone is remembered after that.',
-    notActive: 'This link is not active — call GrayCo ' + OFFICE, msgPh: 'Write a message to your GrayCo team', send: 'Send', noMsgs: 'No messages yet. Write to your Project Manager here.', you: 'You', read: 'Read', sentM: 'Sent',
+    notActive: 'This link is not active — call GrayCo ' + OFFICE, msgPh: 'Write a message to your GrayCo team', msgNoSig: 'No signal — nothing was saved. Try again.', msgFail: 'Your message did not go through. Check your signal and tap Send again, or call GrayCo ' + OFFICE + '.', msgLoadFail: 'We could not load your messages. Check your signal — we keep trying.', send: 'Send', noMsgs: 'No messages yet. Write to your Project Manager here.', you: 'You', read: 'Read', sentM: 'Sent',
     yourTeam: 'your GrayCo team', loadFail: 'We could not load your job just now. Check your signal and try again, or call GrayCo ' + OFFICE + '.', photosAll: 'Every photo of your job', seeAll: 'See your job photos',
     allProjects: '‹ All projects', emailL: 'E-mail or mobile number', pwL: 'Password', fcT: 'One more step', fcNote: 'If what you typed matches our records, a code is on its way. We send only a few codes a day, so use the newest one you got. Nothing after 5 minutes? Call (901) 585-0944.', fcOwn: 'Already have your own password? Go back and type that one.', fcHelp: 'No code after a few minutes? Open the link we sent you, or call the office: {name}', fcNoMore: 'No more codes can be sent today. The last code still works for 10 minutes after it was sent. Or open the link we sent you, or call the office: 901-585-0944.', fcHour: 'No new code was sent: that is enough for one hour. The last code still works for 10 minutes after it was sent. Please wait an hour and ask again, or open the link we sent you, or call the office: 901-585-0944.', /* patch FIRSTCODE: the starting password is told in the invitation only, never on this public page */ forgot: 'Forgot password?', sendReset: '📧 E-mail me a reset link', back2: '‹ Back to sign in',
     ownPw: 'Make your own password', ownPwNote: 'You signed in with your starter password. You can pick your own password (8 or more characters) — or keep using the starter one.', newPw: 'New password', savePw: 'Save password', later: 'Not now', pwSaved: 'Your password is saved.', setPwT: 'Set your own password', setPwNote: 'You signed in with the starting password GrayCo gave you. Before you go on, pick your own password — 8 or more characters, not your first name. You will use it from now on.', setPw2: 'Type it again', setPwGo: 'Save and continue', setPwShort: 'Use at least 8 characters.', setPwSame: 'The two passwords do not match.', setPwStarter: 'Pick a password that is not the starting one (not your first name).', signupBtn: 'New subcontractor? Create your account' },
@@ -366,7 +368,7 @@ var S = {
     code: 'Código de 6 dígitos', signIn: 'Entrar', other: 'Usar otro correo o número', resend: 'Enviar un código nuevo', badCode: 'Ese código no es correcto o ya venció. Pida uno nuevo.', wait: 'Demasiados intentos. Espere unos minutos.',
     needWho: 'Escriba su correo o número de celular.', signOut: 'Salir', pick: 'Sus proyectos', pickNote: 'Escoja un proyecto para abrirlo.', home: 'Inicio', photos: 'Fotos', docs: 'Documentos', pay: 'Pagos', msgs: 'Mensajes',
     device: 'Confirme este teléfono', deviceNote: 'La primera vez que este enlace se abre en un teléfono o computadora nueva, enviamos un código de 6 dígitos a {to}.', deviceSend: 'Enviar el código', remember: 'Después, este teléfono queda recordado.',
-    notActive: 'Este enlace no está activo — llame a GrayCo ' + OFFICE, msgPh: 'Escriba un mensaje a su equipo de GrayCo', send: 'Enviar', noMsgs: 'Todavía no hay mensajes. Escríbale a su Gerente de Proyecto aquí.', you: 'Usted', read: 'Leído', sentM: 'Enviado',
+    notActive: 'Este enlace no está activo — llame a GrayCo ' + OFFICE, msgPh: 'Escriba un mensaje a su equipo de GrayCo', msgNoSig: 'Sin señal: no se guardó nada. Intente otra vez.', msgFail: 'Su mensaje no se envió. Revise su señal y toque Enviar otra vez, o llame a GrayCo ' + OFFICE + '.', msgLoadFail: 'No pudimos cargar sus mensajes. Revise su señal: seguimos intentando.', send: 'Enviar', noMsgs: 'Todavía no hay mensajes. Escríbale a su Gerente de Proyecto aquí.', you: 'Usted', read: 'Leído', sentM: 'Enviado',
     yourTeam: 'su equipo de GrayCo', loadFail: 'No pudimos cargar su trabajo. Revise su señal e intente otra vez, o llame a GrayCo ' + OFFICE + '.', photosAll: 'Todas las fotos de su trabajo', seeAll: 'Ver las fotos de su trabajo',
     allProjects: '‹ Todos los proyectos', emailL: 'Correo o número de celular', pwL: 'Contraseña', fcT: 'Un paso más', fcNote: 'Si lo que escribió coincide con nuestros registros, va un código en camino. Solo enviamos unos pocos códigos al día, así que use el más reciente que recibió. ¿Nada después de 5 minutos? Llame al (901) 585-0944.', fcOwn: '¿Ya tiene su propia contraseña? Regrese y escriba esa.', fcHelp: '¿No llega el código en unos minutos? Abra el enlace que le enviamos o llame a la oficina: {name}', fcNoMore: 'Hoy ya no se pueden enviar más códigos. El último código sirve 10 minutos desde que se envió. O abra el enlace que le enviamos, o llame a la oficina: 901-585-0944.', fcHour: 'No se envió otro código: ya son suficientes por una hora. El último código sirve 10 minutos desde que se envió. Espere una hora y pídalo de nuevo, o abra el enlace que le enviamos, o llame a la oficina: 901-585-0944.', forgot: '¿Olvidó la contraseña?', sendReset: '📧 Envíenme un enlace para cambiarla', back2: '‹ Volver a entrar',
     ownPw: 'Cree su propia contraseña', ownPwNote: 'Entró con su contraseña inicial. Puede escoger su propia contraseña (8 caracteres o más) — o seguir usando la inicial.', newPw: 'Contraseña nueva', savePw: 'Guardar contraseña', later: 'Ahora no', pwSaved: 'Su contraseña quedó guardada.', setPwT: 'Cree su propia contraseña', setPwNote: 'Entró con la contraseña inicial que GrayCo le dio. Antes de seguir, escoja su propia contraseña — 8 caracteres o más, que no sea su nombre. La usará de ahora en adelante.', setPw2: 'Escríbala otra vez', setPwGo: 'Guardar y seguir', setPwShort: 'Use 8 caracteres o más.', setPwSame: 'Las dos contraseñas no son iguales.', setPwStarter: 'Escoja una contraseña distinta a la inicial.', signupBtn: '¿Subcontratista nuevo? Cree su cuenta' }
@@ -537,6 +539,8 @@ function notActive(msg){
 
 /* ── SIGN IN (no password: a 6-digit code to the e-mail on file) ── */
 /* patch CODEDAY: the server said no code went out (this hour / today) → the text that says so; '' = the usual "if it fits, we sent it" */
+/* the answer to a sign-in takes 3 to 4 seconds on purpose (it never tells a stranger who has an account): the button says it is working */
+function waitBtn(b, word){ if (word) { if (!b.__w) b.__w = b.textContent; b.disabled = true; b.textContent = word; } else { b.disabled = false; if (b.__w) b.textContent = b.__w; b.__w = ''; } }
 function notSent(d){ return !d || !d.noMore ? '' : d.noMore === 'hour' ? 'fcHour' : 'fcNoMore'; }
 var SI_AT = [];
 function signin(step, who, l4d, noMore){
@@ -560,10 +564,13 @@ function signin(step, who, l4d, noMore){
     box.appendChild(h('button', { type: 'button', class: 'btn', id: 'siAddr', text: LANG === 'es' ? 'Entrar con su dirección' : 'Sign in with your address', on: { click: function(){ signin('addr'); } } }));   /* patch ESTFLOW */
     box.appendChild(h('div', { class: 'si-links', id: 'siLinks' }, [h('button', { type: 'button', class: 'si-link', id: 'siForgot', text: tr('forgot'), on: { click: function(){ signin('who', em.value.trim()); } } })]));
     function login(){
-      if (!em.value.trim() || !pw.value) { err.textContent = tr('needWho'); return; }
-      enter.disabled = true;
+      if (!em.value.trim() || !pw.value) { err.textContent = !em.value.trim() ? tr('needWho') : LANG === 'es' ? 'Escriba su contraseña.' : 'Type your password.';
+        /* somebody invited by e-mail ("sign in with this e-mail — we send you a sign-in code") has no password: the code is one tap away */
+        if (em.value.trim() && !$('siNoPw')) err.parentNode.insertBefore(h('button', { type: 'button', class: 'btn', id: 'siNoPw', style: 'width:100%;margin-top:8px', text: LANG === 'es' ? '¿Todavía sin contraseña? Reciba un código' : 'No password yet? Get a code instead', on: { click: function(){ signin('who', em.value.trim()); } } }), err.nextSibling);
+        return; }
+      waitBtn(enter, LANG === 'es' ? 'Un momento…' : 'One moment…');
       post(ACC, { action: 'signin-password', email: em.value.trim(), password: pw.value, lang: LANG, app: APPMODE || undefined }).then(function(r){
-        enter.disabled = false;
+        waitBtn(enter);
         if (r.data.ok && r.data.step === 'code') { GAVE_PW = pw.value; return signin('first', em.value.trim(), '', notSent(r.data)); }   /* patch FIRSTCODE: a starting password opens nothing by itself — the code sent to the e-mail / mobile on the job does */
         if (!r.data.ok || !r.data.session) { err.textContent = r.data.error || tr('badCode');
           if (r.data.supplier) { if (!$('siBidsGo')) err.parentNode.insertBefore(h('a', { id: 'siBidsGo', class: 'btn gold', href: 'https://bids.grayco-cs.com', text: '🏗 ' + (document.documentElement.lang === 'es' ? 'Abrir bids.grayco-cs.com' : 'Open bids.grayco-cs.com') }), err.nextSibling); return; }   /* patch SUPPORTAL: a supplier → the bid site */
@@ -573,7 +580,7 @@ function signin(step, who, l4d, noMore){
         store('gc_portal_starter', r.data.starter ? '1' : '');
         store('gc_portal_must', r.data.kind === 'customer' && r.data.mustChange ? '1' : ''); GAVE_PW = r.data.mustChange ? pw.value : '';   /* patch OWNANS: GrayCo's starting password → set your own first */
         route(r.data.kind);
-      }, function(){ enter.disabled = false; err.textContent = tr('loadFail'); });
+      }, function(){ waitBtn(enter); err.textContent = tr('loadFail'); });
     }
     /* SIGNUPVERIFY: a sign-up that has not confirmed its e-mail yet — "Resend link" (the server limits it to one a minute) */
     function svOffer(){
@@ -656,13 +663,13 @@ function signin(step, who, l4d, noMore){
     box.appendChild(h('button', { type: 'button', class: 'btn', id: 'siBack', text: tr('back2'), on: { click: function(){ signin('pw', inp.value.trim()); } } }));
     function send(){
       var w = inp.value.trim(); if (!w) { err.textContent = tr('needWho'); return; }
-      go.disabled = true;
+      waitBtn(go, LANG === 'es' ? 'Enviando…' : 'Sending…');
       post(ACC, { action: 'signin-start', who: w }).then(function(r){
-        go.disabled = false;
+        waitBtn(go);
         if (r.status === 429) { err.textContent = tr('wait'); return; }
         if (r.status >= 400) { err.textContent = r.data.error || tr('needWho'); return; }
         signin('code', w, '', notSent(r.data));
-      }, function(){ go.disabled = false; err.textContent = tr('loadFail'); });
+      }, function(){ waitBtn(go); err.textContent = tr('loadFail'); });
     }
     go.addEventListener('click', send);
     inp.addEventListener('keydown', function(e){ if (e.key === 'Enter') send(); });
@@ -845,12 +852,35 @@ function coBrand(c){
   if (hd) { hd.setAttribute('src', c.logo); hd.setAttribute('alt', c.legal); }
   if (ft) ft.innerHTML = CO0.foot.replace('GrayCo Construction Services, LLC', c.legal.replace(/[<>&]/g, '')).replace('TN #85034 BCB &middot; AR #0486990627 &middot; MS #27769', String(c.license || '').replace(/[<>&]/g, ''));
 }
+/* a page left open (the phone in a pocket for a day): taken out again, or a tab tapped, more than two minutes after the job was last read →
+   it is read again, and drawn again only when something changed. Never over something the customer is doing: a sheet or picture that is open,
+   words typed, a box ticked, a signature. No timer. */
+var V_AT = 0, V_BUSY = false;
+function busyPage(){
+  var m = $('main'), a = document.activeElement; if (!m) return true;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+  if (V_BUSY) return true;   /* something typed, ticked or drawn since this tab was drawn */
+  return Array.prototype.some.call(document.body.children, function(x){ if (!x.offsetWidth || x.contains(m)) return false; var c = getComputedStyle(x); return c.position === 'fixed' && x.offsetHeight > window.innerHeight * .5; });
+}
+['input', 'change', 'pointerdown'].forEach(function(k){ document.addEventListener(k, function(e){ var t = e.target; if (t && $('main') && $('main').contains(t) && (k !== 'pointerdown' || t.tagName === 'CANVAS')) V_BUSY = true; }, true); });
+function freshen(){
+  if (document.hidden || !V || !V_AT || window.GCPartner || Date.now() - V_AT < 120e3 || busyPage()) return;
+  var pid = PID, was = V, say = function(v){ return JSON.stringify(v).replace(/([?&](?:token|sig|exp|expires|t|s)=)[^"&\\]*/gi, '$1').replace(/\/object\/sign\/[^"]*/g, ''); };
+  V_AT = Date.now(); if (TAB !== 'msgs') loadMsgs(false);
+  api('view').then(function(r){
+    if (!r.data || !r.data.ok || V !== was || PID !== pid) return;
+    if (TAB !== 'photos' || window.scrollY < 300) { PHOTOS = null; loadPhotos(); }
+    if (busyPage() || say(r.data) === say(was)) return;
+    var y = window.scrollY; V = r.data; draw(); window.scrollTo(0, y);
+  }, function(){});
+}
+document.addEventListener('visibilitychange', freshen); window.addEventListener('pageshow', freshen);
 window._gcPortalReload = function(){ return loadView(); };   /* patch ESTSIGN: a newer paper: the estimate card is read again too */
 function loadView(){
   $('main').innerHTML = window.GCLOAD;
   return api('view').then(function(r){
     if (!r.data || !r.data.ok) { notActive(r.data && r.data.error); return; }
-    V = r.data;
+    V = r.data; V_AT = Date.now();
     try { window.__gcPortalKind = { commercial: V.commercial === true }; } catch (e) {}   /* patch PORTALKIND2: for the signing block's E-SIGN wording */
     try { coBrand(V.company); } catch (e) {}   /* patch COTRAIN */
     var c = V.customer || {}, j = V.job || {};
@@ -1062,7 +1092,7 @@ function ownPwCard(){
   var err = h('div', { class: 'err' });
   var c = card(tr('ownPw'), [h('p', { class: 'muted', text: tr('ownPwNote') }), h('label', { class: 'fld' }, [h('span', { text: tr('newPw') }), pw]), err,
     h('div', { class: 'btns' }, [h('button', { type: 'button', class: 'btn gold', id: 'ownPwSave', text: tr('savePw'), on: { click: function(){
-      acc('c-password', { password: pw.value }).then(function(r){ if (!r.data.ok) { err.textContent = r.data.error || ''; return; } store('gc_portal_starter', ''); c.innerHTML = ''; c.appendChild(h('div', { class: 'muted', text: tr('pwSaved') })); });
+      acc('c-password', { password: pw.value }).then(function(r){ if (!r.data.ok) { err.textContent = r.data.error || ''; return; } store('gc_portal_starter', ''); c.innerHTML = ''; c.appendChild(h('div', { class: 'muted', text: tr('pwSaved') })); }, function(){ err.textContent = tr('msgNoSig'); });
     } } }), h('button', { type: 'button', class: 'btn', id: 'ownPwLater', text: tr('later'), on: { click: function(){ store('gc_pw_card_off', '1'); if (c.parentNode) c.parentNode.removeChild(c); } } })])]);
   c.id = 'ownPwCard';
   return c;
@@ -1595,7 +1625,7 @@ function comEsign(el){
 /* Payments for a GC / commercial customer: the pay apps (the #g= project page's list — retainage held / released, ✅ Approve, the PDF in the
    document chosen on the job: AIA-style G702 / G703 or the standard pay app), change orders, invoices and payments — never the
    homeowner lines (cash to the PM, "no credit cards yet", the 15-day reminder) */
-var PA_MSG = {};
+var PA_MSG = {}, PA_KEEP = {};   /* PA_KEEP: the name and note typed, kept when the card is drawn again */
 function payAppsCard(){
   var P = V.payApps; if (!P) return null;
   var es = LANG === 'es', R = P.retainage || {};
@@ -1612,17 +1642,18 @@ function payAppsCard(){
     it.appendChild(h('div', { class: 'muted', text: [x.formatLabel, 'This period ' + usd(x.amount), x.retainage ? 'retainage held ' + usd(x.retainage) : '', x.sentAt ? 'sent ' + dt(x.sentAt) : '', x.paidAt ? 'paid ' + dt(x.paidAt) : ''].filter(Boolean).join(' · ') }));
     var act = h('div', { class: 'act' });
     if (x.hasPdf) act.appendChild(h('button', { type: 'button', class: 'btn', 'data-pa-pdf': x.id, text: '📄 View PDF', on: { click: function(){
-      post(FN, { action: 'payapp-file', id: x.id, projectId: PID || undefined, preview: PREVIEW || undefined }, cred()).then(function(r){ if (r.data && r.data.ok && r.data.url) window.open(r.data.url, '_blank', 'noopener'); else { PA_MSG[k] = (r.data && r.data.error) || 'Could not open it.'; draw(); } }); } } }));
+      post(FN, { action: 'payapp-file', id: x.id, projectId: PID || undefined, preview: PREVIEW || undefined }, cred()).then(function(r){ if (r.data && r.data.ok && r.data.url) window.open(r.data.url, '_blank', 'noopener'); else { PA_MSG[k] = (r.data && r.data.error) || 'Could not open it.'; draw(); } }, function(){ PA_MSG[k] = 'Could not open it — check your signal and try again.'; draw(); }); } } }));
     it.appendChild(act);
     if (x.status === 'sent') {
-      var nm = h('input', { type: 'text', class: 'sel-name', maxlength: '80', autocomplete: 'name', placeholder: 'Type your name to approve', 'aria-label': 'Your name' });
-      var note = h('input', { type: 'text', class: 'sel-name', maxlength: '400', placeholder: 'Note to GrayCo (optional)', 'aria-label': 'Note to GrayCo' });
+      var nm = h('input', { type: 'text', class: 'sel-name', maxlength: '80', autocomplete: 'name', placeholder: 'Type your name to approve', 'aria-label': 'Your name' }); nm.value = (PA_KEEP[k] || {}).n || ''; nm.addEventListener('input', function(){ PA_KEEP[k] = { n: nm.value, t: note.value }; });
+      var note = h('input', { type: 'text', class: 'sel-name', maxlength: '400', placeholder: 'Note to GrayCo (optional)', 'aria-label': 'Note to GrayCo' }); note.value = (PA_KEEP[k] || {}).t || ''; note.addEventListener('input', function(){ PA_KEEP[k] = { n: nm.value, t: note.value }; });
       var b = h('button', { type: 'button', class: 'btn gold', 'data-pa-approve': x.id, text: '✅ Approve pay app #' + x.number, on: { click: function(){
         if (nm.value.trim().length < 2) { PA_MSG[k] = 'Type your name to approve.'; return draw(); }
         b.disabled = true;
         post(FN, { action: 'payapp-approve', id: x.id, name: nm.value, note: note.value, projectId: PID || undefined, preview: PREVIEW || undefined }, cred()).then(function(r){
           if (r.data && r.data.ok) { PA_MSG[k] = 'Approved — thank you. GrayCo is told.'; return loadView().then(function(){ go('pay'); }); }
-          PA_MSG[k] = (r.data && r.data.error) || 'Could not approve it — call ' + OFFICE + '.'; b.disabled = false; draw(); }); } } });
+          PA_MSG[k] = (r.data && r.data.error) || 'Could not approve it — call ' + OFFICE + '.'; b.disabled = false; draw(); },
+          function(){ PA_MSG[k] = 'Not approved yet — no signal. Check your signal and tap Approve again.'; b.disabled = false; draw(); }); } } });
       b.disabled = PREVIEW;
       it.appendChild(nm); it.appendChild(note); it.appendChild(b);
     }
@@ -1739,8 +1770,10 @@ function loadMsgs(markRead){
     else acc('c-jobs').then(function(r){ var j = (r.data.jobs || [])[0]; setUnread(j ? j.unread : 0, j ? j.questions : 0); });
     return;
   }
-  return acc('c-msgs').then(function(r){ if (r.data.ok) { MSGS = r.data.messages || []; setUnread(0); if (TAB === 'msgs') paintMsgs(); } });
+  return acc('c-msgs').then(function(r){ if (r.data.ok) { MSGS = r.data.messages || []; setUnread(0); if (TAB === 'msgs') paintMsgs(); } else if (!MSGS) msgsFail(); }, function(){ if (!MSGS) msgsFail(); });
 }
+/* the messages could not be loaded and none are on the screen: say so (it stayed "…") — the 20-second look tries again by itself */
+function msgsFail(){ var l = $('cMsgList'); if (l && TAB === 'msgs') { l.innerHTML = ''; l.appendChild(h('div', { class: 'empty', text: tr('msgLoadFail') })); } }
 function setUnread(n, q){
   UNREAD = n || 0; UNREADQ = Math.min(UNREAD, q || 0);
   paintNewQ();   /* patch PORTALPOL */
@@ -1779,18 +1812,27 @@ function paintMsgs(){
     m.mine ? h('div', { class: 'rr', text: m.read ? '✓✓ ' + tr('read') : '✓ ' + tr('sentM') }) : null])); });
   list.scrollTop = list.scrollHeight;
 }
+var MSG_DRAFT = { job: '', text: '' };   /* a message not sent yet: another tab and back, the words are still there */
 function msgs(){
   var list = h('div', { class: 'msgs', id: 'cMsgList' }, [h('div', { class: 'empty', text: '…' })]);
   var box = h('textarea', { class: 'inp', rows: '2', id: 'cMsgText', placeholder: tr('msgPh') });
   var go = h('button', { type: 'button', class: 'btn gold', id: 'cMsgSend', text: tr('send') });
+  /* no signal, or the server said no: say so, keep the words, let them press Send again (it stayed grey and said nothing) */
+  var err = h('div', { class: 'err', id: 'cMsgErr', role: 'status' }), jid = PID || (V && V.job && V.job.id) || '';
+  if (MSG_DRAFT.job === jid) box.value = MSG_DRAFT.text;
+  box.addEventListener('input', function(){ MSG_DRAFT = { job: jid, text: box.value }; });
   go.addEventListener('click', function(){
     var text = box.value.trim(); if (!text) return;
-    go.disabled = true;
-    acc('c-send', { text: text }).then(function(r){ go.disabled = false; if (r.data.ok) { box.value = ''; loadMsgs(true); } });
+    go.disabled = true; err.textContent = '';
+    acc('c-send', { text: text }).then(function(r){
+      go.disabled = false;
+      if (!r.data.ok) { err.textContent = tr('msgFail'); return; }
+      if (box.value.trim() === text) box.value = ''; MSG_DRAFT = { job: jid, text: box.value }; loadMsgs(true);
+    }, function(){ go.disabled = false; err.textContent = tr('msgFail'); });
   });
   setTimeout(function(){ loadMsgs(true); }, 0);
   clearInterval(msgTimer); msgTimer = setInterval(function(){ if (TAB === 'msgs' && !document.hidden) loadMsgs(true); }, 20000);
-  return [card(tr('msgs'), PREVIEW ? [list] : [list, box, go])];
+  return [card(tr('msgs'), PREVIEW ? [list] : [list, box, err, go])];
 }
 
 /* ── INSURANCE CLAIM VIEW (patch INSP) — only when the job is marked insurance (V.insurance) ── */
@@ -1867,13 +1909,14 @@ function insPay(){
   var I = V.insurance, m = I.money || {}, out = [];
   var owe = h('section', { class: 'card', id: 'insOwe' }, [h('h2', { text: 'What you owe' }),
     h('div', { class: 'money' }, [
-      h('div', null, [h('span', { class: 'muted', text: 'Your deductible' }), h('b', { text: usd(m.deductible) })]),
+      h('div', null, [h('span', { class: 'muted', text: 'Your deductible' }), h('b', { 'data-ins-ded': m.deductibleSet === false ? 'unknown' : 'set', text: m.deductibleSet === false ? 'We need this' : usd(m.deductible) })]),
       h('div', null, [h('span', { class: 'muted', text: 'Upgrades / not covered' }), h('b', { text: usd(m.upgradesTotal) })]),
       h('div', null, [h('span', { class: 'muted', text: 'Paid by you' }), h('b', { text: usd(m.paidByYou) })]),
       h('div', null, [h('span', { class: 'muted', text: 'Your balance' }), h('b', { text: usd(m.checking > 0 ? m.askNow : m.balance) })])])]);
   if (m.checking > 0) owe.appendChild(h('div', { class: 'muted', 'data-ins-checking': '1', text: 'We have a payment on this job and our office is checking who made it. ' + usd(m.checking) + ' of your part waits for that. You do not need to pay it right now.' }));
   (m.upgrades || []).forEach(function(u){ owe.appendChild(h('div', { class: 'line' }, [h('span', { text: u.title }), h('span', { text: usd(u.amount) })])); });
-  owe.appendChild(h('div', { class: 'line total' }, [h('span', { text: 'Your part (deductible + upgrades)' }), h('span', { text: usd(m.youOwe) })]));
+  owe.appendChild(h('div', { class: 'line total' }, [h('span', { text: m.deductibleSet === false ? 'Your part so far, without your deductible' : 'Your part (deductible + upgrades)' }), h('span', { text: usd(m.youOwe) })]));
+  if (m.deductibleSet === false) owe.appendChild(h('div', { class: 'muted', id: 'insDedAsk', text: 'We do not have your deductible yet. It is on your insurance papers. Send it to us in Messages, or call us.' }));   /* never "$0.00" for an amount nobody has typed in */
   owe.appendChild(h('div', { class: 'how' }, [h('b', { text: 'How to pay your part' }),
     h('span', null, ['A ', h('b', { text: 'check' }), ' made out to ' + coName() + ', or ', h('b', { text: 'cash' }), ' — hand it to your Project Manager' + (V.pm && V.pm.name ? ' (' + V.pm.name + ')' : '') + ', or ', h('b', { text: 'direct deposit' }), ' (call ' + OFFICE + ' or e-mail billing@grayco-cs.com for our bank details).'])].concat(payCardH())));   /* patch PAYDD + PAYCARD */
   out.push(owe);
@@ -1905,9 +1948,9 @@ function insPay(){
 }
 
 /* ── frame ── */
-function go(t){ if (V && V.show && V.show[t === 'pay' ? 'pay' : t] === false && /^(pay|photos|docs)$/.test(t)) t = 'home'; TAB = t; draw(); window.scrollTo(0, 0); try { if (window._gcFieldWatch) window._gcFieldWatch.set({ view: t }); } catch (e) {} }   /* patch FIELDWATCH: + the tab name only */   /* patch PORTALSEE: a hidden tab opens Home */
+function go(t){ if (V && V.show && V.show[t === 'pay' ? 'pay' : t] === false && /^(pay|photos|docs)$/.test(t)) t = 'home'; TAB = t; draw(); window.scrollTo(0, 0); freshen(); try { if (window._gcFieldWatch) window._gcFieldWatch.set({ view: t }); } catch (e) {} }   /* patch FIELDWATCH: + the tab name only */   /* patch PORTALSEE: a hidden tab opens Home */
 function draw(){
-  var main = $('main'); main.innerHTML = '';
+  V_BUSY = false; var main = $('main'); main.innerHTML = '';
   var parts = TAB === 'photos' ? photos() : TAB === 'docs' ? docs() : TAB === 'pay' ? pay() : TAB === 'msgs' ? msgs() : home();
   var top = [];
   var otherSign = JOBS ? JOBS.reduce(function(a, j){ return a + (j.id !== PID ? Number(j.toSign) || 0 : 0); }, 0) : 0;   /* patch PORTALFIX2: papers to sign on the customer's other jobs */

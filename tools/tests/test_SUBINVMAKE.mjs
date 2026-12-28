@@ -142,7 +142,7 @@ let SENT1;
   const pdf = STORE.get(String(f.ref || '').replace('sb:crm-files/', '')) || Buffer.alloc(0), tx = pdfText(pdf);
   ok('A8 the PDF is made on the server and stored like an upload (crm-files, content-addressed): From Zedd Drywall LLC (address, phone, e-mail), Bill to GrayCo Construction Services, the job, address, PO, every line, qty, price, amount, TOTAL, date, invoice #',
     f.type === 'application/pdf' && /^sb:crm-files\/[0-9a-f]{64}\.pdf$/.test(f.ref) && f.hash === sha(pdf) && /^%PDF-1\.4/.test(tx) && /%%EOF\s*$/.test(tx) &&
-    ['(Zedd Drywall LLC)', '(77 Demo Pkwy, Memphis, TN 38118)', '(901-555-0141)', '(zed@zedddrywall.test)', '(GrayCo Construction Services)', '(Zedd Kitchen Remodel)', '(123 Demo St, Memphis, TN 38117)', '(T501)',
+    ['(Zedd Drywall LLC)', '(77 Demo Pkwy, Memphis, TN 38118)', '(901-555-0141)', '(zed@zedddrywall.test)', '(GrayCo Construction Services)', 'Zedd Kitchen Remodel)', '(123 Demo St, Memphis, TN 38117)', '(T501)',
       '(Hang drywall - kitchen)', '(Tape and mud, 3 coats)', '(Haul off scraps)', '(40)', '($22.50)', '($900.00)', '($600.00)', '($125.25)', '(TOTAL)', '($1,625.25)', '(# SUB-ZD-001)', '(INVOICE)', '(Thank you!)'].every(w => tx.includes(w)), { f, missing: ['(Zedd Drywall LLC)', '(GrayCo Construction Services)', '(T501)', '($1,625.25)', '(Hang drywall - kitchen)'].filter(w => !tx.includes(w)) });
   if (SHOTS) fs.writeFileSync(path.join(SHOTS, 'subinvmake_a8.pdf'), pdf);
   /* Mitigation job → GrayCo Mitigation; their own invoice # */
@@ -209,7 +209,7 @@ let SENT2 = null;
   await P.click('#jobMakeInv');
   await P.waitForSelector('#mkLines [data-mk-line]');
   const info = await P.evaluate(() => ({ name: document.querySelector('[data-mk-name]').textContent, addr: document.querySelector('[data-mk-addr]').textContent, po: document.querySelector('[data-mk-po]').textContent, ro: !document.querySelector('#mkJobInfo input,#mkJobInfo select'), pick: !!document.getElementById('mkJobPick'), date: document.getElementById('mkDate').value, num: document.getElementById('mkNum').value, ph: document.getElementById('mkNum').placeholder, qty: document.querySelector('[data-mk-qty]').value }));
-  ok('B2 the job is preselected — name, address, PO shown read-only (no job picker); the date is today; invoice # optional ("we number it"); qty 1', info.name === JOB.name && /123 Demo St/.test(info.addr) && /T501/.test(info.po) && info.ro && !info.pick && info.date === TODAY && info.num === '' && /number it/.test(info.ph) && info.qty === '1', info);
+  ok('B2 the job is preselected — address and name, address, PO shown read-only (no job picker); the date is today; invoice # optional ("we number it"); qty 1', info.name === '123 Demo St · ' + JOB.name && /123 Demo St/.test(info.addr) && /T501/.test(info.po) && info.ro && !info.pick && info.date === TODAY && info.num === '' && /number it/.test(info.ph) && info.qty === '1', info);
   /* description required, inline */
   await P.fill('[data-mk-line] [data-mk-price]', '150');
   await P.click('#mkPreview');
@@ -258,8 +258,8 @@ let SENT2 = null;
   ok('B9 ⬇️ PDF opens their invoice PDF (a real PDF from file storage)', !!got && got.st === 200 && /^%PDF-1\.4/.test(got.head) && got.n > 2000, { opened, got });
   /* Pay tab: the button there too, with a job picker (2 jobs) whose address + PO show read-only */
   await P.goto('https://portal.test/'); await P.reload();
-  await waitFor(() => P.evaluate(() => !!document.querySelector('[data-tab="pay"],[data-tab=pay]')), 20000).catch(() => {});
-  await P.evaluate(() => { const b = document.querySelector('[data-tab="pay"]'); if (b) b.click(); });
+  await waitFor(() => P.evaluate(() => !!document.querySelector('#tabs [data-tab="more"]')), 20000).catch(() => {});   /* today's tabs: 💵 pay is under ☰ More */
+  await P.click('#tabs [data-tab="more"]').catch(() => {}); await P.click('#moreList [data-tab="pay"]').catch(() => {});
   const payBtn = await waitFor(() => P.evaluate(() => { const b = document.getElementById('payMakeInv'); return b && document.getElementById('payNewInv') ? b.textContent : null; }), 10000);
   if (payBtn) await P.click('#payMakeInv');
   const pick = payBtn ? await waitFor(() => P.evaluate(() => { const s = document.getElementById('mkJobPick'); return s ? { n: s.options.length, addr: (document.querySelector('[data-mk-addr]') || {}).textContent, po: (document.querySelector('[data-mk-po]') || {}).textContent } : null; }), 8000) : null;

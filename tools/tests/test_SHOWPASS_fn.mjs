@@ -1,0 +1,12 @@
+/* test_SHOWPASS_fn.mjs [build-dir] : patch SHOWPASS (12/28, the checker's shuffled day 9062), the page's real saving code (lib/savesim2.mjs), no browser, made-up data only.
+   What the people did: B (clock 3 minutes fast) adds a note to a job, A sees it. A second later a colleague (clock 20 seconds slow) adds another note. A's own next upload pass picks the colleague's note up. It must show on A's screen, not only in the office. */
+import path from 'path'; import { pathToFileURL } from 'url';
+const build = path.resolve(process.argv[2] || '.'), here = path.dirname(new URL(import.meta.url).pathname), { world } = await import(pathToFileURL(path.join(here, 'lib/savesim2.mjs')).href), U = '2026-12-20T10:00:00.000Z';
+let wrong = 0; const ex = [], N = +(process.env.N || 16);
+for (let s = 1; s <= N; s++) { const W = world(build, s * 11, { raw: true }); W.cset('projects', [{ id: 'J1', name: 'Sample Porch', status: 'active', updates: [], visitNotes: [], updatedAt: U, savedAt: U }]); W.cset('expenses', [{ id: 'E0', pid: 'J1', amount: 10, updatedAt: U }]); W.cset('invs', []);
+  const up = X => { X.w._supaUpsert = X.w._supaUpsert || ((k, v) => X.w.fetch('https://db.example/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: {}, body: JSON.stringify({ key: k, value: v, updated_at: new X.w.Date().toISOString() }) })); return X; };
+  const B = up(W.computer('B', { skew: 180000 })), A = up(W.computer('A', {})), D = up(W.computer('D', { skew: +(process.env.D || -20000) })); await W.run(60000);
+  const add = (X, id) => { X.act(); const at = new X.w.Date().toISOString(); X.w._setProjects(l => l.map(p => p.id === 'J1' ? { ...p, visitNotes: [...(p.visitNotes || []), { id, at, text: id }], updatedAt: at, savedAt: at } : p)); };
+  add(B, 'n1'); await W.run(1000 + 900 * s); A.pull(); D.pull(); await W.run(1500); add(D, 'n2'); await W.run(150000);
+  const g = [W.cget('projects'), A.list('projects')].map(l => (((l || []).find(p => p.id === 'J1') || {}).visitNotes || []).map(x => x.id).sort().join()); if (g.some(x => x !== 'n1,n2')) { wrong++; ex.push(s + ': office ' + g[0] + ' screen ' + g[1]); } }
+console.log((wrong ? '  FAIL ' : '  ok   ') + "a colleague's note that came in with my own upload is on my screen (" + N + ' moments, ' + wrong + ' wrong)' + (wrong ? '  ' + ex.slice(0, 5).join(' ; ') : '')); console.log('SHOWPASS_fn: ' + (wrong ? '0 passed, 1 failed' : '1 passed, 0 failed')); process.exit(wrong ? 1 : 0);

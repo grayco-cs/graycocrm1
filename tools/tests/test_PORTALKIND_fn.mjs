@@ -33,7 +33,7 @@ const CASES = [
   /* the guesses that must NOT make a cash roof an insurance job */
   { k: 'cash roof, CRM auto word-guess tag (hail in the scope)', job: { type: 'Residential Roofing', isInsurance: true, insuranceTaggedBy: 'auto', scope: 'Replace hail-damaged shingles', name: 'Sample — Roof (cash, hail)' }, card: false },
   { k: 'storm-damage roof, nothing marked', job: { type: 'Storm damage roof repair', name: 'Sample — Roof (storm, cash)' }, card: false },
-  { k: 'roof ruled out by hand (carrier left on the job)', job: { type: 'Residential Roofing', isInsurance: false, insCarrier: 'Sample Mutual Insurance', claimNumber: 'OLD-1' }, card: false },
+  { k: 'roof ruled out by hand (carrier left on the job)', job: { type: 'Residential Roofing', isInsurance: false, insuranceTaggedBy: 'demo pm' /* the CRM writes who said no; a "no" nobody said is not one (patch CLAIMJOB) */, insCarrier: 'Sample Mutual Insurance', claimNumber: 'OLD-1' }, card: false },
   /* the other marks */
   { k: 'roof with only a claim number', job: { type: 'Residential Roofing', claimNumber: 'TST-2002' }, card: true },
   { k: 'roof with only an insurance company', job: { type: 'Residential Roofing', insuranceCompany: 'Sample Mutual Insurance' }, card: true },

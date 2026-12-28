@@ -16,10 +16,10 @@ function own(f, name, extra){ const t = src(f), a = t.indexOf('\nfunction ' + na
   return new Function('require', ['s', 'low', 'num', 'money', 'clip', 'arr', 'ymd'].filter(k => t.includes('\nfunction ' + k + '(')).map(one).join('\n') + '\n' + (extra || '') + '\n' + t.slice(a + 1, b + 2) + '\nreturn ' + name + ';')(req); }
 
 if (ONLY.includes('A')) {
-  const pay = own('portal-access.js', 'payDateFor');
-  await at('A a sub\'s invoice sent today, on a Wednesday until midnight: paid the next week\'s Friday', () => pay(''), d => plus(d, 9), DAYS.slice(0, 2));
-  await at('A … on the Thursday after it: a week later', () => pay(''), d => plus(d, 15), [['2026-12-17', 6, 'winter Thursday'], ['2026-07-16', 5, 'summer Thursday']]);
-  ok('A … a typed day keeps its own answer', pay('2026-12-16') === '2026-12-25' && pay('2026-12-17') === '2027-01-01', [pay('2026-12-16'), pay('2026-12-17')]);
+  const pay = own('portal-access.js', 'payDateFor'), biz = require(path.resolve(FN, '_lib/paydate.js')).adjust;   /* a bank holiday Friday pays the business day before (owner 12/9) */
+  await at('A a sub\'s invoice sent today, on a Wednesday until midnight: paid the next week\'s Friday', () => pay(''), d => biz(plus(d, 9)), DAYS.slice(0, 2));
+  await at('A … on the Thursday after it: a week later', () => pay(''), d => biz(plus(d, 15)), [['2026-12-17', 6, 'winter Thursday'], ['2026-07-16', 5, 'summer Thursday']]);
+  ok('A … a typed day keeps its own answer', pay('2026-12-16') === '2026-12-24' && pay('2026-12-17') === '2026-12-31', [pay('2026-12-16'), pay('2026-12-17')]);
   for (const a of ["action === 'p-invoice-nojob'", "action === 'p-invoice'"]) { const t = src('portal-access.js'); const i = t.indexOf(a); const b = i < 0 ? '' : t.slice(i, i + 2600); const l = /const today = ([^\n;]+);\n\s*const eid/.exec(b); if (!l) { if (i >= 0) ok('A ' + a + ' has its day', false, b.slice(0, 200)); continue; } const f = new Function('require', 'return ' + l[1] + ';'); await at('A the day an invoice came in (' + a.slice(12, -1) + ')', () => f(p => require(path.resolve(FN, p))), d => d); }
   const st = own('portal.js', 'invCustStatus', 'function invPaid(r){ return 0; } function invAmount(r){ return 500; }');
   await at('A the customer: an invoice due today is not overdue', d => st({ status: 'sent', dueDate: d }, 500), () => 'Sent'); await at('A the customer: due yesterday is overdue', d => st({ status: 'sent', dueDate: plus(d, -1) }, 500), () => 'Overdue');

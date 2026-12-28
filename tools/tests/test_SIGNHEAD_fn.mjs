@@ -1,0 +1,16 @@
+// test_SIGNHEAD_fn.mjs <build-dir> — patch SIGNHEAD: the customer signed at $6,987.64; a copy of the job from just before (contract 0) that got the note
+// "estimate saved with a new total" a few minutes AFTER the signature must not take the contract off again — in the merge, in a save, or on the money tiles.
+// Made-up job and amounts only.
+import fs from 'fs'; import path from 'path';
+const S = fs.readFileSync(path.join(process.argv[2] || '.', 'index.html'), 'utf8'); let g = 0, b = 0; const ok = (n, c, i) => { c ? g++ : b++; console.log((c ? '  ✓ ' : '  ✗ FAIL ') + n + (c ? '' : '  ' + JSON.stringify(i).slice(0, 500))); };
+const cut = S.slice(S.indexOf("var CGRP = ['contract','contractAmount'"), S.indexOf('window._gcxStampFix = stampFix;')), W = {};
+new Function('window', "var stats = {}; function idOf(r){ return r && r.id != null ? String(r.id) : ''; } function norm(v){ return String(v == null ? '' : v).trim().toLowerCase(); } function same(a, b){ return JSON.stringify(a == null ? '' : a) === JSON.stringify(b == null ? '' : b); }\n" + cut + '\nwindow.fix = stampFix;')(W);
+const T = ['2027-01-05T15:39:00.000Z', '2027-01-05T16:00:31.000Z', '2027-01-05T16:05:00.000Z'], base = { id: 'JP1', name: 'Hannah Homeowner', status: 'bidding', contract: 0, startDate: '2027-01-05', created: '2027-01-04' };
+const est = { id: 'cl1', at: T[1], by: 'Pat Sample', how: 'estimate', was: { contract: 0 }, now: { estValue: 6987.64 } };
+const signed = Object.assign({}, base, { status: 'approved', contract: 6987.64, contractStatus: 'signed', contractSignedAt: T[0], contractSigned: { amount: 6987.64, at: T[0] }, statusChangedAt: T[0] }), older = Object.assign({}, base, { estValue: 6987.64, contractLog: [est], updatedAt: T[1] });
+for (const [n, l, o, self] of [['the older copy comes in last', [older], [signed, older]], ['the signed copy comes in last', [signed], [older, signed]], ['a slow page saves its older copy', [older], [signed], true]]) { const r = W.fix(l, o, self)[0]; ok(n + ': the contract stays $6,987.64, signed', r.contract === 6987.64 && r.contractSignedAt === T[0] && !!r.contractSigned, [r.contract, r.contractSignedAt]); }
+const typed = Object.assign({}, signed, { contract: 7200, contractTypedAt: T[2], contractLog: [est, { id: 'cl2', at: T[2], how: 'typed', was: { contract: 6987.64 }, now: { contract: 7200 } }] }); ok('a contract an admin typed later still wins', W.fix([signed], [signed, typed])[0].contract === 7200 && W.fix([typed], [signed, typed])[0].contract === 7200);
+const both = Object.assign({}, signed, { contractLog: [est] }); ok('the same job with the note and the contract keeps both', W.fix([both], [signed, older, both])[0].contract === 6987.64);
+const a = S.indexOf('<script id="gc-patch-contotal">'), w = { _crm: { cos: [], projects: [] } }; w.window = w; new Function('window', S.slice(a + 31, S.indexOf('</script>', a)))(w); const M = w._gcDashMoney; const s2 = Object.assign({}, signed, { status: 'active' }), o2 = Object.assign({}, older, { status: 'active' });
+const n1 = M.contracted([s2], 2027), n2 = M.contracted([o2], 2027); ok('the Contracted tile stays at $6,987.64 when the older copy passes by', n1 === 6987.64 && n2 === 6987.64, [n1, n2]);
+console.log('\nSIGNHEAD: ' + g + ' of ' + (g + b) + ' work'); process.exit(b ? 1 : 0);

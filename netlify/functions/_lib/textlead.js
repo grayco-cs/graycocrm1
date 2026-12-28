@@ -241,4 +241,4 @@ async function syncConverted(opts){
   return out;
 }
 
-module.exports = { extract, aiExtract, read, fill, addLog, findLead, onInbound, onOutbound, onMissed, jobFor, copyToJob, syncConverted, placeholderName, logLine, central, _D };
+module.exports = { SUFFIX, extract, aiExtract, read, fill, addLog, findLead, onInbound, onOutbound, onMissed, jobFor, copyToJob, syncConverted, placeholderName, logLine, central, _D };

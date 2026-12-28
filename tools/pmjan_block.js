@@ -170,17 +170,24 @@ W._gcDocShareRef = function(pid, name, data){
 function noteTxt(v){ return s(v).replace(/\r/g, '').trim(); }
 function lines(v){ return noteTxt(v).split('\n').map(function(x){ return x.trim(); }).filter(Boolean); }
 function has(notes, t){ var L = lines(t); if (!L.length) return true; var N = {}; lines(notes).forEach(function(x){ N[x] = 1; }); return L.every(function(x){ return N[x]; }); }   /* whole lines, never a part of a longer line */
+/* patch NOTETAIL: the lines of was in notes, replaced by t (null: they are not there) */
+function swapLines(notes, was, t){ var N = s(notes).split('\n'), W1 = lines(was), i, j; if (!W1.length) return null; for (i = 0; i + W1.length <= N.length; i++) { for (j = 0; j < W1.length && N[i + j].replace(/\r/g, '').trim() === W1[j]; j++); if (j === W1.length) { N.splice(i, j, noteTxt(t)); return N.join('\n'); } } return null; }
 /* a job's notes changed from prev to next by a person (the job writer, the disk's edit stamp): the added text is an entry; an entry
    whose line a person took out is marked removed (never put back) */
 function onJobNoteEdit(rec, prev, next, at, by){
   try {
     if (!rec || typeof rec !== 'object') return;
     prev = s(prev); next = s(next); if (prev === next) return;
-    var list = arr(rec.noteAdds).slice(), ch = false;
+    var list = arr(rec.noteAdds).slice(), ch = false, was = '', tail = next.slice(prev.length);
+    if (prev && next.indexOf(prev) === 0 && noteTxt(tail) && !/\n\s*$/.test(prev) && !/^[ \t\r]*\n/.test(tail)) {   /* patch NOTETAIL: typed on at the end of the last line */
+      var i0 = prev.lastIndexOf('\n') + 1; was = noteTxt(prev.slice(i0)); var full = noteTxt(next.slice(i0)), own = false;
+      if (was) { list = list.map(function(e){ if (own || !e || e.removed || !e.t || s(e.by) !== s(by) || lines(e.t).pop() !== was || !(Date.parse(at) - Date.parse(s(e.editedAt || e.at)) < 90000)) return e; own = ch = true;   /* still typing: the same entry */ return Object.assign({}, e, { t: (lines(e.t).slice(0, -1).concat([full]).join('\n')).slice(0, 4000), was: arr(e.was).concat([e.t]).slice(-6), editedAt: at }); });
+        if (own) was = ''; tail = own ? '' : full; }
+    }
     list = list.map(function(e){ if (e && !e.removed && e.t && !has(next, e.t)) { ch = true; return Object.assign({}, e, { removed: true, removedAt: at, removedBy: by }); } return e; });
-    var add = next.indexOf(prev) === 0 ? noteTxt(next.slice(prev.length)) : '';
+    var add = next.indexOf(prev) === 0 ? noteTxt(tail) : '';
     if (add && !list.some(function(e){ return e && !e.removed && noteTxt(e.t) === add; })) {
-      list.push({ id: 'NA_' + Date.parse(at).toString(36) + Math.random().toString(36).slice(2, 7), t: add.slice(0, 4000), at: at, by: s(by) }); ch = true;
+      var ne = { id: 'NA_' + Date.parse(at).toString(36) + Math.random().toString(36).slice(2, 7), t: add.slice(0, 4000), at: at, by: s(by) }; if (was) { ne.was = [was]; list.forEach(function(e){ if (e && e.removedAt === at && e.t && lines(e.t).pop() === was) ne.was = arr(e.was).concat(ne.was).slice(-6); }); } list.push(ne); ch = true;
     }
     if (ch) rec.noteAdds = list.slice(-120);
   } catch (e) {}
@@ -207,7 +214,7 @@ function fillJobs(out, a, b){
     if (!miss.length && !needList) continue;
     var o = Object.assign({}, r);
     if (needList) o.noteAdds = nextList.slice(-120);
-    if (miss.length) { miss.sort(function(x, y){ return s(x.at) < s(y.at) ? -1 : s(x.at) > s(y.at) ? 1 : (s(x.id) < s(y.id) ? -1 : 1); }); o.notes = miss.reduce(function(n, e){ return (noteTxt(n) ? s(n).replace(/\s+$/, '') + '\n' : '') + noteTxt(e.t); }, s(r.notes)); }
+    if (miss.length) { miss.sort(function(x, y){ return s(x.at) < s(y.at) ? -1 : s(x.at) > s(y.at) ? 1 : (s(x.id) < s(y.id) ? -1 : 1); }); o.notes = miss.reduce(function(n, e){ for (var w = arr(e.was).length - 1; w >= 0; w--) { var sw = swapLines(n, e.was[w], e.t); if (sw !== null) return sw; } return (noteTxt(n) ? s(n).replace(/\s+$/, '') + '\n' : '') + noteTxt(e.t); }, s(r.notes)); }
     (res = res || out.slice())[i] = o; NM.jobs++;
   }
   return res || out;
@@ -703,17 +710,30 @@ W._gcPmjanApptBtn = function(l){
   var now = Date.now(); if (APPT1.id === s(l.id) && now - APPT1.t < 80) return ''; APPT1 = { id: s(l.id), t: now };   /* one button per drawer: the drawer draws its action row and its notes row in one go */
   return '<button type="button" class="b" data-gc-pmappt="' + s(l.id).replace(/[^A-Za-z0-9_.:-]/g, '') + '">📅 Set appointment</button>';
 };
+/* patch APPTWHO: who goes. The lead's own person first; asked only when that is somebody else, or for the office and Admins */
+function apptWho(id){
+  var l = arr(W._crm && W._crm.leads).filter(function(x){ return x && s(x.id) === s(id); })[0]; if (!l) { try { W._setLeads(function(p){ l = arr(p).filter(function(x){ return x && s(x.id) === s(id); })[0]; return p; }); } catch (e) {} } l = l || {};
+  var me = meRec(), U = arr(W._crm && W._crm.users).filter(function(u){ return u && s(u.name) && u.active !== false; }), nm = function(v){ return low(v && typeof v === 'object' ? v.name || v.email : v); };
+  var by = function(v){ v = nm(v); return v ? U.filter(function(u){ return low(u.name) === v || low(u.email) === v; })[0] : null; }, own = by(l.assignedTo) || by(l.pm) || by(l.estimator);
+  if (!me) return []; var same = function(a, b){ return low(a.email) && low(a.email) === low(b.email) || low(a.name) === low(b.name); }, k = kindNow(), wide = k === 'admin' || k === 'office';
+  if (own ? same(own, me) && !wide : !wide) return [];
+  var P = W._gcPickRoles, L = (own ? [own] : []).concat([me], U.filter(function(u){ return !P || P.canPm(u) || P.canEstimate(u); }));
+  return L.filter(function(u, i){ for (var j = 0; j < i; j++) if (same(L[j], u)) return false; return true; }).map(function(u){ return { name: s(u.name), email: s(u.email), me: same(u, me) }; });
+}
 function apptAsk(id){
+  var ppl = []; try { ppl = apptWho(id); } catch (e) {}
   var box = D.createElement('div'), fs = 'display:block;width:100%;box-sizing:border-box;margin:4px 0 10px;padding:10px 12px;border:1px solid #d1d5db;border-radius:10px;font:15px Inter,Arial,sans-serif';
-  box.innerHTML = '<label style="font-size:13px;font-weight:700">Day<input type="date" data-pa="date" style="' + fs + '" value="' + ymdAdd(1) + '"></label>'
+  box.innerHTML = (ppl.length ? '<label style="font-size:13px;font-weight:700">Who goes<select data-pa="who" style="' + fs + '">' + ppl.map(function(u, i){ return '<option value="' + i + '">' + maEsc(u.name) + (u.me ? ' (me)' : '') + '</option>'; }).join('') + '</select></label>' : '')
+    + '<label style="font-size:13px;font-weight:700">Day<input type="date" data-pa="date" style="' + fs + '" value="' + ymdAdd(1) + '"></label>'
     + '<label style="font-size:13px;font-weight:700">Time<input type="time" data-pa="time" style="' + fs + '" value="10:00"></label>'
     + '<label style="font-size:13px;font-weight:700">What<select data-pa="kind" style="' + fs + '"><option value="estimate">💲 Estimate</option><option value="site visit">🏠 Site visit</option></select></label>'
     + '<label style="font-size:13px;font-weight:700">Note (optional)<input type="text" data-pa="notes" style="' + fs + '" placeholder="Gate code, what to look at…"></label>';
   var v = function(k){ var e = box.querySelector('[data-pa="' + k + '"]'); return e ? s(e.value) : ''; };
-  return sheet({ title: '📅 Set appointment', text: 'It goes on your schedule with the lead\'s address, and on the lead.', body: box, choices: [{ label: 'Save the appointment', value: 'save', primary: true }] }).then(function(r){
+  return sheet({ title: '📅 Set appointment', text: ppl.length ? 'It goes on the schedule of the person who goes, with the lead\'s address, and on the lead.' : 'It goes on your schedule with the lead\'s address, and on the lead.', body: box, choices: [{ label: 'Save the appointment', value: 'save', primary: true }] }).then(function(r){
     if (r !== 'save') return null;
-    return W._gcSendPm.appt(id, { date: v('date'), time: v('time'), kind: v('kind'), notes: v('notes') }).then(function(j){
-      try { if (W.GC && W.GC.toast) W.GC.toast(j && j.appt ? '📅 Appointment saved — it is on your schedule' : s(j && j.error) || 'Could not save — try again', j && j.appt ? '' : 'warn'); } catch (e) {}
+    var go = ppl[+v('who')] || null;
+    return W._gcSendPm.appt(id, { date: v('date'), time: v('time'), kind: v('kind'), notes: v('notes'), who: go }).then(function(j){
+      try { if (W.GC && W.GC.toast) W.GC.toast(j && j.appt ? '📅 Appointment saved — it is on ' + (go && !go.me ? go.name + '\'s' : 'your') + ' schedule' : s(j && j.error) || 'Could not save — try again', j && j.appt ? '' : 'warn'); } catch (e) {}
       try { if (W._gcLeadsHub && W._gcLeadsHub.open) W._gcLeadsHub.open(id); } catch (e) {}
       return j;
     });
@@ -769,8 +789,9 @@ W._gcUpHash = { stats: function(){ return Object.assign({ known: Object.keys(KNO
       var body, rows; try { body = JSON.parse(init.body); } catch (e) { return below.apply(this, arguments); }
       rows = Array.isArray(body) ? body : [body];
       var send = [], hs = [];
+      var set = rows.some(function(r){ return r && /__manifest$/.test(s(r.key)); });   /* patch PIECESEND: the pieces of one set go together */
       rows.forEach(function(r){
-        if (!r || typeof r !== 'object' || !r.key || !('value' in r) || NOSKIP.test(s(r.key))) { send.push(r); hs.push(null); return; }
+        if (set || !r || typeof r !== 'object' || !r.key || !('value' in r) || NOSKIP.test(s(r.key))) { send.push(r); hs.push(null); return; }
         var h = ''; try { h = hashOf(r.value); } catch (e) { h = ''; }
         if (h && KNOWN[s(r.key)] === h) { UH.skipped++; try { UH.bytesSaved += JSON.stringify(r.value).length; } catch (e) {} return; }
         send.push(r); hs.push(h);

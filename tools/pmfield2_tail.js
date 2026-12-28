@@ -247,12 +247,13 @@ function frame(title, sub, body, foot){
   var o = D.createElement('div'); o.id = 'gc-pj-sh'; o.className = 'gc-pj-sh'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-gcnav-ignore', '1'); o.setAttribute('data-gc-pu-own', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', title);
   o.innerHTML = '<div class="hd"><button type="button" class="bk" data-pj-x>‹ Back</button><h3>' + esc(title) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</h3></div><div class="bd">' + body + '</div>' + (foot ? '<div class="ft">' + foot + '</div>' : '');
   D.body.appendChild(o);
+  if (o.querySelector('[data-pmco-pid]')) try { W._gcPmCloseout.paint(false); } catch (e) { warn(e); }   /* patch CLOSENOW: the closeout card with the page, not a second later */
   return o;
 }
 function btn(go, label, pid, cls, extra){ return '<button type="button" class="gc-pj-b ' + (cls || '') + '" data-pj="' + esc(go) + '" data-pid="' + esc(pid) + '"' + (extra || '') + '>' + label + '</button>'; }
 function chip(t, tone){ return '<span class="gc-pj-chip ' + (tone || '') + '">' + esc(t) + '</span>'; }
 function statTone(st){ st = low(st); return /paid|approv|signed|accept|answered|done|won|complete/.test(st) ? 'g' : /overdue|late|declin|reject/.test(st) ? 'r' : /sent|submitted|pending|wait|open|draft|review/.test(st) ? 'o' : ''; }
-function dt(v){ var d = ymd(v); if (!d) return ''; try { return new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); } catch (e) { return d; } }
+function dt(v){ var d = ymd(v), x = s(v); if (!d) return ''; try { return new Date(/T\d\d:\d\d/.test(x) && !/T00:00:00(\.0+)?Z$/.test(x) && Date.parse(x) ? x : d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); } catch (e) { return d; } }
 function digits(v){ return s(v).replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); }
 
 function posOf(pid, extra){ var L = []; try { L = arr(W._gcEstin && W._gcEstin.pos ? W._gcEstin.pos(pid) : []); } catch (e) {} arr(extra).forEach(function(x){ if (!L.some(function(y){ return s(y.id) === s(x.id); })) L.push(x); }); return L.filter(live); }
@@ -351,7 +352,7 @@ var SHEETS = {
   est: function(p){
     var pid = s(p.id), E = estsOf(pid);
     if (noCo()) { var o1 = frame('📐 Plans', p.name, '<div data-pj-plans="' + esc(pid) + '"><div class="gc-pj-empty">⏳ Looking for PlanBuilder plans…</div></div>'); plansInto(o1, pid); return o1; }
-    var h = '<div class="gc-pj-sec">Estimates (' + E.length + ')</div>' + (E.length ? E.map(function(e){ var st = s(e.status) || 'draft', tot = e.total != null ? e.total : e.grandTotal != null ? e.grandTotal : e.amount;
+    var h = '<div class="gc-pj-sec">Estimates (' + E.length + ')</div>' + (E.length ? E.map(function(e){ var st = s(e.status) || 'draft', tot = e.total != null ? e.total : e.grandTotal != null ? e.grandTotal : e.amount != null ? e.amount : e.totalCharge;   /* patch PJDAY */
         return '<div class="gc-pj-card"><div class="top"><div class="t"><b>' + esc(s(e.name || e.title) || 'Estimate') + '</b><div class="m">' + esc([dt(e.updatedAt || e.date || e.createdAt), s(e.source) === 'planbuilder' ? 'from PlanBuilder' : ''].filter(Boolean).join(' · ')) + '</div></div>' + (tot != null && s(tot) !== '' ? '<span class="gc-pj-amt">' + usd(tot) + '</span>' : '') + '</div><div style="margin-top:6px">' + chip(st, statTone(st)) + '</div>' +
           (W._gcEstPdf && W._gcEstPdf.openSend && s(e.id) ? '<button type="button" class="gc-pj-sm" data-pj="sendest:' + esc(e.id) + '" data-pid="' + esc(pid) + '">📤 Send to the customer</button>' : '') + '</div>'; }).join('') : '<div class="gc-pj-empty">No estimate on this job yet.</div>') +
       '<div class="gc-pj-sec">Plans & takeoff</div><div data-pj-plans="' + esc(pid) + '"><div class="gc-pj-empty">⏳ Looking for PlanBuilder plans…</div></div>' +

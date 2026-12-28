@@ -824,6 +824,23 @@ function firstPhone(t, own){
   while ((m = re.exec(String(t || '')))) { const d = m[1] + m[2] + m[3]; if (!own || !own[d]) return d; }
   return '';
 }
+/* patch MAILADDR (night test 12/28): a person writes to leads@ in their own words. Their job address and phone were in the e-mail, but the
+   lead said "no address". The address goes on the lead when the e-mail holds exactly ONE street address with a city, state or ZIP (never
+   the office address under a company's signature). A phone number is only pointed out in a note: saving it stays the person's click,
+   because a number on a lead is texted. */
+function mailWhere(text, fromEmail){
+  const TL = require('./_lib/textlead.js'), t = String(text || '').replace(/\r/g, ''), out = {};
+  const q = t.search(/\n\s*(?:On .{5,120} wrote:|-{3,}\s*(?:Original|Forwarded) message|From:\s)/i), mine = q > 0 ? t.slice(0, q) : t;   /* not what they answered to */
+  const re = new RegExp('\\b\\d{2,6}\\s+(?:[NSEW]\\.?\\s+)?(?:[A-Z0-9][A-Za-z0-9\'’.]*\\s+){1,4}?(?:' + TL.SUFFIX + ')\\b\\.?', 'g'), seen = {}, hits = [];
+  let m; while ((m = re.exec(mine))) { const k = low(m[0]).replace(/[^a-z0-9]+/g, ' ').trim(); if (!seen[k]) { seen[k] = 1; hits.push(m); } }
+  if (hits.length === 1) {
+    const h = hits[0], x = TL.extract(mine.slice(h.index, h.index + 160)), bye = mine.search(/\n\s*(?:--|thanks|thank you|regards|best|sincerely|respectfully)\b/i);
+    const signed = /\n--/.test(mine.slice(0, h.index)) || (bye >= 0 && bye < h.index), own = !require('./_lib/portalsignup.js').domainOf(fromEmail);   /* '' = a gmail / yahoo … sender */
+    if (x.address && (x.city || x.zip) && (!signed || own)) { out.address = x.address; out.city = s(x.city); out.state = s(x.state); out.zip = s(x.zip); const u = /^[\s,]*((?:apt|unit|suite|ste|#)\.?\s*[\w-]{1,8})\b/i.exec(mine.slice(h.index + h[0].length)); if (u) out.address += ' ' + u[1]; }
+  }
+  const p = /(?:^|[^\d])(?:\+?1[\s.-]?)?\(?([2-9]\d{2})\)?[\s.-]?([2-9]\d{2})[\s.-]?(\d{4})(?!\d)/.exec(mine); if (p) out.phone = '(' + p[1] + ') ' + p[2] + '-' + p[3];
+  return out;
+}
 exports.fromEmail = async function(mail, opts){
   mail = mail || {}; const quiet = !!(opts && opts.quiet);   /* patch CRMINBOX: filed by a person from crm@ — the record as always, no staff alert (they are looking at it) */
   const text0 = s(mail.text), from = mail.from || {}, H = mail.headers || {};
@@ -848,11 +865,13 @@ exports.fromEmail = async function(mail, opts){
   const replyTo = low(s(H['reply-to']).replace(/^.*<([^>]+)>.*$/, '$1'));
   const sender = [low(b.email || b.email_address), replyTo, low(from.email)].find(x => isEmail(x) && !NOT_CUSTOMER.test(x)) || '';
   if (!sender && !b.email && /@grayco-cs\.com$/i.test(s(from.email))) { const fw = /^\s*from:\s*([^<\n]*)<([^>@\s]+@[^>\s]+)>/im.exec(text); if (fw && !NOT_CUSTOMER.test(low(fw[2]))) { b.email = low(fw[2]); if (!b.name && s(fw[1]).replace(/"/g, '').trim()) b.name = s(fw[1]).replace(/"/g, '').trim(); } }   /* patch LEADMAIL */
+  let wrote = {};
   if (got.n < 2 && !(lsa && (b.phone || b.name))) {   /* a person writing in (or junk): no form fields */
     if (bulk(mail) || (!sender && !staffLead(mail, text))) return { ok: true, ignored: 'not a lead (no form, no customer address)' };
     b.message = clip((s(mail.subject) ? s(mail.subject) + '\n\n' : '') + text, 3000);
     if (!b.phone && staffLead(mail, text)) { const pm = firstPhone(text, OWN); if (pm) b.phone = pm; }   /* LSAFWD: not the forwarder's own number */   /* patch LEADMAIL */
     b.type = s(mail.subject);
+    if (!staffFwd && !b.address && !b.phone) { try { wrote = mailWhere(text, sender); if (wrote.address) { b.address = wrote.address; ['city', 'state', 'zip'].forEach(k => { if (wrote[k]) b[k] = wrote[k]; }); } } catch (e) { wrote = {}; } }   /* patch MAILADDR */
   } else {
     /* patch LEADMAIL: no message field — keep the lines that are not "Label: value" (a hand-typed lead's description) */
     if (!b.message && !b.comments && !b.notes && !b.details && !b.description) { const rest = text.split(/\r?\n/).map(x => x.trim()).filter(x => x && !LABEL.test(x) && !DASH_LABEL.test(x) && !/^--+$/.test(x) && !/google groups|unsubscribe|groups\.google\.com|^to view this discussion/i.test(x)).join('\n'); if (rest) b.message = clip(rest, 3000); }
@@ -871,7 +890,7 @@ exports.fromEmail = async function(mail, opts){
   }
   if (f.type === 'roofprice') f.type = 'estimate';
   const sid = crypto.createHash('sha256').update('leads@|' + (s(mail.messageId) || s(mail.id) || (low(f.email) + '|' + f.phone + '|' + s(mail.subject) + '|' + s(mail.date)))).digest('hex').slice(0, 24);
-  const r = await fileLead(f, { sid, screened: true /* patch SPAM2: screenForm above */, source: lsa ? 'Google LSA' : MAIL_SOURCE, leadExtra: lsa ? Object.assign({ mkSource: 'Google Ads', leadSource: 'Google LSA', lsaCheck: 'pending', lsaLink: lsaLinkOf(s(mail.html) + ' ' + text) }, lsaMore, /phone (call|lead)|call lead|called (you|your business)|missed (a )?call|new call|answered call/i.test(s(mail.subject) + ' ' + text.slice(0, 2000)) ? { lsaCall: true } : {}) : undefined   /* LSACALL: Google's "phone lead" e-mail */ /* LSACHECK */, how: 'from an e-mail to leads@grayco-cs.com' + (s(mail.subject) ? ' ("' + clip(mail.subject, 80) + '")' : ''), notes: mail.rawRef ? ['The e-mail is kept on the lead (Lead Inbox).'] : [] });
+  const r = await fileLead(f, { sid, screened: true /* patch SPAM2: screenForm above */, source: lsa ? 'Google LSA' : MAIL_SOURCE, leadExtra: lsa ? Object.assign({ mkSource: 'Google Ads', leadSource: 'Google LSA', lsaCheck: 'pending', lsaLink: lsaLinkOf(s(mail.html) + ' ' + text) }, lsaMore, /phone (call|lead)|call lead|called (you|your business)|missed (a )?call|new call|answered call/i.test(s(mail.subject) + ' ' + text.slice(0, 2000)) ? { lsaCall: true } : {}) : undefined   /* LSACALL: Google's "phone lead" e-mail */ /* LSACHECK */, how: 'from an e-mail to leads@grayco-cs.com' + (s(mail.subject) ? ' ("' + clip(mail.subject, 80) + '")' : ''), notes: (wrote.phone ? ['📞 Phone number in their e-mail: ' + wrote.phone + ' — check it is theirs, then save it on the lead.'] : []).concat(mail.rawRef ? ['The e-mail is kept on the lead (Lead Inbox).'] : []) });
   /* the same e-mail again: the lead is there, but the server may have stopped before anyone was told. The alert claims each lead once, so it never goes twice */
   let tell = r.action === 'added' ? r.rec : null;
   if (!tell && !quiet && !r.mergedFrom && r.id) { const it = arr(await L().kvGet(L().KV)).find(x => x && x.id === r.id); if (it && it.status === 'new' && Date.now() - Date.parse(it.receivedAt || 0) < 864e5) tell = it; }
@@ -944,7 +963,7 @@ exports.fromPortalRequest = async function(o){
   return { ok: true, id: r.id, action: r.action };
 };
 
-exports._test = { firstReply, FIRST_REPLY, bulk, staffLead, fieldsOf, splitAddress, MAIL_SOURCE, readForm, typeOf, tokenAge, newToken, quote, pricesSet, priceNum, findCustomer, rateLimited, originOk, looksSpammy, replyFor, PRICE_SEED, TYPES, SOURCE, KV_APPS, KV_PRICES,
+exports._test = { mailWhere, firstReply, FIRST_REPLY, bulk, staffLead, fieldsOf, splitAddress, MAIL_SOURCE, readForm, typeOf, tokenAge, newToken, quote, pricesSet, priceNum, findCustomer, rateLimited, originOk, looksSpammy, replyFor, PRICE_SEED, TYPES, SOURCE, KV_APPS, KV_PRICES,
   reset: () => { HITS.clear(); } };
 /* patch LOGOALL (owner 10/23: "should have our logo on it"): every customer / sub / GC e-mail this file sends
    straight to Resend gets the GrayCo shell (centered logo, office line, licenses). Internal @grayco-cs.com mail is untouched. */

@@ -272,7 +272,7 @@ await sctx.route('**/.netlify/functions/subportal', async route => {
 });
 await sp1.goto(BASE + '/subportal/');
 await sp1.waitForTimeout(2500);
-const nav = await sp1.$('text=/My Work/i');
+const nav = await sp1.$('[data-nav="myJobs"]');   /* 🧰 My jobs (the tab "My Work" is gone since 12/17): what GrayCo asked for is right there */
 if (nav) await nav.click();
 await sp1.waitForSelector('[data-sub-submittals]', { timeout: 10000 }).catch(() => {});
 const subTxt = await sp1.$eval('[data-sub-submittals]', n => n.innerText).catch(() => '');
@@ -305,11 +305,11 @@ await pctx.route('**/.netlify/functions/subportal', async route => {
 });
 const sp2 = await pctx.newPage(); sp2.on('pageerror', e => errors.push('subportal phone: ' + String(e && e.message || e)));
 await sp2.goto(BASE + '/subportal/'); await sp2.waitForTimeout(2500);
-const menu = await sp2.$('text=/My Work/i'); if (menu && await menu.isVisible()) await menu.click(); else { const burger = await sp2.$('button[aria-label*="enu" i]'); if (burger) { await burger.click(); const m2 = await sp2.$('text=/My Work/i'); if (m2) await m2.click(); } }
+await sp2.click('[data-nav="myJobs"]').catch(() => {});
 await sp2.waitForSelector('[data-sub-submittals]', { timeout: 10000 }).catch(() => {});
 if (await sp2.$('[data-sub-submittals]')) await sp2.$eval('[data-sub-submittals]', n => n.scrollIntoView());
 await shot(sp2, 'subportal_phone_my_submittals.png');
-ok(!!(await sp2.$('[data-sub-submittals]')), 'phone: 📑 My submittals shows on My Work');
+ok(!!(await sp2.$('[data-sub-submittals]')), 'phone: 📑 My submittals shows on 🧰 My jobs');
 await pctx.close();
 await browser.close(); srv.close();
 ok(!errors.length, 'no page errors', errors);

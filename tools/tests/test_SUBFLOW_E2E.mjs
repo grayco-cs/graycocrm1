@@ -394,6 +394,7 @@ await t('5e the CRM (🏗 Bid portal → 📨 Bids, by trade): both bids with th
   }
 });
 await t('5f award A → A sees 🏆 on both sites; C sees Not selected; the CRM list shows it', async () => {
+  { const j = T.sp_rows.find(x => x.key === 'jobs/J1'); j.data = Object.assign({}, j.data, { wonAt: new Date().toISOString() }); }   /* the owner's rule: a pick is only "selected" until GrayCo has won the job; the sub is told then */
   const a = await hub(OWN, { op: 'award', jobId: 'J1', source: 'portal', id: bidA, on: true, trade: 'Drywall', mail: false }); eq(a.code, 200, a.raw);
   const ba = await bid(U.A.email, 'load', { keys: ['bids'] }); eq(ba.j.data.bids.find(x => x.id === bidA).accepted, true);
   const pa = await portal('A', 'p-bidjobs'); eq(pa.j.jobs.find(x => x.id === 'J1').myBid.status, 'accepted');

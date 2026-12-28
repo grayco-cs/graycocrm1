@@ -537,7 +537,7 @@ function batchText(b, pend){
   var nw = pend.filter(function(c){ return pcPrice(c.oldCost) == null && pcPrice(c.newCost) != null; }).length;   /* blank → number: a new price, never a rise */
   var pc = function(c){ return Math.round((c.newCost - c.oldCost) / c.oldCost * 100); };
   up.sort(function(a, b2){ return pc(b2) - pc(a); }); dn.sort(function(a, b2){ return pc(a) - pc(b2); });
-  var title = (b.kind === 'online' ? 'Monthly prices' : b.label || 'Price changes') + ': ' + (up.length + dn.length) + ' changed (' + up.length + ' up, ' + dn.length + ' down) — review';
+  var title = (b.kind === 'online' ? 'Monthly prices' : b.label || 'Price changes') + ': ' + ([up.length + dn.length ? (up.length + dn.length) + ' changed (' + up.length + ' up, ' + dn.length + ' down)' : '', nw ? nw + ' new' : '', gone ? gone + ' with no price now' : ''].filter(Boolean).join(', ') || pend.length + ' to look at') + ' — review';   /* patch PRICETITLE: 33 new prices are not "0 changed" */
   var bits = [];
   if (up.length) bits.push('Up most: ' + up.slice(0, 3).map(function(c){ return c.name + ' +' + pc(c) + '%'; }).join(', '));
   if (dn.length) bits.push('Down most: ' + dn.slice(0, 3).map(function(c){ return c.name + ' ' + pc(c) + '%'; }).join(', '));

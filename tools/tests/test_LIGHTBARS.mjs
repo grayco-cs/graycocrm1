@@ -3,7 +3,7 @@
 //   A. the CRM on a computer: menu, top bar, tab search.   C. the portal, phone and computer (portal.html alone, its server calls answered with nothing).
 // Usage: node tools/tests/test_LIGHTBARS.mjs <dir with index.html>   (SHOTS=dir for pictures, ONLY=ABC)
 import { pathToFileURL } from 'url'; import path from 'path'; import fs from 'fs'; import http from 'http'; import { createRequire } from 'module';
-const BUILD = path.resolve(process.argv[2] || '.'), ONLY = process.env.ONLY || 'ABC', SHOTS = process.env.SHOTS || '';
+const BUILD = path.resolve(process.argv[2] || '.'), ONLY = process.env.ONLY || 'BC' /* A (light menu) went with patch NAVYBACK: test_NAVYBACK */, SHOTS = process.env.SHOTS || '';
 let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 700) : '')); } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 /* in the page: [contrast, light background?] of an element's own words */

@@ -451,4 +451,4 @@ async function staff(action, body, who, D){
   throw Fail(400, 'Bad request');
 }
 
-module.exports = { isRealtor, connectedMail, KEY, KIND, MSG, start, confirm, staff, grantPids, grantedOn, grantKeysForIdent, onApproved, onRejected, linkMakeToken, linkRead, nameMatch, addrMatch, evidenceFor };
+module.exports = { domainOf, isRealtor, connectedMail, KEY, KIND, MSG, start, confirm, staff, grantPids, grantedOn, grantKeysForIdent, onApproved, onRejected, linkMakeToken, linkRead, nameMatch, addrMatch, evidenceFor };
