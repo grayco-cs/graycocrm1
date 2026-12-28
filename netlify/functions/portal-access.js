@@ -2373,7 +2373,7 @@ async function bidsAccept(sub, body){
      the CRM: Subs tab → Bid site requests); one request = one notice (ledger gc_notify_told) */
   const NR = require('./_lib/route.js');
   if (await NR.once('signup:' + (s(profile.id) || email))) { const rt = await NR.routeNow('sub_signup', {}); if (rt.to.length) await sendMail(rt.to, 'Bid site request — ' + s(sub.company || sub.name),
-    mailHtml('Approve a company for the bid site', s(sub.company || sub.name) + ' (' + s(sub.trade) + ') asked to bid on GrayCo jobs at bids.grayco-cs.com. Approve or deny it in the CRM: Subs tab → Bid site requests, or the 🔨 Sub Portal tab → Pending Subs.', '', { href: 'https://crm.grayco-cs.com/', label: 'Open the CRM' })); }
+    mailHtml('Approve a company for the bid site', s(sub.company || sub.name) + ' (' + s(sub.trade) + ') asked to bid on GrayCo jobs at bids.grayco-cs.com. Approve or deny it in the CRM: Subs tab → Bid site requests, or the 🔨 Sub Portal tab → Pending Subs.', '', { href: 'https://crm.grayco-cs.com/?approvals=1', label: 'Open ✅ Approvals' })); }
   return { ok: true, state: 'waiting' };
 }
 

@@ -91,7 +91,9 @@ function within(kind, fn, event){ if (!ALS) return fn(); const up = ALS.getStore
    token is never noted. seen(handler): for functions that are not behind the public guard. */
 const STAFF_SEEN = new Map();
 function noteStaff(token){ if (STAFF_SEEN.size > 500) STAFF_SEEN.clear(); if (s(token)) STAFF_SEEN.set(h(s(token)), Date.now() + 3600e3); }
-function staffPressed(){ const c = ALS && ALS.getStore(); return !!(c && c.bearer && STAFF_SEEN.get(c.bearer) > Date.now()); }
+function staffPressed(){ const c = ALS && ALS.getStore(); return !!(c && (c.staff === true || (c.bearer && STAFF_SEEN.get(c.bearer) > Date.now()))); }
+/* patch MAILOPEN: a staff member's own tap on their personal page from an e-mail (the caller has just checked who it is): the same as a tap in the CRM */
+function asStaff(fn){ return ALS ? ALS.run({ kind: '', bearer: '', staff: true }, fn) : fn(); }
 function seen(handler){ return (event, context) => within('', () => handler(event, context), event); }
 function ctxKind(){ const c = ALS && ALS.getStore(); return c ? c.kind : ''; }
 
@@ -789,4 +791,4 @@ async function unlockFinish(email, code, ip){
 
 function _reset(){ SET = null; BLK = null; ST = null; KN = null; PPL = null; CRMK = {}; CRMK_AT = {}; TABLE = null; HITS_RPC = null; MEM.kv = {}; MEM.hits = {}; }
 module.exports = { stoppedList, whatIs, limitOut, outAddrs, codeSend, inCodeSend, isCode, CODE_SUBJ, KEYS, DEF, D, MEM, clean, settings, saveSettings, state, blocks, isBlocked, block, unblock, bkey, incident, boxOf, verdict, passes, spoofed, isKnown, addKnown, teamSet, adminEmails, heldBids,
-  pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, wall, wallFailed, outGuard, staffBell, subSend, inSubSend, isSubMail, asked, isAsked, ASK_DAY, sbKey, request, noteStaff, staffPressed, seen, onDelivery, tick, view, digest, scrubLabel, notifyOn, act, chicago, h, emailOf, _reset };
+  pre, post, quarantine, unlockStart, unlockFinish, releaseOk, relToken, within, ctxKind, pagesOf, readerTake, wall, wallFailed, outGuard, staffBell, subSend, inSubSend, isSubMail, asked, isAsked, ASK_DAY, sbKey, request, noteStaff, staffPressed, asStaff, seen, onDelivery, tick, view, digest, scrubLabel, notifyOn, act, chicago, h, emailOf, _reset };
