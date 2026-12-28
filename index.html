@@ -190699,9 +190699,10 @@ function commissionFor(u){
 function myDataHtml(u, srv, com, fl){
   var n = (srv && srv.numbers) || {}, appr = 0; try { appr = typeof W._gcApprovalCount === 'function' ? num(W._gcApprovalCount()) : 0; } catch (e) {}
   var k = function(v, l){ return '<div class="gcx10-kpi"><b>' + esc(v) + '</b><span>' + esc(l) + '</span></div>'; };
-  var html = '<div class="gcx10-kpis">' + k(n.openJobs != null ? n.openJobs : '—', 'Open jobs') + k(usd0(n.billed), 'Billed (my jobs)') + k(usd0(n.collected), 'Collected (my jobs)') + k(usd0(n.billedMonth), 'Billed this month') + k(usd0(n.collectedMonth), 'Collected this month') +
+  var nm = false; try { nm = !!(W._gcSeesMoney && W._gcSeesMoney.no && W._gcSeesMoney.no()); } catch (e) {}   /* __GC_PATCH_PROFQUIET__: no money boxes full of dashes for people who see no money */
+  var html = '<div class="gcx10-kpis">' + k(n.openJobs != null ? n.openJobs : '—', 'Open jobs') + (nm ? '' : k(usd0(n.billed), 'Billed (my jobs)') + k(usd0(n.collected), 'Collected (my jobs)') + k(usd0(n.billedMonth), 'Billed this month') + k(usd0(n.collectedMonth), 'Collected this month')) +
     k(n.leads != null ? n.leads : '—', 'My leads') + k(n.closeRate == null ? '—' : n.closeRate + '%', 'Close rate') + (low(u.email) === myEmail() ? k(appr, 'Approvals waiting on me') : '') + '</div>';
-  html += '<h3>💵 Commission</h3>' + (com ? '<div class="gcx10-kpis">' + k(usd(com.expected), 'Earned') + k(usd(com.paid), 'Paid') + k(usd(com.pending), 'Pending') + '</div><table class="gcx10-tbl"><tr><th>Job</th><th>My share</th><th>State</th></tr>' +
+  if (!nm) html += '<h3>💵 Commission</h3>' + (com ? '<div class="gcx10-kpis">' + k(usd(com.expected), 'Earned') + k(usd(com.paid), 'Paid') + k(usd(com.pending), 'Pending') + '</div><table class="gcx10-tbl"><tr><th>Job</th><th>My share</th><th>State</th></tr>' +
     com.jobs.map(function(j){ return '<tr><td>' + esc(j.name) + (j.po ? ' <span class="gcx10-mut">PO ' + esc(j.po) + '</span>' : '') + (j.src || '') + '</td><td>' + usd(j.share) + '</td><td>' + esc(j.state) + '</td></tr>'; }).join('') + '</table><div class="gcx10-mut">From the CRM’s commission rules (your split, the job’s costs). Questions → an admin.</div>' : '<p class="gcx10-mut">Working it out…</p>');
   html += '<h3>🚚 Vehicle & gas</h3>' + fleetMine(u, fl);
   return html;
@@ -221874,9 +221875,13 @@ function roleKey(r, payType){
   if (/estimat/.test(r)) return 'estimator';
   if (/insurance|mitigation|restoration/.test(r)) return 'insurance';
   if (/marketing/.test(r)) return 'marketing';
+  if (/technician|\btech\b|crew|labou?rer|foreman|\bfield\b|helper|installer|apprentice/.test(r)) return 'super';   /* __GC_PATCH_TRAINROLE__: the field team = the field training, never the PM's */
+  if (/bookkeep|account|controller|reception|coordinator/.test(r)) return 'office';
   if (/project manager|\bpm\b|manager/.test(r)) return 'pm';
   return 'pm';
 }
+/* the person's own position, as it is written on the team list */
+function ownLabel(rk){ var r = ''; try { r = s(W._gcRoleOf ? W._gcRoleOf(me()) : '') || s(me().role); } catch (e) {} return r || roleLabel(rk); }
 function roleOf(u){
   if (u && low(u.email) && low(u.email) !== myEmail()) return roleKey(u.role || u.profile, u.payType);
   var m = me(), r = '';
@@ -222145,7 +222150,7 @@ function render(){
   var rk = roleOf(), all = every.filter(function(m){ return !UI.cat || m.cat === UI.cat; }), req = all.filter(function(m){ return isRequired(m, rk); }), other = all.filter(function(m){ return !isRequired(m, rk); });
   var pr = progressOf(every0.filter(function(m){ return isRequired(m, rk); }), P.done);
   var cats = CATS.filter(function(c){ return every.some(function(m){ return m.cat === c; }); });
-  var h = '<div class="gctr-head"><div><h2>🎓 Training</h2><p class="gctr-sub">Required for you (' + esc(roleLabel(rk)) + '): <b data-trtotal="1">' + pr.done + ' of ' + pr.total + ' parts</b> done. Tick each part when you have read or watched it.</p></div>' +
+  var h = '<div class="gctr-head"><div><h2>🎓 Training</h2><p class="gctr-sub">Required for you (' + esc(ownLabel(rk)) + '): <b data-trtotal="1">' + pr.done + ' of ' + pr.total + ' parts</b> done. Tick each part when you have read or watched it.</p></div>' +
     '<div style="display:flex;gap:6px;flex-wrap:wrap">' + (isAdmin() ? '<button type="button" class="gctr-btn pri" data-tr="add">＋ Add training</button><button type="button" class="gctr-btn" data-tr="team">👥 Team progress</button><button type="button" class="gctr-btn" data-gcc-open="1">📜 Certifications</button>' : '') + '</div></div>' +
     '<div class="gctr-links"><a class="gctr-link" href="' + HELP_URL + '" target="_blank" rel="noopener"><b>❓ Ask the CRM Help Desk</b><span>Type what you are trying to do; it shows the exact clicks.</span></a>' +
     '<a class="gctr-link" href="' + GUIDE_URL + '" target="_blank" rel="noopener"><b>📘 The full training guide</b><span>Every section in one document, to read or print.</span></a></div>' +
