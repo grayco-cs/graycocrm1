@@ -59683,7 +59683,9 @@ var SYNC_KEYS = ["gc_pb_plans", "gc_price_changes", /* patch PBEST */ "gc_job_so
   // Cordova Club (patch D): first-class synced lists
   'ccw_bidTrades','ccw_matBids','ccw_phases','ccw_suppliers','ccw_pnlEntries','ccw_loans','ccw_ccInvoices','ccw_checklist','ccw_trades','ccw_bidCrews',
   'ccw_docFiles','ccw_crews','ccw_loanStmts','ccw_tabOrder','ccw_estExtras','ccw_estMarkup','ccw_checkCollapsed'];
-var _lastPull = {};
+var _lastPull = {}, _headAt = {};
+/* patch LATELAND: is the office's copy the one this page has? A slow upload lands with the older time it was made at: another copy, not "nothing new" */
+function _gcHaveIt(seen, head, at){ return !!seen && (seen === at || head === at || (!head && seen > at)); }
 /* patch FASTOPEN (part 1): the marks survive a reload — see tools/patch_FASTOPEN.py. _pmSeedHeads: the cloud stamp each kept
    list had when it was applied (a list is skipped only while the cloud still shows EXACTLY that stamp); _pmApplied: what can
    be kept at the end of this pull ({u: the row's updated_at, hu: the stamp in the key+stamp read, h: fingerprint of what was
@@ -61241,7 +61243,7 @@ async function pullAll(force){
         delete _pmSeedHeads[h.key]; delete _lastPull[h.key]; delete _pmSnapKeep[h.key]; _pmStat.changed++; return true;
       }
       var seen = _lastPull[h.key];
-      return !(seen && seen >= h.updated_at);
+      return !_gcHaveIt(seen, _headAt[h.key], h.updated_at);   /* patch LATELAND */
     });
     try{ var _scD = window._gcStoreCut; if(_scD && _scD.slow && __gcPullDoneN) _changed = _changed.filter(function(h){ return !_scD.slow(h.key); }); }catch(_dl){}   /* patch DATALOAD: the hourly cap */
     if(!__gcJobsPulledAt && !_changed.some(function(h){ return h && h.key === 'projects'; })) __gcJobsPulledAt = Date.now();   /* CTRFIX2: the jobs here are the cloud's */
@@ -61305,8 +61307,8 @@ async function pullAll(force){
     for(var i=0; i<rows.length; i++){
       var row = rows[i];
       var lastSeen = _lastPull[row.key];
-      if(lastSeen && lastSeen >= row.updated_at) continue; // no change
-      _lastPull[row.key] = row.updated_at;
+      if(_gcHaveIt(lastSeen, _headAt[row.key], row.updated_at)) continue; // no change   (patch LATELAND)
+      _lastPull[row.key] = row.updated_at; _headAt[row.key] = _pmHeadsNow[row.key] || row.updated_at;
       delete _pmApplied[row.key]; delete _pmSeedHeads[row.key]; delete _pmSnapKeep[row.key];   /* patch FASTOPEN: kept again only once this version is applied */
 
       var _val = row.value, _cloudRaw = row.value;   /* SAVES: what the cloud has, before this computer's copy is merged in */
@@ -94602,7 +94604,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
       var _mine = CORE.filter(function(k){ return (k!=='projectDocs' || window.__GC_FILES__) && !(window._gcPullSkip && window._gcPullSkip(k)); });
       var _url = cr.u+'/rest/v1/gc_kv?select=key,updated_at&key=in.('+_mine.map(function(k){ return '"'+k+'"'; }).join(',')+')';
       var _urlAll = _url;
-      if(_since) _url += '&updated_at=gt.'+encodeURIComponent(_since);
+      if(_since){ var _sl = Date.parse(_since); _url += '&updated_at=gt.'+encodeURIComponent(_sl ? new Date(_sl - 180000).toISOString() : _since); }   /* patch LATELAND: 3 minutes back (time stamps only; a version laid in already is not downloaded again) */
       var r=await fetch(_url,{headers:hdr(cr.k)});
       // The incremental query can be rejected by the database (HTTP 400) if the
       // saved watermark is malformed or the column type changed. When that
