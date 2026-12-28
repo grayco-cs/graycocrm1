@@ -1,7 +1,7 @@
 // test_BADWHY.mjs <build-dir> — patch BADWHY (owner 11/26: "when we comment bad lead for lsa we can type bad, didnt want to schedule appointment
 // or whatever reason and marketing or office sees that when they qualify the lead"). Offline harness (made-up people, numbers and links; the
 // server answers are fakes that record what the page sends):
-//   1. the office, phone (390 px): 📞 Google calls → 👎 Bad opens a box right under the row (no pop-up): the five quick picks + type your own;
+//   1. the office, phone (390 px): 📞 Google calls → 👎 Bad opens a box right under the row (no pop-up): the quick picks + type your own;
 //      Save with nothing → "Pick a reason or type one." (nothing sent); a quick pick → Save → ?lsaassign { verdict bad, reason }; Cancel sends
 //      nothing; the row then shows "👎 Bad lead — <reason> (who, when)"; nothing wider than the screen.
 //   2. an admin, desk: a lead marked bad shows a red "👎 BAD LEAD — <reason>" box at the top (who, when, "paste it into Google's dispute form",
@@ -11,7 +11,7 @@ import { computer, signIn, sleep, cset, resetCloud, waitFor, onFn } from './lib/
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 700) : '')); };
 const build = process.argv[2];
 const at = new Date().toISOString(), recent = new Date(Date.now() - 20 * 60e3).toISOString();
-const PICKS = ["Didn't want to schedule an appointment", 'Wrong service / not our work', 'Spam / wrong number', 'Out of area', 'Price shopping only'];
+const PICKS = ["Didn't want to schedule an appointment", 'Wrong service / not our work', 'Spam / wrong number', 'Out of area', 'Price shopping only', 'Already hired someone'];   // GOODBAD: the sixth
 const WHY2 = "Didn't want to schedule an appointment";
 function seed(){
   resetCloud();
@@ -47,7 +47,7 @@ try {
   await O.page().click('#gc-lc-ov [data-lc-bad="LI-b1"]'); await sleep(400);
   const bx = await O.ev(() => { const b = document.querySelector('#gc-lc-ov .gc-bw'); if (!b) return null; const row = document.querySelector('#gc-lc-ov [data-lc-row="LI-b1"]'); const r = b.getBoundingClientRect();
     return { chips: [...b.querySelectorAll('[data-bw-pick]')].map(x => x.textContent), inp: !!b.querySelector('[data-bw-txt]'), under: !!row && (row.nextElementSibling === b || row.contains(b)), right: r.right, vw: innerWidth, sw: document.documentElement.scrollWidth, ch: Math.min(...[...b.querySelectorAll('[data-bw-pick]')].map(x => x.getBoundingClientRect().height)), focus: document.activeElement === b.querySelector('[data-bw-txt]') }; });
-  ok('👎 opens the box right under the row: the five quick picks + a text box (focused)', bx && JSON.stringify(bx.chips) === JSON.stringify(PICKS) && bx.inp && bx.under && bx.focus, bx);
+  ok('👎 opens the box right under the row: the quick picks + a text box (focused)', bx && JSON.stringify(bx.chips) === JSON.stringify(PICKS) && bx.inp && bx.under && bx.focus, bx);
   ok('the box fits a 390 px phone; the picks are easy to tap (≥ 40 px)', bx && bx.right <= bx.vw + 1 && bx.sw <= bx.vw + 1 && bx.ch >= 40, bx);
   await O.page().click('#gc-lc-ov .gc-bw [data-bw-save]'); await sleep(300);
   const m0 = await O.ev(() => (document.querySelector('#gc-lc-ov .gc-bw [data-bw-msg]') || {}).textContent || '');

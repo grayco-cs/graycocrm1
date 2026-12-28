@@ -444,3 +444,161 @@ since();
 W._gcLeadFlow = { core: C, project: project, isProject: isProject, jobGone: jobGone, pidGone: pidGone, jobTag: jobTag, ver: function(){ return px().ver; }, toProject: toProject, reason: reason, waitingList: waitingList, needLine: needLine, isBid: isBid, custLead: custLead, since: since, env: ENV, est: function(l){ return C.est(l, ENV); }, estFor: estFor, mayAuto: mayAuto, autoName: autoName, jobAuthor: jobAuthor, mayImport: mayImport, onlyEst: onlyEst, commercial: commercial, estLine: estLine, shownEst: shownEst, takeOffEst: takeOffEst, putOnEst: putOnEst,
   clean: C.clean, sig: function(l){ return Object.keys(obj(l && l.estOff)).length + '|' + C.est(l, ENV); }, isAdmin: isAdmin, isOffice: isOffice, _in: { lead: lead, leads: leads, projects: projects, save: save, redraw: redraw, reopen: reopen, toast: toast, myName: myName, email: email, isMkt: isMkt, mineL: mineL, holder: holder, role: role, esc: esc, later: later, warn: warn } };
 })(typeof window !== 'undefined' ? window : null);
+
+/* ══ GOOD OR BAD ON THE PAGE (GOODBAD) ═══════════════════════════════════════════════════════════════════════
+   👍 Good · 👎 Bad · 📵 No answer for every customer lead nobody answered: in its row, on top of the lead page, on the PM's New lead card, on the
+   phone home and in the To-Do. One answer per lead: a Google lead is answered through its own functions (_gcLsaPm, _gcLsaCheck, _gcLeadMake). */
+(function(W){
+'use strict';
+if (typeof document === 'undefined' || !W || !W._gcLeadFlow || W._gcLeadFlow.answer) return;
+var F = W._gcLeadFlow, C = F.core, I = F._in, D = W.document, s = C.s, low = C.low, arr = C.arr, obj = C.obj, esc = I.esc, SI = W.__GC_NATIVE_SETINTERVAL__ || W.setInterval;
+function nowIso(){ return new Date().toISOString(); }
+function who(){ return { name: I.myName(), email: I.email() }; }
+function mayAnswer(l){ return !!l && (F.isOffice() || I.isMkt() || I.mineL(l)); }
+function open(l){ return !!l && F.custLead(l) && !C.answerOf(l); }
+function google(l){ try { return !!(W._gcLsaCheck && W._gcLsaCheck.isLsa(l)); } catch (e) { return false; } }
+function wait(l){ try { return s(W._gcLeadWatchCore.waitState(l)); } catch (e) { return ''; } }
+function nameOf(l){ return s(l && (l.contactName || obj(l.contact).name || l.name)) || 'Lead'; }
+var BUSY = {}, NEXT = null, TOLD = {};
+/* the call or text just made from here: "How did it go?" when the person is back */
+var AKEY = 'gc_lf_ask', ASK = null; try { ASK = JSON.parse(sessionStorage.getItem(AKEY) || 'null'); } catch (e) {}
+function setAsk(v){ ASK = v; try { if (v) sessionStorage.setItem(AKEY, JSON.stringify(v)); else sessionStorage.removeItem(AKEY); } catch (e) {} }
+function asked(l){ return !!(ASK && ASK.back && ASK.id === s(l && l.id) && Date.now() - ASK.t < 6 * C.H && !(TOLD[ASK.id] > ASK.t)); }
+function called(id){ id = s(id); if (!open(I.lead(id))) return; var t = Date.now(); setAsk({ id: id, t: t, back: false }); I.later(function(){ if (ASK && ASK.t === t && !ASK.back && !D.hidden) back(); }, 2500); }
+function back(){ if (ASK && !ASK.back) { setAsk({ id: ASK.id, t: ASK.t, back: true }); paint(); I.redraw(); } }
+D.addEventListener('visibilitychange', function(){ if (!D.hidden) back(); }); W.addEventListener('focus', back);
+D.addEventListener('click', function(ev){
+  var a = ev.target && ev.target.closest && ev.target.closest('a[href^="tel:"],a[href^="sms:"],[data-spm-call],[data-d="llgc"],[data-gcl-call],[data-gcl-text]'); if (!a) return;
+  var r = a.closest('[data-gcl-id],[data-lf-id],.gc-nl-r[data-id]'), id = r ? s(r.getAttribute('data-gcl-id') || r.getAttribute('data-lf-id') || r.getAttribute('data-id')) : '', h = W._gcLeadsHub;
+  if (!id) { var o = D.getElementById('gc-spm-land'); if (o && o.contains(a)) id = s(o.__id); }
+  if (!id && a.closest('#gcl-drawer') && h && h.ui) id = s(h.ui().open);
+  if (id) called(id);
+}, true);
+
+/* ── the answer ── */
+function done(id, r){ delete BUSY[id]; TOLD[id] = Date.now(); if (ASK && ASK.id === id) setAsk(null); I.redraw(); I.reopen(id); paint(); try { if (W._gcNewLead && r !== 'na') W._gcNewLead.seen(id); } catch (e) {} return r; }
+function fail(id){ delete BUSY[id]; I.toast('Not saved yet. Please try again.'); paint(); return false; }
+function answer(id, v, why){
+  id = s(id); var l = I.lead(id), me = who(), at = nowIso(); if (!l || BUSY[id] || !mayAnswer(l)) return Promise.resolve(false);
+  if (C.answerOf(l)) { I.toast('Already answered: ' + (C.answerOf(l) === 'good' ? '👍 Good' : '👎 Bad') + (s(C.answerBy(l).by) ? ' (' + s(C.answerBy(l).by) + ')' : '')); paint(); return Promise.resolve(false); }
+  BUSY[id] = 1; paint(); var g = google(l), p;
+  if (v === 'na') p = g ? googleNa(id, me, at) : I.save(id, function(x){ C.setNo(x, me, at); });
+  else if (g) p = googleMark(l, v === 'good', s(why), me, at);
+  else if (v === 'good') p = I.save(id, function(x){ var w = wait(x); C.setGood(x, me, at); if (w) { var a = x.activity, f = W._gcLeadWatchCore.makeFields(x, me, Date.now()); f._fe = Object.assign({}, x._fe, { lwMade: f._fe.lwMade }); Object.assign(x, f, { activity: a }); } });
+  else { var was = keep(l); p = I.save(id, function(x){ setBad(x, why, me, at); }).then(function(ok){ if (ok) undoToast(id, was, why); return ok; }); }
+  return Promise.resolve(p).then(function(ok){
+    if (!ok) return fail(id);
+    if (v === 'good') { NEXT = { id: id, t: Date.now(), name: nameOf(l) }; try { Promise.resolve(W._gcLeadWatch.approve(id, 'good')).then(function(){ I.redraw(); paint(); }, I.warn); } catch (e) { I.warn(e); } }
+    if (v === 'na') { var n = C.tries(I.lead(id)); I.toast(n >= 3 ? 'No answer ' + n + ' times. If it is no use, tap 👎 Bad.' : '📵 Noted. The lead stays; you are asked again the next working day.'); }
+    return done(id, v);
+  }, function(e){ I.warn(e); return fail(id); });
+}
+function googleNa(id, me, at){   /* the Google leads' own No answer (it keeps the call-back To-Do), and the try on the lead */
+  var b = D.createElement('div'); b.setAttribute('data-id', id); b.hidden = true; b.innerHTML = '<button type="button" data-lsa-b="na"></button>'; D.body.appendChild(b); try { b.firstChild.click(); } finally { b.remove(); }
+  return new Promise(function(res){ I.later(res, 60); }).then(function(){ return I.save(id, function(x){ x.lastAttemptAt = at; x.lwTry = { by: me.name, at: at, n: C.tries(x) || 1 }; C.act(x, 'call', '📵 Called, no answer (try ' + (C.tries(x) || 1) + ')', at, me.name); }); });
+}
+function googleMark(l, good, why, me, at){
+  var id = s(l.id), LM = W._gcLeadMake;
+  if (LM && LM.waiting(l) === 'lsa' && LM.canAct(l)) return LM[good ? 'good' : 'bad'](id, why).then(function(r){ if (r && r.error) I.warn(r.error); return !!(r && (r.good || r.bad)); });
+  if (I.mineL(l) && W._gcLsaPm && !F.isAdmin()) return W._gcLsaPm.mark(id, good ? 'good' : 'bad', why).then(function(j){ return !!(j && j.ok); });
+  var p = { lsaPmBy: me.name, lsaPmAt: at }; if (!good) { p.lsaReason = why; p.lsaReasonBy = me.name; p.lsaReasonAt = at; }
+  if (F.isAdmin()) return I.save(id, p).then(function(ok){ if (!ok) return false; W._gcLsaCheck.decide(id, good, good ? '' : why); return true; });
+  W._gcLsaCheck.pm(id, good, why); return Promise.resolve(true);
+}
+/* Bad: archived (never deleted) with who, when and why; Undo puts every one of these back */
+var BK = ['archived', 'archivedAt', 'archivedBy', 'archivedWhy', 'lwNot', 'lostReason', 'lwAns'];
+function keep(l){ var o = {}; BK.forEach(function(k){ o[k] = l[k]; }); return o; }
+function setBad(x, why, me, at){ why = s(why) || 'not a real lead'; Object.assign(x, W._gcLeadWatchCore.notLeadFields(x, why, me, Date.parse(at))); x.lostReason = 'Bad lead — ' + why; x.lwAns = { v: 'bad', by: me.name, byEmail: me.email, at: at, why: why }; C.setFe(x, 'lostReason', x.lostReason, at, me.name); C.setFe(x, 'lwAns', x.lwAns, at, me.name); C.setFe(x, 'archived', true, at, me.name);
+  arr(x.activity).slice(-1).forEach(function(a){ a.text = '👎 Bad lead (' + me.name + '): ' + why + ' — archived, not deleted'; }); }
+function undoBad(id, was){
+  var me = who(), at = nowIso();
+  return I.save(id, function(x){ BK.forEach(function(k){ var v = was[k]; x[k] = k === 'archived' ? !!v : v == null ? (k === 'lwNot' || k === 'lwAns' ? null : '') : v; C.setFe(x, k, x[k], at, me.name); }); x.unarchivedAt = at; C.act(x, 'note', '↩ Bad taken back (' + me.name + ')', at, me.name); }).then(function(ok){
+    if (!ok) { I.toast('Not saved yet. Please try again.'); return false; }
+    I.projects().forEach(function(p){ if (p && s(p.leadId) === id && p.archivedBy === 'LEADWATCH (bad lead)' && s(p.archivedAt) >= s(was.t) && typeof W._gcxPatchJob === 'function') try { W._gcxPatchJob(s(p.id), { status: s(p.statusBeforeArchive) || 'Bidding', archivedWhy: '', archivedAt: '', archivedBy: '' }, 'Bad lead taken back'); } catch (e) { I.warn(e); } });
+    I.toast('The lead is back.'); I.redraw(); paint(); return true; });
+}
+function undoToast(id, was, why){ was.t = nowIso(); was.t = new Date(Date.parse(was.t) - 5000).toISOString(); I.later(function(){ var t = I.toast('👎 Bad: ' + s(why) + '. The lead is archived.'), b = D.createElement('button'); b.type = 'button'; b.setAttribute('data-lf-undo', id); b.textContent = 'Undo'; b.style.cssText = 'border:1px solid #fff;background:none;color:#fff;border-radius:8px;min-height:36px;padding:0 14px;font:700 14px Arial;cursor:pointer;flex:none'; b.onclick = function(e){ e.preventDefault(); e.stopPropagation(); t.remove(); undoBad(id, was); }; t.appendChild(b); I.later(function(){ try { t.remove(); } catch (x) {} }, 9000); }, 80); }
+/* the reason, right under the button (the list everybody knows: _gcBadWhy). In a row it sits in a small box of its own, so the list may redraw */
+function askWhy(id, b){
+  if (!W._gcBadWhy) return; var row = b.closest('tr'), host = b.closest('[data-lf-a]') || b, box = null, old = D.getElementById('gc-lf-why'); if (old) old.remove();
+  if (row) { box = D.createElement('div'); box.id = 'gc-lf-why'; box.setAttribute('data-gc-keep', '1'); box.style.cssText = 'position:absolute;z-index:1000050;width:min(420px,calc(100vw - 24px));box-sizing:border-box;filter:drop-shadow(0 8px 24px rgba(20,12,60,.25))'; box.innerHTML = '<span></span>'; D.body.appendChild(box); host = box.firstChild;
+    var r = b.getBoundingClientRect(); box.style.left = Math.max(12, Math.min(W.innerWidth - Math.min(420, W.innerWidth - 24) - 12, r.left)) + W.scrollX + 'px'; box.style.top = (r.bottom + W.scrollY) + 'px'; }
+  W._gcBadWhy.open(b, { after: host }).then(function(why){ if (box) box.remove(); if (why != null) answer(id, 'bad', why); });
+  if (box) { var q = box.getBoundingClientRect(); if (q.bottom > W.innerHeight - 8) box.style.top = Math.max(W.scrollY + 8, W.scrollY + W.innerHeight - q.height - 12) + 'px'; }
+}
+
+/* ── what people see ── */
+function dayT(ms){ if (!isFinite(ms)) return ''; try { return new Date(ms).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } }
+function since(l){ var n = C.tries(l), h = I.holder(l); return 'since ' + dayT(C.hasSince(l)) + ' · ' + (h || 'nobody yet') + (n ? ' · ' + n + ' ' + (n === 1 ? 'try' : 'tries') : ''); }
+function css(){ if (D.getElementById('gc-lf-css')) return; var st = D.createElement('style'); st.id = 'gc-lf-css';
+  st.textContent = '.lf-a{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.lf-a button{font:700 13px Arial,sans-serif;min-height:32px;padding:3px 10px;border-radius:9px;cursor:pointer;background:#fff;white-space:nowrap}.lf-a button[disabled]{opacity:.55}'
+    + '.lf-a .g{border:1px solid #86efac;color:#166534;background:#f0fdf4}.lf-a .b{border:1px solid #fca5a5;color:#991b1b;background:#fef2f2}.lf-a .n{border:1px solid #fcd34d;color:#78350f;background:#fffbeb}.lf-a .x{border:1px solid #cfc8ea;color:#241968}'
+    + '.lf-ra{margin:5px 0 2px}.lf-ra small{color:#5b5675;font:12px Arial,sans-serif;white-space:normal}.lf-a.q b{flex:1 0 100%;font:700 14px Arial;color:#1b1640}'
+    + '.lf-big button{flex:1 1 104px;min-height:48px;font-size:15.5px;border-radius:12px}.lf-box{padding:10px 12px;border-radius:12px;border:1px solid #d9d2f3;background:#faf9ff;font:14px Arial,sans-serif;color:#1b1640;box-sizing:border-box;max-width:100%}.lf-box .h{font:700 15px Arial;margin-bottom:6px;display:flex;gap:8px;align-items:center}.lf-box .h span{flex:1}.lf-box .h button{border:0;background:none;font:700 18px Arial;color:#5b5675;min-width:40px;min-height:36px;cursor:pointer}.lf-box .m{color:#5b5675;font-size:13px;margin-bottom:6px}'
+    + '#gcl-drawer[data-lp]>#gc-lf-ans{order:1;flex:0 0 auto;margin:10px 16px 0!important}.td2-row .lf-a{flex:none}@media (max-width:760px){.lf-ra button{min-height:40px}.td2-row .lf-a{flex:1 0 100%}.td2-row{flex-wrap:wrap}}';
+  (D.head || D.documentElement).appendChild(st); }
+function btns(id, only, cls, q){ var off = BUSY[s(id)] ? ' disabled' : '', bad3 = C.tries(I.lead(id)) >= 3;
+  return '<div class="lf-a ' + s(cls) + (q ? ' q' : '') + '" data-lf-a="' + esc(id) + '">' + (q ? '<b>' + esc(q) + '</b>' : '')
+    + (only !== 'na' ? '<button type="button" class="g" data-lf-v="good"' + off + '>👍 Good</button><button type="button" class="b" data-lf-v="bad"' + off + (bad3 ? ' style="background:#991b1b;color:#fff"' : '') + '>👎 Bad</button>' : '') + '<button type="button" class="n" data-lf-v="na"' + off + '>📵 No answer</button></div>'; }
+/* in the lead's row */
+function rowAns(l){ if (!open(l) || !mayAnswer(l)) return ''; css(); return '<div class="lf-ra" data-lf-id="' + esc(l.id) + '">' + btns(l.id, '', '', asked(l) ? 'How did it go?' : C.tries(l) >= 3 ? 'No answer ' + C.tries(l) + ' times. A bad lead?' : '') + '<small data-lf-since>Waiting for an answer ' + esc(since(l)) + '</small></div>'; }
+function sigA(l){ return open(l) ? (mayAnswer(l) ? 'a' : 'o') + C.tries(l) + (asked(l) ? 'q' : '') + (BUSY[s(l.id)] ? 'b' : '') + I.holder(l) + C.hasSince(l) : ''; }
+var WL = { k: null, n: 0 };
+/* the next step after 👍 */
+function appt(l){ return /^\d{4}-/.test(s(l && l.apptDate)); }
+function nextHtml(big){ var l = NEXT && I.lead(NEXT.id); if (!l || Date.now() - NEXT.t > 20 * 60000) return ''; var r = null; try { r = F.reason(l); } catch (e) {} if (r && r.how === 'estimate') return ''; if (r && appt(l)) return '';
+  return '<div class="h"><span>👍 ' + esc(NEXT.name) + ' is a good lead. What is next?</span><button type="button" data-lf-nx aria-label="Close">✕</button></div><div class="lf-a' + (big ? ' lf-big' : '') + '"><button type="button" class="x" data-gc-pmappt="' + esc(NEXT.id) + '">📅 Set appointment</button>' + (canEst() ? '<button type="button" class="x" data-lf-mkest="' + esc(NEXT.id) + '">💲 Make the estimate</button>' : '') + '</div>'; }
+function canEst(){ try { return !!(W._gcPortalStage && W._gcPortalStage.can().start); } catch (e) { return false; } }
+function shown(e){ return !!(e && e.getClientRects().length); }
+function put(id, h, fill){ var e = D.getElementById(id); if (!h) { if (e) e.remove(); return null; } css(); if (!e) { e = D.createElement('div'); e.id = id; e.className = 'lf-box'; e.setAttribute('data-gc-keep', '1'); } if (e.contains(D.activeElement) && /INPUT/.test(D.activeElement.tagName)) return e; if (e.querySelector('.gc-bw')) return e; if (e.__h !== h) { e.__h = h; e.innerHTML = h; } fill(e); return e; }
+/* do the lead's own bars show 👍 / 👎 already (a Google lead, a lead sent by the 5 PM rule)? then only 📵 is added here */
+function own(d){ return [].some.call(d.querySelectorAll('#gc-lsa-dispute button,#gc-lsa-pm [data-pmb="good"],#gc-lm-box [data-lm-good],[data-spm-good]'), function(b){ return shown(b) && /👍|Good/.test(b.textContent); }); }
+function boxFor(l, d){
+  if (NEXT && NEXT.id === s(l.id)) { var n = nextHtml(true); if (n) return n; }
+  if (!open(l) || !mayAnswer(l)) return ''; var q = asked(l), t = C.tries(l), o = own(d);
+  return '<div class="h"><span>' + (q ? 'How did it go?' : t >= 3 ? 'No answer ' + t + ' times. A bad lead?' : o ? 'Called and nobody picked up?' : 'Is it a good lead?') + '</span>' + (q ? '<button type="button" data-lf-qx aria-label="Close">✕</button>' : '') + '</div>' + (t && t < 3 ? '<div class="m">' + t + (t === 1 ? ' try' : ' tries') + ', last ' + esc(dayT(C.tms(l.noAnswerAt))) + '</div>' : '') + btns(l.id, o && !q ? 'na' : o ? 'na' : '', 'lf-big');
+}
+function paintDrawer(){
+  var d = D.getElementById('gcl-drawer'), h = W._gcLeadsHub, l = shown(d) && h && h.ui ? I.lead(h.ui().open) : null; if (!l) { put('gc-lf-ans', ''); return; }
+  put('gc-lf-ans', boxFor(l, d), function(e){ e.setAttribute('data-lf-id', s(l.id)); if (e.parentElement === d) return; var hd = d.querySelector(':scope>.hd'); if (hd) hd.insertAdjacentElement('afterend', e); else d.insertBefore(e, d.firstChild); });
+}
+function paintLand(){
+  var o = D.getElementById('gc-spm-land'), l = shown(o) ? I.lead(o.__id) : null, m = l && !o.querySelector('[data-spm-f]') && o.querySelector('[data-spm-lmsg]'); if (!m) { put('gc-lf-land', ''); return; }
+  put('gc-lf-land', boxFor(l, o), function(e){ e.setAttribute('data-lf-id', s(l.id)); e.style.marginTop = '10px'; if (m.previousElementSibling !== e) m.insertAdjacentElement('beforebegin', e); });
+}
+function paintHub(){ var h0 = D.getElementById('gc-leads-hub'), d = D.getElementById('gcl-drawer'); if (!shown(h0) || shown(d)) { put('gc-lf-next', ''); return; }
+  put('gc-lf-next', nextHtml(false), function(e){ e.style.margin = '0 0 10px'; F.place(h0, e); }); }
+/* the PM's 📥 New lead card: the same three */
+function paintCard(){
+  [].forEach.call(D.querySelectorAll('.gc-nl .gc-nl-r[data-id]'), function(r){ var l = I.lead(r.getAttribute('data-id')), b = r.querySelector('.gc-nl-b'); if (!l || !b) return; var have = r.querySelector('.lf-card');
+    if (!open(l) || !mayAnswer(l) || b.querySelector('[data-lsa-b]')) { if (have) have.remove(); return; } css(); var h = btns(l.id, '', 'lf-big', asked(l) ? 'How did it go?' : ''); if (!have) { have = D.createElement('div'); have.className = 'lf-card'; have.style.marginTop = '8px'; b.insertAdjacentElement('beforebegin', have); } if (have.querySelector('.gc-bw')) return; if (have.__h !== h) { have.__h = h; have.innerHTML = h; } });
+}
+/* 9 AM the next working day: "Good or bad?" for the person who has it (To-Do, and on top of the phone home) */
+function due(){ var now = Date.now(), t = F.since(), me = I.email(); if (!me || F.isAdmin() && !I.leads().length) return []; return I.leads().filter(function(l){ return l && I.mineL(l) && open(l) && C.asks(l, now, { since: t }); }).sort(function(a, b){ return C.hasSince(a) - C.hasSince(b); }); }
+var DU = { k: '', L: [] };
+function dueC(){ var k = [W._crm && W._crm.leads, Math.floor(Date.now() / 60000), I.email()]; if (!DU.k || k.some(function(x, i){ return x !== DU.k[i]; })) DU = { k: k, L: due() }; return DU.L; }
+function paintHome(){
+  var fh = D.querySelector('#_gcJobPick.gc-fh .fh-wrap'); if (!shown(fh)) { put('gc-lf-home', ''); return; }
+  var L = dueC().filter(function(l){ return !D.querySelector('#gc-nl-field .gc-nl-r[data-id="' + s(l.id).replace(/["\\]/g, '') + '"]'); }), n = nextHtml(true);
+  put('gc-lf-home', n || (L.length ? L.slice(0, 3).map(function(l){ var ph = s(l.phone).replace(/[^0-9+]/g, ''); return '<div data-lf-id="' + esc(l.id) + '" style="padding:6px 0"><div class="h"><span>Good or bad? ' + esc(nameOf(l)) + '</span>' + (ph ? '<a href="tel:' + esc(ph) + '" style="text-decoration:none;color:#166534;font:700 14px Arial;padding:10px">📞 Call</a>' : '') + '<button type="button" data-lf-open="' + esc(l.id) + '" style="font-size:14px;color:#241968">Open</button></div>' + (asked(l) ? '<div class="m">How did it go?</div>' : '') + btns(l.id, '', 'lf-big') + '</div>'; }).join('') + (L.length > 3 ? '<div class="m">+ ' + (L.length - 3) + ' more in the To-Do</div>' : '') : ''),
+    function(e){ e.style.margin = '8px 0 10px'; if (e.parentElement === fh) return; var c = D.getElementById('gc-nl-field'); if (c && c.parentElement === fh) c.insertAdjacentElement('afterend', e); else fh.insertBefore(e, fh.firstChild); });
+}
+W._gcTodoExt = Array.isArray(W._gcTodoExt) ? W._gcTodoExt : [];
+W._gcTodoExt.push(function(){ var t0 = ''; try { t0 = W._gcDay ? W._gcDay() : ''; } catch (e) {} css();
+  return dueC().map(function(l){ var id = s(l.id); return { key: 'lw:ans:' + id, cat: 'leads', prio: 'high', due: t0 || nowIso().slice(0, 10), pid: '', title: 'Good or bad? ' + nameOf(l), sub: s(l.name) !== nameOf(l) ? s(l.name) : '', who: [I.myName()], vis: 'both', lfAns: id, act: { l: 'Open lead', f: function(){ try { if (W._setView) W._setView('leads'); } catch (e) {} I.later(function(){ try { W._gcLeadsHub.open(id); } catch (e) {} }, 300); } } }; }); });
+function todoBtns(it){ return it && it.lfAns && open(I.lead(it.lfAns)) ? btns(it.lfAns, '', '') : ''; }
+function paint(){ if (D.hidden) return; [paintDrawer, paintLand, paintHub, paintCard, paintHome].forEach(function(f){ try { f(); } catch (e) { I.warn(e); } }); }
+SI.call(W, paint, 700);
+
+D.addEventListener('click', function(ev){
+  var b = ev.target && ev.target.closest && ev.target.closest('[data-lf-v],[data-lf-qx],[data-lf-nx],[data-lf-mkest]'); if (!b) return;
+  ev.preventDefault(); ev.stopPropagation(); if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
+  if (b.hasAttribute('data-lf-nx')) { NEXT = null; return paint(); }
+  if (b.hasAttribute('data-lf-qx')) { setAsk(null); I.redraw(); return paint(); }
+  if (b.hasAttribute('data-lf-mkest')) { var e = b.getAttribute('data-lf-mkest'); NEXT = null; try { Promise.resolve(W._gcPortalStage.start(e)).catch(I.warn); } catch (x) { I.warn(x); } return paint(); }
+  var a = b.closest('[data-lf-a]'), id = a && a.getAttribute('data-lf-a'), v = b.getAttribute('data-lf-v'); if (!id || BUSY[id]) return;
+  if (v === 'bad') return askWhy(id, b); answer(id, v);
+}, true);
+
+Object.assign(F, { answer: answer, rowAns: rowAns, sigA: sigA, open: open, mayAnswer: mayAnswer, waitingAns: function(l){ return open(l); }, todoBtns: todoBtns, due: due, paint: paint, called: called });
+})(typeof window !== 'undefined' ? window : null);
