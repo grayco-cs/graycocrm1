@@ -605,6 +605,8 @@ var D = {
 'Sent {amt}': ['Enviada {amt}', 'أُرسلت {amt}', '已发送 {amt}', '送付済み {amt}', 'Đã gửi {amt}', '발송됨 {amt}'],
 'Due {amt}': ['Por pagar {amt}', 'مستحق {amt}', '应付 {amt}', '未払い {amt}', 'Cần trả {amt}', '결제 예정 {amt}'],
 'Approved {amt}': ['Aprobada {amt}', 'معتمدة {amt}', '已批准 {amt}', '承認済み {amt}', 'Đã duyệt {amt}', '승인됨 {amt}'],
+'Type your password.': ['Escriba su contraseña.', 'اكتب كلمة المرور.', '请输入密码。', 'パスワードを入力してください。', 'Hãy nhập mật khẩu.', '비밀번호를 입력하세요.'],
+'No password yet? Get a code instead': ['¿Todavía sin contraseña? Reciba un código', 'لا توجد كلمة مرور بعد؟ احصل على رمز', '还没有密码？改用验证码', 'パスワードがまだない方はコードで', 'Chưa có mật khẩu? Nhận mã', '비밀번호가 아직 없나요? 코드 받기'],
 /* a message or an approval that did not go through (no signal) */
 'Your message did not go through. Check your signal and tap Send again, or call GrayCo 901-585-0944.': ['Su mensaje no se envió. Revise su señal y toque Enviar otra vez, o llame a GrayCo 901-585-0944.', 'لم تُرسَل رسالتك. تحقّق من الإشارة واضغط «إرسال» مرة أخرى، أو اتصل بـ GrayCo على 901-585-0944.', '您的消息没有发出。请检查信号后再点一次“发送”，或致电 GrayCo 901-585-0944。', 'メッセージは送信されていません。電波を確認してもう一度「送信」を押すか、GrayCo（901-585-0944）へお電話ください。', 'Tin nhắn của bạn chưa được gửi. Hãy kiểm tra sóng rồi bấm Gửi lần nữa, hoặc gọi GrayCo 901-585-0944.', '메시지가 전송되지 않았습니다. 신호를 확인하고 다시 보내기를 누르거나 GrayCo 901-585-0944로 전화해 주세요.'],
 'We could not load your messages. Check your signal — we keep trying.': ['No pudimos cargar sus mensajes. Revise su señal: seguimos intentando.', 'تعذّر تحميل رسائلك. تحقّق من الإشارة، وسنواصل المحاولة.', '无法加载您的消息。请检查信号，我们会继续尝试。', 'メッセージを読み込めませんでした。電波を確認してください。自動で再試行します。', 'Không tải được tin nhắn của bạn. Hãy kiểm tra sóng, chúng tôi vẫn đang thử lại.', '메시지를 불러오지 못했습니다. 신호를 확인해 주세요. 계속 다시 시도합니다.'],

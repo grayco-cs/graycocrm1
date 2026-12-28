@@ -51,6 +51,7 @@ fresh();
 const res = (status, body, hd) => ({ ok: status >= 200 && status < 300, status, headers: { get: k => (hd || {})[String(k).toLowerCase()] || null }, json: async () => (typeof body === 'string' ? JSON.parse(body) : body), text: async () => typeof body === 'string' ? body : JSON.stringify(body), arrayBuffer: async () => new ArrayBuffer(0) });
 const dv = v => decodeURIComponent(String(v || ''));
 const inl = v => dv(v).replace(/^in\.\(/, '').replace(/\)$/, '').split(',').map(x => x.replace(/"/g, ''));
+const KVV = {};
 global.fetch = async (url, init) => {
   init = init || {}; const u = new URL(url), q = u.searchParams, m = (init.method || 'GET').toUpperCase(), hd = init.headers || {};
   if (u.host === 'api.resend.com') { const b = JSON.parse(init.body); MAIL.push(b); return res(200, { id: 'mail-' + MAIL.length }); }
@@ -63,8 +64,10 @@ global.fetch = async (url, init) => {
   if (u.pathname === '/auth/v1/token') return res(400, { error: 'invalid_grant' });
   if (u.pathname === '/rest/v1/gc_kv') {
     const k = q.get('key') || ''; const keys = k.startsWith('in.') ? inl(k) : [dv(k).replace(/^eq\./, '')];
-    if (m === 'POST') { const b = JSON.parse(init.body); (Array.isArray(b) ? b : [b]).forEach(x => { KV[x.key] = x.value; }); return res(201, null); }
-    return res(200, keys.filter(x => KV[x] !== undefined).map(x => ({ key: x, value: KV[x], updated_at: 'T0' })));
+    if (m === 'POST') { const b = JSON.parse(init.body); (Array.isArray(b) ? b : [b]).forEach(x => { KV[x.key] = x.value; KVV[x.key] = (KVV[x.key] || 0) + 1; }); return res(201, null); }
+    if (m === 'PATCH') { const b = JSON.parse(init.body), want = q.get('updated_at'), hit = keys.filter(x => KV[x] !== undefined && (!want || dv(want).replace(/^eq\./, '') === 'T' + (KVV[x] || 0)));   /* the real table's "only if nobody changed it since" save */
+      hit.forEach(x => { KV[x] = b.value; KVV[x] = (KVV[x] || 0) + 1; }); return res(200, hit.map(x => ({ key: x, value: KV[x], updated_at: 'T' + KVV[x] }))); }
+    return res(200, keys.filter(x => KV[x] !== undefined).map(x => ({ key: x, value: KV[x], updated_at: 'T' + (KVV[x] || 0) })));
   }
   if (u.pathname.startsWith('/storage/v1/')) return res(200, []);
   const tm = /^\/rest\/v1\/([a-z_]+)$/.exec(u.pathname);

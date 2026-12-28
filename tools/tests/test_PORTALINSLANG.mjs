@@ -27,7 +27,7 @@ const srv = await W.startServer(), b = await W.launch(), errs = [];
 const open = async (who, word) => {
   const ctx = await W.context(b, 'phone', { clock: true }), p = await ctx.newPage(); p.setDefaultTimeout(15000); p.on('pageerror', e => errs.push(e.message.slice(0, 160)));
   await p.goto(srv.ORIGIN + '/'); await p.waitForSelector('#siEmail'); await p.fill('#siEmail', who); await p.fill('#siPw', word); await p.click('#siLogin'); await p.waitForSelector('#siCode'); await p.fill('#siCode', W.lastCode()); await p.click('#siVerify');
-  await p.waitForSelector('#spNew'); await sleep(250); await p.fill('#spNew', 'Birch-Lane-9'); await p.fill('#spNew2', 'Birch-Lane-9'); await p.click('#spSave'); await p.waitForSelector('#tabs button[data-tab="pay"], [data-pmx-home]', { state: 'visible', timeout: 25000 }); await sleep(1500); return p;
+  await p.waitForSelector('#spNew'); await sleep(250); await p.fill('#spNew', 'Birch-Lane-9'); await p.fill('#spNew2', 'Birch-Lane-9'); await p.click('#spSave'); await p.waitForFunction(() => [...document.querySelectorAll('#tabs button[data-tab="pay"], #pm-home, [data-pmx-home], #pmx-back')].some(x => x.offsetParent) || /Your properties/.test(document.body.innerText), null, { timeout: 25000 }); await sleep(1500); return p;
 };
 const tab = async (p, k) => { const t = await p.$('#tabs button[data-tab="' + k + '"]'); if (!t || !(await t.isVisible())) return false; await t.click(); await sleep(900); return true; };
 const WORDS = { ins: ['What you owe', 'Your deductible', 'Paid by you', 'Your balance', 'How to pay your part', 'Insurance checks', 'Payments made', 'Your insurance papers', 'Claim number', 'You are here', 'What you do', 'What GrayCo does', 'Step by step', 'Questions & answers', 'Work scheduled'],

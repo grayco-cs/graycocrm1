@@ -538,6 +538,8 @@ function notActive(msg){
 
 /* ── SIGN IN (no password: a 6-digit code to the e-mail on file) ── */
 /* patch CODEDAY: the server said no code went out (this hour / today) → the text that says so; '' = the usual "if it fits, we sent it" */
+/* the answer to a sign-in takes 3 to 4 seconds on purpose (it never tells a stranger who has an account): the button says it is working */
+function waitBtn(b, word){ if (word) { if (!b.__w) b.__w = b.textContent; b.disabled = true; b.textContent = word; } else { b.disabled = false; if (b.__w) b.textContent = b.__w; b.__w = ''; } }
 function notSent(d){ return !d || !d.noMore ? '' : d.noMore === 'hour' ? 'fcHour' : 'fcNoMore'; }
 var SI_AT = [];
 function signin(step, who, l4d, noMore){
@@ -561,10 +563,13 @@ function signin(step, who, l4d, noMore){
     box.appendChild(h('button', { type: 'button', class: 'btn', id: 'siAddr', text: LANG === 'es' ? 'Entrar con su dirección' : 'Sign in with your address', on: { click: function(){ signin('addr'); } } }));   /* patch ESTFLOW */
     box.appendChild(h('div', { class: 'si-links', id: 'siLinks' }, [h('button', { type: 'button', class: 'si-link', id: 'siForgot', text: tr('forgot'), on: { click: function(){ signin('who', em.value.trim()); } } })]));
     function login(){
-      if (!em.value.trim() || !pw.value) { err.textContent = tr('needWho'); return; }
-      enter.disabled = true;
+      if (!em.value.trim() || !pw.value) { err.textContent = !em.value.trim() ? tr('needWho') : LANG === 'es' ? 'Escriba su contraseña.' : 'Type your password.';
+        /* somebody invited by e-mail ("sign in with this e-mail — we send you a sign-in code") has no password: the code is one tap away */
+        if (em.value.trim() && !$('siNoPw')) err.parentNode.insertBefore(h('button', { type: 'button', class: 'btn', id: 'siNoPw', style: 'width:100%;margin-top:8px', text: LANG === 'es' ? '¿Todavía sin contraseña? Reciba un código' : 'No password yet? Get a code instead', on: { click: function(){ signin('who', em.value.trim()); } } }), err.nextSibling);
+        return; }
+      waitBtn(enter, LANG === 'es' ? 'Un momento…' : 'One moment…');
       post(ACC, { action: 'signin-password', email: em.value.trim(), password: pw.value, lang: LANG, app: APPMODE || undefined }).then(function(r){
-        enter.disabled = false;
+        waitBtn(enter);
         if (r.data.ok && r.data.step === 'code') { GAVE_PW = pw.value; return signin('first', em.value.trim(), '', notSent(r.data)); }   /* patch FIRSTCODE: a starting password opens nothing by itself — the code sent to the e-mail / mobile on the job does */
         if (!r.data.ok || !r.data.session) { err.textContent = r.data.error || tr('badCode');
           if (r.data.supplier) { if (!$('siBidsGo')) err.parentNode.insertBefore(h('a', { id: 'siBidsGo', class: 'btn gold', href: 'https://bids.grayco-cs.com', text: '🏗 ' + (document.documentElement.lang === 'es' ? 'Abrir bids.grayco-cs.com' : 'Open bids.grayco-cs.com') }), err.nextSibling); return; }   /* patch SUPPORTAL: a supplier → the bid site */
@@ -574,7 +579,7 @@ function signin(step, who, l4d, noMore){
         store('gc_portal_starter', r.data.starter ? '1' : '');
         store('gc_portal_must', r.data.kind === 'customer' && r.data.mustChange ? '1' : ''); GAVE_PW = r.data.mustChange ? pw.value : '';   /* patch OWNANS: GrayCo's starting password → set your own first */
         route(r.data.kind);
-      }, function(){ enter.disabled = false; err.textContent = tr('loadFail'); });
+      }, function(){ waitBtn(enter); err.textContent = tr('loadFail'); });
     }
     /* SIGNUPVERIFY: a sign-up that has not confirmed its e-mail yet — "Resend link" (the server limits it to one a minute) */
     function svOffer(){
@@ -657,13 +662,13 @@ function signin(step, who, l4d, noMore){
     box.appendChild(h('button', { type: 'button', class: 'btn', id: 'siBack', text: tr('back2'), on: { click: function(){ signin('pw', inp.value.trim()); } } }));
     function send(){
       var w = inp.value.trim(); if (!w) { err.textContent = tr('needWho'); return; }
-      go.disabled = true;
+      waitBtn(go, LANG === 'es' ? 'Enviando…' : 'Sending…');
       post(ACC, { action: 'signin-start', who: w }).then(function(r){
-        go.disabled = false;
+        waitBtn(go);
         if (r.status === 429) { err.textContent = tr('wait'); return; }
         if (r.status >= 400) { err.textContent = r.data.error || tr('needWho'); return; }
         signin('code', w, '', notSent(r.data));
-      }, function(){ go.disabled = false; err.textContent = tr('loadFail'); });
+      }, function(){ waitBtn(go); err.textContent = tr('loadFail'); });
     }
     go.addEventListener('click', send);
     inp.addEventListener('keydown', function(e){ if (e.key === 'Enter') send(); });
@@ -846,12 +851,35 @@ function coBrand(c){
   if (hd) { hd.setAttribute('src', c.logo); hd.setAttribute('alt', c.legal); }
   if (ft) ft.innerHTML = CO0.foot.replace('GrayCo Construction Services, LLC', c.legal.replace(/[<>&]/g, '')).replace('TN #85034 BCB &middot; AR #0486990627 &middot; MS #27769', String(c.license || '').replace(/[<>&]/g, ''));
 }
+/* a page left open (the phone in a pocket for a day): taken out again, or a tab tapped, more than two minutes after the job was last read →
+   it is read again, and drawn again only when something changed. Never over something the customer is doing: a sheet or picture that is open,
+   words typed, a box ticked, a signature. No timer. */
+var V_AT = 0, V_BUSY = false;
+function busyPage(){
+  var m = $('main'), a = document.activeElement; if (!m) return true;
+  if (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return true;
+  if (V_BUSY) return true;   /* something typed, ticked or drawn since this tab was drawn */
+  return Array.prototype.some.call(document.body.children, function(x){ if (!x.offsetWidth || x.contains(m)) return false; var c = getComputedStyle(x); return c.position === 'fixed' && x.offsetHeight > window.innerHeight * .5; });
+}
+['input', 'change', 'pointerdown'].forEach(function(k){ document.addEventListener(k, function(e){ var t = e.target; if (t && $('main') && $('main').contains(t) && (k !== 'pointerdown' || t.tagName === 'CANVAS')) V_BUSY = true; }, true); });
+function freshen(){
+  if (document.hidden || !V || !V_AT || window.GCPartner || Date.now() - V_AT < 120e3 || busyPage()) return;
+  var pid = PID, was = V, say = function(v){ return JSON.stringify(v).replace(/([?&](?:token|sig|exp|expires|t|s)=)[^"&\\]*/gi, '$1').replace(/\/object\/sign\/[^"]*/g, ''); };
+  V_AT = Date.now(); if (TAB !== 'msgs') loadMsgs(false);
+  api('view').then(function(r){
+    if (!r.data || !r.data.ok || V !== was || PID !== pid) return;
+    if (TAB !== 'photos' || window.scrollY < 300) { PHOTOS = null; loadPhotos(); }
+    if (busyPage() || say(r.data) === say(was)) return;
+    var y = window.scrollY; V = r.data; draw(); window.scrollTo(0, y);
+  }, function(){});
+}
+document.addEventListener('visibilitychange', freshen); window.addEventListener('pageshow', freshen);
 window._gcPortalReload = function(){ return loadView(); };   /* patch ESTSIGN: a newer paper: the estimate card is read again too */
 function loadView(){
   $('main').innerHTML = window.GCLOAD;
   return api('view').then(function(r){
     if (!r.data || !r.data.ok) { notActive(r.data && r.data.error); return; }
-    V = r.data;
+    V = r.data; V_AT = Date.now();
     try { window.__gcPortalKind = { commercial: V.commercial === true }; } catch (e) {}   /* patch PORTALKIND2: for the signing block's E-SIGN wording */
     try { coBrand(V.company); } catch (e) {}   /* patch COTRAIN */
     var c = V.customer || {}, j = V.job || {};
@@ -1919,9 +1947,9 @@ function insPay(){
 }
 
 /* ── frame ── */
-function go(t){ if (V && V.show && V.show[t === 'pay' ? 'pay' : t] === false && /^(pay|photos|docs)$/.test(t)) t = 'home'; TAB = t; draw(); window.scrollTo(0, 0); try { if (window._gcFieldWatch) window._gcFieldWatch.set({ view: t }); } catch (e) {} }   /* patch FIELDWATCH: + the tab name only */   /* patch PORTALSEE: a hidden tab opens Home */
+function go(t){ if (V && V.show && V.show[t === 'pay' ? 'pay' : t] === false && /^(pay|photos|docs)$/.test(t)) t = 'home'; TAB = t; draw(); window.scrollTo(0, 0); freshen(); try { if (window._gcFieldWatch) window._gcFieldWatch.set({ view: t }); } catch (e) {} }   /* patch FIELDWATCH: + the tab name only */   /* patch PORTALSEE: a hidden tab opens Home */
 function draw(){
-  var main = $('main'); main.innerHTML = '';
+  V_BUSY = false; var main = $('main'); main.innerHTML = '';
   var parts = TAB === 'photos' ? photos() : TAB === 'docs' ? docs() : TAB === 'pay' ? pay() : TAB === 'msgs' ? msgs() : home();
   var top = [];
   var otherSign = JOBS ? JOBS.reduce(function(a, j){ return a + (j.id !== PID ? Number(j.toSign) || 0 : 0); }, 0) : 0;   /* patch PORTALFIX2: papers to sign on the customer's other jobs */
