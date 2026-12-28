@@ -28,6 +28,7 @@ async function look(from, to, payDate){
     h.needs.forEach(function(x){ out.needs.push(Object.assign({ name: nm }, x)); }); h.open.forEach(function(x){ out.open.push(Object.assign({ name: nm }, x)); });
     if (r.frozen) out.paid.push(nm); else if (!h.days.length && !h.open.length && !h.needs.length) out.none.push(nm);
   }
+  out.unread = !!(W._gcTimeClock && W._gcTimeClock.unread && W._gcTimeClock.unread());
   return out;
 }
 function needRows(list){
@@ -36,7 +37,7 @@ function needRows(list){
     + '<input type="time" data-px-out="' + esc(x.id) + '" value="' + esc(x.guess) + '" aria-label="Clock-out for ' + esc(x.name) + '" style="' + INP + '"><button data-px-save="' + esc(x.id) + '" style="' + BT + '">Save</button><span data-px-msg="' + esc(x.id) + '" style="font-size:12px;"></span></div>'; }).join('');
 }
 function noticeHtml(c){
-  var h = '';
+  var h = c.unread ? '<div data-px-unread="1" style="' + AMB + '"><b>The newest clock-ins are not here yet.</b> Hours can still be missing. Check the connection and open this again before anyone is paid.</div>' : '';
   if (c.needs.length) h += '<div data-px-needs="' + c.needs.length + '" style="' + AMB + '"><b>Needs a clock-out</b> — these days are not paid until the time is in.' + needRows(c.needs) + '</div>';
   var l = [];
   if (c.open.length) l.push('<div data-px-open="' + c.open.length + '"><b>On the clock now</b> (not in these totals): ' + c.open.map(function(x){ return esc(x.name) + ' since ' + esc(clk(x.clockIn)) + ', ' + hm(x.mins); }).join(' · ') + '</div>');

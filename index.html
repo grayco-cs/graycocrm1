@@ -95639,12 +95639,13 @@ window._gcForceFixSchedule = async function(silent){
   }
   /* patch PAYEXACT: one read per load, shared by everyone who asks (ready), so no screen counts hours before the crew's own entries are in;
      fresh = read again, only when a person presses Calculate or Approve. A deleted entry never comes back. */
-  var tcP=null;
-  function tcMergeAll(again){ if(tcP && !again) return tcP; var p=tcP=tcMergeRun(again).then(function(ok){ if(!ok && tcP===p) tcP=null; return ok; }); return p; }
-  async function tcReady(again){ for(var i=0;i<12;i++){ if(await tcMergeAll(again && i===0)) return true; await new Promise(function(r){ (window.__GC_NATIVE_SETTIMEOUT__||setTimeout).call(window, r, 500); }); } return false; }
-  async function tcMergeRun(again){   /* a payroll / admin computer: the crew's own clock entries into 'timesheets'. true = done (or not for this person) */
+  var tcP=null, tcBad=0;   /* tcBad: when the last read failed — said on the payroll pages, and nobody waits for it again for half a minute */
+  function tcMergeAll(again){ if(tcP && !again) return tcP; var p=tcP=tcMergeRun(again).then(function(ok){ tcBad=ok ? 0 : Date.now(); if(!ok && tcP===p) tcP=null; return ok; }); return p; }
+  async function tcReady(again){ if(!again && tcBad && Date.now()-tcBad<30000) return false;
+    for(var i=0;i<12;i++){ var ok=await tcMergeAll(again && i===0); if(ok!==null) return ok; await new Promise(function(r){ (window.__GC_NATIVE_SETTIMEOUT__||setTimeout).call(window, r, 500); }); } return false; }
+  async function tcMergeRun(again){   /* a payroll / admin computer: the crew's own clock entries into 'timesheets'. true = done (or not for this person), null = who is signed in is not known yet, false = not read */
     try{
-      var S=window.__GC_SEC2, a=tcAcc(); if(!S || !a || !a.known) return !S; if(!S.can(KEY,'write',a)) return true;
+      var S=window.__GC_SEC2, a=tcAcc(); if(!S) return true; if(!a || !a.known) return null; if(!S.can(KEY,'write',a)) return true;
       var u=(localStorage.getItem('grayco_sb_url')||'').replace(/\/$/,''), k=localStorage.getItem('grayco_sb_key')||'';
       if(!u || !k) return false;
       var hd={ headers:{ apikey:k, Authorization:'Bearer '+k }, cache:'no-store' }, r=await fetch(u+'/rest/v1/gc_kv?key=like.'+TC_PFX+'*&select=key,value', hd);
@@ -95738,7 +95739,7 @@ window._gcForceFixSchedule = async function(silent){
     return mins/60;
   }
   /* patch PAYEM: the time clock's own storage for the 🚨 emergency punch (a crew member without the payroll key keeps their own list) */
-  window._gcTimeClock = { list: function(){ return idbGet(KEY); }, save: function(l){ return idbSet(KEY, l); }, user: user, today: today, nowHM: nowHM, hoursOf: hoursOf, ready: function(){ return tcReady(false); }, fresh: function(){ return tcReady(true); } };   /* patch PAYEXACT */
+  window._gcTimeClock = { list: function(){ return idbGet(KEY); }, save: function(l){ return idbSet(KEY, l); }, user: user, today: today, nowHM: nowHM, hoursOf: hoursOf, ready: function(){ return tcReady(false); }, fresh: function(){ return tcReady(true); }, unread: function(){ return !!tcBad; } };   /* patch PAYEXACT */
 
   // ── Timesheet panel (employee: own; admin: everyone + edit/add/delete) ──
   window._gcOpenTimesheets = async function(){
@@ -230878,8 +230879,7 @@ W._gcPayManualSave = async function(spec){
     var r = Object.assign({}, row), ck = clock[low(nm)];
     if(ck){   /* patch PAYEXACT */
       if(!(ck.gross > 0)){ bad.push(nm+(ck.frozen ? ' is already paid for this week' : ' has no clock-ins this week. If the week was already paid, choose Already paid')); return; }
-      var tg = n2(r.gross) > 0 ? r2(r.gross) : (n2(r.hours) > 0 && n2(r.rate) > 0 ? r2(n2(r.hours) * n2(r.rate)) : 0);
-      if((tg && Math.abs(tg - ck.gross) > 0.005) || (n2(r.hours) > 0 && Math.abs(n2(r.hours) - ck.hours.total) > 0.005)){ bad.push('The clock says '+nm+' worked '+ck.hours.total.toFixed(2)+' hours, '+money(ck.gross)+'. Hourly pay comes from the time clock'); return; }
+      if(n2(r.hours) > 0 ? Math.abs(n2(r.hours) - ck.hours.total) > 0.005 : (n2(r.gross) > 0 && Math.abs(n2(r.gross) - ck.gross) > 0.005)){ bad.push('The clock says '+nm+' worked '+ck.hours.total.toFixed(2)+' hours, '+money(ck.gross)+'. Hourly pay comes from the time clock'); return; }
       r.hours = ck.hours.total; r.gross = ck.gross; r.rate = ck.rate;
     }
     if(!(n2(r.gross) > 0) && n2(r.hours) > 0 && n2(r.rate) > 0) r.gross = r2(n2(r.hours) * n2(r.rate));
@@ -356195,6 +356195,7 @@ async function look(from, to, payDate){
     h.needs.forEach(function(x){ out.needs.push(Object.assign({ name: nm }, x)); }); h.open.forEach(function(x){ out.open.push(Object.assign({ name: nm }, x)); });
     if (r.frozen) out.paid.push(nm); else if (!h.days.length && !h.open.length && !h.needs.length) out.none.push(nm);
   }
+  out.unread = !!(W._gcTimeClock && W._gcTimeClock.unread && W._gcTimeClock.unread());
   return out;
 }
 function needRows(list){
@@ -356203,7 +356204,7 @@ function needRows(list){
     + '<input type="time" data-px-out="' + esc(x.id) + '" value="' + esc(x.guess) + '" aria-label="Clock-out for ' + esc(x.name) + '" style="' + INP + '"><button data-px-save="' + esc(x.id) + '" style="' + BT + '">Save</button><span data-px-msg="' + esc(x.id) + '" style="font-size:12px;"></span></div>'; }).join('');
 }
 function noticeHtml(c){
-  var h = '';
+  var h = c.unread ? '<div data-px-unread="1" style="' + AMB + '"><b>The newest clock-ins are not here yet.</b> Hours can still be missing. Check the connection and open this again before anyone is paid.</div>' : '';
   if (c.needs.length) h += '<div data-px-needs="' + c.needs.length + '" style="' + AMB + '"><b>Needs a clock-out</b> — these days are not paid until the time is in.' + needRows(c.needs) + '</div>';
   var l = [];
   if (c.open.length) l.push('<div data-px-open="' + c.open.length + '"><b>On the clock now</b> (not in these totals): ' + c.open.map(function(x){ return esc(x.name) + ' since ' + esc(clk(x.clockIn)) + ', ' + hm(x.mins); }).join(' · ') + '</div>');

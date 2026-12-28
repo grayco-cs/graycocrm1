@@ -176,8 +176,7 @@ W._gcPayManualSave = async function(spec){
     var r = Object.assign({}, row), ck = clock[low(nm)];
     if(ck){   /* patch PAYEXACT */
       if(!(ck.gross > 0)){ bad.push(nm+(ck.frozen ? ' is already paid for this week' : ' has no clock-ins this week. If the week was already paid, choose Already paid')); return; }
-      var tg = n2(r.gross) > 0 ? r2(r.gross) : (n2(r.hours) > 0 && n2(r.rate) > 0 ? r2(n2(r.hours) * n2(r.rate)) : 0);
-      if((tg && Math.abs(tg - ck.gross) > 0.005) || (n2(r.hours) > 0 && Math.abs(n2(r.hours) - ck.hours.total) > 0.005)){ bad.push('The clock says '+nm+' worked '+ck.hours.total.toFixed(2)+' hours, '+money(ck.gross)+'. Hourly pay comes from the time clock'); return; }
+      if(n2(r.hours) > 0 ? Math.abs(n2(r.hours) - ck.hours.total) > 0.005 : (n2(r.gross) > 0 && Math.abs(n2(r.gross) - ck.gross) > 0.005)){ bad.push('The clock says '+nm+' worked '+ck.hours.total.toFixed(2)+' hours, '+money(ck.gross)+'. Hourly pay comes from the time clock'); return; }
       r.hours = ck.hours.total; r.gross = ck.gross; r.rate = ck.rate;
     }
     if(!(n2(r.gross) > 0) && n2(r.hours) > 0 && n2(r.rate) > 0) r.gross = r2(n2(r.hours) * n2(r.rate));

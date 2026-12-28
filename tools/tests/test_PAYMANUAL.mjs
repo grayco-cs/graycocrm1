@@ -44,7 +44,7 @@ const REG = [
 const PROJECTS = [{ id: 'PJT1', name: 'Test Reroof One', client: 'Test Customer A', status: 'active', pm: 'Tess Admin' }, { id: 'PJT2', name: 'Test Gutter Two', client: 'Test Customer B', status: 'active', pm: 'Tess Admin' }];
 resetCloud();
 cset('users', USERS); cset('payrollProfiles', PROFILES); cset('payrollRuns', RUNS); cset('gcAcctRegister', REG); cset('projects', PROJECTS);
-cset('gc_tombstones', {}); cset('timesheets', []);
+cset('gc_tombstones', {}); cset('timesheets', [{ id: 'TSA1', user: 'Avery Testworth', date: '2026-08-12', clockIn: '07:00', clockOut: '17:00', updatedAt: '2026-08-12T23:00:00.000Z' }]);   /* patch PAYEXACT: the office's week (part 10) is the clock's: 10 h */
 
 const cloudRuns = () => { let v = cget('payrollRuns'); if (typeof v === 'string') v = JSON.parse(v); return Array.isArray(v) ? v : []; };
 const cloudTomb = () => { let v = cget('gc_tombstones'); if (typeof v === 'string') try { v = JSON.parse(v); } catch (e) {} return v || {}; };
@@ -113,7 +113,10 @@ ok(!!cr && cr.enteredManually === true, '3 the hand-entered run reached the clou
 await toTab(A, 'run'); await pa.locator('#_pManual').click(); await sleep(1200);
 await pickWeek('2026-09-02');
 ok(await A.ev(() => /already a payroll run/.test(document.querySelector('#_pmDup').textContent || '')), '4 the run just entered is found for the same week');
-await addPerson(A, 'Avery Testworth'); await typeIn(A, 0, 'gross', 100);
+/* patch PAYEXACT (12/28): an hourly person's pay comes from the time clock, so the second run of a week is the salaried person's */
+const hourly = await A.ev(() => window._gcPayManualSave({ weekEnding: '2026-09-02', status: 'approved', allowDuplicate: true, lines: [{ name: 'Avery Testworth', gross: 100 }] }));
+ok(!hourly.ok && /already paid for this week|no clock-ins/.test(hourly.why || ''), '4 an hourly person cannot be paid typed money: the clock says what they earned', { ok: hourly.ok, why: hourly.why });
+await addPerson(A, 'Blake Sampleton'); await typeIn(A, 0, 'gross', 100);
 const nd1 = A.dialogs.length;
 await pa.locator('#_pmApproved').click(); await sleep(2500);
 ok(said(A).slice(nd1).some(x => /^confirm: There is already a payroll run for the week/.test(x)), '4 saving asks "There is already a payroll run for the week … save another?"', said(A).slice(nd1));
@@ -121,7 +124,7 @@ d = await disk(A);
 const two = d.filter(r => r.to === '2026-09-02');
 ok(two.length === 2 && two.some(r => r.status === 'approved'), '4 only after yes is the second run saved (approved)', two);
 const MAN2 = (two.find(r => r.status === 'approved') || {}).id;
-const refused = await A.ev(() => window._gcPayManualSave({ weekEnding: '2026-09-02', status: 'approved', lines: [{ name: 'Avery Testworth', gross: 10 }] }));
+const refused = await A.ev(() => window._gcPayManualSave({ weekEnding: '2026-09-02', status: 'approved', lines: [{ name: 'Blake Sampleton', gross: 10 }] }));
 ok(!refused.ok && refused.dup && refused.dup.length === 2, '4 without that yes the save is refused (the duplicate list is returned)', { ok: refused.ok, why: refused.why });
 
 /* 5. the Approvals tab: who may delete what (admin) */

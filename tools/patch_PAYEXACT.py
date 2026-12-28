@@ -47,12 +47,13 @@ rep("""  var tcMerged=false;
       var S=window.__GC_SEC2, a=tcAcc(); if(!S || !a || !a.known || !S.can(KEY,'write',a)) return;""",
 """  /* patch PAYEXACT: one read per load, shared by everyone who asks (ready), so no screen counts hours before the crew's own entries are in;
      fresh = read again, only when a person presses Calculate or Approve. A deleted entry never comes back. */
-  var tcP=null;
-  function tcMergeAll(again){ if(tcP && !again) return tcP; var p=tcP=tcMergeRun(again).then(function(ok){ if(!ok && tcP===p) tcP=null; return ok; }); return p; }
-  async function tcReady(again){ for(var i=0;i<12;i++){ if(await tcMergeAll(again && i===0)) return true; await new Promise(function(r){ (window.__GC_NATIVE_SETTIMEOUT__||setTimeout).call(window, r, 500); }); } return false; }
-  async function tcMergeRun(again){   /* a payroll / admin computer: the crew's own clock entries into 'timesheets'. true = done (or not for this person) */
+  var tcP=null, tcBad=0;   /* tcBad: when the last read failed — said on the payroll pages, and nobody waits for it again for half a minute */
+  function tcMergeAll(again){ if(tcP && !again) return tcP; var p=tcP=tcMergeRun(again).then(function(ok){ tcBad=ok ? 0 : Date.now(); if(!ok && tcP===p) tcP=null; return ok; }); return p; }
+  async function tcReady(again){ if(!again && tcBad && Date.now()-tcBad<30000) return false;
+    for(var i=0;i<12;i++){ var ok=await tcMergeAll(again && i===0); if(ok!==null) return ok; await new Promise(function(r){ (window.__GC_NATIVE_SETTIMEOUT__||setTimeout).call(window, r, 500); }); } return false; }
+  async function tcMergeRun(again){   /* a payroll / admin computer: the crew's own clock entries into 'timesheets'. true = done (or not for this person), null = who is signed in is not known yet, false = not read */
     try{
-      var S=window.__GC_SEC2, a=tcAcc(); if(!S || !a || !a.known) return !S; if(!S.can(KEY,'write',a)) return true;""")
+      var S=window.__GC_SEC2, a=tcAcc(); if(!S) return true; if(!a || !a.known) return null; if(!S.can(KEY,'write',a)) return true;""")
 rep("""      if(!u || !k) return;
       var r=await fetch(u+'/rest/v1/gc_kv?key=like.'+TC_PFX+'*&select=key,value', { headers:{ apikey:k, Authorization:'Bearer '+k }, cache:'no-store' });
       if(!r.ok) return; var rows=await r.json(); if(!Array.isArray(rows) || !rows.length) return;
@@ -77,7 +78,7 @@ rep("""    if(!r.clockIn||!r.clockOut) return 0;
     if(!r.clockIn||!r.clockOut) return 0;
     var mins=toMin(r.clockOut)-toMin(r.clockIn);
     if(mins<=0 && r.emergency) mins+=1440;""")
-rep("today: today, nowHM: nowHM, hoursOf: hoursOf };", "today: today, nowHM: nowHM, hoursOf: hoursOf, ready: function(){ return tcReady(false); }, fresh: function(){ return tcReady(true); } };   /* patch PAYEXACT */")
+rep("today: today, nowHM: nowHM, hoursOf: hoursOf };", "today: today, nowHM: nowHM, hoursOf: hoursOf, ready: function(){ return tcReady(false); }, fresh: function(){ return tcReady(true); }, unread: function(){ return !!tcBad; } };   /* patch PAYEXACT */")
 rep("""  async function hoursFor(name, fromDate, toDate){
     var ts=await idbGet(TKEY); if(!Array.isArray(ts)) return 0;""", """  async function hoursFor(name, fromDate, toDate){
     if(window._gcPayrollHours) return (await window._gcPayrollHours(name, fromDate, toDate, 40)).total;   /* patch PAYEXACT */
@@ -284,8 +285,7 @@ both('paymanual_tail.js', """    var r = Object.assign({}, row);
 """, """    var r = Object.assign({}, row), ck = clock[low(nm)];
     if(ck){   /* patch PAYEXACT */
       if(!(ck.gross > 0)){ bad.push(nm+(ck.frozen ? ' is already paid for this week' : ' has no clock-ins this week. If the week was already paid, choose Already paid')); return; }
-      var tg = n2(r.gross) > 0 ? r2(r.gross) : (n2(r.hours) > 0 && n2(r.rate) > 0 ? r2(n2(r.hours) * n2(r.rate)) : 0);
-      if((tg && Math.abs(tg - ck.gross) > 0.005) || (n2(r.hours) > 0 && Math.abs(n2(r.hours) - ck.hours.total) > 0.005)){ bad.push('The clock says '+nm+' worked '+ck.hours.total.toFixed(2)+' hours, '+money(ck.gross)+'. Hourly pay comes from the time clock'); return; }
+      if(n2(r.hours) > 0 ? Math.abs(n2(r.hours) - ck.hours.total) > 0.005 : (n2(r.gross) > 0 && Math.abs(n2(r.gross) - ck.gross) > 0.005)){ bad.push('The clock says '+nm+' worked '+ck.hours.total.toFixed(2)+' hours, '+money(ck.gross)+'. Hourly pay comes from the time clock'); return; }
       r.hours = ck.hours.total; r.gross = ck.gross; r.rate = ck.rate;
     }
 """)
