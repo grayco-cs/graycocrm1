@@ -21,7 +21,7 @@ function _wkSeed(key, list){ try{ if(!CORE[key] || _wkSig[key] || !Array.isArray
 function _wkKnow(p, sig, t){ return { s:sig, t:t, h: p && p.s !== sig ? (p.h || []).concat([{ s:p.s, t:p.t }]).slice(-4) : p && p.h }; }
 function _wkMark(key, value, now, act){
   var had = _wkLast[key], old = _wkSig[key], m = new Map(), back = [], late = [], n0 = Date.now(), near = !act && window.__GC_NOSTAMP__ !== true && n0 - (+window.__GC_LAST_INPUT__ || 0) < 1200000;
-  var put = function(r){ r.updatedAt = now; if(!r.savedAt) r.savedAt = now; };
+  var put = function(r){ r.updatedAt = window.__GC_BACKSAVE__ === true && _wkAt(r) ? new Date(_wkAt(r) + 1).toISOString() : now; if(!r.savedAt) r.savedAt = now; };   /* patch BACKSAVE */
   value.forEach(function(r){
     if(!r || typeof r !== 'object') return;
     var id = r.id != null ? String(r.id) : '', p = old && id ? old.get(id) : null;

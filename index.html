@@ -4835,10 +4835,14 @@ try {
   FG.person = function(k){ try { var b = base(k); if (!b || !guarded()) return; FG.dirty[b] = now(); saveDirty(); note(b, 'person'); } catch (e) {} };
   /* patch PHONEMARK: the list as this phone wrote it last. behind = the upload lacks one of its records, or carries an older copy of one (it began before the last save) */
   var LAST = {}, stampOf = function(r){ return String(r.updatedAt || r.updated_at || r.savedAt || ''); };
+  /* patch MARKWORD: a word, a photo, a note or a payment on this phone is not in what went up, whatever the times say (another computer's clock may be ahead) */
+  var lacks = function(x, r){ return Object.keys(r).some(function(f){ var v = r[f], t = typeof v; if (f.charAt(0) === '_') return false;
+    if (Array.isArray(v)) return v.some(function(e){ return e && typeof e === 'object' && e.id != null && !(Array.isArray(x[f]) && x[f].some(function(q){ return q && q.id === e.id; })); });
+    return x[f] === undefined && ((t === 'string' && v !== '' && v.length < 2000 && v.slice(0, 5) !== 'data:') || t === 'number' || v === true); }); };
   var behind = function(b, rows){
     var l = LAST[b], m = {}, any = false; if (!Array.isArray(l) || !rows) return false;
     rows.forEach(function(x){ if (x && base(x.key) === b && Array.isArray(x.value)) { any = true; x.value.forEach(function(r){ var id = idOf(r); if (id != null) m[id] = r; }); } });
-    return any && l.some(function(r){ var id = idOf(r), x; if (id == null) return false; x = m[id]; if (x) return stampOf(r) > stampOf(x); try { return !(W._gcIsTombstoned && W._gcIsTombstoned(b, r)); } catch (e) { return true; } });
+    return any && l.some(function(r){ var id = idOf(r), x; if (id == null) return false; x = m[id]; if (x) return stampOf(r) > stampOf(x) || (x !== r && lacks(x, r)); try { return !(W._gcIsTombstoned && W._gcIsTombstoned(b, r)); } catch (e) { return true; } });
   };
   /* typing the e-mail and password on the sign-in screen is not a change to the company's data */
   var mark = function(e){
@@ -13190,7 +13194,7 @@ function stampChanged(key, list, now, seedOnly){
     if (prev && prev[id] !== undefined && prev[id] !== g){ var h = past[id] || (past[id] = { u:'', g:[] }), back = h.u && h.g.indexOf(g) >= 0 && String(r.updatedAt || '') < h.u; h.g = [prev[id]].concat(h.g.filter(function(x){ return x !== prev[id]; })).slice(0, 3); if (back){ stats.kept++; continue; } }   /* patch PULLTYPE: an earlier copy written back by a read that began before the change: nobody's change */
     if (seedOnly || !prev){ if (past[id]) past[id].u = String(r.updatedAt || ''); continue; }                 /* first write seen here: the baseline, not a change */
     if (prev[id] === g){ stats.kept++; continue; }   /* unchanged: keeps the stamp of its last real change */
-    var was = Date.parse(r.updatedAt || ''); r.updatedAt = was >= Date.parse(now) ? new Date(was + 1).toISOString() : now;   /* patch JOBCLOCK: every list, not only bills */   /* patch PAYFIT: a changed bill is never stamped earlier than the copy it changes (saved by a computer whose clock is fast): the change did not leave this computer */
+    var was = Date.parse(r.updatedAt || ''); r.updatedAt = was >= Date.parse(now) || (was > 0 && W.__GC_BACKSAVE__ === true) ? new Date(was + 1).toISOString() : now;   /* patch BACKSAVE: the refresh's own write is never "now" */   /* patch JOBCLOCK: every list, not only bills */   /* patch PAYFIT: a changed bill is never stamped earlier than the copy it changes (saved by a computer whose clock is fast): the change did not leave this computer */
     if (!r.savedAt) r.savedAt = now; n++; if (past[id]) past[id].u = String(r.updatedAt || '');
   }
   LAST[key] = next; stats.writes++; stats.stamped += n;
@@ -94842,7 +94846,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
   function creds(){ return { u:(localStorage.getItem('grayco_sb_url')||'').replace(/\/$/,''), k:localStorage.getItem('grayco_sb_key') }; }
   function hdr(k){ return {'apikey':k,'Authorization':'Bearer '+k,'Content-Type':'application/json'}; }
   async function idbGet(k){ if(window.idbGet) return await window.idbGet(k); if(window._gcRecIDBget) return await window._gcRecIDBget(k); return null; }
-  async function idbSet(k,v){ if(window.idbSet) return await window.idbSet(k,v); if(window._gcRecIDBput) return await window._gcRecIDBput(k,v); }
+  async function idbSet(k,v){ if(window.idbSet){ var _bw; window.__GC_BACKSAVE__=true; try{ _bw=window.idbSet(k,v); } finally{ window.__GC_BACKSAVE__=false; } return await _bw; } if(window._gcRecIDBput) return await window._gcRecIDBput(k,v); }   /* patch BACKSAVE: the refresh's write, not a person's */
 
   var _busy=false, _lastPush={}, _sinceMem='', _doneAt={};   /* patch DATALOAD */
 
@@ -99798,7 +99802,7 @@ function _wkSeed(key, list){ try{ if(!CORE[key] || _wkSig[key] || !Array.isArray
 function _wkKnow(p, sig, t){ return { s:sig, t:t, h: p && p.s !== sig ? (p.h || []).concat([{ s:p.s, t:p.t }]).slice(-4) : p && p.h }; }
 function _wkMark(key, value, now, act){
   var had = _wkLast[key], old = _wkSig[key], m = new Map(), back = [], late = [], n0 = Date.now(), near = !act && window.__GC_NOSTAMP__ !== true && n0 - (+window.__GC_LAST_INPUT__ || 0) < 1200000;
-  var put = function(r){ r.updatedAt = now; if(!r.savedAt) r.savedAt = now; };
+  var put = function(r){ r.updatedAt = window.__GC_BACKSAVE__ === true && _wkAt(r) ? new Date(_wkAt(r) + 1).toISOString() : now; if(!r.savedAt) r.savedAt = now; };   /* patch BACKSAVE */
   value.forEach(function(r){
     if(!r || typeof r !== 'object') return;
     var id = r.id != null ? String(r.id) : '', p = old && id ? old.get(id) : null;
