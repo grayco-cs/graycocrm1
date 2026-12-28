@@ -59,7 +59,7 @@ PAGE = [
         });
       });
     }
-    busy=round().catch(function(){ return false; }).then(function(ok){ busy=null; if(again){ again=false; return sync(); } return ok; });
+    busy=round().catch(function(){ readAt=Date.now(); return false; }).then(function(ok){ busy=null; if(again){ again=false; return sync(); } return ok; });
     return busy;
   }
   /* this computer's list with what the office has (read again when older than maxAge; never waits longer than 5 s for it) */
@@ -68,8 +68,8 @@ PAGE = [
     return Promise.race([sync(), new Promise(function(res){ setTimeout(res,5000); })]).then(local, local);
   };
   function waiting(){ try{ if(localStorage.getItem(PEND)==='1') sync(); }catch(e){} }
-  window.addEventListener('online', function(){ setTimeout(waiting,3000); });
-  setTimeout(waiting, 25000);   /* once per open, and only when a PDF could not be sent before */
+  window.addEventListener('online', waiting);
+  window.addEventListener('pointerdown', function first(){ window.removeEventListener('pointerdown', first, true); waiting(); }, true);   /* the first tap after opening, and only when a PDF could not be sent before; no timer */
 """),
  ("""  window._gcViewSubPDF = function(invId, pid){
     loadStore(function(store){
