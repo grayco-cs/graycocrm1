@@ -69031,6 +69031,8 @@ async function poll(silent){
     try{ if(window.idbSet) window.idbSet('estimates', list); }catch(e){}
     try{ if(window._supaUpsert) window._supaUpsert('estimates', list); }catch(e){}
   }
+  /* patch ESTNOJOB: the page's "open item" is a job as often as an estimate; a job is never written into the estimates */
+  window._gcEstIsJob = function(o){ try{ var id = String(o && o.id || ''); if(!id) return false; if(/^PRJ/.test(id)) return true; return ((window._crm && window._crm.projects) || []).some(function(p){ return p && String(p.id) === id; }); }catch(e){ return false; } };
   function tick(){
     try{
       var list = (window._crm && window._crm.estimates) || [];
@@ -69038,7 +69040,7 @@ async function poll(silent){
       // even before the user clicks Save or Back.
       var open = null;
       try{ open = window._gcReadOpenEstimate ? window._gcReadOpenEstimate() : null; }catch(e){}
-      if(open && open.id){
+      if(open && open.id && !window._gcEstIsJob(open)){
         var _tomb=[]; try{ _tomb=JSON.parse(localStorage.getItem('gc_deleted_estimates')||'[]'); }catch(e){}
         if(_tomb.indexOf(open.id)<0){   // don't merge a just-deleted estimate back in
           var found = false;
@@ -69072,7 +69074,7 @@ async function poll(silent){
     try{
       var list=(window._crm&&window._crm.estimates)||[];
       var open=window._gcReadOpenEstimate?window._gcReadOpenEstimate():null;
-      if(open&&open.id){
+      if(open&&open.id&&!window._gcEstIsJob(open)){
         var _tomb=[]; try{_tomb=JSON.parse(localStorage.getItem('gc_deleted_estimates')||'[]');}catch(e){}
         if(_tomb.indexOf(open.id)<0){
           var found=false;
@@ -191343,7 +191345,7 @@ function allEsts(){
   var by = {};
   crmList().forEach(function(e){ if (e && e.id) { var o = by[e.id]; if (!o || stamp(e) > stamp(o)) by[e.id] = e; } });
   arr(bEsts()).forEach(function(e){ if (!e || !e.id || e._isDraft || /^draft_/.test(e.id)) return; var o = by[e.id]; if (o ? stamp(e) > stamp(o) : realWork(e)) by[e.id] = e; });
-  var out = Object.keys(by).map(function(k){ return by[k]; }).filter(function(e){ return !e._isDraft && !/^draft_/.test(e.id) && !isMarker(e) && !e.isTemplate && s(e.status) !== 'template' && !dead(e.id) && !s(e.signedReplacedBy); });   /* patch ESTSIGNED: an unsigned version whose signed one took its place */
+  var out = Object.keys(by).map(function(k){ return by[k]; }).filter(function(e){ return !e._isDraft && !/^draft_/.test(e.id) && !isMarker(e) && !e.isTemplate && s(e.status) !== 'template' && !dead(e.id) && !s(e.signedReplacedBy) && !(W._gcEstIsJob && W._gcEstIsJob(e) && !realWork(e) /* patch ESTNOJOB: the empty copy of a job */); });   /* patch ESTSIGNED: an unsigned version whose signed one took its place */
   try { if (typeof W._gcEstFold === 'function') { var f = W._gcEstFold(out); if (Array.isArray(f) && f.length) out = f.filter(function(e){ return e && !dead(e.id); }); } } catch (e) {}
   return out;
 }
