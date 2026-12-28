@@ -9023,8 +9023,15 @@ function canResend(input, init){
   var b = init && init.body;
   return b == null || typeof b === 'string' || (typeof URLSearchParams === 'function' && b instanceof URLSearchParams) || (typeof Blob === 'function' && b instanceof Blob) || (typeof FormData === 'function' && b instanceof FormData) || (typeof ArrayBuffer === 'function' && (b instanceof ArrayBuffer || ArrayBuffer.isView(b)));
 }
+/* __GC_PATCH_OFFNOW__ — the server said no: still on the staff list? (asked at most every 2 minutes, 15 when the answer was yes; not on it = the sign-in screen says so) */
+var offAt = 0;
+function offTeam(){
+  if (!S || now() < offAt) return; offAt = now() + 120e3;
+  checkStaff().then(function(st){ if (st === 'staff') offAt = now() + 900e3; if (st === 'not-staff' && S) lock('This account is no longer on the GrayCo staff list.'); });
+}
 function again401(res, used, input, init, send){
   try {
+    if (res && res.status === 403) offTeam();   /* patch OFFNOW */
     if (!res || res.status !== 401 || !S || S.long !== true || !canResend(input, init) || (init && init.signal && init.signal.aborted)) return res;
     var go = function(){ return S && S.access_token && S.access_token !== used ? send() : res; };
     if (S.access_token !== used) return go();   /* renewed meanwhile (another call did it): just send again */
