@@ -130,6 +130,8 @@ function statusOf(t, kind){
   if (/public hearing/i.test(x)) return 'public hearing';
   return kind === 'minutes' ? 'heard' : 'on agenda';
 }
+/* "Preliminary Plat for The Granary": the name straight after the plat (county agendas print no more than that) */
+const PLAT_RX = /\b(?:[Pp]reliminary|[Ff]inal|[Mm]inor|[Mm]ajor|[Rr]evised|PRELIMINARY|FINAL)\s+(?:[Ss]ubdivision\s+)?(?:[Pp]lat|PLAT)\s+(?:for|of|FOR|OF)\s+["“']?((?!(?:Fees?|Approval|Property|Lots?|Parcel|Mr|Mrs|Ms)\b)[A-Z][\w&'’\-]+(?:\s+[A-Z0-9][\w&'’\-]*){0,5})/;
 const NAME_RX = /\b(?:known as|called|named|for the|for|entitled)\s+["“']?([A-Z][\w&'’.\- ]{3,70}?(?:Subdivision|Apartments|Center|Plaza|Village|Commons|Park|Place|Crossing|Station|Square|Phase \d+[A-Z]?|Development|Addition|Estates|Townhomes|Business Park|Industrial Park|PUD|Hotel|Church|School|Clinic|Hospital|Warehouse))\b/;
 const WHO = [['applicant', /\b(?:applicant|requested by|request(?:ed)? of|petitioner|submitted by|on behalf of)\s*[:,]?\s*([A-Z][\w&'’.,\- ]{2,70}?)(?=[,;.)]|\s+(?:for|to|on|is|has|owner|engineer|requests?)\b|$)/],
   ['owner', /\b(?:owner|property owner)s?\s*[:,]?\s*([A-Z][\w&'’.,\- ]{2,70}?)(?=[,;.)]|\s+(?:for|to|on|is|has|applicant|engineer)\b|$)/],
@@ -145,7 +147,7 @@ function heuristic(text, ctx){
   ctx = ctx || {}; const t = s(text).replace(/\s+/g, ' ');
   if (!candidate(t)) return null;
   const address = addrOf(t), cases = casesOf(t).concat(s(ctx.caseNo) ? [s(ctx.caseNo)] : []).filter((c, i, a) => a.indexOf(c) === i), pm = PARCEL_RX.exec(t), size = sizeOf(t), type = typeOf(t);
-  const nm = NAME_RX.exec(t);
+  const nm = PLAT_RX.exec(t) || NAME_RX.exec(t);
   const planCases = cases.filter(c => !/^(BL|RS|ORD|RES|R)[- ]?\d/i.test(c));   /* a bill / resolution number alone is not a project */
   if (!address && !(pm && pm[1]) && !nm && !planCases.length) return null;
   if (cases.some(c => /\d{4}Z-\d{2,4}TX/i.test(c))) return null;   /* a zoning text amendment */
@@ -237,7 +239,7 @@ function verifyFields(p, src){
 
 /* ── one project's keys: the same project seen again finds its record ── */
 function normAddr(a){
-  let x = low(a).replace(/\(unnumbered\)/, '').replace(/[.,#]/g, ' ').replace(/\s+/g, ' ').trim();
+  let x = low(a).replace(/(\d),(?=\d{3}\b)/g, '$1').replace(/\(unnumbered\)/, '').replace(/[.,#]/g, ' ').replace(/\s+/g, ' ').trim();
   const ab = { street: 'st', road: 'rd', avenue: 'ave', boulevard: 'blvd', drive: 'dr', lane: 'ln', parkway: 'pkwy', highway: 'hwy', court: 'ct', circle: 'cir', place: 'pl', cove: 'cv', trail: 'trl', north: 'n', south: 's', east: 'e', west: 'w' };
   x = x.split(' ').map(w => ab[w] || w).join(' ');
   const m = /^(\d+)\b(.*)$/.exec(x); return m ? m[1] + ' ' + m[2].replace(/^(?:\s*(?:-|and|&)?\s*\d+\b(?!st|nd|rd|th))+/, '').replace(/^\s*(and|&)\s+/, '').trim() : x;
@@ -249,7 +251,7 @@ function keysOf(p){
   arr(p.caseNos).forEach(c => { const k = low(c).replace(/^((?:19|20)\d{2}[a-z]{1,4}-\d{2,4}[a-z]{0,3}|\d{2,4}-\d{2,3}[a-z]{1,3})-\d{3}$/, '$1').replace(/[^a-z0-9]/g, ''); if (k.length >= 5) out.push('case:' + at + ':' + k); });   /* 2026SP-016-001 and -002 are one project */
   if (s(p.parcel)) out.push('parcel:' + at + ':' + low(p.parcel).replace(/[^a-z0-9]/g, ''));
   if (s(p.address) && !p.sharedAddr && !/unnumbered/i.test(p.address) && /^\d/.test(s(p.address))) out.push('addr:' + at + ':' + normAddr(p.address));
-  const nn = normName(p.name); if (nn.length >= 8 && !/^(commercial|multifamily|industrial|institutional|subdivision|renovation|rezoning|site plan|project)\b/.test(nn)) out.push('name:' + at + ':' + nn);
+  const nn = normName(p.name); if ((nn.length >= 8 || (nn.length >= 5 && p.type === 'subdivision')) && !/^(commercial|multifamily|industrial|institutional|subdivision|renovation|rezoning|site plan|project)\b/.test(nn)) out.push('name:' + at + ':' + nn);
   return out;
 }
 function stepKey(st){ return [low(st.step), low(st.status), s(st.date).slice(0, 10), low(st.body)].join('|'); }
