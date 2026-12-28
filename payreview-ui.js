@@ -167,7 +167,7 @@ async function adpBuild(per, cfg){
   var snap = run.adpSnapshot; if (!snap || !(snap.rows || []).length) { snap = CORE.snapshot(run); per.snapLate = true; }
   per.snapAt = s(snap.at); per.snapStale = CORE.snapshotStale(run);
   var old = {}; (per.rows || []).forEach(function(r){ if (r) old[r.key] = r; });
-  return CORE.adpRows(snap, cfg).map(function(r){ var o = old[r.key]; if (o) { r.notes = s(o.notes); if (o.include === false) r.include = false; if (s(o.fileNo) && !r.fileNo) r.fileNo = s(o.fileNo); } return r; });
+  return CORE.adpRows(snap, cfg).map(function(r){ var o = old[r.key]; if (o) { r.notes = s(o.notes) || r.notes; if (o.include === false) r.include = false; if (s(o.fileNo) && !r.fileNo) r.fileNo = s(o.fileNo); } return r; });
 }
 function periodNote(per){
   if (!per.fromRun) return '<div data-pr-norun="1" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:8px;padding:8px 10px;font-size:12px;margin:8px 0;">No APPROVED payroll run for this period yet. The ADP numbers come only from the run the office / an owner approved — approve the server\'s draft card (✅ Approvals) or a run in 💵 Payroll → Approvals, then open this again.</div>';

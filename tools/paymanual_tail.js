@@ -165,17 +165,26 @@ W._gcPayManualSave = async function(spec){
   var wk = weekOf(spec.weekEnding);
   var pay = ymd(spec.payDate) || wk.payday;
   var profs = []; try{ profs = await p.profiles(); }catch(e){}
-  var lines = [], bad = [], seen = {};
+  var lines = [], bad = [], seen = {}, clock = {};
+  if(status !== 'paid' && p.clockPay) for(var ci = 0; ci < profs.length; ci++){ var cp = profs[ci];   /* patch PAYEXACT: hourly pay comes from the time clock */
+    if(cp && cp.payType === 'hourly' && (spec.lines||[]).some(function(x){ return x && low(x.name) === low(cp.name); })) clock[low(cp.name)] = await p.clockPay(cp, wk.start, wk.end, pay, {}); }
   (spec.lines||[]).forEach(function(row){
     if(!row || !String(row.name||'').trim()) return;
     var nm = String(row.name).trim();
     if(seen[low(nm)]){ bad.push(nm+' is on the list twice'); return; }
     seen[low(nm)] = 1;
-    var r = Object.assign({}, row);
+    var r = Object.assign({}, row), ck = clock[low(nm)];
+    if(ck){   /* patch PAYEXACT */
+      if(!(ck.gross > 0)){ bad.push(nm+(ck.frozen ? ' is already paid for this week' : ' has no clock-ins this week. If the week was already paid, choose Already paid')); return; }
+      var tg = n2(r.gross) > 0 ? r2(r.gross) : (n2(r.hours) > 0 && n2(r.rate) > 0 ? r2(n2(r.hours) * n2(r.rate)) : 0);
+      if((tg && Math.abs(tg - ck.gross) > 0.005) || (n2(r.hours) > 0 && Math.abs(n2(r.hours) - ck.hours.total) > 0.005)){ bad.push('The clock says '+nm+' worked '+ck.hours.total.toFixed(2)+' hours, '+money(ck.gross)+'. Hourly pay comes from the time clock'); return; }
+      r.hours = ck.hours.total; r.gross = ck.gross; r.rate = ck.rate;
+    }
     if(!(n2(r.gross) > 0) && n2(r.hours) > 0 && n2(r.rate) > 0) r.gross = r2(n2(r.hours) * n2(r.rate));
     if(!(n2(r.gross) > 0)){ bad.push(nm+' has no gross pay'); return; }
     var prof = profs.filter(function(x){ return x && low(x.name) === low(nm); })[0] || null;
     var L = makeLine(r, status, prof);
+    if(ck){ L.clock = ck.clock; L.corrections = ck.corrections; L.hours = ck.hours.reg; L.otHours = ck.hours.ot; L.emHours = ck.hours.em; L.emPay = ck.emPay; L.grossParts = ck.parts; }   /* patch PAYEXACT */
     if(L.net < 0){ bad.push(nm+': the taxes are more than the gross'); return; }
     lines.push(L);
   });

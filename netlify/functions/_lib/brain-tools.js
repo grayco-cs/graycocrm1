@@ -78,7 +78,7 @@ function scope(raw, v){
     tasks: arr(raw.gc_office_tasks).filter(t => v.seesAll || samePerson(t.assignee, v.name) || samePerson(t.addedBy, v.name) || ids[pidOf(t)]),
     customers: v.seesAll ? arr(raw.customers) : [],
     people: arr(raw.users).filter(u => u.active !== false && u.active !== 'False').map(u => ({ name: s(u.name), role: s(u.role || u.title) })),
-    register: v.seesAll ? arr(raw.gcAcctRegister) : [],
+    register: v.seesAll ? require('./payexact.js').books(arr(raw.gcAcctRegister), arr(raw.payrollRuns)).rows : [],   /* patch PAYEXACT: a payroll run once */
     payroll: v.payroll ? { runs: arr(raw.payrollRuns), timesheets: arr(raw.timesheets) } : null
   };
   if (v.noMoney) {   /* patch BRAINNOMONEY */

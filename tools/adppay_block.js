@@ -293,7 +293,7 @@ async function build(per, cfg){
   var fresh = [];
   for (var i = 0; i < profs.length; i++) {
     var pr = profs[i], key = s(pr.userId || pr.name), L;
-    try { L = await p.computeLine(pr, per.start, per.end, set, p.ytdFor(runs, key, per.payDate.slice(0, 4), per.payDate), null, {}); }
+    try { L = await p.computeLine(pr, per.start, per.end, set, p.ytdFor(runs, key, per.payDate.slice(0, 4), per.payDate), null, { payDate: per.payDate }); }
     catch (e) { L = { payType: pr.payType, grossParts: [], hours: 0, otHours: 0 }; }
     fresh.push(rowFromLine(pr, L, cfg));
   }

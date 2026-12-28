@@ -45274,6 +45274,7 @@ async function loadAll(){
   // this file's existing logic expects (amt/status/cat) so nothing downstream
   // needs to change.
   var _excReg = await _gcDA('gcAcctRegister') || [];
+  try{ if(window._gcPayExactCore) _excReg = window._gcPayExactCore.books(_excReg, await _gcDA('payrollRuns')).rows; }catch(_px){}   /* patch PAYEXACT */
   try{ if(window._gcRegisterMark) _excReg = window._gcRegisterMark(_excReg) || _excReg; }catch(_m){}
   DATA.expenses = _excReg.filter(function(r){
     if(!r) return false;
@@ -47495,6 +47496,7 @@ async function loadAll(){
   _data.invs     = Array.isArray(live.invoices)&&live.invoices.length ? live.invoices : (await _gcOMFast('invs', []));
   _data.cos      = Array.isArray(live.changeOrders) ? live.changeOrders : (await _gcOMFast('cos', []));
   _data.expenses = Array.isArray(window._gcRegisterCache)&&window._gcRegisterCache.length ? window._gcRegisterCache : (await _gcOMFast('gcAcctRegister', []));
+  try{ if(window._gcPayExactCore) _data.expenses = window._gcPayExactCore.books(_data.expenses, await _gcOMFast('payrollRuns', [])).rows; }catch(_px){}   /* patch PAYEXACT */
   _data.vendors  = Array.isArray(live.vendors)&&live.vendors.length ? live.vendors : (await _gcOMFast('vendors', []));
   try{ var _C=window._gcCo; if(_C && _C.filter()!=='all'){ var _R=window._gcCoRecs||function(x){return x;}; _data.projects=_data.projects.filter(function(p){ return _C.passJob(p); }); _data.invs=_R(_data.invs); _data.cos=_R(_data.cos); _data.expenses=_R(_data.expenses); } }catch(_e){}   /* patch COLEAK2: the Office page reads the picked company's jobs, invoices, change orders and costs (read-only copies) */
   _flags = await _gcOMFast(FLAGS_KEY, {}) || {};
@@ -69552,6 +69554,7 @@ async function poll(silent){
 })();
 </script>
 <script src="onesource-core.js"></script>   <!-- patch COSTREADY: the shared rules, before the first job cost is drawn -->
+<script src="payexact-core.js"></script>   <!-- patch PAYEXACT: the one payroll rule (netlify/functions/_lib/payexact.js) -->
 <script>
 /* ============================================================================
    GrayCo — JOB COSTS IS THE SUM OF THE EXPENSES, NOTHING MORE.  Build 33.127
@@ -69710,7 +69713,8 @@ async function poll(silent){
       isIncome: r.isIncome === true, direction: r.direction || '', method: r.method || '', srcInvId: r.srcInvId || '', __reg: true };
   }
   async function refreshRegister(){
-    try{ var v = await window.idbGet('gcAcctRegister'); regCache = Array.isArray(v) ? v.filter(function(r){ return r && !r._dupOf; }).map(fromRegister).filter(Boolean) : []; regAt = Date.now(); }catch(e){}   /* 33.139: a folded copy of the same money is not counted */
+    try{ var v = await window.idbGet('gcAcctRegister'), _PX = window._gcPayExactCore; if(_PX && Array.isArray(v)){ window._gcPayBooks = _PX.books(v, await window.idbGet('payrollRuns')); v = window._gcPayBooks.rows; }   /* patch PAYEXACT: a payroll run once, tax payments pay down what is owed */
+      regCache = Array.isArray(v) ? v.filter(function(r){ return r && !r._dupOf; }).map(fromRegister).filter(Boolean) : []; regAt = Date.now(); }catch(e){}   /* 33.139: a folded copy of the same money is not counted */
   }
   window._gcRefreshSpend = refreshRegister;
   /* a register write is followed by a fresh read, so the P&L and the tiles see it at once
@@ -95633,24 +95637,30 @@ window._gcForceFixSchedule = async function(silent){
     try{ localStorage.setItem(TC_LS, JSON.stringify({ email:a&&a.email, list:mine })); }catch(e){}
     try{ if(window._supaUpsert) window._supaUpsert(tcKey(), mine); }catch(e){}
   }
-  var tcMerged=false;
-  async function tcMergeAll(){   /* a payroll / admin computer: the crew's own clock entries into 'timesheets' (once per load) */
-    if(tcMerged) return; tcMerged=true;
+  /* patch PAYEXACT: one read per load, shared by everyone who asks (ready), so no screen counts hours before the crew's own entries are in;
+     fresh = read again, only when a person presses Calculate or Approve. A deleted entry never comes back. */
+  var tcP=null;
+  function tcMergeAll(again){ if(tcP && !again) return tcP; var p=tcP=tcMergeRun(again).then(function(ok){ if(!ok && tcP===p) tcP=null; return ok; }); return p; }
+  async function tcReady(again){ for(var i=0;i<12;i++){ if(await tcMergeAll(again && i===0)) return true; await new Promise(function(r){ (window.__GC_NATIVE_SETTIMEOUT__||setTimeout).call(window, r, 500); }); } return false; }
+  async function tcMergeRun(again){   /* a payroll / admin computer: the crew's own clock entries into 'timesheets'. true = done (or not for this person) */
     try{
-      var S=window.__GC_SEC2, a=tcAcc(); if(!S || !a || !a.known || !S.can(KEY,'write',a)) return;
+      var S=window.__GC_SEC2, a=tcAcc(); if(!S || !a || !a.known) return !S; if(!S.can(KEY,'write',a)) return true;
       var u=(localStorage.getItem('grayco_sb_url')||'').replace(/\/$/,''), k=localStorage.getItem('grayco_sb_key')||'';
-      if(!u || !k) return;
-      var r=await fetch(u+'/rest/v1/gc_kv?key=like.'+TC_PFX+'*&select=key,value', { headers:{ apikey:k, Authorization:'Bearer '+k }, cache:'no-store' });
-      if(!r.ok) return; var rows=await r.json(); if(!Array.isArray(rows) || !rows.length) return;
+      if(!u || !k) return false;
+      var hd={ headers:{ apikey:k, Authorization:'Bearer '+k }, cache:'no-store' }, r=await fetch(u+'/rest/v1/gc_kv?key=like.'+TC_PFX+'*&select=key,value', hd);
+      if(!r.ok) return false; var rows=await r.json(); if(!Array.isArray(rows)) return false;
+      if(again){ var r1=await fetch(u+'/rest/v1/gc_kv?key=eq.'+KEY+'&select=key,value', hd); if(r1.ok) rows=rows.concat((await r1.json())||[]); }
+      if(!rows.length) return true;
       var list=await idbGet(KEY); if(!Array.isArray(list)) list=[];
       var at={}, ch=0; list.forEach(function(x,n){ if(x && x.id) at[x.id]=n; });
       rows.forEach(function(row){ var v=row && row.value; if(typeof v==='string'){ try{ v=JSON.parse(v); }catch(e){ v=null; } } (Array.isArray(v)?v:[]).forEach(function(e){
-        if(!e || !e.id || !e.user || !e.date) return;
+        if(!e || !e.id || !e.user || !e.date) return; if(window._gcIsTombstoned && window._gcIsTombstoned(KEY, e.id)) return;
         if(!(e.id in at)){ at[e.id]=list.length; list.push(e); ch++; }
         else if(String(e.updatedAt||'') > String((list[at[e.id]]||{}).updatedAt||'')){ list[at[e.id]]=e; ch++; }
       }); });
       if(ch){ await idbSet(KEY, list); console.log('[GC] Time clock: '+ch+' crew clock entr'+(ch===1?'y':'ies')+' added to Timesheets.'); }
-    }catch(e){}
+      return true;
+    }catch(e){ return false; }
   }
   var DAY_START='08:00';       // scheduled start the grace rounds back to
 
@@ -95720,6 +95730,7 @@ window._gcForceFixSchedule = async function(silent){
 
   function _clRate(){ try{ return window._gcCertPlan && window._gcCertPlan.classRate ? window._gcCertPlan.classRate().toFixed(2) : '7.25'; }catch(e){ return '7.25'; } }   /* patch CERTROLE: the class rate */
   function hoursOf(r){
+    var _X=window._gcPayExactCore; if(_X) return _X.read(Object.assign({}, r, { payroll:true }), '', 0).mins/60;   /* patch PAYEXACT: the hours payroll pays */
     if(!r.clockIn||!r.clockOut) return 0;
     var mins=toMin(r.clockOut)-toMin(r.clockIn);
     if(mins<=0 && r.emergency) mins+=1440;   /* patch PAYEM: a 🚨 call-out past midnight */
@@ -95727,7 +95738,7 @@ window._gcForceFixSchedule = async function(silent){
     return mins/60;
   }
   /* patch PAYEM: the time clock's own storage for the 🚨 emergency punch (a crew member without the payroll key keeps their own list) */
-  window._gcTimeClock = { list: function(){ return idbGet(KEY); }, save: function(l){ return idbSet(KEY, l); }, user: user, today: today, nowHM: nowHM, hoursOf: hoursOf };
+  window._gcTimeClock = { list: function(){ return idbGet(KEY); }, save: function(l){ return idbSet(KEY, l); }, user: user, today: today, nowHM: nowHM, hoursOf: hoursOf, ready: function(){ return tcReady(false); }, fresh: function(){ return tcReady(true); } };   /* patch PAYEXACT */
 
   // ── Timesheet panel (employee: own; admin: everyone + edit/add/delete) ──
   window._gcOpenTimesheets = async function(){
@@ -95859,6 +95870,7 @@ window._gcForceFixSchedule = async function(silent){
 
   // Sum an employee's hours from timesheets within a date range.
   async function hoursFor(name, fromDate, toDate){
+    if(window._gcPayrollHours) return (await window._gcPayrollHours(name, fromDate, toDate, 40)).total;   /* patch PAYEXACT */
     var ts=await idbGet(TKEY); if(!Array.isArray(ts)) return 0;
     var total=0;
     ts.forEach(function(r){
@@ -96789,6 +96801,11 @@ var TABLES = {   /* patch PAY: tables rebuilt from the IRS brackets and standard
     single: [[0,0,0,0],[7500,0,0.1,7500],[19900,1240,0.12,19900],[57900,5800,0.22,57900],[113200,17966,0.24,113200],[209275,41024,0.32,209275],[263725,58448,0.35,263725],[648100,192979.25,0.37,648100]],
     married:[[0,0,0,0],[19300,0,0.1,19300],[44100,2480,0.12,44100],[120100,11600,0.22,120100],[230700,35932,0.24,230700],[422850,82048,0.32,422850],[531750,116896,0.35,531750],[788000,206583.5,0.37,788000]],
     hoh:    [[0,0,0,0],[15550,0,0.1,15550],[33250,1770,0.12,33250],[83000,7740,0.22,83000],[121250,16155,0.24,121250],[217300,39207,0.32,217300],[271750,56631,0.35,271750],[656150,191171,0.37,656150]]   /* patch PAYCHECK: HoH 32% from $201,750 */
+  },
+  2027: {   /* patch PAYEXACT: IRS Pub. 15-T (2027), dated Dec 2 2026, annual percentage method, standard withholding */
+    single: [[0,0,0,0],[8000,0,0.1,8000],[20800,1280,0.12,20800],[60025,5987,0.22,60025],[117125,18549,0.24,117125],[216325,42357,0.32,216325],[272550,60349,0.35,272550],[669375,199237.75,0.37,669375]],
+    married:[[0,0,0,0],[20300,0,0.1,20300],[45900,2560,0.12,45900],[124350,11974,0.22,124350],[238550,37098,0.24,238550],[436950,84714,0.32,436950],[549400,120698,0.35,549400],[813950,213290.5,0.37,813950]],
+    hoh:    [[0,0,0,0],[16325,0,0.1,16325],[34575,1825,0.12,34575],[85975,7993,0.22,85975],[125425,16672,0.24,125425],[224625,40480,0.32,224625],[280875,58480,0.35,280875],[677675,197360,0.37,677675]]
   }
 };
 var TABLES_STEP2 = {
@@ -96801,9 +96818,14 @@ var TABLES_STEP2 = {
     single: [[0,0,0,0],[8050,0,0.1,8050],[14250,620,0.12,14250],[33250,2900,0.22,33250],[60900,8983,0.24,60900],[108937.5,20512,0.32,108937.5],[136162.5,29224,0.35,136162.5],[328350,96489.63,0.37,328350]],
     married:[[0,0,0,0],[16100,0,0.1,16100],[28500,1240,0.12,28500],[66500,5800,0.22,66500],[121800,17966,0.24,121800],[217875,41024,0.32,217875],[272325,58448,0.35,272325],[400450,103291.75,0.37,400450]],
     hoh:    [[0,0,0,0],[12075,0,0.1,12075],[20925,885,0.12,20925],[45800,3870,0.22,45800],[64925,8077.5,0.24,64925],[112950,19603.5,0.32,112950],[140175,28315.5,0.35,140175],[332375,95585.5,0.37,332375]]
+  },
+  2027: {   /* patch PAYEXACT: IRS Pub. 15-T (2027), Form W-4 step 2 checked */
+    single: [[0,0,0,0],[8300,0,0.1,8300],[14700,640,0.12,14700],[34313,2993.5,0.22,34313],[62863,9274.5,0.24,62863],[112463,21178.5,0.32,112463],[140575,30174.5,0.35,140575],[338988,99618.88,0.37,338988]],
+    married:[[0,0,0,0],[16600,0,0.1,16600],[29400,1280,0.12,29400],[68625,5987,0.22,68625],[125725,18549,0.24,125725],[224925,42357,0.32,224925],[281150,60349,0.35,281150],[413425,106645.25,0.37,413425]],
+    hoh:    [[0,0,0,0],[12463,0,0.1,12463],[21588,912.5,0.12,21588],[47288,3996.5,0.22,47288],[67013,8336,0.24,67013],[116613,20240,0.32,116613],[144738,29240,0.35,144738],[343138,98680,0.37,343138]]
   }
 };
-function tablesFor(year, step2){ var S = step2 ? TABLES_STEP2 : TABLES; return S[String(year)] || S[2026]; }   /* patch PAY: W-4 step 2 */
+function tablesFor(year, step2){ var S = step2 ? TABLES_STEP2 : TABLES; return S[String(year)] || S[+year>2027 ? 2027 : 2026]; }   /* patch PAY: W-4 step 2 */
 var IRS = TABLES[2026];
 var PERIODS = { weekly:52, biweekly:26, semimonthly:24, monthly:12 };
 var PERIOD_LABEL = { weekly:'Weekly (52/yr)', biweekly:'Every 2 weeks (26/yr)', semimonthly:'Twice a month (24/yr)', monthly:'Monthly (12/yr)' };
@@ -97029,9 +97051,9 @@ function weekKey(ds){ // the work week, for overtime: it starts the day after th
   var d=new Date(ds+'T12:00:00'); d.setDate(d.getDate()-((d.getDay()-(c+1)+14)%7)); return iso(d);
 }
 async function timesheetRows(name, from, to){
-  var ts=await get(K_TS); if(!Array.isArray(ts)) return [];
+  var ts=await clockRows(await profOf(name));   /* patch PAYEXACT */
   return ts.filter(function(r){
-    if(!r || r.user!==name || !r.date) return false;
+    if(!r || !r.date) return false;
     if(r.payroll===false) return false;   /* patch SUP1099: a 1099 contractor's hours on site */
     if(from && r.date<from) return false;
     if(to && r.date>to) return false;
@@ -97062,27 +97084,32 @@ function rowHours(r){
 }
 /* Regular vs overtime hours, computed per work week. patch PAYEM: ot = ALL premium hours (overtime + 🚨 emergency, so reg + ot is
    still every hour worked for the screens that add them), em = the emergency part of ot, otOnly = the overtime part. */
+/* patch PAYEXACT: every punch of the shared list, deleted ones out; whose punch by name or e-mail (the server's draft does the same) */
+function core(){ return window._gcPayExactCore || null; }
+async function needCore(){
+  if(!core()) await new Promise(function(ok){ try{ var x=document.createElement('script'); x.src='payexact-core.js?again='+Date.now(); x.onload=x.onerror=ok; document.head.appendChild(x); (window.__GC_NATIVE_SETTIMEOUT__||setTimeout).call(window, ok, 8000); }catch(e){ ok(); } });
+  if(!core()) throw new Error('The payroll rules did not load. Open the page again.'); return core();
+}
+function centralNow(){ var o={}; try{ new Intl.DateTimeFormat('en-CA',{ timeZone:'America/Chicago', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hourCycle:'h23' }).formatToParts(new Date()).forEach(function(p){ o[p.type]=p.value; }); }catch(e){}
+  return o.year ? { today:o.year+'-'+o.month+'-'+o.day, nowMin:(+o.hour)*60+(+o.minute) } : { today:today(), nowMin:new Date().getHours()*60+new Date().getMinutes() }; }
+async function clockRows(prof){
+  try{ if(window._gcTimeClock && window._gcTimeClock.ready) await window._gcTimeClock.ready(); }catch(e){}
+  var X=await needCore(), us=users(), u=us.find(function(x){ return x && ((prof.userId && x.id===prof.userId) || x.name===prof.name); })||null, names={}; us.forEach(function(x){ if(x && x.name) names[String(x.name).trim().toLowerCase()]=1; });
+  return X.punches([await get(K_TS)], function(id){ return !!(window._gcIsTombstoned && window._gcIsTombstoned(K_TS, id)); }).filter(function(e){ return X.isMine(e, prof, u, names); });
+}
+/* the saved setting first (the copy on this device may be an old one), the page's own schedule when none is saved */
+async function weekStartDay(){ var s={}; try{ s=await settings(); }catch(e){} var has=function(v){ return v!=null && v!==''; };
+  if(window._gcPayScheduleFrom && (has(s.weekStartDay) || has(s.hoursCutoffDay))) return window._gcPayScheduleFrom(s).weekStartDay;
+  return window._gcPaySchedule ? window._gcPaySchedule().weekStartDay : window._gcPayHoursCutoff ? (window._gcPayHoursCutoff()+1)%7 : 4; }
+async function profOf(name){ var l=await profiles(); return l.find(function(p){ return p && p.name===name; }) || users().filter(function(u){ return u && u.name===name; }).map(function(u){ return { name:u.name, email:u.email, userId:u.id }; })[0] || { name:name }; }
+/* the pay of an hourly person for a period, from the clock (corrections of paid weeks included) */
+async function clockPay(prof, from, to, payDate, ex){
+  ex=ex||{}; var X=await needCore(), now=centralNow(), CR=7.25; try{ if(window._gcCertPlan && window._gcCertPlan.classRate) CR=n2(window._gcCertPlan.classRate())||7.25; }catch(e){}
+  return X.person({ prof:prof, rows:await clockRows(prof), from:from, to:to, weekStartDay:await weekStartDay(), classRate:CR, runs:ex.runs||await runs(), skipRun:ex.skipRun||'', today:now.today, nowMin:now.nowMin, emHours:ex.emHours });
+}
 async function hoursFor(name, from, to, otAfter){
-  otAfter = n2(otAfter)||40;
-  var rows=await timesheetRows(name, from, to);
-  var byWeek={}, emWeek={}, clWeek={}, days=[];
-  rows.forEach(function(r){
-    var h=rowHours(r);
-    if(h<=0) return;
-    var wk=weekKey(r.date);
-    byWeek[wk]=(byWeek[wk]||0)+h;
-    if(r.code==='reqclass'||r.code==='training'){ clWeek[wk]=(clWeek[wk]||0)+h; return; }   /* patch CERTROLE: class / growth-training hours — the class rate; they count toward the 40 */
-    if(r.emergency) emWeek[wk]=(emWeek[wk]||0)+h;
-    days.push({date:r.date, inT:r.clockIn, outT:r.clockOut, hours:r2(h), emergency:!!r.emergency});
-  });
-  var reg=0, ot=0, em=0, weeks=[];
-  Object.keys(byWeek).sort().forEach(function(wk){
-    var x=weekSplit(byWeek[wk], emWeek[wk]||0, otAfter);
-    reg+=x.straight; ot+=x.premium; em+=x.em;
-    weeks.push({week:wk, total:x.total, reg:x.straight, ot:x.premium, em:x.em, otOnly:x.ot, cls:r2(clWeek[wk]||0)});
-  });
-  var cls=0; Object.keys(clWeek).forEach(function(k){ cls+=clWeek[k]; });
-  return { total:r2(reg+ot), reg:r2(reg), ot:r2(ot), em:r2(em), otOnly:r2(ot-em), weeks:weeks, days:days, cls:r2(cls) };
+  var X=await needCore(), now=centralNow(), prof=await profOf(name), h=X.hours({ rows:await clockRows(prof), from:from, to:to, weekStartDay:await weekStartDay(), otAfter:n2(otAfter)||40, today:now.today, nowMin:now.nowMin, rateOn:function(d){ return X.rateAsOf(prof, 'hourlyRate', d); } });
+  return { total:h.total, reg:h.reg, ot:h.ot, em:h.em, otOnly:h.otOnly, weeks:h.weeks, days:h.days.filter(function(d){ return !d.cls; }), cls:h.cls, open:h.open, needs:h.needs, rows:h };
 }
 window._gcPayrollHours = hoursFor;
 /* patch PAYEM: "40.00 + 5.00 OT + 3.00 🚨" — hours on a line, the emergency ones apart from the overtime */
@@ -97292,7 +97319,8 @@ function setHoursOf(prof){ if(prof && prof.defaultWeeklyHours!=null && String(pr
 async function computeLine(prof, from, to, set, ytd, manualGross, extras){
   var ppy = (window._gcRunPPY && window._gcRunPPY(from, to)) || PERIODS[prof.period] || 26;   /* patch BUGV: a 7-day run is 1/52 of the year, 14 days 1/26 */
   var trace = [], gross = 0, hours = 0, otHours = 0, emHours = 0, parts = [], _rate = n2(prof.hourlyRate);   /* patch PAYEM */
-  extras = extras || {}; var bonus = r2(Math.max(0, n2(extras.bonus))), reimb = r2(Math.max(0, n2(extras.reimbursement)));   /* patch PAY */
+  extras = extras || {}; { var _X0 = core(), _pd = extras.payDate; if(!_pd) try{ _pd = window._gcPayPeriodContaining(to).payday; }catch(_le){} if(_X0) set = _X0.setFor(set, _pd || addDays(to, 2)); }   /* patch PAYEXACT: the figures of the year the check is dated */
+  var _ck = null, bonus = r2(Math.max(0, n2(extras.bonus))), reimb = r2(Math.max(0, n2(extras.reimbursement)));   /* patch PAY */
   /* patch PAYEM: an approved 🏆 PM year-end bonus rides on the next paycheck (window._gcPayEm.pmBonusFor reads 🎖 CERTPLAN) */
   var pmB = null; try{ if(extras.pmBonus!=null) pmB = { amount:n2(extras.pmBonus), key:String(extras.pmBonusKey||'') }; else if(window._gcPayEm && window._gcPayEm.pmBonusFor) pmB = await window._gcPayEm.pmBonusFor(prof, from, to); }catch(_pbE){ pmB = null; }
   var pmBonus = r2(Math.max(0, n2(pmB && pmB.amount))), pmBonusKey = pmBonus>0 ? String(pmB.key||'') : '';
@@ -97319,60 +97347,22 @@ async function computeLine(prof, from, to, set, ytd, manualGross, extras){
       }
     }
     if(pt==='hourly'){
-      var h = await hoursFor(prof.name, from, to, prof.otAfter);
-      /* SETHOURS (owner 11/10: "Brittany gets paid for 13 hours every week unless we change it — that's what she averages; we'll change how
-         we log her hours in the future"): an hourly person with a "Set hours per week" and NO clock-ins in the period is paid those hours
-         for each week of the period. Clock-ins, when there are any, still win. */
-      var _dwh = setHoursOf(prof);
-      if(!(n2(h.reg)+n2(h.ot)) && _dwh>0){
-        var _wks = Math.max(1, Math.round(((Date.parse(to)-Date.parse(from))/864e5 + 1)/7));
-        h = { total:r2(_dwh*_wks), reg:r2(_dwh*_wks), ot:0, weeks:[], days:[], setHours:true };
-        T('Set hours', _dwh+' hrs a week × '+_wks+' week'+(_wks===1?'':'s')+' (no clock-ins this period — Payroll → Employees → Set hours per week)', null);
-      }
-      /* patch PAYEM: 🚨 emergency after-hours hours (clock-ins marked emergency, or the office's figure in the run) at 1.5×,
-         overtime at the multiplier, never stacked (weekSplit); the rate in effect for the period (a 🎖 cert raise) */
-      if(extras.emHours!=null && extras.emHours!=='') h = withEmHours(h, extras.emHours, prof.otAfter);
-      var _rt = rateAsOf(prof, 'hourlyRate', to), _mult = n2(prof.otMultiplier)||1.5;
-      if(n2(h.cls)>0 && h.weeks && h.weeks.length){
-        /* patch CERTROLE: 📘 class / 🎯 growth-training hours at the class rate (owner: $7.25/h, never below the minimum wage). They are hours
-           worked: in a week over the line the overtime premium is ½ × the weighted-average regular rate (all straight-time pay ÷ all hours —
-           FLSA, 29 CFR 778.115), and 🚨 emergency 1.5× hours are credited toward it (never stacked). */
-        var CR = 7.25; try{ if(window._gcCertPlan && window._gcCertPlan.classRate) CR = n2(window._gcCertPlan.classRate()) || 7.25; }catch(_cr){} if(CR<7.25) CR = 7.25;
-        var wR=0, wE=0, wC=0, wO=0, pR=0, pE=0, pC=0, pO=0, otA=n2(prof.otAfter)||40, rrs=[];
-        h.weeks.forEach(function(w){ var tot=n2(w.total), c=n2(w.cls), em=n2(w.em), work=Math.max(0, tot-c), over=Math.max(0, tot-otA), straight=work*_rt+c*CR, rr=tot>0?straight/tot:0, otOnly=Math.max(0, over-em);
-          wR+=work-em; wE+=em; wC+=c; wO+=otOnly; pR+=(work-em)*_rt; pE+=em*_rt*1.5; pC+=c*CR; pO+=otOnly*rr*(_mult-1); if(otOnly>0) rrs.push(r2(rr)); });
-        hours=r2(wR+wC-wO); otHours=r2(wE+wO); emHours=r2(wE);   /* "40.00 + 4.00 OT" like any line (the OT hours' straight time is in Regular / Class) */
-        gross += pR + pE + pC + pO;
-        parts.push({label:'Regular hours', amount:r2(pR), hours:r2(wR), rate:r2(_rt)});
-        T('Regular hours', r2(wR).toFixed(2)+' hrs × '+money(_rt)+'/hr', pR);
-        if(wE>0){ parts.push({label:'Emergency call-out 1.5×', amount:r2(pE), hours:r2(wE), rate:r2(_rt*1.5)}); T('🚨 Emergency call-out 1.5×', r2(wE).toFixed(2)+' hrs × '+money(_rt)+' × 1.5', pE); }
-        parts.push({label:'📘 Class — '+r2(wC)+' h × '+money(CR), amount:r2(pC), hours:r2(wC), rate:r2(CR)});
-        T('📘 Class / growth training', r2(wC).toFixed(2)+' hrs × '+money(CR)+'/hr (the class rate)', pC);
-        if(wO>0){ parts.push({label:'Overtime', amount:r2(pO), hours:r2(wO), rate:r2(rrs[0]*(_mult-1))});
-          T('Overtime premium', r2(wO).toFixed(2)+' hrs × ½ × the week\'s blended regular rate '+rrs.map(money).join(' / ')+' (straight-time pay ÷ all hours, class hours included — FLSA); the straight time is in the lines above', pO); }
-        _rate = _rt;
-        if(h.weeks.length>1) T('Hours by week', h.weeks.map(function(w){ return w.week+': '+w.total+'h'+(n2(w.cls)?' ('+w.cls+' class)':''); }).join(' · '), null);
-      } else {
-      var _em = n2(h.em), _otOnly = r2(Math.max(0, n2(h.ot) - _em));
-      hours=h.reg; otHours=h.ot; emHours=_em;
-      var regPay = h.reg * _rt;
-      var emPay  = _em * _rt * 1.5;
-      var otPay  = _otOnly * _rt * _mult;
-      gross += regPay + emPay + otPay;
-      parts.push({label:'Regular hours', amount:r2(regPay), hours:r2(h.reg), rate:r2(_rt)});
-      T('Regular hours', h.reg.toFixed(2)+' hrs × '+money(_rt)+'/hr'+(_rt!==n2(prof.hourlyRate)?' (the raise to '+money(prof.hourlyRate)+' starts after this period)':''), regPay);
-      if(_em>0){
-        parts.push({label:'Emergency call-out 1.5×', amount:r2(emPay), hours:r2(_em), rate:r2(_rt*1.5)});
-        T('🚨 Emergency call-out 1.5×', _em.toFixed(2)+' hrs × '+money(_rt)+' × 1.5 (after-hours emergency; counts toward the '+(n2(prof.otAfter)||40)+' — never stacked with overtime)'+(h.emOverride?' — hours set in the payroll run':''), emPay);
-      }
-      if(_otOnly>0){
-        parts.push({label:'Overtime', amount:r2(otPay), hours:r2(_otOnly), rate:r2(_rt*_mult)});
-        T('Overtime', _otOnly.toFixed(2)+' hrs × '+money(_rt)+' × '+_mult+
-          ' (over '+(n2(prof.otAfter)||40)+' hrs in a week'+(_em>0?'; emergency hours already at 1.5× are not paid again':'')+')', otPay);
-      }
-      _rate = _rt;
-      if(h.weeks.length>1) T('Hours by week', h.weeks.map(function(w){ return w.week+': '+w.total+'h'; }).join(' · '), null);
-      }   /* patch CERTROLE: end of the no-class-hours branch */
+      /* patch PAYEXACT: one rule (payexact-core.js) — clock-ins only, the rate of the day worked, rounded once, corrections of paid weeks shown */
+      _ck = await clockPay(prof, from, to, extras.payDate, extras);
+      var h = _ck.hours, _w1 = function(x){ return x.why==='no clock-out' ? 'no clock-out' : x.guess ? 'the CRM put '+x.guess+' as the clock-out, nobody confirmed it' : x.why; };
+      hours = h.reg; otHours = h.ot; emHours = h.em; _rate = _ck.rate; gross += _ck.gross;
+      _ck.parts.forEach(function(q){ parts.push(q);
+        if(q.correction){ var cc=_ck.corrections.filter(function(x){ return x.amount===q.amount && q.label.indexOf(x.from)>=0; })[0]; T(q.label, (cc && cc.why)||'', q.amount); }
+        else if(q.label==='Regular hours') T('Regular hours', _ck.rates.length>1 && !(h.ot>0) ? _ck.rates.map(function(x){ return x.hours.toFixed(2)+' hrs × '+money(x.rate); }).join(' + ') : q.hours.toFixed(2)+' hrs × '+money(q.rate)+'/hr', q.amount);
+        else if(/^Emergency/.test(q.label)) T('🚨 Emergency call-out 1.5×', q.hours.toFixed(2)+' hrs × '+money(q.rate)+' (after-hours emergency; counts toward the '+(n2(prof.otAfter)||40)+', never stacked with overtime)', q.amount);
+        else if(/Class/.test(q.label)) T('📘 Class / growth training', q.hours.toFixed(2)+' hrs × '+money(q.rate)+'/hr (the class rate)', q.amount);
+        else T(h.cls>0?'Overtime premium':'Overtime', q.hours.toFixed(2)+' hrs × '+money(q.rate)+(h.cls>0?' (½ × the week’s blended regular rate, class hours included; the straight time is in the lines above)':' (over '+(n2(prof.otAfter)||40)+' hrs in a week, × '+_ck.mult+')'), q.amount); });
+      if(_ck.rates.length>1) T('Rate of each day', _ck.rates.map(function(x){ return x.hours.toFixed(2)+' hrs at '+money(x.rate); }).join(' · ')+' — the rate in effect on the day worked', null);
+      if(h.weeks.length>1) T('Hours by week', h.weeks.map(function(w){ return w.week+': '+w.total+'h'+(n2(w.cls)?' ('+w.cls+' class)':''); }).join(' · '), null);
+      if(_ck.frozen) T('Already paid', 'These days are on a run that is approved. It does not change; anything new shows as a correction.', null);
+      else if(!h.days.length && !h.needs.length && !h.open.length) T('No clock-ins', 'No clock-ins in this period: 0.00', null);
+      h.needs.forEach(function(x){ T('Needs a clock-out', x.date+', in '+x.clockIn+' — '+_w1(x)+'. Not paid until the time is in.', null); });
+      h.open.forEach(function(x){ T('On the clock now', x.date+', since '+x.clockIn+' — not in this check yet.', null); });
     }
     if(pt==='day_rate'){   /* patch DAYRATE: days worked × the day rate in effect */
       _dayRate = rateAsOf(prof, 'dayRate', to);
@@ -97615,7 +97605,7 @@ async function computeLine(prof, from, to, set, ytd, manualGross, extras){
     taxType: (_is1099 ? '1099' : 'w2'),   /* patch DAYRATE: the tax type this check is paid under — YTD, the 941 and the 1099 report follow it */
     days: _days, dayCount: _dayCount, dayRate: r2(_dayRate), daysText: _daysText, dayAdj: (pt==='day_rate' && extras.dayAdj) ? extras.dayAdj : null,
     hours: r2(hours), otHours: r2(otHours), rate: n2(_rate),
-    emHours: r2(emHours), emPay: r2(emHours * _rate * 1.5), pmBonus: pmBonus, pmBonusKey: pmBonusKey,   /* patch PAYEM: 🚨 emergency hours are part of otHours (premium hours); emPay is their whole 1.5× pay */
+    emHours: r2(emHours), emPay: _ck ? r2(_ck.emPay) : r2(emHours * _rate * 1.5), clock: (_ck && _ck.clock) || null, corrections: _ck ? _ck.corrections : [], rates: _ck ? _ck.rates : [], needsOut: _ck ? _ck.hours.needs : [], openNow: _ck ? _ck.hours.open : [], noClock: !!_ck && !_ck.frozen && !_ck.hours.days.length, /* patch PAYEXACT */ pmBonus: pmBonus, pmBonusKey: pmBonusKey,   /* patch PAYEM: 🚨 emergency hours are part of otHours (premium hours); emPay is their whole 1.5× pay */
     grossParts: parts, gross: gross, preTax: r2(preTax), postTax: r2(postTax),
     /* otherDed used to be preTax+postTax — the pre-tax amount counted twice
        whenever anything added preTax to it separately. It is now the AFTER-tax
@@ -97715,6 +97705,7 @@ window.__GC_PAY = {
   profiles:profiles, saveProfiles:saveProfiles, blankProfile:blankProfile, seedFromUser:seedFromUser,
   hoursFor:hoursFor, timesheetRows:timesheetRows,
   runs:runs, saveRuns:saveRuns, ytdFor:ytdFor, computeLine:computeLine, setHoursOf:setHoursOf,
+  clockPay:clockPay, core:core, needCore:needCore,   /* patch PAYEXACT */
   weekSplit:weekSplit, rowHours:rowHours, hoursText:hoursText, rateAsOf:rateAsOf, withEmHours:withEmHours,   /* patch PAYEM */
   payReplace:payReplace, foldDupRuns:foldDupRuns, replaceDrafts:replaceDrafts,   /* patch PAYREPLACE */
   valAsOf:valAsOf, profAsOf:profAsOf, dayTaxOf:dayTaxOf, isLine1099:isLine1099, daysWorkedFor:daysWorkedFor, dayRateDays:dayRateDays,   /* patch DAYRATE */
@@ -97886,7 +97877,7 @@ async function renderRun(body){
       + '<button id="_pManual" title="Type in a week of payroll yourself — any week" style="'+CSS.btnG+'margin-left:auto;">✍ Enter a week by hand</button>'   /* patch PAYMANUAL */
       + ((P.isAdmin() && window._gcPastPayOpen) ? '<button id="_pPast" onclick="window._gcPastPayOpen()" title="Weeks already paid: type each employee\'s gross from the paystubs — taxes fill in; saved as paid, nothing sent or booked" style="'+CSS.btnG+'">📥 Enter past payroll (from paystubs)</button>' : '')   /* patch PASTPAY */
       + '</div>'
-      + '<div style="'+CSS.sub+'margin-top:8px;"><b>'+((window._gcPaySchedule&&window._gcPaySchedule().label)||'Payroll is every 2 weeks')+'</b> (Payroll → Settings). Hours come from Timesheets for the work week · commission is the commission due that Friday by the Wednesday cut-off · salary follows the run’s length (every 2 weeks = 1/26). Nothing is paid until it is approved.</div>'
+      + '<div style="'+CSS.sub+'margin-top:8px;"><b>'+((window._gcPaySchedule&&window._gcPaySchedule().label)||'Payroll is every 2 weeks')+'</b> (Payroll → Settings). Hours come from the time clock, nothing else: a shift with no clock-out waits until the time is in, a shift still running is not counted · commission is the commission due that Friday by the Wednesday cut-off · salary follows the run’s length (every 2 weeks = 1/26). Nothing is paid until it is approved.</div>'
     + '</div>'
     + '<div id="_pOut"></div>';
   function _wk(back){ var c=window._gcCurrentPayPeriod&&window._gcCurrentPayPeriod(); if(c&&back) c=window._gcPayPeriodFor(P.addDays(c.payday,-14)); if(c&&c.start){ S.from=c.start; S.to=c.end; S.payDate=c.payday; } S.lines=null; renderRun(body); }   /* patch AUTO-PAYWEEK */
@@ -97896,7 +97887,7 @@ async function renderRun(body){
     S.from=body.querySelector('#_pFrom').value; S.to=body.querySelector('#_pTo').value; S.payDate=body.querySelector('#_pPay').value||P.today(); var _pcSel=body.querySelector('#_pComm'); if(_pcSel) S.commMethod=_pcSel.value;   /* patch PAYCHECK */
     if(!S.from||!S.to){ alert('Pick a period start and end.'); return; }
     this.textContent='Calculating…'; this.disabled=true;
-    await calculate(profs);
+    await calculate(profs, true);   /* patch PAYEXACT: the clock read again */
     renderRun(body);
   };
   var _pmB=body.querySelector('#_pManual'); if(_pmB) _pmB.onclick=function(){ if(window._gcPayManualOpen) window._gcPayManualOpen(); else if(window._gcManualPayrollEntry) window._gcManualPayrollEntry(); };   /* patch PAYMANUAL */
@@ -97906,7 +97897,8 @@ function fld(label, inner){
   return '<div><div style="font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;margin-bottom:3px;">'+esc(label)+'</div>'+inner+'</div>';
 }
 
-async function calculate(profs){
+async function calculate(profs, again){
+  S.px=null; S.err=''; try{ if(again && window._gcTimeClock && window._gcTimeClock.fresh) await window._gcTimeClock.fresh(); if(P.needCore) await P.needCore(); if(window._gcPayExact) S.px=await window._gcPayExact.look(S.from, S.to, S.payDate); }catch(_px){ S.err=String(_px && _px.message || _px); S.lines=[]; S.noRate=[]; return; }   /* patch PAYEXACT */
   var set=await P.settings(), all=await P.runs(), year=P.yearOf(S.payDate)||S.payDate.slice(0,4);
   var lines=[]; S.noRate=[];   /* patch PAYNORATE */
   for(var i=0;i<profs.length;i++){
@@ -97914,7 +97906,7 @@ async function calculate(profs){
     var key=pr.userId||pr.name;
     var ytd=P.ytdFor(all, key, year, S.payDate);
     var manual=S.manual[key];
-    var L=await P.computeLine(pr, S.from, S.to, set, ytd, manual, Object.assign({ commMethod: S.commMethod||'' }, (window.__GC_PAY_EXTRAS||{})[key]||{}));   /* patch PAYCHECK · patch PAY: bonus / reimbursement */
+    var L=await P.computeLine(pr, S.from, S.to, set, ytd, manual, Object.assign({ commMethod: S.commMethod||'', payDate:S.payDate }, (window.__GC_PAY_EXTRAS||{})[key]||{}));   /* patch PAYCHECK · patch PAY: bonus / reimbursement · patch PAYEXACT */
     L.ytdBefore=ytd;
     if(L.gross>0 || manual!=null) lines.push(L); else if(n2(L.hours)+n2(L.otHours)>0) S.noRate.push({ name:L.name||pr.name, hours:r2(n2(L.hours)+n2(L.otHours)) });
   }
@@ -97939,7 +97931,8 @@ function totalsOf(lines){
 function drawLines(out){
   var lines=S.lines||[], noRate=(!S.runId && S.noRate && S.noRate.length) ? '<div data-pay-norate="'+S.noRate.length+'" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:13px;"><b>Not in this run: </b>'
     +S.noRate.map(function(x){ return esc(x.name)+' ('+x.hours.toFixed(2)+' hours clocked, no pay rate on file)'; }).join(', ')+'. Enter the rate on the Employees tab, then press Calculate payroll again.</div>' : '';   /* patch PAYNORATE */
-  if(!lines.length){ out.innerHTML=noRate || '<div style="'+CSS.card+'">No pay in this period. Check that hours were clocked, or that salary/commission is set up on the Employees tab.</div>'; return; }
+  var _pxE=window._gcPayExact, _pxN=(!S.runId && S.px && _pxE) ? _pxE.noticeHtml(S.px) : '', _pxW=function(){ if(_pxE) _pxE.wire(out, async function(){ await calculate((await P.profiles()).filter(function(p){ return p.active!==false && !(window._gc1099&&window._gc1099.skipPay(p)); })); drawLines(out); }); };   /* patch PAYEXACT */
+  if(!lines.length){ out.innerHTML=(noRate+_pxN) || '<div style="'+CSS.card+'">'+(S.err?esc(S.err):'No pay in this period. Check that hours were clocked, or that salary/commission is set up on the Employees tab.')+'</div>'; _pxW(); return; }
   var t=totalsOf(lines);
   var rows=lines.map(function(L,i){
     var open=!!S.openMath[i];
@@ -97959,7 +97952,7 @@ function drawLines(out){
     if(open) h+='<tr><td colspan="9" style="padding:0 10px 12px;background:#f8fafc;">'+mathBlock(L)+'</td></tr>';
     return h;
   }).join('');
-  out.innerHTML=noRate
+  out.innerHTML=noRate+_pxN
     +'<div style="'+CSS.card+'padding:0;overflow:hidden;">'
       +'<div style="padding:12px 16px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">'
         +'<div><b style="font-size:14px;">Payroll '+esc(S.from)+' → '+esc(S.to)+'</b>'
@@ -97992,6 +97985,7 @@ function drawLines(out){
   Array.prototype.forEach.call(out.querySelectorAll('[data-math]'), function(b){
     b.onclick=function(){ var i=b.getAttribute('data-math'); S.openMath[i]=!S.openMath[i]; drawLines(out); };
   });
+  _pxW();
   out.querySelector('#_pSave').onclick=function(){ saveRun('draft'); };
   /* patch DAYRATE: untick a day / add a day by hand with a reason — admin and office only */
   Array.prototype.forEach.call(out.querySelectorAll('[data-drday]'), function(cb){ cb.onchange=function(){
@@ -98016,7 +98010,7 @@ async function _drRecalc(i, adj, out){
   if(!pr) return;
   var key=pr.userId||pr.name; window.__GC_PAY_EXTRAS=window.__GC_PAY_EXTRAS||{};
   var ex=window.__GC_PAY_EXTRAS[key]=Object.assign({}, window.__GC_PAY_EXTRAS[key]||{}, { dayAdj:adj });
-  var N=await P.computeLine(pr, S.from, S.to, await P.settings(), L.ytdBefore||{}, S.manual[key], Object.assign({ commMethod:S.commMethod||'' }, ex));
+  var N=await P.computeLine(pr, S.from, S.to, await P.settings(), L.ytdBefore||{}, S.manual[key], Object.assign({ commMethod:S.commMethod||'', payDate:S.payDate }, ex));
   N.ytdBefore=L.ytdBefore; S.lines[i]=N; drawLines(out);
 }
 function payTypeLabel(pt){
@@ -98096,6 +98090,7 @@ async function renderApprovals(body, pend){
   var all=await P.runs();
   var list=all.slice().sort(function(a,b){ return String(b.createdAt||'').localeCompare(String(a.createdAt||'')); });
   if(!list.length){ body.innerHTML='<div style="'+CSS.card+'">No payroll runs yet. Start one on the <b>Run Payroll</b> tab.</div>'; return; }
+  setTimeout(function(){ var E=window._gcPayExact; if(!E || !body.isConnected) return; Array.prototype.forEach.call(body.querySelectorAll('[data-px-run]'), function(x){ E.runMount(x, render); }); var tw=document.createElement('div'); body.appendChild(tw); E.twiceMount(tw); }, 0);   /* patch PAYEXACT */
   /* patch PAYGROUP: one card per payday — every person paid that day under it */
   (function(){ var g={}, order=[]; list.forEach(function(r){ var k=String(r.payDate||r.to||'—'); if(!g[k]){ g[k]=[]; order.push(k); } g[k].push(r); });
     order.sort(function(a,b){ return b.localeCompare(a); });
@@ -98172,6 +98167,7 @@ function runCard(r){
       +'</div>'
     +'</div>';
   if(!P.isAdmin() && r.status==='pending') h+='<div style="margin-top:8px;font-size:12px;color:#b45309;background:#fffbeb;border:1px solid #fde68a;border-radius:6px;padding:8px 10px;">Sent to an admin. Only an admin can approve these checks.</div>';
+  if((r.status==='pending'||r.status==='draft') && !r.reopenedForEdit) h+='<div data-px-run="'+esc(r.id)+'"></div>';   /* patch PAYEXACT */
   if(open){
     h+='<div style="overflow-x:auto;margin-top:10px;"><table style="width:100%;border-collapse:collapse;">'
       +'<thead><tr style="background:#f8fafc;"><th style="'+CSS.th+'">Employee</th><th style="'+CSS.th+'text-align:right;">Gross</th>'
@@ -98219,6 +98215,7 @@ async function denyRun(runId){
 }
 async function approveRun(runId, _la){   /* patch LINEAPPR */
   if(!P.isAdmin()){ alert('Only an admin can approve payroll.'); return; }
+  if(!(_la&&_la.yes) && window._gcPayExact && !(await window._gcPayExact.beforeApprove(runId))){ render(); return; }   /* patch PAYEXACT: the clock moved: the new numbers first */
   var all=await P.runs(), r=all.find(function(x){ return x.id===runId; }); if(!r) return;
   var live=(r.lines||[]).filter(function(L){ return L.status!=='denied'; });
   var t=totalsOf(r.lines);
@@ -98267,8 +98264,9 @@ async function postToBooks(run, lines, t){
   // 2) accounting register — wages and employer taxes (deterministic ids, safe to re-run)
   try{
     if(window._gcAddToRegister){
+      var _X=P.core&&P.core(), _rg=await P.get('gcAcctRegister'), _on=function(n){ return !!(_X && _X.posted(_rg, run, n)); };   /* patch PAYEXACT: on the books already, whichever way it got there */
       for(var i=0;i<lines.length;i++){
-        var L=lines[i];
+        var L=lines[i]; if(_on(run.lines.indexOf(L))) continue;
         await window._gcAddToRegister({
           srcInvId:'PAYROLL_'+run.id+'_'+(L.empId||L.name)+'_WAGES', pid:'', type:'expense',
           category:'Payroll — Wages', vendor:L.name, payee:L.name,
@@ -98277,7 +98275,7 @@ async function postToBooks(run, lines, t){
         });
       }
       var erTot=r2(t.employerSS+t.employerMed+t.futa+t.suta);
-      if(erTot>0) await window._gcAddToRegister({
+      if(erTot>0 && !_on(-1)) await window._gcAddToRegister({
         srcInvId:'PAYROLL_'+run.id+'_ERTAX', pid:'', type:'expense',
         category:'Payroll — Employer Taxes', vendor:'IRS / State', payee:'IRS / State',
         desc:'Employer payroll taxes for '+run.from+' → '+run.to+' (SS + Medicare match, FUTA, state unemployment)',
@@ -98439,7 +98437,7 @@ async function renderSettings(body){
     +'<div style="margin-top:10px;font-size:11px;color:#64748b;border-top:1px dashed #e2e8f0;padding-top:8px;">'
       +'Federal withholding uses the IRS Publication 15-T percentage method (standard withholding, W-4 2020 or later). '
       +'These are careful estimates for planning and record-keeping — have your CPA confirm the figures before you file.'
-    +'</div></div>';
+    +'</div></div>'+(window._gcPayExact?window._gcPayExact.settings27(s, CSS):'');   /* patch PAYEXACT */
   body.querySelector('#_setSave').onclick=async function(){
     var out=Object.assign({},s);
     Array.prototype.forEach.call(body.querySelectorAll('[data-set]'), function(i){
@@ -98448,12 +98446,13 @@ async function renderSettings(body){
     });
     var _ps=body.querySelector('[data-paysched]'); if(_ps && window._gcPaySetSchedule){ var _pv=_ps.value.split('|'); var _sc=window._gcPaySetSchedule({weekStartDay:+_pv[0], payLagDays:+_pv[1]}); out.weekStartDay=_sc.weekStartDay; out.payLagDays=_sc.payLagDays; out.hoursCutoffDay=_sc.endDay; }   /* patch PAYWEEK */
     try{ if(window._gcPayReview) window._gcPayReview.readSettings(body, out); }catch(_prE){}   /* patch PAYREVIEW */
+    if(window._gcPayExact) window._gcPayExact.read27(body, out);   /* patch PAYEXACT */
     if(n2(out.nextCheckNo)!==n2(s.nextCheckNo)) out.nextCheckSetAt=new Date().toISOString();   /* patch CHKNEXT */
     await P.saveSettings(out); alert('Payroll settings saved.'); render();   /* patch AUTO-PAYWEEK */
   };
 }
 
-window.__GC_PAY.S = S;
+window.__GC_PAY.S = S; window.__GC_PAY.totalsOf = totalsOf;   /* patch PAYEXACT */
 window.__GC_PAY.CSS = CSS;
 window.__GC_PAY.tile = tile;
 window.__GC_PAY.fld = fld;
@@ -98552,8 +98551,8 @@ window._gcRenderEmployeeProfile = async function(body, S, render){
   checks.sort(function(a,b){ return (_prPaid(b)-_prPaid(a)) || String(b.run.payDate||'').localeCompare(String(a.run.payDate||'')); });
   var _prFirstDraft=-1; checks.some(function(c,i){ if(!_prPaid(c)){ _prFirstDraft=i; return true; } return false; });
 
-  var hFrom=S.hFrom||P.addDays(P.today(),-13), hTo=S.hTo||P.today();
-  var hrs=await P.hoursFor(p.name, hFrom, hTo, p.otAfter);
+  var _cp=(window._gcCurrentPayPeriod&&window._gcCurrentPayPeriod())||{}, hFrom=S.hFrom||_cp.start||P.addDays(P.today(),-13), hTo=S.hTo||_cp.end||P.today();   /* patch PAYEXACT: the pay period Run Payroll opens on */
+  var hrs=await P.hoursFor(p.name, hFrom, hTo, p.otAfter), _hp=null; if(p.payType==='hourly') try{ _hp=await P.clockPay(p, hFrom, hTo, '', { runs:[] }); }catch(_he){}   /* patch PAYEXACT */
 
   body.innerHTML=''
     +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">'
@@ -98587,7 +98586,7 @@ window._gcRenderEmployeeProfile = async function(body, S, render){
                return '<option value="'+v+'"'+(p.payType===v?' selected':'')+'>'+(P.payTypeLabel?P.payTypeLabel(v):v)+'</option>'; }).join('')+'</select>')
         +fld('Annual salary','<input data-p="annualSalary" value="'+esc(p.annualSalary)+'" style="'+CSS.inp+'width:100%;">')
         +fld('Hourly rate','<input data-p="hourlyRate" value="'+esc(p.hourlyRate)+'" style="'+CSS.inp+'width:100%;">')
-        +fld('Set hours per week (paid when there are no clock-ins)','<input data-p="defaultWeeklyHours" inputmode="decimal" placeholder="e.g. 13" value="'+esc((window.__GC_PAY&&window.__GC_PAY.setHoursOf?window.__GC_PAY.setHoursOf(p):'')||'')+'" style="'+CSS.inp+'width:100%;">')   /* SETHOURS */
+        +fld('Usual hours per week (for estimates only; pay comes from the time clock)','<input data-p="defaultWeeklyHours" inputmode="decimal" placeholder="e.g. 13" value="'+esc((window.__GC_PAY&&window.__GC_PAY.setHoursOf?window.__GC_PAY.setHoursOf(p):'')||'')+'" style="'+CSS.inp+'width:100%;">')   /* SETHOURS */
         +fld('Overtime after (hrs/week)','<input data-p="otAfter" value="'+esc(p.otAfter)+'" style="'+CSS.inp+'width:100%;">')
         +fld('Overtime multiplier','<input data-p="otMultiplier" value="'+esc(p.otMultiplier)+'" style="'+CSS.inp+'width:100%;">')
         +fld('How often paid','<select data-p="period" style="'+CSS.inp+'width:100%;">'
@@ -98691,8 +98690,9 @@ window._gcRenderEmployeeProfile = async function(body, S, render){
         +tile('Regular hours', hrs.reg.toFixed(2), hFrom+' → '+hTo)
         +tile('Overtime hours', hrs.ot.toFixed(2), 'over '+(n2(p.otAfter)||40)+'/week')
         +tile('Total hours', hrs.total.toFixed(2), hrs.days.length+' days worked')
-        +tile('At this rate', money(r2(hrs.reg*n2(p.hourlyRate)+hrs.ot*n2(p.hourlyRate)*(n2(p.otMultiplier)||1.5))), p.hourlyRate?money(p.hourlyRate)+'/hr':'no hourly rate set')
+        +tile('At this rate', money(_hp?_hp.gross:r2(hrs.reg*n2(p.hourlyRate)+hrs.ot*n2(p.hourlyRate)*(n2(p.otMultiplier)||1.5))), (_hp&&_hp.rates.length>1)?_hp.rates.map(function(x){ return x.hours.toFixed(2)+' h at '+money(x.rate); }).join(', '):p.hourlyRate?money(p.hourlyRate)+'/hr':'no hourly rate set')   /* patch PAYEXACT: the same pay as Run Payroll */
       +'</div>'
+      +((window._gcPayExact && (hrs.needs.length||hrs.open.length))?('<div data-px-emp="1" style="margin-top:10px;">'+window._gcPayExact.noticeHtml({ needs:hrs.needs.map(function(x){ return Object.assign({ name:p.name }, x); }), open:hrs.open.map(function(x){ return Object.assign({ name:p.name }, x); }), none:[], paid:[] })+'</div>'):'')   /* patch PAYEXACT */
       +(hrs.days.length?('<div style="overflow-x:auto;margin-top:10px;"><table style="width:100%;border-collapse:collapse;">'
         +'<thead><tr style="background:#f8fafc;"><th style="'+CSS.th+'">Date</th><th style="'+CSS.th+'">In</th><th style="'+CSS.th+'">Out</th><th style="'+CSS.th+'text-align:right;">Hours</th></tr></thead><tbody>'
         +hrs.days.map(function(d){ return '<tr><td style="'+CSS.td+'">'+esc(d.date)+'</td><td style="'+CSS.td+'">'+esc(d.inT)+'</td><td style="'+CSS.td+'">'+esc(d.outT)+'</td><td style="'+CSS.num+'">'+d.hours.toFixed(2)+'</td></tr>'; }).join('')
@@ -98701,6 +98701,7 @@ window._gcRenderEmployeeProfile = async function(body, S, render){
 
   body.querySelector('#_back').onclick=function(){ S.emp=null; render(); };
   body.querySelector('#_w2').onclick=function(){ yearSummary(p, all, yr); };
+  { var _pe=body.querySelector('[data-px-emp]'); if(_pe) window._gcPayExact.wire(_pe, render); }   /* patch PAYEXACT */
   body.querySelector('#_hGo').onclick=function(){ S.hFrom=body.querySelector('#_hFrom').value; S.hTo=body.querySelector('#_hTo').value; render(); };
   body.querySelector('#_hTime').onclick=function(){ if(window._gcOpenTimesheets) window._gcOpenTimesheets(); else alert('Timesheets are on the 💎 menu.'); };
   Array.prototype.forEach.call(body.querySelectorAll('[data-prdr]'), function(b){ b.onclick=function(){ S.showDrafts=!S.showDrafts; render(); }; });   /* patch PAYREPLACE */
@@ -99236,7 +99237,7 @@ async function build0(per, cfg){
   var fresh = [];
   for (var i = 0; i < profs.length; i++) {
     var pr = profs[i], key = s(pr.userId || pr.name), L;
-    try { L = await p.computeLine(pr, per.start, per.end, set, p.ytdFor(runs, key, per.payDate.slice(0, 4), per.payDate), null, {}); }
+    try { L = await p.computeLine(pr, per.start, per.end, set, p.ytdFor(runs, key, per.payDate.slice(0, 4), per.payDate), null, { payDate: per.payDate }); }
     catch (e) { L = { payType: pr.payType, grossParts: [], hours: 0, otHours: 0 }; }
     fresh.push(rowFromLine(pr, L, cfg));
   }
@@ -115293,22 +115294,9 @@ function paidAmount(iv){
 window._gcPayrollCost = async function(from, to){
   var runs=await get('payrollRuns');
   if(!Array.isArray(runs)) runs=[];
-  var gross=0, erTax=0, count=0;
-  runs.forEach(function(r){
-    if(!r) return;
-    var d=ymd(r.payday||r.date);
-    if((from||to) && !inRange(d, from, to)) return;
-    if(low(r.status)==='denied'||low(r.status)==='void'||low(r.status)==='voided') return;   /* patch PAYMANUAL */
-    count++;
-    (r.lines||[]).forEach(function(L){
-      gross+=n2(L.gross);
-      erTax+=n2(L.employerSS)+n2(L.employerMed)+n2(L.futa)+n2(L.suta);
-    });
-    if(!r.lines || !r.lines.length){ gross+=n2(r.totalGross); }
-  });
-  // if the employer half was never recorded, it is still a real cost — 7.65%
-  if(gross>0 && erTax<=0) erTax=r2(gross*0.0765);
-  return { gross:r2(gross), employerTax:r2(erTax), total:r2(gross+erTax), runs:count };
+  /* patch PAYEXACT: approved and paid runs, on their pay date; the employer taxes the run worked out, never a guess (noTax = runs without any) */
+  var X=window._gcPayExactCore, c=X ? X.cost(runs, from, to) : { gross:0, employerTax:0, total:0, runs:0, noTax:0 };
+  return { gross:c.gross, employerTax:c.employerTax, total:c.total, runs:c.runs, noTax:c.noTax };
 };
 
 /* ── credit cards ───────────────────────────────────────────────────────── */
@@ -115375,7 +115363,7 @@ window._gcBooksPnL = async function(opts){
   // expenses
   var unmapped=[];
   EE.forEach(function(ex){
-    if(!ex) return;
+    if(!ex) return; if(window._gcPayExactCore && window._gcPayExactCore.isCopy(ex)) return;   /* patch PAYEXACT: payroll is added below, once */
     if(ex.isIncome===true || ex.direction==='in' || low(ex.type)==='income') return;
     var c=low(ex.category);
     if(/^(client invoice|invoice|client payment|income|draw|deposit)$/.test(c)) return;
@@ -123270,7 +123258,7 @@ async function build(){
     var key = pr.userId || pr.name;
     var ytd = P.ytdFor ? P.ytdFor(all, key, year, per.payDate) : null;
     var L=null;
-    try{ L = await P.computeLine(pr, per.from, per.to, set, ytd, null); }catch(e){
+    try{ L = await P.computeLine(pr, per.from, per.to, set, ytd, null, { payDate:per.payDate }); }catch(e){   /* patch PAYEXACT */
       problems.push({who:pr.name||key, problem:'the calculation failed: '+(e&&e.message||e)});
       continue;
     }
@@ -123284,6 +123272,7 @@ async function build(){
       problems.push({who:pr.name||key, problem:'hourly, but no hourly rate'});
     if(pt==='hourly' && n2(pr.hourlyRate) && !n2(L.hours))
       problems.push({who:pr.name||key, problem:'hourly, rate set, but no hours on the clock this period'});
+    (L.needsOut||[]).forEach(function(x){ problems.push({who:pr.name||key, problem:'needs a clock-out for '+x.date}); });   /* patch PAYEXACT */
     if((pt==='salary'||pt==='salary_commission'||pt==='owner_draw') && !n2(pr.annualSalary))
       problems.push({who:pr.name||key, problem:'salary, but no salary amount set'});
     if(n2(L.net) < 0)
@@ -123362,8 +123351,8 @@ async function refresh(force){
 function totalsOf(lines){
   var t={gross:0,fed:0,ss:0,med:0,addlMed:0,state:0,otherDed:0,net:0,
          employerSS:0,employerMed:0,futa:0,suta:0,hours:0};
-  (lines||[]).forEach(function(L){
-    Object.keys(t).forEach(function(k){ t[k]=r2(n2(t[k])+n2(L[k])); });
+  (lines||[]).forEach(function(L){ if(!L || L.status==='denied') return;
+    Object.keys(t).forEach(function(k){ t[k]=r2(n2(t[k])+n2(L[k])+(k==='hours'?n2(L.otHours):0)); });   /* patch PAYEXACT: every hour */
   });
   return t;
 }
@@ -125144,6 +125133,7 @@ function already(reg, id){
 /* the existing Approve path posts with its own wording; recognise that too, so
    a run approved the normal way is never posted a second time here */
 function lineAlreadyThere(reg, run, L, i){
+  if(window._gcPayExactCore && window._gcPayExactCore.posted(reg, run, i)) return true;   /* patch PAYEXACT */
   if(already(reg, lineId(run,i))) return true;
   var want = r2(L.net), day = runDate(run), who = low(L.name||'');
   for(var k=0;k<reg.length;k++){
@@ -125206,7 +125196,7 @@ async function postRun(run, onlyPaidLines){
   for(var i=0;i<run.lines.length;i++){
     var L = run.lines[i];
     if(!L || low(L.status)==='denied') continue;
-    if(!(n2(L.net) > 0)) continue;
+    if(!(n2(L.gross) > 0)) continue;
     /* when called from a check being written, only post what has actually been
        paid; the reconciling sweep posts anything already marked paid */
     if(onlyPaidLines && !paidLine(run, L)) continue;
@@ -125217,7 +125207,7 @@ async function postRun(run, onlyPaidLines){
         srcInvId: lineId(run, i),
         pid: '', type:'expense', category:'Payroll — Wages',
         desc: 'Payroll — '+(L.name||'wages')+(L.checkNo?(' · check #'+L.checkNo):''),
-        payee: L.name||'', amt: r2(L.net), date: day,
+        payee: L.name||'', amt: r2(L.gross), amount: r2(L.gross), date: day,   /* patch PAYEXACT: the wages (gross), like the Approve button books them */
         paidDate: day, status:'paid', source:'payroll'
       });
       posted++;
@@ -125226,7 +125216,7 @@ async function postRun(run, onlyPaidLines){
 
   /* the company's own share — one row for the run */
   var er = employerCost(run);
-  if(er > 0 && !already(current, taxId(run))){
+  if(er > 0 && !already(current, taxId(run)) && !(window._gcPayExactCore && window._gcPayExactCore.posted(current, run, -1))){   /* patch PAYEXACT */
     var anyPaid = run.lines.some(function(L){ return paidLine(run, L); });
     if(anyPaid || !onlyPaidLines){
       try{
@@ -125509,7 +125499,7 @@ window._gcGrossForNet = async function(nameOrProfile, targetNet, opts){
   }catch(e){ ytd = {gross:0,ssWages:0}; }
 
   async function netAt(g){
-    var L = await P.computeLine(prof, from, to, set, ytd, g);
+    var L = await P.computeLine(prof, from, to, set, ytd, g, { payDate:payDate });   /* patch PAYEXACT */
     return L;
   }
 
@@ -125799,6 +125789,7 @@ window._gcApprovePayrollRun = async function(runId, opts){
 
   var may = window._gcCanApprovePayrollNow(run);
   if(!may.ok){ if(!opts.quiet) alert(may.why); return null; }
+  if(window._gcPayExact && !(await window._gcPayExact.beforeApprove(runId))){ if(window._gcOpenPayrollTab) window._gcOpenPayrollTab('approvals'); return null; }   /* patch PAYEXACT */
 
   var live = liveLines(run);
   if(!live.length){ if(!opts.quiet) alert('Every line on that run is on hold. Nothing to approve.'); return null; }
@@ -135297,6 +135288,7 @@ function cardDue(){
   return out;
 }
 function runCost(r){
+  if(window._gcPayExactCore) return window._gcPayExactCore.runCost(r).total;   /* patch PAYEXACT */
   var s=0;
   (r.lines||[]).forEach(function(Ln){ s+=n2(Ln.gross)+n2(Ln.employerSS)+n2(Ln.employerMed)+n2(Ln.futa)+n2(Ln.suta); });
   if(!(r.lines&&r.lines.length)) s=n2(r.totalGross||r.total);
@@ -135310,7 +135302,8 @@ function payrollScheduled(){
     var pd=day(r.payDate||r.payday||r.date); if(!pd || pd<t) return;
     var allPaid=(r.lines||[]).length && (r.lines||[]).every(function(Ln){ return low(Ln.status)==='paid'; });
     if(allPaid) return;
-    out.push({ kind:'payroll', id:r.id, who:'Payroll '+(r.from?fmtDay(r.from)+' – '+fmtDay(r.to):''), pay:pd, amount:runCost(r), note:(r.lines||[]).length+' people · gross + employer taxes'+(r.auto?' · calculated, not approved yet':'') });
+    var est=st!=='approved';   /* patch PAYEXACT: a run nobody approved is an estimate */
+    out.push({ kind:'payroll', est:est, id:r.id, who:(est?'Payroll estimate ':'Payroll ')+(r.from?fmtDay(r.from)+' – '+fmtDay(r.to):''), pay:pd, amount:runCost(r), note:(r.lines||[]).length+' people · gross + employer taxes'+(est?' · estimate, not approved yet':'') });
   });
   return out;
 }
@@ -135368,7 +135361,7 @@ function computeWeeks(){
     w.draws+=a; w.items.push({dir:'in', what:'Draw not sent yet · '+((P[iv.pid]||{}).name||iv.project||''), amount:a, date:d, kind:'inv', id:iv.id});
   });
   var out=computeOut();
-  out.all.forEach(function(x){ var w=wk(x.pay); if(!w) return; var k=x.kind==='sub'?'subs':x.kind==='card'?'cards':'payroll'; w[k]+=x.amount; w.items.push({dir:'out', what:(x.kind==='sub'?(x.supplier?'Supplier bill · ':'Sub bill · '):x.kind==='card'?'Card payment · ':'')+x.who, amount:x.amount, date:x.pay, kind:x.kind, id:x.id}); });
+  out.all.forEach(function(x){ var w=wk(x.pay); if(!w) return; var k=x.kind==='sub'?'subs':x.kind==='card'?'cards':x.est?'payrollEst':'payroll'; w[k]+=x.amount; w.items.push({dir:'out', what:(x.kind==='sub'?(x.supplier?'Supplier bill · ':'Sub bill · '):x.kind==='card'?'Card payment · ':'')+x.who, amount:x.amount, date:x.pay, kind:x.kind, id:x.id}); });
   payrollEstimate(mon, W).forEach(function(x){ var w=wk(x.date); if(!w) return; w.payrollEst+=x.amount; w.items.push({dir:'out', what:'Payroll estimate · '+x.who, amount:x.amount, date:x.date, kind:'est'}); });
   /* 33.151: the same monthly overhead number as the Monthly Overhead window and the Accounting card */
   var ohMonthly=0, _ohD=null; try{ if(window._gcOverheadMonthly) _ohD=window._gcOverheadMonthly(); }catch(e){ _ohD=null; }
@@ -224417,7 +224410,7 @@ async function draft(force, now){
     for (var i = 0; i < profs.length; i++) {
       var pr = profs[i], key = pr.userId || pr.name;
       var ytd = P.ytdFor(all, key, year, payday);
-      var L = await P.computeLine(pr, per.start, per.end, set, ytd, null, (W.__GC_PAY_EXTRAS || {})[key]);
+      var L = await P.computeLine(pr, per.start, per.end, set, ytd, null, Object.assign({ payDate: payday }, (W.__GC_PAY_EXTRAS || {})[key]));   /* patch PAYEXACT */
       L.ytdBefore = ytd;
       if (n2(L.gross) > 0) lines.push(L);
     }
@@ -230874,17 +230867,26 @@ W._gcPayManualSave = async function(spec){
   var wk = weekOf(spec.weekEnding);
   var pay = ymd(spec.payDate) || wk.payday;
   var profs = []; try{ profs = await p.profiles(); }catch(e){}
-  var lines = [], bad = [], seen = {};
+  var lines = [], bad = [], seen = {}, clock = {};
+  if(status !== 'paid' && p.clockPay) for(var ci = 0; ci < profs.length; ci++){ var cp = profs[ci];   /* patch PAYEXACT: hourly pay comes from the time clock */
+    if(cp && cp.payType === 'hourly' && (spec.lines||[]).some(function(x){ return x && low(x.name) === low(cp.name); })) clock[low(cp.name)] = await p.clockPay(cp, wk.start, wk.end, pay, {}); }
   (spec.lines||[]).forEach(function(row){
     if(!row || !String(row.name||'').trim()) return;
     var nm = String(row.name).trim();
     if(seen[low(nm)]){ bad.push(nm+' is on the list twice'); return; }
     seen[low(nm)] = 1;
-    var r = Object.assign({}, row);
+    var r = Object.assign({}, row), ck = clock[low(nm)];
+    if(ck){   /* patch PAYEXACT */
+      if(!(ck.gross > 0)){ bad.push(nm+(ck.frozen ? ' is already paid for this week' : ' has no clock-ins this week. If the week was already paid, choose Already paid')); return; }
+      var tg = n2(r.gross) > 0 ? r2(r.gross) : (n2(r.hours) > 0 && n2(r.rate) > 0 ? r2(n2(r.hours) * n2(r.rate)) : 0);
+      if((tg && Math.abs(tg - ck.gross) > 0.005) || (n2(r.hours) > 0 && Math.abs(n2(r.hours) - ck.hours.total) > 0.005)){ bad.push('The clock says '+nm+' worked '+ck.hours.total.toFixed(2)+' hours, '+money(ck.gross)+'. Hourly pay comes from the time clock'); return; }
+      r.hours = ck.hours.total; r.gross = ck.gross; r.rate = ck.rate;
+    }
     if(!(n2(r.gross) > 0) && n2(r.hours) > 0 && n2(r.rate) > 0) r.gross = r2(n2(r.hours) * n2(r.rate));
     if(!(n2(r.gross) > 0)){ bad.push(nm+' has no gross pay'); return; }
     var prof = profs.filter(function(x){ return x && low(x.name) === low(nm); })[0] || null;
     var L = makeLine(r, status, prof);
+    if(ck){ L.clock = ck.clock; L.corrections = ck.corrections; L.hours = ck.hours.reg; L.otHours = ck.hours.ot; L.emHours = ck.hours.em; L.emPay = ck.emPay; L.grossParts = ck.parts; }   /* patch PAYEXACT */
     if(L.net < 0){ bad.push(nm+': the taxes are more than the gross'); return; }
     lines.push(L);
   });
@@ -249273,6 +249275,7 @@ function payQuarterTag(x){ // an explicit "for which quarter" on a payment wins 
 function compute(opt){
   opt=opt||{};
   var set=opt.settings||{}, qi=qInfo(opt.year, opt.q);
+  if(typeof window!=='undefined' && window._gcPayExactCore) set=window._gcPayExactCore.setFor(set, qi.year+'-01-01');   /* patch PAYEXACT: the year's own figures */
   var ssBase=n2(set.ssWageBase)||184500, ssRate2=0.124, medRate2=0.029, addlRate=0.009,
       addlThr=n2(set.addlMedThreshold)||200000, futaRate=set.futaRate!=null?n2(set.futaRate):0.006,
       futaBase=n2(set.futaWageBase)||7000, sutaRate=set.sutaRate!=null?n2(set.sutaRate):0.027, sutaBase=n2(set.sutaWageBase)||7000;
@@ -249412,7 +249415,7 @@ function compute(opt){
   var ownerW2=0; yearRuns.forEach(function(r){ var pd=s(r.payDate).slice(0,10); if(pd<qi.from||pd>qi.to) return;
     (r.lines||[]).forEach(function(Ln){ if(Ln && Ln.status!=='denied' && s(Ln.payType)==='owner_draw' && lineKind(Ln)==='w2') ownerW2++; }); });
   if(ownerW2) info.push(ownerW2+' “Owner draw” check(s) had taxes withheld, so they are counted as W-2 wages (an S-corp owner’s salary). If GrayCo is an LLC/partnership and these are draws, they do not belong on Form 941 — ask the CPA.');
-  if(ssBase!==184500) info.push('Social Security wage base from ⚙ Payroll settings: '+money(ssBase)+' (the 2026 IRS figure is $184,500).');
+  if(ssBase!==184500 && yr==='2026') info.push('Social Security wage base from ⚙ Payroll settings: '+money(ssBase)+' (the 2026 IRS figure is $184,500).');
 
   // FUTA / SUTA estimates
   var futa={ rate:futaRate, base:futaBase, quarterWages:r2(futaQ), quarterTax:r2(futaQ*futaRate), ytdWages:r2(futaYtd), ytdTax:r2(futaYtd*futaRate), stored:r2(T.futaStored) };
@@ -250016,6 +250019,7 @@ function calc(rows, ctx){
   var run={};   // empKey → what earlier rows of this grid add to the YTD
   order.forEach(function(i){
     var r=rows[i], k=s(r.empKey||r.name), out={ warn:[], note:[], err:[] };
+    if(typeof window!=='undefined' && window._gcPayExactCore){ var ys=window._gcPayExactCore.setFor(set, r.payDate); ssBase=n2(ys.ssWageBase)||184500; futaRate=ys.futaRate!=null?n2(ys.futaRate):0.006; futaBase=n2(ys.futaWageBase)||7000; sutaRate=ys.sutaRate!=null?n2(ys.sutaRate):0.027; sutaBase=n2(ys.sutaWageBase)||7000; }   /* patch PAYEXACT: the year's own figures */
     var base=(ctx.ytdBase && k && r.payDate) ? (ctx.ytdBase(k, r.payDate)||{}) : {};
     var add=run[k]||(run[k]={ ss:0, med:0, futa:0, suta:0 });
     var y={ ss:n2(base.ss)+add.ss, med:n2(base.med)+add.med, futa:n2(base.futa)+add.futa, suta:n2(base.suta)+add.suta };
@@ -250163,7 +250167,7 @@ W._gcPastPayOpen = async function(_pe2){ _pe2=(_pe2&&_pe2.runId)?_pe2:null; var 
     var stOv=(stx===defSt(e.prof)) ? {} : { state:stx, workState:stx };
     /* patch PASTPAYMS2: commission = supplemental wages → regular pay through the W-4 calc + a flat 22% on the commission */
     var _pf=Object.assign({}, e.prof, stOv, { period:'weekly', payType:(e.prof.payType==='contractor_1099'?'hourly':e.prof.payType) }), _cm=r2(n2(r.comm)), _rg=r2(n2(r.gross));
-    try{ var L=await p.computeLine(_pf, from, to, set, { gross:0, ssWages:0, medWages:0, sutaBy:{} }, gt, {});
+    try{ var L=await p.computeLine(_pf, from, to, set, { gross:0, ssWages:0, medWages:0, sutaBy:{} }, gt, { payDate: r.payDate });   /* patch PAYEXACT */
       /* patch PASTPAYMS3: aggregate method (as ADP and Run Payroll do) — the flat-22% split is off */
       var _fedReg = (false && _cm>0) ? (_rg>0 ? r2(((await p.computeLine(_pf, from, to, set, { gross:0, ssWages:0, medWages:0, sutaBy:{} }, _rg, {}))||{}).fed) : 0) : r2(L && L.fed);
       fedCache[ck]=r2(_fedReg); stCache[ck]=(L && L.state!=null) ? r2(L.state) : null; sutaCache[ck]=s(L && L.sutaState)||'TN'; r.stCalc=stCache[ck]; r.sutaSt=sutaCache[ck]; return fedCache[ck]; }catch(err){ r.stCalc=null; return null; }
@@ -251943,15 +251947,17 @@ W._gcDraftEditLine = async function(runId, idx){
   var key = low(L.empId || L.userId), prof = (profs || []).filter(function(x){ return x && ((key && (low(x.userId) === key || low(x.id) === key)) || low(x.name) === low(L.name)); })[0];
   if (!prof || s(prof.payType) !== 'hourly') return otherEdit(runId, idx);
   var rate = (p.rateAsOf ? p.rateAsOf(prof, 'hourlyRate', run.to) : n2(prof.hourlyRate)) || n2(L.rate), after = n2(prof.otAfter) || 40, mult = n2(prof.otMultiplier) || 1.5;   /* patch PAYEM: the rate in effect (🎖 cert raise) */
-  var was = r2(n2(L.hours) + n2(L.otHours));
+  var was = r2(n2(L.hours) + n2(L.otHours)), ck = null;
+  try { if (W._gcTimeClock && W._gcTimeClock.fresh) await W._gcTimeClock.fresh(); ck = await p.clockPay(prof, run.from, run.to, run.payDate, { skipRun: run.id }); } catch (e) { alert(String(e && e.message || e)); return; }   /* patch PAYEXACT: the hours are the time clock's */
   var old = D.getElementById('gc-draftedit-ov'); if (old) old.remove();
   var ov = D.createElement('div'); ov.id = 'gc-draftedit-ov'; ov.setAttribute('data-gc-keep', '1');
   ov.style.cssText = 'position:fixed;inset:0;z-index:2147483550;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;font-family:Arial,sans-serif;padding:16px';
   ov.innerHTML = '<div style="background:#fff;color:#111;border-radius:12px;width:min(440px,96vw);max-height:92vh;overflow:auto;padding:20px">'
     + '<div style="font-size:17px;font-weight:800">✏️ ' + esc(L.name) + ' — hours</div>'
     + '<div style="font-size:12px;color:#556;margin:2px 0 12px">Week ' + esc(run.from) + ' → ' + esc(run.to) + ' · ' + money(rate) + '/hr (from the profile)</div>'
-    + '<label style="font-size:11px;font-weight:700">Hours worked this week</label>'
-    + '<input data-de="hrs" type="number" step="0.01" min="0" inputmode="decimal" value="' + was + '" style="width:100%;padding:10px;border:1px solid #ccd;border-radius:7px;font-size:16px;text-align:right;margin:3px 0 10px">'
+    + '<label style="font-size:11px;font-weight:700">Hours worked, from the time clock</label>'
+    + '<div data-de="clock" style="font-size:12px;color:#475569;margin:2px 0 4px">To change them, fix the clock-in or clock-out in Timesheets.' + (ck.hours.needs.length ? ' <b>Needs a clock-out:</b> ' + ck.hours.needs.map(function(x){ return esc(x.date); }).join(', ') : '') + (W._gcOpenTimesheets ? ' <button data-de="ts" style="border:none;background:none;color:#2563eb;font-weight:700;cursor:pointer;padding:0;font-size:12px">Open Timesheets</button>' : '') + '</div>'
+    + '<input data-de="hrs" readonly type="number" step="0.01" min="0" inputmode="decimal" value="' + ck.hours.total + '" style="background:#f8fafc;"width:100%;padding:10px;border:1px solid #ccd;border-radius:7px;font-size:16px;text-align:right;margin:3px 0 10px">'
     + '<label style="font-size:11px;font-weight:700">🚨 of those, emergency call-out (after hours) — paid 1.5×</label>'   /* patch PAYEM */
     + '<input data-de="em" type="number" step="0.01" min="0" inputmode="decimal" value="' + r2(n2(L.emHours)) + '" style="width:100%;padding:10px;border:1px solid #ccd;border-radius:7px;font-size:16px;text-align:right;margin:3px 0 10px">'
     + '<div data-de="calc" style="background:#f1f5f9;border-radius:8px;padding:10px;font-size:13px;margin-bottom:12px"></div>'
@@ -251960,36 +251966,30 @@ W._gcDraftEditLine = async function(runId, idx){
     + '<div data-de="msg" style="color:#b91c1c;font-size:12.5px;font-weight:700;margin-top:8px"></div></div>';
   D.body.appendChild(ov);
   var q = function(k){ return ov.querySelector('[data-de="' + k + '"]'); };
-  /* patch PAYEM: the same week rule as the engine and 🎖 CERTPLAN's calculator — 🚨 emergency 1.5×, over 40 1.5×, never stacked */
-  function split(){ var h = Math.max(0, n2(q('hrs').value)), e = Math.min(h, Math.max(0, n2(q('em').value)));
-    var x = W._gcPayWeekSplit ? W._gcPayWeekSplit(h, e, after) : { straight: r2(Math.max(0, h - Math.max(0, h - after))), em: 0, ot: r2(Math.max(0, h - after)), premium: r2(Math.max(0, h - after)) };
-    return { reg: x.straight, ot: x.premium, em: x.em, otOnly: x.ot, total: r2(h) }; }
-  function grossOf(h){ return r2(h.reg * rate + h.em * rate * 1.5 + h.otOnly * rate * mult); }
-  function paint(){ var h = split(), g = grossOf(h);
-    q('calc').innerHTML = 'Regular ' + h.reg.toFixed(2) + ' h × ' + money(rate) + (h.em > 0 ? '<br>🚨 Emergency call-out ' + h.em.toFixed(2) + ' h × ' + money(rate) + ' × 1.5' : '') + (h.otOnly > 0 ? '<br>Overtime ' + h.otOnly.toFixed(2) + ' h × ' + money(rate) + ' × ' + mult : '') + (h.em > 0 && n2(q('hrs').value) > after ? '<br><span style="color:#64748b">Not stacked: an hour is never paid more than 1.5×.</span>' : '') + '<br><b>Gross ' + money(g) + '</b> (was ' + money(L.gross) + ') — taxes are worked out again when you save.'; }
+  /* patch PAYEXACT: the engine's own figures for these hours, with the office's emergency part */
+  var ex0 = function(){ var e = Math.min(ck.hours.total, Math.max(0, n2(q('em').value))), x = { payDate: run.payDate, skipRun: run.id }; if (e !== r2(ck.hours.em)) x.emHours = e; return x; }, seq = 0;
+  async function paint(){ var my = ++seq, c = await p.clockPay(prof, run.from, run.to, run.payDate, ex0()); if (my !== seq || !ov.isConnected) return;
+    q('calc').innerHTML = (c.parts.map(function(g){ return (/^Emergency/.test(g.label) ? '🚨 ' : '') + esc(g.label) + ' ' + n2(g.hours).toFixed(2) + ' h' + (g.rate ? ' × ' + money(g.rate) : '') + ' = ' + money(g.amount); }).join('<br>') || 'No clock-ins') + '<br><b>Gross ' + money(c.gross) + '</b> (was ' + money(L.gross) + ') — taxes are worked out again when you save.'; }
   ov.addEventListener('input', paint); paint();
   ov.addEventListener('click', function(e){ if (e.target === ov) ov.remove(); });
   q('cancel').onclick = function(){ ov.remove(); };
+  if (q('ts')) q('ts').onclick = function(){ ov.remove(); W._gcOpenTimesheets(); };
   q('save').onclick = async function(){
     var b = q('save'); if (b.disabled) return; b.disabled = true; b.textContent = 'Working it out…';
     try {
-      var h = split(), gross = grossOf(h);   /* patch PAYEM */
       var fresh = await p.runs(), R = fresh.filter(function(r){ return r && String(r.id) === String(runId); })[0], X = R && (R.lines || [])[idx];
       if (!X) throw new Error('that run is not here any more');
       if (['draft', 'pending'].indexOf(s(R.status)) < 0) throw new Error('this run is ' + s(R.status) + ' now');
       var set = await p.settings(), yr = (p.yearOf && p.yearOf(R.payDate)) || s(R.payDate).slice(0, 4);
       var ytd = X.ytdBefore || (p.ytdFor ? p.ytdFor(fresh.filter(function(r){ return r !== R; }), prof.userId || prof.name, yr, R.payDate) : null);
-      var extras = {}; if (n2(X.bonus) > 0) extras.bonus = X.bonus; if (n2(X.reimbursement) > 0) extras.reimbursement = X.reimbursement;
-      var N = await p.computeLine(prof, R.from, R.to, set, ytd, gross, extras);
+      var extras = ex0(); if (n2(X.bonus) > 0) extras.bonus = X.bonus; if (n2(X.reimbursement) > 0) extras.reimbursement = X.reimbursement;
+      var N = await p.computeLine(prof, R.from, R.to, set, ytd, null, extras);
       if (!N) throw new Error('the payroll engine gave nothing back');
-      var parts = [{ label: 'Regular hours', amount: r2(h.reg * rate), hours: h.reg, rate: rate }];   /* patch PAYEM */
-      if (h.em > 0) parts.push({ label: 'Emergency call-out 1.5×', amount: r2(h.em * rate * 1.5), hours: h.em, rate: r2(rate * 1.5) });
-      if (h.otOnly > 0) parts.push({ label: 'Overtime', amount: r2(h.otOnly * rate * mult), hours: h.otOnly, rate: r2(rate * mult) });
-      (N.grossParts || []).forEach(function(g){ if (g && g.label !== 'Manual amount') parts.push(g); });
+      var h = { total: r2(n2(N.hours) + n2(N.otHours)), em: r2(N.emHours) };   /* patch PAYEXACT */
       var before = { hours: X.hours, otHours: X.otHours, gross: X.gross, fed: X.fed, ss: X.ss, med: X.med, state: X.state, net: X.net };
       var keep = { status: X.status, checkNo: X.checkNo, edits: X.edits };
       var wasEm = r2(n2(X.emHours));
-      Object.assign(X, N, keep, { hours: h.reg, otHours: h.ot, emHours: h.em, emPay: r2(h.em * rate * 1.5), rate: rate, grossParts: parts, ytdBefore: ytd });   /* patch PAYEM */
+      Object.assign(X, N, keep, { ytdBefore: ytd });
       X.edits = (Array.isArray(X.edits) ? X.edits : []).concat([{ at: new Date().toISOString(), by: who(), note: 'hours ' + was + ' → ' + h.total + (h.em !== wasEm ? ' · 🚨 emergency ' + wasEm + ' → ' + h.em : ''), before: before }]);
       touched(R, 'hours changed by ' + who() + ' for ' + s(X.name) + ' from ' + was + ' to ' + h.total + ' (gross ' + money(before.gross) + ' → ' + money(X.gross) + ', net ' + money(before.net) + ' → ' + money(X.net) + ')');
       await p.saveRuns(fresh);
@@ -252610,6 +252610,7 @@ W._gcLineApprove = async function(runId, idx){
     if (!L || s(R.status) !== 'pending' || L.status === 'denied') { alert('That check is not waiting on admin any more.'); rerender(); return; }
     var waiting = R.lines.filter(function(x){ return x && x.status !== 'denied'; });
     if (!W._gcPayApproveRun) { alert('Payroll is still loading — try again in a moment.'); return; }
+    if (waiting.length > 1 && W._gcPayExact && !(await W._gcPayExact.beforeApprove(R.id, +idx))) { rerender(); return; }   /* patch PAYEXACT */
     if (waiting.length === 1) { await W._gcPayApproveRun(R.id); return; }   /* the last one: the run itself (its own confirm) */
     var was = JSON.stringify(L), left = waiting.length; busyNow = false;   /* patch PAYASK: asked in the page; read again after the answer */
     if (!(await W._gcFoAsk('Approve only ' + s(L.name) + '\'s check — net ' + money(L.net) + ' (gross ' + money(L.gross) + ')?\n\n'
@@ -356161,6 +356162,153 @@ W._gcTabVisIndex = function(TI){
   return out;
 };
 W._gcTidy = { off: off, had: function(id){ return !!IDS[id]; }, pages: function(){ return Object.keys(OFF); }, open: open };
+})(window, document);
+</script>
+<script id="gc-patch-payexact">
+/* patch PAYEXACT (owner 12/28: "fix payroll it is too fluctuating … more accurate, any hourly employee now clocks in through the crm").
+   The payroll rule itself is payexact-core.js (the server requires the same file); the payroll engine asks it for every hourly person. Here:
+     · Run Payroll / Approvals: who needs a clock-out (type the time, Save), who is on the clock now (not in the total), who has no clock-ins;
+     · a run that waits is checked against the time clock again before it can be approved — changed hours are shown first, never taken quietly;
+     · Payroll → Settings: the 2027 figures from the official source, an Admin can change each one;
+     · Admins: one line with the payroll lines saved twice in the past (left out of every total, nothing changed) and the list. */
+(function(W, D){
+'use strict';
+if (W._gcPayExact) return;
+function X(){ return W._gcPayExactCore; }
+function P(){ return W.__GC_PAY; }
+function s(v){ return v == null ? '' : String(v).trim(); }
+function n2(v){ var x = parseFloat(String(v == null ? '' : v).replace(/[$,]/g, '')); return isFinite(x) ? x : 0; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function money(v){ return X().money(v); }
+function day(d){ var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s(d)); return m ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(m[0] + 'T12:00:00Z').getUTCDay()] + ' ' + (+m[2]) + '/' + (+m[3]) : s(d); }
+function clk(t){ var m = /^(\d{1,2}):(\d{2})/.exec(s(t)); return m ? ((+m[1] % 12) || 12) + ':' + m[2] + (+m[1] < 12 ? ' AM' : ' PM') : s(t); }
+function hm(mins){ return Math.floor(mins / 60) + ' h ' + ('0' + Math.round(mins % 60)).slice(-2) + ' min'; }
+var BOX = 'background:#fff;border:1px solid #dde5ef;border-radius:10px;padding:12px 16px;margin-bottom:12px;font-size:13px;color:#1f2937;', AMB = 'background:#fffbeb;border:1px solid #fcd34d;color:#78350f;border-radius:10px;padding:12px 16px;margin-bottom:12px;font-size:13px;';
+var INP = 'padding:7px 8px;border:1px solid #cbd5e1;border-radius:7px;font-size:14px;font-family:inherit;color:#111827;background:#fff;', BT = 'padding:8px 14px;border-radius:7px;border:none;background:#2563eb;color:#fff;font-weight:700;font-size:12.5px;cursor:pointer;font-family:inherit;';
+
+/* everyone's clock in a period: { needs: [{ name, id, date, clockIn, guess, why }], open: [...], none: [names], paid: [names] } */
+async function look(from, to, payDate){
+  var p = P(), out = { needs: [], open: [], none: [], paid: [] }, profs = (await p.profiles()).filter(function(x){ return x && x.active !== false && s(x.payType) === 'hourly' && !(W._gc1099 && W._gc1099.skipPay(x)); });
+  for (var i = 0; i < profs.length; i++) {
+    var r = await p.clockPay(profs[i], from, to, payDate), h = r.hours, nm = profs[i].name;
+    h.needs.forEach(function(x){ out.needs.push(Object.assign({ name: nm }, x)); }); h.open.forEach(function(x){ out.open.push(Object.assign({ name: nm }, x)); });
+    if (r.frozen) out.paid.push(nm); else if (!h.days.length && !h.open.length && !h.needs.length) out.none.push(nm);
+  }
+  return out;
+}
+function needRows(list){
+  return list.map(function(x){ return '<div data-px-need="' + esc(x.id) + '" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;"><span style="min-width:210px;"><b>' + esc(x.name) + '</b> · ' + esc(day(x.date)) + ', in ' + esc(clk(x.clockIn))
+    + '<span style="display:block;font-size:11.5px;color:#92400e;">' + (x.guess ? 'The CRM put ' + esc(clk(x.guess)) + ' because nobody clocked out. Is that right?' : x.why === 'no clock-out' ? 'No clock-out.' : 'The times do not fit.') + '</span></span>'
+    + '<input type="time" data-px-out="' + esc(x.id) + '" value="' + esc(x.guess) + '" aria-label="Clock-out for ' + esc(x.name) + '" style="' + INP + '"><button data-px-save="' + esc(x.id) + '" style="' + BT + '">Save</button><span data-px-msg="' + esc(x.id) + '" style="font-size:12px;"></span></div>'; }).join('');
+}
+function noticeHtml(c){
+  var h = '';
+  if (c.needs.length) h += '<div data-px-needs="' + c.needs.length + '" style="' + AMB + '"><b>Needs a clock-out</b> — these days are not paid until the time is in.' + needRows(c.needs) + '</div>';
+  var l = [];
+  if (c.open.length) l.push('<div data-px-open="' + c.open.length + '"><b>On the clock now</b> (not in these totals): ' + c.open.map(function(x){ return esc(x.name) + ' since ' + esc(clk(x.clockIn)) + ', ' + hm(x.mins); }).join(' · ') + '</div>');
+  if (c.none.length) l.push('<div data-px-none="' + c.none.length + '"><b>No clock-ins</b> this period, 0.00: ' + c.none.map(esc).join(', ') + '</div>');
+  if (c.paid.length) l.push('<div data-px-paid="' + c.paid.length + '"><b>Already paid</b> for this period: ' + c.paid.map(esc).join(', ') + '</div>');
+  if (l.length) h += '<div style="' + BOX + 'line-height:1.7;">' + l.join('') + '</div>';
+  return h;
+}
+/* the office types the clock-out: the entry is changed like in Timesheets (an office edit is never changed by the CRM again) */
+async function saveOut(id, out){
+  if (!/^\d{1,2}:\d{2}$/.test(s(out))) return { ok: false, why: 'Type the clock-out time.' };
+  var T = W._gcTimeClock, list = T && await T.list(); list = Array.isArray(list) ? list : [];
+  var e = list.filter(function(r){ return r && s(r.id) === s(id); })[0]; if (!e) return { ok: false, why: 'This entry is not here any more. Open the page again.' };
+  var t = X().read(Object.assign({}, e, { clockOut: s(out), manual: true })); if (t.state !== 'ok' || !(t.mins > 0)) return { ok: false, why: 'That time does not fit the clock-in.' };
+  var at = new Date().toISOString();
+  if (e.autoOut && s(e.clockOut) !== s(out)) e.outBefore = s(e.clockOut);
+  Object.assign(e, { clockOut: s(out), manual: true, outOk: true, outOkBy: P().me(), outOkAt: at, updatedAt: at, savedAt: at });
+  await T.save(list); return { ok: true };
+}
+function wire(root, after){
+  Array.prototype.forEach.call(root.querySelectorAll('[data-px-save]'), function(b){ b.onclick = async function(){
+    var id = b.getAttribute('data-px-save'), msg = root.querySelector('[data-px-msg="' + id + '"]'), inp = root.querySelector('[data-px-out="' + id + '"]'); if (b.disabled) return; b.disabled = true;
+    var r = await saveOut(id, inp && inp.value); if (!r.ok) { b.disabled = false; msg.style.color = '#b45309'; msg.textContent = r.why; return; }
+    msg.style.color = '#166534'; msg.textContent = 'Saved'; if (after) after();
+  }; });
+}
+
+/* ── a run that waits, against the clock ── */
+var HR = /^(Regular hours|Overtime|Emergency call-out|📘 Class|Class|Correction |Set hours|Manual amount|Entered by hand)/;
+function hourlyOf(L){ var g = arr(L.grossParts); return g.length ? X().r2(g.reduce(function(t, x){ return t + (x && HR.test(s(x.label)) ? n2(x.amount) : 0); }, 0)) : X().r2(n2(L.gross) - n2(L.pmBonus) - n2(L.bonus)); }
+function profOf(profs, L){ return profs.filter(function(p){ return p && ((s(L.empId) && (s(p.userId) === s(L.empId) || s(p.id) === s(L.empId))) || s(p.name).toLowerCase() === s(L.name).toLowerCase()); })[0] || null; }
+async function changed(run, all){
+  if (run.reopenedForEdit) return [];   /* paid before and opened again: its hours stay as they were paid */
+  var p = P(), profs = await p.profiles(), out = [], seen = {};
+  for (var i = 0; i < arr(run.lines).length; i++) { var L = run.lines[i], pr = L && profOf(profs, L); if (!L || L.status === 'denied') { if (pr) seen[s(pr.id)] = 1; continue; } if (!pr || s(L.payType || pr.payType) !== 'hourly') continue; seen[s(pr.id)] = 1;
+    var r = await p.clockPay(pr, run.from, run.to, run.payDate, { emHours: L.clock && L.clock.emHours, skipRun: run.id }), was = X().r2(n2(L.hours) + n2(L.otHours)), h = r.hours.total;
+    if (Math.abs(was - h) > 0.005 || Math.abs(hourlyOf(L) - r.gross) > 0.005) out.push({ idx: i, name: L.name, was: was, hours: h, wasPay: hourlyOf(L), pay: r.gross }); }
+  /* someone whose hours came in after the run was made — only when this run is the one of the whole period */
+  if (!run.splitFrom && !run.enteredManually && arr(run.lines).length > 1) for (var k = 0; k < profs.length; k++) { var q = profs[k]; if (q.active === false || s(q.payType) !== 'hourly' || seen[s(q.id)] || (W._gc1099 && W._gc1099.skipPay(q))) continue;
+    if (arr(all).some(function(r2){ return r2 && r2.id !== run.id && !/denied|void/.test(s(r2.status)) && r2.auto !== true && s(r2.from) <= s(run.to) && s(r2.to) >= s(run.from) && arr(r2.lines).some(function(L2){ return L2 && s(L2.name) === s(q.name); }); })) continue;
+    var y = await p.clockPay(q, run.from, run.to, run.payDate, {}); if (y.gross > 0) out.push({ idx: -1, prof: q, name: q.name, was: 0, hours: y.hours.total, wasPay: 0, pay: y.gross }); }
+  return out;
+}
+/* take the clock's hours into a waiting run (its other parts and typed deductions follow the engine) */
+async function recalc(runId){
+  var p = P(), all = await p.runs(), run = all.filter(function(r){ return r && s(r.id) === s(runId); })[0]; if (!run || !/^(draft|pending)$/.test(s(run.status))) return { ok: false };
+  var ch = await changed(run, all), profs = await p.profiles(), set = await p.settings(), yr = s(run.payDate).slice(0, 4), others = all.filter(function(r){ return r !== run; }), at = new Date().toISOString();
+  for (var i = 0; i < ch.length; i++) {
+    var c = ch[i], old = c.idx >= 0 ? run.lines[c.idx] : null, pr = c.prof || profOf(profs, old), ytd = p.ytdFor(others, pr.userId || pr.name, yr, run.payDate), ex = { payDate: run.payDate, skipRun: run.id };
+    if (old) { if (n2(old.bonus) > 0) ex.bonus = old.bonus; if (n2(old.reimbursement) > 0) ex.reimbursement = old.reimbursement; if (n2(old.pmBonus) > 0) { ex.pmBonus = old.pmBonus; ex.pmBonusKey = old.pmBonusKey; } if (old.clock && old.clock.emHours != null) ex.emHours = old.clock.emHours; }
+    var N = await p.computeLine(pr, run.from, run.to, set, ytd, null, ex); N.ytdBefore = ytd;
+    if (old) { N.status = old.status; N.checkNo = old.checkNo; N.edits = arr(old.edits).concat([{ at: at, by: p.me(), note: 'from the time clock: ' + c.was.toFixed(2) + ' → ' + c.hours.toFixed(2) + ' hours, ' + money(c.wasPay) + ' → ' + money(c.pay) }]); run.lines[c.idx] = N; } else run.lines.push(N);
+  }
+  if (ch.length) { run.totals = p.totalsOf(run.lines); run.updatedAt = at; run.history = arr(run.history).concat([{ at: at, by: p.me(), action: 'hours from the time clock', note: ch.map(function(c){ return c.name + ' ' + c.was.toFixed(2) + ' → ' + c.hours.toFixed(2); }).join(', ') }]); await p.saveRuns(all); }
+  return { ok: true, changed: ch };
+}
+function changeText(ch){ return ch.map(function(c){ return '<b>' + esc(c.name) + '</b> ' + c.was.toFixed(2) + ' → ' + c.hours.toFixed(2) + ' hours, ' + money(c.wasPay) + ' → ' + money(c.pay); }).join('<br>'); }
+var SAY = {};   /* what an approval just changed, until the page is drawn again */
+/* the line in a waiting run's card */
+async function runMount(el, again){
+  var id = el.getAttribute('data-px-run'), all = await P().runs(), run = all.filter(function(r){ return r && s(r.id) === id; })[0]; if (!run) return;
+  var c = await look(run.from, run.to, run.payDate), ch = await changed(run, all), h = ''; c.none = []; c.paid = [];
+  if (SAY[id]) { h += '<div data-px-say="1" style="' + AMB + '"><b>Not approved yet.</b> The time clock changed since these checks were made. These are the new numbers — look at them, then approve.<br>' + SAY[id] + '</div>'; delete SAY[id]; }
+  if (ch.length) h += '<div data-px-changed="' + ch.length + '" style="' + AMB + '"><b>The time clock changed</b> since these checks were made:<br>' + changeText(ch) + '<div style="margin-top:8px;"><button data-px-recalc="1" style="' + BT + '">Use the clock’s hours</button></div></div>';
+  el.innerHTML = h || noticeHtml(c) ? '<div style="margin-top:10px;">' + h + noticeHtml(c) + '</div>' : '';
+  wire(el, again); var b = el.querySelector('[data-px-recalc]'); if (b) b.onclick = async function(){ if (b.disabled) return; b.disabled = true; b.textContent = 'Working it out…'; await recalc(id); again(); };
+}
+/* before a run is approved: the crew's punches read again; anything that moved is put in the run and shown, and the run waits for a second look */
+async function beforeApprove(runId, only){
+  var T = W._gcTimeClock; if (T && T.fresh) await T.fresh();
+  var all = await P().runs(), run = all.filter(function(r){ return r && s(r.id) === s(runId); })[0]; if (!run) return true;
+  var ch = await changed(run, all); if (only != null) ch = ch.filter(function(c){ return c.idx === only; });
+  if (!ch.length) return true;
+  await recalc(runId); SAY[s(runId)] = changeText(ch); return false;
+}
+
+/* ── one line for the Admins: saved twice in the past ── */
+async function books(){ var reg = null, runs = null; try { reg = await W.idbGet('gcAcctRegister'); runs = await W.idbGet('payrollRuns'); } catch (e) {} return X().books(arr(reg), arr(runs)); }
+var OPEN = false;
+async function twiceMount(el){
+  if (!el || !P().isAdmin()) return; var b = await books(); if (!b.extra.length && !b.taxPaid.length) { el.innerHTML = ''; return; }
+  var ln = function(x){ return '<tr><td style="padding:5px 8px;">' + esc(x.date) + '</td><td style="padding:5px 8px;">' + esc(x.who) + '</td><td style="padding:5px 8px;text-align:right;">' + money(x.amount) + '</td></tr>'; };
+  el.innerHTML = b.extra.length ? '<div data-px-twice="' + b.extra.length + '" style="' + BOX + 'color:#475569;">' + b.extra.length + ' payroll line' + (b.extra.length === 1 ? ' was' : 's were') + ' saved twice in the past, ' + money(b.extraTotal) + '. ' + (b.extra.length === 1 ? 'It is' : 'They are') + ' left out of every total; nothing saved was changed. '
+    + '<button data-px-list="1" style="border:none;background:none;color:#2563eb;font-weight:700;cursor:pointer;font-size:13px;padding:4px 0;font-family:inherit;">' + (OPEN ? 'Hide the list' : 'See the list') + '</button>'
+    + (OPEN ? '<table style="border-collapse:collapse;margin-top:6px;font-size:12.5px;">' + b.extra.map(ln).join('') + '</table>' : '') + '</div>' : '';
+  var t = el.querySelector('[data-px-list]'); if (t) t.onclick = function(){ OPEN = !OPEN; twiceMount(el); };
+}
+
+/* ── Payroll → Settings: 2027 ── */
+var F27 = [['ssRate', 'Social Security rate'], ['ssWageBase', 'Social Security wage base'], ['medRate', 'Medicare rate'], ['addlMedRate', 'Additional Medicare rate'], ['addlMedThreshold', 'Additional Medicare threshold'], ['futaRate', 'FUTA rate'], ['futaWageBase', 'FUTA wage base'],
+  ['sutaRate', 'Tennessee unemployment rate (your own notice)'], ['sutaWageBase', 'Tennessee unemployment wage base'], ['msRate', 'Mississippi income tax rate'], ['msSutaRate', 'Mississippi unemployment rate (your own notice)'], ['msSutaBase', 'Mississippi unemployment wage base']];
+function settings27(set, CSS){
+  var o = X().OFFICIAL[2027], src = X().SOURCE[2027], mine = (set.byYear || {})['2027'] || {};
+  return '<div data-px-27="1" style="' + CSS.card + '"><b style="font-size:13px;">2027 — from the official source, dated</b><div style="' + CSS.sub + '">Used by itself for checks dated January 1, 2027 or later. Looked up ' + esc(src.looked) + '. Change a number only when the government or the state tells you a different one.</div>'
+    + '<table style="width:100%;border-collapse:collapse;margin-top:8px;">' + F27.map(function(f){ var v = mine[f[0]] != null && mine[f[0]] !== '' ? mine[f[0]] : o[f[0]], need = v === '';
+        return '<tr><td style="' + CSS.td + '"><b>' + esc(f[1]) + '</b></td><td style="' + CSS.td + '"><input data-px-set="' + f[0] + '" value="' + esc(v) + '"' + (need ? ' placeholder="Needs info"' : '') + ' inputmode="decimal" style="' + CSS.inp + 'width:130px;' + (need ? 'border-color:#f59e0b;' : '') + '">' + (need ? ' <span data-px-info="' + f[0] + '" style="font-size:11.5px;color:#b45309;font-weight:700;">Needs info — until then the figure above is used</span>' : '') + '</td></tr>'; }).join('')
+    + '</table><div style="' + CSS.sub + 'margin-top:8px;">Federal withholding: ' + esc(src.federal) + '. Social Security, Medicare, FUTA: ' + esc(src.social) + '. States: ' + esc(src.state) + '. Unemployment: ' + esc(src.suta.replace(/^Needs info: /, '')) + '.</div></div>';
+}
+function read27(root, out){
+  var o = X().OFFICIAL[2027], y = {}; Array.prototype.forEach.call(root.querySelectorAll('[data-px-set]'), function(i){ var k = i.getAttribute('data-px-set'), v = s(i.value).replace(/[$,%\s]/g, ''); if (v !== '' && isFinite(+v) && +v !== o[k]) y[k] = +v; });
+  out.byYear = Object.assign({}, out.byYear, { 2027: y });
+}
+/* what a 2027 run still misses */
+function missing27(set){ var m = (set.byYear || {})['2027'] || {}; return ['sutaRate', 'sutaWageBase'].some(function(k){ return m[k] == null || m[k] === ''; }); }
+W._gcPayExact = { look: look, noticeHtml: noticeHtml, wire: wire, saveOut: saveOut, changed: changed, recalc: recalc, runMount: runMount, beforeApprove: beforeApprove, books: books, twiceMount: twiceMount, settings27: settings27, read27: read27, missing27: missing27, day: day, clk: clk };
 })(window, document);
 </script>
 <style id="gc-patch-pickread">/* patch PICKREAD */#_gcJobDash .gcja-bar,#_gcJobDash .gcsp-bar{background:#fff;color:#0f172a;border-radius:10px;padding:8px 12px}#_gcJobDash .gcja-bar span span{color:#475569!important}</style>

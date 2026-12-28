@@ -208,9 +208,10 @@ function collect(raw, hooks){
     var gross = 0, tax = 0;
     L.forEach(function(x){ gross += n2(x.gross); tax += n2(x.employerSS) + n2(x.employerMed) + n2(x.futa) + n2(x.suta); });
     if (!L.length) gross = n2(r.totalGross || r.total);
-    var who = 'Payroll run' + (r.from ? ' ' + day(r.from) + ' – ' + day(r.to) : '');
-    push({ key: 'pay:' + s(r.id), cat: 'payroll', label: who, who: L.length + ' people', amount: gross, date: pd, basis: 'payroll run', note: r.auto ? 'calculated, not approved yet' : 'approved / made', ref: { kind: 'payroll', id: s(r.id) } });
-    push({ key: 'paytax:' + s(r.id), cat: 'payroll_tax', label: 'Employer taxes · ' + who, who: 'SS + Medicare' + (tax ? ' + FUTA / SUTA when on the run' : ''), amount: tax, date: pd, basis: 'payroll run', note: '', ref: { kind: 'payroll', id: s(r.id) } });
+    var wait = /^(draft|pending|)$/.test(st);   /* patch PAYEXACT: a run nobody approved is an estimate */
+    var who = (wait ? 'Payroll estimate' : 'Payroll run') + (r.from ? ' ' + day(r.from) + ' – ' + day(r.to) : '');
+    push({ key: 'pay:' + s(r.id), cat: 'payroll', label: who, who: L.length + ' people', amount: gross, date: pd, basis: 'payroll run', est: wait, note: wait ? 'calculated, not approved yet' : 'approved / made', ref: { kind: 'payroll', id: s(r.id) } });
+    push({ key: 'paytax:' + s(r.id), cat: 'payroll_tax', label: 'Employer taxes · ' + who, who: 'SS + Medicare' + (tax ? ' + FUTA / SUTA when on the run' : ''), amount: tax, date: pd, basis: 'payroll run', est: wait, note: '', ref: { kind: 'payroll', id: s(r.id) } });
   });
   var anchor = ''; try { anchor = hooks.payAnchor ? day(hooks.payAnchor()) : ''; } catch (e) {}
   if (!anchor) anchor = fridayOnOrAfter(t);

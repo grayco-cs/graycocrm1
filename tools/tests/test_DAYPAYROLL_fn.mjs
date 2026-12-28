@@ -3,6 +3,7 @@
 // 7 PM the evening before the period ends, and noon and 7 PM on Dec 31. 1) dates typed: every amount to the cent as before the change (kept below;
 // OLD=<the older index.html> asks that page itself). 2) nothing typed: 7 PM gives exactly what noon gives. No browser, no cloud. TZ=America/Chicago
 import fs from 'fs'; import path from 'path'; import vm from 'vm'; import { createHash } from 'crypto'; import { fileURLToPath } from 'url';
+import { rules } from './lib/payexact_ctx.mjs';   // patch PAYEXACT: the page's payroll rule
 const read = f => fs.readFileSync(fs.statSync(f).isDirectory() ? path.join(f, 'index.html') : f, 'utf8');
 const NEW = read(process.argv[2] || fileURLToPath(new URL('../../index.html', import.meta.url))), OLD = process.env.OLD ? read(process.env.OLD) : null;
 let bad = 0, n = 0; const ok = (w, c, g) => { n++; if (!c) bad++; console.log((c ? 'PASS ' : 'FAIL ') + w + (c || g === undefined ? '' : '  got ' + JSON.stringify(g).slice(0, 600))); };
@@ -27,7 +28,7 @@ const TS = []; const clock = (user, date, a, b, x) => TS.push(Object.assign({ id
 function world(html){
   const LS = { gc_commission_paid: JSON.stringify(COMM) }, w = { addEventListener: noop, removeEventListener: noop, document: { addEventListener: noop, readyState: 'complete', querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, createElement: () => ({ style: {}, setAttribute: noop, appendChild: noop }) }, localStorage: { getItem: k => LS[k] === undefined ? null : LS[k], setItem: (k, v) => { LS[k] = String(v); }, removeItem: noop },
     _crm: { users: [], projects: [], invoices: [] }, console: { log: noop, warn: noop, error: noop, info: noop, table: noop }, setTimeout: noop, setInterval: noop, clearInterval: noop, clearTimeout: noop, MutationObserver: function(){ this.observe = noop; }, idbGet: async k => k === 'payrollRuns' ? RUNS : TS.length && /timesheet/i.test(k) ? TS : null, idbSet: noop };
-  w.window = w; w.self = w; vm.createContext(w); w.__now = () => NOW;
+  w.window = w; w.self = w; vm.createContext(w); rules(w); w.__now = () => NOW;
   vm.runInContext('(function(){ var R = Date; function F(){ var a = arguments; if (!(this instanceof F)) return new R(__now()).toString(); return a.length ? new (Function.prototype.bind.apply(R, [null].concat([].slice.call(a))))() : new R(__now()); } F.prototype = R.prototype; F.now = function(){ return __now(); }; F.parse = R.parse; F.UTC = R.UTC; Date = F; })()', w);
   const scripts = [...html.matchAll(/<script(?: id="[^"]*")?>([\s\S]*?)<\/script>/g)].map(m => m[1]), used = new Set(), miss = [];
   for (const k of ["W._gcDay", '__GC_PAYROLL2__', 'window._gcPayDateAdjust = adjust', 'window._gcPayPeriodFor=function', 'window._gcMSWithholding = function', '__GC_PAYTRUTH__', 'window._gcGrossForNet = async function']) { const i = scripts.findIndex(x => x.includes(k)); if (i < 0) { if (!/_gcDay/.test(k)) miss.push(k); continue; } used.add(i); }
@@ -60,7 +61,7 @@ const A = world(NEW), O = OLD && world(OLD); ok('the payroll engine, the pay per
 const typed = {}; for (const [say, t, d] of WHEN) { NOW = Date.parse(d + 'T18:00:00Z'); const T = per(A, d); NOW = t; typed[say] = (await run(A, T)).out; if (O) { const o = (await run(O, T)).out, diff = MEN.filter(([, p]) => JSON.stringify(o[p.name]) !== JSON.stringify(typed[say][p.name])).map(([, p]) => [p.name, o[p.name], typed[say][p.name]]); ok('TYPED ' + say + ': every amount of all ' + MEN.length + ' people is the older page\'s, to the cent', !diff.length, diff); } }
 const paid = typed['a payday, noon']; MEN.forEach(([say, p]) => { const v = paid[p.name]; ok('PEOPLE ' + say + ': gross ' + v[0] + ', net ' + v[9], v[0] > 0 && v[9] > 0 && v[9] <= v[0]); });
 ok('PEOPLE overtime, emergency, state tax, the Social Security limit and the year so far are really in it', paid['Hal Overtime'][2] > 0 && paid['Eve Emergency'][2] > 0 && paid['Eve Emergency'][7] > 0 && paid['Sal Salary'][7] > 0 && paid['Max Limit'][4] < paid['Max Limit'][14] * .062 && paid['Max Limit'][16] > 0 && paid['Dov Prevailing'][0] >= 34.18 * 40 && paid['Mia Midway'][1] < 30, paid);
-const sum = createHash('sha256').update(JSON.stringify(typed)).digest('hex').slice(0, 16), WAS = 'b681909be8cb44b9';
+const sum = createHash('sha256').update(JSON.stringify(typed)).digest('hex').slice(0, 16), WAS = '2f572351fbd54a6a';   /* PAYEXACT 12/28: was b681909be8cb44b9; one person moved by one cent: the pay is now the sum of the lines on the stub, 821.25 + 118.13 + 118.13 = 1,057.51 (was 1,057.50) */
 if (process.env.MAKE) { console.log('SUM=' + sum); } else ok('TYPED all ' + WHEN.length * MEN.length + ' checks are the ones from before the change', sum === WAS, sum);
 /* 2. nothing typed */
 const free = {}; for (const [say, t] of WHEN) { NOW = t; free[say] = await run(A); }

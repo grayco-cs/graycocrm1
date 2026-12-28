@@ -2,6 +2,7 @@
 // with a fake IndexedDB get/put) folds hundreds of copies of one person into one, writes once, then writes nothing;
 // a new user gets exactly one profile; the copy with the W-4 data wins; copies tied to different userIds stay apart.
 import fs from 'fs'; import vm from 'vm'; import path from 'path'; import { fileURLToPath } from 'url';
+import { rules } from './lib/payexact_ctx.mjs';   // patch PAYEXACT: the page's payroll rule
 let file = process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'index.html');
 if (fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');   // the nightly runner passes the repo folder
 const html = fs.readFileSync(file, 'utf8');
@@ -22,7 +23,7 @@ function load(store, users) {
     _gcTombstoneMany: (type, ids) => { dead.push(...ids.map(i => type + ':' + i)); return ids.length; } };
   const ctx = vm.createContext(Object.assign(win, { window: win, setTimeout: noop, setInterval: noop, clearInterval: noop, clearTimeout: noop, MutationObserver: function(){ this.observe = noop; } }));
   ctx.self = ctx;
-  vm.runInContext(src, ctx);
+  rules(ctx); vm.runInContext(src, ctx);
   return { P: ctx.__GC_PAY, db, logs, dead, win };
 }
 const rnd = i => 'PP' + (1e6 + i * 7919).toString(36);

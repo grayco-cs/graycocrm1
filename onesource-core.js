@@ -761,14 +761,15 @@ function companyFlags(data, opts){
   D.invs.filter(function(r){ return isSubBill(r) && !isDeadInv(r) && !pidOf(r); }).forEach(function(r){
     out.push(flag('med', 'costs', 'bill_no_job', 'Sub bill ' + clip(r.sub || r.vendor || 'Sub', 40) + ' ' + (s(r.invNum) ? '#' + clip(r.invNum, 20) + ' ' : '') + '(' + usd(invAmount(r)) + ') is on no job.', { kind: 'bill', id: s(r.id) }, { label: 'Open sub approvals', act: 'view', view: 'approvals', id: s(r.id) }, s(r.id)));
   });
-  /* payroll drafts: hours on the pay lines vs the time clock for the same week */
+  /* payroll drafts: hours on the pay lines vs the time clock for the same week (patch PAYEXACT: counted by payroll's own rule, overtime hours included) */
+  var PX = typeof window !== 'undefined' ? window._gcPayExactCore : require('./payexact-core.js');
   D.payrollRuns.filter(function(r){ return /^(draft|pending)$/.test(low(r.status)) && ymd(r.from) && ymd(r.to); }).forEach(function(run){
     var from = ymd(run.from), to = ymd(run.to);
     arr(run.lines).forEach(function(l){
       var nm = who(l.name || l.employee || l.userName), uid = low(l.userId || l.user);
-      var lh = num(l.hours) || (num(l.regHours) + num(l.otHours)) || (num(l.reg) + num(l.ot)); if (!(lh > 0) || !nm) return;
+      var lh = (num(l.hours) + num(l.otHours)) || (num(l.regHours) + num(l.otHours)) || (num(l.reg) + num(l.ot)); if (!(lh > 0) || !nm) return;
       var tc = D.timesheets.filter(function(e){ var d = ymd(e.date); return d >= from && d <= to && (who(e.user || e.name) === nm || (uid && low(e.user) === uid)) && s(e.clockOut); });
-      var th = Math.round(tc.reduce(function(t, e){ return t + hoursOf(e); }, 0) * 100) / 100;
+      var th = Math.round(tc.reduce(function(t, e){ return t + (PX ? PX.read(Object.assign({}, e, { payroll: true }), '', 0).mins / 60 : hoursOf(e)); }, 0) * 100) / 100;
       if (Math.abs(th - lh) > 0.25) out.push(flag('med', 'payroll', 'payroll_hours', 'Payroll draft ' + from + ' → ' + to + ': ' + clip(l.name || l.employee || 'a person', 40) + ' has ' + (Math.round(lh * 100) / 100) + ' h on the pay line but ' + th + ' h on the time clock.', { kind: 'payroll', id: s(run.id) }, { label: 'Open payroll', act: 'view', view: 'payroll', id: s(run.id) }, nm));
     });
   });

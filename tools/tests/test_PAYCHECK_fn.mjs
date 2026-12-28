@@ -3,6 +3,7 @@
 // each W-4 is entered as derived. Federal / SS / Medicare / net to the cent; MS to the whole dollar ADP uses.
 // CONFIDENTIAL payroll figures: they live only in this file.
 import fs from 'fs'; import vm from 'vm'; import path from 'path'; import { fileURLToPath } from 'url';
+import { rules } from './lib/payexact_ctx.mjs';   // patch PAYEXACT: the page's payroll rule
 let file = process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'index.html');
 if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');   /* the runner passes the build folder */
 const html = fs.readFileSync(file, 'utf8');
@@ -15,7 +16,7 @@ const win = { addEventListener: noop, removeEventListener: noop, document: { add
   _gcCommissionForPM: async () => ({ total: COMM, detail: [] }) };
 const ctx = vm.createContext(Object.assign(win, { window: win, setTimeout: noop, setInterval: noop, clearInterval: noop, clearTimeout: noop, MutationObserver: function(){ this.observe = noop; } }));
 ctx.self = ctx;
-vm.runInContext(pick('__GC_PAYROLL2__'), ctx);
+rules(ctx); vm.runInContext(pick('__GC_PAYROLL2__'), ctx);
 vm.runInContext(pick('__GC_MSTAX__'), ctx);
 const P = ctx.__GC_PAY; if (!P || !P.computeLine) throw new Error('engine not loaded');
 let pass = 0, fail = 0;
@@ -56,15 +57,16 @@ eq((await line(Object.assign({}, STEVEN_AUG, { payType: 'salary_commission', ann
 eq((await line(Object.assign({}, base, { filing: 'single', w4Form: '2019', allowances: 2, dependentsCredit: 999 }), { manual: 1000 })).fed, Math.round((1240 + 0.12 * (52000 - 8600 - 19900)) / 52 * 100) / 100, 'old W-4 2 allowances');
 eq((await line(Object.assign({}, base, { filing: 'married', multipleJobs: true }), { manual: 1000 })).fed, Math.round((1240 + 0.12 * (52000 - 28500)) / 52 * 100) / 100, 'step 2 table, no 1g');
 eq((await line(Object.assign({}, base, { filing: 'single', exemptFed: true }), { manual: 1000 })).fed, 0, 'exempt');
-/* SETHOURS (owner 11/10): Brittany is paid 13 hours a week when nobody clocked her in; a set value on the profile wins; clock-ins would win over both */
+/* PAYEXACT (owner 12/28: "any hourly employee now clocks in through the crm"): set hours are an estimate only; no clock-ins = 0.00, for every role. Before that —
+   SETHOURS (owner 11/10): Brittany is paid 13 hours a week when nobody clocked her in; a set value on the profile wins; clock-ins would win over both */
 /* NONAMES: the 13-hour default goes by ROLE (the Office Admin), never by her name */
 const BH = Object.assign({}, base, { name: 'Brittany Plunket', role: 'Office Admin', state: 'TN', workState: 'TN', filing: 'single', payType: 'hourly', hourlyRate: 20 });
 /* the CRM's people list (window._gcRoleHolders) says who holds the Office Admin role — stubbed here as the page has it */
 win._gcRoleHolders = { userOf: k => (k === BH.name || k === BH.email) ? { name: BH.name, role: 'Office Admin', active: true } : null, isActiveUser: u => !!u && u.active !== false };
-let L1 = await P.computeLine(BH, '2026-11-05', '2026-11-11', set, ytd, null, null); eq(L1.hours, 13, 'Brittany: 13 h default'); eq(L1.gross, 260, 'Brittany: $260');
-L1 = await P.computeLine(Object.assign({}, BH, { defaultWeeklyHours: 10 }), '2026-11-05', '2026-11-11', set, ytd, null, null); eq(L1.gross, 200, 'set hours 10 → $200');
+let L1 = await P.computeLine(BH, '2026-11-05', '2026-11-11', set, ytd, null, null); eq(L1.hours, 0, 'no clock-ins: 0 h, no usual hours'); eq(L1.gross, 0, 'no clock-ins: 0.00'); eq(L1.noClock, true, 'the check says there are no clock-ins');
+L1 = await P.computeLine(Object.assign({}, BH, { defaultWeeklyHours: 10 }), '2026-11-05', '2026-11-11', set, ytd, null, null); eq(L1.gross, 0, 'set hours 10 → an estimate, not pay');
 L1 = await P.computeLine(Object.assign({}, BH, { defaultWeeklyHours: 0 }), '2026-11-05', '2026-11-11', set, ytd, null, null); eq(L1.gross, 0, 'set hours cleared → nothing');
-L1 = await P.computeLine(BH, '2026-11-05', '2026-11-18', set, ytd, null, null); eq(L1.hours, 26, 'two weeks → 26 h');
+L1 = await P.computeLine(BH, '2026-11-05', '2026-11-18', set, ytd, null, null); eq(L1.hours, 0, 'two weeks → 0 h');
 L1 = await P.computeLine(Object.assign({}, BH, { name: 'Pat Hourly' }), '2026-11-05', '2026-11-11', set, ytd, null, null); eq(L1.gross, 0, 'others: no default');
 console.log((fail ? 'FAIL ' : 'OK ') + pass + ' passed, ' + fail + ' failed');
 process.exit(fail ? 1 : 0);

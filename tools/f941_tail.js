@@ -90,6 +90,7 @@ function payQuarterTag(x){ // an explicit "for which quarter" on a payment wins 
 function compute(opt){
   opt=opt||{};
   var set=opt.settings||{}, qi=qInfo(opt.year, opt.q);
+  if(typeof window!=='undefined' && window._gcPayExactCore) set=window._gcPayExactCore.setFor(set, qi.year+'-01-01');   /* patch PAYEXACT: the year's own figures */
   var ssBase=n2(set.ssWageBase)||184500, ssRate2=0.124, medRate2=0.029, addlRate=0.009,
       addlThr=n2(set.addlMedThreshold)||200000, futaRate=set.futaRate!=null?n2(set.futaRate):0.006,
       futaBase=n2(set.futaWageBase)||7000, sutaRate=set.sutaRate!=null?n2(set.sutaRate):0.027, sutaBase=n2(set.sutaWageBase)||7000;
@@ -229,7 +230,7 @@ function compute(opt){
   var ownerW2=0; yearRuns.forEach(function(r){ var pd=s(r.payDate).slice(0,10); if(pd<qi.from||pd>qi.to) return;
     (r.lines||[]).forEach(function(Ln){ if(Ln && Ln.status!=='denied' && s(Ln.payType)==='owner_draw' && lineKind(Ln)==='w2') ownerW2++; }); });
   if(ownerW2) info.push(ownerW2+' “Owner draw” check(s) had taxes withheld, so they are counted as W-2 wages (an S-corp owner’s salary). If GrayCo is an LLC/partnership and these are draws, they do not belong on Form 941 — ask the CPA.');
-  if(ssBase!==184500) info.push('Social Security wage base from ⚙ Payroll settings: '+money(ssBase)+' (the 2026 IRS figure is $184,500).');
+  if(ssBase!==184500 && yr==='2026') info.push('Social Security wage base from ⚙ Payroll settings: '+money(ssBase)+' (the 2026 IRS figure is $184,500).');
 
   // FUTA / SUTA estimates
   var futa={ rate:futaRate, base:futaBase, quarterWages:r2(futaQ), quarterTax:r2(futaQ*futaRate), ytdWages:r2(futaYtd), ytdTax:r2(futaYtd*futaRate), stored:r2(T.futaStored) };

@@ -138,36 +138,20 @@ function runPerYear(from, to){
 
 /* ── hours: regular vs overtime per work week (the page's hoursFor / weekSplit rules, PAYEM + CERTROLE) ─────────────── */
 function minutes(t){ var a = s(t).split(':'); return (+a[0] || 0) * 60 + (+a[1] || 0); }
-function rowHours(r){
-  if (!r || !s(r.clockIn) || !s(r.clockOut)) return 0;
-  var m = minutes(r.clockOut) - minutes(r.clockIn); if (m <= 0 && r.emergency) m += 1440; if (m <= 0) return 0;
-  var h = m / 60 - (n2(r.breakMins) > 0 ? n2(r.breakMins) / 60 : 0); return h > 0 ? h : 0;
-}
+function X(){ return root ? root._gcPayExactCore : require('./payexact.js'); }   /* patch PAYEXACT: the one payroll rule reads every punch */
+function rowHours(r){ var x = X().read(r || {}); return x.state === 'ok' ? x.mins / 60 : 0; }
 function weekSplit(total, emerg, otAfter){
   total = Math.max(0, n2(total)); otAfter = n2(otAfter) || 40;
   var em = Math.min(total, Math.max(0, n2(emerg))), over = Math.max(0, total - otAfter), prem = Math.min(total, em + over);
   return { total: r2(total), straight: r2(total - prem), em: r2(em), ot: r2(prem - em), premium: r2(prem), over: r2(over) };
 }
-/* one person's time-clock rows in a period → { reg, ot (all 1.5× hours), em, otOnly, cls, total, weeks, open } */
+/* one person's time-clock rows in a period → { reg, ot (all 1.5× hours), em, otOnly, cls, total, weeks, open } — patch PAYEXACT: the one payroll rule */
 function hours(sc, rows, from, to, otAfter){
-  var byWeek = {}, emWeek = {}, clWeek = {}, open = 0;
-  arr(rows).forEach(function(r){
-    var d = d10(r.date); if (!d || d < from || d > to || r.payroll === false) return;
-    if (s(r.clockIn) && !s(r.clockOut)) { open++; return; }
-    var h = rowHours(r); if (h <= 0) return;
-    var wk = workweekOf(sc, d); byWeek[wk] = (byWeek[wk] || 0) + h;
-    if (r.code === 'reqclass' || r.code === 'training') { clWeek[wk] = (clWeek[wk] || 0) + h; return; }
-    if (r.emergency) emWeek[wk] = (emWeek[wk] || 0) + h;
-  });
-  var reg = 0, ot = 0, em = 0, cls = 0, weeks = [];
-  Object.keys(byWeek).sort().forEach(function(wk){
-    var x = weekSplit(byWeek[wk], emWeek[wk] || 0, otAfter), c = Math.min(r2(clWeek[wk] || 0), x.straight);
-    reg += x.straight - c; cls += c; ot += x.premium; em += x.em;
-    weeks.push({ week: wk, total: x.total, reg: r2(x.straight - c), cls: r2(c), ot: x.premium, em: x.em, otOnly: x.ot });
-  });
-  return { reg: r2(reg), cls: r2(cls), ot: r2(ot), em: r2(em), otOnly: r2(ot - em), total: r2(reg + cls + ot), weeks: weeks, open: open };
+  var h = X().hours({ rows: rows, from: from, to: to, weekStartDay: dow(workweekOf(sc, from)), otAfter: otAfter }), cls = h.cls;
+  return { reg: r2(h.total - h.ot - cls), cls: cls, ot: h.ot, em: h.em, otOnly: h.otOnly, total: h.total, open: h.open.length + h.needs.length,
+    weeks: h.weeks.map(function(w){ return { week: w.week, total: w.total, reg: r2(w.total - w.ot - w.cls), cls: w.cls, ot: w.ot, em: w.em, otOnly: w.otOnly }; }) };
 }
-/* the rate in effect on a day (prof.rateHistory: the newest rate is on the profile; a period is paid at its LAST day's rate) */
+/* the rate in effect on a day (prof.rateHistory: the newest rate is on the profile). Hourly pay uses the rate of each day worked (payexact.js); a salary the one of the period's last day */
 function rateAsOf(prof, field, date){
   var cur = n2(prof && prof[field]), d = d10(date), hist = arr(prof && prof.rateHistory);
   var later = hist.filter(function(e){ return e.field === field && s(e.effective).slice(0, 10) > d; }).sort(function(a, b){ return s(a.effective).localeCompare(s(b.effective)); });
@@ -501,7 +485,13 @@ function snapRow(L){
     regHours: pt === 'hourly' ? r2(L.hours) : 0, otHours: pt === 'hourly' ? r2(L.otHours) : 0, rate: r2(L.rate), emHours: r2(L.emHours), clsHours: r2(L.clsHours),
     days: pt === 'day_rate' ? r2(L.dayCount) : 0, dayAmount: pt === 'day_rate' ? part(L, /^Day rate/) : 0,
     salary: part(L, /^Salary/), commission: part(L, /^Commission/), bonus: r2(n2(L.pmBonus) + part(L, /^Bonus$/)), reimbursement: r2(L.reimbursement),
-    gross: r2(L.gross), taxType: s(L.taxType) };
+    gross: r2(L.gross), taxType: s(L.taxType), payNote: payNote(L) };
+}
+/* patch PAYEXACT: what the hours columns cannot say: a correction of a paid week, two rates in one period (the note column of the ADP sheet) */
+function payNote(L){
+  var out = arr(L.corrections).map(function(c){ return 'Correction ' + s(c.from) + ' to ' + s(c.to) + ': ' + money(c.amount) + ' (in the gross)'; });
+  if (arr(L.rates).length > 1) out.push('Two rates: ' + arr(L.rates).map(function(x){ return n2(x.hours).toFixed(2) + ' h at ' + money(x.rate); }).join(', '));
+  return out.join('. ');
 }
 /* the snapshot taken when a run is approved (never rebuilt; a re-approval after an edit takes a new one) */
 function snapshot(run){
@@ -519,7 +509,7 @@ function adpRows(snap, cfg){
   cfg = cfg || {}; var fileNos = cfg.fileNos || {};
   return arr(snap && snap.rows).map(function(r){
     var is1099 = r.payType === 'contractor_1099' || r.taxType === '1099';
-    var row = Object.assign({}, r, { fileNo: s(fileNos[r.key]), notes: '', include: !(is1099 || r.payType === 'owner_draw'), edit: {}, fromRun: s(snap.runId) });
+    var row = Object.assign({}, r, { fileNo: s(fileNos[r.key]), notes: s(r.payNote), include: !(is1099 || r.payType === 'owner_draw'), edit: {}, fromRun: s(snap.runId) });
     if (is1099) row.why = '1099 — paid as a vendor, not through ADP payroll';
     if (r.payType === 'owner_draw') row.why = 'Owner draw — not ADP payroll';
     return row;

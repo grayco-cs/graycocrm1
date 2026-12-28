@@ -4,6 +4,7 @@
 // employee's check or a check already written. (2) the real payroll engine: a run reopened for edit is never retired
 // by PAYREPLACE. (3) the patched index.html carries the Edit wiring. Made-up people.
 import fs from 'fs'; import vm from 'vm'; import path from 'path'; import { fileURLToPath } from 'url';
+import { rules } from './lib/payexact_ctx.mjs';   // patch PAYEXACT: the page's payroll rule
 const here = path.dirname(fileURLToPath(import.meta.url));
 let file = process.argv[2] || path.join(here, '..', '..', 'index.html');
 if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');   /* the runner passes the build folder */
@@ -66,7 +67,7 @@ const src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).f
     localStorage: { getItem: () => null, setItem: noop }, _crm: { users: [] }, console: { log: noop, warn: noop, error: noop, info: noop },
     idbGet: async k => (k in data ? J(data[k]) : null), idbSet: async (k, v) => { data[k] = J(v); return true; } };
   const ctx = vm.createContext(Object.assign(win, { window: win, setTimeout: noop, setInterval: noop, clearInterval: noop, clearTimeout: noop, MutationObserver: function(){ this.observe = noop; } }));
-  vm.runInContext(src, ctx);
+  rules(ctx); vm.runInContext(src, ctx);
   const L = (st) => ({ empId: 'U1', name: 'Pat PM', gross: 1000, net: 800, status: st });
   const list = [{ id: 'PAID', status: 'paid', from: '2026-08-15', to: '2026-08-21', payDate: '2026-08-21', lines: [L('paid')] },
     { id: 'REOPEN', status: 'pending', reopenedForEdit: '2026-11-03T10:00:00Z', from: '2026-08-15', to: '2026-08-21', payDate: '2026-08-21', lines: [L('pending')] },

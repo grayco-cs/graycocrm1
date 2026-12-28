@@ -3,6 +3,7 @@
 // the default (Thursday → Wednesday, paid that Friday), the Monday → Sunday option (paid the Friday after) and an
 // old saved hours cut-off. Checks the period, the check date, the commission window and that hours are counted.
 import fs from 'fs'; import vm from 'vm'; import path from 'path'; import { fileURLToPath } from 'url';
+import { rules } from './lib/payexact_ctx.mjs';   // patch PAYEXACT: the page's payroll rule
 const file = process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'index.html');
 const html = fs.readFileSync(file, 'utf8');
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
@@ -19,7 +20,7 @@ const win = { addEventListener: noop, removeEventListener: noop,
   _crm: { users: [], projects: [] }, console: { log: noop, warn: noop, error: noop, info: noop } };
 const ctx = vm.createContext(Object.assign(win, { window: win, Date: FakeDate, setTimeout: noop, setInterval: noop, clearInterval: noop, clearTimeout: noop, MutationObserver: function(){ this.observe = noop; } }));
 ctx.self = ctx; vm.runInContext(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dayhere.js'), 'utf8'), ctx);   /* the page's own day helper */
-vm.runInContext(pick('patch PAYWEEK: ONE company pay schedule'), ctx);
+rules(ctx); vm.runInContext(pick('patch PAYWEEK: ONE company pay schedule'), ctx);
 vm.runInContext(pick('__GC_PAYROLL2__'), ctx);
 let pass = 0, fail = 0;
 const eq = (got, want, m) => { if (JSON.stringify(got) === JSON.stringify(want)) pass++; else { fail++; console.log('  FAIL ' + m + ' got ' + JSON.stringify(got) + ' want ' + JSON.stringify(want)); } };

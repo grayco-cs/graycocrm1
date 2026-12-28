@@ -30,54 +30,61 @@ function touched(run, note){
   run.history = (Array.isArray(run.history) ? run.history : []).concat([{ at: now, by: who(), action: 'line edited', note: note }]);
 }
 
+/* owner 11/12: "office can edit payroll lines" — admins + the office (master office login or an Office role); not in View as */
+W._gcPayOfficeEdit = function(){ try { if (W._gcVAS && W._gcVAS.active && W._gcVAS.active()) return false; if (W._gcIsOfficeFull && W._gcIsOfficeFull()) return true; var m = W._gcMeNow || {}; return /office/i.test(String(m.role || '') + ' ' + String(m.profile || '')); } catch (e) { return false; } };
 W._gcDraftEditLine = async function(runId, idx){
   var p = P(); if (!p) return;
-  if (!p.isAdmin()) { alert('Only an admin can edit payroll.'); return; }
+  if (!p.isAdmin() && !(W._gcPayOfficeEdit && W._gcPayOfficeEdit())) { alert('Only an admin or the office can edit payroll.'); return; }
   var all = await p.runs(), run = all.filter(function(r){ return r && String(r.id) === String(runId); })[0], L = run && (run.lines || [])[idx];
   if (!L) { alert('Could not find that pay line.'); return; }
   var profs = []; try { profs = await p.profiles(); } catch (e) {}
   var key = low(L.empId || L.userId), prof = (profs || []).filter(function(x){ return x && ((key && (low(x.userId) === key || low(x.id) === key)) || low(x.name) === low(L.name)); })[0];
   if (!prof || s(prof.payType) !== 'hourly') return otherEdit(runId, idx);
-  var rate = n2(prof.hourlyRate) || n2(L.rate), after = n2(prof.otAfter) || 40, mult = n2(prof.otMultiplier) || 1.5;
-  var was = r2(n2(L.hours) + n2(L.otHours));
+  var rate = (p.rateAsOf ? p.rateAsOf(prof, 'hourlyRate', run.to) : n2(prof.hourlyRate)) || n2(L.rate), after = n2(prof.otAfter) || 40, mult = n2(prof.otMultiplier) || 1.5;   /* patch PAYEM: the rate in effect (🎖 cert raise) */
+  var was = r2(n2(L.hours) + n2(L.otHours)), ck = null;
+  try { if (W._gcTimeClock && W._gcTimeClock.fresh) await W._gcTimeClock.fresh(); ck = await p.clockPay(prof, run.from, run.to, run.payDate, { skipRun: run.id }); } catch (e) { alert(String(e && e.message || e)); return; }   /* patch PAYEXACT: the hours are the time clock's */
   var old = D.getElementById('gc-draftedit-ov'); if (old) old.remove();
   var ov = D.createElement('div'); ov.id = 'gc-draftedit-ov'; ov.setAttribute('data-gc-keep', '1');
   ov.style.cssText = 'position:fixed;inset:0;z-index:2147483550;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;font-family:Arial,sans-serif;padding:16px';
   ov.innerHTML = '<div style="background:#fff;color:#111;border-radius:12px;width:min(440px,96vw);max-height:92vh;overflow:auto;padding:20px">'
     + '<div style="font-size:17px;font-weight:800">✏️ ' + esc(L.name) + ' — hours</div>'
     + '<div style="font-size:12px;color:#556;margin:2px 0 12px">Week ' + esc(run.from) + ' → ' + esc(run.to) + ' · ' + money(rate) + '/hr (from the profile)</div>'
-    + '<label style="font-size:11px;font-weight:700">Hours worked this week</label>'
-    + '<input data-de="hrs" type="number" step="0.01" min="0" inputmode="decimal" value="' + was + '" style="width:100%;padding:10px;border:1px solid #ccd;border-radius:7px;font-size:16px;text-align:right;margin:3px 0 10px">'
+    + '<label style="font-size:11px;font-weight:700">Hours worked, from the time clock</label>'
+    + '<div data-de="clock" style="font-size:12px;color:#475569;margin:2px 0 4px">To change them, fix the clock-in or clock-out in Timesheets.' + (ck.hours.needs.length ? ' <b>Needs a clock-out:</b> ' + ck.hours.needs.map(function(x){ return esc(x.date); }).join(', ') : '') + (W._gcOpenTimesheets ? ' <button data-de="ts" style="border:none;background:none;color:#2563eb;font-weight:700;cursor:pointer;padding:0;font-size:12px">Open Timesheets</button>' : '') + '</div>'
+    + '<input data-de="hrs" readonly type="number" step="0.01" min="0" inputmode="decimal" value="' + ck.hours.total + '" style="background:#f8fafc;"width:100%;padding:10px;border:1px solid #ccd;border-radius:7px;font-size:16px;text-align:right;margin:3px 0 10px">'
+    + '<label style="font-size:11px;font-weight:700">🚨 of those, emergency call-out (after hours) — paid 1.5×</label>'   /* patch PAYEM */
+    + '<input data-de="em" type="number" step="0.01" min="0" inputmode="decimal" value="' + r2(n2(L.emHours)) + '" style="width:100%;padding:10px;border:1px solid #ccd;border-radius:7px;font-size:16px;text-align:right;margin:3px 0 10px">'
     + '<div data-de="calc" style="background:#f1f5f9;border-radius:8px;padding:10px;font-size:13px;margin-bottom:12px"></div>'
     + '<div style="display:flex;gap:8px"><button data-de="save" style="flex:1;background:#166534;color:#fff;border:none;border-radius:8px;padding:11px;font-weight:800;cursor:pointer;font-size:14px">Save &amp; recalculate taxes</button>'
     + '<button data-de="cancel" style="background:#e5e7eb;border:none;border-radius:8px;padding:11px 16px;font-weight:700;cursor:pointer">Cancel</button></div>'
     + '<div data-de="msg" style="color:#b91c1c;font-size:12.5px;font-weight:700;margin-top:8px"></div></div>';
   D.body.appendChild(ov);
   var q = function(k){ return ov.querySelector('[data-de="' + k + '"]'); };
-  function split(){ var h = Math.max(0, n2(q('hrs').value)), ot = r2(Math.max(0, h - after)); return { reg: r2(h - ot), ot: ot, total: r2(h) }; }
-  function paint(){ var h = split(), g = r2(h.reg * rate + h.ot * rate * mult);
-    q('calc').innerHTML = 'Regular ' + h.reg.toFixed(2) + ' h × ' + money(rate) + (h.ot > 0 ? '<br>Overtime ' + h.ot.toFixed(2) + ' h × ' + money(rate) + ' × ' + mult : '') + '<br><b>Gross ' + money(g) + '</b> (was ' + money(L.gross) + ') — taxes are worked out again when you save.'; }
+  /* patch PAYEXACT: the engine's own figures for these hours, with the office's emergency part */
+  var ex0 = function(){ var e = Math.min(ck.hours.total, Math.max(0, n2(q('em').value))), x = { payDate: run.payDate, skipRun: run.id }; if (e !== r2(ck.hours.em)) x.emHours = e; return x; }, seq = 0;
+  async function paint(){ var my = ++seq, c = await p.clockPay(prof, run.from, run.to, run.payDate, ex0()); if (my !== seq || !ov.isConnected) return;
+    q('calc').innerHTML = (c.parts.map(function(g){ return (/^Emergency/.test(g.label) ? '🚨 ' : '') + esc(g.label) + ' ' + n2(g.hours).toFixed(2) + ' h' + (g.rate ? ' × ' + money(g.rate) : '') + ' = ' + money(g.amount); }).join('<br>') || 'No clock-ins') + '<br><b>Gross ' + money(c.gross) + '</b> (was ' + money(L.gross) + ') — taxes are worked out again when you save.'; }
   ov.addEventListener('input', paint); paint();
   ov.addEventListener('click', function(e){ if (e.target === ov) ov.remove(); });
   q('cancel').onclick = function(){ ov.remove(); };
+  if (q('ts')) q('ts').onclick = function(){ ov.remove(); W._gcOpenTimesheets(); };
   q('save').onclick = async function(){
     var b = q('save'); if (b.disabled) return; b.disabled = true; b.textContent = 'Working it out…';
     try {
-      var h = split(), gross = r2(h.reg * rate + h.ot * rate * mult);
       var fresh = await p.runs(), R = fresh.filter(function(r){ return r && String(r.id) === String(runId); })[0], X = R && (R.lines || [])[idx];
       if (!X) throw new Error('that run is not here any more');
       if (['draft', 'pending'].indexOf(s(R.status)) < 0) throw new Error('this run is ' + s(R.status) + ' now');
       var set = await p.settings(), yr = (p.yearOf && p.yearOf(R.payDate)) || s(R.payDate).slice(0, 4);
       var ytd = X.ytdBefore || (p.ytdFor ? p.ytdFor(fresh.filter(function(r){ return r !== R; }), prof.userId || prof.name, yr, R.payDate) : null);
-      var extras = {}; if (n2(X.bonus) > 0) extras.bonus = X.bonus; if (n2(X.reimbursement) > 0) extras.reimbursement = X.reimbursement;
-      var N = await p.computeLine(prof, R.from, R.to, set, ytd, gross, extras);
+      var extras = ex0(); if (n2(X.bonus) > 0) extras.bonus = X.bonus; if (n2(X.reimbursement) > 0) extras.reimbursement = X.reimbursement;
+      var N = await p.computeLine(prof, R.from, R.to, set, ytd, null, extras);
       if (!N) throw new Error('the payroll engine gave nothing back');
-      var parts = [{ label: 'Regular hours', amount: r2(h.reg * rate) }]; if (h.ot > 0) parts.push({ label: 'Overtime', amount: r2(h.ot * rate * mult) });
-      (N.grossParts || []).forEach(function(g){ if (g && g.label !== 'Manual amount') parts.push(g); });
+      var h = { total: r2(n2(N.hours) + n2(N.otHours)), em: r2(N.emHours) };   /* patch PAYEXACT */
       var before = { hours: X.hours, otHours: X.otHours, gross: X.gross, fed: X.fed, ss: X.ss, med: X.med, state: X.state, net: X.net };
       var keep = { status: X.status, checkNo: X.checkNo, edits: X.edits };
-      Object.assign(X, N, keep, { hours: h.reg, otHours: h.ot, rate: rate, grossParts: parts, ytdBefore: ytd });
-      X.edits = (Array.isArray(X.edits) ? X.edits : []).concat([{ at: new Date().toISOString(), by: who(), note: 'hours ' + was + ' → ' + h.total, before: before }]);
+      var wasEm = r2(n2(X.emHours));
+      Object.assign(X, N, keep, { ytdBefore: ytd });
+      X.edits = (Array.isArray(X.edits) ? X.edits : []).concat([{ at: new Date().toISOString(), by: who(), note: 'hours ' + was + ' → ' + h.total + (h.em !== wasEm ? ' · 🚨 emergency ' + wasEm + ' → ' + h.em : ''), before: before }]);
       touched(R, 'hours changed by ' + who() + ' for ' + s(X.name) + ' from ' + was + ' to ' + h.total + ' (gross ' + money(before.gross) + ' → ' + money(X.gross) + ', net ' + money(before.net) + ' → ' + money(X.net) + ')');
       await p.saveRuns(fresh);
       ov.remove(); rerender();

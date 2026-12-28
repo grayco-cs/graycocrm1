@@ -5,16 +5,18 @@
    · A punch (timesheets / gc_timeclock_<e-mail>) may carry jobSegs: [{ pid, at: 'HH:MM', code?, by? }] — the job picker on the
      clock-in (tools/costcodes_labor.js). A segment runs from its "at" to the next segment's "at" (or the clock-out). Time before
      the first segment, and punches without segments (every punch from before this patch), are "no job" — never on a job.
-   · Only closed punches (clocked out) count. A 🚨 call-out is costed at 1.5×. Straight time only (overtime is not split per job).
+   · patch PAYEXACT: which punches count, and their minutes, come from the one payroll rule (_lib/payexact.js) — closed punches, past
+     midnight too; a clock-out the CRM filled in counts once the office confirmed it. A 🚨 call-out is costed at 1.5×.
    · Rate: hourly → the hourly rate in effect that day (payrollProfiles.hourlyRate + rateHistory, else users_private.hourlyRate);
      day rate → the day rate shared over that day's segments by hours; salaried / owner / commission / no rate → hours shown,
      not costed ("not costed" hours on the job).
-   · Weekly overtime (over 40 h in payroll's work week — Monday–Sunday only when no payroll settings are passed — hourly people): the half-time premium at the person's average rate that week,
+   · Weekly overtime (over the person's own line, 40 h when none, in payroll's work week — Monday–Sunday only when no payroll settings are passed — hourly people): the overtime premium at the person's average rate that week,
      shared over the jobs worked that week by hours ("OT premium"). $ per person only for company-wide viewers (strip).
    · Code: the PM's pick on the job (job.ccMap['lab:<punch id>:<n>']) › the segment's own code (set at clock-in from the
      scheduled entry's trade or the person's default) › the person's default (gc_cost_codes.people) › Unassigned ('').
    ============================================================================ */
 'use strict';
+const X = require('./payexact.js');
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function arr(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } } return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
@@ -60,10 +62,10 @@ function payOf(u, prof, priv, date){
 }
 /* the segments of one closed punch: [{ i, pid, code, mins }] (+ the minutes on no job) */
 function segsOf(p){
-  const a = toMin(p.clockIn); let b = toMin(p.clockOut);
-  if (!isFinite(a) || !isFinite(b)) return null;
-  if (b <= a && p.emergency) b += 1440; if (b <= a) return null;
-  const L = arr(p.jobSegs).map(function(x, i){ return { i: i, pid: s(x.pid), code: code6(x.code), at: toMin(x.at) }; }).filter(function(x){ return isFinite(x.at); }).sort(function(x, y){ return x.at - y.at || x.i - y.i; });
+  const r = X.read(p), a = toMin(p.clockIn);   /* patch PAYEXACT */
+  if ((r.state !== 'ok' && p.payroll !== false) || !isFinite(a)) return null;
+  let b = toMin(p.clockOut); if (!isFinite(b)) return null; if (b < a) b += 1440; if (b <= a) return null;
+  const L = arr(p.jobSegs).map(function(x, i){ let at = toMin(x.at); if (isFinite(at) && b > 1440 && at < a) at += 1440; return { i: i, pid: s(x.pid), code: code6(x.code), at: at }; }).filter(function(x){ return isFinite(x.at); }).sort(function(x, y){ return x.at - y.at || x.i - y.i; });
   const out = []; let noJob = 0;
   if (!L.length) return { segs: [], noJob: b - a };
   if (L[0].at > a) noJob += Math.min(b, L[0].at) - a;
@@ -97,12 +99,12 @@ function compute(d, opt){
     const u = personOf(p.user, people), prof = profileOf(u, profiles), pay = payOf(u, prof, u ? obj(priv[s(u.id)]) : null, p.date);
     const dayMins = sg.segs.reduce(function(t, x){ return t + x.mins; }, 0) + sg.noJob;
     const wkey = pay.kind === 'hourly' ? low((u && u.id) || p.user) + '|' + wkOf(p.date) : '';
-    if (wkey) { const W = wk[wkey] || (wk[wkey] = { hours: 0, rateSum: 0, rateH: 0, jobH: 0 }); W.hours += dayMins / 60; if (!p.emergency) { W.rateSum += pay.rate * dayMins / 60; W.rateH += dayMins / 60; } }
+    if (wkey) { const W = wk[wkey] || (wk[wkey] = { hours: 0, rateSum: 0, rateH: 0, jobH: 0 }); W.otAt = n2(prof && prof.otAfter) || 40; W.mult = n2(prof && prof.otMultiplier) || 1.5; W.hours += dayMins / 60; if (!p.emergency) { W.rateSum += pay.rate * dayMins / 60; W.rateH += dayMins / 60; } }
     sg.segs.forEach(function(x){ recs.push({ p: p, u: u, pay: pay, x: x, dayMins: dayMins, wkey: wkey }); if (wkey && !p.emergency) wk[wkey].jobH += x.mins / 60; });
   });
-  /* weekly overtime (over 40 h, Monday–Sunday): the half-time premium at the person's average rate that week, spread over the
+  /* weekly overtime (over 40 h, Monday–Sunday): the overtime premium at the person's average rate that week, spread over the
      jobs worked that week by their hours ("OT premium"); a 🚨 call-out is already paid 1.5× and takes no share */
-  Object.keys(wk).forEach(function(k){ const W = wk[k], ot = Math.max(0, W.hours - 40); W.prem = ot > 0 && W.rateH > 0 && W.jobH > 0 ? ot * 0.5 * (W.rateSum / W.rateH) : 0; });
+  Object.keys(wk).forEach(function(k){ const W = wk[k], ot = Math.min(W.rateH, Math.max(0, W.hours - W.otAt)); W.prem = ot > 0 && W.rateH > 0 && W.jobH > 0 ? ot * (W.mult - 1) * (W.rateSum / W.rateH) : 0; });
   recs.forEach(function(r){
     const p = r.p, u = r.u, pay = r.pay, x = r.x;
     if (want && !want[x.pid]) return;

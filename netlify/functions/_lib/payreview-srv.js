@@ -3,7 +3,7 @@
    THE PAYROLL DRAFT (decision 5): srvjobs-scheduled.js (every 15 minutes) calls run(). At 6 AM Central or later on the day after a
    period's cut-off (every 2 weeks — _lib/payreview.js sched / draftDue), with nobody logged in, the server figures the draft:
      · hours from the time clock (gc_kv "timesheets" + each crew member's "gc_timeclock_<e-mail>"), regular vs overtime PER WORK WEEK
-       (over 40 in a 7-day work week, 🚨 emergency 1.5× never stacked, class hours apart), at the rate in effect on the period's last day;
+       (over 40 in a 7-day work week, 🚨 emergency 1.5× never stacked, class hours apart), at the rate of each day worked (_lib/payexact.js);
      · salary ÷ 26; commission from the ONE calculator (payreview.commissionPlan: the confirmed contract, else the job pay structure —
        payable when the customer pays);
      · GROSS PAY AND HOURS ONLY — no withholding, no net pay (ADP does taxes and deductions, decision 2);
@@ -19,6 +19,7 @@
    approves "5:00 PM is right" or fixes the entry in 🕐 Timesheets). Nothing is texted or e-mailed. */
 'use strict';
 const PR = require('./payreview.js');
+const X = require('./payexact.js');   /* patch PAYEXACT: the one payroll rule */
 const STORE = 'gc_payreview';
 const WHO = { ok: true, email: 'automation@grayco-cs.com', name: 'CRM (server payroll)', role: 'system', server: true };
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -55,20 +56,23 @@ const D = {
     put: async function(key, value){ const r = await fetch(sbUrl() + '/rest/v1/gc_lead_inbox_kv?on_conflict=key', { method: 'POST', headers: H({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
       body: JSON.stringify({ key: key, value: value, updated_at: new Date(D.now()).toISOString() }) }); if (!r.ok) throw new Error('store write ' + r.status); return true; }
   },
-  card: async function(o){ return D.core().queueApproval(o); }
+  card: async function(o){ return D.core().queueApproval(o); },
+  /* patch PAYEXACT: an office person confirmed the clock-out the CRM filled in (an entry the office changed since then is left alone) */
+  clockOk: async function(id, out, by, at){
+    const A = require('./autoclockout.js').make({ now: D.now, sb: function(p, o){ o = o || {}; return fetch(sbUrl() + '/rest/v1/' + p, Object.assign({}, o, { headers: H(o.headers) })); } });
+    return A.apply(await A.load(), id, function(e){ if (e.manual || e.outOk || s(e.clockOut) !== out) return false; e.outOk = true; e.outOkBy = by; e.outOkAt = at; e.updatedAt = at; e.savedAt = at; return true; });
+  }
 };
 
-/* the person a time-clock entry belongs to (the clock stores the signed-in name, or the e-mail's first part) */
+/* the person a time-clock entry belongs to (the clock stores the signed-in name, or the e-mail's first part); patch PAYEXACT: every punch
+   once, the newest copy wins (_lib/payexact.js), entries an office person deleted stay out */
 function sameName(a, b){ return !!low(a) && low(a) === low(b); }
-function entriesFor(prof, user, lists){
-  const em = low(prof.email || (user && user.email)), nm = s(prof.name), slug = em.replace(/[^a-z0-9]/g, '_'), seen = {}, out = [];
-  lists.forEach(function(L){
-    L.list.forEach(function(e){
-      const mine = L.key === 'timesheets' ? (sameName(e.user, nm) || (em && (low(e.user) === em || low(e.user) === em.split('@')[0]))) : L.key === 'gc_timeclock_' + slug;
-      if (!mine || !s(e.id) || seen[e.id]) return; seen[e.id] = 1; out.push(e);
-    });
-  });
-  return out;
+function entriesFor(prof, user, lists, tomb, names){
+  const slug = low(prof.email || (user && user.email)).replace(/[^a-z0-9]/g, '_'), own = {};
+  lists.forEach(function(L){ if (L.key !== 'timesheets' && slug && L.key === 'gc_timeclock_' + slug) L.list.forEach(function(e){ own[s(e.id)] = 1; }); });
+  const t = obj(tomb);
+  return X.punches(lists.map(function(L){ return L.key === 'timesheets' || L.key === 'gc_timeclock_' + slug ? L.list : []; }), function(id){ return !!t['timesheets:' + id]; })
+    .filter(function(e){ return own[s(e.id)] || X.isMine(e, prof, user, names); });
 }
 function userOf(prof, users){ return users.find(function(u){ return (prof.userId && s(u.id) === s(prof.userId)) || (prof.email && low(u.email) === low(prof.email)) || sameName(u.name, prof.name); }) || null; }
 
@@ -106,18 +110,19 @@ function lineFor(prof, ctx){
     grossParts: parts, trace: trace, flags: flags, status: 'pending', source: 'server', grossOnly: true };
   function add(label, amount, extra){ amount = r2(amount); if (!amount) return; parts.push(Object.assign({ label: label, amount: amount }, extra || {})); L.gross = r2(L.gross + amount); }
   if (pt === 'hourly') {
-    const h = PR.hours(sc, entriesFor(prof, u, ctx.lists), per.start, per.end, prof.otAfter), rate = PR.rateAsOf(prof, 'hourlyRate', per.end), mult = n2(prof.otMultiplier || prof.otMult) || 1.5;
-    L.hours = r2(h.reg + h.cls); L.otHours = h.ot; L.emHours = h.em; L.clsHours = h.cls; L.rate = rate;
-    if (h.open) flags.push(h.open + ' punch' + (h.open === 1 ? '' : 'es') + ' still open (no clock-out) — not counted');
-    if (!rate) flags.push('No hourly rate on file — enter it on Payroll → Employees');
-    else {
-      add('Regular hours', h.reg * rate, { hours: h.reg, rate: rate });
-      if (h.cls) { const cr = n2(prof.classRate) || rate; add('Class / training hours', h.cls * cr, { hours: h.cls, rate: cr }); if (!n2(prof.classRate)) flags.push('Class hours paid at the regular rate (no class rate on file) — check with ADP / your CPA (blended overtime rate)'); }
-      if (h.em) add('Emergency call-out 1.5×', h.em * rate * 1.5, { hours: h.em, rate: r2(rate * 1.5) });
-      if (h.otOnly) add('Overtime', h.otOnly * rate * mult, { hours: h.otOnly, rate: r2(rate * mult) });
-    }
-    trace.push({ label: 'Hours by work week', detail: h.weeks.map(function(w){ return w.week + ': ' + w.total + ' h (' + w.reg + ' reg' + (w.otOnly ? ', ' + w.otOnly + ' OT' : '') + (w.em ? ', ' + w.em + ' 🚨' : '') + (w.cls ? ', ' + w.cls + ' class' : '') + ')'; }).join(' · ') || 'no hours' });
-    if (!h.total && !h.open) flags.push('No time-clock hours this period');
+    /* patch PAYEXACT: the one payroll rule (hours from the clock only, the rate of each day worked, paid weeks corrected here) */
+    const names = {}; ctx.users.forEach(function(x){ names[low(x.name)] = 1; });
+    const p = X.person({ prof: prof, rows: entriesFor(prof, u, ctx.lists, ctx.tomb, names), from: per.start, to: per.end, weekStartDay: PR.dow(per.start), classRate: ctx.classRate, runs: ctx.runs, today: ctx.today, nowMin: ctx.nowMin }), h = p.hours;
+    L.hours = h.reg; L.otHours = h.ot; L.emHours = h.em; L.clsHours = h.cls; L.rate = p.rate;
+    L.clock = p.clock; L.corrections = p.corrections; L.rates = p.rates; L.needsOut = h.needs; L.openNow = h.open;
+    p.parts.forEach(function(x){ add(x.label, x.amount, Object.assign({}, x, { label: undefined, amount: undefined })); }); L.gross = r2(p.gross);
+    if (h.needs.length) flags.push('Needs a clock-out: ' + h.needs.map(function(x){ return x.date; }).join(', ') + ' — no pay for ' + (h.needs.length === 1 ? 'it' : 'them') + ' until the office enters the time');
+    if (h.open.length) flags.push('On the clock now (' + h.open.map(function(x){ return x.date + ' since ' + x.clockIn; }).join(', ') + ') — not in these hours');
+    if (!n2(prof.hourlyRate) && !n2(p.rate)) flags.push('No hourly rate on file — enter it on Payroll → Employees');
+    p.corrections.forEach(function(c){ trace.push({ label: 'Correction for ' + c.from + ' → ' + c.to, detail: c.why, amt: c.amount }); });
+    if (p.rates.length > 1) trace.push({ label: 'Rate of each day worked', detail: p.rates.map(function(x){ return x.hours + ' h at ' + PR.money(x.rate); }).join(' · ') });
+    trace.push({ label: 'Hours by work week', detail: h.weeks.map(function(w){ return w.week + ': ' + w.total + ' h (' + r2(w.total - w.ot - w.cls) + ' reg' + (w.otOnly ? ', ' + w.otOnly + ' OT' : '') + (w.em ? ', ' + w.em + ' 🚨' : '') + (w.cls ? ', ' + w.cls + ' class' : '') + ')'; }).join(' · ') || 'no clock-ins' });
+    if (!h.total && !h.open.length && !h.needs.length) flags.push('No time-clock hours this period');
   }
   if (pt === 'salary' || pt === 'salary_commission') {
     const a = PR.rateAsOf(prof, 'annualSalary', per.end);
@@ -140,21 +145,24 @@ function lineFor(prof, ctx){
 }
 
 async function load(){
-  const kv = await D.kv(['payrollSettings', 'payrollProfiles', 'payrollRuns', 'timesheets', 'users', 'gc_commission_paid']);
+  const kv = await D.kv(['payrollSettings', 'payrollProfiles', 'payrollRuns', 'timesheets', 'users', 'gc_commission_paid', 'gc_tombstones', 'gc_cert_plan']);
   const data = await D.core().crmData(true);
   let tc = []; try { tc = await D.timeclocks(); } catch (e) { tc = []; }
   const lists = [{ key: 'timesheets', list: arr(kv.timesheets) }].concat(tc.filter(function(r){ return /^gc_timeclock_[a-z0-9_]+$/.test(s(r.key)); }).map(function(r){ return { key: r.key, list: arr(r.value) }; }));
   let pc = {}; try { pc = await D.store.get('gc_paycontract'); } catch (e) { pc = {}; }
   return { settings: obj(kv.payrollSettings), profiles: arr(kv.payrollProfiles), runs: arr(kv.payrollRuns), users: arr(kv.users).length ? arr(kv.users) : arr(data.users), lists: lists,
-    paidLog: obj(kv.gc_commission_paid), data: data, pays: arr(data.projectPayments), plans: obj(pc.people), tba: obj(pc.tba) };
+    paidLog: obj(kv.gc_commission_paid), data: data, pays: arr(data.projectPayments), plans: obj(pc.people), tba: obj(pc.tba), tomb: obj(kv.gc_tombstones), classRate: n2(obj(kv.gc_cert_plan).classRate) };
 }
 function runExists(runs, per){
   return runs.some(function(r){ return !/denied|void|deleted|cancel/i.test(s(r.status)) && !(r.auto === true && s(r.status) === 'draft' && s(r.id).indexOf('PRauto_') !== 0) &&
     ((s(r.from) === per.start && s(r.to) === per.end) || s(r.payDate).slice(0, 10) === per.payday); });
 }
+/* the Central day and minute of a moment */
+function PR_DAY(iso){ const w = require('./autoclockout.js').wall(Date.parse(iso)); return { day: w.day, min: w.min }; }
 /* build the draft for a period (pure over the loaded data) */
 function buildDraft(L, per, iso){
-  const sc = PR.sched(L.settings), ctx = { sc: sc, per: per, users: L.users, lists: L.lists, data: L.data, pays: L.pays, plans: L.plans, tba: L.tba, paidLog: L.paidLog, payplan: D.payplan() };
+  const sc = PR.sched(L.settings), ctx = { sc: sc, per: per, users: L.users, lists: L.lists, data: L.data, pays: L.pays, plans: L.plans, tba: L.tba, paidLog: L.paidLog, payplan: D.payplan(),
+    runs: L.runs, tomb: L.tomb, classRate: L.classRate, today: PR_DAY(iso).day, nowMin: PR_DAY(iso).min };
   const profs = L.profiles.filter(function(p){ return p && p.active !== false && low(p.payType) !== 'owner_draw' && !PR.is1099(p); });   /* PAYBIWEEKLY: every 1099 (a day-rate 1099 too) is a vendor — never on the W-2 draft / ADP file */
   const lines = profs.map(function(p){ return lineFor(p, ctx); }).filter(function(l){ return l.gross > 0 || l.flags.length; });
   const id = 'PRsrv_' + per.payday;
@@ -217,7 +225,12 @@ async function clockoutReview(rec){ try { return !!(await D.card(clockoutCard(re
 async function onApproved(item, now){
   const k = s(item && item.kind);
   if (k === 'pay_draft') return require('./srvapply.js').onApproved(item, now);
-  if (k === 'clockout_review') return { ok: true, applied: 'reviewed', sent: false, note: 'Clock-out reviewed — fix the time in 🕐 Timesheets if it was wrong.' };
+  if (k === 'clockout_review') {
+    /* patch PAYEXACT: "5:00 PM is right" is written on the time-clock entry, so its hours count */
+    const c = obj(obj(item.meta).clockout);
+    if (s(c.id) && s(c.out)) { try { await D.clockOk(s(c.id), s(c.out), s((arr(item.approvals).slice(-1)[0] || {}).by) || 'office', new Date(now || D.now()).toISOString()); } catch (e) { return { ok: false, error: 'The time clock could not be saved just now. Approve it again in a minute.' }; } }
+    return { ok: true, applied: 'reviewed', sent: false, note: s(c.out) ? 'The clock-out is confirmed and counts for payroll.' : 'Clock-out reviewed — set the time in 🕐 Timesheets if it was not entered yet.' };
+  }
   return { ok: false, error: 'Nothing to do for this card.' };
 }
 module.exports = { run, drafts, markApplied, buildDraft, lineFor, cardFor, clockoutCard, clockoutReview, onApproved, entriesFor, structureJobs, jobOf, load, STORE, WHO, D };

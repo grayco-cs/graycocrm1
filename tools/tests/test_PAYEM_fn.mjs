@@ -3,6 +3,7 @@
 // 🎖 CERTPLAN's ⏱ calculator (weekPay) agreeing with it on every week. Also: a 🎖 cert raise paid from its start date, the 🏆 PM
 // year-end bonus as a supplemental earning. Made-up people and figures only.
 import fs from 'fs'; import vm from 'vm'; import path from 'path'; import { fileURLToPath } from 'url';
+import { rules } from './lib/payexact_ctx.mjs';   // patch PAYEXACT: the page's payroll rule
 const file = process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'index.html');
 const html = fs.readFileSync(file, 'utf8');
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
@@ -15,7 +16,7 @@ const win = { addEventListener: noop, removeEventListener: noop,
   _crm: { users: [] }, console: { log: noop, warn: noop, error: noop, info: noop } };
 const ctx = vm.createContext(Object.assign(win, { window: win, setTimeout: noop, setInterval: noop, clearInterval: noop, clearTimeout: noop, MutationObserver: function(){ this.observe = noop; } }));
 ctx.self = ctx;
-vm.runInContext(pick('patch PAYWEEK: ONE company pay schedule'), ctx);
+rules(ctx); vm.runInContext(pick('patch PAYWEEK: ONE company pay schedule'), ctx);
 vm.runInContext(pick('__GC_PAYROLL2__'), ctx);
 const P = ctx.__GC_PAY;
 /* 🎖 CERTPLAN's own weekPay, as written in index.html, run against the same window */
