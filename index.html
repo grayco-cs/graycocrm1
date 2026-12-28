@@ -24379,7 +24379,7 @@ function _sfReview(body,v){
 window._addSubFromForm=function(){
   var ov=document.createElement("div");ov.id="_subFormOverlay";
   ov.style.cssText="position:fixed;inset:0;background:rgba(8,15,28,.75);z-index:1000000;display:flex;align-items:center;justify-content:center;font-family:Inter,sans-serif;padding:16px";
-  ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#0f1d2f;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center"><div style="font-weight:800;font-size:15px">\uD83D\uDCCB Add / Update Sub from Form</div><button id="_sfClose" style="background:none;border:none;color:#9bb3d1;font-size:18px;cursor:pointer">\u2715</button></div><div id="_sfBody" style="padding:18px"><div style="font-size:12px;color:#6b8ab5;margin-bottom:12px">Upload a completed GrayCo Subcontractor Onboarding Form (PDF). The info reads in automatically \u2014 review it, then save. Their W-9 &amp; insurance dates start feeding the To-Do list.</div><label style="display:block;border:2px dashed #c4a469;border-radius:10px;padding:26px;text-align:center;cursor:pointer;color:#1e3a5f;font-weight:600;font-size:13px">\uD83D\uDCCE Choose completed form (PDF)<input type="file" id="_sfFile" accept=".pdf" style="display:none"></label></div></div>';
+  ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#fff;color:#1c1917;border-bottom:3px solid #D4A017;padding:14px 18px;display:flex;justify-content:space-between;align-items:center"><div style="font-weight:800;font-size:15px">\uD83D\uDCCB Add / Update Sub from Form</div><button id="_sfClose" style="background:none;border:none;color:#57534e;font-size:18px;cursor:pointer">\u2715</button></div><div id="_sfBody" style="padding:18px"><div style="font-size:12px;color:#6b8ab5;margin-bottom:12px">Upload a completed GrayCo Subcontractor Onboarding Form (PDF). The info reads in automatically \u2014 review it, then save. Their W-9 &amp; insurance dates start feeding the To-Do list.</div><label style="display:block;border:2px dashed #c4a469;border-radius:10px;padding:26px;text-align:center;cursor:pointer;color:#1e3a5f;font-weight:600;font-size:13px">\uD83D\uDCCE Choose completed form (PDF)<input type="file" id="_sfFile" accept=".pdf" style="display:none"></label></div></div>';
   document.body.appendChild(ov);
   var cl=document.getElementById("_sfClose");if(cl)cl.onclick=function(){ov.remove();};
   ov.onclick=function(e){if(e.target===ov)ov.remove();};
@@ -24455,7 +24455,7 @@ window._renderSubPricing=function(mount){
 window._subPricing=function(){
   var ov=document.createElement("div");ov.id="_subPriceOverlay";
   ov.style.cssText="position:fixed;inset:0;background:rgba(8,15,28,.75);z-index:1000000;display:flex;align-items:center;justify-content:center;font-family:Inter,sans-serif;padding:16px";
-  ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:640px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#0f1d2f;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center"><div style="font-weight:800;font-size:15px">\uD83D\uDCB2 Sub Pricing \u2014 trade & item rates</div><button id="_spClose" style="background:none;border:none;color:#9bb3d1;font-size:18px;cursor:pointer">\u2715</button></div><div id="_spBody" style="padding:18px"><div style="padding:20px;text-align:center;color:#6b8ab5">Loading subs\u2026</div></div></div>';
+  ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:640px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#fff;color:#1c1917;border-bottom:3px solid #D4A017;padding:14px 18px;display:flex;justify-content:space-between;align-items:center"><div style="font-weight:800;font-size:15px">\uD83D\uDCB2 Sub Pricing \u2014 trade & item rates</div><button id="_spClose" style="background:none;border:none;color:#57534e;font-size:18px;cursor:pointer">\u2715</button></div><div id="_spBody" style="padding:18px"><div style="padding:20px;text-align:center;color:#6b8ab5">Loading subs\u2026</div></div></div>';
   document.body.appendChild(ov);
   var cl=document.getElementById("_spClose");if(cl)cl.onclick=function(){ov.remove();};
   ov.onclick=function(e){if(e.target===ov)ov.remove();};
@@ -24533,7 +24533,7 @@ window._ehFinalize=function(estId){
 window._estHub=function(){
   var ov=document.createElement("div");ov.id="_ehOverlay";
   ov.style.cssText="position:fixed;inset:0;background:rgba(8,15,28,.75);z-index:1000000;display:flex;align-items:center;justify-content:center;font-family:Inter,sans-serif;padding:16px";
-  ov.innerHTML='<div style="background:#f7f9fb;border-radius:14px;max-width:680px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#0f1d2f;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0"><div style="font-weight:800;font-size:15px">\uD83D\uDCCB Estimates by Project</div><button id="_ehClose" style="background:none;border:none;color:#9bb3d1;font-size:18px;cursor:pointer">\u2715</button></div><div style="padding:8px 18px;font-size:11px;color:#6b8ab5;background:#eef2f7">Drafts, finals &amp; change orders for every job. Finalizing files a copy straight into that job\u2019s Documents.</div><div id="_ehBody" style="padding:16px"><div style="padding:30px;text-align:center;color:#6b8ab5">Loading estimates\u2026</div></div></div>';
+  ov.innerHTML='<div style="background:#f7f9fb;border-radius:14px;max-width:680px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#fff;color:#1c1917;border-bottom:3px solid #D4A017;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0"><div style="font-weight:800;font-size:15px">\uD83D\uDCCB Estimates by Project</div><button id="_ehClose" style="background:none;border:none;color:#57534e;font-size:18px;cursor:pointer">\u2715</button></div><div style="padding:8px 18px;font-size:11px;color:#6b8ab5;background:#eef2f7">Drafts, finals &amp; change orders for every job. Finalizing files a copy straight into that job\u2019s Documents.</div><div id="_ehBody" style="padding:16px"><div style="padding:30px;text-align:center;color:#6b8ab5">Loading estimates\u2026</div></div></div>';
   document.body.appendChild(ov);
   var cl=document.getElementById("_ehClose");if(cl)cl.onclick=function(){ov.remove();};
   ov.onclick=function(e){if(e.target===ov)ov.remove();};
@@ -24752,7 +24752,7 @@ function _ieToIso(mmdd,yr){var p=String(mmdd).split("/");if(p.length<2)return ""
 window._importEstimate=function(){
   var ov=document.createElement("div");ov.id="_ieOverlay";
   ov.style.cssText="position:fixed;inset:0;background:rgba(8,15,28,.75);z-index:1000000;display:flex;align-items:center;justify-content:center;font-family:Inter,sans-serif;padding:16px";
-  ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:580px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#0f1d2f;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center"><div style="font-weight:800;font-size:15px">\uD83D\uDCC4 Import Estimate (Google Doc / PDF)</div><button id="_ieClose" style="background:none;border:none;color:#9bb3d1;font-size:18px;cursor:pointer">\u2715</button></div><div id="_ieBody" style="padding:18px"><button id="_iePasteBtn" style="width:100%;padding:11px;margin-bottom:14px;background:#16a34a;color:#fff;border:none;border-radius:8px;font-weight:700;font-size:13px;cursor:pointer">\uD83D\uDCC4 Paste or upload estimate text (no Google setup needed) \u2192</button><div style="font-size:12px;color:#6b8ab5;margin-bottom:12px">Or export your Google Doc estimate as PDF and upload it. It reads the scope, total, draw schedule, and tentative schedule \u2014 then builds the job, estimate, schedule, and files the proposal.</div><label style="display:block;border:2px dashed #c4a469;border-radius:10px;padding:26px;text-align:center;cursor:pointer;color:#1e3a5f;font-weight:600;font-size:13px">\uD83D\uDCCE Choose estimate file (PDF, Word, or notes .txt)<input type="file" id="_ieFile" accept=".pdf,.doc,.docx,.txt,.text,.csv,.rtf,.md" style="display:none"></label><div style="text-align:center;color:#6b8ab5;font-size:12px;margin:10px 0">\u2014 or paste from Google Docs / iPhone Notes \u2014</div><textarea id="_iePaste" placeholder="Paste estimate text here..." style="width:100%;min-height:100px;border:1px solid #c4a469;border-radius:8px;padding:10px;font-size:13px;box-sizing:border-box"></textarea><button id="_iePasteBtn" style="margin-top:8px;width:100%;padding:10px;border:none;border-radius:8px;background:#0f1d2f;color:#fff;font-weight:700;cursor:pointer">Read pasted text</button></div></div>';
+  ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:580px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#fff;color:#1c1917;border-bottom:3px solid #D4A017;padding:14px 18px;display:flex;justify-content:space-between;align-items:center"><div style="font-weight:800;font-size:15px">\uD83D\uDCC4 Import Estimate (Google Doc / PDF)</div><button id="_ieClose" style="background:none;border:none;color:#57534e;font-size:18px;cursor:pointer">\u2715</button></div><div id="_ieBody" style="padding:18px"><button id="_iePasteBtn" style="width:100%;padding:11px;margin-bottom:14px;background:#16a34a;color:#fff;border:none;border-radius:8px;font-weight:700;font-size:13px;cursor:pointer">\uD83D\uDCC4 Paste or upload estimate text (no Google setup needed) \u2192</button><div style="font-size:12px;color:#6b8ab5;margin-bottom:12px">Or export your Google Doc estimate as PDF and upload it. It reads the scope, total, draw schedule, and tentative schedule \u2014 then builds the job, estimate, schedule, and files the proposal.</div><label style="display:block;border:2px dashed #c4a469;border-radius:10px;padding:26px;text-align:center;cursor:pointer;color:#1e3a5f;font-weight:600;font-size:13px">\uD83D\uDCCE Choose estimate file (PDF, Word, or notes .txt)<input type="file" id="_ieFile" accept=".pdf,.doc,.docx,.txt,.text,.csv,.rtf,.md" style="display:none"></label><div style="text-align:center;color:#6b8ab5;font-size:12px;margin:10px 0">\u2014 or paste from Google Docs / iPhone Notes \u2014</div><textarea id="_iePaste" placeholder="Paste estimate text here..." style="width:100%;min-height:100px;border:1px solid #c4a469;border-radius:8px;padding:10px;font-size:13px;box-sizing:border-box"></textarea><button id="_iePasteBtn" style="margin-top:8px;width:100%;padding:10px;border:none;border-radius:8px;background:#0f1d2f;color:#fff;font-weight:700;cursor:pointer">Read pasted text</button></div></div>';
   document.body.appendChild(ov);var _pb=document.getElementById("_iePasteBtn");if(_pb)_pb.onclick=function(){var ta=document.getElementById("_iePaste");var t=ta?ta.value:"";if(!t||!t.trim()){alert("Paste some estimate text first.");return;}var b=document.getElementById("_ieBody");if(b)b.innerHTML='<div style="padding:24px;text-align:center;color:#6b8ab5">Reading estimate\u2026</div>';try{window._ieFileData="data:text/plain;base64,"+btoa(unescape(encodeURIComponent(t)));window._ieFileName="Pasted estimate.txt";}catch(_e){}var parsed=window._ieParse(t);_ieReview(parsed);};
   var cl=document.getElementById("_ieClose");if(cl)cl.onclick=function(){ov.remove();};
   var _pb=document.getElementById("_iePasteBtn");if(_pb)_pb.onclick=function(){ov.remove();if(window._gcOpenPasteEstimate)window._gcOpenPasteEstimate();};
@@ -24799,7 +24799,7 @@ window._importEstimate=function(){
 window._reviewSchedule=function(pid){
   var ov=document.createElement("div");ov.id="_rsOverlay";
   ov.style.cssText="position:fixed;inset:0;background:rgba(8,15,28,.75);z-index:1000001;display:flex;align-items:center;justify-content:center;font-family:Inter,sans-serif;padding:16px";
-  ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#0f1d2f;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center"><div style="font-weight:800;font-size:15px">\uD83D\uDCC5 Review &amp; Confirm Schedule</div><button id="_rsClose" style="background:none;border:none;color:#9bb3d1;font-size:18px;cursor:pointer">\u2715</button></div><div id="_rsBody" style="padding:18px"><div style="padding:20px;text-align:center;color:#6b8ab5">Loading\u2026</div></div></div>';
+  ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#fff;color:#1c1917;border-bottom:3px solid #D4A017;padding:14px 18px;display:flex;justify-content:space-between;align-items:center"><div style="font-weight:800;font-size:15px">\uD83D\uDCC5 Review &amp; Confirm Schedule</div><button id="_rsClose" style="background:none;border:none;color:#57534e;font-size:18px;cursor:pointer">\u2715</button></div><div id="_rsBody" style="padding:18px"><div style="padding:20px;text-align:center;color:#6b8ab5">Loading\u2026</div></div></div>';
   document.body.appendChild(ov);
   var cl=document.getElementById("_rsClose");if(cl)cl.onclick=function(){ov.remove();};
   ov.onclick=function(e){if(e.target===ov)ov.remove();};
@@ -24847,7 +24847,7 @@ window._intakePanel=function(pid){_ehSb("projects").then(function(arr){var ps=ar
   var statusTxt=waived?"\u26A0\uFE0F Waived \u2014 estimate can be sent without it":recd?"\u2705 Received \u2014 cleared to send estimate":sent?"\uD83D\uDCE9 Sent "+(p.intakeSentDate?"on "+p.intakeSentDate:"")+" \u2014 awaiting return":"\u23F3 Not sent yet";
   var statusCol=waived?"#b7791f":recd?"#10b981":sent?"#2563eb":"#6b7280";
   var h='<div style="background:#fff;border-radius:14px;max-width:480px;width:100%;max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)">';
-  h+='<div style="background:#0f1d2f;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center"><div style="font-weight:800;font-size:15px">\uD83D\uDCCB Customer Intake</div><button onclick="document.getElementById(\'_ikOverlay\').remove()" style="background:none;border:none;color:#9bb3d1;font-size:18px;cursor:pointer">\u2715</button></div>';
+  h+='<div style="background:#fff;color:#1c1917;border-bottom:3px solid #D4A017;padding:14px 18px;display:flex;justify-content:space-between;align-items:center"><div style="font-weight:800;font-size:15px">\uD83D\uDCCB Customer Intake</div><button onclick="document.getElementById(\'_ikOverlay\').remove()" style="background:none;border:none;color:#57534e;font-size:18px;cursor:pointer">\u2715</button></div>';
   h+='<div id="_ikBody" style="padding:18px">';
   h+='<div style="font-size:13px;font-weight:700;color:#0f1d2f">'+(p.name||"Job")+'</div>';
   h+='<div style="display:inline-block;margin-top:6px;padding:4px 10px;border-radius:20px;background:'+statusCol+'18;color:'+statusCol+';font-size:11px;font-weight:700">'+statusTxt+'</div>';
@@ -24889,7 +24889,7 @@ window._loadDocTemplates=function(){var inp=document.createElement("input");inp.
 window._docLibrary=function(){
   var ov=document.getElementById("_docLibOv");
   if(!ov){ov=document.createElement("div");ov.id="_docLibOv";ov.style.cssText="position:fixed;inset:0;background:rgba(8,15,28,.75);z-index:1000004;display:flex;align-items:center;justify-content:center;font-family:Inter,sans-serif;padding:16px";ov.onclick=function(e){if(e.target===ov)ov.remove();};document.body.appendChild(ov);}
-  ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#0f1d2f;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0"><div style="font-weight:800;font-size:15px">\uD83D\uDCDA Company Documents</div><button onclick="document.getElementById(\'_docLibOv\').remove()" style="background:none;border:none;color:#9bb3d1;font-size:18px;cursor:pointer">\u2715</button></div><div id="_docLibBody" style="padding:18px"><div style="padding:24px;text-align:center;color:#6b8ab5">Loading\u2026</div></div></div>';
+  ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#fff;color:#1c1917;border-bottom:3px solid #D4A017;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0"><div style="font-weight:800;font-size:15px">\uD83D\uDCDA Company Documents</div><button onclick="document.getElementById(\'_docLibOv\').remove()" style="background:none;border:none;color:#57534e;font-size:18px;cursor:pointer">\u2715</button></div><div id="_docLibBody" style="padding:18px"><div style="padding:24px;text-align:center;color:#6b8ab5">Loading\u2026</div></div></div>';
   window._fetchDocIndex().then(function(tpls){
     var b=document.getElementById("_docLibBody");if(!b)return;
     if(!tpls.length){b.innerHTML='<div style="text-align:center;padding:10px"><div style="font-size:13px;color:#0f1d2f;font-weight:700;margin-bottom:6px">No company documents loaded yet</div><div style="font-size:12px;color:#6b8ab5;margin-bottom:14px">Load the GrayCo document set once \u2014 then everyone can download, send, and file them.</div><button onclick="window._loadDocTemplates()" style="padding:10px 18px;background:#0f1d2f;color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer">\uD83D\uDCC1 Load Company Documents (.json)</button></div>';return;}
@@ -24950,7 +24950,7 @@ window._addToJob=function(pid){
   for(var k in window._AJ_SECTIONS)typeOpts+='<option value="'+k+'">'+window._AJ_SECTIONS[k].label.replace(/^[^ ]+ /,"")+'</option>';
   typeOpts+='<option value="payment">💰 Record Payment</option><option value="document">📎 Upload Document</option>';
   ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:520px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)">'
-    +'<div style="background:#0f1d2f;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:2"><div><div style="font-weight:800;font-size:15px">＋ Add to Job</div><div style="font-size:11px;color:#9bb3d1">'+window._ajEsc(proj.name||pid)+'</div></div><button onclick="document.getElementById(\'_ajOv\').remove()" style="background:none;border:none;color:#9bb3d1;font-size:18px;cursor:pointer">✕</button></div>'
+    +'<div style="background:#fff;color:#1c1917;border-bottom:3px solid #D4A017;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:2"><div><div style="font-weight:800;font-size:15px">＋ Add to Job</div><div style="font-size:11px;color:#57534e">'+window._ajEsc(proj.name||pid)+'</div></div><button onclick="document.getElementById(\'_ajOv\').remove()" style="background:none;border:none;color:#57534e;font-size:18px;cursor:pointer">✕</button></div>'
     +'<div style="padding:16px"><select id="_ajType" onchange="window._ajRender(\''+pid+'\')" style="width:100%;padding:9px;border:1px solid #cdd8e3;border-radius:8px;font-size:13px;margin-bottom:12px">'+typeOpts+'</select><div id="_ajForm"></div></div>'
     +'<div style="border-top:1px solid #eef2f7;padding:14px 16px"><div style="font-size:11px;font-weight:800;color:#1e3a5f;text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">📂 Documents on this job</div><div id="_ajDocs" style="font-size:12px;color:#6b8ab5">Loading…</div></div></div>';
   window._ajLoadDocs(pid);
@@ -25164,7 +25164,7 @@ window._completeJob=function(pid){
   var proj=projects.find(function(p){return p.id===pid;})||{id:pid,name:""};
   var ov=document.getElementById("_cjOv");
   if(!ov){ov=document.createElement("div");ov.id="_cjOv";ov.style.cssText="position:fixed;inset:0;background:rgba(8,15,28,.75);z-index:1000007;display:flex;align-items:center;justify-content:center;font-family:Inter,sans-serif;padding:16px";ov.onclick=function(e){if(e.target===ov)ov.remove();};document.body.appendChild(ov);}
-  ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#0f1d2f;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0"><div><div style="font-weight:800;font-size:15px">✅ Complete &amp; Close Out</div><div style="font-size:11px;color:#9bb3d1">'+window._cjEsc(proj.name||pid)+'</div></div><button onclick="document.getElementById(\'_cjOv\').remove()" style="background:none;border:none;color:#9bb3d1;font-size:18px;cursor:pointer">✕</button></div><div id="_cjBody" style="padding:18px"><div style="color:#6b8ab5;text-align:center;padding:20px">Loading job financials…</div></div></div>';
+  ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#fff;color:#1c1917;border-bottom:3px solid #D4A017;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0"><div><div style="font-weight:800;font-size:15px">✅ Complete &amp; Close Out</div><div style="font-size:11px;color:#57534e">'+window._cjEsc(proj.name||pid)+'</div></div><button onclick="document.getElementById(\'_cjOv\').remove()" style="background:none;border:none;color:#57534e;font-size:18px;cursor:pointer">✕</button></div><div id="_cjBody" style="padding:18px"><div style="color:#6b8ab5;text-align:center;padding:20px">Loading job financials…</div></div></div>';
   Promise.all([window._ehSb("invs"),window._ehSb("punch"),window._ehSb("checklists")]).then(function(_r){
     var invs=_r[0]||[];
     var _si=[];(_r[1]||[]).forEach(function(x){if(x&&x.pid===pid)_si.push({label:x.item||"",done:(x.status||"").toLowerCase()==="done"});});var _ck=(_r[2]||[]).find(function(x){return x&&x.pid===pid;});if(_ck&&_ck.items)_ck.items.forEach(function(it){if(it&&it.t)_si.push({label:it.t,done:!!it.done});});if(!_si.length&&proj.scope)_si.push({label:"All work completed per the agreed scope of work",done:true});window._cjSignItems=_si;
@@ -25275,7 +25275,7 @@ window._jobDocPack=function(pid){
   var key=window._jobTypeKey(proj.type);
   var ov=document.getElementById("_jdpOv");
   if(!ov){ov=document.createElement("div");ov.id="_jdpOv";ov.style.cssText="position:fixed;inset:0;background:rgba(8,15,28,.75);z-index:1000008;display:flex;align-items:center;justify-content:center;font-family:Inter,sans-serif;padding:16px";ov.onclick=function(e){if(e.target===ov)ov.remove();};document.body.appendChild(ov);}
-  ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#0f1d2f;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0"><div><div style="font-weight:800;font-size:15px">📋 Documents for this Job</div><div style="font-size:11px;color:#9bb3d1">'+(proj.name||pid)+' · <b style="color:#c4a469">'+(window._jdpLabel[key]||key)+'</b></div></div><button onclick="document.getElementById(\'_jdpOv\').remove()" style="background:none;border:none;color:#9bb3d1;font-size:18px;cursor:pointer">✕</button></div><div id="_jdpBody" style="padding:18px"><div style="color:#6b8ab5;text-align:center;padding:20px">Loading document set…</div></div></div>';
+  ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#fff;color:#1c1917;border-bottom:3px solid #D4A017;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0"><div><div style="font-weight:800;font-size:15px">📋 Documents for this Job</div><div style="font-size:11px;color:#57534e">'+(proj.name||pid)+' · <b style="color:#7A5800">'+(window._jdpLabel[key]||key)+'</b></div></div><button onclick="document.getElementById(\'_jdpOv\').remove()" style="background:none;border:none;color:#57534e;font-size:18px;cursor:pointer">✕</button></div><div id="_jdpBody" style="padding:18px"><div style="color:#6b8ab5;text-align:center;padding:20px">Loading document set…</div></div></div>';
   window._jdpPid=pid;window._jdpKey=key;
   window._fetchDocIndex().then(function(idx){
     var list=(idx||[]).filter(function(d){var jt=(d.jobTypes||[]).map(function(x){return String(x).toLowerCase();});return jt.length===0||jt.indexOf("all")>=0||jt.indexOf(key)>=0;});
@@ -25349,7 +25349,7 @@ window._sendSubScope=function(pid){
   var proj=projects.find(function(p){return p.id===pid;})||{id:pid,name:"",scope:""};
   var ov=document.getElementById("_ssOv");
   if(!ov){ov=document.createElement("div");ov.id="_ssOv";ov.style.cssText="position:fixed;inset:0;background:rgba(8,15,28,.75);z-index:1000009;display:flex;align-items:center;justify-content:center;font-family:Inter,sans-serif;padding:16px";ov.onclick=function(e){if(e.target===ov)ov.remove();};document.body.appendChild(ov);}
-  ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#0f1d2f;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0"><div><div style="font-weight:800;font-size:15px">📤 Send Scope to Sub</div><div style="font-size:11px;color:#9bb3d1">'+window._ssEsc(proj.name||pid)+' · prices removed</div></div><button onclick="document.getElementById(\'_ssOv\').remove()" style="background:none;border:none;color:#9bb3d1;font-size:18px;cursor:pointer">✕</button></div><div id="_ssBody" style="padding:18px"><div style="color:#6b8ab5;text-align:center;padding:20px">Building scope…</div></div></div>';
+  ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#fff;color:#1c1917;border-bottom:3px solid #D4A017;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0"><div><div style="font-weight:800;font-size:15px">📤 Send Scope to Sub</div><div style="font-size:11px;color:#57534e">'+window._ssEsc(proj.name||pid)+' · prices removed</div></div><button onclick="document.getElementById(\'_ssOv\').remove()" style="background:none;border:none;color:#57534e;font-size:18px;cursor:pointer">✕</button></div><div id="_ssBody" style="padding:18px"><div style="color:#6b8ab5;text-align:center;padding:20px">Building scope…</div></div></div>';
   window._ssPid=pid;
   Promise.all([window._ehSb("estimates"),window._ehSb("vendors")]).then(function(res){
     var ests=res[0]||[],vendors=(res[1]||[]).filter(function(v){return v&&(v.isSub||/sub/i.test(v.cat||""));});
@@ -25401,7 +25401,7 @@ window._maintCenter=function(focusPid){
   if(!ov){ov=document.createElement("div");ov.id="_mcOv";ov.style.cssText="position:fixed;inset:0;background:rgba(8,15,28,.75);z-index:1000010;display:flex;align-items:center;justify-content:center;font-family:Inter,sans-serif;padding:16px";ov.onclick=function(e){if(e.target===ov)ov.remove();};document.body.appendChild(ov);}
   function tabBtn(id,label){return '<button onclick="window._MC_TAB=\''+id+'\';window._mcRender()" style="flex:1;padding:9px;border:none;background:'+(window._MC_TAB===id?"#0f1d2f":"#e8edf5")+';color:'+(window._MC_TAB===id?"#fff":"#475569")+';font-weight:700;font-size:12px;cursor:pointer">'+label+'</button>';}
   ov.innerHTML='<div style="background:#fff;border-radius:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)">'
-    +'<div style="background:#0f1d2f;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:3"><div style="font-weight:800;font-size:15px">🔧 Maintenance &amp; Warranty Center</div><button onclick="document.getElementById(\'_mcOv\').remove()" style="background:none;border:none;color:#9bb3d1;font-size:18px;cursor:pointer">✕</button></div>'
+    +'<div style="background:#fff;color:#1c1917;border-bottom:3px solid #D4A017;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:3"><div style="font-weight:800;font-size:15px">🔧 Maintenance &amp; Warranty Center</div><button onclick="document.getElementById(\'_mcOv\').remove()" style="background:none;border:none;color:#57534e;font-size:18px;cursor:pointer">✕</button></div>'
     +'<div style="display:flex;position:sticky;top:48px;z-index:2">'+tabBtn("maint","🛠 Maintenance")+tabBtn("claims","⚠ Warranty Claims")+tabBtn("check","✅ Checklists")+'</div>'
     +'<div id="_mcBody" style="padding:16px"><div style="color:#6b8ab5;text-align:center;padding:20px">Loading…</div></div></div>';
   window._mcRender();
@@ -166542,10 +166542,10 @@ var css = D.createElement('style'); css.id = 'gmt-css';
 css.textContent = [
   '.gmt{font-family:Inter,-apple-system,Segoe UI,Arial,sans-serif;color:' + B.ink + ';background:#F5F7FB;min-height:100%;box-sizing:border-box;padding:0 0 60px}',
   '.gmt *{box-sizing:border-box}',
-  '.gmt-head{background:' + B.navy2 + ';color:#fff;padding:12px 18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;position:sticky;top:0;z-index:5}',
+  '.gmt-head{background:#fff;color:#1c1917;padding:12px 18px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;position:sticky;top:0;z-index:5}',
   '.gmt-head img{height:38px;border-radius:6px;background:#fff;padding:2px}',
-  '.gmt-head h1{font-size:20px;margin:0;font-weight:800}.gmt-head .sub{font-size:11px;color:#9fb2cc}',
-  '.gmt-back{background:transparent;border:1px solid rgba(255,255,255,.35);color:#fff;border-radius:18px;padding:7px 14px;font-weight:800;font-size:14px;cursor:pointer}',
+  '.gmt-head h1{font-size:20px;margin:0;font-weight:800}.gmt-head .sub{font-size:11px;color:#57534e}',
+  '.gmt-back{background:#fff;border:1px solid #D6CFBF;color:#1c1917;border-radius:18px;padding:7px 14px;font-weight:800;font-size:14px;cursor:pointer}',
   '.gmt-gold{height:4px;background:' + B.gold + '}',
   '.gmt-body{max-width:1180px;margin:0 auto;padding:16px}',
   '.gmt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}',
@@ -205852,7 +205852,7 @@ W._jobDocPack = function(pid){
   var ov = D.getElementById('_jdpOv');
   if (!ov) { ov = D.createElement('div'); ov.id = '_jdpOv'; ov.style.cssText = 'position:fixed;inset:0;background:rgba(8,15,28,.75);z-index:1000008;display:flex;align-items:center;justify-content:center;font-family:Inter,sans-serif;padding:16px'; ov.onclick = function(e){ if (e.target === ov) ov.remove(); }; D.body.appendChild(ov); }
   var lab = (W._jdpLabel || {})[key] || key;
-  ov.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#0f1d2f;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:1"><div><div style="font-weight:800;font-size:15px">📋 Documents for this Job</div><div style="font-size:11px;color:#9bb3d1">' + esc(pj.name || pid) + ' · <b style="color:#c4a469">' + esc(lab) + '</b></div></div><button type="button" onclick="document.getElementById(\'_jdpOv\').remove()" style="background:none;border:none;color:#9bb3d1;font-size:20px;cursor:pointer">✕</button></div><div id="_jdpBody" style="padding:16px 18px"><div style="color:#6b8ab5">Loading…</div></div></div>';
+  ov.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:640px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#fff;color:#1c1917;border-bottom:3px solid #D4A017;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:1"><div><div style="font-weight:800;font-size:15px">📋 Documents for this Job</div><div style="font-size:11px;color:#57534e">' + esc(pj.name || pid) + ' · <b style="color:#7A5800">' + esc(lab) + '</b></div></div><button type="button" onclick="document.getElementById(\'_jdpOv\').remove()" style="background:none;border:none;color:#57534e;font-size:20px;cursor:pointer">✕</button></div><div id="_jdpBody" style="padding:16px 18px"><div style="color:#6b8ab5">Loading…</div></div></div>';
   W._jdpPid = pid; W._jdpKey = key;
   if (isAdmin() || isOffice()) seed();
   W._fetchDocIndex().then(function(idx){
@@ -206760,7 +206760,7 @@ W._jobDocPack = function(pid){
   var ov = D.getElementById('_jdpOv');
   if (!ov) { ov = D.createElement('div'); ov.id = '_jdpOv'; ov.style.cssText = 'position:fixed;inset:0;background:rgba(8,15,28,.75);z-index:1000008;display:flex;align-items:center;justify-content:center;font-family:Inter,sans-serif;padding:16px'; ov.onclick = function(e){ if (e.target === ov) ov.remove(); }; D.body.appendChild(ov); }
   var lab = (W._jdpLabel || {})[key] || key;
-  ov.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:680px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#0f1d2f;color:#fff;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:1"><div><div style="font-weight:800;font-size:15px">📋 Documents for this Job</div><div style="font-size:11px;color:#9bb3d1">' + esc(pj.name || pid) + ' · <b style="color:#c4a469">' + esc(lab) + '</b>' + (namesOf(pj).length ? ' · ' + esc(namesOf(pj).join(' / ')) : '') + '</div></div><button type="button" onclick="document.getElementById(\'_jdpOv\').remove()" style="background:none;border:none;color:#9bb3d1;font-size:20px;cursor:pointer">✕</button></div><div id="_jdpBody" style="padding:16px 18px"><div style="color:#6b8ab5">Loading…</div></div></div>';
+  ov.innerHTML = '<div style="background:#fff;border-radius:14px;max-width:680px;width:100%;max-height:92vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.4)"><div style="background:#fff;color:#1c1917;border-bottom:3px solid #D4A017;padding:14px 18px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:1"><div><div style="font-weight:800;font-size:15px">📋 Documents for this Job</div><div style="font-size:11px;color:#57534e">' + esc(pj.name || pid) + ' · <b style="color:#7A5800">' + esc(lab) + '</b>' + (namesOf(pj).length ? ' · ' + esc(namesOf(pj).join(' / ')) : '') + '</div></div><button type="button" onclick="document.getElementById(\'_jdpOv\').remove()" style="background:none;border:none;color:#57534e;font-size:20px;cursor:pointer">✕</button></div><div id="_jdpBody" style="padding:16px 18px"><div style="color:#6b8ab5">Loading…</div></div></div>';
   W._jdpPid = pid; W._jdpKey = key;
   try { if (lib.seed) lib.seed(); } catch (e) {}
   Promise.all([W._fetchDocIndex(), forJob(pid)]).then(function(a){
@@ -267061,6 +267061,7 @@ var PINNABLE = [
   ['gmail', 'Gmail', '📧', function(){ return true; }],
   ['integrations', 'Integrations', '⊕', function(){ return admin() || office(); }]   /* PERMTAB2: Permitted jobs is a button on Leads, not a tab */
 ];
+[['payments', 'Payments', '💵'], ['forms', 'Forms & Docs', '📄'], ['mastercrm', 'Large Job CRMs', '🏗'], ['scopes', 'Scopes', '📋'], ['sitebook', 'Site Book', '📒'], ['quickadd', 'Quick Add', '⚡']].forEach(function(x){ PINNABLE.push([x[0], x[1], x[2], function(){ return !!(W._gcTidy && W._gcTidy.off(x[0])); }]); });   /* patch MENUTIDY: pages hidden from the menu can be pinned */
 function pinDef(id){ for (var i = 0; i < PINNABLE.length; i++) if (PINNABLE[i][0] === id) return PINNABLE[i]; return null; }
 function allowed(id){ var d = pinDef(id); if (!d) return false; if (viewAs() && !/^admin$/i.test(viewAs())) { /* a preview of another role: that role's rules */ } try { return !!d[3](); } catch (e) { return false; } }
 var KEY = function(){ return 'gc_navpins__' + email(); };
@@ -267113,7 +267114,7 @@ function paintChip(){
   var d = pinDef(v), em = email();
   if (!chip) { chip = D.createElement('div'); chip.id = 'gc-pin-chip'; chip.setAttribute('data-gc-keep', '1'); chip.addEventListener('click', function(e){ var b = e.target.closest && e.target.closest('button'); if (!b) return; var id = b.getAttribute('data-pin'); if (b.hasAttribute('data-unpin')) unpin(id); else pin(id); }); }
   if (!chip.parentNode && D.body) { css(); D.body.appendChild(chip); }
-  var mine = d && pins().indexOf(v) > -1, inBase = d && BASE.indexOf(v) > -1;
+  var mine = d && pins().indexOf(v) > -1, inBase = d && BASE.indexOf(v) > -1 && !(W._gcTidy && W._gcTidy.off(v));   /* patch MENUTIDY */
   if (!em || !d || !allowed(v) || (inBase && !mine)) { chip.style.display = 'none'; chip.__h = ''; return; }
   var h = mine ? '<button type="button" class="on" data-pin="' + esc(v) + '" data-unpin="1" title="Take it out of my left menu">📌 In my tabs · Unpin</button>' : '<button type="button" data-pin="' + esc(v) + '" title="Show ' + esc(d[1]) + ' as a tab in MY left menu (only mine)">📌 Add to my tabs</button>';
   if (chip.__h !== h) { chip.__h = h; chip.innerHTML = h; }
@@ -354884,5 +354885,71 @@ function more(){ if (!can()) return; Array.prototype.forEach.call(D.querySelecto
 W.addEventListener('click', function(e){ var b = e.target && e.target.closest && e.target.closest('[data-me-more]'); if (b) { e.preventDefault(); e.stopImmediatePropagation(); var o = b.closest('.gc-fh-sheet'); if (o) o.remove(); page(); return; } [120, 400, 1200].forEach(function(ms){ setTimeout(more, ms); }); }, true);
 /* a super / the crew has no ☰ More on the phone: their row stands in the 💎 Menu under Quick (patch PHONEFIELD's own list, tools/phonefield_tail.js) */
 W._gcMyEmail = { open: page, load: load, can: can, _state: function(){ return ST; } };
+})(window, document);
+</script>
+<script id="gc-patch-menutidy">
+/* patch MENUTIDY (owner 12/27, pick 7: hide the duplicate and old pages, all still found by search). tools/menutidy.js is a word-for-word copy.
+   Hidden from menus, nothing removed: every page still opens from 🔍 Search tabs, from links and from buttons on other pages.
+     Left menu  Payments (Accounting → Money in has it) · Forms & Docs (the Docs page has the 📄 Forms & Documents button) — only for a person whose
+                menu has the page that stays; Large Job CRMs; for a PM also Scopes, Site Book, Quick Add (they are on the job page / the phone).
+     Inside     Accounting: Next 8 weeks (when Cash forecast is there), Classic overview, Classic P&L, Transactions. Leads: Calendar, Map.
+                Marketing: the second calendar, the second idea board, Social report, Neighborhood flyers (Print pack has flyers).
+   Kept for a person who has one as his start page (the page the CRM opens with) or pinned it (📌 Add to my tabs, on the page itself); a hidden page
+   that is open stands in the menu while it is open. The Gmail tab stays: it is each person's own mailbox now. Page only: no timers, no cloud.
+   API: window._gcTidy = { off(id), had(id), pages() } */
+(function(W, D){
+'use strict';
+if (!D || W.__GC_PATCH_MENUTIDY__) return; W.__GC_PATCH_MENUTIDY__ = true;
+var OFF = { payments: 'taxcenter', forms: 'docs', mastercrm: '', scopes: 'pm', sitebook: 'pm', quickadd: 'pm' };   /* id → the page that must be in his menu ('' = always, 'pm' = PMs only) */
+var IDS = {}, START = here();
+function here(){ try { return String(W.localStorage.getItem('grayco_view') || '').replace(/"/g, ''); } catch (e) { return ''; } }
+function pm(){
+  try { var R = W._gcRP; if (!R || typeof R.role !== 'function' || !/^(Project Manager|Insurance)$/.test(R.role())) return false;
+    var u = typeof W._gcMeUser === 'function' ? W._gcMeUser() : null, v = W._gcVAS && W._gcVAS.label ? W._gcVAS.label() : '';
+    return !/^(assistant|apm)\b/i.test(v || String((u && u.role) || '')); } catch (e) { return false; }   /* an Assistant PM works with the Site Book like a superintendent: his menu stays */
+}
+function off(id){ var k = OFF[id]; if (k === undefined || !IDS[id]) return false; return k === '' || (k === 'pm' ? pm() : !!IDS[k]); }
+function kept(id){ try { if (id === START || id === here()) return true; return !!(W._gcNavPins && W._gcNavPins.list().indexOf(id) >= 0); } catch (e) { return false; } }
+function menu(){
+  var R = W._gcRP; if (!R || typeof R.menu !== 'function' || R.menu.__tidy) return; var f = R.menu;
+  var m = function(){ var l = f.apply(this, arguments); try { if (Array.isArray(l)) { IDS = {}; l.forEach(function(g){ if (g) IDS[g.id] = 1; }); l = l.filter(function(g){ return !g || !off(g.id) || kept(g.id); }); } } catch (e) {} return l; };
+  for (var k in f) m[k] = f[k]; m.__tidy = true; R.menu = m;
+}
+menu();
+
+/* inside the pages: the buttons stay in the page (other patches press them), only not shown; the one that is open shows */
+var st = D.createElement('style'); st.id = 'gc-tidy-css';
+st.textContent = ['#gck-tabs:has([data-tab="k_cf"]) [data-tab="k_w8"]:not(.on)', '#acu-nav:has([data-acu-go="cf"]) [data-acu-go="w8"]:not(.on)', '#gck-root:has([data-tab="k_cf"]) .gck-card[data-tab="k_w8"]',
+  '#gck-root .gck-mt[data-more="overview"]:not(.on)', '#gck-root .gck-mt[data-more="pnl"]:not(.on)', '#gck-root .gck-mt[data-more="cctrans"]:not(.on)',
+  '#acu-tools [data-more="overview"]:not(.on)', '#acu-tools [data-more="pnl"]:not(.on)', '#acu-tools [data-more="cctrans"]:not(.on)',
+  '#gc-leads-hub [data-gcl-v="cal"]:not(.on)', '#gc-leads-hub [data-gcl-v="map"]:not(.on)',
+  '.gmt-grid:has([data-gmt-tile="calendar"]) [data-gmt-tile="yearcal"]', '.gmt-grid:has([data-gmt-tile="experiments"]) [data-gmt-tile="ideas"]', '.gmt-grid:has([data-gmt-tile="dashboard"]) [data-gmt-tile="socreport"]',
+  '.gmt-grid:has([data-gmt-tile="printpack"]) [data-gmt-tile="flyers"]'].map(function(x){ return x + '{display:none!important}'; }).join('\n');   /* one rule each: an old browser without :has() only skips those */
+(D.head || D.documentElement).appendChild(st);
+
+/* 🔍 Search tabs finds them */
+var IN = [['acct:k_w8', 'Next 8 weeks', 'cash forecast weeks accounting'], ['acct:overview', 'Classic overview', 'accounting old overview'], ['acct:pnl', 'Classic P&L', 'profit loss accounting old'], ['acct:cctrans', 'Transactions', 'card transactions accounting'],
+  ['leads:cal', 'Leads calendar', 'lead calendar bid dates'], ['leads:map', 'Leads map', 'lead map'],
+  ['mkt:yearcal', 'Yearly marketing calendar', 'marketing calendar'], ['mkt:ideas', 'Marketing ideas board', 'marketing ideas'], ['mkt:socreport', 'Social report', 'marketing social report'], ['mkt:flyers', 'Neighborhood flyers', 'marketing flyer door hanger']];
+function can(k){
+  try { if (k === 'mkt') return !!(W._gcMktCanSee && W._gcMktCanSee()); var v = k === 'acct' ? 'taxcenter' : 'leads'; return !!IDS[v] && (typeof W._gcViewAllowed !== 'function' || !!W._gcViewAllowed(v)); } catch (e) { return false; }
+}
+function press(sel, n){ var b = D.querySelector(sel); if (b) { b.click(); return; } if (n > 0) setTimeout(function(){ press(sel, n - 1); }, 200); }
+function open(x){
+  var p = String(x).split(':'), k = p[0], v = p[1]; if (!can(k)) return false;
+  if (k === 'mkt') { W._gcMkt.open(v); return true; }
+  W._setView(k === 'acct' ? 'taxcenter' : 'leads'); setTimeout(function(){ press(k === 'acct' ? '#gck-tabs [data-tab="' + v + '"],#gck-root .gck-mt[data-more="' + v + '"]' : '#gc-leads-hub [data-gcl-v="' + v + '"]', 40); }, 150);
+  return true;
+}
+var i0 = W._gcTabVisIndex, o0 = W._gcTabVisOpen;
+W._gcTabVisIndex = function(TI){
+  var l = i0 ? i0.apply(this, arguments) : TI; if (!Array.isArray(l)) return l;
+  return l.concat(IN.filter(function(x){ return can(x[0].split(':')[0]); }).map(function(x){ return { id: 'dom:tidy:' + x[0], label: x[1], aliases: [x[2]] }; }));
+};
+W._gcTabVisOpen = function(id){
+  if (!/^dom:tidy:/.test(id)) return o0 ? o0.apply(this, arguments) : false;
+  var q = D.getElementById('gc-navsearch'), r = D.getElementById('gc-navsearch-results'); if (q) q.value = ''; if (r) r.style.display = 'none'; return open(id.slice(9));
+};
+W._gcTidy = { off: off, had: function(id){ return !!IDS[id]; }, pages: function(){ return Object.keys(OFF); }, open: open };
 })(window, document);
 </script>

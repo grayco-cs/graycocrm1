@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""patch MENUTIDY (owner 12/27, pick 7): the duplicate and old pages are hidden from menus; search and links still open them; a start page or a pinned page stays.
+The block is tools/menutidy.js (word for word, last in the file); two small edits let 📌 Add to my tabs work on the hidden pages. Test: tools/tests/test_MENUTIDY.mjs. Idempotent."""
+import os, re, sys
+root = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); p = os.path.join(root, 'index.html'); n = 0
+t = open(p, encoding='utf-8', errors='surrogateescape', newline='').read()
+R = [
+ ("function pinDef(id){ for (var i = 0; i < PINNABLE.length; i++)", """[['payments', 'Payments', '💵'], ['forms', 'Forms & Docs', '📄'], ['mastercrm', 'Large Job CRMs', '🏗'], ['scopes', 'Scopes', '📋'], ['sitebook', 'Site Book', '📒'], ['quickadd', 'Quick Add', '⚡']].forEach(function(x){ PINNABLE.push([x[0], x[1], x[2], function(){ return !!(W._gcTidy && W._gcTidy.off(x[0])); }]); });   /* patch MENUTIDY: pages hidden from the menu can be pinned */
+function pinDef(id){ for (var i = 0; i < PINNABLE.length; i++)"""),
+ ("inBase = d && BASE.indexOf(v) > -1;", "inBase = d && BASE.indexOf(v) > -1 && !(W._gcTidy && W._gcTidy.off(v));   /* patch MENUTIDY */"),
+]
+for a, b in R:
+    if b in t: continue
+    if t.count(a) != 1: sys.exit('MENUTIDY: %d of: %s' % (t.count(a), a[:90]))
+    t = t.replace(a, b); n += 1
+js = open(os.path.join(root, 'tools', 'menutidy.js'), encoding='utf-8', newline='').read()
+blk = '<script id="gc-patch-menutidy">\n' + js + '</script>\n'
+if blk not in t:
+    t = re.sub(r'<script id="gc-patch-menutidy">\n.*?</script>\n', '', t, flags=re.S)
+    if not t.endswith('\n'): t += '\n'
+    t += blk; n += 1
+if n: open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='').write(t)
+print('MENUTIDY: %d edits' % n if n else 'MENUTIDY: already patched')

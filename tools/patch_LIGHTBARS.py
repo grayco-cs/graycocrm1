@@ -106,5 +106,14 @@ one('.gcd1-nav a{color:#cfe0f5;', '.gcd1-nav a{color:%s;' % INK)
 one('border-radius:999px;background:#16304f}', 'border-radius:999px;background:#fff;border:1px solid #D6CFBF}')
 one('.gcq-bar{position:sticky;top:0;z-index:2;background:#0f2440;color:#fff;', '.gcq-bar{position:sticky;top:0;z-index:2;background:%s;color:%s;border:1px solid %s;' % (TINT, INK, LINE))
 one("'#_gcJobPick .gc-jo-hd{background:#0f2440;color:#8fa8c4;border-color:#1e3a5f;", "'#_gcJobPick .gc-jo-hd{background:%s;color:%s;border-color:#D6CFBF;" % (WARM, INK2))
+one(".gmt-head{background:' + B.navy2 + ';color:#fff;", ".gmt-head{%s;" % BAR)
+one('.gmt-head .sub{font-size:11px;color:#9fb2cc}', '.gmt-head .sub{font-size:11px;color:%s}' % MUTE)
+one('.gmt-back{background:transparent;border:1px solid rgba(255,255,255,.35);color:#fff;', '.gmt-back{background:#fff;border:1px solid #D6CFBF;color:%s;' % INK)
+# ── the title bars of the older windows (Estimates by Project, Company Documents, Add to Job, Complete & Close Out …): one shape, one swap ──
+import re
+def bar(m):
+    global n
+    n += 1; return 'background:#fff;color:%s;border-bottom:3px solid %s;padding:14px 18px' % (INK, GOLD) + m.group(1).replace('#9bb3d1', MUTE).replace('#c4a469', '#7A5800')
+t = re.sub(r'background:#0f1d2f;color:#fff;padding:14px 18px(;[^\n]{0,620}?(?:✕|\\u2715)</button>)', bar, t)
 if n: open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='').write(t)
 print('LIGHTBARS: %d edits' % n if n else 'LIGHTBARS: already patched')
