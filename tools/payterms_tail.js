@@ -338,7 +338,7 @@ function stateOf(p, d){
   if (rc) return ['reached', 'Reached ' + s(rc.at).slice(0, 10)];
   return ['later', d.when === 'signing' ? 'Due at signing' : 'Not reached yet'];
 }
-function nextOf(p){ var L = jobDraws(p).filter(function(d){ return d.amount > 0; }); for (var i = 0; i < L.length; i++) { var st = stateOf(p, L[i])[0]; if (st !== 'paid') return { d: L[i], st: st }; } return null; }
+function nextOf(p){ if (num(p.contract) > 0 && W._gcJobCollected && W._gcJobCollected(p.id) >= num(p.contract) + coNet(p) - 1) return null;   /* patch PAIDNEXT: paid in full */ var L = jobDraws(p).filter(function(d){ return d.amount > 0; }); for (var i = 0; i < L.length; i++) { var st = stateOf(p, L[i])[0]; if (st !== 'paid') return { d: L[i], st: st }; } return null; }
 /* patch NEXTBILL: the next payment nobody made an invoice for, and the ones before it that wait as a draft */
 function nextBill(p){
   if (!showable(p) || contractWins(p)) return null; var L = jobDraws(p).filter(function(d){ return d.amount > 0; }), wait = [];
