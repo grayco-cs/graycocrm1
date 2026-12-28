@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """patch ACCTBOARD (owner 12/23: "for the apartment complex and running accounts we need to be able to enter basic jobs … have a spot where i can
-enter the project small scope price etc and we keep up with our invoices"): 🏢 Running accounts, one page per account (since patch ACCTSEC the list is a section of Projects → Active; run that one after this).
+enter the project small scope price etc and we keep up with our invoices"): 🏢 Running accounts, one page per account (since patch ACCTSEC an account is a row of Projects; run that one after this).
 Keeps index.html's copies of _lib/acctjob.js, tools/acctjob_tail.js and tools/acctboard.js word for word. Idempotent."""
 import os, sys
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); n = []
@@ -15,7 +15,7 @@ def body(t, start, end, new, w):
     if t[i:j] == new: return t
     n.append(w); return t[:i] + new + t[j:]
 TILE_A = "  maint:     { ic: '🛠', l: 'Maintenance', view: 'maint',"
-TILE_B = "  accts:     { ic: '🏢', l: 'Running accounts', view: 'accts', show: function(){ try { return typeof W._gcAcctCanSee === 'function' && !!W._gcAcctCanSee(); } catch (e) { return false; } }, run: function(){ go('accts'); } },   /* patch ACCTBOARD; on no menu since ACCTSEC: an old button opens Projects → Active at the section */\n" + TILE_A
+TILE_B = "  accts:     { ic: '🏢', l: 'Running accounts', view: 'accts', show: function(){ try { return typeof W._gcAcctCanSee === 'function' && !!W._gcAcctCanSee(); } catch (e) { return false; } }, run: function(){ go('accts'); } },   /* patch ACCTBOARD; on no menu since ACCTSEC: an old button opens Projects → Active */\n" + TILE_A
 t = t0 = rd('index.html')
 t = body(t, '/*ACCTJOB*/ window._gcAcctJobLib = (function(){ var module = { exports: {} };\n', '\nreturn module.exports; })();', rd('netlify/functions/_lib/acctjob.js'), 'rules')
 old = t[t.index('<script id="gc-patch-acctjob">\n') + 31:]; old = old[:old.index('</script>')]

@@ -6,9 +6,10 @@
    patch LUMPSUM's (window._gcLumpSum.save). This is the page: a line to type a small job (it stays open for the next one), each one's
    progress and price, tick several → one invoice or one each, and 💰 They paid. Nothing here is sent to a customer.
    Who: admins, the office and PMs (a PM: only their own accounts). Recording a payment: admins and the office. No cloud timers.
-   patch ACCTSEC (owner 12/28: "Running accounts should be a section of active projects not its own tab"): the list of accounts is a section of
-   Projects → Active (and of the phone's Jobs list), sec() / pickSec() below. This page is one account, or the New account form; opened with
-   no account named (an old link, the tab search, a saved page) it goes on to that section. */
+   patch ACCTSEC (owner 12/28: "It doesn't need its own section in projects", "it can be mixed in with projects and always most recent is up top"):
+   an account is one ordinary row of the Projects list and one card of the phone's Jobs list; row() / mix() / phone() below. A press opens this page.
+   Its open small jobs are rows only in a PM's own list, when that PM asks for it. Opened with no account named (an old link, the tab search, a
+   saved page) this page goes on to Projects → Active. */
 (function(){
 'use strict';
 var W = window, D = document; if (W._gcAcctBoard) return;
@@ -53,7 +54,7 @@ function css(){
     '.gcab .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}.gcab .tile{border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;background:#fff}.gcab .tile b{display:block;font-size:20px}' +
     '.gcab .card{border:1px solid #e2e8f0;border-radius:14px;background:#fff;padding:12px 14px;margin:0 0 10px}.gcab .acct{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;width:100%;text-align:left;height:auto;padding:12px 14px}.gcab .acct b{font-size:16px}' +
     '.gcab .add{display:grid;grid-template-columns:130px minmax(0,1fr) 120px 140px 130px auto;gap:8px;align-items:end}.gcab label{font-size:12.5px;font-weight:700;color:#475569;display:block}.gcab label input,.gcab label select{margin-top:3px}' +
-    '.gcab .jr{display:grid;grid-template-columns:26px minmax(0,1fr) 120px 150px minmax(110px,auto);gap:10px;align-items:center;padding:10px 0;border-top:1px solid #eef2f7}.gcab .jr:first-of-type{border-top:0}.gcab .jr .t{font-weight:700}.gcab .chip{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12.5px;font-weight:700;background:#e2e8f0}' +
+    '.gcab .jr{display:grid;grid-template-columns:26px minmax(0,1fr) 120px 150px minmax(110px,auto);gap:10px;align-items:center;padding:10px 0;border-top:1px solid #eef2f7}.gcab .jr:first-of-type{border-top:0}.gcab .jr.hi{background:#f0fdfa;box-shadow:-4px 0 0 #0f766e}.gcab .jr .t{font-weight:700}.gcab .chip{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12.5px;font-weight:700;background:#e2e8f0}' +
     '.gcab .chip.paid{background:#bbf7d0;color:#14532d}.gcab .chip.invoiced{background:#ffedd5;color:#9a3412}.gcab .chip.draft{background:#fef3c7;color:#92400e}.gcab .bar{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#f0fdfa;border:1px solid #0f766e;border-radius:12px;padding:10px 12px;margin-top:10px;z-index:2}' +
     '.gcab .ok{color:#166534;font-weight:700}.gcab .bad{color:#b91c1c;font-weight:700}.gcab .ir{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:10px 0;border-top:1px solid #eef2f7}.gcab .ir:first-of-type{border-top:0}.gcab .grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}' +
     '@media(max-width:760px){.gcab{padding:12px 12px 110px}.gcab .tiles,.gcab .grid4{grid-template-columns:1fr 1fr}.gcab .add{grid-template-columns:1fr 1fr}.gcab .add .w{grid-column:1/-1}.gcab .add button{grid-column:1/-1}.gcab .jr{grid-template-columns:26px 1fr 1fr}.gcab .jr .d{grid-column:2/-1}.gcab .jr .p{grid-column:2}.gcab .jr .i{grid-column:2/-1}}';
@@ -71,7 +72,7 @@ var SHOW = [['open', 'Not finished'], ['done', 'Done, not invoiced'], ['invoiced
 function inShow(st, k){ return k === 'all' || (k === 'open' ? /^(new|scheduled|in_progress)$/.test(st) : st === k); }
 function jobRow(p, x){
   var w = x.w, inv = x.iv.length, free = !inv;
-  return '<div class="jr" data-ab-wo="' + esc(w.id) + '">' + (free ? '<input type="checkbox" data-ab-tick="' + esc(w.id) + '" aria-label="Tick ' + esc(w.title) + '"' + (S.tick[w.id] ? ' checked' : '') + '>' : '<span></span>') +
+  return '<div class="jr' + (S.hi === s(w.id) ? ' hi' : '') + '" data-ab-wo="' + esc(w.id) + '">' + (free ? '<input type="checkbox" data-ab-tick="' + esc(w.id) + '" aria-label="Tick ' + esc(w.title) + '"' + (S.tick[w.id] ? ' checked' : '') + '>' : '<span></span>') +
     '<div class="d"><div class="t">' + (s(w.unit) ? esc(w.unit) + ': ' : '') + esc(w.title) + '</div><div class="mut">' + esc([s(w.id), s(w.custPo) ? 'their PO ' + s(w.custPo) : '', w.requestedAt ? 'asked ' + day(w.requestedAt) : '', w.doneAt ? 'done ' + day(w.doneAt) : ''].filter(Boolean).join(' · ')) + '</div></div>' +
     '<div class="p">' + (free ? '<input data-ab-price="' + esc(w.id) + '" inputmode="decimal" aria-label="Price" placeholder="Price $" value="' + esc(w.price) + '">' : '<b>' + usd(x.iv.reduce(function(a, i){ return a + AJ().partOf(i, w); }, 0)) + '</b>') + '</div>' +
     '<div class="s">' + (free ? '<select data-ab-st="' + esc(w.id) + '" aria-label="Progress">' + AJ().STEPS.map(function(k){ return '<option value="' + k + '"' + (x.st === k ? ' selected' : '') + '>' + AJ().LABEL[k] + '</option>'; }).join('') + '</select>' : '<span class="chip ' + x.st + '">' + AJ().LABEL[x.st] + '</span>') + '</div>' +
@@ -112,6 +113,7 @@ function paint(){
   S.sig = sig(); el.innerHTML = '<div class="gcab">' + (p ? acctHtml(p) : newHtml()) + '</div>';
   if (!S.clear) [].forEach.call(el.querySelectorAll('[data-a],[data-n]'), function(x){ var v = keep[(x.hasAttribute('data-a') ? 'a' : 'n') + (x.getAttribute('data-a') || x.getAttribute('data-n'))]; if (v != null) x.value = v; });
   S.clear = false;
+  if (S.hi && S.hiGo && p) { S.hiGo = false; var hr = [].filter.call(el.querySelectorAll('[data-ab-wo]'), function(x){ return x.getAttribute('data-ab-wo') === S.hi; })[0]; if (hr) hr.scrollIntoView({ block: 'center' }); }
 }
 function say(ok, t){ S.msg = [ok, t]; paint(); }
 
@@ -160,7 +162,8 @@ function saveNew(){
 }
 function onClick(e){
   var b = e.target.closest && e.target.closest('[data-ab]'); if (!b || !S.el.contains(b)) return; var a = b.getAttribute('data-ab'); S.msg = null;
-  if (a === 'back') { S.last = S.pid; S.pid = ''; S.adding = false; S.pay = null; S.clear = true; if (S.from === 'jobs' && W._gcJobPicker) { S.from = ''; if (W._setView) W._setView('projects'); W.__gcFhAll = true; W._gcJobPicker(); } else goSec(); }
+  S.hi = '';
+  if (a === 'back') { var fr = S.from; S.last = S.pid; S.pid = ''; S.adding = false; S.pay = null; S.clear = true; S.from = ''; if (fr === 'jobs' && W._gcJobPicker) { if (W._setView) W._setView('projects'); W.__gcFhAll = true; W._gcJobPicker(); phoneBack(); } else if (fr === 'list') goList(); else goSec(); }
   else if (a === 'savenew') saveNew(); else if (a === 'add') addJobRow(); else if (a === 'one') makeInv(false); else if (a === 'each') makeInv(true);
   else if (a === 'show') { S.show = b.getAttribute('data-k'); paint(); }
   else if (a === 'job') { var j = S.job = { pid: S.pid, from: S.from, nav: nav() }; A().openJob(S.pid); setTimeout(function(){ j.nav = nav(); }, 800); }
@@ -180,64 +183,147 @@ function onInput(e){
 }
 function onKey(e){ if (e.key !== 'Enter') return; if (e.target.closest('[data-ab-add]') && e.target.tagName === 'INPUT') { e.preventDefault(); addJobRow(); } else if (e.target.hasAttribute('data-ab-price')) e.target.blur(); }
 /* someone else's change arrived (the page's own lists): redraw, never under typing */
-function fresh(){ if (D.hidden) return; if (SEC.el && SEC.el.isConnected) drawSec(SEC.el); if (!S.el || !S.el.isConnected || !(S.pid || S.adding)) return; var f = D.activeElement; if (f && S.el.contains(f) && /^(INPUT|SELECT)$/.test(f.tagName)) return; if (sig() !== S.sig) paint(); }
+function fresh(){ if (D.hidden) return; if (!S.el || !S.el.isConnected || !(S.pid || S.adding)) return; var f = D.activeElement; if (f && S.el.contains(f) && /^(INPUT|SELECT)$/.test(f.tagName)) return; if (sig() !== S.sig) paint(); }
 (W.__GC_NATIVE_SETINTERVAL__ || W.setInterval).call(W, fresh, 3000);
 
-/* ── patch ACCTSEC: the section in Projects → Active and in the phone's Jobs list ── */
-var SEC = { el: null, look: 0 };
+/* ── patch ACCTSEC: an account is a row among the projects ── */
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout;
 function nav(){ return W.__GC_NAV_N__ || 0; }
-function backWord(){ return S.from === 'jobs' ? '‹ Jobs' : '‹ Active projects'; }
-/* Projects → Active, at the section */
+function backWord(){ return S.from === 'jobs' ? '‹ Jobs' : '‹ Projects'; }
+/* Projects → Active (in the phone app: its Jobs list) */
 function goSec(n){
   if (n === undefined && S.going) return; S.going = true;
   setTimeout(function(){
     if (!W._setView) { if ((n || 0) < 40) return goSec((n || 0) + 1); S.going = false; return; }
     S.going = false; if (n === undefined && S.el && S.el.isConnected && canSee() && (S.pid || S.adding)) return;   /* an account was named meanwhile */
-    try { W.localStorage.setItem('gc_proj_subtab', 'active'); } catch (e) {} SEC.look = Date.now();
+    try { W.localStorage.setItem('gc_proj_subtab', 'active'); } catch (e) {}
     try { if (W._gcOpenProject && W._gcSetOpenItem) W._gcSetOpenItem(null); } catch (e) {}   /* the list, not the job that was open last */
-    offHome(); W._setView('projects');
+    offHome(); W._setView('projects'); if (D.documentElement.classList.contains('_fieldmode') && W._gcJobPicker) { W.__gcFhAll = true; W._gcJobPicker(); }   /* the phone app: its Jobs list has the same accounts */
   }, n ? 100 : 0);
 }
 /* the phone's Home / Jobs screen lies over the page: it goes when a page is opened */
 function offHome(){ try { var h = D.querySelector('#_gcJobPick.gc-fh'); if (h) h.remove(); } catch (e) {} }
-function finished(p){ try { return W._gcJOCls ? W._gcJOCls(p) === 'finished' : /complete|closed|finished/i.test(s(p.status)); } catch (e) { return false; } }
-function lost(p){ try { return !!W._gcJOCls && W._gcJOCls(p) === 'lost'; } catch (e) { return false; } }   /* "Lost bid", "dead": the Lost card has it */
-function byJob(){ var m = {}; arr(A().invList()).forEach(function(i){ if (!AJ().isClientInv(i)) return; var k = s(i.pid || i.projectId || i.jobId); (m[k] = m[k] || []).push(i); }); return m; }
-/* the accounts among these jobs that he may see; a finished one only while something is still open, not invoiced or owed */
-function mine(base){ var a = arr(base).filter(AJ().isAcct); return a.length ? a.map(function(p){ return A().proj(p.id) || p; }).filter(function(p){ return AJ().isAcct(p) && !AJ().gone(p) && !lost(p) && A().can(p); }) : []; }
-function secList(base){
-  var a = mine(base); if (!a.length) return []; var m = byJob();
-  return a.map(function(p){ return { p: p, f: facts(p, m) }; }).filter(function(x){ return !finished(x.p) || x.f.open || x.f.ready || x.f.owed > 0; })
-    .sort(function(a, b){ return (b.f.owed - a.f.owed) || (b.f.open + b.f.ready - a.f.open - a.f.ready) || (low(a.p.name) < low(b.p.name) ? -1 : 1); });
+
+/* back to the same place in the list: its tab, year and order (o), and how far down it was */
+var K = null;
+function scrolled(el){ var l = []; for (var x = el; x; x = x.parentElement) if (x.scrollTop > 0) l.push([x, x.scrollTop]); return l; }
+function putBack(l, there, n){ if (there()) l.forEach(function(x){ if (x[0].isConnected) x[0].scrollTop = x[1]; }); else if ((n || 0) < 40) return ST.call(W, function(){ putBack(l, there, (n || 0) + 1); }, 50); if (K) K.back = 0; }
+function coming(){ if (!K || K.phone) return; var k = K; k.back = Date.now(); ST.call(W, function(){ putBack(k.at, function(){ return !!D.querySelector('#root tr[data-pid' + (k.pid ? '="' + k.pid + '"' : '') + ']'); }); }, 0); }
+function goList(){
+  try { if (W._gcOpenProject && W._gcSetOpenItem) W._gcSetOpenItem(null); } catch (e) {}
+  coming(); offHome(); if (W._setView) W._setView('projects');
 }
-function secCss(){
-  if (D.getElementById('gc-abs-css')) return; var c = D.createElement('style'); c.id = 'gc-abs-css'; c.setAttribute('data-gc-keep', '1'); var Q = '[data-gc-acctsec]';
-  c.textContent = Q + '{font-family:Inter,Arial,sans-serif;color:#1f2937;margin:0 0 14px;text-align:left}' + Q + ' *{box-sizing:border-box}' + Q + ' .hd{display:flex;align-items:center;gap:10px;margin:0 0 6px}' + Q + ' [data-abs-head]{font-size:14px;font-weight:700;margin:0;flex:1;min-width:0;color:#1f2937}' +
-    Q + ' [data-abs="new"]{border:1px solid #cbd5e1;background:#fff;color:#1f2937;border-radius:6px;padding:6px 12px;font:600 12px Inter,Arial,sans-serif;cursor:pointer;white-space:nowrap}' +
-    Q + ' .bx{border:1px solid #e2e8f0;border-radius:6px;overflow:hidden;background:#fff}' +
-    Q + ' .bx>button{display:grid;grid-template-columns:minmax(0,1fr) 130px 160px 150px;gap:4px 12px;align-items:center;width:100%;min-height:40px;padding:6px 10px;border:0;border-top:1px solid #e2e8f0;border-radius:0!important;background:#fff;color:#1f2937;font:400 12px/1.35 Inter,Arial,sans-serif;text-align:left;cursor:pointer}' + Q + ' .bx>button:first-child{border-top:0}' + Q + ' .bx>button:hover,' + Q + ' .bx>button:focus-visible{background:#f8fafc}' +
-    Q + ' i{font-style:normal}#_gcJobPick ' + Q + ' i{display:none}@media(max-width:640px){' + Q + ' i{display:none}}' + Q + ' .nm b{display:block;font-size:12.5px;color:#2563eb;overflow-wrap:anywhere}' + Q + ' .nm small{display:block;font-size:11px;color:#64748b;overflow:hidden;text-overflow:ellipsis}' + Q + ' .o{text-align:right}' + Q + ' .o.y{color:#b91c1c;font-weight:700}' + Q + ' .z{color:#64748b}' +
-    /* a phone */
-    '#_gcJobPick ' + Q + ' .bx>button{grid-template-columns:auto auto minmax(0,1fr);min-height:64px;padding:12px 14px;font-size:14px}#_gcJobPick ' + Q + ' .nm{grid-column:1/-1}#_gcJobPick ' + Q + ' .nm b{font-size:17px}#_gcJobPick ' + Q + ' .nm small{font-size:13.5px}#_gcJobPick ' + Q + ' .bx{border-radius:14px}#_gcJobPick ' + Q + ' [data-abs-head]{font-size:17px}#_gcJobPick ' + Q + ' [data-abs="new"]{min-height:44px;font-size:14px;border-radius:12px}' +
-    '@media(max-width:640px){#root ' + Q + ' .bx>button{grid-template-columns:auto auto minmax(0,1fr);min-height:64px;padding:10px 12px;font-size:13.5px}#root ' + Q + ' .nm{grid-column:1/-1}#root ' + Q + ' .nm b{font-size:16px}#root ' + Q + ' .nm small{font-size:13px}#root ' + Q + ' [data-abs-head]{font-size:16px}#root ' + Q + ' [data-abs="new"]{min-height:44px;font-size:14px}}';
+W.addEventListener('popstate', function(){ if (S.pid && S.el && S.el.isConnected) coming(); });   /* the browser's Back does the same */
+function phoneBack(){
+  var k = K; if (!k || !k.phone) return; var q = D.getElementById('_jpSearch'); if (q && k.q) { q.value = k.q; q.dispatchEvent(new Event('input')); }
+  ST.call(W, function(){ var it = D.querySelector('#_gcJobPick ._jpItem'); if (it) it.parentElement.scrollTop = k.top; }, 0);
+}
+
+/* the CRM's own invoices, by job, read once per list */
+var IV = { src: null, by: {} };
+function invBy(l){ l = Array.isArray(l) ? l : IV.now || []; if (IV.src !== l) { var m = {}; arr(l).forEach(function(i){ if (!AJ().isClientInv(i)) return; var k = s(i.pid || i.projectId || i.jobId); (m[k] = m[k] || []).push(i); }); IV.src = l; IV.by = m; } return IV.by; }
+function crmInv(){ var c = W._crm || {}; return (c.invs && c.invs.length ? c.invs : c.invoices) || []; }
+
+/* most recent on top: what people did inside an account, for the one order all projects have (patch PMTABS: a person's changes, never an automatic save) */
+var TC = typeof WeakMap === 'function' ? new WeakMap() : null;
+function ms(v){ var x = Date.parse(s(v)); return isFinite(x) ? Math.min(x, Date.now()) : 0; }
+function insideOf(o, list){   /* a small job and its invoices → [{ t, who }] */
+  var out = [], add = function(t, who){ if (t) out.push({ t: t, who: low(who) }); }, ev = W._gcPmTabs && W._gcPmTabs.events;
+  if (o) { if (ev) out = ev(o).slice(); add(ms(o.createdAt), o.createdBy); }
+  (list || []).forEach(function(i){
+    if (ev) out = out.concat(ev(i)); var id = /^INV(1\d{12})/.exec(s(i.id)); add(ms(i.createdAt) || (id ? +id[1] : 0) || ms(i.created) || ms(i.date), i.createdBy || i.by); add(ms(i.sentAt) || ms(i.sentDate), ''); add(ms(i.paidAt) || ms(i.paidDate), '');
+    arr(i.payments).forEach(function(x){ add(ms(x.at) || ms(x.createdAt) || ms(x.date), x.by || (x.lump || {}).by); });
+  });
+  return out;
+}
+function touches(p){
+  if (!p || !AJ() || !AJ().isAcct(p)) return []; var by = invBy(), I = by[s(p.id)] || [], c = TC && TC.get(p); if (c && c.by === by) return c.o;
+  var last = {}; arr(p.workOrders).map(function(w){ return insideOf(w); }).concat([insideOf(null, I)]).forEach(function(l){ l.forEach(function(e){ if (!(last[e.who] >= e.t)) last[e.who] = e.t; }); });
+  var o = Object.keys(last).map(function(k){ return { t: last[k], who: k }; }); if (TC) TC.set(p, { by: by, o: o }); return o;
+}
+
+/* a PM's own "Show small jobs", per account: kept under that PM's sign-in on this device, read for a PM only */
+function pmList(){ try { return canSee() && isPM() && !A().me().priv; } catch (e) { return false; } }
+function key(){ var e = ''; try { e = low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (x) {} return 'gc_acct_small_' + (e || low(A().me().name)); }
+function shown(){ try { return JSON.parse(W.localStorage.getItem(key()) || '{}') || {}; } catch (e) { return {}; } }
+function toggle(pid){ var m = shown(); if (m[pid]) delete m[pid]; else m[pid] = 1; try { W.localStorage.setItem(key(), JSON.stringify(m)); } catch (e) {} }
+
+function newest(p){ var q = A().proj(p.id); return q && s(q.savedAt || q.updatedAt) > s(p.savedAt || p.updatedAt) ? q : p; }
+function sees(p){ return canSee() && !AJ().gone(p) && A().can(p); }
+/* "Running account · 2 small jobs open · 1 done, not invoiced": who sees no invoices reads the first half; what they owe only where amounts stand and for who sees them */
+function lineOf(p, owe){
+  var q = newest(p), f = facts(q, invBy()), t = 'Running account · ' + (f.open || 'no') + ' small job' + (f.open === 1 ? '' : 's') + ' open';
+  if (!sees(p)) return { t: t, o: '' }; return { t: t + (f.ready ? ' · ' + f.ready + ' done, not invoiced' : ''), o: owe && f.owed > 0 ? 'they owe ' + usd(f.owed) : '' };
+}
+/* the open small jobs a PM asked to see, as things to look at and open: never a record, never counted */
+function smalls(L){
+  if (!pmList()) return []; var on = shown(), out = [];
+  arr(L).forEach(function(p){
+    if (!on[p.id] || !AJ().isAcct(p) || !sees(p)) return; var q = newest(p), I = invBy()[s(p.id)] || [];
+    AJ().list(q).forEach(function(w){ var st = AJ().statusOf(q, w, I); if (!/^(new|scheduled|in_progress)$/.test(st)) return; var nm = s(p.name || p.client);
+      out.push({ __sj: { pid: s(p.id), id: s(w.id), acct: nm, st: AJ().LABEL[st] }, __ev: insideOf(w), id: p.id + '|' + w.id, name: (s(w.unit) ? s(w.unit) + ': ' : '') + s(w.title), client: s(p.client), address: s(w.address) || s(p.address), pm: s(w.pm) || s(p.pm), type: s(p.type), autoPO: s(w.id), status: 'active', startDate: s(w.date || w.schedDate), endDate: '', createdAt: w.createdAt || w.requestedAt }); });
+  });
+  return out;
+}
+/* puts them among the rows that are drawn (list = the first hundred of all), each where the order of the moment has it */
+function mix(list, all, cmp, tab){
+  try { if (tab !== 'active') return list; var S2 = smalls(all); if (!S2.length) return list; var out = list.slice();
+    S2.sort(cmp).reverse().forEach(function(x){ var i = 0; while (i < list.length && cmp(x, list[i]) >= 0) i++; if (i < list.length || list[i - 1].id === all[all.length - 1].id) out.splice(i, 0, x); });
+    return out; } catch (e) { return list; }
+}
+/* an account that began in an earlier year goes on: with Active it stands in this year's list too */
+function carried(tab, L, J, yr){ try { return tab === 'active' && J.length && yr === String(new Date().getFullYear()) && AJ() ? L.filter(function(p){ return AJ().isAcct(p) && s(p.created || p.startDate).slice(0, 4) < yr && J.indexOf(p) < 0; }) : []; } catch (e) { return []; } }
+
+var GREY = { fontSize: 11, lineHeight: 1.35, color: '#64748b', fontWeight: 400, whiteSpace: 'normal', marginTop: 2 };
+function free(e){ var x = e.target; if (e.defaultPrevented || !x.closest || x.closest('a,button,select,input,label,textarea,[role="button"],.gc-rowicons,td:first-child>span')) return false; try { return !s(W.getSelection()); } catch (z) { return true; } }
+function fromList(pid, wo, o, el){ K = { o: o.keep ? o.keep() : null, pid: s(pid), at: scrolled(el) }; S.from = 'list'; openAt(pid, false, wo); }
+/* the row of an account: its grey line, and a press that opens it (React; null = any other project) */
+function row(p, e, o){
+  try {
+    if (!p || p.acctJob !== true || !A() || !AJ().isAcct(p)) return null;
+    var l = lineOf(p, true), pm = pmList() && o.tab === 'active' && sees(p), on = pm && shown()[p.id];
+    return { press: sees(p) ? function(ev){ if (free(ev)) fromList(p.id, '', o, ev.currentTarget); } : null,
+      line: e.jsxs('div', { 'data-abs-line': '1', style: GREY, children: [l.t, l.o ? ' · ' : '', l.o ? e.jsx('span', { style: { whiteSpace: 'nowrap' }, children: l.o }) : null, pm ? ' ' : '', pm ? e.jsx('button', { type: 'button', 'data-abs-tog': p.id, 'aria-pressed': !!on, onClick: function(){ toggle(p.id); o.redraw(); }, style: { border: 0, background: 'none', color: '#0f766e', font: '600 11px Inter,Arial,sans-serif', textDecoration: 'underline', cursor: 'pointer', padding: '3px 4px', whiteSpace: 'nowrap' }, children: on ? 'Hide small jobs' : 'Show small jobs' }) : null] }) };
+  } catch (x) { return null; }
+}
+function smallRow(x, e, o, n){
+  var c = function(v, st){ return e.jsx('td', { style: Object.assign({ padding: '6px 10px', color: '#475569' }, st), children: v }); }, j = x.__sj, L = [c(j.id, { fontSize: 11, color: '#64748b' }), c([e.jsx('b', { style: { color: '#334155', fontWeight: 600 }, children: x.name }, 'n'), e.jsx('div', { style: GREY, children: 'part of ' + j.acct }, 'p')], { paddingLeft: 22 }), c(x.client || '—'), c(x.address || '—', { fontSize: 11 }), c(x.pm || '—'), c(x.type || '—'), c(j.st, { fontSize: 11, fontWeight: 600 }), c(day(x.startDate) || '—')];
+  while (L.length < n) L.push(c(''));
+  return e.jsx('tr', { 'data-gc-sj': x.id, 'data-gc-jo': 'active', style: { borderBottom: '1px solid #e2e8f0', background: '#fafafa', cursor: 'pointer' }, onClick: function(ev){ if (free(ev)) fromList(j.pid, j.id, o, ev.currentTarget); }, children: L.map(function(t, i){ return e.jsx(e.Fragment, { children: t }, i); }) }, x.id);
+}
+
+/* ── the phone's Jobs list: the same cards, the same order as on the computer ── */
+function phone(jobs, q){
+  try { if (!A()) return jobs; IV.now = crmInv(); q = low(q); var T = W._gcPmTabs, who = T && T.who ? T.who('', null) : null, R = W._gcJORank || function(){ return 0; };
+    var L = jobs.concat(smalls(jobs.length && q ? arr(A().projects()) : jobs).filter(function(x){ return !q || low(x.name + ' ' + x.address + ' ' + x.__sj.acct).indexOf(q) >= 0; }));
+    if (!T || !T.score) return L;
+    return L.map(function(p, i){ return { p: p, i: i, r: R(p), s: T.score(p, who) }; }).sort(function(a, b){ return a.r - b.r || b.s.own - a.s.own || b.s.any - a.s.any || b.s.cr - a.s.cr || a.i - b.i; })
+      .map(function(x){ var p = x.p; return p.__sj ? Object.assign({}, p, { name: esc(p.name), address: esc(p.address), client: esc('part of ' + p.__sj.acct), status: p.__sj.st }) : p; });
+  } catch (e) { return jobs; }
+}
+function phoneDone(list, jobs, again){
+  try { if (!A()) return; var by = {}; jobs.forEach(function(p){ by[p.id] = p; }); phoneCss();
+    [].forEach.call(list.querySelectorAll('._jpItem'), function(b){
+      var p = by[b.getAttribute('data-id')]; if (!p) return;
+      if (p.__sj) { b.removeAttribute('data-id'); b.setAttribute('data-gc-sj', p.id); return; } if (p.acctJob !== true || !AJ().isAcct(p)) return;
+      var d = D.createElement('div'), on = pmList() && sees(p); d.setAttribute('data-abs-line', '1'); d.textContent = lineOf(p, false).t; b.insertBefore(d, b.children[1] || null);
+      if (on) { var t = D.createElement('span'); t.setAttribute('role', 'button'); t.tabIndex = 0; t.setAttribute('data-abs-tog', p.id); t.textContent = shown()[p.id] ? 'Hide small jobs' : 'Show small jobs'; var go = function(e){ e.preventDefault(); e.stopPropagation(); var y = list.scrollTop; toggle(p.id); again(); list.scrollTop = y; }; t.addEventListener('click', go); t.addEventListener('keydown', function(e){ if (e.key === 'Enter' || e.key === ' ') go(e); }); b.appendChild(t); }
+    });
+    if (canSee()) { var n = D.createElement('div'); n.className = 'gc-abs-new'; n.innerHTML = '<button type="button" data-abs="new">＋ New account</button>'; n.firstChild.onclick = function(){ keepPhone(list, ''); openAt('', true); }; list.insertBefore(n, list.firstChild); }
+  } catch (e) { try { console.warn('[GC ACCTSEC]', e && e.message || e); } catch (x) {} }
+}
+function keepPhone(list, pid){ var q = D.getElementById('_jpSearch'); K = { phone: true, top: list.scrollTop, q: q ? q.value : '', pid: pid }; S.from = 'jobs'; var ov = D.getElementById('_gcJobPick'); if (ov) ov.remove(); }
+/* a tap on a card of the Jobs list: true = the account was opened here */
+function tap(b){
+  try { var sj = b.getAttribute('data-gc-sj'), pid = sj ? sj.slice(0, sj.lastIndexOf('|')) : b.getAttribute('data-id'), p = A() && A().proj(pid); if (!p || !AJ().isAcct(p) || !sees(p)) return false; keepPhone(b.parentElement, pid); openAt(pid, false, sj ? sj.slice(sj.lastIndexOf('|') + 1) : ''); return true; } catch (e) { return false; }
+}
+function phoneCss(){
+  if (D.getElementById('gc-abs-css')) return; var c = D.createElement('style'); c.id = 'gc-abs-css'; c.setAttribute('data-gc-keep', '1'); var Q = '#_gcJobPick ';
+  c.textContent = Q + '._jpItem>[data-abs-line]{color:#64748b!important;font-size:12.5px;margin-top:4px;line-height:1.35}' + Q + '[data-abs-tog]{display:inline-flex;align-items:center;min-height:44px;margin:4px 0 -10px;padding:0 10px 0 0;color:#0f766e;font:600 14px Inter,Arial,sans-serif;text-decoration:underline}' + Q + '._jpItem[data-gc-sj]{margin-left:18px;width:calc(100% - 18px)!important}' +
+    Q + '.gc-abs-new{display:flex;justify-content:flex-end;margin:0 0 10px}' + Q + '.gc-abs-new button{min-height:44px;padding:0 14px;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:#1f2937;font:600 14px Inter,Arial,sans-serif;cursor:pointer}';
   (D.head || D.documentElement).appendChild(c);
 }
-function secHtml(L){
-  return '<div class="hd"><h2 data-abs-head>' + (L.length ? '🏢 Running accounts (' + L.length + ')' : '') + '</h2><button type="button" data-abs="new">＋ New account</button></div>' + (L.length ? '<div class="bx">' + L.map(function(x){
-    var p = x.p, f = x.f, nm = s(p.name || p.client), sub = [low(p.client) === low(nm) ? '' : s(p.client), s(p.address)].filter(Boolean).join(' · ');
-    return '<button type="button" data-abs="acct" data-id="' + esc(p.id) + '"><span class="nm"><b>' + esc(nm) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span><span' + (f.open ? '' : ' class="z"') + '>' + f.open + '<i> small job' + (f.open === 1 ? '' : 's') + '</i> open</span><span' + (f.ready ? '' : ' class="z"') + '>' + f.ready + ' done, not invoiced</span><span class="o' + (f.owed > 0 ? ' y' : ' z') + '">owes ' + usd(f.owed) + '</span></button>';
-  }).join('') + '</div>' : '');
-}
-function onSec(e){
-  var b = e.target.closest && e.target.closest('[data-abs]'); if (!b) return; e.preventDefault(); e.stopPropagation(); var pick = b.closest('#_gcJobPick');
-  S.from = pick ? 'jobs' : ''; if (pick) pick.remove();
-  if (b.getAttribute('data-abs') === 'new') openAt('', true); else openAt(b.getAttribute('data-id'), false);
-}
-function wire(el){ if (el.__abs) return; el.__abs = true; el.addEventListener('click', onSec); }
-function drawSec(el){
-  var see = canSee(), h = see ? secHtml(secList(el.__base)) : ''; if (el.__h === h) return; secCss(); el.__h = h; el.innerHTML = h; el.style.display = h ? '' : 'none';
-}
-function openAt(pid, add){ S.last = ''; S.pid = s(pid); S.adding = !!add; S.show = 'open'; S.tick = {}; S.pay = null; S.msg = null; S.clear = true; S.go = true; offHome(); if (W._setView) W._setView('accts'); if (S.el && S.el.isConnected) { S.go = false; S.nav = nav(); paint(); } try { W.scrollTo(0, 0); if (S.el) S.el.scrollIntoView(); } catch (e) {} }
+function openAt(pid, add, wo){ S.last = ''; S.pid = s(pid); S.adding = !!add; S.show = 'open'; S.tick = {}; S.pay = null; S.msg = null; S.clear = true; S.hi = s(wo); S.hiGo = !!S.hi; S.go = true; offHome(); if (W._setView) W._setView('accts'); if (S.el && S.el.isConnected) { S.go = false; S.nav = nav(); paint(); } if (S.hi) return; try { W.scrollTo(0, 0); if (S.el) S.el.scrollIntoView(); } catch (e) {} }
 
 W._gcAcctCanSee = canSee;
 W._gcAcctBoard = {
@@ -245,13 +331,12 @@ W._gcAcctBoard = {
   mount: function(el){ if (!el || (S.el === el && el.firstChild)) return;
     if (S.el !== el) { var j = S.job; S.job = null; if (S.go || S.nav === nav()) S.go = false; else if (j && nav() - j.nav < 2) { S.pid = j.pid; S.from = j.from; S.adding = false; } else { S.pid = ''; S.adding = false; S.from = ''; } S.nav = nav(); } if (el.__ab) { S.el = el; paint(); return; } el.__ab = true; S.el = el; el.addEventListener('click', onClick); el.addEventListener('change', onChange); el.addEventListener('input', onInput); el.addEventListener('keydown', onKey); paint(); },
   open: function(pid){ S.from = ''; openAt(pid, false); },
-  /* Projects → Active: the jobs that stand in the section (not a second time among the rows), null when he does not see it */
-  rows: function(base){ try { if (!canSee()) return null; var m = {}; mine(base).forEach(function(p){ m[p.id] = 1; }); return m; } catch (e) { return null; } },
-  sec: function(el, base){ if (!el) return; try { SEC.el = el; el.__base = base; wire(el); drawSec(el); if (!SEC.t) SEC.t = setTimeout(function(){ SEC.t = 0; if (SEC.el && SEC.el.isConnected) drawSec(SEC.el); }, 80);   /* the CRM's own lists follow a moment after the drawing */
-    if (SEC.look && Date.now() - SEC.look < 6000 && el.firstChild) { SEC.look = 0; setTimeout(function(){ try { var r = el.getBoundingClientRect(); if (r.top < 0 || r.top > W.innerHeight * 0.6) el.scrollIntoView({ block: 'start' }); } catch (x) {} }, 60); } } catch (e) { try { console.warn('[GC ACCTSEC]', e && e.message || e); } catch (x) {} } },
-  /* the phone's Jobs list: puts the section on top and gives back the other jobs; with words in the search box every job is a row, as before */
-  pickSec: function(list, jobs, q){ list.__acs = null; try { if (q || !canSee()) return jobs; var m = {}; secList(jobs).forEach(function(x){ m[x.p.id] = 1; });
-    var el = D.createElement('div'); el.setAttribute('data-gc-acctsec', '1'); el.__base = jobs; wire(el); drawSec(el); list.__acs = el; return jobs.filter(function(p){ return !m[p.id]; }); } catch (e) { return jobs; } },
+  canSee: canSee, add: function(keep, el){ K = { o: keep ? keep() : null, pid: '', at: [] }; S.from = 'list'; openAt('', true); },
+  /* the Projects list (React) */
+  invs: function(l){ IV.now = l; }, row: row, mix: mix, smallRow: smallRow, carried: carried, touches: touches,
+  kept: function(k){ if (!K || !K.o || !K.back || Date.now() - K.back > 6000) return null; var v = K.o[k]; return v && k === 's' && v.k !== 'recent' ? Object.assign({}, v, { n: nav() }) : v; },
+  /* the phone's Jobs list */
+  phone: phone, phoneDone: phoneDone, tap: tap,
   /* the browser's Back comes by this page: the account he just left; true = opened, false = nothing to show, go one further */
   again: function(){ var p = S.last || S.pid; S.last = ''; if (!p || !canSee() || !A().can(A().proj(p))) return false; S.from = ''; openAt(p, false); return true; },
   state: function(){ return S; }, facts: facts, paint: paint
