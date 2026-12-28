@@ -1,0 +1,26 @@
+/* 12/28: a PM on the phone goes Home from My Jobs and from a job. The Home must come up whole: his four main buttons and the new-lead card there from the first picture,
+   and "Open job" not jumping under his finger. Before: the buttons came about 1 second later and everything moved down 700 to 1,500 px. Made-up data only. */
+import path from 'path'; import { fileURLToPath, pathToFileURL } from 'url';
+const HERE = path.dirname(fileURLToPath(import.meta.url)), B = path.resolve(process.argv[2] || path.join(HERE, '..', '..')); const H = await import(pathToFileURL(path.join(HERE, 'lib', 'wN', 'harness_demo.mjs')).href);
+let bad = 0, good = 0; const ok = (c, t, x) => { if (c) good++; else bad++; console.log((c ? '  ✓ ' : '  ✗ FAIL ') + t + (c ? '' : '  ' + JSON.stringify(x === undefined ? null : x).slice(0, 700))); };
+const at = new Date(Date.now() - 864e5).toISOString(), day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }), PM = Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].role === 'staff'); H.resetCloud();
+H.cset('users', [{ id: 'u2', name: 'Pat Pm', email: PM, role: 'Project Manager', active: true }]);
+H.cset('projects', [{ id: 'P1', name: 'Demo Kitchen', client: 'Zed Demo', address: '100 Demo St, Memphis, TN 38103', phone: '(901) 555-0111', status: 'active', pm: 'Pat Pm', autoPO: 'T2001', contract: 20000, createdAt: at, updatedAt: at }]);
+H.cset('leads', [{ id: 'L1', name: 'Porch for Ann Demo', client: 'Ann Demo', phone: '(901) 555-0112', address: '12 Demo Ave, Memphis, TN 38103', stage: 'New Lead', pm: 'Pat Pm', assignedTo: 'Pat Pm', createdAt: at, updatedAt: at }]);
+H.cset('schedule', [{ id: 'S1', pid: 'P1', title: 'Cabinet delivery', date: day, time: '09:00', assignee: 'Pat Pm', scope: 'company', createdAt: at, updatedAt: at }]);
+const c = await H.computer('ph', { build: B, mobile: true }); await H.signIn(c, PM, 6000);
+await H.waitFor(c, () => document.querySelector('#_gcJobPick .gc-hq') && document.querySelector('#gc-fh-tabs [data-t="home"]') && !document.querySelector('#gc-boot-cover'), null, 90000); await H.sleep(5000);
+/* every picture for 2.5 s after the tap: are the main buttons there, where is "Open job" */
+const goHome = async () => { await c.ev(() => { const T = window.__tl = [], t0 = performance.now(); const f = () => { const h = document.querySelector('#_gcJobPick.gc-fh'), top = e => e && e.getClientRects().length ? Math.round(e.getBoundingClientRect().top + h.scrollTop) : null;
+    if (h && h.querySelector('.fh-wrap')) T.push({ t: Math.round(performance.now() - t0), hq: top(h.querySelector('.gc-hq')) !== null, nl: !!h.querySelector('#gc-nl-field'), y: top(h.querySelector('.fh-job[data-job="P1"]')) }); if (performance.now() - t0 < 2500) requestAnimationFrame(f); }; f(); });
+  await c.page().tap('#gc-fh-tabs [data-t="home"]'); await H.sleep(2800); return c.ev(() => window.__tl); };
+const judge = (n, L) => { const f = L[0] || {}, hq = L.find(x => x.hq), ys = L.map(x => x.y).filter(y => y !== null), move = ys.length ? Math.max(...ys) - Math.min(...ys) : -1; console.log('   ' + n + ': Home drawn at ' + f.t + ' ms, main buttons at ' + (hq && hq.t) + ' ms, the job card moved ' + move + ' px');
+  ok(hq && hq.t - f.t < 120, n + ': the four main buttons are there with the first picture', { first: f, hq }); ok(L.filter(x => !x.nl).length === 0, n + ': the new-lead card is there too', L.find(x => !x.nl)); ok(move >= 0 && move <= 40, n + ': nothing jumps under the finger', { move, ys: [...new Set(ys)] }); };
+await c.page().tap('#gc-fh-tabs [data-t="jobs"]'); await H.sleep(1600); judge('My Jobs, then Home', await goHome());
+await c.ev(() => document.querySelector('#_gcJobPick .fh-job[data-job="P1"] [data-fa="open"]').click()); await H.sleep(2000); ok(await c.ev(() => !!document.querySelector('#_gcJobDash') && !document.querySelector('#_gcJobPick')), 'the job page is open'); judge('a job, then Home', await goHome());
+/* what is on the Home is still true: the lead he has seen goes away */
+await c.ev(() => document.querySelector('#gc-nl-field [data-nl="got"]').click()); await H.sleep(2500); await c.page().tap('#gc-fh-tabs [data-t="jobs"]'); await H.sleep(1200); const L = await goHome(); ok(!L[L.length - 1].nl, 'a lead marked "Got it" does not come back with the kept Home', L[L.length - 1]);
+/* another person's Home (another role) never shows for a moment */
+await c.ev(() => { const el = document.querySelector('#_gcJobPick .gc-ra-top'); el.setAttribute('data-was', 'pm'); window.__r0 = window._gcRP.role; window._gcRP.role = () => 'Superintendent'; }); await c.page().tap('#gc-fh-tabs [data-t="more"]').catch(() => {}); await c.ev(() => { document.querySelectorAll('#_gcJobPick').forEach(e => e.remove()); window.__was = null; const f = () => { if (document.querySelector('[data-was="pm"]')) window.__was = 1; if (!window.__stop) requestAnimationFrame(f); }; f(); window._gcJobPicker(); }); await H.sleep(1500);
+ok(await c.ev(() => { window.__stop = 1; const w = window.__was; window._gcRP.role = window.__r0; return !w; }), 'after a role change the old role\'s buttons are not shown, not even for a moment');
+await c.close().catch(() => {}); console.log('HOMESTILL ' + good + ' passed, ' + bad + ' failed'); process.exit(bad ? 1 : 0);

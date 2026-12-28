@@ -227002,13 +227002,19 @@ function render(force){
     }
   });
   h += '</div>';
-  var _fpTop = el.querySelector('.fh-wrap > .gc-ra-top'), _fpBot = el.querySelector('.fh-wrap > .gc-ra-bot'), _fpSt = el.scrollTop;   /* FIELDPERF */
+  var _hsK = ''; try { _hsK = [k, role(), W.__GC_AUTH__ && W.__GC_AUTH__.email ? W.__GC_AUTH__.email() : '', !!(W._gcVAS && W._gcVAS.active()), W._gcRA && W._gcRA.app ? W._gcRA.app() : ''].join('|'); } catch (e) {}
+  var _hsW = el.querySelector('.fh-wrap') || (render.__hs && _hsK && render.__hs.k === _hsK ? render.__hs.w : null);   /* patch HOMESTILL: the same person's last Home */
+  var _fpTop = _hsW && _hsW.querySelector(':scope > .gc-ra-top'), _fpBot = _hsW && _hsW.querySelector(':scope > .gc-ra-bot'), _fpSt = el.scrollTop;   /* FIELDPERF */
+  var _hsB = [], _hsA = []; if (_hsW) { var _hsT = 0; Array.prototype.forEach.call(_hsW.children, function(c){ if (c.classList.contains('fh-tiles')) _hsT = 1; else if (c.id) (_hsT ? _hsA : _hsB).push(c); }); }
   var _fqX = []; try { var _fqT = el.querySelector(':scope > .fh-top'); if (_fqT) Array.prototype.forEach.call(_fqT.children, function(c){ if (c.id && !/^gc-fh-sync$/.test(c.id)) _fqX.push(c); }); } catch (e) {}   /* FIELDQUIET: the header's added buttons (❓) stay */
   var _foK = []; Array.prototype.forEach.call(el.children, function(c){ if (!c.id || !c.hasAttribute('data-gc-keep')) return; var pv = c.previousElementSibling; while (pv && pv.id && pv.hasAttribute('data-gc-keep')) pv = pv.previousElementSibling; _foK.push([c, pv && pv.classList.length ? pv.classList[0] : '']); });   /* patch FIELDOPEN */
   el.innerHTML = h;
   try { var _foAt = {}; _foK.forEach(function(x){ var c = x[0], k = x[1]; if (D.getElementById(c.id)) return; var an = _foAt[k] || (k ? el.querySelector(':scope > .' + k) : null);
     if (an) an.insertAdjacentElement('afterend', c); else if (k) el.appendChild(c); else el.insertBefore(c, el.firstChild); _foAt[k] = c; }); } catch (e) {}   /* the 🔔 card etc. stay (no wipe, no flicker) */
-  try { var _fpW = el.querySelector('.fh-wrap'); if (_fpW) { if (_fpTop) { _fpW.insertBefore(_fpTop, _fpW.firstChild); var _fpTl = _fpW.querySelector('.fh-tiles'); if (_fpTl && !_fpTl.children.length) _fpTl.style.display = 'none'; } if (_fpBot) _fpW.appendChild(_fpBot); } if (_fpSt) el.scrollTop = _fpSt; } catch (e) {}   /* FIELDPERF: no flash, no jump */
+  try { var _fpW = el.querySelector('.fh-wrap'); if (_fpW) { if (_fpTop) { _fpW.insertBefore(_fpTop, _fpW.firstChild); var _fpTl = _fpW.querySelector('.fh-tiles'); if (_fpTl && !_fpTl.children.length) _fpTl.style.display = 'none'; } if (_fpBot) _fpW.appendChild(_fpBot);
+    var _hsN = _fpW.querySelector(':scope > .fh-tiles'), _hsP = _hsN;   /* patch HOMESTILL: the new-lead card, my schedule, papers, inspections … stay where they were */
+    _hsB.forEach(function(c){ if (!D.getElementById(c.id)) _fpW.insertBefore(c, _hsN); }); _hsA.forEach(function(c){ if (_hsP && !D.getElementById(c.id)) { _fpW.insertBefore(c, _hsP.nextSibling); _hsP = c; } });
+    render.__hs = _hsK ? { k: _hsK, w: _fpW } : null; if (!_fpTop && W._gcRA && W._gcRA.homeNow) W._gcRA.homeNow(); } if (_fpSt) el.scrollTop = _fpSt; } catch (e) {}   /* FIELDPERF: no flash, no jump */
   try { var _fqN = el.querySelector(':scope > .fh-top'); if (_fqN) _fqX.forEach(function(c){ if (!_fqN.querySelector('#' + c.id)) _fqN.appendChild(c); }); } catch (e) {}   /* FIELDQUIET */
   paintSync(); paintTabs(m.n);
 }
@@ -238468,6 +238474,7 @@ function css(){
 var RAKIT = { A: A, actions: actions, shown: shown, label: label, count: count, tileHtml: tileHtml, apprHtml: apprHtml, apprItems: apprItems, apprCount: apprCount, jobsOf: jobsOf, myLeads: myLeads,
   moneyNums: moneyNums, bidsDue: bidsDue, dueOf: dueOf, realAdmin: realAdmin, viewOk: viewOk, run: run, sheet: sheet, pickJob: pickJob, leadRow: leadRow, jobRow: jobRow, rk: rk, mode: mode, go: go, openJob: openJob };
 W._gcRA = {
+  homeNow: fieldInject,   /* patch HOMESTILL */
   state: function(){ return { app: app(), mode: mode(), rk: rk(), ready: ready(), phone: phone(), desk: DESK.shown, deskApp: DESK.app, vas: vas(), off: off(),
     fieldBar: (D.getElementById('gc-fh-tabs') || { getAttribute: function(){ return null; } }).getAttribute('data-ra-bar') }; },
   app: app, mode: function(){ return mode(); }, actions: function(a, where){ return actions(a || app(), where); },
@@ -240942,7 +240949,7 @@ function photoRecs(pid){
 function photoItem(r, asDoc){
   var cu = r.source === 'customer';
   return { k: cu ? 'cphoto' : 'photo', id: s(r.id), key: (cu ? 'cphoto:' : 'photo:') + s(r.id), g: asDoc ? 'photos' : 'photos', t: (cu ? '📱 From the customer' : (s(r.tag) || 'Photo')) + (s(r.note) ? ' — ' + s(r.note).slice(0, 60) : ''),
-    sub: [s(r.by), s(r.at).slice(0, 10)].filter(Boolean).join(' · '), at: s(r.at), ref: s(r.ref), thumb: s(r.thumbRef || r.ref), file: true, photo: true, shown: photoCust(r), custOk: photoCust(r), subOk: photoSubs(r),
+    sub: [s(r.by), hereDay(r.at)].filter(Boolean).join(' · '), at: s(r.at), ref: s(r.ref), thumb: s(r.thumbRef || r.ref), file: true, photo: true, shown: photoCust(r), custOk: photoCust(r), subOk: photoSubs(r),
     name: (s(r.fileName) || ((s(r.tag) || 'photo') + ' ' + s(r.at).slice(0, 10) + ' ' + s(r.id).slice(-4) + '.jpg')).replace(/[\\/:*?"<>|]+/g, '-'), d: { name: s(r.fileName), type: 'image/jpeg', tag: s(r.tag), labels: r.labels, source: s(r.source) } };
 }
 function jobSubs(p){
@@ -241003,7 +241010,7 @@ function docsHtml(L){
     h += '<div class="k">' + esc(g[1]) + ' (' + l.length + ')</div>' + l.map(function(it){
       var dl = it.file || it.big, pr = it.file && !it.big, sd = sendable(it);
       return '<div class="doc" data-fs-key="' + esc(it.key) + '"><div class="dt"><label class="ck"><input type="checkbox" data-fs-ck="' + esc(it.key) + '"' + (sd || dl ? '' : ' disabled') + ' aria-label="Select ' + esc(it.t) + '"></label>' +
-        '<button type="button" class="t" data-fs-d="view">' + esc(it.t) + '<small>' + esc([it.sub, it.at ? s(it.at).slice(0, 10) : ''].filter(Boolean).join(' · ')) + (it.shown ? ' · <span class="vis">👁 Customer sees it</span>' : '') + '</small></button></div>' +
+        '<button type="button" class="t" data-fs-d="view">' + esc(it.t) + '<small>' + esc([it.sub, it.at ? hereDay(it.at) : ''].filter(Boolean).join(' · ')) + (it.shown ? ' · <span class="vis">👁 Customer sees it</span>' : '') + '</small></button></div>' +
         '<div class="b">' + (it.url && !dl ? '<a href="' + esc(it.url) + '" target="_blank" rel="noopener">🔗 Open</a>' : '<button type="button" data-fs-d="dl"' + (dl ? '' : ' disabled') + '>⬇️ Download</button>') +
         '<button type="button" data-fs-d="print"' + (pr || it.k === 'paper' ? '' : ' disabled') + '>🖨 Print</button>' +
         '<button type="button" data-fs-d="mail"' + (sd ? '' : ' disabled') + '>✉️ E-mail</button><button type="button" data-fs-d="text"' + (sd ? '' : ' disabled') + '>💬 Text</button>' + (W._gcDocEdit ? W._gcDocEdit.rowBtn(it, 'data-gcde-fs', 'grid-column:1/-1') : '') + '</div></div>';   /* DOCEDIT: ✏️ Edit (an estimate / invoice / change order / pay app: its own editor) */
@@ -241038,7 +241045,7 @@ function selPaint(o){
 }
 function logPaint(o, p){
   var q = proj(p.id) || p, seen = {}, L = arr(q.shareLog).concat(arr(S.shares).filter(function(x){ return x.pid === s(p.id); })).filter(function(x){ if (seen[x.id]) return false; seen[x.id] = 1; return true; }).slice(-8).reverse(), box = o.querySelector('[data-fs-log]'); if (!box) return;
-  box.innerHTML = L.length ? '<div class="k">Sent from here</div>' + L.map(function(x){ return '<div class="m">' + (x.via === 'text' ? '💬 ' : '✉️ ') + esc(s(x.at).slice(0, 16).replace('T', ' ')) + ' · ' + esc(x.by) + ' → ' + esc(x.toName || x.to) + ' (' + esc(x.audience) + '): ' + esc(arr(x.docs).map(function(d){ return d.name; }).join(', ')) + '</div>'; }).join('') : '';
+  box.innerHTML = L.length ? '<div class="k">Sent from here</div>' + L.map(function(x){ return '<div class="m">' + (x.via === 'text' ? '💬 ' : '✉️ ') + esc(x.at && !isNaN(new Date(x.at)) ? new Date(x.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '') + ' · ' + esc(x.by) + ' → ' + esc(x.toName || x.to) + ' (' + esc(x.audience) + '): ' + esc(arr(x.docs).map(function(d){ return d.name; }).join(', ')) + '</div>'; }).join('') : '';
 }
 function blobOf(it){ var F = FD(); if (F && F.blobOf) return F.blobOf(it); if (it.ref && typeof W._gcFileBlob === 'function') return Promise.resolve(W._gcFileBlob(it.ref)); return Promise.reject(new Error('the file store is not on this phone')); }
 function saveBlob(b, n){ var F = FD(); if (F && F.saveBlob) return F.saveBlob(b, n); var u = URL.createObjectURL(b), a = D.createElement('a'); a.href = u; a.download = n; a.style.display = 'none'; D.body.appendChild(a); a.click(); later(function(){ a.remove(); URL.revokeObjectURL(u); }, 60000); }
@@ -241506,6 +241513,7 @@ function css2(){
   (D.head || D.documentElement).appendChild(st);
 }
 function dayOf(v){ return s(v).slice(0, 10); }
+function hereDay(v){ v = s(v); if (!/T.*(Z|[+-]\d\d:?\d\d)$/.test(v)) return v.slice(0, 10); var d = new Date(v); return isNaN(d) ? v.slice(0, 10) : d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }   /* patch PHONEDAY: the day where the person is */
 function niceDue(d){ d = dayOf(d); if (!d) return ''; var t = ymdLocal(); if (d < t) return 'over'; if (d === t) return 'today'; return 'later'; }
 function shortDay(d){ try { return new Date(dayOf(d) + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }); } catch (e) { return dayOf(d); } }
 
