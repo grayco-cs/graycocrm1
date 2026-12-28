@@ -5,7 +5,7 @@
     automatically be marked not good lead make that a todo for marketing manager to make sure they have numbers or it's bad".
    1. W._gcPmlsa.stamp(lead, name): every assign from the Leads list records who gave it (pmAssign: name + ROLE admin / office / self /
       staff) — the server's PM alerts go only to a PM an admin / the office gave the lead to (or his own).
-   2. 📞 Google calls: "⚠ Not a good lead — no phone number" (the server marks it by itself) + "📞 Add the caller's number" (the office,
+   2. 📞 Google calls: "📵 No phone number" (the server marks it by itself) + "📞 Add the caller's number" (the office,
       an admin, the Marketing Manager — by role) → the mark clears, the Marketing Manager's To-Do closes. "PM … · assigned by <name>".
    3. ⚙ Settings → 🧹 Remove automatic PM assignments (admins only, by role): preview → tick → Apply → Undo (texts?pmclean). Clears the PMs
       automation set on open leads (back to 🙋 Unclaimed), logged on the server; never a PM's own lead.
@@ -42,7 +42,7 @@ function stamp(l, name){
 /* 2. 📞 Google calls */
 function chip(x){
   var h = '';
-  if (x && x.noPhone) h += '<span data-pmlsa-flag title="' + esc(s(x.noPhone.why) || 'Google gave no caller number') + ' — set by the CRM by itself" style="display:inline-block;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:800;color:#9a3412;background:#ffedd5;border:1px solid #fdba74">⚠ Not a good lead — no phone number</span>';
+  if (x && x.noPhone) h += '<span data-pmlsa-flag title="' + esc(s(x.noPhone.why) || 'Google gave no caller number') + ' — set by the CRM by itself" style="display:inline-block;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:800;color:#334155;background:#f1f5f9;border:1px solid #cbd5e1">📵 No phone number' + (x.noPhone.mkt && !x.pm ? ': with Marketing' : '') + '</span>';
   return h;
 }
 function by(x){ return x && x.pm && x.pmBy ? '<span style="font-size:12px;color:#475569">· assigned by ' + esc(s(x.pmBy).split(' ')[0]) + '</span>' : ''; }
@@ -59,37 +59,14 @@ D.addEventListener('click', function(e){
   if (ph.length !== 10) { if (msg) msg.textContent = 'Type the 10-digit number first.'; return; }
   t.disabled = true; if (msg) msg.textContent = 'Saving…';
   api('POST', 'lsaphone=1', { leadId: id, phone: ph }).then(function(j){ t.disabled = false;
-    if (msg) msg.textContent = j && j.ok ? '✓ Saved — the "no phone number" mark is cleared; it is a normal unassigned lead now.' : s(j && j.error) || 'Could not save — try again.';
+    if (msg) msg.textContent = j && j.ok ? '✓ Saved — the "no phone number" mark is cleared; it is a normal lead now.' : s(j && j.error) || 'Could not save — try again.';
     if (j && j.ok) { try { W._gcLsaCalls && W._gcLsaCalls.load && W._gcLsaCalls.load(true); } catch (x) {} } });
 });
 
-/* patch LSANUM (owner 12/23: "When I send him a lead it has to have a phone number"): a Google lead with no number given to someone else →
-   one box asks for it, right there; it is saved on the lead, then the lead goes. need(lead, name | email) · ask(lead, to) → the number or ''
-   · give(lead, number) saves it on the Google call · put(lead, number) on the CRM's lead */
-function phOf(l){ l = l || {}; var c = l.contact || {}, ex = l.leadExtra || {}; return [l.phone, c.phone, ex.phone, ex.callerPhone, ex.lsaPhone, ex.smsFrom].map(function(v){ return s(v).replace(/\D/g, '').replace(/^1(\d{10})$/, '$1'); }).filter(function(v){ return v.length === 10; })[0] || ''; }
-function isLsa(l){ l = l || {}; var ex = l.leadExtra || {}; return l.lsaCheck === 'pending' || ex.lsaCheck === 'pending' || /google\s*lsa|local\s*services/i.test([l.source, l.leadSource, ex.leadSource].map(s).join(' ')); }
-function need(l, to){ to = low(to); return isLsa(l) && !phOf(l) && !(to && (to === myEmail() || emailOf(to) === myEmail())); }
-function put(l, ph){ l.contact = Object.assign({}, l.contact || {}, { phone: ph }); return l; }
+/* give(lead, number) saves a number on the Google call · put(lead, number) on the CRM's lead. LSASENDNOPH (owner 12/28: "should be able to
+   send these still without phone"): the box that asked for the number before a lead could go (LSANUM, 12/23) is gone */
+function put(l, ph){ var c = l.contact, o = c && typeof c === 'object', i = /^LI-/.test(String(l.id || '')); if (!i) l.phone = ph; if (i || o) l.contact = Object.assign({}, o ? c : {}, { phone: ph }); return l; }   /* a lead keeps its number in phone, an inbox item in contact */
 function give(l, ph){ var id = s(l && l.inboxId) || (/^LEADIN-/.test(s(l && l.id)) ? 'LI-' + s(l.id).slice(7) : ''); return id ? api('POST', 'lsaphone=1', { leadId: id, phone: ph }) : Promise.resolve(null); }
-function ask(l, to){
-  return new Promise(function(done){
-    var old = D.getElementById('gc-lsanum'); if (old) old.remove();
-    var u = arr(W._crm && W._crm.users).filter(function(x){ return x && (low(x.email) === low(to) || low(x.name) === low(to)); })[0], who = s(u && u.name || (/@/.test(s(to)) ? '' : to)).split(' ')[0] || 'the PM';
-    var o = D.createElement('div'); o.id = 'gc-lsanum'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Phone number for this lead');
-    o.style.cssText = 'position:fixed;inset:0;z-index:2147482500;background:rgba(15,23,42,.35);display:flex;align-items:center;justify-content:center;padding:16px';
-    var B = 'min-height:48px;padding:0 18px;border-radius:10px;font:700 15px Inter,Arial,sans-serif;cursor:pointer;';
-    o.innerHTML = '<form style="background:#fff;color:#1f2937;border-radius:14px;padding:18px;width:100%;max-width:380px;box-sizing:border-box;box-shadow:0 16px 40px rgba(15,23,42,.25);font:15px/1.45 Inter,Arial,sans-serif"><b style="font-size:17px">What is the caller\'s phone number?</b>'
-      + '<div style="margin:6px 0 12px;color:#475569">Google did not give it. ' + esc(who) + ' gets this lead as soon as you add it.</div>'
-      + '<input type="tel" inputmode="tel" autocomplete="off" aria-label="Caller\'s phone number" placeholder="901-555-0100" style="width:100%;box-sizing:border-box;min-height:48px;border:1px solid #cbd5e1;border-radius:10px;padding:0 12px;font:16px Inter,Arial,sans-serif;background:#fff;color:#111827"><div data-m role="status" style="min-height:20px;margin:4px 0 8px;font-size:13.5px;color:#b91c1c"></div>'
-      + '<div style="display:flex;gap:8px"><button type="submit" style="' + B + 'flex:1;border:0;background:#166534;color:#fff">Send to ' + esc(who) + '</button><button type="button" data-x style="' + B + 'border:1px solid #cbd5e1;background:#fff;color:#334155">Not now</button></div></form>';
-    var end = function(v){ o.remove(); done(v); }, inp = o.querySelector('input');
-    o.addEventListener('click', function(e){ e.stopPropagation(); if (e.target === o || (e.target.closest && e.target.closest('[data-x]'))) end(''); });
-    o.addEventListener('keydown', function(e){ e.stopPropagation(); if (e.key === 'Escape') end(''); });
-    o.querySelector('form').addEventListener('submit', function(e){ e.preventDefault(); e.stopPropagation(); var v = s(inp.value).replace(/\D/g, '').replace(/^1(\d{10})$/, '$1'); if (v.length !== 10) { o.querySelector('[data-m]').textContent = 'Type all 10 digits.'; inp.focus(); return; } end(v); });
-    D.body.appendChild(o); try { inp.focus(); } catch (e) {}
-  });
-}
-
 /* 3. ⚙ Settings → 🧹 Remove automatic PM assignments */
 var P = { rows: null, last: null, busy: false, msg: '' };
 function render(box){
@@ -118,6 +95,6 @@ function render(box){
 }
 var SEC = { id: 'pmlsa', after: 'leadname', ic: '🧹', t: 'Remove automatic PM assignments', d: 'Open leads an automation gave to a PM → back to 🙋 Unclaimed (admins only; preview, apply, undo)', render: render,
   count: function(){ return P.rows && P.rows.length ? P.rows.length + ' to check' : ''; } };
-W._gcPmlsa = { need: need, ask: ask, give: give, put: put, stamp: stamp, chip: chip, by: by, phoneBox: phoneBox, section: SEC, render: render, _state: P };
+W._gcPmlsa = { give: give, put: put, stamp: stamp, chip: chip, by: by, phoneBox: phoneBox, section: SEC, render: render, _state: P };
 (function(){ var tries = 0; function add(){ if (typeof W._gcAdmAddSection !== 'function') return false; W._gcAdmAddSection(SEC); return true; } if (!add()) { var iv = setInterval(function(){ if (add() || ++tries > 120) clearInterval(iv); }, 500); } })();
 })();

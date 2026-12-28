@@ -9454,7 +9454,7 @@ function mmFence(input, init, u){
 /* … and only the functions that serve him (soc / mkt / mkt2 / referral and the public marketing doors): every other staff
    function refuses him anyway — answered here at once, so his page makes no refused calls (they were ~25 a load) */
 var MM_FNS = { soc: 1, mkt: 1, mkt2: 1, referral: 1, 'mkt-public': 1, go: 1, 'track-call': 1, 'website-intake': 1, fieldwatch: 1, 'claude-proxy': 1, bootwatch: 1, 'site-edit': 1 };   /* patch BOOTWATCH; patch WEBEDIT: + site-edit */
-function mmFnRefused(u){ var n = ''; try { n = new URL(u, location.href).pathname.split('/')[3] || ''; } catch (e) {} return MM_FNS[n] === 1 ? null : mmAnswer(403, '{"ok":false,"error":"Not part of the Marketing Manager profile."}'); }
+function mmFnRefused(u){ var n = ''; try { n = new URL(u, location.href).pathname.split('/')[3] || ''; } catch (e) {} return MM_FNS[n] === 1 || (n === 'texts' && /[?&](lsanoph|lsaphone)=/.test(u)) || (n === 'call-recording' && /[?&]lead=/.test(u)) /* patch LSASENDNOPH */ ? null : mmAnswer(403, '{"ok":false,"error":"Not part of the Marketing Manager profile."}'); }
 function mmFeedDrop(d){
   try {
     if (!(S && S.marketing === true) || typeof d !== 'string' || d.indexOf('postgres_changes') < 0) return false;
@@ -145863,7 +145863,6 @@ function assign(id, pm){
   if (!isAdmin()) return Promise.reject(new Error('Only an owner or admin assigns leads.'));
   if (!s(pm)) return Promise.reject(new Error('Pick a PM.'));
   var l = findLead(id); if (!l) return Promise.reject(new Error('Lead not found.'));
-  var PG = window._gcPmlsa; if (PG && PG.need && PG.need(l, pm)) return PG.ask(l, pm).then(function(ph){ if (!ph) throw new Error('Add the phone number first.'); return PG.give(l, ph).then(function(){ return patchLead(l.id, function(x){ PG.put(x, ph); }); }).then(function(){ return assign(id, pm); }); });   /* patch LSANUM */
   var _asEst = !!(window._gcBidRole && window._gcBidRole.isBid(l));   /* patch BIDROLE: on a bid the pick is the estimator */
   return Promise.resolve(l).then(function(lead){
     return patchLead(lead.id, function(x){ if (_asEst) { x.estimator = pm; x.estimatorEmail = window._gcBidRole.emailOf(pm); if (x.pm && window._gcBidRole.isEst(x.pm, '')) { x.pm = ''; x.pmEmail = ''; } } else x.pm = pm; x.inboxState = x.pid ? 'job' : 'assigned'; x.assignedAt = nowIso(); x.assignedBy = myName(); try { if (window._gcAsgText) window._gcAsgText.stamp(x, pm, myName()); } catch (e) {}   /* ASGTEXT */ x.inboxFlagNew = false; try { if (window._gcLeadSrc2 && !_asEst) window._gcLeadSrc2.handOut(x, pm, ''); } catch (e) {} /*LEADSRC2*/ });
@@ -147471,7 +147470,7 @@ W._gcLeadNameSection = SEC;
     automatically be marked not good lead make that a todo for marketing manager to make sure they have numbers or it's bad".
    1. W._gcPmlsa.stamp(lead, name): every assign from the Leads list records who gave it (pmAssign: name + ROLE admin / office / self /
       staff) — the server's PM alerts go only to a PM an admin / the office gave the lead to (or his own).
-   2. 📞 Google calls: "⚠ Not a good lead — no phone number" (the server marks it by itself) + "📞 Add the caller's number" (the office,
+   2. 📞 Google calls: "📵 No phone number" (the server marks it by itself) + "📞 Add the caller's number" (the office,
       an admin, the Marketing Manager — by role) → the mark clears, the Marketing Manager's To-Do closes. "PM … · assigned by <name>".
    3. ⚙ Settings → 🧹 Remove automatic PM assignments (admins only, by role): preview → tick → Apply → Undo (texts?pmclean). Clears the PMs
       automation set on open leads (back to 🙋 Unclaimed), logged on the server; never a PM's own lead.
@@ -147508,7 +147507,7 @@ function stamp(l, name){
 /* 2. 📞 Google calls */
 function chip(x){
   var h = '';
-  if (x && x.noPhone) h += '<span data-pmlsa-flag title="' + esc(s(x.noPhone.why) || 'Google gave no caller number') + ' — set by the CRM by itself" style="display:inline-block;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:800;color:#9a3412;background:#ffedd5;border:1px solid #fdba74">⚠ Not a good lead — no phone number</span>';
+  if (x && x.noPhone) h += '<span data-pmlsa-flag title="' + esc(s(x.noPhone.why) || 'Google gave no caller number') + ' — set by the CRM by itself" style="display:inline-block;border-radius:999px;padding:1px 8px;font-size:12px;font-weight:800;color:#334155;background:#f1f5f9;border:1px solid #cbd5e1">📵 No phone number' + (x.noPhone.mkt && !x.pm ? ': with Marketing' : '') + '</span>';
   return h;
 }
 function by(x){ return x && x.pm && x.pmBy ? '<span style="font-size:12px;color:#475569">· assigned by ' + esc(s(x.pmBy).split(' ')[0]) + '</span>' : ''; }
@@ -147525,37 +147524,14 @@ D.addEventListener('click', function(e){
   if (ph.length !== 10) { if (msg) msg.textContent = 'Type the 10-digit number first.'; return; }
   t.disabled = true; if (msg) msg.textContent = 'Saving…';
   api('POST', 'lsaphone=1', { leadId: id, phone: ph }).then(function(j){ t.disabled = false;
-    if (msg) msg.textContent = j && j.ok ? '✓ Saved — the "no phone number" mark is cleared; it is a normal unassigned lead now.' : s(j && j.error) || 'Could not save — try again.';
+    if (msg) msg.textContent = j && j.ok ? '✓ Saved — the "no phone number" mark is cleared; it is a normal lead now.' : s(j && j.error) || 'Could not save — try again.';
     if (j && j.ok) { try { W._gcLsaCalls && W._gcLsaCalls.load && W._gcLsaCalls.load(true); } catch (x) {} } });
 });
 
-/* patch LSANUM (owner 12/23: "When I send him a lead it has to have a phone number"): a Google lead with no number given to someone else →
-   one box asks for it, right there; it is saved on the lead, then the lead goes. need(lead, name | email) · ask(lead, to) → the number or ''
-   · give(lead, number) saves it on the Google call · put(lead, number) on the CRM's lead */
-function phOf(l){ l = l || {}; var c = l.contact || {}, ex = l.leadExtra || {}; return [l.phone, c.phone, ex.phone, ex.callerPhone, ex.lsaPhone, ex.smsFrom].map(function(v){ return s(v).replace(/\D/g, '').replace(/^1(\d{10})$/, '$1'); }).filter(function(v){ return v.length === 10; })[0] || ''; }
-function isLsa(l){ l = l || {}; var ex = l.leadExtra || {}; return l.lsaCheck === 'pending' || ex.lsaCheck === 'pending' || /google\s*lsa|local\s*services/i.test([l.source, l.leadSource, ex.leadSource].map(s).join(' ')); }
-function need(l, to){ to = low(to); return isLsa(l) && !phOf(l) && !(to && (to === myEmail() || emailOf(to) === myEmail())); }
-function put(l, ph){ l.contact = Object.assign({}, l.contact || {}, { phone: ph }); return l; }
+/* give(lead, number) saves a number on the Google call · put(lead, number) on the CRM's lead. LSASENDNOPH (owner 12/28: "should be able to
+   send these still without phone"): the box that asked for the number before a lead could go (LSANUM, 12/23) is gone */
+function put(l, ph){ var c = l.contact, o = c && typeof c === 'object', i = /^LI-/.test(String(l.id || '')); if (!i) l.phone = ph; if (i || o) l.contact = Object.assign({}, o ? c : {}, { phone: ph }); return l; }   /* a lead keeps its number in phone, an inbox item in contact */
 function give(l, ph){ var id = s(l && l.inboxId) || (/^LEADIN-/.test(s(l && l.id)) ? 'LI-' + s(l.id).slice(7) : ''); return id ? api('POST', 'lsaphone=1', { leadId: id, phone: ph }) : Promise.resolve(null); }
-function ask(l, to){
-  return new Promise(function(done){
-    var old = D.getElementById('gc-lsanum'); if (old) old.remove();
-    var u = arr(W._crm && W._crm.users).filter(function(x){ return x && (low(x.email) === low(to) || low(x.name) === low(to)); })[0], who = s(u && u.name || (/@/.test(s(to)) ? '' : to)).split(' ')[0] || 'the PM';
-    var o = D.createElement('div'); o.id = 'gc-lsanum'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Phone number for this lead');
-    o.style.cssText = 'position:fixed;inset:0;z-index:2147482500;background:rgba(15,23,42,.35);display:flex;align-items:center;justify-content:center;padding:16px';
-    var B = 'min-height:48px;padding:0 18px;border-radius:10px;font:700 15px Inter,Arial,sans-serif;cursor:pointer;';
-    o.innerHTML = '<form style="background:#fff;color:#1f2937;border-radius:14px;padding:18px;width:100%;max-width:380px;box-sizing:border-box;box-shadow:0 16px 40px rgba(15,23,42,.25);font:15px/1.45 Inter,Arial,sans-serif"><b style="font-size:17px">What is the caller\'s phone number?</b>'
-      + '<div style="margin:6px 0 12px;color:#475569">Google did not give it. ' + esc(who) + ' gets this lead as soon as you add it.</div>'
-      + '<input type="tel" inputmode="tel" autocomplete="off" aria-label="Caller\'s phone number" placeholder="901-555-0100" style="width:100%;box-sizing:border-box;min-height:48px;border:1px solid #cbd5e1;border-radius:10px;padding:0 12px;font:16px Inter,Arial,sans-serif;background:#fff;color:#111827"><div data-m role="status" style="min-height:20px;margin:4px 0 8px;font-size:13.5px;color:#b91c1c"></div>'
-      + '<div style="display:flex;gap:8px"><button type="submit" style="' + B + 'flex:1;border:0;background:#166534;color:#fff">Send to ' + esc(who) + '</button><button type="button" data-x style="' + B + 'border:1px solid #cbd5e1;background:#fff;color:#334155">Not now</button></div></form>';
-    var end = function(v){ o.remove(); done(v); }, inp = o.querySelector('input');
-    o.addEventListener('click', function(e){ e.stopPropagation(); if (e.target === o || (e.target.closest && e.target.closest('[data-x]'))) end(''); });
-    o.addEventListener('keydown', function(e){ e.stopPropagation(); if (e.key === 'Escape') end(''); });
-    o.querySelector('form').addEventListener('submit', function(e){ e.preventDefault(); e.stopPropagation(); var v = s(inp.value).replace(/\D/g, '').replace(/^1(\d{10})$/, '$1'); if (v.length !== 10) { o.querySelector('[data-m]').textContent = 'Type all 10 digits.'; inp.focus(); return; } end(v); });
-    D.body.appendChild(o); try { inp.focus(); } catch (e) {}
-  });
-}
-
 /* 3. ⚙ Settings → 🧹 Remove automatic PM assignments */
 var P = { rows: null, last: null, busy: false, msg: '' };
 function render(box){
@@ -147584,7 +147560,7 @@ function render(box){
 }
 var SEC = { id: 'pmlsa', after: 'leadname', ic: '🧹', t: 'Remove automatic PM assignments', d: 'Open leads an automation gave to a PM → back to 🙋 Unclaimed (admins only; preview, apply, undo)', render: render,
   count: function(){ return P.rows && P.rows.length ? P.rows.length + ' to check' : ''; } };
-W._gcPmlsa = { need: need, ask: ask, give: give, put: put, stamp: stamp, chip: chip, by: by, phoneBox: phoneBox, section: SEC, render: render, _state: P };
+W._gcPmlsa = { give: give, put: put, stamp: stamp, chip: chip, by: by, phoneBox: phoneBox, section: SEC, render: render, _state: P };
 (function(){ var tries = 0; function add(){ if (typeof W._gcAdmAddSection !== 'function') return false; W._gcAdmAddSection(SEC); return true; } if (!add()) { var iv = setInterval(function(){ if (add() || ++tries > 120) clearInterval(iv); }, 500); } })();
 })();
 </script>
@@ -162179,6 +162155,7 @@ function srcStored(out){
       else if (t._noContract && t.pid) o.act = { l: '📄 Upload', f: function(){ if (!call('_navToJobDocs', t.pid)) call('_navToJob', t.pid); } };
       else if (/^portal_final_/.test(id)) { var iv = id.replace(/^portal_final_/, ''); o.act = actSendInv(iv, t.pid); }
       else if (t.pid) o.act = actJob(t.pid);
+      else if (t.kind === 'lsa_nophone' && t.leadId) o.act = { l: 'Open lead', f: function(){ go('leads'); later(function(){ try { W._gcLeadsHub.open('LEADIN-' + s(t.leadId).replace(/^LI-/, '')); } catch (e) {} }, 450); } };   /* patch LSASENDNOPH */
       else if (t.leadId) o.act = { l: 'Open lead', f: function(){ go('leads'); later(function(){ try { if (W._gcLA && W._gcLA.edit) W._gcLA.edit(t.leadId); } catch (e) {} }, 450); } };   /* patch OFFICETAB */
       if (t.kind === 'gcp_checkin') { o.cat = 'cust'; o.prio = 'high'; o.vis = 'company'; o.thing = 'gcpchk|' + id; o.sub = s(t.note); o.act = { l: '✅ Checked in…', f: function(){ call('_gcCheckinDone', t); } }; }   /* patch GCP: the customer's mid-job check-in */
       if (t.kind === 'partner_job') { o.cat = 'appr'; o.prio = 'high'; o.thing = 'pjob|' + id; o.sub = s(t.note); o.vis = 'company'; if (isAdmin()) o.act = actApprove(function(){ if (!call('_gcPartnerJobOpen', t)) go('projects'); }); else { o.waiting = true; o.waitWho = ['Owner 1 or Owner 2']; } }   /* patch API: a partner's job waits on the admins */
@@ -171000,7 +170977,10 @@ VIEWS.mytodo = function(){
     (p.approvals ? '<div class="gmt-ok">' + p.approvals + ' marketing draft' + (p.approvals > 1 ? 's' : '') + ' waiting for my OK — <a href="#" class="gmt-link" data-a="go" data-sec="mmappr">Approvals</a></div>' : '') +
     (p.drafts ? '<div class="gmt-muted">' + p.drafts + ' post draft(s) to finish.</div>' : '') +
     '<h3>Posting in the next 7 days</h3>' + (arr(p.posts).length ? arr(p.posts).map(function(x){ return '<div class="gmt-check"><div><b>' + esc(C.ctLabel(x.when)) + '</b> — ' + esc(x.title) + ' ' + X.chip(x.status) + '</div></div>'; }).join('') : '<div class="gmt-muted">Nothing scheduled.</div>') + '</div>';
-  var open = arr(T.tasks).filter(function(t){ return !t.done; }), done = arr(T.tasks).filter(function(t){ return t.done; }).slice(0, 10);
+  var isNp = function(t){ return /^LSANOPH_/.test(s(t.id)) && !!W._gcLsaSend; };   /* patch LSASENDNOPH: a Google lead with no number — his card, first */
+  var npl = arr(T.tasks).filter(function(t){ return isNp(t) && !t.done; });
+  h = npl.map(function(t){ return '<div class="gmt-card" data-mm-noph="' + esc(t.id) + '"><h2>' + esc(t.label) + '</h2><div class="gmt-muted">' + esc(t.note) + '</div>' + W._gcLsaSend.mktCard(t) + '</div>'; }).join('') + h;
+  var open = arr(T.tasks).filter(function(t){ return !t.done && !isNp(t); }), done = arr(T.tasks).filter(function(t){ return t.done; }).slice(0, 10);
   h += '<div class="gmt-card"><h2>My To-Do (' + open.length + ')</h2><div class="gmt-row"><input id="mm-task" placeholder="Add a to-do…" style="flex:1;min-width:220px"><input type="date" id="mm-task-due"><button class="gmt-btn" data-a="mm-task-add">Add</button></div>' +
     open.map(function(t){ return '<div class="gmt-check"><input type="checkbox" data-a="mm-task-done" data-id="' + esc(t.id) + '"><div><b>' + esc(t.label) + '</b>' + (t.due ? ' <span class="gmt-muted">due ' + esc(t.due) + '</span>' : '') + (t.by && !t.self ? ' <span class="gmt-muted" data-mm-by>· from ' + esc(t.by) + '</span>' : '') /* patch MMTABS */ + (t.note ? '<div class="gmt-muted">' + esc(t.note).replace(/\n/g, '<br>') + '</div>' : '') +
       arr(t.items).map(function(i){ return '<div class="gmt-check" style="border:none;padding:2px 0"><input type="checkbox" data-a="mm-item-done" data-id="' + esc(t.id) + '" data-item="' + esc(i.id) + '"' + (i.done ? ' checked' : '') + '><div>' + esc(i.label) + '</div></div>'; }).join('') + '</div></div>'; }).join('') +
@@ -199548,8 +199528,6 @@ function markContacted(id){
     .then(function(ok){ toast(ok ? '✅ Marked contacted — the reach-out reminders stop' : 'Could not save — try again'); return ok; });
 }
 function assign(id, name){
-  try { var PG = W._gcPmlsa, l0 = PG && PG.need && leads().filter(function(x){ return x && x.id === id; })[0];   /* patch LSANUM: a Google lead needs the caller's number first */
-    if (l0 && PG.need(l0, name)) return PG.ask(l0, name).then(function(ph){ if (!ph) return false; return PG.give(l0, ph).then(function(){ return patchLead(id, function(l){ PG.put(l, ph); }); }).then(function(ok){ return ok ? assign(id, name) : false; }); }); } catch (e) {}
   var at = nowIso();
   return patchLead(id, function(l){ var commercial = isBidL(l); if (commercial && ((!l.pm && !/won/i.test(s(l.stage))) || !(W._gcBidRole && W._gcBidRole.admin()))) l.estimator = name; else l.pm = name;   /* patch BIDROLE: on a bid only an admin sets the PM (after Won) */ if (commercial) delete l.autoAssignedAt;   /* patch HOT2 */ l.assignedAt = at; l.assignedBy = myName(); try { if (W._gcPmlsa && s(l.pm) === s(name)) W._gcPmlsa.stamp(l, name); } catch (e) {}   /* patch PMLSA: who gave it (name + role) */ try { if (W._gcLeadAsg) { var _f = s(l.pm) === s(name) ? 'pm' : 'estimator', _em = W._gcLeadAsg.emailOf(name); if (_em) l[_f + 'Email'] = _em; W._gcLeadAsg.stamp(l, name, _em, myName(), at); } } catch (e) {}   /* patch LEADASSIGN */ try { if (W._gcLeadSrc2 && s(l.pm) === s(name)) W._gcLeadSrc2.handOut(l, name, ''); } catch (e) {} /*LEADSRC2*/ logAct(l, 'assign', 'Assigned to ' + name); try { if (W._gcAsgText) W._gcAsgText.stamp(l, name, myName()); } catch (e) {} /* ASGTEXT */ })
     .then(function(ok){
@@ -199565,7 +199543,8 @@ function closePicker(){ var p = D.getElementById('gcl-asgpick'); if (p) p.remove
 function openPicker(ids, anchorEl){
   closePicker(); ids = arr(ids).filter(Boolean); if (!ids.length || !canAssignAll()) return;
   var _pk = (function(){ var L = leads().filter(function(x){ return x && ids.indexOf(x.id) > -1; }), b = L.filter(isBidL).length; return L.length && !b ? 'pm' : 'est'; })();   /* patch PICKROLES: a bid → who can estimate; a lead → a PM / APM / Owner */
-  var ppl = people().filter(function(n){ var P = W._gcPickRoles, u = P && W._gcUserOf ? W._gcUserOf(n) : null; return !u || (_pk === 'pm' ? P.canPm(u) : P.canEstimate(u)); }).map(function(n){ var ld = loadOf(n); return { n: n, ld: ld }; }).sort(function(a, b){ return (a.ld.leads + a.ld.jobs) - (b.ld.leads + b.ld.jobs) || (a.n < b.n ? -1 : 1); });
+  var ppl = people().filter(function(n){ var P = W._gcPickRoles, u = P && W._gcUserOf ? W._gcUserOf(n) : null; return !u || (_pk === 'pm' ? P.canPm(u) : P.canEstimate(u)); }).filter(function(n){ var G = W._gcLsaSend, u = W._gcUserOf ? W._gcUserOf(n) : null, t = u ? [u.role, u.title, u.position, u.jobTitle].map(s).join(' ') : '';   /* patch LSASENDNOPH: a Google lead: PMs, assistant PMs and the admins */
+    return !G || !u || !leads().some(function(x){ return x && ids.indexOf(x.id) > -1 && G.isLsa(x); }) || /admin|owner|project\s*manager|\bapm\b|\bpm\b/i.test(t); }).map(function(n){ var ld = loadOf(n); return { n: n, ld: ld }; }).sort(function(a, b){ return (a.ld.leads + a.ld.jobs) - (b.ld.leads + b.ld.jobs) || (a.n < b.n ? -1 : 1); });
   try { var _l1 = ids.length === 1 ? leads().filter(function(x){ return x && x.id === ids[0]; })[0] : null, _h = _l1 && !assignee(_l1) && _l1.hold && _l1.hold.state === 'held' ? _l1.hold : null;   /* LEADSADM: the suggestion pre-highlighted */
     if (_h) { ppl.forEach(function(x){ if (String(x.n).toLowerCase() === String(_h.name).toLowerCase()) x.sug = _h; }); ppl.sort(function(a, b){ return (b.sug ? 1 : 0) - (a.sug ? 1 : 0); }); } } catch (e) {}
   var p = D.createElement('div'); p.id = 'gcl-asgpick'; p.setAttribute('data-gc-keep', '1'); p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'Assign to');
@@ -199581,6 +199560,8 @@ function openPicker(ids, anchorEl){
     if (b.hasAttribute('data-asg-x')) return closePicker();
     var to = b.getAttribute('data-asg-to'); if (!to) return;
     closePicker();
+    var G1 = W._gcLsaSend, g1 = ids.length === 1 && G1 ? leads().filter(function(x){ return x && x.id === ids[0]; })[0] : null, ge = g1 && G1.sendable(g1) && W._gcUserOf ? s((W._gcUserOf(to) || {}).email) : '';   /* patch LSASENDNOPH: one Google lead: the same send as the lead page (his text, ↩ Undo) */
+    if (ge) { delete PICK[ids[0]]; G1.go(g1.id, ge).then(redraw); return; }
     ids.reduce(function(pr, id){ return pr.then(function(n){ return assign(id, to).then(function(ok){ return n + (ok ? 1 : 0); }); }); }, Promise.resolve(0))
       .then(function(n){ ids.forEach(function(id){ delete PICK[id]; }); if (ids.length > 1) toast('👤 Assigned ' + n + ' of ' + ids.length + ' leads to ' + to); redraw(); });
   });
@@ -253358,18 +253339,22 @@ function disputeBar(){
     var d = D.getElementById('gcl-drawer'); if (!d || !d.getClientRects().length) return;   /* a fixed drawer has no offsetParent */
     var H = W._gcLeadsHub, id = H && H.ui && H.ui().open, l = id && lead(id); var have = d.querySelector('#gc-lsa-dispute');
     if (!l || !lsaAny(l)) { if (have) have.remove(); return; }
-    var sig = [s(l.id), s(l.lsaCheck), lsaLinkOf(l), s(l.lostReason)].join('|'); if (have && have.getAttribute('data-sig') === sig) return; if (have) have.remove();   /* patch LSATOP */
+    var LS = W._gcLsaSend || null, sig = [s(l.id), s(l.lsaCheck), lsaLinkOf(l), s(l.lostReason), LS ? LS.sig(l) : ''].join('|'); if (have && have.getAttribute('data-sig') === sig) return;   /* patch LSATOP; LSASENDNOPH */
+    var ty = have && have.getAttribute('data-id') === s(l.id) && have.contains(D.activeElement) && D.activeElement.hasAttribute('data-ls2-phin');   /* somebody is typing the number */
+    if (have) have.remove();
     var bad = l.lsaCheck === 'bad' || /not a real lead/i.test(s(l.lostReason)), own = lsaLinkOf(l) !== 'https://ads.google.com/localservices/leads';
     var b = D.createElement('div'); b.id = 'gc-lsa-dispute'; b.setAttribute('data-id', s(l.id)); b.setAttribute('data-sig', sig);
     var open1 = !bad && l.lsaCheck !== 'good' && !/^(won|lost)/i.test(s(l.stage || l.status)), BT = 'display:inline-flex;align-items:center;justify-content:center;flex:1 1 130px;box-sizing:border-box;min-height:44px;padding:0 12px;border-radius:10px;font:700 14px Inter,Arial,sans-serif;text-decoration:none;cursor:pointer;';
     b.style.cssText = 'margin:0 0 10px;padding:10px 12px;border-radius:12px;border:1px solid ' + (bad ? '#fca5a5' : '#e5e7eb') + ';background:' + (bad ? '#fef2f2' : '#f9fafb') + ';font:14px Inter,Arial,sans-serif;color:#0f172a;display:flex;flex-wrap:wrap;gap:8px;align-items:center';
-    b.innerHTML = '<div style="flex:1 1 100%"><b>📍 Google lead</b> <span style="color:#475569;font-size:13px">' + (bad ? 'Marked bad. Dispute it in Google within about 30 days to get the charge back.' : l.lsaCheck === 'good' ? '✅ Good lead' : own ? 'Listen in Google, then mark it.' : 'Google opens your list of leads: find this one by the time. If it opens Google Ads instead, the list is under Goals → Conversions → Leads.') + '</span></div>'
-      + '<a href="' + esc(lsaLinkOf(l)) + '" target="_blank" rel="noopener" style="' + BT + 'border:1px solid #166534;background:#166534;color:#fff">' + (bad ? '⚖️ Dispute in Google LSA' : 'Open in Google LSA') + ' ↗</a>'
-      + (open1 ? '<button type="button" data-lsa-b="good" style="' + BT + 'border:1px solid #d1d5db;background:#fff;color:#111827">👍 Good lead</button><button type="button" data-lsa-b="bad" style="' + BT + 'border:1px solid #d1d5db;background:#fff;color:#111827">👎 Bad lead</button>' : '');
-    d.insertBefore(b, d.firstChild);
+    b.setAttribute('data-ls2-box', '1');
+    b.innerHTML = (LS ? LS.pageTop(l) : '') + '<div style="flex:1 1 100%"><b>📍 Google lead</b> <span style="color:#475569;font-size:13px">' + (bad ? 'Marked bad. Dispute it in Google within about 30 days to get the charge back.' : l.lsaCheck === 'good' ? '✅ Good lead' : own ? (LS ? 'Hear the call, then mark it.' : 'Listen in Google, then mark it.') : 'Google opens your list of leads: find this one by the time. If it opens Google Ads instead, the list is under Goals → Conversions → Leads.') + '</span></div>'
+      + (LS ? LS.hearBtn(l.id, l, { css: BT + 'border:1px solid #166534;background:#fff;color:#166534' }) : '')   /* patch LSASENDNOPH */
+      + '<a href="' + esc(lsaLinkOf(l)) + '" target="_blank" rel="noopener" style="' + BT + 'text-align:center;border:1px solid #166534;background:' + (LS && LS.sendable(l) ? '#fff;color:#166534' : '#166534;color:#fff') + '">' + (bad ? '⚖️ Dispute in Google LSA' : 'Open in Google LSA') + ' ↗</a>'
+      + (open1 ? '<button type="button" data-lsa-b="good" style="' + BT + 'border:1px solid #d1d5db;background:#fff;color:#111827">👍 Good lead</button><button type="button" data-lsa-b="bad" style="' + BT + 'border:1px solid #d1d5db;background:#fff;color:#111827">👎 Bad lead</button>' : '') + (LS ? LS.heard(l.id) + LS.pagePhone(l) : '');
+    d.insertBefore(b, d.firstChild); if (ty) { var ti = b.querySelector('[data-ls2-phin]'); if (ti) { ti.focus(); try { ti.setSelectionRange(ti.value.length, ti.value.length); } catch (e) {} } }
   } catch (e) {}
 }
-SI.call(W, disputeBar, 700);
+SI.call(W, disputeBar, 700); W._gcLsaBar = disputeBar;
 /* LSAREC (owner 11/19: "can you transcribe these Google LSA leads to get the info from them, phone numbers etc so we know what the leads
    are, can you also have the recording for us, the voicemail or phone recording from Brittany"): an open Google LSA / missed-call lead
    shows "🎧 Call" under the LSA bar — the caller's number (from Google or the office call log), Google's call time, the call length, the
@@ -272660,7 +272645,7 @@ function apply(l){ if (!W._gcWrongLead) return false;   /* patch WRONGLEAD */ /*
   if (WL) { var f1 = {}; Object.keys(f).forEach(function(g){ if (WL.okFact(l, f[g])) f1[g] = f[g]; }); if (!f1.notes) holdOf(f); f = f1; }
   if ((x = f.prio) && prioN(x.v) && tms(x.at) > tms(l.prioritySetAt) && prioN(l.priority) !== x.v) { l.priority = x.v; l.prioritySetAt = x.at; if (x.by) l.prioritySetBy = x.by; ch = true; }
   if ((x = f.stage) && s(x.v) && tms(x.at) > tms(l.stageChangedAt) && s(l.stage) !== x.v) { l.stage = x.v; l.stageChangedAt = x.at; ch = true; if (W._gcWrongLead) W._gcWrongLead.clearLost(l, 'LEADKEEP', x.at, x.v);   /* patch WRONGLEAD */  }
-  if ((x = f.asg) && x.v && (tms(x.at) > tms(l.assignedAt) || (tms(x.at) === tms(l.assignedAt) && !/^(auto|lead inbox|grayco)/i.test(s(l.assignedBy))))) {   /* patch LEADASSIGN */ var v = x.v; if (s(l.pm) !== v.pm || s(l.estimator) !== v.estimator) { ['pm', 'pmEmail', 'estimator', 'estimatorEmail', 'assignedBy'].forEach(function(k){ if (v[k]) l[k] = v[k]; else delete l[k]; }); l.assignedAt = x.at; if (l.inboxState === 'new') l.inboxState = 'assigned'; ch = true; } }
+  if ((x = f.asg) && x.v && tms(x.at) > tms(l.takenBackAt) /* patch LSASENDNOPH: ↩ Undo */ && (tms(x.at) > tms(l.assignedAt) || (tms(x.at) === tms(l.assignedAt) && !/^(auto|lead inbox|grayco)/i.test(s(l.assignedBy))))) {   /* patch LEADASSIGN */ var v = x.v; if (s(l.pm) !== v.pm || s(l.estimator) !== v.estimator) { ['pm', 'pmEmail', 'estimator', 'estimatorEmail', 'assignedBy'].forEach(function(k){ if (v[k]) l[k] = v[k]; else delete l[k]; }); l.assignedAt = x.at; if (l.inboxState === 'new') l.inboxState = 'assigned'; ch = true; } }
   if ((x = f.also) && tms(x.at) > tms(l.alsoCosAt) && JSON.stringify(arr(l.alsoCos)) !== JSON.stringify(arr(x.v))) { l.alsoCos = arr(x.v).slice(); l.alsoCosAt = x.at; ch = true; }
   if ((x = f.co) && x.v && !s(l.companyIdBy) && s(l.companyId) !== x.v.companyId) { l.companyId = x.v.companyId; l.companyIdBy = x.v.companyIdBy; ch = true; }
   if ((x = f.src) && x.v && tms(x.at) > tms(l.sourceSetAt) && s(l.sourceChannel) !== x.v.sourceChannel) { l.sourceChannel = x.v.sourceChannel; if (x.v.source) l.source = x.v.source; l.sourceSetAt = x.at; if (x.by) l.sourceSetBy = x.by; ch = true; }
@@ -291957,9 +291942,10 @@ function save(id, fn2){
   try { W._setLeads(function(prev){ return arr(prev).map(function(l){ if (!l || s(l.id) !== s(id)) return l; var c = Object.assign({}, l); fn2(c); c.updatedAt = nowIso(); return c; }); }); } catch (e) { return Promise.resolve(false); }
   return Promise.resolve(true);
 }
-function api(method, q, body){
-  return W.fetch('/.netlify/functions/texts?' + q, method === 'GET' ? { cache: 'no-store' } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) })
-    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ j = j || {}; j.__s = r.status; return j; }); }, function(){ return { ok: false, error: 'No signal — try again.' }; });
+function api(method, q, body, ms){
+  var p = Promise.resolve(W.fetch('/.netlify/functions/texts?' + q, method === 'GET' ? { cache: 'no-store' } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }))
+    .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ j = j || {}; j.__s = r.status; return j; }); }).catch(function(){ return { ok: false, net: true, error: ms ? 'Not sent yet, tap again' : 'No signal — try again.' }; });
+  return !ms ? p : Promise.race([p, new Promise(function(ok){ ST.call(W, function(){ ok({ ok: false, net: true, error: 'Not sent yet, tap again' }); }, ms); })]);   /* patch LSASENDNOPH: never stuck on "Sending…" (the server keeps a second tap to one send) */
 }
 var LOG = [];
 function note0(x){ x.at = nowIso(); LOG.push(x); LOG = LOG.slice(-40); return x; }
@@ -291986,9 +291972,8 @@ function send(id, email, note, opt){   /* patch APPRPM2: opt.deep — the CRM li
   var l = byId(id); if (!l) return Promise.resolve(note0({ id: id, error: 'no lead' }));
   if (!canSend()) return Promise.resolve(note0({ id: id, error: 'Only the office or an admin sends leads to a PM.' }));
   var snap = { id: l.id, inboxId: l.inboxId, name: l.name, title: l.title, contactName: l.contactName, contact: l.contact, phone: l.phone, address: l.address, city: l.city, source: l.source, leadSource: l.leadSource, lsaCheck: l.lsaCheck, leadExtra: l.leadExtra, stage: l.stage, websiteLead: l.websiteLead, origin: l.origin, leadKind: l.leadKind, type: l.type };
-  return api('POST', 'sendpm=1', { leadId: l.id, to: email, note: s(note).slice(0, 300), lead: JSON.parse(JSON.stringify(snap)), deep: !!(opt && opt.deep), phone: s(opt && opt.phone) }).then(function(j){
-    if (j && j.needPhone && W._gcPmlsa && W._gcPmlsa.ask) return W._gcPmlsa.ask(l, email).then(function(ph){ return ph ? send(id, email, note, Object.assign({}, opt, { phone: ph })) : note0({ id: id, error: s(j.error) }); });   /* patch LSANUM */
-    if (!j || !j.ok) return note0({ id: id, error: s(j && j.error) || 'Could not send — try again.' });
+  return api('POST', 'sendpm=1', { leadId: l.id, to: email, note: s(note).slice(0, 300), lead: JSON.parse(JSON.stringify(snap)), deep: !!(opt && opt.deep), once: true, phone: s(opt && opt.phone) }, 25000).then(function(j){
+    if (!j || !j.ok) return note0({ id: id, net: !!(j && j.net), error: s(j && j.error) || 'Not sent yet, tap again' });
     var at = s(j.at) || nowIso(), field = j.role === 'estimator' ? 'estimator' : 'pm', was = s(l[field]) || s(l.pm || l.estimator);
     return save(l.id, function(x){
       if (opt && opt.phone && W._gcPmlsa) W._gcPmlsa.put(x, opt.phone);   /* patch LSANUM */
@@ -292005,7 +291990,8 @@ function send(id, email, note, opt){   /* patch APPRPM2: opt.deep — the CRM li
     });
   });
 }
-function rowBtn(l){ if (!l || !canSend()) return ''; return '<button type="button" class="gclu-nb" data-spm-row="' + esc(l.id) + '" title="📤 Send to PM / estimator (GrayCo text)" aria-label="Send to PM or estimator">📤</button>'; }
+function rowBtn(l){ var hr = ''; try { hr = l && isLsa(l) && W._gcLsaSend ? W._gcLsaSend.hearBtn(l.id, l, { icon: 1, css: ' ' }).replace('style=" "', 'class="gclu-nb" data-ls2-ic="1"') : ''; } catch (e) {}   /* patch LSASENDNOPH: ▶ Hear the call */
+  if (!l || !canSend()) return hr; return hr + '<button type="button" class="gclu-nb" data-spm-row="' + esc(l.id) + '" title="📤 Send to PM / estimator (GrayCo text)" aria-label="Send to PM or estimator">📤</button>'; }
 function openPick(id){ S.pick = s(id); S.sel = ''; S.note = ''; S.msg = ''; loadPeople().then(paintSoon); paintSoon(); showPick(s(id), 0); }
 /* patch SPMSHOW: the list of PMs is in view on the lead page */
 function showPick(id, n){ if (S.pick !== id) return; try { if (W._gcLeadPage && W._gcLeadPage.pick) W._gcLeadPage.pick(id); } catch (e) {}
@@ -292051,7 +292037,7 @@ function trailHtml(l, max){
 /* ── the lead page: 📤 Send to PM / estimator + 🧭 Lead trail ── */
 var BTN = 'min-height:40px;padding:0 12px;border-radius:9px;font:700 14px Inter,Arial,sans-serif;cursor:pointer;';
 function pickHtml(l){
-  var mine = low(l.pmEmail || l.estimatorEmail), ppl = PPL.list.map(function(p){ return Object.assign({ ld: loadOf(p.name, p.email) }, p); })
+  var mine = low(l.pmEmail || l.estimatorEmail), ppl = PPL.list.filter(function(p){ return !isLsa(l) || !W._gcLsaSend || W._gcLsaSend.forLsa(p); }).map(function(p){ return Object.assign({ ld: loadOf(p.name, p.email) }, p); })   /* patch LSASENDNOPH: a Google lead never goes to an estimator (owner 12/17) */
     .sort(function(a, b){ var ra = a.role === 'pm' || a.role === 'estimator' ? 0 : 1, rb = b.role === 'pm' || b.role === 'estimator' ? 0 : 1; return ra - rb || (a.ld.leads + a.ld.jobs) - (b.ld.leads + b.ld.jobs) || (window._gcRoleAdm ? window._gcRoleAdm.cmp(a, b) : 0) || (a.name < b.name ? -1 : 1); });   /* patch ROLEADMIN: rank breaks the tie */
   var list = !PPL.at ? '<div style="color:#64748b;font-size:13px;padding:6px 0">Loading the PMs and estimators…</div>'
     : !ppl.length ? '<div style="color:#64748b;font-size:13px;padding:6px 0">Nobody to send to yet (Admin → Employees: a Project Manager or Estimator role).</div>'
@@ -292063,7 +292049,7 @@ function pickHtml(l){
   return '<div data-spm-pick style="margin-top:8px;padding:10px;border-radius:10px;border:1px solid #bbf7d0;background:#fff">'
     + '<div style="font-weight:800;margin-bottom:6px">📤 Send this lead to…</div>' + list
     + '<textarea data-spm-note maxlength="300" rows="2" aria-label="Note for them" placeholder="Note for them (optional) — e.g. wants an inspection Thursday" style="width:100%;box-sizing:border-box;min-height:56px;border:1px solid #cbd5e1;border-radius:9px;padding:8px;font:14px Inter,Arial,sans-serif;margin-top:2px">' + esc(S.note) + '</textarea>'
-    + '<div style="font-size:12.5px;color:#475569;margin:4px 0">They get a GrayCo text: ' + esc(nameOf(l)) + ', the address, the number to tap, your note and the link to this lead' + (lsaOpen(l) ? ', plus the Google 👍 Good / 👎 Bad links and the recording' : '') + '.'
+    + '<div style="font-size:12.5px;color:#475569;margin:4px 0">They get a GrayCo text: ' + esc(nameOf(l)) + ', ' + (isLsa(l) && !phoneOf(l) ? 'when they called, the call to hear' : 'the address, the number to tap') + ', your note and the link to this lead' + (lsaOpen(l) ? ', plus the Google 👍 Good / 👎 Bad links and the recording' : '') + '.'
     + (selP && !selP.hasCell ? ' <b style="color:#b91c1c">📵 ' + esc(selP.name) + ' has no cell number — they get the e-mail only (add the cell in their profile).</b>' : '') + '</div>'
     + '<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" data-spm-send="' + esc(l.id) + '"' + (S.busy ? ' disabled' : '') + ' style="' + BTN + 'border:1px solid #166534;background:#166534;color:#fff">' + (S.busy ? 'Sending…' : '📤 Send' + (selP ? ' to ' + esc(selP.name.split(' ')[0]) : '')) + '</button>'
     + '<button type="button" data-spm-cancel style="' + BTN + 'border:1px solid #cbd5e1;background:#fff;color:#334155">Cancel</button></div>'
@@ -292159,7 +292145,8 @@ function landHtml(l){
     + '<div style="font-size:13px;color:#475569;margin-top:4px">' + esc([s(l.source || l.leadSource), stageOf(l), lsa && j.code ? 'Google LSA ' + j.code : ''].filter(Boolean).join(' · ')) + (rec ? ' · ' + rec : '') + '</div>'
     + (s(j.note) ? '<div style="margin-top:8px;padding:8px 10px;border-radius:10px;background:#fefce8;border:1px solid #fde68a;font-size:14.5px">📝 <b>' + esc(s(j.sentBy).split(' ')[0]) + ':</b> ' + esc(j.note) + '</div>' : '')
     + '<div style="display:grid;gap:8px;margin-top:12px">'
-    + (ph ? '<a href="tel:' + ph + '" data-spm-call data-pt-skip="1" style="' + LB + 'border:1px solid #166534;background:#166534;color:#fff">📞 Call ' + esc(tidy(ph)) + '</a>' : '<button type="button" data-spm-call style="' + LB + 'border:1px solid #cbd5e1;background:#f1f5f9;color:#334155">📞 No number yet — log a call</button>')
+    + (ph ? '<a href="tel:' + ph + '" data-spm-call data-pt-skip="1" style="' + LB + 'border:1px solid #166534;background:#166534;color:#fff">📞 Call ' + esc(tidy(ph)) + '</a>' : (lsa && W._gcLsaSend ? '<div data-ls2-land style="padding:10px 12px;border:1px solid #cbd5e1;border-radius:12px"><b style="display:block;margin-bottom:8px;font-size:16px">No phone number yet</b>' + W._gcLsaSend.phoneBox(l.id, l) + '</div>' : '') + '<button type="button" data-spm-call style="' + LB + 'border:1px solid #cbd5e1;background:#f1f5f9;color:#334155">📞 ' + (lsa && W._gcLsaSend ? 'Log a call' : 'No number yet — log a call') + '</button>')
+    + (lsa && W._gcLsaSend ? '<div data-ls2-box style="display:flex;flex-wrap:wrap;gap:8px">' + W._gcLsaSend.hearBtn(l.id, l, { css: LB + 'flex:1 1 200px;width:auto;border:1px solid #166534;background:#fff;color:#166534' }) + '<a href="' + esc(W._gcLsaSend.linkOf(l.id)) + '" target="_blank" rel="noopener noreferrer" style="' + LB + 'flex:1 1 200px;width:auto;border:1px solid #cbd5e1;background:#fff;color:#0f172a">Open in Google LSA ↗</a>' + W._gcLsaSend.heard(l.id) + '</div>' : '')   /* patch LSASENDNOPH */
     + '<div style="display:flex;gap:8px"><button type="button" data-spm-appt style="' + LB + 'border:1px solid #1d4ed8;background:#1d4ed8;color:#fff">📅 Set appointment</button><button type="button" data-spm-note style="' + LB + 'border:1px solid #cbd5e1;background:#fff;color:#0f172a">📝 Note</button></div>'
     + lsaRow + (W._gcLsaCall && lsa ? W._gcLsaCall.cbBtn(l) : '') + made + '</div>'   /* patch LSACALLRATE: 📞 Will call back tomorrow */
     + form + '<div data-spm-lmsg role="status" style="margin-top:8px;font-size:14px;font-weight:700;color:' + (/^✗|^Could/.test(LAND.msg) ? '#b91c1c' : '#166534') + '">' + esc(LAND.msg) + '</div>'
@@ -292301,15 +292288,17 @@ D.addEventListener('click', function(e){
   if (!t) return;
   var isTel = t.hasAttribute('data-spm-call') && t.tagName === 'A';
   if (!isTel) e.preventDefault(); e.stopPropagation();
-  if (t.hasAttribute('data-spm-row')) { var rid = t.getAttribute('data-spm-row'); try { W._gcLeadsHub.open(rid); } catch (x) {} openPick(rid); return; }
+  if (t.hasAttribute('data-spm-row')) { var rid = t.getAttribute('data-spm-row'), l1 = byId(rid); if (l1 && W._gcLsaSend && W._gcLsaSend.sendable(l1)) { W._gcLsaSend.menu(rid, t); return; }   /* patch LSASENDNOPH: a Google lead nobody has: the names right there, one tap */
+    try { W._gcLeadsHub.open(rid); } catch (x) {} openPick(rid); return; }
   if (t.hasAttribute('data-spm-open')) { var oid = t.getAttribute('data-spm-open'); if (S.pick === oid) { S.pick = ''; paintSoon(); } else openPick(oid); return; }
   if (t.hasAttribute('data-spm-to')) { S.sel = t.getAttribute('data-spm-to'); S.msg = ''; var ta = D.querySelector('#gc-spm-box [data-spm-note]'); if (ta) S.note = ta.value; paintSoon(); return; }
   if (t.hasAttribute('data-spm-cancel')) { S.pick = ''; try { W._gcLeadPage.pick(''); } catch (x) {} paintSoon(); return; }
   if (t.hasAttribute('data-spm-send')) {
     var sid0 = t.getAttribute('data-spm-send'), ta2 = D.querySelector('#gc-spm-box [data-spm-note]'); if (ta2) S.note = ta2.value;
+    if (S.busy) return;   /* patch LSASENDNOPH: a double tap sends once */
     if (!S.sel) { S.msg = 'Pick the PM or estimator first.'; paintSoon(); return; }
     S.busy = true; S.msg = ''; paintSoon();
-    send(sid0, S.sel, S.note).then(function(r){ S.busy = false; if (r.sent) { S.res[s(byId(sid0) ? byId(sid0).id : sid0)] = r; S.pick = ''; S.note = ''; S.sel = ''; trail(sid0, true); } else S.msg = r.error || 'Could not send — try again.'; paintSoon(); });
+    send(sid0, S.sel, S.note).then(function(r){ S.busy = false; if (r.sent) { S.res[s(byId(sid0) ? byId(sid0).id : sid0)] = r; S.pick = ''; S.note = ''; S.sel = ''; trail(sid0, true); } else S.msg = r.error || 'Not sent yet, tap again'; paintSoon(); }, function(){ S.busy = false; S.msg = 'Not sent yet, tap again'; paintSoon(); });
     return;
   }
   if (t.id === 'gc-spm-rbtn') { openRep(); return; }
@@ -293343,16 +293332,16 @@ function rowHtml(x, o){
   var intake = x.intake ? '<div style="font-size:13px;color:#334155;margin-top:4px">📝 Office (' + esc(x.intake.by) + '): ' + (x.intake.rating === 'good' ? '👍' : x.intake.rating === 'bad' ? '👎' : '❓') + ' ' + esc(x.intake.desc) + (x.intake.pm ? ' → PM ' + esc(x.intake.pm) : '') + '</div>' : '';
   var where = l ? '<button type="button" data-lc-open="' + esc(l.id) + '" style="' + BTN + 'border:1px solid #cbd5e1;background:#fff;color:#241968">Open the lead</button>'
     : (tomb(x) ? '<span style="font-size:12.5px;color:#b91c1c">Not on the Leads list — it was deleted.</span>' + (admin() && W._gcLDEL && W._gcLDEL.restore ? '<button type="button" data-lc-back="' + esc(x.id) + '" style="' + BTN + 'border:1px solid #166534;background:#f0fdf4;color:#166534">↩ Put back on Leads</button>' : '') : '<span style="font-size:12.5px;color:#64748b">Coming onto the Leads list…</span>');
-  var open = /^(pending|no_answer|pm_bad|)$/.test(s(x.check));
-  var acts = '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center">' + (W._gcPmlsa ? W._gcPmlsa.phoneBox(x) : '') /* patch PMLSA */
+  var open = /^(pending|no_answer|pm_bad|)$/.test(s(x.check)), G = W._gcLsaSend, one = !!(o.noRec && G && l && G.sendable(l));   /* patch LSASENDNOPH: on the lead page the box on top has the names, the call and the number */
+  var acts = '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center">' + (G && !o.noRec && !arr(i.recs).length && !(i.google && i.google.url) ? G.hearBtn(x.id, l) : '') + (W._gcPmlsa && !(o.noRec && G) ? W._gcPmlsa.phoneBox(x) : '') /* patch PMLSA */
     + (needsIntake(x) ? '<button type="button" data-lc-in="' + esc(x.id) + '" style="' + BTN + 'border:1px solid #cbd5e1;background:#fff;color:#241968">📝 Notes (optional)</button>' : '')   /* LSAFLOW2: the office's notes are optional */
-    + (open && (S.admin || S.assign) ? '<select data-lc-pm="' + esc(x.id) + '" aria-label="PM" style="min-height:40px;border:1px solid #cbd5e1;border-radius:9px;padding:0 8px;font:14px Inter,Arial,sans-serif;max-width:200px">' + pmOptions(x.pmEmail || selfPmEmail() || defaultPmEmail()) + '</select>'
+    + (open && !one && (S.admin || S.assign) ? '<select data-lc-pm="' + esc(x.id) + '" aria-label="PM" style="min-height:40px;border:1px solid #cbd5e1;border-radius:9px;padding:0 8px;font:14px Inter,Arial,sans-serif;max-width:200px">' + pmOptions(x.pmEmail || selfPmEmail() || defaultPmEmail()) + '</select>'
       + '<button type="button" data-lc-go="' + esc(x.id) + '" style="' + BTN + 'border:1px solid #166534;background:#166534;color:#fff">➡ Send to PM (GOOD)</button>' : '')   /* LEADWATCH (owner 11/19): the owners and the office role assign */
     + (open && !mmOnly() ? '<button type="button" data-lc-bad="' + esc(x.id) + '" style="' + BTN + 'border:1px solid #fca5a5;background:#fee2e2;color:#991b1b">👎 Bad</button>' : '')
     + (s(x.check) === 'bad' && !x.disputed ? '<a href="' + esc(/^https:\/\//.test(s(x.link)) ? x.link : 'https://ads.google.com/localservices/leads') + '" target="_blank" rel="noopener" style="' + BTN + 'display:inline-flex;align-items:center;text-decoration:none;border:1px solid #991b1b;background:#991b1b;color:#fff">⚖️ Dispute in Google ↗</a>'
       + '<button type="button" data-lc-disp="' + esc(x.id) + '" style="' + BTN + 'border:1px solid #166534;background:#f0fdf4;color:#166534">✓ Disputed in Google</button>' : '')
-    + rateHtml(x) /* patch LSAMM-B3 */ + where + '</div><div data-lc-msg style="font-size:12.5px;color:#b91c1c"></div>';
-  return '<div data-lc-row="' + esc(x.id) + '" style="border-top:1px solid #e2e8f0;padding:10px 0">' + head + (bits.length ? '<div style="font-size:13px;color:#334155;margin-top:3px">' + bits.join(' · ') + '</div>' : '')
+    + rateHtml(x) /* patch LSAMM-B3 */ + where + (G && !o.noRec ? G.heard(x.id) : '') + '</div><div data-lc-msg style="font-size:12.5px;color:#b91c1c"></div>';
+  return '<div data-ls2-box data-lc-row="' + esc(x.id) + '" style="border-top:1px solid #e2e8f0;padding:10px 0">' + head + (bits.length ? '<div style="font-size:13px;color:#334155;margin-top:3px">' + bits.join(' · ') + '</div>' : '')
     + (rec ? '<div data-rec-id="' + esc(x.id) + '" style="margin-top:6px;padding:8px 10px;border-radius:9px;border:1px solid #c7d2fe;background:#f8fafc">' + rec + '</div>' : '') + intake + (l && W._gcLeadMake && W._gcLeadMake.lsaLine ? W._gcLeadMake.lsaLine(l) : '')   /* patch LEADMAKE */
     + (W._gcBadWhy && W._gcBadWhy.line ? W._gcBadWhy.line({ check: x.check, reason: x.reason, by: x.reasonBy || x.decidedBy, at: x.reasonAt }) : '') + acts + '</div>';   /* patch BADWHY: the reason, for the office / marketing */
 }
@@ -293458,10 +293447,9 @@ function rowMsg(id, t){ Array.prototype.forEach.call(D.querySelectorAll('[data-l
 function assign(id, email, btn, phone){
   if (!email) { rowMsg(id, 'Pick the PM first.'); return Promise.resolve(null); }
   if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
-  return api('POST', 'lsaassign=1', { leadId: id, pmEmail: email, phone: s(phone) }).then(function(j){
+  return Promise.race([api('POST', 'lsaassign=1', { leadId: id, pmEmail: email, phone: s(phone) }), new Promise(function(ok){ ST.call(W, function(){ ok({ ok: false }); }, 25000); })]).then(function(j){   /* patch LSASENDNOPH: never stuck on "Sending…" */
     if (btn) { btn.disabled = false; btn.textContent = '➡ Send to PM (GOOD)'; }
-    if (j && j.needPhone && W._gcPmlsa && W._gcPmlsa.ask) return W._gcPmlsa.ask(byInbox(id) || {}, email).then(function(ph){ if (ph) return assign(id, email, btn, ph); rowMsg(id, s(j.error)); return j; });   /* patch LSANUM */
-    if (!j || !j.ok) { rowMsg(id, s(j && j.error) || 'Could not send — try again.'); return j; }
+    if (!j || !j.ok) { rowMsg(id, j && j.__s ? s(j.error) || 'Not sent yet, tap again' : 'Not sent yet, tap again'); return j; }
     toast(j.code + ': GOOD — PM ' + j.pm + ' assigned (as if you texted GOOD ' + j.code + ' ' + j.pm.split(' ')[0] + ').');
     var x = byInbox(id); if (x) { x.check = 'good'; x.pm = j.pm; x.pmEmail = low(email); }
     paintList(); chips(); load(true); return j;
@@ -294568,11 +294556,11 @@ function clearAllHtml(L){
 function rowHtml(z){
   var l = z.l, r = z.r, c = obj(l.contact), k = KC[r.k] || KC.nopm, ph = tidy(c.phone || l.phone), nm = s(c.name || l.contactName) || s(l.name) || 'Lead';
   var what = r.k === 'nopm' || r.k === 'nopm24' ? 'No PM — came in ' + C.ago(r.h) + ' ago' : 'Not contacted — ' + esc(s(l.pm || l.estimator || l.apm)) + ' has had it ' + C.ago(r.h);
-  return '<div class="lw-row" data-lw-row="' + esc(l.id) + '" style="display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;border-top:1px solid #fecaca;padding:7px 0">'
+  return '<div class="lw-row" data-ls2-box data-lw-row="' + esc(l.id) + '" style="display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;border-top:1px solid #fecaca;padding:7px 0">'
     + '<span style="flex:1 1 220px;min-width:0"><b>' + esc(nm) + '</b>' + (s(l.name) && s(l.name) !== nm ? ' <span style="color:#475569">· ' + esc(s(l.name).slice(0, 60)) + '</span>' : '')
     + '<span style="display:block;font-size:12.5px;color:#475569">' + esc(C.LABEL[C.kindOf(l)] || 'Lead') + ' · <span style="display:inline-block;border-radius:999px;padding:0 7px;font-weight:800;color:' + k[1] + ';background:' + k[2] + '">' + k[0] + ' ' + what + '</span></span></span>'
     + (ph ? '<a href="tel:' + esc(ph.replace(/\D/g, '')) + '" style="color:#1d4ed8;font-weight:800;text-decoration:none;min-height:36px;display:inline-flex;align-items:center">📞 ' + esc(ph) + '</a>' : '')
-    + '<button type="button" data-lw-open="' + esc(l.id) + '" style="min-height:36px;padding:0 12px;border-radius:9px;border:1px solid #cbd5e1;background:#fff;color:#241968;font:700 13px Inter,Arial,sans-serif;cursor:pointer">Open</button>' + (function(){ try { return W._gcNudgePM ? String(W._gcNudgePM.rowBtn(l, r) || '') : ''; } catch (e) { return ''; } })() /* NUDGEPM_ROW */ + actsHtml(l) + '</div>';
+    + '<button type="button" data-lw-open="' + esc(l.id) + '" style="min-height:36px;padding:0 12px;border-radius:9px;border:1px solid #cbd5e1;background:#fff;color:#241968;font:700 13px Inter,Arial,sans-serif;cursor:pointer">Open</button>' + (function(){ try { if (W._gcLsaSend && W._gcLsaSend.strip(l)) return ''; /* patch LSASENDNOPH: the names are right there */ return W._gcNudgePM ? String(W._gcNudgePM.rowBtn(l, r) || '') : ''; } catch (e) { return ''; } })() /* NUDGEPM_ROW */ + actsHtml(l) + (function(){ try { var G = W._gcLsaSend; return G && G.isLsa(l) ? G.hearBtn(l.id, l, { css: LRB + 'border:1px solid #166534;background:#fff;color:#166534' }) + G.heard(l.id) + G.strip(l) : ''; } catch (e) { return ''; } })() /* patch LSASENDNOPH */ + '</div>';
 }
 function cardHtml(L, kind){
   var more = L.length > 8 ? '<div style="font-size:12.5px;color:#7f1d1d;padding-top:6px">+ ' + (L.length - 8) + ' more</div>' : '';
@@ -294835,6 +294823,7 @@ function goodLead(l){
   if (notCustomer(l) || !custName(l)) return false;   /* patch FAKEJOB */
   if (typeof C.waitState === 'function' && C.waitState(l)) return false;   /* patch LEADMAKE: sent to a PM by itself / a Google lead not marked — not a lead (so no job) until a person makes it one */
   if (/^(lost|dead|declined|dismissed|merged|archived|cancell?ed)$/i.test(s(l.stage) || s(l.status))) return false;
+  try { if (W._gcLsaSend && W._gcLsaSend.hold(l, explicitGood(l))) return false; } catch (e) {}   /* patch LSASENDNOPH */
   if (explicitGood(l)) return C.isCustomer(l) || C.isBid(l);   /* patch GOODJOB: a person's GOOD / ✅ Approve / Won */
   return C.isCustomer(l) && !!C.assignee(l);
 }
@@ -294961,6 +294950,7 @@ function mineScan(){
 SI.call(W, mineScan, 1500);
 W.addEventListener('gc:leads-changed', function(){ ST.call(W, mineScan, 300); });
 W.addEventListener('gc-lead-assigned', function(){ ST.call(W, function(){ SEEN.ref = null; mineScan(); }, 600); });
+W.addEventListener('gc-ls2-over', function(){ SEEN.ref = null; mineScan(); });   /* patch LSASENDNOPH: ↩ Undo is over */
 
 function jobSweep(){
   if (JOBQ.busy || D.hidden || !admin() || vas() || !W._gcLeadInbox || typeof W._gcLeadInbox.createJob !== 'function') return;
@@ -295124,7 +295114,7 @@ SI.call(W, function(){ try { subSweep(); } catch (e) {} }, 9000);
 
 SI.call(W, paint, 2000);
 ST.call(W, paint, 800);
-W._gcLeadWatch = { core: C, list: list, clear: lrClear, contacted: lrDone, clearState: function(){ return { ask: LR.ask > Date.now(), local: Object.keys(LR.clr), done: Object.keys(LR.done), last: LR.last }; },   /* patch LEADRISK */ jobSweep: jobSweep, subSweep: subSweep, subPlan: subPlan, subState: function(){ return SUBQ; }, notCustomer: notCustomer, custName: custName, fakeCleanup: fakeCleanup, fakePlan: fakePlan, fakeState: function(){ return FJ; }, jobs: function(){ return JOBQ; }, goodLead: goodLead, badLead: badLead, approve: approveNow, makeJob: makeJob, apprList: apprList, inScope: inScope, mayMakeJobs: mayMakeJobs, markGood: markGood, notePaint: notePaint,   /* patch GOODJOB */ risk: riskOf, todoDrop: todoDrop, filterRaw: filterRaw, personMade: personMade, srcDay: srcDay, keep: keep, hidden: function(){ return { n: OLD.n, by: OLD.why, show: OLD.show }; }, showOld: showOld, paint: paint,
+W._gcLeadWatch = { core: C, list: list, paint: function(){ LAST.at = 0; paint(); }, clear: lrClear, contacted: lrDone, clearState: function(){ return { ask: LR.ask > Date.now(), local: Object.keys(LR.clr), done: Object.keys(LR.done), last: LR.last }; },   /* patch LEADRISK */ jobSweep: jobSweep, subSweep: subSweep, subPlan: subPlan, subState: function(){ return SUBQ; }, notCustomer: notCustomer, custName: custName, fakeCleanup: fakeCleanup, fakePlan: fakePlan, fakeState: function(){ return FJ; }, jobs: function(){ return JOBQ; }, goodLead: goodLead, badLead: badLead, approve: approveNow, makeJob: makeJob, apprList: apprList, inScope: inScope, mayMakeJobs: mayMakeJobs, markGood: markGood, notePaint: notePaint,   /* patch GOODJOB */ risk: riskOf, todoDrop: todoDrop, filterRaw: filterRaw, personMade: personMade, srcDay: srcDay, keep: keep, hidden: function(){ return { n: OLD.n, by: OLD.why, show: OLD.show }; }, showOld: showOld, paint: paint,
   state: function(){ return { atRisk: list().map(function(z){ return { id: z.l.id, k: z.r.k, h: z.r.h, kind: C.kindOf(z.l) }; }), hidden: OLD.n, by: OLD.why, cut: cut(), admin: admin(), office: office() }; } };
 try { console.log('[GC] 🚨 leads at risk + To-Do only from now on (patch LEADWATCH) — _gcLeadWatch'); } catch (e) {}
 })(window);
@@ -356162,5 +356152,245 @@ W._gcTabVisIndex = function(TI){
 };
 W._gcTidy = { off: off, had: function(id){ return !!IDS[id]; }, pages: function(){ return Object.keys(OFF); }, open: open };
 })(window, document);
+</script>
+<script id="gc-patch-lsasendnoph">
+/* __GC_PATCH_LSASENDNOPH__ */
+/* ── patch LSASENDNOPH (owner 12/28) — the screens of netlify/functions/_lib/lsaopen.js + sendpm.js (tools/lsasend_ui.js, inserted by
+   tools/patch_LSASENDNOPH.py) ──
+   "Need to send these directly to the PM easier, should be able to send these still without phone" · "if there isn't one it auto sends to
+   marketing to mark as bad lead no phone number, recording needs to be available to hear too, all jobs that do not get assigned in 24 hours
+   from Google LSA get sent back to admin to qualify or send to PM".
+   1. strip(lead)   📤 Send to <first name> — one tap, on the lead page's Google box, 🚨 Leads at risk, the 📤 on a list row and the
+                    24-hour card. PMs, assistant PMs and the admins, never an estimator. Then "Sent to Sam · text sent  ↩ Undo".
+   2. hearBtn(id)   ▶ Hear the call: our recording plays here; else Google's page opens; else "No recording for this call".
+   3. phoneBox(id)  "No phone number yet" + one box (the admins, the office, Marketing, the PM who has the lead).
+   4. mktCard(todo) Marketing's "📵 No phone number: mark it bad in Google" · card24(card) the admins' "Google lead nobody took".
+   Roles decide, never names. Nothing here contacts a customer. No timers. */
+(function(){
+var W = window; if (W._gcLsaSend) return;
+var D = W.document, ST = W.setTimeout, UNDO_MS = 90000, WAIT_MS = 25000;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x != null; }) : []; }
+function obj(v){ return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function dig(v){ return s(v).replace(/\D/g, '').replace(/^1(\d{10})$/, '$1'); }
+function tidy(p){ p = dig(p); return p.length === 10 ? '(' + p.slice(0, 3) + ') ' + p.slice(3, 6) + '-' + p.slice(6) : ''; }
+var LIST = 'https://ads.google.com/localservices/leads', GLINE = 'Google plays it: sign in with the GrayCo Google account.';
+function P(){ return W._gcSendPm || {}; }
+function canSend(){ try { return !!(P().canSend && P().canSend()); } catch (e) { return false; } }
+function me(){ var e = ''; try { e = low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (x) {} var u = arr(W._crm && W._crm.users).filter(function(x){ return e && low(x.email) === e && x.active !== false; }); u = u.filter(function(x){ return /\s/.test(s(x.name)); })[0] || u[0] || {}; return { email: e || low(u.email), name: s(u.name), u: u }; }
+function mkt(){ try { if (W._gcIsMM && W._gcIsMM()) return true; } catch (e) {} var u = me().u; return /marketing/i.test([u.role, u.profile, u.title].map(s).join(' ')); }
+function officeOnly(){ try { return !(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()) && !!(W._gcIsOfficeFull && W._gcIsOfficeFull()); } catch (e) { return false; } }
+function ibId(id){ id = s(id && typeof id === 'object' ? (id.inboxId || id.leadInboxId || id.id) : id); return id.replace(/^LEADIN-/, 'LI-'); }
+function lead(id){ id = s(id); var ib = ibId(id), crm = 'LEADIN-' + ib.replace(/^LI-/, ''); return arr(W._crm && W._crm.leads).filter(function(l){ return s(l.id) === id || s(l.id) === crm || s(l.inboxId) === ib; })[0] || null; }
+function isLsa(l){ l = l || {}; var ex = obj(l.leadExtra); return !!s(l.lsaCheck) || !!s(ex.lsaCheck) || /google\s*lsa|local\s*services/i.test([l.source, l.leadSource, ex.leadSource].map(s).join(' ')); }
+function phoneOf(l){ l = l || {}; var c = obj(l.contact), ex = obj(l.leadExtra); return [l.phone, c.phone, ex.phone, ex.callerPhone, ex.lsaPhone, ex.smsFrom].map(dig).filter(function(v){ return v.length === 10; })[0] || ''; }
+function has(l){ return s(l.pm || l.pmEmail || l.estimator || l.estimatorEmail || l.apm); }
+function mine(l){ var m = me(); return !!m.email && (low(l.pmEmail) === m.email || (!!m.name && !s(l.pmEmail) && low(l.pm) === low(m.name))); }
+function closed(l){ return !l || l.deleted || l.archived || l.dismissed || l.converted || s(l.pid) || /^(bad|pm_bad)$/.test(low(l.lsaCheck || obj(l.leadExtra).lsaCheck)) || /won|lost|dead|declin/i.test(s(l.stage) + ' ' + s(l.status)); }
+function sendable(l){ return !!l && isLsa(l) && !closed(l) && !has(l) && canSend(); }
+/* the Google call the server knows about this lead (📞 Google calls list) */
+function item(id){ id = ibId(id); try { return arr(W._gcLsaCalls && W._gcLsaCalls.items()).filter(function(x){ return s(x.id) === id; })[0] || null; } catch (e) { return null; } }
+function api(q, body){
+  var send = Promise.resolve(W.fetch('/.netlify/functions/texts?' + q, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' }))
+    .then(function(r){ return r.json().catch(function(){ return {}; }); }).catch(function(){ return { ok: false, net: true }; });
+  return Promise.race([send, new Promise(function(ok){ ST.call(W, function(){ ok({ ok: false, net: true }); }, WAIT_MS); })]);
+}
+var LATER = 'Not saved yet, tap again.';
+
+/* ── who can get it ── */
+var PPL = { list: [], at: 0, busy: false };
+function people(){
+  if (!PPL.busy && Date.now() - PPL.at > 600000 && P().people) { PPL.busy = true; PPL.at = Date.now(); Promise.resolve(P().people()).then(function(l){ PPL.busy = false; if (arr(l).length) { PPL.list = arr(l); repaint(); } }, function(){ PPL.busy = false; }); }
+  var l = PPL.list.length ? PPL.list : arr(W._crm && W._crm.users).filter(function(u){ return u.active !== false && s(u.name) && /@/.test(s(u.email)); }).map(function(u){ var t = [u.role, u.title, u.position, u.jobTitle].map(s).join(' ');
+    return { name: s(u.name), email: low(u.email), role: /^admin$/i.test(s(u.role)) || /owner/i.test(t + ' ' + s(u.payType)) ? 'admin' : /estimator/i.test(t) ? 'estimator' : /project\s*manager|\bapm\b|\bpm\b/i.test(t) ? 'pm' : '' }; });
+  return l.filter(forLsa).sort(function(a, b){ return (a.role === 'pm' ? 0 : 1) - (b.role === 'pm' ? 0 : 1) || loadN(a) - loadN(b) || (a.name < b.name ? -1 : 1); });
+}
+function forLsa(p){ return !!p && /^(pm|owner|admin)$/.test(s(p.role)); }   /* owner 12/17: an estimator gets no Google LSA leads */
+function loadN(p){ var n = low(p.name), e = low(p.email); return arr(W._crm && W._crm.leads).filter(function(l){ return !closed(l) && (low(l.pm || l.estimator || l.apm) === n || (e && (low(l.pmEmail) === e || low(l.estimatorEmail) === e))); }).length; }
+function firstOf(p, all){ var w = s(p.name).split(/\s+/), f = w[0]; return all.some(function(q){ return q !== p && s(q.name).split(/\s+/)[0] === f; }) && w[1] ? f + ' ' + w[1][0] + '.' : f; }
+
+/* ── 1. one tap ── */
+var S = {};   /* by inbox id: { busy, to, msg, sent: { sid, to, how, at, prev }, back } */
+function st(id){ id = ibId(id); return S[id] || (S[id] = {}); }
+var B = 'box-sizing:border-box;border-radius:10px;font:700 14px Inter,Arial,sans-serif;cursor:pointer;';
+var HOW = { sent: 'text sent', held: 'text waits for 7:00 AM', nocell: 'no cell on file', already: 'he was texted about it before', off: 'in the CRM only: his lead texts are off', optout: 'no text: his phone said STOP', paused: 'in the CRM only: staff texts are off' };
+function how(j){ return j.noCell ? HOW.nocell : HOW[j.sms] || s(j.say) || 'in the CRM'; }
+/* the job for this lead (LEADWATCH makes it when a person gives a lead to a PM) waits: while ↩ Undo is there, and on a lead without a number until
+   the number is here or somebody marked it good — a caller nobody can call back is not a job yet */
+function hold(l, sure){ if (!isLsa(l)) return false; var t = Date.now() - Date.parse(s(obj(l.sentToPm).at)); return (!phoneOf(l) && !sure) || (t > -60000 && t < UNDO_MS + 5000); }
+function undoOk(z){ return !!(z && z.sent && s(z.sent.sid) && !z.sent.undone && Date.now() - z.sent.at < UNDO_MS); }
+function sentHtml(id){
+  var z = st(id); if (!z.sent) return '';
+  if (z.sent.undone) return '<div data-ls2-done role="status" style="flex:1 1 100%;font-weight:700;color:#334155">' + esc(z.sent.undone) + '</div>';
+  return '<div data-ls2-done role="status" style="flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:8px 10px;border-radius:10px;background:#f0fdf4;border:1px solid #bbf7d0;color:#14532d"><span>✓ Sent to <b>' + esc(z.sent.to) + '</b> · ' + esc(z.sent.how) + '</span>'
+    + (undoOk(z) ? '<button type="button" data-ls2-undo="' + esc(ibId(id)) + '" style="' + B + 'min-height:40px;padding:0 12px;border:1px solid #cbd5e1;background:#fff;color:#334155">↩ Undo</button>' : '') + (z.msg ? '<span style="color:#b91c1c">' + esc(z.msg) + '</span>' : '') + '</div>';
+}
+function strip(l, o){
+  o = o || {}; if (!l && !o.id) return ''; var id = ibId(o.id || l), z = st(id);
+  if (z.sent && (z.sent.undone ? Date.now() - z.sent.at < 12000 : undoOk(z) || o.page) && (!z.sent.undone || !sendable(l))) return sentHtml(id);
+  if (!(o.id && !l ? canSend() : sendable(l))) return '';
+  var all = people(), had = z.sent && z.sent.undone ? sentHtml(id) : '';
+  return had + '<div data-ls2-strip="' + esc(id) + '" role="group" aria-label="Send this Google lead to" style="flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px;align-items:stretch"><b style="align-self:center;color:#166534">📤 Send to</b>'
+    + all.map(function(p){ var n = loadN(p), on = z.busy && z.to === low(p.email); return '<button type="button" data-ls2-to="' + esc(p.email) + '" data-id="' + esc(id) + '"' + (z.busy ? ' disabled' : '') + ' title="' + esc('Send to ' + p.name) + '" style="' + B + 'min-height:48px;min-width:84px;padding:4px 12px;border:1px solid #166534;background:#166534;color:#fff;line-height:1.2' + (z.busy && !on ? ';opacity:.5' : '') + '">'
+      + (on ? 'Sending…' : esc(firstOf(p, all)) + '<span style="display:block;font:400 12px Inter,Arial,sans-serif;color:#dcfce7">' + n + ' open lead' + (n === 1 ? '' : 's') + '</span>') + '</button>'; }).join('')
+    + (o.note === false ? '' : '<button type="button" data-ls2-note="' + esc(id) + '"' + (z.busy ? ' disabled' : '') + ' style="' + B + 'min-height:48px;padding:0 10px;border:0;background:none;color:#166534;text-decoration:underline">Add a note first</button>')
+    + (z.msg ? '<div data-ls2-msg role="status" style="flex:1 1 100%;color:#b91c1c;font-weight:700">' + esc(z.msg) + '</div>' : '') + '</div>';
+}
+var KEEP = ['pm', 'pmEmail', 'estimator', 'estimatorEmail', 'assignedAt', 'assignedBy', 'assignConfirmed', 'sentToPm', 'lwMade', 'hold', 'pmAssign', 'autoAssignedAt', 'inboxState'];
+function go(id, email, o){
+  id = ibId(id); var z = st(id); if (z.busy) return Promise.resolve({ busy: true });   /* a double tap sends once */
+  var l = lead(id), prev = {}; if (!l) { z.msg = 'This lead is still coming in. Tap again in a moment.'; repaint(id); return Promise.resolve({ ok: false }); }
+  KEEP.forEach(function(k){ prev[k] = l[k]; }); z.busy = true; z.to = low(email); z.msg = ''; z.sent = null; repaint(id);
+  var end = function(r){
+    z.busy = false; r = r || {}; if (!r.sent) { z.msg = r.net || !s(r.error) ? 'Not sent yet, tap again' : s(r.error); repaint(id); return r; }
+    var j = r.j || {}; z.sent = { sid: s(j.sid), to: s(j.to), how: how(j), at: Date.now(), prev: prev, leadId: s(l.id) }; z.msg = ''; delete ASK[id]; repaint(id);
+    if (!(o && o.quiet)) sayBar(id); gone24(id);
+    ST.call(W, function(){ repaint(id); try { W.dispatchEvent(new Event('gc-ls2-over')); } catch (e) {} }, UNDO_MS + 6000); return r; };
+  return Promise.resolve().then(function(){ return P().send(l.id, email, s(o && o.note), { once: true, deep: true }); }).then(end, function(){ return end({ net: true }); });
+}
+function undo(id){
+  id = ibId(id); var z = st(id), t = z.sent; if (!undoOk(z) || z.busy) return Promise.resolve(null); z.busy = true; z.msg = '';
+  return api('sendpm=1&undo=1', { sid: t.sid }).then(function(j){
+    z.busy = false; if (!j || !j.ok) { z.msg = s(j && j.error) || 'Not taken back yet, tap again.'; repaint(id); sayBar(id); return j; }
+    var at = new Date().toISOString(), H = W._gcLeadsHub, back = Object.assign({}, t.prev, obj(j.back)), f = function(x){ KEEP.forEach(function(k){ x[k] = back[k] === undefined || back[k] === null || back[k] === '' ? (/^(sentToPm|lwMade|hold|pmAssign)$/.test(k) ? null : '') : back[k]; });   /* written empty, not left out: a field left out is filled in again from another copy */
+      var fe = Object.assign({}, obj(x._fe)); ['pm', 'estimator', 'sentToPm', 'lwMade'].forEach(function(k){ if (fe[k] || k === 'pm') fe[k] = { v: back[k] === undefined ? '' : back[k], at: at, by: me().name }; }); x._fe = fe; x.takenBackAt = at;
+      x.activity = arr(x.activity).concat([{ id: 'LS2_undo_' + at, type: 'assign', text: '↩ Taken back from ' + t.to, at: at, by: me().name }]).slice(-200); };
+    var p = null; try { p = H && H.patchLead ? H.patchLead(t.leadId, f) : null; } catch (e) {}
+    t.undone = s(j.say) || 'Taken back.'; t.at = Date.now(); try { if (M24[id] && W._gcInbox && W._gcInbox.gone) W._gcInbox.gone(M24[id].key, true); } catch (e) {} return Promise.resolve(p).then(function(){ repaint(id); sayBar(id); return j; }, function(){ repaint(id); return j; }); });
+}
+/* the same words at the bottom of the screen: from 🚨 Leads at risk, a list row or a card the lead itself moves away once it is sent */
+function sayBar(id){
+  var b = D.getElementById('gc-ls2-bar'); if (b) b.remove(); var z = st(id), page = D.querySelector('#gc-lsa-dispute [data-ls2-done]'); if (!z.sent || (page && page.getClientRects().length)) return;
+  b = low1('gc-ls2-bar', sentHtml(id)); ST.call(W, function(){ if (b.isConnected) b.remove(); }, z.sent.undone ? 6000 : 20000);
+}
+function low1(id, h){ var o = D.getElementById(id); if (o) o.remove(); o = D.createElement('div'); o.id = id; o.setAttribute('data-gc-keep', '1'); o.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(16px + env(safe-area-inset-bottom));margin:0 auto;max-width:520px;box-sizing:border-box;background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-radius:12px;padding:10px 12px;box-shadow:0 10px 30px rgba(15,23,42,.25);font:14px/1.4 Inter,Arial,sans-serif;z-index:2147483600'; o.innerHTML = h; D.body.appendChild(o); return o; }
+/* 📤 on a list row: the names right there */
+function menu(id, at){
+  closeMenu(); var l = lead(id); if (!l) return; var o = low1('gc-ls2-menu', ''); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Send this Google lead to'); o.setAttribute('data-id', ibId(l)); o.style.bottom = 'auto'; o.style.right = 'auto'; o.style.margin = '0'; o.style.width = 'min(380px,calc(100vw - 24px))'; paintMenu();
+  var r = at && at.getBoundingClientRect ? at.getBoundingClientRect() : null; if (!r || !(r.width || r.bottom)) r = { left: (W.innerWidth - o.offsetWidth) / 2, bottom: W.innerHeight / 3 };   /* the button sits in the row's ⋯ menu */ o.style.left = Math.max(12, Math.min(r.left, W.innerWidth - o.offsetWidth - 12)) + 'px'; o.style.top = Math.max(8, Math.min(r.bottom + 6, W.innerHeight - o.offsetHeight - 8)) + 'px';
+}
+function paintMenu(){ var o = D.getElementById('gc-ls2-menu'); if (!o) return; var h = strip(lead(o.getAttribute('data-id'))); if (!h || /data-ls2-done/.test(h)) { o.remove(); return; } o.innerHTML = '<div style="display:flex;gap:8px;align-items:flex-start"><div style="flex:1">' + h + '</div><button type="button" data-ls2-x aria-label="Close" style="' + B + 'min-height:40px;min-width:40px;border:0;background:none;color:#475569;font-size:18px">✕</button></div>'; }
+function closeMenu(){ var o = D.getElementById('gc-ls2-menu'); if (o) o.remove(); }
+
+/* ── 2. ▶ Hear the call ── */
+function canHear(l, id){ if (canSend() || mkt()) return true; l = l || lead(id); return !!l && mine(l) && !/superintendent|estimator|field|labor/i.test([me().u.role, me().u.position, me().u.title].map(s).join(' ')); }
+function hearBtn(id, l, o){ id = ibId(id); if (!id || !canHear(l, id)) return ''; o = o || {}; return '<button type="button" data-ls2-hear="' + esc(id) + '" aria-label="Hear the call" title="Hear the call" style="' + (o.css || B + 'min-height:44px;padding:0 14px;border:1px solid #166534;background:#fff;color:#166534') + '">▶' + (o.icon ? '' : ' Hear the call') + '</button>'; }
+function au(id){ return '<div data-ls2-au="' + esc(ibId(id)) + '" style="flex:1 1 100%"></div>'; }
+var REC = {}, LINK = {};
+function linkOf(id){ var x = item(id), l = lead(id), ex = obj(l && l.leadExtra), t = Date.parse(s(ex.lsaCallAt) || s(l && (l.receivedAt || l.createdAt)) || s(x && x.at)), u = [s(l && l.lsaLink), s(ex.lsaLink), s(LINK[id]), s(x && x.link), s(obj(M24[id]).link)].filter(function(v){ return /^https:\/\/(ads\.google\.com|localservices\.google\.com|c\.gle)\//.test(v) && !(/c\.gle\//.test(v) && isFinite(t) && Date.now() - t > 3 * 864e5); })[0]; return u || LIST; }
+function gLink(u, t){ return '<a href="' + esc(u) + '" target="_blank" rel="noopener noreferrer" data-ls2-g style="' + B + 'display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid #166534;background:#fff;color:#166534;text-decoration:none">' + t + ' ↗</a>'; }
+function hear(id, btn){
+  id = ibId(id); var box = btn && btn.closest ? btn.closest('[data-ls2-box]') : null, out = box && box.querySelector('[data-ls2-au]'), t0 = btn && btn.innerHTML;
+  var put = function(h){ HEARD[id] = box && out ? { h: h, at: Date.now() } : null; if (out && out.isConnected) out.innerHTML = h; else { var o = low1('gc-ls2-play', '<div style="display:flex;gap:8px;align-items:center"><div style="flex:1">' + h + '</div><button type="button" data-ls2-x aria-label="Close" style="' + B + 'min-height:40px;min-width:40px;border:0;background:none;color:#475569;font-size:18px">✕</button></div>'); o.setAttribute('data-id', id); } };
+  if (btn) { if (btn.disabled) return Promise.resolve(null); btn.disabled = true; btn.textContent = btn.getAttribute('data-ls2-ic') ? '…' : 'Loading…'; }
+  var get = function(q){ return Promise.race([Promise.resolve(W.fetch('/.netlify/functions/call-recording?lead=' + encodeURIComponent(id) + q, { cache: 'no-store' })).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ j.__s = r.status; return j; }); }).catch(function(){ return { net: true }; }), new Promise(function(ok){ ST.call(W, function(){ ok({ net: true }); }, WAIT_MS); })]); };
+  var fin = function(h, k){ if (btn && btn.isConnected) { btn.disabled = false; btn.innerHTML = t0; } put(h); return { id: id, k: k }; };
+  return get('').then(function(j){
+    if (j.__s === 403) return fin(esc(s(j.error) || 'Only the people who have this lead can hear it.'), 'no');
+    if (j.net || !j.ok) return j.__s === 404 ? fin('No recording for this call', 'none') : fin('Not loaded yet, tap again.', 'net');
+    var i = obj(j.info), r = arr(i.recs)[0], u = s(obj(i.google).url), l = lead(id), own = linkOf(id);
+    if (r) { if (REC[r.id]) return fin(player(REC[r.id], i), 'play');
+      return get('&play=' + encodeURIComponent(r.id)).then(function(o){ if (!o.ok || !o.b64) return u ? google(u) : fin(o.net ? 'Not loaded yet, tap again.' : 'No recording for this call', 'none');
+        try { var bin = atob(o.b64), a = new Uint8Array(bin.length); for (var k = 0; k < bin.length; k++) a[k] = bin.charCodeAt(k); REC[r.id] = URL.createObjectURL(new Blob([a], { type: s(o.mime) || 'audio/mpeg' })); } catch (e) { return fin('Not loaded yet, tap again.', 'net'); }
+        return fin(player(REC[r.id], i), 'play'); }); }
+    var x = item(id), call = x ? x.call !== false : obj(l && l.leadExtra).lsaCall !== false, missed = /miss|no answer|not connected/i.test(s(i.outcome));
+    if (u || (call && !missed)) return google(u || own, !u && own === LIST);
+    return fin('No recording for this call', 'none');
+    function google(url, list){ var w = null; try { w = W.open(url, '_blank', 'noopener'); } catch (e) {} return fin('<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">' + gLink(url, 'Open in Google LSA') + '<span style="color:#475569;font-size:13px">' + GLINE + (list && s(i.callAtLabel) ? ' Find the call of ' + esc(i.callAtLabel) + '.' : '') + '</span></div>', 'google'); }
+  });
+}
+function player(u, i){ return '<audio controls autoplay preload="auto" src="' + esc(u) + '" style="width:100%;max-width:420px;display:block"></audio>'; }
+var HEARD = {};   /* a redraw of the box keeps what is open in it */
+
+/* ── 3. the phone number ── */
+var ASK = {}, PH = {};
+function phoneBox(id, l, o){
+  id = ibId(id); o = o || {}; if (l && phoneOf(l)) return ''; if (!(canSend() || mkt() || (l && mine(l)))) return '';
+  var z = obj(PH[id]);
+  return '<span data-ls2-phrow style="display:flex;flex:1 1 100%;gap:8px;align-items:center;flex-wrap:wrap"><input data-ls2-phin="' + esc(id) + '" type="tel" inputmode="tel" autocomplete="off" placeholder="Phone number" aria-label="Caller\'s phone number" value="' + esc(z.v) + '" style="min-height:44px;flex:1 1 150px;max-width:220px;box-sizing:border-box;border:1px solid #cbd5e1;border-radius:10px;padding:0 10px;font:16px Inter,Arial,sans-serif;background:#fff;color:#111827">'
+    + '<button type="button" data-ls2-phgo="' + esc(id) + '"' + (z.busy ? ' disabled' : '') + ' style="' + B + 'min-height:44px;padding:0 14px;border:1px solid #cbd5e1;background:#fff;color:#111827">' + (z.busy ? 'Saving…' : 'Save number') + '</button><span data-ls2-phmsg role="status" style="color:#b91c1c;font-size:13px">' + esc(z.msg) + '</span></span>';
+}
+function savePhone(id, v){
+  id = ibId(id); var z = PH[id] || (PH[id] = {}), p = dig(v); z.v = s(v); if (z.busy) return Promise.resolve(null);
+  if (p.length !== 10) { z.msg = 'Type all 10 digits.'; repaint(id); return Promise.resolve(null); }
+  try { if (D.activeElement && D.activeElement.hasAttribute('data-ls2-phin')) D.activeElement.blur(); } catch (e) {}
+  z.busy = true; z.msg = ''; repaint(id);
+  return api('lsaphone=1', { leadId: id, phone: p }).then(function(j){ z.busy = false; if (!j || !j.ok) { z.msg = s(j && j.error) || LATER; repaint(id); return j; }
+    delete PH[id]; var l = lead(id), H = W._gcLeadsHub, q = null; try { q = l && !phoneOf(l) && H && H.patchLead ? H.patchLead(l.id, function(x){ x.phone = p; if (x.contact && typeof x.contact === 'object') x.contact = Object.assign({}, x.contact, { phone: p }); }) : null; } catch (e) {}
+    try { if (W._gcLsaCalls && item(id)) W._gcLsaCalls.load(); } catch (e) {}
+    DONE[id] = { t: 'Saved. It is a normal lead now.', at: Date.now() }; return Promise.resolve(q).then(function(){ repaint(id); return j; }, function(){ repaint(id); return j; }); });
+}
+function noPh(id, l){   /* the words on a lead without a number: '' · 'mkt' */
+  if (!l || phoneOf(l) || !isLsa(l)) return ''; var x = item(id), n = obj(x && x.noPhone); return n.mkt ? 'mkt' : 'no'; }
+
+/* ── the lead page's Google box ── */
+function pageTop(l){ var h = strip(l, { page: true }); return h; }
+function pagePhone(l){
+  var id = ibId(l), n = noPh(id, l); if (!n || closed(l)) return ''; if (!(canSend() || mkt() || mine(l))) return '';
+  return '<div data-ls2-noph style="flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding-top:8px;border-top:1px solid #e5e7eb"><b style="flex:1 1 100%">' + (canSend() ? '📵 No phone number' + (n === 'mkt' && !has(l) ? ': with Marketing' : '') : 'No phone number yet') + '</b>' + phoneBox(id, l) + (n === 'mkt' && !has(l) && officeOnly() ? bt('data-ls2-badno', id, '✓ Marked bad: no phone number') : '') + '</div>';
+}
+function sig(l){ var id = ibId(l), z = st(id), p = obj(PH[id]); return [has(l), phoneOf(l), s(l.stage), noPh(id, l), canSend() ? 1 : 0, z.busy ? z.to : '', z.msg, z.sent ? z.sent.sid + (z.sent.undone || '') + (undoOk(z) ? 'u' : '') : '', PPL.list.length, sendable(l) ? people().map(loadN).join(',') : '', p.busy ? 1 : 0, p.msg].join('~'); }
+function repaint(id){
+  try { if (W._gcLsaBar) W._gcLsaBar(); } catch (e) {} try { paintMenu(); } catch (e) {}
+  try { if (W._gcLeadWatch && W._gcLeadWatch.paint) W._gcLeadWatch.paint(true); } catch (e) {}
+  Array.prototype.forEach.call(D.querySelectorAll('[data-ls2-card]'), function(c){ if (!id || c.getAttribute('data-ls2-card') === ibId(id)) { var h = cardIn(ibId(c.getAttribute('data-ls2-card')), c.getAttribute('data-ls2-k')); c.innerHTML = h; } });
+  try { W.dispatchEvent(new CustomEvent('gc-ls2', { detail: { id: s(id) } })); } catch (e) {}
+}
+
+/* ── 4. Marketing's to-do and the admins' 24-hour card: the same box ── */
+var DONE = {}, BAD = {}, M24 = {};
+var WHYS = ['No phone number', 'Wrong number / spam', 'Not our kind of work', 'Out of our area', 'Only asked a question'];
+function box(id, k){ id = ibId(id); return '<div data-ls2-box data-ls2-card="' + esc(id) + '" data-ls2-k="' + k + '" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;font:14px/1.4 Inter,Arial,sans-serif">' + cardIn(id, k) + '</div>'; }
+function heard(id){ var h = HEARD[id]; return au(id).replace('></div>', '>' + (h && Date.now() - h.at < 600000 ? h.h.replace(' autoplay', '') : '') + '</div>'); }
+function bt(a, id, t, c){ var z = BAD[id] || {}; return '<button type="button" ' + a + '="' + esc(id) + '"' + (z.busy ? ' disabled' : '') + ' style="' + B + 'min-height:44px;padding:0 14px;' + (c || 'border:1px solid #cbd5e1;background:#fff;color:#111827') + '">' + t + '</button>'; }
+function cardIn(id, k){
+  var d = DONE[id], z = BAD[id] || {}, l = lead(id), g = '<a href="' + esc(linkOf(id)) + '" target="_blank" rel="noopener noreferrer" style="' + B + 'display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid #166534;background:#fff;color:#166534;text-decoration:none">Open in Google LSA ↗</a>', msg = z.msg ? '<div role="status" style="flex:1 1 100%;color:#b91c1c;font-weight:700">' + esc(z.msg) + '</div>' : '';
+  if (d) return '<div data-ls2-done role="status" style="flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font-weight:700;color:#14532d"><span>✓ ' + esc(d.t) + '</span>' + (d.undo ? bt('data-ls2-unbad', id, '↩ Undo') : '') + '</div>' + msg;
+  if (k === 'mkt') return hearBtn(id, l) + g + heard(id) + bt('data-ls2-badno', id, z.busy ? 'Saving…' : '✓ Marked bad: no phone number', 'border:1px solid #166534;background:#166534;color:#fff') + (ASK[id] ? phoneBox(id, l) : bt('data-ls2-found', id, 'Found the number')) + msg;
+  var no = !obj(M24[id]).phone && !(l && phoneOf(l));
+  return (strip(l, { id: id, note: !!l }) || '') + hearBtn(id, l) + (z.busy ? '' : bt('data-ls2-good', id, '👍 Good lead')) + bt('data-ls2-bad', id, z.busy ? 'Saving…' : '👎 Bad lead') + heard(id)
+    + (z.ask ? '<div style="flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px"><b style="flex:1 1 100%">Why is it bad?</b>' + WHYS.filter(function(w, i){ return i || no; }).map(function(w){ return '<button type="button" data-ls2-why="' + esc(w) + '" data-id="' + esc(id) + '" style="' + B + 'min-height:44px;padding:0 12px;border:1px solid #cbd5e1;background:#fff;color:#111827">' + esc(w) + '</button>'; }).join('') + '</div>' : '') + msg;
+}
+function mktCard(t){ if (t && t.link) LINK[s(t.id).replace(/^LSANOPH_/, '')] = s(t.link); return box(s(t && t.id).replace(/^LSANOPH_/, ''), 'mkt'); }
+function card24(m, key){ var id = ibId(m && (m.inboxId || m.leadId)); M24[id] = Object.assign({ key: s(key) }, m);
+  return (m.phone ? '<div style="margin-top:6px"><a href="tel:' + esc(dig(m.phone)) + '" style="color:#1d4ed8;font-weight:800">📞 ' + esc(tidy(m.phone)) + '</a></div>' : '') + box(id, '24') + (+m.older ? '<div style="margin-top:8px;font-size:13px;color:#475569">' + (+m.older) + ' older Google lead' + (+m.older === 1 ? '' : 's') + ' nobody took: on Leads, under Leads at risk.</div>' : ''); }
+function gone24(id){ var m = M24[ibId(id)]; if (!m) return; try { if (W._gcInbox && W._gcInbox.gone) ST.call(W, function(){ W._gcInbox.gone(m.key); }, 1500); } catch (e) {} }
+function mark(id, body, q, t, undo){
+  var z = BAD[id] || (BAD[id] = {}); if (z.busy) return Promise.resolve(null); z.busy = true; z.msg = ''; z.ask = false; repaint(id);
+  return api(q, Object.assign({ leadId: id }, body)).then(function(j){ z.busy = false; if (!j || !j.ok) { z.msg = s(j && j.error) || LATER; repaint(id); return j; }
+    if (t) DONE[id] = { t: t, undo: undo, at: Date.now() }; else delete DONE[id]; repaint(id); return j; });
+}
+function own(id, f){ var l = lead(id), H = W._gcLeadsHub; try { if (l && H && H.patchLead) return Promise.resolve(H.patchLead(l.id, f)).then(function(){}, function(){}); } catch (e) {} return Promise.resolve(); }
+function good(id){ return mark(id, { verdict: 'good', noCust: true }, 'lsamark=1', 'Good lead. It is in Needs assigning.').then(function(j){ if (!j || !j.ok) return; var at = new Date().toISOString(), n = me().name; gone24(id);
+  return own(id, function(x){ x.lsaCheck = 'good'; x.leadExtra = Object.assign({}, obj(x.leadExtra), { lsaCheck: 'good' }); x.lsaDecidedBy = n; x.lsaDecidedAt = at; if (!s(obj(x.lwMade).at)) x.lwMade = { at: at, by: n, was: 'lsa' }; }); }); }
+function bad(id, why){
+  if (/^no phone number$/i.test(why)) return badNo(id).then(function(j){ if (j && j.ok) gone24(id); });
+  return mark(id, { verdict: 'bad', reason: why }, 'lsamark=1', 'Bad lead: ' + why).then(function(j){ if (!j || !j.ok) return; var at = new Date().toISOString(), n = me().name; gone24(id);
+    return own(id, function(x){ x.lsaCheck = 'bad'; x.leadExtra = Object.assign({}, obj(x.leadExtra), { lsaCheck: 'bad' }); x.lsaReason = why; x.lsaReasonBy = x.lsaDecidedBy = n; x.lsaReasonAt = x.lsaDecidedAt = at; x.stage = 'Lost'; x.lostAt = x.stageChangedAt = at; x.lostReason = 'LSA — not a real lead (' + why + ')'; }); }); }
+function badNo(id){ return mark(id, { op: 'bad' }, 'lsanoph=1', 'Marked bad: no phone number', true); }   /* the server closes the lead and the to-do */
+
+D.addEventListener('click', function(e){
+  var t = e.target && e.target.closest ? e.target.closest('[data-ls2-to],[data-ls2-undo],[data-ls2-note],[data-ls2-hear],[data-ls2-x],[data-ls2-phgo],[data-ls2-badno],[data-ls2-unbad],[data-ls2-found],[data-ls2-good],[data-ls2-bad],[data-ls2-why]') : null;
+  var m = D.getElementById('gc-ls2-menu'); if (m && !(t && m.contains(t)) && !m.contains(e.target) && !(e.target.closest && e.target.closest('[data-spm-row]'))) closeMenu();
+  if (!t) return; e.preventDefault(); e.stopPropagation(); var g = function(a){ return t.getAttribute(a); }, v;
+  if (t.hasAttribute('data-ls2-x')) { var p = t.closest('#gc-ls2-menu,#gc-ls2-play'); if (p) p.remove(); return; }
+  if (g('data-ls2-to')) { go(g('data-id'), g('data-ls2-to')); return; }
+  if ((v = g('data-ls2-undo'))) { t.disabled = true; undo(v); return; }
+  if ((v = g('data-ls2-note'))) { var l = lead(v); closeMenu(); if (!l) return; try { if (W._gcInbox && W._gcInbox.close) W._gcInbox.close(); if (W._setView) W._setView('leads'); } catch (x) {} ST.call(W, function(){ try { W._gcLeadsHub.open(l.id); } catch (x) {} P().openPick(l.id); }, 60); return; }
+  if ((v = g('data-ls2-hear'))) { hear(v, t); return; }
+  if ((v = g('data-ls2-phgo'))) { var i = t.closest('[data-ls2-phrow]').querySelector('input'); savePhone(v, i && i.value); return; }
+  if ((v = g('data-ls2-badno'))) { badNo(v); return; }
+  if ((v = g('data-ls2-unbad'))) { mark(v, { op: 'undo' }, 'lsanoph=1', ''); return; }
+  if ((v = g('data-ls2-found'))) { ASK[v] = 1; repaint(v); var b = D.querySelector('[data-ls2-phin="' + v.replace(/["\\]/g, '') + '"]'); if (b) b.focus(); return; }
+  if ((v = g('data-ls2-good'))) { good(v); return; }
+  if ((v = g('data-ls2-bad'))) { BAD[v] = Object.assign(BAD[v] || {}, { ask: !(BAD[v] && BAD[v].ask), msg: '' }); repaint(v); return; }
+  if ((v = g('data-ls2-why'))) { bad(g('data-id'), v); }
+}, true);
+D.addEventListener('input', function(e){ var t = e.target, v = t && t.getAttribute && t.getAttribute('data-ls2-phin'); if (v) { PH[v] = Object.assign(PH[v] || {}, { v: t.value }); } }, true);
+D.addEventListener('keydown', function(e){ var v = e.key === 'Enter' && e.target && e.target.getAttribute && e.target.getAttribute('data-ls2-phin'); if (v) { e.preventDefault(); e.stopPropagation(); savePhone(v, e.target.value); } }, true);
+W._gcLsaSend = { strip: strip, go: go, undo: undo, menu: menu, sendable: sendable, hold: hold, forLsa: forLsa, hearBtn: hearBtn, hear: hear, au: au, heard: heard, phoneBox: phoneBox, pageTop: pageTop, pagePhone: pagePhone, sig: sig, linkOf: linkOf, mktCard: mktCard, card24: card24, isLsa: isLsa, noPh: noPh, state: function(id){ return S[ibId(id)] || null; } };
+})();
 </script>
 <style id="gc-patch-pickread">/* patch PICKREAD */#_gcJobDash .gcja-bar,#_gcJobDash .gcsp-bar{background:#fff;color:#0f172a;border-radius:10px;padding:8px 12px}#_gcJobDash .gcja-bar span span{color:#475569!important}</style>

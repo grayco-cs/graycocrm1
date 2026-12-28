@@ -94,7 +94,8 @@ function rulesFor(it, c, now){
   const born = LW().bornAt(merged(it)); if (!isFinite(born)) return [];
   const age = now - born, k = kindOf(Object.assign({}, obj(c), it)), out = [];
   if (k !== 'ins' /* PMTEXTSTRICT (owner 12/22: "PMs get leads only from admin or office"): rule B is off — an insurance lead waits for the office / an admin */ && RULES[k] && age >= RULES[k].after && age <= RULES[k].max) out.push(k);
-  if (age >= RULES.est.after && age <= RULES.est.max && commercial(Object.assign({}, obj(c), it))) out.push('est');   /* owner 12/19: commercial only */
+  let g = false; try { g = !!require('./smsalert.js')._r.isLsaLead(it, it); } catch (e) { g = false; }   /* LSASENDNOPH: a Google LSA lead is never given to an estimator (owner 12/17) — a person sends it */
+  if (!g && age >= RULES.est.after && age <= RULES.est.max && commercial(Object.assign({}, obj(c), it))) out.push('est');   /* owner 12/19: commercial only */
   return out;
 }
 /* [{ it, rules }] for the Lead Inbox items (crmLeads: the CRM's leads, read only) */

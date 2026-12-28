@@ -65,6 +65,9 @@ function nameOf(rec){ rec = obj(rec); const c = obj(rec.contact), ex = obj(rec.l
 function phoneOf(rec){ rec = obj(rec); let p = ''; try { p = PL().phoneOf(rec); } catch (e) { p = ''; } if (p) return p;
   const ex = obj(rec.leadExtra); for (const v of [rec.clientPhone, rec.customerPhone, ex.clientPhone, rec.contactPhone, ex.contactPhone]) { const d = d10(v); if (d.length === 10) return d; } return ''; }
 function isLsa(rec){ try { return !!require('./smsalert.js')._r.isLsaLead(rec, rec); } catch (e) { return false; } }
+function googleFacts(rec){ try { return require('./lsaopen.js').headline(rec); } catch (e) { return ''; } }
+/* Google's page for this call; its e-mail links stop opening after a few days, then the list of leads */
+function hearLink(rec){ const u = lsaLinkOf(rec); let t = 0; try { t = require('./smsalert.js')._r.arrivedOf(rec); } catch (e) {} return u && !(/c\.gle\//.test(u) && t && require('./pmlsa.js')._D.now() - t > 3 * 864e5) ? u : 'https://ads.google.com/localservices/leads'; }
 function https(v){ v = s(v); return /^https:\/\/\S+$/.test(v) ? v : ''; }
 function lsaLinkOf(rec){ rec = obj(rec); const ex = obj(rec.leadExtra); return https(ex.lsaLink) || https(rec.lsaLink); }
 function srcLinkOf(rec){ rec = obj(rec); const ex = obj(rec.leadExtra);
@@ -74,6 +77,10 @@ function srcLinkOf(rec){ rec = obj(rec); const ex = obj(rec.leadExtra);
 function line(o){
   o = obj(o); const rec = obj(o.rec), ph = d10(o.phone).length === 10 ? d10(o.phone) : phoneOf(rec);
   const lsa = '', src = isLsa(rec) ? '' : (https(o.src) || srcLinkOf(rec));   /* patch LSANUM (owner 12/23: "These lsa links our old can't get into them"): never a Google link in the PM's text — the number */
+  /* LSASENDNOPH (owner 12/28): a Google lead with no number — when they called, what / where if known, Google's page to hear the call, the CRM */
+  if (isLsa(rec) && ph.length !== 10 && !s(o.head) && !s(o.link)) { const nm = s(o.name) ? clip(o.name, 50) : nameOf(rec);
+    return 'GrayCo: ' + (s(o.first) || (o.role === 'admin' ? 'An admin' : 'The office')) + ' assigned you a Google lead: ' + [nm === 'New caller' ? '' : nm, googleFacts(rec)].filter(Boolean).join(' · ')
+      + ' · no number yet, tap to hear the call: ' + hearLink(rec) + ' · CRM: https://' + crmLink(o.key || canon('', rec)); }
   const who = s(o.first) || (o.role === 'admin' ? 'An admin' : 'The office');   /* owner 12/18: the first name only — no "(Admin)" / "(Office)" */
   const crm = s(o.link) ? (/^https?:\/\//.test(s(o.link)) ? s(o.link) : 'https://' + s(o.link)) : 'https://' + crmLink(o.key || canon('', rec));
   return (s(o.head) ? 'GrayCo: ' + s(o.head) + ': ' : 'GrayCo: ' + who + ' assigned you a lead: ') + (s(o.name) ? clip(o.name, 50) : nameOf(rec)) + ' · '
