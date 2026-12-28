@@ -2864,20 +2864,24 @@ async function staffAction(action, body, who){
   if (/^s-su-/.test(action)) return SUL().staff(action, body, who, suDeps());   /* patch PORTALSIGNUP: 🔗 Portal sign-up link · the ✅ Approvals card */
   const data = await crmData(true);
   const me = staffName(data, who);
+  /* patch DOORGUARD: by ROLE. price = admins, the office, estimators, PMs; sub = those + superintendents and Assistant PMs (the subs of their jobs). The field,
+     marketing and a role nobody knows: how many messages wait, nothing else (no sign-in code, no link, no sub's paper) */
+  const DG = require('./_lib/doorguard.js'), dm = DG.may(Object.assign({}, who, { office: who.office === true || officeUser(data, who) }), data), codeFor = function(pids){ return dm.office || (Array.isArray(pids) && pids.some(function(p){ return canApproveFor(data, who, p); })); };
+  if (!dm.sub && /^s-(scopes|scope-save|scope-approve|scope-void|link|link-send|ack)$/.test(action) && !(action === 's-link' && s(body.op) === 'account')) throw Fail(403, DG.REFUSE);
   if (action === 's-sync') {
-    const events = await dbGet('gc_sub_event', 'select=*&applied_at=is.null&kind=neq.upload&order=created_at.asc&limit=300');
+    const events = !dm.sub ? [] : await dbGet('gc_sub_event', 'select=*&applied_at=is.null&kind=neq.upload&order=created_at.asc&limit=300');
     /* sign-in codes for customers with only a phone (no texting yet): the PM texts them from their phone */
-    const relays = (await dbGet('gc_portal_code', 'select=id,relay,expires_at&used_at=is.null&purpose=eq.signin&expires_at=gt.' + encodeURIComponent(new Date().toISOString()) + '&limit=50'))
-      .filter(function(c){ return c.relay && c.relay.phone; }).map(function(c){ return { id: c.id, phone: c.relay.phone, who: s(c.relay.who), pids: c.relay.pids || [],
+    const relays = !dm.price ? [] : (await dbGet('gc_portal_code', 'select=id,relay,expires_at&used_at=is.null&purpose=eq.signin&expires_at=gt.' + encodeURIComponent(new Date().toISOString()) + '&limit=50'))
+      .filter(function(c){ return c.relay && c.relay.phone && codeFor(c.relay.pids); }).map(function(c){ return { id: c.id, phone: c.relay.phone, who: s(c.relay.who), pids: c.relay.pids || [],
         sms: 'sms:' + c.relay.phone + '?body=' + encodeURIComponent('GrayCo Portal code: ' + c.relay.code + ' (10 min)'), text: 'GrayCo Portal code: ' + c.relay.code }; });
     const unreadRows = await dbGet('gc_portal_msg', 'select=project_id,party,created_at&side=eq.them&read_at=is.null&limit=2000');
     const unread = {};
     unreadRows.forEach(function(m){ const k = s(m.project_id); unread[k] = unread[k] || { c: 0, subs: {}, total: 0, last: '' }; if (m.party === 'c') unread[k].c++; else { const sid = m.party.slice(2); unread[k].subs[sid] = (unread[k].subs[sid] || 0) + 1; } unread[k].total++; if (m.created_at > unread[k].last) unread[k].last = m.created_at; });
-    const links = {}; (await dbGet('gc_sub_link', 'select=sub_id,created_at,last_viewed_at,sent_at,sent_via&revoked=eq.false&limit=2000')).forEach(function(l){ links[s(l.sub_id)] = { active: true, created: l.created_at, viewed: l.last_viewed_at, sent: l.sent_at, via: l.sent_via }; });
-    const waiting = (await dbGet('gc_sub_scope', 'select=id,project_id,sub_id,kind,title,total,version,created_by,updated_at&status=eq.waiting&limit=500')).map(function(x){
+    const links = {}; (!dm.sub ? [] : await dbGet('gc_sub_link', 'select=sub_id,created_at,last_viewed_at,sent_at,sent_via&revoked=eq.false&limit=2000')).forEach(function(l){ links[s(l.sub_id)] = { active: true, created: l.created_at, viewed: l.last_viewed_at, sent: l.sent_at, via: l.sent_via }; });
+    const waiting = (!dm.sub ? [] : await dbGet('gc_sub_scope', 'select=id,project_id,sub_id,kind,title,total,version,created_by,updated_at&status=eq.waiting&limit=500')).map(function(x){
       return Object.assign({}, x, { canApprove: canApproveFor(data, who, x.project_id) }); });
     let bidsReq = [];
-    try { bidsReq = signupCards(data, (await dbGet('sp_rows', 'select=id,data&collection=eq.users&order=key.asc')).map(function(r){ return r.data || {}; }))   /* patch APPRDONE: never a card for a sign-up already done (s-signups answers the done ones) */
+    if (dm.sub) try { bidsReq = signupCards(data, (await dbGet('sp_rows', 'select=id,data&collection=eq.users&order=key.asc')).map(function(r){ return r.data || {}; }))   /* patch APPRDONE: never a card for a sign-up already done (s-signups answers the done ones) */
       .map(function(u){ return { id: s(u.id), company: s(u.company), name: s(u.name), email: low(u.email), crmSubId: s(u.crmSubId), at: s(u.bidsRequestedAt || u.createdAt), phone: s(u.phone), trades: (Array.isArray(u.trades) ? u.trades : []).map(s).filter(Boolean).slice(0, 6) /* SUBSIGNUP: arr() keeps objects only — the trades (text) were always dropped */, selfSignup: u.bidsRequested !== true, claimed: u.papersClaimed || null, city: s(u.businessCity), state: s(u.businessState), area: s(u.serviceArea), crew: u.numEmployees || null, vet: u.approved === true, invited: !!s(u.invitedJobId),
         finishMissing: (function(){ const m = []; if (!s(u.description)) m.push('description'); if (!require('./_lib/trades.js').hasArea(u)) m.push('serviceArea'); return m; })() /* patch SUBTRADES: the approval card's "Will be asked to finish" line */,
         ...require('./_lib/signupdeny.js').cardInfo(u) /* patch DENYREASON: "Resubmitted after: …" */ }; }); } catch (e) {}
@@ -2893,7 +2897,8 @@ async function staffAction(action, body, who){
     if (!okId(body.projectId) || !/^(c|s:[A-Za-z0-9_.:-]{1,80})$/.test(s(body.party))) throw Fail(400, 'Bad request');
     if (s(body.party) === 'c') {   /* patch PORTALREPLY: waiting = { since, n } while nobody has answered the customer */
       const th = await threadOut(s(body.projectId), 'c', 'gc'); try { const w = await require('./_lib/portaltext.js').waiting(s(body.projectId)); if (w) th.waiting = w; } catch (e) {}
-      return require('./_lib/nomoney.js').noMoney(who, data) ? require('./_lib/nomoney.js').thread(th, arr(data.projects).find(function(x){ return x && s(x.id) === s(body.projectId); })) : th; }   /* patch PMPOSTALL: an APM / super reads the customer's questions from 💬 Messages — no amounts, no priced papers */
+      return !dm.price ? require('./_lib/nomoney.js').thread(th, arr(data.projects).find(function(x){ return x && s(x.id) === s(body.projectId); })) : th; }   /* patch PMPOSTALL: an APM / super reads the customer's questions from 💬 Messages — no amounts, no priced papers */
+    if (!dm.sub) return require('./_lib/nomoney.js').thread(await threadOut(s(body.projectId), s(body.party), 'gc'), arr(data.projects).find(function(x){ return x && s(x.id) === s(body.projectId); }));   /* patch DOORGUARD: no amounts, no priced papers */
     return threadOut(s(body.projectId), s(body.party), 'gc');
   }
   if (action === 's-answered') {   /* patch PORTALREPLY: "✓ No reply needed" on the thread: the reminders stop; nothing goes to the customer */
@@ -2928,6 +2933,7 @@ async function staffAction(action, body, who){
       const old = rows[0]; if (!old) throw Fail(404, 'That scope is gone.');
       if (Number(sc.baseVersion) && Number(sc.baseVersion) !== Number(old.version) && old.status !== 'draft') throw Fail(409, 'Someone changed this scope a moment ago. Open it again.');
       const wasOut = ['published', 'accepted', 'question'].indexOf(old.status) > -1;
+      if (wasOut && !dm.price) throw Fail(403, 'This agreement is with the sub already. The job\'s PM or the office changes it.');   /* patch DOORGUARD */
       const version = wasOut ? Number(old.version) + 1 : Number(old.version);
       const hist = (Array.isArray(old.history) ? old.history : []).concat(wasOut ? [{ version: old.version, title: old.title, total: old.total, data: old.data, status: old.status, at: old.updated_at }] : []).slice(-20);
       await dbPatch('gc_sub_scope', 'id=' + eq(old.id), { title: clean.title, data: clean, total: total, status: status, version: version, history: hist, updated_at: now, approved_by: null, approved_at: null });
@@ -2972,14 +2978,22 @@ async function staffAction(action, body, who){
     return { ok: true, status: 'published', mailed: mailed, texted: texted };
   }
   if (action === 's-scope-void') {
-    await dbPatch('gc_sub_scope', 'id=' + eq(body.id), { status: 'void', updated_at: new Date().toISOString() });
+    /* patch DOORGUARD: the office, an admin or the job's PM; one the sub already signed: an admin, with the reason; who and why stay on the record */
+    const x = (await dbGet('gc_sub_scope', 'select=*&id=' + eq(body.id)))[0]; if (!x) throw Fail(404, 'That scope is gone.');
+    if (!dm.office && !canApproveFor(data, who, x.project_id)) throw Fail(403, 'Only the job\'s PM, the office or an admin cancels a sub agreement.');
+    const why = clip(body.reason, 300), at = new Date().toISOString(); if (x.status === 'void') return { ok: true, already: true };
+    if (x.status === 'accepted' && !isAdmin(who)) throw Fail(403, 'The sub signed this agreement. Only an admin can cancel it.');
+    if (x.status === 'accepted' && why.length < 5) throw Fail(400, 'Write why this signed agreement is cancelled.');
+    await dbPatch('gc_sub_scope', 'id=' + eq(x.id), { status: 'void', updated_at: at, history: (Array.isArray(x.history) ? x.history : []).concat([{ version: x.version, title: x.title, total: x.total, data: x.data, status: x.status, at: x.updated_at, voidedAt: at, voidedBy: me, why: why }]).slice(-20) });
+    await DG.note('scope', who, 'cancelled a ' + (x.status === 'accepted' ? 'signed ' : '') + 'sub agreement' + (why ? ': ' + why.slice(0, 70) : ''), x.status === 'accepted' ? 'medium' : 'info');
     return { ok: true };
   }
   if (action === 's-link') {
     const sid = s(body.subId); if (!okId(sid)) throw Fail(400, 'Pick a sub.');
     const sub = subById(data, sid); if (!sub) throw Fail(404, 'That sub is not in the CRM.');
     const op = s(body.op || 'status');
-    if (op === 'revoke' || op === 'regenerate') await subLinkRevoke(sid);
+    if (op !== 'account' && !dm.price && !previewRole(data, who)) throw Fail(403, 'The office or the PM looks after a sub\'s private link. Use "Send" to send it to the sub.');   /* patch DOORGUARD */
+    if (op === 'revoke' || op === 'regenerate') { await subLinkRevoke(sid); await DG.note('sublink', who, (op === 'revoke' ? 'turned off' : 'made a new') + ' portal link for ' + clip(sub.name, 60)); }
     if (op === 'revoke') return { ok: true, active: false };
     if (op === 'account') return { ok: true, account: await subHasPortal(data, sub) };   /* patch SUBJOB: the job row's "Not on the portal yet — 📨 Invite" */
     if (op === 'status') { const l = await subLinkActive(sid); return { ok: true, active: !!l, url: l ? linkFor(l.token) : '', viewed: l ? l.last_viewed_at : null, sent: l ? l.sent_at : null }; }
@@ -3041,6 +3055,7 @@ async function staffAction(action, body, who){
     const sid = s(body.subId); const sub = subById(data, sid); if (!sub) throw Fail(404, 'That sub is not in the CRM.');
     const to = low(body.to || sub.email);
     if (!okEmail(to)) throw Fail(400, 'This sub has no e-mail on file. Use Text or Copy link.');
+    if (to !== low(sub.email) && !dm.price && !previewRole(data, who)) throw Fail(403, 'The link goes to the e-mail on the sub\'s record. Ask the office to change it.');   /* patch DOORGUARD */
     const l = await subLinkCreate(sid, sub.name, me);
     const L = MAIL[lang(body.lang || sub.lang)];
     /* GIVESUB: 🤝 Give to a sub — the e-mail names the job they were given (only when they are on it) */

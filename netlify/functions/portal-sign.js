@@ -837,6 +837,10 @@ exports.handler = async function(event){
     const who = await gcStaffAuth(event);
     if (!who.ok) return reply(who.statusCode, headers, { ok: false, error: who.error });
     if (!svcKey()) return reply(500, headers, { ok: false, error: 'Server setting missing: SUPABASE_SERVICE_KEY.' });
+    { let d0 = null; try { d0 = await core().crmData(false); } catch (e) {}   /* patch DOORGUARD: papers to sign are the office's, the estimators' and the job team's (PM, Assistant PM, superintendent), by role */
+      const DG = require('./_lib/doorguard.js'); if (!d0 && !require('./_lib/staff-role.js').isAdmin(who)) return reply(503, headers, { ok: false, error: 'The team list could not be read just now. Try again.' });
+      if (d0 && !DG.may(who, d0).sub && !(await core().isOffice(who).catch(function(){ return false; }))) return reply(403, headers, { ok: false, error: DG.REFUSE });
+      if (action === 'void') await DG.note('sign', who, 'cancelled a paper that waited for a signature'); }
     try {
       if (action === 'request') { const r = await request(body, who); return reply(r.status, headers, r.out); }
       if (action === 'request-many') { const r = await requestMany(body, who); return reply(r.status, headers, r.out); }   /*DOCAUTO*/

@@ -1,0 +1,98 @@
+/* netlify/functions/_lib/doorguard.js — patch DOORGUARD: one place for the checks every door of the CRM, the portals and the bid site shares.
+     may(who, data)            what a signed-in staff member may do on the server, by ROLE (never a name): { off, office, price, sub, pm }
+     code(v) · page(html)      a page a function answers with: the code from the link is checked for its shape, put in the page's script safely, and
+                               the page gets its own strict content policy (one script, by its nonce; nothing from anywhere else)
+     clean(v) · cleanBody(b)   words typed by people outside GrayCo: a tag, an "on…=" or a "javascript:" in them can do nothing in any screen
+     fetchOut(url, o)          opening a web address somebody pasted: https / http on the open internet only, every redirect checked again
+     staffDomain(email)        the company's own e-mail domain: made in Team access only
+     note(kind, who, what)     one line in ⚙ Admin → 🛡 Security (who, what, when; no amounts, no codes, no links)
+   The page has the same clean() rule word for word (tools/patch_DOORGUARD.py). */
+'use strict';
+const crypto = require('crypto');
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+
+/* ── who may do what ── */
+function row(who, data){ const em = low(who && who.email); return arr(data && data.users).filter(function(u){ return u && em && low(u.email) === em; }); }
+function may(who, data){
+  const NM = require('./nomoney.js'), no = { off: true, office: false, price: false, sub: false, pm: false };
+  if (!who || who.ok === false || NM.switchedOff(who, data)) return no;
+  let admin = who.admin === true; try { admin = admin || require('./staff-role.js').isAdmin(who); } catch (e) {}
+  const roles = [who.role].concat(row(who, data).filter(function(u){ return u.active !== false; }).map(function(u){ return u.role || u.title; })).map(s).filter(Boolean);
+  let R = null; try { R = require('./roles.js'); } catch (e) {}
+  const txt = roles.map(function(r){ try { return R ? R.gateText(r, data) : r; } catch (e) { return r; } });
+  const office = admin || who.office === true || (txt.some(function(r){ return /^(office|office manager|office admin|bookkeeper|accounting|accountant)\b/i.test(r); }) && !txt.some(function(r){ return /marketing/i.test(r); }));
+  const price = office || NM.seesPrices(who, data);
+  /* a superintendent and an Assistant PM work with the subs of their jobs (their bids and signed papers), never with the customer's money */
+  const sub = price || txt.some(function(r){ return NM.isApm(r) || NM.isSuper(r); });
+  return { off: false, admin: admin, office: office, price: price, sub: sub, pm: txt.some(function(r){ return !NM.isApm(r) && !NM.isSuper(r) && NM.postAll(r); }) };
+}
+const REFUSE = 'That is for the office, the estimators and the project managers. Ask your PM.';
+
+/* ── pages a function answers with ── */
+function code(v){ v = s(v); return /^[A-Za-z0-9_-]{30,80}$/.test(v) ? v : ''; }
+function inScript(v){ return JSON.stringify(v === undefined ? null : v).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'); }
+function page(html, status){
+  const nonce = crypto.randomBytes(16).toString('base64');
+  return { statusCode: status || 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY',
+    'Content-Security-Policy': "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'" },
+    body: String(html).replace(/<script>/, '<script nonce="' + nonce + '">') };
+}
+function deadPage(){ return page('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>GrayCo</title></head><body style="margin:0;background:#F6F3EC;font-family:system-ui,Arial,sans-serif;color:#14202E"><main style="max-width:520px;margin:0 auto;padding:28px 16px"><h1 style="font-size:22px">This link is not active</h1><p>Open the newest link we e-mailed you, or sign in and tap "Resend link".</p></main></body></html>', 404); }
+
+/* ══ the shared rule: index.html has these lines word for word ══ */
+function clean(v){
+  return String(v).replace(/<(?=[a-z!\/?])(?![a-z0-9._%+-]+@[a-z0-9.-]+>)/gi, '\u2039').replace(/\b(on[a-z]{3,20})(\s*)=/gi, '$1$2\uA78A').replace(/\b(java|vb)script(\s*):/gi, '$1script$2\uA789').replace(/'(\s*\)\s*[;,+])/g, '\u2019$1');
+}
+/* ══ end of the shared rule ══ */
+const KEEP = /pass|^pw|pw$|^html$/i, LINK = /url$|^link$|^href$|^website$/i;
+const NAMES = /^(name|firstName|lastName|company|companyName|dbaName|contact|contactName|contactTitle|customer|customerName|client|clientName|address|businessAddress|businessCity|street|city|title|subject|vendor|vendorName|trade|fileName|filename|role|yearsInBusiness|serviceArea)$/;
+/* only = 'names': just the short fields (a signed-in caller's long texts stay as they typed them) */
+function cleanBody(b, only, depth){
+  depth = depth || 0; let hit = 0;
+  if (!b || typeof b !== 'object' || depth > 8) return 0;
+  Object.keys(b).forEach(function(k){
+    const v = b[k];
+    if (typeof v === 'string') { if (!v || v.length > 200000 || (!Array.isArray(b) && KEEP.test(k)) || (/^data:/i.test(v) && !LINK.test(k))) return; if (LINK.test(k) && /^[\s\u0000-\u001f]*((java|vb)script[\s\u0000-\u001f]*:|data:(text|image\/svg|application\/(x|j)))/i.test(v)) { b[k] = ''; hit++; return; } if (only === 'names' && !NAMES.test(k)) return; const c = clean(v); if (c !== v) { b[k] = c; hit++; } }
+    else if (v && typeof v === 'object') hit += cleanBody(v, only, depth + 1);
+  });
+  return hit;
+}
+
+/* ── a web address somebody pasted ── */
+const net = require('net');
+function innerIp(ip){
+  ip = low(ip).replace(/^\[|\]$/g, ''); const m = /^::ffff:(?:([0-9.]+)|([0-9a-f]{1,4}):([0-9a-f]{1,4}))$/.exec(ip);
+  if (m) ip = m[1] || [parseInt(m[2], 16) >> 8, parseInt(m[2], 16) & 255, parseInt(m[3], 16) >> 8, parseInt(m[3], 16) & 255].join('.');
+  if (net.isIPv4(ip)) { const p = ip.split('.').map(Number); return p[0] === 0 || p[0] === 10 || p[0] === 127 || (p[0] === 100 && p[1] > 63 && p[1] < 128) || (p[0] === 169 && p[1] === 254) || (p[0] === 172 && p[1] > 15 && p[1] < 32) || (p[0] === 192 && (p[1] === 168 || (p[1] === 0 && p[2] === 0))) || (p[0] === 198 && (p[1] === 18 || p[1] === 19)) || p[0] > 223; }
+  if (net.isIPv6(ip)) return ip === '::' || ip === '::1' || /^f[cd]|^fe[89ab]|^ff|^64:ff9b|^2002:/.test(ip);
+  return false;
+}
+const D = { lookup: function(h){ return require('dns').promises.lookup(h, { all: true }); } };   /* tests swap it */
+async function openAddress(u){
+  let x; try { x = new URL(s(u)); } catch (e) { return ''; }
+  const h = low(x.hostname).replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!/^https?:$/.test(x.protocol) || x.username || x.password || (x.port && !/^(80|443)$/.test(x.port))) return '';
+  if (net.isIP(h) ? innerIp(h) : (!/\./.test(h) || /(^|\.)(localhost|local|internal|intranet|lan|home|arpa)$/.test(h))) return '';
+  if (!net.isIP(h)) { let l = null; try { l = await D.lookup(h); } catch (e) { return x.href; }   /* a name nobody knows: the fetch itself fails */ if (arr(l).some(function(a){ return innerIp(a && a.address); })) return ''; }
+  return x.href;
+}
+const CLOSED = 'That address cannot be opened here. Paste the public web page of the bid.';
+async function fetchOut(u, o){
+  o = Object.assign({}, o); let at = s(u);
+  for (let i = 0; i < 6; i++) {
+    const ok = await openAddress(at); if (!ok) { const e = new Error(CLOSED); e.closed = true; throw e; }
+    const r = await fetch(ok, Object.assign({}, o, { redirect: 'manual' })), to = r.status > 299 && r.status < 400 && r.headers && r.headers.get('location');
+    if (!to) return r;
+    at = new URL(to, ok).href; if (r.status === 303) { delete o.body; o.method = 'GET'; }
+  }
+  throw new Error('Too many redirects.');
+}
+
+function staffDomain(e){ return /@([a-z0-9-]+\.)*grayco-cs\.com$/.test(low(e)); }
+/* one line in 🛡 Security; never stops the work it notes */
+async function note(kind, who, what, sev){
+  try { const by = s(who && (who.name || who.email)) || 'someone'; await require('./mailguard.js').incident('door-' + kind, low(who && who.email) + '|' + s(what).slice(0, 40), by.slice(0, 60) + ' ' + s(what).slice(0, 130), sev || 'info'); } catch (e) {}
+}
+module.exports = { may: may, REFUSE: REFUSE, code: code, inScript: inScript, page: page, deadPage: deadPage, clean: clean, cleanBody: cleanBody, innerIp: innerIp, openAddress: openAddress, fetchOut: fetchOut, CLOSED: CLOSED, staffDomain: staffDomain, note: note, D: D };
