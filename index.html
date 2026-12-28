@@ -103873,6 +103873,10 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
     if(!open.length){ if(window._gcAcctAns) window._gcAcctAns.recordOn(presetPid); return; }   /* patch ACCTANS: no open invoice → the payment makes its own, already paid */
 
     open.sort(function(a,b){ return String(a.due||a.dueDate||'').localeCompare(String(b.due||b.dueDate||'')); });
+    /* patch PAYWHO: whose invoice is it? */
+    var _jobs={}; ((window._crm&&window._crm.projects)||[]).forEach(function(p){ if(p) _jobs[p.id]=p; });
+    var whoOf=function(i){ return String(i.client||i.customer||(_jobs[i.pid]||{}).client||'').trim()||'(no customer)'; };
+    var _names=[]; open.forEach(function(i){ var n=whoOf(i); if(_names.indexOf(n)<0) _names.push(n); }); _names.sort();
 
     var ov=document.createElement('div');
     ov.id='_gcPayOv';
@@ -103891,6 +103895,9 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
         +'<div style="flex:1;min-width:130px"><label style="font-size:11px;font-weight:700">Check / ref #</label>'
           +'<input id="_pay_ref" style="width:100%;padding:9px;border:1px solid #ccd;border-radius:7px;font-size:13px"></div>'
       +'</div>'
+      +(_names.length>1?('<div style="margin-bottom:12px"><label style="font-size:11px;font-weight:700">Which customer paid?</label>'
+        +'<select id="_pay_who" style="width:100%;padding:9px;border:1px solid #ccd;border-radius:7px;font-size:14px"><option value="">Everyone with an open invoice</option>'
+        +_names.map(function(n){ return '<option value="'+esc(n)+'">'+esc(n)+'</option>'; }).join('')+'</select></div>'):'')
       +'<div style="display:flex;gap:8px;margin-bottom:8px">'
         +'<button id="_pay_auto" style="background:#0f2440;color:#fff;border:none;border-radius:7px;padding:8px 14px;font-weight:700;cursor:pointer;font-size:12px">Apply oldest first</button>'
         +'<button id="_pay_clear" style="background:#e5e7eb;border:none;border-radius:7px;padding:8px 14px;font-weight:700;cursor:pointer;font-size:12px">Clear</button>'
@@ -103905,10 +103912,10 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
         +open.map(function(i){
           var bal=window._gcInvoiceBalance(i, pays);
           var late=window._gcInvoiceOverdue && window._gcInvoiceOverdue(i);
-          return '<tr data-id="'+esc(i.id)+'" style="border-bottom:1px solid #eee">'
+          return '<tr data-id="'+esc(i.id)+'" data-who="'+esc(whoOf(i))+'" style="border-bottom:1px solid #eee">'
             +'<td style="padding:7px 6px"><input type="checkbox" class="_pay_ck" data-id="'+esc(i.id)+'"></td>'
             +'<td style="padding:7px 6px"><b>'+esc(i.desc||'Invoice')+'</b>'
-              +(i.job?('<div style="color:#667;font-size:11px">'+esc(i.job)+'</div>'):'')+'</td>'
+              +'<div style="color:#556;font-size:12px">'+esc([whoOf(i), (_jobs[i.pid]||{}).name||i.job||'', (i.invNum||i.num)?'#'+(i.invNum||i.num):''].filter(Boolean).join(' · '))+'</div></td>'
             +'<td style="padding:7px 6px;'+(late?'color:#b91c1c;font-weight:700':'color:#556')+'">'+esc(i.due||i.dueDate||'—')+(late?' (late)':'')+'</td>'
             +'<td style="padding:7px 6px;text-align:right;font-weight:700">'+money(bal)+'</td>'
             +'<td style="padding:7px 6px;text-align:right">'
@@ -103950,9 +103957,17 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
       };
     });
 
+    var _who=document.getElementById('_pay_who'), _payMsg=function(t){ var m=document.getElementById('_pay_msg'); m.style.color='#b91c1c'; m.textContent=t; };
+    if(_who) _who.onchange=function(){
+      ov.querySelectorAll('#_pay_rows tr').forEach(function(tr){ var on=!_who.value||tr.getAttribute('data-who')===_who.value; tr.style.display=on?'':'none';
+        if(!on){ tr.querySelector('._pay_amt').value=''; tr.querySelector('._pay_ck').checked=false; } });
+      document.getElementById('_pay_msg').textContent=''; refresh();
+    };
     document.getElementById('_pay_auto').onclick=function(){
+      if(_who && !_who.value){ _payMsg('Pick the customer who paid first, so the money does not go on someone else\'s invoice.'); _who.focus(); return; }
       var left=parseFloat(document.getElementById('_pay_total').value)||0;
       ov.querySelectorAll('._pay_amt').forEach(function(el){
+        if(_who && el.closest('tr').style.display==='none') return;
         var bal=parseFloat(el.getAttribute('data-bal'))||0;
         var use=Math.min(bal, left);
         el.value = use>0.005 ? use.toFixed(2) : '';
@@ -103969,6 +103984,7 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
     };
     document.getElementById('_pay_cancel').onclick=function(){ ov.remove(); };
 
+    var _payBusy=false;   /* patch PAYWHO: one press, one payment */
     document.getElementById('_pay_save').onclick=async function(){
       var msg=document.getElementById('_pay_msg');
       var date=document.getElementById('_pay_date').value||today();
@@ -103981,7 +103997,12 @@ console.log('[GC] Approve sticks — one click, saved to device + cloud, invoice
       });
       if(!lines.length){ msg.style.color='#b91c1c'; msg.textContent='Enter how much to apply to at least one invoice.'; return; }
       var over=lines.filter(function(l){ return l.amt > l.bal + 0.005; });
+      if(_payBusy) return;
+      var _tot=parseFloat(document.getElementById('_pay_total').value)||0, _put=Math.round(applied()*100)/100;
+      if(_tot>0 && _put<_tot-0.005){ _payMsg(money(_tot-_put)+' of the '+money(_tot)+' is not on an invoice yet. Put it on one, or change the amount received. Money paid ahead: Accounting > Money in > Record one payment for several invoices keeps it as a credit.'); return; }
+      if(_tot>0 && _put>_tot+0.005){ _payMsg('The invoices get '+money(_put)+', but '+money(_tot)+' was received. Make them the same.'); return; }
       if(over.length && !(window._gcOk||window.confirm)('One or more amounts are more than the invoice balance. Record anyway?')) return;
+      _payBusy=true; try{ this.disabled=true; this.textContent='Saving...'; }catch(e){}
 
       var invs2=await getInvs();
       var pays2=await getPays();
@@ -135264,10 +135285,23 @@ function drawOut(m){
         {h:'Amount', n:1, v:function(x){ return x.amount; }, f:function(x){ return x.kind==='sub' ? '<button class="gck-a" data-act="inv:'+esc(x.id)+'">'+money(x.amount)+'</button>' : x.kind==='payroll' ? '<button class="gck-a" data-act="payroll">'+money(x.amount)+'</button>' : '<button class="gck-a" data-act="cards">'+money(x.amount)+'</button>'; }}
       ], gr, ['Total','','','','',money(sum(gr))])+'</div>';
   });
-  if(!rows.length) h+='<div class="gck-sec"><div class="gck-empty">Nothing waiting to be paid'+(q()?' for “'+esc(q())+'”':'')+'.</div></div>';
+  /* patch SUPOUT: bills typed in as a supplier bill are paid on their own due date */
+  var sup=((crm().invoices)||[]).filter(function(x){ return x && /^supplier$/i.test(String(x.type||'')) && !x.deleted && !/^(paid|void|voided|cancel+ed|denied|rejected|draft|deleted|merged)$/i.test(String(x.status||'').trim()); }).map(function(x){
+    var P=window._gcPartPaid?window._gcPartPaid(x):null, j=(crm().projects||[]).filter(function(p){ return p&&p.id===x.pid; })[0]||{};
+    return {id:x.id, pid:x.pid||'', who:x.sub||x.supplier||x.vendor||'', num:x.invNum||x.num||'', job:j.name||'', pay:String(x.dueDate||x.due||'').slice(0,10), recv:String(x.recvDate||x.date||'').slice(0,10), amount:P?P.left:(parseFloat(x.amt!=null?x.amt:x.amount)||0), part:P&&window._gcPartPaid.line?window._gcPartPaid.line(x):''}; })
+    .filter(function(x){ return x.amount>0.004 && matches({a:x.who,b:x.job,c:x.num,d:String(x.amount),e:x.pay}); }).sort(function(a,b){ return String(a.pay||'9').localeCompare(String(b.pay||'9')); });
+  if(sup.length) h+='<div class="gck-sec" id="gck-out-sup"><div class="gck-sech"><h2>Supplier bills · paid on their own due date</h2><div class="r"><b>'+money(sum(sup))+'</b> <button type="button" class="gck-btn s gck-noprint" onclick="window._gcOpenPayEveryone&&window._gcOpenPayEveryone()">Everyone we owe</button></div></div>'
+    +table('out_sup',[
+      {h:'Due', v:function(x){ return x.pay; }, f:function(x){ return x.pay?fmtDay(x.pay):'no due date'; }},
+      {h:'Supplier', v:function(x){ return x.who; }, f:function(x){ return esc(x.who)+(x.num?' <span class="gck-tag">'+esc(x.num)+'</span>':'')+(x.part&&window._gcPartPaid.box?window._gcPartPaid.box(x.part):''); }},
+      {h:'Job', m:1, v:function(x){ return x.job; }, f:function(x){ return x.pid?jobLink(x.pid, x.job):''; }},
+      {h:'Received', m:1, v:function(x){ return x.recv; }, f:function(x){ return x.recv?fmtDay(x.recv):''; }},
+      {h:'Amount', n:1, v:function(x){ return x.amount; }, f:function(x){ return '<button class="gck-a" data-act="inv:'+esc(x.id)+'">'+money(x.amount)+'</button>'; }}
+    ], sup, ['Total','','','',money(sum(sup))])+'<div class="gck-note">Not counted in the four numbers at the top.</div></div>';
+  if(!rows.length && !sup.length) h+='<div class="gck-sec"><div class="gck-empty">Nothing waiting to be paid'+(q()?' for “'+esc(q())+'”':'')+'.</div></div>';
   if(!o.cards.length) h+='<div class="gck-note">Card payments: no card has a due day stored yet — add the due day in <button class="gck-a" data-act="cards">Credit Cards</button> and its payment will show here.</div>';
-  h+='<div class="gck-note">Sub bills follow the owner’s rule: in by Wednesday → paid the following Friday; Thursday–Sunday → the following Friday; subs marked “always this Friday” are paid this Friday. A pay date typed on an invoice wins. Each sub bill is listed once.</div>';
-  CSV.k_out=function(){ return [['Pay date','Group','Type','Who','Job','Invoice','Received','Amount','Note']].concat(rows.map(function(x){ return [x.pay,x.when,x.kind,x.who,x.job||'',x.num||'',x.recv||'',x.amount,[x.held||x.note||'',x.part].filter(Boolean).join(' · ')]; })); };
+  h+='<div class="gck-note">Sub bills follow the owner’s rule: in by Wednesday → paid Friday of the next week; Thursday to Sunday → the Friday after that; subs marked “always this Friday” are paid this Friday. A pay date typed on an invoice wins. Each sub bill is listed once.</div>';
+  CSV.k_out=function(){ return [['Pay date','Group','Type','Who','Job','Invoice','Received','Amount','Note']].concat(rows.map(function(x){ return [x.pay,x.when,x.kind,x.who,x.job||'',x.num||'',x.recv||'',x.amount,[x.held||x.note||'',x.part].filter(Boolean).join(' · ')]; })).concat(sup.map(function(x){ return [x.pay,'supplier','supplier bill',x.who,x.job,x.num,x.recv,x.amount,x.part]; })); };
   return h;
 }
 

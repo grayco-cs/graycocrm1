@@ -207,7 +207,8 @@ ok(await waitFor(A, () => document.querySelectorAll('.gc-money-imp tr[data-r]').
 await closeX(p);
 await p.evaluate(() => { document.querySelectorAll('div').forEach(d => { if (d.querySelector && d.querySelector(':scope > div #_ccPaste') && getComputedStyle(d).position === 'fixed') d.remove(); }); const x = document.getElementById('_ccClose'); if (x) x.click(); });
 await p.evaluate(() => { const b = [...document.querySelectorAll('aside nav button, nav button')].find(y => y.offsetParent && /Expenses/.test(y.textContent)); if (b) b.click(); });
-await waitFor(A, () => [...document.querySelectorAll('button')].some(b => b.offsetParent && /CC Statement/.test(b.textContent)), null, 20000);
+await waitFor(A, () => [...document.querySelectorAll('main button')].some(b => b.offsetParent && /More/.test(b.textContent)), null, 20000);
+await p.evaluate(() => { const b = [...document.querySelectorAll('main button')].find(b => b.offsetParent && /⋯ *More/.test(b.textContent)); if (b) b.click(); }); await sleep(600);   /* the button lives under ⋯ More now */
 await p.evaluate(() => { const b = [...document.querySelectorAll('button')].find(b => b.offsetParent && /📊 CC Statement/.test(b.textContent)); if (b) b.click(); });
 await sleep(500);
 const hasUp = await p.evaluate(() => !!document.querySelector('input[type=file][accept=".pdf,.csv,.jpg,.jpeg,.png,.xlsx,.xls"]'));
