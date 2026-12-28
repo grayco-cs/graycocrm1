@@ -339,6 +339,13 @@ function stateOf(p, d){
   return ['later', d.when === 'signing' ? 'Due at signing' : 'Not reached yet'];
 }
 function nextOf(p){ var L = jobDraws(p).filter(function(d){ return d.amount > 0; }); for (var i = 0; i < L.length; i++) { var st = stateOf(p, L[i])[0]; if (st !== 'paid') return { d: L[i], st: st }; } return null; }
+/* patch NEXTBILL: the next payment nobody made an invoice for, and the ones before it that wait as a draft */
+function nextBill(p){
+  if (!showable(p) || contractWins(p)) return null; var L = jobDraws(p).filter(function(d){ return d.amount > 0; }), wait = [];
+  for (var i = 0; i < L.length; i++) { var st = stateOf(p, L[i])[0]; if (st === 'draft') wait.push(short(L[i]) + ' ' + money(L[i].amount)); if (st !== 'later' && st !== 'reached') continue;
+    return { id: s(L[i].id), amount: r2(L[i].amount), words: short(L[i]), type: L[i].when === 'signing' ? 'Deposit' : i === L.length - 1 ? 'Final Payment' : 'Progress Payment', reached: st === 'reached' || L[i].when === 'signing', wait: wait }; }
+  return null;
+}
 function cardHtml(p){
   var L = jobDraws(p), cw = contractWins(p), co = coNet(p), ed = JOBEDIT[p.id], can = canEdit();
   var lbl = ''; try { lbl = (P().PLANS || {})[p.drawPlan.key] || ''; } catch (e) {}
@@ -368,6 +375,17 @@ function jcss(){
     '#gc-payterms-job .bt{min-height:34px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#111827;font:700 12.5px Inter,Arial,sans-serif;padding:4px 10px;cursor:pointer}#gc-payterms-job .bt.pri{background:#16a34a;border-color:#16a34a;color:#fff}#gc-payterms-job .acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px}';
   (D.head || D.documentElement).appendChild(x);
 }
+/* patch TRACKPLAN: what the job page shows where the 50/50 tracker was ('' = the tracker, as before) */
+function trackHtml(p){
+  try {
+    if (!p || arr(p.drawPayments).length) return ''; var cw = contractWins(p), app = /pay app/.test(s(cw)), h1 = '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px"><b style="font-size:13px">💵 Payment schedule</b><span style="font-size:11px;color:#57534e">Contract: ' + money(p.contract) + '</span>', b = 'style="min-height:32px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#111827;font:700 12px Inter,Arial,sans-serif;padding:4px 10px;cursor:pointer"';
+    if (app && !s(p.drawSchedule)) return h1 + '</div><div style="font-size:12.5px;color:#44403c">This job is billed by ' + esc(cw) + '. Its bills are made under ⋯ More › Billing, not by draws.</div>';
+    if (cw || !showable(p)) return ''; var L = jobDraws(p).filter(function(d){ return d.amount > 0; }); if (!L.length) return '';
+    return h1 + (canEdit() ? '<button type="button" ' + b + ' onclick="window._gcPayTerms.openCard(\'' + esc(p.id) + '\')">Open the schedule</button>' : '') + '</div>' + L.map(function(d){ var st = stateOf(p, d);
+      return '<div style="display:flex;gap:10px;align-items:baseline;padding:7px 0;border-top:1px solid #f3f4f6;font-size:12.5px"><span style="flex:1;min-width:0">' + esc(short(d)) + '<br><span style="font-size:11.5px;color:' + (st[0] === 'paid' ? '#166534' : '#57534e') + '">' + esc(st[1]) + '</span></span><b>' + money(d.amount) + '</b></div>'; }).join('');
+  } catch (e) { warn(e); return ''; }
+}
+function openCard(pid){ JOB.pid = s(pid); JOB.sig = ''; paintJob(); setTimeout(function(){ try { if (W._gcJtb && W._gcJtb.open) W._gcJtb.open('#gc-payterms-job'); } catch (e) { warn(e); } }, 60); }
 function showable(p){ try { return !!(p && p.drawPlan && P() && (P().PLANS || {})[p.drawPlan.key] && p.drawPlan.key !== 'ins'); } catch (e) { return false; } }
 function paintJob(){
   try {
@@ -424,6 +442,6 @@ function finalOnDone(rows, on, key, tplKey){
 }
 W._gcPayTerms = Object.assign({}, K, { core: K, finalOnDone: finalOnDone, draws: draws, line: line, short: short, defaultRows: defaultRows, contractWins: contractWins, coNet: coNet, invoicedMap: invoicedMap,
   customRows: customRows, editorHtml: editorHtml, host: host, newJob: newJob, newJobWhy: newJobWhy, builderBlock: builderBlock, markReached: markReached, saveJobRows: saveJobRows, jobEdit: JOBEDIT, scanDeposits: scanDeposits, paintJob: paintJob, cardHtml: cardHtml,
-  nextOf: nextOf, forecast: forecast, won: won, canEdit: canEdit, startRows: startRows, walkNote: walkNote, midNote: midNote, COMROWS: COMROWS, bigWhy: bigWhy, dedWhy: dedWhy, sendWhy: sendWhy, BIG: BIG, open: function(pid){ JOB.pid = s(pid); JOB.sig = ''; paintJob(); } });
+  nextOf: nextOf, trackHtml: trackHtml, openCard: openCard, nextBill: nextBill, forecast: forecast, won: won, canEdit: canEdit, startRows: startRows, walkNote: walkNote, midNote: midNote, COMROWS: COMROWS, bigWhy: bigWhy, dedWhy: dedWhy, sendWhy: sendWhy, BIG: BIG, open: function(pid){ JOB.pid = s(pid); JOB.sig = ''; paintJob(); } });
 try { console.log('[GC] 💵 Payment schedule on every proposal → job milestones, invoices, portal, cash forecast (patch PAYTERMS) — _gcPayTerms'); } catch (e) {}
 })();
