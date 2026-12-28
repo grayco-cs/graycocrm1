@@ -31,6 +31,8 @@ function later(f, ms){ return setTimeout(f, ms); }   /* local waits only — not
 
 /* ── the words people use for a feature (added to its title and description) ── */
 var SYN = [
+  [/^quick add|^(?:job )?expenses/, 'receipt receipts expense expenses cost scan'],
+  [/^timesheets?|^time clock/, 'hours time clock timesheet timesheets'],
   [/^team roles/, 'team roles roles owner 1 owner 2 owners owner seats seat safety coordinator senior pm apm assistant pm job teams titles who does what positions'],
   [/^team & positions|^positions\b/, 'roles positions permissions access what each role can do job titles team roles'],
   [/^owner 1 \/ owner 2|^safety coordinator/, 'team roles roles owners owner seats seat'],
