@@ -198497,9 +198497,11 @@ function lcSorted(list){
     var px = a.r.k.prio, py = b.r.k.prio, qx = lcBlank(px), qy = lcBlank(py); if (qx !== qy) return qx ? 1 : -1; if (!qx && px !== py) return py - px;
     return a.r.k.name < b.r.k.name ? -1 : a.r.k.name > b.r.k.name ? 1 : 0; };
   var FRESH = W._gcLeadSee && W._gcLeadSee.fresh;   /* patch LEADSEE: new leads first in the default sort */
-  if (FRESH && k === 'due') rows.forEach(function(x){ x.fr = FRESH(x.l) ? 1 : 0; });
+  if (FRESH && (k === 'due' || k === 'prio')) rows.forEach(function(x){ x.fr = FRESH(x.l) ? 1 : 0; });
+  var TOP = !!FRESH && k === 'prio' && dir < 0, T3 = Date.now() - 72 * 36e5, band = function(x){ return (x.r.k.prio || 0) >= 8 ? 2 : x.fr && Date.parse(x.l.inboxAt || x.l.receivedAt || x.l.createdAt || 0) > T3 ? 1 : 0; };   /* patch SCANTOP: priority 8-10, then the new leads nobody has yet (newest first), then the rest */
   rows.sort(function(a, b){ if (k === 'due' && (UI.preset === 'bids' || UI.k === 'bids') && W._gcBidFull) { var fz = W._gcBidFull.cmp(a.l, b.l); if (fz) return dir < 0 ? -fz : fz; }   /* patch BIDFULL: 🎯 fit, then due */
-    if (FRESH && k === 'due' && (a.fr || b.fr)) { if (a.fr !== b.fr) return b.fr - a.fr; var ta = s(a.l.inboxAt || a.l.receivedAt || a.l.createdAt), tb = s(b.l.inboxAt || b.l.receivedAt || b.l.createdAt); if (ta !== tb) return ta < tb ? 1 : -1; }
+    if (TOP) { var ba = band(a), bb = band(b); if (ba !== bb) return bb - ba; }
+    if (FRESH && (k === 'due' || (TOP && ba === 1)) && (a.fr || b.fr)) { if (a.fr !== b.fr) return b.fr - a.fr; var ta = s(a.l.inboxAt || a.l.receivedAt || a.l.createdAt), tb = s(b.l.inboxAt || b.l.receivedAt || b.l.createdAt); if (ta !== tb) return ta < tb ? 1 : -1; }
     if (k === 'due') { var c0 = tie(a, b); return dir < 0 && !lcBlank(a.kk) && !lcBlank(b.kk) && a.kk !== b.kk ? -c0 : c0; }
     var x = a.kk, y = b.kk, bx = lcBlank(x), by = lcBlank(y);
     var tie2 = k === 'prio' ? function(a, b){ return importance(a.l, b.l) || tie(a, b); } : tie;   /* patch LEADPRIO: same priority → bid due soonest, then newest */
@@ -198532,6 +198534,7 @@ function lcWho(l, r){
     + (function(){ var e2 = W._gcLeadAsg ? W._gcLeadAsg.info(l).est : s(l.estimator).trim(), p2 = r.who; /* patch LEADASSIGN */ return e2 && p2 && low(e2) !== low(p2) && !(hasEst && low(en) === low(e2)) ? '<div class="gclu-nt" data-lead-est2="' + esc(l.id) + '">📐 Estimator: ' + esc(e2) + '</div>' : ''; })()   /* PORTFORM: estimator + PM both show */
     + (l.pmPending && s(l.pmPending.name).trim() ? '<div class="gclu-nt" data-lead-pmpending="' + esc(l.id) + '" style="color:#92400e">⏳ PM pending approval: ' + esc(l.pmPending.name) + '</div>' : '');
 }
+function lcFrom(l){ var x = chanOf(l) === 'bids' ? s(l.source || l.leadSource) : ''; return x && !/^(other|unknown|lead inbox)$/i.test(x) ? (l.address || l.city ? ' · ' : '') + 'from ' + esc(x.slice(0, 80)) : ''; }   /* patch SCANTOP: the bid site it came from */
 function lcRowHtml(l, r, bc, del, now){
   var id = esc(l.id), cell = function(c, v, tip){ return '<td class="c-' + c + '"' + (tip ? ' title="' + esc(tip) + '"' : '') + '>' + (v ? esc(v) : '<span class="gcl-dash">—</span>') + '</td>'; };
   return '<tr class="gcl-lr' + bkRowCls(l) + '" data-gcl-id="' + id + '"><td class="c-name">' + bkChk(l)   /* patch LEADBULK */
@@ -198540,7 +198543,7 @@ function lcRowHtml(l, r, bc, del, now){
     + (function(){ try { return W._gcSendPm ? W._gcSendPm.rowBtn(l) : ''; } catch (e) { return ''; } })()   /* patch SENDPM: 📤 Send to PM / estimator (the office / admins) */
     + seRowBtn(l)   /* patch PORTALSTAGE */
     + (function(){ try { return W._gcBidPost && W._gcBidPost.canPost({ leadId: l.id }) ? '<button type="button" class="gclu-nb" data-gclu-bp="' + id + '" title="📢 Put on bid portal" aria-label="Put on bid portal">📢</button>' : ''; } catch (e) { return ''; } })()   /* patch LEADBP */
-    + '<b>' + r.ic + ' ' + r.name + '</b> ' + roleChip(l) + (W._gcBidMerge ? W._gcBidMerge.chip(l) : '') /* patch BIDMERGE */ + (W._gcCo && W._gcCo.bothChip ? W._gcCo.bothChip(l) : '') /* patch LEADBOTH */ + (W._gcBidCoi ? W._gcBidCoi.chip(l, bc) : '') /* patch BIDCOI */ + (W._gcPreBid ? W._gcPreBid.chip(l) : '') /* patch PREBID */ + (W._gcBidFull ? W._gcBidFull.chip(l) : '') /* patch BIDFULL */ + ' <span class="gcl-srcin">' + chanBadge(l) + '</span>' /* patch LEADFIT: Source on the Lead line under 1200 px */ + (r.addr ? '<div class="gcl-addr" title="' + r.addr + '">' + r.addr + (r.d != null ? ' <span class="gclu-mi">· ' + miTxt(r.d) + '</span>' : '') + '</div>' : '')
+    + '<b>' + r.ic + ' ' + r.name + '</b> ' + roleChip(l) + (W._gcBidMerge ? W._gcBidMerge.chip(l) : '') /* patch BIDMERGE */ + (W._gcCo && W._gcCo.bothChip ? W._gcCo.bothChip(l) : '') /* patch LEADBOTH */ + (W._gcBidCoi ? W._gcBidCoi.chip(l, bc) : '') /* patch BIDCOI */ + (W._gcPreBid ? W._gcPreBid.chip(l) : '') /* patch PREBID */ + (W._gcBidFull ? W._gcBidFull.chip(l) : '') /* patch BIDFULL */ + ' <span class="gcl-srcin">' + chanBadge(l) + '</span>' /* patch LEADFIT: Source on the Lead line under 1200 px */ + (r.addr || lcFrom(l) ? '<div class="gcl-addr" title="' + r.addr + lcFrom(l) + '">' + r.addr + (r.d != null ? ' <span class="gclu-mi">· ' + miTxt(r.d) + '</span>' : '') + lcFrom(l) + '</div>' : '')
     + (r.note ? '<div class="gclu-np" title="' + r.note.tip + '">📝 ' + r.note.t + '</div>' : '') + (W._gcClaimWay ? W._gcClaimWay.leadRow(l) : '') /* patch CLAIMWAY */ + '</td>'
     + '<td class="c-due">' + lcDue(l, r, now) + '</td>'
     + '<td class="c-prio">' + lcPrio(l) + '</td>'

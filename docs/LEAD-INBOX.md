@@ -200,3 +200,8 @@ It fires the event `gc:leads-changed`.
 - **A site that refuses programs** (robots.txt, 401/403, a browser check, its terms) is not read: it is on the sites list with its sign-up steps, and its alert
   e-mails to leads@ become leads (`tools/tests/test_ALERTMAIL_fn.mjs`).
 - Tests: `test_BIDSCAN2_fn.mjs`, `test_PLANNEAR_fn.mjs`, `test_ALERTMAIL_fn.mjs` (all made-up pages).
+
+### 12/28 — new bids are seen when Leads opens (SCANLIVE, SCANTOP)
+- Leads opens on priority 8–10, then the new leads nobody has yet (first 3 days, newest first), then the rest. A bid shows "from <site>" next to its place.
+- The first look of a new version of the reader (`LOOK` in bid-watch.js) is quiet for every site: on the list, no text, no e-mail. Raise `LOOK` when the filter gets wider.
+- Tests: tools/tests/test_SCANLIVE_fn.mjs (words, the first morning, the next day) and tools/tests/test_SCANLIVE.mjs (the page, computer and phone).

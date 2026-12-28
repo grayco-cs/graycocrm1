@@ -400,7 +400,9 @@ function readPage(src, text, url){
 }
 /* LEADSCAN: the readers / the filter got better, or an admin changed the words or the miles → every page is looked at once more, and a bid that
    was thrown out before gets its second chance (what is already a lead, or was dismissed, stays as it is: upsert) */
-const LOOK = 'r2';   /* LEADSTEP: once more: a bid that was marked as seen but never became a lead comes in now */
+const LOOK = 'r3';   /* LEADSTEP: once more: a bid that was marked as seen but never became a lead comes in now · SCANLIVE: and once more with the wider filter */
+/* SCANLIVE: a page that was already read by an earlier version of this program: this one look is quiet (on the list, no text, no e-mail) */
+function lookNew(prev){ const was = s(prev && prev.look); return was ? was.split('-')[0] !== LOOK : !!(prev && prev.at); }   /* … and so is the first good look at a site that never answered before */
 function lookOf(st){ return LOOK + '-' + sha256(JSON.stringify([arr(st.keywords), arr(st.exclude), !!st.allBids, st.maxMiles])).slice(0, 8); }
 function rssTag(x, tag){ const m = new RegExp('<' + tag + '\\b[^>]*>([\\s\\S]*?)<\\/' + tag + '>', 'i').exec(x); return m ? decodeEntities(m[1].replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, '$1')).trim() : ''; }
 function parseRss(xml){
@@ -818,7 +820,7 @@ async function runAll(opts){
     if (cfg.on === false || src0.on === false) { status.sources[src0.id] = Object.assign({}, prev, { off: true }); return; }
     const slowMs = budget >= 60000 ? src0.slowMs : 0;   /* the short look (cut off after 30 s) never waits for a slow page */
     const src = Object.assign({}, src0, src0.urlFor ? { url: src0.urlFor(today) } : {}, cfg.url && !src0.custom && !src0.urlFor ? { url: cfg.url } : {});
-    const calm = !!src.rev && prev.rev !== src.rev;   /* BIDSITES: the first look at a new page comes in quietly */
+    const calm = (!!src.rev && prev.rev !== src.rev) || lookNew(prev);   /* BIDSITES: the first look at a new page comes in quietly · SCANLIVE: so does the first look of a new version */
     if (src.custom && !urlOk(src.url)) { status.sources[src.id] = { at: nowIso(), url: src.url, http: 0, parsed: 0, matched: 0, added: 0, why: 'not a public https address — edit it in 🔎 Bid boards' }; return; }
     const st = { at: nowIso(), url: src.url, http: 0, parsed: 0, matched: 0, added: 0, why: '', ok: false, unverified: !!src.unverified };
     let host = ''; try { host = src.kind === 'rka' ? 'plan rooms' : new URL(src.url).host; } catch (e) {}
