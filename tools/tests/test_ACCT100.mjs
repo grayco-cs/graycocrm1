@@ -120,6 +120,7 @@ await A.ev(([d]) => { const set = (id, v) => { const e = document.getElementById
 const newInv = await waitFor(A, () => { const x = (window._crm.invoices || []).find(i => /Draw 3/.test(i.desc || '')); return x && { id: x.id, pid: x.pid, po: x.po, amt: x.amt, status: x.status, type: x.type, client: x.client }; }, null, 8000);
 ok('D1 ＋ New invoice (office): on Acct Demo Kitchen, PO K101 from the job, the customer from the job, $1,500 sent', newInv && newInv.pid === 'C1' && newInv.po === 'K101' && +newInv.amt === 1500 && newInv.status === 'sent' && newInv.type === 'client' && newInv.client === 'Pat Acct', newInv);
 await sleep(3500);
+for (let i = 0, t = Date.now(); i < 120 && !(cget('invs') || []).some(i => newInv && i.id === newInv.id); i++) { await sleep(250); if (i % 20 === 19) console.log('  not in the cloud after ' + (Date.now() - t) + ' ms'); }
 ok('D2 … it reached the cloud', !!(cget('invs') || []).find(i => newInv && i.id === newInv.id));
 const d1 = await M(YEAR, 'accrual');
 ok('D3 … A/R 7,000 → 8,500 and revenue 22,500 → 24,000', d1.ar.all === 8500 && d1.rev === 24000, { ar: d1.ar, rev: d1.rev });
