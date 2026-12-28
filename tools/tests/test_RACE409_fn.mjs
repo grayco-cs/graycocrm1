@@ -1,4 +1,4 @@
-/* RACE409: an upload with the check "only if nobody was first" that the database answers with 409 (somebody else is writing right now) must read and join again; the whole older list must never follow without the check.
+/* RACE409 (cured by patch KEEP409): an upload with the check "only if nobody was first" that the database answers with 409 (somebody else is writing right now) must read and join again; the whole older list must never follow without the check.
    A coworker's new bill went from the office that way (shuffled day 9008). usage: node tools/tests/test_RACE409_fn.mjs <dir> */
 import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm';
 const t = fs.readFileSync(path.join(process.argv[2] || '.', 'index.html'), 'utf8'), p = t.indexOf('__GC_PATCH_IFSAME__'), o = t.lastIndexOf('<script', p), code = t.slice(t.indexOf('>', o) + 1, t.indexOf('</script>', p));

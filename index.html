@@ -4290,9 +4290,8 @@ W.fetch = function(input, init){
   var row = Object.assign({}, b); delete row.key;
   return inner.call(self, u, Object.assign({}, i2, { method: 'PATCH', headers: h, body: JSON.stringify(row) })).then(function(r){
     var raced = function(){ S.raced++; return new Response('{}', { status: 409, headers: { 'x-gc-raced': '1', 'Content-Type': 'application/json' } }); };
-    if (r && r.status === 409) return raced();   /* patch RACE409: somebody else is writing it right now: read again and join, never the whole list without the check */
+    if (!r || r.status === 409 || r.status === 408 || r.status === 429) return raced();   /* patch KEEP409: the same: never the whole list over what a colleague just saved */
     if (r && r.status >= 500) return raced();   /* patch SAVEFAULT: it may have landed: read again and join, never the whole list over it */
-    if (r && (r.status >= 500 || r.status === 408 || r.status === 429)) return r;   /* patch NOBLIND: the database is busy: not written, tried again with the check */
     if (!r || !r.ok) return plain();
     return r.json().then(function(x){
       if (!Array.isArray(x)) return plain();
@@ -60608,6 +60607,17 @@ function _gcsvAhead(mine, cloud){
 }
 /* patch PAYKEEP: a page left open since before this patch can write its old copy of a bill over the shared one, with a newer stamp: this computer still has the payment (or that a
    person took it off), the cloud has not. The stamp does not tell, so the payment itself is looked at and the list goes up with the next normal push (no timer of its own; ten times at most). */
+/* patch JOBAHEAD: a photo, note or other entry of a job that the office's copy lacks: the combined job can carry a colleague's time stamp, so the entries are looked at (ten times at most each) */
+var _gcsvItemTries = {};
+function _gcsvItemAhead(mine, cloud){
+  try{
+    var c = {}, i, r, k, f, l, hit = false; for(i = 0; i < cloud.length; i++) if(cloud[i] && cloud[i].id != null) c[String(cloud[i].id)] = cloud[i];
+    for(i = 0; i < mine.length; i++){ r = mine[i]; k = r && r.id != null && c[String(r.id)]; if(!k || k === r) continue;
+      for(f in r){ l = r[f]; if(!Array.isArray(l) || !l.length || l === k[f]) continue; var o = {}; (Array.isArray(k[f]) ? k[f] : []).forEach(function(x){ if(x && x.id != null) o[String(x.id)] = 1; });
+        l.forEach(function(x){ if(!x || typeof x !== 'object' || x.id == null || o[String(x.id)]) return; var t = r.id + '|' + f + '|' + x.id; if((_gcsvItemTries[t] || 0) >= 10) return; _gcsvItemTries[t] = (_gcsvItemTries[t] || 0) + 1; hit = true; }); } }
+    return hit;
+  }catch(e){ return false; }
+}
 var _gcsvPayTries = {};
 function _gcsvPayAhead(mine, cloud){
   try{
@@ -61864,7 +61874,7 @@ async function pullAll(force){
          this one computer for good (a reload marks everything known too). Now the next push sends it. */
       try{ if(Array.isArray(_cloudRaw)) window._gcsvSeeCloud(row.key, _cloudRaw); }catch(_sc){}   /* SAVES: AFTER the merge — the base of the NEXT one */
       if(_rem !== null){
-        if(Array.isArray(_val) && Array.isArray(_cloudRaw) && (_gcsvAhead(_val, _cloudRaw) || (row.key === 'invs' && _gcsvPayAhead(await idbGet('invs'), _cloudRaw)))){ _idbSnapshot[row.key] = '__gc_local_differs__'; try{ if(_spWritten) _spWritten[row.key] = 1; }catch(e){} _gcsvSoon(); }
+        if(Array.isArray(_val) && Array.isArray(_cloudRaw) && (_gcsvAhead(_val, _cloudRaw) || (row.key === 'projects' && _gcsvItemAhead(_val, _cloudRaw)) /* patch JOBAHEAD */ || (row.key === 'invs' && _gcsvPayAhead(await idbGet('invs'), _cloudRaw)))){ _idbSnapshot[row.key] = '__gc_local_differs__'; try{ if(_spWritten) _spWritten[row.key] = 1; }catch(e){} _gcsvSoon(); }
         else if(row.key === '__est__gc_rates_v3' && window._gcRates && !window._gcRates.same(_val, _cloudRaw)){ _idbSnapshot[row.key] = '__gc_local_differs__'; try{ if(_spWritten) _spWritten[row.key] = 1; }catch(e){} _gcsvSoon(); }   /* RATEKEEP */
         else _idbSnapshot[row.key] = _rem;
       }
@@ -94894,7 +94904,9 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
   /* patch SHOWPASS: lists whose joined copy (made by the upload pass) has something the screen does not show yet */
   var _show={};
   function _unseen(key, val){ try{ var cur=window._crm && window._crm[key==='invs'?'invoices':key], m={}; if(!Array.isArray(cur) || !Array.isArray(val)) return; cur.forEach(function(r){ if(r && r.id!=null) m[r.id]=String(r.updatedAt||''); });
-    if(val.some(function(r){ return r && r.id!=null && (!(r.id in m) || String(r.updatedAt||'')>m[r.id]); })) _show[key]=1; }catch(e){} }
+    if(val.some(function(r){ return r && r.id!=null && (!(r.id in m) || String(r.updatedAt||'')>m[r.id]); })){ _show[key]=1; _showSoon(0); } }catch(e){} }
+  /* patch SHOWNOW: on the screen at once, from this computer's own disk (nothing is asked for); while a refresh runs, a moment later */
+  function _showSoon(n){ setTimeout(function(){ try{ if(!Object.keys(_show).length || window.__GC_IS_TYPING__) return; if(_busy){ if(n<20) _showSoon(n+1); return; } pullMerge(true); }catch(e){} }, n ? 250 : 0); }
 
   // PUSH: upload any list that changed locally (merged with cloud first so it only adds).
   /* APPLAG: one pass at a time (every 12 s; on one bar a pass takes longer — measured, 4–5 passes at once, each reading and
@@ -94922,15 +94934,17 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
         var body;
         if(Array.isArray(val) && val.length && val[0] && typeof val[0]==='object' && window._gcUnionMerge){
           // union with cloud so we only ADD (never wipe another machine's records)
+          var _read=false;   /* patch READFIRST */
           try{
             var r=await fetch(cr.u+'/rest/v1/gc_kv?key=eq.'+encodeURIComponent(key)+'&select=value',{headers:hdr(cr.k)});
-            var rows=await r.json();
+            var rows=await r.json(); _read=!(r.status>=500 || r.status===408 || r.status===429); if(!_read) continue;   /* patch READFIRST: no answer to the read, nothing is sent */
             var cloud=(Array.isArray(rows)&&rows.length&&Array.isArray(rows[0].value))?rows[0].value:[];
             try{ if(window._gcScope && Array.isArray(rows) && rows.length) window._gcScope.seen(key, rows[0].value); }catch(_sn){}   /* patch SCOPESTORE */
             val=(window._gcMineLast || window._gcUnionMerge)(key, cloud, val); if(window._gcNewestMoney) val=window._gcNewestMoney(key, val);   /* patch MONEYFLOW: typed while this waited for the cloud */
             try{ if(window._gcScope && window._gcScope.same(key, val)){ await idbSet(key, val); _unseen(key, val); _lastPush[key]=JSON.stringify(val).length+':'+(Array.isArray(val)?val.length:0); continue; } }catch(_sm){}   /* patch SCOPESTORE: the union is what the cloud has */
             await idbSet(key, val); _unseen(key, val);   /* patch SHOWPASS */
           }catch(e){}
+          if(!_read) continue;   /* patch READFIRST: it stays marked as not sent, the next pass tries again */
         }
         var _ssr = await fetch(cr.u+'/rest/v1/gc_kv?on_conflict=key',{method:'POST',
           headers:Object.assign({},hdr(cr.k),{'Prefer':'resolution=merge-duplicates,return=minimal'}),
@@ -94942,7 +94956,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
   }
 
   // PULL: fetch every list and MERGE into local (never overwrite).
-  async function pullMerge(){
+  async function pullMerge(own){   /* patch SHOWNOW: own === true: only what this computer has on its disk already, no request */
     if(_busy) return; _busy=true;
     var cr=creds(); if(!cr.u||!cr.k){ _busy=false; return; }
     try{
@@ -94959,7 +94973,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
       var _url = cr.u+'/rest/v1/gc_kv?select=key,updated_at&key=in.('+_mine.map(function(k){ return '"'+k+'"'; }).join(',')+')';
       var _urlAll = _url;
       if(_since){ var _sl = Date.parse(_since); _url += '&updated_at=gt.'+encodeURIComponent(_sl ? new Date(_sl - 600000).toISOString() : _since); }   /* patch SHOWPASS: 10 minutes back, not 3 */   /* patch LATELAND: 3 minutes back (time stamps only; a version laid in already is not downloaded again) */
-      var r=await fetch(_url,{headers:hdr(cr.k)});
+      var r=own===true ? { ok:true, text:async function(){ return '[]'; } } : await fetch(_url,{headers:hdr(cr.k)});
       // The incremental query can be rejected by the database (HTTP 400) if the
       // saved watermark is malformed or the column type changed. When that
       // happens the body is empty, so parsing it threw "Unexpected end of
@@ -94994,7 +95008,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
       }
       /* patch DATALOAD: now the changed lists themselves, one at a time. One that did not come (or waits for its minute over the hourly
          cap) keeps our place where it was, so it is asked for again next time — nothing is skipped */
-      var _late = false;
+      var _late = own===true;   /* patch SHOWNOW: our place stays */
       if(Array.isArray(rows)){
         var _heads = rows; rows = [];
         for(var _hi=0; _hi<_heads.length; _hi++){
@@ -130780,13 +130794,13 @@ async function cloudList(key, out){
   var c=creds(); if(!c.u||!c.k) return null;
   try{
     var r = await rawFetch.call(window, c.u+'/rest/v1/gc_kv?key=eq.'+encodeURIComponent(key)+'&select=value,updated_at', { headers:{ 'apikey':c.k, 'Authorization':'Bearer '+c.k } });
-    if(!r || !r.ok){ if(out && !(r && r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429)) out.none = 1; return null; }   /* patch NOBLIND: no answer */
+    if(!r || !r.ok){ if(out && (!r || r.status>=500 || r.status===408 || r.status===429)) out.unread = true; return null; }   /* patch READFIRST */
     var rows = await r.json();
     if(!Array.isArray(rows) || !rows.length) return [];
     if(out) out.at = rows[0].updated_at || '';   /* patch LISTRACE */
     var v = rows[0].value; if(typeof v==='string'){ try{ v=JSON.parse(v); }catch(e){} }
     return Array.isArray(v) ? v : null;
-  }catch(e){ if(out) out.none = 1; return null; }
+  }catch(e){ if(out) out.unread = true; return null; }
 }
 var unions = 0, kept = 0;
 /* patch LISTRACE: one list on its own goes up only while nobody else saved it since it was read; else read, join and send again (patch NOBLIND: 12 times, then on the next try; never over what somebody saved).
@@ -130807,9 +130821,9 @@ async function unionOnce(url, opts, g){
   for(var i=0;i<rows.length;i++){
     var b = rows[i]; if(!b || !LISTS[b.key] || !Array.isArray(b.value)) continue;
     var out = {}, cloud = await cloudList(b.key, out);
+    if(out.unread) return new Response('', { status:503, headers:{ 'x-gc-unread':'1' } });   /* patch READFIRST: what others saved could not be read: nothing is sent over it, the save waits and goes again */
     if(g.left && rows.length === 1 && b.key !== 'projects' && Array.isArray(cloud)) g.at = out.at || '';
     try{ if(window._gcsvSent) window._gcsvSent(b.key, b.value); }catch(_sb){}   /* SWAPBACK: this device's own rows, before the cloud's are joined in */
-    if(out.none && b.key !== 'projects' && window.__gcIfSame) return window.__gcIfSame.hold();   /* patch NOBLIND: the cloud did not answer: not sent over it (the job list has its own look further out) */
     if(!Array.isArray(cloud) || !cloud.length) continue;          /* nothing there: push as is */
     var merged = null;
     try{ if(window._gcUnionMerge) merged = window._gcUnionMerge(b.key, b.value, cloud); }catch(e){ merged=null; }
@@ -131784,25 +131798,26 @@ window._gcPullMerge = async function(key, inc, idbLocal){
   }
   async function unionOnce(url, opts, g){
     var body; try{ body = JSON.parse(opts.body); }catch(e){ return prevFetch.call(window, url, opts); }
-    var rows = Array.isArray(body) ? body : [body], touched = false, heard = '', mine3 = {};   /* patch SETMERGE */
+    var rows = Array.isArray(body) ? body : [body], touched = false, mine3 = {};   /* patch SETMERGE */
     for(var i=0;i<rows.length;i++){
       var b = rows[i]; if(!b || !(CCW[b.key] || SHARED[b.key]) || b.value == null) continue;
       if(CCW[b.key] && !Array.isArray(b.value)) continue;
       if(SET3[b.key] && isObj(b.value)) mine3[b.key] = b.value;
+      var gotIt = false;
       try{
         var base = String(url).split('/rest/v1/')[0];
         var r = await window.fetch(base+'/rest/v1/gc_kv?key=eq.'+encodeURIComponent(b.key)+'&select=value,updated_at', { headers: hdrs(opts.headers), cache:'no-store' });   /* patch FRESHREAD: never this page's remembered answer */
         if(mine3[b.key] && r && !r.ok) return r;   /* SETMERGE2: the cloud's copy cannot be read: not sent over it, tried again */
-        if((!r || r.status >= 500 || r.status === 408 || r.status === 429) && window.__gcIfSame) return window.__gcIfSame.hold();   /* patch NOBLIND: the cloud did not answer */
-        heard = b.key; if(!r || !r.ok) continue;
-        var got = await r.json(); var cloud = Array.isArray(got) && got[0] ? got[0].value : null;
+        if(r && (r.status>=500 || r.status===408 || r.status===429)) return r;   /* patch READFIRST */
+        if(!r || !r.ok) continue;
+        var got = await r.json(); gotIt = true; var cloud = Array.isArray(got) && got[0] ? got[0].value : null;
         if(g.left && rows.length === 1 && Array.isArray(got) && got[0]) g.at = got[0].updated_at || '';
         if(typeof cloud === 'string'){ try{ cloud = JSON.parse(cloud); }catch(e){} }
         if(cloud == null) continue;
         if(CCW[b.key]){ if(!Array.isArray(cloud) || !cloud.length) continue; b.value = union(b.key, b.value, cloud); }
         else b.value = mine3[b.key] && isObj(cloud) ? await window._gcSetSync.up(b.key, b.value, cloud) : mergeVal(b.key, b.value, cloud);
         touched = true;
-      }catch(e){ if(mine3[b.key]) throw e; if(heard !== b.key && window.__gcIfSame) return window.__gcIfSame.hold(); }   /* patch NOBLIND: no signal */
+      }catch(e){ if(mine3[b.key] || !gotIt) throw e; }   /* patch READFIRST: no answer to the read, nothing is sent */
     }
     if(touched) opts = Object.assign({}, opts, { body: JSON.stringify(Array.isArray(body) ? rows : rows[0]) });
     if(g.at) opts = Object.assign({}, opts, { __gcIfAt: g.at });
@@ -141651,7 +141666,7 @@ function freshCloud(nf, self, url){
   try{ k = lsGet.call(localStorage, 'grayco_sb_key') || ''; }catch(e){}
   return Promise.race([
     nf.call(self, base + '/rest/v1/gc_kv?key=eq.' + KEY + '&select=value,updated_at', { headers:{ apikey:k, Authorization:'Bearer ' + k }, cache:'no-store' })
-      .then(function(r){ return r && r.ok ? r.json() : 'slow'; })   /* patch NOBLIND: no answer is not "nothing there" */
+      .then(function(r){ return r && r.ok ? r.json() : 'slow'; })   /* patch NOBLIND, JOBREAD: no answer is not "nothing there": held like a slow answer */
       .then(function(rows){ if(rows === 'slow') return rows; var v = rows && rows[0] && rows[0].value; var ra = (rows && rows[0] && rows[0].updated_at) || '';   /* patch SENDLESS */ if(typeof v === 'string') v = jparse(v, null); if(Array.isArray(v)) v.gcAt = ra; return Array.isArray(v) ? v : null; }),
     new Promise(function(res){ ST.call(window, function(){ res('slow'); }, 25000); })   /* patch JOB3; patch NOBLIND: never sent from memory */
   ]);
@@ -141729,7 +141744,7 @@ function keepCloudOnly(body, cloud){
                   return Promise.resolve(nf.call(self2, inp, ini)).then(function(rsp){
                     if(rsp && rsp.status === 409 && rsp.headers && rsp.headers.get && rsp.headers.get('x-gc-raced')){ left--; stats.raced = (stats.raced || 0) + 1; return new Promise(function(res){ ST.call(window, res, 150 + Math.random() * 900); }).then(turn); }
                     try{ if(window._gcJob3 && rsp && rsp.ok && !(rsp.headers && rsp.headers.get && rsp.headers.get('x-gc-held'))) window._gcJob3.sent(JSON.parse(ini.body), KEY, j3); }catch(e){} return rsp; });
-                }, function(){ return Promise.reject(new Error('held: the cloud could not be read — the job list goes up on the next try')); }); };   /* patch NOBLIND: no signal: the old list went up by itself when the signal came back */
+                }, function(){ return Promise.reject(new Error('held: the cloud could not be read — the job list goes up on the next try')); }); };   /* patch JOBREAD */
                 return jobsTurn().then(turn);
               }
             }catch(e){}
@@ -296850,6 +296865,14 @@ function unpaidRegRow(r){ return { srcInvId: r.id, pid: r.pid, payee: r.sub || r
    otherwise the latest payment is edited. Resolves {ok, entry} | {ok:false, error}. */
 /* patch PAYFIT: a person's change is later than everything on the bill he looks at, also when the computer that saved it last has a fast clock */
 function laterThan(r){ var now = nowIso(), top = arr(r.payHistory).reduce(function(m, h){ var x = s(h.at); return x > m ? x : m; }, s(r.updatedAt)), t = Date.parse(top); return t && t >= Date.parse(now) ? new Date(t + 1).toISOString() : now; }
+/* patch PAYWORDS: x = the bill on the screen now, r = as it was at the click, y = r with the payment on it. Words that changed since the click and that the payment did not touch stay; money fields: y's */
+var MONEYISH = /pay|paid|balance|amt|amount|total|status|approv|void|check|register|updatedAt|savedAt|^id$|^_/i;
+function wordsNow(x, r, y){
+  if (x === r) return y; var o = null, j = function(v){ return JSON.stringify(v); };
+  Object.keys(x).forEach(function(k){ if (MONEYISH.test(k) || j(x[k]) === j(r[k]) || j(y[k]) !== j(r[k])) return; o = o || Object.assign({}, y); o[k] = x[k]; });
+  if (o && s(x.updatedAt) >= s(o.updatedAt)) o.updatedAt = new Date((Date.parse(s(x.updatedAt)) || Date.now()) + 1).toISOString();
+  return o || y;
+}
 function save(id, f){
   if (!canUse()) return Promise.resolve({ ok: false, error: 'Only admins and the office can change payment details.' });
   var r = findInv(id); if (!r) return Promise.resolve({ ok: false, error: 'That invoice is not loaded.' });
@@ -296902,7 +296925,7 @@ function save(id, f){
     var wasFull = isPaid(r);
     if (Object.keys(expNew).length) setExp(function(E){ return E.map(function(e){ return e && expNew[e.id] ? putBack(e, expNew[e.id]) : e; }); });
     keep(r, y, 'Payment details');   /* patch PAYKEEP */
-    setInv(function(L){ return L.map(function(x){ return x && String(x.id) === String(r.id) ? y : x; }); });
+    setInv(function(L){ return L.map(function(x){ return x && String(x.id) === String(r.id) ? wordsNow(x, r, y) : x; }); });
     if (r.pid) { if (full) reg(Object.assign(regRow(y, true, d, cl), cur && String(cur.srcInvId) === 'SUB_' + r.id ? { srcInvId: cur.srcInvId } : null));   /* patch TWINLINE: onto it */ else if (wasFull) reg(cl ? invoicedRegRow(r) : unpaidRegRow(r)); }
     return { ok: true, entry: entry, invoice: y };
   });
@@ -297315,7 +297338,8 @@ function paidOff(r, M){
 /* patch OFFWHOLE: the only payments on it were taken off and the totals still count them: nothing was received */
 function noneLeft(r){
   var I = IV(), off = arr(r.voidedPayments), ap = Number(r.amountPaid) || 0, ob = Number(r.openBalance) || 0, A = I.amount(r); if (!off.length || !I.settle || !I.offTotal || I.isDead(r) || !(A > 0) || r.openBalance == null || r.openBalance === '') return r;
-  return ap > 0.004 && Math.abs(ap + ob - A) < 0.005 && I.offTotal(ap, [], off) ? Object.assign({}, r, I.settle(r, arr(r.payments), '')) : r;
+  var word = Math.abs(ap) < 0.005 && low(r.status) === 'partial';   /* patch OFFLABEL: nothing paid, all open, only the word was left */
+  return Math.abs(ap + ob - A) < 0.005 && (word || (ap > 0.004 && I.offTotal(ap, [], off))) ? Object.assign({}, r, I.settle(r, arr(r.payments), '')) : r;
 }
 function paySums(r, M){
   var I = IV(); if (I && I.rows && I.paid(r)) return paidOff(r, M); if (I && I.rows && !I.rows(r).length) return noneLeft(r); if (!I || !I.rows || I.isDead(r)) return r; var L = I.rows(r), A = I.amount(r), t = 0, num = function(v){ return Number(v) || 0; }; if (!L.length || !(A > 0)) return r;
