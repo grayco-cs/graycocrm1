@@ -57,7 +57,7 @@ async function ready(c){
 }
 const disk = c => c.ev(async () => { const v = await window.idbGet('payrollRuns'); return (Array.isArray(v) ? v : []).map(r => ({ id: r.id, status: r.status, to: r.to, by: r.createdBy, man: !!r.enteredManually, n: (r.lines || []).length })); });
 const readRuns = c => c.ev(async () => (await window.__GC_PAY.runs()).map(r => ({ id: r.id, status: r.status })));
-async function toTab(c, tab){ await c.ev(t => window._gcOpenPayrollTab(t), tab); await sleep(1800); }
+async function toTab(c, tab){ await c.ev(t => { document.querySelectorAll('.gc-note-sheet button').forEach(b => b.click()); /* the person presses OK on the note first */ window._gcOpenPayrollTab(t); }, tab); await sleep(1800); }
 const has = (c, sel) => c.ev(s => !!document.querySelector(s), sel);
 
 const A = await computer('A', { build }); await login(A, ADMIN);

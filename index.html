@@ -219044,6 +219044,7 @@ function loop(){
     if (D.hidden) return;
     var on = !!D.getElementById('_todoMount');
     paint();
+    if (!on) { try { on = /^(invoices|approvals|taxcenter|payments)$/.test(W.localStorage.getItem('grayco_view') || ''); } catch (e) {} }   /* patch MAILPAGES: the pages where the bill is looked for */
     if (on && moneyPerson() && Date.now() - lastPull > 600000) { lastPull = Date.now(); pull(); }
     else paintMM();   /* patch OFFICEFIX: also off To-Do, so the receipts chip leaves with it */
   } catch (e) { try { console.warn('[GC] patch OWNERTODO', e); } catch (x) {} }

@@ -21,7 +21,7 @@ import fs from 'fs'; import path from 'path'; import os from 'os'; import { exec
 const SPD = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
 const PDFJS = process.env.GC_PDFJS || P3.PDFJS_DIR;
-const { computer, sleep, waitFor, cset, cget, signIn, cloud } = await import(pathToFileURL(HARNESS).href);
+const { computer, sleep, waitFor, cset, cget, signIn, cloud, writes } = await import(pathToFileURL(HARNESS).href);
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_STMTPDF.mjs <dir with index.html>'); process.exit(2); }
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };
@@ -281,13 +281,13 @@ for (const f of ['qbo_vendor_contact_list.csv', 'qbo_invoice_list.csv', 'qbo_bil
 }
 await sleep(3000);
 const qi = await q.evaluate(() => { const I = window._crm.invoices || window._crm.invs || []; const f = n => I.filter(i => (i.qbNum || i.invNum) === n); return { i5001: f('5001').map(i => ({ amt: i.amt, st: i.status, hist: i.importedHistory, noSend: i.noSend, pid: i.pid })), i5002: f('5002').map(i => ({ st: i.status, hist: i.importedHistory, noSend: i.noSend })), i5003: f('5003').map(i => ({ st: i.status, paid: i.amountPaid })), b77: I.filter(i => i.invNum === 'B-77').map(i => ({ type: i.type, st: i.status })), cust: (window._crm.customers || []).filter(c => /Demo Qbo/.test(c.name)).length, vend: (window._crm.vendors || []).filter(v => /Demo Qbo/.test(v.name)).length }; });
-ok(qi.i5001.length === 1 && qi.i5001[0].amt === 25000 && qi.i5001[0].st === 'paid' && qi.i5001[0].hist === true && qi.i5001[0].noSend === true && qi.i5001[0].pid === 'P3', 'invoice 5001: once (Invoice List + Transaction Detail), 25,000, paid, history, never sent, on the customer\'s only job', qi.i5001);
-ok(qi.i5002.length === 1 && qi.i5002[0].hist === true && qi.i5002[0].noSend === true && qi.i5003.length === 1 && /^(partial|overdue)$/.test(qi.i5003[0].st) && qi.i5003[0].paid === 7875.5, 'invoice 5002 (open) recorded as history, not sent; 5003 partial: 7,875.50 paid', [qi.i5002, qi.i5003]);
+ok(qi.i5001.length === 1 && qi.i5001[0].amt === 25000 && qi.i5001[0].st === 'paid' && qi.i5001[0].hist === true && qi.i5001[0].noSend === true && !qi.i5001[0].pid, 'invoice 5001: once (Invoice List + Transaction Detail), 25,000, paid, history, never sent; no job from the customer\'s name alone (INVLINK) — the office places it', qi.i5001);
+ok(qi.i5002.length === 1 && qi.i5002[0].hist === true && qi.i5002[0].noSend === true && qi.i5003.length === 1 && /^(partial|overdue)$/.test(qi.i5003[0].st) && qi.i5003[0].paid === 7875.5, 'invoice 5002 (open) recorded as history, not sent; 5003 partial: 7,875.50 paid', [qi.i5002, qi.i5003, await q.evaluate(() => window._crm.invoices.filter(i => /^500[23]$/.test(i.qbNum || i.invNum)))].map(x => JSON.stringify(x).slice(0, 2600)));
 ok(qi.b77.length === 1 && qi.b77[0].type === 'sub' && qi.b77[0].st === 'paid', 'bill B-77 is a vendor bill, paid (open balance 0) — no check drafted for it', qi.b77);
 ok(qi.cust === 3 && qi.vend === 2, 'customers and vendors from the contact lists', qi);
 const mailCalls = B.fn.slice(fn0).filter(x => x.method !== 'GET' && /send|mail|email|sms|text|resend|notify|remind/i.test(new URL(x.url).pathname + new URL(x.url).search));
-const mailKeys = B.posts(t0).filter(x => /mail|email|outbox|sms|notify/i.test(String(x.key1 || (x.keys || []).join(','))));
-ok(mailCalls.length === 0 && mailKeys.length === 0, 'QuickBooks history import: no e-mail / text sent, nothing queued', { mailCalls: mailCalls.map(x => x.url).slice(0, 5), mailKeys: mailKeys.map(x => x.key1 || x.keys).slice(0, 5) });
+const mailKeys = writes.filter(x => x.at >= t0 && /mail|email|outbox|sms|notify/i.test(String(x.key)));
+ok(mailCalls.length === 0 && mailKeys.length === 0, 'QuickBooks history import: no e-mail / text sent, nothing queued', { mailCalls: mailCalls.map(x => x.url).slice(0, 5), mailKeys: mailKeys.map(x => x.key).slice(0, 5) });
 /* the owner's Monthly Bank Check: the old screen points to the bank import; a PDF's lines are checked */
 await q.evaluate(() => window._gcOpenBankReconcile());
 ok(await waitFor(B, () => !!document.querySelector('#_rcImport') && !!document.querySelector('.gc-stmt-door [data-door="bank"]'), null, 5000), 'Monthly Bank Check says what it does and points to 🏦 Import bank statement');

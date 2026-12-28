@@ -146,8 +146,7 @@ const d3 = await M(YEAR, 'accrual'), d3c = await M(YEAR, 'cash');
 const i3b = await A.ev(() => { const x = window._crm.invoices.find(i => i.id === 'I3'); return x && { status: x.status, amountPaid: x.amountPaid, paidDate: x.paidDate }; });
 ok('D6 … the other $3,000 → #2002 paid (paid date today); A/R 4,500 (#2003 + Draw 3); cash 19,500', p2 === 'ok' && i3b && i3b.status === 'paid' && i3b.paidDate === TODAY && d3.ar.all === 4500 && d3c.rev === 19500, { p2, i3b, ar: d3.ar.all, cash: d3c.rev });
 ok('D7 the payments are not costs (the "Customer payment" register line is money in)', d3.job === d1.job && d3.oh === d1.oh && d3.none === d1.none, { before: [d1.job, d1.oh, d1.none], after: [d3.job, d3.oh, d3.none] });
-await sleep(3000);
-const cloudI3 = (cget('invs') || []).find(i => i.id === 'I3');
+let cloudI3; for (let i = 0, t = Date.now(); i < 120; i++) { await sleep(250); cloudI3 = (cget('invs') || []).find(i => i.id === 'I3'); if (cloudI3 && cloudI3.amountPaid === 4000) { console.log('  in the cloud after ' + (Date.now() - t) + ' ms'); break; } }
 ok('D8 … and it is in the cloud (paid, $4,000 on it)', cloudI3 && cloudI3.status === 'paid' && cloudI3.amountPaid === 4000, cloudI3 && { status: cloudI3.status, amountPaid: cloudI3.amountPaid });
 
 /* ── E: QuickBooks CSV, in the full app ── */
