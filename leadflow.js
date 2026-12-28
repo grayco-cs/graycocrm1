@@ -299,9 +299,9 @@ function tombP(id){ try { return !!(W._gcIsTombstoned && W._gcIsTombstoned('proj
 function isBid(l){ var C2 = W._gcLeadWatchCore; try { if (C2 && C2.isCustomer(l) && !(typeof W._gcIsBidLead === 'function' && W._gcIsBidLead(l))) return false; } catch (e) {} try { return (typeof W._gcIsBidLead === 'function' && !!W._gcIsBidLead(l)) || !!(C2 && C2.isBid(l)); } catch (e) { return false; } }
 var PENV = { gone: tombP, bid: isBid, seesAll: true }, PX = { l: null, p: null, i: null, m: {}, ids: [], ver: '' }, PN = 0;
 function px(){
-  var L = crm().leads, P = crm().projects; if (PX.i && PX.l === L && PX.p === P) return PX;
+  var L = crm().leads, P = crm().projects, r = (isOffice() ? 'o' : '') + (W._gcLeadWatchCore ? 'w' : ''); if (PX.i && PX.l === L && PX.p === P && PX.r === r) return PX;
   PENV.seesAll = isOffice();
-  var X = { l: L, p: P, i: C.jobIndex(P, L), m: {}, ids: [] };
+  var X = { l: L, p: P, r: r, i: C.jobIndex(P, L), m: {}, ids: [] };
   arr(L).forEach(function(l){ if (!l || !s(l.id) || l.deleted) return; var r = null; try { r = C.projectOf(l, X.i, PENV); } catch (e) { warn(e); } if (r) { X.m[s(l.id)] = r; X.ids.push(s(l.id) + '>' + r.pid); } });
   var k = X.ids.join(','); X.ver = k === (PX.ids || []).join(',') && PX.ver ? PX.ver : String(++PN); PX = X; return PX;
 }
@@ -322,6 +322,7 @@ function reason(l, M){ M = M || maps(); return C.reasonOf(l, M.s[s(l.id)], M.e[s
 function custLead(l){ var LW = W._gcLeadWatch, C2 = W._gcLeadWatchCore; if (!l || !C.liveLead(l) || !LW || !C2 || isBid(l) || !C2.isCustomer(l)) return false; if (C.answerOf(l) === 'bad' || /^(lost|won|dead|declined)$/i.test(s(l.stage)) || l.converted) return false; try { return !LW.notCustomer(l); } catch (e) { return false; } }
 /* → { pid } | { need: 'contact' } | { skipped } */
 var BUSY = {};
+function until(f, ms){ var t = Date.now(); return new Promise(function(res){ (function go(){ var v = null; try { v = f(); } catch (e) {} if (v || Date.now() - t > ms) return res(v); later(go, 200); })(); }); }
 function toProject(id, how, via){
   id = s(id); if (BUSY[id]) return BUSY[id];
   var l = lead(id), LW = W._gcLeadWatch, at = nowIso(), me = { name: myName(), email: email() }; if (!l || !LW) return Promise.resolve({ skipped: 'no lead' });
@@ -336,7 +337,9 @@ function toProject(id, how, via){
     if (wait) Object.assign(x, C2.makeFields(x, me, Date.now()));
     if (!s(x.contactName) && !LW.custName(x)) x.contactName = s(x.name);
     if (/^bad lead\b/i.test(s(x.lostReason))) x.lostReason = '';
-  }).then(function(ok){ if (!ok) return { skipped: 'not saved' }; return LW.makeJob(id, { via: s(via) || how }); }).then(function(r){
+  }).then(function(ok){ if (!ok) return { skipped: 'not saved' };
+    return until(function(){ var x = lead(id); return x && s(obj(x.lwGood).at) && (!wait || s(obj(x.lwMade).at)); }, 6000).then(function(){ return LW.makeJob(id, { via: s(via) || how }); })
+      .then(function(r){ if (r && (r.made || r.linked || r.pid)) return r; return until(function(){ return project(lead(id)); }, 12000).then(function(p){ return p ? { pid: p.pid } : r; }); }); }).then(function(r){
     var pid = s(r && (r.made || r.linked || r.pid)); if (pid) linkPapers(id, pid); delete BUSY[id]; return pid ? { pid: pid, made: !!(r && r.made) } : { skipped: s(r && (r.skipped || r.err || r.need)) || 'not made' }; }, function(e){ warn(e); delete BUSY[id]; return { skipped: 'not made' }; });
   return BUSY[id];
 }
@@ -378,9 +381,8 @@ function autoScan(){
   if (SC.sig && !SC.again && sig.every(function(x, i){ return x === SC.sig[i]; })) return; SC.sig = sig; SC.again = false;
   var M = maps(), S0 = since(), adm = isAdmin(), todo = null;
   Object.keys(M.s).concat(Object.keys(M.e)).concat(leads().filter(function(l){ return l && (s(l.apptDate) || /^(proposal|estimate) sent$/i.test(s(l.stage))); }).map(function(l){ return s(l.id); })).some(function(id){
-    var l = lead(id); if (!l || SC.tried[id] > now || !custLead(l)) return false;
-    var r = reason(l, M); if (!r || !(r.at >= S0)) return false;
-    var p = project(l); if (p && p.how === 'linked') { if (!loose(l, M) || (!adm && !mineAct(l, r, M))) return false; todo = { id: id, how: r.how }; return true; }   /* the project is there: only the new appointment / estimate goes on it */
+    var l = lead(id); if (!l || SC.tried[id] > now) return false; var p = project(l); if (!(p && !isBid(l) && C.liveLead(l)) && !custLead(l)) return false;
+    var r = reason(l, M); if (!r || !(r.at >= S0)) return false; if (p && p.how === 'linked') { if (!loose(l, M) || (!adm && !mineAct(l, r, M))) return false; todo = { id: id, how: r.how }; return true; }   /* the project is there: only the new appointment / estimate goes on it */
     if (jobGone(l) && !(r.at > C.tms(obj(l.lwJob).at))) return false;
     if (!mineAct(l, r, M)) { if (!adm) return false; if (now - r.at < GRACE) { SC.again = true; return false; } }
     if (!p && !C.hasContact(l)) return false;
@@ -441,7 +443,7 @@ D.addEventListener('change', function(ev){ var t = ev.target; if (!t || !t.hasAt
 function needLine(l){ if (!l || !custLead(l) || isProject(l) || C.hasContact(l) || !reason(l)) return ''; return '<b data-lf-need style="color:#92400e">Add a phone or e-mail to make this a project</b>'; }
 since();
 
-W._gcLeadFlow = { core: C, project: project, isProject: isProject, jobGone: jobGone, pidGone: pidGone, jobTag: jobTag, ver: function(){ return px().ver; }, toProject: toProject, reason: reason, waitingList: waitingList, needLine: needLine, isBid: isBid, custLead: custLead, since: since, env: ENV, est: function(l){ return C.est(l, ENV); }, estFor: estFor, mayAuto: mayAuto, autoName: autoName, jobAuthor: jobAuthor, mayImport: mayImport, onlyEst: onlyEst, commercial: commercial, estLine: estLine, shownEst: shownEst, takeOffEst: takeOffEst, putOnEst: putOnEst,
+W._gcLeadFlow = { core: C, project: project, isProject: isProject, jobGone: jobGone, pidGone: pidGone, jobTag: jobTag, ver: function(){ return px().ver + (W._gcLeadWatch && W._gcLeadWatchCore ? 'w' : '') + (isOffice() ? 'o' : '') + (meU() ? 'u' : ''); }, toProject: toProject, reason: reason, waitingList: waitingList, needLine: needLine, isBid: isBid, custLead: custLead, since: since, env: ENV, est: function(l){ return C.est(l, ENV); }, estFor: estFor, mayAuto: mayAuto, autoName: autoName, jobAuthor: jobAuthor, mayImport: mayImport, onlyEst: onlyEst, commercial: commercial, estLine: estLine, shownEst: shownEst, takeOffEst: takeOffEst, putOnEst: putOnEst,
   clean: C.clean, sig: function(l){ return Object.keys(obj(l && l.estOff)).length + '|' + C.est(l, ENV); }, isAdmin: isAdmin, isOffice: isOffice, _in: { lead: lead, leads: leads, projects: projects, save: save, redraw: redraw, reopen: reopen, toast: toast, myName: myName, email: email, isMkt: isMkt, mineL: mineL, holder: holder, role: role, esc: esc, later: later, warn: warn } };
 })(typeof window !== 'undefined' ? window : null);
 
@@ -467,7 +469,7 @@ function asked(l){ return !!(ASK && ASK.back && ASK.id === s(l && l.id) && Date.
 function called(id){ id = s(id); if (!open(I.lead(id))) return; var t = Date.now(); setAsk({ id: id, t: t, back: false }); I.later(function(){ if (ASK && ASK.t === t && !ASK.back && !D.hidden) back(); }, 2500); }
 function back(){ if (ASK && !ASK.back) { setAsk({ id: ASK.id, t: ASK.t, back: true }); paint(); I.redraw(); } }
 D.addEventListener('visibilitychange', function(){ if (!D.hidden) back(); }); W.addEventListener('focus', back);
-D.addEventListener('click', function(ev){
+W.addEventListener('click', function(ev){
   var a = ev.target && ev.target.closest && ev.target.closest('a[href^="tel:"],a[href^="sms:"],[data-spm-call],[data-d="llgc"],[data-gcl-call],[data-gcl-text]'); if (!a) return;
   var r = a.closest('[data-gcl-id],[data-lf-id],.gc-nl-r[data-id]'), id = r ? s(r.getAttribute('data-gcl-id') || r.getAttribute('data-lf-id') || r.getAttribute('data-id')) : '', h = W._gcLeadsHub;
   if (!id) { var o = D.getElementById('gc-spm-land'); if (o && o.contains(a)) id = s(o.__id); }
@@ -502,8 +504,9 @@ function googleMark(l, good, why, me, at){
   if (LM && LM.waiting(l) === 'lsa' && LM.canAct(l)) return LM[good ? 'good' : 'bad'](id, why).then(function(r){ if (r && r.error) I.warn(r.error); return !!(r && (r.good || r.bad)); });
   if (I.mineL(l) && W._gcLsaPm && !F.isAdmin()) return W._gcLsaPm.mark(id, good ? 'good' : 'bad', why).then(function(j){ return !!(j && j.ok); });
   var p = { lsaPmBy: me.name, lsaPmAt: at }; if (!good) { p.lsaReason = why; p.lsaReasonBy = me.name; p.lsaReasonAt = at; }
-  if (F.isAdmin()) return I.save(id, p).then(function(ok){ if (!ok) return false; W._gcLsaCheck.decide(id, good, good ? '' : why); return true; });
-  W._gcLsaCheck.pm(id, good, why); return Promise.resolve(true);
+  if (F.isAdmin()) { W._gcLsaCheck.decide(id, good, good ? '' : why); p.lsaCheck = good ? 'good' : 'bad'; p.lsaDecidedBy = me.name; p.lsaDecidedAt = at; if (!good) { p.stage = 'Lost'; p.status = 'lost'; p.lostReason = 'LSA — not a real lead (' + (why || 'bad') + ')'; } }
+  else { W._gcLsaCheck.pm(id, good, why); p.lsaCheck = good ? 'pm_good' : 'pm_bad'; }
+  return new Promise(function(res){ I.later(res, 120); }).then(function(){ return I.save(id, function(x){ Object.assign(x, p); C.act(x, 'note', (good ? '👍 Good lead (' : '👎 Bad lead (') + me.name + ')' + (good ? '' : ': ' + why), at, me.name); }); });   /* its own functions keep the To-Dos; the answer itself is saved like every other */
 }
 /* Bad: archived (never deleted) with who, when and why; Undo puts every one of these back */
 var BK = ['archived', 'archivedAt', 'archivedBy', 'archivedWhy', 'lwNot', 'lostReason', 'lwAns'];
@@ -521,10 +524,10 @@ function undoToast(id, was, why){ was.t = nowIso(); was.t = new Date(Date.parse(
 /* the reason, right under the button (the list everybody knows: _gcBadWhy). In a row it sits in a small box of its own, so the list may redraw */
 function askWhy(id, b){
   if (!W._gcBadWhy) return; var row = b.closest('tr'), host = b.closest('[data-lf-a]') || b, box = null, old = D.getElementById('gc-lf-why'); if (old) old.remove();
-  if (row) { box = D.createElement('div'); box.id = 'gc-lf-why'; box.setAttribute('data-gc-keep', '1'); box.style.cssText = 'position:absolute;z-index:1000050;width:min(420px,calc(100vw - 24px));box-sizing:border-box;filter:drop-shadow(0 8px 24px rgba(20,12,60,.25))'; box.innerHTML = '<span></span>'; D.body.appendChild(box); host = box.firstChild;
-    var r = b.getBoundingClientRect(); box.style.left = Math.max(12, Math.min(W.innerWidth - Math.min(420, W.innerWidth - 24) - 12, r.left)) + W.scrollX + 'px'; box.style.top = (r.bottom + W.scrollY) + 'px'; }
+  var r = b.getBoundingClientRect(); if (row) { box = D.createElement('div'); box.id = 'gc-lf-why'; box.setAttribute('data-gc-keep', '1'); box.style.cssText = 'position:fixed;top:8px;z-index:1000050;width:min(420px,calc(100vw - 24px));box-sizing:border-box;filter:drop-shadow(0 8px 24px rgba(20,12,60,.25))'; box.innerHTML = '<span></span>'; D.body.appendChild(box); host = box.firstChild;
+    box.style.left = Math.max(12, Math.min(W.innerWidth - Math.min(420, W.innerWidth - 24) - 12, r.left)) + 'px'; }
   W._gcBadWhy.open(b, { after: host }).then(function(why){ if (box) box.remove(); if (why != null) answer(id, 'bad', why); });
-  if (box) { var q = box.getBoundingClientRect(); if (q.bottom > W.innerHeight - 8) box.style.top = Math.max(W.scrollY + 8, W.scrollY + W.innerHeight - q.height - 12) + 'px'; }
+  if (box) { var q = box.getBoundingClientRect(), y = r.bottom + 2; if (y + q.height > W.innerHeight - 8) y = r.top - q.height - 2; if (y < 8) y = Math.max(8, W.innerHeight - q.height - 8); box.style.top = y + 'px'; }
 }
 
 /* ── what people see ── */
@@ -532,14 +535,14 @@ function dayT(ms){ if (!isFinite(ms)) return ''; try { return new Date(ms).toLoc
 function since(l){ var n = C.tries(l), h = I.holder(l); return 'since ' + dayT(C.hasSince(l)) + ' · ' + (h || 'nobody yet') + (n ? ' · ' + n + ' ' + (n === 1 ? 'try' : 'tries') : ''); }
 function css(){ if (D.getElementById('gc-lf-css')) return; var st = D.createElement('style'); st.id = 'gc-lf-css';
   st.textContent = '.lf-a{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.lf-a button{font:700 13px Arial,sans-serif;min-height:32px;padding:3px 10px;border-radius:9px;cursor:pointer;background:#fff;white-space:nowrap}.lf-a button[disabled]{opacity:.55}'
-    + '.lf-a .g{border:1px solid #86efac;color:#166534;background:#f0fdf4}.lf-a .b{border:1px solid #fca5a5;color:#991b1b;background:#fef2f2}.lf-a .n{border:1px solid #fcd34d;color:#78350f;background:#fffbeb}.lf-a .x{border:1px solid #cfc8ea;color:#241968}'
-    + '.lf-ra{margin:5px 0 2px}.lf-ra small{color:#5b5675;font:12px Arial,sans-serif;white-space:normal}.lf-a.q b{flex:1 0 100%;font:700 14px Arial;color:#1b1640}'
-    + '.lf-big button{flex:1 1 104px;min-height:48px;font-size:15.5px;border-radius:12px}.lf-box{padding:10px 12px;border-radius:12px;border:1px solid #d9d2f3;background:#faf9ff;font:14px Arial,sans-serif;color:#1b1640;box-sizing:border-box;max-width:100%}.lf-box .h{font:700 15px Arial;margin-bottom:6px;display:flex;gap:8px;align-items:center}.lf-box .h span{flex:1}.lf-box .h button{border:0;background:none;font:700 18px Arial;color:#5b5675;min-width:40px;min-height:36px;cursor:pointer}.lf-box .m{color:#5b5675;font-size:13px;margin-bottom:6px}'
-    + '#gcl-drawer[data-lp]>#gc-lf-ans{order:1;flex:0 0 auto;margin:10px 16px 0!important}.td2-row .lf-a{flex:none}@media (max-width:760px){.lf-ra button{min-height:40px}.td2-row .lf-a{flex:1 0 100%}.td2-row{flex-wrap:wrap}}';
+    + '.lf-a .lf-g{border:1px solid #86efac;color:#166534;background:#f0fdf4}.lf-a .lf-b{border:1px solid #fca5a5;color:#991b1b;background:#fef2f2}.lf-a .lf-n{border:1px solid #fcd34d;color:#78350f;background:#fffbeb}.lf-a .lf-x{border:1px solid #cfc8ea;color:#241968}'
+    + '.lf-ra{margin:5px 0 2px}.lf-ra small{display:block;margin-top:4px;color:#5b5675;font:12px Arial,sans-serif;white-space:normal}.lf-a.q b{flex:1 0 100%;font:700 14px Arial;color:#1b1640}'
+    + '.lf-big button{flex:1 1 auto;min-height:48px;font-size:15px;border-radius:12px;padding:4px 8px}.gclu-counts:has([data-gclu-cnt=wa]){grid-template-columns:repeat(4,minmax(0,1fr))!important;max-width:860px}.lf-box{padding:10px 12px;border-radius:12px;border:1px solid #d9d2f3;background:#faf9ff;font:14px Arial,sans-serif;color:#1b1640;box-sizing:border-box;max-width:100%}.lf-box .h{font:700 15px Arial;margin-bottom:6px;display:flex;gap:8px;align-items:center}.lf-box .h span{flex:1}.lf-box .h button{border:0;background:none;font:700 18px Arial;color:#5b5675;min-width:40px;min-height:36px;cursor:pointer}.lf-box .m{color:#5b5675;font-size:13px;margin-bottom:6px}'
+    + '#gcl-drawer[data-lp]>#gc-lf-ans{order:1;flex:0 0 auto;margin:10px 16px 0!important}.td2-row .lf-a{flex:none}@media (max-width:760px){.gclu-counts:has([data-gclu-cnt=wa]){grid-template-columns:repeat(2,minmax(0,1fr))!important}.lf-big button{font-size:14.5px;padding:4px 6px}.lf-ra button{min-height:40px}.td2-row .lf-a{flex:1 0 100%}.td2-row{flex-wrap:wrap}}';
   (D.head || D.documentElement).appendChild(st); }
 function btns(id, only, cls, q){ var off = BUSY[s(id)] ? ' disabled' : '', bad3 = C.tries(I.lead(id)) >= 3;
   return '<div class="lf-a ' + s(cls) + (q ? ' q' : '') + '" data-lf-a="' + esc(id) + '">' + (q ? '<b>' + esc(q) + '</b>' : '')
-    + (only !== 'na' ? '<button type="button" class="g" data-lf-v="good"' + off + '>👍 Good</button><button type="button" class="b" data-lf-v="bad"' + off + (bad3 ? ' style="background:#991b1b;color:#fff"' : '') + '>👎 Bad</button>' : '') + '<button type="button" class="n" data-lf-v="na"' + off + '>📵 No answer</button></div>'; }
+    + (only !== 'na' ? '<button type="button" class="lf-g" data-lf-v="good"' + off + '>👍 Good</button><button type="button" class="lf-b" data-lf-v="bad"' + off + (bad3 ? ' style="background:#991b1b;color:#fff"' : '') + '>👎 Bad</button>' : '') + '<button type="button" class="lf-n" data-lf-v="na"' + off + '>📵 No answer</button></div>'; }
 /* in the lead's row */
 function rowAns(l){ if (!open(l) || !mayAnswer(l)) return ''; css(); return '<div class="lf-ra" data-lf-id="' + esc(l.id) + '">' + btns(l.id, '', '', asked(l) ? 'How did it go?' : C.tries(l) >= 3 ? 'No answer ' + C.tries(l) + ' times. A bad lead?' : '') + '<small data-lf-since>Waiting for an answer ' + esc(since(l)) + '</small></div>'; }
 function sigA(l){ return open(l) ? (mayAnswer(l) ? 'a' : 'o') + C.tries(l) + (asked(l) ? 'q' : '') + (BUSY[s(l.id)] ? 'b' : '') + I.holder(l) + C.hasSince(l) : ''; }
@@ -547,7 +550,7 @@ var WL = { k: null, n: 0 };
 /* the next step after 👍 */
 function appt(l){ return /^\d{4}-/.test(s(l && l.apptDate)); }
 function nextHtml(big){ var l = NEXT && I.lead(NEXT.id); if (!l || Date.now() - NEXT.t > 20 * 60000) return ''; var r = null; try { r = F.reason(l); } catch (e) {} if (r && r.how === 'estimate') return ''; if (r && appt(l)) return '';
-  return '<div class="h"><span>👍 ' + esc(NEXT.name) + ' is a good lead. What is next?</span><button type="button" data-lf-nx aria-label="Close">✕</button></div><div class="lf-a' + (big ? ' lf-big' : '') + '"><button type="button" class="x" data-gc-pmappt="' + esc(NEXT.id) + '">📅 Set appointment</button>' + (canEst() ? '<button type="button" class="x" data-lf-mkest="' + esc(NEXT.id) + '">💲 Make the estimate</button>' : '') + '</div>'; }
+  return '<div class="h"><span>👍 ' + esc(NEXT.name) + ' is a good lead. What is next?</span><button type="button" data-lf-nx aria-label="Close">✕</button></div><div class="lf-a' + (big ? ' lf-big' : '') + '"><button type="button" class="lf-x" data-gc-pmappt="' + esc(NEXT.id) + '">📅 Set appointment</button>' + (canEst() ? '<button type="button" class="lf-x" data-lf-mkest="' + esc(NEXT.id) + '">💲 Make the estimate</button>' : '') + '</div>'; }
 function canEst(){ try { return !!(W._gcPortalStage && W._gcPortalStage.can().start); } catch (e) { return false; } }
 function shown(e){ return !!(e && e.getClientRects().length); }
 function put(id, h, fill){ var e = D.getElementById(id); if (!h) { if (e) e.remove(); return null; } css(); if (!e) { e = D.createElement('div'); e.id = id; e.className = 'lf-box'; e.setAttribute('data-gc-keep', '1'); } if (e.contains(D.activeElement) && /INPUT/.test(D.activeElement.tagName)) return e; if (e.querySelector('.gc-bw')) return e; if (e.__h !== h) { e.__h = h; e.innerHTML = h; } fill(e); return e; }
@@ -581,7 +584,8 @@ function paintHome(){
   var fh = D.querySelector('#_gcJobPick.gc-fh .fh-wrap'); if (!shown(fh)) { put('gc-lf-home', ''); return; }
   var L = dueC().filter(function(l){ return !D.querySelector('#gc-nl-field .gc-nl-r[data-id="' + s(l.id).replace(/["\\]/g, '') + '"]'); }), n = nextHtml(true);
   put('gc-lf-home', n || (L.length ? L.slice(0, 3).map(function(l){ var ph = s(l.phone).replace(/[^0-9+]/g, ''); return '<div data-lf-id="' + esc(l.id) + '" style="padding:6px 0"><div class="h"><span>Good or bad? ' + esc(nameOf(l)) + '</span>' + (ph ? '<a href="tel:' + esc(ph) + '" style="text-decoration:none;color:#166534;font:700 14px Arial;padding:10px">📞 Call</a>' : '') + '<button type="button" data-lf-open="' + esc(l.id) + '" style="font-size:14px;color:#241968">Open</button></div>' + (asked(l) ? '<div class="m">How did it go?</div>' : '') + btns(l.id, '', 'lf-big') + '</div>'; }).join('') + (L.length > 3 ? '<div class="m">+ ' + (L.length - 3) + ' more in the To-Do</div>' : '') : ''),
-    function(e){ e.style.margin = '8px 0 10px'; if (e.parentElement === fh) return; var c = D.getElementById('gc-nl-field'); if (c && c.parentElement === fh) c.insertAdjacentElement('afterend', e); else fh.insertBefore(e, fh.firstChild); });
+    function(e){ e.style.margin = '8px 0 10px'; var ra = fh.querySelector(':scope > .gc-ra-top'), q = e.parentElement === fh ? e.previousElementSibling : ra; while (e.parentElement === fh && q && q !== ra && q.id && !q.classList.contains('fh-tiles')) q = q.previousElementSibling;
+      if (e.parentElement === fh && q === ra) return; var c = D.getElementById('gc-nl-field'); if (c && c.parentElement === fh) c.insertAdjacentElement('afterend', e); else if (ra) ra.insertAdjacentElement('afterend', e); else fh.insertBefore(e, fh.firstChild); });
 }
 W._gcTodoExt = Array.isArray(W._gcTodoExt) ? W._gcTodoExt : [];
 W._gcTodoExt.push(function(){ var t0 = ''; try { t0 = W._gcDay ? W._gcDay() : ''; } catch (e) {} css();

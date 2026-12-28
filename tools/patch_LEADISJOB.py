@@ -33,6 +33,7 @@ R = [
  # a job a person deleted is not made a second time by itself; a person may
  ("    if (s(c.pid)) return false;   /* made already (another computer) */", "    if (s(c.pid) && !(W._gcLeadFlow && W._gcLeadFlow.pidGone(c.pid))) return false;   /* made already (another computer); LEADISJOB: a deleted job is no job */"),
  ("    if (!goodLead(l) || (s(l.pid) && liveJob(l.pid)) || MK[l.id] || !inScope(l, c)) return false;", "    if (!goodLead(l) || (s(l.pid) && liveJob(l.pid)) || MK[l.id] || !inScope(l, c)) return false;\n    if (W._gcLeadFlow && (W._gcLeadFlow.jobGone(l) || W._gcLeadFlow.isProject(l))) return false;   /* LEADISJOB: its job was deleted / there is a job already */"),
+ ("    if (SEEN.tried[l.id] || (s(l.pid) && liveJob(l.pid))) return;\n", "    if (SEEN.tried[l.id] || (s(l.pid) && liveJob(l.pid))) return;\n    if (W._gcLeadFlow && W._gcLeadFlow.jobGone(l)) return;   /* LEADISJOB */\n"),
  # the lead page
  (" ln('Estimator', W._gcLeadFlow.estLine(l));", " ln('Project', W._gcLeadFlow.needLine(l)); ln('Estimator', W._gcLeadFlow.estLine(l));"),
 ]

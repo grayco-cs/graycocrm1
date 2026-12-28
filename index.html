@@ -294968,6 +294968,7 @@ function mineScan(){
   var t = Date.now(), c = cut();
   leads().forEach(function(l){
     if (SEEN.tried[l.id] || (s(l.pid) && liveJob(l.pid))) return;
+    if (W._gcLeadFlow && W._gcLeadFlow.jobGone(l)) return;   /* LEADISJOB */
     var a = apprList(l).filter(function(x){ return mine(x) && isFinite(x.at) && t - x.at < MINE_WIN && t - x.at > -60000; })[0];
     if (!a || !goodLead(l) || !inScope(l, c)) return;
     SEEN.tried[l.id] = t;

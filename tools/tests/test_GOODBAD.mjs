@@ -9,13 +9,14 @@ seed([L('U1', { name: 'Website request', contactName: 'Casey Web' }), L('U2', { 
   L('P1', Object.assign({ name: 'Porch for the PM', contactName: 'Pat First' }, mineP)), L('P2', Object.assign({ name: 'Bath for the PM', contactName: 'Sam Second' }, mineP)), L('PBIDQ', Object.assign({}, mineP, { name: 'School bid', gc: 'Other GC', contactName: '', source: 'Bid mail', websiteLead: false, origin: '', leadKind: 'Commercial', type: 'Commercial Reno', bidDue: '2027-02-01T14:00', bidRole: 'sub', stage: 'Estimating' }))], []);
 const three = (A, sel) => ev(A, sel => { const r = document.querySelector(sel); return r ? [...r.querySelectorAll('[data-lf-v],[data-lsa-b]')].filter(b => b.getClientRects().length).map(b => b.textContent.trim()) : null; }, sel);
 const press = async (A, sel) => { const ok1 = await A.page().click(sel, { timeout: 6000 }).then(() => 1, () => 0); await sleep(700); return ok1; };
+const list = v => { if (typeof v === 'string') try { v = JSON.parse(v); } catch (e) {} return Array.isArray(v) ? v : []; };
 const isThree = x => !!x && x.length === 3 && /Good/.test(x[0]) && /Bad/.test(x[1]) && /No answer/.test(x[2]);
 try {
   /* the PM, on his phone, a working day after he got two leads */
   const P = await comp('gb-pm', PM, { mobile: true, viewport: { width: 390, height: 844 } });
   const td = await until(() => ev(P, () => { let k = []; (window._gcTodoExt || []).forEach(f => { try { k = k.concat((f() || []).map(x => x.key + ' ' + x.title)); } catch (e) {} }); return k.filter(x => /Good or bad/.test(x)).length ? k.filter(x => /Good or bad/.test(x)) : null; }), 12000);
   ok(td && td.length === 2 && td.some(x => /Pat First/.test(x)), 'the PM\'s To-Do asks "Good or bad?" for each of his customer leads, not for a bid', td);
-  await ev(P, () => { try { window._setView && window._setView('dashboard'); } catch (e) {} }); await sleep(2500);
+  await waitFor(P, () => !!document.querySelector('#_gcJobPick.gc-fh .fh-wrap'), null, 30000).catch(() => {}); await sleep(2500);
   const h = await until(() => ev(P, () => { const e = document.getElementById('gc-lf-home') || document.getElementById('gc-nl-field'); return e && e.getClientRects().length ? e.textContent.replace(/\s+/g, ' ') : ''; }), 12000); ok(/Good or bad\? Pat First|Porch for the PM/.test(h || ''), 'on top of his phone home', h);
   await shot(P, 'phone-home');
   const b1 = await three(P, '[data-lf-a="P1"]'); ok(isThree(b1), 'with 👍 Good, 👎 Bad and 📵 No answer', b1);
@@ -46,8 +47,8 @@ try {
   for (let i = 0; i < 3; i++) { await press(A, 'tr[data-gcl-id="U3"] [data-lf-v="na"]'); await sleep(1500); }
   const t3 = await ev(A, () => { const e = document.querySelector('tr[data-gcl-id="U3"] .lf-ra'); return e ? e.textContent : ''; }); ok(/No answer 3 times\. A bad lead\?/.test(t3), 'after 3 tries it suggests Bad; the lead stays', t3);
   /* a Google lead: its own answer, one record */
-  await press(A, 'tr[data-gcl-id="G1"] [data-lf-v="bad"]'); await press(A, '.gc-bw [data-bw-pick="2"]'); await press(A, '.gc-bw [data-bw-save]'); c = await until(() => { const l = cloudLead('G1'); return l && l.lsaCheck === 'bad' ? l : null; }, 15000); ok(!!c && /Spam/.test(c.lsaReason) && !c.lwAns && !c.lwNot, 'a Google lead: the same answer Google leads always had, one record', c && [c.lsaCheck, c.lsaReason, c.lwAns]);
-  const tk = (H.cget('gc_office_tasks') || []).filter(x => x && x.leadId === 'G1' && !x.done); ok(tk.length <= 1, 'one dispute reminder at most', tk.map(x => x.id));
+  await press(A, 'tr[data-gcl-id="G1"] [data-lf-v="bad"]'); await press(A, '.gc-bw [data-bw-pick="2"]'); await press(A, '.gc-bw [data-bw-save]'); c = await until(() => { const l = cloudLead('G1'); return l && l.lsaCheck === 'bad' ? l : null; }, 15000); ok(!!c && /Spam/.test(c.lsaReason) && !c.lwAns && !c.lwNot, 'a Google lead: the same answer Google leads always had, one record', c ? [c.lsaCheck, c.lsaReason, c.lwAns] : [cloudLead('G1'), await lead(A, 'G1')]);
+  const tk = list(H.cget('gc_office_tasks')).filter(x => x && x.leadId === 'G1' && !x.done); ok(tk.length <= 1, 'one dispute reminder at most', tk.map(x => x.id));
   /* Good → the project, the next step */
   await press(A, 'tr[data-gcl-id="U1"] [data-lf-v="good"]'); c = await until(() => { const l = cloudLead('U1'); return l && l.lwAns ? l : null; }, 15000); ok(c && c.lwAns.v === 'good' && c.lwGood && c.lwGood.at, 'Good: the same GOOD as a text reply', c && [c.lwAns, c.lwGood]);
   const n2 = await until(() => ev(A, () => { const e = document.getElementById('gc-lf-next'); return e ? e.textContent : ''; }), 9000); ok(/Casey Web is a good lead/.test(n2 || '') && /Set appointment/.test(n2 || ''), 'the next step stays on the page', n2); await shot(A, 'good-next-step');
