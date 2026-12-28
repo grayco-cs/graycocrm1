@@ -58,7 +58,7 @@ async function open(email){
 }
 /* the money boxes above the tabs: label → number (or text) */
 const tiles = A => A.ev(() => { const m = document.querySelector('#root main'), out = {};
-  [...m.querySelectorAll('div')].forEach(d => { if (d.childElementCount || !d.nextElementSibling) return; const l = d.textContent.trim(), v = d.nextElementSibling.textContent.trim();
+  [...m.querySelectorAll('div')].forEach(d => { if (d.childElementCount || !d.nextElementSibling) return; const l0 = d.textContent.trim(), v = d.nextElementSibling.textContent.trim(), l = document.getElementById('gc-five') ? (/^Contracts signed/.test(l0) ? 'Contracted' : ({ 'Spent (job costs)': 'Job Costs', Profit: 'Gross Profit', Margin: 'Gross Margin' })[l0] || l0) : l0;   /* FIVENUM */
     if (/^(Active \d+ · Pipeline \d+|Collected \(cash in\)|Billed \(invoices sent\)|Contracted|Backlog \(unbilled\)|Job Costs|Gross Profit|Gross Margin|Pending Pay)$/.test(l) && !(l in out)) out[l] = /^[−-]?\$/.test(v) ? +v.replace(/[^0-9.]/g, '') * (/^[−-]/.test(v) ? -1 : 1) : v; });
   return out; });
 const head = A => A.ev(() => { const h = document.querySelector('#root h1'); return { h1: h && h.textContent.trim(), sub: h && h.nextElementSibling ? h.nextElementSibling.textContent.trim() : '' }; });
@@ -146,11 +146,12 @@ try {
   const F = await open('office@grayco-cs.com');
   ok(await F.ev(() => (window._gcDashScope && window._gcDashScope.kind()) === 'office' && window._gcDashViews.role() === 'office' && (window._gcDashScope && window._gcDashScope.officeSeesSpent) === true && window._gcSeeSpent() === true), 'Office: the company view; officeSeesSpent on → Spent shown');
   h = await head(F); ok(h.h1 === 'Company Dashboard' && /Company-wide view$/.test(h.sub), 'Office: "Company Dashboard · Company-wide view"', h);
+  ok(Math.abs(await F.ev(() => +document.querySelector('#gc-five [data-five="owed"] b').textContent.replace(/[^0-9.-]/g, '')) - (billedOf(ALL) - paidOf(ALL))) < 0.01, 'Office · Owed to us (first of the five): every open invoice (company)');
+  await clickTab(F, 'This year');
   T = await tiles(F);
   ok(T['Collected (cash in)'] === paidOf(ALL) && T['Billed (invoices sent)'] === billedOf(ALL) && T['Contracted'] === contractOf(ALL), 'Office: company totals', T);
   ok('Job Costs' in T && 'Gross Profit' in T && 'Gross Margin' in T, 'Office: Job Costs / Gross Profit / Gross Margin shown (owner 12/9: "office can see spent and profit too")', T);
-  ok((await tabsOf(F)).join('|') === 'Owed to us|Bills to pay|Costs to confirm', 'Office: its tabs');
-  C = await cards(F); ok(val(C, /^Owed to us/) === billedOf(ALL) - paidOf(ALL), 'Office · Owed to us: every open invoice (company)', C);
+  ok((await tabsOf(F)).join('|') === 'Owed to us|Bills to pay|Costs to confirm|This year', 'Office: its tabs');
   await noScorecard(F, 'Office');
   await shot(F, 'office');
   ok(!F.errs.length && !F.dialogs.length, 'Office: no page errors, no popups', { errs: F.errs, dialogs: F.dialogs });

@@ -105,7 +105,7 @@ const oneJob = async (A, id, test) => {
 };
 const panelInfo = (A, root) => A.ev(r => { const p = document.querySelector(r + ' .gcai'); if (!p) return null; const vis = e => !!e && e.getClientRects().length > 0;
   return { why: (p.querySelector('[data-gcai-why]') || {}).textContent || '', miss: [...p.querySelectorAll('.gcai-r.miss')].map(x => x.getAttribute('data-gcai-row')), red: [...p.querySelectorAll('input.e,select.e')].map(x => x.getAttribute('data-gcai-f')),
-    kind: (p.querySelector('[data-gcai-kind][aria-pressed="true"]') || { getAttribute: () => '' }).getAttribute('data-gcai-kind'), any: !!p.querySelector('[data-gcai-any]'), later: /filled later or by the customer/.test(p.textContent) && /We need from you/.test(p.textContent),
+    kind: (p.querySelector('[data-gcai-kind][aria-pressed="true"]') || { getAttribute: () => '' }).getAttribute('data-gcai-kind'), any: !!p.querySelector('[data-gcai-any]'), later: /asked at the visit/.test(p.textContent),
     vals: Object.fromEntries([...p.querySelectorAll('[data-gcai-f]')].map(x => [x.getAttribute('data-gcai-f'), x.value])), visible: vis(p), wide: document.documentElement.scrollWidth <= window.innerWidth + 1 }; }, root);
 const setF = (A, root, f, v) => A.ev(([r, f, v]) => { const el = document.querySelector(r + ' .gcai [data-gcai-f="' + f + '"]'); if (!el) return false; el.focus();
   const proto = el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, v);
@@ -139,6 +139,7 @@ try {
       none: miss(Object.assign({}, full, { phone: '', email: '' })), badPhone: miss(Object.assign({}, full, { phone: '555-12' })), badMail: miss(Object.assign({}, full, { phone: '', email: 'ann@example' })),
       noLast: miss(Object.assign({}, full, { last: '' })), biz: A.check(Object.assign({}, full, { kind: 'gc', first: '', last: '', company: 'Sample Builders' })).ok, bizNoCo: miss(Object.assign({}, full, { kind: 'pm', company: '' })),
       addr: miss(Object.assign({}, full, { street: 'Elm', city: '', zip: '381' })), empty: miss({}),
+      book: { three: A.check({ first: 'Ann', phone: '9015550123', street: '5 Elm St' }, 'field').ok, empty: A.check({}, 'sendpm').missing.map(m => m.k).join(), bad: A.check({ first: 'Ann', phone: '555-12', street: '5 Elm St' }, 'field').missing.map(m => m.k).join(), conv: A.check({ first: 'Ann', phone: '9015550123', street: '5 Elm St' }, 'convert').ok },
       kinds: [{ isInsurance: true }, { customerType: 'Property manager' }, { leadKind: 'Commercial' }, { leadKind: 'Residential' }, { portalStyle: 'gc' }, { claimNumber: 'C-1' }, {}].map(l => A.kindOfLead(l, null)),
       trade: [{ type: 'Water damage' }, { type: 'Roof replacement' }, { type: 'Kitchen remodel' }, {}].map(l => A.tradeOf(l)),
       parse: [A.parseAddr('123 Main St, Memphis, TN 38103'), A.parseAddr('77 Sample Way, Memphis TN'), A.parseAddr('9 Elm Cove, Bartlett')],
@@ -152,6 +153,7 @@ try {
   ok(R.none === 'contact' && R.badPhone === 'phone' && R.badMail === 'email', 'a mobile OR an e-mail is required, and each is format-checked when typed', [R.none, R.badPhone, R.badMail]);
   ok(R.noLast === 'name' && R.biz === true && R.bizNoCo === 'name', 'first AND last for a person; the company name for a property manager / commercial-GC', [R.noLast, R.biz, R.bizNoCo]);
   ok(R.addr === 'city,street,zip' && R.empty === 'contact,kind,name,street,trade,zip'.split(',').concat(['city']).sort().join(','), 'the job address needs a street (number + name), the city and a 5-digit ZIP; an empty form lists everything', [R.addr, R.empty]);
+  ok(R.book.three && R.book.empty === 'name,contact,street' && R.book.bad === 'phone' && !R.book.conv, 'BOOKTHREE: an appointment needs a name, a phone and the street; ＋ Make it a project still needs everything', R.book);
   ok(R.kinds.join() === 'insurance,pm,gc,homeowner,gc,insurance,', 'the type is pre-filled when the lead already says (insurance / property manager / commercial / residential / GC portal / a claim #), else left to pick', R.kinds);
   ok(R.trade[0] === 'Restoration – Water' && R.trade[1] === 'Roofing' && R.trade[2] === 'Remodel' && R.trade[3] === '' && R.trades.includes('Roofing') && R.trades.includes('Remodel') && !R.trades.includes('Residential') && !R.trades.includes('Insurance claim'), 'the type of work comes from the Leads type list (trades only) and is pre-filled from the lead', R.trade.concat([R.trades]));
   ok(R.parse[0].street === '123 Main St' && R.parse[0].city === 'Memphis' && R.parse[0].state === 'TN' && R.parse[0].zip === '38103' && R.parse[1].city === 'Memphis' && R.parse[1].state === 'TN' && R.parse[1].zip === '' && R.parse[2].city === 'Bartlett', 'an address is read into street / city / state / ZIP', R.parse);
@@ -167,27 +169,28 @@ try {
   await P.page().locator('#gc-spm-land [data-spm-appt]').click(); await sleep(800);
   let pi = await panelInfo(P, '#gc-spm-land [data-spm-f="appt"]');
   ok(!!pi && pi.visible, '📅 Set appointment: the "✅ Before you book" panel is inside the appointment form (inline)', pi);
-  ok(pi && pi.miss.includes('kind') && pi.miss.includes('name') && pi.miss.includes('addr') && pi.miss.includes('trade') && !pi.miss.includes('contact') && pi.red.includes('last') && pi.red.includes('zip') && pi.red.includes('trade') && !pi.red.includes('first'),
-    'the missing ones are marked: customer type, the last name, the ZIP, the type of work (the phone and the first name are there)', pi);
+  ok(pi && !pi.miss.length && !pi.red.length, 'BOOKTHREE: a first name, a phone and a street are there → nothing is marked', pi);
   ok(pi && pi.vals.first === 'Lisa' && pi.vals.phone === '(901) 555-0142' && pi.vals.email === 'lisa.caller@example.com' && pi.vals.street === '9 Elm Cove' && pi.vals.city === 'Bartlett', 'pre-filled from the lead', pi && pi.vals);
   let bs = await btnState(P, '#gc-spm-land [data-spm-saveappt]');
-  ok(bs && bs.disabled && /customer type/.test(pi.why) && /last name/.test(pi.why) && /ZIP/.test(pi.why) && /type of work/.test(pi.why) && pi.why.split('\n').length === 1, '"Save the appointment" is off, with a one-line reason', { bs, why: pi && pi.why });
-  ok(pi && pi.later && !pi.any && pi.wide, 'the rest is "can be filled later or by the customer" (📎 We need from you); no Book anyway for a PM; no sideways scroll on the phone', pi);
+  ok(bs && !bs.disabled && /Ready to book/.test(pi.why), '"Save the appointment" is on', { bs, why: pi && pi.why });
+  ok(pi && pi.later && !pi.any && pi.wide, 'the rest "is asked at the visit"; no Book anyway for a PM; no sideways scroll on the phone', pi);
   /* the phone screenshot: the form with the panel and its missing boxes */
   await P.ev(() => { const p = document.querySelector('#gc-spm-land .gcai'), o = document.getElementById('gc-spm-land'); if (p && o) o.scrollTop = Math.max(0, p.offsetTop - 120); });
   await sleep(500);
   await P.page().screenshot({ path: SHOTS + '/apptinfo_phone.png' }).catch(e => console.log('shot:', e.message));
   ok(fs.existsSync(SHOTS + '/apptinfo_phone.png'), 'phone screenshot: ' + SHOTS + '/apptinfo_phone.png');
   /* a tap on the switched-off button does nothing */
+  await P.page().locator('#gc-spm-land .gcai [data-gcai-f="phone"]').fill('901-55'); await sleep(250);
   await P.ev(() => { const b = document.querySelector('#gc-spm-land [data-spm-saveappt]'); b.click(); }); await sleep(600);
   ok(!cloudSched().length && !(await P.ev(() => (window._crm.schedule || []).some(r => r && r.leadId === 'L-win'))), 'a tap while it is off books nothing');
   /* fill it in, the way a PM does */
+  await P.page().locator('#gc-spm-land .gcai [data-gcai-f="phone"]').fill('901-555-0142'); await sleep(200);
   await P.page().locator('#gc-spm-land .gcai [data-gcai-kind="homeowner"]').click(); await sleep(300);
   await P.page().locator('#gc-spm-land .gcai [data-gcai-f="last"]').fill('Caller'); await sleep(150);
   await P.page().locator('#gc-spm-land .gcai [data-gcai-f="zip"]').fill('38133'); await sleep(150);
   await P.page().locator('#gc-spm-land .gcai [data-gcai-f="trade"]').selectOption('Roofing'); await sleep(300);
   pi = await panelInfo(P, '#gc-spm-land [data-spm-f="appt"]');
-  ok(pi && !pi.miss.length && /Everything the portal and papers need is here/.test(pi.why) && !(await btnState(P, '#gc-spm-land [data-spm-saveappt]')).disabled, 'filled in → no marks, "✓ Everything … is here", Save is on', pi);
+  ok(pi && !pi.miss.length && /Ready to book/.test(pi.why) && !(await btnState(P, '#gc-spm-land [data-spm-saveappt]')).disabled, 'filled in → no marks, "✓ Ready to book", Save is on', pi);
   await P.page().locator('#gc-spm-land .gcai [data-gcai-f="phone"]').fill('555-12'); await sleep(250);
   pi = await panelInfo(P, '#gc-spm-land [data-spm-f="appt"]');
   ok(pi && pi.red.includes('phone') && /10-digit/.test(pi.why) && (await btnState(P, '#gc-spm-land [data-spm-saveappt]')).disabled, 'a phone that is not 10 digits turns it off again ("a 10-digit mobile number")', pi);
@@ -208,10 +211,10 @@ try {
   ok(!!gc && gc.type === 'Homeowner' && gc.zip === '38133' && gc.email === 'lisa.own@example.com' && gc.name === 'Lisa' && gc.lastName === 'Caller', '…its customer: the type, the ZIP and the last name filled in; its own name and e-mail kept', gc);
 
   /* the job: made in the same step, by the Lead Inbox's lead → job conversion */
-  let J = await oneJob(P, 'L-win', j => j.status === 'estimating' && j.client === 'Lisa Caller');
+  let J = await oneJob(P, 'L-win', j => j.status === 'bidding' && j.client === 'Lisa Caller');
   const jw = J.js[0] || {};
-  ok(J.js.length === 1 && jw.leadId === 'L-win' && jw.fromLeadId === 'L-win' && jw.status === 'estimating' && jw.client === 'Lisa Caller' && jw.custKind === 'homeowner' && jw.portalStyle === 'home' && /38133/.test(jw.address || '') && jw.trade === 'Roofing' && d10(jw.clientPhone) === '9015550142',
-    'booking makes exactly ONE job (cloud): tied to the lead (leadId + fromLeadId), Estimating, the panel\'s type / name / phone / address / work', J);
+  ok(J.js.length === 1 && jw.leadId === 'L-win' && jw.fromLeadId === 'L-win' && jw.status === 'bidding' && jw.client === 'Lisa Caller' && jw.custKind === 'homeowner' && jw.portalStyle === 'home' && /38133/.test(jw.address || '') && jw.trade === 'Roofing' && d10(jw.clientPhone) === '9015550142',
+    'booking makes exactly ONE job (cloud): tied to the lead (leadId + fromLeadId), Bidding, the panel\'s type / name / phone / address / work', J);
   ok(jw.graycoOrigin === true && !jw.ownLeadClaim && jw.leadSource, 'the job counts as converted from a GrayCo lead (LEADSRC reads leadId / fromLeadId; graycoOrigin)', { g: jw.graycoOrigin, src: jw.leadSource, via: jw.createdVia });
   const lw2 = await until(() => { const l = cloudLead('L-win'); return l && l.pid === jw.id ? l : null; }, 30000);
   const sw = cloudSched().filter(r => r.leadId === 'L-win');
@@ -232,9 +235,9 @@ try {
     await P.page().selectOption(FS + ' [data-f="with"]', 'l:L-pmco').catch(() => {}); await sleep(600);
     for (let k = 0; k < 8; k++) { pi = await panelInfo(P, FS); if (pi) break; await sleep(500); }
   }
-  ok(pi && pi.kind === 'pm' && pi.vals.company === 'Harbor Rentals LLC' && pi.vals.trade === 'Remodel' && pi.vals.street === '40 Dock St' && pi.vals.city === 'Memphis' && pi.miss.join() === 'addr' && pi.red.join() === 'zip',
-    'with a lead that says property manager / remodel: pre-filled (company, type of work, address); only the ZIP is missing', pi);
-  ok((await btnState(P, FS + ' [data-pmf-a="save"]')).disabled && /ZIP/.test(pi.why), '📅 Add to my schedule is off: "… ZIP"', pi && pi.why);
+  ok(pi && pi.kind === 'pm' && pi.vals.company === 'Harbor Rentals LLC' && pi.vals.trade === 'Remodel' && pi.vals.street === '40 Dock St' && pi.vals.city === 'Memphis' && !pi.miss.length && !pi.red.length,
+    'with a lead that says property manager / remodel: pre-filled (company, type of work, address); nothing is in the way', pi);
+  ok((await btnState(P, FS + ' [data-pmf-a="save"]')).disabled === false, '📅 Add to my schedule is on', pi && pi.why);
   await P.page().selectOption(FS + ' [data-f="with"]', 'j:P1'); await sleep(400);
   ok(await P.ev(fs => !document.querySelector(fs + ' .gcai') && !document.querySelector(fs + ' [data-pmf-a="save"]').disabled, FS), 'with a job (not a lead): no panel, the button is on');
   await P.page().selectOption(FS + ' [data-f="with"]', 'l:L-pmco'); await sleep(400);
@@ -246,7 +249,7 @@ try {
   ok(!!r2 && r2.date === ymd(3) && /38103/.test(r2.address || ''), 'saved: the appointment (cloud) on the lead, with the ZIP in its address', r2 || await P.ev(fs => { const o = document.querySelector(fs), l = (window._crm.leads || []).find(x => x.id === 'L-pmco') || {}; return { st: window._gcApptInfo.stats(), log: window._gcApptInfo.log().slice(-3), form: !!o, with: o && o.querySelector('[data-f="with"]').value, err: o && (o.querySelector('[data-f="err"]') || {}).textContent, dis: o && o.querySelector('[data-pmf-a="save"]').disabled, sheets: [...document.querySelectorAll('.gc-pmf-sheet')].map(x => x.getAttribute('data-pmf-sheet')), lead: { zip: l.zip, appt: l.apptDate, k: l.custKind } }; }, FS));
   const l2 = await until(() => { const l = cloudLead('L-pmco'); return l && l.zip === '38103' ? l : null; }, 30000);
   ok(!!l2 && l2.custKind === 'pm' && l2.portalStyle === 'pm' && l2.company === 'Harbor Rentals LLC' && l2.trade === 'Remodel' && l2.type === 'Kitchen remodel' && d10(l2.phone) === '9015550160', '…and the lead: property manager, the company, the ZIP, the type of work (its own type kept)', l2 && { k: l2.custKind, ps: l2.portalStyle, z: l2.zip, ty: l2.type });
-  J = await oneJob(P, 'L-pmco', j => j.status === 'estimating');
+  J = await oneJob(P, 'L-pmco', j => j.status === 'bidding');
   ok(J.js.length === 1 && J.js[0].custKind === 'pm' && J.js[0].portalStyle === 'pm' && J.js[0].client === 'Harbor Rentals LLC' && /38103/.test(J.js[0].address || ''), 'GrayCo Field: the booking made one job for the lead — property manager, the company, the ZIP', J);
   /* ＋ A new customer */
   await P.ev(() => { document.querySelectorAll('.gc-ra-sheet').forEach(o => o.remove()); window._gcPmField.appt({}); });
@@ -255,7 +258,7 @@ try {
   await P.page().selectOption(FS + ' [data-f="with"]', 'new'); await sleep(500);
   pi = await panelInfo(P, FS);
   const hidden = await P.ev(fs => ['cname', 'cphone', 'cemail', 'caddr'].every(f => { const e = document.querySelector(fs + ' [data-f="' + f + '"]'); return e && !e.getClientRects().length; }), FS);
-  ok(pi && pi.miss.length >= 5 && hidden && (await btnState(P, FS + ' [data-pmf-a="save"]')).disabled, '＋ A new customer: the panel asks for everything (its name / phone / e-mail / address boxes are the panel\'s), the button off', { pi, hidden });
+  ok(pi && pi.miss.join() === 'name,contact,addr' && hidden && (await btnState(P, FS + ' [data-pmf-a="save"]')).disabled, '＋ A new customer: the panel asks for the name, phone and address (its name / phone / e-mail / address boxes are the panel\'s), the button off', { pi, hidden });
   await P.page().locator(FS + ' .gcai [data-gcai-kind="insurance"]').click(); await sleep(250);
   for (const [f, v] of [['first', 'Nora'], ['last', 'Newman'], ['email', 'nora.newman@example.com'], ['street', '88 Birch Rd'], ['city', 'Germantown'], ['state', 'TN'], ['zip', '38138']]) { await P.page().locator(FS + ' .gcai [data-gcai-f="' + f + '"]').fill(v); await sleep(80); }
   await P.page().locator(FS + ' .gcai [data-gcai-f="trade"]').selectOption('Restoration – Water'); await sleep(300);
@@ -269,7 +272,7 @@ try {
   ok(!!nl && cloudSched().some(r => r.leadId === nl.id), '…and its appointment is on the schedule');
   const nc = await until(() => { const c = (cget('customers') || []).find(x => x && x.name === 'Nora Newman'); return c && c.type ? c : null; }, 30000);
   ok(!!nc && nc.type === 'Insurance claim' && nc.zip === '38138', '…and the new customer is typed "Insurance claim"', nc || { cloud: (cget('customers') || []).map(c => c && [c.id, c.name, c.type, c.zip]), local: await P.ev(() => (window._crm.customers || []).map(c => c && [c.id, c.name, c.type, c.zip])), lead: nl && [nl.customerId] });
-  J = nl ? await oneJob(P, nl.id, j => j.status === 'estimating') : { js: [] };
+  J = nl ? await oneJob(P, nl.id, j => j.status === 'bidding') : { js: [] };
   ok(J.js.length === 1 && J.js[0].isInsurance === true && J.js[0].custKind === 'insurance' && J.js[0].client === 'Nora Newman' && J.js[0].clientEmail === 'nora.newman@example.com', '…and one job for the new customer\'s lead (insurance claim)', J);
   ok(!P.dialogs.length, 'PM: no dialogs', P.dialogs);
   const perrs = P.errs.filter(e => !/favicon|ERR_|net::|Failed to load resource|Failed to fetch/i.test(String(e)));
@@ -293,7 +296,7 @@ try {
   await waitFor(O, () => { const o = document.getElementById('gc-spm-land'); return o && /Pat/.test(o.innerText) ? 1 : 0; }, null, 60000);
   await O.page().locator('#gc-spm-land [data-spm-appt]').click(); await sleep(800);
   pi = await panelInfo(O, '#gc-spm-land [data-spm-f="appt"]');
-  ok(pi && pi.kind === 'homeowner' && pi.miss.includes('name') && pi.miss.includes('addr') && pi.miss.includes('trade') && pi.any && (await btnState(O, '#gc-spm-land [data-spm-saveappt]')).disabled, 'desk, the lead window: the panel marks what is missing; Save off; the owner sees "Book anyway…"', pi);
+  ok(pi && pi.kind === 'homeowner' && pi.miss.join() === 'addr' && !pi.any && (await btnState(O, '#gc-spm-land [data-spm-saveappt]')).disabled, 'desk, the lead window: the panel marks what is missing; Save off', pi);
   await O.ev(() => { const p = document.querySelector('#gc-spm-land .gcai'), o = document.getElementById('gc-spm-land'); if (p && o) o.scrollTop = Math.max(0, p.offsetTop - 220); }); await sleep(500);
   await O.page().screenshot({ path: SHOTS + '/apptinfo_desktop.png' }).catch(e => console.log('shot:', e.message));
   ok(fs.existsSync(SHOTS + '/apptinfo_desktop.png'), 'desktop screenshot: ' + SHOTS + '/apptinfo_desktop.png');

@@ -69,8 +69,9 @@ try {
   await A.ev(() => window._setView('dashboard')); await sleep(4000);
   const tiles = () => A.ev(() => {
     const L = ['Collected (cash in)', 'Billed (invoices sent)', 'Contracted', 'Backlog (unbilled)', 'Job Costs'], out = {};
+    const AL = { Contracted: /^Contracts signed/, 'Backlog (unbilled)': /^Backlog/, 'Job Costs': /^Spent \(job costs\)$/, 'Gross Profit': /^Profit$/, 'Gross Margin': /^Margin$/ };   /* FIVENUM: the company view shows these once, in the This year tab */
     const els = [...document.querySelectorAll('#root div')];
-    L.forEach(l => { const e = els.find(x => x.childElementCount === 0 && x.textContent.trim() === l); out[l] = e && e.nextElementSibling ? e.nextElementSibling.textContent.trim() : null; });
+    L.forEach(l => { const is = t => t === l || !!(AL[l] && AL[l].test(t)), e = els.find(x => x.childElementCount === 0 && is(x.textContent.trim())); out[l] = e && e.nextElementSibling ? e.nextElementSibling.textContent.trim() : null; });
     return out;
   });
   const pick = y => A.ev(y => { const s = [...document.querySelectorAll('select')].find(x => [...x.options].some(o => o.value === '2023')); const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(s, String(y)); s.dispatchEvent(new Event('change', { bubbles: true })); }, y);
