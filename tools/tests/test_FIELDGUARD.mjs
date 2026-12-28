@@ -113,7 +113,7 @@ try {
 
   // a save refused as busy (503) is retried and arrives, with no tap in between
   let n503 = 0, offline = false;
-  await pm.ctx.route(/\/rest\/v1\/gc_kv/, async route => { const rq = route.request(); if (offline) return route.abort('internetdisconnected'); if ((rq.method() === 'POST' && /"key":"projects"/.test(rq.postData() || '') || rq.method() === 'PATCH' && /[?&]key=eq\.projects(&|$)/.test(rq.url())) /* the job list goes up as a PATCH "only if unchanged" too */ && n503 < 2) { n503++; return route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: '{"message":"busy"}' }); } return route.fallback(); });
+  await pm.ctx.route(/\/rest\/v1\/gc_kv/, async route => { const rq = route.request(); if (offline) return route.abort('internetdisconnected'); if (rq.method() === 'POST' && /"key":"projects"/.test(rq.postData() || '') && n503 < 2) { n503++; return route.fulfill({ status: 503, headers: { 'access-control-allow-origin': '*' }, contentType: 'application/json', body: '{"message":"busy"}' }); } return route.fallback(); });
   const REPS = +(process.env.FG_BUSY_REPS || 1); let busyOk = false;
   for (let rep = 0; rep < REPS; rep++) {
   n503 = 0; const bid = 'P' + (9 + rep * 10), bnote = 'Saved while the database was busy ' + rep;

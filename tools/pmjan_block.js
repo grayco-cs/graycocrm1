@@ -170,24 +170,17 @@ W._gcDocShareRef = function(pid, name, data){
 function noteTxt(v){ return s(v).replace(/\r/g, '').trim(); }
 function lines(v){ return noteTxt(v).split('\n').map(function(x){ return x.trim(); }).filter(Boolean); }
 function has(notes, t){ var L = lines(t); if (!L.length) return true; var N = {}; lines(notes).forEach(function(x){ N[x] = 1; }); return L.every(function(x){ return N[x]; }); }   /* whole lines, never a part of a longer line */
-/* patch NOTETAIL: the lines of was in notes, replaced by t (null: they are not there) */
-function swapLines(notes, was, t){ var N = s(notes).split('\n'), W1 = lines(was), i, j; if (!W1.length) return null; for (i = 0; i + W1.length <= N.length; i++) { for (j = 0; j < W1.length && N[i + j].replace(/\r/g, '').trim() === W1[j]; j++); if (j === W1.length) { N.splice(i, j, noteTxt(t)); return N.join('\n'); } } return null; }
 /* a job's notes changed from prev to next by a person (the job writer, the disk's edit stamp): the added text is an entry; an entry
    whose line a person took out is marked removed (never put back) */
 function onJobNoteEdit(rec, prev, next, at, by){
   try {
     if (!rec || typeof rec !== 'object') return;
     prev = s(prev); next = s(next); if (prev === next) return;
-    var list = arr(rec.noteAdds).slice(), ch = false, was = '', tail = next.slice(prev.length);
-    if (prev && next.indexOf(prev) === 0 && noteTxt(tail) && !/\n\s*$/.test(prev) && !/^[ \t\r]*\n/.test(tail)) {   /* patch NOTETAIL: typed on at the end of the last line */
-      var i0 = prev.lastIndexOf('\n') + 1; was = noteTxt(prev.slice(i0)); var full = noteTxt(next.slice(i0)), own = false;
-      if (was) { list = list.map(function(e){ if (own || !e || e.removed || !e.t || s(e.by) !== s(by) || lines(e.t).pop() !== was || !(Date.parse(at) - Date.parse(s(e.editedAt || e.at)) < 90000)) return e; own = ch = true;   /* still typing: the same entry */ return Object.assign({}, e, { t: (lines(e.t).slice(0, -1).concat([full]).join('\n')).slice(0, 4000), was: arr(e.was).concat([e.t]).slice(-6), editedAt: at }); });
-        if (own) was = ''; tail = own ? '' : full; }
-    }
+    var list = arr(rec.noteAdds).slice(), ch = false;
     list = list.map(function(e){ if (e && !e.removed && e.t && !has(next, e.t)) { ch = true; return Object.assign({}, e, { removed: true, removedAt: at, removedBy: by }); } return e; });
-    var add = next.indexOf(prev) === 0 ? noteTxt(tail) : '';
+    var add = next.indexOf(prev) === 0 ? noteTxt(next.slice(prev.length)) : '';
     if (add && !list.some(function(e){ return e && !e.removed && noteTxt(e.t) === add; })) {
-      var ne = { id: 'NA_' + Date.parse(at).toString(36) + Math.random().toString(36).slice(2, 7), t: add.slice(0, 4000), at: at, by: s(by) }; if (was) { ne.was = [was]; list.forEach(function(e){ if (e && e.removedAt === at && e.t && lines(e.t).pop() === was) ne.was = arr(e.was).concat(ne.was).slice(-6); }); } list.push(ne); ch = true;
+      list.push({ id: 'NA_' + Date.parse(at).toString(36) + Math.random().toString(36).slice(2, 7), t: add.slice(0, 4000), at: at, by: s(by) }); ch = true;
     }
     if (ch) rec.noteAdds = list.slice(-120);
   } catch (e) {}
@@ -214,7 +207,7 @@ function fillJobs(out, a, b){
     if (!miss.length && !needList) continue;
     var o = Object.assign({}, r);
     if (needList) o.noteAdds = nextList.slice(-120);
-    if (miss.length) { miss.sort(function(x, y){ return s(x.at) < s(y.at) ? -1 : s(x.at) > s(y.at) ? 1 : (s(x.id) < s(y.id) ? -1 : 1); }); o.notes = miss.reduce(function(n, e){ for (var w = arr(e.was).length - 1; w >= 0; w--) { var sw = swapLines(n, e.was[w], e.t); if (sw !== null) return sw; } return (noteTxt(n) ? s(n).replace(/\s+$/, '') + '\n' : '') + noteTxt(e.t); }, s(r.notes)); }
+    if (miss.length) { miss.sort(function(x, y){ return s(x.at) < s(y.at) ? -1 : s(x.at) > s(y.at) ? 1 : (s(x.id) < s(y.id) ? -1 : 1); }); o.notes = miss.reduce(function(n, e){ return (noteTxt(n) ? s(n).replace(/\s+$/, '') + '\n' : '') + noteTxt(e.t); }, s(r.notes)); }
     (res = res || out.slice())[i] = o; NM.jobs++;
   }
   return res || out;
@@ -776,9 +769,8 @@ W._gcUpHash = { stats: function(){ return Object.assign({ known: Object.keys(KNO
       var body, rows; try { body = JSON.parse(init.body); } catch (e) { return below.apply(this, arguments); }
       rows = Array.isArray(body) ? body : [body];
       var send = [], hs = [];
-      var set = rows.some(function(r){ return r && /__manifest$/.test(s(r.key)); });   /* patch PIECESEND: the pieces of one set go together */
       rows.forEach(function(r){
-        if (set || !r || typeof r !== 'object' || !r.key || !('value' in r) || NOSKIP.test(s(r.key))) { send.push(r); hs.push(null); return; }
+        if (!r || typeof r !== 'object' || !r.key || !('value' in r) || NOSKIP.test(s(r.key))) { send.push(r); hs.push(null); return; }
         var h = ''; try { h = hashOf(r.value); } catch (e) { h = ''; }
         if (h && KNOWN[s(r.key)] === h) { UH.skipped++; try { UH.bytesSaved += JSON.stringify(r.value).length; } catch (e) {} return; }
         send.push(r); hs.push(h);

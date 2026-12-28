@@ -207,7 +207,7 @@ function tableHtml(L){
 }
 function msgOf(rec){
   var t = s(rec.text || rec.body || rec.message);
-  if (!t && s(rec.html)) { try { var d = D.createElement('div'); d.innerHTML = String(rec.html).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ''); t = s(d.textContent); } catch (e) {} }
+  if (!t && s(rec.html)) { try { t = s(window._gcPlain(rec.html)); /* patch DOORGUARD */ } catch (e) {} }
   return t;
 }
 function fieldsHtml(rec, depth){

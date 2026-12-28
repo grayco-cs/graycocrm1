@@ -95,7 +95,7 @@ async function staffAuth(event){
     const r = await fetch(sbUrl() + '/rest/v1/gc_staff?select=*&email=eq.' + encodeURIComponent(email), { headers: H() });
     if (r.ok) { listed = true; const rows = await r.json(); row = Array.isArray(rows) && rows[0]; if (row && row.active !== false) { role = low(row.role || 'staff'); name = s(row.name); } }
   } catch (e) {}
-  if (!listed && s(process.env.STAFF_EMAILS).split(',').map(low).indexOf(email) > -1) role = 'staff';
+  if (!listed) return { ok: false, statusCode: 503, error: 'The staff list could not be read just now. Try again in a minute.' };   /* patch DOORGUARD */
   if (!role) return { ok: false, statusCode: 403, error: 'This account (' + email + ') is not on the GrayCo staff list.' };
   const who = { ok: true, email: email, role: role, name: name, profile: row ? s(row.profile) : '', mkt_active: !!(row && row.mkt_active) };
   who.admin = SR().isAdmin(who);

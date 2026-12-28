@@ -120,7 +120,6 @@ function diff(key, list, base, opts){
       var h = fh(r[f]);
       if (b && b.f && b.f[f] === h) return;
       e.f[f] = r[f]; e.was[f] = b && b.f ? (b.f[f] || fh(undefined)) : null; e.at[f] = fieldStamp(r, f) || nowI;
-      var w = opts.itemsWas ? itemsWas(opts.itemsWas(id, f), r[f]) : null; if (w) { e.iw = e.iw || {}; e.iw[f] = w; }
     });
     if (!Object.keys(e.f).length) return;
     if (isObj(r._fe)) { var fe = {}; Object.keys(e.f).forEach(function(f){ if (r._fe[f]) fe[f] = r._fe[f]; }); if (Object.keys(fe).length) e.fe = fe; }
@@ -128,45 +127,12 @@ function diff(key, list, base, opts){
   });
   return out;
 }
-/* a tick on one line of a list (an RFI answered, a punch item done) carries no time of its own, so against a newer copy it was taken for the older
-   one and was gone: what each changed part of a line was before → { line id: { part: [hash] } } (was = the list both had) */
-function itemsWas(was, v){
-  if (!isIdList(was) || !isIdList(v)) return null;
-  var o = null, m = {}; was.forEach(function(x){ m[s(x.id)] = x; });
-  v.forEach(function(x){ var k = s(x.id), y = m[k]; if (!y) return;
-    Object.keys(Object.assign({}, y, x)).forEach(function(p){ var h = fh(y[p]); if (h === fh(x[p])) return; o = o || {}; (o[k] = o[k] || {})[p] = [h]; }); });
-  return o;
-}
-/* c = the cloud's list, v = ours: every line of both; on a line changed here, our changed parts go onto the cloud's line where the cloud still has
-   what we changed (or our line is the newer one) */
-function linesJoin(c, v, iw){
-  var out = notesUnion(c, v), cm = {}, vm = {}; c.forEach(function(x){ cm[s(x.id)] = x; }); v.forEach(function(x){ vm[s(x.id)] = x; });
-  return out.map(function(x){
-    var k = s(x.id), w = iw && iw[k], a = cm[k], b = vm[k]; if (!w || !a || !b) return x;
-    var newer = itemTs(b) > itemTs(a), o = Object.assign({}, a);
-    Object.keys(w).forEach(function(p){ if (!newer && w[p].indexOf(fh(a[p])) < 0) return; if (b[p] === undefined) delete o[p]; else o[p] = b[p]; });
-    return o;
-  });
-}
-/* changed and changed back before it went up: that part is no change any more, or the first change would come back later. Only asked while nothing
-   came in from the cloud since the entry was made (base = the same base), so what the list says is what the person made of it */
-function takenBack(o, key, list, base){
-  if (!base || !Array.isArray(list)) return 0; var at = {}, n = 0; list.forEach(function(r){ var id = idOf(r); if (id) at[id] = r; });
-  Object.keys(o.items).forEach(function(k){
-    var e = o.items[k], r = e.k === key && at[e.id], b = r && base[e.id]; if (!b || e.isNew) return;
-    Object.keys(e.f).forEach(function(f){ if (!e.was || e.was[f] == null || e.was[f] !== (b.f[f] || fh(undefined)) || fh(r[f]) !== e.was[f]) return;
-      delete e.f[f]; delete e.was[f]; delete e.at[f]; if (e.iw) delete e.iw[f]; if (e.fe) delete e.fe[f]; n++; });
-    if (!Object.keys(e.f).length) delete o.items[k];
-  });
-  return n;
-}
 /* a second change of the same record: newest field wins, the first base and first time are kept */
 function mergeEntry(p, n){
   if (!p) return n;
   var e = { k: p.k, id: p.id, f: Object.assign({}, p.f), was: Object.assign({}, p.was), at: Object.assign({}, p.at), u: maxS(p.u, n.u), t: Math.min(+p.t || +n.t, +n.t || +p.t), why: n.why || p.why };
   if (p.isNew || n.isNew) e.isNew = true;
   if (p.fe || n.fe) e.fe = Object.assign({}, p.fe || {}, n.fe || {});
-  if (p.iw || n.iw) { e.iw = JSON.parse(JSON.stringify(p.iw || {})); Object.keys(n.iw || {}).forEach(function(f){ var F = e.iw[f] = e.iw[f] || {}; Object.keys(n.iw[f]).forEach(function(i){ var L = F[i] = F[i] || {}; Object.keys(n.iw[f][i]).forEach(function(k){ L[k] = (L[k] || []).concat(n.iw[f][i][k].filter(function(h){ return !(L[k] && L[k].indexOf(h) > -1); })).slice(-6); }); }); }); }
   Object.keys(n.f).forEach(function(f){
     if (!(f in e.f) || s(n.at[f]) >= s(e.at[f])) { e.f[f] = n.f[f]; e.at[f] = n.at[f]; }
     if (!(f in e.was)) e.was[f] = n.was[f];
@@ -200,7 +166,7 @@ function applyEntry(cur, e, tombs){
     var c = cur[f], v = e.f[f], hc = fh(c), hv = fh(v);
     if (hc === hv) return;
     var next, take = false;
-    if (isIdList(c) && isIdList(v)) { next = linesJoin(c, v, e.iw && e.iw[f]); take = fh(next) !== hc; }
+    if (isIdList(c) && isIdList(v)) { next = notesUnion(c, v); take = fh(next) !== hc; }
     else if (e.was && e.was[f] != null && hc === e.was[f]) { next = v; take = true; }   /* the cloud did not change it since: ours */
     else if (s(e.at[f]) >= fieldStamp(cur, f)) { next = v; take = true; }              /* both changed: the newer */
     if (!take) return;
@@ -432,7 +398,7 @@ function guardList(inc, cur, recent, join){
 }
 
 return { META: META, HARD: HARD, REASON_WORDS: REASON_WORDS, LIST_LABEL: LIST_LABEL, ALERT_AGE_MS: ALERT_AGE_MS, ALERT_GAP_MS: ALERT_GAP_MS,
-  stable: stable, fnv: fnv, fh: fh, idOf: idOf, stampOf: stampOf, fieldStamp: fieldStamp, archivedAt: archivedAt, baseOf: baseOf, takenBack: takenBack, recHash: recHash,
+  stable: stable, fnv: fnv, fh: fh, idOf: idOf, stampOf: stampOf, fieldStamp: fieldStamp, archivedAt: archivedAt, baseOf: baseOf, recHash: recHash,
   notesUnion: notesUnion, isIdList: isIdList, liftTombs: liftTombs, guardList: guardList, diff: diff, mergeEntry: mergeEntry, applyEntry: applyEntry, applyEntries: applyEntries, reflected: reflected,
   newOutbox: newOutbox, okOutbox: okOutbox, addEntries: addEntries, setReason: setReason, pending: pending, keysOf: keysOf, markSent: markSent, park: park,
   summary: summary, classify: classify, alertPlan: alertPlan, told: told, cleared: cleared, statusOf: statusOf, cleanStatus: cleanStatus,

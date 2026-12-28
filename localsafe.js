@@ -131,28 +131,13 @@ function hookSet(){
   };
   w.__ls = true; try { W.idbSet = w; } catch (e) { return false; } SET_ON = W.idbSet === w; return SET_ON;
 }
-/* no signal: many screens write their list to the device directly, not through window.idbSet. Nothing is sent then, so nothing fails either, and at the
-   next signal the cloud's newer copy of that job came in over the change. Every write of a record list with no signal is looked at here */
-/* a copy came in from the cloud while a change of that list still waits: the change goes onto it (at most every 5 s, never on a timer of its own) */
-var againT = 0;
-function again(k){
-  if (againT || !firstPull || stale() || navigator.onLine === false || !C.pending(OB, k).length) return;
-  againT = 1; NST.call(W, function(){ againT = 0; if (!flushing && C.pending(OB).length) flush('pull'); }, Math.max(1500, 5000 - (nowMs() - lastFlush.at)));
-}
-function hookPut(){
-  try {
-    var P = W.IDBObjectStore && W.IDBObjectStore.prototype, put = P && P.put; if (!put || put.__ls) return;
-    var w = function(v, k){ try { if (this.name === 'kv' && TRACK[k] && Array.isArray(v) && navigator.onLine === false && signedIn()) capture(k, 'offline', v); } catch (e) {} return put.apply(this, arguments); };
-    w.__ls = true; P.put = w;
-  } catch (e) {}
-}
 function hookSee(){
   var f = W._gcsvSeeCloud;
   if (typeof f !== 'function' || f.__ls) return !!(f && f.__ls);
   var w = function(key, list){
     var r = f.apply(this, arguments);
     try {
-      var k = s(key); setBase(k, list); onPull(); if (TRACK[k]) again(k);
+      var k = s(key); setBase(k, list); onPull();
       if (TRACK[k] && LAST[k]) idbGet(k).then(function(l){ if (Array.isArray(l)) seenList(k, l, 'pull'); });   /* the pull's own write may not pass through window.idbSet */
     } catch (e) {}
     return r;
@@ -161,7 +146,7 @@ function hookSee(){
 }
 
 /* ── 1. capture ── */
-var CAP = {}, LASTSIG = {}, CAPB = {};   /* CAPB: the base the last capture of a list was made against */
+var CAP = {}, LASTSIG = {};
 function sigOf(v){ try { return C.fnv(JSON.stringify(v)); } catch (e) { return String(Math.random()); } }
 function capture(k, why, v){
   if (off) return Promise.resolve(0);
@@ -176,17 +161,13 @@ function capture(k, why, v){
 }
 var CHAIN = {};
 function w0(k){ return CHAIN[k] || Promise.resolve(); }
-/* the job's list as this device and the cloud both had it last (nothing while the screen has not shown all of it yet) */
-function jobWas(id, f){ try { var J3 = W._gcJob3, b = J3 && J3.base(id); return b && !(J3.behind && J3.behind(id, f)) ? b[f] : null; } catch (e) { return null; } }
 function doCapture(k, why, v){
   return Promise.resolve(SEEDP).then(function(){ return BASEP[k]; }).then(function(){ return v !== undefined && Array.isArray(v) ? v : idbGet(k); }).then(function(list){
     if (list == null) return 0;
     var now = nowMs(), sig = sigOf(list);
     if (LASTSIG[k] === sig && C.pending(OB, k).length) { C.setReason(OB, k, why, now); return save().then(function(){ after(); return 0; }); }
-    var es = C.diff(k, list, BASE[k] || null, { now: now, since: ACK[k] || iso(now - 24 * 3600e3), why: why, itemsWas: k === 'projects' ? jobWas : null });
+    var es = C.diff(k, list, BASE[k] || null, { now: now, since: ACK[k] || iso(now - 24 * 3600e3), why: why });
     LASTSIG[k] = sig;
-    if (BASE[k] && CAPB[k] === BASE[k]) C.takenBack(OB, k, list, BASE[k]);
-    CAPB[k] = BASE[k] || null;
     C.addEntries(OB, es, why, now); C.setReason(OB, k, why, now);
     return save().then(function(){ after(); return es.length; });
   });
@@ -198,7 +179,7 @@ function failed(k, why, st){ return capture(k, C.classify(st, { online: navigato
 var lastSaveFlush = 0;
 function ok(k){
   k = norm(k); if (!k) return;
-  UPOK[k] = nowMs(); ACK[k] = iso(nowMs()); LSset('gc_localsafe_ack', JSON.stringify(ACK));
+  ACK[k] = iso(nowMs()); LSset('gc_localsafe_ack', JSON.stringify(ACK));
   delete BASE[k]; LASTSIG[k] = '';
   idle(function(){ idbGet(k).then(function(l){ if (Array.isArray(l) && TRACK[k] && !C.pending(OB, k).length) BASE[k] = C.baseOf(l); }); });   /* this device's copy is the cloud's now */
   if (firstPull && !digested) digest();
@@ -215,16 +196,6 @@ function current(){ flush('current'); }
 var flushing = null, lastFlush = { at: 0, why: '' };
 function tombs(){ try { return (W._gcTombstones ? W._gcTombstones() : jparse(LSget('gc_tombstones') || '{}', {})) || {}; } catch (e) { return {}; } }
 function unsentMap(){ var m = {}; try { (W._gcUnsent ? W._gcUnsent() : []).forEach(function(x){ if (x && x.key) m[x.key] = x; }); } catch (e) {} try { (W._gcSending ? W._gcSending() : []).forEach(function(x){ if (x && x.key) m[x.key] = Object.assign({ sending: 1 }, m[x.key] || {}); }); } catch (e) {} return m; }
-/* "sent" only when the cloud has it: an upload of that list went through since the try began (UPOK), or the cloud's copy as last read says the same.
-   This device's own list carrying the change is not enough: with the signal just back a send could be skipped (a read was running), the change was
-   taken off the waiting list, and the read then put the cloud's copy over it */
-var UPOK = {};
-function inCloud(k, e, list){
-  if (e.id === '*' || !Array.isArray(list)) return true;
-  if (UPOK[k] && UPOK[k] >= (flushing ? lastFlush.at : +e.whyAt || 0)) return true;
-  var b = BASE[k] && BASE[k][e.id], r = list.filter(function(x){ return C.idOf(x) === e.id; })[0];
-  return !!b && !!r && Object.keys(e.f).every(function(f){ return (b.f[f] || C.fh(undefined)) === C.fh(r[f]); });
-}
 function verify(keys, settle){
   var U = unsentMap(), T = tombs(), now = nowMs();
   return keys.reduce(function(p, k){
@@ -236,12 +207,12 @@ function verify(keys, settle){
         /* QUIETCRM: "nothing to change" is sent only when the list really carries it — an edit set aside (archived / deleted later, gone from the
            list) is kept in the backup, and a list that could not be read settles nothing (both were marked sent before) */
         var done = [];
-        C.pending(OB, k).forEach(function(e){ var r = C.applyEntries(list, [e], T); if (r.changed) return; if (!r.skipped.length) { if (inCloud(k, e, list) || (settle && navigator.onLine !== false && (e.unsure = (+e.unsure || 0) + 1) >= 5)) done.push(e.id); return; } if (Array.isArray(list)) C.park(OB, k, e.id, r.skipped[0].why, now); });
+        C.pending(OB, k).forEach(function(e){ var r = C.applyEntries(list, [e], T); if (r.changed) return; if (!r.skipped.length) { done.push(e.id); return; } if (Array.isArray(list)) C.park(OB, k, e.id, r.skipped[0].why, now); });
         if (done.length) C.markSent(OB, k, done, now);
         /* LSSETTLE (owner 12/22: 381 "unsent" on 12/17, still 376 five days later): this whole list is in the cloud (nothing of it is waiting),
            yet the change still does not match — the CRM itself rewrites that field on every save. After 3 such rounds it is done: out of the
            queue, kept with its change in the backup (Restore from team devices). */
-        if (settle && navigator.onLine !== false && Array.isArray(list)) C.pending(OB, k).forEach(function(e){ if (e.unsure && !C.applyEntries(list, [e], T).changed) return; e.settle = (+e.settle || 0) + 1; if (e.settle >= 3) C.park(OB, k, e.id, 'settled', now); });
+        if (settle && navigator.onLine !== false && Array.isArray(list)) C.pending(OB, k).forEach(function(e){ e.settle = (+e.settle || 0) + 1; if (e.settle >= 3) C.park(OB, k, e.id, 'settled', now); });
       });
     });
   }, Promise.resolve()).then(save);
@@ -526,7 +497,7 @@ var API = W._gcLocalSafe = {
   gone: function(){ return goneLoad().then(function(){ return Object.keys(GONE); }); },
   ready: function(){ return load(); }, _log: function(){ return LOG.slice(); }, guarded: function(){ return JSON.parse(JSON.stringify(GUARDED)); }, _ob: function(){ return OB; }, _base: function(k){ return BASE[k]; }
 };
-try { hookSee(); hookSet(); hookPut(); } catch (e) {}   /* before this open's first pull */
+try { hookSee(); hookSet(); } catch (e) {}   /* before this open's first pull */
 try { liftLocal(restoresKept()); } catch (e) {}
 if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', startup); else startup();
 })(typeof window !== 'undefined' ? window : null);

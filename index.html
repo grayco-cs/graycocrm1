@@ -23,6 +23,137 @@ W._gcDay = function(add, from){
 };
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
+<script id="gc-patch-doorguard">
+/* __GC_PATCH_DOORGUARD__ — words that come from outside GrayCo (a website form, an e-mail, a text, a sub's sign-up) are only ever words in the CRM.
+   First in the page, so every answer from the cloud passes here before a screen draws it:
+     • a name, a message, a note … that carries an active tag, an "on…=", a "javascript:" or a button's command gets the shared clean() rule (the same
+       lines as netlify/functions/_lib/doorguard.js, word for word). Only that one text is written again, in its place: every other letter of the answer,
+       the other rows, measurements, quotes, saved pages and e-mail bodies stay as they came (tools/tests/test_DOORWORDS_fn.mjs).
+     • _gcEsc(v): text for a screen.  _gcPlain(html): the words of an e-mail, read without opening its pictures or scripts.
+     • the PDF reader never builds code from a PDF's own fonts. */
+(function(W){
+if (W._gcSafeIn) return;
+/* ══ the shared rule: _lib/doorguard.js has these lines word for word ══ */
+function clean(v){
+  v = String(v).replace(/<(?=[a-z!\/?])(?![a-z0-9._%+-]+@[a-z0-9.-]+>)/gi, '\u2039'); return soft(v, 1);
+}
+/* the code only: an "on…=" in a tag, a "javascript:", and a quote that ends a button's text and goes on with a command. A measurement (12'); a quoted
+   'word'); a style's url('a.png'); and words such as only, onsite, once stay letter for letter. */
+var WS = '(?:\\s|\\\\+[ntrf])*', ONW = '(?:^|[^?&\\w-]|\\\\[ntrf])on(?!(?:ly|ce|to|es?|line|set|site|going|wards?|board|ions?|yx|shore|stage|us|sale|hand|call|demand|street|screen|top)\\b)[a-z]{3,24}' + WS + '=';
+var ON = new RegExp(ONW, 'i'), ONG = new RegExp('(' + ONW.slice(0, -1) + ')=', 'gi'), JSW = 'javascript'.replace(/[a-z](?=[a-z])/g, '$&' + WS) + WS, JS = new RegExp(JSW + ':', 'i'), JSG = new RegExp('(' + JSW + '):', 'gi');
+/* signs written as a code (&#39; &lpar;): a button's command reads them as the sign itself */
+var SGN = { colon: ':', tab: '\t', newline: '\n', apos: "'", lpar: '(', rpar: ')', grave: '`', lsqb: '[', lbrack: '[', rsqb: ']', rbrack: ']', lcub: '{', lbrace: '{', rcub: '}', rbrace: '}', equals: '=', plus: '+', sol: '/', semi: ';', comma: ',', ast: '*', midast: '*', period: '.', excl: '!', verbar: '|', vert: '|', quest: '?', percnt: '%', lowbar: '_', dollar: '$' }, SN = Object.keys(SGN).join('|');
+var ENT = new RegExp('&(?:#0*(?:9|10|13|39|4\\d|58|59|6[15-9]|[789]\\d|1[01]\\d|12[0-5])(?!\\d)|#x0*(?:9|a|d|2[789a-f]|3[abd]|[4-7][0-9a-f])(?![0-9a-f])|(?:' + SN + ');)', 'i'), ENTG = new RegExp('&(?:#(x?)([0-9a-f]{1,8});?|(' + SN + ');)', 'gi');
+function read(v){ return v.replace(ENTG, function(m, x, n, w){ if (w) return /^(tab|newline)$/i.test(w) ? '' : SGN[w.toLowerCase()]; var c = parseInt(n, x ? 16 : 10); return c < 32 ? '' : c < 128 ? String.fromCharCode(c) : ' '; }); }
+/* 0 = nothing hidden in such codes, 1 = an address that runs, 2 = the end of a button's text */
+function hid(v){ if (!ENT.test(v)) return 0; var d = read(v); return JS.test(d) ? 1 : brk(d, 0) >= 0 && brk(d, 0) !== brk(v, 0) ? 2 : 0; }
+/* where a quote ends the text and a command follows that also ends itself: the place of the quote, or -1 */
+var QT = /'(?:\s|\\+[ntr])*(?:[)\]}][\s)\]}]*;|[)\]}]*(?:[-+*\/|&?^%,:<>=]+|in(?:stanceof)?\b)[\s(!~]*(?:[\w$.\[\],]+[\s)]*(?:\((?!e?s\))|`|=(?!=))|[\w$.]*(?:\[[^\[\]]{0,99}\])+[\s)]*\()|\/\*)/g, DO = /`|=|[\w$\])]\s*\(/g, END = /(?:^|[^:])\/\/|\/\*|<!--/g, ENDQ = /[)`;}\]]\s*"/g;
+function lastAt(re, v){ var m, i = -1; re.lastIndex = 0; while ((m = re.exec(v))) i = re.lastIndex; return i; }
+function brk(v, from){
+  var m, w = null, till = -1, tillq = -1; QT.lastIndex = from || 0;
+  while ((m = QT.exec(v))) {
+    var i = m.index; QT.lastIndex = i + 1;
+    if (w === null) { w = v.replace(/\b(?:url|format|local)\(\s*'[^'()`]*'\s*\)/gi, function(x){ return x.replace(/[^]/g, 'x'); }); var q = w.lastIndexOf("'"), t = /(?:[(\[{,;+\-*\/=|&?:!~<>^%]|\bin(?:stanceof)?)\s*$/.test(w.slice(Math.max(0, q - 40), q)) ? q : -1; var go = lastAt(DO, w); till = Math.min(go, Math.max(lastAt(END, w), t)); tillq = Math.min(go, lastAt(ENDQ, w)); }
+    if (i >= till && i >= tillq) return -1; if (w.charAt(i) === "'" && (i < till || /^'(?:\s|\\+[ntr])*[)\]}]/.test(m[0]))) return i;
+  }
+  return -1;
+}
+/* q: 1 = quotes too, 2 = quotes, but not the ones written as a code (the words of an e-mail page), 0 = leave the quotes */
+function soft(v, q){
+  v = v.replace(/<(?=\/?(?:script|iframe|object|embed)\b)/gi, '\u2039').replace(ONG, '$1\uA78A').replace(JSG, '$1\uA789'); var h = hid(v);
+  if (h > 1 && q === 1) { v = v.replace(/&(?:#0*39(?!\d);?|#x0*27(?![0-9a-f]);?|apos;)/gi, '\u2019'); h = hid(v); if (h > 1) v = v.replace(ENTG, function(m){ return '\uFF06' + m.slice(1); }); }
+  if (h === 1) v = v.replace(/&/g, '\uFF06');
+  if (q) for (var i = brk(v, 0), n = 0; i >= 0 && n < 500; i = brk(v, i + 1), n++) v = v.slice(0, i) + '\u2019' + v.slice(i + 1);
+  return v;
+}
+/* ══ end of the shared rule ══ */
+/* is there code in it? */
+var TAG = /<\/?(?:script|iframe|object|embed|base|form|meta\b[^>]{0,200}refresh)\b/i;
+function active(v){ return ON.test(v) || TAG.test(v) || JS.test(v) || hid(v) || brk(v, 0) >= 0; }
+var DOC = /html|template|css|svg|^(?:js|script|code|src)$|(?:Script|Code)$/, OUT = /^(name|title|company|contact\w*|customer\w*|client\w*|address|city|street|subject|from\w*|sender\w*|vendor\w*|by|message|msg|text|body|note|notes|scope|comment|comments|detail|details|summary|description|said|reason|trade|trades|role|phone|email)$/i;
+var LONG = /^(body|message|msg|text|notes?|scope|comments?|details?|summary|description|content)$/i;
+function page(v){ return /^\s*<(!doctype|html|head|style|div|table|section|article|body|h\d|p|span|br|b|strong|ul|ol|center|font|meta|main|header|footer|link|title)\b|^\s*<(?:!--|\?xml)/i.test(v); }
+/* one text by its name: as it is, or with the code taken out. A page or an e-mail body keeps its tags; other words are plain words. */
+function word(k, v){
+  if (v.length < 6) return v; if (/^\s*[\[{]/.test(v)) { try { JSON.parse(v); return pass(v); } catch (e) {} }   /* a list kept as text */
+  var known = OUT.test(k), pg = page(v); if (!known && (DOC.test(k) || (pg && v.length > 1500))) return v;
+  return !active(v) ? v : pg ? soft(v.replace(/<(?=base\b|meta\b[^>]{0,200}refresh)/gi, '\u2039'), !LONG.test(k) ? 1 : v.length > 1500 ? 0 : 2) : clean(v);
+}
+/* an apostrophe written as a code is in most e-mails (it&#39;s): worth a look only when a sign follows it, not a letter */
+var WSR = WS.replace('[ntrf]', '(?:[ntrf]|u00[01][0-9a-f])'), AND = new RegExp('&(?:#0*39(?!\\d);?|#x0*27(?![0-9a-f]);?|apos;)' + WSR + '(?:[^\\w\\s\\\\]|in(?:stanceof)?\\b)|' + ENT.source.replace('|39|', '|').replace('2[789a-f]', '2[89a-f]').replace('apos|', ''), 'i');
+/* an answer's text: only the few texts with something that looks like code are opened, and only such a text is written again, in its own place;
+   every other letter of the answer stays as it came */
+var ONE = new RegExp(ONW + '$', 'i'), LOOK = [['<', TAG], ['&', AND], ['j', JS], ['J', JS], ["'", QT]].map(function(x){ return [x[0], new RegExp(x[0] === "'" ? x[1].source.replace(/\[\\s((?:\\.|[^\]\\])+)\]\*/g, '(?:[\\s$1]|\\\\+(?:[ntrf]|u00[01][0-9a-f]))*').replace(/\(\?:\\s\|\\\\\+\[ntr\]\)\*|\\s\*/g, WSR) : x[1].source, 'iy')]; });   /* a line break is two letters in an answer */
+/* a quote is only worth opening its text for when that text can also end what follows: a comment sign, a closing sign and a ", or a sign and a quote
+   (what brk() asks for). A plain measurement note, north (10'); east (12'); is passed by without being opened. */
+var NEED = /\/\/|\/\*|<!--|\\[u\/]|[)`;}\]](?:\s|\\+[ntrf])*\\*"|(?:[(\[{,;+\-*\/=|&?:!~<>^%]|\bin(?:stanceof)?)(?:\s|\\+[ntrf])*(?:'|&(?:#|apos))/;
+function quote(t, i, s){ for (;;) { i = s > 0 ? t.indexOf('"', i) : t.lastIndexOf('"', i); if (i < 0) return -1; var n = i; while (n > 0 && t.charCodeAt(n - 1) === 92) n--; if ((i - n) % 2 === 0) return i; i += s; } }
+function pass(t){
+  var at = {}, L = []; if (typeof t !== 'string') return t;
+  var hit = function(e){ var b = quote(t, e, 1), a = quote(t, e, -1); if (a < 0 || b < 0) return t.length; if (!at[a]) { at[a] = 1; L.push([a, b]); } return b; };
+  /* jump from sign to sign (an "=", a "<", a "j", a quote …): a big list is looked through in a few thousandths of a second */
+  for (var i = t.indexOf('='); i >= 0; i = t.indexOf('=', i + 1)) { var e = i - 1, c; for (;;) { c = t.charCodeAt(e); if (c < 33) e--; else if ((c === 110 || c === 116 || c === 114 || c === 102) && t.charCodeAt(e - 1) === 92) { e--; while (t.charCodeAt(e) === 92) e--; } else break; } if ((c | 32) > 96 && (c | 32) < 123 && ONE.test(t.slice(Math.max(0, e - 30), e + 1) + '=')) i = hit(i); }
+  LOOK.forEach(function(x){ var re = x[1]; for (var i = t.indexOf(x[0]); i >= 0; i = t.indexOf(x[0], i + 1)) { if (x[0] === '&' && t.charCodeAt(i + 4) === 59 && t.charCodeAt(i + 2) === 51 && t.charCodeAt(i + 5) > 105 && t.charCodeAt(i + 5) < 123) continue;   /* it&#39;s */
+    re.lastIndex = i; if (!re.test(t)) continue; var e = re.lastIndex - 1;
+    if (x[0] === "'") { var b = quote(t, e, 1), a = quote(t, e, -1); if (a < 0 || b < 0) return; if (!NEED.test(t.slice(a + 1, b))) { i = b; continue; } } i = hit(e); } });
+  if (!L.length) return t; L.sort(function(x, y){ return x[0] - y[0]; }); var out = [], p = 0;
+  L.forEach(function(x){ if (/^\s*:/.test(t.slice(x[1] + 1, x[1] + 9))) return; var k = '', q = x[0] - 1, v; while (t.charCodeAt(q) === 32) q--; if (t.charAt(q) === ':') { while (t.charCodeAt(--q) === 32); k = t.slice(t.lastIndexOf('"', q - 1) + 1, q); }
+    try { v = JSON.parse(t.slice(x[0], x[1] + 1)); } catch (e) { return; }
+    var w = word(k, v); if (w !== v) { out.push(t.slice(p, x[0]), JSON.stringify(w)); p = x[1] + 1; } });
+  if (!out.length) return t; out.push(t.slice(p)); return out.join('');
+}
+/* the lists this computer kept from before this rule was here do not come through an answer: they are looked through once, before anything else can read
+   them (this script opens the browser's database first, so every other reader waits its turn), and only a list with such a text in it is written again.
+   Once more on a later day, for a window that was still open with the page before. Nothing is removed and no time stamp is touched. */
+var SKIP = /^data:(?:image\/(?!svg)|application\/pdf|audio|video)[^,]{0,80}base64,/;
+function kept(v, k){   /* the same value back = nothing to change */
+  if (typeof v === 'string') return v.length < 6 || !/[=<&':]/.test(v) || (SKIP.test(v.slice(0, 120)) && v.indexOf('<') < 0 && v.indexOf('"') < 0 && v.indexOf("'") < 0) ? v : word(k, v);
+  if (!v || typeof v !== 'object') return v; var p = Object.getPrototypeOf(v), i, n, w;
+  if (Array.isArray(v)) { for (i = 0; i < v.length; i++) { w = kept(v[i], ''); if (w !== v[i]) { if (!n) n = v.slice(); n[i] = w; } } return n || v; }
+  if (p !== Object.prototype && p !== null) return v; for (i in v) { w = kept(v[i], i); if (w !== v[i]) { if (!n) n = Object.assign({}, v); n[i] = w; } } return n || v;
+}
+(function(){
+  var KEY = 'gc_doorguard_kept', day = new Date().toISOString().slice(0, 10), was = '', LS; try { LS = W.localStorage; was = LS.getItem(KEY) || ''; } catch (e) { return; }
+  if (/^2/.test(was) || was === '1 ' + day || !W.indexedDB || !W.IDBCursor) return; var up = W.IDBCursor.prototype.update, left = 3, fine = true;
+  var end = function(good){ if (!good) fine = false; if (--left || !fine) return; try { LS.setItem(KEY, (was ? '2 ' : '1 ') + day); } catch (e) {} };
+  /* the small storage and its overflow hold safety copies the CRM puts lists back from */
+  try { Object.keys(LS).forEach(function(k){ var v = LS.getItem(k), w = v && v.length > 40 ? kept(v, k) : v; if (w !== v) LS.setItem(k, w); }); } catch (e) { fine = false; }
+  [['grayco_crm', 'kv'], ['gc_lsside', 'kv'], ['gc_lsfull', 'held']].forEach(function(d){ var none = false, said = false, once = function(g){ if (!said) { said = true; end(g); } };
+    try { var q = W.indexedDB.open(d[0]);
+      q.onupgradeneeded = function(){ none = true; try { q.transaction.abort(); } catch (e) {} };   /* not there: nothing kept, and it is not ours to create */
+      q.onerror = function(e){ try { e.preventDefault(); } catch (x) {} once(none); };
+      q.onsuccess = function(){ var db = q.result, t; db.onversionchange = function(){ db.close(); };
+        try { t = db.transaction(d[1], 'readwrite'); } catch (e) { db.close(); once(true); return; }
+        t.oncomplete = function(){ db.close(); once(true); }; t.onabort = function(){ db.close(); once(false); };
+        t.objectStore(d[1]).openCursor().onsuccess = function(e){ var c = e.target.result; if (!c) return; try { var w = kept(c.value, String(c.key)); if (w !== c.value) up.call(c, w); } catch (x) {} c.continue(); }; };
+    } catch (e) { once(false); } });
+})();
+W._gcSafeIn = { clean: clean, pass: pass, active: active, kept: kept };
+W._gcEsc = function(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+W._gcPlain = function(h){ h = String(h == null ? '' : h).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ''); try { return new DOMParser().parseFromString(h, 'text/html').body.textContent || ''; } catch (e) { return h.replace(/<[^>]*>/g, ' '); } };
+var RP = W.Response && W.Response.prototype; if (RP && RP.json && RP.text) {
+  var text0 = RP.text, json0 = RP.json;
+  RP.json = function(){ var r = this, u = ''; try { u = String(r.url || ''); } catch (e) {}
+    if (u && !/\/rest\/v1\/|\/\.netlify\/functions\/|^blob:|^data:/.test(u)) return json0.call(r);
+    return text0.call(r).then(function(t){ return JSON.parse(pass(t)); }); };
+  RP.text = function(){ var r = this, u = '', ct = ''; try { u = String(r.url || ''); ct = r.headers && r.headers.get('content-type') || ''; } catch (e) {}
+    var p = text0.call(r); if ((u && !/\/rest\/v1\/|\/\.netlify\/functions\//.test(u)) || !/json/i.test(ct)) return p;   /* no address: a copy kept on this device */
+    return p.then(pass); };
+}
+/* a change that comes by itself while the page is open (the live line to the cloud) passes the same rule */
+try { var MP = W.MessageEvent && W.MessageEvent.prototype, MD = MP && Object.getOwnPropertyDescriptor(MP, 'data'), LE = null, LV = null; if (MD && MD.get && MD.configurable) Object.defineProperty(MP, 'data', { configurable: true, enumerable: MD.enumerable, get: function(){
+  var d = MD.get.call(this); if (typeof d !== 'string' || d.length < 40 || d.indexOf('postgres_changes') < 0) return d; if (LE === this) return LV;
+  var v = pass(d); LE = this; LV = v; return v; } }); } catch (e) {}
+/* the PDF reader */
+function reader(L){ if (!L || L.__gcNoEval || typeof L.getDocument !== 'function') return L; var g = L.getDocument;
+  try { return Object.create(L, { __gcNoEval: { value: true }, getDocument: { enumerable: true, writable: true, configurable: true, value: function(src){
+    var o = typeof src === 'string' || (W.URL && src instanceof URL) ? { url: src } : (src instanceof ArrayBuffer || ArrayBuffer.isView(src)) ? { data: src } : src;
+    if (o && typeof o === 'object' && typeof o.getDocument === 'undefined') { try { o = Object.assign({}, o, { isEvalSupported: false }); } catch (e) {} } return g.call(L, o); } } }); } catch (e) { return L; } }
+var PDF = W.pdfjsLib ? reader(W.pdfjsLib) : undefined;
+try { Object.defineProperty(W, 'pdfjsLib', { configurable: true, enumerable: true, get: function(){ return PDF; }, set: function(v){ PDF = reader(v); } }); } catch (e) {}
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
 <script id="gc-patch-fieldwatch">
 /* __GC_PATCH_FIELDWATCH__ — 📡 Field watch (owner 12/16: "Are we testing everyone's computers apps every employee while they use it so
    we see what breaks for them and fixes it"). One file for every app: the staff CRM (index.html carries a word-for-word copy, put there
@@ -4289,14 +4420,12 @@ W.fetch = function(input, init){
   var h = {}; try { new Headers(init.headers || undefined).forEach(function(v, k){ h[k] = v; }); } catch (e) {} h['prefer'] = 'return=representation'; h['content-type'] = 'application/json';
   var row = Object.assign({}, b); delete row.key;
   return inner.call(self, u, Object.assign({}, i2, { method: 'PATCH', headers: h, body: JSON.stringify(row) })).then(function(r){
-    var raced = function(){ S.raced++; return new Response('{}', { status: 409, headers: { 'x-gc-raced': '1', 'Content-Type': 'application/json' } }); };
-    if (r && r.status >= 500) return raced();   /* patch SAVEFAULT: it may have landed: read again and join, never the whole list over it */
     if (!r || !r.ok) return plain();
     return r.json().then(function(x){
       if (!Array.isArray(x)) return plain();
       if (x.length) { S.sent++; return new Response(null, { status: 201 }); }
-      return raced();
-    }, raced);
+      S.raced++; return new Response('{}', { status: 409, headers: { 'x-gc-raced': '1', 'Content-Type': 'application/json' } });
+    }, plain);
   });
 };
 })();
@@ -4390,12 +4519,7 @@ try {
       var b; try { b = JSON.parse(init.body); } catch (e) { return inner.apply(this, arguments); }
       var rows = Array.isArray(b) ? b : [b];
       var info = rows.map(function(r){ if (!r || r.key == null || !('value' in r)) return null; var t; try { t = JSON.stringify(r.value); } catch (e) { return null; } return { key: String(r.key), h: fp(String(t)), hb: fpBare(r.value), len: t ? t.length : 0 }; });
-      /* patch PIECESEND: signed here, below every rule that corrects a record on its way out (a deleted job, an older contract entry): the fingerprints name the pieces as they go */
-      try { rows.forEach(function(r){ if (!r || !/__manifest$/.test(String(r.key)) || !r.value || !r.value.chunked || !r.value.sig || !W._gcChunkSig) return; var b0 = String(r.key).slice(0, -10), pcs = [];
-        for (var i = 0; i < r.value.count; i++) { var p = rows.filter(function(x){ return x && x.key === b0 + '__chunk' + i; })[0]; if (!p || !Array.isArray(p.value)) return; pcs.push(p.value); }
-        var sg = pcs.map(W._gcChunkSig), n = pcs.reduce(function(a, x){ return a + x.length; }, 0); if (n === r.value.total && String(sg) === String(r.value.sig)) return;
-        r.value = Object.assign({}, r.value, { total: n, sig: sg }); init = Object.assign({}, init, { body: JSON.stringify(b) }); }); } catch (e) {}
-      var self = this, args = [input, init], pref = ''; try { pref = String(new Headers(init.headers || undefined).get('Prefer') || ''); } catch (e) {}
+      var self = this, args = arguments, pref = ''; try { pref = String(new Headers(init.headers || undefined).get('Prefer') || ''); } catch (e) {}
       var cand = info.filter(function(x){ return !!x; });
       var learn = function(sentInfo){
         var ks = sentInfo.filter(Boolean).map(function(x){ return x.key; }); if (!ks.length) return;
@@ -4407,7 +4531,7 @@ try {
         S.sent++;
         return inner.apply(self, a2).then(function(r){ if (r && r.status) S.lastAnswer = Date.now(); if (r && r.ok) learn(keepInfo); return r; });
       };
-      if (!cand.length || cand.some(function(x){ return /__manifest$/.test(x.key); })) return send(rows, info);   /* patch PIECESEND: the pieces of one set go together */
+      if (!cand.length) return send(rows, info);
       S.checked++;
       var same = function(x, k){ return !!k && (k.h === x.h || (!!x.hb && k.hb === x.hb)); };
       return stamps(url, init, cand.map(function(x){ return x.key; })).then(function(st){
@@ -4529,77 +4653,25 @@ function add3(b, c, r, d){
   return r;
 }
 /* the copy to compare with next time, when this device's own copy is not the cloud's word for word: what is missing here was not received, not deleted */
-function both(q, r){ var o = {}; Object.keys(q).forEach(function(k){ if (r[k] === undefined) return; var v = META[k] ? q[k] : com(undefined, r[k], q[k], 0); if (v !== undefined) o[k] = v; }); return o; }   /* patch SAVEFAULT */
+function lack(q, r){ var o = {}; Object.keys(q).forEach(function(k){ if (r[k] !== undefined) o[k] = q[k]; }); return o; }
 /* patch SENDLESS: the common copies this device had before (PREV), and per field the last change that came IN from the cloud (CAME: from → to, when).
    A page nobody has touched since can still be working on the copy from before (its screen, an automatic step): what it shows as before is
    "not caught up", never a change made here. As soon as a person taps or types on this page, what the page says counts as before. */
 var PREV = {}, CAME = {}, lastIn = 0;
-/* patch NOTSHOWN: per field that came in: scr = what the screen still has of it (none once it showed all of it). WAIT = the jobs with such a field,
-   HIST = the last copies of a job the screen had. caught(): f = what the screen had, b = the newer value, x = what the screen says now → what it has now
-   (old = x is an earlier copy: only what it shows of b counts). behind(): what in x is still as in f → b's */
-var WAIT = {}, HIST = {}, SCREEN = false;
-function keyed(l){ var m = {}; for (var i = 0; i < l.length; i++) { var k = ikey(l[i]); if (k.charAt(0) !== 'i' || k in m) return null; m[k] = l[i]; } return m; }
-function caught(f, b, x, d, old){
-  if (canon(x) === canon(b)) return b; if (canon(x) === canon(f)) return f;
-  if (Array.isArray(b) && Array.isArray(x) && (f === undefined || Array.isArray(f))) { var kf = keyed(f || []), kb = keyed(b), kx = keyed(x); if (!kf || !kb || !kx) return old ? f : b; var o = [];
-    Object.keys(kb).forEach(function(k){ if (!(k in kf)) { if (k in kx) o.push(kb[k]); } else o.push(k in kx ? caught(kf[k], kb[k], kx[k], d + 1, old) : old ? kf[k] : kb[k]); }); Object.keys(kf).forEach(function(k){ if (!(k in kb) && (old || k in kx)) o.push(kf[k]); });
-    var ko = keyed(o); return o.length === b.length && Object.keys(kb).every(function(k){ return k in ko && canon(ko[k]) === canon(kb[k]); }) ? b : o; }
-  if (isO(b) && isO(x) && isO(f) && d < 5) { var q = {}; Object.keys(Object.assign({}, f, b)).forEach(function(k){ var v = canon(f[k]) === canon(b[k]) ? b[k] : caught(f[k], b[k], x[k], d + 1, old); if (v !== undefined) q[k] = v; }); return q; }
-  return old ? f : b;
-}
-function behind(f, b, x, d){
-  if (canon(x) === canon(b)) return x; if (canon(x) === canon(f)) return b;
-  if (Array.isArray(b) && Array.isArray(x) && (f === undefined || Array.isArray(f))) { var kf = keyed(f || []), kb = keyed(b), kx = keyed(x); if (!kf || !kb || !kx) return x;
-    var o = []; x.forEach(function(y){ var k = ikey(y); if (!(k in kb)) { if (!(k in kf) || canon(kf[k]) !== canon(y)) o.push(y); } else o.push(k in kf ? behind(kf[k], kb[k], y, d + 1) : y); });
-    b.forEach(function(y){ var k = ikey(y); if (!(k in kx) && !(k in kf)) o.push(y); }); return o; }
-  if (isO(b) && isO(x) && isO(f) && d < 5) { var q = Object.assign({}, x); Object.keys(Object.assign({}, f, b)).forEach(function(k){ if (canon(f[k]) === canon(b[k])) return; var v = behind(f[k], b[k], x[k], d + 1); if (v === undefined) delete q[k]; else q[k] = v; }); return q; }
-  return x;
-}
-/* a job as the screen has it (the page's own list, just before and after a change) */
-function onScreen(l){ if (!Array.isArray(l)) return; l.forEach(function(r){ var id = idOf(r), m = id && WAIT[id] && CAME[id], b = m && BASE[id], left = false; if (!b) return;
-  Object.keys(m).forEach(function(k){ var w = m[k]; if (!w.scr) return; var v = caught(w.scr.v, b[k], r[k], 0); if (canon(v) === canon(b[k])) w.scr = null; else { w.scr = { v: v }; left = true; } }); if (!left) delete WAIT[id]; }); }
 try { ['pointerdown', 'keydown', 'touchstart', 'change', 'input'].forEach(function(ev){ W.addEventListener(ev, function(e){ if (e && e.isTrusted) lastIn = Date.now(); }, true); }); } catch (e) {}
 function setBase(id, q, came, t0){
   var b = BASE[id]; if (b === q) return;
   if (b && !same(b, q)) {
     var l = PREV[id] || []; l.push({ r: b }); PREV[id] = l.slice(-6);
-    var m = CAME[id] || (CAME[id] = {}), n = t0 || Date.now(); Object.keys(Object.assign({}, b, q)).forEach(function(k){ if (same(b[k], q[k])) return; if (came === true || (isO(came) && canon(came[k]) === canon(q[k]))) { var w = m[k] && m[k].scr; m[k] = { t: n, from: b[k] }; if (!META[k] && k !== '_fe') { w = w ? w.v : b[k]; (HIST[id] || []).forEach(function(x){ w = caught(w, q[k], x[k], 0, true); }); if (canon(w) !== canon(q[k])) { m[k].scr = { v: w }; WAIT[id] = 1; } } } else if (!(m[k] && m[k].scr)) delete m[k]; });   /* patch NOTSHOWN */
+    var m = CAME[id] || (CAME[id] = {}), n = t0 || Date.now(); Object.keys(Object.assign({}, b, q)).forEach(function(k){ if (same(b[k], q[k])) return; if (came === true || (isO(came) && canon(came[k]) === canon(q[k]))) m[k] = { t: n, from: b[k] }; else delete m[k]; });
   }
   BASE[id] = q;
 }
 function mineAt(r, c, k){ var f = isO(r._fe) && r._fe[k], g = isO(c._fe) && c._fe[k]; return !!f && ts(f.at) > ts(g && g.at) && (f.v === r[k] || same(f.v, r[k])); }
 /* a half copy: its own note still has the value, the field is missing. Not received, not emptied by anybody. */
 function half(r, k){ var f = isO(r._fe) && r._fe[k]; return r[k] === undefined && !!f && f.v !== undefined && f.v !== null && f.v !== ''; }
-/* patch SAVEFAULT: what both sides have after an upload: p = what this device had, r = what went up (with what others added), b = the common copy before.
-   Item by item and field by field; what is only in r was not received here yet, so it is not common (and never looks deleted here later) */
-function com(b, p, r, d){
-  if (canon(p) === canon(r)) return r;
-  if (p === undefined || r === undefined) return b;
-  if (Array.isArray(p) && Array.isArray(r)) {
-    var kb = {}, kp = {}, kr = {}, dup = false, idx = function(l, m){ (Array.isArray(l) ? l : []).forEach(function(x){ var k = ikey(x); if (k in m) dup = true; m[k] = x; }); };
-    idx(b, kb); idx(p, kp); idx(r, kr); if (dup) return b;
-    var out = []; r.forEach(function(x){ var k = ikey(x), v = k in kp ? com(kb[k], kp[k], x, d + 1) : kb[k]; if (v !== undefined) out.push(v); });
-    Object.keys(kb).forEach(function(k){ if (!(k in kr) && k in kp) out.push(kb[k]); });
-    return out;
-  }
-  if (isO(p) && isO(r) && d < 8) { var o = {}, bb = isO(b) ? b : {}; Object.keys(Object.assign({}, bb, p, r)).forEach(function(k){ var v = com(bb[k], p[k], r[k], d + 1); if (v !== undefined) o[k] = v; }); return o; }
-  return b;
-}
-/* patch SAVEFAULT: an item both copies have, changed here (it is like no earlier common copy of it): that change goes onto the newer item. Compared with the
-   earlier copy it is closest to, so an item that is only behind changes nothing */
-function ticks(nv, ov, was){
-  var ko = {}, ch = false; ov.forEach(function(x){ ko[ikey(x)] = x; });
-  var far = function(a, b){ if (!isO(a) || !isO(b)) return 99; return Object.keys(Object.assign({}, a, b)).filter(function(k){ return canon(a[k]) !== canon(b[k]); }).length; };
-  var out = nv.map(function(x){
-    var k = ikey(x), y = ko[k]; if (k.charAt(0) !== 'i' || y === undefined || canon(x) === canon(y)) return x;
-    var best = null, n = 1e9; was.forEach(function(l){ (Array.isArray(l) ? l : []).forEach(function(w){ if (ikey(w) !== k) return; var f = far(w, y); if (f <= n) { n = f; best = w; } }); });
-    if (!best || n === 0) return x; var v = m3(best, x, y, false, 1); if (canon(v) !== canon(x)) { ch = true; return v; } return x;
-  });
-  return ch ? out : nv;
-}
 /* field k: the newer copy's value nv plus what only the old copy ov has, never what an earlier common copy had (that was taken off since) */
-function plusNew(nv, ov, was, here){
-  if (here && Array.isArray(nv) && Array.isArray(ov)) nv = ticks(nv, ov, was);   /* patch SAVEFAULT */
+function plusNew(nv, ov, was){
   if (ov === undefined || same(nv, ov)) return nv;
   if (nv === undefined) return was.length ? undefined : ov;
   if (Array.isArray(nv) && Array.isArray(ov)) { var kn = {}; [nv].concat(was).forEach(function(l){ (Array.isArray(l) ? l : []).forEach(function(x){ kn[ikey(x)] = 1; }); }); var add = ov.filter(function(x){ var k = ikey(x); return k.charAt(0) === 'i' && !kn[k]; }); return add.length ? nv.concat(add) : nv; }
@@ -4610,17 +4682,14 @@ function catchUp(id, b, c, r){
   var o = null, take = function(k, v){ if (!o) o = Object.assign({}, r); if (v === undefined) delete o[k]; else o[k] = v; };
   var had = function(k){ return (PREV[id] || []).map(function(p){ return p.r[k]; }).filter(function(v){ return v !== undefined; }); };
   if (at(r) < at(b)) {   /* older than what this device already had: the newer one, plus what only this copy has */
-    var old1 = (PREV[id] || [])[0], here = !!old1 && at(r) > at(old1.r);   /* patch SAVEFAULT: saved here after a copy this page knows */
-    o = Object.assign({}, b); Object.keys(r).forEach(function(k){ if (META[k] || k === '_fe') return; if (mineAt(r, c, k)) o[k] = r[k]; else { var v = plusNew(b[k], r[k], had(k), here); if (v !== undefined) o[k] = v; } });
+    o = Object.assign({}, b); Object.keys(r).forEach(function(k){ if (META[k] || k === '_fe') return; if (mineAt(r, c, k)) o[k] = r[k]; else { var v = plusNew(b[k], r[k], had(k)); if (v !== undefined) o[k] = v; } });
     if (isO(r._fe) && Object.keys(r._fe).some(function(k){ return mineAt(r, c, k); })) { o._fe = Object.assign({}, b._fe); Object.keys(r._fe).forEach(function(k){ if (mineAt(r, c, k)) { o._fe[k] = r._fe[k]; if (r[k] === undefined) delete o[k]; } }); }
     return bare(o) === bare(b) ? b : o;
   }
   Object.keys(Object.assign({}, b, r)).forEach(function(k){
     if (META[k] || k === '_fe' || same(r[k], b[k]) || mineAt(r, c, k)) return;
     if (half(r, k)) { take(k, b[k]); return; }
-    var m = CAME[id] && CAME[id][k]; if (!m) return;
-    if (m.scr && SCREEN) { var w = behind(m.scr.v, b[k], r[k], 0); if (canon(w) !== canon(r[k])) { take(k, w); return; } }   /* patch NOTSHOWN: it has not been on this screen yet: not taken off, not changed back */
-    if (lastIn >= m.t) return;
+    var m = CAME[id] && CAME[id][k]; if (!m || lastIn >= m.t) return;
     if (same(m.from, r[k])) { take(k, b[k]); return; }
     if (Array.isArray(r[k]) && Array.isArray(b[k]) && Array.isArray(m.from)) {   /* a list made longer or shorter here from the earlier copy: entries gone since stay gone, entries new since stay */
       var kr = {}, kb = {}, kp = {}, fill = function(L, h){ L.forEach(function(x){ h[ikey(x)] = 1; }); }; fill(r[k], kr); fill(b[k], kb); fill(m.from, kp);
@@ -4656,10 +4725,7 @@ var api = W._gcJob3 = {
   seen: function(l){ if (Array.isArray(l)) l.forEach(function(r){ var id = idOf(r); if (id && (!SEEN[id] || at(r) >= at(SEEN[id]))) SEEN[id] = r; }); },
   /* a save made here just now must carry a later stamp than the copy it changes. A copy saved by a phone or computer whose clock is hours ahead
      (or this one's clock behind) had the "newer" stamp, so everybody else's saves on that job stayed on their own computer. */
-  behind: function(id, k){ var m = CAME[id] && CAME[id][k]; return !!(m && m.scr); },   /* patch NOTSHOWN: something of this field came in and has not been on the screen yet */
   fresh: function(prev, next){
-    SCREEN = true; if (Array.isArray(next)) for (var h = 0; h < next.length; h++) { var y = next[h], yi = y !== (Array.isArray(prev) ? prev[h] : null) && idOf(y), l = yi && (HIST[yi] || (HIST[yi] = [])); if (l && l[l.length - 1] !== y) { l.push(y); if (l.length > 6) l.shift(); } }
-    if (Object.keys(WAIT).length) { try { onScreen(prev); onScreen(next); } catch (e) {} }   /* patch NOTSHOWN */
     var n = Date.now(), P = null, out = null;
     for (var i = 0; i < next.length; i++) { var r = next[i], q = Array.isArray(prev) ? prev[i] : null; if (!r || r === q) continue; var t = at(r), id = idOf(r); if (!id || !(t > n - 60000 && t < n + 5000)) continue;
       if (!P) { P = {}; (Array.isArray(prev) ? prev : []).forEach(function(x){ var k = idOf(x); if (k) P[k] = x; }); }
@@ -4668,7 +4734,7 @@ var api = W._gcJob3 = {
     return out || next;
   },
   /* this device's list is written: where it is the cloud's copy, that is the new common copy */
-  disk: function(l){ if (Array.isArray(l)) l.forEach(function(r){ var id = idOf(r), q = id && SEEN[id]; if (!q || !at(q) || at(q) !== at(r) || BASE[id] === q) return; if (q === r || bare(q) === bare(r)) setBase(id, q, true); else if (!BASE[id]) BASE[id] = both(q, r); }); },   /* patch SENDLESS: the same time stamp with other content is not a common copy */
+  disk: function(l){ if (Array.isArray(l)) l.forEach(function(r){ var id = idOf(r), q = id && SEEN[id]; if (!q || !at(q) || at(q) !== at(r) || BASE[id] === q) return; if (q === r || bare(q) === bare(r)) setBase(id, q, true); else if (!BASE[id]) BASE[id] = lack(q, r); }); },   /* patch SENDLESS: the same time stamp with other content is not a common copy */
   /* right before the upload: rows = the parsed body, cloud = the list read a moment ago (null: no answer — the last one seen) */
   wire: function(rows, cloud, KEY, t0){
     var C = {}, M = {}, P = {}; Object.defineProperty(M, '\u0000pre', { value: P }); Object.defineProperty(M, '\u0000cloud', { value: C }); Object.defineProperty(M, '\u0000t', { value: t0 || Date.now() }); if (Array.isArray(cloud)) { cloud.forEach(function(r){ var id = idOf(r); if (id) C[id] = r; }); }
@@ -4709,8 +4775,8 @@ var api = W._gcJob3 = {
       /* field by field: only what this device has too is common now. What was put in on the way out is not here yet; the order of the words does not matter
          (the database has its own), or a later "off again" would look like "never changed" and the cloud's "on" would win. */
       var p = M && M['\u0000pre'] && M['\u0000pre'][id], b = BASE[id], c = M && M['\u0000cloud'] && M['\u0000cloud'][id], t = M && M['\u0000t'];   /* what the cloud had already: it came from there when this upload began, this page may not show it yet; a tap since then is newer */
-      if (!p || same(p, r)) { setBase(id, r, c, t); return; } if (!b) { BASE[id] = both(r, p); return; }
-      var q = Object.assign({}, b); Object.keys(Object.assign({}, b, p, r)).forEach(function(k){ if (META[k]) return; var v = com(b[k], p[k], r[k], 0); if (v === undefined) delete q[k]; else q[k] = v; });   /* patch SAVEFAULT */
+      if (!p || same(p, r)) { setBase(id, r, c, t); return; } if (!b) { BASE[id] = lack(r, p); return; }
+      var q = Object.assign({}, b); Object.keys(Object.assign({}, b, p, r)).forEach(function(k){ if (META[k] || canon(p[k]) !== canon(r[k])) return; if (r[k] === undefined) delete q[k]; else q[k] = r[k]; });
       if (at(p) > at(b)) { q.updatedAt = p.updatedAt; q.savedAt = p.savedAt; } setBase(id, q, c, t); }); }); }   /* patch SENDLESS */
 };
 /* this device's list as it was when the page opened, read before anything starts */
@@ -4932,9 +4998,7 @@ try {
 
   var EMPTY = function(pref){ var rep = /return=representation/.test(pref || ''); return new Response(rep ? '[]' : null, { status: 201, headers: rep ? { 'Content-Type': 'application/json' } : {} }); };
   /* sent: the database said OK — a person's change of that key is up (unless the key was changed again meanwhile) */
-  /* patch PIECESEND: a list in pieces goes up as one set. Decided at its first piece; the others and the manifest follow that decision */
-  var SETS = {}, setGo = function(k, a){ var m = /__(?:chunk(\d+)|manifest)$/.exec(k); if (!m) return a; var b = base(k), g = SETS[b]; if (m[1] === '0') g = SETS[b] = { a: a }; if (!g || g.t && now() - g.t > 1200000) return a; g.t = now(); if (!m[1]) delete SETS[b]; return g.a; };
-  var sentOk = function(keys, at){ var ch = false; keys.forEach(function(k){ var b = base(k); note(b, 'ok'); if (/__chunk\d+$/.test(k)) return;   /* one piece is not the list */ if (FG.dirty[b] && FG.dirty[b] <= at) { delete FG.dirty[b]; ch = true; } }); if (ch) saveDirty(); };
+  var sentOk = function(keys, at){ var ch = false; keys.forEach(function(k){ var b = base(k); note(b, 'ok'); if (FG.dirty[b] && FG.dirty[b] <= at) { delete FG.dirty[b]; ch = true; } }); if (ch) saveDirty(); };
   var allowed = function(k){ return !k || mine(k) || !!FG.dirty[base(k)]; };
   var guardedFetch = function(input, init){
     try {
@@ -4964,7 +5028,7 @@ try {
       if (m !== 'POST' || !init || typeof init.body !== 'string') return inner.apply(this, arguments);
       var b; try { b = JSON.parse(init.body); } catch (e) { return inner.apply(this, arguments); }
       var rows = Array.isArray(b) ? b : [b], keep = [];
-      rows.forEach(function(r){ var k = r && r.key != null ? String(r.key) : ''; touchKey(k, POSTWIN); if (setGo(k, allowed(k))) keep.push(r); else hold(k); });
+      rows.forEach(function(r){ var k = r && r.key != null ? String(r.key) : ''; touchKey(k, POSTWIN); if (allowed(k)) keep.push(r); else hold(k); });
       if (!keep.length) return Promise.resolve(EMPTY(pref));
       var self = this;
       return Promise.all(keep.map(function(r){ var k = String(r.key || ''); return mine(k) ? Promise.resolve(r) : unstamp(url, init, k, r.value).then(function(v){ if (v === null) return null; if (v === r.value) return r; var c = Object.assign({}, r); c.value = v; return c; }); })).then(function(out){
@@ -5222,9 +5286,7 @@ try {
   CFG.night = CFG.night || 120000; CFG.awayPc = CFG.awayPc || 600000; CFG.awayPhone = CFG.awayPhone || 15000; CFG.young = CFG.young || 180000;
   try { D.addEventListener('visibilitychange', function(){ hidAt = D.visibilityState === 'hidden' ? Date.now() : 0; if (hidAt && autoT0 && !going) sched(Math.min(night() ? CFG.night : 1e9, kind() === 'pc' ? CFG.awayPc : CFG.awayPhone) + 300); else if (!hidAt && autoT0 && !going) sched(500); }); } catch (e) {}
   var dayNo = function(v){ var m = /(\d{4}-\d\d-\d\d)/.exec(s(v)); return m ? Date.parse(m[1]) / 864e5 : 0; };
-  /* patch HELDSEND: changes made on this copy wait for the update: then it does not wait for a quiet moment */
-  var heldWork = function(){ try { var L = W._gcLocalSafe; return !!(L && L.pending && L.pending().some(function(e){ return e && e.why === 'held'; })); } catch (e) { return false; } };
-  var young = function(){ if (heldWork()) return false; var a = dayNo(W.__GC_BUILD_ID__ || B.build), b = dayNo(LIVE.v); return !!a && !!b && b - a <= 1 && (B.m.paint != null || ms() < 60000); };
+  var young = function(){ var a = dayNo(W.__GC_BUILD_ID__ || B.build), b = dayNo(LIVE.v); return !!a && !!b && b - a <= 1 && (B.m.paint != null || ms() < 60000); };
   var askAt = 0, prepV = '', prepAt = 0, prepOk = false, prepN = 0;
   var ready = function(){
     try {
@@ -13040,7 +13102,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.628-2026-12-26-r361 -->
+<!-- GrayCo CRM Build: 33.632-2026-12-28-r365 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -14029,7 +14091,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.628-2026-12-26-r361");
+  console.log("[GC] Build 33.632-2026-12-28-r365");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -14077,7 +14139,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.628-2026-12-26-r361"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.632-2026-12-28-r365"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -23919,7 +23981,7 @@ window._supaUpsert=function(key,value){
                   .then(function(r){ return r.json(); })
                   .then(function(rows){
                     var _cloud = (Array.isArray(rows)&&rows.length&&Array.isArray(rows[0].value))?rows[0].value:[];
-                    var _merged = window._gcUnionMerge(key, _cloud, value);
+                    var _merged = (window._gcMineLast || window._gcUnionMerge)(key, _cloud, value);
                     // keep local in step with the union so counts match everywhere
                     try{ if(window.idbSet) window.idbSet(key, _merged); if(window._applyOrQueue) window._applyOrQueue(key, _merged); }catch(e){}
                     console.log('[GC] Converged '+key+' before push: cloud '+_cloud.length+' + local '+value.length+' -> '+_merged.length+'.');
@@ -45490,8 +45552,12 @@ window.gcTaxDocs = {
 };
 
 // ── TAX CENTER ───────────────────────────────────────────────────────────
+/* patch MONEYSAME: the year on the Tax page — picked there, else last year from January 1 to April 15 (the year being filed) */
+var _taxYear = 0;
+function taxYear(){ var d = new Date(); return _taxYear || (d.getMonth() < 3 || (d.getMonth() === 3 && d.getDate() <= 15) ? d.getFullYear() - 1 : d.getFullYear()); }
 function renderTax(){
-  var year = new Date().getFullYear();
+  var year = taxYear(), thisYear = new Date().getFullYear();
+  var years = getAvailableYears(); [year, thisYear - 1].forEach(function(y){ if (years.indexOf(y) < 0) years.push(y); }); years.sort(function(a,b){return b-a;});
   // EXCLUDE INCOME: client invoices / payments coming IN are NOT expenses. Filter them out so they
   // never pollute the expense breakdown or the P&L expense side.
   function _isIncomeRow(e){
@@ -45526,13 +45592,15 @@ function renderTax(){
   var grossRevenue = yearClientInv.reduce(function(s,i){return s+(parseFloat(i.amt)||0);},0);
   // Cash basis: money collected goes on the year it was paid (paidDate)
   var collectedRevenue = DATA.invs.filter(function(i){return i.type==='client'&&i.status==='paid'&&inPeriodPaid(i);}).reduce(function(s,i){return s+(parseFloat(i.amt)||0);},0);
+  if (window._gcYearMoney) { grossRevenue = window._gcYearMoney.billed(DATA.invs, year); collectedRevenue = window._gcYearMoney.collected(DATA.invs, year); }   /* patch MONEYSAME: as Overview and P&L */
   var netProfitAccrual = grossRevenue - totalDeductible;
   var netProfitCash = collectedRevenue - totalDeductible;
   var partnerShareAccrual = netProfitAccrual / 2;
   var partnerShareCash = netProfitCash / 2;
 
-  var _thisYear = year;
+  var _thisYear = thisYear;
   return [
+    '<div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;"><label for="gc-da-taxyear" style="font-size:12px;font-weight:700;color:#888;">Show tax year</label><select id="gc-da-taxyear" class="gc-da-input" onchange="gcDarkAcct.taxYear(this.value)">'+years.map(function(y){return '<option value="'+y+'"'+(y===year?' selected':'')+'>'+y+'</option>';}).join('')+'</select></div>',
     // ── Returns on file ──
     '<div class="gc-da-card" style="border-left:3px solid #2ecc71;margin-bottom:14px;">',
       '<div style="font-size:14px;font-weight:700;color:#fff;margin-bottom:4px;">\uD83D\uDCC1 Tax Returns on File</div>',
@@ -45629,6 +45697,11 @@ window.gcDarkAcct = {
   gotoPage: function(tabKey, page){
     _pages[tabKey] = page;
     this.tab(tabKey);
+  },
+  taxYear: function(y){   /* patch MONEYSAME */
+    _taxYear = parseInt(y, 10) || 0;
+    var body = document.getElementById('gc-da-body');
+    if(body){ body.innerHTML = renderTax(); try{ window.gcTaxDocs.refresh(); }catch(e){} }
   },
   reassignInvoiceJob: async function(invId, pid){
     var invs = await _gcDA('invs') || [];
@@ -52631,7 +52704,7 @@ function renderLib(){
   var box = document.getElementById('gc-doclib-box');
   if(!box) return;
   var projects = (window._crm && window._crm.projects) ? window._crm.projects.filter(function(p){return ['active','approved','completed'].includes(window._gcLiveSt?window._gcLiveSt(p):p.status);}) : [];
-  var projOpts = '<option value="">— No job (blank template) —</option>'+projects.map(function(p){return '<option value="'+p.id+'"'+(p.id===_selProjId?' selected':'')+'>['+(p.autoPO||'—')+'] '+p.name+'</option>';}).join('');
+  var projOpts = '<option value="">— No job (blank template) —</option>'+projects.map(function(p){return '<option value="'+_gcEsc(p.id)+'"'+(p.id===_selProjId?' selected':'')+'>['+_gcEsc(p.autoPO||'—')+'] '+_gcEsc(p.name)+'</option>';}).join('');
 
   box.innerHTML = [
     '<div class="gc-dl-hdr">',
@@ -54474,7 +54547,7 @@ window.gcQB._receiveTokens = function(tokens){
 };
 // Also handle postMessage
 window.addEventListener('message', function(e){
-  if(e.data && e.data.type === 'qb_tokens'){
+  if(e.data && e.data.type === 'qb_tokens' && (e.origin === location.origin || /^https:\/\/([a-z0-9-]+\.)*(grayco-cs\.com|graycocrm1\.netlify\.app)$/i.test(String(e.origin)))){   /* patch DOORGUARD */
     if(window.__GC_NOQB__){ clearTokens(); return; }
     window.gcQB._receiveTokens(e.data.payload);
   }
@@ -60295,7 +60368,37 @@ window._gcsvSeeCloud = function(key, list){
   if(!_gcsv3Keys[key] || !Array.isArray(list)) return;
   var m = {}; for(var i = 0; i < list.length; i++){ var r = list[i]; if(r && typeof r === 'object' && r.id != null){ try{ m[String(r.id)] = JSON.stringify(r); }catch(e){} } }
   _gcsvBase[key] = m;
+  /* SWAPBACK: what the cloud has now is in the base; only what was sent after that is still needed */
+  var _sw = _gcsvSentV[key]; if(_sw) list.forEach(function(r){ var h = r && r.id != null && _sw[String(r.id)]; if(!h) return; var st = _gcsvSt(r); h = h.filter(function(e){ return e.s > st; }); if(h.length) _sw[String(r.id)] = h; else delete _sw[String(r.id)]; });
 };
+/* __GC_PATCH_SWAPBACK__ patch SWAPBACK: the versions of a record this device itself sent since the base (at most 12 each, only records that differ from it) */
+var _gcsvSentV = {}, _gcsvMineY = false;
+/* every caller hands this device's copy over first; the ones that hand the cloud's over first come through here */
+window._gcMineLast = function(key, cloud, mine){ _gcsvMineY = true; try{ return window._gcUnionMerge(key, cloud, mine); } finally { _gcsvMineY = false; } };
+function _gcsvSt(r){ return String(r.updatedAt || r.updated_at || r.savedAt || ''); }
+window._gcsvSent = function(key, list){
+  if(!_gcsv3Keys[key] || !Array.isArray(list)) return;
+  var bm = _gcsvBase[key]; if(!bm) return;
+  var all = _gcsvSentV[key] || (_gcsvSentV[key] = {});
+  for(var i = 0; i < list.length; i++){
+    var r = list[i]; if(!r || typeof r !== 'object' || r.id == null) continue;
+    var id = String(r.id), st = _gcsvSt(r), raw = bm[id]; if(!raw || !st) continue;
+    var h = all[id]; if(h && h.length && h[h.length - 1].s === st) continue;
+    var j; try{ j = JSON.stringify(r); }catch(e){ continue; }
+    if(j === raw) continue;
+    var o, f = {}, n = 0; try{ o = JSON.parse(raw); }catch(e){ continue; }
+    Object.keys(r).concat(Object.keys(o)).forEach(function(k){ if(_GCSV_META[k] || k in f) return; var v = _gcsvJ(r[k]); if(v !== _gcsvJ(o[k])){ f[k] = v; n++; } });   /* only what was changed here */
+    if(!n) continue;
+    h = h || (all[id] = []); h.push({ s: st, f: f }); if(h.length > 12) h.shift();
+  }
+};
+/* did this device send this value itself, before the save it has now? */
+function _gcsvJ(v){ try{ return v === undefined ? '\u0000' : JSON.stringify(v); }catch(e){ return String(v); } }
+function _gcsvOwn(key, now, k, otherV){
+  var h = _gcsvSentV[key] && _gcsvSentV[key][String(now.id)]; if(!h) return false;
+  var st = _gcsvSt(now);
+  return h.some(function(e){ return e.s < st && e.f[k] === otherV; });
+}
 var _GCSV_META = { updatedAt: 1, savedAt: 1, updatedBy: 1, modified: 1, updated_at: 1, _fe: 1, _sv: 1 /* patch SCOPESTORE */ };
 window._gcsv3way = function(key, x, y){
   if(!_gcsv3Keys[key] || !x || !y || x === y) return null;
@@ -60309,8 +60412,8 @@ window._gcsv3way = function(key, x, y){
     if(_GCSV_META[k]) continue;
     var a = J(x[k]), b = J(y[k]), c = J(o[k]), v;
     if(a === b) v = x[k];
-    else if(a === c) { v = y[k]; took++; }
-    else if(b === c) { v = x[k]; took++; }
+    else if(a === c) { v = !_gcsvMineY && _gcsvOwn(key, x, k, b) ? x[k] : y[k]; took++; }   /* SWAPBACK: changed and changed back here */
+    else if(b === c) { v = _gcsvMineY && _gcsvOwn(key, y, k, a) ? y[k] : x[k]; took++; }
     else if(Array.isArray(x[k]) && Array.isArray(y[k]) && Array.isArray(o[k])){
       /* a list both sides added to (a lead's activity / call log): the newer side's list + what the other side ADDED */
       var IK = function(it){ return it && typeof it === 'object' && it.id != null ? 'i:' + it.id : 'j:' + J(it); };
@@ -60479,7 +60582,7 @@ var _gcsvPushRaw = window._gcPushAll = async function(force){
       var _s = _sig || JSON.stringify(_v);
       try{ if(window._gcScope && await window._gcScope.push(_k, _v)){ _idbSnapshot[_k] = _s; delete _gcsvFly[_k]; _gcsvOk(_k); _n++; continue; } }catch(_ssp){}   /* patch SCOPESTORE: already in the cloud / sent record by record */
       if(_s.length > _MAX_SYNC_BYTES){
-        if(Array.isArray(_v)){ try{ if((await sbWriteChunked(_k, _v)) === false){ _gcsvFail(_k, 'pieces: not sent'); continue; } if(_gcsvBad[_k]) _gcsvOk(_k); _n++; if(_sig) _idbSnapshot[_k] = _sig; }catch(e){ _gcsvFail(_k, 'chunked: '+(e && e.message || e)); } continue; }
+        if(Array.isArray(_v)){ try{ await sbWriteChunked(_k, _v); _n++; if(_sig) _idbSnapshot[_k] = _sig; }catch(e){ _gcsvFail(_k, 'chunked: '+(e && e.message || e)); } continue; }
         _skipped.push(_k + ' (' + (_s.length/1048576).toFixed(1) + 'MB, not a list)');
         continue;
       }
@@ -61159,22 +61262,6 @@ function _scheduleFlush(){
 // Sync flushes on the quiet idle timer only, and never while a form/modal is open.
 try{ window._gcFlushPendingSync = _flushPendingSync; }catch(e){}
 
-/* patch PIECESEND: the pieces of a list and its manifest in one upload: the database takes all rows in one step or none. true = there, false = not sent
-   (tried again), null = refused as too much at once (then piece by piece) */
-async function sbWriteSet(key, rows){
-  try{ if(window._gcStaleGate && typeof window._gcStaleGate.holdJobs === 'function' && window._gcStaleGate.holdJobs(key)) return false; }catch(e){}
-  try{
-    var at = new Date().toISOString(), body = JSON.stringify(rows.map(function(r){ return { key: r.key, value: r.value, updated_at: at }; }));
-    if(body.length > 11000000) return null;   /* above that the delete and old-copy rules on the way out do not read it */
-    var tmo = Math.min(300000, 30000 + Math.round(body.length / 20000) * 1000), q = key + '__set', st = _sbwQ[q] || (_sbwQ[q] = { busy: null, next: null });
-    var mine = new Promise(function(res){ if(st.next){ st.next.body = body; st.next.value = rows; st.next.tmo = tmo; st.next.done.push(res); } else st.next = { body: body, value: rows, tmo: tmo, done: [res] }; });
-    _sbwPump(q);
-    var r = await Promise.race([mine, new Promise(function(res){ (window.__GC_NATIVE_SETTIMEOUT__ || setTimeout).call(window, function(){ res(null); }, tmo); })]);
-    sbWrite.lastStatus = r ? r.status : 0;
-    if(r && r.ok) return true;
-    return r && /^(400|413|500|504)$/.test(String(r.status)) ? null : false;
-  }catch(e){ return false; }
-}
 async function sbWriteChunked(key, arr){
   try{
     if(!Array.isArray(arr)) return sbWrite(key, arr);
@@ -61189,14 +61276,8 @@ async function sbWriteChunked(key, arr){
     if(cur.length) chunks.push(cur);
     if(chunks.length<=1){ return sbWrite(key, arr); }
     var _oldN = 0; try{ _oldN = window._gcChunkCount ? await window._gcChunkCount(key) : 0; }catch(_on){}   /* patch PJX */
-    var _set = chunks.map(function(c, i){ return { key: key+'__chunk'+i, value: c }; });
-    for(var _l0=chunks.length; _l0<_oldN; _l0++) _set.push({ key: key+'__chunk'+_l0, value: [] });   /* an older, longer generation's leftovers are emptied */
-    _set.push({ key: key+'__manifest', value: { chunked:true, count:chunks.length, total:arr.length, at:new Date().toISOString(), gen:(Date.now().toString(36)+Math.random().toString(36).slice(2,7)), sig:(window._gcChunkSig ? chunks.map(window._gcChunkSig) : undefined) } });
-    var _one = await sbWriteSet(key, _set);
-    if(_one === false){ console.warn('[GC Sync] "'+key+'" did not go up — the cloud keeps its last complete set'); return false; }
-    if(_one){ console.log('[GC Sync] "'+key+'" synced in '+chunks.length+' chunks ('+arr.length+' records).'); return true; }
     for(var ci=0; ci<chunks.length; ci++){ if(!(await sbWrite(key+'__chunk'+ci, chunks[ci]))){ console.warn('[GC Sync] "'+key+'" chunk '+ci+' did not go up — the manifest is not written, the cloud keeps its last complete set'); return false; } }
-    if(!(await sbWrite(key+'__manifest', { chunked:true, count:chunks.length, total:arr.length, at:new Date().toISOString(), gen:(Date.now().toString(36)+Math.random().toString(36).slice(2,7)), sig:(window._gcChunkSig ? chunks.map(window._gcChunkSig) : undefined) }))) return false;   /* patch PJX: the manifest names its chunks */
+    await sbWrite(key+'__manifest', { chunked:true, count:chunks.length, total:arr.length, at:new Date().toISOString(), gen:(Date.now().toString(36)+Math.random().toString(36).slice(2,7)), sig:(window._gcChunkSig ? chunks.map(window._gcChunkSig) : undefined) });   /* patch PJX: the manifest names its chunks */
     for(var _lc=chunks.length; _lc<_oldN; _lc++){ await sbWrite(key+'__chunk'+_lc, []); }   /* patch PJX: an older, longer generation's leftovers are emptied */
     console.log('[GC Sync] "'+key+'" synced in '+chunks.length+' chunks ('+arr.length+' records).');
     return true;
@@ -61246,22 +61327,6 @@ sbReadChunked = async function(key){
   return null;
 };
 window._gcSbReadChunked = sbReadChunked;
-/* patch PIECESEND: before a list goes up it is joined with the office's. No pieces there yet = nothing to join (not "could not be read"). Pieces that do not fit
-   together and that nobody has written for 5 minutes = a save that broke off: what is there is joined, so the next save makes the set whole again. null = wait */
-window._gcSbReadLoose = async function(key){
-  try{
-    var get = async function(q){ var r = await fetch(SB_URL+'/rest/v1/gc_kv?key='+q+'&select=key,value,updated_at', {headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY}, cache:'no-store'}); if(!r || !r.ok) throw new Error('read'); var l = await r.json(); if(!Array.isArray(l)) throw new Error('read'); return l; };
-    var m = (await get('eq.'+encodeURIComponent(key+'__manifest')))[0], v = m && m.value; if(typeof v === 'string') v = JSON.parse(v);
-    if(!m || !v || !v.chunked) return [];
-    var ks = []; for(var i = 0; i < (v.count||0); i++) ks.push(key+'__chunk'+i);
-    var l = ks.length ? await get('in.('+ks.map(encodeURIComponent).join(',')+')') : [];
-    if(l.concat([m]).some(function(x){ return Math.abs(Date.now() - Date.parse(x.updated_at)) < 300000; })) return null;
-    var at = {}, out = [], st = function(x){ return String(x.updatedAt || x.updated_at || x.savedAt || ''); };
-    l.forEach(function(x){ var a = x.value; if(typeof a === 'string') a = JSON.parse(a); (Array.isArray(a) ? a : []).forEach(function(y){ var id = y && y.id; if(id == null){ out.push(y); return; } if(!(id in at)){ at[id] = out.length; out.push(y); } else if(st(y) > st(out[at[id]])) out[at[id]] = y; }); });
-    if(!out.length) return null;
-    console.warn('[GC Sync] "'+key+'": the pieces in the cloud did not fit together — joined, and written whole again'); return out;
-  }catch(e){ return null; }
-};
 
 async function pullAll(force){
   if(_syncing) return;
@@ -61733,7 +61798,7 @@ async function checkAndPushDiffs(){
       // Too big for a single row — sync it in CHUNKS so the data still reaches
       // everyone instead of being silently skipped.
       if(Array.isArray(val)){
-        try{ if((await sbWriteChunked(key, val)) === false) _gcsvFail(key, 'pieces: not sent'); else { if(_gcsvBad[key]) _gcsvOk(key); _idbSnapshot[key] = snap; } }catch(e){}
+        try{ await sbWriteChunked(key, val); _idbSnapshot[key] = snap; }catch(e){}
       } else {
         console.warn('[GC Sync] "'+key+'" is '+(snap.length/1048576).toFixed(1)+'MB and not a list — cannot chunk; skipping.');
       }
@@ -61781,7 +61846,7 @@ async function checkAndPushDiffs(){
             {headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY}});
           var _crows = await _cr.json();
           var _cloudVal = (Array.isArray(_crows)&&_crows.length&&Array.isArray(_crows[0].value))?_crows[0].value:[];
-          _upload = window._gcUnionMerge(key, _cloudVal, val);
+          _upload = (window._gcMineLast || window._gcUnionMerge)(key, _cloudVal, val);
           // Keep local in step with the unioned truth so counts match everywhere.
           if(Array.isArray(_upload) && _upload.length >= val.length){
             try{ await idbSet(key, _upload); if(window._applyOrQueue) _applyOrQueue(key, _upload); }catch(e){}
@@ -83610,6 +83675,11 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     });
     expenses.forEach(function(e){ if(e&&e.status!=='denied'&&!(window._gcCostCounts&&!window._gcCostCounts(e))/* patch ACCTFIX2-B19 */&&e.type!=='mpo'&&!(window._gcIsIncome&&window._gcIsIncome(e))){ totalExpenses+=parseFloat(e.amt||e.amount)||0; var y=yearOf(e.date); profitByYear[y]=(profitByYear[y]||0); } });
     if (window._gcYearMoney) revByYear = window._gcYearMoney.collectedByYear(invoices);   /* patch YEARMONEY */
+    if (window._gcYearMoney) {   /* patch MONEYSAME: billed and collected by the same rule as the years below */
+      totalBilled=0; totalCollected=0;
+      window._gcYearMoney.clientInvoices(invoices).forEach(function(iv){ totalBilled+=window._gcYearMoney.num(iv.amt!=null?iv.amt:iv.amount); });
+      Object.keys(revByYear).forEach(function(y){ totalCollected+=revByYear[y]; });
+    }
     // profit by year = revenue - expenses (rough)
     Object.keys(revByYear).forEach(function(y){ profitByYear[y]=(revByYear[y]||0)-(expensesByYear(y)); });
     function expensesByYear(y){ return expenses.filter(function(e){return e&&e.status!=='denied'&&!(window._gcCostCounts&&!window._gcCostCounts(e))/* patch ACCTFIX2-B19 */&&e.type!=='mpo'&&!(window._gcIsIncome&&window._gcIsIncome(e))&&yearOf(e.date)===y;}).reduce(function(s,e){return s+(parseFloat(e.amt||e.amount)||0);},0); }
@@ -84738,22 +84808,18 @@ W._gcPartPaid = now;
     if(!isAdminLike()){ alert('Cost verification is for office/admin.'); return; }
     var projects=(window._crm&&window._crm.projects)||[];
     var invoices=(window._crm&&window._crm.invoices)||[];
-    var expenses=(window._crm&&window._crm.expenses)||[];
     var job=projects.find(function(p){return p.id===jobId;});
     if(!job){ alert('Job not found.'); return; }
 
     // Gather all costs tied to this job
-    var jobExpenses=expenses.filter(function(e){return e&&e.pid===jobId&&e.status!=='denied'&&!e._dupOf&&e.archived!==true;});   /*PMEXP*/
-    var subInvs=invoices.filter(function(iv){return iv&&iv.pid===jobId&&iv.type==='sub';});
-    var contract=parseFloat(job.contract||job.contractAmt||0)||0;
-
-    var expTotal=jobExpenses.reduce(function(s,e){return s+(parseFloat(e.amt||e.amount)||0);},0);
-    var subTotal=subInvs.reduce(function(s,iv){return s+(parseFloat(iv.amt||iv.amount)||0);},0);
-    var totalCosts=expTotal+subTotal;
+    var contract=(window._gcAcctTotal&&window._gcAcctTotal(job))||parseFloat(job.contract||job.contractAmt||0)||0;   /* patch MONEYSAME: with approved change orders */
 
     // Categorize expenses (materials, CC, fees, other)
     function catOf(e){ var c=(e.category||e.cat||'').toLowerCase(); if(/material/.test(c))return 'Materials'; if(/companycam|cc|photo/.test(c))return 'CompanyCam'; if(/fee|permit|dump|fuel|gas/.test(c))return 'Fees'; if(/labor|payroll/.test(c))return 'Labor'; return e.category||e.cat||'Other'; }
-    var byCat={}; jobExpenses.forEach(function(e){ var k=catOf(e); byCat[k]=(byCat[k]||0)+(parseFloat(e.amt||e.amount)||0); });
+    /* patch MONEYSAME: the total and its list from the one job cost rule; a sub or supplier bill and its own cost line are one cost */
+    var byCat={}, subTotal=0, supTotal=0, bills={}; invoices.forEach(function(iv){ if(iv&&(iv.type==='sub'||iv.type==='supplier')) bills[iv.id]=iv; });
+    var totalCosts=window._gcJobCostsSync(jobId, function(r, a){ var b=r.subInvId?bills[r.subInvId]:(bills[r.id]===r?r:null);
+      if(b&&b.type==='supplier') supTotal+=a; else if(b||r.subInvId) subTotal+=a; else { var k=catOf(r); byCat[k]=(byCat[k]||0)+a; } });
 
     var ov=document.createElement('div');
     ov.style.cssText='position:fixed;inset:0;z-index:100006;background:rgba(6,12,20,0.93);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto;-webkit-overflow-scrolling:touch;font-family:Inter,-apple-system,sans-serif;';
@@ -84775,6 +84841,7 @@ W._gcPartPaid = now;
         '<div style="color:#f0c451;font-weight:700;font-size:13px;margin-bottom:10px;">Costs on this job</div>';
     Object.keys(byCat).forEach(function(k){ html+='<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0;"><span style="color:#cbd5e1;">'+k+'</span><span style="color:#e2e8f0;font-weight:700;">'+money(byCat[k])+'</span></div>'; });
     html+='<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0;border-top:1px solid #1e3a5f;margin-top:4px;"><span style="color:#cbd5e1;">Subcontractors</span><span style="color:#e2e8f0;font-weight:700;">'+money(subTotal)+'</span></div>';
+    if(supTotal) html+='<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0;"><span style="color:#cbd5e1;">Suppliers</span><span style="color:#e2e8f0;font-weight:700;">'+money(supTotal)+'</span></div>';
     html+='<div style="display:flex;justify-content:space-between;font-size:14px;padding:8px 0 0;border-top:1px solid #1e3a5f;margin-top:6px;"><span style="color:#fff;font-weight:800;">Projected profit</span><span style="color:'+(profit>=0?'#22c55e':'#ef4444')+';font-weight:800;">'+money(profit)+'</span></div>';
     html+='</div>';
 
@@ -94612,7 +94679,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
             var rows=await r.json();
             var cloud=(Array.isArray(rows)&&rows.length&&Array.isArray(rows[0].value))?rows[0].value:[];
             try{ if(window._gcScope && Array.isArray(rows) && rows.length) window._gcScope.seen(key, rows[0].value); }catch(_sn){}   /* patch SCOPESTORE */
-            val=window._gcUnionMerge(key, cloud, val); if(window._gcNewestMoney) val=window._gcNewestMoney(key, val);   /* patch MONEYFLOW: typed while this waited for the cloud */
+            val=(window._gcMineLast || window._gcUnionMerge)(key, cloud, val); if(window._gcNewestMoney) val=window._gcNewestMoney(key, val);   /* patch MONEYFLOW: typed while this waited for the cloud */
             try{ if(window._gcScope && window._gcScope.same(key, val)){ await idbSet(key, val); _lastPush[key]=JSON.stringify(val).length+':'+(Array.isArray(val)?val.length:0); continue; } }catch(_sm){}   /* patch SCOPESTORE: the union is what the cloud has */
             await idbSet(key, val);
           }catch(e){}
@@ -99530,10 +99597,8 @@ var _wkSig = {};
 function _wkOf(r){ var o = {}; Object.keys(r).sort().forEach(function(k){ if(k !== 'updatedAt' && k !== 'savedAt') o[k] = r[k]; }); return JSON.stringify(o); }
 function _wkAt(r){ var t = Date.parse((r && (r.updatedAt || r.savedAt)) || ''); return isNaN(t) ? 0 : t; }
 function _wkSeed(key, list){ try{ if(!CORE[key] || _wkSig[key] || !Array.isArray(list) || list.length <= 2000) return; var m = new Map(); list.forEach(function(r){ if(r && r.id != null) m.set(String(r.id), { s:_wkOf(r), t:_wkAt(r) }); }); _wkSig[key] = m; }catch(e){} }
-/* patch SAVEFAULT: h = what the row said before (the last 4 copies seen here), so an old copy is told from a change made on a copy a little behind */
-function _wkKnow(p, sig, t){ return { s:sig, t:t, h: p && p.s !== sig ? (p.h || []).concat([{ s:p.s, t:p.t }]).slice(-4) : p && p.h }; }
 function _wkMark(key, value, now, act){
-  var had = _wkLast[key], old = _wkSig[key], m = new Map(), back = [], late = [], n0 = Date.now(), near = !act && window.__GC_NOSTAMP__ !== true && n0 - (+window.__GC_LAST_INPUT__ || 0) < 1200000;
+  var had = _wkLast[key], old = _wkSig[key], m = new Map(), back = [];
   var put = function(r){ r.updatedAt = now; if(!r.savedAt) r.savedAt = now; };
   value.forEach(function(r){
     if(!r || typeof r !== 'object') return;
@@ -99543,12 +99608,10 @@ function _wkMark(key, value, now, act){
     if(act){
       if(!old || !id){ if(!_wkAt(r)) put(r); }            /* nothing to compare with yet: a time only where there is none */
       else if(!p) put(r);                                  /* added */
-      else if(p.s !== sig && !(_wkAt(r) > p.t)){ if(_wkAt(r) < p.t){ if(!(p.h || []).some(function(q){ return q.s === sig; })){ if((p.h || []).some(function(q){ return q.t === _wkAt(r); })) put(r); else back.push(r); } } else put(r); }   /* a later time of its own: it came with it */
-    } else if(old && p && p.s !== sig && _wkAt(r) === p.t && !(p.h || []).some(function(q){ return q.s === sig; })){ late.push([r, p]); }   /* patch SAVEFAULT: changed with no time of its own and nobody clicking */
-    if(id) m.set(id, _wkKnow(p, sig, _wkAt(r)));
+      else if(p.s !== sig && !(_wkAt(r) > p.t)){ if(_wkAt(r) < p.t) back.push(r); else put(r); }   /* a later time of its own: it came with it */
+    }
+    if(id) m.set(id, { s:sig, t:_wkAt(r) });
   });
-  /* patch SAVEFAULT: a person was here a moment ago and one or a few rows finished late (an upload): marked now. Else they stay "not marked yet" for the next click */
-  late.forEach(function(x){ var r = x[0], id = String(r.id); if(near && late.length <= 20){ put(r); m.get(id).t = _wkAt(r); } else m.set(id, x[1]); });
   if(back.length <= 20) back.forEach(function(r){ put(r); if(r.id != null) m.get(String(r.id)).t = _wkAt(r); });   /* one or a few: a person's edit on an older copy. Many: an old list, never marked new */
   _wkSig[key] = m;
 }
@@ -125888,7 +125951,7 @@ window._gcJobBilled = function(pid){
 };
 
 /* the commission engine's job costs (_gcJobExpenses), synchronously */
-window._gcJobCostsSync = function(pid){
+window._gcJobCostsSync = function(pid, each){   /* patch MONEYSAME: each(row, amount) = every row that is counted */
   var tot=0, subSeen={};
   (crm().expenses||[]).forEach(function(e){
     if(!e || e.pid!==pid) return;
@@ -125900,7 +125963,7 @@ window._gcJobCostsSync = function(pid){
     if(/customer payment|payment received|draw|deposit|income/.test(low(e.category||e.cat||e.type))) return;
     if(amt<0 && window._gcIsMoneyIn(e)) return;
     if(e.subInvId) subSeen[String(e.subInvId)]=1;
-    tot+=amt;
+    tot+=amt; if(each) each(e, amt);
   });
   invs().forEach(function(b){
     if(!b || b.pid!==pid) return;
@@ -125908,7 +125971,7 @@ window._gcJobCostsSync = function(pid){
     if(subSeen[String(b.id)]) return;
     var st=low(b.status); if(st==='rejected'||st==='void'||st==='cancelled') return;
     if((window._gcCostCounts&&!window._gcCostCounts(b))) return;   /* patch ACCTFIX2-B5 */
-    tot+=n(b.amt||b.amount);
+    tot+=n(b.amt||b.amount); if(each) each(b, n(b.amt||b.amount));
   });
   return r2(tot);
 };
@@ -130492,6 +130555,7 @@ async function unionOnce(url, opts, g){
     var b = rows[i]; if(!b || !LISTS[b.key] || !Array.isArray(b.value)) continue;
     var out = {}, cloud = await cloudList(b.key, out);
     if(g.left && rows.length === 1 && b.key !== 'projects' && Array.isArray(cloud)) g.at = out.at || '';
+    try{ if(window._gcsvSent) window._gcsvSent(b.key, b.value); }catch(_sb){}   /* SWAPBACK: this device's own rows, before the cloud's are joined in */
     if(!Array.isArray(cloud) || !cloud.length) continue;          /* nothing there, or unreadable: push as is */
     var merged = null;
     try{ if(window._gcUnionMerge) merged = window._gcUnionMerge(b.key, b.value, cloud); }catch(e){ merged=null; }
@@ -131455,16 +131519,7 @@ window._gcPullMerge = async function(key, inc, idbLocal){
     var out = {}; Object.keys(o).forEach(function(k){ if(/^(apikey|authorization)$/i.test(k)) out[k]=o[k]; });
     return out;
   }
-  /* patch LISTRACE2: one list on its own goes up only while nobody else saved it since it was read; else read, join and send again (4 times, then as before) */
   async function unionPost(url, opts){
-    for(var left=4; left>0; left--){
-      var g = { left:left }, r = await unionOnce(url, opts, g);
-      if(!(g.at && r && r.status === 409 && r.headers && r.headers.get && r.headers.get('x-gc-raced'))) return r;
-      await new Promise(function(ok){ (window.__GC_NATIVE_SETTIMEOUT__||setTimeout).call(window, ok, 100 + Math.random() * 500); });
-    }
-    return unionOnce(url, opts, {});
-  }
-  async function unionOnce(url, opts, g){
     var body; try{ body = JSON.parse(opts.body); }catch(e){ return prevFetch.call(window, url, opts); }
     var rows = Array.isArray(body) ? body : [body], touched = false, mine3 = {};   /* patch SETMERGE */
     for(var i=0;i<rows.length;i++){
@@ -131473,11 +131528,10 @@ window._gcPullMerge = async function(key, inc, idbLocal){
       if(SET3[b.key] && isObj(b.value)) mine3[b.key] = b.value;
       try{
         var base = String(url).split('/rest/v1/')[0];
-        var r = await window.fetch(base+'/rest/v1/gc_kv?key=eq.'+encodeURIComponent(b.key)+'&select=value,updated_at', { headers: hdrs(opts.headers), cache:'no-store' });   /* patch FRESHREAD: never this page's remembered answer */
+        var r = await window.fetch(base+'/rest/v1/gc_kv?key=eq.'+encodeURIComponent(b.key)+'&select=value', { headers: hdrs(opts.headers) });
         if(mine3[b.key] && r && !r.ok) return r;   /* SETMERGE2: the cloud's copy cannot be read: not sent over it, tried again */
         if(!r || !r.ok) continue;
         var got = await r.json(); var cloud = Array.isArray(got) && got[0] ? got[0].value : null;
-        if(g.left && rows.length === 1 && Array.isArray(got) && got[0]) g.at = got[0].updated_at || '';
         if(typeof cloud === 'string'){ try{ cloud = JSON.parse(cloud); }catch(e){} }
         if(cloud == null) continue;
         if(CCW[b.key]){ if(!Array.isArray(cloud) || !cloud.length) continue; b.value = union(b.key, b.value, cloud); }
@@ -131486,7 +131540,6 @@ window._gcPullMerge = async function(key, inc, idbLocal){
       }catch(e){ if(mine3[b.key]) throw e; }
     }
     if(touched) opts = Object.assign({}, opts, { body: JSON.stringify(Array.isArray(body) ? rows : rows[0]) });
-    if(g.at) opts = Object.assign({}, opts, { __gcIfAt: g.at });
     var k3 = Object.keys(mine3), res3 = await prevFetch.call(window, url, opts);
     if(res3 && res3.ok) for(var j3=0;j3<k3.length;j3++) await window._gcSetSync.shared(k3[j3], mine3[k3[j3]]);   /* sent: what this computer had is the shared copy */
     return res3;
@@ -134816,7 +134869,8 @@ function subPayDate(iv){ try{ if(window._gcSubPayDate) return day(window._gcSubP
 function subBillsOpen(){
   var P=projMap(), out=[];
   L('invoices').forEach(function(iv){
-    if(!iv || low(iv.type)!=='sub') return;
+    if(!iv || (low(iv.type)!=='sub' && low(iv.type)!=='supplier')) return;   /* patch SUPPLIEROWED: the supplier bills too, on their due date */
+    var sp=low(iv.type)==='supplier';
     var st=low(iv.status);
     if(st==='paid'||st==='void'||st==='denied'||st==='rejected'||st==='cancelled'||st==='canceled') return;
     if(RULES.needsReview(iv)) return;
@@ -134824,10 +134878,10 @@ function subBillsOpen(){
     var a=amtOf(iv); if(!a) return;
     var pp=window._gcPartPaid(iv); if(pp.done) return; if(pp.part) a=pp.left;   /* patch PARTPAID */
     var p=P[iv.pid];
-    var held=''; try{ if(window._gcInvoiceApproved && !window._gcInvoiceApproved(iv)) held='waiting on approval'; }catch(e){}
+    var held=''; try{ if(!sp && window._gcInvoiceApproved && !window._gcInvoiceApproved(iv)) held='waiting on approval'; }catch(e){}
     if(!held && pp.retOnly) held='only retainage is left';
-    out.push({ kind:'sub', part:window._gcPartPaid.line(iv), id:iv.id, inv:iv, pid:iv.pid||'', job:p?(p.name||''):'(no job)', who:iv.sub||'(sub not set)', num:iv.invNum||'',
-      recv:day(iv.recvDate||iv.date), pay:subPayDate(iv), amount:r2(a), held:held,
+    out.push({ kind:'sub', part:window._gcPartPaid.line(iv), id:iv.id, inv:iv, pid:iv.pid||'', job:p?(p.name||''):'(no job)', supplier:sp, who:sp?(iv.supplier||iv.vendor||iv.sub||'(supplier not set)'):(iv.sub||'(sub not set)'), num:iv.invNum||'',
+      recv:day(iv.recvDate||iv.date||iv.billDate), pay:sp?(day(iv.dueDate||iv.due)||today()):subPayDate(iv), amount:r2(a), held:held,
       always:!!(window._gcAlwaysThisFriday && window._gcAlwaysThisFriday(iv.sub)) });
   });
   return out;
@@ -134920,7 +134974,7 @@ function computeWeeks(){
     w.draws+=a; w.items.push({dir:'in', what:'Draw not sent yet · '+((P[iv.pid]||{}).name||iv.project||''), amount:a, date:d, kind:'inv', id:iv.id});
   });
   var out=computeOut();
-  out.all.forEach(function(x){ var w=wk(x.pay); if(!w) return; var k=x.kind==='sub'?'subs':x.kind==='card'?'cards':'payroll'; w[k]+=x.amount; w.items.push({dir:'out', what:(x.kind==='sub'?'Sub bill · ':x.kind==='card'?'Card payment · ':'')+x.who, amount:x.amount, date:x.pay, kind:x.kind, id:x.id}); });
+  out.all.forEach(function(x){ var w=wk(x.pay); if(!w) return; var k=x.kind==='sub'?'subs':x.kind==='card'?'cards':'payroll'; w[k]+=x.amount; w.items.push({dir:'out', what:(x.kind==='sub'?(x.supplier?'Supplier bill · ':'Sub bill · '):x.kind==='card'?'Card payment · ':'')+x.who, amount:x.amount, date:x.pay, kind:x.kind, id:x.id}); });
   payrollEstimate(mon, W).forEach(function(x){ var w=wk(x.date); if(!w) return; w.payrollEst+=x.amount; w.items.push({dir:'out', what:'Payroll estimate · '+x.who, amount:x.amount, date:x.date, kind:'est'}); });
   /* 33.151: the same monthly overhead number as the Monthly Overhead window and the Accounting card */
   var ohMonthly=0, _ohD=null; try{ if(window._gcOverheadMonthly) _ohD=window._gcOverheadMonthly(); }catch(e){ _ohD=null; }
@@ -135307,39 +135361,23 @@ function drawOut(m){
     h+='<div class="gck-sec"><div class="gck-sech"><h2>'+esc(g[1])+'</h2><div class="r"><b>'+money(sum(gr))+'</b></div></div>'
       +table('out_'+g[0],[
         {h:'Pay date', v:function(x){ return x.pay; }, f:function(x){ return fmtDay(x.pay); }},
-        {h:'What', v:function(x){ return x.kind; }, f:function(x){ return '<span class="gck-tag">'+(x.kind==='sub'?'Sub bill':x.kind==='card'?'Card':'Payroll')+'</span>'; }},
+        {h:'What', v:function(x){ return x.kind; }, f:function(x){ return '<span class="gck-tag">'+(x.kind==='sub'?(x.supplier?'Supplier bill':'Sub bill'):x.kind==='card'?'Card':'Payroll')+'</span>'; }},
         {h:'Who', v:function(x){ return x.who; }, f:function(x){ return esc(x.who)+(x.always?' <span class="gck-tag" title="Always paid this Friday">always this Friday</span>':'')+(x.held?' <span class="gck-flag">'+esc(x.held)+'</span>':'')+(window._gcAsap?window._gcAsap.btn(x):'')+window._gcPartPaid.box(x.part); }},   /* patch AUTO-ASAP */
         {h:'Job', m:1, v:function(x){ return x.job||''; }, f:function(x){ return x.kind==='sub'?jobLink(x.pid, x.job):'<span class="gck-note" style="padding:0">'+esc(x.note||'')+'</span>'; }},
         {h:'Received', m:1, v:function(x){ return x.recv||''; }, f:function(x){ return x.recv?fmtDay(x.recv):''; }},
         {h:'Amount', n:1, v:function(x){ return x.amount; }, f:function(x){ return x.kind==='sub' ? '<button class="gck-a" data-act="inv:'+esc(x.id)+'">'+money(x.amount)+'</button>' : x.kind==='payroll' ? '<button class="gck-a" data-act="payroll">'+money(x.amount)+'</button>' : '<button class="gck-a" data-act="cards">'+money(x.amount)+'</button>'; }}
       ], gr, ['Total','','','','',money(sum(gr))])+'</div>';
   });
-  /* patch SUPOUT: bills typed in as a supplier bill are paid on their own due date */
-  var sup=((crm().invoices)||[]).filter(function(x){ return x && /^supplier$/i.test(String(x.type||'')) && !x.deleted && !/^(paid|void|voided|cancel+ed|denied|rejected|draft|deleted|merged)$/i.test(String(x.status||'').trim()); }).map(function(x){
-    var P=window._gcPartPaid?window._gcPartPaid(x):null, j=(crm().projects||[]).filter(function(p){ return p&&p.id===x.pid; })[0]||{};
-    return {id:x.id, pid:x.pid||'', who:x.sub||x.supplier||x.vendor||'', num:x.invNum||x.num||'', job:j.name||'', pay:String(x.dueDate||x.due||'').slice(0,10), recv:String(x.recvDate||x.date||'').slice(0,10), amount:P?P.left:(parseFloat(x.amt!=null?x.amt:x.amount)||0), part:P&&window._gcPartPaid.line?window._gcPartPaid.line(x):''}; })
-    .filter(function(x){ return x.amount>0.004 && matches({a:x.who,b:x.job,c:x.num,d:String(x.amount),e:x.pay}); }).sort(function(a,b){ return String(a.pay||'9').localeCompare(String(b.pay||'9')); });
-  if(sup.length) h+='<div class="gck-sec" id="gck-out-sup"><div class="gck-sech"><h2>Supplier bills · paid on their own due date</h2><div class="r"><b>'+money(sum(sup))+'</b> <button type="button" class="gck-btn s gck-noprint" onclick="window._gcOpenPayEveryone&&window._gcOpenPayEveryone()">Everyone we owe</button></div></div>'
-    +table('out_sup',[
-      {h:'Due', v:function(x){ return x.pay; }, f:function(x){ return x.pay?fmtDay(x.pay):'no due date'; }},
-      {h:'Supplier', v:function(x){ return x.who; }, f:function(x){ return esc(x.who)+(x.num?' <span class="gck-tag">'+esc(x.num)+'</span>':'')+(x.part&&window._gcPartPaid.box?window._gcPartPaid.box(x.part):''); }},
-      {h:'Job', m:1, v:function(x){ return x.job; }, f:function(x){ return x.pid?jobLink(x.pid, x.job):''; }},
-      {h:'Received', m:1, v:function(x){ return x.recv; }, f:function(x){ return x.recv?fmtDay(x.recv):''; }},
-      {h:'Amount', n:1, v:function(x){ return x.amount; }, f:function(x){ return '<button class="gck-a" data-act="inv:'+esc(x.id)+'">'+money(x.amount)+'</button>'; }}
-    ], sup, ['Total','','','',money(sum(sup))])+'<div class="gck-note">Not counted in the four numbers at the top.</div></div>';
-  if(!rows.length && !sup.length) h+='<div class="gck-sec"><div class="gck-empty">Nothing waiting to be paid'+(q()?' for “'+esc(q())+'”':'')+'.</div></div>';
+  if(!rows.length) h+='<div class="gck-sec"><div class="gck-empty">Nothing waiting to be paid'+(q()?' for “'+esc(q())+'”':'')+'.</div></div>';
   if(!o.cards.length) h+='<div class="gck-note">Card payments: no card has a due day stored yet — add the due day in <button class="gck-a" data-act="cards">Credit Cards</button> and its payment will show here.</div>';
-  h+='<div class="gck-note">Sub bills follow the owner’s rule: in by Wednesday → paid Friday of the next week; Thursday to Sunday → the Friday after that; subs marked “always this Friday” are paid this Friday. A pay date typed on an invoice wins. Each sub bill is listed once.</div>';
-  CSV.k_out=function(){ return [['Pay date','Group','Type','Who','Job','Invoice','Received','Amount','Note']].concat(rows.map(function(x){ return [x.pay,x.when,x.kind,x.who,x.job||'',x.num||'',x.recv||'',x.amount,[x.held||x.note||'',x.part].filter(Boolean).join(' · ')]; })).concat(sup.map(function(x){ return [x.pay,'supplier','supplier bill',x.who,x.job,x.num,x.recv,x.amount,x.part]; })); };
+  h+='<div class="gck-note">Sub bills follow the owner’s rule: in by Wednesday → paid Friday of the next week; Thursday to Sunday → the Friday after that; subs marked “always this Friday” are paid this Friday. A pay date typed on an invoice wins. Supplier bills are listed on their due date. Each bill is listed once.</div>';
+  CSV.k_out=function(){ return [['Pay date','Group','Type','Who','Job','Invoice','Received','Amount','Note']].concat(rows.map(function(x){ return [x.pay,x.when,x.kind,x.who,x.job||'',x.num||'',x.recv||'',x.amount,[x.held||x.note||'',x.part].filter(Boolean).join(' · ')]; })); };
   return h;
 }
 
 /* ── NEXT 8 WEEKS ──────────────────────────────────────────────────────── */
 function drawW8(m){
   var w8=m.w8;
-  /* patch W8SUP: supplier bills not paid yet are not in this table; say how much */
-  var supW=((crm().invoices)||[]).filter(function(x){ return x && /^supplier$/i.test(String(x.type||'')) && !x.deleted && !/^(paid|void|voided|cancel+ed|denied|rejected|draft|deleted|merged)$/i.test(String(x.status||'').trim()); }).reduce(function(a,x){
-    var P=window._gcPartPaid?window._gcPartPaid(x):null, v=P?P.left:parseFloat(x.amt!=null?x.amt:x.amount); return a+(v>0?v:0); }, 0);
   var h='<div class="gck-sec"><div class="gck-sech"><h2>Next 8 weeks — expected in vs out</h2><div class="r"><span class="gck-est">estimates included</span></div></div>'
     +table('w8',[
       {h:'Week of', v:function(w){ return w.from; }, f:function(w){ return '<button class="gck-a" data-act="week:'+w.i+'">'+fmtDay(w.from)+'</button>'; }},
@@ -135352,7 +135390,6 @@ function drawW8(m){
       {h:'Net', n:1, v:function(w){ return w.net; }, f:function(w){ return '<span class="'+(w.net<0?'gck-neg':'')+'">'+money(w.net)+'</span>'; }},
       {h:'Running net', n:1, v:function(w){ return w.running; }, f:function(w){ return '<b class="'+(w.running<0?'gck-neg':'')+'">'+money(w.running)+'</b>'+(w.running<0?' <span class="gck-flag">below zero</span>':''); }}
     ], w8.weeks, null, function(w){ return w.running<0?'neg':''; })
-    +(supW>0.004?'<div class="gck-note" id="gck-w8-sup"><b>Not in this table: '+money(supW)+' of supplier bills not paid yet.</b> They are under Money out, and Cash forecast counts them.</div>':'')
     +'<div class="gck-note">In: open invoices on their due date (anything past due is put in this week), and drafted draw invoices on their due date. Out: sub bills on their pay Friday, card payments on their due day, payroll runs already made, and — where no run exists yet — a payroll <b>estimate</b> from each person’s pay profile and pay cadence; plus the owner’s monthly overhead list spread by week (<b>budget, an estimate</b>: '+money(w8.ohMonthly)+'/month). Running net starts at $0 — it is the change, not a bank balance. Nothing here is saved; it is worked out fresh each time.</div></div>';
   CSV.k_w8=function(){ return [['Week of','To','In invoices','In draws not sent','Out sub bills','Out cards','Out payroll (runs)','Out payroll (estimate)','Out overhead (budget)','Net','Running net']].concat(w8.weeks.map(function(w){ return [w.from,w.to,w.inv,w.draws,w.subs,w.cards,w.payroll,w.payrollEst,w.overhead,w.net,w.running]; })); };
   return h;
@@ -143189,16 +143226,7 @@ function hdrs(h){
   var out = {}; Object.keys(o).forEach(function(k){ if(/^(apikey|authorization)$/i.test(k)) out[k] = o[k]; });
   return out;
 }
-/* patch TODORACE: up only while nobody else saved it since it was read; else read, join and send again */
 async function mergedPost(url, opts){
-  for(var left = 4; left > 0; left--){
-    var g = { left: left }, r = await mergedOnce(url, opts, g);
-    if(!(g.at && r && r.status === 409 && r.headers && r.headers.get && r.headers.get('x-gc-raced'))) return r;
-    await new Promise(function(ok){ (window.__GC_NATIVE_SETTIMEOUT__ || setTimeout).call(window, ok, 100 + Math.random() * 500); });
-  }
-  return mergedOnce(url, opts, {});
-}
-async function mergedOnce(url, opts, g){
   var body; try{ body = JSON.parse(opts.body); }catch(e){ return prevFetch.call(window, url, opts); }
   var rows = Array.isArray(body) ? body : [body], touched = false;
   for(var i = 0; i < rows.length; i++){
@@ -143206,11 +143234,9 @@ async function mergedOnce(url, opts, g){
     var mine = norm(b.value); if(!mine) continue;               /* not a list: leave it alone */
     try{
       var base = String(url).split('/rest/v1/')[0];
-      var r = await prevFetch.call(window, base + '/rest/v1/gc_kv?key=eq.' + K + '&select=value,updated_at', { headers: hdrs(opts.headers), cache: 'no-store' });
-      if(r && !r.ok && rows.length === 1){ stats.readFail++; return r; }
+      var r = await prevFetch.call(window, base + '/rest/v1/gc_kv?key=eq.' + K + '&select=value', { headers: hdrs(opts.headers), cache: 'no-store' });
       if(!r || !r.ok){ stats.readFail++; continue; }
       var got = await r.json();
-      if(g.left && rows.length === 1 && Array.isArray(got) && got[0]) g.at = got[0].updated_at || '';
       var cloud = norm(Array.isArray(got) && got[0] ? got[0].value : null);
       if(!cloud){ stats.readFail++; continue; }
       knownAdd(lsList()); knownAdd(mine);
@@ -143221,7 +143247,6 @@ async function mergedOnce(url, opts, g){
     }catch(e){}
   }
   if(touched) opts = Object.assign({}, opts, { body: JSON.stringify(Array.isArray(body) ? rows : rows[0]) });
-  if(touched && g.at) opts.__gcIfAt = g.at;
   return prevFetch.call(window, url, opts);
 }
 window.fetch = function(url, opts){
@@ -182178,7 +182203,6 @@ wrapUnionPJX(); (function(){ var n = 0, iv = (window.__GC_NATIVE_SETINTERVAL__ |
       try{ base = (localStorage.getItem('grayco_sb_url') || ('https://' + SBH)).replace(/\/$/, ''); }catch(e){ base = 'https://' + SBH; }
       var cloud = await readCloudJobs(nf0 || window.fetch, window, base, { headers:{ apikey:c.apikey, Authorization:c.auth } });
       var ch = window._gcSbReadChunked ? await window._gcSbReadChunked(key) : [];
-      if(ch === null && window._gcSbReadLoose) ch = await window._gcSbReadLoose(key);   /* patch PIECESEND */
       if(ch === null) throw busyErr('a chunk of the cloud\'s job list could not be read — the push waits');
       return unionJobs(arr, cloud.concat(ch || []));
     }
@@ -187928,7 +187952,7 @@ function tableHtml(L){
 }
 function msgOf(rec){
   var t = s(rec.text || rec.body || rec.message);
-  if (!t && s(rec.html)) { try { var d = D.createElement('div'); d.innerHTML = String(rec.html).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ''); t = s(d.textContent); } catch (e) {} }
+  if (!t && s(rec.html)) { try { t = s(window._gcPlain(rec.html)); /* patch DOORGUARD */ } catch (e) {} }
   return t;
 }
 function fieldsHtml(rec, depth){
@@ -195140,7 +195164,7 @@ function custData(c){
   var lds = leads().filter(function(l){ return l && !l.deleted && matchesCust(k, l.contactName || l.client || l.name, l.email || (l.contact && l.contact.email), l.phone || (l.contact && l.contact.phone)); });
   var invs = invoices().filter(function(i){ return i && pids[i.pid] && (i.type === 'client' || !i.type) && !i.deleted; });
   var invoiced = invs.reduce(function(a, i){ return a + num(i.amt != null ? i.amt : i.amount); }, 0);
-  var collected = invs.reduce(function(a, i){ return a + (/paid/i.test(s(i.status)) ? num(i.amt != null ? i.amt : i.amount) : num(i.paidAmt || i.paid)); }, 0);
+  var MFI = W.GCOneSrc && W.GCOneSrc.inv, collected = invs.reduce(function(a, i){ if (MFI && MFI.got) return a + MFI.got(i);   /* patch SUPPLIEROWED: part payments count */ return a + (/paid/i.test(s(i.status)) ? num(i.amt != null ? i.amt : i.amount) : num(i.paidAmt || i.paid)); }, 0);
   var contracted = jobs.reduce(function(a, p){ return a + contractOf(p); }, 0);
   var dates = jobs.map(function(p){ return ymd(p.startDate || p.created || p.createdAt || p.date); }).concat(lds.map(function(l){ return ymd(l.createdAt || l.date); })).concat([ymd(c.created || c.createdAt)]).filter(Boolean).sort();
   var lastJob = jobs.map(function(p){ return ymd(p.endDate || p.completedAt || p.startDate || p.created); }).filter(Boolean).sort().pop() || '';
@@ -206864,9 +206888,6 @@ function childOcc(pj, t){ return CHILD_OCC.test((String(t || '') + ' ' + [pj.cli
 function leadNeed(pj){ if (!pj) return { lead: false, child: false }; var t = leadStrip([pj.name, pj.type, pj.jobType, pj.scope, pj.description, pj.internalNotes, pj.scopeNotes, pj.desc, pj.workDescription].map(s).join(' ') + ' ' + leadExtra(pj)), c = childOcc(pj, t);
   return { lead: LEAD_POS.test(t) || (c && pre1978(pj, t)), child: c, pre1978: pre1978(pj, t), says: LEAD_POS.test(t) }; }
 W._gcLeadStrip = leadStrip; W._gcLeadSays = leadSays; W._gcLeadNeed = leadNeed;
-/* patch NOLOOKB: the word "lead" that is not a sales lead ("new lead", "lead time"): what stands before it is looked at by hand, older iPhones cannot read a look-behind */
-var LEAD_W = /\blead\b(?![ -]?(time|gen|source|in\b|s?\s+(to|from|for|is|was|came|said|says|called|wants|asked|needs|from)))/g, LEAD_B = /\b(?:good|bad|new|hot|warm|cold|lsa|google|sales|qualified|real|fake|spam|web|website|referral|partner|facebook|angi|homeadvisor|thumbtack|this|that|the|a|no|our|your|his|her|their|my|next|old|dead|open|closed|lost|won)\s$/;
-function leadWord(t){ var m; LEAD_W.lastIndex = 0; while ((m = LEAD_W.exec(t))) { if (!LEAD_B.test(t.slice(Math.max(0, m.index - 40), m.index))) return true; } return false; }
 function keyDocs(pj){
   if (!pj) return [];
   var la = pj.leadAsb || {};
@@ -206884,7 +206905,7 @@ function keyDocs(pj){
   var PFX_CHILD = childOcc(pj, t), PFX_LEAD = LEAD_POS.test(t) || (PFX_CHILD && pre1978(pj, t));
   var out = [], add = function(a){ a.forEach(function(x){ if (out.indexOf(x) < 0) out.push('gcb_' + x); }); }, has = function(re){ return re.test(t); };
   if (PFX_LEAD) { add(['lead_01', 'lead_03', 'lead_05']); if (PFX_CHILD) add(['lead_02']); }   /* patch PORTALFIX */
-  if (/*LEADWORD*/ leadWord(t) || has(/lead[- ]based|lead paint|lead[- ](hazard|test|found|abatement|safe|dust)|\brrp\b|pre[- ]?1978/) || la.leadFound || (la.disturbsPaint && parseInt(la.yearBuilt, 10) < 1978)) { add(['lead_01', 'lead_03', 'lead_05']); if (has(/school|daycare|day care|head start|child[- ]occupied|preschool|pre-k/)) add(['lead_02']); }
+  if (/*LEADWORD*/ has(/(?<!\b(good|bad|new|hot|warm|cold|lsa|google|sales|qualified|real|fake|spam|web|website|referral|partner|facebook|angi|homeadvisor|thumbtack|this|that|the|a|no|our|your|his|her|their|my|next|old|dead|open|closed|lost|won)\s)\blead\b(?![ -]?(time|gen|source|in\b|s?\s+(to|from|for|is|was|came|said|says|called|wants|asked|needs|from)))|lead[- ]based|lead paint|lead[- ](hazard|test|found|abatement|safe|dust)|\brrp\b|pre[- ]?1978/) || la.leadFound || (la.disturbsPaint && parseInt(la.yearBuilt, 10) < 1978)) { add(['lead_01', 'lead_03', 'lead_05']); if (has(/school|daycare|day care|head start|child[- ]occupied|preschool|pre-k/)) add(['lead_02']); }
   /* HAZARDTAG (owner 11/9): "for lead and asbestos have hazard as the tag … including with mold" */
   if (has(/\bhazard|hazmat|haz-?mat/)) { add(['lead_01', 'lead_03', 'asb_01', 'mold']); if (has(/school|daycare|day care|head start|child[- ]occupied|preschool|pre-k/)) add(['lead_02']); }
   if (has(/asbestos|\bacm\b|vermiculite|transite/) || la.asbFound) add(['asb_01']);
@@ -252937,7 +252958,7 @@ function liMask(t){
   t = t.replace(/\b\d{3}[- ]\d{2}[- ]\d{4}\b/g, '[number hidden]');
   return t.replace(/\d(?:[ -]?\d){8,}/g, function(m){ var d = m.replace(/\D/g, '').length; return d === 9 || (d >= 12 && d <= 19) ? '[number hidden]' : m; });
 }
-function liText(t){ t = String(t == null ? '' : t); if (/<[a-z!\/][^>]*>/i.test(t)) { var x = D.createElement('div'); x.innerHTML = t.replace(/<(script|style)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>|<\/(p|div|li)>/gi, '\n'); t = x.textContent || ''; } return liMask(t).replace(/\n{3,}/g, '\n\n').trim(); }
+function liText(t){ t = String(t == null ? '' : t); if (/<[a-z!\/][^>]*>/i.test(t)) { t = window._gcPlain(t.replace(/<br\s*\/?>|<\/(p|div|li)>/gi, '\n')); /* patch DOORGUARD */ } return liMask(t).replace(/\n{3,}/g, '\n\n').trim(); }
 function liInfo(l){
   var m = liMerge(l), ex = m.ex, it = m.it, said = m.said, src = s(l.source || l.leadSource || it.source || ex.leadSource), label = '', words = '';
   var lt = Array.isArray(ex.lsaTexts) ? ex.lsaTexts.filter(Boolean) : [];
@@ -277669,7 +277690,7 @@ function hookReceive(){
   var g = W.gcQB = W.gcQB || {}; var f = g._receiveTokens; if (f && f.__qbread) return;
   var w = function(t){ if (received(t)) return; if (typeof f === 'function') return f.apply(this, arguments); }; w.__qbread = true; g._receiveTokens = w;
 }
-W.addEventListener('message', function(e){ if (e && e.data && e.data.type === 'qb_tokens') received(e.data.payload); });
+W.addEventListener('message', function(e){ if (e && e.data && e.data.type === 'qb_tokens' && (e.origin === location.origin || /^https:\/\/([a-z0-9-]+\.)*(grayco-cs\.com|graycocrm1\.netlify\.app)$/i.test(String(e.origin)))) received(e.data.payload); });
 hookReceive(); later(hookReceive, 3000);
 function disconnect(){ try { W.localStorage.removeItem(LK); } catch (e) {} }
 function linkHtml(what){
@@ -280075,9 +280096,10 @@ function bizDay(v){ return v && typeof W._gcPayDateAdjust === 'function' ? W._gc
 function recvOf(iv){ return s(iv.recvDate || iv.receivedDate || iv.date || iv.billDate).slice(0, 10) || today(); }
 function netDue(iv, t){ var m = /^net(\d+)$/.exec(t || ''); return m ? plus(recvOf(iv), +m[1]) : ''; }
 function netPayDate(iv){ var t = termsFor(iv); var due = netDue(iv, t); return due ? weekPayDay(due) : ''; }
+function selfNet(iv){ return !!iv && !iv.termsSetBy && !!iv.payDateAuto && /^net/.test(low(iv.payTerms)) && / — received /.test(s(iv.payDateRule)) && subsIn(); }   /* patch SUPPLIEROWED: Net 30 this page wrote itself, on a bill that is a sub's */
 function hookTerms(){
   var fT = W._gcSubTerms, fP = W._gcSubPayDate;
-  if (typeof fT === 'function' && !fT.__lumpnet) { var wT = function(iv){ var t = termsFor(iv); return t || fT.apply(this, arguments); }; wT.__lumpnet = true; W._gcSubTerms = wT; }
+  if (typeof fT === 'function' && !fT.__lumpnet) { var wT = function(iv){ var t = termsFor(iv); return t || (selfNet(iv) ? (W._gcSubDefaultTerms ? W._gcSubDefaultTerms(iv.sub) : 'friday') : fT.apply(this, arguments)); }; wT.__lumpnet = true; W._gcSubTerms = wT; }
   if (typeof fP === 'function' && !fP.__lumpnet) {
     var wP = function(iv){ if (iv && !iv.payDateOverride) { var t = termsFor(iv); if (t && /^net\d+$/.test(t)) return netPayDate(iv); } return fP.apply(this, arguments); };
     wP.__lumpnet = true; wP.__subfri = fP.__subfri; W._gcSubPayDate = wP;
@@ -315886,7 +315908,7 @@ function contractOf(p){ var v = 0; ['contractAmount', 'contractAmt', 'contract',
 
 /* ── invoices (client draws) ── */
 function invoices(data){ var a = arr(data && data.invoices); return a.length ? a : arr(data && data.invs); }
-function isClientInv(i){ return !!i && i.deleted !== true && low(i.type) !== 'sub' && !/void|cancel/i.test(s(i.status)) && !s(i.subId); }
+function isClientInv(i){ return !!i && i.deleted !== true && !/^(sub|supplier|vendor|bill|mpo)$/.test(low(i.type)) /* patch SUPPLIEROWED */ && !/void|cancel/i.test(s(i.status)) && !s(i.subId); }
 function invTotal(i){ return num(i.amount != null ? i.amount : (i.total != null ? i.total : i.amt)); }
 /* patch MONEYFLOW: the one paid / owed rule (/onesource-core.js) — the page's window.GCOneSrc, the server's file */
 function MF(){ return typeof window !== 'undefined' && window.GCOneSrc ? window.GCOneSrc.inv : require('../../../onesource-core.js').inv; }
@@ -344258,7 +344280,7 @@ function noCo(){ try { return !!(W._gcNoCustMoney && W._gcNoCustMoney()); } catc
 var usd0 = usd;
 function coWaiting(c){ return !CO_DONE.test(s(c.status)) && !(c.needPrice && !(+c.amt)); }
 function coPriceless(c){ return !!c.needPrice && !(+c.amt) && !CO_DONE.test(s(c.status)); }   /* patch APMCO */
-function invsOf(pid){ return arr(C().invoices).filter(function(i){ return pidOf(i) === pid && live(i) && low(i.type) !== 'sub' && !/void|cancel/i.test(s(i.status)); }); }
+function invsOf(pid){ return arr(C().invoices).filter(function(i){ return pidOf(i) === pid && live(i) && !/^(sub|supplier|vendor|bill|mpo)$/.test(low(i.type)) /* patch SUPPLIEROWED */ && !/void|cancel/i.test(s(i.status)); }); }
 var PLOAD = 0;
 function punchAll(){ var P2 = W._gcPunch2; if (P2 && P2.reload && !PLOAD) { PLOAD = 1; try { Promise.resolve(P2.reload()).then(function(){ repaintSoon(); }, function(){}); } catch (e) {} }   /* patch PUNCH2's list (the device store), read once */
   var L = []; try { L = P2 && P2.list ? arr(P2.list()) : []; } catch (e) {} return L.length ? L : arr(C().punch); }
@@ -349806,24 +349828,17 @@ W._gcDocShareRef = function(pid, name, data){
 function noteTxt(v){ return s(v).replace(/\r/g, '').trim(); }
 function lines(v){ return noteTxt(v).split('\n').map(function(x){ return x.trim(); }).filter(Boolean); }
 function has(notes, t){ var L = lines(t); if (!L.length) return true; var N = {}; lines(notes).forEach(function(x){ N[x] = 1; }); return L.every(function(x){ return N[x]; }); }   /* whole lines, never a part of a longer line */
-/* patch NOTETAIL: the lines of was in notes, replaced by t (null: they are not there) */
-function swapLines(notes, was, t){ var N = s(notes).split('\n'), W1 = lines(was), i, j; if (!W1.length) return null; for (i = 0; i + W1.length <= N.length; i++) { for (j = 0; j < W1.length && N[i + j].replace(/\r/g, '').trim() === W1[j]; j++); if (j === W1.length) { N.splice(i, j, noteTxt(t)); return N.join('\n'); } } return null; }
 /* a job's notes changed from prev to next by a person (the job writer, the disk's edit stamp): the added text is an entry; an entry
    whose line a person took out is marked removed (never put back) */
 function onJobNoteEdit(rec, prev, next, at, by){
   try {
     if (!rec || typeof rec !== 'object') return;
     prev = s(prev); next = s(next); if (prev === next) return;
-    var list = arr(rec.noteAdds).slice(), ch = false, was = '', tail = next.slice(prev.length);
-    if (prev && next.indexOf(prev) === 0 && noteTxt(tail) && !/\n\s*$/.test(prev) && !/^[ \t\r]*\n/.test(tail)) {   /* patch NOTETAIL: typed on at the end of the last line */
-      var i0 = prev.lastIndexOf('\n') + 1; was = noteTxt(prev.slice(i0)); var full = noteTxt(next.slice(i0)), own = false;
-      if (was) { list = list.map(function(e){ if (own || !e || e.removed || !e.t || s(e.by) !== s(by) || lines(e.t).pop() !== was || !(Date.parse(at) - Date.parse(s(e.editedAt || e.at)) < 90000)) return e; own = ch = true;   /* still typing: the same entry */ return Object.assign({}, e, { t: (lines(e.t).slice(0, -1).concat([full]).join('\n')).slice(0, 4000), was: arr(e.was).concat([e.t]).slice(-6), editedAt: at }); });
-        if (own) was = ''; tail = own ? '' : full; }
-    }
+    var list = arr(rec.noteAdds).slice(), ch = false;
     list = list.map(function(e){ if (e && !e.removed && e.t && !has(next, e.t)) { ch = true; return Object.assign({}, e, { removed: true, removedAt: at, removedBy: by }); } return e; });
-    var add = next.indexOf(prev) === 0 ? noteTxt(tail) : '';
+    var add = next.indexOf(prev) === 0 ? noteTxt(next.slice(prev.length)) : '';
     if (add && !list.some(function(e){ return e && !e.removed && noteTxt(e.t) === add; })) {
-      var ne = { id: 'NA_' + Date.parse(at).toString(36) + Math.random().toString(36).slice(2, 7), t: add.slice(0, 4000), at: at, by: s(by) }; if (was) { ne.was = [was]; list.forEach(function(e){ if (e && e.removedAt === at && e.t && lines(e.t).pop() === was) ne.was = arr(e.was).concat(ne.was).slice(-6); }); } list.push(ne); ch = true;
+      list.push({ id: 'NA_' + Date.parse(at).toString(36) + Math.random().toString(36).slice(2, 7), t: add.slice(0, 4000), at: at, by: s(by) }); ch = true;
     }
     if (ch) rec.noteAdds = list.slice(-120);
   } catch (e) {}
@@ -349850,7 +349865,7 @@ function fillJobs(out, a, b){
     if (!miss.length && !needList) continue;
     var o = Object.assign({}, r);
     if (needList) o.noteAdds = nextList.slice(-120);
-    if (miss.length) { miss.sort(function(x, y){ return s(x.at) < s(y.at) ? -1 : s(x.at) > s(y.at) ? 1 : (s(x.id) < s(y.id) ? -1 : 1); }); o.notes = miss.reduce(function(n, e){ for (var w = arr(e.was).length - 1; w >= 0; w--) { var sw = swapLines(n, e.was[w], e.t); if (sw !== null) return sw; } return (noteTxt(n) ? s(n).replace(/\s+$/, '') + '\n' : '') + noteTxt(e.t); }, s(r.notes)); }
+    if (miss.length) { miss.sort(function(x, y){ return s(x.at) < s(y.at) ? -1 : s(x.at) > s(y.at) ? 1 : (s(x.id) < s(y.id) ? -1 : 1); }); o.notes = miss.reduce(function(n, e){ return (noteTxt(n) ? s(n).replace(/\s+$/, '') + '\n' : '') + noteTxt(e.t); }, s(r.notes)); }
     (res = res || out.slice())[i] = o; NM.jobs++;
   }
   return res || out;
@@ -350414,9 +350429,8 @@ W._gcUpHash = { stats: function(){ return Object.assign({ known: Object.keys(KNO
       var body, rows; try { body = JSON.parse(init.body); } catch (e) { return below.apply(this, arguments); }
       rows = Array.isArray(body) ? body : [body];
       var send = [], hs = [];
-      var set = rows.some(function(r){ return r && /__manifest$/.test(s(r.key)); });   /* patch PIECESEND: the pieces of one set go together */
       rows.forEach(function(r){
-        if (set || !r || typeof r !== 'object' || !r.key || !('value' in r) || NOSKIP.test(s(r.key))) { send.push(r); hs.push(null); return; }
+        if (!r || typeof r !== 'object' || !r.key || !('value' in r) || NOSKIP.test(s(r.key))) { send.push(r); hs.push(null); return; }
         var h = ''; try { h = hashOf(r.value); } catch (e) { h = ''; }
         if (h && KNOWN[s(r.key)] === h) { UH.skipped++; try { UH.bytesSaved += JSON.stringify(r.value).length; } catch (e) {} return; }
         send.push(r); hs.push(h);

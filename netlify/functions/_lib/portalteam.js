@@ -205,7 +205,7 @@ const VERIFY_MS = 24 * 3600e3;
 function verifyToken(){ const token = crypto.randomBytes(32).toString('base64url'); return { token: token, hash: crypto.createHash('sha256').update(token).digest('hex'), exp: new Date(D.now() + VERIFY_MS).toISOString() }; }
 /* a new token for a 'verify' row (re-sign-up / "send it again") → { member, token } */
 async function reVerify(m, by){ if (!m || m.status !== 'verify') throw Fail(400, 'Nothing to confirm.'); const v = verifyToken(); m.verifyHash = v.hash; m.verifyExp = v.exp; logAdd(m, { email: by, role: 'signup' }, 'new confirm link'); await put(m, by); return { member: m, token: v.token }; }
-async function confirm(token){
+async function confirm(token, before){
   token = s(token); if (!/^[A-Za-z0-9_-]{30,80}$/.test(token)) throw Fail(400, 'That confirm link is not right. Sign up again to get a new one.');
   const h = crypto.createHash('sha256').update(token).digest('hex');
   const m = (await all()).find(function(x){ return s(x.verifyHash) && crypto.timingSafeEqual(Buffer.from(s(x.verifyHash)), Buffer.from(h)); });
@@ -215,6 +215,7 @@ async function confirm(token){
   /* patch SUBBLOCK: a ⛔ blocked sub's e-mail / company domain is never confirmed onto a team (the link stays unused, no access) */
   { let bh = null; try { bh = await require('./subblock.js').hit(m.email); } catch (e) { bh = null; }
     if (bh) { try { console.log('[subblock] team confirm refused — a blocked sub'); } catch (e) {} throw Fail(403, require('./subblock.js').MSG); } }
+  if (before) await before(m);   /* patch DOORGUARD: the person who opened the e-mail sets the password first */
   m.status = 'active'; m.verifiedAt = nowIso(); delete m.verifyHash; delete m.verifyExp;
   logAdd(m, { email: m.email, name: m.name, role: 'signup' }, 'confirmed their e-mail');
   await put(m, m.email);

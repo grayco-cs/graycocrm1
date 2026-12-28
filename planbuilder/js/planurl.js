@@ -53,9 +53,9 @@ async function open() {
       T.requestDataRange = (begin, end) => {
         fetch(url, { headers: { Range: 'bytes=' + begin + '-' + (end - 1) } }).then(r => r.arrayBuffer()).then(b => T.onDataRange(begin, new Uint8Array(b))).catch(e => console.warn('[planset] range', e));
       };
-      pdf = await lib.getDocument({ range: T, length: total, disableAutoFetch: true, disableStream: true, rangeChunkSize: 1048576 }).promise;
+      pdf = await lib.getDocument({ isEvalSupported: false, range: T, length: total, disableAutoFetch: true, disableStream: true, rangeChunkSize: 1048576 }).promise;
     } else {   /* the server does not take range requests: pdf.js on its own (it streams) */
-      pdf = await lib.getDocument({ url, disableAutoFetch: true, disableStream: false, rangeChunkSize: 1048576 }).promise;
+      pdf = await lib.getDocument({ isEvalSupported: false, url, disableAutoFetch: true, disableStream: false, rangeChunkSize: 1048576 }).promise;
     }
   }
   catch (e) { st.textContent = 'Could not open: ' + (e && e.message || e); return; }

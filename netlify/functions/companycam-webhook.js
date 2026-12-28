@@ -71,6 +71,7 @@ async function gcStaffAuth(event){
     } catch (e) {}
   }
   if (!listed) {
+    if (svc) return { ok: false, statusCode: 503, error: 'The staff list could not be read just now. Try again in a minute.' };   /* patch DOORGUARD: not readable = try again, never a yes */
     const env = (process.env.STAFF_EMAILS || '').split(',').map(function(s){ return s.trim().toLowerCase(); }).filter(Boolean);
     if (env.indexOf(email) > -1) role = 'staff';
   }
@@ -102,6 +103,23 @@ async function pushPendingLead(lead){
       body: JSON.stringify({ lead: lead, cc_id: lead.ccId||'', created_at: new Date().toISOString() })
     });
   }catch(e){ if(!global._ccPendingLeads) global._ccPendingLeads=[]; global._ccPendingLeads.push(lead); }
+}
+/* patch DOORGUARD */
+function short(v, n){ return require('./_lib/doorguard.js').clean(String(v == null ? '' : v)).slice(0, n); }
+function ccLink(u, id){ u = String(u || ''); return /^https:\/\/([a-z0-9-]+\.)*companycam\.com\/[^\s"'<>]*$/i.test(u) ? u : 'https://app.companycam.com/projects/' + encodeURIComponent(String(id || '')); }
+const CC_GET = /^(projects|photos|users|company|webhooks|groups|tags|checklists|checklist_templates|documents)(\/[A-Za-z0-9_-]{1,40}){0,3}$/, CC_POST = /^(webhooks|projects|projects\/[A-Za-z0-9_-]{1,40}\/[a-z_]{3,30}|photos\/[A-Za-z0-9_-]{1,40}\/[a-z_]{3,30})$/;
+async function fromCC(event, data){
+  const secret = String(process.env.COMPANYCAM_WEBHOOK_SECRET || '').trim(), C = require('crypto'), pid = String((data.project && data.project.id) || data.project_id || (data.photo && data.photo.project_id) || data.id || '');
+  if (secret) {
+    const got = gcHeader(event, 'x-companycam-signature').trim().replace(/^sha(1|256)=/i, ''), raw = event.isBase64Encoded ? Buffer.from(String(event.body || ''), 'base64') : Buffer.from(String(event.body || ''), 'utf8');
+    const ok = ['sha1', 'sha256'].some(function(a){ return ['base64', 'hex'].some(function(e){ const w = Buffer.from(C.createHmac(a, secret).update(raw).digest(e)), g = Buffer.from(got); return w.length === g.length && C.timingSafeEqual(w, g); }); });
+    return ok ? { ok: true, data: data } : { ok: false, status: 401, why: 'Not signed by CompanyCam.' };
+  }
+  if (!/^[A-Za-z0-9_-]{1,30}$/.test(pid)) return { ok: false, status: 400, why: 'No project.' };
+  try { const MG = require('./_lib/mailguard.js'); if ((await MG.D.hit('cc-hook', 3600)) > 300) return { ok: false, status: 429, why: 'Too many at once.' }; } catch (e) {}
+  const token = require('./_lib/cc-api.js').cleanToken(process.env.COMPANYCAM_TOKEN).token; if (!token) return { ok: false, status: 401, why: 'CompanyCam is not connected.' };
+  try { const r = await fetch('https://api.companycam.com/v2/projects/' + encodeURIComponent(pid), { headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' } }); if (!r.ok) return { ok: false, status: r.status === 404 ? 404 : 502, why: 'CompanyCam does not know that project.' };
+    const p = await r.json(); return { ok: true, data: { project: p } }; } catch (e) { return { ok: false, status: 502, why: 'CompanyCam did not answer.' }; }
 }
 async function drainPendingLeads(){
   if(!SUPABASE_URL || !SUPABASE_KEY){ const p=global._ccPendingLeads||[]; global._ccPendingLeads=[]; return p; }
@@ -605,7 +623,8 @@ exports.handler = async function(event, context) {
     if(!token){
       return { statusCode: 401, headers, body: JSON.stringify({error:'No token provided'}) };
     }
-    const endpoint = qs.endpoint || 'projects';
+    const endpoint = String(qs.endpoint || 'projects').replace(/^\/+/, '');
+    if (!CC_GET.test(endpoint)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'That CompanyCam page is not used here.' }) };   /* patch DOORGUARD */
     const status = qs.status || 'active';
     const all = qs.all === '1' || qs.all === 'true';   // pull EVERY page (all projects)
     try {
@@ -635,7 +654,7 @@ exports.handler = async function(event, context) {
         const rd = await gg.r.json();
         return { statusCode: gg.status, headers, body: JSON.stringify(rd) };
       }
-      const ccResp = await fetch(`https://api.companycam.com/v2/${endpoint}?per_page=50&status=${status}`, {
+      const ccResp = await fetch(`https://api.companycam.com/v2/${endpoint}?per_page=50&status=${encodeURIComponent(String(status).slice(0, 30))}`, {
         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
       });
       const data = await ccResp.json();
@@ -729,6 +748,8 @@ exports.handler = async function(event, context) {
     if(!token){ return { statusCode:401, headers, body: JSON.stringify({error:'No token'}) }; }
     const endpoint = String(qs.endpoint||'').replace(/^\/+/, '');
     if(!endpoint){ return { statusCode:400, headers, body: JSON.stringify({error:'No endpoint'}) }; }
+    if (!CC_POST.test(endpoint)) return { statusCode: 400, headers, body: JSON.stringify({ error: 'That CompanyCam page is not used here.' }) };   /* patch DOORGUARD */
+    if (endpoint === 'webhooks') { let w = {}; try { w = JSON.parse(event.body || '{}') || {}; } catch (e) {} const us = [w.url, w.webhook && w.webhook.url].filter(Boolean); if (!us.length || us.some(function(u){ return !/^https:\/\/([a-z0-9-]+\.)*(grayco-cs\.com|netlify\.app)\/\.netlify\/functions\/companycam-webhook$/i.test(String(u)); })) return { statusCode: 400, headers, body: JSON.stringify({ error: 'CompanyCam news goes to the CRM only.' }) }; }
     try{
       const r = await fetch('https://api.companycam.com/v2/'+endpoint, {
         method:'POST',
@@ -757,8 +778,12 @@ exports.handler = async function(event, context) {
   try { payload = JSON.parse(event.body); }
   catch(e){ return { statusCode: 400, headers, body: JSON.stringify({error:'Invalid JSON'}) }; }
 
-  const eventType = payload.event_name || payload.event_type || payload.type || '';
-  const data = payload.payload || payload.data || payload;
+  const eventType = String(payload && (payload.event_name || payload.event_type || payload.type) || '').slice(0, 60);
+  let data = (payload && (payload.payload || payload.data)) || payload || {};
+  /* patch DOORGUARD: what arrives here is believed when CompanyCam signed it (COMPANYCAM_WEBHOOK_SECRET); without the secret only the project's number is
+     used, and the project itself is read from CompanyCam with our own key. Links go to companycam.com only. */
+  if (!eventType.includes('project.created') && !eventType.includes('project_created') && !eventType.includes('photo.created') && !eventType.includes('photo_created')) return { statusCode: 200, headers, body: JSON.stringify({ received: true, event: eventType }) };
+  { const t = await fromCC(event, data); if (!t.ok) return { statusCode: t.status, headers, body: JSON.stringify({ error: t.why }) }; data = t.data; }
 
   if(eventType.includes('project.created') || eventType.includes('project_created')){
     const proj = data.project || data;
@@ -766,9 +791,9 @@ exports.handler = async function(event, context) {
     await pushPendingLead({
       type: 'new_project',
       ccId: String(proj.id || proj.public_id || ''),
-      name: proj.name || addr || 'New CompanyCam Project',
-      address: addr,
-      url: proj.url || ('https://app.companycam.com/projects/' + (proj.id||'')),
+      name: short(proj.name || addr || 'New CompanyCam Project', 160),
+      address: short(addr, 240),
+      url: ccLink(proj.url, proj.id),
       createdAt: proj.created_at || proj.updated_at || '',   // no date → the CRM treats it as made before 2026 (never imported)
       creator: (proj.creator && (proj.creator.name || (proj.creator.first_name ? (proj.creator.first_name + ' ' + (proj.creator.last_name||'')) : ''))) || proj.created_by_name || proj.user_name || '',
       source: 'companycam'
@@ -781,7 +806,7 @@ exports.handler = async function(event, context) {
     await pushPendingLead({
       type: 'new_photo',
       ccId: String(proj.id || photo.project_id || ''),
-      projectName: proj.name || '',
+      projectName: short(proj.name, 160),
       source: 'companycam'
     });
   }

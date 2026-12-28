@@ -148,7 +148,7 @@ async function journey(kind, S){
   ok(L + 'A2 Log In before confirming → the confirm screen again (code box + "Resend link"), not a message pointing at a button that is not there', !!(await P.$('#sv-wait [data-sv-resend]')) && !!(await P.$('#sv-code')));
   const cm = mailTo(S.email).find(m => /signup-confirm=/.test(m.html || ''));
   const tok = cm ? decodeURIComponent(/signup-confirm=([A-Za-z0-9_%-]+)/.exec(cm.html)[1]) : '';
-  const cf = await F.sp.handler({ httpMethod: 'POST', headers: { origin: 'https://bids.test' }, body: JSON.stringify({ action: 'signup-confirm', token: tok }) });
+  const cf = await F.sp.handler({ httpMethod: 'POST', headers: { origin: 'https://bids.test' }, body: JSON.stringify({ action: 'signup-confirm', token: tok, password: S.pw }) });
   ok(L + 'A3 the e-mailed link confirms the e-mail', cf.statusCode === 200, cf.body);
   /* B. the waiting page */
   await P.click('#sv-wait button:has-text("Log In")'); await W.bidsLogin(P, S.email, S.pw);

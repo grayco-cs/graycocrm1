@@ -20,12 +20,16 @@ create table if not exists public.gc_staff (
   added_by  text not null default '',
   added_at  timestamptz not null default now()
 );
-insert into public.gc_staff (email, name, role, added_by) values
+-- Only on the very first set-up, when the list is still empty. Run again later it adds nobody: a person who was taken off stays off.
+insert into public.gc_staff (email, name, role, added_by)
+select v.* from (values
   ('wjohnson@grayco-cs.com', 'Wesley Johnson', 'admin', 'setup'),
   ('nthomas@grayco-cs.com',  'Nick Thomas',    'admin', 'setup'),
   ('gmiller@grayco-cs.com',  'Glenn Miller',   'staff', 'setup'),
   ('sbiffle@grayco-cs.com',  '',               'staff', 'setup'),
   ('office@grayco-cs.com',   'Office',         'staff', 'setup')
+) v(email, name, role, added_by)
+where not exists (select 1 from public.gc_staff)
 on conflict (email) do nothing;
 -- Add Brittany and anyone else from the CRM: 💎 → Team access → Add.
 

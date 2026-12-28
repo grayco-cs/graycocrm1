@@ -59,6 +59,7 @@ async function gcStaffAuth(event){
     } catch (e) {}
   }
   if (!listed) {
+    if (svc) return { ok: false, statusCode: 503, error: 'The staff list could not be read just now. Try again in a minute.' };   /* patch DOORGUARD: not readable = try again, never a yes */
     const env = (process.env.STAFF_EMAILS || '').split(',').map(function(s){ return s.trim().toLowerCase(); }).filter(Boolean);
     if (env.indexOf(email) > -1) role = 'staff';
   }
@@ -126,6 +127,8 @@ exports.handler = async function(event) {
   if (event && event.httpMethod === 'OPTIONS') return { statusCode: 200, headers, body: '' };
   const who = await gcStaffAuth(event || {});
   if (!who.ok) return { statusCode: who.statusCode, headers, body: JSON.stringify({ error: who.error }) };
+  { let d0 = null; try { d0 = await require('./portal.js')._core.crmData(false); } catch (e) {}   /* patch DOORGUARD: this mail goes to the owners: an admin or the office starts it */
+    if (!(await require('./_lib/doorguard.js').mayOf(who, d0 || {})).office) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Only an admin or the office sends this report.' }) }; }
   const now = new Date();
   const today = now.toISOString().slice(0,10);
   const data = await getCRMSnapshot();
