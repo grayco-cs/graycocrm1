@@ -83,7 +83,7 @@ function pass(t){
    Once more on a later day, for a window that was still open with the page before. Nothing is removed and no time stamp is touched. */
 var SKIP = /^data:(?:image\/(?!svg)|application\/pdf|audio|video)[^,]{0,80}base64,/;
 function kept(v, k){   /* the same value back = nothing to change */
-  if (typeof v === 'string') return v.length < 6 || !/[=<&':]/.test(v) || SKIP.test(v.slice(0, 120)) ? v : word(k, v);
+  if (typeof v === 'string') return v.length < 6 || !/[=<&':]/.test(v) || (SKIP.test(v.slice(0, 120)) && v.indexOf('<') < 0 && v.indexOf('"') < 0 && v.indexOf("'") < 0) ? v : word(k, v);
   if (!v || typeof v !== 'object') return v; var p = Object.getPrototypeOf(v), i, n, w;
   if (Array.isArray(v)) { for (i = 0; i < v.length; i++) { w = kept(v[i], ''); if (w !== v[i]) { if (!n) n = v.slice(); n[i] = w; } } return n || v; }
   if (p !== Object.prototype && p !== null) return v; for (i in v) { w = kept(v[i], i); if (w !== v[i]) { if (!n) n = Object.assign({}, v); n[i] = w; } } return n || v;
