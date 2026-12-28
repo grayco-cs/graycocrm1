@@ -11281,10 +11281,11 @@ W._gcTypedKeep = {
       var gn = d.gone.get(id); if (gn) Object.keys(gn).forEach(function(f){ var b = (o || r)[f], add = slot(d.add, id, f), kc = null; if (!gn[f].size || !Array.isArray(b)) return;   /* a coworker took it off; this page still shows it */
         var m = b.filter(function(x){ var q = ikey(x); if (!gn[f].has(q) || (add && add.has(q))) return true; kc = kc || keyed(Array.isArray(c[f]) ? c[f] : []); return kc.has(q); }); if (m.length !== b.length) { if (!o) o = Object.assign({}, r); o[f] = m; } });
       if (o) { if (!out) out = l.slice(); out[i] = o; N.wire++; } }); return out || l; } catch (e) { return l; } },
-  /* the very last look after the join with the cloud's copy: what a person took off on this page does not ride along again */
+  /* the very last look after the join with the cloud's copy: what a person took off, here or on a coworker's page, does not ride along again */
   less: function(k, l, C){ try { if (!D[k]) return l; var d = D[k], out = null;
-    l.forEach(function(r, i){ var id = idOf(r), of = id && d.off.get(id), o = null; if (!of) return;
-      Object.keys(of).forEach(function(f){ if (!of[f].size || !list(r[f]) || !each(r[f])) return; var add = slot(d.add, id, f), m = r[f].filter(function(x){ var q = ikey(x); return !of[f].has(q) || (add && add.has(q)); }); if (m.length !== r[f].length) { if (!o) o = Object.assign({}, r); o[f] = m; } });
+    l.forEach(function(r, i){ var id = idOf(r), of = (id && d.off.get(id)) || {}, gn = (id && C && C[id] && d.gone.get(id)) || {}, o = null;
+      Object.keys(Object.assign({}, of, gn)).forEach(function(f){ if (!((of[f] && of[f].size) || (gn[f] && gn[f].size)) || !list(r[f]) || !each(r[f])) return; var add = slot(d.add, id, f), kc = keyed(list(C && C[id] && C[id][f]) ? C[id][f] : []);
+        var m = r[f].filter(function(x){ var q = ikey(x); return (add && add.has(q)) || !((of[f] && of[f].has(q)) || (gn[f] && gn[f].has(q) && !kc.has(q))); }); if (m.length !== r[f].length) { if (!o) o = Object.assign({}, r); o[f] = m; } });
       if (o) { o.updatedAt = o.savedAt = new Date(Math.max(ts(r), ts(C && C[id])) + 1).toISOString(); if (!out) out = l.slice(); out[i] = o; N.off++; } }); return out || l; } catch (e) { return l; } },
   state: function(){ return Object.assign({}, N); }
 };
