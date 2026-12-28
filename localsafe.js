@@ -119,6 +119,7 @@ function hookSet(){
     var args = arguments;
     try {
       if (TRACK[k] && Array.isArray(v)) {
+        if (k === 'projects' && W._gcJobClock) W._gcJobClock(v);   /* patch JOBCLOCK: before the older copy is put back */
         if (LAST[k] && !W.__gcLsGuardOff) {
           var g = C.guardList(v, LAST[k], null, /^inv(s|oices)$/.test(k) && W.GCOneSrc && W.GCOneSrc.inv ? W.GCOneSrc.inv.join : null);   /* patch PAYKEEP */   /* the CRM's own Undo stamps a newer time, so it still wins */
           if (g.kept.length) { v = g.list; args = Array.prototype.slice.call(arguments); args[1] = v; log({ k: k, kept: g.kept.slice(0, 5) }); GUARDED.n += g.kept.length; GUARDED.last = { k: k, ids: g.kept.slice(0, 20), at: iso(nowMs()) }; }
