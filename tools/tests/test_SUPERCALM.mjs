@@ -31,6 +31,7 @@ try {
   if (ONLY.includes('S')) {
     seed(); let c = await open(SUP, true); let t = await words(c, '#_gcJobPick'); await pic(c, 'super_phone_home');
     ok(t.length > 60 && !PAPERS.test(t), 'S1 superintendent, phone home: no "papers to send"', t.slice(0, 500)); ok(!MISS.test(t), 'S2 superintendent, phone home: no "missing data"', t.slice(0, 500));
+    for (let i = 0; i < 16 && !/My certifications/.test(t); i++) { await sleep(1000); t = await words(c, '#_gcJobPick'); }   /* the card comes with a 6-second tick */
     ok(/My certifications/.test(t), 'S3 📜 My certifications is still there', t.slice(0, 400)); ok(/Demo Lead Job/.test(t), 'S4 his jobs are there');
     await c.ev(() => window._gcJobDashboard('P1')); await sleep(6000); t = await words(c, '#_gcJobDash'); await pic(c, 'super_phone_job');
     ok(t.length > 60 && !PAPERS.test(t) && !MISS.test(t), 'S5 his job page: no "papers to send", no "missing data"', (t.match(/.{0,60}(papers? to send|missing).{0,60}/i) || [''])[0]);
@@ -44,8 +45,10 @@ try {
     ok(!c.errs || !c.errs.length, 'S12 no page errors (computer)', (c.errs || []).slice(0, 3)); await c.close();
   }
   if (ONLY.includes('P')) {
-    seed(); const c = await open(PM, true), t = await words(c, '#_gcJobPick'); await pic(c, 'pm_phone_home');
-    ok(PAPERS.test(t), 'P1 PM, phone home: "papers to send" is there', t.slice(0, 600)); ok(/My jobs missing data/i.test(t), 'P2 PM, phone home: "My jobs missing data" is there', t.slice(0, 600)); await c.close();
+    seed(); const c = await open(PM, true); let t = ''; for (let i = 0; i < 20 && !PAPERS.test(t); i++) { t = await words(c, '#_gcJobPick'); await sleep(1000); } await pic(c, 'pm_phone_home');
+    ok(PAPERS.test(t), 'P1 PM, phone home: "papers to send" is there', t.slice(0, 600)); /* the PM's simple phone home keeps it under ➕ More: 🧾 Jobs missing info */
+    await c.page().click('#_gcJobPick [data-fs-a="more"]', { timeout: 8000 }); await sleep(1200); const mb = await c.ev(() => { const b = [...document.querySelectorAll('[data-df-home="board"]')].filter(x => x.offsetParent)[0]; if (!b) return ''; const x = b.innerText; b.click(); return x; }); await sleep(2500); const mt = await words(c); await pic(c, 'pm_phone_missing');
+    ok(/missing/i.test(mb) && /Demo Lead Job/.test(mt) && /missing/i.test(mt), 'P2 PM, phone home → ➕ More → 🧾 Jobs missing info opens his list', [mb, mt.slice(0, 300)]); await c.close();
   }
   if (ONLY.includes('O')) {
     seed(); const c = await open(OFF, false); const st = await c.ev(() => ({ s: window._gcDataFull.state().canSee, f: window._gcDataFull.state().full, sup: window._gcPapers.superRole && window._gcPapers.superRole() }));

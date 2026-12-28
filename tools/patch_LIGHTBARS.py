@@ -46,6 +46,9 @@ region('e.jsxs("aside",{style:{', 'e.jsx("main",{style:{', [
 one('aside { padding-top: max(env(safe-area-inset-top), 44px) !important; }', 'aside { border-top: max(env(safe-area-inset-top), 44px) solid #0c1a2a !important; } /* patch LIGHTBARS */')
 one('<meta name="theme-color" content="#0f1d2f">', '<meta name="theme-color" content="#FFFFFF">')
 
+# the company under the logo: the pale tones were made for the dark menu; on white it is the company's own dark tone
+one("b.sub.style.color = c ? c.color === '#1d4ed8' ? '#93c5fd' : c.color === '#0e7490' ? '#67e8f9' : '#86efac' : '';", "b.sub.style.color = c ? c.color : '';   /* patch LIGHTBARS */")
+
 # ── search tabs, in the left menu ──
 region("'#gc-navsearch-wrap{padding", 'function buildNavSearch(){', [
  ('background:#111;border:1px solid #2a2a2a;color:#fff', 'background:#fff;border:1px solid #D6CFBF;color:' + INK), ('font-size:12px;color:#555;pointer', 'font-size:12px;color:%s;pointer' % MUTE),

@@ -9,6 +9,9 @@ R = [
 function pinDef(id){ for (var i = 0; i < PINNABLE.length; i++)"""),
  ("inBase = d && BASE.indexOf(v) > -1;", "inBase = d && BASE.indexOf(v) > -1 && !(W._gcTidy && W._gcTidy.off(v));   /* patch MENUTIDY */"),
  ("if (inp) inp.value = ''; if (res) res.style.display = 'none';\n  var b = domTab(id);", "if (inp) inp.value = ''; if (res) res.style.display = 'none';\n  if (/^dom:tidy:/.test(id)) return !!(W._gcTidy && W._gcTidy.open(id.slice(9)));   /* patch MENUTIDY: a page hidden from the menus */\n  var b = domTab(id);"),
+ ('style:{padding:"8px 14px",background:"#d4a017",color:"#14202e",border:"none",borderRadius:7,fontSize:12,fontWeight:800,cursor:"pointer"},children:"📁 Company documents"}),', 'style:{padding:"8px 14px",background:"#d4a017",color:"#14202e",border:"none",borderRadius:7,fontSize:12,fontWeight:800,cursor:"pointer"},children:"📁 Company documents"}),e.jsx("button",{id:"gc-forms-lib-btn",onClick:()=>window.gcDocLib&&window.gcDocLib.open(""),style:{padding:"8px 14px",background:"#fff",color:"#1c1917",border:"1px solid #D6CFBF",borderRadius:7,fontSize:12,fontWeight:700,cursor:"pointer"},children:"📄 Forms & Documents"}),'),   # it was drawn only now and then by a watcher: always in the page now that the menu line is hidden
+ ("_pk.id = id; _pk.at = n; _pk.n++; _pk.how = how || '';\n", "_pk.id = id; _pk.at = n; _pk.n++; _pk.how = how || '';\n    try{ inp.blur(); }catch(e){}   /* patch MENUTIDY: the box lets go: while a box has the cursor the CRM holds its drawing, and the page just opened stayed half drawn */\n"),
+ ('ae.tagName==="TEXTAREA"||ae.tagName==="SELECT")&&ae!==t){\nae.blur();', 'ae.tagName==="TEXTAREA"||ae.tagName==="SELECT")&&ae!==t&&!(ae.id==="gc-navsearch"&&!ev.isTrusted)){   /* patch MENUTIDY: a notice that closes itself (its own x is pressed by code) took the cursor out of Search tabs: the words typed were lost */\nae.blur();'),
 ]
 for a, b in R:
     if b in t: continue
