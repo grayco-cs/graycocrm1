@@ -291,26 +291,7 @@ var SNAP = {};   /* list → id → the record as text (stamps left out), as las
 function body(r){ return JSON.stringify(r, function(k, v){ return this === r && META.test(k) ? undefined : v; }); }   /* native: one pass per write */
 function snapOf(L, list){ var m = {}; for (var i = 0; i < list.length; i++) { var r = list[i]; var id = rid(L, r); if (id) m[id] = { b: body(r), r: r }; } return m; }
 function takeable(f, v){ if (META.test(f) || AUTOF.test(f)) return false; if (v !== undefined && v !== null && typeof v === 'object') { if (Array.isArray(v) ? f !== 'payments' : !/^(payInfo|amtCheck|_archived|payOverride)$/.test(f)) return false; } return canon(v).length <= MAXV; }
-/* patch OLDCOPY: PAST = what this disk said about a record before a newer copy came in from the office (the last 3); a screen that is a step behind saves one of them again: nobody's edit, the newer one stays */
-var PAST = {};
-function oldCopies(L, list){
-  var prev = SNAP[L], past = PAST[L], out = null; if (!prev || !past) return list;
-  for (var i = 0; i < list.length; i++) { var r = list[i], id = rid(L, r), h = id && past[id], p = h && prev[id]; if (!p || r === p.r || !(s(r.updatedAt) < s(p.r.updatedAt))) continue; var b = body(r); if (b !== p.b && h.indexOf(b) >= 0) { out = out || list.slice(); out[i] = p.r; STATS.oldCopy = (STATS.oldCopy || 0) + 1; } }
-  return out || list;
-}
-/* the screen is a step behind on this very record and a person changed something else on it: a field nobody changed on this page keeps the newer value from the office */
-function theirs(L, list){
-  var prev = SNAP[L], TK = W._gcTypedKeep, out = null; if (!prev || !TK || !TK.notSaid) return list;
-  for (var i = 0; i < list.length; i++) { var r = list[i], id = rid(L, r), p = id && prev[id] && prev[id].r, o = null; if (!p || p === r) continue;
-    for (var f in p) { var a = p[f], b = r[f]; if (a === b || a === undefined || a === null || typeof a === 'object' || (b && typeof b === 'object') || !takeable(f, a) || !TK.notSaid(L, id, f, b)) continue; o = o || Object.assign({}, r); o[f] = a; }
-    if (o) { if (s(o.updatedAt) < s(p.updatedAt)) o.updatedAt = p.updatedAt; out = out || list.slice(); out[i] = o; STATS.theirs = (STATS.theirs || 0) + 1; } }
-  return out || list;
-}
-function pastOf(L, prev, next, hit){
-  var past = PAST[L] || (PAST[L] = {}); Object.keys(next).forEach(function(id){ var p = prev[id]; if (!p || p.b === next[id].b) return; if (hit && hit[id]) { delete past[id]; return; } past[id] = [p.b].concat(arr(past[id]).filter(function(b){ return b !== p.b; })).slice(0, 3); });
-}
-function record(L, list){ var prev = SNAP[L], rr = record0(L, list); try { if (prev) pastOf(L, prev, SNAP[L], rr && rr.ids); } catch (e) { warn(e); } return rr; }
-function record0(L, list){
+function record(L, list){
   var prev = SNAP[L], next = snapOf(L, list); SNAP[L] = next;
   if (!prev || !personWindow(L) || Date.now() < (W.__gcNotPersonUntil || 0)) return null;   /* an automatic fix running says so */
   var ch = [];
@@ -383,7 +364,7 @@ function wrapPull(){
           else if (isObj(value) && Array.isArray(value.value)) { list = value.value; shape = 2; }
         }
         if (L && Array.isArray(list)) {
-          var lk0 = payKeep(L, theirs(L, oldCopies(L, list))), rr = record(L, lk0), g0 = stampIds(L, lk0, rr), g = guard(kn, g0);   /* patch PAYJOIN: payKeep */
+          var lk0 = payKeep(L, list), rr = record(L, lk0), g0 = stampIds(L, lk0, rr), g = guard(kn, g0);   /* patch PAYJOIN: payKeep */
           if (g !== list) {
             arguments[0] = value = shape === 1 ? Object.assign({}, value, { v: JSON.stringify(g) }) : shape === 2 ? Object.assign({}, value, { value: g }) : g;
             STATS.disk++; SNAP[L] = snapOf(L, g); screenSoon(kn);
