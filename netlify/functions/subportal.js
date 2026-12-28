@@ -2178,6 +2178,8 @@ async function svConfirmCode(email, code){
   if (!okEmail(email) || !/^\d{6}$/.test(code)) throw await bad();
   const row = (await listRows([eq('collection', 'users'), eq('email', email)]))[0], u = row && row.data, v = u && u.emailVerify;
   if (!svUnconfirmed(u) || !v || s(v.codeHash).length !== 64 || !(Date.parse(s(v.codeExp)) > Date.now()) || (Number(v.codeTries) || 0) >= SV_CODE_TRIES) throw await bad();
+  /* patch DOORGUARD: the try is counted by the database in one step BEFORE the code is looked at (each code has its own count) */
+  if ((await require('./_lib/mailguard.js').D.hit('svcode:' + s(v.codeHash).slice(0, 24), 86400)) > SV_CODE_TRIES + 1) throw await bad();
   const h = svCodeHash(u.id, code);
   if (!crypto.timingSafeEqual(Buffer.from(s(v.codeHash)), Buffer.from(h))) {
     await upsertRows([rowFor('users', Object.assign({}, u, { emailVerify: Object.assign({}, v, { codeTries: (Number(v.codeTries) || 0) + 1 }) }))], email);
