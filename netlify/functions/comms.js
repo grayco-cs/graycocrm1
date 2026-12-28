@@ -58,9 +58,9 @@ exports.handler = async function(event){
       if (qs.all) { const all = await require('./_lib/kvpieces.js').list('gc_claims'), c = all.filter(function(x){ return x && x.id && x.deleted !== true && s(x.projectId) === pid; }).sort(function(a, b){ return s(a.createdAt) < s(b.createdAt) ? 1 : -1; })[0];
         if (c) { const r = await require('./_lib/claimmsgs.js').forStaff(who, c.id, all); if (r) return J(200, Object.assign({ ok: true, job: pid }, r), C); } }
       let items = await require('./_lib/carriermail.js').forPerson(who, pid, await timeline(pid), core().kvRead);
-      /* patch MSGONE: an APM / super reads the history from 💬 Messages: no amounts, no priced papers (by role) */
+      /* patch MSGONE: an APM / super reads the history from 💬 Messages: no amounts, no priced papers (by role); patch APPRSAFE: every role that sees no money */
       const NM = require('./_lib/nomoney.js'), U = await core().kvRead(['users']);
-      if (NM.noMoney(who, U)) items = NM.thread({ items: items }).items.map(function(x){ return Object.assign({}, x, { subject: NM.scrub(x.subject) }); });
+      if (!(await require('./_lib/doorguard.js').mayOf(who, U)).price) items = NM.thread({ items: items }).items.map(function(x){ return Object.assign({}, x, { subject: NM.scrub(x.subject) }); });
       return J(200, { ok: true, job: pid, items: items }, C);
     }
     /* patch CLAIMMSGS: a claim (also one without a job yet) · how many messages on each claim wait for an answer */

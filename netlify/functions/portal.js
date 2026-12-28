@@ -3111,8 +3111,10 @@ async function apprTodo(item){
   else if (item.step === 'pm') { extra.assignees = (Array.isArray(item.chain) ? item.chain : []).map(function(p){ return low(p && p.email); }).filter(Boolean); if (!extra.assignees.length && item.pmEmail) extra.assignees = [low(item.pmEmail)]; }
   else { let d = {}; try { d = await crmData(false); } catch (e) {} extra.assignees = item.step === 'office' ? officeEmails(d) : adminEmails(d); }
   if (!extra.forRole && !extra.assignees.length) delete extra.assignees;
+  /* patch APPRSAFE: a To-Do somebody without money shares says no amount (the card itself does, for the PM) */
+  let say = title; try { const SEE = require('./_lib/apprsee.js'); if (extra.forRole) say = SEE.say(title, null); else if (extra.assignees && item.step === 'pm') { const dU = await crmData(false); if (!extra.assignees.every(function(e){ return SEE.byEmail(e, dU).price; })) say = SEE.say(title, null); } } catch (e) { say = require('./_lib/nomoney.js').scrub(title); }
   try { const cur = await kvListRead('gc_office_tasks'); if (cur && cur.list.some(function(t){ return t && !t.done && !t.completed && (s(t.id) === 'appr_esc_' + id || s(t.apprId) === id); })) return false; } catch (e) {}
-  return officeTodo('appr_todo_' + id, '✅ Approve: ' + clip(title, 120), 'Waiting for your approval — open it in ✅ Approvals. This To-Do closes by itself when the card is decided.', extra);
+  return officeTodo('appr_todo_' + id, '✅ Approve: ' + clip(say, 120), 'Waiting for your approval — open it in ✅ Approvals. This To-Do closes by itself when the card is decided.', extra);
 }
 /* owner 12/17: what really happened to a card just queued (a person's Send → the page says "✅ Sent to …", not "waiting for approval"):
    { sent } | { scheduled, releaseAt } (quiet hours) | { held } (data-entry mode — nothing sent) | { failed, error } | { card } (waits on ✅ Approvals) */
@@ -4845,7 +4847,7 @@ exports.handler = async function (event) {
     { let nmD = null; try { nmD = await crmData(false); } catch (e) {}
       const DG = require('./_lib/doorguard.js'), dm = await DG.mayOf(who, nmD || {}), admA = require('./_lib/staff-role.js').isAdmin(who);
       if (!nmD && !admA && !(await isOffice(who).catch(function(){ return false; }))) return reply(503, headers, { ok: false, error: 'The team list could not be read just now. Try again.' });
-      if (nmD && !(action === 'subshare' ? dm.sub : action === 'approval' ? !dm.off && !require('./_lib/nomoney.js').noMoney(who, nmD) : dm.price) && !(await isOffice(who).catch(function(){ return false; }))) return reply(403, headers, { ok: false, error: require('./_lib/nomoney.js').REFUSE });
+      if (nmD && !(action === 'subshare' ? dm.sub : action === 'approval' ? !dm.off : dm.price) && !(await isOffice(who).catch(function(){ return false; }))) return reply(403, headers, { ok: false, error: require('./_lib/nomoney.js').REFUSE });
       if (['regenerate', 'revoke', 'devices'].indexOf(action) > -1) { const pn = findProject(nmD || {}, s(body.projectId)); await DG.note('portal', who, ({ regenerate: 'made a new portal link', revoke: 'turned the portal link off', devices: 'signed all devices out' })[action] + ' for ' + clip(pn && pn.name || s(body.projectId), 60)); }
     }   /* patch PMPOSTALL: no customer portal for an APM / super */
     if (action === 'settings') {
@@ -4917,7 +4919,10 @@ exports.handler = async function (event) {
       catch (e) { return reply(500, headers, { ok: false, error: 'The check hit a problem: ' + clip(e && e.message || e, 120) }); }
     }
     if (action === 'approval') {
-      try { const a = await approvalAction(body, who); await apprAfter(body, a); return reply(a.status, headers, a.out); }
+      /* patch APPRSAFE: each person's own cards, no amount for a role that sees no money; a superintendent / an Assistant PM: the field cards that wait on them (_lib/apprsee.js) */
+      try { const SEE = require('./_lib/apprsee.js'), V = await SEE.viewer(who, await crmData(false).catch(function(){ return {}; })); let no = null;
+        if (!V.price) { const l0 = await kvListRead(AQ_KEY); if (!l0) return reply(502, headers, { ok: false, error: 'Could not read the approvals list.' }); no = SEE.guard(body, V, l0.list); }
+        const a = no || await approvalAction(body, who); if (!no) await apprAfter(body, a); return reply(a.status, headers, SEE.answer(a.out, V)); }
       catch (e) { return reply(500, headers, { ok: false, error: 'The approval hit a problem: ' + clip(e && e.message || e, 120) }); }
     }
     if (action === 'portal-docs') {   /* patch PORTALFIX3: the job's portal documents exactly as the customer sees them (number, section, title,

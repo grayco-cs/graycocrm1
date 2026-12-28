@@ -213,7 +213,7 @@ async function mmOps(op, body, who, headers){
     return R(200, { ok: true, items: items });
   }
   if (op === 'ideas') return R(200, await ideasView(who, false));   /* 💡 Ideas & experiments: results + the monthly scorecard */
-  if (op === 'mm_approve') { const d = String(body.decision || ''); if (['approve', 'reject'].indexOf(d) < 0) return R(400, { ok: false, error: 'approve or reject' }); const a = await core().approvalAction({ op: d, id: String(body.id || ''), reason: String(body.reason || '').slice(0, 400) }, who); return R(a.status, a.out); }
+  if (op === 'mm_approve') { const d = String(body.decision || ''); if (['approve', 'reject'].indexOf(d) < 0) return R(400, { ok: false, error: 'approve or reject' }); const a = await core().approvalAction({ op: d, id: String(body.id || ''), reason: String(body.reason || '').slice(0, 400) }, who); const SEE = require('./_lib/apprsee.js'); return R(a.status, SEE.answer(a.out, await SEE.viewer(who, await core().crmData(false).catch(function(){ return {}; })))); }   /* patch APPRSAFE */
   if (op === 'mm_upload') {   /* a picture / short video from a content session or a post: stored like the CRM stores files (fingerprint name), marked in the marketing document */
     const m = /^data:((?:image|video)\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i.exec(String(body.dataUrl || ''));
     if (!m) return R(400, { ok: false, error: 'A picture or a video, please.' });
