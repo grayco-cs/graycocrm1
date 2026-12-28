@@ -1,0 +1,14 @@
+/* test_OFFLIST_fn.mjs [build-dir] : patch OFFLIST (12/28, found by the checker's browser round 2), made-up data only, no browser.
+   What the people did: a bill of $700 had a $200 part payment. One took it off, another recorded $150 on it. A copy of the bill still said "$200 paid" with no lines, and the CRM's payment list had the $150.
+   Joining those two made a "Received before this list was kept" line of $50: the bill said $200 paid, $500 open, on every computer. Right: $150 paid, $550 open. */
+import path from 'path'; import { createRequire } from 'module'; const build = path.resolve(process.argv[2] || '.'), I = createRequire(import.meta.url)(build + '/onesource-core.js').inv;
+let n = 0, bad = 0; const ok = (g, t, x) => { n++; if (!g) bad++; console.log((g ? '  ok   ' : '  FAIL ') + t + (g ? '' : '  ' + JSON.stringify(x).slice(0, 400))); };
+const D = '2026-12-27', p = (no, a) => ({ id: 'PD_' + no, source: 'paydetail', amount: a, date: D, method: 'check', checkNo: no, at: D + 'T10:00:' + no.slice(-2) + '.000Z' }), off = x => ({ ...x, status: 'void', voidWhy: 'Taken off', voidedAt: D + 'T10:00:30.000Z' });
+const base = { id: 'B2', pid: 'J1', type: 'sub', amt: 700, status: 'partial', approved: true, date: '2026-12-01', payments: [], amountPaid: 200, partialPaid: 200, openBalance: 500, updatedAt: D + 'T10:00:31.000Z' }, live = r => (r.payments || []).filter(x => x.status !== 'void').map(x => x.checkNo || x.id).sort().join('+');
+const say = r => ({ rows: live(r), got: I.got(r), open: r.openBalance });
+const r1 = I.withLedger({ ...base, voidedPayments: [off(p('7003', 200))] }, [p('7005', 150)]); ok(live(r1) === '7005' && I.got(r1) === 150 && r1.openBalance === 550, 'the payment list put on a bill whose $200 was taken off: $150 paid, $550 open, no invented line', say(r1));
+const r2 = I.withLedger({ ...base }, [p('7005', 150)]); ok(/PRIOR/.test(live(r2)) && I.got(r2) === 200, 'nothing was taken off: the older $50 keeps its line', say(r2));
+const r3 = I.withLedger({ ...base, amountPaid: 230, partialPaid: 230, openBalance: 470, voidedPayments: [off(p('7003', 200))] }, [p('7005', 150)]); ok(/PRIOR/.test(live(r3)) && I.got(r3) === 230, 'money that is not a payment taken off keeps its line', say(r3));
+const two = { ...base, payments: [p('7005', 150)], voidedPayments: [off(p('7003', 200))] }, f = I.withoutPayment(two, 'PD_7005', 'Taken off'), r4 = { ...two, ...f }; ok(live(r4) === '' && I.got(r4) === 0 && r4.openBalance === 700, 'the last payment is taken off too: nothing paid, $700 open', say(r4));
+const t5 = { ...base, payments: [p('7005', 150)] }, r5 = { ...t5, ...I.withoutPayment(t5, 'PD_7005', 'Taken off') }; ok(/PRIOR/.test(live(r5)) && I.got(r5) === 50, 'older money without a line stays when a payment is taken off', say(r5));
+console.log(`OFFLIST_fn: ${n - bad} passed, ${bad} failed`); process.exit(bad ? 1 : 0);

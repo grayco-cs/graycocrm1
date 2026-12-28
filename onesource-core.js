@@ -124,7 +124,7 @@ function withPayment(r, p){
 function withoutPayment(r, id, why){
   id = s(id); var all = arr(r && r.payments), hit = all.filter(function(x){ return s(x.id) === id || s(x.paymentId) === id; })[0]; if (!hit) return null;
   var was = invGot(r), have = sumRows(payRows(r)), rows = all.filter(function(x){ return x !== hit; });
-  if (!invPaid(r) && was > have + 0.004) rows.unshift({ id: 'PRIOR-' + s(r.id), amount: money(was - have), date: ymd(r.date), method: 'earlier', note: 'Received before this list was kept' });
+  if (!invPaid(r) && was > have + 0.004 && !offTotal(was, payRows(r), r.voidedPayments)) rows.unshift({ id: 'PRIOR-' + s(r.id), amount: money(was - have), date: ymd(r.date), method: 'earlier', note: 'Received before this list was kept' });
   var last = rows.reduce(function(m, x){ var d = ymd(x.date); return d > m ? d : m; }, '');
   return Object.assign(settle(r, rows, last), { lastPaidDate: last, voidedPayments: arr(r.voidedPayments).concat([Object.assign({}, hit, { status: 'void', voidWhy: s(why), voidedAt: offAt(hit) })]) });
 }
@@ -335,7 +335,7 @@ function withLedger(r, list){
   var rows = payRows(r), dead = marksOf(r.id, r.voidedPayments), miss = rows.length ? missingRows(r, L) : keyed(r.id, L).filter(function(e){ return !isOff(dead[e.k], e.x); }).map(function(e){ return e.x; });
   if (!miss.length) return r;
   if (!rows.length && Math.abs(invGot(r) - sumRows(miss)) < 0.01) return Object.assign({}, r, { payments: arr(r.payments).concat(miss.map(function(x){ return Object.assign({}, x); })) });
-  if (!rows.length && invGot(r) > 0.004) { var g = invGot(r), m1 = sumRows(miss); if (m1 >= g) return Object.assign({}, r, settle(r, miss.map(function(x){ return Object.assign({}, x); }), ''));   /* the total is part of the list, never on top of it */ return Object.assign({}, r, { payments: [{ id: 'PRIOR-' + s(r.id), amount: money(g - m1), date: ymd(r.date), method: 'earlier', note: 'Received before this list was kept' }].concat(miss) }); }
+  if (!rows.length && invGot(r) > 0.004) { var g = invGot(r), m1 = sumRows(miss); if (m1 >= g || offTotal(g, miss, r.voidedPayments) /* patch OFFLIST */) return Object.assign({}, r, settle(r, miss.map(function(x){ return Object.assign({}, x); }), ''));   /* the total is part of the list, never on top of it */ return Object.assign({}, r, { payments: [{ id: 'PRIOR-' + s(r.id), amount: money(g - m1), date: ymd(r.date), method: 'earlier', note: 'Received before this list was kept' }].concat(miss) }); }
   return miss.reduce(function(a, x){ var f = withPayment(a, x); return f ? Object.assign({}, a, f) : a; }, r);
 }
 /* what a customer paid on a job: the payments kept on the invoices + the ones kept on the job itself (a deposit, an old payment list),
