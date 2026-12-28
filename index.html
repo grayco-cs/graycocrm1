@@ -177646,6 +177646,7 @@ function Synced(key, kind){
     var t = nowIso();
     if (kind === 'obj') { if (L.obj && stamp(L.obj) >= t) t = new Date(Date.parse(stamp(L.obj)) + 1).toISOString(); rec.updatedAt = t; L.obj = rec; }
     else { var prev = L.map[rec.id]; if (prev && stamp(prev) >= t) t = new Date(Date.parse(stamp(prev)) + 1).toISOString(); rec.updatedAt = t; L.map[rec.id] = rec; }
+    try { var fg = window.__gcFG; if (fg && fg.person && fg.lastInput && Date.now() - fg.lastInput < 20000) fg.person(key); } catch (e) {}   /* patch CLAIMBACK */
     var w = persist(); L.markDirty(); if (!quiet) emit();
     return w.then(function(){ return rec; });
   };
