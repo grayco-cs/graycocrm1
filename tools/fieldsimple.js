@@ -519,7 +519,7 @@ function filesSheet(pid, kind){
     if (a === 'spr') return printDoc(o, selected(), p);
     if (a === 'smail' || a === 'stext') return shareSheet(a === 'smail' ? 'mail' : 'text', selected(), p);
     if (!it) return;
-    if (a === 'view') return viewDoc(it, p);
+    if (a === 'view') return viewDoc(it, p, o);
     if (a === 'dl') return dlDoc(o, it);
     if (a === 'print') return printDoc(o, [it], p);
     if (a === 'mail' || a === 'text') return shareSheet(a, [it], p);
@@ -574,8 +574,16 @@ function logPaint(o, p){
 }
 function blobOf(it){ var F = FD(); if (F && F.blobOf) return F.blobOf(it); if (it.ref && typeof W._gcFileBlob === 'function') return Promise.resolve(W._gcFileBlob(it.ref)); return Promise.reject(new Error('the file store is not on this phone')); }
 function saveBlob(b, n){ var F = FD(); if (F && F.saveBlob) return F.saveBlob(b, n); var u = URL.createObjectURL(b), a = D.createElement('a'); a.href = u; a.download = n; a.style.display = 'none'; D.body.appendChild(a); a.click(); later(function(){ a.remove(); URL.revokeObjectURL(u); }, 60000); }
-function viewDoc(it, p){
-  if (it.url && !it.file) { try { W.open(it.url, '_blank', 'noopener'); } catch (e) {} return; }
+/* patch PLANOPEN: the tab is opened with the tap (a phone blocks one opened later), the address follows */
+function openPlan(o, it){
+  var w = null; try { w = W.open('', '_blank'); if (w) w.opener = null; } catch (e) {} stat(o, 'Opening ' + esc(it.name || it.t) + '…');
+  W.fetch('/.netlify/functions/bigplans', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() }, body: JSON.stringify({ action: 'sign', id: it.id }) }).then(function(r){ return r.json(); }).then(function(r){
+    if (!r || !r.ok || !r.url) throw new Error((r && r.error) || 'no link'); if (w && !w.closed) w.location.href = r.url; else FD().saveUrl(r.url, it.name); stat(o, '✓ ' + esc(it.name || it.t) + ' is open in its own tab.', 'ok');
+  }).catch(function(e){ try { if (w) w.close(); } catch (x) {} stat(o, 'Could not open ' + esc(it.name || it.t) + (W.navigator.onLine === false ? ' — no signal. Try again when you have one.' : ' — ' + esc(s(e && e.message))), 'warn'); });
+}
+function viewDoc(it, p, o){
+  if (it.big && o) return openPlan(o, it);
+  if (it.url && !it.ref && !(it.d && /^data:/.test(s(it.d.data)))) { try { W.open(it.url, '_blank', 'noopener'); } catch (e) {} return; }
   if (it.k === 'paper' && W._gcDocLib && W._gcDocLib.open) { W._gcDocLib.open(it.id, s(p.id)); return; }
   var nm = it.name || it.t, ty = s(it.d && (it.d.type || it.d.mime));
   if (it.ref && W._gcViewer) { W._gcViewer.open({ ref: it.ref, name: nm, type: ty }); return; }
