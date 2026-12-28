@@ -294821,6 +294821,7 @@ try {
     'html.gc-pu-app .gc-pu-page.gc-pu-flex{flex-direction:column!important;align-items:stretch!important;justify-content:flex-start!important}' +
     'html.gc-pu-app .gc-pu-page > .gc-pu-bar{order:-1;flex:0 0 auto;z-index:30;-webkit-transform:translateZ(0);transform:translateZ(0)}' +   /* patch COICONF: its own layer above the content (iOS painted the cards over it) */
     'html.gc-pu-app .gc-pu-page > .gc-pu-card{isolation:isolate}' +
+    'html.gc-pu-app .gc-pu-page > .gc-pu-card:has(~ div[style*="flex: 1 1 0%"]){flex:0 0 auto}' +   /* __GC_PATCH_SEARCHTOP__: a head above its own scrolling list is not stretched */
     'html.gc-pu-app .gc-pu-page > .gc-pu-card{max-width:none!important;width:auto!important;max-height:none!important;height:auto!important;overflow:visible!important;margin:0!important;border:0!important;border-radius:0!important;box-shadow:none!important;background:#fff!important;background-image:none!important;padding:14px 16px 20px!important;flex:1 0 auto;color:#0f172a}' +
     'html.gc-pu-app .gc-ra-sheet.gc-pu-sheet .bd{padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))!important}' +
     'html.gc-pu-app .gc-fh-sheet.gc-pu-sheet > .in{padding-bottom:calc(24px + env(safe-area-inset-bottom,0px))!important}' +

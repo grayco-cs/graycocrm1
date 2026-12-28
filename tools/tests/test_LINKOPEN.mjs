@@ -17,7 +17,7 @@ async function walk(who, id, mobile, list){
   if (!await H.signIn(c, mail(id), 60000)) return ok(false, who + ' signs in'); await sleep(7000);
   for (const [link, cold, f, what] of list) { if (!left()) { console.log('    (time is up: ' + who + ' ' + link + ')'); continue; }
     if (!cold) { await c.ev(() => { document.querySelectorAll('.gc-pmf-sheet,.gc-fs-sheet,#gc-fs-sh,#gc-inbox').forEach(o => o.remove()); }); await sleep(400); }
-    await open(c, link, cold); const [s, ms] = await until(c, f, cold ? 75000 : 20000); ok(f(s), who + (cold ? ' · app shut · ' : ' · app open · ') + link + ' → ' + what + (ms ? ' (' + ms + ' ms)' : ''), s); await shot(c, who + (link.replace(/\W+/g, '_')) + (cold ? '_cold' : ''));
+    await open(c, link, cold); const [s, ms] = await until(c, f, cold ? 75000 : 20000); ok(f(s), who + (cold ? ' · app shut · ' : ' · app open · ') + link + ' → ' + what + (ms ? ' (' + ms + ' ms)' : ''), f(s) ? 0 : [s, c.page().url(), c.errs.slice(0, 2)]); await shot(c, who + (link.replace(/\W+/g, '_')) + (cold ? '_cold' : ''));
     if (f(s)) { await sleep(1500); const s2 = await now(c); ok(f(s2) && !/#(todo|approvals|schedule|maint)|\?(tab|view|lead)/.test(s2.href), '   it stays there, and the address is clean', s2); } }
   ok(!c.errs.length, who + ': no page errors', c.errs.slice(0, 3)); await c.close();
 }
