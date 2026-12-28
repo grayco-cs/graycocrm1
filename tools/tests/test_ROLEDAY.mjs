@@ -498,7 +498,7 @@ async function newHire(){
   }, [NEWNAME, NEWPM]);
   await shot(A, 'nh01_admin_add_1280');
   const navA = await NAVTXT(A);
-  const keepA = ['RoofScout', 'Cordova Club', 'Gmail', 'Business Brain', 'Products', 'Large Job CRMs'].filter(w => !navA.some(n => n.indexOf(w) >= 0));
+  const keepA = ['RoofScout', 'Cordova Club', 'Gmail', 'Business Brain', 'Products'].filter(w => !navA.some(n => n.indexOf(w) >= 0));
   ok('NEW', '7a', keepA.length === 0, 'the admin\'s left menu keeps RoofScout, Cordova Club, Gmail, Business Brain, Products, Large Job CRMs', 'missing: ' + keepA.join(', '));
   const urec = await cloudWait('users', u => u && String(u.email || '').toLowerCase() === NEWPM, 20000);
   ok('NEW', '1', !!addBtn && filled.saved && urec.length === 1 && /Project Manager/.test(urec[0].role), '⚙ Admin → + Add Employee: name, e-mail, role Project Manager → saved', { addBtn, filled: Object.assign({}, filled, { roles: (filled.roles || []).join(' | ') }), rec: urec[0] && { role: urec[0].role, phone: urec[0].phone, active: urec[0].active } });

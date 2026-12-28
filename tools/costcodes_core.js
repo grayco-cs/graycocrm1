@@ -225,7 +225,7 @@ function report(job, data, doc, opt){
 
   /* actual: the job's spend — the same rows as the job's "Spent" */
   var rows = arr(data.expenses).filter(function(e){ if (s(e.pid) !== pid) return false; try { return typeof data.isSpend === 'function' ? !!data.isSpend(e) : !/^(payment|mpo|cardpayment)$/i.test(s(e.type)); } catch (x) { return false; } });
-  rows = dedupe(rows);
+  rows = data.costs ? arr(data.costs).map(function(x){ return x.v; }) : dedupe(rows);   /* patch ONECOST: the job's own cost rows (sub and supplier bills too) */
   /* no double count: a week that has time-clock labor on this job leaves out the job's payroll / labor expense rows of that week
      (the time clock counts that labor); data.showPayroll (an admin's toggle) puts them back */
   var labIn = data.labor && typeof data.labor === 'object' ? data.labor : null, labWeeks = {}, payHidden = [];

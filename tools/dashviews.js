@@ -56,7 +56,7 @@ function role(){
 var OWNER_TABS = [['year', 'This year'], ['yoy', 'Year vs year'], ['active', 'Active jobs'], ['pipe', 'Pipeline'], ['done', 'Finished']];
 var OWNER_ONLY = [['cash', 'Cash coming in'], ['ins', 'Insurance'], ['cos', 'Change orders'], ['ret', 'Retainage'], ['leads', 'Lead sources'], ['crew', 'Crew load']];
 var PM_TABS = [['myactive', 'My active jobs'], ['myest', 'Estimating'], ['mydone', 'Finished'], ['myyear', 'My year']];
-var OFFICE_TABS = [['aging', 'Owed to us'], ['bills', 'Bills to pay'], ['confirm', 'Costs to confirm']];
+var OFFICE_TABS = [['aging', 'Owed to us'], ['bills', 'Bills to pay'], ['confirm', 'Costs to confirm'], ['year', 'This year']];   /* patch FIVENUM: + the year, which stood in the old tiles (the office sees spent and profit, owner 12/9) */
 function phone(){ return (W.innerWidth || 1200) <= 640; }
 function tabs(r, ph){
   r = r || role();
@@ -206,7 +206,7 @@ function compute(tab, y, r){
       var kp = L.add('profit:' + Y, 'Profit ' + Y + ' = collected − spent', L.m[kc].rows.concat(L.m[ks].rows.map(function(x){ return Object.assign({}, x, { amt: -x.amt }); })));
       var c = L.total(kc), sp = L.total(ks), sfx = tab === 'myyear' ? ' ' + Y : '';
       out.cards.push(card(L, kc, 'Collected (cash in)' + sfx), card(L, ks, 'Spent (job costs)' + sfx), card(L, kp, 'Profit' + sfx, { tone: c - sp >= 0 ? 'good' : 'bad' }));
-      if (tab === 'myyear') out.cards.push({ key: kp, label: 'Margin' + sfx, value: c > 0 ? r2((c - sp) / c * 100) : null, count: L.count(kp), fmt: 'pct' });
+      if (tab === 'myyear' || tab === 'year') out.cards.push({ key: kp, label: 'Margin' + sfx, value: c > 0 ? r2((c - sp) / c * 100) : null, count: L.count(kp), fmt: 'pct' });
     });
     if (tab === 'year') {
       out.cards.push(card(L, L.add('billed:' + y, 'Billed (invoices sent) ' + y, billedRows(S, y)), 'Billed (invoices sent)'));
@@ -261,7 +261,7 @@ function compute(tab, y, r){
     B.forEach(function(b, i){ out.cards.push(card(L, L.add('aging:' + i, 'Owed to us — ' + b[0] + ' since the invoice date', O.filter(function(x){ var d = x.on ? daysBetween(x.on, asOf) : 0; return d >= b[1] && d <= b[2]; })), b[0], { tone: i >= 2 && L.count('aging:' + i) ? 'bad' : '' })); });
   } else if (tab === 'bills') {
     var bills = S.invs.filter(function(i){ return i && /^(sub|supplier)$/i.test(s(i.type)) && !/^(paid|denied|void|rejected|draft|cancell?ed)$/.test(low(i.status)) && (!S.all ? S.ids[s(i.pid)] : true) && (day(i.recvDate || i.date) || asOf) <= asOf; })
-      .map(function(i){ return { a: s(i.vendor || i.sub || i.subName || i.client) || 'Bill', b: (jobName(i.pid) || 'no job') + ' · received ' + (day(i.recvDate || i.date) || '—') + ' · ' + (low(i.status) || 'open'), amt: r2(num(i.amt != null ? i.amt : i.amount)), pid: i.pid, due: day(i.dueDate || i.due) }; });
+      .map(function(i){ return { a: s(i.vendor || i.sub || i.subName || i.client) || 'Bill', b: (jobName(i.pid) || 'no job') + ' · received ' + (day(i.recvDate || i.date) || '—') + ' · ' + (low(i.status) || 'open'), amt: r2((function(q){ return q && q.part ? q.left : num(i.amt != null ? i.amt : i.amount); })(W._gcPartPaid && W._gcPartPaid(i))) /* patch FIVENUM: what is left of a part-paid bill, as on Accounting */, pid: i.pid, due: day(i.dueDate || i.due) }; });
     var kAll = L.add('bills:all', 'Bills to pay', bills), wk = addDays(today(), 7);
     out.cards.push(card(L, kAll, 'Bills to pay'), card(L, L.add('bills:week', 'Bills due in the next 7 days', bills.filter(function(x){ return x.due && x.due <= wk; })), 'Due this week'));
   } else if (tab === 'confirm') {
@@ -374,7 +374,8 @@ function css(){
     + '@media (max-width:640px){#gc-dashviews .dv-cards{grid-template-columns:1fr 1fr}#gc-dashviews .dv-v{font-size:15px}}';
   D.head.appendChild(st);
 }
-function fmt(c){ return c.fmt === 'pct' ? pct(c.value) : c.fmt === 'count' ? String(c.value) : money(c.value); }
+function fmt(c){ var M5 = W._gcDashMoney; if (c.fmt !== 'count' && M5 && M5.ready && !M5.ready()) return 'loading…';   /* patch FIVENUM: never $0.00 while the first pull is on its way */
+  return c.fmt === 'pct' ? pct(c.value) : c.fmt === 'count' ? String(c.value) : money(c.value); }
 function nBtn(key, text){ return '<button type="button" class="dv-a" data-dv-list="' + esc(key) + '">' + esc(text) + '</button>'; }
 function listHtml(R){
   var l = R.lists[ST.open]; if (!l) return '';
@@ -408,18 +409,21 @@ function html(){
   var r = role(), T = tabs(r); if (!T.length) return '';
   if (!T.some(function(t){ return t[0] === ST.tab; })) { ST.tab = T[0][0]; ST.open = ''; }
   var y = ST.years[ST.tab] || thisYear(), R = compute(ST.tab, y, r);
+  if (W._gcFive && W._gcFive.shown()) R.cards = R.cards.filter(function(c){ return !/^(owed|aging:all|bills:week)$/.test(c.key); });   /* patch FIVENUM: shown once, in the five above */
   if (ST.open && !R.lists[ST.open]) ST.open = '';
   return '<div class="dv-tabs" role="tablist">' + T.map(function(t){ return '<button type="button" role="tab" class="dv-tab' + (t[0] === ST.tab ? ' on' : '') + '" data-dv-tab="' + t[0] + '">' + esc(t[1]) + '</button>'; }).join('')
     + '<select class="dv-yr" data-dv-year aria-label="Year">' + yearOpts(y) + '</select></div>' + body(R);
 }
 function host(){
   var main = D.querySelector('#root main'); if (!main) return null;
+  var five = D.getElementById('gc-five'); if (five && main.contains(five)) return five;   /* patch FIVENUM */
   var lab = Array.prototype.filter.call(main.querySelectorAll('div'), function(x){ return x.childElementCount === 0 && /^contracted$/i.test(s(x.textContent)); })[0];
   return lab && lab.parentElement && lab.parentElement.parentElement ? lab.parentElement.parentElement : null;
 }
 function paint(force){
   try {
     var box = D.getElementById('gc-dashviews'), grid = host();
+    try { if (W._gcFive) W._gcFive.paint(); } catch (e5) {}   /* patch FIVENUM: the five numbers above look again with the tabs */
     if (!grid || !tabs().length) { if (box) box.remove(); return; }
     if (!box) { css(); box = D.createElement('div'); box.id = 'gc-dashviews'; box.setAttribute('data-gc-keep', '1'); }
     if (box.previousElementSibling !== grid) grid.parentElement.insertBefore(box, grid.nextSibling);

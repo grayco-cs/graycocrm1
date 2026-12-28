@@ -568,9 +568,10 @@
   function initMap() {
     var el = $('#map');
     if (!window.L) {
-      el.innerHTML = '<div class="map-off">The satellite map needs an internet connection. Everything else works without it.</div>';
-      return;
+      el.innerHTML = '<div class="map-off">' + (window.__noMap ? 'The satellite map needs an internet connection. Everything else works without it.' : 'Loading the map…') + '</div>';
+      return;   // drawn when the library arrives (the 'maplib' event)
     }
+    el.innerHTML = '';
     var c = centerPlace();
     map = L.map(el, { zoomControl: true, maxZoom: Imagery.MAP_MAX, doubleClickZoom: !measure });
     // Place the map before adding anything to it.
@@ -2898,5 +2899,6 @@
     r.readAsText(file);
   }
 
+  window.addEventListener('maplib', function () { if (me && state && tab === 'map' && !map && $('#map')) { initMap(); renderScanResults(); } });
   start();
 })();

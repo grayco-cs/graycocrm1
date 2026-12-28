@@ -370,12 +370,12 @@ if (!process.argv.includes('--no-browser')) {
   const ls = (pg, k) => pg.evaluate(k => localStorage.getItem(k), k);
   const last = (action, op) => B.calls.filter(c => c.action === action && (!op || c.op === op)).slice(-1)[0];
 
-  await t('manifest: linked, valid, GrayCo name / icons / navy / standalone / start_url in the portal', async () => {
+  await t('manifest: linked, valid, GrayCo name / icons / light top / standalone / start_url in the portal', async () => {
     const { ctx, pg } = await device('android');
     await pg.goto(ORIGIN + '/#t=' + TOKA); await sleep(800);
     const m = await pg.evaluate(async () => { const l = document.querySelector('link[rel="manifest"]'); const r = await fetch(l.href); return { href: l.getAttribute('href'), ct: r.headers.get('content-type'), j: await r.json(), apple: !!document.querySelector('link[rel="apple-touch-icon"]') && !!document.querySelector('meta[name="apple-mobile-web-app-capable"]'), theme: (document.querySelector('meta[name="theme-color"]') || {}).content } ; });
     assert.strictEqual(m.href, '/portal.webmanifest'); assert.strictEqual(m.j.name, 'GrayCo'); assert.strictEqual(m.j.short_name, 'GrayCo');
-    assert.strictEqual(m.j.display, 'standalone'); assert.strictEqual(m.j.theme_color, '#0F1D2F'); assert.strictEqual(m.theme, '#0F1D2F'); assert.ok(m.apple);
+    assert.strictEqual(m.j.display, 'standalone'); assert.strictEqual(m.j.theme_color, '#FFFFFF'); assert.strictEqual(m.theme, '#FFFFFF'); assert.ok(m.apple);
     assert.ok(m.j.start_url.startsWith('/portal.html')); assert.ok(m.j.icons.some(i => i.sizes === '192x192') && m.j.icons.some(i => i.sizes === '512x512'));
     for (const i of m.j.icons) { const st = await pg.evaluate(async s => (await fetch(s)).status, i.src); assert.strictEqual(st, 200, i.src); }
     await ctx.close();
