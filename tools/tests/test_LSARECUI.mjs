@@ -11,13 +11,17 @@ const RS = 'RE' + 'a'.repeat(32);
 cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true }]);
 cset('leads', [
   { id: 'LA', inboxId: 'LI-A', name: 'Pat Smith', phone: '', source: 'Google LSA', leadSource: 'Google LSA', lsaCheck: 'pending', lsaCall: true, leadExtra: { leadSource: 'Google LSA', lsaLink: 'https://c.gle/DEMO123', lsaCall: true }, stage: 'New Lead', createdAt: now },
+  { id: 'LG', inboxId: 'LI-G', name: 'Robin Sample', phone: '', source: 'Google LSA', leadSource: 'Google LSA', lsaCall: true, lsaCheck: 'pending', leadExtra: { leadSource: 'Google LSA' }, stage: 'New Lead', createdAt: now },
   { id: 'LM', name: 'Caller (901) 555-0500', source: 'Missed call', missedCall: true, leadExtra: { missedCall: true, callSid: 'CA1' }, stage: 'New Lead', createdAt: now, vetAt: now },
   { id: 'LC', name: 'Demo Website', source: 'Website', stage: 'New Lead', createdAt: now }]);
-let transcribed = false; const seen = [];
+let gsay = false; let transcribed = false; const seen = [];
 const STATUS = { googleApi: { configured: true, connected: true, customer: true }, twilio: true, transcribe: true, recording: true, voicemail: true, sync: true };
 onFn('call-recording', ({ query, method, body }) => {
   seen.push({ q: query, m: method, b: body });
   if (method === 'POST' && query.transcribe) { transcribed = true; return { ok: true, transcript: { summary: 'Pat — roof leak over the kitchen in Bartlett, call back today.' } }; }
+  /* patch LSAGOOGLE: a recording Google hands over; the first time it plays, then Google says no */
+  if (query.lead === 'LI-G' && query.play === 'google') return gsay ? { ok: true, mime: 'audio/mpeg', b64: 'SUQzAwAAAAAAAA==' } : { status: 502, body: { ok: false, google: 'https://www.google.com/ads/localservices/recording/DEMOG', error: 'Google did not hand it over. Listen in Google.' } };
+  if (query.lead === 'LI-G') return { ok: true, status: STATUS, info: { id: 'LI-G', lsa: true, name: 'Robin Sample', phone: '8885550166', phoneExt: '013', phoneFrom: 'google', callAtLabel: '12/23, 8:30 AM', dur: '1m 30s', recs: [], google: { url: 'https://www.google.com/ads/localservices/recording/DEMOG', play: true }, transcript: null } };
   if (query.play) return query.play === RS ? { ok: true, mime: 'audio/mpeg', b64: 'SUQzAwAAAAAAAA==' } : { status: 404, body: { ok: false, error: 'That recording is not on this lead.' } };
   if (query.lead === 'LI-A') return { ok: true, status: STATUS, info: { id: 'LI-A', lsa: true, name: 'Pat Smith', phone: '9015550211', phoneFrom: 'google', callAtLabel: '11/18, 8:21 AM', dur: '2m 14s', job: 'Roofer — roof repair', googleId: '9001', charged: true,
     recs: [{ id: RS, kind: 'call', dur: 134, durLabel: '2m 14s' }], google: { url: 'https://www.google.com/ads/localservices/recording/DEMO' },
@@ -45,6 +49,13 @@ b = await A.ev(() => { const x = document.getElementById('gc-call-rec'); return 
 ok('📝 Transcribe → the short summary shows (full text under "Full transcript"), the button goes away', b && /roof leak over the kitchen in Bartlett/.test(b.t) && b.full && !b.tx && seen.some(x => x.m === 'POST' && x.q.transcribe && x.b && x.b.lead === 'LI-A'), b);
 b = await box('LM');
 ok('a missed-call lead: the number + "missed"; an admin sees what is not set up (recording off, no transcription key)', b && /\(901\) 555-0500/.test(b.t) && /missed/.test(b.t) && /Not set up yet: office-line recording is off/.test(b.t) && !b.play && !b.tx, b);
+b = await box('LG');
+ok('patch LSAGOOGLE: a Google number that needs an extension shows it; Google hands the sound over: ▶ Play, not the link', b && /\(888\) 555-0166 ext\. 013/.test(b.t) && /Play Google/.test(b.t) && !b.g, b);
+await A.ev(() => document.querySelector('#gc-call-rec [data-rec-play="google"]').click()); await sleep(1500);
+b = await A.ev(() => { const x = document.getElementById('gc-call-rec'); return { t: x.innerText, g: (x.querySelector('[data-rec-google]') || {}).href || '', play: !!x.querySelector('[data-rec-play="google"]') }; });
+ok('Google says no: the button turns into Listen in Google by itself', b && /DEMOG$/.test(b.g) && !b.play && /Listen in Google/.test(b.t), b);
+gsay = true; await A.ev(() => window._gcLeadsHub.close()); await sleep(600); b = await box('LG'); await A.ev(() => { const x = document.querySelector('#gc-call-rec [data-rec-play="google"]'); if (x) x.click(); }); await sleep(1500);
+ok('Google hands it over: it plays inside the CRM', /^blob:/.test(await A.ev(() => (document.querySelector('#gc-call-rec audio') || { getAttribute(){ return ''; } }).getAttribute('src')) || ''), seen.filter(x => x.q.play === 'google').length);
 b = await box('LC', 1500);
 ok('a website lead: no call box', !b, b);
 /* the office check card: the number Google found is filled in */

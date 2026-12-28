@@ -4,6 +4,8 @@
 //                                         status: what is set up (Google Ads API, Twilio, transcription, the switches)
 //   GET  ?lead=<inbox id>&play=<RE…>   → { ok, mime, b64 } — that recording's audio from Twilio (only a recording that belongs
 //                                         to this lead; Twilio's key never leaves the server)
+//   GET  ?lead=<inbox id>&play=google  → the same for Google's own call recording, only when Google hands the sound to us (patch LSAGOOGLE,
+//                                         lsarec.js playState), and only to an admin, the office or the person on the lead
 //   POST ?transcribe=1 { lead, rsid? } → transcribe the lead's recording (Twilio, or Google's when it can be fetched) → { ok, transcript }
 //   POST ?sync=1                       → admins: run the Google LSA / call log / transcript check now (_lib/lsarec.js run)
 'use strict';
@@ -18,6 +20,9 @@ function cors(event){
   const h = (event && event.headers) || {}, k = Object.keys(h).find(x => x.toLowerCase() === 'origin'), origin = s(k ? h[k] : '').replace(/\/$/, '');
   return { 'Access-Control-Allow-Origin': allowed.indexOf(origin) > -1 ? origin : allowed[0], Vary: 'Origin', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS' };
 }
+/* who may hear Google's recording of this lead: by role, or the lead is his */
+function maySee(who, x){ const me = s(who.email).toLowerCase(), nm = s(who.name).toLowerCase(); if (who.admin || who.office || /^(admin|owner|office)/i.test(s(who.role))) return true; if (!me) return false;
+  return [x.pmEmail, x.estimatorEmail, x.assigneeEmail, x.assignedToEmail].some(v => s(v).toLowerCase() === me) || (!!nm && [x.pm, x.estimator, x.assignedTo].some(v => s(v).toLowerCase() === nm)); }
 const MAX_AUDIO = 4 * 1024 * 1024;   /* a Netlify answer is at most 6 MB; base64 adds a third */
 let _auth = null;   /* tests swap the sign-in check */
 async function auth(event){ return _auth ? _auth(event) : T().staffAuth(event); }
@@ -35,10 +40,18 @@ exports.handler = async function(event){
   const C = cors(event), qs = event.queryStringParameters || {}, m = s(event.httpMethod).toUpperCase();
   if (m === 'OPTIONS') return J(200, {}, C);
   const who = await auth(event); if (!who || !who.ok) return J((who && who.code) || 401, { ok: false, error: (who && who.error) || 'Sign in first.' }, C);
+  try { await require('./_lib/mktkeys.js').loadEnv(); } catch (e) {}   /* patch LSAGOOGLE: the Google keys saved in the CRM (they were never read here) */
   try {
     if (m === 'GET' && qs.lead) {
       const x = await leadOf(qs.lead); if (!x) return J(404, { ok: false, error: 'Lead not found.' }, C);
       const info = R.cardInfo(x);
+      if (info.google) info.google.play = maySee(who, x) && await R.playState();
+      if (qs.play === 'google') {   /* patch LSAGOOGLE */
+        if (!info.google) return J(404, { ok: false, error: 'That recording is not on this lead.' }, C);
+        if (!maySee(who, x)) return J(403, { ok: false, error: 'Only the person on this lead, the office or an admin can play it.' }, C);
+        const a = await R.googleAudio(info.google.url, { max: MAX_AUDIO }); if (!a.ok && !a.long) await R.playOff(); if (!a.ok) return J(a.long ? 413 : 502, { ok: false, google: info.google.url, error: a.long ? 'This one is too long to play here. Listen in Google.' : 'Google did not hand it over. Listen in Google.' }, C);
+        return J(200, { ok: true, mime: a.mime, b64: a.buf.toString('base64') }, C);
+      }
       if (qs.play) {
         const rsid = s(qs.play);
         if (!info.recs.some(r => r.id === rsid)) return J(404, { ok: false, error: 'That recording is not on this lead.' }, C);

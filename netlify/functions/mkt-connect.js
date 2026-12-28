@@ -76,6 +76,7 @@ async function gcStaffAuth(event){
 //   POST { op:'fb_start' }            admin → Facebook's sign-in link · GET ?code&state → Facebook comes back here (signed state, 15 minutes)
 //   POST { op:'fb_pick' | 'biz_pick', id } admin → which Page / which business, when there are several · { op:'biz_check' } asks Google again
 //   POST { op:'setup', app, id, secret } admin → the one-time app keys, sealed (never shown back) · { op:'off', which:'facebook'|'business' }
+//   POST { op:'lsa_check' }           admin → Google LSA phone numbers: read Google now, then what the card shows (patch LSAGOOGLE, _lib/lsarec.js)
 //   POST { op:'yt_search', q }        with the person's own Google connection → videos to play inside the CRM
 // Signed-in people only; nothing is posted from here.
 'use strict';
@@ -114,7 +115,7 @@ async function status(role){
   return { ok: true, admin: adm, rows: {
     facebook: { on: !!st.facebook, can: app('facebook'), name: s(mi.name), ig: !!st.instagram, igName: s(mi.ig), pick: w.fb || null, keepNetlify: net('meta', 'pageToken') },
     business: { on: !!st.gbp, can: app('google'), name: s(gi.name), pick: w.biz || null, wait: !!w.bizWait, keepNetlify: net('gbp', 'refresh') },
-    tiktok: soc('tiktok'), linkedin: soc('linkedin') },
+    tiktok: soc('tiktok'), linkedin: soc('linkedin'), lsa: await require('./_lib/lsarec.js').linkInfo().catch(function(){ return null; }) },
     back: adm ? { facebook: CL.fbBack(), google: s(process.env.GOOGLE_REDIRECT_URI) || site + '/.netlify/functions/gcal-oauth', tiktok: site + '/.netlify/functions/soc?callback=1', linkedin: site + '/.netlify/functions/soc?callback=1' } : null };
 }
 async function setup(b, who){
@@ -126,6 +127,7 @@ async function setup(b, who){
   await K.loadEnv(true); return { ok: true };
 }
 async function off(which, who){
+  if (which === 'lsa') { await require('./_lib/mkt2.js').forget('google'); return { ok: true }; }   /* patch LSAGOOGLE */
   const p = which === 'facebook' ? ['meta', { pageId: '', pageToken: '', igUserId: '' }] : which === 'business' ? ['gbp', { accountId: '', locationId: '', refresh: '' }] : null; if (!p) return { ok: false, error: 'Unknown.' };
   const r = await K.save(p[0], p[1], low(who.email), null); if (r.ok) await K.loadEnv(true); return r.ok ? { ok: true } : { ok: false, error: 'Not saved. Try again.' };
 }
@@ -168,6 +170,7 @@ exports.handler = async function(event){
       if (role !== 'admin') return reply(403, headers, { ok: false, error: 'An admin connects the company’s accounts.' });
       return reply(200, headers, op === 'fb_start' ? await CL.fbStart(low(who.email)) : op === 'fb_pick' ? await CL.fbPick(body.id, low(who.email)) : op === 'biz_pick' ? await CL.bizPick(body.id, low(who.email)) : op === 'biz_check' ? await CL.bizCheck(low(who.email)) : op === 'setup' ? await setup(body, who) : await off(s(body.which), who));
     }
+    if (op === 'lsa_check') { if (role !== 'admin') return reply(403, headers, { ok: false, error: 'An admin connects the company’s accounts.' }); await K.loadEnv(true); return reply(200, headers, { ok: true, lsa: await require('./_lib/lsarec.js').linkCheck() }); }
     if (op === 'ready') return reply(200, headers, ready());
     return reply(400, headers, { ok: false, error: 'Unknown op' });
   } catch (e) { return reply(500, headers, { ok: false, error: 'That did not work just now. Try again.' }); }

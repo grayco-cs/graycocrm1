@@ -10461,7 +10461,7 @@ W._gcMktLogins = [
   { k: 'ga', ic: '📊', l: 'Google Analytics', url: 'https://analytics.google.com/', d: 'Website visitors, where they came from, which pages turn into calls and form leads', soon: false },
   { k: 'gsc', ic: '🔎', l: 'Google Search Console', url: 'https://search.google.com/search-console?resource_id=sc-domain:grayco-cs.com', d: 'How grayco-cs.com shows in Google search: queries, clicks, pages Google cannot read', soon: false },
   { k: 'gads', ic: '🎯', l: 'Google Ads', url: 'https://ads.google.com/', d: 'Search ads and Local Services Ads: budgets, keywords, conversions (spend changes go through an admin)', soon: false },
-  { k: 'gadsmgr', ic: '🧭', l: 'Google Ads manager account', url: 'https://ads.google.com/aw/accounts', d: 'The manager (MCC) account: every GrayCo Ads account in one list, and Admin → API center (the developer token)', soon: false },   /* owner 11/10 */
+  { k: 'gadsmgr', ic: '🧭', l: 'Google Ads manager account', url: 'https://ads.google.com/aw/accounts', d: 'The manager (MCC) account: every GrayCo Ads account in one list', soon: false },   /* owner 11/10 */
   { k: 'lsa', ic: '📍', l: 'Local Services Ads (LSA leads)', url: 'https://ads.google.com/localservices/leads', d: 'Google Guaranteed leads: listen to calls, rate a lead, dispute a junk lead', soon: false },   /* owner 11/10 */
   { k: 'metaads', ic: '📊', l: 'Meta Ads Manager', url: 'https://adsmanager.facebook.com/', d: 'Facebook / Instagram ad campaigns, budgets and results', soon: false },   /* owner 11/10 */
   { k: 'gbp', ic: '📍', l: 'Google Business Profile', url: 'https://business.google.com/', d: 'The Google Maps listing: posts, photos, hours, review replies', soon: false },
@@ -167681,14 +167681,26 @@ ACT['lsa-csv'] = function(t){
     var rows = M.parseCSV(txt); if (rows.length < 2) throw new Error('empty file');
     var hd = rows[0].map(low), col = function(re){ for (var i = 0; i < hd.length; i++) if (re.test(hd[i])) return i; return -1; };
     var iN = col(/name/), iP = col(/phone/), iE = col(/e-?mail/), iJ = col(/job|category|service/), iZ = col(/zip|postal|location/), iD = col(/date|received|time/);
-    var have = {}; DATA.leads.forEach(function(l){ var d = s(l.phone).replace(/\D/g, '').slice(-10); if (d) have[d] = 1; });
-    var add = []; rows.slice(1).forEach(function(r){ var ph = s(r[iP]).replace(/\D/g, '').slice(-10); if (!ph && !s(r[iN])) return; if (ph && have[ph]) return; have[ph] = 1;
+    var telIn = function(l){ return s(l.phone) || s(l.contact && l.contact.phone); }, tel = function(v){ v = s(v).replace(/\D/g, ''); return v.length > 11 ? v : v.slice(-10); };   /* patch LSAGOOGLE */
+    var have = {}; DATA.leads.forEach(function(l){ var d = tel(telIn(l)); if (d) have[d] = 1; });
+    /* the same call = Google's call time within 3 minutes, or the same name on the same day; only when exactly one lead and one line fit */
+    var mins = function(v){ v = s(v); return /\d:\d\d/.test(v) ? Date.parse(v.replace(/(\d)([ap]m)\b/i, '$1 $2')) : NaN; }, dayOf = function(v){ var d = new Date(/^\d{4}-\d\d-\d\d$/.test(s(v)) ? s(v) + 'T12:00' : s(v)); return isNaN(d) ? '' : d.toDateString(); }, exOf = function(l){ return (l && l.leadExtra) || {}; };
+    var open0 = DATA.leads.filter(function(l){ return l && !l.deleted && !l.archived && tel(telIn(l)).length < 7 && /google\s*lsa|local\s*services/i.test([l.source, l.leadSource, exOf(l).leadSource].join(' ')); });
+    var fits = function(l, r){ if (tel(r[iP]).length < 10) return false; var a = Date.parse(s(exOf(l).lsaCallAt || exOf(l).receivedAt || l.receivedAt)), b = iD < 0 ? NaN : mins(r[iD]); if (isFinite(a) && isFinite(b) && Math.abs(a - b) <= 180000) return true;
+      var n = low(r[iN]), d = iD < 0 ? '' : dayOf(r[iD]); return !!n && !/^google|unknown|caller/.test(n) && (n === low(l.name) || n === low(l.contact && l.contact.name)) && !!d && d === dayOf(exOf(l).lsaCallAt || exOf(l).receivedAt || l.receivedAt || l.createdAt || l.date); };
+    var body = rows.slice(1).filter(function(r){ return !(tel(r[iP]) && have[tel(r[iP])]); }), fill = [], unsure = 0, taken = [];
+    body.forEach(function(r){ var L = open0.filter(function(l){ return fits(l, r); }); if (!L.length) return; taken.push(r); if (L.length === 1 && body.filter(function(q){ return fits(L[0], q); }).length === 1) { fill.push([L[0], s(r[iP])]); have[tel(r[iP])] = 1; } else unsure++; });
+    var hub = W._gcLeadsHub, putPh = function(l, ph){ l.contact = Object.assign({}, l.contact || {}, { phone: ph }); l.phone = ph; l.leadExtra = Object.assign({}, exOf(l), { lsaPhoneFrom: 'google' }); };
+    var said = function(n){ return [n ? n + ' LSA leads added to Leads (source Google LSA).' : '', fill.length ? fill.length + (fill.length === 1 ? ' lead that had no number has it now.' : ' leads that had no number have it now.') : '', unsure ? unsure + ' could be more than one lead: check those by hand.' : ''].filter(Boolean).join(' '); };
+    if (fill.length) { fill.forEach(function(x){ putPh(x[0], x[1]); }); if (hub && typeof hub.patchLead === 'function') fill.reduce(function(p, x){ return p.then(function(){ return hub.patchLead(x[0].id, function(l){ if (tel(telIn(l)).length < 7) putPh(l, x[1]); }); }); }, Promise.resolve()).catch(function(){ toast('Not saved. Try the file again.', true); });
+      else if (typeof W._setLeads === 'function') W._setLeads(function(prev){ var n = arr(prev).map(function(l){ var x = fill.filter(function(y){ return l && y[0].id === l.id; })[0]; if (!x) return l; l = Object.assign({}, l, { updatedAt: nowIso(), rev: (+l.rev || 1) + 1 }); putPh(l, x[1]); return l; }); nST(function(){ try { if (W.idbSet) W.idbSet('leads', n); if (W._supaUpsert) W._supaUpsert('leads', n); } catch (e) {} }, 0); return n; }); }
+    var add = []; rows.slice(1).forEach(function(r){ if (taken.indexOf(r) >= 0) return; var ph = tel(r[iP]); if (!ph && !s(r[iN])) return; if (ph && have[ph]) return; have[ph] = 1;
       add.push({ id: 'lsa_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: s(r[iN]) || 'Google LSA lead', phone: s(r[iP]), email: s(r[iE]), address: s(r[iZ]), jobType: s(r[iJ]), source: 'Google LSA', leadSource: 'Google LSA', mkSource: 'Google Ads', stage: 'New Lead', date: (s(r[iD]).match(/\d{4}-\d\d-\d\d/) || [today()])[0], createdAt: nowIso(), notes: 'Imported from the Google Local Services Ads CSV (Marketing → Google).' }); });
-    if (!add.length) { toast('Nothing new in that file.'); return; }
+    if (!add.length) { var o0 = UI.root.querySelector('[data-gmt="lsa-out"]'); if (o0) o0.textContent = said(0); toast(said(0) || 'Nothing new in that file.'); return; }
     if (typeof W._setLeads !== 'function') throw new Error('the lead list is not open on this computer');
     W._setLeads(function(prev){ var n = arr(prev).concat(add); nST(function(){ try { if (W.idbSet) W.idbSet('leads', n); if (W._supaUpsert) W._supaUpsert('leads', n); } catch (e) {} }, 0); return n; });
     DATA.leads = DATA.leads.concat(add);
-    var o = UI.root.querySelector('[data-gmt="lsa-out"]'); if (o) o.textContent = add.length + ' LSA leads added to Leads (source Google LSA).';
+    var o = UI.root.querySelector('[data-gmt="lsa-out"]'); if (o) o.textContent = said(add.length);
     toast(add.length + ' LSA leads imported.');
   }).catch(function(e){ toast('LSA import: ' + (e && e.message), true); });
 };
@@ -169190,7 +169202,7 @@ VIEWS.adshub = function(){
   loadAds();
   var st = AH.st, h = '';
   var setup = function(plat){
-    if (plat === 'google') return '<ol class="gmt-muted"><li>Google Ads → Tools → API Center: apply for a <b>developer token</b> (Basic access lets the CRM make approved changes; a test token can only read test accounts).</li><li>Google Cloud console → APIs → enable “Google Ads API” → Credentials → OAuth client (Web). Authorized redirect URI: <code>' + esc(CRM) + '/.netlify/functions/mkt2?callback=1</code></li><li>Netlify → Environment variables: <code>GOOGLE_ADS_DEVELOPER_TOKEN</code>, <code>GOOGLE_ADS_CLIENT_ID</code>, <code>GOOGLE_ADS_CLIENT_SECRET</code>, and if you use a manager (MCC) account <code>GOOGLE_ADS_LOGIN_CUSTOMER_ID</code> (digits only). Optional: <code>GOOGLE_ADS_CUSTOMER_ID</code>. Redeploy.</li><li>Come back here → <b>Connect Google Ads</b> and sign in with the Google account that owns the ads.</li><li>In each campaign: Final URL suffix <code>utm_source=google&amp;utm_medium=cpc&amp;utm_campaign={campaignid}</code> (auto-tagging stays on) — that is how leads find their campaign.</li></ol>';
+    if (plat === 'google') return '<ol class="gmt-muted"><li>The steps are on one page: <button type="button" class="gmt-btn o" data-a="go" data-sec="connect">Marketing, Connect</button> “Google LSA phone numbers”. The same sign-in gives the ad numbers here.</li><li>In each campaign: Final URL suffix <code>utm_source=google&amp;utm_medium=cpc&amp;utm_campaign={campaignid}</code> (auto-tagging stays on) — that is how leads find their campaign.</li></ol>';
     return '<ol class="gmt-muted"><li>developers.facebook.com → My apps → Create app (type Business) → add “Marketing API”.</li><li>App settings → Basic: copy the App ID and App secret. Facebook Login → Valid OAuth redirect URI: <code>' + esc(CRM) + '/.netlify/functions/mkt2?callback=1</code></li><li>Netlify: <code>META_APP_ID</code>, <code>META_APP_SECRET</code> (optional <code>META_AD_ACCOUNT_ID</code>). Or, for a token that never expires: Business settings → System users → generate a token with ads_read + ads_management → <code>META_SYSTEM_TOKEN</code>. Redeploy.</li><li>Back here → <b>Connect Facebook / Instagram</b>. (A login token lasts about 60 days — reconnect when it says so; a system-user token does not expire.)</li><li>Ad URL parameters: <code>utm_source=facebook&amp;utm_medium=paid&amp;utm_campaign={{campaign.id}}</code>. Home-improvement ads may have to run in the Housing special ad category (no age, gender or ZIP targeting; 15-mile minimum radius).</li></ol>';
   };
   ['google', 'meta'].forEach(function(p){
@@ -169199,7 +169211,7 @@ VIEWS.adshub = function(){
       (!st ? '<div class="gmt-muted">Loading…</div>' : x.connected ? '<div class="gmt-ok">✓ Connected' + (x.by ? ' by ' + esc(x.by) : '') + (x.lastSync ? ' · last pulled ' + esc(s(x.lastSync).slice(0, 16).replace('T', ' ')) + ' UTC' : ' · not pulled yet') + '</div>' + (x.lastError ? '<div class="gmt-warn">Last problem: ' + esc(x.lastError) + '</div>' : '') +
         (admin() ? '<div class="gmt-row"><button class="gmt-btn o" data-a="ah-sync">⟳ Pull numbers now</button><button class="gmt-btn r" data-a="ah-off" data-p="' + p + '">Disconnect</button></div>' : '')
         : x.configured ? '<div class="gmt-warn">Not connected yet.</div>' + (admin() ? '<button class="gmt-btn" data-a="ah-connect" data-p="' + p + '">Connect ' + name + '</button>' : '<div class="gmt-muted">An admin connects it.</div>')
-        : '<div class="gmt-warn">Not set up on Netlify yet — the steps:</div>' + setup(p)) + '</div>';
+        : '<div class="gmt-warn">' + (p === 'google' ? 'Not set up yet:' : 'Not set up on Netlify yet — the steps:') + '</div>' + setup(p)) + '</div>';
   });
   var camps = MK.all('adcamps').filter(function(c){ return !c.del; }).sort(function(a, b){ return num(b.spend30) - num(a.spend30); });
   h += '<div class="gmt-card"><h2>Campaigns — last 30 days</h2>' + (camps.length ? '<table><tr><th>Campaign</th><th>Status</th><th>Daily budget</th><th>Spend</th><th>Clicks</th><th>Leads (CRM)</th><th>Cost / lead</th><th>Jobs won</th><th>Cost / job</th><th>Suggestion</th><th></th></tr>' + camps.map(function(c){
@@ -193787,7 +193799,7 @@ function SEEDS(){
     { id: 'adm_seed_lsa_v1', to: three, label: 'Apply for Google Local Services Ads (Google Guaranteed)', items: ['Start at ads.google.com/local-services-ads', 'Add the license and insurance', 'Finish the background checks',
       'When approved: send the lead notifications to leads@grayco-cs.com'] },
     { id: 'adm_seed_metaverify_v1', to: three, label: 'Meta business verification', items: ['business.facebook.com → Settings → Business info → Start verification', 'Needed for auto-posting and the ad results in the CRM'] },
-    { id: 'adm_seed_gads_v1', to: three, label: 'Google Ads account', items: ['Make sure GrayCo has an account at ads.google.com', 'The developer token comes later, with Claude'] },
+    { id: 'adm_seed_gads_v1', to: three, label: 'Google Ads account', items: ['Make sure GrayCo has an account at ads.google.com', 'Then connect it: Marketing, Connect, Google LSA phone numbers'] },
     { id: 'adm_seed_govbids_v1', to: both, label: 'Sign up for the bid boards', note: 'Use leads@grayco-cs.com as the contact e-mail on every one.', items: ['MLGW Bid Notification + iSupplier', 'Central Bidding (Southaven, Olive Branch, DeSoto County)',
       'MSCS Ion Wave', 'City of Memphis supplier registration', 'Shelby County vendor registration', 'MSCAA on OpenGov', 'TN Edison', 'Arkansas ARBuy', 'Mississippi MAGIC',
       'BuildingConnected / PlanHub / planrooms (notifications to leads@ — bid invitations are Leads)'] },
@@ -253409,18 +253421,19 @@ function recHtml(o, l){
   if (!o || !o.ok || !o.info) return '';
   var texts = recTextsHtml(o.info.log), mark = recMarkHtml(l);
   var i = o.info, st = o.status || {}, bits = [], acts = '', recs = i.recs || [];
-  if (i.phone) bits.push('📞 <a href="tel:' + esc(i.phone) + '" style="color:#1d4ed8;font-weight:700">' + esc(recTidy(i.phone)) + '</a>' + (i.phoneFrom ? ' <span style="color:#64748b">(' + esc(i.phoneFrom === 'google' ? 'from Google' : i.phoneFrom) + ')</span>' : ''));
+  if (i.phone) bits.push('📞 <a href="tel:' + esc(i.phone) + '" style="color:#1d4ed8;font-weight:700">' + esc(recTidy(i.phone)) + '</a>' + (i.phoneExt ? ' ext. ' + esc(i.phoneExt) : '') + (i.phoneFrom ? ' <span style="color:#64748b">(' + esc(i.phoneFrom === 'google' ? 'from Google' : i.phoneFrom) + ')</span>' : ''));
   if (i.callAtLabel) bits.push('🕒 ' + esc(i.callAtLabel));
   if (i.dur) bits.push('⏱ ' + esc(i.dur) + ' call');
   if (i.job) bits.push('🔧 ' + esc(i.job));
   if (i.outcome) bits.push(esc(i.outcome));
   if (i.googleId) bits.push('Google lead ' + esc(i.googleId) + (i.charged ? ' · charged' : ''));
   recs.forEach(function(r){ acts += '<button type="button" data-rec-play="' + esc(r.id) + '" style="' + REC_BTN + 'border:1px solid #1d4ed8;background:#1d4ed8;color:#fff">▶ Play ' + (r.kind === 'voicemail' ? 'voicemail' : 'call') + (r.durLabel ? ' (' + esc(r.durLabel) + ')' : '') + '</button>'; });
-  if (i.google && i.google.url) acts += '<a href="' + esc(i.google.url) + '" target="_blank" rel="noopener noreferrer" data-rec-google style="' + REC_BTN + 'border:1px solid #1d4ed8;background:#fff;color:#1d4ed8">🔗 Listen in Google ↗</a>';
+  if (i.google && i.google.play) acts += '<button type="button" data-rec-play="google" style="' + REC_BTN + 'border:1px solid #1d4ed8;background:#1d4ed8;color:#fff">▶ Play Google’s recording</button>';   /* patch LSAGOOGLE: Google hands it to the CRM */
+  else if (i.google && i.google.url) acts += '<a href="' + esc(i.google.url) + '" target="_blank" rel="noopener noreferrer" data-rec-google style="' + REC_BTN + 'border:1px solid #1d4ed8;background:#fff;color:#1d4ed8">🔗 Listen in Google ↗</a>';
   if (st.transcribe && (recs.length || i.google) && !i.transcript) acts += '<button type="button" data-rec-tx style="' + REC_BTN + 'border:1px solid #166534;background:#f0fdf4;color:#166534">📝 Transcribe</button>';
   var tx = i.transcript ? '<div data-rec-sum style="margin-top:6px;font-size:13.5px;color:#0f172a">' + (s(i.transcript.summary) ? '📝 ' + esc(i.transcript.summary) : '') + '<details open style="margin-top:4px"><summary style="cursor:pointer;color:#1d4ed8;font-size:13px">Full transcript</summary><div style="white-space:pre-wrap;font-size:13px;color:#334155;margin-top:4px">' + esc(i.transcript.text) + '</div></details></div>' : '';
   var miss = [];
-  if (!recs.length && !(i.google && i.google.url)) { if (!st.recording) miss.push('office-line recording is off (⚡ Automations → Record office-line calls)'); if (i.lsa && !(st.googleApi && st.googleApi.connected)) miss.push('the Google Ads API is not connected (Marketing → 📈 Ads hub), so Google\'s LSA recording is only in the LSA app'); }
+  if (!recs.length && !(i.google && i.google.url)) { if (!st.recording) miss.push('office-line recording is off (⚡ Automations → Record office-line calls)'); if (i.lsa && !(st.googleApi && st.googleApi.connected)) miss.push('Google LSA is not connected (Marketing, Connect, Google LSA phone numbers), so Google\'s recording is only in Google'); }
   if ((recs.length || i.google) && !st.transcribe) miss.push('no transcription key on Netlify (OPENAI_API_KEY or DEEPGRAM_API_KEY)');
   var hint = miss.length && admin() ? '<div style="font-size:12px;color:#64748b;margin-top:4px">Not set up yet: ' + esc(miss.join('; ')) + '.</div>' : '';
   if (!bits.length && !acts && !tx && !hint && !texts) return '';
@@ -253435,7 +253448,7 @@ function recFill(b, srv, fresh){
     var h = recHtml(o, b.id === 'gc-call-rec' ? lead(s(b.getAttribute('data-lead'))) : null); if (!h) { b.style.display = 'none'; b.innerHTML = ''; return; }
     b.innerHTML = h; b.style.display = '';
     var row = b.closest('[data-vet]'), inp = row && row.querySelector('[data-vet-ph]');   /* the office check: the number Google / the call log found */
-    if (inp && !s(inp.value) && o.info && o.info.phone && D.activeElement !== inp) inp.value = recTidy(o.info.phone);
+    if (inp && !s(inp.value) && o.info && o.info.phone && !o.info.phoneExt && D.activeElement !== inp) inp.value = recTidy(o.info.phone);
   });
 }
 function callBox(){
@@ -253470,14 +253483,14 @@ D.addEventListener('click', function(e){
   }
   var srv = box.getAttribute('data-rec-id'), msg = box.querySelector('[data-rec-msg]'), au = box.querySelector('[data-rec-audio]'); if (msg) msg.textContent = '';
   if (t.hasAttribute('data-rec-play')) {
-    var rid = t.getAttribute('data-rec-play');
+    var rid = t.getAttribute('data-rec-play'), rk = rid === 'google' ? srv + ':google' : rid;
     var show = function(u){ if (au) au.innerHTML = '<audio controls autoplay preload="auto" src="' + esc(u) + '" style="width:100%;max-width:420px"></audio>'; };
-    if (REC_URL[rid]) { show(REC_URL[rid]); return; }
+    if (REC_URL[rk]) { show(REC_URL[rk]); return; }
     t.disabled = true; var was = t.textContent; t.textContent = 'Loading…';
     W.fetch('/.netlify/functions/call-recording?lead=' + encodeURIComponent(srv) + '&play=' + encodeURIComponent(rid), { cache: 'no-store' }).then(function(r){ return r.json().catch(function(){ return {}; }); }, function(){ return { error: 'No signal — try again.' }; }).then(function(o){
       t.disabled = false; t.textContent = was;
-      if (!o || !o.ok || !o.b64) { if (msg) msg.textContent = s(o && o.error) || 'Could not load the recording.'; return; }
-      try { var bin = atob(o.b64), u8 = new Uint8Array(bin.length); for (var k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k); REC_URL[rid] = URL.createObjectURL(new Blob([u8], { type: s(o.mime) || 'audio/mpeg' })); show(REC_URL[rid]); } catch (x) { if (msg) msg.textContent = 'Could not play it here.'; }
+      if (!o || !o.ok || !o.b64) { if (msg) msg.textContent = s(o && o.error) || 'Could not load the recording.'; if (o && /^https:\/\//.test(s(o.google))) { t.outerHTML = '<a href="' + esc(o.google) + '" target="_blank" rel="noopener noreferrer" data-rec-google style="' + REC_BTN + 'border:1px solid #1d4ed8;background:#fff;color:#1d4ed8">🔗 Listen in Google ↗</a>'; } return; }
+      try { var bin = atob(o.b64), u8 = new Uint8Array(bin.length); for (var k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k); REC_URL[rk] = URL.createObjectURL(new Blob([u8], { type: s(o.mime) || 'audio/mpeg' })); show(REC_URL[rk]); } catch (x) { if (msg) msg.textContent = 'Could not play it here.'; }
     });
     return;
   }
@@ -256197,7 +256210,8 @@ W._gcMktConn = { state: function(){ return { auto: A.d && A.d.auto, places: A.d 
 <script id="gc-patch-mktlink">
 /* __GC_PATCH_MKTLINK__ (patch MKTCONNECT, part B; owner 12/25: "Make sure I can connect my Facebook Gmail YouTube etc very easily in my CRM").
    Marketing → Connect: one row per service, green "Connected as …" or one button. Everybody's own Google card: _gcGoogle.open().
-   The keys stay on the server; the page learns only yes / no and a name. Copy: tools/mktconn_connect.js. Console: _gcGoogle.state() */
+   The keys stay on the server; the page learns only yes / no and a name. Copy: tools/mktconn_connect.js. Console: _gcGoogle.state()
+   patch LSAGOOGLE: the row "Google LSA phone numbers" (the CRM reads our Google Ads calls: the caller's number and the recording link). */
 (function(){
 'use strict';
 if (window.__GC_PATCH_MKTLINK__) return; window.__GC_PATCH_MKTLINK__ = true;
@@ -256210,6 +256224,7 @@ var WORDS = {
   'fb-ok': [1, 'Facebook and Instagram are connected.'], 'fb-noig': [1, 'Facebook is connected. No Instagram business account is linked to that Page yet.'], 'fb-pick': [1, 'Almost done. Pick our Page below.'], 'fb-cancel': [0, 'Facebook was not connected. You pressed Cancel there.'],
   'fb-old': [0, 'That took too long. Press Connect again.'], 'fb-perm': [0, 'Facebook did not get the OK to post. Press Connect again and leave every switch on.'], 'fb-nopage': [0, 'Facebook showed us no Page. Press Connect again and tick our Page there. You must be an admin of the Page.'], 'fb-fail': [0, 'Facebook did not finish. Try again. If it keeps failing, check the App ID and secret under First time only.'],
   'google-ok': [1, 'Google is connected.'], 'google-cancel': [0, 'Google was not connected. You pressed Cancel there.'], 'google-less': [0, 'A box was left empty at Google. Press Connect again and tick every box.'], 'google-other': [0, 'That was a different Google account. Pick the one with your CRM e-mail.'], 'google-old': [0, 'That took too long. Press Connect again.'], 'google-fail': [0, 'Google did not finish. Try again.'],
+  'ads-ok': [1, 'Google LSA is connected.'], 'ads-cancel': [0, 'Google LSA was not connected. You pressed Cancel there.'], 'ads-less': [0, 'The Google Ads box was left empty. Press Connect again and tick it.'], 'ads-old': [0, 'That took too long. Press Connect again.'], 'ads-fail': [0, 'Google did not finish. Try again.'],
   'biz-ok': [1, 'Google Business Profile is connected.'], 'biz-pick': [1, 'Almost done. Pick our business below.'], 'biz-wait': [0, 'Signed in. Google still has to approve our request. Press Check again in a few days.'], 'biz-none': [0, 'That Google account has no business on it. Press Connect and pick the account that manages our business.'], 'biz-fail': [0, 'Google did not finish. Try again.'] };
 var back = ''; try { var hm = /^#gc-connect=([a-z-]{4,20})$/.exec(W.location.hash || ''); if (hm && WORDS[hm[1]]) { back = hm[1]; W.history.replaceState(null, '', W.location.pathname + W.location.search); W.sessionStorage.setItem('gc_mkl_back', back + ' ' + Date.now()); }
   else { hm = s(W.sessionStorage.getItem('gc_mkl_back')).split(' '); if (WORDS[hm[0]] && Date.now() - hm[1] < 180000) back = hm[0]; } } catch (e) {}   /* the CRM loaded itself once more (its own update) right after Google: still go back to where he started */
@@ -256246,9 +256261,9 @@ D.addEventListener('keydown', function(e){ if (e.key === 'Escape' && D.getElemen
 function css(){ if (D.getElementById('gc-mkl-css')) return; var c = D.createElement('style'); c.id = 'gc-mkl-css';
   c.textContent = '#gc-mkl-sheet{position:fixed;inset:0;z-index:2147482000;background:rgba(17,24,39,.45);display:flex;align-items:center;justify-content:center;padding:14px;font-family:Inter,-apple-system,Segoe UI,Arial,sans-serif;color:#1f2937}#gc-mkl-sheet .mkl-p{background:#fff;border-radius:14px;padding:16px;width:460px;max-width:100%;max-height:88vh;overflow:auto;box-sizing:border-box}#gc-mkl-sheet h2{font-size:17px;margin:0}#gc-mkl-sheet p{font-size:15px;line-height:1.45;margin:8px 0}' +
     '#gc-mkl-sheet .gmt-btn{background:#15803d;color:#fff;border:1px solid transparent;border-radius:8px;min-height:44px;padding:9px 14px;font:700 14px Inter,Arial,sans-serif;cursor:pointer}#gc-mkl-sheet .gmt-btn.o{background:#fff;color:#1f2937;border-color:#cbd5e1}.mkl-h{display:flex;justify-content:space-between;align-items:center;gap:10px}' +
-    '.mkl-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-top:1px solid #e5e7eb}.mkl-row:first-of-type{border-top:0}.mkl-row>b{font-size:16px;flex:1 1 180px;min-width:0}.mkl-row>div{flex:0 1 auto;text-align:right;min-width:0}.mkl-row p{margin:0 0 6px}.mkl-ok{color:#166534;font-weight:800;overflow-wrap:anywhere}.mkl-note{background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;border-radius:10px;padding:10px 12px;font-size:15px;margin:0 0 12px}.mkl-note.no{background:#fff7ed;border-color:#fed7aa;color:#9a3412}' +
-    '.mkl-f>summary{cursor:pointer;font-weight:800;font-size:15px;min-height:44px;display:flex;align-items:center}.mkl-f>summary:before{content:"▸";margin-right:8px}.mkl-f[open]>summary:before{content:"▾"}.mkl-f .mkl-f{border-top:1px solid #e5e7eb}.mkl-f ol{margin:4px 0 10px;padding-left:22px;font-size:14px;line-height:1.6}.mkl-f li{margin:0 0 8px}.mkl-f a{color:#166534;font-weight:800}.mkl-cp{display:flex;gap:8px;margin-top:4px}.mkl-cp input,.mkl-in input{flex:1;min-width:0;width:100%}.mkl-in{display:grid;gap:8px;max-width:560px;margin-bottom:12px}' +
-    '@media(max-width:700px){.mkl-row{flex-wrap:wrap}.mkl-row>div{text-align:left;flex:1 1 100%}.mkl-row>div .gmt-btn{width:100%}.mkl-row>div .gmt-btn+.gmt-btn{margin-top:8px}}';
+    '.mkl-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-top:1px solid #e5e7eb}.mkl-row:first-of-type{border-top:0}.mkl-row>b{font-size:16px;flex:1 1 180px;min-width:0}.mkl-row>div{flex:0 1 auto;text-align:right;min-width:0;max-width:62%}.mkl-row p{margin:0 0 6px}.mkl-ok{color:#166534;font-weight:800;overflow-wrap:anywhere}.mkl-note{background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;border-radius:10px;padding:10px 12px;font-size:15px;margin:0 0 12px}.mkl-note.no{background:#fff7ed;border-color:#fed7aa;color:#9a3412}' +
+    '.mkl-f>summary{cursor:pointer;font-weight:800;font-size:15px;min-height:44px;display:flex;align-items:center}.mkl-f>summary:before{content:"▸";margin-right:8px}.mkl-f[open]>summary:before{content:"▾"}.mkl-f .mkl-f{border-top:1px solid #e5e7eb}.mkl-f ol{margin:4px 0 10px;padding-left:22px;font-size:14px;line-height:1.6}.mkl-f li{margin:0 0 8px}.mkl-f a,.mkl-row p a{color:#166534;font-weight:800}.mkl-cp{display:flex;gap:8px;margin-top:4px}.mkl-cp input,.mkl-in input{flex:1;min-width:0;width:100%}.mkl-in{display:grid;gap:8px;max-width:560px;margin-bottom:12px}' +
+    '@media(max-width:700px){.mkl-row{flex-wrap:wrap}.mkl-row>div{text-align:left;flex:1 1 100%;max-width:100%}.mkl-row p{line-height:1.5}.mkl-row>div .gmt-btn{width:100%}.mkl-row>div .gmt-btn+.gmt-btn{margin-top:8px}}';
   D.head.appendChild(c); }
 W._gcGoogle = { open: open, close: close, load: gLoad, state: function(){ return G.d; }, go: gGo, word: function(){ var m = G.msg; return m && WORDS[m] ? { ok: !!WORDS[m][0], t: WORDS[m][1] } : null; } };
 W._gcConnectGoogleCal = function(k){ open({ need: [k === 'away' ? 'away' : 'drive'] }); };   /* the old buttons (Settings, Google Docs): the same card, no pop-up boxes */
@@ -256258,6 +256273,33 @@ var C = { d: null, at: 0, busy: false, err: '', msg: back && !/^google/.test(bac
 function load(force){ if (C.busy || (!force && C.d && Date.now() - C.at < 60000)) return; C.busy = true; post('mkt-connect', { op: 'status' }).then(function(j){ C.busy = false; C.at = Date.now(); if (j && j.ok) { C.d = j; C.err = ''; } else C.err = s(j && j.error) || 'Try again.'; paint(); }); }
 function row(name, inner, id){ return '<div class="mkl-row" data-mkl-row="' + id + '"><b>' + esc(name) + '</b><div>' + inner + '</div></div>'; }
 function okLine(t){ return '<div class="mkl-ok">✓ Connected' + (t ? ' as ' + esc(t) : '') + '</div>'; }
+/* patch LSAGOOGLE: one line when it works, else the ONE step still missing */
+var L_API = 'https://console.cloud.google.com/flows/enableapi?apiid=googleads.googleapis.com', L_ACC = 'https://console.cloud.google.com/google/ads-apis/overview';
+function when(v){ var t = Date.parse(v); if (!isFinite(t)) return ''; try { return new Date(t).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } }
+function lsaCheck(){ if (C.lsa) return; C.lsa = true; C.lsaTried = true; paint(); post('mkt-connect', { op: 'lsa_check' }).then(function(j){ C.lsa = false; if (j && j.ok && j.lsa && C.d) { C.d.rows.lsa = j.lsa; if (C.msg === 'ads-ok') C.msg = ''; } paint(); }); }
+function lsaRow(r, adm){
+  if (C.lsa) return '<p class="gmt-muted" role="status">Reading Google…</p>';
+  var st = r.step, go = btn('go', C.going === 'lsa' ? 'Opening…' : 'Connect', 0, !!C.going, ' data-id="lsa"'), again = btn('lsa-check', 'Check again', 1), n = +r.filled || 0;
+  if (r.on && !st && r.done) return '<div class="mkl-ok" data-mkl-lsa>✓ Linked: ' + (r.lastCallAt ? 'last call read ' + esc(when(r.lastCallAt)) : 'no calls in the last 30 days') + ', ' + (n === 1 ? '1 number' : n + ' numbers') + ' filled in</div>';
+  if (st === 'setup') return need('lsa', adm);
+  if (!adm) return '<p>' + (r.on ? 'An admin has to finish it.' : 'An admin connects it.') + '</p>';
+  if (st === 'connect') return go;
+  if (st === 'signin') return '<p>The sign-in ended. Connect again.</p>' + go;
+  if (st === 'account') return '<p>That Google sign-in is not on our Local Services account. Connect again and pick the one that is.</p>' + go;
+  if (st === 'api_off') return '<p>One step left: ' + link(L_API, 'turn on the Google Ads API') + '. Pick our project at the top and press Enable. Google needs a few minutes.</p>' + again;
+  if (st === 'access') return '<p>One step left: ' + link(L_ACC, 'open this Google page') + '. Press “Upgrade access level”, choose Explorer, press “Apply for access”.</p>' + again;
+  return '<p>Google did not answer yet. The CRM tries again every 10 minutes.</p>' + again;
+}
+function lsaSteps(r, B){
+  var li = [];
+  if (!r.can) li.push(link('https://console.cloud.google.com/projectcreate', 'Make a project') + ' Sign in with the GrayCo Google admin account. Name it GrayCo CRM.', link('https://console.cloud.google.com/auth/overview', 'Name the app') + ' Name it GrayCo CRM and choose <b>Internal</b>.',
+    link('https://console.cloud.google.com/auth/clients/create', 'Make the sign-in') + ' Choose Web application. Paste this in “Authorized redirect URIs” and press Create:' + addr(B.google), 'Google shows a Client ID and a Client secret (the secret only this once). Paste both here:' + form('lsa', 'Client ID', 'Client secret'));
+  li.push(link(L_API, 'Turn on the Google Ads API') + ' Pick ' + (r.can ? 'the project the CRM’s Google sign-in is in' : 'the same project') + ' at the top, press Enable.');
+  li.push(link(L_ACC, 'Ask Google for access') + ' Same project. Open “Upgrade access level”, choose Explorer, press “Apply for access”.');
+  li.push('Press Connect at “Google LSA phone numbers” above. Pick the Google account that opens our Local Services ads and press Allow. The CRM finds the account number by itself.');
+  return '<ol>' + li.map(function(x){ return '<li>' + x + '</li>'; }).join('') + '</ol>' + (r.can ? '<p>If Google says the address does not match, paste this one in “Authorized redirect URIs” of our sign-in:</p>' + addr(B.google) : '') +
+    '<p class="gmt-muted">Are the ads under a Google account that is not a GrayCo one? Then add the GrayCo one there first: Google Ads, Admin, Access and security. “Read only” is enough.</p>';
+}
 function need(app, adm){ return adm ? '<p>First do the one-time setup.</p>' + btn('need', 'Set up', 1, false, ' data-app="' + app + '"') : '<p>An admin has to do the one-time setup first.</p>'; }
 function picks(l, a){ return '<p>Which one is ours?</p>' + l.map(function(p){ return btn(a, p.name, 1, !!C.going, ' data-id="' + esc(p.id) + '"'); }).join(' '); }
 function comp(r, id, app, adm){
@@ -256278,12 +256320,13 @@ function first(){
     (SO().one && !R.facebook.on ? fold('onekey', 'Another way: paste one key', false, SO().one()) : ''));
   h += fold('google', 'Google (e-mail, YouTube, Business Profile)', R.business.can, '<ol><li>' + link('https://console.cloud.google.com/projectcreate', 'Make a project') + ' Sign in with the GrayCo Google admin account.</li><li>' + link('https://console.cloud.google.com/flows/enableapi?apiid=gmail.googleapis.com,youtube.googleapis.com,drive.googleapis.com', 'Turn on Gmail, YouTube and Drive') + '</li><li>' + link('https://console.cloud.google.com/auth/overview', 'Name the app') + ' Name it GrayCo CRM and choose <b>Internal</b>.</li><li>' + link('https://console.cloud.google.com/auth/clients/create', 'Make the sign-in') + ' Choose Web application. Paste this in “Authorized redirect URIs”:' + addr(B.google) + '</li><li>Copy the Client ID and the Client secret here:</li></ol>' + form('google', 'Client ID', 'Client secret') +
     '<p>For posting on Google Business Profile, Google has to say yes first: ' + link('https://support.google.com/business/contact/api_default', 'Ask Google') + '</p>');
+  if (R.lsa) h += fold('lsa', 'Google LSA phone numbers', R.lsa.on && R.lsa.done && !R.lsa.step, lsaSteps(R.lsa, B));
   h += fold('tiktok', 'TikTok', R.tiktok.can, '<ol><li>' + link('https://developers.tiktok.com/apps/', 'Make the app') + ' Add Login Kit and Content Posting API.</li><li>Paste this as the Redirect URI:' + addr(B.tiktok) + '</li><li>Send it to TikTok for review. They answer in a few days or weeks.</li><li>Copy the Client key and the Client secret here:</li></ol>' + form('tiktok', 'Client key', 'Client secret'));
   h += fold('linkedin', 'LinkedIn', R.linkedin.can, '<ol><li>' + link('https://www.linkedin.com/developers/apps/new', 'Make the app') + ' Link it to the GrayCo company page.</li><li>Under Products ask for Share on LinkedIn, Sign In with LinkedIn, and Community Management API. LinkedIn reviews it.</li><li>Under Auth paste this Redirect URL:' + addr(B.linkedin) + '</li><li>Copy the Client ID and the Client secret here:</li></ol>' + form('linkedin', 'Client ID', 'Client secret'));
   if (SO().steps) h += fold('bl', 'BrightLocal (listings, optional)', false, SO().steps('bl'));
   return h;
 }
-function discs(){ var R = C.d.rows, L = []; if (R.facebook.on && !R.facebook.keepNetlify) L.push(['facebook', 'Facebook and Instagram']); if (R.business.on && !R.business.keepNetlify) L.push(['business', 'Google Business Profile']); if (R.tiktok.on || R.tiktok.late) L.push(['tiktok', 'TikTok']); if (R.linkedin.on || R.linkedin.late) L.push(['linkedin', 'LinkedIn']); if (G.d && G.d.connected) L.push(['google', 'my Google']);
+function discs(){ var R = C.d.rows, L = []; if (R.facebook.on && !R.facebook.keepNetlify) L.push(['facebook', 'Facebook and Instagram']); if (R.business.on && !R.business.keepNetlify) L.push(['business', 'Google Business Profile']); if (R.lsa && R.lsa.on) L.push(['lsa', 'Google LSA phone numbers']); if (R.tiktok.on || R.tiktok.late) L.push(['tiktok', 'TikTok']); if (R.linkedin.on || R.linkedin.late) L.push(['linkedin', 'LinkedIn']); if (G.d && G.d.connected) L.push(['google', 'my Google']);
   return L.length ? fold('off', 'Disconnect', false, '<div class="mkc-row" style="margin-bottom:10px">' + L.map(function(x){ return btn('off', C.off === x[0] ? 'Press again: ' + x[1] : x[1], 1, false, ' data-id="' + x[0] + '"'); }).join('') + '</div>') : ''; }
 function SO(){ return W._gcSocConn || {}; }
 var oneMsg = '';
@@ -256293,6 +256336,7 @@ function view(){
   var adm = d.admin, R = d.rows, mm = X.role() === 'marketing';
   h += row('Facebook and Instagram', comp(R.facebook, 'facebook', 'facebook', adm), 'facebook');
   h += row(mm || (G.d && G.d.want.indexOf('youtube') >= 0 && G.d.want.indexOf('mail') < 0) ? 'Google: YouTube' : G.d && G.d.want.indexOf('youtube') >= 0 ? 'Google: my e-mail and YouTube' : 'Google: my e-mail', gBody(adm).replace('Do the one-time Google setup below first.</p>', 'First do the one-time setup.</p>' + btn('need', 'Set up', 1, false, ' data-app="google"')), 'google');
+  if (R.lsa) { h += row('Google LSA phone numbers', lsaRow(R.lsa, adm), 'lsa'); if (adm && R.lsa.on && !R.lsa.done && !R.lsa.step && !C.lsaTried) nST(lsaCheck, 0); }   /* just connected: read Google now */
   h += row('Google Business Profile', comp(R.business, 'business', 'google', adm), 'business') + row('TikTok', comp(R.tiktok, 'tiktok', 'tiktok', adm), 'tiktok') + row('LinkedIn', comp(R.linkedin, 'linkedin', 'linkedin', adm), 'linkedin');
   if (C.err) h += bad(C.err);
   h += '</div>';
@@ -256303,10 +256347,11 @@ var ACTS = {
   close: close, mail: function(){ close(); W._gcMyEmail.open(); }, 'g-go': function(b){ var own = !!b.closest('#gc-mkl-sheet'); G.need = own ? G.sheet : null; gGo(null, own ? 'own' : ''); }, 'g-again': function(){ G.err = ''; paint(); gLoad(true); }, 'g-off': gOff, again: function(){ C.err = ''; load(true); paint(); },
   need: function(b){ var a = b.getAttribute('data-app'); C.open.first = true; C.open[a] = true; X.draw(); nST(function(){ var e = D.querySelector('[data-mkl-fold="' + a + '"]'); if (e) e.scrollIntoView({ block: 'start' }); }, 40); },
   copy: function(b){ X.copyText(b.getAttribute('data-v')).then(function(ok){ b.textContent = ok ? 'Copied' : 'Copy it by hand'; }); },
-  go: function(b){ var id = b.getAttribute('data-id'); if (id === 'business') { C.going = id; paint(); G.err = ''; post('gcal-oauth?op=start', { want: ['business'] }).then(away); return; } C.going = id; paint(); post(id === 'facebook' ? 'mkt-connect' : 'soc', id === 'facebook' ? { op: 'fb_start' } : { op: 'connect', platform: id }).then(away); },
+  go: function(b){ var id = b.getAttribute('data-id'); if (id === 'business' || id === 'lsa') { C.going = id; C.msg = ''; paint(); G.err = ''; post('gcal-oauth?op=start', { want: [id === 'lsa' ? 'ads' : id] }).then(away); return; } C.going = id; paint(); post(id === 'facebook' ? 'mkt-connect' : 'soc', id === 'facebook' ? { op: 'fb_start' } : { op: 'connect', platform: id }).then(away); },
+  'lsa-check': function(){ C.msg = ''; lsaCheck(); },
   'fb-pick': function(b){ pick('fb_pick', b, 'fb-ok'); }, 'biz-pick': function(b){ pick('biz_pick', b, 'biz-ok'); },
   'biz-check': function(){ C.going = 'biz-check'; paint(); post('mkt-connect', { op: 'biz_check' }).then(function(j){ C.going = ''; C.msg = j && j.ok && WORDS[j.note] ? j.note : ''; C.err = j && j.ok ? '' : s(j && j.error) || 'Try again.'; load(true); paint(); }); },
-  off: function(b){ var id = b.getAttribute('data-id'); if (C.off !== id) { C.off = id; X.draw(); return; } C.off = ''; b.disabled = true; C.msg = ''; (id === 'google' ? post('gcal-oauth?op=off') : id === 'facebook' || id === 'business' ? post('mkt-connect', { op: 'off', which: id }) : post('soc', { op: 'disconnect', platform: id })).then(function(j){ C.err = j && j.ok ? '' : 'Not disconnected. Try again.'; G.msg = ''; load(true); gLoad(true); paint(); }); }
+  off: function(b){ var id = b.getAttribute('data-id'); if (C.off !== id) { C.off = id; X.draw(); return; } C.off = ''; b.disabled = true; C.msg = ''; (id === 'google' ? post('gcal-oauth?op=off') : id === 'facebook' || id === 'business' || id === 'lsa' ? post('mkt-connect', { op: 'off', which: id }) : post('soc', { op: 'disconnect', platform: id })).then(function(j){ C.err = j && j.ok ? '' : 'Not disconnected. Try again.'; G.msg = ''; load(true); gLoad(true); paint(); }); }
 };
 function away(j){ if (j && j.ok && /^https:\/\/(www\.facebook\.com|accounts\.google\.com|www\.tiktok\.com|www\.linkedin\.com)\//.test(s(j.url))) { W.location.href = j.url; return; } C.going = ''; C.err = s(j && j.error) || 'Try again.'; paint(); }
 function pick(op, b, w){ C.going = op; b.disabled = true; post('mkt-connect', { op: op, id: b.getAttribute('data-id') }).then(function(j){ C.going = ''; if (j && j.ok) { C.msg = op === 'fb_pick' && !j.instagram ? 'fb-noig' : w; C.err = ''; } else { C.msg = ''; C.err = s(j && j.error) || 'Try again.'; } load(true); paint(); }); }
@@ -256316,10 +256361,10 @@ D.addEventListener('input', function(e){ var f = e.target && e.target.closest &&
 D.addEventListener('submit', function(e){ var f = e.target, a = f && f.getAttribute && f.getAttribute('data-mkl-form'); if (!a) return; e.preventDefault(); if (C.going) return;
   C.vals[a] = { id: f.elements.id.value }; var sec = f.elements.secret.value; if (!s(f.elements.id.value) || !s(sec)) { C.bad[a] = 'Paste both.'; if (D.activeElement) D.activeElement.blur(); X.draw(); return; }
   C.going = 'setup-' + a; C.bad[a] = ''; if (D.activeElement) D.activeElement.blur(); X.draw();
-  post('mkt-connect', { op: 'setup', app: a, id: s(f.elements.id.value), secret: s(sec) }).then(function(j){ C.going = ''; X.UI.editing = false; if (j && j.ok) { C.saved[a] = true; C.vals[a] = {}; } else C.bad[a] = s(j && j.error) || 'Not saved. Try again.'; load(true); gLoad(true); X.draw(); }); }, true);
+  post('mkt-connect', { op: 'setup', app: a === 'lsa' ? 'google' : a, id: s(f.elements.id.value), secret: s(sec) }).then(function(j){ C.going = ''; X.UI.editing = false; if (j && j.ok) { if (a !== 'lsa') C.saved[a] = true; else C.open.lsa = true; C.vals[a] = {}; } else C.bad[a] = s(j && j.error) || 'Not saved. Try again.'; load(true); gLoad(true); X.draw(); }); }, true);
 
 (function boot(){ X = W._gcMktExt; if (!X || !X.VIEWS || !X.VIEWS.connect || !X.copyText) { X = null; if (tries++ < 240) nST(boot, 500); return; }
-  X.VIEWS.connect = view; X.SECS.forEach(function(x){ if (x.id === 'connect') { x.l = 'Connect'; x.d = 'Facebook, Instagram, Google, YouTube, TikTok, LinkedIn'; } });
+  X.VIEWS.connect = view; X.SECS.forEach(function(x){ if (x.id === 'connect') { x.l = 'Connect'; x.d = 'Facebook, Instagram, Google, Google LSA phone numbers, YouTube, TikTok, LinkedIn'; } });
   if (back) ret(0); })();
 /* back from Google / Facebook: open the place it was started from. Only when the whole page is read: "My email" is its last part */
 function ret(n){ var up = false; try { up = !!(D.body && D.readyState !== 'loading' && X && s(X.myEmail()) && W._gcMkt && (!W.__GC_AUTH__ || W.__GC_AUTH__.mode() !== 'none') && (W._gcMMData || (W._crm && (W._crm.users || []).length))); } catch (e) {} if (!up) { if (n < 120) nST(function(){ ret(n + 1); }, 500); return; }

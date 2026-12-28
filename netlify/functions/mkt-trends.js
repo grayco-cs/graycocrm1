@@ -118,7 +118,7 @@ exports.handler = async function(event){
     if (op === 'gads_connect') {
       await require('./_lib/mktkeys.js').loadEnv(true);
       const u = require('./_lib/mkt2.js').authUrl('google', who.email);
-      return u ? reply(200, headers, { ok: true, url: u }) : reply(400, headers, { ok: false, error: 'Save the developer token, client ID and client secret first.' });
+      return u ? reply(200, headers, { ok: true, url: u }) : reply(400, headers, { ok: false, error: 'Do the one-time Google setup first (Marketing, Connect, Google LSA phone numbers).' });
     }
     return reply(400, headers, { ok: false, error: 'Unknown op' });
   } catch (e) { return reply(500, headers, { ok: false, error: 'Trends hit a problem: ' + s(e && e.message).slice(0, 200) }); }

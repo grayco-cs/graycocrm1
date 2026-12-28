@@ -3,7 +3,7 @@
    srv_sam_key in gc_admin_kv, never in the browser."
 
    Where they live: gc_admin_kv (service key only) — one row per platform:
-     srv_gads    Google Ads: developer token, OAuth client id / secret, login (manager) customer id, customer id
+     srv_gads    Google Ads: OAuth client id / secret when it is not the CRM's own Google client, login (manager) customer id, customer id
      srv_meta    Facebook Page id, Page token, Instagram Business user id
      srv_gbp     Google Business Profile account id, location id, refresh token (+ optional OAuth client id / secret)
      srv_tiktok  TikTok client key / secret (the existing 🔌 Connections sign-in then works)
@@ -24,9 +24,9 @@ function unseal(v){ try { const p = s(v).split('.').map(function(x){ return Buff
 /* platform → its fields: [field, env variable it stands in for, label, secret?] */
 const PLATS = {
   gads: { key: 'srv_gads', label: 'Google Ads (Local Services budget + schedule)', fields: [
-    ['devToken', 'GOOGLE_ADS_DEVELOPER_TOKEN', 'Developer token', true], ['clientId', 'GOOGLE_ADS_CLIENT_ID', 'OAuth client ID', false],
-    ['clientSecret', 'GOOGLE_ADS_CLIENT_SECRET', 'OAuth client secret', true], ['loginCustomerId', 'GOOGLE_ADS_LOGIN_CUSTOMER_ID', 'Manager (login) customer ID — optional', false],
-    ['customerId', 'GOOGLE_ADS_CUSTOMER_ID', 'Customer ID of the LSA account', false]] },
+    ['devToken', 'GOOGLE_ADS_DEVELOPER_TOKEN', 'Developer token (Google does not use it any more) — optional', true], ['clientId', 'GOOGLE_ADS_CLIENT_ID', 'OAuth client ID — optional, else the CRM’s own Google client', false],
+    ['clientSecret', 'GOOGLE_ADS_CLIENT_SECRET', 'OAuth client secret — optional', true], ['loginCustomerId', 'GOOGLE_ADS_LOGIN_CUSTOMER_ID', 'Manager (login) customer ID — optional', false],
+    ['customerId', 'GOOGLE_ADS_CUSTOMER_ID', 'Customer ID of the LSA account — optional, found by itself', false]] },
   meta: { key: 'srv_meta', label: 'Facebook Page + Instagram Business', fields: [
     ['pageId', 'META_PAGE_ID', 'Facebook Page ID', false], ['pageToken', 'META_PAGE_TOKEN', 'Long-lived Page access token', true], ['igUserId', 'META_IG_USER_ID', 'Instagram Business user ID', false]] },
   gbp: { key: 'srv_gbp', label: 'Google Business Profile', fields: [

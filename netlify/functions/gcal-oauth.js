@@ -11,6 +11,8 @@
 // patch MKTCONNECT (owner 12/25: "connect my Facebook Gmail YouTube etc very easily in my CRM"):
 //   POST ?op=start  { want: ['mail','youtube'] }   asks Google only for that (signed into the state); nothing given = Drive + auto-reply as before
 //                   { want: ['business'] }          admin: the company's Google Business Profile (kept sealed for posting, _lib/connlink.js)
+//                   { want: ['ads'] }               admin: the company's Google Ads, read by the CRM for the Google LSA phone numbers (patch LSAGOOGLE,
+//                                                   _lib/mkt2.js gFinish; the same Google client and the same return address, so nothing is added in Google)
 //   POST ?op=status / ?op=off                       this person's own connection: yes / no and what it allows; forget it
 //   mail: anyone on staff with a GrayCo address (My email never reads a personal mailbox), their own only (the Google account must be the CRM
 //   sign-in's e-mail) · youtube: admins + Marketing Manager · drive: Google Docs · away: the auto-reply while away
@@ -170,7 +172,14 @@ async function start(event){
   const ours = require('./_lib/apprsend.js').inDomain(who.email);
   if (event.queryStringParameters.op === 'status') return J(200, Object.assign({ ok: true, want: (mm || !ours ? [] : ['mail']).concat(mm || adm ? ['youtube'] : []) }, await GPr.state(who)));
   if (event.queryStringParameters.op === 'off') return J(200, { ok: !!(await GPr.off(who)) });
-  const want = (Array.isArray(body.want) ? body.want : []).map(String).filter((x, i, l) => GPr.NEED[x] && l.indexOf(x) === i);
+  const want = (Array.isArray(body.want) ? body.want : []).map(String).filter((x, i, l) => (GPr.NEED[x] || x === 'ads') && l.indexOf(x) === i);
+  if (want.indexOf('ads') >= 0) {   /* patch LSAGOOGLE */
+    if (!adm || want.length > 1) return J(403, { ok: false, error: 'That part of Google is for the admins.' });
+    await GPr.configured(); const A = require('./_lib/mkt2.js')._g;
+    if (!A.configured()) return J(503, { ok: false, notConfigured: true, error: 'First do the one-time setup.' });
+    const st = signState({ email: who.email, name: who.email, want: want, home: gcHeader(event, 'origin').replace(/\/$/, '') });
+    return st ? J(200, { ok: true, url: A.signIn(st) }) : J(503, { ok: false, error: 'The server is missing its Supabase service key.' });
+  }
   if (!ours && want.indexOf('mail') >= 0) return J(403, { ok: false, error: 'E-mail in the CRM is for GrayCo addresses. A personal mailbox is never read here.' });
   const no = want.filter(x => (/^(mail|drive|away)$/.test(x) && mm) || (x === 'youtube' && !adm && !mm) || (x === 'business' && !adm));
   if (no.length || (mm && !want.length) || (want.indexOf('business') >= 0 && want.length > 1)) return J(403, { ok: false, error: 'That part of Google is for ' + (/^(mail|drive|away)$/.test(no[0]) ? 'the staff.' : no[0] === 'youtube' ? 'the admins and the Marketing Manager.' : 'the admins.') });
@@ -190,7 +199,7 @@ exports.handler = async function(event){
   if (event && event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: gcCors(event, 'POST, OPTIONS'), body: '' };
   if (/^(start|status|off)$/.test(params.op || '')) { if (event.httpMethod !== 'POST') return { statusCode: 405, headers: gcCors(event, 'POST, OPTIONS'), body: '' }; event.queryStringParameters = params; return start(event); }
 
-  if (params.error) { const e0 = readState(params.state); if (e0.ok && e0.want.length) return home(e0, 'google-cancel'); }
+  if (params.error) { const e0 = readState(params.state); if (e0.ok && e0.want.length) return home(e0, e0.want[0] === 'ads' ? 'ads-cancel' : 'google-cancel'); }
   if (params.error) return page(200, 'Google was not connected', ['Google said: ' + String(params.error).slice(0, 80) + '.'].concat(TRY_AGAIN));
   const st = readState(params.state);
   if (!st.ok) return page(400, st.why === 'expired' ? 'That Google link has expired' : 'That Google link did not come from the CRM',
@@ -199,6 +208,10 @@ exports.handler = async function(event){
   if(!code) return page(400, 'Google did not finish signing in', TRY_AGAIN);
   const user = st.name;
   await GP().configured();
+  if (st.want[0] === 'ads') {   /* patch LSAGOOGLE: the company's Google Ads (any Google account that is on it) */
+    if (!(await adminNow(st.email))) return home(st, 'ads-old');
+    try { return home(st, await require('./_lib/mkt2.js')._g.finish(code, st.email)); } catch (e) { return home(st, 'ads-fail'); }
+  }
 
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
