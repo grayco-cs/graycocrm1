@@ -29,7 +29,7 @@ try {
     if (process.env.SHOTS && !s.field) await c.page().screenshot({ path: path.join(process.env.SHOTS, 'stay_' + (t || 'none') + '.png') });
   }
   await c.close();
-  c = await H.computer('desk', { build, viewport: { width: 1366, height: 768 }, init: [WATCH] }); await H.signIn(c, mail('u-sbiffle'), 60000); await sleep(5000);
+  c = await H.computer('desk', { build, viewport: { width: 1366, height: 768 }, init: [WATCH] }); await H.signIn(c, mail('u-sbiffle'), 60000); await H.waitFor(c, () => [...document.querySelectorAll('#root aside')].some(e => e.getClientRects().length > 0), null, 60000); await sleep(3000);
   const d = await S(c); ok(!d.field && d.desk, 'a computer opens the Desk', d); await c.close();
   const py = path.join(process.cwd(), 'tools/patch_FIELDSTAY.py');
   if (fs.existsSync(py)) { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stay-')); fs.copyFileSync(path.join(process.cwd(), 'index.html'), path.join(dir, 'index.html')); ok(/already patched/.test(execFileSync('python3', ['-B', py, dir], { encoding: 'utf8' })), 'the patch a second time: "already patched"'); fs.rmSync(dir, { recursive: true, force: true }); }
