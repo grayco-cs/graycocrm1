@@ -19,7 +19,7 @@ var idOf = function(r){ return r && typeof r === 'object' && r.id != null && r.i
 var isO = function(v){ return !!v && typeof v === 'object' && !Array.isArray(v); };
 var J = function(v){ return v === undefined ? '~' : JSON.stringify(v); };
 var same = function(a, b){ if (a === b) return true; var x = J(a), y = J(b); return x === y || (x.length === y.length && canon(a) === canon(b)); };   /* patch TYPEDKEEP: the database keeps the words in its own order: that is not a change */
-var ikey = function(x){ if (isO(x)) { var id = x.id != null && x.id !== '' ? x.id : x._id; if (id != null && id !== '') return 'i:' + id; } return 'j:' + canon(x); };   /* patch TYPEDKEEP: the same words in another order are the same note */
+var ikey = function(x){ if (isO(x)) { var id = x.id != null && x.id !== '' ? x.id : x._id; if (id != null && id !== '') return 'i:' + id; if (/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(String(x.at || x.ts || x.createdAt || ''))) return 'i:~' + canon(x); } return 'j:' + canon(x); };   /* patch TYPEDKEEP: a note's time and words are its number, in whatever order the database gives them */
 /* b = the last common copy, c = the cloud's, r = this device's; mine = ours is the newer save */
 function m3(b, c, r, mine, d){
   if (same(c, r) || same(b, c)) return r;
@@ -185,7 +185,7 @@ var idle = function(r){ var o = {}; Object.keys(r).forEach(function(k){ if (!MET
 var api = W._gcJob3 = {
   one: one, _touch: function(){ lastIn = Date.now(); }, base: function(id){ return BASE[id] || null; }, state: function(){ return { caught: N.caught || 0, merged: N.merged, theirs: N.theirs, log: N.log.slice(), base: Object.keys(BASE).length, seen: Object.keys(SEEN).length }; },
   /* the cloud's list, as just read (our own parsed copy) */
-  seen: function(l){ if (Array.isArray(l) && W._gcTypedKeep) W._gcTypedKeep.cloud('projects', l);   /* patch TYPEDKEEP */
+  seen: function(l){ if (Array.isArray(l) && W._gcTypedKeep) W._gcTypedKeep.cloud('projects', l, true);   /* patch TYPEDKEEP */
     if (Array.isArray(l)) l.forEach(function(r){ var id = idOf(r); if (id && (!SEEN[id] || at(r) >= at(SEEN[id]))) SEEN[id] = r; }); },
   /* a save made here just now must carry a later stamp than the copy it changes. A copy saved by a phone or computer whose clock is hours ahead
      (or this one's clock behind) had the "newer" stamp, so everybody else's saves on that job stayed on their own computer. */
@@ -205,10 +205,10 @@ var api = W._gcJob3 = {
   /* right before the upload: rows = the parsed body, cloud = the list read a moment ago (null: no answer — the last one seen) */
   wire: function(rows, cloud, KEY, t0){
     var C = {}, M = {}, P = {}; Object.defineProperty(M, '\u0000pre', { value: P }); Object.defineProperty(M, '\u0000cloud', { value: C }); Object.defineProperty(M, '\u0000t', { value: t0 || Date.now() }); if (Array.isArray(cloud)) { cloud.forEach(function(r){ var id = idOf(r); if (id) C[id] = r; }); }
-    var TK = W._gcTypedKeep; if (TK && Array.isArray(cloud)) TK.cloud(KEY, cloud);   /* patch TYPEDKEEP */
+    var TK = W._gcTypedKeep; if (TK && Array.isArray(cloud)) TK.cloud(KEY, cloud, true);   /* patch TYPEDKEEP */
     (Array.isArray(rows) ? rows : [rows]).forEach(function(row){
       if (!row || row.key !== KEY) return; var v = row.value, tx = false; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return; } tx = true; } if (!Array.isArray(v)) return;
-      var v0 = v; if (TK) v = TK.over(KEY, v, 'wire');
+      var v0 = v; if (TK) v = TK.up(KEY, v, C);
       var ch = v !== v0, out = v.map(function(r){ var id = idOf(r), c = id && (C[id] || (cloud ? null : SEEN[id])), b = id && BASE[id]; if (id) P[id] = r; if (!c || !b) return r;
         var r0 = r; try { r = catchUp(id, b, c, r); } catch (e) { r = r0; }
         if (r !== r0) { ch = true; M[id] = 1; N.caught = (N.caught || 0) + 1; if (same(b, c) && r === b) return c; if (r !== b) { r = Object.assign({}, r); r.updatedAt = r.savedAt = new Date(Math.max(Date.now(), at(c) + 1)).toISOString(); } }

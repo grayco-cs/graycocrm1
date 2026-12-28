@@ -18,31 +18,45 @@ var idOf = function(r){ return isO(r) && r.id != null && r.id !== '' ? String(r.
 var ts = function(r){ var t = Date.parse((r && (r.updatedAt || r.savedAt)) || ''); return isNaN(t) ? 0 : t; };
 var canon = function(v){ return v === undefined ? '~' : JSON.stringify(v, function(k, x){ if (!isO(x)) return x; var o = {}; Object.keys(x).sort().forEach(function(q){ o[q] = x[q]; }); return o; }); };
 var ikey = function(x){ var id = isO(x) ? (x.id != null && x.id !== '' ? x.id : x._id) : null; return id != null && id !== '' ? 'i:' + id : 'j:' + canon(x); };
+/* a note has no number of its own, but its time and words make it one */
+var stamped = function(x){ return isO(x) && /^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(String(x.at || x.ts || x.createdAt || '')); };
+/* every item can be told from the others: item by item. Otherwise (lines without a number) the list counts as one value: two versions of a line are never both kept */
+var each = function(l){ return !l || l.every(function(x){ return isO(x) && ((x.id != null && x.id !== '') || (x._id != null && x._id !== '') || stamped(x)); }); };
 var keyed = function(l){ var m = new Map(); for (var i = 0; i < l.length; i++) m.set(ikey(l[i]), l[i]); return m; };
 var list = function(v){ return Array.isArray(v) && (!v.length || isO(v[0])); };
 var data = function(k){ return D[k] || (D[k] = { live: new Map(), cloud: new Map(), add: new Map(), off: new Map(), gone: new Map() }); };
 var slot = function(m, id, f, mk){ var a = m.get(id); if (!a) { if (!mk) return null; m.set(id, a = {}); } return a[f] || (mk ? (a[f] = new Map()) : null); };
+/* the same words = nothing to look at (a list of hundreds of jobs in a moment) */
+var eq = function(a, b){ return a === b || (!!a && !!b && typeof a === 'object' && JSON.stringify(a) === JSON.stringify(b)); };
 var SHOWN = new WeakSet(), FROM = new WeakSet();
 var shown = function(r){ try { SHOWN.add(r); Object.keys(r).forEach(function(f){ if (Array.isArray(r[f])) SHOWN.add(r[f]); }); } catch (e) {} };
 try { ['pointerdown', 'keydown', 'touchstart', 'change', 'input'].forEach(function(ev){ W.addEventListener(ev, function(e){ if (e && e.isTrusted) lastTap = Date.now(); }, true); }); } catch (e) {}
 
+/* what was taken off here is remembered when the page opens again before it could be sent (3 days, the last 200) */
+var OFFKEY = 'gc_typedkeep_took';
+function keepOff(k, id, f, q){ try { if (q.length > 600) return; var l = JSON.parse(W.localStorage.getItem(OFFKEY) || '[]'); l.push([k, id, f, q, Date.now()]); W.localStorage.setItem(OFFKEY, JSON.stringify(l.slice(-200))); } catch (e) {} }
+try { JSON.parse(W.localStorage.getItem(OFFKEY) || '[]').forEach(function(x){ if (Date.now() - x[4] < 259200000) slot(data(x[0]).off, x[1], x[2], true).set(x[3], 1); }); } catch (e) {}
+function backOn(k, id, f, q){ try { var t = W.localStorage.getItem(OFFKEY); if (!t || t === '[]') return; var l = JSON.parse(t), m = l.filter(function(x){ return !(x[0] === k && x[1] === id && x[2] === f && x[3] === q); }); if (m.length !== l.length) W.localStorage.setItem(OFFKEY, JSON.stringify(m)); } catch (e) {} }
+
 /* the cloud's copy of a list came in */
-function cloud(k, l){
+function cloud(k, l, now){   /* now = read from the database just now: counts whatever its time says (a slow upload carries the time it was made) */
   if (!KEYS[k] || !Array.isArray(l)) return; var d = data(k);
-  l.forEach(function(r){ var id = idOf(r); if (!id) return; var o = d.cloud.get(id); if (o === r || (o && ts(r) < ts(o))) return; d.cloud.set(id, r);
-    Object.keys(Object.assign({}, o || {}, r)).forEach(function(f){ var a = o && o[f], b = r[f]; if (SKIP[f] || (!list(a) && !list(b)) || a === b) return; a = list(a) ? a : []; b = list(b) ? b : [];
-      if (!a.length && !b.length) return; var ka = keyed(a), kb = keyed(b), add = slot(d.add, id, f), off = slot(d.off, id, f), gone = slot(d.gone, id, f);
+  l.forEach(function(r){ var id = idOf(r); if (!id) return; var o = d.cloud.get(id); if (o === r || (!now && o && ts(r) < ts(o))) return; d.cloud.set(id, r); if (o ? eq(o, r) : !d.add.has(id) && !d.off.has(id)) return;
+    Object.keys(Object.assign({}, o || {}, r)).forEach(function(f){ var a = o && o[f], b = r[f]; if (SKIP[f] || (!list(a) && !list(b)) || (o && eq(a, b))) return; a = list(a) ? a : []; b = list(b) ? b : [];
+      if (!a.length && !b.length) return; if (!each(a) || !each(b)) { var w0 = slot(d.add, id, f), w1 = w0 && w0.get('*'); if (w1 && canon(o && o[f]) === w1.c && canon(r[f]) !== w1.c) w0.delete('*'); return; }
+      var ka = keyed(a), kb = keyed(b), add = slot(d.add, id, f), off = slot(d.off, id, f), gone = slot(d.gone, id, f);
       ka.forEach(function(x, q){ var m = add && add.get(q); if (!kb.has(q)) { (gone || (gone = slot(d.gone, id, f, true))).set(q, 1); if (add) add.delete(q); } else if (m && m.c === canon(x) && m.c !== canon(kb.get(q))) add.delete(q); });   /* a coworker took it off, or changed it after us */
-      kb.forEach(function(x, q){ if (gone) gone.delete(q); if (off && o && !ka.has(q) && off.get(q) === 2) off.delete(q); });   /* somebody put it back */
+      kb.forEach(function(x, q){ if (gone) gone.delete(q); if (off && o && !ka.has(q) && off.get(q) === 2) { off.delete(q); backOn(k, id, f, q); } });   /* somebody put it back */
       if (off) off.forEach(function(v, q){ if (!kb.has(q)) off.set(q, 2); });   /* 2 = the cloud knows it is off */
     }); });
 }
 /* r = a copy that is about to replace what is on the screen (or go to the disk or the cloud), p = the job as the screen has it: r with what p has and r only does not have YET, without what was taken off here. young: only what was typed in the last seconds */
 function keep(k, id, p, r, young){
-  var d = data(k), c = d.cloud.get(id), o = null;
+  if (eq(p, r)) return r; var d = data(k), c = d.cloud.get(id), o = null;
   Object.keys(p).concat(Object.keys(r).filter(function(f){ return !(f in p); })).forEach(function(f){
-    var a = p[f], b = r[f]; if (SKIP[f] || a === b) return; if (!(list(a) || (a == null && list(b))) || !(b == null || list(b))) return;
-    var add = slot(d.add, id, f), off = slot(d.off, id, f), gone = slot(d.gone, id, f), cf = c && list(c[f]) ? c[f] : null; if (!add && !off && !gone && !cf) return; a = a || []; var L = b || [];
+    var a = p[f], b = r[f]; if (SKIP[f] || eq(a, b)) return; if (!(list(a) || (a == null && list(b))) || !(b == null || list(b))) return;
+    var add = slot(d.add, id, f), off = slot(d.off, id, f), gone = slot(d.gone, id, f), cf = c && list(c[f]) ? c[f] : null;
+    if (!each(a) || !each(b)) { var w0 = add && add.get('*'), ca = canon(a); if (w0 ? w0.c === ca && w0.was === canon(b) && !(young && Date.now() - w0.t > 8000) : !young && cf && canon(cf) === ca) { if (!o) o = Object.assign({}, r); if (a === undefined) delete o[f]; else o[f] = a; } return; } if (!add && !off && !gone && !cf) return; a = a || []; var L = b || [];
     var kb = keyed(L), kc = cf && keyed(cf), out = L, n = Date.now();
     var dead = function(x){ var q = ikey(x); return (off && off.has(q)) || (gone && gone.has(q) && !(add && add.has(q))); };   /* taken off here, or by a coworker (the cloud's newest copy) */
     if ((off || gone) && L.some(dead)) { out = L.filter(function(x){ return !dead(x); }); N.off++; }
@@ -63,10 +77,12 @@ function over(k, l, why, young){
 /* a change made on this page: what was put in, changed and taken off. A list inside the job that was on the screen before is an old copy, not a change */
 function mine(k, id, p, r, fn){
   var d = data(k), n = Date.now(), tap = n - lastTap < 15000, o = null;
-  Object.keys(Object.assign({}, p, r)).forEach(function(f){ var a = p[f], b = r[f]; if (SKIP[f] || a === b || !(a == null || list(a)) || !(b == null || list(b))) return; a = a || []; var L = b || []; if (!a.length && !L.length) return;
+  Object.keys(Object.assign({}, p, r)).forEach(function(f){ var a = p[f], b = r[f]; if (SKIP[f] || eq(a, b) || !(a == null || list(a)) || !(b == null || list(b))) return; var L = b || [];
+    if (!each(a) || !each(b)) { if (b && SHOWN.has(b)) { var h = {}, u = {}; h[f] = a; u[f] = b; u = keep(k, id, h, u, false); if (u[f] !== b) { if (!o) o = Object.assign({}, r); o[f] = u[f]; } } else if (canon(a) !== canon(b)) slot(d.add, id, f, true).set('*', { c: canon(b), was: canon(a), t: n }); return; }
+    a = a || []; if (!a.length && !L.length) return;
     var ka = keyed(a), kb = keyed(L), old = b && SHOWN.has(b), same = L.some(function(x){ return isO(x) && ka.get(ikey(x)) === x; }), did = !old && (same || (fn && !L.length) || tap), back = false;
-    ka.forEach(function(x, q){ if (kb.has(q)) return; var m = slot(d.add, id, f), y = m && m.get(q); if (!did || (y && !same && !(fn && !L.length) && n - y.t < 8000)) { back = true; return; } if (y) m.delete(q); slot(d.off, id, f, true).set(q, 1); });
-    if (!old) kb.forEach(function(x, q){ var y = ka.get(q); if (y === x) return; var c = canon(x), w = y === undefined ? undefined : canon(y); if (w === c) return; var z = slot(d.off, id, f); if (z) z.delete(q); slot(d.add, id, f, true).set(q, { c: c, was: w, t: n }); });
+    ka.forEach(function(x, q){ if (kb.has(q)) return; var m = slot(d.add, id, f), y = m && m.get(q); if (!did || (y && !same && !(fn && !L.length) && n - y.t < 8000)) { back = true; return; } if (y) m.delete(q); slot(d.off, id, f, true).set(q, 1); keepOff(k, id, f, q); });
+    if (!old) kb.forEach(function(x, q){ var y = ka.get(q); if (y === x) return; var c = canon(x), w = y === undefined ? undefined : canon(y); if (w === c) return; var z = slot(d.off, id, f); if (z && z.delete(q)) backOn(k, id, f, q); slot(d.add, id, f, true).set(q, { c: c, was: w, t: n }); });
     else if (!back) back = true;
     if (back) { var v = {}; v[f] = b; var g = {}; g[f] = a; g = keep(k, id, g, v, false); if (g[f] !== b) { if (!o) o = Object.assign({}, r); o[f] = g[f]; } } });
   return o || r;
@@ -79,7 +95,7 @@ function done(k, prev, next, how, fn){
 }
 var NAME = { _setProjects: 'projects', _setInvoices: 'invs', _setExpenses: 'expenses', _setSchedule: 'schedule', _setLeads: 'leads' };
 W._gcTypedKeep = {
-  cloud: function(k, l){ try { cloud(k, l); } catch (e) {} },
+  cloud: function(k, l, now){ try { cloud(k, l, now); } catch (e) {} },
   from: function(l){ try { if (l && typeof l === 'object' || typeof l === 'function') FROM.add(l); } catch (e) {} return l; },
   how: function(v){ return v && (typeof v === 'object' || typeof v === 'function') && (FROM.has(v) || (Array.isArray(v) && SHOWN.has(v))) ? 'sync' : 'page'; },
   /* the last layer before the page's own setter */
@@ -87,6 +103,12 @@ W._gcTypedKeep = {
   /* a list a person's tap made while the screen is held: what it takes off and puts in is known now; it is drawn later, as an old copy */
   held: function(name, cur, l){ try { var k = NAME[name], P = new Map(); if (k && Array.isArray(cur) && Array.isArray(l) && Date.now() - lastTap < 1500) { cur.forEach(function(r){ var id = idOf(r); if (id) P.set(id, r); }); l.forEach(function(r){ var id = idOf(r), p = id && P.get(id); if (p && p !== r && !SHOWN.has(r)) mine(k, id, p, r, false); }); } } catch (e) {} },
   over: function(k, l, why){ try { return over(k, l, why || 'disk', false); } catch (e) { return l; } },
+  /* right before the job list goes up, next to what the cloud has now: something only leaves the cloud when a person took it off on this page */
+  up: function(k, l, C){ try { l = over(k, l, 'wire', false); if (!D[k]) return l; var d = D[k], out = null;
+    l.forEach(function(r, i){ var id = idOf(r), c = id && C[id], o = null; if (!c || !d.live.has(id) || eq(c, r)) return;
+      Object.keys(c).forEach(function(f){ if (SKIP[f] || !list(c[f]) || !c[f].length || eq(c[f], r[f]) || !(r[f] == null || list(r[f])) || !each(c[f]) || !each(r[f])) return; var b = r[f] || [], kb = keyed(b), off = slot(d.off, id, f), add = c[f].filter(function(x){ var q = ikey(x); return !kb.has(q) && !(off && off.has(q)); }); if (!add.length) return;
+        if (!o) o = Object.assign({}, r); o[f] = c[f].indexOf(add[0]) === 0 ? add.concat(b) : b.concat(add); });
+      if (o) { if (!out) out = l.slice(); out[i] = o; N.wire++; } }); return out || l; } catch (e) { return l; } },
   state: function(){ return Object.assign({}, N); }
 };
 try { var IP = W.IDBObjectStore.prototype, put = IP.put; IP.put = function(v, k){ try { if (this.name === 'kv' && KEYS[k] && Array.isArray(v)) { var o = over(k, v, 'disk', Date.now() - lastTap < 15000); if (o !== v) { var a = Array.prototype.slice.call(arguments); a[0] = o; return put.apply(this, a); } } } catch (e) {} return put.apply(this, arguments); }; } catch (e) {}
