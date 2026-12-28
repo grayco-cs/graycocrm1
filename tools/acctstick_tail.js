@@ -269,12 +269,11 @@ var lastInput = 0, selfAt = {}, CHG = {}, PULLING = {};
 function personWindow(L){ var n = Date.now(); return n - lastInput < 45000 && !PULLING[L] && !(n - (selfAt[L] || 0) < 1500); }
 /* what a merge produced (a pull / push): a record written exactly as a merge made it is not a person's edit */
 function noteMerged(L, out, a, b){
-  if (Date.now() - lastInput > 50000) return;
-  var A = {}, B = {}, m = CHG[L] = {}, t = Date.now();
+  var A = {}, B = {}, m = CHG[L] || (CHG[L] = {}), t = Date.now();   /* patch PULLTYPE: also when nobody touched the page for a while: the first click may come before the write */
   arr(a).forEach(function(r){ var id = rid(L, r); if (id) A[id] = r; }); arr(b).forEach(function(r){ var id = rid(L, r); if (id) B[id] = r; });
-  arr(out).forEach(function(r){ var id = rid(L, r); if (!id) return; if (r === A[id] && r === B[id]) return; m[id] = { b: body(r), t: t }; });
+  arr(out).forEach(function(r){ var id = rid(L, r); if (!id) return; if (r === A[id] && r === B[id]) return; m[id] = [{ r: r, t: t }].concat(arr(m[id]).filter(function(c){ return c.r !== r && t - c.t < 20000; })).slice(0, 4); });
 }
-function fromMerge(L, id, b){ var c = CHG[L] && CHG[L][id]; return !!(c && c.b === b && Date.now() - c.t < 20000); }
+function fromMerge(L, id, b){ return arr(CHG[L] && CHG[L][id]).some(function(c){ return Date.now() - c.t < 20000 && (c.b || (c.b = body(c.r))) === b; }); }   /* patch PULLTYPE: the last joins, not only the last one */
 var SNAP = {};   /* list → id → the record as text (stamps left out), as last written here */
 function body(r){ return JSON.stringify(r, function(k, v){ return this === r && META.test(k) ? undefined : v; }); }   /* native: one pass per write */
 function snapOf(L, list){ var m = {}; for (var i = 0; i < list.length; i++) { var r = list[i]; var id = rid(L, r); if (id) m[id] = { b: body(r), r: r }; } return m; }

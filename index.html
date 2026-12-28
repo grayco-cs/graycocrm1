@@ -12998,22 +12998,24 @@ var VOL = { updatedAt:1, updated_at:1, savedAt:1, updatedBy:1, jobYear:1, jobYea
 var HOP = Object.prototype.hasOwnProperty;
 function sig(r){ var o = {}, k; for (k in r) if (HOP.call(r, k) && !VOL[k]) o[k] = r[k]; try { return JSON.stringify(o); } catch (e) { return 'x' + Math.random(); } }
 var LAST = {}, stats = { writes:0, stamped:0, kept:0, held:0 };
+var PAST = {};   /* patch PULLTYPE: list -> { id -> { u: its stamp when last written, g: its last 3 other copies } }, only for records that changed here */
 
 /* a save stamps only what it changed. seedOnly: a background write — remember it, stamp nothing. */
 function stampChanged(key, list, now, seedOnly){
   if (!Array.isArray(list)) return 0;
   key = String(key || '?');
-  var prev = LAST[key], next = {}, n = 0;
+  var prev = LAST[key], next = {}, n = 0, past = PAST[key] || (PAST[key] = {});
   now = now || new Date().toISOString();
   for (var i = 0; i < list.length; i++){
     var r = list[i]; if (!r || typeof r !== 'object') continue;
     var id = idOf(r);
     if (id == null){ if (prev && !seedOnly){ r.updatedAt = now; if (!r.savedAt) r.savedAt = now; n++; } continue; }
     var g = sig(r); next[id] = g;
-    if (seedOnly || !prev) continue;                 /* first write seen here: the baseline, not a change */
+    if (prev && prev[id] !== undefined && prev[id] !== g){ var h = past[id] || (past[id] = { u:'', g:[] }), back = h.u && h.g.indexOf(g) >= 0 && String(r.updatedAt || '') < h.u; h.g = [prev[id]].concat(h.g.filter(function(x){ return x !== prev[id]; })).slice(0, 3); if (back){ stats.kept++; continue; } }   /* patch PULLTYPE: an earlier copy written back by a read that began before the change: nobody's change */
+    if (seedOnly || !prev){ if (past[id]) past[id].u = String(r.updatedAt || ''); continue; }                 /* first write seen here: the baseline, not a change */
     if (prev[id] === g){ stats.kept++; continue; }   /* unchanged: keeps the stamp of its last real change */
     var was = Date.parse(r.updatedAt || ''); r.updatedAt = /^inv(s|oices)$/.test(key) && was >= Date.parse(now) ? new Date(was + 1).toISOString() : now;   /* patch PAYFIT: a changed bill is never stamped earlier than the copy it changes (saved by a computer whose clock is fast): the change did not leave this computer */
-    if (!r.savedAt) r.savedAt = now; n++;
+    if (!r.savedAt) r.savedAt = now; n++; if (past[id]) past[id].u = String(r.updatedAt || '');
   }
   LAST[key] = next; stats.writes++; stats.stamped += n;
   return n;
@@ -94801,6 +94803,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
           if(Array.isArray(val) && window._gcUnionMerge){
             var local=await idbGet(key);
             var m=window._gcUnionMerge(key, Array.isArray(local)?local:[], val);
+            var _was={}; try{ m.forEach(function(r){ if(r && r.id!=null) _was[r.id]=String(r.updatedAt||''); }); }catch(_w0){}   /* patch PULLTYPE: the stamps as they came (the store may re-stamp) */
             await idbSet(key, m);
             /* patch DOCDEL: deleted while this pull was reading or writing: not put back, here or on the screen */
             var _live=window._gcLiveRows || function(k, l){ return l; };
@@ -94818,6 +94821,12 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
                     var _in={}; m.forEach(function(r){ if(r && r.id!=null) _in[r.id]=1; });
                     var _extra=_cur.filter(function(r){ return r && typeof r==='object' && r.id!=null && !_in[r.id]; });
                     if(_extra.length){ _extra=window._gcUnionMerge(key, _extra, []); if(Array.isArray(_extra) && _extra.length){ _out=m.concat(_extra); } }
+                    /* patch PULLTYPE: typed on this screen while this read was under way: joined with what came in, not replaced by it */
+                    if(key!=='projects' && key!=='projectDocs'){ var _now=Date.now(), _ty={};
+                      _cur.forEach(function(r){ if(!r || r.id==null || !(r.id in _was)) return; var u=Date.parse(r.updatedAt)||0; if(u && _now-u<10000 && u<=_now+1000 && u>(Date.parse(_was[r.id])||0)) _ty[r.id]=r; });
+                      if(Object.keys(_ty).length) _out=_out.map(function(r){ var c=r && r.id!=null && _ty[r.id]; if(!c || c===r) return r;
+                        var j=window._gcUnionMerge(key, [c], [Object.assign({}, r, {updatedAt:_was[r.id]})]); j=Array.isArray(j) && j.length===1 ? j[0] : null; if(!j) return r;
+                        return Object.assign({}, j, {updatedAt:new Date(Math.max(Date.parse(r.updatedAt)||0, Date.parse(j.updatedAt)||0)+1).toISOString()}); }); }
                   } }catch(_u){}
                 /* patch DOCSRACE: the job files have no screen copy in window._crm, so the join above never ran for them — a file added
                    to a job less than a moment before this pull (not in this computer's saved copy yet) was thrown away. For them the
@@ -297104,12 +297113,11 @@ var lastInput = 0, selfAt = {}, CHG = {}, PULLING = {};
 function personWindow(L){ var n = Date.now(); return n - lastInput < 45000 && !PULLING[L] && !(n - (selfAt[L] || 0) < 1500); }
 /* what a merge produced (a pull / push): a record written exactly as a merge made it is not a person's edit */
 function noteMerged(L, out, a, b){
-  if (Date.now() - lastInput > 50000) return;
-  var A = {}, B = {}, m = CHG[L] = {}, t = Date.now();
+  var A = {}, B = {}, m = CHG[L] || (CHG[L] = {}), t = Date.now();   /* patch PULLTYPE: also when nobody touched the page for a while: the first click may come before the write */
   arr(a).forEach(function(r){ var id = rid(L, r); if (id) A[id] = r; }); arr(b).forEach(function(r){ var id = rid(L, r); if (id) B[id] = r; });
-  arr(out).forEach(function(r){ var id = rid(L, r); if (!id) return; if (r === A[id] && r === B[id]) return; m[id] = { b: body(r), t: t }; });
+  arr(out).forEach(function(r){ var id = rid(L, r); if (!id) return; if (r === A[id] && r === B[id]) return; m[id] = [{ r: r, t: t }].concat(arr(m[id]).filter(function(c){ return c.r !== r && t - c.t < 20000; })).slice(0, 4); });
 }
-function fromMerge(L, id, b){ var c = CHG[L] && CHG[L][id]; return !!(c && c.b === b && Date.now() - c.t < 20000); }
+function fromMerge(L, id, b){ return arr(CHG[L] && CHG[L][id]).some(function(c){ return Date.now() - c.t < 20000 && (c.b || (c.b = body(c.r))) === b; }); }   /* patch PULLTYPE: the last joins, not only the last one */
 var SNAP = {};   /* list → id → the record as text (stamps left out), as last written here */
 function body(r){ return JSON.stringify(r, function(k, v){ return this === r && META.test(k) ? undefined : v; }); }   /* native: one pass per write */
 function snapOf(L, list){ var m = {}; for (var i = 0; i < list.length; i++) { var r = list[i]; var id = rid(L, r); if (id) m[id] = { b: body(r), r: r }; } return m; }

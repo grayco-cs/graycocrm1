@@ -24,22 +24,24 @@ var VOL = { updatedAt:1, updated_at:1, savedAt:1, updatedBy:1, jobYear:1, jobYea
 var HOP = Object.prototype.hasOwnProperty;
 function sig(r){ var o = {}, k; for (k in r) if (HOP.call(r, k) && !VOL[k]) o[k] = r[k]; try { return JSON.stringify(o); } catch (e) { return 'x' + Math.random(); } }
 var LAST = {}, stats = { writes:0, stamped:0, kept:0, held:0 };
+var PAST = {};   /* patch PULLTYPE: list -> { id -> { u: its stamp when last written, g: its last 3 other copies } }, only for records that changed here */
 
 /* a save stamps only what it changed. seedOnly: a background write — remember it, stamp nothing. */
 function stampChanged(key, list, now, seedOnly){
   if (!Array.isArray(list)) return 0;
   key = String(key || '?');
-  var prev = LAST[key], next = {}, n = 0;
+  var prev = LAST[key], next = {}, n = 0, past = PAST[key] || (PAST[key] = {});
   now = now || new Date().toISOString();
   for (var i = 0; i < list.length; i++){
     var r = list[i]; if (!r || typeof r !== 'object') continue;
     var id = idOf(r);
     if (id == null){ if (prev && !seedOnly){ r.updatedAt = now; if (!r.savedAt) r.savedAt = now; n++; } continue; }
     var g = sig(r); next[id] = g;
-    if (seedOnly || !prev) continue;                 /* first write seen here: the baseline, not a change */
+    if (prev && prev[id] !== undefined && prev[id] !== g){ var h = past[id] || (past[id] = { u:'', g:[] }), back = h.u && h.g.indexOf(g) >= 0 && String(r.updatedAt || '') < h.u; h.g = [prev[id]].concat(h.g.filter(function(x){ return x !== prev[id]; })).slice(0, 3); if (back){ stats.kept++; continue; } }   /* patch PULLTYPE: an earlier copy written back by a read that began before the change: nobody's change */
+    if (seedOnly || !prev){ if (past[id]) past[id].u = String(r.updatedAt || ''); continue; }                 /* first write seen here: the baseline, not a change */
     if (prev[id] === g){ stats.kept++; continue; }   /* unchanged: keeps the stamp of its last real change */
     var was = Date.parse(r.updatedAt || ''); r.updatedAt = /^inv(s|oices)$/.test(key) && was >= Date.parse(now) ? new Date(was + 1).toISOString() : now;   /* patch PAYFIT: a changed bill is never stamped earlier than the copy it changes (saved by a computer whose clock is fast): the change did not leave this computer */
-    if (!r.savedAt) r.savedAt = now; n++;
+    if (!r.savedAt) r.savedAt = now; n++; if (past[id]) past[id].u = String(r.updatedAt || '');
   }
   LAST[key] = next; stats.writes++; stats.stamped += n;
   return n;
