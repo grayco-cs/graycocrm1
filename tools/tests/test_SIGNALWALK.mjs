@@ -17,8 +17,8 @@ async function one(mode){
   console.log('\n== ' + mode);
   const { mail } = seedBig(H); for (const [k, n] of [['projects', 40], ['customers', 60], ['invoices', 40], ['invs', 40], ['subs', 40], ['vendors', 20], ['gc_office_tasks', 40], ['leads', 30], ['projectDocs', 20], ['expenses', 20], ['gc_sub_approvals', 4]]) H.cset(k, H.cget(k).slice(0, n));
   const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
-  H.cset('schedule', [{ id: 'SV1', pid: 'P3', projectId: 'P3', type: 'appt', pmfKind: 'appt', date: today, start: today, time: '10:00', title: 'Site visit — Sample 3', assignee: 'Sample PM', by: 'Sample PM', createdBy: 'Sample PM', source: 'GrayCo Field', createdAt: new Date(Date.now() - 864e5).toISOString(), updatedAt: new Date(Date.now() - 864e5).toISOString() }]);
-  const pj = H.cget('projects'); Object.assign(pj[5], { name: 'Demo Job 5 lead paint', companyId: 'environmental', pm: 'Sample PM', status: 'Active' }); H.cset('projects', pj); H.cset('gc_photos', []); H.cset('gc_job_messages', []); H.cset('gc_sitebook', []);
+  H.cset('schedule', [{ id: 'SV1', pid: 'P3', projectId: 'P3', type: 'appt', pmfKind: 'appt', date: today, start: today, time: '10:00', title: 'Site visit — Sample 3', assignee: 'Demo Estimator', by: 'Demo Estimator', createdBy: 'Demo Estimator', source: 'GrayCo Field', createdAt: new Date(Date.now() - 864e5).toISOString(), updatedAt: new Date(Date.now() - 864e5).toISOString() }]);
+  const pj = H.cget('projects'); Object.assign(pj[5], { name: 'Demo Job 5 lead paint', companyId: 'environmental', pm: 'Demo Estimator', status: 'Active' }); H.cset('projects', pj); H.cset('gc_photos', []); H.cset('gc_job_messages', []); H.cset('gc_sitebook', []);
   const c = await H.computer('PM-' + mode, { build, mobile: true, init: [IPHONE, NET, SET] }), M = mode + Math.floor(Math.random() * 900 + 100);
   let down = false, slow = 0;
   await c.page().route(u => u.hostname !== 'app.local' || u.pathname.startsWith('/.netlify/'), async r => { if (down) return r.abort('internetdisconnected'); if (slow) await sleep(slow); return r.fallback().catch(() => {}); });

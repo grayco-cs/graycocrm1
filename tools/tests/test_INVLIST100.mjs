@@ -1,0 +1,34 @@
+// test_INVLIST100.mjs <build-dir> — the office opens Invoices with 1,200 invoices and types (n28 speed walk: 31,500 parts on the page, 0.8 s of
+// processor time for every key, 13 s for the worst one on a busy computer).
+//   1. the list draws at most 100 rows, the tab still says 1200;  2. typing on that screen costs little per key and no key is lost;
+//   3. "Show more" and "Show all" bring the rest, with their Edit and Payment details buttons;  4. Edit on a row still saves;  5. an old invoice
+//   is found with the search at the top;  6. leaving and coming back starts short again;  7. the patch a second time says "already patched".
+// Made-up data. Usage: node test_INVLIST100.mjs <dir with index.html>
+import fs from 'fs'; import os from 'os'; import path from 'path'; import { execFileSync } from 'child_process'; import { pathToFileURL } from 'url'; import { seedBig, WATCH } from './speed_world.mjs';
+const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href), sleep = H.sleep, build = path.resolve(process.argv[2] || '.');
+let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 600) : '')); } };
+const { mail } = seedBig(H), SHOTS = process.env.SHOTS; let c;
+const rows = () => c.ev(() => { const t = [...document.querySelectorAll('main table')].filter(x => x.getClientRects().length && /PO#/i.test(x.innerText.slice(0, 60)))[0]; return t ? { n: t.tBodies[0].rows.length, pay: t.querySelectorAll('.gc-pd-btn').length, edit: [...t.querySelectorAll('button')].filter(b => b.textContent === 'EDIT').length } : { n: -1 }; });
+const btn = re => c.ev(s => { const b = [...document.querySelectorAll('main button')].filter(x => x.getClientRects().length && new RegExp(s).test(x.innerText.trim()))[0]; if (b) { b.scrollIntoView({ block: 'center' }); b.click(); } return !!b; }, re);
+try {
+  c = await H.computer('office', { build, viewport: { width: 1366, height: 768 }, init: [WATCH] }); ok(await H.signIn(c, mail('u-office'), 60000), 'the office signs in');
+  await H.waitFor(c, () => window._crm && (window._crm.invs || []).length >= 1200, null, 90000); await sleep(12000);
+  const cdp = await c.ctx.newCDPSession(c.page()); await cdp.send('Performance.enable'); const cpu = async () => (await cdp.send('Performance.getMetrics')).metrics.find(x => x.name === 'ThreadTime').value * 1000;
+  let a = await cpu(); await c.ev(() => window._setView('invoices')); await H.waitFor(c, () => /Client Invoices \(1200\)/.test(document.querySelector('main').innerText), null, 30000); await sleep(4000); const open = Math.round(await cpu() - a);
+  let r = await rows(); ok(r.n > 50 && r.n <= 100, 'Invoices draws at most 100 rows at first; the tab says 1200', r); console.log('    opening it: ' + open + ' ms of processor time, ' + await c.ev(() => document.getElementsByTagName('*').length) + ' parts');
+  if (SHOTS) { await c.ev(() => { const m = document.querySelector('[data-gc-il-more]'); if (m) m.scrollIntoView({ block: 'center' }); }); await c.page().screenshot({ path: path.join(SHOTS, 'invlist.png') }); }
+  await c.ev(() => { const e = [...document.querySelectorAll('input')].find(x => /Search tabs/.test(x.placeholder || '')); e.focus(); }); a = await cpu(); await c.page().keyboard.type('pay sample', { delay: 80 }); await sleep(1500); const key = Math.round((await cpu() - a) / 10), v = await c.ev(() => document.activeElement.value);
+  ok(v === 'pay sample' && key < 350, 'typing on this screen: ' + key + ' ms of processor time a key, no letter lost', { v, key });
+  await c.ev(() => { const e = document.activeElement, d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value'); d.set.call(e, ''); e.dispatchEvent(new Event('input', { bubbles: true })); e.blur(); });
+  await btn('^Show more \\('); await sleep(3500); r = await rows(); ok(r.n === 200 && r.edit >= 199 && r.pay >= 199, '"Show more": 200 rows, each with Edit and Payment details', r);
+  await btn('^Show all 1200'); await sleep(6000); r = await rows(); ok(r.n === 1200, '"Show all": every invoice is there', r);
+  await c.ev(() => window._setView('customers')); await sleep(2500); await c.ev(() => window._setView('invoices')); await sleep(3500); r = await rows(); ok(r.n > 50 && r.n <= 100, 'left and came back: short again', r);
+  const id = await c.ev(() => { const tr = [...document.querySelectorAll('main table tbody tr')].find(x => [...x.querySelectorAll('button')].some(b => b.textContent === 'EDIT')); const b = [...tr.querySelectorAll('button')].find(x => x.textContent === 'EDIT'); const pd = tr.querySelector('[data-inv-word]').getAttribute('data-inv-word'); b.click(); return pd; }); await sleep(1200);
+  await c.ev(() => { const tr = [...document.querySelectorAll('main table tbody tr')].find(x => [...x.querySelectorAll('button')].some(b => b.textContent === 'Save')), i = tr.querySelectorAll('input')[2], d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value'); d.set.call(i, 'Changed by the office'); i.dispatchEvent(new Event('input', { bubbles: true })); }); await sleep(500); await btn('^Save$'); await sleep(6000);
+  ok((H.cget('invs').find(x => x.id === id) || {}).desc === 'Changed by the office', 'Edit on a row still saves to the office cloud', { id });
+  const last = H.cget('invs').filter(x => x.type === 'client').sort((x, y) => String(x.date).localeCompare(String(y.date)))[0]; await c.ev(() => { const e = [...document.querySelectorAll('input')].find(x => /Search jobs, leads/.test(x.placeholder || '')); e.focus(); e.click(); }); await sleep(800); await c.page().keyboard.type(last.num || last.invNo || last.no || last.id, { delay: 60 }); await sleep(2500);
+  ok(await c.ev(q => [...document.querySelectorAll('body *')].some(e => e.children.length === 0 && e.getClientRects().length && e.tagName !== 'INPUT' && String(e.textContent).includes(q)), last.num || last.invNo || last.no || last.id), 'the oldest invoice is found with the search at the top', last.id); if (SHOTS) await c.page().screenshot({ path: path.join(SHOTS, 'invlist_find.png') });
+  const py = path.join(process.cwd(), 'tools/patch_INVLIST100.py'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'il-')); fs.copyFileSync(path.join(process.cwd(), 'index.html'), path.join(dir, 'index.html')); ok(/already patched/.test(execFileSync('python3', ['-B', py, dir], { encoding: 'utf8' })), 'the patch a second time: "already patched"'); fs.rmSync(dir, { recursive: true });
+} catch (e) { fail++; console.log('  ✗ FAIL threw ' + (e && e.stack || e)); }
+finally { try { if (H.closeAll) await H.closeAll(); } catch (e) {} }
+console.log('\nINVLIST100 ' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
