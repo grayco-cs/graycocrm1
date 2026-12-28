@@ -201,6 +201,10 @@ if (!process.argv.includes('--no-browser')) {
       await pg.waitForSelector('#gcs-a2-card', { timeout: 6000 });
       const txt = await pg.textContent('#gcs-a2-card'); assert.ok(/home screen/.test(txt) && /Show me how/.test(txt) && /Not now/.test(txt), txt);
       await pg.screenshot({ path: SHOTS + '/sub_' + kind + '_card.png' });
+      /* walked 12/28: the card lay over the bottom buttons, so Bids · My jobs · Home · Profile · More could not be tapped until it was put away */
+      const cov = await pg.evaluate(() => { const c = document.querySelector('#gcs-a2-card').getBoundingClientRect(), t = document.querySelector('#tabs').getBoundingClientRect(); return { card: c.bottom, tabs: t.top }; });
+      assert.ok(cov.card <= cov.tabs, 'the card is above the bottom buttons ' + JSON.stringify(cov));
+      await pg.click('#tabs [data-tab="papers"]'); await pg.click('#tabs [data-tab="dash"]');
       await pg.click('#gcs-a2-how'); await pg.waitForSelector('#gca-two');
       assert.strictEqual(await pg.$('#gcs-a2-card'), null);
       okSteps(await steps(pg, '#gca-two-'));

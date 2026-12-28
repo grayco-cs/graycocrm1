@@ -24,7 +24,7 @@ const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), no
 /* ── the in-memory Supabase ── */
 const DB = { sp_rows: [], gc_staff: [{ email: 'samplepm@grayco-cs.com', name: 'Sample PM', role: 'admin', active: true }] };
 const ACC = { 'samplepm@grayco-cs.com': { pw: 'Admin-Pass-1', id: 'auth-w' }, 'sam@sampledrywall.test': { pw: 'Sub-Pass-123', id: 'auth-s' } };
-const TOK = {}, STORE = new Map(), KV = [];
+const TOK = {}, STORE = new Map(), KV = [], LOCK = [];
 const spRow = (collection, id, data, extra) => Object.assign({ key: collection + '/' + id, collection, id, job_id: null, user_id: null, email: null, data, updated_at: now }, extra || {});
 const res = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => typeof body === 'string' ? body : JSON.stringify(body), arrayBuffer: async () => body.buffer ? body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) : new ArrayBuffer(0) });
 const dec = v => decodeURIComponent(String(v || ''));
@@ -55,6 +55,12 @@ async function sbFetch(url, init){
     return res(200, rows);
   }
   if (u.pathname === '/rest/v1/gc_lead_inbox_kv') return res(200, []);
+  if (u.pathname === '/rest/v1/gc_portal_lock') {   /* the person limit's places (personwall.js): kept, like the real table */
+    if (m === 'POST') { const r = JSON.parse(init.body); if (LOCK.some(x => x.id === r.id)) return res(409, { code: '23505' }); LOCK.push(r); return res(201, ''); }
+    let rows = query(LOCK.slice(), q); const lt = q.get('updated_at'); if (lt && lt.startsWith('lt.')) rows = rows.filter(r => r.updated_at < dec(lt.slice(3)));
+    if (m === 'PATCH') rows.forEach(r => Object.assign(r, JSON.parse(init.body)));
+    return res(200, rows);
+  }
   let mm;
   if ((mm = /^\/storage\/v1\/object\/upload\/sign\/([^/]+)\/(.+)$/.exec(u.pathname)) && m === 'POST') return res(200, { url: '/object/upload/sign/' + mm[1] + '/' + mm[2] + '?token=up' });
   if ((mm = /^\/storage\/v1\/object\/upload\/sign\/([^/]+)\/(.+)$/.exec(u.pathname)) && m === 'PUT') { STORE.set(mm[1] + '/' + dec(mm[2]), Buffer.from(init.body || '')); return res(200, { Key: mm[2] }); }
