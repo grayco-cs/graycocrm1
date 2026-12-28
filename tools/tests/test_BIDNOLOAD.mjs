@@ -21,6 +21,7 @@ for (const lang of ['en', 'es']) {
   await p.waitForSelector('main', { timeout: 30000 }); await p.waitForTimeout(1500); let t = await body();
   ok(lang + ' 1 no signal while the jobs load: never "no open jobs"', !/No open jobs|No hay trabajos/i.test(t), t.slice(0, 400));
   ok(lang + ' 2 … it says they did not load, with a button', (lang === 'es' ? /no cargaron/ : /did not load/).test(t) && !!(await p.$('#bids-noload button')), t.slice(0, 400));
+  ok(lang + ' 2 … and no "this bid was NOT sent" when no bid was typed', !/NOT sent/i.test(t), t.slice(-300));
   if (SHOTS) await p.screenshot({ path: path.join(SHOTS, 'noload_' + lang + '.png') });
   if (await p.$('#bids-noload button')) { await p.click('#bids-noload button'); await p.waitForTimeout(3000); }
   ok(lang + ' 3 Try again with still no signal: says so, the button is back', /Still no answer|Todavía no hay/.test(await body()) && await p.isEnabled('#bids-noload button').catch(() => false));
