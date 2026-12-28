@@ -52479,7 +52479,8 @@ window.gcProjInvoices = {
       drawIds:mount&&mount._gcNextBill&&mount._gcNextBill.type===type&&Math.abs(mount._gcNextBill.amount-amt)<0.005?[mount._gcNextBill.id]:undefined,   /* patch NEXTBILL */
       amt:amt, date:date, due:due, status:status,
       po:proj?(proj.autoPO||''):'', client:proj?(proj.client||''):'',
-      paidDate:status==='paid'?date:undefined, created:today()
+      paidDate:status==='paid'?date:undefined, created:today(),
+      updatedAt:new Date().toISOString()   /* patch INVKEEP: a slow upload's older list never drops it */
     });
     invs[invs.length-1]=window._gcSaidSent(invs[invs.length-1],null);   /* patch SENTPROOF */
     try{ window._gcLastInvId = _newInvId; }catch(e){}
@@ -59669,7 +59670,7 @@ window.gcCreateInvoice = async function(preselJobId){
     if(buildAndSave.busy) return; buildAndSave.busy=true;
     var p=projs.find(function(x){return x.id===jid;})||{};
     // Save the client invoice record so it shows on the Invoices tab + P&L. A draft: "sent" is said only when the server sent it (patch OFFICEINV)
-    var invRec={id:'INV_'+Date.now(),pid:jid,type:'client',sub:'',po:p.autoPO||'',amt:amt,desc:desc,drawNum:draw,drawType:'Draw #'+draw,status:'draft',date:new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10),createdAt:new Date().toISOString(),recvDate:new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10),due:new Date(Date.now()+30*86400000-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10),client:p.client||'',by:'Invoices'};
+    var invRec={id:'INV_'+Date.now(),pid:jid,type:'client',sub:'',po:p.autoPO||'',amt:amt,desc:desc,drawNum:draw,drawType:'Draw #'+draw,status:'draft',date:new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10),createdAt:new Date().toISOString(),updatedAt:new Date().toISOString() /* patch INVKEEP */,recvDate:new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10),due:new Date(Date.now()+30*86400000-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10),client:p.client||'',by:'Invoices'};
     var freshInvs=await _gcIDBget('invs'); try{ freshInvs=window._gcMergeInvoiceLists(freshInvs,(window._crm&&window._crm.invoices)||[]); }catch(e){} freshInvs.push(invRec); await _gcIDBput('invs', freshInvs);
     try{ if(window._gcMergeInvoices) window._gcMergeInvoices(freshInvs); }catch(e){}
     try{ if(window._supaUpsert) window._supaUpsert('invs', freshInvs); }catch(e){}
