@@ -68,6 +68,7 @@ function paidOf(r){
   var p = arr(r.payments);
   if (p.length) return r2(p.reduce(function(a, x){ return a + payAmt(x); }, 0));
   if (isPaid(r)) return amtOf(r);
+  if (W.GCOneSrc && W.GCOneSrc.inv && W.GCOneSrc.inv.undone && W.GCOneSrc.inv.undone(r)) return 0;   /* patch PAYTOTAL */
   if (num(r.amountPaid) > 0) return r2(r.amountPaid);
   if (num(r.partialPaid) > 0) return r2(r.partialPaid);   /* patch MONEYFLOW */
   if (/partial/.test(low(r.status)) && r.openBalance != null && r.openBalance !== '') return r2(Math.max(0, amtOf(r) - num(r.openBalance)));
@@ -104,19 +105,25 @@ function regRead(){
 /* what this sheet writes on the invoice. Its own details (method, reference, paid from, note) live in ONE object, payInfo, written
    whole: the sync never lets a blank value replace a filled one, so a cleared text field would come back — a cleared payInfo is
    {none:true}, which is not blank. checkNo / paidDate / payMethod are the CRM's shared fields (Mark paid, LUMPSUM, the lists). */
-var FIELDS = ['status', 'paid', 'paidDate', 'openBalance', 'amountPaid', 'checkNo', 'payMethod', 'payInfo', 'payments'];
+var FIELDS = ['status', 'paid', 'paidDate', 'openBalance', 'amountPaid', 'partialPaid', 'checkNo', 'payMethod', 'payInfo', 'payments'];   /* partialPaid: patch PAYTOTAL */
 function snap(r){ var o = {}; FIELDS.forEach(function(k){ o[k] = r[k] === undefined ? null : clone(r[k]); }); return o; }
 /* patch PAYKEEP: what a person recorded, changed or undid here is kept as that person's decision, also while an automatic job is running */
 function keep(r, y, what){
   try {
     var f = {}; FIELDS.forEach(function(k){ if (k !== 'payments' && JSON.stringify(r[k]) !== JSON.stringify(y[k])) f[k] = y[k]; });
+    /* patch PAYTOTAL: the payment rows in the same moment as the totals, or the total reaches another computer first and is counted twice there */
+    if (typeof W._gcPayNote === 'function') { var had = {}, off = {}; arr(r.payments).forEach(function(x){ if (x.id) had[x.id] = JSON.stringify(x); }); arr(r.voidedPayments).forEach(function(x){ if (x.id) off[x.id] = 1; });
+      arr(y.payments).forEach(function(x){ if (x.id && had[x.id] !== JSON.stringify(x)) W._gcPayNote(r.id, x, false, y.updatedAt); }); arr(y.voidedPayments).forEach(function(x){ if (x.id && !off[x.id]) W._gcPayNote(r.id, x, true, y.updatedAt); }); }
     if (typeof W._gcDecide === 'function') W._gcDecide('invs', r.id, f, { src: 'person', by: myName(), what: what, knew: W.GCOneSrc && W.GCOneSrc.inv.payKnown ? W.GCOneSrc.inv.payKnown(y) : undefined });
   } catch (e) {}
 }
 /* a field that was not there is written back EMPTY (never deleted): the sync's union merge keeps a key one copy still has */
 var EMPTY = { paid: false, payments: [], payInfo: { none: true } };
 function unsnap(y, p){
-  FIELDS.forEach(function(k){ if (p[k] === null || p[k] === undefined) { if (y[k] !== undefined || k === 'payInfo') y[k] = k in EMPTY ? clone(EMPTY[k]) : (k === 'openBalance' || k === 'amountPaid' ? null : ''); } else y[k] = clone(p[k]); });
+  /* patch PAYTOTAL: an entry written before partialPaid was kept: what was paid before that payment, as far as the bill says it */
+  if (!('partialPaid' in p)) { var pr = arr(p.payments), pw = arr(y.payments).filter(function(x){ return /^PRIOR[-_]/.test(s(x.id)); }), op = p.openBalance != null && p.openBalance !== '' ? r2(amtOf(y) - num(p.openBalance)) : 0, part = /partial/.test(low(p.status));
+    p = Object.assign({}, p, { partialPaid: p.paid === true || low(p.status) === 'paid' ? 0 : pr.length ? r2(pr.reduce(function(a, x){ return a + payAmt(x); }, 0)) : num(p.amountPaid) > 0 ? r2(p.amountPaid) : part && op > 0 ? op : pw.length ? payAmt(pw[0]) : part ? num(y.partialPaid) : 0 }); }
+  FIELDS.forEach(function(k){ if (p[k] === null || p[k] === undefined) { if (y[k] !== undefined || k === 'payInfo') y[k] = k in EMPTY ? clone(EMPTY[k]) : (k === 'partialPaid' ? 0 : k === 'openBalance' || k === 'amountPaid' ? null : ''); } else y[k] = clone(p[k]); });
   if (y.openBalance === null || y.amountPaid === null) { var A = amtOf(y), pd = paidOf(Object.assign({}, y, { amountPaid: 0, openBalance: '' })); if (y.amountPaid === null) y.amountPaid = pd; if (y.openBalance === null) y.openBalance = r2(Math.max(0, A - pd)); }
 }
 function view(d){ return { 'Paid date': d.date, 'Amount paid': d.amountPaid ? money(d.amountPaid) : '', 'Method': MLABEL[d.method] || d.method, 'Check # / ref': d.ref, 'Paid from': d.paidFrom, 'Note': d.note, 'Status': d.status }; }
@@ -160,8 +167,8 @@ function save(id, f){
     if (!pays.length && before.paid > 0.004) pays.push({ id: 'PRIOR_' + r.id, amt: before.paid, amount: before.paid, date: s(r.paidDate), method: methodKey(r.payMethodKey || r.payMethod) || 'earlier', checkNo: s(r.checkNo), source: 'prior', note: 'paid before', at: at });
     pays.push(Object.assign({ id: f.back ? 'PD_' + f.back : uid('PD_'), source: 'paydetail' }, row)); y.payments = pays;   /* patch PAYLOST: put back by two people at once = the same row, counted once */
   }
-  if (full) { y.status = 'paid'; y.paid = true; y.paidDate = date; y.openBalance = 0; y.amountPaid = A; }
-  else { y.status = 'partial'; y.paid = false; y.paidDate = ''; y.openBalance = r2(A - newPaid); y.amountPaid = newPaid; }
+  if (full) { y.status = 'paid'; y.paid = true; y.paidDate = date; y.openBalance = 0; y.amountPaid = A; y.partialPaid = 0; }
+  else { y.status = 'partial'; y.paid = false; y.paidDate = ''; y.openBalance = r2(A - newPaid); y.amountPaid = newPaid; y.partialPaid = newPaid; }   /* partialPaid: patch PAYTOTAL */
   y.payMethod = MLABEL[mk]; y.payInfo = { method: mk, ref: d.ref, paidFrom: d.paidFrom, note: d.note, by: by, at: at };
   y.checkNo = mk === 'check' ? d.ref : '';
   var after = get(y), changes = diff(before, after);

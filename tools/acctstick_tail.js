@@ -162,13 +162,16 @@ function payDiff(id, a, b, at, by){
   return n;
 }
 /* window._gcPayNote(invoice id, row, taken off?): the payment screen says it itself */
-W._gcPayNote = function(id, row, off){ try { id = s(id); var k = s(row && row.id); if (!id || !k) return; if (payPut(id, k, row, !!off, nowIso(), me())) { STATS.recorded++; dirty(); } } catch (e) { warn(e); } };
+W._gcPayNote = function(id, row, off, at){ try { id = s(id); var k = s(row && row.id); if (!id || !k) return; if (payPut(id, k, row, !!off, s(at) > nowIso() ? s(at) : nowIso(), me())) { STATS.recorded++; dirty(); } } catch (e) { warn(e); } };
 /* the invoice with every payment fact on it; the entry older pages read follows */
 function payFix(id, r){
   var I = IV(); if (!I) return r; var F = payFacts(id, r); if (!F && !arr(r.voidedPayments).length) return r;
   var n = 0; I.keyed(id, r.voidedPayments).forEach(function(e){ var P = (DL.invpay || {})[id]; if (P && P[e.k] && !P[e.k].del && payPut(id, e.k, e.x, true, s(e.x.voidedAt) || s(r.updatedAt) || nowIso(), 'someone')) n++; });
   if (n) F = payFacts(id, r);
-  var y = F ? I.join(r, F) : r, M = DL.invs && DL.invs[id], E = M && M.payments;
+  var y = F ? I.join(r, F) : r;
+  /* patch PAYTOTAL: a "paid before" row that is one of the real payments is taken off for every page, also an older one */
+  if (F && I.priorTwin) F.payments.forEach(function(x){ if (I.priorTwin(x, s(x.id), arr(y.payments))) { var pz = nowIso(); if (payPut(id, s(x.id), Object.assign({}, x, { status: 'void', voidWhy: 'The same payment as the one with its own line', voidedAt: pz }), true, pz, 'someone')) n++; } });
+  var M = DL.invs && DL.invs[id], E = M && M.payments;
   if (E && canon(E.v) !== canon(arr(y.payments))) { var at0 = s(E.at0) || s(E.at), now = nowIso(); if (now <= s(E.at)) now = new Date((Date.parse(s(E.at)) || 0) + 1).toISOString();
     Object.keys(M).forEach(function(f){ if (f !== 'payments' && !(MONEYF[f] && (M[f].pf || s(M[f].at) <= at0))) return; M[f] = entry(f === 'payments' ? arr(y.payments) : y[f], now, s(M[f].by), M[f].src); if (paySeen('invs', f)) M[f].h = I.payKnown(y);   /* patch PAYKEEP */ if (f === 'payments') { M[f].at0 = at0; M[f].j = 1; } else M[f].pf = 1; }); n++; }   /* at0 = when a person saved it; pf = follows the payments */
   if (n) { DIRTY = true; if (!payFix.t) payFix.t = later(function(){ payFix.t = 0; saveLocal(); schedulePush(); }, 50); }

@@ -89,6 +89,7 @@ function invGot(r){
     var ap = money(num(r.amountPaid)); if (rows.length && ap > sum && ob != null && Math.abs(ap + ob - amt) < 0.01) return ap;
     return sum;
   }
+  if (undone(r)) return 0;   /* patch PAYTOTAL */
   var p = Math.max(typeof r.paid === 'number' ? r.paid : 0, num(r.amountPaid), num(r.paidAmount), num(r.partialPaid), num(r.paidAmt), num(r.received));
   if (p > 0) return money(amt > 0 ? Math.min(p, amt) : p);
   return ob != null && ob >= 0 && ob < amt ? money(amt - ob) : 0;
@@ -162,10 +163,12 @@ function joinRows(invId, first, second, marks, at2){
     by[e.k] = e; out.push(e);
   });
   out = out.filter(function(e){ return !isOff(m[e.k], e.x); });
+  var allX = out.map(function(e){ return e.x; }); out = out.filter(function(e){ return !priorTwin(e.x, e.k, allX); });   /* patch PAYTOTAL */
   /* "received before" (one total) next to the very payments it stood for */
   var inA = {}, inB = {}; A.forEach(function(e){ inA[e.k] = 1; }); B.forEach(function(e){ inB[e.k] = 1; });
   out = out.filter(function(e){ if (!/^PRIOR[-_]/.test(e.k) || (inA[e.k] && inB[e.k])) return true; var there = inA[e.k] ? inB : inA, here = inA[e.k] ? inA : inB;
-    var sum = sumRows(out.filter(function(f){ return there[f.k] && !here[f.k] && !payDead(f.x); }).map(function(f){ return f.x; })); return Math.abs(sum - payAmt(e.x)) > 0.004; });
+    var of = out.filter(function(f){ return there[f.k] && !here[f.k] && !payDead(f.x); }).map(function(f){ return f.x; }), no = checkNoOf(e.x); if (no && of.some(checkNoOf) && !of.some(function(x){ return checkNoOf(x) === no; })) return true;   /* patch PAYTOTAL: another check = other money */
+    return Math.abs(sumRows(of) - payAmt(e.x)) > 0.004; });
   return out.map(function(e){ return e.x; });
 }
 function stampOf(r){ return s(r.updatedAt || r.updated_at || r.savedAt || r.modified); }
@@ -184,9 +187,24 @@ function onlineBooked(r, eid){
 }
 /* patch PAYKEEP (12/25): Payment details writes every payment recorded, changed or undone into payHistory. Two copies meet: the one that does not know the newest of these entries is the
    older one as far as the money goes, whatever its stamp says, and takes the payment fields of the other. */
-var PAYF = ['status', 'paid', 'paidDate', 'openBalance', 'amountPaid', 'checkNo', 'payMethod', 'payInfo'];
+var PAYF = ['status', 'paid', 'paidDate', 'openBalance', 'amountPaid', 'partialPaid', 'checkNo', 'payMethod', 'payInfo'];   /* partialPaid: patch PAYTOTAL */
 function payEntries(r){ return arr(r && r.payHistory).filter(function(h){ return h && h.id && /^(record|edit|undo)$/.test(s(h.kind)); }); }
 function payKnown(r){ return payEntries(r).reduce(function(m, h){ return s(h.at) > m ? s(h.at) : m; }, ''); }
+/* patch PAYTOTAL: the last thing that happened to the money of this bill is an undo back to "nothing paid", and the total still on it is the very payment that was taken off (an older page's undo
+   left it in partialPaid). Then nothing was received. Anything less certain counts as before. */
+function undone(r){
+  if (!r || !arr(r.payHistory).length || !(num(r.partialPaid) > 0.004) || invPaid(r) || /paid|partial/.test(low(r.status)) || payRows(r).length) return false;
+  var E = payEntries(r), last = E.reduce(function(m, h){ return !m || s(h.at) >= s(m.at) ? h : m; }, null); if (!last || last.kind !== 'undo') return false;
+  var e = E.filter(function(h){ return s(h.id) === s(last.undid); })[0], P = e && e.prev; if (!P || 'partialPaid' in P || arr(P.payments).length || num(P.amountPaid) > 0.004 || P.paid === true || /paid|partial/.test(low(P.status))) return false;
+  if (P.openBalance != null && P.openBalance !== '' && num(P.openBalance) < invAmount(r) - 0.005) return false;
+  var off = arr(r.voidedPayments), t = num(r.partialPaid); return off.some(function(x){ return Math.abs((payAmt(x) || num(x.amountWas)) - t) < 0.005; });
+}
+/* patch PAYTOTAL: "paid before" (a total turned into a row) next to the payment it was made of: the same check number and amount, or the same way of paying and amount recorded before that row was made */
+function priorTwin(x, k, rows){
+  if (!/^PRIOR[-_]/.test(s(k))) return false; var way = function(y){ return low(y.methodKey || y.method).replace(/[^a-z]/g, ''); }, no = checkNoOf(x);
+  return rows.some(function(y){ if (!y || y === x || payDead(y) || /^PRIOR[-_]/.test(s(y.id)) || Math.abs(payAmt(y) - payAmt(x)) > 0.004) return false; var n = checkNoOf(y); if (no || n) return !!no && no === n;
+    return s(x.source) === 'prior' && !!way(x) && way(x) !== 'earlier' && way(x) === way(y) && !!s(x.at) && !!rowAt(y) && rowAt(y) < s(x.at); });
+}
 /* patch PAYLOST: the payment the bill's own history ends with, when it is not on the bill any more (null = nothing is missing). An undone one, or one a person took off later, is no loss. */
 function lostPay(r){
   if (!r || isDeadInv(r)) return null; var L = payEntries(r).filter(function(h){ return !h.undone; }).sort(function(a, b){ return s(a.at) < s(b.at) ? -1 : 1; }), h = L[L.length - 1]; if (!h || h.kind === 'undo' || !h.prev) return null;
@@ -220,7 +238,7 @@ function joinHist(win, other){
     /* both are paid: another program marked the older copy paid (from the books): only what it does not know (check number, how) is filled in; paid with its own check or payment row = left */
     var both = last.kind === 'record' && invPaid(win) && invPaid(other), own = both && (payRows(win).length || (s(win.checkNo) && s(win.checkNo) !== s(other.checkNo)));
     if (!own) PAYF.forEach(function(k){
-    if (other[k] !== undefined) o[k] = other[k]; else if (win[k] !== undefined) o[k] = k === 'payInfo' ? { none: true } : k === 'paid' ? false : k === 'openBalance' || k === 'amountPaid' ? null : ''; });
+    if (other[k] !== undefined) o[k] = other[k]; else if (win[k] !== undefined) o[k] = k === 'payInfo' ? { none: true } : k === 'paid' ? false : k === 'partialPaid' ? 0 : k === 'openBalance' || k === 'amountPaid' ? null : ''; });
   }
   var at = stampAfter(stampOf(win), stampOf(other)); if (at) o.updatedAt = at; return o;
 }
@@ -323,6 +341,7 @@ var inv = { mergeLive: mergeLive, isCustomer: isCustomerInvoice, isSubBill: isSu
   got: invGot, rows: payRows, receipts: invReceipts, overpaid: overpaidBy, withPayment: withPayment, withoutPayment: withoutPayment, withLedger: withLedger, jobReceipts: jobReceipts, otherCheck: otherCheck,
   onlineIds: onlineIds, onlineBooked: onlineBooked,   /* patch PAYMARK */
   lostPay: lostPay,   /* patch PAYLOST */
+  undone: undone, priorTwin: priorTwin,   /* patch PAYTOTAL */
   payFit: payFit,   /* patch PAYFIT */
   payKnown: payKnown, payFields: PAYF,   /* patch PAYKEEP */
   join: joinInv, joinRows: joinRows, joinMap: joinMap, changedBy: changedBy, missing: missingRows, offRow: offRow, keyed: keyed };   /* patch PAYJOIN */
