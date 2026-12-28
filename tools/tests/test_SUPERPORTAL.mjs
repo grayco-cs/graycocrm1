@@ -48,7 +48,7 @@ const OPEN = [];
 async function desk(email, who, vp){
   const c = await H.computer(who, { build, viewport: vp }); OPEN.push(c); await mocks(c);
   await H.signIn(c, email, 9000);
-  await H.waitFor(c, () => (window._crm && window._crm.projects || []).length >= 3 && !!window._gcSuperPortal && !!window._gcFP, null, 40000);
+  await H.waitFor(c, () => (window._crm && window._crm.projects || []).length >= 3 && !!window._gcSuperPortal && !!window._gcFP && document.readyState !== 'loading' /* the last page scripts have run */, null, 40000);
   await sleep(2500);
   return c;
 }

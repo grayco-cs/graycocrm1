@@ -160,8 +160,8 @@ try {
   ({ A } = await boot('admin', ADM, { users: 3 }));
   await kit(A); await sleep(3000);
   const navA = await navOf(A);
-  const keepA = ['RoofScout', 'Cordova Club', 'Gmail', 'Business Brain', 'Products', 'Large Job CRMs'].filter(w => !navA.some(n => n.indexOf(w) >= 0));
-  ok('1.0', keepA.length === 0, 'the admin\'s sidebar keeps RoofScout, Cordova Club, Gmail, Business Brain, Products and Large Job CRMs (only the PM role\'s day-one menu leaves them out)', '', 'missing: ' + keepA.join(', '));
+  const keepA = ['RoofScout', 'Cordova Club', 'Gmail', 'Business Brain', 'Products'].filter(w => !navA.some(n => n.indexOf(w) >= 0));
+  ok('1.0', keepA.length === 0, 'the admin\'s sidebar keeps RoofScout, Cordova Club, Gmail, Business Brain and Products (Large Job CRMs is hidden for everybody since 12/28, patch MENUTIDY; only the PM role\'s day-one menu leaves them out)', '', 'missing: ' + keepA.join(', '));
   await view(A, 'admin'); await sleep(2500);
   const addBtn = await A.ev(() => { const b = [...document.querySelectorAll('button')].find(b => __vis(b) && /^\+ Add Employee$/.test(b.innerText.trim())); if (b) b.click(); return !!b; });
   await waitFor(A, () => !!(__byLabel('FULL NAME') && __byLabel('EMAIL') && __byLabel('ROLE')), null, 20000); await sleep(1500);   /* a busy computer draws the form later */
