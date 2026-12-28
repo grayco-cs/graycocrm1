@@ -1552,7 +1552,7 @@ function payDateFor(recv){
   const day = d.getUTCDay(), cut = new Date(d);
   if (day <= 3) cut.setUTCDate(d.getUTCDate() + (3 - day)); else cut.setUTCDate(d.getUTCDate() + (7 - day) + 3);
   const pay = new Date(cut); pay.setUTCDate(cut.getUTCDate() + 9);   /* patch SUBREVIEW (owner 12/14): in by Wednesday → paid the NEXT week's Friday (was that Friday) — the same rule as _lib/subinv.js payRule */
-  return pay.toISOString().slice(0, 10);
+  return require('./_lib/paydate.js').adjust(pay.toISOString().slice(0, 10));   /* SUBPAYHOL: a bank holiday Friday pays the business day before, like the check run */
 }
 async function partnerInvoices(ctx){
   const gone = deletedTest(ctx.data), seen = {};
@@ -1567,7 +1567,7 @@ async function partnerInvoices(ctx){
     return { id: s(iv.id), pid: s(iv.pid), job: jobName[s(iv.pid)] || '', number: s(iv.invNum), po: s(iv.po), amount: money(iv.amt),
       made: iv.madeIn === 'sub-portal', file: /^SPI_E/.test(s(iv.id)) && arr(iv.files).length > 0,   /* patch SUBINVMAKE */
       state: st, submitted: ymd(iv.recvDate || iv.date), approved: ymd(iv.approvedDate || iv.approvedAt),
-      payDate: st === 'approved' ? ymd(iv.payDateOverride || iv.payDate) || payDateFor(iv.recvDate || iv.date) : '', paidDate: st === 'paid' ? ymd(iv.paidDate || iv.date) : '' };
+      payDate: st === 'approved' ? ymd(iv.payDateOverride) || require('./_lib/paydate.js').adjust(ymd(iv.payDate)) || payDateFor(iv.recvDate || iv.date) : '', paidDate: st === 'paid' ? ymd(iv.paidDate || iv.date) : '' };
   }).filter(function(x){ return x.state !== 'void'; });
   /* sent from the portal, not filed by the CRM yet. Every invoice the CRM ever had counts as filed (void, archived, moved to another sub, deleted):
      one GrayCo took off shows as "Cancelled by GrayCo", never as waiting money; one that also came by e-mail and is booked on the same job shows once.

@@ -3807,7 +3807,7 @@ async function myWork(profile){
     else { state = 'received'; label = 'Received — waiting for approval'; }
     return { id: s(iv.id), number: s(iv.invNum), job: s(p.name), po: s(iv.po || p.autoPO), desc: s(iv.desc).slice(0, 300),
       amount: money(iv.amt), received: ymd(iv.recvDate || iv.date), approved: ymd(iv.approvedDate || iv.approvedAt),
-      payDate: paid ? '' : ymd(iv.payDateOverride || iv.payDate), paidDate: paid ? ymd(iv.paidDate || iv.date) : '',
+      payDate: paid ? '' : ymd(iv.payDateOverride) || require('./_lib/paydate.js').adjust(ymd(iv.payDate)), paidDate: paid ? ymd(iv.paidDate || iv.date) : '',
       checkNo: paid ? s(iv.checkNo) : '', state: state, label: label };
   }).filter(function(iv){ return iv.state !== 'void'; })
     .sort(function(a, b){ return (b.paidDate || b.received).localeCompare(a.paidDate || a.received); });

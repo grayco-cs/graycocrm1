@@ -134857,7 +134857,7 @@ function computeOut(){
   Object.keys(tot).forEach(function(k){ tot[k]=r2(tot[k]); });
   var byFri={};
   subs.forEach(function(x){ (byFri[x.pay]=byFri[x.pay]||[]).push(x); });
-  return { subs:subs, cards:cards, payroll:pay, all:all.sort(function(a,b){ return a.pay<b.pay?-1:a.pay>b.pay?1:0; }), totals:tot, thisFri:thisFri, nextFri:nextFri, byFri:byFri };
+  return { subs:subs, cards:cards, payroll:pay, all:all.sort(function(a,b){ return a.pay<b.pay?-1:a.pay>b.pay?1:0; }), totals:tot, thisFri:thisFri, nextFri:nextFri, byFri:byFri, payThis:window._gcPayDateAdjust?window._gcPayDateAdjust(thisFri):thisFri, payNext:window._gcPayDateAdjust?window._gcPayDateAdjust(nextFri):nextFri };   /* patch PAYHOL */
 }
 
 /* 4. NEXT 8 WEEKS — expected in vs out, running net (estimates labelled) */
@@ -135277,10 +135277,10 @@ function drawOut(m){
   var _asap = window._gcAsap ? rows.filter(function(x){ return x.kind==='sub' && window._gcAsap.isAsapId(x.id); }) : [];   /* patch AUTO-ASAP: ⚡ Pay ASAP bills first */
   var h='<div class="gck-tiles">'
     +'<div class="gck-tile"><div class="v '+(o.totals.late?'gck-neg':'')+'">'+money(o.totals.late)+'</div><div class="l">Past its pay date</div></div>'
-    +'<div class="gck-tile"><div class="v" id="gck-out-this">'+money(o.totals.thisFri)+'</div><div class="l">This Friday · '+fmtDay(o.thisFri)+'</div></div>'
-    +'<div class="gck-tile"><div class="v" id="gck-out-next">'+money(o.totals.nextFri)+'</div><div class="l">Next Friday · '+fmtDay(o.nextFri)+'</div></div>'
+    +'<div class="gck-tile"><div class="v" id="gck-out-this">'+money(o.totals.thisFri)+'</div><div class="l">'+(o.payThis===o.thisFri?'This Friday':'This week')+' · '+fmtDay(o.payThis)+'</div></div>'
+    +'<div class="gck-tile"><div class="v" id="gck-out-next">'+money(o.totals.nextFri)+'</div><div class="l">'+(o.payNext===o.nextFri?'Next Friday':'Next week')+' · '+fmtDay(o.payNext)+'</div></div>'
     +'<div class="gck-tile"><div class="v">'+money(o.totals.later)+'</div><div class="l">Later</div></div></div>';
-  var groups=[['asap','⚡ Pay ASAP — skips the Wednesday cut-off (still needs its approval)'],['late','Past its pay date — not paid yet'],['thisFri','This Friday · '+fmtDay(o.thisFri)],['nextFri','Next Friday · '+fmtDay(o.nextFri)],['later','Later']];
+  var groups=[['asap','⚡ Pay ASAP — skips the Wednesday cut-off (still needs its approval)'],['late','Past its pay date — not paid yet'],['thisFri',(o.payThis===o.thisFri?'This Friday':'This week')+' · '+fmtDay(o.payThis)],['nextFri',(o.payNext===o.nextFri?'Next Friday':'Next week')+' · '+fmtDay(o.payNext)],['later','Later']];
   groups.forEach(function(g){
     var gr=g[0]==='asap' ? _asap : rows.filter(function(x){ return x.when===g[0] && _asap.indexOf(x)<0; }); if(!gr.length) return;   /* patch AUTO-ASAP */
     h+='<div class="gck-sec"><div class="gck-sech"><h2>'+esc(g[1])+'</h2><div class="r"><b>'+money(sum(gr))+'</b></div></div>'
@@ -217656,8 +217656,13 @@ function me(){ try { if (typeof W._gcMeUser === 'function') { var u = W._gcMeUse
 function canSet(){ var u = me(); return /^admin/i.test(s(u.role)) || low(u.payType) === 'owner' || /^office/i.test(s(u.role)) || /^office/i.test(s(u.profile)); }
 function title(){ var u = me(); return s(u.title || u.jobTitle || u.role) || s(u.name) || 'the office'; }
 function myName(){ var u = me(); return s(u.name) || s(u.email).split('@')[0]; }
-function thisFriday(now){ var d = now ? new Date(now) : new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7)); return ymd(d); }
-function nextFriday(now){ var d = new Date(thisFriday(now) + 'T12:00:00'); d.setDate(d.getDate() + 7); return ymd(d); }
+/* patch PAYHOL: a Friday that is a bank holiday → the business day before, the day the check run pays */
+function friPay(now, n){ var d = now ? new Date(now) : new Date(), t0, out; d.setHours(12, 0, 0, 0); t0 = ymd(d); d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7));
+  var biz = function(){ return W._gcPayDateAdjust ? W._gcPayDateAdjust(ymd(d)) : ymd(d); };
+  if (biz() < t0) d.setDate(d.getDate() + 7); d.setDate(d.getDate() + 7 * n); return biz(); }
+function thisFriday(now){ return friPay(now, 0); }
+function nextFriday(now){ return friPay(now, 1); }
+function friWord(d, w){ return new Date(d + 'T12:00:00').getDay() === 5 ? w + ' Friday (' : w + ' week, the bank is closed Friday ('; }
 
 /* ── the invoice's dates ──────────────────────────────────────────────────── */
 var LOCAL = {};   /* the change just made here, until the CRM's list has it (the screen never shows the old date) */
@@ -217758,8 +217763,8 @@ function box(key, o){
   var open = o.cell ? !!OPEN[key] : (o.card || !!OPEN[key]);
   if (!open) return h + '<button type="button" data-gcpo="toggle" data-k="' + esc(key) + '">📅 Pay date</button></div>';
   h += '<div class="gcpo-ctl"><span style="margin-right:4px">Pay date:</span>' +
-    '<button type="button" data-gcpo="fri" data-k="' + esc(key) + '" data-d="' + tf + '"' + (cur === tf && isOver ? ' class="on"' : '') + '>This Friday (' + tf + ')</button>' +
-    (nf !== o.rule ? '<button type="button" data-gcpo="fri" data-k="' + esc(key) + '" data-d="' + nf + '"' + (cur === nf && isOver ? ' class="on"' : '') + '>Next Friday (' + nf + ')</button>' : '') +
+    '<button type="button" data-gcpo="fri" data-k="' + esc(key) + '" data-d="' + tf + '"' + (cur === tf && isOver ? ' class="on"' : '') + '>' + friWord(tf, 'This') + tf + ')</button>' +
+    (nf !== o.rule ? '<button type="button" data-gcpo="fri" data-k="' + esc(key) + '" data-d="' + nf + '"' + (cur === nf && isOver ? ' class="on"' : '') + '>' + friWord(nf, 'Next') + nf + ')</button>' : '') +
     '<label style="font-size:12.5px">Pick a date <input type="date" data-gcpo="pick" data-k="' + esc(key) + '" value="' + esc(isOver ? cur : '') + '"></label>' +
     '<input data-gcpo="why" data-k="' + esc(key) + '" placeholder="Reason (optional)" value="' + esc(o.whyDraft || '') + '" style="flex:1;min-width:140px">' +
     '</div><div class="gcpo-m">The rule date stays the default. Approval is still required — nothing is paid by itself.</div><div class="gcpo-msg" data-gcpo-msg="' + esc(key) + '"></div></div>';
@@ -224151,7 +224156,7 @@ function crm(){ return W._crm || {}; }
 function invs(){ var l = crm().invoices || crm().invs || []; return arr(l); }
 function subs(){ return arr(crm().subs).concat(arr(crm().vendors)); }
 function iso(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-function nextPayList(now){ var d = now ? new Date(now) : new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7)); return iso(d); }
+function nextPayList(now){ var d = now ? new Date(now) : new Date(), t0, f = function(){ return W._gcPayDateAdjust ? W._gcPayDateAdjust(iso(d)) : iso(d); }; d.setHours(12, 0, 0, 0); t0 = iso(d); d.setDate(d.getDate() + ((5 - d.getDay() + 7) % 7)); if (f() < t0) d.setDate(d.getDate() + 7); return f(); }   /* patch PAYHOL */
 function me(){ var e = ''; try { e = low(localStorage.getItem('grayco_user') || ''); } catch (x) {} return arr(crm().users).filter(function(u){ return low(u.email) === e || low(u.name) === e; })[0] || null; }
 function canSet(){ var u = me(); return !!(u && (u.role === 'Admin' || low(u.payType) === 'owner')); }   /* patch SUBREVIEW (owner 12/14): ⚡ Pay ASAP = the same-week Friday → an Admin only (was + the Office) */
 function who(){ var u = me(); return (u && u.name) || 'the office'; }

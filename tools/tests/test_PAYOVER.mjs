@@ -31,7 +31,7 @@ const FILLER = Array.from({ length: 12 }, (_, i) => ({ id: 'SUBf' + i, name: 'Fi
 const SUBS = [CIRCLE, NOID].concat(FILLER.slice(0, 6), [QA], FILLER.slice(6));
 const VENDORS = [{ id: 'V-rs', name: 'Demo Roofing Supply', email: 'ar@demoroofsupply.test', isSub: false, type: 'supplier' }];
 const ORDERS = [{ id: 'ORD-demo1', pid: 'PJr', poRef: '1895', orderNo: 'SO-5501', supplier: 'Demo Roofing Supply', status: 'matched' }];
-const NOW = Date.parse('2026-12-10T16:00:00Z');   // a Thursday: the rule says Friday 2026-12-25
+const NOW = Date.parse('2026-12-10T16:00:00Z');   // a Thursday: the rule says Friday 2026-12-25, a bank holiday, so 2026-12-24
 
 console.log('F. server');
 /* F1: the sub list as the live one is kept — in pieces, with an older single row that does not have Q&A */
@@ -57,7 +57,7 @@ const rQA = await SI.analyze({ from: { email: 'QA.Demo.Billing@gmail.com', name:
 ok(rQA.payee === 'sub' && rQA.sub.id === 'SUBqa01' && rQA.sub.conf === 100, 'F4 the owner\'s invoice: a sub invoice from Q&A Construction LLC (not Circle C Farms)', rQA.sub);
 const g = (rQA.top || []).find(t => t.pid === 'PJb');
 ok(rQA.route === 'match' && !rQA.certain && g && g.guess && /Best guess: Brinkley - CDI \(job has no address on file\)/.test(g.why), 'F5 no job has 551 Floyd Brown Rd → "Best guess: Brinkley - CDI (job has no address on file)", a suggestion only (not booked)', { route: rQA.route, top: rQA.top });
-ok(rQA.payDate === '2026-12-25' && /after Wednesday/.test(rQA.payRule), 'F6 the rule date is unchanged: received Thursday → Friday 2026-12-25', [rQA.payDate, rQA.payRule]);
+ok(rQA.payDate === '2026-12-24' && /after Wednesday/.test(rQA.payRule), 'F6 the rule date is unchanged: received Thursday → Friday 2026-12-24', [rQA.payDate, rQA.payRule]);
 const shingles = 'INVOICE 55120\nSold To: GrayCo Construction Services\nShip To: 551 Floyd Brown Rd, Brinkley, AR 72021\nPO 1895\nItem  Qty  Unit Price\nArchitectural shingles  30 bundles\nStarter strip  2 bundles\nCoil nails  2 boxes\nTotal $1,512.40';
 const readGC = { vendor: 'GrayCo Construction Services', total: 1512.4, invoiceNumber: '55120', po: '1895', jobAddress: '551 Floyd Brown Rd, Brinkley, AR 72021', lines: [{ desc: 'Architectural shingles', qty: 30, amount: 1230 }, { desc: 'Coil nails', qty: 2, amount: 98 }], isInvoice: true, weOwe: true };
 const rS1 = await SI.analyze({ from: { email: 'ar@demoroofsupply.test', name: 'Accounts Receivable' }, subject: 'Invoice 55120', text: shingles, date: '2026-12-10T15:00:00Z' }, [], { data: DATA, read: clone(readGC), now: NOW });
@@ -68,7 +68,7 @@ ok(rS2.payee === 'supplier' && rS2.read.vendor === '' && rS2.read.vendorUnknown 
 const subLabor = await SI.analyze({ from: { email: 'f3@filler-demo.test', name: 'Filler 3' }, subject: 'Invoice 77', text: 'Filler Demo Sub 3\nInvoice 77\nBill To: GrayCo Construction Services\nJob: 12 Demo St, Memphis, TN 38117\nLabor: install shingles and drip edge, 18 squares\nTotal $2,100.00', date: '2026-12-10T15:00:00Z' }, [], { data: DATA, now: NOW });
 ok(subLabor.payee === 'sub' && subLabor.sub.id === 'SUBf3', 'F10 a sub\'s labor invoice (shingles / squares named, a sub on the list) stays a sub invoice', { payee: subLabor.payee, sub: subLabor.sub });
 const pd = SI.payDateFor('2026-12-10', { payDateOverride: '2026-12-11', payOverBy: 'Office Manager', payOverWhy: 'paid early' });
-ok(pd.payDate === '2026-12-11' && pd.ruleDate === '2026-12-25' && pd.byHand && SI.payDateOf({ payDateOverride: '2026-12-11', payDate: '2026-12-25' }) === '2026-12-11' && SI.payDateOf({ payDate: '2026-12-25' }) === '2026-12-25',
+ok(pd.payDate === '2026-12-11' && pd.ruleDate === '2026-12-24' && pd.byHand && SI.payDateOf({ payDateOverride: '2026-12-11', payDate: '2026-12-24' }) === '2026-12-11' && SI.payDateOf({ payDate: '2026-12-24' }) === '2026-12-24',
   'F11 the server honours the hand-set date (payDateFor / payDateOf); without it, the rule', pd);
 
 /* the stored e-mails the CRM reads (gc_mail_money), shaped by the server above */
@@ -128,7 +128,7 @@ ok(c && c.sub === '' && c.subText === '— pick the sub —' && !/Circle C Farms
 ok(c && c.opts[1] && c.opts[1][0] === '__new' && c.opts[1][1] === '＋ Add Zephyr Demo Builders LLC as a new sub', 'P3 "＋ Add Zephyr Demo Builders LLC as a new sub" is offered', c && c.opts);
 const gb = c && c.radios.find(r => r[0] === 'PJb');
 ok(gb && !gb[1] && /Best guess: Brinkley - CDI \(job has no address on file\)/.test(gb[2]), 'P4 "Best guess: Brinkley - CDI (job has no address on file)" — offered, not ticked', c && c.radios);
-ok(c && /Pays: 2026-12-25/.test(c.text) && /📅|Pay date:/.test(c.text) && c.text.includes('This Friday (' + TF + ')'), 'P5 the card shows Pays: 2026-12-25 (the rule) and the Pay date control', c && c.text.slice(0, 600));
+ok(c && /Pays: 2026-12-24/.test(c.text) && /📅|Pay date:/.test(c.text) && c.text.includes('Friday (' + TF + ')'), 'P5 the card shows Pays: 2026-12-24 (the rule) and the Pay date control', c && c.text.slice(0, 600));
 const invN = () => A.ev(() => (window._crm.invoices || []).length);
 const n0 = await invN();
 await A.ev(() => { const o = document.querySelector('.gc-si-ov'); o.querySelector('input[name="gcsi-j"][value="PJb"]').click(); o.querySelector('[data-si="ok"]').click(); });
@@ -141,7 +141,7 @@ await A.ev(() => { const o = document.querySelector('.gc-si-ov'); o.querySelecto
 await A.ev(tf => { const b = [...document.querySelectorAll('.gc-si-ov [data-gcpo="fri"]')].find(x => x.getAttribute('data-d') === tf); b.click(); }, TF);
 await H.sleep(300);
 c = await card();
-ok(c && c.text.includes('Pays: ' + TF) && /📌 Pay date set by Office[^—]* — Owner: pay it this week/.test(c.text) && /Back to the rule \(2026-12-25\)/.test(c.text), 'P8 This Friday on the card → "Pays: ' + TF + '" + "📌 Pay date set by Office Manager — Owner: pay it this week" + ↺ Back to the rule (2026-12-25)', c && c.text.slice(0, 700));
+ok(c && c.text.includes('Pays: ' + TF) && /📌 Pay date set by Office[^—]* — Owner: pay it this week/.test(c.text) && /Back to the rule \(2026-12-24\)/.test(c.text), 'P8 This Friday on the card → "Pays: ' + TF + '" + "📌 Pay date set by Office Manager — Owner: pay it this week" + ↺ Back to the rule (2026-12-24)', c && c.text.slice(0, 700));
 await A.ev(() => { const o = document.querySelector('.gc-si-ov'); const s = o.querySelector('[data-si="sub"]'); s.value = '__new'; s.dispatchEvent(new Event('change', { bubbles: true })); });
 await H.sleep(200);
 c = await card();
@@ -154,8 +154,8 @@ await H.sleep(1500);
 let inv = await H.waitFor(A, id => (window._crm.invoices || []).find(i => i.mailId === id) || null, RZ.id, 15000);
 const newSub = await H.waitFor(A, () => (window._crm.subs || []).find(z => z.name === 'Zephyr Demo Builders LLC') || null, null, 10000);
 ok(inv && newSub && inv.subId === newSub.id && inv.sub === 'Zephyr Demo Builders LLC' && newSub.email === 'zephyr.demo.builders@gmail.com' && newSub.isSub === true, 'P10 booked with the NEW sub (added to the sub list from the invoice)', { inv: inv && [inv.sub, inv.subId], newSub });
-ok(inv && inv.payDateOverride === TF && inv.payDate === TF && inv.payOver === true && /^Office/.test(inv.payOverBy) && inv.payOverWhy === 'Owner: pay it this week' && inv.payOverAt && inv.payOverRule === '2026-12-25' && inv.status === 'received',
-  'P11 the invoice carries This Friday (who / when / why kept, the rule date 2026-12-25 remembered) and is still "received" — approval required', inv && { o: inv.payDateOverride, by: inv.payOverBy, st: inv.status });
+ok(inv && inv.payDateOverride === TF && inv.payDate === TF && inv.payOver === true && /^Office/.test(inv.payOverBy) && inv.payOverWhy === 'Owner: pay it this week' && inv.payOverAt && inv.payOverRule === '2026-12-24' && inv.status === 'received',
+  'P11 the invoice carries This Friday (who / when / why kept, the rule date 2026-12-24 remembered) and is still "received" — approval required', inv && { o: inv.payDateOverride, by: inv.payOverBy, st: inv.status });
 c = await card();
 ok(c && c.text.includes('pays ' + TF + ' after approval') && /📌 Pay date set by Office/.test(c.text), 'P12 the card confirms: pays ' + TF + ' after approval, 📌 set by Office Manager', c && c.text);
 let pj = await A.ev(() => (window._crm.projects || []).find(p => p.id === 'PJb'));
@@ -169,7 +169,7 @@ await A.ev(() => { const o = document.querySelector('.gc-si-ov'); if (o) o.remov
 console.log('P. ✅ Approvals, the check, ▥ Invoices, back to the rule');
 const iid = inv && inv.id;
 const row = await A.ev(id => { const d = document.createElement('div'); d.innerHTML = window._gcPayOverRow({ src: 'sub', id: id }); return d.innerText.replace(/\s+/g, ' '); }, iid);
-ok(row.includes('Pays: ' + TF) && /📌 Pay date set by Office[^—]* — Owner: pay it this week/.test(row) && /Back to the rule \(2026-12-25\)/.test(row), 'P15 the sub-invoice approval card shows Pays: ' + TF + ' and 📌 who / why', row);
+ok(row.includes('Pays: ' + TF) && /📌 Pay date set by Office[^—]* — Owner: pay it this week/.test(row) && /Back to the rule \(2026-12-24\)/.test(row), 'P15 the sub-invoice approval card shows Pays: ' + TF + ' and 📌 who / why', row);
 const due = await A.ev(async d => { const r = await window._gcChecksDue(d); return r.subs.concat(r.blocked).filter(x => x.sub === 'Zephyr Demo Builders LLC').map(x => [x.payDate, x.why || 'ok']); }, TF);
 ok(due.length === 1 && due[0][0] === TF, 'P16 the ' + TF + ' pay list (_gcChecksDue) has it on ' + TF + ' (' + (due[0] ? due[0][1] : '') + ')', due);
 /* no papers yet: approving is stopped and says which are missing; with COI + W-9 on the sub it goes through */
@@ -190,12 +190,12 @@ const tapped = await A.ev(id => { let b = [...document.querySelectorAll('[data-g
   if (!b) { const d = document.createElement('div'); d.id = 'gcpo-test'; d.innerHTML = window._gcPayOver.invBox(id, false); document.body.appendChild(d); b = d.querySelector('[data-gcpo="reset"]'); } if (!b) return false; b.click(); return true; }, iid);
 await H.sleep(600);
 inv = await A.ev(id => (window._crm.invoices || []).find(i => i.id === id), iid);
-ok(tapped && inv && !inv.payDateOverride && inv.payOver === false && inv.payDate === '2026-12-25' && (inv.payOverLog || []).length === 2 && inv.payOverLog[1].reset, 'P19 ↺ Back to the rule (one tap): pays 2026-12-25 again; both changes kept in payOverLog', inv && { o: inv.payDateOverride, pd: inv.payDate, log: inv.payOverLog });
+ok(tapped && inv && !inv.payDateOverride && inv.payOver === false && inv.payDate === '2026-12-24' && (inv.payOverLog || []).length === 2 && inv.payOverLog[1].reset, 'P19 ↺ Back to the rule (one tap): pays 2026-12-24 again; both changes kept in payOverLog', inv && { o: inv.payDateOverride, pd: inv.payDate, log: inv.payOverLog });
 const chk2 = await A.ev(id => JSON.parse(localStorage.getItem('gc_check_queue') || '[]').filter(c => c.subInvId === id).map(c => c.payDate), iid);
-ok(chk2.length === 1 && chk2[0] === '2026-12-25', 'P20 the drafted (not written) check follows it back to 2026-12-25', chk2);
+ok(chk2.length === 1 && chk2[0] === '2026-12-24', 'P20 the drafted (not written) check follows it back to 2026-12-24', chk2);
 /* Next Friday + Pick a date from the approval card */
 const nx = await A.ev(([id, nf]) => { window._gcPayOver.apply('inv:' + id, nf, 'picked'); const i = (window._crm.invoices || []).find(x => x.id === id); return window._gcPayOver.effective(Object.assign({}, i, window._gcPayOver.state().LOCAL[id])); }, [iid, NF]);
-ok(nx === NF || NF === '2026-12-25', 'P21 Next Friday (' + NF + ') / a picked date work the same way', nx);
+ok(nx === NF || NF === '2026-12-24', 'P21 Next Friday (' + NF + ') / a picked date work the same way', nx);
 await A.ev(id => window._gcPayOver.reset(id), iid);
 
 console.log('P. a known sub is preselected; Change type');
