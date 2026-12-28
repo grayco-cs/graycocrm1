@@ -152,7 +152,7 @@ function marksOf(invId){ var m = {}; for (var i = 1; i < arguments.length; i++) 
 /* a deposit date set by an old copy is no sign that somebody recorded the payment again */
 function isOff(mark, x){ return !!mark && !(s(mark.voidedAt) && rowAt(x.depositedAt ? Object.assign({}, x, { depositedAt: '' }) : x) > s(mark.voidedAt)); }
 /* the rows of two copies as one list; first = the copy that wins a tie; at2 = { key: when the second copy's row was written } */
-function joinRows(invId, first, second, marks, at2){
+function joinRows(invId, first, second, marks, at2, news){   /* news (patch OLDPRIOR2): only one of the two copies knows a payment was taken off */
   var A = keyed(invId, first), B = keyed(invId, second), by = {}, out = [], m = marks || {}; at2 = at2 || {};
   A.forEach(function(e){ by[e.k] = e; out.push(e); });
   var alone = A.filter(function(e){ return !B.some(function(f){ return f.k === e.k; }); });
@@ -166,9 +166,9 @@ function joinRows(invId, first, second, marks, at2){
   var allX = out.map(function(e){ return e.x; }); out = out.filter(function(e){ return !priorTwin(e.x, e.k, allX); });   /* patch PAYTOTAL */
   /* "received before" (one total) next to the very payments it stood for */
   var inA = {}, inB = {}; A.forEach(function(e){ inA[e.k] = 1; }); B.forEach(function(e){ inB[e.k] = 1; });
-  out = out.filter(function(e){ if (!/^PRIOR[-_]/.test(e.k) || (inA[e.k] && inB[e.k])) return true; var there = inA[e.k] ? inB : inA, here = inA[e.k] ? inA : inB;
+  out = out.filter(function(e){ var two = inA[e.k] && inB[e.k]; if (!/^PRIOR[-_]/.test(e.k) || (two && !news)) return true; var there = inA[e.k] ? inB : inA, here = inA[e.k] ? inA : inB;
     var of = out.filter(function(f){ return there[f.k] && !here[f.k] && !payDead(f.x); }).map(function(f){ return f.x; }), no = checkNoOf(e.x); if (no && of.some(checkNoOf) && !of.some(function(x){ return checkNoOf(x) === no; })) return true;   /* patch PAYTOTAL: another check = other money */
-    if (Math.abs(sumRows(of) - payAmt(e.x)) <= 0.004) return false;
+    if (!two && Math.abs(sumRows(of) - payAmt(e.x)) <= 0.004) return false;
     /* patch OLDPRIOR: a line an old page invented to get back to the total from before a payment was taken off */
     var rest = out.filter(function(f){ return f !== e && !payDead(f.x); }).map(function(f){ return f.x; }), offs = Object.keys(m).filter(function(k){ return !out.some(function(f){ return f.k === k; }); }).map(function(k){ return m[k]; });
     return !offTotal(payAmt(e.x) + sumRows(rest), rest, offs); });
@@ -282,7 +282,7 @@ function offTotal(was, live, off){
 }
 function joinPays(win, other){
   var oR = arr(other.payments), oV = arr(other.voidedPayments); if (!oR.length && !oV.length) return win;
-  var id = s(win.id), wR = arr(win.payments), wV = arr(win.voidedPayments), marks = marksOf(id, wV, oV), rows = joinRows(id, wR, oR, marks, other.__at);
+  var id = s(win.id), wR = arr(win.payments), wV = arr(win.voidedPayments), marks = marksOf(id, wV, oV), kW = marksOf(id, wV), kO = marksOf(id, oV), rows = joinRows(id, wR, oR, marks, other.__at, Object.keys(marks).some(function(k){ return !kW[k] || !kO[k]; }));
   var vHave = {}; keyed(id, wV).forEach(function(e){ vHave[e.k] = e.x; });
   var vAll = Object.keys(marks).map(function(k){ return marks[k]; }), vNew = Object.keys(marks).some(function(k){ return !vHave[k] || s(marks[k].voidedAt) > s(vHave[k].voidedAt); });
   var changed = rows.length !== wR.length || rows.some(function(x){ return wR.indexOf(x) < 0; });

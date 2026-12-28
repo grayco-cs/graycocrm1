@@ -60442,6 +60442,8 @@ function _gcsvPayAhead(mine, cloud){
   try{
     var I = window.GCOneSrc && window.GCOneSrc.inv, c = {}, i, r, x, k, kc, hit = false, last; if(!I || !I.payKnown || !Array.isArray(mine) || !Array.isArray(cloud)) return false;
     for(i = 0; i < cloud.length; i++) if(cloud[i] && cloud[i].id != null) c[String(cloud[i].id)] = cloud[i];
+    var pl = function(z){ return (z && Array.isArray(z.payments) ? z.payments : []).filter(function(q){ return q && /^PRIOR[-_]/.test(String(q.id)) && q.status !== 'void'; }); };   /* patch OLDPRIOR2: the office's copy has the line an old page invented, this one does not: send it */
+    for(i = 0; i < mine.length; i++){ r = mine[i]; x = r && c[String(r.id)]; if(!x || !Array.isArray(r.voidedPayments) || !r.voidedPayments.length || !pl(x).length || pl(r).length || I.isDead(x) || I.isDead(r)) continue; k = r.id + '|prior'; if((_gcsvPayTries[k] = (_gcsvPayTries[k] || 0) + 1) <= 10) hit = true; }
     for(i = 0; i < mine.length; i++){
       r = mine[i]; if(!r || !Array.isArray(r.payHistory) || !(x = c[String(r.id)]) || !(k = I.payKnown(r)) || I.isDead(x) || I.isDead(r)) continue;
       kc = I.payKnown(x); last = r.payHistory.filter(function(h){ return h && h.at === k; })[0];
