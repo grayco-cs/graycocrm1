@@ -11696,6 +11696,26 @@ function lsGet(k){ try { return localStorage.getItem(k); } catch (e) { return nu
 function lsSet(k, v){ try { localStorage.setItem(k, v); return true; } catch (e) { return false; } }
 function lsDel(k){ try { localStorage.removeItem(k); } catch (e) {} }
 function safeName(ep){ return String(ep || 'x').replace(/[^0-9A-Za-z]/g, '').slice(0, 40); }
+/* patch NEWPHONE: a brand new phone is not an old computer. NEW = when the CRM was opened here for the first time, with nothing of the company on it.
+   Everything on it since then came from the cloud or was typed by its person: when that was after the fresh start, nothing here can be old. */
+var NEW = 'gc_epoch_new', newAt = 0, newKnown = (async function(){
+  try {
+    if (lsGet(LOCAL) || lsGet(PEND)) return 0;
+    if (+lsGet(NEW)) return (newAt = +lsGet(NEW));
+    for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (/^grayco_/.test(k) && !kept(k) && String(lsGet(k) || '').length > 2) return 0; }
+    var dbs = ['grayco_crm', 'grayco_master', 'grayco_crm_db'];
+    if (indexedDB.databases) { try { var there = (await indexedDB.databases()).map(function(d){ return d && d.name; }); dbs = dbs.filter(function(n){ return there.indexOf(n) >= 0; }); } catch (e) {} }
+    for (var n = 0; n < dbs.length; n++) {
+      var d = await openExisting(dbs[n]); if (!d) continue;
+      try { var sts = Array.prototype.slice.call(d.objectStoreNames);
+        for (var s = 0; s < sts.length; s++) { var os = d.transaction(sts[s], 'readonly').objectStore(sts[s]), rk = req(os.getAllKeys()), rv = req(os.getAll()), keys = await rk, vals = await rv;
+          if (keys.some(function(key, j){ var v = vals[j]; return !idbKept(dbs[n], sts[s], key) && v != null && v !== '' && !(Array.isArray(v) && !v.length); })) return 0; }
+      } finally { try { d.close(); } catch (e) {} }
+    }
+    lsSet(NEW, String(Date.now())); return (newAt = +lsGet(NEW) || 0);
+  } catch (e) { return 0; }
+})();
+function newSince(ep){ var t = Date.parse(String(ep || '')); return !!newAt && isFinite(t) && newAt > t; }   /* a fresh start later than its first day: it does hold older data */
 
 /* ── IndexedDB: the page's own writes stop once this window is known to be out of date ─ */
 var blockIdb = false;
@@ -11919,6 +11939,7 @@ function check(force){
       cloudEpoch = v && v.epoch ? String(v.epoch) : '';
       lastErr = '';
       if (state === 'stale') return state;                      /* once out of date, out of date until reloaded */
+      if (cloudEpoch && !bootLocal) { await newKnown; if (state === 'stale') return state; if (!bootLocal && !lsGet(PEND) && newSince(cloudEpoch) && lsSet(LOCAL, cloudEpoch)) { bootLocal = cloudEpoch; lsDel(NEW); } }   /* patch NEWPHONE: only the mark */
       if (!cloudEpoch || cloudEpoch === bootLocal) { state = 'ok'; checkedAt = Date.now(); }
       else { state = 'stale'; outOfDate('cloud', cloudEpoch, v); }
       return state;
@@ -12017,6 +12038,7 @@ function outOfDate(why, epoch){
 /* another window on this computer started or finished the fresh start: this one is out of date too */
 window.addEventListener('storage', function(e){
   try {
+    if (e.key === LOCAL && e.newValue && !bootLocal && state !== 'stale' && newSince(e.newValue)) { bootLocal = e.newValue; checkedAt = 0; return; }   /* patch NEWPHONE: another window of this new phone got the mark */
     if ((e.key === PEND && e.newValue) || (e.key === LOCAL && e.newValue !== bootLocal)) {
       state = 'stale'; blockIdb = true;   /* its memory holds the old data: nothing more is written from here */
       outOfDate('window', '');
