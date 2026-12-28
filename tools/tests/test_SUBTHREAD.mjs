@@ -13,6 +13,7 @@ const BUILD = path.resolve(process.argv[2] || '.'), SHOTS = process.argv[3] || '
 /* ════ A ════ */
 {
   const ST = require(path.join(BUILD, 'netlify/functions/_lib/subthread.js'));
+  { const d = new Date(); d.setUTCHours(17, 0, 0, 0); while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() + 1); require(path.join(BUILD, 'netlify/functions/_lib/subnotify.js'))._D.now = () => d.getTime(); }   /* a weekday at noon: at night the sub notice waits for 7 AM (quiet hours), so the time the test runs must not decide */
   const JM = [], MAILS = [], TEXTS = []; let RECENT = [];
   const SUB = { id: 'S1', name: 'Zedd Drywall LLC', company: 'Zedd Drywall LLC', email: 'zed@drywall.test', phone: '9015550141' };
   const deps = (o) => Object.assign({
