@@ -86,12 +86,12 @@ try {
       if (m !== 'POST' || !/\/rest\/v1\/gc_kv(\?|$)/.test(url) || !init || typeof init.body !== 'string' || init.body.length < MIN || (init.signal && init.signal.aborted)) return inner.apply(this, arguments);
       var b; try { b = JSON.parse(init.body); } catch (e) { return inner.apply(this, arguments); }
       var rows = Array.isArray(b) ? b : [b];
-      var info = rows.map(function(r){ if (!r || r.key == null || !('value' in r)) return null; var t; try { t = JSON.stringify(r.value); } catch (e) { return null; } return { key: String(r.key), h: fp(String(t)), hb: fpBare(r.value), len: t ? t.length : 0 }; });
+      var info = rows.map(function(r){ if (!r || r.key == null || !('value' in r)) return null; var t; try { t = JSON.stringify(r.value); } catch (e) { return null; } return { key: String(r.key), h: fp(String(t)), hb: fpBare(r.value), len: t ? t.length : 0, up: r.updated_at }; });
       var self = this, args = arguments, pref = ''; try { pref = String(new Headers(init.headers || undefined).get('Prefer') || ''); } catch (e) {}
       var cand = info.filter(function(x){ return !!x; });
       var learn = function(sentInfo){
         var ks = sentInfo.filter(Boolean).map(function(x){ return x.key; }); if (!ks.length) return;
-        stamps(url, init, ks).then(function(st){ if (!st) return; sentInfo.forEach(function(x){ if (x && st[x.key]) { K[x.key] = { h: x.h, hb: x.hb, at: String(st[x.key]), t: Date.now() }; S.learned++; } }); save(); });
+        stamps(url, init, ks).then(function(st){ if (!st) return; sentInfo.forEach(function(x){ if (x && st[x.key] && x.up && tsEq(st[x.key], x.up)) { K[x.key] = { h: x.h, hb: x.hb, at: String(st[x.key]), t: Date.now(), own: 1 }; S.learned++; }   /* patch SAMEOWN: the time this upload carried, else a colleague's save landed behind it */ else if (x) delete K[x.key]; }); save(); });
       };
       var send = function(keepRows, keepInfo){
         var a2 = args;
@@ -108,11 +108,11 @@ try {
         return Promise.all(info.map(function(x){
           if (!x || !st[x.key]) return false;
           var k = K[x.key];
-          if (k && tsEq(st[x.key], k.at)) return same(x, k);
+          if (k && (k.own || /^doc:/.test(x.key)) && tsEq(st[x.key], k.at)) return same(x, k);
           return pulled(x.key, st[x.key]).then(function(row){
             if (!row) return false;
             var t; try { t = JSON.stringify(row.value); } catch (e) { return false; }
-            var kc = { h: fp(String(t)), hb: fpBare(row.value), at: String(st[x.key]), t: Date.now() };
+            var kc = { h: fp(String(t)), hb: fpBare(row.value), at: String(st[x.key]), t: Date.now(), own: 1 };
             K[x.key] = kc; save();
             return same(x, kc);
           }, function(){ return false; });
