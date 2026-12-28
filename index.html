@@ -65253,6 +65253,7 @@ console.log("[GC] Business Brain components loaded:", !!window.GrayCoBrain, !!wi
   function isPM(u){ return u && String(u.role||'').toLowerCase().indexOf('project manager')===0; }
   function fmt(n){ return '$'+Math.round(Math.abs(parseFloat(n)||0)).toLocaleString(); }
 
+  var UNSENT=[];
   function lines(){
     var u=me(); var name=(u.name||'').split(' ')[0]||'there';
     var out=[]; var projs=(crm().projects)||[]; var invs=(crm().invoices||crm().invs||[]);
@@ -65295,8 +65296,9 @@ console.log("[GC] Business Brain components loaded:", !!window.GrayCoBrain, !!wi
 
     // 2b) MY invoices that were CREATED but NOT yet marked sent — alert until sent.
     try{
+      UNSENT=[];
       var myUnsent=invs.filter(function(iv){
-        if(!iv) return false;
+        if(!iv || iv.type==='sub' || iv.type==='vendor' || iv.type==='supplier') return false;   /* patch UNSENTGO: a bill we got is not ours to send */
         var st=String(iv.status||'').toLowerCase();
         var isUnsent=(st==='draft'||st===''||st==='open') || !iv.sentDate;
         if(!isUnsent) return false;
@@ -65306,6 +65308,7 @@ console.log("[GC] Business Brain components loaded:", !!window.GrayCoBrain, !!wi
         var onMyJob=mine.some(function(p){ return p && (iv.pid===p.id||iv.projectId===p.id||iv.project===p.name); });
         return byMe||onMyJob;
       });
+      UNSENT=myUnsent;
       if(myUnsent.length){
         out.push({icon:'📤', text:myUnsent.length+' invoice'+(myUnsent.length>1?'s':'')+' made but NOT sent yet — send & mark as sent', warn:true, open:'_gcOpenUnsentInvoices'});
       }
@@ -65362,7 +65365,7 @@ console.log("[GC] Business Brain components loaded:", !!window.GrayCoBrain, !!wi
     bg.style.cssText='position:fixed;inset:0;z-index:100030;background:rgba(8,15,28,.65);display:flex;align-items:center;justify-content:center;padding:18px;font-family:Inter,sans-serif';
     bg.onclick=function(e){ if(e.target===bg) bg.remove(); };
     var rows=data.out.map(function(l){
-      var opener = l.open ? ('window.'+l.open+'&&window.'+l.open+'();document.getElementById(\'_dailyDig\').remove()') : '';
+      var opener = l.open ? ('window.'+l.open+'&&window.'+l.open+'();var d=document.getElementById(\'_dailyDig\');if(d)d.remove()') : '';
       return '<div '+(opener?('onclick="'+opener+'" style="cursor:pointer;'):'style="')+'display:flex;gap:10px;align-items:center;padding:10px 12px;border-radius:9px;margin-bottom:7px;background:'+(l.warn?'#fff7ed':'#f0fdf4')+';border:1px solid '+(l.warn?'#fed7aa':'#bbf7d0')+'">'
         +'<span style="font-size:17px">'+l.icon+'</span>'
         +'<span style="font-size:13px;color:#1e293b;font-weight:'+(l.warn?'600':'500')+'">'+esc(l.text)+'</span>'
@@ -65404,8 +65407,14 @@ console.log("[GC] Business Brain components loaded:", !!window.GrayCoBrain, !!wi
 
   try{
     window._gcOpenUnsentInvoices = function(){
-      try{ if(window._setView){ window._setView('invoices'); } }catch(e){}
       var d=document.getElementById('_dailyDig'); if(d) d.remove();
+      /* __GC_PATCH_UNSENTGO__ — no Invoices page for this person: the invoice's own job, at its Invoices */
+      try{ if(typeof window._gcViewAllowed==='function' && !window._gcViewAllowed('invoices') && typeof window._navToJob==='function'){
+        lines(); var iv=UNSENT[0], pid=iv && (iv.pid||iv.projectId);
+        if(!pid && iv && iv.project) pid=(((crm().projects)||[]).filter(function(p){ return p && p.name===iv.project; })[0]||{}).id;
+        if(pid){ window._navToJob(pid); setTimeout(function(){ try{ window._gcOpenJobTab(pid,'invoices'); }catch(e){} }, 900); return; }
+      } }catch(e){}
+      try{ if(window._setView){ window._setView('invoices'); } }catch(e){}
     };
   }catch(e){}
   console.log('[GC] Smart daily digest ready.');
