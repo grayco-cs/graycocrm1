@@ -547,8 +547,10 @@ if (!NO_BROWSER) {
       const ct = await txt(p, '.gcps-card');
       ok('C ' + tag + ': the ✅ Approvals card shows what they typed, the job and what matched; the default Approve / Don\'t approve are replaced', /They typed/.test(ct) && /Sample Roof/.test(ct) && /✓ Name/.test(ct) && /✓ Address/.test(ct) && !(await p.isVisible('._ap2Yes')) && !(await p.isVisible('._ap2No')), ct);
       if (tag === 'phone') {
+        const pz = KV.gc_automation_pause; delete KV.gc_automation_pause;   /* before January 4 the "you are in" e-mail is held: the card must say so (patch PORTALHELD) */
         await p.click('[data-gcps-c=approve]');
         ok('C phone: the job\'s PM taps ✅ Approve — let them in → approved (granted to the job)', !!(await waitFor(async () => rowOf('riley.crm@freemail.test').status === 'granted' && /Approved/.test(await txt(p, '.gcps-card')), 30000)), await txt(p, '.gcps-card'));
+        ok('C phone: …and the card does not claim an e-mail went out while it is held', !!(await waitFor(async () => /did NOT go out/.test(await txt(p, '.gcps-card')))) && !/e-mail went out/.test(await txt(p, '.gcps-card')), await txt(p, '.gcps-card')); KV.gc_automation_pause = pz;
       } else {
         await p.click('[data-gcps-c=other]');
         await p.fill('[data-gcps-q]', 'Birch');

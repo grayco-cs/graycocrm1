@@ -301126,6 +301126,7 @@ function decorateCards(){
 }
 function after(aq, j, okMsg){
   NOTE[aq] = j.ok ? (j.scheduled ? s(j.say) || '⏰ Approved — it goes out in its turn (customers: 9 AM–5 PM).' : okMsg) : '⚠ ' + (j.error || 'Try again.');
+  if (j.ok && !j.scheduled && (j.held || j.pauseHeld) && /^✅/.test(okMsg)) NOTE[aq] = '✅ Let in — they can sign in now. ⚠ The e-mail that tells them did NOT go out (messages to customers start January 4): call or text them yourself.';   /* patch PORTALHELD */
   PICK[aq] = j.ok ? null : PICK[aq];
   loadCard(aq, true);
   try { if (W._gcApprovalsRefresh) ST.call(W, function(){ Promise.resolve(W._gcApprovalsRefresh()).then(decorateCards, function(){}); }, 400); } catch (e) {}
