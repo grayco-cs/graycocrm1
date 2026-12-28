@@ -69,6 +69,7 @@ const P = {
     seed('000450'); const all = await Promise.all([...Array(200)].map((_, i) => go(String(i + 300).padStart(6, '0')))); ok(all.every(x => x === 400) && get().data.emailUnverified === true, 'a sign-up code: many tries at the same moment count too');
     seed('777001'); for (let i = 0; i < 4; i++) await go('11111' + i); ok(await go('777001') === 200, 'four typing mistakes, then the right code: in');
     const A = F.fn('agency').handler; for (const t of ['T_FIELD', 'T_SUPER']) ok((await A(F.ev({ op: 'dashboard' }, t), {})).statusCode === 403, 'the company sales page is not for ' + t); ok((await A(F.ev({ op: 'dashboard' }, 'T_OFFICE'), {})).statusCode < 300, 'and still opens for the office');
+    F.login('T_BOOK', 'book@grayco-cs.com'); F.T.gc_staff.push({ email: 'book@grayco-cs.com', name: 'Made Up Book', role: 'staff', profile: 'office', active: true }); ok((await A(F.ev({ op: 'dashboard' }, 'T_BOOK'), {})).statusCode === 200, 'also for an office person whose role is kept only in Team access');
     const D = require('../../netlify/functions/_lib/doorguard.js'), b = { message: 'data: <img src=x onerror=1> hi', id: 'a' }; D.cleanBody(b); ok(!/<img/.test(b.message), 'a text that begins with "data:" is a text'); }
   ,files: async () => { let D = null; try { D = require('../../netlify/functions/_lib/doorguard.js'); } catch (e) {} const f = D && D.fileHeaders;
     ok(!!f && !f('text/html') && !f('image/svg+xml') && !f('application/xhtml+xml'), 'an uploaded page or drawing file with code in it is not handed on from our address');

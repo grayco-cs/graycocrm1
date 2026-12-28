@@ -118,7 +118,7 @@ exports.handler = async function(event){
       let data = {}; try { data = await require('./_lib/mkt.js').crmData(['users']); } catch (e) {}
       const role = require('./_lib/mkt.js').roleOf(st, data);
       /* patch DOORGUARD: the marketing page (company-wide sales and spend) by ROLE: admins, the office and marketing */
-      if (role !== 'admin' && role !== 'office' && role !== 'marketing' && !require('./_lib/staff-role.js').isAdmin(st)) { const U = (data && data.users || []).filter(function(u){ return u && String(u.email || '').toLowerCase() === st.email && u.active !== false; });
+      if (role !== 'admin' && role !== 'office' && role !== 'marketing' && !(await require('./_lib/doorguard.js').mayOf(st, data)).office) { const U = (data && data.users || []).filter(function(u){ return u && String(u.email || '').toLowerCase() === st.email && u.active !== false; });
         if (!Array.isArray(data.users)) return reply(503, headers, { ok: false, error: 'The team list could not be read just now. Try again in a minute.' });
         if (!U.some(function(u){ return /marketing/i.test(String(u.role || '') + ' ' + String(u.title || '')); })) return reply(403, headers, { ok: false, error: 'This page is for marketing, the office and the admins.' }); }
       who = { kind: 'staff', email: st.email, name: st.name || st.email, company: 'GrayCo', admin: role === 'admin' || require('./_lib/staff-role.js').isAdmin(st), role: role };   /* patch AUTHFIX */
