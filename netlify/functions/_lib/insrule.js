@@ -122,11 +122,13 @@ function personName(v){
 /* a phone number out of its box: the number (and extension), never the words around it */
 function phoneOnly(v){ var m = /(?:\+|\()?\d[\d\s().-]{5,18}\d(?:\s*(?:x|ext\.?|#)\s*\d{1,6})?/i.exec(s(v)); return m ? m[0].trim() : ''; }
 function adjOf(r){
+  function adjLine(t){ var c = { name: '', phone: '', email: '' }, q = /^(.*[a-z.)])[ ,]+(\(?\d{3}\)?[ .-]?\d{3}[ .-]?\d{4})$/i.exec(s(t)); if (q && !/ · /.test(t) && personName(q[1])) t = q[1] + ' · ' + q[2];   /* "Ada Adjuster 901-555-0177" */
+    s(t).split(' · ').map(s).filter(Boolean).forEach(function(v){ if (/^\S+@\S+\.\S+$/.test(v)) c.email = c.email || v; else if (v.replace(/\D/g, '').length >= 10 && !/[a-z]{4,}/i.test(v)) c.phone = c.phone || v; else if (!c.name) c.name = personName(v); });
+    return c; }
   r = obj(r); var x = obj(r.leadExtra), a = obj(r.adjuster), o = { name: s(a.name) || s(r.adjusterName) || s(x.adjusterName) || s(r.adjuster), phone: s(a.phone) || s(r.adjusterPhone) || s(x.adjusterPhone), email: s(a.email) || s(r.adjusterEmail) || s(x.adjusterEmail) };
   if (o.name || o.phone || o.email) return o;
-  var m = words(r).map(function(w){ return /(?:^|\n)\s*Adjuster:[ \t]*([^\n]{2,200})/i.exec(w); }).filter(Boolean)[0]; if (!m) return o;
-  m[1].split(' · ').map(s).filter(Boolean).forEach(function(v){ if (/^\S+@\S+\.\S+$/.test(v)) o.email = o.email || v; else if (v.replace(/\D/g, '').length >= 10 && !/[a-z]{4,}/i.test(v)) o.phone = o.phone || v; else if (!o.name) o.name = personName(v); });
-  return o.phone || o.email ? o : { name: '', phone: '', email: '' };   /* a remark that starts with "Adjuster:" is not an adjuster: his line has a phone or an e-mail */
+  var best = null; words(r).forEach(function(w){ var re = /(?:^|\n)[ \t]*Adjuster:[ \t]*([^\n]{2,200})/gi, m, c; while ((m = re.exec(w))) { c = adjLine(m[1]); if (!c.phone && !c.email) continue; if (best && best.name && c.name === best.name) { best.phone = best.phone || c.phone; best.email = best.email || c.email; } else if (!best || (!best.name && c.name)) best = c; } });   /* patch ADJLINE: every such line, not only the first (the e-mail's own words come before ours) */
+  return best || o;   /* a remark that starts with "Adjuster:" is not an adjuster: his line has a phone or an e-mail */
 }
 /* what the job made from a claim lead takes along, in the names the job page uses; {} = a normal lead, its job stays as it was */
 function toJob(l){
