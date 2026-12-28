@@ -297,10 +297,11 @@ function snapOf(L, list){ var m = {}; for (var i = 0; i < list.length; i++) { va
 var WAS = {};   /* patch OLDROW: list → id → the last few copies written here, before the present one */
 function takeable(f, v){ if (META.test(f) || AUTOF.test(f)) return false; if (v !== undefined && v !== null && typeof v === 'object') { if (Array.isArray(v) ? f !== 'payments' : !/^(payInfo|amtCheck|_archived|payOverride)$/.test(f)) return false; } return canon(v).length <= MAXV; }
 /* patch OLDCOPY: the screen is a step behind on this very record and a person changed something else on it: a field nobody changed on this page keeps the newer value from the office */
+function was(L, id, r, p){ var h = WAS[L] && WAS[L][id], b, u = s(r.updatedAt); if (!h || !h.length || Date.now() - (h.t || 0) > 5000) return false; b = body(r); if (h.indexOf(b) < 0) return false; return !(u > s(p.updatedAt)) || (Math.abs(Date.now() - (Date.parse(u) || 0)) < 250 && !fromMerge(L, id, b)); }   /* patch LATEROW: word for word an earlier copy, with no newer time (or stamped by this very write), not a colleague's change back*/
 function theirs(L, list){
   var prev = SNAP[L], TK = W._gcTypedKeep, out = null; if (!prev || !TK || !TK.notSaid) return list;
   for (var i = 0; i < list.length; i++) { var r = list[i], id = rid(L, r), p = id && prev[id] && prev[id].r, o = null; if (!p || p === r) continue;
-    for (var f in p) { var a = p[f], b = r[f]; if (a === b || a === undefined || a === null || typeof a === 'object' || (b && typeof b === 'object') || !takeable(f, a) || !TK.notSaid(L, id, f, b, p.updatedAt)) continue; o = o || Object.assign({}, r); o[f] = a; }
+    for (var f in p) { var a = p[f], b = r[f]; if (a === b || a === undefined || a === null || typeof a === 'object' || (b && typeof b === 'object') || !takeable(f, a) || !(TK.notSaid(L, id, f, b, p.updatedAt) || (was(L, id, r, p) && TK.saidIt && !TK.saidIt(L, id, f, b)))) continue; o = o || Object.assign({}, r); o[f] = a; }
     if (o) { if (s(o.updatedAt) < s(p.updatedAt)) o.updatedAt = p.updatedAt; out = out || list.slice(); out[i] = o; STATS.theirs = (STATS.theirs || 0) + 1; } }
   return out || list;
 }
@@ -308,7 +309,7 @@ function record(L, list){
   var prev = SNAP[L], next = snapOf(L, list), H = WAS[L] || (WAS[L] = {}), old = {}; SNAP[L] = next;
   if (prev) Object.keys(next).forEach(function(id){ var p = prev[id], x = next[id]; if (!p || p.b === x.b) return;
     if (p.u && x.u && x.u < p.u && H[id]) old[id] = H[id].map(function(b){ return jparse(b, {}); });   /* patch OLDROW: a row older than the one it replaces, from a screen that is a moment behind */
-    H[id] = [p.b].concat(arr(H[id]).filter(function(b){ return b !== p.b; })).slice(0, 4); });
+    H[id] = [p.b].concat(arr(H[id]).filter(function(b){ return b !== p.b; })).slice(0, 4); H[id].t = Date.now(); });
   if (!prev || !personWindow(L) || Date.now() < (W.__gcNotPersonUntil || 0)) return null;   /* an automatic fix running says so */
   var ch = [];
   Object.keys(next).forEach(function(id){ var p = prev[id]; if (p && p.b !== next[id].b) ch.push(id); });
