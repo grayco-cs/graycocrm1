@@ -192,6 +192,14 @@ function lineFix(id, y){
   if (!out) return y;
   out.sort(function(a, b){ return s(a && a.at) < s(b && b.at) ? -1 : s(a && a.at) > s(b && b.at) ? 1 : 0; }); return Object.assign({}, y, { payHistory: out.slice(-30) });
 }
+/* patch PAYSUM: the kept totals of a part paid bill say less than its payment lines (two people at once): they follow the lines. Fully paid, void and refunds: never touched here */
+function paySums(r){
+  var I = IV(); if (!I || !I.rows || I.paid(r) || I.isDead(r)) return r; var L = I.rows(r), A = I.amount(r), t = 0, num = function(v){ return Number(v) || 0; }; if (!L.length || !(A > 0)) return r;
+  for (var i = 0; i < L.length; i++) { var a = num(L[i].amount != null && L[i].amount !== '' ? L[i].amount : L[i].amt); if (a < 0) return r; t += a; } t = Math.round(t * 100) / 100;
+  if (!(t > 0.004) || t > A - 0.005 || r.openBalance == null || r.openBalance === '') return r; var ob = num(r.openBalance), ap = num(r.amountPaid);
+  if (!(ap < t - 0.005) || Math.abs(ap + ob - A) > 0.005) return r;   /* only totals that agree with each other and leave a line out */
+  var o = Object.assign({}, r, { amountPaid: t, partialPaid: t, openBalance: Math.round((A - t) * 100) / 100 }); if (/^(approved|sent|)$/.test(low(r.status))) o.status = 'partial'; return o;
+}
 /* the invoice with every payment fact on it; the entry older pages read follows */
 function payFix(id, r){
   var I = IV(); if (!I) return r; var F = payFacts(id, r); if (!F && !arr(r.voidedPayments).length) return r;
@@ -200,7 +208,9 @@ function payFix(id, r){
   var y = F ? I.join(r, F) : r;
   /* patch PAYTOTAL: a "paid before" row that is one of the real payments is taken off for every page, also an older one */
   if (F && I.priorTwin) F.payments.forEach(function(x){ if (I.priorTwin(x, s(x.id), arr(y.payments))) { var pz = nowIso(); if (payPut(id, s(x.id), Object.assign({}, x, { status: 'void', voidWhy: 'The same payment as the one with its own line', voidedAt: pz }), true, pz, 'someone')) n++; } });
-  var M = DL.invs && DL.invs[id], E = M && M.payments;
+  var M = DL.invs && DL.invs[id], E = M && M.payments, sm = paySums(y);
+  if (sm !== y) { if (y === r) sm.updatedAt = new Date((Date.parse(s(r.updatedAt)) || Date.now()) + 1).toISOString(); y = sm;   /* patch PAYSUM */
+    if (M) ['amountPaid', 'partialPaid', 'openBalance', 'status'].forEach(function(f){ if (!M[f] || canon(M[f].v) === canon(y[f])) return; var ta = nowIso(), h = M[f].h; if (ta <= s(M[f].at)) ta = new Date((Date.parse(s(M[f].at)) || 0) + 1).toISOString(); M[f] = entry(y[f], ta, s(M[f].by), M[f].src); if (h !== undefined) M[f].h = h; M[f].pf = 1; n++; }); }
   if (E && canon(E.v) !== canon(arr(y.payments))) { var at0 = s(E.at0) || s(E.at), now = nowIso(); if (now <= s(E.at)) now = new Date((Date.parse(s(E.at)) || 0) + 1).toISOString();
     Object.keys(M).forEach(function(f){ if (f !== 'payments' && !(MONEYF[f] && (M[f].pf || s(M[f].at) <= at0))) return; M[f] = entry(f === 'payments' ? arr(y.payments) : y[f], now, s(M[f].by), M[f].src); if (paySeen('invs', f)) M[f].h = I.payKnown(y);   /* patch PAYKEEP */ if (f === 'payments') { M[f].at0 = at0; M[f].j = 1; } else M[f].pf = 1; }); n++; }   /* at0 = when a person saved it; pf = follows the payments */
   if (n) { DIRTY = true; if (!payFix.t) payFix.t = later(function(){ payFix.t = 0; saveLocal(); schedulePush(); }, 50); }
