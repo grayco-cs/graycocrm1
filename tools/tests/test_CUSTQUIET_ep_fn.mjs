@@ -52,6 +52,7 @@ global.fetch = async function(url, init = {}){
   return J(404, {});
 };
 const P = require(path.join(SRC, '_lib/pause.js')); P.install();
+require(path.join(SRC, '_lib/newcust.js'))._t.set({ off: true });   /* the new-customers-only rule has its own test (test_NEWONLY_fn); this one is about the hours */
 const CQ = require(path.join(SRC, '_lib/custquiet.js'));
 const EP = require(path.join(SRC, 'cust-quiet.js'));
 setKv('gc_automation_pause', { on: false }); setKv('users', []); setKv('projects', []); setKv('gc_job_messages', '[]'); P.reset();

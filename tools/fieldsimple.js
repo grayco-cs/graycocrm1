@@ -474,7 +474,7 @@ function photoRecs(pid){
 function photoItem(r, asDoc){
   var cu = r.source === 'customer';
   return { k: cu ? 'cphoto' : 'photo', id: s(r.id), key: (cu ? 'cphoto:' : 'photo:') + s(r.id), g: asDoc ? 'photos' : 'photos', t: (cu ? '📱 From the customer' : (s(r.tag) || 'Photo')) + (s(r.note) ? ' — ' + s(r.note).slice(0, 60) : ''),
-    sub: [s(r.by), s(r.at).slice(0, 10)].filter(Boolean).join(' · '), at: s(r.at), ref: s(r.ref), thumb: s(r.thumbRef || r.ref), file: true, photo: true, shown: photoCust(r), custOk: photoCust(r), subOk: photoSubs(r),
+    sub: [s(r.by), hereDay(r.at)].filter(Boolean).join(' · '), at: s(r.at), ref: s(r.ref), thumb: s(r.thumbRef || r.ref), file: true, photo: true, shown: photoCust(r), custOk: photoCust(r), subOk: photoSubs(r),
     name: (s(r.fileName) || ((s(r.tag) || 'photo') + ' ' + s(r.at).slice(0, 10) + ' ' + s(r.id).slice(-4) + '.jpg')).replace(/[\\/:*?"<>|]+/g, '-'), d: { name: s(r.fileName), type: 'image/jpeg', tag: s(r.tag), labels: r.labels, source: s(r.source) } };
 }
 function jobSubs(p){
@@ -498,7 +498,7 @@ function filesSheet(pid, kind){
   var canAdd = docs && !!(W._gcPostDoc && (!W._gcPostDoc.canPost || W._gcPostDoc.canPost()));
   var top = docs ? (canAdd ? '<button type="button" class="pri" data-fs-d="add">＋ Add documents</button>' : '') + '<button type="button" data-fs-d="zip">⬇️ Download all</button>' + (W._gcCloseout ? '<button type="button" data-gccl-open="' + esc(pid) + '">📦 Closeout</button>' : '')   /* CLOSEOUT */
     : '<button type="button" class="pri" data-fs-d="cam">📷 Take photos</button><button type="button" data-fs-d="zip">⬇️ Download all</button>';
-  var o = sheet((docs ? '📄 Documents — ' : '📸 Photos — ') + s(p.name), '<div class="dacts">' + top + '</div><div class="st" data-fs-st role="status"></div><div data-fs-docs><div class="m">' + (docs ? 'Loading every paper on this job…' : 'Loading the job\'s photos…') + '</div></div><div data-fs-log></div>',
+  var o = sheet((docs ? '📄 Documents — ' : '📸 Photos — ') + s(p.name), '<div class="dacts">' + top + '</div><div class="st" data-fs-st role="status"></div><div data-fs-docs><div class="m">' + (docs ? 'Loading every paper on this job…' : 'Loading the job\'s photos…') + '</div></div>' + (docs && W._gcOnePlan ? W._gcOnePlan.slot({ project: s(pid) }) : '') /* patch ONEPLAN */ + '<div data-fs-log></div>',
     '<span class="selbar" data-fs-selbar hidden><b data-fs-seln>0</b><button type="button" data-fs-d="sdl">⬇️</button><button type="button" data-fs-d="spr">🖨</button><button type="button" data-fs-d="smail">✉️</button><button type="button" data-fs-d="stext">💬</button></span>');
   o.setAttribute('data-fs-files', kind); o.setAttribute('data-fs-pid', s(pid));
   FSV = { o: o, pid: s(pid), kind: kind, items: [], sel: {} };
@@ -519,7 +519,7 @@ function filesSheet(pid, kind){
     if (a === 'spr') return printDoc(o, selected(), p);
     if (a === 'smail' || a === 'stext') return shareSheet(a === 'smail' ? 'mail' : 'text', selected(), p);
     if (!it) return;
-    if (a === 'view') return viewDoc(it, p);
+    if (a === 'view') return viewDoc(it, p, o);
     if (a === 'dl') return dlDoc(o, it);
     if (a === 'print') return printDoc(o, [it], p);
     if (a === 'mail' || a === 'text') return shareSheet(a, [it], p);
@@ -535,7 +535,7 @@ function docsHtml(L){
     h += '<div class="k">' + esc(g[1]) + ' (' + l.length + ')</div>' + l.map(function(it){
       var dl = it.file || it.big, pr = it.file && !it.big, sd = sendable(it);
       return '<div class="doc" data-fs-key="' + esc(it.key) + '"><div class="dt"><label class="ck"><input type="checkbox" data-fs-ck="' + esc(it.key) + '"' + (sd || dl ? '' : ' disabled') + ' aria-label="Select ' + esc(it.t) + '"></label>' +
-        '<button type="button" class="t" data-fs-d="view">' + esc(it.t) + '<small>' + esc([it.sub, it.at ? s(it.at).slice(0, 10) : ''].filter(Boolean).join(' · ')) + (it.shown ? ' · <span class="vis">👁 Customer sees it</span>' : '') + '</small></button></div>' +
+        '<button type="button" class="t" data-fs-d="view">' + esc(it.t) + '<small>' + esc([it.sub, it.at ? hereDay(it.at) : ''].filter(Boolean).join(' · ')) + (it.shown ? ' · <span class="vis">👁 Customer sees it</span>' : '') + '</small></button></div>' +
         '<div class="b">' + (it.url && !dl ? '<a href="' + esc(it.url) + '" target="_blank" rel="noopener">🔗 Open</a>' : '<button type="button" data-fs-d="dl"' + (dl ? '' : ' disabled') + '>⬇️ Download</button>') +
         '<button type="button" data-fs-d="print"' + (pr || it.k === 'paper' ? '' : ' disabled') + '>🖨 Print</button>' +
         '<button type="button" data-fs-d="mail"' + (sd ? '' : ' disabled') + '>✉️ E-mail</button><button type="button" data-fs-d="text"' + (sd ? '' : ' disabled') + '>💬 Text</button>' + (W._gcDocEdit ? W._gcDocEdit.rowBtn(it, 'data-gcde-fs', 'grid-column:1/-1') : '') + '</div></div>';   /* DOCEDIT: ✏️ Edit (an estimate / invoice / change order / pay app: its own editor) */
@@ -570,12 +570,20 @@ function selPaint(o){
 }
 function logPaint(o, p){
   var q = proj(p.id) || p, seen = {}, L = arr(q.shareLog).concat(arr(S.shares).filter(function(x){ return x.pid === s(p.id); })).filter(function(x){ if (seen[x.id]) return false; seen[x.id] = 1; return true; }).slice(-8).reverse(), box = o.querySelector('[data-fs-log]'); if (!box) return;
-  box.innerHTML = L.length ? '<div class="k">Sent from here</div>' + L.map(function(x){ return '<div class="m">' + (x.via === 'text' ? '💬 ' : '✉️ ') + esc(s(x.at).slice(0, 16).replace('T', ' ')) + ' · ' + esc(x.by) + ' → ' + esc(x.toName || x.to) + ' (' + esc(x.audience) + '): ' + esc(arr(x.docs).map(function(d){ return d.name; }).join(', ')) + '</div>'; }).join('') : '';
+  box.innerHTML = L.length ? '<div class="k">Sent from here</div>' + L.map(function(x){ return '<div class="m">' + (x.via === 'text' ? '💬 ' : '✉️ ') + esc(x.at && !isNaN(new Date(x.at)) ? new Date(x.at).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '') + ' · ' + esc(x.by) + ' → ' + esc(x.toName || x.to) + ' (' + esc(x.audience) + '): ' + esc(arr(x.docs).map(function(d){ return d.name; }).join(', ')) + '</div>'; }).join('') : '';
 }
 function blobOf(it){ var F = FD(); if (F && F.blobOf) return F.blobOf(it); if (it.ref && typeof W._gcFileBlob === 'function') return Promise.resolve(W._gcFileBlob(it.ref)); return Promise.reject(new Error('the file store is not on this phone')); }
 function saveBlob(b, n){ var F = FD(); if (F && F.saveBlob) return F.saveBlob(b, n); var u = URL.createObjectURL(b), a = D.createElement('a'); a.href = u; a.download = n; a.style.display = 'none'; D.body.appendChild(a); a.click(); later(function(){ a.remove(); URL.revokeObjectURL(u); }, 60000); }
-function viewDoc(it, p){
-  if (it.url && !it.file) { try { W.open(it.url, '_blank', 'noopener'); } catch (e) {} return; }
+/* patch PLANOPEN: the tab is opened with the tap (a phone blocks one opened later), the address follows */
+function openPlan(o, it){
+  var w = null; try { w = W.open('', '_blank'); if (w) w.opener = null; } catch (e) {} stat(o, 'Opening ' + esc(it.name || it.t) + '…');
+  W.fetch('/.netlify/functions/bigplans', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() }, body: JSON.stringify({ action: 'sign', id: it.id }) }).then(function(r){ return r.json(); }).then(function(r){
+    if (!r || !r.ok || !r.url) throw new Error((r && r.error) || 'no link'); if (w && !w.closed) w.location.href = r.url; else FD().saveUrl(r.url, it.name); stat(o, '✓ ' + esc(it.name || it.t) + ' is open in its own tab.', 'ok');
+  }).catch(function(e){ try { if (w) w.close(); } catch (x) {} stat(o, 'Could not open ' + esc(it.name || it.t) + (W.navigator.onLine === false ? ' — no signal. Try again when you have one.' : ' — ' + esc(s(e && e.message))), 'warn'); });
+}
+function viewDoc(it, p, o){
+  if (it.big && o) return openPlan(o, it);
+  if (it.url && !it.ref && !(it.d && /^data:/.test(s(it.d.data)))) { try { W.open(it.url, '_blank', 'noopener'); } catch (e) {} return; }
   if (it.k === 'paper' && W._gcDocLib && W._gcDocLib.open) { W._gcDocLib.open(it.id, s(p.id)); return; }
   var nm = it.name || it.t, ty = s(it.d && (it.d.type || it.d.mime));
   if (it.ref && W._gcViewer) { W._gcViewer.open({ ref: it.ref, name: nm, type: ty }); return; }
@@ -1038,6 +1046,7 @@ function css2(){
   (D.head || D.documentElement).appendChild(st);
 }
 function dayOf(v){ return s(v).slice(0, 10); }
+function hereDay(v){ v = s(v); if (!/T.*(Z|[+-]\d\d:?\d\d)$/.test(v)) return v.slice(0, 10); var d = new Date(v); return isNaN(d) ? v.slice(0, 10) : d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }   /* patch PHONEDAY: the day where the person is */
 function niceDue(d){ d = dayOf(d); if (!d) return ''; var t = ymdLocal(); if (d < t) return 'over'; if (d === t) return 'today'; return 'later'; }
 function shortDay(d){ try { return new Date(dayOf(d) + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }); } catch (e) { return dayOf(d); } }
 

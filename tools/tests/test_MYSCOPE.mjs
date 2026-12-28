@@ -43,6 +43,7 @@ function seed(){
     { id: 'MS_J1', name: 'Alpha Clinic', client: 'Alpha Co', status: 'active', pm: 'Other PM', estimator: 'Demo Estimator', createdAt: at },
     { id: 'MS_J2', name: 'Beta School', client: 'Beta Co', status: 'active', pm: 'Demo PM', estimator: 'Other Estimator', createdAt: at },
     { id: 'MS_J3', name: 'Gamma Shop', client: 'Gamma Co', status: 'active', pm: 'Other PM', createdAt: at }]);
+  H.cset('estimates', ESTS.concat([{ id: 'MS_E5', name: 'Zeta draft', savedAt: at, total: 5000 }]).map(e => Object.assign({ status: 'Draft', createdAt: at, updatedAt: at, lines: [{ id: 'l1', desc: 'Made-up line', qty: 1, unit: 'EA', cost: e.total, price: e.total }] }, e)));
   const L = (id, o) => Object.assign({ id, stage: 'New Lead', createdAt: at, updatedAt: at }, o);
   H.cset('leads', [
     L('MS_L1', { client: 'Lead One Bid', name: 'County office bid (GC: Demo Builders)', gc: 'Demo Builders', bidDue: due, leadKind: 'Commercial', estimator: 'Demo Estimator', estimatorEmail: EST }),
@@ -70,6 +71,10 @@ async function look1(A){
     return { fam: window._gcMyScope.family(), leads, ests, sched, jobs };
   }, [ESTS, SCHED]);
 }
+async function tab(A){
+  await A.ev(() => window._setView('estimates')); const get = () => A.ev(() => { const b = document.querySelector('#gc-est3-rows'), x = b && b.getClientRects().length ? b.innerText : ''; return ['Alpha', 'Beta', 'Delta', 'Omega', 'Zeta'].filter(n => new RegExp(n + ' (estimate|draft)').test(x)); });
+  let v = []; for (let i = 0; i < 20 && !v.length; i++) { await sleep(1000); v = await get(); } await sleep(4000); return get();
+}
 async function msgs(A){
   await A.ev(() => window._setView('messages')); await sleep(2500);
   return A.ev(() => Array.from(document.querySelectorAll('#gc-rp-msg .list [data-pid]')).map(b => b.getAttribute('data-pid')).filter(x => /^MS_J/.test(x)).sort());
@@ -87,12 +92,9 @@ ok(eq(v.sched, ['MS_S1', 'MS_S3']), 'Schedule: his job\'s item and the no-job it
 ok(eq(v.jobs, ['MS_J1']), 'Projects: the job he estimated (as before)', v.jobs);
 const mE = await msgs(A);
 ok(eq(mE, ['MS_J1']), 'Messages: only his job\'s conversation', mE);
-/* the Estimates screen itself */
-await A.ev(E => { try { if (typeof window._setEstimates === 'function') window._setEstimates(p => (p || []).filter(x => !/^MS_E/.test(x.id)).concat(E)); } catch (e) {} }, ESTS);
-await A.ev(() => window._setView('estimates')); await sleep(2500);
-const scr = await A.ev(() => { const t = document.body.innerText; return { hasSetter: typeof window._setEstimates === 'function', a: /Alpha estimate/.test(t), b: /Beta estimate/.test(t), d: /Delta draft/.test(t), o: /Omega draft/.test(t) }; });
-if (scr.hasSetter) ok(scr.a && scr.d && !scr.b && !scr.o, 'the Estimates screen lists Alpha / Delta, not Beta / Omega', scr);
-else console.log('  (no _setEstimates on this build — the Estimates screen check is covered by _gcGroupEstimatesByJob above)');
+/* the 📐 Estimates tab itself, as a person opens it (patch ESTMINE; until 12/28 this check was left out without a word and the tab listed everybody's) */
+const sE = await tab(A);
+ok(eq(sE, ['Alpha', 'Delta', 'Zeta']), 'the 📐 Estimates tab: his job\'s, his own draft and one that is nobody\'s — not Beta / Omega', sE);
 ok(!errs.length, 'no page errors (estimator)', errs);
 await A.close();
 
@@ -108,6 +110,8 @@ ok(eq(v.jobs, ['MS_J2']), 'Projects: his job (as before)', v.jobs);
 ok(eq(v.sched, ['MS_S2', 'MS_S3']), 'Schedule: his job\'s item and the no-job item (OWN1209, owner 12/9: "pms can only see their jobs on schedule")', v.sched);
 const mP = await msgs(A);
 ok(eq(mP, ['MS_J2']), 'Messages: his job only (as before)', mP);
+const sP = await tab(A);
+ok(eq(sP, ['Beta', 'Zeta']), 'the 📐 Estimates tab: his own job\'s estimate and one that is nobody\'s, no other PM\'s', sP);
 ok(!errs2.length, 'no page errors (PM)', errs2);
 await A.close();
 
@@ -121,6 +125,8 @@ ok(eq(v.leads, ['MS_L1', 'MS_L2', 'MS_L3', 'MS_L4']), 'Leads: every lead', v.lea
 ok(eq(v.ests, ['MS_E1', 'MS_E2', 'MS_E3', 'MS_E4']), 'Estimates: every estimate', v.ests);
 ok(eq(v.sched, ['MS_S1', 'MS_S2', 'MS_S3']), 'Schedule: every item', v.sched);
 ok(eq(v.jobs, ['MS_J1', 'MS_J2', 'MS_J3']), 'Projects: every job', v.jobs);
+const sO = await tab(A);
+ok(eq(sO, ['Alpha', 'Beta', 'Delta', 'Omega', 'Zeta']), 'the 📐 Estimates tab: every estimate', sO);
 const mO = await msgs(A);
 ok(eq(mO, ['MS_J1', 'MS_J2', 'MS_J3']) || mO.length === 0, 'Messages: every job (an Owner\'s menu may open Job Messages instead of this list)', mO);
 /* 👁 View as Estimator: the estimator's scope */

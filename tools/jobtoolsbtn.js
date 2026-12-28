@@ -150,14 +150,14 @@ function open(key){
   css(); OPEN.key = key; OPEN.pid = pidNow(); OPEN.det = null;
   var it = items().filter(function(o){ return o.key === key; })[0];
   chrome(it ? it.name : key); D.documentElement.classList.add('gcjtb-lock');
-  apply(); try { el.scrollTop = 0; } catch (e) {}
+  apply(); onTop(); try { el.scrollTop = 0; } catch (e) {}
   return true;
 }
 function close(){
   var el = OPEN.key ? find(OPEN.key) : null;
   if (el) { el.classList.remove('gcjtb-open'); if (el.tagName === 'DETAILS' && OPEN.det != null) el.open = OPEN.det; }
   [].forEach.call(D.querySelectorAll('.gcjtb-open'), function(x){ x.classList.remove('gcjtb-open'); });
-  OPEN.key = ''; OPEN.det = null;
+  OPEN.key = ''; OPEN.det = null; offTop();
   ['gcjtb-bd', 'gcjtb-head'].forEach(function(id){ var x = D.getElementById(id); if (x) x.remove(); });
   D.documentElement.classList.remove('gcjtb-lock');
 }
@@ -175,6 +175,14 @@ function paint(){
   } catch (e) { W.__gcJtbErr = String(e && e.stack || e); }
   finally { BUSY = false; }
 }
+/* patch TOOLTOP: a window opened from the drawer (the bid portal form …) stood under it, half hidden: while the drawer is open every new window stands in front of it */
+var TOP = null;
+function onTop(){
+  if (TOP || !MO || !D.body) return;
+  var up = function(n){ try { if (!n.isConnected || !OPEN.key || /^gcjtb-/.test(n.id)) return; [n].concat([].slice.call(n.children || [], 0, 4)).forEach(function(x){ var c = W.getComputedStyle(x), q = x.getBoundingClientRect(); if (c.position === 'fixed' && c.display !== 'none' && (+c.zIndex || 0) < 2147482993 && q.width > 280 && q.height > 140) x.style.setProperty('z-index', '2147482994', 'important'); }); } catch (e) {} };
+  try { TOP = new MO(function(L){ L.forEach(function(r){ [].forEach.call(r.addedNodes, function(n){ if (n.nodeType !== 1 || /^(SCRIPT|STYLE|LINK)$/.test(n.tagName)) return; up(n); (W.__GC_NATIVE_SETTIMEOUT__ || setTimeout).call(W, function(){ up(n); }, 250); }); }); }); TOP.observe(D.body, { childList: true }); } catch (e) { TOP = null; }
+}
+function offTop(){ if (TOP) { try { TOP.disconnect(); } catch (e) {} TOP = null; } }
 /* watch the box so a panel never shows full-size for a moment: the browser's own observer (the app's governed one waits while clicking) */
 var Native = null; try { var pr = new W.MutationObserver(function(){}); Native = pr && pr._n && pr._n.constructor; if (Native === W.MutationObserver) Native = null; } catch (e) {}
 var MO = Native || W.MutationObserver, OBS = null, OBOX = null;

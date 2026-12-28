@@ -184,13 +184,15 @@ await t('… an Admin as the CRM job\'s estimator → the office (To-Do), never 
 });
 await t('staff push respects 🌙 quiet hours by tier: an employee at 7:30 PM Central is held for 7 AM (owners would get it until 9 PM)', async () => {
   const SQ = require(path.join(FN, '_lib/staffquiet.js'));
-  const at = Date.parse(new Date().toISOString().slice(0, 10) + 'T19:30:00-06:00');
+  const wd = new Date(); while ([0, 6].includes(wd.getUTCDay())) wd.setUTCDate(wd.getUTCDate() + 1);   /* a weekday: all of Saturday and Sunday is quiet for owners too */
+  const at = Date.parse(wd.toISOString().slice(0, 10) + 'T19:30:00-06:00');
   eq([SQ.quietFor(at, SQ.DEF, GUS, {}), SQ.quietFor(at, SQ.DEF, WES, { [WES]: true })], [true, false], 'the shared rule: employee quiet at 7:30 PM, owner not yet');
 });
 
 console.log('SUBPLANS — award notice + sub portal (portal.grayco-cs.com)');
 await t('award: an Admin as the award\'s PM → the stored award and the e-mail name the office; + "Plans, bid or scope questions: the estimator"', async () => {
   put('bids', { id: 'b1', jobId: 'j_adminpm', userId: 'u_sam', userEmail: 'sam@sampledrywall.test', amount: 12000, trade: 'Drywall', submittedAt: now }, { job_id: 'j_adminpm', user_id: 'u_sam' });
+  const jr = row('jobs/j_adminpm'); put('jobs', Object.assign({}, jr, { wonAt: now }), { job_id: 'j_adminpm' });   /* patch AWARDWON: until the job is won a pick is only "selected" (no award, no e-mail) */
   const r = await BH.award({ email: WES, name: 'Wes Owner', canPublic: true, canInvite: true, admin: true }, { jobId: 'j_adminpm', id: 'b1', source: 'site', on: true, mail: false, pm: { name: 'Wes Owner', email: WES, phone: '901-555-0100' } });
   yes(r && r.ok, JSON.stringify(r));
   const b = row('bids/b1'); yes(b.awardPm && b.awardPm.name === 'GrayCo office' && !BOSS.test(JSON.stringify(b.awardPm)), JSON.stringify(b.awardPm));
@@ -220,7 +222,7 @@ await t('sub portal job page (p-job): the admin PM → "GrayCo office" + main li
 });
 
 /* ── the UI: the built bid site (subportal/) in Chromium against the real subportal.js ── */
-let chromium = null; try { ({ chromium } = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'))); } catch (e) { chromium = null; }
+let chromium = null; if (!process.env.NOUI) try { ({ chromium } = require(path.join('/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad/node_modules', 'playwright'))); } catch (e) { chromium = null; }
 if (!chromium || !fs.existsSync(path.join(ROOT, 'subportal/index.html'))) console.log('  (bid-site UI part skipped: no playwright / no built subportal)');
 else {
   console.log('SUBPLANS — the bid site (UI)');

@@ -41,12 +41,13 @@ SBK._D.mailRead = async () => { const r = H.cloud.get('gc_sub_blocked_mail'); re
 SBK._D.mailCas = async (value, at) => { const r = H.cloud.get('gc_sub_blocked_mail'); const cur = r ? r.updated_at + '#' + (r.n || 0) : ''; if (cur !== at) return false; H.cloud.set('gc_sub_blocked_mail', { key: 'gc_sub_blocked_mail', value: JSON.parse(JSON.stringify(value)), updated_at: new Date().toISOString(), n: (r && r.n || 0) + 1 }); return true; };
 const F = W.fns(BUILD);
 const BI = require(FN + '/bid-inbox.js');
-const PA = require(FN + '/_lib/pause.js');
+const PA = require(FN + '/_lib/pause.js'); require(FN + '/_lib/newcust.js')._t.set({ off: true });   /* the new-customers-only rule has its own test (NEWONLY) */
 
 /* ── made-up people ── */
 const OWN = 'owner@grayco-cs.com', EXE = 'exec@grayco-cs.com', OFF = 'desk@grayco-cs.com', EST = 'est@grayco-cs.com';
 const SUB = 'dusty@demointeriors.test', MATE = 'pat@demointeriors.test', OTHER = 'ok@goodsub.test', FREE = 'joe.demo.sub@gmail.com', FREE2 = 'someone.else@gmail.com';
 H.resetCloud();
+H.cset('gc_automation_pause', { on: false });   /* D: the block itself is under test, not data-entry mode (a missing setting counts as paused until the go-live) */
 H.cset('users', [{ id: 'u-owner', name: 'Demo Owner', email: OWN, role: 'Admin', active: true }, { id: 'u-est', name: 'Demo Estimator', email: EST, role: 'Estimator', active: true }]);
 H.cset('vendors', [
   { id: 'V-DI', isSub: true, name: 'Demo Interiors LLC', email: SUB, phone: '(901) 555-0188', trade: 'Drywall', contacts: [{ name: 'Pat', email: MATE, phone: '901-555-0177' }] },

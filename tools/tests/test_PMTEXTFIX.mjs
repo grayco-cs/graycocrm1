@@ -93,7 +93,7 @@ ok('B1 number → blank / 0 is never a drop (no "-100%"), counted as "no price n
 ok('B2 "N changed" counts only real number → number changes (1 up, 1 down)', /: 2 changed \(1 up, 1 down\)/.test(t.title) && /Down most: Demo gravel -25%/.test(t.body) && /Up most: Demo pavers \+25%/.test(t.body), t);
 ok('B3 blank / 0 old price → "no price yet" (6), never a rise', /6 with no price yet/.test(t.body) && !/blank rate \+/.test(all), t);
 const t2 = batchText({ kind: 'online' }, [{ name: 'Demo sod', oldCost: 9.5, newCost: '' }]);
-ok('B4 only a missing price → "0 changed", nothing invented', /: 0 changed \(0 up, 0 down\)/.test(t2.title) && /1 with no price now/.test(t2.body) && !/Down most/.test(t2.body), t2);
+ok('B4 only a missing price → "1 with no price now" (PRICETITLE), nothing invented', /: 1 with no price now — review$/.test(t2.title) && !/changed/.test(t2.title) && /1 with no price now/.test(t2.body) && !/Down most/.test(t2.body), t2);
 
 const n = R.filter(Boolean).length;
 console.log((n === R.length ? 'PASS ' : 'FAIL ') + n + '/' + R.length);

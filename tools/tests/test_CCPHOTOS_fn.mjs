@@ -11,6 +11,7 @@
 import { createRequire } from 'module';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { kvCond } from './lib/kvcond.mjs';
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const FN = path.join(ROOT, 'netlify/functions');
@@ -71,6 +72,7 @@ global.fetch = async function(url, init){
     return ccAnswer(u);
   }
   if (u.startsWith('https://sb.test/rest/v1/gc_kv')) {
+    { const c = kvCond(KV, u, init); if (c) return c; }   /* the sync saves the job list "only if it is still as I read it" */
     if (init && init.method === 'POST') { const rows = JSON.parse(init.body); kvWrites.push(rows.map(r => r.key)); rows.forEach(r => { KV[r.key] = JSON.parse(JSON.stringify(r.value)); }); return J([], 201); }
     const d = decodeURIComponent(u), m = /key=in\.\(([^)]*)\)/.exec(d), e = /key=eq\.([^&]*)/.exec(d), lk = /key=like\.([^&]*)/.exec(d);
     const keys = m ? m[1].split(',').map(x => x.replace(/"/g, '')) : e ? [e[1]] : lk ? Object.keys(KV).filter(k => new RegExp('^' + lk[1].replace(/\*/g, '.*') + '$').test(k)) : [];

@@ -35,7 +35,7 @@ tax IDs, bank/card numbers or live amounts in this file.
   Before any change to leads, jobs lists or texts, run test_PMONLYMINE, test_PMSTRICT_fn, test_PMDAYONE and test_MYSCOPE.
 - Supers see no money (contract, invoices, COs). Admins and office close out any job; PMs close their own.
 - Licensed trades (Electrical, HVAC, new-construction Plumbing): never block sign-up; block the AWARD until the license is on file.
-- Staff UI: no navy, no alert()/confirm()/prompt(). No new browser timers that call the cloud (server scheduled functions are fine).
+- Staff UI: the left menu and the top bar are navy, the pages are light (owner 12/28, patch NAVYBACK); no navy elsewhere, no alert()/confirm()/prompt(). No new browser timers that call the cloud (server scheduled functions are fine).
 - No model names in code, UI or commits. No secrets in files; never print keys. Never ask the owner to paste tokens in chat.
 
 ## How code changes are made

@@ -1,0 +1,24 @@
+/* ACCTFIRST — opening Accounting shows the page with its one tab bar at once: node tools/tests/test_ACCTFIRST.mjs [build]
+   Before: the old page with three rows of buttons first (0.2–1.6 s on a slow computer, now and then much longer), so a person pressed a button that then moved away.
+   A slow computer (processor x4), the office opens Accounting, picks a company, picks all companies, leaves and comes back. */
+import path from 'path'; import { fileURLToPath, pathToFileURL } from 'url';
+const HERE = path.dirname(fileURLToPath(import.meta.url)), build = path.resolve(process.argv[2] || path.join(HERE, '../..'));
+const H = await import(pathToFileURL(path.join(build, 'tools/tests/lib/wN/harness_demo.mjs')).href), OFFICE = 'office@example.com';
+let n = 0, bad = 0; const ok = (t, c, i) => { n++; if (!c) bad++; console.log((c ? '  ok   ' : '  FAIL ') + t + (c || i === undefined ? '' : '   ' + JSON.stringify(i).slice(0, 700))); };
+const U = '2026-12-20T10:00:00.000Z'; H.resetCloud(); H.ACCOUNTS[OFFICE].role = 'staff';
+H.cset('users', [{ id: 'u1', name: 'Owner Demo', email: 'demo_29@example.com', role: 'Admin', payType: 'owner', active: true }, { id: 'u2', name: 'Office Demo', email: OFFICE, role: 'Office Manager', active: true }]);
+const P = (id, name, client, co) => ({ id, name, client, status: 'active', companyId: co || 'construction', contract: 20000, contractSigned: true, autoPO: id, created: '2026-10-05', updatedAt: U, pm: 'Demo PM' });
+H.cset('projects', [P('C1', 'Sample Kitchen', 'Pat Sample'), P('C2', 'Sample Roof', 'Lee Sample'), P('E1', 'Sample Soil', 'Env Sample', 'environmental')]);
+const I = o => ({ companyId: 'construction', updatedAt: U, savedAt: U, ...o });
+H.cset('invs', [I({ id: 'I1', type: 'client', pid: 'C1', client: 'Pat Sample', invNum: '2001', amt: 8000, date: '2026-11-20', dueDate: '2026-12-01', status: 'sent', desc: 'Draw 1' }), I({ id: 'I2', type: 'client', pid: 'C2', client: 'Lee Sample', invNum: '2002', amt: 5000, date: '2026-12-10', dueDate: '2027-01-09', status: 'sent', desc: 'Draw 1' }),
+  I({ id: 'B1', type: 'sub', pid: 'C1', po: 'C1', sub: 'Sample Tile LLC', invNum: 'T-10', amt: 1500, date: '2026-12-15', recvDate: '2026-12-15', desc: 'Floor tile', status: 'approved', approved: true }),
+  I({ id: 'B2', type: 'supplier', pid: 'C1', sub: 'Sample Supply Co', supplier: 'Sample Supply Co', invNum: 'SS-31', amt: 410.1, date: '2026-12-15', recvDate: '2026-12-15', dueDate: '2027-01-14', desc: 'Grout', status: 'approved', approved: true })]);
+H.cset('subs', []); H.cset('vendors', []); H.cset('customers', []); H.cset('expenses', []); for (const k of ['cos', 'changeOrders', 'gcAcctRegister', 'projectPayments', 'leads', 'estimates']) H.cset(k, []); H.cset('gc_tombstones', {});
+const A = await H.computer('office', { build, viewport: { width: 1366, height: 768 } }), pg = A.page(), F = { timeout: 8000 };
+await H.signIn(A, OFFICE, 9000); await H.waitFor(A, () => (window._crm && window._crm.invoices || []).length >= 4 && window._gcAcctModel && window._gcRecordCustomerPayment && window._gcDP2, null, 90000); await H.sleep(4000);
+const cdp = await A.ctx.newCDPSession(pg); await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+await A.ev(() => { window.__old = []; let since = 0; (window.__GC_RAW_SETINTERVAL__ || setInterval).call(window, () => { const r = document.getElementById('gck-root'), old = !!(r && r.querySelector('.gck-top') && !(r.classList.contains('acu-on') && document.getElementById('acu-nav'))), n = performance.now(); if (old && !since) since = n; if (!old && since) { window.__old.push(Math.round(n - since)); since = 0; } }, 40); });
+const step = async (t, f) => { await A.ev(() => { window.__old = []; }); await f(); await H.waitFor(A, () => !!document.querySelector('#gck-root.acu-on #acu-nav'), null, 30000); await H.sleep(2500); const o = await A.ev(() => window.__old); ok(t + ': the tab bar is there from the start', !o.some(x => x > 120), o.map(x => x + ' ms the old page')); };
+for (let i = 1; i <= 2; i++) { await step('open ' + i, () => A.ev(() => window._setView('taxcenter'))); await step('one company', () => A.ev(() => window._gcCo.setFilter('environmental')).then(() => H.sleep(1500))); await step('all companies', () => A.ev(() => window._gcCo.setFilter('all')).then(() => H.sleep(1500))); await A.ev(() => window._setView('dashboard')); await H.sleep(1500); }
+await A.ev(() => { window._setView('taxcenter'); }); await H.sleep(2500); await A.ev(() => { [...document.querySelectorAll('#acu-nav button')].find(b => b.innerText.includes('Money out')).click(); }); await H.sleep(1500); ok('Money out opens', /Supplier bills/i.test(await A.ev(() => document.getElementById('gck-root').innerText)));
+ok('no page errors', !A.errs.length, A.errs); await A.close(); console.log('ACCTFIRST ' + (n - bad) + '/' + n); process.exit(bad ? 1 : 0);
