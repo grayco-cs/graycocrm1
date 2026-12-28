@@ -135702,7 +135702,7 @@ function AcctK(props){
   var R=window.React;
   var ref=R.useRef(null);
   V.props=props||{};
-  R.useEffect(function(){ mount(ref.current); return function(){ if(V.root===ref.current) V.root=null; }; }, []);
+  R.useLayoutEffect(function(){ mount(ref.current); try{ if(window._gcAcctUI) window._gcAcctUI.paint(); }catch(e){} /* patch ACCTFIRST */ return function(){ if(V.root===ref.current) V.root=null; }; }, []);
   R.useEffect(function(){ if(!V.root) return; var t=tab(); if(V.shownTab!==t){ V.shownTab=t; render(); } else maybeRefresh(); });
   return R.createElement('div', { ref:ref, id:'gck-root', 'data-gck':'1' });
 }
