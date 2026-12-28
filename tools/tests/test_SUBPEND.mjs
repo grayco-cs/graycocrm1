@@ -264,7 +264,7 @@ let pendTok = '';
   const lock = T.gc_portal_lock.filter(x => x.locked_until); ok('6 nothing is ever locked (PWNOLOCK)', lock.length === 0, lock);
   const none = await pa('signin-password', { email: 'nobody@sample.test', password: 'whatever-1' });
   ok('6 an unknown e-mail → the same "don\'t match"', none.status === 401 && /don't match/.test(none.data.error));
-  await P.click('#signOut'); await P.waitForSelector('#siEmail'); await signinPw(P, EMAIL, 'not-my-pass');
+  await P.click('#signOut'); await P.waitForSelector('#siEmail'); await signinPw(P, EMAIL, 'not-my-pass-77');   /* with digits: a letters-only word gets the "code" page on purpose (FIRSTCODE) */
   ok('6 on the page: wrong password → "don\'t match" under the box', !!(await waitFor(async () => /don't match/.test(await txt(P, '#siErr')), 10000)), [await txt(P, '#siErr'), (await txt(P, '#main') || '').slice(0, 300), P.url()]);
   await P.fill('#siPw', PW); await P.click('#siLogin'); await P.waitForSelector('#pendBox', { timeout: 15000 });
   pendTok = await stored(P);
