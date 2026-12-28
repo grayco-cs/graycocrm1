@@ -149,7 +149,7 @@ function papers(p){
     /* invoices and change orders */
     arr(C().invoices || C().invs).filter(function(iv){ return on(iv) && (iv.type === 'client' || !iv.type); }).forEach(function(iv){
       out.push({ k: 'inv', id: s(iv.id), g: 'money', t: 'Invoice ' + s(iv.invNum || iv.num || ''), sub: [iv.paid === true || /^paid$/i.test(s(iv.status)) ? 'Paid' : s(iv.status) || 'open', usd(iv.amt || iv.amount)].join(' · '),
-        at: dateOf(iv.date, iv.sentDate, iv.savedAt), shown: iv.needsReview !== true && !/draft/i.test(s(iv.status)), ref: s((arr(iv.files)[0] || {}).ref) });
+        at: dateOf(iv.date, iv.sentDate, iv.savedAt), shown: iv.needsReview !== true && !(W._gcInvOff && W._gcInvOff(iv)) /* patch INVVOID */ && !/draft/i.test(s(iv.status)), ref: s((arr(iv.files)[0] || {}).ref) });
     });
     arr(C().changeOrders || C().cos).filter(on).forEach(function(c){
       out.push({ k: 'co', id: s(c.id), g: 'money', t: 'Change order — ' + s(c.desc || c.title || ''), sub: [s(c.status) || 'pending', usd(c.amt || c.amount)].join(' · '),
