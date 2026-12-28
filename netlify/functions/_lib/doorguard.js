@@ -95,4 +95,11 @@ function staffDomain(e){ return /@([a-z0-9-]+\.)*grayco-cs\.com$/.test(low(e)); 
 async function note(kind, who, what, sev){
   try { const by = s(who && (who.name || who.email)) || 'someone'; await require('./mailguard.js').incident('door-' + kind, low(who && who.email) + '|' + s(what).slice(0, 40), by.slice(0, 60) + ' ' + s(what).slice(0, 130), sev || 'info'); } catch (e) {}
 }
-module.exports = { may: may, REFUSE: REFUSE, code: code, inScript: inScript, page: page, deadPage: deadPage, clean: clean, cleanBody: cleanBody, innerIp: innerIp, openAddress: openAddress, fetchOut: fetchOut, CLOSED: CLOSED, staffDomain: staffDomain, note: note, D: D };
+/* an uploaded file that we hand on from our own address: only a picture, a video, a sound or a PDF, never a page, and it can run nothing.  null = refuse */
+const MEDIA = /^(image\/(jpeg|png|webp|gif|heic|heif|avif|bmp|tiff)|video\/[\w.+-]+|audio\/[\w.+-]+|application\/pdf)$/;
+function fileHeaders(type, more){
+  const ct = String(type || '').split(';')[0].trim().toLowerCase(); if (!MEDIA.test(ct)) return null;
+  const h = { 'Content-Type': ct, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }; if (ct !== 'application/pdf') h['Content-Security-Policy'] = "default-src 'none'; media-src 'self'; img-src 'self'; style-src 'unsafe-inline'; sandbox";
+  return Object.assign(h, more || {});
+}
+module.exports = { fileHeaders: fileHeaders, may: may, REFUSE: REFUSE, code: code, inScript: inScript, page: page, deadPage: deadPage, clean: clean, cleanBody: cleanBody, innerIp: innerIp, openAddress: openAddress, fetchOut: fetchOut, CLOSED: CLOSED, staffDomain: staffDomain, note: note, D: D };

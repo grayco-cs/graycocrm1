@@ -292,7 +292,7 @@ exports.handler = async function (event) {
       'Content-Type': (r.headers && r.headers.get && r.headers.get('content-type')) || 'image/jpeg',
       // Google's own caching rule, kept private (only this browser may keep it).
       'Cache-Control': 'private, max-age=' + (maxAge ? Math.min(Number(maxAge[1]), 86400) : 3600),
-      'Access-Control-Allow-Origin': cors['Access-Control-Allow-Origin'], 'Vary': 'Origin'
+      'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': cors['Access-Control-Allow-Origin'], 'Vary': 'Origin'
     },
     body: buf.toString('base64'),
     isBase64Encoded: true
