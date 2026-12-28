@@ -10,16 +10,16 @@ const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '
 let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 900) : '')); } };
 const { mail } = seedBig(H);
 const HOME = `(() => { const t = setInterval(() => { const M = window.__sw, w = window.__wantTap || sessionStorage.__wantTap; if (!M || M.tap) return; const b = document.querySelector('#_gcJobPick .fh-tiles [data-tile], #_gcJobPick [data-hq]'); if (!b) return; M.home = M.home || Math.round(performance.now()); if (!w) return;
-  const e = [...document.querySelectorAll('#_gcJobPick [data-tile], #_gcJobPick [data-hq], #gc-fh-tabs [data-t]')].find(x => (x.dataset.tile || x.dataset.hq || x.dataset.t) === w && x.getClientRects().length); if (!e) return; M.tap = Math.round(performance.now()); e.click(); }, 20); })();`;
+  const e = [...document.querySelectorAll('#_gcJobPick [data-tile], #_gcJobPick [data-hq], #_gcJobPick [data-pmf-a], #_gcJobPick [data-fs-dr], #gc-fh-tabs [data-t]')].find(x => (x.dataset.tile || x.dataset.hq || x.dataset.pmfA || x.dataset.fsDr || x.dataset.t) === w && x.getClientRects().length); if (!e) return; M.tap = Math.round(performance.now()); e.click(); }, 20); })();`;
 const S = c => c.ev(() => ({ field: document.documentElement.classList.contains('_fieldmode'), at: window.__sw.fm, tap: window.__sw.tap, home: window.__sw.home, desk: [...document.querySelectorAll('#root aside')].some(e => e.getClientRects().length > 0), txt: (document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 80), sw: document.documentElement.scrollWidth, iw: innerWidth }));
 let c;
 try {
   c = await H.computer('stay', { build, mobile: true, init: [IPHONE, WATCH, HOME] });
   ok(await H.signIn(c, mail('u-sbiffle'), 60000), 'a PM signs in on an iPhone');
   await H.waitFor(c, () => window.__sw.home, null, 90000); await sleep(4000);
-  const tiles = await c.ev(() => [...new Set([...document.querySelectorAll('#_gcJobPick [data-tile], #_gcJobPick [data-hq], #gc-fh-tabs [data-t]')].filter(x => x.getClientRects().length).map(x => x.dataset.tile || x.dataset.hq || x.dataset.t))]);
+  const tiles = await c.ev(() => [...new Set([...document.querySelectorAll('#_gcJobPick [data-tile], #_gcJobPick [data-hq], #_gcJobPick [data-pmf-a], #_gcJobPick [data-fs-dr], #gc-fh-tabs [data-t]')].filter(x => x.getClientRects().length).map(x => x.dataset.tile || x.dataset.hq || x.dataset.pmfA || x.dataset.fsDr || x.dataset.t))]);
   console.log('    Home buttons: ' + tiles.join(', '));
-  const list = [''].concat(process.env.TILES ? process.env.TILES.split(',') : tiles.filter(t => !/photo|receipt|home/.test(t)).slice(0, 12));
+  const list = [''].concat(process.env.TILES ? process.env.TILES.split(',') : tiles.filter(t => !/photo|receipt|home|hide|next|call|voice/.test(t)).slice(0, 12));
   const T0 = Date.now();
   for (const t of list) {
     if (Date.now() - T0 > 270000) { console.log('    (time is up: not done ' + t + ')'); continue; }
