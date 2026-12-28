@@ -1,6 +1,6 @@
 /* test_TWOSAVE.mjs <build dir> — two people save at the same time, in the real CRM page (SAVEFAULT and LISTRACE2). Made-up data only. The office (an admin on a
    desktop) and a PM on another desktop, one job. The upload of one waits half way while the other one saves: nothing either of them did may get lost.
-   1 both add an RFI in the same moment, then the PM takes his own off again   2 two ticks on two items; one is taken back   3 no signal: a tick, the coworker's newer
+   1 both add an RFI in the same moment, then the PM takes his own off again (marked as deleted, the CRM's way; patch JOBITEMS)   2 two ticks on two items; one is taken back   3 no signal: a tick, the coworker's newer
    copy comes in first   4 the database answers with an error after the save landed   5 two people save a list of the second set (daily logs, payroll approvals) */
 import path from 'path'; import { pathToFileURL } from 'url';
 const B = path.resolve(process.argv[2] || '.'), H = await import(pathToFileURL(path.join(B, 'tools/tests/lib/wN/harness_demo.mjs')).href);
@@ -9,14 +9,14 @@ const at = new Date(Date.now() - 864e5).toISOString(), EM = Object.keys(H.ACCOUN
 H.resetCloud(); H.cset('users', [{ id: 'u1', name: 'Ada Admin', email: AD, role: 'Admin', active: true }, { id: 'u2', name: 'Pat Pm', email: PM, role: 'Project Manager', active: true }]);
 const J = n => ({ id: 'P' + n, name: 'Demo Job ' + n, client: 'Zed ' + n, address: n + '00 Demo St', status: 'active', pm: 'Pat Pm', pmEmail: PM, autoPO: 'T200' + n, rfis: [I('R1'), I('R2')], createdAt: at, updatedAt: at });
 H.cset('projects', [1, 2, 3, 4].map(J)); H.cset('logs', [{ id: 'L1', text: 'first', updatedAt: at }]); H.cset('gc_office_tasks', JSON.stringify([{ id: 'TD1', title: 'Call Demo', addedAt: at }])); H.cset('gc_payroll_approvals', [{ id: 'A1', status: 'waiting', updatedAt: at }]);
-const job = n => (H.cget('projects') || []).find(x => x.id === 'P' + n) || {}, ids = n => (job(n).rfis || []).map(r => r.id).sort().join(), st = (n, id) => ((job(n).rfis || []).find(r => r.id === id) || {}).status;
+const job = n => (H.cget('projects') || []).find(x => x.id === 'P' + n) || {}, ids = n => (job(n).rfis || []).filter(r => !r.deleted).map(r => r.id).sort().join(), st = (n, id) => ((job(n).rfis || []).find(r => r.id === id) || {}).status;
 const until = async (f, s) => { for (let i = 0; i < s * 4; i++) { if (f()) return true; await H.sleep(250); } return false; };
 const open = async (name, em) => { const c = await H.computer(name, { build: B, viewport: { width: 1300, height: 850 } }); await H.signIn(c, em, 1000); await H.waitFor(c, () => (window._crm && window._crm.projects || []).length >= 4 && window._gcAut && window._gcxPatchJob, null, 90000); return c; };
 const ONLY = (process.env.ONLY || '').split(',').filter(Boolean), want = n => !ONLY.length || ONLY.includes(String(n));   /* ONLY=1,2: a part of it (a run has 7 minutes here) */
 const a = await open('office', AD), p = await open('pm', PM); await H.sleep(14000);
 /* one save by a person on that computer: a real tap, then the job's own writer */
-const rfis = async (c, n, how, id) => { await c.page().mouse.click(650, 4); await c.ev(([n, how, id]) => window._gcAut.saveProject('P' + n, q => { const L = q.rfis || []; q.rfis = how === 'add' ? L.concat([{ id, n: id, subject: 'Question ' + id, status: 'open' }]) : how === 'off' ? L.filter(x => x.id !== id) : L.map(x => x.id === id ? Object.assign({}, x, { status: how }) : x); }), [n, how, id]); };
-const shows = (c, n, id, no) => H.waitFor(c, ([n, id, no]) => { const has = ((window._crm.projects.find(x => x.id === 'P' + n) || {}).rfis || []).some(r => r.id === id); return no ? !has : has; }, [n, id, no], 60000);
+const rfis = async (c, n, how, id) => { await c.page().mouse.click(650, 4); await c.ev(([n, how, id]) => window._gcAut.saveProject('P' + n, q => { const L = q.rfis || []; q.rfis = how === 'add' ? L.concat([{ id, n: id, subject: 'Question ' + id, status: 'open' }]) : how === 'off' ? L.map(x => x.id === id ? Object.assign({}, x, { deleted: true, deletedAt: new Date().toISOString() }) : x) : L.map(x => x.id === id ? Object.assign({}, x, { status: how }) : x); }), [n, how, id]); };
+const shows = (c, n, id, no) => H.waitFor(c, ([n, id, no]) => { const has = ((window._crm.projects.find(x => x.id === 'P' + n) || {}).rfis || []).some(r => r.id === id && !r.deleted); return no ? !has : has; }, [n, id, no], 60000);
 /* the upload that carries `key` waits at the door until the other one is through */
 let gate = null; const door = key => { let go; gate = { key, hit: 0, p: new Promise(r => { go = r; }) }; return () => { gate = null; go(); }; };
 const isUp = (q, key) => q.method() !== 'GET' && /gc_kv/.test(q.url()) && ((q.postData() || '').includes('"key":"' + key + '"') || q.url().includes('key=eq.' + key + '&'));

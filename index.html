@@ -141176,6 +141176,7 @@ window._gcxFieldMerge = function(key, out, a, b){
    (by its id) from either copy is kept; the same entry on both sides keeps its newest version. These entries are removed by
    marking them (deleted / removed / pickedUp / status), never by leaving them out, so nothing comes back that someone removed. */
 var SUBL = ['envLog','equipment','measurements','visitNotes','fieldInspections','incidents','onsiteSignatures','planMarkups','materialRequests','portalPosts','updates','assignLog','noteAdds'];   /* patch PMJAN NOTEMERGE: a note added to a job */   /* not permits: those are removed by leaving them out */
+SUBL.push('rfis', 'workOrders');   /* patch JOBITEMS: questions (RFIs) and an account's work orders too */
 function itemTs(x){ var t = ''; if(x) ['updatedAt','decidedAt','deletedAt','removedAt','pickedUpAt','doneAt','at','createdAt'].forEach(function(k){ var v = x[k] == null ? '' : String(x[k]); if(v > t) t = v; }); return t; }
 function subUnion(list, a, b){
   if(!Array.isArray(list) || !list.length) return list;
