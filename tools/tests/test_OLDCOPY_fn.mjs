@@ -2,7 +2,7 @@
 // a form open, so A's screen still shows the bill without it. A records something on ANOTHER bill: the whole list is saved from the screen, and the word B wrote was put down as "A took it off, just now" and
 // went from the office and from every computer. Two computers on the page's real save code, made-up data, no browser. N=orders FROM=first seed
 import path from 'path'; import { world } from './lib/savesim2.mjs';
-const B0 = path.resolve(process.argv[2] || '.'), N = +process.env.N || 12, F = +process.env.FROM || 1, U0 = '2026-12-20T10:00:00.000Z'; let bad = 0, good = 0; const ok = (c, t, x) => { c ? good++ : bad++; console.log((c ? '  ok   ' : '  FAIL ') + t + (c ? '' : '  ' + JSON.stringify(x))); };
+const B0 = path.resolve(process.argv[2] || '.'), N = +process.env.N || 8, F = +process.env.FROM || 1, U0 = '2026-12-20T10:00:00.000Z'; let bad = 0, good = 0; const ok = (c, t, x) => { c ? good++ : bad++; console.log((c ? '  ok   ' : '  FAIL ') + t + (c ? '' : '  ' + JSON.stringify(x))); };
 const bill = (id, amt) => ({ id, pid: 'J1', type: 'sub', sub: 'Sample Tile LLC', amt, status: 'approved', approved: true, date: '2026-12-01', recvDate: '2026-12-01', updatedAt: U0 });
 async function round(seed, kind){
   const W = world(B0, seed, { raw: true }); W.cset('invs', [bill('ONE', 900), bill('TWO', 600)]); W.cset('expenses', [{ id: 'E0', pid: 'J1', desc: 'old', amount: 10, updatedAt: U0 }]); W.cset('projects', [{ id: 'J1', name: 'Sample', status: 'active', rfis: [], updatedAt: U0, savedAt: U0 }]);

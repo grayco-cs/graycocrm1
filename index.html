@@ -11211,6 +11211,9 @@ var SHOWN = new WeakSet(), FROM = new WeakSet();
 var shown = function(r){ try { SHOWN.add(r); Object.keys(r).forEach(function(f){ if (Array.isArray(r[f])) SHOWN.add(r[f]); }); } catch (e) {} };
 try { ['pointerdown', 'keydown', 'touchstart', 'change', 'input'].forEach(function(ev){ W.addEventListener(ev, function(e){ if (e && e.isTrusted) lastTap = Date.now(); }, true); }); } catch (e) {}
 
+/* a bill's payment that the bill itself notes as taken off (voidedPayments) and does not list any more: a person took it off, also right after it was recorded */
+var voided = function(r, f, x){ return f === 'payments' && isO(x) && x.id != null && Array.isArray(r.voidedPayments) && r.voidedPayments.some(function(v){ return isO(v) && String(v.id) === String(x.id); }); };
+
 /* what was taken off here is remembered when the page opens again before it could be sent (3 days, the last 200) */
 var OFFKEY = 'gc_typedkeep_took';
 function keepOff(k, id, f, q){ try { if (q.length > 600) return; var l = JSON.parse(W.localStorage.getItem(OFFKEY) || '[]'); l.push([k, id, f, q, Date.now()]); W.localStorage.setItem(OFFKEY, JSON.stringify(l.slice(-200))); } catch (e) {} }
@@ -11243,7 +11246,7 @@ function keep(k, id, p, r, young){
     a.forEach(function(x){ var q = ikey(x), m = add && add.get(q), y = kb.get(q);
       if (y !== undefined) { first = false; if (y === x || q.charAt(0) === 'j') return; var cx = canon(x); if (canon(y) === cx) return;
         if ((m && m.c === cx && m.was !== undefined && canon(y) === m.was) || (!young && kc && kc.has(q) && canon(kc.get(q)) === cx)) (swap || (swap = new Map())).set(q, x); return; }
-      if ((gone && gone.has(q)) || (off && off.has(q))) return; if (young ? !(m && n - m.t < 8000) : !(m || (kc && kc.has(q)))) return; (first ? top : end).push(x); });
+      if ((gone && gone.has(q)) || (off && off.has(q)) || voided(r, f, x)) return; if (young ? !(m && n - m.t < 8000) : !(m || (kc && kc.has(q)))) return; (first ? top : end).push(x); });
     if (swap) out = out.map(function(y){ return swap.get(ikey(y)) || y; }); if (top.length || end.length) out = top.concat(out, end);
     if (out !== L) { if (!o) o = Object.assign({}, r); o[f] = out; } });
   if (o) { N.kept++; if (o.updatedAt || p.updatedAt) o.updatedAt = o.savedAt = new Date(Math.max(ts(r), ts(p)) + 1).toISOString(); } return o || r;
@@ -11260,7 +11263,7 @@ function mine(k, id, p, r, fn){
     if (!each(a) || !each(b)) { if (b && SHOWN.has(b)) { var h = {}, u = {}; h[f] = a; u[f] = b; u = keep(k, id, h, u, false); if (u[f] !== b) { if (!o) o = Object.assign({}, r); o[f] = u[f]; } } else if (canon(a) !== canon(b)) slot(d.add, id, f, true).set('*', { c: canon(b), was: canon(a), t: n }); return; }
     a = a || []; if (!a.length && !L.length) return;
     var ka = keyed(a), kb = keyed(L), old = b && SHOWN.has(b), same = L.some(function(x){ return isO(x) && ka.get(ikey(x)) === x; }), did = !old && (same || (fn && !L.length) || tap), back = false;
-    ka.forEach(function(x, q){ if (kb.has(q)) return; var m = slot(d.add, id, f), y = m && m.get(q); if (!did || (y && !same && !(fn && !L.length) && n - y.t < 8000)) { back = true; return; } if (y) m.delete(q); slot(d.off, id, f, true).set(q, 1); keepOff(k, id, f, q); });
+    ka.forEach(function(x, q){ if (kb.has(q)) return; var m = slot(d.add, id, f), y = m && m.get(q); if (!voided(r, f, x) && (!did || (y && !same && !(fn && !L.length) && n - y.t < 8000))) { back = true; return; } if (y) m.delete(q); slot(d.off, id, f, true).set(q, 1); keepOff(k, id, f, q); });
     if (!old) kb.forEach(function(x, q){ var y = ka.get(q); if (y === x) return; var c = canon(x), w = y === undefined ? undefined : canon(y); if (w === c) return; var z = slot(d.off, id, f); if (z && z.delete(q)) backOn(k, id, f, q); slot(d.add, id, f, true).set(q, { c: c, was: w, t: n }); });
     else if (!back) back = true;
     if (back) { var v = {}; v[f] = b; var g = {}; g[f] = a; g = keep(k, id, g, v, false); if (g[f] !== b) { if (!o) o = Object.assign({}, r); o[f] = g[f]; } } });
@@ -11289,7 +11292,7 @@ W._gcTypedKeep = {
   /* right before the job list goes up, next to what the cloud has now: something only leaves the cloud when a person took it off on this page */
   up: function(k, l, C){ try { l = over(k, l, 'wire', false); if (!D[k]) return l; var d = D[k], out = null;
     l.forEach(function(r, i){ var id = idOf(r), c = id && C[id], o = null; if (!c || !d.live.has(id) || eq(c, r)) return;
-      Object.keys(c).forEach(function(f){ if (SKIP[f] || !list(c[f]) || !c[f].length || eq(c[f], r[f]) || !(r[f] == null || list(r[f])) || !each(c[f]) || !each(r[f])) return; var b = r[f] || [], kb = keyed(b), off = slot(d.off, id, f), add = c[f].filter(function(x){ var q = ikey(x); return !kb.has(q) && !(off && off.has(q)); }); if (!add.length) return;
+      Object.keys(c).forEach(function(f){ if (SKIP[f] || !list(c[f]) || !c[f].length || eq(c[f], r[f]) || !(r[f] == null || list(r[f])) || !each(c[f]) || !each(r[f])) return; var b = r[f] || [], kb = keyed(b), off = slot(d.off, id, f), add = c[f].filter(function(x){ var q = ikey(x); return !kb.has(q) && !(off && off.has(q)) && !voided(r, f, x); }); if (!add.length) return;
         if (!o) o = Object.assign({}, r); o[f] = c[f].indexOf(add[0]) === 0 ? add.concat(b) : b.concat(add); });
       var gn = d.gone.get(id); if (gn) Object.keys(gn).forEach(function(f){ var b = (o || r)[f], add = slot(d.add, id, f), kc = null; if (!gn[f].size || !Array.isArray(b)) return;   /* a coworker took it off; this page still shows it */
         var m = b.filter(function(x){ var q = ikey(x); if (!gn[f].has(q) || (add && add.has(q))) return true; kc = kc || keyed(Array.isArray(c[f]) ? c[f] : []); return kc.has(q); }); if (m.length !== b.length) { if (!o) o = Object.assign({}, r); o[f] = m; } });
