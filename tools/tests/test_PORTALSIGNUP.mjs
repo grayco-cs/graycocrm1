@@ -38,7 +38,7 @@ function fresh(){
   KV = { vendors: [SUB1], projects: [JA, JA2, JB, JC], customers: [{ id: 'C1', name: 'Jordan Sample', firstName: 'Jordan', email: 'jordan@samplehome.test', phone: '901-555-0111' }, { id: 'C2', name: 'Riley Example', email: 'riley@examplehome.test' }],
     users: [{ id: 'u1', name: 'Sample PM', email: 'pm@grayco.test', role: 'Project Manager', active: true }, { id: 'u2', name: 'Ofelia Office', email: 'office@grayco.test', role: 'Office Manager', active: true },
       { id: 'u3', name: 'Other PM', email: 'pm2@grayco.test', role: 'Project Manager', active: true }, { id: 'u4', name: 'Cal Crew', email: 'crew@grayco.test', role: 'Field', active: true }, { id: 'u5', name: 'Owen Owner', email: 'owner@grayco.test', role: 'admin', active: true }],
-    gc_sub_portal_settings: { deviceCode: 'off' } };
+    gc_sub_portal_settings: { deviceCode: 'off' }, gc_automation_pause: { on: false } };   /* a working day after the start: until January 4 the "you are in" e-mail is held (that hold has its own tests) */
   T = { gc_portal_session: [], gc_portal_code: [], gc_portal_lock: [], gc_portal_login: [], gc_sub_device: [], gc_sub_event: [], gc_sub_scope: [], gc_portal_msg: [],
     gc_sub_link: [{ token: 'a'.repeat(43), sub_id: SUB1.id, revoked: false, created_at: now() }],
     gc_portal: [{ token: 'k'.repeat(43), project_id: JA.id, revoked: false }, { token: 'f'.repeat(43), project_id: JA2.id, revoked: false }, { token: 'r'.repeat(43), project_id: JB.id, revoked: false }, { token: 'd'.repeat(43), project_id: JC.id, revoked: false }],
@@ -90,6 +90,7 @@ global.fetch = async (url, init) => {
 const PA = require(path.join(BUILD, 'netlify/functions/portal-access.js'));
 const SPF = require(path.join(BUILD, 'netlify/functions/subportal.js'));
 const PJ = require(path.join(BUILD, 'netlify/functions/portal.js'));
+require(path.join(BUILD, 'netlify/functions/_lib/newcust.js'))._t.set({ off: true });   /* the "new customers only" start rule has its own tests */
 const SU = require(path.join(BUILD, 'netlify/functions/_lib/portalsignup.js'));
 const reset = () => { try { PA._core._reset(); } catch (e) {} };
 let IPN = 0; const ipNext = () => '10.' + (1 + (IPN >> 8) % 200) + '.' + (IPN++ % 250) + '.9';
