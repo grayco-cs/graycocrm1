@@ -5,7 +5,10 @@
    The data and the rules are patch ACCTJOB's (window._gcAcctJob: job.workOrders, invoice.woId / woIds); one check for several invoices is
    patch LUMPSUM's (window._gcLumpSum.save). This is the page: a line to type a small job (it stays open for the next one), each one's
    progress and price, tick several → one invoice or one each, and 💰 They paid. Nothing here is sent to a customer.
-   Who: admins, the office and PMs (a PM: only their own accounts). Recording a payment: admins and the office. No cloud timers. */
+   Who: admins, the office and PMs (a PM: only their own accounts). Recording a payment: admins and the office. No cloud timers.
+   patch ACCTSEC (owner 12/28: "Running accounts should be a section of active projects not its own tab"): the list of accounts is a section of
+   Projects → Active (and of the phone's Jobs list), sec() / pickSec() below. This page is one account, or the New account form; opened with
+   no account named (an old link, the tab search, a saved page) it goes on to that section. */
 (function(){
 'use strict';
 var W = window, D = document; if (W._gcAcctBoard) return;
@@ -20,18 +23,20 @@ function today(){ var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.g
 function A(){ return W._gcAcctJob; }
 function AJ(){ return A().AJ; }
 function L(){ return W._gcLumpSum; }
-function canSee(){ try { return !!A() && !!(W._gcMaintCanSee && W._gcMaintCanSee()) && (A().me().priv || isPM()); } catch (e) { return false; } }
+function canSee(){ try { return !!A() && !!(W._gcMaintCanSee && W._gcMaintCanSee()) && (A().me().priv || isPM()) && !noPrices(); } catch (e) { return false; } }
+/* who sees no prices anywhere in the CRM sees nothing here either: an assistant PM works the PM's screens (patch RP calls him a PM), a super, field people */
+function noPrices(){ var m = W._gcSeesMoney; if (!m) return false; return m.no() || (!A().me().priv && /assistant|^apm$|super|field|labor/i.test(s(m.role()))); }
 /* prices are on this page: a PM yes, an assistant PM or a super no (by role) */
 function isPM(){ try { return /^(project manager|insurance)$/i.test(s(W._gcRP && W._gcRP.role && W._gcRP.role())); /* patch CLAIMWAY */ } catch (e) { return false; } }
 function canPay(){ try { return !!(L() && L().canUse()); } catch (e) { return false; } }
-var S = { el: null, pid: '', q: '', show: 'open', tick: {}, pay: null, adding: false, msg: null, sig: '' };
+var S = { el: null, pid: '', show: 'open', tick: {}, pay: null, adding: false, msg: null, sig: '' };
 
 /* ── the facts ── */
 function accounts(){ return arr(A().projects()).map(function(p){ return A().proj(p.id) || p; }).filter(function(p){ return AJ().isAcct(p) && !AJ().gone(p) && A().can(p); }); }
 function invs(p){ return arr(A().invList()).filter(function(i){ return AJ().isClientInv(i) && s(i.pid || i.projectId || i.jobId) === s(p.id); }).sort(function(a, b){ return s(b.date || b.created) < s(a.date || a.created) ? -1 : 1; }); }
 function isDraft(i){ return low(i.status) === 'draft' && !AJ().invPaid(i); }
-function facts(p){
-  var I = invs(p), J = AJ().list(p).map(function(w){ return { w: w, st: AJ().statusOf(p, w, I), iv: AJ().invsOf(p, w, I) }; }), f = { I: I, J: J, open: 0, ready: 0, readyAmt: 0, owed: 0, owedN: 0, drafts: 0, paid: 0 };
+function facts(p, m){   /* m: every invoice by job, read once for a whole list */
+  var I = m ? m[s(p.id)] || [] : invs(p), J = AJ().list(p).map(function(w){ return { w: w, st: AJ().statusOf(p, w, I), iv: AJ().invsOf(p, w, I) }; }), f = { I: I, J: J, open: 0, ready: 0, readyAmt: 0, owed: 0, owedN: 0, drafts: 0, paid: 0 };
   J.forEach(function(x){ if (/^(new|scheduled|in_progress)$/.test(x.st)) f.open++; if (x.st === 'done') { f.ready++; f.readyAmt += num(x.w.price); } });
   I.forEach(function(i){ var o = AJ().owedOf(i); if (isDraft(i)) f.drafts++; else if (o > 0) { f.owed += o; f.owedN++; } f.paid += AJ().invPaid(i) ? AJ().invAmt(i) : AJ().gotOf(i); });
   return f;
@@ -56,18 +61,11 @@ function css(){
 }
 function msg(){ return '<div role="status" data-ab-msg class="' + (S.msg ? (S.msg[0] ? 'ok' : 'bad') : '') + '"' + (S.msg ? ' style="margin:8px 0"' : '') + '>' + esc(S.msg ? S.msg[1] : '') + '</div>'; }
 function tile(n, l){ return '<div class="tile"><b>' + n + '</b><span class="mut">' + l + '</span></div>'; }
-function listHtml(){
-  var q = low(S.q), all = accounts().map(function(p){ return { p: p, f: facts(p) }; }).filter(function(x){ return !q || low([x.p.name, x.p.client, x.p.address, x.p.autoPO].join(' ')).indexOf(q) >= 0; })
-    .sort(function(a, b){ return (b.f.owed - a.f.owed) || (b.f.open + b.f.ready - a.f.open - a.f.ready) || (low(a.p.name) < low(b.p.name) ? -1 : 1); });
-  return '<div class="top"><h1>🏢 Running accounts</h1><span class="sp"></span><button type="button" class="go" data-ab="newacct">＋ New account</button></div><div class="mut" style="margin:-6px 0 10px">Apartment complexes and repeat customers with many small jobs.</div>' + msg() + (S.adding ? newHtml() : '') +
-    '<input data-ab-q aria-label="Search accounts" placeholder="Search accounts" value="' + esc(S.q) + '" style="max-width:420px;margin-bottom:12px">' +
-    (all.length ? all.map(function(x){ return '<button type="button" class="card acct" data-ab="acct" data-id="' + esc(x.p.id) + '"><b>' + esc(x.p.name || x.p.client) + '</b><span class="sp"></span><span>' + x.f.open + ' open</span><span>' + x.f.ready + ' done, not invoiced</span><span' + (x.f.owed > 0 ? ' class="bad"' : '') + '>owes ' + usd(x.f.owed) + '</span></button>'; }).join('') : '<div class="card mut">' + (q ? 'No account matches.' : 'No accounts yet. Press ＋ New account.') + '</div>');
-}
 function jobsFor(){ return arr(A().projects()).filter(function(p){ return !AJ().isAcct(p) && !AJ().gone(p) && A().can(p); }); }
 function newHtml(){
   var J = jobsFor().map(function(p){ return '<option value="' + esc(s(p.name || p.client) + (s(p.autoPO) ? ' · ' + s(p.autoPO) : '')) + '">'; }).join('');
-  return '<div class="card" data-ab-new><b>New account</b><div class="grid4"><label>Name<input data-n="name" list="gc-ab-jobs" autocomplete="off" placeholder="the complex or customer"><datalist id="gc-ab-jobs">' + J + '</datalist></label><label>Address<input data-n="address"></label><label>Contact<input data-n="contact"></label><label>Phone<input data-n="phone" type="tel"></label></div>' +
-    '<div class="mut" style="margin-bottom:8px">Already a job here? Pick it from the list in Name. It keeps everything it has.</div><button type="button" class="go" data-ab="savenew">Save account</button> <button type="button" data-ab="newacct">Cancel</button></div>';
+  return '<div class="top"><button type="button" data-ab="back">' + backWord() + '</button><h1>New account</h1></div>' + msg() + '<div class="card" data-ab-new><div class="mut">An apartment complex or a repeat customer with many small jobs.</div><div class="grid4"><label>Name<input data-n="name" list="gc-ab-jobs" autocomplete="off" placeholder="the complex or customer"><datalist id="gc-ab-jobs">' + J + '</datalist></label><label>Address<input data-n="address"></label><label>Contact<input data-n="contact"></label><label>Phone<input data-n="phone" type="tel"></label></div>' +
+    '<div class="mut" style="margin-bottom:8px">Already a job here? Pick it from the list in Name. It keeps everything it has.</div><button type="button" class="go" data-ab="savenew">Save account</button> <button type="button" data-ab="back">Cancel</button></div>';
 }
 var SHOW = [['open', 'Not finished'], ['done', 'Done, not invoiced'], ['invoiced', 'Invoiced'], ['paid', 'Paid'], ['all', 'All']];
 function inShow(st, k){ return k === 'all' || (k === 'open' ? /^(new|scheduled|in_progress)$/.test(st) : st === k); }
@@ -94,7 +92,7 @@ function payHtml(){
 function acctHtml(p){
   var f = facts(p), T = Object.keys(S.tick).filter(function(k){ return S.tick[k] && f.J.some(function(x){ return s(x.w.id) === k && !x.iv.length; }); }), sum = T.reduce(function(a, k){ return a + num((AJ().get(p, k) || {}).price); }, 0);
   var rows = f.J.filter(function(x){ return inShow(x.st, S.show); }).sort(function(a, b){ return num(s(b.w.id).slice(3)) - num(s(a.w.id).slice(3)); });
-  return '<div class="top"><button type="button" data-ab="back">‹ All accounts</button><h1>' + esc(p.name || p.client) + '</h1><span class="sp"></span><button type="button" data-ab="job">Job page: photos, files, portal</button></div>' +
+  return '<div class="top"><button type="button" data-ab="back">' + backWord() + '</button><h1>' + esc(p.name || p.client) + '</h1><span class="sp"></span><button type="button" data-ab="job">Job page: photos, files, portal</button></div>' +
     '<div class="tiles">' + tile(f.open, 'small jobs open') + tile(f.ready + (f.readyAmt ? ' · ' + usd(f.readyAmt) : ''), 'done, not invoiced') + tile(usd(f.owed), 'they owe us, ' + f.owedN + ' invoice' + (f.owedN === 1 ? '' : 's')) + tile(usd(f.paid), 'paid so far') + '</div>' +
     '<div class="card" data-ab-add><div class="add"><label>Unit<input data-a="unit" autocomplete="off" placeholder="4B"></label><label class="w">What is the job<input data-a="title" autocomplete="off" placeholder="Replace kitchen faucet"></label><label>Price $<input data-a="price" inputmode="decimal" autocomplete="off"></label><label>Their PO #<input data-a="custPo" autocomplete="off"></label><label>Status<select data-a="status">' + AJ().STEPS.map(function(k){ return '<option value="' + k + '"' + (S.st === k ? ' selected' : '') + '>' + AJ().LABEL[k] + '</option>'; }).join('') + '</select></label><button type="button" class="go" data-ab="add">＋ Add</button></div></div>' + msg() +
     '<h2>Small jobs</h2><div class="top" style="gap:6px">' + SHOW.map(function(k){ var n = f.J.filter(function(x){ return inShow(x.st, k[0]); }).length; return '<button type="button" class="' + (S.show === k[0] ? 'on' : '') + '" data-ab="show" data-k="' + k[0] + '" aria-pressed="' + (S.show === k[0]) + '">' + k[1] + ' ' + n + '</button>'; }).join('') + '</div>' +
@@ -106,11 +104,12 @@ function acctHtml(p){
 function sig(){ try { return JSON.stringify(accounts().map(function(p){ return [p.id, p.name, p.workOrders, invs(p).map(function(i){ return [i.id, i.status, i.amt, i.invNum, i.paidDate, i.openBalance, i.woId, i.woIds]; })]; })); } catch (e) { return ''; } }
 function paint(){
   var el = S.el; if (!el) return; css();
-  if (!canSee()) { el.innerHTML = '<div class="gcab"><div class="card">This page is for the office, admins and PMs.</div></div>'; return; }
-  var p = S.pid ? A().proj(S.pid) : null; if (S.pid && (!p || !A().can(p))) { S.pid = ''; p = null; }
+  if (!canSee()) { el.innerHTML = ''; goSec(); return; }
+  var p = S.pid ? A().proj(S.pid) : null; if (S.pid && (!p || !A().can(p) || !AJ().isAcct(p))) { S.pid = ''; p = null; }
+  if (!p && !S.adding) { el.innerHTML = ''; goSec(); return; }
   /* what a person is typing stays */
   var keep = {}; [].forEach.call(el.querySelectorAll('[data-a],[data-n]'), function(x){ if (x.value) keep[(x.hasAttribute('data-a') ? 'a' : 'n') + (x.getAttribute('data-a') || x.getAttribute('data-n'))] = x.value; });
-  S.sig = sig(); el.innerHTML = '<div class="gcab">' + (p ? acctHtml(p) : listHtml()) + '</div>';
+  S.sig = sig(); el.innerHTML = '<div class="gcab">' + (p ? acctHtml(p) : newHtml()) + '</div>';
   if (!S.clear) [].forEach.call(el.querySelectorAll('[data-a],[data-n]'), function(x){ var v = keep[(x.hasAttribute('data-a') ? 'a' : 'n') + (x.getAttribute('data-a') || x.getAttribute('data-n'))]; if (v != null) x.value = v; });
   S.clear = false;
 }
@@ -161,12 +160,10 @@ function saveNew(){
 }
 function onClick(e){
   var b = e.target.closest && e.target.closest('[data-ab]'); if (!b || !S.el.contains(b)) return; var a = b.getAttribute('data-ab'); S.msg = null;
-  if (a === 'acct') { S.pid = b.getAttribute('data-id'); S.tick = {}; S.pay = null; S.show = 'open'; S.clear = true; paint(); try { S.el.scrollIntoView(); } catch (x) {} }
-  else if (a === 'back') { S.pid = ''; S.pay = null; S.clear = true; paint(); }
-  else if (a === 'newacct') { S.adding = !S.adding; S.clear = true; paint(); }
+  if (a === 'back') { S.pid = ''; S.adding = false; S.pay = null; S.clear = true; if (S.from === 'jobs' && W._gcJobPicker) { S.from = ''; if (W._setView) W._setView('projects'); W.__gcFhAll = true; W._gcJobPicker(); } else goSec(); }
   else if (a === 'savenew') saveNew(); else if (a === 'add') addJobRow(); else if (a === 'one') makeInv(false); else if (a === 'each') makeInv(true);
   else if (a === 'show') { S.show = b.getAttribute('data-k'); paint(); }
-  else if (a === 'job') A().openJob(S.pid);
+  else if (a === 'job') { var j = S.job = { pid: S.pid, from: S.from, nav: nav() }; A().openJob(S.pid); setTimeout(function(){ j.nav = nav(); }, 800); }
   else if (a === 'view') { if (W._gcViewInvoicePDF) W._gcViewInvoicePDF(b.getAttribute('data-id'), S.pid); }
   else if (a === 'pay') { S.pay = S.pay ? null : { t: {}, amount: '', typed: false, checkNo: '', date: today(), method: 'check' }; paint(); }
   else if (a === 'paysave') savePay();
@@ -179,17 +176,81 @@ function onChange(e){
   else if ((k = t.getAttribute('data-ab-price'))) { if (t.value.trim() && !(num(t.value) > 0)) return say(false, 'The price should be a number.'); var r2 = A().edit(S.pid, k, { price: t.value }), nx = e.relatedTarget; S.msg = [r2.ok, r2.ok ? '✓ Price saved.' : r2.error]; setTimeout(function(){ var f = D.activeElement; if (f && S.el.contains(f) && /^(INPUT|SELECT)$/.test(f.tagName)) { var m = S.el.querySelector('[data-ab-msg]'); if (m) { m.className = r2.ok ? 'ok' : 'bad'; m.textContent = S.msg[1]; } } else paint(); }, 0); }
 }
 function onInput(e){
-  var t = e.target, k; if (t.hasAttribute('data-ab-q')) { S.q = t.value; var at = t.selectionStart; paint(); var n = S.el.querySelector('[data-ab-q]'); n.focus(); try { n.setSelectionRange(at, at); } catch (x) {} }
-  else if ((k = t.getAttribute('data-p')) && S.pay) { S.pay[k] = t.value; if (k === 'amount') S.pay.typed = !!t.value; }
+  var t = e.target, k; if ((k = t.getAttribute('data-p')) && S.pay) { S.pay[k] = t.value; if (k === 'amount') S.pay.typed = !!t.value; }
 }
 function onKey(e){ if (e.key !== 'Enter') return; if (e.target.closest('[data-ab-add]') && e.target.tagName === 'INPUT') { e.preventDefault(); addJobRow(); } else if (e.target.hasAttribute('data-ab-price')) e.target.blur(); }
 /* someone else's change arrived (the page's own lists): redraw, never under typing */
-function fresh(){ if (!S.el || !S.el.isConnected || D.hidden) return; var f = D.activeElement; if (f && S.el.contains(f) && /^(INPUT|SELECT)$/.test(f.tagName)) return; if (sig() !== S.sig) paint(); }
+function fresh(){ if (D.hidden) return; if (SEC.el && SEC.el.isConnected) drawSec(SEC.el); if (!S.el || !S.el.isConnected || !(S.pid || S.adding)) return; var f = D.activeElement; if (f && S.el.contains(f) && /^(INPUT|SELECT)$/.test(f.tagName)) return; if (sig() !== S.sig) paint(); }
 (W.__GC_NATIVE_SETINTERVAL__ || W.setInterval).call(W, fresh, 3000);
+
+/* ── patch ACCTSEC: the section in Projects → Active and in the phone's Jobs list ── */
+var SEC = { el: null, look: 0 };
+function nav(){ return W.__GC_NAV_N__ || 0; }
+function backWord(){ return S.from === 'jobs' ? '‹ Jobs' : '‹ Active projects'; }
+/* Projects → Active, at the section */
+function goSec(n){
+  if (n === undefined && S.going) return; S.going = true;
+  setTimeout(function(){
+    if (!W._setView) { if ((n || 0) < 40) return goSec((n || 0) + 1); S.going = false; return; }
+    S.going = false; if (n === undefined && S.el && S.el.isConnected && canSee() && (S.pid || S.adding)) return;   /* an account was named meanwhile */
+    try { W.localStorage.setItem('gc_proj_subtab', 'active'); } catch (e) {} SEC.look = Date.now();
+    try { if (W._gcOpenProject && W._gcSetOpenItem) W._gcSetOpenItem(null); } catch (e) {}   /* the list, not the job that was open last */
+    offHome(); W._setView('projects');
+  }, n ? 100 : 0);
+}
+/* the phone's Home / Jobs screen lies over the page: it goes when a page is opened */
+function offHome(){ try { var h = D.querySelector('#_gcJobPick.gc-fh'); if (h) h.remove(); } catch (e) {} }
+function finished(p){ try { return W._gcJOCls ? W._gcJOCls(p) === 'finished' : /complete|closed|finished/i.test(s(p.status)); } catch (e) { return false; } }
+function byJob(){ var m = {}; arr(A().invList()).forEach(function(i){ if (!AJ().isClientInv(i)) return; var k = s(i.pid || i.projectId || i.jobId); (m[k] = m[k] || []).push(i); }); return m; }
+/* the accounts among these jobs that he may see; a finished one only while something is still open, not invoiced or owed */
+function mine(base){ var a = arr(base).filter(AJ().isAcct); return a.length ? a.map(function(p){ return A().proj(p.id) || p; }).filter(function(p){ return AJ().isAcct(p) && !AJ().gone(p) && A().can(p); }) : []; }
+function secList(base){
+  var a = mine(base); if (!a.length) return []; var m = byJob();
+  return a.map(function(p){ return { p: p, f: facts(p, m) }; }).filter(function(x){ return !finished(x.p) || x.f.open || x.f.ready || x.f.owed > 0; })
+    .sort(function(a, b){ return (b.f.owed - a.f.owed) || (b.f.open + b.f.ready - a.f.open - a.f.ready) || (low(a.p.name) < low(b.p.name) ? -1 : 1); });
+}
+function secCss(){
+  if (D.getElementById('gc-abs-css')) return; var c = D.createElement('style'); c.id = 'gc-abs-css'; c.setAttribute('data-gc-keep', '1'); var Q = '[data-gc-acctsec]';
+  c.textContent = Q + '{font-family:Inter,Arial,sans-serif;color:#1f2937;margin:0 0 14px;text-align:left}' + Q + ' *{box-sizing:border-box}' + Q + ' .hd{display:flex;align-items:center;gap:10px;margin:0 0 6px}' + Q + ' [data-abs-head]{font-size:14px;font-weight:700;margin:0;flex:1;min-width:0;color:#1f2937}' +
+    Q + ' [data-abs="new"]{border:1px solid #cbd5e1;background:#fff;color:#1f2937;border-radius:6px;padding:6px 12px;font:600 12px Inter,Arial,sans-serif;cursor:pointer;white-space:nowrap}' +
+    Q + ' .bx{border:1px solid #e2e8f0;border-radius:6px;overflow:hidden;background:#fff}' +
+    Q + ' .bx>button{display:grid;grid-template-columns:minmax(0,1fr) 130px 160px 150px;gap:4px 12px;align-items:center;width:100%;min-height:40px;padding:6px 10px;border:0;border-top:1px solid #e2e8f0;border-radius:0!important;background:#fff;color:#1f2937;font:400 12px/1.35 Inter,Arial,sans-serif;text-align:left;cursor:pointer}' + Q + ' .bx>button:first-child{border-top:0}' + Q + ' .bx>button:hover,' + Q + ' .bx>button:focus-visible{background:#f8fafc}' +
+    Q + ' i{font-style:normal}#_gcJobPick ' + Q + ' i{display:none}@media(max-width:640px){' + Q + ' i{display:none}}' + Q + ' .nm b{display:block;font-size:12.5px;color:#2563eb;overflow-wrap:anywhere}' + Q + ' .nm small{display:block;font-size:11px;color:#64748b;overflow:hidden;text-overflow:ellipsis}' + Q + ' .o{text-align:right}' + Q + ' .o.y{color:#b91c1c;font-weight:700}' + Q + ' .z{color:#64748b}' +
+    /* a phone */
+    '#_gcJobPick ' + Q + ' .bx>button{grid-template-columns:auto auto minmax(0,1fr);min-height:64px;padding:12px 14px;font-size:14px}#_gcJobPick ' + Q + ' .nm{grid-column:1/-1}#_gcJobPick ' + Q + ' .nm b{font-size:17px}#_gcJobPick ' + Q + ' .nm small{font-size:13.5px}#_gcJobPick ' + Q + ' .bx{border-radius:14px}#_gcJobPick ' + Q + ' [data-abs-head]{font-size:17px}#_gcJobPick ' + Q + ' [data-abs="new"]{min-height:44px;font-size:14px;border-radius:12px}' +
+    '@media(max-width:640px){#root ' + Q + ' .bx>button{grid-template-columns:auto auto minmax(0,1fr);min-height:64px;padding:10px 12px;font-size:13.5px}#root ' + Q + ' .nm{grid-column:1/-1}#root ' + Q + ' .nm b{font-size:16px}#root ' + Q + ' .nm small{font-size:13px}#root ' + Q + ' [data-abs-head]{font-size:16px}#root ' + Q + ' [data-abs="new"]{min-height:44px;font-size:14px}}';
+  (D.head || D.documentElement).appendChild(c);
+}
+function secHtml(L){
+  return '<div class="hd"><h2 data-abs-head>' + (L.length ? '🏢 Running accounts (' + L.length + ')' : '') + '</h2><button type="button" data-abs="new">＋ New account</button></div>' + (L.length ? '<div class="bx">' + L.map(function(x){
+    var p = x.p, f = x.f, nm = s(p.name || p.client), sub = [low(p.client) === low(nm) ? '' : s(p.client), s(p.address)].filter(Boolean).join(' · ');
+    return '<button type="button" data-abs="acct" data-id="' + esc(p.id) + '"><span class="nm"><b>' + esc(nm) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</span><span' + (f.open ? '' : ' class="z"') + '>' + f.open + '<i> small job' + (f.open === 1 ? '' : 's') + '</i> open</span><span' + (f.ready ? '' : ' class="z"') + '>' + f.ready + ' done, not invoiced</span><span class="o' + (f.owed > 0 ? ' y' : ' z') + '">owes ' + usd(f.owed) + '</span></button>';
+  }).join('') + '</div>' : '');
+}
+function onSec(e){
+  var b = e.target.closest && e.target.closest('[data-abs]'); if (!b) return; e.preventDefault(); e.stopPropagation(); var pick = b.closest('#_gcJobPick');
+  S.from = pick ? 'jobs' : ''; if (pick) pick.remove();
+  if (b.getAttribute('data-abs') === 'new') openAt('', true); else openAt(b.getAttribute('data-id'), false);
+}
+function wire(el){ if (el.__abs) return; el.__abs = true; el.addEventListener('click', onSec); }
+function drawSec(el){
+  var see = canSee(), h = see ? secHtml(secList(el.__base)) : ''; if (el.__h === h) return; secCss(); el.__h = h; el.innerHTML = h; el.style.display = h ? '' : 'none';
+}
+function openAt(pid, add){ S.pid = s(pid); S.adding = !!add; S.show = 'open'; S.tick = {}; S.pay = null; S.msg = null; S.clear = true; S.go = true; offHome(); if (W._setView) W._setView('accts'); if (S.el && S.el.isConnected) { S.go = false; S.nav = nav(); paint(); } try { W.scrollTo(0, 0); if (S.el) S.el.scrollIntoView(); } catch (e) {} }
 
 W._gcAcctCanSee = canSee;
 W._gcAcctBoard = {
-  mount: function(el){ if (!el || (S.el === el && el.firstChild)) return; S.el = el; el.addEventListener('click', onClick); el.addEventListener('change', onChange); el.addEventListener('input', onInput); el.addEventListener('keydown', onKey); paint(); },
-  open: function(pid){ S.pid = s(pid); S.show = 'open'; S.tick = {}; S.pay = null; if (W._setView) W._setView('accts'); paint(); }, state: function(){ return S; }, facts: facts, paint: paint
+  /* the page is on the screen: the account that was named; the same one again when the page only drew itself anew, or on ‹ Back from its job page */
+  mount: function(el){ if (!el || (S.el === el && el.firstChild)) return;
+    if (S.el !== el) { var j = S.job; S.job = null; if (S.go || S.nav === nav()) S.go = false; else if (j && nav() - j.nav < 2) { S.pid = j.pid; S.from = j.from; S.adding = false; } else { S.pid = ''; S.adding = false; S.from = ''; } S.nav = nav(); } if (el.__ab) { S.el = el; paint(); return; } el.__ab = true; S.el = el; el.addEventListener('click', onClick); el.addEventListener('change', onChange); el.addEventListener('input', onInput); el.addEventListener('keydown', onKey); paint(); },
+  open: function(pid){ S.from = ''; openAt(pid, false); },
+  /* Projects → Active: the jobs that stand in the section (not a second time among the rows), null when he does not see it */
+  rows: function(base){ try { if (!canSee()) return null; var m = {}; mine(base).forEach(function(p){ m[p.id] = 1; }); return m; } catch (e) { return null; } },
+  sec: function(el, base){ if (!el) return; try { SEC.el = el; el.__base = base; wire(el); drawSec(el); if (!SEC.t) SEC.t = setTimeout(function(){ SEC.t = 0; if (SEC.el && SEC.el.isConnected) drawSec(SEC.el); }, 80);   /* the CRM's own lists follow a moment after the drawing */
+    if (SEC.look && Date.now() - SEC.look < 6000 && el.firstChild) { SEC.look = 0; setTimeout(function(){ try { var r = el.getBoundingClientRect(); if (r.top < 0 || r.top > W.innerHeight * 0.6) el.scrollIntoView({ block: 'start' }); } catch (x) {} }, 60); } } catch (e) { try { console.warn('[GC ACCTSEC]', e && e.message || e); } catch (x) {} } },
+  /* the phone's Jobs list: puts the section on top and gives back the other jobs; with words in the search box every job is a row, as before */
+  pickSec: function(list, jobs, q){ list.__acs = null; try { if (q || !canSee()) return jobs; var m = {}; secList(jobs).forEach(function(x){ m[x.p.id] = 1; });
+    var el = D.createElement('div'); el.setAttribute('data-gc-acctsec', '1'); el.__base = jobs; wire(el); drawSec(el); list.__acs = el; return jobs.filter(function(p){ return !m[p.id]; }); } catch (e) { return jobs; } },
+  state: function(){ return S; }, facts: facts, paint: paint
 };
 })();

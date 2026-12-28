@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """patch ACCTBOARD (owner 12/23: "for the apartment complex and running accounts we need to be able to enter basic jobs … have a spot where i can
-enter the project small scope price etc and we keep up with our invoices"): 🏢 Running accounts, in the menu after Projects and in the phone's More.
+enter the project small scope price etc and we keep up with our invoices"): 🏢 Running accounts, one page per account (since patch ACCTSEC the list is a section of Projects → Active; run that one after this).
 Keeps index.html's copies of _lib/acctjob.js, tools/acctjob_tail.js and tools/acctboard.js word for word. Idempotent."""
 import os, sys
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); n = []
@@ -15,7 +15,7 @@ def body(t, start, end, new, w):
     if t[i:j] == new: return t
     n.append(w); return t[:i] + new + t[j:]
 TILE_A = "  maint:     { ic: '🛠', l: 'Maintenance', view: 'maint',"
-TILE_B = "  accts:     { ic: '🏢', l: 'Running accounts', view: 'accts', show: function(){ try { return typeof W._gcAcctCanSee === 'function' && !!W._gcAcctCanSee(); } catch (e) { return false; } }, run: function(){ go('accts'); } },   /* patch ACCTBOARD */\n" + TILE_A
+TILE_B = "  accts:     { ic: '🏢', l: 'Running accounts', view: 'accts', show: function(){ try { return typeof W._gcAcctCanSee === 'function' && !!W._gcAcctCanSee(); } catch (e) { return false; } }, run: function(){ go('accts'); } },   /* patch ACCTBOARD; on no menu since ACCTSEC: an old button opens Projects → Active at the section */\n" + TILE_A
 t = t0 = rd('index.html')
 t = body(t, '/*ACCTJOB*/ window._gcAcctJobLib = (function(){ var module = { exports: {} };\n', '\nreturn module.exports; })();', rd('netlify/functions/_lib/acctjob.js'), 'rules')
 old = t[t.index('<script id="gc-patch-acctjob">\n') + 31:]; old = old[:old.index('</script>')]
@@ -30,14 +30,12 @@ A1 = "        if (g.id === 'maint') return !!(W._gcMaintCanSee && W._gcMaintCanS
 B1 = "        if (g.id === 'accts') return !!(W._gcAcctCanSee && W._gcAcctCanSee());\n" + A1
 t = one(t, A1, B1, 'office menu', 2)
 t = one(t, TILE_A, TILE_B, 'phone')
-M2 = "'money', 'match', 'maint'];"
-t = one(t, M2, "'money', 'match', 'accts', 'maint'];", 'phone More')
 blk = '<script id="gc-patch-acctboard">\n' + rd('tools/acctboard.js') + '</script>\n'; TAG = '<script id="gc-patch-acctboard">\n'
 if TAG in t: t = body(t, TAG, '</script>', rd('tools/acctboard.js'), 'board')
 else:
     k = t.rindex('</script>') + 9; n.append('board'); t = t[:k] + '\n' + blk.rstrip('\n') + t[k:]
 if t != t0: open(os.path.join(R, 'index.html'), 'w', encoding='utf-8').write(t)
-for f, a, b, w in (('tools/roleapps.js', TILE_A, TILE_B, 'roleapps'), ('tools/homebtns.js', M2, "'money', 'match', 'accts', 'maint'];", 'homebtns')):
+for f, a, b, w in (('tools/roleapps.js', TILE_A, TILE_B, 'roleapps'),):
     x = rd(f); y = one(x, a, b, w)
     if y != x: open(os.path.join(R, f), 'w', encoding='utf-8').write(y)
 print('ACCTBOARD: ' + ('patched ' + ', '.join(n) if n else 'already patched'))
