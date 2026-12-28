@@ -82173,19 +82173,26 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
     return { sent:true, pmApproved:pmApproved, adminApproved:true };
   };
 
+  var _qBatch = null;   /* patch QUICKOPEN: the drafts found at opening are collected and saved once */
   window._gcQueueInvoiceApproval = function(inv){
     if(!inv || !inv.id) return;
     try{
-      var q=JSON.parse(localStorage.getItem('gc_invoice_approvals')||'[]');
-      if(q.some(function(a){return a.invId===inv.id;})) return; // already queued
+      var q=_qBatch ? _qBatch.q : JSON.parse(localStorage.getItem('gc_invoice_approvals')||'[]');
+      if(_qBatch ? _qBatch.ids[inv.id] : q.some(function(a){return a.invId===inv.id;})) return; // already queued
       q.unshift({ invId:inv.id, pid:inv.pid, amt:(inv.amt||inv.amount||0), desc:inv.desc||'', createdAt:Date.now(), status:'pending' });
+      if(_qBatch){ _qBatch.ids[inv.id]=1; _qBatch.n++; return; }
+      _saveQueue(q);
+    }catch(e){}
+  };
+  function _saveQueue(q){
+    try{
       var _q200=q.slice(0,200);
       localStorage.setItem('gc_invoice_approvals', JSON.stringify(_q200));
       try{ if(window._gcApplySync) window._gcApplySync('gc_invoice_approvals', _q200); }catch(e){}
       try{ if(window._supaUpsert) window._supaUpsert('gc_invoice_approvals', _q200); }catch(e){}
       if(window.__GC_ALERT_BAR__ && window.__GC_ALERT_BAR__.addAlert) window.__GC_ALERT_BAR__.addAlert();
     }catch(e){}
-  };
+  }
 
   // The approvals list on this computer: a line whose invoice was sent, paid or deleted since is done. (patch SENTTRUTH: this pass used to mark a draft
   // "Sent" after a day; nothing went to the customer. A draft now stays a draft until a person sends it, or from Feb 1 the CRM's own send, invsend.js.)
@@ -82209,6 +82216,8 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
   function scanNewDrafts(){
     if(window.__GC_IS_TYPING__) return;
     var invs=(window._crm&&window._crm.invoices)||[];
+    try{ var q0=JSON.parse(localStorage.getItem('gc_invoice_approvals')||'[]'), ids0={}; q0.forEach(function(a){ if(a) ids0[a.invId]=1; }); _qBatch={ q:q0, ids:ids0, n:0 }; }catch(e){ _qBatch=null; }
+    try{
     invs.forEach(function(iv){
       if(!iv || iv.type!=='client') return;
       if(_seen[iv.id]) return;
@@ -82217,6 +82226,7 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
         window._gcQueueInvoiceApproval(iv);
       }
     });
+    } finally { var _b=_qBatch; _qBatch=null; if(_b && _b.n) _saveQueue(_b.q); }
   }
   setTimeout(scanNewDrafts, 8000);
   setInterval(scanNewDrafts, 60000);
@@ -257193,10 +257203,16 @@ function stamp(kind){
 (function wrapSched(){
   var V = W._gcSchedVisible; if (typeof V !== 'function') { setTimeout(wrapSched, 500); return; }
   if (V.__co) return;
+  /* patch QUICKOPEN: the answer is kept for the same schedule, jobs, company and person (5 s at most): the phone's Home asks once per job */
+  var QM = typeof WeakMap === 'function' ? new WeakMap() : null;
   var V2 = function(list){
     var out = V.apply(this, arguments);
-    try { var f = C.filter(); if ((f === 'all' && !(C.part && C.part())) || !Array.isArray(out)) return out;
-      return out.filter(function(x){ if (!x) return false; var pid = x.pid || x.projectId || x.jobId; if (pid) { var j = C.jobById(pid); return j ? (C.passJob ? C.passJob(j) : C.ofJob(j) === f) : inF('construction'); } return x.scope === 'personal' || inF('construction'); });
+    try { var f = C.filter(), pt = !!(C.part && C.part()); if ((f === 'all' && !pt) || !Array.isArray(out)) return out;
+      var PL = W._crm && W._crm.projects, vw = C.viewer ? C.viewer() : null, qk = f + '|' + pt + '|' + (C.mine ? C.mine() : []).join(',') + '|' + (vw ? s(vw.email || vw.id || vw.name) : ''), qc = QM && QM.get(out), qn = Date.now();
+      if (qc && qc.k === qk && qc.p === PL && qn - qc.at < 5000 && qn >= qc.at) return qc.v;
+      var JX = Object.create(null); (Array.isArray(PL) ? PL : []).forEach(function(j){ if (j && typeof j === 'object' && !(s(j.id) in JX)) JX[s(j.id)] = j; });
+      var qv = out.filter(function(x){ if (!x) return false; var pid = x.pid || x.projectId || x.jobId; if (pid) { var j = JX[s(pid)] || null; return j ? (C.passJob ? C.passJob(j) : C.ofJob(j) === f) : inF('construction'); } return x.scope === 'personal' || inF('construction'); });
+      if (QM) QM.set(out, { k: qk, p: PL, at: qn, v: qv }); return qv;
     } catch (e) { return out; }
   };
   Object.keys(V).forEach(function(k){ V2[k] = V[k]; }); V2.__co = 1; W._gcSchedVisible = V2;
