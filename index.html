@@ -4290,6 +4290,7 @@ W.fetch = function(input, init){
   var row = Object.assign({}, b); delete row.key;
   return inner.call(self, u, Object.assign({}, i2, { method: 'PATCH', headers: h, body: JSON.stringify(row) })).then(function(r){
     var raced = function(){ S.raced++; return new Response('{}', { status: 409, headers: { 'x-gc-raced': '1', 'Content-Type': 'application/json' } }); };
+    if (r && r.status === 409) return raced();   /* patch RACE409: somebody else is writing it right now: read again and join, never the whole list without the check */
     if (r && r.status >= 500) return raced();   /* patch SAVEFAULT: it may have landed: read again and join, never the whole list over it */
     if (r && (r.status >= 500 || r.status === 408 || r.status === 429)) return r;   /* patch NOBLIND: the database is busy: not written, tried again with the check */
     if (!r || !r.ok) return plain();
