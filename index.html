@@ -245554,7 +245554,9 @@ function upcoming(cal, today, paid, n){
 function recipients(item, people){
   var A = arr0(people && people.admins).map(low).filter(Boolean), O = arr0(people && people.office).map(low).filter(Boolean), out;
   if (item.personal || item.owner) {
-    out = item.who === 'admins' || !item.owner || A.indexOf(low(item.owner)) < 0 ? A : [low(item.owner)];
+    var own = low(item.owner), slot = /^@owner([12])$/.exec(own);   /* NONAMES: '@owner1' / '@owner2' = Owner 1 / Owner 2 by role (people.owners, in slot order) */
+    if (slot) own = low(arr0(people && people.owners)[+slot[1] - 1]);
+    out = item.who === 'admins' || !own || A.indexOf(own) < 0 ? A : [own];
     return uniq(out.filter(function(e){ return A.indexOf(e) >= 0; }));
   }
   out = A; void O;   /* patch DIAMOND: company items remind the admins only (role) */
@@ -245651,7 +245653,8 @@ function canSee(){ var v = vas(); if (v) return realAdmin() && /office|admin/i.t
 function people(){
   var U = users();
   return { admins: U.filter(function(u){ return s(u.role) === 'Admin' || low(u.payType) === 'owner'; }).map(function(u){ return low(u.email); }),
-           office: U.filter(function(u){ return /office/i.test(s(u.role)) && s(u.role) !== 'Admin'; }).map(function(u){ return low(u.email); }) };
+           office: U.filter(function(u){ return /office/i.test(s(u.role)) && s(u.role) !== 'Admin'; }).map(function(u){ return low(u.email); }),
+           owners: ['owner1', 'owner2'].map(function(k){ try { return low((W._gcRoleHolders.holder(k) || {}).email); } catch (e) { return ''; } }) };   /* patch TAXOWN */
 }
 function nameOf(email){ var u = users().filter(function(x){ return low(x.email) === low(email); })[0]; return u ? s(u.name) : email; }
 

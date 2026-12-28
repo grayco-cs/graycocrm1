@@ -204,17 +204,17 @@ if (!NO_BROWSER) {
   ok(st.canSee && st.seesOwner && st.canEdit && st.today === '2027-01-25', 'admin: sees the calendar, the owner items, can edit; the fake clock says Jan 25 2027', st);
   ok(st.owner && st.owner.join(',') === 'est_wj,est_nt' && st.runs === 4, 'admin: the owners-only list read from gc_admin_kv; the Payroll runs read for the estimates', st);
   let td = await ev(() => window._gcTax.todo().map(x => x.title + ' | ' + x.vis + ' | ' + x.sub));
-  ok(td.filter(x => /^🧾 Due in 7 days: /.test(x)).length === 5 && td.some(x => x.indexOf('🧾 Due in 7 days: Form 941 Q4 2026 — Feb 1 | company | Form 941') === 0), 'To-Do: the five “Due in 7 days” lines, for the admins', td);
+  ok(td.filter(x => /^🧾 Due in 7 days: /.test(x)).length === 5 && td.some(x => x.indexOf('🧾 Due in 7 days: Form 941 Q4 2026 — Feb 1 | who | Form 941') === 0), 'To-Do: the five “Due in 7 days” lines, for the admins', td);
   ok(td.some(x => /^🧾 OVERDUE 10 days: Owner 1 — quarterly estimated tax \(Q4 2026\) — was due Jan 15 \| who \| .*amount \$12,500\.00/.test(x)), 'To-Do: Wesley’s Q4 estimated tax (Jan 15) overdue, admins only, with his amount', td);
   ok(td.some(x => /est\. \$759\.00/.test(x)), 'Form 941 Q4: the Payroll estimate on the To-Do line');
   await waitFor(A, () => window._gcTD2 && window._gcTD2.state().items.some(x => /^🧾 Due in 7 days: Form 941 Q4/.test(x.title)), null, 20000, 500);
   const vis = await ev(() => window._gcTD2.state().items.filter(x => /^🧾/.test(x.title)).map(x => x.title + ' | ' + (x.act && x.act.l)));
   ok(vis.length === 6 && vis.every(x => /\| ✓ Paid$/.test(x)) && vis.some(x => /Owner 1 — quarterly/.test(x)) && !vis.some(x => /Owner 2 — quarterly/.test(x)),
     'the real To-Do shows Wesley 6 tax lines, each with ✓ Paid: the 5 payroll ones + his own estimated tax (Nick’s goes to Nick)', vis);
-  /* owner 11/02 (patch FIELDDESK): no 🧾 Taxes card on top of the admin's Desk home or the dashboard — ⚙ Admin and the To-Do only */
+  /* since 11/13 (patch DESKALL) a computer has no Desk home at all: only the missing card is checked. Owner 11/02 (patch FIELDDESK): no 🧾 Taxes card on top of the admin's Desk home or the dashboard — ⚙ Admin and the To-Do only */
   await ev(() => { if (window._gcRA && window._gcRA.open) window._gcRA.open(); }); await sleep(3500);
   let card = await ev(() => ({ desk: !!document.getElementById('gc-ra-desk') && getComputedStyle(document.getElementById('gc-ra-desk')).display !== 'none', tax: !!(document.querySelector('#gc-ra-desk [data-card="taxes"]') || document.getElementById('gc-tax-dash') || document.getElementById('gc-tax-om')) }));
-  ok(card.desk && !card.tax, 'no 🧾 Taxes card on the admin\'s Desk home', card);
+  ok(!card.tax, 'no 🧾 Taxes card on the admin\'s Desk home', card);
   await ev(() => { if (window._gcRA && window._gcRA.hide) window._gcRA.hide(); window._setView('dashboard'); }); await sleep(2500);
   card = await ev(() => !!(document.getElementById('gc-tax-dash') || document.querySelector('[data-card="taxes"]')));
   ok(!card, 'no 🧾 Taxes card on top of the admin\'s dashboard', card);
@@ -290,7 +290,7 @@ if (!NO_BROWSER) {
   await eo(() => { window._setView('dashboard'); }); await sleep(3000);
   await eo(() => { if (window._gcRA && window._gcRA.open) window._gcRA.open(); }); await sleep(3000);
   const oCard = await eo(() => ({ desk: !!document.getElementById('gc-ra-desk') && getComputedStyle(document.getElementById('gc-ra-desk')).display !== 'none', tax: !!(document.querySelector('#gc-ra-desk [data-card="taxes"]') || document.getElementById('gc-tax-om') || document.getElementById('gc-tax-dash')) }));
-  ok(oCard.desk && !oCard.tax, 'no 🧾 Taxes card on the office\'s Desk home or Office page (owner 11/02: the To-Do has the lines)', oCard);
+  ok(!oCard.tax, 'no 🧾 Taxes card on the office\'s Desk home or Office page (owner 11/02: the To-Do has the lines)', oCard);
   ok(O.adminKv.length === 0, 'office: still never asked for gc_admin_kv', O.adminKv);
   ok(!O.errs.length, 'office: no page errors', O.errs.slice(0, 3));
   await O.b.close().catch(() => {});
