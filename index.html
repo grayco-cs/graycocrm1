@@ -140008,6 +140008,17 @@ function markOverlays(on){
   hits.forEach(function(b){ var f = fixedTop(b); if (f && !f.hasAttribute('data-gc-loginhide') && !f.querySelector('input[type=email]')) f.setAttribute('data-gc-loginhide', ''); });
 }
 function companyEmail(){ try { return window.__GC_AUTH__ && typeof window.__GC_AUTH__.email === 'function' ? low(window.__GC_AUTH__.email()) : ''; } catch (e) { return ''; } }
+/* patch LATEOPEN: the phone home or a job's notes can lie on top of the old sign-in screen: whatever a person does there is finished and saved first */
+var lastTap = 0; ['pointerdown', 'touchstart', 'keydown', 'input'].forEach(function(t){ document.addEventListener(t, function(e){ if (!e || e.isTrusted !== false) lastTap = Date.now(); }, true); });
+function atWork(){
+  try {
+    var e = document.querySelector('input[type=email][placeholder="you@grayco-cs.com"]'), r = e && e.getBoundingClientRect(), top = r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (top && (top === e || (top.contains && top.contains(e)))) return false;   /* the sign-in screen itself is in front: nothing to lose */
+    if (Date.now() - lastTap < 3500 || window.__GC_FORM_OPEN__ === true) return true;
+    if (typeof window.__GC_UNSAVED_TYPING__ === 'function' && window.__GC_UNSAVED_TYPING__()) return true;
+    return Array.prototype.some.call(document.querySelectorAll('textarea'), function(a){ return a.value && a.value !== a.defaultValue && a.getClientRects().length > 0; });
+  } catch (x) { return false; }
+}
 var busy = false, done = false;
 async function check(){
   if (busy || done || document.hidden) return;
@@ -140018,11 +140029,12 @@ async function check(){
     var cur = await idb('get', 'user'); if (cur && low(cur.email) === em) return;
     var list = await idb('get', 'users'); if (!Array.isArray(list)) return;
     var A9 = window.__GC_AUTH__, w9 = (A9 && A9.who && A9.who()) || {}, hit = window._gcSeesMoney ? window._gcSeesMoney.opens(list, em, w9.name, !!(A9 && A9.isAdmin && A9.isAdmin())) : list.find(function(u){ return u && low(u.email) === em && u.active !== false; }); if (!hit) return;   /* patch MONEYFLASH: whose sign-in it is */
+    if (atWork()) return;   /* patch LATEOPEN: asked again in 1.5 s */
     try { sessionStorage.setItem(guard, em); } catch (e) {}
     if (!(await idb('put', 'user', hit))) return;
     done = true;
     try { var m = document.createElement('div'); m.id = 'gc-signin-late'; m.textContent = 'Opening the CRM as ' + (hit.name || em) + '…'; m.style.cssText = 'position:fixed;left:16px;right:16px;top:16px;z-index:2147483000;background:#241968;color:#fff;font:600 15px/1.4 Inter,-apple-system,sans-serif;padding:14px 16px;border-radius:12px;text-align:center;box-shadow:0 8px 24px rgba(0,0,0,.35)'; document.body.appendChild(m); } catch (e) {}
-    setTimeout(function(){ location.reload(); }, 900);
+    (function go(ms){ setTimeout(function(){ if (atWork()) return go(1000); location.reload(); }, ms); })(900);   /* patch LATEOPEN: somebody began to type in between */
   } catch (e) {} finally { busy = false; }
 }
 window._gcSigninLateCheck = check;
@@ -140033,7 +140045,7 @@ var T0 = Date.now(), seen = '', seenAt = 0;
   var em = companyEmail(); if (em && em !== seen) { seen = em; seenAt = Date.now(); }
   addCss(); try { markOverlays(appLoginShown()); } catch (e) {} check();
   if (done) return;
-  if (seen ? Date.now() - seenAt < 90000 : Date.now() - T0 < 1800000) setTimeout(loop, 1500);
+  if (seen ? Date.now() - seenAt < 90000 || (Date.now() - seenAt < 1800000 && appLoginShown() && atWork()) : Date.now() - T0 < 1800000) setTimeout(loop, 1500);   /* patch LATEOPEN */
 })();
 document.addEventListener('visibilitychange', function(){ if (!document.hidden) { try { markOverlays(appLoginShown()); } catch (e) {} check(); } });
 })();
