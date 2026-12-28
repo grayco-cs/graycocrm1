@@ -86,7 +86,11 @@ try {
   L = await HUB._test.subBids(BT); const f2 = L.find(x => x.id === 'b_four') || {};
   ok('R3 sorted: base bid $40,000 (Quote A), GrayCo\'s alternate "Alt 1 - Site lighting" +$6,500, the generator kept as a separate scope, the old revision ignored', r.ok && f2.amount === 40000 && f2.quotesToSort === 0 && f2.priceFrom === 'sorted' && (f2.alternates || []).length === 1 && f2.alternates[0].amount === 6500 && f2.alternates[0].total === 46500 && f2.quoteSort.picks[2].as === 'separate', f2);
   aw = await HUB._test.award(WHO_OWN, { jobId: BT, source: 'portal', id: 'b_four', on: true, mail: false });
-  ok('R3 after sorting the award goes through (this job is not won yet: the bid is picked, nothing goes to the sub — patch AWARDWON)', aw.ok === true && (aw.awarded === true || (aw.selected === true && aw.notWon === true && aw.mail.sent === false)), aw);
+  ok('R3 sorted, but we have not won the job: the bid is only selected, nothing is awarded (AWARDWON)', aw.ok === true && aw.awarded === false && aw.selected === true, aw);
+  { const j = rowData('jobs/' + BT); j.status = 'Won'; }
+  aw = await HUB._test.award(WHO_OWN, { jobId: BT, source: 'portal', id: 'b_four', on: true, mail: false });
+  ok('R3 after sorting the award goes through', aw.ok === true && aw.awarded === true, aw);
+  { const j = rowData('jobs/' + BT); j.status = 'open'; }   /* open again: the steps below are about a bid that can still change */
   /* ✏️ Edit price */
   r = await call2(WHO_OTHER, { jobId: BT, id: 'b_ned', amount: '9,900' });
   ok('E a PM who is not on this job cannot edit a sub\'s price', r.code === 403, r);

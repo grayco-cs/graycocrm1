@@ -703,17 +703,30 @@ W._gcPmjanApptBtn = function(l){
   var now = Date.now(); if (APPT1.id === s(l.id) && now - APPT1.t < 80) return ''; APPT1 = { id: s(l.id), t: now };   /* one button per drawer: the drawer draws its action row and its notes row in one go */
   return '<button type="button" class="b" data-gc-pmappt="' + s(l.id).replace(/[^A-Za-z0-9_.:-]/g, '') + '">📅 Set appointment</button>';
 };
+/* patch APPTWHO: who goes. The lead's own person first; asked only when that is somebody else, or for the office and Admins */
+function apptWho(id){
+  var l = arr(W._crm && W._crm.leads).filter(function(x){ return x && s(x.id) === s(id); })[0]; if (!l) { try { W._setLeads(function(p){ l = arr(p).filter(function(x){ return x && s(x.id) === s(id); })[0]; return p; }); } catch (e) {} } l = l || {};
+  var me = meRec(), U = arr(W._crm && W._crm.users).filter(function(u){ return u && s(u.name) && u.active !== false; }), nm = function(v){ return low(v && typeof v === 'object' ? v.name || v.email : v); };
+  var by = function(v){ v = nm(v); return v ? U.filter(function(u){ return low(u.name) === v || low(u.email) === v; })[0] : null; }, own = by(l.assignedTo) || by(l.pm) || by(l.estimator);
+  if (!me) return []; var same = function(a, b){ return low(a.email) && low(a.email) === low(b.email) || low(a.name) === low(b.name); }, k = kindNow(), wide = k === 'admin' || k === 'office';
+  if (own ? same(own, me) && !wide : !wide) return [];
+  var P = W._gcPickRoles, L = (own ? [own] : []).concat([me], U.filter(function(u){ return !P || P.canPm(u) || P.canEstimate(u); }));
+  return L.filter(function(u, i){ for (var j = 0; j < i; j++) if (same(L[j], u)) return false; return true; }).map(function(u){ return { name: s(u.name), email: s(u.email), me: same(u, me) }; });
+}
 function apptAsk(id){
+  var ppl = []; try { ppl = apptWho(id); } catch (e) {}
   var box = D.createElement('div'), fs = 'display:block;width:100%;box-sizing:border-box;margin:4px 0 10px;padding:10px 12px;border:1px solid #d1d5db;border-radius:10px;font:15px Inter,Arial,sans-serif';
-  box.innerHTML = '<label style="font-size:13px;font-weight:700">Day<input type="date" data-pa="date" style="' + fs + '" value="' + ymdAdd(1) + '"></label>'
+  box.innerHTML = (ppl.length ? '<label style="font-size:13px;font-weight:700">Who goes<select data-pa="who" style="' + fs + '">' + ppl.map(function(u, i){ return '<option value="' + i + '">' + maEsc(u.name) + (u.me ? ' (me)' : '') + '</option>'; }).join('') + '</select></label>' : '')
+    + '<label style="font-size:13px;font-weight:700">Day<input type="date" data-pa="date" style="' + fs + '" value="' + ymdAdd(1) + '"></label>'
     + '<label style="font-size:13px;font-weight:700">Time<input type="time" data-pa="time" style="' + fs + '" value="10:00"></label>'
     + '<label style="font-size:13px;font-weight:700">What<select data-pa="kind" style="' + fs + '"><option value="estimate">💲 Estimate</option><option value="site visit">🏠 Site visit</option></select></label>'
     + '<label style="font-size:13px;font-weight:700">Note (optional)<input type="text" data-pa="notes" style="' + fs + '" placeholder="Gate code, what to look at…"></label>';
   var v = function(k){ var e = box.querySelector('[data-pa="' + k + '"]'); return e ? s(e.value) : ''; };
-  return sheet({ title: '📅 Set appointment', text: 'It goes on your schedule with the lead\'s address, and on the lead.', body: box, choices: [{ label: 'Save the appointment', value: 'save', primary: true }] }).then(function(r){
+  return sheet({ title: '📅 Set appointment', text: ppl.length ? 'It goes on the schedule of the person who goes, with the lead\'s address, and on the lead.' : 'It goes on your schedule with the lead\'s address, and on the lead.', body: box, choices: [{ label: 'Save the appointment', value: 'save', primary: true }] }).then(function(r){
     if (r !== 'save') return null;
-    return W._gcSendPm.appt(id, { date: v('date'), time: v('time'), kind: v('kind'), notes: v('notes') }).then(function(j){
-      try { if (W.GC && W.GC.toast) W.GC.toast(j && j.appt ? '📅 Appointment saved — it is on your schedule' : s(j && j.error) || 'Could not save — try again', j && j.appt ? '' : 'warn'); } catch (e) {}
+    var go = ppl[+v('who')] || null;
+    return W._gcSendPm.appt(id, { date: v('date'), time: v('time'), kind: v('kind'), notes: v('notes'), who: go }).then(function(j){
+      try { if (W.GC && W.GC.toast) W.GC.toast(j && j.appt ? '📅 Appointment saved — it is on ' + (go && !go.me ? go.name + '\'s' : 'your') + ' schedule' : s(j && j.error) || 'Could not save — try again', j && j.appt ? '' : 'warn'); } catch (e) {}
       try { if (W._gcLeadsHub && W._gcLeadsHub.open) W._gcLeadsHub.open(id); } catch (e) {}
       return j;
     });

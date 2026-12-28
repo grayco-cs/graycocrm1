@@ -521,7 +521,8 @@ function openLevelsCard(pid){
     if (k === 'ack') ackLevels().then(function(ok){ if (ok) { b.disabled = true; b.textContent = '✅ Acknowledged'; } });
     if (k === 'print') openHtml(levelsCardPage(p), 'LevelsCard');
     if (k === 'edit') { o.remove(); levelsSheet(); }
-    if (k === 'calc') { var ex = W.prompt('Measured lead exposure (µg/m³, 8-hour TWA):', ''); if (ex != null && s(ex)) { var m = CORE.minRespirator(ex, LVc()); W.alert(m.text + (m.math ? '\n\n' + m.math.join('\n') : '')); } } });
+    if (k === 'calc') { var cb = o.querySelector('[data-lv-calc]'); if (!cb) { cb = D.createElement('div'); cb.setAttribute('data-lv-calc', '1'); cb.style.cssText = 'margin-top:10px;font-size:13px'; cb.innerHTML = '<label>Measured lead exposure (µg/m³, 8-hour average)<input type="text" inputmode="decimal" placeholder="e.g. 120"></label><div data-lv-ans role="status" style="margin-top:6px;white-space:pre-line;font-weight:600"></div>'; b.closest('.acts').after(cb);
+      cb.querySelector('input').addEventListener('input', function(){ var v = s(this.value), m = v ? CORE.minRespirator(v, LVc()) : null; cb.querySelector('[data-lv-ans]').textContent = m ? m.text + (m.math ? '\n\n' + m.math.join('\n') : '') : ''; }); } cb.querySelector('input').focus(); } });   /* patch RESPCALC: on the card, not in the browser's grey boxes */
   return o;
 }
 /* ⚙ the record (admins edit; others read) — every number on the sheet, the source shown */
