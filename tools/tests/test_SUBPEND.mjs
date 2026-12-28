@@ -272,11 +272,12 @@ let pendTok = '';
 
 /* ─── 7. Español; owner approves → the full portal, same sign-in ─── */
 {
-  await P.click('#langBtn'); await P.waitForSelector('#pendBox'); await sleep(300);
+  const lang = async c => { await P.click('#langBtn'); await P.click('[role=menuitemradio][data-lang=' + c + ']'); await sleep(700); await P.waitForSelector('#pendBox'); };   /* the button opens a menu now */
+  await lang('es');
   const es = await txt(P, '#pendBox');
   ok('7 Español: "✅ Ya entró a su cuenta. GrayCo está revisando su registro…" + Llame a GrayCo', /✅ Ya entró a su cuenta\./.test(es) && /GrayCo está revisando su registro/.test(es) && /Llame a GrayCo 901-585-0944/.test(es) && /Sus documentos/.test(es), es.slice(0, 300));
   await shot(P, 'subpend_07_pending_es');
-  await P.click('#langBtn'); await P.waitForSelector('#pendBox'); await sleep(200);
+  await lang('en');
   await P.click('#pendCheck'); await sleep(800);
   ok('7 "↻ Check again" before approval → still waiting', !!(await P.$('#pendBox')));
   const prof = profOf(EMAIL);
@@ -380,11 +381,12 @@ await C.close();
   const B = await newPage(ctx); await B.goto('https://bids.test/');
   await B.waitForSelector('input[type=email]', { timeout: 30000 });
   await B.fill('input[type=email]', e5); await B.fill('input[type=password]', pw5); await B.press('input[type=password]', 'Enter');
-  const w = await B.waitForSelector('#bids-waiting', { timeout: 20000 }).catch(() => null);
-  const t = await txt(B);
-  ok('10 bid site: an unapproved account signs in → "Waiting for GrayCo approval … upload your W-9 and insurance certificates here … Call 901-585-0944" (no error, no bounce to sign-in)',
-    !!w && /Waiting for GrayCo approval/.test(t) && /upload your W-9 and insurance/.test(t) && !(await B.$('input[type=password]')), t.slice(0, 400));
-  ok('10 … on My Documents (where they upload their papers)', /My Documents/.test(t) && /W-9/.test(t), t.slice(0, 600));
+  /* a new account may bid while it waits (the old "Waiting for GrayCo approval" bar became the green line + 3 steps) */
+  const w = await waitFor(async () => /send your bid now/.test(await B.innerText('body')) && /Your next steps/.test(await B.innerText('body')), 20000);
+  const t = await B.innerText('body');
+  ok('10 bid site: an unapproved account signs in → "you can … send your bid now, GrayCo approves your account before a bid is awarded" + the steps with W-9 and insurance (no error, no bounce to sign-in)',
+    !!w && /before a bid is awarded/.test(t) && /Upload W-9/.test(t) && /Upload COI/.test(t) && !(await B.$('input[type=password]')), t.slice(0, 400));
+  ok('10 … with where the optional papers go (My Documents)', /My Documents/.test(t), t.slice(0, 600));
   await shot(B, 'subpend_10_bids_waiting');
   await ctx.close();
 }

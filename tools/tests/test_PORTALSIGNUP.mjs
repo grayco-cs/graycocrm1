@@ -552,7 +552,7 @@ if (!NO_BROWSER) {
       if (tag === 'phone') {
         const pz = KV.gc_automation_pause; delete KV.gc_automation_pause; require(path.join(BUILD, 'netlify/functions/_lib/pause.js')).reset();   /* before January 4 the "you are in" e-mail is held: the card must say so (patch PORTALHELD) */
         await p.click('[data-gcps-c=approve]');
-        ok('C phone: the job\'s PM taps ✅ Approve — let them in → approved (granted to the job)', !!(await waitFor(async () => rowOf('riley.crm@freemail.test').status === 'granted' && /Approved/.test(await txt(p, '.gcps-card')), 30000)), await txt(p, '.gcps-card'));
+        ok('C phone: the job\'s PM taps ✅ Approve — let them in → approved (granted to the job)', !!(await waitFor(async () => rowOf('riley.crm@freemail.test').status === 'granted' && /✅ (Approved|Let in)/.test(await txt(p, '.gcps-card')), 30000)), await txt(p, '.gcps-card'));
         ok('C phone: …and the card does not claim an e-mail went out while it is held', !!(await waitFor(async () => /did NOT go out/.test(await txt(p, '.gcps-card')))) && !/e-mail went out/.test(await txt(p, '.gcps-card')), await txt(p, '.gcps-card')); KV.gc_automation_pause = pz; require(path.join(BUILD, 'netlify/functions/_lib/pause.js')).reset();
       } else {
         await p.click('[data-gcps-c=other]');
