@@ -52419,6 +52419,27 @@ window._gcAccountFor = function(proj){
   };
 };
 
+/* patch INVPHOTOS (owner 12/28): "View Job Photos" on the invoice opens the job in GrayCo Photos, never CompanyCam */
+window._gcInvPhotosLink = function(html, proj, inv, forCustomer){
+  var had = false, pid = String((proj && proj.id) || (inv && inv.pid) || ''), n = 0;
+  html = html.replace(/<a class="act-btn act-cc"[^>]*>[^<]*<\/a>/, function(){ had = true; return ''; });
+  try { n = window._gcPhotoStats ? window._gcPhotoStats(pid).total : 0; } catch (e) {}
+  if (!pid || !(had || n)) return html;
+  var q = encodeURIComponent(pid).replace(/'/g, '%27'), a;
+  if (forCustomer) a = '<a class="act-btn act-cc" href="https://' + (window.GC_PORTAL_HOST || 'portal.grayco-cs.com') + '/" target="_blank" rel="noopener">\uD83D\uDCF7 View Job Photos</a>';
+  else a = '<a class="act-btn act-cc" data-gc-photos="1" href="' + location.origin + '/?app=photos&amp;job=' + q + '" target="_blank" onclick="' +
+    "try{var w=(window.opener&&!window.opener.closed)?window.opener:(window.parent!==window?window.parent:null);if(w&&w._gcInvPhotosOpen&&w._gcInvPhotosOpen('" + q + "',window)){if(w===window.opener){if(!w.name)w.name='gc-crm';window.open('',w.name);}return false;}}catch(e){}" +
+    '">\uD83D\uDCF7 View Job Photos</a>';
+  return html.replace('<div class="actions">', function(m){ return m + a; });
+};
+/* called by the invoice's window: the job's photos over the CRM that is already open; true = done here */
+window._gcInvPhotosOpen = function(q, from){
+  if (!window._gcPhotos || typeof window._gcPhotos.open !== 'function') return false;
+  var ok = window._gcPhotos.open(decodeURIComponent(q)) === true;
+  if (ok && from && from !== window) try { var f = from.frameElement; if (f && f.parentElement) f.parentElement.remove(); } catch (e) {}   /* the invoice shown inside the CRM closes */
+  return ok;
+};
+
 // View a specific client invoice as a professional PDF, right from the list
 window._gcViewInvoicePDF = function(invId, pid){
   try{
@@ -52536,6 +52557,7 @@ window._gcViewInvoicePDF = function(invId, pid){
         '<script>function countUp(el,t){var s=null,d=1100;function step(ts){if(!s)s=ts;var p=Math.min((ts-s)/d,1);var e=1-Math.pow(1-p,3);el.textContent="$"+(t*e).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});if(p<1)requestAnimationFrame(step);}requestAnimationFrame(step);}window.addEventListener("load",function(){try{fetch("https://graycocrm1.netlify.app/.netlify/functions/invoice-track?hit='+encodeURIComponent(invId)+'",{mode:"no-cors"});}catch(e){}setTimeout(function(){var g=document.getElementById("grandTotal");if(g)countUp(g,'+ _grandAmt +');},700);setTimeout(function(){var t=document.getElementById("topTotal");if(t)countUp(t,'+ _topAmt +');},500);});<\/script>',
         '</body></html>'
       ].join('');
+      html = window._gcInvPhotosLink(html, proj, inv, !!window.__gcInvoiceReturnHTML);   /* patch INVPHOTOS */
       // If a caller wants the raw standalone HTML (to save as a file for the customer), hand it back.
       if(window.__gcInvoiceReturnHTML){ window.__gcInvoiceLastHTML = html; window.__gcInvoiceLastNum = invNum; return html; }
       var w = window.open('', '_blank');
@@ -151029,7 +151051,8 @@ function launchWhenReady(){
     var gate = document.getElementById('gc-auth-gate');
     if (gate && gate.offsetParent !== null) { if (n > 2400) clearInterval(iv); return; }    /* the sign-in gate stays in charge */
     if (!signedIn() || !Array.isArray(crm().projects)) { if (n > 2400) clearInterval(iv); return; }
-    clearInterval(iv); open();
+    clearInterval(iv); var jm = /[?&]job=([^&#]+)/.exec(location.search), jid = ''; try { jid = jm ? decodeURIComponent(jm[1]) : ''; } catch (e) {}
+    open(jid && itemById(jid) ? jid : undefined);   /* patch INVPHOTOS: /?app=photos&job=<id> opens that job */
   }, 500);
 }
 if (LAUNCH) launchWhenReady();
