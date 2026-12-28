@@ -1,0 +1,28 @@
+/* PHONEPATH — the owner's way to the books on his phone, by taps only: ☰ More → 🧰 Other tools → Accounting → Invoices → ‹ Back → Bills … (made-up data):
+   node tools/tests/test_PHONEPATH.mjs [build] [folder for pictures] */
+import path from 'path'; import { fileURLToPath, pathToFileURL } from 'url';
+const HERE = path.dirname(fileURLToPath(import.meta.url)), build = path.resolve(process.argv[2] || path.join(HERE, '../..'));
+const H = await import(pathToFileURL(path.join(build, 'tools/tests/lib/wN/harness_demo.mjs')).href), OFFICE = 'office@example.com', OWNER = 'demo_29@example.com';
+let n = 0, bad = 0; const ok = (t, c, i) => { n++; if (!c) bad++; console.log((c ? '  ok   ' : '  FAIL ') + t + (c || i === undefined ? '' : '   ' + JSON.stringify(i).slice(0, 900))); };
+const U = '2026-12-20T10:00:00.000Z'; H.resetCloud(); H.ACCOUNTS[OFFICE].role = 'staff';
+H.cset('users', [{ id: 'u1', name: 'Owner Demo', email: OWNER, role: 'Admin', payType: 'owner', active: true }, { id: 'u2', name: 'Office Demo', email: OFFICE, role: 'Office Manager', active: true }]);
+H.cset('projects', [{ id: 'C1', name: 'Sample Roof', client: 'Lee Sample', status: 'active', companyId: 'construction', contract: 20000, contractSigned: true, autoPO: 'C1', created: '2026-10-05', updatedAt: U, pm: 'Demo PM' }]);
+const I = (id, desc, rows) => ({ id, type: 'client', pid: 'C1', client: 'Lee Sample', companyId: 'construction', invNum: id, amt: 5000, date: '2026-12-10', dueDate: '2027-01-09', status: rows ? 'partial' : 'sent', desc, updatedAt: U, savedAt: U, ...(rows ? { payments: [{ id: 'PMT0_' + id, amount: 2000, date: '2026-12-12', method: 'Check', note: 'Ref 900' }], amountPaid: 2000, partialPaid: 2000, openBalance: 3000 } : {}) });
+H.cset('invs', [I('V1', 'Draw 1', true)]); for (const k of ['subs', 'vendors', 'customers', 'expenses', 'cos', 'changeOrders', 'gcAcctRegister', 'projectPayments', 'leads', 'estimates']) H.cset(k, []); H.cset('gc_tombstones', {});
+const S = { id: 'B1', type: 'sub', pid: 'C1', sub: 'Demo Tile Co', companyId: 'construction', invNum: '71', amt: 800, date: '2026-12-21', status: 'pending', desc: 'Tile', updatedAt: U, savedAt: U };
+H.cset('invs', [I('V1', 'Draw 1', true), S]); const SHOT = process.argv[3], F = { timeout: 8000 };
+const a = await H.computer('phone', { build, mobile: true, viewport: { width: 390, height: 844 } }), p = a.page(); await H.signIn(a, OWNER, 9000);
+await H.waitFor(a, () => (window._crm && window._crm.invoices || []).length >= 2 && window._gcRecordCustomerPayment, null, 90000); await H.sleep(5000);
+await H.waitFor(a, async () => { const v = ((await window.idbGet('invs')) || []).find(x => x.id === 'V1'), c = window._crm.invoices.find(x => x.id === 'V1'); return v && c && v.status !== 'draft' && c.status !== 'draft'; }, null, 60000);   /* the made-up invoice has no sent mark: the CRM shows it as a draft until it has read the payment on it */
+const see = () => a.ev(() => { const el = document.elementFromPoint(195, 300), home = document.querySelector('#_gcJobPick.gc-fh'), hd = document.elementFromPoint(150, 25); const m = document.querySelector('main') || document.body;
+  return { home: !!(home && home.getClientRects().length && home.contains(el)), view: String(window._crm && window._crm.view || ''), head: (hd && hd.innerText || '').slice(0, 60).replace(/\s+/g, ' '), text: (m.innerText || '').replace(/\s+/g, ' ').slice(0, 160) }; });
+let k = 0; const shot = async () => { k++; if (SHOT) await p.screenshot({ path: path.join(SHOT, 'path_' + k + '.png') }); };
+const tap = async (label, inside) => { const h = await p.evaluateHandle(([label, inside]) => { const L = [...document.querySelectorAll((inside || '') + ' button,' + (inside || '') + ' a,' + (inside || '') + ' [role=button]')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.height && (e.innerText || '').replace(/\s+/g, ' ').trim().match(new RegExp(label)); }).filter(e => { e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(), t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return t && (e === t || e.contains(t)); }); return L[0] || null; }, [label, inside]);
+  const e = h.asElement(); if (!e) { console.log('  no button "' + label + '" on: ' + JSON.stringify(await a.ev(() => [...document.querySelectorAll('button')].filter(b => { const r = b.getBoundingClientRect(); return r.width && r.top < innerHeight && r.bottom > 0; }).map(b => (b.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 24)).slice(0, 90)))); await shot(); return null; }
+  const t = Date.now(); await e.tap({ timeout: 6000 }).catch(x => console.log('  tap ' + label + ': ' + String(x).slice(0, 160))); await H.sleep(1800); const o = await see(); console.log('  tap "' + label + '" → ' + JSON.stringify(o)); await shot(); return o; };
+const more = async name => { await tap('^☰? ?More$'); await tap('Other tools'); return tap(name); };
+let o = await more('Accounting$'); ok('More → Accounting opens Accounting', o && !o.home && /Accounting/.test(o.text), o);
+o = await tap('^Invoices$'); ok('Accounting → Invoices opens the invoices, not Home', o && !o.home && /Invoice/.test(o.text) && !/^Accounting/.test(o.text), o);
+o = await tap('Back$'); ok('‹ Back leaves the invoices', !!o, o);
+for (const n of ['Payments', 'Expenses', 'Payroll', 'Invoices']) { await tap('Home$'); o = await more(n + '$'); ok('More → ' + n + ' opens ' + n + ', and the top says so', o && !o.home && o.text.includes(n) && !/Approvals/.test(o.head), o); }
+ok('no page errors', !a.errs.length, a.errs); console.log('PHONEPATH ' + (n - bad) + '/' + n); process.exit(bad ? 1 : 0);
