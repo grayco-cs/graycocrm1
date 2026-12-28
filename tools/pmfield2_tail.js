@@ -244,6 +244,7 @@ function frame(title, sub, body, foot){
   var o = D.createElement('div'); o.id = 'gc-pj-sh'; o.className = 'gc-pj-sh'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-gcnav-ignore', '1'); o.setAttribute('data-gc-pu-own', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', title);
   o.innerHTML = '<div class="hd"><button type="button" class="bk" data-pj-x>‹ Back</button><h3>' + esc(title) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</h3></div><div class="bd">' + body + '</div>' + (foot ? '<div class="ft">' + foot + '</div>' : '');
   D.body.appendChild(o);
+  if (o.querySelector('[data-pmco-pid]')) try { W._gcPmCloseout.paint(false); } catch (e) { warn(e); }   /* patch CLOSENOW: the closeout card with the page, not a second later */
   return o;
 }
 function btn(go, label, pid, cls, extra){ return '<button type="button" class="gc-pj-b ' + (cls || '') + '" data-pj="' + esc(go) + '" data-pid="' + esc(pid) + '"' + (extra || '') + '>' + label + '</button>'; }
