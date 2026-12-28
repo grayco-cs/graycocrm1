@@ -63,6 +63,10 @@ var RP = W.Response && W.Response.prototype; if (RP && RP.json && RP.text) {
     var p = text0.call(r); if (!/\/rest\/v1\/|\/\.netlify\/functions\//.test(u) || !/json/i.test(ct)) return p;
     return p.then(function(t){ if (!safe(t)) return t; try { return JSON.stringify(walk({ x: JSON.parse(t) }, 0).x); } catch (e) { return t; } }); };
 }
+/* a change that comes by itself while the page is open (the live line to the cloud) passes the same rule */
+try { var MP = W.MessageEvent && W.MessageEvent.prototype, MD = MP && Object.getOwnPropertyDescriptor(MP, 'data'), LE = null, LV = null; if (MD && MD.get && MD.configurable) Object.defineProperty(MP, 'data', { configurable: true, enumerable: MD.enumerable, get: function(){
+  var d = MD.get.call(this); if (typeof d !== 'string' || d.length < 40 || d.indexOf('postgres_changes') < 0) return d; if (LE === this) return LV;
+  var v = d; if (safe(d)) { try { v = JSON.stringify(walk({ x: JSON.parse(d) }, 0).x); } catch (e) {} } LE = this; LV = v; return v; } }); } catch (e) {}
 /* the PDF reader */
 function reader(L){ if (!L || L.__gcNoEval || typeof L.getDocument !== 'function') return L; var g = L.getDocument;
   try { return Object.create(L, { __gcNoEval: { value: true }, getDocument: { enumerable: true, writable: true, configurable: true, value: function(src){
