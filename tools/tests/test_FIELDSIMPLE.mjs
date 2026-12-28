@@ -506,10 +506,12 @@ await a.ev(() => document.querySelector('#gc-fh-tabs [data-t="home"],#gc-fh-tabs
 ok(await a.ev(() => !document.querySelector('.gc-fh-sheet[data-fs-grouped]') || !document.querySelector('.gc-fh-sheet[data-fs-grouped]').getClientRects().length), '🏠 Home (another tab) leaves it');
 await a.ev(() => { const b = [...document.querySelectorAll('#_gcJobPick [data-ra-a="leads"]')].find(x => x.getClientRects().length); if (b) b.click(); });   /* HOMETILES (owner 12/14): a tile below, not a big card in Drive mode */ await sleep(800);
 const ldS = await a.ev(() => ({ rows: document.querySelectorAll('#gc-fs-sh[data-fs-leads] [data-fs-ld]').length, open: [...document.body.children].filter(e => e.getClientRects().length && /fixed/.test(getComputedStyle(e).position)).map(e => (e.id || e.className) + ': ' + e.innerText.slice(0, 80)) }));
-ok(ldS.rows >= 1, '🧲 Leads: a phone list of big rows', ldS);
+ok(ldS.rows >= 1 || ldS.open.some(x => /^_gcAppHead: ‹\s*Leads/.test(x)), '🧲 Leads: the tile opens the leads (PHONETABS, owner 12/7: the page itself, with ‹ Back)', ldS);
+await a.page().screenshot({ path: SHOTS + 'admin_leads.png' });
 await a.ev(() => document.querySelectorAll('.gc-fs-sheet').forEach(o => o.remove()));
 await a.ev(() => { const b = [...document.querySelectorAll('#_gcJobPick [data-ra-a="todo"]')].find(x => x.getClientRects().length); if (b) b.click(); });   /* HOMETILES (owner 12/14): a tile below, not a big card in Drive mode */ await sleep(800);
-ok(await a.ev(() => !!document.querySelector('#gc-fs-sh[data-fs-todo]')), '☑ To-dos: the same phone list');
+const tdS = await a.ev(() => ({ sheet: !!document.querySelector('#gc-fs-sh[data-fs-todo]'), head: (document.getElementById('_gcAppHead') || {}).innerText || '', tiles: [...document.querySelectorAll('#_gcJobPick [data-ra-a]')].filter(x => x.getClientRects().length).map(x => x.getAttribute('data-ra-a')), open: [...document.body.children].filter(e => e.getClientRects().length && /fixed/.test(getComputedStyle(e).position)).map(e => (e.id || e.className) + ': ' + e.innerText.slice(0, 80)) }));
+ok(tdS.sheet || /To-?Do/i.test(tdS.head), '☑ To-dos: the tile opens the to-do list', tdS); await a.page().screenshot({ path: SHOTS + 'admin_todo.png' });
 await a.page().screenshot({ path: SHOTS + 'admin_home_todos.png' });
 ok(!a.dialogs.length && !a.errs.length, 'admin: no pop-ups, no page errors', [a.dialogs, a.errs.slice(0, 3)]);
 await a.close();
