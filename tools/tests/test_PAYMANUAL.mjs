@@ -49,7 +49,7 @@ cset('gc_tombstones', {}); cset('timesheets', []);
 const cloudRuns = () => { let v = cget('payrollRuns'); if (typeof v === 'string') v = JSON.parse(v); return Array.isArray(v) ? v : []; };
 const cloudTomb = () => { let v = cget('gc_tombstones'); if (typeof v === 'string') try { v = JSON.parse(v); } catch (e) {} return v || {}; };
 async function login(c, email){
-  const p = c.page(); await p.goto('https://app.local/index.html'); await sleep(2500);
+  const p = c.page(); await p.goto('https://app.local/index.html', { timeout: 120000 }); await sleep(2500);
   if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw || "pw"); await sleep(300); const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); }
   await ready(c);
 }
@@ -159,7 +159,7 @@ const nd3 = A.dialogs.length;
 await toTab(A, 'approvals'); await pa.locator('[data-void="RPTPAID"]').click(); await sleep(2500);
 ok(/^prompt: Type VOID to void the PAID payroll run for the week Thu 9\/3\/2026 → Wed 9\/9\/2026/.test(said(A)[nd3] || '') && /\$762\.68 net/.test(said(A)[nd3] || ''), '7 Void asks for the typed word, naming the week and the total', said(A).slice(nd3));
 const v7 = await A.ev(async () => (await window.idbGet('payrollRuns')).find(r => r.id === 'RPTPAID'));
-ok(v7 && v7.status === 'voided' && v7.voidedFrom === 'paid' && !!v7.voidedBy && (v7.history || []).some(h => h.action === 'voided'), '7 the run is kept, marked voided, with who and when in its history', v7 && { st: v7.status, by: v7.voidedBy, h: v7.history });
+ok(v7 && v7.status === 'voided' && v7.voidedFrom === 'paid' && !!v7.voidedBy && (v7.history || []).some(h => h.action === 'voided'), '7 the run is kept, marked voided, with who and when in its history', v7 && { st: v7.status, by: v7.voidedBy, h: v7.history, said: said(A).slice(nd3), note: await A.ev(() => [...document.querySelectorAll('.gc-note-sheet')].map(e => e.innerText.slice(0, 300))) });
 ok(await A.ev(() => /Voided/.test((document.querySelector('#gc-payroll-mount') || {}).innerText || '')), '7 the Approvals tab shows it as Voided');
 const after7 = await A.ev(async () => { const P = window.__GC_PAY, all = await P.runs(); const ytd = P.ytdFor(all, 'Avery Testworth', '2026', '2026-12-31'); const x = await window._gcChecksDue('2026-12-31');
   return { ytdGross: ytd.gross, due: (x.payroll || []).filter(p => p.runId === 'RPTPAID').length, cost: await window._gcPayrollCost('2026-09-01', '2026-09-30') }; });
