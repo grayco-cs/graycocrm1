@@ -183,3 +183,17 @@ It fires the event `gc:leads-changed`.
 - A bid the filter leaves out is not remembered as "seen": when the filter, a reader, the words or the miles change, every page is looked at once more. Leads already there (also dismissed ones) are not touched.
 - City of Memphis is on Beacon and Shelby County's page refuses robots: only their e-mail notices to leads@ bring those bids.
 - `localsafe?digest=1` → `leads`: did the look run, seconds, quiet sites, rough counts of new leads and of mail to leads@ / bids@. Test: tools/tests/test_LEADSCAN_fn.mjs.
+
+## More public buyers, permits and planned projects (12/28, owner: "cover Bartlett Tipton and Fayette county permits too and planned projects … all the public bids around me")
+
+- **Bids.** `netlify/functions/_lib/bidsites.js` holds the added sites; one reader (`kind: 'rows'`) reads tables, cards and notice lists, each site gives only
+  its few lines of rules. A site with a new `rev` is looked at quietly the first time: leads yes, alerts no. A bid that is not clearly building
+  work is kept with "Check" on it; vehicles, food and software stay out. After any change to the list run `python3 tools/patch_LEADSTEP.py --list`.
+- **Planned projects.** `_lib/planscan-sources.json` (a place may have more than one page: `also`; `rev` = quiet first look; `ocr` = scanned agendas) and
+  `_lib/planscan-near.js` (city project maps, Downtown Memphis, EDGE, airport, Board of Regents). Same Sunday run, same list.
+- **Permits.** `_lib/permits-near.js`: state construction stormwater permits (Fayette, Tipton, Shelby; DeSoto), State Fire Marshal plan review, Germantown
+  grading. They are not building permits and each line says so. Bartlett, Tipton and Fayette publish no building-permit list a program may
+  read: ask them for the monthly list by e-mail.
+- **A site that refuses programs** (robots.txt, 401/403, a browser check, its terms) is not read: it is on the sites list with its sign-up steps, and its alert
+  e-mails to leads@ become leads (`tools/tests/test_ALERTMAIL_fn.mjs`).
+- Tests: `test_BIDSCAN2_fn.mjs`, `test_PLANNEAR_fn.mjs`, `test_ALERTMAIL_fn.mjs` (all made-up pages).

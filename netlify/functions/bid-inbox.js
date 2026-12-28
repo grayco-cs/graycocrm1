@@ -503,11 +503,11 @@ const BOARDS = [
   [/(^|\.)(procore|smartbidnet|pipelinesuite|bidmail|bidplanroom|e-builder|textura|plangrid|bluebeam|planswift)\.(com|net)$/, 'Bid platform'],
   [/(^|\.)(ionwave\.net|bidnetdirect\.com|centralbidding\.com|centralauctionhouse\.com|demandstar\.com|bonfirehub\.com|opengov\.com|periscopeholdings\.com|bidsync\.com|questcdn\.com|arbuy\.arkansas\.gov|ms\.gov|tn\.gov|arkansas\.gov)$/, 'Government'],
   /* ALERTMAIL: the sites on the sign-up list */
-  [/(^|\.)(beaconbid\.com|vendorregistry\.com|opengov\.net|opengov\.dev|publicnoticeads\.com|mspublicnotices\.org|publicnoticearkansas\.com|arkansaspublicnotices\.com|column\.us|sam\.gov|govdelivery\.com|ariba\.com|jaggaer\.com|sciquest\.com|bidexpress\.com|bidexpress\.net|oneconnect[a-z]*\.com|b2gnow\.com|tva\.(gov|com)|phbidding\.com|allenhoshall\.com|reproconnect\.com|ardoe\.gov|tnpublicnotice\.com)$/, 'Government'],
+  [/(^|\.)(beaconbid\.com|vendorregistry\.com|opengov\.net|opengov\.dev|publicnoticeads\.com|mspublicnotices\.org|publicnoticearkansas\.com|arkansaspublicnotices\.com|column\.us|sam\.gov|govdelivery\.com|ariba\.com|jaggaer\.com|sciquest\.com|bidexpress\.com|bidexpress\.net|oneconnect[a-z]*\.com|b2gnow\.com|tva\.(gov|com)|ardoe\.gov|tnpublicnotice\.com)$/, 'Government'],
   [/(^|\.)(memphistn|shelbycountytn|shelbycountybids|scsk12|mlgw|flymemphis|desotocountyms|southaven|olivebranchms|cityofsouthaven|hernandoms)\.(gov|org|com)$/, 'Government']
 ];
 function boardOf(host){ host = low(host); if (PLAN_HOSTS.test(host)) return 'Other'; for (const b of BOARDS) if (b[0].test(host)) return b[1]; if (/\.gov$|\.k12\.|\.us$/.test(host)) return 'Government'; return ''; }
-const PLAN_HOSTS = /(^|\.)(phbidding|allenhoshall|reproconnect|midsouthplanroom)\.com$/;   /* ALERTMAIL: plan rooms, not agencies */
+const PLAN_HOSTS = /(^|\.)(phbidding\.com?|allenhoshall(planroom)?\.com|reproconnect\.com|midsouthplanroom\.com|tupelomsbids\.com)$/;   /* ALERTMAIL: plan rooms, not agencies */
 const FILE_HOSTS = /(^|\.)(dropbox\.com|box\.com|drive\.google\.com|docs\.google\.com|sharefile\.com|egnyte\.com|onedrive\.live\.com|1drv\.ms|sharepoint\.com|wetransfer\.com|we\.tl|hightail\.com)$/;
 const JUNK_LINK = /unsubscribe|optout|opt-out|preferences|privacy|terms|facebook\.com|twitter\.com|x\.com\/|linkedin\.com|instagram\.com|youtube\.com|apple\.com\/app|play\.google\.com|mailto:|tel:|\.(png|jpg|gif)(\?|$)|tracking|\/o\/[A-Za-z0-9]{20,}|list-manage|sendgrid\.net\/wf\/open|google\.com\/maps/i;
 /* patch ACCTMAIL / ACCTMAIL2's account-mail test lives in _lib/leadacct.js now (patch LEADACCT) */
