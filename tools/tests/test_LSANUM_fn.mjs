@@ -1,10 +1,11 @@
 // test_LSANUM_fn.mjs [worktree] — patch LSANUM (owner 12/23): "These lsa links our old can't get into them. We cannot do anything with lsa
 // leads if we don't get phone numbers from them. When I send him a lead it has to have a phone number."
 // Node only; everything mocked (the same made-up world as test_PMTEXTONLY.mjs). Made-up people, numbers and links.
-//   1. a Google LSA lead with NO number → sent / assigned to a PM on every path (📤 Send to PM, 📞 Google calls, the Leads page, a text
-//      "GOOD <code> Sam", "SEND <code> Sam"): the PM gets NOTHING, the sender is asked for the number, the lead is not his yet.
+//   1. (the owner's newer words of 12/28, LSASENDNOPH: "should be able to send these still without phone") a Google LSA lead with NO number →
+//      sent / assigned to a PM on every path (📤 Send to PM, 📞 Google calls, the Leads page, a text "GOOD <code> Sam", "SEND <code> Sam"):
+//      it goes, one text that says "no number yet", nobody is asked anything.
 //   2. the number typed with it → saved on the lead, the PM's one text has the number and no Google link.
-//   3. a lead he already has with no number: the number arrives later (typed, or found by the CRM) → his text goes then, once.
+//   3. a lead he already has with no number: the number arrives later (typed, or found by the CRM) → an app notice, once; no second text.
 //   4. leads with a number, and leads that are not Google's: as before.
 import { createRequire } from 'module';
 import path from 'path';
@@ -120,20 +121,20 @@ async function texted(id, o){ const x = item(id); await SA._D.kvCas(SA.SKEY, v =
   const start = async (id, o) => { world(); T = CALL; setKv('gc_lead_inbox', [lsaLead(id, o)]); setKv('leads', [Object.assign({}, lsaLead(id, o), { id: 'LEADIN-' + id.slice(3), inboxId: id })]); await alerts(); };
   const send = b => api('tok-o1', 'POST', { sendpm: '1' }, b);
 
-  console.log('1. no number → the PM gets nothing, the sender is asked');
+  console.log('1. no number → it goes, one text, no question');
+  const goes = (t, id) => t.length === 1 && /no number yet, tap to hear the call: https:/.test(t[0]) && t[0].indexOf('LEADIN-' + id) > 0;
   await start('LI-n1'); r = await send({ leadId: 'LEADIN-n1', to: EM.pm });
-  ok(!r.ok && r.needPhone === true && asked(r.error), '📤 Send to PM: asks for the number', r);
-  ok(!pmTexts().length && !item('LI-n1').pm, 'nothing sent, the lead is not his yet', { t: pmTexts(), pm: item('LI-n1').pm });
-  r = await api('tok-o1', 'POST', { lsaassign: '1' }, { leadId: 'LI-n1', pmEmail: EM.pm });
-  ok(!r.ok && r.needPhone === true && !pmTexts().length && !item('LI-n1').pm, '📞 Google calls → Send to PM: the same', r);
-  let code = await texted('LI-n1'); SMS.length = 0; await ownText('GOOD ' + code + ' Sam');
-  ok(!pmTexts().length && !item('LI-n1').pm && toPh(O1).some(x => asked(x.Body)), 'a text "GOOD <code> Sam": Sam gets nothing, the owner is told it needs the number', SMS.map(x => [x.To.slice(-4), x.Body]));
-  code = await texted('LI-n1'); SMS.length = 0; await ownText('SEND ' + code + ' Sam');
-  ok(!pmTexts().length && toPh(O1).some(x => asked(x.Body)), 'a text "SEND <code> Sam": the same', SMS.map(x => [x.To.slice(-4), x.Body]));
-  code = await texted('LI-n1', { menu: [{ n: 1, name: 'Sam Pmtest', email: EM.pm, field: 'pm', t: 'PM S' }] }); SMS.length = 0; await ownText(code + ' 1');
-  ok(!pmTexts().length && !item('LI-n1').pm && toPh(O1).some(x => asked(x.Body)), 'a text "<code> 1": the same', SMS.map(x => [x.To.slice(-4), x.Body]));
+  ok(r.ok && !r.needPhone && goes(pmTexts(), 'n1') && item('LI-n1').pm === 'Sam Pmtest', '📤 Send to PM', { r: r.error, t: pmTexts() });
+  await start('LI-nb'); r = await api('tok-o1', 'POST', { lsaassign: '1' }, { leadId: 'LI-nb', pmEmail: EM.pm });
+  ok(r.ok && goes(pmTexts(), 'nb') && item('LI-nb').pm === 'Sam Pmtest', '📞 Google calls → Send to PM: the same', { r, t: pmTexts() });
+  await start('LI-nc'); let code = await texted('LI-nc'); SMS.length = 0; await ownText('GOOD ' + code + ' Sam');
+  ok(goes(pmTexts(), 'nc') && item('LI-nc').pm === 'Sam Pmtest' && !toPh(O1).some(x => asked(x.Body)), 'a text "GOOD <code> Sam": it goes, the owner is asked nothing', SMS.map(x => [x.To.slice(-4), x.Body]));
+  await start('LI-nd'); code = await texted('LI-nd'); SMS.length = 0; await ownText('SEND ' + code + ' Sam');
+  ok(!toPh(O1).some(x => asked(x.Body)), 'a text "SEND <code> Sam": the same', SMS.map(x => [x.To.slice(-4), x.Body]));
+  await start('LI-ne'); code = await texted('LI-ne', { menu: [{ n: 1, name: 'Sam Pmtest', email: EM.pm, field: 'pm', t: 'PM S' }] }); SMS.length = 0; await ownText(code + ' 1');
+  ok(goes(pmTexts(), 'ne') && item('LI-ne').pm === 'Sam Pmtest' && !toPh(O1).some(x => asked(x.Body)), 'a text "<code> 1": the same', SMS.map(x => [x.To.slice(-4), x.Body]));
   await start('LI-n2', stampBy('Ann Owner', EM.o1, 'admin', CALL)); await A.notifyAssigned(Object.assign({}, item('LI-n2'), { id: 'LEADIN-n2' }), { by: EM.o1, byName: 'Ann Owner', manual: true });
-  ok(!pmTexts().length, 'an old page left open that assigns it anyway: still no text without a number', pmTexts());
+  ok(goes(pmTexts(), 'n2'), 'the Leads list / an old page left open: the same', pmTexts());
 
   console.log('2. with the number → one text, with the number, no Google link');
   await start('LI-m1'); r = await send({ leadId: 'LEADIN-m1', to: EM.pm, phone: '901-555-7044' });
@@ -148,17 +149,16 @@ async function texted(id, o){ const x = item(id); await SA._D.kvCas(SA.SKEY, v =
   ok(PL.phoneOf(item('LI-m4')) === N10 && !toPh(O1).some(x => asked(x.Body)), 'a text "SEND <code> Sam 9015557044": the number is saved, no question', { o: toPh(O1).map(x => x.Body), t: pmTexts() });
   r = await send({ leadId: 'LEADIN-m4', to: EM.pm, phone: '12' }); ok(r.ok !== undefined, 'a lead with its number is not asked again', r.error);
 
-  console.log('3. the number comes later');
-  await start('LI-w1', stampBy('Ann Owner', EM.o1, 'admin', CALL)); await A.notifyAssigned(Object.assign({}, item('LI-w1'), { id: 'LEADIN-w1' }), { by: EM.o1, byName: 'Ann Owner', manual: true });
-  r = await api('tok-o1', 'POST', { lsaphone: '1' }, { leadId: 'LI-w1', phone: N10 });
-  ok(r.ok && one(pmTexts(), 'w1'), 'someone adds the number → his text goes then', { r, t: pmTexts() });
-  await PL.sweep(inbox(), {}); ok(pmTexts().length === 1, 'and only once', pmTexts().length);
-  await start('LI-w2', stampBy('Ann Owner', EM.o1, 'admin', CALL)); await PL.sweep(inbox(), {});
-  { const l = getKv('gc_lead_inbox'); l[0].contact.phone = N10; setKv('gc_lead_inbox', l); } await PL.sweep(inbox(), {});
-  ok(one(pmTexts(), 'w2'), 'the CRM finds the number by itself (the call log / Google) → his text goes then', pmTexts());
-  await start('LI-w3', stampBy('Ann Owner', EM.o1, 'admin', CALL)); { const l = getKv('leads'); l[0].contact = { name: 'Zelda Quixote', phone: NUM }; setKv('leads', l); }
+  console.log('3. the number comes later → an app notice, once; no second text');
+  const told = () => bells(EM.pm).filter(x => /Phone number added for your Google lead/.test(x.title)).length, has = async id => { await start(id, stampBy('Ann Owner', EM.o1, 'admin', CALL)); await A.notifyAssigned(Object.assign({}, item(id), { id: 'LEADIN-' + id.slice(3) }), { by: EM.o1, byName: 'Ann Owner', manual: true }); };
+  await has('LI-w1'); r = await api('tok-o1', 'POST', { lsaphone: '1' }, { leadId: 'LI-w1', phone: N10 });
+  ok(r.ok && told() === 1 && pmTexts().length === 1, 'someone adds the number → the notice', { r, n: told(), t: pmTexts() });
+  await PL.sweep(inbox(), {}); ok(told() === 1 && pmTexts().length === 1, 'and only once', told());
+  await has('LI-w2'); await PL.sweep(inbox(), {}); { const l = getKv('gc_lead_inbox'); l[0].contact.phone = N10; setKv('gc_lead_inbox', l); } await PL.sweep(inbox(), {});
+  ok(told() === 1 && pmTexts().length === 1, 'the CRM finds the number by itself (the call log / Google) → the same', told());
+  await has('LI-w3'); { const l = getKv('leads'); l[0].contact = { name: 'Zelda Quixote', phone: NUM }; setKv('leads', l); }
   await PL.sweep(inbox(), {}); await PL.sweep(inbox(), {});
-  ok(one(pmTexts(), 'w3') && PL.phoneOf(item('LI-w3')) === N10, 'typed on the lead page itself → found, his text goes', { t: pmTexts(), c: item('LI-w3').contact });
+  ok(told() === 1 && pmTexts().length === 1 && PL.phoneOf(item('LI-w3')) === N10, 'typed on the lead page itself → found, the same', { n: told(), c: item('LI-w3').contact });
   await start('LI-w4', autoPm(CALL)); await api('tok-o1', 'POST', { lsaphone: '1' }, { leadId: 'LI-w4', phone: N10 });
   ok(!pmTexts().length, 'a PM the CRM put on it by itself: still no text (only an admin / the office gives leads)', pmTexts());
 

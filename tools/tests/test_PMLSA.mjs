@@ -5,8 +5,8 @@
 // numbers, codes and links.
 //   1. THE SCREENSHOTS: a Google LSA call 12/16 1:47 PM, "caller number not known", auto-assigned to a PM (the 5 PM default PM), the
 //      10-minute tick every 10 minutes through Google's 48 h window → BEFORE: the PM got "⏰ Google LSA lead … is not rated yet" again and
-//      again → AFTER: no text to anyone; the lead is marked "⚠ Not a good lead — no phone number" by itself; the Marketing Manager has the
-//      To-Do "📞 Find the caller's number …" (redacted).
+//      again → AFTER: no text to anyone; the lead is marked "📵 No phone number" by itself; the Marketing Manager has the
+//      To-Do "📵 No phone number: mark it bad in Google" (redacted).
 //   2. A lead an admin assigned, with a number → the PM gets exactly ONE deadline text (the first step, "assigned to you by …").
 //   3. "⏰ BID DUE TODAY" (Priority 10, 7 AM): not to a PM automation put on the bid; to one an admin assigned.
 //   4. ⚙ Settings → 🧹 Remove automatic PM assignments: preview / apply / undo; a PM's own lead and an admin's assignment untouched.
@@ -114,11 +114,11 @@ const PRIV = /9015557\d{3}|555-7\d{3}|Zelda|Quixote/;
   ok(pmDue.length === 0, 'BEFORE: the PM got "⏰ Google LSA lead … is not rated yet" over and over → AFTER: none (' + pmDue.length + ' sent)', pmDue.map(x => x.Body.slice(0, 90)));
   ok(rateTexts().length === 0 && SMS.length === 0, 'nobody gets any text for a no-number lead (no PM step, no 24 h turn, no 1 h step) — ' + SMS.length + ' texts', SMS.map(x => [x.To.slice(-4), x.Body.slice(0, 70)]));
   const s1 = item('LI-s1');
-  ok(s1.noPhone && s1.noPhone.auto === true && /no phone number/.test(s1.noPhone.label) && /no caller phone number/.test(s1.noPhone.why), 'the lead is marked "⚠ Not a good lead — no phone number" by itself (auto, with why)', s1.noPhone);
+  ok(s1.noPhone && s1.noPhone.auto === true && /No phone number/.test(s1.noPhone.label) && /no caller phone number/.test(s1.noPhone.why), 'the lead is marked "📵 No phone number" by itself (auto, with why)', s1.noPhone);
   const td = task('LSANOPH_LI-s1');
-  ok(td && !td.done && JSON.stringify(td.assignees) === JSON.stringify([EM.mm]) && td.forRole === 'marketing' && td.label === '📞 Find the caller\'s number for LSA lead ' + c1 + ' — or dispute it in Google LSA', 'the Marketing Manager (by profile) has the To-Do "📞 Find the caller\'s number for LSA lead <code> — or dispute it in Google LSA"', td);
-  ok(td && /Call 12\/16, 1:47 PM/.test(td.note) && /Roofing — roof repair/.test(td.note) && !PRIV.test(td.note) && !/Sam|caller \(/.test(td.note), 'its note: the call time and the service only (no name, no phone)', td && td.note);
-  ok(task('LSANOPH_LI-s2') && task('LSANOPH_LI-s2').label.includes(c2), 'the second screenshot lead (' + c2 + ') too', task('LSANOPH_LI-s2'));
+  ok(td && !td.done && JSON.stringify(td.assignees) === JSON.stringify([EM.mm]) && td.forRole === 'marketing' && td.label === '📵 No phone number: mark it bad in Google' && td.code === c1, 'the Marketing Manager (by profile) has the To-Do "📵 No phone number: mark it bad in Google"', td);
+  ok(td && /Google call 12\/16, 1:47.PM/.test(td.note) && /Roofing — roof repair/.test(td.note) && !PRIV.test(td.note) && !/Sam|caller \(/.test(td.note), 'its note: the call time and the service only (no name, no phone)', td && td.note);
+  ok(task('LSANOPH_LI-s2') && task('LSANOPH_LI-s2').code === c2, 'the second screenshot lead (' + c2 + ') too', task('LSANOPH_LI-s2'));
   ok(tasks().filter(x => /^LSANOPH_/.test(x.id)).length === 2, 'one To-Do per lead (not one per tick)', tasks().map(x => x.id));
   ok(!SMS.some(x => /dispute/i.test(x.Body)) && !MAIL.length, 'no automatic dispute, no e-mail, no customer contact', { m: MAIL.length });
   /* the same lead, no Marketing Manager → the office role's To-Do */
@@ -254,7 +254,7 @@ const PRIV = /9015557\d{3}|555-7\d{3}|Zelda|Quixote/;
   const html = fs.readFileSync(path.join(WT, 'index.html'), 'utf8');
   ok(html.includes('/* __GC_PATCH_PMLSA__ */'), 'index.html carries patch PMLSA');
   ok(/Remove automatic PM assignments/.test(html) && /pmclean=1/.test(html), '⚙ Settings → 🧹 Remove automatic PM assignments (preview / apply / undo via texts?pmclean)');
-  ok(/Not a good lead — no phone number/.test(html) && /lsaphone=1/.test(html), '📞 Google calls: the "⚠ Not a good lead — no phone number" chip + add the number');
+  ok(/📵 No phone number/.test(html) && !/Not a good lead — no phone number/.test(html) && /lsaphone=1/.test(html), '📞 Google calls: the "📵 No phone number" chip + add the number');
   const seg = (html.split('/* __GC_PATCH_PMLSA__ */')[1] || '').split('</script>')[0];
   ok(seg && !/\b(alert|confirm|prompt)\s*\(/.test(seg) && !/#0f1d2f|#241968|#1b1640|navy/i.test(seg), 'the new UI: no alert / confirm / prompt, no navy', seg.length);
 

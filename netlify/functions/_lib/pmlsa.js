@@ -15,10 +15,11 @@
              assigned it, or someone without the admin / office role. Gated by ROLE (people list + gc_staff), never a name.
       Every PM lead alert asks it: the LSA rating steps (lsarate.js), the bid-due text and e-mail (smsalert bidDueText, bid-alerts remind),
       the reach-out reminder (speedText pm24), "assigned to you" for an automatic assignment (bid-alerts notifyAssigned).
-   2. The no-phone rule: an LSA lead with no caller number → "⚠ Not a good lead — no phone number" (noPhone: auto, why, at) and a To-Do for
-      the Marketing Manager ROLE (else the office role): "📞 Find the caller's number for LSA lead <code> — or dispute it in Google LSA"
-      (redacted: the call time and the service only). No rating texts to anyone while it has no number. A number added → the mark clears
-      (kept in noPhoneWas), the To-Do closes, it is a normal unassigned lead. No dispute and no customer contact is ever sent by this.
+   2. The no-phone rule: an LSA lead with no caller number → "📵 No phone number" (noPhone: auto, why, at). LSASENDNOPH (owner 12/28): 30
+      minutes after it came in, and nobody has it → a To-Do for the Marketing Manager ROLE (else the office role) "📵 No phone number: mark it
+      bad in Google" (the call time and the service only; in the app, never a text). An admin or the office may give it to a PM without a
+      number (that closes the To-Do). No rating texts to anyone while it has no number. A number added → the mark clears (kept in
+      noPhoneWas), the To-Do closes, the person who has the lead gets an app notice. Nothing is sent to Google or to a customer by this.
    3. The one-time admin tool (⚙ Settings → 🧹 Remove automatic PM assignments): preview / apply / undo. Clears the PM automation set on
       OPEN leads (the Lead Inbox + the Leads list), so they are back in 🙋 Unclaimed; each change logged in gc_kv "gc_pm_autoclean"
       (archive, never purge — undo puts back what nobody changed since). Never a PM's own lead.
@@ -34,7 +35,7 @@ function SA(){ return require('./smsalert.js'); }
 function LO(){ return require('./lead-origin.js'); }
 
 const LOG_KEY = 'gc_pm_autoclean', TODO = 'LSANOPH_';
-const NOPH_LABEL = '⚠ Not a good lead — no phone number';
+const NOPH_LABEL = '📵 No phone number', NOPH_WAIT = 30 * 60e3;   /* LSASENDNOPH: the Google link, the office call log and Google's e-mail are all tried by then */
 const OK_ROLES = { admin: 1, office: 1, self: 1, own: 1 };
 /* who / what wrote "assigned by" when no person did */
 const AUTO_BY = /^(auto\b|automatic|lead inbox|system|crm\b|server|grayco text|lead ?watch|routing|default|google docs|5 ?pm|48)/i;
@@ -50,7 +51,10 @@ const _D = {
   leadsUpdate: fn => require('./terminate.js')._t.updateRecs('leads', fn),
   leadsRead: async () => { try { const p = await require('./terminate.js')._t.readParts('leads'); return [].concat.apply([], p.map(x => x.list)).filter(x => x && typeof x === 'object'); } catch (e) { return []; } },
   todo: o => SA()._D.officeTask(o),
-  done: (ids, why) => SA()._D.tasksDone(ids, why)
+  done: (ids, why) => SA()._D.tasksDone(ids, why),
+  relabel: (id, o) => require('../portal.js')._core.kvListUpdate('gc_office_tasks', l => { const t = l.find(y => y && y.id === id && !y.done); if (!t || t.label === o.label) return null; t.label = o.label; t.note = o.note; t.updatedAt = nowIso(); return { list: l, check: l2 => l2.some(y => y && y.id === id && y.label === o.label) }; }),
+  bell: (to, o) => require('./stafftext.js').bell(to, o),
+  push: (to, p) => require('./staffpush.js').send(to, p)
 };
 function nowIso(){ return new Date(_D.now()).toISOString(); }
 
@@ -154,28 +158,33 @@ function phoneOf(x){ x = obj(x); const ex = obj(x.leadExtra), c = obj(x.contact)
 function isLsa(x){ try { return SA()._r.isLsaLead(x, x); } catch (e) { return false; } }
 function openLead(x){ x = obj(x); return !x.stub && !s(x.mergedInto) && !/dismiss|merged|deleted|archived/.test(low(x.status)) && !x.archived && !x.deleted; }
 function noPhone(x){ return isLsa(x) && !phoneOf(x); }
-/* patch LSANUM (owner 12/23: "We cannot do anything with lsa leads if we don't get phone numbers from them. When I send him a lead it has
-   to have a phone number"): giving a Google LSA lead to a PM needs the caller's number. need(lead, typed, who) → { ok, phone } or
-   { ok:false, needPhone, error }; a number typed with it (📤 Send to PM, 📞 Google calls, "GOOD <code> Pat 901…") is saved first. */
-const NEED = 'This Google lead has no phone number, so it was not sent. Add the caller\'s number and it goes.';
+/* need(lead, typed, who): a number typed while giving a lead away (📤 Send to PM, 📞 Google calls, "GOOD <code> Pat 901…") is checked and
+   saved first → { ok, phone, added }. LSASENDNOPH (owner 12/28: "should be able to send these still without phone") replaces LSANUM (12/23):
+   no number typed → { ok: true, phone: '' }, the lead goes without one. */
 function findPhone(t){ const m = /(?:^|[^\d])((?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4})(?!\d)/.exec(s(t)); return m ? { phone: d10(m[1]), rest: s(s(t).replace(m[1], ' ')).replace(/\s+/g, ' ') } : null; }
 async function need(x, typed, who){
   x = obj(x); if (!noPhone(x)) return { ok: true, phone: phoneOf(x) };
   const ph = d10(typed);
-  if (ph.length !== 10) return { ok: false, needPhone: true, error: s(typed) ? 'That is not a 10-digit phone number. ' + NEED : NEED };
+  if (!s(typed)) return { ok: true, phone: '', noPhone: true };
+  if (ph.length !== 10) return { ok: false, badPhone: true, error: 'That is not a 10-digit phone number. Fix it, or leave it empty.' };
   const id = s(x.inboxId) || (/^LEADIN-/.test(s(x.id)) ? 'LI-' + s(x.id).slice(7) : s(x.id));
   if (id) { try { await addPhone(id, ph, who); } catch (e) {} }
   return { ok: true, phone: ph, added: true };
 }
-/* the number came after he was given the lead: his one assignment text goes now (teamAssignText checks who gave it, and sends once) */
-async function tellPm(x){
-  x = obj(x); const em = low(x.pmEmail); if (!em || !phoneOf(x) || !isLsa(x) || !openLead(x) || handled(x)) return null;
-  const at = Date.parse(s(obj(x.pmAssign).at)); if (!isFinite(at) || _D.now() - at > 14 * 864e5) return null;   /* an old lead is never texted out of the blue */
-  try { return await SA().teamAssignText({ email: em, name: s(x.pm) }, s(x.id), x, { byName: s(obj(x.pmAssign).by), byEmail: low(obj(x.pmAssign).byEmail), manual: false }); } catch (e) { return null; }
+/* the number came after he was given the lead → an app notice, once; never a second text (LSASENDNOPH). by: who added it (not told himself) */
+async function tellPm(x, by){
+  x = obj(x); const em = low(x.pmEmail || x.estimatorEmail); if (!em || em === low(by) || !phoneOf(x) || !isLsa(x) || !openLead(x) || handled(x)) return null;
+  const at = Date.parse(s(obj(x.pmAssign).at || x.assignedAt)); if (!isFinite(at) || _D.now() - at > 14 * 864e5) return null;   /* an old lead never comes up out of the blue */
+  const id = s(x.id), k = 'lsaph:' + id, p = phoneOf(x), title = 'Phone number added for your Google lead', body = '(' + p.slice(0, 3) + ') ' + p.slice(3, 6) + '-' + p.slice(6), link = '#leads&lead=' + encodeURIComponent('LEADIN-' + id.replace(/^LI-/, ''));
+  let mine = false; try { await _D.inboxCas(v => { const l = arr(v), y = l.find(z => s(z.id) === id); mine = false; if (!y || low(y.phoneTold) === em) return undefined; y.phoneTold = em; mine = true; return l; }); } catch (e) { mine = false; }
+  if (!mine) return null;
+  try { await _D.bell([em], { kind: 'lead', key: k, title, body, link }); } catch (e) {}
+  try { await _D.push([em], { title, body, url: (s(process.env.CRM_URL) || 'https://crm.grayco-cs.com').replace(/\/$/, '') + '/' + link, tag: k }); } catch (e) {}
+  return { told: em };
 }
 /* a number typed on the lead's own page is on the CRM's lead only → copied to the Google call it came from */
 async function fromLeads(items){
-  const w = items.filter(x => openLead(x) && noPhone(x) && s(obj(x.pmAssign).at)); if (!w.length) return items;
+  const w = items.filter(x => openLead(x) && noPhone(x) && (s(obj(x.pmAssign).at) || s(obj(x.noPhone).at))); if (!w.length) return items;
   const by = {}; (await _D.leadsRead()).forEach(l => { const p = phoneOf(l); if (!p) return; [s(l.inboxId), /^LEADIN-/.test(s(l.id)) ? 'LI-' + s(l.id).slice(7) : ''].forEach(k => { if (k) by[k] = p; }); });
   const hit = {}; w.forEach(x => { if (by[s(x.id)]) hit[s(x.id)] = by[s(x.id)]; }); if (!Object.keys(hit).length) return items;
   await _D.inboxCas(v => { const l = arr(v); let ch = false; l.forEach(x => { const p = x && hit[s(x.id)]; if (!p || phoneOf(x)) return; x.contact = Object.assign({}, obj(x.contact), { phone: p }); x.rev = (x.rev || 1) + 1; x.updatedAt = nowIso(); ch = true; }); return ch ? l : undefined; }).catch(() => {});
@@ -187,46 +196,66 @@ async function fromLeads(items){
 function flagged(x){ x = obj(x); return !!(obj(x.noPhone).at) && !phoneOf(x); }
 function todoText(x){
   const r = SA()._r, ex = obj(x.leadExtra), code = r.lsaCode(x.id), at = r.arrivedOf(x), job = clip(s(ex.lsaJob) || s(ex.service) || s(x.service), 40);
-  return { code, label: '📞 Find the caller\'s number for LSA lead ' + code + ' — or dispute it in Google LSA',
-    note: [at ? 'Call ' + r.mdhOf(at) : '', job].filter(Boolean).join(' · ') + '. Google did not give the caller\'s number, so the CRM marked it "' + NOPH_LABEL + '" by itself. Find the number in the Google LSA app (or the call recording) and add it on the lead in 📞 Google calls — the mark clears and it becomes a normal unassigned lead. No number → dispute it in Google LSA. Nobody gets rating texts for it meanwhile.' };
+  return { code, label: NOPH_LABEL + ': mark it bad in Google',
+    note: [at ? 'Google call ' + r.mdhOf(at) : '', job, code].filter(Boolean).join(' · ') + '. Google gave no number for this caller. Hear the call, then mark it bad in Google, or add the number if it is in the call.' };
+}
+/* the lead leaves the desk with no number (sendpm.js, "GOOD <code> <PM>"): marked at once, so a number that comes later is noticed */
+function markNow(x){ if (!noPhone(x) || s(obj(x.noPhone).at)) return; x.noPhone = markRec(nowIso()); }
+function markRec(at){ return { at, auto: true, v: 2, by: 'automatic', label: NOPH_LABEL, why: 'Google LSA gave no caller phone number' }; }
+/* Marketing's to-do (the Marketing Manager ROLE, else the office role) — one per lead, the same one again after an undo */
+async function giveMkt(list){
+  const out = [], c = await ctx(), mm = c.mm.filter(m => m.email);
+  for (const x of list) {
+    const t = todoText(x), td = { id: TODO + s(x.id), kind: 'lsa_nophone', leadId: s(x.id), code: t.code, prio: 'high', personal: false, addedBy: 'Google LSA (no phone number)', label: t.label, note: t.note, link: s(x.lsaLink || obj(x.leadExtra).lsaLink) };
+    if (mm.length) Object.assign(td, { assignees: mm.map(m => m.email), forRole: 'marketing', mmSince: nowIso() }); else Object.assign(td, { assignees: ['office'] });
+    let r = null; try { r = await _D.todo(td); } catch (e) { r = { error: s(e && e.message) }; }
+    out.push({ id: s(x.id), code: t.code, to: mm.length ? 'marketing' : 'office', todo: !!(r && r.ok) });
+  }
+  return out;
 }
 const NEW_MS = 30 * 864e5;
 /* already handled in Google / marked bad by a person → nothing to raise */
 function handled(x){ x = obj(x); const ex = obj(x.leadExtra), c = low(x.lsaCheck || ex.lsaCheck);
   return /^(bad|pm_bad)$/.test(c) || !!s(x.lsaDisputedAt || ex.lsaDisputedAt || x.lsaRatedAt || ex.lsaRatedAt || x.lsaGoogleOkAt || ex.lsaGoogleOkAt); }
-/* every 10 minutes (lsarate tick, first): mark the new ones, clear the ones that got a number. Never a text. */
+/* every 10 minutes (lsarate tick, first). Never a text.
+   → marked: no number (at once when somebody has the lead, else after NOPH_WAIT) · given to Marketing once, when nobody has the lead ·
+     closed: somebody has it / it is bad / it is closed · cleared: a number came */
 async function sweep(items, o){
-  o = o || {}; const out = { marked: [], cleared: [] };
+  o = o || {}; const out = { marked: [], cleared: [], closed: [] }, OP = require('./lsaopen.js');
   items = (items || []).filter(x => x && !x.stub && isLsa(x));
   try { items = await fromLeads(items); } catch (e) {}   /* LSANUM */
-  const want = {}, clear = {};
-  const t = _D.now();
-  items.forEach(x => { if (!openLead(x)) return; const f = obj(x.noPhone);
-    if (s(f.at) && phoneOf(x)) { clear[s(x.id)] = 1; return; }
-    if (s(f.at) || phoneOf(x) || handled(x)) return;
-    const a = SA()._r.arrivedOf(x); if (!a || t - a > NEW_MS) return;   /* Google's 30-day dispute window: older calls are not raised now */
-    want[s(x.id)] = 1; });
-  if (!Object.keys(want).length && !Object.keys(clear).length) return out;
-  const at = nowIso(), mk = [], cl = [];
-  await _D.inboxCas(v => { const l = arr(v); mk.length = 0; cl.length = 0;
-    l.forEach(x => { if (!x) return; const id = s(x.id);
-      if (want[id] && !s(obj(x.noPhone).at) && !phoneOf(x)) { x.noPhone = { at, auto: true, by: 'automatic', label: NOPH_LABEL, why: 'Google LSA gave no caller phone number (owner 12/18: every LSA lead needs a number)' }; x.rev = (x.rev || 1) + 1; x.updatedAt = at; mk.push(Object.assign({}, x)); }
-      else if (clear[id] && s(obj(x.noPhone).at) && phoneOf(x)) { x.noPhoneWas = arr(x.noPhoneWas).concat([Object.assign({}, x.noPhone, { clearedAt: at, clearedBy: s(o.by) || 'a phone number was added' })]).slice(-10); delete x.noPhone; x.rev = (x.rev || 1) + 1; x.updatedAt = at; cl.push(Object.assign({}, x)); } });
-    return mk.length || cl.length ? l : undefined; }).catch(() => {});
-  if (mk.length) {
-    const c = await ctx(), mm = c.mm.filter(m => m.email);
-    for (const x of mk) {
-      const t = todoText(x);
-      const td = { id: TODO + s(x.id), kind: 'lsa_nophone', leadId: s(x.id), code: t.code, prio: 'high', personal: false, addedBy: 'Google LSA (no phone number)', label: t.label, note: t.note };
-      if (mm.length) Object.assign(td, { assignees: mm.map(m => m.email), forRole: 'marketing', mmSince: at }); else Object.assign(td, { assignees: ['office'] });
-      let r = null; try { r = await _D.todo(td); } catch (e) { r = { error: s(e && e.message) }; }
-      out.marked.push({ id: s(x.id), code: t.code, to: mm.length ? 'marketing' : 'office', todo: !!(r && r.ok) });
-    }
-  }
-  for (const x of cl) { try { await _D.done([TODO + s(x.id)], 'the caller\'s number was added'); } catch (e) {} out.cleared.push({ id: s(x.id), code: SA()._r.lsaCode(x.id) }); await tellPm(x); }   /* LSANUM */
+  const t = _D.now(), age = x => { const a = SA()._r.arrivedOf(x); return a ? t - a : -1; }, look = {}, over = [], crmHas = {};
+  /* the Leads list may know who has a lead before the Google call does */
+  const ask = items.filter(x => openLead(x) && noPhone(x) && !handled(x) && !OP.given(x) && age(x) >= NOPH_WAIT && age(x) <= NEW_MS && !obj(x.noPhone).mktDone), C = ask.length ? await OP.crmBy(ask) : {};
+  ask.forEach(x => { const l = C[s(x.id)]; if (l && (OP.given(l) || l.deleted || l._deleted || /lost|dead/i.test(s(l.stage)))) crmHas[s(x.id)] = 1; });
+  const step = x => {   /* what this lead needs now ('' = nothing) */
+    const f = obj(x.noPhone), id = s(x.id), has = OP.given(x) || !!crmHas[id];
+    if (s(f.at) && phoneOf(x)) return openLead(x) ? 'clear' : '';
+    if (s(f.mkt) && !f.mktDone && (has || handled(x) || !openLead(x))) return 'close';
+    if (phoneOf(x) || !openLead(x) || handled(x) || age(x) < 0 || age(x) > NEW_MS) return '';   /* Google's 30-day window: older calls are not raised now */
+    if (has) return s(f.at) ? '' : 'mark';
+    if (s(f.at) && f.v !== 2) return 'old';   /* marked before 12/28: its to-do is there already — only the words change */
+    return age(x) >= NOPH_WAIT && !s(f.mkt) ? 'give' : ''; };
+  items.forEach(x => { const k = step(x); if (k === 'close') over.push(s(x.id)); else if (k) look[s(x.id)] = k; });
+  for (const id of over) { await OP.closeFor(id, 'somebody has the lead, or it is closed'); out.closed.push(id); }
+  if (!Object.keys(look).length) return out;
+  const at = nowIso(), mk = [], cl = [], old = [];
+  await _D.inboxCas(v => { const l = arr(v); mk.length = cl.length = old.length = 0; let ch = false;
+    l.forEach(x => { if (!x || !look[s(x.id)]) return; const k = step(x), f = obj(x.noPhone);
+      if (k === 'clear') { x.noPhoneWas = arr(x.noPhoneWas).concat([Object.assign({}, f, { clearedAt: at, clearedBy: s(o.by) || 'a phone number was added' })]).slice(-10); delete x.noPhone; cl.push(x); }
+      else if (k === 'mark') x.noPhone = markRec(at);
+      else if (k === 'old') { x.noPhone = Object.assign({}, f, { v: 2, mkt: s(f.at), label: NOPH_LABEL }); old.push(Object.assign({}, x)); }
+      else if (k === 'give') { x.noPhone = Object.assign(s(f.at) ? Object.assign({}, f) : markRec(at), { mkt: at }); mk.push(Object.assign({}, x)); }
+      else return;
+      x.rev = (x.rev || 1) + 1; x.updatedAt = at; ch = true; });
+    for (let i = 0; i < cl.length; i++) cl[i] = Object.assign({}, cl[i]);
+    return ch ? l : undefined; }).catch(() => { mk.length = cl.length = old.length = 0; });
+  if (mk.length) out.marked = await giveMkt(mk);
+  for (const x of old) { try { await _D.relabel(TODO + s(x.id), todoText(x)); } catch (e) {} }
+  for (const x of cl) { try { await _D.done([TODO + s(x.id)], 'the caller\'s number was added'); } catch (e) {} out.cleared.push({ id: s(x.id), code: SA()._r.lsaCode(x.id) }); await tellPm(x, o.byEmail); }
   return out;
 }
-/* someone adds the caller's number (📞 Google calls → "Add the number"; the office, an admin or the Marketing Manager) */
+/* someone adds the caller's number (the office, an admin, the Marketing Manager, or the PM who has the lead) */
 async function addPhone(leadId, phone, who){
   leadId = s(leadId); const ph = d10(phone); who = obj(who);
   if (ph.length !== 10) return { ok: false, error: 'A 10-digit phone number, please.' };
@@ -237,9 +266,9 @@ async function addPhone(leadId, phone, who){
   if (!found) return { ok: false, error: 'Lead not found.' };
   if (had) return { ok: false, error: 'This lead already has a number.' };
   try { await _D.leadsUpdate(l => { if (phoneOf(l) || (s(l.inboxId) !== leadId && s(l.id) !== leadId && s(l.id) !== 'LEADIN-' + leadId.replace(/^LI-/, ''))) return null;   /* LSANUM: the lead on the Leads list has it too */
-    return { rec: Object.assign({}, l, { contact: Object.assign({}, obj(l.contact), { phone: ph }), rev: (+l.rev || 1) + 1, updatedAt: nowIso() }), info: 1 }; }); } catch (e) {}
-  const items = (await _D.inboxAll()).filter(x => x && s(x.id) === leadId), r = await sweep(items, { by: s(who.name) || low(who.email) });
-  if (!r.cleared.length && items[0]) await tellPm(items[0]);
+    return { rec: Object.assign({}, l, { phone: ph }, l.contact && typeof l.contact === 'object' ? { contact: Object.assign({}, l.contact, { phone: ph }) } : {}, { rev: (+l.rev || 1) + 1, updatedAt: nowIso() }), info: 1 }; }); } catch (e) {}
+  const items = (await _D.inboxAll()).filter(x => x && s(x.id) === leadId), r = await sweep(items, { by: s(who.name) || low(who.email), byEmail: low(who.email) });
+  if (!r.cleared.length && items[0]) await tellPm(items[0], low(who.email));
   return { ok: true, leadId, cleared: r.cleared.length > 0 };
 }
 
@@ -305,4 +334,4 @@ async function undo(who){
   return { ok: true, undone: n, run: run.id };
 }
 
-module.exports = { need, findPhone, NEED, verdict, allowed, asgOf, ctx, roleOf, roleOfEmail, stamp, ownLead, autoMarks, byPosition, phoneOf, noPhone, flagged, sweep, addPhone, preview, apply, undo, target, NOPH_LABEL, TODO, LOG_KEY, AUTO_BY, _D };
+module.exports = { need, findPhone, markNow, giveMkt, openLead, NOPH_WAIT, verdict, allowed, asgOf, ctx, roleOf, roleOfEmail, stamp, ownLead, autoMarks, byPosition, phoneOf, noPhone, flagged, sweep, addPhone, preview, apply, undo, target, NOPH_LABEL, TODO, LOG_KEY, AUTO_BY, _D };

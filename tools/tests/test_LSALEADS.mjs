@@ -51,7 +51,7 @@ try {
   ok('a water-damage Google call (Mitigation by its words) is on the Construction leads list (LSAANYCO)', st.view === 'construction' && st.ofLead === 'mitigation' && st.rows.includes('LEADIN-lsa1'), st);
   ok('its row has the "📞 K7Q2 ⏳" chip', /📞 K7Q2 ⏳/.test(st.chip), st);
   ok('"📞 Google calls" with the count of calls to fill in; the old LSAVET card is not shown', /Google calls\s*2/.test(st.btn) && !st.vet, st);
-  await A.page().click('#gc-lc-btn'); await sleep(1200);
+  await A.ev(() => document.getElementById('gc-lc-btn').click());   /* it sits under More now */ await sleep(1200);
   const pn = await A.ev(() => { const ov = document.getElementById('gc-lc-ov'); const row = ov && ov.querySelector('[data-lc-row="LI-lsa1"]'); const r0 = ov && ov.querySelector('[data-lc-row="LI-lsa0"]');
     return { ov: !!ov, tel: row && (row.querySelector('a[href="tel:9015550421"]') || {}).textContent, txt: row ? row.textContent : '', play: !!(row && row.querySelector('[data-rec-play]')), sel: row && row.querySelector('[data-lc-pm]') ? row.querySelector('[data-lc-pm]').value : '', fill: !!(row && row.querySelector('[data-lc-in]')),
       def: ov && ov.querySelector('[data-lc-def]') ? ov.querySelector('[data-lc-def]').value : '', gone: r0 ? r0.textContent : '', who: ov ? (ov.querySelector('[data-lc-who]') || {}).textContent : '' }; });

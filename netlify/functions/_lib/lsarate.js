@@ -40,7 +40,7 @@
        automation (Auto · …, the 5 PM rule, a released hold, no record) gets none;
      · at most ONE deadline text per lead to the PM: the first due step (lsaDue.pmTx), never repeated — the later steps are in the CRM only
        (his ⭐ To-Do); rating is the Marketing Manager's job (the 24 h turn + the 1 h step, unchanged);
-     · an LSA lead with no caller number is marked "⚠ Not a good lead — no phone number" (pmlsa.sweep, first in the tick) with a To-Do for the
+     · an LSA lead with no caller number is marked "📵 No phone number" (pmlsa.sweep, first in the tick) with a To-Do for the
        Marketing Manager role (else the office): no rating text to anyone (no 24 h turn, no deadline step) while it has no number.
    ========================================================================== */
 'use strict';
@@ -155,6 +155,7 @@ async function tick(){
   const items = (await SA()._D.inboxAll()).filter(x => x && !x.stub && R().isLsaLead(x, x));
   out.checked = items.length;
   try { out.noPhone = await PL().sweep(items); } catch (e) { out.noPhone = { error: s(e && e.message) }; }   /* PMLSA: before any rating step */
+  try { out.day = await require('./lsaopen.js').tick24(await SA()._D.inboxAll()); } catch (e) { out.day = { error: s(e && e.message) }; }   /* LSASENDNOPH: nobody took it in 24 hours → the admins' card */
   await turnTick(t, items, out);
   try { out.deadline = await dueTick(t, items); } catch (e) { out.deadline = { error: s(e && e.message) }; }   /* LSADUE */
   return out;
@@ -319,14 +320,14 @@ async function mmInbound(ph, body, claim){
   return Object.assign(base, { lsa: known.leadId, assigned: !!(r && r.ok), pm: r && r.ok ? pm.name : '' });
 }
 
-/* the 📞 Google calls list row for the Marketing Manager (texts.js ?lsaleads): no customer name, e-mail, address, recording or transcript;
-   the phone as its last 4 (the full number only with the admin setting); the reason / notes scrubbed */
+/* the 📞 Google calls list row for the Marketing Manager (texts.js ?lsaleads): no customer name, e-mail, address or transcript, no money; the
+   caller's number (owner 12/24) and the recording (owner 12/28: "recording needs to be available to hear too"); the reason / notes scrubbed */
 function redactRow(x, c){
   x = obj(x); const ph = d10(x.phone), i = obj(x.info), who = { contact: { name: x.name }, name: x.name };
-  const out = { id: s(x.id), code: s(x.code), title: clip(noNames(x.title, who), 80), name: '', phone: c && c.fullPhone && ph.length === 10 ? ph : '', last4: ph.length === 10 ? ph.slice(-4) : '', at: s(x.at), status: s(x.status), check: s(x.check),
+  const out = { id: s(x.id), code: s(x.code), title: clip(noNames(x.title, who), 80), name: '', phone: ph.length === 10 ? ph : '', last4: ph.length === 10 ? ph.slice(-4) : '', at: s(x.at), status: s(x.status), check: s(x.check),
     reason: clip(noNames(x.reason, who), 160), reasonBy: s(x.reasonBy), reasonAt: s(x.reasonAt), decidedBy: s(x.decidedBy), disputed: s(x.disputed), disputedBy: s(x.disputedBy), rated: s(x.rated), ratedBy: s(x.ratedBy), rateTurn: s(x.rateTurn),
     pm: s(x.pm), pmEmail: s(x.pmEmail), noPhone: x.noPhone || null, pmBy: s(x.pmBy), call: !!x.call, emergency: !!x.emergency, link: s(x.link), repeats: +x.repeats || 0, merged: s(x.merged), dismissed: !!x.dismissed, redacted: true,
-    info: { id: s(i.id), lsa: !!i.lsa, callAt: s(i.callAt), callAtLabel: s(i.callAtLabel), durSec: +i.durSec || 0, dur: s(i.dur), job: s(i.job), leadType: s(i.leadType), status: s(i.status), outcome: s(i.outcome), recs: [], texts: [], google: null, transcript: null },
+    info: { id: s(i.id), lsa: !!i.lsa, callAt: s(i.callAt), callAtLabel: s(i.callAtLabel), durSec: +i.durSec || 0, dur: s(i.dur), job: s(i.job), leadType: s(i.leadType), status: s(i.status), outcome: s(i.outcome), recs: (Array.isArray(i.recs) ? i.recs : []).map(q => ({ id: s(q.id), kind: s(q.kind), dur: +q.dur || 0, durLabel: s(q.durLabel) })), texts: [], google: s(obj(i.google).url) ? { url: s(i.google.url) } : null, transcript: null },
     intake: x.intake ? { rating: s(obj(x.intake).rating), by: s(obj(x.intake).by), at: s(obj(x.intake).at), action: s(obj(x.intake).action), pm: s(obj(x.intake).pm) } : null };
   return out;
 }
