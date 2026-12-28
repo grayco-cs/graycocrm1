@@ -5,8 +5,9 @@
      3 signal back: Send sends it once, the box is empty, and it is in the thread after a reload
      4 opening Messages with no signal says so (not "…" for ever)
      5 a general contractor approves a pay app with no signal: told so, his typed name stays, the button works again; then it is approved
+     6 a sub (in Spanish) sends GrayCo a message with no signal: told so in his language (not "Failed to fetch"), his words stay
    Exit 1 on any failure. */
-import path from 'path'; import { pathToFileURL } from 'url';
+import path from 'path'; import crypto from 'crypto'; import { pathToFileURL } from 'url';
 const REPO = path.resolve(process.argv[2] || '.');
 const W = await import(pathToFileURL(REPO + '/tools/tests/custportal_world.mjs').href), S = W.S;
 let pass = 0, fail = 0; const ok = (c, n, x) => { if (c) { pass++; console.log('  ✓ ' + n); } else { fail++; console.log('  ✗ FAIL ' + n + (x === undefined ? '' : '  ' + JSON.stringify(x).slice(0, 400))); } };
@@ -22,7 +23,7 @@ const errs = []; p.on('pageerror', e => errs.push(e.message.slice(0, 160)));
 let dead = false; await ctx.route('**/.netlify/functions/**', r => dead ? r.abort('internetdisconnected') : r.fallback());
 try {
   await p.goto(srv.ORIGIN + '/'); await p.waitForSelector('#siEmail'); await p.fill('#siEmail', S.customer.email); await p.fill('#siPw', 'Sample'); await p.click('#siLogin');
-  await p.waitForSelector('#siCode'); await p.fill('#siCode', W.lastCode()); await p.click('#siVerify'); await p.waitForSelector('#spNew'); await p.fill('#spNew', 'Birch-Lane-9'); await p.fill('#spNew2', 'Birch-Lane-9'); await p.click('#spSave');
+  await p.waitForSelector('#siCode'); await p.fill('#siCode', W.lastCode()); await p.click('#siVerify'); await p.waitForSelector('#spNew'); await sleep(250); await p.fill('#spNew', 'Birch-Lane-9'); await p.fill('#spNew2', 'Birch-Lane-9'); await p.click('#spSave');
   await p.waitForSelector('#tabs button[data-tab="msgs"]', { state: 'visible' }); await sleep(1500);
   const tab = async k => { await p.click('#tabs button[data-tab="' + k + '"]'); await sleep(900); };
   await tab('msgs'); const T = 'Please leave the ladder by the garage';
@@ -50,6 +51,19 @@ try {
     dead = false; await p.fill(nm, 'Jordan Sample'); await p.click('[data-pa-approve="PA1"]'); await sleep(2500);
     ok(PA().status === 'approved', '5 signal back: approved', PA());
   }
-  ok(!errs.length, '6 no page errors', errs);
+  /* the sub: a made-up drywall company on the same job */
+  const sha = x => crypto.createHash('sha256').update(x).digest('hex'), SUB = { id: 'NS1', name: 'Sample Drywall LLC', company: 'Sample Drywall LLC', isSub: true, trade: 'Drywall', email: 'sam@sampledrywall.test', phone: '901-555-0141' }, SES = W.tok(), LK = W.tok();
+  W.put('subs', (W.get('subs') || []).concat([SUB])); W.put('projects', W.get('projects').map(x => x.id === S.pid ? Object.assign({}, x, { subs: (x.subs || []).concat([{ id: 'PSN', subId: SUB.id, name: SUB.name, trade: 'Drywall', status: 'Awarded' }]) }) : x));
+  const TB = n => (W.TABLES[n] = W.TABLES[n] || []), soon = new Date(Date.now() + 864e5 * 90).toISOString(), past = '2026-10-01T12:00:00Z';
+  TB('gc_portal_session').push({ id: sha(SES), kind: 'partner', sub_id: SUB.id, links: [LK], expires_at: soon, last_seen_at: past, created_at: past }); TB('gc_sub_link').push({ token: LK, sub_id: SUB.id, revoked: false, created_at: past }); W.resetCaches();
+  const c2 = await W.context(b, 'phone', { clock: true }), q = await c2.newPage(); q.setDefaultTimeout(12000); q.on('pageerror', e => errs.push(e.message.slice(0, 160)));
+  await c2.route('**/.netlify/functions/**', r => dead ? r.abort('internetdisconnected') : r.fallback());
+  await c2.addInitScript(x => { localStorage.setItem('gc_portal_s', x); localStorage.setItem('gc_lang', 'es'); localStorage.setItem('gc_sub_a2hs_dismiss', String(Date.now())); }, SES);
+  await q.goto(srv.ORIGIN + '/'); await q.click('#tabs [data-tab="home"]'); await q.click('[data-myjob-open="' + S.pid + '"]'); await q.waitForSelector('#jobBack'); await q.click('[data-jtab="messages"]'); await q.waitForSelector('#msgText');
+  await q.fill('#msgText', 'Llego a las 8'); dead = true; await q.click('#msgSend'); await sleep(1200);
+  st = await q.evaluate(() => ({ v: document.getElementById('msgText').value, d: document.getElementById('msgSend').disabled, t: document.body.innerText }));
+  ok(/Sin señal/.test(st.t) && !/Failed to fetch/i.test(st.t), '6 the sub is told in Spanish that there is no signal', st.t.slice(-250));
+  ok(st.v === 'Llego a las 8' && !st.d, '6 …his words stay and Enviar works again', { v: st.v, d: st.d }); dead = false;
+  ok(!errs.length, '7 no page errors', errs);
 } catch (e) { fail++; console.log('  ✗ FAIL stopped: ' + String(e.stack || e).slice(0, 500)); }
 await b.close(); srv.close(); console.log('PORTALNOSIGNAL ' + pass + '/' + (pass + fail)); process.exit(fail ? 1 : 0);

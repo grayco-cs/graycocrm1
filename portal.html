@@ -133,12 +133,13 @@ iframe.prev{width:100%;height:420px;border:1px solid var(--edge);border-radius:1
 .money3{grid-template-columns:repeat(3,minmax(0,1fr))}
 .money div,.money3 div{background:var(--bg);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:4px;min-width:0}
 .money b,.money3 b{font-size:17px;overflow-wrap:anywhere}
+@media(max-width:480px){.money3{grid-template-columns:1fr;gap:6px}.money3 div{flex-direction:row;justify-content:space-between;align-items:center;gap:10px}.money3 b{white-space:nowrap;overflow-wrap:normal}}   /* three amounts side by side broke "$3,200.0 / 0" over two lines on a phone */
 .line{display:flex;justify-content:space-between;gap:10px;font-size:14px;border-top:1px solid var(--rule);padding-top:10px}
 .line > span:last-child{font-weight:600;text-align:right}
 .how{background:var(--navy);color:#fff;border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:1.45}
 .box{border:1px solid var(--edge);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:6px}
-dl.info{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;font-size:14px}
-dl.info dt{color:var(--mute)}dl.info dd{margin:0;overflow-wrap:anywhere;font-weight:600}
+dl.info,dl.kv{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;font-size:14px}
+dl.info dt,dl.kv dt{color:var(--mute)}dl.info dd,dl.kv dd{margin:0;overflow-wrap:anywhere;font-weight:600}
 nav.tabs{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--edge);padding:6px 4px calc(10px + env(safe-area-inset-bottom,0px));z-index:5}
 nav.tabs .in{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
 nav.tabs button{min-height:48px;border:none;background:transparent;font-family:inherit;border-radius:10px;cursor:pointer;color:var(--mute);font-weight:500;font-size:13px;position:relative}
@@ -1879,13 +1880,14 @@ function insPay(){
   var I = V.insurance, m = I.money || {}, out = [];
   var owe = h('section', { class: 'card', id: 'insOwe' }, [h('h2', { text: 'What you owe' }),
     h('div', { class: 'money' }, [
-      h('div', null, [h('span', { class: 'muted', text: 'Your deductible' }), h('b', { text: usd(m.deductible) })]),
+      h('div', null, [h('span', { class: 'muted', text: 'Your deductible' }), h('b', { 'data-ins-ded': m.deductibleSet === false ? 'unknown' : 'set', text: m.deductibleSet === false ? 'We need this' : usd(m.deductible) })]),
       h('div', null, [h('span', { class: 'muted', text: 'Upgrades / not covered' }), h('b', { text: usd(m.upgradesTotal) })]),
       h('div', null, [h('span', { class: 'muted', text: 'Paid by you' }), h('b', { text: usd(m.paidByYou) })]),
       h('div', null, [h('span', { class: 'muted', text: 'Your balance' }), h('b', { text: usd(m.checking > 0 ? m.askNow : m.balance) })])])]);
   if (m.checking > 0) owe.appendChild(h('div', { class: 'muted', 'data-ins-checking': '1', text: 'We have a payment on this job and our office is checking who made it. ' + usd(m.checking) + ' of your part waits for that. You do not need to pay it right now.' }));
   (m.upgrades || []).forEach(function(u){ owe.appendChild(h('div', { class: 'line' }, [h('span', { text: u.title }), h('span', { text: usd(u.amount) })])); });
-  owe.appendChild(h('div', { class: 'line total' }, [h('span', { text: 'Your part (deductible + upgrades)' }), h('span', { text: usd(m.youOwe) })]));
+  owe.appendChild(h('div', { class: 'line total' }, [h('span', { text: m.deductibleSet === false ? 'Your part so far, without your deductible' : 'Your part (deductible + upgrades)' }), h('span', { text: usd(m.youOwe) })]));
+  if (m.deductibleSet === false) owe.appendChild(h('div', { class: 'muted', id: 'insDedAsk', text: 'We do not have your deductible yet. It is on your insurance papers. Send it to us in Messages, or call us.' }));   /* never "$0.00" for an amount nobody has typed in */
   owe.appendChild(h('div', { class: 'how' }, [h('b', { text: 'How to pay your part' }),
     h('span', null, ['A ', h('b', { text: 'check' }), ' made out to ' + coName() + ', or ', h('b', { text: 'cash' }), ' — hand it to your Project Manager' + (V.pm && V.pm.name ? ' (' + V.pm.name + ')' : '') + ', or ', h('b', { text: 'direct deposit' }), ' (call ' + OFFICE + ' or e-mail billing@grayco-cs.com for our bank details).'])].concat(payCardH())));   /* patch PAYDD + PAYCARD */
   out.push(owe);

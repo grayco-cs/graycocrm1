@@ -1907,7 +1907,8 @@ function insMoney(p, c, ctx){
     none: 'No depreciation was held back on this claim.'
   }[status] || '';
   return {
-    deductible: deductible, upgrades: upgrades, upgradesTotal: upgradesTotal, youOwe: youOwe, paidByYou: paidByYou,
+    deductible: deductible, deductibleSet: deductible > 0,   /* false = nobody typed it in yet (the CRM keeps 0 for an empty box): the page asks for it, never "$0.00" */
+    upgrades: upgrades, upgradesTotal: upgradesTotal, youOwe: youOwe, paidByYou: paidByYou,
     balance: left, checking: checking, askNow: money(left - checking),
     claimTotal: rcv > 0 ? rcv : null,
     checksReceived: checks.filter(function(x){ return !x.endorse; }).map(function(x){ return { date: x.date, amount: x.amount, kind: x.kind }; }),

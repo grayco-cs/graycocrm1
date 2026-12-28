@@ -32,7 +32,7 @@ var L = {
     msgPh: 'Write a message', noMsgs: 'No messages yet. Write to your Project Manager here.', read: 'Read', sentM: 'Sent', attach: '📎 Photo / file',
     w9: 'W-9', coi: 'Insurance certificate (COI)', agreement: 'Agreement with GrayCo', lienW: 'Lien waivers', onFile: 'On file', missing: 'Not on file', sentFile: 'Sent — GrayCo is filing it', expires: 'Expires', expired: 'Expired', upload: 'Upload', uploadNew: 'Upload new', expDate: 'Date it runs out', language: 'Language', score: 'Your GrayCo scorecard', scoreShow: 'Show my scorecard', scoreHide: 'Hide', scoreTips: 'How to raise it', scoreNote: 'From your on-time work, punch items, callbacks, paperwork and your PM\u2019s rating. Only you and GrayCo see it.',
     bidsTitle: 'GrayCo bids', bidsInvite: "You're invited to bid on GrayCo jobs at bids.grayco-cs.com.", bidsAccept: 'Accept invite', bidsPw: 'Choose a password for the bid site (8 or more characters)', bidsWaiting: 'Waiting for GrayCo approval. You get an e-mail when you can sign in.', bidsApproved: 'Approved — sign in with your e-mail and password.', bidsOpen: 'Open bids.grayco-cs.com', bidsOff: 'Bid site access is turned off. Call the office.', bidsNoEmail: 'GrayCo needs your e-mail on file first. Call the office.',
-    signout: 'Sign out', saved: 'Sent to GrayCo', failed: 'That did not go through. Try again.', sending: 'Sending…', tooBig: 'That file is too big (4 MB at most).', pickFile: 'Pick a file first.',
+    signout: 'Sign out', saved: 'Sent to GrayCo', failed: 'That did not go through. Try again.', noSig: 'No signal, so it did not go through. Check your signal and try again.', sending: 'Sending…', tooBig: 'That file is too big (4 MB at most).', pickFile: 'Pick a file first.',
     dlicense: 'GrayCo Construction Services · TN #85034 BCB · AR #0486990627 · MS #27769', jobsTo: 'Jobs to bid', loadFail: 'Could not load. Check your signal and try again.', retry: 'Try again',
     awarded: 'Awarded', inprogress: 'In Progress', complete: 'Complete', bidding: 'Bidding'
   },
@@ -60,7 +60,7 @@ var L = {
     msgPh: 'Escriba un mensaje', noMsgs: 'Todavía no hay mensajes. Escríbale a su Gerente de Proyecto aquí.', read: 'Leído', sentM: 'Enviado', attach: '📎 Foto / archivo',
     w9: 'W-9', coi: 'Certificado de seguro (COI)', agreement: 'Acuerdo con GrayCo', lienW: 'Renuncias de gravamen', onFile: 'En archivo', missing: 'No está en archivo', sentFile: 'Enviado — GrayCo lo está archivando', expires: 'Vence', expired: 'Vencido', upload: 'Subir', uploadNew: 'Subir nuevo', expDate: 'Fecha en que vence', language: 'Idioma', score: 'Su calificación con GrayCo', scoreShow: 'Ver mi calificación', scoreHide: 'Ocultar', scoreTips: 'Cómo subirla', scoreNote: 'Según trabajos a tiempo, pendientes, llamadas de garantía, papeles y la calificación de su gerente. Solo usted y GrayCo la ven.',
     bidsTitle: 'Licitaciones GrayCo', bidsInvite: 'Está invitado a licitar trabajos de GrayCo en bids.grayco-cs.com.', bidsAccept: 'Aceptar invitación', bidsPw: 'Escoja una contraseña para el sitio de licitaciones (8 caracteres o más)', bidsWaiting: 'Esperando la aprobación de GrayCo. Recibirá un correo cuando pueda entrar.', bidsApproved: 'Aprobado — entre con su correo y su contraseña.', bidsOpen: 'Abrir bids.grayco-cs.com', bidsOff: 'El acceso al sitio de licitaciones está apagado. Llame a la oficina.', bidsNoEmail: 'GrayCo necesita su correo en archivo primero. Llame a la oficina.',
-    signout: 'Salir', saved: 'Enviado a GrayCo', failed: 'No se pudo enviar. Intente otra vez.', sending: 'Enviando…', tooBig: 'El archivo es muy grande (4 MB como máximo).', pickFile: 'Escoja un archivo primero.',
+    signout: 'Salir', saved: 'Enviado a GrayCo', failed: 'No se pudo enviar. Intente otra vez.', noSig: 'Sin señal: no se envió. Revise su señal e intente otra vez.', sending: 'Enviando…', tooBig: 'El archivo es muy grande (4 MB como máximo).', pickFile: 'Escoja un archivo primero.',
     dlicense: 'GrayCo Construction Services · TN #85034 BCB · AR #0486990627 · MS #27769', jobsTo: 'Trabajos para licitar', loadFail: 'No se pudo cargar. Revise su señal e intente otra vez.', retry: 'Intentar otra vez',
     awarded: 'Adjudicado', inprogress: 'En progreso', complete: 'Terminado', bidding: 'Licitando'
   }
@@ -296,7 +296,7 @@ function stillIn(){
     .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return j && j.ok ? true : notActiveRes(r, j) ? false : null; }); }, function(){ return null; });
 }
 function api(action, body, again){
-  return fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-portal-session': session }, cache: 'no-store', credentials: 'omit', body: JSON.stringify(Object.assign({ action: action }, body || {})) })
+  return sfetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-portal-session': session }, cache: 'no-store', credentials: 'omit', body: JSON.stringify(Object.assign({ action: action }, body || {})) })
     .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){
       if (notActiveRes(r, j)) {
         if (again) { ENDED = true; H.ended(); throw new Error(j.error); }
@@ -308,6 +308,8 @@ function api(action, body, again){
       }
       if (!r.ok || !j.ok) { var er = new Error(j.error || t('failed')); er.data = j; throw er; } return j; }); });   /* patch DAVIS: + the server's answer on the error */
 }
+/* no signal: plain words in the sub's language, never the browser's own "Failed to fetch" */
+function sfetch(url, o){ return fetch(url, o).then(function(r){ return r; }, function(){ throw new Error(t('noSig')); }); }
 /* a picked file → base64 (photos are made small first: longest side 1600 px, JPEG) */
 function readFile(file){
   return new Promise(function(res, rej){
@@ -346,7 +348,7 @@ function bigUpload(file, purpose, pid){
     return crypto.subtle.digest('SHA-256', buf).then(function(d){
       var hash = Array.prototype.map.call(new Uint8Array(d), function(b){ return ('0' + b.toString(16)).slice(-2); }).join('');
       return api('p-upload-url', { projectId: pid || undefined, hash: hash, type: type, size: file.size, name: file.name }).then(function(r){
-        var put = r.exists ? Promise.resolve() : fetch(r.url, { method: 'PUT', headers: Object.assign({ 'Content-Type': type, 'x-upsert': 'false' }, r.apikey ? { apikey: r.apikey } : {}), body: buf, credentials: 'omit' })
+        var put = r.exists ? Promise.resolve() : sfetch(r.url, { method: 'PUT', headers: Object.assign({ 'Content-Type': type, 'x-upsert': 'false' }, r.apikey ? { apikey: r.apikey } : {}), body: buf, credentials: 'omit' })
           .then(function(x){ if (!x.ok && x.status !== 409) throw new Error(t('failed')); });
         return put.then(function(){ return api('p-upload-done', { projectId: pid || undefined, path: r.path, name: file.name, size: file.size, purpose: purpose }); });
       });
@@ -2546,7 +2548,7 @@ function pendAfterSignup(opts, email, pw, keep, fallback){
 var PD = { timer: null, onShow: null, opts: null, data: null };
 function pdStop(){ if (PD.timer) clearInterval(PD.timer); PD.timer = null; if (PD.onShow) document.removeEventListener('visibilitychange', PD.onShow); PD.onShow = null; }
 function pdCall(action, body){
-  return fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-portal-session': session }, cache: 'no-store', credentials: 'omit', body: JSON.stringify(Object.assign({ action: action }, body || {})) })
+  return sfetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-portal-session': session }, cache: 'no-store', credentials: 'omit', body: JSON.stringify(Object.assign({ action: action }, body || {})) })
     .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){
       if (j && j.ok && j.kind === 'partner') { pdStop(); H.upgrade(); throw Object.assign(new Error('upgraded'), { quiet: true }); }   /* approved → the full portal, same sign-in */
       if (notActiveRes(r, j)) { pdStop(); H.ended(); throw Object.assign(new Error(j.error || ''), { quiet: true }); }
