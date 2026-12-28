@@ -1929,6 +1929,7 @@ function holdPick(it, pick){
 async function releaseHolds(crmLeads){
   const LH = require('./_lib/lead-hold.js'), now = typeof exports._now === 'function' ? exports._now() : Date.now();
   const out = { assigned: [], dropped: 0, notified: 0, crmOnly: 0 };
+  try { out.vet = await require('./_lib/leadvet.js').sweep(crmLeads); } catch (e) { out.vet = { error: s(e && e.message) }; }   /* patch LEADVET: did the first texts arrive, who did not answer in 24 hours */
   const plan = LH.dueItems(arr(await kvGet(KV)), crmLeads, now);
   /* patch AUTOPANEL: "5 PM lead auto-assign" (default OFF) — a held lead stays "Suggested" until an admin acts; an admin's own
      approve / reassign in the CRM (plan.drop) is still carried over */

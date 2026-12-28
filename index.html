@@ -6777,7 +6777,7 @@ var GROUPS = [
 /* [key, group, effect, critical, defaultOn, where, name, what it does] */
 var ROWS = [
   /* ── safety ── */
-  ['missed_call_textback', 'safety', 'A', 1, 1, 'server', 'Missed-call text-back', 'A missed call gets a text back at once and becomes a lead.'],
+  ['missed_call_textback', 'safety', 'A', 1, 1, 'server', 'Missed-call text-back', 'A missed call becomes a lead and gets one text: what do you need done, and what is the address? They write back = a real person. No reply in 24 hours = Bad by itself (not an emergency, not when the text did not arrive).'],
   ['call_chain', 'safety', 'B', 1, 1, 'server', 'Call menu / call chain', 'Rings staff in the 📞 Call order, screens robocalls, blocks blocked numbers.'],
   ['emergency_line', 'safety', 'B', 1, 1, 'server', 'Emergency line', 'Emergency words or "press 1" phone and text staff until someone answers.'],
   ['oncall_paging', 'safety', 'B', 1, 1, 'server', 'On-call paging + escalation', 'An after-hours emergency pages the on-call person; nobody accepts → the next person, then all admins.'],
@@ -6903,8 +6903,8 @@ var ROWS = [
   /* CUSTTEXT2 (owner 11/19, later the same day — replaces NOCUSTTEXT's one OFF switch "lead_customer_autotext"): "if the lead is good, a PM will
      reach out shortly" from the GrayCo number, and the qualify texts ("they'll vet our calls better"). Both still wait for data-entry mode to
      end and for the customer quiet hours. */
-  ['lead_qualify_text', 'cust', 'A', 0, 1, 'server', 'Lead: thanks / tell us what you need (qualify ask)', 'A new Google LSA / website lead gets one text from the GrayCo number: thanks, we got your request — reply with what you need (and YES to confirm a call). Waits for the customer quiet hours; nothing in data-entry mode.'],
-  ['lead_good_text', 'cust', 'A', 0, 1, 'server', 'Lead: PM will reach out shortly (on GOOD)', 'When a Google LSA / website lead is marked GOOD (or given to a PM): "a GrayCo project manager will reach out to you shortly" — no PM name or number unless the switch below is on. Once per lead; customer quiet hours; nothing in data-entry mode.'],
+  ['lead_qualify_text', 'cust', 'A', 0, 1, 'server', 'Lead: welcome, tell us what you need (first text)', 'A new Google LSA / website lead gets one text from the GrayCo number: welcome, what do you need done and what is the address? They write back = a real person, and gets one "Thank you, GrayCo got your message". No reply in 24 hours = Bad by itself. Waits for the customer quiet hours; nothing in data-entry mode.'],
+  ['lead_good_text', 'cust', 'A', 0, 1, 'server', 'Lead: PM will reach out shortly (on GOOD)', 'When a Google LSA / website lead is marked GOOD (or given to a PM): "a GrayCo project manager will reach out to you shortly" — and how they want to hear from us (PORTAL, TEXT or EMAIL); no PM name or number unless the switch below is on. Once per lead; customer quiet hours; nothing in data-entry mode.'],
   ['lead_good_text_pm', 'cust', 'A', 0, 0, 'server', 'Lead: name the PM and their number in the GOOD text', 'OFF: the GOOD text only says a project manager will reach out. ON: it names the PM and gives their cell (and a new PM later is texted once more).'],
   ['lead_auto_assign', 'rec', 'C', 0, 0, 'both', '5 PM lead auto-assign — retired', 'Assignments are always made by a person. Retired (owner 12/17, patch NOAUTO2): no lead is ever given to anyone by the clock; it stays in the 🙋 Unclaimed leads queue until a PM / APM / estimator claims it or an admin assigns it. The stored switch is kept, not deleted.', 0, 0, 1],   /* LEADAUTO (owner 11/9: ON) → PMJAN NOAUTOASSIGN (owner 12/17): leads are not auto-assigned by default — OFF, a switch an admin can turn on */
   ['lead_auto48', 'rec', 'C', 0, 0, 'server', '48-hour auto-assign to the head estimator — retired', 'Assignments are always made by a person. Retired (owner 12/17, patch NOAUTO2): a lead nobody has after 48 hours stays in the 🙋 Unclaimed leads queue; the office lead ladder keeps trying to send it to someone. The stored switch is kept, not deleted.', 0, 0, 1],   /* PMJAN NOAUTOASSIGN (owner 12/17): was TEXTRULES 2, always on (Netlify LEAD_AUTO48=0 only) */
@@ -198210,7 +198210,7 @@ function cardHtml(l){
   var a = assignee(l), pl = plansOf(l), it = inboxOf(l);
   var bids = it && it.portal && it.portal.bids ? ' · ' + it.portal.bids + ' bids' : '';
   return '<div class="gcl-card' + bkRowCls(l) + '" draggable="' + (bkOn() ? 'false' : 'true') + '" data-gcl-id="' + esc(l.id) + '">' + bkChk(l)   /* patch LEADBULK */
-    + '<div class="t">' + srcIc(l) + ' ' + esc(s(l.name || l.title) || 'Lead') + '</div>'
+    + '<div class="t">' + srcIc(l) + ' ' + esc(s(l.name || l.title) || 'Lead') + '</div>' + (W._gcLeadVet ? W._gcLeadVet.mark(l) : '')   /* patch LEADVET */
     + '<div class="m">' + (TYPE_IC[typeOf(l)] || '') + ' ' + esc(typeOf(l)) + (value(l) ? ' · <b>' + money(value(l)) + '</b>' : '') + '</div>'
     + '<div class="m" title="When it came in and where from">📥 ' + esc(shortDay(receivedMs(l)) || '—') + ' · ' + esc(srcOf(l)) + '</div>'   /* patch HOT2 */
     + '<div class="m" style="margin-top:4px">' + '<span class="gcl-av' + (a ? '' : ' none') + '" title="' + esc(a || 'Unassigned') + '">' + esc(a ? initials(a) : '!') + '</span>'
@@ -198441,7 +198441,8 @@ function lcSorted(list){
     return a.r.k.name < b.r.k.name ? -1 : a.r.k.name > b.r.k.name ? 1 : 0; };
   var FRESH = W._gcLeadSee && W._gcLeadSee.fresh;   /* patch LEADSEE: new leads first in the default sort */
   if (FRESH && k === 'due') rows.forEach(function(x){ x.fr = FRESH(x.l) ? 1 : 0; });
-  rows.sort(function(a, b){ if (k === 'due' && (UI.preset === 'bids' || UI.k === 'bids') && W._gcBidFull) { var fz = W._gcBidFull.cmp(a.l, b.l); if (fz) return dir < 0 ? -fz : fz; }   /* patch BIDFULL: 🎯 fit, then due */
+  if (W._gcLeadVet && k === 'due') rows.forEach(function(x){ x.vu = W._gcLeadVet.up(x.l); });   /* patch LEADVET: they replied, nobody has it yet: first */
+  rows.sort(function(a, b){ if (k === 'due' && (a.vu || b.vu) && a.vu !== b.vu) return (b.vu || 0) - (a.vu || 0); if (k === 'due' && (UI.preset === 'bids' || UI.k === 'bids') && W._gcBidFull) { var fz = W._gcBidFull.cmp(a.l, b.l); if (fz) return dir < 0 ? -fz : fz; }   /* patch BIDFULL: 🎯 fit, then due */
     if (FRESH && k === 'due' && (a.fr || b.fr)) { if (a.fr !== b.fr) return b.fr - a.fr; var ta = s(a.l.inboxAt || a.l.receivedAt || a.l.createdAt), tb = s(b.l.inboxAt || b.l.receivedAt || b.l.createdAt); if (ta !== tb) return ta < tb ? 1 : -1; }
     if (k === 'due') { var c0 = tie(a, b); return dir < 0 && !lcBlank(a.kk) && !lcBlank(b.kk) && a.kk !== b.kk ? -c0 : c0; }
     var x = a.kk, y = b.kk, bx = lcBlank(x), by = lcBlank(y);
@@ -198484,7 +198485,7 @@ function lcRowHtml(l, r, bc, del, now){
     + seRowBtn(l)   /* patch PORTALSTAGE */
     + (function(){ try { return W._gcBidPost && W._gcBidPost.canPost({ leadId: l.id }) ? '<button type="button" class="gclu-nb" data-gclu-bp="' + id + '" title="📢 Put on bid portal" aria-label="Put on bid portal">📢</button>' : ''; } catch (e) { return ''; } })()   /* patch LEADBP */
     + '<b>' + r.ic + ' ' + r.name + '</b> ' + roleChip(l) + (W._gcBidMerge ? W._gcBidMerge.chip(l) : '') /* patch BIDMERGE */ + (W._gcCo && W._gcCo.bothChip ? W._gcCo.bothChip(l) : '') /* patch LEADBOTH */ + (W._gcBidCoi ? W._gcBidCoi.chip(l, bc) : '') /* patch BIDCOI */ + (W._gcPreBid ? W._gcPreBid.chip(l) : '') /* patch PREBID */ + (W._gcBidFull ? W._gcBidFull.chip(l) : '') /* patch BIDFULL */ + ' <span class="gcl-srcin">' + chanBadge(l) + '</span>' /* patch LEADFIT: Source on the Lead line under 1200 px */ + (r.addr ? '<div class="gcl-addr" title="' + r.addr + '">' + r.addr + (r.d != null ? ' <span class="gclu-mi">· ' + miTxt(r.d) + '</span>' : '') + '</div>' : '')
-    + (r.note ? '<div class="gclu-np" title="' + r.note.tip + '">📝 ' + r.note.t + '</div>' : '') + (W._gcClaimWay ? W._gcClaimWay.leadRow(l) : '') /* patch CLAIMWAY */ + '</td>'
+    + (r.note ? '<div class="gclu-np" title="' + r.note.tip + '">📝 ' + r.note.t + '</div>' : '') + (W._gcClaimWay ? W._gcClaimWay.leadRow(l) : '') /* patch CLAIMWAY */ + (W._gcLeadVet ? W._gcLeadVet.mark(l) : '') /* patch LEADVET */ + '</td>'
     + '<td class="c-due">' + lcDue(l, r, now) + '</td>'
     + '<td class="c-prio">' + lcPrio(l) + '</td>'
     + (bc.names.length > 1 ? '<td class="c-bidto" title="' + esc('Bid to ' + bc.names.length + ' GCs: ' + bc.names.join(' · ')) + '"><button type="button" class="gcl-gcs" data-gcl-gcs="' + esc(l.id) + '" data-names="' + esc(JSON.stringify(bc.names)) + '">🏢 ' + esc(bc.txt) + '</button></td>' : cell('bidto', bc.txt, bc.txt))
@@ -253339,7 +253340,7 @@ function disputeBar(){
     var d = D.getElementById('gcl-drawer'); if (!d || !d.getClientRects().length) return;   /* a fixed drawer has no offsetParent */
     var H = W._gcLeadsHub, id = H && H.ui && H.ui().open, l = id && lead(id); var have = d.querySelector('#gc-lsa-dispute');
     if (!l || !lsaAny(l)) { if (have) have.remove(); return; }
-    var LS = W._gcLsaSend || null, sig = [s(l.id), s(l.lsaCheck), lsaLinkOf(l), s(l.lostReason), LS ? LS.sig(l) : ''].join('|'); if (have && have.getAttribute('data-sig') === sig) return;   /* patch LSATOP; LSASENDNOPH */
+    var LS = W._gcLsaSend || null, sig = [s(l.id), s(l.lsaCheck), lsaLinkOf(l), s(l.lostReason), LS ? LS.sig(l) : '', s((l.vetBad || {}).at)].join('|'); if (have && have.getAttribute('data-sig') === sig) return;   /* patch LSATOP; LSASENDNOPH */
     var ty = have && have.getAttribute('data-id') === s(l.id) && have.contains(D.activeElement) && D.activeElement.hasAttribute('data-ls2-phin');   /* somebody is typing the number */
     if (have) have.remove();
     var bad = l.lsaCheck === 'bad' || /not a real lead/i.test(s(l.lostReason)), own = lsaLinkOf(l) !== 'https://ads.google.com/localservices/leads';
@@ -253347,7 +253348,7 @@ function disputeBar(){
     var open1 = !bad && l.lsaCheck !== 'good' && !/^(won|lost)/i.test(s(l.stage || l.status)), BT = 'display:inline-flex;align-items:center;justify-content:center;flex:1 1 130px;box-sizing:border-box;min-height:44px;padding:0 12px;border-radius:10px;font:700 14px Inter,Arial,sans-serif;text-decoration:none;cursor:pointer;';
     b.style.cssText = 'margin:0 0 10px;padding:10px 12px;border-radius:12px;border:1px solid ' + (bad ? '#fca5a5' : '#e5e7eb') + ';background:' + (bad ? '#fef2f2' : '#f9fafb') + ';font:14px Inter,Arial,sans-serif;color:#0f172a;display:flex;flex-wrap:wrap;gap:8px;align-items:center';
     b.setAttribute('data-ls2-box', '1');
-    b.innerHTML = (LS ? LS.pageTop(l) : '') + '<div style="flex:1 1 100%"><b>📍 Google lead</b> <span style="color:#475569;font-size:13px">' + (bad ? 'Marked bad. Dispute it in Google within about 30 days to get the charge back.' : l.lsaCheck === 'good' ? '✅ Good lead' : own ? (LS ? 'Hear the call, then mark it.' : 'Listen in Google, then mark it.') : 'Google opens your list of leads: find this one by the time. If it opens Google Ads instead, the list is under Goals → Conversions → Leads.') + '</span></div>'
+    b.innerHTML = (LS ? LS.pageTop(l) : '') + '<div style="flex:1 1 100%"><b>📍 Google lead</b> <span style="color:#475569;font-size:13px">' + (bad ? (W._gcLeadVet && W._gcLeadVet.bad(l) /* patch LEADVET */ ? 'No reply to our text. Google wants the real reason, and no reply is not one: hear the call first.' : 'Marked bad. Dispute it in Google within about 30 days to get the charge back.') : l.lsaCheck === 'good' ? '✅ Good lead' : own ? (LS ? 'Hear the call, then mark it.' : 'Listen in Google, then mark it.') : 'Google opens your list of leads: find this one by the time. If it opens Google Ads instead, the list is under Goals → Conversions → Leads.') + '</span></div>'
       + (LS ? LS.hearBtn(l.id, l, { css: BT + 'border:1px solid #166534;background:#fff;color:#166534' }) : '')   /* patch LSASENDNOPH */
       + '<a href="' + esc(lsaLinkOf(l)) + '" target="_blank" rel="noopener" style="' + BT + 'text-align:center;border:1px solid #166534;background:' + (LS && LS.sendable(l) ? '#fff;color:#166534' : '#166534;color:#fff') + '">' + (bad ? '⚖️ Dispute in Google LSA' : 'Open in Google LSA') + ' ↗</a>'
       + (open1 ? '<button type="button" data-lsa-b="good" style="' + BT + 'border:1px solid #d1d5db;background:#fff;color:#111827">👍 Good lead</button><button type="button" data-lsa-b="bad" style="' + BT + 'border:1px solid #d1d5db;background:#fff;color:#111827">👎 Bad lead</button>' : '') + (LS ? LS.heard(l.id) + LS.pagePhone(l) : '');
@@ -253364,13 +253365,14 @@ SI.call(W, disputeBar, 700); W._gcLsaBar = disputeBar;
    same box, and the number Google / the call log found is filled in for them. */
 var REC_C = {}, REC_URL = {};
 var REC_BTN = 'display:inline-flex;align-items:center;min-height:38px;padding:0 12px;border-radius:9px;font:700 13.5px Inter,Arial,sans-serif;cursor:pointer;text-decoration:none;';
-function recLeadOk(l){ var ex = (l && l.leadExtra) || {}; return !!l && (lsaAny(l) || !!(l.missedCall || ex.missedCall || l.callSid || ex.callSid) || /missed call/i.test(s(l.source)) || liHasCall(l) || recTexted(l)); }   /* patch LEADINFO: + any lead with a recording / transcript */
+function recLeadOk(l){ var ex = (l && l.leadExtra) || {}; return !!l && (lsaAny(l) || !!(l.missedCall || ex.missedCall || l.callSid || ex.callSid) || /missed call/i.test(s(l.source)) || liHasCall(l) || recTexted(l) || !!(W._gcLeadVet && W._gcLeadVet.of(l).st) /* patch LEADVET */); }   /* patch LEADINFO: + any lead with a recording / transcript */
 /* patch CALLTEXTS: a lead that texted us, and the two answers for a call / text lead that is not Google's */
 function recTexted(l){ var m = liMerge(l), ex = m.ex; return (Array.isArray(ex.textLog) && ex.textLog.length > 0) || !!s(ex.smsFrom); }
 function recWhen(t){ var d = Date.parse(t); if (!isFinite(d)) return ''; try { return new Date(d).toLocaleString('en-US', { timeZone: 'America/Chicago', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch (e) { return ''; } }
 function recTextsHtml(L){
-  L = (Array.isArray(L) ? L : []).filter(function(e){ return e && s(e.text); }); if (!L.length) return '';
-  var row = function(e){ var out = e.dir === 'out'; return '<div style="margin-top:6px;padding:7px 10px;border-radius:10px;max-width:88%;' + (out ? 'margin-left:auto;background:#e0f2fe' : 'background:#fff;border:1px solid #e2e8f0') + '"><div style="font-size:12px;color:#64748b">' + esc(out ? (s(e.who) || 'GrayCo') : e.dir === 'call' ? 'Said on the call' : 'Customer') + (recWhen(e.at) ? ' · ' + esc(recWhen(e.at)) : '') + '</div><div style="white-space:pre-wrap;overflow-wrap:anywhere">' + esc(liMask(e.text)) + '</div></div>'; };
+  var PX = W._gcLeadVet ? W._gcLeadVet.pics : function(){ return ''; };   /* patch LEADVET: their pictures too */
+  L = (Array.isArray(L) ? L : []).filter(function(e){ return e && (s(e.text) || PX(e)); }); if (!L.length) return '';
+  var row = function(e){ var out = e.dir === 'out'; return '<div style="margin-top:6px;padding:7px 10px;border-radius:10px;max-width:88%;' + (out ? 'margin-left:auto;background:#e0f2fe' : 'background:#fff;border:1px solid #e2e8f0') + '"><div style="font-size:12px;color:#64748b">' + esc(out ? (s(e.who) || 'GrayCo') : e.dir === 'call' ? 'Said on the call' : 'Customer') + (recWhen(e.at) ? ' · ' + esc(recWhen(e.at)) : '') + '</div><div style="white-space:pre-wrap;overflow-wrap:anywhere">' + esc(liMask(e.text)) + '</div>' + PX(e) + '</div>'; };
   var old = L.slice(0, -4), last = L.slice(-4);
   return '<div data-rec-texts style="margin-top:10px"><b>💬 Texts</b>' + (old.length ? '<details style="margin-top:4px"><summary style="cursor:pointer;color:#1d4ed8;font-size:13px">Earlier texts (' + old.length + ')</summary>' + old.map(row).join('') + '</details>' : '') + last.map(row).join('') + '</div>';
 }
@@ -253418,7 +253420,7 @@ function recFill(b, srv, fresh){
   recGet(srv, fresh).then(function(o){
     if (!b.isConnected || b.getAttribute('data-rec-id') !== srv) return;
     var h = recHtml(o, b.id === 'gc-call-rec' ? lead(s(b.getAttribute('data-lead'))) : null); if (!h) { b.style.display = 'none'; b.innerHTML = ''; return; }
-    b.innerHTML = h; b.style.display = '';
+    b.innerHTML = h; b.style.display = ''; if (W._gcLeadVet) W._gcLeadVet.fill(b);
     var row = b.closest('[data-vet]'), inp = row && row.querySelector('[data-vet-ph]');   /* the office check: the number Google / the call log found */
     if (inp && !s(inp.value) && o.info && o.info.phone && D.activeElement !== inp) inp.value = recTidy(o.info.phone);
   });
@@ -253428,15 +253430,15 @@ function callBox(){
     var d = D.getElementById('gcl-drawer'); if (!d || !d.getClientRects().length) return;
     var H = W._gcLeadsHub, id = H && H.ui && H.ui().open, l = id && lead(id), have = d.querySelector('#gc-call-rec');
     if (!l || !recLeadOk(l)) { if (have) have.remove(); return; }
-    var srv = recSrv(l);
-    if (have && have.getAttribute('data-id') === srv) return; if (have) have.remove();
-    var b = D.createElement('div'); b.id = 'gc-call-rec'; b.setAttribute('data-id', srv); b.setAttribute('data-lead', s(l.id));
+    var srv = recSrv(l), vk = W._gcLeadVet ? s(W._gcLeadVet.of(l).st) + s(W._gcLeadVet.of(l).repliedAt) : '', nw = !!have && have.getAttribute('data-id') === srv && have.getAttribute('data-vk') !== vk;   /* patch LEADVET: they answered while the page is open */
+    if (have && have.getAttribute('data-id') === srv && !nw) return; if (have) have.remove();
+    var b = D.createElement('div'); b.id = 'gc-call-rec'; b.setAttribute('data-id', srv); b.setAttribute('data-vk', vk); b.setAttribute('data-lead', s(l.id));
     b.style.cssText = 'display:none;margin:0 0 10px;padding:10px 12px;border-radius:10px;border:1px solid #c7d2fe;background:#f8fafc;font:14px Inter,Arial,sans-serif;color:#0f172a';
     var dis = d.querySelector('#gc-lsa-dispute'); if (dis && dis.parentElement === d) dis.insertAdjacentElement('afterend', b); else d.insertBefore(b, d.firstChild);
-    recFill(b, srv, false);
+    recFill(b, srv, nw);
   } catch (e) {}
 }
-SI.call(W, function(){ callBox(); saidBox(); }, 700);   /* patch LEADINFO: the same local check, no new timer */
+SI.call(W, function(){ callBox(); saidBox(); if (W._gcLeadVet) W._gcLeadVet.box(); }, 700);   /* patch LEADINFO: the same local check, no new timer */
 function vetRecFill(cur){
   try { Array.prototype.forEach.call(cur.querySelectorAll('[data-vet-rec]'), function(b){ b.style.cssText = 'display:none;margin-top:6px;padding:8px 10px;border-radius:9px;border:1px solid #c7d2fe;background:#fff'; recFill(b, b.getAttribute('data-vet-rec'), false); }); } catch (e) {}
 }
@@ -263081,7 +263083,7 @@ function group(x){
   if (x.classList.contains('gcl-wonnext') /* patch WONNEXT: always in sight */ || wonJob(x) || x.hasAttribute('data-gcw-box')) return '';
   var i = x.id, k = x.getAttribute('data-lps'), h;
   if (x.classList.contains('gc-pu-bar') /* the phone app's own top bar: ‹ Back and the name */ || x.classList.contains('hd') || x.classList.contains('gclp-hd') || k === 'contact' || k === 'bid' || i === 'gc-lsa-dispute' || (i === 'gc-call-rec' && x.querySelector('[data-rec-play],[data-rec-google],[data-rec-texts],[data-rec-mark]')) /* patch LSATOP */ /* patch CALLTEXTS */ || i === 'gcbf-lead' || i === 'gcpb-lead' || /^(STYLE|SCRIPT)$/.test(x.tagName)) return '';
-  if (k === 'status') return 'status'; if (k === 'takeoff') return 'at'; if (k === 'notes') return 'notes'; if (i === 'gc-lead-said') return 'said'; if (i === 'gcpp-lead' || i === 'gcpr-lead') return 'plans';
+  if (k === 'status') return 'status'; if (k === 'takeoff') return 'at'; if (k === 'notes') return 'notes'; if (i === 'gc-lead-vet') return ''; /* patch LEADVET */ if (i === 'gc-lead-said') return 'said'; if (i === 'gcpp-lead' || i === 'gcpr-lead') return 'plans';
   if (i === 'gcbp-lead' || x.hasAttribute('data-gcbs')) return 'bids'; if (i === 'gc-spm-box' || i === 'gc-lo-sec') return 'who';
   h = x.querySelector('h4'); if (h && /Messages/.test(h.textContent)) return 'said'; if (h && /^\W*Plans/.test(h.textContent)) return 'plans'; if (h && /Sub bid|Bidding to/.test(h.textContent)) return 'bids';
   return 'more';
@@ -356391,6 +356393,82 @@ D.addEventListener('click', function(e){
 D.addEventListener('input', function(e){ var t = e.target, v = t && t.getAttribute && t.getAttribute('data-ls2-phin'); if (v) { PH[v] = Object.assign(PH[v] || {}, { v: t.value }); } }, true);
 D.addEventListener('keydown', function(e){ var v = e.key === 'Enter' && e.target && e.target.getAttribute && e.target.getAttribute('data-ls2-phin'); if (v) { e.preventDefault(); e.stopPropagation(); savePhone(v, e.target.value); } }, true);
 W._gcLsaSend = { strip: strip, go: go, undo: undo, menu: menu, sendable: sendable, hold: hold, forLsa: forLsa, hearBtn: hearBtn, hear: hear, au: au, heard: heard, phoneBox: phoneBox, pageTop: pageTop, pagePhone: pagePhone, sig: sig, linkOf: linkOf, mktCard: mktCard, card24: card24, isLsa: isLsa, noPh: noPh, state: function(id){ return S[ibId(id)] || null; } };
+})();
+</script>
+<script id="gc-patch-leadvet">
+/* __GC_PATCH_LEADVET__ */
+/* ── patch LEADVET (owner 12/28) — the screens of netlify/functions/_lib/leadvet.js (tools/leadvet_ui.js, inserted by tools/patch_LEADVET.py) ──
+   "customers replying back to our auto text is how we vet them quickly". The server writes lead.vet; here it is only shown:
+   1. mark(lead)   the small mark on a list row (computer and phone): Waiting for their text · Replied · No reply · Text did not arrive
+   2. up(lead)     a lead that replied and that nobody has taken yet goes to the top of the list
+   3. the box on the lead page: "Replied: real person" with the time, or "No reply" with ↩ Bring back. Their words and pictures are right under it (💬 Texts).
+   No timers of its own that call the cloud; nothing here writes to a customer. */
+(function(){
+var W = window; if (W._gcLeadVet) return;
+var D = W.document;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function obj(v){ return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function when(t, day){ var d = Date.parse(s(t)); if (!isFinite(d)) return ''; try { return new Date(d).toLocaleString('en-US', Object.assign({ timeZone: 'America/Chicago', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }, day ? { weekday: 'short' } : {})); } catch (e) { return ''; } }
+function of(l){ l = l || {}; var v = obj(l.vet); return s(v.st) ? v : obj(obj(l.leadExtra).vet); }
+function bad(l){ return !!s(obj(l && l.vetBad).at); }
+function shut(l){ return !l || !!(l.deleted || l.archived || l.converted || s(l.pid)) || /won|lost|dead|declin/i.test(s(l.stage) + ' ' + s(l.status)); }
+var C = { ok: '#166534;background:#dcfce7;border-color:#bbf7d0', wait: '#475569;background:#f1f5f9;border-color:#e2e8f0', no: '#7f1d1d;background:#fef2f2;border-color:#fecaca', warn: '#92400e;background:#fffbeb;border-color:#fde68a' };
+/* what the lead shows, in plain words: { k, t: the mark, c: colors, h: the box's first line, x: the box's second line } */
+function say(l){
+  var v = of(l), st = s(v.st); if (!st) return null;
+  if (bad(l)) return { k: 'silent', t: 'No reply', c: C.no, h: 'No reply to our text', x: 'Set to Bad by itself' + (when(l.vetBad.at) ? ' on ' + when(l.vetBad.at) : '') + '. It comes back when they write or call.', back: true };
+  if (v.no === 'wrong') return { k: 'wrong', t: 'Replied: wrong number?', c: C.warn, h: 'They wrote that this is a wrong number', x: (when(v.repliedAt) ? when(v.repliedAt) + '. ' : '') + 'Probably not a lead. Have a look, then mark it.' };
+  if (v.no === 'stop') return { k: 'stop', t: 'No texts: they said STOP', c: C.warn, h: 'They asked us not to text', x: (when(v.repliedAt) ? when(v.repliedAt) + '. ' : '') + 'We do not text them. Call them if it looks like real work.' };
+  if (s(v.repliedAt)) { var call = v.how === 'call'; return { k: 'replied', t: (call ? 'Called again ' : 'Replied ') + when(v.repliedAt), c: C.ok, h: (call ? 'Called again' : 'Replied') + ': real person', x: when(v.repliedAt, true) }; }
+  if (st === 'undelivered') return { k: 'undelivered', t: 'Text did not arrive', c: C.warn, h: 'Call them: text did not arrive', x: 'Our text did not reach this number. It may be a home phone.' };
+  if (st === 'waiting') return { k: 'waiting', t: 'Waiting for their text', c: C.wait, h: 'Waiting for their text', x: 'We texted them' + (when(v.sentAt) ? ' ' + when(v.sentAt) : '') + '.' + (s(v.talkedAt) ? ' Somebody talked with them.' : v.em || !s(v.due) ? '' : ' No answer by ' + when(v.due, true) + ': it goes to Bad by itself.') };
+  if (st === 'held') return { k: 'held', t: 'Our text goes at 9 AM', c: C.wait, h: 'Our first text goes at 9 AM', x: 'Automatic texts go from 9 AM to 5 PM.' };
+  if (st === 'card') return { k: 'card', t: 'Our text waits for an OK', c: C.wait, h: 'Our first text waits for an OK', x: 'It is in Approvals.' };
+  return null;
+}
+function mark(l){ var m = say(l); if (!m || (shut(l) && !/^(silent|replied)$/.test(m.k))) return ''; return '<div class="gclv-r"><span class="gclv-m" data-lv="' + m.k + '" style="display:inline-block;max-width:100%;box-sizing:border-box;margin-top:4px;padding:2px 8px;border:1px solid;border-radius:999px;font:700 12px/1.4 Inter,Arial,sans-serif;white-space:normal;color:' + m.c + '">' + esc(m.t) + '</span></div>'; }
+/* real, open, and nobody has it or answered it yet: newest answer first */
+function up(l){
+  var v = of(l), t = Date.parse(s(v.repliedAt)); if (!isFinite(t) || v.no || shut(l) || Date.now() - t > 14 * 864e5) return 0;
+  if (s(l.pm || l.pmEmail || l.estimator || l.estimatorEmail || l.apm) || /^(good|pm_good|bad|pm_bad)$/.test(s(l.lsaCheck)) || s(obj(l.lwAns).at) || s(obj(l.lwMade).at) || s(obj(l.lwGood).at)) return 0;
+  return t;
+}
+/* the pictures they texted, in 💬 Texts */
+function pics(e){ return (Array.isArray(e && e.media) ? e.media : []).filter(function(m){ return /^sb:/.test(s(m && m.ref)); }).map(function(m){ return /^image\//.test(s(m.type)) || !s(m.type) ? '<a data-lv-pic="' + esc(m.ref) + '" target="_blank" rel="noopener" style="display:inline-block;margin:6px 6px 0 0"><img alt="Picture they sent" style="display:block;max-width:180px;max-height:180px;border-radius:8px;border:1px solid #e2e8f0;min-width:44px;min-height:44px;background:#f1f5f9"></a>' : '<a data-lv-pic="' + esc(m.ref) + '" target="_blank" rel="noopener" style="display:inline-block;margin:6px 6px 0 0;color:#1d4ed8;font-weight:700">📎 ' + esc(m.name || 'File they sent') + '</a>'; }).join(''); }
+function fill(box){ if (!box || typeof W._gcFileUrl !== 'function') return; Array.prototype.forEach.call(box.querySelectorAll('[data-lv-pic]:not([href])'), function(a){ var r = a.getAttribute('data-lv-pic'); Promise.resolve(W._gcFileUrl(r)).then(function(u){ if (!u) return; a.href = u; var i = a.querySelector('img'); if (i) i.src = u; }, function(){}); }); }
+/* ── the lead page ── */
+var BUSY = {}, MSG = {};
+function open(){ var H = W._gcLeadsHub, id = H && H.ui && H.ui().open; return id ? (((W._crm && W._crm.leads) || []).filter(function(x){ return x && s(x.id) === s(id); })[0] || null) : null; }
+function box(){
+  try {
+    var d = D.getElementById('gcl-drawer'); if (!d || !d.getClientRects().length) return;
+    var l = open(), have = d.querySelector('#gc-lead-vet'), m = l && say(l); if (!m) { if (have) have.remove(); return; }
+    var id = s(l.id), sig = [id, m.k, m.h, m.x, BUSY[id] ? 1 : 0, s(MSG[id])].join('|'); if (have && have.getAttribute('data-sig') === sig) return;
+    var b = have || D.createElement('div'); b.id = 'gc-lead-vet'; b.setAttribute('data-sig', sig); b.setAttribute('data-lv', m.k);
+    var cs = m.c.split(/;/); b.style.cssText = 'order:1;margin:10px 16px 0;padding:10px 12px;border-radius:10px;border:1px solid;font:14px/1.45 Inter,Arial,sans-serif;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;color:' + cs[0] + ';' + cs.slice(1).join(';');
+    b.innerHTML = '<div style="flex:1 1 200px;min-width:0"><b style="font-size:15px">' + (m.k === 'replied' ? '✓ ' : '') + esc(m.h) + '</b>' + (m.x ? '<div style="color:#334155">' + esc(m.x) + '</div>' : '') + (MSG[id] ? '<div role="status" style="color:#334155">' + esc(MSG[id]) + '</div>' : '') + '</div>'
+      + (m.back ? '<button type="button" data-lv-back="' + esc(id) + '"' + (BUSY[id] ? ' disabled' : '') + ' style="min-height:44px;padding:0 16px;border-radius:10px;border:1px solid #166534;background:#fff;color:#166534;font:700 14px Inter,Arial,sans-serif;cursor:pointer">' + (BUSY[id] ? 'One moment…' : '↩ Bring back') + '</button>' : '');
+    if (!have) d.appendChild(b);
+  } catch (e) {}
+}
+/* the same as the server did (leadvet.js backRec), so this screen is right at once */
+function undo(x, at, who){
+  var w = obj(obj(x.vetBad).was); ['lsaCheck', 'lsaReason', 'lsaReasonBy', 'lsaReasonAt', 'lsaDecidedBy', 'lsaDecidedAt', 'lsaVia', 'lostReason', 'lostAt', 'stage', 'stageChangedAt', 'status', 'lwAns'].forEach(function(k){ if (w[k] == null) delete x[k]; else x[k] = w[k]; });
+  x.leadExtra = Object.assign({}, obj(x.leadExtra)); if (s(w.ex)) x.leadExtra.lsaCheck = w.ex; else delete x.leadExtra.lsaCheck;
+  x.vetBadWas = (Array.isArray(x.vetBadWas) ? x.vetBadWas : []).concat([{ at: s(obj(x.vetBad).at), undoneAt: at }]).slice(-10); delete x.vetBad;
+  x.vet = Object.assign({}, of(x), { st: 'back', backBy: who, backAt: at }); return x;
+}
+function bringBack(id){
+  if (BUSY[id]) return; BUSY[id] = 1; MSG[id] = ''; box();
+  Promise.resolve(W.fetch('/.netlify/functions/texts?leadback=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ leadId: id }) })).then(function(r){ return r.json().catch(function(){ return {}; }); }, function(){ return {}; }).then(function(j){
+    var H = W._gcLeadsHub, me = ''; try { me = s(W.__GC_AUTH__ && W.__GC_AUTH__.name && W.__GC_AUTH__.name()); } catch (e) {}
+    if (!j || !j.ok) { BUSY[id] = 0; MSG[id] = s(j && j.error) || 'Not saved yet, tap again.'; box(); return; }
+    Promise.resolve(H && H.patchLead ? H.patchLead(id, function(x){ if (bad(x)) undo(x, s(j.at) || new Date().toISOString(), me); }) : 0).then(function(){}, function(){}).then(function(){ BUSY[id] = 0; MSG[id] = ''; box(); });
+  });
+}
+D.addEventListener('click', function(e){ var t = e.target && e.target.closest ? e.target.closest('[data-lv-back]') : null; if (!t) return; e.preventDefault(); e.stopPropagation(); bringBack(t.getAttribute('data-lv-back')); }, true);
+W._gcLeadVet = { of: of, say: say, mark: mark, up: up, pics: pics, fill: fill, box: box, bad: bad };
 })();
 </script>
 <style id="gc-patch-pickread">/* patch PICKREAD */#_gcJobDash .gcja-bar,#_gcJobDash .gcsp-bar{background:#fff;color:#0f172a;border-radius:10px;padding:8px 12px}#_gcJobDash .gcja-bar span span{color:#475569!important}</style>

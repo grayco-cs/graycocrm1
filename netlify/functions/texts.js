@@ -483,6 +483,14 @@ exports.handler = async function(event){
       const OP = require('./_lib/lsaopen.js'), me = { name: s(who.name) || (mk ? 'Marketing Manager' : low(who.email)), email: low(who.email) };
       const r = s(b.op) === 'undo' ? await OP.unBad(s(b.leadId), me) : s(b.op) === 'bad' ? await OP.markBad(s(b.leadId), me) : { ok: false, error: 'bad or undo?' }; return J(r.ok ? 200 : 400, r, C);
     }
+    /* patch LEADVET (owner 12/28): "Bring back" on a lead that went to Bad by itself (no reply): an admin, the office, Marketing, or the person who has it */
+    if (qs.leadback && m === 'POST') {
+      let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
+      const VT = require('./_lib/leadvet.js'), id = s(b.leadId).replace(/^LEADIN-/, 'LI-'), me = low(who.email), mk = who.ok && (who.marketing === true || /marketing/i.test(String(who.role || '') + ' ' + String(who.profile || '')));
+      let ok = !!(who.admin || who.office || mk); if (!ok && who.ok && me) { const x = (await VT._D.inbox()).find(y => y && s(y.id) === id); ok = !!x && [x.pmEmail, x.estimatorEmail].map(low).indexOf(me) >= 0; }
+      if (!ok) return J(403, { ok: false, error: 'Only the office, an admin or the person who has this lead can do this.' }, C);
+      const r = await VT.bringBack(id, { name: s(who.name) || me, email: me }); return J(r.ok ? 200 : 400, r, C);
+    }
     /* patch PMLSA (owner 12/18): 📞 add the caller's number to an LSA lead marked "📵 No phone number" (the office, an admin, the Marketing
        Manager, and — LSASENDNOPH — the PM who has the lead) → the mark clears, its To-Do closes, it is a normal lead */
     if (qs.lsaphone && m === 'POST') {

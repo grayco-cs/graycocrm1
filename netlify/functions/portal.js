@@ -2708,9 +2708,12 @@ async function janReplay(item, now){
     let no = false; try { no = ph ? await SA._D.consentNo(ph) : false; } catch (e) {}
     if (no) return { ok: false, error: 'The customer declined texts — not sent.' };
     if (s(item.editedBy) && s(item.text)) q.set('Body', clip(s(item.text), 1500));
+    const vet = s(item.kind) === 'jan_lead_qualify_text' && ph ? require('./_lib/leadvet.js') : null;   /* patch LEADVET: a lead's first text — still needed? then its 24 hours start when it arrived */
+    if (vet) { const no1 = await vet.cardAsk(ph); if (no1) return { ok: false, expired: true, error: no1 }; }
     const r = await require('./_lib/custquiet.js').run('customer', function(){ return fetch('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(sid) + '/Messages.json', { method: 'POST',
-      headers: { Authorization: 'Basic ' + Buffer.from(sid + ':' + tok).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' }, body: q.toString() }); }, janPass(item));
+      headers: { Authorization: 'Basic ' + Buffer.from(sid + ':' + tok).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' }, body: q.toString() }); }, vet ? { answer: true, vet: 1 } : janPass(item));
     if (pzHeld(r)) return { ok: false, paused: true, error: 'Data-entry mode is on — not sent.' };
+    if (vet) { try { const h = require('./_lib/custquiet.js').heldOf(r), j = h ? {} : await r.clone().json(); await vet.cardSent(ph, { ok: !!r.ok, held: h, sid: r.ok && /^(SM|MM)/.test(s(j.sid)) && !limitSay(r) ? s(j.sid) : '', code: r.ok ? 0 : j.code }); } catch (e) {} }
     return r && r.ok ? { ok: true, via: 'text' } : { ok: false, error: limitSay(r) || 'The text did not go out (' + s(r && r.status) + ').' };
   }
   const key = s(process.env.RESEND_API_KEY); if (!key || mailOff()) return { ok: false, error: 'E-mail is not set up on Netlify (RESEND_API_KEY).' };
