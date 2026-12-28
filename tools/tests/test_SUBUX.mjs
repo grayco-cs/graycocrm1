@@ -85,7 +85,9 @@ async function newPage(browser, kind, tag, lang){
   return { ctx, p };
 }
 async function logOut(P){ await P.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => /Log Out|Cerrar sesión|Salir/.test(x.textContent)); if (b) b.click(); }); await P.waitForSelector('input[type=email]', { timeout: 15000 }); }
-async function nav(P, id){ await P.click('[data-nav="' + id + '"]'); await sleep(500); }
+/* the three tabs (📢 Bids · 🧰 My jobs · 👤 Profile, owner 12/17): My bids is the switch above the bids, pay + agreements a button on My jobs */
+const NAV = { myBids: ['jobs', '[data-bids-sw="myBids"]'], myWork: ['myJobs', '[data-sj-pay]'] };
+async function nav(P, id){ const w = NAV[id] || [id]; await P.click('[data-nav="' + w[0] + '"]'); await sleep(500); if (w[1]) { await P.click(w[1]); await sleep(500); } }
 
 /* ── G. tap every button / link on a page (nothing destructive, nothing that signs out) ── */
 const SKIP = /^(English|Español)$|Log Out|Cerrar|Delete|Eliminar|Remove|Quitar|Not bidding|No voy|Submit Bid|Update Bid|Enviar oferta|Withdraw|Retirar|Send question|Enviar pregunta|Send to GrayCo|Enviar a GrayCo|^Send$|Enviar$|Save|Guardar|Yes|Sí,|Request more|Send the request|Install|Instalar|Edit$/;
@@ -154,7 +156,7 @@ async function journey(kind, S){
   await P.click('#sv-wait button:has-text("Log In")'); await W.bidsLogin(P, S.email, S.pw);
   await P.waitForSelector('[data-ready="steps"]', { timeout: 30000 }).catch(() => {});
   const b1 = await body(P);
-  ok(L + 'B1 waiting for GrayCo: "Your next steps · 1 of 3 done" (Trades ✓; W-9 and Insurance each with one button) + "GrayCo is reviewing your account"', (await P.getAttribute('[data-ready="steps"]', 'data-ready-done')) === '1' && !!(await P.$('[data-ready-step="trades"][data-ready-ok="1"]')) && !!(await P.$('[data-ready-go="w9"]')) && !!(await P.$('[data-ready-go="coi"]')) && /GrayCo is reviewing your account/.test(b1), b1.slice(0, 1500));
+  ok(L + 'B1 waiting for GrayCo: "Your next steps · 1 of 3 done" (Trades ✓; W-9 and Insurance each with one button) + "You can see your jobs … GrayCo approves your account before a bid is awarded"', (await P.getAttribute('[data-ready="steps"]', 'data-ready-done')) === '1' && !!(await P.$('[data-ready-step="trades"][data-ready-ok="1"]')) && !!(await P.$('[data-ready-go="w9"]')) && !!(await P.$('[data-ready-go="coi"]')) && /open and measure the plans and send your bid now\. GrayCo approves your account/.test(b1), b1.slice(0, 1500));
   ok(L + 'B2 the waiting page: the red "W-9 / COI missing" cards stay quiet (the steps say it once); no "awarded jobs are in your GrayCo Portal" strip before approval', !(await P.$('[data-paper-need="w9"]')) && !(await P.$('[data-paper-need="coi"]')) && !(await P.$('#portal-card')));
   if (kind === 'phone') {
     await shot(P, '2_waiting_steps_phone');
@@ -270,7 +272,7 @@ async function journey(kind, S){
     await P.waitForSelector('[data-nav="jobs"]', { timeout: 30000 });
   }
   /* G. every button, every page */
-  for (const v of ['jobs', 'myBids', 'myWork', 'mySettings']) { await nav(P, v); await sweep(P, kind, v, async () => { if (await P.$('[data-nav="' + v + '"]')) await nav(P, v); else { await P.goto('https://bids.test/'); await P.waitForSelector('[data-nav]', { timeout: 30000 }); await nav(P, v); } }); }
+  for (const v of ['jobs', 'myBids', 'myJobs', 'myWork', 'mySettings']) { await nav(P, v); await sweep(P, kind, v, async () => { if (await P.$('[data-nav="jobs"]')) await nav(P, v); else { await P.goto('https://bids.test/'); await P.waitForSelector('[data-nav]', { timeout: 30000 }); await nav(P, v); } }); }
   await nav(P, 'jobs'); await P.click('h3:has-text("Demo Clinic Repaint")'); await P.waitForSelector('text=Plans & Documents', { timeout: 20000 });
   await sweep(P, kind, 'the job page', async () => { if (!(await P.$('[data-bid-form="1"]'))) { await nav(P, 'jobs'); await P.click('h3:has-text("Demo Clinic Repaint")'); await P.waitForSelector('text=Plans & Documents', { timeout: 20000 }); } });
   if (kind === 'phone') { const w = await P.evaluate(() => document.documentElement.scrollWidth - window.innerWidth); ok(L + 'G phone width: no sideways scroll', w <= 1, w); }

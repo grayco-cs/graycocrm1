@@ -24,7 +24,7 @@ const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10), no
 /* ── the in-memory Supabase ── */
 const DB = { sp_rows: [], gc_staff: [{ email: 'samplepm@grayco-cs.com', name: 'Sample PM', role: 'admin', active: true }] };
 const ACC = { 'samplepm@grayco-cs.com': { pw: 'Admin-Pass-1', id: 'auth-w' }, 'sam@sampledrywall.test': { pw: 'Sub-Pass-123', id: 'auth-s' } };
-const TOK = {}, STORE = new Map();
+const TOK = {}, STORE = new Map(), KV = [];
 const spRow = (collection, id, data, extra) => Object.assign({ key: collection + '/' + id, collection, id, job_id: null, user_id: null, email: null, data, updated_at: now }, extra || {});
 const res = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body, text: async () => typeof body === 'string' ? body : JSON.stringify(body), arrayBuffer: async () => body.buffer ? body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) : new ArrayBuffer(0) });
 const dec = v => decodeURIComponent(String(v || ''));
@@ -48,7 +48,13 @@ async function sbFetch(url, init){
     return res(200, rows.sort((a, b) => a.key < b.key ? -1 : 1));
   }
   if (u.pathname === '/rest/v1/gc_staff') return res(200, DB.gc_staff);
-  if (u.pathname === '/rest/v1/gc_kv' || u.pathname === '/rest/v1/gc_lead_inbox_kv') return res(200, []);
+  if (u.pathname === '/rest/v1/gc_kv') {   /* a real little store: the send counts (one person's daily limit) are kept here — a list that never keeps anything reads as "could not count" and nothing is sent */
+    if (m === 'POST') { const l = [].concat(JSON.parse(init.body)), pref = String(hd.Prefer || hd.prefer || ''); for (const r of l) { const i = KV.findIndex(x => x.key === r.key); if (i >= 0 && !/merge-duplicates/.test(pref)) { if (/ignore-duplicates/.test(pref)) return res(201, []); return res(409, { code: '23505' }); } const row = Object.assign({}, i >= 0 ? KV[i] : {}, r, { updated_at: r.updated_at || new Date().toISOString() }); if (i >= 0) KV[i] = row; else KV.push(row); } return res(201, l); }
+    const rows = query(KV.slice(), q);
+    if (m === 'PATCH') { rows.forEach(r => Object.assign(r, JSON.parse(init.body))); return res(200, rows); }
+    return res(200, rows);
+  }
+  if (u.pathname === '/rest/v1/gc_lead_inbox_kv') return res(200, []);
   let mm;
   if ((mm = /^\/storage\/v1\/object\/upload\/sign\/([^/]+)\/(.+)$/.exec(u.pathname)) && m === 'POST') return res(200, { url: '/object/upload/sign/' + mm[1] + '/' + mm[2] + '?token=up' });
   if ((mm = /^\/storage\/v1\/object\/upload\/sign\/([^/]+)\/(.+)$/.exec(u.pathname)) && m === 'PUT') { STORE.set(mm[1] + '/' + dec(mm[2]), Buffer.from(init.body || '')); return res(200, { Key: mm[2] }); }

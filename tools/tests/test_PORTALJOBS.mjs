@@ -59,6 +59,7 @@ const browser = await W.launch();
 async function signIn(pg, email, pw){
   await pg.goto(srv.ORIGIN + '/'); await pg.waitForSelector('#siLogin', { timeout: 20000 });
   await pg.fill('#siEmail', email); await pg.fill('#siPw', pw); await pg.click('#siLogin');
+  if (await pg.waitForSelector('#siCode', { timeout: 15000 }).catch(() => null)) { await pg.fill('#siCode', W.lastCode()); await pg.click('#siVerify'); }   /* patch FIRSTCODE: the first sign-in asks for the e-mailed code */
 }
 const ERRS = [];
 for (const kind of ['desktop', 'phone']) {
