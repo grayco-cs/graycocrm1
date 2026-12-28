@@ -81653,6 +81653,8 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
     addToggle();
     // Always load in Desk view (never auto-enter field mode) so the desktop, schedule, and toggle are always available.
     /*FVH2*/ if(document.getElementById('_gcJobPick')||document.getElementById('_gcJobDash')||document.getElementById('_gcFieldHomeOv')) return; // field app already on screen: keep it consistent
+    /* patch FIELDSTAY: a phone, or Field chosen in this open: another page of the phone app may be up, it stays the phone app */
+    try{ var _v=window._gcView; if(_v && document.documentElement.classList.contains('_fieldmode') && ((_v.phone && _v.phone()) || (_v.pref && _v.pref()==='field'))) return; }catch(e){}
     try{ localStorage.setItem(FM_KEY,'0'); }catch(e){}
     document.documentElement.classList.remove('_fieldmode','_fmAppOpen');
   }, 1200);
