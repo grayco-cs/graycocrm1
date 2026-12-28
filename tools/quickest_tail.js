@@ -325,7 +325,7 @@ function fresh(ctx){
   var guess = /roof|shingle/i.test(jt) ? (/paint|drywall|sheetrock/i.test(jt) ? 'q-roofpd' : 'q-roof') : /paint/i.test(jt) ? 'q-paint' : /drywall|sheetrock/i.test(jt) ? 'q-drywall' : 'q-blank';   /* the job's type picks the starter; the person can change it */
   var stx = starter(ctx.starter || guess) || starter('q-blank') || BUILT[BUILT.length - 1];
   var st = { id: '', pid: p ? s(p.id) : '', leadId: s(lead && lead.id), nc: { name: '', address: '' }, starter: stx.id, paper: '', dirty: false,
-    overview: { project: s(p && p.name) || s(lead && (lead.name || lead.client)), location: s(p && (p.address || p.jobAddress)) || s(lead && lead.address), to: s(p && p.client) || s(lead && (lead.client || lead.contact || lead.name)), scope: '' },
+    overview: { project: s(p && p.name) || s(lead && (lead.name || lead.client)), location: s(p && (p.address || p.jobAddress)) || s(lead && lead.address), to: s(p && p.client) || s(lead && lead.dueToCompany) /* patch LEADFULL: a bid goes to the GC */ || s(lead && (lead.client || lead.contact || lead.name)), scope: '' },
     sections: stx.sections.map(secOf), total: '', exc: '', deposit: '', margin: '', pay: null, editing: {}, sched: null };   /* patch PAYTERMS: sched null = the template's default schedule */
   st.overview.scope = trades(st.sections);
   st.paper = paperFor(st.pid, { paper: stx.paper }); st.pay = payStart(st.pid, st.paper);

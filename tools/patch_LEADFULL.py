@@ -11,6 +11,7 @@ BOTH = [("var c1 = { pid: st.pid, lid: st.leadId }; close();", "var c1 = { pid: 
         ("  put(e); st.id = e.id; st.dirty = false; st.unrem = false; keepHere(null);\n",
          "  put(e); st.id = e.id; st.dirty = false; st.unrem = false; keepHere(null);\n"
          "  try { var adr = s(((e.quick || {}).overview || {}).location), jb = adr && s(e.pid) && W._gcAut && W._gcAut.proj ? W._gcAut.proj(e.pid) : null; if (jb && !s(jb.address) && !s(jb.jobAddress)) W._gcAut.saveProject(e.pid, function(q){ if (s(q.address) || s(q.jobAddress)) return false; q.address = adr; }); } catch (x) { warn(x); }   /* patch LEADFULL: a job without an address takes the estimate's */\n")]
+BOTH += [("to: s(p && p.client) || s(lead && (lead.", "to: s(p && p.client) || s(lead && lead.dueToCompany) /* patch LEADFULL: a bid goes to the GC */ || s(lead && (lead.")]
 PAGE = [("['ej-cphone', ctx.phone]].forEach(function(f){ var el", "['ej-cphone', ctx.phone], ['ej-due', ctx.due] /* patch LEADFULL */].forEach(function(f){ var el")]
 def run(path, R):
     s = open(path, encoding='utf-8').read()
