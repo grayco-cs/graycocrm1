@@ -94770,6 +94770,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
         var _ssr = await fetch(cr.u+'/rest/v1/gc_kv?on_conflict=key',{method:'POST',
           headers:Object.assign({},hdr(cr.k),{'Prefer':'resolution=merge-duplicates,return=minimal'}),
           body:JSON.stringify({key:key,value:val,updated_at:new Date().toISOString()})});
+        if(_ssr && (_ssr.status>=500 || _ssr.status===408 || _ssr.status===409 || _ssr.status===429)) continue;   /* patch SENTONLY: not taken: it stays marked as not sent */
         try{ if(window._gcScope && _ssr && _ssr.ok) window._gcScope.sent(key, val); }catch(_ss){}   /* patch SCOPESTORE */
         _lastPush[key]=JSON.stringify(val).length+':'+(Array.isArray(val)?val.length:0);
       }catch(e){}
