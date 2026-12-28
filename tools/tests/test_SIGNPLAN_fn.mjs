@@ -1,0 +1,18 @@
+// test_SIGNPLAN_fn.mjs <build-dir> — patch SIGNPLAN, the server's half: the customer signed "Deposit $100, the balance on completion" on a job that was there
+// before its estimate. The deposit card says $100.00 (not "enter value"); a schedule a person set on the job still wins. Made-up people only.
+import path from 'path'; import { createRequire } from 'module';
+const build = path.resolve(process.argv[2] || '.'), L = f => createRequire(path.join(build, 'x.js'))(path.join(build, 'netlify/functions', f));
+let n = 0, bad = 0; const ok = (m, c, i) => { n++; if (!c) bad++; console.log((c ? '  ✓ ' : '  ✗ FAIL ') + m + (c ? '' : '  ' + JSON.stringify(i === undefined ? null : i).slice(0, 500))); };
+const K = L('_lib/estkickoff.js'), Q = []; K._D.on = async () => true; K._D.paused = async () => false; K._D.pmOf = () => ({ name: 'Pat Sample' }); K._D.queue = async it => { Q.push(it); return true; };
+const rows = [{ id: 'd1', name: 'Deposit', when: 'signing', type: 'amt', v: 100, lab: true }, { id: 'd2', name: 'Balance', when: 'final', type: 'rest', v: 0, walk: 'final', lab: true }];
+const est = (id, plan) => ({ id, pid: 'J1', totalCharge: 6987.64, drawPlan: plan }), job = x => Object.assign({ id: 'J1', name: 'Hannah Homeowner', client: 'Hannah Homeowner', clientEmail: 'hannah@example.test', type: 'Residential Reno', status: 'estimating', contract: 6987.64 }, x);
+const dep = async (p, ests, r) => { Q.length = 0; await K.onSigned({ data: { estimates: ests }, p, r: Object.assign({ id: 'R1', kind: 'estimate', refId: 'E1', amount: 6987.64 }, r), at: '2027-01-05T16:26:09.000Z' }); const c = Q.find(x => x.kind === 'draw_draft'); return { amt: c.meta.amount, inv: c.meta.apply.data.invoice, html: c.html }; };
+let d = await dep(job(), [est('E1', { key: 'dep5050', rows, auto: true })]);
+ok('the card has the deposit on the signed paper: $100.00', d.amt === 100 && /\$100\.00/.test(d.html) && !/enter value/.test(d.html), d); ok('its invoice is tied to that payment (d1)', d.inv.amt === 100 && (d.inv.drawIds || []).join() === 'd1', d.inv);
+d = await dep(job({ drawSchedule: '50/50' }), [est('E1', { key: 'dep5050', rows, auto: true })]); ok('the CRM\'s own 50/50 starting value does not hide it', d.amt === 100, d.amt);
+d = await dep(job(), [est('E1', { key: 'c1040', rows: [{ id: 'd1', name: 'signing', when: 'signing', type: 'pct', v: 10, dep: true }, { id: 'd2', name: '50% complete', when: 'mark', atPct: 50, type: 'pct', v: 40 }, { id: 'd3', name: 'done', when: 'final', type: 'pct', v: 50 }] })], { amount: 10000 }); ok('10% at signing of a signed $10,000 → $1,000', d.amt === 1000, d.amt);
+d = await dep(job({ drawPlan: { key: 'custom', _jobFe: true, rows: [{ id: 'd1', name: 'start', when: 'signing', type: 'pct', v: 25 }, { id: 'd2', name: 'end', when: 'final', type: 'rest', v: 0 }] } }), [est('E1', { key: 'dep5050', rows })]); ok('a schedule a person set on the job wins (25%)', d.amt === 1746.91, d.amt);
+d = await dep(job({ drawSchedule: '30/40/30' }), [est('E1', { key: 'dep5050', rows })]); ok('draws a person typed on the job win (30%)', d.amt === 2096.29, d.amt);
+d = await dep(job(), [est('E1', null)]); ok('no schedule anywhere: "enter value", nothing made up', d.amt === null && /enter value/.test(d.html), d.amt);
+d = await dep(job(), [est('E1', { key: 'dep5050', rows: [{ id: 'd1', name: 'Deductible', when: 'signing', type: 'amt', v: 0, ded: true, need: true, lab: true }, { id: 'd2', name: 'Rest', when: 'final', type: 'rest', v: 0 }] })]); ok('a deductible nobody knows yet is not guessed', d.amt === null, d.amt);
+console.log('\nSIGNPLAN (server): ' + (n - bad) + ' of ' + n + ' work'); process.exit(bad ? 1 : 0);

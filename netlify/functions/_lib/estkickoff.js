@@ -41,7 +41,12 @@ const _D = {
 function depositOf(p, r){
   const dp = p && p.drawPlan && typeof p.drawPlan === 'object' ? p.drawPlan : null;
   const rows = dp ? arr(dp.rows).length ? arr(dp.rows) : arr(dp.draws) : [];
-  const first = rows.find(function(d){ return /^(signing|ncdep|mitstart)$/.test(s(d.ms)); });
+  let first = rows.find(function(d){ return /^(signing|ncdep|mitstart)$/.test(s(d.ms)); });
+  /* patch SIGNPLAN: a schedule kept as rows (the page's _lib/payterms.js) says when / type / value — its amount comes from the signed total */
+  if (!first && rows.some(function(d){ return s(d.when); })) {
+    const c = require('./payterms.js').calc(rows, num(r && r.amount) || num(p && p.contract) || num(dp.total)), f = c.rows.find(function(d){ return d.when === 'signing'; });
+    if (f) first = { id: f.id, ms: 'signing', amount: f.need || !c.ok || !(num(f.amount) > 0) ? null : f.amount, label: (f.lab && s(f.name)) || 'Deposit' };
+  }
   if (first && num(first.amount) > 0) return { amount: r2(first.amount), how: s(first.label) || 'Deposit (the proposal’s payment schedule)', drawIds: [s(first.id)].filter(Boolean) };
   if (first && first.amount == null && s(first.ms) === 'signing') return { amount: null, how: s(first.label) || 'Deposit — amount from the claim', drawIds: [s(first.id)].filter(Boolean) };
   const base = num(p && p.contract) || num(p && p.contractAmount) || num(r && r.amount);
@@ -49,6 +54,14 @@ function depositOf(p, r){
   const sum = raw.reduce(function(a, b){ return a + b; }, 0);
   if (base > 0 && raw.length > 1 && Math.abs(sum - 100) < 0.51) return { amount: r2(base * raw[0] / 100), how: 'Draw 1 (' + raw[0] + '%) of ' + money(base), drawIds: [] };
   return { amount: null, how: 'No deposit on the job’s payment schedule — enter value', drawIds: [] };
+}
+/* patch SIGNPLAN: the payment schedule of the paper just signed — the job's own when a person set one there (the page puts the same one on the job) */
+function withSignedPlan(data, p, r){
+  const e = s(r && r.refId) ? arr(data && data.estimates).find(function(x){ return s(x.id) === s(r.refId); }) : null, dp = e && e.drawPlan && typeof e.drawPlan === 'object' ? e.drawPlan : null;
+  if (!dp || !arr(dp.rows).length) return p;
+  const own = p.drawPlan, sch = s(p.drawSchedule);
+  if ((own && (own._jobFe || s(own.from) === s(e.id))) || (sch && sch !== '50/50') || (p.billing && p.billing.setAt)) return p;
+  return Object.assign({}, p, { drawPlan: Object.assign({}, dp, { from: s(e.id) }) });
 }
 function cardHtml(lines){ return '<p>' + lines.map(esc).join('<br>') + '</p>'; }
 function welcomeHtml(p, pm){
@@ -77,7 +90,7 @@ async function onSigned(o){
   const out = { ok: true, cards: [] };
 
   /* (a) the deposit invoice draft */
-  const dep = depositOf(p, r), invId = 'INV_DEP_' + pid;
+  const dep = depositOf(withSignedPlan(data, p, r), r), invId = 'INV_DEP_' + pid;
   const inv = { id: invId, pid: pid, type: 'client', drawType: dep.drawIds.length ? 'Draw plan' : 'Deposit', drawIds: dep.drawIds.length ? dep.drawIds : undefined,
     client: s(p.client), customer: s(p.client), po: po, autoPO: po, project: job, desc: 'Deposit — ' + job + (dep.amount == null ? ' (enter amount)' : ''), amt: dep.amount,
     date: day, due: addDays(day, 7), status: 'draft', createdBy: 'signature kickoff (approved card)', created: day, createdAt: at, needsAmount: dep.amount == null || undefined };
@@ -103,4 +116,4 @@ async function onSigned(o){
   out.paused = paused;
   return out;
 }
-module.exports = { _D, onSigned, depositOf, welcomeHtml };
+module.exports = { _D, onSigned, depositOf, withSignedPlan, welcomeHtml };
