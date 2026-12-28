@@ -150,6 +150,13 @@ function tombAt(tombs, key, id){
   return typeof v === 'number' ? new Date(v).toISOString() : s(v);
 }
 function entryTime(e){ var m = s(e.u); Object.keys(e.at || {}).forEach(function(f){ if (s(e.at[f]) > m) m = s(e.at[f]); }); return m; }
+/* patch OUTBACK: changed again later (and maybe right back): the later one stands, whatever it looks like. A job's fields carry their own time; the paid part of a bill has its history */
+var PAIDPART = /^(status|paid|paidDate|lastPaidDate|openBalance|amountPaid|partialPaid|checkNo|payMethod|payInfo)$/;
+function decidedLater(cur, e, f){
+  var fe = isObj(cur._fe) && cur._fe[f], at = s(e.at && e.at[f]); if (!at) return false;
+  if (fe && s(fe.at || fe.t) > at) return true;
+  return /^inv(s|oices)$/.test(e.k) && PAIDPART.test(f) && Array.isArray(cur.payHistory) && cur.payHistory.some(function(h){ return h && /^(record|edit|undo)$/.test(s(h.kind)) && s(h.at) > at; });
+}
 function applyEntry(cur, e, tombs){
   var tA = tombAt(tombs, e.k, e.id), et = entryTime(e);
   if (tA) return { rec: cur, changed: false, skip: tA > et ? 'deleted-later' : 'deleted-before' };
@@ -167,6 +174,7 @@ function applyEntry(cur, e, tombs){
     if (hc === hv) return;
     var next, take = false;
     if (isIdList(c) && isIdList(v)) { next = notesUnion(c, v); take = fh(next) !== hc; }
+    else if (decidedLater(cur, e, f)) return;
     else if (e.was && e.was[f] != null && hc === e.was[f]) { next = v; take = true; }   /* the cloud did not change it since: ours */
     else if (s(e.at[f]) >= fieldStamp(cur, f)) { next = v; take = true; }              /* both changed: the newer */
     if (!take) return;
