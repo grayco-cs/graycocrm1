@@ -246618,7 +246618,8 @@ function isPm(){
   var e = myEmail(), u = arr(C().users).filter(function(x){ return low(x.email) === e; })[0];
   return !!u && /project\s*manager|\bpm\b|superintendent|super\b/i.test(s(u.role) + ' ' + s(u.title));
 }
-function canSee(){ return signedIn() && !off() && (full() || isPm()); }
+function canSee(){ return signedIn() && !off() && !superRole() && (full() || isPm()); }
+function superRole(){ try { return /superintendent|field supervisor/i.test(String(W._gcRP && W._gcRP.role && W._gcRP.role() || '')); } catch (e) { return false; } }   /* patch SUPERCALM */
 function sameName(a, b){ var x = low(a).replace(/[^a-z]/g, ''), y = low(b).replace(/[^a-z]/g, ''); return !!x && x === y; }
 function mine(p){ var me = myName(); return !!me && [p.pm, p.projectManager, p.apm, p.superintendent].some(function(v){ return sameName(v, me); }); }
 
@@ -247220,7 +247221,7 @@ function css(){
 
 /* ── keep everything painted ── */
 function paintAll(){
-  if (!canSee()) return;
+  if (!canSee()) { if (superRole()) [].forEach.call(D.querySelectorAll('.gc-df-chipw,.gc-df-fwrap,.gc-df-banner,[data-card="datafull"]'), function(x){ x.remove(); }); return; }   /* patch SUPERCALM */
   try { mountHomes(); } catch (e) { warn(e); }
   try { mountChip(); } catch (e) { warn(e); }
   if (boardEl()) { var a = D.activeElement; if (!(a && boardEl().contains(a) && /INPUT|SELECT/.test(a.tagName))) { /* repaint only on data change */ var sg = CACHE.sig; all(); if (sg !== CACHE.sig) paint(); } }
@@ -287027,7 +287028,8 @@ function levelsCard(p){
 function cardTop(p, items){
   var L = toSend(p).filter(function(z){ return !(W._gcSetupReq && z && z.x && W._gcSetupReq.jdState(p, z.x)); }), over = L.filter(function(z){ return z.d.over; }).length, nx = L.find(function(z){ return z.d.date; });
   var lead = /lead|asbestos/.test(arr(obj(p.jobDocs).types).join(' ') + ' ' + (JD() ? JD().types(p).join(' ') : ''));
-  var h = '<div class="m" data-ep-top="1" style="margin:6px 0;font-size:13px">' + (L.length ? '<b' + (over ? ' class="bad"' : '') + '>📑 ' + L.length + ' paper' + (L.length === 1 ? '' : 's') + ' to send</b>' + (over ? ' · <b class="bad">' + over + ' overdue</b>' : '') + (nx ? ' · next due ' + esc(nice(nx.d.date)) : '') : '✓ No papers waiting to be sent') + (lead ? ' <button type="button" data-jd="facts" style="min-height:28px;padding:2px 8px">🏛 EPA / HUD facts</button>' : '') + '</div>';
+  var sup = !!(W._gcPapers && W._gcPapers.superRole && W._gcPapers.superRole());   /* patch SUPERCALM: no "papers to send" for a superintendent */
+  var h = sup && !lead ? '' : '<div class="m" data-ep-top="1" style="margin:6px 0;font-size:13px">' + (sup ? '' : L.length ? '<b' + (over ? ' class="bad"' : '') + '>📑 ' + L.length + ' paper' + (L.length === 1 ? '' : 's') + ' to send</b>' + (over ? ' · <b class="bad">' + over + ' overdue</b>' : '') + (nx ? ' · next due ' + esc(nice(nx.d.date)) : '') : '✓ No papers waiting to be sent') + (lead ? ' <button type="button" data-jd="facts" style="min-height:28px;padding:2px 8px">🏛 EPA / HUD facts</button>' : '') + '</div>';
   try { h += crewLine(p); } catch (e) {}
   if (/lead/.test(arr(obj(p.jobDocs).types).join(' ') + ' ' + (JD() ? JD().types(p).join(' ') : ''))) h += levelsCard(p);
   return h;
@@ -287099,7 +287101,7 @@ function wanted(){
     toSend(p).forEach(function(z){
       if (!z.d.date || !(z.d.over || z.d.soon)) return;
       var job = s(p.name || p.client || p.id), lab = z.x.label.split(' — ')[0];
-      want['EPAHUD_' + p.id + '_' + z.x.k] = { p: p, assignee: (window._gcPaperTo ? window._gcPaperTo(p) : s(p.pm)) || 'Office' /* patch SUPERPORTAL */, prio: z.d.over ? 'high' : 'med', label: '📑 ' + job + ': ' + lab + (z.d.over ? ' — OVERDUE (was due ' + nice(z.d.date) + ')' : ' — due ' + nice(z.d.date)), note: z.x.label + '\n' + z.d.txt + (z.d.cite ? ' (' + z.d.cite + ')' : '') + '\nJob → 📑 Paperwork → 📤 Send… (or GrayCo Field → Needs you).' };
+      want['EPAHUD_' + p.id + '_' + z.x.k] = { p: p, assignee: s(p.pm) || 'Office' /* patch SUPERCALM */, prio: z.d.over ? 'high' : 'med', label: '📑 ' + job + ': ' + lab + (z.d.over ? ' — OVERDUE (was due ' + nice(z.d.date) + ')' : ' — due ' + nice(z.d.date)), note: z.x.label + '\n' + z.d.txt + (z.d.cite ? ' (' + z.d.cite + ')' : '') + '\nJob → 📑 Paperwork → 📤 Send… (or GrayCo Field → Needs you).' };
       if (z.d.over && (z.d.days || 0) <= -2) want['EPAHUD_ESC_' + p.id + '_' + z.x.k] = { p: p, assignee: 'Office', prio: 'high', label: '⚠ ' + job + ': ' + lab + ' is ' + (-z.d.days) + ' days late — PM ' + (s(p.pm) || 'not set') + ' (office + admins)', note: z.x.label + '\nWas due ' + nice(z.d.date) + ' — ' + z.d.txt + (z.d.cite ? ' (' + z.d.cite + ')' : '') + '. Escalated to the office and the admins.' };
     });
   });
@@ -287110,8 +287112,9 @@ function sweep(){
     if (!signedIn() || !projects().length) return 0;
     var l = tasks(), now = nowIso(), ch = 0, want = wanted();
     Object.keys(want).forEach(function(id){ var w = want[id], cur = l.find(function(y){ return y && y.id === id; });
-      if (!cur) { l.push({ id: id, kind: 'epahud', pid: w.p.id, label: w.label, note: w.note, assignee: w.assignee, pmCc: /^EPAHUD_ESC_/.test(id) ? '' : (window._gcPaperCc ? window._gcPaperCc(w.p) : '') /* patch SUPERPORTAL */, prio: w.prio, addedBy: 'CRM', addedAt: now, updatedAt: now, done: false }); ch++; }
-      else if (cur.done || cur.label !== w.label) { cur.label = w.label; cur.note = w.note; cur.prio = w.prio; cur.done = false; cur.updatedAt = now; ch++; } });
+      if (!cur) { l.push({ id: id, kind: 'epahud', pid: w.p.id, label: w.label, note: w.note, assignee: w.assignee, pmCc: '' /* patch SUPERCALM: it is on the PM himself */, prio: w.prio, addedBy: 'CRM', addedAt: now, updatedAt: now, done: false }); ch++; }
+      else { if (window._gcPaperTo && low(cur.assignee) !== low(w.assignee) && low(cur.assignee) === low(window._gcPaperTo(w.p))) { cur.assignee = w.assignee; cur.pmCc = ''; cur.updatedAt = now; ch++; }   /* patch SUPERCALM: off the superintendent, on to the PM */
+        if (cur.done || cur.label !== w.label) { cur.label = w.label; cur.note = w.note; cur.prio = w.prio; cur.done = false; cur.updatedAt = now; ch++; } } });
     l.forEach(function(y){ if (y && !y.done && /^EPAHUD_/.test(s(y.id)) && !want[y.id]) { var p = proj(y.pid); if (!office() && !(p && (low(p.pm) === low(me()) || low(y.assignee) === low(me())))) return;   /* patch SUPERPORTAL: + the person it is on (the superintendent) */ y.done = true; y.doneAt = y.updatedAt = now; y.resolution = (W._gcPapers && W._gcPapers.closeWhy ? W._gcPapers.closeWhy(y) : '') || 'sent / handled on 📑 Paperwork'; ch++; } });
     if (ch) saveTasks(l);
     return ch;
@@ -293140,7 +293143,11 @@ function tier(p, z){
   return 0;
 }
 function toSend(p){ try { return EH() && EH().toSend ? arr(EH().toSend(p)) : []; } catch (e) { return []; } }
+function superRole(){ try { return /superintendent|field supervisor/i.test(String(W._gcRP && W._gcRP.role && W._gcRP.role() || '')); } catch (e) { return false; } }   /* patch SUPERCALM */
+/* the PM who sends the job's papers; no PM, or the PM is a superintendent → '' (the office) */
+function paperPm(p){ var n = s(p && p.pm), u = arr(W._crm && W._crm.users).filter(function(x){ return x && n && (low(x.name) === low(n) || low(x.email) === low(n)); })[0]; return u && /superintendent|field supervisor/i.test(s(u.role)) ? '' : n; }
 function fieldModel(){
+  if (superRole()) return [];
   var out = [], adm = admin(), off = officeRole();
   projects().forEach(function(p){
     if (!live(p)) return;
@@ -293168,7 +293175,7 @@ function wanted(){
       if (n > 3) return;
       var job = s(p.name || p.client || p.id), lab = s(z.x.label).split(' — ')[0], req = required(z.x), past = n < 0;
       var when = (req ? 'required by ' : 'suggested by ') + nice(d) + (past ? ' — not sent yet' : '');
-      want['EPAHUD_' + p.id + '_' + z.x.k] = { p: p, assignee: (window._gcPaperTo ? window._gcPaperTo(p) : s(p.pm)) || 'Office' /* patch SUPERPORTAL */, prio: past && req ? 'high' : 'med', label: '📑 ' + job + ': ' + lab + ' — ' + when, note: s(z.x.label) + '\n' + s(z.d.txt) + (z.d.cite ? ' (' + z.d.cite + ')' : '') + '\n' + (req ? 'Required — the job waits for it.' : 'Suggested — send it if it fits this job, or mark it N/A.') + '\nJob → 📑 Paperwork → 📤 Send… (or GrayCo Field → Needs you).' };
+      want['EPAHUD_' + p.id + '_' + z.x.k] = { p: p, assignee: paperPm(p) || 'Office' /* patch SUPERCALM */, prio: past && req ? 'high' : 'med', label: '📑 ' + job + ': ' + lab + ' — ' + when, note: s(z.x.label) + '\n' + s(z.d.txt) + (z.d.cite ? ' (' + z.d.cite + ')' : '') + '\n' + (req ? 'Required — the job waits for it.' : 'Suggested — send it if it fits this job, or mark it N/A.') + '\nJob → 📑 Paperwork → 📤 Send… (or GrayCo Field → Needs you).' };
       var tr = tier(p, z);
       if (tr >= 1) want['EPAHUD_ESC_' + p.id + '_' + z.x.k] = { p: p, assignee: 'Office', prio: req ? 'high' : 'med', label: '📑 ' + job + ': ' + lab + ' — not sent ' + bdAfter(d, t0) + ' business days after ' + nice(d) + ' — PM ' + (s(p.pm) || 'not set') + (tr >= 2 ? ' (office + admins)' : ' (office)'), note: s(z.x.label) + '\nSuggested by ' + nice(d) + ' — ' + s(z.d.txt) + (z.d.cite ? ' (' + z.d.cite + ')' : '') + '. The PM has it first; not sent ' + ESC_OFFICE_BD + '+ business days → the office' + (legacy(p) ? ' (an older job: it does not go up to the admins).' : paused() ? ' (⏸ data-entry mode: it does not go up to the admins).' : '; ' + ESC_ADMIN_BD + '+ → the admins.') };
     });
@@ -293247,6 +293254,7 @@ function contactItem(r){ var t = s(r.title) + ' ' + s(r.sub); return /^info\|/.t
 /* r: a TD2 source item; proj: TD2's job lookup */
 function todoDrop(r, pj){
   if (!r) return false;
+  if (r.rec && r.rec.kind === 'epahud' && superRole()) return true;   /* patch SUPERCALM */
   if (r.src === 'st' && !autoRec(r.rec)) return false;            /* a person's own To-Do stays */
   if (r.src === 'lead' || r.src === 'rt' || r.src === 'wait') return false;   /* leads, routines, waiting-on-others are not about a job */
   var pid = pidOf(r); if (!pid) return false;
@@ -293325,7 +293333,7 @@ function state(){
   var M = fieldModel();
   return { today: today(), olderBefore: OLDER_BEFORE, escOffice: ESC_OFFICE_BD, escAdmin: ESC_ADMIN_BD, jobs: P.length, older: o, paused: paused(), role: admin() ? 'admin' : officeRole() ? 'office' : 'staff', needsYou: M.length, mine: M.filter(function(z){ return !z.esc; }).length, office: M.filter(function(z){ return z.esc === 'office'; }).length, admin: M.filter(function(z){ return z.esc === 'admin'; }).length };
 }
-W._gcPapers = { older: older, basic: basic, dropped: dropped, required: required, itemState: itemState, fieldModel: fieldModel, wanted: wanted, tier: tier, bdAfter: bdAfter, rowDue: rowDue, head: head,
+W._gcPapers = { superRole: superRole, paperPm: paperPm /* patch SUPERCALM */, older: older, basic: basic, dropped: dropped, required: required, itemState: itemState, fieldModel: fieldModel, wanted: wanted, tier: tier, bdAfter: bdAfter, rowDue: rowDue, head: head,
   closeWhy: closeWhy, turnOn: turnOn, todoDrop: todoDrop, autoRec: autoRec, colOf: colOf, colSet: colSet, selBox: selBox, selAll: selAll, bar: bar, sel: SEL, olderBar: olderBar, live: live, state: state, OLDER_BEFORE: OLDER_BEFORE, ESC_OFFICE_BD: ESC_OFFICE_BD, ESC_ADMIN_BD: ESC_ADMIN_BD };
 try { console.log('[GC] 📑 papers: older jobs keep the basics · suggested · PM → office → admins (patch PAPERS) — _gcPapers'); } catch (e) {}
 })(window);
