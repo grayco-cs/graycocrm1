@@ -21901,7 +21901,7 @@ function doSearch(){
 
   // 5. INVOICES
   ((function(){ var L=db.invoices||[]; try{ var _G=window._gcCo; if(_G&&_G.filter()!=="all") L=L.filter(function(x){return _G.pass(x,"inv")}); }catch(_e){} return L; })()).forEach(function(inv){
-    var txt=[inv.desc,inv.sub,inv.po,inv.client,(inv.amt||"").toString(),inv.status,inv.type,inv.invNum,inv.qbNum].filter(Boolean).join(" ").toLowerCase();
+    var txt=[inv.desc,inv.sub,inv.po,inv.client,(inv.amt||"").toString(),inv.status,inv.type,inv.invNum,inv.qbNum]/* patch INVFIND: every number an invoice can carry, with or without # */.concat([inv.num,inv.number,inv.invNum,inv.invoiceNumber,inv.id?"INV-"+String(inv.id).slice(-6):""].filter(Boolean).map(function(n){return "#"+n})).filter(Boolean).join(" ").toLowerCase();
     if(txt.includes(q) || (window._gcQbMatch && window._gcQbMatch.qbSearchHit(inv,q))){   /* patch QBCSV: "QB 85378" / "#85378" */
       var prj=projects.find(function(p){return p.id===inv.pid});
       hits.push({type:"invoice",icon:"▥",label:"$"+Number(inv.amt||0).toLocaleString()+" — "+(inv.desc||inv.sub||"Invoice"),detail:[
