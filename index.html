@@ -239525,6 +239525,7 @@ function dashHtml(a, h0){
     ((a === 'pm' || (a === 'admin' && alsoPm())) && k.shown('bids') ? (function(){ var bn = k.count('bids') || 0; return '<button type="button" class="gc-pmf-nd' + (bn ? ' hot' : '') + '" data-ra-a="bids"><span class="e">⏰</span><span class="tx"><b>' + (bn ? bn + ' bid' + (bn === 1 ? '' : 's') + ' due in 3 days' : 'Bids due') + '</b><small>My bids and their due dates</small></span><span class="go">›</span></button>'; })() : '') +
     (pausedOn() && a === 'admin' ? '<button type="button" class="gc-pmf-nd hot" data-pmf-a="m-pause"><span class="e">⏸</span><span class="tx"><b>Data-entry mode is ON</b><small>Nothing goes to customers, subs or GCs — tap to see or turn off</small></span><span class="go">›</span></button>' : '') +
     (JM.length ? '<button type="button" class="gc-pmf-nd hot" data-pmf-a="jmsg"><span class="e">💬</span><span class="tx"><b>' + JM.length + ' unread job message' + (JM.length === 1 ? '' : 's') + '</b><small>' + esc(jmJobs(JM).slice(0, 3).map(function(x){ return x.p ? s(x.p.name) : 'a job'; }).join(' · ')) + ' — tap to read</small></span><span class="go">›</span></button>' : '') +
+    (function(){ var L = estCalls(); return L.length ? '<button type="button" class="gc-pmf-nd hot" data-pmf-a="estcall"><span class="e">📞</span><span class="tx"><b>' + (L.length === 1 ? esc(L[0].label) : L.length + ' customers to call about their estimate') + '</b><small>Tap to call</small></span><span class="go">›</span></button>' : ''; })() +   /* patch ESTCALL */
     '<button type="button" class="gc-pmf-nd' + (FU.length ? ' hot' : '') + '" data-pmf-a="fu"><span class="e">📞</span><span class="tx"><b>' + (FU.length ? FU.length + ' overdue follow-up' + (FU.length === 1 ? '' : 's') : 'No overdue follow-ups') + '</b><small>Leads past their follow-up date</small></span><span class="go">›</span></button></div>';
   if (n) h += '<div class="gc-pmf-ap">' + k.apprHtml(AP.slice(0, 4)) + (n > 4 ? '<button type="button" class="gc-pmf-more" data-ra-a="appr">All ' + n + ' approvals ›</button>' : '') + '</div>';
   if (rest) h += '<div class="gc-pmf-role">' + rest + '</div>';   /* the role's own lists (🚨 Emergency leads, 📆 TPA dates, 🧾 Invoices to match) */
@@ -239600,6 +239601,11 @@ function numSheet(key){
   if (key === 'ar') return listSheet('🧾 Owed to us — ' + usd(N.ar), L.ar.sort(function(x, y){ return y.amt - x.amt; }).map(invLine), 'Nothing is owed.');
   if (key === 'bids') return listSheet('⏰ Bids due in 7 days (' + L.bids.length + ')', L.bids.map(function(l){ return leadLine(l, '<span class="gc-ra-chip o">Due ' + esc(s(l.bidDue).slice(5, 10)) + '</span>'); }), 'No bids due in the next 7 days.');
 }
+/* patch ESTCALL: the phone Home row and the list (the rule: _gcAutoIdeas.estCalls; 📞 Call notes the call by itself) */
+function estCalls(){ try { return arr(W._gcAutoIdeasUI && W._gcAutoIdeasUI.calls ? W._gcAutoIdeasUI.calls() : []); } catch (e) { return []; } }
+function estCallSheet(){ var L = estCalls(); return listSheet('📞 Call about the estimate (' + L.length + ')', L.map(function(x){ var ph = s(x.phone).replace(/[^0-9+]/g, '');
+  return '<div class="gc-ra-item"><div class="t"><b>' + esc(x.name) + '</b><small>' + esc('Sent ' + x.days + ' working days ago' + (x.job && x.job !== x.name ? ' · ' + x.job : '')) + '</small></div><div class="b">' + (ph ? '<a class="gc-ra-sm pri" href="tel:' + esc(ph) + '" data-gcai-dial="' + esc(x.key) + '">📞 Call</a>' : '') +
+    (x.leadId ? '<button type="button" class="gc-ra-sm" data-pmf-a="lead1" data-id="' + esc(x.leadId) + '">Open</button>' : '<button type="button" class="gc-ra-sm" data-ra-a="openjob" data-pid="' + esc(x.pid) + '">Open</button>') + '</div></div>'; }), 'Nobody to call about an estimate. 👍'); }
 function fuSheet(){ var L = followUps(); return listSheet('📞 Overdue follow-ups (' + L.length + ')', L.map(function(l){ return leadLine(l, '<span class="gc-ra-chip r">Due ' + esc(fuDate(l).slice(5)) + '</span>'); }), 'No overdue follow-ups. 👍'); }
 
 /* ═════ 📅 My Schedule ═════ */
@@ -240000,7 +240006,7 @@ function onClick(ev){
     if (a === 'schedw') { SV.who = seesAll() && b.getAttribute('data-v') === 'all' ? 'all' : 'mine'; SV.view = 'week'; return openSched({ reset: true }); }
     if (a === 'itemjob') return openItemJob(b.getAttribute('data-id'), b.getAttribute('data-pid'));   /* patch FIELDSCHEDOPEN */
     if (a === 'bidev') { var bp = proj(b.getAttribute('data-pid')); if (bp && K() && K().openJob) { closeSheets(); leaveHome(); return K().openJob(bp); } return openLead(b.getAttribute('data-lead')); }   /* patch SCHEDFREEZE */
-    if (a === 'fu') return fuSheet();
+    if (a === 'fu') return fuSheet(); if (a === 'estcall') return estCallSheet();   /* patch ESTCALL */
     if (a === 'papers') { var PD = papersDue(); return listSheet('📄 Paperwork due before the job can start (' + PD.length + ')', PD.map(function(p){ var m = []; try { m = arr(W._gcHazGate.missing(p)); } catch (e) {} return '<div class="gc-ra-item"><div class="t"><b>' + esc(p.name) + '</b><small>' + esc(m.length + ' paper' + (m.length === 1 ? '' : 's') + ' not in the customer\'s hands yet (' + m.join(', ') + ')') + '</small></div><div class="b"><button type="button" class="gc-ra-sm pri" data-ra-a="openjob" data-pid="' + esc(p.id) + '">Open</button></div></div>'; }), 'Every hazard paper is in the customer\'s hands. ✓'); }
     if (a === 'num') return numSheet(b.getAttribute('data-k'));
     if (a === 'lead1') return openLead(b.getAttribute('data-id'));
@@ -240389,7 +240395,7 @@ W._gcPmField = {
   payKind: payKind, hourly: hourly, mine: function(a, b, all){ return itemsOn(a || today(), b || a || today(), !!all).map(function(x){ return x.id; }); }, canEdit: function(id){ return canEdit(sched().filter(function(y){ return s(y.id) === s(id); })[0]); },
   alsoPm: alsoPm, jm: function(){ return jmSheet(); },   /* patch APPRPHONE: 💬 the unread job messages (the To-Do approval card's action) */
   kind: function(pid){ var p = proj(pid); return p && W._gcFieldMore ? W._gcFieldMore.kind(p) : ''; }, envTypes: function(pid){ var p = proj(pid); return p ? tkTypes(p).map(function(x){ return x.id; }) : []; }, jobTypesList: function(){ return JSON.parse(JSON.stringify(tkList())); },
-  testkit: function(pid, bid){ var p = proj(pid); return p ? tkSheet(p, bid) : null; }, papers: function(pid){ var p = proj(pid); return p ? papersSheet(p) : null; }, labs: function(){ return labsPending().length; }, blocked: function(){ return blockedJobs().map(function(p){ return p.id; }); }, save: saveSched, followUps: function(){ return followUps().map(function(l){ return l.id; }); }
+  estCalls: estCallSheet, testkit: function(pid, bid){ var p = proj(pid); return p ? tkSheet(p, bid) : null; }, papers: function(pid){ var p = proj(pid); return p ? papersSheet(p) : null; }, labs: function(){ return labsPending().length; }, blocked: function(){ return blockedJobs().map(function(p){ return p.id; }); }, save: saveSched, followUps: function(){ return followUps().map(function(l){ return l.id; }); }
 };
 W._gcPmField.myJobs = function(){ return myJobs(); }; W._gcPmField.seesAll = function(){ return seesAll(); };   /* patch PHONESIMPLE: the phone pages' job picker */
 try { console.log('[GC] 📱 PM field: 🏠 Home in the middle, the home dashboard, 📅 My Schedule, ✏️ Update job (patch PMFIELD) — _gcPmField.state()'); } catch (e) {}
@@ -315621,8 +315627,8 @@ try { console.log('[GC] 👋 Customer welcome card (patch WELCOME): _gcWelcome')
 
    A. 📋 MY DAY for PM-role users (role-based, never by name): an in-CRM card at the top when a PM opens the CRM between 6 and 9 AM
       Central (admin-editable hours) on a weekday — once a day, dismissible, never a pop-up, never a text. After the window the CRM
-      opens normally; the list is still one tap away ("📋 My day"). Lines: today's appointments, estimates unsigned 3+ days,
-      overdue draws on their jobs, active jobs with no photos in 7 days.
+      opens normally; the list is still one tap away ("📋 My day"). Lines: today's appointments, customers to
+      call about their estimate (patch ESTCALL), overdue draws on their jobs, active jobs with no photos in 7 days.
    D. 💵 CASH FORECAST — admins / owners only, a card in ⚙ Admin: draws coming due in the next 14 days, past-due amounts and the
       signed contract backlog left to bill. Contracts only (green jobs): no bids, no estimates. Amounts are shown on the card only,
       never logged.
@@ -315752,7 +315758,59 @@ function isAppt(r){
   if ((s(r.vendor) || s(r.subId) || s(r.sub)) && !s(r.leadId)) return false;
   return !!(s(r.apptKind) || r.source === 'sendpm' || r.appointment === true || APPT_WORDS.test(s(r.type) + ' ' + s(r.title) + ' ' + s(r.kind)));
 }
-/* data = { projects, estimates, invoices|invs, schedule, projectDocs, gc_deleted_projects }, me = { email, name }, o = { now, ccidx } */
+/* ── patch ESTCALL (owner 12/28): "call" on working day 3 and working day 7 after an estimate went out — a line for the job's PM inside
+   the CRM (My day, the phone Home, the To-Do) from 7 AM Central. Gone once a call or an answer is noted, or the job is won, lost or on
+   hold. A call on day 3 clears it until day 7. Older than 30 days: not listed. Nothing is sent to anybody. No amounts. ── */
+var CALL_STEPS = [3, 7], CALL_OLD = 30;
+var WON_LOST = /^(approved|approved_sold|sold|active|in_progress|contract_signed.*|signed|won|contracted|scheduled|started|production|on_hold|hold|paused|converted)$/;
+function dayOff(day){   /* the days nobody works: the weekend, New Year's Day, July 4, Thanksgiving, Christmas */
+  var d = new Date(day + 'T12:00:00Z'), w = d.getUTCDay(), md = day.slice(5);
+  return w === 0 || w === 6 || md === '01-01' || md === '07-04' || md === '12-25' || (md.slice(0, 2) === '11' && w === 4 && d.getUTCDate() >= 22 && d.getUTCDate() <= 28);
+}
+function workDay(from, n){ var d = from; while (n > 0) { d = addDays(d, 1); if (!dayOff(d)) n--; } return d; }
+function workDays(from, to){ var n = 0, d = from; while (d < to) { d = addDays(d, 1); if (!dayOff(d)) n++; } return n; }
+function dayOf(v){ var t = s(v); if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t; var ms = /^\d{10,13}$/.test(t) ? (t.length > 10 ? +t : +t * 1000) : Date.parse(t); return isFinite(ms) ? central(ms).ymd : ''; }
+/* the days a call or an answer was noted on this job / lead */
+function talks(r){
+  if (!r) return [];
+  var out = [r.lastCallAt, r.lastReplyAt];
+  ['activity', 'comments', 'log', 'calls', 'followUps'].forEach(function(f){ arr(r[f]).forEach(function(h){
+    if (f === 'calls' || /^(call|phone|reply|answer|meeting)/i.test(s(h.type || h.kind)) || /\b(called|spoke|talked|voicemail|answered)\b|📞 call/i.test(s(h.text || h.note || h.body || h.msg))) out.push(h.at || h.date || h.when || h.ts || h.createdAt);
+  }); });
+  return out.map(dayOf).filter(Boolean);
+}
+function estCalls(data, me, o){
+  o = o || {}; data = data || {};
+  var c = central(o.now), today = c.ymd; if (c.hour < (o.hour == null ? 7 : o.hour)) return [];
+  var jobs = liveJobs(data), leads = arr(data.leads).filter(function(l){ return l.deleted !== true; }), best = {};
+  var jobBy = {}, leadBy = {}; jobs.forEach(function(p){ jobBy[s(p.id)] = p; }); leads.forEach(function(l){ leadBy[s(l.id)] = l; });
+  var leadOf = function(p, id){ return leadBy[s(id)] || (p && (leadBy[s(p.leadId)] || leadBy[s(p.fromLeadId)] || leads.filter(function(l){ return [l.pid, l.projectId, l.jobId].some(function(x){ return s(x) && s(x) === s(p.id); }); })[0])) || null; };
+  var put = function(e, p, l, sent){
+    var d = dayOf(sent); if (!d || (!p && !l)) return;
+    var won = p && dayOf(p.contractSignedAt || p.signedAt), extra = !!won && d > won && isActive(p) && !/hold|paused/.test(stage(p));   /* extra work priced after the job was won: still a call */
+    if (p && !extra && (isGreen(p) || isClosed(p) || isDead(p) || WON_LOST.test(stage(p)))) return;
+    if (l && !extra && (WON_LOST.test(stage(l)) || WON_LOST.test(low(l.stage).replace(/[\s-]+/g, '_')) || /lost|dead|declin|junk|archiv|hold/i.test(s(l.stage) + ' ' + s(l.status)))) return;
+    var pm = function(r){ return r ? [r.pmEmail, r.projectManagerEmail, r.pm, r.projectManager].filter(s) : []; }, who = pm(p); if (!who.length) who = pm(l); if (!who.length && e) who = [e.pm, e.estimator, e.createdBy, e.owner].filter(s).slice(0, 1);
+    if (!who.some(function(v){ return samePerson(v, me); })) return;
+    var k = p ? 'p:' + s(p.id) : 'l:' + s(l.id); if (best[k] && best[k].sent >= d) return;
+    best[k] = { sent: d, e: e, p: p, l: l };
+  };
+  arr(data.estimates).forEach(function(e){
+    if (e.deleted === true || e.archived === true || /(^|[^a-z])signed|won|accept|approved|lost|declin|void|archiv/i.test(s(e.status)) || e.signed === true || s(e.signedAt)) return;
+    if (!s(e.sentAt) && (!/sent|submitted|delivered|await/i.test(s(e.status)) || /approv/i.test(s(e.status)))) return;   /* waiting for our own approval is not sent */
+    var p = jobBy[pidOf(e)] || null; if (pidOf(e) && !p) return; put(e, p, leadOf(p, e.leadId), e.sentAt || e.submittedAt || e.deliveredAt || e.updatedAt || e.savedAt);
+  });
+  jobs.forEach(function(p){ var t = s(p.proposalSentAt) || s(p.estimateSentAt); if (t) put(null, p, leadOf(p), t); });
+  return Object.keys(best).map(function(k){
+    var b = best[k], n = workDays(b.sent, today); if (n < CALL_STEPS[0] || daysBetween(b.sent, today) > CALL_OLD) return null;
+    var step = n >= CALL_STEPS[1] ? CALL_STEPS[1] : CALL_STEPS[0], due = workDay(b.sent, step), last = talks(b.p).concat(talks(b.l)).filter(function(d){ return d >= b.sent; }).sort().pop() || '';
+    if (last && (step === CALL_STEPS[0] || last >= due)) return null;
+    var p = b.p || {}, l = b.l || {}, name = clip(p.client || p.clientName || l.client || l.contactName || l.name || p.name || 'the customer', 50);
+    return { key: k + ':' + step, id: s(b.e && b.e.id), pid: s(p.id), leadId: s(l.id), step: step, days: n, sent: b.sent, due: due, name: name, phone: s(p.clientPhone || p.phone || l.phone || l.contactPhone), job: clip(p.name || l.name, 60), label: 'Call ' + name + ' about the estimate — sent ' + n + ' working days ago' };
+  }).filter(Boolean).sort(function(a, b){ return a.due < b.due ? -1 : a.due > b.due ? 1 : 0; });
+}
+
+/* data = { projects, leads, estimates, invoices|invs, schedule, projectDocs, gc_deleted_projects }, me = { email, name }, o = { now, ccidx } */
 function myDay(data, me, o){
   o = o || {}; data = data || {};
   var now = o.now == null ? Date.now() : o.now, today = central(now).ymd;
@@ -315767,15 +315825,7 @@ function myDay(data, me, o){
     out.appts.push({ id: s(r.id), pid: p ? s(p.id) : '', time: s(r.time || r.startTime), label: (s(r.time || r.startTime) ? s(r.time || r.startTime) + ' — ' : '') + clip(r.title || r.type || 'Appointment', 60) + (p ? ' · ' + jobTag(p) : r.address ? ' · ' + clip(r.address, 50) : '') });
   });
   out.appts.sort(function(a, b){ return a.time < b.time ? -1 : a.time > b.time ? 1 : 0; });
-  arr(data.estimates).forEach(function(e){
-    if (e.deleted === true || /sign|won|accept|approved|lost|declin|void|archiv/i.test(s(e.status)) || e.signed === true || s(e.signedAt)) return;
-    if (!/sent|submitted|delivered|await|pending/i.test(s(e.status)) && !s(e.sentAt)) return;
-    var p = byId[pidOf(e)];
-    if (!((p && mineId[s(p.id)]) || [e.pm, e.estimator, e.createdBy, e.owner].some(function(v){ return samePerson(v, me); }))) return;
-    var sent = ymd(e.sentAt || e.submittedAt || e.deliveredAt || e.updatedAt || e.savedAt); if (!sent) return;
-    var d = daysBetween(sent, today); if (d < EST_DAYS) return;
-    out.estimates.push({ id: s(e.id), pid: p ? s(p.id) : '', days: d, label: '✍️ ' + clip(e.name || e.title || (p && p.name) || 'Estimate', 60) + ' — unsigned ' + d + ' days' });
-  });
+  out.estimates = estCalls(data, me, { now: now, hour: 0 });   /* patch ESTCALL: day 3 and day 7, gone once called (it was: every estimate unsigned 3+ days) */
   invoices(data).forEach(function(i){
     if (!isClientInv(i) || isDraft(i) || /^(supplier|vendor|bill|mpo)$/.test(low(i.type))) return;   /* patch ACCTWALK (3): a supplier's bill is not a draw */
     var pid = pidOf(i); if (!mineId[pid]) return;
@@ -315816,7 +315866,7 @@ function cashForecast(data, o){
 
 var API = { V: 1, TZ: TZ, DEF: DEF, EST_DAYS: EST_DAYS, PHOTO_DAYS: PHOTO_DAYS, SOON_DAYS: SOON_DAYS, central: central, weekday: weekday, windowOf: windowOf, showMorning: showMorning,
   isPmRole: isPmRole, isOwnerAdminRole: isOwnerAdminRole, samePerson: samePerson, myJob: myJob, isGreen: isGreen, isActive: isActive, isClosed: isClosed, photoIndex: photoIndex,
-  photoChip: photoChip, myDay: myDay, cashForecast: cashForecast, jobTag: jobTag, contractOf: contractOf, addDays: addDays, daysBetween: daysBetween };
+  photoChip: photoChip, myDay: myDay, estCalls: estCalls, cashForecast: cashForecast, jobTag: jobTag, contractOf: contractOf, addDays: addDays, daysBetween: daysBetween };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root._gcAutoIdeas = API;
 })(this);
 </script>
@@ -315824,7 +315874,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
 /* ═══ patch AUTOIDEAS (owner 12/4): 📋 My day · 💵 Cash forecast · 📷 photo nudge — the page side ═══════════════════════════════
    The rules are window._gcAutoIdeas (netlify/functions/_lib/autoideas.js, copied in just above). This block only SHOWS them:
    A. 📋 My day — a PM-role user (role, never a name) who opens the CRM inside the morning window (default 6–9 AM Central, ⚙ Admin →
-      📋 My day hours) on a weekday gets ONE card at the top, once a day: today's appointments, estimates unsigned 3+ days, overdue
+      📋 My day hours) on a weekday gets ONE card at the top, once a day: today's appointments, customers to call about their estimate (patch ESTCALL), overdue
       draws on their jobs, active jobs with no photos in 7 days. ✕ closes it; it is never a pop-up (nothing behind it is blocked).
       Outside the window the CRM opens as usual; 💎 → 📋 My day opens the same card any time. Nothing is texted or e-mailed.
    D. 💵 Cash forecast — ⚙ Admin section, owners / admins only: draws due in the next 14 days, past due, signed backlog left to bill.
@@ -315900,7 +315950,7 @@ var LAST = { why: '', day: null, shownBy: '' };
 function shownKey(){ return 'gc_ai_day_shown:' + myEmail(); }
 /* the CRM's records as the rules read them (estimates live in the page's estimate list when _crm has none) */
 function ests(){ var a = crm().estimates; if (Array.isArray(a) && a.length) return a; try { if (Array.isArray(W._gcEstimatesState)) return W._gcEstimatesState; } catch (e) {} return []; }
-function data(){ var c = crm(); return { projects: c.projects, schedule: c.schedule, invoices: c.invoices, invs: c.invs, estimates: ests(), projectDocs: c.projectDocs, gc_deleted_projects: c.gc_deleted_projects }; }
+function data(){ var c = crm(), L = c.leads; try { if (typeof W._gcLaLeads === 'function' && arr(W._gcLaLeads()).length) L = W._gcLaLeads(); } catch (e) {} return { projects: c.projects, leads: L, schedule: c.schedule, invoices: c.invoices, invs: c.invs, estimates: ests(), projectDocs: c.projectDocs, gc_deleted_projects: c.gc_deleted_projects }; }
 function build(){ return photoIdx().then(function(idx){ return AI.myDay(data(), me(), { now: nowMs(), photoIdx: on('photo_nudge') ? idx : {} }); }); }
 function goJob(pid){
   try { if (pid && typeof W._gcJobDashboard === 'function' && W.innerWidth < 900) return W._gcJobDashboard(pid); } catch (e) {}
@@ -315909,7 +315959,7 @@ function goJob(pid){
 }
 function section(t, list){
   if (!list.length) return '';
-  return '<h4>' + esc(t) + ' (' + list.length + ')</h4>' + list.map(function(x){ return '<button type="button" class="it" data-gcai-pid="' + esc(x.pid) + '">' + esc(x.label) + '</button>'; }).join('');
+  return '<h4>' + esc(t) + ' (' + list.length + ')</h4>' + list.map(function(x){ return '<button type="button" class="it" data-gcai-pid="' + esc(x.pid) + '"' + (x.key && x.step ? ' data-gcai-call="1"' : '') + '>' + esc(x.label) + '</button>'; }).join('');
 }
 function paint(d, how){
   css();
@@ -315917,13 +315967,13 @@ function paint(d, how){
   if (!box) { box = D.createElement('div'); box.id = 'gc-ai-day'; box.setAttribute('role', 'region'); box.setAttribute('aria-label', 'My day'); box.setAttribute('data-gc-keep', '1'); D.body.appendChild(box);
     box.addEventListener('click', function(ev){
       var x = ev.target && ev.target.closest && ev.target.closest('[data-gcai-x]'); if (x) { close(); return; }
-      var it = ev.target && ev.target.closest && ev.target.closest('[data-gcai-pid]'); if (it) { var pid = it.getAttribute('data-gcai-pid'); if (pid) { close(); goJob(pid); } }
+      var it = ev.target && ev.target.closest && ev.target.closest('[data-gcai-pid]'); if (it && it.hasAttribute('data-gcai-call')) { close(); openCalls(); return; } if (it) { var pid = it.getAttribute('data-gcai-pid'); if (pid) { close(); goJob(pid); } }
     });
   }
   box.setAttribute('data-gcai-how', how || '');
   var dayLbl = new Date(d.day + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
   box.innerHTML = '<div class="hd"><b>📋 My day — ' + esc(dayLbl) + '</b><button type="button" class="x" data-gcai-x aria-label="Close">✕</button></div>' +
-    (d.count ? section('📅 Today’s appointments', d.appts) + section('✍️ Estimates unsigned 3+ days', d.estimates) + section('💵 Overdue draws', d.draws) + section('📷 No recent photos', d.photos)
+    (d.count ? section('📅 Today’s appointments', d.appts) + section('📞 Call about the estimate', d.estimates) + section('💵 Overdue draws', d.draws) + section('📷 No recent photos', d.photos)
       : '<div class="none">Nothing waiting on you this morning. 👍</div>') +
     '<div class="ft">Open it again any time: 💎 → 📋 My day.</div>';
   return box;
@@ -315976,6 +316026,28 @@ function hubItem(panel){
   } catch (e) {}
 }
 D.addEventListener('gc-hub-open', function(e){ var p = e && e.detail && e.detail.panel; if (!p) p = D.querySelector('.gc-hub-panel'); hubItem(p); later(function(){ hubItem(p); }, 350); });
+
+/* ═══ patch ESTCALL (owner 12/28): 📞 call on working day 3 and day 7 after an estimate went out ═══
+   The rule is AI.estCalls. Shown to the job's PM only: My day, the phone Home (⚡ Needs you, only when there is one) and the To-Do.
+   Tapping 📞 Call dials and notes the call on the job (or the lead) by itself: no "I called" button. Nothing is sent to anybody. */
+var EC = { at: 0, v: [], k: null };
+function calls(){
+  if (!on('pm_my_day') || !(isPm() || realAdmin()) || !myEmail()) return [];
+  var c = crm(), n = nowMs(), k = [c.projects, c.leads, ests(), me().name]; if (EC.k && Math.abs(n - EC.at) < 60e3 && k.every(function(x, i){ return x === EC.k[i]; })) return EC.v;
+  try { EC.v = AI.estCalls(data(), me(), { now: n }); } catch (e) { EC.v = []; } EC.k = k; EC.at = n; return EC.v;
+}
+function openCalls(){ if (W._gcPmField && typeof W._gcPmField.estCalls === 'function') W._gcPmField.estCalls(); }
+function noteCall(key){
+  var x = calls().filter(function(q){ return q.key === key; })[0]; if (!x) return;
+  var at = new Date(nowMs()).toISOString(), row = { id: 'EC' + Date.now().toString(36), type: 'call', text: '📞 Called about the estimate', at: at, by: me().name || myEmail() };
+  var p = x.pid && arr(crm().projects).filter(function(q){ return q && s(q.id) === x.pid; })[0];
+  if (p && typeof W._gcxPatchJob === 'function') { W._gcxPatchJob(x.pid, { lastCallAt: at, activity: arr(p.activity).concat([row]).slice(-200) }, 'called about the estimate'); }
+  if (x.leadId && W._gcLeadsHub && W._gcLeadsHub.patchLead) W._gcLeadsHub.patchLead(x.leadId, function(l){ l.activity = arr(l.activity).concat([row]).slice(-200); l.lastCallAt = at; l.lastContact = at; });
+  EC.k = null;
+}
+D.addEventListener('click', function(ev){ var a = ev.target && ev.target.closest && ev.target.closest('[data-gcai-dial]'); if (!a) return; var it = a.closest('.gc-ra-item'); noteCall(a.getAttribute('data-gcai-dial')); if (it) later(function(){ var b = it.querySelector('.b'); if (b) b.innerHTML = '<span class="gc-ra-chip w">✓ Noted</span>'; }, 400); }, true);
+W._gcTodoExt = Array.isArray(W._gcTodoExt) ? W._gcTodoExt : [];
+W._gcTodoExt.push(function(){ return calls().map(function(x){ return { key: 'estcall:' + x.key, title: '📞 ' + x.label, sub: x.job, cat: 'leads', pid: x.pid, due: x.due, who: [me().name || myEmail()], vis: 'who', prio: 'med', act: { l: 'Call', f: openCalls } }; }); });
 
 /* ═══ E. 📷 the chip on a job ═══ */
 function chipFor(pid){
@@ -316046,7 +316118,7 @@ function addSections(){
 }
 (function as(n){ if (!addSections() && n < 120) later(function(){ as(n + 1); }, 1000); })(0);
 
-W._gcAutoIdeasUI = { check: check, open: openNow, close: close, cashHtml: cashHtml, decorateJob: decorateJob, chipFor: chipFor,
+W._gcAutoIdeasUI = { calls: calls, noteCall: noteCall, check: check, open: openNow, close: close, cashHtml: cashHtml, decorateJob: decorateJob, chipFor: chipFor,
   state: function(){ return { pm: isPm(), ownerAdmin: ownerAdmin(), role: role(), why: LAST.why, shownBy: LAST.shownBy, shownDay: lsGet(shownKey()), open: !!D.getElementById('gc-ai-day'), blocksClose: false, count: LAST.day ? LAST.day.count : null }; } };
 try { console.log('[GC] 📋 My day · 💵 Cash forecast · 📷 photo nudge (patch AUTOIDEAS): _gcAutoIdeasUI.state()'); } catch (e) {}
 })();
