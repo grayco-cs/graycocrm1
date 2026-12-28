@@ -239,7 +239,7 @@ function notePdf(id, from, to){
   setInv(function(L){ return L.map(function(x){ return x && String(x.id) === String(id) ? y : x; }); });
 }
 function pdfOf(id){
-  var p; try { p = W.idbGet ? W.idbGet('gc_sub_pdfs') : null; } catch (e) { p = null; }
+  var p; try { p = W._gcSubPdfs ? W._gcSubPdfs(15000) : W.idbGet ? W.idbGet('gc_sub_pdfs') : null; } catch (e) { p = null; }   /* patch PDFSHARE: also what another computer hung on it */
   return Promise.resolve(p).then(function(v){ if (!v || typeof v !== 'object') { try { v = JSON.parse(localStorage.getItem('gc_sub_pdfs') || '{}'); } catch (e) { v = {}; } } var x = v && v[id]; return x && x.data ? { name: s(x.name) || 'invoice.pdf', at: s(x.at), by: s(x.by) } : null; }, function(){ return null; });
 }
 
