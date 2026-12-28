@@ -1,6 +1,7 @@
 /* davisbacon-ui.js — patch DAVIS (owner 12/23): Davis-Bacon / certified payroll in the staff CRM. Loaded by index.html (tools/patch_DAVISBACON.py)
    after davisbacon-core.js (window.GCDavis = the rules, shared with the portal and the server).
 
+   Owner 12/28: all of it only on PUBLIC jobs (C.showFor in davisbacon-core.js), never on private ones.
    1. ✏️ Edit Project → "Davis-Bacon (certified payroll)": On / Off (On by itself for public work; a person's pick always wins), contract no.,
       wage determination no., who we send it to, classifications with rate + fringe (a blank rate = "Needs info", never a guess).
       Admins, the office and PMs (by role).
@@ -33,11 +34,28 @@ function ctxOf(p){ var K = crm(); return { bids: C.bidsOf(p, { bids: arr(K.bids)
 function stateOf(p){ return C.isOn(p, ctxOf(p)); }
 function proj(pid){ return arr(crm().projects).filter(function(p){ return s(p.id) === s(pid); })[0] || null; }
 
+/* payroll weeks or papers are on this job (what this page knows: the weeks it read, the pay-hold list, the filed PDFs) */
+function hasPapers(pid){ pid = s(pid); if (!pid) return false; var J = S.jobs[pid], h = H.v && H.v[pid];
+  return !!(J && (arr(J.packets).length || arr(J.files).length)) || !!(h && Object.keys(h.subs || {}).some(function(k){ return arr(h.subs[k].weeks).length; })) || arr(crm().projectDocs).concat(arr(W._gcProjectDocs)).some(function(x){ return !!x.davisPacket && s(x.pid) === pid; }); }
+/* owner 12/28: Davis-Bacon only on public jobs (davisbacon-core.js showFor: the words, or the lead it came from); a job that is on or has papers always shows it */
+function shows(p){ var x = ctxOf(p); x.papers = hasPapers(p && p.id); return C.showFor(p, x); }
+function looks(p){ return C.looksPublic(p, ctxOf(p)); }
+/* the Type of a job that is already here is changed (Edit Project; any other screen through _gcxPatchJob) */
+W._gcDavisRetype = C.retype;
+W._gcDavisType = function(z, type){ return C.retype(z, type, proj(z && z.id)); };
+W._gcDavisPatch = function(pid, patch){ var p = proj(pid); if (!p || patch.davisBacon || s(p.type) === s(patch.type)) return patch; var r = C.retype(p, patch.type, p); return r.davisBacon === p.davisBacon ? patch : Object.assign({}, patch, { davisBacon: r.davisBacon || {} }); };
+var ASKED = {};
+
 /* ── 1. the setup in ✏️ Edit Project (React: e = jsx, re = the page's labelled field, z = the form's values, De = set them, R = input style) ── */
 W._gcDavisField = function(e, re, z, De, R){
   try {
     if (!e || !z || !canSet()) return null;
-    var st = stateOf(z), d = C.cfgOf(z), el = function(t, p, kids){ p = Object.assign({}, p || {}); if (kids !== undefined) p.children = kids; return Array.isArray(p.children) ? e.jsxs(t, p) : e.jsx(t, p); };
+    var saved = proj(z.id), d = C.cfgOf(z);   /* saved: turned on by a person = the box stays while they turn it off */
+    if (!shows(z) && !(saved && C.cfgOf(saved).on === true)) {
+      if (z.id && !ASKED[z.id] && d.on !== false && (s(d.contractNo) || s(d.wdNo) || s(d.firstWeek) || arr(d.classes).length)) { ASKED[z.id] = 1; if (sees() || jobPm(z.id)) load(z.id).then(function(){ if (hasPapers(z.id)) De(function(St){ return Object.assign({}, St); }); }); }   /* it was set up once: are weeks open? then the box comes back */
+      return null;
+    }
+    var st = stateOf(z), lk = st.on || st.by !== 'auto' ? null : looks(z), el = function(t, p, kids){ p = Object.assign({}, p || {}); if (kids !== undefined) p.children = kids; return Array.isArray(p.children) ? e.jsxs(t, p) : e.jsx(t, p); };
     var set = function(ch){ De(function(St){ var was = C.cfgOf(St); return Object.assign({}, St, { davisBacon: Object.assign({}, was, ch) }); }); };
     var pick = function(v){ set({ on: v, by: s(me().name) || s(me().email), at: new Date().toISOString() }); };
     var bt = function(on, v, txt){ return el('button', { type: 'button', 'data-db-on': v ? '1' : '0', 'aria-pressed': on ? 'true' : 'false', onClick: function(){ pick(v); }, style: { padding: '7px 16px', borderRadius: 8, cursor: 'pointer', fontWeight: 700, fontSize: 13, border: '1px solid ' + (on ? '#166534' : '#cbd5e1'), background: on ? '#166534' : '#fff', color: on ? '#fff' : '#334155' } }, txt); };
@@ -46,7 +64,7 @@ W._gcDavisField = function(e, re, z, De, R){
     var kids = [
       el('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } }, [
         el('b', { style: { fontSize: 13 } }, 'Davis-Bacon (certified payroll)'), bt(st.on, true, 'On'), bt(!st.on, false, 'Off'),
-        el('span', { 'data-db-why': '1', style: { fontSize: 12, color: '#64748b' } }, (st.on ? 'On' : 'Off') + (st.by === 'auto' ? ' by itself — ' + st.why : ' — ' + st.why)) ])];
+        el('span', { 'data-db-why': '1', style: { fontSize: 12, color: '#64748b' } }, (st.on ? 'On' : 'Off') + (lk && lk.on ? ' — it looks like a public job (' + lk.why + '). Turn it on if this job needs certified payroll' : st.by === 'auto' ? ' by itself — ' + st.why : ' — ' + st.why)) ])];
     if (st.on) {
       var cl = Array.isArray(d.classes) ? d.classes : [], need = C.needs(d), t = d.sendTo || {};
       var setC = function(i, k, v){ De(function(St){ var was = C.cfgOf(St), L = (Array.isArray(was.classes) ? was.classes : []).slice(); L[i] = Object.assign({}, L[i]); L[i][k] = v; return Object.assign({}, St, { davisBacon: Object.assign({}, was, { classes: L }) }); }); };
@@ -142,14 +160,15 @@ function panel(pid){
 }
 /* the job was just opened (its row is new on the page): read it now, not what was read minutes ago */
 function fresh(row, pid){ if (S.busy[pid]) return; if (!S.at[pid]) { row.__gcdb = 1; return load(pid); } if (row.__gcdb) return; row.__gcdb = 1; if (Date.now() - S.at[pid] > 8000) load(pid, true); }
+function asks(p){ var d = C.cfgOf(p); return d.on !== true && d.on !== false && !stateOf(p).on && looks(p).on; }
 function paint(){
   if (D.hidden) return; try { weekCard(); } catch (e) {} var seen = {}, old = [];
   Array.prototype.forEach.call(D.querySelectorAll('main .gcsub-row[data-pid]'), function(row){
     var pid = s(row.getAttribute('data-pid')); if (!pid || seen[pid]) return; seen[pid] = 1; var p = proj(pid), mine = null;
     Array.prototype.forEach.call(row.parentNode.children, function(x){ if (!x.classList.contains('gcdb-box')) return; if (!mine && x.getAttribute('data-pid') === pid) mine = x; else old.push(x); });   /* other lines stand between the row and the box: one box per job, the last job's goes */
     if (p && !sees() && isPm() && W._gcSubReview.isJobPm(p) && stateOf(p).on) { if (!H.v && !H.busy && !H.bad) loadHolds(true); fresh(row, pid); var ph = pmPanel(pid) + panel(pid); if (!ph) { if (mine) mine.remove(); return; } if (mine && mine.__html === ph) return; var pe = D.createElement('div'); pe.className = 'gcdb-box'; pe.setAttribute('data-pid', pid); pe.innerHTML = ph; pe.__html = ph; if (mine) mine.replaceWith(pe); else row.parentNode.insertBefore(pe, row.nextSibling); return; }
-    /* a public job that was here before this started: the office says yes or no once (owner 12/23) */
-    if (p && sees() && !(S.jobs[pid] && S.jobs[pid].on) && stateOf(p).by === 'ask') {
+    /* a public job that is not on by itself (it was here before this started; its lead is a government lead): the office says yes or no once (owner 12/23, 12/28) */
+    if (p && sees() && !(S.jobs[pid] && S.jobs[pid].on) && asks(p)) {
       if (mine && mine.__ask) return; if (mine) mine.remove(); var q = D.createElement('div'); q.className = 'gcdb-box'; q.__ask = 1; q.setAttribute('data-pid', pid);
       q.innerHTML = '<div data-db-askrow="1" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;border:1px solid #d1d5db;background:#fff;color:#1f2937;border-radius:10px;padding:7px 12px;margin:8px 0;font-size:13px"><span style="flex:1 1 240px"><b>Davis-Bacon is off.</b> This looks like a public job.</span><button type="button" data-db-ask="1" style="' + G + '">Turn on</button><button type="button" data-db-ask="0" style="' + B + '">Not needed</button></div>';
       q.addEventListener('click', function(ev){ var b = ev.target.closest && ev.target.closest('[data-db-ask]'); if (!b) return; ev.preventDefault(); ev.stopPropagation(); var on = b.getAttribute('data-db-ask') === '1', bs = q.querySelectorAll('button'); bs[0].disabled = bs[1].disabled = true;
@@ -353,6 +372,6 @@ try { new (NMO())(function(){ if (pend) return; pend = true; ST.call(W, function
 /* once after sign-in: is anything Davis-Bacon? then one read (files what was signed since) */
 var tries = 0; (function first(){ if (!arr(crm().projects).length || !s(me().email)) { if (++tries < 40) ST.call(W, first, 3000); return; } hash(); if (sees() && arr(crm().projects).some(function(p){ return stateOf(p).on; })) ST.call(W, loadAll, 9000); })();
 
-W._gcDavis = { sendBox: sendBox, packBox: packBox, on: function(p){ return !!p && stateOf(p).on; }, stateOf: stateOf, canSet: canSet, proj: proj, ask: ask, load: load, loadAll: loadAll, loadWeek: loadWeek, weekBox: weekBox, review: review, modal: modal, sheetTable: sheetTable, paint: paint, esc: esc, payHold: payHold, stop: stop, loadHolds: loadHolds, isAdmin: isAdmin, isOffice: isOffice, sees: sees, toast: toast, S: S, css: { B: B, G: G } };
+W._gcDavis = { shows: shows, sendBox: sendBox, packBox: packBox, on: function(p){ return !!p && stateOf(p).on; }, stateOf: stateOf, canSet: canSet, proj: proj, ask: ask, load: load, loadAll: loadAll, loadWeek: loadWeek, weekBox: weekBox, review: review, modal: modal, sheetTable: sheetTable, paint: paint, esc: esc, payHold: payHold, stop: stop, loadHolds: loadHolds, isAdmin: isAdmin, isOffice: isOffice, sees: sees, toast: toast, S: S, css: { B: B, G: G } };
 try { console.log('[GC] Davis-Bacon payroll papers (patch DAVIS): _gcDavis'); } catch (e) {}
 })();

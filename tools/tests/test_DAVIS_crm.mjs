@@ -55,8 +55,9 @@ try {
   await sleep(3500); t = await c.ev(() => document.querySelectorAll('main .gcdb-box').length); ok(t === 1, 'and it is there once, however long the page stays open', t);
   if (SHOTS) await c.page().screenshot({ path: path.join(SHOTS, 'office_ask.png') });
   await click('[data-db-ask="1"]'); t = await waitFor(c, () => { const d = (window._crm.projects.find(x => x.id === 'P3') || {}).davisBacon; return d && d.on === true && d.by && !document.querySelector('[data-db-askrow]') ? d : null; }, null, 10000); ok(!!t, 'the office turns it on, with their name', t);
-  t = await openJob('P2'); ok(/Off by itself — not public work/.test(t), 'a private job: off', t);
-  await click('[data-db-on="1"]'); await sleep(300); t = await c.ev(() => document.querySelector('[data-gc-davis-field]').innerText); ok(/turned on by Demo Admin/.test(t), 'a person can turn it on (their name is kept)', t);
+  /* owner 12/28: a private job has no Davis-Bacon at all (every case: test_DAVISPUBLIC.mjs); one that a person turned on keeps it */
+  await c.ev(() => window._setView('projects')); await sleep(1200); await c.ev(() => window._openJobDetail(window._crm.projects.find(x => x && x.id === 'P2'))); await sleep(1800); await waitFor(c, () => { if ([...document.querySelectorAll('main b')].some(x => x.textContent === 'Edit Project')) return true; const b = [...document.querySelectorAll('main button')].find(x => /Edit Project/.test(x.textContent)); if (b) b.click(); return false; }, null, 20000); await sleep(600);
+  t = await c.ev(() => !!document.querySelector('[data-gc-davis-field],.gcdb-box[data-pid="P2"]')); ok(!t, 'a private job: nothing Davis-Bacon in Edit Project or on the job page', t);
   /* a sub's signed week: the job page, the check, OK / Send back; the PDF is filed on the job behind a stand-in address */
   await c.ev(() => window._openJobDetail(window._crm.projects.find(x => x && x.id === 'P1'))); 
   t = await waitFor(c, () => { const b = document.querySelector('.gcdb-box[data-pid="P1"]'); return b && b.innerText || ''; }, null, 15000); ok(/Demo Sub LLC/.test(t) && /Check it/.test(t) && /Week ending 12\/19\/2026/.test(t), 'the job page lists the week and where it stands', t);
