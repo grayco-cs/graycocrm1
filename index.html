@@ -69327,6 +69327,7 @@ async function poll(silent){
   console.log('[GC] Universal deletion→cloud sync active.');
 })();
 </script>
+<script src="onesource-core.js"></script>   <!-- patch COSTREADY: the shared rules, before the first job cost is drawn -->
 <script>
 /* ============================================================================
    GrayCo — JOB COSTS IS THE SUM OF THE EXPENSES, NOTHING MORE.  Build 33.127
@@ -69555,9 +69556,11 @@ async function poll(silent){
     return { total: Math.round(total*100)/100, rows: rows, copies: Math.max(0, allRows().length - one.rows.length), byCat: byCat, byJob: byJob, listSize: allRows().length };
   }
   /* THE job cost, for every screen: { total, paid, open (approved, not paid yet), waiting (for approval: not a cost), n } */
-  window._gcJobCost = function(pid){ var z = { total: 0, paid: 0, open: 0, waiting: 0, n: 0 }; try{ var r = allCosts(); return (r && r.jobs[String(pid==null?'':pid)]) || z; }catch(e){ return z; } };
+  /* patch COSTREADY: the shared rules did not load: the page's own count, as before, never $0 */
+  function plain(pid){ var z = { rows: [], total: 0 }; try{ compute({ jobsOnly: true }).rows.forEach(function(e){ if(pidOf(e) !== String(pid)) return; var a = num(e.amt!=null ? e.amt : e.amount); z.total += a; z.rows.push({ e: e, v: e, pid: pidOf(e), amt: a, on: String(e.date||'').slice(0,10), bill: null, line: true }); }); }catch(e){} z.total = Math.round(z.total*100)/100; return z; }
+  window._gcJobCost = function(pid){ var z = { total: 0, paid: 0, open: 0, waiting: 0, n: 0 }; try{ var r = allCosts(); if(!r){ r = plain(pid); return { total: r.total, paid: r.total, open: 0, waiting: 0, n: r.rows.length }; } return (r && r.jobs[String(pid==null?'':pid)]) || z; }catch(e){ return z; } };
   /* the rows behind it: [{ v: the row, amt, on, bill, line }] */
-  window._gcJobCostRows = function(pid){ try{ var r = allCosts(); if(!r) return []; if(!r.by){ r.by = {}; r.rows.forEach(function(x){ if(x.pid) (r.by[x.pid] = r.by[x.pid] || []).push(x); }); } return r.by[String(pid)] || []; }catch(e){ return []; } };
+  window._gcJobCostRows = function(pid){ try{ var r = allCosts(); if(!r) return plain(pid).rows; if(!r.by){ r.by = {}; r.rows.forEach(function(x){ if(x.pid) (r.by[x.pid] = r.by[x.pid] || []).push(x); }); } return r.by[String(pid)] || []; }catch(e){ return []; } };
   /* one short line under a number: what is paid and what is not */
   window._gcCostRegister = function(){ return regCache; };
   window._gcJobCostNote = function(pid, money){ var c = window._gcJobCost(pid); return c.open > 0.004 ? 'Paid ' + money(c.paid) + ' · approved, not paid yet ' + money(c.open) : ''; };
@@ -345423,7 +345426,6 @@ W._gcPayContract = { mount: mount, runMount: runMount, _st: ST, _run: RUN, roles
 <script src="paymatch-ui.js" id="gc-patch-closeout2"></script>   <!-- __GC_PATCH_CLOSEOUT2__ (owner 12/17): "💵 Which invoice is this payment for?" sheet -->   <!-- PMCLOSEOUT (owner 12/14): the PM's own closeout makes a job Complete and releases the PM's job pay -->
 <script src="moneyreview.js"></script>   <!-- patch MONEYREVIEW: pay app = the invoice, the Retainage tile, the bank payment file -->
 <script src="moneystrip.js"></script>   <!-- patch MONEYSTRIP: Contract first, costs waiting for approval (tap to approve), needs contract amount -->
-<script src="onesource-core.js"></script>
 <script src="sentproof-core.js"></script>   <!-- patch SENTPROOF: "was this invoice really sent?" (the texts and the portal use the same file) -->
 <script src="acctans-core.js"></script>   <!-- patch ACCTANS: the rules (netlify/functions/_lib/invhold.js and srvjobs.js use the same file) -->
 <script src="liennotice-core.js"></script>   <!-- /*LIENNOTICE*/ core: the lien notice rules (netlify/functions/_lib/liennotice.js uses the same file) -->   <!-- patch ONESOURCE: the shared rules (netlify/functions/portal.js uses the same file) -->

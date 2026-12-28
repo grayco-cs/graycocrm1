@@ -15,6 +15,7 @@ const A = await H.computer('one', { build }), P = A.page(); await P.setViewportS
 await H.waitFor(A, () => (window._crm && window._crm.invoices || []).length >= 7 && window._gcYearMoney && window._gcFpMoney && window._gcDP2 && window._gcExp2, null, 60000);
 const shot = async n => { if (OUT) await P.screenshot({ path: path.join(OUT, WHEN + '_' + n + '.png') }); };
 await A.ev(async () => { await window._gcRefreshSpend(); await new Promise(r => setTimeout(r, 1800)); });
+await H.waitFor(A, () => document.readyState === 'complete' && window._gcJobMoneyTiles && window.GCOneSrc, null, 90000);   /* a busy computer: the whole page first */
 /* 1. the numbers behind the screens */
 Object.assign(T, await A.ev(async ids => {
   const o = {}, put = (n, f) => { o[n] = {}; ids.forEach(k => { try { const v = f(k); o[n][k] = Math.round(v * 100) / 100; } catch (e) { o[n][k] = 'ERR ' + e.message; } }); }, P = window._crm.projects, p = k => P.find(x => x.id === k);
