@@ -338,7 +338,10 @@ function rulesOf(v){
     out.rules[kind] = { on: r.on === true, paused: r.paused === true, cap: cap >= 1 && cap <= 200 ? cap : 10, waitH: isFinite(w) && w >= 0 && w <= 168 ? w : 1, customerOk: r.customerOk === true, by: s(r.by), at: s(r.at) }; });
   return out;
 }
+const POST_WHY = 'A marketing post always waits for an Admin or the Marketing Manager.';   /* patch MKTEITHER */
+function postKind(k){ return require('./mktpost.js').isPost(low(k)); }
 function ruleProblem(kind, r){
+  if (postKind(kind)) return POST_WHY;
   const rk = R.riskOf({ kind: kind });
   if (rk.level === 'high') return 'High-risk kinds (' + rk.why + ') are never auto-approved.';
   if (r.on && R.audience({ kind: kind }) === 'customer' && r.customerOk !== true) return 'This goes to customers — tick "Yes, send these to customers without a person" to turn it on.';
@@ -371,7 +374,7 @@ async function logRule(e){ try { await D.kvListUpdate(RLOG, function(l){ return 
 function dayC(ms){ try { return new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); } catch (e) { return new Date(ms).toISOString().slice(0, 10); } }
 /* the 15-minute sweep (approval-escalate.js): each waiting ✅ Approvals item whose kind has a rule ON goes like an approval */
 function ruleFits(x, rule, now){
-  if (!x || x.status !== 'waiting' || x.onHold || x.noSendAsk || x.autoFailed || (x.meta && x.meta.january === true)) return false;
+  if (!x || x.status !== 'waiting' || x.onHold || x.noSendAsk || x.autoFailed || (x.meta && x.meta.january === true) || postKind(x.kind) /* patch MKTEITHER: a rule saved before never posts */) return false;
   if (!rule || !rule.on || rule.paused) return false;
   if (R.riskOf(x).level === 'high') return false;
   if (R.audience(x) === 'customer' && rule.customerOk !== true) return false;
@@ -439,7 +442,7 @@ function ruleKinds(seen){
   const ks = {}; arr(seen).forEach(function(k){ ks[low(k)] = 1; });
   try { require('./office-kinds.js').OFFICE_KINDS.forEach(function(k){ ks[k] = 1; }); } catch (e) {}
   try { Object.keys(require('./auto-queue.js').KINDS).forEach(function(k){ ks[k] = 1; }); } catch (e) {}
-  return Object.keys(ks).filter(Boolean).sort().map(function(k){ const rk = R.riskOf({ kind: k }); return { kind: k, risk: rk.level, why: rk.why, customer: R.audience({ kind: k }) === 'customer', allowed: rk.level !== 'high' }; });
+  return Object.keys(ks).filter(Boolean).sort().map(function(k){ const rk = R.riskOf({ kind: k }); return { kind: k, risk: rk.level, why: postKind(k) ? POST_WHY : rk.why, customer: R.audience({ kind: k }) === 'customer', allowed: rk.level !== 'high' && !postKind(k) }; });
 }
 
 module.exports = { CARDS, RULES, RLOG, ROLES, ROLE_LABEL, D, roleOf, toCard, cleanCard, addCard, cardStatus, resolveCard, report, extraItems, routeCard, peopleByRole, inbox, act, batch,

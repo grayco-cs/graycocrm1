@@ -14,6 +14,9 @@ const POSTS = { social_post: 1, soc_week: 1, mkt_postretry: 1 };
 const ASKED = 'This customer asked us not to post their job.';
 const NET = { facebook: 'Facebook', instagram: 'Instagram', gbp: 'Google', tiktok: 'TikTok', linkedin: 'LinkedIn' };
 const WARN = { price: 'The words mention a price or an offer. Check it before it goes out.', insurance: 'The words mention insurance. Check them before it goes out.', customer: 'It uses what a customer said or wrote. Check it before it goes out.' };
+/* the network gave no answer (slow, or we were cut off): it may be out, so nobody is told "not posted" and nothing is sent again by itself */
+const UNSURE = 'No answer came back, so it may be out already';
+function unsure(e){ return /no answer|may be out|HTTP 5\d\d|timed? ?out|aborted/i.test(s(e)); }
 const NKEY = 'gc_mkt_notice', AQ = 'gc_approval_queue', FRESH_MS = 5 * 864e5;
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -48,6 +51,8 @@ function whenL(t){
 }
 function textOf(rec, net){ const v = (rec.versions || {})[net]; return s((v && SC().captionFor(net, v)) || rec.caption); }
 function jobOf(rec, projects){ const id = s(rec.picJob) || s(rec.jobId); return id ? arr(projects).find(function(p){ return p && s(p.id) === id; }) || null : null; }
+/* a short mark of what a card shows: the words, the picture, where and when */
+function sig(recs){ return require('crypto').createHash('sha1').update(JSON.stringify(arr(recs).map(function(r){ return [s(r.id), arr(r.networks).map(function(n){ return [n, textOf(r, n)]; }), s(r.caption), s(r.photoRef), s(r.videoRef), s(r.scheduleAt)]; }))).digest('hex').slice(0, 12); }
 /* what the approver sees of each post: the picture, the words, where and when, and the plain lines */
 async function view(recs, doc, projects, flags){
   const out = [];
@@ -57,16 +62,17 @@ async function view(recs, doc, projects, flags){
     out.push({ id: s(rec.id), title: s(rec.title), text: text, first: netL(first), more: more, ref: s(rec.photoRef), image: rec.photoRef ? await M().signRef(rec.photoRef, 7 * 86400) : '', hasVideo: !!s(rec.videoRef),
       video: /^https:\/\/crm\.grayco-cs\.com\/img\//.test(s(rec.videoRef)) ? s(rec.videoRef) : rec.videoRef ? await M().signRef(rec.videoRef, 7 * 86400) : '', nets: nets.map(netL), when: s(rec.scheduleAt), asked: askedNot(doc, jobOf(rec, projects)) ? ASKED : '' });
   }
-  return { at: iso(), posts: out, warn: arr(flags).map(function(f){ return WARN[f]; }).filter(Boolean) };
+  return { at: iso(), sig: sig(recs), posts: out, warn: arr(flags).map(function(f){ return WARN[f]; }).filter(Boolean) };
 }
 
 /* ── what really happened to a post, in plain words → { state: posted | failed | off | later | held, say, retry, posted } ── */
 function plainErr(e){ return s(e).replace(/^Ayrshare:\s*/i, '').replace(/\s*\((?:META|GBP|AYRSHARE)_[^)]*\)/g, '').replace(/\s*\([A-Z_]{4,}[^)]*\)/g, '').replace(/[.\s]+$/, '').slice(0, 220); }
 function sayOne(rec, now){
-  const nets = arr(rec.networks), res = rec.results || {}, ok = nets.filter(function(n){ return res[n] && res[n].ok; }), off = nets.filter(function(n){ return res[n] && !res[n].ok && (res[n].manual || res[n].notLinked); }), bad = nets.filter(function(n){ return res[n] && !res[n].ok && off.indexOf(n) < 0; });
+  const nets = arr(rec.networks), res = rec.results || {}, ok = nets.filter(function(n){ return res[n] && res[n].ok; }), off = nets.filter(function(n){ return res[n] && !res[n].ok && (res[n].manual || res[n].notLinked); }), unk = nets.filter(function(n){ return res[n] && !res[n].ok && off.indexOf(n) < 0 && unsure(res[n].error); }), bad = nets.filter(function(n){ return res[n] && !res[n].ok && off.indexOf(n) < 0 && unk.indexOf(n) < 0; });
   const why = bad.map(function(n){ return plainErr(res[n].error); }), same = bad.length > 1 && why[0] && why.every(function(e){ return e === why[0]; });   /* the same reason twice is said once */
   const errs = same ? [names(bad.map(netL)) + ' (' + why[0] + ')'] : bad.map(function(n, i){ return netL(n) + (why[i] ? ' (' + why[i] + ')' : ''); }), offSay = off.length ? names(off.map(netL)) + (off.length > 1 ? ' are' : ' is') + ' not connected yet' : '';
-  if (rec.status === 'posted' || ok.length) return { state: 'posted', posted: true, retry: !!(bad.length || off.length), say: 'Posted on ' + names(ok.length ? ok.map(netL) : nets.map(netL)) + '.' + (errs.length ? ' Not posted on ' + names(errs) + '.' : '') + (offSay ? ' ' + offSay + '.' : '') };
+  if (rec.status === 'posted' || ok.length) return { state: 'posted', posted: true, retry: !!(bad.length || off.length || unk.length), say: 'Posted on ' + names(ok.length ? ok.map(netL) : nets.map(netL)) + '.' + (errs.length ? ' Not posted on ' + names(errs) + '.' : '') + (unk.length ? ' No answer from ' + names(unk.map(netL)) + ': look there before you press Try again.' : '') + (offSay ? ' ' + offSay + '.' : '') };
+  if (rec.status === 'failed' && (unk.length || (!bad.length && unsure(rec.lastError)))) return { state: 'failed', retry: true, unsure: true, say: 'No answer from ' + names((unk.length ? unk : nets).map(netL)) + '. It may be out already. Look at our page first, and press Try again only if it is not there.' + (errs.length ? ' Not posted on ' + names(errs) + '.' : '') };
   if (rec.status === 'failed') return { state: 'failed', retry: true, say: 'Not posted: ' + (errs.length ? names(errs) : plainErr(rec.lastError).replace(/^Not posted:\s*/i, '') || 'the network did not take it') + (offSay ? '. ' + offSay : '') + '.' };
   if (rec.needsManual || (off.length && off.length === nets.length)) return { state: 'off', retry: true, say: 'Not posted: ' + (offSay || names(nets.map(netL)) + (nets.length > 1 ? ' are' : ' is') + ' not connected yet') + '. Connect ' + (nets.length > 1 ? 'them' : 'it') + ' in Marketing, Connect, then press Try again.' };
   if (rec.status === 'expired') return { state: 'off', say: 'Not posted: its day has passed.' };
@@ -98,10 +104,12 @@ async function afterYes(item, o){
   if (off && r && /^(soon|later)$/.test(r.state)) return { state: 'held', say: 'Approved, not posted: scheduled posts are switched off in Automations.', at: iso() };
   return r ? Object.assign(r, { at: iso() }) : null;
 }
+/* only a post that had its yes and did not (all) go out; never one taken back to a draft, or on its way right now */
+function again(p){ return /^(approved|failed|posted)$/.test(s(p.status)) && sayOne(p, nowFn()).retry === true; }
 /* "Try again" on a post that did not go out: only what failed or was not connected; once it is out it does nothing */
 async function retry(item, me){
-  const ids = recsOf(await M().readDoc(), item).filter(function(p){ return sayOne(p, nowFn()).retry; }).map(function(p){ return s(p.id); }), H = require('./holpost.js'), cards = [];
-  if (ids.length) await M().update(function(d){ const ch = []; cards.length = 0; ids.forEach(function(id){ const r = M()._get(d, 'posts', id); if (!r || r.status === 'posting' || H.passed(r, nowFn())) return; const res = {}; Object.keys(r.results || {}).forEach(function(n){ if (r.results[n] && r.results[n].ok) res[n] = r.results[n]; });
+  const ids = recsOf(await M().readDoc(), item).filter(again).map(function(p){ return s(p.id); }), H = require('./holpost.js'), cards = [];
+  if (ids.length) await M().update(function(d){ const ch = []; cards.length = 0; ids.forEach(function(id){ const r = M()._get(d, 'posts', id); if (!r || !again(r) || H.passed(r, nowFn())) return; const res = {}; Object.keys(r.results || {}).forEach(function(n){ if (r.results[n] && r.results[n].ok) res[n] = r.results[n]; });
     if (r.retryAppr) cards.push(s(r.retryAppr)); r.results = res; r.status = 'approved'; r.approvedBy = s(me.by); r.approvedEmail = low(me.email); r.approvedAt = iso(); r.autoApproved = false; r.needsManual = false; r.lastError = ''; r.claim = ''; r.heldPause = ''; r.scheduleAt = iso(nowFn() - 1000); r.netAt = null; ch.push(['posts', id]); }); return ch; });
   const out = await afterYes(item), at = iso(), good = out && out.state === 'posted' && !out.retry;
   await core().kvListUpdate(AQ, function(l){ let n = 0; l.forEach(function(x){ if (!x) return; if (s(x.id) === s(item.id)) { x.post = out; x.updatedAt = at; n++; } if (good && x.status === 'waiting' && s(x.kind) === 'mkt_postretry' && ids.indexOf(s((x.meta || {}).recId)) >= 0) { x.status = 'expired'; x.expiredAt = at; x.updatedAt = at; x.note = 'It went out: ' + s(me.by) + ' pressed Try again.'; n++; } }); return n ? { list: l } : null; });
@@ -138,10 +146,20 @@ async function rebuild(item, doc, projects){
 }
 function put(x, c){ x.html = c.html; x.text = s(c.html).replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').slice(0, 4000); if (c.title) x.title = c.title; if (c.to) x.to = c.to; x.flags = c.flags; x.meta = Object.assign({}, x.meta || {}, c.meta, { flags: c.flags, neverAuto: true, mmOk: true }); x.mmOk = true; x.steps = ['admin']; x.step = 'admin'; delete x.holder; delete x.byClick; delete x.trustAuto; }
 
+/* right before a yes: is the record still what the card shows, and what this person has on the screen (seen)? If not, the card is made new and
+   he looks again → { item } (the new card); null = nothing changed */
+async function changed(item, seen){
+  const doc = await M().readDoc(), l = recsOf(doc, item), m = item.meta || {}; if (!l.length || s(item.status) !== 'waiting') return null;
+  const now = sig(l), card = s((m.view || {}).sig); if ((!card || card === now) && (!s(seen) || s(seen) === now)) return null;
+  let data = {}, c = null; try { data = await M().crmData(['projects']); c = await rebuild(item, doc, data.projects); } catch (e) { c = null; } if (!c || c.error) return {};
+  const at = iso(), r = await core().kvListUpdate(AQ, function(q){ const x = q.find(function(y){ return y && s(y.id) === s(item.id); }); if (!x || x.status !== 'waiting') return { list: null, result: x }; put(x, c); x.updatedAt = at; return { list: q, result: x }; });
+  return { item: r && r.result };
+}
 /* every 15 minutes: a card made before this change (or with an old picture link) gets the new shape; nothing is sent */
 async function freshen(){
-  const cur = await core().kvListRead(AQ), l = arr(cur && cur.list).filter(function(x){ return x && x.status === 'waiting' && isPost(x) && !(x.meta && x.meta.view && nowFn() - (Date.parse(x.meta.view.at) || 0) < FRESH_MS); }).slice(0, 12); if (!l.length) return 0;
-  const doc = await M().readDoc(), data = await M().crmData(['projects']), by = {};
+  const cur = await core().kvListRead(AQ), w = arr(cur && cur.list).filter(function(x){ return x && x.status === 'waiting' && isPost(x); }); if (!w.length) return 0;
+  const doc = await M().readDoc(), l = w.filter(function(x){ const v = x.meta && x.meta.view; return !v || nowFn() - (Date.parse(v.at) || 0) >= FRESH_MS || (recsOf(doc, x).length && v.sig !== sig(recsOf(doc, x))); }).slice(0, 12); if (!l.length) return 0;   /* + one whose words, picture or time changed on another screen */
+  const data = await M().crmData(['projects']), by = {};
   for (const x of l) { try { const c = await rebuild(x, doc, data.projects); if (c && !c.error) by[s(x.id)] = c; } catch (e) {} }
   if (!Object.keys(by).length) return 0;
   await core().kvListUpdate(AQ, function(q){ let n = 0; q.forEach(function(x){ const c = x && by[s(x.id)]; if (!c || x.status !== 'waiting') return; put(x, c); n++; }); return n ? { list: q } : null; });
@@ -167,4 +185,4 @@ async function notice(now, o){
 /* the 15-minute run (mkt-scheduled.js) */
 async function scheduled(){ const out = {}; try { out.fresh = await freshen(); } catch (e) { out.freshError = s(e && e.message); } try { out.notice = await notice(); } catch (e) { out.noticeError = s(e && e.message); } return out; }
 
-module.exports = { POSTS: POSTS, ASKED: ASKED, WARN: WARN, isPost: isPost, askedNot: askedNot, autoOn: autoOn, asMarketing: asMarketing, view: view, say: say, whenL: whenL, afterYes: afterYes, retry: retry, edit: edit, freshen: freshen, notice: notice, scheduled: scheduled, NKEY: NKEY, _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; } };
+module.exports = { POSTS: POSTS, ASKED: ASKED, WARN: WARN, isPost: isPost, changed: changed, unsure: unsure, UNSURE: UNSURE, askedNot: askedNot, autoOn: autoOn, asMarketing: asMarketing, view: view, say: say, whenL: whenL, afterYes: afterYes, retry: retry, edit: edit, freshen: freshen, notice: notice, scheduled: scheduled, NKEY: NKEY, _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; } };

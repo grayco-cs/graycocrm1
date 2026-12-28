@@ -137,7 +137,7 @@ async function approvalsFor(onlyPosts){
   return q.filter(function(x){ return x && (MKT_APPR[x.kind] || PO.isPost(x)) && (!onlyPosts || PO.isPost(x)) && (x.status === 'waiting' || Date.parse(x.updatedAt || 0) > Date.now() - 14 * 864e5); }).slice(-80)
     .map(function(x){ const post = PO.isPost(x), v = post && x.meta && x.meta.view, a = (x.approvals || []).slice(-1)[0] || {};
       return { id: x.id, kind: x.kind, title: mmTitle(x), to: x.kind === 'mkt_giveaway' ? 'the winner' : x.to, subject: x.kind === 'mkt_campaign' || x.kind === 'mkt_giveaway' ? '' : x.subject, html: HTML_OK[x.kind] || PO.isPost(x) ? x.html : '', status: x.status, mine: post || x.mmOk === true, flags: x.flags || [], createdAt: x.createdAt, decidedBy: a.role || (x.status === 'rejected' && x.rejectedBy ? 'person' : ''),
-        post: post, view: v || null, warn: (v && v.warn) || [], done: post ? x.post || null : undefined, who: post ? (x.status === 'rejected' ? x.rejectedBy : a.by) || '' : '', at: post ? (x.status === 'rejected' ? x.rejectedAt : a.at) || '' : '', reason: post && x.status === 'rejected' ? x.reason || '' : '' }; });
+        post: post, view: v || null, warn: (v && v.warn) || [], done: post ? x.post || null : undefined, why: post && x.kind === 'mkt_postretry' ? String((x.meta || {}).why || '') : '', unsure: !!(post && x.meta && x.meta.unsure), who: post ? (x.status === 'rejected' ? x.rejectedBy : a.by) || '' : '', at: post ? (x.status === 'rejected' ? x.rejectedAt : a.at) || '' : '', reason: post && x.status === 'rejected' ? x.reason || '' : '' }; });
 }
 /* the post's own words are public words: the redaction (phone / house numbers) must not change what he reads and edits */
 function redactPosts(items){ return MM.redact(items).map(function(x, i){ if (items[i].post) { x.view = items[i].view; x.done = items[i].done; } return x; }); }
@@ -146,7 +146,7 @@ async function postOps(op, body, who, headers, onlyPosts){
   if (op === 'mm_approvals') return reply(200, headers, { ok: true, items: redactPosts(await approvalsFor(onlyPosts)) });
   const d = String(body.decision || ''); if (['approve', 'reject', 'editpost', 'retrypost'].indexOf(d) < 0) return reply(400, headers, { ok: false, error: 'approve or reject' });
   if (onlyPosts) { const q = ((await core().kvListRead('gc_approval_queue')) || {}).list || [], x = q.find(function(y){ return y && String(y.id) === String(body.id || ''); }); if (!x || !PO.isPost(x)) return reply(403, headers, { ok: false, error: 'This one needs an admin.' }); }
-  const a = await core().approvalAction({ op: d, id: String(body.id || ''), reason: String(body.reason || '').slice(0, 400), device: body.device, postId: body.postId, text: body.text, photoRef: body.photoRef }, who), o = MM.redact(a.out);
+  const a = await core().approvalAction({ op: d, id: String(body.id || ''), reason: String(body.reason || '').slice(0, 400), device: body.device, postId: body.postId, text: body.text, photoRef: body.photoRef, seen: body.seen }, who), o = MM.redact(a.out);
   if (a.out && a.out.item && PO.isPost(a.out.item) && o.item) { o.item.meta = Object.assign({}, o.item.meta || {}, { view: (a.out.item.meta || {}).view }); }
   return reply(a.status, headers, o);
 }

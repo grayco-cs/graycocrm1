@@ -52,8 +52,8 @@ function tools(x, p){ return '<button type="button" class="gcpc-l" data-gcpc-a="
 /* the same text for the same data: a list that draws again leaves the card alone */
 function html(x){
   css(); var v = view(x), many = v.posts.length > 1, m = x.meta || {}, can = may() && x.status === 'waiting', edit = can && !!s((v.posts[0] || {}).id);
-  return '<div class="gcpc" data-gcpc="' + esc(x.id) + '">' +
-    (x.kind === 'mkt_postretry' ? '<p class="gcpc-f bad">This one did not go out' + (s(m.why || x.lastError) ? ': ' + esc(s(m.why || x.lastError).replace(/\s*\([A-Z_]{4,}[^)]*\)/g, '').replace(/[.\s]+$/, '')) : '') + '. Approve sends it again.</p>' : '') +
+  return '<div class="gcpc" data-gcpc="' + esc(x.id) + '" data-sig="' + esc((x.view || m.view || {}).sig) + '">' +
+    (x.kind === 'mkt_postretry' ? '<p class="gcpc-f bad">' + (m.unsure || x.unsure ? 'No answer came back, so it may be out already. Look at our page first. Approve sends it again.</p>' : 'This one did not go out' + (s(m.why || x.why || x.lastError) ? ': ' + esc(s(m.why || x.why || x.lastError).replace(/\s*\([A-Z_]{4,}[^)]*\)/g, '').replace(/[.\s]+$/, '')) : '') + '. Approve sends it again.</p>') : '') +
     v.posts.map(function(p){ var t = later(p), a = s(p.asked);
       return '<div class="gcpc-p">' + pic(p) + '<div class="gcpc-t"><h4>' + esc(p.title || 'Post') + '</h4><p class="gcpc-w">' + esc(p.text) + '</p>' +
         arr(p.more).map(function(o){ return '<details class="gcpc-m"><summary>Words for ' + esc(o.net) + '</summary><p class="gcpc-w">' + esc(o.text) + '</p></details>'; }).join('') +
@@ -159,7 +159,7 @@ function onClick(ev){
   ev.preventDefault(); ev.stopPropagation();
   var a = b.getAttribute('data-gcpc-a'), c = b.closest('[data-gcpc]'), r = b.closest('[data-gcpc-s]'), id = c ? c.getAttribute('data-gcpc') : r ? r.getAttribute('data-gcpc-s') : SH ? SH.id : '';
   if (b.hasAttribute('data-gcpc-pic')) return save({ photoRef: b.getAttribute('data-gcpc-pic') });
-  if (a === 'yes') return decide(id, 'approve');
+  if (a === 'yes') return decide(id, 'approve', { seen: s(c && c.getAttribute('data-sig')) });   /* what is on his screen: when it changed since, the server shows him the new one first */
   if (a === 'back' || a === 'words' || a === 'picture') return edit(id, a, b.getAttribute('data-p'));
   if (a === 'shut') { if (SH && SH.back) { SH = { id: SH.id, m: 'card' }; return sheet(); } return shut(); }
   if (a === 'save') return save({ text: SH.draft });

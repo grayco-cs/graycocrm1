@@ -281,12 +281,13 @@ async function onApproved(item){
   const m = item.meta || {}, coll = m.coll || MKT_KINDS[item.kind], id = s(m.recId);
   if (coll === 'posts') { try { const h0 = get(await readDoc(), 'posts', id); if (require('./holpost.js').passed(h0, nowFn())) return { ok: false, error: 'That day has passed, so this holiday post was not posted.' }; } catch (e) {} }   /* patch HOLPOST */
   const last = (item.approvals || []).slice(-1)[0] || {};
+  if (PO().isPost(item) && (last.auto === true || low(last.role) === 'auto')) return { ok: false, error: 'A post waits for an Admin or the Marketing Manager.' };   /* patch MKTEITHER */
   let edited = false;   /* patch MKTFIX */
   const r = await update(function(d){
     const rec = get(d, coll, id); if (!rec) return null;
     if (/^edited:/.test(s(rec.apprId))) { edited = true; return null; }   /* patch MKTFIX: changed after it was sent for approval (_lib/mm.js) */
+    if (coll === 'posts' && /^(posting|posted)$/.test(s(rec.status))) return null;   /* patch MKTEITHER: the same yes heard twice: it is on its way or out already */
     rec[stKey(coll)] = 'approved'; rec.approvedBy = s(last.by) || 'admin'; rec.approvedEmail = s(last.email); rec.approvedAt = nowIso(); rec.apprId = s(item.id);
-    if (coll === 'posts' && item.editedAt && s(item.text)) { rec.caption = s(item.text); delete rec.versions; }
     if (coll === 'campaigns' && item.editedAt) { rec.subject = s(item.subject) || rec.subject; rec.approvedHtml = String(item.html || ''); }
     if (coll === 'posts' && !rec.scheduleAt) rec.scheduleAt = nowIso();
     if (coll === 'posts' && rec.cal) {   /* patch POSTCAL: a retry forgets only what failed; a yes that came after the post's time gets the next good time */
@@ -394,7 +395,7 @@ async function publishPost(rec){
     return { manual: true };
   }
   const claim = 'p' + crypto.randomBytes(5).toString('hex');
-  const c1 = await update(function(d){ const r = get(d, 'posts', rec.id); if (!r || !(r.status === 'approved' || (r.status === 'posting' && nowFn() - Date.parse(r.claimAt || 0) > 10 * 60e3))) return null; r.status = 'posting'; r.claim = claim; r.claimAt = nowIso(); return [['posts', r.id]]; });
+  const c1 = await update(function(d){ const r = get(d, 'posts', rec.id); if (!r || r.status !== 'approved') return null; r.status = 'posting'; r.claim = claim; r.claimAt = nowIso(); r.tried = want.filter(function(n){ return st[n] && !(r.results && r.results[n] && r.results[n].ok); }); return [['posts', r.id]]; });
   const mine = get(c1.doc, 'posts', rec.id);
   if (!mine || mine.claim !== claim) return { skipped: 'busy' };
   const img = mine.photoRef ? await signRef(mine.photoRef, 3600) : '';
@@ -423,12 +424,21 @@ function calStatus(r, err){
   if (left.length) return;
   if (ok) r.status = 'posted'; else if (errs.length) { r.status = 'failed'; r.lastError = r.lastError || err; } else r.needsManual = true;
 }
+/* patch MKTEITHER: the server stopped while a post was going out: it may be out already, so it is never sent again by itself. A person looks at
+   the page, then presses Try again. The claim stays: if that first run is only slow, its answer still counts. */
+async function cutOff(p){
+  await update(function(d){ const r = get(d, 'posts', p.id); if (!r || r.status !== 'posting' || r.claim !== p.claim) return null; const nets = (arr(r.tried).length ? arr(r.tried) : arr(r.networks)).filter(function(n){ return !(r.results && r.results[n]); });
+    r.results = Object.assign({}, r.results || {}); nets.forEach(function(n){ r.results[n] = { ok: false, error: PO().UNSURE, at: nowIso() }; });
+    if (r.cal) { r.status = 'approved'; calStatus(r, PO().UNSURE); } else { r.status = arr(r.networks).some(function(n){ return r.results[n] && r.results[n].ok; }) ? 'posted' : 'failed'; r.lastError = PO().UNSURE; } return [['posts', r.id]]; });
+  return { id: p.id, unsure: true };
+}
 /* one approved post whose time came → what happened, or null (patch MKTEITHER: also called right after a person's yes) */
 async function postOne(p, now){
+  if (p.status === 'posting') return now - (Date.parse(p.claimAt) || 0) > 10 * 60e3 ? await cutOff(p) : null;
   if (require('./holpost.js').passed(p, now) || soc().tooLate(p, now)) return null;   /* patch HOLPOST: a late holiday greeting never posts */
   if (p.needsManual && now - (Date.parse(p.scheduleAt || p.approvedAt || p.updatedAt || p.at) || 0) > 2 * 864e5) return null;   /* patch FBLINK: the day Facebook is linked, old copy-and-paste posts do not all go out at once */
   if (p.vetoUntil && Date.parse(p.vetoUntil) > now) return null;   /* patch SOC: stage 3 — the 24-hour veto window */
-  if ((p.status === 'approved' || p.status === 'posting') && (!p.scheduleAt || Date.parse(p.scheduleAt) <= now) && !(p.needsManual && !social().status().any)) {
+  if (p.status === 'approved' && (!p.scheduleAt || Date.parse(p.scheduleAt) <= now) && !(p.needsManual && !social().status().any)) {
     if (p.cal) {   /* patch POSTCAL: only when one of its networks is due, and never within 3 hours of another post (read again: one may have just gone out) */
       if (p.status === 'approved' && !PC().dueNets(p, now).length) return null;
       if (PC().tooSoon(p, recs(await readDoc(), 'posts'), nowFn())) return { id: p.id, later: true };
@@ -452,7 +462,7 @@ async function postNow(ids){
 }
 /* patch MKTEITHER: a post that was let through by itself before (stage 3) goes back to a person while the switch is off */
 async function backToPeople(doc){
-  const l = recs(doc, 'posts').filter(function(p){ return p.autoApproved === true && p.status === 'approved' && !Object.keys(p.results || {}).length; }); if (!l.length || await PO().autoOn()) return 0;
+  const l = recs(doc, 'posts').filter(function(p){ return (p.autoApproved === true || (/^auto/i.test(s(p.approvedBy)) && !s(p.approvedEmail))) && p.status === 'approved' && !Object.keys(p.results || {}).length; }); if (!l.length || await PO().autoOn()) return 0;
   const weeks = {}, single = []; l.forEach(function(p){ if (s(p.socWeek) && get(doc, 'socweeks', p.socWeek)) weeks[p.socWeek] = 1; else single.push(p.id); });
   await update(function(d){ const ch = [], off = function(c, id){ const r = get(d, c, id); if (!r) return; r.status = 'draft'; r.approvedBy = ''; r.approvedAt = ''; r.autoApproved = false; r.vetoUntil = ''; r.heldPause = ''; r.lastError = ''; ch.push([c, id]); }; l.forEach(function(p){ off('posts', p.id); }); Object.keys(weeks).forEach(function(w){ off('socweeks', w); }); return ch; });
   const who = { email: 'autopilot@grayco-cs.com', role: 'admin' }, core = require('../portal.js')._core;

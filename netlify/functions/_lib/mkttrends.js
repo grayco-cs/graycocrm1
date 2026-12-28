@@ -457,9 +457,10 @@ async function surfaceFailures(){
     const qid = 'appr_mkt_retry_' + p.id + '_' + ((+p.retries || 0) + 1);
     const res = p.results || {}, nets = Object.keys(res).filter(function(k){ return res[k] && !res[k].ok && !res[k].manual; });
     let view = null; try { view = await require('./mktpost.js').view([p], doc, await pj(), []); } catch (e) {}   /* patch MKTEITHER */
-    const ok = await core.queueApproval({ steps: ['admin'], noTodo: true, id: qid, kind: 'mkt_postretry', title: '⚠️ Post did not go out — ' + s(p.title || 'social post') + ' (' + (nets.join(', ') || 'post') + ')', pid: s(p.jobId), jobName: s(p.jobName), pm: null, to: nets.join(' · '),
-      subject: 'Retry: ' + s(p.title || 'social post'), html: '<p><b>' + esc(p.title || 'Social post') + '</b> was approved but did not post.</p><p>Error: ' + esc(p.lastError || 'unknown') + '</p><p>Approve = try again now (only the platforms that failed). ✕ = give up (the Ready-to-post text stays in Marketing).</p><div>' + esc(p.caption).replace(/\n/g, '<br>') + '</div>',
-      attachments: [], meta: { recId: p.id, coll: 'posts', retry: true, neverAuto: true, view: view, why: s(p.lastError) }, mmOk: true });
+    const uns = require('./mktpost.js').unsure(p.lastError);   /* no answer came back: nobody is told it did not go out */
+    const ok = await core.queueApproval({ steps: ['admin'], noTodo: true, id: qid, kind: 'mkt_postretry', title: (uns ? '⚠️ Did this post go out? Look first — ' : '⚠️ Post did not go out — ') + s(p.title || 'social post') + ' (' + (nets.join(', ') || 'post') + ')', pid: s(p.jobId), jobName: s(p.jobName), pm: null, to: nets.join(' · '),
+      subject: 'Retry: ' + s(p.title || 'social post'), html: '<p><b>' + esc(p.title || 'Social post') + '</b> ' + (uns ? 'was approved. No answer came back, so it may be out already. Look at our page before you send it again.</p>' : 'was approved but did not post.</p><p>Error: ' + esc(p.lastError || 'unknown') + '</p>') + '<p>Approve = try again now (only the platforms that failed). ✕ = give up (the Ready-to-post text stays in Marketing).</p><div>' + esc(p.caption).replace(/\n/g, '<br>') + '</div>',
+      attachments: [], meta: { recId: p.id, coll: 'posts', retry: true, neverAuto: true, view: view, unsure: uns, why: uns ? require('./mktpost.js').UNSURE : s(p.lastError) }, mmOk: true });
     if (ok) { n++; await M.update(function(d){ const r = M._get(d, 'posts', p.id); if (!r || r.status !== 'failed') return null; r.retryAppr = qid; r.retryFor = r.claimAt; r.retries = (+r.retries || 0) + 1; r.apprId = qid; return [['posts', p.id]]; }); }
   }
   return { queued: n };

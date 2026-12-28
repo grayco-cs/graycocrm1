@@ -3434,6 +3434,7 @@ async function approvalAction(body, who){
      after a real edit — the edit comes with the resubmit (body.edit, applied here) or was saved after the send-back; never by itself. */
   if (op === 'resubmit') {
     if (it0.status !== 'rejected') return { status: 200, out: { ok: true, unchanged: true, item: it0 } };
+    if (postCard) return { status: 409, out: { ok: false, error: 'Fix the post in Marketing and send it for approval again.' } };   /* patch MKTEITHER */
     if (it0.noResubmit || it0.spam) return { status: 409, out: { ok: false, error: 'Archived as spam — it never goes out.' } };
     if (it0.archived) return { status: 409, out: { ok: false, archived: true, error: 'Archived — it never goes out. Restore it first.' } };   /* patch SENTBACK */
     if (s(it0.kind) === 'lead_first_contact') {   /* patch LEADSPAM2: a blocked / spam sender, or a lead that was deleted, never comes back */
@@ -3572,6 +3573,8 @@ async function approvalAction(body, who){
   if (office && !officeAll && !officeStep && !it0.escalated && !it0.officeOk) { try { await escalateDue({ only: id }); } catch (e) {} }   /* patch APOFFICE4: not for her own kinds */
   const upd = async function(fn, check){ return kvListUpdate(AQ_KEY, function(l){ const x = l.find(function(y){ return s(y.id) === id; }); if (!x) return null; const ok = fn(x); if (ok === false) return { list: null, result: x }; x.updatedAt = new Date().toISOString(); return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === id; }); return !!(z && check(z)); }, result: x }; }); };
   if (postCard && op === 'editpost') return MPO.edit(it0, body, me);   /* patch MKTEITHER: change the words or the picture, still waiting */
+  if (postCard && (op === 'edit' || op === 'record' || body.edit || body.noSend === true)) return { status: 409, out: { ok: false, error: 'This page is old. Reload it, then use the buttons on the post.', item: it0 } };   /* the old edit box holds the words of every network in one text */
+  if (postCard && op === 'approve') { const nw = await MPO.changed(it0, body.seen); if (nw) return { status: 409, out: { ok: false, changed: true, error: 'The words, the picture or the time changed. Look at it again, then approve.', item: nw.item || it0 } }; }   /* nobody says yes to words he did not see */
   /* patch LEADSRC: a lead-source card is answered only with its own buttons (✅ GrayCo lead / 👤 own lead; an adjustment: add / none) by the
      Owner / Admin role — never approved, recorded, edited or sent like a customer e-mail */
   if (require('./_lib/leadsrcq.js').handles(it0.kind)) {
@@ -4003,7 +4006,7 @@ async function autoSendOne(id, cfg, nowMs, ro){   /* APPRINBOX: ro = { ok(x), no
   let r = await kvListUpdate(AQ_KEY, function(l){
     const x = l.find(function(y){ return y && s(y.id) === s(id); });
     cqHold = !!x && !CQ().off() && (cqClosed(x, nowMs) || (cqCust(x) && (!trustRun || (x.meta && x.meta.goesAlone === true))));   /* patch INVRULE: an invoice that goes by itself takes its turn too */   /* patch CUST95: nobody clicked → it takes its turn (releaseScheduled), never a burst */
-    if (!x || !(ro && ro.ok ? ro.ok(x) : AA.isDue(x, cfg, nowMs))) return { list: null, result: x };
+    if (!x || require('./_lib/mktpost.js').isPost(x) /* patch MKTEITHER: a post never goes without a person's yes */ || !(ro && ro.ok ? ro.ok(x) : AA.isDue(x, cfg, nowMs))) return { list: null, result: x };
     x.approvals = arr(x.approvals).concat([Object.assign({ step: x.step }, me)]);
     if (trustRun) x.trustRun = { at: at, note: note, rule: s(ro.rule) };   /* patch APPRTRUST: a click / a trusted kind — not an auto-approval */
     else x.autoApproved = ro ? { at: at, note: note, rule: s(ro.rule) } : { at: at, note: note, hours: AA.cfgOf(cfg).hours, dueAt: new Date(AA.dueAt(x, cfg)).toISOString() };

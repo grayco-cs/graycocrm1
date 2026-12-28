@@ -259959,7 +259959,7 @@ add('hr_timekeeping', 'Timekeeping, Clock-In & Location Policy — Consent',
 add('hr_phones_photos', 'Phones, Photos & Social Media Policy',
   title('Phones, Photos & Social Media Policy', 'Job photos belong to the company · customers\' privacy comes first') + info(WHO) +
   h('1. Job photos and videos belong to the company') + li(['Take job photos and videos in the GrayCo app (📸 GrayCo Photos / Field app) so they go straight into the job. If you must use your phone\'s camera, upload them to the job the same day and then delete them from your phone.', 'Photos, videos, moisture maps and reports you make for work are company property and part of the customer\'s file. Do not keep, share or sell them.', 'Never edit a photo to change what it shows. Take the photos your PM asks for — before, during and after — with dates and readings where needed.']) +
-  h('2. Never post a customer\'s home or information') + p('Do not post, share or send to anyone outside the company any photo, video or detail of a customer\'s home, address, house number, people, children, pets, vehicles, license plates, belongings, documents, damage or claim — on social media, in group chats or anywhere else. The company\'s marketing team posts only photos the customer agreed to in writing, with addresses and faces removed.') +
+  h('2. Never post a customer\'s home or information') + p('Do not post, share or send to anyone outside the company any photo, video or detail of a customer\'s home, address, house number, people, children, pets, vehicles, license plates, belongings, documents, damage or claim — on social media, in group chats or anywhere else. The company\'s marketing team picks the job photos the company posts, with addresses and faces removed.') +
   h('3. No insurance or claim talk online') + p('Never post or comment online about a customer, an adjuster, an insurance company, a claim, the cause of a loss, who is at fault or what was paid. Do not argue with reviews or comments — send them to the office.') +
   h('4. Speaking for the company') + p('Only an owner or the marketing manager speaks for the company on social media, to the media or in reviews. If you mention that you work here on your own account, make clear the views are your own.') +
   h('5. Phones on the job') + li(['Keep personal calls, texts and social media to breaks and emergencies. Never use earbuds or headphones where you need to hear warnings, equipment or the customer.', 'Do not record conversations with customers, adjusters or co-workers without your supervisor\'s approval and the other person\'s knowledge.', '<b>Driving:</b> no handheld phone use while driving — no texting, e-mail, the CRM or social media. Use hands-free only where the law allows, and pull over safely when you need the phone.']) +
@@ -260126,7 +260126,7 @@ jd('hr_jd_laborer', 'Laborer / Helper', { reports: 'Foreman / Crew Lead',
   physical: PHYS_FIELD });
 jd('hr_jd_marketing', 'Marketing Manager', { reports: 'Owner', status: 'Full time · pay as set in the offer letter and the CRM pay structure',
   summary: 'Grows the GrayCo companies\' leads and reputation: website, Google, social media, referrals, reviews, events and print — always protecting customers\' privacy.',
-  duties: ['Plan and run marketing for each company (Construction, Mitigation, Environmental) and track leads by source in the CRM.', 'Manage the website, Google Business Profiles, social media and reviews; respond to reviews professionally (never discuss a claim or a customer\'s details).', 'Post job photos only with the customer\'s written consent and with addresses, faces and documents removed.', 'Run referral, partner, coupon and giveaway programs under their written terms; build relationships with agents, adjusters and property managers.', 'Create flyers, door hangers, yard signs and ads; follow the laws on texting, calling and advertising (consent, do-not-call, truthful ads).'],
+  duties: ['Plan and run marketing for each company (Construction, Mitigation, Environmental) and track leads by source in the CRM.', 'Manage the website, Google Business Profiles, social media and reviews; respond to reviews professionally (never discuss a claim or a customer\'s details).', 'Post job photos with addresses, faces and documents removed.', 'Run referral, partner, coupon and giveaway programs under their written terms; build relationships with agents, adjusters and property managers.', 'Create flyers, door hangers, yard signs and ads; follow the laws on texting, calling and advertising (consent, do-not-call, truthful ads).'],
   certs: [['All companies', 'None required; valid driver\'s license']],
   preferred: ['Experience in home services, restoration or construction marketing; Google Ads and Meta ads; basic photo and video editing.'],
   physical: ['Use a computer and phone for long periods; visit jobs (with PPE) to take photos and video; lift up to 25 lb (event materials, signs).', 'Some evenings and weekends for events.'],
@@ -356204,8 +356204,8 @@ function tools(x, p){ return '<button type="button" class="gcpc-l" data-gcpc-a="
 /* the same text for the same data: a list that draws again leaves the card alone */
 function html(x){
   css(); var v = view(x), many = v.posts.length > 1, m = x.meta || {}, can = may() && x.status === 'waiting', edit = can && !!s((v.posts[0] || {}).id);
-  return '<div class="gcpc" data-gcpc="' + esc(x.id) + '">' +
-    (x.kind === 'mkt_postretry' ? '<p class="gcpc-f bad">This one did not go out' + (s(m.why || x.lastError) ? ': ' + esc(s(m.why || x.lastError).replace(/\s*\([A-Z_]{4,}[^)]*\)/g, '').replace(/[.\s]+$/, '')) : '') + '. Approve sends it again.</p>' : '') +
+  return '<div class="gcpc" data-gcpc="' + esc(x.id) + '" data-sig="' + esc((x.view || m.view || {}).sig) + '">' +
+    (x.kind === 'mkt_postretry' ? '<p class="gcpc-f bad">' + (m.unsure || x.unsure ? 'No answer came back, so it may be out already. Look at our page first. Approve sends it again.</p>' : 'This one did not go out' + (s(m.why || x.why || x.lastError) ? ': ' + esc(s(m.why || x.why || x.lastError).replace(/\s*\([A-Z_]{4,}[^)]*\)/g, '').replace(/[.\s]+$/, '')) : '') + '. Approve sends it again.</p>') : '') +
     v.posts.map(function(p){ var t = later(p), a = s(p.asked);
       return '<div class="gcpc-p">' + pic(p) + '<div class="gcpc-t"><h4>' + esc(p.title || 'Post') + '</h4><p class="gcpc-w">' + esc(p.text) + '</p>' +
         arr(p.more).map(function(o){ return '<details class="gcpc-m"><summary>Words for ' + esc(o.net) + '</summary><p class="gcpc-w">' + esc(o.text) + '</p></details>'; }).join('') +
@@ -356311,7 +356311,7 @@ function onClick(ev){
   ev.preventDefault(); ev.stopPropagation();
   var a = b.getAttribute('data-gcpc-a'), c = b.closest('[data-gcpc]'), r = b.closest('[data-gcpc-s]'), id = c ? c.getAttribute('data-gcpc') : r ? r.getAttribute('data-gcpc-s') : SH ? SH.id : '';
   if (b.hasAttribute('data-gcpc-pic')) return save({ photoRef: b.getAttribute('data-gcpc-pic') });
-  if (a === 'yes') return decide(id, 'approve');
+  if (a === 'yes') return decide(id, 'approve', { seen: s(c && c.getAttribute('data-sig')) });   /* what is on his screen: when it changed since, the server shows him the new one first */
   if (a === 'back' || a === 'words' || a === 'picture') return edit(id, a, b.getAttribute('data-p'));
   if (a === 'shut') { if (SH && SH.back) { SH = { id: SH.id, m: 'card' }; return sheet(); } return shut(); }
   if (a === 'save') return save({ text: SH.draft });

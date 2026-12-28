@@ -147,6 +147,10 @@ VIEWS.mmappr = function(){
 """ + t[z:]
 t = ed(t, "> Marketing Manager approves at stage 2 (like the office; flagged drafts and paid ads still go to an admin)</label></div>';", "> Marketing Manager approves review replies and campaigns at stage 2 (flagged drafts and paid ads still go to an admin). Posts he can always approve.</label></div>' +\n    (admin() ? '<div class=\"gmt-card\"><label style=\"display:flex;gap:8px;align-items:center;font-weight:600\"><input type=\"checkbox\" data-a=\"mm-set\" data-k=\"autoPost\"' + (m.autoPost === true ? ' checked' : '') + '><span>Post by itself without a review: <b>' + (m.autoPost === true ? 'On' : 'Off') + '</b></span></label><div class=\"gmt-muted\">Off: every post waits for an Admin or the Marketing Manager. On: ordinary posts and week plans go out by themselves a day after they are made. A post with a price, a customer\\'s words or a holiday still waits.</div></div>' : '');   /* patch MKTEITHER */", 'the switch')
 
+# ── two staff papers still said a customer has to agree first (owner 12/28: "The customers do not have to ok us posting pics") ──
+t = ed(t, "The company\\'s marketing team posts only photos the customer agreed to in writing, with addresses and faces removed.", "The company\\'s marketing team picks the job photos the company posts, with addresses and faces removed.", 'photo policy')
+t = ed(t, "'Post job photos only with the customer\\'s written consent and with addresses, faces and documents removed.'", "'Post job photos with addresses, faces and documents removed.'", 'marketing job description')
+
 # ── the card itself: after the last script ──
 B = '\n<script id="gc-patch-mkteither">\n' + rd('tools/mkteither_block.js') + '</script><!-- /MKTEITHER -->'
 a = t.find('\n<script id="gc-patch-mkteither">')
