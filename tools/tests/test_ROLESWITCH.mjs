@@ -38,7 +38,7 @@ if (/off/.test(PART)) {
   H.cset('users', users({ pm: { active: false } })); H.SS.staff[E('pm')] = { mkt: true }; H.onFn('texts', () => ({ status: 403, body: { ok: false, error: 'This account is not on the GrayCo staff list.' } }));
   const t = Date.now(); let left = null, a = null; while (Date.now() - t < 90e3) { a = await money(p); if (a.gate) { left = Math.round((Date.now() - t) / 1000); break; } await H.sleep(2500); }
   ok('switched off while the page is open: the sign-in screen comes by itself (after ' + left + ' s)', left !== null, a); await shot(p, 'off_open.jpg');
-  await p.page().reload({ waitUntil: 'domcontentloaded' }); await H.waitFor(p, () => !!document.getElementById('gc-auth-gate'), null, 30000); a = await money(p); ok('opened again: the sign-in screen says why', a.gate && /staff list/i.test(a.msg), a); await shot(p, 'off_reload.jpg');
+  await p.page().reload({ waitUntil: 'domcontentloaded' }); await H.waitFor(p, () => !!document.getElementById('gc-auth-gate'), null, 30000); await H.waitFor(p, () => /staff list/i.test((document.getElementById('gc-auth-msg') || {}).textContent || ''), null, 30000).catch(() => {}); a = await money(p); ok('opened again: the sign-in screen says why', a.gate && /staff list/i.test(a.msg), a); await shot(p, 'off_reload.jpg');
   delete H.SS.staff[E('pm')]; H.cset('users', users()); await p.close(); }
 
 if (/away/.test(PART)) {

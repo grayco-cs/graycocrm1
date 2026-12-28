@@ -70,6 +70,7 @@ function wait(w, me, t0){
   if (!ready()) { if (n < 180000) later(function(){ wait(w, me, t0); }, 250); return; }
   later(function(){ if (me !== SEQ) return; try { sessionStorage.removeItem('gc_linkopen'); } catch (e) {} LAST = w.v; try { open(w); } catch (e) { try { console.warn('[GC LINKOPEN]', e && e.message || e); } catch (x) {} } }, 300);
 }
+W.addEventListener('popstate', function(ev){ if (!ev.state && want()) ev.stopImmediatePropagation(); }, true);   /* __GC_PATCH_LINKBACK__: a new link in the address is not the phone's Back */
 W.addEventListener('hashchange', go);
 if (want()) go();
 else { try { var k = JSON.parse(sessionStorage.getItem('gc_linkopen') || 'null'); if (k && k.w && Date.now() - k.at < 180000) wait(k.w, ++SEQ, k.at); } catch (e) {} }
