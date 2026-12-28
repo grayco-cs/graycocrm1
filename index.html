@@ -94852,6 +94852,10 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
   async function idbSet(k,v){ if(window.idbSet){ var _bw; window.__GC_BACKSAVE__=true; try{ _bw=window.idbSet(k,v); } finally{ window.__GC_BACKSAVE__=false; } return await _bw; } if(window._gcRecIDBput) return await window._gcRecIDBput(k,v); }   /* patch BACKSAVE: the refresh's write, not a person's */
 
   var _busy=false, _lastPush={}, _sinceMem='', _doneAt={};   /* patch DATALOAD */
+  /* patch SHOWPASS: lists whose joined copy (made by the upload pass) has something the screen does not show yet */
+  var _show={};
+  function _unseen(key, val){ try{ var cur=window._crm && window._crm[key==='invs'?'invoices':key], m={}; if(!Array.isArray(cur) || !Array.isArray(val)) return; cur.forEach(function(r){ if(r && r.id!=null) m[r.id]=String(r.updatedAt||''); });
+    if(val.some(function(r){ return r && r.id!=null && (!(r.id in m) || String(r.updatedAt||'')>m[r.id]); })) _show[key]=1; }catch(e){} }
 
   // PUSH: upload any list that changed locally (merged with cloud first so it only adds).
   /* APPLAG: one pass at a time (every 12 s; on one bar a pass takes longer — measured, 4–5 passes at once, each reading and
@@ -94885,8 +94889,8 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
             var cloud=(Array.isArray(rows)&&rows.length&&Array.isArray(rows[0].value))?rows[0].value:[];
             try{ if(window._gcScope && Array.isArray(rows) && rows.length) window._gcScope.seen(key, rows[0].value); }catch(_sn){}   /* patch SCOPESTORE */
             val=(window._gcMineLast || window._gcUnionMerge)(key, cloud, val); if(window._gcNewestMoney) val=window._gcNewestMoney(key, val);   /* patch MONEYFLOW: typed while this waited for the cloud */
-            try{ if(window._gcScope && window._gcScope.same(key, val)){ await idbSet(key, val); _lastPush[key]=JSON.stringify(val).length+':'+(Array.isArray(val)?val.length:0); continue; } }catch(_sm){}   /* patch SCOPESTORE: the union is what the cloud has */
-            await idbSet(key, val);
+            try{ if(window._gcScope && window._gcScope.same(key, val)){ await idbSet(key, val); _unseen(key, val); _lastPush[key]=JSON.stringify(val).length+':'+(Array.isArray(val)?val.length:0); continue; } }catch(_sm){}   /* patch SCOPESTORE: the union is what the cloud has */
+            await idbSet(key, val); _unseen(key, val);   /* patch SHOWPASS */
           }catch(e){}
         }
         var _ssr = await fetch(cr.u+'/rest/v1/gc_kv?on_conflict=key',{method:'POST',
@@ -94915,7 +94919,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
       var _mine = CORE.filter(function(k){ return (k!=='projectDocs' || window.__GC_FILES__) && !(window._gcPullSkip && window._gcPullSkip(k)); });
       var _url = cr.u+'/rest/v1/gc_kv?select=key,updated_at&key=in.('+_mine.map(function(k){ return '"'+k+'"'; }).join(',')+')';
       var _urlAll = _url;
-      if(_since){ var _sl = Date.parse(_since); _url += '&updated_at=gt.'+encodeURIComponent(_sl ? new Date(_sl - 180000).toISOString() : _since); }   /* patch LATELAND: 3 minutes back (time stamps only; a version laid in already is not downloaded again) */
+      if(_since){ var _sl = Date.parse(_since); _url += '&updated_at=gt.'+encodeURIComponent(_sl ? new Date(_sl - 600000).toISOString() : _since); }   /* patch SHOWPASS: 10 minutes back, not 3 */   /* patch LATELAND: 3 minutes back (time stamps only; a version laid in already is not downloaded again) */
       var r=await fetch(_url,{headers:hdr(cr.k)});
       // The incremental query can be rejected by the database (HTTP 400) if the
       // saved watermark is malformed or the column type changed. When that
@@ -94978,13 +94982,16 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
         }
       }catch(e){}
       if(Array.isArray(rows)){
+        for(var _sk in _show){ delete _show[_sk]; if(rows.some(function(q){ return String(q.key)===_sk; })) continue; var _own=await idbGet(_sk); if(Array.isArray(_own) && _own.length) rows.push({ key:_sk, value:_own, own:1 }); }   /* patch SHOWPASS: no download */
         for(var i=0;i<rows.length;i++){
           var key=String(rows[i].key||''); var val=rows[i].value;
           if(CORE.indexOf(key)<0) continue;
+          if(!rows[i].own){
           try{ if(window._gcScope){ if(window._gcScope.pullSkip(key)) continue; window._gcScope.seen(key, val); } }catch(_sn){}   /* patch SCOPESTORE */
           try{ if(window._gcCloudSeen) window._gcCloudSeen(key, val); }catch(_cs){}   /* patch CUSTSYNC */
           var _tk=window._gcTypedKeep; if(_tk) _tk.cloud(key, val, true);   /* patch TYPEDKEEP */
           try{ if(key === 'users' && window._gcSeesMoney) window._gcSeesMoney.heard(val); }catch(_ms){}   /* patch MONEYFLASH */
+          }
           if(key==='gc_tombstones'){
             // merge tombstones (union) so deletes from any machine apply here
             try{
