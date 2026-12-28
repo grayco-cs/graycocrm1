@@ -61877,7 +61877,8 @@ async function initialSync(){
     var val = await idbGet(SYNC_KEYS[i]);
     if(val !== null && val !== undefined){
       var _now = JSON.stringify(val);
-      if(_openSaves && _openSaves[SYNC_KEYS[i]] && _idbSnapshot[SYNC_KEYS[i]] !== _now){ window._gcSyncDirty(SYNC_KEYS[i]); continue; }   /* patch OPENSAVE: saved here while the page was loading: not known to the office yet */
+      var _fgd = window.__gcFG && window.__gcFG.dirty;
+      if((_openSaves && _openSaves[SYNC_KEYS[i]] && _idbSnapshot[SYNC_KEYS[i]] !== _now) || (_fgd && _fgd[SYNC_KEYS[i]])){ window._gcSyncDirty(SYNC_KEYS[i]); continue; }   /* patch OPENSAVE: saved here while the page was loading, or (a phone's own mark) before it was closed: not known to the office yet */
       _idbSnapshot[SYNC_KEYS[i]] = _now;
     }
   }
