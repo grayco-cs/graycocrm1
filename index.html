@@ -60136,6 +60136,9 @@ async function pullDocs(){
    every list, a couple of megabytes of text, many times a minute). The first pass, and _gcPushAll(true),
    look at everything. */
 var _spWritten = null;   /* null = look at every list */
+var _openSaves = {};   /* patch OPENSAVE: the lists a person saved before this page's first look at the office was done (null after it) */
+var _gcsvWaits = 0;
+function _personActs(){ return Date.now() - (window.__GC_LAST_INPUT__ || 0) < 8000; }
 (function(){
   try{
     var PR = IDBObjectStore.prototype;
@@ -60143,10 +60146,11 @@ var _spWritten = null;   /* null = look at every list */
       var o = PR[n]; if(!o || o.__gcSPw) return;
       var w = function(a, b){
         try{
+          if(_openSaves && (n === 'put' || n === 'add') && this.name === 'kv' && typeof b === 'string' && _personActs() && SYNC_KEYS.indexOf(b) >= 0) _openSaves[b] = 1; else if(_openSaves === null && !_spWritten && (n === 'put' || n === 'add') && this.name === 'kv' && typeof b === 'string' && _personActs() && SYNC_KEYS.indexOf(b) >= 0) _gcsvSoon();   /* patch OPENSAVE */
           if(_spWritten && this.name === 'kv' && this.transaction && this.transaction.db && this.transaction.db.name === 'grayco_crm'){
             var kk = (n === 'put' || n === 'add') ? b : a;
             if(n === 'clear' || typeof kk !== 'string') _spWritten = null; else _spWritten[kk] = 1;
-            if((n === 'put' || n === 'add') && typeof kk === 'string' && !_syncing && SYNC_KEYS.indexOf(kk) >= 0) _gcsvSoon();   /* SAVES (a pull's own writes are not news) */
+            if((n === 'put' || n === 'add') && typeof kk === 'string' && (!_syncing || _personActs()) && SYNC_KEYS.indexOf(kk) >= 0) _gcsvSoon();   /* SAVES (a pull's own writes are not news) */
           }
         }catch(e){ _spWritten = null; }
         return o.apply(this, arguments);
@@ -60426,7 +60430,8 @@ function _gcsvSoon(){
   var wait = Math.max(4000, 20000 - (Date.now() - _gcsvLastAuto));
   _gcsvSoonT = (window.__GC_NATIVE_SETTIMEOUT__ || setTimeout).call(window, function(){
     _gcsvSoonT = null;
-    try{ if(window.__GC_SYNC_NOW__ || _syncing){ _gcsvSoon(); return; } }catch(e){}
+    try{ if(window.__GC_SYNC_NOW__ || (_syncing && (_openSaves || ++_gcsvWaits < 6))){ _gcsvSoon(); return; } }catch(e){}   /* patch OPENSAVE: a refresh that never ends (weak signal, one after the other) holds a save back for about half a minute at most */
+    _gcsvWaits = 0;
     _gcsvLastAuto = Date.now();
     try{ if(window._gcPushAll) window._gcPushAll(); }catch(e){}
   }, wait);
@@ -61871,9 +61876,12 @@ async function initialSync(){
     if(_idbSnapshot[SYNC_KEYS[i]] === '__gc_local_differs__') continue;   /* SAVES: this computer has what the cloud lacks: keep it to send */
     var val = await idbGet(SYNC_KEYS[i]);
     if(val !== null && val !== undefined){
-      _idbSnapshot[SYNC_KEYS[i]] = JSON.stringify(val);
+      var _now = JSON.stringify(val);
+      if(_openSaves && _openSaves[SYNC_KEYS[i]] && _idbSnapshot[SYNC_KEYS[i]] !== _now){ window._gcSyncDirty(SYNC_KEYS[i]); continue; }   /* patch OPENSAVE: saved here while the page was loading: not known to the office yet */
+      _idbSnapshot[SYNC_KEYS[i]] = _now;
     }
   }
+  _openSaves = null;
 }
 
 // ── Sync status indicator ────────────────────────────────────────────────
