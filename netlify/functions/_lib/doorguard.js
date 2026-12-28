@@ -48,13 +48,15 @@ function clean(v){
 /* ══ end of the shared rule ══ */
 const KEEP = /pass|^pw|pw$|^html$/i, LINK = /url$|^link$|^href$|^website$/i;
 const NAMES = /^(name|firstName|lastName|company|companyName|dbaName|contact|contactName|contactTitle|customer|customerName|client|clientName|address|businessAddress|businessCity|street|city|title|subject|vendor|vendorName|trade|fileName|filename|role|yearsInBusiness|serviceArea)$/;
+/* the usual page tags of a pasted text go first, so its words read as before */
+function tags(v){ return v.replace(/<\/?(?:a|b|i|u|p|s|br|div|em|h[1-6]|hr|img|li|ol|ul|small|span|strong|style|svg|table|tbody|td|th|tr|font|script|iframe|video|audio|object|embed|link|meta|form|input|button)\b[^<>]*>/gi, ''); }
 /* only = 'names': just the short fields (a signed-in caller's long texts stay as they typed them) */
 function cleanBody(b, only, depth){
   depth = depth || 0; let hit = 0;
   if (!b || typeof b !== 'object' || depth > 8) return 0;
   Object.keys(b).forEach(function(k){
     const v = b[k];
-    if (typeof v === 'string') { if (!v || v.length > 200000 || (!Array.isArray(b) && KEEP.test(k)) || (/^data:/i.test(v) && !LINK.test(k))) return; if (LINK.test(k) && /^[\s\u0000-\u001f]*((java|vb)script[\s\u0000-\u001f]*:|data:(text|image\/svg|application\/(x|j)))/i.test(v)) { b[k] = ''; hit++; return; } if (only === 'names' && !NAMES.test(k)) return; const c = clean(v); if (c !== v) { b[k] = c; hit++; } }
+    if (typeof v === 'string') { if (!v || v.length > 200000 || (!Array.isArray(b) && KEEP.test(k)) || (/^data:/i.test(v) && !LINK.test(k))) return; if (LINK.test(k) && /^[\s\u0000-\u001f]*((java|vb)script[\s\u0000-\u001f]*:|data:(text|image\/svg|application\/(x|j)))/i.test(v)) { b[k] = ''; hit++; return; } if (only === 'names' && !NAMES.test(k)) return; const c = clean(tags(v)); if (c !== v) { b[k] = c; hit++; } }
     else if (v && typeof v === 'object') hit += cleanBody(v, only, depth + 1);
   });
   return hit;

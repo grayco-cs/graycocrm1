@@ -152,7 +152,7 @@ const again = await call(SA, { action: 'reacct-decide', requestId: RQ2, approve:
 ok('E12 deciding twice does nothing more', again.code === 200 && again.b.already === true && Object.keys(ACC).length === NACC + 1);
 const tok = decodeURIComponent((/signup-confirm=([A-Za-z0-9_%-]+)/.exec(ready[0].html) || [])[1] || '');
 MAIL.length = 0;
-const cf = await call(SPF, { action: 'signup-confirm', token: tok });
+const cf = await call(SPF, { action: 'signup-confirm', token: tok, password: NEWPW });   /* the confirm page asks for the password (patch DOORGUARD) */
 ok('E13 the e-mail\'s link confirms → approved again (as the old account was)', cf.code === 200 && cf.b.approved === true && P().approved === true && !!P().emailVerifiedAt, { cf, p: P() });
 ok('E14 confirming tells nobody (not a new sign-up — no owner e-mail)', MAIL.length === 0, MAIL.map(m => m.subject));
 const me1 = await call(SPF, { action: 'me' }, tokOf(SUBE));
