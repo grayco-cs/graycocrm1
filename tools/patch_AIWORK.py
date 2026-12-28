@@ -27,7 +27,7 @@ def edit(p, reps):
 LP = ("|| i === 'gcbf-lead' || i === 'gcpb-lead' ||", "|| i === 'gcbf-lead' || i === 'gcpb-lead' || i === 'gc-aiw-lead' /* patch AIWORK */ ||")
 REPS = [LP,
   ("&key=not.like.gc_skm_*' /* patch XACTSKETCH */;", "&key=not.like.gc_skm_*&key=not.like.gc_aiwork_*' /* patch XACTSKETCH · AIWORK */;"),
-  ("  sendest:   { ic: '📤', l: 'Send estimate',", "  aiwork:    { ic: '🧾', l: 'Add takeoff / AI work', show: function(){ return !!(W._gcAiWork && W._gcAiWork.can()); }, run: function(){ W._gcAiWork.open(); } },   /* patch AIWORK */\n  sendest:   { ic: '📤', l: 'Send estimate',"),
+  ("  sendest:   { ic: '📤', l: 'Send estimate',", "  aiwork:    { ic: '📎', l: 'Add takeoff / AI work', show: function(){ return !!(W._gcAiWork && W._gcAiWork.can()); }, run: function(){ W._gcAiWork.open(); } },   /* patch AIWORK */\n  sendest:   { ic: '📤', l: 'Send estimate',"),
   ("est: ['appr', 'leads', 'estimates'], ins:", "est: ['aiwork', 'appr', 'leads', 'estimates'], ins:"),
   ("  est:    ['speak', 'sendest', 'newcust', 'bids', 'bidportal',", "  est:    ['speak', 'sendest', 'aiwork' /* patch AIWORK */, 'newcust', 'bids', 'bidportal',"),
   ("  est:    ['estimates', 'leads', 'appr', 'msgs', 'todo', 'search'],", "  est:    ['aiwork', 'estimates', 'leads', 'appr', 'msgs', 'todo', 'search'],"),

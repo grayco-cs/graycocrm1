@@ -238246,7 +238246,7 @@ var A = {
   roofscout: { ic: '🏠', l: 'RoofScout', view: 'roofscout', run: function(){ go('roofscout'); } },
   quickest:  { ic: '📐', l: 'Quick estimate', show: function(){ return !!(F() && F().estimate); }, run: function(){ F().estimate({}); } },
   estimates: { ic: '🧮', l: 'Estimates', view: 'estimates', run: function(){ go('estimates'); } },
-  aiwork:    { ic: '🧾', l: 'Add takeoff / AI work', show: function(){ return !!(W._gcAiWork && W._gcAiWork.can()); }, run: function(){ W._gcAiWork.open(); } },   /* patch AIWORK */
+  aiwork:    { ic: '📎', l: 'Add takeoff / AI work', show: function(){ return !!(W._gcAiWork && W._gcAiWork.can()); }, run: function(){ W._gcAiWork.open(); } },   /* patch AIWORK */
   sendest:   { ic: '📤', l: 'Send estimate', show: function(){ return !!(W._gcEstPdf && W._gcEstPdf.openSend); }, run: function(){ W._gcEstPdf.openSend(); } },   /* patch ESTPDF */
   newcust:   { ic: '👤', l: 'New customer', show: function(){ return !!(W._gcEstPdf && W._gcEstPdf.newCustomer); }, run: function(){ W._gcEstPdf.newCustomer(); } },   /* patch ESTPDF: + New customer → Start estimate */
   bids:      { ic: '⏰', l: 'Bids due', n: function(){ return bidsDue().filter(function(l){ return isFinite(dueOf(l)) && dueOf(l) - Date.now() < 3 * 864e5; }).length; }, run: function(){ bidsSheet(); } },
