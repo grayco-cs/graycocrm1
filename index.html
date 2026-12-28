@@ -4538,6 +4538,10 @@ var PREV = {}, CAME = {}, lastIn = 0;
    HIST = the last copies of a job the screen had. caught(): f = what the screen had, b = the newer value, x = what the screen says now → what it has now
    (old = x is an earlier copy: only what it shows of b counts). behind(): what in x is still as in f → b's */
 var WAIT = {}, HIST = {}, SCREEN = false;
+/* patch JOBTYPE: what a person added on this screen (job -> list -> item -> when): not on the screen before and not known from the office */
+var NEWI = {}, hasItem = function(x, k, q){ return isO(x) && Array.isArray(x[k]) && x[k].some(function(y){ return isO(y) && y.id === q; }); };
+var newItems = function(id, was, y){ var n = Date.now(); if (!was) return;
+  Object.keys(y).forEach(function(k){ if (y[k] === was[k] || !Array.isArray(y[k])) return; y[k].forEach(function(e){ if (!isO(e) || e.id == null || hasItem(was, k, e.id) || hasItem(SEEN[id], k, e.id) || hasItem(BASE[id], k, e.id)) return; var m = NEWI[id] || (NEWI[id] = {}); if (!m[k] || Object.keys(m[k]).length > 60) m[k] = {}; m[k][e.id] = n; }); }); };
 function keyed(l){ var m = {}; for (var i = 0; i < l.length; i++) { var k = ikey(l[i]); if (k.charAt(0) !== 'i' || k in m) return null; m[k] = l[i]; } return m; }
 function caught(f, b, x, d, old){
   if (canon(x) === canon(b)) return b; if (canon(x) === canon(f)) return f;
@@ -4657,13 +4661,22 @@ var api = W._gcJob3 = {
   /* a save made here just now must carry a later stamp than the copy it changes. A copy saved by a phone or computer whose clock is hours ahead
      (or this one's clock behind) had the "newer" stamp, so everybody else's saves on that job stayed on their own computer. */
   behind: function(id, k){ var m = CAME[id] && CAME[id][k]; return !!(m && m.scr); },   /* patch NOTSHOWN: something of this field came in and has not been on the screen yet */
+  /* patch JOBTYPE: r = the job a refresh is about to show, scr = the job on the screen, was = the job on the disk when the refresh began: r with the items a person added on this screen in the last seconds */
+  typed: function(r, scr, was){
+    var id = idOf(r), m = NEWI[id], n = Date.now(), o = null; if (!m || !was || scr === r) return r;
+    Object.keys(m).forEach(function(k){ if (!Array.isArray(scr[k]) || !(r[k] == null || Array.isArray(r[k]))) return;
+      var add = scr[k].filter(function(y){ return isO(y) && y.id != null && n - (m[k][y.id] || 0) < 10000 && !hasItem(r, k, y.id) && !hasItem(was, k, y.id); });
+      if (add.length) { o = o || Object.assign({}, r); o[k] = (r[k] || []).concat(add); } });
+    if (!o) return r; o.updatedAt = o.savedAt = new Date(Math.max(at(r), at(scr)) + 1).toISOString(); return o;
+  },
   fresh: function(prev, next){
     SCREEN = true; if (Array.isArray(next)) for (var h = 0; h < next.length; h++) { var y = next[h], yi = y !== (Array.isArray(prev) ? prev[h] : null) && idOf(y), l = yi && (HIST[yi] || (HIST[yi] = [])); if (l && l[l.length - 1] !== y) { l.push(y); if (l.length > 6) l.shift(); } }
     if (Object.keys(WAIT).length) { try { onScreen(prev); onScreen(next); } catch (e) {} }   /* patch NOTSHOWN */
     var n = Date.now(), P = null, out = null;
     for (var i = 0; i < next.length; i++) { var r = next[i], q = Array.isArray(prev) ? prev[i] : null; if (!r || r === q) continue; var t = at(r), id = idOf(r); if (!id || !(t > n - 60000 && t < n + 5000)) continue;
       if (!P) { P = {}; (Array.isArray(prev) ? prev : []).forEach(function(x){ var k = idOf(x); if (k) P[k] = x; }); }
-      q = P[id]; if (q === r) continue; var m = Math.max(q ? at(q) : 0, SEEN[id] ? at(SEEN[id]) : 0); if (!(m > t)) continue;
+      q = P[id]; if (q === r) continue; try { newItems(id, q, r); } catch (e) {}   /* patch JOBTYPE */
+      var m = Math.max(q ? at(q) : 0, SEEN[id] ? at(SEEN[id]) : 0); if (!(m > t)) continue;
       if (!out) out = next.slice(); out[i] = Object.assign({}, r); out[i].updatedAt = out[i].savedAt = new Date(m + 1).toISOString(); }
     return out || next;
   },
@@ -94870,6 +94883,8 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
                       if(Object.keys(_ty).length) _out=_out.map(function(r){ var c=r && r.id!=null && _ty[r.id]; if(!c || c===r) return r;
                         var j=window._gcUnionMerge(key, [c], [Object.assign({}, r, {updatedAt:_was[r.id]})]); j=Array.isArray(j) && j.length===1 ? j[0] : null; if(!j) return r;
                         return Object.assign({}, j, {updatedAt:new Date(Math.max(Date.parse(r.updatedAt)||0, Date.parse(j.updatedAt)||0)+1).toISOString()}); }); }
+                    if(key==='projects' && window._gcJob3 && window._gcJob3.typed){ var _cb={}, _lb={}; _cur.forEach(function(r){ if(r && r.id!=null) _cb[r.id]=r; }); (Array.isArray(local)?local:[]).forEach(function(r){ if(r && r.id!=null) _lb[r.id]=r; });
+                      _out=_out.map(function(r){ return r && r.id!=null && _cb[r.id] ? window._gcJob3.typed(r, _cb[r.id], _lb[r.id]) : r; }); }   /* patch JOBTYPE */
                   } }catch(_u){}
                 /* patch DOCSRACE: the job files have no screen copy in window._crm, so the join above never ran for them — a file added
                    to a job less than a moment before this pull (not in this computer's saved copy yet) was thrown away. For them the
