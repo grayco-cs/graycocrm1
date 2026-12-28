@@ -265953,14 +265953,17 @@ function onInput(ev){ var t = ev.target; if (t && t.hasAttribute && t.hasAttribu
 /* the project for this job: linked, or asked */
 /* patch BIDWAIT: the estimates are in this page (a pull got through and they show) — before that a job's own estimate looks missing and a second one was made */
 var EST_IN = 0;
-function estsIn(){ if (EST_IN || (typeof navigator !== 'undefined' && navigator.onLine === false)) return true; var t = +W.__gcPulledOkAt || 0; if (t && (crmEsts().length || Date.now() - t > 4000)) EST_IN = 1; return !!EST_IN; }
+function estsIn(){ if (EST_IN || (typeof navigator !== 'undefined' && navigator.onLine === false)) return true; var t = +W.__gcPulledOkAt || 0; if (t && (crmEsts().length || (Date.now() - t > 4000 && !W.idbGet))) EST_IN = 1; return !!EST_IN; }
+/* patch BIDSTILL: an empty page is believed only when this computer's own copy is empty too (a slow computer has it, and has not shown it yet) */
+function noneHere(){ return Promise.resolve().then(function(){ return W.idbGet ? W.idbGet('estimates') : null; }).then(function(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return !arr(v).length; }, function(){ return false; }); }
+function notYet(){ UI.pick = null; UI.busy = false; toast('The estimates are still loading. Nothing was added to an estimate. Press it again in a minute.', true); try { draw(); } catch (e) {} return false; }
 function estsWait(){
   if (estsIn()) return Promise.resolve(true);
   toast('⏳ Loading the estimates…'); var t0 = Date.now(), seen = 0;
-  return new Promise(function(done){ (function go(){ if (!seen && W.__gcPulledOkAt) seen = Date.now(); if (estsIn() || (seen && Date.now() - seen > 4000)) { EST_IN = 1; return done(true); } if (Date.now() - t0 > 25000) return done(false); setTimeout(go, 300); })(); });
+  return new Promise(function(done){ (function go(){ if (!seen && W.__gcPulledOkAt) seen = Date.now(); if (estsIn()) return done(true); if (Date.now() - t0 > 25000) return done(false); if (seen && Date.now() - seen > 4000 || W.__gcPulledOkAt && Date.now() - W.__gcPulledOkAt > 4000) return noneHere().then(function(no){ if (no) { EST_IN = 1; return done(true); } setTimeout(go, 300); }); setTimeout(go, 300); })(); });
 }
 function withProject(then, cancel){
-  if (!estsIn()) return estsWait().then(function(){ return withProject2(then, cancel); });
+  if (!estsIn()) return estsWait().then(function(yes){ return yes ? withProject2(then, cancel) : notYet(); });
   return withProject2(then, cancel);
 }
 function withProject2(then, cancel){
@@ -266025,7 +266028,7 @@ function onClick(ev){
 function sync(jobId, source, id, on){
   var key = s(source || 'portal') + ':' + s(id);
   if (!on) { takeLine(key); try { if (W._gcAwardSub) W._gcAwardSub.unaward(jobId, { source: source, id: id }); } catch (e) {} return Promise.resolve(true); }   /* patch AWARDSUB */
-  return fn('bid-hub?subbids=' + encodeURIComponent(jobId)).then(function(r){ return estsWait().then(function(){ return r; }); }).then(function(r){   /* patch BIDWAIT */
+  return fn('bid-hub?subbids=' + encodeURIComponent(jobId)).then(function(r){ return estsWait().then(function(yes){ return yes ? r : (notYet(), null); }); }).then(function(r){   /* patch BIDWAIT */
     var b = arr(r && r.bids).filter(function(x){ return keyOf(x) === key; })[0]; if (!b) return false;
     UI.jobId = s(jobId);
     UI.sent = (r && r.sent) || null; OURC = {};
