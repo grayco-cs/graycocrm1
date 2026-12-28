@@ -107,10 +107,10 @@ function better(a, b){
 function mergeInto(dst, src){
   var ch = false;
   Object.keys(src || {}).forEach(function(L){
-    var SL = src[L]; if (!isObj(SL)) return; var DLL = dst[L] = dst[L] || {};
+    var SL = src[L]; if (!isObj(SL)) return; var old = L === 'invhist' ? lineOld : null; var DLL = dst[L] = dst[L] || {};
     Object.keys(SL).forEach(function(id){
       var SR = SL[id]; if (!isObj(SR)) return; var DR = DLL[id] = DLL[id] || {};
-      Object.keys(SR).forEach(function(f){ var e = SR[f]; if (!isObj(e) || !e.at) return; var w = better(DR[f], e); if (f === 'payments' && L === 'invs' && DR[f] && payLost(id, w, w === e ? DR[f] : e)) ch = true; if (w !== DR[f]) { DR[f] = e; ch = true; } });
+      Object.keys(SR).forEach(function(f){ var e = SR[f]; if (!isObj(e) || !e.at || (old && old(e))) return; var w = better(DR[f], e); if (f === 'payments' && L === 'invs' && DR[f] && payLost(id, w, w === e ? DR[f] : e)) ch = true; if (w !== DR[f]) { DR[f] = e; ch = true; } });
     });
   });
   return ch;
@@ -163,6 +163,35 @@ function payDiff(id, a, b, at, by){
 }
 /* window._gcPayNote(invoice id, row, taken off?): the payment screen says it itself */
 W._gcPayNote = function(id, row, off, at){ try { id = s(id); var k = s(row && row.id); if (!id || !k) return; if (payPut(id, k, row, !!off, s(at) > nowIso() ? s(at) : nowIso(), me())) { STATS.recorded++; dirty(); } } catch (e) { warn(e); } };
+/* patch PAYWORD: the line in the payment history goes with the ledger's word of a payment, until the office's own list is seen to have it (two hours at most), so the ledger stays small */
+var LINE_MS = 7200000, LSEEN = {};   /* LSEEN: lines the office's list has (with * = also marked undone) */
+function lineOld(e){ return !e || !(Date.parse(s(e.at)) > Date.now() - LINE_MS) || !!(e.v && (LSEEN[s(e.v.id) + '*'] || (!e.v.undone && LSEEN[s(e.v.id)]))); }
+/* small: the empty values of "what it was before" go as names only; a line the office already has goes as its mark only */
+function linePack(h){ if (h.undone && LSEEN[s(h.id)]) return { id: h.id, at: h.at, kind: h.kind, undone: true, undoneBy: h.undoneBy, undoneAt: h.undoneAt, mark: 1 }; var v = clone(h);
+  if (isObj(v.prev)) { var n = Object.keys(v.prev).filter(function(k){ return v.prev[k] === null; }); n.forEach(function(k){ delete v.prev[k]; }); if (n.length) v.pn = n.join(' '); } return v; }
+function lineOpen(v){ var h = clone(v); if (h.pn) { h.prev = isObj(h.prev) ? h.prev : {}; s(h.pn).split(' ').forEach(function(k){ if (!(k in h.prev)) h.prev[k] = null; }); delete h.pn; } return h; }
+/* the office's list as it was read: these lines have arrived */
+W._gcPayLineSeen = function(list){ try { var L = DL.invhist; if (!L || !Array.isArray(list)) return; var ids = Object.keys(L).filter(function(i){ return Object.keys(L[i]).length; }); if (!ids.length) return;
+  list.forEach(function(r){ var E = r && L[s(r.id)]; if (!E) return; arr(r.payHistory).forEach(function(h){ var e = h && E[s(h.id)]; if (e && Date.parse(s(e.at)) < Date.now() - 20000 && (!e.v.undone || h.undone)) { LSEEN[s(h.id) + (h.undone ? '*' : '')] = 1; delete E[s(h.id)]; } }); }); } catch (e) { warn(e); } };
+W._gcPayLine = function(id, h, at){ try { id = s(id); if (!id || !h || !h.id) return; var L = DL.invhist = DL.invhist || {};
+  Object.keys(L).forEach(function(i){ Object.keys(L[i]).forEach(function(k){ if (lineOld(L[i][k])) delete L[i][k]; }); if (!Object.keys(L[i]).length) delete L[i]; });
+  (L[id] = L[id] || {})[s(h.id)] = { at: s(at) || nowIso(), by: me(), src: 'person', v: linePack(h) }; dirty(); } catch (e) { warn(e); } };
+/* the bill with the lines it lacks: only when its money already says what the line says (the fields decided with that line are on it, or the payment row is) */
+function lineFix(id, y){
+  var H = (DL.invhist || {})[id], I = IV(); if (!H || !I || !I.payKnown) return y; var L = arr(y.payHistory), at = {}, out = null, kn = I.payKnown(y), M = (DL.invs || {})[id] || {}, F = (DL.invpay || {})[id] || {}; L.forEach(function(h, i){ if (h && h.id) at[h.id] = i; });
+  Object.keys(H).sort(function(a, b){ return s(H[a].v && H[a].v.at) < s(H[b].v && H[b].v.at) ? -1 : 1; }).forEach(function(k){
+    var h = H[k].v; if (!h || lineOld(H[k])) return; var i = at[k];
+    if (i !== undefined) { if (h.undone && !L[i].undone) { out = out || L.slice(); out[i] = Object.assign({}, L[i], { undone: true, undoneBy: h.undoneBy, undoneAt: h.undoneAt }); } return; }
+    if (h.mark) return;
+    if (s(h.at) > kn && /^(record|edit|undo)$/.test(s(h.kind))) {
+      var f = Object.keys(M).filter(function(x){ return s(M[x].h) === s(h.at) && I.payFields.indexOf(x) > -1; }), here = arr(y.payments).concat(arr(y.voidedPayments)).map(function(x){ return s(x.id); });
+      if (f.length ? !f.every(function(x){ var v = y[x]; return M[x].del ? (v === undefined || v === null || v === '') : canon(v) === canon(M[x].v); }) : !Object.keys(F).some(function(x){ return s(F[x].at) >= s(h.at) && Date.parse(s(F[x].at)) - Date.parse(s(h.at)) < 5000 && here.indexOf(x) > -1; })) return;
+    }
+    out = out || L.slice(); at[k] = out.length; out.push(lineOpen(h));
+  });
+  if (!out) return y;
+  out.sort(function(a, b){ return s(a && a.at) < s(b && b.at) ? -1 : s(a && a.at) > s(b && b.at) ? 1 : 0; }); return Object.assign({}, y, { payHistory: out.slice(-30) });
+}
 /* the invoice with every payment fact on it; the entry older pages read follows */
 function payFix(id, r){
   var I = IV(); if (!I) return r; var F = payFacts(id, r); if (!F && !arr(r.voidedPayments).length) return r;
@@ -187,7 +216,8 @@ function payKeep(L, list){
 function fixRec(L, r){
   if (L !== 'invs' || !IV()) return fixRec0(L, r, null);
   var id = rid(L, r); if (!id) return null; var a = payFix(id, r), M = DL.invs && DL.invs[id], b = M ? fixRec0(L, a, { payments: 1, at: M.payments ? s(M.payments.at0) || s(M.payments.at) : '', live: IV().rows(a).length }) : null;
-  var y = b || a, z = IV().payFit ? IV().payFit(y) : y; if (z !== y) return z;   /* patch PAYFIT */
+  var y = b || a, ln = lineFix(id, y); if (ln !== y) { if (y === r) ln.updatedAt = new Date((Date.parse(s(r.updatedAt)) || Date.now()) + 1).toISOString(); y = b = ln; }   /* patch PAYWORD */
+  var z = IV().payFit ? IV().payFit(y) : y; if (z !== y) return z;   /* patch PAYFIT */
   return b || (a !== r ? a : null);
 }
 /* patch PAYKEEP: the fields a payment writes: a decision made on a screen that did not know the bill's newest payment yet does not count against it */

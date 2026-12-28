@@ -114,7 +114,8 @@ function keep(r, y, what){
     /* patch PAYTOTAL: the payment rows in the same moment as the totals, or the total reaches another computer first and is counted twice there */
     if (typeof W._gcPayNote === 'function') { var had = {}, off = {}; arr(r.payments).forEach(function(x){ if (x.id) had[x.id] = JSON.stringify(x); }); arr(r.voidedPayments).forEach(function(x){ if (x.id) off[x.id] = 1; });
       arr(y.payments).forEach(function(x){ if (x.id && had[x.id] !== JSON.stringify(x)) W._gcPayNote(r.id, x, false, y.updatedAt); }); arr(y.voidedPayments).forEach(function(x){ if (x.id && !off[x.id]) W._gcPayNote(r.id, x, true, y.updatedAt); }); }
-    if (typeof W._gcDecide === 'function') W._gcDecide('invs', r.id, f, { src: 'person', by: myName(), what: what, knew: W.GCOneSrc && W.GCOneSrc.inv.payKnown ? W.GCOneSrc.inv.payKnown(y) : undefined });
+    if (typeof W._gcDecide === 'function') W._gcDecide('invs', r.id, f, { src: 'person', by: myName(), what: what, at: y.updatedAt, knew: W.GCOneSrc && W.GCOneSrc.inv.payKnown ? W.GCOneSrc.inv.payKnown(y) : undefined });   /* at: patch PAYWORD */
+    if (typeof W._gcPayLine === 'function') { var ph = {}; arr(r.payHistory).forEach(function(h){ if (h.id) ph[h.id] = h; }); arr(y.payHistory).forEach(function(h){ if (h.id && (!ph[h.id] || (h.undone && !ph[h.id].undone))) W._gcPayLine(r.id, h, y.updatedAt); }); }
   } catch (e) {}
 }
 /* a field that was not there is written back EMPTY (never deleted): the sync's union merge keeps a key one copy still has */
