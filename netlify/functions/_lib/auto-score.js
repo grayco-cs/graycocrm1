@@ -35,7 +35,7 @@ function build(data, extra, today){
     if (dd > 30) late30[pidOf(r)] = (late30[pidOf(r)] || 0) + bal;
   });
   /* jobs at risk */
-  const spent = {}; arr(extra.expenses).forEach(function(x){ if (!x.deleted) spent[pidOf(x)] = (spent[pidOf(x)] || 0) + num(x.amt != null ? x.amt : x.amount); });
+  const spent = {}; { const K = require('../../../onesource-core.js').cost, j = K.jobs(K.rows({ expenses: extra.expenses, invoices: C.listOf(data, ['invs', 'invoices']) })); Object.keys(j).forEach(function(k){ spent[k] = j[k].total; }); }   /* patch ONECOST: the job cost every screen shows */
   const risk = [];
   projects.forEach(function(p){
     if (!/active|progress|approved|scheduled|contract|on_hold|hold/.test(low(p.status))) return;
