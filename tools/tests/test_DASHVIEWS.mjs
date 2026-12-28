@@ -2,7 +2,7 @@
 // Made-up jobs, people and amounts only. The CRM in the harness:
 //   · Owner (desk): 11 tabs (5 + the 6 Owner-only); every number opens its list and the list's count / total are the number's
 //   · a job with invoices, payments and costs in 2026 AND 2027 shows in both years with each year's own money
-//   · executive: the 5 Owner tabs, never the Owner-only ones (the code refuses them too); office: its 3 tabs; PM: 4 tabs, own jobs only
+//   · executive: the 5 Owner tabs, never the Owner-only ones (the code refuses them too); office: its 4 tabs (FIVENUM: + This year); PM: 4 tabs, own jobs only
 //   · phone: one compact tab · no page errors, no dialogs · screenshots (deviceScaleFactor 2) to $SHOTS/dash_*.png
 import path from 'path'; import fs from 'fs'; import { pathToFileURL } from 'url';
 const SP = '/tmp/claude-0/-home-user-graycocrm1/6a5b2b6b-8a4d-5505-9f82-62521adb6674/scratchpad';
@@ -151,12 +151,12 @@ try {
   console.log('Office');
   const O = await open('office@grayco-cs.com');
   const To = await tabsOf(O);
-  ok(To.join('|') === 'Owed to us|Bills to pay|Costs to confirm', 'office: Owed to us · Bills to pay · Costs to confirm', To);
-  ok(await O.ev(() => window._gcDashViews.compute('year', 2026, window._gcDashViews.role()).denied === true), 'office: the Owner numbers are refused');
+  ok(To.join('|') === 'Owed to us|Bills to pay|Costs to confirm|This year', 'office: Owed to us · Bills to pay · Costs to confirm · This year', To);
+  ok(await O.ev(() => window._gcDashViews.compute('cash', 2026, window._gcDashViews.role()).denied === true), 'office: the Owner-only numbers are refused');
   C = await cardsMatch(O, 'Owed to us');
-  ok(val(C, /^Owed to us/) === 76000 && val(C, /^Over 90/) === 36000, 'Owed to us $76,000; the June invoice is over 90 days old', C);
+  ok(await O.ev(() => document.querySelector('#gc-five [data-five="owed"] b').textContent) === '$76,000.00' && val(C, /^Over 90/) === 36000, 'Owed to us $76,000; the June invoice is over 90 days old', C);
   await shot(O, 'office_owed');
-  await clickTab(O, 'Bills to pay'); C = await cardsMatch(O, 'Bills to pay'); ok(val(C, /^Bills to pay/) === 4500 && val(C, /^Due this week/) === 4500, 'Bills to pay: the open sub bill, due this week', C); await shot(O, 'office_bills');
+  await clickTab(O, 'Bills to pay'); C = await cardsMatch(O, 'Bills to pay'); ok(val(C, /^Bills to pay/) === 4500, 'Bills to pay: the open sub bill (what is due this week stands in the five numbers)', C); await shot(O, 'office_bills');
   await clickTab(O, 'Costs to confirm'); await cardsMatch(O, 'Costs to confirm'); await shot(O, 'office_confirm');
   await O.close();
 

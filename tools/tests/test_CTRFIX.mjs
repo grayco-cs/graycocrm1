@@ -74,7 +74,7 @@ try {
   await waitFor(A, () => document.readyState === 'complete' && !!window._gcYearMoney && (window._crm && (window._crm.projects || []).length >= 4), null, 240000);
   await A.ev(() => window._setView('dashboard')); await sleep(2500);
   const tiles = () => A.ev(() => { const els = [...document.querySelectorAll('#root div')]; const g = l => { const e = els.find(x => x.childElementCount === 0 && x.textContent.trim() === l); return e && e.nextElementSibling ? e.nextElementSibling.textContent.trim() : null; };
-    return { c: g('Contracted'), b: g('Backlog (unbilled)'), billed: g('Billed (invoices sent)'), view: (document.body.innerText.match(/Company-wide view|My jobs/) || [''])[0] }; });
+    const y = new Date().getFullYear(); return { c: g('Contracted') || g('Contracts signed ' + y), b: g('Backlog (unbilled)') || g('Backlog (signed, not billed)'), billed: g('Billed (invoices sent)'), view: (document.body.innerText.match(/Company-wide view|My jobs/) || [''])[0] }; });
   // the gate: pretend no pull has finished yet
   await A.ev(() => { window.__ctrPD = window._gcPullsDone; window.__ctrJP = window._gcJobsPulled; window._gcPullsDone = () => 0; window._gcJobsPulled = () => 0; window.__GC_CTR_T0__ = Date.now(); });
   await A.ev(() => window._setView('projects')); await sleep(800); await A.ev(() => window._setView('dashboard')); await sleep(1500);
