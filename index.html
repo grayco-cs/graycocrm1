@@ -60623,6 +60623,8 @@ function _gcsvPayAhead(mine, cloud){
   try{
     var I = window.GCOneSrc && window.GCOneSrc.inv, c = {}, i, r, x, k, kc, hit = false, last; if(!I || !I.payKnown || !Array.isArray(mine) || !Array.isArray(cloud)) return false;
     for(i = 0; i < cloud.length; i++) if(cloud[i] && cloud[i].id != null) c[String(cloud[i].id)] = cloud[i];
+    var pl = function(z){ return (z && Array.isArray(z.payments) ? z.payments : []).filter(function(q){ return q && /^PRIOR[-_]/.test(String(q.id)) && q.status !== 'void'; }); };   /* patch OLDPRIOR2: the office's copy has the line an old page invented, this one does not: send it */
+    for(i = 0; i < mine.length; i++){ r = mine[i]; x = r && c[String(r.id)]; if(!x || !Array.isArray(r.voidedPayments) || !r.voidedPayments.length || !pl(x).length || pl(r).length || I.isDead(x) || I.isDead(r)) continue; k = r.id + '|prior'; if((_gcsvPayTries[k] = (_gcsvPayTries[k] || 0) + 1) <= 10) hit = true; }
     for(i = 0; i < mine.length; i++){
       r = mine[i]; if(!r || !Array.isArray(r.payHistory) || !(x = c[String(r.id)]) || !(k = I.payKnown(r)) || I.isDead(x) || I.isDead(r)) continue;
       kc = I.payKnown(x); last = r.payHistory.filter(function(h){ return h && h.at === k; })[0];
@@ -297356,6 +297358,7 @@ function paySums(r, M){
   var I = IV(); if (I && I.rows && I.paid(r)) return paidOff(r, M); if (I && I.rows && !I.rows(r).length) return noneLeft(r); if (!I || !I.rows || I.isDead(r)) return r; var L = I.rows(r), A = I.amount(r), t = 0, num = function(v){ return Number(v) || 0; }; if (!L.length || !(A > 0)) return r;
   for (var i = 0; i < L.length; i++) { var a = num(L[i].amount != null && L[i].amount !== '' ? L[i].amount : L[i].amt); if (a < 0) return r; t += a; } t = Math.round(t * 100) / 100;
   if (!(t > 0.004) || t > A - 0.005 || r.openBalance == null || r.openBalance === '') return r; var ob = num(r.openBalance), ap = num(r.amountPaid);
+  if (Math.abs(ap + ob - A) < 0.005 && Math.abs(ap - t) < 0.005 && (arr(r.voidedPayments).length || (I.payKnown && I.payKnown(r))) && /^(approved|sent)$/.test(low(r.status))) return Object.assign({}, r, { status: 'partial' });   /* patch OFFLABEL2: the amounts are right, only the word was left */
   if (Math.abs(ap + ob - A) > 0.005 || !(ap < t - 0.005 || (ap > t + 0.005 && I.offTotal && I.offTotal(ap, L, arr(r.voidedPayments))))) return r;   /* only totals that agree with each other and leave a line out, or (patch OFFPRIOR) still count exactly what was taken off */
   var o = Object.assign({}, r, { amountPaid: t, partialPaid: t, openBalance: Math.round((A - t) * 100) / 100 }); if (/^(approved|sent|)$/.test(low(r.status))) o.status = 'partial'; return o;
 }

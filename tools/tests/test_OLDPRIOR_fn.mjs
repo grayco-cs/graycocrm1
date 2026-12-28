@@ -13,4 +13,5 @@ ok(good(a) && good(b), "yesterday's page saved last: its invented $50 is not tak
 const e = I.join(old('50'), old('40')); ok(live(e) === '7005+PRIOR-B2', 'a line both copies have stays', say(e));
 const f = I.join(mine, bill([prior(80), p('7005', 150)], 230, '50')); ok(live(f) === '7005+PRIOR-B2' && I.got(f) === 230, 'another amount from before the list stays', say(f));
 const g = I.join({ ...mine, voidedPayments: [] }, bill([prior(50), p('7005', 150)], 200, '50', [])); ok(live(g) === '7005+PRIOR-B2' && I.got(g) === 200, 'nothing was taken off: the older $50 stays', say(g));
+/* patch OLDPRIOR2 */ const h = I.join(old('50'), bill([prior(50), p('7003', 200), p('7005', 150)], 400, '45', [])), k = I.join(bill([prior(50), p('7003', 200), p('7005', 150)], 400, '55', []), old('50')); ok(good(h) && good(k), 'this computer had taken the line over before it heard the $200 was taken off: it goes with that news', [say(h), say(k)]);
 console.log(`OLDPRIOR_fn: ${n - bad} passed, ${bad} failed`); process.exit(bad ? 1 : 0);
