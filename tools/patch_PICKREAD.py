@@ -23,4 +23,4 @@ function leave(){ ST(function(){ try { var e = D.getElementById('gcln-rank'), a 
 function rankSoon(){""")]
 edit('tools/liennotice_ui.js', LIEN)
 edit('index.html', LIEN + [("'#gc-ot .ot-b{flex:0 0 auto;border:1px solid #cbd5e1;background:#fff;", "'#gc-ot .ot-b{flex:0 0 auto;border:1px solid #cbd5e1;background:#fff;color:#0f172a;")],
- '<style id="gc-patch-pickread">/* patch PICKREAD */#_gcJobDash .gcja-bar,#_gcJobDash .gcsp-bar{background:#fff;color:#0f172a;border-radius:10px;padding:8px 12px}</style>')
+ '<style id="gc-patch-pickread">/* patch PICKREAD */#_gcJobDash .gcja-bar,#_gcJobDash .gcsp-bar{background:#fff;color:#0f172a;border-radius:10px;padding:8px 12px}#_gcJobDash .gcja-bar span span{color:#475569!important}</style>')
