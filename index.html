@@ -7433,7 +7433,7 @@ function rewrite(u){
   var q = qs(u); if (!q || /(?:^|&)key=eq\./.test(q)) return u;
   var sel = selOf(q); if (!/\bvalue\b/.test(sel) || !/\bupdated_at\b/.test(sel)) return u;
   var add = '&key=not.like.projectDocs__*&key=not.like.estimates__chunk*';   /* old chunk generations: never in a bulk read */
-  if (!/(?:^|&)key=/.test(q)) add += '&key=not.like.gc_activity_*&key=not.like.gc_problem_*&key=not.like.gc_skm_*' /* patch XACTSKETCH */;   /* patch TEAMACTIVITY: the activity log / problem reports — only the admin screens read them */
+  if (!/(?:^|&)key=/.test(q)) add += '&key=not.like.gc_activity_*&key=not.like.gc_problem_*&key=not.like.gc_skm_*&key=not.like.gc_aiwork_*' /* patch XACTSKETCH · AIWORK */;   /* patch TEAMACTIVITY: the activity log / problem reports — only the admin screens read them */
   var pend = HEAVY.filter(function(k){ return !H.allowed[k]; });
   if (!H.allowed.estimates) pend = pend.concat(['estimates__manifest']);      /* the start-up manifest scan: not before the estimates load */
   if (pend.length) add += '&key=not.in.(' + pend.map(function(k){ return '%22' + k + '%22'; }).join(',') + ')';
@@ -192061,6 +192061,7 @@ function editMore(anchor){
     ['⚡ Quick Build', call('openQuickBuild')], ['📥 Import (receipt, quote, Claude, Google Doc)', call('openImportChooser')], ['🧾 Read a receipt', call('openReceiptReader')], ['📥 Import a PDF estimate', call('importEstPDF')], '-',
     ['📃 GrayCo proposal (our format)', function(){ flush(); if (W.gcMakeProposal) W.gcMakeProposal(); else if (W._gcGenerateMyProposal) W._gcGenerateMyProposal(); }],
     ['📄 PDF from a template', call('saveEstPDF')], ['🖨 Print', call('printEst')], ['📋 Scope by trade', function(){ if (W._gcScopeFromBuilder) W._gcScopeFromBuilder(); }], '-',
+    ['➕ Add takeoff / AI work', function(){ if (W._gcAiWork) W._gcAiWork.open(noteOf()); }],   /* patch AIWORK */
     ['🔗 Link / create the job', function(){ linkJob().then(function(pid){ var p = proj(pid); toast(pid ? '🔗 Linked to ' + s(p && p.name || 'the job') + (p && p.autoPO ? ' (PO ' + p.autoPO + ')' : '') : 'Not linked.'); paintBar(); }); }],
     ['🕘 Versions of this estimate', function(){ var r = curRec(); if (!r || !arr(r.versions).length) { toast('No earlier versions yet.'); return; } setMode('edit'); try { W.sw && W.sw('saved', D.querySelector('.tab[onclick*="\'saved\'"]')); } catch (e) {} later(function(){ var b = D.querySelector('#saved-list [onclick*="_gcEstVersions(\'' + r.id + '\'"]'); if (b) b.click(); }, 400); }],
     ['🗑 Clear all lines', function(){ if (confirm('Remove every line from this estimate?')) { try { W.clearAll(); } catch (e) {} } }], '-',
@@ -238245,6 +238246,7 @@ var A = {
   roofscout: { ic: '🏠', l: 'RoofScout', view: 'roofscout', run: function(){ go('roofscout'); } },
   quickest:  { ic: '📐', l: 'Quick estimate', show: function(){ return !!(F() && F().estimate); }, run: function(){ F().estimate({}); } },
   estimates: { ic: '🧮', l: 'Estimates', view: 'estimates', run: function(){ go('estimates'); } },
+  aiwork:    { ic: '🧾', l: 'Add takeoff / AI work', show: function(){ return !!(W._gcAiWork && W._gcAiWork.can()); }, run: function(){ W._gcAiWork.open(); } },   /* patch AIWORK */
   sendest:   { ic: '📤', l: 'Send estimate', show: function(){ return !!(W._gcEstPdf && W._gcEstPdf.openSend); }, run: function(){ W._gcEstPdf.openSend(); } },   /* patch ESTPDF */
   newcust:   { ic: '👤', l: 'New customer', show: function(){ return !!(W._gcEstPdf && W._gcEstPdf.newCustomer); }, run: function(){ W._gcEstPdf.newCustomer(); } },   /* patch ESTPDF: + New customer → Start estimate */
   bids:      { ic: '⏰', l: 'Bids due', n: function(){ return bidsDue().filter(function(l){ return isFinite(dueOf(l)) && dueOf(l) - Date.now() < 3 * 864e5; }).length; }, run: function(){ bidsSheet(); } },
@@ -238280,7 +238282,7 @@ var FM_JOB = {
   crew:   ['camera', 'receipt', 'log', 'punch'],
   office: ['camera', 'receipt', 'photos', 'todo', 'search']
 };
-var FM_OFF = { admin: ['claims', 'match', 'maint', 'gql', 'calllead', 'callscript', 'mmmsg'], pm: ['leads', 'estimates', 'maint'], est: ['appr', 'leads', 'estimates'], ins: ['appr', 'leads', 'estimates', 'maint'], crew: [], office: ['leads', 'maint', 'calllead', 'callscript'] };   /* patch MKTOFFICE: + 📞 / 📋 / 💬 */
+var FM_OFF = { admin: ['claims', 'match', 'maint', 'gql', 'calllead', 'callscript', 'mmmsg'], pm: ['leads', 'estimates', 'maint'], est: ['aiwork', 'appr', 'leads', 'estimates'], ins: ['appr', 'leads', 'estimates', 'maint'], crew: [], office: ['leads', 'maint', 'calllead', 'callscript'] };   /* patch MKTOFFICE: + 📞 / 📋 / 💬 */
 var FM_FIRST = {
   ins: ['camera', 'claims', 'drying', 'receipt', 'sched', 'log'],
   com: ['sched', 'log', 'camera', 'receipt', 'sub'],
@@ -238338,7 +238340,7 @@ function fieldMore(a, o, pk){
 var HOME = {
   admin:  ['appr', 'leads', 'money', 'budgets' /* patch BUDGETS */, 'viewas', 'systems', 'addjob'],
   pm:     ['log', 'photos', 'punch', 'sched', 'msgs', 'appr'],
-  est:    ['speak', 'sendest', 'newcust', 'bids', 'bidportal', 'visit', 'myleads', 'quickest', 'roofscout', 'photos'],   /* PHONEBIDEDIT: 🏗 Bid portal */   /* patch OWN1209 (owner 12/9): 📋 Paste a text is in the estimate builder, not on Home */   /* patch ESTPDF: 📤 Send estimate, 👤 New customer first */
+  est:    ['speak', 'sendest', 'aiwork' /* patch AIWORK */, 'newcust', 'bids', 'bidportal', 'visit', 'myleads', 'quickest', 'roofscout', 'photos'],   /* PHONEBIDEDIT: 🏗 Bid portal */   /* patch OWN1209 (owner 12/9): 📋 Paste a text is in the estimate builder, not on Home */   /* patch ESTPDF: 📤 Send estimate, 👤 New customer first */
   ins:    ['claims', 'leads', 'photos', 'sched', 'msgs', 'appr', 'log', 'punch', 'drying', 'equip', 'tpa', 'emerg', 'oncall', 'speak'],   /* patch CLAIMWAY: a PM's buttons + insurance */
   crew:   ['clock', 'photos', 'log', 'punch'],
   office: ['speak', 'appr', 'msgs', 'match', 'todo'],   /* SPEAKTILE: 🎤 Speak (GrayCo Field only) · OWN1209: 📋 Paste a text is in the estimate builder */
@@ -238352,7 +238354,7 @@ var HOME = {
 var MORE = {
   admin:  ['maint', 'search', 'photos', 'msgs', 'receipt', 'oncall', 'claims', 'match', 'todo'],
   pm:     ['maint', 'cust', 'sub', 'leads', 'estimates', 'sendest', 'receipt', 'todo', 'search'],
-  est:    ['estimates', 'leads', 'appr', 'msgs', 'todo', 'search'],
+  est:    ['aiwork', 'estimates', 'leads', 'appr', 'msgs', 'todo', 'search'],
   ins:    ['maint', 'cust', 'sub', 'estimates', 'sendest', 'addjob', 'receipt', 'todo', 'search'],   /* patch CLAIMWAY */
   crew:   ['punch', 'log'],
   office: ['maint', 'photos', 'receipt', 'leads', 'search'],
@@ -262862,7 +262864,7 @@ function tidy(){
 function group(x){
   if (wonJob(x) || x.hasAttribute('data-gcw-box')) return '';
   var i = x.id, k = x.getAttribute('data-lps'), h;
-  if (x.classList.contains('gc-pu-bar') /* the phone app's own top bar: ‹ Back and the name */ || x.classList.contains('hd') || x.classList.contains('gclp-hd') || k === 'contact' || k === 'bid' || i === 'gc-lsa-dispute' || (i === 'gc-call-rec' && x.querySelector('[data-rec-play],[data-rec-google],[data-rec-texts],[data-rec-mark]')) /* patch LSATOP */ /* patch CALLTEXTS */ || i === 'gcbf-lead' || i === 'gcpb-lead' || /^(STYLE|SCRIPT)$/.test(x.tagName)) return '';
+  if (x.classList.contains('gc-pu-bar') /* the phone app's own top bar: ‹ Back and the name */ || x.classList.contains('hd') || x.classList.contains('gclp-hd') || k === 'contact' || k === 'bid' || i === 'gc-lsa-dispute' || (i === 'gc-call-rec' && x.querySelector('[data-rec-play],[data-rec-google],[data-rec-texts],[data-rec-mark]')) /* patch LSATOP */ /* patch CALLTEXTS */ || i === 'gcbf-lead' || i === 'gcpb-lead' || i === 'gc-aiw-lead' /* patch AIWORK */ || /^(STYLE|SCRIPT)$/.test(x.tagName)) return '';
   if (k === 'status') return 'status'; if (k === 'takeoff') return 'at'; if (k === 'notes') return 'notes'; if (i === 'gc-lead-said') return 'said'; if (i === 'gcpp-lead' || i === 'gcpr-lead') return 'plans';
   if (i === 'gcbp-lead' || x.hasAttribute('data-gcbs')) return 'bids'; if (i === 'gc-spm-box' || i === 'gc-lo-sec') return 'who';
   h = x.querySelector('h4'); if (h && /Messages/.test(h.textContent)) return 'said'; if (h && /^\W*Plans/.test(h.textContent)) return 'plans'; if (h && /Sub bid|Bidding to/.test(h.textContent)) return 'bids';
@@ -354391,12 +354393,12 @@ var MAX = 4;
 /* the usual four by role app (the first four this person has) */
 var OFFICE4 = ['photo', 'addjob', 'appt', 'est', 'receipt', 'msgs', 'appr', 'sched'];
 var CREW4 = ['clock', 'photo', 'log', 'myday', 'sched', 'punch'];
-var USUAL = { admin: OFFICE4, pm: OFFICE4, est: ['photo', 'addjob', 'est', 'visit', 'bids', 'leads'], office: ['photo', 'addjob', 'receipt', 'msgs', 'appr'], ins: ['photo', 'addjob', 'claims', 'appt', 'receipt'],
+var USUAL = { admin: OFFICE4, pm: OFFICE4, est: ['photo', 'addjob', 'est', 'aiwork' /* patch AIWORK */, 'visit', 'bids', 'leads'], office: ['photo', 'addjob', 'receipt', 'msgs', 'appr'], ins: ['photo', 'addjob', 'claims', 'appt', 'receipt'],
   crew: CREW4, mit: ['photo', 'addjob', 'mws_read', 'appt', 'receipt'], env: ['photo', 'addjob', 'ews_air', 'appt', 'receipt'], dual: ['photo', 'addjob', 'mws_read', 'appt'], clean: CREW4 };
 var TECH4 = { mit: ['clock', 'photo', 'mws_read', 'mws_log'], env: ['clock', 'photo', 'ews_air', 'ews_contain'], dual: ['clock', 'photo', 'mws_read', 'mws_log'], clean: ['clock', 'photo', 'fclean', 'mws_note'] };
 var NAME = { photo: ['📸', 'GrayCo Photos'], addjob: ['＋', 'New job'], myday: ['📅', 'My day'], sched: ['📅', 'My schedule'], log: ['📝', 'Daily log'], docs: ['📄', 'Add documents'], receipt: ['🧾', 'Snap a receipt'] };
 /* the role's tools (patch ROLEAPPS' own list and its own gate) offered besides the Home's buttons */
-var MORE = ['addjob', 'appr', 'msgs', 'log', 'clock', 'receipt', 'todo', 'search', 'leads', 'myleads', 'estimates', 'bids', 'bidportal', 'visit', 'claims', 'drying', 'equip', 'oncall', 'tpa', 'punch', 'speak', 'sendest', 'newcust', 'money', 'match', 'accts', 'maint'];
+var MORE = ['addjob', 'appr', 'msgs', 'log', 'clock', 'receipt', 'todo', 'search', 'leads', 'myleads', 'estimates', 'bids', 'bidportal', 'visit', 'claims', 'drying', 'equip', 'oncall', 'tpa', 'punch', 'speak', 'sendest', 'aiwork', 'newcust', 'money', 'match', 'accts', 'maint'];
 var S = { a: '', cat: {}, order: [], row: [], kit: null, pulled: '', pullAt: 0, pg: null };
 
 /* ── who ── */
@@ -355843,4 +355845,6 @@ W._gcTabVisIndex = function(TI){
 W._gcTidy = { off: off, had: function(id){ return !!IDS[id]; }, pages: function(){ return Object.keys(OFF); }, open: open };
 })(window, document);
 </script>
+<script src="aiwork-core.js"></script>   <!-- patch AIWORK: the rules, shared with netlify/functions/_lib/aiwork.js -->
+<script src="aiwork.js" id="gc-patch-aiwork"></script>   <!-- patch AIWORK: ➕ Add takeoff / AI work · 📂 Bring in my past chats -->
 <style id="gc-patch-pickread">/* patch PICKREAD */#_gcJobDash .gcja-bar,#_gcJobDash .gcsp-bar{background:#fff;color:#0f172a;border-radius:10px;padding:8px 12px}#_gcJobDash .gcja-bar span span{color:#475569!important}</style>
