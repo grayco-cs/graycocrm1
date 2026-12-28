@@ -350479,6 +350479,10 @@ function openFull(pid){
   try { var h = D.getElementById('_gcJobPick'); if (h) h.remove(); } catch (e) {}
   try { var f = D.getElementById('_gcFieldHomeOv'); if (f) f.remove(); } catch (e) {}
   try { if (typeof W._navToJob === 'function') W._navToJob(p.id); else { if (W._setView) W._setView('projects'); if (W._openJobDetail) W._openJobDetail(p); } } catch (e) { warn(e); }
+  /* patch FULLJOB: the list came first on a slow phone and the job never opened: asked again until it is there */
+  var at = FULL.at, n = 0, stop = 0; D.addEventListener('pointerdown', function(){ stop = 1; }, { capture: true, once: true });
+  (function again(){ later(function(){ var j = deskJob(); if (stop || FULL.at !== at || !FULL.pid || (j && j.p && s(j.p.id) === s(p.id)) || ++n > 8) return; FULL.gone = 0;
+    try { if (W._openJobDetail) W._openJobDetail(proj(pid) || p); } catch (e) { warn(e); } again(); }, 700); })();
 }
 function addLink(){
   var ov = D.getElementById('_gcJobDash'); if (!ov || !phoneApp()) return;
