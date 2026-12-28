@@ -50,6 +50,7 @@ export async function sbFetch(url, init){
   if (u.pathname === '/auth/v1/user') { const e = emailOfTok(auth); return e ? res(200, { id: (ACC[e] && ACC[e].id) || 'auth-' + e.split('@')[0], email: e }) : res(401, {}); }
   if (u.pathname === '/auth/v1/admin/users' && m === 'POST') { const b = JSON.parse(init.body); if (ACC[b.email]) return res(422, { msg: 'already registered' }); ACC[b.email] = { pw: b.password, id: 'auth-' + crypto.randomBytes(3).toString('hex') }; return res(200, { id: ACC[b.email].id }); }
   if (u.pathname.startsWith('/auth/v1/admin/users/') && m === 'DELETE') return res(200, {});
+  if (u.pathname.startsWith('/auth/v1/admin/users/') && m === 'PUT') { const id = decodeURIComponent(u.pathname.split('/').pop()), e = Object.keys(ACC).find(k => ACC[k].id === id), b = JSON.parse(init.body || '{}'); if (e && b.password) ACC[e].pw = b.password; return res(200, { id, email: e }); }
   if (u.pathname === '/rest/v1/sp_rows') {
     if (m === 'POST') { (JSON.parse(init.body)).forEach(r => { const i = DB.sp_rows.findIndex(x => x.key === r.key); const row = JSON.parse(JSON.stringify(r)); if (i >= 0) DB.sp_rows[i] = Object.assign({}, DB.sp_rows[i], row); else DB.sp_rows.push(row); }); return res(201, []); }
     const rows = query(DB.sp_rows.slice(), q);

@@ -59,6 +59,7 @@ async function gcStaffAuth(event){
     } catch (e) {}
   }
   if (!listed) {
+    if (svc) return { ok: false, statusCode: 503, error: 'The staff list could not be read just now. Try again in a minute.' };   /* patch DOORGUARD: not readable = try again, never a yes */
     const env = (process.env.STAFF_EMAILS || '').split(',').map(function(s){ return s.trim().toLowerCase(); }).filter(Boolean);
     if (env.indexOf(email) > -1) role = 'staff';
   }
@@ -107,9 +108,10 @@ async function mediaReply(tok){
   const url = await M.signRef(o.r, 600); if (!url) return { statusCode: 404, headers: { 'Content-Type': 'text/plain' }, body: 'not found' };
   const r = await fetch(url); if (!r.ok) return { statusCode: 404, headers: { 'Content-Type': 'text/plain' }, body: 'not found' };
   const ct = String(r.headers.get('content-type') || 'image/jpeg').split(';')[0];
-  if (!/^(image|video)\//.test(ct)) return { statusCode: 415, headers: { 'Content-Type': 'text/plain' }, body: 'not media' };
+  const fh = require('./_lib/doorguard').fileHeaders(ct, { 'Cache-Control': 'private, max-age=600' });
+  if (!fh || !/^(image|video)\//.test(ct)) return { statusCode: 415, headers: { 'Content-Type': 'text/plain' }, body: 'not media' };
   const b = Buffer.from(await r.arrayBuffer());
-  return { statusCode: 200, headers: { 'Content-Type': ct, 'Cache-Control': 'private, max-age=600' }, body: b.toString('base64'), isBase64Encoded: true };
+  return { statusCode: 200, headers: fh, body: b.toString('base64'), isBase64Encoded: true };
 }
 /* ── patch MM: the Marketing Manager's calls (who.marketing). Every answer is redacted except the two that already are. ── */
 const MKT_APPR = { mkt_experiment: 1, mkt_feature: 1, social_post: 1, soc_week: 1, mkt_campaign: 1, mkt_neighbor: 1, mkt_addraft: 1, mkt_event: 1, mkt_page: 1, mkt_outreach: 1, mkt_ad: 1, mkt_giveaway: 1, mkt_payout: 1, winback: 1, design_style: 1 /* ROOMDESIGN: our kitchen / bath styles */ };   /* patch MKTFEAT: + the lost-lead win-back (no name in it: {{FIRST_NAME}}) */

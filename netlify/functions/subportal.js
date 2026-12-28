@@ -979,7 +979,7 @@ async function sbkWho(who){
   if (!row || row.active === false) return { ok: false };
   const role = low(row.role || 'staff'), admin = require('./_lib/staff-role.js').isAdmin({ role: role, email: who.email }, s(process.env.LEAD_ADMINS));
   let office = false; if (!admin) { try { office = await require('./_lib/office-access.js').isOffice(who.email, { row: row }); } catch (e) { office = false; } }
-  return { ok: true, email: who.email, name: s(row.name) || s(who.profile && who.profile.name) || who.email, role: role, admin: admin, office: office, exec: low(row.admin_tier) === 'executive' };
+  return { ok: true, email: who.email, name: s(row.name) || s(who.profile && who.profile.name) || who.email, role: role, profile: s(row.profile), admin: admin, office: office, exec: low(row.admin_tier) === 'executive' };
 }
 /* a block's effect on the bid site (bid-hub.js op subblock calls this; never deletes anything):
    · every live invite to that e-mail / domain on an OPEN bid job (and every 📨 sign-up link) is archived "⛔ blocked sub" — its link stops;
@@ -1529,6 +1529,7 @@ async function saveCollection(who, key, upsert, del, ctx){
   let goneW = null;   /* patch SUBSEC: is this GrayCo person an admin by role (a previously removed sign-up needs one to approve it)? */
   let rows = [], dropKeys = [];
   const bfHide = {};   /* patch BIDFORM: the jobs this staff member was given without their staff-only files */
+  if (who.isAdmin) await deskSave(who, key, upsert, del, existing, ctx || {});   /* patch DOORGUARD */
   if (who.isAdmin && key === 'jobs') { for (const id of Object.keys(existing)) { try { if (!(await staffSeesForms(who, existing[id].data, ctx))) bfHide[id] = true; } catch (e) {} } }
 
   if (who.isAdmin) {
@@ -1897,6 +1898,9 @@ async function saveCollection(who, key, upsert, del, ctx){
     }
     // jobs, estimates, invites, links: GrayCo only — anything sent is ignored.
   }
+  /* patch DOORGUARD: what is taken off a list is kept as a copy (collection 'delarch'), never gone for good */
+  let nKept = 0;
+  if (dropKeys.length && key !== 'users' && key !== 'activity' && key !== 'acks') { const atD = new Date().toISOString(); dropKeys.forEach(function(k){ const o = existing[k.slice(k.indexOf('/') + 1)], d = o && k === key + '/' + o.id && o.data; if (d) nKept = rows.push(rowFor('delarch', { id: s(d.id) + '.' + Date.now().toString(36), from: key, archivedAt: atD, archivedBy: low(who.email), record: d })) && nKept + 1; }); }
   await upsertRows(rows, who.email);
   if (dropKeys.length) await deleteKeys(dropKeys);
   if (key === 'users' && (rows.length || dropKeys.length)) await PSUBS().mark('profile');   /* patch PORTALSUBS: the CRM's Subs list catches it within seconds */
@@ -1904,7 +1908,7 @@ async function saveCollection(who, key, upsert, del, ctx){
   const removed = [];   /* patch SUBSEC: denied / deleted → out of the bid site AND the GrayCo Portal, for good (an admin can ↩ Restore) */
   for (const old of removedNow) { const c = await goneCut(old, who, old.approved === true ? 'deleted on the bid site' : 'sign-up denied on the bid site', 'the bid site'); removed.push({ id: s(old.id), company: s(old.company), out: !!c }); }
   for (const n of notes) { try { await notify(n); } catch (e) { console.warn('[subportal] mail', e.message); } }
-  return Object.assign({ saved: rows.length, removed: dropKeys.length }, removed.length ? { gone: removed, goneLine: GONE().REMOVED_LINE } : {});
+  return Object.assign({ saved: rows.length - nKept, removed: dropKeys.length }, removed.length ? { gone: removed, goneLine: GONE().REMOVED_LINE } : {});
 }
 /* patch PLANREQ-E: a sub's answers to the job's bid form (only its own line ids; a price per line, a note) */
 function bidLines(v, job){
@@ -2005,6 +2009,7 @@ async function register(body){
   const spC = SP().cleanProfile({ description: p.description, prices: p.prices, deliveryFee: p.deliveryFee, minOrder: p.minOrder }, {}, { now: spNow, needDesc: true, by: email });
   if (spC.errors.length) throw Fail(400, spC.errors.join(' '));
   const tlLics = await TL().signup(p, tlDeps(), await tlVocab());   /* patch TRADELIC: Electrical / HVAC / new-construction Plumbing → the license (number + file, not expired) or no account */
+  if (DG().staffDomain(email) && !(await staffByEmail(email))) throw Fail(409, 'That is a GrayCo e-mail address. An admin adds GrayCo people in the CRM; this sign-up is for subs and suppliers.');   /* patch DOORGUARD */
   if (await staffByEmail(email)) throw Fail(409, 'That is a GrayCo staff e-mail. Sign in with your CRM password instead.');
   /* patch PORTALTEAM: a business e-mail on an approved company's domain joins that company at once (its access, its jobs); a free-mail
      sign-up naming an approved company asks to join it (the office decides in 🔐 Sub portal accounts) and keeps its own sign-up meanwhile */
@@ -2087,6 +2092,7 @@ async function register(body){
      every other sign-up is held — no approval, no invited job, no papers token, no office card — until the confirm link is used */
   const svProven = !!(body.invite && invited && inv && low(inv.data && inv.data.email) === email);
   const svTok = svProven ? '' : svHold(profile, invited ? inv : null);
+  if (svTok && body.invite && invited) profile.onConfirm.byLink = true;   /* patch DOORGUARD: they hold the invite's own link */
   const svCode = svTok ? svCodeIssue(profile) : '';   /* patch LATECODE: a 6-digit code for their cell (only when it can be texted) */
   if (svProven) { profile.emailVerifiedAt = profile.createdAt; profile.emailVerifiedVia = 'invite-link'; }
   try { await upsertRows([rowFor('users', profile)], email); }
@@ -2172,47 +2178,73 @@ async function svConfirmCode(email, code){
   if (!okEmail(email) || !/^\d{6}$/.test(code)) throw await bad();
   const row = (await listRows([eq('collection', 'users'), eq('email', email)]))[0], u = row && row.data, v = u && u.emailVerify;
   if (!svUnconfirmed(u) || !v || s(v.codeHash).length !== 64 || !(Date.parse(s(v.codeExp)) > Date.now()) || (Number(v.codeTries) || 0) >= SV_CODE_TRIES) throw await bad();
+  /* patch DOORGUARD: the try is counted by the database in one step BEFORE the code is looked at (each code has its own count) */
+  if ((await require('./_lib/mailguard.js').D.hit('svcode:' + s(v.codeHash).slice(0, 24), 86400)) > SV_CODE_TRIES + 1) throw await bad();
   const h = svCodeHash(u.id, code);
   if (!crypto.timingSafeEqual(Buffer.from(s(v.codeHash)), Buffer.from(h))) {
     await upsertRows([rowFor('users', Object.assign({}, u, { emailVerify: Object.assign({}, v, { codeTries: (Number(v.codeTries) || 0) + 1 }) }))], email);
     throw await bad();
   }
-  const prof = await svConfirmRow(u, 'text-code');
+  const prof = await svConfirmRow(u, 'text-code', await phoneOnFile(u));   /* patch DOORGUARD: a code by text shows whose phone it is, not whose mailbox */
   await pad();
   return prof;
 }
-async function svConfirm(token){
+async function svConfirm(token, pw){
   token = s(token); if (!/^[A-Za-z0-9_-]{30,80}$/.test(token)) throw Fail(400, 'That confirm link is not right. Tap "Resend link" to get a new one.');
   const h = crypto.createHash('sha256').update(token).digest('hex');
   const row = (await listRows([eq('collection', 'users')])).find(function(r){ const v = r.data && r.data.emailVerify; return v && s(v.hash).length === 64 && crypto.timingSafeEqual(Buffer.from(s(v.hash)), Buffer.from(h)); });
   if (!row || !svUnconfirmed(row.data)) throw Fail(400, 'That confirm link was already used or is not right. Sign in, or tap "Resend link".');
   const u = row.data;
   if (Date.parse(s(u.emailVerify.exp)) < Date.now()) throw Fail(410, 'That confirm link has run out (24 hours). Tap "Resend link" to get a new one.');
-  return svConfirmRow(u, 'link');
+  const own = await mailboxPassword(u.authUserId, u.email, pw);   /* patch DOORGUARD: before anything opens */
+  const prof = await svConfirmRow(u, 'link'); prof.__own = own; return prof;
 }
-async function svConfirmRow(u, via){   /* patch LATECODE: the confirm itself — the link or the texted code */
+/* patch DOORGUARD: the cell on the sign-up is one GrayCo already has for this e-mail (the CRM's subs, or the invite) */
+async function phoneOnFile(u){
+  const d = function(v){ return s(v).replace(/\D/g, '').slice(-10); }, ph = d(u && u.phone), em = low(u && u.email); if (ph.length !== 10 || !em) return false;
+  try { if (crmSubList(await crmData()).some(function(r){ return r && [r.email, r.contactEmail].some(function(x){ return low(x) === em; }) && [r.phone, r.cell, r.mobile, r.contactPhone].some(function(x){ return d(x) === ph; }); })) return true; } catch (e) {}
+  try { return (await listRows([eq('collection', 'invites'), eq('email', em)])).some(function(r){ const x = r.data || {}; return !x.archivedAt && [x.phone, x.cell].some(function(y){ return d(y) === ph; }); }); } catch (e) { return false; }
+}
+async function authByEmail(email){
+  for (let p = 1; p < 21; p++) { const r = await fetch(sbUrl() + '/auth/v1/admin/users?page=' + p + '&per_page=200', { headers: H() }); if (!r.ok) throw Fail(502, 'That did not go through. Try again in a minute.');
+    const j = await r.json(), l = arr(Array.isArray(j) ? j : j.users), u = l.find(function(x){ return low(x.email) === email; }); if (u) return u; if (l.length < 200) return null; }
+  return null;
+}
+async function svConfirmRow(u, via, phoneOk){   /* via 'text-code' without a phone GrayCo has on file: the account opens as any new one (the office approves it), and nothing GrayCo keeps under that e-mail is joined to it */
+  const byMail = via !== 'text-code' || phoneOk === true || !!(u.onConfirm && u.onConfirm.byLink === true);   /* patch LATECODE: the confirm itself — the link or the texted code */
   await sbkRefuse([u && u.email], u && u.lang === 'es');   /* patch SUBBLOCK: a confirm link of a ⛔ blocked sub opens nothing */
   const oc = u.onConfirm || {}, now = new Date().toISOString();
   const prof = Object.assign({}, u, { emailVerifiedAt: now, emailVerifiedVia: via });
   delete prof.emailVerify; delete prof.onConfirm;
-  if (oc.approved === true && !prof.prevRemoved) { prof.approved = true; ['approvedAuto', 'invitedJobId', 'vetPending'].forEach(function(k){ if (oc[k] !== undefined) prof[k] = oc[k]; }); }
+  if (oc.approved === true && !prof.prevRemoved && byMail) { prof.approved = true; ['approvedAuto', 'invitedJobId', 'vetPending'].forEach(function(k){ if (oc[k] !== undefined) prof[k] = oc[k]; }); }
   await upsertRows([rowFor('users', prof)], low(prof.email));
   await PSUBS().mark('confirm');   /* patch PORTALSUBS */
   let bmInv = null;
   if (oc.inviteId) { try { const ir0 = await getRow('invites', oc.inviteId), ir = ir0 && ir0.data && ir0.data.archivedAt ? null : ir0; bmInv = ir && ir.data;   /* patch BIDINVITE2: a removed invite is no link */ if (ir && ir.data && !ir.data.usedAt) await upsertRows([rowFor('invites', Object.assign({}, ir.data, { usedAt: now, usedBy: prof.id }))], low(prof.email)); } catch (e) {} }
-  try { await bmLinkSignup(prof, bmInv); } catch (e) {}   /* patch BIDMANUAL: the confirmed e-mail → the bids GrayCo entered for it */
+  if (byMail) try { await bmLinkSignup(prof, bmInv); } catch (e) {}   /* patch BIDMANUAL: the confirmed e-mail → the bids GrayCo entered for it */
   if (prof.wantsJoin && prof.wantsJoin.companyId) { try { const c = await getRow('users', prof.wantsJoin.companyId); if (c && c.data) await TEAM().add(TEAM().keySub(c.data.id), { name: prof.name, email: prof.email, phone: prof.phone }, { email: prof.email, name: s(prof.name), role: 'signup' }, { kind: 'sub', companyName: c.data.company, status: 'requested', via: 'request', primary: { email: c.data.email, phone: c.data.phone } }); } catch (e) {} }
   if (!prof.reacctId) { try { await notify({ kind: 'registered', user: prof }); } catch (e) { console.warn('[subportal] mail', e.message); } }   /* the office's card / e-mail only now · patch SUBREACCT: not for a new account an owner already approved */
   return prof;
 }
 /* patch PORTALTAPS: the confirm pages' link was written with bare \" inside the page script's "…" string — a syntax error, so
    "Confirm my e-mail" (and the team invite's confirm) did nothing; now \\" in the source (\" in the page). */
+/* patch DOORGUARD: the page's code goes into its script safely, and the person who opened the e-mail sets the password: whoever typed the sign-up has not
+   shown yet that the mailbox is theirs */
+function DG(){ return require('./_lib/doorguard.js'); }
+const PW_BOX = '<label for="pw" style="display:block;font-weight:700;margin-top:12px">Your GrayCo password</label><input id="pw" type="password" autocomplete="new-password" minlength="8" maxlength="72" style="width:100%;box-sizing:border-box;min-height:48px;margin-top:6px;padding:0 12px;border:1px solid #b8b2a4;border-radius:10px;font-size:17px"><p style="margin:6px 0 0;font-size:14px;color:#4b5563">Type the password you picked, or a new one. 8 letters and numbers or more.</p><p id="er" role="alert" style="margin:6px 0 0;color:#b91c1c;font-weight:700"></p>';
+const PW_JS = 'var pw=document.getElementById("pw"),er=document.getElementById("er");er.textContent="";if(pw.value.length<8){er.textContent="Type a password with 8 letters and numbers or more.";pw.focus();return;}';
+async function mailboxPassword(uid, email, pw){
+  if (!s(uid)) return false; const own = typeof pw === 'string' && pw.length > 7 && pw.length < 73;
+  const r = await fetch(sbUrl() + '/auth/v1/admin/users/' + encodeURIComponent(s(uid)), { method: 'PUT', headers: H(), body: JSON.stringify({ password: own ? pw : crypto.randomBytes(24).toString('base64url') + 'aA1!' }) }).catch(function(){ return null; });
+  if (!r || !r.ok) { const t = r ? await r.text().catch(function(){ return ''; }) : ''; throw Fail(r && r.status < 500 && /password/i.test(t) ? 400 : 502, /password/i.test(t) ? 'That password is too weak. Use at least 8 characters with letters and numbers.' : 'That did not go through. Try again in a minute.'); }
+  return own;
+}
 function svPage(token){
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>GrayCo — confirm your e-mail</title>'
     + '<style>body{margin:0;background:#F6F3EC;font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;color:#14202E}main{max-width:520px;margin:0 auto;padding:28px 16px}.c{background:#fff;border-radius:14px;padding:20px;box-shadow:0 2px 10px rgba(0,0,0,.06)}'
     + 'button{margin-top:14px;width:100%;min-height:50px;border:none;border-radius:10px;background:#D4A017;color:#14202E;font:700 17px inherit;cursor:pointer}a{color:#14202E}</style></head><body><main><div class="c" id="c"><h1 style="font-size:22px;margin:0 0 10px">Confirm your e-mail</h1>'
-    + '<p>Tap the button to confirm your e-mail and finish your GrayCo sign-up.</p><button id="b" type="button">Confirm my e-mail</button></div></main>'
-    + '<script>(function(){var b=document.getElementById("b");b.onclick=function(){b.disabled=true;b.textContent="Confirming…";fetch(location.pathname,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"signup-confirm",token:' + JSON.stringify(token) + '})}).then(function(r){return r.json();}).then(function(j){document.getElementById("c").innerHTML=j.ok?"<h1>✅ Confirmed</h1><p>"+(j.approved?"You can sign in now":"GrayCo reviews new accounts (usually the same day) and e-mails you when you are approved. Then sign in")+" at <a href=\\"' + CUSTOMER_PORTAL_ORIGIN + '/\\">' + CUSTOMER_PORTAL_ORIGIN.replace(/^https:\/\//, '') + '</a> or ' + PORTAL_ORIGIN.replace(/^https:\/\//, '') + '.</p>":"<h1>Hmm</h1><p>"+String(j.error||"That did not work.").replace(/[<>&]/g,"")+"</p>";},function(){b.disabled=false;b.textContent="Try again";});};})();</script></body></html>';
+    + '<p>Tap the button to confirm your e-mail and finish your GrayCo sign-up.</p>' + PW_BOX + '<button id="b" type="button">Confirm my e-mail</button></div></main>'
+    + '<script>(function(){var b=document.getElementById("b");b.onclick=function(){' + PW_JS + 'b.disabled=true;b.textContent="Confirming…";fetch(location.pathname,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"signup-confirm",password:pw.value,token:' + DG().inScript(token) + '})}).then(function(r){return r.json();}).then(function(j){document.getElementById("c").innerHTML=j.ok?"<h1>✅ Confirmed</h1><p>"+(j.approved?"You can sign in now":"GrayCo reviews new accounts (usually the same day) and e-mails you when you are approved. Then sign in")+" at <a href=\\"' + CUSTOMER_PORTAL_ORIGIN + '/\\">' + CUSTOMER_PORTAL_ORIGIN.replace(/^https:\/\//, '') + '</a> or ' + PORTAL_ORIGIN.replace(/^https:\/\//, '') + '.</p>":"<h1>Hmm</h1><p>"+String(j.error||"That did not work.").replace(/[<>&]/g,"")+"</p>";},function(){b.disabled=false;b.textContent="Try again";});};})();</script></body></html>';
 }
 /* ═══ end SIGNUPVERIFY ═══ */
 /* ── patch SIGNUPPAPERS (owner 11/12: "for expedited approval to our bid portal see if they can enter COI and workman's comp and
@@ -2257,8 +2289,8 @@ function teamConfirmPage(token){
   return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>GrayCo — confirm your e-mail</title>'
     + '<style>body{margin:0;background:#F6F3EC;font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;color:#14202E}main{max-width:520px;margin:0 auto;padding:28px 16px}.c{background:#fff;border-radius:14px;padding:20px;box-shadow:0 2px 10px rgba(0,0,0,.06)}'
     + 'button{margin-top:14px;width:100%;min-height:50px;border:none;border-radius:10px;background:#D4A017;color:#14202E;font:700 17px inherit;cursor:pointer}a{color:#14202E}</style></head><body><main><div class="c" id="c"><h1 style="font-size:22px;margin:0 0 10px">Confirm your e-mail</h1>'
-    + '<p>Tap the button to finish joining your company\'s team on the GrayCo portal.</p><button id="b" type="button">Confirm my e-mail</button></div></main>'
-    + '<script>(function(){var b=document.getElementById("b");b.onclick=function(){b.disabled=true;b.textContent="Confirming…";fetch(location.pathname,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"team-confirm",token:' + JSON.stringify(token) + '})}).then(function(r){return r.json();}).then(function(j){document.getElementById("c").innerHTML=j.ok?"<h1>✅ Confirmed</h1><p>You are on "+String(j.company||"your company").replace(/[<>&]/g,"")+"\'s team. Sign in at <a href=\\"' + CUSTOMER_PORTAL_ORIGIN + '/\\">' + CUSTOMER_PORTAL_ORIGIN.replace(/^https:\/\//, '') + '</a> or ' + PORTAL_ORIGIN.replace(/^https:\/\//, '') + ' with your e-mail and password.</p>":"<h1>Hmm</h1><p>"+String(j.error||"That did not work.").replace(/[<>&]/g,"")+"</p>";},function(){b.disabled=false;b.textContent="Try again";});};})();</script></body></html>';
+    + '<p>Tap the button to finish joining your company\'s team on the GrayCo portal.</p>' + PW_BOX + '<button id="b" type="button">Confirm my e-mail</button></div></main>'
+    + '<script>(function(){var b=document.getElementById("b");b.onclick=function(){' + PW_JS + 'b.disabled=true;b.textContent="Confirming…";fetch(location.pathname,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"team-confirm",password:pw.value,token:' + DG().inScript(token) + '})}).then(function(r){return r.json();}).then(function(j){document.getElementById("c").innerHTML=j.ok?"<h1>✅ Confirmed</h1><p>You are on "+String(j.company||"your company").replace(/[<>&]/g,"")+"\'s team. Sign in at <a href=\\"' + CUSTOMER_PORTAL_ORIGIN + '/\\">' + CUSTOMER_PORTAL_ORIGIN.replace(/^https:\/\//, '') + '</a> or ' + PORTAL_ORIGIN.replace(/^https:\/\//, '') + ' with your e-mail and password.</p>":"<h1>Hmm</h1><p>"+String(j.error||"That did not work.").replace(/[<>&]/g,"")+"</p>";},function(){b.disabled=false;b.textContent="Try again";});};})();</script></body></html>';
 }
 const BASE_TRADES = ['Drywall', 'Paint', 'Framing', 'Flooring', 'Tile', 'Roofing', 'TPO Roofing', 'EPDM Roofing', 'Metal Roofing', 'Siding', 'Gutters', 'Electrical', 'Plumbing', 'HVAC', 'Concrete', 'Masonry', 'Insulation', 'Ceilings', 'Cabinets', 'Windows & Doors', 'Demolition', 'Landscaping', 'Cleaning', 'Mitigation', 'Abatement', 'Metal stairs'];   /* patch METALSTAIRS */
 let tradeCache = null;
@@ -4940,14 +4972,59 @@ async function bmLinkSignup(profile, inviteData){
   return rows.length;
 }
 
+/* patch DOORGUARD: every GrayCo person is "admin" to this code; what each may really see and do here is by their ROLE in the CRM. Admins, the office, estimators:
+   everything. PMs, superintendents and Assistant PMs: the bids and papers of the subs; a bid is decided, and a job closed, by the rule of the CRM (bmRole). Anybody
+   else (field crew, marketing, a role nobody knows): the bid jobs and their plans, nothing of the subs, and nothing is changed. */
+const ONLY_LOOK = /^(me|bid-perm|load|translate|plans-zip|scope-pack|link-state|file-url|takeoffs|my-work|bid-intent|my-bidstate|notes-read)$/, LOOK_KEYS = /^(users|jobs|questions|activity|acks|plans:.+)$/;
+const PPL = { at: 0, l: null };
+async function deskOf(who, ctx){
+  if (ctx.desk) return ctx.desk;
+  const w = await sbkWho(who); if (!w.ok) throw Fail(503, 'Could not check your sign-in just now. Try again.');
+  let users = PPL.at > Date.now() - 20000 ? PPL.l : null; try { if (!users) { users = arr((await kvRead(['users'])).users); PPL.l = users; PPL.at = Date.now(); } } catch (e) { if (!w.admin && !w.office) throw Fail(503, 'Could not check your sign-in just now. Try again.'); users = []; }
+  const row = (await staffList()).find(function(x){ return x.email === who.email; }) || {};
+  ctx.desk = DG().may({ ok: true, email: who.email, role: w.role, profile: w.profile || row.profile, admin: w.admin || w.exec, office: w.office }, { users: users });
+  /* no role written down anywhere yet: the person a bid job names as its PM / estimator works like one */
+  if (!ctx.desk.sub && !ctx.desk.off && !s(w.profile || row.profile) && !users.some(function(u){ return u && low(u.email) === who.email && s(u.role || u.title); })
+    && (await listRows([eq('collection', 'jobs')])).some(function(r){ const j = r.data || {}, me = s(who.profile && who.profile.id); return onJob(j, who.email) || (!!me && [j.pmId, j.estimatorId].map(s).indexOf(me) > -1); })) ctx.desk = Object.assign({}, ctx.desk, { sub: true });
+  return ctx.desk;
+}
+async function deskGate(who, action, body, ctx){
+  if (!who || !who.isAdmin) return;
+  const d = await deskOf(who, ctx); if (d.sub) return;
+  if (!ONLY_LOOK.test(action)) throw Fail(403, DG().REFUSE);
+  if (action === 'load') ctx.lookOnly = true;
+}
+/* deciding or taking away a sub's bid, closing a bid job, letting a sub in or out: checked again here, whatever the page showed */
+async function deskSave(who, key, upsert, del, existing, ctx){
+  const d = await deskOf(who, ctx); if (d.office) return;
+  if (key === 'users') {
+    const no = 'Only an admin or the office approves or removes a sub\'s account.';
+    if (del.some(function(id){ const o = existing[id] && existing[id].data; return o && (o.role === 'sub' || o.role === 'supplier'); })) throw Fail(403, no);
+    for (const x of upsert) { const o = existing[x.id] && existing[x.id].data; if ((o ? o.role : x.role) === 'admin') { if (x.id !== s(who.profile && who.profile.id) && o && JSON.stringify(Object.assign({}, o, x)) !== JSON.stringify(o)) throw Fail(403, 'Only an admin or the office changes another person\'s profile.'); continue; }
+      if (o ? (o.approved === true) !== (x.approved === true) || (o.bidsRevoked === true) !== (x.bidsRevoked === true) : x.approved === true) throw Fail(403, no); }
+    return;
+  }
+  if (key !== 'bids' && key !== 'mquotes' && key !== 'jobs') return;
+  const memo = {}, can = async function(jobId, job){ jobId = s(jobId); if (!memo[jobId]) { if (!job) { const r = okId(jobId) ? await getRow('jobs', jobId) : null; job = r && r.data; } memo[jobId] = await bmRole(who, job); } if (!memo[jobId].can) throw Fail(403, memo[jobId].why); };
+  if (key === 'jobs') {
+    for (const id of del) if (existing[id]) await can(id, existing[id].data);
+    for (const x of upsert) { const o = existing[x.id] && existing[x.id].data; if (o && low(o.status) !== low(x.status) && /^(won|lost|closed|archived)$/.test(low(x.status))) await can(x.id, o); }
+    return;
+  }
+  const amt = function(b){ return JSON.stringify([b.amount, b.total, b.lines, b.alternates, b.fileAmounts].map(function(v){ return v === undefined ? null : v; })); };
+  for (const id of del) if (existing[id]) await can(existing[id].data.jobId);
+  for (const x of upsert) { const o = (existing[x.id] && existing[x.id].data) || {};
+    if ((x.accepted === true) !== (o.accepted === true) || (x.rejected === true) !== (o.rejected === true) || (s(x.status) !== s(o.status) && /accept|award|declin|reject|withdraw/i.test(s(x.status) + ' ' + s(o.status))) || (existing[x.id] && amt(Object.assign({}, o, x)) !== amt(o))) await can(o.jobId || x.jobId); }
+}
+
 async function spHandler(event) {
   const headers = gcCors(event);
   const J = function(code, body){ const r = { statusCode: code, headers: headers, body: JSON.stringify(body) }; if (code < 300 && !event.__gcNcStaff) r._gcNc = true; return r; };   /* patch BIDNOCUST: anyone but GrayCo staff → the customer's name scrubbed (exports.handler) */
   if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: headers, body: '' };
   { const sc = event.httpMethod === 'GET' && event.queryStringParameters ? s(event.queryStringParameters['signup-confirm']) : '';   /* SIGNUPVERIFY: the confirm link's page */
-    if (sc) return { statusCode: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer' }, body: svPage(sc) }; }
+    if (sc) return DG().code(sc) ? DG().page(svPage(DG().code(sc))) : DG().deadPage(); }   /* patch DOORGUARD */
   { const tc = event.httpMethod === 'GET' && event.queryStringParameters ? s(event.queryStringParameters['team-confirm']) : '';   /* patch PORTALTEAM: the confirm link's page */
-    if (tc) return { statusCode: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex', 'Referrer-Policy': 'no-referrer' }, body: teamConfirmPage(tc) }; }
+    if (tc) return DG().code(tc) ? DG().page(teamConfirmPage(DG().code(tc))) : DG().deadPage(); }   /* patch DOORGUARD */
   if (event.httpMethod !== 'POST') return J(405, { error: 'Method not allowed' });
   if (!svcKey()) return J(500, { error: 'SUPABASE_SERVICE_KEY is not set on Netlify.' });
   let body;
@@ -4963,8 +5040,8 @@ async function spHandler(event) {
     }
     if (action === 'signup-confirm') {   /* SIGNUPVERIFY */
       if (limited(ipOf(event), 20)) return J(429, { error: 'Too many tries. Wait a few minutes and try again.' });
-      const pf = await svConfirm(body.token);
-      return J(200, { ok: true, approved: pf.approved === true });
+      const pf = await svConfirm(body.token, body.password);
+      return J(200, Object.assign({ ok: true, approved: pf.approved === true }, pf.__own ? {} : { needPassword: true, message: 'Confirmed. Tap "Forgot password" on the sign-in page to pick your password.' }));
     }
     if (action === 'signup-confirm-code') {   /* patch LATECODE: the 6-digit code from the GrayCo text */
       if (limited(ipOf(event), 10)) return J(429, { error: 'Too many tries. Wait a few minutes and try again.' });
@@ -4977,7 +5054,7 @@ async function spHandler(event) {
     }
     if (action === 'team-confirm') {   /* patch PORTALTEAM (security): the domain sign-up's e-mail confirm → access */
       if (limited(ipOf(event), 20)) return J(429, { error: 'Too many tries. Wait a few minutes and try again.' });
-      const m = await TEAM().confirm(body.token);
+      const m = await TEAM().confirm(body.token, async function(m0){ const u0 = await authByEmail(low(m0.email)); if (!u0) return; await mailboxPassword(u0.id, m0.email, body.password); });   /* patch DOORGUARD */
       return J(200, { ok: true, company: s(m.companyName) });
     }
     if (action === 'pw-text-start' || action === 'pw-text-verify') {   /* patch BIDPATH PWTEXT: "📱 Text me a code to reset" (owner 12/16) — never a lockout */
@@ -5035,6 +5112,7 @@ async function spHandler(event) {
     const who = await whoAmI(event);
     if (who && who.isAdmin) event.__gcNcStaff = true; else event.__gcNcWho = who && who.profile ? { name: s(who.profile.name), company: s(who.profile.company), contact: s(who.profile.contactName || who.profile.contact) } : null;   /* patch BIDNOCUST */
     const ctx = {};
+    await deskGate(who, action, body, ctx);   /* patch DOORGUARD */
     if (action === 'client-errors') {   /* patch BIDSITEOK: read the log — GrayCo staff only */
       if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });
       const cur = await ceRead(); if (!cur) return J(503, { error: 'The error log could not be read.' });
@@ -5090,7 +5168,9 @@ async function spHandler(event) {
       const one = async function(k){   /* patch LOAD504: the keys load side by side (6 at a time), not one after another */
         if (stHeld && stJob(k)) { data[k] = []; return; }
         if (!who.isAdmin && !who.approved && !who.mayBid && !/^subdocs:|^users$/.test(k)) { data[k] = COLLECTIONS.indexOf(k) > -1 ? [] : null; return; }
+        if (ctx.lookOnly && !LOOK_KEYS.test(k)) { data[k] = COLLECTIONS.indexOf(k) > -1 || /^(planreqs|intents)$/.test(k) ? [] : null; return; }   /* patch DOORGUARD */
         data[k] = await loadKey(who, k, ctx);
+        if (ctx.lookOnly && k === 'users') data[k] = arr(data[k]).filter(function(u){ return u && u.role === 'admin'; }).map(function(u){ return u.id === s(who.profile && who.profile.id) ? u : pick(u, STAFF_PUBLIC_FIELDS); });
       };
       LOAD_MEMO = new Map();
       try { for (let i = 0; i < keys.length; i += 6) await Promise.all(keys.slice(i, i + 6).map(one)); } finally { LOAD_MEMO = null; }
