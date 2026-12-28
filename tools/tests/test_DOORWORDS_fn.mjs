@@ -2,7 +2,8 @@
 //  1. everyday words (measurements, quotes, formulas, names in <…>, other languages, HTML e-mails, saved pages, lists kept as text) come out letter for letter;
 //  2. an answer with nothing to take out is the very same text; with something, only that one text differs, every other letter stays;
 //  3. a text that carries active code can do nothing afterwards, and going through again changes nothing more;
-//  4. the page and the server have the same rule.
+//  4. the page and the server have the same rule;
+//  5. a list this computer kept from before gives the same words as the same list from the cloud; one with nothing to take out is the very same object.
 // DOOR=<file> tries another copy of the block (before / after). Run: node tools/tests/test_DOORWORDS_fn.mjs
 import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url'; import { createRequire } from 'module';
 const require = createRequire(import.meta.url), R = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -38,4 +39,7 @@ dif = []; for (const v of Q) { if (!parses("f('" + v.replace(/\n/g, ' ') + "')")
 const c = await row('body', mail.replace('<body ', '<body onload="run(1)" ')); ok(!live(c) && c.replace(/\uA78A/g, '=') === mail.replace('<body ', '<body onload="run(1)" '), 'an e-mail page with code in it loses only the code, its tags stay');
 /* 4. */
 const rule = x => x.slice(x.indexOf('function clean(v){'), x.indexOf('/* ══ end of the shared rule')); ok(rule(src) === rule(fs.readFileSync(R + '/netlify/functions/_lib/doorguard.js', 'utf8')) && require(R + '/netlify/functions/_lib/doorguard.js').clean(WORDS[1]) === WORDS[1], 'the page and the server have the same rule');
+/* 5. */
+const kept = W._gcSafeIn.kept; dif = []; if (kept) { const all = WORDS.concat(Q, [mail, `xurl('a')\n;<!--=[`, `',\nfn(x,//"'`, '<img src=x onerror="run(1)">']); for (const k of ['name', 'notes', 'html', 'body', 'zz']) for (const v of all) { const l = [{ id: 1, [k]: v, l: [v], t: JSON.stringify([{ name: v }]) }]; if (JSON.stringify(kept(l, '')) !== await raw(JSON.stringify(l))) dif.push(k + ': ' + v.slice(0, 60)); }
+  const same = [{ id: 1, notes: WORDS[1], body: mail }]; if (kept(same, '') !== same) dif.push('an ordinary list was made again'); } ok(kept && !dif.length, 'a list kept on this computer gives the same words as the one from the cloud', dif);
 console.log(bad ? 'FAILED ' + bad : 'ALL PASS'); process.exit(bad ? 1 : 0);

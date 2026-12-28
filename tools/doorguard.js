@@ -50,21 +50,51 @@ function word(k, v){
 }
 /* an answer's text: only the few texts with something that looks like code are opened, and only such a text is written again, in its own place;
    every other letter of the answer stays as it came */
-var ONE = new RegExp(ONW + '$', 'i'), LOOK = [['<', TAG], ['&', ENT], ['j', JS], ['J', JS], ["'", QT]].map(function(x){ return [x[0], new RegExp(x[1].source, 'iy')]; });
+var ONE = new RegExp(ONW + '$', 'i'), LOOK = [['<', TAG], ['&', ENT], ['j', JS], ['J', JS], ["'", QT]].map(function(x){ return [x[0], new RegExp(x[0] === "'" ? x[1].source.replace(/\[\\s\)\\\]\}\]\*/, '(?:[\\s)\\]}]|\\\\+[ntrf])*').replace(/\\s\*/g, WS) : x[1].source, 'iy')]; });   /* a line break is two letters in an answer */
+/* a quote is only worth opening its text for when that text can also end what follows: a comment sign, a closing sign and a ", or a sign and a quote
+   (what brk() asks for). A plain measurement note, north (10'); east (12'); is passed by without being opened. */
+var NEED = /\/\/|\/\*|<!--|\\[u\/]|[)`;}\]](?:\s|\\+[ntrf])*\\*"|[(\[{,;+\-*\/=|&?:!~<>^%](?:\s|\\+[ntrf])*'/;
 function quote(t, i, s){ for (;;) { i = s > 0 ? t.indexOf('"', i) : t.lastIndexOf('"', i); if (i < 0) return -1; var n = i; while (n > 0 && t.charCodeAt(n - 1) === 92) n--; if ((i - n) % 2 === 0) return i; i += s; } }
 function pass(t){
   var at = {}, L = []; if (typeof t !== 'string') return t;
   var hit = function(e){ var b = quote(t, e, 1), a = quote(t, e, -1); if (a < 0 || b < 0) return t.length; if (!at[a]) { at[a] = 1; L.push([a, b]); } return b; };
   /* jump from sign to sign (an "=", a "<", a "j", a quote …): a big list is looked through in a few thousandths of a second */
   for (var i = t.indexOf('='); i >= 0; i = t.indexOf('=', i + 1)) { var e = i - 1, c; for (;;) { c = t.charCodeAt(e); if (c < 33) e--; else if ((c === 110 || c === 116 || c === 114 || c === 102) && t.charCodeAt(e - 1) === 92) { e--; while (t.charCodeAt(e) === 92) e--; } else break; } if ((c | 32) > 96 && (c | 32) < 123 && ONE.test(t.slice(Math.max(0, e - 30), e + 1) + '=')) i = hit(i); }
-  LOOK.forEach(function(x){ var re = x[1]; for (var i = t.indexOf(x[0]); i >= 0; i = t.indexOf(x[0], i + 1)) { re.lastIndex = i; if (re.test(t)) i = hit(re.lastIndex - 1); } });
+  LOOK.forEach(function(x){ var re = x[1]; for (var i = t.indexOf(x[0]); i >= 0; i = t.indexOf(x[0], i + 1)) { re.lastIndex = i; if (!re.test(t)) continue; var e = re.lastIndex - 1;
+    if (x[0] === "'") { var b = quote(t, e, 1), a = quote(t, e, -1); if (a < 0 || b < 0) return; if (!NEED.test(t.slice(a + 1, b))) { i = b; continue; } } i = hit(e); } });
   if (!L.length) return t; L.sort(function(x, y){ return x[0] - y[0]; }); var out = [], p = 0;
   L.forEach(function(x){ if (/^\s*:/.test(t.slice(x[1] + 1, x[1] + 9))) return; var k = '', q = x[0] - 1, v; while (t.charCodeAt(q) === 32) q--; if (t.charAt(q) === ':') { while (t.charCodeAt(--q) === 32); k = t.slice(t.lastIndexOf('"', q - 1) + 1, q); }
     try { v = JSON.parse(t.slice(x[0], x[1] + 1)); } catch (e) { return; }
     var w = word(k, v); if (w !== v) { out.push(t.slice(p, x[0]), JSON.stringify(w)); p = x[1] + 1; } });
   if (!out.length) return t; out.push(t.slice(p)); return out.join('');
 }
-W._gcSafeIn = { clean: clean, pass: pass, active: active };
+/* the lists this computer kept from before this rule was here do not come through an answer: they are looked through once, before anything else can read
+   them (this script opens the browser's database first, so every other reader waits its turn), and only a list with such a text in it is written again.
+   Once more on a later day, for a window that was still open with the page before. Nothing is removed and no time stamp is touched. */
+var SKIP = /^data:(?:image\/(?!svg)|application\/pdf|audio|video)[^,]{0,80}base64,/;
+function kept(v, k){   /* the same value back = nothing to change */
+  if (typeof v === 'string') return v.length < 6 || !/[=<&':]/.test(v) || SKIP.test(v.slice(0, 120)) ? v : word(k, v);
+  if (!v || typeof v !== 'object') return v; var p = Object.getPrototypeOf(v), i, n, w;
+  if (Array.isArray(v)) { for (i = 0; i < v.length; i++) { w = kept(v[i], ''); if (w !== v[i]) { if (!n) n = v.slice(); n[i] = w; } } return n || v; }
+  if (p !== Object.prototype && p !== null) return v; for (i in v) { w = kept(v[i], i); if (w !== v[i]) { if (!n) n = Object.assign({}, v); n[i] = w; } } return n || v;
+}
+(function(){
+  var KEY = 'gc_doorguard_kept', day = new Date().toISOString().slice(0, 10), was = '', LS; try { LS = W.localStorage; was = LS.getItem(KEY) || ''; } catch (e) { return; }
+  if (/^2/.test(was) || was === '1 ' + day || !W.indexedDB || !W.IDBCursor) return; var up = W.IDBCursor.prototype.update, left = 3, fine = true;
+  var end = function(good){ if (!good) fine = false; if (--left || !fine) return; try { LS.setItem(KEY, (was ? '2 ' : '1 ') + day); } catch (e) {} };
+  /* the small storage and its overflow hold safety copies the CRM puts lists back from */
+  try { Object.keys(LS).forEach(function(k){ var v = LS.getItem(k), w = v && v.length > 40 ? kept(v, k) : v; if (w !== v) LS.setItem(k, w); }); } catch (e) { fine = false; }
+  [['grayco_crm', 'kv'], ['gc_lsside', 'kv'], ['gc_lsfull', 'held']].forEach(function(d){ var none = false, said = false, once = function(g){ if (!said) { said = true; end(g); } };
+    try { var q = W.indexedDB.open(d[0]);
+      q.onupgradeneeded = function(){ none = true; try { q.transaction.abort(); } catch (e) {} };   /* not there: nothing kept, and it is not ours to create */
+      q.onerror = function(e){ try { e.preventDefault(); } catch (x) {} once(none); };
+      q.onsuccess = function(){ var db = q.result, t; db.onversionchange = function(){ db.close(); };
+        try { t = db.transaction(d[1], 'readwrite'); } catch (e) { db.close(); once(true); return; }
+        t.oncomplete = function(){ db.close(); once(true); }; t.onabort = function(){ db.close(); once(false); };
+        t.objectStore(d[1]).openCursor().onsuccess = function(e){ var c = e.target.result; if (!c) return; try { var w = kept(c.value, String(c.key)); if (w !== c.value) up.call(c, w); } catch (x) {} c.continue(); }; };
+    } catch (e) { once(false); } });
+})();
+W._gcSafeIn = { clean: clean, pass: pass, active: active, kept: kept };
 W._gcEsc = function(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
 W._gcPlain = function(h){ h = String(h == null ? '' : h).replace(/<(script|style)[\s\S]*?<\/\1>/gi, ''); try { return new DOMParser().parseFromString(h, 'text/html').body.textContent || ''; } catch (e) { return h.replace(/<[^>]*>/g, ' '); } };
 var RP = W.Response && W.Response.prototype; if (RP && RP.json && RP.text) {
