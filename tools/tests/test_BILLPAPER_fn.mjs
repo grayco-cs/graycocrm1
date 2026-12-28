@@ -1,0 +1,18 @@
+/* test_BILLPAPER_fn.mjs [build-dir] : patch BILLPAPER (12/28), no browser. One person hangs a paper on a bill, another records a payment (or changes a cost) in the same moments: both stay,
+   whichever copy is newer; a paper taken off again stays off. Made-up data only. */
+import fs from 'fs'; import path from 'path'; import vm from 'vm'; import { createRequire } from 'module';
+const dir = path.resolve(process.argv[2] || '.'), I = createRequire(import.meta.url)(path.join(dir, 'onesource-core.js')).inv, html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+let n = 0, bad = 0; const ok = (g, t, x) => { n++; if (!g) bad++; console.log((g ? '  ok   ' : '  FAIL ') + t + (g ? '' : '  ' + String(JSON.stringify(x)).slice(0, 400))); };
+const T = m => '2026-12-28T10:' + String(m).padStart(2, '0') + ':00.000Z', F = (r, o) => ({ name: r + '.pdf', ref: 'sb:' + r, ...o }), refs = r => (r.files || []).map(f => f.ref.slice(3)).sort().join();
+const b = o => ({ id: 'B', type: 'sub', amt: 900, status: 'approved', files: [F('one')], updatedAt: T(0), ...o }), pay = m => b({ status: 'partial', amountPaid: 300, openBalance: 600, payments: [{ id: 'PD1', amount: 300, checkNo: '4501', at: T(m) }], updatedAt: T(m) });
+for (const [m, w] of [[6, 'the payment is newer'], [4, 'the paper is newer']]) { const p = pay(m), f = b({ files: [F('one'), F('two')], updatedAt: T(5) }), x = m > 5 ? I.join(p, f) : I.join(f, p); ok(refs(x) === 'one,two' && I.got(x) === 300 && x.updatedAt > T(5), 'a payment and a new paper on one bill, ' + w + ': both', x); }
+{ const x = I.join(pay(6), b({ files: [], fileName: '', fileData: '' })); ok(refs(x) === 'one', 'an older copy without papers takes nothing off', x); const y = I.join(pay(6), b()); ok(refs(y) === 'one' && y === I.join(y, b()), 'the same papers: nothing changes, nothing is sent again', y); }
+{ const off = b({ files: [F('one')], filesOff: [{ ref: 'sb:two', at: T(7) }], updatedAt: T(7) }), had = b({ files: [F('one'), F('two')], updatedAt: T(5) }); ok(refs(I.join(off, had)) === 'one', 'a paper taken off does not come back from an older copy', I.join(off, had));
+  ok(refs(I.join({ ...had, note: 'x', updatedAt: T(9) }, off)) === 'one', '…nor from somebody who had not seen that and saved a note later', I.join({ ...had, note: 'x', updatedAt: T(9) }, off));
+  const back = { ...off, files: [F('one'), F('two')], updatedAt: T(9) }; ok(refs(I.join(back, off)) === 'one,two' && refs(I.join({ ...off, updatedAt: T(10) }, back)) === 'one,two', '…hung on again after that: it is back');
+  const und = b({ docLinks: [{ ref: 'sb:two', at: T(4), undoneAt: T(7) }], updatedAt: T(7) }); ok(refs(I.join(und, had)) === 'one', '…an "Undo" from before today counts as taken off too', I.join(und, had)); }
+{ const cut = (a, z) => { const i = html.indexOf(a); return html.slice(i, html.indexOf(z, i) + z.length); }, page = () => { const w = {}, c = vm.createContext({ window: w }); vm.runInContext(cut('var _gcsvBase = {}', '\n};\n/* SAVES: this computer has').replace(/\/\* SAVES: this computer has$/, ''), c); return w; };
+  const e = o => ({ id: 'E', vendor: 'Sample Supply', amt: 40, category: 'Materials', receipt: '', updatedAt: T(0), ...o }), w = page(); w._gcsvSeeCloud('expenses', [e()]); const x = w._gcsv3way('expenses', e({ category: 'Tools', updatedAt: T(6) }), e({ receipt: 'sb:r', updatedAt: T(5) }));
+  ok(x && x.receipt === 'sb:r' && x.category === 'Tools', 'a receipt added to a cost here, its category changed there: both stay', x);
+  const y = w._gcsv3way('expenses', e({ amt: 41, updatedAt: T(5) }), e({ amt: 42, updatedAt: T(6) })); ok(y && y.amt === 42, '…the same amount changed twice: the later one', y); }
+console.log(`BILLPAPER_fn: ${n - bad} passed, ${bad} failed`); process.exit(bad ? 1 : 0);

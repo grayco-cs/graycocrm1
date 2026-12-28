@@ -89,6 +89,7 @@ function invGot(r){
     var ap = money(num(r.amountPaid)); if (rows.length && ap > sum && ob != null && Math.abs(ap + ob - amt) < 0.01) return ap;
     return sum;
   }
+  if (undone(r)) return 0;   /* patch PAYTOTAL */
   var p = Math.max(typeof r.paid === 'number' ? r.paid : 0, num(r.amountPaid), num(r.paidAmount), num(r.partialPaid), num(r.paidAmt), num(r.received));
   if (p > 0) return money(amt > 0 ? Math.min(p, amt) : p);
   return ob != null && ob >= 0 && ob < amt ? money(amt - ob) : 0;
@@ -115,7 +116,7 @@ function withPayment(r, p){
   if (id && (all.some(function(x){ return s(x.id) === id || s(x.paymentId) === id; }) || arr(r.voidedPayments).some(function(x){ return (s(x.id) === id || s(x.paymentId) === id) && isOff(x, p); }) || s(r.paymentId) === id)) return null;
   var rows = all.slice(), was = invGot(r), have = sumRows(payRows(r)), row0 = Object.assign({}, p, { amount: money(payAmt(p)) });
   if (invPaid(r) && payAmt(p) > 0) return { payments: rows.concat([row0]), amountPaid: Math.max(invAmount(r), money(have + payAmt(p))), lastPaidDate: day };   /* already marked paid: this row is the proof of it; only rows above the total are "too much" */
-  if (was > have + 0.004) rows.unshift({ id: 'PRIOR-' + s(r.id), amount: money(was - have), date: ymd(r.lastPaidDate || r.paidDate || r.date), method: 'earlier', note: 'Received before this list was kept' });
+  if (was > have + 0.004 && !offTotal(was, payRows(r), r.voidedPayments)) rows.unshift({ id: 'PRIOR-' + s(r.id), amount: money(was - have), date: ymd(r.lastPaidDate || r.paidDate || r.date), method: 'earlier', note: 'Received before this list was kept' });
   rows.push(row0);
   if (payAmt(p) < 0 && invPaid(r)) { var t = sumRows(rows); return { payments: rows, amountPaid: t }; }   /* money given back on a paid invoice: it stays closed, what was received goes down */
   var f = settle(r, rows, day); f.lastPaidDate = day; return f;
@@ -123,7 +124,7 @@ function withPayment(r, p){
 function withoutPayment(r, id, why){
   id = s(id); var all = arr(r && r.payments), hit = all.filter(function(x){ return s(x.id) === id || s(x.paymentId) === id; })[0]; if (!hit) return null;
   var was = invGot(r), have = sumRows(payRows(r)), rows = all.filter(function(x){ return x !== hit; });
-  if (!invPaid(r) && was > have + 0.004) rows.unshift({ id: 'PRIOR-' + s(r.id), amount: money(was - have), date: ymd(r.date), method: 'earlier', note: 'Received before this list was kept' });
+  if (!invPaid(r) && was > have + 0.004 && !offTotal(was, payRows(r), r.voidedPayments)) rows.unshift({ id: 'PRIOR-' + s(r.id), amount: money(was - have), date: ymd(r.date), method: 'earlier', note: 'Received before this list was kept' });
   var last = rows.reduce(function(m, x){ var d = ymd(x.date); return d > m ? d : m; }, '');
   return Object.assign(settle(r, rows, last), { lastPaidDate: last, voidedPayments: arr(r.voidedPayments).concat([Object.assign({}, hit, { status: 'void', voidWhy: s(why), voidedAt: offAt(hit) })]) });
 }
@@ -151,7 +152,7 @@ function marksOf(invId){ var m = {}; for (var i = 1; i < arguments.length; i++) 
 /* a deposit date set by an old copy is no sign that somebody recorded the payment again */
 function isOff(mark, x){ return !!mark && !(s(mark.voidedAt) && rowAt(x.depositedAt ? Object.assign({}, x, { depositedAt: '' }) : x) > s(mark.voidedAt)); }
 /* the rows of two copies as one list; first = the copy that wins a tie; at2 = { key: when the second copy's row was written } */
-function joinRows(invId, first, second, marks, at2){
+function joinRows(invId, first, second, marks, at2, news){   /* news (patch OLDPRIOR2): only one of the two copies knows a payment was taken off */
   var A = keyed(invId, first), B = keyed(invId, second), by = {}, out = [], m = marks || {}; at2 = at2 || {};
   A.forEach(function(e){ by[e.k] = e; out.push(e); });
   var alone = A.filter(function(e){ return !B.some(function(f){ return f.k === e.k; }); });
@@ -162,10 +163,15 @@ function joinRows(invId, first, second, marks, at2){
     by[e.k] = e; out.push(e);
   });
   out = out.filter(function(e){ return !isOff(m[e.k], e.x); });
+  var allX = out.map(function(e){ return e.x; }); out = out.filter(function(e){ return !priorTwin(e.x, e.k, allX); });   /* patch PAYTOTAL */
   /* "received before" (one total) next to the very payments it stood for */
   var inA = {}, inB = {}; A.forEach(function(e){ inA[e.k] = 1; }); B.forEach(function(e){ inB[e.k] = 1; });
-  out = out.filter(function(e){ if (!/^PRIOR[-_]/.test(e.k) || (inA[e.k] && inB[e.k])) return true; var there = inA[e.k] ? inB : inA, here = inA[e.k] ? inA : inB;
-    var sum = sumRows(out.filter(function(f){ return there[f.k] && !here[f.k] && !payDead(f.x); }).map(function(f){ return f.x; })); return Math.abs(sum - payAmt(e.x)) > 0.004; });
+  out = out.filter(function(e){ var two = inA[e.k] && inB[e.k]; if (!/^PRIOR[-_]/.test(e.k) || (two && !news)) return true; var there = inA[e.k] ? inB : inA, here = inA[e.k] ? inA : inB;
+    var of = out.filter(function(f){ return there[f.k] && !here[f.k] && !payDead(f.x); }).map(function(f){ return f.x; }), no = checkNoOf(e.x); if (no && of.some(checkNoOf) && !of.some(function(x){ return checkNoOf(x) === no; })) return true;   /* patch PAYTOTAL: another check = other money */
+    if (!two && Math.abs(sumRows(of) - payAmt(e.x)) <= 0.004) return false;
+    /* patch OLDPRIOR: a line an old page invented to get back to the total from before a payment was taken off */
+    var rest = out.filter(function(f){ return f !== e && !payDead(f.x); }).map(function(f){ return f.x; }), offs = Object.keys(m).filter(function(k){ return !out.some(function(f){ return f.k === k; }); }).map(function(k){ return m[k]; });
+    return !offTotal(payAmt(e.x) + sumRows(rest), rest, offs); });
   return out.map(function(e){ return e.x; });
 }
 function stampOf(r){ return s(r.updatedAt || r.updated_at || r.savedAt || r.modified); }
@@ -184,9 +190,24 @@ function onlineBooked(r, eid){
 }
 /* patch PAYKEEP (12/25): Payment details writes every payment recorded, changed or undone into payHistory. Two copies meet: the one that does not know the newest of these entries is the
    older one as far as the money goes, whatever its stamp says, and takes the payment fields of the other. */
-var PAYF = ['status', 'paid', 'paidDate', 'openBalance', 'amountPaid', 'checkNo', 'payMethod', 'payInfo'];
+var PAYF = ['status', 'paid', 'paidDate', 'openBalance', 'amountPaid', 'partialPaid', 'checkNo', 'payMethod', 'payInfo'];   /* partialPaid: patch PAYTOTAL */
 function payEntries(r){ return arr(r && r.payHistory).filter(function(h){ return h && h.id && /^(record|edit|undo)$/.test(s(h.kind)); }); }
 function payKnown(r){ return payEntries(r).reduce(function(m, h){ return s(h.at) > m ? s(h.at) : m; }, ''); }
+/* patch PAYTOTAL: the last thing that happened to the money of this bill is an undo back to "nothing paid", and the total still on it is the very payment that was taken off (an older page's undo
+   left it in partialPaid). Then nothing was received. Anything less certain counts as before. */
+function undone(r){
+  if (!r || !arr(r.payHistory).length || !(num(r.partialPaid) > 0.004) || invPaid(r) || /paid|partial/.test(low(r.status)) || payRows(r).length) return false;
+  var E = payEntries(r), last = E.reduce(function(m, h){ return !m || s(h.at) >= s(m.at) ? h : m; }, null); if (!last || last.kind !== 'undo') return false;
+  var e = E.filter(function(h){ return s(h.id) === s(last.undid); })[0], P = e && e.prev; if (!P || 'partialPaid' in P || arr(P.payments).length || num(P.amountPaid) > 0.004 || P.paid === true || /paid|partial/.test(low(P.status))) return false;
+  if (P.openBalance != null && P.openBalance !== '' && num(P.openBalance) < invAmount(r) - 0.005) return false;
+  var off = arr(r.voidedPayments), t = num(r.partialPaid); return off.some(function(x){ return Math.abs((payAmt(x) || num(x.amountWas)) - t) < 0.005; });
+}
+/* patch PAYTOTAL: "paid before" (a total turned into a row) next to the payment it was made of: the same check number and amount, or the same way of paying and amount recorded before that row was made */
+function priorTwin(x, k, rows){
+  if (!/^PRIOR[-_]/.test(s(k))) return false; var way = function(y){ return low(y.methodKey || y.method).replace(/[^a-z]/g, ''); }, no = checkNoOf(x);
+  return rows.some(function(y){ if (!y || y === x || payDead(y) || /^PRIOR[-_]/.test(s(y.id)) || Math.abs(payAmt(y) - payAmt(x)) > 0.004) return false; var n = checkNoOf(y); if (no || n) return !!no && no === n;
+    return s(x.source) === 'prior' && !!way(x) && way(x) !== 'earlier' && way(x) === way(y) && !!s(x.at) && !!rowAt(y) && rowAt(y) < s(x.at); });
+}
 /* patch PAYLOST: the payment the bill's own history ends with, when it is not on the bill any more (null = nothing is missing). An undone one, or one a person took off later, is no loss. */
 function lostPay(r){
   if (!r || isDeadInv(r)) return null; var L = payEntries(r).filter(function(h){ return !h.undone; }).sort(function(a, b){ return s(a.at) < s(b.at) ? -1 : 1; }), h = L[L.length - 1]; if (!h || h.kind === 'undo' || !h.prev) return null;
@@ -220,7 +241,7 @@ function joinHist(win, other){
     /* both are paid: another program marked the older copy paid (from the books): only what it does not know (check number, how) is filled in; paid with its own check or payment row = left */
     var both = last.kind === 'record' && invPaid(win) && invPaid(other), own = both && (payRows(win).length || (s(win.checkNo) && s(win.checkNo) !== s(other.checkNo)));
     if (!own) PAYF.forEach(function(k){
-    if (other[k] !== undefined) o[k] = other[k]; else if (win[k] !== undefined) o[k] = k === 'payInfo' ? { none: true } : k === 'paid' ? false : k === 'openBalance' || k === 'amountPaid' ? null : ''; });
+    if (other[k] !== undefined) o[k] = other[k]; else if (win[k] !== undefined) o[k] = k === 'payInfo' ? { none: true } : k === 'paid' ? false : k === 'partialPaid' ? 0 : k === 'openBalance' || k === 'amountPaid' ? null : ''; });
   }
   var at = stampAfter(stampOf(win), stampOf(other)); if (at) o.updatedAt = at; return o;
 }
@@ -229,16 +250,39 @@ function partStay(y, said){
   if (!/^(overdue|sent|viewed)$/.test(low(y.status))) return y; var sum = sumRows(payRows(y)); if (!(sum > 0.004) || sum > invAmount(y) - 0.005) return y;
   return said.some(function(c){ return low(c.status) === 'partial' && Math.abs(sumRows(payRows(c)) - sum) < 0.005; }) ? Object.assign({}, y, { status: 'partial', updatedAt: stampAfter(stampOf(said[0]), stampOf(said[1])) || y.updatedAt }) : y;
 }
+/* patch BILLPAPER: the papers hung on a bill (files): both copies' stay; one that was taken off (filesOff, or an undone docLinks line) does not come back from an older copy */
+function paperKey(f){ return typeof f === 'string' ? f : s(f && (f.ref || f.id || f.sha || f.hash || f.url || f.name)); }
+function papersOff(r){ var o = {}; arr(r.filesOff).forEach(function(x){ var k = s(x && x.ref), a = s(x && x.at); if (k && a > s(o[k])) o[k] = a; }); arr(r.docLinks).forEach(function(x){ var k = s(x && x.ref), a = s(x && x.undoneAt); if (k && a > s(o[k])) o[k] = a; }); return o; }
+function joinPapers(win, other){
+  var oF = arr(other.files), oX = arr(other.filesOff); if (!oF.length && !oX.length) return win;
+  var a = papersOff(win), b = papersOff(other), at = function(k){ return s(a[k]) > s(b[k]) ? s(a[k]) : s(b[k]); }, wF = arr(win.files), have = {}, wX = arr(win.filesOff), hx = {}; wF.forEach(function(f){ have[paperKey(f)] = 1; }); wX.forEach(function(x){ hx[s(x.ref)] = 1; });
+  var keep = wF.filter(function(f){ var k = paperKey(f), t = b[k]; return !t || s(a[k]) >= t || s(f && f.at) > t; });   /* taken off in the other copy, and this one does not know it */
+  var add = oF.filter(function(f){ var k = paperKey(f), t = at(k); return k && !have[k] && (!t || s(b[k]) === t || s(f && f.at) > t); }), x = oX.filter(function(z){ return z && !hx[s(z.ref)]; });
+  if (!add.length && !x.length && keep.length === wF.length) return win;
+  var o = Object.assign({}, win, { files: keep.concat(add) }); if (x.length) o.filesOff = wX.concat(x);
+  if (add.length && !s(win.fileData) && s(other.fileData) && !at(s(other.fileData))) { o.fileData = other.fileData; o.fileName = other.fileName; }
+  var t = stampAfter(stampOf(win), stampOf(other)); if (t) o.updatedAt = t; return o;
+}
 function joinInv(win, other){
   if (!win || !other || win === other) return win;
   var said = [win, other];
-  win = joinHist(win, other);   /* patch PAYKEEP */
+  win = joinPapers(joinHist(win, other), other);   /* patch PAYKEEP, BILLPAPER */
   var y = partStay(joinPays(win, other), said), ids = onlineIds(y, other), have = Array.isArray(y.onlinePays) ? y.onlinePays : [];
   return ids.length > have.length ? Object.assign({}, y, { onlinePays: ids }) : y;
 }
+/* patch OFFPRIOR: is this rest exactly one or more of the payments that were taken off? then it is an older total, not money from before the list */
+function offRest(rest, off){
+  var sums = [0]; off.slice(0, 10).forEach(function(x){ var a = payAmt(x); if (a > 0) sums = sums.concat(sums.map(function(t){ return t + a; })); });
+  return sums.some(function(t){ return t > 0 && Math.abs(t - rest) < 0.005; });
+}
+/* patch OFFWHOLE: a kept total that only counts payments taken off, alone or on top of lines still there: an older total */
+function offTotal(was, live, off){
+  off = arr(off).filter(function(x){ return payAmt(x) > 0; }).slice(0, 10); if (!off.length) return false; if (offRest(was - sumRows(live), off)) return true;
+  return offRest(was, off) || (live.length < 7 && off.length < 7 && was > sumRows(live) + 0.004 && offRest(was, off.concat(live).slice(0, 10)));
+}
 function joinPays(win, other){
   var oR = arr(other.payments), oV = arr(other.voidedPayments); if (!oR.length && !oV.length) return win;
-  var id = s(win.id), wR = arr(win.payments), wV = arr(win.voidedPayments), marks = marksOf(id, wV, oV), rows = joinRows(id, wR, oR, marks, other.__at);
+  var id = s(win.id), wR = arr(win.payments), wV = arr(win.voidedPayments), marks = marksOf(id, wV, oV), kW = marksOf(id, wV), kO = marksOf(id, oV), rows = joinRows(id, wR, oR, marks, other.__at, Object.keys(marks).some(function(k){ return !kW[k] || !kO[k]; }));
   var vHave = {}; keyed(id, wV).forEach(function(e){ vHave[e.k] = e.x; });
   var vAll = Object.keys(marks).map(function(k){ return marks[k]; }), vNew = Object.keys(marks).some(function(k){ return !vHave[k] || s(marks[k].voidedAt) > s(vHave[k].voidedAt); });
   var changed = rows.length !== wR.length || rows.some(function(x){ return wR.indexOf(x) < 0; });
@@ -246,7 +290,7 @@ function joinPays(win, other){
   var o = Object.assign({}, win); if (vAll.length) o.voidedPayments = vNew ? vAll : wV;
   if (changed) {
     var live = rows.filter(function(x){ return !payDead(x); }), sum = sumRows(live), was = invGot(win), wLive = payRows(win), gone = keyed(id, wR).some(function(e){ return !payDead(e.x) && isOff(marks[e.k], e.x); });
-    if (!wLive.length && !invPaid(win) && was > sum + 0.004) rows = [{ id: 'PRIOR-' + id, amount: money(was - sum), date: ymd(win.lastPaidDate || win.paidDate || win.date), method: 'earlier', note: 'Received before this list was kept' }].concat(rows);
+    if (!wLive.length && !invPaid(win) && was > sum + 0.004 && !offTotal(was, live, vAll)) rows = [{ id: 'PRIOR-' + id, amount: money(was - sum), date: ymd(win.lastPaidDate || win.paidDate || win.date), method: 'earlier', note: 'Received before this list was kept' }].concat(rows);
     var ord = function(e){ return (/^PRIOR[-_]/.test(e.k) ? '0' : '1') + '|' + (ymd(e.x.date || e.x.at) || '') + '|' + rowAt(e.x) + '|' + e.k; };
     rows = keyed(id, rows).sort(function(a, b){ var x = ord(a), y = ord(b); return x < y ? -1 : x > y ? 1 : 0; }).map(function(e){ return e.x; });
     var last = live.reduce(function(m, x){ var d = ymd(x.date || x.at); return d > m ? d : m; }, ''), st = low(win.status);
@@ -294,7 +338,7 @@ function withLedger(r, list){
   var rows = payRows(r), dead = marksOf(r.id, r.voidedPayments), miss = rows.length ? missingRows(r, L) : keyed(r.id, L).filter(function(e){ return !isOff(dead[e.k], e.x); }).map(function(e){ return e.x; });
   if (!miss.length) return r;
   if (!rows.length && Math.abs(invGot(r) - sumRows(miss)) < 0.01) return Object.assign({}, r, { payments: arr(r.payments).concat(miss.map(function(x){ return Object.assign({}, x); })) });
-  if (!rows.length && invGot(r) > 0.004) { var g = invGot(r), m1 = sumRows(miss); if (m1 >= g) return Object.assign({}, r, settle(r, miss.map(function(x){ return Object.assign({}, x); }), ''));   /* the total is part of the list, never on top of it */ return Object.assign({}, r, { payments: [{ id: 'PRIOR-' + s(r.id), amount: money(g - m1), date: ymd(r.date), method: 'earlier', note: 'Received before this list was kept' }].concat(miss) }); }
+  if (!rows.length && invGot(r) > 0.004) { var g = invGot(r), m1 = sumRows(miss); if (m1 >= g || offTotal(g, miss, r.voidedPayments) /* patch OFFLIST */) return Object.assign({}, r, settle(r, miss.map(function(x){ return Object.assign({}, x); }), ''));   /* the total is part of the list, never on top of it */ return Object.assign({}, r, { payments: [{ id: 'PRIOR-' + s(r.id), amount: money(g - m1), date: ymd(r.date), method: 'earlier', note: 'Received before this list was kept' }].concat(miss) }); }
   return miss.reduce(function(a, x){ var f = withPayment(a, x); return f ? Object.assign({}, a, f) : a; }, r);
 }
 /* what a customer paid on a job: the payments kept on the invoices + the ones kept on the job itself (a deposit, an old payment list),
@@ -322,10 +366,11 @@ function mergeLive(a, b){
 var inv = { mergeLive: mergeLive, isCustomer: isCustomerInvoice, isSubBill: isSubBill, isDead: isDeadInv, number: invNumber, amount: invAmount, ofJob: invOfJob, linked: invLinked, paid: invPaid, balance: invBalance, payments: invPayments,
   got: invGot, rows: payRows, receipts: invReceipts, overpaid: overpaidBy, withPayment: withPayment, withoutPayment: withoutPayment, withLedger: withLedger, jobReceipts: jobReceipts, otherCheck: otherCheck,
   onlineIds: onlineIds, onlineBooked: onlineBooked,   /* patch PAYMARK */
-  lostPay: lostPay,   /* patch PAYLOST */
+  papers: joinPapers, lostPay: lostPay,   /* patch PAYLOST */
+  undone: undone, priorTwin: priorTwin,   /* patch PAYTOTAL */
   payFit: payFit,   /* patch PAYFIT */
   payKnown: payKnown, payFields: PAYF,   /* patch PAYKEEP */
-  join: joinInv, joinRows: joinRows, joinMap: joinMap, changedBy: changedBy, missing: missingRows, offRow: offRow, keyed: keyed };   /* patch PAYJOIN */
+  join: joinInv, offRest: offRest, offTotal: offTotal, settle: settle, joinRows: joinRows, joinMap: joinMap, changedBy: changedBy, missing: missingRows, offRow: offRow, keyed: keyed };   /* patch PAYJOIN */
 
 /* ── the data, from any shape (the CRM page's _crm, or the server's gc_kv read) ── */
 function norm(d){
