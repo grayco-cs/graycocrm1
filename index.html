@@ -354599,7 +354599,7 @@ var CSS = '#gcl-drawer #gc-pl-dn{display:flex;gap:8px}#gcl-drawer #gc-pl-dn>*{fl
   '.gc-pl-head{font-size:13px;margin:6px 0 0}.gc-pl-head summary{cursor:pointer;font-weight:700}.gc-pl-head div{margin:4px 0;white-space:pre-wrap}';
 function css(){ if (D.getElementById('gc-pl-css')) return; var e = D.createElement('style'); e.id = 'gc-pl-css'; e.textContent = CSS; (D.head || HTML).appendChild(e); }
 function look1(b){
-  var own = b.closest('.gc-pl-card,#gc-pl-3d'), t = own ? '' : s(b.textContent), h = t.length > 0 && t.length < 170 && WORDS.test(t);
+  var own = b.closest('.gc-pl-card,#gc-pl-3d,.gcaw-sh' /* patch AIWORK */), t = own ? '' : s(b.textContent), h = t.length > 0 && t.length < 170 && WORDS.test(t);
   if (!h && !own && b.tagName === 'A') h = blocked(b.getAttribute('href'));
   if (h) { if (!b.hasAttribute('data-gc-pl-hide')) b.setAttribute('data-gc-pl-hide', ''); } else if (b.hasAttribute('data-gc-pl-hide')) b.removeAttribute('data-gc-pl-hide');
 }

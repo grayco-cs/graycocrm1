@@ -25,7 +25,9 @@ def edit(p, reps):
     return t != o
 
 LP = ("|| i === 'gcbf-lead' || i === 'gcpb-lead' ||", "|| i === 'gcbf-lead' || i === 'gcpb-lead' || i === 'gc-aiw-lead' /* patch AIWORK */ ||")
-REPS = [LP,
+# the phone hides building tools by their words; "Takeoff" as a choice in this form is not one of them
+PL = ("b.closest('.gc-pl-card,#gc-pl-3d')", "b.closest('.gc-pl-card,#gc-pl-3d,.gcaw-sh' /* patch AIWORK */)")
+REPS = [LP, PL,
   ("&key=not.like.gc_skm_*' /* patch XACTSKETCH */;", "&key=not.like.gc_skm_*&key=not.like.gc_aiwork_*' /* patch XACTSKETCH · AIWORK */;"),
   ("  sendest:   { ic: '📤', l: 'Send estimate',", "  aiwork:    { ic: '📎', l: 'Add takeoff / AI work', show: function(){ return !!(W._gcAiWork && W._gcAiWork.can()); }, run: function(){ W._gcAiWork.open(); } },   /* patch AIWORK */\n  sendest:   { ic: '📤', l: 'Send estimate',"),
   ("est: ['appr', 'leads', 'estimates'], ins:", "est: ['aiwork', 'appr', 'leads', 'estimates'], ins:"),
@@ -42,4 +44,5 @@ if 'id="gc-patch-aiwork"' not in t:
     i = t.rindex('</script>') + len('</script>'); assert t[i] == '\n'
     t = t[:i + 1] + TAGS + t[i + 1:]; open(path, 'w', encoding='utf-8').write(t); ch = True
 if os.path.exists(os.path.join(HERE, 'leadpage_block.js')): ch = edit(os.path.join(HERE, 'leadpage_block.js'), [LP]) or ch
+if os.path.exists(os.path.join(HERE, 'phonelight.js')): ch = edit(os.path.join(HERE, 'phonelight.js'), [PL]) or ch
 print('patched' if ch else 'already patched')
