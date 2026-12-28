@@ -153,7 +153,7 @@ async function run(opts){
   while (queue.length && n < maxPlaces && budget.docs > 0 && D.now() < deadline - 20000) {
     const id = queue.shift(), p = byId[id]; n++;
     const calm = !!p.src.rev && obj(prevPlaces[id]).rev !== p.src.rev, first = calm || !prevPlaces[id] || !prevPlaces[id].at;   /* NEARPLAN: a new page of a place: looks back further, comes in quietly */
-    const win = { from: day(t0 - (first ? 35 : 21) * 864e5), to: day(t0 + 45 * 864e5) };
+    const win = { from: day(t0 - (calm ? 75 : first ? 35 : 21) * 864e5), to: day(t0 + 45 * 864e5) };
     const out = { at: nowIso(), platform: p.src.platform, docs: 0, read: 0, projects: 0, ok: true, error: '' }; if (p.src.rev) out.rev = p.src.rev;
     try {
       const all = await AD.list(p.src, p, Object.assign({ get: ctx.get, maxEvents: 10, year: day(t0).slice(0, 4) }, win)), docs = all.sort((a, b) => s(b.date || b.month).localeCompare(s(a.date || a.month))).slice(0, p.src.also.length || p.src.platform === 'archive' ? 14 : 8); if (all.warn) out.error = all.warn;

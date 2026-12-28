@@ -828,6 +828,7 @@ async function runAll(opts){
       if (slow) await rest();   /* LEADSCAN: a plan room refuses (403) a page asked for right after its robots.txt */
       const cond = {}; if (!relook && !src.also && src.kind !== 'ardba' && prev.etag && prev.url === src.url) cond['If-None-Match'] = prev.etag; if (!relook && !src.also && src.kind !== 'ardba' && prev.lastModified && prev.url === src.url) cond['If-Modified-Since'] = prev.lastModified;
       let page = await get(src.url, cond, f, slow, src.slowMs);
+      if (src.slowMs && !page.robots && (!page.status || page.status >= 500)) { await new Promise(r => setTimeout(r, opts.pauseMs != null ? opts.pauseMs : 15000)); page = await get(src.url, cond, f, slow, src.slowMs); }   /* BIDSITES: the newspaper's site is slow in the morning: once more, a little later */
       for (let n = 0; slow && n < 2 && page.status === 403; n++) { await rest(); await rest(); page = await get(src.url, cond, f, true); }   /* refused for being quick: wait, then ask again, twice at most */
       let items = [];
       st.http = page.status;

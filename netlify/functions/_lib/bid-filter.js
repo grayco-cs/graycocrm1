@@ -44,7 +44,7 @@ const INCLUDE = ['roof', 'roofing', 'reroof', 're-roof', 'shingle', 'tpo', 'epdm
   'job order contracting', 'idiq', 'tenant improvement', 'build-out', 'finish-out', 'excavation', 'foundation', 'bridge'];
 /* HARD non-construction words: vehicles, equipment, supplies, services, buying things … */
 const EXCLUDE = ['loader', 'track loader', 'skid steer', 'excavators', 'backhoe', 'bulldozer', 'tractor', 'mower', 'mowing', 'lawn care', 'lawn', 'landscaping maintenance', 'landscape maintenance',
-  'grounds maintenance', 'tree trimming', 'tree removal', 'truck', 'trucks', 'vehicle', 'vehicles', 'automobile', 'van', 'vans', 'bus', 'school bus', 'police car', 'patrol car', 'suv', 'pickup', 'sedan',
+  'grounds maintenance', 'tree trimming', 'tree removal', 'truck', 'trucks', 'vehicle', 'vehicles', 'automobile', 'trolley motor', 'trolley motors', 'air compressor motor', 'van', 'vans', 'bus', 'school bus', 'police car', 'patrol car', 'suv', 'pickup', 'sedan',
   'trailer', 'fleet', 'ambulance', 'fire truck', 'golf cart', 'forklift', 'heavy equipment', 'sweeper', 'scrubber', 'uniform', 'uniforms', 'janitorial', 'custodial', 'cleaning services',
   'window cleaning', 'food', 'food service', 'catering', 'meals', 'software', 'license', 'licenses', 'subscription', 'it services', 'information technology', 'computer', 'computers', 'laptop', 'laptops',
   'tablets', 'chromebook', 'copier', 'copiers', 'printer', 'printers', 'printing', 'telecommunication', 'insurance', 'insurance broker', 'audit', 'legal', 'legal services', 'attorney', 'consultant',
