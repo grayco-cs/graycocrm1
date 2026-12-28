@@ -145,9 +145,9 @@ async function openDoc(lib, file) {
   if (lib.PDFDataRangeTransport && file.size > 4e6) {
     const T = new lib.PDFDataRangeTransport(file.size, head);
     T.requestDataRange = (begin, end) => { file.slice(begin, end).arrayBuffer().then(b => T.onDataRange(begin, new Uint8Array(b))); };
-    return lib.getDocument({ range: T, length: file.size, rangeChunkSize: 1 << 20, disableAutoFetch: true, disableStream: true, verbosity: 0 }).promise;
+    return lib.getDocument({ isEvalSupported: false, range: T, length: file.size, rangeChunkSize: 1 << 20, disableAutoFetch: true, disableStream: true, verbosity: 0 }).promise;
   }
-  return lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()), verbosity: 0 }).promise;
+  return lib.getDocument({ isEvalSupported: false, data: new Uint8Array(await file.arrayBuffer()), verbosity: 0 }).promise;
 }
 // a plan SET (or a scaled vector plan) goes to the reader; a 1–3 page PDF with no scale anywhere goes to the picture reader
 async function isSet(doc) {

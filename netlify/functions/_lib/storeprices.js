@@ -53,7 +53,7 @@ async function fetchPageDefault(url){
   const ctl = typeof AbortController === 'function' ? new AbortController() : null;
   const tm = ctl ? setTimeout(function(){ try { ctl.abort(); } catch (e) {} }, SP.CONFIG.timeoutMs) : null;
   try {
-    const r = await fetch(url, { redirect: 'follow', signal: ctl ? ctl.signal : undefined, headers: { 'User-Agent': SP.CONFIG.userAgent, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' } });
+    const r = await require('./doorguard.js').fetchOut(url, { signal: ctl ? ctl.signal : undefined, headers: { 'User-Agent': SP.CONFIG.userAgent, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'en-US,en;q=0.9' } });
     let html = ''; try { html = (await r.text()).slice(0, 3000000); } catch (e) {}
     return { status: r.status, html: html };
   } finally { if (tm) clearTimeout(tm); }

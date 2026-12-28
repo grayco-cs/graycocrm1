@@ -2858,9 +2858,9 @@ async function staffAuth(event){
   if (sbKey()) {
     try { const r = await sb('gc_staff?select=*&email=eq.' + encodeURIComponent(email)); if (r.ok) { listed = true; const rows = await r.json(); const row = Array.isArray(rows) && rows[0]; if (row && row.active !== false) { role = low(row.role || 'staff'); name = s(row.name); srow = row; } else off = !!row && row.mkt_active !== true; } else if (r.status >= 500 || r.status === 429) down = true; } catch (e) { down = true; }   /* patch OFFICEFULL: * = the profile too */
   }
-  if (!listed && env('STAFF_EMAILS').split(',').map(low).indexOf(email) > -1) role = 'staff';
+  if (!listed && !sbKey() && env('STAFF_EMAILS').split(',').map(low).indexOf(email) > -1) role = 'staff';
   /* patch AUTHFIX: the staff list could not be read (database hiccup) → "try again" (503), not "not on the staff list" (403) */
-  if (!role && down) return { ok: false, code: 503, error: 'Could not check the GrayCo staff list just now. Try again.' };
+  if (!role && (down || (!listed && sbKey()))) return { ok: false, code: 503, error: 'Could not check the GrayCo staff list just now. Try again.' };
   if (!role) return { ok: false, code: 403, off: off || undefined, error: 'Not on the GrayCo staff list.' };   /* patch MAINTMONEY: off = the row is there, turned off */
   const admins = env('LEAD_ADMINS').split(',').map(low).filter(Boolean);
   const admin = require('./_lib/staff-role.js').isAdmin({ role, email }, admins);   /* patch AUTHFIX: one rule — an owner counts as an admin */
@@ -3220,12 +3220,12 @@ exports.handler = async function(event){
     if (url) {
       if (!/^https?:\/\/[^\s"'<>]{4,500}$/i.test(url)) return J(400, { error: 'That web address does not look right.' }, C);
       /* RKAROOM: a site whose robots.txt says Content-Signal ai-input=no is never fed to the AI reader (or one that disallows all) */
-      try { const ro = new URL(url).origin + '/robots.txt', rr = await fetch(ro, { headers: { 'User-Agent': 'GrayCoLeads/1.0' } });
+      try { const ro = new URL(url).origin + '/robots.txt', rr = await require('./_lib/doorguard.js').fetchOut(ro, { headers: { 'User-Agent': 'GrayCoLeads/1.0' } });   /* patch DOORGUARD: the open internet only */
         if (rr.ok) { const rt = await rr.text(); const star = (rt.split(/\n(?=\s*user-agent\s*:)/i).find(g => /user-agent\s*:\s*\*/i.test(g)) || '');
           if (/content-signal\s*:[^\n]*ai-input\s*=\s*no/i.test(star)) return J(200, { ok: false, error: 'That website asks not to be read by AI tools. GrayCo watches it with a plain reader instead (ask Claude to add it to the morning bid scan), or type the project into a new lead by hand.' }, C);
           if (/^\s*disallow\s*:\s*\/\s*$/im.test(star)) return J(200, { ok: false, error: 'That website does not allow automated reading. Type the project into a new lead by hand.' }, C); } } catch (e) {}
       try { const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), 12000);
-        const r = await fetch(url, { headers: { 'User-Agent': 'GrayCoLeads/1.0 (+https://crm.grayco-cs.com)', Accept: 'text/html,text/plain,*/*' }, signal: ac.signal, redirect: 'follow' }); clearTimeout(tm);
+        const r = await require('./_lib/doorguard.js').fetchOut(url, { headers: { 'User-Agent': 'GrayCoLeads/1.0 (+https://crm.grayco-cs.com)', Accept: 'text/html,text/plain,*/*' }, signal: ac.signal }); clearTimeout(tm);
         if (!r.ok) return J(200, { ok: false, error: 'The page answered ' + r.status + ' — it may need a sign-in. Copy its text and paste it instead.' }, C);
         html = (await r.text()).slice(0, 600000); const tt = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html); title = tt ? s(decodeEntities(tt[1])).slice(0, 160) : '';
         text = (htmlToText(html) + (text ? '\n\n' + text : '')).slice(0, 40000);

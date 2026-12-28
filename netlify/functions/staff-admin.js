@@ -87,6 +87,7 @@ async function gcStaffAuth(event){
     } catch (e) {}
   }
   if (!listed) {
+    if (svc) return { ok: false, statusCode: 503, error: 'The staff list could not be read just now. Try again in a minute.' };   /* patch DOORGUARD: not readable = try again, never a yes */
     const env = (process.env.STAFF_EMAILS || '').split(',').map(function(s){ return s.trim().toLowerCase(); }).filter(Boolean);
     if (env.indexOf(email) > -1) role = 'staff';
   }
@@ -320,13 +321,18 @@ exports.handler = async function (event) {
       /* patch RP: the profile (if one was picked; an older database without the column just skips it) */
       let profileNote = '';
       if (profile) { const pr = await setProfile(email, profile); if (!pr.ok) profileNote = ' Profile not saved: ' + pr.error; }
-      if (cr.ok) return J(200, { ok: true, email: email, role: role, profile: profile || '', created: true, tempPassword: pw, note: profileNote || undefined });
+      if (cr.ok) { await require('./_lib/doorguard.js').note('staff', who, 'added ' + email + ' to the team as ' + role); return J(200, { ok: true, email: email, role: role, profile: profile || '', created: true, tempPassword: pw, note: profileNote || undefined }); }
       // already has a sign-in (e.g. was removed before): lift any ban, keep their password
       const existing = await findAuthUser(email);
+      /* patch DOORGUARD: a sign-in that was there before the person is new on the team (the bid site and the CRM share the sign-ins) never keeps its old
+         password: a new temporary one, shown once, and every open session of it ends. Somebody who is active staff right now keeps theirs. */
       if (existing) {
-        await setAuthUser(existing.id, { ban_duration: 'none' });
-        return J(200, { ok: true, email: email, role: role, created: false,
-          note: 'This person already had a sign-in; it is switched back on with their existing password. Use "Reset password" if they need a new one.' });
+        const was = hl[0], live = !!was && (was.active !== false || was.mkt_active === true);
+        if (live) { await setAuthUser(existing.id, { ban_duration: 'none' }); return J(200, { ok: true, email: email, role: role, created: false, note: 'This person is on the team already; their sign-in and password stay as they are.' }); }
+        const okp = await setAuthUser(existing.id, { password: pw, ban_duration: 'none', email_confirm: true, app_metadata: mustChangeMeta(true) });
+        if (!okp) return J(502, { ok: false, error: 'On the list, but their new temporary password could not be set. Tap Reset password on their row before they sign in.' });
+        await require('./_lib/doorguard.js').note('staff', who, 'added ' + email + ' to the team; the e-mail had an older sign-in, so it got a new password', 'medium');
+        return J(200, { ok: true, email: email, role: role, profile: profile || '', created: false, tempPassword: pw, note: ('This e-mail had an older sign-in. Its old password no longer works: give them this one.' + profileNote).trim() });
       }
       return J(502, { ok: false, error: 'On the list, but the sign-in could not be created (' + cr.status + '): ' + (await cr.text()).slice(0, 200) });
     }
@@ -346,7 +352,8 @@ exports.handler = async function (event) {
       // ban the sign-in too, so the account cannot even get a new token
       const u = await findAuthUser(email);
       let banned = false;
-      if (u) banned = await setAuthUser(u.id, { ban_duration: '876000h' });
+      if (u) banned = await setAuthUser(u.id, { password: tempPassword() + 'aA1!', ban_duration: '876000h', app_metadata: mustChangeMeta(true) }) || await setAuthUser(u.id, { ban_duration: '876000h' });   /* patch DOORGUARD: a new password nobody knows ends every session that is still open on a phone or computer */
+      await require('./_lib/doorguard.js').note('staff', who, 'took ' + email + ' off the team', 'medium');
       return J(200, { ok: true, email: email, removed: !!target, signInBlocked: banned });   /* patch LEFTPERSON: "removed" only when it was on the list */
     }
 
@@ -356,6 +363,7 @@ exports.handler = async function (event) {
       const pw = tempPassword();
       const ok = await setAuthUser(u.id, { password: pw, ban_duration: 'none', app_metadata: mustChangeMeta(true) });   /* patch PWRESET */
       if (!ok) return J(502, { error: 'Could not set a new password.' });
+      await require('./_lib/doorguard.js').note('staff', who, 'gave ' + email + ' a new temporary password');
       return J(200, { ok: true, email: email, tempPassword: pw });
     }
 
