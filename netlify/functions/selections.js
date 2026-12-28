@@ -58,6 +58,7 @@ async function gcStaffAuth(event){
       if (r.ok) { listed = true; const rows = await r.json(); const row = Array.isArray(rows) && rows[0]; if (row && row.active !== false) { role = low(row.role || 'staff'); name = s(row.name); } }
     } catch (e) {}
   }
+  if (!listed && svcKey()) return { ok: false, statusCode: 503, error: 'The staff list could not be read just now. Try again in a minute.' };   /* patch DOORGUARD */
   if (!listed) { const env = (process.env.STAFF_EMAILS || '').split(',').map(low).filter(Boolean); if (env.indexOf(email) > -1) role = 'staff'; }
   if (!role) return { ok: false, statusCode: 403, error: 'This account (' + email + ') is not on the GrayCo staff list.' };
   return { ok: true, email: email, role: role, name: name };

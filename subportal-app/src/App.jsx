@@ -1571,6 +1571,17 @@ function BidApp() {
     if (fresh) setUser(prev => (prev && prev.id === fresh.id ? { ...prev, ...fresh } : prev));
   }
 
+  /* patch BIDNOLOAD: the first load failed (weak signal, a busy minute) → "The jobs did not load" + Try again; read again by itself when
+     the signal is back or the page is looked at (and with the page's own minute refresh) */
+  const [loadFail, setLoadFail] = useState(false);
+  useEffect(() => {
+    if (!loadFail || !user) return;
+    const again = () => { if (!document.hidden) loadAll(user).then(() => setLoadFail(false)).catch(() => { /* the button stays */ }); };
+    window.addEventListener('online', again); document.addEventListener('visibilitychange', again);
+    return () => { window.removeEventListener('online', again); document.removeEventListener('visibilitychange', again); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadFail, user && user.id]);
+
   async function startSession(u) {
     keepSignedIn();   // patch SUBSESS: renew the sign-in before it runs out, and whenever the page comes back
     setLoading(true);
@@ -1578,9 +1589,11 @@ function BidApp() {
       setUser(u);
       setView(prev => (u.role === 'sub' && !u.approved && !u.mayBid) ? 'mySettings' : (prev === 'subgroups' && u.role !== 'sub' ? 'subgroups' : 'jobs'));   /* patch SUBGROUPS2: keep ?view=subgroups through sign-in */
       setActiveJob(null);
+      setLoadFail(false);
       await loadAll(u);
     } catch (e) {
       console.error('Load failed:', e);
+      setLoadFail(true);   /* patch BIDNOLOAD: the lists never came: say that, never "No open jobs at this time" */
       showToast(e.message || Ls('Could not load the portal.', 'No se pudo cargar el portal.'), 'error');
     } finally {
       setLoading(false);
@@ -1661,7 +1674,7 @@ function BidApp() {
       } catch (e) { /* quiet: next tick */ } finally { ticking = false; }
     };
     async function sloadManyApply(keys, data) {
-      rememberLoaded(keys, data);
+      rememberLoaded(keys, data); setLoadFail(false);   /* patch BIDNOLOAD */
       setUsers(data.users || []);
       setJobs(data.jobs || []);
       setBids(data.bids || []);
@@ -2065,7 +2078,9 @@ function BidApp() {
         {!impersonatedFrom && finishMissing(user).length > 0 && <FinBanner user={user} showToast={showToast} onDone={u2 => { setUser(u2); setUsers(users.map(x => x.id === u2.id ? { ...x, ...u2 } : x)); showToast(Ls('Thanks — your profile is finished.', 'Gracias — su perfil está completo.')); }} />}   {/* patch PLANDLHOT */}
         {/* MAIN CONTENT */}
         <main className="main-pad" style={{ flex: 1, maxWidth: 1280, margin: '0 auto', padding: '40px 28px', width: '100%' }}>
-          {finishGate ? (
+          {loadFail ? (
+            <LoadFail retry={() => loadAll(user).then(() => setLoadFail(false))} />
+          ) : finishGate ? (
             <FinishProfile user={user} showToast={showToast} onDone={u2 => { setUser(u2); setUsers(users.map(x => x.id === u2.id ? { ...x, ...u2 } : x)); showToast(Ls('Thanks — your profile is finished.', 'Gracias — su perfil está completo.')); try { window.location.reload(); } catch (e) { /* ignore */ } }} />
           ) : activeJob ? (
             <JobDetail t={t} job={activeJob} user={user} bids={bids} setBids={setBids}
@@ -10636,6 +10651,19 @@ function SectionHeader({ icon: Icon, title, count, noMargin }) {
           borderRadius: styles.radiusFull, letterSpacing: '-0.01em',
         }}>{count}</span>
       )}
+    </div>
+  );
+}
+
+/* patch BIDNOLOAD */
+function LoadFail({ retry }) {
+  const [busy, setBusy] = useState(false), [still, setStill] = useState(false);
+  return (
+    <div id="bids-noload" role="status" style={{ textAlign: 'center', padding: '48px 20px', background: '#fff', border: `1px solid ${styles.border}`, borderRadius: styles.radiusLg }}>
+      <div style={{ fontSize: 17, fontWeight: 600, marginBottom: 8 }}>{Ls('The jobs did not load.', 'Los trabajos no cargaron.')}</div>
+      <div style={{ fontSize: 15, color: styles.text2, marginBottom: 20, lineHeight: 1.5 }}>{still ? Ls('Still no answer. Check your signal, wait a moment and try again, or call GrayCo 901-585-0944.', 'Todavía no hay respuesta. Revise su señal, espere un momento e intente otra vez, o llame a GrayCo al 901-585-0944.')
+        : Ls('Your signal may be weak. You are still signed in and nothing you sent is lost.', 'Su señal puede estar débil. Su sesión sigue abierta y nada de lo que envió se perdió.')}</div>
+      <Btn disabled={busy} onClick={() => { setBusy(true); Promise.resolve(retry()).catch(() => { setStill(true); setBusy(false); }); }}>{busy ? Ls('Loading…', 'Cargando…') : Ls('Try again', 'Intentar otra vez')}</Btn>
     </div>
   );
 }

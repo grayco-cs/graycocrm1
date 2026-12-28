@@ -183,8 +183,9 @@ async function portalPart(b){
   ok('📝 lien waiver banner only for the job that requires it (Birch Office)', lien.length === 1 && /Birch Office/.test(lien[0]), JSON.stringify(lien));
   const body = await D.p.textContent('body');
   ok('nothing about the other sub on this sub\'s portal', !/Other Paint|otherpaint/.test(body));
-  const bt = await D.p.$('[data-bids-open]');
-  ok('🏗 Open the bid site (already signed in) button on the home page', !!bt);
+  await D.p.click('#tabs [data-tab="home"]');   /* SUBSIMPLE3: the start page is the big buttons now; this card is on 🧰 My jobs */
+  const bt = await D.p.waitForSelector('[data-bids-open]', { timeout: 8000 }).catch(() => null);
+  ok('🏗 Open the bid site (already signed in) button on 🧰 My jobs', !!bt);
   if (SHOTS) { await D.p.screenshot({ path: path.join(SHOTS, 'portal-home-desktop.png'), fullPage: false }); shots.push('portal-home-desktop.png'); }
   if (bt) {
     MAGIC.length = 0; await bt.click();

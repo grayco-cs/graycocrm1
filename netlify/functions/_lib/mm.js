@@ -49,6 +49,15 @@ async function auth(event){
   if (!isMarketingRow(row)) return { ok: false, statusCode: 403, error: 'This account is not on the GrayCo staff list.' };
   return { ok: true, email: email, name: s(row.name), role: 'marketing', marketing: true };
 }
+/* patch MKTPHOTOS: the other way he can be set up — an active employee whose position on the people list is Marketing Manager (every row of
+   his that is still here says so). Never an admin, the office or a sign-in with another profile. By position, never by a name. */
+async function isPosition(who, users){
+  if (!who || !who.ok || who.marketing || low(who.role || 'staff') !== 'staff') return false;
+  const mine = arr(users).filter(function(u){ return u && low(u.email) === low(who.email) && !(u.departed || u.deleted || u.tombstoned || u.active === false || /^(inactive|disabled|terminated|offboarded)$/i.test(s(u.status))); });
+  if (!mine.length || !mine.every(function(u){ return /^marketing manager$/i.test(s(u.role)); })) return false;
+  const O = require('./office-access.js'), row = await O.staffRow(low(who.email));
+  return !!row && row.active !== false && low(row.role || 'staff') === 'staff' && !s(row.profile) && !require('./staff-role.js').isAdmin({ ok: true, email: who.email, role: row.role });
+}
 /* patch MKTCONNECT: is this e-mail an active admin right now? (a sign-in that comes back from Facebook) */
 async function isAdminNow(email){ try { const r = await fetch(sbUrl() + '/rest/v1/gc_staff?select=email,role,active&email=eq.' + encodeURIComponent(low(email)), { headers: svcH() }); const row = r.ok && ((await r.json()) || [])[0]; return !!(row && row.active !== false && /^(admin|owner)$/.test(low(row.role))); } catch (e) { return false; } }
 /* a staff function's check said "not staff" (403): is it the Marketing Manager? */
@@ -198,13 +207,19 @@ function photos(data, doc){
    the marketing page so he can see the admins' and team's schedule for jobs, where we're at"). Built from a WHITELIST of fields — nothing
    about money ever leaves (no contract, price, budget, invoice, payment, commission, claim amounts); dollar amounts typed into notes are
    masked. Every job (active and finished), every photo, the company schedule (never anyone's 🔒 personal items). ── */
-function maskMoney(t){ return s(t).replace(/\$\s?\d[\d,]*(?:\.\d+)?(?:\s?[kKmM]\b)?/g, '$•••').replace(/\b\d[\d,]*(?:\.\d+)?\s*(?:dollars|bucks)\b/gi, '$•••'); }
+/* patch MKTPHOTOS: also an amount typed without the dollar sign: "balance 54,321", "paid 1200", "1.5k deposit", "54,321.00", "1200 USD" (never a size, a count, a date) */
+const MWORD = '(?:balance|owe[sd]?|paid|pays?|payment|price[ds]?|cost|costs|deposit|invoiced|contract|budget|bid|quoted?|estimated?|total|amount|due|retainage|deductible|profit|commission|charged?|change order)';
+const MW_BEFORE = new RegExp('\\b(' + MWORD + '(?:\\s+(?:due|of|is|was|for|left|still|now|about|amount|price|total|paid|remaining|to|at))*[\\s:=~#-]*)(\\d[\\d,]*(?:\\.\\d+)?(?:\\s?k\\b)?)(?![\\d\\/-]|[.,]\\d|\\s?(?:%|["\'″′]|(?:sf|sq|sqft|square|squares|ft|feet|foot|lf|in|inch|inches|yds?|yards?|lbs?|gal|gallons|days?|weeks?|months?|hours?|hrs?|am|pm|pcs|pieces|sheets|boxes|bundles|units?|windows?|doors?|rooms?|photos?)\\b))', 'gi');
+const MW_AFTER = new RegExp('\\b(\\d[\\d,]*(?:\\.\\d+)?(?:\\s?k\\b)?)(\\s+(?:is |was |still |in )?(?:balance|owed|paid|payment|deposit|due|retainage)\\b)', 'gi');
+function big(n){ return /k\s*$/i.test(n) || n.replace(/\.\d*$/, '').replace(/\D/g, '').length >= 3 || /\.\d\d$/.test(n); }
+function maskDollar(t){ return s(t).replace(/\$\s?\d[\d,]*(?:\.\d+)?(?:\s?[kKmM]\b)?/g, '$•••').replace(/\b(?:usd\s?)?\d[\d,]*(?:\.\d+)?\s*(?:dollars|bucks|usd)\b|\busd\s?\d[\d,]*(?:\.\d+)?|\b\d{1,3}(?:,\d{3})+\.\d\d\b/gi, '$•••'); }   /* a job's name and address: a house number is no amount */
+function maskMoney(t){ return maskDollar(t).replace(MW_BEFORE, function(m, a, n){ return big(n) ? a + '$•••' : m; }).replace(MW_AFTER, function(m, n, a){ return big(n) ? '$•••' + a : m; }); }
 function pctOf(p){ const v = [p.pct, p.ccProgressPct, p.progress].map(function(x){ return parseFloat(x); }).filter(function(x){ return !isNaN(x); })[0]; return v == null || isNaN(v) ? null : Math.max(0, Math.min(100, Math.round(v))); }
 function jobsFull(data){
   const del = {}; arr(data.gc_deleted_projects).forEach(function(x){ del[s(x && (x.id || x))] = 1; });
   return arr(data.projects).filter(function(p){ return p && p.id && p.deleted !== true && !del[s(p.id)]; }).map(function(p){
     const notes = typeof p.notes === 'string' ? p.notes : arr(p.notes).map(function(n){ return n && typeof n === 'object' ? '[' + s(n.at || n.date).slice(0, 10) + ' ' + s(n.by) + '] ' + s(n.text || n.note) : s(n); }).join('\n');
-    return { id: s(p.id), po: s(p.autoPO || p.po || p.poNumber), name: s(p.name || p.title), client: s(p.client || p.customer || p.clientName), address: s(p.address || p.jobAddress),
+    return { id: s(p.id), po: s(p.autoPO || p.po || p.poNumber), name: maskDollar(p.name || p.title), client: s(p.client || p.customer || p.clientName), address: s(p.address || p.jobAddress),
       status: s(p.status), pct: pctOf(p), pm: s(p.pm), apm: s(p.apm), superintendent: s(p.superintendent || p.super), type: s(p.type || p.jobType || p.projectType),
       startDate: s(p.startDate || p.start), endDate: s(p.endDate || p.end), completedAt: s(p.completedAt || p.completionDate || p.closedAt), createdAt: s(p.createdAt),
       isInsurance: p.isInsurance === true, notes: maskMoney(notes).slice(-6000) };
@@ -386,5 +401,5 @@ function roleMine(t, role){ return (role === true || role === 'marketing') && t.
 function mine(t, email, role){ return !!t && !t.deleted && (roleMine(t, role) || arr(t.assignees).map(low).indexOf(email) >= 0 || low(t.assignee) === email || low(t.assigneeEmail) === email || low(t.owner) === email || low(t.addedByEmail) === email && t.personal); }   /* patch MMTABS: + assigneeEmail (voice / AI to-dos) */
 function myTasks(list, email, role){ return arr(list).filter(function(t){ return mine(t, email, role); }).map(function(t){ return { id: s(t.id), label: scrubText(s(t.label)), note: scrubText(s(t.note)).slice(0, 600), due: s(t.due), done: !!t.done, by: scrubText(s(t.addedBy)).slice(0, 60), self: low(t.addedByEmail) === email || !!t.self /* patch MMTABS */, priority: s(t.priority), plan: !!(t.plan || t.kind === 'plan' || /^plan_/.test(s(t.id))), items: arr(t.items).map(function(i){ return { id: s(i.id), label: scrubText(s(i.label)), done: !!i.done }; }) }; }); }
 
-module.exports = { isAdminNow: isAdminNow, photoRefs, addPhoto, jobsFull, photosAll, teamSchedule, maskMoney, expMatch, expResults, scorecard, expStage, auth, orStaff, isMarketingRow, settings, setSettings, settingsOf, ADMIN_KEY, redact, redactDoc, scrubText, mergeWrite, jobs, photos, allowedRefs, sourceOf, stageOf, myLeads, funnel, myTasks, mine, STAGES, PII_KEYS,
+module.exports = { isPosition: isPosition, isAdminNow: isAdminNow, photoRefs, addPhoto, jobsFull, photosAll, teamSchedule, maskDollar, maskMoney, expMatch, expResults, scorecard, expStage, auth, orStaff, isMarketingRow, settings, setSettings, settingsOf, ADMIN_KEY, redact, redactDoc, scrubText, mergeWrite, jobs, photos, allowedRefs, sourceOf, stageOf, myLeads, funnel, myTasks, mine, STAGES, PII_KEYS,
   _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; } };

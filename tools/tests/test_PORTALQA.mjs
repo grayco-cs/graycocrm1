@@ -514,6 +514,7 @@ async function partB(){
     ok(box3 && box3.open && /^Send — I will not sign this$/.test(box3.btn), 'B1c "I will not sign this" opens a reason box in the page (no pop-up) and the button says "Send — I will not sign this"', box3);
     if (box3 && box3.open) { await C1.pg.fill(sel3 + ' .es-why', 'Want a different tile'); await C1.pg.click(sel3 + ' .es-dec'); }
     for (let i = 0; i < 40 && !((W.get('gc_sign_requests') || []).find(x => x.id === (dq.data && dq.data.id)) || {}).status?.match(/declined/); i++) await sleep(250);
+    for (let i = 0; i < 20 && !(W.get('gc_office_tasks') || []).some(t => /did not sign the/.test(t.label)); i++) await sleep(250);   /* the office's to-do is written right after the status */
     const dr = (W.get('gc_sign_requests') || []).find(x => x.id === (dq.data && dq.data.id)) || {};
     ok(dr.status === 'declined' && /different tile/.test(JSON.stringify(dr)) && (W.get('gc_office_tasks') || []).some(t => /did not sign the/.test(t.label)), 'B1c …the second tap sends it with the reason: the request is declined and the office gets "↩️ … did not sign the …"', { st: dr.status });
 

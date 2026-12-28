@@ -383,6 +383,7 @@ const Pp = await A.ctx.newPage();
 const perrs = []; Pp.on('pageerror', e => perrs.push(String(e.message).slice(0, 200)));
 await Pp.addInitScript(() => { try { localStorage.setItem('gc_portal_s', 'REAL-SESSION-KEEP'); } catch (e) {} });
 await Pp.goto('http://app.local/portal.html#sp=' + PV, { waitUntil: 'domcontentloaded' });
+await Pp.waitForSelector('#tabs [data-tab="home"]', { timeout: 20000 }).catch(() => {}); await Pp.click('#tabs [data-tab="home"]').catch(() => {});   /* the portal opens on 🏠 Home (tiles); their jobs are on 🧰 My jobs */
 const pvText = await HN.waitFor({ ev: (f, a) => Pp.evaluate(f, a) }, () => { const b = document.getElementById('gcPreviewBar'); const m = document.getElementById('main'); return b && m && /Zedd Kitchen/.test(m.innerText) ? b.textContent + ' || ' + m.innerText.slice(0, 400) : null; }, null, 20000);
 ok('B9 portal.html: the preview opens the sub\'s own portal (their jobs) under a "Staff preview — read only" bar', !!pvText && /Staff preview/.test(pvText) && /read only|Read only/i.test(pvText) && /Zedd Kitchen/.test(pvText), pvText);
 const kept = await Pp.evaluate(() => { const g = Storage.prototype.getItem; return { hash: location.hash }; });

@@ -65,7 +65,9 @@ function rawLoad(){
 function allJobs(){ var l = arr(C().projects); if (!l.length) { rawLoad(); l = arr(RAWJ); } return l.filter(function(p){ return p && p.id && !p.deleted && !p.tombstoned; }); }
 function scoped(list){ try { if (typeof W._gcProjScope === 'function') return arr(W._gcProjScope(list)); } catch (e) {} return list; }
 function proj(pid){ return allJobs().filter(function(p){ return s(p.id) === s(pid); })[0] || null; }
-W._gcFPJobs = function(){ return scoped(allJobs()); };
+W._gcFPJobs = function(){ var a = allJobs(), l = scoped(a), c = crewJobs(); if (!c.length) return l; var h = {}; l.concat(c).forEach(function(p){ h[s(p.id)] = 1; }); return a.filter(function(p){ return h[s(p.id)]; }); };
+/* patch CREWJOBS: a field person's own jobs, as his Home lists them (named on the crew or on today's schedule) */
+function crewJobs(){ try { return W._gcField && W._gcField.crewJobs ? arr(W._gcField.crewJobs()) : []; } catch (e) { return []; } }
 /* the order of a job list: Active / In progress · the other open stages · Completed / Lost; latest activity on top */
 function grp(p){ var st = low(p.status); if (p.history || p.recordOnly || /complete|closed|lost|cancel|archiv|dead|void|history/.test(st)) return 2; if (!st || /active|in.?progress|started|underway|production|working/.test(st)) return 0; return 1; }
 function lastAt(p){
@@ -260,6 +262,7 @@ function addPhotoFile(p){
 /* ── 💰 Financials, Invoices & COs ── */
 function num(v){ if (typeof v === 'number') return isFinite(v) ? v : 0; var n = parseFloat(s(v).replace(/[$,\s]/g, '')); return isFinite(n) ? n : 0; }
 function usd(n){ return (n < 0 ? '-$' : '$') + Math.abs(Math.round(n)).toLocaleString('en-US'); }
+function usdc(n){ return (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-US', Math.abs(n % 1) > 0.004 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 0 }); }   /* patch ONECOST: the cents show when there are any */
 function canProfit(p){ try { if (W._gcFieldSimple && W._gcFieldSimple.noProfit && W._gcFieldSimple.noProfit()) return false; } catch (e) {} /*FIELDSIMPLE*/ try { if (typeof W._gcCanSeeMoney === 'function' && W._gcCanSeeMoney()) return true; } catch (e) {} return own(p) && pmRole() && !(W._gcNoCustMoney && W._gcNoCustMoney()); } /*PMPOSTALL*/
 function isPaid(iv){ return iv.paid === true || /^paid$/i.test(s(iv.status)); }
 function moneyOf(p){
@@ -267,10 +270,11 @@ function moneyOf(p){
   var invs = arr(c.invoices || c.invs).filter(on), cli = invs.filter(function(iv){ return iv.type === 'client' || !iv.type; }), sub = invs.filter(function(iv){ return iv.type === 'sub'; });
   var cos = arr(c.changeOrders || c.cos).filter(on), coOk = cos.filter(function(x){ return /approv|signed|accept|complete|paid/i.test(s(x.status)); });
   var exp = arr(c.expenses).filter(on);
-  var spent = 0; try { spent = typeof W._gcJobSpent === 'function' ? num(W._gcJobSpent(pid)) : exp.reduce(function(a, e){ return a + num(e.amt || e.amount); }, 0); } catch (e) {}
-  var subPaid = sub.filter(function(iv){ return isPaid(iv) && !exp.some(function(e){ return e && e.subInvId === iv.id && e.status !== 'denied'; }); }).reduce(function(a, iv){ return a + num(iv.amt || iv.amount); }, 0);
+  var one = typeof W._gcJobCost === 'function' ? W._gcJobCost(pid) : null;   /* patch ONECOST: the same cost as every screen */
+  var spent = 0; try { spent = one ? one.total : typeof W._gcJobSpent === 'function' ? num(W._gcJobSpent(pid)) : exp.reduce(function(a, e){ return a + num(e.amt || e.amount); }, 0); } catch (e) {}
+  var subPaid = one ? 0 : sub.filter(function(iv){ return isPaid(iv) && !exp.some(function(e){ return e && e.subInvId === iv.id && e.status !== 'denied'; }); }).reduce(function(a, iv){ return a + num(iv.amt || iv.amount); }, 0);
   var contract = num(p.contract || p.contractAmount), coAmt = coOk.reduce(function(a, x){ return a + num(x.amt || x.amount); }, 0);
-  var m = { contract: contract, co: coAmt, coN: cos.length, invoiced: cli.reduce(function(a, iv){ return a + num(iv.amt || iv.amount); }, 0), paid: cli.filter(isPaid).reduce(function(a, iv){ return a + num(iv.amt || iv.amount); }, 0), costs: spent + subPaid, invs: cli, cos: cos };
+  var m = { contract: contract, co: coAmt, coN: cos.length, invoiced: cli.reduce(function(a, iv){ return a + num(iv.amt || iv.amount); }, 0), paid: cli.filter(isPaid).reduce(function(a, iv){ return a + num(iv.amt || iv.amount); }, 0), costs: spent + subPaid, costNote: one ? [one.open > 0.004 ? 'Paid ' + usdc(one.paid) + ' · approved, not paid yet ' + usdc(one.open) : '', one.waiting > 0.004 ? 'Waiting for approval ' + usdc(one.waiting) + ' (not counted yet)' : ''].filter(Boolean).join(' · ') : '', invs: cli, cos: cos };
   var rev = contract + coAmt; m.profit = rev - m.costs; m.margin = rev > 0 ? Math.round(m.profit / rev * 100) : null;
   return m;
 }
@@ -278,8 +282,8 @@ function moneySheet(p){
   if (!perms(p).money) return;   /* no money for a super */ /*SUPERNOMONEY*/
   var m = moneyOf(p), show = canProfit(p), cell = function(l, v, cls){ return '<div class="gcfp-cell' + (cls ? ' ' + cls : '') + '"><span>' + esc(l) + '</span><b>' + esc(v) + '</b></div>'; };
   var newInv = typeof W._gcInvoiceEditor === 'function' && (show || own(p)), newCo = !!(W.gcAddCO && W.gcAddCO.open);
-  var h = '<div class="gcfp-k">Money</div><div class="gcfp-cells" data-m="sum">' + cell('Contract', m.contract ? usd(m.contract) : 'No contract yet') + cell('Change orders', usd(m.co) + (m.coN ? ' (' + m.coN + ')' : '')) + cell('Invoiced', usd(m.invoiced)) + cell('Paid', usd(m.paid)) + cell('Costs', usd(m.costs)) +
-      (show ? cell('Profit', m.contract ? usd(m.profit) : '—', m.profit >= 0 ? 'ok' : 'bad') + cell('Margin', m.margin == null ? '—' : m.margin + '%') : '') + '</div>' +
+  var h = '<div class="gcfp-k">Money</div><div class="gcfp-cells" data-m="sum">' + cell('Contract', m.contract ? usd(m.contract) : 'No contract yet') + cell('Change orders', usd(m.co) + (m.coN ? ' (' + m.coN + ')' : '')) + cell('Invoiced', usd(m.invoiced)) + cell('Paid', usd(m.paid)) + cell('Costs', usdc(m.costs)) +
+      (show ? cell('Profit', m.contract ? usd(m.profit) : '—', m.profit >= 0 ? 'ok' : 'bad') + cell('Margin', m.margin == null ? '—' : m.margin + '%') : '') + '</div>' + (m.costNote ? '<div class="gcfp-mut" data-m="costnote">' + esc(m.costNote) + '</div>' : '') +
     '<div class="gcfp-k">Invoices (' + m.invs.length + ')</div>' + (m.invs.length ? m.invs.map(function(iv){ return '<button type="button" class="gcfp-line" data-inv="' + esc(iv.id) + '"><span>' + esc(iv.num || iv.invNum || iv.desc || 'Invoice') + ' · ' + esc(isPaid(iv) ? 'Paid' : (iv.status || 'open')) + '</span><b>' + usd(num(iv.amt || iv.amount)) + '</b></button>'; }).join('') : '<div class="gcfp-mut">No invoices yet.</div>') +
     (newInv ? '<button type="button" class="gcfp-sm" data-g="newinv">＋ New invoice</button>' : '') +
     '<div class="gcfp-k">Change orders (' + m.cos.length + ')</div>' + (m.cos.length ? m.cos.map(function(x){ return '<div class="gcfp-line"><span>' + esc(x.desc || x.title || 'Change order') + ' · ' + esc(x.status || 'pending') + '</span><b>' + usd(num(x.amt || x.amount)) + '</b></div>'; }).join('') : '<div class="gcfp-mut">No change orders yet.</div>') +
@@ -354,7 +358,7 @@ function run(a, p){
   if (a === 'fp-add' && pm.photos) { addPhotoFile(p); return true; }
   if (a === 'fp-money' && pm.photos) { moneySheet(p); return true; }
   if (a === 'fp-sched' && pm.photos) { schedSheet(p); return true; }
-  if (a === 'fp-log' && pm.photos) { try { W._gcRP.site().open(p.id, 'log'); } catch (e) { toast('The daily log is not on this phone yet.'); } return true; }
+  if (a === 'fp-log' && (pm.photos || crewJobs().some(function(j){ return s(j.id) === s(p.id); }))) {   /* CREWJOBS */ try { W._gcRP.site().open(p.id, 'log'); } catch (e) { toast('The daily log is not on this phone yet.'); } return true; }
   return false;
 }
 

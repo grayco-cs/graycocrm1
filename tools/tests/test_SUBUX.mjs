@@ -85,10 +85,13 @@ async function newPage(browser, kind, tag, lang){
   return { ctx, p };
 }
 async function logOut(P){ await P.evaluate(() => { const b = [...document.querySelectorAll('button')].find(x => /Log Out|Cerrar sesión|Salir/.test(x.textContent)); if (b) b.click(); }); await P.waitForSelector('input[type=email]', { timeout: 15000 }); }
-async function nav(P, id){ await P.click('[data-nav="' + id + '"]'); await sleep(500); }
+/* the three tabs (📢 Bids · 🧰 My jobs · 👤 Profile, owner 12/17): My bids is the switch above the bids, pay + agreements a button on My jobs */
+const NAV = { myBids: ['jobs', '[data-bids-sw="myBids"]'], myWork: ['myJobs', '[data-sj-pay]'] };
+async function nav(P, id){ const w = NAV[id] || [id]; await P.click('[data-nav="' + w[0] + '"]'); await sleep(500); if (w[1]) { await P.click(w[1]); await sleep(500); } }
 
 /* ── G. tap every button / link on a page (nothing destructive, nothing that signs out) ── */
-const SKIP = /^(English|Español)$|Log Out|Cerrar|Delete|Eliminar|Remove|Quitar|Not bidding|No voy|Submit Bid|Update Bid|Enviar oferta|Withdraw|Retirar|Send question|Enviar pregunta|Send to GrayCo|Enviar a GrayCo|^Send$|Enviar$|Save|Guardar|Yes|Sí,|Request more|Send the request|Install|Instalar|Edit$/;
+/* the two buttons that open GrayCo Portal (another site, not in this test's little internet) are pressed in the portal's own tests */
+const SKIP = /^(English|Español)$|All my jobs \(Portal\)|job not listed|Log Out|Cerrar|Delete|Eliminar|Remove|Quitar|Not bidding|No voy|Submit Bid|Update Bid|Enviar oferta|Withdraw|Retirar|Send question|Enviar pregunta|Send to GrayCo|Enviar a GrayCo|^Send$|Enviar$|Save|Guardar|Yes|Sí,|Request more|Send the request|Install|Instalar|Edit$/;
 async function sweep(P, kind, where, back){
   let n = 0; const bad = [];
   const labels = await P.$$eval('main button, header button, #bids-denied button, footer button', l => l.filter(e => e.offsetParent && !e.disabled).map((e, i) => ({ i, t: (e.innerText || e.getAttribute('aria-label') || e.title || '').trim().slice(0, 40) })));
@@ -108,9 +111,11 @@ async function sweep(P, kind, where, back){
     for (const pg of P.context().pages()) if (pg !== P) await pg.close().catch(() => {});
     /* a sheet / pop-over it opened (📲 how-to, Change Password, …) must close with its own button */
     const covered = () => P.evaluate(() => { const n = document.querySelector('[data-nav]'); if (!n) return false; n.scrollIntoView({ block: 'center' }); const r = n.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && !n.contains(e); });
+    /* the measure tool: its own ✕ Close at the top, pressed like a person does (the first ✕ inside it can belong to a hint) */
+    if (await P.$('[data-planmeasure] [data-pm-close]')) { await P.click('[data-planmeasure] [data-pm-close]', { timeout: 3000 }).catch(() => bad.push('✕ Close of the measure tool does not answer')); await sleep(300); }
     if (await covered()) {
       const closed = await P.evaluate(() => { const n = document.querySelector('[data-nav]'); const r = n.getBoundingClientRect(); let e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        const RX = /^(✕|×|X|Close|Cancel|Cancelar|Cerrar|Got it|Entendido|Not now|Ahora no|Done|Listo|Back|Volver)$/i;
+        const RX = /^(✕ Close|✕ Cerrar|✕|×|X|Close|Cancel|Cancelar|Cerrar|Got it|Entendido|Not now|Ahora no|Done|Listo|Back|Volver)$/i;
         for (; e && e !== document.body; e = e.parentElement) { const c = [...e.querySelectorAll('button, [role=button]')].find(x => RX.test((x.innerText || x.getAttribute('aria-label') || '').trim())); if (c) { c.click(); return (c.innerText || c.getAttribute('aria-label') || '').trim(); } }
         return ''; });
       await sleep(300);
@@ -148,13 +153,13 @@ async function journey(kind, S){
   ok(L + 'A2 Log In before confirming → the confirm screen again (code box + "Resend link"), not a message pointing at a button that is not there', !!(await P.$('#sv-wait [data-sv-resend]')) && !!(await P.$('#sv-code')));
   const cm = mailTo(S.email).find(m => /signup-confirm=/.test(m.html || ''));
   const tok = cm ? decodeURIComponent(/signup-confirm=([A-Za-z0-9_%-]+)/.exec(cm.html)[1]) : '';
-  const cf = await F.sp.handler({ httpMethod: 'POST', headers: { origin: 'https://bids.test' }, body: JSON.stringify({ action: 'signup-confirm', token: tok }) });
+  const cf = await F.sp.handler({ httpMethod: 'POST', headers: { origin: 'https://bids.test' }, body: JSON.stringify({ action: 'signup-confirm', token: tok, password: S.pw }) });
   ok(L + 'A3 the e-mailed link confirms the e-mail', cf.statusCode === 200, cf.body);
   /* B. the waiting page */
   await P.click('#sv-wait button:has-text("Log In")'); await W.bidsLogin(P, S.email, S.pw);
   await P.waitForSelector('[data-ready="steps"]', { timeout: 30000 }).catch(() => {});
   const b1 = await body(P);
-  ok(L + 'B1 waiting for GrayCo: "Your next steps · 1 of 3 done" (Trades ✓; W-9 and Insurance each with one button) + "GrayCo is reviewing your account"', (await P.getAttribute('[data-ready="steps"]', 'data-ready-done')) === '1' && !!(await P.$('[data-ready-step="trades"][data-ready-ok="1"]')) && !!(await P.$('[data-ready-go="w9"]')) && !!(await P.$('[data-ready-go="coi"]')) && /GrayCo is reviewing your account/.test(b1), b1.slice(0, 1500));
+  ok(L + 'B1 waiting for GrayCo: "Your next steps · 1 of 3 done" (Trades ✓; W-9 and Insurance each with one button) + "You can see your jobs … GrayCo approves your account before a bid is awarded"', (await P.getAttribute('[data-ready="steps"]', 'data-ready-done')) === '1' && !!(await P.$('[data-ready-step="trades"][data-ready-ok="1"]')) && !!(await P.$('[data-ready-go="w9"]')) && !!(await P.$('[data-ready-go="coi"]')) && /open and measure the plans and send your bid now\. GrayCo approves your account/.test(b1), b1.slice(0, 1500));
   ok(L + 'B2 the waiting page: the red "W-9 / COI missing" cards stay quiet (the steps say it once); no "awarded jobs are in your GrayCo Portal" strip before approval', !(await P.$('[data-paper-need="w9"]')) && !(await P.$('[data-paper-need="coi"]')) && !(await P.$('#portal-card')));
   if (kind === 'phone') {
     await shot(P, '2_waiting_steps_phone');
@@ -270,7 +275,7 @@ async function journey(kind, S){
     await P.waitForSelector('[data-nav="jobs"]', { timeout: 30000 });
   }
   /* G. every button, every page */
-  for (const v of ['jobs', 'myBids', 'myWork', 'mySettings']) { await nav(P, v); await sweep(P, kind, v, async () => { if (await P.$('[data-nav="' + v + '"]')) await nav(P, v); else { await P.goto('https://bids.test/'); await P.waitForSelector('[data-nav]', { timeout: 30000 }); await nav(P, v); } }); }
+  for (const v of ['jobs', 'myBids', 'myJobs', 'myWork', 'mySettings']) { await nav(P, v); await sweep(P, kind, v, async () => { if (await P.$('[data-nav="jobs"]')) await nav(P, v); else { await P.goto('https://bids.test/'); await P.waitForSelector('[data-nav]', { timeout: 30000 }); await nav(P, v); } }); }
   await nav(P, 'jobs'); await P.click('h3:has-text("Demo Clinic Repaint")'); await P.waitForSelector('text=Plans & Documents', { timeout: 20000 });
   await sweep(P, kind, 'the job page', async () => { if (!(await P.$('[data-bid-form="1"]'))) { await nav(P, 'jobs'); await P.click('h3:has-text("Demo Clinic Repaint")'); await P.waitForSelector('text=Plans & Documents', { timeout: 20000 }); } });
   if (kind === 'phone') { const w = await P.evaluate(() => document.documentElement.scrollWidth - window.innerWidth); ok(L + 'G phone width: no sideways scroll', w <= 1, w); }

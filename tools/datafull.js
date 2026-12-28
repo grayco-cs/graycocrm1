@@ -54,7 +54,8 @@ function isPm(){
   var e = myEmail(), u = arr(C().users).filter(function(x){ return low(x.email) === e; })[0];
   return !!u && /project\s*manager|\bpm\b|superintendent|super\b/i.test(s(u.role) + ' ' + s(u.title));
 }
-function canSee(){ return signedIn() && !off() && (full() || isPm()); }
+function canSee(){ return signedIn() && !off() && !superRole() && (full() || isPm()); }
+function superRole(){ try { return /superintendent|field supervisor/i.test(String(W._gcRP && W._gcRP.role && W._gcRP.role() || '')); } catch (e) { return false; } }   /* patch SUPERCALM */
 function sameName(a, b){ var x = low(a).replace(/[^a-z]/g, ''), y = low(b).replace(/[^a-z]/g, ''); return !!x && x === y; }
 function mine(p){ var me = myName(); return !!me && [p.pm, p.projectManager, p.apm, p.superintendent].some(function(v){ return sameName(v, me); }); }
 
@@ -626,7 +627,7 @@ function css(){
 
 /* ── keep everything painted ── */
 function paintAll(){
-  if (!canSee()) return;
+  if (!canSee()) { if (superRole()) [].forEach.call(D.querySelectorAll('.gc-df-chipw,.gc-df-fwrap,.gc-df-banner,[data-card="datafull"]'), function(x){ x.remove(); }); return; }   /* patch SUPERCALM */
   try { mountHomes(); } catch (e) { warn(e); }
   try { mountChip(); } catch (e) { warn(e); }
   if (boardEl()) { var a = D.activeElement; if (!(a && boardEl().contains(a) && /INPUT|SELECT/.test(a.tagName))) { /* repaint only on data change */ var sg = CACHE.sig; all(); if (sg !== CACHE.sig) paint(); } }

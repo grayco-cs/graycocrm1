@@ -130,8 +130,9 @@ const errs = [];
   await P.goto('https://portal.test/');
   await P.evaluate(([s]) => { localStorage.setItem('gc_portal_s', s); localStorage.setItem('gc_lang', 'en'); }, [SESS2]);
   await P.reload();
-  await waitFor(() => P.evaluate(() => !!document.querySelector('[data-tab="pay"]')), 30000);
-  await P.evaluate(() => document.querySelector('[data-tab="pay"]').click());
+  await waitFor(() => P.evaluate(() => !!document.querySelector('#tabs [data-tab="more"]')), 30000);   /* today's tabs: 💵 pay is under ☰ More */
+  await P.click('#tabs [data-tab="more"]'); await P.waitForSelector('#moreList [data-tab="pay"]', { timeout: 15000 });
+  await P.evaluate(() => document.querySelector('#moreList [data-tab="pay"]').click());
   await waitFor(() => P.evaluate(() => !!document.getElementById('payNewInv')), 10000);
   await P.evaluate(() => document.getElementById('payNewInv').click());
   await waitFor(() => P.evaluate(() => !!document.getElementById('invJob')), 8000);

@@ -2,7 +2,7 @@
 /* ═══ patch AUTOIDEAS (owner 12/4): 📋 My day · 💵 Cash forecast · 📷 photo nudge — the page side ═══════════════════════════════
    The rules are window._gcAutoIdeas (netlify/functions/_lib/autoideas.js, copied in just above). This block only SHOWS them:
    A. 📋 My day — a PM-role user (role, never a name) who opens the CRM inside the morning window (default 6–9 AM Central, ⚙ Admin →
-      📋 My day hours) on a weekday gets ONE card at the top, once a day: today's appointments, estimates unsigned 3+ days, overdue
+      📋 My day hours) on a weekday gets ONE card at the top, once a day: today's appointments, customers to call about their estimate (patch ESTCALL), overdue
       draws on their jobs, active jobs with no photos in 7 days. ✕ closes it; it is never a pop-up (nothing behind it is blocked).
       Outside the window the CRM opens as usual; 💎 → 📋 My day opens the same card any time. Nothing is texted or e-mailed.
    D. 💵 Cash forecast — ⚙ Admin section, owners / admins only: draws due in the next 14 days, past due, signed backlog left to bill.
@@ -78,7 +78,7 @@ var LAST = { why: '', day: null, shownBy: '' };
 function shownKey(){ return 'gc_ai_day_shown:' + myEmail(); }
 /* the CRM's records as the rules read them (estimates live in the page's estimate list when _crm has none) */
 function ests(){ var a = crm().estimates; if (Array.isArray(a) && a.length) return a; try { if (Array.isArray(W._gcEstimatesState)) return W._gcEstimatesState; } catch (e) {} return []; }
-function data(){ var c = crm(); return { projects: c.projects, schedule: c.schedule, invoices: c.invoices, invs: c.invs, estimates: ests(), projectDocs: c.projectDocs, gc_deleted_projects: c.gc_deleted_projects }; }
+function data(){ var c = crm(), L = c.leads; try { if (typeof W._gcLaLeads === 'function' && arr(W._gcLaLeads()).length) L = W._gcLaLeads(); } catch (e) {} return { projects: c.projects, leads: L, schedule: c.schedule, invoices: c.invoices, invs: c.invs, estimates: ests(), projectDocs: c.projectDocs, gc_deleted_projects: c.gc_deleted_projects }; }
 function build(){ return photoIdx().then(function(idx){ return AI.myDay(data(), me(), { now: nowMs(), photoIdx: on('photo_nudge') ? idx : {} }); }); }
 function goJob(pid){
   try { if (pid && typeof W._gcJobDashboard === 'function' && W.innerWidth < 900) return W._gcJobDashboard(pid); } catch (e) {}
@@ -87,7 +87,7 @@ function goJob(pid){
 }
 function section(t, list){
   if (!list.length) return '';
-  return '<h4>' + esc(t) + ' (' + list.length + ')</h4>' + list.map(function(x){ return '<button type="button" class="it" data-gcai-pid="' + esc(x.pid) + '">' + esc(x.label) + '</button>'; }).join('');
+  return '<h4>' + esc(t) + ' (' + list.length + ')</h4>' + list.map(function(x){ return '<button type="button" class="it" data-gcai-pid="' + esc(x.pid) + '"' + (x.key && x.step ? ' data-gcai-call="1"' : '') + '>' + esc(x.label) + '</button>'; }).join('');
 }
 function paint(d, how){
   css();
@@ -95,13 +95,13 @@ function paint(d, how){
   if (!box) { box = D.createElement('div'); box.id = 'gc-ai-day'; box.setAttribute('role', 'region'); box.setAttribute('aria-label', 'My day'); box.setAttribute('data-gc-keep', '1'); D.body.appendChild(box);
     box.addEventListener('click', function(ev){
       var x = ev.target && ev.target.closest && ev.target.closest('[data-gcai-x]'); if (x) { close(); return; }
-      var it = ev.target && ev.target.closest && ev.target.closest('[data-gcai-pid]'); if (it) { var pid = it.getAttribute('data-gcai-pid'); if (pid) { close(); goJob(pid); } }
+      var it = ev.target && ev.target.closest && ev.target.closest('[data-gcai-pid]'); if (it && it.hasAttribute('data-gcai-call')) { close(); openCalls(); return; } if (it) { var pid = it.getAttribute('data-gcai-pid'); if (pid) { close(); goJob(pid); } }
     });
   }
   box.setAttribute('data-gcai-how', how || '');
   var dayLbl = new Date(d.day + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
   box.innerHTML = '<div class="hd"><b>📋 My day — ' + esc(dayLbl) + '</b><button type="button" class="x" data-gcai-x aria-label="Close">✕</button></div>' +
-    (d.count ? section('📅 Today’s appointments', d.appts) + section('✍️ Estimates unsigned 3+ days', d.estimates) + section('💵 Overdue draws', d.draws) + section('📷 No recent photos', d.photos)
+    (d.count ? section('📅 Today’s appointments', d.appts) + section('📞 Call about the estimate', d.estimates) + section('💵 Overdue draws', d.draws) + section('📷 No recent photos', d.photos)
       : '<div class="none">Nothing waiting on you this morning. 👍</div>') +
     '<div class="ft">Open it again any time: 💎 → 📋 My day.</div>';
   return box;
@@ -111,10 +111,12 @@ function close(){ var b = D.getElementById('gc-ai-day'); if (b) b.remove(); lsSe
 function atHome(){ var v = ''; try { v = s(localStorage.getItem('grayco_view')); } catch (e) {} return !v || /^(dashboard|home|today)$/.test(v); }
 D.addEventListener('click', function(ev){ var b = D.getElementById('gc-ai-day'), t = ev.target; if (b && t && !b.contains(t) && b.getAttribute('data-gcai-how') === 'auto') close(); }, true);
 function homeOnly(){ var b = D.getElementById('gc-ai-day'); if (!b || b.getAttribute('data-gcai-how') !== 'auto') return; if (!atHome()) { close(); return; } setTimeout(homeOnly, 400); }   /* on this device only, and only while the card is up */
+/* __GC_PATCH_MYDAYADM__ */ /* an Owner / Admin (by ROLE) who is the PM / APM on an active job gets My day too */
+function adminPm(){ if (!ownerAdmin()) return false; var m = me(); try { return arr(crm().projects).some(function(p){ return p && p.deleted !== true && AI.myJob(p, m) && AI.isActive(p); }); } catch (e) { return false; } }
 /* the automatic look: a PM role, the window, a weekday, once a day */
 function check(why){
   if (!myEmail() || !arr(crm().projects).length || !role()) return Promise.resolve({ show: false, why: 'not ready' });
-  if (!isPm()) { LAST.why = 'not a PM role'; return Promise.resolve({ show: false, why: LAST.why }); }
+  if (!isPm() && !adminPm()) { LAST.why = 'not a PM role'; return Promise.resolve({ show: false, why: LAST.why }); }   /* patch MYDAYADM: + an admin who is the PM on a live job */
   if (!on('pm_my_day')) { LAST.why = 'switched off'; return Promise.resolve({ show: false, why: LAST.why }); }
   if (D.getElementById('gc-ai-day')) return Promise.resolve({ show: false, why: 'already open' });
   return cfg().then(function(c){
@@ -152,6 +154,28 @@ function hubItem(panel){
   } catch (e) {}
 }
 D.addEventListener('gc-hub-open', function(e){ var p = e && e.detail && e.detail.panel; if (!p) p = D.querySelector('.gc-hub-panel'); hubItem(p); later(function(){ hubItem(p); }, 350); });
+
+/* ═══ patch ESTCALL (owner 12/28): 📞 call on working day 3 and day 7 after an estimate went out ═══
+   The rule is AI.estCalls. Shown to the job's PM only: My day, the phone Home (⚡ Needs you, only when there is one) and the To-Do.
+   Tapping 📞 Call dials and notes the call on the job (or the lead) by itself: no "I called" button. Nothing is sent to anybody. */
+var EC = { at: 0, v: [], k: null };
+function calls(){
+  if (!on('pm_my_day') || !(isPm() || realAdmin()) || !myEmail()) return [];
+  var c = crm(), n = nowMs(), k = [c.projects, c.leads, ests(), me().name]; if (EC.k && Math.abs(n - EC.at) < 60e3 && k.every(function(x, i){ return x === EC.k[i]; })) return EC.v;
+  try { EC.v = AI.estCalls(data(), me(), { now: n }); } catch (e) { EC.v = []; } EC.k = k; EC.at = n; return EC.v;
+}
+function openCalls(){ if (W._gcPmField && typeof W._gcPmField.estCalls === 'function') W._gcPmField.estCalls(); }
+function noteCall(key){
+  var x = calls().filter(function(q){ return q.key === key; })[0]; if (!x) return;
+  var at = new Date(nowMs()).toISOString(), row = { id: 'EC' + Date.now().toString(36), type: 'call', text: '📞 Called about the estimate', at: at, by: me().name || myEmail() };
+  var p = x.pid && arr(crm().projects).filter(function(q){ return q && s(q.id) === x.pid; })[0];
+  if (p && typeof W._gcxPatchJob === 'function') { W._gcxPatchJob(x.pid, { lastCallAt: at, activity: arr(p.activity).concat([row]).slice(-200) }, 'called about the estimate'); }
+  if (x.leadId && W._gcLeadsHub && W._gcLeadsHub.patchLead) W._gcLeadsHub.patchLead(x.leadId, function(l){ l.activity = arr(l.activity).concat([row]).slice(-200); l.lastCallAt = at; l.lastContact = at; });
+  EC.k = null;
+}
+D.addEventListener('click', function(ev){ var a = ev.target && ev.target.closest && ev.target.closest('[data-gcai-dial]'); if (!a) return; var it = a.closest('.gc-ra-item'); noteCall(a.getAttribute('data-gcai-dial')); if (it) later(function(){ var b = it.querySelector('.b'); if (b) b.innerHTML = '<span class="gc-ra-chip w">✓ Noted</span>'; }, 400); }, true);
+W._gcTodoExt = Array.isArray(W._gcTodoExt) ? W._gcTodoExt : [];
+W._gcTodoExt.push(function(){ return calls().map(function(x){ return { key: 'estcall:' + x.key, title: '📞 ' + x.label, sub: x.job, cat: 'leads', pid: x.pid, due: x.due, who: [me().name || myEmail()], vis: 'who', prio: 'med', act: { l: 'Call', f: openCalls } }; }); });
 
 /* ═══ E. 📷 the chip on a job ═══ */
 function chipFor(pid){
@@ -222,7 +246,7 @@ function addSections(){
 }
 (function as(n){ if (!addSections() && n < 120) later(function(){ as(n + 1); }, 1000); })(0);
 
-W._gcAutoIdeasUI = { check: check, open: openNow, close: close, cashHtml: cashHtml, decorateJob: decorateJob, chipFor: chipFor,
+W._gcAutoIdeasUI = { calls: calls, noteCall: noteCall, check: check, open: openNow, close: close, cashHtml: cashHtml, decorateJob: decorateJob, chipFor: chipFor,
   state: function(){ return { pm: isPm(), ownerAdmin: ownerAdmin(), role: role(), why: LAST.why, shownBy: LAST.shownBy, shownDay: lsGet(shownKey()), open: !!D.getElementById('gc-ai-day'), blocksClose: false, count: LAST.day ? LAST.day.count : null }; } };
 try { console.log('[GC] 📋 My day · 💵 Cash forecast · 📷 photo nudge (patch AUTOIDEAS): _gcAutoIdeasUI.state()'); } catch (e) {}
 })();

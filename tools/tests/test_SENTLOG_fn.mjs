@@ -253,6 +253,18 @@ const settle = () => new Promise(r => setTimeout(r, 30));
     ok(SMS.length === 0 && MAIL.filter(x => (x.to || []).indexOf(SUB) >= 0).length === 3, 'the sub got the request + exactly the two reminders the office sent — nothing automatic');
   }
 
+  console.log('F2. an owner\'s own tax reminder is the admins\' only');
+  world();
+  {
+    at('2027-04-08 09:00');
+    await send('ann.admin@grayco-cs.com', '🧾 2 tax deadlines — GrayCo CRM', 'auto-wins', { html: '<p>Owner 1 — quarterly estimated tax · Amount: $12,500.00</p>', text: '' }); await send(SUB2, 'Please send your W-9', 'coi-request'); await settle();
+    const go = async (who, q) => JSON.parse((await MS.handler({ httpMethod: 'GET', headers: { who }, queryStringParameters: q })).body);
+    const all = await go('admin', { op: 'list' }), off = await go('office', { op: 'list' }), tax = (all.rows || []).find(r => /tax deadlines/.test(r.subject)) || {};
+    ok(!!tax.id && JSON.stringify(await go('admin', { op: 'get', id: tax.id })).includes('12,500'), 'an admin finds it under Sent by the CRM and can open it', all.rows);
+    const o = await go('office', { op: 'get', id: tax.id });
+    ok(off.rows.length >= 1 && !JSON.stringify(off).includes('12,500') && o.ok === false && !JSON.stringify(o).includes('12,500'), 'the office cannot see the amount; every other e-mail is still listed', { off: off.rows, o });
+  }
+
   console.log('G. Resend\'s webhook (bounces)');
   world();
   {

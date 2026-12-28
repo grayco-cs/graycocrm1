@@ -139,7 +139,9 @@ const cardsLike = function(re){ return Object.keys(cards).filter(function(k){ re
   /* 8. owner add: any customer's proposal signed → same paperwork (client) */
   E('E3').status = 'accepted'; await GD.sweep();
   const r3rec = await GD.jobRec('P3');
-  ok(r3rec.at && r3rec.kind === 'client' && sent.some(function(x){ return /Certificate holder: Pat Home/.test(x.text); }), 'homeowner proposal accepted → COI with the client as holder');
+  ok(r3rec.at && r3rec.kind === 'client' && r3rec.w9.state === 'posted' && !sent.some(function(x){ return /Certificate holder: Pat Home/.test(x.text); }) && r3rec.sov.state === 'skipped', 'homeowner proposal accepted → the W-9 only (patch HOMEPAPERS)');
+  await GD.retry('P3', 'coi', 'Pat PM');
+  ok(sent.some(function(x){ return /Certificate holder: Pat Home/.test(x.text); }), 'asked for (＋ Add COI) → COI with the client as holder');
   const ps = await GD.trigger({ data: DATA, p: P('P2'), why: 'proposal_signed' });
   ok(ps.started && (await GD.jobRec('P2')).why === 'proposal_signed', 'portal signature (portal-sign hook) starts it at once');
   const ps2 = await GD.trigger({ data: DATA, p: P('P2'), why: 'proposal_signed' });

@@ -111,19 +111,21 @@ function jobStatus(p){ return low(p.status) || 'unknown'; }
 function isActive(p){ return /active|approved|progress|scheduled|contract|on_hold|hold/.test(jobStatus(p)); }
 function isBidding(p){ return /bid|estimat|lead|proposal/.test(jobStatus(p)); }
 function isDone(p){ return /complete|closed|done|paid|finished/.test(jobStatus(p)); }
+/* patch ONECOST: a job's cost is the count every screen uses (/onesource-core.js cost); was cost lines + sub bills, a bill twice */
+const COSTS = new WeakMap();
+function costsOf(d){ let c = COSTS.get(d); if (!c) { const K = require('../../../onesource-core.js').cost, r = K.rows({ expenses: d.expenses, invoices: d.invoices, register: d.register }); c = { rows: r.rows, jobs: K.jobs(r) }; COSTS.set(d, c); } return c; }
 function jobMoney(d, p){
   const pid = s(p.id);
   const inv = d.invoices.filter(r => pidOf(r) === pid);
-  const client = inv.filter(isClientInv), subs = inv.filter(isSubInv);
-  const exp = d.expenses.filter(r => pidOf(r) === pid && !/denied|rejected|void/.test(low(r.status)));
+  const client = inv.filter(isClientInv);
   const cos = d.cos.filter(c => pidOf(c) === pid);
   const contract = require('./contract-rule.js').acctContract(p) /* patch PROJCLEAN: an estimate is not a contract */, coApprovedAmt = cos.filter(coApproved).reduce((t, c) => t + coAmt(c), 0);
   const invoiced = client.reduce((t, r) => t + invAmt(r), 0), open = client.reduce((t, r) => t + invBal(r), 0);
-  const costs = exp.reduce((t, r) => t + num(r.amt != null ? r.amt : r.amount), 0) + subs.reduce((t, r) => t + invAmt(r), 0);
+  const jc = costsOf(d).jobs[pid] || { total: 0, open: 0, waiting: 0 }, costs = jc.total;
   const value = contract + coApprovedAmt;
   const est = d.estimates.find(e => (s(p.estimateId) && s(e.id) === s(p.estimateId)) || pidOf(e) === pid) || null;
   const estCost = est ? num(est.totalCost) : 0, estPrice = est ? num(est.totalCharge || est.total) : 0;
-  return { contract: r2(contract), approvedCOs: r2(coApprovedAmt), value: r2(value), invoiced: r2(invoiced), collected: r2(invoiced - open), openAR: r2(open), costToDate: r2(costs),
+  return { contract: r2(contract), approvedCOs: r2(coApprovedAmt), value: r2(value), invoiced: r2(invoiced), collected: r2(invoiced - open), openAR: r2(open), costToDate: r2(costs), costApprovedNotPaid: r2(jc.open), costWaitingForApproval: r2(jc.waiting),
     grossProfitToDate: r2(invoiced - costs), marginPct: value > 0 ? Math.round((value - costs) / value * 1000) / 10 : null,
     estimate: est ? { id: s(est.id), num: s(est.num), estCost: r2(estCost), estPrice: r2(estPrice), estMarginPct: estPrice > 0 ? Math.round((estPrice - estCost) / estPrice * 1000) / 10 : null,
       costVariance: estCost ? r2(costs - estCost) : null, costUsedPct: estCost ? Math.round(costs / estCost * 1000) / 10 : null } : null,
@@ -193,14 +195,14 @@ T.money_by_period = function(d, a){
     if (isClientInv(r)) {
       const di = invDate(r); if (inRange(di, from, to)) g(keyFor(di, pidOf(r), r.client)).invoiced += invAmt(r);
       const dp = paidDate(r); if (invPaid(r) && inRange(dp, from, to)) g(keyFor(dp, pidOf(r), r.client)).collected += invAmt(r);
-    } else if (isSubInv(r)) { const di = invDate(r); if (inRange(di, from, to)) g(keyFor(di, pidOf(r), '')).costs += invAmt(r); }
+    }
   });
-  d.expenses.forEach(r => { const di = ymd(r.date); if (inRange(di, from, to) && !/denied|rejected|void/.test(low(r.status))) g(keyFor(di, pidOf(r), '')).costs += num(r.amt != null ? r.amt : r.amount); });
+  costsOf(d).rows.forEach(r => { if (inRange(r.on, from, to)) g(keyFor(r.on, r.pid, '')).costs += r.amt; });   /* patch ONECOST */
   d.jobs.forEach(p => { const di = ymd(p.contractDate || p.signedDate || p.startDate); if (require('./contract-rule.js').acctContract(p) > 0 && inRange(di, from, to) && !isBidding(p)) { const x = g(keyFor(di, s(p.id), p.client)); x.newContracts += require('./contract-rule.js').acctContract(p) /* patch PROJCLEAN */; x.jobsSold++; } });
   const rows = Object.keys(groups).sort().map(k => { const x = groups[k]; return { group: k, invoiced: r2(x.invoiced), collected: r2(x.collected), costs: r2(x.costs), grossProfit: r2(x.invoiced - x.costs), marginPct: x.invoiced > 0 ? Math.round((x.invoiced - x.costs) / x.invoiced * 1000) / 10 : null, newContracts: r2(x.newContracts), jobsSold: x.jobsSold }; });
   const tot = rows.reduce((t, x) => { ['invoiced', 'collected', 'costs', 'newContracts', 'jobsSold'].forEach(k => { t[k] = r2((t[k] || 0) + x[k]); }); return t; }, {});
   tot.grossProfit = r2((tot.invoiced || 0) - (tot.costs || 0));
-  return { from, to, groupedBy: by, rows, totals: tot, notes: 'invoiced = client invoices dated in the period; collected = paid ones by paid date; costs = expenses + sub invoices; newContracts = jobs with a contract that started / were signed in the period' };
+  return { from, to, groupedBy: by, rows, totals: tot, notes: 'invoiced = client invoices dated in the period; collected = paid ones by paid date; costs = approved costs and approved sub / supplier bills, each once; newContracts = jobs with a contract that started / were signed in the period' };
 };
 T.receivables = function(d, a){
   const today = todayStr(a.now), job = {}; d.jobs.forEach(p => { job[s(p.id)] = p; });
@@ -237,7 +239,7 @@ T.job_detail = function(d, a){
   const today = todayStr(a.now), pid = s(p.id), row = jobRow(d, p, today, true);
   row.invoices = d.invoices.filter(r => pidOf(r) === pid).map(r => ({ kind: isClientInv(r) ? 'client' : isSubInv(r) ? 'sub' : s(r.type), number: s(r.invNum || r.num), who: s(r.client || r.sub || r.vendor), date: invDate(r), due: invDue(r), amount: r2(invAmt(r)), balance: r2(invBal(r)), status: s(r.status) })).slice(0, 40);
   row.changeOrders = d.cos.filter(c => pidOf(c) === pid).map(c => ({ title: s(c.title || c.desc || c.description || c.scope).slice(0, 120), amount: r2(coAmt(c)), status: s(c.status), date: ymd(c.date || c.createdAt) })).slice(0, 30);
-  const cats = {}; d.expenses.filter(r => pidOf(r) === pid).forEach(r => { const k = s(r.category || r.cat) || 'Other'; cats[k] = r2((cats[k] || 0) + num(r.amt != null ? r.amt : r.amount)); });
+  const cats = {}; costsOf(d).rows.filter(r => r.pid === pid).forEach(r => { const k = s(r.e.category || r.e.cat) || (r.bill ? 'Sub / supplier bill' : 'Other'); cats[k] = r2((cats[k] || 0) + r.amt); });
   row.costsByCategory = cats;
   row.upcomingSchedule = d.schedule.filter(e => pidOf(e) === pid && ymd(e.date) >= today).sort((x, y) => s(x.date).localeCompare(s(y.date))).slice(0, 10).map(e => ({ date: ymd(e.date), title: s(e.title), who: s(e.assignee || e.vendor) }));
   row.recentNotes = arr(p.updates).slice(0, 6).map(u => ({ at: s(u.at || u.date).slice(0, 10), by: s(u.by), text: s(u.text).slice(0, 300) }));

@@ -117,6 +117,8 @@ function mountRank(redrawOnly){
   if (!el) { if (redrawOnly) return false; el = D.createElement('div'); el.id = 'gcln-rank'; host.parentNode.insertBefore(el, before ? host : host.nextSibling); if (!S.v) load(false); }
   css(); el.innerHTML = rankHtml(); return true;
 }
+/* patch PICKREAD: he went on to another page: the ranking goes with the page it belongs to */
+function leave(){ ST(function(){ try { var e = D.getElementById('gcln-rank'), a = D.getElementById('gc-apx-mount'); if (e && !invoicesHead() && !(a && a.getClientRects().length)) e.remove(); } catch (x) {} }, 400); }
 function rankSoon(){ [60, 400, 1500].forEach(function(ms){ ST(function(){ try { mountRank(false); } catch (e) { warn(e); } }, ms); }); }
 
 /* ── 2. ✅ Approvals rows (patch APX: window._gcApxExtra) ── */
@@ -295,7 +297,7 @@ D.addEventListener('click', function(ev){
   if ((b = t.closest('[data-gcln-ts]'))) { ev.preventDefault(); tplSave(b.getAttribute('data-gcln-ts'), false); return; }
   if ((b = t.closest('[data-gcln-tclear]'))) { ev.preventDefault(); tplSave(b.getAttribute('data-gcln-tclear'), true); return; }
   /* the Invoices page drawn again by the app: put the ranking back (page only, no cloud) */
-  if (!D.getElementById('gcln-rank')) ST(function(){ try { mountRank(false); } catch (e) {} }, 300);
+  if (!D.getElementById('gcln-rank')) ST(function(){ try { mountRank(false); } catch (e) {} }, 300); else leave();
 }, true);
 D.addEventListener('input', function(ev){
   var t = ev.target; if (!t || !t.getAttribute) return;
@@ -317,7 +319,7 @@ W.addEventListener('hashchange', fromHash);
 /* the Invoices page: when the app switches to it, the ranking goes under its header */
 function wrapSet(){
   var f = W._setView; if (typeof f !== 'function' || f.__gcln) return !!f;
-  var g = function(v){ var r = f.apply(this, arguments); try { if (v === 'invoices') rankSoon(); else if (v === 'approvals' && who()) { load(false); rankSoon(); } } catch (e) { warn(e); } return r; };
+  var g = function(v){ var r = f.apply(this, arguments); try { if (v === 'invoices') rankSoon(); else if (v === 'approvals' && who()) { load(false); rankSoon(); } else leave(); } catch (e) { warn(e); } return r; };
   g.__gcln = true; for (var k in f) { try { g[k] = f[k]; } catch (e) {} } W._setView = g; return true;
 }
 [0, 1000, 3000, 8000].forEach(function(ms){ ST(function(){ wrapSet(); addSection(); if (ms === 1000) { fromHash(); try { if (localStorage.getItem('grayco_view') === 'invoices') rankSoon(); } catch (e) {} } }, ms); });

@@ -270,7 +270,7 @@ const np0 = (rowsOf('users').find(r => r.data.email === 'nova@novaelectric.test'
 ok('5 a brand-new sub signs up: profile saved NOT approved and unconfirmed; the screen asks to confirm the e-mail; no jobs shown', !!np0 && np0.approved === false && np0.emailUnverified === true && /Confirm your sign-up/.test(nv0) && !/Zedd Flats Apartments/.test(nv0), { np: np0 && { approved: np0.approved, trades: np0.trades, unv: np0.emailUnverified }, nv: nv0.slice(0, 400) });
 const novaTok = crypto.randomBytes(32).toString('base64url');
 { const r = rowsOf('users').find(x => x.data.email === 'nova@novaelectric.test'); if (r && r.data.emailVerify) r.data.emailVerify.hash = crypto.createHash('sha256').update(novaTok).digest('hex'); }
-const nc = await F.sp.handler({ httpMethod: 'POST', headers: { origin: 'https://bids.test' }, body: JSON.stringify({ action: 'signup-confirm', token: novaTok }) });
+const nc = await F.sp.handler({ httpMethod: 'POST', headers: { origin: 'https://bids.test' }, body: JSON.stringify({ action: 'signup-confirm', token: novaTok, password: 'Nova-Pass-123' }) });
 const ncb = JSON.parse(nc.body || '{}');
 const N2 = await page(await W.bidsCtx(browser, BUILD, F, 'desktop'));
 await W.bidsLogin(N2, 'nova@novaelectric.test', 'Nova-Pass-123'); await sleep(4000);

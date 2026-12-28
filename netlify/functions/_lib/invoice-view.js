@@ -55,7 +55,7 @@ function build(o){
       return (our ? ' &middot; Our PO ' + our : '') + (po ? ' &middot; Their PO ' + po : '') + (job ? ' &middot; Their job # ' + job : ''); } };   /* the CRM's globals, for the verbatim block */
   /* ── as in index.html _gcViewInvoicePDF ── */
   const amt = parseFloat(inv.amt) || 0;
-  const invNum = s(o.number) ? esc(o.number) : (inv.po ? ('INV-' + inv.po) : ('INV-' + String(invId).slice(-6)));   /* o.number: an invoice the CRM numbers itself (maintenance plans) */
+  const invNum = s(o.number) ? esc(o.number) : s(inv.gcNo) ? esc(inv.gcNo) : (inv.po ? ('INV-' + inv.po) : ('INV-' + String(invId).slice(-6)));   /* o.number: an invoice the CRM numbers itself (maintenance plans) */
   const fmt = function(v){ return '$' + (parseFloat(v) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
   const dt = function(d){ try { return new Date((d || '') + 'T12:00:00').toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }); } catch (e) { return d || ''; } };
   const _acct = { name: proj.client || '', apContact: '', apEmail: '', apPhone: '', apAddress: proj.address || '', terms: 'Net 30' };

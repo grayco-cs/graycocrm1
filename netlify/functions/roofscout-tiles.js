@@ -99,6 +99,7 @@ async function gcStaffAuth(event){
     } catch (e) {}
   }
   if (!listed) {
+    if (svc) return { ok: false, statusCode: 503, error: 'The staff list could not be read just now. Try again in a minute.' };   /* patch DOORGUARD: not readable = try again, never a yes */
     const env = (process.env.STAFF_EMAILS || '').split(',').map(function(s){ return s.trim().toLowerCase(); }).filter(Boolean);
     if (env.indexOf(email) > -1) role = 'staff';
   }
@@ -291,7 +292,7 @@ exports.handler = async function (event) {
       'Content-Type': (r.headers && r.headers.get && r.headers.get('content-type')) || 'image/jpeg',
       // Google's own caching rule, kept private (only this browser may keep it).
       'Cache-Control': 'private, max-age=' + (maxAge ? Math.min(Number(maxAge[1]), 86400) : 3600),
-      'Access-Control-Allow-Origin': cors['Access-Control-Allow-Origin'], 'Vary': 'Origin'
+      'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': cors['Access-Control-Allow-Origin'], 'Vary': 'Origin'
     },
     body: buf.toString('base64'),
     isBase64Encoded: true

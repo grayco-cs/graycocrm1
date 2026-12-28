@@ -30,7 +30,7 @@ function isCustomerInvoice(r){
   if (r._pmDenied === true || r.deleted === true) return false;
   return true;
 }
-function invNumber(r){ const n = s(r.invNum || r.num || r.number || r.docNumber || r.qbNum); if (n) return n.slice(0, 30); return s(r.po) ? 'INV-' + s(r.po) : 'INV-' + s(r.id).slice(-6); }
+function invNumber(r){ const n = s(r.invNum || r.num || r.number || r.docNumber || r.qbNum || r.gcNo); if (n) return n.slice(0, 30); return s(r.po) ? 'INV-' + s(r.po) : 'INV-' + s(r.id).slice(-6); }
 function invAmount(r){ return r2(r.amt != null ? r.amt : (r.amount != null ? r.amount : r.total)); }
 function isPaid(r){ return (/paid/.test(low(r.status)) && !/unpaid|partial/.test(low(r.status))) || r.paidInFull === true || r.paid === true; }
 function isCredit(r){ return /credit/.test(low(r.type)) || invAmount(r) < 0; }

@@ -60,6 +60,18 @@ function failed(res, action){
   return false;
 }
 
+/* patch DOORGUARD: what people outside GrayCo type is stored so that no screen can ever run it (_lib/doorguard.js); a signed-in caller: the short fields
+   only (names, addresses, titles). A payment service's signed message is left exactly as it came. */
+function plainWords(name, event, opts){
+  try {
+    if (opts.clean === false || event.body == null || (name === 'portal-pay' && hdr(event, 'stripe-signature'))) return event;
+    const raw = event.isBase64Encoded ? Buffer.from(String(event.body), 'base64').toString('utf8') : String(event.body);
+    if (raw.length > 8e6 || !/^\s*[{[]/.test(raw) || !/<|\\u00|\bon[a-z]{3,20}\s*=|script\s*:|'\s*\)|data:/i.test(raw)) return event;
+    const body = JSON.parse(raw); if (!require('./doorguard.js').cleanBody(body, hdr(event, 'authorization') ? 'names' : '')) return event;
+    return Object.assign({}, event, { body: JSON.stringify(body), isBase64Encoded: false });
+  } catch (e) { return event; }
+}
+
 function wrap(name, handler, opts){
   opts = opts || {};
   const P = PRESETS[opts.preset] || PRESETS.form;
@@ -67,6 +79,7 @@ function wrap(name, handler, opts){
     event = event || {};
     const m = s(event.httpMethod).toUpperCase();
     if (m === 'OPTIONS') return handler(event, context);
+    if (m !== 'GET' && m !== 'HEAD') event = plainWords(name, event, opts);
     let st = null; try { st = await MG.settings(); } catch (e) { st = null; }
     if (!st || !st.on) return MG.within('public', () => handler(event, context), event);
     const ip = ipOf(event), fp = fpOf(event, ip), write = m !== 'GET' && m !== 'HEAD';

@@ -56,7 +56,7 @@ function isCustomerInvoice(r){
 function isSubBill(r){ var ty = low(r.type); return /sub|vendor|supplier|bill/.test(ty) || (!ty && !!(r.sub || r.subId || r.vendor)); }
 function isDeadInv(r){ return r.deleted === true || r.archived === true || /void|deleted|declined|denied|cancel|rejected/.test(low(r.status)) || r._pmDenied === true; }
 function invNumber(r){
-  var n = s(r.invNum || r.num || r.number || r.docNumber || r.qbNum);
+  var n = s(r.invNum || r.num || r.number || r.docNumber || r.qbNum || r.gcNo);   /* gcNo: the CRM's own number (patch INVNO) */
   if (n) return clip(n, 30);
   return s(r.po) ? clip('INV-' + s(r.po), 30) : 'INV-' + s(r.id).slice(-6);
 }
@@ -89,6 +89,7 @@ function invGot(r){
     var ap = money(num(r.amountPaid)); if (rows.length && ap > sum && ob != null && Math.abs(ap + ob - amt) < 0.01) return ap;
     return sum;
   }
+  if (undone(r)) return 0;   /* patch PAYTOTAL */
   var p = Math.max(typeof r.paid === 'number' ? r.paid : 0, num(r.amountPaid), num(r.paidAmount), num(r.partialPaid), num(r.paidAmt), num(r.received));
   if (p > 0) return money(amt > 0 ? Math.min(p, amt) : p);
   return ob != null && ob >= 0 && ob < amt ? money(amt - ob) : 0;
@@ -115,7 +116,7 @@ function withPayment(r, p){
   if (id && (all.some(function(x){ return s(x.id) === id || s(x.paymentId) === id; }) || arr(r.voidedPayments).some(function(x){ return (s(x.id) === id || s(x.paymentId) === id) && isOff(x, p); }) || s(r.paymentId) === id)) return null;
   var rows = all.slice(), was = invGot(r), have = sumRows(payRows(r)), row0 = Object.assign({}, p, { amount: money(payAmt(p)) });
   if (invPaid(r) && payAmt(p) > 0) return { payments: rows.concat([row0]), amountPaid: Math.max(invAmount(r), money(have + payAmt(p))), lastPaidDate: day };   /* already marked paid: this row is the proof of it; only rows above the total are "too much" */
-  if (was > have + 0.004) rows.unshift({ id: 'PRIOR-' + s(r.id), amount: money(was - have), date: ymd(r.lastPaidDate || r.paidDate || r.date), method: 'earlier', note: 'Received before this list was kept' });
+  if (was > have + 0.004 && !offTotal(was, payRows(r), r.voidedPayments)) rows.unshift({ id: 'PRIOR-' + s(r.id), amount: money(was - have), date: ymd(r.lastPaidDate || r.paidDate || r.date), method: 'earlier', note: 'Received before this list was kept' });
   rows.push(row0);
   if (payAmt(p) < 0 && invPaid(r)) { var t = sumRows(rows); return { payments: rows, amountPaid: t }; }   /* money given back on a paid invoice: it stays closed, what was received goes down */
   var f = settle(r, rows, day); f.lastPaidDate = day; return f;
@@ -123,7 +124,7 @@ function withPayment(r, p){
 function withoutPayment(r, id, why){
   id = s(id); var all = arr(r && r.payments), hit = all.filter(function(x){ return s(x.id) === id || s(x.paymentId) === id; })[0]; if (!hit) return null;
   var was = invGot(r), have = sumRows(payRows(r)), rows = all.filter(function(x){ return x !== hit; });
-  if (!invPaid(r) && was > have + 0.004) rows.unshift({ id: 'PRIOR-' + s(r.id), amount: money(was - have), date: ymd(r.date), method: 'earlier', note: 'Received before this list was kept' });
+  if (!invPaid(r) && was > have + 0.004 && !offTotal(was, payRows(r), r.voidedPayments)) rows.unshift({ id: 'PRIOR-' + s(r.id), amount: money(was - have), date: ymd(r.date), method: 'earlier', note: 'Received before this list was kept' });
   var last = rows.reduce(function(m, x){ var d = ymd(x.date); return d > m ? d : m; }, '');
   return Object.assign(settle(r, rows, last), { lastPaidDate: last, voidedPayments: arr(r.voidedPayments).concat([Object.assign({}, hit, { status: 'void', voidWhy: s(why), voidedAt: offAt(hit) })]) });
 }
@@ -151,7 +152,7 @@ function marksOf(invId){ var m = {}; for (var i = 1; i < arguments.length; i++) 
 /* a deposit date set by an old copy is no sign that somebody recorded the payment again */
 function isOff(mark, x){ return !!mark && !(s(mark.voidedAt) && rowAt(x.depositedAt ? Object.assign({}, x, { depositedAt: '' }) : x) > s(mark.voidedAt)); }
 /* the rows of two copies as one list; first = the copy that wins a tie; at2 = { key: when the second copy's row was written } */
-function joinRows(invId, first, second, marks, at2){
+function joinRows(invId, first, second, marks, at2, news){   /* news (patch OLDPRIOR2): only one of the two copies knows a payment was taken off */
   var A = keyed(invId, first), B = keyed(invId, second), by = {}, out = [], m = marks || {}; at2 = at2 || {};
   A.forEach(function(e){ by[e.k] = e; out.push(e); });
   var alone = A.filter(function(e){ return !B.some(function(f){ return f.k === e.k; }); });
@@ -162,10 +163,15 @@ function joinRows(invId, first, second, marks, at2){
     by[e.k] = e; out.push(e);
   });
   out = out.filter(function(e){ return !isOff(m[e.k], e.x); });
+  var allX = out.map(function(e){ return e.x; }); out = out.filter(function(e){ return !priorTwin(e.x, e.k, allX); });   /* patch PAYTOTAL */
   /* "received before" (one total) next to the very payments it stood for */
   var inA = {}, inB = {}; A.forEach(function(e){ inA[e.k] = 1; }); B.forEach(function(e){ inB[e.k] = 1; });
-  out = out.filter(function(e){ if (!/^PRIOR[-_]/.test(e.k) || (inA[e.k] && inB[e.k])) return true; var there = inA[e.k] ? inB : inA, here = inA[e.k] ? inA : inB;
-    var sum = sumRows(out.filter(function(f){ return there[f.k] && !here[f.k] && !payDead(f.x); }).map(function(f){ return f.x; })); return Math.abs(sum - payAmt(e.x)) > 0.004; });
+  out = out.filter(function(e){ var two = inA[e.k] && inB[e.k]; if (!/^PRIOR[-_]/.test(e.k) || (two && !news)) return true; var there = inA[e.k] ? inB : inA, here = inA[e.k] ? inA : inB;
+    var of = out.filter(function(f){ return there[f.k] && !here[f.k] && !payDead(f.x); }).map(function(f){ return f.x; }), no = checkNoOf(e.x); if (no && of.some(checkNoOf) && !of.some(function(x){ return checkNoOf(x) === no; })) return true;   /* patch PAYTOTAL: another check = other money */
+    if (!two && Math.abs(sumRows(of) - payAmt(e.x)) <= 0.004) return false;
+    /* patch OLDPRIOR: a line an old page invented to get back to the total from before a payment was taken off */
+    var rest = out.filter(function(f){ return f !== e && !payDead(f.x); }).map(function(f){ return f.x; }), offs = Object.keys(m).filter(function(k){ return !out.some(function(f){ return f.k === k; }); }).map(function(k){ return m[k]; });
+    return !offTotal(payAmt(e.x) + sumRows(rest), rest, offs); });
   return out.map(function(e){ return e.x; });
 }
 function stampOf(r){ return s(r.updatedAt || r.updated_at || r.savedAt || r.modified); }
@@ -184,9 +190,24 @@ function onlineBooked(r, eid){
 }
 /* patch PAYKEEP (12/25): Payment details writes every payment recorded, changed or undone into payHistory. Two copies meet: the one that does not know the newest of these entries is the
    older one as far as the money goes, whatever its stamp says, and takes the payment fields of the other. */
-var PAYF = ['status', 'paid', 'paidDate', 'openBalance', 'amountPaid', 'checkNo', 'payMethod', 'payInfo'];
+var PAYF = ['status', 'paid', 'paidDate', 'openBalance', 'amountPaid', 'partialPaid', 'checkNo', 'payMethod', 'payInfo'];   /* partialPaid: patch PAYTOTAL */
 function payEntries(r){ return arr(r && r.payHistory).filter(function(h){ return h && h.id && /^(record|edit|undo)$/.test(s(h.kind)); }); }
 function payKnown(r){ return payEntries(r).reduce(function(m, h){ return s(h.at) > m ? s(h.at) : m; }, ''); }
+/* patch PAYTOTAL: the last thing that happened to the money of this bill is an undo back to "nothing paid", and the total still on it is the very payment that was taken off (an older page's undo
+   left it in partialPaid). Then nothing was received. Anything less certain counts as before. */
+function undone(r){
+  if (!r || !arr(r.payHistory).length || !(num(r.partialPaid) > 0.004) || invPaid(r) || /paid|partial/.test(low(r.status)) || payRows(r).length) return false;
+  var E = payEntries(r), last = E.reduce(function(m, h){ return !m || s(h.at) >= s(m.at) ? h : m; }, null); if (!last || last.kind !== 'undo') return false;
+  var e = E.filter(function(h){ return s(h.id) === s(last.undid); })[0], P = e && e.prev; if (!P || 'partialPaid' in P || arr(P.payments).length || num(P.amountPaid) > 0.004 || P.paid === true || /paid|partial/.test(low(P.status))) return false;
+  if (P.openBalance != null && P.openBalance !== '' && num(P.openBalance) < invAmount(r) - 0.005) return false;
+  var off = arr(r.voidedPayments), t = num(r.partialPaid); return off.some(function(x){ return Math.abs((payAmt(x) || num(x.amountWas)) - t) < 0.005; });
+}
+/* patch PAYTOTAL: "paid before" (a total turned into a row) next to the payment it was made of: the same check number and amount, or the same way of paying and amount recorded before that row was made */
+function priorTwin(x, k, rows){
+  if (!/^PRIOR[-_]/.test(s(k))) return false; var way = function(y){ return low(y.methodKey || y.method).replace(/[^a-z]/g, ''); }, no = checkNoOf(x);
+  return rows.some(function(y){ if (!y || y === x || payDead(y) || /^PRIOR[-_]/.test(s(y.id)) || Math.abs(payAmt(y) - payAmt(x)) > 0.004) return false; var n = checkNoOf(y); if (no || n) return !!no && no === n;
+    return s(x.source) === 'prior' && !!way(x) && way(x) !== 'earlier' && way(x) === way(y) && !!s(x.at) && !!rowAt(y) && rowAt(y) < s(x.at); });
+}
 /* patch PAYLOST: the payment the bill's own history ends with, when it is not on the bill any more (null = nothing is missing). An undone one, or one a person took off later, is no loss. */
 function lostPay(r){
   if (!r || isDeadInv(r)) return null; var L = payEntries(r).filter(function(h){ return !h.undone; }).sort(function(a, b){ return s(a.at) < s(b.at) ? -1 : 1; }), h = L[L.length - 1]; if (!h || h.kind === 'undo' || !h.prev) return null;
@@ -220,7 +241,7 @@ function joinHist(win, other){
     /* both are paid: another program marked the older copy paid (from the books): only what it does not know (check number, how) is filled in; paid with its own check or payment row = left */
     var both = last.kind === 'record' && invPaid(win) && invPaid(other), own = both && (payRows(win).length || (s(win.checkNo) && s(win.checkNo) !== s(other.checkNo)));
     if (!own) PAYF.forEach(function(k){
-    if (other[k] !== undefined) o[k] = other[k]; else if (win[k] !== undefined) o[k] = k === 'payInfo' ? { none: true } : k === 'paid' ? false : k === 'openBalance' || k === 'amountPaid' ? null : ''; });
+    if (other[k] !== undefined) o[k] = other[k]; else if (win[k] !== undefined) o[k] = k === 'payInfo' ? { none: true } : k === 'paid' ? false : k === 'partialPaid' ? 0 : k === 'openBalance' || k === 'amountPaid' ? null : ''; });
   }
   var at = stampAfter(stampOf(win), stampOf(other)); if (at) o.updatedAt = at; return o;
 }
@@ -229,16 +250,39 @@ function partStay(y, said){
   if (!/^(overdue|sent|viewed)$/.test(low(y.status))) return y; var sum = sumRows(payRows(y)); if (!(sum > 0.004) || sum > invAmount(y) - 0.005) return y;
   return said.some(function(c){ return low(c.status) === 'partial' && Math.abs(sumRows(payRows(c)) - sum) < 0.005; }) ? Object.assign({}, y, { status: 'partial', updatedAt: stampAfter(stampOf(said[0]), stampOf(said[1])) || y.updatedAt }) : y;
 }
+/* patch BILLPAPER: the papers hung on a bill (files): both copies' stay; one that was taken off (filesOff, or an undone docLinks line) does not come back from an older copy */
+function paperKey(f){ return typeof f === 'string' ? f : s(f && (f.ref || f.id || f.sha || f.hash || f.url || f.name)); }
+function papersOff(r){ var o = {}; arr(r.filesOff).forEach(function(x){ var k = s(x && x.ref), a = s(x && x.at); if (k && a > s(o[k])) o[k] = a; }); arr(r.docLinks).forEach(function(x){ var k = s(x && x.ref), a = s(x && x.undoneAt); if (k && a > s(o[k])) o[k] = a; }); return o; }
+function joinPapers(win, other){
+  var oF = arr(other.files), oX = arr(other.filesOff); if (!oF.length && !oX.length) return win;
+  var a = papersOff(win), b = papersOff(other), at = function(k){ return s(a[k]) > s(b[k]) ? s(a[k]) : s(b[k]); }, wF = arr(win.files), have = {}, wX = arr(win.filesOff), hx = {}; wF.forEach(function(f){ have[paperKey(f)] = 1; }); wX.forEach(function(x){ hx[s(x.ref)] = 1; });
+  var keep = wF.filter(function(f){ var k = paperKey(f), t = b[k]; return !t || s(a[k]) >= t || s(f && f.at) > t; });   /* taken off in the other copy, and this one does not know it */
+  var add = oF.filter(function(f){ var k = paperKey(f), t = at(k); return k && !have[k] && (!t || s(b[k]) === t || s(f && f.at) > t); }), x = oX.filter(function(z){ return z && !hx[s(z.ref)]; });
+  if (!add.length && !x.length && keep.length === wF.length) return win;
+  var o = Object.assign({}, win, { files: keep.concat(add) }); if (x.length) o.filesOff = wX.concat(x);
+  if (add.length && !s(win.fileData) && s(other.fileData) && !at(s(other.fileData))) { o.fileData = other.fileData; o.fileName = other.fileName; }
+  var t = stampAfter(stampOf(win), stampOf(other)); if (t) o.updatedAt = t; return o;
+}
 function joinInv(win, other){
   if (!win || !other || win === other) return win;
   var said = [win, other];
-  win = joinHist(win, other);   /* patch PAYKEEP */
+  win = joinPapers(joinHist(win, other), other);   /* patch PAYKEEP, BILLPAPER */
   var y = partStay(joinPays(win, other), said), ids = onlineIds(y, other), have = Array.isArray(y.onlinePays) ? y.onlinePays : [];
   return ids.length > have.length ? Object.assign({}, y, { onlinePays: ids }) : y;
 }
+/* patch OFFPRIOR: is this rest exactly one or more of the payments that were taken off? then it is an older total, not money from before the list */
+function offRest(rest, off){
+  var sums = [0]; off.slice(0, 10).forEach(function(x){ var a = payAmt(x); if (a > 0) sums = sums.concat(sums.map(function(t){ return t + a; })); });
+  return sums.some(function(t){ return t > 0 && Math.abs(t - rest) < 0.005; });
+}
+/* patch OFFWHOLE: a kept total that only counts payments taken off, alone or on top of lines still there: an older total */
+function offTotal(was, live, off){
+  off = arr(off).filter(function(x){ return payAmt(x) > 0; }).slice(0, 10); if (!off.length) return false; if (offRest(was - sumRows(live), off)) return true;
+  return offRest(was, off) || (live.length < 7 && off.length < 7 && was > sumRows(live) + 0.004 && offRest(was, off.concat(live).slice(0, 10)));
+}
 function joinPays(win, other){
   var oR = arr(other.payments), oV = arr(other.voidedPayments); if (!oR.length && !oV.length) return win;
-  var id = s(win.id), wR = arr(win.payments), wV = arr(win.voidedPayments), marks = marksOf(id, wV, oV), rows = joinRows(id, wR, oR, marks, other.__at);
+  var id = s(win.id), wR = arr(win.payments), wV = arr(win.voidedPayments), marks = marksOf(id, wV, oV), kW = marksOf(id, wV), kO = marksOf(id, oV), rows = joinRows(id, wR, oR, marks, other.__at, Object.keys(marks).some(function(k){ return !kW[k] || !kO[k]; }));
   var vHave = {}; keyed(id, wV).forEach(function(e){ vHave[e.k] = e.x; });
   var vAll = Object.keys(marks).map(function(k){ return marks[k]; }), vNew = Object.keys(marks).some(function(k){ return !vHave[k] || s(marks[k].voidedAt) > s(vHave[k].voidedAt); });
   var changed = rows.length !== wR.length || rows.some(function(x){ return wR.indexOf(x) < 0; });
@@ -246,7 +290,7 @@ function joinPays(win, other){
   var o = Object.assign({}, win); if (vAll.length) o.voidedPayments = vNew ? vAll : wV;
   if (changed) {
     var live = rows.filter(function(x){ return !payDead(x); }), sum = sumRows(live), was = invGot(win), wLive = payRows(win), gone = keyed(id, wR).some(function(e){ return !payDead(e.x) && isOff(marks[e.k], e.x); });
-    if (!wLive.length && !invPaid(win) && was > sum + 0.004) rows = [{ id: 'PRIOR-' + id, amount: money(was - sum), date: ymd(win.lastPaidDate || win.paidDate || win.date), method: 'earlier', note: 'Received before this list was kept' }].concat(rows);
+    if (!wLive.length && !invPaid(win) && was > sum + 0.004 && !offTotal(was, live, vAll)) rows = [{ id: 'PRIOR-' + id, amount: money(was - sum), date: ymd(win.lastPaidDate || win.paidDate || win.date), method: 'earlier', note: 'Received before this list was kept' }].concat(rows);
     var ord = function(e){ return (/^PRIOR[-_]/.test(e.k) ? '0' : '1') + '|' + (ymd(e.x.date || e.x.at) || '') + '|' + rowAt(e.x) + '|' + e.k; };
     rows = keyed(id, rows).sort(function(a, b){ var x = ord(a), y = ord(b); return x < y ? -1 : x > y ? 1 : 0; }).map(function(e){ return e.x; });
     var last = live.reduce(function(m, x){ var d = ymd(x.date || x.at); return d > m ? d : m; }, ''), st = low(win.status);
@@ -294,7 +338,7 @@ function withLedger(r, list){
   var rows = payRows(r), dead = marksOf(r.id, r.voidedPayments), miss = rows.length ? missingRows(r, L) : keyed(r.id, L).filter(function(e){ return !isOff(dead[e.k], e.x); }).map(function(e){ return e.x; });
   if (!miss.length) return r;
   if (!rows.length && Math.abs(invGot(r) - sumRows(miss)) < 0.01) return Object.assign({}, r, { payments: arr(r.payments).concat(miss.map(function(x){ return Object.assign({}, x); })) });
-  if (!rows.length && invGot(r) > 0.004) { var g = invGot(r), m1 = sumRows(miss); if (m1 >= g) return Object.assign({}, r, settle(r, miss.map(function(x){ return Object.assign({}, x); }), ''));   /* the total is part of the list, never on top of it */ return Object.assign({}, r, { payments: [{ id: 'PRIOR-' + s(r.id), amount: money(g - m1), date: ymd(r.date), method: 'earlier', note: 'Received before this list was kept' }].concat(miss) }); }
+  if (!rows.length && invGot(r) > 0.004) { var g = invGot(r), m1 = sumRows(miss); if (m1 >= g || offTotal(g, miss, r.voidedPayments) /* patch OFFLIST */) return Object.assign({}, r, settle(r, miss.map(function(x){ return Object.assign({}, x); }), ''));   /* the total is part of the list, never on top of it */ return Object.assign({}, r, { payments: [{ id: 'PRIOR-' + s(r.id), amount: money(g - m1), date: ymd(r.date), method: 'earlier', note: 'Received before this list was kept' }].concat(miss) }); }
   return miss.reduce(function(a, x){ var f = withPayment(a, x); return f ? Object.assign({}, a, f) : a; }, r);
 }
 /* what a customer paid on a job: the payments kept on the invoices + the ones kept on the job itself (a deposit, an old payment list),
@@ -322,10 +366,11 @@ function mergeLive(a, b){
 var inv = { mergeLive: mergeLive, isCustomer: isCustomerInvoice, isSubBill: isSubBill, isDead: isDeadInv, number: invNumber, amount: invAmount, ofJob: invOfJob, linked: invLinked, paid: invPaid, balance: invBalance, payments: invPayments,
   got: invGot, rows: payRows, receipts: invReceipts, overpaid: overpaidBy, withPayment: withPayment, withoutPayment: withoutPayment, withLedger: withLedger, jobReceipts: jobReceipts, otherCheck: otherCheck,
   onlineIds: onlineIds, onlineBooked: onlineBooked,   /* patch PAYMARK */
-  lostPay: lostPay,   /* patch PAYLOST */
+  papers: joinPapers, lostPay: lostPay,   /* patch PAYLOST */
+  undone: undone, priorTwin: priorTwin,   /* patch PAYTOTAL */
   payFit: payFit,   /* patch PAYFIT */
   payKnown: payKnown, payFields: PAYF,   /* patch PAYKEEP */
-  join: joinInv, joinRows: joinRows, joinMap: joinMap, changedBy: changedBy, missing: missingRows, offRow: offRow, keyed: keyed };   /* patch PAYJOIN */
+  join: joinInv, offRest: offRest, offTotal: offTotal, settle: settle, joinRows: joinRows, joinMap: joinMap, changedBy: changedBy, missing: missingRows, offRow: offRow, keyed: keyed };   /* patch PAYJOIN */
 
 /* ── the data, from any shape (the CRM page's _crm, or the server's gc_kv read) ── */
 function norm(d){
@@ -336,6 +381,7 @@ function norm(d){
     invs: listOf(d, ['invs', 'invoices']),
     cos: listOf(d, ['cos', 'changeOrders']).filter(function(c){ return c.deleted !== true; }),
     expenses: arr(d.expenses).filter(function(x){ return x.deleted !== true && x._deleted !== true; }),
+    register: arr(d.gcAcctRegister),   /* patch ONECOST: the bank lines, for a job's cost */
     docs: arr(d.projectDocs),
     estimates: arr(d.estimates).filter(function(e){ return !e.deleted && !e.isTemplate; }),
     subs: arr(d.subs),
@@ -369,9 +415,88 @@ function jobExps(D, p){ return D.expenses.filter(function(x){ return pidOf(x) ==
 /* patch MONEYFLOW: one cost once — a voided / denied / waiting cost is not a cost, a customer payment is not a cost, and the cost row written
    for a sub bill (subInvId) is that bill */
 function costCounts(x){ return x.archived !== true && x.rejected !== true && !/void|denied|declined|rejected|cancel|deleted|pending|excluded/.test(low(x.status)) && !/^(payment|income|deposit|mpo|bill|purchase|cardpayment)$/.test(low(x.type)) && x.isIncome !== true; }
+/* patch ONECOST (owner 12/27: a bill is a job cost once it is approved, not only once it is paid): THE job cost count. Every screen uses it.
+   A job's cost = its approved cost lines + its approved sub and supplier bills, each once:
+     · a bill and the cost line written for it (subInvId), or a bank line that names it (srcInvId SUB_…), are one cost;
+     · a bank line with the bill's job and exact amount (or a part payment's, or all of that sub's open bills together) is that bill's payment, not a second cost;
+     · a cost line typed or photographed for a bill (same job, shop and amount, same number or day) is that bill, not a second cost;
+     · the same purchase twice (same job, day and amount, same shop or no shop name) is one cost; two shops, or two bills, are two;
+     · waiting for approval = not a cost (told apart as "waiting"); denied, void and money from a customer = never.
+   paid = left the account; open = approved, not paid yet; total = paid + open, to the cent. */
+var COST_BILL = /^(sub|supplier)$/, COST_DEN = /^(denied|rejected|void|voided|cancell?ed|deleted|excluded|pm_denied|duplicate)$/, COST_WAIT = /^(received|new|uploaded|pending|pending_pm|pending_approval|submitted|waiting|in_review|review|needs_review|needs_office_match|escalated|awaiting_approval|draft)$/;
+function costAmt(x){ return num(x.amt != null && x.amt !== '' ? x.amt : (x.amount != null && x.amount !== '' ? x.amount : x.total)); }
+function costGate(x){ var st = low(x.status); if (x.rejected === true || x._pmDenied === true || x.archived === true || s(x._dupOf) || COST_DEN.test(st)) return 'denied'; return COST_WAIT.test(st) && x.paid !== true ? 'pending' : 'ok'; }
+/* the plain rule for money we spent (the page passes its own, the same with the approvals list): not a customer's money, not a purchase order */
+function costSpend(x){ if (/^(payment|income|deposit|draw|client|invoice|mpo|cardpayment)$/.test(low(x.type)) || x.isIncome === true || x.moneyIn === true || /customer payment|client payment|client invoice|payment received|^income$|^draw\b|^deposit\b/.test(low(x.category || x.cat))) return false; return low(x.direction) !== 'in' || (costAmt(x) < 0 && /refund|credit|return/.test(low(x.type) + ' ' + low(x.desc) + ' ' + low(x.category))); }
+function costPid(x){ var p = pidOf(x); return p === '__overhead__' ? '' : p; }
+function costOn(x){ return ymd(COST_BILL.test(low(x.type)) ? x.recvDate || x.date || x.billDate || x.invDate || x.dueDate : x.date || x.recvDate); }
+function costWho(x){ return low(x.vendor || x.payee || x.sub || x.supplier || x.from).replace(/[^a-z0-9]+/g, ' ').trim(); }
+function costWords(a){ var W = a.split(' ').filter(function(w){ return w.length > 1 && !/^\d+$/.test(w); }), k = W.filter(function(w){ return !/^(the|and|of|inc|llc|co|corp|company|store|supply|service|services|construction|memphis|tn|ms)$/.test(w); }); return k.length ? k : W; }
+function costWhoSame(a, b){ if (!a || !b || a === b) return true; var A = costWords(a), B = costWords(b), x = A.length <= B.length ? A : B, y = (x === A ? b : a).replace(/ /g, ''); return x.length > 0 && x.every(function(w){ return y.indexOf(w) >= 0; }); }   /* every word of the shorter name is in the longer one */
+function costBare(v){ return s(v).replace(/^(EXPENSE_|SUB_|SUPPLIER_)/, ''); }
+/* o: { expenses, register (the page's bank lines, __reg:true), invoices, gate(row), spend(row) = the page's "is this money we spent", gone(row, isBill) }
+   → { rows: [{ e, pid, amt, on, bill, line }], waiting: [same] } — one entry per cost, on any job or none */
+function costRows(o){
+  var gate = o.gate || costGate, spend = o.spend || costSpend, gone = o.gone || function(){ return false; }, rows = [], waiting = [], bills = {}, list = [], ids = {}, has = {}, by = {}, regOf = {};
+  var reg = arr(o.register).map(function(e){ return e.__reg ? e : Object.assign({}, e, { __reg: true, vendor: e.payee || e.vendor || '' }); });   /* the server's own copy of the bank lines */
+  reg.forEach(function(e){ var k = costBare(e.srcInvId); if (k && !regOf[k] && !gone(e)) regOf[k] = e; });
+  arr(o.invoices).forEach(function(b){ var id = s(b.id); if (!id || bills[id] || !COST_BILL.test(low(b.type)) || b.deleted === true || b.archived === true || gone(b, true)) return; bills[id] = b; list.push(b); });
+  var lined = {}, byAmt = {};   /* a bill with a cost line that names it; the others by job and amount */
+  arr(o.expenses).forEach(function(e){ var k = s(e.subInvId) || costBare(e.srcInvId); if (k) lined[k] = 1; });
+  list.forEach(function(b){ if (lined[s(b.id)] || gate(b) === 'denied') return; var k = costPid(b) + '|' + money(costAmt(b)).toFixed(2); (byAmt[k] = byAmt[k] || []).push(b); });
+  function billDays(b){ return [b.recvDate, b.date, b.billDate, b.invDate, b.paidDate].map(ymd).filter(Boolean); }
+  function billNo(x){ return low(x.invNum || x.invoiceNum || x.invoiceNumber || (COST_BILL.test(low(x.type)) ? x.num : '')).replace(/[^a-z0-9]/g, ''); }
+  function sameBill(e, pid, amt){ var l = pid && byAmt[pid + '|' + money(amt).toFixed(2)], who = costWho(e); if (!l || !who) return ''; var i = l.findIndex(function(b){ var w = costWho(b), n = billNo(e), m = billNo(b); return w && costWhoSame(w, who) && (n && m ? n === m : billDays(b).indexOf(costOn(e)) >= 0); }); return i < 0 ? '' : s(l.splice(i, 1)[0].id); }
+  function add(e, pid, amt, b, line){ var r = { e: e, pid: pid, amt: money(amt), on: costOn(e), bill: b || null, line: !!line }; rows.push(r); var k = pid + '|' + r.amt.toFixed(2) + '|' + r.on; (by[k] = by[k] || []).push(r); return r; }
+  function copyOf(e, pid, amt, bid){ return (by[pid + '|' + money(amt).toFixed(2) + '|' + costOn(e)] || []).some(function(r){ if (r.bill && bid) return false; if (!pid) return low(r.e.vendor || r.e.payee || r.e.desc) === low(e.vendor || e.payee || e.desc); if (e.__reg) return true; if (r.bill || bid) return false; return costWhoSame(costWho(r.e), costWho(e)); }); }
+  arr(o.expenses).forEach(function(e){
+    var id = s(e.id || e._id); if (id) { if (ids[id]) return; ids[id] = 1; } if (e.srcInvId) ids[costBare(e.srcInvId)] = 1; if (s(e.subInvId)) ids[s(e.subInvId)] = 1;
+    if (e.deleted === true || e._deleted === true || gone(e)) return;
+    var amt = costAmt(e), bid = s(e.subInvId) || (bills[costBare(e.srcInvId)] ? costBare(e.srcInvId) : ''), b = bills[bid], g = gate(e); if (!amt) return; if (!b && spend(e) && (bid = sameBill(e, costPid(e), amt))) b = bills[bid];
+    if (g === 'pending' && !/^(payment|mpo|cardpayment|income)$/.test(low(e.type))) { if (b) has[bid] = (has[bid] || 0) + amt; waiting.push({ e: e, pid: costPid(e), amt: money(amt), on: costOn(e), bill: b || null, line: true }); return; }
+    if (g !== 'ok' || !spend(e)) return;
+    if (b) { var full = costAmt(b), got = has[bid] || 0; if (full > 0 && got > 0 && got + amt > full + 0.005) { amt = money(full - got); if (!(amt > 0)) return; } has[bid] = got + amt; }   /* two lines for one bill never make more than the bill */
+    else if (copyOf(e, costPid(e), amt, bid)) return;
+    add(e, costPid(e), amt, b, true);
+  });
+  var open = {};   /* what a bank line may be the payment of: { r, full, parts } by job */
+  list.forEach(function(b){
+    var id = s(b.id), amt = costAmt(b); if (has[id] || !amt) return; var g = low(b.status) === 'draft' ? 'pending' : gate(b), pid = costPid(b);
+    if (g === 'pending') { waiting.push({ e: b, pid: pid, amt: money(amt), on: costOn(b), bill: b, line: false }); return; }
+    if (g !== 'ok') return; has[id] = amt; add(b, pid, amt, b, false).reg = regOf[id] || null; });
+  rows.forEach(function(r){ if (r.bill && r.pid) (open[r.pid] = open[r.pid] || []).push({ r: r, who: costWho(r.bill), full: r.amt, paid: invPaid(r.bill), day: ymd(r.bill.paidDate), parts: payRows(r.bill).map(function(p){ return money(payAmt(p)); }).filter(function(a){ return a > 0 && a < r.amt - 0.004; }) }); });
+  function paysBill(e, pid, amt){   /* the sub's bill was paid with this bank line: all of it, one part payment of it, or every open bill of theirs together */
+    var l = open[pid]; if (!l) return false; var who = costWho(e), on = costOn(e), a = money(amt), i, x, n, mine = [];
+    function day(x){ var from = x.r.on; if (x.paid && on) { var d = new Date((x.day || on) + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() - 10); d = d.toISOString().slice(0, 10); if (!from || d < from) from = d; } return !from || !on || on >= from; }   /* a bill typed in after it was paid */
+    for (i = 0; i < l.length; i++) { x = l[i]; if (!costWhoSame(x.who, who)) continue; if (x.full === a && day(x)) { l.splice(i, 1); return true; } if (who && x.full > 0) mine.push(x); }
+    for (i = 0; i < l.length; i++) { x = l[i]; if (!who || !costWhoSame(x.who, who)) continue; n = x.parts.indexOf(a); if (n >= 0) { x.parts.splice(n, 1); x.full = 0; return true; } }
+    if (mine.length > 1 && mine.every(day) && money(mine.reduce(function(t, x){ return t + x.full; }, 0)) === a) { open[pid] = l.filter(function(x){ return mine.indexOf(x) < 0; }); return true; }
+    return false;
+  }
+  reg.forEach(function(e){
+    var id = s(e.id || e._id); if (id) { if (ids[id]) return; ids[id] = 1; }
+    var src = costBare(e.srcInvId); if ((src && (ids[src] || has[src] || bills[src])) || gone(e)) return;
+    var amt = costAmt(e); if (!amt || gate(e) !== 'ok' || !spend(e)) return;
+    if (amt < 0 && !/refund|credit|return|rebate/i.test(s(e.category) + ' ' + s(e.desc))) amt = -amt;
+    var pid = costPid(e); if (copyOf(e, pid, amt, '')) return;
+    if (pid && paysBill(e, pid, amt)) return;
+    add(e, pid, amt, null, true); });
+  return { rows: rows, waiting: waiting };
+}
+/* what of one cost is paid already: a bill by its own payments, everything else when it was bought */
+function costPaid(r){ if (!r.bill) return r.amt; if (invPaid(r.bill)) return r.amt; var full = costAmt(r.bill), got = invGot(r.bill); return full > 0 ? money(Math.max(0, Math.min(r.amt, r.amt * got / full))) : 0; }
+/* → { jobId: { total, paid, open, waiting, n } } */
+function costJobs(c){
+  var m = Object.create(null); function j(pid){ return m[pid] || (m[pid] = { total: 0, paid: 0, open: 0, waiting: 0, n: 0 }); }
+  c.rows.forEach(function(r){ if (!r.pid) return; var x = j(r.pid); x.total += r.amt; x.paid += costPaid(r); x.n++; });
+  c.waiting.forEach(function(r){ if (r.pid) j(r.pid).waiting += r.amt; });
+  Object.keys(m).forEach(function(k){ var x = m[k]; x.total = money(x.total); x.paid = money(x.paid); x.open = money(x.total - x.paid); x.waiting = money(x.waiting); });
+  return m;
+}
+var cost = { rows: costRows, jobs: costJobs, paid: costPaid, amount: costAmt, on: costOn, gate: costGate };
 function jobCostTotal(D, p){
-  var bills = jobBills(D, p), ids = {}; bills.forEach(function(b){ ids[s(b.id)] = 1; });
-  return money(jobExps(D, p).filter(function(x){ return costCounts(x) && !(s(x.subInvId) && ids[s(x.subInvId)]); }).reduce(function(t, x){ return t + num(x.amt != null ? x.amt : x.amount); }, 0) + bills.reduce(function(t, r){ return t + invAmount(r); }, 0));
+  if (!D.__cost) D.__cost = costJobs(costRows({ expenses: D.expenses, register: D.register, invoices: D.invs }));
+  return (D.__cost[s(p.id)] || { total: 0 }).total;
 }
 function payOff(p){ var sh = p && (p.portalShow || p.portalSections); return !!(sh && sh.pay === false); }
 function coOfJob(p){ var c = s(p && p.companyId); return CO_IDS[c] ? c : 'construction'; }
@@ -660,6 +785,6 @@ function checkAll(data, opts){
   return { at: new Date(opts.now || Date.now()).toISOString(), counts: counts, flags: flags, sig: h32(flags.map(function(f){ return f.id; }).join('|')) };
 }
 
-return { STAGES: STAGES, CO_IDS: CO_IDS, inv: inv, norm: N, folderRows: folderRows, folderCount: folderCount, jobFlags: jobFlags, companyFlags: companyFlags, checkAll: checkAll,
+return { STAGES: STAGES, CO_IDS: CO_IDS, inv: inv, cost: cost, jobCostTotal: jobCostTotal, norm: N, folderRows: folderRows, folderCount: folderCount, jobFlags: jobFlags, companyFlags: companyFlags, checkAll: checkAll,
   contractOf: contractOf, contractWith: contractWith, impliedStage: impliedStage, addrKey: addrKey, _u: { usd: usd, ymd: ymd, money: money, h32: h32 } };
 });

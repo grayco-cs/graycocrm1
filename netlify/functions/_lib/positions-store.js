@@ -302,8 +302,13 @@ async function addPerson(actor, body){
   const pw = _D.tempPassword();
   const cr = await _D.auth('admin/users', { method: 'POST', body: JSON.stringify({ email, password: pw, email_confirm: true, user_metadata: { name }, app_metadata: { must_change_password: true, must_change_password_at: nowIso() } }) });
   let created = cr.ok, temp = cr.ok ? pw : '';
-  if (!cr.ok) note += ' This e-mail already had a sign-in: it is switched back on with its old password (use Reset password in 💎 Team access if they need a new one).';
-  if (!cr.ok) { try { const a = await _D.auth('admin/users?page=1&per_page=200'); const j = a.ok ? await a.json() : {}; const u = arr(Array.isArray(j) ? j : j.users).find(x => low(x.email) === email); if (u) await _D.auth('admin/users/' + encodeURIComponent(u.id), { method: 'PUT', body: JSON.stringify({ ban_duration: 'none' }) }); } catch (e) {} }
+  /* patch DOORGUARD: an older sign-in on this e-mail (the bid site and the CRM share them) never keeps its password: a new temporary one, its open sessions end */
+  if (!cr.ok) { let set = false;
+    try { for (let pg = 1; pg <= 20 && !set; pg++) { const a = await _D.auth('admin/users?page=' + pg + '&per_page=200'); const j = a.ok ? await a.json() : {}, l = arr(Array.isArray(j) ? j : j.users), u = l.find(x => low(x.email) === email);
+      if (u) { const r2 = await _D.auth('admin/users/' + encodeURIComponent(u.id), { method: 'PUT', body: JSON.stringify({ password: pw, ban_duration: 'none', email_confirm: true, app_metadata: { must_change_password: true, must_change_password_at: nowIso() } }) }); set = !!(r2 && r2.ok); break; }
+      if (l.length < 200) break; } } catch (e) {}
+    if (set) { temp = pw; note += ' This e-mail had an older sign-in. Its old password no longer works: give them this one.'; }
+    else note += ' Their sign-in could not be set up. Tap Reset password in 💎 Team access before they sign in.'; }
   await audit(actor, 'add-person', pos.id, email, null, { position: pos.id, title: title || pos.title, extras, start: s(body.startDate), pay: s(body.pay) });
   if (!st.ready) note += ' The position itself is kept on the record once docs/positions.sql is run (today’s fields are set).';
   return { ok: true, email, created, tempPassword: temp || undefined, position: { id: pos.id, title: pos.title, base: pos.base }, legacy: L,

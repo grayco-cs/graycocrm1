@@ -245,7 +245,7 @@ try {
   ok(rate(r0, 'VCT commercial floor tile') === 1.6 && rate(r0, 'Sod (Bermuda)') === 0.5, 'nothing changed before approval');
   const tasks = await A.ev(() => JSON.parse(localStorage.getItem('gc_office_tasks') || '[]').filter(t => t.priceBatch));
   const at = tasks.find(t => /_admin$/.test(t.id) && t.priceBatch === batch.id);
-  ok(at && at.assignees.includes(mail('u-wesley')) && at.assignees.includes(mail('u-nick')) && !at.assignees.includes(mail('u-office')) && /Monthly prices: \d+ changed \(\d+ up, \d+ down\) — review/.test(at.label), 'admins (by role) get the To-Do "Monthly prices: N changed (X up, Y down) — review"', at);
+  ok(at && at.assignees.includes(mail('u-wesley')) && at.assignees.includes(mail('u-nick')) && !at.assignees.includes(mail('u-office')) && /Monthly prices: (\d+ changed \(\d+ up, \d+ down\)(, )?)?(\d+ new(, )?)?(\d+ with no price now)? — review/.test(at.label), 'admins (by role) get the To-Do "Monthly prices: N changed (X up, Y down) — review"', at);
   ok(at && /Up most:|Down most:/.test(at.note), 'the To-Do has the biggest moves up and down', at && at.note);
   ok(A.fn.some(f => f.name === 'appr-away' && f.body && f.body.op === 'notify' && /Monthly prices/.test(f.body.title || '')), 'the admins get a CRM notice');
   if (shots) {

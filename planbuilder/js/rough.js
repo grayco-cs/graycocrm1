@@ -57,7 +57,7 @@ export function roughDialog(host, { lib }) {
     const $ = s => d.querySelector(s); let file = null, pdf = null, bytes = null;
     $('[data-f]').onchange = async e => {
       file = e.target.files[0] || null; pdf = null; bytes = null; $('[data-m]').textContent = ''; $('.pg').hidden = true; $('.wd').hidden = true; $('[data-go]').disabled = !file; if (!file) return;
-      if (/pdf$/i.test(file.type) || /\.pdf$/i.test(file.name)) { bytes = new Uint8Array(await file.arrayBuffer()); try { pdf = await lib.getDocument({ data: bytes.slice(0), verbosity: 0 }).promise; $('.pg').hidden = false; $('[data-p]').max = String(pdf.numPages); $('[data-pn]').textContent = 'of ' + pdf.numPages; } catch (e2) { $('[data-m]').textContent = 'That PDF could not be opened.'; $('[data-go]').disabled = true; } }
+      if (/pdf$/i.test(file.type) || /\.pdf$/i.test(file.name)) { bytes = new Uint8Array(await file.arrayBuffer()); try { pdf = await lib.getDocument({ isEvalSupported: false, data: bytes.slice(0), verbosity: 0 }).promise; $('.pg').hidden = false; $('[data-p]').max = String(pdf.numPages); $('[data-pn]').textContent = 'of ' + pdf.numPages; } catch (e2) { $('[data-m]').textContent = 'That PDF could not be opened.'; $('[data-go]').disabled = true; } }
       else $('.wd').hidden = false;
     };
     const done = v => { d.remove(); resolve(v); };

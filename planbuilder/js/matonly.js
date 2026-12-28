@@ -18,15 +18,17 @@ PARTS.ceil.word = PARTS.board.word;
 const NOTNEW = /\b(?:EXISTING|E\.?T\.?R|REMAIN|DEMO(?:LISH|LITION)?|REMOVE[DS]?|BY OWNER|BY OTHERS|N\.?I\.?C|ALTERNATE|ALT\.)\b/;
 const UNCLEAR = /\b(?:EXCEPT|UNLESS|U\.?N\.?O|OR EQUAL TO BE|MAY BE|OPTION(?:AL)?|AS SELECTED|T\.?B\.?D|SOME|WHERE (?:SHOWN|NOTED|INDICATED))\b| OR (?!EQUAL|APPROVED)/;
 /** one material written two ways is one material: "LUXURY VINYL PLANK" = "LVP-1" */
-export const canon = v => up(v).replace(/LUXURY VINYL PLANK/g, 'LVP').replace(/LUXURY VINYL TILE/g, 'LVT').replace(/VINYL COMPOSITION TILE/g, 'VCT').replace(/GYPSUM(?: WALL)? ?BOARD|GYP\.? ?(?:BD|BOARD)\.?|DRYWALL/g, 'GWB').replace(/\bBATTS?\b/g, 'BATT').replace(/STUDS?\b/g, 'STUD').replace(/\bCPT\b/g, 'CARPET').replace(/[^A-Z0-9/ ]+/g, ' ').replace(/(?<=[A-Z]) ?\d+$/, '').replace(/\s+/g, ' ').trim();
+export const canon = v => up(v).replace(/LUXURY VINYL PLANK/g, 'LVP').replace(/LUXURY VINYL TILE/g, 'LVT').replace(/VINYL COMPOSITION TILE/g, 'VCT').replace(/GYPSUM(?: WALL)? ?BOARD|GYP\.? ?(?:BD|BOARD)\.?|DRYWALL/g, 'GWB').replace(/\bBATTS?\b/g, 'BATT').replace(/STUDS?\b/g, 'STUD').replace(/\bCPT\b/g, 'CARPET').replace(/[^A-Z0-9/ ]+/g, ' ').replace(/([A-Z]) ?\d+$/, '$1').replace(/\s+/g, ' ').trim();
 const same = (a, b) => { const x = canon(a), y = canon(b), w = z => new Set(z.split(' ')); if (!x || !y) return false; if (x === y) return true; const X = w(x), Y = w(y), [m, M] = X.size < Y.size ? [X, Y] : [Y, X]; return [...m].every(q => M.has(q)) && ![...M].some(q => !m.has(q) && /^(TILE|TYPE|X|C|RESISTANT|RATED|FACED|FOAM|BLOWN|METAL|STEEL|COVE|SHEET)$/.test(q)); };
 /** the sentences of the sheets that name a material → [{ part, material, sheet, text, all, clear }] (general notes, legends, plan notes; no schedules, no title blocks) */
+// split(), where the first group stays with the piece before it (older iPhones cannot read a look-behind)
+export const cutAt = (t, re) => { const o = []; let i = 0, m; re.lastIndex = 0; while ((m = re.exec(t))) { o.push(t.slice(i, m.index + (m[1] || '').length)); i = m.index + m[0].length; } o.push(t.slice(i)); return o; };
 export function notesOf(set) {
   const out = [];
   arr(set && set.sheets).forEach(x => { if (x.disc && !/^[AGIS]/.test(x.disc)) return; const T = arr(x.texts);
     T.forEach(t => { const h = t.h || 10, a = up(t.text); if (a.length < 8) return;
       const nx = T.find(u => u !== t && u.y > t.y && u.y - t.y < h * 2.2 && Math.abs(u.x - t.x) < h * 3 && !/^\d+[.)]/.test(s(u.text))), joined = nx && !/[.;:]$/.test(a) ? a + ' ' + up(nx.text) : a;
-      joined.split(/(?<=[A-Z)"])[.;](?= |$)/).forEach((q, n) => { if (NOTNEW.test(q)) return;
+      cutAt(joined, /([A-Z)"])[.;](?= |$)/g).forEach((q, n) => { if (NOTNEW.test(q)) return;
         Object.entries(PARTS).forEach(([part, P]) => { if (!P.subject.test(q) || (nx && n && !a.includes(q.slice(0, 12)))) return; const m = [...new Set((q.match(P.word) || []).map(s))]; if (!m.length) return;
           if (part === 'board' && /\bCEILINGS?\b/.test(q) || part === 'ceil' && /\bWALLS?\b/.test(q)) { if (!/\bWALLS? (?:AND|&) CEILINGS?\b/.test(q)) return; }
           m.forEach(w => out.push({ part, material: w, sheet: s(x.number), text: q.trim().slice(0, 160), all: /\b(?:ALL|TYP(?:ICAL)?\.?|THROUGHOUT|EVERY)\b/.test(q), clear: m.length === 1 && !UNCLEAR.test(q), ext: /\bEXT(?:ERIOR|\.)/.test(q), int: /\bINT(?:ERIOR|\.)/.test(q) })); }); }); }); });
