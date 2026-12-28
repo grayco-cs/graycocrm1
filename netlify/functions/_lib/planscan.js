@@ -50,15 +50,15 @@ function nearestMetro(lat, lon, radius){
   places().metros.forEach(m => { const d = miles(+lat, +lon, m.lat, m.lon); if (d <= (radius || RADIUS) && (!best || d < best.mi)) best = { metro: m.key, name: m.name, mi: Math.round(d) }; });
   return best;
 }
-const PLATFORMS = { legistar: 'Legistar', civicclerk: 'CivicClerk', primegov: 'PrimeGov', agendacenter: 'CivicPlus Agenda Center', granicus: 'Granicus', municode: 'Municode Meetings', boarddocs: 'BoardDocs', page: 'Agenda PDFs on the city page' };
-const READ = { legistar: 1, civicclerk: 1, primegov: 1, agendacenter: 1, granicus: 1, municode: 1, page: 1 };   /* BoardDocs pages need a browser: listed, not read */
+const PLATFORMS = { legistar: 'Legistar', civicclerk: 'CivicClerk', primegov: 'PrimeGov', agendacenter: 'CivicPlus Agenda Center', granicus: 'Granicus', municode: 'Municode Meetings', boarddocs: 'BoardDocs', page: 'Agenda PDFs on the city page', archive: 'CivicPlus Archive Center', meetings: 'Meeting pages on the city site' };
+const READ = { legistar: 1, civicclerk: 1, primegov: 1, agendacenter: 1, granicus: 1, municode: 1, page: 1, archive: 1, meetings: 1 };   /* BoardDocs pages need a browser: listed, not read */
 /* the coverage list: every jurisdiction in the radius with its source (an admin's own wins), ordered by population */
 function coverage(overrides){
   const ov = obj(overrides), bi = builtInSources();
   return places().places.filter(p => nearestMetro(p.lat, p.lon)).map(p => {
     const o = obj(ov[p.id]), b = obj(bi[p.id]);
     const src = o.off ? null : (s(o.platform) && s(o.url) ? o : (s(b.platform) ? b : null));
-    return Object.assign({}, p, { src: src ? { platform: s(src.platform), url: s(src.url), client: s(src.client), viewId: s(src.viewId), bodies: arr(src.bodies), manual: !!o.platform, found: s(src.found) } : null,
+    return Object.assign({}, p, { src: src ? { platform: s(src.platform), url: s(src.url), client: s(src.client), viewId: s(src.viewId), bodies: arr(src.bodies), manual: !!o.platform, found: s(src.found), also: o.platform ? [] : arr(src.also).map(x => ({ platform: s(x.platform), url: s(x.url), client: s(x.client), body: s(x.body) })), body: s(src.body), rev: o.platform ? '' : s(src.rev), ocr: !!src.ocr } : null,   /* NEARPLAN: more than one page for a place */
       covered: !!(src && READ[s(src.platform)]), off: !!o.off });
   });
 }
@@ -66,7 +66,7 @@ function coverage(overrides){
 /* ── which meetings matter ── */
 const BODY_OK = /planning|zoning|design review|board of (zoning )?(adjustment|appeals)|\bbza\b|\bboa\b|land use|development review|site plan|subdivision|historic zoning|council|commission|aldermen|board of mayor|quorum court|county court|supervisors|selectmen|town board|board of commissioners/i;
 const BODY_NO = /school|library|park(s)? (and|&) rec|beer|airport|housing authority|police|fire|pension|retirement|audit|budget|finance|ethics|election|personnel|human resources|utility|utilities|water|electric|transit|hospital|health|tourism|convention|cemetery|animal|arts|youth|senior|veteran|tree|traffic|parking|museum|golf|work session|workshop|retreat|appointment|redistricting/i;
-function bodyRelevant(name){ const n = s(name); if (!n) return true; return BODY_OK.test(n) && !BODY_NO.test(n); }
+function bodyRelevant(name){ const n = s(name); if (!n) return true; if (/industrial development board|\bidb\b|school (building|construction|project)s? committee/i.test(n)) return true;   /* NEARPLAN: new plants and new schools are decided there */ return BODY_OK.test(n) && !BODY_NO.test(n); }
 
 /* ── which agenda items are projects ── */
 const PROJECT_RX = /\b(re-?zon(e|ing|ed)|changing from [A-Z0-9-]+ to [A-Z0-9-]+ zoning|zoning (map )?(change|amendment)|planned unit|\bp\.?u\.?d\b|planned development|specific plan|\bsp\b zoning|site plan|development plan|master plan|concept plan|subdivision|\bplat\b|preliminary plat|final plat|re-?plat|variance|conditional use|special use|special exception|use on review|design review|certificate of appropriateness|annex(ation)?|new construction|construct(ion)? (of )?(a|an|new)|renovation|addition to|expansion|building permit|multi-?family|apartments?|townhomes?|commercial|retail|warehouse|industrial|distribution|office building|hotel|medical|clinic|church|school|restaurant|shopping center|mixed[- ]use|self[- ]storage|car wash|gas station|convenience store|dollar general|senior living|assisted living)\b/i;
@@ -248,7 +248,7 @@ function keysOf(p){
   arr(p.caseNos).forEach(c => { const m = /^(?:SBC\s*)?(\d{3}\/\d{3}-\d{2}-\d{4})$/i.exec(s(c).trim()); if (m) out.push('sbc:' + m[1]); const g = /^GS#?\s*(\d{3})-\s*(\d{3})$/i.exec(s(c).trim()); if (g) out.push('msgs:' + g[1] + '-' + g[2]); });   /* PLANSCAN2: a State Building Commission number is one project statewide (agenda town ≠ bid-ad town) */
   arr(p.caseNos).forEach(c => { const k = low(c).replace(/^((?:19|20)\d{2}[a-z]{1,4}-\d{2,4}[a-z]{0,3}|\d{2,4}-\d{2,3}[a-z]{1,3})-\d{3}$/, '$1').replace(/[^a-z0-9]/g, ''); if (k.length >= 5) out.push('case:' + at + ':' + k); });   /* 2026SP-016-001 and -002 are one project */
   if (s(p.parcel)) out.push('parcel:' + at + ':' + low(p.parcel).replace(/[^a-z0-9]/g, ''));
-  if (s(p.address) && !/unnumbered/i.test(p.address) && /^\d/.test(s(p.address))) out.push('addr:' + at + ':' + normAddr(p.address));
+  if (s(p.address) && !p.sharedAddr && !/unnumbered/i.test(p.address) && /^\d/.test(s(p.address))) out.push('addr:' + at + ':' + normAddr(p.address));
   const nn = normName(p.name); if (nn.length >= 8 && !/^(commercial|multifamily|industrial|institutional|subdivision|renovation|rezoning|site plan|project)\b/.test(nn)) out.push('name:' + at + ':' + nn);
   return out;
 }
@@ -256,6 +256,7 @@ function stepKey(st){ return [low(st.step), low(st.status), s(st.date).slice(0, 
 /* found (this run's projects, each with .step + meta) merged into the stored list → { list, added: [keys], updated: [keys] } (pure) */
 function merge(stored, found, nowIso){
   const list = arr(stored).filter(x => x && x.key), idx = {}, added = [], updated = [];
+  const calm = [];   /* NEARPLAN: from the first look at a source: on the list, not in the weekly notice */
   list.forEach(x => arr(x.keys).forEach(k => { idx[k] = x; }));
   found.forEach(f => {
     const ks = keysOf(f); if (!ks.length) return;
@@ -265,7 +266,7 @@ function merge(stored, found, nowIso){
       const n = { key: 'pl_' + sha(ks[0]).slice(0, 16), keys: ks, name: f.name, address: f.address, parcel: f.parcel, caseNos: arr(f.caseNos), place: f.place, placeName: f.placeName, county: s(f.county), st: f.st, metro: f.metro, mi: f.mi,
         lat: f.lat, lon: f.lon, type: f.type || '', size: obj(f.size), applicant: s(f.applicant), owner: s(f.owner), developer: s(f.developer), engineer: s(f.engineer), architect: s(f.architect), desc: s(f.desc),
         steps: [step], nextHearing: s(f.nextHearing), budget: +f.budget > 0 ? +f.budget : 0, origin: s(f.src), links: s(f.url) ? [{ url: s(f.url), label: clip((s(f.body) || 'Agenda') + ' ' + s(f.date).slice(0, 10), 80) }] : [], state: 'new', firstSeen: nowIso, updatedAt: nowIso, src: 'planscan' };
-      lastStep(n); list.push(n); ks.forEach(k => { idx[k] = n; }); added.push(n.key); return;
+      lastStep(n); list.push(n); ks.forEach(k => { idx[k] = n; }); added.push(n.key); if (f.calm) calm.push(n.key); return;
     }
     let changed = false;
     ks.forEach(k => { if (ex.keys.indexOf(k) < 0) { ex.keys.push(k); idx[k] = ex; changed = true; } });
@@ -287,7 +288,7 @@ function merge(stored, found, nowIso){
     }
     if (changed) { ex.updatedAt = nowIso; lastStep(ex); if (added.indexOf(ex.key) < 0 && updated.indexOf(ex.key) < 0) updated.push(ex.key); }
   });
-  return { list: trim(list), added, updated };
+  return { list: trim(list), added, updated, calm };
 }
 function lastStep(p){ const st = arr(p.steps)[arr(p.steps).length - 1]; p.lastStep = st ? st.step + ' – ' + st.status + (st.date ? ' ' + st.date : '') : ''; const today = new Date().toISOString().slice(0, 10); const fut = arr(p.steps).filter(x => s(x.date) >= today).map(x => x.date).sort()[0]; if (fut && (!p.nextHearing || p.nextHearing < today)) p.nextHearing = fut; return p; }
 /* the cap: archived and made-lead projects are never dropped; the oldest untouched new ones go first */
@@ -302,7 +303,8 @@ function sizeLine(z){ z = obj(z); return [z.sqft ? Math.round(z.sqft).toLocaleSt
 function weekId(ms){ const d = new Date(ms); const day = (d.getUTCDay() + 6) % 7; d.setUTCDate(d.getUTCDate() - day); return d.toISOString().slice(0, 10); }
 
 /* PLANSCAN2 (owner 12/10): Mississippi and Arkansas next to Memphis are read first every week, in this order */
-const PRIORITY = ['ms-co-desoto-county', 'ms-southaven', 'ms-olive-branch', 'ms-horn-lake', 'ms-hernando', 'ms-walls', 'ms-co-tunica-county', 'ms-tunica', 'ms-co-marshall-county', 'ms-holly-springs',
+const PRIORITY = ['tn-bartlett', 'tn-co-tipton-county', 'tn-co-fayette-county', 'tn-covington', 'tn-munford', 'tn-rossville', 'tn-lakeland', 'tn-millington',   /* NEARPLAN: owner 12/27: Bartlett, Tipton and Fayette first */
+  'ms-co-desoto-county', 'ms-southaven', 'ms-olive-branch', 'ms-horn-lake', 'ms-hernando', 'ms-walls', 'ms-co-tunica-county', 'ms-tunica', 'ms-co-marshall-county', 'ms-holly-springs',
   'ms-co-tate-county', 'ms-senatobia', 'ms-co-panola-county', 'ms-batesville', 'ms-oxford', 'ms-co-lafayette-county', 'ms-tupelo', 'ar-west-memphis', 'ar-marion', 'ar-co-crittenden-county', 'ar-earle',
   'ar-forrest-city', 'ar-co-st-francis-county', 'ar-wynne', 'ar-jonesboro', 'ar-co-craighead-county', 'ar-blytheville', 'ar-co-mississippi-county', 'ar-osceola', 'ar-paragould', 'ar-helena-west-helena'];
 module.exports = { PRIORITY, casesOf, K, KEEP, CACHE_KEEP, RADIUS, PLATFORMS, READ, places, builtInSources, miles, nearestMetro, coverage, bodyRelevant, candidate, isRoutine, heuristic, splitItems, sizeOf, typeOf, stepName, statusOf,

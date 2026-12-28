@@ -22,6 +22,7 @@ const crypto = require('crypto');
 const PS = require('./_lib/planscan.js');
 const AD = require('./_lib/planscan-adapters.js');
 const ST = require('./_lib/planscan-state.js');   /* PLANSCAN2: the State Building Commission + STREAM */
+const NP = require('./_lib/planscan-near.js');   /* NEARPLAN: city maps, Downtown Memphis, EDGE, the airport, state colleges in design */
 const MS = require('./_lib/planscan-ms.js');   /* OXFORD: Mississippi state work near Oxford (IHL board books, Bureau of Building in-design lists) */
 const { K, s, low, arr, obj, clip } = PS;
 const UA = 'Mozilla/5.0 (compatible; agenda-reader/1.0; read-only)';
@@ -42,6 +43,7 @@ const D = {
   aiReady: () => require('./_lib/ai.js').ready(),
   pdfText: (buf, o) => require('./_lib/pdftext.js').text(buf, o),
   ocrRead: (buf, o) => require('./_lib/dbaocr.js').read(buf, o),   /* ARPLAN2: the DBA monthly report's scanned State Reviews table */
+  ocrPages: (buf, o) => require('./_lib/dbaocr.js').readText(buf, o),   /* NEARPLAN: a small town's scanned agenda */
   users: async () => arr((await core().kvRead(['users'])).users),
   post: async msg => { const has = l => l.some(m => m && s(m.id) === msg.id); return core().kvListUpdate('gc_job_messages', l => has(l) ? null : { list: l.concat([msg]), check: has }); },
   routing: async () => require('./_lib/route.js').settings(),
@@ -64,7 +66,7 @@ function newCtx(opts){
     let ctl = null, timer = null; try { ctl = new AbortController(); timer = setTimeout(() => { try { ctl.abort(); } catch (e) {} }, o.ms || 20000); } catch (e) {}
     try {
       const r = await D.fetch(url, { headers: { 'User-Agent': UA, Accept: o.json ? 'application/json' : 'text/html,application/pdf,application/xml;q=0.9,*/*;q=0.5' }, redirect: 'follow', signal: ctl ? ctl.signal : undefined });
-      const len = +((r.headers && r.headers.get && r.headers.get('content-length')) || 0), max = capN('PLANSCAN_MAX_PDF_MB', 8) * 1048576;
+      const len = +((r.headers && r.headers.get && r.headers.get('content-length')) || 0), max = (o.maxMb || capN('PLANSCAN_MAX_PDF_MB', 8)) * 1048576;
       if (len > max) return { status: r.status, tooBig: true };
       const buf = Buffer.from(await r.arrayBuffer()); stats.bytes += buf.length;
       if (buf.length > max) return { status: r.status, tooBig: true };
@@ -138,21 +140,23 @@ async function run(opts){
   const budget = { ai: Math.max(0, Math.min(capN('PLANSCAN_MAX_AI', 40), capN('PLANSCAN_WEEK_AI', 150) - weekAiUsed)), aiUsed: 0, docs: capN('PLANSCAN_MAX_DOCS', 160) };
   const ctx = newCtx({ gapMs: opts.gapMs });
   const found = [], placeOut = {}, cacheNew = {}, maxPlaces = capN('PLANSCAN_MAX_PLACES', 90);
-  let n = 0, docsRead = 0, stateOut = null;
+  let n = 0, docsRead = 0, stateOut = null, ocrLeft = 6;
   if (!opts.only && (st0.stateWeek !== week || opts.fresh) || opts.state === true) {
     try { stateOut = await stateScan(ctx, cache, cacheNew, budget, found, { t0, first: !st0.stateWeek, deadline, reread: opts.reread === true }); docsRead += stateOut.read; }
     catch (e) { stateOut = { at: nowIso(), ok: false, error: clip(e && e.message || e, 160), docs: 0, read: 0, projects: 0 }; }
     /*OXFORD*/ try { const mo = await msNearOxford(ctx, cache, cacheNew, budget, found, { t0, deadline, reread: opts.reread === true }); docsRead += mo.read;
       if (stateOut) { stateOut.ms = { docs: mo.docs, read: mo.read, projects: mo.projects, error: mo.error, partial: !!mo.partial }; stateOut.projects = (+stateOut.projects || 0) + mo.projects; stateOut.sources = arr(stateOut.sources).concat(mo.sources); } }
     catch (e) { if (stateOut) stateOut.ms = { error: clip(e && e.message || e, 160) }; }
+    /*NEARPLAN*/ try { const no = await NP.scan(ctx, cache, cacheNew, found, { t0, now: D.now, deadline, places: cov }); if (stateOut) { stateOut.near = { read: no.read, projects: no.projects, error: no.error, left: no.left }; stateOut.projects = (+stateOut.projects || 0) + no.projects; stateOut.sources = arr(stateOut.sources).concat(no.sources); } }
+    catch (e) { if (stateOut) stateOut.near = { error: clip(e && e.message || e, 160) }; }
   }
   while (queue.length && n < maxPlaces && budget.docs > 0 && D.now() < deadline - 20000) {
     const id = queue.shift(), p = byId[id]; n++;
-    const first = !prevPlaces[id] || !prevPlaces[id].at;
+    const calm = !!p.src.rev && obj(prevPlaces[id]).rev !== p.src.rev, first = calm || !prevPlaces[id] || !prevPlaces[id].at;   /* NEARPLAN: a new page of a place: looks back further, comes in quietly */
     const win = { from: day(t0 - (first ? 35 : 21) * 864e5), to: day(t0 + 45 * 864e5) };
-    const out = { at: nowIso(), platform: p.src.platform, docs: 0, read: 0, projects: 0, ok: true, error: '' };
+    const out = { at: nowIso(), platform: p.src.platform, docs: 0, read: 0, projects: 0, ok: true, error: '' }; if (p.src.rev) out.rev = p.src.rev;
     try {
-      const docs = (await AD.list(p.src, p, Object.assign({ get: ctx.get, maxEvents: 10 }, win))).sort((a, b) => s(b.date).localeCompare(s(a.date))).slice(0, 8);
+      const all = await AD.list(p.src, p, Object.assign({ get: ctx.get, maxEvents: 10, year: day(t0).slice(0, 4) }, win)), docs = all.sort((a, b) => s(b.date || b.month).localeCompare(s(a.date || a.month))).slice(0, p.src.also.length || p.src.platform === 'archive' ? 14 : 8); if (all.warn) out.error = all.warn;
       out.docs = docs.length;
       for (const d of docs) {
         if (budget.docs <= 0 || D.now() > deadline - 15000) { out.partial = true; break; }
@@ -162,13 +166,17 @@ async function run(opts){
         else {
           const ck = d.fetch, c0 = obj(cache[ck]);
           if (c0.h && c0.final && opts.reread !== true) continue;   /* a final document read before: never again */
-          const r = await ctx.get(d.fetch, { bin: true }); budget.docs--;
+          const r = await ctx.get(d.fetch, { bin: true, maxMb: p.src.platform === 'archive' ? 20 : 0, ms: p.src.platform === 'archive' ? 60000 : 20000 }); budget.docs--;
           if (r.robots) { out.error = 'robots.txt asks robots not to read ' + new URL(d.fetch).host; continue; }
           if (r.tooBig) { out.error = 'a document over the size cap was skipped'; continue; }
           if (r.status !== 200 || !r.buf) { out.error = 'a document answered ' + (r.status || r.why || 'nothing'); continue; }
           h = PS.sha(r.buf);
           if (c0.h === h && opts.reread !== true) { cacheNew[ck] = Object.assign({}, c0, { seen: nowIso() }); continue; }   /* unchanged since last read */
-          const text = textOf(r);
+          let text = textOf(r);
+          if (!text && p.src.ocr && ocrLeft > 0 && D.now() < deadline - 3 * 60e3) {   /* NEARPLAN: a scanned agenda: its first pages are read by OCR, a few papers a pass */
+            ocrLeft--; const t = obj(await D.ocrPages(r.buf, { pages: 3, deadline: Math.min(deadline - 60e3, D.now() + 90e3) })); text = s(t.text); if (!text && t.error) out.error = out.error || 'a scanned paper: ' + clip(t.error, 100);
+          } else if (!text && p.src.ocr) { out.error = out.error || 'a scanned paper waits for the next look'; out.partial = true; continue; }
+          if (!d.date && text) { d.date = AD.dateIn(text.slice(0, 1500)); meta.date = d.date; }   /* the archive's list says only the month */
           if (!text) { cacheNew[ck] = { h, at: nowIso(), n: 0, why: 'no text (scanned?)', final: d.kind === 'minutes' }; out.error = out.error || 'a document had no text to read (a scanned PDF)'; continue; }
           items = PS.splitItems(text).map(t => ({ text: t }));
         }
@@ -177,7 +185,7 @@ async function run(opts){
         if (!d.fetch) budget.docs--;
         docsRead++; out.read++;
         const ex = await extract(items, meta, budget);
-        ex.projects.forEach(x => { found.push(Object.assign(x, { place: p.id, placeName: p.name, county: p.kind === 'county' ? p.name : '', st: p.st, metro: p.metro, mi: p.mi, lat: p.lat, lon: p.lon, body: d.body, date: d.date, kind: d.kind, docTitle: d.title, url: x.url || d.url })); });
+        ex.projects.forEach(x => { found.push(Object.assign(x, { place: p.id, placeName: p.name, county: p.kind === 'county' ? p.name : '', st: p.st, metro: p.metro, mi: p.mi, lat: p.lat, lon: p.lon, body: d.body, date: d.date, kind: d.kind, docTitle: d.title, url: x.url || d.url }, calm ? { calm: true } : {})); });
         out.projects += ex.projects.length;
         cacheNew[ck] = { h, at: nowIso(), n: ex.projects.length, ai: ex.ai, final: d.kind === 'minutes' };
       }
@@ -185,9 +193,9 @@ async function run(opts){
     placeOut[id] = out;
   }
   /* save: the projects (merged), the cache, the status */
-  let added = [], updated = [];
+  let added = [], updated = [], calmed = [];
   try {
-    await D.kvCas(K.PROJECTS, cur => { const m = PS.merge(cur, found, nowIso()); added = m.added; updated = m.updated; return (m.added.length || m.updated.length) ? m.list : undefined; });
+    await D.kvCas(K.PROJECTS, cur => { const m = PS.merge(cur, found, nowIso()); added = m.added; updated = m.updated; calmed = arr(m.calm); return (m.added.length || m.updated.length) ? m.list : undefined; });
   } catch (e) { return finish({ error: 'Could not save the projects (' + clip(e && e.message || e, 100) + ')' }); }
   try { await D.kvCas(K.CACHE, cur => { const c = Object.assign(obj(cur), cacheNew); const ks = Object.keys(c); if (ks.length > PS.CACHE_KEEP) ks.sort((a, b) => s(c[a].seen || c[a].at).localeCompare(s(c[b].seen || c[b].at))).slice(0, ks.length - PS.CACHE_KEEP).forEach(k => { delete c[k]; }); return c; }); } catch (e) {}
   return finish({});
@@ -199,7 +207,7 @@ async function run(opts){
       if (v.week !== week) { v.week = week; v.weekAi = 0; v.weekAdded = []; v.weekUpdated = 0; }
       v.queue = queue; v.places = Object.assign(obj(v.places), placeOut);
       if (stateOut) { v.state = stateOut; if (stateOut.ok !== false) v.stateWeek = week; }   /* PLANSCAN2 */ v.weekAi = (+v.weekAi || 0) + budget.aiUsed;
-      v.weekAdded = arr(v.weekAdded).concat(added).slice(-500); v.weekUpdated = (+v.weekUpdated || 0) + updated.length;
+      v.weekAdded = arr(v.weekAdded).concat(added.filter(k => calmed.indexOf(k) < 0)).slice(-500); v.weekUpdated = (+v.weekUpdated || 0) + updated.length;
       const runRec = { at: nowIso(), by: s(opts.by) || 'schedule', places: Object.keys(placeOut).length, docs: docsRead, requests: ctx.stats.requests, mb: Math.round(ctx.stats.bytes / 1048576 * 10) / 10, ai: budget.aiUsed, added: added.length, updated: updated.length, errors: Object.keys(placeOut).filter(k => placeOut[k].error).length, left: queue.length, ms: D.now() - t0 };
       if (extra.error) runRec.error = extra.error;
       v.runs = arr(v.runs).concat([runRec]).slice(-12); v.lastRun = runRec.at; delete v.running; status = v; return v;
