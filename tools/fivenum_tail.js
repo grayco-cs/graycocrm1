@@ -25,13 +25,14 @@ function values(){
   return VAL;
 }
 function boxes(v){
-  var A = v && v.a, L = 'loading…', mo = new Date().toLocaleDateString('en-US', { month: 'long' });
+  var A = v && v.a, L = 'loading…', mo = new Date().toLocaleDateString('en-US', { month: 'long' }), ph = false;
+  try { ph = !!(W._gcAppLeadsView && W._gcAppLeadsView()); } catch (e) {}   /* on the phone Leads shows the admins priority 10 bids only, the office none (owner 12/7): the box says so */
   return [
     ['owed', 'Owed to us', A ? money(A.owed.total) : L, A ? n(A.owed.n, 'open invoice', 'open invoices') : '', ''],
     ['bills', 'Bills due this week', A && A.bills ? money(A.bills.total) : L, A && A.bills ? (A.bills.late ? money(A.bills.late) + ' of it is late' : n(A.bills.n, 'to pay', 'to pay')) : '', A && A.bills && A.bills.late ? 'bad' : ''],
     ['collected', 'Collected this month', A ? money(A.collected.total) : L, A ? mo : '', ''],
     ['losing', 'Jobs losing money', A ? String(A.losing.n) : L, A ? (A.losing.n ? 'costs over the contract' : 'none') : '', A && A.losing.n ? 'bad' : ''],
-    ['bids', 'Bids due', v && v.b != null ? String(v.b) : L, v && v.b != null ? 'next 7 days' : '', '']];
+    ['bids', 'Bids due', ph && role() === 'office' ? '–' : v && v.b != null ? String(v.b) : L, ph && role() === 'office' ? 'see them on the computer' : v && v.b != null ? (ph ? 'priority 10, next 7 days' : 'next 7 days') : '', '']];
 }
 function css(){
   if (D.getElementById('gc-five-css')) return;
