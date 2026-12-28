@@ -37,7 +37,7 @@ async function three(A, n, first, last, phone, street, shotName){
   const full = [first, last].filter(Boolean).join(' '), l = await until(() => leadsOf(full)[0], 40000);
   ok(!!l && d10(l.phone) === d10(phone) && l.address === street, n + ': the lead is in the CRM with the three', l || await view(A));
   ok(!!l && !!(await until(() => (cget('schedule') || []).some(r => r.leadId === l.id && r.date === ymd(2)))), n + ': the appointment is on the schedule'); ok(custOf(full).length === 1, n + ': one customer', custOf(full).length);
-  const j = l && await until(() => jobsOf(l.id)[0], 45000); ok(!!j && jobsOf(l.id).length === 1 && j.client === full, n + ': one job, as before', j && j.client); return l;
+  const j = l && await until(() => jobsOf(l.id)[0], 45000); ok(!!j && jobsOf(l.id).length === 1 && j.client === full, n + ': one job, as before', j && j.client); if (j) { await sleep(1500); ok(!(jobsOf(l.id)[0] || {}).type, n + ': the job does not say Commercial (or anything) nobody said', (jobsOf(l.id)[0] || {}).type); } return l;
 }
 try {
   if (ONLY !== 'computer') {
@@ -70,7 +70,14 @@ try {
     ok(!P.dialogs.length, 'phone: no pop-ups', P.dialogs); await P.close(); OPEN.length = 0;
   }
   if (ONLY !== 'phone') {
-    world(); const O = await start('Admin computer', 'u-wesley', false); await three(O, 'computer', 'Jordan', '', '901-555-0181', '14 Maple Dr', 'computer');
+    /* a computer has no "New appointment" page: ＋ New lead on Leads, then 📅 Set appointment on the lead */
+    world(); const O = await start('Admin computer', 'u-wesley', false); await O.ev(() => window._setView('leads')); ok(!!(await waitFor(O, () => { const b = document.querySelector('[data-gcl-new]'); return !!b && b.getClientRects().length > 0; }, null, 40000)), 'computer: Leads is open'); await sleep(1500); await O.ev(() => document.querySelector('[data-gcl-new]').click()); await sleep(2500);
+    const typed = await O.ev(() => { const vis = e => !!e && e.getClientRects().length > 0, set = (e, v) => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value').set.call(e, v); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); };
+      const by = t => { for (const l of [...document.querySelectorAll('#root main label, #root main div, #root main span')].filter(x => vis(x) && x.children.length <= 3 && new RegExp('^\\s*' + t, 'i').test((x.innerText || '').trim()))) { const i = l.querySelector('input') || (l.nextElementSibling && l.nextElementSibling.matches('input') ? l.nextElementSibling : null) || l.parentElement.querySelector('input'); if (i && vis(i)) return i; } return null; };
+      return [['NAME', 'Jordan Desk'], ['PHONE', '901-555-0181'], ['ADDRESS', '14 Maple Dr']].map(([l, v]) => { const i = by(l); if (i) set(i, v); return !!i; }); }); ok(typed.every(Boolean), 'computer: name, phone and address typed', typed); if (SHOTS) await O.page().screenshot({ path: SHOTS + '/' + PRE + '_newlead_computer.png' });
+    await O.ev(() => { const b = [...document.querySelectorAll('#root main button')].find(x => x.getClientRects().length && x.innerText.trim() === 'Save'); if (b) b.click(); }); const dl = await until(() => (cget('leads') || []).find(x => x && /Jordan Desk/.test(x.name || x.client || '')), 40000); ok(!!dl && d10(dl.phone) === '9015550181' && /14 Maple/.test(dl.address || ''), 'computer: the lead is saved with only the three', dl);
+    if (dl) { await O.ev(id => window._gcLeadsHub.open(id), dl.id); await waitFor(O, () => { const b = document.querySelector('#gcl-drawer [data-gc-pmappt]'); return !!b && b.getClientRects().length > 0; }, null, 15000); await O.page().locator('#gcl-drawer [data-gc-pmappt]').first().click({ timeout: 6000 }).catch(() => {}); await sleep(700); await O.page().locator('[data-pa="date"]').fill(ymd(2), { timeout: 6000 }).catch(() => {}); if (SHOTS) await O.page().screenshot({ path: SHOTS + '/' + PRE + '_computer.png' });
+      await O.page().getByRole('button', { name: 'Save the appointment' }).click({ timeout: 6000 }).catch(() => {}); ok(!!(await until(() => (cget('schedule') || []).some(r => r.leadId === dl.id && r.date === ymd(2)), 30000)), 'computer: 📅 Set appointment asks nothing more: it is on the schedule', (cget('schedule') || []).slice(0, 2)); ok((cget('leads') || []).filter(x => !x.deleted && /Jordan Desk/.test(x.name || x.client || '')).length === 1, 'computer: one lead'); }
     const e = O.errs.filter(x => !/favicon|ERR_|net::|Failed to load|Failed to fetch/i.test(String(x))); ok(!e.length && !O.dialogs.length, 'computer: no errors, no pop-ups', e.slice(0, 3)); await O.close(); OPEN.length = 0;
   }
 } catch (e) { ok(false, 'the run finished', String(e && e.stack || e).slice(0, 600)); } finally { for (const A of OPEN) { try { await A.close(); } catch (e) {} } }

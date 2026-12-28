@@ -28,7 +28,7 @@ try {
   }
   if (ONLY !== 'phone') {
     const C = await start('PM computer', 'u-pm', false); await C.ev(() => { try { window._setView('todo'); } catch (e) {} });
-    const t = await until(() => C.ev(() => { const x = [...document.querySelectorAll('*')].filter(e => e.children.length < 3 && /about the estimate — sent/.test(e.textContent) && e.getClientRects().length)[0]; if (x) x.scrollIntoView({ block: 'center' }); return x ? x.textContent : ''; }), 40000); ok(LINE.test(t || ''), 'computer To-Do: the line', { t, calls: await C.ev(() => window._gcAutoIdeasUI.calls().length) }); await shot(C, 'todo_computer');
+    const t = await until(() => C.ev(() => { const g = [...document.querySelectorAll('#root main *, main *')].filter(e => /^\W*Today — overdue/.test((e.textContent || '').trim()) && e.children.length <= 4 && e.getClientRects().length).pop(); if (g && !window.__opened) { window.__opened = 1; g.click(); } const x = [...document.querySelectorAll('body *')].filter(e => !/SCRIPT|STYLE/.test(e.tagName) && e.children.length < 3 && /about the estimate — sent/.test(e.textContent) && e.getClientRects().length)[0]; if (x) x.scrollIntoView({ block: 'center' }); return x ? x.textContent : ''; }), 40000); ok(LINE.test(t || ''), 'computer To-Do: the line', { t, calls: await C.ev(() => window._gcAutoIdeasUI.calls().length) }); await shot(C, 'todo_computer');
     ok(!(await C.ev(() => /Call Robin Repeat about/.test(document.body.innerText))), 'not another PM\'s job'); ok(!C.dialogs.length, 'computer: no pop-ups', C.dialogs); await C.close(); OPEN.length = 0;
   }
 } catch (e) { ok(false, 'the run finished', String(e && e.stack || e).slice(0, 500)); } finally { for (const A of OPEN) { try { await A.close(); } catch (e) {} } }

@@ -18,6 +18,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.dirname(HERE)
 MARK = 'patch BOOKTHREE'
 BLOCK = [
+("""    if (Object.keys(ch).length) saveProj(pid, ch);
+""", """    if (made && !s(obj(v).trade)) ch.type = kindType(obj(v).kind);   /* patch BOOKTHREE: not known yet stays empty (the inbox says Commercial, and a homeowner would then never get the welcome text) */
+    if (Object.keys(ch).length) saveProj(pid, ch);
+"""),
+("""function saveProj(id, ch){ return mine(""", """function kindType(k){ return k === 'homeowner' ? 'Residential Reno' : k === 'insurance' ? 'Insurance Claim' : biz(k) ? 'Commercial Reno' : ''; }
+function saveProj(id, ch){ return mine("""),
 ("""   REQUIRED (only these): customer type""", """   patch BOOKTHREE (owner 12/28): FOR AN APPOINTMENT only a name (one is enough), a phone or an e-mail and the street are needed; the rest
    is asked at the visit: opening the appointment again shows "Ask at the visit" with what is still missing. The list below is
    what ＋ Make it a project asks for.
@@ -133,13 +139,13 @@ function saveVisit(e, b, g){
   if (bad) { stop(e); var er = g.o.querySelector('[data-f="err"]'); if (er) er.textContent = 'Ask at the visit: ' + bad + '.'; return; }
   v = settle(P.v); P.touched = false;
   var wb = writeBack(g.leadId, v, null, 'asked at the visit'), l = leadById(g.leadId), pj = l && ((s(l.pid) && liveProj(l.pid)) || jobOfLead(l));
-  if (pj) { var ch = jobFields(pj, l, v, nowIso(), myName()); Object.keys(ch).forEach(function(f){ if (/^(leadId|fromLeadId|status|statusLog|graycoOrigin|createdVia)$/.test(f) || OWNF.indexOf(f) >= 0 || (pj[f] != null && s(pj[f]) !== '' && !visitMay(f, pj, v))) delete ch[f]; }); if (Object.keys(ch).length) saveProj(pj.id, ch); }
+  if (pj) { var ch = jobFields(pj, l, v, nowIso(), myName()); if (!ch.type && !s(pj.type) && kindType(v.kind)) ch.type = kindType(v.kind); Object.keys(ch).forEach(function(f){ if (/^(leadId|fromLeadId|status|statusLog|graycoOrigin|createdVia)$/.test(f) || OWNF.indexOf(f) >= 0 || (pj[f] != null && s(pj[f]) !== '' && !visitMay(f, pj, v))) delete ch[f]; }); if (Object.keys(ch).length) saveProj(pj.id, ch); }
   if (!wb.changed) return;
   stop(e);
   wb.promise.then(function(){ later(function(){ var nb = g.o.isConnected ? g.o.querySelector(PATHS.field.btn) : null; if (!nb) return; BYPASS = { el: nb, until: Date.now() + 3000 }; nb.disabled = false; try { nb.click(); } catch (x) {} }, 200); });
 }
 /* a value of the job that the visit may complete: the first name only → the full name, the street only → the whole address */
-function visitMay(f, p, v){ var a = low(p[f]); if (/^(client|contactName)$/.test(f)) { var n = low(biz(v.kind) ? s(v.company) : fullOf(v)); return n !== a && (n.indexOf(a + ' ') === 0 || a === low(fullOf(v))); } if (f === 'address') return low(joinAddr(v)).indexOf(a) === 0; return false; }
+function visitMay(f, p, v){ var a = low(p[f]); if (/^(client|contactName)$/.test(f)) { var n = low(biz(v.kind) ? s(v.company) : fullOf(v)); return n !== a && (n.indexOf(a + ' ') === 0 || a === low(fullOf(v))); } if (f === 'address') return low(joinAddr(v)).indexOf(a) === 0; if (f === 'type') return !s(p.trade) && s(p.type) === kindType(s(p.custKind)); return false; }
 function stop(e){ e.preventDefault();"""),
 ("""  var full = s(v.first) && s(v.last) ? s(v.first) + ' ' + s(v.last) : '', who = biz(k) ? s(v.company) : full;""", """  var full = fullOf(v), who = biz(k) ? s(v.company) || full : full;"""),
 ("""cm = check(cP.v).missing;""", """cm = check(cP.v, 'convert').missing;"""),

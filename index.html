@@ -337808,13 +337808,13 @@ function saveVisit(e, b, g){
   if (bad) { stop(e); var er = g.o.querySelector('[data-f="err"]'); if (er) er.textContent = 'Ask at the visit: ' + bad + '.'; return; }
   v = settle(P.v); P.touched = false;
   var wb = writeBack(g.leadId, v, null, 'asked at the visit'), l = leadById(g.leadId), pj = l && ((s(l.pid) && liveProj(l.pid)) || jobOfLead(l));
-  if (pj) { var ch = jobFields(pj, l, v, nowIso(), myName()); Object.keys(ch).forEach(function(f){ if (/^(leadId|fromLeadId|status|statusLog|graycoOrigin|createdVia)$/.test(f) || OWNF.indexOf(f) >= 0 || (pj[f] != null && s(pj[f]) !== '' && !visitMay(f, pj, v))) delete ch[f]; }); if (Object.keys(ch).length) saveProj(pj.id, ch); }
+  if (pj) { var ch = jobFields(pj, l, v, nowIso(), myName()); if (!ch.type && !s(pj.type) && kindType(v.kind)) ch.type = kindType(v.kind); Object.keys(ch).forEach(function(f){ if (/^(leadId|fromLeadId|status|statusLog|graycoOrigin|createdVia)$/.test(f) || OWNF.indexOf(f) >= 0 || (pj[f] != null && s(pj[f]) !== '' && !visitMay(f, pj, v))) delete ch[f]; }); if (Object.keys(ch).length) saveProj(pj.id, ch); }
   if (!wb.changed) return;
   stop(e);
   wb.promise.then(function(){ later(function(){ var nb = g.o.isConnected ? g.o.querySelector(PATHS.field.btn) : null; if (!nb) return; BYPASS = { el: nb, until: Date.now() + 3000 }; nb.disabled = false; try { nb.click(); } catch (x) {} }, 200); });
 }
 /* a value of the job that the visit may complete: the first name only → the full name, the street only → the whole address */
-function visitMay(f, p, v){ var a = low(p[f]); if (/^(client|contactName)$/.test(f)) { var n = low(biz(v.kind) ? s(v.company) : fullOf(v)); return n !== a && (n.indexOf(a + ' ') === 0 || a === low(fullOf(v))); } if (f === 'address') return low(joinAddr(v)).indexOf(a) === 0; return false; }
+function visitMay(f, p, v){ var a = low(p[f]); if (/^(client|contactName)$/.test(f)) { var n = low(biz(v.kind) ? s(v.company) : fullOf(v)); return n !== a && (n.indexOf(a + ' ') === 0 || a === low(fullOf(v))); } if (f === 'address') return low(joinAddr(v)).indexOf(a) === 0; if (f === 'type') return !s(p.trade) && s(p.type) === kindType(s(p.custKind)); return false; }
 function stop(e){ e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); }
 function guard(e){
   var t = e.target, b = t && t.closest ? t.closest(PATHS.sendpm.btn + ',' + PATHS.convert.btn + ',.gc-pmf-sheet ' + PATHS.field.btn) : null; if (!b) return;
@@ -337879,6 +337879,7 @@ function jobFields(p, l, v, at, by){
   if (!s(p.createdVia)) ch.createdVia = 'lead appointment';
   return ch;
 }
+function kindType(k){ return k === 'homeowner' ? 'Residential Reno' : k === 'insurance' ? 'Insurance Claim' : biz(k) ? 'Commercial Reno' : ''; }
 function saveProj(id, ch){ return mine(function(){ return saveProj0(id, ch); }); }
 function saveProj0(id, ch){
   var f = function(p){ return p && s(p.id) === s(id) ? Object.assign({}, p, ch, { updatedAt: nowIso() }) : p; };
@@ -337910,6 +337911,7 @@ function ensureJob(id, v, why){
     var ch = jobFields(pj, leadById(id) || l, obj(v), at, by);
     /* a job that was there already: only its empty fields (and the lead link) — its stage and its own values stay */
     if (!made) Object.keys(ch).forEach(function(f){ if (f !== 'fromLeadId' && f !== 'leadId' && (f === 'status' || f === 'statusLog' || f === 'graycoOrigin' || OWNF.indexOf(f) >= 0 || (pj[f] != null && s(pj[f]) !== ''))) delete ch[f]; });
+    if (made && !s(obj(v).trade)) ch.type = kindType(obj(v).kind);   /* patch BOOKTHREE: not known yet stays empty (the inbox says Commercial, and a homeowner would then never get the welcome text) */
     if (Object.keys(ch).length) saveProj(pid, ch);
     linkSched(id, pid);
     saveLead(id, function(x){ x.pid = pid; if (!s(x.inboxState)) x.inboxState = 'job';
