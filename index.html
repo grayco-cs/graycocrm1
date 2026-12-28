@@ -142048,6 +142048,9 @@ W.addEventListener('popstate', function(ev){
     goBack(); RT(sync, 200); guard(); return;
   }
   if (W.__gcNav040 && Date.now() - W.__gcNav040 < 400) { guard(); return; }   /* the desk tab history went back one tab */
+  /* patch BACKHOME: the full job list of the bottom bar is one step in: Back = Home (once; if Home does not come, the next Back is the ordinary one) */
+  try { var jl = inField() && D.getElementById('_gcJobPick'), hm = D.querySelector('#gc-fh-tabs [data-t="home"]');
+    if (jl && !jl.classList.contains('gc-fh') && hm && hm.getClientRects().length && Date.now() - (W.__gcBackHome || 0) > 3000) { W.__gcBackHome = Date.now(); hm.click(); guard(); return; } } catch (e) {}
   /* the very first screen */
   if (Date.now() - armedAt < 3000) {
     leaving = true; RT(function(){ leaving = false; }, 8000);
