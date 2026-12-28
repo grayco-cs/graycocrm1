@@ -39,3 +39,5 @@ export async function until(f, ms, step){ const t = Date.now(); let v; for (;;) 
 export const SHOTS = process.argv[3] || '';
 export const shot = async (A, n, el) => { if (!SHOTS) return; const p = A.page(); await (el ? p.locator(el).first() : p).screenshot({ path: SHOTS + '/' + n + '.png' }).catch(() => {}); };
 export const end = (name, A) => { console.log(name + ' ' + pass + '/' + (pass + fail)); process.exit(fail ? 1 : 0); };
+
+export const errsOf = c => c.errs.filter(e => !/ResizeObserver/.test(e) && !/unstable_scheduleCallback.*react-dom\.production/.test(e));

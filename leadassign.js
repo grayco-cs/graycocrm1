@@ -28,7 +28,10 @@ var AUTO = /^(auto|lead inbox|grayco|crm$|system|leadkeep)/i;
 function isAuto(by){ return !s(by) || AUTO.test(s(by)); }
 
 /* ── who a lead is assigned to ── */
-function stored(l){ return s(l && (l.pm || l.estimator || l.apm)); }
+function flow(){ return W._gcLeadFlow || null; }   /* patch ESTOFF */
+function estV(l){ var F = flow(); return l ? (F ? F.est(l) : s(l.estimator)) : ''; }   /* the estimator, unless a person took them off / a role rule keeps them off */
+function gone(l, n){ var F = flow(); return !!(F && F.core.isOff(l, n)); }
+function stored(l){ return s(l && (l.pm || estV(l) || l.apm)); }
 function manual(l){ return !!l && (l.assignManual === true || (!!s(l.assignedAt) && !isAuto(l.assignedBy))) && !!(stored(l) || s(l.assignedTo)); }
 /* the latest person-made "Assigned to <name>" line in the lead's history */
 function lastAct(l){
@@ -40,16 +43,16 @@ function lastAct(l){
 var MEMO = {}, MN = 0;
 function info(l){
   if (!l) return { who: '', src: 'none', est: '' };
-  var k = s(l.id) + '|' + s(l.updatedAt || l.savedAt) + '|' + stored(l) + '|' + s(l.assignedTo) + '|' + s(l.estimator) + '|' + arr(l.activity).length;
+  var k = s(l.id) + '|' + s(l.updatedAt || l.savedAt) + '|' + stored(l) + '|' + s(l.assignedTo) + '|' + s(l.estimator) + '|' + arr(l.activity).length + '|' + (flow() ? flow().sig(l) : '');
   if (MEMO[k]) return MEMO[k]; if (++MN > 5000) { MEMO = {}; MN = 0; }
   var st = stored(l), at = tms(l.assignedAt), r = null;
   /* 1. the person-set assignee stamped on the lead (patch LEADASSIGN), unless a newer assignment replaced it */
-  if (s(l.assignedTo) && l.assignManual === true && tms(l.assignedToAt) >= at - 2000 && low(l.assignedTo) !== low(st)) r = { who: s(l.assignedTo), src: 'manual' };
+  if (s(l.assignedTo) && l.assignManual === true && tms(l.assignedToAt) >= at - 2000 && low(l.assignedTo) !== low(st) && !gone(l, l.assignedTo)) r = { who: s(l.assignedTo), src: 'manual' };
   /* 2. older leads: the latest "Assigned to …" by a person, when the stored field was overwritten without a newer assignment */
-  if (!r) { var la = lastAct(l); if (la && la.name && low(la.name) !== low(st) && tms(la.at) >= at - 2000 && !(s(l.pm) && low(la.name) === low(l.estimator))) r = { who: la.name, src: 'event', at: la.at }; }
+  if (!r) { var la = lastAct(l); if (la && la.name && !gone(l, la.name) && low(la.name) !== low(st) && tms(la.at) >= at - 2000 && !(s(l.pm) && low(la.name) === low(l.estimator))) r = { who: la.name, src: 'event', at: la.at }; }
   if (!r) r = { who: st, src: st ? 'stored' : 'none' };
   /* the small second line: the estimator, when someone else is the assignee (never the name an override replaced) */
-  r.est = r.src === 'stored' && s(l.estimator) && low(l.estimator) !== low(r.who) ? s(l.estimator) : '';
+  r.est = r.src === 'stored' && estV(l) && low(estV(l)) !== low(r.who) ? estV(l) : '';
   return (MEMO[k] = r);
 }
 function who(l){ return info(l).who; }
