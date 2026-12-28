@@ -23,17 +23,18 @@ let pass = 0, fail = 0; const ok = (c, m, extra) => { if (c) { pass++; console.l
 /* ═════════════════════════ PART A — the server ═════════════════════════ */
 process.env.SUPABASE_URL = 'https://sb.test'; process.env.SUPABASE_SERVICE_KEY = 'sb_secret_test_only'; process.env.RESEND_API_KEY = 're_test';
 process.env.SMS_ALERTS_OFF = '1'; delete process.env.PORTAL_MAIL_OFF; delete process.env.TAXALERTS_OFF;
-const KV = {}, ADM = {}, MAILS = [], PUSH = [];
+const KV = {}, ADM = {}, SRV = {}, MAILS = [], PUSH = [];
 const res = (status, body) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
 globalThis.fetch = async (url, o) => {
   url = String(url); o = o || {};
   if (url.startsWith('https://api.resend.com/')) { MAILS.push(JSON.parse(o.body)); return res(200, { id: 'm' + MAILS.length }); }
-  const m = /\/rest\/v1\/(gc_kv|gc_admin_kv)\?/.exec(url);
+  const m = /\/rest\/v1\/(gc_kv|gc_admin_kv|gc_lead_inbox_kv|gc_guard_kv)(?:\?|$)/.exec(url);
   if (m) {
-    const store = m[1] === 'gc_kv' ? KV : ADM;
-    if ((o.method || 'GET') === 'POST') { const b = JSON.parse(o.body); (Array.isArray(b) ? b : [b]).forEach(x => { store[x.key] = typeof x.value === 'string' ? JSON.parse(x.value) : x.value; }); return res(201, {}); }
+    const store = m[1] === 'gc_kv' ? KV : m[1] === 'gc_admin_kv' ? ADM : SRV;   /* the two server-only tables: the browser cannot read them */
+    if ((o.method || 'GET') === 'POST') { const b = JSON.parse(o.body); (Array.isArray(b) ? b : [b]).forEach(x => { store[x.key] = typeof x.value === 'string' ? JSON.parse(x.value) : x.value; }); return res(201, Array.isArray(b) ? b : [b]); }
+    if (o.method === 'PATCH') { const b = JSON.parse(o.body), k = decodeURIComponent((/key=eq\.([^&]+)/.exec(url) || [])[1] || ''); if (k && b.value !== undefined) store[k] = typeof b.value === 'string' ? JSON.parse(b.value) : b.value; return res(200, k ? [{ key: k }] : []); }   /* the guarded save (without it every save here was tried again for seconds) */
     const eq = /key=eq\.([^&]+)/.exec(url); const k = eq && decodeURIComponent(eq[1]);
-    return res(200, k && store[k] !== undefined ? [{ key: k, value: m[1] === 'gc_kv' ? JSON.stringify(store[k]) : store[k] }] : []);
+    return res(200, k && store[k] !== undefined ? [{ key: k, value: m[1] === 'gc_kv' ? JSON.stringify(store[k]) : store[k], updated_at: '2027-01-01T00:00:00.000Z' }] : []);
   }
   return res(404, {});
 };
@@ -124,7 +125,8 @@ if (!ONLY_BROWSER) {
   KV.gc_tax_calendar = { v: 1, startedAt: '2027-01-18', items: [{ id: '941dep', day: 12 }, { id: 'tnsales', on: false }] };
   r = await runDay('2027-02-06');
   ok(r.out.sent === 1 && (r.out.to[W_] || [])[0] === '🧾 Due in 6 days: 941 deposit Jan 2027 — Feb 12', 'the admin moved 941 deposits to the 12th → Feb 6: “Due in 6 days … Feb 12” (inside the 7 days)', r.out.to[W_]);
-ok(/Estimated from Payroll: \$203\.00/.test(subj(to(r.mails, W_))), 'its estimate: January’s Payroll (fed + both halves of FICA) = $203.00', subj(to(r.mails, W_)).slice(0, 300));
+  /* Feb 6 2027 is a Saturday: the staff e-mail waits until Monday 7 AM (staffquiet.js); it is in the held list */
+  ok(/Estimated from Payroll: \$203\.00/.test((subj(to(r.mails, W_)) + JSON.stringify(KV) + JSON.stringify(SRV) + JSON.stringify(LISTS)).replace(/<[^>]+>/g, ' ')), 'its estimate: January’s Payroll (fed + both halves of FICA) = $203.00 (a Saturday: the e-mail is held until Monday)', [subj(to(r.mails, W_)).slice(0, 300), Object.keys(KV), Object.keys(LISTS)]);
   KV.gc_tax_calendar.items.push({ id: 'futa', on: false }, { id: 'suta', who: 'admins' });
   const all = []; for (const d of ['2027-04-23', '2027-04-30', '2027-05-01', '2027-05-02']) { const x = await runDay(d); all.push(...Object.values(x.out.to || {}).flat()); }
   ok(!all.some(x => /FUTA deposit|TN sales/.test(x)), 'switched off: FUTA deposit (due Apr 30) and TN sales tax never alert', all);

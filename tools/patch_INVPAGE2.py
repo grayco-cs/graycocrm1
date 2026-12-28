@@ -7,6 +7,7 @@
  3 The Pay day card said every open sub bill is "pending" for the next Friday, though the pay rule puts most of them on a later one; on a bank holiday the
    pay day is the business day before.
  4 The Supplier Invoices tab said (0) and "No sub invoices" while supplier bills typed in under More were open: they are listed there now.
+ 5 An approved sub bill said only "Docs missing": it now says which paper, by the same rule as the Subs page (which also knows the date read from the certificate).
 Idempotent."""
 import sys, os
 p = sys.argv[1] if len(sys.argv) > 1 else 'index.html'
@@ -50,4 +51,7 @@ RI.call(W, function(){ if (!D.hidden) paint(); }, 2000);""", """    } else if (u
   } catch (e) {}
 }
 RI.call(W, function(){ if (!D.hidden) paint(); }, 2000);""")
+rep('X=xe&&xe.insExp&&oa(xe.insExp)>0&&(xe.wcExempt||xe.wcExp&&oa(xe.wcExp)>0)&&xe.w9,de=', 'X=xe&&(window._gcOffFeat?!window._gcOffFeat.payBlock(xe).length:xe.insExp&&oa(xe.insExp)>0&&(xe.wcExempt||xe.wcExp&&oa(xe.wcExp)>0)&&xe.w9),de=')
+rep('xe=kn.find(Re=>Re.name===W.sub&&Re.isSub),X=', 'xe=kn.find(Re=>Re.name===W.sub&&Re.isSub)||window._gcSubFind&&window._gcSubFind(M,W.sub),X=')
+rep('children:"⛔ Docs missing"}', 'children:"⛔ "+(xe?(window._gcOffFeat?window._gcOffFeat.payBlock(xe).join(", "):"Docs missing"):"not on the subs list")}')
 open(p, 'w', encoding='utf-8', newline='').write(t); print(p + ' patched')
