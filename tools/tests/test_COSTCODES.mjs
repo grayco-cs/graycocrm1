@@ -308,7 +308,7 @@ try {
   await shot(F2, 'phone-4-clock-pill');
   await F2.ev(() => document.getElementById('gccl-pill').click()); await H.waitFor(F2, () => !!document.querySelector('#gccl-sheet [data-gccljob]'), null, 6000); await sleep(300);
   const fw = await F2.ev(() => ({ wide: document.documentElement.scrollWidth <= window.innerWidth + 1, t: document.querySelector('#gccl-sheet').innerText }));
-  ok('F2 phone: the job sheet, today\'s jobs in order, no sideways scroll', fw.wide && /00:00 Demo Clinic Build-out → \d\d:\d\d Demo Office Refresh/.test(fw.t), fw);
+  ok('F2 phone: the job sheet, today\'s jobs in order, no sideways scroll', fw.wide && /12:00 AM Demo Clinic Build-out → \d+:\d\d [AP]M Demo Office Refresh/.test(fw.t), fw);
   await shot(F2, 'phone-5-clock-sheet');
   let old = null; for (let i = 0; i < 160; i++) { old = (H.cget('gc_timeclock_super_e_example_test') || []).find(x => x.id === 'TSOLD'); if (old && old.clockOut) break; await sleep(250); }
   ok('F4 safety net: a punch left open from an earlier day is closed at 5:00 PM on the next open and flagged for the office (kept, not deleted)', old && old.clockOut === '17:00' && old.autoOut === true && old.needsReview === true && old.autoOutBy === 'next-open' && old.clockIn === '07:10', old);

@@ -207,6 +207,7 @@ function run(id, pid){
     if (!x.job) { x.run(); return true; }
     var p = pid ? proj(pid) : null;
     if (p) { x.run(p); return true; }
+    if (id === 'clock' && W._gcClockJob && W._gcClockJob.tile && W._gcClockJob.tile(function(q){ x.run(q); })) return true;   /* patch CLOCKJOB: which job today? */
     var a = app(), list = jobsOf(a).list.filter(function(q){ return !x.jobOk || x.jobOk(q); });
     if (!list.length) { toast(a === 'crew' || a === 'pm' ? 'No job for you today.' : 'No open job for that.'); return false; }
     if (list.length === 1) { x.run(list[0]); return true; }
