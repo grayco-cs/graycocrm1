@@ -31,7 +31,8 @@ function can(){ try { return !!(SIG.can && SIG.can()); } catch (e) { return fals
 var B = 'background:#fff;color:#111827;border:1px solid #cbd5e1;border-radius:10px;min-height:44px;box-sizing:border-box;padding:8px 14px;font:700 14px Arial,sans-serif;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center';
 function close(){ var o = D.getElementById(ID); if (o) o.remove(); }
 function page(title, sub, more){
-  close(); var ov = D.createElement('div'); ov.id = ID; ov.setAttribute('data-gc-keep', '1'); ov.setAttribute('data-gc-estpdf', '1'); ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', title);
+  close(); var ov = D.createElement('div'); ov.id = ID; ov.setAttribute('data-gc-keep', '1'); ov.setAttribute('data-gc-estpdf', '1'); ov.setAttribute('data-gc-pu-own', '1');   /* PHONEUI: its own full-screen page (its own ← Back) */
+  ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', title);
   ov.style.cssText = 'position:fixed;inset:0;z-index:2147483600;background:#eef1f5;display:flex;flex-direction:column;font-family:Arial,sans-serif;color:#111827';
   ov.innerHTML = '<div style="display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top,0px)) 12px 10px;background:#fff;border-bottom:1px solid #e5e7eb;flex-wrap:wrap"><button type="button" id="gc-est-pdf-back" style="' + B + '">← Back</button>' +
     '<div style="flex:1;min-width:150px"><div style="font-weight:800;font-size:14px;overflow-wrap:anywhere">' + esc(title) + '</div><div style="font-size:12px;color:#4b5563">' + esc(sub || '') + '</div></div>' + (more || '') +
@@ -46,6 +47,8 @@ function say(title, words, go, other){
   [go, other].forEach(function(x, i){ if (x && !x.href) b.querySelector('[data-go="' + (i + 1) + '"]').onclick = function(){ close(); try { x.f && x.f(); } catch (e) { warn(e); } }; });
   try { b.querySelector('[data-go="1"]').focus(); } catch (e) {} return ov;
 }
+/* the CRM's file viewer opened from here: its own page on a phone too (its Back stays, its bar is not stretched) */
+function own(r){ var v = D.getElementById('gc-viewer'); if (v) v.setAttribute('data-gc-pu-own', '1'); return r; }
 function openEst(e, o){ return { t: 'Open estimate', f: function(){ if (o && o.current) return; try { if (SIG.edit && SIG.edit(e.id) !== false) return; } catch (x) { warn(x); } if (W._gcEST3 && W._gcEST3.open) W._gcEST3.open(s(e.id)); } }; }
 function noLines(e, o){ return say(titleOf(e), 'This estimate has no lines yet, so there is no PDF to show.', can() ? openEst(e, o) : { t: 'Close' }); }
 function plain(h){ var m = /^data:text\/html[^,]*,/i.exec(s(h)); if (!m) return s(h); var b = s(h).slice(m[0].length); try { return /;base64/i.test(m[0]) ? new TextDecoder().decode(Uint8Array.from(atob(b), function(c){ return c.charCodeAt(0); })) : decodeURIComponent(b); } catch (e) { return ''; } }
@@ -79,7 +82,7 @@ function file(e, what, sub, src, name, tk, o, show){
   var get; try { get = blobOf(src); } catch (x) { get = Promise.reject(x); }
   return wait(Promise.resolve(get).then(function(b){ if (!b || !b.size) throw new Error('empty'); return !/pdf/i.test(b.type + ' ' + name) ? b : b.slice(0, 1024).text().then(function(t){ if (t.indexOf('%PDF') < 0) throw new Error('damaged'); return b; }); }).then(function(b){ return { b: b }; }, function(x){ return { x: x }; }), 40000, { x: new Error('slow') }).then(function(r){
     if (tk !== SEQ || !ov.isConnected) return null;   /* closed, or another one was pressed */
-    if (r.b) { close(); if (show) return show(); if (/html/i.test(r.b.type)) return r.b.text().then(function(t){ return paper(e, sub, t, '', o); }); return W._gcViewer.open({ blob: r.b, name: name, type: r.b.type || 'application/pdf' }); }
+    if (r.b) { close(); if (show) return own(show()); if (/html/i.test(r.b.type)) return r.b.text().then(function(t){ return paper(e, sub, t, '', o); }); return own(W._gcViewer.open({ blob: r.b, name: name, type: r.b.type || 'application/pdf' })); }
     warn(r.x); var again = { t: 'Try again', f: function(){ file(e, what, sub, src, name, ++SEQ, o, show); } }, cur = { t: 'Open the estimate as it is now', f: function(){ now(e, Object.assign({}, o, { noFile: true }), ++SEQ); } };
     return say(titleOf(e), what + ' cannot be opened right now: ' + whyNot(r.x) + '.', empty(e) ? again : cur, empty(e) ? null : again);
   });
@@ -102,7 +105,7 @@ function now(e, o, tk){
   if (!o.noFile && s(e.sourceRef) && !arr(e.lines).length) return file(e, 'The uploaded PDF', 'The PDF this estimate came from', e.sourceRef, nm, tk, o);
   var go = function(){
     if (tk !== SEQ) return null; if (empty(e)) return noLines(e, o);
-    if (o.paper) { close(); var r = null; try { r = o.paper(); } catch (x) { warn(x); } if (r || D.getElementById('gc-viewer')) return r; }   /* the phone's own paper view; none: the one below */
+    if (o.paper) { close(); var r = null; try { r = own(o.paper()); } catch (x) { warn(x); } if (r || D.getElementById('gc-viewer')) return r; }   /* the phone's own paper view; none: the one below */
     var h = current(e); if (!h) return say(titleOf(e), 'The PDF of this estimate could not be made.', can() ? openEst(e, o) : { t: 'Close' });
     return paper(e, (o.current ? 'As it is now · ' : 'Made ') + day(new Date().toISOString()), h, o.note || (o.current ? '' : 'Not the sent copy — made from the current estimate'), o);
   };
