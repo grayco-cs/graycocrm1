@@ -266178,7 +266178,7 @@ function coRow(c){
 function opt(v, label, cur){ return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(label) + '</option>'; }
 function filtersHtml(){
   var f = S.f, srcs = {}, i;
-  S.items.forEach(function(x){ srcs[srcKey(x)] = x.src === 'nashville' ? 'Nashville' : s(x.areaLong || x.area); });   /* patch PERMITS3: + Memphis, Little Rock, Collierville */
+  S.items.forEach(function(x){ srcs[srcKey(x)] = x.src === 'nashville' ? 'Nashville' : x.src === 'near' ? 'Fayette, Tipton, Shelby, DeSoto, Germantown (state and city lists)' : s(x.areaLong || x.area); });   /* patch PERMITS3: + Memphis, Little Rock, Collierville */
   var h = '<div class="flt"><select data-pj-f="state" title="Which permits">' + opt('new', 'New', f.state) + opt('lead', 'Made leads', f.state) + opt('dismissed', 'Dismissed', f.state) + opt('all', 'All', f.state) + opt('hidden', 'Not matching the filters (kept)', f.state) + '</select>'
     + '<select data-pj-f="src" title="Area">' + opt('', 'All areas', f.src) + Object.keys(srcs).sort().map(function(k){ return opt(k, srcs[k], f.src); }).join('') + '</select>'
     + '<select data-pj-f="reason" title="Why it showed">' + opt('', 'Any reason', f.reason);
@@ -266203,14 +266203,15 @@ function settingsHtml(){
     + '<div class="g"><label><input type="checkbox" data-pj-set="nashOn"' + (!c.nashville || c.nashville.on !== false ? ' checked' : '') + '> Nashville / Davidson Co. (free, every morning)</label>'
     + '<label><input type="checkbox" data-pj-set="memOn"' + (!c.memphis || c.memphis.on !== false ? ' checked' : '') + '> Memphis / Shelby Co. — Develop 901 open data (free, every morning)</label>'
     + '<label><input type="checkbox" data-pj-set="lrOn"' + (!c.littlerock || c.littlerock.on !== false ? ' checked' : '') + '> Little Rock — the city\'s permit file (free; read when the city posts a new one)</label>'
-    + '<label><input type="checkbox" data-pj-set="collOn"' + (!c.collierville || c.collierville.on !== false ? ' checked' : '') + '> Collierville — development applications (free; site plans before the permit)</label></div>'
+    + '<label><input type="checkbox" data-pj-set="collOn"' + (!c.collierville || c.collierville.on !== false ? ' checked' : '') + '> Collierville — development applications (free; site plans before the permit)</label>'
+    + '<label><input type="checkbox" data-pj-set="nearOn"' + (!c.near || c.near.on !== false ? ' checked' : '') + '> Fayette, Tipton, Shelby, DeSoto, Germantown — state and city land and plan-review lists (free; before the building permit)</label></div>'
     + '<div style="display:flex;gap:6px;margin-top:6px"><button type="button" class="pm p" data-pj-a="save">Save filters</button><button type="button" class="pm" data-pj-a="defaults">Show the defaults</button><button type="button" class="pm" data-pj-a="setclose">Cancel</button></div></div>';
 }
 function bodyHtml(){
   var st = S.status || {};
   var h = '<div class="hd"><h2>🏗️ Permitted jobs</h2><span class="mut">Building permits that look like GrayCo work · Nashville / Davidson Co. (free, every morning) · nobody is alerted</span><span class="sp"></span>'
     + '<button type="button" class="pm" data-pj-a="run">↻ Run now</button>' + (shOn() && canEdit() ? '<button type="button" class="pm" data-pj-a="shovels">🔌 Shovels…</button>' : '') + (canEdit() ? '<button type="button" class="pm" data-pj-a="import">📥 Import a permit list (Excel/CSV)</button><button type="button" class="pm" data-pj-a="filters">⚙ Filters</button>' : '') + '</div>';
-  h += '<div class="stat">' + srcLine('Nashville / Davidson Co. (free)', st.nashville, 'nashville') + srcLine('Memphis / Shelby Co. (Develop 901, free)', st.memphis, 'memphis') + srcLine('Little Rock (city file, free)', st.littlerock, 'littlerock') + srcLine('Collierville (planning, free)', st.collierville, 'collierville') + (shOn() ? srcLine('Shovels', st.shovels, 'shovels') : '') + '</div>';   /* patch PERMITS3 */
+  h += '<div class="stat">' + srcLine('Nashville / Davidson Co. (free)', st.nashville, 'nashville') + srcLine('Memphis / Shelby Co. (Develop 901, free)', st.memphis, 'memphis') + srcLine('Little Rock (city file, free)', st.littlerock, 'littlerock') + srcLine('Collierville (planning, free)', st.collierville, 'collierville') + srcLine('Fayette, Tipton, Shelby, DeSoto, Germantown (state and city lists, free)', st.near, 'near') + (shOn() ? srcLine('Shovels', st.shovels, 'shovels') : '') + '</div>';   /* patch PERMITS3 */
   if (!shOn()) h += '<div class="mut" data-pj-more="1" style="margin:-4px 0 8px">More areas: DeSoto, Jonesboro, Bartlett and the other counties have no free permit feed — available later through ⚙ Admin settings → Integrations. Areas: 🔧 Owner setup → 🏗️ Permit areas.</div>';
   if (S.err) h += '<div class="err">' + esc(S.err) + '</div>';
   if (S.setOpen) h += settingsHtml();
@@ -266353,7 +266354,7 @@ function readSettings(){
   var v = function(k){ var el = box.querySelector('[data-pj-set="' + k + '"]'); return el ? (el.type === 'checkbox' ? el.checked : el.value) : null; };
   var inc = {}; Array.prototype.forEach.call(box.querySelectorAll('[data-pj-inc]'), function(el){ inc[el.getAttribute('data-pj-inc')] = el.checked; });
   var uses = {}; Array.prototype.forEach.call(box.querySelectorAll('[data-pj-use]'), function(el){ uses[el.getAttribute('data-pj-use')] = el.checked; });
-  return { include: inc, uses: uses, exclude: s(v('exclude')).split(/[,\n;]+/).map(s).filter(Boolean), minValue: +v('minValue'), maxAgeDays: +v('maxAgeDays'), nashville: { on: !!v('nashOn') }, memphis: { on: !!v('memOn') }, littlerock: { on: !!v('lrOn') }, collierville: { on: !!v('collOn') } };   /* patch PERMITS3 */   /* Shovels' part is saved from Integrations */
+  return { include: inc, uses: uses, exclude: s(v('exclude')).split(/[,\n;]+/).map(s).filter(Boolean), minValue: +v('minValue'), maxAgeDays: +v('maxAgeDays'), nashville: { on: !!v('nashOn') }, memphis: { on: !!v('memOn') }, littlerock: { on: !!v('lrOn') }, collierville: { on: !!v('collOn') }, near: { on: !!v('nearOn') } };   /* patch PERMITNEAR */   /* patch PERMITS3 */   /* Shovels' part is saved from Integrations */
 }
 function saveSettings(b){
   var nv = readSettings(); if (!nv) return;
