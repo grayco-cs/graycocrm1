@@ -87,7 +87,8 @@ function btns(e){ if (e.nodeType !== 1 || !e.matches || !D.getElementById || !(D
 function added(l){ for (var i = 0; l && i < l.length; i++) for (var k = 0; k < l[i].addedNodes.length; k++) btns(l[i].addedNodes[k]); }
 function looked(){ if (ON) return; try { if (W._gcClaimMoney) W._gcClaimMoney.clean(); } catch (e) {}   /* the claims screens have their own cleaner (patch CLAIMMONEY), equally slowed down */
   [].forEach.call(D.querySelectorAll('[' + MARK + ']'), function(e){ e.removeAttribute(MARK); }); [].forEach.call(D.querySelectorAll('[' + HOLD + ']'), function(e){ e.removeAttribute(HOLD); }); }
-function lift(){ ON = false; D.documentElement.removeAttribute('data-gc-money'); looked(); if (state() === 'no') try { W._gcPMPostAll.paint(); } catch (e) {} }   /* same moment: no frame in between */
+function lift(){ ON = false; D.documentElement.removeAttribute('data-gc-money'); looked(); if (state() === 'no') try { W._gcPMPostAll.paint(); } catch (e) {}   /* same moment: no frame in between */
+  try { if (state() === 'no' && D.querySelector('#_gcJobPick [data-fa="fp-cust"]')) W._gcField.render(); } catch (e) {} }   /* __GC_PATCH_HOMETILE__: the phone home drawn before this was known */
 function check(l){
   var k0 = state(), P = W._gcPMPostAll;
   line(k0 === 'no' && ASK && P ? 'Amounts are hidden. Ask an admin to set your position.' : k0 === 'yes' && P ? TWO : '');
