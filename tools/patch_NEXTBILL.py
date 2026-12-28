@@ -7,7 +7,7 @@ import sys, os
 H = os.path.dirname(os.path.abspath(__file__)); F = sys.argv[1] if len(sys.argv) > 1 else os.path.join(H, '..', 'index.html')
 PT = [("function cardHtml(p){\n  var L = jobDraws(p), cw", """/* patch NEXTBILL: the next payment nobody made an invoice for, and the ones before it that wait as a draft */
 function nextBill(p){
-  if (!showable(p) || contractWins(p)) return null; var L = jobDraws(p).filter(function(d){ return d.amount > 0; }), wait = [];
+  if (!showable(p) || appsWin(p)) return null; var L = jobDraws(p).filter(function(d){ return d.amount > 0; }), wait = [];
   for (var i = 0; i < L.length; i++) { var st = stateOf(p, L[i])[0]; if (st === 'draft') wait.push(short(L[i]) + (/\\$/.test(short(L[i])) ? '' : ' ' + money(L[i].amount))); if (st !== 'later' && st !== 'reached') continue;
     return { id: s(L[i].id), amount: r2(L[i].amount), words: short(L[i]), type: L[i].when === 'signing' ? 'Deposit' : i === L.length - 1 ? 'Final Payment' : 'Progress Payment', reached: st === 'reached' || L[i].when === 'signing', wait: wait }; }
   return null;
@@ -20,7 +20,7 @@ IX = [("""  mount._gcProj = proj;
   mount._gcNextBill = null;
   try{
     var _nb = proj && !proj.isInsurance && window._gcPayTerms && window._gcPayTerms.nextBill ? window._gcPayTerms.nextBill(proj) : null, _ty = document.getElementById('gc-pi-type'), _am = document.getElementById('gc-pi-amt'), _ds = document.getElementById('gc-pi-desc'), _no = document.getElementById('gc-pi-note');
-    if(proj && _am && window._gcPayTerms && window._gcPayTerms.contractWins && /pay app/.test(window._gcPayTerms.contractWins(proj)||'')){ _am.value = ''; if(_no) _no.textContent = 'This job is billed by pay applications (Job tools \\u203A \\uD83C\\uDFD7 Pay apps). Use this form only for something outside of them.'; }
+    if(proj && _am && window._gcPayTerms && window._gcPayTerms.appsWin && /pay app/.test(window._gcPayTerms.appsWin(proj)||'')){ _am.value = ''; if(_no) _no.textContent = 'This job is billed by pay applications (Job tools \\u203A \\uD83C\\uDFD7 Pay apps). Use this form only for something outside of them.'; }
     if(_nb && _ty && _am && _nb.amount <= remaining + 0.005){
       mount._gcNextBill = _nb; _ty.value = _nb.type; _am.value = _nb.amount.toFixed(2); if(_ds) _ds.value = _nb.words;
       if(_no) _no.textContent = 'Next on this job\\u2019s payment schedule: ' + _nb.words + (_nb.reached ? '' : ' (not reached yet)') + '. Change the amount if you bill something else.' + (_nb.wait.length ? ' Already a draft below: ' + _nb.wait.join(', ') + '.' : '');
