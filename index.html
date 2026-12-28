@@ -23850,7 +23850,7 @@ window._supaUpsert=function(key,value){
                   .then(function(r){ return r.json(); })
                   .then(function(rows){
                     var _cloud = (Array.isArray(rows)&&rows.length&&Array.isArray(rows[0].value))?rows[0].value:[];
-                    var _merged = window._gcUnionMerge(key, _cloud, value);
+                    var _merged = (window._gcMineLast || window._gcUnionMerge)(key, _cloud, value);
                     // keep local in step with the union so counts match everywhere
                     try{ if(window.idbSet) window.idbSet(key, _merged); if(window._applyOrQueue) window._applyOrQueue(key, _merged); }catch(e){}
                     console.log('[GC] Converged '+key+' before push: cloud '+_cloud.length+' + local '+value.length+' -> '+_merged.length+'.');
@@ -60225,7 +60225,37 @@ window._gcsvSeeCloud = function(key, list){
   if(!_gcsv3Keys[key] || !Array.isArray(list)) return;
   var m = {}; for(var i = 0; i < list.length; i++){ var r = list[i]; if(r && typeof r === 'object' && r.id != null){ try{ m[String(r.id)] = JSON.stringify(r); }catch(e){} } }
   _gcsvBase[key] = m;
+  /* SWAPBACK: what the cloud has now is in the base; only what was sent after that is still needed */
+  var _sw = _gcsvSentV[key]; if(_sw) list.forEach(function(r){ var h = r && r.id != null && _sw[String(r.id)]; if(!h) return; var st = _gcsvSt(r); h = h.filter(function(e){ return e.s > st; }); if(h.length) _sw[String(r.id)] = h; else delete _sw[String(r.id)]; });
 };
+/* __GC_PATCH_SWAPBACK__ patch SWAPBACK: the versions of a record this device itself sent since the base (at most 12 each, only records that differ from it) */
+var _gcsvSentV = {}, _gcsvMineY = false;
+/* every caller hands this device's copy over first; the ones that hand the cloud's over first come through here */
+window._gcMineLast = function(key, cloud, mine){ _gcsvMineY = true; try{ return window._gcUnionMerge(key, cloud, mine); } finally { _gcsvMineY = false; } };
+function _gcsvSt(r){ return String(r.updatedAt || r.updated_at || r.savedAt || ''); }
+window._gcsvSent = function(key, list){
+  if(!_gcsv3Keys[key] || !Array.isArray(list)) return;
+  var bm = _gcsvBase[key]; if(!bm) return;
+  var all = _gcsvSentV[key] || (_gcsvSentV[key] = {});
+  for(var i = 0; i < list.length; i++){
+    var r = list[i]; if(!r || typeof r !== 'object' || r.id == null) continue;
+    var id = String(r.id), st = _gcsvSt(r), raw = bm[id]; if(!raw || !st) continue;
+    var h = all[id]; if(h && h.length && h[h.length - 1].s === st) continue;
+    var j; try{ j = JSON.stringify(r); }catch(e){ continue; }
+    if(j === raw) continue;
+    var o, f = {}, n = 0; try{ o = JSON.parse(raw); }catch(e){ continue; }
+    Object.keys(r).concat(Object.keys(o)).forEach(function(k){ if(_GCSV_META[k] || k in f) return; var v = _gcsvJ(r[k]); if(v !== _gcsvJ(o[k])){ f[k] = v; n++; } });   /* only what was changed here */
+    if(!n) continue;
+    h = h || (all[id] = []); h.push({ s: st, f: f }); if(h.length > 12) h.shift();
+  }
+};
+/* did this device send this value itself, before the save it has now? */
+function _gcsvJ(v){ try{ return v === undefined ? '\u0000' : JSON.stringify(v); }catch(e){ return String(v); } }
+function _gcsvOwn(key, now, k, otherV){
+  var h = _gcsvSentV[key] && _gcsvSentV[key][String(now.id)]; if(!h) return false;
+  var st = _gcsvSt(now);
+  return h.some(function(e){ return e.s < st && e.f[k] === otherV; });
+}
 var _GCSV_META = { updatedAt: 1, savedAt: 1, updatedBy: 1, modified: 1, updated_at: 1, _fe: 1, _sv: 1 /* patch SCOPESTORE */ };
 window._gcsv3way = function(key, x, y){
   if(!_gcsv3Keys[key] || !x || !y || x === y) return null;
@@ -60239,8 +60269,8 @@ window._gcsv3way = function(key, x, y){
     if(_GCSV_META[k]) continue;
     var a = J(x[k]), b = J(y[k]), c = J(o[k]), v;
     if(a === b) v = x[k];
-    else if(a === c) { v = y[k]; took++; }
-    else if(b === c) { v = x[k]; took++; }
+    else if(a === c) { v = !_gcsvMineY && _gcsvOwn(key, x, k, b) ? x[k] : y[k]; took++; }   /* SWAPBACK: changed and changed back here */
+    else if(b === c) { v = _gcsvMineY && _gcsvOwn(key, y, k, a) ? y[k] : x[k]; took++; }
     else if(Array.isArray(x[k]) && Array.isArray(y[k]) && Array.isArray(o[k])){
       /* a list both sides added to (a lead's activity / call log): the newer side's list + what the other side ADDED */
       var IK = function(it){ return it && typeof it === 'object' && it.id != null ? 'i:' + it.id : 'j:' + J(it); };
@@ -61673,7 +61703,7 @@ async function checkAndPushDiffs(){
             {headers:{'apikey':SB_KEY,'Authorization':'Bearer '+SB_KEY}});
           var _crows = await _cr.json();
           var _cloudVal = (Array.isArray(_crows)&&_crows.length&&Array.isArray(_crows[0].value))?_crows[0].value:[];
-          _upload = window._gcUnionMerge(key, _cloudVal, val);
+          _upload = (window._gcMineLast || window._gcUnionMerge)(key, _cloudVal, val);
           // Keep local in step with the unioned truth so counts match everywhere.
           if(Array.isArray(_upload) && _upload.length >= val.length){
             try{ await idbSet(key, _upload); if(window._applyOrQueue) _applyOrQueue(key, _upload); }catch(e){}
@@ -94495,7 +94525,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
             var rows=await r.json();
             var cloud=(Array.isArray(rows)&&rows.length&&Array.isArray(rows[0].value))?rows[0].value:[];
             try{ if(window._gcScope && Array.isArray(rows) && rows.length) window._gcScope.seen(key, rows[0].value); }catch(_sn){}   /* patch SCOPESTORE */
-            val=window._gcUnionMerge(key, cloud, val); if(window._gcNewestMoney) val=window._gcNewestMoney(key, val);   /* patch MONEYFLOW: typed while this waited for the cloud */
+            val=(window._gcMineLast || window._gcUnionMerge)(key, cloud, val); if(window._gcNewestMoney) val=window._gcNewestMoney(key, val);   /* patch MONEYFLOW: typed while this waited for the cloud */
             try{ if(window._gcScope && window._gcScope.same(key, val)){ await idbSet(key, val); _lastPush[key]=JSON.stringify(val).length+':'+(Array.isArray(val)?val.length:0); continue; } }catch(_sm){}   /* patch SCOPESTORE: the union is what the cloud has */
             await idbSet(key, val);
           }catch(e){}
@@ -130338,6 +130368,7 @@ async function unionOnce(url, opts, g){
     var b = rows[i]; if(!b || !LISTS[b.key] || !Array.isArray(b.value)) continue;
     var out = {}, cloud = await cloudList(b.key, out);
     if(g.left && rows.length === 1 && b.key !== 'projects' && Array.isArray(cloud)) g.at = out.at || '';
+    try{ if(window._gcsvSent) window._gcsvSent(b.key, b.value); }catch(_sb){}   /* SWAPBACK: this device's own rows, before the cloud's are joined in */
     if(!Array.isArray(cloud) || !cloud.length) continue;          /* nothing there, or unreadable: push as is */
     var merged = null;
     try{ if(window._gcUnionMerge) merged = window._gcUnionMerge(b.key, b.value, cloud); }catch(e){ merged=null; }
