@@ -370,6 +370,7 @@ function mineAct(l, r, M){   /* did the person on this computer do it? */
   if (r.how === 'appointment') return hit(l.apptBy) || arr(M.s[s(l.id)]).some(function(x){ return hit(x.by) || hit(x.addedBy) || hit(x.createdBy); });
   return arr(M.e[s(l.id)]).some(function(x){ return hit(x.by) || hit(x.createdBy) || hit(x._draftBy) || hit(x.sentBy); });
 }
+function loose(l, M){ var id = s(l.id); return arr(M.s[id]).some(function(x){ return !s(x.pid) && !x.deleted; }) || arr(M.e[id]).some(function(x){ return !s(x.pid || x.jobId || x.projectId) && !x.deleted; }); }
 function autoScan(){
   if (SC.run || D.hidden || vas() || !email() || !mayMake() || !leads().length || !W._gcLeadInbox) return;
   try { if (W._gcStaleGate && W._gcStaleGate.holdSweeps()) return; } catch (e) {}
@@ -379,7 +380,7 @@ function autoScan(){
   Object.keys(M.s).concat(Object.keys(M.e)).concat(leads().filter(function(l){ return l && (s(l.apptDate) || /^(proposal|estimate) sent$/i.test(s(l.stage))); }).map(function(l){ return s(l.id); })).some(function(id){
     var l = lead(id); if (!l || SC.tried[id] > now || !custLead(l)) return false;
     var r = reason(l, M); if (!r || !(r.at >= S0)) return false;
-    var p = project(l); if (p && p.how === 'linked') return false;
+    var p = project(l); if (p && p.how === 'linked') { if (!loose(l, M) || (!adm && !mineAct(l, r, M))) return false; todo = { id: id, how: r.how }; return true; }   /* the project is there: only the new appointment / estimate goes on it */
     if (jobGone(l) && !(r.at > C.tms(obj(l.lwJob).at))) return false;
     if (!mineAct(l, r, M)) { if (!adm) return false; if (now - r.at < GRACE) { SC.again = true; return false; } }
     if (!p && !C.hasContact(l)) return false;
