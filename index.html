@@ -138092,11 +138092,11 @@ RI.call(window, function(){ try{ if(readLocal()) changed(); else if(lsTouched){ 
 function creds(){ return { u:(lsRead('grayco_sb_url')||'').replace(/\/$/,''), k:lsRead('grayco_sb_key')||'' }; }
 var rawFetch = window.fetch;
 async function cloudRow(k){
-  var cr = creds(); if(!cr.u || !cr.k) return undefined;
+  var cr = creds(); if(!cr.u || !cr.k) return undefined; var asked = askNo();
   var r = await rawFetch.call(window, cr.u + '/rest/v1/gc_kv?key=eq.' + encodeURIComponent(k) + '&select=value', { headers:{ apikey:cr.k, Authorization:'Bearer ' + cr.k }, cache:'no-store', __gcx:true });
   if(!r.ok) throw new Error('read ' + r.status);
   var rows = await r.json(); var v = (Array.isArray(rows) && rows.length) ? rows[0].value : undefined;
-  try{ if(window._gcxLearnCloud && Array.isArray(rows)) window._gcxLearnCloud(rows.map(function(x){ return { key:k, value:x.value }; })); }catch(e){}
+  try{ if(window._gcxLearnCloud && Array.isArray(rows)) window._gcxLearnCloud(rows.map(function(x){ return { key:k, value:x.value }; }), '', asked); }catch(e){}
   if(typeof v === 'string' && /^\s*[\[{]/.test(v)) v = jparse(v, v);
   return v;
 }
@@ -138196,7 +138196,7 @@ function nothingLeft(fixedRow){
 /* what the cloud answered is looked at when the page is idle, and only when it is not the same answer as last time */
 var lastAnswer = {};
 function quickHash(s){ var h = 0x811c9dc5, n = s.length, step = 1; for(var i=0;i<n;i+=step){ h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193)>>>0; } return n + ':' + h; }
-function learnLater(txt, url){
+function learnLater(txt, url, asked){
   if(!txt || txt.length < 3 || txt.charAt(0) !== '[') return;
   var kk = String(url).replace(/[?&](limit|offset|order)=[^&]*/g,''), hsh;
   /* patch IDLETRIM: the same text as the last answer for this request = the same hash, without walking it */
@@ -138208,10 +138208,10 @@ function learnLater(txt, url){
   var mk1 = /[?&]key=eq\.([^&]+)/.exec(String(url));
   if(mk1){
     /* one list asked for right before it is written (the union push): learnt at once, so the write that follows knows it */
-    try{ var t1 = performance.now(); window._gcxLearnCloud(JSON.parse(txt), url); gcxStats.learnMs = (gcxStats.learnMs || 0) + performance.now() - t1; gcxStats.learned = (gcxStats.learned || 0) + 1; }catch(e){}
+    try{ var t1 = performance.now(); window._gcxLearnCloud(JSON.parse(txt), url, asked); gcxStats.learnMs = (gcxStats.learnMs || 0) + performance.now() - t1; gcxStats.learned = (gcxStats.learned || 0) + 1; }catch(e){}
     return;
   }
-  var run = function(){ var t0 = performance.now(); try{ window._gcxLearnCloud(JSON.parse(txt), url); }catch(e){} gcxStats.learnMs = (gcxStats.learnMs || 0) + performance.now() - t0; gcxStats.learned = (gcxStats.learned || 0) + 1; };
+  var run = function(){ var t0 = performance.now(); try{ window._gcxLearnCloud(JSON.parse(txt), url, asked); }catch(e){} gcxStats.learnMs = (gcxStats.learnMs || 0) + performance.now() - t0; gcxStats.learned = (gcxStats.learned || 0) + 1; };
   try{ if(window.requestIdleCallback) window.requestIdleCallback(run, { timeout:3000 }); else ST.call(window, run, 200); }catch(e){ ST.call(window, run, 200); }
 }
 /* every gc_kv request of the page passes the hook put in at the very top of the page (patch_fix.py), under every
@@ -138232,8 +138232,8 @@ window.__gcxOutHook = function(input, init, nf, self){
       else if(/[?&]key=in\./.test(url)){ var inn = decodeURIComponent(url); want = Object.keys(LISTS).some(function(x){ return inn.indexOf('"' + x + '"') >= 0 || inn.indexOf('(' + x + ',') >= 0 || inn.indexOf(',' + x + ',') >= 0 || inn.indexOf(',' + x + ')') >= 0; }); }
       else want = /select=key/.test(url) && !/[?&]key=/.test(url);
       if(!want) return null;
-      gcxStats.learnGets = (gcxStats.learnGets || 0) + 1;
-      return nf.call(self, input, init).then(function(resp){ try{ if(resp && resp.ok && window._gcxLearnCloud) resp.clone().text().then(function(txt){ learnLater(txt, url); }, function(){}); }catch(e){} return resp; });
+      gcxStats.learnGets = (gcxStats.learnGets || 0) + 1; var asked = askNo();
+      return nf.call(self, input, init).then(function(resp){ try{ if(resp && resp.ok && window._gcxLearnCloud) resp.clone().text().then(function(txt){ learnLater(txt, url, asked); }, function(){}); }catch(e){} return resp; });
     }
     if(!(m === 'POST' || m === 'PATCH' || m === 'PUT') || !init || typeof init.body !== 'string' || init.body.length > 12000000) return null;
     var body = jparse(init.body, null);
@@ -138562,7 +138562,15 @@ var seenDone, seenReady = new Promise(function(r){ seenDone = r; });
   }, 250);
 })();
 RI.call(window, function(){ if(seenDirty && SEEN && window.idbSet){ seenDirty = false; try{ window.idbSet('gc_cloud_seen', SEEN); }catch(e){} } }, 5000);
-window._gcxLearnCloud = function(rows, url){
+/* patch OLDANSWER (12/28): a slow answer to a question asked before the last answer was learnt takes nothing away */
+var qNo = 0, heardNo = {}; function askNo(){ return ++qNo; }
+function inDoubt(cn, ids, v){
+  v.forEach(function(r){ var id = idOf(r); if(!id) return;
+    if(!cn.ids[id]) cn.ids[id] = 1;                                   /* one of the two answers has it: it is at the office */
+    else if(cn.rows[id] && csig(cn.rows[id]) !== csig(r)) delete cn.rows[id]; });   /* two versions: neither replaces anybody's until the next clear answer */
+  Object.keys(cn.rows).forEach(function(id){ if(!ids[id]) delete cn.rows[id]; });
+}
+window._gcxLearnCloud = function(rows, url, asked){
   try{
     if(!Array.isArray(rows)) return;
     var kq = ''; try{ var mm = /[?&]key=eq\.([^&]+)/.exec(String(url||'')); if(mm) kq = decodeURIComponent(mm[1]); }catch(e){}
@@ -138578,7 +138586,10 @@ window._gcxLearnCloud = function(rows, url){
       v.forEach(function(r){ var id = idOf(r); if(!id) return; ids[id] = 1; if(!(id in s)){ s[id] = stampOf(r); seenDirty = true; } s[id + '@'] = nowS; if(ak && ak[id]){ delete ak[id]; back = true; } });
       if(back){ lsWrite('gc_trust_aside', JSON.stringify(ASIDE)); bump(); }   /* the cloud has it again: it is not aside any more */
       seenDirty = true;
-      if(base === k){ cloudNow[base] = { at:Date.now(), ids:ids, rows:learnVersions(base, v) }; if(base === 'projects') reconcileJobs(); }
+      if(base === k){
+        var late = asked && cloudNow[base] && asked < (heardNo[base] || 0); heardNo[base] = askNo();
+        if(late){ inDoubt(cloudNow[base], ids, v); return; }
+        cloudNow[base] = { at:Date.now(), ids:ids, rows:learnVersions(base, v) }; if(base === 'projects') reconcileJobs(); }
       else learnVersions(base, v);
     });
   }catch(e){}
