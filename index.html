@@ -4290,6 +4290,7 @@ W.fetch = function(input, init){
   var row = Object.assign({}, b); delete row.key;
   return inner.call(self, u, Object.assign({}, i2, { method: 'PATCH', headers: h, body: JSON.stringify(row) })).then(function(r){
     var raced = function(){ S.raced++; return new Response('{}', { status: 409, headers: { 'x-gc-raced': '1', 'Content-Type': 'application/json' } }); };
+    if (!r || r.status === 409 || r.status === 408 || r.status === 429) return raced();   /* patch KEEP409: the same: never the whole list over what a colleague just saved */
     if (r && r.status >= 500) return raced();   /* patch SAVEFAULT: it may have landed: read again and join, never the whole list over it */
     if (!r || !r.ok) return plain();
     return r.json().then(function(x){
