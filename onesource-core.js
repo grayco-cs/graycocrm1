@@ -221,13 +221,26 @@ function lostPay(r){
 }
 /* patch PAYFIT: the bill's last payment (Payment details) closed it at h.of with h.got paid in all, and the bill is more than that now: what was paid stays, with its check, and the rest is open.
    Done once per payment (r.payFit = its history id), so a bill somebody marks paid afterwards stays paid; again = old fields of that same payment were laid over it once more (localsafe.js) */
+/* patch PAYTWO: the row of a payment that closed a bill in one go (Payment details writes none for it) */
+function closeRow(r, h, i, d, amt, no){ return { id: 'PD_' + s(h.id), source: 'paydetail', amount: amt, amt: amt, date: d, method: s(i.method || r.payMethod), checkNo: s(no), ref: s(i.ref || no), paidFrom: s(i.paidFrom), note: s(i.note), by: s(h.by), at: s(h.at) }; }
+/* patch PAYTWO: not "paid" any more because a coworker's part payment of the same minutes and a new amount were laid over it, but the history still has the payment that closed the bill and nobody took it off:
+   it gets its row. Only right then (half an hour), only next to other payments typed in Payment details, never above the amount: anything else is a person's to look at (Data check) */
+function payTwin(r){
+  var on = payRows(r); if (!on.length || on.some(function(x){ return s(x.source) !== 'paydetail'; })) return r; var E = payEntries(r), L = E.filter(function(x){ return !x.undone && x.kind === 'record' && money(x.got) > 0.004 && x.prev; }).sort(function(a, b){ return s(a.at) < s(b.at) ? -1 : 1; }), h = L[L.length - 1], t = h ? Date.parse(s(h.at)) : 0;
+  if (!t || Math.abs(Date.now() - t) > 18e5 || payRows(h.prev).length || money(num(h.prev.amountPaid)) > 0.004 || money(num(h.prev.partialPaid)) > 0.004) return r; var k = 'PD_' + s(h.id), got = money(h.got);
+  if (on.some(function(x){ return s(x.id) === k || s(x.at) === s(h.at); }) || !on.some(function(x){ return Math.abs((Date.parse(rowAt(x)) || 0) - t) < 3e5; }) || E.some(function(x){ return x.kind !== 'record' && s(x.at) > s(h.at); }) || arr(r.voidedPayments).some(function(x){ return s(x.id) === k || s(x.voidedAt) > s(h.at); }) || sumRows(on) + got > invAmount(r) + 0.005) return r;
+  var c = {}; arr(h.changes).forEach(function(x){ c[x.f] = s(x.to); }); var d = ymd(c['Paid date']) || ymd(h.at);
+  return Object.assign({}, r, settle(r, arr(r.payments).concat([closeRow(r, h, { method: low(c.Method) }, d, got, c['Check # / ref'])]), d), { payFit: s(h.id), updatedAt: stampAfter(stampOf(r), '') || r.updatedAt });
+}
 function payFit(r, again){
-  if (!r || !invPaid(r) || isDeadInv(r)) return r; var h = payEntries(r).filter(function(x){ return !x.undone && x.kind !== 'undo'; }).sort(function(a, b){ return s(a.at) < s(b.at) ? -1 : 1; }).pop();
+  if (r && !invPaid(r) && !isDeadInv(r)) return payTwin(r);
+  if (!r || isDeadInv(r)) return r; var h = payEntries(r).filter(function(x){ return !x.undone && x.kind !== 'undo'; }).sort(function(a, b){ return s(a.at) < s(b.at) ? -1 : 1; }).pop();
   var got = money(h && h.got), was = money(h && h.of), A = invAmount(r); if (!(got > 0.004) || !(was > 0.004) || !(A > was + 0.005) || (s(r.payFit) === s(h.id) && !again)) return r;
   var rows = arr(r.payments), k = 'PD_' + s(h.id), i = r.payInfo && !r.payInfo.none ? r.payInfo : {}, d = ymd(r.paidDate) || ymd(h.at);
-  if (!payRows(r).length) { if (rows.concat(arr(r.voidedPayments)).some(function(x){ return s(x.id) === k; })) return r;
-    rows = rows.concat([{ id: k, source: 'paydetail', amount: got, amt: got, date: d, method: s(i.method || r.payMethod), checkNo: s(r.checkNo), ref: s(i.ref || r.checkNo), paidFrom: s(i.paidFrom), note: s(i.note), by: s(h.by), at: s(h.at) }]); }
-  if (sumRows(rows.filter(function(x){ return !payDead(x); })) > got + 0.005) return r;   /* more came in since */
+  var on = payRows(r), alone = on.length && s(h.kind) === 'record' && h.prev && !payRows(h.prev).length && on.every(function(x){ return s(x.source) === 'paydetail' && s(x.id) !== k && s(x.at) !== s(h.at); });   /* patch PAYTWO: the payment that closed the bill has no row of its own, and the rows here are a coworker's, recorded in the same minute: it gets its row too (a row from the bank or the portal may be the proof of this very payment: never beside those) */
+  if (!on.length || alone) { if (rows.concat(arr(r.voidedPayments)).some(function(x){ return s(x.id) === k; })) return r;
+    rows = rows.concat([closeRow(r, h, i, d, got, r.checkNo)]); }
+  if (sumRows(rows.filter(function(x){ return !payDead(x); })) > got + 0.005 && !alone) return r;   /* more came in since */
   return Object.assign({}, r, settle(r, rows, d), { payFit: s(h.id), updatedAt: stampAfter(stampOf(r), '') || r.updatedAt });
 }
 function joinHist(win, other){
@@ -280,6 +293,12 @@ function offTotal(was, live, off){
   off = arr(off).filter(function(x){ return payAmt(x) > 0; }).slice(0, 10); if (!off.length) return false; if (offRest(was - sumRows(live), off)) return true;
   return offRest(was, off) || (live.length < 7 && off.length < 7 && was > sumRows(live) + 0.004 && offRest(was, off.concat(live).slice(0, 10)));
 }
+/* patch PAYTWO: win still says "paid" from the payment that closed the smaller bill (nothing more was ever received), and the other copy already has that payment as a row and the rest open:
+   not "paid in full" for the larger amount */
+function preFit(win, other){
+  var L = payEntries(win).filter(function(x){ return !x.undone && x.kind !== 'undo'; }).sort(function(a, b){ return s(a.at) < s(b.at) ? -1 : 1; }), h = L[L.length - 1];
+  return (h && (s(h.id) === s(other.payFit) || arr(other.payments).some(function(x){ return s(x && x.id) === 'PD_' + s(h.id); })) && money(h.got) > 0.004 && invAmount(win) > money(h.got) + 0.005 && money(num(win.amountPaid)) <= money(h.got) + 0.005 && s(h.id)) || '';
+}
 function joinPays(win, other){
   var oR = arr(other.payments), oV = arr(other.voidedPayments); if (!oR.length && !oV.length) return win;
   var id = s(win.id), wR = arr(win.payments), wV = arr(win.voidedPayments), marks = marksOf(id, wV, oV), kW = marksOf(id, wV), kO = marksOf(id, oV), rows = joinRows(id, wR, oR, marks, other.__at, Object.keys(marks).some(function(k){ return !kW[k] || !kO[k]; }));
@@ -295,6 +314,7 @@ function joinPays(win, other){
     rows = keyed(id, rows).sort(function(a, b){ var x = ord(a), y = ord(b); return x < y ? -1 : x > y ? 1 : 0; }).map(function(e){ return e.x; });
     var last = live.reduce(function(m, x){ var d = ymd(x.date || x.at); return d > m ? d : m; }, ''), st = low(win.status);
     if (isDeadInv(win)) o.payments = rows;
+    else if (invPaid(win) && !gone && preFit(win, other)) Object.assign(o, settle(win, rows, last), { payFit: preFit(win, other) });
     else if (invPaid(win) && !gone) Object.assign(o, { payments: rows, amountPaid: Math.max(invAmount(win), sumRows(rows.filter(function(x){ return !payDead(x); }))) });
     else { Object.assign(o, settle(win, rows, last)); if (o.status === 'sent' && !/paid|partial/.test(st) && st) o.status = win.status; }
     if (last) o.lastPaidDate = last;
