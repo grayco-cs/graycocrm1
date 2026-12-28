@@ -49,6 +49,15 @@ async function auth(event){
   if (!isMarketingRow(row)) return { ok: false, statusCode: 403, error: 'This account is not on the GrayCo staff list.' };
   return { ok: true, email: email, name: s(row.name), role: 'marketing', marketing: true };
 }
+/* patch MKTPHOTOS: the other way he can be set up — an active employee whose position on the people list is Marketing Manager (every row of
+   his that is still here says so). Never an admin, the office or a sign-in with another profile. By position, never by a name. */
+async function isPosition(who, users){
+  if (!who || !who.ok || who.marketing || low(who.role || 'staff') !== 'staff') return false;
+  const mine = arr(users).filter(function(u){ return u && low(u.email) === low(who.email) && !(u.departed || u.deleted || u.tombstoned || u.active === false || /^(inactive|disabled|terminated|offboarded)$/i.test(s(u.status))); });
+  if (!mine.length || !mine.every(function(u){ return /^marketing manager$/i.test(s(u.role)); })) return false;
+  const O = require('./office-access.js'), row = await O.staffRow(low(who.email));
+  return !!row && row.active !== false && low(row.role || 'staff') === 'staff' && !s(row.profile) && !require('./staff-role.js').isAdmin({ ok: true, email: who.email, role: row.role });
+}
 /* patch MKTCONNECT: is this e-mail an active admin right now? (a sign-in that comes back from Facebook) */
 async function isAdminNow(email){ try { const r = await fetch(sbUrl() + '/rest/v1/gc_staff?select=email,role,active&email=eq.' + encodeURIComponent(low(email)), { headers: svcH() }); const row = r.ok && ((await r.json()) || [])[0]; return !!(row && row.active !== false && /^(admin|owner)$/.test(low(row.role))); } catch (e) { return false; } }
 /* a staff function's check said "not staff" (403): is it the Marketing Manager? */
@@ -386,5 +395,5 @@ function roleMine(t, role){ return (role === true || role === 'marketing') && t.
 function mine(t, email, role){ return !!t && !t.deleted && (roleMine(t, role) || arr(t.assignees).map(low).indexOf(email) >= 0 || low(t.assignee) === email || low(t.assigneeEmail) === email || low(t.owner) === email || low(t.addedByEmail) === email && t.personal); }   /* patch MMTABS: + assigneeEmail (voice / AI to-dos) */
 function myTasks(list, email, role){ return arr(list).filter(function(t){ return mine(t, email, role); }).map(function(t){ return { id: s(t.id), label: scrubText(s(t.label)), note: scrubText(s(t.note)).slice(0, 600), due: s(t.due), done: !!t.done, by: scrubText(s(t.addedBy)).slice(0, 60), self: low(t.addedByEmail) === email || !!t.self /* patch MMTABS */, priority: s(t.priority), plan: !!(t.plan || t.kind === 'plan' || /^plan_/.test(s(t.id))), items: arr(t.items).map(function(i){ return { id: s(i.id), label: scrubText(s(i.label)), done: !!i.done }; }) }; }); }
 
-module.exports = { isAdminNow: isAdminNow, photoRefs, addPhoto, jobsFull, photosAll, teamSchedule, maskMoney, expMatch, expResults, scorecard, expStage, auth, orStaff, isMarketingRow, settings, setSettings, settingsOf, ADMIN_KEY, redact, redactDoc, scrubText, mergeWrite, jobs, photos, allowedRefs, sourceOf, stageOf, myLeads, funnel, myTasks, mine, STAGES, PII_KEYS,
+module.exports = { isPosition: isPosition, isAdminNow: isAdminNow, photoRefs, addPhoto, jobsFull, photosAll, teamSchedule, maskMoney, expMatch, expResults, scorecard, expStage, auth, orStaff, isMarketingRow, settings, setSettings, settingsOf, ADMIN_KEY, redact, redactDoc, scrubText, mergeWrite, jobs, photos, allowedRefs, sourceOf, stageOf, myLeads, funnel, myTasks, mine, STAGES, PII_KEYS,
   _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; } };
