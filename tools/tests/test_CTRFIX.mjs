@@ -73,7 +73,9 @@ try {
   await signIn(A, 'wjohnson@grayco-cs.com', 30000);
   await waitFor(A, () => document.readyState === 'complete' && !!window._gcYearMoney && (window._crm && (window._crm.projects || []).length >= 4), null, 240000);
   await A.ev(() => window._setView('dashboard')); await sleep(2500);
-  const tiles = () => A.ev(() => { const els = [...document.querySelectorAll('#root div')]; const g = l => { const e = els.find(x => x.childElementCount === 0 && x.textContent.trim() === l); return e && e.nextElementSibling ? e.nextElementSibling.textContent.trim() : null; };
+  /* the boxes under the five numbers are drawn a moment after the page: wait for them */
+  const tiles = async () => { await H.waitFor(A, () => { const y = new Date().getFullYear(); return [...document.querySelectorAll('#root div')].some(x => !x.childElementCount && [/* the old tile */ 'Contracted', 'Contracts signed ' + y].includes(x.textContent.trim())); }, null, 9000); return tiles0(); };
+  const tiles0 = () => A.ev(() => { const els = [...document.querySelectorAll('#root div')]; const g = l => { const e = els.find(x => x.childElementCount === 0 && x.textContent.trim() === l); return e && e.nextElementSibling ? e.nextElementSibling.textContent.trim() : null; };
     const y = new Date().getFullYear(); return { c: g('Contracted') || g('Contracts signed ' + y), b: g('Backlog (unbilled)') || g('Backlog (signed, not billed)'), billed: g('Billed (invoices sent)'), view: (document.body.innerText.match(/Company-wide view|My jobs/) || [''])[0] }; });
   // the gate: pretend no pull has finished yet
   await A.ev(() => { window.__ctrPD = window._gcPullsDone; window.__ctrJP = window._gcJobsPulled; window._gcPullsDone = () => 0; window._gcJobsPulled = () => 0; window.__GC_CTR_T0__ = Date.now(); });

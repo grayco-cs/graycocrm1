@@ -69427,6 +69427,7 @@ async function poll(silent){
   /* the rows behind it: [{ v: the row, amt, on, bill, line }] */
   window._gcJobCostRows = function(pid){ try{ var r = allCosts(); if(!r) return []; if(!r.by){ r.by = {}; r.rows.forEach(function(x){ if(x.pid) (r.by[x.pid] = r.by[x.pid] || []).push(x); }); } return r.by[String(pid)] || []; }catch(e){ return []; } };
   /* one short line under a number: what is paid and what is not */
+  window._gcCostRegister = function(){ return regCache; };
   window._gcJobCostNote = function(pid, money){ var c = window._gcJobCost(pid); return c.open > 0.004 ? 'Paid ' + money(c.paid) + ' · approved, not paid yet ' + money(c.open) : ''; };
 
   function compute(opts){

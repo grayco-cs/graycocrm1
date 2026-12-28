@@ -56,7 +56,7 @@ function pull(force){
 }
 function data(){
   var c = crm();
-  return C.norm({ projects: c.projects, invoices: c.invoices, invs: c.invs, changeOrders: c.changeOrders, cos: c.cos, expenses: c.expenses, gcAcctRegister: c.gcAcctRegister /* patch ONECOST */, projectDocs: c.projectDocs, estimates: c.estimates,
+  return C.norm({ projects: c.projects, invoices: c.invoices, invs: c.invs, changeOrders: c.changeOrders, cos: c.cos, expenses: c.expenses, gcAcctRegister: W._gcCostRegister ? W._gcCostRegister() : c.gcAcctRegister /* patch ONECOST: the bank lines the job cost is counted with */, projectDocs: c.projectDocs, estimates: c.estimates,
     subs: c.subs, projectPayments: c.projectPayments, invoicePayments: EXTRA.ledger, customers: c.customers, gc_deleted_projects: c.gc_deleted_projects,
     payrollRuns: EXTRA.payrollRuns || c.payrollRuns, timesheets: EXTRA.timesheets || c.timesheets, gc_portal_payments: EXTRA.gc_portal_payments, gc_sign_requests: EXTRA.gc_sign_requests });
 }

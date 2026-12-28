@@ -81,6 +81,7 @@ ENGINE = r"""  /* patch ONECOST: every cost once, counted by the shared rule (on
   /* the rows behind it: [{ v: the row, amt, on, bill, line }] */
   window._gcJobCostRows = function(pid){ try{ var r = allCosts(); if(!r) return []; if(!r.by){ r.by = {}; r.rows.forEach(function(x){ if(x.pid) (r.by[x.pid] = r.by[x.pid] || []).push(x); }); } return r.by[String(pid)] || []; }catch(e){ return []; } };
   /* one short line under a number: what is paid and what is not */
+  window._gcCostRegister = function(){ return regCache; };
   window._gcJobCostNote = function(pid, money){ var c = window._gcJobCost(pid); return c.open > 0.004 ? 'Paid ' + money(c.paid) + ' · approved, not paid yet ' + money(c.open) : ''; };
 
   function compute(opts){
@@ -195,5 +196,5 @@ go('netlify/functions/_lib/auto-score.js', [
   ("const spent = {}; arr(extra.expenses).forEach(function(x){ if (!x.deleted) spent[pidOf(x)] = (spent[pidOf(x)] || 0) + num(x.amt != null ? x.amt : x.amount); });", "const spent = {}; { const K = require('../../../onesource-core.js').cost, j = K.jobs(K.rows({ expenses: extra.expenses, register: extra.gcAcctRegister, invoices: C.listOf(data, ['invs', 'invoices']) })); Object.keys(j).forEach(function(k){ spent[k] = j[k].total; }); }   /* patch ONECOST: the job cost every screen shows */"),
   ("C.kvRead(['expenses', 'payrollRuns',", "C.kvRead(['expenses', 'gcAcctRegister', 'payrollRuns',")])
 # ── the Data check (page and server): the bank lines too, so its "costs are more than the contract" uses the same number ──
-go('onesource.js', [("cos: c.cos, expenses: c.expenses,", "cos: c.cos, expenses: c.expenses, gcAcctRegister: c.gcAcctRegister /* patch ONECOST */,")])
+go('onesource.js', [("cos: c.cos, expenses: c.expenses,", "cos: c.cos, expenses: c.expenses, gcAcctRegister: W._gcCostRegister ? W._gcCostRegister() : c.gcAcctRegister /* patch ONECOST: the bank lines the job cost is counted with */,")])
 go('netlify/functions/_lib/onesource.js', [("const KEYS = ['projects', 'invs', 'invoices', 'cos', 'changeOrders', 'expenses', ", "const KEYS = [/* patch ONECOST: + the bank lines */ 'projects', 'invs', 'invoices', 'cos', 'changeOrders', 'expenses', 'gcAcctRegister', ")])
