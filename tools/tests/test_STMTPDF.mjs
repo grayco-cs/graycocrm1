@@ -217,15 +217,21 @@ if (hasUp) {
   ok(await waitFor(A, () => document.querySelectorAll('.gc-money-imp tr[data-r]').length === 3, null, 30000), 'Expenses → 📊 CC Statement → 📁 Upload Statement → a PDF → the import window (3 charges), not the AI reader');
   ok(A.fn.filter(x => /claude-proxy/.test(x.url)).length === 0, 'the PDF was read in the browser (no AI call)');
   await closeX(p);
-} else ok(false, 'Expenses → 📊 CC Statement upload found');
+} else {   /* that page and its upload box are gone from the menu (12/2026): the way in is Accounting → ➕ Add */
+  await openAcct(p); await p.evaluate(() => window._gcAcctUI && window._gcAcctUI.reveal('#gc-money-acct')); await p.click('#gc-money-acct [data-mn="import"]');
+  ok(await waitFor(A, () => !!document.querySelector('.gc-money-imp input[type=file]'), null, 8000), 'Accounting → ➕ Add → card statement opens the import');
+  await loadFile(A, FX + '/discover_card.pdf');
+  ok(await waitFor(A, () => document.querySelectorAll('.gc-money-imp tr[data-r]').length === 3, null, 30000), 'a card PDF there → its 3 charges'); await closeX(p);
+}
 /* 9. once docs/office-full-access.sql has run (the database says "office"), the bank check is hers too */
 const vault = await p.evaluate(() => { const before = window._gcStmt.canBank(); localStorage.setItem('gc_sec2_access', JSON.stringify({ email: 'office@grayco-cs.com', office: true, at: new Date().toISOString() })); const after = window._gcStmt.canBank(); localStorage.removeItem('gc_sec2_access'); return { before, after }; });
 ok(vault.before === false && vault.after === true, 'office: the bank check opens for her once the database setup is done (gc_my_access().office)', vault);
-/* 10. the office imports QuickBooks files herself (history: nothing sent) */
+/* 10. the office imports QuickBooks files herself (history: nothing sent). The older window: invoices and bills open the newer one now (test_QBCSV), which keeps
+   this one behind it for contact lists */
 const qbA = n => fs.readFileSync(FX + '/' + n, 'utf8');
 const fnA0 = A.fn.length;
 for (const f of ['qbo_customer_contact_list.csv', 'qbo_invoice_list.csv']) {
-  await p.evaluate(([t, n]) => { window.__qbDone = null; window._gcQbCsvOpen(t, n).then(r => { window.__qbDone = r; }); }, [qbA(f), f]);
+  await p.evaluate(([t, n]) => { window.__qbDone = null; (window._gcQbCsvOpen.__orig || window._gcQbCsvOpen)(t, n).then(r => { window.__qbDone = r; }); }, [qbA(f), f]);
   await waitFor(A, () => !!document.querySelector('#_jQbOk'), null, 10000);
   if (f === 'qbo_invoice_list.csv') ok(await p.evaluate(() => document.querySelector('#_jQbHist').checked), 'office: "Import as history (no sending)" ticked by itself for 2025 rows');
   await p.click('#_jQbOk');
@@ -266,7 +272,7 @@ ok(TL.kind === 'transactions' && TL.rows.length === 7 && TL.rows.find(r => r.num
 /* import as history, the way the office does it (the window, "Import as history" ticked) — nothing may be e-mailed */
 const fn0 = B.fn.length, t0 = Date.now();
 for (const f of ['qbo_vendor_contact_list.csv', 'qbo_invoice_list.csv', 'qbo_bill_list.csv', 'qbo_transaction_detail_by_account.csv']) {   /* the invoice list again: the office's import is 'already in' */
-  await q.evaluate(([t, n]) => { window.__qbDone = null; window._gcQbCsvOpen(t, n).then(r => { window.__qbDone = r; }); }, [qb(f), f]);
+  await q.evaluate(([t, n]) => { window.__qbDone = null; (window._gcQbCsvOpen.__orig || window._gcQbCsvOpen)(t, n).then(r => { window.__qbDone = r; }); }, [qb(f), f]);
   await waitFor(B, () => !!document.querySelector('#_jQbOk'), null, 10000);
   const hist = await q.evaluate(() => document.querySelector('#_jQbHist') && document.querySelector('#_jQbHist').checked);
   if (f === 'qbo_invoice_list.csv') ok(hist === true, 'owner: the same Invoice List again — history ticked; nothing new (the office imported it)');
