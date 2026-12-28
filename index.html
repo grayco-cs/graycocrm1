@@ -198907,6 +198907,7 @@ function focusForm(){
   return !!f;
 }
 function newLead(){
+  if (Array.prototype.some.call(D.querySelectorAll('#root main b'), function(x){ return s(x.textContent).trim() === 'Add New' && x.offsetParent && !x.closest('#gc-leads-hub'); }) && focusForm()) return true;   /* patch FIRSTLEAD: it is open — a second press goes to it, it does not close what was typed */
   var b = Array.prototype.filter.call(D.querySelectorAll('#root main button'), function(x){ return s(x.textContent).trim() === '+ Add'; })[0];
   if (!b) { toast('The add form is not ready yet — try again in a moment.'); return false; }
   b.click();

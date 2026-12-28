@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """patch FIRSTLEAD (night test 12/28): a person with no leads yet (a new PM's first morning) presses "+ New lead" and nothing happens: the
 add form opens inside the old empty list, and all of that list is hidden. Now only its empty line ("No lead pipeline") is hidden.
+For everybody: a second press on "+ New lead" closed the open form with what was typed; now it goes to the form.
    python3 tools/patch_FIRSTLEAD.py [index.html]     a second run says "already patched" """
 import sys, os
 F = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'index.html')
@@ -13,6 +14,7 @@ R = [("var rpw = pipelineWrap(), pw = rpw || (!a.id ? a : null); if (pw && pw.co
      ("later(function(){ if (!focusForm() && D.querySelectorAll('#root main input').length <= before) toast('Could not open the add form.'); }, 250);",
       "later(function(){ if (focusForm()) return; mount(); later(function(){ if (!focusForm()) toast('Could not open the add form. Reload the page and try again.'); }, 150); }, 250);")]
 R.append(("  var before = D.querySelectorAll('#root main input').length;\n  b.click();\n  later(function(){ if (focusForm()) return;", "  b.click();\n  later(function(){ if (focusForm()) return;"))
+R.append(("function newLead(){\n  var b = Array.prototype.filter.call(D.querySelectorAll('#root main button'),", "function newLead(){\n  if (Array.prototype.some.call(D.querySelectorAll('#root main b'), function(x){ return s(x.textContent).trim() === 'Add New' && x.offsetParent && !x.closest('#gc-leads-hub'); }) && focusForm()) return true;   /* patch FIRSTLEAD: it is open — a second press goes to it, it does not close what was typed */\n  var b = Array.prototype.filter.call(D.querySelectorAll('#root main button'),"))
 for a, b in R:
     if s.count(a) != 1: sys.exit('FIRSTLEAD: found ' + str(s.count(a)) + ' times: ' + a[:80])
     s = s.replace(a, b)
