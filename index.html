@@ -21791,6 +21791,16 @@ function openHit(el){   /* patch SEARCHFIX: a job → its job page; anything els
 }
 window._gcMasterSearch={search:function(q){ inp.value=String(q||""); doSearch(); return [].map.call(results.querySelectorAll("[data-idx]"),function(x){ var h=(results._gcHits||[])[+x.getAttribute("data-idx")]; return h?{type:h.type,pid:h.pid||"",label:h.label}:null; }).filter(Boolean); }};   /* patch SEARCHFIX */
 
+/* __GC_PATCH_SEARCHWORDS__ — every typed word somewhere on the record; a phone number by its digits; "PO", "invoice", "#" are only words */
+window._gcHit=function(txt,q){
+  txt=String(txt==null?"":txt).toLowerCase(); q=String(q==null?"":q).toLowerCase().trim(); if(!q) return false; if(txt.indexOf(q)>-1) return true;
+  var d=q.replace(/\D/g,"");
+  if(d.length>=7&&/^[\d\s().+-]+$/.test(q)){ if(d.length===11&&d.charAt(0)==="1") d=d.slice(1); var m,rx=/(?:^|[^\d])((?:1[\s.-]*)?\(?\d{3}\)?[\s.-]*\d{3}[\s.-]*\d{4})(?!\d)/g; while((m=rx.exec(txt))){ if(m[1].replace(/\D/g,"").indexOf(d)>-1) return true; rx.lastIndex=m.index+1; } return false; }
+  var w=q.split(/[\s,]+/).map(function(x){return x.replace(/^#+|[:#]+$/g,"")}).filter(Boolean), k=w.filter(function(x){return !/^(p\.?o\.?|invoice|inv|no\.?|the)$/.test(x)}); if(!k.length) return false;
+  return k.every(function(x){return txt.indexOf(x)>-1});
+};
+function noMoney(){ try{ return !!(window._gcSeesMoney&&window._gcSeesMoney.no()); }catch(e){ return false; } }
+
 function doSearch(){
   var q=inp.value.trim().toLowerCase();
   if(q.length<2){results.style.display="none";return}
@@ -21799,12 +21809,13 @@ function doSearch(){
   try{ var _G=window._gcCo; if(_G&&_G.filter()!=="all"&&_G.passJob) projects=projects.filter(function(p){return _G.passJob(p)}); }catch(_e){}   /* QA B6: one company picked → its jobs only (no other company's contract amounts) */
   var _scoped=false; try{ if(typeof window._gcProjScope==="function"&&!(window._gcProjSeesAll&&window._gcProjSeesAll())){ projects=window._gcProjScope(projects); _scoped=true; } }catch(_e){}   /* patch SEARCHFIX: a PM — the jobs they may open */
   if(_scoped){ var _ok={}; projects.forEach(function(p){ if(p&&p.id) _ok[p.id]=1; }); ["invoices","changeOrders","expenses"].forEach(function(k){ db[k]=(db[k]||[]).filter(function(x){ return x&&_ok[x.pid]; }); }); }
-  var hits=[];
+  var hits=[],_nm=noMoney();
+  if(_nm){ db.invoices=[]; db.expenses=[]; }
 
   // 1. PROJECTS - search name, client, address, PO, PM, scope, status, phone, email
   projects.forEach(function(p){
-    if(!p)return;var txt=[p.name,p.client,p.customer,p.address,p.city,p.autoPO,p.po,p.poNum,p.pm,p.scope,p.phone,p.clientEmail,p.clientPhone,p.status,p.company,(p.contract||"").toString(),p.type,(window._gcJobLabel?window._gcJobLabel(p):"")].filter(function(x){return typeof x==="string"||typeof x==="number"}).join(" ").toLowerCase();   /* patch SEARCHFIX */
-    if(txt.includes(q)){
+    if(!p)return;var txt=[p.name,p.client,p.customer,p.address,p.city,p.autoPO,p.po,p.poNum,p.pm,p.scope,p.phone,p.clientEmail,p.clientPhone,p.status,p.company,_nm?"":(p.contract||"").toString(),p.type,(window._gcJobLabel?window._gcJobLabel(p):"")].filter(function(x){return typeof x==="string"||typeof x==="number"}).join(" ").toLowerCase();   /* patch SEARCHFIX */
+    if(window._gcHit(txt,q)){
       var subs=(p.subs||[]).filter(function(s){return s.status==="In Progress"||s.status==="Awarded"});
       var subList=subs.map(function(s){return s.name+" ("+s.trade+")"}).join(", ");
       hits.push({type:"project",icon:"◫",label:(window._gcJobLabel?window._gcJobLabel(p):p.name),detail:[
@@ -21813,7 +21824,7 @@ function doSearch(){
         "PO: "+(p.autoPO||"—"),
         p.pm?"PM: "+p.pm:"",
         p.status?"Status: "+p.status:"",
-        p.contract?"Contract: $"+Number(p.contract).toLocaleString():"",
+        p.contract&&!_nm?"Contract: $"+Number(p.contract).toLocaleString():"",
         subList?"Active Subs: "+subList:""
       ].filter(Boolean),pid:p.id})
     }
@@ -21824,7 +21835,7 @@ function doSearch(){
   projects.forEach(function(p){
     (p.subs||[]).forEach(function(s){
       var stxt=[s.name,s.trade,s.phone,s.email,s.contact,s.scope].filter(Boolean).join(" ").toLowerCase();
-      if(stxt.includes(q)){
+      if(window._gcHit(stxt,q)){
         var key=(s.name||"").toLowerCase();
         if(!subJobs[key])subJobs[key]={name:s.name,trade:s.trade,phone:s.phone,email:s.email,jobs:[]};
         subJobs[key].jobs.push({project:p.name,status:s.status,bid:s.bidAmt,pid:p.id});
@@ -21846,7 +21857,7 @@ function doSearch(){
   // 3. GLOBAL SUBS LIST
   (db.subs||[]).forEach(function(sv){
     var txt=[sv.name,sv.trade,sv.phone,sv.email,sv.notes,sv.cat].filter(Boolean).join(" ").toLowerCase();
-    if(txt.includes(q)&&!subJobs[(sv.name||"").toLowerCase()]){
+    if(window._gcHit(txt,q)&&!subJobs[(sv.name||"").toLowerCase()]){
       hits.push({type:"sub",icon:"⊡",label:sv.name||"Sub",detail:[
         sv.trade||sv.cat?"Trade: "+(sv.trade||sv.cat):"",
         sv.phone?"Phone: "+sv.phone:"",
@@ -21858,7 +21869,7 @@ function doSearch(){
   // 4. CUSTOMERS
   (db.customers||[]).forEach(function(cu){
     var txt=[cu.name,cu.phone,cu.email,cu.company,cu.address,cu.type].filter(Boolean).join(" ").toLowerCase();
-    if(txt.includes(q)){
+    if(window._gcHit(txt,q)){
       var custJobs=projects.filter(function(p){return(p.client||"").toLowerCase()===(cu.name||"").toLowerCase()});
       hits.push({type:"customer",icon:"👥",label:cu.name,detail:[
         cu.company?"Company: "+cu.company:"",
@@ -21873,11 +21884,12 @@ function doSearch(){
 
   // 5. INVOICES
   ((function(){ var L=db.invoices||[]; try{ var _G=window._gcCo; if(_G&&_G.filter()!=="all") L=L.filter(function(x){return _G.pass(x,"inv")}); }catch(_e){} return L; })()).forEach(function(inv){
-    var txt=[inv.desc,inv.sub,inv.po,inv.client,(inv.amt||"").toString(),inv.status,inv.type,inv.invNum,inv.qbNum].filter(Boolean).join(" ").toLowerCase();
-    if(txt.includes(q) || (window._gcQbMatch && window._gcQbMatch.qbSearchHit(inv,q))){   /* patch QBCSV: "QB 85378" / "#85378" */
+    var txt=[inv.desc,inv.sub,inv.po,inv.client,(inv.amt||"").toString(),inv.status,inv.type,inv.invNum,inv.qbNum,inv.num,inv.number].filter(Boolean).join(" ").toLowerCase();
+    if(window._gcHit(txt,q) || (window._gcQbMatch && window._gcQbMatch.qbSearchHit(inv,q))){   /* patch QBCSV: "QB 85378" / "#85378" */
       var prj=projects.find(function(p){return p.id===inv.pid});
       hits.push({type:"invoice",icon:"▥",label:"$"+Number(inv.amt||0).toLocaleString()+" — "+(inv.desc||inv.sub||"Invoice"),detail:[
         prj?"Project: "+prj.name:"",
+        (inv.invNum||inv.num||inv.number)?"Invoice no. "+(inv.invNum||inv.num||inv.number):"",
         "PO: "+(inv.po||"—"),
         "Status: "+(inv.status||"—"),
         inv.sub?"Sub: "+inv.sub:"",
@@ -21888,10 +21900,10 @@ function doSearch(){
 
   // 6. CHANGE ORDERS
   (db.changeOrders||[]).forEach(function(co){
-    var txt=[co.desc,(co.amt||"").toString(),co.status].filter(Boolean).join(" ").toLowerCase();
-    if(txt.includes(q)){
+    var txt=[co.desc,co.title,_nm?"":(co.amt||"").toString(),co.status].filter(Boolean).join(" ").toLowerCase();
+    if(window._gcHit(txt,q)){
       var prj=projects.find(function(p){return p.id===co.pid});
-      hits.push({type:"co",icon:"±",label:(co.desc||"CO")+" — $"+Number(co.amt||0).toLocaleString(),detail:[
+      hits.push({type:"co",icon:"±",label:(co.desc||"CO")+(_nm?"":" — $"+Number(co.amt||0).toLocaleString()),detail:[
         prj?"Project: "+prj.name:"",
         "Status: "+(co.status||"—")
       ].filter(Boolean),pid:co.pid})
@@ -21901,7 +21913,7 @@ function doSearch(){
   // 7. EXPENSES
   (db.expenses||[]).forEach(function(ex){
     var txt=[ex.vendor,ex.desc,ex.cat,(ex.amt||"").toString()].filter(Boolean).join(" ").toLowerCase();
-    if(txt.includes(q)){
+    if(window._gcHit(txt,q)){
       var prj=projects.find(function(p){return p.id===ex.pid});
       hits.push({type:"expense",icon:"⊞",label:(ex.vendor||ex.desc||"Expense")+" — $"+Number(ex.amt||0).toLocaleString(),detail:[
         prj?"Project: "+prj.name:"",
@@ -21909,6 +21921,11 @@ function doSearch(){
       ].filter(Boolean),pid:ex.pid})
     }
   });
+
+  // 8. FILES of the jobs this person sees: opens the job
+  var _fj={}; projects.forEach(function(p){ if(p&&p.id) _fj[p.id]=p; });
+  ((window._crm||{}).projectDocs||[]).filter(function(d){ return d&&d.pid&&_fj[d.pid]&&!d.archived&&!d.deleted&&!(_nm&&/invoice|estimate|proposal|contract|pay ?app|statement|quote/i.test((d.cat||"")+" "+(d.name||"")+" "+(d.fileName||"")))&&window._gcHit([d.name,d.fileName].join(" "),q); }).slice(0,6).forEach(function(d){
+    hits.push({type:"file",icon:"📄",label:d.fileName||d.name,detail:["Project: "+(_fj[d.pid].name||"")],pid:d.pid}) });
 
   hits=hits.slice(0,30);
   try{ if(window._gcFeatSearch) hits=window._gcFeatSearch.merge(hits,q); }catch(_fs){}   /* patch FEATSEARCH: Features & settings on top */
@@ -87323,6 +87340,7 @@ W._gcPartPaid = now;
 (function(){
   function isField(){ return document.documentElement.classList.contains('_fieldmode'); }
   function norm(s){ return String(s||'').toLowerCase(); }
+  function norm2(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;'); }   /* patch SEARCHWORDS */
   function money(n){ return '$'+(Math.round((parseFloat(n)||0)*100)/100).toLocaleString(); }
 
   /* ---------- Universal search: anything from the job ---------- */
@@ -87352,10 +87370,10 @@ W._gcPartPaid = now;
       var html='';
       // JOBS
       var _ptJ=(window._gcPtScope?window._gcPtScope(crm.projects||[]):(crm.projects||[]));   /* patch PHONETABS: a PM on the phone — his own jobs */
-      var jobs=_ptJ.filter(function(p){ return p&&p.name&&( norm(p.name).indexOf(q)>-1 || norm(p.address).indexOf(q)>-1 || norm(p.po).indexOf(q)>-1 || norm(p.autoPO).indexOf(q)>-1 || norm(p.client).indexOf(q)>-1 ); }).slice(0,8);
+      var jobs=_ptJ.filter(function(p){ return p&&p.name&&window._gcHit([p.name,p.address,p.city,p.po,p.autoPO,p.client,p.clientPhone,p.phone,p.clientEmail,p.claimNumber].join(' '),q) /* patch SEARCHWORDS */; }).slice(0,8);
       if(jobs.length){ html+=section('JOBS'); jobs.forEach(function(p){ html+=row('\uD83D\uDCCB',p.name,(p.po?('PO '+p.po+'  \u2022  '):'')+(p.address||''),'_usJob',p.id); }); }
       // CUSTOMERS
-      var custs=(crm.customers||[]).filter(function(c){ var n=c.name||c.company||''; return n && ( norm(n).indexOf(q)>-1 || norm(c.phone).indexOf(q)>-1 || norm(c.email).indexOf(q)>-1 || norm(c.address).indexOf(q)>-1 ); }).slice(0,6);
+      var custs=(crm.customers||[]).filter(function(c){ var n=c.name||c.company||''; return n && window._gcHit([n,c.phone,c.email,c.address].join(' '),q); }).slice(0,6);
       if(custs.length){ html+=section('CUSTOMERS'); custs.forEach(function(c){ html+=row('\uD83D\uDC64',(c.name||c.company),(c.phone||c.email||c.address||''),'_usCust',(c.id||c.name)); }); }
       // SUBS — match by name OR trade (handles plurals: painters->Painter, framers->Framing)
       var qsing=q.replace(/(ers|ors|ing|s)$/,''); // rough singularize: painters->paint, framers->fram
@@ -87363,7 +87381,7 @@ W._gcPartPaid = now;
         var n=norm(s.name||s.company||''); var tr=(s.trades||s.trade||[]); if(typeof tr==='string')tr=[tr];
         var trStr=tr.join(' ').toLowerCase();
         if(!n) return false;
-        if(n.indexOf(q)>-1) return true;               // name match (julio)
+        if(window._gcHit([n,s.phone,s.email,trStr].join(' '),q)) return true;   // name, phone, name + trade (julio)
         if(trStr.indexOf(q)>-1) return true;           // trade match (framing)
         if(qsing.length>2 && trStr.indexOf(qsing)>-1) return true; // plural (painters->paint->Painter)
         return false;
@@ -87372,11 +87390,18 @@ W._gcPartPaid = now;
       var subs=(crm.subs||[]).filter(subMatch).sort(function(a,b){ return subUse(b)-subUse(a); }).slice(0,10);
       if(subs.length){ html+=section('SUBCONTRACTORS ('+subs.length+')'); subs.forEach(function(s){ var tr=(s.trades||s.trade||[]); if(typeof tr==='string')tr=[tr]; var use=subUse(s); html+=row('\uD83D\uDC77',(s.name||s.company),tr.join(', ')+(use?('  •  ★'+use+'×'):''),'_usSub',(s.id||s.name)); }); }
       // DOCUMENTS
-      var docs=(crm.projectDocs||[]).filter(function(d){ return d&&(norm(d.fileName).indexOf(q)>-1 || norm(d.name).indexOf(q)>-1) && (_ptJ===crm.projects || !d.pid || _ptJ.some(function(p){ return p&&p.id===d.pid; })); }).slice(0,6);   /* patch PHONETABS */
+      var docs=(crm.projectDocs||[]).filter(function(d){ return d&&window._gcHit([d.fileName,d.name].join(' '),q) && (_ptJ===crm.projects || !d.pid || _ptJ.some(function(p){ return p&&p.id===d.pid; })); }).slice(0,6);   /* patch PHONETABS */
       if(docs.length){ html+=section('DOCUMENTS'); docs.forEach(function(d){ var j=(crm.projects||[]).find(function(p){return p.id===d.pid;}); html+=row('\uD83D\uDCC4',(d.fileName||d.name),(j&&j.name)||'','_usDoc',(d.id||'')); }); }
+
+      /* patch SEARCHWORDS: leads as on the computer; invoices of their jobs for people who see money */
+      var lds=[]; try{ lds=(window._gcLeadSearch?window._gcLeadSearch.find(q):[]).slice(0,6); }catch(e){}
+      if(lds.length){ html+=section('LEADS'); lds.forEach(function(x,i){ html+=row('\uD83C\uDFAF',norm2(x.title),norm2([x.status,x.l&&(x.l.client||x.l.owner||x.l.gc),x.l&&x.l.address].filter(Boolean).join('  \u2022  ')),'_usLead',i); }); }
+      var invs=[]; try{ if(!window._gcSeesMoney||window._gcSeesMoney.yes()) invs=(crm.invoices||crm.invs||[]).filter(function(v){ return v&&!v.archived&&!v.deleted&&_ptJ.some(function(p){ return p&&p.id===v.pid; })&&window._gcHit([v.invNum,v.num,v.number,v.qbNum].join(' '),q); }).slice(0,6); }catch(e){}
+      if(invs.length){ html+=section('INVOICES'); invs.forEach(function(v){ var j=_ptJ.find(function(p){ return p&&p.id===v.pid; }); html+=row('\uD83E\uDDFE',norm2('Invoice '+(v.invNum||v.num||v.number||v.qbNum)+'  \u2022  '+money(v.amt)),norm2([v.sub||v.client,j&&j.name,v.status].filter(Boolean).join('  \u2022  ')),'_usJob',v.pid); }); }
 
       results.innerHTML=html||'<div style="color:#64748b;text-align:center;padding:40px 20px;font-size:14px;">Nothing found for "'+q+'".</div>';
       // wire
+      Array.prototype.forEach.call(results.querySelectorAll('._usLead'),function(b){ b.onclick=function(){ var x=lds[+b.getAttribute('data-id')]; ov.remove(); if(x) window._gcLeadSearch.open({id:x.id,archived:x.archived,inbox:x.inbox,title:x.title}); }; });
       Array.prototype.forEach.call(results.querySelectorAll('._usJob'),function(b){ b.onclick=function(){ ov.remove(); if(window._gcOpenJobProfile) window._gcOpenJobProfile(b.getAttribute('data-id')); }; });
       Array.prototype.forEach.call(results.querySelectorAll('._usCust'),function(b){ b.onclick=function(){ ov.remove(); if(window._gcOpenCustomerProfile) window._gcOpenCustomerProfile(b.getAttribute('data-id')); }; });
       Array.prototype.forEach.call(results.querySelectorAll('._usSub'),function(b){ b.onclick=function(){ ov.remove(); if(window._gcOpenSubSearch) window._gcOpenSubSearch(b.getAttribute('data-id')); }; });
