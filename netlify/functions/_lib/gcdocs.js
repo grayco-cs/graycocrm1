@@ -36,6 +36,9 @@
      still offers a one-line one); a GC's is ONE line = the contract amount. The job reaching Complete (or 100 %) → ONE "🧾 Final invoice
      draft" card (draw_draft → the CRM page makes the DRAFT invoice → the normal invoice approval): contract + approved change orders −
      already invoiced; no contract → "enter value".
+   HOMEOWNERS (patch HOMEPAPERS, owner 12/28): a homeowner's job gets the W-9 only; the COI request and the schedule of values are made when
+     someone asks ("Add" on the job's strip). GC, commercial, public, property-manager and insurance jobs: all three, as before. Papers
+     already made stay. A homeowner's job that turns out to be a claim (or a company) later gets the two then.
    Customer contact: none of this e-mails or texts a customer. Tests swap _D.
    ========================================================================== */
 'use strict';
@@ -104,6 +107,21 @@ function signedEst(data, p){
   return null;
 }
 function isGc(data, p){ try { return G().isGcJob(data, p); } catch (e) { return false; } }
+/* patch HOMEPAPERS: a plain homeowner's job? Anything that says GC, company, public, property manager, program or insurance = no; when it cannot be told = no
+   (then every paper is made, as before) */
+const HOME_NOT = /commercial|industrial|\bgc\b|general contractor|business|tenant|\bti\b|government|municipal|public|county|city of|school|church|non-?profit|institution|multi-?family|apartment|\bhoa\b|retail|warehouse|hotel|restaurant|office|property.?manag|program/i;
+function homeowner(data, p){
+  if (!p) return false;
+  try {
+    if (isGc(data, p) || p.isCommercial === true || p.commercial === true || C().insJobOf(data, p) || C().commercialKind(data, p)) return false;
+    const R = require('./insrule.js'), J = require('./job-auto.js'), c = custOf(data, p) || {};
+    if (R.ofJob(p, R.leadOf(p, arr(data && data.leads))) || (p.isInsurance !== false && J.groupOf(p) === 'insurance')) return false;
+    if (HOME_NOT.test([p.type, p.jobType, p.projectType, p.category, p.kind, p.segment, p.customerType, p.division, p.sector, p.market].map(s).join(' '))) return false;
+    if (s(c.type || c.kind) && !/^(home|res|owner|individual|person|customer|client|insur|private)/i.test(s(c.type || c.kind))) return false;
+    return !require('./portalteam.js').commercial(Object.assign({}, p, { jobType: '' }), c);
+  } catch (e) { return false; }
+}
+const HOME_SKIP = function(){ return { state: 'skipped', home: true, at: iso() }; };
 function qualify(data, p){
   if (!p || !s(p.id) || gone(p) || history(p)) return { ok: false };
   const gc = isGc(data, p);
@@ -342,9 +360,11 @@ async function trigger(o){
   if (!claimed) return { ok: true, already: true };
   const res = {};
   const rec = await jobRec(p.id);
-  try { res.coi = await coiStep(data, p, rec); } catch (e) { res.coi = { state: 'failed', error: clip(e && e.message, 120) }; rec.coi = { state: 'failed', at: iso(), error: res.coi.error }; }
+  const home = homeowner(data, p);   /* patch HOMEPAPERS: the two wait until someone asks */
+  if (home) { rec.coi = HOME_SKIP(); rec.sov = HOME_SKIP(); res.coi = res.sov = { state: 'skipped' }; logTo(rec, 'Homeowner job — COI request and schedule of values only when someone asks (Add)'); }
+  if (!home) try { res.coi = await coiStep(data, p, rec); } catch (e) { res.coi = { state: 'failed', error: clip(e && e.message, 120) }; rec.coi = { state: 'failed', at: iso(), error: res.coi.error }; }
   try { res.w9 = await w9Step(data, p, rec); } catch (e) { res.w9 = { state: 'failed' }; rec.w9 = { state: 'failed', at: iso() }; }
-  try { res.sov = await sovStep(data, p, rec); } catch (e) { res.sov = { state: 'failed' }; rec.sov = { state: 'failed', at: iso(), error: clip(e && e.message, 120) }; }
+  if (!home) try { res.sov = await sovStep(data, p, rec); } catch (e) { res.sov = { state: 'failed' }; rec.sov = { state: 'failed', at: iso(), error: clip(e && e.message, 120) }; }
   await mutate(p.id, function(cur){ ['coi', 'w9', 'sov'].forEach(function(k){ if (rec[k]) cur[k] = rec[k]; }); cur.log = arr(cur.log).concat(arr(rec.log).filter(function(x){ return !arr(cur.log).some(function(y){ return y.at === x.at && y.what === x.what; }); })); });
   try { console.log('[gcdocs] ' + JSON.stringify({ pid: s(p.id), why: s(o.why || q.why), coi: res.coi.state, w9: res.w9.state, sov: res.sov.state })); } catch (e) {}
   return { ok: true, started: true, res: res };
@@ -361,6 +381,17 @@ async function sweep(){
     return Object.assign({ ok: true, baseline: true }, out);
   }
   for (const p of qual) { const j0 = jobs[s(p.id)]; if (j0 && (j0.at || j0.baseline)) continue; const r = await trigger({ data: data, p: p, why: qualify(data, p).why }); if (r && r.started) out.started++; if (out.started >= 10) break; }
+  let turned = 0;   /* patch HOMEPAPERS: a homeowner's job that is a claim / a company's now */
+  for (const pid of Object.keys(jobs)) {
+    const c0 = obj(jobs[pid].coi), v0 = obj(jobs[pid].sov); if (!(c0.home && c0.state === 'skipped') && !(v0.home && v0.state === 'skipped')) continue;
+    const p = arr(data.projects).find(function(x){ return s(x.id) === pid; }); if (!p || gone(p) || history(p) || homeowner(data, p)) continue;
+    if (++turned > 10) break;
+    const rec = await jobRec(pid); rec.kind = isGc(data, p) ? 'gc' : s(rec.kind);
+    if (rec.coi && rec.coi.home && rec.coi.state === 'skipped') { rec.coi = null; try { await coiStep(data, p, rec); } catch (e) { rec.coi = { state: 'failed', at: iso(), error: clip(e && e.message, 120) }; } }
+    if (rec.sov && rec.sov.home && rec.sov.state === 'skipped') { rec.sov = null; try { await sovStep(data, p, rec); } catch (e) { rec.sov = { state: 'failed', at: iso(), error: clip(e && e.message, 120) }; } }
+    await mutate(pid, function(cur){ cur.kind = rec.kind; cur.coi = rec.coi; cur.sov = rec.sov; cur.log = arr(rec.log); });
+    out.turned = turned;
+  }
   for (const p of arr(data.projects)) {
     if (!onComp(p) || gone(p) && !DONE.test(stOf(p)) || history(p) || !doneJob(p) || obj(led.finals)[s(p.id)]) continue;
     let made = false; try { made = await finalCard(data, p); } catch (e) { made = false; }
@@ -488,13 +519,13 @@ function pubRec(rec){
   if (!rec) return null;
   const c = rec.coi || null, w = rec.w9 || null, v = rec.sov || null;
   return { started: !!rec.at, baseline: !!rec.baseline && !rec.at, at: s(rec.at), why: s(rec.why), kind: s(rec.kind),
-    coi: c ? { state: s(c.state), at: s(c.at), reqId: s(c.reqId), holder: c.holder ? { name: s(c.holder.name), address: s(c.holder.address) } : null, wording: c.wording || null, receivedAt: s(c.receivedAt), files: arr(c.files).length, reminded: s(c.reminded), missing: c.missing || [] } : null,
+    coi: c ? { state: s(c.state), home: !!c.home, at: s(c.at), reqId: s(c.reqId), holder: c.holder ? { name: s(c.holder.name), address: s(c.holder.address) } : null, wording: c.wording || null, receivedAt: s(c.receivedAt), files: arr(c.files).length, reminded: s(c.reminded), missing: c.missing || [] } : null,
     w9: w ? { state: s(w.state), at: s(w.at), day: s(w.day) } : null,
-    sov: v ? { state: s(v.state), at: s(v.at), lines: arr(v.lines).map(function(l){ return { desc: s(l.desc), value: l.value == null ? null : r2(l.value), warn: s(l.warn) }; }), total: r2(v.total), contract: r2(v.contract), contractFrom: s(v.contractFrom), retainagePct: num(v.retainagePct), retainageFrom: s(v.retainageFrom), warn: arr([]).concat(v.warn || []).map(s), estName: s(v.estName), approvedAt: s(v.approvedAt), approvedBy: s(v.approvedBy), cardId: s(v.cardId) } : null,
+    sov: v ? { state: s(v.state), home: !!v.home, at: s(v.at), lines: arr(v.lines).map(function(l){ return { desc: s(l.desc), value: l.value == null ? null : r2(l.value), warn: s(l.warn) }; }), total: r2(v.total), contract: r2(v.contract), contractFrom: s(v.contractFrom), retainagePct: num(v.retainagePct), retainageFrom: s(v.retainageFrom), warn: arr([]).concat(v.warn || []).map(s), estName: s(v.estName), approvedAt: s(v.approvedAt), approvedBy: s(v.approvedBy), cardId: s(v.cardId) } : null,
     coiRequire: rec.coiRequire ? { ai: !!rec.coiRequire.ai, waiver: !!rec.coiRequire.waiver, pnc: !!rec.coiRequire.pnc } : null,
     log: arr(rec.log).slice(-12) };
 }
-async function state(pid){ let data = {}; try { data = await _D.crm(); } catch (e) {} const p = arr(data.projects).find(function(x){ return s(x.id) === s(pid); }); const q = p ? qualify(data, p) : { ok: false }; const led = await ledger(); return { rec: pubRec(Object.keys(obj(obj(led.jobs)[s(pid)])).length ? obj(led.jobs)[s(pid)] : null), qualifies: !!q.ok, why: s(q.why), gc: p ? isGc(data, p) : false, live: !!led.baselineAt }; }
+async function state(pid){ let data = {}; try { data = await _D.crm(); } catch (e) {} const p = arr(data.projects).find(function(x){ return s(x.id) === s(pid); }); const q = p ? qualify(data, p) : { ok: false }; const led = await ledger(); return { rec: pubRec(Object.keys(obj(obj(led.jobs)[s(pid)])).length ? obj(led.jobs)[s(pid)] : null), qualifies: !!q.ok, why: s(q.why), gc: p ? isGc(data, p) : false, home: homeowner(data, p), live: !!led.baselineAt }; }
 async function setRequire(pid, w, by){
   /* the strip's "the contract asks for" ticks are kept on the ledger and used by the next request (the job record is the page's) */
   return mutate(pid, function(cur){ cur.coiRequire = { ai: !!(w && w.ai), waiver: !!(w && w.waiver), pnc: !!(w && w.pnc), by: clip(by, 80), at: iso() }; logTo(cur, 'COI wording set by ' + clip(by, 60)); });
@@ -506,7 +537,7 @@ async function retry(pid, step, by){
   const p = arr(data.projects).find(function(x){ return s(x.id) === s(pid); }); if (!p) return { ok: false, code: 404, error: 'The job is not in the cloud yet.' };
   const rec = await jobRec(pid); if (!rec.at) return { ok: false, error: 'Start the GC paperwork on this job first.' };
   if (step === 'sov' && rec.sov && /^(approved|posted)$/.test(s(rec.sov.state))) return { ok: false, error: 'The schedule of values is already approved.' };
-  if (step === 'sov') rec.sov = null;
+  if (step === 'sov') rec.sov = null; if (step === 'coi' && rec.coi && rec.coi.state === 'skipped') rec.coi = null;
   const r = step === 'coi' ? await coiStep(data, p, rec) : step === 'w9' ? await w9Step(data, p, rec) : step === 'sov' ? await sovStep(data, p, rec, true) : null;
   if (!r) return { ok: false, error: 'Unknown step.' };
   logTo(rec, step.toUpperCase() + ' run again by ' + clip(by, 60));
@@ -515,4 +546,4 @@ async function retry(pid, step, by){
 }
 
 module.exports = { retry, onComp, oneLineSov, finalCard, doneJob, KEY, _D, qualify, holderOf, wording, buildSov, pickEst, contractOf, retainageOf, trigger, sweep, sovApprove, sovEdit, fixApproved, onApproved, onCoiReceived,
-  portalFiles, gcDocs, gcDocFile, portalInto, state, pubRec, setRequire, ledger, jobRec, bizAfter, coiBody, signedEst, isGc };
+  portalFiles, gcDocs, gcDocFile, portalInto, state, pubRec, setRequire, ledger, jobRec, bizAfter, coiBody, signedEst, isGc, homeowner };

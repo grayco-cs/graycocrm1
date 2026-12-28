@@ -191,7 +191,7 @@ function fetchLabor(pids, force){
 function report(pid){
   var p = proj(pid); if (!p) return null;
   return C.report(p, { estimates: estimates(), changeOrders: changeOrders(), expenses: expenses(), labor: LAB.jobs[s(pid)] || null, showPayroll: JV.showPay === true && isAdmin(),
-    isSpend: typeof W._gcIsSpend === 'function' ? W._gcIsSpend : null,
+    isSpend: typeof W._gcIsSpend === 'function' ? W._gcIsSpend : null, costs: typeof W._gcJobCostRows === 'function' ? W._gcJobCostRows(pid) : null,   /* patch ONECOST */
     normalize: typeof W._gcNormalizeEstLines === 'function' ? W._gcNormalizeEstLines : null }, doc());
 }
 var DEAD = /lost|cancel|dead|declin|deleted|void|archiv/i, PIPE = /^(bidding|estimating|estimate|estimate sent|lead|draft|proposal)$/i, DONE = /^(completed?|closed|done|finished|paid)$/i;
@@ -294,7 +294,7 @@ function sumHtml(rep){
       + '<div class="r"><span>Remaining</span><b style="color:' + (b.remaining < 0 ? '#b91c1c' : 'inherit') + '">' + money(b.remaining) + '</b></div><div class="r"><span>% used</span><b>' + (b.pctUsed == null ? '—' : b.pctUsed + '%') + '</b></div>' + pctBar(b)
       + (b.why ? '<div class="gccc-mut" style="margin-top:4px">' + esc(b.why) + '</div>' : '') + '</div>';
   }).join('') + '</div>';
-  var sp = null; try { if (typeof W._gcJobSpent === 'function') sp = num(W._gcJobSpent(rep.pid)); } catch (e) {}
+  var sp = null; try { sp = typeof W._gcJobCost === 'function' ? W._gcJobCost(rep.pid).total : typeof W._gcJobSpent === 'function' ? num(W._gcJobSpent(rep.pid)) : null; } catch (e) {}
   h += '<div class="gccc-mut" style="margin-top:8px">Budget = the sold estimate\'s line cost + approved change orders\' cost budget. Committed = awarded sub contracts + material POs. Actual = this job\'s approved costs (bills, receipts, sub bills, labor rows'
     + (sp != null ? ' — the same ' + money(sp) + ' as the job\'s Spent' + (rep.payrollHidden.n && !rep.payrollHidden.shown ? ', less the payroll labor rows counted from the time clock' : '') : '') + ') + time-clock labor (' + (rep.labor ? money(rep.labor.cost) + ', ' + rep.labor.hours + ' h' + (rep.labor.otPremium ? ', incl. ' + money(rep.labor.otPremium) + ' OT premium' : '') : LAB.err ? 'not loaded' : 'loading…') + ', each person at their own pay rate, worked out on the server). % used = (actual + committed not billed yet) ÷ budget. Warning at ' + rep.warnPct + '%, or when % spent runs more than ' + rep.aheadPts + ' points ahead of % complete.</div>';
   return h;

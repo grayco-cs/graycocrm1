@@ -6,6 +6,7 @@
    draft on ✅ Approvals. This strip shows where each one stands, with buttons:
      COI   requested / received / waiting (no agent e-mail, no holder address) · "Request again" · what the contract asks for (ticks)
      W-9   posted / waiting (details / signature) · "Make again" · Open (admin / office: it carries the tax ID) · ✍ Sign (admins)
+     A homeowner's job (patch HOMEPAPERS): the W-9 and two small buttons, ＋ Add COI · ＋ Add schedule of values; they are made when someone asks.
      SOV   draft ⚠ / approved & posted / not needed (💵 pay on completion: offered anyway, one line) · Review (lines a person may correct — never filled by the CRM) · Rebuild from estimate ·
            Approve in ✅ Approvals · 🏗 Pay apps
    Staff only, by role (admin / office / PM / estimator; the server checks again). No timers, no pop-up dialogs; nothing here contacts
@@ -86,9 +87,10 @@ function html(pid){
   h += '<div class="hd"><span class="tt">🛡 GC paperwork</span>';
   if (!started) {
     h += '<span class="mut">' + (r && r.baseline ? 'This job was already approved before the CRM did this by itself.' : st.qualifies ? 'Starting…' : st.gc ? 'Starts by itself when the job is Approved (or the proposal is signed).' : 'Starts by itself when the proposal is approved / signed.') + '</span>';
-    h += '<button type="button" class="b gold" data-gd="start"' + dis + '>Start now — COI request, W-9, schedule of values</button></div>';
+    h += '<button type="button" class="b gold" data-gd="start"' + dis + '>Start now — ' + (st.home ? 'W-9' : 'COI request, W-9, schedule of values') + '</button></div>';
   } else {
-    h += chip('coi', coiChip(r)) + chip('w9', w9Chip(r)) + chip('sov', sovChip(r)) + '</div>';
+    var ask = function(x){ return !!(x && x.state === 'skipped' && x.home); }, add = function(k, w){ return '<button type="button" class="b" data-gd="retry" data-step="' + k + '"' + dis + '>＋ Add ' + w + '</button>'; };   /* patch HOMEPAPERS */
+    h += (ask(r.coi) ? '' : chip('coi', coiChip(r))) + chip('w9', w9Chip(r)) + (ask(r.sov) ? '' : chip('sov', sovChip(r))) + (ask(r.coi) ? add('coi', 'COI') : '') + (ask(r.sov) ? add('sov', 'schedule of values') : '') + '</div>';
     var k = S.open[pid];
     if (k === 'coi') h += coiPanel(pid, st, r, dis);
     if (k === 'w9') h += w9Panel(pid, st, r, dis);
@@ -189,7 +191,7 @@ function act(pid, op, extra, quiet){
   return api(Object.assign({ op: op, pid: pid }, extra || {})).then(function(r){
     delete S.busy[pid];
     if (!r || !r.ok) S.msg[pid] = { t: (r && r.error) || 'Did not work — try again.', bad: true };
-    else if (!quiet) S.msg[pid] = { t: op === 'start' ? (r.already ? 'Already started.' : '✓ Started — COI request, W-9 and schedule of values draft.') : op === 'retry' ? '✓ Done.' : op === 'sov_edit' ? '✓ Draft saved.' : op === 'require' ? '✓ Saved — the next COI request uses it.' : op === 'w9sign' ? '✓ Signature saved — tap “Make again”.' : '✓ Done.' };
+    else if (!quiet) S.msg[pid] = { t: op === 'start' ? (r.already ? 'Already started.' : (S.st[pid] && S.st[pid].home ? '✓ Started — W-9.' : '✓ Started — COI request, W-9 and schedule of values draft.')) : op === 'retry' ? '✓ Done.' : op === 'sov_edit' ? '✓ Draft saved.' : op === 'require' ? '✓ Saved — the next COI request uses it.' : op === 'w9sign' ? '✓ Signature saved — tap “Make again”.' : '✓ Done.' };
     return load(pid).then(function(){ return r; });
   });
 }
