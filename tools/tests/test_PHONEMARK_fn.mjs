@@ -1,0 +1,22 @@
+// test_PHONEMARK_fn.mjs [index.html] — patch PHONEMARK (12/28, found by the checker's shuffled days): a PM on the phone saves a receipt while the upload of the receipt before it is still
+// on its way. The phone's guard took "everything he changed is up" from the first upload and kept the second receipt back for good: it stayed on the phone. In node, made-up data only.
+import fs from 'fs'; import path from 'path'; import vm from 'vm';
+const html = fs.readFileSync(path.resolve(process.argv[2] || 'index.html'), 'utf8'), at = html.indexOf('<script id="gc-patch-fieldguard">'), src = html.slice(html.indexOf('>', at) + 1, html.indexOf('</script>', at));
+let good = 0, bad = 0; const ok = (c, t, x) => { c ? good++ : bad++; console.log((c ? '  ✓ ' : '  ✗ FAIL ') + t + (c ? '' : '  ' + JSON.stringify(x))); };
+function phone(){
+  let NOW = Date.parse('2026-12-29T15:00:00Z'); const q = [], lis = {}, sent = [], row = { value: [{ id: 'E0', updatedAt: 'a' }], updated_at: '2026-12-29T14:00:00Z' }; class D extends Date { constructor(...a){ a.length ? super(...a) : super(NOW); } static now(){ return NOW; } }
+  const Store = class { getItem(k){ return this[k] === undefined ? null : this[k]; } setItem(k, v){ this[k] = String(v); } removeItem(k){ delete this[k]; } }, w = { net: 300 };
+  const IDB = class { constructor(){ this.name = 'kv'; } put(){ return {}; } }, st = (f, ms) => { q.push({ t: NOW + (ms || 0), f }); return q.length; };
+  Object.assign(w, { Storage: Store, localStorage: new Store(), IDBObjectStore: IDB, Date: D, setTimeout: st, addEventListener: (t, f) => { (lis[t] = lis[t] || []).push(f); }, location: { href: 'https://crm.example/' }, navigator: { userAgent: 'iPhone' }, Response, Headers, URL, console, document: { documentElement: { classList: { contains: () => true } }, getElementById: () => null },
+    fetch: async (u, i) => { await new Promise(r => st(r, w.net)); if (!i || !i.method || i.method === 'GET') return new Response(JSON.stringify([row])); const b = JSON.parse(i.body), v = [].concat(b)[0].value; sent.push(v.map(x => x.id).join()); row.value = v; row.updated_at = new D().toISOString(); return new Response(null, { status: 201 }); } });
+  w.window = w; vm.runInContext(src, vm.createContext(w)); const kv = new w.IDBObjectStore();
+  const run = async ms => { const end = NOW + ms; for (;;) { for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r)); q.sort((a, b) => a.t - b.t); if (!q.length || q[0].t > end) break; const e = q.shift(); NOW = Math.max(NOW, e.t); e.f(); } NOW = end; };
+  return { w, run, sent, tap: () => lis.pointerdown.forEach(f => f({ isTrusted: true })), disk: l => kv.put(l, 'expenses'), up: l => w.fetch('https://db.example/rest/v1/gc_kv?on_conflict=key', { method: 'POST', body: JSON.stringify({ key: 'expenses', value: l }) }), dirty: () => !!w.__gcFG.dirty.expenses, now: () => new D().toISOString() };
+}
+const rec = (id, at) => ({ id, updatedAt: at }), E0 = { id: 'E0', updatedAt: 'a' };
+{ const p = phone(); p.tap(); const a = [E0, rec('R1', p.now())]; p.disk(a); await p.run(100); p.up(a); await p.run(100); const b = a.concat(rec('R2', p.now())); p.disk(b); await p.run(9000); p.up(b); await p.run(4000);
+  ok(p.sent[p.sent.length - 1] === 'E0,R1,R2', 'a second receipt 0.2 s after the first, while the first one goes up: it goes up too', p.sent); await p.run(9000); ok(!p.dirty(), 'then nothing waits any more'); const n = p.sent.length; p.up(b.concat(rec('X', p.now()))); await p.run(3000); ok(p.sent.length === n, 'and the phone keeps quiet again: its own later work is not sent', p.sent); }
+{ const p = phone(); p.w.net = 2500; p.tap(); const a = [E0, rec('R1', p.now())]; p.disk(a); await p.run(20); const b = a.concat(rec('R2', p.now())); await p.run(1500); p.tap(); p.disk(b); await p.run(50); p.up(a); await p.run(12000); p.up(b); await p.run(9000);
+  ok(p.sent[p.sent.length - 1] === 'E0,R1,R2', 'weak signal: the list going up was made before the second receipt', p.sent); await p.run(9000); ok(!p.dirty(), 'then nothing waits any more'); }
+{ const p = phone(); p.tap(); const a = [E0, rec('R1', p.now())]; p.disk(a); await p.run(100); p.up(a); await p.run(3000); ok(p.sent.length === 1 && !p.dirty(), 'one receipt: sent once, done', [p.sent, p.dirty()]); const c = [{ ...E0 }, a[1], rec('Z', p.now())]; await p.run(9000); p.disk(c); p.up(c); await p.run(3000); ok(p.sent.length === 1, 'a background job on the phone still sends nothing', p.sent); }
+console.log(good + ' passed, ' + bad + ' failed'); process.exit(bad ? 1 : 0);

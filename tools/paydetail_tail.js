@@ -201,6 +201,17 @@ function save(id, f){
   });
 }
 
+/* patch UNDOONE: r = the bill now, y = as it was before the change e, e = that change. Only e's own payment goes; what other people recorded or took off in between stays that way */
+function onlyMine(r, y, e){
+  var dead = function(x){ return /^void/.test(low(x && x.status)); }, off = {}, was = {}, mine = 0, more = 0; arr(r.voidedPayments).forEach(function(x){ if (x && x.id) off[x.id] = 1; });
+  var old = arr(y.payments).filter(function(x){ return x && !dead(x); }), kept = old.filter(function(x){ return !(x.id && off[x.id]); }); old.forEach(function(x){ if (x.id) was[x.id] = x; });
+  var rows = [], pri = []; arr(r.payments).forEach(function(x){ if (!x || dead(x)) return; if (s(x.at) === s(e.at)) { if (x.source === 'prior') { pri.push(x); return; } mine++; if (was[x.id] && !off[x.id]) rows.push(was[x.id]); return; } if (!(x.id && was[x.id])) more++; rows.push(x); });
+  if (!mine || !more) { if (kept.length === old.length) return; rows = kept; } else rows = pri.concat(rows);
+  var A = amtOf(y), t = r2(rows.reduce(function(a, x){ return a + payAmt(x); }, 0)), full = A > 0 && t >= A - 0.004, l = rows[rows.length - 1], k = l ? s(l.methodKey || l.method) : '';
+  y.payments = rows; y.amountPaid = full ? A : t; y.partialPaid = full ? 0 : t; y.openBalance = full ? 0 : r2(A - t); y.paid = full; y.paidDate = full ? s(l.date) : '';
+  y.status = full ? 'paid' : t > 0.004 ? 'partial' : /paid|partial/.test(low(y.status)) ? (isBill(r) && (r.approved === true || r.approvedAt) ? 'approved' : 'sent') : y.status;
+  y.checkNo = l ? s(l.checkNo) : ''; y.payMethod = l ? MLABEL[k] || k : ''; y.payInfo = l ? { method: k, ref: s(l.ref || l.checkNo), paidFrom: s(l.paidFrom), note: s(l.payNote || l.note), by: s(l.by), at: s(l.at) } : { none: true };
+}
 /* ↩ undo the latest change: the invoice, its cost row and its register row as they were */
 function undo(id, hid){
   if (!canUse()) return Promise.resolve({ ok: false, error: 'Only admins and the office can undo payment changes.' });
@@ -208,7 +219,7 @@ function undo(id, hid){
   var H = arr(r.payHistory), live = H.filter(function(h){ return !h.undone && h.kind !== 'undo' && h.prev; }), e = live[live.length - 1];
   if (!e || (hid && e.id !== hid)) return Promise.resolve({ ok: false, error: 'Only the latest change can be undone.' });
   var at = laterThan(r), by = myName(), y = Object.assign({}, r);
-  unsnap(y, e.prev);
+  unsnap(y, e.prev); onlyMine(r, y, e);   /* patch UNDOONE */
   var back = get(y);
   y.payHistory = H.map(function(h){ return h.id === e.id ? Object.assign({}, h, { undone: true, undoneBy: by, undoneAt: at }) : h; })
     .concat([{ id: uid('PH'), at: at, by: by, kind: 'undo', undid: e.id, changes: diff(get(r), back) }]).slice(-30);
