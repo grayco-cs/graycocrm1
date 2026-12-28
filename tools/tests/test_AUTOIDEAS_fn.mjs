@@ -38,8 +38,8 @@ const day = (base, n) => AI.addDays(base, n);
   const now = C(FRI, 7);
   const data = {
     projects: [
-      { id: 'J1', name: 'Demo Roof One', pm: 'Pat Demo', status: 'Active', address: '1 Sample St', contractAmount: 20000, startDate: day(FRI, -30) },
-      { id: 'J2', name: 'Demo Kitchen', pm: 'pm.demo@grayco-cs.com', status: 'In Progress', address: '2 Sample St', startDate: day(FRI, -20) },
+      { id: 'J1', name: 'Demo Roof One', pm: 'Pat Demo', status: 'Active', address: '1 Sample St', contractAmount: 20000, contractSignedAt: day(FRI, -30), startDate: day(FRI, -30) },
+      { id: 'J2', name: 'Demo Kitchen', pm: 'pm.demo@grayco-cs.com', status: 'In Progress', contractSignedAt: day(FRI, -20), address: '2 Sample St', startDate: day(FRI, -20) },
       { id: 'J3', name: 'Someone Else Job', pm: 'Other Person', status: 'Active', startDate: day(FRI, -40) },
       { id: 'J4', name: 'Brand New Job', pm: 'Pat Demo', status: 'Active', startDate: day(FRI, -2) },
       { id: 'J5', name: 'Finished Job', pm: 'Pat Demo', status: 'Completed', startDate: day(FRI, -90) }],
@@ -51,7 +51,7 @@ const day = (base, n) => AI.addDays(base, n);
       { id: 'S5', date: FRI, time: '13:00', title: 'Estimate appointment', leadId: 'L1', pm: 'Pat Demo', address: '9 Lead Rd' }],
     estimates: [
       { id: 'E1', pid: 'J2', name: 'Kitchen add-on', status: 'sent', sentAt: day(FRI, -4) },
-      { id: 'E2', pid: 'J2', name: 'Too new', status: 'sent', sentAt: day(FRI, -1) },
+      { id: 'E2', pid: 'J1', name: 'Too new', status: 'sent', sentAt: day(FRI, -1) },
       { id: 'E3', pid: 'J1', name: 'Signed one', status: 'signed', sentAt: day(FRI, -10) },
       { id: 'E4', pid: 'J3', name: 'Not mine', status: 'sent', sentAt: day(FRI, -9) }],
     invoices: [
@@ -65,7 +65,7 @@ const day = (base, n) => AI.addDays(base, n);
   const ccidx = { p: { '9001': [12, Math.floor((now - 10 * 864e5) / 1000), '', 'J1'] } };
   const d = AI.myDay(data, ME, { now, ccidx });
   ok('A7 appointments today on my jobs / with me, by time (not tomorrow\'s, not a sub\'s day, not another PM\'s)', d.appts.map(x => x.id).join() === 'S1,S5', d.appts);
-  ok('A8 estimates unsigned 3+ days on my jobs only (not 1 day, not signed, not another PM\'s)', d.estimates.map(x => x.id).join() === 'E1' && /unsigned 4 days/.test(d.estimates[0].label), d.estimates);
+  ok('A8 customers to call about an estimate sent 3 working days ago, on my jobs only (not 1 day, not signed, not another PM\'s)', d.estimates.map(x => x.id).join() === 'E1' && /sent 4 working days ago/.test(d.estimates[0].label), d.estimates);
   ok('A9 overdue draws on my jobs (not paid, not a sub invoice, not a draft, not another PM\'s) — and no amount in the line', d.draws.map(x => x.id).join() === '1001' && !/\$|5,?000/.test(d.draws[0].label), d.draws);
   ok('A10 jobs with no photos in 7 days: J1 (last CompanyCam photo 10 days ago) — not J2 (photo 2 days ago), not a 2-day-old job, not a finished one', d.photos.map(x => x.pid).join() === 'J1' && /No photos in 10 days/.test(d.photos[0].label), d.photos);
   ok('A11 the count adds up', d.count === 5, d.count);

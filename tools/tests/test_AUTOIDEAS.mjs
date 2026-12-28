@@ -27,7 +27,7 @@ function world(){
     { id: 'u4', name: 'Office Demo', email: OFFICE, role: 'Office', active: true }]);
   H.cset('projects', [
     { id: 'P1', po: 'PO-1001', name: 'Demo Roof Job', client: 'Sample Homeowner', address: '100 Demo St', pm: 'Demo PM', status: 'Active', contractSigned: true, contractAmount: 40000, startDate: day(WED, -40) },
-    { id: 'P2', po: 'PO-1002', name: 'Demo Kitchen', client: 'Sample Two', address: '2 Demo Rd', pm: 'Demo PM', status: 'Active', contractSigned: true, contractAmount: 20000, startDate: day(WED, -30), lastPhotoAt: day(WED, -1) + 'T15:00:00Z' },
+    { id: 'P2', po: 'PO-1002', name: 'Demo Kitchen', client: 'Sample Two', address: '2 Demo Rd', pm: 'Demo PM', status: 'Active', contractSigned: true, contractSignedAt: day(WED, -31), contractAmount: 20000, startDate: day(WED, -30), lastPhotoAt: day(WED, -1) + 'T15:00:00Z' },
     { id: 'P3', po: 'PO-1003', name: 'A Bid Job', client: 'Sample Three', pm: 'Demo PM', status: 'Bidding', contractAmount: 90000 }]);
   H.cset('schedule', [{ id: 'SC1', pid: 'P1', date: WED, time: '09:00', title: 'Site visit' }, { id: 'SC2', pid: 'P2', date: day(WED, 2), time: '09:00', title: 'Site visit' }]);
   H.cset('estimates', [{ id: 'E1', pid: 'P2', name: 'Kitchen add-on', status: 'sent', sentAt: day(WED, -5) }, { id: 'E2', pid: 'P3', name: 'Bid estimate', status: 'sent', sentAt: day(WED, -1), totalCharge: 90000 }]);
@@ -58,8 +58,8 @@ try {
   let card = await H.waitFor(P, () => { const b = document.getElementById('gc-ai-day'); return b ? { how: b.getAttribute('data-gcai-how'), text: b.textContent, items: [...b.querySelectorAll('[data-gcai-pid]')].map(x => x.getAttribute('data-gcai-pid') + '|' + x.textContent) } : null; }, null, 30000);
   await shot(P, 'a_card');
   ok(card && card.how === 'auto', 'a PM opens the CRM at 7:30 AM on a weekday → the 📋 My day card', card);
-  ok(card && /Site visit/.test(card.text) && /Kitchen add-on — unsigned 5 days/.test(card.text) && /Draw #3001 overdue 4 days/.test(card.text) && /No photos in 12 days/.test(card.text),
-    'the card lists today\'s appointment, the estimate unsigned 5 days, the overdue draw, the job with no photos in 12 days', card && card.text);
+  ok(card && /Site visit/.test(card.text) && /Call Sample Two about the estimate — sent 3 working days ago/.test(card.text) && /Draw #3001 overdue 4 days/.test(card.text) && /No photos in 12 days/.test(card.text),
+    'the card lists today\'s appointment, the call about the estimate, the overdue draw, the job with no photos in 12 days', card && card.text);
   ok(card && !/\$|12,000|12000/.test(card.text) && !/Bid estimate/.test(card.text) && !/Demo Kitchen.*No photos/.test(card.text), 'no amounts, no 1-day-old estimate, no job with a photo yesterday', card && card.text);
   const nb = await P.ev(() => { const b = document.getElementById('gc-ai-day'), r = b.getBoundingClientRect(); const below = document.elementFromPoint(window.innerWidth / 2, window.innerHeight - 40);
     return { h: r.height, vh: window.innerHeight, fixedOverlay: document.querySelectorAll('[id^="gc-ai-"]:not(#gc-ai-day):not(#gc-ai-css), [class*="gc-ai"][style*="inset"]').length > 0 || r.width >= innerWidth, belowIsCard: !!(below && b.contains(below)) }; });

@@ -16804,7 +16804,7 @@ Drywall 4x8, 30, 9.98, sheet, Drywall`,id:"importPaste"}),e.jsx("button",{style:
   var _r=st.filter(M=>{if(T==="active"&&(M.status==="Won"||M.status==="Lost"||M.status==="Canceled"))return!1;if(T!=="all"&&T!=="active"&&M.status!==T)return!1;if(Q){const N=Q.toLowerCase();return(M.title+M.client+M.address+M.description+M.assignedTo).toLowerCase().includes(N)}return!0});
   window._gcBidCache={stRef:st,T:T,Q:Q,val:_r};
   return _r;
-})(),xt=[{id:"leads",l:"Leads"},{id:"bidboard",l:"📥 Lead Inbox"},{id:"website",l:"Website"}];return e.jsxs("div",{children:[e.jsx("div",{id:"gc-leads-tabs","data-tab":g,style:{display:"flex",gap:0,marginBottom:14,borderBottom:"2px solid "+u.bdr},children:xt.filter(M=>!M.admin||B).map(M=>e.jsx("button",{"data-gc-tab":M.id,onClick:()=>{te(M.id)},style:{padding:"8px 18px",fontWeight:g===M.id?700:500,fontSize:13,color:g===M.id?u.acc:u.tx2,borderBottom:g===M.id?"2px solid "+u.acc:"2px solid transparent",background:"none",border:"none",cursor:"pointer",marginBottom:-2},children:M.l},M.id))}),g==="website"&&e.jsxs("div",{id:"gc-web-note",style:{border:"1px solid "+u.bdr,borderRadius:10,padding:"12px 16px",marginBottom:14,fontSize:13,lineHeight:1.6,color:u.tx2},children:[e.jsx("b",{style:{fontSize:14},children:"📘 Facebook and Google lead forms"}),e.jsx("p",{style:{margin:"6px 0"},children:"Leads from a Facebook Lead Ad or a Google lead form reach the CRM through Zapier and the website-intake function, the same way the website forms do."}),e.jsxs("ol",{style:{margin:"0 0 6px 18px",padding:0},children:[e.jsx("li",{children:"In Zapier, start a Zap: trigger Facebook Lead Ads (New Lead) or Google Ads (New Lead Form Entry)."}),e.jsx("li",{children:"Action: Webhooks by Zapier, POST (JSON) to /.netlify/functions/website-intake on the CRM address. Send name, phone, email, address and message."}),e.jsx("li",{children:"Add the header x-api-key. Its value is WEBSITE_ZAPIER_KEY, set in Netlify under Site settings, Environment variables. The key lives only there; never type it into the CRM or a form."}),e.jsx("li",{children:"New entries arrive as website leads on the Leads board and in the strip above. Embed code for the site forms is in the strip too."})]}),e.jsx("span",{style:{color:u.tx3,fontSize:12},children:"Full steps: docs/WEBSITE-TO-CRM.md"})]}),g==="leads"&&e.jsx(__gcStable("To",To),{title:"Lead Pipeline",desc:"First call → signed contract · Assign PM to each lead",items:rr,setItems:$r,fid:"LEAD",fields:[{k:"name",l:"Name",req:1},{k:"phone",l:"Phone"},{k:"email",l:"Email"},{k:"source",l:"How did you hear about us? *",type:"select",reqNew:1,opts:(window._gcMktSourceOpts?window._gcMktSourceOpts(rr):[{v:"",l:"— choose one —"},"Google Ads","Google Business Profile","Google organic","Facebook/Instagram Ads","Nextdoor","TikTok","Referral","Repeat customer","Yard sign","Door hanger / postcard","Event","Other"])},{k:"type",l:"Type",type:"select",opts:nd,def:"Residential Reno"},{k:"sector",l:"Property",type:"select",opts:["","Residential","Multi-Family","Commercial","Industrial"]/*MULTIFAM*/,def:""}/* patch ENVLEAD */,{k:"companyId",l:"Company",type:"select",opts:[{v:"construction",l:"🏗 Construction"},{v:"mitigation",l:"💧 Mitigation"},{v:"environmental",l:"☢️ Environmental"}],get def(){try{var f=window._gcCo&&window._gcCo.filter();return f&&f!=="all"?f:"construction"}catch(_){return"construction"}}}/* QA B7: the picked company, with names *//* patch MULTICO */,{k:"stage",l:"Stage",type:"select",opts:H5,def:"New Lead"},{k:"pm",l:"Assigned PM / estimator",type:"select",opts:["",...(window._gcPeopleOnce?window._gcPeopleOnce(An):An).filter(M=>M.active&&!(window._gcIsOfficeUser&&window._gcIsOfficeUser(M))).map(M=>M.name)]},{k:"bidDue",l:"Bid due (date & time, Central) *",type:"datetime-local"},{k:"dueToCompany",l:"Bid due to: GC / company / agency *"},{k:"dueToContact",l:"Due-to contact"},{k:"dueToEmail",l:"Contact e-mail",type:"email"},{k:"dueToPhone",l:"Contact phone",type:"tel"},{k:"submitMethod",l:"How to submit",type:"select",opts:[{v:"",l:"—"},{v:"email",l:"E-mail"},{v:"portal",l:"Portal / bid board"},{v:"sealed",l:"Sealed bid (deliver)"},{v:"in_person",l:"In person"},{v:"other",l:"Other"}]},{k:"submitWhere",l:"Submit where (e-mail / portal / address)"},{k:"dueUnknown",l:"Due info",type:"select",opts:[{v:"",l:"Known (required above)"},{v:"1",l:"Unknown yet — remind daily"}]},{k:"estVal",l:"Est $",type:"number"},{k:"address",l:"Address"},{k:"notes",l:"Notes",type:"textarea",span:2}],cols:[{k:"name",l:"Name",r:M=>e.jsxs("b",{children:[M.name,window._gcLA?window._gcLA.newTag(M,e):null]})},{k:"bidDue",l:"Bid due",r:M=>window._gcLA?window._gcLA.cell(M,e):(M.bidDue||"—")},{k:"phone",l:"Phone"},{k:"stage",l:"Stage",r:M=>e.jsx(Wa,{s:M.stage==="Won"?"approved":M.stage==="Lost"?"declined":M.stage==="New Lead"?"pending":"in_progress"})},{k:"pm",l:"PM",r:M=>M.pm||e.jsx("span",{style:{color:u.tx3},children:"—"})},{k:"type",l:"Type"},{k:"estVal",l:"Est $",r:M=>M.estVal?ue(M.estVal):"—"},{k:"address",l:"Address",r:M=>M.address?e.jsxs("a",{href:"https://maps.google.com/?q="+encodeURIComponent(M.address),target:"_blank",rel:"noreferrer",style:{color:u.acc2,fontSize:11},children:[M.address]}):"—"},{k:"date",l:"Date",r:M=>Ut(M.date)}]}),g==="bidboard"&&window.__GC_OLD_BIDBOARD__&&e.jsxs("div",{children:[e.jsxs("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14},children:[e.jsxs("div",{children:[e.jsx("h1",{style:{fontSize:18,fontWeight:700,margin:0},children:"Bid Board"}),e.jsx("p",{style:{color:u.tx2,fontSize:12,margin:0},children:"Active bid opportunities · Upload plans · Assign takeoffs · Track deadlines"})]}),e.jsxs("div",{style:{display:"flex",gap:6},children:[e.jsx("input",{style:{...R,width:180},placeholder:"Search bids...",value:Q,onChange:M=>y(M.target.value)}),B&&e.jsx("button",{style:ht,onClick:()=>{w({...U}),We(null),_(!H)},children:"+ New Bid Opportunity"})]})]}),e.jsxs("div",{style:{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(100px,1fr))",gap:6,marginBottom:14},children:[(function(){
+})(),xt=[{id:"leads",l:"Leads"},{id:"bidboard",l:"📥 Lead Inbox"},{id:"website",l:"Website"}];return e.jsxs("div",{children:[e.jsx("div",{id:"gc-leads-tabs","data-tab":g,style:{display:"flex",gap:0,marginBottom:14,borderBottom:"2px solid "+u.bdr},children:xt.filter(M=>!M.admin||B).map(M=>e.jsx("button",{"data-gc-tab":M.id,onClick:()=>{te(M.id)},style:{padding:"8px 18px",fontWeight:g===M.id?700:500,fontSize:13,color:g===M.id?u.acc:u.tx2,borderBottom:g===M.id?"2px solid "+u.acc:"2px solid transparent",background:"none",border:"none",cursor:"pointer",marginBottom:-2},children:M.l},M.id))}),g==="website"&&e.jsxs("div",{id:"gc-web-note",style:{border:"1px solid "+u.bdr,borderRadius:10,padding:"12px 16px",marginBottom:14,fontSize:13,lineHeight:1.6,color:u.tx2},children:[e.jsx("b",{style:{fontSize:14},children:"📘 Facebook and Google lead forms"}),e.jsx("p",{style:{margin:"6px 0"},children:"Leads from a Facebook Lead Ad or a Google lead form reach the CRM through Zapier and the website-intake function, the same way the website forms do."}),e.jsxs("ol",{style:{margin:"0 0 6px 18px",padding:0},children:[e.jsx("li",{children:"In Zapier, start a Zap: trigger Facebook Lead Ads (New Lead) or Google Ads (New Lead Form Entry)."}),e.jsx("li",{children:"Action: Webhooks by Zapier, POST (JSON) to /.netlify/functions/website-intake on the CRM address. Send name, phone, email, address and message."}),e.jsx("li",{children:"Add the header x-api-key. Its value is WEBSITE_ZAPIER_KEY, set in Netlify under Site settings, Environment variables. The key lives only there; never type it into the CRM or a form."}),e.jsx("li",{children:"New entries arrive as website leads on the Leads board and in the strip above. Embed code for the site forms is in the strip too."})]}),e.jsx("span",{style:{color:u.tx3,fontSize:12},children:"Full steps: docs/WEBSITE-TO-CRM.md"})]}),g==="leads"&&e.jsx(__gcStable("To",To),{title:"Lead Pipeline",desc:"First call → signed contract · Assign PM to each lead",items:rr,setItems:$r,fid:"LEAD",fields:[{k:"name",l:"Name",req:1},{k:"phone",l:"Phone"},{k:"email",l:"Email"},{k:"source",l:"How did you hear about us?",type:"select"/* patch BOOKTHREE: not needed to save a new lead */,opts:(window._gcMktSourceOpts?window._gcMktSourceOpts(rr):[{v:"",l:"— choose one —"},"Google Ads","Google Business Profile","Google organic","Facebook/Instagram Ads","Nextdoor","TikTok","Referral","Repeat customer","Yard sign","Door hanger / postcard","Event","Other"])},{k:"type",l:"Type",type:"select",opts:nd,def:"Residential Reno"},{k:"sector",l:"Property",type:"select",opts:["","Residential","Multi-Family","Commercial","Industrial"]/*MULTIFAM*/,def:""}/* patch ENVLEAD */,{k:"companyId",l:"Company",type:"select",opts:[{v:"construction",l:"🏗 Construction"},{v:"mitigation",l:"💧 Mitigation"},{v:"environmental",l:"☢️ Environmental"}],get def(){try{var f=window._gcCo&&window._gcCo.filter();return f&&f!=="all"?f:"construction"}catch(_){return"construction"}}}/* QA B7: the picked company, with names *//* patch MULTICO */,{k:"stage",l:"Stage",type:"select",opts:H5,def:"New Lead"},{k:"pm",l:"Assigned PM / estimator",type:"select",opts:["",...(window._gcPeopleOnce?window._gcPeopleOnce(An):An).filter(M=>M.active&&!(window._gcIsOfficeUser&&window._gcIsOfficeUser(M))).map(M=>M.name)]},{k:"bidDue",l:"Bid due (date & time, Central) *",type:"datetime-local"},{k:"dueToCompany",l:"Bid due to: GC / company / agency *"},{k:"dueToContact",l:"Due-to contact"},{k:"dueToEmail",l:"Contact e-mail",type:"email"},{k:"dueToPhone",l:"Contact phone",type:"tel"},{k:"submitMethod",l:"How to submit",type:"select",opts:[{v:"",l:"—"},{v:"email",l:"E-mail"},{v:"portal",l:"Portal / bid board"},{v:"sealed",l:"Sealed bid (deliver)"},{v:"in_person",l:"In person"},{v:"other",l:"Other"}]},{k:"submitWhere",l:"Submit where (e-mail / portal / address)"},{k:"dueUnknown",l:"Due info",type:"select",opts:[{v:"",l:"Known (required above)"},{v:"1",l:"Unknown yet — remind daily"}]},{k:"estVal",l:"Est $",type:"number"},{k:"address",l:"Address"},{k:"notes",l:"Notes",type:"textarea",span:2}],cols:[{k:"name",l:"Name",r:M=>e.jsxs("b",{children:[M.name,window._gcLA?window._gcLA.newTag(M,e):null]})},{k:"bidDue",l:"Bid due",r:M=>window._gcLA?window._gcLA.cell(M,e):(M.bidDue||"—")},{k:"phone",l:"Phone"},{k:"stage",l:"Stage",r:M=>e.jsx(Wa,{s:M.stage==="Won"?"approved":M.stage==="Lost"?"declined":M.stage==="New Lead"?"pending":"in_progress"})},{k:"pm",l:"PM",r:M=>M.pm||e.jsx("span",{style:{color:u.tx3},children:"—"})},{k:"type",l:"Type"},{k:"estVal",l:"Est $",r:M=>M.estVal?ue(M.estVal):"—"},{k:"address",l:"Address",r:M=>M.address?e.jsxs("a",{href:"https://maps.google.com/?q="+encodeURIComponent(M.address),target:"_blank",rel:"noreferrer",style:{color:u.acc2,fontSize:11},children:[M.address]}):"—"},{k:"date",l:"Date",r:M=>Ut(M.date)}]}),g==="bidboard"&&window.__GC_OLD_BIDBOARD__&&e.jsxs("div",{children:[e.jsxs("div",{style:{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:14},children:[e.jsxs("div",{children:[e.jsx("h1",{style:{fontSize:18,fontWeight:700,margin:0},children:"Bid Board"}),e.jsx("p",{style:{color:u.tx2,fontSize:12,margin:0},children:"Active bid opportunities · Upload plans · Assign takeoffs · Track deadlines"})]}),e.jsxs("div",{style:{display:"flex",gap:6},children:[e.jsx("input",{style:{...R,width:180},placeholder:"Search bids...",value:Q,onChange:M=>y(M.target.value)}),B&&e.jsx("button",{style:ht,onClick:()=>{w({...U}),We(null),_(!H)},children:"+ New Bid Opportunity"})]})]}),e.jsxs("div",{style:{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(100px,1fr))",gap:6,marginBottom:14},children:[(function(){
   // Compute ALL status tile counts in a single pass instead of running
   // 7 separate st.filter() scans on every render — this was the actual
   // source of the click lag on Bid Board's status filter tiles.
@@ -238461,7 +238461,7 @@ var RAKIT = { A: A, actions: actions, shown: shown, label: label, count: count, 
 W._gcRA = {
   state: function(){ return { app: app(), mode: mode(), rk: rk(), ready: ready(), phone: phone(), desk: DESK.shown, deskApp: DESK.app, vas: vas(), off: off(),
     fieldBar: (D.getElementById('gc-fh-tabs') || { getAttribute: function(){ return null; } }).getAttribute('data-ra-bar') }; },
-  app: app, mode: function(){ return mode(); }, actions: function(a, where){ return actions(a || app(), where); },
+  app: app, sheet: sheet /* patch ESTCALL */, mode: function(){ return mode(); }, actions: function(a, where){ return actions(a || app(), where); },
   bar: function(a){ return arr(BAR[a || app()]).map(function(b){ return { k: b[0], label: b[2] }; }); },
   run: run, open: deskOpen, hide: deskHide, sync: sync, paintBadge: paintBadge, more: moreSheet, label: function(id){ return A[id] ? label(id) : ''; },
   shown: function(id){ return shown(id); }   /* patch PHONEFIELD: the Field 💎 tiles use the same gate */
@@ -239609,6 +239609,7 @@ function dashHtml(a, h0){
     ((a === 'pm' || (a === 'admin' && alsoPm())) && k.shown('bids') ? (function(){ var bn = k.count('bids') || 0; return '<button type="button" class="gc-pmf-nd' + (bn ? ' hot' : '') + '" data-ra-a="bids"><span class="e">⏰</span><span class="tx"><b>' + (bn ? bn + ' bid' + (bn === 1 ? '' : 's') + ' due in 3 days' : 'Bids due') + '</b><small>My bids and their due dates</small></span><span class="go">›</span></button>'; })() : '') +
     (pausedOn() && a === 'admin' ? '<button type="button" class="gc-pmf-nd hot" data-pmf-a="m-pause"><span class="e">⏸</span><span class="tx"><b>Data-entry mode is ON</b><small>Nothing goes to customers, subs or GCs — tap to see or turn off</small></span><span class="go">›</span></button>' : '') +
     (JM.length ? '<button type="button" class="gc-pmf-nd hot" data-pmf-a="jmsg"><span class="e">💬</span><span class="tx"><b>' + JM.length + ' unread job message' + (JM.length === 1 ? '' : 's') + '</b><small>' + esc(jmJobs(JM).slice(0, 3).map(function(x){ return x.p ? s(x.p.name) : 'a job'; }).join(' · ')) + ' — tap to read</small></span><span class="go">›</span></button>' : '') +
+    (function(){ var L = estCalls(); return L.length ? '<button type="button" class="gc-pmf-nd hot" data-pmf-a="estcall"><span class="e">📞</span><span class="tx"><b>' + (L.length === 1 ? esc(L[0].label) : L.length + ' customers to call about their estimate') + '</b><small>Tap to call</small></span><span class="go">›</span></button>' : ''; })() +   /* patch ESTCALL */
     '<button type="button" class="gc-pmf-nd' + (FU.length ? ' hot' : '') + '" data-pmf-a="fu"><span class="e">📞</span><span class="tx"><b>' + (FU.length ? FU.length + ' overdue follow-up' + (FU.length === 1 ? '' : 's') : 'No overdue follow-ups') + '</b><small>Leads past their follow-up date</small></span><span class="go">›</span></button></div>';
   if (n) h += '<div class="gc-pmf-ap">' + k.apprHtml(AP.slice(0, 4)) + (n > 4 ? '<button type="button" class="gc-pmf-more" data-ra-a="appr">All ' + n + ' approvals ›</button>' : '') + '</div>';
   if (rest) h += '<div class="gc-pmf-role">' + rest + '</div>';   /* the role's own lists (🚨 Emergency leads, 📆 TPA dates, 🧾 Invoices to match) */
@@ -239684,6 +239685,12 @@ function numSheet(key){
   if (key === 'ar') return listSheet('🧾 Owed to us — ' + usd(N.ar), L.ar.sort(function(x, y){ return y.amt - x.amt; }).map(invLine), 'Nothing is owed.');
   if (key === 'bids') return listSheet('⏰ Bids due in 7 days (' + L.bids.length + ')', L.bids.map(function(l){ return leadLine(l, '<span class="gc-ra-chip o">Due ' + esc(s(l.bidDue).slice(5, 10)) + '</span>'); }), 'No bids due in the next 7 days.');
 }
+/* patch ESTCALL: the phone Home row and the list (the rule: _gcAutoIdeas.estCalls; 📞 Call notes the call by itself) */
+function estCalls(){ try { return arr(W._gcAutoIdeasUI && W._gcAutoIdeasUI.calls ? W._gcAutoIdeasUI.calls() : []); } catch (e) { return []; } }
+function estCallSheet(){ var L = estCalls(), T = '📞 Call about the estimate (' + L.length + ')', R = L.map(function(x){ var ph = s(x.phone).replace(/[^0-9+]/g, '');
+  return '<div class="gc-ra-item"><div class="t"><b>' + esc(x.name) + '</b><small>' + esc('Sent ' + x.days + ' working days ago' + (x.job && x.job !== x.name ? ' · ' + x.job : '')) + '</small></div><div class="b">' + (ph ? '<a class="gc-ra-sm pri" href="tel:' + esc(ph) + '" data-gcai-dial="' + esc(x.key) + '" style="display:inline-flex;align-items:center;justify-content:center">📞 Call</a>' : '') +
+    (x.leadId ? '<button type="button" class="gc-ra-sm" data-pmf-a="lead1" data-id="' + esc(x.leadId) + '">Open</button>' : '<button type="button" class="gc-ra-sm" data-ra-a="openjob" data-pid="' + esc(x.pid) + '">Open</button>') + '</div></div>'; });
+  return K() || !W._gcRA || !W._gcRA.sheet || !R.length ? listSheet(T, R, 'Nobody to call about an estimate. 👍') : W._gcRA.sheet(T, R.join(''), 'gc-pmf-sheet'); }   /* on a computer the phone Home was never painted: the same sheet, from the role apps */
 function fuSheet(){ var L = followUps(); return listSheet('📞 Overdue follow-ups (' + L.length + ')', L.map(function(l){ return leadLine(l, '<span class="gc-ra-chip r">Due ' + esc(fuDate(l).slice(5)) + '</span>'); }), 'No overdue follow-ups. 👍'); }
 
 /* ═════ 📅 My Schedule ═════ */
@@ -239774,6 +239781,7 @@ function formSheet(kind, x, preset){
   if (!o) return null;
   o.__pmf = { kind: kind, x: x, grp: grp };
   if (kind === 'appt') pflWire(o);   /* patch PROPFIX: a new customer already in the CRM is offered */
+  if (kind === 'appt') later(function(){ try { if (W._gcApptInfo) W._gcApptInfo.scan(); } catch (e) {} }, 0);   /* patch BOOKTHREE: “Ask at the visit” shows however the appointment was opened */
   o.addEventListener('change', function(e){
     var f = e.target && e.target.getAttribute && e.target.getAttribute('data-f');
     if (f === 'with') { var nc = o.querySelector('[data-f="newc"]'); if (nc) nc.hidden = e.target.value !== 'new'; }
@@ -239808,9 +239816,10 @@ function saveForm(o, btn){
     var aerr = x && !w && !s(x.pid) && !s(x.leadId) ? '' : apptCheck(af); if (aerr) return err(o, aerr);   /* patch APPTKEEP: an office meeting has no job */
     var rec = apptRec(af, x, base, me, at, all);
     if (w === 'new' && !x) {   /* patch PROPFIX: the new customer → a lead + a customer, the appointment on the lead (not a job) */
-      var mm = pflMatch(af.cphone, val(o, 'cemail'), af.caddr);
-      if (mm) { pflShow(o, mm); return err(o, pflSay(mm) + ' Tap “Use this one” — no second lead is made.'); }
-      var nl = pflNewLead({ name: af.cname, phone: af.cphone, email: val(o, 'cemail'), addr: af.caddr, ak: rec.apptKind, date: date, time: time, notes: notes, sched: rec.id }, me, at);
+      var mm = pflMatch(af.cphone, val(o, 'cemail'), af.caddr, af.cname, o.__pflNot);   /* patch BOOKTHREE: + the same name */
+      if (mm && !(mm.kind === 'cust' && s(o.__pflCust) === s(mm.rec.id))) { pflShow(o, mm); var mh = o.querySelector('[data-f="cmatch"]'); if (mh && mh.scrollIntoView) mh.scrollIntoView({ block: 'center' });
+        return err(o, pflSay(mm) + (mm.ask ? ' Tap “Use this one” or “Different person”.' : ' Tap “Use this one” — no second lead is made.')); }
+      var nl = pflNewLead({ name: af.cname, phone: af.cphone, email: val(o, 'cemail'), addr: af.caddr, ak: rec.apptKind, date: date, time: time, notes: notes, sched: rec.id, cust: s(o.__pflCust) }, me, at);
       rec.leadId = nl.id; rec.pid = ''; if (val(o, 'cemail')) rec.email = val(o, 'cemail'); o.setAttribute('data-pfl-lead', nl.id);
     } else if (w === 'new') cust = rec;
     up.push(rec);
@@ -239961,7 +239970,23 @@ function newLead(){
 function pflDigits(v){ var d = s(v).replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d; }
 function pflStreet(a){ var m = /^\s*(\d{1,6})\s+([A-Za-z]+)/.exec(s(a)); return m ? (m[1] + ' ' + m[2]).toLowerCase() : ''; }
 function pflLeads(){ var l = []; try { l = typeof W._gcLaLeads === 'function' ? arr(W._gcLaLeads()) : []; } catch (e) {} var c = arr(C().leads); return c.length > l.length ? c : l; }
-function pflMatch(phone, email, addr){
+/* patch BOOKTHREE (owner 12/28: "doubles are still caught: same phone, same address, same name"): the same first and last name (or company) is a question,
+   not a stop — two people can share a name; not: the ones the person already said are somebody else */
+function pflNm(v){ var n = low(v).replace(/[^a-z0-9]+/g, ' ').trim(); return /\S \S/.test(n) && n.length > 4 ? n : ''; }
+function pflMatch(phone, email, addr, name, not){
+  var r = pflStrong(phone, email, addr); if (r) return r;
+  var n = pflNm(name), st = pflStreet(addr), no = arr(not).map(s); if (!n && !st) return null;
+  var F = ['client', 'contactName', 'contact', 'customer', 'company', 'name'], has = function(x){ return !!n && (F.some(function(k){ return pflNm(x[k]) === n; }) || pflNm(s(x.firstName) + ' ' + s(x.lastName)) === n); }, free = function(k, x){ return no.indexOf(k + s(x.id)) < 0; };
+  var l = pflLeads().filter(function(x){ return x && x.deleted !== true && !x.converted && !/^(lost|dead|junk|declined|archived)$/i.test(s(x.stage || x.status)) && free('l:', x) && has(x); })[0];
+  if (l) return { kind: 'lead', rec: l, name: s(l.client || l.contactName || l.name), why: 'name', ask: true };
+  var J = arr(C().projects).filter(function(x){ return x && x.deleted !== true && !/^(lost|cancell?ed|dead|declined)$/i.test(s(x.status)) && free('j:', x) && has(x); }), done = function(x){ return /complet|closed|paid|done|archiv/i.test(s(x.status)); };
+  var p = J.filter(function(x){ return !done(x); })[0];
+  if (p) return { kind: 'job', rec: p, name: s(p.name || p.client), why: 'name', ask: true };
+  var c = arr(C().customers).filter(function(x){ return x && x.deleted !== true && !s(x.mergedInto) && free('c:', x) && (has(x) || (st && pflStreet(x.address) === st)); })[0];
+  if (c) return { kind: 'cust', rec: c, name: s(c.name || c.company) || 'a customer', why: has(c) ? 'name' : 'address', ask: true };
+  p = J[0]; return p ? { kind: 'job', rec: p, name: s(p.name || p.client), why: 'name', ask: true } : null;
+}
+function pflStrong(phone, email, addr){
   var ph = pflDigits(phone), em = low(email), st = pflStreet(addr); if (ph.length !== 10) ph = ''; if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) em = '';
   if (!ph && !em && !st) return null;
   var LP = ['phone', 'clientPhone', 'contactPhone', 'cell'], LE = ['email', 'clientEmail', 'contactEmail'], LA = ['address', 'jobAddress', 'siteAddress'];
@@ -239972,14 +239997,20 @@ function pflMatch(phone, email, addr){
   if (p) return { kind: 'job', rec: p, name: s(p.name || p.client) || 'a job', why: why(p) };
   return null;
 }
-function pflSay(m){ return 'Already in the CRM: the ' + (m.kind === 'job' ? 'job' : 'lead') + ' “' + m.name + '” has this ' + m.why + '.'; }
+function pflSay(m){ return 'Already in the CRM: the ' + (m.kind === 'job' ? 'job' : m.kind === 'cust' ? 'customer' : 'lead') + ' “' + m.name + '” has this ' + m.why + '.'; }
 function pflShow(o, m){
   var el = o.querySelector('[data-f="cmatch"]'); if (!el) return;
-  el.hidden = !m; el.innerHTML = m ? esc(pflSay(m)) + ' <button type="button" class="gc-pmf-back" data-pfl-use="' + (m.kind === 'job' ? 'j:' : 'l:') + esc(s(m.rec.id)) + '" style="margin-top:6px">Use this one</button>' : '';
+  el.hidden = !m; el.innerHTML = m ? esc(pflSay(m)) + ' <button type="button" class="gc-pmf-back" data-pfl-use="' + (m.kind === 'job' ? 'j:' : m.kind === 'cust' ? 'c:' : 'l:') + esc(s(m.rec.id)) + '" style="margin-top:6px">Use this one</button>' + (m.ask ? ' <button type="button" class="gc-pmf-back" data-pfl-not="' + (m.kind === 'job' ? 'j:' : m.kind === 'cust' ? 'c:' : 'l:') + esc(s(m.rec.id)) + '" style="margin-top:6px">Different person</button>' : '') : '';
 }
 function pflWire(o){
-  var hint = function(){ if (val(o, 'with') !== 'new') return; pflShow(o, pflMatch(val(o, 'cphone'), val(o, 'cemail'), val(o, 'caddr'))); };
-  o.addEventListener('input', function(e){ var f = e.target && e.target.getAttribute && e.target.getAttribute('data-f'); if (f === 'cphone' || f === 'cemail' || f === 'caddr') hint(); });
+  o.__pflNot = []; o.__pflCust = '';   /* patch BOOKTHREE */
+  var hint = function(){ if (val(o, 'with') !== 'new') return; var m = pflMatch(val(o, 'cphone'), val(o, 'cemail'), val(o, 'caddr'), val(o, 'cname'), o.__pflNot); if (m && m.kind === 'cust' && s(m.rec.id) === o.__pflCust) return; if (o.__pflCust) o.__pflCust = ''; pflShow(o, m); };
+  o.addEventListener('input', function(e){ var f = e.target && e.target.getAttribute && e.target.getAttribute('data-f'); if (f === 'cphone' || f === 'cemail' || f === 'caddr' || f === 'cname') hint(); });
+  o.addEventListener('click', function(e){
+    var b = e.target.closest && e.target.closest('[data-pfl-not],[data-pfl-use^="c:"]'); if (!b) return; e.preventDefault(); e.stopImmediatePropagation(); var er = o.querySelector('[data-f="err"]'); if (er) er.textContent = '';
+    if (b.hasAttribute('data-pfl-not')) { o.__pflNot.push(b.getAttribute('data-pfl-not')); hint(); return; }
+    o.__pflCust = b.getAttribute('data-pfl-use').slice(2); var el = o.querySelector('[data-f="cmatch"]'), c = arr(C().customers).filter(function(x){ return s(x.id) === o.__pflCust; })[0]; if (el) el.textContent = '✓ On the customer “' + s(c && (c.name || c.company)) + '”. No second customer is made.';
+  });
   o.addEventListener('click', function(e){
     var b = e.target.closest && e.target.closest('[data-pfl-use]'); if (!b) return;
     e.preventDefault(); e.stopPropagation();
@@ -239998,7 +240029,7 @@ function pflNewLead(f, me, at){
     stage: 'Site Visit', status: 'new', priority: 'Medium', pm: me, assignedTo: me, assignedBy: me, addedBy: me, createdBy: me, created: today(), createdAt: at, updatedAt: at, notes: f.notes || '',
     apptDate: f.date, apptTime: f.time, apptKind: low(f.ak), apptSetAt: at, apptBy: me, apptSchedId: f.sched || '' };
   var ph = pflDigits(f.phone), em = low(f.email), cust = null;
-  try { var CL = arr(C().customers); cust = CL.filter(function(c){ return c && ((ph.length === 10 && pflDigits(c.phone || c.cell) === ph) || (em && low(c.email) === em)); })[0] || null; } catch (e) {}
+  try { var CL = arr(C().customers); cust = (s(f.cust) && CL.filter(function(c){ return c && s(c.id) === s(f.cust); })[0]) || CL.filter(function(c){ return c && ((ph.length === 10 && pflDigits(c.phone || c.cell) === ph) || (em && low(c.email) === em)); })[0] || null; } catch (e) {}
   if (!cust && s(f.name)) { cust = { id: uid('CFLD_'), name: f.name, phone: f.phone, email: f.email, address: f.addr, source: 'GrayCo Field', createdBy: me, createdAt: at, updatedAt: at, leadId: lead.id }; cust._new = true; }
   if (cust) lead.customerId = s(cust.id);
   try { if (W._gcLeadSrc2) lead = W._gcLeadSrc2.atCreate(lead, 'lead', 'appointment'); } catch (e) {}   /*LEADSRC2*/
@@ -240061,7 +240092,7 @@ function onClick(ev){
     if (a === 'schedw') { SV.who = seesAll() && b.getAttribute('data-v') === 'all' ? 'all' : 'mine'; SV.view = 'week'; return openSched({ reset: true }); }
     if (a === 'itemjob') return openItemJob(b.getAttribute('data-id'), b.getAttribute('data-pid'));   /* patch FIELDSCHEDOPEN */
     if (a === 'bidev') { var bp = proj(b.getAttribute('data-pid')); if (bp && K() && K().openJob) { closeSheets(); leaveHome(); return K().openJob(bp); } return openLead(b.getAttribute('data-lead')); }   /* patch SCHEDFREEZE */
-    if (a === 'fu') return fuSheet();
+    if (a === 'fu') return fuSheet(); if (a === 'estcall') return estCallSheet();   /* patch ESTCALL */
     if (a === 'papers') { var PD = papersDue(); return listSheet('📄 Paperwork due before the job can start (' + PD.length + ')', PD.map(function(p){ var m = []; try { m = arr(W._gcHazGate.missing(p)); } catch (e) {} return '<div class="gc-ra-item"><div class="t"><b>' + esc(p.name) + '</b><small>' + esc(m.length + ' paper' + (m.length === 1 ? '' : 's') + ' not in the customer\'s hands yet (' + m.join(', ') + ')') + '</small></div><div class="b"><button type="button" class="gc-ra-sm pri" data-ra-a="openjob" data-pid="' + esc(p.id) + '">Open</button></div></div>'; }), 'Every hazard paper is in the customer\'s hands. ✓'); }
     if (a === 'num') return numSheet(b.getAttribute('data-k'));
     if (a === 'lead1') return openLead(b.getAttribute('data-id'));
@@ -240450,7 +240481,7 @@ W._gcPmField = {
   payKind: payKind, hourly: hourly, mine: function(a, b, all){ return itemsOn(a || today(), b || a || today(), !!all).map(function(x){ return x.id; }); }, canEdit: function(id){ return canEdit(sched().filter(function(y){ return s(y.id) === s(id); })[0]); },
   alsoPm: alsoPm, jm: function(){ return jmSheet(); },   /* patch APPRPHONE: 💬 the unread job messages (the To-Do approval card's action) */
   kind: function(pid){ var p = proj(pid); return p && W._gcFieldMore ? W._gcFieldMore.kind(p) : ''; }, envTypes: function(pid){ var p = proj(pid); return p ? tkTypes(p).map(function(x){ return x.id; }) : []; }, jobTypesList: function(){ return JSON.parse(JSON.stringify(tkList())); },
-  testkit: function(pid, bid){ var p = proj(pid); return p ? tkSheet(p, bid) : null; }, papers: function(pid){ var p = proj(pid); return p ? papersSheet(p) : null; }, labs: function(){ return labsPending().length; }, blocked: function(){ return blockedJobs().map(function(p){ return p.id; }); }, save: saveSched, followUps: function(){ return followUps().map(function(l){ return l.id; }); }
+  estCalls: estCallSheet, testkit: function(pid, bid){ var p = proj(pid); return p ? tkSheet(p, bid) : null; }, papers: function(pid){ var p = proj(pid); return p ? papersSheet(p) : null; }, labs: function(){ return labsPending().length; }, blocked: function(){ return blockedJobs().map(function(p){ return p.id; }); }, save: saveSched, followUps: function(){ return followUps().map(function(l){ return l.id; }); }
 };
 W._gcPmField.myJobs = function(){ return myJobs(); }; W._gcPmField.seesAll = function(){ return seesAll(); };   /* patch PHONESIMPLE: the phone pages' job picker */
 try { console.log('[GC] 📱 PM field: 🏠 Home in the middle, the home dashboard, 📅 My Schedule, ✏️ Update job (patch PMFIELD) — _gcPmField.state()'); } catch (e) {}
@@ -315686,8 +315717,8 @@ try { console.log('[GC] 👋 Customer welcome card (patch WELCOME): _gcWelcome')
 
    A. 📋 MY DAY for PM-role users (role-based, never by name): an in-CRM card at the top when a PM opens the CRM between 6 and 9 AM
       Central (admin-editable hours) on a weekday — once a day, dismissible, never a pop-up, never a text. After the window the CRM
-      opens normally; the list is still one tap away ("📋 My day"). Lines: today's appointments, estimates unsigned 3+ days,
-      overdue draws on their jobs, active jobs with no photos in 7 days.
+      opens normally; the list is still one tap away ("📋 My day"). Lines: today's appointments, customers to
+      call about their estimate (patch ESTCALL), overdue draws on their jobs, active jobs with no photos in 7 days.
    D. 💵 CASH FORECAST — admins / owners only, a card in ⚙ Admin: draws coming due in the next 14 days, past-due amounts and the
       signed contract backlog left to bill. Contracts only (green jobs): no bids, no estimates. Amounts are shown on the card only,
       never logged.
@@ -315817,7 +315848,59 @@ function isAppt(r){
   if ((s(r.vendor) || s(r.subId) || s(r.sub)) && !s(r.leadId)) return false;
   return !!(s(r.apptKind) || r.source === 'sendpm' || r.appointment === true || APPT_WORDS.test(s(r.type) + ' ' + s(r.title) + ' ' + s(r.kind)));
 }
-/* data = { projects, estimates, invoices|invs, schedule, projectDocs, gc_deleted_projects }, me = { email, name }, o = { now, ccidx } */
+/* ── patch ESTCALL (owner 12/28): "call" on working day 3 and working day 7 after an estimate went out — a line for the job's PM inside
+   the CRM (My day, the phone Home, the To-Do) from 7 AM Central. Gone once a call or an answer is noted, or the job is won, lost or on
+   hold. A call on day 3 clears it until day 7. Older than 30 days: not listed. Nothing is sent to anybody. No amounts. ── */
+var CALL_STEPS = [3, 7], CALL_OLD = 30;
+var WON_LOST = /^(approved|approved_sold|sold|active|in_progress|contract_signed.*|signed|won|contracted|scheduled|started|production|on_hold|hold|paused|converted)$/;
+function dayOff(day){   /* the days nobody works: the weekend, New Year's Day, July 4, Thanksgiving, Christmas */
+  var d = new Date(day + 'T12:00:00Z'), w = d.getUTCDay(), md = day.slice(5);
+  return w === 0 || w === 6 || md === '01-01' || md === '07-04' || md === '12-25' || (md.slice(0, 2) === '11' && w === 4 && d.getUTCDate() >= 22 && d.getUTCDate() <= 28);
+}
+function workDay(from, n){ var d = from; while (n > 0) { d = addDays(d, 1); if (!dayOff(d)) n--; } return d; }
+function workDays(from, to){ var n = 0, d = from; while (d < to) { d = addDays(d, 1); if (!dayOff(d)) n++; } return n; }
+function dayOf(v){ var t = s(v); if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t; var ms = /^\d{10,13}$/.test(t) ? (t.length > 10 ? +t : +t * 1000) : Date.parse(t); return isFinite(ms) ? central(ms).ymd : ''; }
+/* the days a call or an answer was noted on this job / lead */
+function talks(r){
+  if (!r) return [];
+  var out = [r.lastCallAt, r.lastReplyAt];
+  ['activity', 'comments', 'log', 'calls', 'followUps'].forEach(function(f){ arr(r[f]).forEach(function(h){
+    if (f === 'calls' || /^(call|phone|reply|answer|meeting)/i.test(s(h.type || h.kind)) || /\b(called|spoke|talked|voicemail|answered)\b|📞 call/i.test(s(h.text || h.note || h.body || h.msg))) out.push(h.at || h.date || h.when || h.ts || h.createdAt);
+  }); });
+  return out.map(dayOf).filter(Boolean);
+}
+function estCalls(data, me, o){
+  o = o || {}; data = data || {};
+  var c = central(o.now), today = c.ymd; if (c.hour < (o.hour == null ? 7 : o.hour)) return [];
+  var jobs = liveJobs(data), leads = arr(data.leads).filter(function(l){ return l.deleted !== true; }), best = {};
+  var jobBy = {}, leadBy = {}; jobs.forEach(function(p){ jobBy[s(p.id)] = p; }); leads.forEach(function(l){ leadBy[s(l.id)] = l; });
+  var leadOf = function(p, id){ return leadBy[s(id)] || (p && (leadBy[s(p.leadId)] || leadBy[s(p.fromLeadId)] || leads.filter(function(l){ return [l.pid, l.projectId, l.jobId].some(function(x){ return s(x) && s(x) === s(p.id); }); })[0])) || null; };
+  var put = function(e, p, l, sent){
+    var d = dayOf(sent); if (!d || (!p && !l)) return;
+    var won = p && dayOf(p.contractSignedAt || p.signedAt), extra = !!won && d > won && isActive(p) && !/hold|paused/.test(stage(p));   /* extra work priced after the job was won: still a call */
+    if (p && !extra && (isGreen(p) || isClosed(p) || isDead(p) || WON_LOST.test(stage(p)))) return;
+    if (l && !extra && (WON_LOST.test(stage(l)) || WON_LOST.test(low(l.stage).replace(/[\s-]+/g, '_')) || /lost|dead|declin|junk|archiv|hold/i.test(s(l.stage) + ' ' + s(l.status)))) return;
+    var pm = function(r){ return r ? [r.pmEmail, r.projectManagerEmail, r.pm, r.projectManager].filter(s) : []; }, who = pm(p); if (!who.length) who = pm(l); if (!who.length && e) who = [e.pm, e.estimator, e.createdBy, e.owner].filter(s).slice(0, 1);
+    if (!who.some(function(v){ return samePerson(v, me); })) return;
+    var k = p ? 'p:' + s(p.id) : 'l:' + s(l.id); if (best[k] && best[k].sent >= d) return;
+    best[k] = { sent: d, e: e, p: p, l: l };
+  };
+  arr(data.estimates).forEach(function(e){
+    if (e.deleted === true || e.archived === true || /(^|[^a-z])signed|won|accept|approved|lost|declin|void|archiv/i.test(s(e.status)) || e.signed === true || s(e.signedAt)) return;
+    if (!s(e.sentAt) && (!/sent|submitted|delivered|await/i.test(s(e.status)) || /approv/i.test(s(e.status)))) return;   /* waiting for our own approval is not sent */
+    var p = jobBy[pidOf(e)] || null; if (pidOf(e) && !p) return; put(e, p, leadOf(p, e.leadId), e.sentAt || e.submittedAt || e.deliveredAt || e.updatedAt || e.savedAt);
+  });
+  jobs.forEach(function(p){ var t = s(p.proposalSentAt) || s(p.estimateSentAt); if (t) put(null, p, leadOf(p), t); });
+  return Object.keys(best).map(function(k){
+    var b = best[k], n = workDays(b.sent, today); if (n < CALL_STEPS[0] || daysBetween(b.sent, today) > CALL_OLD) return null;
+    var step = n >= CALL_STEPS[1] ? CALL_STEPS[1] : CALL_STEPS[0], due = workDay(b.sent, step), last = talks(b.p).concat(talks(b.l)).filter(function(d){ return d >= b.sent; }).sort().pop() || '';
+    if (last && (step === CALL_STEPS[0] || last >= due)) return null;
+    var p = b.p || {}, l = b.l || {}, name = clip(p.client || p.clientName || l.client || l.contactName || l.name || p.name || 'the customer', 50);
+    return { key: k + ':' + step, id: s(b.e && b.e.id), pid: s(p.id), leadId: s(l.id), step: step, days: n, sent: b.sent, due: due, name: name, phone: s(p.clientPhone || p.phone || l.phone || l.contactPhone), job: clip(p.name || l.name, 60), label: 'Call ' + name + ' about the estimate — sent ' + n + ' working days ago' };
+  }).filter(Boolean).sort(function(a, b){ return a.due < b.due ? -1 : a.due > b.due ? 1 : 0; });
+}
+
+/* data = { projects, leads, estimates, invoices|invs, schedule, projectDocs, gc_deleted_projects }, me = { email, name }, o = { now, ccidx } */
 function myDay(data, me, o){
   o = o || {}; data = data || {};
   var now = o.now == null ? Date.now() : o.now, today = central(now).ymd;
@@ -315832,15 +315915,7 @@ function myDay(data, me, o){
     out.appts.push({ id: s(r.id), pid: p ? s(p.id) : '', time: s(r.time || r.startTime), label: (s(r.time || r.startTime) ? s(r.time || r.startTime) + ' — ' : '') + clip(r.title || r.type || 'Appointment', 60) + (p ? ' · ' + jobTag(p) : r.address ? ' · ' + clip(r.address, 50) : '') });
   });
   out.appts.sort(function(a, b){ return a.time < b.time ? -1 : a.time > b.time ? 1 : 0; });
-  arr(data.estimates).forEach(function(e){
-    if (e.deleted === true || /sign|won|accept|approved|lost|declin|void|archiv/i.test(s(e.status)) || e.signed === true || s(e.signedAt)) return;
-    if (!/sent|submitted|delivered|await|pending/i.test(s(e.status)) && !s(e.sentAt)) return;
-    var p = byId[pidOf(e)];
-    if (!((p && mineId[s(p.id)]) || [e.pm, e.estimator, e.createdBy, e.owner].some(function(v){ return samePerson(v, me); }))) return;
-    var sent = ymd(e.sentAt || e.submittedAt || e.deliveredAt || e.updatedAt || e.savedAt); if (!sent) return;
-    var d = daysBetween(sent, today); if (d < EST_DAYS) return;
-    out.estimates.push({ id: s(e.id), pid: p ? s(p.id) : '', days: d, label: '✍️ ' + clip(e.name || e.title || (p && p.name) || 'Estimate', 60) + ' — unsigned ' + d + ' days' });
-  });
+  out.estimates = estCalls(data, me, { now: now, hour: 0 });   /* patch ESTCALL: day 3 and day 7, gone once called (it was: every estimate unsigned 3+ days) */
   invoices(data).forEach(function(i){
     if (!isClientInv(i) || isDraft(i) || /^(supplier|vendor|bill|mpo)$/.test(low(i.type))) return;   /* patch ACCTWALK (3): a supplier's bill is not a draw */
     var pid = pidOf(i); if (!mineId[pid]) return;
@@ -315881,7 +315956,7 @@ function cashForecast(data, o){
 
 var API = { V: 1, TZ: TZ, DEF: DEF, EST_DAYS: EST_DAYS, PHOTO_DAYS: PHOTO_DAYS, SOON_DAYS: SOON_DAYS, central: central, weekday: weekday, windowOf: windowOf, showMorning: showMorning,
   isPmRole: isPmRole, isOwnerAdminRole: isOwnerAdminRole, samePerson: samePerson, myJob: myJob, isGreen: isGreen, isActive: isActive, isClosed: isClosed, photoIndex: photoIndex,
-  photoChip: photoChip, myDay: myDay, cashForecast: cashForecast, jobTag: jobTag, contractOf: contractOf, addDays: addDays, daysBetween: daysBetween };
+  photoChip: photoChip, myDay: myDay, estCalls: estCalls, cashForecast: cashForecast, jobTag: jobTag, contractOf: contractOf, addDays: addDays, daysBetween: daysBetween };
 if (typeof module !== 'undefined' && module.exports) module.exports = API; else root._gcAutoIdeas = API;
 })(this);
 </script>
@@ -315889,7 +315964,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = API; else 
 /* ═══ patch AUTOIDEAS (owner 12/4): 📋 My day · 💵 Cash forecast · 📷 photo nudge — the page side ═══════════════════════════════
    The rules are window._gcAutoIdeas (netlify/functions/_lib/autoideas.js, copied in just above). This block only SHOWS them:
    A. 📋 My day — a PM-role user (role, never a name) who opens the CRM inside the morning window (default 6–9 AM Central, ⚙ Admin →
-      📋 My day hours) on a weekday gets ONE card at the top, once a day: today's appointments, estimates unsigned 3+ days, overdue
+      📋 My day hours) on a weekday gets ONE card at the top, once a day: today's appointments, customers to call about their estimate (patch ESTCALL), overdue
       draws on their jobs, active jobs with no photos in 7 days. ✕ closes it; it is never a pop-up (nothing behind it is blocked).
       Outside the window the CRM opens as usual; 💎 → 📋 My day opens the same card any time. Nothing is texted or e-mailed.
    D. 💵 Cash forecast — ⚙ Admin section, owners / admins only: draws due in the next 14 days, past due, signed backlog left to bill.
@@ -315965,7 +316040,7 @@ var LAST = { why: '', day: null, shownBy: '' };
 function shownKey(){ return 'gc_ai_day_shown:' + myEmail(); }
 /* the CRM's records as the rules read them (estimates live in the page's estimate list when _crm has none) */
 function ests(){ var a = crm().estimates; if (Array.isArray(a) && a.length) return a; try { if (Array.isArray(W._gcEstimatesState)) return W._gcEstimatesState; } catch (e) {} return []; }
-function data(){ var c = crm(); return { projects: c.projects, schedule: c.schedule, invoices: c.invoices, invs: c.invs, estimates: ests(), projectDocs: c.projectDocs, gc_deleted_projects: c.gc_deleted_projects }; }
+function data(){ var c = crm(), L = c.leads; try { if (typeof W._gcLaLeads === 'function' && arr(W._gcLaLeads()).length) L = W._gcLaLeads(); } catch (e) {} return { projects: c.projects, leads: L, schedule: c.schedule, invoices: c.invoices, invs: c.invs, estimates: ests(), projectDocs: c.projectDocs, gc_deleted_projects: c.gc_deleted_projects }; }
 function build(){ return photoIdx().then(function(idx){ return AI.myDay(data(), me(), { now: nowMs(), photoIdx: on('photo_nudge') ? idx : {} }); }); }
 function goJob(pid){
   try { if (pid && typeof W._gcJobDashboard === 'function' && W.innerWidth < 900) return W._gcJobDashboard(pid); } catch (e) {}
@@ -315974,7 +316049,7 @@ function goJob(pid){
 }
 function section(t, list){
   if (!list.length) return '';
-  return '<h4>' + esc(t) + ' (' + list.length + ')</h4>' + list.map(function(x){ return '<button type="button" class="it" data-gcai-pid="' + esc(x.pid) + '">' + esc(x.label) + '</button>'; }).join('');
+  return '<h4>' + esc(t) + ' (' + list.length + ')</h4>' + list.map(function(x){ return '<button type="button" class="it" data-gcai-pid="' + esc(x.pid) + '"' + (x.key && x.step ? ' data-gcai-call="1"' : '') + '>' + esc(x.label) + '</button>'; }).join('');
 }
 function paint(d, how){
   css();
@@ -315982,13 +316057,13 @@ function paint(d, how){
   if (!box) { box = D.createElement('div'); box.id = 'gc-ai-day'; box.setAttribute('role', 'region'); box.setAttribute('aria-label', 'My day'); box.setAttribute('data-gc-keep', '1'); D.body.appendChild(box);
     box.addEventListener('click', function(ev){
       var x = ev.target && ev.target.closest && ev.target.closest('[data-gcai-x]'); if (x) { close(); return; }
-      var it = ev.target && ev.target.closest && ev.target.closest('[data-gcai-pid]'); if (it) { var pid = it.getAttribute('data-gcai-pid'); if (pid) { close(); goJob(pid); } }
+      var it = ev.target && ev.target.closest && ev.target.closest('[data-gcai-pid]'); if (it && it.hasAttribute('data-gcai-call')) { close(); openCalls(); return; } if (it) { var pid = it.getAttribute('data-gcai-pid'); if (pid) { close(); goJob(pid); } }
     });
   }
   box.setAttribute('data-gcai-how', how || '');
   var dayLbl = new Date(d.day + 'T12:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', timeZone: 'UTC' });
   box.innerHTML = '<div class="hd"><b>📋 My day — ' + esc(dayLbl) + '</b><button type="button" class="x" data-gcai-x aria-label="Close">✕</button></div>' +
-    (d.count ? section('📅 Today’s appointments', d.appts) + section('✍️ Estimates unsigned 3+ days', d.estimates) + section('💵 Overdue draws', d.draws) + section('📷 No recent photos', d.photos)
+    (d.count ? section('📅 Today’s appointments', d.appts) + section('📞 Call about the estimate', d.estimates) + section('💵 Overdue draws', d.draws) + section('📷 No recent photos', d.photos)
       : '<div class="none">Nothing waiting on you this morning. 👍</div>') +
     '<div class="ft">Open it again any time: 💎 → 📋 My day.</div>';
   return box;
@@ -316041,6 +316116,28 @@ function hubItem(panel){
   } catch (e) {}
 }
 D.addEventListener('gc-hub-open', function(e){ var p = e && e.detail && e.detail.panel; if (!p) p = D.querySelector('.gc-hub-panel'); hubItem(p); later(function(){ hubItem(p); }, 350); });
+
+/* ═══ patch ESTCALL (owner 12/28): 📞 call on working day 3 and day 7 after an estimate went out ═══
+   The rule is AI.estCalls. Shown to the job's PM only: My day, the phone Home (⚡ Needs you, only when there is one) and the To-Do.
+   Tapping 📞 Call dials and notes the call on the job (or the lead) by itself: no "I called" button. Nothing is sent to anybody. */
+var EC = { at: 0, v: [], k: null };
+function calls(){
+  if (!on('pm_my_day') || !(isPm() || realAdmin()) || !myEmail()) return [];
+  var c = crm(), n = nowMs(), k = [c.projects, c.leads, ests(), me().name]; if (EC.k && Math.abs(n - EC.at) < 60e3 && k.every(function(x, i){ return x === EC.k[i]; })) return EC.v;
+  try { EC.v = AI.estCalls(data(), me(), { now: n }); } catch (e) { EC.v = []; } EC.k = k; EC.at = n; return EC.v;
+}
+function openCalls(){ if (W._gcPmField && typeof W._gcPmField.estCalls === 'function') W._gcPmField.estCalls(); }
+function noteCall(key){
+  var x = calls().filter(function(q){ return q.key === key; })[0]; if (!x) return;
+  var at = new Date(nowMs()).toISOString(), row = { id: 'EC' + Date.now().toString(36), type: 'call', text: '📞 Called about the estimate', at: at, by: me().name || myEmail() };
+  var p = x.pid && arr(crm().projects).filter(function(q){ return q && s(q.id) === x.pid; })[0];
+  if (p && typeof W._gcxPatchJob === 'function') { W._gcxPatchJob(x.pid, { lastCallAt: at, activity: arr(p.activity).concat([row]).slice(-200) }, 'called about the estimate'); }
+  if (x.leadId && W._gcLeadsHub && W._gcLeadsHub.patchLead) W._gcLeadsHub.patchLead(x.leadId, function(l){ l.activity = arr(l.activity).concat([row]).slice(-200); l.lastCallAt = at; l.lastContact = at; });
+  EC.k = null;
+}
+D.addEventListener('click', function(ev){ var a = ev.target && ev.target.closest && ev.target.closest('[data-gcai-dial]'); if (!a) return; var it = a.closest('.gc-ra-item'); noteCall(a.getAttribute('data-gcai-dial')); if (it) later(function(){ var b = it.querySelector('.b'); if (b) b.innerHTML = '<span class="gc-ra-chip w">✓ Noted</span>'; }, 400); }, true);
+W._gcTodoExt = Array.isArray(W._gcTodoExt) ? W._gcTodoExt : [];
+W._gcTodoExt.push(function(){ return calls().map(function(x){ return { key: 'estcall:' + x.key, title: '📞 ' + x.label, sub: x.job, cat: 'leads', pid: x.pid, due: x.due, who: [me().name || myEmail()], vis: 'who', prio: 'med', act: { l: 'Call', f: openCalls } }; }); });
 
 /* ═══ E. 📷 the chip on a job ═══ */
 function chipFor(pid){
@@ -316111,7 +316208,7 @@ function addSections(){
 }
 (function as(n){ if (!addSections() && n < 120) later(function(){ as(n + 1); }, 1000); })(0);
 
-W._gcAutoIdeasUI = { check: check, open: openNow, close: close, cashHtml: cashHtml, decorateJob: decorateJob, chipFor: chipFor,
+W._gcAutoIdeasUI = { calls: calls, noteCall: noteCall, check: check, open: openNow, close: close, cashHtml: cashHtml, decorateJob: decorateJob, chipFor: chipFor,
   state: function(){ return { pm: isPm(), ownerAdmin: ownerAdmin(), role: role(), why: LAST.why, shownBy: LAST.shownBy, shownDay: lsGet(shownKey()), open: !!D.getElementById('gc-ai-day'), blocksClose: false, count: LAST.day ? LAST.day.count : null }; } };
 try { console.log('[GC] 📋 My day · 💵 Cash forecast · 📷 photo nudge (patch AUTOIDEAS): _gcAutoIdeasUI.state()'); } catch (e) {}
 })();
@@ -337289,6 +337386,9 @@ try { console.log('[GC] 📱 Send welcome text + new-hire profile chips (patch W
      2. GrayCo Field 📅 New appointment (My Schedule, Home, the phone lead page's 📅 New appointment) with a lead, or "＋ A new
         customer…" (that customer becomes a lead — its name / phone / e-mail / address boxes are this panel's);
      3. 🚀 Convert to job on the lead (Leads → the lead drawer; the job gets its customer portal link at once).
+   patch BOOKTHREE (owner 12/28): FOR AN APPOINTMENT only a name (one is enough), a phone or an e-mail and the street are needed; the rest
+   is asked at the visit: opening the appointment again shows "Ask at the visit" with what is still missing. The list below is
+   what ＋ Make it a project asks for.
    REQUIRED (only these): customer type (🏠 Homeowner · 🛡 Insurance claim · 🏢 Property manager · 🏗 Commercial / GC — pre-filled when
    the lead already says) · the name (first + last; the company for a property manager or commercial / GC) · a mobile phone OR an
    e-mail (format checked) · the job address (street, city, ZIP) · the type of work (the Leads type list). Everything else (insurance
@@ -337410,7 +337510,24 @@ function fromLead(l){
 }
 
 /* ── the check: only what the portal and the papers need ── */
-function check(v){
+var CO_WORD = /\b(inc|llc|l\.l\.c|corp|corporation|company|ltd|lp|llp|pllc|holdings|enterprises|construction|contractors|contracting|builders|properties|realty|apartments|hoa|associates|association|ministries|university|city of)\b/i, CO_WORD3 = /\S+ \S+ .*\b(church|schools?|academy|college|hospital|clinic|hotel|county|authority|department)\b/i;   /* the second list are also last names: only in a longer name */
+/* a company's name with no type picked: Commercial / GC, so nothing treats it as a homeowner */
+function settle(v){ v = Object.assign({}, obj(v)); if (!v.kind && (s(v.company) || CO_WORD.test(fullOf(v)) || CO_WORD3.test(fullOf(v)))) { v.kind = 'gc'; v.company = s(v.company) || fullOf(v); v.first = ''; v.last = ''; } return v; }
+function two(v){ return !!s(v.first) && !!s(v.last); }
+function fullOf(v){ return [s(v.first), s(v.last)].filter(Boolean).join(' '); }
+/* an appointment (patch BOOKTHREE): a name, a phone or an e-mail, the street. What is typed is still checked. */
+function checkBook(v){
+  v = obj(v); var miss = [], pOk = !!ph10(v.phone), eOk = okEmail(v.email);
+  if (!fullOf(v) && !s(v.company)) miss.push({ k: 'name', t: 'name' });
+  if (s(v.phone) && !pOk) miss.push({ k: 'phone', t: 'a 10-digit phone number' });
+  if (s(v.email) && !eOk) miss.push({ k: 'email', t: 'a valid e-mail' });
+  if (!s(v.phone) && !s(v.email)) miss.push({ k: 'contact', t: 'phone' });
+  if (!okStreet(v.street)) miss.push({ k: 'street', t: 'address' });
+  if (s(v.zip) && !okZip(v.zip)) miss.push({ k: 'zip', t: 'a 5-digit ZIP' });
+  return { ok: !miss.length, missing: miss, book: true };
+}
+function check(v, path){
+  if (path === 'sendpm' || path === 'field') return checkBook(v);
   v = obj(v); var miss = [];
   if (!KINDS.some(function(x){ return x[0] === v.kind; })) miss.push({ k: 'kind', t: 'customer type' });
   if (biz(v.kind)) { if (!s(v.company)) miss.push({ k: 'name', t: 'company name' }); }
@@ -337425,7 +337542,7 @@ function check(v){
   if (!s(v.trade)) miss.push({ k: 'trade', t: 'type of work' });
   return { ok: !miss.length, missing: miss };
 }
-function reason(c){ return c.ok ? '✓ Everything the portal and papers need is here.' : 'Booking is off until you add: ' + c.missing.map(function(m){ return m.t; }).join(', ') + '.'; }
+function reason(c){ return c.ok ? (c.book ? '✓ Ready to book.' : '✓ Everything the portal and papers need is here.') : (c.book ? 'Still needed: ' : 'Booking is off until you add: ') + c.missing.map(function(m){ return m.t; }).join(', ') + '.'; }
 
 /* ── writing back: the lead (field by field, stamped in _fe; never a blank) and its customer (empty fields only) ── */
 function fe(x, k, v, at, by){ var f = Object.assign({}, obj(x._fe)); f[k] = { v: v, at: at, by: by }; x._fe = f; }
@@ -337435,9 +337552,9 @@ function leadChanges(l, v){
     put('portalStyle', k === 'gc' ? 'gc' : k === 'pm' ? 'pm' : 'home');
     if (k === 'insurance') put('isInsurance', true);
     if (k === 'pm' && !s(l.category)) put('category', 'Property management'); }
-  var full = s(v.first) && s(v.last) ? s(v.first) + ' ' + s(v.last) : '';
-  if (biz(k)) { put('company', v.company); put('client', v.company); if (full) put('contactName', full); }
-  else if (full) { put('firstName', v.first); put('lastName', v.last); put('client', full); put('contactName', full); }
+  var full = fullOf(v);
+  if (biz(k)) { v = Object.assign({}, v, { company: s(v.company) || full }); put('company', v.company); put('client', v.company); if (full) put('contactName', full); }
+  else if (full) { put('firstName', v.first); put('lastName', v.last); if (two(v) || !s(l.client)) put('client', full); if (two(v) || !s(l.contactName)) put('contactName', full); }   /* one name never takes the place of a full one */
   if (!s(l.name) && (biz(k) ? s(v.company) : full)) put('name', biz(k) ? v.company : full);
   if (ph10(v.phone) && ph10(l.phone) !== ph10(v.phone)) put('phone', tidy(v.phone));
   if (okEmail(v.email) && low(l.email) !== low(v.email)) put('email', s(v.email));
@@ -337452,8 +337569,8 @@ function leadChanges(l, v){
 function custChanges(c, v){
   c = obj(c); var ch = {}, k = v.kind, fill = function(f, val){ val = s(val); if (val && !s(c[f])) ch[f] = val; };
   if (k) { if (low(c.type) !== low(kindLabel(k))) ch.type = kindLabel(k); if (low(c.customerType) !== low(kindLabel(k))) ch.customerType = kindLabel(k); }
-  if (biz(k)) { fill('company', v.company); fill('name', v.company); }
-  else { fill('firstName', v.first); fill('lastName', v.last); if (s(v.first) && s(v.last)) fill('name', s(v.first) + ' ' + s(v.last)); }
+  if (biz(k)) { fill('company', s(v.company) || fullOf(v)); fill('name', s(v.company) || fullOf(v)); }
+  else { fill('firstName', v.first); fill('lastName', v.last); fill('name', fullOf(v)); }
   if (ph10(v.phone) && !ph10(c.phone) && !ph10(c.mobile) && !ph10(c.cell)) ch.phone = tidy(v.phone);
   if (okEmail(v.email)) fill('email', v.email);
   if (okStreet(v.street) && !s(c.address)) ch.address = joinAddr(v);
@@ -337526,6 +337643,7 @@ var CSS = [
   '.gcai-any .gcai-g{margin-top:6px;align-items:stretch}.gcai-any .gcai-g>button{flex:0 0 auto;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid #b45309;background:#b45309;color:#fff;font:800 14px Inter,-apple-system,Arial,sans-serif;cursor:pointer}',
   '.gcai-any .gcai-g>button[disabled]{opacity:.5;cursor:default}',
   '[data-gcai-off]{opacity:.55;cursor:not-allowed!important}',
+  '.gcai-sub{margin-top:10px;font-weight:700;font-size:13px;color:#4b5563}',
   '.gcai-hid{display:none!important}'
 ].join('\n');
 function css(){ if (D.getElementById('gcai-css')) return; var st = D.createElement('style'); st.id = 'gcai-css'; st.textContent = CSS; (D.head || D.documentElement).appendChild(st); }
@@ -337538,8 +337656,44 @@ function stateFor(key, path, leadId, seed){
 }
 function rowCls(c, k){ return c.missing.some(function(m){ return m.k === k || (k === 'contact' && (m.k === 'phone' || m.k === 'email')); }) ? ' miss' : ''; }
 function inp(P, f, ph, extra, bad){ return '<input data-gcai-f="' + f + '" value="' + esc(P.v[f]) + '" placeholder="' + esc(ph) + '" aria-label="' + esc(ph) + '"' + (bad ? ' class="e"' : '') + (extra || '') + '>'; }
+function rowKind(P, c, note){
+  return '<div class="gcai-r' + rowCls(c, 'kind') + '" data-gcai-row="kind"><div class="gcai-l">Customer type</div><div class="gcai-k" role="group" aria-label="Customer type">'
+    + KINDS.map(function(k){ return '<button type="button" data-gcai-kind="' + k[0] + '" aria-pressed="' + (P.v.kind === k[0]) + '">' + k[1] + ' ' + k[2] + '</button>'; }).join('')
+    + '</div>' + (note ? '<div class="gcai-n">' + note + '</div>' : '') + '</div>';
+}
+function rowTrade(P, c, bad){
+  var v = P.v, T = trades(); if (s(v.trade) && T.indexOf(v.trade) < 0) T = [v.trade].concat(T);
+  return '<div class="gcai-r' + rowCls(c, 'trade') + '" data-gcai-row="trade"><label for="gcai-t-' + esc(P.key) + '">Type of work</label><select id="gcai-t-' + esc(P.key) + '" data-gcai-f="trade"' + (bad ? ' class="e"' : '') + '><option value="">— pick the work —</option>'
+    + T.map(function(t){ return '<option' + (t === v.trade ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '</select></div>';
+}
+/* patch BOOKTHREE: the appointment's own panel: three things, then what can wait */
+function htmlBook(P){
+  var v = P.v, c = check(v, P.path), has = function(k){ return c.missing.some(function(m){ return m.k === k; }); };
+  var h = '<div class="gcai-h">✅ Before you book <small>name, phone and address are enough</small></div>';
+  if (biz(v.kind)) h += '<div class="gcai-r' + rowCls(c, 'name') + '" data-gcai-row="name"><label>Company</label>' + inp(P, 'company', 'Company name', ' autocomplete="organization"', has('name')) + '</div>';
+  else h += '<div class="gcai-r' + rowCls(c, 'name') + '" data-gcai-row="name"><div class="gcai-l">Name</div><div class="gcai-g">' + inp(P, 'first', 'First name', ' autocomplete="given-name"', has('name')) + inp(P, 'last', 'Last name', ' autocomplete="family-name"', has('name')) + '</div></div>';
+  h += '<div class="gcai-r' + rowCls(c, 'contact') + '" data-gcai-row="contact"><div class="gcai-l">Phone (or e-mail)</div><div class="gcai-g">'
+    + inp(P, 'phone', 'Mobile phone', ' type="tel" inputmode="tel" autocomplete="tel"', has('phone') || has('contact')) + inp(P, 'email', 'E-mail', ' type="email" inputmode="email" autocomplete="email"', has('email')) + '</div></div>';
+  h += '<div class="gcai-r' + (has('street') || has('zip') ? ' miss' : '') + '" data-gcai-row="addr"><div class="gcai-l">Address</div>' + inp(P, 'street', 'Street (123 Main St)', ' autocomplete="address-line1"', has('street'))
+    + '<div class="gcai-g" style="margin-top:6px">' + inp(P, 'city', 'City', ' autocomplete="address-level2"') + '<span class="gcai-st">' + inp(P, 'state', 'ST', ' maxlength="2" autocomplete="address-level1"') + '</span><span class="gcai-zip">' + inp(P, 'zip', 'ZIP', ' inputmode="numeric" maxlength="10" autocomplete="postal-code"', has('zip')) + '</span></div></div>';
+  h += '<div class="gcai-why' + (c.ok ? ' ok' : '') + '" data-gcai-why role="status" aria-live="polite">' + esc(P.skip ? '⚠ Booking anyway (' + P.skip.reason + ') — logged on the lead.' : reason(c)) + '</div>';
+  h += '<div class="gcai-sub" data-gcai-wait>If you know it now. If not, it is asked at the visit:</div>' + rowKind(P, c) + rowTrade(P, c);
+  return h;
+}
+/* patch BOOKTHREE: the appointment is opened again: what is still missing, nothing else (✓ Save changes keeps it) */
+function askOf(v){ var a = []; if (!s(v.kind)) a.push('kind'); if (!biz(v.kind) && !(s(v.first) && s(v.last))) a.push('name'); if (!ph10(v.phone) || !okEmail(v.email)) a.push('contact'); if (!okStreet(v.street) || !s(v.city) || !okZip(v.zip)) a.push('addr'); if (!s(v.trade)) a.push('trade'); return a; }
+function htmlVisit(P){
+  var v = P.v, c = { missing: [] }, has = function(k){ return P.ask.indexOf(k) >= 0; }, h = '<div class="gcai-h">🏠 Ask at the visit <small>still missing for this customer</small></div>';
+  if (has('kind')) h += rowKind(P, c);
+  if (has('name')) h += '<div class="gcai-r" data-gcai-row="name"><div class="gcai-l">Name</div><div class="gcai-g">' + inp(P, 'first', 'First name', ' autocomplete="given-name"') + inp(P, 'last', 'Last name', ' autocomplete="family-name"') + '</div></div>';
+  if (has('contact')) h += '<div class="gcai-r" data-gcai-row="contact"><div class="gcai-l">Phone and e-mail</div><div class="gcai-g">' + inp(P, 'phone', 'Mobile phone', ' type="tel" inputmode="tel" autocomplete="tel"') + inp(P, 'email', 'E-mail', ' type="email" inputmode="email" autocomplete="email"') + '</div></div>';
+  if (has('addr')) h += '<div class="gcai-r" data-gcai-row="addr"><div class="gcai-l">Address</div>' + inp(P, 'street', 'Street (123 Main St)', ' autocomplete="address-line1"') + '<div class="gcai-g" style="margin-top:6px">' + inp(P, 'city', 'City', ' autocomplete="address-level2"') + '<span class="gcai-st">' + inp(P, 'state', 'ST', ' maxlength="2" autocomplete="address-level1"') + '</span><span class="gcai-zip">' + inp(P, 'zip', 'ZIP', ' inputmode="numeric" maxlength="10" autocomplete="postal-code"') + '</span></div></div>';
+  if (has('trade')) h += rowTrade(P, c);
+  return h + '<div class="gcai-n">Fill in what you find out, then tap ✓ Save changes.</div>';
+}
 function html(P){
-  var v = P.v, c = check(v), has = function(k){ return c.missing.some(function(m){ return m.k === k; }); };
+  if (P.path === 'visit') return htmlVisit(P); if (P.path !== 'convert') return htmlBook(P);
+  var v = P.v, c = check(v, P.path), has = function(k){ return c.missing.some(function(m){ return m.k === k; }); };
   var h = '<div class="gcai-h">✅ Before you book <small>only what the customer’s portal and papers need</small></div>';
   h += '<div class="gcai-r' + rowCls(c, 'kind') + '" data-gcai-row="kind"><div class="gcai-l">Customer type</div><div class="gcai-k" role="group" aria-label="Customer type">'
     + KINDS.map(function(k){ return '<button type="button" data-gcai-kind="' + k[0] + '" aria-pressed="' + (v.kind === k[0]) + '">' + k[1] + ' ' + k[2] + '</button>'; }).join('')
@@ -337585,12 +337739,12 @@ function newcSeed(o){ var g = function(f){ var el = o.querySelector('[data-f="' 
   return { kind: '', first: nm.first, last: nm.last, company: '', phone: g('cphone'), email: g('cemail'), street: pa.street, city: pa.city, state: pa.state, zip: pa.zip, trade: '' }; }
 function mirrorNewc(o, P){
   var v = P.v, set = function(f, val){ var el = o.querySelector('[data-f="' + f + '"]'); if (!el || el.value === val) return; el.value = val; try { el.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {} };
-  set('cname', biz(v.kind) ? s(v.company) : [s(v.first), s(v.last)].filter(Boolean).join(' ')); set('cphone', s(v.phone)); set('cemail', s(v.email)); set('caddr', joinAddr(v));
+  set('cname', biz(v.kind) ? s(v.company) || fullOf(v) : fullOf(v)); set('cphone', s(v.phone)); set('cemail', s(v.email)); set('caddr', joinAddr(v));
 }
 function hideNewc(o, on){ NEWC.forEach(function(f){ var el = o.querySelector('[data-f="' + f + '"]'); if (el) el.classList.toggle('gcai-hid', !!on); }); var hint = o.querySelector('[data-f="newc"] .gc-pmf-hint:not([data-f])'); if (hint) hint.classList.toggle('gcai-hid', !!on); }
 
 function gateBtn(btn, P){
-  if (!btn) return; var c = check(P.v), off = !c.ok && !P.skip;
+  if (!btn || P.path === 'visit') return; var c = check(P.v, P.path), off = !c.ok && !P.skip;
   if (off) { btn.disabled = true; btn.setAttribute('data-gcai-off', '1'); btn.setAttribute('title', reason(c)); btn.setAttribute('aria-describedby', 'gcai-why-' + P.key); }
   else if (btn.hasAttribute('data-gcai-off')) { btn.disabled = false; btn.removeAttribute('data-gcai-off'); btn.removeAttribute('title'); btn.removeAttribute('aria-describedby'); }
 }
@@ -337609,18 +337763,18 @@ function mount(P, host, place, btn){
   gateBtn(btn, P);
   return el;
 }
-function paint(el, P){ var c = check(P.v); el.innerHTML = html(P); el.classList.toggle('bad', !c.ok); var w = el.querySelector('[data-gcai-why]'); if (w) w.id = 'gcai-why-' + P.key; }
+function paint(el, P){ var c = P.path === 'visit' ? { ok: true } : check(P.v, P.path); el.innerHTML = html(P); el.classList.toggle('bad', !c.ok); var w = el.querySelector('[data-gcai-why]'); if (w) w.id = 'gcai-why-' + P.key; }
 /* light refresh on typing: classes, the reason line, the button — the boxes are not redrawn (focus stays) */
 function refresh(el){
-  var P = el.__P; if (!P) return; var c = check(P.v), has = function(k){ return c.missing.some(function(m){ return m.k === k; }); };
+  var P = el.__P; if (!P || P.path === 'visit') return; var c = check(P.v, P.path), has = function(k){ return c.missing.some(function(m){ return m.k === k; }); };
   el.classList.toggle('bad', !c.ok);
   var rows = { kind: has('kind'), name: has('name'), contact: has('contact') || has('phone') || has('email'), addr: has('street') || has('city') || has('zip'), trade: has('trade') };
   Object.keys(rows).forEach(function(k){ var r = el.querySelector('[data-gcai-row="' + k + '"]'); if (r) r.classList.toggle('miss', rows[k]); });
-  var bad = { first: has('name') && !s(P.v.first), last: has('name') && !s(P.v.last), company: has('name'), phone: has('phone') || has('contact'), email: has('email') || has('contact'), street: has('street'), city: has('city'), zip: has('zip'), trade: has('trade') };
+  var bad = { first: has('name') && !s(P.v.first), last: has('name') && !s(P.v.last), company: has('name'), phone: has('phone') || has('contact'), email: has('email') || (has('contact') && !c.book), street: has('street'), city: has('city'), zip: has('zip'), trade: has('trade') };
   Object.keys(bad).forEach(function(f){ var i = el.querySelector('[data-gcai-f="' + f + '"]'); if (i) i.classList.toggle('e', bad[f]); });
   var w = el.querySelector('[data-gcai-why]'); if (w) { w.textContent = P.skip ? '⚠ Booking anyway (' + P.skip.reason + ') — logged on the lead.' : reason(c); w.classList.toggle('ok', c.ok); }
   var any = el.querySelector('[data-gcai-anybox]');
-  if ((!!any) !== (!c.ok && !P.skip && isOwnerAdmin())) { var a0 = D.activeElement, inEl = a0 && el.contains(a0), fq = inEl && a0.getAttribute('data-gcai-f'), cr = null; try { cr = inEl ? a0.selectionStart : null; } catch (x) {}
+  if (!c.book && (!!any) !== (!c.ok && !P.skip && isOwnerAdmin())) { var a0 = D.activeElement, inEl = a0 && el.contains(a0), fq = inEl && a0.getAttribute('data-gcai-f'), cr = null; try { cr = inEl ? a0.selectionStart : null; } catch (x) {}
     paint(el, P); if (fq) { var nf = el.querySelector('[data-gcai-f="' + fq + '"]'); if (nf) try { nf.focus(); if (cr != null && nf.setSelectionRange) nf.setSelectionRange(cr, cr); } catch (x) {} } }
   gateBtn(el.__btn && el.__btn.isConnected ? el.__btn : findBtn(P), P);
   if (P.path === 'field' && el.__o && /^new:/.test(P.key)) mirrorNewc(el.__o, P);
@@ -337635,10 +337789,10 @@ function wire(el){
     var t = e.target, P = el.__P; if (!P || !t) return;
     if (t.hasAttribute('data-gcai-reason')) { P.reason = t.value; var g = el.querySelector('[data-gcai-go]'); if (g) g.disabled = s(P.reason).length < 3; return; }
     var f = t.getAttribute('data-gcai-f'); if (!f) return;
-    P.v[f] = t.value; P.focus = '[data-gcai-f="' + f + '"]'; try { P.caret = t.selectionStart; } catch (x) { P.caret = null; }
+    P.v[f] = t.value; P.touched = true; P.focus = '[data-gcai-f="' + f + '"]'; try { P.caret = t.selectionStart; } catch (x) { P.caret = null; }
     refresh(el);
   });
-  el.addEventListener('change', function(e){ var t = e.target, P = el.__P; var f = t && t.getAttribute && t.getAttribute('data-gcai-f'); if (!P || !f) return; P.v[f] = t.value;
+  el.addEventListener('change', function(e){ var t = e.target, P = el.__P; var f = t && t.getAttribute && t.getAttribute('data-gcai-f'); if (!P || !f) return; if (P.v[f] !== t.value) P.touched = true; P.v[f] = t.value;
     if (f === 'phone' && ph10(t.value)) { P.v.phone = tidy(t.value); t.value = P.v.phone; }
     if (f === 'state') { P.v.state = s(t.value).toUpperCase(); t.value = P.v.state; }
     refresh(el); syncApptAddr(P); });
@@ -337646,12 +337800,13 @@ function wire(el){
   el.addEventListener('click', function(e){
     var b = e.target && e.target.closest && e.target.closest('button'); if (!b || !el.contains(b)) return;
     var P = el.__P; if (!P) return;
-    if (b.hasAttribute('data-gcai-kind')) { e.preventDefault(); e.stopPropagation(); var k = b.getAttribute('data-gcai-kind'); P.v.kind = k;
+    if (b.hasAttribute('data-gcai-kind')) { e.preventDefault(); e.stopPropagation(); var k = b.getAttribute('data-gcai-kind'); if (P.path !== 'convert' && P.v.kind === k) k = ''; P.touched = true; P.v.kind = k;
+      if (P.path !== 'convert') { if (biz(k) && !s(P.v.company)) P.v.company = fullOf(P.v); else if (!biz(k) && !fullOf(P.v) && s(P.v.company)) { var n1 = splitName(P.v.company); P.v.first = n1.first; P.v.last = n1.last; } }   /* patch BOOKTHREE: the typed name moves along; a second tap takes the type off */
       P.focus = null; paint(el, P); refresh(el); return; }
     if (b.hasAttribute('data-gcai-any')) { e.preventDefault(); e.stopPropagation(); P.open = true; P.focus = '[data-gcai-reason]'; paint(el, P); var r = el.querySelector('[data-gcai-reason]'); if (r) try { r.focus(); } catch (x) {} return; }
     if (b.hasAttribute('data-gcai-x')) { e.preventDefault(); e.stopPropagation(); P.open = false; paint(el, P); return; }
     if (b.hasAttribute('data-gcai-go')) { e.preventDefault(); e.stopPropagation(); if (!isOwnerAdmin() || s(P.reason).length < 3) return;
-      P.skip = { reason: s(P.reason).slice(0, 300), missing: check(P.v).missing.map(function(m){ return m.t; }), path: P.path, at: nowIso(), by: myName() };
+      P.skip = { reason: s(P.reason).slice(0, 300), missing: check(P.v, P.path).missing.map(function(m){ return m.t; }), path: P.path, at: nowIso(), by: myName() };
       STATS.overrides++; paint(el, P); var btn = findBtn(P); gateBtn(btn, P); if (btn) { try { btn.click(); } catch (x) {} } return; }
   });
 }
@@ -337681,6 +337836,9 @@ function scanField(){
     if (!o.__gcaiSeen && o.getAttribute('data-pmf-sheet') === 'form') { o.__gcaiSeen = 1; watch(o); later(scan, 300); later(scan, 1200); }   /* the form may draw itself again (its lists came in): the panel goes back */
     var fc = fieldCtx(o); if (!fc) return;
     var btn = o.querySelector(PATHS.field.btn), cur = o.querySelector('.gcai');
+    var vl = fc.isNew ? null : leadById(o.__pmf.x.leadId);   /* patch BOOKTHREE: the visit */
+    if (vl) { var vP = stateFor('visit:' + s(vl.id) + ':' + sheetKey(o), 'visit', s(vl.id), fromLead(vl)); if (!vP.ask) vP.ask = askOf(vP.v);
+      if (vP.ask.length) { var va = o.querySelector('[data-f="err"]') || btn; if (va) mount(vP, o, function(el){ va.parentNode.insertBefore(el, va); }, btn); return; } }
     if (!fc.isNew || !(fc.leadId || fc.fresh)) { if (cur) cur.remove(); hideNewc(o, false); ungateBtn(btn); return; }
     var l = fc.leadId ? leadById(fc.leadId) : null; if (fc.leadId && !l) { if (cur) cur.remove(); ungateBtn(btn); return; }
     var P = stateFor(fieldKey(fc), 'field', fc.leadId, fc.fresh ? newcSeed(o) : fromLead(l));
@@ -337724,21 +337882,36 @@ var BYPASS = null;
 function pathOfBtn(b){
   if (b.matches(PATHS.sendpm.btn)) { var id = landLeadId(), l = leadById(id); return l ? { path: 'sendpm', P: PANELS['spm:' + s(l.id)] || stateFor('spm:' + s(l.id), 'sendpm', s(l.id), fromLead(l)), leadId: s(l.id) } : null; }
   if (b.matches(PATHS.convert.btn)) { var cid = drawerLeadId(), cl = leadById(cid); if (!cl || jobOfLead(cl)) return null;   /* a lead that is a job already: Convert just opens it */
-    var cP = PANELS['cv:' + cid] || stateFor('cv:' + cid, 'convert', cid, fromLead(cl)), cm = check(cP.v).missing;
+    var cP = PANELS['cv:' + cid] || stateFor('cv:' + cid, 'convert', cid, fromLead(cl)), cm = check(cP.v, 'convert').missing;
     /* only the phone / e-mail missing: the existing "📇 Add the customer's phone or e-mail first" box (patch CCCONTACT2) asks for it */
     if (!cP.skip && cm.length && W._gcLeadContact && cm.every(function(m){ return m.k === 'contact'; }) && !s(cP.v.phone) && !s(cP.v.email)) return null;
     return { path: 'convert', P: cP, leadId: cid }; }
   var o = b.closest('.gc-pmf-sheet'), fc = o && b.matches(PATHS.field.btn) ? fieldCtx(o) : null;
+  if (fc && !fc.isNew) { var vl = leadById(o.__pmf.x.leadId), vP = vl && PANELS['visit:' + s(vl.id) + ':' + sheetKey(o)]; return vP && vP.touched ? { path: 'visit', o: o, P: vP, leadId: s(vl.id) } : null; }   /* patch BOOKTHREE */
   if (!fc || !fc.isNew || !(fc.leadId || fc.fresh)) return null;
   if (fc.leadId && !leadById(fc.leadId)) return null;
   return { path: 'field', o: o, fresh: fc.fresh, P: PANELS[fieldKey(fc)] || stateFor(fieldKey(fc), 'field', fc.leadId, fc.fresh ? newcSeed(o) : fromLead(leadById(fc.leadId))), leadId: fc.leadId };
 }
+/* patch BOOKTHREE: what was found out at the visit goes on the lead (and the empty fields of its job), then the form's own save goes on */
+function saveVisit(e, b, g){
+  var v = {}, P = g.P, bad = (s(P.v.phone) && !ph10(P.v.phone) && 'the phone needs 10 digits') || (s(P.v.email) && !okEmail(P.v.email) && 'the e-mail is not complete') || (s(P.v.zip) && !okZip(P.v.zip) && 'the ZIP needs 5 digits');
+  if (bad) { stop(e); var er = g.o.querySelector('[data-f="err"]'); if (er) er.textContent = 'Ask at the visit: ' + bad + '.'; return; }
+  v = settle(P.v); P.touched = false;
+  var wb = writeBack(g.leadId, v, null, 'asked at the visit'), l = leadById(g.leadId), pj = l && ((s(l.pid) && liveProj(l.pid)) || jobOfLead(l));
+  if (pj) { var ch = jobFields(pj, l, v, nowIso(), myName()); if (!ch.type && !s(pj.type) && kindType(v.kind)) ch.type = kindType(v.kind); Object.keys(ch).forEach(function(f){ if (/^(leadId|fromLeadId|status|statusLog|graycoOrigin|createdVia)$/.test(f) || OWNF.indexOf(f) >= 0 || (pj[f] != null && s(pj[f]) !== '' && !visitMay(f, pj, v))) delete ch[f]; }); if (Object.keys(ch).length) saveProj(pj.id, ch); }
+  if (!wb.changed) return;
+  stop(e);
+  wb.promise.then(function(){ later(function(){ var nb = g.o.isConnected ? g.o.querySelector(PATHS.field.btn) : null; if (!nb) return; BYPASS = { el: nb, until: Date.now() + 3000 }; nb.disabled = false; try { nb.click(); } catch (x) {} }, 200); });
+}
+/* a value of the job that the visit may complete: the first name only → the full name, the street only → the whole address */
+function visitMay(f, p, v){ var a = low(p[f]); if (/^(client|contactName)$/.test(f)) { var n = low(biz(v.kind) ? s(v.company) : fullOf(v)); return n !== a && (n.indexOf(a + ' ') === 0 || a === low(fullOf(v))); } if (f === 'address') return low(joinAddr(v)).indexOf(a) === 0; if (f === 'type') return !s(p.trade) && s(p.type) === kindType(s(p.custKind)); return false; }
 function stop(e){ e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation(); }
 function guard(e){
   var t = e.target, b = t && t.closest ? t.closest(PATHS.sendpm.btn + ',' + PATHS.convert.btn + ',.gc-pmf-sheet ' + PATHS.field.btn) : null; if (!b) return;
   if (BYPASS && BYPASS.el === b && Date.now() < BYPASS.until) { BYPASS = null; return; }
   var g = pathOfBtn(b); if (!g) return;
-  var P = g.P, c = check(P.v);
+  if (g.path === 'visit') return saveVisit(e, b, g);   /* patch BOOKTHREE */
+  var P = g.P, c = check(P.v, P.path);
   if (!c.ok && !P.skip) {
     stop(e); STATS.blocked++;
     if (g.path === 'convert') CONVERT_ASK[g.leadId] = true;
@@ -337747,7 +337920,7 @@ function guard(e){
     if (el) { try { el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } catch (x) {} var f = el.querySelector('.miss input.e,.miss select.e,.miss button'); if (f) try { f.focus({ preventScroll: true }); } catch (x) {} }
     return;
   }
-  STATS.booked++;
+  STATS.booked++; if (g.path !== 'convert') { P = Object.assign({}, P, { v: settle(P.v) }); }   /* patch BOOKTHREE: a company's name is a company */
   if (g.path === 'field' && g.fresh) {
     /* a new customer: the field form makes the lead (and the customer) from the boxes the panel filled; the rest is written onto it */
     mirrorNewc(g.o, P);
@@ -337785,8 +337958,8 @@ function jobFields(p, l, v, at, by){
   put('fromLeadId', s(l.id)); put('leadId', s(l.id)); if (s(l.customerId) && !s(p.customerId)) put('customerId', s(l.customerId));   /* the lead's customer (CUSTALL links by it — no second customer) */
   if (k) { put('custKind', k); put('customerType', kindLabel(k)); put('clientType', kindLabel(k)); put('portalStyle', k === 'gc' ? 'gc' : k === 'pm' ? 'pm' : 'home');
     put('isInsurance', k === 'insurance'); if (k === 'gc') { put('isCommercial', true); put('gcJob', true); } if (k === 'pm') put('isCommercial', true); }
-  var full = s(v.first) && s(v.last) ? s(v.first) + ' ' + s(v.last) : '', who = biz(k) ? s(v.company) : full;
-  if (who) put('client', who); if (biz(k) && full) put('contactName', full); else if (full) { put('firstName', v.first); put('lastName', v.last); put('contactName', full); }
+  var full = fullOf(v), who = biz(k) ? s(v.company) || full : full;
+  if (who && (biz(k) || two(v) || !s(p.client))) put('client', who); if (biz(k) && full && full !== who) put('contactName', full); else if (full && !biz(k)) { put('firstName', v.first); put('lastName', v.last); if (two(v) || !s(p.contactName)) put('contactName', full); }
   if (ph10(v.phone)) put('clientPhone', tidy(v.phone)); if (okEmail(v.email)) put('clientEmail', s(v.email));
   if (okStreet(v.street)) { put('address', joinAddr(v)); put('street', v.street); put('city', v.city); put('state', s(v.state).toUpperCase()); put('zip', v.zip); }
   if (s(v.trade)) { put('trade', v.trade); put('workType', v.trade); if (k !== 'insurance') put('type', v.trade); }
@@ -337796,6 +337969,7 @@ function jobFields(p, l, v, at, by){
   if (!s(p.createdVia)) ch.createdVia = 'lead appointment';
   return ch;
 }
+function kindType(k){ return k === 'homeowner' ? 'Residential Reno' : k === 'insurance' ? 'Insurance Claim' : biz(k) ? 'Commercial Reno' : ''; }
 function saveProj(id, ch){ return mine(function(){ return saveProj0(id, ch); }); }
 function saveProj0(id, ch){
   var f = function(p){ return p && s(p.id) === s(id) ? Object.assign({}, p, ch, { updatedAt: nowIso() }) : p; };
@@ -337827,6 +338001,7 @@ function ensureJob(id, v, why){
     var ch = jobFields(pj, leadById(id) || l, obj(v), at, by);
     /* a job that was there already: only its empty fields (and the lead link) — its stage and its own values stay */
     if (!made) Object.keys(ch).forEach(function(f){ if (f !== 'fromLeadId' && f !== 'leadId' && (f === 'status' || f === 'statusLog' || f === 'graycoOrigin' || OWNF.indexOf(f) >= 0 || (pj[f] != null && s(pj[f]) !== ''))) delete ch[f]; });
+    if (made && !s(obj(v).trade)) ch.type = kindType(obj(v).kind);   /* patch BOOKTHREE: not known yet stays empty (the inbox says Commercial, and a homeowner would then never get the welcome text) */
     if (Object.keys(ch).length) saveProj(pid, ch);
     linkSched(id, pid);
     saveLead(id, function(x){ x.pid = pid; if (!s(x.inboxState)) x.inboxState = 'job';
