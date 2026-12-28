@@ -94711,7 +94711,9 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
   /* patch SHOWPASS: lists whose joined copy (made by the upload pass) has something the screen does not show yet */
   var _show={};
   function _unseen(key, val){ try{ var cur=window._crm && window._crm[key==='invs'?'invoices':key], m={}; if(!Array.isArray(cur) || !Array.isArray(val)) return; cur.forEach(function(r){ if(r && r.id!=null) m[r.id]=String(r.updatedAt||''); });
-    if(val.some(function(r){ return r && r.id!=null && (!(r.id in m) || String(r.updatedAt||'')>m[r.id]); })) _show[key]=1; }catch(e){} }
+    if(val.some(function(r){ return r && r.id!=null && (!(r.id in m) || String(r.updatedAt||'')>m[r.id]); })){ _show[key]=1; _showSoon(0); } }catch(e){} }
+  /* patch SHOWNOW: on the screen at once, from this computer's own disk (nothing is asked for); while a refresh runs, a moment later */
+  function _showSoon(n){ setTimeout(function(){ try{ if(!Object.keys(_show).length || window.__GC_IS_TYPING__) return; if(_busy){ if(n<20) _showSoon(n+1); return; } pullMerge(true); }catch(e){} }, n ? 250 : 0); }
 
   // PUSH: upload any list that changed locally (merged with cloud first so it only adds).
   /* APPLAG: one pass at a time (every 12 s; on one bar a pass takes longer — measured, 4–5 passes at once, each reading and
@@ -94759,7 +94761,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
   }
 
   // PULL: fetch every list and MERGE into local (never overwrite).
-  async function pullMerge(){
+  async function pullMerge(own){   /* patch SHOWNOW: own === true: only what this computer has on its disk already, no request */
     if(_busy) return; _busy=true;
     var cr=creds(); if(!cr.u||!cr.k){ _busy=false; return; }
     try{
@@ -94776,7 +94778,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
       var _url = cr.u+'/rest/v1/gc_kv?select=key,updated_at&key=in.('+_mine.map(function(k){ return '"'+k+'"'; }).join(',')+')';
       var _urlAll = _url;
       if(_since){ var _sl = Date.parse(_since); _url += '&updated_at=gt.'+encodeURIComponent(_sl ? new Date(_sl - 600000).toISOString() : _since); }   /* patch SHOWPASS: 10 minutes back, not 3 */   /* patch LATELAND: 3 minutes back (time stamps only; a version laid in already is not downloaded again) */
-      var r=await fetch(_url,{headers:hdr(cr.k)});
+      var r=own===true ? { ok:true, text:async function(){ return '[]'; } } : await fetch(_url,{headers:hdr(cr.k)});
       // The incremental query can be rejected by the database (HTTP 400) if the
       // saved watermark is malformed or the column type changed. When that
       // happens the body is empty, so parsing it threw "Unexpected end of
@@ -94811,7 +94813,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
       }
       /* patch DATALOAD: now the changed lists themselves, one at a time. One that did not come (or waits for its minute over the hourly
          cap) keeps our place where it was, so it is asked for again next time — nothing is skipped */
-      var _late = false;
+      var _late = own===true;   /* patch SHOWNOW: our place stays */
       if(Array.isArray(rows)){
         var _heads = rows; rows = [];
         for(var _hi=0; _hi<_heads.length; _hi++){
