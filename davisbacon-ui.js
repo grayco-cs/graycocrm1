@@ -36,10 +36,13 @@ function proj(pid){ return arr(crm().projects).filter(function(p){ return s(p.id
 
 /* payroll weeks or papers are on this job (what this page knows: the weeks it read, the pay-hold list, the filed PDFs) */
 function hasPapers(pid){ pid = s(pid); if (!pid) return false; var J = S.jobs[pid], h = H.v && H.v[pid];
+  var P = proj(pid), sv = J && J.on ? J : h; if (sv && P && C.cfgOf(P).on !== false && (s(sv.first) || !stateOf(P).on)) return true;   /* the server says it is on (weeks were opened, or it knows a bid this page does not): a bill can be held for it */
   return !!(J && (arr(J.packets).length || arr(J.files).length)) || !!(h && Object.keys(h.subs || {}).some(function(k){ return arr(h.subs[k].weeks).length; })) || arr(crm().projectDocs).concat(arr(W._gcProjectDocs)).some(function(x){ return !!x.davisPacket && s(x.pid) === pid; }); }
 /* owner 12/28: Davis-Bacon only on public jobs (davisbacon-core.js showFor: the words, or the lead it came from); a job that is on or has papers always shows it */
-function shows(p){ var x = ctxOf(p); x.papers = hasPapers(p && p.id); return C.showFor(p, x); }
-function looks(p){ return C.looksPublic(p, ctxOf(p)); }
+function shows(p){ var x = lookCtx(p); x.papers = hasPapers(p && p.id) || stateOf(p).on; return C.showFor(p, x); }
+function looks(p){ return C.looksPublic(p, lookCtx(p)); }
+/* the job's customer was changed but the link (customerId) still names the old one: for what is SHOWN the record with the name on the job counts */
+function lookCtx(p){ var x = ctxOf(p), c = x.customer, n = low(p && p.client); if (c && n && low(c.name) !== n && low(c.company) !== n) x.customer = C.customerOf({ client: p.client }, crm().customers) || c; return x; }
 /* the Type of a job that is already here is changed (Edit Project; any other screen through _gcxPatchJob) */
 W._gcDavisRetype = C.retype;
 W._gcDavisType = function(z, type){ return C.retype(z, type, proj(z && z.id)); };
@@ -50,7 +53,8 @@ var ASKED = {};
 W._gcDavisField = function(e, re, z, De, R){
   try {
     if (!e || !z || !canSet()) return null;
-    var saved = proj(z.id), d = C.cfgOf(z);   /* saved: turned on by a person = the box stays while they turn it off */
+    var saved = proj(z.id), d = C.cfgOf(z); if (saved && s(z.customerId) && low(saved.client) !== low(z.client)) z = Object.assign({}, z, { customerId: '' });   /* another customer typed: the old link says nothing (the form keeps its own values) */
+      /* saved: turned on by a person = the box stays while they turn it off */
     if (!shows(z) && !(saved && C.cfgOf(saved).on === true)) {
       if (z.id && !ASKED[z.id] && d.on !== false && (s(d.contractNo) || s(d.wdNo) || s(d.firstWeek) || arr(d.classes).length)) { ASKED[z.id] = 1; if (sees() || jobPm(z.id)) load(z.id).then(function(){ if (hasPapers(z.id)) De(function(St){ return Object.assign({}, St); }); }); }   /* it was set up once: are weeks open? then the box comes back */
       return null;
@@ -63,7 +67,7 @@ W._gcDavisField = function(e, re, z, De, R){
     var lab = function(l, kid){ return el('label', { style: { display: 'block', fontSize: 11, color: '#64748b', minWidth: 0 } }, [el('span', { style: { display: 'block', marginBottom: 3 } }, l), kid]); };
     var kids = [
       el('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } }, [
-        el('b', { style: { fontSize: 13 } }, 'Davis-Bacon (certified payroll)'), bt(st.on, true, 'On'), bt(!st.on, false, 'Off'),
+        el('b', { style: { fontSize: 13 } }, 'Davis-Bacon (certified payroll)'), el('span', { style: { display: 'inline-flex', gap: 8 } }, [bt(st.on, true, 'On'), bt(!st.on, false, 'Off')]),
         el('span', { 'data-db-why': '1', style: { fontSize: 12, color: '#64748b' } }, (st.on ? 'On' : 'Off') + (lk && lk.on ? ' — it looks like a public job (' + lk.why + '). Turn it on if this job needs certified payroll' : st.by === 'auto' ? ' by itself — ' + st.why : ' — ' + st.why)) ])];
     if (st.on) {
       var cl = Array.isArray(d.classes) ? d.classes : [], need = C.needs(d), t = d.sendTo || {};
@@ -83,7 +87,7 @@ W._gcDavisField = function(e, re, z, De, R){
       kids.push(el('button', { type: 'button', 'data-db-cadd': '1', onClick: function(){ set({ classes: cl.concat([{ name: '', rate: '', fringe: '' }]) }); }, style: { marginTop: 8, border: '1px solid #cbd5e1', background: '#fff', borderRadius: 8, padding: '6px 12px', cursor: 'pointer', fontSize: 12, fontWeight: 700 } }, '+ Add a classification'));
       if (need.length) kids.push(el('div', { 'data-db-need': '1', style: { marginTop: 8, fontSize: 12, color: '#92400E' } }, 'Needs info: ' + need.join(' · ')));
     }
-    return el('div', { 'data-gc-davis-field': '1', style: { gridColumn: '1 / -1', border: '1px solid #e2e8f0', borderRadius: 10, padding: 10 } }, kids);
+    return el('div', { 'data-gc-davis-field': '1', style: { gridColumn: '1 / -1', boxSizing: 'border-box', width: '100%', maxWidth: 'calc(100vw - 62px)' /* the form's columns run off a phone's edge: this box does not */, border: '1px solid #e2e8f0', borderRadius: 10, padding: 10 } }, kids);
   } catch (x) { return null; }
 };
 
