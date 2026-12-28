@@ -374,6 +374,15 @@ if (!process.argv.includes('--no-browser')) {
     const r = await call(pmFn, { action: 'staff-pm', cid: 'CUPM' }, OFFICE);
     assert.ok(r.data.profile.budget.some(b => /Roof inspection/.test(b.item) && b.amount === 2500), JSON.stringify(r.data.profile.budget));
   });
+  await t('phone: a tap beside a half-written request keeps it; beside an empty one closes it', async () => {
+    if (await pg.$('#pmx-back')) await pg.click('#pmx-back');
+    await pg.click('#pmx-work'); await pg.waitForSelector('.pmx-ov textarea');
+    const beside = () => pg.evaluate(() => document.querySelector('.pmx-ov').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    await pg.fill('.pmx-ov textarea', 'Gutter came down behind building 2'); await beside(); await sleep(200);
+    assert.strictEqual(await pg.$eval('.pmx-ov textarea', e => e.value), 'Gutter came down behind building 2');
+    await pg.click('[data-pmx-close]'); await pg.waitForSelector('.pmx-ov', { state: 'detached' });
+    await pg.click('#pmx-work'); await pg.waitForSelector('.pmx-ov textarea'); await beside(); await pg.waitForSelector('.pmx-ov', { state: 'detached', timeout: 3000 });
+  });
   await t('phone: the page was left open; GrayCo answers a request; she looks again → the new state shows without closing the page', async () => {
     await pg.waitForSelector('[data-pmx-req]'); await sleep(500);
     const L = store(), it = L.find(x => x.status !== 'declined' && !(x.pmx && x.pmx.type === 'emergency')); assert.ok(it);
@@ -381,6 +390,7 @@ if (!process.argv.includes('--no-browser')) {
     const was = await pg.$eval('[data-pmx-reqs]', e => e.innerText);
     await pg.evaluate(() => { const o = Date.now; Date.now = () => o() + 36e5; document.dispatchEvent(new Event('visibilitychange')); });
     await pg.waitForFunction(w => { const e = document.querySelector('[data-pmx-reqs]'); return e && e.innerText !== w; }, was, { timeout: 8000 });
+    put('gc_portal_requests', L); try { C._reset(); } catch (e) {}
   });
   await t('phone: the CRM 🏢 Property manager card (Customer 360) — properties, budget, requests, jobs, the board reply box; 💬 Messages lists the board', async () => {
     if (await pg.$('#pmx-back')) await pg.click('#pmx-back');

@@ -123,7 +123,8 @@ function card(kids, attrs){ return h('section', Object.assign({ class: 'card' },
 function sheet(id, title, kids){
   var ov = h('div', { class: 'pmx-ov', id: id, role: 'dialog', 'aria-modal': 'true' });
   var sh = h('div', { class: 'pmx-sheet' }, [h('button', { type: 'button', class: 'pmx-x', 'data-pmx-close': '1', text: T('close'), on: { click: function(){ close(); } } }), h('h2', { text: title })].concat(kids));
-  ov.appendChild(sh); ov.addEventListener('click', function(e){ if (e.target === ov) close(); });
+  var typed = false; sh.addEventListener('input', function(){ typed = true; }); sh.addEventListener('change', function(){ typed = true; });
+  ov.appendChild(sh); ov.addEventListener('click', function(e){ if (e.target === ov && !(typed && sh.querySelector('input,textarea,select'))) close(); });   /* a slip beside a half-written form never throws it away: Close does */
   function close(){ try { ov.remove(); } catch (e) {} document.body.style.overflow = ''; }
   document.body.appendChild(ov); document.body.style.overflow = 'hidden';
   return { el: sh, close: close };
