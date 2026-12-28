@@ -59,22 +59,29 @@ function clean(v){
    'word'); a style's url('a.png'); and words such as only, onsite, once stay letter for letter. */
 var WS = '(?:\\s|\\\\+[ntrf])*', ONW = '(?:^|[^?&\\w-]|\\\\[ntrf])on(?!(?:ly|ce|to|es?|line|set|site|going|wards?|board|ions?|yx|shore|stage|us|sale|hand|call|demand|street|screen|top)\\b)[a-z]{3,24}' + WS + '=';
 var ON = new RegExp(ONW, 'i'), ONG = new RegExp('(' + ONW.slice(0, -1) + ')=', 'gi'), JSW = 'javascript'.replace(/[a-z](?=[a-z])/g, '$&' + WS) + WS, JS = new RegExp(JSW + ':', 'i'), JSG = new RegExp('(' + JSW + '):', 'gi');
-var ENT = /&(?:#0*(?:9|10|13|58|6[5-9]|[78]\d|90|9[7-9]|1[01]\d|12[0-2])(?!\d)|#x0*(?:9|a|d|3a|[46][1-9a-f]|[57][0-9a])(?![0-9a-f])|colon|tab|newline)/i;
-function hid(v){ if (!ENT.test(v)) return false; return JS.test(v.replace(/&(?:#(x?)([0-9a-f]{1,8});?|(colon|tab|newline);)/gi, function(m, x, n, w){ var c = w ? (/colon/i.test(w) ? 58 : 10) : parseInt(n, x ? 16 : 10); return c < 32 ? '' : c < 128 ? String.fromCharCode(c) : ' '; })); }
+/* signs written as a code (&#39; &lpar;): a button's command reads them as the sign itself */
+var SGN = { colon: ':', tab: '\t', newline: '\n', apos: "'", lpar: '(', rpar: ')', grave: '`', lsqb: '[', lbrack: '[', rsqb: ']', rbrack: ']', lcub: '{', lbrace: '{', rcub: '}', rbrace: '}', equals: '=', plus: '+', sol: '/', semi: ';', comma: ',', ast: '*', midast: '*', period: '.', excl: '!', verbar: '|', vert: '|', quest: '?', percnt: '%', lowbar: '_', dollar: '$' }, SN = Object.keys(SGN).join('|');
+var ENT = new RegExp('&(?:#0*(?:9|10|13|39|4\\d|58|59|6[15-9]|[789]\\d|1[01]\\d|12[0-5])(?!\\d)|#x0*(?:9|a|d|2[789a-f]|3[abd]|[4-7][0-9a-f])(?![0-9a-f])|(?:' + SN + ');)', 'i'), ENTG = new RegExp('&(?:#(x?)([0-9a-f]{1,8});?|(' + SN + ');)', 'gi');
+function read(v){ return v.replace(ENTG, function(m, x, n, w){ if (w) return /^(tab|newline)$/i.test(w) ? '' : SGN[w.toLowerCase()]; var c = parseInt(n, x ? 16 : 10); return c < 32 ? '' : c < 128 ? String.fromCharCode(c) : ' '; }); }
+/* 0 = nothing hidden in such codes, 1 = an address that runs, 2 = the end of a button's text */
+function hid(v){ if (!ENT.test(v)) return 0; var d = read(v); return JS.test(d) ? 1 : brk(d, 0) >= 0 && brk(d, 0) !== brk(v, 0) ? 2 : 0; }
 /* where a quote ends the text and a command follows that also ends itself: the place of the quote, or -1 */
-var QT = /'(?:\s|\\+[ntr])*(?:[)\]}][\s)\]}]*;|[)\]}]*[-+*\/|&?^%,:<>=]+\s*[\w$.\[\]]+\s*(?:\((?!e?s\))|`))/g, DO = /`|=|[\w$\])]\s*\(/g, END = /(?:^|[^:])\/\/|\/\*|<!--/g, ENDQ = /[)`;}\]]\s*"/g;
+var QT = /'(?:\s|\\+[ntr])*(?:[)\]}][\s)\]}]*;|[)\]}]*(?:[-+*\/|&?^%,:<>=]+|in(?:stanceof)?\b)[\s(!~]*(?:[\w$.\[\],]+[\s)]*(?:\((?!e?s\))|`|=(?!=))|[\w$.]*(?:\[[^\[\]]{0,99}\])+[\s)]*\()|\/\*)/g, DO = /`|=|[\w$\])]\s*\(/g, END = /(?:^|[^:])\/\/|\/\*|<!--/g, ENDQ = /[)`;}\]]\s*"/g;
 function lastAt(re, v){ var m, i = -1; re.lastIndex = 0; while ((m = re.exec(v))) i = re.lastIndex; return i; }
 function brk(v, from){
   var m, w = null, till = -1, tillq = -1; QT.lastIndex = from || 0;
   while ((m = QT.exec(v))) {
     var i = m.index; QT.lastIndex = i + 1;
-    if (w === null) { w = v.replace(/\b(?:url|format|local)\(\s*'[^'()`]*'\s*\)/gi, function(x){ return x.replace(/[^]/g, 'x'); }); var q = w.lastIndexOf("'"), t = /[(\[{,;+\-*\/=|&?:!~<>^%]\s*$/.test(w.slice(Math.max(0, q - 40), q)) ? q : -1; var go = lastAt(DO, w); till = Math.min(go, Math.max(lastAt(END, w), t)); tillq = Math.min(go, lastAt(ENDQ, w)); }
+    if (w === null) { w = v.replace(/\b(?:url|format|local)\(\s*'[^'()`]*'\s*\)/gi, function(x){ return x.replace(/[^]/g, 'x'); }); var q = w.lastIndexOf("'"), t = /(?:[(\[{,;+\-*\/=|&?:!~<>^%]|\bin(?:stanceof)?)\s*$/.test(w.slice(Math.max(0, q - 40), q)) ? q : -1; var go = lastAt(DO, w); till = Math.min(go, Math.max(lastAt(END, w), t)); tillq = Math.min(go, lastAt(ENDQ, w)); }
     if (i >= till && i >= tillq) return -1; if (w.charAt(i) === "'" && (i < till || /^'(?:\s|\\+[ntr])*[)\]}]/.test(m[0]))) return i;
   }
   return -1;
 }
+/* q: 1 = quotes too, 2 = quotes, but not the ones written as a code (the words of an e-mail page), 0 = leave the quotes */
 function soft(v, q){
-  v = v.replace(/<(?=\/?(?:script|iframe|object|embed)\b)/gi, '\u2039').replace(ONG, '$1\uA78A').replace(JSG, '$1\uA789'); if (hid(v)) v = v.replace(/&/g, '\uFF06');
+  v = v.replace(/<(?=\/?(?:script|iframe|object|embed)\b)/gi, '\u2039').replace(ONG, '$1\uA78A').replace(JSG, '$1\uA789'); var h = hid(v);
+  if (h > 1 && q === 1) { v = v.replace(/&(?:#0*39(?!\d);?|#x0*27(?![0-9a-f]);?|apos;)/gi, '\u2019'); h = hid(v); if (h > 1) v = v.replace(ENTG, function(m){ return '\uFF06' + m.slice(1); }); }
+  if (h === 1) v = v.replace(/&/g, '\uFF06');
   if (q) for (var i = brk(v, 0), n = 0; i >= 0 && n < 500; i = brk(v, i + 1), n++) v = v.slice(0, i) + '\u2019' + v.slice(i + 1);
   return v;
 }
