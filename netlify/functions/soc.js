@@ -165,7 +165,7 @@ async function mmOps(op, body, who, headers){
   if (op === 'mm_team') { const data = await M.crmData(['projects', 'schedule', 'gc_deleted_projects']); const f = String(body.from || '').slice(0, 10), t2 = String(body.to || '').slice(0, 10); return reply(200, headers, { ok: true, items: MM.teamSchedule(data, f, t2) }); }   /* MMJOBS */
   if (op === 'ba_picks') return reply(200, headers, Object.assign({ ok: true }, await require('./_lib/bapicks.js').load({ M: M })));   /* patch BAPICKS: built safe — city + job tail, no customer, address or money */
   if (op === 'mm_file') {
-    const ref = String(body.ref || ''); const data = await M.crmData(['projects', 'gc_photos', 'gc_deleted_projects']), doc = await M.readDoc(), ix = await require('./_lib/mmphotos.js').index(M);
+    const ref = String(body.ref || ''); const data = await M.crmData(['projects', 'gc_photos', 'gc_deleted_projects']), doc = await M.readDoc(), ix = await require('./_lib/mmphotos.js').index().catch(function(){ return { refs: {} }; });
     let testi = []; try { testi = (await require('./bid-inbox.js')._lib.kvGet('gc_x10_testimonials')) || []; } catch (e) {}
     if (!ix.refs[ref] /* patch MKTPHOTOS */ && !MM.allowedRefs(data, doc, Array.isArray(testi) ? testi : (testi.list || []))[ref]) return reply(403, headers, { ok: false, error: 'That file is not part of marketing.' });
     const url = await M.signRef(ref, 3600); return reply(url ? 200 : 404, headers, { ok: !!url, url: url });

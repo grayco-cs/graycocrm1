@@ -11,7 +11,7 @@
    their "updated_at" changed (asked on every call), so a deleted photo is gone at once and page 2 costs next to nothing.
    Never writes. Amounts typed into a caption are masked before they are searched or sent. */
 const SEC = { all: 1, active: 1, done: 1 };
-const KEYS = ['projects', 'gc_photos', 'gc_deleted_projects', 'leads'];
+const KEYS = ['projects', 'gc_photos', 'gc_deleted_projects', 'leads'], PIECES = 24;
 const TAGS = ['Before', 'During', 'Damage', 'After', 'Punch'];
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
@@ -47,7 +47,7 @@ function jobsOf(base){
   const lx = leadIndex(base.leads), out = [];
   arr(base.projects).forEach(function(p){ const j = p && live[s(p.id)]; if (!j || j.used) return; j.used = 1; const L = leadIds(p, lx), cc = ccIds(p);
     L.forEach(function(id){ const l = lx.by[id]; if (l) ccIds(Object.assign({}, l, { id: '' })).forEach(function(x){ if (cc.indexOf(x) < 0) cc.push(x); }); });
-    const mask = MM().maskMoney, name = mask(j.name), address = mask(j.address);
+    const mask = MM().maskDollar, name = mask(j.name), address = mask(j.address);
     out.push({ id: j.id, name: name, address: address, sec: sectionOf(p), leads: L, cc: cc, find: low([name, mask(j.client), address, j.type, j.po, j.pm].join(' ')) }); });
   return out;
 }
@@ -63,7 +63,7 @@ function build(base, rows){
     .forEach(function(r){
       const jid = s(r.jobId), k = r.hash ? jid + '|' + r.hash : r.srcHash ? jid + '|s' + r.srcHash : ''; if (k && seen[k]) { [r.ref, r.thumbRef].forEach(function(f){ if (/^sb:/.test(s(f))) refs[s(f)] = 1; }); return; } if (k) seen[k] = 1; if (r.srcHash && r.hash) seen[jid + '|s' + r.srcHash] = 1;
       const big = only([r.annotatedRef, r.ref]);
-      put({ id: s(r.id), at: s(r.at || r.takenAt || r.addedAt), jobs: owner[jid].slice(), tag: s(r.tag), note: mask(r.note || r.caption).slice(0, 200), by: s(r.by || r.byName), small: only([r.thumbRef].concat(r.annotatedRef && !r.thumbRef ? [r.annotatedRef] : [], [r.ref])), big: big, why: !big.length && !s(r.thumbRef) ? 'phone' : r.qArchive ? 'away' : '' }); });
+      put({ id: s(r.id), at: s(r.at || r.takenAt || r.addedAt), jobs: owner[jid].slice(), tag: MM().maskDollar(r.tag), note: mask(r.note || r.caption).slice(0, 200), by: s(r.by || r.byName), small: only([r.thumbRef].concat(r.annotatedRef && !r.thumbRef ? [r.annotatedRef] : [], [r.ref])), big: big, why: !big.length && !s(r.thumbRef) ? 'phone' : r.qArchive ? 'away' : '' }); });
   const CP = require('./cc-photos.js');
   jobs.forEach(function(j, i){ j.cc.forEach(function(c){ const row = rows[c]; if (!row || !Array.isArray(row.ph)) return;
     CP.unpackRow(row).forEach(function(x){ const web = https(x.web); if (!x.id || !web) return; const ok = function(f){ return /^[0-9a-f]{64}\.(jpe?g|png|webp)$/.test(s(f)) ? 'sb:crm-files/' + f : ''; };
@@ -85,15 +85,28 @@ async function values(keys){
   await Promise.all(part.map(async function(p){ const r = await fetch(sbUrl() + '/rest/v1/gc_kv?select=key,value&key=in.(' + p.map(function(k){ return '"' + encodeURIComponent(k) + '"'; }).join(',') + ')', { headers: H() }); if (!r.ok) throw new Error('gc_kv read ' + r.status); arr(await r.json()).forEach(function(x){ if (x && x.key) { let v = x.value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } out[x.key] = v; } }); }));
   return out;
 }
-async function index(M){
-  const st = await stamps(KEYS.concat(KEYS.map(function(k){ return k + '__manifest'; }))), sig = function(k){ return (st[k] || '') + '|' + (st[k + '__manifest'] || ''); };
+/* a big list may be kept in pieces (<key>__manifest + <key>__chunkN, the newer of the two counts; the _lib/mkt.js rule). Strict: a read that
+   failed or a piece that is missing is an error ("Try again"), never an empty list that would then be kept in memory */
+async function lists(need, st){
+  const one = await values(need.concat(need.map(function(k){ return k + '__manifest'; }))), out = {};
+  for (const k of need) {
+    const m = one[k + '__manifest'];
+    if (!(m && m.chunked && +m.count > 0 && (one[k] === undefined || s(st[k + '__manifest']) >= s(st[k])))) { out[k] = one[k] == null ? [] : one[k]; continue; }
+    const names = Array.from({ length: Math.min(+m.count, 200) }, function(_, i){ return k + '__chunk' + i; }), v = await values(names); let all = [];
+    names.forEach(function(x){ if (!Array.isArray(v[x])) throw new Error(k + ': a piece is missing'); all = all.concat(v[x]); }); out[k] = all;
+  }
+  return out;
+}
+async function index(){
+  const pc = function(k){ return Array.from({ length: PIECES }, function(_, i){ return k + '__chunk' + i; }); }, st = await stamps([].concat.apply([], KEYS.map(function(k){ return [k, k + '__manifest'].concat(pc(k)); })));
+  const sig = function(k){ return [k, k + '__manifest'].concat(pc(k)).map(function(x){ return st[x] || ''; }).join('|'); };
   const need = KEYS.filter(function(k){ return C.st[k] !== sig(k) || !(k in C.v); }); let fresh = !C.ix;
-  if (need.length) { const d = await M.crmData(need); need.forEach(function(k){ C.v[k] = d[k]; C.st[k] = sig(k); }); fresh = true; C.ccAt = 0; }
+  if (need.length) { const d = await lists(need, st); C.ix = null; /* made again below; also when the next read fails */ need.forEach(function(k){ C.v[k] = d[k]; C.st[k] = sig(k); }); fresh = true; C.ccAt = 0; }
   if (Date.now() - C.ccAt > 60000) {   /* the CompanyCam index: written by the server every 15 minutes */
     const seen = {}; jobsOf(C.v).forEach(function(j){ j.cc.forEach(function(c){ seen[c] = 1; }); });
     const ids = Object.keys(seen), cs = ids.length ? await stamps(ids.map(function(c){ return 'ccidx:' + c; })) : {}, get = ids.filter(function(c){ return cs['ccidx:' + c] && C.ccSt[c] !== cs['ccidx:' + c]; });
-    if (get.length) { const rows = await values(get.map(function(c){ return 'ccidx:' + c; })); get.forEach(function(c){ C.cc[c] = rows['ccidx:' + c] || null; C.ccSt[c] = cs['ccidx:' + c]; }); fresh = true; }
-    Object.keys(C.cc).forEach(function(c){ if (!cs['ccidx:' + c]) { delete C.cc[c]; delete C.ccSt[c]; fresh = true; } });
+    if (get.length) { const rows = await values(get.map(function(c){ return 'ccidx:' + c; })); C.ix = null; get.forEach(function(c){ C.cc[c] = rows['ccidx:' + c] || null; C.ccSt[c] = cs['ccidx:' + c]; }); fresh = true; }
+    Object.keys(C.cc).forEach(function(c){ if (!cs['ccidx:' + c]) { delete C.cc[c]; delete C.ccSt[c]; C.ix = null; fresh = true; } });
     C.ccAt = Date.now();
   }
   if (fresh) C.ix = build(C.v, C.cc);
@@ -126,7 +139,7 @@ async function freshCC(L, big){
 
 /* ── what soc.js answers ── */
 async function list(M, b){
-  const ix = await index(M), f = SEC[b.f] ? b.f : 'all', q = low(b.q).slice(0, 120), one = s(b.job), n = Math.max(1, Math.min(120, Math.floor(+b.n) || 60)), skip = Math.max(0, Math.floor(+b.skip) || 0);
+  const ix = await index(), f = SEC[b.f] ? b.f : 'all', q = low(b.q).slice(0, 120), one = s(b.job), n = Math.max(1, Math.min(120, Math.floor(+b.n) || 60)), skip = Math.max(0, Math.floor(+b.skip) || 0);
   const J = ix.jobs, hit = J.map(function(j){ return !q || j.find.indexOf(q) >= 0; }), oi = one ? ix.at[one] : -1, c = { all: 0, active: 0, done: 0 }, L = [];
   ix.photos.forEach(function(p){
     if (one && (oi == null || p.jobs.indexOf(oi) < 0)) return; const js = one ? [oi] : p.jobs, m = p.find.indexOf(q) >= 0 ? js : js.filter(function(i){ return hit[i]; }); if (!m.length) return;
@@ -138,15 +151,15 @@ async function list(M, b){
 }
 /* links for photos of the list, by photo (ids) — or, for a page opened before this, by file (refs) */
 async function files(M, b){
-  const ix = await index(M), big = b.big === true, out = { ok: true, urls: {}, byId: {}, why: {} };
+  const ix = await index(), big = b.big === true, out = { ok: true, urls: {}, byId: {}, why: {} };
   const L = (Array.isArray(b.ids) ? b.ids : []).slice(0, 60).map(function(x){ return ix.by[s(x)]; }).filter(Boolean), again = b.again === true;
-  if (L.length) { const cc = again ? L.filter(function(p){ return p.cc; }) : []; out.byId = Object.assign(await links(M, L.filter(function(p){ return cc.indexOf(p) < 0; }), big), cc.length ? await freshCC(cc, big) : {}); L.forEach(function(p){ if (!out.byId[p.id]) out.why[p.id] = p.why || 'gone'; }); }
+  if (L.length) { const cc = again ? L.filter(function(p){ return p.cc; }).slice(0, 12) : []; out.byId = Object.assign(await links(M, L.filter(function(p){ return cc.indexOf(p) < 0; }), big), cc.length ? await freshCC(cc, big) : {}); L.forEach(function(p){ if (!out.byId[p.id]) out.why[p.id] = p.why || 'gone'; }); }
   const refs = (Array.isArray(b.refs) ? b.refs : []).map(String).slice(0, 60).filter(function(r){ return ix.refs[r]; }); if (refs.length) out.urls = await sign(M, refs);
   return out;
 }
 /* the jobs; slim: how many photos, the newest day, the newest and the newest "after" picture of each instead of every photo */
 async function jobsFull(M, b){
-  const ix = await index(M), jobs = MM().jobsFull(C.v);
+  const ix = await index(), jobs = MM().jobsFull(C.v);
   if (b.slim) { const ph = {}; ix.photos.forEach(function(p){ p.jobs.forEach(function(i){ const k = ix.jobs[i].id, x = ph[k] = ph[k] || [0, p.at, '', '']; x[0]++; if (!x[2] && p.small.length) x[2] = p.id; if (!x[3] && p.tag === 'After' && p.small.length) x[3] = p.id; }); }); if (b.slim !== 2) jobs.forEach(function(j){ delete j.notes; }); return { ok: true, jobs: jobs, ph: ph, photos: [] }; }
   const all = MM().photosAll(C.v).sort(function(a, x){ return a.at < x.at ? 1 : -1; }), out = []; let size = JSON.stringify(jobs).length; for (const p of all) { size += JSON.stringify(p).length + 1; if (size > 4.5e6) break; out.push(p); }   /* an answer stays under the 6 MB a function may send */
   return { ok: true, jobs: jobs, photos: out };
