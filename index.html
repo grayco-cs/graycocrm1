@@ -147581,7 +147581,7 @@ function SyncList(key, store){
     L.loaded = Promise.all([iall(store).catch(function(){ return []; }), iget('meta', 'dirty:' + key).catch(function(){ return null; }), iget('meta', 'seen:' + key).catch(function(){ return null; })]).then(function(x){
       x[0].forEach(function(r){ if (r && r.id) L.map[r.id] = r; });
       L.dirty = !!(x[1] && x[1].v); L.seen = (x[2] && x[2].v) || '';
-      if (L.dirty) L.schedule(3000);
+      if (L.dirty) { L.mine(); L.schedule(3000); }
       emit(key);
     });
     return L.loaded;
@@ -147591,10 +147591,11 @@ function SyncList(key, store){
     if (prev && stampOf(prev) >= t) t = new Date(Date.parse(stampOf(prev)) + 1).toISOString();
     rec.updatedAt = t; L.map[rec.id] = rec;
     var w = iput(store, rec).catch(function(){});
-    if (!rec._local) L.markDirty();
+    if (!rec._local) { L.mine(); L.markDirty(); }
     if (!quiet) emit(key);
     return w.then(function(){ return rec; });
   };
+  L.mine = function(){ try { if (window.__gcFG && window.__gcFG.person) window.__gcFG.person(key); } catch (e) {} };   /* patch PHOTOBACK: a person's own change goes up later too (no signal then) */
   L.markDirty = function(){ L.dirty = true; L.gen++; iput('meta', { k: 'dirty:' + key, v: true }).catch(function(){}); L.schedule(900); };
   L.schedule = function(ms){ if (L.pushT) clearTimeout(L.pushT); L.pushT = later(L.push, ms); };
   function H(c, extra){ return Object.assign({ apikey: c.k, Authorization: 'Bearer ' + c.k }, extra || {}); }
@@ -147617,9 +147618,9 @@ function SyncList(key, store){
     if (put.length) { iputMany(store, put).catch(function(){}); emit(key); }
     return put.length;
   };
-  L.ahead = function(list){
+  L.ahead = function(list, who){
     var by = {}; arr(list).forEach(function(r){ if (r && r.id) by[r.id] = stampOf(r); });
-    return L.all().some(function(r){ return !r._local && (!(r.id in by) || stampOf(r) > by[r.id]); });
+    return L.all().some(function(r){ return !r._local && (!who || (r.byKey || r.fromKey || r.from) === who) && (!(r.id in by) || stampOf(r) > by[r.id]); });
   };
   L.push = function(){
     L.pushT = null;
@@ -147660,7 +147661,7 @@ function SyncList(key, store){
         if (!cl) return;
         L.absorb(cl.list); L.lastPull = Date.now();
         L.seen = cl.at || st; iput('meta', { k: 'seen:' + key, v: L.seen }).catch(function(){});
-        if (L.ahead(cl.list)) L.markDirty();
+        if (L.ahead(cl.list)) { if (L.ahead(cl.list, myKey())) L.mine(); L.markDirty(); }
       });
     }).catch(function(){}).then(function(){ L.pulling = false; });
   };
