@@ -296656,6 +296656,14 @@ function unpaidRegRow(r){ return { srcInvId: r.id, pid: r.pid, payee: r.sub || r
    otherwise the latest payment is edited. Resolves {ok, entry} | {ok:false, error}. */
 /* patch PAYFIT: a person's change is later than everything on the bill he looks at, also when the computer that saved it last has a fast clock */
 function laterThan(r){ var now = nowIso(), top = arr(r.payHistory).reduce(function(m, h){ var x = s(h.at); return x > m ? x : m; }, s(r.updatedAt)), t = Date.parse(top); return t && t >= Date.parse(now) ? new Date(t + 1).toISOString() : now; }
+/* patch PAYWORDS: x = the bill on the screen now, r = as it was at the click, y = r with the payment on it. Words that changed since the click and that the payment did not touch stay; money fields: y's */
+var MONEYISH = /pay|paid|balance|amt|amount|total|status|approv|void|check|register|updatedAt|savedAt|^id$|^_/i;
+function wordsNow(x, r, y){
+  if (x === r) return y; var o = null, j = function(v){ return JSON.stringify(v); };
+  Object.keys(x).forEach(function(k){ if (MONEYISH.test(k) || j(x[k]) === j(r[k]) || j(y[k]) !== j(r[k])) return; o = o || Object.assign({}, y); o[k] = x[k]; });
+  if (o && s(x.updatedAt) >= s(o.updatedAt)) o.updatedAt = new Date((Date.parse(s(x.updatedAt)) || Date.now()) + 1).toISOString();
+  return o || y;
+}
 function save(id, f){
   if (!canUse()) return Promise.resolve({ ok: false, error: 'Only admins and the office can change payment details.' });
   var r = findInv(id); if (!r) return Promise.resolve({ ok: false, error: 'That invoice is not loaded.' });
@@ -296708,7 +296716,7 @@ function save(id, f){
     var wasFull = isPaid(r);
     if (Object.keys(expNew).length) setExp(function(E){ return E.map(function(e){ return e && expNew[e.id] ? putBack(e, expNew[e.id]) : e; }); });
     keep(r, y, 'Payment details');   /* patch PAYKEEP */
-    setInv(function(L){ return L.map(function(x){ return x && String(x.id) === String(r.id) ? y : x; }); });
+    setInv(function(L){ return L.map(function(x){ return x && String(x.id) === String(r.id) ? wordsNow(x, r, y) : x; }); });
     if (r.pid) { if (full) reg(Object.assign(regRow(y, true, d, cl), cur && String(cur.srcInvId) === 'SUB_' + r.id ? { srcInvId: cur.srcInvId } : null));   /* patch TWINLINE: onto it */ else if (wasFull) reg(cl ? invoicedRegRow(r) : unpaidRegRow(r)); }
     return { ok: true, entry: entry, invoice: y };
   });
