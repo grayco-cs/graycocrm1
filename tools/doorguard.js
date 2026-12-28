@@ -41,7 +41,7 @@ var TAG = /<\/?(?:script|iframe|object|embed)\b/i;
 function active(v){ return ON.test(v) || TAG.test(v) || JS.test(v) || hid(v) || brk(v, 0) >= 0; }
 var DOC = /html|template|css|svg|^(?:js|script|code|src)$|(?:Script|Code)$/, OUT = /^(name|title|company|contact\w*|customer\w*|client\w*|address|city|street|subject|from\w*|sender\w*|vendor\w*|by|message|msg|text|body|note|notes|scope|comment|comments|detail|details|summary|description|said|reason|trade|trades|role|phone|email)$/i;
 var LONG = /^(body|message|msg|text|notes?|scope|comments?|details?|summary|description|content)$/i;
-function page(v){ return /^\s*<(!doctype|html|head|style|div|table|section|article|body|h\d|p|span|br|b|strong|ul|ol|center|font|meta)\b/i.test(v); }
+function page(v){ return /^\s*<(!doctype|html|head|style|div|table|section|article|body|h\d|p|span|br|b|strong|ul|ol|center|font|meta|main|header|footer|link|title)\b|^\s*<(?:!--|\?xml)/i.test(v); }
 /* one text by its name: as it is, or with the code taken out. A page or an e-mail body keeps its tags; other words are plain words. */
 function word(k, v){
   if (v.length < 6) return v; if (/^\s*[\[{]/.test(v)) { try { JSON.parse(v); return pass(v); } catch (e) {} }   /* a list kept as text */
