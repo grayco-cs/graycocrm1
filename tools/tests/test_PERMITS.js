@@ -5,7 +5,7 @@ const path = require('path');
 const P = require(path.join(__dirname, '../../netlify/functions/_lib/permits.js'));
 const W = require(path.join(__dirname, '../../netlify/functions/permit-watch.js'));
 const OS = require(path.join(__dirname, '../../netlify/functions/owner-setup.js'));
-const PERMIT_HOSTS = ['services2.arcgis.com', 'services1.arcgis.com', 'littlerock.gov', 'api.shovels.ai'];   /* Nashville + Memphis (ArcGIS), Collierville (ArcGIS), Little Rock, Shovels */
+const PERMIT_HOSTS = ['tdeconline.tn.gov', 'tnsfmo.app.tn.gov', 'opcgis.deq.state.ms.us', 'services5.arcgis.com', /* NEARPERMIT */ 'services2.arcgis.com', 'services1.arcgis.com', 'littlerock.gov', 'api.shovels.ai'];   /* Nashville + Memphis (ArcGIS), Collierville (ArcGIS), Little Rock, Shovels */
 const FX = n => require('fs').readFileSync(path.join(__dirname, 'fixtures/permits', n), 'utf8');   /* patch PERMITS3: real public samples (fetched 11/19) */
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (c || i === undefined ? '' : '  ' + JSON.stringify(i).slice(0, 400))); };
 
