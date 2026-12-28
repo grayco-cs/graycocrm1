@@ -82223,7 +82223,8 @@ window._gcApproveInvoice = function(invId, who, isAdmin){
       if(_seen[iv.id]) return;
       _seen[iv.id]=true;
       if(iv.status==='draft' && !iv._approvedBy){
-        window._gcQueueInvoiceApproval(iv);
+        window.__gcQuietScan=true;   /* patch QUIETFINAL */
+        try{ window._gcQueueInvoiceApproval(iv); } finally { window.__gcQuietScan=false; }
       }
     });
     } finally { var _b=_qBatch; _qBatch=null; if(_b && _b.n) _saveQueue(_b.q); }
@@ -287791,6 +287792,7 @@ function invOf(id){ return arr(W._crm && W._crm.invoices).find(function(i){ retu
 function isFinal(inv){ return !!inv && (inv.isFinal === true || /final/i.test(s(inv.drawType))); }
 function heldFor(p){
   var m = finalMissing(p); if (!m.length) return false;
+  if (W.__gcQuietScan) return true;   /* patch QUIETFINAL: the CRM's own look for new drafts: held, no pop-up */
   var msg = '⛔ The final invoice for "' + s(p.name) + '" waits for:\n• ' + m.map(function(x){ return x.label; }).join('\n• ') + '\n\nJob → 📑 Paperwork: send it / mark it done first.';
   if (admin() && W.confirm(msg + '\n\nAdmin: go ahead anyway? (logged on the job)')) { m.forEach(function(x){ log(p.id, x.k, { act: 'override', via: 'final invoice went ahead (admin)', why: 'admin override' }); }); return false; }
   try { W.alert(msg); } catch (e) {}
