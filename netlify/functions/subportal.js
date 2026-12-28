@@ -4973,14 +4973,18 @@ async function bmLinkSignup(profile, inviteData){
 /* patch DOORGUARD: every GrayCo person is "admin" to this code; what each may really see and do here is by their ROLE in the CRM. Admins, the office, estimators:
    everything. PMs, superintendents and Assistant PMs: the bids and papers of the subs; a bid is decided, and a job closed, by the rule of the CRM (bmRole). Anybody
    else (field crew, marketing, a role nobody knows): the bid jobs and their plans, nothing of the subs, and nothing is changed. */
-const ONLY_LOOK = /^(me|load|translate|plans-zip|scope-pack|link-state|file-url|takeoffs|my-work|bid-intent|my-bidstate|notes-read)$/, LOOK_KEYS = /^(users|jobs|questions|activity|acks|plans:.+)$/;
+const ONLY_LOOK = /^(me|bid-perm|load|translate|plans-zip|scope-pack|link-state|file-url|takeoffs|my-work|bid-intent|my-bidstate|notes-read)$/, LOOK_KEYS = /^(users|jobs|questions|activity|acks|plans:.+)$/;
 const PPL = { at: 0, l: null };
 async function deskOf(who, ctx){
   if (ctx.desk) return ctx.desk;
   const w = await sbkWho(who); if (!w.ok) throw Fail(503, 'Could not check your sign-in just now. Try again.');
   let users = PPL.at > Date.now() - 20000 ? PPL.l : null; try { if (!users) { users = arr((await kvRead(['users'])).users); PPL.l = users; PPL.at = Date.now(); } } catch (e) { if (!w.admin && !w.office) throw Fail(503, 'Could not check your sign-in just now. Try again.'); users = []; }
   const row = (await staffList()).find(function(x){ return x.email === who.email; }) || {};
-  return ctx.desk = DG().may({ ok: true, email: who.email, role: w.role, profile: w.profile || row.profile, admin: w.admin, office: w.office }, { users: users });
+  ctx.desk = DG().may({ ok: true, email: who.email, role: w.role, profile: w.profile || row.profile, admin: w.admin, office: w.office }, { users: users });
+  /* no role written down anywhere yet: the person a bid job names as its PM / estimator works like one */
+  if (!ctx.desk.sub && !ctx.desk.off && !s(w.profile || row.profile) && !users.some(function(u){ return u && low(u.email) === who.email && s(u.role || u.title); })
+    && (await listRows([eq('collection', 'jobs')])).some(function(r){ const j = r.data || {}, me = s(who.profile && who.profile.id); return onJob(j, who.email) || (!!me && [j.pmId, j.estimatorId].map(s).indexOf(me) > -1); })) ctx.desk = Object.assign({}, ctx.desk, { sub: true });
+  return ctx.desk;
 }
 async function deskGate(who, action, body, ctx){
   if (!who || !who.isAdmin) return;
