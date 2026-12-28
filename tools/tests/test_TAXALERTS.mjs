@@ -182,7 +182,7 @@ if (!NO_BROWSER) {
       c.adminKv.push(m + ' ' + req.url().replace(/^https:\/\/[^/]+/, ''));
       const H = { 'access-control-allow-origin': '*' };
       if (m === 'OPTIONS') return rt.fulfill({ status: 200, headers: Object.assign({ 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }, H) });
-      const admin = /utok-u-[wn]-/.test(auth);   /* the database: gc_staff role 'admin' only */
+      const admin = Object.values(ACCOUNTS).some(a => a.role === 'admin' && auth.includes('utok-' + a.id + '-'));   /* the database: gc_staff role 'admin' only */
       if (m === 'GET') { const k = (new URL(req.url()).searchParams.get('key') || '').replace(/^eq\./, ''); const rows = admin ? Object.keys(ADMKV).filter(x => !k || x === k).map(x => ({ key: x, value: ADMKV[x], updated_at: new Date().toISOString() })) : [];
         return rt.fulfill({ status: 200, contentType: 'application/json', headers: H, body: JSON.stringify(rows) }); }
       if (!admin) return rt.fulfill({ status: 403, contentType: 'application/json', headers: H, body: '{"message":"denied"}' });

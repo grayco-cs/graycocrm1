@@ -172,8 +172,13 @@ const row = await A.ev(id => { const d = document.createElement('div'); d.innerH
 ok(row.includes('Pays: ' + TF) && /📌 Pay date set by Office[^—]* — Owner: pay it this week/.test(row) && /Back to the rule \(2026-12-25\)/.test(row), 'P15 the sub-invoice approval card shows Pays: ' + TF + ' and 📌 who / why', row);
 const due = await A.ev(async d => { const r = await window._gcChecksDue(d); return r.subs.concat(r.blocked).filter(x => x.sub === 'Zephyr Demo Builders LLC').map(x => [x.payDate, x.why || 'ok']); }, TF);
 ok(due.length === 1 && due[0][0] === TF, 'P16 the ' + TF + ' pay list (_gcChecksDue) has it on ' + TF + ' (' + (due[0] ? due[0][1] : '') + ')', due);
-await A.ev(id => window._gcPmDecideSub(id, true, ''), iid);
-await H.sleep(800);
+/* no papers yet: approving is stopped and says which are missing; with COI + W-9 on the sub it goes through */
+await A.ev(id => window._gcPmDecideSub(id, true, ''), iid); await H.sleep(1500);
+const stop = await A.ev(() => { const o = document.querySelector('.gc-a6-ov'), t = o ? o.innerText.replace(/\s+/g, ' ') : ''; if (o) o.remove(); return t; });
+ok(/COI/.test(stop) && /W-9/.test(stop) && !(await A.ev(id => JSON.parse(localStorage.getItem('gc_check_queue') || '[]').some(c => c.subInvId === id), iid)), 'P16b no COI / W-9: the approval stops, names both papers and drafts no check', stop);
+await A.ev(() => window._setSubs(l => l.map(x => /Zephyr/.test(x.name || x.company || '') ? Object.assign({}, x, { w9: true, coi: true, insExp: '2027-12-31', wcExp: '2027-12-31', updatedAt: new Date().toISOString() }) : x))); await H.sleep(1500);
+await A.ev(id => window._gcPmDecideSub(id, true, ''), iid); await H.sleep(1500);
+const stop2 = await A.ev(() => { const o = document.querySelector('.gc-a6-ov'), t = o ? o.innerText.replace(/\s+/g, ' ') : ''; if (o) o.remove(); return t; }); if (stop2) console.log('  (still stopped: ' + stop2.slice(0, 300) + ')');
 const chk = await A.ev(id => { try { return JSON.parse(localStorage.getItem('gc_check_queue') || '[]').filter(c => c.subInvId === id); } catch (e) { return []; } }, iid);
 ok(chk.length === 1 && chk[0].payDate === TF && chk[0].checkDate === TF && /^Office/.test(chk[0].payDateBy) && chk[0].status === 'entered', 'P17 approved → the check is drafted for ' + TF + ' (the hand-set date)', chk);
 /* ▥ Invoices: the sub tab shows the pay date on the row */

@@ -46,6 +46,7 @@ const A = await computer('A', { build });
 const p = A.page();
 await signIn(A, ADMIN);
 await sleep(5000);
+await waitFor(A, () => !!window.__GC_F941__ && !!window._gcF941CanSee && window._gcF941CanSee(), null, 120000, 400).catch(() => 0); await sleep(1500);   /* the page loads once more right after the sign-in */
 ok(await A.ev(() => !!window.__GC_F941__ && window._gcF941CanSee()), 'owner signed in; patch F941 loaded; the owner may see it');
 const before = await A.ev(async () => JSON.stringify([(await window.idbGet('payrollRuns') || []).map(r => { const o = { ...r }; ['payday', 'date', 'updatedAt'].forEach(k => delete o[k]); return o; }), await window.idbGet('payrollTaxPayments')]));
 
