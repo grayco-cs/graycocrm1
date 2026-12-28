@@ -11392,7 +11392,13 @@ function struck(k, r){
     if (!list(L) || !each(L)) return; var n = L.filter(function(x){ var q = ikey(x); return kc.has(q) || !hit(q); }); if (n.length === L.length) return; if (!o) o = Object.assign({}, r); o[f] = n; });
   if (o) { N.struck = (N.struck || 0) + 1; o.itemsOff = M; if (r.updatedAt) o.updatedAt = o.savedAt = new Date(ts(r) + 1).toISOString(); } return o || r;
 }
-function oweAll(k, l){ if (!D[k] || !Array.isArray(l)) return l; var out = null; l.forEach(function(r, i){ var o = owe(k, struck(k, r)); if (o !== r) { if (!out) out = l.slice(); out[i] = o; } }); return out || l; }
+/* the marks themselves are only added: a join that takes one side's list whole must not drop the other's (two people, or the same person twice in a row) */
+function marks(k, r){
+  var id = idOf(r), d = D[k], own = d.marks && d.marks.get(id), c = d.cloud.get(id), have = {}, add = [], key = function(x){ return x.f + '|' + x.q + '|' + x.at; }; if (!own && (!c || c === r || !Array.isArray(c.itemsOff))) return r;
+  (Array.isArray(r.itemsOff) ? r.itemsOff : []).forEach(function(x){ if (isO(x)) have[key(x)] = 1; }); (own || []).concat(c && Array.isArray(c.itemsOff) ? c.itemsOff : []).forEach(function(x){ if (!isO(x) || have[key(x)] || Date.now() - (Date.parse(x.at) || 0) > 259200000) return; have[key(x)] = 1; add.push(x); }); if (!add.length) return r;
+  var l = (Array.isArray(r.itemsOff) ? r.itemsOff : []).concat(add).sort(function(a, b){ return String(a.at) < String(b.at) ? -1 : String(a.at) > String(b.at) ? 1 : 0; }).slice(-12); if (JSON.stringify(l) === JSON.stringify(r.itemsOff)) return r; return Object.assign({}, r, { itemsOff: l });
+}
+function oweAll(k, l){ if (!D[k] || !Array.isArray(l)) return l; var out = null; l.forEach(function(r, i){ var o = marks(k, owe(k, struck(k, r))); if (o !== r) { if (!out) out = l.slice(); out[i] = o; } }); return out || l; }
 putRead().forEach(function(x){ if (x[0] === '*') return; var m = oweMap(x[0], x[1], true); (m[x[2]] || (m[x[2]] = new Map())).set(x[3], x[4]); slot(data(x[0]).add, x[1], x[2], true).set(x[3], { c: canon(x[4]), was: undefined, t: x[5] }); });
 /* patch OFFHOLES (B): the record itself says which entries a person took off and which ones a person put back (the last 12, three days): a page that closed before the office answered can tell "never arrived" from "somebody put it back" */
 function mark(r, f, q, back){ var h = hash(q), n = new Date().toISOString(), l = (Array.isArray(r.itemsOff) ? r.itemsOff : []).filter(function(x){ return isO(x) && Date.now() - (Date.parse(x.at) || 0) < 259200000 && !(x.f === f && x.q === h); }); if (back) { var was = (Array.isArray(r.itemsOff) ? r.itemsOff : []).filter(function(x){ return isO(x) && x.f === f && x.q === h; })[0]; if (!was) return null; } l.push(back ? { f: f, q: h, at: n, back: 1 } : { f: f, q: h, at: n }); return l.slice(-12); }
@@ -11454,7 +11460,7 @@ function mine(k, id, p, r, fn){
     if (!old) kb.forEach(function(x, q){ var y = ka.get(q); if (y === x) return; var c = canon(x), w = y === undefined ? undefined : canon(y); if (w === c) return; var z = slot(d.off, id, f); if (z && z.delete(q)) backOn(k, id, f, q); var gz = y === undefined && slot(d.gone, id, f); if (gz) gz.delete(q); slot(d.add, id, f, true).set(q, { c: c, was: w, t: n }); if (y === undefined && n - lastTap < 120000) owed(k, id, f, x, q); else if (y !== undefined && (oweMap(k, id) || {})[f] && oweMap(k, id)[f].has(q)) owed(k, id, f, x, q); if (y === undefined && Array.isArray(r.itemsOff)) offs.push([f, q, 1]); });
     else if (!back) back = true;
     if (back) { var v = {}; v[f] = b; var g = {}; g[f] = a; g = keep(k, id, g, v, false); if (g[f] !== b) { if (!o) o = Object.assign({}, r); o[f] = g[f]; } } });
-  offs.forEach(function(z){ if (NOPUT.test(z[0])) return; var l = mark(o || r, z[0], z[1], z[2]); if (l) { if (!o) o = Object.assign({}, r); o.itemsOff = l; } });   /* patch OFFHOLES */
+  offs.forEach(function(z){ if (NOPUT.test(z[0])) return; var l = mark(o || r, z[0], z[1], z[2]); if (l) { if (!o) o = Object.assign({}, r); o.itemsOff = l; var MK = d.marks || (d.marks = new Map()); MK.set(id, (MK.get(id) || []).concat(l.slice(-1)).slice(-12)); } });   /* patch OFFHOLES */
   return o || r;
 }
 /* patch OLDCOPY: which plain words and numbers of a record were changed on this page (a copy that comes in with another value ends it) */
