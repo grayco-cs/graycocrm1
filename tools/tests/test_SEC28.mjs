@@ -8,19 +8,21 @@ const require = createRequire(import.meta.url); const { chromium } = require('pl
 const HERE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), ROOT = process.env.SEC_ROOT || HERE, NOPOL = !!process.env.NOPOL;
 const POL = (/\n\/index\.html\n  Content-Security-Policy: (.*)/.exec(fs.readFileSync(path.join(HERE, '_headers'), 'utf8')) || [])[1] || '';
 let bad = 0; const ok = (c, m, x) => { if (!c) bad++; console.log((c ? '  ok   ' : '  FAIL ') + m + (c || x === undefined ? '' : '  ' + JSON.stringify(x).slice(0, 700))); };
-const sleep = ms => new Promise(r => setTimeout(r, ms)), HIT = '<img src=x onerror="window.__ran=(window.__ran||0)+1">';
+const sleep = ms => new Promise(r => setTimeout(r, ms)), HIT = '<img src=x onerror="window.__ran=(window.__ran||0)+1">', QT = "Q'-(window.__ran=9)-'", PHONE = !!process.env.PHONE;   /* QT: closes the text of a button and starts a command */
 const ROLES = { admin: 'Admin', office: 'Office', pm: 'Project Manager', apm: 'Assistant PM', super: 'Superintendent', field: 'Field', marketing: 'Marketing Manager', estimator: 'Estimator' };
 const users = Object.keys(ROLES).map((r, i) => ({ id: 'u' + (i + 1), name: 'Sample ' + r, email: r + '@t.test', role: ROLES[r], active: true, payType: 'salary' }));
 const now = new Date().toISOString();
 const seed = () => new Map(Object.entries({ users, customers: [{ id: 'C1', name: 'Pat ' + HIT, phone: '', address: '1 Sample Rd' }],
   leads: [{ id: 'L1', name: 'Porch ' + HIT, client: 'Pat ' + HIT, address: '1 Sample Rd ' + HIT, source: 'Website', stage: 'New Lead', notes: HIT, message: HIT, websiteLead: true, createdAt: now, assignedTo: 'Sample pm', pm: 'Sample pm' }],
   projects: [{ id: 'P1', name: 'Bath ' + HIT, client: 'Pat ' + HIT, address: '1 Sample Rd', pm: 'Sample pm', super: 'Sample super', status: 'active', type: 'Residential' }],
-  projectDocs: [{ id: 'D1', pid: 'P1', name: 'plan ' + HIT + '.pdf', type: 'Plans', at: now, by: 'Pat ' + HIT }], estimates: [], invs: [], expenses: [], schedule: [], dailyLogs: [], subs: [{ id: 'S1', name: 'Sample Sub ' + HIT, trade: 'Paint' }] }).map(([k, v]) => [k, { key: k, value: v, updated_at: now }]));
+  projectDocs: [{ id: 'D1', pid: 'P1', name: 'plan ' + HIT + '.pdf', type: 'Plans', at: now, by: 'Pat ' + HIT }], estimates: [{ id: 'E1', pid: 'P1', name: 'Est ' + QT, client: 'Pat ' + QT, description: HIT, status: 'draft', total: 10, createdAt: now, lines: [{ desc: 'Paint ' + HIT, description: HIT, qty: 1, unit: 'ea', price: 10 }] }],
+  invs: [{ id: 'I1', pid: 'P1', num: '1001', amt: 10, status: 'sent', date: now.slice(0, 10), description: HIT, trade: HIT, client: 'Pat ' + QT, source: HIT }], expenses: [{ id: 'X1', pid: 'P1', amt: 5, vendor: 'Shop ' + QT, desc: HIT, description: HIT, date: now.slice(0, 10), source: HIT }], schedule: [{ id: 'SC1', pid: 'P1', title: 'Visit ' + QT, description: HIT, date: now.slice(0, 10) }], dailyLogs: [], gc_lead_inbox: [{ id: 'IN1', name: 'Pat ' + HIT, client: 'Pat ' + QT, description: HIT, transcript: HIT, source: 'Website ' + HIT, message: 'data:' + HIT, at: now, createdAt: now }],
+  subs: [{ id: 'S1', name: 'Sample Sub ' + HIT, trade: 'Paint' }, { id: 'S2', name: 'Sub ' + QT, company: 'Sub ' + QT, contact: HIT, description: HIT, trade: 'Paint' }] }).map(([k, v]) => [k, { key: k, value: v, updated_at: now }]));
 const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url'), jwt = m => b64({ alg: 'HS256', typ: 'JWT' }) + '.' + b64({ sub: 'id-' + m, email: m, role: 'authenticated', exp: Math.floor(Date.now() / 1e3) + 36000 }) + '.x';
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.wasm': 'application/wasm' };
 export async function open(b, who, policy){
   const KV = seed(), refused = [], errs = [], outside = []; const mail = who + '@t.test';
-  const c = await b.newContext({ viewport: { width: 1366, height: 850 }, serviceWorkers: 'block' });
+  const c = await b.newContext({ viewport: PHONE ? { width: 390, height: 844 } : { width: 1366, height: 850 }, isMobile: PHONE, hasTouch: PHONE, serviceWorkers: 'block' });
   c.on('console', m => { const t = m.text(); if (/Content Security Policy|Refused to/i.test(t)) refused.push(t.slice(0, 240)); }); 
   const J = (r, o, s) => r.fulfill({ status: s || 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': '*' }, body: JSON.stringify(o) });
   await c.route('**/*', async r => {
@@ -52,18 +54,20 @@ export async function open(b, who, policy){
   await p.goto('https://crm.grayco-cs.com/index.html', { waitUntil: 'domcontentloaded', timeout: 60000 });
   await p.waitForSelector('#gc-auth-email', { timeout: 60000 }); await sleep(1200);
   await p.fill('#gc-auth-email', mail); await p.fill('#gc-auth-password', 'Made-up-1'); await p.click('#gc-auth-submit');
-  await p.waitForFunction(() => !document.getElementById('gc-auth-email') && [...document.querySelectorAll('aside nav button')].filter(x => x.offsetParent).length > 0, null, { timeout: 60000 }).catch(() => {});
+  await p.waitForFunction(() => !document.getElementById('gc-auth-email') && (window.innerWidth < 500 || [...document.querySelectorAll('aside nav button')].filter(x => x.offsetParent).length > 0), null, { timeout: 60000 }).catch(() => {});
   await sleep(4000); return { c, p, KV, refused, errs, outside };
 }
 const b = await chromium.launch({ args: ['--no-sandbox', '--disable-dev-shm-usage'] });
 try {
   for (const who of (process.argv[2] || Object.keys(ROLES).join(',')).split(',')) {
     const w = await open(b, who, NOPOL ? '' : POL), { p } = w;
-    const st = await p.evaluate(() => ({ gate: !!document.getElementById('gc-auth-email'), nav: [...document.querySelectorAll('aside nav button')].filter(x => x.offsetParent).length }));
+    const st = await p.evaluate(() => ({ gate: !!document.getElementById('gc-auth-email'), nav: [...document.querySelectorAll(window.innerWidth < 500 ? 'button' : 'aside nav button')].filter(x => x.offsetParent).length }));
     ok(!st.gate && st.nav > 0, who + ': signs in, the menu is there', st);
     const seen = await p.evaluate(async () => { let n = 0; const txt = [...document.querySelectorAll('aside nav button')].filter(x => x.offsetParent).map(x => x.textContent.trim()).filter(t => !/sign out|log out/i.test(t)).slice(0, 40);
-      for (const t of txt) { const x = [...document.querySelectorAll('aside nav button')].find(y => y.offsetParent && y.textContent.trim() === t); if (!x) continue; try { x.click(); n++; } catch (e) {} await new Promise(r => setTimeout(r, 450)); } return n; }).catch(e => 'stopped ' + e.message.slice(0, 80));
-    const ran = await p.evaluate(() => window.__ran || 0);
+      for (const t of txt) { const x = [...document.querySelectorAll('aside nav button')].find(y => y.offsetParent && y.textContent.trim() === t); if (!x) continue; try { x.click(); n++; } catch (e) {} await new Promise(r => setTimeout(r, 450));
+        /* every button on this screen that carries outsider text in its command is pressed */
+        [...document.querySelectorAll('[onclick*="__ran"],[onchange*="__ran"],[onmouseover*="__ran"],[oninput*="__ran"]')].slice(0, 25).forEach(z => { window.__carry = (window.__carry || 0) + 1; ['onclick', 'onchange', 'onmouseover', 'oninput'].forEach(k => { const at = z.getAttribute(k); if (at && /__ran/.test(at)) { try { new Function('event', at).call(z, {}); } catch (e) {} } }); }); } return n; }).catch(e => 'stopped ' + e.message.slice(0, 80));
+    const ran = await p.evaluate(() => window.__ran || 0); console.log('  note   ' + who + ': buttons carrying outsider text pressed: ' + await p.evaluate(() => window.__carry || 0));
     ok(ran === 0, who + ': ' + seen + ' tabs opened, no outsider words ran', { ran });
     console.log('  note   ' + who + ' sees ' + (await p.evaluate(() => [...document.querySelectorAll('aside nav button')].filter(x => x.offsetParent).map(x => x.textContent.trim().slice(0, 14)).join(' | '))).slice(0, 330));
     const ref = [...new Set(w.refused)]; ok(!ref.length, who + ': the policy stopped nothing the CRM uses', ref);
