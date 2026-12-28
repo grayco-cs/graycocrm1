@@ -239910,7 +239910,8 @@ function saveForm(o, btn){
   var pre = cust && typeof W._gcSelfApptLink === 'function' ? withTimeout(W._gcSelfApptLink(cust), 4000, cust).then(function(r){ if (r && r.id === cust.id) up[0] = r; return true; }) : Promise.resolve(true);
   return pre.then(function(){ return saveSched(up, rm); }).then(function(ok){
     if (!ok) { btn.disabled = false; btn.textContent = 'Try again'; return false; }
-    toast(kind === 'work' ? '🛠 On the schedule' + (up.length > 1 ? ' — ' + up.length + ' work days' : '') + ' · the office sees it on the Desk.' : '📅 ' + (x ? 'Saved' : 'Added to your schedule') + ' · the office sees it on the Desk.');
+    var sentTx = (navigator.onLine === false || (W.__gcSyncBackoff && W.__gcSyncBackoff.failStreak > 0)) ? ' · no signal: it is on this phone and goes to the office by itself.' : ' · the office sees it on the Desk.';   /* patch SAYSENT */
+    toast(kind === 'work' ? '🛠 On the schedule' + (up.length > 1 ? ' — ' + up.length + ' work days' : '') + sentTx : '📅 ' + (x ? 'Saved' : 'Added to your schedule') + sentTx);
     SV.day = up[0].date; if (D.body.contains(o)) openSched({ day: up[0].date });   /* only when the person is still on this form */
     return true;
   });
@@ -329484,7 +329485,7 @@ function watchSave(b, kind){
       var n = 0; try { n = +(P && P.state ? P.state().saves : 0) || 0; } catch (e) {}
       if (kind === 'update') {
         if (sh && !sh.isConnected) { saved('Saved — ' + (p ? s(p.name) : 'the job') + ' updated'); return; }
-      } else if (n > s0) { later(function(){ saved(kind === 'work' ? 'Saved — on the schedule' : 'Saved — on your schedule', 'The office sees it on the Desk.'); }, 50); return; }
+      } else if (n > s0) { later(function(){ saved(kind === 'work' ? 'Saved — on the schedule' : 'Saved — on your schedule', (navigator.onLine === false || (W.__gcSyncBackoff && W.__gcSyncBackoff.failStreak > 0)) ? 'No signal: it is on this phone and goes to the office by itself.' : 'The office sees it on the Desk.');/* patch SAYSENT */ }, 50); return; }
       if (err && s(err.textContent) && s(err.textContent) !== e0 && !/saving/i.test(s(b.textContent))) return;   /* it said why (inline) */
       if (Date.now() - t0 < 15000) tick();
     }, 200);
