@@ -16,5 +16,6 @@ await part('ESTNOJOB', '', async () => {
   await c.page().locator('#root main h1, #root main h2, #root main b').first().click({ timeout: 5000 }).catch(() => {}); await sleep(5000); ok('still nothing added after the reload', ids() === 'EP1,PRJWALK2', ids());
   step('3 the Estimates list'); await c.view('estbuilder'); await c.has('Bath estimate', 25000); await sleep(1500); const t = await c.text(); await c.shot('estnojob_office');
   ok('the real estimate is there', t.includes('Bath estimate')); ok('a job is not shown as an estimate', !(await c.ev(() => window._gcEST3.list().some(e => /^PRJ/.test(e.id)))), await c.ev(() => window._gcEST3.list().map(e => [e.id, e.name])));
+  step('4 the job itself'); await c.view('projects'); await sleep(1500); await c.job('PRJWALK2'); await c.has('← All Projects', 15000); await sleep(1500); const n = await c.ev(() => ([...document.querySelectorAll('#root main button')].map(b => b.innerText.trim()).find(t => /Estimates/.test(t)) || '')); ok('Harry\'s job has no estimate', !/\([1-9]/.test(n), n);
   await c.done();
 });

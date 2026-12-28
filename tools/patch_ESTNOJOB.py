@@ -25,7 +25,9 @@ P = [("""  function tick(){
         var _tomb=[]; try{_tomb=JSON.parse""", """      if(open&&open.id&&!window._gcEstIsJob(open)){
         var _tomb=[]; try{_tomb=JSON.parse"""),
      ("""!dead(e.id) && !s(e.signedReplacedBy); });   /* patch ESTSIGNED: an unsigned version whose signed one took its place */""",
-      """!dead(e.id) && !s(e.signedReplacedBy) && !(W._gcEstIsJob && W._gcEstIsJob(e) && !realWork(e) /* patch ESTNOJOB: the empty copy of a job */); });   /* patch ESTSIGNED: an unsigned version whose signed one took its place */""")]
+      """!dead(e.id) && !s(e.signedReplacedBy) && !(W._gcEstIsJob && W._gcEstIsJob(e) && !realWork(e) /* patch ESTNOJOB: the empty copy of a job */); });   /* patch ESTSIGNED: an unsigned version whose signed one took its place */"""),
+     ('    if(e._foldedInto && byId[e._foldedInto] && e._foldedInto!==e.id){',
+      "    if(window._gcEstIsJob && !(parseFloat(e.totalCharge)>0) && !(e.lines&&e.lines.length) && !(e.mats&&e.mats.length) && !(e.labor&&e.labor.length) && window._gcEstIsJob(e)){ hide[e.id]=1; reasons[e.id]='a copy of a job, not an estimate (patch ESTNOJOB)'; return; }\n    if(e._foldedInto && byId[e._foldedInto] && e._foldedInto!==e.id){")]
 s = open(F, encoding='utf-8').read()
 if 'patch ESTNOJOB' in s: print('already patched'); sys.exit(0)
 for a, b in P:

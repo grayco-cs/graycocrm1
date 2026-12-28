@@ -51809,6 +51809,7 @@ async function renderInvPayTab(mount){
   mount._gcNextBill = null;
   try{
     var _nb = proj && !proj.isInsurance && window._gcPayTerms && window._gcPayTerms.nextBill ? window._gcPayTerms.nextBill(proj) : null, _ty = document.getElementById('gc-pi-type'), _am = document.getElementById('gc-pi-amt'), _ds = document.getElementById('gc-pi-desc'), _no = document.getElementById('gc-pi-note');
+    if(proj && _am && window._gcPayTerms && window._gcPayTerms.contractWins && /pay app/.test(window._gcPayTerms.contractWins(proj)||'')){ _am.value = ''; if(_no) _no.textContent = 'This job is billed by pay applications (Job tools \u203A \uD83C\uDFD7 Pay apps). Use this form only for something outside of them.'; }
     if(_nb && _ty && _am && _nb.amount <= remaining + 0.005){
       mount._gcNextBill = _nb; _ty.value = _nb.type; _am.value = _nb.amount.toFixed(2); if(_ds) _ds.value = _nb.words;
       if(_no) _no.textContent = 'Next on this job\u2019s payment schedule: ' + _nb.words + (_nb.reached ? '' : ' (not reached yet)') + '. Change the amount if you bill something else.' + (_nb.wait.length ? ' Already a draft below: ' + _nb.wait.join(', ') + '.' : '');
@@ -130108,6 +130109,7 @@ function fold(list, why){
   list.forEach(function(e){
     if(!e||!e.id) return;
     if(e._isDraft===true && (/^draft_/.test(String(e.id)) || !((e.name||e.num)&&Array.isArray(e.lines)&&e.lines.length))){ hide[e.id]=1; reasons[e.id]='a draft (work in progress) — the builder keeps it, the page does not show it'; return; }
+    if(window._gcEstIsJob && !(parseFloat(e.totalCharge)>0) && !(e.lines&&e.lines.length) && !(e.mats&&e.mats.length) && !(e.labor&&e.labor.length) && window._gcEstIsJob(e)){ hide[e.id]=1; reasons[e.id]='a copy of a job, not an estimate (patch ESTNOJOB)'; return; }
     if(e._foldedInto && byId[e._foldedInto] && e._foldedInto!==e.id){ hide[e.id]=1; reasons[e.id]='folded into '+e._foldedInto; return; }
     if(e.estBuilderId && e.estBuilderId!==e.id && byId[e.estBuilderId]){ hide[e.id]=1; reasons[e.id]='the CRM second copy of '+e.estBuilderId+' (same estimate)'; fill[e.estBuilderId]=Object.assign({}, e, fill[e.estBuilderId]||{}); return; }
   });
@@ -319916,7 +319918,7 @@ function jcss(){
 function trackHtml(p){
   try {
     if (!p || arr(p.drawPayments).length) return ''; var cw = contractWins(p), app = /pay app/.test(s(cw)), h1 = '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px"><b style="font-size:13px">💵 Payment schedule</b><span style="font-size:11px;color:#57534e">Contract: ' + money(p.contract) + '</span>', b = 'style="min-height:32px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#111827;font:700 12px Inter,Arial,sans-serif;padding:4px 10px;cursor:pointer"';
-    if (app && !s(p.drawSchedule)) return h1 + '</div><div style="font-size:12.5px;color:#44403c">This job is billed by ' + esc(cw) + '. Its bills are made under ⋯ More › Billing, not by draws.</div>';
+    if (app && !s(p.drawSchedule)) return h1 + (canEdit() && W._gcA8 && W._gcA8.payApp && W._gcA8.payApp.open ? '<button type="button" ' + b + ' onclick="window._gcA8.payApp.open(\'' + esc(p.id) + '\')">🏗 Pay apps</button>' : '') + '</div><div style="font-size:12.5px;color:#44403c">This job is billed by ' + esc(cw) + ', not by draws.</div>';
     if (cw || !showable(p)) return ''; var L = jobDraws(p).filter(function(d){ return d.amount > 0; }); if (!L.length) return '';
     return h1 + (canEdit() ? '<button type="button" ' + b + ' onclick="window._gcPayTerms.openCard(\'' + esc(p.id) + '\')">Open the schedule</button>' : '') + '</div>' + L.map(function(d){ var st = stateOf(p, d);
       return '<div style="display:flex;gap:10px;align-items:baseline;padding:7px 0;border-top:1px solid #f3f4f6;font-size:12.5px"><span style="flex:1;min-width:0">' + esc(short(d)) + '<br><span style="font-size:11.5px;color:' + (st[0] === 'paid' ? '#166534' : '#57534e') + '">' + esc(st[1]) + '</span></span><b>' + money(d.amount) + '</b></div>'; }).join('');

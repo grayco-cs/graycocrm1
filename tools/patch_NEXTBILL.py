@@ -20,6 +20,7 @@ IX = [("""  mount._gcProj = proj;
   mount._gcNextBill = null;
   try{
     var _nb = proj && !proj.isInsurance && window._gcPayTerms && window._gcPayTerms.nextBill ? window._gcPayTerms.nextBill(proj) : null, _ty = document.getElementById('gc-pi-type'), _am = document.getElementById('gc-pi-amt'), _ds = document.getElementById('gc-pi-desc'), _no = document.getElementById('gc-pi-note');
+    if(proj && _am && window._gcPayTerms && window._gcPayTerms.contractWins && /pay app/.test(window._gcPayTerms.contractWins(proj)||'')){ _am.value = ''; if(_no) _no.textContent = 'This job is billed by pay applications (Job tools \\u203A \\uD83C\\uDFD7 Pay apps). Use this form only for something outside of them.'; }
     if(_nb && _ty && _am && _nb.amount <= remaining + 0.005){
       mount._gcNextBill = _nb; _ty.value = _nb.type; _am.value = _nb.amount.toFixed(2); if(_ds) _ds.value = _nb.words;
       if(_no) _no.textContent = 'Next on this job\\u2019s payment schedule: ' + _nb.words + (_nb.reached ? '' : ' (not reached yet)') + '. Change the amount if you bill something else.' + (_nb.wait.length ? ' Already a draft below: ' + _nb.wait.join(', ') + '.' : '');
