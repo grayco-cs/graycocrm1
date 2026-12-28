@@ -201,7 +201,7 @@ function pageDocs(html, base, body0){
     const near = htmlText(H.slice(Math.max(0, m.index - 400), m.index + m[0].length + 100));
     const what = text + ' ' + decodeURIComponent(url.split('/').pop() || '');
     if (!/agenda|minutes|packet/i.test(what) && !(/^\s*(download|view|pdf|here|click here|open)?\s*$/i.test(text) && /agenda|minutes|packet/i.test(near.slice(-200)))) continue;   /* the link itself says agenda / minutes (or is a bare "Download" next to one) */
-    const row = body0 ? (near.slice(0, -100).match(/\d{1,2}\/\d{1,2}\/20\d\d/g) || []).pop() : '';   /* NEARPLAN: Covington: the meeting day stands before its AGENDA link */
+    const row = body0 ? (htmlText(H.slice(Math.max(0, m.index - 400), m.index)).match(/\d{1,2}\/\d{1,2}\/20\d\d/g) || []).pop() : '';   /* NEARPLAN: Covington: the meeting day stands before its AGENDA link */
     const date = dateIn(what) || (row ? dateIn(row) : '') || dateIn(decodeURIComponent(url)) || yearlessDate(text, url) || dateIn(near.slice(-300));
     const body = bodyFromTitle(what) || s(body0) || bodyFromTitle(near) || 'Agenda';
     if (!bodyOk(body)) continue;
