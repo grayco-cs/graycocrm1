@@ -151,6 +151,11 @@ function stop(e){ e.preventDefault();"""),
 ("""cm = check(cP.v).missing;""", """cm = check(cP.v, 'convert').missing;"""),
 ]
 PAGE = [
+('''{k:"source",l:"How did you hear about us? *",type:"select",reqNew:1,opts:''', '''{k:"source",l:"How did you hear about us?",type:"select"/* patch BOOKTHREE: not needed to save a new lead */,opts:'''),
+("""  if (kind === 'appt') pflWire(o);   /* patch PROPFIX: a new customer already in the CRM is offered */
+""", """  if (kind === 'appt') pflWire(o);   /* patch PROPFIX: a new customer already in the CRM is offered */
+  if (kind === 'appt') later(function(){ try { if (W._gcApptInfo) W._gcApptInfo.scan(); } catch (e) {} }, 0);   /* patch BOOKTHREE: “Ask at the visit” shows however the appointment was opened */
+"""),
 ("""<div class="gc-pmf-hint" data-f="cmatch" role="status" hidden></div>""", """<div class="gc-pmf-hint" data-f="cmatch" role="status" hidden></div>"""),
 ("""      var mm = pflMatch(af.cphone, val(o, 'cemail'), af.caddr);
       if (mm) { pflShow(o, mm); return err(o, pflSay(mm) + ' Tap “Use this one” — no second lead is made.'); }
