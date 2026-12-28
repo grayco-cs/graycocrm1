@@ -42,7 +42,9 @@ const BF = require('./_lib/bid-filter.js');   /* patch BIDFILTER */
 const EW = require('./_lib/envwords.js');   /* patch LEADBOTH: ☢️ asbestos / lead / mold words */
 const { env, s, low, arr, nowIso, sha256, sb, kvGet, kvCas, kvPut, upsert, itemId, isoDay, decodeEntities, htmlToText, DEFAULT_SETTINGS, KV, KV_SET } = L;
 
-const UA = 'GrayCoBidWatch/1.0 (+https://crm.grayco-cs.com; leads@grayco-cs.com; GrayCo Construction Services, Bartlett TN)';
+const BS = require('./_lib/bidsites.js');   /* BIDSITES: more public buyers + the lines reader */
+/* BIDSITES: the request says what it is and nothing about who we are (which company looks where is our business only) */
+const UA = 'PublicBidReader/1.0 (reads public bid notices once a day; read-only)';
 const KV_SEEN = 'gc_bid_watch_seen', KV_STATUS = 'gc_bid_watch_status';
 const ROOM_PAUSE_MS = 6000;   /* LEADSCAN: the plan rooms (one company's software) ask for 5 s between pages and refuse two readers at once */
 const PAUSE_MS = 1500, TIMEOUT_MS = 10000, MAX_PAGE = 3 * 1024 * 1024, CONCURRENCY = 4;   /* patch BW2: 10 s per page; sources on different sites are read 4 at a time, the same site never twice at once */
@@ -230,17 +232,18 @@ const SOURCES = [
   /*PLANSCAN2*/ { id: 'loc-desoto-schools', name: 'DeSoto County Schools — bids (Mississippi procurement search / Central Bidding)', label: 'DeSoto County Schools', auto: false, local: true, how: 'dcsms.org did not answer the bid watcher (connection reset, 12/4) and the district posts its bids on Mississippi\'s procurement search and Central Bidding, so it is not read here. Follow DeSoto County Schools on Central Bidding (see "Central Bidding") and register in MAGIC (see "Mississippi — MAGIC procurement"), both with leads@grayco-cs.com.' },
   /*PLANSCAN2*/ { id: 'loc-tipton-county', name: 'Tipton County — bids (newspaper / purchasing committee)', label: 'Tipton County', auto: false, local: true, how: 'tiptonco.com has no bid list (its news list holds no bids on 12/4); county bids are advertised in the newspaper. Call the Tipton County Purchasing Committee (Covington) to be put on its bidders list with leads@grayco-cs.com. Munford\'s list is read here; Tipton County Schools\' site has no bid page.' },
 ];
+BS.apply(SOURCES);   /* BIDSITES */
 
 /* ── fetching, politely ─────────────────────────────────────────────────────── */
-async function get(url, extra, fetchImpl, noRetry){
-  const r1 = await get1(url, extra, fetchImpl);
+async function get(url, extra, fetchImpl, noRetry, ms){
+  const r1 = await get1(url, extra, fetchImpl, ms);
   /* some state sites (tn.gov) answer a random 403 / 5xx / reset to polite robots; one more try after a breath */
-  if (!noRetry && (r1.status === 0 || r1.status === 403 || r1.status === 429 || r1.status >= 500)) { await new Promise(r => setTimeout(r, 1200)); const r2 = await get1(url, extra, fetchImpl); if (r2.status === 200 || r1.status === 0) return r2; }
+  if (!noRetry && (r1.status === 0 || r1.status === 403 || r1.status === 429 || r1.status >= 500)) { await new Promise(r => setTimeout(r, 1200)); const r2 = await get1(url, extra, fetchImpl, ms); if (r2.status === 200 || r1.status === 0) return r2; }
   return r1;
 }
-async function get1(url, extra, fetchImpl){
+async function get1(url, extra, fetchImpl, ms){
   const f = fetchImpl || fetch;
-  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), ms || TIMEOUT_MS);
   try {
     const r = await f(url, { headers: Object.assign({ 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml,application/rss+xml,application/xml;q=0.9,*/*;q=0.5' }, extra || {}), signal: ctl.signal, redirect: 'follow' });
     let text = '';
@@ -261,7 +264,7 @@ function robotsAllows(txt, path){
     lastWasAgent = false; if (!g) return;
     if (k === 'allow' || k === 'disallow') g.rules.push({ allow: k === 'allow', path: v });
   });
-  const mine = groups.find(x => x.agents.some(a => /^graycobidwatch(\/|$)/.test(a))) || groups.find(x => x.agents.indexOf('*') >= 0);
+  const mine = groups.find(x => x.agents.some(a => /^publicbidreader(\/|$)/.test(a))) || groups.find(x => x.agents.indexOf('*') >= 0);
   if (!mine) return true;
   let best = null;
   mine.rules.forEach(r => {
@@ -389,7 +392,7 @@ function yearSlip(it){
 const WALL_RE = /<title>\s*(just a moment|client challenge|attention required!|access denied|human verification|pardon our interruption)/i;
 /* LEADSCAN: one place that picks the reader */
 function readPage(src, text, url){
-  return src.kind === 'rss' ? parseRss(text) : src.kind === 'civic' ? parseCivicBids(text, url) : src.kind === 'rka' ? parseRka(text, url) : src.kind === 'msbob' ? parseMsBob(text, url) : src.kind === 'ardba' ? parseArDba(text, url) : src.kind === 'stream' ? parseAccordion(text, url, { near: src.near })
+  return src.kind === 'rows' ? BS.parseRows(text, url, src.rows, { htmlToText, isoDay, firstDue, absUrl, sha256 }) : src.kind === 'rss' ? parseRss(text) : src.kind === 'civic' ? parseCivicBids(text, url) : src.kind === 'rka' ? parseRka(text, url) : src.kind === 'msbob' ? parseMsBob(text, url) : src.kind === 'ardba' ? parseArDba(text, url) : src.kind === 'stream' ? parseAccordion(text, url, { near: src.near })
     : src.kind === 'apptegy' ? parseApptegy(text, url, src) : src.kind === 'blocks' ? parseBlocks(text, url, src.blocks) : parseLinks(text, url, { hrefRe: src.hrefRe, anyRow: src.anyRow, docs: src.docs, noComments: src.noComments });
 }
 /* LEADSCAN: the readers / the filter got better, or an admin changed the words or the miles → every page is looked at once more, and a bid that
@@ -569,7 +572,7 @@ function matchWords(text, settings, desc){
   const bad = arr(st.exclude).filter(w => w && wordRe(low(w)).test(text));
   /* patch BIDFILTER: the construction gate is ALWAYS on. "All public bids" now means all CONSTRUCTION bids, any trade:
      it lifts the keyword requirement, never the gate (equipment, vehicles, supplies and services are skipped) */
-  const g = BF.check(text, desc, BF.optsFrom(st));
+  const g = BF.check(text, desc, Object.assign(BF.optsFrom(st), { maybe: true }));   /* BIDSITES: a public bid that could be building work is kept, marked “check” */
   if (!g.ok) return { ok: false, hits: [], bad: bad.concat(g.hit ? [g.hit] : []), gate: g };
   if (arr(g.env).length) return { ok: true, hits: hits.concat(g.env.filter(w => hits.indexOf(w) < 0)), bad: [], gate: g };   /* patch LEADBOTH: an abatement / mold bid is always kept (any keyword list) */
   if (st.allBids) return { ok: true, hits: hits.length ? hits : [g.hit || 'construction'], bad: [], gate: g };
@@ -584,10 +587,10 @@ function toRecord(src, it, hits){
   let host = ''; try { host = new URL(it.url).hostname; } catch (e) {}
   return {
     id: itemId('watch|' + src.id + '|' + it.id), title: it.title, source: src.label, sourceKind: 'public_bid', sourceRef: src.name, type: src.type || 'government',
-    owner: (src.companyIs === 'owner' ? it.gc : '') || src.owner || '', gc: src.companyIs ? '' : (it.gc || ''),   /* PLANSCAN: 'designer' = the architect / engineer, neither */ address: '', city: it.city || src.city || '', state: it.state || src.state || '', zip: '', bidDue: it.due || '', preBid: '', trades: [], scope: it.context ? it.context.slice(0, 300) : '',
+    owner: (src.companyIs === 'owner' ? it.gc : '') || it.owner || src.owner || '', gc: src.companyIs ? '' : (it.gc || ''),   /* PLANSCAN: 'designer' = the architect / engineer, neither */ address: '', city: it.city || src.city || '', state: it.state || src.state || '', zip: '', bidDue: it.due || '', preBid: it.preBid || '', trades: [], scope: it.context ? it.context.slice(0, 300) : '',
     bidNumber: it.number || '', contact: { name: '', email: '', phone: '' }, estValue: null,
     plansLinks: it.url ? [{ url: it.url, label: 'Solicitation & documents (' + src.label + ')', board: 'Government', host }] : [],
-    files: [], emails: [], emailIds: [], watchKeys: ['w:' + src.id + ':' + it.id], notes: ['Found on ' + src.name + '. Matched: ' + hits.join(', ') + '.'].concat(it.dueSlip ? [it.dueSlip] : []).concat(src.companyIs === 'designer' && it.gc ? ['Designer: ' + s(it.gc).replace(/\.$/, '') + '.'] : []),
+    files: [], emails: [], emailIds: [], watchKeys: ['w:' + src.id + ':' + it.id], notes: ['Found on ' + src.name + '. Matched: ' + hits.join(', ') + '.'].concat(hits.length === 1 && hits[0] === 'check' ? ['Check: the page does not say clearly that this is building work.'] : []).concat(it.dueSlip ? [it.dueSlip] : []).concat(src.companyIs === 'designer' && it.gc ? ['Designer: ' + s(it.gc).replace(/\.$/, '') + '.'] : []),
     matchWords: hits, origin: 'watch', addendum: 0
   };
 }
@@ -799,7 +802,7 @@ async function runAll(opts){
   status.sources = status.sources || {};
   const robots = {}, records = [], summary = [], look = lookOf(settings); let relooked = false;
   const inInbox = {}; arr(await kvGet(KV)).forEach(x => arr(x && x.watchKeys).forEach(k => { inInbox[k] = x.status === 'dismissed' ? 'aside' : 'open'; }));   /* LEADSCAN: a second look never touches a lead that is already there */
-  const late = new Set(), today = chiDay(opts.now);   /* LEADSTEP: open bids seen on an earlier look that are in no lead: they come in quietly */
+  const quiet = new Set(), late = new Set(), today = chiDay(opts.now);   /* LEADSTEP: open bids seen on an earlier look that are in no lead: they come in quietly */
   const list = SOURCES.filter(x => x.auto).concat(customSources(settings).filter(x => x.auto)).filter(x => !opts.only || x.id === opts.only);   /* patch BW: + the admins' own boards */
   SOURCES.forEach(x => { if (!x.auto && status.sources[x.id]) status.sources[x.id].off = true; });   /* LEADSTEP: a site that is by e-mail now is not counted as read */
   const hostChain = {};   /* one request at a time per site, with a pause */
@@ -808,7 +811,8 @@ async function runAll(opts){
     const cfg = (settings.sources || {})[src0.id] || {};
     const prev = status.sources[src0.id] || {};
     if (cfg.on === false || src0.on === false) { status.sources[src0.id] = Object.assign({}, prev, { off: true }); return; }
-    const src = Object.assign({}, src0, cfg.url && !src0.custom ? { url: cfg.url } : {});
+    const src = Object.assign({}, src0, src0.urlFor ? { url: src0.urlFor(today) } : {}, cfg.url && !src0.custom && !src0.urlFor ? { url: cfg.url } : {});
+    const calm = !!src.rev && prev.rev !== src.rev;   /* BIDSITES: the first look at a new page comes in quietly */
     if (src.custom && !urlOk(src.url)) { status.sources[src.id] = { at: nowIso(), url: src.url, http: 0, parsed: 0, matched: 0, added: 0, why: 'not a public https address — edit it in 🔎 Bid boards' }; return; }
     const st = { at: nowIso(), url: src.url, http: 0, parsed: 0, matched: 0, added: 0, why: '', ok: false, unverified: !!src.unverified };
     let host = ''; try { host = src.kind === 'rka' ? 'plan rooms' : new URL(src.url).host; } catch (e) {}
@@ -819,11 +823,11 @@ async function runAll(opts){
       const u = new URL(src.url);
       if (robots[u.host] === undefined) { const rb = await get(u.origin + '/robots.txt', {}, f, true); robots[u.host] = rb.status === 200 ? rb.text : ''; }
       if (!robotsAllows(robots[u.host], u.pathname + u.search)) { st.why = 'robots.txt asks robots not to read this page — use its e-mail alerts'; return; }
-      const relook = prev.look !== look; if (relook) relooked = true;   /* LEADSCAN */
+      const relook = prev.look !== look || calm; if (relook && !calm) relooked = true;   /* LEADSCAN */
       const slow = src.kind === 'rka', rest = () => new Promise(r => setTimeout(r, opts.pauseMs != null ? opts.pauseMs : ROOM_PAUSE_MS));
       if (slow) await rest();   /* LEADSCAN: a plan room refuses (403) a page asked for right after its robots.txt */
       const cond = {}; if (!relook && !src.also && src.kind !== 'ardba' && prev.etag && prev.url === src.url) cond['If-None-Match'] = prev.etag; if (!relook && !src.also && src.kind !== 'ardba' && prev.lastModified && prev.url === src.url) cond['If-Modified-Since'] = prev.lastModified;
-      let page = await get(src.url, cond, f, slow);
+      let page = await get(src.url, cond, f, slow, src.slowMs);
       for (let n = 0; slow && n < 2 && page.status === 403; n++) { await rest(); await rest(); page = await get(src.url, cond, f, true); }   /* refused for being quick: wait, then ask again, twice at most */
       let items = [];
       st.http = page.status;
@@ -832,7 +836,7 @@ async function runAll(opts){
       else if (page.status === 200) {
         items = readPage(src, page.text, src.url);
         if (src.kind === 'ardba') { await new Promise(r => setTimeout(r, opts.pauseMs != null ? opts.pauseMs : 10000)); const all = await arDbaMore(page.text, src.url, f); if (Array.isArray(all)) items = all; else st.why = 'only the oldest lines of its list could be read' + (all === 'paused' ? ': the rest is read by itself once data-entry mode ends. Until then open the page to see its new bids' : ' today'); }   /* LEADSTEP */
-        if (src.also) for (const u2 of src.also(today)) { await new Promise(r => setTimeout(r, opts.pauseMs != null ? opts.pauseMs : PAUSE_MS)); const p2 = await get(u2, {}, f); if (p2.status !== 200) { st.why = 'next month\'s list could not be read today'; continue; } const have = {}; items.forEach(x => { have[x.id] = 1; }); readPage(src, p2.text, src.url).forEach(x => { if (!have[x.id]) { have[x.id] = 1; items.push(x); } }); }   /* LEADSTEP */
+        if (src.also) for (const u2 of src.also(today)) { await new Promise(r => setTimeout(r, opts.pauseMs != null ? opts.pauseMs : PAUSE_MS)); const p2 = await get(u2, {}, f, false, src.slowMs); if (p2.status !== 200) { st.why = src.urlFor ? 'last week\'s page could not be read today' : 'next month\'s list could not be read today'; continue; } const have = {}; items.forEach(x => { have[x.id] = 1; }); readPage(src, p2.text, src.url).forEach(x => { if (!have[x.id]) { have[x.id] = 1; items.push(x); } }); }   /* LEADSTEP */
         /* LEADSCAN: a plan room's open jobs on more than one page → the next pages too (a pause between, never more than src.pages) */
         if (src.pages > 1) {
           const last = Math.min(src.pages, +(/Page\s+1\s+of\s+(\d+)/i.exec(htmlToText(page.text)) || [])[1] || 1), have = {}; items.forEach(x => { have[x.id] = 1; });
@@ -866,6 +870,7 @@ async function runAll(opts){
       items.map(it => it.status === 'closed' ? it : yearSlip(it)).forEach(it => {
         /* LEADSCAN: remembered only once it became a lead (or is over): a bid the filter threw out is looked at again, not forgotten for good */
         const over = it.status === 'closed' || expired(it.due), mw = over ? null : matchWords(it.title, settings, it.context), was = s(mine[it.id]);
+        if (it.status === 'far') { n1('tooFar'); return; }   /* BIDSITES: a state list's jobs at the other end of the state */
         if (over) { n1('over'); mine[it.id] = was || nowIso().slice(0, 10); return; }
         if (!mw.ok) { n1('skipped'); if (relook) delete mine[it.id]; return; }
         /* LEADSTEP: what counts is whether it IS a lead, not whether it was seen: "seen" alone lost bids for good (a run cut off, a bid that
@@ -876,7 +881,7 @@ async function runAll(opts){
         mine[it.id] = was.slice(0, 10) || nowIso().slice(0, 10);
         st.matched++;
         const rec = EW.tag(toRecord(src, it, mw.hits), [it.title, it.context].join(' '));   /* patch LEADBOTH: ☢️ tag */
-        records.push(rec); if (was) late.add(rec);
+        records.push(rec); if (was) late.add(rec); if (calm) quiet.add(rec);
       });
       /* BARGEROOM: only the jobs within range (300 mi of Memphis + the Atlanta area) */
       if (src.radius && records.length > from0) {
@@ -889,7 +894,7 @@ async function runAll(opts){
     } catch (e) { st.why = 'could not read: ' + s(e && e.message); }
     finally {
       /* LEADSCAN: since when this page gives nothing it should (an honest "no open bids" is fine) — counted in the morning check */
-      st.look = st.ok ? look : prev.look || '';
+      st.look = st.ok ? look : prev.look || ''; if (src.rev || prev.rev) st.rev = st.ok ? src.rev || '' : prev.rev || '';
       const fine = st.ok && (st.parsed > 0 || /^no open bids|^no change/.test(st.why)); st.okAt = fine ? st.at : prev.okAt || ''; st.badSince = fine ? '' : prev.badSince || st.at;
       status.sources[src.id] = st; summary.push({ id: src.id, http: st.http, parsed: st.parsed, matched: st.matched, why: st.why });
       setTimeout(release, opts.pauseMs != null ? opts.pauseMs : src.kind === 'rka' ? ROOM_PAUSE_MS : PAUSE_MS);
@@ -928,9 +933,9 @@ async function runAll(opts){
   if (records.length) {
     const results = []; let stored = [];
     await kvCas(KV, v => { let items = arr(v); results.length = 0; records.forEach(r => { const o = upsert(items, r); items = o.items; results.push(o); }); stored = items; return items; });
-    const isLate = i => late.has(records[i]);   /* LEADSTEP: the ones that should have been leads already: on the list, no text, no e-mail */
-    if (late.size) await L.afterStore(results.filter((x, i) => isLate(i)).map(x => Object.assign({}, x, { sooner: undefined, dueMove: undefined })), stored, { quiet: true });
-    after = await L.afterStore(results.filter((x, i) => !isLate(i)), stored, { first: bcFirst, group: relooked });   /* LEADSCAN: a second look = one e-mail, not one per bid */   /* patch GCINVITE: the bid board's first import texts nobody */
+    const isLate = i => late.has(records[i]), calmed = i => isLate(i) || quiet.has(records[i]);   /* LEADSTEP: the ones that should have been leads already: on the list, no text, no e-mail */
+    if (late.size || quiet.size) await L.afterStore(results.filter((x, i) => calmed(i)).map(x => Object.assign({}, x, { sooner: undefined, dueMove: undefined })), stored, { quiet: true });
+    after = await L.afterStore(results.filter((x, i) => !calmed(i)), stored, { first: bcFirst, group: relooked });   /* LEADSCAN: a second look = one e-mail, not one per bid */   /* patch GCINVITE: the bid board's first import texts nobody */
     added = results.filter(x => x.action === 'added').length;
     records.forEach((r, i) => { const res = results[i]; const sid = (r.watchKeys[0] || '').split(':')[1] || (r.bcId ? 'buildingconnected' : ''); const ss = status.sources[sid]; if (res && ss) { const k = res.action === 'added' ? 'added' : res.action === 'dismissed-repeat' ? 'aside' : 'joined'; ss[k] = (ss[k] || 0) + 1; if (k === 'added' && isLate(i)) ss.late = (ss.late || 0) + 1; } });
   }

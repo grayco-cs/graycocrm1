@@ -53,7 +53,7 @@ function inbox(){ return require('./bid-inbox.js'); }
 const K = { SETTINGS: 'gc_permit_settings', LEADS: 'gc_permit_leads', STATUS: 'gc_permit_status', CONTRACTORS: 'gc_permit_contractors' };
 const KEEP = 1500, LIST_MAX = 1500;
 const SHOVELS = 'https://api.shovels.ai/v2';
-const UA = 'GrayCo-CRM permit-watch (read-only)';
+const UA = 'PublicPermitReader/1.0 (reads public permit lists once a day; read-only)';
 const GC_DEFAULT_ORIGINS = 'https://graycocrm1.netlify.app,https://crm.grayco-cs.com';
 /* everything that reaches outside goes through D (the tests swap it) */
 const D = {

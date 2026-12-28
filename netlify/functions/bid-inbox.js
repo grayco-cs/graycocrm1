@@ -1605,7 +1605,7 @@ async function placeOf(L, cache){
   if (cache[key] !== undefined) return cache[key];
   const q = key[0] === 'z' ? 'postalcode=' + zip : 'city=' + encodeURIComponent(city) + '&state=' + encodeURIComponent(st);
   try { const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), 6000);
-    const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&' + q, { headers: { 'User-Agent': 'GrayCoLeads/1.0 (+https://crm.grayco-cs.com; leads@grayco-cs.com)' }, signal: ac.signal }); clearTimeout(tm);
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&' + q, { headers: { 'User-Agent': 'PublicBidReader/1.0 (town distance lookup)' }, signal: ac.signal }); clearTimeout(tm);
     const j = r.ok ? await r.json() : []; const p = Array.isArray(j) && j[0] ? [Number(j[0].lat), Number(j[0].lon)] : null;
     cache[key] = p && isFinite(p[0]) && isFinite(p[1]) ? p : null; cache.__new = true; return cache[key];
   } catch (e) { return null; }
@@ -1868,7 +1868,7 @@ async function fetchPlans(items){
       const res = { url: s(l.url) };
       try {
         const ctl = typeof AbortController === 'function' ? new AbortController() : null; const tm = ctl ? setTimeout(() => ctl.abort(), 20000) : null;
-        const r = await fetch(res.url, { headers: { 'User-Agent': 'GrayCoBidWatch/1.0 (+https://crm.grayco-cs.com; bids@grayco-cs.com)' }, redirect: 'follow', signal: ctl ? ctl.signal : undefined });
+        const r = await fetch(res.url, { headers: { 'User-Agent': 'PublicBidReader/1.0 (reads public bid notices once a day; read-only)' }, redirect: 'follow', signal: ctl ? ctl.signal : undefined });
         if (tm) clearTimeout(tm);
         const type = low(r.headers.get('content-type') || '').split(';')[0], len = +(r.headers.get('content-length') || 0);
         if (!r.ok) res.why = 'the link answered ' + r.status;
@@ -3220,12 +3220,12 @@ exports.handler = async function(event){
     if (url) {
       if (!/^https?:\/\/[^\s"'<>]{4,500}$/i.test(url)) return J(400, { error: 'That web address does not look right.' }, C);
       /* RKAROOM: a site whose robots.txt says Content-Signal ai-input=no is never fed to the AI reader (or one that disallows all) */
-      try { const ro = new URL(url).origin + '/robots.txt', rr = await fetch(ro, { headers: { 'User-Agent': 'GrayCoLeads/1.0' } });
+      try { const ro = new URL(url).origin + '/robots.txt', rr = await fetch(ro, { headers: { 'User-Agent': 'PublicBidReader/1.0 (reads public bid notices once a day; read-only)' } });
         if (rr.ok) { const rt = await rr.text(); const star = (rt.split(/\n(?=\s*user-agent\s*:)/i).find(g => /user-agent\s*:\s*\*/i.test(g)) || '');
           if (/content-signal\s*:[^\n]*ai-input\s*=\s*no/i.test(star)) return J(200, { ok: false, error: 'That website asks not to be read by AI tools. GrayCo watches it with a plain reader instead (ask Claude to add it to the morning bid scan), or type the project into a new lead by hand.' }, C);
           if (/^\s*disallow\s*:\s*\/\s*$/im.test(star)) return J(200, { ok: false, error: 'That website does not allow automated reading. Type the project into a new lead by hand.' }, C); } } catch (e) {}
       try { const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), 12000);
-        const r = await fetch(url, { headers: { 'User-Agent': 'GrayCoLeads/1.0 (+https://crm.grayco-cs.com)', Accept: 'text/html,text/plain,*/*' }, signal: ac.signal, redirect: 'follow' }); clearTimeout(tm);
+        const r = await fetch(url, { headers: { 'User-Agent': 'PublicBidReader/1.0 (reads public bid notices once a day; read-only)', Accept: 'text/html,text/plain,*/*' }, signal: ac.signal, redirect: 'follow' }); clearTimeout(tm);
         if (!r.ok) return J(200, { ok: false, error: 'The page answered ' + r.status + ' — it may need a sign-in. Copy its text and paste it instead.' }, C);
         html = (await r.text()).slice(0, 600000); const tt = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html); title = tt ? s(decodeEntities(tt[1])).slice(0, 160) : '';
         text = (htmlToText(html) + (text ? '\n\n' + text : '')).slice(0, 40000);

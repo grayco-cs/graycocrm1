@@ -110,6 +110,8 @@ function merge(){
 function clean(list, drop){ const d = {}; arr(drop).forEach(x => { d[low(x)] = 1; }); return arr(list).map(low).map(x => x.trim()).filter(x => x && !d[x]); }
 
 /* ── the gate ──────────────────────────────────────────────────────────────── */
+const MAYBE = /\b(boardwalks?|pavilions?|gazebos?|shelters?|field ?houses?|gym(?:nasium)?s?|theat(?:re|er)s?|auditoriums?|(?:civic|community|visitors?|senior|recreation|health|welcome|early learning) cent(?:er|re)s?|librar(?:y|ies)|court ?houses?|city halls?|town halls?|fire (?:station|hall|department)s?|splash ?pads?|playgrounds?|concessions?(?: stands?)?|rest ?rooms?|museums?|dorm(?:itor(?:y|ies))?s?|residence halls?|stadiums?|press ?box(?:es)?|boat (?:dock|ramp|house)s?|piers?|(?:walking )?trails?|streetscapes?|multimodal|sidewalks?|storefronts?|dugouts?|tracks?|tennis|pickleball|pool|upgrades?|phase (?:[ivx]+|\d+)|project no\.?|build[- ]?outs?|expansions?|additions?|modernization|makeready|make[- ]ready|housing units?|punch ?list|capital projects?)\b/i;
+const NOT_MAYBE = /\b(audio|sound|camera|scoreboard|calculators?|devices?|laptops?|computers?|network|internet|e-?rate|licens\w+|subscription|audit\w*|insurance|bank\w*|architects?|engineers?|engineering|designers?|design services|legal|marketing|advertising|consult\w*|management|operator|operations|planning|plan update|study|survey|staffing|nurs\w+|medical|therap\w+|tutor\w*|curriculum|books?|food|snacks?|vending|catering|milk|bread|uniforms?|apparel|shirts?|towing|fuel|gasoline|chemicals?|equipment|supplies|tires?|vehicles?|bus(?:es)?|trucks?|tractors?|mowers?|printer|copier\w*|programs?|training|grants? writer|grant admin\w*|therapy|slp|photograph\w*|trophies)\b/i;
 function evalText(text, extra){
   const env = EW.hits(text);   /* patch LEADBOTH: asbestos / lead / mold abatement is always our work (Environmental) — before any skip word */
   if (env.length) return { ok: true, rule: 0, hit: env[0], env: env };
@@ -127,17 +129,20 @@ function evalText(text, extra){
     return { ok: false, rule: 4, hit: sup || eq, why: 'a purchase / supply / rental (' + (sup || eq) + ')' };
   }
   if (trade) return { ok: true, rule: 5, hit: trade };
+  /* BIDSITES (n28): a public bid that names a place that is built, or an upgrade, without saying what is asked: kept, marked "check" */
+  if (extra.maybe && MAYBE.test(t) && !NOT_MAYBE.test(t)) return { ok: true, rule: 7, hit: 'check' };
   return { ok: false, rule: 6, hit: '', why: 'no sign of construction work', none: true };
 }
 /* check(title, description, { include, exclude }) → { ok, why, hit, rule }
    The title decides; the description is read only when the title shows nothing either way. */
 function check(title, desc, opts){
   opts = opts || {};
-  const extra = { include: clean(opts.include, LEGACY_DROP), exclude: clean(opts.exclude, LEGACY_DROP) };
+  const extra = { include: clean(opts.include, LEGACY_DROP), exclude: clean(opts.exclude, LEGACY_DROP), maybe: !!opts.maybe };
   const t = s(title), d = s(desc).slice(0, 700);
-  const a = evalText(t, extra);
-  if (a.none && d) { const b = evalText(t + ' ' + d, extra); return b; }
-  return a;
+  const plain = Object.assign({}, extra, { maybe: false }), a = evalText(t, plain);
+  if (!a.none) return a;
+  const b = d ? evalText(t + ' ' + d, plain) : a;
+  return b.none && extra.maybe ? evalText(t, extra) : b;
 }
 /* the same, for a lead-inbox item / watcher record */
 function checkItem(it, opts){
