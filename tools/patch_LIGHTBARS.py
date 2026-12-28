@@ -118,5 +118,7 @@ def bar(m):
     global n
     n += 1; return 'background:#fff;color:%s;border-bottom:3px solid %s;padding:14px 18px' % (INK, GOLD) + m.group(1).replace('#9bb3d1', MUTE).replace('#c4a469', '#7A5800')
 t = re.sub(r'background:#0f1d2f;color:#fff;padding:14px 18px(;[^\n]{0,620}?(?:✕|\\u2715)</button>)', bar, t)
+# the phone's Site Book: its page is light now, the title was still written for the old dark one (white on white)
+one('html._fieldmode #gc-rp-sb .sb-hd h2{color:#f8fafc}', 'html._fieldmode #gc-rp-sb .sb-hd h2{color:#f8fafc}html.gc-pu-app.gc-pu-head #gc-rp-sb .sb-hd h2{color:%s}' % INK)
 if n: open(p, 'w', encoding='utf-8', errors='surrogateescape', newline='').write(t)
 print('LIGHTBARS: %d edits' % n if n else 'LIGHTBARS: already patched')

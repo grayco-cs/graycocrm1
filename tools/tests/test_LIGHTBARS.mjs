@@ -1,9 +1,9 @@
 // test_LIGHTBARS.mjs <build-dir> — patches LIGHTBARS + PORTALLIGHT (owner 12/27, pick 2): the dark left menu, the dark top bars and the dark top of the
 // customer / sub portal are light; dark readable words, the page you are on clearly marked, the logo readable. Made-up data, no live site.
 //   A. the CRM on a computer: menu, top bar, tab search.   C. the portal, phone and computer (portal.html alone, its server calls answered with nothing).
-// Usage: node tools/tests/test_LIGHTBARS.mjs <dir with index.html>   (SHOTS=dir for pictures, ONLY=AC)
+// Usage: node tools/tests/test_LIGHTBARS.mjs <dir with index.html>   (SHOTS=dir for pictures, ONLY=ABC)
 import { pathToFileURL } from 'url'; import path from 'path'; import fs from 'fs'; import http from 'http'; import { createRequire } from 'module';
-const BUILD = path.resolve(process.argv[2] || '.'), ONLY = process.env.ONLY || 'AC', SHOTS = process.env.SHOTS || '';
+const BUILD = path.resolve(process.argv[2] || '.'), ONLY = process.env.ONLY || 'ABC', SHOTS = process.env.SHOTS || '';
 let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 700) : '')); } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 /* in the page: [contrast, light background?] of an element's own words */
@@ -27,6 +27,15 @@ try {
     ok(co.length === 3 && co.every(x => x[1] && x[1].light && x[1].cr >= 4.5), 'A4b the company name under the logo reads, each of the 3', co); await sleep(1500);
     await c.page().click('#gc-navsearch'); await c.page().keyboard.type('sched', { delay: 30 }); await sleep(600); const r = await c.ev(() => [...document.querySelectorAll('#gc-navsearch-results .gc-nsr-item')].map(window.__c)); ok(r.length > 0 && r.every(x => x.light && x.cr >= 4.5), 'A5 the search results are readable', r.slice(0, 4));
     if (SHOTS) await c.page().screenshot({ path: SHOTS + '/light_menu_desk.jpg', type: 'jpeg', quality: 75 }); ok(!c.errs || !c.errs.length, 'A6 no page errors', (c.errs || []).slice(0, 3)); await c.close();
+  }
+  if (ONLY.includes('B')) {   /* the superintendent's phone: the Site Book title was white on the light page */
+    const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
+    const EM = Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].id === 'u-sbiffle'), at = new Date().toISOString(); H.resetCloud();
+    H.cset('users', [{ id: 'u1', name: 'Demo Owner', email: 'other@example.test', role: 'Admin', payType: 'owner', active: true }, { id: 'u2', name: 'Demo Super', email: EM, role: 'Superintendent', title: 'Superintendent', active: true }]);
+    H.cset('projects', [{ id: 'P1', name: 'Demo Kitchen Job', client: 'Pat Sample', address: '1 Demo St, Memphis, TN 38103', superintendent: 'Demo Super', status: 'active', type: 'Remodel', createdAt: at, updatedAt: at }]);
+    const c = await H.computer('Phone', { build: BUILD, mobile: true, init: `(() => { try { Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' }); } catch (e) {} })()` }); await H.signIn(c, EM, 45000); for (let i = 0, last = -1; i < 20; i++) { const o = await c.ev(() => document.getElementById('gc-boot-cover') || !window._setView ? -2 : performance.timeOrigin).catch(() => -2); if (o === last && o > 0) break; last = o; await sleep(3000); }
+    await sleep(5000); await c.ev(() => { document.querySelectorAll('#_gcJobDash').forEach(x => x.remove()); window._setView('sitebook'); }); await H.waitFor(c, () => { const h = document.querySelector('#gc-rp-sb .sb-hd h2'); return h && h.offsetParent; }, null, 40000); await sleep(3000); await c.ev(KIT);
+    const h = await c.ev(() => { const e = document.querySelector('#gc-rp-sb .sb-hd h2'); return e ? window.__c(e) : null; }); ok(h && h.cr >= 4.5, 'B1 phone, superintendent: the Site Book title reads', h); await c.close();
   }
   if (ONLY.includes('C')) {
     const { chromium } = createRequire(import.meta.url)('playwright'), T = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.jpg': 'image/jpeg', '.css': 'text/css' };
