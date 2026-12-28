@@ -17,8 +17,10 @@ var _wkSig = {};
 function _wkOf(r){ var o = {}; Object.keys(r).sort().forEach(function(k){ if(k !== 'updatedAt' && k !== 'savedAt') o[k] = r[k]; }); return JSON.stringify(o); }
 function _wkAt(r){ var t = Date.parse((r && (r.updatedAt || r.savedAt)) || ''); return isNaN(t) ? 0 : t; }
 function _wkSeed(key, list){ try{ if(!CORE[key] || _wkSig[key] || !Array.isArray(list) || list.length <= 2000) return; var m = new Map(); list.forEach(function(r){ if(r && r.id != null) m.set(String(r.id), { s:_wkOf(r), t:_wkAt(r) }); }); _wkSig[key] = m; }catch(e){} }
+/* patch SAVEFAULT: h = what the row said before (the last 4 copies seen here), so an old copy is told from a change made on a copy a little behind */
+function _wkKnow(p, sig, t){ return { s:sig, t:t, h: p && p.s !== sig ? (p.h || []).concat([{ s:p.s, t:p.t }]).slice(-4) : p && p.h }; }
 function _wkMark(key, value, now, act){
-  var had = _wkLast[key], old = _wkSig[key], m = new Map(), back = [];
+  var had = _wkLast[key], old = _wkSig[key], m = new Map(), back = [], late = [], n0 = Date.now(), near = !act && window.__GC_NOSTAMP__ !== true && n0 - (+window.__GC_LAST_INPUT__ || 0) < 1200000;
   var put = function(r){ r.updatedAt = now; if(!r.savedAt) r.savedAt = now; };
   value.forEach(function(r){
     if(!r || typeof r !== 'object') return;
@@ -28,10 +30,12 @@ function _wkMark(key, value, now, act){
     if(act){
       if(!old || !id){ if(!_wkAt(r)) put(r); }            /* nothing to compare with yet: a time only where there is none */
       else if(!p) put(r);                                  /* added */
-      else if(p.s !== sig && !(_wkAt(r) > p.t)){ if(_wkAt(r) < p.t) back.push(r); else put(r); }   /* a later time of its own: it came with it */
-    }
-    if(id) m.set(id, { s:sig, t:_wkAt(r) });
+      else if(p.s !== sig && !(_wkAt(r) > p.t)){ if(_wkAt(r) < p.t){ if(!(p.h || []).some(function(q){ return q.s === sig; })){ if((p.h || []).some(function(q){ return q.t === _wkAt(r); })) put(r); else back.push(r); } } else put(r); }   /* a later time of its own: it came with it */
+    } else if(old && p && p.s !== sig && _wkAt(r) === p.t && !(p.h || []).some(function(q){ return q.s === sig; })){ late.push([r, p]); }   /* patch SAVEFAULT: changed with no time of its own and nobody clicking */
+    if(id) m.set(id, _wkKnow(p, sig, _wkAt(r)));
   });
+  /* patch SAVEFAULT: a person was here a moment ago and one or a few rows finished late (an upload): marked now. Else they stay "not marked yet" for the next click */
+  late.forEach(function(x){ var r = x[0], id = String(r.id); if(near && late.length <= 20){ put(r); m.get(id).t = _wkAt(r); } else m.set(id, x[1]); });
   if(back.length <= 20) back.forEach(function(r){ put(r); if(r.id != null) m.get(String(r.id)).t = _wkAt(r); });   /* one or a few: a person's edit on an older copy. Many: an old list, never marked new */
   _wkSig[key] = m;
 }
@@ -67,12 +71,14 @@ W.fetch = function(input, init){
   var h = {}; try { new Headers(init.headers || undefined).forEach(function(v, k){ h[k] = v; }); } catch (e) {} h['prefer'] = 'return=representation'; h['content-type'] = 'application/json';
   var row = Object.assign({}, b); delete row.key;
   return inner.call(self, u, Object.assign({}, i2, { method: 'PATCH', headers: h, body: JSON.stringify(row) })).then(function(r){
+    var raced = function(){ S.raced++; return new Response('{}', { status: 409, headers: { 'x-gc-raced': '1', 'Content-Type': 'application/json' } }); };
+    if (r && r.status >= 500) return raced();   /* patch SAVEFAULT: it may have landed: read again and join, never the whole list over it */
     if (!r || !r.ok) return plain();
     return r.json().then(function(x){
       if (!Array.isArray(x)) return plain();
       if (x.length) { S.sent++; return new Response(null, { status: 201 }); }
-      S.raced++; return new Response('{}', { status: 409, headers: { 'x-gc-raced': '1', 'Content-Type': 'application/json' } });
-    }, plain);
+      return raced();
+    }, raced);
   });
 };
 })();
