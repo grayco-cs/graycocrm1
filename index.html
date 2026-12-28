@@ -166904,7 +166904,7 @@ function newCampaignForm(tplId, aud, vars){
 }
 ACT['camp-new'] = function(b){ go('campaigns', newCampaignForm(b.getAttribute('data-tpl'))); };
 ACT['camp-edit'] = function(b){ var c = MK.get('campaigns', b.getAttribute('data-id')); if (!c) return; var f = newCampaignForm(c.tpl, c.aud, c.vars); Object.assign(f, { id: c.id, title: c.title, subject: c.subject, preheader: c.preheader, ctitle: c.ctitle || c.title, body: c.body, ctaLabel: c.cta && c.cta.label, ctaUrl: c.cta && c.cta.url, schedule: isoToCtInput(c.scheduleAt) }); go('campaigns', f); };
-ACT['camp-del'] = function(b){ if (!W.confirm('Delete this campaign draft?')) return; MK.del('campaigns', b.getAttribute('data-id')); };
+ACT['camp-del'] = function(b){ if (!(W._gcOk || W.confirm)('Delete this campaign draft?')) return; MK.del('campaigns', b.getAttribute('data-id')); };
 ACT['camp-log'] = function(b){ var id = b.getAttribute('data-id'); UI.log = { id: id, rows: null }; draw(); api('mkt', { op: 'sendlog', id: id }).then(function(j){ UI.log = { id: id, rows: j.rows || [] }; draw(); }); };
 function formAud(f){
   var a = { type: f.audType || 'all' };
@@ -167031,7 +167031,7 @@ function newPostForm(src, extra){
 }
 ACT['post-new'] = function(b){ var src = b.getAttribute('data-src'), f = newPostForm(src); if (src === 'tip') { var t = C.tipFor(new Date().getMonth() + 1, MK.all('posts').map(function(p){ return p.tipId; })); f.tipId = t.id; f.caption = t.t + '\n\n' + B.hashtags; } go('social', f); };
 ACT['post-edit'] = function(b){ var p = MK.get('posts', b.getAttribute('data-id')); if (!p) return; var n = arr(p.networks); go('social', newPostForm(p.kind === 'gbp' ? 'blank' : (p.kind || 'blank'), { id: p.id, title: p.title, caption: p.caption, photoRef: p.photoRef || '', jobId: p.jobId || '', jobAddresses: p.jobAddresses || [], nf: n.indexOf('facebook') >= 0, ni: n.indexOf('instagram') >= 0, ng: n.indexOf('gbp') >= 0, schedule: isoToCtInput(p.scheduleAt), reviewId: p.reviewId || '', eventId: p.eventId || '', tipId: p.tipId || '' })); };
-ACT['post-del'] = function(b){ if (W.confirm('Delete this post draft?')) MK.del('posts', b.getAttribute('data-id')); };
+ACT['post-del'] = function(b){ if ((W._gcOk || W.confirm)('Delete this post draft?')) MK.del('posts', b.getAttribute('data-id')); };
 ACT['post-submit'] = function(b){ b.disabled = true; var p = MK.get('posts', b.getAttribute('data-id')); sendForApproval('social_post', 'posts', p.id, p.status === 'rejected'); };
 ACT['post-copy'] = function(b){
   var p = MK.get('posts', b.getAttribute('data-id')), net = b.getAttribute('data-net'); if (!p) return;
@@ -168389,15 +168389,15 @@ ACT['pp-mail'] = function(b){
 };
 ACT['pp-text'] = function(b){
   var t = textFor(b), msg = 'GrayCo Construction Services: ' + t.body;
-  var to = s(W.prompt('Text the link to which number? (e.g. the print shop)', '') || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+  W._gcAskOne('Text the link to which number? (e.g. the print shop)', '').then(function(to){ to = s(to || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
   if (!to) return;
   if (to.length !== 10) { toast('That is not a 10-digit phone number.', true); return; }
   if (W._gcTexts && typeof W._gcTexts.send === 'function') {
-    if (!W.confirm('Text this to ' + to + '?\n\n' + msg)) return;
-    W._gcTexts.send(to, msg, '').then(function(o){ if (o && o.ok) toast('Text sent.'); else toast('Not sent: ' + ((o && o.error) || 'try again') + ' — the link is copied instead.', true), X.copyText(linkFor(b)); }, function(){ toast('Not sent — the link is copied instead.', true); X.copyText(linkFor(b)); });
+    W._gcSure('Text this to ' + to + '?\n\n' + msg).then(function(yes){ if (!yes) return;
+    W._gcTexts.send(to, msg, '').then(function(o){ if (o && o.ok) toast('Text sent.'); else toast('Not sent: ' + ((o && o.error) || 'try again') + ' — the link is copied instead.', true), X.copyText(linkFor(b)); }, function(){ toast('Not sent — the link is copied instead.', true); X.copyText(linkFor(b)); }); });
     return;
   }
-  X.openUrl('sms:' + to + '?&body=' + encodeURIComponent(msg));
+  X.openUrl('sms:' + to + '?&body=' + encodeURIComponent(msg)); });
 };
 function loadZip(){
   if (W.JSZip) return Promise.resolve(W.JSZip);
@@ -168736,17 +168736,18 @@ VIEWS.adshub = function(){
   return h;
 };
 ACT['ah-connect'] = function(b){ api('mkt2', { op: 'ads_connect', platform: b.getAttribute('data-p') }).then(function(j){ if (j && j.url) W.location.href = j.url; else toast((j && j.error) || 'Not set up.', true); }); };
-ACT['ah-off'] = function(b){ if (!W.confirm('Disconnect? The numbers already pulled stay.')) return; api('mkt2', { op: 'ads_disconnect', platform: b.getAttribute('data-p') }).then(function(){ AH.st = null; loadAds(true); }); };
+ACT['ah-off'] = function(b){ if (!(W._gcOk || W.confirm)('Disconnect? The numbers already pulled stay.')) return; api('mkt2', { op: 'ads_disconnect', platform: b.getAttribute('data-p') }).then(function(){ AH.st = null; loadAds(true); }); };
 ACT['ah-sync'] = function(b){ b.disabled = true; b.textContent = 'Pulling…'; api('mkt2', { op: 'ads_sync' }).then(function(j){ var e = ['google', 'meta'].map(function(p){ return j && j[p] && j[p].error ? p + ': ' + j[p].error : ''; }).filter(Boolean).join(' · '); toast(e ? 'Pulled with problems — ' + e : 'Numbers pulled.', !!e); MK.pull(true); AH.st = null; loadAds(true); }); };
 ACT['ah-copy'] = function(){ var f = AH.form; f.platform = D.getElementById('ah-plat').value; f.service = D.getElementById('ah-svc').value; f.city = D.getElementById('ah-city').value; f.offer = D.getElementById('ah-offer').value; AH.busy = true; draw();
   api('mkt2', Object.assign({ op: 'ad_copy' }, f)).then(function(j){ AH.busy = false; AH.copy = j && j.ok ? j : null; if (!AH.copy) toast((j && j.error) || 'No copy.', true); draw(); }); };
 ACT['ah-change'] = function(b){
   var c = MK.get('adcamps', b.getAttribute('data-id')); if (!c) return; var act = b.getAttribute('data-act'), amount = 0;
-  if (act === 'budget') { var v = W.prompt('New DAILY budget for “' + c.name + '” in $ (now $' + num(c.budget).toFixed(2) + '):', num(c.budget) ? (num(c.budget) * 1.2).toFixed(2) : ''); if (v == null) return; amount = num(v); if (!(amount > 0 && amount < 5000)) { toast('Type a daily amount in dollars.', true); return; } }
-  var why = W.prompt('Why? (shown on the approval)', act === 'pause' ? 'Not bringing leads' : act === 'budget' ? 'Bringing jobs — give it more room' : 'Turning it back on'); if (why == null) return;
+  (act === 'budget' ? W._gcAskOne('New DAILY budget for “' + c.name + '” in $ (now $' + num(c.budget).toFixed(2) + '):', num(c.budget) ? (num(c.budget) * 1.2).toFixed(2) : '') : Promise.resolve('')).then(function(v){
+  if (v == null) return; if (act === 'budget') { amount = num(v); if (!(amount > 0 && amount < 5000)) { toast('Type a daily amount in dollars.', true); return; } }
+  W._gcAskOne('Why? (shown on the approval)', act === 'pause' ? 'Not bringing leads' : act === 'budget' ? 'Bringing jobs — give it more room' : 'Turning it back on').then(function(why){ if (why == null) return;
   var L = leadsFor(c), wn = wonFor(L), id = X.uid('adc');
   MK.put('adchanges', { id: id, platform: c.platform, account: c.account, campaignId: c.campaignId, campaignName: c.name, action: act, amount: amount, oldAmount: num(c.budget), budgetRef: c.budgetRef, reason: why, spend30: num(c.spend30), leads30: L.length, won30: wn.n, status: 'draft', by: X.myName(), createdAt: X.nowIso() });
-  X.sendForApproval('mkt_ad', 'adchanges', id);
+  X.sendForApproval('mkt_ad', 'adchanges', id); }); });
 };
 
 /* ══════════════ 📚 AD LIBRARY & POSTING PLAN ══════════════ */
@@ -168772,7 +168773,9 @@ ACT['lib-cat'] = function(b){ LIB.cat = b.getAttribute('data-c'); draw(); };
 ACT['lib-fmt'] = function(t){ LIB.fmt = t.value; draw(); };
 ACT['lib-post'] = function(b){ var a = adByI(b.getAttribute('data-i')); if (!a) return; go('social', X.newPostForm('blank', { title: 'Ad library — ' + a.c, caption: adText(a) })); };
 ACT['lib-flyer'] = function(b){ var a = adByI(b.getAttribute('data-i')); if (!a) return; FL.form = Object.assign(flyerForm(''), { tpl: a.c === 'referral' ? 'referral' : a.c === 'giveaway' ? 'giveaway' : a.c === 'storm' ? 'storm' : 'working', blurb: a.t.replace(/\{LINK\}/g, '').trim() }); go('flyers'); };
-ACT['lib-edit'] = function(b){ var i = b.getAttribute('data-i'), a = adByI(i); if (!a) return; var t = W.prompt('Edit the ad text ({LINK} = the tracked link):', a.t); if (t == null) return; var ov = Object.assign({ id: 'adlib' }, MK.get('cfg', 'adlib') || {}); if (/^x/.test(i)) { var ex = arr(ov.extra).slice(); ex[+i.slice(1)] = Object.assign({}, ex[+i.slice(1)], { t: t }); ov.extra = ex; } else ov['a' + i] = t; MK.put('cfg', ov); };
+/* patch MKTASK: a longer text on the page's own sheet, line breaks kept */
+function askBig(title, text, val){ return W._gcSheet({ title: title, text: text, input: { value: val, lines: 9 }, choices: [{ label: 'Save', value: true, primary: true }] }); }
+ACT['lib-edit'] = function(b){ var i = b.getAttribute('data-i'), a = adByI(i); if (!a) return; askBig('Edit the ad text', '{LINK} = the tracked link', a.t).then(function(t){ if (t == null) return; var ov = Object.assign({ id: 'adlib' }, MK.get('cfg', 'adlib') || {}); if (/^x/.test(i)) { var ex = arr(ov.extra).slice(); ex[+i.slice(1)] = Object.assign({}, ex[+i.slice(1)], { t: t }); ov.extra = ex; } else ov['a' + i] = t; MK.put('cfg', ov); }); };
 ACT['lib-add'] = function(){ var t = s(D.getElementById('lib-nt').value); if (!t) { toast('Type the ad text.', true); return; } var ov = Object.assign({ id: 'adlib' }, MK.get('cfg', 'adlib') || {}); ov.extra = arr(ov.extra).concat([{ c: D.getElementById('lib-nc').value, f: s(D.getElementById('lib-nf').value) || 'Post', t: t }]); MK.put('cfg', ov); toast('Added.'); };
 ACT['plan-tick'] = function(b){ var wk = weekId(), pr = Object.assign({ id: 'w_' + wk, week: wk, done: {} }, MK.get('plan', 'w_' + wk) || {}); pr.done = Object.assign({}, pr.done); pr.done[b.getAttribute('data-id')] = b.checked; MK.put('plan', pr); };
 
@@ -168804,7 +168807,7 @@ ACT['lk-add'] = function(){
   MK.put('links', { id: c, code: c, label: s(D.getElementById('lk-label').value), kind: kind, dest: dest, src: kind.replace(/\s+/g, '-'), med: /ad/.test(kind) ? 'paid' : 'offline-' + kind.replace(/\s+/g, '-'), camp: s(D.getElementById('lk-camp').value) || c, createdBy: X.myName(), createdAt: X.nowIso() });
   toast('Link ready: ' + goLink(c));
 };
-ACT['lk-del'] = function(b){ if (W.confirm('Delete this link? Printed QR codes will open the website home page.')) MK.del('links', b.getAttribute('data-c')); };
+ACT['lk-del'] = function(b){ if ((W._gcOk || W.confirm)('Delete this link? Printed QR codes will open the website home page.')) MK.del('links', b.getAttribute('data-c')); };
 ACT['lk-svg'] = function(b){ var c = b.getAttribute('data-c'); dl('grayco-qr-' + c + '.svg', X.qrSvg(goLink(c), 10), 'image/svg+xml'); };
 ACT['tn-add'] = function(){ var n = s(D.getElementById('tn-num').value), src = s(D.getElementById('tn-src').value); if (n.replace(/\D/g, '').length < 10 || !src) { toast('Number and source, please.', true); return; } X.setCfg({ trackNumbers: arr(X.cfg().trackNumbers).concat([{ number: n, source: src, code: code(src) }]) }); };
 ACT['tn-del'] = function(b){ var l = arr(X.cfg().trackNumbers).slice(); l.splice(+b.getAttribute('data-i'), 1); X.setCfg({ trackNumbers: l }); };
@@ -168904,10 +168907,10 @@ function addPartner(o, status){ var type = PT_TYPES[o.type] ? o.type : (/realt/i
 ACT['pt-fees'] = function(){ var f = {}; D.querySelectorAll('[data-ptfee]').forEach(function(i){ var v = num(i.value); if (v > 0) f[i.getAttribute('data-ptfee')] = v; }); X.setCfg({ partnerFees: f }); toast('Saved.'); };
 ACT['pt-status'] = function(b){ var p = MK.get('partners', b.getAttribute('data-id')); if (!p) return; MK.put('partners', { id: p.id, status: b.getAttribute('data-s') }); if (b.getAttribute('data-s') === 'active') toast('Turned on — now “Send their link”.'); };
 ACT['pt-link'] = function(b){ X.MK.push().then(function(){ return api('mkt2', { op: 'partner_link', id: b.getAttribute('data-id') }); }).then(function(j){ toast(j && j.ok ? 'Link e-mailed.' : (j && j.error) || 'Not sent.', !(j && j.ok)); }); };
-ACT['pt-fee'] = function(b){ var p = MK.get('partners', b.getAttribute('data-id')); if (!p) return; var v = W.prompt('This partner\'s fee per hired referral ($, empty = the default for their type):', p.fee || ''); if (v == null) return; MK.put('partners', { id: p.id, fee: num(v) || '' }); };
+ACT['pt-fee'] = function(b){ var p = MK.get('partners', b.getAttribute('data-id')); if (!p) return; W._gcAskOne('This partner\'s fee per hired referral ($, empty = the default for their type):', p.fee || '').then(function(v){ if (v == null) return; MK.put('partners', { id: p.id, fee: num(v) || '' }); }); };
 ACT['pt-add'] = function(){ var g = function(k){ return s(D.getElementById(k).value); }; if (!g('pt-name')) { toast('Name, please.', true); return; } addPartner({ name: g('pt-name'), company: g('pt-co'), type: g('pt-type'), email: g('pt-email'), phone: g('pt-phone') }, 'active'); toast('Added — send them their link.'); };
-ACT['pt-pay'] = function(b){ var p = MK.get('partners', b.getAttribute('data-p')), l = arr(X.DATA.leads).filter(function(x){ return x.id === b.getAttribute('data-l'); })[0]; if (!p || !l) return; var fee = num(p.fee) || num((X.cfg().partnerFees || {})[p.type]); var v = W.prompt('Fee for ' + p.name + ' for ' + (l.name || l.client) + ' ($):', fee || ''); if (v == null || !(num(v) > 0)) return;
-  var id = X.uid('pay'), w = wonFor([l]); MK.put('payouts', { id: id, partnerId: p.id, partnerName: p.name, leadId: l.id, leadName: s(l.name || l.client), jobName: '', amount: num(v), status: 'draft', by: X.myName(), createdAt: X.nowIso() }); X.sendForApproval('mkt_payout', 'payouts', id); };
+ACT['pt-pay'] = function(b){ var p = MK.get('partners', b.getAttribute('data-p')), l = arr(X.DATA.leads).filter(function(x){ return x.id === b.getAttribute('data-l'); })[0]; if (!p || !l) return; var fee = num(p.fee) || num((X.cfg().partnerFees || {})[p.type]); W._gcAskOne('Fee for ' + p.name + ' for ' + (l.name || l.client) + ' ($):', fee || '').then(function(v){ if (v == null || !(num(v) > 0)) return;
+  var id = X.uid('pay'), w = wonFor([l]); MK.put('payouts', { id: id, partnerId: p.id, partnerName: p.name, leadId: l.id, leadName: s(l.name || l.client), jobName: '', amount: num(v), status: 'draft', by: X.myName(), createdAt: X.nowIso() }); X.sendForApproval('mkt_payout', 'payouts', id); }); };
 ACT['pt-paid'] = function(b){ MK.put('payouts', { id: b.getAttribute('data-id'), status: 'paid', paidAt: X.nowIso(), paidBy: X.myName() }); };
 ACT['ll-new'] = function(){ EV.form = evForm('lunch'); go('events2'); };
 ACT['ll-sheet'] = function(){ var rows = ''; for (var i = 0; i < 18; i++) rows += '<tr><td></td><td></td><td></td><td></td><td></td></tr>'; printHtml('GrayCo lunch & learn sign-in', '@page{size:letter;margin:0.5in}body{font-family:Arial,sans-serif}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;height:30px;padding:4px;font-size:12px}th{background:#0F1D2F;color:#fff}', '<img src="' + CRM + '/grayco-logo.jpg" style="height:50px"><h2>Lunch & Learn — sign in</h2><p>Sign in to join the GrayCo Referral Partner program: your own partner link, a page that tracks every referral, and a thank-you for each one that hires GrayCo. (Check one: Realtor / Insurance agent / Property manager)</p><table><tr><th>Name</th><th>Company</th><th>E-mail</th><th>Phone</th><th>Realtor / Agent / PM</th></tr>' + rows + '</table><p style="font-size:11px">' + esc(B.name) + ' · ' + esc(B.address) + ' · (901) 585-0944</p>'); };
@@ -169016,7 +169019,7 @@ VIEWS.giveaway = function(){
   return h;
 };
 ACT['gw-save'] = function(){ var id = gwId(); MK.put('giveaways', Object.assign({ id: id, month: new Date().toISOString().slice(0, 7) }, MK.get('giveaways', id) || {}, { prize: s(D.getElementById('gw-prize').value) || 'a FREE handyman hour', status: D.getElementById('gw-status').value, rules: D.getElementById('gw-rules').value, startDate: s(D.getElementById('gw-start').value), endDate: s(D.getElementById('gw-end').value), prizeValue: s(D.getElementById('gw-value').value).replace(/^\$/, '') }));   /* LEGAL3-patch */ toast(s(D.getElementById('gw-value').value) ? 'Saved.' : 'Saved. Tip: add the prize value — the Official Rules show it.'); };
-ACT['gw-draw'] = function(){ if (!W.confirm('Draw this month\'s winner now? It cannot be undone.')) return; MK.push().then(function(){ return api('mkt2', { op: 'giveaway_draw', id: gwId() }); }).then(function(j){ toast(j && j.ok ? 'Winner: ' + j.winner.name : (j && j.error) || 'Not drawn.', !(j && j.ok)); MK.pull(true); }); };
+ACT['gw-draw'] = function(){ if (!(W._gcOk || W.confirm)('Draw this month\'s winner now? It cannot be undone.')) return; MK.push().then(function(){ return api('mkt2', { op: 'giveaway_draw', id: gwId() }); }).then(function(j){ toast(j && j.ok ? 'Winner: ' + j.winner.name : (j && j.error) || 'Not drawn.', !(j && j.ok)); MK.pull(true); }); };
 ACT['gw-notify'] = function(){ X.sendForApproval('mkt_giveaway', 'giveaways', gwId()); };
 ACT['gw-post'] = function(){ var g = MK.get('giveaways', gwId()); if (!g || !g.winner) return; var n = s(g.winner.name).split(/\s+/); go('social', X.newPostForm('blank', { title: 'Giveaway winner', caption: '🎉 Congratulations to ' + n[0] + (n[1] ? ' ' + n[1][0] + '.' : '') + ', winner of this month\'s GrayCo giveaway — ' + s(g.prize) + '! Thank you to everyone who entered. A new giveaway starts every month: ' + goLink('giveaway') + '\n' + B.hashtags })); };
 
@@ -169037,7 +169040,7 @@ VIEWS.newsletter = function(){
 ACT['nl-draft'] = function(b){ b.disabled = true; MK.push().then(function(){ return api('mkt2', { op: 'newsletter' }); }).then(function(j){ MK.pull(true); toast(j && j.made ? 'Drafted — open it to edit.' : (j && j.error) || 'Already drafted this month.'); }); };
 ACT['nl-auto'] = function(b){ X.setCfg({ newsletterAuto: b.checked }); };
 ACT['ch-add'] = function(){ var amt = num(D.getElementById('ch-amt').value), cause = s(D.getElementById('ch-cause').value); if (!(amt > 0) || !cause) { toast('Amount and cause, please.', true); return; } MK.put('charity', { id: X.uid('ch'), jobType: D.getElementById('ch-type').value, month: D.getElementById('ch-month').value, amount: amt, cause: cause, by: X.myName(), createdAt: X.nowIso() }); };
-ACT['ch-confirm'] = function(b){ var v = W.prompt('Donation amount confirmed ($):', b.getAttribute('data-t')); if (v == null) return; MK.put('charity', { id: b.getAttribute('data-id'), confirmedAt: X.nowIso(), confirmedBy: X.myName(), confirmedAmount: num(v) }); };
+ACT['ch-confirm'] = function(b){ W._gcAskOne('Donation amount confirmed ($):', b.getAttribute('data-t')).then(function(v){ if (v == null) return; MK.put('charity', { id: b.getAttribute('data-id'), confirmedAt: X.nowIso(), confirmedBy: X.myName(), confirmedAmount: num(v) }); }); };
 function chText(x, tot){ return 'This ' + new Date(x.month + '-15').toLocaleString('en-US', { month: 'long' }) + ', GrayCo gives $' + num(x.amount) + ' to ' + x.cause + ' for every ' + (x.jobType === 'Any' ? 'job' : x.jobType.toLowerCase() + ' job') + ' we finish' + (tot ? ' — $' + num(tot).toLocaleString('en-US') + ' so far!' : '.') + ' Thank you for helping us give back.'; }
 ACT['ch-post'] = function(b){ var x = MK.get('charity', b.getAttribute('data-id')); if (!x) return; go('social', X.newPostForm('blank', { title: 'Charity — ' + x.cause, caption: chText(x, num(b.getAttribute('data-t'))) + '\n' + B.hashtags })); };
 ACT['ch-block'] = function(b){ var x = MK.get('charity', b.getAttribute('data-id')); if (!x) return; var id = 'nl_' + new Date().toISOString().slice(0, 7).replace('-', ''), c = MK.get('campaigns', id); if (!c) { toast('Draft this month\'s newsletter first.', true); return; } if (!/^(draft|rejected)$/.test(s(c.status) || 'draft')) { toast('This month\'s newsletter is already sent for approval.', true); return; } MK.put('campaigns', { id: id, body: s(c.body) + '<h3 style="color:#1E2060">Giving back</h3><p>' + esc(chText(x, num(b.getAttribute('data-t')))) + '</p>' }); toast('Added to the newsletter draft.'); };
@@ -169055,7 +169058,7 @@ function yrow(mm){ var y = YEAR.filter(function(x){ return x.m === +mm; })[0], o
 ACT['yc-mail'] = function(b){ var y = yrow(b.getAttribute('data-m')), f = X.newCampaignForm(''); Object.assign(f, { title: y.t, subject: y.t + ' — GrayCo', ctitle: y.t, preheader: y.e, body: '<p>Hi {{first_name}},</p><p>' + esc(y.e) + '</p><p>Call us at (901) 585-0944 or reply to this e-mail.</p>' }); go('campaigns', f); };
 ACT['yc-post'] = function(b){ var y = yrow(b.getAttribute('data-m')); go('social', X.newPostForm('blank', { title: y.t, caption: y.e + '\n\nGrayCo Construction · (901) 585-0944\n' + B.hashtags })); };
 ACT['yc-ad'] = function(b){ var y = yrow(b.getAttribute('data-m')); AH.form = { platform: 'meta', service: y.svc, city: '', offer: '' }; AH.copy = null; go('adshub'); };
-ACT['yc-edit'] = function(b){ var y = yrow(b.getAttribute('data-m')), v = W.prompt('The idea for ' + y.t + ':', y.e); if (v == null) return; var ov = Object.assign({ id: 'yearcal' }, MK.get('cfg', 'yearcal') || {}); ov['m' + y.m] = v; MK.put('cfg', ov); };
+ACT['yc-edit'] = function(b){ var y = yrow(b.getAttribute('data-m')); askBig('The idea for ' + y.t, '', y.e).then(function(v){ if (v == null) return; var ov = Object.assign({ id: 'yearcal' }, MK.get('cfg', 'yearcal') || {}); ov['m' + y.m] = v; MK.put('cfg', ov); }); };
 
 /* ══════════════ 🌐 WEBSITE, PIXELS, GUIDES, GOOGLE BUSINESS DRAFTS ══════════════ */
 var WP = { stats: null };
@@ -169160,7 +169163,7 @@ ACT['dk-show'] = function(b){ var d = deckById(b.getAttribute('data-id')), w = W
 ACT['dk-edit'] = function(b){ DK.edit = b.getAttribute('data-id'); draw(); };
 ACT['dk-cancel'] = function(){ DK.edit = null; draw(); };
 ACT['dk-save'] = function(){ var sl = parseDeck(D.getElementById('dk-text').value); if (!sl.length) { toast('Start each slide with # Title.', true); return; } MK.put('decks', { id: DK.edit, slides: sl, by: X.myName(), editedAt: X.nowIso() }); DK.edit = null; toast('Saved.'); draw(); };
-ACT['dk-reset'] = function(){ if (W.confirm('Go back to the original slides?')) { MK.del('decks', DK.edit); DK.edit = null; draw(); } };
+ACT['dk-reset'] = function(){ if ((W._gcOk || W.confirm)('Go back to the original slides?')) { MK.del('decks', DK.edit); DK.edit = null; draw(); } };
 
 /* ══════════════ 🧭 MARKETING COACH ══════════════ */
 VIEWS.coach = function(){
@@ -169266,10 +169269,10 @@ ACT['or-csv'] = function(t){ var f = t.files && t.files[0]; if (!f) return; var 
   rows.slice(1).forEach(function(c){ var name = s(c[col('name')] || c[0]); if (!name) return; MK.put('targets', { id: X.uid('tg'), name: name, type: s(c[col('type')]) || 'HOA', contact: s(c[col('contact')]), email: low(c[col('email')]), phone: s(c[col('phone')]), units: s(c[col('units')]), city: s(c[col('city')]), status: 'new', by: X.myName(), createdAt: X.nowIso() }); n++; }); toast(n + ' imported.'); t.value = ''; }; r.readAsText(f); };
 ACT['or-st'] = function(t){ MK.put('targets', { id: t.getAttribute('data-id'), status: t.value, statusAt: X.nowIso() }); };
 ACT['or-send'] = function(b){ var tg = MK.get('targets', b.getAttribute('data-id')), n = +b.getAttribute('data-n'), q = SEQ[n - 1]; if (!tg || !q) return;
-  var body = W.prompt('E-mail #' + n + ' to ' + tg.contact + ' (edit if you like — it goes from ' + X.myEmail() + ' after approval):', fillSeq(q.body, tg)); if (body == null) return;
+  askBig('E-mail #' + n + ' to ' + (tg.contact || tg.name), 'Edit if you like — it goes from ' + X.myEmail() + ' after approval.', fillSeq(q.body, tg)).then(function(body){ if (body == null) return;
   var id = X.uid('or'); MK.put('outreach', { id: id, targetId: tg.id, targetName: tg.name, step: n, to: tg.email, toName: tg.contact, fromEmail: low(X.myEmail()), fromName: X.myName(), subject: fillSeq(q.subject, tg), body: body, status: 'draft', createdAt: X.nowIso() });
   if (n === 1 && (tg.status || 'new') === 'new') MK.put('targets', { id: tg.id, status: 'emailed', statusAt: X.nowIso() });
-  X.sendForApproval('mkt_outreach', 'outreach', id); };
+  X.sendForApproval('mkt_outreach', 'outreach', id); }); };
 ACT['or-pitch-pdf'] = function(){ printHtml('GrayCo community maintenance contract', '@page{size:letter;margin:0.6in}body{font-family:Arial,sans-serif;color:#14202E}h1{color:' + B.navy + '}li{margin:8px 0;font-size:16px}', '<img src="' + CRM + '/grayco-logo.jpg" style="height:60px"><h1>Whole-community maintenance contract</h1><ul>' + PITCH.split('\n').slice(1, -1).map(function(l){ return '<li>' + esc(l.replace(/^•\s*/, '')) + '</li>'; }).join('') + '</ul><p>' + esc(PITCH.split('\n').slice(-1)[0]) + '</p>'); };
 
 /* ── the job tools bar (patch AUTO8): 🗞 Flyer + 🎬 Video on every job ── */
@@ -170094,7 +170097,7 @@ D.addEventListener('change', function(ev){
 ACT['soc-tab'] = function(b){ STATE.tab[b.getAttribute('data-id')] = b.getAttribute('data-n'); draw(); };
 ACT['soc-net'] = function(b){ var p = MK.get('posts', b.getAttribute('data-id')), n = b.getAttribute('data-n'); if (!p) return; var nets = arr(p.networks).filter(function(x){ return x !== n; }); if (b.checked) nets.push(n); MK.put('posts', { id: p.id, networks: nets }); draw(); };
 ACT['soc-plan-on'] = function(b){ var sp = Object.assign({}, cfg().socPlan || {}, { on: !!b.checked, by: X.myName(), atSet: X.nowIso() }); X.setCfg({ socPlan: sp }); toast(b.checked ? 'The 3-a-week plan is on — every Sunday the next week is proposed.' : 'The 3-a-week plan is off.'); draw(); };
-ACT['soc-plan'] = function(b){ var wk = b.getAttribute('data-w'), rep = b.getAttribute('data-replace') === '1'; if (rep && !W.confirm('Re-plan this week? Its three drafts are replaced.')) return; b.disabled = true; b.textContent = 'Writing the posts…';
+ACT['soc-plan'] = function(b){ var wk = b.getAttribute('data-w'), rep = b.getAttribute('data-replace') === '1'; if (rep && !(W._gcOk || W.confirm)('Re-plan this week? Its three drafts are replaced.')) return; b.disabled = true; b.textContent = 'Writing the posts…';
   MK.push().then(function(){ return api('soc', { op: 'plan_week', week: wk === 'this' ? 'this' : wk === 'next' ? 'next' : wk, replace: rep }); }).then(function(j){ if (j && j.ok) { STATE.wk = j.week; toast(j.existing ? 'That week is already planned.' : 'The week is planned — it is on ✅ Approvals.'); } else toast('Not planned: ' + ((j && j.error) || 'try again'), true); MK.pull(true); nST(draw, 600); }); };
 ACT['soc-approve-week'] = function(b){
   var id = b.getAttribute('data-id'), w = MK.get('socweeks', id); if (!w) return;
@@ -170118,9 +170121,9 @@ ACT['soc-pause'] = function(b){ MK.put('posts', { id: b.getAttribute('data-id'),
 ACT['soc-resume'] = function(b){ MK.put('posts', { id: b.getAttribute('data-id'), status: 'approved', resumedBy: X.myName() }); toast('Resumed.'); draw(); };
 ACT['soc-copy'] = function(b){ var p = MK.get('posts', b.getAttribute('data-id')), n = b.getAttribute('data-n'); if (!p) return; X.copyText(SC.captionFor(n, (p.versions || {})[n])).then(function(){ toast('Caption copied — paste it in ' + plat(n).l + '.'); }); };
 ACT['soc-media'] = function(b){ var ref = b.getAttribute('data-ref'); X.fileUrl(ref).then(function(u){ var a = D.createElement('a'); a.href = u; a.download = 'grayco-' + ref.split('/').pop(); a.target = '_blank'; D.body.appendChild(a); a.click(); nST(function(){ a.remove(); }, 1000); }, function(){ toast('The file is not reachable from this computer yet.', true); }); };
-ACT['soc-done'] = function(b){ var p = MK.get('posts', b.getAttribute('data-id')), n = b.getAttribute('data-n'); if (!p) return; var url = W.prompt('Paste the link to the ' + plat(n).l + ' post (optional):', '') || '';
+ACT['soc-done'] = function(b){ var p = MK.get('posts', b.getAttribute('data-id')), n = b.getAttribute('data-n'); if (!p) return; W._gcAskOne('Paste the link to the ' + plat(n).l + ' post (optional):', '').then(function(url){ if (url == null) return; p = MK.get('posts', p.id) || p;   /* Cancel: nothing is marked */
   var r = Object.assign({}, p.results || {}); r[n] = { ok: true, manualDone: true, url: /^https?:\/\//.test(url) ? url : '', at: X.nowIso(), by: X.myName() };
-  MK.put('posts', { id: p.id, results: r, status: p.status === 'approved' ? 'posted' : p.status, postedAt: p.postedAt || X.nowIso() }); toast('Marked as posted on ' + plat(n).l + '.'); draw(); };
+  MK.put('posts', { id: p.id, results: r, status: p.status === 'approved' ? 'posted' : p.status, postedAt: p.postedAt || X.nowIso() }); toast('Marked as posted on ' + plat(n).l + '.'); draw(); }); };
 
 /* ══════════════ 🗂 MEDIA LIBRARY ══════════════ */
 function photoRecs(){ try { return arr(W._gcPhotos && W._gcPhotos.records ? W._gcPhotos.records() : []); } catch (e) { return []; } }
@@ -170314,7 +170317,7 @@ VIEWS.connect = function(){
   return h;
 };
 ACT['soc-connect'] = function(b){ api('soc', { op: 'connect', platform: b.getAttribute('data-p') }).then(function(j){ if (j && j.url) W.location.href = j.url; else toast((j && j.error) || 'Not set up.', true); }); };
-ACT['soc-off'] = function(b){ if (!W.confirm('Disconnect? Approved posts become Ready-to-post packs until you connect again.')) return; api('soc', { op: 'disconnect', platform: b.getAttribute('data-p') }).then(function(){ loadStatus(true); }); };
+ACT['soc-off'] = function(b){ if (!(W._gcOk || W.confirm)('Disconnect? Approved posts become Ready-to-post packs until you connect again.')) return; api('soc', { op: 'disconnect', platform: b.getAttribute('data-p') }).then(function(){ loadStatus(true); }); };
 
 /* ══════════════ 📊 SOCIAL REPORT ══════════════ */
 VIEWS.socreport = function(){
@@ -170400,8 +170403,8 @@ D.addEventListener('change', function(ev){ var t = ev.target, k = t && t.getAttr
 D.addEventListener('change', function(ev){ var t = ev.target, k = t && t.getAttribute && t.getAttribute('data-adsfocus'); if (!k || !admin()) return; var f = Object.assign({}, SC.ADS_FOCUS, cfg().adsFocus || {}); f[k] = Math.max(0, Math.min(100, +t.value || 0)); X.setCfg({ adsFocus: f }); draw(); }, true);
 ACT['adsfocus-reset'] = function(){ var was = JSON.stringify(SC.adsFocusOf ? SC.adsFocusOf(cfg().adsFocus) : cfg().adsFocus); X.setCfg({ adsFocus: Object.assign({}, SC.ADS_FOCUS) }); draw(); toast(was === JSON.stringify(SC.adsFocusOf ? SC.adsFocusOf(SC.ADS_FOCUS) : SC.ADS_FOCUS) ? 'It already is the default (restoration 100%).' : 'Back to the default: restoration 100%.'); };   /* patch MKTFIX5 */
 ACT['focus-reset'] = function(){ var was = JSON.stringify(SC.focusOf ? SC.focusOf(cfg().socFocus) : cfg().socFocus); X.setCfg({ socFocus: Object.assign({}, SC.FOCUS) }); draw(); toast(was === JSON.stringify(SC.focusOf ? SC.focusOf(SC.FOCUS) : SC.FOCUS) ? 'It already is the default (60 / 20 / 12 / 8).' : 'Back to the default: 60 / 20 / 12 / 8.'); };   /* patch MKTFIX5 */
-ACT['stage-set'] = function(b){ if (!admin()) return; var n = +b.getAttribute('data-s'), cur = SC.stageCfg(cfg()).stage; if (n === cur) return; var note = W.prompt('Move marketing approvals to ' + SC.ASTAGES[n - 1].l + '? A note for the log (optional):', ''); if (note == null) { draw(); return; }
-  MK.push().then(function(){ return api('soc', { op: 'set_stage', stage: n, note: note }); }).then(function(j){ toast(j && j.ok ? 'Now: ' + SC.ASTAGES[n - 1].l + ' (logged).' : 'Not changed: ' + ((j && j.error) || 'try again'), !(j && j.ok)); MK.pull(true); loadStatus(true); nST(draw, 700); }); };
+ACT['stage-set'] = function(b){ if (!admin()) return; var n = +b.getAttribute('data-s'), cur = SC.stageCfg(cfg()).stage; if (n === cur) return; W._gcAskOne('Move marketing approvals to ' + SC.ASTAGES[n - 1].l + '? A note for the log (optional):', '').then(function(note){ if (note == null) { draw(); return; }
+  MK.push().then(function(){ return api('soc', { op: 'set_stage', stage: n, note: note }); }).then(function(j){ toast(j && j.ok ? 'Now: ' + SC.ASTAGES[n - 1].l + ' (logged).' : 'Not changed: ' + ((j && j.error) || 'try again'), !(j && j.ok)); MK.pull(true); loadStatus(true); nST(draw, 700); }); }); };
 ACT['stage-flag'] = function(b){ if (!admin()) return; var a = Object.assign({}, cfg().apprStage || {}); a.flags = Object.assign({ price: true, insurance: true, customer: true }, a.flags || {}); a.flags[b.getAttribute('data-k')] = !!b.checked; X.setCfg({ apprStage: a }); draw(); };
 
 /* the graduation hint on Marketing home (admins) and in ⚙ Admin */
@@ -170649,7 +170652,7 @@ ACT['idea-save'] = function(b){
 ACT['idea-send'] = function(b){ b.disabled = true; X.sendForApproval('mkt_experiment', 'experiments', b.getAttribute('data-id'), s((MK.get('experiments', b.getAttribute('data-id')) || {}).status) === 'rejected').then(function(){ draw(); }); };
 ACT['feat-send'] = function(b){ b.disabled = true; X.sendForApproval('mkt_feature', 'features', b.getAttribute('data-id'), true).then(function(){ draw(); }); };
 ACT['idea-approve'] = function(b){ if (!admin()) return; MK.put('experiments', { id: b.getAttribute('data-id'), stage: 'approved', status: 'approved', approvedBy: X.myName(), approvedAt: X.nowIso() }); toast('Approved — it can start.'); draw(); };
-ACT['idea-del'] = function(b){ if (!confirm('Delete this idea?')) return; MK.del('experiments', b.getAttribute('data-id')); draw(); };
+ACT['idea-del'] = function(b){ if (!(window._gcOk || window.confirm)('Delete this idea?')) return; MK.del('experiments', b.getAttribute('data-id')); draw(); };
 ACT['idea-stage'] = function(b){
   var id = b.getAttribute('data-id'), st = b.getAttribute('data-st'), x = MK.get('experiments', id) || {}, o = { id: id, stage: st };
   if (st === 'running' && !x.start) o.start = X.today();
@@ -171610,7 +171613,7 @@ function openScript(){
     if (t === ov || c('[data-cs-x]')) { ov.remove(); return; }
     if (c('[data-cs-print]')) { printScript(); return; }
     if (c('[data-cs-edit]')) { if (!canEditScript()) return; ED.on = !ED.on; paint(); return; }
-    if (c('[data-cs-reset]')) { if (!W.confirm('Put the standard call script back? Your edits are replaced.')) return; saveScript({}).then(function(r){ if (r.ok) { ED.on = false; paint(); toast('The standard call script is back.'); } else body.querySelector('[data-cs-msg]').textContent = r.error; }); return; }
+    if (c('[data-cs-reset]')) { if (!(W._gcOk || W.confirm)('Put the standard call script back? Your edits are replaced.')) return; saveScript({}).then(function(r){ if (r.ok) { ED.on = false; paint(); toast('The standard call script is back.'); } else body.querySelector('[data-cs-msg]').textContent = r.error; }); return; }
     if (c('[data-cs-save]')) { var v = readEditor(body, ED.v || cleanScript(null)); saveScript(v).then(function(r){ if (r.ok) { ED.on = false; paint(); toast('Call script saved — the office sees it now.'); } else { var m = body.querySelector('[data-cs-msg]'); if (m) m.textContent = r.error; } }); return; }
     if (c('[data-cs-lead]')) { var a = answers(body); a.onSaved = function(){ try { body.querySelectorAll('[data-cs-a]').forEach(function(i){ i.value = i.tagName === 'SELECT' ? (i.getAttribute('data-cs-a') === 'heard' ? '__pick__' : '') : ''; }); } catch (x) {} }; openForm(a); return; }
   });
