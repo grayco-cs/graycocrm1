@@ -159,7 +159,7 @@ function myDay(data, me, o){
     out.estimates.push({ id: s(e.id), pid: p ? s(p.id) : '', days: d, label: '✍️ ' + clip(e.name || e.title || (p && p.name) || 'Estimate', 60) + ' — unsigned ' + d + ' days' });
   });
   invoices(data).forEach(function(i){
-    if (!isClientInv(i) || isDraft(i)) return;
+    if (!isClientInv(i) || isDraft(i) || /^(supplier|vendor|bill|mpo)$/.test(low(i.type))) return;   /* patch ACCTWALK (3): a supplier's bill is not a draw */
     var pid = pidOf(i); if (!mineId[pid]) return;
     var due = invDue(i); if (!due || due >= today || invBal(i) <= 0) return;
     out.draws.push({ id: invNo(i), pid: pid, days: daysBetween(due, today), label: '💵 Draw #' + invNo(i) + ' overdue ' + daysBetween(due, today) + ' days — ' + jobTag(byId[pid]) });   /* no amounts: the PM list never carries money */

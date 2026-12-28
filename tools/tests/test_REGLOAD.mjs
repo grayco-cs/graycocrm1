@@ -1,0 +1,30 @@
+/* test_REGLOAD.mjs [build-dir] — patch REGLOAD (12/27): the accounting register. 1) On a computer that is still loading, the automatic pass posted every bill again under new ids before the
+   shared register had come in. 2) A paid bill's line lost the day it was paid when the bill itself does not carry one, and a paid customer invoice without a day got "today" every day.
+   The register comes in 40 s after the invoices, like on a slow computer. Offline, made-up jobs and amounts only. */
+import path from 'path'; import { pathToFileURL } from 'url';
+const build = path.resolve(process.argv[2] || '.'), H = await import(pathToFileURL(path.join(build, 'tools/tests/lib/wN/harness_demo.mjs')).href); let n = 0, bad = 0;
+const ok = (g, t, x) => { n++; if (!g) bad++; console.log(g ? '  ok  ' : '  FAIL', t, g ? '' : JSON.stringify(x === undefined ? '' : x).slice(0, 1200)); }, ACC = H.ACCOUNTS, ADM = Object.keys(ACC).find(k => ACC[k].role === 'admin');
+H.resetCloud(); H.cset('users', [{ id: 'u1', name: ACC[ADM].name, email: ADM, role: 'Admin', payType: 'owner', active: true }]);
+H.cset('projects', [{ id: 'RES', name: 'Sample Kitchen', client: 'Sample Customer', autoPO: 'S-RES', address: '10 Sample St, Memphis, TN', status: 'active', type: 'Residential', companyId: 'construction', contract: 60000 }]);
+H.cset('subs', [{ id: 'S1', name: 'Sample Tile LLC', company: 'Sample Tile LLC', trade: 'Tile', isSub: true, coi: true, insExp: '2027-12-01', w9: true }]);
+const D = '2026-12-01', U = '2026-12-20T10:00:00.000Z', bill = (id, amt, o) => ({ id, pid: 'RES', type: 'sub', sub: 'Sample Tile LLC', subId: 'S1', invNum: 'T-' + id, desc: 'Tile ' + id, amt, status: 'approved', approved: true, approvedAt: D, recvDate: D, date: D, companyId: 'construction', updatedAt: U, ...(o || {}) });
+H.cset('invs', [bill('B1', 600, { status: 'paid', paid: true, checkNo: '4451' }), bill('B2', 500), bill('B3', 410, { status: 'paid', paid: true, lastPaidDate: '2026-12-17' }), { id: 'C1', pid: 'RES', type: 'client', client: 'Sample Customer', num: '1001', desc: 'Deposit', amt: 9000, status: 'paid', paid: true, sentDate: D, date: D, companyId: 'construction', updatedAt: U }]);
+const line = (id, src, amt, o) => ({ _id: id, id, srcInvId: src, pid: 'RES', amt, amount: amt, date: D, status: 'paid', companyId: 'construction', updatedAt: U, ...o });
+H.cset('gcAcctRegister', [line('R1', 'SUB_B1', 600, { type: 'expense', category: 'Subcontractor', desc: 'Sample Tile LLC — Tile B1', paidDate: '2026-12-18' }), line('R2', 'SUB_B2', 480, { type: 'expense', category: 'Subcontractor', desc: 'Sample Tile LLC — Tile B2, moved by the office', status: 'owed', paidDate: '' }), line('R3', 'C1', 9000, { type: 'income', isIncome: true, category: 'Invoice', desc: 'Deposit', paidDate: '2026-12-10' })]);
+for (const k of ['invoices', 'cos', 'projectPayments', 'schedule', 'leads', 'expenses', 'estimates', 'gc_portal_payments', 'gc_check_queue', 'vendors']) H.cset(k, []);
+/* the register's own row is taken in late */
+const SLOW = `(() => { let real; const wait = async key => { if (key === 'gcAcctRegister' && !window.__lateDone) { window.__late = window.__late || Date.now(); await new Promise(r => setTimeout(r, Math.max(0, window.__late + 45000 - Date.now()))); window.__lateDone = 1; } }, first = async (key, v) => { await wait(key); return v; };
+  Object.defineProperty(window, '_gcPullMerge', { configurable: true, get(){ return real || first; }, set(f){ if (typeof f !== 'function') { real = f; return; } const w = async function(key){ await wait(key); return f.apply(this, arguments); }; Object.assign(w, f); real = w; } }); })();`;
+const A = await H.computer('one', { build, init: [SLOW] }); await H.signIn(A, ADM, 9000); const t0 = Date.now();
+await H.waitFor(A, () => (window._crm && window._crm.invoices || []).length > 3, null, 90000); console.log('     bills on the page; the register is still coming: ' + await A.ev(() => !!window.__late && !window.__lateDone));
+console.log('     on disk before asking: ' + JSON.stringify(await A.ev(async () => [((await window.idbGet('gcAcctRegister')) || []).map(r => [r._id, r.srcInvId, r.amt]), !!window.__gcPulledOkAt, Math.round(performance.now())])));
+await A.ev(() => { window._gcReconcileAccounting(); return 1; }); await H.sleep(12000); const early = await A.ev(async () => ((await window.idbGet('gcAcctRegister')) || []).map(r => [r._id, r.srcInvId, r.amt])), late = await A.ev(() => !!window.__lateDone); console.log('     asked while it loads: ' + JSON.stringify(early) + (late ? ' (it was already in)' : ''));
+ok(!early.some(r => !/^R[123]$/.test(r[0])) || late, 'nothing is posted before the shared register is here', early);
+await H.waitFor(A, () => window.__lateDone, null, 90000); await H.sleep(6000); await A.ev(() => { window._gcReconcileAccounting(); return 1; }); await H.sleep(9000); await A.ev(() => { window._gcReconcileAccounting(); return 1; }); await H.sleep(12000);
+const R = H.cget('gcAcctRegister') || [], here = await A.ev(async () => (await window.idbGet('gcAcctRegister')) || []), of = (l, s) => l.filter(r => String(r.srcInvId).replace(/^SUB_/, '') === s.replace(/^SUB_/, '') && !r.deleted), brief = l => l.map(r => [r._id, r.srcInvId, r.amt, r.status, r.date, r.paidDate, r._dupOf]);
+for (const [w, l] of [['in the shared register', R], ['on this computer', here]]) {
+  for (const s of ['SUB_B1', 'SUB_B2', 'C1']) ok(of(l, s).length === 1, s + ' has one line ' + w, brief(l));
+  ok((of(l, 'SUB_B1')[0] || {}).paidDate === '2026-12-18', 'the paid bill keeps the day it was paid ' + w, brief(of(l, 'SUB_B1'))); ok((of(l, 'C1')[0] || {}).paidDate === '2026-12-10', 'the paid customer invoice keeps the day it was paid ' + w, brief(of(l, 'C1')));
+}
+ok((of(here, 'SUB_B3')[0] || {}).paidDate === '2026-12-17', 'a bill that only knows its last payment day gives that day', brief(of(here, 'SUB_B3'))); console.log('     ' + JSON.stringify(brief(here)));
+const errs = A.errs.filter(e => !/net::|Failed to load|503/.test(e)); ok(!errs.length, 'no page errors', errs.slice(0, 3)); console.log(`REGLOAD: ${n - bad} passed, ${bad} failed`); process.exit(bad ? 1 : 0);

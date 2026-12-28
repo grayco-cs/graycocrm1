@@ -85,7 +85,8 @@ const SOURCES = [
     auto: true, kind: 'links', url: 'https://memphistn.gov/rfp-rfq/', docs: true,
     /*LEADSCAN*/ moved: { re: /beaconbid\.com/i, why: 'the City now posts its bids on Beacon, which robots may not read: sign up free on beaconbid.com with leads@grayco-cs.com and follow City of Memphis' } },
   { id: 'mscs', name: 'Memphis-Shelby County Schools — bids', label: 'MSCS', owner: 'Memphis-Shelby County Schools', city: 'Memphis', state: 'TN',
-    auto: true, kind: 'links', url: 'https://www.scsk12.org/procurement25/?PN=232' },   /* LEADSCAN: the old address (/procurement/bids) answers with an error since the schools' new site; this month's list */
+    auto: true, kind: 'links', url: 'https://www.scsk12.org/procurement25/?PN=232',   /* LEADSCAN: the old address (/procurement/bids) answers with an error since the schools' new site; this month's list */
+    /*LEADSTEP*/ also: day => { const y = +day.slice(0, 4), m = +day.slice(5, 7); return ['https://www.scsk12.org/procurement25/?PN=232&byyear=' + (m === 12 ? y + 1 : y) + '&bym=' + MONTH_NAMES[m % 12] + '&page=1']; } },   /* a bid due next month is only on next month's tab: that one is read too */
   { id: 'mscaa', name: 'Memphis-Shelby County Airport Authority — RFPs/RFQs', label: 'Memphis Airport (MSCAA)', owner: 'Memphis-Shelby County Airport Authority', city: 'Memphis', state: 'TN',
     auto: true, kind: 'links', url: 'https://flymemphis.com/rfps-rfqs/' },
   { id: 'desoto-county', name: 'DeSoto County MS — bid postings', label: 'DeSoto County', owner: 'DeSoto County Board of Supervisors', city: 'Hernando', state: 'MS',
@@ -102,20 +103,23 @@ const SOURCES = [
   { id: 'millington', name: 'City of Millington — bid postings', label: 'City of Millington', owner: 'City of Millington', city: 'Millington', state: 'TN', auto: true, kind: 'civic', url: 'https://www.millingtontn.gov/bids.aspx' },
   { id: 'olive-branch-bids', name: 'City of Olive Branch — bid postings', label: 'Olive Branch', owner: 'City of Olive Branch', city: 'Olive Branch', state: 'MS', auto: true, kind: 'civic', url: 'https://www.obms.us/bids.aspx' },
   { id: 'southaven-bids', name: 'City of Southaven — bid postings', label: 'Southaven', owner: 'City of Southaven', city: 'Southaven', state: 'MS', auto: true, kind: 'civic', url: 'https://www.southaven.org/bids.aspx' },
-  { id: 'collierville-schools', name: 'Collierville Schools — bid & RFP opportunities', label: 'Collierville Schools', owner: 'Collierville Schools', city: 'Collierville', state: 'TN', auto: true, kind: 'links', docs: true, url: 'https://www.colliervilleschools.org/bidopportunities' },
-  { id: 'bartlett-schools', name: 'Bartlett City Schools — bid & RFP opportunities', label: 'Bartlett City Schools', owner: 'Bartlett City Schools', city: 'Bartlett', state: 'TN', auto: true, kind: 'links', docs: true, url: 'https://www.bartlettschools.org/departments/purchasing/bid-rfp-opportunities' },
+  { id: 'collierville-schools', name: 'Collierville Schools — bid & RFP opportunities', label: 'Collierville Schools', owner: 'Collierville Schools', city: 'Collierville', state: 'TN', auto: true, kind: 'links', docs: true, url: 'https://www.colliervilleschools.org/bidopportunities', emptyRe: /Solicitations listed below are in Adobe Acrobat/i },   /* LEADSTEP: its standing text and no paper under it = nothing open */
+  { id: 'bartlett-schools', name: 'Bartlett City Schools — bid & RFP opportunities', label: 'Bartlett City Schools', owner: 'Bartlett City Schools', city: 'Bartlett', state: 'TN', auto: true, kind: 'links', docs: true, url: 'https://www.bartlettschools.org/departments/purchasing/bid-rfp-opportunities',
+    /*LEADSTEP*/ how: 'ask the Bartlett City Schools purchasing office to e-mail its bid notices to leads@grayco-cs.com; a person opens bartlettschools.org → Departments → Purchasing → Bid & RFP Opportunities now and then.' },
   { id: 'millington-schools', name: 'Millington Municipal Schools — bid & RFP opportunities', label: 'Millington Schools', owner: 'Millington Municipal Schools', city: 'Millington', state: 'TN', auto: true, kind: 'links', docs: true, url: 'https://www.millingtonschools.org/16897_4' },
-  { id: 'lakeland-schools', name: 'Lakeland School System — bids & RFPs', label: 'Lakeland Schools', owner: 'Lakeland School System', city: 'Lakeland', state: 'TN', auto: true, kind: 'links', url: 'https://www.lakelandschools.org/community/bids_and_rfp.php' },
+  /*LEADSTEP*/ { id: 'lakeland-schools', name: 'Lakeland School System TN — bids', label: 'Lakeland Schools', auto: false, local: true, url: 'https://www.lakelandk12.org/',
+    how: 'The address read here until 12/27 (lakelandschools.org) belongs to a Lakeland school district in New York, not ours. The Tennessee one (lakelandk12.org) asks for a person ("Just a moment…"), so it is not read here: ask its business office to e-mail bid notices to leads@grayco-cs.com.' },
   { id: 'fayette-schools', name: 'Fayette County Public Schools — bids & RFPs', label: 'Fayette Schools', owner: 'Fayette County Public Schools', city: 'Somerville', state: 'TN', auto: true, kind: 'links', docs: true, url: 'https://www.fcsk12.net/apps/pages/index.jsp?uREC_ID=1650948&type=d' },
   { id: 'mha', name: 'Memphis Housing Authority — procurement solicitations', label: 'Memphis Housing Authority', owner: 'Memphis Housing Authority', city: 'Memphis', state: 'TN', auto: true, kind: 'links', docs: true, url: 'https://www.mha-tn.org/Procurement.aspx' },
   { id: 'ms-bob', name: 'Mississippi DFA Bureau of Building — construction solicitations', label: 'State of MS (Bureau of Building)', owner: 'Mississippi DFA, Bureau of Building, Grounds & Real Property Mgmt', city: 'Jackson', state: 'MS', auto: true, kind: 'msbob', url: 'https://www.dfa.ms.gov/construction-solicitations-bid-tabs' },   /* LEADSCAN: its own reader (every title came out as "GS No:") */
-  { id: 'ar-dba', name: 'Arkansas Division of Building Authority — bid announcements', label: 'State of AR (Building Authority)', owner: 'Arkansas Division of Building Authority', city: 'Little Rock', state: 'AR', auto: true, kind: 'links', hrefRe: /Advertisement-[^\/]*\.(doc|docx|pdf)/i, url: 'https://sas.arkansas.gov/building-authority/bid-announcements/' },
+  { id: 'ar-dba', name: 'Arkansas Division of Building Authority — bid announcements', label: 'State of AR (Building Authority)', owner: 'Arkansas Division of Building Authority', city: '', state: 'AR', auto: true, kind: 'ardba', url: 'https://sas.arkansas.gov/building-authority/bid-announcements/' },   /* LEADSTEP: its own reader: the page shows only the ten OLDEST lines of its table (the open bids are on the next ones), and the jobs are all over the state */
   /*PLANSCAN2*/ /* owner 12/4: "i feel like we have a lot more public and other planrooms we can be scanning for new leads — as a prime GC".
      Each page below was fetched from the build container on 2026-12-04 with our user agent: robots.txt first (all allow the
      page; Lakeland / Jonesboro ask a Crawl-delay of 10 s — we read one page per run), then the page itself; none needs a login
      and none has terms against automated reading. 'apptegy' = an Apptegy site whose bids are accordion panels kept as JSON in
      the page; 'blocks' = one card / list per bid, read with the patterns on the entry (parseBlocks). */
-  { id: 'arlington', name: 'Town of Arlington — bids and RFQs', label: 'Town of Arlington', owner: 'Town of Arlington', city: 'Arlington', state: 'TN', auto: true, kind: 'apptegy', url: 'https://www.townofarlington.org/page/bids-and-rfqs' },
+  { id: 'arlington', name: 'Town of Arlington — bids and RFQs', label: 'Town of Arlington', owner: 'Town of Arlington', city: 'Arlington', state: 'TN', auto: true, kind: 'apptegy', url: 'https://www.townofarlington.org/page/bids-and-rfqs',
+    /*LEADSTEP*/ how: 'ask Arlington Town Hall to e-mail its bid and RFQ notices to leads@grayco-cs.com; a person opens townofarlington.org → Bids and RFQs now and then.' },
   { id: 'lakeland', name: 'City of Lakeland — bid postings', label: 'City of Lakeland', owner: 'City of Lakeland', city: 'Lakeland', state: 'TN', auto: true, kind: 'civic', url: 'https://www.lakelandtn.gov/bids.aspx' },
   { id: 'munford', name: 'City of Munford — current solicitations and requests for quotes', label: 'City of Munford', owner: 'City of Munford', city: 'Munford', state: 'TN', auto: true, kind: 'blocks',
     url: 'https://www.munford.com/current-sealed-submission-solicitations-and-requests-for-quotes/',
@@ -137,7 +141,8 @@ const SOURCES = [
      are on Mississippi's procurement search (ms.gov/dfa/contract_bid_search — a Cloudflare challenge to robots, so never read here),
      Central Bidding, Plan House and the newspapers' legal notices → the sign-ups below (all to leads@grayco-cs.com). State building
      work near Oxford is read as planning (plan-scan.js: PPRB, IHL board books, Bureau of Building in-design lists). */
-  { id: 'lafayette-schools', name: 'Lafayette County School District (Oxford MS) — requests for proposals', label: 'Lafayette County Schools', owner: 'Lafayette County School District', city: 'Oxford', state: 'MS', auto: true, kind: 'apptegy', docLinks: true, url: 'https://www.gocommodores.org/page/finance-department/' },
+  { id: 'lafayette-schools', name: 'Lafayette County School District (Oxford MS) — requests for proposals', label: 'Lafayette County Schools', owner: 'Lafayette County School District', city: 'Oxford', state: 'MS', auto: true, kind: 'apptegy', docLinks: true, url: 'https://www.gocommodores.org/page/finance-department/',
+    /*LEADSTEP*/ how: 'ask the Lafayette County School District finance department to e-mail its requests for proposals to leads@grayco-cs.com.' },
   { id: 'loc-oxford', name: 'City of Oxford MS — bids (incl. Oxford Utilities)', label: 'City of Oxford MS', auto: false, local: true, url: 'https://www.oxfordms.net/email-notifications',
     how: 'oxfordms.net has no bid list (12/10: its Public Notices page carries only commission hearing notices); City of Oxford and Oxford Utilities bids are posted on Mississippi\'s procurement search and in the Oxford Eagle\'s legal notices. 1) oxfordms.net → E-mail Notifications → sign up leads@grayco-cs.com for "Board of Aldermen meeting agendas" (the board authorizes each bid advertisement there; the agendas are also read by the planning scan). 2) Ask the City Clerk / Purchasing to add leads@grayco-cs.com to the bidders list for construction / roofing / building repair. 3) Register in MAGIC (see "Mississippi — MAGIC procurement").' },
   { id: 'loc-lafayette-county', name: 'Lafayette County MS — bids (Board of Supervisors)', label: 'Lafayette County MS', auto: false, local: true, url: 'https://lafayettems.com/',
@@ -153,7 +158,8 @@ const SOURCES = [
   /*PLANSCAN3*/ /* owner 12/9: "Are we scanning Fayette and Tipton county's bid boards too" + the big ones in the Nashville / Little Rock
      radii. Each page below was read from the build container on 2026-12-09 (robots.txt first — all allow Bids.aspx — then the page;
      the CivicPlus "Bid Postings" reader found its bids; no sign-in, no terms against automated reading). */
-  { id: 'williamson-county-tn', name: 'Williamson County TN — bid postings', label: 'Williamson County TN', owner: 'Williamson County, TN', city: 'Franklin', state: 'TN', auto: true, kind: 'civic', url: 'https://www.williamsoncounty-tn.gov/Bids.aspx' },
+  /*LEADSTEP*/ { id: 'williamson-county-tn', name: 'Williamson County TN — bids (Vendor Registry)', label: 'Williamson County TN', auto: false, url: 'https://www.williamsoncounty-tn.gov/406/Purchasing',
+    how: 'The county moved its bids to Vendor Registry (12/2026), whose terms forbid automatic readers, so it is not read here. williamsoncounty-tn.gov → Purchasing → Bids & Bid Registration: register free with leads@grayco-cs.com and the construction / roofing categories; new bids then come by e-mail.' },
   { id: 'gallatin', name: 'City of Gallatin — bid postings', label: 'City of Gallatin', owner: 'City of Gallatin', city: 'Gallatin', state: 'TN', auto: true, kind: 'civic', url: 'https://www.gallatintn.gov/Bids.aspx' },
   { id: 'mt-juliet', name: 'City of Mt. Juliet — bid postings', label: 'City of Mt. Juliet', owner: 'City of Mt. Juliet', city: 'Mt. Juliet', state: 'TN', auto: true, kind: 'civic', url: 'https://www.mtjuliet-tn.gov/Bids.aspx' },
   { id: 'cookeville', name: 'City of Cookeville — bid postings', label: 'City of Cookeville', owner: 'City of Cookeville', city: 'Cookeville', state: 'TN', auto: true, kind: 'civic', url: 'https://www.cookeville-tn.gov/Bids.aspx' },
@@ -344,14 +350,51 @@ function parseMsBob(html, base){
   });
   return out;
 }
+/* LEADSTEP: Arkansas Building Authority: rows of [line, project, agency, date and time, status, project number, ad, results]. Only "Open" ones are bids */
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function arDbaRows(rows, base){
+  const out = [], seen = {}, txt = x => htmlToText(s(x)).replace(/\s+/g, ' ').trim();
+  arr(rows).forEach(r => {
+    const name = txt(r[1]), href = (/href\s*=\s*["']([^"']+)["']/i.exec(s(r[6])) || [])[1], url = href ? absUrl(href, base) : ''; if (!name || !url) return;
+    const id = sha256(url.replace(/[#?].*$/, '')).slice(0, 16); if (seen[id]) return; seen[id] = 1;
+    const when = txt(r[3]), st = txt(r[4]);
+    out.push({ id, title: name.slice(0, 180), number: txt(r[5]), due: firstDue('Bid date: ' + when), url, context: ['Agency: ' + txt(r[2]), 'Bid date: ' + when, 'Status: ' + st].join(' · ').slice(0, 600), status: !st || /^open$/i.test(st) ? '' : 'closed' });
+  });
+  return out;
+}
+function parseArDba(html, base){ return arDbaRows((String(html || '').match(/<tr\b[\s\S]*?<\/tr>/gi) || []).map(r => (r.match(/<td\b[\s\S]*?<\/td>/gi) || [])).filter(r => r.length >= 7), base); }
+/* the rest of that public table, asked for the way the page itself does (newest line first); null = could not be read, 'paused' = data-entry mode */
+async function arDbaMore(html, base, f){
+  const m = /id="wdtNonceFrontendServerSide_(\d+)"[^>]*value="([^"]+)"/i.exec(String(html || '')); if (!m) return null;
+  const q = new URLSearchParams({ draw: '1', start: '0', length: '50', 'order[0][column]': '0', 'order[0][dir]': 'desc', 'search[value]': '', 'search[regex]': 'false', wdtNonce: m[2] });
+  for (let i = 0; i < 8; i++) { q.set('columns[' + i + '][data]', String(i)); q.set('columns[' + i + '][searchable]', 'true'); q.set('columns[' + i + '][orderable]', 'true'); q.set('columns[' + i + '][search][value]', ''); q.set('columns[' + i + '][search][regex]', 'false'); }
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+  try { const r = await (f || fetch)(new URL('/wp-admin/admin-ajax.php?action=get_wdtable&table_id=' + m[1], base).href, { method: 'POST', headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', Accept: 'application/json' }, body: q.toString(), signal: ctl.signal });
+    if (r.headers && r.headers.get && r.headers.get('x-gc-paused')) return 'paused';   /* data-entry mode holds every outside call that is not a plain read (_lib/pause.js): respected, said plainly */
+    const j = r.status === 200 ? JSON.parse(await r.text()) : null; return j && Array.isArray(j.data) ? arDbaRows(j.data, base) : null; }
+  catch (e) { return null; } finally { clearTimeout(timer); }
+}
+/* LEADSTEP: the page itself says the bid opened before its own pre-bid meeting ("Pre-Bid December 14, 2026 … Bid Opening January 07, 2026"):
+   a typing slip in the year, not an old bid. It comes in WITHOUT a date (never a guessed one) and says to check it. */
+function yearSlip(it){
+  if (!expired(it.due)) return it;
+  const DAY = 86400000, due = Date.parse(s(it.due).slice(0, 10) + 'T12:00:00'), next = new Date(due); next.setFullYear(next.getFullYear() + 1);
+  if (next < Date.now() - DAY || next > Date.now() + 120 * DAY) return it;
+  const t = s(it.context), all = t.match(DATE_RE) || []; DATE_RE.lastIndex = 0;
+  const later = all.map(d => Date.parse(isoDay(d) + 'T12:00:00')).some(x => isFinite(x) && x - due > 200 * DAY && x <= +next && +next - x < 120 * DAY);
+  if (!later) return it;
+  return Object.assign({}, it, { due: '', dueSlip: 'The page gives the bid date as ' + mdy(s(it.due).slice(0, 10)) + ', before its own pre-bid date. Check the year with them.' });
+}
+/* LEADSTEP: "prove you are a person" pages (some answer 200) */
+const WALL_RE = /<title>\s*(just a moment|client challenge|attention required!|access denied|human verification|pardon our interruption)/i;
 /* LEADSCAN: one place that picks the reader */
 function readPage(src, text, url){
-  return src.kind === 'rss' ? parseRss(text) : src.kind === 'civic' ? parseCivicBids(text, url) : src.kind === 'rka' ? parseRka(text, url) : src.kind === 'msbob' ? parseMsBob(text, url) : src.kind === 'stream' ? parseAccordion(text, url, { near: src.near })
+  return src.kind === 'rss' ? parseRss(text) : src.kind === 'civic' ? parseCivicBids(text, url) : src.kind === 'rka' ? parseRka(text, url) : src.kind === 'msbob' ? parseMsBob(text, url) : src.kind === 'ardba' ? parseArDba(text, url) : src.kind === 'stream' ? parseAccordion(text, url, { near: src.near })
     : src.kind === 'apptegy' ? parseApptegy(text, url, src) : src.kind === 'blocks' ? parseBlocks(text, url, src.blocks) : parseLinks(text, url, { hrefRe: src.hrefRe, anyRow: src.anyRow, docs: src.docs, noComments: src.noComments });
 }
 /* LEADSCAN: the readers / the filter got better, or an admin changed the words or the miles → every page is looked at once more, and a bid that
    was thrown out before gets its second chance (what is already a lead, or was dismissed, stays as it is: upsert) */
-const LOOK = 'r1';
+const LOOK = 'r2';   /* LEADSTEP: once more: a bid that was marked as seen but never became a lead comes in now */
 function lookOf(st){ return LOOK + '-' + sha256(JSON.stringify([arr(st.keywords), arr(st.exclude), !!st.allBids, st.maxMiles])).slice(0, 8); }
 function rssTag(x, tag){ const m = new RegExp('<' + tag + '\\b[^>]*>([\\s\\S]*?)<\\/' + tag + '>', 'i').exec(x); return m ? decodeEntities(m[1].replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, '$1')).trim() : ''; }
 function parseRss(xml){
@@ -534,6 +577,8 @@ function matchWords(text, settings, desc){
 }
 function expired(due){ if (!due) return false; const d = Date.parse(s(due).slice(0, 10) + 'T23:59:59'); return isFinite(d) && d < Date.now() - 86400000; }
 
+function signUp(src){ return s(src.how) || 'ask ' + (s(src.owner) || s(src.name)) + ' to e-mail its bid notices to leads@grayco-cs.com.'; }   /* LEADSTEP */
+
 /* a listing → a lead-inbox record (only what the page says) */
 function toRecord(src, it, hits){
   let host = ''; try { host = new URL(it.url).hostname; } catch (e) {}
@@ -542,7 +587,7 @@ function toRecord(src, it, hits){
     owner: (src.companyIs === 'owner' ? it.gc : '') || src.owner || '', gc: src.companyIs ? '' : (it.gc || ''),   /* PLANSCAN: 'designer' = the architect / engineer, neither */ address: '', city: it.city || src.city || '', state: it.state || src.state || '', zip: '', bidDue: it.due || '', preBid: '', trades: [], scope: it.context ? it.context.slice(0, 300) : '',
     bidNumber: it.number || '', contact: { name: '', email: '', phone: '' }, estValue: null,
     plansLinks: it.url ? [{ url: it.url, label: 'Solicitation & documents (' + src.label + ')', board: 'Government', host }] : [],
-    files: [], emails: [], emailIds: [], watchKeys: ['w:' + src.id + ':' + it.id], notes: ['Found on ' + src.name + '. Matched: ' + hits.join(', ') + '.'].concat(src.companyIs === 'designer' && it.gc ? ['Designer: ' + s(it.gc).replace(/\.$/, '') + '.'] : []),
+    files: [], emails: [], emailIds: [], watchKeys: ['w:' + src.id + ':' + it.id], notes: ['Found on ' + src.name + '. Matched: ' + hits.join(', ') + '.'].concat(it.dueSlip ? [it.dueSlip] : []).concat(src.companyIs === 'designer' && it.gc ? ['Designer: ' + s(it.gc).replace(/\.$/, '') + '.'] : []),
     matchWords: hits, origin: 'watch', addendum: 0
   };
 }
@@ -753,8 +798,10 @@ async function runAll(opts){
   const seen = (await kvGet(KV_SEEN)) || {}, status = (await kvGet(KV_STATUS)) || {};
   status.sources = status.sources || {};
   const robots = {}, records = [], summary = [], look = lookOf(settings); let relooked = false;
-  const inInbox = {}; arr(await kvGet(KV)).forEach(x => arr(x && x.watchKeys).forEach(k => { inInbox[k] = 1; }));   /* LEADSCAN: a second look never touches a lead that is already there */
+  const inInbox = {}; arr(await kvGet(KV)).forEach(x => arr(x && x.watchKeys).forEach(k => { inInbox[k] = x.status === 'dismissed' ? 'aside' : 'open'; }));   /* LEADSCAN: a second look never touches a lead that is already there */
+  const late = new Set(), today = chiDay(opts.now);   /* LEADSTEP: open bids seen on an earlier look that are in no lead: they come in quietly */
   const list = SOURCES.filter(x => x.auto).concat(customSources(settings).filter(x => x.auto)).filter(x => !opts.only || x.id === opts.only);   /* patch BW: + the admins' own boards */
+  SOURCES.forEach(x => { if (!x.auto && status.sources[x.id]) status.sources[x.id].off = true; });   /* LEADSTEP: a site that is by e-mail now is not counted as read */
   const hostChain = {};   /* one request at a time per site, with a pause */
   const one = async (src0) => {
     if (Date.now() - t0 > budget) { summary.push({ id: src0.id, skipped: 'out of time this run' }); return; }
@@ -775,14 +822,17 @@ async function runAll(opts){
       const relook = prev.look !== look; if (relook) relooked = true;   /* LEADSCAN */
       const slow = src.kind === 'rka', rest = () => new Promise(r => setTimeout(r, opts.pauseMs != null ? opts.pauseMs : ROOM_PAUSE_MS));
       if (slow) await rest();   /* LEADSCAN: a plan room refuses (403) a page asked for right after its robots.txt */
-      const cond = {}; if (!relook && prev.etag && prev.url === src.url) cond['If-None-Match'] = prev.etag; if (!relook && prev.lastModified && prev.url === src.url) cond['If-Modified-Since'] = prev.lastModified;
+      const cond = {}; if (!relook && !src.also && src.kind !== 'ardba' && prev.etag && prev.url === src.url) cond['If-None-Match'] = prev.etag; if (!relook && !src.also && src.kind !== 'ardba' && prev.lastModified && prev.url === src.url) cond['If-Modified-Since'] = prev.lastModified;
       let page = await get(src.url, cond, f, slow);
       for (let n = 0; slow && n < 2 && page.status === 403; n++) { await rest(); await rest(); page = await get(src.url, cond, f, true); }   /* refused for being quick: wait, then ask again, twice at most */
       let items = [];
       st.http = page.status;
-      if (page.status === 304) { st.why = 'no change since the last look'; st.parsed = prev.parsed || 0; st.etag = prev.etag; st.lastModified = prev.lastModified; st.ok = true; }
+      if (page.status === 304) { st.why = 'no change since the last look'; st.parsed = prev.parsed || 0; ['over', 'skipped', 'tooFar', 'aside'].forEach(k => { if (prev[k]) st[k] = prev[k]; }); st.known = (prev.known || 0) + (prev.matched || 0); st.etag = prev.etag; st.lastModified = prev.lastModified; st.ok = true; }
+      else if (page.status === 200 && page.text.length < 60000 && WALL_RE.test(page.text)) { st.need = 'signup'; st.why = 'the site now asks for proof that a person is looking, so it can not be read here. This site needs an e-mail sign-up: ' + signUp(src); }   /* LEADSTEP */
       else if (page.status === 200) {
         items = readPage(src, page.text, src.url);
+        if (src.kind === 'ardba') { await new Promise(r => setTimeout(r, opts.pauseMs != null ? opts.pauseMs : 10000)); const all = await arDbaMore(page.text, src.url, f); if (Array.isArray(all)) items = all; else st.why = 'only the oldest lines of its list could be read' + (all === 'paused' ? ': the rest is read by itself once data-entry mode ends. Until then open the page to see its new bids' : ' today'); }   /* LEADSTEP */
+        if (src.also) for (const u2 of src.also(today)) { await new Promise(r => setTimeout(r, opts.pauseMs != null ? opts.pauseMs : PAUSE_MS)); const p2 = await get(u2, {}, f); if (p2.status !== 200) { st.why = 'next month\'s list could not be read today'; continue; } const have = {}; items.forEach(x => { have[x.id] = 1; }); readPage(src, p2.text, src.url).forEach(x => { if (!have[x.id]) { have[x.id] = 1; items.push(x); } }); }   /* LEADSTEP */
         /* LEADSCAN: a plan room's open jobs on more than one page → the next pages too (a pause between, never more than src.pages) */
         if (src.pages > 1) {
           const last = Math.min(src.pages, +(/Page\s+1\s+of\s+(\d+)/i.exec(htmlToText(page.text)) || [])[1] || 1), have = {}; items.forEach(x => { have[x.id] = 1; });
@@ -802,24 +852,38 @@ async function runAll(opts){
         }
         st.etag = page.etag; st.lastModified = page.lastModified;
         st.parsed = items.length; st.ok = true;
-        if (!items.length) st.why = src.moved && src.moved.re.test(page.text) ? src.moved.why : EMPTY_RE.test(htmlToText(page.text)) ? 'no open bids posted right now' : 'the page was read but no solicitations were found on it — it may have changed (check the link)';   /* PLANSCAN2 */
-      } else st.why = src.down || page.why || ('the site answered ' + page.status);
+        if (!items.length && src.moved && src.moved.re.test(page.text)) st.need = 'signup';   /* LEADSTEP */
+        if (!items.length) st.why = src.moved && src.moved.re.test(page.text) ? src.moved.why : EMPTY_RE.test(htmlToText(page.text)) || (src.emptyRe && src.emptyRe.test(htmlToText(page.text))) ? 'no open bids posted right now' : 'the page was read but no solicitations were found on it — it may have changed (check the link)';   /* PLANSCAN2 */
+      } else {
+        /* LEADSTEP: a refusal that lasts (or a "prove you are a person" page) says what to do; one bad answer on a site that worked this week does not */
+        const refused = page.status === 401 || page.status === 403, wall = WALL_RE.test(page.text || ''), lasts = !prev.okAt || Date.parse(prev.okAt) < Date.now() - 3 * 86400000;
+        if (src.down || (refused && (wall || lasts))) st.need = 'signup';
+        st.why = src.down || (st.need ? 'the site refuses automatic readers (' + page.status + '). This site needs an e-mail sign-up: ' + signUp(src) : page.why || ('the site answered ' + page.status + (refused ? ' today; it is tried again tomorrow' : '')));
+      }
       const mine = seen[src.id] = seen[src.id] || {};
       const from0 = records.length;   /* BARGEROOM */
-      items.forEach(it => {
+      const n1 = k => { st[k] = (st[k] || 0) + 1; };
+      items.map(it => it.status === 'closed' ? it : yearSlip(it)).forEach(it => {
         /* LEADSCAN: remembered only once it became a lead (or is over): a bid the filter threw out is looked at again, not forgotten for good */
-        const isNew = relook || !mine[it.id], over = it.status === 'closed' || expired(it.due), mw = over ? null : matchWords(it.title, settings, it.context);
-        if (!over && !mw.ok) { st.skipped = (st.skipped || 0) + 1; if (relook) delete mine[it.id]; return; }
-        mine[it.id] = mine[it.id] || nowIso().slice(0, 10);
-        if (!isNew || over || (relook && arr(toRecord(src, it, []).watchKeys).some(k => inInbox[k]))) return;
+        const over = it.status === 'closed' || expired(it.due), mw = over ? null : matchWords(it.title, settings, it.context), was = s(mine[it.id]);
+        if (over) { n1('over'); mine[it.id] = was || nowIso().slice(0, 10); return; }
+        if (!mw.ok) { n1('skipped'); if (relook) delete mine[it.id]; return; }
+        /* LEADSTEP: what counts is whether it IS a lead, not whether it was seen: "seen" alone lost bids for good (a run cut off, a bid that
+           was over and then got a later date). Too far away stays out until the miles change (a second look). */
+        const there = inInbox['w:' + src.id + ':' + it.id];
+        if (there) { n1(there === 'aside' ? 'aside' : 'known'); mine[it.id] = was || nowIso().slice(0, 10); return; }
+        if (!relook && / far$/.test(was)) { n1('tooFar'); return; }
+        mine[it.id] = was.slice(0, 10) || nowIso().slice(0, 10);
         st.matched++;
-        records.push(EW.tag(toRecord(src, it, mw.hits), [it.title, it.context].join(' ')));   /* patch LEADBOTH: ☢️ tag */
+        const rec = EW.tag(toRecord(src, it, mw.hits), [it.title, it.context].join(' '));   /* patch LEADBOTH: ☢️ tag */
+        records.push(rec); if (was) late.add(rec);
       });
       /* BARGEROOM: only the jobs within range (300 mi of Memphis + the Atlanta area) */
       if (src.radius && records.length > from0) {
         const got = records.splice(from0);
         try { const g = { leads: [], dropped: [] }, rg = require('./bid-inbox.js')._test.radiusGate; for (let i = 0; i < got.length; i += 20) { const o = await rg(got.slice(i, i + 20).map(r => ({ city: r.city, state: r.state, project_name: r.title, _r: r })), settings); g.leads.push(...o.leads); g.dropped.push(...o.dropped); }
-          g.leads.forEach(l => records.push(l._r)); st.tooFar = g.dropped.length; st.matched -= g.dropped.length; if (g.dropped.length) st.why = (st.why ? st.why + ' · ' : '') + g.dropped.length + ' too far away (' + g.dropped.map(d => d.where + ' ' + d.miles + ' mi').slice(0, 3).join(', ') + ')'; }
+          const near = new Set(g.leads.map(l => l._r)); got.forEach(r => { if (!near.has(r)) { const k = r.watchKeys[0].slice(('w:' + src.id + ':').length); mine[k] = s(mine[k]).slice(0, 10) + ' far'; } });   /* LEADSTEP */
+          g.leads.forEach(l => records.push(l._r)); st.tooFar = (st.tooFar || 0) + g.dropped.length; st.matched -= g.dropped.length; if (g.dropped.length) st.why = (st.why ? st.why + ' · ' : '') + g.dropped.length + ' too far away (' + g.dropped.map(d => d.where + ' ' + d.miles + ' mi').slice(0, 3).join(', ') + ')'; }
         catch (e) { got.forEach(r => records.push(r)); }
       }
     } catch (e) { st.why = 'could not read: ' + s(e && e.message); }
@@ -845,7 +909,7 @@ async function runAll(opts){
       const m = seen['sam-gov'] = seen['sam-gov'] || {};
       const fresh = out.records.filter(r => { const n = !m[r.samId]; m[r.samId] = m[r.samId] || nowIso().slice(0, 10); return n; });
       records.push.apply(records, fresh);
-      status.sources['sam-gov'] = { at: nowIso(), http: out.ok ? 200 : 0, parsed: out.parsed, matched: fresh.length, added: 0, why: out.ok ? '' : out.why, day: out.ok ? out.day : ps.day, lastDay: out.ok ? out.day : ps.lastDay, calls: out.calls };
+      status.sources['sam-gov'] = { at: nowIso(), http: out.ok ? 200 : 0, parsed: out.parsed, matched: fresh.length, added: 0, ok: !!out.ok, why: out.ok ? '' : out.why, day: out.ok ? out.day : ps.day, lastDay: out.ok ? out.day : ps.lastDay, calls: out.calls };
       summary.push({ id: 'sam-gov', parsed: out.parsed, matched: fresh.length, why: out.ok ? '' : out.why });
     }
   }
@@ -856,7 +920,7 @@ async function runAll(opts){
     const out = await bcRun(bs, f).catch(e => ({ ok: false, why: s(e && e.message), records: [] }));
     const fresh = out.records.filter(r => { const k = r.bcId + '|' + r.bidDue; const m = seen.buildingconnected = seen.buildingconnected || {}; const n = !m[k]; m[k] = m[k] || nowIso().slice(0, 10); return n; });
     records.push.apply(records, fresh);
-    status.sources.buildingconnected = { at: nowIso(), http: out.ok ? 200 : 0, parsed: out.records.length, matched: fresh.length, why: out.ok ? '' : out.why, since: out.ok ? out.since : bs.since };
+    status.sources.buildingconnected = { at: nowIso(), http: out.ok ? 200 : 0, parsed: out.records.length, matched: fresh.length, ok: !!out.ok, why: out.ok ? '' : out.why, since: out.ok ? out.since : bs.since };
     summary.push({ id: 'buildingconnected', parsed: out.records.length, why: out.ok ? '' : out.why });
   }
   /* into the lead inbox, all at once */
@@ -864,18 +928,22 @@ async function runAll(opts){
   if (records.length) {
     const results = []; let stored = [];
     await kvCas(KV, v => { let items = arr(v); results.length = 0; records.forEach(r => { const o = upsert(items, r); items = o.items; results.push(o); }); stored = items; return items; });
-    after = await L.afterStore(results, stored, { first: bcFirst, group: relooked });   /* LEADSCAN: a second look = one e-mail, not one per bid */   /* patch GCINVITE: the bid board's first import texts nobody */
+    const isLate = i => late.has(records[i]);   /* LEADSTEP: the ones that should have been leads already: on the list, no text, no e-mail */
+    if (late.size) await L.afterStore(results.filter((x, i) => isLate(i)).map(x => Object.assign({}, x, { sooner: undefined, dueMove: undefined })), stored, { quiet: true });
+    after = await L.afterStore(results.filter((x, i) => !isLate(i)), stored, { first: bcFirst, group: relooked });   /* LEADSCAN: a second look = one e-mail, not one per bid */   /* patch GCINVITE: the bid board's first import texts nobody */
     added = results.filter(x => x.action === 'added').length;
-    records.forEach((r, i) => { const res = results[i]; const sid = (r.watchKeys[0] || '').split(':')[1] || (r.bcId ? 'buildingconnected' : ''); if (res && res.action === 'added' && status.sources[sid]) status.sources[sid].added = (status.sources[sid].added || 0) + 1; });
+    records.forEach((r, i) => { const res = results[i]; const sid = (r.watchKeys[0] || '').split(':')[1] || (r.bcId ? 'buildingconnected' : ''); const ss = status.sources[sid]; if (res && ss) { const k = res.action === 'added' ? 'added' : res.action === 'dismissed-repeat' ? 'aside' : 'joined'; ss[k] = (ss[k] || 0) + 1; if (k === 'added' && isLate(i)) ss.late = (ss.late || 0) + 1; } });
   }
   /* forget ids not seen for 400 days */
   const cutoff = new Date(Date.now() - 400 * 86400000).toISOString().slice(0, 10);
   Object.keys(seen).forEach(k => { Object.keys(seen[k] || {}).forEach(id => { if (seen[k][id] < cutoff) delete seen[k][id]; }); });
-  if (!opts.only || !status.lastRun) status.lastRun = { at: nowIso(), by: opts.by || 'schedule', ms: Date.now() - t0, found: records.length, added };
+  const steps = { found: 0, over: 0, filtered: 0, tooFar: 0, known: 0, aside: 0, joined: 0, added: 0, late: 0 };   /* LEADSTEP: where the bids on the pages went on this look (the morning check shows them as steps) */
+  Object.keys(status.sources).forEach(k => { const x = status.sources[k]; if (!x || x.off || !x.at || Date.parse(x.at) < t0) return; steps.found += x.parsed || 0; steps.over += x.over || 0; steps.filtered += x.skipped || 0; ['tooFar', 'known', 'aside', 'joined', 'added', 'late'].forEach(q => { steps[q] += x[q] || 0; }); });
+  if (!opts.only || !status.lastRun) status.lastRun = { at: nowIso(), by: opts.by || 'schedule', ms: Date.now() - t0, found: records.length, added, steps };
   if (!opts.only) status.runs = arr(status.runs).concat([{ at: nowIso(), ms: Date.now() - t0, added }]).slice(-14);   /* LEADSCAN: the last two weeks of looks, for the morning check */
   await kvPut(KV_SEEN, seen); await kvPut(KV_STATUS, status);
   const portalQueue = opts.noFlush ? null : await L.flushPortal();
-  return { ok: true, found: records.length, added, sources: summary, portal: after && after.portal, alerts: after && after.alerts, portalQueue };
+  return { ok: true, found: records.length, added, steps, sources: summary, portal: after && after.portal, alerts: after && after.alerts, portalQueue };
 }
 
 exports.handler = async function(){
@@ -891,4 +959,4 @@ exports.runAll = runAll;
 exports.SOURCES = SOURCES;
 /* patch BW */
 exports.testRead = testRead; exports.samKey = samKey; exports.samKeySet = samKeySet; exports.samTest = samTest; exports.cleanCustom = cleanCustom; exports.customSources = customSources; exports.samSettings = samSettings; exports.SAM_DEFAULT = SAM_DEFAULT; exports.urlOk = urlOk;
-exports._test = { parseMsBob, readPage, lookOf, bcRecord, parseApptegy, apptegyDocs, parseBlocks, EMPTY_RE, parseRka, BF, parseAccordion, samRun, samRecord, safeRe, urlOk, testRead, cleanCustom, customSources, chiDay, parseLinks, parseRss, parseCivicBids, robotsAllows, matchWords, toRecord, firstDue, numberOf, bcRecord, bcRun, seal, unseal, expired, UA };
+exports._test = { parseArDba, arDbaRows, yearSlip, parseMsBob, readPage, lookOf, bcRecord, parseApptegy, apptegyDocs, parseBlocks, EMPTY_RE, parseRka, BF, parseAccordion, samRun, samRecord, safeRe, urlOk, testRead, cleanCustom, customSources, chiDay, parseLinks, parseRss, parseCivicBids, robotsAllows, matchWords, toRecord, firstDue, numberOf, bcRecord, bcRun, seal, unseal, expired, UA };

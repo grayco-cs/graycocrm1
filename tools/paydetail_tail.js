@@ -133,6 +133,8 @@ function unpaidRegRow(r){ return { srcInvId: r.id, pid: r.pid, payee: r.sub || r
 
 /* save(id, {date, amount, method, ref, paidFrom, note, add}) — add:true = a new payment (the invoice still has money open);
    otherwise the latest payment is edited. Resolves {ok, entry} | {ok:false, error}. */
+/* patch PAYFIT: a person's change is later than everything on the bill he looks at, also when the computer that saved it last has a fast clock */
+function laterThan(r){ var now = nowIso(), top = arr(r.payHistory).reduce(function(m, h){ var x = s(h.at); return x > m ? x : m; }, s(r.updatedAt)), t = Date.parse(top); return t && t >= Date.parse(now) ? new Date(t + 1).toISOString() : now; }
 function save(id, f){
   if (!canUse()) return Promise.resolve({ ok: false, error: 'Only admins and the office can change payment details.' });
   var r = findInv(id); if (!r) return Promise.resolve({ ok: false, error: 'That invoice is not loaded.' });
@@ -147,7 +149,7 @@ function save(id, f){
   if (newPaid > A + 0.004) return Promise.resolve({ ok: false, error: money(amt) + ' is more than the ' + money(A - others) + ' ' + (others > 0 ? 'still open' : 'on this invoice') + '.' });
   var last = pays.length ? pays[pays.length - 1] : null;
   if (!add && last && last.lumpId && Math.abs(payAmt(last) - amt) > 0.004) return Promise.resolve({ ok: false, error: 'This payment is part of a lump-sum payment — change its amount there (🗂 Lump-sum payments). Date, check # and the rest can be changed here.' });
-  var full = newPaid >= A - 0.004, at = nowIso(), by = myName(), cl = !isBill(r);
+  var full = newPaid >= A - 0.004, at = laterThan(r), by = myName(), cl = !isBill(r);
   var d = { date: date, amountPaid: amt, method: mk, ref: s(f.ref).slice(0, 80), paidFrom: s(f.paidFrom).slice(0, 80), note: s(f.note).slice(0, 500) };
   var row = { amount: amt, amt: amt, date: date, method: mk, methodKey: mk, checkNo: mk === 'check' ? d.ref : '', ref: d.ref, paidFrom: d.paidFrom, payNote: d.note, note: d.note, by: by, at: at };
   var y = Object.assign({}, r);
@@ -180,6 +182,7 @@ function save(id, f){
     y = window._gcPayChanged(r, y);   /* patch PAYJOIN */
     if (f.back) changes = changes.concat([{ f: 'Data check', from: 'lost', to: 'put back' }]);   /* patch PAYLOST */
     var entry = { id: uid('PH'), at: at, by: by, kind: add ? 'record' : 'edit', changes: changes, prev: snap(r), regPrev: cur ? clone(cur) : null, expPrev: expPrev };
+    if (full) { entry.of = r2(A); entry.got = r2(newPaid); }   /* patch PAYFIT: what the bill was, and what was paid in all */
     y.payHistory = arr(r.payHistory).concat([entry]).slice(-30); y.updatedAt = at;
     var wasFull = isPaid(r);
     if (Object.keys(expNew).length) setExp(function(E){ return E.map(function(e){ return e && expNew[e.id] ? putBack(e, expNew[e.id]) : e; }); });
@@ -196,7 +199,7 @@ function undo(id, hid){
   var r = findInv(id); if (!r) return Promise.resolve({ ok: false, error: 'That invoice is not loaded.' });
   var H = arr(r.payHistory), live = H.filter(function(h){ return !h.undone && h.kind !== 'undo' && h.prev; }), e = live[live.length - 1];
   if (!e || (hid && e.id !== hid)) return Promise.resolve({ ok: false, error: 'Only the latest change can be undone.' });
-  var at = nowIso(), by = myName(), y = Object.assign({}, r);
+  var at = laterThan(r), by = myName(), y = Object.assign({}, r);
   unsnap(y, e.prev);
   var back = get(y);
   y.payHistory = H.map(function(h){ return h.id === e.id ? Object.assign({}, h, { undone: true, undoneBy: by, undoneAt: at }) : h; })

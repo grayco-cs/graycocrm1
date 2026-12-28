@@ -95,6 +95,76 @@ function sameInvoice(list, rec, done){
   }) || null;
 }
 
+/* ── patch MANYBILLS (audit #23): several bills in one e-mail ──
+   The first bill is read and placed as always. Every OTHER paper that is a bill of its own (its own invoice number and total, or a file named
+   like an invoice that could not be read) becomes a record of its own that ALWAYS waits for a person (route 'review': no part of the CRM books
+   that by itself), with its amount, its job as a suggestion and the reason. Only a paper another company clearly sold to this very sub (its
+   "Sold to" / "Bill to" / "Customer" is the sub, the sub is not at the top, GrayCo is nowhere on it) is backup: it stays with the first bill.
+   A waiver, a W-9, an insurance paper, a quote or a second copy makes no record. */
+const NOT_BILL = /\b(w-?9|waivers?|lien|coi|certificate|insurance|licen[cs]e|contract|agreement|proposal|quote|quotation|estimate|scope|plans?|drawings?|photos?|warranty|ach|statement|packing|delivery\s+ticket)\b/i;
+const SOLD_TO = /\b(?:bill(?:ed)?\s*-?\s*to|sold\s*-?\s*to|invoiced?\s*-?\s*to|charged?\s*-?\s*to|customer(?:\s*name)?|account(?:\s*name)?|ordered\s+by|purchased\s+by)\b|^\s*to\s*:/i;
+function linesOf(t){ return s(t).split('\n').map(s).filter(Boolean); }
+function namesIt(t, names){ const h = ' ' + SI().normName(t) + ' '; return names.some(function(n){ return h.indexOf(' ' + n + ' ') >= 0; }); }
+/* the sender's own names: his record on the subs / vendors list, and the name on the e-mail (a person's name decides nothing) */
+function senderNames(mail, data){
+  const fw = SI().forwarded(mail), em = low(fw && fw.email ? fw.email : mail.from && mail.from.email), nm = s(fw ? fw.name : mail.from && mail.from.name), A = function(v){ return Array.isArray(v) ? v : []; };
+  if (OURS_RE.test(em)) return [];
+  const hit = SI().matchSub(A(data.subs).concat(A(data.vendors)), { email: em, name: nm, vendor: nm, hay: '' }), out = hit && hit.conf >= 80 ? [SI().normName(hit.name)] : [];
+  if (nm && !/@/.test(nm)) out.push(SI().normName(nm));
+  return out.filter(function(x, i, a){ return x.length >= 6 && a.indexOf(x) === i; });
+}
+/* the first lines of the paper, before anybody it is sold to */
+function topOf(t){ const L = linesOf(t).slice(0, 6), i = L.findIndex(function(x){ return SOLD_TO.test(x); }); return i < 0 ? L : L.slice(0, i); }
+function onTop(t, names){ return namesIt(topOf(t).join(' \n '), names); }
+const FIRM = /\b(llc|inc|corp|co|company|ltd|supply|supplies|supplier|lumber|materials?|depot|lowe'?s|warehouse|distribut\w*|hardware|rentals?|wholesale|stone|steel|glass|windows?|doors?|paints?|tools?)\b/i;
+function sellerOnTop(t){ return topOf(t).some(function(x){ return FIRM.test(x) || SI().STORE_RE.test(x); }); }
+function isBackup(t, names){
+  if (!names.length || !s(t) || /\bgray\s*-?\s*co\b/i.test(t) || onTop(t, names) || !sellerOnTop(t)) return false;
+  const L = linesOf(t);
+  return L.some(function(x, i){ const m = SOLD_TO.exec(x); if (!m) return false; const rest = x.slice(m.index + m[0].length).replace(/\b(ship|deliver|remit)\s*-?\s*to\b/ig, '').replace(/^[\s:#.\-]+/, ''); return namesIt(/[a-z]{3}/i.test(rest) ? rest : s(L[i + 1]), names); });
+}
+function paperOf(f){
+  const k = SI().kindOf(f.name, f.type); let t = ''; if (/^(pdf|docx|doc|xlsx|xls|csv|txt)$/.test(k)) { try { t = s(SI().textOf(f.buf, k)); } catch (e) {} }
+  const rx = t.length > 30 ? SI().parseText(t, {}) : null, head = linesOf(t).slice(0, 4).join(' ');
+  return { f: f, k: k, t: t, no: rx ? SI().invKey(rx.invoiceNumber) : '', total: rx ? rx.total : 0, read: !!rx, named: /\b(inv(?:oice)?s?|bill)\s*[-_#]?\s*\d*\b|inv(?:oice)?[-_ ]?\d/i.test(s(f.name).replace(/_/g, ' ')),
+    not: NOT_BILL.test(s(f.name).replace(/[_-]+/g, ' ').replace(/\bw 9\b/i, 'w-9')) || (NOT_BILL.test(head) && !/\binvoice\b/i.test(head)) };
+}
+/* the other bills of this e-mail → their records (never throws) */
+async function otherBills(mail, rec, papers, names, data, list, done, deps){
+  const out = [], si = rec.si || {}, main = si.read || {}, mainRef = s(si.file && si.file.ref), seenNo = {}, seenSha = {}, mk = SI().invKey(main.invoiceNumber);
+  if (mk) seenNo[mk] = 1;
+  const mp = papers.find(function(p){ return s(p.f.ref) === mainRef; }); if (!mp) return out; seenSha[s(mp.f.hash)] = 1;
+  const other = names.length && mp.read && !onTop(mp.t, names); let ours = false;
+  for (const p of papers) {
+    if (out.length >= 8) break;
+    if (p === mp || p.not || seenSha[s(p.f.hash)]) continue; seenSha[s(p.f.hash)] = 1;
+    if (p.read) { if (!p.no || !(p.total > 0) || seenNo[p.no] || (!mk && cents(p.total) === cents(main.total))) continue; }
+    else if (!p.named || (p.k === 'image' && !/inv/i.test(s(p.f.name)))) continue;
+    if (isBackup(p.t, names)) { rec.backup = (rec.backup || []).concat([s(p.f.name).slice(0, 120)]); continue; }
+    if (p.no) seenNo[p.no] = 1;
+    let x = null;
+    try { x = await SI().analyze({ from: { email: rec.from, name: rec.fromName }, subject: '', text: '', date: mail.date }, [p.f], { data: data, mailList: live(list, rec.id, done).concat([rec], out), selfId: '', ai: deps.ai, fetch: deps.fetch, driveExport: deps.driveExport, now: deps.now, kind: rec.kind }); }
+    catch (e) { x = { v: 1, read: {}, top: [], at: rec.at, payee: s(si.payee) }; }
+    if (x.kind === 'client_invoice' && rec.kind !== 'client_invoice') continue;
+    const r = x.read || (x.read = {}), k2 = SI().invKey(r.invoiceNumber);
+    if (!p.read && k2 && seenNo[k2]) continue;   /* a scan the reader could read: the same invoice again */
+    if (k2) seenNo[k2] = 1;
+    const mine = names.length && p.read && onTop(p.t, names); if (mine) ours = true;
+    let why = 'This e-mail had more than one bill. ' + (mk ? 'The first is #' + s(main.invoiceNumber) + '. ' : '');
+    why += !(r.total > 0) ? 'This paper could not be read (' + s(p.f.name).slice(0, 80) + '): open it, and enter it if it is a bill of its own.'
+      : names.length && !mine && x.payee === 'sub' ? 'This one does not have ' + (s(si.sub && si.sub.name) || 'the sender') + ' at the top: it may be only backup for the first. Open it, and enter it only if GrayCo has to pay it on its own.'
+      : 'Check the job and enter it.' + (x.job && x.job.name ? ' Suggested: ' + s(x.job.name) + '.' : '');
+    if (x.dup) why = 'It may be in the CRM already: ' + s(x.dup.why) + '. ' + why;
+    if (x.payee === 'sub' && names.length && !mine) x.sub = { id: '', name: s(r.vendor), conf: 0, why: 'the sender is not at the top of this paper' };
+    x.route = x.dup ? 'dup' : 'review'; x.why = why; x.certain = false; x.assignSub = ''; x.subject = rec.subject; x.partOf = rec.id;
+    out.push({ id: 'MM-' + crypto.createHash('sha256').update(rec.id + '|' + (p.no || k2 || s(p.f.hash))).digest('hex').slice(0, 16), kind: rec.kind, at: rec.at, from: rec.from, fromName: rec.fromName, subject: rec.subject, text: '',
+      files: rec.files.filter(function(f){ return s(f.ref) === s(p.f.ref); }).slice(0, 1), skipped: [], via: rec.via, cameTo: rec.cameTo, vias: rec.vias, partOf: rec.id, si: x });
+  }
+  /* the bill that was read first is not the sub's own paper, and one of the others is: nobody books that one by itself either */
+  if (out.length && other && ours && si.payee === 'sub' && si.route === 'book') { si.route = 'review'; si.why = 'This e-mail had more than one bill, and this one does not have ' + (s(si.sub && si.sub.name) || 'the sender') + ' at the top: it may be only backup. Open it, and enter it only if GrayCo has to pay it on its own.'; si.certain = false; si.assignSub = ''; }
+  return out;
+}
+
 async function fromEmail(mail, kind, deps){
   const id = mailId(mail);
   const cameTo = cameToOf(mail, deps), via0 = s(deps && deps.via) || (kind === 'receipt' ? 'receipts@' : 'invoices@'), mid0 = midKey(mail.messageId);
@@ -155,10 +225,16 @@ async function fromEmail(mail, kind, deps){
       }
     } catch (e) {}
   }
-  let data = {};
+  let data = {}, papers = [], names = [], more = [];
   if (kind === 'sub_invoice' || kind === 'receipt' || kind === 'client_invoice') {
     try { data = deps.crmData ? (await deps.crmData()) || {} : {}; } catch (e) { data = {}; }
-    try { rec.si = await SI().analyze(mail, keep, { data: data, mailList: list.filter(function(x){ return !(x && done[x.id] && done[x.id].skip); }), selfId: id, ai: deps.ai, fetch: deps.fetch, driveExport: deps.driveExport, now: deps.now, kind: kind }); }
+    let first = keep;
+    if (kind !== 'client_invoice' && keep.length > 1) { try {   /* patch MANYBILLS: a supplier's bill sold to this sub is never read as the sub's own bill */
+      papers = keep.map(paperOf); names = senderNames(mail, data);
+      const bk = papers.filter(function(p){ return p.read && !p.not && isBackup(p.t, names); });
+      if (bk.length && papers.some(function(p){ return bk.indexOf(p) < 0 && !p.not && ((p.no && p.total > 0) || p.named); })) first = keep.filter(function(f){ return !bk.some(function(p){ return p.f === f; }); });
+    } catch (e) { papers = []; first = keep; } }
+    try { rec.si = await SI().analyze(mail, first, { data: data, mailList: list.filter(function(x){ return !(x && done[x.id] && done[x.id].skip); }), selfId: id, ai: deps.ai, fetch: deps.fetch, driveExport: deps.driveExport, now: deps.now, kind: kind }); }
     catch (e) { rec.si = { v: 1, route: 'match', why: 'it could not be read (' + s(e && e.message).slice(0, 80) + ')', read: {}, top: [], at: rec.at }; }
     if (rec.si && rec.si.kind === 'client_invoice' && kind === 'sub_invoice') { kind = 'client_invoice'; rec.kind = kind; }   /* patch PMINV: a PM's own GrayCo invoice */
     if (rec.si && rec.si.forwardedBy) { rec.forwardedBy = rec.si.forwardedBy; rec.from = rec.si.fromEmail || rec.from; rec.fromName = rec.si.fromName || rec.fromName; }
@@ -212,19 +288,20 @@ async function fromEmail(mail, kind, deps){
     const pb = SAME.paperIn(mail, live(list, id, done));
     if (pb) { rec.dbl = { of: s(pb.row.id), why: SAME.doubleOf(pb.row) + ' (it has the paper ' + pb.name.slice(0, 60) + ' too)' }; rec.si.dup = { mailId: s(pb.row.id), why: rec.dbl.why }; rec.si.route = 'dup'; rec.si.why = rec.dbl.why; }
   }
-  const has = function(l){ return l.some(function(x){ return x && s(x.id) === id; }); };
+  if (papers.length > 1 && rec.si && rec.kind !== 'client_invoice' && rec.kind !== 'statement' && !rec.ret) { try { more = await otherBills(mail, rec, papers, names, data, list, done, deps); } catch (e) { more = []; } }   /* patch MANYBILLS */
+  const has = function(l){ return [rec].concat(more).every(function(r){ return l.some(function(x){ return x && s(x.id) === s(r.id); }); }); };
   let twin2 = null;
   const w = await deps.kvListUpdate(KEY, function(l){
     twin2 = null;
     const ex = l.find(function(x){ return x && s(x.id) === id; }) || (!deps.rerun && seenMail(l, kind, me, id, done)) || (rec.si && !deps.rerun ? sameInvoice(l, rec, done) : null);
     if (ex) { twin2 = s(ex.id); return noteOn(ex, cameTo, via0, mid0) ? { list: l, check: function(){ return true; } } : null; }   /* written meanwhile by another copy */
-    return { list: l.concat([rec]).slice(-KEEP), check: has };
+    return { list: l.concat([rec], more.filter(function(r){ return !l.some(function(x){ return x && s(x.id) === s(r.id); }); })).slice(-KEEP), check: has };
   });
   if (!w.ok) throw new Error('could not save it (' + (w.error || 'busy') + ')');
   if (twin2) return { ok: true, kind: kind, id: twin2, already: true, sameAs: twin2, cameTo: cameTo };
   if (!w.unchanged && kind === 'statement') { try { await stmtNotice(rec, list, deps); } catch (e) {} }   /* patch SAMEBUY: 🔔 the office: what the statement check found */
   if (pgFlag && !w.unchanged) { try { await (deps.poGuard || require('./poguard.js').flagMail)(rec, deps.quiet ? { deps: { quiet: true } } : {}); } catch (e) {} }   /* patch POGUARD: never stops the intake */
-  return { ok: true, kind: kind, id: id, files: files.length, statement: kind === 'statement' || undefined, noPo: pgFlag || undefined, already: !!w.unchanged, cameTo: cameTo, route: rec.si ? rec.si.route : undefined, why: rec.si ? rec.si.why : undefined,
+  return { ok: true, kind: kind, id: id, files: files.length, more: more.length || undefined, statement: kind === 'statement' || undefined, noPo: pgFlag || undefined, already: !!w.unchanged, cameTo: cameTo, route: rec.si ? rec.si.route : undefined, why: rec.si ? rec.si.why : undefined,
     jobId: rec.si && rec.si.job ? s(rec.si.job.pid) : undefined, job: rec.si && rec.si.job ? s(rec.si.job.name || rec.si.job.address).slice(0, 80) : undefined };
 }
 /* ── patch SAMEBUY: bank / card statements and the supplier statement check ── */

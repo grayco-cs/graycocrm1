@@ -238,6 +238,7 @@ function flush(why){
         var r = C.applyEntries(list, C.pending(OB, k), T);
         r.skipped.forEach(function(x){ C.park(OB, x.k, x.id, x.why, now); });
         if (r.changed) {
+          var fit = /^inv(s|oices)$/.test(k) && W.GCOneSrc && W.GCOneSrc.inv && W.GCOneSrc.inv.payFit, sentPay = {}; if (fit) { C.pending(OB, k).forEach(function(e){ if (e.f && s(e.f.status).toLowerCase() === 'paid' && e.f.payHistory) sentPay[s(e.id)] = 1; }); r.list = r.list.map(function(x){ return x && sentPay[s(x.id)] ? fit(x, true) : x; }); }   /* patch PAYFIT: paid here, corrected to more elsewhere */
           var ok1 = await idbSet(k, r.list);
           if (ok1) { try { if (W._gcApplySync) W._gcApplySync(k, r.list); } catch (e) {} }
         }

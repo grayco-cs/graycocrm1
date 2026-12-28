@@ -321,7 +321,7 @@ function wbHtml(){
   var h = '<div class="wb-hd"><b>🔎 Watched boards</b><span class="wb-sub">' + auto.length + ' read automatically' + (mail ? ' · ' + mail + ' by e-mail alert' : '') + ' · last check ' + (last ? esc(new Date(last).toLocaleString()) : 'not yet') + '</span><span style="flex:1"></span>' +
     (isAdmin() ? '<button type="button" data-wb="run">↻ Check now</button>' : '') + '</div><div class="wb-list">';
   h += auto.map(function(x){
-    var w = watch[x.id], line = !w ? 'not checked yet' : w.off ? 'switched off' : (w.why ? '⚠️ ' + esc(w.why) : esc(w.parsed || 0) + ' read · ' + esc(w.matched || 0) + ' matched · ' + esc(w.added || 0) + ' new') + ' · ' + esc(s(w.at) ? new Date(w.at).toLocaleString() : '');
+    var w = watch[x.id], line = !w ? 'not checked yet' : w.off ? 'switched off' : (w.why && w.ok !== true ? '⚠️ ' + esc(w.why) : w.why ? esc(w.why) : esc(w.parsed || 0) + ' read · ' + esc(w.matched || 0) + ' matched · ' + esc(w.added || 0) + ' new')/* patch LEADSTEP */ + ' · ' + esc(s(w.at) ? new Date(w.at).toLocaleString() : '');
     return '<div class="wb-r"><span>' + esc(x.name) + '</span><span class="wb-sub">' + line + '</span></div>';
   }).join('') || '<div class="wb-sub">No boards listed yet.</div>';
   return h + '</div>';
