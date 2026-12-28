@@ -60425,6 +60425,17 @@ function _gcsvAhead(mine, cloud){
 }
 /* patch PAYKEEP: a page left open since before this patch can write its old copy of a bill over the shared one, with a newer stamp: this computer still has the payment (or that a
    person took it off), the cloud has not. The stamp does not tell, so the payment itself is looked at and the list goes up with the next normal push (no timer of its own; ten times at most). */
+/* patch JOBAHEAD: a photo, note or other entry of a job that the office's copy lacks: the combined job can carry a colleague's time stamp, so the entries are looked at (ten times at most each) */
+var _gcsvItemTries = {};
+function _gcsvItemAhead(mine, cloud){
+  try{
+    var c = {}, i, r, k, f, l, hit = false; for(i = 0; i < cloud.length; i++) if(cloud[i] && cloud[i].id != null) c[String(cloud[i].id)] = cloud[i];
+    for(i = 0; i < mine.length; i++){ r = mine[i]; k = r && r.id != null && c[String(r.id)]; if(!k || k === r) continue;
+      for(f in r){ l = r[f]; if(!Array.isArray(l) || !l.length || l === k[f]) continue; var o = {}; (Array.isArray(k[f]) ? k[f] : []).forEach(function(x){ if(x && x.id != null) o[String(x.id)] = 1; });
+        l.forEach(function(x){ if(!x || typeof x !== 'object' || x.id == null || o[String(x.id)]) return; var t = r.id + '|' + f + '|' + x.id; if((_gcsvItemTries[t] || 0) >= 10) return; _gcsvItemTries[t] = (_gcsvItemTries[t] || 0) + 1; hit = true; }); } }
+    return hit;
+  }catch(e){ return false; }
+}
 var _gcsvPayTries = {};
 function _gcsvPayAhead(mine, cloud){
   try{
@@ -61681,7 +61692,7 @@ async function pullAll(force){
          this one computer for good (a reload marks everything known too). Now the next push sends it. */
       try{ if(Array.isArray(_cloudRaw)) window._gcsvSeeCloud(row.key, _cloudRaw); }catch(_sc){}   /* SAVES: AFTER the merge — the base of the NEXT one */
       if(_rem !== null){
-        if(Array.isArray(_val) && Array.isArray(_cloudRaw) && (_gcsvAhead(_val, _cloudRaw) || (row.key === 'invs' && _gcsvPayAhead(await idbGet('invs'), _cloudRaw)))){ _idbSnapshot[row.key] = '__gc_local_differs__'; try{ if(_spWritten) _spWritten[row.key] = 1; }catch(e){} _gcsvSoon(); }
+        if(Array.isArray(_val) && Array.isArray(_cloudRaw) && (_gcsvAhead(_val, _cloudRaw) || (row.key === 'projects' && _gcsvItemAhead(_val, _cloudRaw)) /* patch JOBAHEAD */ || (row.key === 'invs' && _gcsvPayAhead(await idbGet('invs'), _cloudRaw)))){ _idbSnapshot[row.key] = '__gc_local_differs__'; try{ if(_spWritten) _spWritten[row.key] = 1; }catch(e){} _gcsvSoon(); }
         else if(row.key === '__est__gc_rates_v3' && window._gcRates && !window._gcRates.same(_val, _cloudRaw)){ _idbSnapshot[row.key] = '__gc_local_differs__'; try{ if(_spWritten) _spWritten[row.key] = 1; }catch(e){} _gcsvSoon(); }   /* RATEKEEP */
         else _idbSnapshot[row.key] = _rem;
       }

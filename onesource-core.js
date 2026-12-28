@@ -168,7 +168,10 @@ function joinRows(invId, first, second, marks, at2){
   var inA = {}, inB = {}; A.forEach(function(e){ inA[e.k] = 1; }); B.forEach(function(e){ inB[e.k] = 1; });
   out = out.filter(function(e){ if (!/^PRIOR[-_]/.test(e.k) || (inA[e.k] && inB[e.k])) return true; var there = inA[e.k] ? inB : inA, here = inA[e.k] ? inA : inB;
     var of = out.filter(function(f){ return there[f.k] && !here[f.k] && !payDead(f.x); }).map(function(f){ return f.x; }), no = checkNoOf(e.x); if (no && of.some(checkNoOf) && !of.some(function(x){ return checkNoOf(x) === no; })) return true;   /* patch PAYTOTAL: another check = other money */
-    return Math.abs(sumRows(of) - payAmt(e.x)) > 0.004; });
+    if (Math.abs(sumRows(of) - payAmt(e.x)) <= 0.004) return false;
+    /* patch OLDPRIOR: a line an old page invented to get back to the total from before a payment was taken off */
+    var rest = out.filter(function(f){ return f !== e && !payDead(f.x); }).map(function(f){ return f.x; }), offs = Object.keys(m).filter(function(k){ return !out.some(function(f){ return f.k === k; }); }).map(function(k){ return m[k]; });
+    return !offTotal(payAmt(e.x) + sumRows(rest), rest, offs); });
   return out.map(function(e){ return e.x; });
 }
 function stampOf(r){ return s(r.updatedAt || r.updated_at || r.savedAt || r.modified); }
