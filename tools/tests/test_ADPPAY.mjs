@@ -178,7 +178,7 @@ await B.close(); CUR = ADMIN;
 
 console.log('F. the sub check run');
 await A.ev(() => window._gcOpenPayrollTab('subrun')); await sleep(2000);
-const runIds = async d => { await A.ev(d => { const s = document.getElementById('_srDate'); s.value = d; s.onchange(); }, d); await sleep(1200);
+const runIds = async d => { await A.ev(d => { const s = document.getElementById('_srDate'), P = n => new Date(Date.parse(d + 'T12:00:00Z') - n * 864e5).toISOString().slice(0, 10); /* a bank holiday on that Friday: the run is on the work day before */ s.value = [d, P(1), P(2)].find(x => [...s.options].some(o => o.value === x)) || ''; s.onchange(); }, d); await sleep(1200);
   return A.ev(() => [...document.querySelectorAll('[data-sr-line]')].map(x => x.getAttribute('data-sr-line')).sort().join()); };
 let ids = await runIds(R);
 ok(ids === 'IB,IW', 'Friday ' + R + ': the Wednesday invoice + the "same as payroll" sub (payroll pay date ' + R + ')', ids);

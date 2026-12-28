@@ -196630,6 +196630,14 @@ function css(){
 function view(){ return low(lsGet('grayco_view')); }
 var CARDS = { taxcenter: function(){ return seesBooks() || openJobs().length ? costingCard() : ''; }, schedule: capacityCard, vendors: vendorCard };
 var lastSig = '';
+/* patch JCFRESH: a mark of the money rows, so a changed amount, job or status draws the box again */
+function jcMark(){
+  var c = crm(), n = 0, m = '';
+  [c.invoices || c.invs, c.expenses, c.changeOrders, c.projects].forEach(function(l, k){ arr(l).forEach(function(r){ if (!r) return;
+    var h = 0, t = s(r.pid) + '/' + s(r.status) + '/' + s(r.category) + '/' + (r.deleted ? 1 : 0), u = s(r.updatedAt); for (var i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) % 1000003;
+    n = (n * 7 + h + Math.round((num(r.amt != null && r.amt !== '' ? r.amt : r.amount) + num(r.contract) + num(r.pct)) * 100) + k) % 9007199254; if (u > m) m = u; }); });
+  return n + '/' + m;
+}
 function mount(){
   if (D.hidden || D.documentElement.classList.contains('_fieldmode')) return;
   var v = view(), main = D.querySelector('main');
@@ -196637,10 +196645,11 @@ function mount(){
   Array.prototype.forEach.call(have, function(x){ if (!main || x.getAttribute('data-v') !== v || x.parentElement !== main) x.remove(); });
   if (!main || !CARDS[v]) return;
   var box = main.querySelector(':scope > .dp2-mount');
-  var sig = v + '|' + arr(crm().projects).length + '|' + arr(crm().expenses).length + '|' + arr(crm().schedule).length + '|' + arr(crm().invoices).length + '|' + Object.keys(VP).length + '|' + ORDERS.length + '|' + JSON.stringify(CAP) + '|' + CFG.target + '|' + (W._gcCo && W._gcCo.filter ? W._gcCo.filter() : '');   /* patch QAC: + the picked company */
+  var sig = v + '|' + arr(crm().projects).length + '|' + arr(crm().expenses).length + '|' + arr(crm().schedule).length + '|' + arr(crm().invoices).length + '|' + Object.keys(VP).length + '|' + ORDERS.length + '|' + JSON.stringify(CAP) + '|' + CFG.target + '|' + (W._gcCo && W._gcCo.filter ? W._gcCo.filter() : '') + (v === 'taxcenter' ? '|' + jcMark() : '');   /* patch QAC: + the picked company */
   var atEnd = v === 'taxcenter';   /* patch VAS2: Accounting — the costing card goes after everything else */
   if (box && atEnd && box !== main.lastElementChild) main.appendChild(box);
   if (box && sig === lastSig) return;
+  if (v === 'taxcenter' && sig !== lastSig) JC.at = 0;   /* patch JCFRESH: not the amounts of 20 seconds ago */
   lastSig = sig; css();
   var html = ''; try { html = CARDS[v](); } catch (e) { warn(e); }
   if (!html) { if (box) box.remove(); return; }

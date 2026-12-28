@@ -111,7 +111,7 @@ ok(await B.ev(() => window._gcF941Items().length === 0), 'a filed quarter leaves
 let cloudN = -1; for (let i = 0; i < 30; i++) { await sleep(1000); let v = cget('gc_payroll_approvals'); if (typeof v === 'string') v = JSON.parse(v); cloudN = (Array.isArray(v) ? v : []).filter(x => x.id === 'f941_2026_Q3' && x.status === 'filed').length; if (cloudN === 1) break; }
 ok(cloudN === 1, 'the cloud keeps ONE Q3 2026 record, filed', cloudN);
 const after = await A.ev(async () => JSON.stringify([await window.idbGet('payrollRuns'), await window.idbGet('payrollTaxPayments')]));
-ok(before === after, 'read-only: payroll runs and tax payments are unchanged');
+ok(before === after, 'read-only: payroll runs and tax payments are unchanged', before === after ? undefined : (() => { let i = 0; while (before[i] === after[i]) i++; return { before: before.slice(Math.max(0, i - 90), i + 160), after: after.slice(Math.max(0, i - 90), i + 160) }; })());
 const errs = (A.errs || []).concat(B.errs || []).filter(e => /PAGEERROR/.test(e));
 ok(!errs.length, 'no page errors', errs.slice(0, 5));
 await shared.close();
