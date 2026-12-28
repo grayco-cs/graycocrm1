@@ -22,7 +22,9 @@ try {
   await H.waitFor(c, () => !!window._setView && !!document.querySelector('aside nav button') && !!document.querySelector('#gc-topbar .tb-b'), null, 60000); await sleep(4000); await c.ev(KIT);
   const press = t => c.ev(x => { const b = [...document.querySelectorAll('aside nav button')].find(q => new RegExp(x + '\\s*$|' + x + '\\s*\\(').test((q.innerText || '').trim()) && q.offsetParent); if (b) b.click(); return !!b; }, t);
   const shot = n => SHOTS ? c.page().screenshot({ path: SHOTS + '/' + n + '.jpg', type: 'jpeg', quality: 80 }) : 0;
-  await press('Dashboard'); await sleep(3000); const d = await c.ev(() => window.__bar()); ok(d.see && d.n >= 3, 'Dashboard: the top search and the buttons', d); await shot('dashboard');
+  await press('Dashboard'); await sleep(3000);
+  await c.ev(() => [...document.body.children].forEach(x => { if (/^\W*WRONG SITE/.test(x.innerText || '')) x.remove(); }));   /* the test address is not the real one: its warning is not what is tested */
+  const d = await c.ev(() => window.__bar()); ok(d.see && d.n >= 3, 'Dashboard: the top search and the buttons', d); await shot('dashboard');
   ok(await press('Estimates'), 'pressed Estimates in the left menu'); await sleep(5000); const e = await c.ev(() => window.__bar());
   ok(e.see && e.n === d.n && e.right < 60, 'Estimates: the top search and the same buttons are still there', e); ok(e.est === null || e.est >= e.bottom - 1, 'the bar covers nothing of the Estimates page', e); await shot('estimates');
   const op = await c.ev(() => { try { window._gcEST3.open('E1'); return true; } catch (x) { return String(x); } }); await sleep(5000); const o = await c.ev(() => window.__bar());
