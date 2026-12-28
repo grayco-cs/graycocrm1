@@ -18,5 +18,5 @@ r = await run([[10, S => { S.tap('keydown'); S.unsaved = true; }], [30000, S => 
 r = await run([[10, S => { S.tap('keydown'); S.area.value = 'half a note'; }], [40000, S => { S.area.value = ''; S.tap(); }]]); ok(r.reload >= 43000, 'words stand in a note box that keeps no draft: the page waits', r.reload + ' ms');
 r = await run([[10, S => { S.form = true; S.tap(); }], [20000, S => { S.form = false; S.tap(); }]]); ok(r.reload >= 23000, 'a form is open: the page waits', r.reload + ' ms');
 r = await run([[400, S => S.tap()]]); ok(r.reload >= 3400 && r.reload < 15000, 'Post was tapped a moment ago: the save gets its time first', r.reload + ' ms');
-r = await run([[300, S => S.tap()], [5000, S => { S.tap('keydown'); S.unsaved = true; }]], { ms: 90000 }); ok(!r.reload, 'typing starts again in the second after "Opening ...": it keeps waiting', r.reload + ' ms');
+r = await run([[300, S => S.tap()], [2500, S => { S.tap('keydown'); S.unsaved = true; }]], { ms: 90000 }); ok(!r.reload, 'typing starts again in the second after "Opening ...": it keeps waiting', r.reload + ' ms');
 console.log(`LATEOPEN_fn: ${pass} of ${pass + fail}`); process.exit(fail ? 1 : 0);

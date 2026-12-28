@@ -1,0 +1,13 @@
+/* test_OFFPHONE.mjs [build] : real page, made-up cloud (lib/liveworld.mjs) that has a fresh-start mark, like the practice of 12/28. A brand new phone: sign in, and as soon as the jobs are there open a job's
+   "Updates & notes", post a note, start a second one and stop to think. The page must not load itself again over it, and both notes must reach the office.  LAT=50,1500  WHO=sup|field|pm|apm  CPU=2 */
+import { G, dev, signIn, seed, cset, has, until, sees, onDisk, sleep, ok, say, sec, start, end } from './lib/liveworld.mjs';
+const lat = (process.env.LAT || '50,1500').split(',').map(Number), w = process.env.WHO || 'sup', id = () => String(Date.now() % 1e6).padStart(6, '0'); seed(); cset('gc_epoch', { epoch: '2026-12-05T12:00:00.000Z', by: 'fresh-start' }); start();
+const A = await dev(w, { phone: 1, lat, cpu: +process.env.CPU || 0 }); await signIn(A, w, { noWait: 1 });
+const box = () => A.ev(() => { const g = document.getElementById('gc-auth-gate'); if (g && g.getClientRects().length) return 0; if (!window._gcJobUpdates || !((window._crm || {}).projects || []).some(p => p && p.id === 'P1')) return 0; if (!document.querySelector('#gcju-text')) window._gcJobUpdates.open('P1'); return !!document.querySelector('#gcju-text'); });
+const op = await until(box, 150000), l0 = A.loads.length; ok(op, 'the notes of a job are open at ' + sec() + ' s', { loads: A.loads });
+const a = 'note first ' + id(), b = 'note second ' + id(); await A.p.fill('#gcju-text', a).catch(e => say(String(e).slice(0, 100))); await A.p.tap('.gcju-post', { timeout: 8000 }).catch(e => say(String(e).slice(0, 100))); say('     first note posted at ' + sec() + ' s');
+await sleep(1500); await until(box, 20000); await A.p.fill('#gcju-text', b).catch(e => say(String(e).slice(0, 100))); await A.p.type('#gcju-text', ' x').catch(() => 0); say('     second note typed at ' + sec() + ' s'); await sleep(35000);
+const still = await A.ev(() => (document.querySelector('#gcju-text') || {}).value || '').catch(() => ''); ok(still.includes(b), 'the words typed 35 s ago are still in the box', { still, loads: A.loads }); ok(A.loads.length === l0, 'the page did not load itself again over them', A.loads);
+if (still.includes(b)) await A.p.tap('.gcju-post', { timeout: 8000 }).catch(() => 0); const s1 = await until(() => has('projects', a), 60000), s2 = await until(() => has('projects', b), 30000);
+ok(s1, 'the first note is in the cloud', { screen: await sees(A, a), disk: await onDisk(A, a) }); ok(s2, 'the second note is in the cloud', { screen: await sees(A, b), disk: await onDisk(A, b) }); say('     page loads at ' + A.loads.join(', ') + ' s'); if (!s1 || !s2 || process.env.LOG) say(G.wr.slice(-20).join('\n'));
+await end('OFFPHONE');

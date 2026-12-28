@@ -3,7 +3,7 @@
    LAT=50,1200 (ms each way)  CPU=3 (times slower)  MINS=6 (rounds until then)  LOG=1 (every upload) */
 import { G, dev, signIn, seed, job, note, has, val, until, sees, onDisk, sleep, ok, say, sec, start, end } from './lib/liveworld.mjs';
 const lat = (process.env.LAT || '50,1200').split(',').map(Number), cpu = +process.env.CPU || 0, T = Date.now() + (+process.env.MINS || 6) * 60000 - 25000, id = () => String(Date.now() % 1e6).padStart(6, '0'); seed(); start();
-const D = await Promise.all(['pm', 'office', 'apm'].map(w => dev(w, { lat, cpu }))); const [P, O, E] = D, inn = await Promise.all([signIn(P, 'pm'), signIn(O, 'office'), signIn(E, 'apm')]); ok(inn.every(Boolean), 'all three are in after ' + sec() + ' s', inn);
+const D = [], inn = []; for (const w of ['pm', 'office', 'apm']) { const X = await dev(w, { lat, cpu }); D.push(X); inn.push(await signIn(X, w)); } const [P, O, E] = D; ok(inn.every(Boolean), 'all three are in after ' + sec() + ' s', inn);
 const open = await Promise.all([job(P, 'P1'), job(O, 'P1'), job(E, 'P2')]); ok(open.every(Boolean), 'the PM and the office have job 1 open, the assistant job 2', open); const all = []; let n = 0, lost = 0;
 while (Date.now() < T || !n) { n++; const a = `note one ${id()}`, b = `note off ${id()}`, c = `note two ${id()}`; await note(P, a); await until(() => has('projects', a), 45000);
   await E.signal(false); await note(E, b); await sleep(1500); await note(P, c); const sc = await until(() => has('projects', c), 45000); await E.signal(true); const sb = await until(() => has('projects', b), 100000); all.push(a, b, c); await sleep(12000);
