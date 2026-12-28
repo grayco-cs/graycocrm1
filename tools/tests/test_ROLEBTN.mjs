@@ -8,7 +8,8 @@ const all = (process.env.ONLY || ROLES.flatMap(r => [r, r + '_phone']).join(',')
 const prog = k => rd(path.join(OUT, 'done_' + k + '.json')), done = k => { const d = prog(k); return !!d && d.all > 0 && Object.keys(d.tabs).length >= d.all; };
 /* two of these side by side never take the same person: a file says who is being walked (older than a run = left over) */
 const busy = k => path.join(OUT, 'busy_' + k), free = k => { try { if (Date.now() - fs.statSync(busy(k)).mtimeMs > 9 * 60e3) fs.unlinkSync(busy(k)); } catch (e) {} try { fs.writeFileSync(busy(k), String(process.pid), { flag: 'wx' }); return true; } catch (e) { return false; } };
-let todo = all.filter(k => !done(k)); console.log('to walk: ' + todo.join(' '));
+let todo = all.filter(k => !done(k)); { const far = k => { const d = prog(k); return d && d.all ? Object.keys(d.tabs).length / d.all : 0; }; todo.sort((a, b) => far(a) - far(b)); }   /* nobody is left out: who was walked least goes first */
+console.log('to walk: ' + todo.join(' '));
 const one = k => new Promise(r => { const left = RUNMS - (Date.now() - T0); if (left < 70e3) return r(); const [role, ph] = k.split('_');
   const c = spawn(process.execPath, [path.join(HERE, 'test_DEEPCRAWL.mjs'), WT, OUT], { env: Object.assign({}, process.env, { ROLE: role, PHONE: ph ? '1' : '', ROLEWALK: OUT, TMAX: String(left - 25e3), MAXB: process.env.MAXB || '30', MAXIN: process.env.MAXIN || (ph ? '12' : '8'), SHARD: '1/1' }) });
   const say = d => String(d).split('\n').filter(x => x.trim()).forEach(x => console.log(k + ' | ' + x.slice(0, 330))); c.stdout.on('data', say); c.stderr.on('data', say); const t = setTimeout(() => c.kill('SIGKILL'), left); c.on('exit', () => { clearTimeout(t); r(); }); });
