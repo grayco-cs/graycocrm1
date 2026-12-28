@@ -29,5 +29,8 @@ one("ac-bc; });   /* patch FIELDPORTAL */\n      if(!f.length){", "ac-bc; });   
 one("      Array.prototype.forEach.call(list.querySelectorAll('._jpItem'),function(b){ b.onclick", "      if(list.__acs) list.insertBefore(list.__acs,list.firstChild);\n      Array.prototype.forEach.call(list.querySelectorAll('._jpItem'),function(b){ b.onclick", 'phone section')
 one("'money', 'match', 'accts', 'maint'];", "'money', 'match', 'maint'];", 'phone buttons') if "'money', 'match', 'accts', 'maint'];" in t else None
 one("run: function(){ go('accts'); } },   /* patch ACCTBOARD */", "run: function(){ go('accts'); } },   /* patch ACCTBOARD; on no menu since ACCTSEC: an old button opens Projects → Active at the section */", 'old button')
+# the browser's Back and Forward: the account page is an account, or nothing to stop at (its list is the Projects page)
+one('  function clickTab(key){\n', '  function clickTab(key,fwd){\n    if(/^accts(?![a-z])/.test(key)){ if(!(window._gcAcctBoard&&window._gcAcctBoard.again&&window._gcAcctBoard.again())){ if(fwd)goForward();else goBack(); } return; }   /* patch ACCTSEC */\n', 'browser Back')
+one('    h.current=next;\n    clickTab(next);\n', '    h.current=next;\n    clickTab(next,true);\n', 'browser Forward')
 if t != t0: open(P + '.new', 'w', encoding='utf-8', errors='surrogateescape', newline='').write(t); os.replace(P + '.new', P)
 print('ACCTSEC: ' + ('patched ' + ', '.join(n) if n else 'already patched'))
