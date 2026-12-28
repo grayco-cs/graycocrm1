@@ -49,11 +49,16 @@ function say(title, words, go, other){
 }
 /* the CRM's file viewer opened from here: its own page on a phone too (its Back stays, its bar is not stretched) */
 function own(r){ var v = D.getElementById('gc-viewer'); if (v) v.setAttribute('data-gc-pu-own', '1'); return r; }
-function openEst(e, o){ return { t: 'Open estimate', f: function(){ if (o && o.current) return; try { if (SIG.edit && SIG.edit(e.id) !== false) return; } catch (x) { warn(x); } if (W._gcEST3 && W._gcEST3.open) W._gcEST3.open(s(e.id)); } }; }
+function openEst(e, o){ return { t: 'Open estimate', f: function(){ if (o && o.current) return; try { var j = D.getElementById('_gcJobEstClose'); if (j) j.click(); } catch (x) { warn(x); }   /* the window with a job's estimates stood in front of it */ try { if (SIG.edit && SIG.edit(e.id) !== false) return; } catch (x) { warn(x); } if (W._gcEST3 && W._gcEST3.open) W._gcEST3.open(s(e.id)); } }; }
 function noLines(e, o){ return say(titleOf(e), 'This estimate has no lines yet, so there is no PDF to show.', can() ? openEst(e, o) : { t: 'Close' }); }
 function plain(h){ var m = /^data:text\/html[^,]*,/i.exec(s(h)); if (!m) return s(h); var b = s(h).slice(m[0].length); try { return /;base64/i.test(m[0]) ? new TextDecoder().decode(Uint8Array.from(atob(b), function(c){ return c.charCodeAt(0); })) : decodeURIComponent(b); } catch (e) { return ''; } }
 function wordsIn(h){ return s(h).replace(/<(style|script|title)[\s\S]*?<\/\1>/gi, '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim(); }
-function printFrame(){ var f = D.getElementById('gc-est-pdf-frame'); try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { warn(e); } }
+function printFrame(){   /* a paper still loading prints as an empty page: it prints once it is there (at the latest after 5 seconds) */
+  var f = D.getElementById('gc-est-pdf-frame'), on = true, d = null; if (!f) return;
+  var go = function(){ if (!on || !f.isConnected) return; on = false; try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { warn(e); } };
+  try { d = f.contentDocument; } catch (e) {} if (d && d.URL !== 'about:blank' && d.readyState === 'complete') return go();
+  f.addEventListener('load', go); later(go, 5000);
+}
 function paper(e, sub, html, note, o){
   html = plain(html); if (wordsIn(html).length < 40) return say(titleOf(e), 'This paper is empty, there is nothing to show.', can() ? openEst(e, o) : { t: 'Close' });
   try { if (W._gcBrandPrintHtml) html = W._gcBrandPrintHtml(html); } catch (x) { warn(x); }
@@ -71,7 +76,7 @@ function paper(e, sub, html, note, o){
 /* ── a file (signed, sent, a copy, an upload): read first, then shown; not readable → said, with the way on ── */
 function isRef(v){ try { return W._gcIsRef ? !!W._gcIsRef(v) : /^sb:/.test(s(v)); } catch (e) { return /^sb:/.test(s(v)); } }
 function blobOf(v){
-  v = s(v); if (isRef(v)) return W._gcFileBlob ? Promise.resolve(W._gcFileBlob(v)) : Promise.reject(new Error('no file helper'));
+  v = s(v); if (!v) return Promise.reject(new Error('empty')); if (isRef(v)) return W._gcFileBlob ? Promise.resolve(W._gcFileBlob(v)) : Promise.reject(new Error('no file helper'));
   if (/^data:/.test(v)) return new Promise(function(res){ var m = /^data:([^;,]*)([^,]*),([\s\S]*)$/.exec(v), r = /;base64/i.test(m[2]) ? atob(m[3]) : decodeURIComponent(m[3]), u = new Uint8Array(r.length), i; for (i = 0; i < r.length; i++) u[i] = r.charCodeAt(i); res(new Blob([u], { type: m[1] })); });
   return Promise.resolve(W.fetch(v)).then(function(r){ if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); });
 }
@@ -84,6 +89,7 @@ function file(e, what, sub, src, name, tk, o, show){
     if (tk !== SEQ || !ov.isConnected) return null;   /* closed, or another one was pressed */
     if (r.b) { close(); if (show) return own(show()); if (/html/i.test(r.b.type)) return r.b.text().then(function(t){ return paper(e, sub, t, '', o); }); return own(W._gcViewer.open({ blob: r.b, name: name, type: r.b.type || 'application/pdf' })); }
     warn(r.x); var again = { t: 'Try again', f: function(){ file(e, what, sub, src, name, ++SEQ, o, show); } }, cur = { t: 'Open the estimate as it is now', f: function(){ now(e, Object.assign({}, o, { noFile: true }), ++SEQ); } };
+    if (/^https?:/i.test(s(src)) && !/^HTTP|empty|damaged/.test(s(r.x && r.x.message)) && W.navigator.onLine !== false) return say(titleOf(e), what + ' is kept at another web address and cannot be shown here.', { t: 'Open it there', href: s(src) }, empty(e) ? null : cur);   /* a site that does not let the CRM read it: its own page still opens */
     return say(titleOf(e), what + ' cannot be opened right now: ' + whyNot(r.x) + '.', empty(e) ? again : cur, empty(e) ? null : again);
   });
 }
@@ -162,7 +168,7 @@ function open(est, o){
   var e = real(est), id = s(e.id), pg = D.getElementById(ID); if (id && LAST.id === id && Date.now() - LAST.at < 1500 && pg && pg.hasAttribute('data-gc-estpdf')) return pg;   /* the same button pressed twice */
   LAST = { id: id, at: Date.now() }; var tk = ++SEQ; page(titleOf(e), '');
   try {
-    if (SIG.cur) SIG.cur(id); var g = id && SIG.info ? SIG.info(e) : null;
+    if (SIG.cur) SIG.cur(id); var g = id && SIG.info ? SIG.info(e) : null; if (o.doc && !(g && g.doc)) g = Object.assign({ at: s(o.doc.signedAt), by: s(o.doc.signedBy) }, g, { doc: o.doc });   /* the phone found the signed paper by the job's Files */
     if (g && g.doc && (s(g.doc.ref) || s(g.doc.dataUrl || g.doc.url))) return signedDoc(e, g, tk, o);
     if (g) o.note = 'Marked signed, but the signed paper is not on file. This is the estimate as it is now.';
     var P = W._gcEstPdf, v = id && P && P.current ? P.current(e) : null;

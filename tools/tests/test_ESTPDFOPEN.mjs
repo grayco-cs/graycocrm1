@@ -2,8 +2,8 @@
 // Presses 📄 PDF the way a person does on an estimate of every kind and looks at what is ON TOP of the screen: a paper with words in it, or one plain
 // sentence with a button that goes on. Nothing, a blank page, a refused page or a hidden question = a fault. Also: "Not sent to the CRM yet" must not
 // show on an estimate that was only opened, and must show when a change really is not sent. Made-up data only, no live site.
-// Usage: node tools/tests/test_ESTPDFOPEN.mjs <dir with index.html> [shots]   (PART=list,builder,note | doors,note2 | roles | phone: one browser run each, under 7 minutes)
-import { pathToFileURL } from 'url'; import path from 'path'; import fs from 'fs';
+// Usage: node tools/tests/test_ESTPDFOPEN.mjs <dir with index.html> [shots]   (PART=list,builder,note | doors,note2 | more | roles | phone: one browser run each, under 7 minutes)
+import { pathToFileURL } from 'url'; import path from 'path'; import fs from 'fs'; import crypto from 'crypto';
 const BUILD = path.resolve(process.argv[2] || '.'), SHOTS = process.argv[3] || process.env.SHOTS || '', PART = (process.env.PART || 'list,builder,note').split(',');
 const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
 let pass = 0, fail = 0; const stk = async c => console.log('  stack: ' + (await c.ev(() => (window.__stk || []).slice(0, 2).join('\n --- \n')).catch(() => '')));
@@ -11,7 +11,7 @@ const ok = (c, m, i) => { if (c) { pass++; console.log('  ✓ ' + m); } else { f
 const sleep = ms => new Promise(r => setTimeout(r, ms)), at = n => new Date(Date.now() - n * 864e5).toISOString(), who = id => Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].id === id);
 const L = (n, o) => Array.from({ length: n }, (_, i) => Object.assign({ id: 'l' + i, desc: 'Sample line ' + (i + 1), qty: 2, cost: 100, mult: 1.25, unit: 'EA', type: 'labor', cat: i % 2 ? 'Paint' : 'Drywall' }, o || {}));
 const PDF = 'data:application/pdf;base64,' + Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]>>endobj\nxref\n0 4\n0000000000 65535 f \n0000000009 00000 n \n0000000052 00000 n \n0000000101 00000 n \ntrailer<</Size 4/Root 1 0 R>>\nstartxref\n164\n%%EOF').toString('base64');
-const PAPER = n => '<!doctype html><html><head><title>Sample</title></head><body><h1>Sample paper ' + n + '</h1><p>' + 'Words of the proposal that was sent. '.repeat(12) + '</p></body></html>', GONE = 'sb:crm-files/' + 'ab'.repeat(32) + '.pdf';
+const PAPER = n => '<!doctype html><html><head><title>Sample</title></head><body><h1>Sample paper ' + n + '</h1><p>' + 'Words of the proposal that was sent. '.repeat(12) + '</p></body></html>', GONE = 'sb:crm-files/' + 'ab'.repeat(32) + '.pdf', REAL = 'sb:crm-files/' + crypto.createHash('sha256').update(Buffer.from(PDF.split(',')[1], 'base64')).digest('hex') + '.pdf';
 /* kind: [record, papers, what a person must see: doc = the paper, ask = one sentence and a button] */
 const K = {
   lines: [{ lines: L(6), totalCharge: 1500, totalCost: 1200, pid: 'J1' }, [], 'doc'],
@@ -40,6 +40,12 @@ const K = {
   quotes: [{ name: 'Pat\'s "Sample" & Sons <Kitchen>', lines: L(3), totalCharge: 750 }, [], 'doc'],
   many: [{ lines: L(400), totalCharge: 100000 }, [], 'doc'],
   kept: [{ lines: L(3), totalCharge: 750, proposalHtml: PAPER('kept'), proposalAt: at(4) }, [], 'doc'],
+  webcopy: [{ lines: L(3), totalCharge: 750, status: 'Submitted' }, [{ url: 'https://files.example.test/sample.pdf', name: 'Sample.pdf' }], 'any'],
+  leadscope: [{ lines: [], status: 'Bidding', scope: { overview: 'Sample words about the work that came with the lead.' } }, [], 'doc'],
+  realsent: [{ lines: L(3), totalCharge: 750, status: 'Submitted', pid: 'J2', sentPdfs: [{ id: 'v9', ref: REAL, status: 'sent', via: 'crm-email', sentAt: at(3), sentTo: 'pat@example.test', version: 1 }] }, [], 'pdf'],
+  realsigned: [{ lines: L(3), totalCharge: 750, status: 'Signed', signedAt: at(30), customerSigned: true, signedDocRef: REAL }, [], 'pdf'],
+  uplreal: [{ source: 'upload', sourceRef: REAL, sourceType: 'application/pdf', sourceName: 'Uploaded.pdf', lines: [], totalCharge: 2200, pid: 'J2' }, [], 'pdf'],
+  filesigned: [{ lines: L(3), totalCharge: 750, pid: 'J1' }, [{ ref: REAL, cat: 'Contracts', name: 'Signed contract.pdf', type: 'application/pdf', signed: true, pid: 'J1' }], 'pdf'],
 };
 const EST = Object.keys(K).map((k, i) => Object.assign({ id: 'E_' + k, name: 'Sample ' + k, client: 'Pat Sample', address: (10 + i) + ' Demo St, Memphis, TN 38103', status: 'Draft', createdAt: at(9), firstSavedAt: at(9), savedAt: at(5), updatedAt: at(5), estimator: 'Demo Estimator' }, K[k][0]));
 const DOCS = [].concat(...Object.keys(K).map(k => K[k][1].map((d, i) => Object.assign({ id: 'D_' + k + i, estimateId: 'E_' + k, cat: 'Estimates', savedAt: at(4 - i), confirmed: true }, d))));
@@ -55,7 +61,9 @@ async function start(id, role, o) {
   return c;
 }
 const ready = c => H.waitFor(c, () => (window._gcEstimatesState || (window._crm || {}).estimates || []).length > 10 && !!window._gcEST3, null, 60000);
-const PRN = `window.addEventListener('error', function(e){ try { (window.__stk = window.__stk || []).push(String(e.error && e.error.stack || e.message).slice(0, 900)); } catch (x) {} }); window.print = function(){ try { top.__printed = (top.__printed || 0) + 1; } catch (e) {} };`;
+/* the file store of this computer has the sample PDF (as if it was read before) */
+const store = c => c.ev(async d => { const b = await (await fetch(d)).blob(); return (await window._gcStoreFile(new File([b], 'Sample.pdf', { type: 'application/pdf' }), { kind: 'doc', name: 'Sample.pdf' })).ref; }, PDF).then(r => ok(r === REAL, 'the sample PDF is in the file store', r), e => ok(false, 'the sample PDF is in the file store', String(e).slice(0, 200)));
+const PRN = `window.addEventListener('error', function(e){ try { (window.__stk = window.__stk || []).push(String(e.error && e.error.stack || e.message).slice(0, 900)); } catch (x) {} }); window.print = function(){ try { top.__printed = (top.__printed || 0) + 1; top.__plen = document.body ? document.body.innerText.trim().length : 0; } catch (e) {} };`;
 /* what a person sees: the thing on top in the middle of the screen */
 const look = c => c.ev(() => {
   const m = document.elementsFromPoint(innerWidth / 2, Math.min(innerHeight / 2, innerHeight - 40))[0], ask = document.elementFromPoint(innerWidth / 2, innerHeight / 2), box = e => e && e.closest && e.closest('[data-gc-estpdf],#gc-est-pdfview,#gc-estpdf-view,#gc-viewer,#gc-estwait,#gc-estpdf-pv'), b = box(m) || box(ask); if (!b) return { see: 'nothing' };
@@ -84,7 +92,7 @@ const toList = async c => { await c.ev(() => { window._setView('estbuilder'); })
   throw new Error('the Estimates list did not come up: ' + JSON.stringify(await c.ev(() => ({ view: localStorage.getItem('grayco_view'), mode: window._gcEST3 && window._gcEST3.mode(), rows: document.querySelectorAll('#gc-est3-rows [data-ac="pdf"]').length, words: document.body.innerText.replace(/\s+/g, ' ').slice(0, 200) })).catch(e => String(e)))); };
 try {
   if (PART.includes('list') || PART.includes('builder') || PART.includes('note')) {
-    const c = await start('u-pm', 'Estimator'); await ready(c); await toList(c); await sleep(1500);
+    const c = await start('u-pm', 'Estimator'); await ready(c); await store(c); await toList(c); await sleep(1500);
     if (PART.includes('list')) for (const k of process.env.KINDS ? process.env.KINDS.split(',') : Object.keys(K)) { await clear(c); const v = await press(c, `#gc-est3-rows [data-ac="pdf"][data-id="E_${k}"]`); ok(good(K[k][2], v), `list, ${k}: PDF opens the paper or says why`, v); if (/^(empty|notmeas|drive|many|lines|stored|imported)$/.test(k)) await shot(c, 'list_' + k); }
     await clear(c);
     if (PART.includes('note') || PART.includes('builder')) {
@@ -123,7 +131,7 @@ try {
     v = await press(c, '#gc-est3-rows [data-ac="pdf"][data-id="E_numbers"]'); ok(good('doc', v) && v.line.some(x => x[1] === 'opening'), 'slow: "Opening" within half a second, then the paper', v); await clear(c); await c.ev(() => { window.__slow = false; });
     /* ⋯ More in the builder */
     const more = async w => { await c.page().click('#gc-est3-acts [data-a="more"]', { timeout: 4000 }); await sleep(300); const i = await c.ev(x => { const b = [...document.querySelectorAll('#gc-est3-more button')].find(q => q.innerText.indexOf(x) >= 0); if (!b) return -1; b.setAttribute('data-t', '1'); return 1; }, w); return i < 0 ? { see: 'no menu line', blank: 0 } : press(c, '#gc-est3-more [data-t="1"]'); };
-    await open(c, 'lines'); for (const w of ['GrayCo proposal', 'PDF from a template', 'Print']) { n0 = await printed(c); v = await more(w); await sleep(700); ok(good('doc', v), `⋯ More, ${w}: the paper opens in the CRM`, v); if (w !== 'GrayCo proposal') ok(await printed(c) === n0 + 1, `⋯ More, ${w}: and it prints`); await clear(c); }
+    await open(c, 'lines'); for (const w of ['GrayCo proposal', 'PDF from a template', 'Print']) { n0 = await printed(c); v = await more(w); await sleep(700); ok(good('doc', v), `⋯ More, ${w}: the paper opens in the CRM`, v); if (w !== 'GrayCo proposal') ok(await printed(c) === n0 + 1 && await c.ev(() => window.__plen) > 60, `⋯ More, ${w}: and it prints, with words on it`, await c.ev(() => [window.__printed, window.__plen])); await clear(c); }
     await open(c, 'empty'); for (const w of ['GrayCo proposal', 'PDF from a template', 'Print']) { v = await more(w); ok(good('ask', v), `⋯ More, ${w}, no lines yet: said`, v); await clear(c); }
     await c.ev(() => window._gcEST3.newEst('', { full: true })); await sleep(2500); v = await press(c, '#gc-est3-acts [data-a="pdf"]'); ok(good('ask', v), 'a new estimate with nothing in it: said', v); await clear(c);
     v = await c.ev(() => { window._gcEstPdfOpenId('E_not_here'); return new Promise(r => setTimeout(r, 1500)); }).then(() => look(c)); ok(v.see === 'ask' && v.go.length > 0, 'an estimate this computer has not got yet: said, with "Try again"', v); await clear(c);
@@ -132,6 +140,27 @@ try {
     await c.page().reload(); await H.waitFor(c, () => !!window._setView, null, 60000); await c.ev(() => window._setView('estbuilder')).catch(() => {}); await H.waitFor(c, () => !!document.querySelector('#gc-est3-rows [data-ac="pdf"][data-id="E_lines"]'), null, 90000); v = await press(c, '#gc-est3-rows [data-ac="pdf"][data-id="E_lines"]'); ok(good('doc', v), 'pressed the moment the list is there after a reload', v); await clear(c);
     if ((c.errs || []).length > e0) await stk(c);
     ok((c.errs || []).length === e0, 'no page errors after the reload', (c.errs || []).slice(e0, e0 + 3)); await c.close();
+  }
+  if (PART.includes('more')) {   /* the second look: what stands in front, files that do open, the job page, a value typed back */
+    const c = await start('u-pm', 'Estimator'); await ready(c); await store(c); await toList(c); await sleep(1500); let v, r;
+    for (const k of ['webcopy', 'leadscope', 'realsent', 'realsigned', 'uplreal', 'filesigned']) { await clear(c); v = await press(c, `#gc-est3-rows [data-ac="pdf"][data-id="E_${k}"]`); ok(good(K[k][2], v), `list, ${k}: PDF opens the paper or says why`, v); await shot(c, 'more_' + k); }
+    await clear(c); await c.ev(() => { window.__fb = window._gcFileBlob; window._gcFileBlob = x => new Promise(z => setTimeout(z, 2500)).then(() => window.__fb(x)); window.__fu = window._gcFileUrl; window._gcFileUrl = x => new Promise(z => setTimeout(z, 2500)).then(() => window.__fu(x)); });
+    v = await press(c, '#gc-est3-rows [data-ac="pdf"][data-id="E_realsent"]'); ok(v.blank < 700 && v.line.some(x => x[1] === 'opening'), 'a slow signal: "Opening" until the sent PDF is there', v); await c.ev(() => { window._gcFileBlob = window.__fb; window._gcFileUrl = window.__fu; }); await clear(c);
+    /* the window with a job's estimates: the button that goes on must not open the estimate behind it */
+    await c.ev(() => window._gcShowJobEstimates('', 'Demo Job 1', window._gcEstimatesState.filter(e => /^E_(lines|empty)$/.test(e.id)))); await sleep(500);
+    await press(c, '[data-estpdf="E_empty"]'); r = await c.page().click('[data-gc-estpdf] [data-go="1"]', { timeout: 3000 }).then(() => '', e => String(e).slice(0, 80)); await sleep(3000);
+    v = await c.ev(() => { const n = document.getElementById('ej-name'), q = n && n.getBoundingClientRect(), t = q && q.width ? document.elementFromPoint(q.left + 20, q.top + q.height / 2) : null; return { name: n && n.value, win: !!document.getElementById('_gcJobEstClose'), front: t === n }; }); ok(!r && v.name === 'Sample empty' && !v.win && v.front, "the job's estimate window: \"Open estimate\" shows the estimate, nothing in front of it", [r, v]); await shot(c, 'more_open_from_window');
+    await c.ev(() => { const b = document.getElementById('_gcJobEstClose'); if (b) b.click(); });
+    /* a quantity changed (saved by itself), then typed back to what it was: the saved estimate must have the old value again */
+    await toList(c); await open(c, 'lines'); await sleep(4000); const qty = () => c.ev(async () => { const g = l => { const e = (l || []).find(x => x && x.id === 'E_lines'); return e && e.lines && e.lines[0] ? +e.lines[0].qty : null; }; return { builder: g(estimates), disk: g(await window.idbGet('estimates')), saves: window._gcEST3.status().saves, skip: window._gcEST3.status().skip }; });
+    const type = async n => { const b = c.page().locator('#est-lines .el input[type="number"]').first(); await b.scrollIntoViewIfNeeded().catch(() => {}); await b.fill(String(n), { timeout: 5000 }); await b.press('Tab'); };
+    await type(7); for (let i = 0; i < 40 && (await qty()).disk !== 7; i++) await sleep(1000); const q1 = await qty(); ok(q1.disk === 7, 'a changed quantity is saved by itself', q1);
+    await type(2); for (let i = 0; i < 25 && (await qty()).disk !== 2; i++) await sleep(1000); const q2 = await qty(); ok(q2.disk === 2, 'typed back to what it was: saved again too', q2);
+    /* the job page on a computer: the estimate card's own buttons */
+    await c.ev(() => { try { sessionStorage.setItem('grayco_subtab', 'projestimates'); } catch (e) {} if (window._navToJob) window._navToJob('J2'); else window._openJobDetail(window._crm.projects.find(p => p.id === 'J2')); });
+    await H.waitFor(c, () => !!document.querySelector('.gcep-slot[data-est="E_realsent"] [data-ep="pdf"]'), null, 30000).catch(() => {}); await sleep(1500);
+    for (const [k, b] of [['realsent', 'pdf'], ['uplreal', 'upl']]) { await clear(c); v = await press(c, `.gcep-slot[data-est="E_${k}"] [data-ep="${b}"]`); ok(good('pdf', v), `the job page's estimate card, ${k}: opens the PDF`, v); await shot(c, 'more_jobpage_' + k); }
+    ok(!(c.errs || []).length, 'no page errors', (c.errs || []).slice(0, 3)); if ((c.errs || []).length) await stk(c); await c.close();
   }
   if (PART.includes('note2')) {   /* a real unsent change is never hidden */
     const c = await start('u-pm', 'Estimator'); await ready(c); await toList(c); await open(c, 'lines'); await sleep(3500); const note = () => c.ev(() => { const e = document.getElementById('gc-rp-saved'); return e ? e.innerText.replace(/\s+/g, ' ') : null; });
@@ -147,8 +176,8 @@ try {
     for (const k of ['lines', 'emptyjob', 'copies', 'signedgone', 'imported']) { await clear(c); const v = await press(c, `#gc-est3-rows [data-ac="pdf"][data-id="E_${k}"]`); ok(good(K[k][2], v), `${role}, ${k}`, v); } ok(!(c.errs || []).length, role + ': no page errors', (c.errs || []).slice(0, 3)); await c.close();
   }
   if (PART.includes('phone')) {
-    const c = await start('u-pm', 'Estimator', { mobile: true, init: PRN + `(() => { try { Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' }); } catch (e) {} })()` }); await ready(c); await sleep(4000);
-    for (const [k, j] of [['lines', 'J1'], ['emptyjob', 'J2'], ['signed', 'J3']]) { await clear(c); await c.ev(p => { const o = document.getElementById('gc-jobest'); if (o) o.remove(); window._gcJobEst.open(p); }, j); await sleep(800); const v = await press(c, `#gc-jobest [data-je="orig"][data-id="E_${k}"]`); ok(good(K[k][2], v), `phone, the job's estimates, ${k}`, v); { const b = await back(c); ok(backOk(b), `phone, the job's estimates, ${k}: Back is there`, b); } await shot(c, 'phone_' + k); }
+    const c = await start('u-pm', 'Estimator', { mobile: true, init: PRN + `(() => { try { Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' }); } catch (e) {} })()` }); await ready(c); await store(c); await sleep(4000);
+    for (const [k, j] of [['lines', 'J1'], ['emptyjob', 'J2'], ['signed', 'J3'], ['filesigned', 'J1']]) { await clear(c); await c.ev(p => { const o = document.getElementById('gc-jobest'); if (o) o.remove(); window._gcJobEst.open(p); }, j); await sleep(800); const v = await press(c, `#gc-jobest [data-je="orig"][data-id="E_${k}"]`); ok(good(K[k][2], v), `phone, the job's estimates, ${k}`, v); { const b = await back(c); ok(backOk(b), `phone, the job's estimates, ${k}: Back is there`, b); } await shot(c, 'phone_' + k); }
     await clear(c); await c.ev(() => { const o = document.getElementById('gc-jobest'); if (o) o.remove(); window._setView('estbuilder'); }); await sleep(3500);
     if (await c.ev(() => !!document.querySelector('#gc-est3-chips [data-f="all"]'))) { await toList(c); for (const k of ['lines', 'empty', 'drive', 'somemeas', 'sentgone']) { await clear(c); const v = await press(c, `#gc-est3-rows [data-ac="pdf"][data-id="E_${k}"]`); ok(good(K[k][2], v), `phone, the list, ${k}`, v); if (k !== 'somemeas') { const b = await back(c); ok(backOk(b), `phone, the list, ${k}: Back is there`, b); } await shot(c, 'phone_list_' + k); } } else console.log('  (the Estimates list is not on this phone)');
     ok(!(c.errs || []).length, 'phone: no page errors', (c.errs || []).slice(0, 3)); await c.close();
