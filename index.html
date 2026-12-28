@@ -226126,7 +226126,7 @@ function rk(){
   if (/contents?\s*&?\s*(and\s*)?cleaning|cleaning\s*tech|final\s*clean/i.test(r) || /environment\w*\s*cleaning/i.test(r)) return 'clean';   /* patch CERTROLE: Contents & Cleaning / Environmental Cleaning techs — final cleans */
   if (/environment|abatement|hazmat|asbestos/i.test(r)) return 'env';   /* patch MITWS: environmental / abatement roles */
   if (/mitigation/i.test(r)) return 'mit';   /* patch MITWS: a mitigation tech / crew is a mitigation person first */
-  if (/superintendent|crew|foreman|laborer/i.test(r)) return 'super';
+  if (/superintendent|crew|foreman|laborer|\bfield\b|\bhelper\b|\binstaller\b|\bapprentice\b/i.test(r)) return 'super';   /* patch FIELDROLE: Field Supervisor, Field Technician */
   if (/mitigation/i.test(r)) return 'mit';
   if (/insurance/i.test(r)) return 'ins';
   if (/estimat/i.test(r)) return 'est';
