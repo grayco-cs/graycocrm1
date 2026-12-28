@@ -228,8 +228,17 @@ function pick(id, after){
 }
 /* why is it voided? (an in-page question) */
 function askVoid(id, after){ return win('Void this check?', '<div style="font-size:14px;line-height:1.5">If the check was written, its bill is open again.</div><input placeholder="Why (required)" style="' + SEL + '">', 'Void', function(ov){ var v = s(ov.querySelector('input').value); if (v.length < 3) return 'Say why.'; W._gcVoidCheck(id, v); if (after) after(); return ''; }); }
+/* patch TAKEOFF: a payment recorded from the check run / Pay now on the wrong bill comes off again (asked: why). Its check, if it had one, is void */
+function takeOff(id, after){
+  var iv = find(id), l = (iv && iv.payments) || [], x = l[l.length - 1]; if (!x || s(x.source) !== 'check run') return null;
+  var c = queue().filter(function(k){ return k && s(k.billPay) === s(x.id) && /^(written|signed)$/.test(s(k.status)); })[0], no = s(x.checkNo) || s(x.ref);
+  return win('Take this payment off?', '<div style="font-size:14px;line-height:1.5"><b>' + money(x.amount) + '</b> to ' + e(iv.sub || iv.supplier || iv.vendor) + (no ? ', ' + (s(x.method) === 'check' ? 'check ' : 'ref ') + e(no) : '') + '<br>The bill is open again' + (c ? ' and the check is marked void' : '') + '. If the money already went out, stop it at the bank first.</div><input placeholder="Why (required)" style="' + SEL + '">', 'Take it off', function(ov){
+    var v = s(ov.querySelector('input').value); if (v.length < 3) return 'Say why.';
+    if (c) W._gcVoidCheck(c.id, v); else if (!voided({ id: '', status: 'written', subInvId: s(id), billPay: s(x.id) }, v)) return 'That did not work. Close this and open the bill again.';
+    if (after) after(); return ''; });
+}
 if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('click', function(ev){ var b = ev.target && ev.target.closest && ev.target.closest('[data-bill-ask]'); if (!b) return; ev.preventDefault(); ev.stopPropagation(); var id = b.getAttribute('data-bill-ask'); pick(id, function(){ if (document.getElementById('_peOv') && W._gcOpenPayEveryone) W._gcOpenPayEveryone(); else { var x = b.closest('tr'); if (x) x.remove(); } }); }, true);
-now.pay = pay; now.look = look; now.said = said; now.dead = dead; now.forBill = forBill; now.billOf = billOf; now.write = write; now.voided = voided; now.asks = asks; now.askBtn = askBtn; now.pick = pick; now.askVoid = askVoid; now.err = '';
+now.pay = pay; now.look = look; now.said = said; now.dead = dead; now.forBill = forBill; now.billOf = billOf; now.write = write; now.voided = voided; now.asks = asks; now.askBtn = askBtn; now.pick = pick; now.askVoid = askVoid; now.takeOff = takeOff; now.err = '';
 now.paid = function(id){ var iv = find(id); return !!iv && (now(iv).done || dead(iv)); };
 now.line = line; now.html = function(iv){ return html(line(iv)); }; now.box = html; now.find = find; now.approved = approved; now.cleared = cleared; now.close = close; now.stale = stale; now.say = say; now.check = check; now.draftAmount = draftAmount;
 now.RET = 'Only retainage is left. Use Pay now when it is released';

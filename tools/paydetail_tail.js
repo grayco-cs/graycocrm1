@@ -288,6 +288,8 @@ function draw(){
       arr(h.changes).map(function(c){ return esc(c.f) + ' ' + esc(c.from || '—') + ' → ' + esc(c.to || '—'); }).join('; ') + (h.undone ? '</s> (undone)' : '') +
       (h.id === lastId ? ' <button type="button" data-pd="undo" data-hid="' + esc(h.id) + '" style="min-height:0;padding:1px 8px;font-size:11px">↩ Undo</button>' : '') + '</div>';
   }).join('') : '<div class="hist" style="color:#94a3b8">No changes yet.</div>';
+  /* patch TAKEOFF: paid from the check run (no undo above): it can be taken off */
+  var lastPay = arr(r.payments).slice(-1)[0]; if (d.bill && !lastId && lastPay && s(lastPay.source) === 'check run' && W._gcPartPaid && W._gcPartPaid.takeOff) hist += '<div class="row" style="margin-top:6px"><button type="button" data-pd="takeoff">↩ Take this payment off</button></div>';
   el.innerHTML = '<div class="hd"><h3>💳 Payment details</h3><button type="button" class="x" data-pd="close" aria-label="Close">✕</button></div>' +
     '<p class="sub">' + esc(d.kind) + (invNo(r) ? ' #' + esc(invNo(r)) : '') + ' · ' + esc(who || '—') + '<br>' + esc(s(p.name) || 'no job') + (r.po || p.autoPO ? ' · PO ' + esc(r.po || p.autoPO) : '') + '<br>' +
       '<b>' + money(d.amount) + '</b> · paid ' + money(d.paid) + ' · open ' + money(d.open) + ' ' + chip + '</p>' +
@@ -324,6 +326,7 @@ function onClick(e){
       u.add = false; after(function(){ draw(); msg(add ? '✓ Payment recorded.' : '✓ Saved.', true); });
     });
   }
+  if (a === 'takeoff') { W._gcPartPaid.takeOff(u.id, function(){ if (UI !== u) return; u.add = false; after(function(){ draw(); msg('↩ Taken off. The bill is open again.', true); }); }); return; }   /* patch TAKEOFF */
   if (a === 'undo') {
     return undo(u.id, b.getAttribute('data-hid')).then(function(r){ if (UI !== u) return; if (!r.ok) return msg(r.error); after(function(){ draw(); msg('↩ Undone.', true); }); });
   }
