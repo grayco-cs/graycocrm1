@@ -362,7 +362,7 @@ var inv = { mergeLive: mergeLive, isCustomer: isCustomerInvoice, isSubBill: isSu
   undone: undone, priorTwin: priorTwin,   /* patch PAYTOTAL */
   payFit: payFit,   /* patch PAYFIT */
   payKnown: payKnown, payFields: PAYF,   /* patch PAYKEEP */
-  join: joinInv, joinRows: joinRows, joinMap: joinMap, changedBy: changedBy, missing: missingRows, offRow: offRow, keyed: keyed };   /* patch PAYJOIN */
+  join: joinInv, offRest: offRest, joinRows: joinRows, joinMap: joinMap, changedBy: changedBy, missing: missingRows, offRow: offRow, keyed: keyed };   /* patch PAYJOIN */
 
 /* ── the data, from any shape (the CRM page's _crm, or the server's gc_kv read) ── */
 function norm(d){
