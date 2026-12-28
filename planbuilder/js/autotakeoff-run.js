@@ -15,7 +15,7 @@ import { buildRecord, DEFAULT_RULES } from './autotakeoff.js';
  */
 export async function runAutoTakeoff(opts) {
   const lib = opts.lib, t0 = Date.now();
-  const pdf = await lib.getDocument(opts.data ? { data: opts.data, verbosity: 0 } : { url: opts.url, verbosity: 0, disableAutoFetch: true }).promise;
+  const pdf = await lib.getDocument(opts.data ? { data: opts.data, isEvalSupported: false, verbosity: 0 } : { url: opts.url, isEvalSupported: false, verbosity: 0, disableAutoFetch: true }).promise;
   const LN = await layerNamesOf(pdf);   /* + AUTOTAKEOFF: PDF layers (OCGs) — the worker needs their names too */
   let WK = null, seq = 0; const wait = new Map();
   if (opts.worker && typeof Worker !== 'undefined') {

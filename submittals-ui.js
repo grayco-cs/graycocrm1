@@ -254,7 +254,7 @@ function paintSheet(){
     if (!url) throw new Error('no address for the file');
     if (!sh.pdf) { var img = new Image(); img.alt = sh.name; img.onload = function(){ done(img); }; img.onerror = function(){ fail('the picture did not load'); }; img.src = url; return; }
     return pdfjs().then(function(lib){
-      var dp = DOCS[sh.key] || (DOCS[sh.key] = lib.getDocument({ url: url, disableAutoFetch: true, disableStream: true, rangeChunkSize: 1048576 }).promise);
+      var dp = DOCS[sh.key] || (DOCS[sh.key] = lib.getDocument({ isEvalSupported: false, url: url, disableAutoFetch: true, disableStream: true, rangeChunkSize: 1048576 }).promise);
       return dp.then(function(doc){
         sh.pages = doc.numPages; if (sh.page > doc.numPages) sh.page = doc.numPages;
         return doc.getPage(sh.page).then(function(pg){
