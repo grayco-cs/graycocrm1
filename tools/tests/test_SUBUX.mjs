@@ -111,6 +111,8 @@ async function sweep(P, kind, where, back){
     for (const pg of P.context().pages()) if (pg !== P) await pg.close().catch(() => {});
     /* a sheet / pop-over it opened (📲 how-to, Change Password, …) must close with its own button */
     const covered = () => P.evaluate(() => { const n = document.querySelector('[data-nav]'); if (!n) return false; n.scrollIntoView({ block: 'center' }); const r = n.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && !n.contains(e); });
+    /* the measure tool: its own ✕ Close at the top, pressed like a person does (the first ✕ inside it can belong to a hint) */
+    if (await P.$('[data-planmeasure] [data-pm-close]')) { await P.click('[data-planmeasure] [data-pm-close]', { timeout: 3000 }).catch(() => bad.push('✕ Close of the measure tool does not answer')); await sleep(300); }
     if (await covered()) {
       const closed = await P.evaluate(() => { const n = document.querySelector('[data-nav]'); const r = n.getBoundingClientRect(); let e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
         const RX = /^(✕ Close|✕ Cerrar|✕|×|X|Close|Cancel|Cancelar|Cerrar|Got it|Entendido|Not now|Ahora no|Done|Listo|Back|Volver)$/i;
