@@ -374,6 +374,14 @@ if (!process.argv.includes('--no-browser')) {
     const r = await call(pmFn, { action: 'staff-pm', cid: 'CUPM' }, OFFICE);
     assert.ok(r.data.profile.budget.some(b => /Roof inspection/.test(b.item) && b.amount === 2500), JSON.stringify(r.data.profile.budget));
   });
+  await t('phone: the page was left open; GrayCo answers a request; she looks again → the new state shows without closing the page', async () => {
+    await pg.waitForSelector('[data-pmx-req]'); await sleep(500);
+    const L = store(), it = L.find(x => x.status !== 'declined' && !(x.pmx && x.pmx.type === 'emergency')); assert.ok(it);
+    put('gc_portal_requests', L.map(x => x.id === it.id ? Object.assign({}, x, { status: 'declined', updatedAt: new Date().toISOString() }) : x)); try { C._reset(); } catch (e) {}
+    const was = await pg.$eval('[data-pmx-reqs]', e => e.innerText);
+    await pg.evaluate(() => { const o = Date.now; Date.now = () => o() + 36e5; document.dispatchEvent(new Event('visibilitychange')); });
+    await pg.waitForFunction(w => { const e = document.querySelector('[data-pmx-reqs]'); return e && e.innerText !== w; }, was, { timeout: 8000 });
+  });
   await t('phone: the CRM 🏢 Property manager card (Customer 360) — properties, budget, requests, jobs, the board reply box; 💬 Messages lists the board', async () => {
     if (await pg.$('#pmx-back')) await pg.click('#pmx-back');
     await pg.goto(ORIGIN + '/crmstub.html');

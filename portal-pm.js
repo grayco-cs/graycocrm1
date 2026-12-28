@@ -139,9 +139,20 @@ function load(){
   return post(FN, { action: 'home' }).then(function(r){
     if (!(r.data && r.data.ok)) { MAIN.innerHTML = ''; MAIN.appendChild(card([h('div', { class: 'pmx-err', text: (r.data && r.data.error) || T('loadFail') }), h('button', { type: 'button', class: 'btn', text: T('retry'), on: { click: load } })])); return; }
     if (!r.data.pm) { D = null; plain(); return; }
-    D = r.data; paint();
+    D = r.data; D_AT = Date.now(); paint();
   });
 }
+/* the page was left open and is looked at again ("This page shows when help is on the way"): read again after half a minute, never over an open sheet */
+var D_AT = 0;
+function freshen(){
+  if (document.hidden || !D || !D_AT || !MAIN || preview() || Date.now() - D_AT < 30e3 || document.querySelector('.pmx-ov') || !MAIN.querySelector('[data-pmx-home], #pmx-back')) return;
+  D_AT = Date.now(); var was = D;
+  post(FN, { action: 'home' }).then(function(r){
+    if (!(r.data && r.data.ok && r.data.pm) || D !== was || document.querySelector('.pmx-ov') || !MAIN.querySelector('[data-pmx-home], #pmx-back') || JSON.stringify(r.data) === JSON.stringify(was)) return;
+    var y = window.scrollY; D = r.data; paint(); window.scrollTo(0, y);
+  });
+}
+document.addEventListener('visibilitychange', freshen); window.addEventListener('focus', freshen); window.addEventListener('pageshow', freshen);
 /* not a property manager after all (the server decides): the plain project list */
 function plain(){
   MAIN.innerHTML = '';
