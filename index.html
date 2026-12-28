@@ -11287,7 +11287,8 @@ function said(k, id, p, v, how){ var m = data(k).said, o = m.get(id), n = Date.n
 /* the screen's list is about to change from prev to next. sync = it comes from the company sync, not from this page */
 function done(k, prev, next, how, fn){
   if (!Array.isArray(next) || next === prev) return next; var d = data(k), P = new Map(), out = null; if (Array.isArray(prev)) prev.forEach(function(r){ var id = idOf(r); if (id) P.set(id, r); });
-  next.forEach(function(r, i){ var id = idOf(r), p = id && P.get(id); if (!id) return; var v = r; if (p && p !== r) { try { v = how === 'sync' || SHOWN.has(r) ? keep(k, id, p, r, false) : mine(k, id, p, r, fn); } catch (e) { v = r; } } if (v !== r) { if (!out) out = next.slice(); out[i] = v; } if (p && v !== p) said(k, id, p, v, how === 'sync' || SHOWN.has(r) ? 'sync' : how); if (v !== p || !d.live.has(id)) { shown(v); d.live.set(id, v); } });
+  var V = null;   /* patch LATELIST: a record that shows, but was not in this list yet: what a person changed on it is typed here too */
+  next.forEach(function(r, i){ var id = idOf(r), p = id && P.get(id); if (!id) return; if (!p && how !== 'sync' && !d.live.has(id)) { if (!V) { V = new Map(); var c = (W._crm || {})[k]; if (Array.isArray(c)) c.forEach(function(x){ var q = idOf(x); if (q) V.set(q, x); }); } p = V.get(id); } var v = r; if (p && p !== r) { try { v = how === 'sync' || SHOWN.has(r) ? keep(k, id, p, r, false) : mine(k, id, p, r, fn); } catch (e) { v = r; } } if (v !== r) { if (!out) out = next.slice(); out[i] = v; } if (p && v !== p) said(k, id, p, v, how === 'sync' || SHOWN.has(r) ? 'sync' : how); if (v !== p || !d.live.has(id)) { shown(v); d.live.set(id, v); } });
   return out || next;
 }
 var NAME = { _setProjects: 'projects', _setInvoices: 'invs', _setExpenses: 'expenses', _setSchedule: 'schedule', _setLeads: 'leads' };
@@ -11556,6 +11557,20 @@ function pastCopy(out, prev){
       var p = was.get(idOf(r)), t = p && p !== r ? Date.parse(p.updatedAt) : 0; if(t > u && t > n) r.updatedAt = new Date(t + 1).toISOString(); }
   }catch(e){} return out;
 }
+/* patch LATELIST: a person's change on a record that shows, but is not in the list the page saves from yet (its first load is held back while a form is open): the shown list is taken along */
+var WASIN = {};
+function late(name, fn, prev){
+  var nx = fn(prev);
+  try{
+    if(!Array.isArray(prev) || !Array.isArray(nx)) return nx; var had = WASIN[name] || (WASIN[name] = new Set()), on = new Set();
+    for(var i = 0; i < prev.length; i++){ var id = idOf(prev[i]); if(id){ on.add(id); had.add(id); } }
+    var view = screenList(name); if(!Array.isArray(view) || view === prev) return nx;
+    var miss = new Map(), more = view.filter(function(r){ var q = idOf(r); return q && !on.has(q) && !had.has(q); }); if(!more.length) return nx;
+    window._gcLiveRows(KEY_OF[name], more).forEach(function(r){ miss.set(idOf(r), r); });
+    if(!miss.size) return nx; var all = fn(prev.concat(Array.from(miss.values()))); if(!Array.isArray(all)) return nx;
+    return all.some(function(r){ var m = miss.get(idOf(r)); return m && m !== r; }) ? all : nx;   /* the change is on one of them */
+  }catch(e){ return nx; }
+}
 window.__gcSafeSetter = function(name, raw){
   if(typeof raw !== 'function' || !KEY_OF[name]) return raw;
   if(raw.__gcSafe) return raw;
@@ -11566,6 +11581,7 @@ window.__gcSafeSetter = function(name, raw){
     if(TK){ how = TK.how(v); isFn = typeof v === 'function'; }
     var G = name === '_setProjects' && typeof window.__gcJobGuard === 'function' ? window.__gcJobGuard : null;   /* patch CCMATCH: never a second copy of a job */
     var N = typeof window.__gcNoDupes === 'function' ? window.__gcNoDupes : null;   /* patch NODUPES */ /* never a second copy of any record, after the job guard */
+    if(typeof v === 'function' && how === 'page'){ var lv = v; v = function(prev){ return late(name, lv, prev); }; arguments[0] = v; }   /* patch LATELIST */
     if(typeof v === 'function'){ var cv = v; v = function(prev){ return pastCopy(cv(prev), prev); }; arguments[0] = v; }   /* patch JOBCLOCK */
     if(G){ if(typeof v === 'function'){ var fv = v; v = function(prev){ return G(fv(prev)); }; } else if(Array.isArray(v)) v = G(v); }
     if(N){ if(typeof v === 'function'){ var nv = v; v = function(prev){ return N(name, nv(prev), prev); }; } else if(Array.isArray(v)) v = N(name, v, null); }
