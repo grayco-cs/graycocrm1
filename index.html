@@ -60220,7 +60220,7 @@ window._gcSaveKeep = {
    pull (where this computer's own copy becomes the merged one — never a push's read, after which this computer's copy is
    still the old one), is the common base: a field only one side changed since then takes that side's value; a field both changed
    takes the newer copy's (as before). Nothing is decided this way without a base (the first pull after a load). */
-var _gcsvBase = {}, _gcsv3Keys = { leads: 1, customers: 1, schedule: 1, subs: 1, vendors: 1 };
+var _gcsvBase = {}, _gcsv3Keys = { leads: 1, customers: 1, schedule: 1, subs: 1, vendors: 1, expenses: 1 /* patch BILLPAPER: a receipt added here, the category changed there */ };
 window._gcsvSeeCloud = function(key, list){
   if(!_gcsv3Keys[key] || !Array.isArray(list)) return;
   var m = {}; for(var i = 0; i < list.length; i++){ var r = list[i]; if(r && typeof r === 'object' && r.id != null){ try{ m[String(r.id)] = JSON.stringify(r); }catch(e){} } }
@@ -217016,7 +217016,7 @@ function undo(it){
   if (r.estId && !r.already) { patchEstRemove(r.estId); estimates().forEach(function(e){ if (e.supersededBy === r.estId) patchEst(e.id, { supersededBy: '', portalHide: false }); }); }
   arr(r.docIds).forEach(function(id){ removeBy('projectDocs', id); });
   if (r.invId) removeBy('invs', r.invId);
-  if (r.matchedInv) { var x = invs().find(function(i){ return i.id === r.matchedInv; }); if (x && x.gdocFileId === it.fileId) { var ch = { gdocFileId: '' }; if (r.prevAmt != null) ch.amt = r.prevAmt; if (r.prevFiles != null) ch.files = arr(x.files).slice(0, r.prevFiles); patchBy('invs', x.id, ch); } }
+  if (r.matchedInv) { var x = invs().find(function(i){ return i.id === r.matchedInv; }); if (x && x.gdocFileId === it.fileId) { var ch = { gdocFileId: '' }; if (r.prevAmt != null) ch.amt = r.prevAmt; if (r.prevFiles != null) { ch.files = arr(x.files).slice(0, r.prevFiles); ch.filesOff = arr(x.filesOff).concat(arr(x.files).slice(r.prevFiles).map(function(f){ return { ref: s(f && f.ref), at: new Date().toISOString() }; }));   /* patch BILLPAPER */ } patchBy('invs', x.id, ch); } }
   if (r.leadCreated) removeBy('leads', r.leadCreated);
   else if (r.leadId && r.leadPrev) patchBy('leads', r.leadId, r.leadPrev);
   return api('mark', { id: it.id, state: 'undone', result: r }).then(function(){ it.state = 'undone'; });
@@ -261647,7 +261647,8 @@ function undo(S, host){
   var at = nowIso(), by = me(), msg = '';
   if (S.made) { patchInv(S.made, function(n){ n.status = 'void'; n.archived = true; n.voidReason = 'Undone (read from a document)'; n.undoneAt = at; n.undoneBy = by; }); msg = 'The invoice made from this paper is voided (archived, not deleted).'; }
   if (S.link) { patchInv(S.link, function(n){ var w = null; S.asks.forEach(function(q){ if (!q.pay && q.decided === 'used') w = arr(n.amtWas).slice(-1)[0]; }); if (w) { n.amt = w.amt; if (n.amount != null) n.amount = w.amt; }
-    if (!S.linkHad) n.files = arr(n.files).filter(function(f){ return !f.fromDoc || !host.__ref || s(f.ref) !== host.__ref; }); n.docLinks = arr(n.docLinks).map(function(x){ return Object.assign({}, x, { undoneAt: at, undoneBy: by }); }); }); msg = msg || 'The invoice is back as it was.'; }
+    if (!S.linkHad) { n.files = arr(n.files).filter(function(f){ return !f.fromDoc || !host.__ref || s(f.ref) !== host.__ref; }); if (host.__ref) n.filesOff = arr(n.filesOff).concat([{ ref: host.__ref, at: at }]); }   /* patch BILLPAPER */
+    n.docLinks = arr(n.docLinks).map(function(x){ return Object.assign({}, x, { undoneAt: at, undoneBy: by }); }); }); msg = msg || 'The invoice is back as it was.'; }
   try { host.remove(); } catch (e) {}
   return Promise.resolve(msg || 0);
 }

@@ -247,10 +247,23 @@ function partStay(y, said){
   if (!/^(overdue|sent|viewed)$/.test(low(y.status))) return y; var sum = sumRows(payRows(y)); if (!(sum > 0.004) || sum > invAmount(y) - 0.005) return y;
   return said.some(function(c){ return low(c.status) === 'partial' && Math.abs(sumRows(payRows(c)) - sum) < 0.005; }) ? Object.assign({}, y, { status: 'partial', updatedAt: stampAfter(stampOf(said[0]), stampOf(said[1])) || y.updatedAt }) : y;
 }
+/* patch BILLPAPER: the papers hung on a bill (files): both copies' stay; one that was taken off (filesOff, or an undone docLinks line) does not come back from an older copy */
+function paperKey(f){ return typeof f === 'string' ? f : s(f && (f.ref || f.id || f.sha || f.hash || f.url || f.name)); }
+function papersOff(r){ var o = {}; arr(r.filesOff).forEach(function(x){ var k = s(x && x.ref), a = s(x && x.at); if (k && a > s(o[k])) o[k] = a; }); arr(r.docLinks).forEach(function(x){ var k = s(x && x.ref), a = s(x && x.undoneAt); if (k && a > s(o[k])) o[k] = a; }); return o; }
+function joinPapers(win, other){
+  var oF = arr(other.files), oX = arr(other.filesOff); if (!oF.length && !oX.length) return win;
+  var a = papersOff(win), b = papersOff(other), at = function(k){ return s(a[k]) > s(b[k]) ? s(a[k]) : s(b[k]); }, wF = arr(win.files), have = {}, wX = arr(win.filesOff), hx = {}; wF.forEach(function(f){ have[paperKey(f)] = 1; }); wX.forEach(function(x){ hx[s(x.ref)] = 1; });
+  var keep = wF.filter(function(f){ var k = paperKey(f), t = b[k]; return !t || s(a[k]) >= t || s(f && f.at) > t; });   /* taken off in the other copy, and this one does not know it */
+  var add = oF.filter(function(f){ var k = paperKey(f), t = at(k); return k && !have[k] && (!t || s(b[k]) === t || s(f && f.at) > t); }), x = oX.filter(function(z){ return z && !hx[s(z.ref)]; });
+  if (!add.length && !x.length && keep.length === wF.length) return win;
+  var o = Object.assign({}, win, { files: keep.concat(add) }); if (x.length) o.filesOff = wX.concat(x);
+  if (add.length && !s(win.fileData) && s(other.fileData) && !at(s(other.fileData))) { o.fileData = other.fileData; o.fileName = other.fileName; }
+  var t = stampAfter(stampOf(win), stampOf(other)); if (t) o.updatedAt = t; return o;
+}
 function joinInv(win, other){
   if (!win || !other || win === other) return win;
   var said = [win, other];
-  win = joinHist(win, other);   /* patch PAYKEEP */
+  win = joinPapers(joinHist(win, other), other);   /* patch PAYKEEP, BILLPAPER */
   var y = partStay(joinPays(win, other), said), ids = onlineIds(y, other), have = Array.isArray(y.onlinePays) ? y.onlinePays : [];
   return ids.length > have.length ? Object.assign({}, y, { onlinePays: ids }) : y;
 }
@@ -340,7 +353,7 @@ function mergeLive(a, b){
 var inv = { mergeLive: mergeLive, isCustomer: isCustomerInvoice, isSubBill: isSubBill, isDead: isDeadInv, number: invNumber, amount: invAmount, ofJob: invOfJob, linked: invLinked, paid: invPaid, balance: invBalance, payments: invPayments,
   got: invGot, rows: payRows, receipts: invReceipts, overpaid: overpaidBy, withPayment: withPayment, withoutPayment: withoutPayment, withLedger: withLedger, jobReceipts: jobReceipts, otherCheck: otherCheck,
   onlineIds: onlineIds, onlineBooked: onlineBooked,   /* patch PAYMARK */
-  lostPay: lostPay,   /* patch PAYLOST */
+  papers: joinPapers, lostPay: lostPay,   /* patch PAYLOST */
   undone: undone, priorTwin: priorTwin,   /* patch PAYTOTAL */
   payFit: payFit,   /* patch PAYFIT */
   payKnown: payKnown, payFields: PAYF,   /* patch PAYKEEP */
