@@ -297654,6 +297654,7 @@ async function push(){
     LEDGER_OK = true;   /* WKR-ACCTSTICK: this page has the shared ledger */
     prune(false);
     /* patch PAYLINE: what is decided while this copy is on its way is not in it: DIRTY again, and it goes up next */
+    try { if (W.__gcFG && W.__gcFG.person && lacks(c.v && c.v.d)) W.__gcFG.person(KEY); } catch (e) {}   /* patch PHONELEDGER */
     DIRTY = false; SENDING = true; var ok = false, stop = typeof W.AbortController === 'function' ? new W.AbortController() : null, done = false;
     try { ok = await Promise.race([cloudPut({ v: 1, at: nowIso(), d: DL }, stop), new Promise(function(res){ later(function(){ if (!done && stop) stop.abort(); res(false); }, 30000); })]); } catch (e) { warn(e); } done = true;
     if (ok) { var seen = await cloudGet(); if (seen === undefined) ok = false; else if (lacks(seen.v && seen.v.d)) DIRTY = true; }   /* patch PAYSEEN: read back before it counts as saved */
