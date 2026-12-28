@@ -20,7 +20,7 @@ BLOCK = r'''<script id="gc-patch-linkopen">
 (function(W, D){
 'use strict';
 if (W.__GC_PATCH_LINKOPEN__) return; W.__GC_PATCH_LINKOPEN__ = true;
-var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout, SEQ = 0, LAST = '';
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout, SEQ = 0, LAST = '', HOP = 0;
 var V = { todo: 'todo', approvals: 'approvals', schedule: 'schedule', projects: 'projects', subs: 'subs', vendors: 'vendors', maint: 'maint', insurance: 'insurance', marketing: 'marketing',
   payroll: 'payroll', estbuilder: 'estbuilder', myprofile: 'myprofile', admin: 'admin', 'gc-adm-hub': 'admin', 'gc-adm-localsafe': 'admin' };
 function later(f, ms){ return ST.call(W, f, ms); }
@@ -45,7 +45,7 @@ function ready(){
   return true;
 }
 function open(w){
-  if (w.v === 'lead') { W.location.hash = '#leads&lead=' + encodeURIComponent(w.id); return; }   /* the Leads page's own link */
+  if (w.v === 'lead') { HOP = Date.now(); W.location.hash = '#leads&lead=' + encodeURIComponent(w.id); return; }   /* the Leads page's own link */
   if (w.v === 'insurance' && w.id && W._gcClaims && fn(W._gcClaims.open)) { W._gcClaims.open({ claimId: w.id }); return; }
   if (field()) {
     if (w.v === 'todo' && W._gcFieldSimple && fn(W._gcFieldSimple.todos)) { W._gcFieldSimple.todos(); return; }
@@ -70,11 +70,10 @@ function wait(w, me, t0){
   if (!ready()) { if (n < 180000) later(function(){ wait(w, me, t0); }, 250); return; }
   later(function(){ if (me !== SEQ) return; try { sessionStorage.removeItem('gc_linkopen'); } catch (e) {} LAST = w.v; try { open(w); } catch (e) { try { console.warn('[GC LINKOPEN]', e && e.message || e); } catch (x) {} } }, 300);
 }
-W.addEventListener('popstate', function(ev){ if (!ev.state && want()) ev.stopImmediatePropagation(); }, true);   /* __GC_PATCH_LINKBACK__: a new link in the address is not the phone's Back */
 W.addEventListener('hashchange', go);
 if (want()) go();
 else { try { var k = JSON.parse(sessionStorage.getItem('gc_linkopen') || 'null'); if (k && k.w && Date.now() - k.at < 180000) wait(k.w, ++SEQ, k.at); } catch (e) {} }
-W._gcLinkOpen = { want: want, last: function(){ return LAST; } };
+W._gcLinkOpen = { want: function(){ return want() || Date.now() - HOP < 300; }, last: function(){ return LAST; } };
 })(window, document);
 </script>
 '''
