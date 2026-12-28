@@ -32,7 +32,7 @@ const USERS = () => Object.entries(P).map(([k, v], i) => Object.assign({ id: 'u-
 
 /* ── the servers' side ── */
 export const SENT = [], EXT = [], INBOX = {}; let VIA = '';
-const bridge = B.installBridge({ build: BUILD, cloud: H.cloud, accounts: H.ACCOUNTS, staffRows: STAFF });
+export const bridge = B.installBridge({ build: BUILD, cloud: H.cloud, accounts: H.ACCOUNTS, staffRows: STAFF });
 Object.assign(process.env, { RESEND_API_KEY: 're_test_only', TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: 'test-only', TWILIO_FROM: '+19015550000', TWILIO_FROM_ALERTS: '+19015550000', CLAIM_INBOX_INLINE: '1', CLAIM_INBOX_TOKEN: 'tok-test', OWNER_EMAILS: P.owner[0], SUPABASE_SERVICE_KEY: 'svc-test-fake' });
 ['PORTAL_MAIL_OFF', 'CUST_QUIET_OFF', 'URL', 'DEPLOY_PRIME_URL', 'ANTHROPIC_API_KEY', 'VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'COMPANYCAM_TOKEN', 'PORTAL_BASE_URL'].forEach(k => delete process.env[k]);
 bridge.tables.set('gc_lead_inbox_kv', H.tables.gc_lead_inbox_kv); bridge.tables.set('gc_admin_kv', H.adminCloud);

@@ -54,7 +54,8 @@ phone: CW.customerPhone(facts).phone,   /* patch CLAIMPHONE: only a sure one; el
     phoneAsk: CW.customerPhone(facts).ask,
     address: s(facts.loss_address) || labelled(t, /\b(?:loss\s+(?:location|address)|property\s+address|risk\s+(?:location|address)|address\s+of\s+loss|insured\s+address|service\s+address|job\s+address)\s*[:\-]\s*([^\n]{6,120})/i),
     email: low(facts.insured_email) || (asked.indexOf(low(w.insured_email)) < 0 ? low(w.insured_email) : ''),
-    claimNumber: s(facts.claim_number), carrier: s(facts.carrier), tpa: s(facts.tpa),
+    claimNumber: s(facts.claim_number), tpa: s(facts.tpa),
+    carrier: s(facts.carrier) || labelled(t, /(?:^|\n)[ \t]*(?:(?:insurance\s+)?carrier|insurance\s+company|insurer)(?:\s+name)?[ \t]*:[ \t]*([A-Z][A-Za-z&.'\- ]{2,50}?)(?=[ \t]*(?:\n|,|\||$))/i),   /* patch ADJLINE: written in the e-mail, the reader is off */
     lossType: s(facts.loss_type), dateOfLoss: s(facts.date_of_loss)
   };
   if (!EMAIL.test(f.email)) f.email = '';
