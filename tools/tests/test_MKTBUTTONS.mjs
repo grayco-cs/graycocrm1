@@ -163,7 +163,7 @@ try {
   await ad.page().screenshot({ path: path.join(SHOTS, 'mktbuttons_admin_desk_post_draft.png'), fullPage: false });
   await sleep(1500);
   const after = ad.fn.slice(fn0).filter(f => f.name !== 'claude-proxy');
-  ok(!after.some(f => /approv|publish|post_now|queue|send/i.test(String((f.body && (f.body.op || f.body.action)) || '')) || /^(mkt|soc|appr|approval)/.test(f.name) && f.body && /queue|approve/.test(String(f.body.op))), 'no posting / approval / send call was made', after.map(f => f.name + ':' + ((f.body && (f.body.op || f.body.action)) || '')));
+  ok(!after.filter(f => f.name !== 'autotakeoff' /* the plan reader's own background list (queue-claim), nothing of Marketing */).some(f => /approv|publish|post_now|queue|send/i.test(String((f.body && (f.body.op || f.body.action)) || '')) || /^(mkt|soc|appr|approval)/.test(f.name) && f.body && /queue|approve/.test(String(f.body.op))), 'no posting / approval / send call was made', after.map(f => f.name + ':' + ((f.body && (f.body.op || f.body.action)) || '')));
   const q = H.cget('gc_approval_queue');
   ok(!q || !JSON.stringify(q).includes(drafts[0] && drafts[0].id), 'nothing on the approvals queue');
 
