@@ -60,7 +60,7 @@ function withSignedPlan(data, p, r){
   const e = s(r && r.refId) ? arr(data && data.estimates).find(function(x){ return s(x.id) === s(r.refId); }) : null, dp = e && e.drawPlan && typeof e.drawPlan === 'object' ? e.drawPlan : null;
   if (!dp || !arr(dp.rows).length) return p;
   const own = p.drawPlan, sch = s(p.drawSchedule);
-  if ((own && (own._jobFe || s(own.from) === s(e.id))) || (sch && sch !== '50/50') || (p.billing && p.billing.setAt)) return p;
+  if ((own && (own._jobFe || s(own.from) === s(e.id))) || (sch && !/^(50\/50|10\/40\/40\/10)$/.test(sch) /* the CRM's own starting values, as on the page */) || (p.billing && p.billing.setAt)) return p;
   return Object.assign({}, p, { drawPlan: Object.assign({}, dp, { from: s(e.id) }) });
 }
 function cardHtml(lines){ return '<p>' + lines.map(esc).join('<br>') + '</p>'; }

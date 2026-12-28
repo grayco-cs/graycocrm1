@@ -184573,11 +184573,13 @@ function applyContract(r){
   });
 }
 /* patch SIGNPLAN: the schedule on the signed estimate goes on the job (the estimates can still be loading when the signature is applied: wait for them, else the next pass does it) */
+var SIGNW = {};
 function signPlan(r, k){
   var P = W._gcPropTerms, p = A.proj(r.pid), id = s(r.refId); if (!P || !P.jobHook || !P.planFree || !p || !id || !(p.esign || {})[r.id] || Date.now() - (Date.parse(s(r.signed.at)) || 0) > 14 * 864e5) return Promise.resolve(false);
   if (!P.planFree(p, { id: id })) return Promise.resolve(false);
   var L = Array.isArray(W._gcEstimatesState) && W._gcEstimatesState.length ? W._gcEstimatesState : (W._crm && W._crm.estimates) || [], e = (Array.isArray(L) ? L : []).filter(function(x){ return x && s(x.id) === id; })[0];
-  if (!e) return (k || 0) < 15 ? new Promise(function(z){ ST(z, 2000); }).then(function(){ return signPlan(r, (k || 0) + 1); }) : Promise.reject(new Error('estimate not loaded yet'));
+  if (!e) { if ((k || 0) < 15 && (k || !SIGNW[r.id])) { SIGNW[r.id] = 1; ST(function(){ signPlan(r, (k || 0) + 1).then(null, function(){}); }, 2000); }   /* patch SIGNWAIT: beside it, once — nothing behind it waits */
+    return Promise.reject(new Error('estimate not loaded yet')); }
   return A.saveProject(r.pid, function(q){ if (!P.planFree(q, e)) return false; P.jobHook(q, e, false, true); });
 }
 function applyCO(r){
