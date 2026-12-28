@@ -1,0 +1,7 @@
+/* 12/28: a picture taken at 7:12 PM in Memphis showed the next day's date on the phone's Documents page. Made-up data only. */
+import fs from 'fs'; import path from 'path'; process.env.TZ = 'America/Chicago';
+const B = path.resolve(process.argv[2] || '.'); const t = fs.readFileSync(path.join(B, 'index.html'), 'utf8'), src = fs.readFileSync(path.join(B, 'tools/fieldsimple.js'), 'utf8'); let bad = 0; const ok = (c, m, x) => { if (!c) bad++; console.log((c ? '  ok ' : '  FAIL ') + m + (c ? '' : ' ' + JSON.stringify(x))); };
+const s = v => v == null ? '' : String(v).trim(), fn = (src.match(/^function hereDay\(v\)\{.*$/m) || [''])[0]; const day = fn ? new Function('s', fn.replace(/\/\* patch.*$/, '') + '; return hereDay;')(s) : v => s(v).slice(0, 10);
+ok(day('2026-12-28T01:12:09.000Z') === '2026-12-27', '7:12 PM on the 27th is the 27th', day('2026-12-28T01:12:09.000Z')); ok(day('2026-12-27T15:00:00Z') === '2026-12-27', 'a morning stamp keeps its day'); ok(day('2026-12-26') === '2026-12-26' && day('') === '', 'a plain day stays as it is; nothing stays nothing');
+const row = src.split('\n').find(l => l.includes('data-fs-d="view"') && l.includes('it.sub')) || ''; ok(/it\.at \? hereDay\(it\.at\)/.test(row), 'the Documents rows use it'); ok(/sub: \[s\(r\.by\), hereDay\(r\.at\)\]/.test(src), 'the picture rows use it'); ok(!!fn && t.includes(fn) && t.includes(row), 'index.html carries the same lines');
+console.log(bad ? bad + ' failed' : 'all good'); process.exit(bad ? 1 : 0);

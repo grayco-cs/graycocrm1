@@ -84,9 +84,9 @@ function myLeads(){
     (all || [l.pm, l.estimator, l.assignedTo, l.owner].some(function(v){ return low(v) === me || (m && low(v) === m); })); }).slice(0, 60);
 }
 /* the job's quick draft (newest, not sent yet) — opening the form on the job again resumes it */
-function draftOf(pid){
-  pid = s(pid); if (!pid) return null;
-  return ests().filter(function(e){ return s(e.pid) === pid && s(e.source) === SRC && e.quick && e.deleted !== true && e.estinHold === true && !/won|signed|accept|lost|declin|dead|void|cancel/i.test(s(e.status)); })
+function draftOf(pid, lid){   /* patch LEADDRAFT: on a lead too */
+  pid = s(pid); lid = s(lid); if (!pid && !lid) return null;
+  return ests().filter(function(e){ return (pid ? s(e.pid) === pid : s(e.leadId) === lid) && s(e.source) === SRC && e.quick && e.deleted !== true && e.estinHold === true && !/won|signed|accept|lost|declin|dead|void|cancel/i.test(s(e.status)); })
     .sort(function(a, b){ return s(b.savedAt) < s(a.savedAt) ? -1 : 1; })[0] || null;
 }
 
@@ -471,7 +471,7 @@ function open(ctx){
   ctx = ctx || {}; css(); close(); wrapPaper();
   var pid = s(ctx.pid), lead = ctx.lead || leadById(ctx.leadId);
   if (!pid && lead) { var lp = proj(lead.projectId || lead.pid || lead.convertedTo || lead.jobId); if (lp) pid = s(lp.id); }
-  var dr = ctx.estId ? estById(ctx.estId) : ctx.sections ? null : draftOf(pid);   /* patch DESIGNPRICE: a design's list starts its own estimate */
+  var dr = ctx.estId ? estById(ctx.estId) : ctx.sections ? null : draftOf(pid, lead && lead.id);   /* patch DESIGNPRICE: a design's list starts its own estimate */
   S.cur = dr && dr.quick ? fromEst(dr) : fresh({ pid: pid, leadId: s(lead && lead.id) });
   var o = D.createElement('div'); o.id = 'gc-qe'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-gcnav-ignore', '1'); o.setAttribute('data-gc-pu-own', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'New estimate');
   if (!phone()) o.className = 'desk';
@@ -550,6 +550,8 @@ function secHtml(sec, si){
 }
 function paint(){
   var o = D.getElementById('gc-qe'), st = S.cur; if (!o || !st) return;
+  var lk = D.activeElement && o.contains(D.activeElement) && D.activeElement.getAttribute('data-qe-lt'), was = lk ? st.editing[lk] : 1; if (W.event && W.event.type === 'click') lk = '';   /* patch QETYPE: the line someone is typing in stays a box */
+  if (lk && !was) st.editing[lk] = true;
   var dk = o.className === 'desk', y = o.querySelector('.in').scrollTop, pays = payList(), ps = papers(), stx = starters();
   var opt = function(val, t, cur){ return '<option value="' + esc(val) + '"' + (val === cur ? ' selected' : '') + '>' + esc(t) + '</option>'; };
   var h = '<div class="hd">' + (dk ? '<button type="button" class="b hdb" data-qe="x">← ' + (curView() === 'estbuilder' ? 'Estimates' : 'Back') + '</button>' : '') + '<div style="flex:1;min-width:0"><h3>📐 ' + (st.id ? 'Estimate' : 'New estimate') + '</h3><div class="job" data-qe-head>' + esc(head()) + (st.id ? ' · saved' : '') + '</div></div><span class="tot" data-qe-total>' + totTxt(st) + '</span>' +
@@ -582,8 +584,12 @@ function paint(){
     '<div class="pg" style="margin-top:0"><div></div><div>' + (phone() ? '' : '<button type="button" class="lnk" data-qe="full">🧮 Open the full estimate builder instead</button>') +
     (S.oldOpen && phone() ? '<button type="button" class="lnk" data-qe="other">📋 Paste their text, 🖼 a screenshot or 📎 a paper instead</button>' : '') +
     '<div class="note">Saves as an estimate on the job — the office sees it under 📐 Estimates and can open it in the full builder. Prices are only what you type or pick from our price list; a new material or labor price is kept in the price list for the next bid (bid items are not). 📤 Send puts the proposal on ✅ Approvals; nothing goes to the customer until it is approved.</div></div></div>';
+  var fe = D.activeElement, fk = '', fs = null;   /* patch QETYPE: a redraw never takes the box away from under the fingers */
+  if (fe && o.contains(fe) && /^(INPUT|TEXTAREA)$/.test(fe.tagName)) { Array.prototype.forEach.call(fe.attributes, function(x){ if (/^(id|data-qe[a-z-]*|data-k)$/.test(x.name)) fk += '[' + x.name + '="' + String(x.value).replace(/["\\]/g, '\\$&') + '"]'; }); try { fs = [fe.selectionStart, fe.selectionEnd]; } catch (e) {} }
   o.querySelector('.in').innerHTML = h;
   o.querySelector('.in').scrollTop = y;
+  if (lk && !was) delete st.editing[lk];
+  if (fk) try { var fn1 = o.querySelector(fe.tagName + fk); if (fn1) { fn1.focus({ preventScroll: true }); if (fs && fs[0] != null) fn1.setSelectionRange(fs[0], fs[1]); } } catch (e) {}
   if (S.edit) paintEditor();
   if (S.msg) status(S.msg[0], S.msg[1]);
 }

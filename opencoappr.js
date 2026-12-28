@@ -184,7 +184,7 @@ function paint(){
     + '<label>Description<textarea data-oca-f="desc" placeholder="What the change is">' + esc(desc) + '</textarea></label>'
     + '<label>Amount ($)<input data-oca-f="amt" type="number" step="0.01" value="' + esc(amt) + '" placeholder="enter value"></label>'
     + '<label>Job<select data-oca-f="pid">' + jobOptions(pid) + '</select></label>'
-    + (co ? '<div class="oca-note">On the job since ' + esc(s(co.createdAt || co.date).slice(0, 10) || '—') + (co.source ? ' · from ' + esc(co.source) : '') + (co.approvedBy ? ' · approved by ' + esc(co.approvedBy) : '') + '</div>' : '')
+    + (co ? '<div class="oca-note">On the job since ' + esc(s(co.createdAt || co.date).slice(0, 10) || '—') + (co.source ? ' · from ' + esc(co.source) : '') + (pending(co) ? (s(co.by || co.askedBy) ? ' · asked by ' + esc(co.by || co.askedBy) : '') : co.approvedBy ? ' · approved by ' + esc(co.approvedBy) : '') + '</div>' : '')
     + (queueSrc ? '<div class="oca-note">This paper is still in the approval queue. ✅ Approve / ✕ Deny use the card’s own buttons (the confirm step shows first). 💾 Save puts it on the job as a pending change order.</div>' : '')
     + '<div class="oca-bs">'
     + '<button type="button" class="oca-b go" data-oca="approve">✅ Approve</button>'
@@ -194,10 +194,19 @@ function paint(){
     + '</div></div></div></div>';
   paintPdf();
 }
+/* patch COWHY: no paper (made on the phone) — what the PM gave with it: the reason, the notes and the photos */
+function why(co, box){
+  var rs = s(co && (co.proofReason || co.reason)), nt = s(co && co.notes), ph = arr(co && co.proofPhotos); if (!rs && !nt && !ph.length) return false;
+  box.innerHTML = '<div style="flex:1;overflow:auto;padding:14px 16px;font-size:14px;color:#111827;white-space:pre-wrap">' + (rs ? '<b>Why</b>\n' + esc(rs) + '\n\n' : '') + (nt ? '<b>Notes</b>\n' + esc(nt) + '\n\n' : '')
+    + (ph.length ? '<b>Photos (' + ph.length + ')</b>\n' : 'No photo came with it.') + ph.map(function(x, i){ return '<img data-oca-ph="' + i + '" alt="Photo ' + (i + 1) + '" style="display:block;max-width:100%;border-radius:8px;margin:8px 0" src="' + esc(x && (x.url || x.thumb)) + '">'; }).join('') + '</div>';
+  ph.forEach(function(x, i){ if (x && !x.url && !x.thumb && x.ref && W._gcFileUrl) Promise.resolve(W._gcFileUrl(x.ref)).then(function(u){ var im = box.querySelector('[data-oca-ph="' + i + '"]'); if (im && u) im.src = u; }, function(){}); });
+  return true;
+}
 function paintPdf(){
   var box = D.querySelector('#gc-oca [data-oca-pdf]'); if (!box || !P) return;
   var f = P.file, FD = W._gcFileDl;
   function none(t){ box.innerHTML = '<div class="oca-none" data-oca-nofile>' + esc(t) + '</div>'; }
+  if (!f && why(P.co, box)) return;   /* patch COWHY */
   if (!f) return none('No PDF is attached to this change order. Upload the signed paper on the job (Files & Docs), then open it again.');
   if (!FD || typeof FD.resolve !== 'function') return none('The file viewer is not loaded on this page — reload and try again. (' + s(f.name || 'the file') + ')');
   var r = FD.resolve(f), name = s(f.name || f.fileName || 'Change order.pdf');
