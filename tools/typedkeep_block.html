@@ -91,7 +91,7 @@ function mine(k, id, p, r, fn){
   return o || r;
 }
 /* patch OLDCOPY: which plain words and numbers of a record were changed on this page (a copy that comes in with another value ends it) */
-function said(k, id, p, v, how){ var m = data(k).said, o = m.get(id), n = Date.now(); Object.keys(Object.assign({}, p, v)).forEach(function(f){ var a = p[f], b = v[f]; if (a === b || (a && typeof a === 'object') || (b && typeof b === 'object')) return; if (how === 'sync') { if (o) delete o[f]; } else { if (!o) m.set(id, o = {}); o[f] = n; } }); }
+function said(k, id, p, v, how){ var m = data(k).said, o = m.get(id), n = Date.now(); Object.keys(Object.assign({}, p, v)).forEach(function(f){ var a = p[f], b = v[f]; if (a === b || (a && typeof a === 'object') || (b && typeof b === 'object')) return; if (how === 'sync') { if (o) delete o[f]; (data(k).seen || (data(k).seen = new Map())).set(id, ts(v)); } else { if (!o) m.set(id, o = {}); o[f] = n; } }); }
 /* the screen's list is about to change from prev to next. sync = it comes from the company sync, not from this page */
 function done(k, prev, next, how, fn){
   if (!Array.isArray(next) || next === prev) return next; var d = data(k), P = new Map(), out = null; if (Array.isArray(prev)) prev.forEach(function(r){ var id = idOf(r); if (id) P.set(id, r); });
@@ -108,7 +108,8 @@ W._gcTypedKeep = {
   /* a list a person's tap made while the screen is held: what it takes off and puts in is known now; it is drawn later, as an old copy */
   held: function(name, cur, l){ try { var k = NAME[name], P = new Map(); if (k && Array.isArray(cur) && Array.isArray(l) && Date.now() - lastTap < 1500) { cur.forEach(function(r){ var id = idOf(r); if (id) P.set(id, r); }); l.forEach(function(r){ var id = idOf(r), p = id && P.get(id); if (p && p !== r && !SHOWN.has(r)) mine(k, id, p, r, false); }); } } catch (e) {} },
   /* patch OLDCOPY: is v in field f only what the screen still shows, not changed on this page in the last 10 minutes? Then a newer value on the disk is a coworker's */
-  notSaid: function(k, id, f, v){ var d = D[k], p = d && d.live.get(id), o = d && d.said.get(id); return !!p && p[f] === v && !(o && Date.now() - (o[f] || 0) < 600000); },
+  notSaid: function(k, id, f, v, at){ var d = D[k], b = d && d.seen && d.seen.get(id); if (b && !(Date.parse(at || '') > b)) return false;   /* the screen already had this copy, or a newer one */
+    var p = d && d.live.get(id), o = d && d.said.get(id); return !!p && p[f] === v && !(o && Date.now() - (o[f] || 0) < 600000); },
   over: function(k, l, why){ try { return over(k, l, why || 'disk', false); } catch (e) { return l; } },
   /* right before the job list goes up, next to what the cloud has now: something only leaves the cloud when a person took it off on this page */
   up: function(k, l, C){ try { l = over(k, l, 'wire', false); if (!D[k]) return l; var d = D[k], out = null;

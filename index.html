@@ -11270,7 +11270,7 @@ function mine(k, id, p, r, fn){
   return o || r;
 }
 /* patch OLDCOPY: which plain words and numbers of a record were changed on this page (a copy that comes in with another value ends it) */
-function said(k, id, p, v, how){ var m = data(k).said, o = m.get(id), n = Date.now(); Object.keys(Object.assign({}, p, v)).forEach(function(f){ var a = p[f], b = v[f]; if (a === b || (a && typeof a === 'object') || (b && typeof b === 'object')) return; if (how === 'sync') { if (o) delete o[f]; } else { if (!o) m.set(id, o = {}); o[f] = n; } }); }
+function said(k, id, p, v, how){ var m = data(k).said, o = m.get(id), n = Date.now(); Object.keys(Object.assign({}, p, v)).forEach(function(f){ var a = p[f], b = v[f]; if (a === b || (a && typeof a === 'object') || (b && typeof b === 'object')) return; if (how === 'sync') { if (o) delete o[f]; (data(k).seen || (data(k).seen = new Map())).set(id, ts(v)); } else { if (!o) m.set(id, o = {}); o[f] = n; } }); }
 /* the screen's list is about to change from prev to next. sync = it comes from the company sync, not from this page */
 function done(k, prev, next, how, fn){
   if (!Array.isArray(next) || next === prev) return next; var d = data(k), P = new Map(), out = null; if (Array.isArray(prev)) prev.forEach(function(r){ var id = idOf(r); if (id) P.set(id, r); });
@@ -11287,7 +11287,8 @@ W._gcTypedKeep = {
   /* a list a person's tap made while the screen is held: what it takes off and puts in is known now; it is drawn later, as an old copy */
   held: function(name, cur, l){ try { var k = NAME[name], P = new Map(); if (k && Array.isArray(cur) && Array.isArray(l) && Date.now() - lastTap < 1500) { cur.forEach(function(r){ var id = idOf(r); if (id) P.set(id, r); }); l.forEach(function(r){ var id = idOf(r), p = id && P.get(id); if (p && p !== r && !SHOWN.has(r)) mine(k, id, p, r, false); }); } } catch (e) {} },
   /* patch OLDCOPY: is v in field f only what the screen still shows, not changed on this page in the last 10 minutes? Then a newer value on the disk is a coworker's */
-  notSaid: function(k, id, f, v){ var d = D[k], p = d && d.live.get(id), o = d && d.said.get(id); return !!p && p[f] === v && !(o && Date.now() - (o[f] || 0) < 600000); },
+  notSaid: function(k, id, f, v, at){ var d = D[k], b = d && d.seen && d.seen.get(id); if (b && !(Date.parse(at || '') > b)) return false;   /* the screen already had this copy, or a newer one */
+    var p = d && d.live.get(id), o = d && d.said.get(id); return !!p && p[f] === v && !(o && Date.now() - (o[f] || 0) < 600000); },
   over: function(k, l, why){ try { return over(k, l, why || 'disk', false); } catch (e) { return l; } },
   /* right before the job list goes up, next to what the cloud has now: something only leaves the cloud when a person took it off on this page */
   up: function(k, l, C){ try { l = over(k, l, 'wire', false); if (!D[k]) return l; var d = D[k], out = null;
@@ -297373,6 +297374,14 @@ function body(r){ return JSON.stringify(r, function(k, v){ return this === r && 
 function snapOf(L, list){ var m = {}; for (var i = 0; i < list.length; i++) { var r = list[i]; var id = rid(L, r); if (id) m[id] = { b: body(r), r: r, u: s(r.updatedAt) }; } return m; }
 var WAS = {};   /* patch OLDROW: list → id → the last few copies written here, before the present one */
 function takeable(f, v){ if (META.test(f) || AUTOF.test(f)) return false; if (v !== undefined && v !== null && typeof v === 'object') { if (Array.isArray(v) ? f !== 'payments' : !/^(payInfo|amtCheck|_archived|payOverride)$/.test(f)) return false; } return canon(v).length <= MAXV; }
+/* patch OLDCOPY: the screen is a step behind on this very record and a person changed something else on it: a field nobody changed on this page keeps the newer value from the office */
+function theirs(L, list){
+  var prev = SNAP[L], TK = W._gcTypedKeep, out = null; if (!prev || !TK || !TK.notSaid) return list;
+  for (var i = 0; i < list.length; i++) { var r = list[i], id = rid(L, r), p = id && prev[id] && prev[id].r, o = null; if (!p || p === r) continue;
+    for (var f in p) { var a = p[f], b = r[f]; if (a === b || a === undefined || a === null || typeof a === 'object' || (b && typeof b === 'object') || !takeable(f, a) || !TK.notSaid(L, id, f, b, p.updatedAt)) continue; o = o || Object.assign({}, r); o[f] = a; }
+    if (o) { if (s(o.updatedAt) < s(p.updatedAt)) o.updatedAt = p.updatedAt; out = out || list.slice(); out[i] = o; STATS.theirs = (STATS.theirs || 0) + 1; } }
+  return out || list;
+}
 function record(L, list){
   var prev = SNAP[L], next = snapOf(L, list), H = WAS[L] || (WAS[L] = {}), old = {}; SNAP[L] = next;
   if (prev) Object.keys(next).forEach(function(id){ var p = prev[id], x = next[id]; if (!p || p.b === x.b) return;
@@ -297450,7 +297459,7 @@ function wrapPull(){
           else if (isObj(value) && Array.isArray(value.value)) { list = value.value; shape = 2; }
         }
         if (L && Array.isArray(list)) {
-          var lk0 = payKeep(L, list), rr = record(L, lk0), g0 = stampIds(L, lk0, rr), g = guard(kn, g0);   /* patch PAYJOIN: payKeep */
+          var lk0 = payKeep(L, theirs(L, list)), rr = record(L, lk0), g0 = stampIds(L, lk0, rr), g = guard(kn, g0);   /* patch PAYJOIN: payKeep */
           if (g !== list) {
             arguments[0] = value = shape === 1 ? Object.assign({}, value, { v: JSON.stringify(g) }) : shape === 2 ? Object.assign({}, value, { value: g }) : g;
             STATS.disk++; SNAP[L] = snapOf(L, g); screenSoon(kn);

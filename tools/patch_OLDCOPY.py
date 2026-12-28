@@ -7,16 +7,15 @@ before or after OLDROW. tools/acctstick_tail.js, index.html. Idempotent.
 usage: python3 tools/patch_OLDCOPY.py [dir]"""
 import os, sys
 R = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PAIRS = [("function record(L, list){\n  var prev = SNAP[L], next = snapOf(L, list); SNAP[L] = next;\n", """/* patch OLDCOPY: the screen is a step behind on this very record and a person changed something else on it: a field nobody changed on this page keeps the newer value from the office */
+PAIRS = [("function record(L, list){\n", """/* patch OLDCOPY: the screen is a step behind on this very record and a person changed something else on it: a field nobody changed on this page keeps the newer value from the office */
 function theirs(L, list){
   var prev = SNAP[L], TK = W._gcTypedKeep, out = null; if (!prev || !TK || !TK.notSaid) return list;
   for (var i = 0; i < list.length; i++) { var r = list[i], id = rid(L, r), p = id && prev[id] && prev[id].r, o = null; if (!p || p === r) continue;
-    for (var f in p) { var a = p[f], b = r[f]; if (a === b || a === undefined || a === null || typeof a === 'object' || (b && typeof b === 'object') || !takeable(f, a) || !TK.notSaid(L, id, f, b)) continue; o = o || Object.assign({}, r); o[f] = a; }
+    for (var f in p) { var a = p[f], b = r[f]; if (a === b || a === undefined || a === null || typeof a === 'object' || (b && typeof b === 'object') || !takeable(f, a) || !TK.notSaid(L, id, f, b, p.updatedAt)) continue; o = o || Object.assign({}, r); o[f] = a; }
     if (o) { if (s(o.updatedAt) < s(p.updatedAt)) o.updatedAt = p.updatedAt; out = out || list.slice(); out[i] = o; STATS.theirs = (STATS.theirs || 0) + 1; } }
   return out || list;
 }
 function record(L, list){
-  var prev = SNAP[L], next = snapOf(L, list); SNAP[L] = next;
 """),
  ("          var lk0 = payKeep(L, list), rr", "          var lk0 = payKeep(L, theirs(L, list)), rr")]
 for name in ('tools/acctstick_tail.js', 'index.html'):
