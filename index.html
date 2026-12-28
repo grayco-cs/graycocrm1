@@ -97362,7 +97362,7 @@ setInterval(function(){ try{ if(!window.__GC_IS_TYPING__) tick(); }catch(e){} },
   wrap(); setInterval(wrap, 1500);
 })();
 window._gcOpenPayrollTab = function(tab){
-  if(tab) S.tab=tab;
+  if(tab){ S.tab=tab; if(tab!=='employees') S.emp=null; }   /* patch PAYTABEMP */
   try{ if(window._setView) window._setView('payroll'); }catch(e){}
   setTimeout(function(){ var m=mountEl(); if(m){ m._gcPayMounted=false; tick(); } }, 60);
 };
@@ -97489,7 +97489,7 @@ function fld(label, inner){
 
 async function calculate(profs){
   var set=await P.settings(), all=await P.runs(), year=P.yearOf(S.payDate)||S.payDate.slice(0,4);
-  var lines=[];
+  var lines=[]; S.noRate=[];   /* patch PAYNORATE */
   for(var i=0;i<profs.length;i++){
     var pr=profs[i];
     var key=pr.userId||pr.name;
@@ -97497,7 +97497,7 @@ async function calculate(profs){
     var manual=S.manual[key];
     var L=await P.computeLine(pr, S.from, S.to, set, ytd, manual, Object.assign({ commMethod: S.commMethod||'' }, (window.__GC_PAY_EXTRAS||{})[key]||{}));   /* patch PAYCHECK · patch PAY: bonus / reimbursement */
     L.ytdBefore=ytd;
-    if(L.gross>0 || manual!=null) lines.push(L);
+    if(L.gross>0 || manual!=null) lines.push(L); else if(n2(L.hours)+n2(L.otHours)>0) S.noRate.push({ name:L.name||pr.name, hours:r2(n2(L.hours)+n2(L.otHours)) });
   }
   S.lines=lines; S.runId=null;
 }
@@ -97518,8 +97518,9 @@ function totalsOf(lines){
 }
 
 function drawLines(out){
-  var lines=S.lines||[];
-  if(!lines.length){ out.innerHTML='<div style="'+CSS.card+'">No pay in this period. Check that hours were clocked, or that salary/commission is set up on the Employees tab.</div>'; return; }
+  var lines=S.lines||[], noRate=(!S.runId && S.noRate && S.noRate.length) ? '<div data-pay-norate="'+S.noRate.length+'" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:13px;"><b>Not in this run: </b>'
+    +S.noRate.map(function(x){ return esc(x.name)+' ('+x.hours.toFixed(2)+' hours clocked, no pay rate on file)'; }).join(', ')+'. Enter the rate on the Employees tab, then press Calculate payroll again.</div>' : '';   /* patch PAYNORATE */
+  if(!lines.length){ out.innerHTML=noRate || '<div style="'+CSS.card+'">No pay in this period. Check that hours were clocked, or that salary/commission is set up on the Employees tab.</div>'; return; }
   var t=totalsOf(lines);
   var rows=lines.map(function(L,i){
     var open=!!S.openMath[i];
@@ -97539,7 +97540,7 @@ function drawLines(out){
     if(open) h+='<tr><td colspan="9" style="padding:0 10px 12px;background:#f8fafc;">'+mathBlock(L)+'</td></tr>';
     return h;
   }).join('');
-  out.innerHTML=''
+  out.innerHTML=noRate
     +'<div style="'+CSS.card+'padding:0;overflow:hidden;">'
       +'<div style="padding:12px 16px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">'
         +'<div><b style="font-size:14px;">Payroll '+esc(S.from)+' → '+esc(S.to)+'</b>'
@@ -99125,7 +99126,7 @@ async function renderSubs(body){
   body.innerHTML = (SR.msg ? '<div id="_srMsg" style="' + (SR.bad ? C.warn : C.ok) + '">' + esc(SR.msg) + '</div>' : '')
     + '<div style="' + C.card + '"><div style="' + C.h2 + '">🧾 Sub check run</div>'
     + '<div style="' + C.sub + '">Subs are paid as vendors (1099) — never through ADP payroll and never on the ADP file. Approved sub invoices entered by ' + DN[crs.cutoffDay] + ' are paid the next week\'s ' + DN[crs.payDay] + '. Subs set to "same as payroll" are paid on the payroll pay date instead.</div>'
-    + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;"><label style="font-size:11px;color:#6b7280;">Run date<br><select id="_srDate" style="' + C.inp + '">'
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;"><label style="font-size:11px;color:#6b7280;">Run date<br><select id="_srDate" data-gc-selfdraw="1" style="' + C.inp + '">'
     + dates.map(function(d){ return '<option value="' + d.date + '"' + (d.date === SR.date ? ' selected' : '') + '>' + short(d.date) + ' ' + d.date + (d.kind === 'weekly' ? '' : d.kind === 'payroll' ? ' (payroll date)' : ' (weekly + payroll)') + '</option>'; }).join('') + '</select></label>'
     + (isAdmin() ? '<label style="font-size:11px;color:#6b7280;">Cut-off day<br>' + daySel('_srCut', crs.cutoffDay) + '</label><label style="font-size:11px;color:#6b7280;">Pay day<br>' + daySel('_srPay', crs.payDay) + '</label><button data-sr="saveRule" style="' + C.btn2 + '">Save rule</button>' : '')
     + '</div></div>'
@@ -116899,7 +116900,7 @@ document.addEventListener('keydown', function(e){
   }catch(err){}
 }, true);
 document.addEventListener('change', function(e){
-  try{ if(e.target && e.target.closest && e.target.closest('[data-gc-selfdraw]')) return;   /* patch SIGNEDREPDRAW: a card drawn from its own state is not a form being typed in */ if(isField(e.target)){ root=rootOf(e.target); at=Date.now(); arm(root); } }catch(err){}
+  try{ if(e.target && e.target.closest && e.target.closest('[data-gc-selfdraw]')){ if(root && root.contains(e.target)){ root=null; at=0; disarm(); } return; }   /* patch SIGNEDREPDRAW: a card drawn from its own state is not a form being typed in */ if(isField(e.target)){ root=rootOf(e.target); at=Date.now(); arm(root); picked=e.target; setTimeout(function(){ picked=null; }, 0); } }catch(err){}   /* patch PICKDRAW */
 }, true);
 document.addEventListener('pointerdown', function(e){
   try{
@@ -116938,11 +116939,12 @@ function busyRoot(){
 window._gcFormBusy=function(){ return !!busyRoot(); };
 
 /* an outside version too, so the only-you block and this one agree */
-var blocks={}, seq=0;
+var blocks={}, seq=0, picked=null;   /* patch PICKDRAW: the box being picked right now; what its own pick draws goes through */
 function heldInside(node){
   var r=busyRoot();
   if(!r || !node || node.nodeType!==1) return false;
   if(window.__GC_MANUAL_SAVE__) return false;             // his own save always goes through
+  try{ if(picked && node.contains(picked)) return false; }catch(e){}   /* patch PICKDRAW */
   /* Never hold the whole document hostage — if something rebuilds the entire
      page there is a bigger problem, and wedging it would leave him stuck. */
   if(node===document.body || node===document.documentElement) return false;

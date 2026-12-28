@@ -1,0 +1,30 @@
+/* PICKDRAW — a pick on the screen shows what was picked (made-up data): node tools/tests/test_PICKDRAW.mjs [build]
+   The office picks another run date in Payroll > Sub check run: the list of that date shows. Another person picked in Employee Pay: that person's numbers
+   show, so Save cannot write one person's pay on another. Another job in Move Job Schedule: that job's date shows. And what is typed is still not wiped by a background redraw. */
+import path from 'path'; import { fileURLToPath, pathToFileURL } from 'url';
+const HERE = path.dirname(fileURLToPath(import.meta.url)), build = path.resolve(process.argv[2] || path.join(HERE, '../..'));
+const H = await import(pathToFileURL(path.join(build, 'tools/tests/lib/wN/harness_demo.mjs')).href), OFFICE = 'office@example.com';
+let n = 0, bad = 0; const ok = (t, c, i) => { n++; if (!c) bad++; console.log((c ? '  ok   ' : '  FAIL ') + t + (c || i === undefined ? '' : '   ' + JSON.stringify(i).slice(0, 900))); };
+const U = '2026-12-20T10:00:00.000Z'; H.resetCloud(); H.ACCOUNTS[OFFICE].role = 'staff';
+H.cset('users', [{ id: 'u2', name: 'Office Demo', email: OFFICE, role: 'Office Manager', active: true }]);
+const J = (id, name) => ({ id, name, client: 'Pat Sample', status: 'active', companyId: 'construction', contract: 20000, contractSigned: true, autoPO: id, created: '2026-10-05', updatedAt: U, pm: 'Ann Demo' });
+H.cset('projects', [J('C1', 'Sample Kitchen'), J('C2', 'Sample Garage')]);
+H.cset('sched', [{ id: 'E1', pid: 'C1', projectId: 'C1', title: 'Tile', date: '2027-02-01', companyId: 'construction' }, { id: 'E2', pid: 'C2', projectId: 'C2', title: 'Slab', date: '2027-03-08', companyId: 'construction' }]);
+H.cset('subs', ['Sample Tile LLC', 'Sample Paint LLC'].map((x, i) => ({ id: 'S' + i, name: x, company: x, trade: 'Tile', isSub: true, coi: true, insExp: '2027-12-01', w9: true })));
+const day = k => new Date(Date.now() - k * 864e5).toISOString().slice(0, 10), I = (id, sub, amt, d) => ({ id, type: 'sub', companyId: 'construction', pid: 'C1', sub, invNum: id, amt, date: d, recvDate: d, desc: 'Work ' + id, status: 'approved', approved: true, updatedAt: U, savedAt: U });
+H.cset('invs', [I('T1', 'Sample Tile LLC', 500, day(9)), I('T2', 'Sample Paint LLC', 800, day(0))]); for (const k of ['vendors', 'customers', 'expenses', 'cos', 'changeOrders', 'gcAcctRegister', 'projectPayments', 'leads', 'estimates']) H.cset(k, []); H.cset('gc_tombstones', {});
+const F = { timeout: 8000 }, up = c => H.waitFor(c, () => (window._crm && window._crm.invoices || []).length >= 2 && window._gcOpenPayrollTab && window._gcEditEmployeePay && window._gcMoveJobSchedule && window._gcAdp, null, 90000);
+const a = await H.computer('office', { build, viewport: { width: 1366, height: 768 } }), P = a.page(); await H.signIn(a, OFFICE, 9000); await up(a); await H.sleep(5000);
+await a.ev(() => window._gcOpenPayrollTab('subrun')); await H.waitFor(a, () => !!document.querySelector('#_srDate'), null, 15000); await H.sleep(2000);
+const run = () => a.ev(() => [document.querySelector('#_srDate').value, document.querySelector('[data-sr-run]').getAttribute('data-sr-run'), document.querySelectorAll('[data-sr-line]').length]), days = await a.ev(() => [...document.querySelectorAll('#_srDate option')].map(o => o.value)), first = (await run())[0], got = []; let slow = 0;
+for (const d of days.filter(x => x !== first).slice(-2).concat(first)) { const t = Date.now(); await P.selectOption('#_srDate', d, F); await H.waitFor(a, d => (document.querySelector('[data-sr-run]') || { getAttribute(){} }).getAttribute('data-sr-run') === d, d, 4000); slow = Math.max(slow, Date.now() - t); got.push(await run()); }
+ok('office: each run date picked shows its own list (' + slow + ' ms at most)', got.every(g => g[0] === g[1]), got); ok('and a later date has at least as many bills', got[1][2] >= got[2][2] && got[1][2] === 2, got);
+const T1 = '[data-srref]'; await P.click(T1, F); await P.keyboard.type('70'); await P.selectOption('#_srDate', days[days.length - 1], F); await H.sleep(1500); const g2 = await run(); ok('also after a check number was started', g2[0] === g2[1], g2);
+await P.fill('#_pnReason', 'crew leaves', F); await P.click('#_pnReason', F); await P.keyboard.type(' town');
+const kept = await a.ev(() => { const i = document.querySelector('#_pnReason'), b = i.parentElement; try { b.innerHTML = '<p>background redraw</p>'; } catch (e) {} const j = document.querySelector('#_pnReason'); return j && j === i ? j.value : 'WIPED'; }); ok('what is being typed is still not wiped by a background redraw', / town$/.test(kept), kept);
+/* Employee Pay (Admin tools): Ann's salary is typed over, then Bob is picked: Bob's own numbers show, so Save cannot put one person's pay on the other */
+await a.ev(() => { const l = window._crm.users || []; window._crm.users = l.concat([{ id: 'x1', name: 'Ann Demo', role: 'Project Manager', salary: 41000 }, { id: 'x2', name: 'Bob Demo', role: 'Project Manager', salary: 52000 }]); window._gcEditEmployeePay('x1'); window._crm.users = l; });
+await H.sleep(800); const pay = () => a.ev(() => [document.querySelector('#_epUser').value, +(document.querySelector('#_epSalary') || {}).value]); const p1 = await pay(); await P.fill('#_epSalary', '99000', F); await P.selectOption('#_epUser', 'x2', F); await H.sleep(500); const p2 = await pay();
+ok('Employee Pay shows the numbers of the person picked', JSON.stringify([p1, p2]) === '[["x1",41000],["x2",52000]]', [p1, p2]); await P.click('#_epClose', F);
+await a.ev(() => { window._gcMoveJobSchedule('C1'); }); await H.sleep(1000); const mv = () => a.ev(() => [document.querySelector('#_mjJob').value, (document.querySelector('#_mjDate') || {}).value]); const m1 = await mv(); await P.selectOption('#_mjJob', 'C2', F); await H.sleep(600); const m2 = await mv(); ok('Move Job Schedule shows the date of the job picked', JSON.stringify([m1, m2]) === '[["C1","2027-02-01"],["C2","2027-03-08"]]', [m1, m2]);
+ok('no page errors', !a.errs.length, a.errs); console.log('PICKDRAW ' + (n - bad) + '/' + n); process.exit(bad ? 1 : 0);
