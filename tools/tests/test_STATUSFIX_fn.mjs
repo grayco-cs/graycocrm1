@@ -73,7 +73,7 @@ ok(/jobYearOf\(dates, src\)/.test(html), '_gcJobYear uses the new rule');
 // ── 4. the patched writers / SYNC_A ───────────────────────────────────────────────────────────────────────────
 ok(!/val\.forEach\(function\(r\)\{ if\(r && typeof r==='object'\)\{ r\.updatedAt=_now;/.test(html), '_gcRecIDBput no longer stamps every record');
 ok(!/list\.forEach\(function\(r\)\{ if\(r && typeof r==='object'\)\{ r\.updatedAt=now; if\(!r\.savedAt\) r\.savedAt=now; \} \}\);\n    return list;/.test(html), 'SAVE-FOR-GOOD stampAll no longer stamps every record');
-ok(/stampAll\(value, key, !\(window\.__GC_IS_ACTIVE__/.test(html), 'background writes still seed the change baseline');
+ok(/stampAll\(value, key, window\.__GC_NOSTAMP__ === true \|\| !\(window\.__GC_IS_ACTIVE__/.test(html), 'background writes still seed the change baseline');
 ok(/cand\.length > 2\)\) return;/.test(html), 'SYNC_A: one save of 3+ jobs is not a person edit');
 ok(/SF\.holdTerminal\(lastRows, value/.test(html), 'SYNC_A disk hook holds completed / lost');
 ok(/termHold = f === 'status'/.test(html), "SYNC_A merge: a person's completed / lost wins over a copy without a newer status edit");
