@@ -666,7 +666,7 @@ function onClick(ev){
   if (a === 'pick') { var pl = st.sections[k[0]].lines[k[1]], pr = arr(S.P).filter(function(x){ return x.r === t.getAttribute('data-r') && x.n === t.getAttribute('data-n'); })[0]; if (!pr) return;
     pl.t = pr.n; pl.i = { k: /^(labor|equipment|sub)$/.test(pr.k) ? pr.k : 'material', q: s(pl.i && pl.i.q), u: s(pr.u), c: String(pr.c), n: pr.n, r: pr.r }; delete st.editing[k[0] + ':' + k[1]]; autoPrice(st); touch(); paint(); var qi = o.querySelector('[data-qe-i="q"][data-k="' + k[0] + ':' + k[1] + '"]'); try { qi.focus(); } catch (e) {} return; }
   if (a === 'useline') { st.sections[k[0]].own = false; autoPrice(st); touch(); paint(); return; }
-  if (a === 'full') { var gf = function(id){ var c1 = { pid: st.pid, lid: st.leadId }; close(); try { if (id) W._gcEST3.open(id, { full: true }); else W._gcEST3.newEst(c1.pid, { full: true, leadId: c1.lid }); } catch (e) { warn(e); } }; if (st.dirty && !ready()) save('draft').then(function(e){ if (e) gf(e.id); }); else gf(st.id); return; }
+  if (a === 'full') { var gf = function(id){ var c1 = { pid: st.pid, lid: st.leadId }, L1 = leadById(st.leadId) || {}, o1 = st.overview || {}; close();   /* patch LEADFULL */ try { if (id) W._gcEST3.open(id, { full: true }); else W._gcEST3.newEst(c1.pid, { full: true, leadId: c1.lid, name: s(o1.project) || s(L1.name), client: s(o1.to) || s(L1.dueToCompany) || s(L1.client) || s(L1.contactName) || s(L1.contact), address: s(o1.location) || s(L1.address), phone: s(L1.phone), due: s(L1.bidDue).slice(0, 10) }); } catch (e) { warn(e); } }; if (st.dirty && !ready()) save('draft').then(function(e){ if (e) gf(e.id); }); else gf(st.id); return; }
   if (a === 'tpladd') { S.tplNew = s(st.overview.scope); paint(); var tn = D.getElementById('gc-qe-tn'); try { tn.focus(); } catch (e) {} return; }
   if (a === 'tplno') { S.tplNew = null; paint(); return; }
   if (a === 'tplsave') { var EA = W._gcEstAny; if (!EA || !EA.saveTpl) return; t.disabled = true; EA.saveTpl(S.tplNew).then(function(r){ if (S.cur !== st) return; if (r && r.ok) { S.tplNew = null; paint(); } else t.disabled = false; status(r && r.ok ? 'Template saved ✓ — it is under Template for everyone. Prices come from the price list each time it is used.' : s(r && r.why) || 'Not saved.', r && r.ok ? 'ok' : 'warn'); }); return; }
@@ -776,6 +776,7 @@ function save(mode){
   st.editing = {}; autoPrice(st);
   var e = build(mode); if (st.__lbLog && st.__lbLog.at) { e.lowBidLog = arr(e.lowBidLog).concat([st.__lbLog]).slice(-50); st.__lbLog = null; }   /* patch LOWBID */
   put(e); st.id = e.id; st.dirty = false; st.unrem = false; keepHere(null);
+  try { var adr = s(((e.quick || {}).overview || {}).location), jb = adr && s(e.pid) && W._gcAut && W._gcAut.proj ? W._gcAut.proj(e.pid) : null; if (jb && !s(jb.address) && !s(jb.jobAddress)) W._gcAut.saveProject(e.pid, function(q){ if (s(q.address) || s(q.jobAddress)) return false; q.address = adr; }); } catch (x) { warn(x); }   /* patch LEADFULL: a job without an address takes the estimate's */
   return seen(e).then(function(ok){
     if (!ok) { status('Not saved — try 💾 Save again.', 'warn'); return null; }
     return remember(st).then(function(n){ if (S.cur !== st) return e; if (n) e.quick.sections = build(mode).quick.sections;
