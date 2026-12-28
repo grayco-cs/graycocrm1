@@ -218773,7 +218773,7 @@ function css(){
     '#gc-ot>summary{cursor:pointer;padding:10px 12px;font-weight:700;list-style:none;display:flex;gap:8px;align-items:center;flex-wrap:wrap}#gc-ot>summary::-webkit-details-marker{display:none}' +
     '#gc-ot .ot-n{background:#ede9fe;color:#5b21b6;border-radius:999px;padding:1px 9px;font-size:12px}#gc-ot .ot-g{padding:4px 12px 2px;font-size:11px;font-weight:700;color:#64748b;letter-spacing:.06em;text-transform:uppercase}' +
     '#gc-ot .ot-r{display:flex;gap:10px;align-items:flex-start;padding:8px 12px;border-top:1px solid #f1f5f9}#gc-ot .ot-r.done{opacity:.6}#gc-ot .ot-t{font-weight:600}#gc-ot .ot-h{font-size:12.5px;color:#475569;margin-top:2px;overflow-wrap:anywhere}' +
-    '#gc-ot .ot-b{flex:0 0 auto;border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:5px 10px;font-weight:600;cursor:pointer;font-size:12.5px}#gc-ot .ot-b.p{background:#7c3aed;border-color:#7c3aed;color:#fff}' +
+    '#gc-ot .ot-b{flex:0 0 auto;border:1px solid #cbd5e1;background:#fff;color:#0f172a;border-radius:8px;padding:5px 10px;font-weight:600;cursor:pointer;font-size:12.5px}#gc-ot .ot-b.p{background:#7c3aed;border-color:#7c3aed;color:#fff}' +
     '#gc-ot .ot-ok{flex:0 0 auto;color:#15803d;font-size:12.5px;font-weight:700;white-space:nowrap}#gc-ot .ot-main{flex:1;min-width:0}#gc-ot .ot-foot{padding:8px 12px;font-size:12px;color:#64748b;border-top:1px solid #f1f5f9}' +
     '#gc-mm{display:inline-flex;gap:6px;margin:0 0 10px}.gc-mm-ov{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:9500;display:flex;align-items:flex-start;justify-content:center;padding:40px 12px;overflow:auto}' +
     '.gc-mm-card{background:#fff;color:#0f172a;border-radius:12px;max-width:640px;width:100%;padding:16px;font-size:14px}.gc-mm-row{border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-top:10px}' +
@@ -349269,6 +349269,8 @@ function mountRank(redrawOnly){
   if (!el) { if (redrawOnly) return false; el = D.createElement('div'); el.id = 'gcln-rank'; host.parentNode.insertBefore(el, before ? host : host.nextSibling); if (!S.v) load(false); }
   css(); el.innerHTML = rankHtml(); return true;
 }
+/* patch PICKREAD: he went on to another page: the ranking goes with the page it belongs to */
+function leave(){ ST(function(){ try { var e = D.getElementById('gcln-rank'), a = D.getElementById('gc-apx-mount'); if (e && !invoicesHead() && !(a && a.getClientRects().length)) e.remove(); } catch (x) {} }, 400); }
 function rankSoon(){ [60, 400, 1500].forEach(function(ms){ ST(function(){ try { mountRank(false); } catch (e) { warn(e); } }, ms); }); }
 
 /* ── 2. ✅ Approvals rows (patch APX: window._gcApxExtra) ── */
@@ -349447,7 +349449,7 @@ D.addEventListener('click', function(ev){
   if ((b = t.closest('[data-gcln-ts]'))) { ev.preventDefault(); tplSave(b.getAttribute('data-gcln-ts'), false); return; }
   if ((b = t.closest('[data-gcln-tclear]'))) { ev.preventDefault(); tplSave(b.getAttribute('data-gcln-tclear'), true); return; }
   /* the Invoices page drawn again by the app: put the ranking back (page only, no cloud) */
-  if (!D.getElementById('gcln-rank')) ST(function(){ try { mountRank(false); } catch (e) {} }, 300);
+  if (!D.getElementById('gcln-rank')) ST(function(){ try { mountRank(false); } catch (e) {} }, 300); else leave();
 }, true);
 D.addEventListener('input', function(ev){
   var t = ev.target; if (!t || !t.getAttribute) return;
@@ -349469,7 +349471,7 @@ W.addEventListener('hashchange', fromHash);
 /* the Invoices page: when the app switches to it, the ranking goes under its header */
 function wrapSet(){
   var f = W._setView; if (typeof f !== 'function' || f.__gcln) return !!f;
-  var g = function(v){ var r = f.apply(this, arguments); try { if (v === 'invoices') rankSoon(); else if (v === 'approvals' && who()) { load(false); rankSoon(); } } catch (e) { warn(e); } return r; };
+  var g = function(v){ var r = f.apply(this, arguments); try { if (v === 'invoices') rankSoon(); else if (v === 'approvals' && who()) { load(false); rankSoon(); } else leave(); } catch (e) { warn(e); } return r; };
   g.__gcln = true; for (var k in f) { try { g[k] = f[k]; } catch (e) {} } W._setView = g; return true;
 }
 [0, 1000, 3000, 8000].forEach(function(ms){ ST(function(){ wrapSet(); addSection(); if (ms === 1000) { fromHash(); try { if (localStorage.getItem('grayco_view') === 'invoices') rankSoon(); } catch (e) {} } }, ms); });
@@ -355424,3 +355426,4 @@ W._gcTabVisIndex = function(TI){
 W._gcTidy = { off: off, had: function(id){ return !!IDS[id]; }, pages: function(){ return Object.keys(OFF); }, open: open };
 })(window, document);
 </script>
+<style id="gc-patch-pickread">/* patch PICKREAD */#_gcJobDash .gcja-bar,#_gcJobDash .gcsp-bar{background:#fff;color:#0f172a;border-radius:10px;padding:8px 12px}</style>
