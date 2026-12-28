@@ -342,7 +342,7 @@ function nextOf(p){ var L = jobDraws(p).filter(function(d){ return d.amount > 0;
 /* patch NEXTBILL: the next payment nobody made an invoice for, and the ones before it that wait as a draft */
 function nextBill(p){
   if (!showable(p) || contractWins(p)) return null; var L = jobDraws(p).filter(function(d){ return d.amount > 0; }), wait = [];
-  for (var i = 0; i < L.length; i++) { var st = stateOf(p, L[i])[0]; if (st === 'draft') wait.push(short(L[i]) + ' ' + money(L[i].amount)); if (st !== 'later' && st !== 'reached') continue;
+  for (var i = 0; i < L.length; i++) { var st = stateOf(p, L[i])[0]; if (st === 'draft') wait.push(short(L[i]) + (/\$/.test(short(L[i])) ? '' : ' ' + money(L[i].amount))); if (st !== 'later' && st !== 'reached') continue;
     return { id: s(L[i].id), amount: r2(L[i].amount), words: short(L[i]), type: L[i].when === 'signing' ? 'Deposit' : i === L.length - 1 ? 'Final Payment' : 'Progress Payment', reached: st === 'reached' || L[i].when === 'signing', wait: wait }; }
   return null;
 }
