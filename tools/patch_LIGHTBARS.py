@@ -10,6 +10,7 @@ root = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); p = sys.argv
 t = open(p, encoding='utf-8', errors='surrogateescape', newline='').read(); n = 0
 INK, INK2, MUTE, LINE, GOLD, TINT, WARM = '#1c1917', '#44403c', '#57534e', '#E2DCCD', '#D4A017', '#FCF0CF', '#FAF8F3'
 def die(m): sys.exit('LIGHTBARS: ' + m)
+if 'patch NAVYBACK' in t: print('LIGHTBARS: already patched (the left menu and top bar are navy again: patch NAVYBACK, owner 12/28)'); sys.exit(0)
 def region(a, b, reps, what):
     """color swaps between two marks only; a swap already made is skipped"""
     global t, n
