@@ -190,6 +190,7 @@ async function portalPage(vp, name){
   const perrs = []; Pp.on('pageerror', e => perrs.push(String(e.message).slice(0, 200)));
   await Pp.goto('http://app.local/portal.html#sp=' + tok, { waitUntil: 'domcontentloaded' });
   const W2 = { ev: (f, a) => Pp.evaluate(f, a) };
+  await Pp.waitForSelector('#tabs [data-tab="home"]', { timeout: 20000 }).catch(() => {}); await Pp.click('#tabs [data-tab="home"]').catch(() => {});   /* the portal opens on Home (tiles); their jobs are on My jobs */
   await HN.waitFor(W2, () => /Zedd Kitchen/.test((document.getElementById('main') || {}).innerText || ''), null, 20000);
   await Pp.evaluate(() => { const b = document.querySelector('#tabs [data-tab="home"]'); if (b) b.click(); });   /* My jobs has its own tab since the simple phone layout */
   await HN.waitFor(W2, () => !!document.querySelector('[data-myjob-open="PJ1"]'), null, 15000);

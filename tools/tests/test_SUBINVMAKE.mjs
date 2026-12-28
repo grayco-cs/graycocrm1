@@ -209,7 +209,7 @@ let SENT2 = null;
   await P.click('#jobMakeInv');
   await P.waitForSelector('#mkLines [data-mk-line]');
   const info = await P.evaluate(() => ({ name: document.querySelector('[data-mk-name]').textContent, addr: document.querySelector('[data-mk-addr]').textContent, po: document.querySelector('[data-mk-po]').textContent, ro: !document.querySelector('#mkJobInfo input,#mkJobInfo select'), pick: !!document.getElementById('mkJobPick'), date: document.getElementById('mkDate').value, num: document.getElementById('mkNum').value, ph: document.getElementById('mkNum').placeholder, qty: document.querySelector('[data-mk-qty]').value }));
-  ok('B2 the job is preselected — name, address, PO shown read-only (no job picker); the date is today; invoice # optional ("we number it"); qty 1', /Zedd Kitchen Remodel$/.test(info.name) && /123 Demo St/.test(info.addr) && /T501/.test(info.po) && info.ro && !info.pick && info.date === TODAY && info.num === '' && /number it/.test(info.ph) && info.qty === '1', info);
+  ok('B2 the job is preselected — address and name, address, PO shown read-only (no job picker); the date is today; invoice # optional ("we number it"); qty 1', info.name === '123 Demo St · ' + JOB.name && /123 Demo St/.test(info.addr) && /T501/.test(info.po) && info.ro && !info.pick && info.date === TODAY && info.num === '' && /number it/.test(info.ph) && info.qty === '1', info);
   /* description required, inline */
   await P.fill('[data-mk-line] [data-mk-price]', '150');
   await P.click('#mkPreview');
@@ -258,8 +258,8 @@ let SENT2 = null;
   ok('B9 ⬇️ PDF opens their invoice PDF (a real PDF from file storage)', !!got && got.st === 200 && /^%PDF-1\.4/.test(got.head) && got.n > 2000, { opened, got });
   /* Pay tab: the button there too, with a job picker (2 jobs) whose address + PO show read-only */
   await P.goto('https://portal.test/'); await P.reload();
-  await waitFor(() => P.evaluate(() => { const m = document.querySelector('#tabs [data-tab="more"]'); if (m && document.getElementById('dTiles')) m.click(); return !!document.querySelector('[data-tab="pay"]'); }), 20000).catch(() => {});   /* Pay is under More since the simple phone layout */
-  await P.evaluate(() => { const b = document.querySelector('[data-tab="pay"]'); if (b) b.click(); });
+  await waitFor(() => P.evaluate(() => !!document.querySelector('#tabs [data-tab="more"]')), 20000).catch(() => {});   /* today's tabs: 💵 pay is under ☰ More */
+  await P.click('#tabs [data-tab="more"]').catch(() => {}); await P.click('#moreList [data-tab="pay"]').catch(() => {});
   const payBtn = await waitFor(() => P.evaluate(() => { const b = document.getElementById('payMakeInv'); return b && document.getElementById('payNewInv') ? b.textContent : null; }), 10000);
   if (payBtn) await P.click('#payMakeInv');
   const pick = payBtn ? await waitFor(() => P.evaluate(() => { const s = document.getElementById('mkJobPick'); return s ? { n: s.options.length, addr: (document.querySelector('[data-mk-addr]') || {}).textContent, po: (document.querySelector('[data-mk-po]') || {}).textContent } : null; }), 8000) : null;

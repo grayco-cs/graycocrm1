@@ -21,6 +21,7 @@ globalThis.fetch = async (url, init) => {
 };
 Object.assign(process.env, { RESEND_API_KEY: 'test-mail-key', CUST_QUIET_OFF: '1', TWILIO_ACCOUNT_SID: 'AC_test_sid', TWILIO_AUTH_TOKEN: 'test-twilio-token', TWILIO_FROM: '+19015550100' }); delete process.env.PORTAL_MAIL_OFF;
 const F = W.fns(BUILD);
+{ const d = new Date(); d.setUTCHours(17, 0, 0, 0); while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() + 1); require(path.join(FN, '_lib/subnotify.js'))._D.now = () => d.getTime(); }   /* a weekday at noon: after 6 PM and on weekends an invite waits for 7:00 AM (patch INVITEHOLD, owner 12/10) */
 const now = new Date().toISOString(), DAY = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 W.H.resetCloud(); W.H.cset('leads', []); W.H.cset('schedule', []); W.H.cset('users', [{ id: 'c1', name: 'Demo Owner', email: 'owner@grayco-cs.com', role: 'Admin' }]);
 W.H.cset('gc_automation_pause', { on: true, why: 'data entry (test)' });   /* ⏸ data-entry mode ON */

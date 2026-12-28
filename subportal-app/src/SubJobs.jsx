@@ -10,6 +10,7 @@ import React, { useState, useEffect } from 'react';
 import { api, portalHandoffUrl } from './auth.js';
 import { PORTAL_URL } from './config.js';
 import { curLang } from './i18n.jsx';
+import { SubSubmittals } from './Submittals.jsx';   // 📑 what GrayCo asked for (shop drawings, product data …) shows on My jobs, not only behind 💵 Pay & agreements
 
 const L = (en, es) => (curLang() === 'es' ? es : en);
 const K = { text: '#1F2937', text2: '#4B5563', line: '#E5E7EB', red: '#B91C1C', gold: '#D4A017', goldSoft: '#FFF8E1', ink: '#0F1D2F' };
@@ -79,6 +80,7 @@ export function SubJobs({ setView }) {
           </div>
         </div>
       ))}
+      <SubSubmittals onlyItems cardStyle={{ border: `1px solid ${K.line}`, borderRadius: 14, padding: 14, marginBottom: 12, background: '#fff' }} titleStyle={{ fontSize: 16, margin: '0 0 4px', color: K.text }} />
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 6 }}>
         <button type="button" data-sj-all="1" style={soft} disabled={busy === 'all'} onClick={() => go('all', 'go=jobs')}>{L('📂 All my jobs (Portal)', '📂 Todos mis trabajos (Portal)')}</button>
         <button type="button" data-sj-pay="1" style={soft} onClick={() => setView('myWork')}>{L('💵 Pay & agreements', '💵 Pagos y contratos')}</button>

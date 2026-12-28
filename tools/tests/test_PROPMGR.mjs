@@ -342,6 +342,8 @@ if (!process.argv.includes('--no-browser')) {
     for (const k of ['paint', 'flooring', 'cleaning', 'appliances']) await pg.check('#pmx-checklist [data-ck="' + k + '"]');
     await pg.setInputFiles('#pmx-files', [ICON]);
     await shot('4_unit_turn_form');
+    await pg.click('#pmx-send'); await pg.waitForTimeout(400);   /* no PO typed, and this company said every job needs one: asked once, then it goes */
+    assert.ok(/needs a PO number/.test(await pg.textContent('#pmx-reqsheet .pmx-err')) && !(await pg.$('#pmx-thanks')), 'the missing PO is asked for');
     await pg.click('#pmx-send'); await pg.waitForSelector('#pmx-thanks', { timeout: 20000 });
     const s = store().filter(x => x.pmx && x.pmx.type === 'turn' && x.pmx.unit === 'B-7').slice(-1)[0];
     assert.ok(s && s.files.length === 1 && s.pmx.checklist.join() === 'paint,flooring,cleaning,appliances' && s.pmx.readyBy === '2027-01-08', JSON.stringify(s || {}));
@@ -371,6 +373,24 @@ if (!process.argv.includes('--no-browser')) {
     await pg.click('#pmx-pf-save'); await pg.waitForSelector('#pmx-profsheet', { state: 'detached', timeout: 15000 });
     const r = await call(pmFn, { action: 'staff-pm', cid: 'CUPM' }, OFFICE);
     assert.ok(r.data.profile.budget.some(b => /Roof inspection/.test(b.item) && b.amount === 2500), JSON.stringify(r.data.profile.budget));
+  });
+  await t('phone: a tap beside a half-written request keeps it; beside an empty one closes it', async () => {
+    if (await pg.$('#pmx-back')) await pg.click('#pmx-back');
+    await pg.click('#pmx-work'); await pg.waitForSelector('.pmx-ov textarea');
+    const beside = () => pg.evaluate(() => document.querySelector('.pmx-ov').dispatchEvent(new MouseEvent('click', { bubbles: true })));
+    await pg.fill('.pmx-ov textarea', 'Gutter came down behind building 2'); await beside(); await sleep(200);
+    assert.strictEqual(await pg.$eval('.pmx-ov textarea', e => e.value), 'Gutter came down behind building 2');
+    await pg.click('[data-pmx-close]'); await pg.waitForSelector('.pmx-ov', { state: 'detached' });
+    await pg.click('#pmx-work'); await pg.waitForSelector('.pmx-ov textarea'); await beside(); await pg.waitForSelector('.pmx-ov', { state: 'detached', timeout: 3000 });
+  });
+  await t('phone: the page was left open; GrayCo answers a request; she looks again → the new state shows without closing the page', async () => {
+    await pg.waitForSelector('[data-pmx-req]'); await sleep(500);
+    const L = store(), it = L.find(x => x.status !== 'declined' && !(x.pmx && x.pmx.type === 'emergency')); assert.ok(it);
+    put('gc_portal_requests', L.map(x => x.id === it.id ? Object.assign({}, x, { status: 'declined', updatedAt: new Date().toISOString() }) : x)); try { C._reset(); } catch (e) {}
+    const was = await pg.$eval('[data-pmx-reqs]', e => e.innerText);
+    await pg.evaluate(() => { const o = Date.now; Date.now = () => o() + 36e5; document.dispatchEvent(new Event('visibilitychange')); });
+    await pg.waitForFunction(w => { const e = document.querySelector('[data-pmx-reqs]'); return e && e.innerText !== w; }, was, { timeout: 8000 });
+    put('gc_portal_requests', L); try { C._reset(); } catch (e) {}
   });
   await t('phone: the CRM 🏢 Property manager card (Customer 360) — properties, budget, requests, jobs, the board reply box; 💬 Messages lists the board', async () => {
     if (await pg.$('#pmx-back')) await pg.click('#pmx-back');

@@ -338,7 +338,7 @@ try {
   await C.ev(() => document.querySelector('#gcsys-modal [data-be="cfgo"]').click());
   const ln = await until(() => C.ev(() => { const l = (window._gcEstimatesState && window._gcEstimatesState.length ? window._gcEstimatesState : window._crm.estimates) || []; const e = l.find(x => x && x.id === 'E1'); const x = e && (e.lines || []).find(y => y.bidRef); return x ? JSON.parse(JSON.stringify(x)) : null; }), 45000);   /* the builder's async first open can take a while on a slow box */
   ok('F2 🏆 Award → the Drywall bid is ONE sub line in the job\'s estimate ($47,900, type sub)', !!ln && ln.cost === 47900 && ln.type === 'sub', ln || await C.ev(a => { const B = window._gcBidEst; let ie = null; try { ie = B.inEst(a[0]); ie = ie && { est: ie.est.id, line: ie.line }; } catch (e) { ie = String(e); } return { key: a[0], st: B.state(), res: B.resolve(a[1]), ie }; }, [key, BT]));
-  ok('F3 the bid is awarded on the server (crmAwardedAt)', !!(await until(() => (rowData('bids/' + ba.id) || {}).crmAwardedAt)), rowData('bids/' + ba.id));
+  ok('F3 the pick is on the server: awarded, or (job not won yet, patch AWARDWON) selected and waiting for our win', !!(await until(() => { const d = rowData('bids/' + ba.id) || {}; return d.crmAwardedAt || (d.accepted === true && d.awardHeld && d.awardHeld.at); })), rowData('bids/' + ba.id));
   ok('F4 CRM: no page errors, no blocking dialogs', C.errs.length === 0 && C.dialogs.length === 0, { e: C.errs, d: C.dialogs });
   const own = (await call(tokOf(subA.email), { action: 'load', keys: ['bids'] })).b.data.bids || [];
   ok('F5 Ann still sees only her own bid after the award', own.length === 1 && own[0].id === ba.id);
