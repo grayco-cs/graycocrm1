@@ -342,6 +342,8 @@ if (!process.argv.includes('--no-browser')) {
     for (const k of ['paint', 'flooring', 'cleaning', 'appliances']) await pg.check('#pmx-checklist [data-ck="' + k + '"]');
     await pg.setInputFiles('#pmx-files', [ICON]);
     await shot('4_unit_turn_form');
+    await pg.click('#pmx-send'); await pg.waitForTimeout(400);   /* no PO typed, and this company said every job needs one: asked once, then it goes */
+    assert.ok(/needs a PO number/.test(await pg.textContent('#pmx-reqsheet .pmx-err')) && !(await pg.$('#pmx-thanks')), 'the missing PO is asked for');
     await pg.click('#pmx-send'); await pg.waitForSelector('#pmx-thanks', { timeout: 20000 });
     const s = store().filter(x => x.pmx && x.pmx.type === 'turn' && x.pmx.unit === 'B-7').slice(-1)[0];
     assert.ok(s && s.files.length === 1 && s.pmx.checklist.join() === 'paint,flooring,cleaning,appliances' && s.pmx.readyBy === '2027-01-08', JSON.stringify(s || {}));

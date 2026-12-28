@@ -23,7 +23,7 @@ var S = {
     urgency: 'How soon?', u_normal: 'Normal', u_soon: 'Soon', u_emergency: '🚨 Emergency', em1: 'Water coming in, fire, or someone could get hurt? Call now: ', em2: '. Send this too.',
     photos: 'Photos / videos', addPhotos: '📷 Add photos or a short video', photoNote: 'Up to 8. Photos are made smaller for you; a video must be under 4 MB.', access: 'Access / best time', phAccess: 'e.g. key at the office, tenant home after 3 PM',
     po: 'PO number', poReq: 'PO number (your company needs one)', moveOut: 'Move-out date', readyBy: 'Ready by', checklist: 'What does the unit need?', notes: 'Notes', phNotes: 'Anything else (optional)',
-    turnTitle: '＋ Unit turn', workTitle: '＋ Request work', ePreview: 'Preview — only the customer can send.', eProp: 'Pick the property.', eUnit: 'Type the unit.', eNeed: 'Pick what is needed.', eText: 'Tell us what you need (a few words is fine).',
+    turnTitle: '＋ Unit turn', workTitle: '＋ Request work', ePreview: 'Preview — only the customer can send.', eProp: 'Pick the property.', eUnit: 'Type the unit.', eNeed: 'Pick what is needed.', ePo: 'Your company needs a PO number. Type it, or tap Send again to send without one.', eText: 'Tell us what you need (a few words is fine).',
     thanks: '✓ Thank you — GrayCo has your request.', thanksNote: 'Someone from our team will be with you shortly. You can follow it under “Your requests”.', filesBad: 'Sent, but {n} file(s) did not go — post them on the message board.',
     boardTitle: '💬 Message board', general: 'General', phPost: 'Write a message…', post: 'Post', posting: 'Posting…', addPhoto: '📷', noPosts: 'No messages yet. Ask anything — your GrayCo team answers here.', grayco: 'GrayCo',
     profTitle: '👤 Profile & yearly budget', company: 'Management company', yourName: 'Your name', title: 'Your title', phone: 'Phone', email: 'E-mail', reach: 'Best way to reach you',
@@ -43,7 +43,7 @@ var S = {
     urgency: '¿Qué tan pronto?', u_normal: 'Normal', u_soon: 'Pronto', u_emergency: '🚨 Emergencia', em1: '¿Entra agua, hay fuego, o alguien podría lastimarse? Llame ahora: ', em2: '. Envíe esto también.',
     photos: 'Fotos / videos', addPhotos: '📷 Agregar fotos o un video corto', photoNote: 'Hasta 8. Las fotos se achican solas; un video debe pesar menos de 4 MB.', access: 'Acceso / mejor hora', phAccess: 'p. ej. llave en la oficina, inquilino en casa después de las 3 PM',
     po: 'Número de PO', poReq: 'Número de PO (su compañía lo pide)', moveOut: 'Fecha de salida', readyBy: 'Lista para', checklist: '¿Qué necesita la unidad?', notes: 'Notas', phNotes: 'Algo más (opcional)',
-    turnTitle: '＋ Preparar unidad', workTitle: '＋ Pedir trabajo', ePreview: 'Vista previa — solo el cliente puede enviar.', eProp: 'Escoja la propiedad.', eUnit: 'Escriba la unidad.', eNeed: 'Escoja qué se necesita.', eText: 'Díganos qué necesita (unas palabras están bien).',
+    turnTitle: '＋ Preparar unidad', workTitle: '＋ Pedir trabajo', ePreview: 'Vista previa — solo el cliente puede enviar.', eProp: 'Escoja la propiedad.', eUnit: 'Escriba la unidad.', eNeed: 'Escoja qué se necesita.', ePo: 'Su compañía pide un número de PO. Escríbalo, o toque Enviar otra vez para enviarlo sin número.', eText: 'Díganos qué necesita (unas palabras están bien).',
     thanks: '✓ Gracias — GrayCo recibió su solicitud.', thanksNote: 'Alguien de nuestro equipo se comunicará con usted en breve. Puede seguirla en “Sus solicitudes”.', filesBad: 'Enviada, pero {n} archivo(s) no se enviaron — publíquelos en el tablero.',
     boardTitle: '💬 Tablero de mensajes', general: 'General', phPost: 'Escriba un mensaje…', post: 'Publicar', posting: 'Publicando…', addPhoto: '📷', noPosts: 'Todavía no hay mensajes. Pregunte lo que sea — su equipo de GrayCo contesta aquí.', grayco: 'GrayCo',
     profTitle: '👤 Perfil y presupuesto anual', company: 'Compañía administradora', yourName: 'Su nombre', title: 'Su cargo', phone: 'Teléfono', email: 'Correo', reach: 'La mejor forma de contactarle',
@@ -329,7 +329,7 @@ function reqForm(kind, propPick){
   kids.push(field(T('access'), access), field(P.billing && P.billing.poRequired ? T('poReq') : T('po'), po));
   var err = h('div', { class: 'pmx-err', role: 'alert' }), go = h('button', { type: 'button', class: 'pmx-go', id: 'pmx-send', text: T('send') });
   kids.push(err, go);
-  var sh = sheet('pmx-reqsheet', kind === 'turn' ? T('turnTitle') : T('workTitle'), kids);
+  var noPo = false, sh = sheet('pmx-reqsheet', kind === 'turn' ? T('turnTitle') : T('workTitle'), kids);
   sh.el.setAttribute('data-pmx-kind', kind);
   go.addEventListener('click', function(){
     if (busy) return; err.textContent = '';
@@ -338,6 +338,7 @@ function reqForm(kind, propPick){
     if (kind === 'turn' && unit.value.trim().length < 1) { err.textContent = T('eUnit'); unit.focus(); return; }
     if (kind === 'work' && !need.value) { err.textContent = T('eNeed'); need.focus(); return; }
     if (kind === 'work' && details.value.trim().length < 5) { err.textContent = T('eText'); details.focus(); return; }
+    if (P.billing && P.billing.poRequired && !po.value.trim() && !noPo) { noPo = true; err.textContent = T('ePo'); po.focus(); return; }   /* they told us every job needs a PO: asked once, never blocked */
     busy = true; go.disabled = true; go.textContent = T('sending');
     var pm = { type: kind, building: bld.value, unit: unit.value, access: access.value, po: po.value };
     if (kind === 'work') pm.need = need.value; else { pm.moveOut = moveOut.value; pm.readyBy = readyBy.value; pm.checklist = cks.filter(function(c){ return c.checked; }).map(function(c){ return c.value; }); }

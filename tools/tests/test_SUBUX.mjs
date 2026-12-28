@@ -90,7 +90,8 @@ const NAV = { myBids: ['jobs', '[data-bids-sw="myBids"]'], myWork: ['myJobs', '[
 async function nav(P, id){ const w = NAV[id] || [id]; await P.click('[data-nav="' + w[0] + '"]'); await sleep(500); if (w[1]) { await P.click(w[1]); await sleep(500); } }
 
 /* ── G. tap every button / link on a page (nothing destructive, nothing that signs out) ── */
-const SKIP = /^(English|Español)$|Log Out|Cerrar|Delete|Eliminar|Remove|Quitar|Not bidding|No voy|Submit Bid|Update Bid|Enviar oferta|Withdraw|Retirar|Send question|Enviar pregunta|Send to GrayCo|Enviar a GrayCo|^Send$|Enviar$|Save|Guardar|Yes|Sí,|Request more|Send the request|Install|Instalar|Edit$/;
+/* the two buttons that open GrayCo Portal (another site, not in this test's little internet) are pressed in the portal's own tests */
+const SKIP = /^(English|Español)$|All my jobs \(Portal\)|job not listed|Log Out|Cerrar|Delete|Eliminar|Remove|Quitar|Not bidding|No voy|Submit Bid|Update Bid|Enviar oferta|Withdraw|Retirar|Send question|Enviar pregunta|Send to GrayCo|Enviar a GrayCo|^Send$|Enviar$|Save|Guardar|Yes|Sí,|Request more|Send the request|Install|Instalar|Edit$/;
 async function sweep(P, kind, where, back){
   let n = 0; const bad = [];
   const labels = await P.$$eval('main button, header button, #bids-denied button, footer button', l => l.filter(e => e.offsetParent && !e.disabled).map((e, i) => ({ i, t: (e.innerText || e.getAttribute('aria-label') || e.title || '').trim().slice(0, 40) })));
