@@ -164,7 +164,7 @@ try {
   ok('1.0', keepA.length === 0, 'the admin\'s sidebar keeps RoofScout, Cordova Club, Gmail, Business Brain, Products and Large Job CRMs (only the PM role\'s day-one menu leaves them out)', '', 'missing: ' + keepA.join(', '));
   await view(A, 'admin'); await sleep(2500);
   const addBtn = await A.ev(() => { const b = [...document.querySelectorAll('button')].find(b => __vis(b) && /^\+ Add Employee$/.test(b.innerText.trim())); if (b) b.click(); return !!b; });
-  await sleep(1500);
+  await waitFor(A, () => !!(__byLabel('FULL NAME') && __byLabel('EMAIL') && __byLabel('ROLE')), null, 20000); await sleep(1500);   /* a busy computer draws the form later */
   const filled = await A.ev(([nm, em]) => {
     const n = __byLabel('FULL NAME'), e = __byLabel('EMAIL'), r = __byLabel('ROLE'), t = __byLabel('TITLE');
     if (!n || !e || !r) return { n: !!n, e: !!e, r: !!r };
