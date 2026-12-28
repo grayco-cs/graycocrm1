@@ -81,9 +81,9 @@ async function pickWeek(day){ await A.ev(d => { const e = document.querySelector
 /* 2. the duplicate-week warning */
 await pickWeek('2026-09-05');
 const dupBox = await A.ev(() => { const b = document.querySelector('#_pmDup'); return { shown: b && b.style.display !== 'none', text: b && b.textContent, end: document.querySelector('#_pmEnd').value }; });
-ok(dupBox.end === '2026-09-09', '2 any date is moved to the payroll week it falls in (Sat 9/5 → week ending Wed 9/9)', dupBox);
+ok(dupBox.end === '2026-09-16', '2 any date is moved to the pay period it falls in (every 2 weeks: Sat 9/5 → the period ending Wed 9/16)', dupBox);
 ok(dupBox.shown && /already a payroll run/.test(dupBox.text) && /Paid/.test(dupBox.text), '2 a week that already has a run shows the warning (the paid run for 9/3–9/9)', dupBox);
-await pickWeek('2026-08-26');
+await pickWeek('2026-09-02');
 ok(await A.ev(() => document.querySelector('#_pmDup').style.display === 'none'), '2 an empty week shows no warning');
 
 /* 3. add a manual week (admin, paid) through the screen */
@@ -97,10 +97,10 @@ await typeIn(A, 1, 'gross', 1000); await typeIn(A, 1, 'fed', 90); await typeIn(A
 if (SHOTS) await pa.screenshot({ path: SHOTS + '/paym_form_admin.png' });
 const nd0 = A.dialogs.length;
 await pa.locator('#_pmPaid').click(); await sleep(2500);
-let d = await disk(A); const man = d.filter(r => r.man && r.to === '2026-08-26');
-ok(man.length === 1 && man[0].status === 'paid' && man[0].n === 2, '3 saved into payrollRuns: week ending 8/26, paid, 2 lines, enteredManually', man);
-const m1 = await A.ev(async () => (await window.__GC_PAY.runs()).find(r => r.enteredManually && r.to === '2026-08-26'));
-ok(m1 && m1.from === '2026-08-20' && m1.payDate === '2026-08-28' && m1.lines[1].checkNo === 'M-1' && m1.lines[1].net === 833.5 && m1.totals.gross === 1880 && m1.checksWritten === true,
+let d = await disk(A); const man = d.filter(r => r.man && r.to === '2026-09-02');
+ok(man.length === 1 && man[0].status === 'paid' && man[0].n === 2, '3 saved into payrollRuns: period ending 9/2, paid, 2 lines, enteredManually', man);
+const m1 = await A.ev(async () => (await window.__GC_PAY.runs()).find(r => r.enteredManually && r.to === '2026-09-02'));
+ok(m1 && m1.from === '2026-08-20' && m1.payDate === '2026-09-04' && m1.lines[1].checkNo === 'M-1' && m1.lines[1].net === 833.5 && m1.totals.gross === 1880 && m1.checksWritten === true,
   '3 the run carries its week, Friday check date, check #, net and totals', m1 && { from: m1.from, pay: m1.payDate, l: m1.lines.map(L => [L.name, L.gross, L.net, L.checkNo]), t: m1.totals });
 ok(A.dialogs.slice(nd0).some(x => /entered by hand/.test(x)), '3 it says what was saved', A.dialogs.slice(nd0));
 const MAN1 = m1 && m1.id;
@@ -109,17 +109,17 @@ ok(!!cr && cr.enteredManually === true, '3 the hand-entered run reached the clou
 
 /* 4. the same week again: warned on screen and asked once more before saving */
 await toTab(A, 'run'); await pa.locator('#_pManual').click(); await sleep(1200);
-await pickWeek('2026-08-26');
+await pickWeek('2026-09-02');
 ok(await A.ev(() => /already a payroll run/.test(document.querySelector('#_pmDup').textContent || '')), '4 the run just entered is found for the same week');
 await addPerson(A, 'Avery Testworth'); await typeIn(A, 0, 'gross', 100);
 const nd1 = A.dialogs.length;
 await pa.locator('#_pmApproved').click(); await sleep(2500);
 ok(A.dialogs.slice(nd1).some(x => /^confirm: There is already a payroll run for the week/.test(x)), '4 saving asks "There is already a payroll run for the week … save another?"', A.dialogs.slice(nd1));
 d = await disk(A);
-const two = d.filter(r => r.to === '2026-08-26');
+const two = d.filter(r => r.to === '2026-09-02');
 ok(two.length === 2 && two.some(r => r.status === 'approved'), '4 only after yes is the second run saved (approved)', two);
 const MAN2 = (two.find(r => r.status === 'approved') || {}).id;
-const refused = await A.ev(() => window._gcPayManualSave({ weekEnding: '2026-08-26', status: 'approved', lines: [{ name: 'Avery Testworth', gross: 10 }] }));
+const refused = await A.ev(() => window._gcPayManualSave({ weekEnding: '2026-09-02', status: 'approved', lines: [{ name: 'Avery Testworth', gross: 10 }] }));
 ok(!refused.ok && refused.dup && refused.dup.length === 2, '4 without that yes the save is refused (the duplicate list is returned)', { ok: refused.ok, why: refused.why });
 
 /* 5. the Approvals tab: who may delete what (admin) */

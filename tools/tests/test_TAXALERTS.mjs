@@ -194,7 +194,7 @@ if (!NO_BROWSER) {
     await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw || 'pw'); await sleep(300);
     const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
     await waitFor(c, () => !!(window._gcTax && window._gcTax.state().at), null, 90000, 400);
-    await sleep(3000);
+    for (let i = 0; i < 6; i++) { await sleep(3000); if (await p.evaluate(() => !!(window._gcTax && window._gcTax.state().at)).catch(() => false)) { if (i) await sleep(2000); break; } await waitFor(c, () => !!(window._gcTax && window._gcTax.state().at), null, 60000, 400).catch(() => 0); }   /* the page loads once more right after the sign-in */
     return c;
   }
   const parse = v => typeof v === 'string' ? JSON.parse(v) : v;

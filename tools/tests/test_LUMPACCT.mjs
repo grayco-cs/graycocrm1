@@ -45,8 +45,8 @@ await C.route('**/*', async r => {
   if (u.host === 'crm.test') return r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><head><meta charset="utf-8"></head><body><main id="app"></main></body></html>' });
   if (u.host === 'sb.test' && u.pathname === '/rest/v1/gc_kv') {
     if (rq.method() === 'POST') { const x = JSON.parse(rq.postData()); KV[x.key] = x.value; return r.fulfill({ status: 201, body: '' }); }
-    const k = (u.searchParams.get('key') || '').replace(/^eq\./, '');
-    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(KV[k] !== undefined ? [{ key: k, value: KV[k] }] : []) });
+    const q = u.searchParams.get('key') || '', ks = /^in\.\(/.test(q) ? q.slice(4, -1).split(',') : [q.replace(/^eq\./, '')];   /* one key, or key=in.(a,b) */
+    return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(ks.filter(k => KV[k] !== undefined).map(k => ({ key: k, value: KV[k] }))) });
   }
   return r.fulfill({ status: 404, body: '' });
 });
