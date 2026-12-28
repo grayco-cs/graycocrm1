@@ -41,24 +41,20 @@ st.textContent = ['#gck-tabs:has([data-tab="k_cf"]) [data-tab="k_w8"]:not(.on)',
 var IN = [['acct:k_w8', 'Next 8 weeks', 'cash forecast weeks accounting'], ['acct:overview', 'Classic overview', 'accounting old overview'], ['acct:pnl', 'Classic P&L', 'profit loss accounting old'], ['acct:cctrans', 'Transactions', 'card transactions accounting'],
   ['leads:cal', 'Leads calendar', 'lead calendar bid dates'], ['leads:map', 'Leads map', 'lead map'],
   ['mkt:yearcal', 'Yearly marketing calendar', 'marketing calendar'], ['mkt:ideas', 'Marketing ideas board', 'marketing ideas'], ['mkt:socreport', 'Social report', 'marketing social report'], ['mkt:flyers', 'Neighborhood flyers', 'marketing flyer door hanger']];
-function can(k){
-  try { if (k === 'mkt') return !!(W._gcMktCanSee && W._gcMktCanSee()); var v = k === 'acct' ? 'taxcenter' : 'leads'; return !!IDS[v] && (typeof W._gcViewAllowed !== 'function' || !!W._gcViewAllowed(v)); } catch (e) { return false; }
+function can(k, sec){
+  try { if (k === 'mkt') return !!IDS.marketing && !!W._gcMkt && (W._gcMkt.state().role !== 'pm' || W._gcMktExt.PM_SECS.indexOf(sec) >= 0); var v = k === 'acct' ? 'taxcenter' : 'leads'; return !!IDS[v] && (typeof W._gcViewAllowed !== 'function' || !!W._gcViewAllowed(v)); } catch (e) { return false; }
 }
 function press(sel, n){ var b = D.querySelector(sel); if (b) { b.click(); return; } if (n > 0) setTimeout(function(){ press(sel, n - 1); }, 200); }
 function open(x){
-  var p = String(x).split(':'), k = p[0], v = p[1]; if (!can(k)) return false;
+  var p = String(x).split(':'), k = p[0], v = p[1]; if (!can(k, v)) return false;
   if (k === 'mkt') { W._gcMkt.open(v); return true; }
   W._setView(k === 'acct' ? 'taxcenter' : 'leads'); setTimeout(function(){ press(k === 'acct' ? '#gck-tabs [data-tab="' + v + '"],#gck-root .gck-mt[data-more="' + v + '"]' : '#gc-leads-hub [data-gcl-v="' + v + '"]', 40); }, 150);
   return true;
 }
-var i0 = W._gcTabVisIndex, o0 = W._gcTabVisOpen;
+var i0 = W._gcTabVisIndex;   /* a hit on one of these comes to open() below: openDom of patch TABVIS */
 W._gcTabVisIndex = function(TI){
   var l = i0 ? i0.apply(this, arguments) : TI; if (!Array.isArray(l)) return l;
-  return l.concat(IN.filter(function(x){ return can(x[0].split(':')[0]); }).map(function(x){ return { id: 'dom:tidy:' + x[0], label: x[1], aliases: [x[2]] }; }));
-};
-W._gcTabVisOpen = function(id){
-  if (!/^dom:tidy:/.test(id)) return o0 ? o0.apply(this, arguments) : false;
-  var q = D.getElementById('gc-navsearch'), r = D.getElementById('gc-navsearch-results'); if (q) q.value = ''; if (r) r.style.display = 'none'; return open(id.slice(9));
+  return l.concat(IN.filter(function(x){ var k = x[0].split(':'); return can(k[0], k[1]); }).map(function(x){ return { id: 'dom:tidy:' + x[0], label: x[1], aliases: [x[2]] }; }));
 };
 W._gcTidy = { off: off, had: function(id){ return !!IDS[id]; }, pages: function(){ return Object.keys(OFF); }, open: open };
 })(window, document);

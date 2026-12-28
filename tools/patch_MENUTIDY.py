@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """patch MENUTIDY (owner 12/27, pick 7): the duplicate and old pages are hidden from menus; search and links still open them; a start page or a pinned page stays.
-The block is tools/menutidy.js (word for word, last in the file); two small edits let 📌 Add to my tabs work on the hidden pages. Test: tools/tests/test_MENUTIDY.mjs. Idempotent."""
+The block is tools/menutidy.js (word for word, last in the file); small edits let 📌 Add to my tabs work on the hidden pages and 🔍 Search tabs open them. Test: tools/tests/test_MENUTIDY.mjs. Idempotent."""
 import os, re, sys
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); p = os.path.join(root, 'index.html'); n = 0
 t = open(p, encoding='utf-8', errors='surrogateescape', newline='').read()
@@ -8,6 +8,7 @@ R = [
  ("function pinDef(id){ for (var i = 0; i < PINNABLE.length; i++)", """[['payments', 'Payments', '💵'], ['forms', 'Forms & Docs', '📄'], ['mastercrm', 'Large Job CRMs', '🏗'], ['scopes', 'Scopes', '📋'], ['sitebook', 'Site Book', '📒'], ['quickadd', 'Quick Add', '⚡']].forEach(function(x){ PINNABLE.push([x[0], x[1], x[2], function(){ return !!(W._gcTidy && W._gcTidy.off(x[0])); }]); });   /* patch MENUTIDY: pages hidden from the menu can be pinned */
 function pinDef(id){ for (var i = 0; i < PINNABLE.length; i++)"""),
  ("inBase = d && BASE.indexOf(v) > -1;", "inBase = d && BASE.indexOf(v) > -1 && !(W._gcTidy && W._gcTidy.off(v));   /* patch MENUTIDY */"),
+ ("if (inp) inp.value = ''; if (res) res.style.display = 'none';\n  var b = domTab(id);", "if (inp) inp.value = ''; if (res) res.style.display = 'none';\n  if (/^dom:tidy:/.test(id)) return !!(W._gcTidy && W._gcTidy.open(id.slice(9)));   /* patch MENUTIDY: a page hidden from the menus */\n  var b = domTab(id);"),
 ]
 for a, b in R:
     if b in t: continue
