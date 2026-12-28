@@ -99113,7 +99113,7 @@ function setInv(id, patch){
   });
   return true;
 }
-var SR = { msg: '', bad: false, payNow: '' };
+var SR = { msg: '', bad: false, payNow: '' }, TYPED = {};
 async function renderSubs(body){
   if (!canSee()) { body.innerHTML = '<div style="' + C.card + '"><b>Payroll is for admins and the office.</b></div>'; return; }
   try { if (W._gcDavis && W._gcDavis.loadHolds) await W._gcDavis.loadHolds(); } catch (e) {}   /* patch DAVIS: check run */
@@ -99121,6 +99121,7 @@ async function renderSubs(body){
   if (!SR.date) SR.date = (dates.filter(function(d){ return d.date >= t; })[0] || dates[0]).date;
   var run = subRun(SR.date, invs(), crs, cfg, t, termsOf);
   var subs = subsList();
+  try { var foc = document.activeElement, fid = foc && body.contains(foc) && foc.getAttribute('data-srref'); if (fid) { TYPED[fid] = TYPED[fid] || {}; TYPED[fid].on = true; TYPED[fid].at = foc.selectionStart; } } catch (e) {}   /* patch RUNTYPE */
   body.innerHTML = (SR.msg ? '<div id="_srMsg" style="' + (SR.bad ? C.warn : C.ok) + '">' + esc(SR.msg) + '</div>' : '')
     + '<div style="' + C.card + '"><div style="' + C.h2 + '">🧾 Sub check run</div>'
     + '<div style="' + C.sub + '">Subs are paid as vendors (1099) — never through ADP payroll and never on the ADP file. Approved sub invoices entered by ' + DN[crs.cutoffDay] + ' are paid the next week\'s ' + DN[crs.payDay] + '. Subs set to "same as payroll" are paid on the payroll pay date instead.</div>'
@@ -99140,6 +99141,13 @@ async function renderSubs(body){
     + tbl(['Sub', 'Schedule'], subs.map(function(su){ var nm = s(su.company || su.name), t0 = termsOf({ sub: nm, type: 'sub' }), sch = schedOfTerms(t0);
         return '<tr><td style="' + C.td + '">' + esc(nm) + '</td><td style="' + C.td + '"><select data-srsched="' + esc(nm) + '" data-was="' + esc(sch) + '" style="' + C.inp + '">' + Object.keys(SUB_SCHED).filter(function(o){ return o !== 'terms' || sch === 'terms'; }).map(function(o){ return '<option value="' + o + '"' + (o === sch ? ' selected' : '') + '>' + esc(o === 'terms' ? 'Its own terms (' + t0 + ')' : SUB_SCHED[o]) + '</option>'; }).join('') + '</select></td></tr>'; }).join(''))
     + '<button data-sr="saveSched" style="' + C.btn2 + 'margin-top:8px;">Save schedules</button></div>';
+  /* patch RUNTYPE: a number typed for the next bill while this one is being saved stays in its line */
+  Array.prototype.forEach.call(body.querySelectorAll('[data-srref],[data-srvia]'), function(x){
+    var v = x.hasAttribute('data-srvia'), id = x.getAttribute(v ? 'data-srvia' : 'data-srref'), was = TYPED[id];
+    if (was && was[v ? 'via' : 'ref']) x.value = was[v ? 'via' : 'ref'];
+    x.addEventListener(v ? 'change' : 'input', function(){ (TYPED[id] = TYPED[id] || {})[v ? 'via' : 'ref'] = x.value; });
+    if (!v && was && was.on) { was.on = false; try { x.focus(); x.setSelectionRange(was.at, was.at); } catch (e) {} }
+  });
   Array.prototype.forEach.call(body.querySelectorAll('[data-sr]'), function(b){ b.onclick = function(){ srAct(b.getAttribute('data-sr'), b, body, run, crs); }; });
   var ds = body.querySelector('#_srDate'); if (ds) ds.onchange = function(){ SR.date = ds.value; SR.msg = ''; renderSubs(body); };
 }
@@ -99185,6 +99193,7 @@ async function srAct(a, b, body, run, crs){
       var sh = (run.lines.filter(function(l){ return l.id === id; })[0] || {}).amt, amt = null;
       if (via === 'bank') { var bfs = (Array.isArray(crs.bankFiles) ? crs.bankFiles : []).filter(function(f){ return f && f.date === run.date && f.paid && f.paid[id] != null; }), nf = bfs.length ? null : W._gcMoneyReview && W._gcMoneyReview.bankFile ? W._gcMoneyReview.bankFile(run, invs()) : null; amt = bfs.length ? bfs[bfs.length - 1].paid[id] : nf && nf.paid && nf.paid[id] != null ? nf.paid[id] : null; if (nf && nf.paid && nf.paid[id] == null) { SR.msg = 'The bank file does not pay this bill. Nothing was recorded.'; SR.bad = true; return renderSubs(body); } }
       var rp = await ppOf().pay(id, { shown: via === 'bank' ? null : sh, amount: amt, checkNo: ref, method: via, by: me(), more: { paidRun: run.date } });
+      if (rp.ok) delete TYPED[id];   /* patch RUNTYPE */
       SR.msg = !rp.ok ? rp.error : rp.left > 0.004 ? 'Paid ' + money(rp.amount) + '. ' + money(rp.left) + ' is still owed' + (ppOf()(ppOf().find(id)).retOnly ? ': the retainage stays held back.' : '.') : 'Marked paid.'; SR.bad = !rp.ok; return renderSubs(body);
     }
     var pp = ppOf(), b0 = pp && pp.find(id), old = !pp ? '' : pp.stale(b0, (run.lines.filter(function(l){ return l.id === id; })[0] || {}).amt); if (old) { SR.msg = old; SR.bad = true; return renderSubs(body); }   /* patch PARTPAID */
