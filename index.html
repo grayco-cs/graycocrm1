@@ -198667,13 +198667,13 @@ function drawerHtml(l){
   var edit = /<button type="button" class="b" data-d="editfull"[\s\S]*?data-d="delfull">[^<]*<\/button>/.exec(ov);
   var subp = secOf(old, /Sub bid portal/), est = secOf(old, /Estimate &amp; job|Estimate & job/);
   var notes = s(l.notes).trim();
-  return hd
+  return hd + wonNext(l)
     + (W._gcClaimWay ? W._gcClaimWay.leadBox(l) : '')   /* patch CLAIMWAY */
     + (W._gcBidCoi ? W._gcBidCoi.panel(l, bc) : '')   /* patch BIDCOI */
     + '<section class="gclu-s-status"><h4>Status</h4>' + qnBox(l.id) + (function(n){ return n ? '<div class="note gclu-lastn">Latest note: ' + esc(s(n.text).slice(0, 300)) + (n.by || n.at ? ' <i>— ' + esc([s(n.by), n.at ? new Date(n.at).toLocaleString() : ''].filter(Boolean).join(', ')) + '</i>' : '') + '</div>' : ''; })(lastNote(l))
     + reopenBar(l)   /* patch REOPENLEAD */
     + '<div class="row"><span class="kv"><span>Stage:</span></span><select data-d="stage" aria-label="Stage">' + STAGES.map(function(st){ return '<option' + (st === stageOf(l) ? ' selected' : '') + '>' + st + '</option>'; }).join('') + '</select>'
-    + '<button type="button" class="b gold" data-d="won">🏆 Won</button><button type="button" class="b red" data-d="lost">✖ Lost</button>' + (!contacted(l) && !closed(l) && !insLead(l) ? '<button type="button" class="b" data-d="contacted">✅ Contacted</button>' : '') + wonNext(l) + '</div>'
+    + '<button type="button" class="b gold" data-d="won">🏆 Won</button><button type="button" class="b red" data-d="lost">✖ Lost</button>' + (!contacted(l) && !closed(l) && !insLead(l) ? '<button type="button" class="b" data-d="contacted">✅ Contacted</button>' : '') + '</div>'
     + seBox(l)   /* patch PORTALSTAGE */
     + '<div class="row gcl-prio-row"><span class="kv"><span>Priority:</span></span> ' + prioChip(l) + ' ' + (canPrio(l) ? prioPicker(l) : '<span class="note">An admin sets the priority' + (isBidL(l) ? ' (or the estimator, on a bid)' : '') + '.</span>') + '</div>'
     + '<div class="gclu-asg"><span class="kv"><span>' + ((W._gcBidRole && W._gcBidRole.isBid(l)) ? 'Estimator' : 'Assigned to') + ':</span> <b data-gclu-assigned>' + esc(assignee(l) || 'Unassigned') + '</b></span>' + (own ? ' ' + own : '') + held + asgPre + asgRow + '</div>'
@@ -199296,14 +199296,16 @@ function drawerHtml0(l){
 function wonNext(l){
   if (stageOf(l) !== 'Won') return ''; var id = s(l.pid || l.projectId || l.convertedTo), j = null;
   try { j = arr(W._crm && W._crm.projects).filter(function(p){ return p && p.id && (id ? s(p.id) === id : s(p.leadId) === s(l.id)) && !/archiv/i.test(s(p.status)); })[0] || null; } catch (e) {}
-  return j ? '<button type="button" class="b pri" data-lw-jobopen="' + esc(j.id) + '">◫ Open the job</button>' : '<button type="button" class="b pri" data-d="convert">＋ Make it a project</button>';
+  return '<div class="row gcl-wonnext" style="padding:10px 16px 0">' + (j ? '<button type="button" class="b pri" data-lw-jobopen="' + esc(j.id) + '">◫ Open the job</button>' : '<button type="button" class="b pri" data-d="convert">＋ Make it a project</button>') + '</div>';
 }
 /* patch DRAWERTOP2: a window opened from the drawer (or while it is open) stands in front of it; the class does nothing once the drawer is gone */
 var ONTOP = null;
 function windowsOnTop(){
   if (ONTOP || typeof MutationObserver !== 'function' || !D.body) return;
   var up = function(n){ try { if (!n.isConnected || !D.getElementById('gcl-drawer')) return; [n].concat([].slice.call(n.children || [], 0, 4)).forEach(function(x){ var c = W.getComputedStyle(x); if (c.position !== 'fixed' || c.display === 'none' || (+c.zIndex || 0) >= 100130) return; var q = x.getBoundingClientRect(); if (q.width > 280 && q.height > 140) x.classList.add('gcl-ontop'); }); } catch (e) {} };
-  ONTOP = new MutationObserver(function(L){ if (!D.getElementById('gcl-drawer')) return; L.forEach(function(r){ [].forEach.call(r.addedNodes, function(n){ if (n.nodeType !== 1 || /^gcl-(drawer|shade)$/.test(n.id) || /^(SCRIPT|STYLE|LINK)$/.test(n.tagName)) return; up(n); later(function(){ up(n); }, 250); }); }); });
+  var K = null; try { var g = new MutationObserver(function(){}), n0 = g._n || g; K = n0.constructor; while (K && Object.getPrototypeOf(K) && Object.getPrototypeOf(K) !== Function.prototype) K = Object.getPrototypeOf(K); if (g.disconnect) g.disconnect(); } catch (e) {}   /* the browser's own watcher: the page's shared one waits until nobody taps, the window would stay behind the grey for 2 seconds */
+  if (typeof K !== 'function' || !K.prototype || !K.prototype.observe) K = MutationObserver;
+  ONTOP = new K(function(L){ if (!D.getElementById('gcl-drawer')) return; L.forEach(function(r){ [].forEach.call(r.addedNodes, function(n){ if (n.nodeType !== 1 || /^gcl-(drawer|shade)$/.test(n.id) || /^(SCRIPT|STYLE|LINK)$/.test(n.tagName)) return; up(n); later(function(){ up(n); }, 250); }); }); });
   ONTOP.observe(D.body, { childList: true });
 }
 function openDrawer(id){

@@ -25,7 +25,9 @@ var ONTOP = null;
 function windowsOnTop(){
   if (ONTOP || typeof MutationObserver !== 'function' || !D.body) return;
   var up = function(n){ try { if (!n.isConnected || !D.getElementById('gcl-drawer')) return; [n].concat([].slice.call(n.children || [], 0, 4)).forEach(function(x){ var c = W.getComputedStyle(x); if (c.position !== 'fixed' || c.display === 'none' || (+c.zIndex || 0) >= 100130) return; var q = x.getBoundingClientRect(); if (q.width > 280 && q.height > 140) x.classList.add('gcl-ontop'); }); } catch (e) {} };
-  ONTOP = new MutationObserver(function(L){ if (!D.getElementById('gcl-drawer')) return; L.forEach(function(r){ [].forEach.call(r.addedNodes, function(n){ if (n.nodeType !== 1 || /^gcl-(drawer|shade)$/.test(n.id) || /^(SCRIPT|STYLE|LINK)$/.test(n.tagName)) return; up(n); later(function(){ up(n); }, 250); }); }); });
+  var K = null; try { var g = new MutationObserver(function(){}), n0 = g._n || g; K = n0.constructor; while (K && Object.getPrototypeOf(K) && Object.getPrototypeOf(K) !== Function.prototype) K = Object.getPrototypeOf(K); if (g.disconnect) g.disconnect(); } catch (e) {}   /* the browser's own watcher: the page's shared one waits until nobody taps, the window would stay behind the grey for 2 seconds */
+  if (typeof K !== 'function' || !K.prototype || !K.prototype.observe) K = MutationObserver;
+  ONTOP = new K(function(L){ if (!D.getElementById('gcl-drawer')) return; L.forEach(function(r){ [].forEach.call(r.addedNodes, function(n){ if (n.nodeType !== 1 || /^gcl-(drawer|shade)$/.test(n.id) || /^(SCRIPT|STYLE|LINK)$/.test(n.tagName)) return; up(n); later(function(){ up(n); }, 250); }); }); });
   ONTOP.observe(D.body, { childList: true });
 }
 """ + A4)
