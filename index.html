@@ -289471,7 +289471,7 @@ function open(tab){
 }
 function close(){ if (UI.el) { UI.el.remove(); UI.el = null; } }
 D.addEventListener('click', function(e){
-  var t = e.target && e.target.closest ? e.target.closest('#gc-il [data-il], #gc-il [data-il-tab], #gc-il-btn, #gc-il-btn2, #gc-il-unclear [data-k]') : null; if (!t) { if (e.target && e.target.id === 'gc-il') close(); return; }
+  var t = e.target && e.target.closest ? e.target.closest('#gc-il [data-il], #gc-il [data-il-tab], #gc-il-btn, #gc-il-btn2, #gc-il-unclear [data-k]') : null; if (!t) { if (e.target && e.target.id === 'gc-il') close(); else if (e.target && /^(Client|Sub|Supplier) Invoices \(\d+\)$/.test(s(e.target.textContent))) { ST.call(W, paint, 60); ST.call(W, paint, 400); } return; }
   if (t.id === 'gc-il-btn' || t.id === 'gc-il-btn2') { open('links'); return; }
   if (t.hasAttribute('data-k')) { var nm = t.getAttribute('data-name'), k = t.getAttribute('data-k'); try { if (W._gcSupplierInv && W._gcSupplierInv.setKind) W._gcSupplierInv.setKind(nm, k); else { var o = overrides(); o[low(nm)] = k; lsSet('gc_payee_kind', JSON.stringify(o)); } } catch (x) {} retab(); return; }
   if (t.hasAttribute('data-il-tab')) { UI.tab = t.getAttribute('data-il-tab'); render(); return; }
