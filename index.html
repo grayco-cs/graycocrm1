@@ -355190,7 +355190,7 @@ function ready(){
   try { if (!(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email())) return false; var g = D.getElementById('gc-auth-email'); if (g && g.getClientRects().length) return false; } catch (e) { return false; }
   if (!fn(W._setView) || !W._crm || !Array.isArray(W._crm.users) || !W._crm.users.length) return false;
   if (!W._gcMeNow) { var ad = false; try { ad = !!(W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) {} if (!ad) return false; }
-  if (field()) return !!D.querySelector('#_gcJobPick, #_gcJobDash') || !!W.__gcLinkLate;   /* the phone's own Home comes up first */
+  if (field()) return !!D.querySelector('#_gcJobPick, #_gcJobDash') || !!W.__gcLinkLate || W.performance.now() > 45000;   /* the phone's own Home comes up first; open for a while = Home was there, the person is on another page */
   return true;
 }
 function open(w){

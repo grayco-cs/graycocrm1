@@ -9,7 +9,11 @@ import os, sys
 path = sys.argv[1] if len(sys.argv) > 1 else 'index.html'
 if os.path.isdir(path): path = os.path.join(path, 'index.html')
 src = open(path, encoding='utf-8').read()
+OLDREADY = "|| !!W.__gcLinkLate;   /* the phone's own Home comes up first */"
+NEWREADY = "|| !!W.__gcLinkLate || W.performance.now() > 45000;   /* the phone's own Home comes up first; open for a while = Home was there, the person is on another page */"
 if '__GC_PATCH_LINKOPEN__' in src:
+    if src.count(OLDREADY) == 1:   # the first form waited 15 seconds when a full page was open on the phone
+        open(path, 'w', encoding='utf-8').write(src.replace(OLDREADY, NEWREADY)); print('patched LINKOPEN (full page on the phone)'); sys.exit(0)
     print('already patched'); sys.exit(0)
 BLOCK = r'''<script id="gc-patch-linkopen">
 /* __GC_PATCH_LINKOPEN__ — a tap on a notification / text / e-mail link opens the screen it names (tools/patch_LINKOPEN.py) */
@@ -37,7 +41,7 @@ function ready(){
   try { if (!(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email())) return false; var g = D.getElementById('gc-auth-email'); if (g && g.getClientRects().length) return false; } catch (e) { return false; }
   if (!fn(W._setView) || !W._crm || !Array.isArray(W._crm.users) || !W._crm.users.length) return false;
   if (!W._gcMeNow) { var ad = false; try { ad = !!(W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) {} if (!ad) return false; }
-  if (field()) return !!D.querySelector('#_gcJobPick, #_gcJobDash') || !!W.__gcLinkLate;   /* the phone's own Home comes up first */
+  if (field()) return !!D.querySelector('#_gcJobPick, #_gcJobDash') || !!W.__gcLinkLate || W.performance.now() > 45000;   /* the phone's own Home comes up first; open for a while = Home was there, the person is on another page */
   return true;
 }
 function open(w){
