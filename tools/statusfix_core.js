@@ -40,7 +40,7 @@ function stampChanged(key, list, now, seedOnly){
     if (prev && prev[id] !== undefined && prev[id] !== g){ var h = past[id] || (past[id] = { u:'', g:[] }), back = h.u && h.g.indexOf(g) >= 0 && String(r.updatedAt || '') < h.u; h.g = [prev[id]].concat(h.g.filter(function(x){ return x !== prev[id]; })).slice(0, 3); if (back){ stats.kept++; continue; } }   /* patch PULLTYPE: an earlier copy written back by a read that began before the change: nobody's change */
     if (seedOnly || !prev){ if (past[id]) past[id].u = String(r.updatedAt || ''); continue; }                 /* first write seen here: the baseline, not a change */
     if (prev[id] === g){ stats.kept++; continue; }   /* unchanged: keeps the stamp of its last real change */
-    var was = Date.parse(r.updatedAt || ''); r.updatedAt = was >= Date.parse(now) ? new Date(was + 1).toISOString() : now;   /* patch JOBCLOCK: every list, not only bills */   /* patch PAYFIT: a changed bill is never stamped earlier than the copy it changes (saved by a computer whose clock is fast): the change did not leave this computer */
+    var was = Date.parse(r.updatedAt || ''); r.updatedAt = was >= Date.parse(now) || (was > 0 && W.__GC_BACKSAVE__ === true) ? new Date(was + 1).toISOString() : now;   /* patch BACKSAVE: the refresh's own write is never "now" */   /* patch JOBCLOCK: every list, not only bills */   /* patch PAYFIT: a changed bill is never stamped earlier than the copy it changes (saved by a computer whose clock is fast): the change did not leave this computer */
     if (!r.savedAt) r.savedAt = now; n++; if (past[id]) past[id].u = String(r.updatedAt || '');
   }
   LAST[key] = next; stats.writes++; stats.stamped += n;
