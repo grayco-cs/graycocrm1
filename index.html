@@ -174313,6 +174313,15 @@ var DEST = [
   ['appt', '📅 New appointment'], ['lead', '➕ New lead'], ['expense', '🧾 Expense note']   /* SPEAKTILE: the tiles' own records */
 ];
 var DNAME = {}; DEST.forEach(function(d){ DNAME[d[0]] = d[1]; });
+/* __GC_PATCH_VOICEDEST__ — a superintendent and an Assistant PM: no customer portal post and no company announcement (the server refuses both from them) */
+function vnNoAsk(){
+  var r = ''; try { r = String((W._gcRP && typeof W._gcRP.role === 'function' && W._gcRP.role()) || (W._gcMeUser && (W._gcMeUser() || {}).role) || '').trim(); } catch (e) {}
+  if (/admin|owner|office|book|account/i.test(r)) return false;
+  try { if (W._gcIAmApm && W._gcIAmApm()) return true; } catch (e) {}
+  return /(^|[^a-z])apm([^a-z]|$)|assistant\s*(p\.?\s*m\b|project\s*manager)/i.test(r) || /^(superintendent|field supervisor)$/i.test(r) || (/super|\bsupt\b/i.test(r) && !/assistant|project manager/i.test(r));
+}
+function vnMay(k){ return !(k === 'portal' || k === 'announce') || !vnNoAsk(); }
+function vnDests(){ return DEST.filter(function(d){ return vnMay(d[0]); }); }
 var AI2DEST = { note: 'note', board: 'board', todo: 'todo', change_order: 'co', schedule: 'schedule', customer_update: 'portal', daily_log: 'log', message: 'message', announcement: 'announce', appointment: 'appt', lead: 'lead', expense: 'expense', schedule_work: 'sched', my_schedule: 'mine' };   /* SPEAKTILE: */
 var CAPS = null;
 function caps(){ if (CAPS) return Promise.resolve(CAPS); return fn('voice-intake?caps=1', null, 'GET').then(function(j){ CAPS = { ai: !!j.ai, transcribe: !!j.transcribe }; return CAPS; }, function(){ return { ai: false, transcribe: false }; }); }
@@ -174363,12 +174372,12 @@ function openMic(pid, preset){
   var ov = D.createElement('div'); ov.id = '_gcMicOv'; ov.className = 'gcautai-ov'; ov.setAttribute('data-gc-keep', '1');
   var jobs = myJobs(); if (pid && !jobs.some(function(p){ return String(p.id) === pid; }) && proj(pid)) jobs.unshift(proj(pid));
   var sel = { note: true };
-  if (preset && preset.dest) { sel = {}; sel[preset.dest] = true; }
+  if (preset && preset.dest && vnMay(preset.dest)) { sel = {}; sel[preset.dest] = true; }
   ov.innerHTML = '<div class="gcautai-sheet" role="dialog" aria-label="Voice note">' +
     '<div class="gcautai-h"><b>🎤 Voice note</b><button class="gcautai-x" id="_gcMicInbox" style="display:none">📥 E-mailed notes</button><button class="gcautai-x" id="_gcMicX" aria-label="Close">✕</button></div>' +
     '<div class="gcautai-l">Job</div><select class="gcautai-sel" id="_gcMicJob"><option value="">— No job —</option>' +
     jobs.map(function(p){ return '<option value="' + esc(p.id) + '"' + (String(p.id) === pid ? ' selected' : '') + '>' + esc(p.name) + (p.autoPO ? ' · PO ' + esc(p.autoPO) : '') + '</option>'; }).join('') + '</select>' +
-    '<div class="gcautai-l">Send to</div><div class="gcautai-chips" id="_gcMicDest">' + DEST.map(function(d){ return '<button class="gcautai-chip' + (sel[d[0]] ? ' on' : '') + '" data-d="' + d[0] + '">' + esc(d[1]) + '</button>'; }).join('') + '</div>' +
+    '<div class="gcautai-l">Send to</div><div class="gcautai-chips" id="_gcMicDest">' + vnDests().map(function(d){ return '<button class="gcautai-chip' + (sel[d[0]] ? ' on' : '') + '" data-d="' + d[0] + '">' + esc(d[1]) + '</button>'; }).join('') + '</div>' +
     '<div id="_gcMicWhoWrap" style="display:none"><div class="gcautai-l">For</div><select class="gcautai-sel" id="_gcMicWho"><option value="">Me (' + esc(myName()) + ')</option>' +
     peopleNames().filter(function(n){ return low(n) !== low(myName()); }).map(function(n){ return '<option>' + esc(n) + '</option>'; }).join('') + '<option value="__office">The office</option></select></div>' +
     '<button class="gcautai-rec" id="_gcMicRec">🎤 Tap to talk</button>' +
@@ -174504,14 +174513,14 @@ function showActions(ov, r){
     if (!jsel.querySelector('option[value="' + CSS.escape(String(r.jobId)) + '"]') && proj(r.jobId)) { var o = D.createElement('option'); o.value = r.jobId; o.textContent = proj(r.jobId).name; jsel.appendChild(o); }
     jsel.value = r.jobId; note = '🔎 Job found in what you said: ' + ((proj(r.jobId) || {}).name || r.jobId) + ' — change it above if that is wrong.';
   }
-  var acts = arr(r.actions).map(function(a, i){ return { id: 'a' + i, dest: AI2DEST[a.type] || 'note', text: s(a.text), assignee: s(a.assignee), due: s(a.due), price: a.price, scope: s(a.scope), scheduleItem: s(a.scheduleItem), newDate: s(a.newDate), ai: a }; });   /* SPEAKTILE: + the AI's fields */
+  var acts = arr(r.actions).map(function(a, i){ return { id: 'a' + i, dest: vnMay(AI2DEST[a.type]) && AI2DEST[a.type] || 'note', text: s(a.text), assignee: s(a.assignee), due: s(a.due), price: a.price, scope: s(a.scope), scheduleItem: s(a.scheduleItem), newDate: s(a.newDate), ai: a }; });   /* SPEAKTILE: + the AI's fields */
   acts = vsAfterAI(ov, acts);   /* patch VOICESCHED */
   if (!acts.length) { manualActions(ov); return; }
   /* the chips follow what the AI picked */
   ov.querySelectorAll('#_gcMicDest [data-d]').forEach(function(b){ var d = b.getAttribute('data-d'); var on = acts.some(function(a){ return a.dest === d; }); ov.__state.sel[d] = on; b.classList.toggle('on', on); });
   renderActs(ov, acts, note || (r.summary ? '✨ ' + r.summary : ''));
 }
-function destOpts(cur){ return DEST.concat([['schedule', '🗓 Schedule change']]).map(function(d){ return '<option value="' + d[0] + '"' + (d[0] === cur ? ' selected' : '') + '>' + esc(d[1]) + '</option>'; }).join(''); }
+function destOpts(cur){ return vnDests().concat([['schedule', '🗓 Schedule change']]).map(function(d){ return '<option value="' + d[0] + '"' + (d[0] === cur ? ' selected' : '') + '>' + esc(d[1]) + '</option>'; }).join(''); }
 function renderActs(ov, acts, note){
   acts.sort(function(a, b){ return (VS_CARD[b.dest] ? 1 : 0) - (VS_CARD[a.dest] ? 1 : 0); });   /* patch VOICESCHED: 📅 / 👤 first */
   ov.__state.actions = acts;
