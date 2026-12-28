@@ -1545,7 +1545,7 @@ function dnForm(box, paper){
     field(t('dnClass'), sel('taxClass', [['', t('dnPick')]].concat(DN_CLASSES.map(function(c){ return [c, c]; })))), field(t('dnAddr'), inp('address', { maxlength: '200' })),
     field(t('dnTinType'), sel('tinType', [['ein', 'EIN'], ['ssn', 'SSN']])),
     field(t('dnTin'), inp('tin', { type: 'password', inputmode: 'numeric', maxlength: '11', autocomplete: 'off', 'data-dn-tin': '1' })), h('div', { class: 'muted', style: 'font-size:13px', text: t('dnTinWhy') }),
-    field(t('dnSign'), inp('signName', { maxlength: '80' })), field(t('dnSignDate'), inp('signDate', { type: 'date', value: new Date().toISOString().slice(0, 10) }))
+    field(t('dnSign'), inp('signName', { maxlength: '80' })), field(t('dnSignDate'), inp('signDate', { type: 'date', value: todayYmd() }))
   ] : [
     field(t('dnInsurer'), inp('insurer', { maxlength: '100' })), field(t('dnGlPol'), inp('glPolicy', { maxlength: '60' })), field(t('dnGlEach'), inp('glEach', { inputmode: 'decimal' })), field(t('dnGlAgg'), inp('glAgg', { inputmode: 'decimal' })),
     field(t('dnWcPol'), inp('wcPolicy', { maxlength: '60' })), field(t('dnWcEach'), inp('wcEach', { inputmode: 'decimal' })), field(t('dnAutoPol'), inp('autoPolicy', { maxlength: '60' })), field(t('dnAutoCsl'), inp('autoCsl', { inputmode: 'decimal' })),

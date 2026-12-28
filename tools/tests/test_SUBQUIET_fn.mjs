@@ -157,7 +157,9 @@ Object.assign(HUB, {
 });
 const realEq = HUB.eq; HUB.eq = (k, v) => [k, v];
 const BM = require(FN + '/_lib/bidmail.js');
-const acc = await BM.accepted({ id: 'J1', title: 'Demo Clinic' }, 'bidder@demo.test', false);
+const notWon = await BM.accepted({ id: 'J1', title: 'Demo Clinic' }, 'bidder@demo.test', false);
+ok('F1a their bid was picked but we have not won the job: nothing goes to them (owner 12/23, patch AWARDWON)', notWon.sent === false && notWon.held === true && HMAIL.length === 0, notWon);
+const acc = await BM.accepted({ id: 'J1', title: 'Demo Clinic', status: 'won' }, 'bidder@demo.test', false);
 ok('F1 bid site: "your bid was accepted" (award) → e-mailed + in the portal', acc.sent === true && HMAIL.length === 1 && W.portal.some(p => p.step === 'sn:award'), { acc, HMAIL });
 HMAIL.length = 0; W.portal = [];
 const won = await BM.result({ id: 'J1', title: 'Demo Clinic' }, 'won');

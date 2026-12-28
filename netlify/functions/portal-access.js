@@ -117,7 +117,8 @@ function arr(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (
 function ymd(v){
   if (!v) return '';
   if (typeof v === 'number') { const d = new Date(v > 1e12 ? v : v * 1000); return isNaN(d) ? '' : d.toISOString().slice(0, 10); }
-  const t = s(v); if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
+  const t = s(v); if (/T\d\d:\d\d.*(?:Z|[+-]\d\d:?\d\d)$/i.test(t) && !/T00:00:00(?:\.0+)?(?:Z|\+00:?00)$/i.test(t)) return require('./_lib/memday.js').day(0, t);   /* a moment, not a date: its day in Memphis (after 6 PM the server's own day is already tomorrow) */
+  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
   const d = new Date(t); return isNaN(d) ? '' : d.toISOString().slice(0, 10);
 }
 function norm(v){ return low(v).replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim(); }
