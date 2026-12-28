@@ -189,6 +189,9 @@ It fires the event `gc:leads-changed`.
 - **Bids.** `netlify/functions/_lib/bidsites.js` holds the added sites; one reader (`kind: 'rows'`) reads tables, cards and notice lists, each site gives only
   its few lines of rules. A site with a new `rev` is looked at quietly the first time: leads yes, alerts no. A bid that is not clearly building
   work is kept with "Check" on it; vehicles, food and software stay out. After any change to the list run `python3 tools/patch_LEADSTEP.py --list`.
+- **The Daily News.** The first look reads 16 papers back (three weeks), after that the day's paper, the one before and last Friday's. The City of Memphis
+  weekly notice holds many bids: each building one becomes its own lead (`cityLot`). MLGW, Shelby County and City jobs come in this way before any sign-up.
+- **Dates.** The day the work must be finished, or a pre-bid meeting alone, is never shown as the bid date (`firstDue`): no bid date printed = blank.
 - **Planned projects.** `_lib/planscan-sources.json` (a place may have more than one page: `also`; `rev` = quiet first look; `ocr` = scanned agendas) and
   `_lib/planscan-near.js` (city project maps, Downtown Memphis, EDGE, airport, Board of Regents). Same Sunday run, same list.
 - **Permits.** `_lib/permits-near.js`: state construction stormwater permits (Fayette, Tipton, Shelby; DeSoto), State Fire Marshal plan review, Germantown
