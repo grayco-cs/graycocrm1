@@ -157067,12 +157067,20 @@ function linkSheet(sb, back){
         '<button type="button" class="gcsub-btn r" data-l="revoke">Turn the link off</button>' : '<button type="button" class="gcsub-btn g" data-l="create">Make the link</button>') + '</div>' +
       '<div class="gcsub-muted">One link per sub company. Turning it off ends every phone signed in with it at once.</div>';
   }
-  api({ action: 's-link', subId: sb.id }).then(function(r){ paint(r.data.url || '', r.data); });
+  /* __GC_PATCH_SUBLINKSAY__ — the private link stays with the office and the PM; anybody on the job may still e-mail it to the sub */
+  function sayNo(r){
+    var no = r.status === 403;
+    sh.body.innerHTML = '<div class="gcsub-note">' + esc(no ? 'The office or the PM looks after the link itself. ' + (sb.email ? 'You can e-mail it to the sub from here.' : 'This sub has no e-mail on file. Ask the office to add it, then the link can be e-mailed.') : ((r.data && r.data.error) || 'Could not check the link.')) + '</div>' +
+      '<div class="gcsub-cta">' + (no ? (sb.email ? '<button type="button" class="gcsub-btn g" data-l="email">✉️ E-mail it to ' + esc(sb.email) + '</button>' : '') : '<button type="button" class="gcsub-btn g" data-l="again">Try again</button>') + '</div>';
+  }
+  function look(){ return api({ action: 's-link', subId: sb.id }).then(function(r){ if (r.ok) paint(r.data.url || '', r.data); else sayNo(r); }); }
+  look();
   sh.body.addEventListener('click', function(e){
     var b = e.target.closest('[data-l]'); if (!b || b.tagName === 'A') return;
     var l = b.getAttribute('data-l');
     if (l === 'copy') { var u = (sh.body.querySelector('.gcsub-note b') || {}).textContent; if (u) copy(u); return; }
     b.disabled = true;
+    if (l === 'again') return look();
     if (l === 'create') return api({ action: 's-link', subId: sb.id, op: 'create' }).then(function(r){ b.disabled = false; if (r.ok) { paint(r.data.url, {}); sync(); } else toast(r.data.error, true); });
     if (l === 'email') return api({ action: 's-link-send', subId: sb.id }).then(function(r){ b.disabled = false; toast(r.ok ? 'E-mailed to ' + sb.email : (r.data.error || 'Not sent'), !r.ok); if (r.ok) sync(); });
     if (l === 'revoke') { if (!window.confirm('Turn off ' + sb.name + '\'s portal link? Their phones are signed out at once.')) { b.disabled = false; return; }
@@ -157519,6 +157527,7 @@ function subsTick(){
       b.disabled = true;
       if (act === 'send-link') return (sb && sb.email ? api({ action: 's-link-send', subId: id }) : api({ action: 's-link', subId: id, op: 'create' })).then(function(r){
         b.disabled = false;
+        if (r.status === 403 && sb && !sb.email) return linkSheet(sb);   /* patch SUBLINKSAY */
         if (!r.ok) { toast(r.data.error || 'Not sent', true); return; }
         if (r.data.sent) toast('Portal link e-mailed to ' + sb.email);
         else linkSheet(sb);
@@ -313352,11 +313361,11 @@ function sendLink(subId, btn){
   api({ action: 's-link-send', subId: subId }).then(function(r){ if (btn) btn.disabled = false; toast(r.ok ? 'Portal link e-mailed to ' + sb.email : (r.data.error || 'Not sent'), !r.ok); checkLink(subId, true); });
 }
 function copyLink(subId){
-  var h = H();
+  var h = H(), why = '';
   api({ action: 's-link', subId: subId }).then(function(r){
     if (r.ok && r.data.url) return r.data.url;
-    return api({ action: 's-link', subId: subId, op: 'create' }).then(function(x){ return x.ok ? x.data.url : ''; });
-  }).then(function(u){ if (!u) return toast('Could not make the link.', true); if (h && h.copy) h.copy(u); LINKS[subId] = null; checkLink(subId, true); });
+    return api({ action: 's-link', subId: subId, op: 'create' }).then(function(x){ why = s(x.data && x.data.error); return x.ok ? x.data.url : ''; });
+  }).then(function(u){ if (!u) return toast(why || 'Could not make the link.', true);   /* patch SUBLINKSAY: the reason */ if (h && h.copy) h.copy(u); LINKS[subId] = null; checkLink(subId, true); });
 }
 var LAST_PREVIEW = null;
 function openPreview(body, label){
