@@ -35,7 +35,7 @@ function build(data, extra, today){
     if (dd > 30) late30[pidOf(r)] = (late30[pidOf(r)] || 0) + bal;
   });
   /* jobs at risk */
-  const spent = {}; { const K = require('../../../onesource-core.js').cost, j = K.jobs(K.rows({ expenses: extra.expenses, invoices: C.listOf(data, ['invs', 'invoices']) })); Object.keys(j).forEach(function(k){ spent[k] = j[k].total; }); }   /* patch ONECOST: the job cost every screen shows */
+  const spent = {}; { const K = require('../../../onesource-core.js').cost, j = K.jobs(K.rows({ expenses: extra.expenses, register: extra.gcAcctRegister, invoices: C.listOf(data, ['invs', 'invoices']) })); Object.keys(j).forEach(function(k){ spent[k] = j[k].total; }); }   /* patch ONECOST: the job cost every screen shows */
   const risk = [];
   projects.forEach(function(p){
     if (!/active|progress|approved|scheduled|contract|on_hold|hold/.test(low(p.status))) return;
@@ -71,7 +71,7 @@ async function run(opts){
   const C = A.core(), now = opts.now != null ? opts.now : Date.now(), c = A.central(now);
   if (c.wd !== 'Mon' && !opts.anyDay) return { ok: true, skipped: 'not Monday' };
   const data = await C.crmData(true);
-  const extra = await C.kvRead(['expenses', 'payrollRuns', 'gc_sub_approvals', C.AQ_KEY]);
+  const extra = await C.kvRead(['expenses', 'gcAcctRegister', 'payrollRuns', 'gc_sub_approvals', C.AQ_KEY]);
   const sc = build(data, extra, c.ymd);
   /* OWNWEEK (owner 12/9: "routine e-mails: no e-mail to Owners … summarized in the Friday update"): the admins without the Owner tier
      (the Executive tier keeps it); the numbers go into the Owners' Friday update */

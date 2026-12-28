@@ -336,6 +336,7 @@ function norm(d){
     invs: listOf(d, ['invs', 'invoices']),
     cos: listOf(d, ['cos', 'changeOrders']).filter(function(c){ return c.deleted !== true; }),
     expenses: arr(d.expenses).filter(function(x){ return x.deleted !== true && x._deleted !== true; }),
+    register: arr(d.gcAcctRegister),   /* patch ONECOST: the bank lines, for a job's cost */
     docs: arr(d.projectDocs),
     estimates: arr(d.estimates).filter(function(e){ return !e.deleted && !e.isTemplate; }),
     subs: arr(d.subs),
@@ -434,7 +435,7 @@ function costJobs(c){
 }
 var cost = { rows: costRows, jobs: costJobs, paid: costPaid, amount: costAmt, on: costOn, gate: costGate };
 function jobCostTotal(D, p){
-  if (!D.__cost) D.__cost = costJobs(costRows({ expenses: D.expenses, invoices: D.invs }));
+  if (!D.__cost) D.__cost = costJobs(costRows({ expenses: D.expenses, register: D.register, invoices: D.invs }));
   return (D.__cost[s(p.id)] || { total: 0 }).total;
 }
 function payOff(p){ var sh = p && (p.portalShow || p.portalSections); return !!(sh && sh.pay === false); }

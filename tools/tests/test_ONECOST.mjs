@@ -21,7 +21,7 @@ Object.assign(T, await A.ev(async ids => {
   const m = window._gcAcctModel({ range: { from: '2026-01-01', to: '2026-12-31' }, basis: 'accrual' }), jr = k => (m.jobs.rows.find(x => x.pid === k) || {}).cost; put('Accounting: Job Profit', k => jr(k) === undefined ? (m.jobs.rows.find(x => x.pid === k) || {}).costs : jr(k)); put('Accounting: P&L by job', k => (m.pnl.jobs.find(x => x.pid === k) || { cost: 0 }).cost);
   put('Dashboard / year P&L', k => window._gcYearMoney.costs(2026, [p(k)])); put('Job costing', k => window._gcDP2.jc.compute(p(k)).actual); put('Expense inbox: Job P&L', k => window._gcExp2.jobPL(k).spent); put('Phone: job money', k => window._gcFpMoney.of(p(k)).costs);
   const jp = {}; for (const k of ids) jp[k] = (await window._gcJobPnL(k)).costs.total; put('Profit & loss by job', k => jp[k]);
-  put('Data check rule', k => { const c = window.GCOneSrc; return c.jobCostTotal ? c.jobCostTotal({ expenses: window._crm.expenses, invs: window._crm.invoices, projects: P }, p(k)) : NaN; });
+  put('Data check rule', k => { const c = window.GCOneSrc; return c.jobCostTotal ? c.jobCostTotal({ expenses: window._crm.expenses, register: window._crm.gcAcctRegister, invs: window._crm.invoices, projects: P }, p(k)) : NaN; });
   window.__probe = o; return o; }, Object.keys(WANT)));
 /* 2. what the screens say */
 await A.ev(() => { const f = window._gcJobMoneyTiles; window.__tiles = {}; const w = function (j, kt) { const t = f.apply(this, arguments); if (j && j.id) window.__tiles[j.id] = { spent: kt.spent, tiles: t.map(x => [x.l, String(x.v), x.h || '']) }; return t; }; for (const k in f) w[k] = f[k]; window._gcJobMoneyTiles = w; });

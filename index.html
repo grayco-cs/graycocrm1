@@ -84716,7 +84716,7 @@ W._gcPartPaid = now;
 <script>
 /* ===== GrayCo Cost Verification — confirm all job costs before complete/pay ===== */
 (function(){
-  function money(n){ return '$'+Math.round(parseFloat(n)||0).toLocaleString(); }
+  function money(n){ n=parseFloat(n)||0; return (n<0?'-$':'$')+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
   function isAdminLike(){ try{ var me=localStorage.getItem('grayco_user')||''; var u=(window._crm&&window._crm.users)||[]; var mu=u.find(function(x){return x&&(x.email===me||x.name===me);}); return !!(mu&&(String(mu.payType||'').toLowerCase()==='owner'||mu.role==='Admin'||/office/i.test(mu.role||''))); }catch(e){ return false; } }
 
   window._gcOpenCostVerify = function(jobId){
@@ -84732,9 +84732,9 @@ W._gcPartPaid = now;
     // Categorize expenses (materials, CC, fees, other)
     function catOf(e){ var c=(e.category||e.cat||'').toLowerCase(); if(/material/.test(c))return 'Materials'; if(/companycam|cc|photo/.test(c))return 'CompanyCam'; if(/fee|permit|dump|fuel|gas/.test(c))return 'Fees'; if(/labor|payroll/.test(c))return 'Labor'; return e.category||e.cat||'Other'; }
     /* patch MONEYSAME: the total and its list from the one job cost rule; a sub or supplier bill and its own cost line are one cost */
-    var byCat={}, subTotal=0, supTotal=0, bills={}; invoices.forEach(function(iv){ if(iv&&(iv.type==='sub'||iv.type==='supplier')) bills[iv.id]=iv; });
-    var totalCosts=window._gcJobCostsSync(jobId, function(r, a){ var b=r.subInvId?bills[r.subInvId]:(bills[r.id]===r?r:null);
-      if(b&&b.type==='supplier') supTotal+=a; else if(b||r.subInvId) subTotal+=a; else { var k=catOf(r); byCat[k]=(byCat[k]||0)+a; } });
+    var byCat={}, subTotal=0, supTotal=0, jc=window._gcJobCost(jobId), totalCosts=jc.total;   /* patch ONECOST: the count every screen uses */
+    window._gcJobCostRows(jobId).forEach(function(x){ var b=x.bill;
+      if(b&&b.type==='supplier') supTotal+=x.amt; else if(b||x.e.subInvId) subTotal+=x.amt; else { var k=catOf(x.v||x.e); byCat[k]=(byCat[k]||0)+x.amt; } });
 
     var ov=document.createElement('div');
     ov.style.cssText='position:fixed;inset:0;z-index:100006;background:rgba(6,12,20,0.93);display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto;-webkit-overflow-scrolling:touch;font-family:Inter,-apple-system,sans-serif;';
@@ -84757,6 +84757,7 @@ W._gcPartPaid = now;
     Object.keys(byCat).forEach(function(k){ html+='<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0;"><span style="color:#cbd5e1;">'+k+'</span><span style="color:#e2e8f0;font-weight:700;">'+money(byCat[k])+'</span></div>'; });
     html+='<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0;border-top:1px solid #1e3a5f;margin-top:4px;"><span style="color:#cbd5e1;">Subcontractors</span><span style="color:#e2e8f0;font-weight:700;">'+money(subTotal)+'</span></div>';
     if(supTotal) html+='<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0;"><span style="color:#cbd5e1;">Suppliers</span><span style="color:#e2e8f0;font-weight:700;">'+money(supTotal)+'</span></div>';
+    if(jc.waiting) html+='<div style="display:flex;justify-content:space-between;font-size:13px;padding:5px 0;"><span style="color:#f0c451;">Waiting for approval, not counted yet</span><span style="color:#f0c451;font-weight:700;">'+money(jc.waiting)+'</span></div>';
     html+='<div style="display:flex;justify-content:space-between;font-size:14px;padding:8px 0 0;border-top:1px solid #1e3a5f;margin-top:6px;"><span style="color:#fff;font-weight:800;">Projected profit</span><span style="color:'+(profit>=0?'#22c55e':'#ef4444')+';font-weight:800;">'+money(profit)+'</span></div>';
     html+='</div>';
 
@@ -198798,6 +198799,7 @@ function mount(){
     try { if (rsoOn()) W._gcRSO.close(); } catch (e) {}
   }
   syncUI();   /* patch HOT2: whose view (and View as) */
+  if (W.__GC_D7_WANT__) { var d7w = Date.now() - W.__GC_D7_WANT__ < 20000; W.__GC_D7_WANT__ = 0; if (d7w) { clearFilters(); UI.d7 = true; UI.v = 'list'; } }   /* patch FIVENUM: come from "Bids due": a fresh visit starts with no filter, so it is set here */
   if (W.__GC_PJ_WANT__) { if (Date.now() - W.__GC_PJ_WANT__ > 20000) W.__GC_PJ_WANT__ = 0; else if (pjOk()) { W.__GC_PJ_WANT__ = 0; UI.v = 'permits'; } }   /* PERMTAB2: an old Permitted jobs link (just now) */
   if (UI.v === 'boards') { UI.v = 'board'; saveUI(); }   /* patch LEADPERF-2: no Bid boards tab (⚙ Lead settings) */
   var a = anchor(); if (!a || !a.parentElement) return;
@@ -199854,7 +199856,7 @@ W._gcLeadsHubKit = { all: function(){ return rawLeads().filter(function(l){ retu
   imported: importedL, archived: archivedL, shut: shut, stageOf: stageOf, value: value, isAdmin: isAdmin,
   me: function(){ return myName() || myEmail(); }, receivedMs: function(l){ return receivedMs(l) || born(l); }, typeOf: typeOf,   /* patch LCLEAN */
   coiRow: function(l){ var r = lcRow(l); return { role: r.role, pk: r.pk, bc: lcBidCell(l, r, lcGcGroups()) }; } };   /* patch BIDCOI */
-W._gcLeadsHub = { kit: W._gcLeadsHubKit, redraw: redraw, open: openDrawer, close: closeDrawer, moveStage: moveStage, markContacted: markContacted, patchLead: patchLead, unassigned: unassignedCount, ui: function(){ return UI; }, scopeFromEstimate: scopeFromEstimate, scopeFromLines: scopeFromLines, xactFor: xactFor, sweep: sweepPortal, autoAssign: autoAssignBids, autoState: function(id){ var l = id ? leads().filter(function(x){ return x.id === id; })[0] : null; return { busy: AUTO_BUSY, tries: AUTO_TRIES, at: AUTO_AT, last: AUTO_LAST, lead: l ? { assignee: assignee(l), bid: isBidL(l), shut: shut(l), updatedAt: l.updatedAt } : null }; }, isBid: isBidL, bidsDue: function(){ return model().cnt.d7; }, showBidsDue: function(){ clearFilters(); UI.d7 = true; UI.v = 'list'; saveUI(); if (W._setView) W._setView('leads'); redraw(); later(function(){ var b = D.querySelector('#gc-leads-tabs [data-gc-tab="leads"]'), w = D.getElementById('gc-leads-tabs'); if (b && w && w.getAttribute('data-tab') !== 'leads') b.click(); redraw(); }, 400); },   /* patch FIVENUM: the page's own "Due in 7 days" box */
+W._gcLeadsHub = { kit: W._gcLeadsHubKit, redraw: redraw, open: openDrawer, close: closeDrawer, moveStage: moveStage, markContacted: markContacted, patchLead: patchLead, unassigned: unassignedCount, ui: function(){ return UI; }, scopeFromEstimate: scopeFromEstimate, scopeFromLines: scopeFromLines, xactFor: xactFor, sweep: sweepPortal, autoAssign: autoAssignBids, autoState: function(id){ var l = id ? leads().filter(function(x){ return x.id === id; })[0] : null; return { busy: AUTO_BUSY, tries: AUTO_TRIES, at: AUTO_AT, last: AUTO_LAST, lead: l ? { assignee: assignee(l), bid: isBidL(l), shut: shut(l), updatedAt: l.updatedAt } : null }; }, isBid: isBidL, bidsDue: function(){ return model().cnt.d7; }, showBidsDue: function(){ clearFilters(); UI.d7 = true; UI.v = 'list'; saveUI(); W.__GC_D7_WANT__ = Date.now(); if (W._setView) W._setView('leads'); redraw(); later(function(){ var b = D.querySelector('#gc-leads-tabs [data-gc-tab="leads"]'), w = D.getElementById('gc-leads-tabs'); if (b && w && w.getAttribute('data-tab') !== 'leads') b.click(); redraw(); }, 400); },   /* patch FIVENUM: the page's own "Due in 7 days" box */
   picker: openPicker, canAssign: canAssignAll, assign: assign,   /* patch ASSIGNFIX B */ filtered: function(){ return filtered().map(function(l){ return l.id; }); } };
 var n0 = 0;
 function tick(){ try { if (D.hidden) return; css(); mount(); luTick(); navBadge(); if (view() === 'leads') loadEsts(); if (view() === 'leads' && ++n0 % 20 === 3) sweepPortal(); } catch (e) { warn(e); } }
