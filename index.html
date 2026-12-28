@@ -9345,7 +9345,7 @@ function mmFence(input, init, u){
 }
 /* … and only the functions that serve him (soc / mkt / mkt2 / referral and the public marketing doors): every other staff
    function refuses him anyway — answered here at once, so his page makes no refused calls (they were ~25 a load) */
-var MM_FNS = { soc: 1, mkt: 1, mkt2: 1, referral: 1, 'mkt-public': 1, go: 1, 'track-call': 1, 'website-intake': 1, fieldwatch: 1, 'claude-proxy': 1, bootwatch: 1, 'site-edit': 1 };   /* patch BOOTWATCH; patch WEBEDIT: + site-edit */
+var MM_FNS = { soc: 1, mkt: 1, mkt2: 1, referral: 1, 'mkt-public': 1, go: 1, 'track-call': 1, 'website-intake': 1, fieldwatch: 1, 'claude-proxy': 1, bootwatch: 1, 'site-edit': 1, 'mkt-connect': 1, 'gcal-oauth': 1, 'mkt-plan': 1, 'mkt-trends': 1 };   /* patch BOOTWATCH; patch WEBEDIT: + site-edit; patch MMDOORS: + the Connect, Monthly plan and Trends pages */
 function mmFnRefused(u){ var n = ''; try { n = new URL(u, location.href).pathname.split('/')[3] || ''; } catch (e) {} return MM_FNS[n] === 1 ? null : mmAnswer(403, '{"ok":false,"error":"Not part of the Marketing Manager profile."}'); }
 function mmFeedDrop(d){
   try {
