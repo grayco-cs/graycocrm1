@@ -197580,6 +197580,7 @@ function css(){
     '.gcl-map{display:grid;grid-template-columns:minmax(220px,1fr) 2fr;gap:10px}.gcl-map ul{list-style:none;margin:0;padding:0;max-height:440px;overflow:auto;background:#fff;border:1px solid #e3e1f0;border-radius:10px}.gcl-map li{padding:8px;border-bottom:1px solid #f0eef8;cursor:pointer;font-size:13px}.gcl-map li.on{background:#ede9fe}.gcl-map iframe{width:100%;height:440px;border:0;border-radius:10px;background:#eee}',
     '.gcl-classic{display:flex;align-items:center;gap:8px;margin:12px 0 6px;font:700 13px Arial;color:#555}.gcl-classic button{border:1px solid #d6d3ea;background:#fff;border-radius:8px;padding:5px 10px;cursor:pointer;font:700 12px Arial}',
     'body.gcl-noclassic #gc-la-set,body.gcl-noclassic .gcl-classic-body{display:none!important}',
+    'body:has(#gcl-drawer) .gcl-ontop{z-index:100130!important}',   /* patch DRAWERTOP2 */
     'body:has(#gcl-drawer) #gcsys-modal{z-index:100120!important}body:has(#gcl-drawer) #gcbp-modal{z-index:100130!important}',   /* patch DRAWERTOP: in front of the lead's drawer they were opened from */
     '#gcl-drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);background:#fff;z-index:100100;box-shadow:-8px 0 30px rgba(0,0,0,.18);overflow-y:auto;font:14px Arial,sans-serif;color:#1b1640}',
     '#gcl-shade{position:fixed;inset:0;background:rgba(15,10,40,.35);z-index:100099}',
@@ -198672,7 +198673,7 @@ function drawerHtml(l){
     + '<section class="gclu-s-status"><h4>Status</h4>' + qnBox(l.id) + (function(n){ return n ? '<div class="note gclu-lastn">Latest note: ' + esc(s(n.text).slice(0, 300)) + (n.by || n.at ? ' <i>— ' + esc([s(n.by), n.at ? new Date(n.at).toLocaleString() : ''].filter(Boolean).join(', ')) + '</i>' : '') + '</div>' : ''; })(lastNote(l))
     + reopenBar(l)   /* patch REOPENLEAD */
     + '<div class="row"><span class="kv"><span>Stage:</span></span><select data-d="stage" aria-label="Stage">' + STAGES.map(function(st){ return '<option' + (st === stageOf(l) ? ' selected' : '') + '>' + st + '</option>'; }).join('') + '</select>'
-    + '<button type="button" class="b gold" data-d="won">🏆 Won</button><button type="button" class="b red" data-d="lost">✖ Lost</button>' + (!contacted(l) && !closed(l) && !insLead(l) ? '<button type="button" class="b" data-d="contacted">✅ Contacted</button>' : '') + '</div>'
+    + '<button type="button" class="b gold" data-d="won">🏆 Won</button><button type="button" class="b red" data-d="lost">✖ Lost</button>' + (!contacted(l) && !closed(l) && !insLead(l) ? '<button type="button" class="b" data-d="contacted">✅ Contacted</button>' : '') + wonNext(l) + '</div>'
     + seBox(l)   /* patch PORTALSTAGE */
     + '<div class="row gcl-prio-row"><span class="kv"><span>Priority:</span></span> ' + prioChip(l) + ' ' + (canPrio(l) ? prioPicker(l) : '<span class="note">An admin sets the priority' + (isBidL(l) ? ' (or the estimator, on a bid)' : '') + '.</span>') + '</div>'
     + '<div class="gclu-asg"><span class="kv"><span>' + ((W._gcBidRole && W._gcBidRole.isBid(l)) ? 'Estimator' : 'Assigned to') + ':</span> <b data-gclu-assigned>' + esc(assignee(l) || 'Unassigned') + '</b></span>' + (own ? ' ' + own : '') + held + asgPre + asgRow + '</div>'
@@ -199291,6 +199292,20 @@ function drawerHtml0(l){
     /* activity */
     + '<section><h4>🕘 Activity</h4><ul class="tl">' + (tl.length ? tl.slice(0, 40).map(function(h){ return '<li>' + (h.html || esc(h.t)) + (h.n > 1 ? ' <span class="gcl-xn" data-gcl-xn="' + h.n + '" title="The same line was saved ' + h.n + ' times — shown once" style="font:700 11px Arial;color:#475569;background:#e2e8f0;border-radius:8px;padding:0 6px">×' + h.n + '</span>' : '') /* PRIODUP */ + ' <i>' + (h.at ? esc(new Date(h.at).toLocaleString()) : '') + (h.by ? ' · ' + esc(h.by) : '') + '</i></li>'; }).join('') : '<li>Nothing yet.</li>') + '</ul></section>';
 }
+/* patch WONNEXT: a won lead shows its next step */
+function wonNext(l){
+  if (stageOf(l) !== 'Won') return ''; var id = s(l.pid || l.projectId || l.convertedTo), j = null;
+  try { j = arr(W._crm && W._crm.projects).filter(function(p){ return p && p.id && (id ? s(p.id) === id : s(p.leadId) === s(l.id)) && !/archiv/i.test(s(p.status)); })[0] || null; } catch (e) {}
+  return j ? '<button type="button" class="b pri" data-lw-jobopen="' + esc(j.id) + '">◫ Open the job</button>' : '<button type="button" class="b pri" data-d="convert">＋ Make it a project</button>';
+}
+/* patch DRAWERTOP2: a window opened from the drawer (or while it is open) stands in front of it; the class does nothing once the drawer is gone */
+var ONTOP = null;
+function windowsOnTop(){
+  if (ONTOP || typeof MutationObserver !== 'function' || !D.body) return;
+  var up = function(n){ try { if (!n.isConnected || !D.getElementById('gcl-drawer')) return; [n].concat([].slice.call(n.children || [], 0, 4)).forEach(function(x){ var c = W.getComputedStyle(x); if (c.position !== 'fixed' || c.display === 'none' || (+c.zIndex || 0) >= 100130) return; var q = x.getBoundingClientRect(); if (q.width > 280 && q.height > 140) x.classList.add('gcl-ontop'); }); } catch (e) {} };
+  ONTOP = new MutationObserver(function(L){ if (!D.getElementById('gcl-drawer')) return; L.forEach(function(r){ [].forEach.call(r.addedNodes, function(n){ if (n.nodeType !== 1 || /^gcl-(drawer|shade)$/.test(n.id) || /^(SCRIPT|STYLE|LINK)$/.test(n.tagName)) return; up(n); later(function(){ up(n); }, 250); }); }); });
+  ONTOP.observe(D.body, { childList: true });
+}
 function openDrawer(id){
   var l = leads().filter(function(x){ return x.id === id; })[0]; if (!l) return;
   if (!appOkS(l)) { appNoteS(); return; }   /* APPLEADS: a bid hidden in the app — a short note, no error */
@@ -199299,6 +199314,7 @@ function openDrawer(id){
   UI.open = id; css();
   var d = D.getElementById('gcl-drawer');
   if (!d) {
+    windowsOnTop();
     var sh = D.createElement('div'); sh.id = 'gcl-shade'; sh.setAttribute('data-gc-keep', '1'); sh.onclick = closeDrawer; D.body.appendChild(sh);
     d = D.createElement('div'); d.id = 'gcl-drawer'; d.setAttribute('data-gc-keep', '1'); d.setAttribute('role', 'dialog'); d.setAttribute('aria-label', 'Lead'); D.body.appendChild(d);
     d.addEventListener('click', drawerClick); d.addEventListener('change', drawerChange);
@@ -294282,6 +294298,7 @@ function notePaint(){
 function noteSoon(){ ST.call(W, notePaint, 50); ST.call(W, notePaint, 600); }
 SI.call(W, notePaint, 1000);
 function openJobId(pid){
+  try { if (D.getElementById('gcl-drawer') && W._gcLeadsHub && W._gcLeadsHub.close) W._gcLeadsHub.close(); } catch (e) {}   /* patch WONNEXT: the job, not the lead lying over it */
   try { if (D.documentElement.classList.contains('_fieldmode') && typeof W._gcJobDashboard === 'function') W._gcJobDashboard(pid);
     else if (typeof W._gcGoToTaskJob === 'function') W._gcGoToTaskJob(pid, ''); else if (typeof W._navToJob === 'function') W._navToJob(pid); else if (typeof W._gcOpenJobProfile === 'function') W._gcOpenJobProfile(pid); else if (W._setView) W._setView('projects'); } catch (e) {}
 }
@@ -319639,7 +319656,7 @@ function bigWhy(rows, total, kind){
 function dedWhy(rows){ return K.clean(rows).some(function(r){ return r.ded && r.need; }) ? 'Deductible: none on file (or less than the deposit) — type the homeowner\'s deductible balance in its row. 📤 Send waits until it is filled.' : ''; }
 function sendWhy(rows, total, kind){ return bigWhy(rows, total, kind) || dedWhy(rows); }
 function warnHtml(name, plan){ if (name !== 'quick' && name !== 'builder') return ''; var w = sendWhy(plan && plan.rows, plan && plan.total, plan && plan.kind); return w ? '<div class="pswarn" data-ps-warn role="alert">⚠ ' + esc(w) + '</div>' : ''; }
-function short(d){ return K.rowText(d, false); }
+function short(d){ return d && d.v == null && d.type == null && s(d.label) ? s(d.label) : K.rowText(d, false); }   /* patch PLANTILE: a ready-made plan's payment has its own words */
 
 /* ── the editor (builder panel, quick form, job card) ── */
 var HOSTS = {};

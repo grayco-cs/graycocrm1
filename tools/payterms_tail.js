@@ -133,7 +133,7 @@ function bigWhy(rows, total, kind){
 function dedWhy(rows){ return K.clean(rows).some(function(r){ return r.ded && r.need; }) ? 'Deductible: none on file (or less than the deposit) — type the homeowner\'s deductible balance in its row. 📤 Send waits until it is filled.' : ''; }
 function sendWhy(rows, total, kind){ return bigWhy(rows, total, kind) || dedWhy(rows); }
 function warnHtml(name, plan){ if (name !== 'quick' && name !== 'builder') return ''; var w = sendWhy(plan && plan.rows, plan && plan.total, plan && plan.kind); return w ? '<div class="pswarn" data-ps-warn role="alert">⚠ ' + esc(w) + '</div>' : ''; }
-function short(d){ return K.rowText(d, false); }
+function short(d){ return d && d.v == null && d.type == null && s(d.label) ? s(d.label) : K.rowText(d, false); }   /* patch PLANTILE: a ready-made plan's payment has its own words */
 
 /* ── the editor (builder panel, quick form, job card) ── */
 var HOSTS = {};
