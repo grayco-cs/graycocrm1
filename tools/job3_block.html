@@ -166,7 +166,7 @@ function one(b, c, r, older){
   if (isO(c._fe) && isO(r._fe)) { var fe = Object.assign({}, c._fe); Object.keys(r._fe).forEach(function(f){ if (!fe[f] || ts(r._fe[f] && r._fe[f].at) >= ts(fe[f] && fe[f].at)) fe[f] = r._fe[f]; }); o = Object.assign({}, o, { _fe: fe }); }
   if (bare(o) === bare(c)) { N.theirs++; return c; }
   if (bare(o) === bare(r)) return r;
-  o = Object.assign({}, o); o.updatedAt = o.savedAt = new Date(Math.max(Date.now(), at(c) + 1, at(r) + 1)).toISOString();
+  o = Object.assign({}, o); o.updatedAt = o.savedAt = new Date(Math.max(at(c), at(r)) + 1).toISOString();   /* patch JOINTIME: not "now": a save made while this one was on its way is newer */
   N.merged++; N.log.push([o.updatedAt, idOf(r)]); if (N.log.length > 40) N.log.shift();
   return o;
 }
@@ -208,7 +208,7 @@ var api = W._gcJob3 = {
       if (!row || row.key !== KEY) return; var v = row.value, tx = false; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return; } tx = true; } if (!Array.isArray(v)) return;
       var ch = false, out = v.map(function(r){ var id = idOf(r), c = id && (C[id] || (cloud ? null : SEEN[id])), b = id && BASE[id]; if (id) P[id] = r; if (!c || !b) return r;
         var r0 = r; try { r = catchUp(id, b, c, r); } catch (e) { r = r0; }
-        if (r !== r0) { ch = true; M[id] = 1; N.caught = (N.caught || 0) + 1; if (same(b, c) && r === b) return c; if (r !== b) { r = Object.assign({}, r); r.updatedAt = r.savedAt = new Date(Math.max(Date.now(), at(c) + 1)).toISOString(); } }
+        if (r !== r0) { ch = true; M[id] = 1; N.caught = (N.caught || 0) + 1; if (same(b, c) && r === b) return c; if (r !== b) { r = Object.assign({}, r); r.updatedAt = r.savedAt = new Date(Math.max(at(c), at(r0), at(b)) + 1).toISOString(); } }
         var older = !(at(c) > at(b)); if ((older && at(b) - at(c) > 600000) || same(c, r) || same(c, b)) return r;   /* patch SENDLESS: by content, not by the clock alone; a much older copy is an old copy */
         try { var o = one(b, c, r, older); if (o !== r) { ch = true; M[id] = 1; } return o; } catch (e) { return r; } });
       if (ch) row.value = tx ? JSON.stringify(out) : out;

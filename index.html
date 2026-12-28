@@ -4634,7 +4634,7 @@ function one(b, c, r, older){
   if (isO(c._fe) && isO(r._fe)) { var fe = Object.assign({}, c._fe); Object.keys(r._fe).forEach(function(f){ if (!fe[f] || ts(r._fe[f] && r._fe[f].at) >= ts(fe[f] && fe[f].at)) fe[f] = r._fe[f]; }); o = Object.assign({}, o, { _fe: fe }); }
   if (bare(o) === bare(c)) { N.theirs++; return c; }
   if (bare(o) === bare(r)) return r;
-  o = Object.assign({}, o); o.updatedAt = o.savedAt = new Date(Math.max(Date.now(), at(c) + 1, at(r) + 1)).toISOString();
+  o = Object.assign({}, o); o.updatedAt = o.savedAt = new Date(Math.max(at(c), at(r)) + 1).toISOString();   /* patch JOINTIME: not "now": a save made while this one was on its way is newer */
   N.merged++; N.log.push([o.updatedAt, idOf(r)]); if (N.log.length > 40) N.log.shift();
   return o;
 }
@@ -4676,7 +4676,7 @@ var api = W._gcJob3 = {
       if (!row || row.key !== KEY) return; var v = row.value, tx = false; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return; } tx = true; } if (!Array.isArray(v)) return;
       var ch = false, out = v.map(function(r){ var id = idOf(r), c = id && (C[id] || (cloud ? null : SEEN[id])), b = id && BASE[id]; if (id) P[id] = r; if (!c || !b) return r;
         var r0 = r; try { r = catchUp(id, b, c, r); } catch (e) { r = r0; }
-        if (r !== r0) { ch = true; M[id] = 1; N.caught = (N.caught || 0) + 1; if (same(b, c) && r === b) return c; if (r !== b) { r = Object.assign({}, r); r.updatedAt = r.savedAt = new Date(Math.max(Date.now(), at(c) + 1)).toISOString(); } }
+        if (r !== r0) { ch = true; M[id] = 1; N.caught = (N.caught || 0) + 1; if (same(b, c) && r === b) return c; if (r !== b) { r = Object.assign({}, r); r.updatedAt = r.savedAt = new Date(Math.max(at(c), at(r0), at(b)) + 1).toISOString(); } }
         var older = !(at(c) > at(b)); if ((older && at(b) - at(c) > 600000) || same(c, r) || same(c, b)) return r;   /* patch SENDLESS: by content, not by the clock alone; a much older copy is an old copy */
         try { var o = one(b, c, r, older); if (o !== r) { ch = true; M[id] = 1; } return o; } catch (e) { return r; } });
       if (ch) row.value = tx ? JSON.stringify(out) : out;
@@ -11387,6 +11387,16 @@ var made = new WeakMap();
 /* patch DOCDEL: an older copy of the job files (a sync, a paper being filed) never brings a deleted document back; Restore lifts the mark first */
 window._gcLiveRows = function(key, l){ try{ if(!Array.isArray(l)) return l; var d = window._gcxDeadIds ? window._gcxDeadIds(key) : {}, x = window._gcApplyTombstoneFilter ? window._gcApplyTombstoneFilter(key, l) : l;
   x = x.filter(function(r){ return !(r && r.id != null && d[r.id]); }); return x.length === l.length ? l : x; }catch(e){ return l; } };
+/* patch JOBCLOCK: a record changed on this screen a moment ago, on top of a copy saved by a computer whose clock is ahead, gets a time 1 ms past that copy's: with the older time it was taken for an old copy
+   (a photo or a word on a bill stayed on this device and never reached the office) */
+function pastCopy(out, prev){
+  try{
+    if(!Array.isArray(out) || !Array.isArray(prev) || out === prev) return out; var n = Date.now(), was = null, now = new Date(n).toISOString();
+    for(var i = 0; i < out.length; i++){ var r = out[i]; if(!r || typeof r !== 'object' || r === prev[i] || typeof r.updatedAt !== 'string') continue; var u = Date.parse(r.updatedAt); if(!(u <= n && n - u < 3000)) continue;
+      if(!was){ was = new Map(); for(var j = 0; j < prev.length; j++){ var q = prev[j]; if(q && typeof q === 'object' && String(q.updatedAt || '') > now) was.set(idOf(q), q); } } if(!was.size) return out;
+      var p = was.get(idOf(r)), t = p && p !== r ? Date.parse(p.updatedAt) : 0; if(t > u && t > n) r.updatedAt = new Date(t + 1).toISOString(); }
+  }catch(e){} return out;
+}
 window.__gcSafeSetter = function(name, raw){
   if(typeof raw !== 'function' || !KEY_OF[name]) return raw;
   if(raw.__gcSafe) return raw;
@@ -11394,6 +11404,7 @@ window.__gcSafeSetter = function(name, raw){
   var w = function(v){
     var G = name === '_setProjects' && typeof window.__gcJobGuard === 'function' ? window.__gcJobGuard : null;   /* patch CCMATCH: never a second copy of a job */
     var N = typeof window.__gcNoDupes === 'function' ? window.__gcNoDupes : null;   /* patch NODUPES */ /* never a second copy of any record, after the job guard */
+    if(typeof v === 'function'){ var cv = v; v = function(prev){ return pastCopy(cv(prev), prev); }; arguments[0] = v; }   /* patch JOBCLOCK */
     if(G){ if(typeof v === 'function'){ var fv = v; v = function(prev){ return G(fv(prev)); }; } else if(Array.isArray(v)) v = G(v); }
     if(N){ if(typeof v === 'function'){ var nv = v; v = function(prev){ return N(name, nv(prev), prev); }; } else if(Array.isArray(v)) v = N(name, v, null); }
     if(name === '_setProjectDocs'){ var dv = v; v = typeof dv === 'function' ? function(prev){ return window._gcLiveRows('projectDocs', dv(prev)); } : window._gcLiveRows('projectDocs', dv); return w2.call(this, v); }   /* patch DOCDEL */
@@ -13025,7 +13036,7 @@ function stampChanged(key, list, now, seedOnly){
     if (prev && prev[id] !== undefined && prev[id] !== g){ var h = past[id] || (past[id] = { u:'', g:[] }), back = h.u && h.g.indexOf(g) >= 0 && String(r.updatedAt || '') < h.u; h.g = [prev[id]].concat(h.g.filter(function(x){ return x !== prev[id]; })).slice(0, 3); if (back){ stats.kept++; continue; } }   /* patch PULLTYPE: an earlier copy written back by a read that began before the change: nobody's change */
     if (seedOnly || !prev){ if (past[id]) past[id].u = String(r.updatedAt || ''); continue; }                 /* first write seen here: the baseline, not a change */
     if (prev[id] === g){ stats.kept++; continue; }   /* unchanged: keeps the stamp of its last real change */
-    var was = Date.parse(r.updatedAt || ''); r.updatedAt = /^inv(s|oices)$/.test(key) && was >= Date.parse(now) ? new Date(was + 1).toISOString() : now;   /* patch PAYFIT: a changed bill is never stamped earlier than the copy it changes (saved by a computer whose clock is fast): the change did not leave this computer */
+    var was = Date.parse(r.updatedAt || ''); r.updatedAt = was >= Date.parse(now) ? new Date(was + 1).toISOString() : now;   /* patch JOBCLOCK: every list, not only bills */   /* patch PAYFIT: a changed bill is never stamped earlier than the copy it changes (saved by a computer whose clock is fast): the change did not leave this computer */
     if (!r.savedAt) r.savedAt = now; n++; if (past[id]) past[id].u = String(r.updatedAt || '');
   }
   LAST[key] = next; stats.writes++; stats.stamped += n;
@@ -136175,7 +136186,7 @@ function stampChanged(k, list){
       var u = String(r.updatedAt||'');
       if(prev[id].g !== g && u === prev[id].u && person){            /* changed by a person, not stamped: stamp it */
         now = now || new Date().toISOString();
-        var was = /^inv(s|oices)$/.test(k) ? Date.parse(u) || 0 : 0;   /* patch PAYFIT (2): a changed bill is never stamped earlier than it was */
+        var was = Date.parse(u) || 0;   /* patch JOBCLOCK: every list */   /* patch PAYFIT (2): a changed bill is never stamped earlier than it was */
         try{ r.updatedAt = was >= Date.parse(now) ? new Date(was + 1).toISOString() : now; }catch(e){}
       } else if(prev[id].g === g && u !== prev[id].u && prev[id].u && u > prev[id].u){
         /* the same record, re-stamped without a change (the "stamp every row on a save" sweeps): it keeps
