@@ -194,7 +194,7 @@ function settle(){
     /* the approval center redraws its whole card when the count changes (after every decision): that wiped the customer e-mails,
        and patch AP2 put them back up to a second later — the list vanished and came back. The same list goes back at once, where
        it was (AP2 then updates it in place, as for any change) */
-    if (!sec && KEEP.sec && KEEP.page === p && !KEEP.sec.isConnected) {
+    if (!sec && KEEP.sec && KEEP.page === p && !KEEP.sec.isConnected && !p.__aps /* patch MKTEITHER: the page in sections has every card itself; an old plain list put back here never changed again */) {
       var ref = KEEP.afterPill ? card.querySelector(':scope > [data-gc-appr-total]') : null;
       ref = ref ? ref.nextSibling : (card.children[2] || null);
       card.insertBefore(KEEP.sec, ref); sec = KEEP.sec; S.kept++;

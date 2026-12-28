@@ -416,9 +416,9 @@ function napCheck(row, addr, today){
      (the office gets a "posting tomorrow" list to pause or edit). Flagged drafts go to the office; negative review
      replies go to the office AND the admins. The CRM only SUGGESTS the next stage; a person moves it (logged). */
 var ASTAGES = [
-  { v: 1, l: 'Stage 1 — Admin checks everything', d: 'Every marketing draft (posts, Google Business posts, review replies, newsletter, door hangers, before/after) waits for an admin.' },
-  { v: 2, l: 'Stage 2 — Office approves', d: 'The office approves. Admins get a Friday digest of what went out, plus anything flagged: a 1–3★ review reply, a post that mentions price, insurance or a customer, the monthly newsletter, any new template.' },
-  { v: 3, l: 'Stage 3 — Autopilot', d: 'Template types an admin already approved post by themselves at their time, after a 24-hour veto window (the office gets a "posting tomorrow" list to pause or edit). Flagged drafts go to the office; negative review replies go to the office and the admins.' }
+  { v: 1, l: 'Stage 1 — Admin checks everything', d: 'Review replies, the newsletter, campaigns and door hangers wait for an admin. A post waits for an admin or the Marketing Manager: the first yes sends it.' },
+  { v: 2, l: 'Stage 2 — Office approves', d: 'The office approves. Admins get a Friday digest of what went out, plus anything flagged: a 1–3★ review reply, the monthly newsletter, any new template. A post waits for an admin, the office or the Marketing Manager: the first yes sends it.' },
+  { v: 3, l: 'Stage 3 — Autopilot', d: 'Campaigns of a template an admin already approved go out by themselves at their time, after a 24-hour veto window (the office gets a "posting tomorrow" list to pause or edit). Flagged drafts go to the office; negative review replies go to the office and the admins. A post still waits for a yes from an admin or the Marketing Manager.' }
 ];
 var CONTENT_KINDS = { social_post: 1, soc_week: 1, mkt_campaign: 1, mkt_neighbor: 1, review_reply: 1, mkt_addraft: 1 };
 function stageCfg(c){

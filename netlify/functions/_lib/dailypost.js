@@ -53,11 +53,11 @@ function usedMap(posts){
 function freeOn(m, k, day){ return !arr(m[k]).some(function(d){ return gap(d, day) < GAP_DAYS; }); }
 function lastOn(m, k){ return arr(m[k]).slice().sort().pop() || ''; }
 
-/* the photos a draft may take by itself: ⭐ by a person, or the job itself was turned on for marketing. (The picker on the calendar shows the whole
+/* the photos a draft may take by itself: ⭐ by a person, or a good one of any job (owner 12/28), but none of a job whose customer asked us not to. (The picker on the calendar shows the whole
    marketing list; those need a person's tap.) */
 function autoPhotos(P){
   const jobs = {}; arr(P.data && P.data.projects).forEach(function(p){ if (p && p.id) jobs[s(p.id)] = p; });
-  const can = function(x, q){ if (!x.jobOk || !jobs[x.jobId]) return false; const j = MP().jobPhotoOk(P.doc, jobs[x.jobId]); return j.ok && (x.starred || (j.explicit && q(x.mk))); };
+  const can = function(x, q){ if (!x.jobOk || !jobs[x.jobId]) return false; return !x.asked && (x.starred || q(x.mk)); };
   const ok = function(x){ return can(x, MP().qualityOk); };
   const okBefore = function(x){ return can(x, function(m){ return !!m && !m.faces && !m.plates && m.sharp !== false; }); };   /* a "before" is not pretty; it only has to be clear, with nobody and no car plate in it */
   const tag = function(x){ const j = jobs[x.jobId]; return Object.assign({}, x, { job: j, svc: SC.serviceOf(j) || '', city: MP().cityOf(j) || '' }); };

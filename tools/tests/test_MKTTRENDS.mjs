@@ -168,7 +168,7 @@ if (typeof ex === 'function') {
 ok(TT.trendTimed({}, [{ trendTimed: true }]) && !TT.trendTimed({}, [{}]), 'trend-timed week detected');
 const doc = { perms: {} }, prj = [{ id: 'J1' }];
 const vb = TT.videoBlock(doc, prj, [{ videoRef: 'sb:crm-files/v.mp4', jobId: 'J1', jobName: 'Oak St job' }]);
-ok(/Customer OK'd marketing use/.test(vb), 'video of a customer property blocked without the job\'s OK');
+ok(vb === '', 'video of any job may be used, no customer OK needed (owner 12/28, patch MKTEITHER)');
 doc.perms.job_J1 = { marketing: true };
 ok(TT.videoBlock(doc, prj, [{ videoRef: 'v.mp4', jobId: 'J1' }]) === '' && TT.videoBlock({}, [], [{ videoRef: 'team.mp4' }]) === '', 'with the OK (or no job) the video may be approved');
 const mktSrc = fs.readFileSync(path.join(SRC, '_lib', 'mkt.js'), 'utf8');
@@ -229,7 +229,7 @@ const VIEW = { ok: true, role: 'admin', trends: (() => { const t = TT.build(I2);
   log: [{ id: 'chg1', what: 'applied', at: '2026-12-07T16:00:00Z', by: 'Ann Owner', campaign: 'GrayCo LSA', before: { budgetMicros: 50000000, schedule: [] }, after: { budgetMicros: 50000000, schedule: cut.change.schedule.to } }],
   trendTimes: null, adsNote: 'Connect Google Ads for automatic spend (and to apply approved LSA changes).' };
 const POSTS = { ok: true, trendTimes: { on: true, soc: { mon: '09:00', wed: '10:00', fri: '08:00' }, evidence: ['Mon 9 AM–12 PM: 41% of that day\'s leads'] }, social: { facebook: false, instagram: false, gbp: false, tiktok: false },
-  posts: [{ id: 'p1', title: 'Before / after — roof', status: 'waiting', scheduleAt: '2026-12-16T16:00:00Z', networks: ['facebook', 'instagram'], trendTimed: true, video: true, jobId: 'J1', jobName: 'Oak St roof', needsConsent: true, links: [], caption: 'x' },
+  posts: [{ id: 'p1', title: 'Before / after — roof', status: 'waiting', scheduleAt: '2026-12-16T16:00:00Z', networks: ['facebook', 'instagram'], trendTimed: true, video: true, jobId: 'J1', jobName: 'Oak St roof', asked: true, links: [], caption: 'x' },
     { id: 'p2', title: 'Tip: gutters', status: 'approved', scheduleAt: '2026-12-18T14:00:00Z', networks: ['facebook', 'gbp'], trendTimed: true, ready: true, links: [], caption: 'Clean gutters keep water out of your walls. Free estimates: (901) 555-0100' }] };
 const KEYS = { ok: true, keys: await K.status(), connections: { googleAds: { connected: false } } };
 const harness = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:#f5f6f8;font-family:system-ui,Arial}#root{max-width:1100px;margin:0 auto;padding:16px}</style></head><body><div id="root"></div><script>' +
@@ -259,7 +259,7 @@ for (const vp of [{ n: 'desktop', w: 1440, h: 900, m: false }, { n: 'phone', w: 
   ok(info.sec && info.hm === 168, vp.n + ': section added, 7 × 24 heatmap drawn', { sec: info.sec, hm: info.hm });
   ok(/Connect Google Ads for automatic spend/.test(info.txt) && /Connect Google Ads to apply automatically/.test(info.txt), vp.n + ': "Connect Google Ads" shown while not connected');
   ok(/Raise LSA budget/.test(info.txt) && /Waiting on ✅ Approvals/.test(info.txt) && /ads\.google\.com\/localservices/.test(info.txt), vp.n + ': suggestion with status and manual steps');
-  ok(/customer OK'd marketing use/i.test(info.txt) && /Ready to post/.test(info.txt) && /⏱ best time/.test(info.txt), vp.n + ': timed posts — video OK box, ready-to-post text, best-time badge');
+  ok(/This customer asked us not to post their job/.test(info.txt) && !/customer OK/i.test(info.txt) && /Ready to post/.test(info.txt) && /⏱ best time/.test(info.txt), vp.n + ': timed posts — one line when the customer asked us not to, ready-to-post text, best-time badge');
   ok(/Auto-apply connections/.test(info.txt) && /Sign in with Google Ads/.test(info.txt), vp.n + ': Owners\' connect screen');
   ok(info.sw <= info.cw + 1, vp.n + ': no horizontal page scroll', info.sw + ' > ' + info.cw);
   ok(!info.navy, vp.n + ': no navy in the section');
@@ -268,8 +268,6 @@ for (const vp of [{ n: 'desktop', w: 1440, h: 900, m: false }, { n: 'phone', w: 
     await page.selectOption('select[data-ch="mtr-src"]', 'Google LSA'); await page.selectOption('select[data-ch="mtr-metric"]', 'w');
     const lsaW = await page.evaluate(() => ({ n: [].filter.call(document.querySelectorAll('.mtr-hm td.c'), td => td.textContent.trim()).length, sel: document.querySelector('select[data-ch="mtr-src"]').value, wed8: (document.querySelectorAll('.mtr-hm tr')[4].children[9] || {}).title }));
     ok(lsaW.sel === 'Google LSA' && lsaW.n > 0 && lsaW.n < 168 && /won/.test(lsaW.wed8), 'phone: heatmap switches to Google LSA / won jobs (blank where none)', lsaW);
-    await page.click('[data-ch="mtr-consent"]'); await page.waitForTimeout(150);
-    ok(calls.includes('consent'), 'phone: ticking the customer OK records it');
     await page.evaluate(() => document.querySelectorAll('details').forEach(d => { d.open = true; })); await page.click('[data-a="mtr-undo"]'); const t1 = await page.textContent('[data-a="mtr-undo"]'); ok(/Tap again/.test(t1), 'phone: Undo asks in the page (no dialog)');
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, 'trends_phone_lsa_won.png'), fullPage: false });
   }

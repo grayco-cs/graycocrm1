@@ -206,7 +206,7 @@ async function adapt(idea, rules){
 
 /* ══════════════ 3. THE WEEK ══════════════ */
 function proj(data, id){ return arr(data.projects).find(function(p){ return p && s(p.id) === s(id); }) || null; }
-function permOk(doc, p){ const r = doc && doc.perms && doc.perms['job_' + s(p && p.id)]; return !!((r && !r.del && r.marketing === true) || (p && (p.marketingOk === true || p.mktPhotoOk === true))); }
+function mayDraft(doc, p){ return !require('./mktpost.js').askedNot(doc, p); }   /* patch MKTEITHER: every job, except one whose customer asked us not to (the CRM's own picks) */
 function clientNames(p){ return [p && p.client, p && p.clientName, p && p.customer, p && p.customerName, p && p.owner].map(s).filter(function(x){ return x.length >= 3; }); }
 function jobPhotos(data, ai, pid){
   return arr(data.gc_photos).filter(function(r){ return r && r.deleted !== true && r.source !== 'ccflag' && s(r.jobId) === s(pid) && s(r.ref) && r.shared !== false && s(r.tag) !== 'Damage'; })
@@ -245,7 +245,7 @@ function candidates(doc, inp, nowMs){
   const usedJobs = usedIds(doc, 'jobId'), usedT = usedIds(doc, 'testimonialId').concat(usedIds(doc, 'reviewId'));
   const cutoff = new Date(nowMs - 150 * 864e5).toISOString().slice(0, 10), recent = new Date(nowMs - 21 * 864e5).toISOString();
   arr(inp.data.projects).forEach(function(p){
-    if (!p || p.deleted === true || !permOk(doc, p)) return;
+    if (!p || p.deleted === true || !mayDraft(doc, p)) return;
     const svc = SC.serviceOf(p) || 'remodel', ph = jobPhotos(inp.data, inp.ai, p.id); if (!ph.length) return;
     if (C.isDone(p) && (C.doneDate(p) || '9999') >= cutoff && usedJobs.indexOf(s(p.id)) < 0) {
       const after = ph.find(function(x){ return x.tag === 'After' || x.stage === 'final'; }), before = ph.find(function(x){ return x.tag === 'Before' || x.stage === 'before'; });
@@ -351,7 +351,7 @@ async function swapPost(id, type, service, by){
   M()._recs(doc, 'posts').forEach(function(p){ if (p.socSub) subs[p.socSub] = (subs[p.socSub] || 0) + 1; });
   const svc = SC.SERVICES.some(function(x){ return x.v === service; }) ? service : old.socService || 'restoration';
   let t = SC.TYPES.some(function(x){ return x.v === type; }) ? type : 'tip';
-  if ({ progress: 1, beforeafter: 1, testimonial: 1 }[t] && !(cands[svc] && cands[svc][t] && cands[svc][t].length)) return { ok: false, error: 'No ' + SC.typeLabel(t).replace(/^\S+\s/, '').toLowerCase() + ' for ' + svc + ' with photos and the customer\'s OK — pick another.' };
+  if ({ progress: 1, beforeafter: 1, testimonial: 1 }[t] && !(cands[svc] && cands[svc][t] && cands[svc][t].length)) return { ok: false, error: 'No ' + SC.typeLabel(t).replace(/^\S+\s/, '').toLowerCase() + ' for ' + svc + ' with photos right now. Pick another.' };
   const ctx = { nowMs: nowMs, week: old.socWeek, wn: SC.weekNo(Date.parse(old.socWeek + 'T12:00:00Z')), subs: subs, i: Math.max(0, arr((M()._get(doc, 'socweeks', old.socWeek) || {}).postIds).indexOf(id)) };
   const x = ideaFor({ service: svc, type: t }, cands, doc, inp, ctx), a = await adapt(x.idea, x.rules);
   const keep = { id: id, kind: 'soc', socWeek: old.socWeek, socDay: old.socDay, networks: arr(old.networks), scheduleAt: old.scheduleAt, status: 'draft', autopilot: true, createdAt: old.createdAt, swappedBy: s(by), swappedAt: nowIso() };

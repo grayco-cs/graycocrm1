@@ -177,6 +177,32 @@ function campaignBodyFor(rec, c){
   return { subject: C.fill(rec.subject, v), html: C.campaignHtml(rec, v) };
 }
 
+/* patch MKTEITHER: the card of a post or a week — made here only, for a new card and again after somebody changed the words or the picture on it.
+   retryCard: the card of a post that did not go out (its title says so) */
+async function postCard(kind, rec, doc, projects, retryCard){
+  let title, to, subject, html; const meta = {};
+  const weekPosts = kind === 'soc_week' ? arr(rec.postIds).map(function(x){ return get(doc, 'posts', x); }).filter(Boolean) : [];
+  if (kind === 'soc_week') {   /* patch SOC: the week — three posts, one approval */
+    const a = await soc().weekApproval(rec, doc); if (a.error) return { error: a.error };
+    title = a.title; to = a.to; subject = a.subject; html = a.html; meta.posts = a.meta.posts;
+  } else {
+    const pr = C.guard(rec.caption, rec.jobAddresses || []).concat(SC().postProblems(rec));   /* patch SOC: every platform's version */
+    if (pr.length && !retryCard) return { error: pr.map(function(p){ return p.l; }).join(' ') };
+    const img = rec.photoRef ? await signRef(rec.photoRef, 7 * 86400) : '';
+    const nets = arr(rec.networks).map(function(v){ const n0 = C.NETWORKS.find(function(x){ return x.v === v; }); return n0 ? n0.l : v; }).join(' · ');
+    title = (rec.holiday ? '📣 ' + s(rec.title) + ' post' : '📣 Marketing — social post (' + (nets || 'no network') + ')') + (rec.scheduleAt ? ' · ' + C.ctLabel(rec.scheduleAt) : '');
+    to = nets; subject = s(rec.title) || 'Social post';
+    html = (img ? '<img src="' + C.esc(img) + '" alt="post picture" style="max-width:100%;border-radius:8px;display:block;margin:0 0 10px">' : '') + '<div>' + C.esc(rec.caption).replace(/\n/g, '<br>') + '</div>';
+    meta.image = img; meta.postAt = s(rec.scheduleAt); if ((rec.holiday || rec.ready) && /^https:\/\/crm\.grayco-cs\.com\/img\//.test(s(rec.videoRef))) meta.video = s(rec.videoRef);   /* patch HOLCARD: the card shows when it posts */
+    if (rec.versions) html += SC().PLATS.filter(function(x){ return rec.versions[x.v] && arr(rec.networks).indexOf(x.v) >= 0; }).map(function(x){ return '<div style="margin-top:8px"><b>' + C.esc(x.ic + ' ' + x.l) + '</b><br>' + C.esc(SC().captionFor(x.v, rec.versions[x.v])).replace(/\n/g, '<br>') + '</div>'; }).join('');   /* patch SOC */
+  }
+  const flags = SC().flagsOf(kind, rec, SC().stageCfg(cfg(doc)), { posts: weekPosts });
+  meta.view = await PO().view(kind === 'soc_week' ? weekPosts : [rec], doc, projects, flags);
+  if (retryCard) { title = ''; to = ''; }
+  else if (flags.length && !rec.holiday) title += ' ⚑ ' + flags.map(function(f){ return SC().FLAG_L[f] || f; }).join(', ');
+  return { title: title, to: to, subject: subject, html: html, meta: meta, flags: flags };
+}
+function PO(){ return require('./mktpost.js'); }   /* patch MKTEITHER: the one set of rules for marketing posts */
 /* ── 1. onto the approvals list (called by portal.js op "queue") ── */
 async function queueForApproval(body, who, core){
   const kind = s(body.kind), coll = MKT_KINDS[kind], id = s(body.recId);
@@ -190,16 +216,9 @@ async function queueForApproval(body, who, core){
   if (/^(waiting|approved|sending|sent|posting|posted|applied|paid)$/.test(s(rec[stKey(coll)])) && !body.again) return { status: 200, out: { ok: true, already: rec[stKey(coll)], id: rec.apprId } };
   const n = (+rec.submits || 0) + 1, qid = 'appr_mkt_' + id + '_' + n;
   let title, to, subject, html, meta = { recId: id, coll: coll, by: low(who && who.email) };
-  if (kind === 'social_post') {
-    const pr = C.guard(rec.caption, rec.jobAddresses || []).concat(SC().postProblems(rec));   /* patch SOC: every platform's version */
-    if (pr.length) return { status: 400, out: { ok: false, error: pr.map(function(p){ return p.l; }).join(' ') } };
-    const img = rec.photoRef ? await signRef(rec.photoRef, 7 * 86400) : '';
-    const nets = arr(rec.networks).map(function(v){ const n0 = C.NETWORKS.find(function(x){ return x.v === v; }); return n0 ? n0.l : v; }).join(' · ');
-    title = (rec.holiday ? '📣 ' + s(rec.title) + ' post' : '📣 Marketing — social post (' + (nets || 'no network') + ')') + (rec.scheduleAt ? ' · ' + C.ctLabel(rec.scheduleAt) : '');
-    to = nets; subject = s(rec.title) || 'Social post';
-    html = (img ? '<img src="' + C.esc(img) + '" alt="post picture" style="max-width:100%;border-radius:8px;display:block;margin:0 0 10px">' : '') + '<div>' + C.esc(rec.caption).replace(/\n/g, '<br>') + '</div>';
-    meta.image = img; meta.postAt = s(rec.scheduleAt); if ((rec.holiday || rec.ready) && /^https:\/\/crm\.grayco-cs\.com\/img\//.test(s(rec.videoRef))) meta.video = s(rec.videoRef);   /* patch HOLCARD: the card shows when it posts */
-    if (rec.versions) html += SC().PLATS.filter(function(x){ return rec.versions[x.v] && arr(rec.networks).indexOf(x.v) >= 0; }).map(function(x){ return '<div style="margin-top:8px"><b>' + C.esc(x.ic + ' ' + x.l) + '</b><br>' + C.esc(SC().captionFor(x.v, rec.versions[x.v])).replace(/\n/g, '<br>') + '</div>'; }).join('');   /* patch SOC */
+  if (PO().isPost(kind)) {   /* patch MKTEITHER */
+    const c = await postCard(kind, rec, doc, data.projects); if (c.error) return { status: 400, out: { ok: false, error: c.error } };
+    title = c.title; to = c.to; subject = c.subject; html = c.html; Object.assign(meta, c.meta);
   } else if (kind === 'mkt_campaign') {
     let aud; try { aud = await audienceFor(rec, data); } catch (e) { return { status: 503, out: { ok: false, error: 'The GrayCo News unsubscribe list cannot be read (run docs/news-unsubscribe.sql) — nothing can be queued blind.' } }; }
     title = '📣 Marketing — e-mail “' + s(rec.title || rec.subject) + '”' + (rec.scheduleAt ? ' · ' + C.ctLabel(rec.scheduleAt) : ' · when approved');
@@ -207,9 +226,6 @@ async function queueForApproval(body, who, core){
     const sample = aud.send[0] || { first: 'Pat', zip: '', kinds: [] };
     const b = campaignBodyFor(rec, sample); subject = b.subject; html = b.html;
     meta.count = aud.send.length; meta.skipped = aud.skipped.length;
-  } else if (kind === 'soc_week') {   /* patch SOC: the week — three posts, one approval */
-    const a = await soc().weekApproval(rec, doc); if (a.error) return { status: 400, out: { ok: false, error: a.error } };
-    title = a.title; to = a.to; subject = a.subject; html = a.html; meta.posts = a.meta.posts;
   } else if (kind === 'mkt_experiment' || kind === 'mkt_feature') {   /* patch MM: an experiment to run / a CRM feature request — always an admin */
     const isF = kind === 'mkt_feature';
     title = (isF ? '💡 CRM feature request: ' : '🧪 Marketing experiment: ') + s(rec.title); to = isF ? 'The owner → development' : (s(rec.channel) || 'Marketing') + (rec.cost ? ' · est. $' + Math.round(+rec.cost || 0) : '');
@@ -229,28 +245,31 @@ async function queueForApproval(body, who, core){
   }
   /* patch SOC: the approval stage (cfg.main.apprStage) decides who approves; stage 3 lets a known template post by itself after a 24-hour veto */
   const weekPosts = kind === 'soc_week' ? arr(rec.postIds).map(function(x){ return get(doc, 'posts', x); }).filter(Boolean) : [];
-  if (kind === 'social_post' || kind === 'soc_week') { const vb = TT().videoBlock(doc, data.projects, kind === 'soc_week' ? weekPosts : [rec]); if (vb) return { status: 400, out: { ok: false, error: vb } }; }   /* patch MKTTRENDS: a customer's property on video needs the job's marketing OK */
   const rt = SC().route(SC().stageCfg(cfg(doc)), kind, rec, { posts: weekPosts });
   const ttPost = (kind === 'social_post' || kind === 'soc_week') && TT().trendTimed(rec, weekPosts);   /* patch MKTTRENDS: a post timed by 📈 Trends always waits for an Owner or the Marketing Manager — never by itself, never the office alone */
   if (ttPost) { rt.auto = false; rt.office = false; meta.neverAuto = true; meta.trendTimed = true; }
   if (rec.holiday) { rt.auto = false; meta.neverAuto = true; meta.holiday = s(rec.holiday); }   /* patch HOLPOST (owner 12/23): a holiday post always waits for a person (an admin or the office) */
   const calPost = kind === 'social_post' && rec.cal === true; if (calPost) { rt.auto = false; meta.neverAuto = true; }   /* patch POSTCAL: a post from the calendar too — never by itself, at any stage */
-  if (body.system) { rt.auto = false; meta.neverAuto = true; }   /* patch MKTCONNECT: what the CRM made by itself always waits for a person's Approve, at any stage */
+  if (body.system && kind !== 'soc_week') { rt.auto = false; meta.neverAuto = true; }   /* patch MKTCONNECT: what the CRM made by itself always waits for a person's Approve, at any stage */
+  /* patch MKTEITHER (owner 12/28): a post goes out by itself only after an Admin turned on "Post by itself without a review", whatever stage is
+     saved: then an ordinary post or week with nothing flagged, a day after it was made. Every card made here waits for a person. */
+  const isPost = PO().isPost(kind);
+  if (isPost) { rt.auto = !rt.flags.length && !ttPost && !rec.holiday && !calPost && !(body.system && kind !== 'soc_week') && await PO().autoOn(); if (rt.auto) rt.veto = 24; meta.neverAuto = true; }
   meta.stage = rt.stage; meta.flags = rt.flags;
   if (rt.auto) {
     const veto = new Date(nowFn() + rt.veto * 3600e3).toISOString();
     const ids = kind === 'soc_week' ? weekPosts.map(function(x){ return x.id; }) : coll === 'posts' ? [id] : [];
-    await update(function(d){ const ch = [], r = get(d, coll, id); if (!r) return null; r[stKey(coll)] = 'approved'; r.approvedBy = 'Autopilot (stage 3)'; r.approvedAt = nowIso(); r.vetoUntil = veto; r.autoApproved = true; if (coll === 'posts' && (!r.scheduleAt || r.scheduleAt < veto)) r.scheduleAt = veto; ch.push([coll, id]);
-      ids.forEach(function(pid){ const x = get(d, 'posts', pid); if (!x || !/^(draft|waiting|rejected)$/.test(s(x.status) || 'draft')) return; x.status = 'approved'; x.approvedBy = 'Autopilot (stage 3)'; x.approvedAt = nowIso(); x.autoApproved = true; x.vetoUntil = veto; if (!x.scheduleAt || x.scheduleAt < veto) x.scheduleAt = veto; if (x.id !== id) ch.push(['posts', x.id]); });
+    await update(function(d){ const ch = [], r = get(d, coll, id); if (!r) return null; r[stKey(coll)] = 'approved'; r.approvedBy = isPost ? 'Posts by itself' : 'Autopilot (stage 3)'; r.approvedAt = nowIso(); r.vetoUntil = veto; r.autoApproved = true; if (coll === 'posts' && (!r.scheduleAt || r.scheduleAt < veto)) r.scheduleAt = veto; ch.push([coll, id]);
+      ids.forEach(function(pid){ const x = get(d, 'posts', pid); if (!x || !/^(draft|waiting|rejected)$/.test(s(x.status) || 'draft')) return; x.status = 'approved'; x.approvedBy = isPost ? 'Posts by itself' : 'Autopilot (stage 3)'; x.approvedAt = nowIso(); x.autoApproved = true; x.vetoUntil = veto; if (!x.scheduleAt || x.scheduleAt < veto) x.scheduleAt = veto; if (x.id !== id) ch.push(['posts', x.id]); });
       return ch; });
     return { status: 200, out: { ok: true, auto: true, vetoUntil: veto, stage: 3 } };
   }
   /* patch MM: the Marketing Manager approves at stage 2+ what the office could (setting, default on) — never a flagged draft, never paid ads */
   let mmS = { approvesStage2: false }; try { mmS = await require('./mm.js').settings(); } catch (e) {}
-  const mmOk = (rt.office && !rt.flags.length && kind !== 'mkt_addraft' && rt.stage >= 2 && mmS.approvesStage2 === true) || (ttPost && !rt.flags.length);   /* patch MKTTRENDS: + a trend-timed post with no flag */
+  const mmOk = isPost /* patch MKTEITHER: every post, a flag only warns */ || (rt.office && !rt.flags.length && kind !== 'mkt_addraft' && rt.stage >= 2 && mmS.approvesStage2 === true) || (ttPost && !rt.flags.length);   /* patch MKTTRENDS: + a trend-timed post with no flag */
   meta.mmOk = mmOk;
-  const ok = await core.queueApproval({ mmOk: mmOk, id: qid, kind: kind, title: title + (rt.flags.length && !rec.holiday ? ' ⚑ ' + rt.flags.map(function(f){ return SC().FLAG_L[f] || f; }).join(', ') : ''), pid: s(rec.jobId), jobName: s(rec.jobName), pm: null, to: to, subject: subject, html: html, attachments: [], meta: meta, officeOk: rt.office || !!rec.holiday || calPost, flags: rt.flags });
-  if (ok && rt.office && !rec.holiday && !calPost) { try { await core.officeTodo('mkt_appr_' + qid, '✅ Approve marketing: ' + (s(rec.title) || subject || 'a draft'), 'Approvals → ' + title + '. Stage ' + rt.stage + ': the office approves this one.'); } catch (e) {} }
+  const ok = await core.queueApproval({ mmOk: mmOk, id: qid, kind: kind, steps: isPost ? ['admin'] : undefined, noTodo: isPost, title: title + (rt.flags.length && !rec.holiday && !isPost ? ' ⚑ ' + rt.flags.map(function(f){ return SC().FLAG_L[f] || f; }).join(', ') : ''), pid: s(rec.jobId), jobName: s(rec.jobName), pm: null, to: to, subject: subject, html: html, attachments: [], meta: meta, officeOk: rt.office || !!rec.holiday || calPost, flags: rt.flags });
+  if (ok && rt.office && !isPost) { try { await core.officeTodo('mkt_appr_' + qid, '✅ Approve marketing: ' + (s(rec.title) || subject || 'a draft'), 'Approvals → ' + title + '. Stage ' + rt.stage + ': the office approves this one.'); } catch (e) {} }
   if (!ok) return { status: 502, out: { ok: false, error: 'Could not put it on the approvals list — try again.' } };
   await update(function(d){ const r = get(d, coll, id); if (!r) return null; r[stKey(coll)] = 'waiting'; r.apprId = qid; r.submits = n; r.submittedBy = low(who && who.email); r.submittedAt = nowIso(); r.reason = ''; return [[coll, id]]; });
   return { status: 200, out: { ok: true, id: qid, queued: true } };
@@ -260,10 +279,6 @@ async function queueForApproval(body, who, core){
 async function onApproved(item){
   if (s(item.kind) === 'mkt_spend') return TT().onSpendApproved(item);   /* patch MKTTRENDS: applied through the Google Ads API (or recorded + the steps by hand) */
   const m = item.meta || {}, coll = m.coll || MKT_KINDS[item.kind], id = s(m.recId);
-  if (coll === 'posts' || coll === 'socweeks') {   /* patch MKTTRENDS: no customer's property on video without the job's marketing OK */
-    try { const d0 = await readDoc(), r0 = get(d0, coll, id), ps = coll === 'socweeks' ? arr(r0 && r0.postIds).map(function(x){ return get(d0, 'posts', x); }).filter(Boolean) : (r0 ? [r0] : []);
-      const vb = TT().videoBlock(d0, (await crmData(['projects'])).projects, ps); if (vb) return { ok: false, error: vb }; } catch (e) {}
-  }
   if (coll === 'posts') { try { const h0 = get(await readDoc(), 'posts', id); if (require('./holpost.js').passed(h0, nowFn())) return { ok: false, error: 'That day has passed, so this holiday post was not posted.' }; } catch (e) {} }   /* patch HOLPOST */
   const last = (item.approvals || []).slice(-1)[0] || {};
   let edited = false;   /* patch MKTFIX */
@@ -271,11 +286,12 @@ async function onApproved(item){
     const rec = get(d, coll, id); if (!rec) return null;
     if (/^edited:/.test(s(rec.apprId))) { edited = true; return null; }   /* patch MKTFIX: changed after it was sent for approval (_lib/mm.js) */
     rec[stKey(coll)] = 'approved'; rec.approvedBy = s(last.by) || 'admin'; rec.approvedEmail = s(last.email); rec.approvedAt = nowIso(); rec.apprId = s(item.id);
-    if (coll === 'posts' && item.editedAt && s(item.text)) rec.caption = s(item.text);
+    if (coll === 'posts' && item.editedAt && s(item.text)) { rec.caption = s(item.text); delete rec.versions; }
     if (coll === 'campaigns' && item.editedAt) { rec.subject = s(item.subject) || rec.subject; rec.approvedHtml = String(item.html || ''); }
     if (coll === 'posts' && !rec.scheduleAt) rec.scheduleAt = nowIso();
     if (coll === 'posts' && rec.cal) {   /* patch POSTCAL: a retry forgets only what failed; a yes that came after the post's time gets the next good time */
       if (s(item.kind) === 'mkt_postretry') { const res = Object.assign({}, rec.results || {}); Object.keys(res).forEach(function(n){ if (!(res[n] && (res[n].ok || res[n].notLinked))) delete res[n]; }); rec.results = res; }
+      else if (Date.parse(rec.scheduleAt) <= nowFn() && PC().nowOk(rec, recs(d, 'posts'), nowFn())) { rec.scheduleAt = nowIso(); rec.netAt = null; }   /* patch MKTEITHER: the yes sends it now (by day, 3 hours from another post) */
       else PC().late(d, rec, nowFn());
     }
     const ch = [[coll, id]];
@@ -407,35 +423,55 @@ function calStatus(r, err){
   if (left.length) return;
   if (ok) r.status = 'posted'; else if (errs.length) { r.status = 'failed'; r.lastError = r.lastError || err; } else r.needsManual = true;
 }
+/* one approved post whose time came → what happened, or null (patch MKTEITHER: also called right after a person's yes) */
+async function postOne(p, now){
+  if (require('./holpost.js').passed(p, now) || soc().tooLate(p, now)) return null;   /* patch HOLPOST: a late holiday greeting never posts */
+  if (p.needsManual && now - (Date.parse(p.scheduleAt || p.approvedAt || p.updatedAt || p.at) || 0) > 2 * 864e5) return null;   /* patch FBLINK: the day Facebook is linked, old copy-and-paste posts do not all go out at once */
+  if (p.vetoUntil && Date.parse(p.vetoUntil) > now) return null;   /* patch SOC: stage 3 — the 24-hour veto window */
+  if ((p.status === 'approved' || p.status === 'posting') && (!p.scheduleAt || Date.parse(p.scheduleAt) <= now) && !(p.needsManual && !social().status().any)) {
+    if (p.cal) {   /* patch POSTCAL: only when one of its networks is due, and never within 3 hours of another post (read again: one may have just gone out) */
+      if (p.status === 'approved' && !PC().dueNets(p, now).length) return null;
+      if (PC().tooSoon(p, recs(await readDoc(), 'posts'), nowFn())) return { id: p.id, later: true };
+    }
+    /* patch MKTTRENDS (owner 12/13): data-entry mode HOLDS an approved post — not posted, not marked posted (the pause would only
+       pretend); it goes out at the first run after the mode is over */
+    let held = true; try { held = await require('./pause.js').isPaused(); } catch (e) { held = true; }
+    /* patch HOLPOST (owner 12/23: "if we press approve it'll post for us"): a post a PERSON approved goes to GrayCo's own pages in data-entry
+       mode too. One already held before this change stays held until the mode ends (an old post never jumps out); one approved by itself stays held. */
+    const byPerson = !!(s(p.approvedEmail) || s(p.approvedBy)) && p.autoApproved !== true && !p.heldPause;
+    if (held && byPerson) return { id: p.id, r: await require('./custquiet.js').run('approvedpost', function(){ return publishPost(p); }, { approvedPost: s(p.id) }) };
+    if (held) { if (!p.heldPause) { await update(function(d){ const r = get(d, 'posts', p.id); if (!r || r.heldPause) return null; r.heldPause = nowIso(); r.lastError = 'Held — data-entry mode is on. It posts at its first run after the mode ends.'; return [['posts', p.id]]; }); } return { id: p.id, held: true }; }
+    if (p.heldPause) await update(function(d){ const r = get(d, 'posts', p.id); if (!r) return null; r.heldPause = ''; r.lastError = ''; return [['posts', p.id]]; });
+    return { id: p.id, r: await publishPost(p) };
+  }
+  return null;
+}
+/* patch MKTEITHER: right after the yes. A video or a big photo set takes too long to wait for, so the 15-minute job sends it */
+async function postNow(ids){
+  const now = nowFn(), out = []; for (const id of arr(ids)) { const p = get(await readDoc(), 'posts', id); if (!p || p.deleted || s(p.videoRef) || arr(p.photoRefs).length > 4) continue; const r = await postOne(p, now); if (r) out.push(r); } return out;
+}
+/* patch MKTEITHER: a post that was let through by itself before (stage 3) goes back to a person while the switch is off */
+async function backToPeople(doc){
+  const l = recs(doc, 'posts').filter(function(p){ return p.autoApproved === true && p.status === 'approved' && !Object.keys(p.results || {}).length; }); if (!l.length || await PO().autoOn()) return 0;
+  const weeks = {}, single = []; l.forEach(function(p){ if (s(p.socWeek) && get(doc, 'socweeks', p.socWeek)) weeks[p.socWeek] = 1; else single.push(p.id); });
+  await update(function(d){ const ch = [], off = function(c, id){ const r = get(d, c, id); if (!r) return; r.status = 'draft'; r.approvedBy = ''; r.approvedAt = ''; r.autoApproved = false; r.vetoUntil = ''; r.heldPause = ''; r.lastError = ''; ch.push([c, id]); }; l.forEach(function(p){ off('posts', p.id); }); Object.keys(weeks).forEach(function(w){ off('socweeks', w); }); return ch; });
+  const who = { email: 'autopilot@grayco-cs.com', role: 'admin' }, core = require('../portal.js')._core;
+  for (const id of single) { try { await queueForApproval({ kind: 'social_post', recId: id, system: true }, who, core); } catch (e) {} }
+  for (const w of Object.keys(weeks)) { try { await queueForApproval({ kind: 'soc_week', recId: w, system: true }, who, core); } catch (e) {} }
+  return l.length;
+}
 async function runDue(o){
   o = o || {}; const deadline = nowFn() + (o.budgetMs || 18000), out = { campaigns: [], posts: [], reconciled: 0 };
   let doc = await readDoc();
   out.reconciled = await reconcile(doc);
   if (out.reconciled) doc = await readDoc();
   try { out.passed = await soc().sweepPassed(doc); } catch (e) { out.passedError = s(e && e.message); }   /* patch MKTCONNECT: a week that is over leaves Approvals; an old post never goes out late */
-  if (out.passed !== 0) doc = await readDoc();
+  try { out.back = await backToPeople(doc); } catch (e) { out.backError = s(e && e.message); }   /* patch MKTEITHER */
+  if (out.passed !== 0 || out.back) doc = await readDoc();
   const now = nowFn();
   for (const p of recs(doc, 'posts')) {
     if (nowFn() > deadline) break;
-    if (require('./holpost.js').passed(p, now) || soc().tooLate(p, now)) continue;   /* patch HOLPOST: a late holiday greeting never posts */
-    if (p.needsManual && now - (Date.parse(p.scheduleAt || p.approvedAt || p.updatedAt || p.at) || 0) > 2 * 864e5) continue;   /* patch FBLINK: the day Facebook is linked, old copy-and-paste posts do not all go out at once */
-    if (p.vetoUntil && Date.parse(p.vetoUntil) > now) continue;   /* patch SOC: stage 3 — the 24-hour veto window */
-    if ((p.status === 'approved' || p.status === 'posting') && (!p.scheduleAt || Date.parse(p.scheduleAt) <= now) && !(p.needsManual && !social().status().any)) {
-      if (p.cal) {   /* patch POSTCAL: only when one of its networks is due, and never within 3 hours of another post (read again: one may have just gone out) */
-        if (p.status === 'approved' && !PC().dueNets(p, now).length) continue;
-        if (PC().tooSoon(p, recs(await readDoc(), 'posts'), nowFn())) { out.posts.push({ id: p.id, later: true }); continue; }
-      }
-      /* patch MKTTRENDS (owner 12/13): data-entry mode HOLDS an approved post — not posted, not marked posted (the pause would only
-         pretend); it goes out at the first run after the mode is over */
-      let held = true; try { held = await require('./pause.js').isPaused(); } catch (e) { held = true; }
-      /* patch HOLPOST (owner 12/23: "if we press approve it'll post for us"): a post a PERSON approved goes to GrayCo's own pages in data-entry
-         mode too. One already held before this change stays held until the mode ends (an old post never jumps out); one approved by itself stays held. */
-      const byPerson = !!(s(p.approvedEmail) || s(p.approvedBy)) && p.autoApproved !== true && !p.heldPause;
-      if (held && byPerson) { out.posts.push({ id: p.id, r: await require('./custquiet.js').run('approvedpost', function(){ return publishPost(p); }, { approvedPost: s(p.id) }) }); continue; }
-      if (held) { if (!p.heldPause) { await update(function(d){ const r = get(d, 'posts', p.id); if (!r || r.heldPause) return null; r.heldPause = nowIso(); r.lastError = 'Held — data-entry mode is on. It posts at its first run after the mode ends.'; return [['posts', p.id]]; }); } out.posts.push({ id: p.id, held: true }); continue; }
-      if (p.heldPause) await update(function(d){ const r = get(d, 'posts', p.id); if (!r) return null; r.heldPause = ''; r.lastError = ''; return [['posts', p.id]]; });
-      out.posts.push({ id: p.id, r: await publishPost(p) });
-    }
+    const r = await postOne(p, now); if (r) out.posts.push(r);
   }
   for (const c of recs(doc, 'campaigns')) {
     if (nowFn() > deadline) break;
@@ -570,6 +606,7 @@ async function refreshInsights(){
 module.exports = { FEATURE_KEY: FEATURE_KEY, featureLog: featureLog, kvRow: kvRow, KEY: KEY, LOG_KEY: LOG_KEY, MKT_KINDS: MKT_KINDS, isMktKind: function(k){ return !!MKT_KINDS[s(k)]; },
   queueForApproval: queueForApproval, onApproved: onApproved, onRejected: onRejected, reconcile: reconcile, runDue: runDue, autopilot: autopilot,
   approveReply: approveReply, refreshInsights: refreshInsights, audienceFor: audienceFor, readDoc: readDoc, update: update, crmData: crmData, roleOf: roleOf, signRef: signRef,
+  kvPut: kvPut, postCard: postCard, postNow: postNow,   /* patch MKTEITHER */
   reviewReplyDraft: reviewReplyDraft, publishPost: publishPost, _recs: recs, _get: get, _put: put, _rid: rid, _cfg: cfg,   /* patch SOC */
   autoCfg: autoCfg, planOn: planOn, autoState: autoState,   /* patch MKTCONNECT */
   _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; } };

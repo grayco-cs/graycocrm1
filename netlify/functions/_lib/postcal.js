@@ -120,14 +120,11 @@ function clean(r){ r.needsManual = false; r.lastError = ''; r.heldPause = ''; r.
 function R(status, out){ return { status: status, out: out }; }
 function bad(msg, more){ return R(409, Object.assign({ ok: false, error: msg }, more || {})); }
 
-/* may this post go out at all? words, the job's marketing yes, a video of a customer's place */
+/* may this post go out at all? the words */
 async function checks(doc, p){
   const pr = C.guard(p.caption, p.jobAddresses || []).concat(SC.postProblems(p)); if (pr.length) return pr[0].l;
   if (!s(p.caption)) return 'This post has no words yet.';
-  const jid = s(p.picJob) || s(p.jobId); if (!jid) return '';
-  let pj = null; try { pj = arr((await M().crmData(['projects'])).projects); } catch (e) { return 'Could not check the job’s marketing yes. Try again.'; }
-  const j = pj.filter(function(x){ return x && s(x.id) === jid; })[0]; if (j) { const k = MP().jobPhotoOk(doc, j); if (!k.ok) return 'This picture is from a job that is not turned on for marketing. Pick another picture.'; }
-  return require('./mkttrends.js').videoBlock(doc, pj, [p]) || '';
+  return '';   /* patch MKTEITHER (owner 12/28): the photos and videos of every job may be posted */
 }
 /* after a Marketing Manager's change: onto ✅ Approvals, as any post of his */
 async function queue(id, who, o){ return M().queueForApproval({ kind: 'social_post', recId: id, again: true }, who, o.core || { queueApproval: core().queueApproval, officeTodo: core().officeTodo }); }
@@ -196,13 +193,14 @@ async function back(id, who, quiet){
 }
 async function undo(b, who, role, o){ const r = await back(s(b.id), who); if (r && r.status) return r; if (r && r.again) await queue(s(b.id), who, o); return done(s(b.id), { undone: true }); }
 
-/* a picture for a post: from the marketing photo list, or one the person just uploaded. Never one of a job that is not turned on for marketing. */
+/* a picture for a post: any job's photo (owner 12/28), or one the person just uploaded. Never a damage photo. */
 async function pictureFor(ref){
   if (ref === DP.LOGO) return { ok: true, f: { photoRef: ref, thumbRef: ref, photoId: '', picJob: '', picWhat: 'GrayCo logo', photoRefs: [] } };
   if (!/^sb:crm-files\/[\w./-]+$/.test(ref) && !/^https:\/\//.test(ref)) return { ok: false, error: 'That picture could not be used.' };
   let P; try { P = await MP().loadPool(); } catch (e) { return { ok: false, error: 'Could not check that picture. Try again.' }; }
   const x = Object.keys(P.pool.byId).map(function(k){ return P.pool.byId[k]; }).filter(function(q){ return q.ref === ref; })[0];
-  if (x) { if (!x.jobOk) return { ok: false, error: 'That job is not turned on for marketing.' }; const j = arr(P.data.projects).filter(function(q){ return q && s(q.id) === x.jobId; })[0] || {}, city = MP().cityOf(j), svc = SC.serviceOf(j);
+  if (x && s(x.tag) === 'Damage') return { ok: false, error: 'That is a damage photo. Pick another picture.' };
+  if (x) { const j = arr(P.data.projects).filter(function(q){ return q && s(q.id) === x.jobId; })[0] || {}, city = MP().cityOf(j), svc = SC.serviceOf(j);
     return { ok: true, f: { photoRef: ref, thumbRef: x.thumbRef || ref, photoId: x.photoId, picJob: x.jobId, picWhat: [({ roofing: 'Roofing', remodel: 'Remodel', commercial: 'Commercial', restoration: 'Repair' })[svc] || 'Job', city].filter(Boolean).join(', '), photoRefs: [], jobAddresses: [s(j.address), s(j.jobAddress)].filter(Boolean) } }; }
   if (/^https:/.test(ref) || arr(P.data.gc_photos).some(function(q){ return q && (s(q.ref) === ref || s(q.thumbRef) === ref); })) return { ok: false, error: 'That picture is not on the marketing list.' };
   return { ok: true, f: { photoRef: ref, thumbRef: ref, photoId: '', picJob: '', picWhat: 'Your picture', photoRefs: [] } };
@@ -232,12 +230,19 @@ async function view(role){
   const refs = M()._recs(doc, 'posts').filter(function(p){ return s(p.status) !== 'expired' && ((s(p.status) === 'draft' && !s(p.scheduleAt)) || Math.abs(ms(p.scheduleAt || p.postedAt) - now) < 45 * 864e5); }).map(function(p){ return s(p.thumbRef || p.photoRef); }).filter(Boolean);
   return R(200, { ok: true, role: role, linked: { facebook: !!st.facebook, instagram: !!st.instagram, gbp: !!st.gbp }, today: DP.dayOf(now), why: WHY, urls: await signAll(refs) });
 }
-async function pics(){
+/* o.all: every job's photos after the best ones; o.q finds a town or a kind of job; o.skip for "More" */
+async function pics(o){
+  o = o || {};
   const P = await MP().loadPool(), jobs = {}; arr(P.data.projects).forEach(function(p){ if (p && p.id) jobs[s(p.id)] = p; });
   const used = DP.usedMap(M()._recs(P.doc, 'posts')), today = DP.dayOf(nowFn());
-  const l = P.pool.eligible.concat(P.pool.candidates).slice(0, 48), urls = await signAll(l.map(function(x){ return x.thumbRef; }));
-  return R(200, { ok: true, pics: l.map(function(x){ const j = jobs[x.jobId] || {}; return { ref: x.ref, url: /^https:/.test(x.thumbRef) ? x.thumbRef : urls[x.thumbRef] || '', what: [({ roofing: 'Roofing', remodel: 'Remodel', commercial: 'Commercial', restoration: 'Repair' })[SC.serviceOf(j)] || 'Job', MP().cityOf(j)].filter(Boolean).join(', '), used: !(used.pics[x.ref] || []).every(function(d){ return DP.gap(d, today) >= DP.GAP_DAYS; }) }; }).filter(function(x){ return x.url; }) });
+  let all = P.pool.eligible.concat(P.pool.candidates); const what = function(x){ const j = jobs[x.jobId] || {}; return [({ roofing: 'Roofing', remodel: 'Remodel', commercial: 'Commercial', restoration: 'Repair' })[SC.serviceOf(j)] || 'Job', MP().cityOf(j)].filter(Boolean).join(', '); };
+  if (o.all) { const have = {}; all.forEach(function(x){ have[x.id] = 1; }); all = all.concat(Object.keys(P.pool.byId).map(function(k){ return P.pool.byId[k]; }).filter(function(x){ return !have[x.id] && !x.damage; }).sort(function(a, b){ return a.at < b.at ? 1 : -1; })); }
+  const q = low(o.q).slice(0, 60).split(/\s+/).filter(Boolean); if (q.length) all = all.filter(function(x){ const j = jobs[x.jobId] || {}, t = low([what(x), j.name, j.type, x.stage, x.tag].join(' ')); return q.every(function(w){ return t.indexOf(w) >= 0; }); });
+  const skip = Math.max(0, +o.skip || 0), l = all.slice(skip, skip + 48), urls = await signAll(l.map(function(x){ return x.thumbRef; }));
+  return R(200, { ok: true, pics: l.map(function(x){ return { ref: x.ref, url: /^https:/.test(x.thumbRef) ? x.thumbRef : urls[x.thumbRef] || '', what: what(x), asked: !!x.asked, used: !(used.pics[x.ref] || []).every(function(d){ return DP.gap(d, today) >= DP.GAP_DAYS; }) }; }).filter(function(x){ return x.url; }), more: all.length > skip + 48 });
 }
+/* patch MKTEITHER: a yes after the post's time sends it now — by day (7 AM to 8 PM), and not within 3 hours of another post */
+function nowOk(r, posts, now){ const h = C.ctParts(now).h; return h >= 7 && h < 20 && !busyTimes(posts, s(r.id)).some(function(b){ return Math.abs(b - now) < GAP; }); }
 /* a post approved on ✅ Approvals after its time (or its day) went by gets the next good time — never at midnight, never on top of another post */
 function late(d, r, now){
   if (!r.cal || !ms(r.scheduleAt) || ms(r.scheduleAt) > now) return false;
@@ -251,9 +256,9 @@ function tooSoon(p, posts, now){ if (!p.cal || Object.keys(p.results || {}).leng
 
 async function op(name, body, who, role, o){
   o = o || {}; if (!/^(admin|office|marketing)$/.test(role)) return R(403, { ok: false, error: 'The post calendar is for the office, the admins and the Marketing Manager.' });
-  if (name === 'cal_view') return view(role); if (name === 'cal_pics') return pics();
+  if (name === 'cal_view') return view(role); if (name === 'cal_pics') return pics({ all: true, q: body.q, skip: body.skip });
   if (name === 'cal_drop') return drop(body, who, role, o); if (name === 'cal_off') return off(body, who, role);
   if (name === 'cal_undo') return undo(body, who, role, o); if (name === 'cal_edit') return edit(body, who, role, o);
   return R(400, { ok: false, error: 'Unknown op' });
 }
-module.exports = { op: op, slot: slot, ownBest: ownBest, bestHour: bestHour, movable: movable, netAt: netAt, timesOf: timesOf, dueNets: dueNets, tooSoon: tooSoon, late: late, USUAL: USUAL, WHY: WHY, NETL: NETL, GAP: GAP, _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; } };
+module.exports = { op: op, slot: slot, ownBest: ownBest, bestHour: bestHour, movable: movable, netAt: netAt, timesOf: timesOf, dueNets: dueNets, tooSoon: tooSoon, late: late, nowOk: nowOk, pictureFor: pictureFor, pics: pics, USUAL: USUAL, WHY: WHY, NETL: NETL, GAP: GAP, _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; } };

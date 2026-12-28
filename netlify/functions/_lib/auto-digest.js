@@ -46,7 +46,7 @@ async function collect(now){
   const moneyKind = function(x){ return require('./ownrules.js').isCoKind(x) || /sub_?inv|supplier|vendor_?bill|bill_?pay|payment|pay_?app|check_?sign|sign_?check|change.?order/i.test(s(x.kind) + ' ' + s(x.type)); };
   const amtOf = function(x){ const m = x.meta || {}; const l = [m.amount, x.amount, m.total, x.total, m.amt, x.amt]; for (let i = 0; i < l.length; i++) { if (l[i] != null && l[i] !== '' && A.num(l[i]) > 0) return l[i]; } return 0; };
   (cur ? cur.list : []).forEach(function(x){
-    if (!x || x.status !== 'waiting') return;
+    if (!x || x.status !== 'waiting' || require('./mktpost.js').isPost(x) /* patch MKTEITHER: posts have their own one notice a day */) return;
     const it = { key: 'ap2:' + s(x.id), title: s(x.title) || s(x.kind), sub: s(x.jobName), link: base + '/#appr=' + encodeURIComponent(s(x.id)), raw: x };   /* AWAY: key = the CRM's approval key */
     if (moneyKind(x)) moneyAdd(it, amtOf(x));   /* NOTIFYROUTE */
     const offK = OK4.isOfficeKind(x), adminOnly = OK4.isAdminOnly(x);   /* patch APOFFICE4: a customer-facing kind is the office's own at once, any step; money / permission kinds never */

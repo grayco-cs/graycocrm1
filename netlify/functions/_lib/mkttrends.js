@@ -446,22 +446,20 @@ async function undo(logId, who){
 
 /* ── posts: trend-timed rules, the video OK, failures back on ✅ Approvals ── */
 function trendTimed(rec, posts){ return !!(rec && rec.trendTimed) || arr(posts).some(function(p){ return p.trendTimed; }); }
-function permOk(doc, projects, pid){ const r = doc && doc.perms && doc.perms['job_' + pid]; const p = arr(projects).find(function(x){ return s(x.id) === s(pid); }); return !!((r && !r.del && r.marketing === true) || (p && (p.marketingOk === true || p.mktPhotoOk === true))); }
-/* a video of a customer's property (a post with a video and a job) needs that job's "customer OK'd marketing use" */
-function videoBlock(doc, projects, posts){
-  const bad = arr(posts).filter(function(p){ return s(p.videoRef) && s(p.jobId) && !permOk(doc, projects, p.jobId); });
-  return bad.length ? 'A video shows a customer\'s property (' + bad.map(function(p){ return s(p.jobName || p.title || p.jobId); }).join(', ') + ') — tick “Customer OK\'d marketing use” on that job first (Marketing → 📈 Trends → Timed posts, or 🗂 Media library).' : '';
-}
+function askedNot(doc, projects, pid){ return require('./mktpost.js').askedNot(doc, arr(projects).find(function(x){ return s(x.id) === s(pid); }) || { id: pid }); }
+/* patch MKTEITHER (owner 12/28): no customer OK is needed for a picture or a video of any job. Kept so older callers get "nothing in the way" */
+function videoBlock(){ return ''; }
 async function surfaceFailures(){
   const M = D.M(), doc = await M.readDoc(), core = D.core();
   const failed = M._recs(doc, 'posts').filter(function(p){ return p.status === 'failed' && !(p.retryAppr && /^appr_mkt_retry_/.test(p.retryAppr) && p.retryFor === p.claimAt); });
-  let n = 0;
+  let n = 0, prj = null; const pj = async function(){ if (!prj) prj = arr((await M.crmData(['projects'])).projects); return prj; };
   for (const p of failed.slice(0, 10)) {
     const qid = 'appr_mkt_retry_' + p.id + '_' + ((+p.retries || 0) + 1);
     const res = p.results || {}, nets = Object.keys(res).filter(function(k){ return res[k] && !res[k].ok && !res[k].manual; });
-    const ok = await core.queueApproval({ id: qid, kind: 'mkt_postretry', title: '⚠️ Post did not go out — ' + s(p.title || 'social post') + ' (' + (nets.join(', ') || 'post') + ')', pid: s(p.jobId), jobName: s(p.jobName), pm: null, to: nets.join(' · '),
+    let view = null; try { view = await require('./mktpost.js').view([p], doc, await pj(), []); } catch (e) {}   /* patch MKTEITHER */
+    const ok = await core.queueApproval({ steps: ['admin'], noTodo: true, id: qid, kind: 'mkt_postretry', title: '⚠️ Post did not go out — ' + s(p.title || 'social post') + ' (' + (nets.join(', ') || 'post') + ')', pid: s(p.jobId), jobName: s(p.jobName), pm: null, to: nets.join(' · '),
       subject: 'Retry: ' + s(p.title || 'social post'), html: '<p><b>' + esc(p.title || 'Social post') + '</b> was approved but did not post.</p><p>Error: ' + esc(p.lastError || 'unknown') + '</p><p>Approve = try again now (only the platforms that failed). ✕ = give up (the Ready-to-post text stays in Marketing).</p><div>' + esc(p.caption).replace(/\n/g, '<br>') + '</div>',
-      attachments: [], meta: { recId: p.id, coll: 'posts', retry: true, neverAuto: true }, mmOk: true });
+      attachments: [], meta: { recId: p.id, coll: 'posts', retry: true, neverAuto: true, view: view, why: s(p.lastError) }, mmOk: true });
     if (ok) { n++; await M.update(function(d){ const r = M._get(d, 'posts', p.id); if (!r || r.status !== 'failed') return null; r.retryAppr = qid; r.retryFor = r.claimAt; r.retries = (+r.retries || 0) + 1; r.apprId = qid; return [['posts', p.id]]; }); }
   }
   return { queued: n };
@@ -484,4 +482,4 @@ async function view(o){
 module.exports = { KEY: KEY, DEFAULTS: DEFAULTS, DAYS: DAYS, build: build, shape: shape, suggest: suggest, bestPostTimes: bestPostTimes, manualSteps: manualSteps, changeHtml: changeHtml, blockWhy: blockWhy,
   gridFrom: gridFrom, entriesFrom: entriesFrom, schedLabel: schedLabel, jobTypeOf: jobTypeOf, ctParts: ctParts, mondayOf: mondayOf,
   weekly: weekly, releaseHeld: releaseHeld, onSpendApproved: onSpendApproved, onSpendRejected: onSpendRejected, undo: undo, view: view, store: store, change: change, settingsOf: settingsOf, cleanSettings: cleanSettings,
-  trendTimed: trendTimed, permOk: permOk, videoBlock: videoBlock, surfaceFailures: surfaceFailures, gads: gads, readLsa: readLsa, connections: connections, loadInput: loadInput, _D: D };   /* patch MKTPLAN: + loadInput */
+  trendTimed: trendTimed, askedNot: askedNot, videoBlock: videoBlock, surfaceFailures: surfaceFailures, gads: gads, readLsa: readLsa, connections: connections, loadInput: loadInput, _D: D };   /* patch MKTPLAN: + loadInput */

@@ -126,7 +126,7 @@ function excluded(x, cfg){
   if (/^(jan_)?estimate_?follow/.test(k) || m.autoCard === 'estimate_followup' || m.auto === 'estimate_followup') return 'estfollow';   /* patch ESTREVIEW (owner decision 7): estimate follow-up texts (day 3 / 7) — ALWAYS a person */
   if (m.kickoff === true) return 'kickoff';               /* patch ESTREVIEW (owner decision 3): the signature kickoff cards — the PM approves */
   if (/^lead_source/.test(k) || m.leadSource === true) return 'leadsrc';
-  if (m.neverAuto === true || k === 'mkt_spend' || k === 'mkt_postretry') return 'choice';   /* patch MKTTRENDS: ad spend suggestions, trend-timed posts and post retries wait for a person — never by themselves */   /* patch LEADSRC (owner 12/10): a lead-source decision is the owner's, never automatic */
+  if (m.neverAuto === true || k === 'mkt_spend' || k === 'mkt_postretry' || k === 'social_post' || k === 'soc_week' /* patch MKTEITHER */) return 'choice';   /* patch MKTTRENDS: ad spend suggestions, trend-timed posts and post retries wait for a person — never by themselves */   /* patch LEADSRC (owner 12/10): a lead-source decision is the owner's, never automatic */
   if (m.january === true) return 'january';                /* patch GOLIVE2 JANUARY: a card made in January — a person approves or dismisses it */
   if (c.exclude.price && (RE.price.test(k) || m.priceChange === true || /^💲/.test(t))) return 'price';
   if (c.exclude.ads && (RE.ads.test(k) || fl.indexOf('ad-spend') >= 0 || m.paidAds === true || m.spends === true || m.adSpend === true)) return 'ads';

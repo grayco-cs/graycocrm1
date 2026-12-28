@@ -141,13 +141,13 @@ function postsPart(){
     var st = { draft: ['', 'Draft'], waiting: ['no', 'Waiting on ✅ Approvals'], approved: ['ok', 'Approved — posts ' + when(p.scheduleAt)], posting: ['ok', 'Posting'], failed: ['bad', 'Failed' + (p.retryAppr ? ' — retry is on ✅ Approvals' : '')] }[p.status] || ['', p.status];
     return '<div class="mtr-sug"><div class="mtr-row"><b>' + esc(p.title || 'Post') + '</b><span class="mtr-chip ' + st[0] + '">' + esc(st[1]) + '</span>' + (p.held ? '<span class="mtr-chip no">⏸ Held — data-entry mode</span>' : '') + (p.trendTimed ? '<span class="mtr-chip tt">⏱ best time</span>' : '') + (p.video ? '<span class="mtr-chip">🎬 video</span>' : '') + '</div>' +
       '<div class="m">' + esc(when(p.scheduleAt)) + ' · ' + esc((p.networks || []).join(', ')) + (p.lastError ? ' · ' + esc(p.lastError) : '') + '</div>' +
-      (p.needsConsent ? '<div class="mtr-warn">This video shows a customer\'s property (' + esc(p.jobName || p.jobId) + '). It cannot be approved until the customer OK\'d marketing use.' + (isAdmin() || role() === 'office' ? '<br><label><input type="checkbox" data-ch="mtr-consent" data-pid="' + esc(p.jobId) + '"> Customer OK\'d marketing use of this job\'s photos / videos</label>' : '') + '</div>' : '') +
+      (p.asked ? '<div class="mtr-warn">This customer asked us not to post their job.</div>' : '') +   /* patch MKTEITHER: no OK is needed; it does not block */
       (p.links.length ? '<div class="m">' + p.links.map(function(l){ return '<a href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.net) + ' post ↗</a>'; }).join(' · ') + '</div>' : '') +
       (p.ready && p.status !== 'waiting' && p.status !== 'draft' ? '<div class="m" style="margin-top:4px"><b>Ready to post</b> (not connected): copy the text and post it by hand.</div><div class="mtr-cap">' + esc(p.caption) + '</div><button class="mtr-b o" data-a="mtr-copy" data-id="' + esc(p.id) + '">Copy text</button>' : '') + '</div>';
   }).join('');
   return '<div class="m">Best posting times from the trends: ' + (times ? '<b>' + esc(times) + '</b>' + (tt.on === false ? ' (switched off — posts use the usual times)' : '') : 'not enough leads with a time yet — the usual times stay.') + '</div>' +
     (tt && tt.evidence && tt.evidence.length ? '<div class="m">' + esc(tt.evidence.join(' · ')) + '</div>' : '') +
-    '<div style="margin:6px 0">' + conn + '</div><div class="m">Every timed post waits on ✅ Approvals for an Owner or the Marketing Manager — nothing posts without approval. Customers are never messaged.</div>' + (rows || '<div class="m" style="margin-top:6px">No posts waiting or scheduled.</div>');
+    '<div style="margin:6px 0">' + conn + '</div><div class="m">Every timed post waits on ✅ Approvals for an Admin or the Marketing Manager; the first yes sends it — nothing posts without approval. Customers are never messaged.</div>' + (rows || '<div class="m" style="margin-top:6px">No posts waiting or scheduled.</div>');
 }
 function keysPart(){
   var K = ST.keys; if (!K) return '<div class="m">Loading…</div>';
@@ -199,7 +199,6 @@ function install(){
     ['weeklyCap', 'maxPct', 'stepPct', 'minLeads', 'minWon', 'minWindowWon', 'minPostLeads'].forEach(function(k){ var el = D.getElementById('mtr-set-' + k); if (el) o[k] = el.value; });
     var tt = D.getElementById('mtr-set-trendTimesOn'); if (tt) o.trendTimesOn = !!tt.checked;
     api(o).then(function(j){ toast(j && j.ok ? 'Saved.' : (j && j.error) || 'Not saved.', !(j && j.ok)); if (j && j.ok && ST.v) { ST.v.settings = j.settings; redraw(); } }); };
-  A['mtr-consent'] = function(t){ var pid = t.getAttribute('data-pid'); api({ op: 'consent', pid: pid, on: !!t.checked }).then(function(j){ toast(j && j.ok ? (t.checked ? 'Recorded: the customer OK\'d marketing use.' : 'Removed.') : (j && j.error) || 'Not saved.', !(j && j.ok)); if (j && j.ok) api({ op: 'posts' }).then(function(p){ if (p && p.ok) { ST.p = p; redraw(); } }); }); };
   A['mtr-copy'] = function(b){ var p = ST.p && ST.p.posts.filter(function(x){ return x.id === b.getAttribute('data-id'); })[0]; if (!p) return; Promise.resolve(X.copyText(p.caption)).then(function(){ toast('Copied — paste it into the app.'); }); };
   A['mtr-keys'] = function(b){ var pl = b.getAttribute('data-pl'), P = ST.keys && ST.keys.keys[pl]; if (!P) return; var vals = {}, any = false;
     P.fields.forEach(function(f){ var el = D.getElementById('mtr-k-' + pl + '-' + f.id); if (el && s(el.value)) { vals[f.id] = s(el.value); any = true; } });
