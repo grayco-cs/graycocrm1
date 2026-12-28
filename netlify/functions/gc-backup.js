@@ -154,6 +154,8 @@ exports.handler = async function (event) {
     if (!SR0.isAdmin(who) && !(rq0.action === 'leadkeep' && await require('./_lib/office-access.js').officeOrAdmin(who))) return { statusCode: 403, headers, body: JSON.stringify({ error: 'Admins only.' }) };
   }
   if (!svcKey()) return { statusCode: 500, headers, body: JSON.stringify({ error: 'SUPABASE_SERVICE_KEY not set.' }) };
+  /* patch DOORGUARD: the nightly run once a night: another one within 3 hours of the last finds the work done */
+  if (isScheduled(event)) { try { const lr = await fetch(sbUrl() + '/rest/v1/gc_backups?select=taken_at&source=eq.gc_kv&order=taken_at.desc&limit=1', { headers: H() }), l = lr.ok ? await lr.json() : []; if (l[0] && Date.now() - Date.parse(l[0].taken_at) < 3 * 36e5) return { statusCode: 200, headers, body: JSON.stringify({ ok: true, skipped: 'backed up already' }) }; } catch (e) {} }
   /* SYNC-A history: POST {"action":"history","nights":10} from a signed-in ADMIN (checked above) returns the job
      list of each kept nightly snapshot — only the fields people edit — for "Find edits that were undone". Read-only. */
   if (!isScheduled(event)) {

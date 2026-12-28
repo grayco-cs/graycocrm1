@@ -649,6 +649,10 @@ exports.handler = async function(event){
     const ts = await turnstileOk(f.turnstile, ip);
     if (!ts.ok) return J(event, 400, { ok: false, error: ts.why });
   }
+  /* patch DOORGUARD: one opened form sends a few times, not hundreds; far more forms in an hour than GrayCo ever gets wait together in Leads → 🧹 Sales & spam
+     (nothing is lost, nobody is paged, no reply goes out) and 🛡 Security says so once */
+  let many = false; try { const MG = require('./_lib/mailguard.js'); if (!viaZapier && f.token && (await MG.D.hit('wform:' + MG.h(f.token), 86400)) > 6) return J(event, 429, { ok: false, error: 'This page was sent several times already. Please reload it, or call us at 901-585-0944.' });
+    const nH = await MG.D.hit('wform:all', 3600), top = parseInt(env('WEBSITE_HOUR_MAX') || '40', 10); many = nH > top; if (nH === top + 1) await MG.incident('form-flood', 'website', 'More than ' + top + ' website forms in an hour: the rest wait in Leads, Sales & spam', 'high'); } catch (e) {}
   const spam = looksSpammy(f); if (spam) return J(event, 200, { ok: true, received: true });
   /* patch SALESBLOCK: a blocked sender is ignored; a sales pitch waits in Leads → 🧹 Sales & spam — no lead, alert, page or reply */
   try { if (await require('./_lib/salesguard.js').def().screenForm(f, { via: 'website', refile: { f: Object.assign({}, f, { token: '', turnstile: '', resume: null }), extra: {} } })) return J(event, 200, { ok: true, received: true }); } catch (e) {}
@@ -663,6 +667,8 @@ exports.handler = async function(event){
     if (!isEmail(f.email) && phone10(f.phone).length !== 10) return J(event, 400, { ok: false, error: 'Please add a phone number or an e-mail address so we can reach you.', field: 'phone' });
     if (f.email && !isEmail(f.email)) return J(event, 400, { ok: false, error: 'That e-mail address does not look right.', field: 'email' });
   }
+  if (many && f.type !== 'careers') { let kept = ''; try { kept = await require('./_lib/salesguard.js').def().hold({ via: 'website', phone: f.phone, email: f.email, name: f.name, company: f.company, text: s(f.message) || TYPES[f.type] && TYPES[f.type].label || 'Website form', page: f.page, bot: false, kind: 'flood', why: 'many website forms at once: check if this one is real', refile: { f: Object.assign({}, f, { token: '', turnstile: '', resume: null }), extra: {} } }); } catch (e) {}
+    if (kept) return J(event, 200, { ok: true, received: true, message: 'Thank you — we received your message. If it is urgent, please call us at 901-585-0944.' }); }
   if (!L().dbReady()) return J(event, 503, { ok: false, error: 'We could not take this right now — please call us at 901-585-0944.' });
 
   try {
