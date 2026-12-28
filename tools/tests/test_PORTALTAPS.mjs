@@ -581,7 +581,7 @@ async function portalApp(){
   async function seedPending(){
     const email = 'nina@samplenewtile.test', pw = 'Nina-Pass-22';
     const r = await call('subportal', { action: 'register', email, password: pw, profile: { description: 'We do this trade on commercial and multifamily jobs around Memphis, crew of six.', serviceArea: 'Shelby County', name: 'Nina Sample', company: 'Sample New Tile LLC', phone: '901-555-0123', trades: ['Tile'], lang: 'en', businessCity: 'Memphis', businessState: 'TN' } });
-    const tok = confirmToken(email); if (tok) await call('subportal', { action: 'signup-confirm', token: tok });   /* SIGNUPVERIFY: the e-mail is confirmed first */
+    const tok = confirmToken(email); if (tok) await call('subportal', { action: 'signup-confirm', token: tok, password: pw });   /* SIGNUPVERIFY: the e-mail is confirmed first */
     const s1 = await call('portal-access', { action: 'signin-password', email, password: pw });
     if (!s1.data.session) throw new Error('no pending session: ' + JSON.stringify([r.data, s1.data]).slice(0, 300));
     return s1.data.session;
@@ -836,7 +836,7 @@ async function bidsApp(){
     await step('sign up', 'the confirm e-mail\'s link → confirmed → Log In → waiting for approval', async () => {
       if (!pg.__verify) return 'no e-mail check';
       const m = [...MAILS].reverse().find(x => JSON.stringify(x.to || '').includes(pg.__v.email)); const tok = m && (/signup-confirm=([A-Za-z0-9_-]{30,80})/.exec(String(m.html || '')) || [])[1]; if (!tok) throw new Error('no confirm e-mail');
-      const r = await F.sp.handler({ httpMethod: 'POST', headers: { origin: 'https://bids.test' }, body: JSON.stringify({ action: 'signup-confirm', token: tok }) }); if (r.statusCode !== 200) throw new Error('confirm ' + r.statusCode + ' ' + r.body);
+      const r = await F.sp.handler({ httpMethod: 'POST', headers: { origin: 'https://bids.test' }, body: JSON.stringify({ action: 'signup-confirm', token: tok, password: pg.__v.pw }) }); if (r.statusCode !== 200) throw new Error('confirm ' + r.statusCode + ' ' + r.body);
       await pg.fill('input[type=email]', pg.__v.email); await pg.fill('input[type=password]', pg.__v.pw); await tapLast('button:has-text("Log In")');
       await pg.waitForFunction(() => /approv|aprob/i.test(document.body.innerText) && !document.querySelector('input[type=password]'), null, { timeout: 20000 });
       return 'confirmed → signed in: the waiting-for-approval page'; });
