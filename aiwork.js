@@ -328,7 +328,7 @@ function css(){
 
 /* the report's helper: → Promise of records (aiwork-core.js report) for one person ('' = everybody, also what counts for nobody) between two days */
 function recordsFor(o){ o = o || {}; return load(true).then(function(okd){ var L = C.report(all().filter(function(x){ return !x.waiting; }), { person: s(o.person), from: o.from, to: o.to, lead: lead, job: job, opts: OPT, isBid: W._gcIsBidLead }); L.ok = !!okd; return L; }); }
-W._gcAiWork = { can: can, open: open, past: past, records: recordsFor, items: all, load: load, paint: paint, flush: flush, _s: S };
+W._gcAiWork = { can: can, open: open, past: past, records: recordsFor, items: all, opts: OPT /* patch TEAMPERF */, load: load, paint: paint, flush: flush, _s: S };
 var PT = 0; function soon(){ if (PT) return; PT = later(function(){ PT = 0; paint(); }, 350); }
 W.addEventListener('pointerup', soon, { capture: true, passive: true });
 SI.call(W, function(){ if (!D.hidden) paint(); }, 1500);   /* draws only; the cloud is asked only when another lead or job is opened */
