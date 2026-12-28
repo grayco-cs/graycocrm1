@@ -94741,15 +94741,17 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
         var body;
         if(Array.isArray(val) && val.length && val[0] && typeof val[0]==='object' && window._gcUnionMerge){
           // union with cloud so we only ADD (never wipe another machine's records)
+          var _read=false;   /* patch READFIRST */
           try{
             var r=await fetch(cr.u+'/rest/v1/gc_kv?key=eq.'+encodeURIComponent(key)+'&select=value',{headers:hdr(cr.k)});
-            var rows=await r.json();
+            var rows=await r.json(); _read=!(r.status>=500 || r.status===408 || r.status===429); if(!_read) continue;   /* patch READFIRST: no answer to the read, nothing is sent */
             var cloud=(Array.isArray(rows)&&rows.length&&Array.isArray(rows[0].value))?rows[0].value:[];
             try{ if(window._gcScope && Array.isArray(rows) && rows.length) window._gcScope.seen(key, rows[0].value); }catch(_sn){}   /* patch SCOPESTORE */
             val=(window._gcMineLast || window._gcUnionMerge)(key, cloud, val); if(window._gcNewestMoney) val=window._gcNewestMoney(key, val);   /* patch MONEYFLOW: typed while this waited for the cloud */
             try{ if(window._gcScope && window._gcScope.same(key, val)){ await idbSet(key, val); _unseen(key, val); _lastPush[key]=JSON.stringify(val).length+':'+(Array.isArray(val)?val.length:0); continue; } }catch(_sm){}   /* patch SCOPESTORE: the union is what the cloud has */
             await idbSet(key, val); _unseen(key, val);   /* patch SHOWPASS */
           }catch(e){}
+          if(!_read) continue;   /* patch READFIRST: it stays marked as not sent, the next pass tries again */
         }
         var _ssr = await fetch(cr.u+'/rest/v1/gc_kv?on_conflict=key',{method:'POST',
           headers:Object.assign({},hdr(cr.k),{'Prefer':'resolution=merge-duplicates,return=minimal'}),
@@ -130597,13 +130599,13 @@ async function cloudList(key, out){
   var c=creds(); if(!c.u||!c.k) return null;
   try{
     var r = await rawFetch.call(window, c.u+'/rest/v1/gc_kv?key=eq.'+encodeURIComponent(key)+'&select=value,updated_at', { headers:{ 'apikey':c.k, 'Authorization':'Bearer '+c.k } });
-    if(!r || !r.ok) return null;
+    if(!r || !r.ok){ if(out && (!r || r.status>=500 || r.status===408 || r.status===429)) out.unread = true; return null; }   /* patch READFIRST */
     var rows = await r.json();
     if(!Array.isArray(rows) || !rows.length) return [];
     if(out) out.at = rows[0].updated_at || '';   /* patch LISTRACE */
     var v = rows[0].value; if(typeof v==='string'){ try{ v=JSON.parse(v); }catch(e){} }
     return Array.isArray(v) ? v : null;
-  }catch(e){ return null; }
+  }catch(e){ if(out) out.unread = true; return null; }
 }
 var unions = 0, kept = 0;
 /* patch LISTRACE: one list on its own goes up only while nobody else saved it since it was read; else read, join and send again (4 times, then as before).
@@ -130624,6 +130626,7 @@ async function unionOnce(url, opts, g){
   for(var i=0;i<rows.length;i++){
     var b = rows[i]; if(!b || !LISTS[b.key] || !Array.isArray(b.value)) continue;
     var out = {}, cloud = await cloudList(b.key, out);
+    if(out.unread) return new Response('', { status:503, headers:{ 'x-gc-unread':'1' } });   /* patch READFIRST: what others saved could not be read: nothing is sent over it, the save waits and goes again */
     if(g.left && rows.length === 1 && b.key !== 'projects' && Array.isArray(cloud)) g.at = out.at || '';
     try{ if(window._gcsvSent) window._gcsvSent(b.key, b.value); }catch(_sb){}   /* SWAPBACK: this device's own rows, before the cloud's are joined in */
     if(!Array.isArray(cloud) || !cloud.length) continue;          /* nothing there, or unreadable: push as is */
@@ -131605,19 +131608,21 @@ window._gcPullMerge = async function(key, inc, idbLocal){
       var b = rows[i]; if(!b || !(CCW[b.key] || SHARED[b.key]) || b.value == null) continue;
       if(CCW[b.key] && !Array.isArray(b.value)) continue;
       if(SET3[b.key] && isObj(b.value)) mine3[b.key] = b.value;
+      var gotIt = false;
       try{
         var base = String(url).split('/rest/v1/')[0];
         var r = await window.fetch(base+'/rest/v1/gc_kv?key=eq.'+encodeURIComponent(b.key)+'&select=value,updated_at', { headers: hdrs(opts.headers), cache:'no-store' });   /* patch FRESHREAD: never this page's remembered answer */
         if(mine3[b.key] && r && !r.ok) return r;   /* SETMERGE2: the cloud's copy cannot be read: not sent over it, tried again */
+        if(r && (r.status>=500 || r.status===408 || r.status===429)) return r;   /* patch READFIRST */
         if(!r || !r.ok) continue;
-        var got = await r.json(); var cloud = Array.isArray(got) && got[0] ? got[0].value : null;
+        var got = await r.json(); gotIt = true; var cloud = Array.isArray(got) && got[0] ? got[0].value : null;
         if(g.left && rows.length === 1 && Array.isArray(got) && got[0]) g.at = got[0].updated_at || '';
         if(typeof cloud === 'string'){ try{ cloud = JSON.parse(cloud); }catch(e){} }
         if(cloud == null) continue;
         if(CCW[b.key]){ if(!Array.isArray(cloud) || !cloud.length) continue; b.value = union(b.key, b.value, cloud); }
         else b.value = mine3[b.key] && isObj(cloud) ? await window._gcSetSync.up(b.key, b.value, cloud) : mergeVal(b.key, b.value, cloud);
         touched = true;
-      }catch(e){ if(mine3[b.key]) throw e; }
+      }catch(e){ if(mine3[b.key] || !gotIt) throw e; }   /* patch READFIRST: no answer to the read, nothing is sent */
     }
     if(touched) opts = Object.assign({}, opts, { body: JSON.stringify(Array.isArray(body) ? rows : rows[0]) });
     if(g.at) opts = Object.assign({}, opts, { __gcIfAt: g.at });
