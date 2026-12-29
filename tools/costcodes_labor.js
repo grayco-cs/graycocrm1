@@ -60,7 +60,7 @@ function liveJob(p){ return p && p.deleted !== true && p.archived !== true && !D
 function stat(p){ return low(p.status || p.stage).replace(/[_-]+/g, ' '); }
 function workJob(p){
   if (!liveJob(p) || p._deleted === true || p.tombstoned || p.history || p.recordOnly || p.isLead === true) return false; var st = stat(p);
-  return !/\bbid|\blead|estimat|proposal|quote|draft|template|submitted|pending/.test(st) && /\bactive|approved|in progress|working|started|scheduled|\bsold|signed|\bwon\b|award|contracted|production|punch|on hold|warranty/.test(st);
+  return !/\bbid|\blead|estimat|proposal|quote|draft|template|submitted|pending/.test(st) && /\bactive|approved|accepted|in progress|working|started|scheduled|\bsold|signed|\bwon\b|award|contracted|production|punch|on hold|warranty/.test(st);
 }
 function schedJob(p){ return workJob(p) || (liveJob(p) && !stat(p) && !p.history && !p.recordOnly && p.isLead !== true); }   /* on the schedule with no status typed: still offered */
 function street(p){ return s(p && p.address).split(',')[0].trim(); }
@@ -139,7 +139,7 @@ function pend(){ var v = PMEM; try { v = JSON.parse(W.localStorage.getItem(PICK_
 function setPend(v){ PMEM = v; try { if (v) W.localStorage.setItem(PICK_K, JSON.stringify(v)); else W.localStorage.removeItem(PICK_K); } catch (e) {} }
 function fromStart(rec, hm){ var inM = toMin(rec && rec.clockIn), m = toMin(hm); return !isFinite(inM) || !isFinite(m) || m - inM <= FIRST_MIN; }
 function firstSeg(rec, pid, hm, by){
-  rec.jobSegs = [{ pid: s(pid), at: fromStart(rec, hm) ? (s(rec.clockIn) || hm) : hm, code: pid ? codeFor(pid) : '', by: by }];
+  rec.jobSegs = [{ pid: s(pid), at: fromStart(rec, hm) ? (s(rec.clockIn) || hm) : hm, code: pid ? codeFor(pid) : '', by: by, picked: hm }];
   rec.jobPickDone = true; return true;
 }
 function ensureFirst(){
@@ -218,6 +218,8 @@ function tileOut(pid){
   });
   return true;
 }
+/* the wrong button on the first pick, put right within FIX_MIN: that pick is replaced, so the hours since the clock-in do not stay on the wrong job */
+var FIX_MIN = 5;
 function switchTo(pid){
   var at = nowHM(), done = '';
   return change(function(rec){
@@ -225,8 +227,9 @@ function switchTo(pid){
     var L = arr(rec.jobSegs).slice(), cur = L.length ? L[L.length - 1] : null;
     if (cur && s(cur.pid) === s(pid)) { done = 'same'; return false; }
     var a = toMin(at), inM = toMin(rec.clockIn); if (isFinite(inM) && a < inM) at = s(rec.clockIn);
-    var seg = { pid: s(pid), at: at, code: pid ? codeFor(pid) : '', by: 'switch' };
-    if (cur && s(cur.at) === at) L[L.length - 1] = seg; else L.push(seg);
+    var seg = { pid: s(pid), at: at, code: pid ? codeFor(pid) : '', by: 'switch' }, ago = L.length === 1 ? a - toMin(cur.picked) : NaN;
+    if (ago >= 0 && ago <= FIX_MIN) { seg.at = at = s(cur.at); seg.by = cur.by; seg.picked = cur.picked; L[0] = seg; }
+    else if (cur && s(cur.at) === at) L[L.length - 1] = seg; else L.push(seg);
     rec.jobSegs = L.slice(-40); rec.jobPickDone = true;   /* time before the first pick stays "no job" */
     return true;
   }).then(function(r){
@@ -416,12 +419,28 @@ function tilePick(pid, cb){
   if (p) try { cb(p); } catch (e) { warn(e); }
 }
 
+/* patch CLOCKJOB: office people have no round button any more, and "Clock out for today" was only behind it: it is on 🕐 Timesheets for them.
+   The sheet closes after it, so its older copy of the list is never saved over the clock-out. */
+function sheetOut(){
+  if (!clocked() || jobRole()) return;
+  var x = D.querySelector('#_tsClose'), box = x && x.parentNode && x.parentNode.parentNode; if (!box || box.querySelector('[data-gcclsheetout]')) return;
+  getPunch().then(function(g){
+    var rec = g && g.rec; if (!rec || rec.clockOut || !box.isConnected || box.querySelector('[data-gcclsheetout]')) return;
+    var d = D.createElement('div'); d.setAttribute('data-gcclsheetout', '1'); d.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px;font-size:13px';
+    d.innerHTML = '<span>You are clocked in since <b>' + esc(fmt12(rec.clockIn)) + '</b>.</span><button type="button" style="border:1px solid #dc2626;background:#fff;color:#991b1b;border-radius:8px;padding:9px 14px;font:600 13px Inter,Arial,sans-serif;cursor:pointer">⏹ Clock out for today</button>';
+    d.querySelector('button').onclick = function(){ clockOut().then(function(r){ if (r && box.parentNode) box.parentNode.remove(); }); };
+    x.parentNode.insertAdjacentElement('afterend', d);
+  });
+}
+
 /* ── hooks: clock-in (the window function the ⏱ tile calls), the ⏱ tile's job, page back in view ── */
 function afterClockIn(){ later(function(){ ensureFirst(); }, 600); }
 function hook(){
   var ok = true;
   var f = W._gcClockInNow;
   if (typeof f === 'function') { if (!f.__gcccLab) { var w = function(){ var r = f.apply(this, arguments); Promise.resolve(r).then(afterClockIn, afterClockIn); return r; }; Object.keys(f).forEach(function(k){ try { w[k] = f[k]; } catch (e) {} }); w.__gcccLab = true; W._gcClockInNow = w; } } else ok = false;
+  var S = W._gcOpenTimesheets;
+  if (typeof S === 'function' && !S.__gcccLab) { var w2 = function(){ var r = S.apply(this, arguments); Promise.resolve(r).then(sheetOut, function(){}); return r; }; Object.keys(S).forEach(function(k){ try { w2[k] = S[k]; } catch (e) {} }); w2.__gcccLab = true; W._gcOpenTimesheets = w2; }
   var T = W._gcFieldTools;
   if (T && typeof T.run === 'function') { if (!T.run.__gcccLab) { var r0 = T.run; T.run = function(id, pid){ if (id === 'day' && pid) { HINT = { pid: s(pid), at: Date.now() }; afterClockIn(); } return r0.apply(this, arguments); }; T.run.__gcccLab = true; } } else ok = false;
   return ok;

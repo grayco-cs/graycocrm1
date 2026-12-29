@@ -42,6 +42,9 @@ if (ONLY.includes('N')) {   /* the rules alone, with a made-up time clock: which
   w = world('Laborer', '06:58', [], null); await w.J.pick(''); ok('N9 not clocked in yet, No job: one tap clocks in, on no job', w.st.list.length === 1 && w.st.list[0].clockIn === '06:58' && seg(w).length === 1 && seg(w)[0].pid === '' && !Object.keys(w.st.ls).length, [w.st.list, w.st.ls]);
   w = world('Superintendent', '07:00', ['A', 'Q'], { clockIn: '07:00' }); await w.J.ensure(); ok('N10 one real job today (the bid visit is not a job): by itself', seg(w).length === 1 && seg(w)[0].pid === 'A' && seg(w)[0].by === 'schedule', w.st.list);
   w = world('Superintendent', '15:00', ['A', 'B'], { clockIn: '07:00', clockOut: '14:00' }); await w.J.pick('A'); ok('N11 clocked out: nothing changes', !seg(w).length && w.st.list[0].clockOut === '14:00', w.st.list);
+  /* the wrong button on the first pick, 2 h 30 after the clock-in, put right 3 minutes later: those hours move too; 6 minutes later it is a switch */
+  w = world('Superintendent', '09:30', ['A', 'B'], { clockIn: '07:00' }); await w.J.pick('A'); w.st.now = '09:33'; await w.J.pick('B'); ok('N13 the wrong button put right at once: the whole time is on the right job', seg(w).length === 1 && seg(w)[0].pid === 'B' && seg(w)[0].at === '07:00' && w.st.list[0].clockIn === '07:00', w.st.list);
+  w = world('Superintendent', '09:30', ['A', 'B'], { clockIn: '07:00' }); await w.J.pick('A'); w.st.now = '09:36'; await w.J.pick('B'); ok('N14 more than 5 minutes later it is a switch, from now', seg(w).length === 2 && seg(w)[0].pid === 'A' && seg(w)[1].at === '09:36', w.st.list);
   /* the server's own split of the day: the same hours with and without a pick */
   const day = s => Object.assign({ id: 'T1', user: 'Demo Person', date: '2026-03-02', clockIn: '07:00', clockOut: '15:30' }, s ? { jobSegs: s } : {}), sum = p => { const r = CL.segsOf(p); return r.noJob + r.segs.reduce((n, x) => n + x.mins, 0); };
   ok('N12 the server splits the same 8.5 hours, with a pick or without', sum(day()) === 510 && sum(day([{ pid: 'B', at: '07:00' }])) === 510 && sum(day([{ pid: 'B', at: '10:01' }])) === 510 && CL.segsOf(day([{ pid: 'B', at: '07:00' }])).noJob === 0 && CL.segsOf(day([{ pid: 'B', at: '10:01' }])).noJob === 181, [CL.segsOf(day([{ pid: 'B', at: '10:01' }]))]);
@@ -88,7 +91,9 @@ try {
     }
     if (ONLY.includes('O')) {
       world([]); const c = await open(OFF, 'off'); await H.waitFor(c, async () => { const r = await window._gcClockJob.punch(); return !!r; }, null, 40000); await sleep(5000);
-      const r = await punch(c); ok('O1 the office person is clocked in as before', r && r.clockIn && !r.clockOut, r); ok('O2 and has no round button', !(await c.ev(() => !!document.getElementById('gccl-pill')))); await shot(c, 'desk_office_no_button'); await c.close();
+      const r = await punch(c); ok('O1 the office person is clocked in as before', r && r.clockIn && !r.clockOut, r); ok('O2 and has no round button', !(await c.ev(() => !!document.getElementById('gccl-pill')))); await shot(c, 'desk_office_no_button');
+      await c.ev(() => { window._gcOpenTimesheets(); }); const b = await H.waitFor(c, () => !!document.querySelector('[data-gcclsheetout] button'), null, 8000); ok('O3 Clock out for today is on Timesheets for them (it was only behind the round button)', !!b); await shot(c, 'desk_office_clock_out');
+      if (b) await c.page().click('[data-gcclsheetout] button'); await sleep(1200); const x = await punch(c); ok('O4 and it clocks out', x && x.clockOut && x.clockOutBy === 'tap' && !(await c.ev(() => !!document.querySelector('#_tsClose'))), x); await c.close();
     }
     if (ONLY.includes('P')) {
       world([sch('S1', 'P2', 'Drywall hang'), sch('S2', 'P1', 'Drywall finish'), sch('S3', 'L3', 'Walk the site')]);
