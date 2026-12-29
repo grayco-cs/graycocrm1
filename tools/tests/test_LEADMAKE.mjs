@@ -39,7 +39,7 @@ function world(){
       pm: 'Demo PM', pmEmail: mail('u-pm'), assignedBy: 'Auto · 5 PM default PM (nobody assigned it)', assignedAt: t5, autoAssignedAt: t5, hold: AUTOH(t5), createdAt: ago(5), updatedAt: t5 },
     { id: 'LEADIN-w2', inboxId: 'LI-w2', name: 'Website lead — Otto Other', contactName: 'Otto Other', phone: '(901) 555-0178', source: 'Website (grayco-cs.com)', origin: 'website', websiteLead: true, stage: 'New Lead', leadKind: 'Residential',
       pm: 'Other PM', pmEmail: 'pm2@grayco-cs.com', assignedBy: 'Auto · 5 PM default PM (nobody assigned it)', assignedAt: t5, autoAssignedAt: t5, hold: Object.assign(AUTOH(t5), { name: 'Other PM', email: 'pm2@grayco-cs.com' }), createdAt: ago(5), updatedAt: t5 },
-    { id: 'L-plain', name: 'Demo Kitchen Remodel', contactName: 'Kim Plain', phone: '(901) 555-0190', source: 'Referral', stage: 'New Lead', pm: 'Demo PM', pmEmail: mail('u-pm'), assignedBy: 'Wesley Johnson', assignedAt: ago(20), createdAt: ago(20), updatedAt: ago(20) }]);
+    { id: 'L-plain', name: 'Demo Kitchen Remodel', contactName: 'Kim Plain', phone: '(901) 555-0190', source: 'Referral', stage: 'New Lead', pm: 'Demo PM', pmEmail: mail('u-pm'), assignedBy: 'Wesley Johnson', assignedAt: ago(1440), createdAt: ago(1440), updatedAt: ago(1440) }]);
 }
 const ITEMS = [{ id: 'LI-a62a91ac75182360', code: '9ZQH', title: 'Google LSA call', name: 'Lisa Caller', phone: '9015550142', at: ago(5), status: 'imported', check: 'pending', pm: 'Demo PM', pmEmail: mail('u-pm'), call: true, emergency: false, link: '', intake: null, repeats: 0,
   info: { id: 'LI-a62a91ac75182360', phone: '9015550142', callAtLabel: '11/30, 2:04 PM', dur: '1m 52s', job: 'Roofer — roof repair', outcome: 'answered', lsa: true, recs: [] } }];
