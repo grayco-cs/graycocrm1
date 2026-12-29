@@ -12,7 +12,7 @@ H.resetCloud(); const U = (id, name, x) => Object.assign({ id, name, email: name
 H.cset('users', [U('u1', 'Olive Owner', { role: 'Admin', payType: 'owner' }), U('u4', 'Lee Marsh'), U('u5', 'Pat Leaving'), U('u6', 'Gil Second')]);
 H.cset('projects', [{ id: 'P1', name: 'Mock Job', client: 'Avery Sample', address: '1 Mock St, Memphis, TN', pm: 'Lee Marsh', status: 'active', createdAt: iso(9), updatedAt: iso(1) }]);
 ['leads', 'subs', 'vendors', 'customers', 'estimates', 'invs', 'cos', 'punch', 'expenses', 'timesheets', 'schedule', 'projectDocs', 'gc_office_tasks'].forEach(k => H.cset(k, [])); H.cset('gc_automation_pause', { on: false });
-const cloud = k => { const v = H.cget(k); return typeof v === 'string' ? JSON.parse(v) : v || []; }, wait = async f => { const t = Date.now(); while (Date.now() - t < 70000) { if (await f()) return true; await H.sleep(300); } return false; };
+const cloud = k => { const v = H.cget(k); return typeof v === 'string' ? JSON.parse(v) : v || []; }, wait = async f => { const t = Date.now(); while (Date.now() - t < 70000) { await look(); if (await f()) return true; await H.sleep(300); } return false; };
 const A = await H.computer('off', { build: BUILD, mobile: false, init: [() => { try { ['_helpShown', 'gc_help_welcomed', 'gc_tour_done'].forEach(k => localStorage.setItem(k, '1')); } catch (e) {} }] });
 await H.signIn(A, OWN, 90000); await H.waitFor(A, () => !!(window._setView && window._gcPeople && (window._crm.users || []).length > 3), null, 120000);
 const pg = A.page(), pic = async f => { if (OUT) await pg.screenshot({ path: path.join(OUT, f + '.png'), timeout: 20000 }).catch(() => {}); };
@@ -21,7 +21,7 @@ const row = 'tr:has(button:text-is("Disable")), tr:has(button:text-is("Enable"))
 for (let i = 0; i < 6 && !(await pg.locator(row).count()); i++) { await A.ev(() => { const b = [...document.querySelectorAll('button')].find(x => /Employees$/.test((x.innerText || '').trim()) && x.getClientRects().length); if (b) b.click(); }); await H.sleep(1500); }
 ok('Admin → Employees: the list with Disable', await pg.locator(row).count() > 3, await pg.locator(row).count());
 const press = (who, what) => pg.locator('tr', { hasText: who }).locator('button:text-is("' + what + '")').first().click({ timeout: 15000 });
-const seen = []; await pg.exposeFunction('__saw', x => { seen.push(x); }); await A.ev(() => { new MutationObserver(() => { const m = (document.body.innerText.match(/[^\n]*(sign-in (has|is NOT)|No sign-in|new sign-in|switch yourself)[^\n]*/g) || []); m.forEach(x => window.__saw(x)); }).observe(document.body, { childList: true, subtree: true, characterData: true }); });
+const seen = [], look = async () => { const x = await A.ev(() => (document.getElementById('gc-so-note') || {}).innerText || '').catch(() => ''); if (x && x !== seen[seen.length - 1]) seen.push(x); };
 const said = re => seen.some(x => re.test(x)), on = who => A.ev(w => window._crm.users.filter(u => u.name === w)[0].active, who), ask = () => pg.locator('#gc-fa-ask');
 await press('Pat Leaving', 'Disable'); await ask().waitFor({ timeout: 8000 }).catch(() => {}); const q = await ask().innerText().catch(() => ''); await pic('1-question');
 ok('it asks once and says the sign-in ends', /Disable Pat Leaving\? Their sign-in ends right away/.test(q), q);
