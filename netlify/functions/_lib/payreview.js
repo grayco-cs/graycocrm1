@@ -450,8 +450,8 @@ function paidCloseout(p, mo, f, lastPay, picked, now){
   /* r294: the Central day of the last payment (a payment at 8 PM Chicago is that day's money, not tomorrow's UTC day) */
   var ct = function(v){ v = s(v); if (!/T\d/.test(v)) return d10(v); var t = Date.parse(v); if (!isFinite(t)) return d10(v);
     try { var c = new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); if (/^\d{4}-\d{2}-\d{2}$/.test(c)) return c; } catch (e) {} return d10(v); };
-  var day = ct(lp) || ct(now);
-  return { ok: true, paidDay: day, patch: { status: 'completed', completionDate: p.completionDate || day, completedAt: p.completedAt || now, completedBy: 'Paid in full', completedByRole: 'paid',
+  var day = d10(f && f.paidDay) || ct(lp) || ct(now), end = d10(p.completionDate) || day;   /* patch YEARBACK: the day on the check, not the day it was typed in */
+  return { ok: true, paidDay: day, patch: { status: 'completed', completionDate: p.completionDate || day, completedAt: p.completedAt || (end < ct(now) ? end + 'T18:00:00.000Z' : now), completedBy: 'Paid in full', completedByRole: 'paid',
     paidInFull: true, paidInFullAt: day, pmCloseout: { how: 'paid', at: day, by: 'Paid in full', pm: pmNameOf(p), stampedAt: now }, closeoutWaiting: null, closeoutAsk: null, closeoutReady: null,
     closeoutLog: logLine(p, { at: now, by: 'Paid in full', what: 'every customer invoice paid in full (' + day + ') — Completed, no closeout tap needed' }) } };
 }

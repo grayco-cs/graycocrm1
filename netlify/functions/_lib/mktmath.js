@@ -43,6 +43,8 @@ function ctDay(v){
   return new Date(t - 6 * 3600e3).toISOString().slice(0, 10);
 }
 function firstDay(){ for (var i = 0; i < arguments.length; i++) { var d = ctDay(arguments[i]); if (d) return d; } return ''; }
+/* patch YEARBACK: old work typed in later counts on its own day */
+function ownDay(d){ for (var i = 1; i < arguments.length; i++) { var x = ctDay(arguments[i]); if (d && x && x < d && x > '2015') d = x; } return d; }
 function monthAdd(m, k){ var y = +m.slice(0, 4), mo = +m.slice(5, 7) - 1 + k; y += Math.floor(mo / 12); mo = ((mo % 12) + 12) % 12; return y + '-' + ('0' + (mo + 1)).slice(-2); }
 
 /* ── sources ── */
@@ -114,7 +116,7 @@ function testWhy(x, staff){
 }
 function deleted(x){ return !x || x.deleted === true || x._deleted === true || x.__deleted === true; }
 var CLEANUP_LOST = /stale|\bold\b|duplicate|dupe|spam|junk|\btest\b|merged|clean-?up/i;
-function isImportJob(p){ return /^QB_/.test(s(p.id)) || p._ccImported === true || !!p.dataEntry || !!s(p.dataEnteredAt) || (IMPORT_SRC.test(s(p.source)) && !s(p.createdVia) && !p.fromLeadId && !p.leadId); }   /* imported, or keyed in from old records in data-entry mode */
+function isImportJob(p){ return /^QB_/.test(s(p.id)) || p._ccImported === true || (!!p.dataEntry && p.dataEntry.via !== 'old-job') || !!s(p.dataEnteredAt) || (IMPORT_SRC.test(s(p.source)) && !s(p.createdVia) && !p.fromLeadId && !p.leadId); }   /* imported, or keyed in from old records in data-entry mode */
 function isImportLead(l){ return /^L(QB|CC)_/.test(s(l.id)) || (!!s(l.fromProjectId) && IMPORT_SRC.test(s(l.source))) || (IMPORT_SRC.test(s(l.source)) && !s(l.createdAt) && !s(l.receivedAt)); }
 var WON_JOB = /^(approved|active|in[ _-]?progress|completed?|closed|won|on[ _-]?hold|punch|scheduled|sold|signed)/i;
 var LOST_JOB = /^(lost|cancel|declin|dead|no[ _-]?go|rejected)/i;
@@ -163,8 +165,8 @@ function compute(D){
     var won = (WON_JOB.test(st) || p.paidInFull === true) && !LOST_JOB.test(st);
     if (won && imp && !money) won = false;   /* an imported customer record with no contract and no invoice is not a won job */
     var lost = !won && LOST_JOB.test(st);
-    var j = { id: s(p.id), p: p, imported: imp, created: imp ? '' : firstDay(p.createdAt, p.created), won: won, lost: lost, bid: isBid(p), contract: r2(contract), invoiced: r2(m.invoiced), paid: r2(m.paid),
-      wonDate: won ? firstDay(p.contractSignedAt, p.signedAt, p.approvedAt, p.soldAt, p.wonAt, p.startDate, m.first, p.completedAt, p.completionDate, imp ? '' : p.createdAt, imp ? '' : p.created) : '',
+    var j = { id: s(p.id), p: p, imported: imp, created: imp ? '' : ownDay(firstDay(p.createdAt, p.created), p.contractSignedOn, p.contractSignedAt, p.signedAt, p.soldAt, p.startDate, p.completionDate), won: won, lost: lost, bid: isBid(p), contract: r2(contract), invoiced: r2(m.invoiced), paid: r2(m.paid),
+      wonDate: won ? firstDay(p.contractSignedOn, p.contractSignedAt, p.signedAt, p.approvedAt, p.soldAt, p.wonAt, p.startDate, m.first, p.completionDate, p.completedAt, imp ? '' : p.createdAt, imp ? '' : p.created) : '',
       noValue: imp && !money };
     j.value = basis === 'invoiced' ? j.invoiced : basis === 'paid' ? j.paid : (j.contract || j.invoiced);
     j.valueWhy = basis !== 'contract' ? basis : (j.contract ? 'contract' : (j.invoiced ? 'invoiced (no contract amount)' : 'no amount'));
@@ -204,7 +206,7 @@ function compute(D){
     try { lmk = lmw ? lmw(l) : ''; } catch (e) { lmk = ''; }
     if (lmk === 'pm') return exclude('waiting', 'sent to a PM by the 5 PM rule — not a lead until a person makes it one', l, 'lead');   /* patch LEADMAKE */
     if (l.dismissed === true || /clean-?up/i.test(s(l.archivedWhy)) || s(l.mergedInto)) return exclude('cleanup', 'closed by the clean-up (dismissed / archived)', l, 'lead');
-    var d = firstDay(l.createdAt, l.receivedAt, l.inboxAt, l.leadExtra && l.leadExtra.receivedAt, l.created, l.date);
+    var d = ownDay(firstDay(l.createdAt, l.receivedAt, l.inboxAt, l.leadExtra && l.leadExtra.receivedAt, l.created, l.date), l.leadDate, l.date);
     /* the job it became: only by the ids the CRM writes when a lead becomes a job */
     var j = null; ['pid', 'projectId', 'jobId', 'convertedTo'].some(function(k){ var id = s(l[k]); if (id && jobById[id]) { j = jobById[id]; return true; } return false; });
     if (!j) j = byLeadRef[typeof l.id + ':' + l.id] || null;   /* patch LEADSCORE: the first job naming this lead (fromLeadId / leadId / lead), looked up once — it was a pass over every job for every lead */

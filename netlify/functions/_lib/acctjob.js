@@ -185,11 +185,17 @@ function clean(f, base){
   return w;
 }
 function labelOf(w){ return s(w.id) + ' — ' + s(w.title) + (placeOf(w) ? ' (' + placeOf(w) + ')' : '') + (s(w.custPo) ? ' · your PO ' + s(w.custPo) : ''); }
+/* patch YEARACCT: the day of an invoice for these small jobs: the last day the work was done when that was in an earlier year, else today */
+function invDay(ws, at){
+  var t = ymd(at) || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }), L = arr(ws).map(function(w){ return ymd(w.doneAt); }), d = L.slice().sort().pop() || '';
+  return L.length && L.every(Boolean) && d.slice(0, 4) < t.slice(0, 4) ? d : t;
+}
 /* one invoice for several small jobs: a line each, the same normal draft invoice (nothing is sent) */
 function invoiceForMany(p, ws, o){
   o = o || {}; ws = arr(ws);
   if (!ws.length || ws.some(function(w){ return !(r2(num(w.price)) > 0); })) return null;
   if (ws.length === 1) return invoiceFor(p, ws[0], o);
+  o = Object.assign({}, o, { date: ymd(o.date) || invDay(ws, o.at) });   /* patch YEARACCT */
   var x = invoiceFor(p, ws[0], o), ids = ws.map(function(w){ return s(w.id); }), pos = ws.map(function(w){ return s(w.custPo); }).filter(function(v, i, a){ return v && a.indexOf(v) === i; });
   x.woId = ''; x.woIds = ids; x.woUnit = ''; x.woTitle = clip(ws.map(function(w){ return s(w.title) + (placeOf(w) ? ' (' + placeOf(w) + ')' : ''); }).join(', '), 120);
   x.drawType = clip(ws.length + ' small jobs: ' + ids.join(', '), 120); x.desc = clip(ws.length + ' small jobs — ' + s(p.name) + ': ' + x.woTitle, 200);
@@ -243,6 +249,6 @@ function custView(p, invoices, invById){
 }
 
 var API = { STEPS: STEPS, STATUSES: STATUSES, LABEL: LABEL, CUST: CUST, isAcct: isAcct, gone: gone, list: list, get: get, nextId: nextId, placeOf: placeOf, apart: apart, moneyOf: moneyOf, linked: linked, isClientInv: isClientInv, invPaid: invPaid, invsOf: invsOf,
-  statusOf: statusOf, totals: totals, woFor: woFor, unitKey: unitKey, matchAcct: matchAcct, acctFor: acctFor, fromIntake: fromIntake, unitFrom: unitFrom, clean: clean, invoiceFor: invoiceFor, invoiceForMany: invoiceForMany, gotOf: gotOf, owedOf: owedOf, partOf: partOf, shared: shared, invAmt: invAmt,
+  statusOf: statusOf, totals: totals, woFor: woFor, unitKey: unitKey, matchAcct: matchAcct, acctFor: acctFor, fromIntake: fromIntake, unitFrom: unitFrom, clean: clean, invoiceFor: invoiceFor, invoiceForMany: invoiceForMany, invDay: invDay, gotOf: gotOf, owedOf: owedOf, partOf: partOf, shared: shared, invAmt: invAmt,
   splitJob: splitJob, custView: custView };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;

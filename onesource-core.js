@@ -28,7 +28,10 @@ function num(v){ if (v == null || v === '') return 0; if (typeof v === 'number')
 function money(n){ return Math.round(num(n) * 100) / 100; }
 function usd(n){ var x = money(n); return (x < 0 ? '-' : '') + '$' + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function clip(v, n){ var t = s(v); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
-function ymd(v){ var t = s(v); if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10); if (!t) return ''; var d = new Date(+v > 1e11 ? +v : t); return isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10); }
+function ymd(v){ var t = s(v); if (/^\d{4}-\d{2}-\d{2}/.test(t)) return ctDay(t); if (!t) return ''; var d = new Date(+v > 1e11 ? +v : t); return isNaN(d.getTime()) ? '' : ctDay(d.toISOString()); }
+/* patch YEARBACK: a moment (…Z) is the day it was in Memphis: December 31, 7 PM is December 31, not January 1. A plain day, and midnight UTC (a day written as a moment), stay */
+var CT = null; function ctDay(t){ if (!/^\d{4}-\d{2}-\d{2}T0[0-5]:.*Z$/.test(t) || /T00:00:00(\.0+)?Z$/.test(t)) return t.slice(0, 10);
+  try { CT = CT || new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }); var x = CT.format(new Date(t)); return /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : t.slice(0, 10); } catch (e) { return t.slice(0, 10); } }
 function pidOf(r){ return s(r && (r.pid || r.projectId || r.jobId || r.project_id)); }
 function h32(t){ t = String(t || ''); var h = 2166136261; for (var i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
 function addrKey(a){ return low(a).replace(/\b(street|st|avenue|ave|road|rd|drive|dr|lane|ln|court|ct|boulevard|blvd|place|pl|cove|cv|circle|cir|highway|hwy|parkway|pkwy|suite|ste|apt|unit|usa|united states)\b\.?/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim(); }

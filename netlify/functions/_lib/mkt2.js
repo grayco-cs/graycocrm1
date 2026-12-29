@@ -547,7 +547,7 @@ function draftNewsletter(doc, data, month){
   const m = +month.slice(5, 7), yr = month.slice(0, 4), name = MONTHS[m - 1] + ' ' + yr;
   const prev = (function(){ const d = new Date(Date.UTC(+yr, m - 2, 1)); return d.toISOString().slice(0, 7); })();
   const perms = {}; recs(doc, 'perms').forEach(function(x){ if (x.jobId && x.marketing === true) perms[x.jobId] = 1; });
-  const done = arr(data && data.projects).filter(function(p){ return doneJob(p) && monthOfIso(p.completedAt || p.completionDate || p.endDate || p.updatedAt) === prev; });
+  const done = arr(data && data.projects).filter(function(p){ return doneJob(p) && monthOfIso(p.completionDate || p.completedAt || p.endDate || p.updatedAt) === prev; });
   const shown = done.filter(function(p){ return perms[p.id] || p.marketingOk === true || p.mktPhotoOk === true; }).slice(0, 4);
   const byKind = {}; done.forEach(function(p){ const k = kindKey(p); byKind[k] = (byKind[k] || 0) + 1; });
   const KL = { roofing: 'roofs', 'storm-restoration': 'storm & insurance repairs', 'water-mitigation': 'water mitigation jobs', remodeling: 'remodels', other: 'other projects' };
