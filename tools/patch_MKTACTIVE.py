@@ -28,6 +28,8 @@ m = re.search(r'<script id="gc-patch-mktactive">.*?</script>', t, re.S)
 if m: t = t[:m.start()] + blk + t[m.end():]
 else: t = ed(t, '<script id="gc-patch-enviro">', blk + '\n<script id="gc-patch-enviro">', 'block')
 if t != t0: wr('index.html', t); n += 1
+if 'patch MKTPHOTOS' in rd('netlify/functions/soc.js'):   # patch MKTPHOTOS took over the server part
+    print('MKTACTIVE:', 'patched %d files' % n if n else 'already patched'); sys.exit(0)
 t = t0 = rd('netlify/functions/soc.js')
 A = "  if (op === 'mm_file') {\n"
 t = ed(t, A, """  if (op === 'mm_files') {   /* patch MKTACTIVE: up to 60 picture links in one call */
