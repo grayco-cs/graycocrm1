@@ -144336,7 +144336,7 @@ function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(
 function norm(v){
   if(v == null || v === '') return [];
   if(typeof v === 'string'){ try{ v = JSON.parse(v); }catch(e){ return null; } }
-  return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object' && x.id != null; }) : null;
+  return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object' && x.id != null; }).map(function(x){ try{ return window.__gcMktPhone ? window.__gcMktPhone.fixCard(x) : x; }catch(e){ return x; } }) : null;   /* patch MKTNUMS */
 }
 var RANK = { waiting:0, scheduled:1, sending:1, approved:2, rejected:3, sent:4 };   /* patch CUSTQUIET: scheduled = approved, waits for 7 AM */
 function done(st){ return st === 'sent' || st === 'rejected'; }
@@ -161465,7 +161465,7 @@ function html(){
   h += '<h4>🧾 Check / call us</h4><div class="card"><label class="row"><input type="checkbox" data-po-f="checkOn"' + (ch.on !== false ? ' checked' : '') + '> Show the check instructions</label>'
     + '<label class="fld"><span>Make checks payable to</span><input type="text" data-po-f="payTo" maxlength="120" placeholder="' + esc(df.payTo) + '" value="' + esc(ch.payTo) + '"></label>'
     + '<label class="fld"><span>Mailing address (empty = the company address: ' + esc(df.address) + ')</span><input type="text" data-po-f="address" maxlength="200" placeholder="' + esc(df.address) + '" value="' + esc(ch.address) + '"></label>'
-    + '<label class="fld"><span>Extra line (optional)</span><input type="text" data-po-f="note" maxlength="300" placeholder="Questions? Call 901-585-0944" value="' + esc(ch.note) + '"></label></div>';
+    + '<label class="fld"><span>Extra line (optional)</span><input type="text" data-po-f="note" maxlength="300" placeholder="Questions? Text (901) 582-8255 any time" value="' + esc(ch.note) + '"></label></div>';
   h += '<div class="acts"><button type="button" class="btn" data-po-act="save">Save customer payments</button><span class="msg ' + (S.msgBad ? 'bad' : 'ok') + '" role="status" aria-live="polite" data-po-msg="1">' + esc(S.msg) + '</span></div>'
     + (d.at ? '<p class="note" style="margin-top:8px">Last changed ' + esc(day(d.at)) + '.</p>' : '');
   h += '<h4>⏳ Customer-reported payments waiting (' + S.waiting.length + ')</h4><div class="card">' + (S.waiting.length ? S.waiting.map(waitRow).join('') : '<p class="note">None waiting.</p>') + '</div></div>';
@@ -164289,6 +164289,281 @@ try { console.log('[GC] One structured To-Do (patch TD2) ready — window._gcTD2
 })();
 
 </script><!-- /INSP -->
+<script id="gc-patch-mktnums">
+/* MKTNUMS-BEGIN */
+/* netlify/functions/_lib/mktphone.js — patch MKTNUMS: the phone numbers of everything GrayCo puts out as marketing. ONE place.
+
+   Owner (12/28): "all marketing should be sending our 585 number for during business hours and our 582 number for texting and emergencies".
+   Owner (12/23): "we answer 24/7 is the 582 number not 585".
+     OFFICE = the office, business hours.   ANY = calls and texts day and night, and every emergency (water, fire, storm).
+
+   * The wording: NORMAL / EMERG, the short ones for places with little room, SIGN for a signature, a sign or a picture.
+   * fix(text): the phone sentence of a finished text (an AI's, an older one still waiting, a person's) is put right. Everything else in
+     the text stays as it was. A text that already has both numbers right is not touched, so a second run changes nothing.
+   * subjectOf(text): is this about water, fire or a storm? · fixLinks(): a post about one of those links that page, not the roofing page.
+   * fixPost / fixHtml: the same for a post that is not out yet and for its ✅ Approvals card.
+   Pure: no network, no DOM. The CRM page carries this file word for word (tools/patch_MKTNUMS.py). Not for invoices, contracts, the portal
+   or the automatic customer messages: those keep their own wording. The text says "business hours", never a time of day. */
+(function(root, factory){
+  var P = factory();
+  if (typeof module === 'object' && module && module.exports) module.exports = P;
+  if (root && typeof root === 'object' && typeof root.document !== 'undefined') root.__gcMktPhone = P;
+})(typeof self !== 'undefined' ? self : this, function(){
+'use strict';
+var OFFICE = '(901) 585-0944', ANY = '(901) 582-8255';
+var W = {
+  OFFICE: OFFICE, ANY: ANY, ANY_TEL: '+19015828255',
+  NORMAL: 'Call our office at ' + OFFICE + ' during business hours, or text ' + ANY + ' any time.',
+  EMERG: 'Emergency? Call or text ' + ANY + ', day or night. Office: ' + OFFICE + ', business hours.',
+  NORMAL_S: 'Office hours: ' + OFFICE + '. Text ' + ANY + ' any time.',
+  EMERG_S: 'Emergency? Call or text ' + ANY + ', day or night. Office hours: ' + OFFICE + '.',
+  SIGN: 'Office ' + OFFICE + ' · Text or emergency ' + ANY,
+  SIGN_E: 'Emergency or text ' + ANY + ' · Office ' + OFFICE,
+  LINE: 'Office ' + OFFICE + ' · Text ' + ANY, LINE_E: ANY + ' (call or text) · Office ' + OFFICE,   /* on a screen, a slide */
+  HEAD: 'Call ' + OFFICE, HEAD_E: 'Call or Text ' + ANY   /* an ad headline: 30 characters, one number */
+};
+function s(v){ return v == null ? '' : String(v).trim(); }
+var NUM = '(?:\\+?1[\\s.\\-]?)?\\(?\\b901\\)?[\\s.\\-\u2010-\u2013]*(?:585[\\s.\\-\u2010-\u2013]*0944|582[\\s.\\-\u2010-\u2013]*8255)\\b';
+function rx(f){ return new RegExp(NUM, f || ''); }
+function has(t){ return rx().test(t); }
+function which(n){ return /0944$/.test(n.replace(/\D/g, '')) ? 5 : 2; }
+var TIME = /24\s?\/\s?7|24[\s-]hours?|\b(?:day|morning) (?:or|and|&) night\b|\bany ?time\b|\baround the clock\b|\bafter hours\b|\b(?:7|seven) days a week\b/i;
+var LATE = /24\s?\/\s?7|24[\s-]hours?(?! ?(?:of|matter))|\bday (?:or|and|&) night\b|\baround the clock\b|\bafter hours\b/i;   /* these can only be the 24/7 line */
+var EMW = /emergenc/i, TXT = /\btext(?:s|ing)?\b/i;
+
+/* a text in pieces: [{ t, sep }]. sep = what stood between this piece and the next */
+function split(text){
+  var out = [], re = /(\s*\n\s*|[.!?…]+(?=["”’)]*(?:\s|$))["”’)]*[ \t]*|[ \t]*[·|•][ \t]*|;[ \t]+|[ \t]+(?=#[A-Za-z]|https?:\/\/|\{LINK\}))/g, i = 0, m;
+  while ((m = re.exec(text))) { if (!m[0].length) { re.lastIndex++; continue; } out.push({ t: text.slice(i, m.index), sep: m[0] }); i = m.index + m[0].length; }
+  out.push({ t: text.slice(i), sep: '' }); return out;
+}
+/* both numbers are there, and the office number is never the one for "any time", a text or an emergency */
+function isRight(text){
+  var p = split(String(text)), n5 = 0, n2 = 0, bad = false;
+  p.forEach(function(x, i){
+    var ns = x.t.match(rx('g')); if (!ns) return;
+    var parts = x.t.split(rx('g'));
+    ns.forEach(function(n, k){
+      if (which(n) === 2) { n2++; if (ns.length === 1 && /\boffice\b/i.test(parts[0])) bad = true; return; }
+      n5++;
+      if (k === 0 && (TIME.test(parts[0]) || EMW.test(parts[0]) || TXT.test(parts[0]))) bad = true;
+      if (TIME.test(parts[k + 1]) || (k === ns.length - 1 && (EMW.test(parts[k + 1]) || TXT.test(parts[k + 1])))) bad = true;
+      var pr = i && p[i - 1]; if (k === 0 && pr && !has(pr.t) && !/\n/.test(pr.sep) && (LATE.test(pr.t) || EMW.test(pr.t))) bad = true;
+    });
+  });
+  return !bad && n5 > 0 && n2 > 0;
+}
+
+/* the words around a number that only say "call": they go with the number */
+var VERB = /\b(?:give (?:us|our office|our team) a (?:call|ring|shout)|(?:call|text|phone|ring|dial|reach|contact)(?:ing)?\b(?:\s*(?:,|\/|or|and|&)\s*(?:call|text|phone|message)\b)*|we(?:['’]re| are)?\s+(?:always )?(?:answer|here|available|open|on call)\b|(?:our |the )?(?:24\s?\/\s?7 |24-hour )?(?:emergency |office |phone |main )+(?:line|number|phone)?(?: is)?|(?:our |the )?24\s?\/\s?7(?: (?:line|number|phone)(?: is)?)?|(?:our |the )?(?:number|office|phone|tel)(?: is)?)(?=[\s,:.\-–—(]|$)/gi;
+var FILL = '(?:us|now|today|tonight|at|on|our|the|office|team|grayco|out|to|line|number|phone|first|asap|immediately|right away|right now|any ?time|24\\s?\\/\\s?7|24[\\s-]hours?(?: a day)?|day (?:or|and|&) night|around the clock|(?:7|seven) days a week|(?:during |in )?business hours|and|or|is|for emergencies|for an emergency|emergency|in an emergency)';
+var FILL0 = new RegExp('^(?:[\\s,:–—\\-]*\\b' + FILL + '(?![\\w]))*[\\s,:–—\\-]*$', 'i');
+var LEAD_F = new RegExp('^(?:[\\s,:–—\\-]*(?:us|now|today|at|on|our|the|office|team|grayco|out|line|number|first|asap|immediately|right away|right now|any ?time|24\\s?\\/\\s?7|24[\\s-]hours?(?: a day)?|day (?:or|and|&) night|around the clock|(?:7|seven) days a week)(?![\\w]))+', 'i');
+var TAIL_F = /^[\s,–—\-]*(?:any ?time|24\s?\/\s?7|24[\s-]hours?(?: a day)?|day (?:or|and|&) night|around the clock|(?:7|seven) days a week|(?:during |in )?(?:our )?business hours|now|today|right away)(?![\w])/i;
+function clauseAt(pre){
+  var ms = [], m; VERB.lastIndex = 0;
+  while ((m = VERB.exec(pre))) { if (!m[0].length) { VERB.lastIndex++; continue; } if (/^(?:call|text|ring)/i.test(m[0]) && /\b(?:your|a|an|the|phone|one|every|each|this|first)\s+$/i.test(pre.slice(0, m.index))) continue; ms.push([m.index, m.index + m[0].length]); }
+  if (!ms.length) return null;
+  var k = ms.length - 1; while (k > 0 && FILL0.test(pre.slice(ms[k - 1][1], ms[k][0]))) k--;
+  return [ms[k][0], ms[ms.length - 1][1]];
+}
+/* our own two numbers taken out (for a rule that allows no other one) */
+function noNumbers(t){ return String(t == null ? '' : t).replace(rx('g'), ''); }
+/* the same text without its phone sentence (the place that uses it adds the line once) */
+function without(t){ return split(String(t == null ? '' : t)).filter(function(x, i, l){ return !has(x.t) && !(l[i + 1] && has(l[i + 1].t) && /\?/.test(x.sep) && x.t.length <= 70); }).map(function(x){ return x.t + x.sep; }).join('').trim(); }
+function cap(t){ return t.charAt(0).toUpperCase() + t.slice(1); }
+/* one piece with a number → { pre, tail } without its phone words */
+function around(t){
+  var ms = [], re = rx('g'), m; while ((m = re.exec(t))) ms.push([m.index, m.index + m[0].length]);
+  var pre = t.slice(0, ms[0][0]), tail = t.slice(ms[ms.length - 1][1]), c = clauseAt(pre), mid = '';
+  if (c) { mid = pre.slice(c[1]).replace(LEAD_F, '').replace(/(?:\s|\b)(?:at|on|is)?[\s:,–—\-(]*$/i, '').trim(); pre = pre.slice(0, c[0]); }
+  else pre = pre.replace(/(?:\s+(?:at|on|is))?[\s:,–—\-(]*$/i, function(x){ return /:/.test(x) ? ':' : /[–—\-]/.test(x) ? ' —' : ''; });
+  var was; do { was = tail; tail = tail.replace(TAIL_F, ''); } while (tail !== was);
+  if (/^(?:to|for|about|if|and|so|when|before)\b/i.test(mid) && !TIME.test(mid) && !EMW.test(mid)) tail = ' ' + mid + tail;
+  return { pre: pre, tail: tail.replace(/^\s*\)/, '') };
+}
+/* "…, call" and "Take photos and call" go on in the same sentence; "Free estimates:" is a sentence of its own */
+function goesOn(pre){ return /(?:,|\b(?:and|or|then|just|please|so|to|can|always|you|simply))\s*$/i.test(pre); }
+function build(a, em, short, noQ){
+  var pre = a.pre.replace(/\s+$/, ''), tail = a.tail, on = false, plain = pre.replace(/[^A-Za-z0-9\uE000-\uF8FF]/g, '');
+  if (plain) { on = goesOn(pre); if (!on) pre = pre.replace(/[\s:,–—\-]+$/, '') + '.'; }
+  if (/^\W*(?:for (?:an? )?emergenc\w*|save|dial|or|and)\W*$/i.test(pre)) { pre = pre.match(/^\W*/)[0].trim(); plain = ''; on = false; }
+  if (/questions\.$/i.test(pre)) pre = pre.replace(/\.$/, '?');
+  var icons = tail.replace(/[\w\s,.'’&()\-–—:$%\/+"“”!?]/g, ''), words = /[A-Za-z0-9]/.test(tail) ? tail.trim() : '', join = '', after = '';
+  if (words) {
+    icons = '';
+    if (/^(?:for (?:an? )?emergenc|for help|if you need (?:a hand|help|us|anything)|24|day or night)/i.test(words) && em) words = '';
+    else if (/^,?\s*(?:and|so)\b/i.test(words)) join = ', ' + words.replace(/^,\s*/, '');
+    else if (/^(?:to|for|about|if|when|before|or if|with)\b/i.test(words)) join = (em ? ', ' : ' ') + words;
+    else after = ' ' + cap(words.replace(/^[\s,–—\-:]+/, ''));
+    if (TIME.test(join) || TXT.test(join) || EMW.test(join)) join = '';
+  }
+  var t;
+  if (em) t = (on || noQ ? '' : 'Emergency? ') + (on ? 'call' : 'Call') + ' or text ' + ANY + ', day or night' + join + '. ' + (short ? 'Office hours: ' + OFFICE : 'Office: ' + OFFICE + ', business hours');
+  else if (short && !on && !join) t = 'Office hours: ' + OFFICE + '. Text ' + ANY + ' any time';
+  else t = (on ? 'call' : 'Call') + ' our office at ' + OFFICE + ' during business hours, or text ' + ANY + ' any time' + join;
+  return { t: (pre ? pre + ' ' : '') + t, after: after, icons: icons };
+}
+var BIO = /(?:our )?24\s?\/\s?7 emergency line (?:is )?in (?:our|the) bio/i;
+/* o = { emerg: this is about water, fire or a storm; short: a place with little room } */
+function fix(text, o){
+  o = o || {}; text = String(text == null ? '' : text);
+  if (o.emerg && BIO.test(text) && !has(text)) text = text.replace(BIO, ANY + ' 24/7');
+  if (!has(text)) return text;
+  if (isRight(text)) return o.emerg ? text.split(W.NORMAL).join(W.EMERG).split(W.NORMAL_S).join(W.EMERG_S) : text;
+  var p = split(text), done = false;
+  for (var i = 0; i < p.length; i++) {
+    var x = p[i]; if (!has(x.t)) continue;
+    var pr = p[i - 1], near = pr && !has(pr.t) && !/\n/.test(pr.sep), q = near && /\?/.test(pr.sep) && pr.t.length <= 70;
+    var a = around(x.t), bare = !/[A-Za-z0-9]/.test(x.t.replace(rx('g'), ''));
+    var em = !!(o.emerg || EMW.test(x.t) || LATE.test(a.pre + ' ' + a.tail) || (near && (EMW.test(pr.t) || LATE.test(pr.t))));
+    var bar = /[·|•]/, side = (pr && bar.test(pr.sep)) || bar.test(x.sep);
+    if (!done) {
+      done = true;
+      if (bare && side) { x.t = em ? W.SIGN_E : W.SIGN; continue; }
+      var ask = q && em && /^\W*(?:(?:any |got |have (?:any )?|more )?questions|need (?:a hand|help|us|anything)|(?:is it |got |have )?an? emergency|emergency)\s*$/i.test(pr.t);
+      if (ask) { x.t = pr.t.match(/^\W*/)[0] + x.t; pr.t = ''; pr.sep = ''; a = around(x.t); }
+      var b = build(a, em, o.short, q && !ask);
+      x.t = b.t + '.' + b.after + (b.after && /^\s*[.!?…]/.test(x.sep) ? x.sep.trim() : b.after ? '.' : '') + (b.icons ? ' ' + b.icons : '');
+      x.sep = x.sep.replace(/^[.!?…]+/, '');
+    } else {   /* the numbers were given once already: what else the sentence said stays */
+      var rest = a.pre.replace(/[\s:,–—\-]+$/, ''), tl = /[A-Za-z0-9]/.test(a.tail) ? a.tail.replace(/^[\s,–—\-:]+/, '') : '';
+      if (goesOn(a.pre) || /^(?:to|for|if|and|so|when|before)\b/i.test(tl)) tl = '';
+      if (goesOn(a.pre)) rest = '';
+      if (q && !rest && !tl) { pr.t = ''; pr.sep = ''; }
+      x.t = [rest, cap(tl)].filter(function(z){ return /[A-Za-z0-9]/.test(z); }).join('. ');
+      if (!x.t) { x.sep = /\n/.test(x.sep) ? x.sep : ''; if (pr && bar.test(pr.sep)) pr.sep = ''; }
+      else if (!/^\s*[.!?…·|•]/.test(x.sep)) x.sep = '.' + x.sep;
+    }
+  }
+  var out = p.map(function(y){ return y.t + y.sep; }).join('').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/([.!?])\.(?!\.)/g, '$1').replace(/\s+$/, '');
+  if (!isRight(out)) {   /* never leave it wrong: the whole phone sentence is replaced */
+    var one = false, c = o.emerg || LATE.test(out) || EMW.test(out) ? (o.short ? W.EMERG_S : W.EMERG) : (o.short ? W.NORMAL_S : W.NORMAL);
+    out = split(text).map(function(y){ if (!has(y.t)) return y.t + y.sep; if (one) return /\n/.test(y.sep) ? y.sep : ''; one = true; return c + y.sep.replace(/^[.!?…;]+/, ''); }).join('');
+  }
+  return out;
+}
+/* one line of a script, a slide, a title on the screen: the number is swapped where it stands */
+function fixLine(t, emerg){
+  t = String(t == null ? '' : t); if (!has(t) || isRight(t)) return t;
+  var em = emerg || EMW.test(t) || LATE.test(t); if (!em && (TIME.test(t) || TXT.test(t))) return fix(t, { short: true });
+  var n = 0; return t.replace(new RegExp('(?:\\b(?:our )?office:?\\s*)?' + NUM, 'gi'), function(){ return n++ ? '' : (em ? W.LINE_E : W.LINE); }).replace(/\s+$/, '');
+}
+/* ad copy with a limit: the phone sentence stays whole, other sentences go first */
+function fixAd(t, max, emerg, headline){
+  t = s(t); if (!has(t)) return t;
+  if (headline) { var h = emerg || TIME.test(t) || EMW.test(t) || TXT.test(t) ? W.HEAD_E : W.HEAD; return h.length <= max ? h : (h === W.HEAD_E ? ANY : OFFICE); }
+  var r = isRight(t) ? t : fix(t, { emerg: emerg, short: true }); if (r.length <= max) return r;
+  var c = emerg || EMW.test(t) || LATE.test(t) ? W.EMERG_S : W.NORMAL_S, o = '';
+  split(t).forEach(function(y){ var z = y.t + y.sep.trim(); if (!has(y.t) && (o + z + ' ' + c).length <= max && y.t && !LATE.test(y.t) && !/\?/.test(y.sep)) o += z + ' '; });
+  return (o + c).length <= max ? o + c : c.length <= max ? c : '';
+}
+
+/* ── what a post is about ── */
+var ABOUT = {
+  water: /\bburst|\bfrozen (?:water )?pipes?|\bpipes?\b[^.\n]{0,25}\b(?:freez|froze|burst)|\bfreez\w*\b[^.\n]{0,20}\bpipes?|\bshut-?off|\bflood(?!light)|\bwater (?:damage|mitigation|removal|extraction|stain|coming in|gets in|in (?:the|your))|\bstanding water|\bdry-?out|\bhard freeze|\bfreeze (?:night|coming|season|warning)|\bdrip (?:your|the) faucets|\boutside pipes/gi,
+  fire: /\bfires?\b(?!\s?-?\s?(?:pit|place|works|rated))|\bsmoke\b|\bsoot\b/gi,
+  storm: /\bstorms?\b(?! (?:door|window))|\b(?:wind|hail|ice|thunder)storms?\b|\bhail\b|\bwind damage|\btornado|\btrees? (?:on|fell|down|through|came|and big limbs)|\bfallen (?:tree|limb)|\btarp(?:s|ing|ed)?\b|\bboard(?:ed|ing)?[- ]?up\b/gi
+};
+/* our own standing lines name all three: they do not say what a post is about */
+function plainText(t){
+  return split(String(t == null ? '' : t)).filter(function(x, i, l){ return !has(x.t) && !(l[i + 1] && has(l[i + 1].t) && EMW.test(x.t)); }).map(function(x){ return x.t + x.sep; }).join('')
+    .replace(/https?:\/\/\S+|#\w+/g, ' ').replace(/water, fire (?:or|and) storm[^.\n?!]*/gi, ' ').replace(/water mitigation, fire and smoke restoration[^.\n]*/gi, ' ').replace(/(?:from )?mitigation to full rebuild/gi, ' ');
+}
+function subjectOf(t){
+  t = plainText(t); var best = '', n = 0, at = 1e9;
+  Object.keys(ABOUT).forEach(function(k){ var m = t.match(ABOUT[k]); if (!m) return; var i = t.search(new RegExp(ABOUT[k].source, 'i')); if (m.length > n || (m.length === n && i < at)) { best = k; n = m.length; at = i; } });
+  return best;
+}
+
+/* ── the link of a post the CRM wrote (utm_campaign=soc-…): the page and the campaign tag follow the subject. Pages and cities: SITE_PAGES. ── */
+var PAGES = { water: 'water-damage-mitigation', fire: 'fire-damage-restoration', storm: 'storm-damage-restoration' };
+var LINK = /https:\/\/grayco-cs\.com\/(?:(?:water-damage-mitigation|fire-damage-restoration|storm-damage-restoration|roof-repair|roofing|remodeling)-(bartlett|memphis|germantown|collierville|cordova|arlington|lakeland)-tn\/)?(\?[^\s"'<>]*)/g;
+function fixLinks(t, sub){
+  if (!PAGES[sub]) return t;
+  return String(t == null ? '' : t).replace(LINK, function(m, city, q){ return !/utm_campaign=soc-/.test(q) ? m : 'https://grayco-cs.com/' + PAGES[sub] + '-' + (city || 'bartlett') + '-tn/' + q.replace(/utm_campaign=soc-[a-z-]*/, 'utm_campaign=soc-restoration-' + sub); });
+}
+
+/* ── a post record ── */
+function known(v){ return PAGES[v] ? v : ''; }
+/* a tip or a seasonal post is about what it says; a post about a job is about that job */
+function subOf(p){
+  p = p || {}; var v = p.versions || {}, t = s(p.caption) || s((v.facebook || {}).caption), set = known(p.socSub) || (p.daily ? known(p.topic) : '');
+  return p.socType && !/^(tip|seasonal)$/.test(p.socType) ? set : (p.daily && set) || subjectOf(t) || set;
+}
+var SHORT = { instagram: 1, tiktok: 1, gbp: 1 };
+function fixVersion(net, v, emerg, sub){
+  if (!v || typeof v !== 'object') return v;
+  var x = Object.assign({}, v), sh = !!SHORT[net];
+  ['caption', 'text'].forEach(function(k){ if (typeof x[k] === 'string') x[k] = fixLinks(fix(x[k], { emerg: emerg, short: sh }), sub); });
+  if (typeof x.hook === 'string') x.hook = fixLine(x.hook, emerg);
+  ['script', 'onScreen', 'slides'].forEach(function(k){ if (Array.isArray(x[k])) x[k] = x[k].map(function(y){ return typeof y === 'string' ? fixLine(y, emerg) : y; }); });
+  if (typeof x.url === 'string') x.url = fixLinks(x.url, sub);
+  return x;
+}
+function went(p){ var r = p.results || {}; return Object.keys(r).some(function(n){ return r[n] && (r[n].ok || r[n].manualDone); }); }
+/* the same post with the right numbers and link. Nothing to change → the very same object. */
+function fixPost(p){
+  if (!p || typeof p !== 'object') return p;
+  var sub = subOf(p), em = !!sub || p.socService === 'restoration', x = Object.assign({}, p);
+  if (typeof x.caption === 'string') x.caption = fixLinks(fix(x.caption, { emerg: em }), sub);
+  if (typeof x.link === 'string') x.link = fixLinks(x.link, sub);
+  if (x.versions && typeof x.versions === 'object') { x.versions = {}; Object.keys(p.versions).forEach(function(n){ x.versions[n] = fixVersion(n, p.versions[n], em, sub); }); }
+  if (sub && x.socWeek && x.socSub !== sub) x.socSub = sub;
+  return JSON.stringify(x) === JSON.stringify(p) ? p : x;
+}
+/* still ours to put right: not out, not put away */
+function openPost(p){ return !!p && !p.del && /^(?:|draft|waiting|approved|failed)$/.test(s(p.status)) && !went(p); }
+
+/* ── an e-mail or a card (HTML): the words between the block tags are fixed, the tags stay ── */
+function decode(t){ return t.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#39;/g, "'").replace(/&quot;/g, '"').replace(/&nbsp;/g, ' '); }
+function fixBlock(h, o){
+  if (!has(h) && !(o.emerg && BIO.test(h))) return h;
+  var keep = [], t = h.replace(/<a\b[^>]*href=["']tel:[^>]*>([\s\S]*?)<\/a>/gi, '$1').replace(new RegExp('<(b|strong)\\b[^>]*>\\s*(' + NUM + ')\\s*</\\1>', 'gi'), '$2').replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, function(m){ keep.push(m); return String.fromCharCode(0xE000 + keep.length - 1); });
+  if (!has(t) || isRight(t)) { if (!(o.emerg && (BIO.test(t) || t.indexOf(W.NORMAL) >= 0 || t.indexOf(W.NORMAL_S) >= 0))) return h; }
+  return fix(t, o).replace(/\n/g, '<br>').replace(/[\uE000-\uF8FF]/g, function(c){ return keep[c.charCodeAt(0) - 0xE000] || ''; });
+}
+var BLOCK = /(<\/?(?:p|div|li|ul|ol|h[1-6]|table|tbody|tr|td|th|blockquote|img|section|header|footer)\b[^>]*>)/i;
+function fixHtml(html, o){
+  o = o || {}; html = String(html == null ? '' : html); if (!has(html) && !/utm_campaign=soc-|24\s?\/\s?7 emergency line/.test(html)) return html;
+  /* the card of a week: each post by itself */
+  return html.split(/(?=<div style="border:1px solid #dce3ee)/).map(function(part){
+    var t = decode(part), lab = (/restoration \((water|fire|storm)\)/.exec(t) || [])[1] || '', job = /Job in progress|Before \/ after|Customer testimonial|Meet the team/.test(t.slice(0, 160)), sub = o.sub || (job ? lab : subjectOf(t) || lab), em = o.emerg != null ? !!o.emerg : !!sub || /· restoration\b/.test(t), net = '';
+    return part.split(BLOCK).map(function(y){
+      if (BLOCK.test(y)) return y;
+      var n = /(Facebook|Instagram|TikTok|LinkedIn|Google Business)\s*<\/b>/.exec(y); if (n) net = n[1];
+      return fixBlock(y, { emerg: em, short: /Instagram|TikTok|Google/.test(net) });
+    }).join('').replace(LINK, function(m){ return fixLinks(m, sub); });
+  }).join('');
+}
+/* a marketing card on ✅ Approvals ({ kind, status, html, text }) → the same card, or a copy with the right numbers */
+var CARDS = { social_post: 1, soc_week: 1, mkt_campaign: 1, mkt_postretry: 1 };
+function fixCard(it){
+  if (!it || !CARDS[it.kind] || it.status !== 'waiting') return it;
+  var h = typeof it.html === 'string' ? fixHtml(it.html) : it.html, t = typeof it.text === 'string' && it.text ? fixLinks(fix(it.text, { emerg: !!subjectOf(it.text) }), subjectOf(it.text)) : it.text;
+  return h === it.html && t === it.text ? it : Object.assign({}, it, { html: h, text: t });
+}
+/* a campaign (an e-mail to customers) */
+function fixCampaign(c){
+  if (!c || typeof c !== 'object') return c;
+  var x = Object.assign({}, c), em = !!subjectOf(decode(s(c.subject) + '\n' + s(c.body)));
+  ['body', 'approvedHtml'].forEach(function(k){ if (typeof x[k] === 'string') x[k] = fixHtml(x[k], { emerg: em }); });
+  return x.body === c.body && x.approvedHtml === c.approvedHtml ? c : x;
+}
+/* the ready-made wording lists of the page: { c: topic, f: format, t: text } */
+function fixCopy(r){
+  if (!r || !has(s(r.t))) return r;
+  var em = /^(?:water|storm|fire)$/.test(s(r.c)) || !!subjectOf(r.t);
+  var t = /headlines/i.test(s(r.f)) ? r.t.split('\n').map(function(l){ return l.split(' | ').map(function(h){ return has(h) ? fixAd(h, 30, em, true) : h; }).join(' | '); }).join('\n') : fix(r.t, { emerg: em });
+  return Object.assign({}, r, { t: t });
+}
+
+return Object.assign({}, W, { has: has, noNumbers: noNumbers, without: without, isRight: isRight, fix: fix, fixLine: fixLine, fixAd: fixAd, subjectOf: subjectOf, fixLinks: fixLinks, subOf: subOf, fixVersion: fixVersion, fixPost: fixPost, openPost: openPost,
+  fixHtml: fixHtml, fixCard: fixCard, fixCampaign: fixCampaign, fixCopy: fixCopy, PAGES: PAGES });
+});
+/* MKTNUMS-END */
+</script>
 <script id="gc-patch-mkt">
 /* ==========================================================================
    GrayCo CRM — patch MKT __GC_PATCH_MKT__ : the 📣 MARKETING tab + Marketing Autopilot
@@ -167136,10 +167411,10 @@ return {
    * Never an insurance carrier's name (guard() refuses, scrub() takes it out).
    * Fair-housing: no targeting by a protected trait (mkcalc.PROTECTED is checked too when present). */
 (function(root, factory){
-  var C = factory();
+  var C = factory(root.__gcMktPhone);   /* patch MKTNUMS: the phone wording */
   if (typeof module === 'object' && module && module.exports) module.exports = C;
   if (root && typeof root === 'object' && typeof root.document !== 'undefined') root.__gcMktContent = C;
-})(typeof self !== 'undefined' ? self : this, function(){
+})(typeof self !== 'undefined' ? self : this, function(PN){
 'use strict';
 
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -167193,7 +167468,7 @@ function guard(text, extra){
   var em = EMAIL_IN_TEXT.exec(t);
   if (em && !/@grayco-cs\.com$/i.test(em[0])) out.push({ k: 'email', l: 'Shows an e-mail address (“' + em[0] + '”).' });
   var ph = t.match(/\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/g) || [];
-  ph.forEach(function(p){ if (p.replace(/\D/g, '').slice(-10) !== '9015850944') out.push({ k: 'phone', l: 'Shows a phone number that is not GrayCo’s (' + p + ').' }); });
+  ph.forEach(function(p){ if (['9015850944', '9015828255'].indexOf(p.replace(/\D/g, '').slice(-10)) < 0) out.push({ k: 'phone', l: 'Shows a phone number that is not GrayCo’s (' + p + ').' }); });
   return out;
 }
 /* take addresses and carriers out of a caption (the street name stays; house numbers go) */
@@ -167262,9 +167537,9 @@ function emailShell(o){
     (o.title ? '<h1 style="font-size:22px;color:' + BRAND.navy + ';margin:0 0 14px">' + esc(o.title) + '</h1>' : '') +
     (o.photo ? '<img src="' + esc(o.photo) + '" alt="" style="width:100%;border-radius:8px;margin:0 0 14px">' : '') +
     s(o.bodyHtml) + cta +
-    '<p style="margin:22px 0 0">— The GrayCo team<br><a href="tel:' + BRAND.tel + '" style="color:' + BRAND.navy + ';font-weight:bold;text-decoration:none">' + BRAND.phone + '</a> · <a href="' + BRAND.web + '" style="color:' + BRAND.navy + '">grayco-cs.com</a></p>' +
+    '<p style="margin:22px 0 0">— The GrayCo team<br>Office <a href="tel:' + BRAND.tel + '" style="color:' + BRAND.navy + ';font-weight:bold;text-decoration:none">' + BRAND.phone + '</a> · Text or emergency <a href="tel:' + PN.ANY_TEL + '" style="color:' + BRAND.navy + ';font-weight:bold;text-decoration:none">' + PN.ANY + '</a> · <a href="' + BRAND.web + '" style="color:' + BRAND.navy + '">grayco-cs.com</a></p>' +
     '</div>' +
-    '<div style="background:' + BRAND.navy2 + ';color:#c9d3e3;font-size:11.5px;line-height:1.6;padding:14px 20px;text-align:center">' + esc(BRAND.name) + ' · ' + esc(BRAND.address) + ' · ' + esc(BRAND.phone) + '<br>' + esc(BRAND.licenseLine) + '</div>' +
+    '<div style="background:' + BRAND.navy2 + ';color:#c9d3e3;font-size:11.5px;line-height:1.6;padding:14px 20px;text-align:center">' + esc(BRAND.name) + ' · ' + esc(BRAND.address) + ' · ' + esc(PN.SIGN) + '<br>' + esc(BRAND.licenseLine) + '</div>' +
     '</div></div>';
 }
 
@@ -167298,7 +167573,7 @@ var TEMPLATES = [
     subject: 'Freeze warning: protect your home from ice and water damage', preheader: 'Ice backups and burst pipes — what to watch for this winter.',
     title: 'Winter is hard on homes. We’re here if it bites.',
     body: P('Hi {{first_name}},') + UL(['Keep gutters clear so melting ice can drain', 'Let faucets drip on nights below 20°', 'Know where your main water shut-off is', 'Look for ceiling stains after an ice storm']) +
-      P('If water gets in, call us right away, day or night, at (901) 582-8255 — GrayCo does emergency water mitigation and the full repair, and we meet your adjuster to show the damage we documented.'),
+      P(PN.EMERG + ' If water gets in, GrayCo does emergency water mitigation and the full repair, and we meet your adjuster to show the damage we documented.'),
     cta: { label: 'Save our number', url: 'tel:+19015828255' } },
   { id: 'holiday_thanks', ic: '🎁', name: 'Holiday thank-you', months: [11, 12], audience: { type: 'all' },
     subject: 'Thank you from all of us at GrayCo', preheader: 'From our family to yours — happy holidays.',
@@ -167477,7 +167752,7 @@ var TIPS = [
   { id: 'tip_wind', m: [3, 4, 5, 11], t: '🌬 After a windstorm, walk your yard: shingle pieces, granules in the gutters or a flapping ridge cap mean it’s time for a roof check. We’ll look free.' },
   { id: 'tip_attic', m: [6, 7, 8], t: '☀️ Memphis attics can hit 150° in July. Good ridge + soffit ventilation lowers your cooling bill and makes your shingles last longer.' },
   { id: 'tip_gutter', m: [9, 10, 11], t: '🍂 Clogged gutters = rotten fascia and water in the basement. Clean them after the leaves drop — or let us add gutter guards.' },
-  { id: 'tip_ice', m: [12, 1, 2], t: '❄️ Freeze night? Drip your faucets, open sink cabinets on outside walls, and know where your main water shut-off is. Water in the house? We answer 24/7: (901) 582-8255' },
+  { id: 'tip_ice', m: [12, 1, 2], t: '❄️ Freeze night? Drip your faucets, open sink cabinets on outside walls, and know where your main water shut-off is. ' + PN.EMERG },
   { id: 'tip_claim', m: [], t: '📋 Insurance claim tip: take photos before anything is moved, keep every receipt, and let your contractor meet the adjuster. We work on insurance repairs every week — ask us anything.' },
   { id: 'tip_boots', m: [], t: '🔧 The #1 roof leak we fix? Cracked pipe boots. A $40 part can ruin a ceiling. If your roof is 8+ years old, have them checked.' },
   { id: 'tip_age', m: [], t: '🏠 How old is your roof? Most architectural shingles in the Mid-South last 20–25 years. Curling, bald spots or granules in the gutter mean it’s time for a look.' },
@@ -167488,12 +167763,13 @@ var TIPS = [
 ];
 function tipFor(month, used){ used = arr(used); var list = TIPS.filter(function(t){ return (t.m.length === 0 || t.m.indexOf(month) >= 0) && used.indexOf(t.id) < 0; }); if (!list.length) list = TIPS.filter(function(t){ return t.m.length === 0 || t.m.indexOf(month) >= 0; }); return list[0] || TIPS[0]; }
 function areaOf(job){ var a = s(job && (job.address || job.jobAddress)); var parts = a.split(','); var city = s(parts[1]).replace(/\b(TN|MS|AR)\b.*$/i, '').trim(); return city || 'the Memphis area'; }
+function jobPhone(k, short){ return k === 'Insurance' ? (short ? PN.EMERG_S : PN.EMERG) : (short ? PN.NORMAL_S : PN.NORMAL); }
 function jobCaption(job, style){
   var k = kindOf(job), area = areaOf(job), st = streetOnly(job && (job.address || job.jobAddress));
   var what = k === 'Roofing' ? 'a brand-new roof' : k === 'Insurance' ? 'a full storm-damage restoration' : k === 'Commercial' ? 'a commercial project' : 'a home renovation';
   var t = style === 'gbp'
-    ? 'Just finished ' + what + ' in ' + area + '. Local, licensed and insured — call ' + BRAND.phone + ' for a free estimate.'
-    : '✨ Before & after! Our crew just finished ' + what + ' in ' + area + '. Thank you to our customer for trusting GrayCo with their home. 🏡\n\nThinking about your own project? Free estimates: ' + BRAND.phone + '\n\n' + BRAND.hashtags;
+    ? 'Just finished ' + what + ' in ' + area + '. Local, licensed and insured. Estimates are free. ' + jobPhone(k, true)
+    : '✨ Before & after! Our crew just finished ' + what + ' in ' + area + '. Thank you to our customer for trusting GrayCo with their home. 🏡\n\nThinking about your own project? Estimates are free. ' + jobPhone(k) + '\n\n' + BRAND.hashtags;
   return scrub(t, [job && job.address, job && job.jobAddress, st && /^\d/.test(st) ? st : '']);
 }
 function reviewCaption(r){
@@ -168091,7 +168367,7 @@ ACT['camp-save-submit'] = function(b){ var r = saveCampaign(); if (!r) return; b
 ACT['camp-submit'] = function(b){ b.disabled = true; var c = MK.get('campaigns', b.getAttribute('data-id')); sendForApproval('mkt_campaign', 'campaigns', c.id, c.status === 'rejected'); };
 
 /* the AI writer — the CRM's Claude function (claude-proxy), the rules in the system prompt, the guard after */
-var AI_SYS = 'You write marketing for GrayCo Construction Services, a licensed roofing, insurance-restoration, residential remodeling and commercial contractor at ' + window._gcCompanyAddress() + ' (phone (901) 585-0944, licensed TN #85034 BCB, AR #0486990627, MS #27769), serving ' + B.areas + '. ' +
+var AI_SYS = 'You write marketing for GrayCo Construction Services, a licensed roofing, insurance-restoration, residential remodeling and commercial contractor at ' + window._gcCompanyAddress() + ' (office (901) 585-0944 in business hours; texts and emergencies (901) 582-8255, day or night; licensed TN #85034 BCB, AR #0486990627, MS #27769), serving ' + B.areas + '. ' +
   'Voice: friendly, local, plain words, short sentences, no hype. RULES: never name an insurance company (say "your insurance company"); never include any customer\'s address, name or house number; never target or mention race, religion, national origin, sex, familial status, disability or age; no prices unless given; no guarantees about insurance approval.';
 function ai(prompt, maxTok){
   return W.fetch(FN + 'claude-proxy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'claude-sonnet-4-6', max_tokens: maxTok || 1400, system: AI_SYS, messages: [{ role: 'user', content: prompt }] }) })
@@ -168225,8 +168501,8 @@ ACT['post-ai'] = function(){
   var f = UI.form, p = f.jobId ? projects().filter(function(x){ return s(x.id) === s(f.jobId); })[0] : null;
   var ctx = p ? 'A finished ' + C.kindOf(p) + ' job in ' + C.areaOf(p) + '. ' : '';
   UI.aiBusy = true; draw();
-  ai('Write ONE social media caption (Facebook / Instagram) for GrayCo. ' + ctx + (s(f.aiPrompt) ? 'Topic: ' + f.aiPrompt + '. ' : '') + (s(f.caption) ? 'Improve this draft: ' + f.caption + '. ' : '') + 'Max 600 characters, 1–3 emojis, end with the phone (901) 585-0944 and 3–5 local hashtags. Answer with the caption only.', 600)
-    .then(function(t){ f.caption = C.scrub(t.replace(/^["“]|["”]$/g, ''), f.jobAddresses); toast('Caption written — check it, then send for approval.'); }, function(e){ toast('Caption writer: ' + (e && e.message || e), true); })
+  ai('Write ONE social media caption (Facebook / Instagram) for GrayCo. ' + ctx + (s(f.aiPrompt) ? 'Topic: ' + f.aiPrompt + '. ' : '') + (s(f.caption) ? 'Improve this draft: ' + f.caption + '. ' : '') + 'Max 600 characters, 1–3 emojis, end with this phone line, word for word: "' + window.__gcMktPhone.NORMAL + '" and 3–5 local hashtags. Answer with the caption only.', 600)
+    .then(function(t){ f.caption = C.scrub(window.__gcMktPhone.fixPost({ caption: t.replace(/^["“]|["”]$/g, '') }).caption, f.jobAddresses); toast('Caption written — check it, then send for approval.'); }, function(e){ toast('Caption writer: ' + (e && e.message || e), true); })
     .then(function(){ UI.aiBusy = false; draw(); });
 };
 function loadImg(ref){ return fileUrl(ref).then(function(u){ return new Promise(function(res, rej){ var i = new Image(); i.crossOrigin = 'anonymous'; i.onload = function(){ res(i); }; i.onerror = function(){ rej(new Error('picture did not load')); }; i.src = u; }); }); }
@@ -168241,7 +168517,7 @@ ACT['post-compose'] = function(b){
     g.fillStyle = B.gold; g.fillRect(0, 630, 1200, 6);
     if (im[2]) g.drawImage(im[2], 20, 650, 140, 92);
     g.fillStyle = '#fff'; g.font = 'bold 30px Arial'; g.fillText('GrayCo Construction Services', 180, 684); g.font = '22px Arial'; g.fillStyle = '#d6dcea';
-    g.fillText(B.phone + ' · grayco-cs.com · Licensed TN · AR · MS', 180, 722);
+    g.fillText(window.__gcMktPhone.SIGN + ' · grayco-cs.com', 180, 722);
     return storeDataUrl(cv.toDataURL('image/jpeg', 0.86), 'before-after.jpg');
   }).then(function(ref){ if (ref) { f.photoRef = ref; f.ni = true; toast('Before / after picture made (no address on it).'); } else toast('Could not save the picture — the After photo will be used.', true); },
     function(e){ toast('Could not make the picture (' + (e && e.message) + ') — the After photo will be used.', true); })
@@ -168339,7 +168615,7 @@ ACT['lsa-csv'] = function(t){
   }).catch(function(e){ toast('LSA import: ' + (e && e.message), true); });
 };
 ACT['review-card'] = function(){
-  var rl = reviewLink(), card = '<div class="c"><img src="' + location.origin + '/grayco-logo.jpg"><h2>Thank you for choosing GrayCo!</h2><p>Would you leave us a quick Google review? Scan:</p>' + qrSvg(rl, 5) + '<p class="s">' + esc(B.name) + ' · ' + esc(B.phone) + '<br>' + esc(B.licenses) + '</p></div>';
+  var rl = reviewLink(), card = '<div class="c"><img src="' + location.origin + '/grayco-logo.jpg"><h2>Thank you for choosing GrayCo!</h2><p>Would you leave us a quick Google review? Scan:</p>' + qrSvg(rl, 5) + '<p class="s">' + esc(B.name) + '<br>' + esc(window.__gcMktPhone.SIGN) + '<br>' + esc(B.licenses) + '</p></div>';
   printPage('Review cards', '<style>.w{display:grid;grid-template-columns:1fr 1fr;gap:12px}.c{border:1px dashed #999;border-radius:10px;padding:14px;text-align:center;font-family:Arial}.c img{height:46px}.c svg{width:150px;height:150px}.c h2{font-size:17px;color:' + B.navy + ';margin:6px 0}.s{font-size:10px;color:#555}</style><div class="w">' + card + card + card + card + '</div>');
 };
 function printPage(title, html){
@@ -168445,7 +168721,7 @@ function hangerHtml(p, small, who){
     '<div style="background:' + B.navy2 + ';padding:16px"><div style="width:70px;height:70px;border-radius:50%;background:#fff;margin:0 auto 6px"></div><img src="' + location.origin + '/grayco-logo.jpg" alt="GrayCo" style="height:56px;background:#fff;border-radius:6px;padding:3px;margin-top:-70px;position:relative"></div><div style="height:5px;background:' + B.gold + '"></div>' +
     '<div style="padding:16px"><div style="font-size:13px;letter-spacing:2px;color:' + B.gold + ';font-weight:bold">HELLO, NEIGHBOR!</div><h2 style="font-size:24px;color:' + B.navy + ';margin:8px 0">We just ' + esc(what) + ' on ' + esc(a.street) + '</h2>' +
     '<p style="font-size:14px;line-height:1.5">Our crew was right down the street. While we’re in the neighborhood, we’re offering <b>free roof &amp; storm-damage checks</b> to nearby homes — no pressure, with photos.</p>' +
-    '<div style="margin:10px auto;width:150px">' + qrSvg(link, 4) + '</div><div style="font-size:12px">Scan to book · or call</div><div style="font-size:26px;font-weight:bold;color:' + B.navy + '">' + esc(fc.phone) + '</div>' + (fc.name ? '<div style="font-size:13px" data-fly="hanger-name">Ask for ' + esc(fc.name) + '</div>' : '') +
+    '<div style="margin:10px auto;width:150px">' + qrSvg(link, 4) + '</div><div style="font-size:12px">Scan to book · or call</div><div style="font-size:26px;font-weight:bold;color:' + B.navy + '">' + esc(fc.phone) + '</div><div style="font-size:12px;font-weight:bold">' + (fc.phone === B.phone ? 'Office, business hours<br>Text or emergency ' + window.__gcMktPhone.ANY : esc(window.__gcMktPhone.SIGN)) + '</div>' + (fc.name ? '<div style="font-size:13px" data-fly="hanger-name">Ask for ' + esc(fc.name) + '</div>' : '') +
     '<div style="font-size:11px;color:#55626F;margin-top:12px;line-height:1.5">' + esc(B.name) + '<br>' + esc(B.address) + '<br>' + esc(B.licenseLine) + '<br>Local · Licensed · Insured</div></div></div>';
 }
 ACT['nb-mail'] = function(){ var p = nbJob(); if (!p) return; var a = parseAddr(p.address); var f = newCampaignForm('job_near_you', { type: 'zips', zips: [a.zip], exclude: [low(p.clientEmail || p.email)] }, { street: a.street, city: a.city || C.areaOf(p) }); f.title = 'Job near you — ' + a.street; go('campaigns', f); };
@@ -168497,7 +168773,7 @@ ACT['go-rs'] = function(){ if (typeof W._setView === 'function') W._setView('roo
 ACT['storm-hook'] = function(){ W._gcStorm.open(); };
 ACT['storm-mail'] = function(){ var z = pickedZips(); if (!z.length) { toast('Tick at least one ZIP.', true); return; } var f = newCampaignForm('hail_alert', { type: 'zips', zips: z }, { city: (M.ZIPS[z[0]] || [''])[0].replace(/ \(.*\)$/, ''), zip: z[0] }); f.title = 'Hail alert — ' + z.join(', '); go('campaigns', f); };
 ACT['storm-csv'] = function(){ var z = pickedZips(), l = canvass(z), q = function(v){ return '"' + String(v).replace(/"/g, '""') + '"'; }; download('grayco-canvass-' + z.join('-') + '.csv', 'Name,Address,Phone,Note\n' + l.map(function(x){ return [x.name, x.address, x.phone, x.what].map(q).join(','); }).join('\n') + '\n', 'text/csv'); toast(l.length + ' addresses in the canvassing list (internal use only).'); };
-ACT['storm-post'] = function(){ go('social', newPostForm('blank', { title: 'Storm — free inspections', caption: '⛈ Storms rolled through the area this week. Hail damage is hard to see from the ground — GrayCo offers free roof inspections with photos. Call ' + B.phone + ' or book: ' + (s(cfg().stormUrl) || B.web) + '\n\n' + B.hashtags, ni: false })); };
+ACT['storm-post'] = function(){ go('social', newPostForm('blank', { title: 'Storm — free inspections', caption: '⛈ Storms rolled through the area this week. Hail damage is hard to see from the ground — GrayCo offers free roof inspections with photos. ' + window.__gcMktPhone.EMERG + ' Or book: ' + (s(cfg().stormUrl) || B.web) + '\n\n' + B.hashtags, ni: false })); };
 ACT['surl-save'] = function(){ setCfg({ stormUrl: s(D.getElementById('gmt-surl').value) }); toast('Saved.'); };
 
 /* ── 8. print & brand kit ── */
@@ -168513,8 +168789,8 @@ VIEWS.brand = function(){
   h += '<div class="gmt-card"><h2>🎨 Logos & colors</h2><div class="gmt-row" style="align-items:center"><img src="grayco-logo.jpg" alt="GrayCo logo" style="height:70px;border:1px solid #dce3ee;border-radius:6px"><div style="background:' + B.navy2 + ';padding:10px;border-radius:6px"><img src="img/grayco-logo-white.png" alt="GrayCo white logo" style="height:50px"></div></div>' +
     '<div class="gmt-row" style="margin-top:8px"><a class="gmt-btn o" style="text-decoration:none" href="grayco-logo.jpg" download>⬇ Logo (JPG)</a><a class="gmt-btn o" style="text-decoration:none" href="img/grayco-logo-white.png" download>⬇ White logo (PNG)</a><a class="gmt-btn o" style="text-decoration:none" href="portal-logo.png" download>⬇ Portal logo</a></div>' +
     '<div class="gmt-row" style="margin-top:10px">' + [['Navy', B.navy], ['Dark navy', B.navy2], ['Gold', B.gold], ['Ink', B.ink], ['Light', B.soft]].map(function(c){ return '<div style="text-align:center;font-size:11px"><div style="width:64px;height:40px;border-radius:6px;border:1px solid #ccc;background:' + c[1] + '"></div>' + c[0] + '<br><code>' + c[1] + '</code></div>'; }).join('') + '</div>' +
-    '<div class="gmt-muted" style="margin-top:6px">Font: Inter / Arial. Always: the logo, ' + esc(B.address) + ', ' + esc(B.phone) + ', ' + esc(B.licenses) + '.</div></div></div>';
-  h += '<div class="gmt-two"><div class="gmt-card"><h2>📐 Specs</h2><h3>Yard sign</h3><div class="gmt-muted">18 × 24 in coroplast, 2-sided, H-stake. Navy background, gold bar. Logo top, “Another GrayCo project” middle, phone (901) 585-0944 as big as it fits, website QR (yard-sign UTM) bottom right, “Licensed · Insured” + TN #85034 BCB small. Put one on every active job (with the owner’s OK).</div>' +
+    '<div class="gmt-muted" style="margin-top:6px">Font: Inter / Arial. Always: the logo, ' + esc(B.address) + ', ' + esc(window.__gcMktPhone.SIGN) + ', ' + esc(B.licenses) + '.</div></div></div>';
+  h += '<div class="gmt-two"><div class="gmt-card"><h2>📐 Specs</h2><h3>Yard sign</h3><div class="gmt-muted">18 × 24 in coroplast, 2-sided, H-stake. Navy background, gold bar. Logo top, “Another GrayCo project” middle, ' + window.__gcMktPhone.SIGN + ' as big as it fits, website QR (yard-sign UTM) bottom right, “Licensed · Insured” + TN #85034 BCB small. Put one on every active job (with the owner’s OK).</div>' +
     '<h3>Truck wrap / magnets</h3><div class="gmt-muted">Magnets 12 × 24 in per door (0.03 in magnetic, rounded corners). Wrap: logo on both doors + tailgate, phone on the sides in 6 in letters, website + QR (truck UTM) on the tailgate, licenses on the doors. Keep it readable at 40 mph: 3 things max — logo, what we do (Roofing · Restoration · Remodeling), phone.</div>' +
     '<h3>Door hanger</h3><div class="gmt-muted">4.25 × 11 in, 14 pt gloss, die-cut hole. The CRM fills the street name and a neighbors QR (Neighborhood).</div>' +
     '<h3>Business card</h3><div class="gmt-muted">3.5 × 2 in, navy back with the logo; front: name, title, cell, e-mail, office phone, website, QR to the review link.</div></div>';
@@ -169519,7 +169795,7 @@ ACT['pp-print'] = function(b){ var w = W.open(rel(b.getAttribute('data-f')), '_b
 ACT['pp-copy'] = function(b){ var u = linkFor(b); X.copyText(u).then(function(){ toast('Link copied: ' + u); }, function(){ toast(u); }); };
 ACT['pp-mail'] = function(b){
   var t = textFor(b), me = ''; try { me = s(X.myName()); } catch (e) {}
-  var body = 'Hi,\n\n' + t.body + '\n\nThank you,\n' + (me ? me + '\n' : '') + 'GrayCo Construction Services, LLC · (901) 585-0944';
+  var body = 'Hi,\n\n' + t.body + '\n\nThank you,\n' + (me ? me + '\n' : '') + 'GrayCo Construction Services, LLC · ' + window.__gcMktPhone.SIGN + '';
   if (typeof W._gcCompose === 'function' && !W._gcMMData) { if (W._gcCompose({ to: '', subject: t.subj, body: body, about: 'print' }) !== null) return; }   /* patch MKTFIX4: the Marketing Manager: his own e-mail app */
   X.openUrl('mailto:?subject=' + encodeURIComponent(t.subj) + '&body=' + encodeURIComponent(body));
 };
@@ -169706,7 +169982,7 @@ var COACH = [
 ];
 /* presentations: slides [title, bullets[], presenter note] — general, accurate, no legal or medical claims */
 function d(id, group, title, aud, slides){ return { id: id, group: group, title: title, aud: aud, slides: slides.map(function(x){ return { t: x[0], b: x[1], n: x[2] || '' }; }) }; }
-var CLOSE = ['Thank you', ['GrayCo Construction Services', ADDR, PH + ' · ' + WEB, 'Licensed TN general contractor #85034 BCB'], 'Hand out cards. Ask: who do you know that needs this?'];
+var CLOSE = ['Thank you', ['GrayCo Construction Services', ADDR, window.__gcMktPhone.SIGN, WEB, 'Licensed TN general contractor #85034 BCB'], 'Hand out cards. Ask: who do you know that needs this?'];
 var DECKS = [
   d('bni60-water', 'BNI', 'BNI 60 seconds — Water damage', 'BNI weekly', [['Water in the house?', ['The first 24–48 hours decide how bad it gets', 'Stop the water, call us, take photos', 'We dry it, document it for insurance, and rebuild'], 'Keep it to 60 seconds. One idea only.'], ['My ask this week', ['An introduction to a plumber, property manager or insurance agent'], 'Name a specific person if you can.'], CLOSE]),
   d('bni60-roof', 'BNI', 'BNI 60 seconds — Roof storm damage', 'BNI weekly', [['After the storm', ['Hail and wind damage is easy to miss from the ground', 'Free inspection, photos, and help with the insurance claim', '5-year warranty on roofing and insurance work'], ''], ['My ask this week', ['Anyone who just had a storm hit their neighborhood'], ''], CLOSE]),
@@ -169761,6 +170037,8 @@ var FAQ = [
   ['maintenance', 'The 10-minute yearly home check', 'Walk around twice a year: gutters, downspouts, caulk around windows, the flashing at the chimney, and the attic for daylight or damp spots. Or let us do it — ask about a GrayCo maintenance plan.']
 ];
 
+ADS = ADS.map(window.__gcMktPhone.fixCopy);   /* patch MKTNUMS: both numbers, the emergency line first for water, fire and storm */
+FAQ = FAQ.map(function(r){ return [r[0], r[1], window.__gcMktPhone.fix(r[2], { emerg: /^(water|mold|hail)/.test(r[0]) })]; });
 return { ADS: ADS, CATS: CATS, PLAN: PLAN, YEAR: YEAR, COACH: COACH, DECKS: DECKS, FAQ: FAQ };
 })();
 
@@ -170002,7 +170280,7 @@ ACT['fl-print'] = function(){
       (door ? '.hole{width:1.4in;height:1.4in;border:2px dashed #999;border-radius:50%;margin:0 auto 6px}' : '') + '.top{display:flex;align-items:center;gap:10px}.top img{height:' + (door ? '0.55in' : '0.8in') + '}h1{color:' + B.navy + ';font-size:' + (door ? '22px' : f.size === 'half' ? '24px' : '34px') + ';margin:6px 0}.b{font-size:' + (door ? '14px' : '16px') + ';line-height:1.45}.ph{width:100%;max-height:' + (door ? '2.2in' : '3.4in') + ';object-fit:cover;border-radius:8px}' +
       '.bot{margin-top:auto;display:flex;gap:12px;align-items:center;border-top:3px solid ' + B.gold + ';padding-top:10px}.bot svg{width:' + (door ? '1.2in' : '1.4in') + ';height:' + (door ? '1.2in' : '1.4in') + '}.small{font-size:11px;color:#55626F}';
     var body = '<div class="f">' + (door ? '<div class="hole"></div>' : '') + '<div class="top"><img src="' + CRM + '/grayco-logo.jpg"><div><b>' + esc(B.name) + '</b><div class="small">' + esc(B.licenses) + '</div></div></div><h1>' + esc(fill(t.h, f)) + '</h1>' + (img ? '<img class="ph" src="' + img + '">' : '') + '<div class="b">' + esc(fill(t.b, f)) + (f.blurb ? '<p>' + esc(f.blurb) + '</p>' : '') + '</div>' +
-      '<div class="bot">' + qr + '<div><b>Scan me</b> or call<br><span style="font-size:20px;font-weight:800">' + esc(f.phone) + '</span><br>' + esc(f.pm) + ' · GrayCo<br><span class="small">' + esc(B.address) + ' · grayco-cs.com</span></div></div></div>';
+      '<div class="bot">' + qr + '<div><b>Scan me</b> or call<br><span style="font-size:20px;font-weight:800">' + esc(f.phone) + '</span><br>' + esc(f.pm) + ' · GrayCo<br><b class="small">' + window.__gcMktPhone.SIGN + '</b><br><span class="small">' + esc(B.address) + ' · grayco-cs.com</span></div></div></div>';
     printHtml('GrayCo flyer — ' + (f.area || ''), css, body);
     MK.put('flyers', { id: X.uid('fly'), title: fill(t.h, f) + ' · ' + SIZES[f.size].l, area: f.area, tpl: f.tpl, size: f.size, jobId: f.pid, code: c, by: X.myName(), at: X.nowIso() });
   };
@@ -170049,9 +170327,9 @@ ACT['pt-pay'] = function(b){ var p = MK.get('partners', b.getAttribute('data-p')
   var id = X.uid('pay'), w = wonFor([l]); MK.put('payouts', { id: id, partnerId: p.id, partnerName: p.name, leadId: l.id, leadName: s(l.name || l.client), jobName: '', amount: num(v), status: 'draft', by: X.myName(), createdAt: X.nowIso() }); X.sendForApproval('mkt_payout', 'payouts', id); }); };
 ACT['pt-paid'] = function(b){ MK.put('payouts', { id: b.getAttribute('data-id'), status: 'paid', paidAt: X.nowIso(), paidBy: X.myName() }); };
 ACT['ll-new'] = function(){ EV.form = evForm('lunch'); go('events2'); };
-ACT['ll-sheet'] = function(){ var rows = ''; for (var i = 0; i < 18; i++) rows += '<tr><td></td><td></td><td></td><td></td><td></td></tr>'; printHtml('GrayCo lunch & learn sign-in', '@page{size:letter;margin:0.5in}body{font-family:Arial,sans-serif}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;height:30px;padding:4px;font-size:12px}th{background:#0F1D2F;color:#fff}', '<img src="' + CRM + '/grayco-logo.jpg" style="height:50px"><h2>Lunch & Learn — sign in</h2><p>Sign in to join the GrayCo Referral Partner program: your own partner link, a page that tracks every referral, and a thank-you for each one that hires GrayCo. (Check one: Realtor / Insurance agent / Property manager)</p><table><tr><th>Name</th><th>Company</th><th>E-mail</th><th>Phone</th><th>Realtor / Agent / PM</th></tr>' + rows + '</table><p style="font-size:11px">' + esc(B.name) + ' · ' + esc(B.address) + ' · (901) 585-0944</p>'); };
+ACT['ll-sheet'] = function(){ var rows = ''; for (var i = 0; i < 18; i++) rows += '<tr><td></td><td></td><td></td><td></td><td></td></tr>'; printHtml('GrayCo lunch & learn sign-in', '@page{size:letter;margin:0.5in}body{font-family:Arial,sans-serif}table{width:100%;border-collapse:collapse}td,th{border:1px solid #999;height:30px;padding:4px;font-size:12px}th{background:#0F1D2F;color:#fff}', '<img src="' + CRM + '/grayco-logo.jpg" style="height:50px"><h2>Lunch & Learn — sign in</h2><p>Sign in to join the GrayCo Referral Partner program: your own partner link, a page that tracks every referral, and a thank-you for each one that hires GrayCo. (Check one: Realtor / Insurance agent / Property manager)</p><table><tr><th>Name</th><th>Company</th><th>E-mail</th><th>Phone</th><th>Realtor / Agent / PM</th></tr>' + rows + '</table><p style="font-size:11px">' + esc(B.name) + ' · ' + esc(B.address) + ' · ' + window.__gcMktPhone.SIGN + '</p>'); };
 ACT['ll-enroll'] = function(){ var n = 0; s(D.getElementById('ll-enroll').value).split(/\n+/).forEach(function(line){ var p = line.split(',').map(s); if (!p[0]) return; if (MK.all('partners').some(function(x){ return p[2] && low(x.email) === low(p[2]); })) return; addPartner({ name: p[0], company: p[1], email: p[2], phone: p[3], type: p[4] || '', source: 'lunch & learn sign-in sheet' }, 'pending'); n++; }); toast(n + ' enrolled (pending — turn each on, then send their link).'); };
-ACT['ll-invite'] = function(b){ var e = MK.get('roofevents', b.getAttribute('data-id')); if (!e) return; var link = CRM + '/roofcheck.html?e=' + e.id; X.copyText('You\'re invited: ' + e.title + ' — ' + e.date + (e.area ? ' at ' + e.area : '') + '. Lunch is on GrayCo Construction. A short, practical talk and how our referral partner program works for you and your clients. RSVP: ' + link + ' · Questions: (901) 585-0944').then(function(){ toast('Invite text copied — paste it into an e-mail or text.'); }); };
+ACT['ll-invite'] = function(b){ var e = MK.get('roofevents', b.getAttribute('data-id')); if (!e) return; var link = CRM + '/roofcheck.html?e=' + e.id; X.copyText('You\'re invited: ' + e.title + ' — ' + e.date + (e.area ? ' at ' + e.area : '') + '. Lunch is on GrayCo Construction. A short, practical talk and how our referral partner program works for you and your clients. RSVP: ' + link + '\nQuestions? ' + window.__gcMktPhone.NORMAL).then(function(){ toast('Invite text copied — paste it into an e-mail or text.'); }); };
 ACT['ll-flyer'] = function(b){ var e = MK.get('roofevents', b.getAttribute('data-id')); if (!e) return; var link = ensureLink('ll-' + e.id.slice(-6), { label: 'Lunch & learn — ' + e.title, kind: 'flyer', dest: CRM + '/roofcheck.html?e=' + e.id, src: 'flyer', med: 'flyer', camp: 'lunch-learn' });
   printHtml('Lunch & learn invite', '@page{size:letter;margin:0.5in}body{font-family:Arial,sans-serif;color:#14202E}.f{border:3px solid ' + B.navy + ';border-radius:14px;padding:0.5in}h1{color:' + B.navy + '}svg{width:1.6in;height:1.6in}', '<div class="f"><img src="' + CRM + '/grayco-logo.jpg" style="height:60px"><h1>' + esc(e.title) + '</h1><h2>' + esc(e.date) + (e.area ? ' · ' + esc(e.area) : '') + '</h2><p style="font-size:18px">Lunch is on us. A short, practical talk from GrayCo Construction — and how our referral partner program works for you and your clients.</p>' + X.qrSvg(link, 6) + '<p><b>Scan to RSVP</b> or call ' + esc(W._gcFlyerContact({ maker: X.myName() }).phone) + (W._gcFlyerContact({ maker: X.myName() }).name ? ' (' + esc(W._gcFlyerContact({ maker: X.myName() }).name) + ')' : '') + '</p><p style="font-size:12px">' + esc(B.name) + ' · ' + esc(B.address) + '</p></div>'); };
 
@@ -170111,8 +170389,8 @@ function artSvg(fmt, link){
   var wide = W2 > H2 * 1.4, S = wide ? H2 * 0.8 : Math.min(W2, H2) * 0.62, qx = wide ? H2 * 0.1 : (W2 - S) / 2, qy = wide ? H2 * 0.1 : H2 * 0.27;
   qr = qr.replace(/__X__/, qx).replace(/__Y__/, qy).replace(/__S__/g, S);
   var tx = wide ? qx + S + H2 * 0.08 : W2 / 2, anchor = wide ? 'start' : 'middle', big = wide ? H2 * 0.16 : W2 * 0.1, small = big * 0.38;
-  var lines = wide ? '<text x="' + tx + '" y="' + H2 * 0.32 + '" font-size="' + big + '" font-weight="800" fill="#0F1D2F" text-anchor="' + anchor + '">SCAN ME</text><text x="' + tx + '" y="' + H2 * 0.52 + '" font-size="' + big * 0.9 + '" font-weight="800" fill="#D4A017" text-anchor="' + anchor + '">$100 OFF</text><text x="' + tx + '" y="' + H2 * 0.68 + '" font-size="' + big * 0.55 + '" font-weight="700" fill="#0F1D2F" text-anchor="' + anchor + '">GrayCo Construction work</text><text x="' + tx + '" y="' + H2 * 0.8 + '" font-size="' + small + '" fill="#334" text-anchor="' + anchor + '">on projects over $1,000 · (901) 585-0944</text>'
-    : '<text x="' + tx + '" y="' + H2 * 0.12 + '" font-size="' + big + '" font-weight="800" fill="#0F1D2F" text-anchor="middle">SCAN ME</text><text x="' + tx + '" y="' + H2 * 0.22 + '" font-size="' + big * 0.85 + '" font-weight="800" fill="#D4A017" text-anchor="middle">$100 OFF GrayCo work</text><text x="' + tx + '" y="' + (qy + S + H2 * 0.08) + '" font-size="' + small + '" fill="#334" text-anchor="middle">on projects over $1,000 · one per household</text><text x="' + tx + '" y="' + (qy + S + H2 * 0.14) + '" font-size="' + small + '" font-weight="700" fill="#0F1D2F" text-anchor="middle">GrayCo Construction · (901) 585-0944</text>';
+  var lines = wide ? '<text x="' + tx + '" y="' + H2 * 0.32 + '" font-size="' + big + '" font-weight="800" fill="#0F1D2F" text-anchor="' + anchor + '">SCAN ME</text><text x="' + tx + '" y="' + H2 * 0.52 + '" font-size="' + big * 0.9 + '" font-weight="800" fill="#D4A017" text-anchor="' + anchor + '">$100 OFF</text><text x="' + tx + '" y="' + H2 * 0.68 + '" font-size="' + big * 0.55 + '" font-weight="700" fill="#0F1D2F" text-anchor="' + anchor + '">GrayCo Construction work</text><text x="' + tx + '" y="' + H2 * 0.8 + '" font-size="' + small + '" fill="#334" text-anchor="' + anchor + '">on projects over $1,000</text><text x="' + tx + '" y="' + H2 * 0.9 + '" font-size="' + small * 0.8 + '" font-weight="700" fill="#0F1D2F" text-anchor="' + anchor + '">' + window.__gcMktPhone.SIGN + '</text>'
+    : '<text x="' + tx + '" y="' + H2 * 0.12 + '" font-size="' + big + '" font-weight="800" fill="#0F1D2F" text-anchor="middle">SCAN ME</text><text x="' + tx + '" y="' + H2 * 0.22 + '" font-size="' + big * 0.85 + '" font-weight="800" fill="#D4A017" text-anchor="middle">$100 OFF GrayCo work</text><text x="' + tx + '" y="' + (qy + S + H2 * 0.08) + '" font-size="' + small + '" fill="#334" text-anchor="middle">on projects over $1,000 · one per household</text><text x="' + tx + '" y="' + (qy + S + H2 * 0.14) + '" font-size="' + small * 0.8 + '" font-weight="700" fill="#0F1D2F" text-anchor="middle">' + window.__gcMktPhone.SIGN + '</text>';
   return '<svg xmlns="http://www.w3.org/2000/svg" width="' + a.w + 'in" height="' + a.h + 'in" viewBox="0 0 ' + W2 + ' ' + H2 + '"><rect width="100%" height="100%" fill="#fff"/>' + qr + lines + '</svg>';
 }
 VIEWS.coupons = function(){
@@ -170192,7 +170470,7 @@ VIEWS.yearcal = function(){
 };
 function yrow(mm){ var y = YEAR.filter(function(x){ return x.m === +mm; })[0], ov = MK.get('cfg', 'yearcal') || {}; return Object.assign({}, y, { e: ov['m' + y.m] || y.e }); }
 ACT['yc-mail'] = function(b){ var y = yrow(b.getAttribute('data-m')), f = X.newCampaignForm(''); Object.assign(f, { title: y.t, subject: y.t + ' — GrayCo', ctitle: y.t, preheader: y.e, body: '<p>Hi {{first_name}},</p><p>' + esc(y.e) + '</p><p>Call us at (901) 585-0944 or reply to this e-mail.</p>' }); go('campaigns', f); };
-ACT['yc-post'] = function(b){ var y = yrow(b.getAttribute('data-m')); go('social', X.newPostForm('blank', { title: y.t, caption: y.e + '\n\nGrayCo Construction · (901) 585-0944\n' + B.hashtags })); };
+ACT['yc-post'] = function(b){ var y = yrow(b.getAttribute('data-m')); go('social', X.newPostForm('blank', { title: y.t, caption: y.e + '\n\n' + (window.__gcMktPhone.subjectOf(y.t + '. ' + y.e) ? window.__gcMktPhone.EMERG : window.__gcMktPhone.NORMAL) + '\n' + B.hashtags })); };
 ACT['yc-ad'] = function(b){ var y = yrow(b.getAttribute('data-m')); AH.form = { platform: 'meta', service: y.svc, city: '', offer: '' }; AH.copy = null; go('adshub'); };
 ACT['yc-edit'] = function(b){ var y = yrow(b.getAttribute('data-m')); askBig('The idea for ' + y.t, '', y.e).then(function(v){ if (v == null) return; var ov = Object.assign({ id: 'yearcal' }, MK.get('cfg', 'yearcal') || {}); ov['m' + y.m] = v; MK.put('cfg', ov); }); };
 
@@ -170217,7 +170495,7 @@ ACT['px-save'] = function(){ var g = s(D.getElementById('px-gtag').value).toUppe
   X.setCfg({ pixels: { gtag: g, ads: a, meta: m } }); toast('Saved — the website picks it up within the hour.'); };
 ACT['wp-stats'] = function(){ api('mkt2', { op: 'site_stats' }).then(function(j){ WP.stats = j && j.ok ? j : null; draw(); }); };
 ACT['gbp-draft'] = function(b){ var p = proj(b.getAttribute('data-id')); if (!p) return; var city = cityOf(p.address || p.jobAddress), k = kindKey(p);
-  var cap = 'Another ' + (k === 'Other' ? 'project' : k.toLowerCase() + ' project') + ' finished' + (city ? ' in ' + city : '') + '! Thank you for trusting GrayCo Construction Services. ' + (k === 'Roofing' || k === 'Insurance / storm' ? '5-year warranty on roofing and insurance work. ' : '') + 'Free estimates: (901) 585-0944.';
+  var cap = 'Another ' + (k === 'Other' ? 'project' : k.toLowerCase() + ' project') + ' finished' + (city ? ' in ' + city : '') + '! Thank you for trusting GrayCo Construction Services. ' + (k === 'Roofing' || k === 'Insurance / storm' ? '5-year warranty on roofing and insurance work. ' : '') + 'Estimates are free. ' + (k === 'Insurance / storm' ? window.__gcMktPhone.EMERG : window.__gcMktPhone.NORMAL);
   var f = X.newPostForm('blank', { title: 'Google Business — ' + (city || k), caption: cap, jobId: p.id, nf: false, ni: false, ng: true, gbpDraft: true }); if (permOk(p.id)) { var ph = X.photosOf(p.id)[0]; if (ph) f.photoRef = ph.ref; } go('social', f); };
 
 /* ══════════════ 🎬 BEFORE/AFTER REEL KIT ══════════════ */
@@ -170266,7 +170544,7 @@ ACT['rl-make'] = function(){
         g.save(); g.beginPath(); g.rect(0, 140, 720, 1000); g.clip(); g.globalAlpha = Math.min(1, k * 4); g.drawImage(im, (720 - w) / 2, 140 + (1000 - h) / 2, w, h); g.restore(); g.globalAlpha = 1;
         var cap = caps[i] || (i === 0 ? 'Before' : i === imgs.length - 1 ? 'After' : '');
         if (cap) { g.fillStyle = 'rgba(15,29,47,.78)'; g.fillRect(0, 1040, 720, 100); g.fillStyle = '#D4A017'; g.font = '800 46px Arial'; g.textAlign = 'center'; g.fillText(cap.toUpperCase(), 360, 1106); }
-      } else { g.fillStyle = '#fff'; g.font = '800 44px Arial'; g.textAlign = 'center'; g.fillText('GrayCo Construction', 360, 600); g.fillStyle = '#D4A017'; g.font = '700 38px Arial'; g.fillText('(901) 585-0944', 360, 670); g.fillStyle = '#c9d4e3'; g.font = '28px Arial'; g.fillText('grayco-cs.com', 360, 720); }
+      } else { g.fillStyle = '#fff'; g.font = '800 44px Arial'; g.textAlign = 'center'; g.fillText('GrayCo Construction', 360, 600); g.fillStyle = '#D4A017'; g.font = '700 38px Arial'; g.fillText('Office ' + window.__gcMktPhone.OFFICE, 360, 670); g.fillText('Text or emergency ' + window.__gcMktPhone.ANY, 360, 724); g.fillStyle = '#c9d4e3'; g.font = '28px Arial'; g.fillText('grayco-cs.com', 360, 776); }
       if (logo) { g.fillStyle = '#fff'; g.fillRect(250, 30, 220, 90); g.drawImage(logo, 260, 35, 200, 80); }
       g.fillStyle = '#D4A017'; g.fillRect(0, 1270, 720 * Math.min(1, t / total), 10);
       if (t < total) requestAnimationFrame(frame); else rec.stop();
@@ -170290,7 +170568,7 @@ VIEWS.decks = function(){
   return '<div class="gmt-card"><h2>🎤 Presentations</h2><div class="gmt-muted">Branded slides with presenter notes — present from the browser (arrow keys) or print / save as PDF (one slide per page, notes underneath). General, accurate content: no legal or medical claims; warranty 5 years roofing / insurance, 1 year other. Training decks are linked from Company Docs and the new-hire training to-do.</div></div>' +
     Object.keys(groups).map(function(g){ return '<div class="gmt-card"><h2>' + esc({ BNI: '🤝 BNI', 'Lunch & learn': '🥪 Lunch & learns', Training: '🎓 Company training (new hires)' }[g] || g) + '</h2><table>' + groups[g].map(function(d){ return '<tr><td><b>' + esc(d.title) + '</b><div class="gmt-muted">' + esc(d.aud) + ' · ' + d.slides.length + ' slides' + (d.edited ? ' · edited by ' + esc(d.edited) : '') + '</div></td><td class="gmt-row"><button class="gmt-btn" data-a="dk-show" data-id="' + esc(d.id) + '">▶ Present</button><button class="gmt-btn o" data-a="dk-pdf" data-id="' + esc(d.id) + '">🖨 PDF</button>' + (office() ? '<button class="gmt-btn o" data-a="dk-edit" data-id="' + esc(d.id) + '">✏️ Edit</button>' : '') + '</td></tr>'; }).join('') + '</table></div>'; }).join('');
 };
-function slideHtml(d, x, i, n){ return '<section class="sl"><div class="hd"><img src="' + CRM + '/grayco-logo.jpg"><span>' + esc(d.title) + '</span><span class="pg">' + (i + 1) + ' / ' + n + '</span></div><h1>' + esc(x.t) + '</h1><ul>' + arr(x.b).map(function(b){ return '<li>' + esc(b) + '</li>'; }).join('') + '</ul><div class="ft">GrayCo Construction Services · ' + window._gcCompanyAddress() + ' · (901) 585-0944</div></section>' + (x.n ? '<div class="nt"><b>Presenter notes:</b> ' + esc(x.n) + '</div>' : '<div class="nt"></div>'); }
+function slideHtml(d, x, i, n){ return '<section class="sl"><div class="hd"><img src="' + CRM + '/grayco-logo.jpg"><span>' + esc(d.title) + '</span><span class="pg">' + (i + 1) + ' / ' + n + '</span></div><h1>' + esc(x.t) + '</h1><ul>' + arr(x.b).map(function(b){ return '<li>' + esc(b) + '</li>'; }).join('') + '</ul><div class="ft">GrayCo Construction Services · ' + window._gcCompanyAddress() + ' · ' + window.__gcMktPhone.SIGN + '</div></section>' + (x.n ? '<div class="nt"><b>Presenter notes:</b> ' + esc(x.n) + '</div>' : '<div class="nt"></div>'); }
 var DECK_CSS = 'body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#14202E;background:#e9edf3}.sl{width:10in;height:5.625in;box-sizing:border-box;background:#fff;border-top:10px solid #0F1D2F;border-bottom:6px solid #D4A017;padding:0.35in 0.6in;position:relative;margin:0.2in auto;page-break-after:avoid}.hd{display:flex;align-items:center;gap:12px;font-size:13px;color:#55626F}.hd img{height:34px}.pg{margin-left:auto}h1{color:#1E2060;font-size:34px;margin:18px 0 12px}li{font-size:22px;margin:8px 0}.ft{position:absolute;bottom:10px;left:0.6in;font-size:11px;color:#6b7b92}.nt{width:10in;margin:0 auto 0.2in;font-size:13px;color:#334;page-break-after:always}@page{size:11in 8.5in;margin:0.3in}@media print{body{background:#fff}}';
 ACT['dk-pdf'] = function(b){ var d = deckById(b.getAttribute('data-id')); printHtml(d.title, DECK_CSS, d.slides.map(function(x, i){ return slideHtml(d, x, i, d.slides.length); }).join('')); };
 ACT['dk-show'] = function(b){ var d = deckById(b.getAttribute('data-id')), w = W.open('', '_blank'); if (!w) { toast('Allow pop-ups to present.', true); return; }
@@ -170383,11 +170661,11 @@ ACT['blitz-make'] = function(b){ b.disabled = true; api('mkt', { op: 'audience',
 SECS.splice(SECS.length - 1, 0, { id: 'outreach', ic: '🏢', l: 'HOA & property managers', d: 'Target list (CSV import), 3-step intro e-mails from your own address (approval), community maintenance pitch, status' });
 var TG_ST = ['new', 'emailed', 'replied', 'meeting', 'proposal', 'won', 'lost'];
 var SEQ = [   /* patch HOALETTER (owner 11/25: "show me hoa letter too and save it"): step 1 now also offers the community's own GrayCo portal */
-  { n: 1, subject: 'A local contractor for {{community}}', body: 'Hi {{name}},\n\nI am {{me}} with GrayCo Construction Services in Bartlett. We work with HOAs, apartment communities and property managers on roofing, storm and water damage, and repairs — with fast response when a resident reports a problem.\n\nEvery community we work with gets its own GrayCo portal: each property\u2019s jobs, photos, estimates, invoices and paperwork in one place, so your board or manager can see where every job stands without chasing e-mails.\n\nWould you be open to a 15-minute call to see if we can help {{community}}?\n\n{{me}}\nGrayCo Construction Services · (901) 585-0944' },
-  { n: 2, subject: 'Re: a local contractor for {{community}}', body: 'Hi {{name}},\n\nFollowing up on my note. One thing communities like {{community}} use us for: a yearly roof and gutter check for every building, so small problems are fixed before they become leaks — one contract, one invoice, and a written report per building.\n\nWorth a quick call?\n\n{{me}} · (901) 585-0944' },
-  { n: 3, subject: 'Last note — {{community}}', body: 'Hi {{name}},\n\nI will not keep filling your inbox. If {{community}} ever needs a contractor for roofs, storm or water damage, or a maintenance plan for the whole community, we are 10 minutes away at ' + window._gcCompanyStreet() + ' in Bartlett.\n\nThank you,\n{{me}} · (901) 585-0944' }
+  { n: 1, subject: 'A local contractor for {{community}}', body: 'Hi {{name}},\n\nI am {{me}} with GrayCo Construction Services in Bartlett. We work with HOAs, apartment communities and property managers on roofing, storm and water damage, and repairs — with fast response when a resident reports a problem.\n\nEvery community we work with gets its own GrayCo portal: each property\u2019s jobs, photos, estimates, invoices and paperwork in one place, so your board or manager can see where every job stands without chasing e-mails.\n\nWould you be open to a 15-minute call to see if we can help {{community}}?\n\n{{me}}\nGrayCo Construction Services · ' + window.__gcMktPhone.SIGN + '' },
+  { n: 2, subject: 'Re: a local contractor for {{community}}', body: 'Hi {{name}},\n\nFollowing up on my note. One thing communities like {{community}} use us for: a yearly roof and gutter check for every building, so small problems are fixed before they become leaks — one contract, one invoice, and a written report per building.\n\nWorth a quick call?\n\n{{me}} · ' + window.__gcMktPhone.SIGN + '' },
+  { n: 3, subject: 'Last note — {{community}}', body: 'Hi {{name}},\n\nI will not keep filling your inbox. If {{community}} ever needs a contractor for roofs, storm or water damage, or a maintenance plan for the whole community, we are 10 minutes away at ' + window._gcCompanyStreet() + ' in Bartlett.\n\nThank you,\n{{me}} · ' + window.__gcMktPhone.SIGN + '' }
 ];
-var PITCH = 'WHOLE-COMMUNITY MAINTENANCE CONTRACT — GrayCo Construction Services\n• A yearly roof, flashing and gutter check on every building, on one schedule\n• A written report with photos per building; repairs priced up front, done only when you approve\n• Priority response for leaks and storm damage, 24/7 for water\n• One contract, one invoice per visit, one contact\n• Pricing per community: [PRICE] per building per year (set after a walk-through)\nGrayCo Construction Services · ' + window._gcCompanyAddress() + ' · (901) 585-0944 · Licensed TN general contractor #85034 BCB';
+var PITCH = 'WHOLE-COMMUNITY MAINTENANCE CONTRACT — GrayCo Construction Services\n• A yearly roof, flashing and gutter check on every building, on one schedule\n• A written report with photos per building; repairs priced up front, done only when you approve\n• Priority response for leaks and storm damage, 24/7 for water\n• One contract, one invoice per visit, one contact\n• Pricing per community: [PRICE] per building per year (set after a walk-through)\nGrayCo Construction Services · ' + window._gcCompanyAddress() + ' · ' + window.__gcMktPhone.SIGN + ' · Licensed TN general contractor #85034 BCB';
 var OR = { sel: '' };
 function fillSeq(t, tg){ var me = X.myName(); return s(t).replace(/\{\{name\}\}/g, s(tg.contact).split(/\s+/)[0] || 'there').replace(/\{\{community\}\}/g, tg.name || 'your community').replace(/\{\{me\}\}/g, me); }
 VIEWS.outreach = function(){
@@ -170467,13 +170745,13 @@ var nST = W.__GC_NATIVE_SETTIMEOUT__ || W.__GC_RAW_SETTIMEOUT__ || W.setTimeout.
    Rules: never a customer's address or name without their OK, never an insurance carrier, photos only from jobs whose
    customer said yes to marketing. */
 (function(root, factory){
-  var MC = null;
-  try { if (typeof module === 'object' && module && module.exports) MC = require('./mkt-content.js'); } catch (e) {}
-  if (!MC && root && root.__gcMktContent) MC = root.__gcMktContent;
-  var S = factory(MC);
+  var MC = null, PN = null;
+  try { if (typeof module === 'object' && module && module.exports) { MC = require('./mkt-content.js'); PN = require('./mktphone.js'); } } catch (e) {}
+  if (!MC && root && root.__gcMktContent) { MC = root.__gcMktContent; PN = root.__gcMktPhone; }
+  var S = factory(MC, PN);
   if (typeof module === 'object' && module && module.exports) module.exports = S;
   if (root && typeof root === 'object' && typeof root.document !== 'undefined') root.__gcSocContent = S;
-})(typeof self !== 'undefined' ? self : this, function(MC){
+})(typeof self !== 'undefined' ? self : this, function(MC, PN){   /* PN = mktphone.js: the two phone numbers and their wording (patch MKTNUMS) */
 'use strict';
 
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -170574,13 +170852,21 @@ function restPage(sub, city){ return cityPage(sub === 'water' ? 'water-damage-mi
 /* is this one of the site's real pages? (the homepage, or <pattern>-<one of the 7 cities>-tn/) */
 function sitePageOk(url){ var m = /^https:\/\/grayco-cs\.com(\/[^?#]*)?/.exec(s(url)); if (!m) return false; var path = m[1] || '/'; if (path === '/') return true;
   var x = /^\/([a-z-]+)-([a-z-]+)-tn\/$/.exec(path); if (!x) return false; return SITE_PAGES.some(function(k){ var c = path.slice(1).replace(/-tn\/$/, ''); return c.indexOf(k + '-') === 0 && REST_CITIES.indexOf(c.slice(k.length + 1)) >= 0; }); }
+/* patch MKTNUMS: a tip or a seasonal post is about what it SAYS. The December tip on a roofing day is about burst pipes: then it is a water post
+   (its page, its campaign tag, its phone line), not a roofing one. */
+function subjectIdea(idea){
+  var t = idea && /^(tip|seasonal)$/.test(s(idea.type)) ? PN.subjectOf(s(idea.tip) + '\n' + (idea.season === idea.tip ? '' : s(idea.season))) : '';
+  return !t || (idea.service === 'restoration' && idea.sub === t) ? idea : Object.assign({}, idea, { service: 'restoration', sub: t });
+}
 function pageFor(idea){
+  idea = subjectIdea(idea);
   if (idea.service === 'restoration') return restPage(idea.sub, idea.city);
   if (idea.service === 'roofing') return cityPage(/repair|leak|patch/i.test(s(idea.jobText) + ' ' + s(idea.tip)) ? 'roof-repair' : 'roofing', idea.city);
   if (idea.service === 'remodel') return cityPage('remodeling', idea.city);
   return WEB + '/';   /* commercial: no page — the homepage */
 }
 function withUtm(url, platV, idea){
+  idea = subjectIdea(idea);
   var camp = 'soc-' + (idea.service || 'brand') + (idea.sub ? '-' + idea.sub : '');
   return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'utm_source=' + platV + '&utm_medium=social&utm_campaign=' + camp + (idea.week ? '&utm_content=' + idea.week : '');
 }
@@ -170595,7 +170881,7 @@ function subFor(idea, n){
 }
 /* the next sub for a template post: the one used least so far (ties: water, fire, storm) */
 function nextSub(counts){ counts = counts || {}; return RSUBS.slice().sort(function(a, b){ return (+counts[a] || 0) - (+counts[b] || 0) || RSUBS.indexOf(a) - RSUBS.indexOf(b); })[0]; }
-var CTA247 = '🚨 Water, fire or storm emergency? We answer 24/7: ' + PHONE;
+var CTA247 = '🚨 ' + PN.EMERG;
 /* the owner's positioning line (no license number is invented here) */
 var POSITION = 'Restoration + Licensed General Contractor (Unlimited) — one company from mitigation to full rebuild';
 var SVC = {
@@ -170642,11 +170928,12 @@ var SEASON = {
 /* idea = { type, service, sub, city, week, quote, quoteBy (first name, only with the customer's OK), tip, season, team (staff first names),
             photos (count), video (bool), title } */
 function templates(idea){
+  idea = subjectIdea(idea);
   var w = words(idea), city = s(idea.city) || 'the Memphis area', rest = idea.service === 'restoration';
-  var cta = rest ? CTA247 : 'Free estimates: ' + PHONE;
+  var cta = rest ? CTA247 : 'Estimates are free. ' + PN.NORMAL;
   var link = function(p){ return withUtm(pageFor(idea), p, idea); };
   var q = s(idea.quote), by = s(idea.quoteBy) || 'a GrayCo customer';
-  var tip = s(idea.tip), season = s(idea.season), team = s(idea.team) || 'our crew';
+  var tip = PN.without(idea.tip), season = s(idea.season), team = s(idea.team) || 'our crew';
   var head = {
     progress: { fb: 'Today in ' + city + ': our crew is in the middle of ' + w.what + '.', hook: 'POV: you called GrayCo about ' + w.short + ' ⬇️', li: 'Project update — ' + w.li + ' underway in ' + city + '.', g: 'Work in progress in ' + city + ': ' + w.what + '.' },
     beforeafter: { fb: 'Before ➡️ after in ' + city + '! We just finished ' + w.what + '.', hook: 'Wait for the after… 👀', li: 'Completed: ' + w.li + ' in ' + city + '.', g: 'Just finished ' + w.what + ' in ' + city + '.' },
@@ -170664,22 +170951,22 @@ function templates(idea){
   var many = (+idea.photos || 0) >= 3 && !idea.video;
   var ig = {
     format: many ? 'carousel' : 'reel',
-    slides: many ? ['Cover: the "after" with the GrayCo logo', 'The "before"', 'The work in progress', 'The finished detail shot', 'Last slide: ' + (rest ? '24/7 emergency line ' + PHONE : 'free estimate ' + PHONE)] : [],
-    script: many ? [] : ['0–2s: ' + head.hook, '2–8s: the ' + (idea.type === 'beforeafter' ? 'before' : 'problem') + ' — wide shot, then close-up', '8–14s: the crew at work (no faces of customers, no house numbers)', '14–20s: the result / the tip on screen', '20–25s: GrayCo logo + ' + (rest ? '"24/7 emergencies"' : '"Free estimates"') + ' + ' + PHONE],
-    caption: (idea.type === 'testimonial' ? '💬 ' : '') + head.hook.replace(/[⬇️👀💾📞🌧]/g, '').trim() + '\n\n' + body + '\n\n' + (rest ? 'One company from mitigation to full rebuild. 🚨 24/7 emergency line in our bio.' : 'Free estimates — link in bio.'),
+    slides: many ? ['Cover: the "after" with the GrayCo logo', 'The "before"', 'The work in progress', 'The finished detail shot', 'Last slide: ' + (rest ? '24/7 emergency line ' + PN.LINE_E : 'free estimate: ' + PN.LINE)] : [],
+    script: many ? [] : ['0–2s: ' + head.hook, '2–8s: the ' + (idea.type === 'beforeafter' ? 'before' : 'problem') + ' — wide shot, then close-up', '8–14s: the crew at work (no faces of customers, no house numbers)', '14–20s: the result / the tip on screen', '20–25s: GrayCo logo + ' + (rest ? '"24/7 emergencies"' : '"Free estimates"') + ' + ' + (rest ? PN.LINE_E : PN.LINE)],
+    caption: (idea.type === 'testimonial' ? '💬 ' : '') + head.hook.replace(/[⬇️👀💾📞🌧]/g, '').trim() + '\n\n' + body + '\n\n' + (rest ? 'One company from mitigation to full rebuild. 🚨 ' + PN.EMERG_S : 'Free estimates — link in bio. ' + PN.NORMAL_S),
     hashtags: w.tag + ' #GrayCo #Bartlett #MemphisHomes #MidSouth'
   };
   var tt = {
     hook: head.hook,
-    onScreen: [head.hook, idea.type === 'tip' || idea.type === 'seasonal' ? tip || season : w.short + ' in ' + city, rest ? '24/7 water · fire · storm' : 'Free estimates', PHONE],
+    onScreen: [head.hook, idea.type === 'tip' || idea.type === 'seasonal' ? tip || season : w.short + ' in ' + city, rest ? '24/7 water · fire · storm' : 'Free estimates', rest ? PN.LINE_E : PN.LINE],
     script: ['Hook (0–2s): say "' + head.hook.replace(/[⬇️👀💾📞🌧]/g, '').trim() + '" to camera or show the worst "before" shot', 'Show (2–15s): ' + (idea.type === 'tip' || idea.type === 'seasonal' ? 'walk through the tip in 3 quick shots' : 'quick cuts of the work — no house numbers, no customer faces'), 'Payoff (15–22s): the result / the answer', 'Close (22–25s): "GrayCo — ' + (rest ? 'we answer 24/7' : 'free estimates') + '."'],
     caption: (idea.type === 'testimonial' ? 'Real words from a real customer. ' : '') + (rest ? w.short.charAt(0).toUpperCase() + w.short.slice(1) + '? We answer 24/7 📞' : 'Local, licensed, insured — Bartlett / Memphis 🛠'),
     hashtags: '#fyp #homeowner ' + w.tag.split(' ').slice(0, 2).join(' ') + ' #memphis'
   };
   var li = head.li + '\n\n' + (idea.type === 'testimonial' ? 'Our customer shared: "' + q + '"' : body) + '\n\n' +
-    (rest ? 'GrayCo Construction Services — ' + POSITION + '. Water mitigation, fire and smoke restoration, storm restoration and insurance-claim documentation for homeowners, property managers and businesses across the Mid-South — 24/7 at ' + PHONE + '.'
-      : 'GrayCo Construction Services is a licensed general contractor (TN #85034 BCB) serving the Mid-South.') + '\n' + link('linkedin') + '\n\n#GrayCo ' + (rest ? '#PropertyManagement #Restoration' : '#Construction #MidSouth');
-  var g = { text: head.g + ' ' + (idea.type === 'testimonial' ? '"' + q.slice(0, 220) + '"' : body).slice(0, 600) + ' ' + (rest ? 'Restoration + licensed general contractor (unlimited): mitigation to full rebuild. Water, fire or storm emergency? We answer 24/7.' : 'Local, licensed and insured.'),
+    (rest ? 'GrayCo Construction Services — ' + POSITION + '. Water mitigation, fire and smoke restoration, storm restoration and insurance-claim documentation for homeowners, property managers and businesses across the Mid-South. ' + PN.EMERG
+      : 'GrayCo Construction Services is a licensed general contractor (TN #85034 BCB) serving the Mid-South. ' + PN.NORMAL) + '\n' + link('linkedin') + '\n\n#GrayCo ' + (rest ? '#PropertyManagement #Restoration' : '#Construction #MidSouth');
+  var g = { text: head.g + ' ' + (idea.type === 'testimonial' ? '"' + q.slice(0, 220) + '"' : body).slice(0, 600) + ' ' + (rest ? 'Restoration + licensed general contractor (unlimited): mitigation to full rebuild. ' + PN.EMERG_S : 'Local, licensed and insured. ' + PN.NORMAL_S),
     cta: rest ? 'CALL' : 'LEARN_MORE', url: link('gbp') };
   return { facebook: { caption: fb }, instagram: ig, tiktok: tt, linkedin: { text: li }, gbp: g };
 }
@@ -170748,6 +171035,7 @@ function distinct(versions, tpl){
 }
 /* the AI's answer, cleaned: the fields each platform needs, the rules applied, a template where it fell short */
 function normalize(raw, idea, o){
+  idea = subjectIdea(idea);
   var tpl = templates(idea), out = {};
   raw = raw || {};
   var clip = function(x, n){ return s(x).slice(0, n); }, list = function(x, n){ return arr(x).map(function(y){ return clip(y, 200); }).filter(Boolean).slice(0, n || 8); };
@@ -170763,7 +171051,8 @@ function normalize(raw, idea, o){
     if (!x || !s(captionFor(v, x))) { out[v] = tpl[v]; return; }
     if (v === 'instagram' && !x.slides.length && !x.script.length) x[x.format === 'carousel' ? 'slides' : 'script'] = tpl.instagram[x.format === 'carousel' ? 'slides' : 'script'].length ? tpl.instagram[x.format === 'carousel' ? 'slides' : 'script'] : tpl.instagram.script;
     if (v === 'tiktok' && !x.hook) x.hook = tpl.tiktok.hook;
-    if (idea.service === 'restoration' && (v === 'facebook' || v === 'linkedin') && !/24\/7|24-7|24 hours/i.test(captionFor(v, x))) { if (v === 'facebook') x.caption += '\n\n' + CTA247; else x.text += '\n\nWe answer 24/7: ' + PHONE; }
+    x = PN.fixVersion(v, x, idea.service === 'restoration');   /* patch MKTNUMS: whatever the writer put, the phone sentence is ours */
+    if (idea.service === 'restoration' && (v === 'facebook' || v === 'linkedin') && !PN.has(captionFor(v, x))) { if (v === 'facebook') x.caption += '\n\n' + CTA247; else x.text += '\n\n' + PN.EMERG; }
     if ((v === 'facebook' || v === 'linkedin') && !/https?:\/\//.test(captionFor(v, x))) { if (v === 'facebook') x.caption += '\n' + tpl.facebook.caption.split('\n').pop(); else x.text += '\n' + withUtm(pageFor(idea), 'linkedin', idea); }
     x = protectVersion(v, x, o);
     out[v] = problems(allText(v, x), o).length ? tpl[v] : x;
@@ -170772,17 +171061,18 @@ function normalize(raw, idea, o){
 }
 /* the AI's instructions (the tool's input schema lives in _lib/soc.js) */
 function aiPrompt(idea){
-  return 'You write social posts for GrayCo Construction Services (Bartlett, TN; licensed general contractor; ' + PHONE + '). ' +
+  idea = subjectIdea(idea);
+  return 'You write social posts for GrayCo Construction Services (Bartlett, TN; licensed general contractor). ' +
     'Write ONE idea five ways — each must read differently, never the same text:\n' +
     '• facebook: a friendly community-style post (neighbors, local), 60–120 words.\n' +
     '• instagram: either a Reel (script = 4–6 shot lines) or a carousel (slides = 4–6 slide lines) + a short caption + 5–8 hashtags.\n' +
     '• tiktok: a 1-line hook for the first 2 seconds, 3–4 on-screen text lines, a 4-line script, a very short caption, 4–5 hashtags.\n' +
     '• linkedin: a professional update for property managers / business owners, 50–100 words, no emojis.\n' +
     '• gbp: a Google Business "what\'s new" post, under 300 characters, and a call-to-action (CALL or LEARN_MORE).\n' +
-    'RULES: never a street address or house number, never a customer\'s name' + (idea.quoteBy ? ' (except the first name "' + idea.quoteBy + '", who gave permission)' : '') + ', never an insurance company\'s name (say "your insurance company"), no prices, no promises we cannot keep.' +
+    'RULES: never a street address or house number, never a customer\'s name' + (idea.quoteBy ? ' (except the first name "' + idea.quoteBy + '", who gave permission)' : '') + ', never an insurance company\'s name (say "your insurance company"), no prices, no promises we cannot keep. If you give a phone number, use exactly this: "' + (idea.service === 'restoration' ? PN.EMERG_S : PN.NORMAL_S) + '".' +
     ' Positioning: "' + POSITION + '" — never invent a license number.' + (idea.service === 'restoration' ? ' This is RESTORATION work (' + (idea.sub === 'water' ? 'water damage / mitigation' : idea.sub === 'fire' ? 'fire and smoke damage' : 'storm damage') + ', insurance-claim help): every version says we answer 24/7 for water, fire and storm emergencies.' : '') + '\n' +
     'The idea: type=' + idea.type + ', service=' + idea.service + (idea.sub ? '/' + idea.sub : '') + ', area=' + (idea.city || 'Memphis area') +
-    (idea.quote ? ', customer words: "' + idea.quote + '"' : '') + (idea.tip ? ', tip: ' + idea.tip : '') + (idea.season ? ', season: ' + idea.season : '') + (idea.team ? ', team: ' + idea.team : '') +
+    (idea.quote ? ', customer words: "' + idea.quote + '"' : '') + (idea.tip ? ', tip: ' + PN.without(idea.tip) : '') + (idea.season ? ', season: ' + idea.season : '') + (idea.team ? ', team: ' + idea.team : '') +
     ', photos: ' + (+idea.photos || 0) + (idea.video ? ', a video clip' : '') + '.';
 }
 
@@ -170970,11 +171260,11 @@ function adKeywords(sub, cities){
 var AD_LIMITS = { headline: 30, description: 90 };
 function adCopy(sub, city){
   var c = cap(city || 'Memphis'), w = ({ water: 'Water Damage', fire: 'Fire Damage', storm: 'Storm Damage' })[sub] || 'Restoration';
-  var H = ['24/7 ' + w + ' Help', w + ' ' + c, ({ water: 'Emergency Water Removal', fire: 'Smoke & Soot Cleanup', storm: 'Emergency Roof Tarping' })[sub], 'We Restore and Rebuild', 'Unlimited Licensed GC', 'Insurance Claim Help', 'Call (901) 585-0944', 'Local ' + c + ' Restoration'];
+  var H = ['24/7 ' + w + ' Help', w + ' ' + c, ({ water: 'Emergency Water Removal', fire: 'Smoke & Soot Cleanup', storm: 'Emergency Roof Tarping' })[sub], 'We Restore and Rebuild', 'Unlimited Licensed GC', 'Insurance Claim Help', PN.HEAD_E, 'Local ' + c + ' Restoration'];
   var Dd = ['Unlimited licensed general contractor — we restore and rebuild. 24/7 emergency response.',
     ({ water: 'Water extraction, drying and the rebuild — one company. Call us 24/7.', fire: 'Board-up, smoke and soot cleanup, then the rebuild — one company. 24/7.', storm: 'Emergency tarp, storm damage repair and the rebuild — one company. 24/7.' })[sub] || 'Mitigation to full rebuild — one company. Call us 24/7.',
     'We document the damage for your insurance claim and handle the repair, from the first call to the final walk-through.',
-    'Serving ' + c + ' and the Mid-South. Call (901) 585-0944 any time, day or night.'];
+    PN.EMERG_S];
   var fit = function(l, n){ return l.filter(Boolean).filter(function(x, i, a){ return x.length <= n && a.indexOf(x) === i; }); };
   return { sub: sub, city: c, headlines: fit(H, AD_LIMITS.headline), descriptions: fit(Dd, AD_LIMITS.description),
     finalUrl: restPage(sub, city) + '?utm_source=google&utm_medium=cpc&utm_campaign=ads-restoration-' + sub + '&utm_content=' + slugCity(city || 'memphis') };
@@ -171091,7 +171381,7 @@ function report(posts, leads, projects, nowMs, weeks, focus){
 return {
   PLATS: PLATS, PLAT_IDS: PLAT_IDS, plat: plat, SERVICES: SERVICES, FOCUS: FOCUS, focusOf: focusOf, serviceOf: serviceOf, allocate: allocate,
   TYPES: TYPES, typeLabel: typeLabel, planMix: planMix, weekNo: weekNo, REST_TIPS: REST_TIPS, SEASON: SEASON, CTA247: CTA247, SVC: SVC,
-  POSITION: POSITION, SITE_PAGES: SITE_PAGES, cityPage: cityPage, sitePageOk: sitePageOk, restPage: restPage, pageFor: pageFor, withUtm: withUtm, subFor: subFor, nextSub: nextSub, RSUBS: RSUBS, REST_CITIES: REST_CITIES, slugCity: slugCity,
+  POSITION: POSITION, SITE_PAGES: SITE_PAGES, cityPage: cityPage, subjectIdea: subjectIdea, sitePageOk: sitePageOk, restPage: restPage, pageFor: pageFor, withUtm: withUtm, subFor: subFor, nextSub: nextSub, RSUBS: RSUBS, REST_CITIES: REST_CITIES, slugCity: slugCity,
   templates: templates, captionFor: captionFor, allText: allText, problems: problems, protect: protect, protectVersion: protectVersion, postProblems: postProblems,
   distinct: distinct, normalize: normalize, aiPrompt: aiPrompt,
   ASTAGES: ASTAGES, CONTENT_KINDS: CONTENT_KINDS, stageCfg: stageCfg, flagsOf: flagsOf, FLAG_L: FLAG_L, tplKeys: tplKeys, route: route, stageHint: stageHint,
@@ -172450,7 +172740,7 @@ var DEF_SCRIPT = {
     ['Do you work with insurance?', 'Yes — we work with all insurance companies. Have not filed a claim yet? The PM will advise you. Your insurance company decides what is covered — we never say what it will cover.'],
     ['Is there an after-hours emergency charge?', 'It is billed to the insurance claim.'],
     ['How soon can you come out?', 'For an emergency: our on-call team is on the way (never promise an exact time). Everything else: your project manager calls you back within 24 hours.'],
-    ['Can I send photos?', 'Yes, please — text photos of the damage or the project to the GrayCo number, (901) 585-0944.'],
+    ['Can I send photos?', 'Yes, please — text photos of the damage or the project to (901) 582-8255.'],
     ['Are you licensed and insured?', 'Yes — licensed and insured in Tennessee, Mississippi and Arkansas: TN #85034 BCB · MS #______ · AR #______. Local and family owned — see our Google reviews.'],
     ['What areas do you serve?', 'Memphis, Bartlett, Germantown, Collierville, Cordova, Arlington, Lakeland, DeSoto County MS (Southaven, Olive Branch), Tipton and Fayette counties, Marshall County MS and Crittenden County AR. Farther for big jobs — the PM decides.'],
     ['What are your hours? Can I come by?', 'Monday–Friday, 8 AM–5 PM. Yes — customers are welcome at the office.'],
@@ -172462,7 +172752,7 @@ var DEF_SCRIPT = {
   ],
   dont: ['Do not give prices or ballpark numbers — the PM gives a free estimate.', 'Do not say what insurance will or will not cover — the insurance company decides coverage.', 'Do not promise an arrival time — for an emergency say "our on-call team is on the way".', 'Do not give out the claim number, the caller\'s information or an employee\'s cell number (a PM\'s cell only to that PM\'s own customers).', 'Do not give job details to a caller who will not give a name and number.'],
   after: ['The PM calls the customer back within 24 hours.', 'The PM has not called by the end of the day → the office reminds the PM.', 'A lead from a voicemail: the office calls back twice.', 'The written estimate goes out within a week.'],
-  closing: 'Thank you, ____. [the person] will call you back within 24 hours at the number you gave me. Please text photos to the GrayCo number, (901) 585-0944. Thank you for calling GrayCo!'
+  closing: 'Thank you, ____. [the person] will call you back within 24 hours at the number you gave me. Please text photos to (901) 582-8255. Thank you for calling GrayCo!'
 };
 /* a saved script: every part still equal to the old standard text (V1) takes the new standard text; the admin's own edits stay */
 function upgradeV1(v){
@@ -209530,7 +209820,7 @@ var DEFAULTS = [
   { id: 'tpl-default-3', name: 'Invoice ready', cat: 'Invoice', body: 'GrayCo Construction Services: Your invoice #[Invoice number] for $[Amount] is ready. View and pay in your customer portal: portal.grayco-cs.com. Questions? Call (901) 585-0944. Reply STOP to opt out.' },
   { id: 'tpl-default-4', name: 'Subcontractor scheduled', cat: 'Subcontractor', body: 'GrayCo Construction Services: [Subcontractor name], you\'re scheduled for [Trade] at [Job address] on [Date]. Reply Y to confirm. Reply STOP to opt out.' },
   { id: 'tpl-default-4b', name: 'Subcontractor invoice reminder', cat: 'Subcontractor', body: 'GrayCo Construction Services: please send your invoice to invoices@grayco-cs.com with the job name/PO. Questions? Call (901) 585-0944. Reply STOP to opt out.' },
-  { id: 'tpl-default-5', name: 'Fall roof check special', cat: 'Marketing', body: 'GrayCo Construction Services: Fall roof check special for past customers: $100 off any project over $1,000 through [Date]. Call (901) 585-0944 to book. Reply STOP to opt out.' }
+  { id: 'tpl-default-5', name: 'Fall roof check special', cat: 'Marketing', body: 'GrayCo Construction Services: Fall roof check special for past customers: $100 off any project over $1,000 through [Date]. To book, call our office at (901) 585-0944 during business hours or reply to this text. Reply STOP to opt out.' }
 ];
 var CTX = { pid: '', invoice: null };
 var TPL = null, LOADED = false, WORK = null, DIRTY = false;

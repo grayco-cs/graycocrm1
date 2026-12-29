@@ -30,7 +30,7 @@
     </ul>
     <p class="gp-muted" style="margin-top:8px">Claiming a coupon lets GrayCo contact you about your project. It is not consent to marketing texts.</p></div>
 </main>
-<footer class="gp-foot">GrayCo Construction Services · <span data-gc-addr>4007 Broadway Rd, Bartlett, TN 38135</span> · <a href="tel:+19015850944">(901) 585-0944</a></footer>
+<footer class="gp-foot">GrayCo Construction Services · <span data-gc-addr>4007 Broadway Rd, Bartlett, TN 38135</span> · Office <a href="tel:+19015850944">(901) 585-0944</a> · Text or emergency <a href="tel:+19015828255">(901) 582-8255</a></footer>
 <script>
 /* GrayCo $100-off coupon QR (patch MKT2): ?s=<source code> (which sponsorship, truck, shirt or banner). One unique code
    per household; the claim is a GrayCo lead tagged with the source; the code works once (checked by the server). */
@@ -43,7 +43,7 @@
     fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'coupon_claim', s: src, name: g('f-name'), email: g('f-email'), phone: g('f-phone'), address: g('f-address'), website: g('hp') }) })
       .then(function(r){ return r.json(); }).then(function(j){
         b.disabled = false;
-        if (j.ok && j.code) { document.getElementById('form').innerHTML = '<h2>Your coupon</h2><div class="gp-coupon">' + esc(j.code) + '</div>' + (j.expiresText ? '<p><b>Expires ' + esc(j.expiresText) + '</b></p>' : '') + '<p>' + esc(j.message) + '</p><p>Save a screenshot. Call <a href="tel:+19015850944">(901) 585-0944</a> to book your free estimate.</p>'; return; }
+        if (j.ok && j.code) { document.getElementById('form').innerHTML = '<h2>Your coupon</h2><div class="gp-coupon">' + esc(j.code) + '</div>' + (j.expiresText ? '<p><b>Expires ' + esc(j.expiresText) + '</b></p>' : '') + '<p>' + esc(j.message) + '</p><p>Save a screenshot. To book your free estimate, call our office at <a href="tel:+19015850944">(901) 585-0944</a> during business hours, or text <a href="tel:+19015828255">(901) 582-8255</a> any time.</p>'; return; }
         out.innerHTML = j.ok ? '<div class="gp-ok">' + esc(j.message) + '</div>' : '<span class="gp-err">' + esc(j.error || 'Not claimed — call (901) 585-0944.') + '</span>';
       }, function(){ b.disabled = false; out.innerHTML = '<span class="gp-err">No connection — call (901) 585-0944.</span>'; });
   };
