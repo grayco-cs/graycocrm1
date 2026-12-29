@@ -342,7 +342,7 @@ async function sendCampaign(rec, deadline){
     if (nowFn() > deadline) { more = true; break; }
     const b = campaignBodyFor(mine, c);
     const res = await news().sendNews({ to: c.email, subject: b.subject, html: b.html });
-    L[c.email] = { st: res.skipped ? (/before January/.test(s(res.skipped)) ? 'portal only (customer from before January 4)' : 'unsubscribed') : (res.ok ? 'sent' : 'failed'), at: nowIso(), err: res.ok ? '' : s(res.error || res.status) };
+    L[c.email] = { st: res.skipped ? (/before January/.test(s(res.skipped)) ? 'portal only (customer from before ' + require('./startday.js').LABEL + ')' : 'unsubscribed') : (res.ok ? 'sent' : 'failed'), at: nowIso(), err: res.ok ? '' : s(res.error || res.status) };
     n++;
     if (n % 10 === 0) { try { await kvPut(LOG_KEY, log); } catch (e) {} }
     await sleep(+process.env.MKT_SEND_GAP_MS || 250);
