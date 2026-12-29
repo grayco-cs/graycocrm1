@@ -104,7 +104,8 @@ function load(pid, force){
 function jobPm(pid){ try { var p = proj(pid); return !!p && isPm() && W._gcSubReview.isJobPm(p); } catch (e) { return false; } }
 /* what a sub saves in the portal is on the server at once; the page looks again when somebody looks: the job is opened, the page comes back to
    the front, or the CRM's own refresh runs (never a timer of our own) */
-function again(ms){ if (D.hidden) return; var now = Date.now(), seen = {}; Array.prototype.forEach.call(D.querySelectorAll('.gcdb-box[data-pid]'), function(b){ var pid = b.getAttribute('data-pid'); if (seen[pid] || !b.getClientRects().length) return; seen[pid] = 1; if (S.at[pid] && now - S.at[pid] > ms) load(pid, true); }); if (O.v && D.getElementById('gcdb-week') && now - O.at > ms) loadWeek(true); }
+function again(ms){ if (D.hidden) return; var now = Date.now(), seen = {}; Array.prototype.forEach.call(D.querySelectorAll('.gcdb-box[data-pid]'), function(b){ var pid = b.getAttribute('data-pid'); if (seen[pid] || !(b.getClientRects().length || b.parentNode.hasAttribute('data-gcf') && b.parentNode.getClientRects().length)) return;   /* patch JOBFOLD: a closed row still says what is missing */
+    seen[pid] = 1; if (S.at[pid] && now - S.at[pid] > ms) load(pid, true); }); if (O.v && D.getElementById('gcdb-week') && now - O.at > ms) loadWeek(true); }
 /* every Davis-Bacon job at once (the list; and once after sign-in so signed papers are filed) */
 function loadAll(){ return ask({ op: 'state' }).then(function(j){ if (!j || !j.ok) return j; S.admin = !!j.admin; S.today = j.today; arr(j.jobs).forEach(function(x){ S.jobs[x.pid] = Object.assign({ on: true }, x); S.at[x.pid] = Date.now(); fileDocs(x); }); paint(); return j; }); }
 

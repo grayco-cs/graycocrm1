@@ -35,7 +35,7 @@ const bill = o => Object.assign({ type: 'sub', subId: 'S1', sub: 'Demo Sub LLC',
 cset('invs', [bill({ id: 'B1', pid: 'P1' }), bill({ id: 'B2', pid: 'P2', invNum: '8' })]);
 const c = await computer('DB', { build });
 const openJob = async id => { await c.ev(() => window._setView('projects')); await sleep(1200); await c.ev(i => window._openJobDetail(window._crm.projects.find(x => x && x.id === i)), id); await sleep(1800);
-  await waitFor(c, () => { if (document.querySelector('[data-gc-davis-field]')) return true; const b = [...document.querySelectorAll('main button')].find(x => /Edit Project/.test(x.textContent)); if (b) b.click(); return !!b; }, null, 30000); return waitFor(c, () => { const f = document.querySelector('[data-gc-davis-field]'); return f ? f.innerText : ''; }, null, 20000); };
+  await waitFor(c, () => { if (document.querySelector('[data-gc-davis-field]')) return true; const b = [...document.querySelectorAll('main button')].find(x => /Edit Project/.test(x.textContent)); if (b) b.click(); return !!b; }, null, 30000); await sleep(600); await c.ev(() => document.querySelectorAll('.gcf-row[aria-expanded="false"]').forEach(b => b.click()));   /* 12/28: the boxes are closed rows; open them first */ return waitFor(c, () => { const f = document.querySelector('[data-gc-davis-field]'); return f ? f.innerText : ''; }, null, 20000); };
 const type = (sel, v) => c.ev(([sel, v]) => { const i = document.querySelector(sel); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, v); i.dispatchEvent(new Event('input', { bubbles: true })); }, [sel, v]);
 const click = sel => c.ev(sel => { const b = document.querySelector(sel); b && b.click(); return !!b; }, sel);
 try {

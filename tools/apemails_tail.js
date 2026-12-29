@@ -64,6 +64,8 @@ function custs(){
   return out;
 }
 function jobs(){ return arr(window._crm && window._crm.projects); }
+/* patch JOBFOLD (owner 12/28): accounts payable only on commercial and multi-family; not known = shown. An address already kept here stays, shown as one more e-mail of the client */
+function apShow(p, c){ try{ return !window._gcApKind || window._gcApKind.show(p, c, jobs()); }catch(e){ return true; } }
 function jobById(pid){ if(!pid) return null; var k = s(pid); return jobs().filter(function(p){ return p && s(p.id) === k; })[0] || null; }
 function custByName(nm){ nm = low(nm); if(!nm) return null; var L = custs(); return L.filter(function(c){ return low(c.name) === nm; })[0] || L.filter(function(c){ return low(c.company) === nm; })[0] || null; }
 function custOfJob(p){
@@ -256,13 +258,14 @@ var BTN = { padding:'5px 10px', border:'1px solid ' + C.line, borderRadius:6, ba
 window._gcAMEditor = function(e, z, De){
   try{
     if(!e || !z || typeof De !== 'function') return null;
+    var hasAp = apShow(null, z);
     function section(kind){
-      var rows = edRows(z, kind), isAp = kind === 'ap';
+      var isAp = kind === 'ap' && hasAp;
       var head = e.jsxs('div', { style:{ display:'flex', justifyContent:'space-between', alignItems:'baseline', gap:8, flexWrap:'wrap', marginBottom:4 }, children:[
         e.jsx('b', { style:{ fontSize:12.5, color:isAp ? C.ap : C.tx }, children:isAp ? 'Accounts payable e-mails' : 'Client e-mails' }),
-        e.jsx('span', { style:{ fontSize:11, color:C.tx2 }, children:isAp ? 'invoices, statements and past-due reminders go TO all of these' : 'everyday e-mail goes here; copied (CC) on invoices' })
+        e.jsx('span', { style:{ fontSize:11, color:C.tx2 }, children:isAp ? 'invoices, statements and past-due reminders go TO all of these' : hasAp ? 'everyday e-mail goes here; copied (CC) on invoices' : 'everyday e-mail and invoices go here' })
       ]});
-      var list = rows.map(function(r, i){
+      var lines = function(kind){ var rows = edRows(z, kind); return rows.map(function(r, i){
         var why = rowProblem(rows, i);
         return e.jsxs('div', { 'data-gc-amrow':kind, style:{ marginBottom:6 }, children:[
           e.jsxs('div', { style:{ display:'flex', gap:6, alignItems:'center' }, children:[
@@ -277,14 +280,15 @@ window._gcAMEditor = function(e, z, De){
           ]}),
           why ? e.jsx('div', { 'data-gc-ambad':kind, style:{ fontSize:11, color:/Already/.test(why) ? C.tx2 : C.bad, marginTop:2 }, children:why }) : null
         ]}, kind + i);
-      });
+      }); };
+      var rows = edRows(z, kind), list = lines(kind).concat(hasAp ? [] : lines('ap'));
       var add = e.jsx('button', { type:'button', 'data-gc-amadd':kind, style:BTN, onClick:function(){ De(setRows(z, kind, rows.concat([{ email:'', name:'' }]))); },
         children:isAp ? '＋ Add accounts payable e-mail' : '＋ Add client e-mail' });
       return e.jsxs('div', { 'data-gc-amsec':kind, style:{ marginTop:isAp ? 10 : 0 }, children:[head].concat(list.length ? list : [e.jsx('div', { style:{ fontSize:11.5, color:C.tx2, marginBottom:6 }, children:isAp ? 'None yet — invoices then go to the client e-mails.' : 'None yet.' }, 'none')], [add]) });
     }
     return e.jsxs('div', { 'data-gc-amed':'1', style:{ border:'1px solid ' + C.line, borderLeft:'3px solid ' + C.ok, borderRadius:8, padding:12, marginBottom:12, background:C.box }, children:[
       e.jsx('b', { style:{ fontSize:13, display:'block', marginBottom:8, color:C.tx }, children:'📧 E-mail for this customer' }),
-      section('client'), section('ap')
+      section('client'), hasAp ? section('ap') : null
     ]});
   }catch(err){ try{ console.warn('[GC] APEMAILS editor', err); }catch(_e){} return null; }
 };
@@ -314,7 +318,7 @@ function saveCust(base, w){
   var nm = low(base && (base.name || base.company));
   var hit = function(c){ return c && (id ? s(c.id) === id : low(c.name || c.company) === nm); };
   var fresh = null;
-  if(!id){ id = 'CUS' + Date.now().toString(36); fresh = put({ id:id, name:s(base && base.name), phone:'', address:'', company:'', type:'commercial', notes:'', created:at.slice(0, 10), by:'' }); }
+  if(!id){ id = 'CUS' + Date.now().toString(36); fresh = put({ id:id, name:s(base && base.name), phone:'', address:'', company:'', type:base && base.home ? 'homeowner' : 'commercial', notes:'', created:at.slice(0, 10), by:'' }); }
   var apply = function(prev){
     var L = Array.isArray(prev) ? prev : [];
     if(fresh && !L.some(hit)) return L.concat([fresh]);
@@ -327,10 +331,11 @@ function saveCust(base, w){
   try{ if(window._crm && Array.isArray(window._crm.customers) && window._crm.customers !== window._graycoCustomers) window._crm.customers = apply(window._crm.customers); }catch(e){}
   return true;
 }
-window._gcAMOpenCust = function(custOrName, onDone){
+window._gcAMOpenCust = function(custOrName, onDone, job){
   var base = (custOrName && typeof custOrName === 'object') ? custOrName : (custByName(custOrName) || { name:s(custOrName) });
   if(base.id){ var nowC = custs().filter(function(c){ return s(c.id) === s(base.id); })[0]; if(nowC) base = nowC; }
   var w = { email:base.email || '', clientEmails:base.clientEmails, gcInfo:Object.assign({}, gi(base)) };
+  var hasAp = apShow(job, base); if(!base.id && !hasAp) base = Object.assign({}, base, { home:true });
   var old = document.getElementById('_gcAmOv'); if(old) old.remove();
   var ov = document.createElement('div'); ov.id = '_gcAmOv';
   ov.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(17,24,39,.45);display:flex;align-items:center;justify-content:center;padding:16px;font-family:Inter,Arial,sans-serif';
@@ -340,14 +345,15 @@ window._gcAMOpenCust = function(custOrName, onDone){
   var IS = 'padding:7px 9px;border:1px solid #d1d5db;border-radius:6px;font-size:14px;min-width:0;box-sizing:border-box;background:#fff;color:#111827';
   var BS = 'padding:6px 11px;border:1px solid #d1d5db;border-radius:6px;background:#fff;color:#111827;font-size:13px;font-weight:600;cursor:pointer';
   function sec(kind){
-    var rows = edRows(w, kind), isAp = kind === 'ap';
-    return '<div data-k="' + kind + '" style="margin-top:' + (isAp ? 14 : 4) + 'px"><b style="font-size:13px;color:' + (isAp ? '#b45309' : '#111827') + '">' + (isAp ? 'Accounts payable e-mails' : 'Client e-mails') + '</b>' +
-      '<div style="font-size:11.5px;color:#4b5563;margin:2px 0 6px">' + (isAp ? 'invoices, statements and past-due reminders go TO all of these' : 'everyday e-mail goes here; copied (CC) on invoices') + '</div>' +
-      (rows.length ? rows.map(function(r, i){ var why = rowProblem(rows, i);
+    var isAp = kind === 'ap' && hasAp, rows = edRows(w, kind), apToo = hasAp ? [] : edRows(w, 'ap');
+    function lines(rows, kind){ return rows.map(function(r, i){ var why = rowProblem(rows, i);
         return '<div style="margin-bottom:6px"><div style="display:flex;gap:6px"><input data-am="e" data-k="' + kind + '" data-i="' + i + '" type="email" value="' + esc(r.email) + '" placeholder="' + (isAp ? 'ap@theircompany.com' : 'client@email.com') + '" style="' + IS + ';flex:1 1 55%' + (why && !/Already/.test(why) ? ';border-color:#b91c1c' : '') + '">' +
           '<input data-am="n" data-k="' + kind + '" data-i="' + i + '" value="' + esc(r.name) + '" placeholder="label" style="' + IS + ';flex:1 1 40%">' +
           '<button type="button" data-am="x" data-k="' + kind + '" data-i="' + i + '" title="Remove" style="' + BS + ';color:#b91c1c">✕</button></div>' +
-          '<div data-am="why" data-k="' + kind + '" data-i="' + i + '" style="font-size:11px;color:#b91c1c;margin-top:2px">' + esc(why) + '</div></div>'; }).join('')
+          '<div data-am="why" data-k="' + kind + '" data-i="' + i + '" style="font-size:11px;color:#b91c1c;margin-top:2px">' + esc(why) + '</div></div>'; }).join(''); }
+    return '<div data-k="' + kind + '" style="margin-top:' + (isAp ? 14 : 4) + 'px"><b style="font-size:13px;color:' + (isAp ? '#b45309' : '#111827') + '">' + (isAp ? 'Accounts payable e-mails' : 'Client e-mails') + '</b>' +
+      '<div style="font-size:11.5px;color:#4b5563;margin:2px 0 6px">' + (isAp ? 'invoices, statements and past-due reminders go TO all of these' : hasAp ? 'everyday e-mail goes here; copied (CC) on invoices' : 'everyday e-mail and invoices go here') + '</div>' +
+      (rows.length || apToo.length ? lines(rows, kind) + (kind === 'client' ? lines(apToo, 'ap') : '')
         : '<div style="font-size:12px;color:#4b5563;margin-bottom:6px">' + (isAp ? 'None yet — invoices then go to the client e-mails.' : 'None yet.') + '</div>') +
       '<button type="button" data-am="add" data-k="' + kind + '" style="' + BS + '">＋ Add ' + (isAp ? 'accounts payable' : 'client') + ' e-mail</button></div>';
   }
@@ -355,7 +361,7 @@ window._gcAMOpenCust = function(custOrName, onDone){
     card.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:16px">📧 ' + esc(base.name || base.company || 'Customer') + ' — e-mail</b>' +
       '<button type="button" data-am="close" style="' + BS + '">✕</button></div>' +
       (base.id ? '' : '<div style="font-size:12px;color:#92400e;margin-top:6px">Not on the Customers list yet — saving adds it.</div>') +
-      sec('client') + sec('ap') +
+      sec('client') + (hasAp ? sec('ap') : '') +
       '<div data-am="msg" style="font-size:12px;color:#b91c1c;margin-top:10px"></div>' +
       '<div style="display:flex;gap:8px;margin-top:12px"><button type="button" data-am="save" style="' + BS + ';background:#15803d;color:#fff;border-color:#15803d;flex:1">💾 Save</button>' +
       '<button type="button" data-am="close" style="' + BS + '">Cancel</button></div>';
@@ -393,10 +399,10 @@ window._gcAMJobPanel = function(e, re, z, De){
   try{
     if(!e || !z) return null;
     var c = custOfJob(z), L = lists(z, c), b = billTo(z, z.clientEmail, c), name = s((c && (c.name || c.company)) || z.client);
-    var extra = uniq(split(z.moreClientEmails));
+    var extra = uniq(split(z.moreClientEmails)), hasAp = apShow(z, c);
     var chip = function(x, k, col){ return e.jsx('span', { 'data-gc-amchip':k, style:{ display:'inline-block', padding:'2px 8px', margin:'2px 4px 2px 0', borderRadius:10, fontSize:11.5, background:'#f3f4f6', color:col || C.tx, border:'1px solid #e5e7eb' }, children:x.email + (x.name ? ' — ' + x.name : '') }, k + x.email); };
     var acct = function(kind){
-      var l = kind === 'ap' ? L.ap : clean(clientRows(c), L.removed, {});
+      var l = kind === 'ap' ? L.ap : clean(clientRows(c).concat(hasAp ? [] : L.ap), L.removed, {});
       return e.jsxs('div', { style:{ fontSize:12, margin:'3px 0' }, children:[
         e.jsx('b', { style:{ color:kind === 'ap' ? C.ap : C.tx }, children:(kind === 'ap' ? 'Accounts payable: ' : 'Client e-mails: ') }),
         l.length ? l.map(function(x){ return chip(x, kind); }) : e.jsx('span', { style:{ color:C.tx2 }, children:'none on the customer' })
@@ -417,14 +423,14 @@ window._gcAMJobPanel = function(e, re, z, De){
       saveExtra(extra.concat([v]));
     };
     var sendLine = b.ap ? ('Invoices, statements, past-due reminders → TO ' + b.to.join(', ') + (b.cc.length ? ' · CC ' + b.cc.join(', ') : ''))
-      : (b.to.length ? 'No accounts payable on file — invoices go to ' + b.to.join(', ') : 'No e-mail on file for invoices yet.');
+      : (b.to.length ? (hasAp ? 'No accounts payable on file — invoices go to ' : 'Invoices go to ') + b.to.join(', ') : 'No e-mail on file for invoices yet.');
     return e.jsxs('div', { 'data-gc-amjob':'1', style:{ gridColumn:'1 / -1', border:'1px solid ' + C.line, borderLeft:'3px solid ' + C.ok, borderRadius:8, padding:10, background:C.soft }, children:[
       e.jsxs('div', { style:{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:8, flexWrap:'wrap' }, children:[
         e.jsx('b', { style:{ fontSize:12.5, color:C.tx }, children:'📧 Who gets this job’s e-mail' + (name ? ' — ' + name : '') }),
-        name ? e.jsx('button', { type:'button', 'data-gc-amedit':'1', style:BTN, onClick:function(){ window._gcAMOpenCust(c || name, function(){ try{ De(function(St){ return Object.assign({}, St); }); }catch(err){} }); }, children:c ? '✏️ Edit on the customer' : '＋ Add accounts payable for ' + name }) : null
+        name ? e.jsx('button', { type:'button', 'data-gc-amedit':'1', style:BTN, onClick:function(){ window._gcAMOpenCust(c || name, function(){ try{ De(function(St){ return Object.assign({}, St); }); }catch(err){} }, z); }, children:c ? '✏️ Edit on the customer' : (hasAp ? '＋ Add accounts payable for ' : '＋ Add e-mails for ') + name }) : null
       ]}),
-      e.jsx('div', { 'data-gc-amsend':'1', style:{ fontSize:11.5, color:b.ap ? C.ap : C.tx2, margin:'4px 0' }, children:sendLine }),
-      acct('client'), acct('ap'),
+      e.jsx('div', { 'data-gc-amsend':'1', style:{ fontSize:11.5, color:b.ap && hasAp ? C.ap : C.tx2, margin:'4px 0' }, children:sendLine }),
+      acct('client'), hasAp ? acct('ap') : null,
       e.jsxs('div', { style:{ fontSize:12, marginTop:6 }, children:[
         e.jsx('b', { children:'More client e-mails for this job only: ' }),
         extra.length ? extra.map(function(x){ return e.jsxs('span', { 'data-gc-amextra':'1', style:{ display:'inline-block', padding:'2px 4px 2px 8px', margin:'2px 4px 2px 0', borderRadius:10, fontSize:11.5, background:'#fff', border:'1px solid #e5e7eb' }, children:[
