@@ -414,8 +414,21 @@ function hubItem(panel){
   it.onclick = function(){ later(open, 0); };
   panel.appendChild(it);
 }
-D.addEventListener('gc-hub-open', function(e){ try { hubItem(e && e.detail && e.detail.panel); } catch (x) { warn(x); } });
-every(function(){ if (D.hidden || !myEmail()) return; try { admBar(); var all = D.querySelectorAll('.gc-hub-panel'); for (var i = 0; i < all.length; i++) if (all[i].getClientRects().length) { hubItem(all[i]); break; } } catch (e) { warn(e); } }, 1500);
+/* patch TEAMPERF: 📈 Performance report is the first line of 💎 (owner 12/28: "the report button needs to be up top of the diamond screen"), admins only */
+function perfItem(panel){
+  if (!panel) return; var it = panel.querySelector('#gc-tp-hub');
+  if (!perfOk()) { if (it) it.remove(); return; }
+  if (!it) {
+    it = D.createElement('div'); it.id = 'gc-tp-hub'; it.className = 'gc-hub-item'; it.setAttribute('data-label', 'Performance report');
+    it.style.cssText = 'display:flex;align-items:center;gap:10px;padding:10px;border-radius:6px;cursor:pointer;font-size:13px;font-weight:600;color:#0f172a;border-bottom:1px solid #f1f5f9';
+    it.innerHTML = '<span class="gc-hub-icon" style="font-size:18px">📈</span><span>Performance report</span>';
+    it.onclick = function(){ later(function(){ perf().then(function(r){ if (r === false && perfOk()) open(); }); }, 0); };
+  }
+  var first = panel.querySelector('.gc-hub-item:not([data-gc-pu-mic])');   /* the voice note keeps its place on a phone */
+  if (first && first !== it) first.parentNode.insertBefore(it, first); else if (!first) panel.appendChild(it);
+}
+D.addEventListener('gc-hub-open', function(e){ try { var p = e && e.detail && e.detail.panel; hubItem(p); perfItem(p); later(function(){ perfItem(p); }, 0); later(function(){ perfItem(p); }, 320); } catch (x) { warn(x); } });
+every(function(){ if (D.hidden || !myEmail()) return; try { admBar(); var all = D.querySelectorAll('.gc-hub-panel'); for (var i = 0; i < all.length; i++) if (all[i].getClientRects().length) { hubItem(all[i]); perfItem(all[i]); break; } } catch (e) { warn(e); } }, 1500);
 
 W._gcTeamAct = { open: open, person: person, perf: perf, kv: kvList, base: function(){ return creds().u; } /* patch TEAMPERF */, flush: function(){ return flush(true); }, activeMin: activeMin, blocks: blocks, toRanges: toRanges, fromRanges: fromRanges,
   skew: function(ms){ SKEW = +ms || 0; lastT = 0; return now(); },   /* test only: moves this page's activity clock */

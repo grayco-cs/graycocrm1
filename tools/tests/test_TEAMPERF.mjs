@@ -24,6 +24,8 @@ async function desk(name, mail, o) {
     c.puts.push(m); if (m === 'POST') JSON.parse(r.request().postData()).forEach(x => KV.set(x.key, x)); return J(m === 'POST' ? 201 : 403, ''); });
   await signIn(c, mail, 15000); ok(!!(await waitFor(c, () => !!window._gcTeamAct && (window._crm && window._crm.users || []).length >= 10 && (window._crm.leads || []).length >= 10, null, 60000)), name + ': signed in'); await sleep(1500); return c;
 }
+/* 💎: open it, read its lines, and (owner) tap the first one: "the report button needs to be up top of the diamond screen" */
+const hub = c => c.ev(async () => { const t = window._gcToggleHub; if (typeof t !== 'function') return null; if (!document.querySelector('.gc-hub-panel')) t(); await new Promise(y => setTimeout(y, 700)); return [...document.querySelectorAll('.gc-hub-panel .gc-hub-item')].map(e => (e.getAttribute('data-label') || e.textContent).trim()); });
 const settle = c => waitFor(c, () => { const s = window._gcTeamPerf && window._gcTeamPerf.state(); return !!(s && s.open && !s.busy); }, null, 60000);
 const cell = (c, who, k) => c.ev(a => { const b = document.querySelector('#gc-tp [data-tp-w="' + a[0] + '"][data-tp-k="' + a[1] + '"]'); return b ? (b.querySelector('b') || b).textContent : null; }, [who, k]);
 const tap = (c, sel) => c.page().click('#gc-tp ' + sel), usd = n => '$' + n.toLocaleString('en-US');
@@ -58,6 +60,9 @@ if (PART !== 'roles' && PART !== 'phone') {
     await tap(c, '[data-tp-per="30"]'); await settle(c); await tap(c, `[data-tp-p="${M.est}"]`); await tap(c, '.ms [data-tp-open="lead|L4"]'); ok(!!(await waitFor(c, () => !document.getElementById('gc-tp') && /Oak Bank/.test(document.body.innerText), null, 15000)), 'a missing line opens that lead');
     await c.ctx.route(u => /\/\.netlify\/functions\/aiwork/.test(u), r => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"demo"}' })); await c.ev(() => { window._gcAiWork._s.loaded = false; return window._gcTeamAct.perf(); }); await settle(c); ok(/Could not be read just now: takeoffs/.test(await text(c)) && (await cell(c, M.est, 'takeoffs')) === 'Could not be read', 'a list that does not answer is said, never shown as 0', await cell(c, M.est, 'takeoffs'));
     ok(!c.dialogs.length, 'no pop-up boxes', c.dialogs); ok(!c.errs.filter(e => /teamperf|TEAMPERF|TeamPerf/.test(e)).length, 'no page errors from it', c.errs.slice(0, 3));
+    await c.ev(() => { window._gcTeamPerf.close ? window._gcTeamPerf.close() : document.querySelectorAll('#gc-tp').forEach(x => x.remove()); }); await sleep(300);
+    const hb = await hub(c); ok(hb && hb[0] === 'Performance report' && hb.filter(x => x === 'Performance report').length === 1 && hb.includes('Team activity'), '💎: Performance report is the first line, once', hb && hb.slice(0, 4)); await shot(c, 'diamond.png');
+    await c.page().click('.gc-hub-panel #gc-tp-hub'); await settle(c); ok(await c.ev(() => !!document.querySelector('#gc-tp .bd')), '💎: one tap opens the report');
   } catch (e) { ok(false, 'owner part stopped: ' + String(e && e.message).slice(0, 300)); await shot(c, 'stopped.png'); } await c.close();
 }
 if (PART === 'phone' || PART === 'all') {
@@ -67,6 +72,7 @@ if (PART === 'phone' || PART === 'all') {
 if (PART === 'roles' || PART === 'all') for (const [n, mail] of [['PM', M.pm], ['office', M.off], ['superintendent', M.sup], ['marketing', M.mkt]]) {
   const c = await desk(n, mail);
   try {
+    const hb = await hub(c); ok(!(hb || []).includes('Performance report'), n + ': no Performance report in 💎', hb); await c.ev(() => { if (window._gcCloseHub) window._gcCloseHub(); });
     const r = await c.ev(async () => { const T = window._gcTeamAct, a = await T.perf(); return { a, core: !!window.GCTeamPerf, page: !!window._gcTeamPerf, el: !!document.querySelector('#gc-tp,[data-ta="perf"],[data-ta-adm]') }; }); ok(r.a === false && !r.core && !r.page && !r.el, n + ': no button, no screen, nothing loaded', r);
     /* also when the two public files are put in the page by hand: they hold no data and do not open */
     const q = await c.ev(async () => { for (const f of ['/teamperf-core.js', '/teamperf.js']) await new Promise((y, z) => { const e = document.createElement('script'); e.src = f; e.onload = y; e.onerror = z; document.head.appendChild(e); }); const P = window._gcTeamPerf, o = P.open(); await new Promise(y => setTimeout(y, 600)); const S = localStorage.getItem('grayco_sb_url'); const st = await fetch(S + '/rest/v1/gc_admin_kv?select=key,value&key=like.gc_teamperf_*').then(z => z.status, () => 0); return { o, el: !!document.getElementById('gc-tp'), s: JSON.stringify(P.state()), st }; });
