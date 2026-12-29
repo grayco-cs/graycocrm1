@@ -219,7 +219,7 @@ async function jobProposals(ctx){
 }
 
 /* ════ thank_you_queue ══════════════════════════════════════════════════════════════════════════════ */
-const COMMERCIAL = ['Commercial Reno', 'Commercial TI'];
+const COMMERCIAL = ['Commercial Reno', 'Commercial TI', 'Commercial (Government / School)'];
 async function jobThanks(ctx){
   /* patch CUSTTEXT3 (owner 12/17): the thank-you + review is ONE automatic text on paid completion (_lib/custtext3.js, run by
      portal-reminders) — no "paid off" card from here any more */

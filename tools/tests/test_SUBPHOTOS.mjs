@@ -287,7 +287,7 @@ await t('run(): never in data-entry mode; a weekend skips; otherwise push + e-ma
 });
 await t('the 7 AM digest line: "📋 N approvals waiting" with the link to Approvals', () => {
   const l = DG.apprLine(3, 'https://crm.test');
-  assert.ok(l.includes('📋 3 approvals waiting.')); assert.ok(l.includes('href="https://crm.test/#todo"')); assert.ok(l.includes('Open 📋 Approvals'));
+  assert.ok(l.includes('📋 3 approvals waiting.')); assert.ok(l.includes('href="https://crm.test/#approvals"')); assert.ok(l.includes('Open 📋 Approvals'));
   assert.ok(DG.apprLine(1, 'https://crm.test').includes('📋 1 approval waiting.'));
   const src = require('fs').readFileSync(path.join(FN, '_lib/auto-digest.js'), 'utf8'); assert.ok(/apprLine\(list\.length, base\) \+ '<p>Tap one/.test(src), 'the digest e-mail starts with the line');
 });

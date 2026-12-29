@@ -1,0 +1,26 @@
+// test_SUBLINKSAY_fn.mjs <repo> — a superintendent opens a sub's card and presses 🔗 Portal link. The server keeps the private link with the office and the PM
+// (it answers 403) but lets a superintendent e-mail it to the address on file. The window must say that and offer the e-mail, not "No link yet · Make the link".
+// The page's own functions (cut out of index.html) with made-up answers; nothing is sent.
+import fs from 'fs'; import path from 'path'; import vm from 'vm';
+const ROOT = path.resolve(process.argv[2] || '.'), H = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8'); let n = 0, bad = 0;
+const ok = (m, c, i) => { n++; if (!c) bad++; console.log((c ? 'PASS ' : 'FAIL ') + m + (c || i === undefined ? '' : '  ' + JSON.stringify(i).slice(0, 400))); };
+function fn(head, from) { const a = H.indexOf(head, from || 0); if (a < 0) throw new Error('not in the page: ' + head); let d = 0, i = H.indexOf('{', a); for (;; i++) { if (H[i] === '{') d++; else if (H[i] === '}' && !--d) return H.slice(a, i + 1); } }
+const REF = 'The office or the PM looks after a sub\'s private link. Use "Send" to send it to the sub.';
+function world(role, sub, hasLink) {
+  const said = [], calls = [], h = []; const body = { innerHTML: '', addEventListener: (t, f) => h.push(f), querySelector: () => { const m = /<b>([^<]+)<\/b>/.exec(body.innerHTML); return m ? { textContent: m[1] } : null; } };
+  const api = async b => { calls.push(b); if (b.action === 's-link') { if (role === 'down') return { ok: false, status: 0, data: { error: 'No internet — try again.' } }; if (role === 'super') return { ok: false, status: 403, data: { error: REF } }; if (b.op === 'create') hasLink = true; return { ok: true, status: 200, data: { ok: true, url: hasLink ? 'https://portal.test/#t=1' : '' } }; }
+    return sub.email ? { ok: true, status: 200, data: { ok: true, sent: true } } : { ok: false, status: 400, data: { error: 'This sub has no e-mail on file.' } }; };
+  const w = { sheet: () => ({ body, el: {} }), api, toast: (t, b) => said.push(t), esc: v => String(v == null ? '' : v), digits: v => String(v || '').replace(/\D/g, ''), ago: () => 'today', sync: async () => {}, copy: u => said.push('copied ' + u), window: { confirm: () => true }, s: v => v == null ? '' : String(v), LINKS: {}, checkLink: () => {}, H: () => ({ link: () => said.push('window'), copy: u => said.push('copied ' + u) }), subById: () => sub, okEmail: v => /@/.test(v || ''), Promise, encodeURIComponent, console };
+  vm.createContext(w); const at = H.indexOf("var LINKS = {};   /* subId"); vm.runInContext(fn('function linkSheet(sb, back){') + '\n' + fn('function copyLink(subId){', at) + '\nthis.L = linkSheet; this.C = copyLink;', w);
+  return { w, said, calls, body, press: async l => { const b = { tagName: 'BUTTON', getAttribute: () => l, disabled: false }; await h[0]({ target: { closest: () => b } }); await new Promise(r => setTimeout(r, 5)); } }; }
+const wait = () => new Promise(r => setTimeout(r, 5)), text = h => h.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+const S1 = { id: 'S1', name: 'Ace Drywallers', email: 'ace@example.test', phone: '9015552000' };
+let x = world('super', S1, true); x.w.L(S1); await wait(); let t = text(x.body.innerHTML);
+ok('superintendent: not "No link yet" (the sub has one)', !/No link yet/.test(t), t); ok('… no "Make the link" that can only fail', !/Make the link/.test(t), t); ok('… says who looks after it', /office or the PM/i.test(t), t); ok('… offers the e-mail to the sub', /data-l="email"/.test(x.body.innerHTML) && /ace@example\.test/.test(t), t);
+await x.press('email'); ok('… and that button sends it', x.said.some(v => /E-mailed to ace@example\.test/.test(v)) && x.calls.some(c => c.action === 's-link-send'), x.said);
+x = world('super', Object.assign({}, S1, { email: '' }), false); x.w.L(Object.assign({}, S1, { email: '' })); await wait(); t = text(x.body.innerHTML); ok('a sub with no e-mail: says so, no dead button', /no e-mail/i.test(t) && !/Make the link/.test(t) && !/data-l="email"/.test(x.body.innerHTML), t);
+x = world('super', S1, true); x.w.C('S1'); await wait(); await wait(); ok('🔗 Copy link on the profile gives the reason', x.said.some(v => /office or the PM/i.test(v)), x.said);
+x = world('down', S1, true); x.w.L(S1); await wait(); t = text(x.body.innerHTML); ok('no internet: says that, not "No link yet"', /No internet/.test(t) && !/No link yet/.test(t), t); ok('… with a Try again', /data-l="again"/.test(x.body.innerHTML), t);
+x = world('pm', S1, true); x.w.L(S1); await wait(); t = text(x.body.innerHTML); ok('PM: the link, copy, e-mail, text and turn off as before', /portal\.test/.test(t) && ['copy', 'email', 'sms', 'revoke'].every(l => x.body.innerHTML.includes('data-l="' + l + '"')), t);
+x = world('office', S1, false); x.w.L(S1); await wait(); ok('office, no link yet: Make the link', /No link yet/.test(text(x.body.innerHTML)) && /data-l="create"/.test(x.body.innerHTML)); await x.press('create'); ok('… makes it', /portal\.test/.test(x.body.innerHTML)); x = world('office', S1, true); x.w.C('S1'); await wait(); await wait(); ok('office: Copy link copies', x.said.some(v => /copied https/.test(v)), x.said);
+console.log('SUBLINKSAY: ' + (n - bad) + '/' + n); process.exit(bad ? 1 : 0);

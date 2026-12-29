@@ -125,7 +125,7 @@ function giveByHand(pid, id){
   if (W._setProjects) W._setProjects(f); else if (W._crm) W._crm.projects = f(W._crm.projects);
   try { if (W._gcApplySync && W._crm) W._gcApplySync('projects', W._crm.projects); } catch (e) {}
 }
-var BUSY = {};
+var MAY = 0, BUSY = {};
 /* send the job's papers that are not in its portal yet. opts.force: an older job (a person tapped the button) */
 async function run(pid, opts){
   opts = opts || {}; var p = proj(pid);
@@ -135,6 +135,11 @@ async function run(pid, opts){
   var hazOnly = false;
   if (!opts.force && !started(p) && !(p.docAuto && p.docAuto.on)) { if (!(await hazNeeded(pid)).length) return { ok: false, why: 'older job' }; hazOnly = true; }   /* DOCAUTO2: hazard papers go on every live job */
   if (typeof W._gcStoreFile !== 'function') return { ok: false, why: 'storage' };
+  /* __GC_PATCH_DOCROLE__: the background work asks first whether this person may (nothing is made or stored for a "no") */
+  if (!opts.force && !opts.ids) {
+    if (MAY === 0) MAY = await W.fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'list', projectId: String(pid) }) }).then(function(r){ return r.status === 403 ? -1 : r.ok ? 1 : 0; }, function(){ return 0; });
+    if (MAY < 1) return { ok: false, why: MAY ? 'not for this role' : 'no answer' };
+  }
   BUSY[pid] = 1;
   try {
     var list = opts.ids ? opts.ids.map(byId).filter(function(b){ return b && b.clientFacing && !NEVER.test(b.name + ' ' + b.id + ' ' + (b.category || '')); }) : await papers(pid), sent = (p.docAuto && p.docAuto.sent) || {};
@@ -162,7 +167,7 @@ async function run(pid, opts){
 /* in the background: active jobs started from START on, a few at a time */
 var LAST = 0;
 function sweep(){
-  if (Date.now() - LAST < 10 * 60000 || paused() || D.hidden) return; LAST = Date.now();
+  if (Date.now() - LAST < 10 * 60000 || paused() || D.hidden || MAY < 0) return; LAST = Date.now();
   try { if (!(W.__GC_AUTH__ && W.__GC_AUTH__.email())) return; } catch (e) { return; }
   var L = ((W._crm && W._crm.projects) || []).filter(function(p){ return active(p) && (started(p) || (p.docAuto && p.docAuto.on)); }).slice(0, 40), i = 0;
   (function next(){ if (i >= L.length) return; var p = L[i++]; run(p.id, {}).then(function(){ setTimeout(next, 1500); }, function(){ setTimeout(next, 1500); }); })();

@@ -172,6 +172,7 @@ function install(){
     if (ch && X.UI.root && X.UI.root.isConnected && X.redrawSoon) X.redrawSoon(); return on; }
   ensure();
   var t2 = 0; (function again(){ if (!ensure() && t2++ < 20) W.setTimeout(again, 1500); })();   /* the role can arrive a moment after start-up (bounded, start-up only — nothing is read from the cloud) */
+  var hv = X.VIEWS.home; if (hv) X.VIEWS.home = function(){ ensure(); return hv.apply(this, arguments); };   /* somebody who signed in later than that: looked at again when Marketing opens */
   var A = X.ACT, M = function(){ return ST.month; };
   A['mpl-reload'] = function(){ ST.v = null; ST.err = ''; load(); };
   A['mpl-mmreload'] = function(){ ST.mm = null; loadMM(); };
