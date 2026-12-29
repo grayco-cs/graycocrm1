@@ -216,7 +216,8 @@ function qOf(o, seen){
   var w = core().sub.who(d, { subId: s(o.subId), name: s(o.sub || o.vendor) }), c = ours.filter(function(b){ return core().sub.is(w, b) && !apart(o, b); });
   return c.length ? { own: o, cands: c, job: p, all: c.length > 1 && same(sumOf(c), o.amt) } : null;
 }
-function questions(){ try { var seen = {}; return invs().map(function(o){ return qOf(o, seen); }).filter(Boolean); } catch (e) { return []; } }
+function questions(){ try { var seen = {}, l = invs(), on = {}; l.forEach(function(b){ if (free(b)) on[pidOf(b)] = 1; });   /* OPENFAST: the bills by job, once */
+  return l.filter(function(o){ return on[pidOf(o)] === 1; }).map(function(o){ return qOf(o, seen); }).filter(Boolean); } catch (e) { return []; } }
 function open(id){ try { var o = billOf(id); return !!(o && qOf(o)); } catch (e) { return false; } }
 function title2(b){ return s(b.desc).split(' — ')[0] || 'the schedule'; }
 /* has money left for this bill? (paid, part paid, or its check is written) */

@@ -139,10 +139,15 @@ function sweep(list){
   var L = arr(list).filter(live).sort(function(a, b){ return order(a) < order(b) ? -1 : order(a) > order(b) ? 1 : 0; });
   var N = L.map(norm), gone = {}, out = { archive: [], flag: [] }, flagged = {};
   handPairs(L).forEach(function(p){ gone[p.id] = 1; out.archive.push(p); });   /* patch PMEXP */
+  var IX = Object.create(null), DAY = N.map(function(n){ var t = Date.parse(n.date); return isFinite(t) ? Math.round(t / 864e5) : null; });   /* patch OPENFAST: only the ones that can be the same */
+  function keys(n, d){ var k = n.nos.map(function(x){ return 'n' + x; }).concat(n.files.map(function(x){ return 'f' + x; })); if (n.mailId) k.push('m' + n.mailId); var v = n.vendor.split(' ')[0]; if (v && d !== null) k.push('v' + v + '|' + d); return k; }
+  N.forEach(function(n, i){ keys(n, DAY[i]).forEach(function(k){ (IX[k] = IX[k] || []).push(i); }); });
+  function near(i){ var n = N[i], d = DAY[i], v = n.vendor.split(' ')[0], ks = keys(n, null), got = {}, o = []; if (v && d !== null) for (var x = d - 3; x <= d + 3; x++) ks.push('v' + v + '|' + x);
+    ks.forEach(function(k){ (IX[k] || []).forEach(function(j){ if (j > i && !got[j]) { got[j] = 1; o.push(j); } }); }); return o.sort(function(a, b){ return a - b; }); }
   for (var i = 0; i < L.length; i++) {
     if (gone[N[i].id]) continue;
-    for (var j = i + 1; j < L.length; j++) {
-      if (gone[N[j].id]) continue;
+    for (var C = near(i), q = 0; q < C.length; q++) {
+      var j = C[q]; if (gone[N[j].id]) continue;
       var not = [].concat(L[i].notSameAs || [], L[j].notSameAs || []).map(s);
       if (not.indexOf(N[i].id) >= 0 || not.indexOf(N[j].id) >= 0) continue;
       var r = same(N[i], N[j]);
