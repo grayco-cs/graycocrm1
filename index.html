@@ -97368,7 +97368,16 @@ async function runs(){ var l=await get(K_RUNS); l=Array.isArray(l)?l:[];   /* pa
   try{ var _sd=window._gcLineAppr&&window._gcLineAppr.shadowDrafts(l); if(_sd&&_sd.changed){ l=_sd.list; await put(K_RUNS, l); await _prArchive(_sd, 'automatic draft for a payday already being paid'); _sd.deadIds.forEach(function(id){ try{ if(window._gcxDel) window._gcxDel(K_RUNS, id); }catch(_xe){} }); } }catch(_sdE){}   /* patch LINEAPPR */
   try{ var _fd=foldDupRuns(l); if(_fd.changed){ l=_fd.list; await put(K_RUNS, l); await _prArchive(_fd, 'duplicate drafts folded'); } }catch(_fdE){}   /* patch PAYREPLACE: no-op once there are no copies */
   return l; }
-async function saveRuns(l){ await put(K_RUNS, l); }
+/* patch PAYEXACT2: a run that changed is stamped, so every other computer takes it; an approved, paid or voided run never falls back to a waiting copy unless it was reopened */
+async function saveRuns(l){
+  try{ var was=await get(K_RUNS), by={}, now=new Date().toISOString(), done=function(r){ return /^(approved|paid|void|voided)$/.test(String(r.status||'')); }, bare=function(r){ return JSON.stringify(Object.assign({}, r, { updatedAt:0 })); };
+    if(Array.isArray(l)){ (Array.isArray(was)?was:[]).forEach(function(r){ if(r && r.id!=null) by[r.id]=r; });
+      l.forEach(function(r, i){ if(!r || r.id==null) return; var o=by[r.id]; if(!o){ if(!r.updatedAt) r.updatedAt=now; return; }
+        if(done(o) && /^(draft|pending)?$/.test(String(r.status||'')) && String(r.reopenedForEdit||'')<=String(o.reopenedForEdit||'')){ l[i]=o; return; }
+        var a=String(o.updatedAt||''); if(bare(r)===bare(o) || String(r.updatedAt||'')>a) return;
+        r.updatedAt = now>a ? now : new Date(Date.parse(a)+1).toISOString(); }); }
+  }catch(e){}
+  await put(K_RUNS, l); }
 function ytdFor(allRuns, empKey, year, beforeDate){
   var t={gross:0,fed:0,ss:0,med:0,addlMed:0,state:0,other:0,net:0,ssWages:0,medWages:0,bonus:0,reimbursement:0,hours:0,checks:0,stateBy:{},sutaBy:{},nec1099:0,w2Gross:0,dr1099:0};   /* patch PAY, PAY2 · patch DAYRATE: 1099 vs W-2 by each check's tax type */
   (allRuns||[]).forEach(function(run){

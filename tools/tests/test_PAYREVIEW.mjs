@@ -71,6 +71,7 @@ const KV = { payrollSettings: {}, payrollRuns: [],
 Object.assign(SRV.D, { now: () => Date.parse('2026-12-24T12:30:00Z'), kv: async keys => Object.fromEntries(keys.map(k => [k, JSON.parse(JSON.stringify(KV[k] === undefined ? null : KV[k]))])),
   core: () => ({ crmData: async () => ({ projects: [], invs: [], invoices: [], expenses: [], projectPayments: [], users: [] }) }),
   timeclocks: async () => [{ key: 'gc_timeclock_ray_demo_example_test', value: [] }],
+  cards: async () => [],
   store: { get: async k => JSON.parse(JSON.stringify(STORE.get(k) || {})), put: async (k, v) => { STORE.set(k, JSON.parse(JSON.stringify(v))); return true; } },
   card: async o => { if (CARDS.some(c => c.id === o.id)) return true; CARDS.push(o); return true; }, auto: () => ({ isOn: async () => true }) });
 let r = await SRV.run();

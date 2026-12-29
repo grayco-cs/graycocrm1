@@ -167,6 +167,18 @@ if (X.person) {
   }
 }
 {
+  console.log('17. a saved run: the newest change reaches the other computers');
+  const o = Object.assign(C.oldRun(), { id: 'PRS', status: 'pending', updatedAt: '2026-12-23T19:30:00.000Z' }), DB4 = { payrollRuns: [o, C.oldRun()], payrollProfiles: [], timesheets: [] }, P4 = page(DB4).__GC_PAY, at = id => DB4.payrollRuns.find(r => r.id === id), save = async f => { const l = JSON.parse(JSON.stringify(await P4.runs())); f(l); await P4.saveRuns(l); };
+  const old0 = at('PROLD').updatedAt; await save(l => { l.find(r => r.id === 'PRS').status = 'approved'; }); ok('approved: a newer stamp than the waiting copy; the other run keeps its own', at('PRS').status === 'approved' && at('PRS').updatedAt > o.updatedAt && at('PROLD').updatedAt === old0, [at('PRS').updatedAt, o.updatedAt]);
+  const s1 = at('PRS').updatedAt; await save(() => 0); ok('nothing changed: the same stamp', at('PRS').updatedAt === s1); await save(l => { const r = l.find(x => x.id === 'PRS'); r.status = 'pending'; r.updatedAt = o.updatedAt; }); ok('an old waiting copy never undoes an approval', at('PRS').status === 'approved');
+  await save(l => { const r = l.find(x => x.id === 'PRS'); r.status = 'pending'; r.reopenedForEdit = '2026-12-23T20:00:00.000Z'; }); ok('reopened for an edit: waiting again, stamped', at('PRS').status === 'pending' && at('PRS').updatedAt > s1);
+}
+{
+  console.log('16. a run whose lines never reached the register is on the P&L too');
+  const K = require(path.join(build, 'onesource-core.js')).cost, r = Object.assign(C.oldRun(), { id: 'PRNOT', payDate: '2026-11-27' }), list = X.books([], [r]).rows, k = K.rows({ expenses: [], register: list, invoices: [] }).rows;
+  ok('1,750.00 wages and 191.63 taxes in the cost rows, each once', k.length === 2 && near(sum(k.map(x => x.amt)), 1941.63), k.map(x => x.amt)); ok('and once when the register already has them', near(sum(K.rows({ expenses: [], register: X.books(C.register(), [C.oldRun()]).rows, invoices: [] }).rows.map(x => x.amt)), 2001.63));
+}
+{
   console.log('15. the forecast stays the same while the pay period runs; a pay somebody typed stays');
   const CF = require(path.join(build, 'cashflow-core.js')), cf = (runs, today) => { const o = CF.collect({ payrollRuns: runs, payrollProfiles: [C.profiles()[0]], today }, { today: () => today, payAnchor: () => C.PAY }); return sum((Array.isArray(o) ? o : o.items).filter(i => /^payroll/.test(i.cat) && i.date <= '2026-12-26').map(i => i.amount)); };
   const run = (s, to) => ({ id: 'PRA', auto: true, status: s, from: C.FROM, to, payDate: C.PAY, lines: [{ name: 'Ann Able', gross: 300, status: 'draft' }] });

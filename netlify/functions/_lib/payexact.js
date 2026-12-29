@@ -339,7 +339,8 @@ function books(register, runs){
       out.push(row(k && k.row, 'PAYROLL_' + s(run.id) + '_' + s(L.empId || L.name) + '_WAGES', 'Payroll — Wages', s(L.name), 'Payroll ' + d10(run.from) + ' → ' + d10(run.to) + ' · gross wages', g, day)); });
     if (er > 0) { var t = keep[s(run.id) + '#-1']; out.push(row(t && t.row, 'PAYROLL_' + s(run.id) + '_ERTAX', 'Payroll — Employer Taxes', 'IRS / State', 'Employer payroll taxes for ' + d10(run.from) + ' → ' + d10(run.to), er, day)); }
   });
-  function row(saved, id, cat, who, desc, amt, day){ var o = Object.assign({}, saved || { srcInvId: id, id: id, pid: '', type: 'expense' }); o.srcInvId = id; o.category = cat; o.payee = who; o.vendor = who; if (!saved) o.desc = desc; o.amt = o.amount = amt; o.date = day; o.status = 'paid'; o.fromRun = true; return o; }
+  function row(saved, id, cat, who, desc, amt, day){ var o = Object.assign({}, saved || { srcInvId: id, id: id + '_RUN', pid: '', type: 'expense' });   /* its own id: the cost rule takes a line whose id is its own source for a copy */
+    o.srcInvId = id; o.category = cat; o.payee = who; o.vendor = who; if (!saved) o.desc = desc; o.amt = o.amount = amt; o.date = day; o.status = 'paid'; o.fromRun = true; return o; }
   function add(l){ return r2(l.reduce(function(t, x){ return t + x.amount; }, 0)); }
   return { rows: out, extra: extra, extraTotal: add(extra), off: off, offTotal: add(off), taxPaid: taxPaid, taxPaidTotal: add(taxPaid), partial: partial };
 }

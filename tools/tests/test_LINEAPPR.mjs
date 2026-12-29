@@ -96,9 +96,11 @@ ok(ann.status === 'denied' && ann.denyReason === 'hours are wrong — fix her ti
 ok(await A.ev(() => document.getElementById('gc-payroll-mount').textContent.includes('denied: hours are wrong') && !!document.querySelector('[data-line="RUN1"][data-idx="0"][data-act="pending"]')), 'her row shows the reason and Undo');
 
 // ── 3. edit Ben's hours ──
+/* patch PAYEXACT (12/28): the hours come from the time clock, so the office puts his three 10-hour days there first */
+await A.ev(async () => { const T = window._gcTimeClock, l = (await T.list()) || []; ['2026-10-29', '2026-10-30', '2026-11-02'].forEach((d, i) => l.push({ id: 'TSBEN' + i, user: 'Ben Test', date: d, clockIn: '07:00', clockOut: '17:00', manual: true, updatedAt: d + 'T23:00:00.000Z' })); await T.save(l); });
 await A.ev(() => { const b = document.querySelector('[data-open="RUN1"]'); if (b && !document.querySelector('[data-ledit="RUN1"]')) b.click(); }); await sleep(1000);
 await A.ev(() => document.querySelector('[data-ledit="RUN1"][data-idx="1"]').click()); await sleep(1500);
-await p.locator('#gc-draftedit-ov [data-de="hrs"]').fill('30'); await sleep(300);
+ok(await A.ev(() => { const h = document.querySelector('#gc-draftedit-ov [data-de="hrs"]'); return h.readOnly && h.value === '30'; }), 'the editor shows the 30 h of the time clock');
 await A.ev(() => document.querySelector('#gc-draftedit-ov [data-de="save"]').click()); await sleep(2500);
 all = await RUNS(); const R3 = all.find(r => r.id === 'RUN1'), ben = R3.lines[1];
 ok(ben.hours === 30 && ben.gross === 750 && R3.status === 'pending' && R3.lines[0].status === 'denied', 'Ben: 30 h, gross $750, taxes recalculated; Ann stays denied', { h: ben.hours, g: ben.gross, st: R3.status });
