@@ -62,6 +62,16 @@ async function access(t){
   return j.access_token;
 }
 const RECONNECT = 'Reconnect Google to turn on the e-mail auto-reply (one time: Connect Google, allow "Gmail settings").';
+/* patch AWAYWHY (owner 12/29: connected, and still no auto-reply): a 403 is not always the person's sign-in. Only a missing permission asks to
+   connect again; everything else says what it is, in our own words (a reason word from Google, letters only, when we do not know it) */
+function refused(j){
+  const e = (j && j.error) || {}, why = [].concat(e.details || [], e.errors || []).map(function(x){ return s(x && x.reason); }).filter(Boolean), has = function(re){ return why.some(function(x){ return re.test(x); }); };
+  if (has(/^(SERVICE_DISABLED|accessNotConfigured)$/)) return { ok: false, error: 'Gmail is switched off in our Google setup. Turn on the Gmail API for the CRM in Google Cloud, wait 5 minutes, then press Save here.' };
+  if (has(/domainPolicy|admin_policy|ACCESS_POLICY/i)) return { ok: false, error: 'Our Google Workspace does not let the CRM change Gmail settings. Allow the CRM in the Google Admin page, then press Save here.' };
+  if (has(/rateLimit|quota|RATE_LIMIT/i)) return { ok: false, error: 'Google is busy. Press Save here again in a few minutes.' };
+  if (!why.length || has(/SCOPE_INSUFFICIENT|insufficientPermissions|authError/i)) return { ok: false, needReconnect: true, error: RECONNECT };
+  return { ok: false, error: 'Google said no (403 ' + why[0].replace(/[^A-Za-z_]/g, '').slice(0, 40) + ').' };
+}
 /* set(rec, other, on) → { ok, on, needReconnect?, error? } */
 async function set(rec, other, on){
   const t = await tokenFor(rec.email, rec.name);
@@ -71,7 +81,8 @@ async function set(rec, other, on){
   if (tok === 'NOSCOPE') return { ok: false, needReconnect: true, error: RECONNECT };
   if (!tok) return { ok: false, needReconnect: true, error: 'Google did not accept the saved sign-in. ' + RECONNECT };
   let r; try { r = await D.fetch(API, { method: 'PUT', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify(body(rec, other, on)) }); } catch (e) { return { ok: false, error: 'Google could not be reached.' }; }
-  if (r.status === 401 || r.status === 403) return { ok: false, needReconnect: true, error: RECONNECT };
+  if (r.status === 401) return { ok: false, needReconnect: true, error: RECONNECT };
+  if (r.status === 403) return refused(await r.json().catch(function(){ return {}; }));
   if (!r.ok) return { ok: false, error: 'Google answered ' + r.status + '.' };
   return { ok: true, on: !!on };
 }
