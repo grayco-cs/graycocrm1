@@ -27,12 +27,13 @@ function values(){
 function boxes(v){
   var A = v && v.a, L = 'loading…', mo = new Date().toLocaleDateString('en-US', { month: 'long' }), ph = false;
   try { ph = !!(W._gcAppLeadsView && W._gcAppLeadsView()); } catch (e) {}   /* on the phone Leads shows the admins priority 10 bids only, the office none (owner 12/7): the box says so */
+  var x = function(k){ return A && A[k]; }, no = function(k){ var v1 = x(k); return !v1 ? L : v1.bad ? '—' : ''; }, gone = 'not there right now';   /* patch DASHODD: a number that cannot be worked out says so, the others stay */
   return [
-    ['owed', 'Owed to us', A ? money(A.owed.total) : L, A ? n(A.owed.n, 'open invoice', 'open invoices') : '', ''],
-    ['bills', 'Bills due this week', A && A.bills ? money(A.bills.total) : L, A && A.bills ? (A.bills.late ? money(A.bills.late) + ' of it is late' : n(A.bills.n, 'to pay', 'to pay')) : '', A && A.bills && A.bills.late ? 'bad' : ''],
-    ['collected', 'Collected this month', A ? money(A.collected.total) : L, A ? mo : '', ''],
-    ['losing', 'Jobs losing money', A ? String(A.losing.n) : L, A ? (A.losing.n ? 'costs over the contract' : 'none') : '', A && A.losing.n ? 'bad' : ''],
-    ['bids', 'Bids due', ph && role() === 'office' ? '–' : v && v.b != null ? String(v.b) : L, ph && role() === 'office' ? 'see them on the computer' : v && v.b != null ? (ph ? 'priority 10, next 7 days' : 'next 7 days') : '', '']];
+    ['owed', 'Owed to us', no('owed') || money(A.owed.total), no('owed') ? '' : n(A.owed.n, 'open invoice', 'open invoices'), ''],
+    ['bills', 'Bills due this week', no('bills') || money(A.bills.total), no('bills') ? '' : (A.bills.late ? money(A.bills.late) + ' of it is late' : n(A.bills.n, 'to pay', 'to pay')), !no('bills') && A.bills.late ? 'bad' : ''],
+    ['collected', 'Collected this month', no('collected') || money(A.collected.total), no('collected') ? '' : mo, ''],
+    ['losing', 'Jobs losing money', no('losing') || String(A.losing.n), no('losing') ? '' : (A.losing.n ? 'costs over the contract' : 'none'), !no('losing') && A.losing.n ? 'bad' : ''],
+    ['bids', 'Bids due', ph && role() === 'office' ? '–' : v && v.b != null ? String(v.b) : L, ph && role() === 'office' ? 'see them on the computer' : v && v.b != null ? (ph ? 'priority 10, next 7 days' : 'next 7 days') : '', '']].map(function(b){ if (b[2] === '—') { b[3] = gone; b[4] = 'wait'; } return b; });
 }
 function css(){
   if (D.getElementById('gc-five-css')) return;
