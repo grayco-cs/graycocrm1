@@ -448,15 +448,16 @@ function hashCheck(){
 /* ── new job: only the name and the address; "＋ More details (optional)" holds every other choice ── */
 function moreHtml(ctx){
   var tpls = []; try { tpls = W._gcSchedTemplates ? arr(W._gcSchedTemplates.list()) : []; } catch (e) {}
+  var noM = false; try { noM = !!(W._gcNoCustMoney && W._gcNoCustMoney()); } catch (e) {}   /* patch NEWJOBLIGHT: no money for a superintendent / Assistant PM */
   var field = ctx === 'field', i = function(k, ph, type){ return '<input class="gc-df-mi" data-m="' + k + '" type="' + (type || 'text') + '" placeholder="' + esc(ph) + '">'; };
   return '<button type="button" class="gc-df-moreb" data-mt="1" aria-expanded="false">＋ More details (optional)</button>' +
     '<div class="gc-df-morex"><div class="gc-df-mnote">All optional — fill in what you know now; the 🧾 data check asks for the rest when the job’s stage needs it.</div>' +
-    (field ? '<div class="gc-df-mg" data-g="job"><b>Job</b><select class="gc-df-mi" data-m="pm"><option value="">PM: me</option>' + pmNames().map(function(n){ return opt(n, ''); }).join('') + '</select>' + i('contract', 'Contract $', 'number') + '<label class="gc-df-ml">Start date' + i('startDate', '', 'date') + '</label>' + i('clientEmail', 'Customer e-mail', 'email') + '</div>' : '') +
+    (field ? '<div class="gc-df-mg" data-g="job"><b>Job</b><select class="gc-df-mi" data-m="pm"><option value="">PM: me</option>' + pmNames().map(function(n){ return opt(n, ''); }).join('') + '</select>' + (noM ? '' : i('contract', 'Contract $', 'number')) + '<label class="gc-df-ml">Start date' + i('startDate', '', 'date') + '</label>' + i('clientEmail', 'Customer e-mail', 'email') + '</div>' : '') +
     '<div class="gc-df-mg" data-g="cust"><b>Customer</b><input class="gc-df-mi" data-mcs="1" placeholder="Link a customer — search…"><select class="gc-df-mi" data-m="customerId"><option value="">— no customer linked yet —</option>' + customers().slice(0, 1500).map(function(c){ return opt(c.id, '', (s(c.name) || s(c.company)) + (c.address ? ' — ' + s(c.address) : '')); }).join('') + '</select>' +
       '<div class="gc-df-chips" data-pickg="preferredContact"><span>Preferred contact:</span>' + ['Call', 'Text', 'E-mail'].map(function(x){ return '<button type="button" class="gc-df-chip" data-mpick="preferredContact" data-v="' + x + '">' + x + '</button>'; }).join('') + '</div>' +
       i('billingAddress', 'Billing address') + '<label class="gc-df-ck"><input type="checkbox" data-m="billingSame"> Billing address is the same as the job address</label></div>' +
     '<div class="gc-df-mg" data-g="ins"><label class="gc-df-chip big"><input type="checkbox" data-m="isInsurance"> 🛡 Insurance / mitigation job</label><div class="gc-df-sub2">' + i('claimNumber', 'Claim number') + '<label class="gc-df-ml">Date of loss' + i('dateOfLoss', '', 'date') + '</label>' + i('adjuster.name', 'Adjuster name') + i('adjuster.phone', 'Adjuster phone', 'tel') + i('adjuster.email', 'Adjuster e-mail', 'email') + '<div class="gc-df-note">Staff only — never shown to the customer.</div></div></div>' +
-    '<div class="gc-df-mg" data-g="com"><label class="gc-df-chip big"><input type="checkbox" data-m="isCommercial"> 🏢 Commercial job</label><div class="gc-df-sub2">' + i('gcContact', 'GC / contact') + i('customerPO', "Customer's PO") + i('retainagePct', 'Retainage %', 'number') + '<label class="gc-df-ck"><input type="checkbox" data-m="retainageNone"> No retainage</label></div></div>' +
+    '<div class="gc-df-mg" data-g="com"><label class="gc-df-chip big"><input type="checkbox" data-m="isCommercial"> 🏢 Commercial job</label><div class="gc-df-sub2">' + i('gcContact', 'GC / contact') + i('customerPO', "Customer's PO") + (noM ? '' : i('retainagePct', 'Retainage %', 'number') + '<label class="gc-df-ck"><input type="checkbox" data-m="retainageNone"> No retainage</label>') + '</div></div>' +
     (tpls.length ? '<div class="gc-df-mg" data-g="tpl"><b>Schedule templates</b><div class="gc-df-note">Nothing is put on the schedule unless you click “Apply template” (it goes on as a draft for the PM to accept).</div><div class="gc-df-chips">' + tpls.map(function(t){ return '<button type="button" class="gc-df-chip" data-mtpl="' + esc(t.id) + '">' + esc(t.name) + ' · Apply template</button>'; }).join('') + '</div></div>' : '') +
     '</div>';
 }
@@ -613,11 +614,11 @@ function css(){
     /* new job forms */
     '[data-df-collapsed="1"] [data-df-opt],[data-df-collapsed="1"] .gc-df-morex{display:none!important}',
     '.gc-df-more{margin:10px 0 4px;grid-column:1/-1}',
-    '.gc-df-moreb{display:block;width:100%;padding:11px;border:1px dashed #60a5fa;border-radius:10px;background:transparent;color:#2563eb;font:800 14px Inter,sans-serif;cursor:pointer;text-align:center}#gc-cc2-new .gc-df-moreb{color:#93c5fd;border-color:#2563eb}',
+    '.gc-df-moreb{display:block;width:100%;padding:11px;border:1px dashed #60a5fa;border-radius:10px;background:transparent;color:#2563eb;font:800 14px Inter,sans-serif;cursor:pointer;text-align:center}',
     '.gc-df-morex{margin-top:8px;display:flex;flex-direction:column;gap:10px}.gc-df-mnote{font-size:12px;opacity:.75}',
     '.gc-df-mg{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid rgba(148,163,184,.35);border-radius:10px}.gc-df-mg>b{font-size:13px}',
     '.gc-df-mi{border:1px solid #94a3b8;border-radius:8px;padding:9px 10px;font:500 15px Inter,sans-serif;width:100%;box-sizing:border-box;background:#fff;color:#111827}',
-    '#gc-cc2-new .gc-df-mi{background:#0f2440;color:#e2e8f0;border-color:#2563eb}#gc-cc2-new .gc-df-mg{color:#cbd5e1}#gc-cc2-new .gc-df-chip{background:#0f2440;color:#cbd5e1;border-color:#2563eb}#gc-cc2-new .gc-df-chip.on{background:#2563eb;color:#fff}',
+    '#gc-cc2-new .gc-df-mg{color:#111827}',   /* patch NEWJOBLIGHT */
     '.gc-df-ml{display:flex;flex-direction:column;gap:3px;font-size:12px;font-weight:700}.gc-df-chip.big{display:flex;gap:8px;align-items:center;border-radius:10px;width:max-content}',
     '.gc-df-mg .gc-df-sub2{display:none;flex-direction:column;gap:6px}.gc-df-mg:has(input[data-m="isInsurance"]:checked) .gc-df-sub2,.gc-df-mg:has(input[data-m="isCommercial"]:checked) .gc-df-sub2{display:flex}',
     '@media (max-width:700px){#gc-df-ov .gc-df-box{width:100%;height:100%;border-radius:0}.gc-df-it .gc-df-b{padding:8px 12px}}'

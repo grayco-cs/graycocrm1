@@ -31,6 +31,8 @@ function later(f, ms){ return setTimeout(f, ms); }   /* local waits only — not
 
 /* ── the words people use for a feature (added to its title and description) ── */
 var SYN = [
+  [/^quick add|^(?:job )?expenses/, 'receipt receipts expense expenses cost scan'],
+  [/^timesheets?|^time clock/, 'hours time clock timesheet timesheets'],
   [/^team roles/, 'team roles roles owner 1 owner 2 owners owner seats seat safety coordinator senior pm apm assistant pm job teams titles who does what positions'],
   [/^team & positions|^positions\b/, 'roles positions permissions access what each role can do job titles team roles'],
   [/^owner 1 \/ owner 2|^safety coordinator/, 'team roles roles owners owner seats seat'],
@@ -106,6 +108,9 @@ function navButtons(){
   return Array.prototype.filter.call(nav.querySelectorAll('button'), function(b){ return b.offsetParent !== null && !b.closest('#gc-navsearch-wrap') && bare(b.textContent).length > 1; });
 }
 function tabEntries(){ return navButtons().map(function(b){ var t = clean(b.textContent).replace(/\s*\(\d[\d,]*\)\s*$/, ''); return { kind: 'tab', t: bare(t), ic: iconOf(t), d: '', where: 'Left menu' }; }); }
+/* __GC_PATCH_SEARCHHIDE__: the pages kept out of the menu (patch MENUTIDY) that this person may open */
+var HID = { quickadd: ['⚡', 'Quick Add'], payments: ['💳', 'Payments'], forms: ['📄', 'Forms & Docs'], mastercrm: ['🏗', 'Large Job CRMs'], scopes: ['📋', 'Scopes'], sitebook: ['📒', 'Site Book'] };
+function hiddenEntries(){ var T = W._gcTidy; if (!T || typeof T.off !== 'function') return []; return Object.keys(HID).filter(function(id){ return T.off(id) && (typeof W._gcViewAllowed !== 'function' || !!W._gcViewAllowed(id)); }).map(function(id){ return { kind: 'page', id: id, t: HID[id][1], ic: HID[id][0], d: '', where: 'Page' }; }); }
 /* 4. the 💎 menu: the items this person's own menu lists (read from the menu itself — its rules decide who sees what) */
 var HUB = { who: null, items: [] };
 function readHub(p){ if (!p) return []; return Array.prototype.map.call(p.querySelectorAll('.gc-hub-item'), function(el){ var l = clean(el.getAttribute('data-label') || '') || bare(el.textContent); var ic = ''; var i = el.querySelector('.gc-hub-icon'); if (i) ic = clean(i.textContent); else ic = iconOf(clean(el.textContent)); return { label: l, ic: ic }; })
@@ -124,7 +129,7 @@ function diamondEntries(){ return hubItems().map(function(x){ return { kind: 'hu
 
 function all(){
   var out = [], seen = {};
-  [hubEntries, cardEntries, tabEntries, diamondEntries].forEach(function(f){ var l = []; try { l = f(); } catch (e) {} l.forEach(function(x){
+  [hubEntries, cardEntries, tabEntries, hiddenEntries, diamondEntries].forEach(function(f){ var l = []; try { l = f(); } catch (e) {} l.forEach(function(x){
     var k = low(bare(x.t)) + (x.find ? '|' + x.find : ''); if (!k || seen[k]) return; seen[k] = 1; x.syn = synFor(x.t); out.push(x); }); });
   return out;
 }
@@ -206,6 +211,7 @@ function open(x){
       });
       return;
     }
+    if (x.kind === 'page') { if (typeof W._setView === 'function') W._setView(x.id); return; }   /* SEARCHHIDE */
     if (x.kind === 'tab') {
       var t = low(bare(x.t)), b = navButtons().filter(function(n){ return low(bare(n.textContent)) === t; })[0];
       if (b) { try { W.__GC_USER_NAV__ = true; later(function(){ W.__GC_USER_NAV__ = false; }, 1500); } catch (e) {} b.click(); }

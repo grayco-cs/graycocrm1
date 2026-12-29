@@ -130,6 +130,7 @@ async function gather(now, o){
     arr(got.money).forEach(function(it0){ const r = R.route('big_money', { settings: set, owners: ol, amount: it0.amt }); if (r.target === 'crm') return;
       r.push.forEach(function(e){ e = low(e); const l = box[e] = box[e] || [], k = keyOf(it0), have = l.find(function(x){ return x.key === k || ck(x.key) === ck(k); });
         if (have) { have.big = true; have.bigMail = r.to.indexOf(e) >= 0; } else l.push(Object.assign({}, it0, { key: k, big: true, bigMail: r.to.indexOf(e) >= 0 })); }); }); } catch (e) {}
+  { const mineOf = require('./apprsee.js').forPeople(data, { admins: admins.concat(own), office: office }); [box, boxAll].forEach(function(B){ Object.keys(B).forEach(function(e){ B[e] = B[e].map(function(it){ return mineOf(e, it); }); }); }); }   /* patch APPRSAFE */
   /* away: the away person gets nothing; what waited on them alone → their cover (marked coverFor) */
   let map = {}; try { map = await AW().activeNow(now); } catch (e) {}
   const routed = AW().routeBox(box, map), routedAll = AW().routeBox(boxAll, map);
@@ -365,7 +366,7 @@ async function history(o){
   const all = [], seen = {};
   for (const k of keys) {
     let l = []; try { const r = await C().kvListRead(k); l = r && r.list ? r.list : []; } catch (e) { l = []; }
-    l.forEach(function(x){ if (!x || !x.at) return; const id = aid(x); if (seen[id]) return; seen[id] = 1; all.push(x); });
+    l.forEach(function(x){ if (!x || !x.at) return; const id = aid(x); if (seen[id] || (o.keep && !o.keep(x))) return; seen[id] = 1; all.push(x); });
   }
   all.sort(function(a, b){ return s(b.at).localeCompare(s(a.at)); });
   const before = s(o.before), lim = Math.max(1, Math.min(1000, parseInt(o.limit, 10) || 400));
