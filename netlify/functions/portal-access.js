@@ -1740,7 +1740,7 @@ async function pHome(ctx){
     signPapers: await SSG().forSub(sub, pids).catch(function(){ return []; }),   /* patch PORTALDOCS2: ✍️ Waiting for your signature (+ ✅ signed, ⬇ copy) — their own papers only */
     davis: await DB().forHome(ctx, inv.filter(function(x){ return x.state === 'submitted' || x.state === 'approved'; }).map(function(x){ return { pid: x.pid, date: x.submitted }; })).catch(function(){ return null; }),   /* patch DAVIS: 🏛 payroll papers to fill out (+ what waits on GrayCo / is done) */
     holds: await SH().forPartner(ctx).catch(function(){ return { coi: null, lien: [] }; }),   /* patch SUBREVIEW: ⛔ expired COI (no new dates, pay held) · 📝 lien waiver needed to get paid — their own jobs only */
-    payRule: 'payroll-friday'
+    payRule: 'paydays'
   };
 }
 /* patch X10: the sub's own schedule (60 days) and their busy days (the CRM's scheduler warns when a sub is booked on one) */
