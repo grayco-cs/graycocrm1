@@ -240,25 +240,10 @@ function sniff(buf){
   if (buf.length > 12 && buf.slice(4, 8).toString('latin1') === 'ftyp' && /hei[cfsx]|mif1|msf1/.test(buf.slice(8, 12).toString('latin1'))) return { ext: 'heic', type: 'image/heic' };
   return null;
 }
-/* the record goes into gc_photos the way the app does it: read, add, write the whole list back; the app merges
-   (union by id) on its next push, and this checks a moment later that the record is still there */
-async function addRecord(rec){
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const r = await fetch(sbUrl() + '/rest/v1/gc_kv?key=eq.gc_photos&select=value', { headers: H() });
-    if (!r.ok) throw new Error('gc_photos read ' + r.status);
-    const rows = await r.json(); let list = rows.length ? rows[0].value : [];
-    if (typeof list === 'string') { try { list = JSON.parse(list); } catch (e) { list = []; } }
-    if (!Array.isArray(list)) list = [];
-    if (!list.some(function(x){ return x && x.id === rec.id; })) {
-      list.push(rec);
-      const w = await fetch(sbUrl() + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: H({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify({ key: 'gc_photos', value: list, updated_at: new Date().toISOString() }) });
-      if (!w.ok) throw new Error('gc_photos write ' + w.status);
-    }
-    await sleep(attempt === 0 ? (module.exports._core.CHECK_MS) : 400);
-    const c = await fetch(sbUrl() + '/rest/v1/gc_kv?key=eq.gc_photos&select=value', { headers: H() });
-    if (c.ok) { const cr = await c.json(); let v = cr.length ? cr[0].value : []; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } } if (Array.isArray(v) && v.some(function(x){ return x && x.id === rec.id; })) return true; }
-  }
-  return false;
+/* the record goes into gc_photos, the list the app keeps (it joins by id) */
+async function addRecord(rec){   /* patch PHOTOSAFE: _lib/photolist.js; true only when the photo is on the list */
+  const kv = require('./_lib/kvlist.js').make({ url: sbUrl, headers: H });
+  return (await require('./_lib/photolist.js').add(kv, rec, { ms: module.exports._core.CHECK_MS })).ok;
 }
 /* patch SUBPORTAL3: a small copy (≤ 400 px, made on the phone) is stored too, so no photo grid downloads the full picture */
 async function storeThumb(b64){
@@ -324,7 +309,7 @@ exports.handler = async function(event){
     if (out.ok) return reply(200, headers, out);
     const code = out.status || 400; delete out.status; return reply(code, headers, out);
   } catch (e) {
-    return reply(503, headers, { ok: false, error: 'We could not load the photos just now. Please try again in a minute.' });
+    return reply(503, headers, { ok: false, error: action === 'upload' ? 'The photo did not go through. Please send it again in a minute.' : 'We could not load the photos just now. Please try again in a minute.' });
   }
 };
 exports._core = { validate: subByToken, jobsForSub: jobsForSub, photosForSub: photosForSub, uploadForSub: uploadForSub, jobPhotos: jobPhotos,

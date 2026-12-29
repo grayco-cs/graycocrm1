@@ -383,25 +383,11 @@ async function storeImage(buf, kind){
   if (!up.ok && up.status !== 409) throw new Error('storage ' + up.status);
   return { ref: 'sb:crm-files/' + name, hash: hash };
 }
-/* gc_photos is the GrayCo Photos list (a JSON list, as the app and sub-photos.js write it): read, add, write back, check */
-async function photoRecAdd(rec){
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const r = await fetch(sbUrl() + '/rest/v1/gc_kv?key=eq.gc_photos&select=value,updated_at', { headers: H() });
-    if (!r.ok) throw new Error('gc_photos read ' + r.status);
-    const rows = await r.json(); let list = rows.length ? rows[0].value : [];
-    if (typeof list === 'string') { try { list = JSON.parse(list); } catch (e) { list = null; } }
-    if (!Array.isArray(list)) throw new Error('gc_photos unreadable');   /* never write over a list we cannot read */
-    { let dp = null; try { dp = require('./_lib/dupes.js').photoDup(list, rec); } catch (e) { dp = null; } if (dp) { rec.dupOf = s(dp.id); return true; } }   /* patch NODUPES: the same photo (contents) on the same job is already there — not added twice */
-    if (!list.some(function(x){ return x && x.id === rec.id; })) {
-      list.push(rec);
-      const w = await fetch(sbUrl() + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: H({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify({ key: 'gc_photos', value: list, updated_at: new Date().toISOString() }) });
-      if (!w.ok) throw new Error('gc_photos write ' + w.status);
-    }
-    await sleep(attempt === 0 ? 250 : 400);
-    const c = await fetch(sbUrl() + '/rest/v1/gc_kv?key=eq.gc_photos&select=value', { headers: H() });
-    if (c.ok) { const cr = await c.json(); let v = cr.length ? cr[0].value : []; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } } if (Array.isArray(v) && v.some(function(x){ return x && x.id === rec.id; })) return true; }
-  }
-  return false;
+/* gc_photos is the GrayCo Photos list (the app, the sub site and this portal write it) */
+async function photoRecAdd(rec){   /* patch PHOTOSAFE: _lib/photolist.js; true only when the photo is on the list */
+  const r = await require('./_lib/photolist.js').add(KVL, rec, { same: function(l){ try { return require('./_lib/dupes.js').photoDup(l, rec); } catch (e) { return null; } } });   /* patch NODUPES: the same photo (contents) on the same job is already there — not added twice */
+  if (r.same) rec.dupOf = s(r.same.id);
+  return r.ok;
 }
 function centralDay(t){ try { return new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); } catch (e) { return s(t).slice(0, 10); } }
 async function custPhotoAdd(p, body){

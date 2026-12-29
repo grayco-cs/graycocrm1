@@ -63,6 +63,8 @@ function make(d){
     const list = listOf(rows[0] && rows[0].value);
     return list ? { list: list, at: rows[0] ? s(rows[0].updated_at) : '', has: !!rows[0] } : { bad: true };
   }
+  /* only its time stamp (a few bytes): has the list been saved since? null = no answer */
+  async function stamp(key){ const r = await fetch(base() + '?select=updated_at&key=eq.' + encodeURIComponent(key), { headers: H() }); const rows = r.ok ? await r.json().catch(function(){ return null; }) : null; return Array.isArray(rows) ? s(rows[0] && rows[0].updated_at) : null; }
   async function read(key){ const c = await look(key); return c.list ? { list: c.list, at: c.at } : null; }
 
   async function update(key, mutate, opts){
@@ -142,6 +144,6 @@ function make(d){
       if (++over >= 6 || !(await pause())) return fail();
     }
   }
-  return { read: read, update: update, look: look };
+  return { read: read, update: update, look: look, stamp: stamp };
 }
 module.exports = { make: make, listOf: listOf, micros: micros, sameStamp: sameStamp, newStamp: newStamp };
