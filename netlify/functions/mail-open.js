@@ -28,7 +28,7 @@ const JS = '(function(){var D=document,m=D.querySelector("main"),T=m.getAttribut
   + 'var K="gco_"+m.getAttribute("data-k");function keep(w){try{if(w&&w.trim())localStorage.setItem(K,JSON.stringify({w:w,at:Date.now()}));else localStorage.removeItem(K);}catch(e){}}'
   + 'function openBox(w){var x=$("[data-edit]");$("#f").hidden=false;if(x)x.hidden=true;if(w!=null)$("textarea").value=w;}'
   + 'm.addEventListener("input",function(e){if(e.target.tagName==="TEXTAREA")keep(e.target.value);});'
-  + '(function(){try{for(var i=localStorage.length;i--;){var k=localStorage.key(i);if(k&&k.indexOf("gco_")===0&&!(Date.now()-(JSON.parse(localStorage.getItem(k))||{}).at<12096e5))localStorage.removeItem(k);}var o=JSON.parse(localStorage.getItem(K)||"null");if(o&&o.w&&$("textarea")&&$("textarea").value!==o.w)openBox(o.w);}catch(e){}})();'
+  + 'function had(k){try{return JSON.parse(localStorage.getItem(k))||{};}catch(e){return {};}}(function(){try{for(var i=localStorage.length;i--;){var k=localStorage.key(i);if(k&&k.indexOf("gco_")===0&&!(Date.now()-had(k).at<12096e5))localStorage.removeItem(k);}var o=had(K);if(o.w&&$("textarea")&&$("textarea").value!==o.w)openBox(o.w);}catch(e){}})();'
   + 'm.addEventListener("submit",function(e){e.preventDefault();});'
   + 'm.addEventListener("click",function(e){var b=e.target.closest("button");if(!b)return;if(b.hasAttribute("data-edit")){openBox();$("textarea").focus();return;}var act=b.getAttribute("data-go");if(!act)return;'
   + 'var it=$("#it"),a=$("textarea"),w=a?a.value:"";if(act!=="send"&&!w.trim()){a.focus();return err("Write it first, then tap the button.");}'
