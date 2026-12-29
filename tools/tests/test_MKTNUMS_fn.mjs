@@ -118,9 +118,9 @@ await tryit('waiting', async () => {
   const a = JSON.stringify([KV.gc_approval_queue, KV.gc_mkt_v1.posts]); await M.runDue({}); ok(JSON.stringify([KV.gc_approval_queue, KV.gc_mkt_v1.posts]) === a, 'the next run changes nothing');
 });
 await tryit('edits', async () => {
-  const mine = 'Wesley here: wrap your pipes tonight, neighbors!\nBurst pipes are no fun. Call us at (901) 585-0944 if you need a hand.\nStay warm, y’all.'; const c = card(); c.kind = 'social_post'; c.meta = { coll: 'posts', recId: 'p1' }; c.text = mine; c.editedAt = '2026-12-27T14:30:00Z';
+  const mine = 'The owner here: wrap your pipes tonight, neighbors!\nBurst pipes are no fun. Call us at (901) 585-0944 if you need a hand.\nStay warm, y’all.'; const c = card(); c.kind = 'social_post'; c.meta = { coll: 'posts', recId: 'p1' }; c.text = mine; c.editedAt = '2026-12-27T14:30:00Z';
   store(his({ versions: { facebook: { caption: FB } }, networks: ['facebook'] }), c); NOW = Date.parse('2026-12-27T15:00:00Z'); const r = await approve('apr_p1'); NOW = Date.parse('2026-12-28T17:05:00Z'); await M.runDue({});
-  const b = posted(); ok(b.includes('Wesley here: wrap your pipes tonight, neighbors!') && b.includes('Stay warm, y’all.') && !wrong(noUrl(b), 'emerg'), 'a person’s own words go out as written; only the phone sentence changed', [b, r, post()]);
+  const b = posted(); ok(b.includes('The owner here: wrap your pipes tonight, neighbors!') && b.includes('Stay warm, y’all.') && !wrong(noUrl(b), 'emerg'), 'a person’s own words go out as written; only the phone sentence changed', [b, r, post()]);
 });
 await tryit('approved', async () => { store(his({ status: 'approved', approvedBy: 'Ann Owner', approvedAt: '2026-12-27T14:00:00Z', networks: ['facebook'] }), Object.assign(card(), { status: 'approved' })); NOW = Date.parse('2026-12-28T17:05:00Z'); await M.runDue({});
   const b = posted(); ok(b && !wrong(noUrl(b), 'emerg') && !/roofing-/.test(b), 'approved before, not out yet: goes out right', b || post()); });
