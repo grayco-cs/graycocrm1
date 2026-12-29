@@ -284,21 +284,23 @@ function badRec(x, at, crm){
   else y.lwAns = { v: 'bad', by: SELF, byEmail: '', at, why: WHY };
   if (crm) Object.assign(y, { stage: 'Lost', status: 'lost', lostAt: at, stageChangedAt: at }); return y;
 }
+/* brought back = that time is in vetBadWas: also when an open screen still carries the mark */
+function isBad(x){ const at = s(obj(obj(x).vetBad).at); return !!at && !arr(x.vetBadWas).some(w => s(obj(w).at) === at); }
 function backRec(x, at){
-  const w = obj(obj(x.vetBad).was), y = Object.assign({}, x); FIELDS.forEach(k => { if (w[k] == null) delete y[k]; else y[k] = w[k]; });
-  y.leadExtra = Object.assign({}, obj(x.leadExtra)); if (s(w.ex)) y.leadExtra.lsaCheck = w.ex; else delete y.leadExtra.lsaCheck;
-  y.vetBadWas = arr(x.vetBadWas).concat([{ at: s(x.vetBad.at), undoneAt: at }]).slice(-10); delete y.vetBad; y.rev = (+x.rev || 1) + 1; y.updatedAt = at; return y;
+  const w = obj(obj(x.vetBad).was), y = Object.assign({}, x); FIELDS.forEach(k => { if (w[k] != null) y[k] = w[k]; else if (y[k] !== undefined) y[k] = null; });   /* null, not taken out: an open screen never puts the old value back */
+  y.leadExtra = Object.assign({}, obj(x.leadExtra)); if (s(w.ex)) y.leadExtra.lsaCheck = w.ex; else if (y.leadExtra.lsaCheck !== undefined) y.leadExtra.lsaCheck = '';
+  y.vetBadWas = arr(x.vetBadWas).concat([{ at: s(x.vetBad.at), undoneAt: at }]).slice(-10); y.vetBad = null; y.rev = (+x.rev || 1) + 1; y.updatedAt = at; return y;
 }
 async function setBad(row, at){
   const ids = idsOf(row), v = vetOf(row); let n = 0;
-  await _D.inboxCas(l => { l = arr(l); n = 0; l.forEach((x, i) => { if (ids.indexOf(s(x.id)) < 0 || s(obj(x.vetBad).at) || person(x)) return; const y = badRec(x, at, false); y.leadExtra = Object.assign({}, obj(y.leadExtra), { vet: v }); y.notes = arr(x.notes).concat(['No reply to our text in 24 hours: set to Bad by itself. It comes back when they write or call.']).slice(-400); l[i] = y; n++; }); return n ? l : undefined; });
-  try { await _D.leadsUpdate(l => { if (!isCrmOf(l, ids) || s(obj(l.vetBad).at) || person(l) || s(l.pid)) return null; const y = badRec(l, at, true); y.vet = v; act(y, 'B_' + at, 'No reply to our text in 24 hours: set to Bad by itself. It comes back when they write or call.', at); return { rec: y, info: 1 }; }); } catch (e) {}
+  await _D.inboxCas(l => { l = arr(l); n = 0; l.forEach((x, i) => { if (ids.indexOf(s(x.id)) < 0 || isBad(x) || person(x)) return; const y = badRec(x, at, false); y.leadExtra = Object.assign({}, obj(y.leadExtra), { vet: v }); y.notes = arr(x.notes).concat(['No reply to our text in 24 hours: set to Bad by itself. It comes back when they write or call.']).slice(-400); l[i] = y; n++; }); return n ? l : undefined; });
+  try { await _D.leadsUpdate(l => { if (!isCrmOf(l, ids) || isBad(l) || person(l) || s(l.pid)) return null; const y = badRec(l, at, true); y.vet = v; act(y, 'B_' + at, 'No reply to our text in 24 hours: set to Bad by itself. It comes back when they write or call.', at); return { rec: y, info: 1 }; }); } catch (e) {}
   for (const id of ids) { try { await LO().closeFor(id, 'no reply to our text', SELF); } catch (e) {} }
 }
 async function restore(row, who, at){
   const ids = idsOf(row), by = s(obj(who).name); let n = 0;
-  await _D.inboxCas(l => { l = arr(l); n = 0; l.forEach((x, i) => { if (ids.indexOf(s(x.id)) < 0 || !s(obj(x.vetBad).at)) return; const y = backRec(x, at); y.leadExtra.vet = vetOf(row); y.notes = arr(x.notes).concat(['Back on the list' + (by ? ' (' + by + ')' : ': they answered') + '.']).slice(-400); l[i] = y; n++; }); return n ? l : undefined; });
-  try { await _D.leadsUpdate(l => { if (!isCrmOf(l, ids) || !s(obj(l.vetBad).at)) return null; const y = backRec(l, at); y.vet = vetOf(row); act(y, 'U_' + at, 'Back on the list' + (by ? ' (' + by + ')' : ': they answered') + '.', at); return { rec: y, info: 1 }; }); } catch (e) {}
+  await _D.inboxCas(l => { l = arr(l); n = 0; l.forEach((x, i) => { if (ids.indexOf(s(x.id)) < 0 || !isBad(x)) return; const y = backRec(x, at); y.leadExtra.vet = vetOf(row); y.notes = arr(x.notes).concat(['Back on the list' + (by ? ' (' + by + ')' : ': they answered') + '.']).slice(-400); l[i] = y; n++; }); return n ? l : undefined; });
+  try { await _D.leadsUpdate(l => { if (!isCrmOf(l, ids) || !isBad(l)) return null; const y = backRec(l, at); y.vet = vetOf(row); act(y, 'U_' + at, 'Back on the list' + (by ? ' (' + by + ')' : ': they answered') + '.', at); return { rec: y, info: 1 }; }); } catch (e) {}
   for (const id of ids) { try { await LO().reopen(id); } catch (e) {} }
   return n;
 }
@@ -306,7 +308,7 @@ async function restore(row, who, at){
 async function bringBack(leadId, who){
   const id = inbId(leadId), at = iso(), all = await rows(), ph = Object.keys(all).find(k => idsOf(all[k]).indexOf(id) >= 0); let row = null;
   if (ph) row = await cas(ph, r => { if (!r || !/^(silent|closed)$/.test(r.st)) return undefined; r.st = 'back'; r.backBy = s(obj(who).name) || low(obj(who).email); r.backAt = at; return r; });
-  if (!row) { const x = (await _D.inbox()).find(y => s(y.id) === id); if (!x || !s(obj(x.vetBad).at)) return ph && all[ph].st !== 'silent' ? { ok: true, already: true, leadId: id } : { ok: false, error: 'This lead is not under Bad for "No reply".' }; row = { leadId: id, st: 'back', door: s(obj(obj(x.leadExtra).vet).door), backBy: s(obj(who).name) || low(obj(who).email), backAt: at }; }
+  if (!row) { const x = (await _D.inbox()).find(y => s(y.id) === id); if (!x || !isBad(x)) return ph && all[ph].st !== 'silent' ? { ok: true, already: true, leadId: id } : { ok: false, error: 'This lead is not under Bad for "No reply".' }; row = { leadId: id, st: 'back', door: s(obj(obj(x.leadExtra).vet).door), backBy: s(obj(who).name) || low(obj(who).email), backAt: at }; }
   await restore(row, who, at); await show(row); return { ok: true, leadId: id, at };
 }
 
@@ -361,7 +363,7 @@ async function sweep(crm){
     }
   }
   /* a lead that came onto the CRM list later than its mark */
-  if (Array.isArray(crm)) for (const ph of keys) { const r = all[ph], v = vetOf(r); if (!v || !s(r.leadId) || t - ms(r.badAt || r.repliedAt || r.okAt || r.sentAt || r.at) > 7 * DAY) continue; const ids = idsOf(r), l = crm.filter(x => x && isCrmOf(x, ids)); if (r.st === 'silent' && l.some(x => !s(obj(x.vetBad).at) && !person(x) && !same(x.vet, v)) && await fresh(ph, r)) await setBad(r, s(r.badAt)); else if (l.some(x => s(obj(x.vet).st) !== v.st) && await fresh(ph, r)) await show(r, { fill: r.st === 'replied' }); }
+  if (Array.isArray(crm)) for (const ph of keys) { const r = all[ph], v = vetOf(r); if (!v || !s(r.leadId) || t - ms(r.badAt || r.repliedAt || r.okAt || r.sentAt || r.at) > 7 * DAY) continue; const ids = idsOf(r), l = crm.filter(x => x && isCrmOf(x, ids)); if (r.st === 'silent' && l.some(x => !isBad(x) && !person(x) && !same(x.vet, v)) && await fresh(ph, r)) await setBad(r, s(r.badAt)); else if (l.some(x => s(obj(x.vet).st) !== v.st) && await fresh(ph, r)) await show(r, { fill: r.st === 'replied' }); }
   if (keys.some(k => t - ms(all[k].at) > KEEP)) await _D.kvCas(KEY, v => { const st = load(v); Object.keys(st.p).forEach(k => { if (t - ms(st.p[k].at) > KEEP && !arr(st.p[k].todo).length) delete st.p[k]; }); return st; });
   return out;
 }

@@ -13,7 +13,8 @@ function obj(v){ return v && typeof v === 'object' && !Array.isArray(v) ? v : {}
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function when(t, day){ var d = Date.parse(s(t)); if (!isFinite(d)) return ''; try { return new Date(d).toLocaleString('en-US', Object.assign({ timeZone: 'America/Chicago', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }, day ? { weekday: 'short' } : {})); } catch (e) { return ''; } }
 function of(l){ l = l || {}; var v = obj(l.vet); return s(v.st) ? v : obj(obj(l.leadExtra).vet); }
-function bad(l){ return !!s(obj(l && l.vetBad).at); }
+/* brought back = that time is in vetBadWas: true on every screen, also when an older copy still carries the mark */
+function bad(l){ var at = s(obj(l && l.vetBad).at); return !!at && !(Array.isArray(l.vetBadWas) ? l.vetBadWas : []).some(function(w){ return s(obj(w).at) === at; }); }
 function shut(l){ return !l || !!(l.deleted || l.archived || l.converted || s(l.pid)) || /won|lost|dead|declin/i.test(s(l.stage) + ' ' + s(l.status)); }
 var C = { ok: '#166534;background:#dcfce7;border-color:#bbf7d0', wait: '#475569;background:#f1f5f9;border-color:#e2e8f0', no: '#7f1d1d;background:#fef2f2;border-color:#fecaca', warn: '#92400e;background:#fffbeb;border-color:#fde68a' };
 /* what the lead shows, in plain words: { k, t: the mark, c: colors, h: the box's first line, x: the box's second line } */
@@ -46,19 +47,20 @@ function box(){
   try {
     var d = D.getElementById('gcl-drawer'); if (!d || !d.getClientRects().length) return;
     var l = open(), have = d.querySelector('#gc-lead-vet'), m = l && say(l); if (!m) { if (have) have.remove(); return; }
-    var id = s(l.id), sig = [id, m.k, m.h, m.x, BUSY[id] ? 1 : 0, s(MSG[id])].join('|'); if (have && have.getAttribute('data-sig') === sig) return;
+    var id = s(l.id), sig = [id, m.k, m.h, m.x, BUSY[id] ? 1 : 0, s(MSG[id])].join('|'); var cr = d.querySelector('#gc-call-rec'); if (have && cr && cr.parentElement === d && (cr.compareDocumentPosition(have) & 4)) d.insertBefore(have, cr);   /* right above their words */
+    if (have && have.getAttribute('data-sig') === sig) return;
     var b = have || D.createElement('div'); b.id = 'gc-lead-vet'; b.setAttribute('data-sig', sig); b.setAttribute('data-lv', m.k);
     var cs = m.c.split(/;/); b.style.cssText = 'order:1;margin:10px 16px 0;padding:10px 12px;border-radius:10px;border:1px solid;font:14px/1.45 Inter,Arial,sans-serif;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;color:' + cs[0] + ';' + cs.slice(1).join(';');
     b.innerHTML = '<div style="flex:1 1 200px;min-width:0"><b style="font-size:15px">' + (m.k === 'replied' ? '✓ ' : '') + esc(m.h) + '</b>' + (m.x ? '<div style="color:#334155">' + esc(m.x) + '</div>' : '') + (MSG[id] ? '<div role="status" style="color:#334155">' + esc(MSG[id]) + '</div>' : '') + '</div>'
       + (m.back ? '<button type="button" data-lv-back="' + esc(id) + '"' + (BUSY[id] ? ' disabled' : '') + ' style="min-height:44px;padding:0 16px;border-radius:10px;border:1px solid #166534;background:#fff;color:#166534;font:700 14px Inter,Arial,sans-serif;cursor:pointer">' + (BUSY[id] ? 'One moment…' : '↩ Bring back') + '</button>' : '');
-    if (!have) d.appendChild(b);
+    if (!have) d.insertBefore(b, cr && cr.parentElement === d ? cr : d.firstChild);
   } catch (e) {}
 }
 /* the same as the server did (leadvet.js backRec), so this screen is right at once */
 function undo(x, at, who){
-  var w = obj(obj(x.vetBad).was); ['lsaCheck', 'lsaReason', 'lsaReasonBy', 'lsaReasonAt', 'lsaDecidedBy', 'lsaDecidedAt', 'lsaVia', 'lostReason', 'lostAt', 'stage', 'stageChangedAt', 'status', 'lwAns'].forEach(function(k){ if (w[k] == null) delete x[k]; else x[k] = w[k]; });
-  x.leadExtra = Object.assign({}, obj(x.leadExtra)); if (s(w.ex)) x.leadExtra.lsaCheck = w.ex; else delete x.leadExtra.lsaCheck;
-  x.vetBadWas = (Array.isArray(x.vetBadWas) ? x.vetBadWas : []).concat([{ at: s(obj(x.vetBad).at), undoneAt: at }]).slice(-10); delete x.vetBad;
+  var w = obj(obj(x.vetBad).was); ['lsaCheck', 'lsaReason', 'lsaReasonBy', 'lsaReasonAt', 'lsaDecidedBy', 'lsaDecidedAt', 'lsaVia', 'lostReason', 'lostAt', 'stage', 'stageChangedAt', 'status', 'lwAns'].forEach(function(k){ if (w[k] != null) x[k] = w[k]; else if (x[k] !== undefined) x[k] = null; });   /* null, not taken out: another open screen never puts the old value back */
+  x.leadExtra = Object.assign({}, obj(x.leadExtra)); if (s(w.ex)) x.leadExtra.lsaCheck = w.ex; else if (x.leadExtra.lsaCheck !== undefined) x.leadExtra.lsaCheck = '';
+  x.vetBadWas = (Array.isArray(x.vetBadWas) ? x.vetBadWas : []).concat([{ at: s(obj(x.vetBad).at), undoneAt: at }]).slice(-10); x.vetBad = null;
   x.vet = Object.assign({}, of(x), { st: 'back', backBy: who, backAt: at }); return x;
 }
 function bringBack(id){
