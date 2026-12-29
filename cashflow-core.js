@@ -202,15 +202,17 @@ function collect(raw, hooks){
     if (!r) return; var st = low(r.status);
     if (/^(void|voided|denied|paid|deleted)$/.test(st)) return;
     var pd = day(r.payDate || r.payday || r.date); if (!pd || pd < t) return;
+    if (r.auto === true && st === 'draft' && day(r.to) >= t) return;   /* patch PAYEXACT2: the pay period still runs: the usual estimate stays */
     var L = arr(r.lines);
     if (L.length && L.every(function(x){ return low(x && x.status) === 'paid'; })) return;
     runPay[pd] = 1;
     var gross = 0, tax = 0;
     L.forEach(function(x){ gross += n2(x.gross); tax += n2(x.employerSS) + n2(x.employerMed) + n2(x.futa) + n2(x.suta); });
     if (!L.length) gross = n2(r.totalGross || r.total);
-    var who = 'Payroll run' + (r.from ? ' ' + day(r.from) + ' – ' + day(r.to) : '');
-    push({ key: 'pay:' + s(r.id), cat: 'payroll', label: who, who: L.length + ' people', amount: gross, date: pd, basis: 'payroll run', note: r.auto ? 'calculated, not approved yet' : 'approved / made', ref: { kind: 'payroll', id: s(r.id) } });
-    push({ key: 'paytax:' + s(r.id), cat: 'payroll_tax', label: 'Employer taxes · ' + who, who: 'SS + Medicare' + (tax ? ' + FUTA / SUTA when on the run' : ''), amount: tax, date: pd, basis: 'payroll run', note: '', ref: { kind: 'payroll', id: s(r.id) } });
+    var wait = /^(draft|pending|)$/.test(st);   /* patch PAYEXACT: a run nobody approved is an estimate */
+    var who = (wait ? 'Payroll estimate' : 'Payroll run') + (r.from ? ' ' + day(r.from) + ' – ' + day(r.to) : '');
+    push({ key: 'pay:' + s(r.id), cat: 'payroll', label: who, who: L.length + ' people', amount: gross, date: pd, basis: 'payroll run', est: wait, note: wait ? 'calculated, not approved yet' : 'approved / made', ref: { kind: 'payroll', id: s(r.id) } });
+    push({ key: 'paytax:' + s(r.id), cat: 'payroll_tax', label: 'Employer taxes · ' + who, who: 'SS + Medicare' + (tax ? ' + FUTA / SUTA when on the run' : ''), amount: tax, date: pd, basis: 'payroll run', est: wait, note: '', ref: { kind: 'payroll', id: s(r.id) } });
   });
   var anchor = ''; try { anchor = hooks.payAnchor ? day(hooks.payAnchor()) : ''; } catch (e) {}
   if (!anchor) anchor = fridayOnOrAfter(t);
@@ -224,12 +226,18 @@ function collect(raw, hooks){
     else if (pt === 'day_rate') amt = n2(p.dayRate) * 5 * (52 / ppy);
     if (!(amt > 0)) { if (s(p.name)) unknown.push({ key: 'payest:' + s(p.id || p.name), cat: 'payroll', label: 'Payroll estimate · ' + s(p.name), why: 'no pay rate on the profile' }); return; }
     var taxed = pt !== 'contractor_1099' && !(pt === 'day_rate' && low(p.dayTax) !== 'w2');
+    var id = s(p.id || p.name), PDS = null; if (per !== 'weekly' && hooks.paydays) { try { PDS = hooks.paydays(t, end); } catch (e) { PDS = null; } }
+    if (Array.isArray(PDS) && PDS.length) {   /* patch PAYREL: the paydays of the 1st and the 15th: a salary by its checks a year, hourly and day pay by the work weeks in each check */
+      PDS.forEach(function(x){ var q = day(x.payday); if (!q || q < t || q > end || runPay[q]) return;
+        var a2 = r2(/^(salary|salary_commission|contractor_1099)$/.test(pt) ? n2(p.annualSalary) / (x.perYear || 24) : amt / 2 * (x.weeks || 2));
+        push({ key: 'payest:' + id + ':' + q, cat: 'payroll', label: 'Payroll estimate · ' + s(p.name), who: pt.replace(/_/g, ' '), amount: a2, date: q, basis: 'estimate (pay profile)', est: true, note: 'payday', ref: { kind: 'payroll' } });
+        if (taxed) push({ key: 'paytaxest:' + id + ':' + q, cat: 'payroll_tax', label: 'Employer taxes (estimate) · ' + s(p.name), who: 'SS + Medicare 7.65%', amount: a2 * 0.0765, date: q, basis: 'estimate (pay profile)', est: true, note: '', ref: { kind: 'payroll' } }); });
+      return; }
     var step = per === 'weekly' ? 7 : 14;
     var d = anchor; while (d > t) d = addDays(d, -step); while (d < t) d = addDays(d, step);
     for (; d <= end; d = addDays(d, step)) {
       var pd = d; try { if (hooks.payDateAdjust) pd = day(hooks.payDateAdjust(d)) || d; } catch (e) {}
       if (runPay[pd] || runPay[d]) continue;
-      var id = s(p.id || p.name);
       push({ key: 'payest:' + id + ':' + d, cat: 'payroll', label: 'Payroll estimate · ' + s(p.name), who: pt.replace(/_/g, ' '), amount: amt, date: pd, basis: 'estimate (pay profile)', est: true, note: per + ' payday', ref: { kind: 'payroll' } });
       if (taxed) push({ key: 'paytaxest:' + id + ':' + d, cat: 'payroll_tax', label: 'Employer taxes (estimate) · ' + s(p.name), who: 'SS + Medicare 7.65%', amount: amt * 0.0765, date: pd, basis: 'estimate (pay profile)', est: true, note: '', ref: { kind: 'payroll' } });
     }

@@ -100,6 +100,7 @@ W._gcLineApprove = async function(runId, idx){
     if (!L || s(R.status) !== 'pending' || L.status === 'denied') { alert('That check is not waiting on admin any more.'); rerender(); return; }
     var waiting = R.lines.filter(function(x){ return x && x.status !== 'denied'; });
     if (!W._gcPayApproveRun) { alert('Payroll is still loading — try again in a moment.'); return; }
+    if (waiting.length > 1 && W._gcPayExact && !(await W._gcPayExact.beforeApprove(R.id, +idx))) { rerender(); return; }   /* patch PAYEXACT */
     if (waiting.length === 1) { await W._gcPayApproveRun(R.id); return; }   /* the last one: the run itself (its own confirm) */
     var was = JSON.stringify(L), left = waiting.length; busyNow = false;   /* patch PAYASK: asked in the page; read again after the answer */
     if (!(await W._gcFoAsk('Approve only ' + s(L.name) + '\'s check — net ' + money(L.net) + ' (gross ' + money(L.gross) + ')?\n\n'

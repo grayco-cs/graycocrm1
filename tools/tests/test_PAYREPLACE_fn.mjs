@@ -3,6 +3,7 @@
 // entered it retires that person's unpaid lines dated on/before the cutoff or overlapping a paid week; paid and
 // approved runs are never touched; empty runs are tombstoned; every retired line is archived in payrollRetired.
 import fs from 'fs'; import vm from 'vm'; import path from 'path'; import { fileURLToPath } from 'url';
+import { rules } from './lib/payexact_ctx.mjs';   // patch PAYEXACT: the page's payroll rule
 const file = process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'index.html');
 const html = fs.readFileSync(file, 'utf8');
 const src = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).find(x => x.includes('__GC_PAYROLL2__'));
@@ -22,7 +23,7 @@ function load(store) {
     _gcTombstoneMany: (type, ids) => { dead.push(...ids.map(i => type + ':' + i)); return ids.length; } };
   const ctx = vm.createContext(Object.assign(win, { window: win, setTimeout: noop, setInterval: noop, clearInterval: noop, clearTimeout: noop, MutationObserver: function(){ this.observe = noop; } }));
   ctx.self = ctx;
-  vm.runInContext(src, ctx);
+  rules(ctx); vm.runInContext(src, ctx);
   return { P: ctx.__GC_PAY, db, logs, dead };
 }
 const B = (amt, st) => ({ empId: 'U1', name: 'Brittany Pucket', gross: amt, net: amt - 300, fed: 150, ss: 100, med: 25, state: st || 0, status: 'pending' });

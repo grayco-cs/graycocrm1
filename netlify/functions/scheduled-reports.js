@@ -111,7 +111,7 @@ async function getCRMSnapshot(){
     const url = process.env.SUPABASE_URL;
     const key = process.env.SUPABASE_SERVICE_KEY;
     if(!url || !key) return null;
-    const keys = ['projects','invs','gcAcctRegister','leads','projectPayments','gc_check_queue','gc_sub_approvals'];
+    const keys = ['projects','invs','gcAcctRegister','leads','projectPayments','gc_check_queue','gc_sub_approvals','payrollRuns'];
     const q = url.replace(/\/$/,'') + '/rest/v1/gc_kv?key=in.(' + keys.map(function(k){return '%22'+k+'%22';}).join(',') + ')&select=key,value';
     const resp = await fetch(q, { headers: { apikey: key, Authorization: 'Bearer '+key } });
     if(!resp.ok) return null;
@@ -136,7 +136,7 @@ exports.handler = async function(event) {
   try { owners = (await require('./_lib/route.js').routeNow('report_scheduled', {})).to; } catch (e) {}   /* patch NOTIFYROUTE (owner 12/9, decision 3): a report → Owner 1 only (by role slot) */
   const projects = (data && data.projects) || [];
   const invoices = ((data && data.invs) || []).filter(function(i){ return i && i.deleted !== true && i.archived !== true && !/void|deleted|declined|denied|cancel|rejected/i.test(String(i.status || '')); });   /* patch INVVOID: a voided invoice is in no total */
-  const expenses = (data && data.gcAcctRegister) || [];
+  const expenses = require('./_lib/payexact.js').books((data && data.gcAcctRegister) || [], (data && data.payrollRuns) || []).rows;   /* patch PAYEXACT: a payroll run once */
   const leads = (data && data.leads) || [];
   const checkQueue = (data && data.gc_check_queue) || [];
   const subApprovals = (data && data.gc_sub_approvals) || [];

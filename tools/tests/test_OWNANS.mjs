@@ -44,7 +44,7 @@ const a1 = win._gcPayApprove('2026-12-23'), a2 = win._gcPayApprove('2026-12-24')
 ok(a1.today && a1.payday === '2026-12-24' && a1.approveWd === 'Wednesday' && a1.payWd === 'Thursday' && a1.moved && /Christmas/.test(a1.why), '4b Wed Dec 23 2026: approve day for Thu Dec 24 (moved from Christmas)', a1);
 ok(!a2.today && a3.today && a3.payday === '2026-12-31' && /New Year/.test(a3.why), '4c Thu Dec 24: not an approve day; Wed Dec 30: approve for Thu Dec 31 (New Year\'s Day)', [a2, a3]);
 ok(/payday:\(window\._gcPayDateAdjust\?window\._gcPayDateAdjust\(ymd\(pd\)\):ymd\(pd\)\), nominal:ymd\(pd\)/.test(IDX) && /var _isThurs=_payA\?_payA\.today:_dow===4;/.test(IDX) && /if \(c\.hour < 6 \|\| !\(_pa \? _pa\.today : c\.wd === 'Thu'\)\) return \{ skipped/.test(IDX), '4d the pay periods, the dashboard\'s review banner and the auto-draft use them');
-ok(/the last business day before it — and the approval moves a day earlier too/.test(IDX), '4e the handbook says so');
+ok(/the last business day before when that is a weekend day or a bank holiday\)/.test(IDX), '4e the handbook says so');
 
 console.log('browser');
 const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs').href);
@@ -72,8 +72,8 @@ try {
   const errs = []; A.page().on('pageerror', e => errs.push(String(e.message).slice(0, 200)));
   /* 4 the weekly pay periods */
   const pp = await A.ev(() => ({ a: window._gcPayPeriodFor('2026-12-23'), b: window._gcPayPeriodFor('2026-12-30'), c: window._gcPayPeriodFor('2026-12-16'), n: window._gcPayPeriodFor('2026-12-24') }));
-  ok(pp.a.payday === '2026-12-24' && pp.a.nominal === '2026-12-25' && pp.b.payday === '2026-12-31' && pp.c.payday === '2026-12-18' && pp.n.payday === '2026-12-24', '4f CRM pay periods: the Dec 25 week is paid Thu Dec 24, the Jan 1 week Thu Dec 31, a normal week Friday', pp);
-  ok(pp.a.end === pp.n.end && pp.a.start === '2026-12-17', '4g the hours week itself does not move (only the pay date)', pp.a);
+  ok(pp.a.payday === '2026-12-24' && pp.a.nominal === '2026-12-25' && pp.b.payday === '2026-12-31' && pp.c.payday === '2026-12-24' && pp.n.payday === '2026-12-24', '4f CRM pay periods: Dec 25 is paid Thu Dec 24, Jan 1 Thu Dec 31', pp);
+  ok(pp.a.end === pp.n.end && pp.a.start === '2026-12-10', '4g the hours week itself does not move (only the pay date)', pp.a);
   /* 5 Spent — by role */
   await A.ev(() => window._setView('dashboard')); await waitFor(A, () => !!document.querySelector('#gc-dashviews [data-dv-tab]'), null, 30000); await sleep(1500);
   const own = await A.ev(() => ({ see: window._gcSeeSpent(), role: window._gcDashViews.role(), cards: window._gcDashViews.compute('year', 2026, 'owner').cards.map(c => c.label), txt: document.body.innerText }));

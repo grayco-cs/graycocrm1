@@ -14,8 +14,8 @@
      route 'dup'   → ✅ Approvals "Possible duplicate" — never booked twice;
      route 'link'  → ✅ Approvals "🔗 Open this invoice link" — a Google link the CRM could not open;
      route 'review'→ ✅ Approvals "Match this invoice" — it does not say GrayCo owes it (paid / a statement / not an invoice).
-   Pay date: the CRM's sub pay rule (patch SUBREVIEW, owner 12/14) — in by Wednesday (Central) → paid the NEXT week's Friday; later →
-   the Friday after that; the invoice's own due date when that is later. No pay-when-paid. Retainage per the subcontract.
+   Pay date: the CRM's sub pay rule (_lib/subpay.js, owner 12/28) — the 1st and the 15th: in by Wednesday and approved by Thursday 2 PM → that
+   Friday, else the next one; the invoice's own due date when that is later. No pay-when-paid. Retainage per the subcontract.
    No packages: a .docx / .xlsx is a ZIP (read with zlib), a PDF's text layer is read with zlib, the rest goes to the AI
    reader (_lib/ai.js) when ANTHROPIC_API_KEY is set.
    ========================================================================== */
@@ -491,17 +491,16 @@ function centralYmd(when){
   return p.year + '-' + p.month + '-' + p.day;
 }
 function addDays(ymd, n){ const d = new Date(ymd + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
-function payRule(recvYmd){
-  const wd = new Date(recvYmd + 'T12:00:00Z').getUTCDay();          /* 0 Sun … 3 Wed */
-  const made = wd <= 3;
-  const cut = addDays(recvYmd, made ? 3 - wd : 7 - wd + 3);
-  const fri = addDays(cut, 9);   /* patch SUBREVIEW (owner 12/14): the NEXT week's Friday (was SUBPAYWED: that Friday). An Admin can pay ONE invoice on the same-week Friday (PAYOVER, logged). */
-  const pay = PAYDATE.adjust(fri), moved = pay !== fri ? ' (that Friday is a bank holiday: paid ' + pay + ', the business day before)' : '';   /* SUBPAYHOL: the same day as the check run */
-  return { cutoff: cut, payDate: pay, made: made, rule: (made ? 'in by Wednesday ' + cut + ' → paid the next week\'s Friday, ' + fri : 'after Wednesday → waits for the ' + cut + ' cut-off, paid the Friday after it, ' + fri) + moved };
+/* the one rule: _lib/subpay.js (the 1st and the 15th). cal = its calendar, made from the saved payroll settings (calOf(data)); without it no date is given */
+const SP = require('./subpay.js');
+function calOf(data){ data = data || {}; return data.payrollSettings === undefined ? null : SP.cal(data.payrollSettings || {}, data.gc_checkrun_settings); }
+function payRule(recvYmd, cal, o){
+  const r = SP.where(cal, Object.assign({ recv: recvYmd }, o || {}));
+  return { cutoff: r.cutoff, approveBy: r.approveBy, payDate: r.payDate, made: r.inTime, rule: r.rule };
 }
 /* the later of the rule and the invoice's own terms (net N from its date, or its due date) */
-function payDateFor(recvYmd, f){
-  const r = payRule(recvYmd);
+function payDateFor(recvYmd, f, cal){
+  const r = payRule(recvYmd, cal);
   f = f || {};
   /* patch PAYOVER: a pay date an admin / the office set by hand on this one invoice beats the rule and the terms */
   const ov = dateIn(f.payDateOverride);
@@ -509,12 +508,23 @@ function payDateFor(recvYmd, f){
   let own = dateIn(f.dueDate);
   const net = /net\s*(\d{1,3})/i.exec(s(f.terms));
   if (!own && net && dateIn(f.invoiceDate)) own = addDays(dateIn(f.invoiceDate), parseInt(net[1], 10));
-  if (own && own > r.payDate) return { payDate: own, ruleDate: r.payDate, rule: 'the invoice\'s own terms (' + (f.dueDate ? 'due ' + own : s(f.terms)) + ') — later than the pay rule (' + r.payDate + ')', byTerms: true, cutoff: r.cutoff };
+  if (own && r.payDate && own > r.payDate) return { payDate: own, ruleDate: r.payDate, rule: 'the invoice\'s own terms (' + (f.dueDate ? 'due ' + own : s(f.terms)) + ') — later than the pay rule (' + r.payDate + ')', byTerms: true, cutoff: r.cutoff };
   return { payDate: r.payDate, ruleDate: r.payDate, rule: r.rule, byTerms: false, cutoff: r.cutoff };
 }
 
 /* patch PAYOVER: the date a stored sub invoice is paid — the hand-set override first, then its pay date, then the rule */
-function payDateOf(inv){ inv = inv || {}; return dateIn(inv.payDateOverride) || PAYDATE.adjust(dateIn(inv.payDate) || '') || payDateFor(s(inv.recvDate || inv.date).slice(0, 10) || centralYmd(), inv).payDate; }
+function payDateOf(inv, cal){ inv = inv || {}; return dateIn(inv.payDateOverride) || PAYDATE.adjust(dateIn(inv.payDate) || '') || payDateFor(s(inv.recvDate || inv.date).slice(0, 10) || centralYmd(), inv, cal).payDate; }
+/* the day a sub can expect his money (sub portal, bid site): the hand-set day first, then his own later terms (the date already on the bill), else the rule with
+   the day the bill came in and the day it was approved. A payday that has gone by without a payment → the next payday */
+function expectDate(inv, cal, today, approved, now){   /* now: the moment, for the 2 PM of the last day (left out = the server's clock when today is today) */
+  inv = inv || {}; today = today || centralYmd(); const ov = dateIn(inv.payDateOverride); if (ov) return ov;
+  const terms = low(inv.payTerms); if (terms === 'manual') return ''; const kept = PAYDATE.adjust(dateIn(inv.payDate) || '');
+  if (!cal || /^(net\d+|ondemand|thisfriday)$/.test(terms)) return kept;
+  const day = function(v){ return !v ? '' : /T\d\d:/.test(s(v)) || typeof v === 'number' ? v : dateIn(v) || ''; }, t = now != null ? now : centralYmd() === today ? Date.now() : null;
+  const r = SP.where(cal, Object.assign({ recv: SP.moment(day(inv.recvDate || inv.date || inv.createdAt), inv.recvAt, inv.receivedAt, inv.createdAt), isApproved: approved === true, approved: day(inv.approvedAt || inv.approvedDate) }, t != null ? { now: t } : { today: today }));   /* patch PAYREL: the times, not only the days */
+  if (r.payDate && r.payDate < today) return (SP.paydays(cal, today, 0, 0)[0] || r).payDate;
+  return r.payDate || kept;
+}
 
 /* ── 9. duplicates: same sub + invoice #, or the same amount on the same job / address within 30 days ── */
 function invKey(v){ return low(v).replace(/^(inv(oice)?|#|no\.?)\s*/i, '').replace(/[^a-z0-9]/g, '').replace(/^0+/, ''); }
@@ -810,7 +820,7 @@ async function analyze(mail, files, deps){
     const gs = guessJobs(data, read.jobAddress, s(text) + '\n' + bodyText + '\n' + subject).filter(function(g){ return !arr(jm.top).some(function(x){ return x.pid === g.pid; }); });
     if (gs.length) jm.top = arr(jm.top).concat(gs).slice(0, 5);
   }
-  const pay = payDateFor(recvDate, read);
+  const pay = payDateFor(recvDate, read, calOf(data));
   const proj = job ? arr(data.projects).find(function(p){ return s(p.id) === job.pid; }) : null;
   /* patch ACCTJOB: an account job (a running list of small jobs) — the work order the invoice / bill names ("WO-3", the unit, its title); none named → it stays on the account */
   if (proj && job && AJ().isAcct(proj)) { const wo = AJ().woFor(proj, [hay, s(read.customer), s(read.jobAddress), s(read.memo), s(read.description), arr(read.lines).map(function(l){ return s(l && (l.desc || l.description)); }).join(' '), s(subject)].join(' ')); job = Object.assign({}, job, { wo: wo || null, acct: true }); }
@@ -920,5 +930,5 @@ function clientDup(read, invoices){
 }
 function fileHash(buf){ return crypto.createHash('sha256').update(buf).digest('hex'); }
 module.exports = { STORE_RE, NATIONAL_RE, openJob, addrVs, analyze, parseText, docxText, xlsxText, docText, pdfText, csvText, textOf, kindOf, typeFor, unzipEntries, addrParts, findAddress, matchJob, matchSub, scoreJob,
-  payRule, payDateFor, centralYmd, findDup, invKey, forwarded, googleLinks, fetchGoogle, retainageFor, aiRead, AI_TOOL, fileHash,
+  payRule, payDateFor, calOf, expectDate, centralYmd, findDup, invKey, forwarded, googleLinks, fetchGoogle, retainageFor, aiRead, AI_TOOL, fileHash,
   poJob, poTokens, subOpenJobs, payeeKind, payDateOf, emailsOf, isOurs, vendorFind, supplierSignals, orderJob, guessJobs, unEnt,   /* patch PAYOVER */ supplierRows, findExpDup, ownInvoice, clientDup, sameSub, normName, pmJob, exactJob, dateIn };   /* patch ALLRECEIPTS: + dateIn */   /* patch SUBSCOPE: + exactJob */   /* patch INVMAIL: + sameSub, normName */

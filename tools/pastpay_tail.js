@@ -34,6 +34,7 @@ function calc(rows, ctx){
   var run={};   // empKey → what earlier rows of this grid add to the YTD
   order.forEach(function(i){
     var r=rows[i], k=s(r.empKey||r.name), out={ warn:[], note:[], err:[] };
+    if(typeof window!=='undefined' && window._gcPayExactCore){ var ys=window._gcPayExactCore.setFor(set, r.payDate); ssBase=n2(ys.ssWageBase)||184500; futaRate=ys.futaRate!=null?n2(ys.futaRate):0.006; futaBase=n2(ys.futaWageBase)||7000; sutaRate=ys.sutaRate!=null?n2(ys.sutaRate):0.027; sutaBase=n2(ys.sutaWageBase)||7000; }   /* patch PAYEXACT: the year's own figures */
     var base=(ctx.ytdBase && k && r.payDate) ? (ctx.ytdBase(k, r.payDate)||{}) : {};
     var add=run[k]||(run[k]={ ss:0, med:0, futa:0, suta:0 });
     var y={ ss:n2(base.ss)+add.ss, med:n2(base.med)+add.med, futa:n2(base.futa)+add.futa, suta:n2(base.suta)+add.suta };
@@ -181,7 +182,7 @@ W._gcPastPayOpen = async function(_pe2){ _pe2=(_pe2&&_pe2.runId)?_pe2:null; var 
     var stOv=(stx===defSt(e.prof)) ? {} : { state:stx, workState:stx };
     /* patch PASTPAYMS2: commission = supplemental wages → regular pay through the W-4 calc + a flat 22% on the commission */
     var _pf=Object.assign({}, e.prof, stOv, { period:'weekly', payType:(e.prof.payType==='contractor_1099'?'hourly':e.prof.payType) }), _cm=r2(n2(r.comm)), _rg=r2(n2(r.gross));
-    try{ var L=await p.computeLine(_pf, from, to, set, { gross:0, ssWages:0, medWages:0, sutaBy:{} }, gt, {});
+    try{ var L=await p.computeLine(_pf, from, to, set, { gross:0, ssWages:0, medWages:0, sutaBy:{} }, gt, { payDate: r.payDate });   /* patch PAYEXACT */
       /* patch PASTPAYMS3: aggregate method (as ADP and Run Payroll do) — the flat-22% split is off */
       var _fedReg = (false && _cm>0) ? (_rg>0 ? r2(((await p.computeLine(_pf, from, to, set, { gross:0, ssWages:0, medWages:0, sutaBy:{} }, _rg, {}))||{}).fed) : 0) : r2(L && L.fed);
       fedCache[ck]=r2(_fedReg); stCache[ck]=(L && L.state!=null) ? r2(L.state) : null; sutaCache[ck]=s(L && L.sutaState)||'TN'; r.stCalc=stCache[ck]; r.sutaSt=sutaCache[ck]; return fedCache[ck]; }catch(err){ r.stCalc=null; return null; }
@@ -291,7 +292,7 @@ W._gcPastPayOpen = async function(_pe2){ _pe2=(_pe2&&_pe2.runId)?_pe2:null; var 
   var _loaded={};
   $('load').onclick=async function(){ var msg=$('msg'); var all=[]; try{ all=(await p.runs())||[]; }catch(e){}
     var a=s($('first').value), b=s($('last').value);
-    var pick=all.filter(function(x){ return x && x.source==='paystub-entry' && !x.tombstoned && !x.deleted && (!a || s(x.payDate)>=a) && (!b || s(x.payDate)<=b) && !_loaded[x.id] && (!_only || String(x.id)===_only); });
+    var pick=all.filter(function(x){ return x && x.source==='paystub-entry' && x.status!=='voided' && !x.tombstoned && !x.deleted && (!a || s(x.payDate)>=a) && (!b || s(x.payDate)<=b) && !_loaded[x.id] && (!_only || String(x.id)===_only); });
     if(!pick.length){ msg.style.color='#b91c1c'; msg.textContent='No saved checks between those paydays.'; return; }
     if(rows.length && !confirm('Add '+pick.length+' saved run(s) below the '+rows.length+' row(s) already on screen?')) return;
     var n=0; pick.forEach(function(run){ _loaded[run.id]=1; (run.lines||[]).forEach(function(L){ var st=(s(L.withholdState||L.stateName)||'TN').toUpperCase(), cm=r2(n2(L.commission));

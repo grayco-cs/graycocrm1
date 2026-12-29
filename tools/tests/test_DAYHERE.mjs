@@ -4,6 +4,7 @@
 // cloud, made-up people. PART D is the release check: a new business date made the old way fails here (say why with a "day-ok" comment on the
 // line, or use window._gcDay). ONLY=A|B|C|D
 import fs from 'fs'; import path from 'path'; import vm from 'vm'; import { fileURLToPath } from 'url';
+import { rules } from './lib/payexact_ctx.mjs';   // patch PAYEXACT: the page's payroll rule
 let file = process.argv[2] || fileURLToPath(new URL('../../index.html', import.meta.url)); if (fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
 const html = fs.readFileSync(file, 'utf8'), LINES = html.split('\n'), ONLY = process.env.ONLY || 'ABCD', FIXED = process.env.WHEN || '';
 let bad = 0, n = 0; const ok = (w, c, g) => { n++; if (!c) bad++; console.log((c ? 'PASS ' : 'FAIL ') + w + (c || g === undefined ? '' : '  got ' + JSON.stringify(g).slice(0, 500))); };
@@ -14,7 +15,7 @@ const noop = () => 0; let NOW = 0;
 /* a page's worth of nothing, with a clock we set */
 function world(extra){
   const w = Object.assign({ addEventListener: noop, removeEventListener: noop, document: { addEventListener: noop, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null, createElement: () => ({ style: {}, setAttribute: noop, appendChild: noop }) }, localStorage: { getItem: () => null, setItem: noop }, _crm: { users: [], invoices: [], projects: [] }, console: { log: noop, warn: noop, error: noop, info: noop }, setTimeout: noop, setInterval: noop, clearInterval: noop, clearTimeout: noop, MutationObserver: function(){ this.observe = noop; } }, extra || {});
-  w.window = w; w.self = w; vm.createContext(w); w.__now = () => NOW; vm.runInContext('(function(){ var R = Date; function F(){ var a = arguments; if (!(this instanceof F)) return new R(__now()).toString(); return a.length ? new (Function.prototype.bind.apply(R, [null].concat([].slice.call(a))))() : new R(__now()); } F.prototype = R.prototype; F.now = function(){ return __now(); }; F.parse = R.parse; F.UTC = R.UTC; Date = F; })()', w);
+  w.window = w; w.self = w; vm.createContext(w); rules(w); w.__now = () => NOW; vm.runInContext('(function(){ var R = Date; function F(){ var a = arguments; if (!(this instanceof F)) return new R(__now()).toString(); return a.length ? new (Function.prototype.bind.apply(R, [null].concat([].slice.call(a))))() : new R(__now()); } F.prototype = R.prototype; F.now = function(){ return __now(); }; F.parse = R.parse; F.UTC = R.UTC; Date = F; })()', w);
   const day = (/<script id="gc-patch-dayhere">\n([\s\S]*?)<\/script>/.exec(html) || [])[1]; if (day) vm.runInContext(day, w); return w;
 }
 /* the text of one function or assignment, from its first line to the line that closes it (same indent) */

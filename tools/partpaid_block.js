@@ -34,7 +34,7 @@ function who(){ try { return s(localStorage.getItem('grayco_user')) || 'office';
 function rowId(iv){ var l = (iv.payments || []).concat(iv.voidedPayments || []), n = l.length + 1, id = function(){ return 'LEFT-' + s(iv.id) + '-' + n; }; while (l.some(function(p){ return p && s(p.id) === id(); })) n++; return id(); }
 function close(iv, x){
   var p = now(iv), M = core(), a = x.amount == null ? p.left : r2(x.amount); if (p.done || !(a > 0) || !M || !M.withPayment) return {};
-  return M.withPayment(iv, { id: x.rowId || rowId(iv), amount: a, date: x.date || today(), method: x.method || 'check', checkNo: x.method && x.method !== 'check' ? '' : s(x.checkNo), ref: s(x.checkNo), by: s(x.by) || who(), at: x.at || new Date().toISOString(), source: 'check run' }) || {};
+  return M.withPayment(iv, Object.assign({ id: x.rowId || rowId(iv), amount: a, date: x.date || today(), method: x.method || 'check', checkNo: x.method && x.method !== 'check' ? '' : s(x.checkNo), ref: s(x.checkNo), by: s(x.by) || who(), at: x.at || new Date().toISOString(), source: 'check run' }, x.row)) || {};
 }
 function today(){ var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
 function dead(iv){ return !!iv && (iv.deleted === true || /^(void|voided|rejected|denied|cancell?ed)$/i.test(s(iv.status))); }
@@ -129,35 +129,40 @@ function settle(id, x){
   if (isChk && !pick) { var iv = find(id) || {}, sup = /^supplier$/i.test(s(iv.type)); pick = { id: 'CHK' + Date.now() + Math.random().toString(36).slice(2, 5), dir: 'out', isSub: !sup, subInvId: s(id), emp: s(sup ? iv.supplier || iv.vendor : iv.sub || iv.vendor), jobId: s(iv.pid), type: sup ? 'supplier bill' : 'sub invoice', ref: s(iv.invNum) ? 'Invoice ' + s(iv.invNum) : s(iv.desc), status: 'entered', createdAt: at, createdBy: by }; q.unshift(pick); l.push(pick); }
   keep(q.map(function(c){
     if (l.indexOf(c) < 0) return c;
-    if (c === pick) { used = Object.assign({}, c, { status: 'written', amount: x.amount, checkNo: s(x.checkNo) || s(c.checkNo), payDate: today(), writtenBy: by, writtenAt: at, updatedAt: at, billPay: x.rowId, writeId: x.writeId }); return used; }
+    if (c === pick) { used = Object.assign({}, c, { status: 'written', amount: x.amount, checkNo: s(x.checkNo) || s(c.checkNo), payDate: x.date || today(), writtenBy: by, writtenAt: at, updatedAt: at, billPay: x.rowId, writeId: x.writeId }, x.chk || {}); return used; }
     return Object.assign({}, c, { status: 'voided', voidNote: 'Not needed: the bill was paid ' + (isChk ? 'by another check' : 'by ' + x.method + (s(x.checkNo) ? ' ' + s(x.checkNo) : '')), updatedAt: at });
   }).slice(0, 500));
   if (used) try { localStorage.setItem(MINE, JSON.stringify([used].concat(mine()).slice(0, 60))); } catch (e) {}
   return used;
 }
 var BUSY = {};
+/* patch PAYFULL: x.date (the day on the check), x.row (what else is kept with the payment), x.chk (… with the check), x.fresh (a bill made with its check: nobody has it yet) */
+function begin(id, b){ var add = function(l){ l = Array.isArray(l) ? l : []; return l.some(function(p){ return p && s(p.id) === id; }) ? l : [b].concat(l); }; if (find(id)) return look(id); put(id, function(p){ return p; }); if (W._setInvoices) W._setInvoices(function(prev){ var next = add(prev); try { if (W.idbSet) W.idbSet('invs', next); } catch (e) {} return next; }); else if (W._crm) W._crm.invoices = add(W._crm.invoices);
+  var t0 = Date.now(); return new Promise(function(go){ (function again(){ var iv = find(id); if (iv) return go({ iv: iv }); if (Date.now() - t0 > 6000) return go({ error: 'The bill could not be saved. Nothing was recorded. Try again.' }); (W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout).call(W, again, 60); })(); }); }
 /* pay a bill: x = { shown (left as the list showed it), seen (the amount that was shown to be written), amount (less than what is left), checkNo, method, checkId, book, more (fields for the bill) } → { ok, amount, left } | { ok: false, error } */
 function pay(id, x){
   id = s(id); x = x || {}; if (BUSY[id]) return Promise.resolve({ ok: false, error: 'This bill is being saved. Wait a moment.' }); BUSY[id] = true;
-  return look(id, x.shown).then(function(r){
+  return (x.fresh ? begin(id, x.fresh) : look(id, x.shown)).then(function(r){
     if (r.error) return { ok: false, error: r.error };
     var iv = r.iv, p = now(iv), a = x.amount == null ? p.left : r2(x.amount), at = new Date().toISOString(), by = s(x.by) || who(), m = s(x.method) || 'check';
     if (x.seen != null && Math.abs(a - r2(x.seen)) > 0.004) return { ok: false, error: 'This bill changed: ' + money(a) + ' is to be paid now. Nothing was recorded. Open the list again.' };
     if (!(a > 0) || a > p.left + 0.004) return { ok: false, error: money(a) + ' is more than the ' + money(p.left) + ' that is left on this bill. Nothing was recorded.' };
     if (!x.anyway && !cleared(iv)) return { ok: false, error: NOTYET + '. Nothing was recorded.' };
+    var hd = W._gcSubPay && W._gcSubPay.hold ? W._gcSubPay.hold(iv, { method: m, anyway: !!x.anyway }) : null; if (hd) return { ok: false, error: hd.why + '. Nothing was recorded.', hold: hd };   /* patch PAYFULL: papers, a bank file that went out, a check that waits for its invoice */
     if (!core()) return { ok: false, error: 'The page is still loading. Nothing was recorded. Try again.' };
-    var P = { rowId: rowId(iv), amount: a, date: today(), checkNo: x.checkNo, method: m, by: by, at: at }, full = a >= p.left - 0.004, stamp = approved(iv) && !iv.approvedAt && iv.approved !== true ? { approved: true } : {};
+    var P = { rowId: rowId(iv), amount: a, date: s(x.date).slice(0, 10) || today(), row: x.row, checkNo: x.checkNo, method: m, by: by, at: at }, full = a >= p.left - 0.004, stamp = approved(iv) && !iv.approvedAt && iv.approved !== true ? { approved: true } : {};
     var more = Object.assign({}, stamp, full ? { checkNo: m === 'check' ? s(x.checkNo) : '', payRef: s(x.checkNo), paidVia: m, paidBy: by } : {}, x.more || {});
     put(id, function(b){ var f = close(b, P); return f.payments ? Object.assign({}, b, f, more, { updatedAt: at }) : b; });
     return landed(id, P.rowId, a).then(function(yes){
     if (!yes) return { ok: false, error: 'The payment could not be saved on the bill, so no check was recorded. Open the bill and look before you try again.' };
     /* a save that was already on its way with the bill as it was before may come in after this one: the payment stays (its row), its check number is put back */
     (W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout).call(W, function(){ var b = find(id), has = function(r){ return s(r && r.id) === P.rowId; }; if (b && (b.payments || []).some(has) && !(b.payments || []).filter(has)[0].editedAt && Object.keys(more).some(function(k){ return more[k] && !b[k]; })) put(id, function(z){ return Object.assign({}, z, more, { updatedAt: new Date().toISOString() }); }); }, 1500);
-    if (full) reg(regRow(Object.assign({}, iv, { paidDate: P.date }), true));
-    var c = settle(id, { rowId: P.rowId, amount: a, checkNo: x.checkNo, method: m, by: by, at: at, checkId: x.checkId, writeId: at + '-' + Math.random().toString(36).slice(2, 7) });
+    var pd = find(id) || iv, cks = (pd.payments || []).filter(function(y){ return y && s(y.id) !== 'PRIOR-' + id; }).map(function(y){ return { no: s(y.checkNo) || s(y.ref), date: s(y.date).slice(0, 10), amount: r2(y.amount), account: s(y.account) }; }), sofar = { paidSoFar: r2(now(pd).paid), checks: cks };   /* patch PAYFULL: the bill's own line in the register names every check; still one line per bill */
+    if (full) reg(Object.assign(regRow(Object.assign({}, iv, { paidDate: P.date }), true), sofar)); else reg(Object.assign(regRow(iv, false), sofar, { _sofar: 1 }));
+    var c = settle(id, { rowId: P.rowId, amount: a, checkNo: x.checkNo, method: m, by: by, at: at, checkId: x.checkId, date: P.date, chk: x.chk, writeId: at + '-' + Math.random().toString(36).slice(2, 7) });
     /* the list of checks paid out: the same payment has the same id on every computer. The register has the bill itself, so it is not posted there again, and it is nobody's commission */
     if (x.book) try { var L = JSON.parse(localStorage.getItem('gc_employee_payments') || '[]'), bid = 'PAY-' + P.rowId; if (!L.some(function(y){ return y && y.id === bid; })) { L.unshift({ id: bid, emp: s(c && c.emp) || s(iv.sub || iv.supplier || iv.vendor), amount: a, kind: s(c && c.type) || 'sub invoice', jobId: s(iv.pid), note: s(c && c.ref) + ' (check written)', date: P.date, by: by, checkNo: s(x.checkNo), subInvId: id }); localStorage.setItem('gc_employee_payments', JSON.stringify(L.slice(0, 1000))); } } catch (e) {}
-    return { ok: true, amount: a, left: r2(p.left - a), check: c && c.id };
+    return { ok: true, amount: a, left: r2(p.left - a), check: c && c.id, row: P.rowId };
     });
   }).then(function(r){ delete BUSY[id]; now.err = r.ok ? '' : r.error; fire(); return r; }, function(){ delete BUSY[id]; now.err = 'That did not work. Nothing was recorded.'; return { ok: false, error: now.err }; });
 }
@@ -175,9 +180,10 @@ function voided(c, why){
   if (queue().some(function(k){ return k && k.id !== c.id && s(k.billPay) === row && /^(written|signed)$/.test(s(k.status)); })) return false;   /* another check stands for this payment */
   var at = new Date().toISOString(), sup = /^supplier$/i.test(s(iv.type)), was = now(iv).done;
   put(id, function(b){ var f = M.withoutPayment(b, row, s(why) || 'Check voided'); if (!f) return b; if (f.status === 'sent') f.status = sup ? 'open' : approved(b) || b.approved === true ? 'approved' : 'sent'; return Object.assign({}, b, f, { checkNo: '', payRef: '', paidVia: '', updatedAt: at }); });
-  if (was) reg(Object.assign(regRow(iv, false), { _reopen: 1 }));   /* patch VOIDLINE: the bill's own line on the register says owed again */
+  var rest = (find(id) || iv), pr = (rest.payments || []).filter(function(y){ return y && s(y.id) !== row; }), sf = { paidSoFar: r2(pr.reduce(function(t, y){ return t + r2(y.amount); }, 0)), checks: pr.map(function(y){ return { no: s(y.checkNo) || s(y.ref), date: s(y.date).slice(0, 10), amount: r2(y.amount), account: s(y.account) }; }) };   /* patch PAYFULL */
+  reg(Object.assign(regRow(iv, false), sf, was ? { _reopen: 1 } : { _sofar: 1 }));   /* patch VOIDLINE: the bill's own line on the register says owed again */
   try { var L = JSON.parse(localStorage.getItem('gc_employee_payments') || '[]'), n = 0; L = L.map(function(y){ if (!y || y.id !== 'PAY-' + row || y.voided) return y; n++; return Object.assign({}, y, { voided: true, amountWas: y.amount, amount: 0, voidWhy: s(why), updatedAt: at }); }); if (n) localStorage.setItem('gc_employee_payments', JSON.stringify(L)); } catch (e) {}
-  fire(); return true;
+  if (W._gcOwnCheck) W._gcOwnCheck.after(id, s(why)); fire(); return true;   /* patch PAYFULL */
 }
 /* two computers wrote a check for the same payment before they knew of each other: one payment on the bill, and a person says which check it was */
 function twins(){
@@ -241,6 +247,7 @@ if (typeof document !== 'undefined' && document.addEventListener) document.addEv
 now.pay = pay; now.look = look; now.said = said; now.dead = dead; now.forBill = forBill; now.billOf = billOf; now.write = write; now.voided = voided; now.asks = asks; now.askBtn = askBtn; now.pick = pick; now.askVoid = askVoid; now.takeOff = takeOff; now.err = '';
 now.paid = function(id){ var iv = find(id); return !!iv && (now(iv).done || dead(iv)); };
 now.line = line; now.html = function(iv){ return html(line(iv)); }; now.box = html; now.find = find; now.approved = approved; now.cleared = cleared; now.close = close; now.stale = stale; now.say = say; now.check = check; now.draftAmount = draftAmount;
+now.win = win; now.SEL = SEL; now.queue = queue; now.keep = keep; now.put = put; now.reg = reg; now.regRow = regRow; now.fire = fire;   /* patch PAYFULL */
 now.RET = 'Only retainage is left. Use Pay now when it is released';
 W._gcPartPaid = now;
 })();

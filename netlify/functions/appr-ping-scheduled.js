@@ -10,6 +10,8 @@ exports.handler = async function(){
     /* LSAHOLD (owner 11/19): lead texts held after hours go out at 7:00 AM Central on the next open day — this 5-minute run sends them
        (the 10-minute bid-alerts run does too; each held text is taken once) */
     try { out.leadTexts = await require('./_lib/smsalert.js').flushHeld(); } catch (e) { out.leadTexts = { error: String(e && e.message || e).slice(0, 120) }; }
+    /* patch PAYFULL (owner 12/28): on the approval day of a payroll week, one app notice to each project manager whose sub bills wait for his yes */
+    try { out.subPayday = await require('./_lib/subpayday.js').run(); } catch (e) { out.subPayday = { error: String(e && e.message || e).slice(0, 120) }; }
     /* patch GCINVITE: a GC's new invitations to bid → one text to each Admin (quiet hours hold them; several → one text) */
     try { out.gcInvites = await require('./_lib/gcinvite.js').sweep(); } catch (e) { out.gcInvites = { error: String(e && e.message || e).slice(0, 120) }; }
     /* patch WELCOMEPROFILE: a new hire's profile not done 3 days after the welcome text → ONE Office To-Do (in the CRM only) */

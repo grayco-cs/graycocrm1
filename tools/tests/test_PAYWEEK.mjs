@@ -10,7 +10,7 @@ const { chromium } = createRequire(HARNESS)('playwright');
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_PAYWEEK.mjs <dir with index.html>'); process.exit(2); }
 const shared = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
-chromium.launch = async () => ({ newContext: o => shared.newContext(o), close: async () => {} });
+chromium.launch = async () => ({ newContext: o => shared.newContext(o), isConnected: () => shared.isConnected(), close: async () => {} });
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 300) : '')); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 600) : '')); } };
 const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const add = (d, k) => { const x = new Date(d); x.setDate(x.getDate() + k); return x; };

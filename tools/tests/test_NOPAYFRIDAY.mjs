@@ -21,7 +21,7 @@ const tryIt = (f, d) => { try { return f(); } catch (e) { return d === undefined
 
 const html = fs.readFileSync(BUILD + '/index.html', 'utf8');
 const PR = require(BUILD + '/netlify/functions/_lib/payreview.js');
-const SC = PR.sched({});
+const SC = PR.sched({ payPaidThrough: '2026-12-26' });   /* patch PAYREL (owner 12/28): the paydays are the 1st and the 15th; "biweekly payday" below = that calendar */
 const ID = d => d;
 const payday = d => PR.periodFor(SC, d, ID).payday;
 const add = (d, n) => PR.addDays(d, n);
@@ -62,10 +62,10 @@ function page(opts){
   W.__GC_PAY = { canSee: () => true, isAdmin: () => !!opts.admin, profiles: async () => [], saveProfiles: async () => true, settings: async () => ({}) };
   const ctx = vm.createContext(W);
   const run = (src, name) => { try { vm.runInContext(src, ctx, { filename: name }); return true; } catch (e) { out('    (' + name + ' did not run: ' + String(e && e.message || e).slice(0, 160) + ')'); return false; } };
-  run(fs.readFileSync(BUILD + '/payreview-core.js', 'utf8'), 'payreview-core.js');
+  run(fs.readFileSync(BUILD + '/paydays-core.js', 'utf8'), 'paydays-core.js'); run(fs.readFileSync(BUILD + '/payreview-core.js', 'utf8'), 'payreview-core.js');
   if (PAYRULES) run(PAYRULES, 'payrules');
   if (NPF) run(NPF, 'nopayfriday');
-  run(fs.readFileSync(BUILD + '/payreview-ui.js', 'utf8'), 'payreview-ui.js');
+  run(fs.readFileSync(BUILD + '/payreview-ui.js', 'utf8'), 'payreview-ui.js'); run(fs.readFileSync(BUILD + '/tools/oweonce_block.js', 'utf8'), 'oweonce');   /* patch PAYREL: the commission date is the payday of the 1st / 15th rule */
   return { W, store, dialogs, shown: () => shown };
 }
 const USERS = [{ id: 'U1', name: 'Pat Demo', role: 'Project Manager' }, { id: 'U2', name: 'Quin Demo', role: 'Project Manager' }, { id: 'U3', name: 'Ola Office', role: 'Office Manager' },
@@ -93,11 +93,11 @@ ok(onMon.payDate === payday(add(MON, 4)) && onMon.payDate !== add(MON, 4), 'B4 p
 ok(tryIt(() => W._gcAlwaysThisFriday('Pat Demo'), null) !== null && JSON.parse(pgA.store.gc_always_this_friday)['pat demo'] === true, 'B5 the stored setting is kept (archive, never purge) — it is only not read for staff');
 
 const SRV = require(BUILD + '/netlify/functions/_lib/payreview-srv.js');
-const p0 = PR.periodContaining(SC, THU);
+const p0 = PR.periodFor(SC, THU);
 const PMP = { name: 'Pat Demo', userId: 'U1', payType: 'salary_commission', annualSalary: 52000, period: 'biweekly', alwaysThisFriday: true };
-const dr = tryIt(() => SRV.buildDraft({ settings: {}, profiles: [Object.assign({}, PMP)], runs: [], users: [USERS[0]], lists: [], data: { projects: [], gc_always_this_friday: { 'pat demo': true } }, pays: [], plans: {}, tba: {}, paidLog: {} }, p0, THU + 'T12:00:00Z'));
+const dr = tryIt(() => SRV.buildDraft({ settings: { payPaidThrough: '2026-12-26' }, profiles: [Object.assign({}, PMP)], runs: [], users: [USERS[0]], lists: [], data: { projects: [], gc_always_this_friday: { 'pat demo': true } }, pays: [], plans: {}, tba: {}, paidLog: {} }, p0, THU + 'T12:00:00Z'));
 const drLine = (dr.lines || []).find(l => /Pat Demo/.test(l.name));
-ok(dr.payDate === p0.payday && dr.frequency === 'biweekly' && !!drLine && dow(p0.payday) === dow(PAYDAY), 'B6 server draft: the PM is on the biweekly draft, pay date ' + p0.payday + ' (the period\'s payday)', { payDate: dr.payDate, err: dr.error });
+ok(dr.payDate === p0.payday && dr.frequency === 'semimonthly' && !!drLine, 'B6 server draft: the PM is on the biweekly draft, pay date ' + p0.payday + ' (the period\'s payday)', { payDate: dr.payDate, err: dr.error });
 
 const tail = fs.readFileSync(BUILD + '/tools/pmpaycheck_tail.js', 'utf8').replace(/^<script>/, '').replace(/<\/script>\s*$/, '');
 const wPM = {}; tryIt(() => new Function('window', tail)(wPM), null);
@@ -117,11 +117,11 @@ const pmLine = (tail.match(/^.*NOPAYFRIDAY.*$/m) || [''])[0];
 ok(!!pmLine && html.includes(pmLine), 'B9 the PM pay check change is the same in the page and tools/pmpaycheck_tail.js');
 ok(/payday:\s*function\(d, prof\)/.test(tail) && /payday:\s*function\(d, prof\)/.test(html), 'B10 the page hands the PM pay check the biweekly pay calendar');
 
-const CF = require(BUILD + '/cashflow-core.js');
+const CF = require(BUILD + '/cashflow-core.js'); const PDS = (a, b) => { const o = []; for (let d = a; d <= b; d = add(d, 1)) if (payday(d) === d) o.push({ payday: d, weeks: 2 }); return o; };
 const T0 = add(THU, -3);
-const col = tryIt(() => CF.collect({ today: T0, payrollProfiles: [Object.assign({ id: 'pm1' }, PMP)] }, { payAnchor: () => payday(T0) }));
+const col = tryIt(() => CF.collect({ today: T0, payrollProfiles: [Object.assign({ id: 'pm1' }, PMP)] }, { payAnchor: () => payday(T0), paydays: PDS }));
 const est = (col.items || []).filter(i => i.cat === 'payroll' && String(i.key).indexOf('payest:pm1:') === 0).map(i => i.date);
-ok(est.length > 1 && est.every(d => payday(d) === d) && est.indexOf(OFF_FRI) < 0 && Math.round((Date.parse(est[1]) - Date.parse(est[0])) / 864e5) === 14, 'B11 cash forecast: the PM\'s pay is on the biweekly paydays only (never ' + OFF_FRI + ')', est.slice(0, 3));
+ok(est.length > 1 && est.every(d => payday(d) === d) && est.indexOf(OFF_FRI) < 0, 'B11 cash forecast: the PM\'s pay is on the real paydays only (never ' + OFF_FRI + ')', est.slice(0, 3));
 
 out('C. the admins\' one-time notice');
 const nf = W._gcNoPayFri || {};
@@ -144,7 +144,7 @@ ok(sub.payDate === add(MON, 4), 'D1 a sub bill (no person) in by Wednesday is pa
 const subThu = tryIt(() => W._gcCommissionPayDate(THU));
 ok(subThu.payDate === add(THU, 8), 'D2 a sub bill in Thursday waits for the next Wednesday and is paid the Friday after', subThu);
 ok(tryIt(() => W._gcAlwaysThisFriday('Acme Demo Subs'), false) === true, 'D3 a sub marked "always this Friday" still is');
-ok((html.match(/window\._gcAlwaysThisFriday && window\._gcAlwaysThisFriday\(inv\.sub\)/g) || []).length === 2 && (html.match(/window\._gcAlwaysThisFriday && window\._gcAlwaysThisFriday\(iv\.sub\)/g) || []).length === 1, 'D4 the sub pay rules that read it are untouched');
+ok((html.match(/window\._gcAlwaysThisFriday && window\._gcAlwaysThisFriday\(inv\.sub\)/g) || []).length === 1 && html.includes('W._gcAlwaysThisFriday(iv.sub)') && (html.match(/window\._gcAlwaysThisFriday && window\._gcAlwaysThisFriday\(iv\.sub\)/g) || []).length === 1, 'D4 the sub pay rules still read it (one of them is in the sub rule of PAYFULL now)');
 const c1099 = tryIt(() => W._gcCommissionPayDate(MON, 'Cy Contract'));
 ok(c1099.payDate === add(MON, 4), 'D5 a 1099 contractor keeps the weekly Friday', c1099);
 

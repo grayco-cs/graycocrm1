@@ -108,11 +108,11 @@ sub invoices and check-run settings the CRM already keeps; nothing new is stored
 **Pay schedule per sub.** This is the sub's existing pay terms on the sub record, set in the run's
 "Pay schedule per sub" table or on the sub itself:
 
-- **Weekly** (pay terms "Paid Friday (sub rule)", the default for new subs): approved invoices entered by Wednesday
-  are paid the Friday of the following week. An invoice entered Thursday goes one Friday later (owner 12/14, SUBREVIEW). Only an admin can move one invoice up to the same-week Friday (logged). An admin can change the cut-off day and
-  the pay day.
-- **Same as payroll (every 2 weeks)** (pay terms "Next pay run"): the sub's invoices are paid on the payroll pay
-  date instead.
+- **Payroll Fridays** (pay terms "Paid Friday (sub rule)", the default for new subs; "Same as payroll" is the same): In by Wednesday of a payroll week and approved by your project manager by Thursday: paid that Friday. Otherwise: the next payroll Friday.
+  The Fridays come from the payroll calendar (Payroll > Settings), with the same bank holiday rule. Only an admin can move one
+  invoice up (logged). An admin can change the cut-off day.
+  On the approval day of a payroll week the job's project manager gets one app notice, in the morning, with the subs whose bills wait
+  for his yes. The rule is one file: `netlify/functions/_lib/subpay.js` (`/subpay-core.js` is its copy for the page).
 - **Per invoice / manual** (new pay terms "Per invoice / manual"): the sub is never in a run. Use **Pay now**.
 - Any other terms a sub already has (Net 30 and so on) keep their own due date.
 

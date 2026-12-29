@@ -197,7 +197,7 @@ function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
    single row and the pieces wins, exactly as the CRM itself reads it. Cached 30 s. */
 let kvCache = null;
 function ATC(){ return require('../../autotakeoff-core.js'); }
-async function kvRead(keys){
+async function kvRead(keys, sure){   /* LEADVET: sure = a list that is only half there is an error, never a shorter list */
   keys = keys.filter(function(k){ return !ATC().isInternalKey(k); });   /* patch AUTOTAKEOFF: auto takeoffs / internal material lists are never read here */
   const want = [];
   keys.forEach(function(k){ want.push(k, k + '__manifest'); });
@@ -216,14 +216,16 @@ async function kvRead(keys){
       try {
         const names = []; for (let i = 0; i < Math.min(mv.count, 60); i++) names.push('"' + k + '__chunk' + i + '"');
         const rr = await fetch(sbUrl() + '/rest/v1/gc_kv?select=key,value&key=in.(' + names.join(',') + ')', { headers: H() });
+        if (sure && !rr.ok) throw new Error('gc_kv read ' + rr.status);
         if (rr.ok) {
           const parts = await rr.json(); const by = {};
           (Array.isArray(parts) ? parts : []).forEach(function(x){ by[x.key] = x.value; });
+          if (sure) for (let i = 0; i < Math.min(mv.count, 60); i++) if (!(k + '__chunk' + i in by)) throw new Error('gc_kv read: a part of ' + k + ' is missing');
           let all = [];
           for (let i = 0; i < mv.count; i++) all = all.concat(arr(by[k + '__chunk' + i]));
           if (all.length) val = all;
         }
-      } catch (e) {}
+      } catch (e) { if (sure) throw e; }
     }
     out[k] = (typeof val === 'string') ? (function(){ try { return JSON.parse(val); } catch (e) { return val; } })() : val;
     out[k] = ATC().stripInternal(out[k]);   /* patch AUTOTAKEOFF: internal-only fields never leave the CRM */
@@ -2746,9 +2748,12 @@ async function janReplay(item, now){
     let no = false; try { no = ph ? await SA._D.consentNo(ph) : false; } catch (e) {}
     if (no) return { ok: false, error: 'The customer declined texts — not sent.' };
     if (s(item.editedBy) && s(item.text)) q.set('Body', clip(s(item.text), 1500));
+    const vet = s(item.kind) === 'jan_lead_qualify_text' && ph ? require('./_lib/leadvet.js') : null;   /* patch LEADVET: a lead's first text — still needed? then its 24 hours start when it arrived */
+    if (vet) { const no1 = await vet.cardAsk(ph); if (no1) return { ok: false, expired: true, error: no1 }; }
     const r = await require('./_lib/custquiet.js').run('customer', function(){ return fetch('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(sid) + '/Messages.json', { method: 'POST',
-      headers: { Authorization: 'Basic ' + Buffer.from(sid + ':' + tok).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' }, body: q.toString() }); }, janPass(item));
+      headers: { Authorization: 'Basic ' + Buffer.from(sid + ':' + tok).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' }, body: q.toString() }); }, vet ? { answer: true, vet: 1 } : janPass(item));
     if (pzHeld(r)) return { ok: false, paused: true, error: 'Data-entry mode is on — not sent.' };
+    if (vet) { try { const h = require('./_lib/custquiet.js').heldOf(r), j = h ? {} : await r.clone().json(); await vet.cardSent(ph, { ok: !!r.ok, held: h, sid: r.ok && /^(SM|MM)/.test(s(j.sid)) && !limitSay(r) ? s(j.sid) : '', code: r.ok ? 0 : j.code }); } catch (e) {} }
     return r && r.ok ? { ok: true, via: 'text' } : { ok: false, error: limitSay(r) || 'The text did not go out (' + s(r && r.status) + ').' };
   }
   const key = s(process.env.RESEND_API_KEY); if (!key || mailOff()) return { ok: false, error: 'E-mail is not set up on Netlify (RESEND_API_KEY).' };

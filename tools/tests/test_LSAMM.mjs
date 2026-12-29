@@ -186,7 +186,7 @@ const PRIV = /Zelda|Quixote|zelda\.q|12 Elm|555-7\d{3}|9015557\d{3}/;
   world(); T = THU10; await arrive(lead('LI-m6', 5));
   r = await api('tok-mm', 'GET', { lsaleads: '1' });
   const row = (r.items || []).find(x => x.id === 'LI-m6') || {};
-  ok(r.__code === 200 && row.redacted && !row.name && !row.phone && row.last4 === '7006' && !PRIV.test(JSON.stringify(r.items)), 'the Marketing Manager\'s Google calls list is redacted (last 4 only)', r.items);
+  ok(r.__code === 200 && row.redacted && !row.name && row.phone === '9015557006' /* owner 12/24: he sees the number (LSASENDNOPH) */ && !PRIV.test(JSON.stringify(r.items).replace(/9015557006/g, '')), 'the Marketing Manager\'s Google calls list: the number, no name, address or e-mail', r.items);
   r = await api('tok-mm', 'POST', { lsamark: '1' }, { leadId: 'LI-m6', verdict: 'bad', reason: 'junk' });
   ok(r.__code === 403 && chk('LI-m6') === 'pending', 'in the CRM: 👎 bad → 403', r);
   r = await api('tok-mm', 'POST', { lsaassign: '1' }, { leadId: 'LI-m6', verdict: 'bad', reason: 'junk' });

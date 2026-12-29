@@ -5,7 +5,9 @@
    Pure: no I/O, no timers, no logging, no dates from the clock (the caller passes "today").
 
    THE OWNER'S DECISIONS (12/14) this file holds:
-   1. PAY FREQUENCY: EVERY 2 WEEKS (biweekly). The cut-off weekday stays (payrollSettings.weekStartDay / payLagDays — default work week
+   1. (patch PAYREL, owner 12/28: from Thu Dec 31, 2026 the paydays are the 1st and the 15th: _lib/paydays.js = /paydays-core.js. sched / periodAt /
+      periodFor / periodContaining / workweekOf / draftDue below ask that file. The 14-day calendar described here stays for the days before it.)
+      PAY FREQUENCY until Dec 24, 2026: EVERY 2 WEEKS (biweekly). The cut-off weekday stays (payrollSettings.weekStartDay / payLagDays — default work week
       Thursday–Wednesday, the Wednesday cut-off, paid that Friday). A period is 14 days = two 7-day work weeks; overtime is figured per
       work week (over 40 in that week), never over the 14 days. The FIRST PERIOD START DATE is an Admin setting
       (payrollSettings.payAnchorStart, Payroll → Settings); until an admin sets it, the default is the period that was current when this
@@ -44,7 +46,9 @@ function money(v){ var x = r2(v); return (x < 0 ? '-$' : '$') + Math.abs(x).toLo
 var DN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 var REF_DAY = '2026-12-14';   /* the day this was built: the default first period is the weekly period that was current then */
-var FREQ = 'biweekly', LEN = 14, PER_YEAR = 26;
+var OLD_FREQ = 'biweekly', LEN = 14, OLD_PER_YEAR = 26;
+var FREQ = 'semimonthly', PER_YEAR = 24, FIRST_PAY = '2026-12-31';   /* patch PAYREL: the first payday of the 1st / 15th rule */
+function PDY(){ return root ? root._gcPayDaysCore : require('./paydays.js'); }
 var END_MIN = 17 * 60;        /* 5:00 PM Central */
 var COMPANIES = [               /* the three LLCs (owner 12/14) — an admin enters each ADP company code */
   { id: 'construction', name: 'GrayCo Construction', coCode: '' },
@@ -68,38 +72,106 @@ function defaultAnchor(set){
   var w = weekly(set), pay = addDays(REF_DAY, (w.payDay - dow(REF_DAY) + 7) % 7), end = addDays(pay, -w.payLagDays);
   return addDays(end, -6);
 }
-/* sched(payrollSettings) → the company's biweekly schedule */
-function sched(set){
+/* the 14-day calendar of before (runs and days up to the payday of Dec 24, 2026) */
+function oldSched(set){
   set = set || {}; var w = weekly(set), a = d10(set.payAnchorStart), anchor = a || defaultAnchor(set);
   var ws = dow(anchor), end = (ws + 6) % 7, pay = (end + w.payLagDays) % 7;
-  return { freq: FREQ, len: LEN, perYear: PER_YEAR, anchor: anchor, anchorSet: !!a, confirmed: !!a && set.payAnchorConfirmed === true,
+  return { freq: OLD_FREQ, len: LEN, perYear: OLD_PER_YEAR, anchor: anchor, anchorSet: !!a, confirmed: !!a && set.payAnchorConfirmed === true,
     weekStartDay: ws, endDay: end, payLagDays: w.payLagDays, payDay: pay,
     label: 'Every 2 weeks — work weeks ' + DN[ws] + '–' + DN[end] + ', cut-off ' + DN[end] + ' 11:59 PM, paid ' + (w.payLagDays <= 3 ? 'that ' : 'the ') + DN[pay] + (w.payLagDays <= 3 ? '' : ' after'),
     note: !a ? 'First period start not set — using ' + anchor + ' (the period that was current on ' + REF_DAY + '). Confirm with ADP.' : (set.payAnchorConfirmed === true ? '' : 'Confirm the first period start date with ADP.') };
 }
 function adj(adjust, d){ try { return typeof adjust === 'function' ? (adjust(d) || d) : d; } catch (e) { return d; } }
 /* period k (0 = the one starting on the anchor) */
-function periodAt(sc, k, adjust){
+function oldAt(sc, k, adjust){
   var start = addDays(sc.anchor, k * LEN), end = addDays(start, LEN - 1), nominal = addDays(end, sc.payLagDays), payday = adj(adjust, nominal);
-  return { id: 'PR_' + start, k: k, start: start, end: end, nominal: nominal, payday: payday, frequency: FREQ, weeks: [start, addDays(start, 7)],
+  return { id: 'PR_' + start, k: k, start: start, end: end, nominal: nominal, payday: payday, frequency: OLD_FREQ, perYear: OLD_PER_YEAR, old: true, weeks: [start, addDays(start, 7)],
     draftDay: addDays(end, 1), label: start + ' → ' + end, moved: payday !== nominal };
 }
 /* the period whose hours include a day */
-function periodContaining(sc, day, adjust){ return periodAt(sc, Math.floor(between(sc.anchor, d10(day) || sc.anchor) / LEN), adjust); }
+function oldContaining(sc, day, adjust){ return oldAt(sc, Math.floor(between(sc.anchor, d10(day) || sc.anchor) / LEN), adjust); }
 /* the run paid on the first pay date on / after a day (the page's _gcPayPeriodFor: "on a Thursday: tomorrow's run") */
-function periodFor(sc, day, adjust){
+function oldFor(sc, day, adjust){
   day = d10(day) || sc.anchor;
-  var k = Math.ceil((between(sc.anchor, day) - (LEN - 1) - sc.payLagDays) / LEN), p = periodAt(sc, k, adjust);
-  if (p.payday < day) p = periodAt(sc, k + 1, adjust);
-  var back = periodAt(sc, k - 1, adjust); if (back.payday >= day) p = back;   /* a pay date moved earlier (holiday) */
+  var k = Math.ceil((between(sc.anchor, day) - (LEN - 1) - sc.payLagDays) / LEN), p = oldAt(sc, k, adjust);
+  if (p.payday < day) p = oldAt(sc, k + 1, adjust);
+  var back = oldAt(sc, k - 1, adjust); if (back.payday >= day) p = back;   /* a pay date moved earlier (holiday) */
   return p;
 }
-/* the start of the 7-day work week holding a day (overtime is per work week) */
-function workweekOf(sc, day){ return addDays(sc.anchor, 7 * Math.floor(between(sc.anchor, d10(day)) / 7)); }
-/* the server's draft: 6 AM Central or later on the day after a period's cut-off → that period (else null) */
-function draftDue(sc, today, hour, adjust){
-  var p = periodContaining(sc, addDays(today, -1), adjust);
-  return p.end === addDays(today, -1) && hour >= 6 ? p : null;
+/* ── patch PAYREL: THE PAYDAY RULE (paydays.js) under the names every caller knows ── */
+function sched(set){ var p = PDY().sched(set || {}); p.old = oldSched(set || {}); return p; }
+function scOf(sc){ return sc && sc.old ? sc : sched(sc); }
+function periodAt(sc, k){ return PDY().periodAt(scOf(sc), k); }
+/* the check paid on the first payday on / after a day. Up to Dec 24, 2026: the calendar of before */
+function periodFor(sc, day, adjust){
+  sc = scOf(sc); day = d10(day); if (!day) return PDY().periodFor(sc, '');
+  if (day < FIRST_PAY) { var o = oldFor(sc.old, day, adjust); if (o.payday >= day && o.payday < FIRST_PAY) return o; }
+  return PDY().periodFor(sc, day);
+}
+/* the check that pays a work day. A day of the calendar before, already paid: that old period */
+function periodContaining(sc, day, adjust){
+  sc = scOf(sc); day = d10(day);
+  if (day && !(sc.paidThrough && day > sc.paidThrough)) { var o = oldContaining(sc.old, day, adjust); if (o.payday < FIRST_PAY) return o; }
+  return PDY().periodContaining(sc, day);
+}
+/* the start of the work week holding a day (overtime is per work week): Sunday; the days paid before the new calendar keep their old week */
+function workweekOf(sc, day){
+  sc = scOf(sc); day = d10(day); if (!day) return '';
+  if (sc.paidThrough ? day <= sc.paidThrough : day < '2026-12-20') { var o = oldContaining(sc.old, day); if (o.payday < FIRST_PAY) return addDays(sc.old.anchor, 7 * Math.floor(between(sc.old.anchor, day) / 7)); }
+  return PDY().workweekOf(sc, day);
+}
+/* the server's draft: from the approval morning (6 AM Central) until the payday; the caller looks whether that check is there already */
+function draftDue(sc, today, hour){ return PDY().draftDue(scOf(sc), today, hour); }
+/* patch PAYREL: the days whose commission is on this check: turned in (paid by the customer, closed out) by the approval Wednesday, from the day
+   after the approval before. A period of the calendar before: its own days */
+function commissionWindow(sc, per){
+  if (!per || per.old || per.k == null || !per.approveDay) return { from: per ? per.start : '', to: per ? per.end : '' };
+  sc = scOf(sc); var b = per.k > 0 ? periodAt(sc, per.k - 1) : null;
+  return { from: b && b.start && !b.empty && !b.needs ? addDays(b.approveDay, 1) : per.start, to: per.approveDay };
+}
+/* patch PAYREL: ONE commission is paid ONE time. A commission check of that job and person (waiting or written), or the ledger → { amount, check } else null */
+function commissionCheck(jobId, person, ledger, queue){
+  var w = low(person), e = ledger && !Array.isArray(ledger) && ledger[jobId], hit = null;
+  if (Array.isArray(ledger) && ledger.map(s).indexOf(s(jobId)) >= 0) return { amount: 0, check: 'ledger' };
+  arr(queue).forEach(function(c){ if (hit || s(c.jobId || c.pid) !== s(jobId) || low(c.type) !== 'commission' || low(c.dir || 'out') !== 'out' || /void|denied|cancel|deleted/.test(low(c.status)) || c.dupOf || c.archived || (s(c.emp || c.payee) && low(c.emp || c.payee) !== w)) return; hit = { amount: r2(c.amount || c.amt), check: s(c.id) || 'check' }; });
+  if (hit || !e || typeof e !== 'object') return hit;
+  if (low(e.pm || e.who) === w && (n2(e.amount != null ? e.amount : e.amt) > 0 || e.paid)) return { amount: r2(e.amount != null ? e.amount : e.amt), check: s(e.checkId) || 'ledger' };
+  if (low(e.bringer) === w && n2(e.bringerAmount) > 0) return { amount: r2(e.bringerAmount), check: s(e.checkId2) || 'ledger' };
+  return e.paid && !(e.pm || e.who) ? { amount: 0, check: 'ledger' } : null;
+}
+/* the payroll run that has the commission of that job for that person (approved, paid or waiting) → the run, else null */
+function commissionRun(jobId, person, runs){
+  return arr(runs).filter(function(r){ return !/denied|void|deleted|cancel/.test(low(r.status)) && !(r.auto === true && low(r.status) === 'draft') && arr(r.lines).some(function(L){ return low(L.status) !== 'denied' && low(L.name) === low(person) && arr(L.comm && L.comm.jobs).some(function(j){ return s(j.job) === s(jobId) && Math.abs(n2(j.amount)) > 0.004; }); }); })[0] || null;
+}
+/* patch PAYREL: the same pay on two payrolls. run = the one about to be approved; runs = all. Who is on another APPROVED payroll of the same payday or the
+   same days with the same kind of pay → [{ name, what, run, payDate }]. A bonus, a reimbursement or a correction may come twice; hours from the clock
+   already leave out paid days. */
+function twice(run, runs, only){
+  var out = [], pd = d10(run && (run.payDate || run.payday)), a = d10(run && run.from), b = d10(run && run.to);
+  function live(L){ return L && low(L.status) !== 'denied' && n2(L.gross) > 0; }
+  function kinds(L){ var P = arr(L.grossParts), pt = low(L.payType), k = {}; P.forEach(function(p){ var l = s(p.label); if (/^salary/i.test(l)) k.salary = 1; else if (/^commission/i.test(l)) k.commission = 1; else if (/^day rate/i.test(l)) k.days = 1; });
+    if (!P.length) { if (pt === 'salary' || pt === 'salary_commission') k.salary = 1; if (pt === 'commission') k.commission = 1; if (pt === 'day_rate') k.days = 1; }
+    if (n2(L.hours) + n2(L.otHours) > 0 && pt === 'hourly') k.hours = 1; return k; }
+  arr(run && run.lines).forEach(function(L, i){
+    if (!live(L) || (only != null && i !== only)) return; var K = kinds(L);
+    arr(runs).forEach(function(r){
+      if (s(r.id) === s(run.id) || !/^(approved|paid)$/.test(low(r.status)) || r.noBooks || s(r.source) === 'paystub-entry') return;
+      var rp = d10(r.payDate || r.payday), ra = d10(r.from), rb = d10(r.to), sameDay = !!pd && rp === pd, days = !!(a && b && ra && rb && ra <= b && rb >= a); if (!sameDay && !days) return;
+      arr(r.lines).forEach(function(M){ if (!live(M) || !(s(M.empId) && s(M.empId) === s(L.empId) || low(M.name) === low(L.name))) return; var Q = kinds(M), w = [];
+        if (K.salary && Q.salary) w.push('salary'); if (K.days && Q.days && days) w.push('days'); if (K.hours && Q.hours && days && !L.clock) w.push('hours');
+        if (K.commission && Q.commission) { var J = arr(L.comm && L.comm.jobs), N = arr(M.comm && M.comm.jobs); if (J.length && N.length ? J.some(function(x){ return N.some(function(y){ return s(x.job) === s(y.job); }); }) && days : true) w.push('commission'); }
+        if (w.length && !out.some(function(x){ return x.name === s(L.name); })) out.push({ name: s(L.name), what: w.join(' and '), run: s(r.id), payDate: rp }); });
+    });
+  });
+  return out;
+}
+function twiceText(list){ return !list || !list.length ? '' : 'Not approved: ' + list.map(function(x){ return x.name + ' (' + x.what + ')'; }).join(', ') + (list.length === 1 ? ' is' : ' are') + ' already on the approved payroll of ' + PDY().nice(list[0].payDate) + '. Nobody is paid twice. Deny this one, or void the other one first.'; }
+/* checks a year of ONE check: the 1st / 15th paydays 24, a weekly 1099 run 52, a run of before its own length */
+function perYearOf(o){
+  o = o || {}; var f = low(o.frequency), a = d10(o.from), b = d10(o.to), pd = d10(o.payDate); if (f === 'weekly') return 52; if (f === FREQ) return PER_YEAR;
+  if (pd && pd < FIRST_PAY) return PDY().runPerYear(a, b) || 0;
+  if (pd ? PDY().isPayday(pd) : b && b > '2026-12-23') return PER_YEAR;
+  return PDY().runPerYear(a, b) || (pd ? PER_YEAR : 0);
 }
 
 /* ── PAYBIWEEKLY (owner 12/18): W-2 employees are ALWAYS paid every 2 weeks; weekly pay is for 1099 contractors only ─────────
@@ -114,6 +186,7 @@ function is1099(p){
 }
 function rawFreq(p){ p = p || {}; return low(p.period || p.frequency || p.payFreq).replace(/[^a-z]/g, ''); }
 function allowedFreqs(p){ return is1099(p) ? ['weekly', 'biweekly'] : ['biweekly']; }
+/* the word 'biweekly' on a person = "with the payroll" (kept: an old page left open rewrites any other word); the count comes from the calendar */
 function payFreqOf(p){ var f = rawFreq(p); return (f === 'weekly' && is1099(p)) ? 'weekly' : 'biweekly'; }
 /* a W-2 record that says weekly (or anything but every 2 weeks) → every 2 weeks. Returns true when it changed the record. */
 function fixFreq(p){
@@ -130,44 +203,25 @@ function normalizeFreqs(list){
   var out = arr(list).map(function(p){ var c = Object.assign({}, p), was = rawFreq(p); if (fixFreq(c) && was === 'weekly') fixed.push(s(p.name) || s(p.userId) || s(p.id)); return c; });
   return { list: out, fixed: fixed };
 }
-/* pay periods a year from a run's own dates (7 days → 52, 14 → 26), else 0 */
-function runPerYear(from, to){
-  var a = d10(from), b = d10(to); if (!a || !b || b < a) return 0;
-  var n = between(a, b) + 1; return n >= 6 && n <= 8 ? 52 : n >= 13 && n <= 15 ? 26 : 0;
-}
+/* checks a year of a run: its own word or pay date (perYearOf); from its dates alone 7 days → 52, 14 → 26 as before, else 0 */
+function runPerYear(from, to, which, payDate){ return which || payDate ? perYearOf({ from: from, to: to, frequency: which && typeof which === 'object' ? which.frequency : which, payDate: payDate }) : PDY().runPerYear(from, to); }
 
 /* ── hours: regular vs overtime per work week (the page's hoursFor / weekSplit rules, PAYEM + CERTROLE) ─────────────── */
 function minutes(t){ var a = s(t).split(':'); return (+a[0] || 0) * 60 + (+a[1] || 0); }
-function rowHours(r){
-  if (!r || !s(r.clockIn) || !s(r.clockOut)) return 0;
-  var m = minutes(r.clockOut) - minutes(r.clockIn); if (m <= 0 && r.emergency) m += 1440; if (m <= 0) return 0;
-  var h = m / 60 - (n2(r.breakMins) > 0 ? n2(r.breakMins) / 60 : 0); return h > 0 ? h : 0;
-}
+function X(){ return root ? root._gcPayExactCore : require('./payexact.js'); }   /* patch PAYEXACT: the one payroll rule reads every punch */
+function rowHours(r){ var x = X().read(r || {}); return x.state === 'ok' ? x.mins / 60 : 0; }
 function weekSplit(total, emerg, otAfter){
   total = Math.max(0, n2(total)); otAfter = n2(otAfter) || 40;
   var em = Math.min(total, Math.max(0, n2(emerg))), over = Math.max(0, total - otAfter), prem = Math.min(total, em + over);
   return { total: r2(total), straight: r2(total - prem), em: r2(em), ot: r2(prem - em), premium: r2(prem), over: r2(over) };
 }
-/* one person's time-clock rows in a period → { reg, ot (all 1.5× hours), em, otOnly, cls, total, weeks, open } */
+/* one person's time-clock rows in a period → { reg, ot (all 1.5× hours), em, otOnly, cls, total, weeks, open } — patch PAYEXACT: the one payroll rule */
 function hours(sc, rows, from, to, otAfter){
-  var byWeek = {}, emWeek = {}, clWeek = {}, open = 0;
-  arr(rows).forEach(function(r){
-    var d = d10(r.date); if (!d || d < from || d > to || r.payroll === false) return;
-    if (s(r.clockIn) && !s(r.clockOut)) { open++; return; }
-    var h = rowHours(r); if (h <= 0) return;
-    var wk = workweekOf(sc, d); byWeek[wk] = (byWeek[wk] || 0) + h;
-    if (r.code === 'reqclass' || r.code === 'training') { clWeek[wk] = (clWeek[wk] || 0) + h; return; }
-    if (r.emergency) emWeek[wk] = (emWeek[wk] || 0) + h;
-  });
-  var reg = 0, ot = 0, em = 0, cls = 0, weeks = [];
-  Object.keys(byWeek).sort().forEach(function(wk){
-    var x = weekSplit(byWeek[wk], emWeek[wk] || 0, otAfter), c = Math.min(r2(clWeek[wk] || 0), x.straight);
-    reg += x.straight - c; cls += c; ot += x.premium; em += x.em;
-    weeks.push({ week: wk, total: x.total, reg: r2(x.straight - c), cls: r2(c), ot: x.premium, em: x.em, otOnly: x.ot });
-  });
-  return { reg: r2(reg), cls: r2(cls), ot: r2(ot), em: r2(em), otOnly: r2(ot - em), total: r2(reg + cls + ot), weeks: weeks, open: open };
+  var h = X().hours({ rows: rows, from: from, to: to, weekStartDay: dow(workweekOf(sc, from)), otAfter: otAfter }), cls = h.cls;
+  return { reg: r2(h.total - h.ot - cls), cls: cls, ot: h.ot, em: h.em, otOnly: h.otOnly, total: h.total, open: h.open.length + h.needs.length,
+    weeks: h.weeks.map(function(w){ return { week: w.week, total: w.total, reg: r2(w.total - w.ot - w.cls), cls: w.cls, ot: w.ot, em: w.em, otOnly: w.otOnly }; }) };
 }
-/* the rate in effect on a day (prof.rateHistory: the newest rate is on the profile; a period is paid at its LAST day's rate) */
+/* the rate in effect on a day (prof.rateHistory: the newest rate is on the profile). Hourly pay uses the rate of each day worked (payexact.js); a salary the one of the period's last day */
 function rateAsOf(prof, field, date){
   var cur = n2(prof && prof[field]), d = d10(date), hist = arr(prof && prof.rateHistory);
   var later = hist.filter(function(e){ return e.field === field && s(e.effective).slice(0, 10) > d; }).sort(function(a, b){ return s(a.effective).localeCompare(s(b.effective)); });
@@ -450,8 +504,8 @@ function paidCloseout(p, mo, f, lastPay, picked, now){
   /* r294: the Central day of the last payment (a payment at 8 PM Chicago is that day's money, not tomorrow's UTC day) */
   var ct = function(v){ v = s(v); if (!/T\d/.test(v)) return d10(v); var t = Date.parse(v); if (!isFinite(t)) return d10(v);
     try { var c = new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); if (/^\d{4}-\d{2}-\d{2}$/.test(c)) return c; } catch (e) {} return d10(v); };
-  var day = ct(lp) || ct(now);
-  return { ok: true, paidDay: day, patch: { status: 'completed', completionDate: p.completionDate || day, completedAt: p.completedAt || now, completedBy: 'Paid in full', completedByRole: 'paid',
+  var day = d10(f && f.paidDay) || ct(lp) || ct(now), end = d10(p.completionDate) || day;   /* patch YEARBACK: the day on the check, not the day it was typed in */
+  return { ok: true, paidDay: day, patch: { status: 'completed', completionDate: p.completionDate || day, completedAt: p.completedAt || (end < ct(now) ? end + 'T18:00:00.000Z' : now), completedBy: 'Paid in full', completedByRole: 'paid',
     paidInFull: true, paidInFullAt: day, pmCloseout: { how: 'paid', at: day, by: 'Paid in full', pm: pmNameOf(p), stampedAt: now }, closeoutWaiting: null, closeoutAsk: null, closeoutReady: null,
     closeoutLog: logLine(p, { at: now, by: 'Paid in full', what: 'every customer invoice paid in full (' + day + ') — Completed, no closeout tap needed' }) } };
 }
@@ -503,8 +557,15 @@ function snapRow(L){
   return { key: s(L.empId || L.userId || L.name), empId: s(L.empId || L.userId), name: s(L.name), payType: pt,
     regHours: pt === 'hourly' ? r2(L.hours) : 0, otHours: pt === 'hourly' ? r2(L.otHours) : 0, rate: r2(L.rate), emHours: r2(L.emHours), clsHours: r2(L.clsHours),
     days: pt === 'day_rate' ? r2(L.dayCount) : 0, dayAmount: pt === 'day_rate' ? part(L, /^Day rate/) : 0,
-    salary: part(L, /^Salary/), commission: part(L, /^Commission/), bonus: r2(n2(L.pmBonus) + part(L, /^Bonus$/)), reimbursement: r2(L.reimbursement),
-    gross: r2(L.gross), taxType: s(L.taxType) };
+    salary: part(L, /^Salary/), commission: part(L, /^Commission/), correction: part(L, /^Correction /), rates: pt === 'hourly' && arr(L.rates).length > 1 ? arr(L.rates).map(function(x){ return { rate: r2(x.rate), hours: r2(x.hours) }; }) : [],   /* patch PAYFULL */
+    bonus: r2(n2(L.pmBonus) + part(L, /^Bonus$/)), reimbursement: r2(L.reimbursement),
+    gross: r2(L.gross), taxType: s(L.taxType), payNote: payNote(L) };
+}
+/* patch PAYEXACT: what the hours columns cannot say: a correction of a paid week, two rates in one period (the note column of the ADP sheet) */
+function payNote(L){
+  var out = arr(L.corrections).map(function(c){ return 'Correction ' + s(c.from) + ' to ' + s(c.to) + ': ' + money(c.amount) + ' (in the gross)'; });
+  if (arr(L.rates).length > 1) out.push('Two rates: ' + arr(L.rates).map(function(x){ return n2(x.hours).toFixed(2) + ' h at ' + money(x.rate); }).join(', '));
+  return out.join('. ');
 }
 /* the snapshot taken when a run is approved (never rebuilt; a re-approval after an edit takes a new one) */
 function snapshot(run){
@@ -517,12 +578,26 @@ function approvedRunFor(runs, per){
   return arr(runs).filter(function(r){ return /^(approved|paid)$/.test(s(r.status)) && ((d10(r.from) === per.start && d10(r.to) === per.end) || d10(r.payDate) === d10(per.payDate || per.payday)); })
     .sort(function(a, b){ return s(b.approvedAt).localeCompare(s(a.approvedAt)); })[0] || null;
 }
+/* patch PAYFULL: every approved run of a period, newest approval first (one check can be approved on its own) */
+function ofPeriod(r, per){ return (d10(r.from) === per.start && d10(r.to) === per.end) || d10(r.payDate) === d10(per.payDate || per.payday); }
+function approvedRunsFor(runs, per){
+  return arr(runs).filter(function(r){ return r && /^(approved|paid)$/.test(s(r.status)) && !r.noBooks && s(r.source) !== 'paystub-entry' && ofPeriod(r, per); })
+    .sort(function(a, b){ return s(b.approvedAt).localeCompare(s(a.approvedAt)); });
+}
+/* who of this period still waits for an approval (their pay is not on the ADP sheet yet) */
+function waitingFor(runs, per, have){
+  var out = [];
+  arr(runs).forEach(function(r){ if (!r || low(r.status) !== 'pending' || !ofPeriod(r, per)) return;
+    arr(r.lines).forEach(function(L){ if (!L || low(L.status) === 'denied' || low(L.taxType) === '1099' || /^(contractor_1099|owner_draw)$/.test(low(L.payType)) || !(n2(L.gross) > 0)) return;
+      if ((have || {})[low(L.name)] || out.indexOf(s(L.name)) >= 0) return; out.push(s(L.name)); }); });
+  return out;
+}
 /* ADP sheet rows from a snapshot (the shape the ADP hand-off already uses) — the snapshot's numbers, as approved */
 function adpRows(snap, cfg){
   cfg = cfg || {}; var fileNos = cfg.fileNos || {};
   return arr(snap && snap.rows).map(function(r){
     var is1099 = r.payType === 'contractor_1099' || r.taxType === '1099';
-    var row = Object.assign({}, r, { fileNo: s(fileNos[r.key]), notes: '', include: !(is1099 || r.payType === 'owner_draw'), edit: {}, fromRun: s(snap.runId) });
+    var row = Object.assign({}, r, { fileNo: s(fileNos[r.key]), notes: s(r.payNote), include: !(is1099 || r.payType === 'owner_draw'), edit: {}, fromRun: s(snap.runId) });
     if (is1099) row.why = '1099 — paid as a vendor, not through ADP payroll';
     if (r.payType === 'owner_draw') row.why = 'Owner draw — not ADP payroll';
     return row;
@@ -572,11 +647,12 @@ function payOnly(c, jobs){
 }
 
 var API = { REF_DAY: REF_DAY, FREQ: FREQ, LEN: LEN, PER_YEAR: PER_YEAR, END_MIN: END_MIN, COMPANIES: COMPANIES, COMPANY_RULE: COMPANY_RULE,
+  commissionWindow: commissionWindow, commissionCheck: commissionCheck, commissionRun: commissionRun, twice: twice, twiceText: twiceText, perYearOf: perYearOf, oldSched: oldSched, FIRST_PAY: FIRST_PAY,   /* patch PAYREL */
   weekly: weekly, defaultAnchor: defaultAnchor, sched: sched, periodAt: periodAt, periodFor: periodFor, periodContaining: periodContaining, workweekOf: workweekOf, draftDue: draftDue,
   rowHours: rowHours, weekSplit: weekSplit, hours: hours, rateAsOf: rateAsOf, forgotOut: forgotOut, hm: hm,
   contractComms: contractComms, commissionSource: commissionSource, companyTiming: companyTiming, contractNote: contractNote, withCompanyRule: withCompanyRule,
   jobStructure: jobStructure, commissionPayable: commissionPayable, commissionPlan: commissionPlan, payOnly: payOnly, CONTRACT_HIDDEN: CONTRACT_HIDDEN,
-  snapRow: snapRow, snapshot: snapshot, approvedRunFor: approvedRunFor, adpRows: adpRows, snapshotStale: snapshotStale, companies: companies, splitByCompany: splitByCompany,
+  snapRow: snapRow, snapshot: snapshot, approvedRunFor: approvedRunFor, approvedRunsFor: approvedRunsFor, waitingFor: waitingFor, adpRows: adpRows, snapshotStale: snapshotStale, companies: companies, splitByCompany: splitByCompany,
   addDays: addDays, dow: dow, money: money,
   is1099: is1099, payFreqOf: payFreqOf, allowedFreqs: allowedFreqs, fixFreq: fixFreq, normalizeFreqs: normalizeFreqs, runPerYear: runPerYear,   /* PAYBIWEEKLY */
   PM_GATE_START: PM_GATE_START, WAIT_PM: WAIT_PM, isDone: isDone, isJobPm: isJobPm, closerPm: closerPm, pmRole: pmRole, pmNameOf: pmNameOf, pmCloseoutAt: pmCloseoutAt, payTurnInAt: payTurnInAt, closeoutChecklist: closeoutChecklist, closeoutMissing: closeoutMissing, closeoutBlocking: closeoutBlocking, closeoutPapers: closeoutPapers, CO_PAPERS: CO_PAPERS,

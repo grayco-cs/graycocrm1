@@ -131,6 +131,7 @@ function bankFile(run, invs){
   arr(run && run.lines).forEach(function(l){
     var iv = byId[s(l.id)];
     if (!iv || !approvedInv(iv) || isPaid(iv)) { left.push({ sub: s(l.sub), amt: r2(l.amt), why: !iv ? 'bill not found' : isPaid(iv) ? 'already paid' : 'not approved yet' }); return; }
+    var hd = W && W._gcSubPay && W._gcSubPay.hold ? W._gcSubPay.hold(iv, { run: s(run.date), method: 'bank' }) : null; if (hd) { left.push({ sub: s(l.sub), amt: r2(l.amt), why: hd.why }); return; }   /* patch PAYFULL: the same answer as the pay lists */
     var gross = r2(iv.amt != null ? iv.amt : l.amt), ret = r2(iv.retainage), net = iv.netPayable != null && s(iv.netPayable) !== '' ? r2(iv.netPayable) : r2(gross - ret), pp = W && W._gcPartPaid ? W._gcPartPaid(iv) : null;
     if (pp && pp.part) { net = r2(net - pp.paid); gross = pp.left; }   /* patch PARTPAID: what was paid before is not paid again */
     if (!(net > 0)) { left.push({ sub: s(l.sub), amt: gross, why: 'nothing owed now (retainage)' }); return; }

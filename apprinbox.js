@@ -211,6 +211,7 @@ function cardHtml(c){
   h += '<div class="ib-ct">' + esc(c.title) + '</div>' + (c.sub ? '<div class="ib-cs">' + esc(c.sub) + '</div>' : '');
   h += '<div class="ib-m">' + riskChip(c.risk) + (c.riskWhy ? '<span class="ib-g">' + esc(c.riskWhy) + '</span>' : '') + (c.amount ? '<span class="ib-g">' + esc(money(c.amount)) + '</span>' : '') + (c.waitH != null ? '<span class="ib-g">' + esc(waited(c.waitH)) + '</span>' : '') + (c.held ? '<span class="ib-g">⏸ on hold</span>' : '') + (c.coverFor ? '<span class="ib-g">covering for ' + esc(c.coverFor) + '</span>' : '') + (S.tab === 'all' && c.mine === false ? '<span class="ib-g">waits on someone else</span>' : '') + '</div>';
   if (c.nudge) return h + nudgeBtns(c) + '</div>';   /* NUDGEPM */
+  if (c.lsa24) return h + lsaHtml(c) + '</div>';   /* patch LSASENDNOPH: a Google lead nobody took in 24 hours */
   if (c.notice) return h + noticeHtml(c) + '</div>';   /* patch COMPNOTICE */
   h += '<div class="ib-on"><b>On approve:</b> ' + esc(c.onApprove) + (c.where ? ' · <span style="color:#6b7280">in ' + esc(c.where) + '</span>' : '') + '</div>';
   h += holdHtml(c) + (c.madeBy ? '<div class="ib-made" data-ib-made>' + esc(c.madeBy) + '</div>' : '');   /* patch CARDSRC */
@@ -255,6 +256,13 @@ function releaseHold(c){
     .then(function(r){ return r.json().catch(function(){ return {}; }); }, function(){ return { error: 'No internet' }; })
     .then(function(j){ if (!j || !j.ok) { toast('Not released: ' + s(j && j.error || 'try again')); return; } toast('Hold released — nothing was sent. It still needs Approve.'); load(); });
 }
+/* patch LSASENDNOPH: ▶ Hear the call · 📤 Send to <name> · 👍 / 👎 (the page's own block does it: tools/lsasend_ui.js); 📄 opens the lead */
+function lsaHtml(c){
+  var G = W._gcLsaSend, h = ''; try { h = G && G.card24 ? G.card24(c.lsa24, c.key) : ''; } catch (e) { warn(e); }
+  return h + '<div class="ib-bs"><button type="button" class="ib-btn" data-ib-open="' + esc(c.key) + '">📄 Open the lead</button></div>';
+}
+function goneCard(key, back){ if (back) delete S.gone[key]; else S.gone[key] = true; paint(); ST2(load, 1500); }
+function ST2(f, ms){ W.setTimeout(f, ms); }
 /* NUDGEPM: a 🔔 nudge about a lead (netlify/functions/_lib/leadnudge.js) — 📞 Call / ✓ Mark contacted / Open, no approve wording */
 function nudgeBtns(c){
   var n = c.nudge || {}, ph = s(n.phone).replace(/\D/g, '');
@@ -334,7 +342,7 @@ function paint(){
   else if (S.err) h += '<div class="ib-empty" style="color:#b91c1c">' + esc(S.err) + '</div>';
   else {
     h += '<div class="ib-f">' + [['all', 'All (' + l.length + ')'], ['high', 'High (' + cnt('high') + ')'], ['medium', 'Medium (' + cnt('medium') + ')'], ['low', 'Low (' + cnt('low') + ')']].map(function(x){ return '<button type="button" class="ib-chip' + (S.risk === x[0] ? ' on' : '') + '" data-ib-risk="' + x[0] + '">' + esc(x[1]) + '</button>'; }).join('') + '</div>';
-    if (nb && S.tab === 'mine') h += '<div class="ib-batch"><span>Low risk only: reminders, confirmations, welcome notices. You see the list first.</span><button type="button" class="ib-btn go" data-ib-batch>Approve all low-risk (' + nb + ')</button></div>';
+    if (nb && S.tab === 'mine') h += '<div class="ib-batch"><span>Low risk only, nothing that goes to a customer or a sub. You see the list first.</span><button type="button" class="ib-btn go" data-ib-batch>Approve all low-risk (' + nb + ')</button></div>';
     h += shown.length ? shown.map(cardHtml).join('') : '<div class="ib-empty">' + (S.job ? '✅ Nothing waiting on this job.' : '✅ Nothing waiting here.') + '</div>';
   }
   h += '</div></div>' + sheetHtml();
@@ -392,5 +400,5 @@ W.addEventListener('hashchange', readHash);
 D.addEventListener('click', function(e){ var b = e.target && e.target.closest ? e.target.closest('[data-gc-inbox-open]') : null; if (b) { e.preventDefault(); open(''); } });
 if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', function(){ readHash(); later(flush, 3000); }); else { readHash(); later(flush, 3000); }
 
-W._gcInbox = { open: open, close: close, state: function(){ return S; }, report: report, UNDO_MS: UNDO_MS };
+W._gcInbox = { open: open, close: close, gone: goneCard, state: function(){ return S; }, report: report, UNDO_MS: UNDO_MS };
 })();

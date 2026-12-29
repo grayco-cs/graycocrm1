@@ -18,7 +18,7 @@ function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function arr(v){ return Array.isArray(v) ? v.filter(x => x && typeof x === 'object') : []; }
 function digits(v){ return s(v).replace(/\D/g, ''); }
-function phone10(v){ const d = digits(v); return d.length >= 10 ? d.slice(-10) : ''; }
+function phone10(v){ if (/(?:ext(?:ension)?\.?|x|#)\s*\d{1,8}\s*$/i.test(s(v))) return ''; const d = digits(v); return d.length >= 10 ? d.slice(-10) : ''; }   /* patch LSAEXT: a number with an extension: its last 10 digits are somebody else's phone */
 const SUF = { street: 1, st: 1, avenue: 1, ave: 1, av: 1, road: 1, rd: 1, drive: 1, dr: 1, lane: 1, ln: 1, court: 1, ct: 1, cove: 1, cv: 1, boulevard: 1, blvd: 1,
   place: 1, pl: 1, way: 1, circle: 1, cir: 1, parkway: 1, pkwy: 1, highway: 1, hwy: 1, trail: 1, trl: 1, terrace: 1, ter: 1, loop: 1, run: 0 };
 const DIR = { n: 1, s: 1, e: 1, w: 1, north: 1, south: 1, east: 1, west: 1, ne: 1, nw: 1, se: 1, sw: 1 };

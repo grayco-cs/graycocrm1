@@ -6,6 +6,7 @@
 import sys
 path = sys.argv[1] if len(sys.argv) > 1 else 'index.html'
 src = open(path, encoding='utf-8', newline='').read(); src0 = src
+if 'patch NOBLIND' in src and '__GC_PATCH_IFSAME__' in src: print('already patched'); sys.exit(0)   # patch NOBLIND came later and changed three of these places
 def once(old, new):
     global src
     if new in src: return

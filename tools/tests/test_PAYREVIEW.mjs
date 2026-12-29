@@ -29,15 +29,16 @@ const PP = require(BUILD + '/netlify/functions/_lib/payplan.js');
 
 console.log('A. the rules');
 ok(fs.readFileSync(BUILD + '/payreview-core.js', 'utf8') === fs.readFileSync(BUILD + '/netlify/functions/_lib/payreview.js', 'utf8'), 'the page and the server use the same rules file');
+/* patch PAYREL (owner 12/28): the paydays are the 1st and the 15th, work weeks Sunday to Saturday, approved the Wednesday before; "Paid through" has no default */
 let sc = PR.sched({});
-ok(sc.freq === 'biweekly' && sc.anchor === '2026-12-10' && !sc.anchorSet && /Confirm with ADP/.test(sc.note) && sc.endDay === 3, 'default: every 2 weeks from Thu 12/10 (the period current on 12/14), Wednesday cut-off, "confirm with ADP"', sc);
-let p = PR.periodFor(sc, '2026-12-14', PD.adjust);
-ok(p.start === '2026-12-10' && p.end === '2026-12-23' && p.nominal === '2026-12-25' && p.payday === '2026-12-24', '14-day period 12/10 → 12/23, paid Thu 12/24 (Christmas moves it a day earlier)', p);
-ok(PR.periodFor(sc, '2026-12-26', PD.adjust).start === '2026-12-24' && PR.periodContaining(sc, '2027-01-06').end === '2027-01-06', 'the next period starts 12/24; 1/6 is its cut-off');
-ok(PR.sched({ payAnchorStart: '2027-01-01', payAnchorConfirmed: true }).confirmed && PR.sched({ payAnchorStart: '2027-01-01' }).weekStartDay === 5, 'an admin anchor sets the work week (and "confirmed with ADP")');
-ok(!!PR.draftDue(sc, '2026-12-24', 6, PD.adjust) && !PR.draftDue(sc, '2026-12-24', 5) && !PR.draftDue(sc, '2026-12-17', 9), 'the draft is due at 6 AM the day after the cut-off (not before, not the in-between Thursday)');
-const days = ['2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13'].map((d, i) => ({ id: 't' + i, date: d, clockIn: '06:00', clockOut: '18:00' })).concat([{ id: 't9', date: '2026-12-17', clockIn: '07:00', clockOut: '15:00' }]);
-let h = PR.hours(sc, days, '2026-12-10', '2026-12-23', 40);
+ok(sc.freq === 'semimonthly' && sc.perYear === 24 && sc.needs && PR.sched({ payAnchorStart: '2026-12-10', payAnchorConfirmed: true }).needs, 'no "Paid through" yet: it is asked for, the old first-period date does not stand in for it', sc);
+sc = PR.sched({ payPaidThrough: '2026-12-12' });
+let p = PR.periodFor(sc, '2026-12-29', PD.adjust);
+ok(!sc.needs && p.start === '2026-12-13' && p.end === '2026-12-26' && p.nominal === '2027-01-01' && p.payday === '2026-12-31' && p.approveDay === '2026-12-30' && p.adpDay === '2026-12-30', 'paid through Sat 12/12 → 12/13 to 12/26, paid Thu 12/31 (New Year moves it), approved and sent Wed 12/30', p);
+const p2 = PR.periodFor(sc, '2027-01-04', PD.adjust); ok(p2.start === '2026-12-27' && p2.end === '2027-01-09' && p2.payday === '2027-01-15', 'the next one: 12/27 to 1/9, paid Fri 1/15', p2);
+ok(!!PR.draftDue(sc, '2026-12-30', 6, PD.adjust) && !PR.draftDue(sc, '2026-12-30', 5) && !PR.draftDue(sc, '2026-12-23', 9) && !PR.draftDue(PR.sched({}), '2026-12-30', 9), 'the draft is due at 6 AM on the approval Wednesday (not before, not the Wednesday between, not without "Paid through")');
+const days = ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17'].map((d, i) => ({ id: 't' + i, date: d, clockIn: '06:00', clockOut: '18:00' })).concat([{ id: 't9', date: '2026-12-21', clockIn: '07:00', clockOut: '15:00' }]);
+let h = PR.hours(sc, days, '2026-12-13', '2026-12-26', 40);
 ok(h.reg === 48 && h.ot === 8 && h.weeks.length === 2, 'overtime per WORK WEEK: 48 h + 8 h → 8 OT (not 16 over the 14 days)', h);
 ok(PR.forgotOut({ date: '2026-12-14', clockIn: '07:00' }, 960, '2026-12-14', 1051, 30).out === '17:00', 'no activity after 5 PM → out at 5:00 PM');
 ok(PR.forgotOut({ date: '2026-12-14', clockIn: '07:00' }, 960, '2026-12-14', 1035, 30) === null, '…decided only once the idle minutes after 5 PM passed');
@@ -63,26 +64,27 @@ ok(snap.rows.length === 1 && snap.rows[0].regHours === 70 && !('net' in snap.row
 console.log('B. the server draft');
 const SRV = require(BUILD + '/netlify/functions/_lib/payreview-srv.js');
 const STORE = new Map(), CARDS = [];
-const KV = { payrollSettings: {}, payrollRuns: [],
+const KV = { payrollSettings: { payPaidThrough: '2026-12-12' }, payrollRuns: [],
   payrollProfiles: [{ id: 'P-crew', userId: 'P-crew', name: 'Casey Crew', payType: 'hourly', hourlyRate: 20, otAfter: 40, active: true },
     { id: 'P-sal', userId: 'P-sal', name: 'Sally Salary', payType: 'salary', annualSalary: 52000, active: true },
     { id: 'P-rate', userId: 'P-rate', name: 'Ray Norate', payType: 'hourly', active: true }],
   timesheets: days.map(d => Object.assign({ user: 'Casey Crew' }, d)), users: [], gc_commission_paid: {} };
-Object.assign(SRV.D, { now: () => Date.parse('2026-12-24T12:30:00Z'), kv: async keys => Object.fromEntries(keys.map(k => [k, JSON.parse(JSON.stringify(KV[k] === undefined ? null : KV[k]))])),
+Object.assign(SRV.D, { now: () => Date.parse('2026-12-30T12:30:00Z'), kv: async keys => Object.fromEntries(keys.map(k => [k, JSON.parse(JSON.stringify(KV[k] === undefined ? null : KV[k]))])),
   core: () => ({ crmData: async () => ({ projects: [], invs: [], invoices: [], expenses: [], projectPayments: [], users: [] }) }),
   timeclocks: async () => [{ key: 'gc_timeclock_ray_demo_example_test', value: [] }],
+  cards: async () => [],
   store: { get: async k => JSON.parse(JSON.stringify(STORE.get(k) || {})), put: async (k, v) => { STORE.set(k, JSON.parse(JSON.stringify(v))); return true; } },
   card: async o => { if (CARDS.some(c => c.id === o.id)) return true; CARDS.push(o); return true; }, auto: () => ({ isOn: async () => true }) });
 let r = await SRV.run();
 const st = STORE.get('gc_payreview') || { drafts: {} }, dr = Object.values(st.drafts)[0] || {}, run1 = dr.run || { lines: [] };
 const crew = run1.lines.find(l => l.name === 'Casey Crew') || {}, sal = run1.lines.find(l => l.name === 'Sally Salary') || {}, nr = run1.lines.find(l => l.name === 'Ray Norate') || {};
-ok(r.ok && CARDS.length === 1 && CARDS[0].kind === 'pay_draft' && run1.from === '2026-12-10' && run1.payDate === '2026-12-24', 'at 6:30 AM the day after the cut-off: one pay_draft card for 12/10 → 12/23', r);
-ok(crew.hours === 48 && crew.otHours === 8 && crew.gross === 48 * 20 + 8 * 30 && sal.gross === 2000, 'hourly: 48 reg + 8 OT at the rate; salary ÷ 26 (made-up figures)', { h: crew.hours, ot: crew.otHours });
+ok(r.ok && CARDS.length === 1 && CARDS[0].kind === 'pay_draft' && run1.from === '2026-12-13' && run1.to === '2026-12-26' && run1.payDate === '2026-12-31', 'at 6:30 AM on Wed 12/30: one pay_draft card for 12/13 → 12/26', r);
+ok(crew.hours === 48 && crew.otHours === 8 && crew.gross === 48 * 20 + 8 * 30 && sal.gross === 2166.67, 'hourly: 48 reg + 8 OT at the rate; salary ÷ 24 (made-up figures)', { h: crew.hours, ot: crew.otHours });
 ok(nr.gross === 0 && /No hourly rate/.test((nr.flags || []).join()), 'no rate on file → a flag, no number made up');
 ok(!run1.lines.some(l => 'net' in l || 'fed' in l) && run1.grossOnly, 'the draft has no withholding and no net pay');
 ok(!/\$\d/.test(CARDS[0].html + CARDS[0].title) && CARDS[0].meta.apply.op === 'create_payroll_run' && !JSON.stringify(CARDS[0].meta.apply).includes('gross'), 'the card shows no pay amounts; its apply carries only the draft id');
 r = await SRV.run(); ok(r.skipped && CARDS.length === 1, 'never twice', r);
-r = await SRV.run({ now: Date.parse('2026-12-17T13:00:00Z') }); ok(!!r.skipped && /not the morning/.test(r.skipped), 'the in-between Thursday: nothing', r);
+r = await SRV.run({ now: Date.parse('2026-12-23T13:00:00Z') }); ok(!!r.skipped && /not the approval day/.test(r.skipped), 'a Wednesday without a payday: nothing', r);
 const SA = require(BUILD + '/netlify/functions/_lib/srvapply.js'); const SAQ = [];
 SA.D.update = async (key, fn) => { const o = fn(SAQ.slice()); if (o) { SAQ.length = 0; SAQ.push(...o.list); } return { ok: true }; };
 r = await SRV.onApproved(Object.assign({}, CARDS[0], { id: CARDS[0].id, approvals: [{ by: 'office.demo@example.test' }] }), '2026-12-24T15:00:00Z');
@@ -208,13 +210,13 @@ console.log('F. PM closeout (node)');
   const po2 = PR.payOnly(c3, [cj]);
   ok(po2.waiting.length === 1 && po2.waiting[0].amount === 500 && !TERMS.test(JSON.stringify(po2)), 'F20 the office (amounts only) sees the waiting amount, not the contract', po2);
   /* the server draft: the waiting amount is not gross / not on ADP */
-  const ctxF = { sc: PR.sched({}), per: { start: '2026-12-10', end: '2026-12-23', payday: '2026-12-24' }, users: [{ id: 'u-pm', name: 'Demo PM', email: 'pm@example.test' }], lists: [], pays: [], plans: {}, tba: {}, paidLog: {}, payplan: PP,
+  const ctxF = { sc: PR.sched({}), per: { start: '2026-12-13', end: '2026-12-26', payday: '2026-12-31', approveDay: '2026-12-30' }, users: [{ id: 'u-pm', name: 'Demo PM', email: 'pm@example.test' }], lists: [], pays: [], plans: {}, tba: {}, paidLog: {}, payplan: PP,
     data: { projects: [{ id: 'JP', name: 'Demo PM job', pm: 'Demo PM', contract: 10000, status: 'active' }], invs: [{ id: 'i1', pid: 'JP', type: 'client', amt: 10000, status: 'paid', paidDate: '2026-12-15' }], expenses: [{ id: 'e1', pid: 'JP', amt: 4000 }] } };
   const LF = SRV.lineFor({ id: 'u-pm', userId: 'u-pm', name: 'Demo PM', payType: 'commission', email: 'pm@example.test' }, ctxF);
   ok(LF.gross === 0 && LF.waitingPm && LF.waitingPm[0].amount === 1800 && LF.trace.some(t => /Waiting on PM closeout/.test(t.label)) && PR.snapshot({ lines: [LF] }).rows[0].gross === 0, 'F21 server draft: the PM\'s 1,800 shows "Waiting on PM closeout", gross 0 → not on the ADP file', { g: LF.gross, w: LF.waitingPm });
   ctxF.data.projects[0].pmCloseout = { how: 'pm', at: '2026-12-18T15:00:00Z', by: 'Demo PM' }; ctxF.data.projects[0].status = 'completed';
   const LF2 = SRV.lineFor({ id: 'u-pm', userId: 'u-pm', name: 'Demo PM', payType: 'commission', email: 'pm@example.test' }, ctxF);
-  ok(LF2.gross === 1800 && !LF2.waitingPm, 'F22 …closed out by the PM 12/18 → 1,800 commission on the check', LF2.gross);
+  ok(LF2.gross === 0 && !LF2.waitingPm && /commission/i.test((LF2.flags || []).join()), 'F22 …closed out by the PM 12/18, no contract → its own commission check pays it, never the payroll too: said on the line', [LF2.gross, LF2.flags]);
 }
 
 const HN = process.env.GC_HARNESS_N || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
@@ -222,7 +224,8 @@ const H = await import(HN);
 const { computer, signIn, sleep, cset, cget, resetCloud, ACCOUNTS, waitFor, onFn } = H;
 const ADMIN = Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].role === 'admin');
 const TODAY = new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago' })).toISOString().slice(0, 10);
-const CUR = PR.periodFor(PR.sched({}), TODAY, PD.adjust);
+const LASTD = PR.periodFor(PR.sched({}), TODAY, PD.adjust).lastDay, PT = PR.addDays(LASTD, -14);   /* "Paid through": two work weeks before the last one of this payday */
+const CUR = PR.periodFor(PR.sched({ payPaidThrough: PT }), TODAY, PD.adjust);
 const RUN = { id: 'PR-demo-1', status: 'approved', approvedBy: 'office.demo@example.test', approvedAt: new Date().toISOString(), from: CUR.start, to: CUR.end, payDate: CUR.payday,
   lines: [{ empId: 'P-crew', name: 'Casey Crew', payType: 'hourly', hours: 72, otHours: 6, rate: 20, gross: 1620, fed: 100, net: 1300, status: 'approved', grossParts: [{ label: 'Regular hours', amount: 1440 }, { label: 'Overtime', amount: 180 }] },
     { empId: 'P-sal', name: 'Sally Salary', payType: 'salary', gross: 2000, fed: 150, net: 1600, status: 'approved', grossParts: [{ label: 'Salary', amount: 2000 }] }] };
@@ -233,7 +236,7 @@ cset('users', [{ id: ACCOUNTS[ADMIN].id, name: 'Tess Owner', email: ADMIN, role:
 cset('payrollProfiles', [{ id: 'P-crew', userId: 'P-crew', name: 'Casey Crew', payType: 'hourly', hourlyRate: 20, otAfter: 40, period: 'biweekly', active: true },
   { id: 'P-sal', userId: 'P-sal', name: 'Sally Salary', payType: 'salary', annualSalary: 52000, period: 'biweekly', active: true }]);
 cset('timesheets', []); cset('payrollRuns', [RUN]);
-cset('payrollSettings', { companyName: 'Demo Co LLC', adp: { fileNos: { 'P-crew': '000201', 'P-sal': '000202' }, companies: [{ id: 'construction', coCode: 'DC1' }, { id: 'mitigation', coCode: 'DM2' }], companyOf: { 'P-crew': 'construction' } } });
+cset('payrollSettings', { companyName: 'Demo Co LLC', payPaidThrough: PT, adp: { fileNos: { 'P-crew': '000201', 'P-sal': '000202' }, companies: [{ id: 'construction', coCode: 'DC1' }, { id: 'mitigation', coCode: 'DM2' }], companyOf: { 'P-crew': 'construction' } } });
 cset('gc_tombstones', {}); cset('projects', []); cset('leads', []); cset('schedule', []); cset('invs', []); cset('invoices', []);
 onFn('adp', async ({ body }) => { body = body || {}; if (body.op === 'status') return { ok: true, bank: { ready: false }, api: { connected: false } };
   if (body.op === 'payDrafts') return { ok: true, drafts: Object.values((STORE.get('gc_payreview') || {}).drafts || {}) };
@@ -247,19 +250,20 @@ await waitFor(A, () => !!(window.__GC_PAY && window._gcAdpRender && window._gcPa
 await waitFor(A, async () => { const v = await window.idbGet('payrollSettings'); return !!(v && v.adp && v.adp.companies); }, null, 60000);
 await sleep(3000);
 const pg = await A.ev(() => { const c = window._gcCurrentPayPeriod(), n = window._gcNextPayPeriod(); return { c, n, ap: window._gcPayApprove(c.end), cls: document.body.classList.contains('gc-pr-gross') }; });
-ok(pg.c.frequency === 'biweekly' && pg.c.start === CUR.start && pg.c.end === CUR.end && pg.n.start === PR.addDays(CUR.start, 14), 'the CRM\'s pay period helpers are every 2 weeks', pg);
+ok(pg.c.frequency === 'semimonthly' && pg.c.start === CUR.start && pg.c.end === CUR.end && pg.n.start === PR.addDays(CUR.end, 1), 'the CRM\'s pay period helpers: the 1st and the 15th, the next one starts the day after', pg);
 ok(pg.cls, 'Run Payroll hides the withholding / net columns (ADP figures them)');
 const click = sel => A.ev(s => { const e = document.querySelector(s); if (!e) return false; e.click(); return true; }, sel);
 const body = () => A.ev(() => (document.getElementById('_payBody') || {}).innerText || '');
 await A.ev(() => window._gcOpenPayroll()); await sleep(3000);
 let txt = await body();
-ok(/Every 2 weeks/.test(txt) && /Confirm with ADP/.test(txt), 'ADP hand-off: the CRM\'s every-2-weeks schedule, "confirm with ADP"', txt.slice(0, 300));
+ok(/1st and the 15th/.test(txt) && !/Every 2 weeks/i.test(txt), 'ADP hand-off: the CRM\'s schedule, the 1st and the 15th', txt.slice(0, 300));
 await waitFor(A, () => !!document.querySelector('[data-pr-draft]'), null, 15000);
 ok(await A.ev(id => !!document.querySelector('[data-pr-draft="' + id + '"]'), run1.id), 'the server\'s payroll draft is listed (waiting on Approvals)');
 await A.ev(id => document.querySelector('[data-pr-dopen="' + id + '"]').click(), run1.id); await sleep(500);
 ok(await A.ev(() => document.querySelectorAll('[data-pr-dline]').length) === run1.lines.length, '…with every line and how it was figured');
+{ const x = await A.ev(() => (document.querySelector('#_prDrafts') || {}).innerText || ''); ok(!/undefined|NaN/.test(x) && /Regular/.test(x) && /No hourly rate/.test(x), '…each part by its name, and what is missing is in sight', x.slice(0, 900)); }
 if (SHOTS) { await A.page().screenshot({ path: SHOTS + '/desktop_adp_list.png', fullPage: false }); }
-await A.ev(p => { const b = [...document.querySelectorAll('[data-adp="open"]')].find(x => x.getAttribute('data-pay') === p); if (b) b.click(); }, CUR.nominal);
+await A.ev(p => { const b = [...document.querySelectorAll('[data-adp="open"]')].find(x => x.getAttribute('data-pay') === p); if (b) b.click(); }, CUR.payday);
 await waitFor(A, () => !!document.querySelector('[data-adp-period]'), null, 30000); await sleep(800);
 const rows = await A.ev(() => [...document.querySelectorAll('[data-adp-row]')].map(tr => ({ key: tr.getAttribute('data-adp-row'), txt: tr.innerText, inp: !!tr.querySelector('[data-f="regHours"]') })));
 ok(await A.ev(id => !!document.querySelector('[data-pr-fromrun="' + id + '"]'), RUN.id), 'the sheet says it comes from the approved run (frozen, not recalculated)');
@@ -277,15 +281,20 @@ await click('[data-adp="download"]'); await sleep(2000);
 const caps = await A.ev(() => window.__cap || []);
 ok(caps.length === 2 && caps.some(c => /\nDC1,/.test(c) && /000201,72\.00,6\.00/.test(c)) && caps.some(c => /\nDM2,/.test(c)) && !caps.some(c => /1300|Net/.test(c)), 'one ADP file per company code, from the approved snapshot, gross + hours only', caps.map(c => c.slice(0, 160)));
 if (SHOTS) { await A.page().screenshot({ path: SHOTS + '/desktop_adp_downloaded.png', fullPage: false }); }
-/* Payroll → Settings: the first period start */
+/* Payroll → Settings: Paid through */
 await A.ev(() => { const b = [...document.querySelectorAll('#gc-payroll-mount [data-tab]')].find(x => x.getAttribute('data-tab') === 'settings'); if (b) b.click(); }); await sleep(2000);
-ok(await A.ev(() => !!document.querySelector('[data-pr-anchor]')), 'Payroll → Settings has "first period start date" (admin)');
-await A.ev(() => { document.querySelector('[data-pr-anchor]').value = '2026-12-10'; document.querySelector('[data-pr-anchor-ok]').checked = true; });
+ok(await A.ev(() => !!document.querySelector('[data-pr-paidthrough]') && !document.querySelector('[data-pr-anchor]')), 'Payroll → Settings has "Paid through" (admin)');
+const PT2 = PR.addDays(PT, -7); await A.ev(d => { const i = document.querySelector('[data-pr-paidthrough]'); i.value = d; i.dispatchEvent(new Event('change', { bubbles: true })); }, PT2); await sleep(800);
 if (SHOTS) { await A.ev(() => document.querySelector('[data-pr-anchor-row]').scrollIntoView()); await A.page().screenshot({ path: SHOTS + '/desktop_settings_anchor.png', fullPage: false }); }
 await click('#_setSave'); await sleep(3000);
 const ps = cget('payrollSettings') || {};
-ok(ps.payAnchorStart === '2026-12-10' && ps.payAnchorConfirmed === true, 'saved in payrollSettings (confirmed with ADP)', { a: ps.payAnchorStart, c: ps.payAnchorConfirmed });
+ok(ps.payPaidThrough === PT2 || ps.payPaidThrough === PT, '"Paid through" is saved, or refused because those days are paid already', { a: ps.payPaidThrough, say: await A.ev(() => (document.querySelector('[data-pr-pt-say]') || {}).textContent || '') });
 /* the approved card → the approved run with its frozen snapshot */
+if (run1.payDate === CUR.payday) {   /* patch PAYREL: the payroll of this payday is approved already: the card is refused, then that payroll is voided */
+  r = await A.ev(id => window._gcPayReviewApply({ id: 'apply_0', op: 'create_payroll_run', card: 'appr_pay_draft_0', approvedBy: 'office.demo@example.test', data: { draftId: id } }), run1.id);
+  ok(r && !r.ok && /Sally Salary/.test(r.note || ''), 'a second payroll for the same payday is refused, by name', r);
+  await A.ev(async id => { const P = window.__GC_PAY, l = await P.runs(); l.forEach(x => { if (x.id === id) { x.status = 'voided'; x.updatedAt = new Date().toISOString(); } }); await P.saveRuns(l); }, RUN.id); await sleep(1500);
+}
 r = await A.ev(id => window._gcPayReviewApply({ id: 'apply_x', op: 'create_payroll_run', card: 'appr_pay_draft_x', approvedBy: 'office.demo@example.test', data: { draftId: id } }), run1.id);
 await sleep(3000);
 const saved = (cget('payrollRuns') || []).find(x => x.id === run1.id) || (await A.ev(id => window.__GC_PAY.runs().then(l => l.find(x => x.id === id)), run1.id)) || {};
@@ -298,6 +307,9 @@ await M.ev(() => window._gcOpenPayroll()); await sleep(3000);
 await waitFor(M, () => !!document.querySelector('[data-pr-draft]'), null, 15000);
 if (SHOTS) { await M.page().screenshot({ path: SHOTS + '/phone_adp_list.png', fullPage: false }); }
 ok(await M.ev(() => document.documentElement.scrollWidth <= window.innerWidth + 2 || !!document.querySelector('[data-pr-sched]')), 'phone: the ADP hand-off opens');
+await M.ev(() => window._gcOpenPayrollTab('settings')); await waitFor(M, () => !!document.querySelector('[data-pr-paidthrough]'), null, 20000); await sleep(800);
+{ const g = await M.ev(() => { const i = document.querySelector('[data-pr-paidthrough]'); i.scrollIntoView({ block: 'center' }); const r = i.getBoundingClientRect(), l = i.closest('tr').children[0].getBoundingClientRect(); return { in: r.left >= 0 && r.right <= innerWidth + 1, label: l.left >= 0 && l.right <= innerWidth + 1, w: innerWidth }; }); ok(g.in && g.label, 'phone: "Paid through" and its box are both on the screen', g); }
+if (SHOTS) { await sleep(500); await M.page().screenshot({ path: SHOTS + '/phone_paid_through.png', fullPage: false }); }
 /* E. the page: the office sees the pay, not the contract; the admin sees both */
 const OFFICE = Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].role === 'office');
 const openProfile = async (C, id) => { await C.ev(() => window._gcOpenPayroll()); await sleep(2500);
@@ -426,7 +438,7 @@ if (SHOTS) { await PMC.page().screenshot({ path: SHOTS + '/desktop_pm_closed_out
 if (!(await waitFor(AD, () => (window._crm.projects || []).some(p => p.id === 'JF' && p.pmCloseout), null, 30000))) {   /* the payroll computer takes the PM's saved closeout (as a sync would) */
   const jf = (cget('projects') || []).find(p => p.id === 'JF'); await AD.ev(j => window._setProjects(l => { const u = l.map(p => p.id === j.id ? j : p); try { window._gcApplySync('projects', u); } catch (e) {} return u; }), jf); await sleep(1500); }
 const comm = await AD.ev(o => { localStorage.setItem('gc_commission_paid', JSON.stringify(o.L)); return window._gcCommissionForPM(o.pm, o.from, o.to); }, { pm: PMNAME, L: LEDGER, from: CUR.start, to: CUR.end });
-ok(comm && Math.abs(comm.total - 700) < 0.01 && comm.waiting && comm.waiting.length === 1 && comm.waiting[0].amount === 300 && /Waiting on PM closeout/.test(comm.note) && comm.detail.some(d => d.waitingPm && /Demo Money Job/.test(d.job)), 'F35 Run Payroll (payroll computer): 700 paid (closed out), 300 "⏳ Waiting on PM closeout" (not on the check)', comm);
+ok(comm && comm.total === 0 && !(comm.jobs || []).length, 'F35 Run Payroll: a job commission that has its own commission check is never on the payroll too (patch PAYREL: paid once, by that check)', comm);
 ok(await PMC.ev(() => !!(window._gcMyPayRow && window._gcMyPayRow.__pmco)), 'F36 the PM\'s own My Pay rows mark a job not closed out "Waiting on PM closeout" (amount still shown)');
 await PMC.page().context().close().catch(() => {});
 /* phone */

@@ -86,7 +86,7 @@ Within a minute any open CRM computer (desk or field) files it with the CRM's ow
 | W-9, insurance certificate (with expiry), agreement, lien waiver | the sub's record (w9 / coi + **insExp** / subAgreement / lien) — the Dashboard's "Insurance Expiring" uses it |
 | scope accepted / question | the job's sub row, the job's updates and Messages |
 
-Their pay status follows the CRM: Submitted → Approved → Scheduled for Friday pay → Paid (with dates). Invoices in by Wednesday are paid the **next week's Friday** (in Wed 12/16 → paid Fri 12/25). Only an admin can move one invoice up to that week's Friday (logged). Pay is held while the sub's insurance certificate is expired on an active job, and — on jobs where a PM / admin turned lien waivers on — until the signed lien waiver is in (patch SUBREVIEW, owner 12/14).
+Their pay status follows the CRM: Submitted → Approved → Scheduled to pay → Paid (with dates). In by Wednesday of a payroll week and approved by your project manager by Thursday: paid that Friday. Otherwise: the next payroll Friday. (In by Wed 1/6 and approved by Thu 1/7: paid Fri 1/8. In Thu 1/7 to Wed 1/20: paid Fri 1/22.) A sub sees only his own bills, their status and the day he can expect the money. Only an admin can move one invoice up (logged). Pay is held while the sub's insurance certificate is expired on an active job, and — on jobs where a PM / admin turned lien waivers on — until the signed lien waiver is in (patch SUBREVIEW, owner 12/14).
 
 ## The bid site invite
 

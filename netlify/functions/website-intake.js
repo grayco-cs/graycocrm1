@@ -795,8 +795,9 @@ async function lsaCaller(dmy, hm){
   try {
     const t = centralMs(dmy, hm); if (!isFinite(t)) return null;
     const v = await L().kvGet('gc_call_log'), calls = v && Array.isArray(v.calls) ? v.calls : [];
+    const bad = calls.length ? await require('./_lib/lsarec.js').badNumbers(calls, t) : {};   /* patch LSAGOOGLE: our own line, or the number Google shows for itself on several leads, is never the caller's */
     let best = null, bd = Infinity;
-    calls.forEach(c => { const ph = phone10(c && c.from), at = Date.parse(c && c.at); if (ph.length !== 10 || !isFinite(at)) return; const dd = at - t; if (dd < -120e3 || dd > 240e3) return; if (Math.abs(dd) < bd) { bd = Math.abs(dd); best = { from: ph, at: c.at, outcome: s(c.outcome), sid: s(c.sid), recs: Array.isArray(c.recs) ? c.recs : [] }; } });   /* LSAREC: + the call's id and recordings */
+    calls.forEach(c => { const ph = phone10(c && c.from), at = Date.parse(c && c.at); if (ph.length !== 10 || !isFinite(at) || bad[ph]) return; const dd = at - t; if (dd < -120e3 || dd > 240e3) return; if (Math.abs(dd) < bd) { bd = Math.abs(dd); best = { from: ph, at: c.at, outcome: s(c.outcome), sid: s(c.sid), recs: Array.isArray(c.recs) ? c.recs : [] }; } });   /* LSAREC: + the call's id and recordings */
     return best;
   } catch (e) { return null; }
 }
@@ -914,7 +915,7 @@ function lsaLinkOf(h){
   return hm ? hm[1].replace(/&amp;/g, '&') : '';
 }
 /* patch AUTO6: the missed-call text-back (missed-call.js) files its leads the same way */
-exports._lib = { fileLead, alertLead, findCustomer, phone10, tidyPhone, SOURCE, lsaLinkOf };
+exports._lib = { fileLead, alertLead, findCustomer, phone10, tidyPhone, SOURCE, lsaLinkOf, ownNumbers, lsaCaller };
 
 /* patch AUTO5: "Refer a friend" in the customer portal (portal-sign.js refer) — a GrayCo lead on the Lead Inbox,
    assigned to the referring customer's PM (they know the family; the 4 h / 24 h reach-out reminders follow them),

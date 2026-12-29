@@ -277,7 +277,7 @@ exports.handler = async function(event){
   let who = await T().staffAuth(event);
   /* LSAMM: the Marketing Manager (gc_staff profile 'marketing' + mkt_active — never active staff) reaches ONLY the Google calls list (redacted), assign an
      unassigned lead, and ⭐ rated / qualified in Google */
-  if (!who.ok && (qs.lsaleads || qs.lsaassign || qs.lsamark || qs.lsaphone)) { try { const mw = await require('./_lib/mm.js').orStaff(Object.assign({ statusCode: who.code }, who), event); if (mw && mw.ok && mw.marketing) who = mw; } catch (e) {} }
+  if (!who.ok && (qs.lsaleads || qs.lsaassign || qs.lsamark || qs.lsaphone || qs.lsanoph)) { try { const mw = await require('./_lib/mm.js').orStaff(Object.assign({ statusCode: who.code }, who), event); if (mw && mw.ok && mw.marketing) who = mw; } catch (e) {} }
   if (!who.ok) return J(who.code || 401, { ok: false, error: who.error }, C);
   { const xg = await require('./_lib/exec.js').textsGate(who, qs, m); if (xg) return J(xg.status, { ok: false, error: xg.error }, C); }   /* patch EXEC: owner alert routing is the Owners' */
   try {
@@ -425,6 +425,7 @@ exports.handler = async function(event){
       const SP = require('./_lib/sendpm.js'), boss = !!(who.admin || who.office);
       const me = { name: s(who.name), email: low(who.email), admin: !!who.admin, office: !!who.office };
       let b = {}; if (m === 'POST') { try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); } }
+      if (m === 'POST' && qs.undo) { const r = await SP.undo(b, me); return J(r.ok ? 200 : (r.code || 400), r, C); }   /* LSASENDNOPH */
       if (m === 'GET' && qs.people) { if (!boss) return J(403, { ok: false, error: 'Only the office or an admin.' }, C); return J(200, { ok: true, people: await SP.people() }, C); }
       if (m === 'GET' && qs.trail) return J(200, { ok: true, events: await SP.trail(s(qs.trail)) }, C);
       if (m === 'GET' && qs.report) { if (!boss) return J(403, { ok: false, error: 'Only the office or an admin.' }, C); return J(200, Object.assign({ ok: true }, await SP.report(+qs.days || 30)), C); }
@@ -473,12 +474,30 @@ exports.handler = async function(event){
       const v = await SAF.seat();
       return J(200, { ok: true, holder: v ? { email: v.email, name: v.name || (staffL.find(x => low(x.email) === v.email) || {}).name || '' } : null }, C);
     }
-    /* patch PMLSA (owner 12/18): 📞 add the caller's number to an LSA lead marked "⚠ Not a good lead — no phone number" (the office, an admin,
-       the Marketing Manager — by role) → the mark clears, its To-Do closes, it is a normal unassigned lead */
+    /* patch LSASENDNOPH: Marketing's "✓ Marked bad: no phone number" on a Google lead with no number, and its undo ({ op: 'undo' }) — the
+       Marketing Manager, the office, an admin (by role). Nothing is sent to Google. */
+    if (qs.lsanoph && m === 'POST') {
+      const mk = who.ok && (who.marketing === true || /marketing/i.test(String(who.role || '') + ' ' + String(who.profile || '')));
+      if (!(who.admin || who.office || mk)) return J(403, { ok: false, error: 'Only Marketing, the office or an admin can do this.' }, C);
+      let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
+      const OP = require('./_lib/lsaopen.js'), me = { name: s(who.name) || (mk ? 'Marketing Manager' : low(who.email)), email: low(who.email) };
+      const r = s(b.op) === 'undo' ? await OP.unBad(s(b.leadId), me) : s(b.op) === 'bad' ? await OP.markBad(s(b.leadId), me) : { ok: false, error: 'bad or undo?' }; return J(r.ok ? 200 : 400, r, C);
+    }
+    /* patch LEADVET (owner 12/28): "Bring back" on a lead that went to Bad by itself (no reply): an admin, the office, Marketing, or the person who has it */
+    if (qs.leadback && m === 'POST') {
+      let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
+      const VT = require('./_lib/leadvet.js'), id = s(b.leadId).replace(/^LEADIN-/, 'LI-'), me = low(who.email), mk = who.ok && (who.marketing === true || /marketing/i.test(String(who.role || '') + ' ' + String(who.profile || '')));
+      let ok = !!(who.admin || who.office || mk); if (!ok && who.ok && me) { const x = (await VT._D.inbox()).find(y => y && s(y.id) === id); ok = !!x && [x.pmEmail, x.estimatorEmail].map(low).indexOf(me) >= 0; }
+      if (!ok) return J(403, { ok: false, error: 'Only the office, an admin or the person who has this lead can do this.' }, C);
+      const r = await VT.bringBack(id, { name: s(who.name) || me, email: me }); return J(r.ok ? 200 : 400, r, C);
+    }
+    /* patch PMLSA (owner 12/18): 📞 add the caller's number to an LSA lead marked "📵 No phone number" (the office, an admin, the Marketing
+       Manager, and — LSASENDNOPH — the PM who has the lead) → the mark clears, its To-Do closes, it is a normal lead */
     if (qs.lsaphone && m === 'POST') {
       const mk = who.ok && (who.marketing === true || /marketing/i.test(String(who.role || '') + ' ' + String(who.profile || '')));
-      if (!(who.admin || who.office || mk)) return J(403, { ok: false, error: 'Only an admin, the office or the Marketing Manager can do this.' }, C);
       let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
+      b.leadId = s(b.leadId).replace(/^LEADIN-/, 'LI-'); let his = false; if (!(who.admin || who.office || mk)) { const x0 = await require('./_lib/smsalert.js')._D.inboxLead(b.leadId); his = !!x0 && await require('./_lib/lsaopen.js').mayHear(who, x0); }
+      if (!(who.admin || who.office || mk || his)) return J(403, { ok: false, error: 'Only an admin, the office, the Marketing Manager or the PM who has the lead can do this.' }, C);
       const r = await require('./_lib/pmlsa.js').addPhone(s(b.leadId), s(b.phone), { name: s(who.name), email: low(who.email) }); return J(r.ok ? 200 : 400, r, C);
     }
     /* patch PMLSA: ⚙ Settings → 🧹 Remove automatic PM assignments — admins only (by role). GET = preview; POST { op: 'apply', keys } / { op: 'undo' } */

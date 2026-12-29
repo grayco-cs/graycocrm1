@@ -10,7 +10,8 @@ export function blocks(index, ids){
   return out;
 }
 export async function world(build, ids, FN, KV){
-  const index = path.join(build, 'index.html'), B = blocks(index, ids);
+  const index = path.join(build, 'index.html'), PH = 'gc-patch-mktnums'; if (!ids.includes(PH) && fs.readFileSync(index, 'utf8').includes('<script id="' + PH + '"')) ids = [PH].concat(ids);   /* the phone numbers every marketing text reads */
+  const B = blocks(index, ids);
   const page0 = who => { const p = PEOPLE[who]; return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:Inter,Arial,sans-serif}</style></head><body><div id="root"></div><script>' +
     'localStorage.setItem("grayco_sb_url", location.origin); localStorage.setItem("grayco_sb_key", "k"); localStorage.setItem("grayco_user_email", ' + JSON.stringify(p.email) + ');' +
     'window.__GC_AUTH__ = { email: function(){ return ' + JSON.stringify(p.email) + '; }, isAdmin: function(){ return ' + (who === 'admin') + '; }, mode: function(){ return "online"; }, role: function(){ return ' + JSON.stringify(p.role.toLowerCase()) + '; } };' +
@@ -32,7 +33,7 @@ export async function world(build, ids, FN, KV){
   const br = await chromium.launch({ args: ['--no-sandbox'] });
   const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkaPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
   async function open(who, phone){
-    const ctx = await br.newContext(phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, acceptDownloads: true } : { viewport: { width: 1366, height: 860 }, acceptDownloads: true });
+    const ctx = await br.newContext(phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2, acceptDownloads: true } : { viewport: { width: 1366, height: 860 }, deviceScaleFactor: +process.env.DSF || 1, acceptDownloads: true });
     const c = { who, phone, ctx, errs: [], dialogs: [], opened: [], outside: [], con: [] };
     await ctx.route(u => u.origin !== base, r => { const u = new URL(r.request().url()); if (u.hostname === 'i.ytimg.com') return r.fulfill({ status: 200, contentType: 'image/png', body: PNG }); c.opened.push(u.href); if (/(^|\.)(youtube|youtube-nocookie|facebook|google|tiktok|linkedin)\.com$/.test(u.hostname)) return r.fulfill({ status: 200, contentType: 'text/html', body: '<body style="background:#222;color:#fff">' + u.hostname + '</body>' }); c.outside.push(u.href); return r.abort(); });
     const p = await ctx.newPage(); c.p = p; c.page = () => p; p.on('console', m => { if (m.type() === 'error') c.con.push(m.text().slice(0, 200)); }); p.on('pageerror', e => c.errs.push(String(e && e.message || e))); p.on('dialog', d => { c.dialogs.push(d.message()); d.dismiss(); });

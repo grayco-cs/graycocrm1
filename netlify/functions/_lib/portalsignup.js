@@ -51,7 +51,7 @@ function low(v){ return s(v).toLowerCase(); }
 function clip(v, n){ const t = s(v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, ''); return t.length > n ? t.slice(0, n) : t; }
 function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
 function okEmail(e){ return /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(s(e)) && s(e).length <= 200; }
-function phone10(v){ const d = s(v).replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; }
+function phone10(v){ if (/(?:ext(?:ension)?\.?|x|#)\s*\d{1,8}\s*$/i.test(s(v))) return ''; const d = s(v).replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; }   /* patch LSAEXT: a number with an extension: its last 10 digits are somebody else's phone */
 function L(v){ return low(v) === 'es' ? 'es' : 'en'; }
 /* patch REALTORREF (owner 12/24: "Realtors get the referral program too"): who = 'realtor' on a sign-up — they said so ("Other" → I am a: Realtor) or staff said so (s-su-who) */
 function isRealtor(x){ return !!x && low(x.who) === 'realtor'; }

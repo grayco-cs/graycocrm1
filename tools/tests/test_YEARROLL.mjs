@@ -67,9 +67,9 @@ ok(PR.lastMonth(RealDate.parse(T.j1 )).key === '2026-12' && PR.lastMonth(RealDat
 const AP = require(path.join(FN, '_lib/auto-pay.js'));
 /* patch PAYREVIEW (owner 12/14): payroll is every 2 weeks. With the default first period, the Christmas Friday payday moves to Thu
    Dec 24 and Jan 1 is an off week; a company whose pay week falls on Jan 1 (first period one week later) is paid Thu Dec 31 */
-const PRV = require(path.join(FN, '_lib/payreview.js')), A0 = PRV.sched({}).anchor;
-const SET1 = { payAnchorStart: new RealDate(RealDate.parse(A0 + 'T12:00:00Z') + 7 * 864e5).toISOString().slice(0, 10) };
-ok(AP.isPayday('2026-12-24') && !AP.isPayday('2026-12-25') && AP.isPayday('2026-12-31', SET1) && !AP.isPayday('2027-01-01', SET1), 'F15 Friday Jan 1 2027 is a bank holiday → paid Thursday Dec 31 (owner 12/9, OWNANS; biweekly since PAYREVIEW — Christmas → Thu Dec 24 too)', { a0: A0, set1: SET1 });
+/* patch PAYREL (owner 12/28): from Dec 31 on the paydays are the 1st and the 15th, or the business day before */
+const SET1 = { payPaidThrough: '2026-12-23' };
+ok(AP.isPayday('2026-12-24') && !AP.isPayday('2026-12-25') && AP.isPayday('2026-12-31', SET1) && !AP.isPayday('2027-01-01', SET1), 'F15 Friday Jan 1 2027 is a bank holiday → paid Thursday Dec 31 (owner 12/9, OWNANS; biweekly since PAYREVIEW — Christmas → Thu Dec 24 too)', { set1: SET1 });
 const MI = require(path.join(FN, 'money-intake.js'))._test;
 ok(MI.isoDay('2027-01-01T02:30:00Z') === '2026-12-31' && MI.isoDay('2027-01-01T07:00:00Z') === '2027-01-01' && MI.isoDay('2026-12-31') === '2026-12-31',
   'F16 money in at 8:30 PM Dec 31 Central (02:30 UTC Jan 1) is booked on 2026-12-31', [MI.isoDay('2027-01-01T02:30:00Z')]);
@@ -110,7 +110,7 @@ cset('expenses', [
   { id: 'X2', pid: 'J1', vendor: 'Yearroll Lumber', desc: 'trim', amt: 700, category: 'Materials', date: '2027-01-03', status: 'approved', updatedAt: old },
   { id: 'X3', pid: '', vendor: 'Yearroll Shirts', desc: 'Office shirts', amt: 300, category: 'Office/Admin', overhead: true, date: '2026-12-31', status: 'approved', updatedAt: old }]);
 cset('gcAcctRegister', []); cset('gc_tombstones', {}); cset('payrollRuns', []); cset('timesheets', []); cset('estimates', []); cset('leads', []); cset('schedule', []);
-cset('payrollProfiles', [{ id: 'PP1', name: 'Yearroll Office', payType: 'salary', annualSalary: 52000, period: 'weekly', filing: 'single', active: true }]);
+cset('payrollSettings', { payPaidThrough: '2026-12-26' });   /* patch PAYREL: needed before a payroll is figured */ cset('payrollProfiles', [{ id: 'PP1', name: 'Yearroll Office', payType: 'salary', annualSalary: 52000, period: 'weekly', filing: 'single', active: true }]);
 
 const B = await computer('owner', { build: BUILD, init: [INIT] });
 const pg = B.page();
@@ -176,10 +176,10 @@ await nowAt(T.j4);
 await waitFor(B, () => !!(window._gcOpenPayrollTab && window.__GC_PAY && window.__GC_PAY.isAdmin()), null, 60000); await sleep(1500);
 await B.ev(() => window._gcOpenPayrollTab('run')); await sleep(1500);
 await waitFor(B, () => !!document.querySelector('#_pCalc'), null, 20000);
-await B.ev(() => { const v = (s, x) => { const e = document.querySelector(s); if (e) e.value = x; }; v('#_pFrom', '2026-12-31'); v('#_pTo', '2027-01-06'); v('#_pPay', '2027-01-08'); const c = document.querySelector('#_pCalc'); if (c) c.click(); });
+await B.ev(() => { const v = (s, x) => { const e = document.querySelector(s); if (e) e.value = x; }; v('#_pFrom', '2026-12-27'); v('#_pTo', '2027-01-09'); v('#_pPay', '2027-01-15'); const c = document.querySelector('#_pCalc'); if (c) c.click(); });
 let warn = await waitFor(B, () => { const w = document.querySelector('[data-yearroll-warn]'); return w ? w.textContent : null; }, null, 20000);
 if (!warn) warn = await B.ev(() => 'NO WARNING: ' + JSON.stringify({ pay: !!window.__GC_PAY, admin: !!(window.__GC_PAY && window.__GC_PAY.isAdmin && window.__GC_PAY.isAdmin()), calc: !!document.querySelector('#_pCalc'), out: !!document.querySelector('#_pOut'), outText: ((document.querySelector('#_pOut') || {}).innerText || '').slice(0, 300), tabs: [...document.querySelectorAll('button')].filter(b => /Run Payroll|Calculate/.test(b.textContent)).map(b => b.textContent).slice(0, 4) }));
-ok(warn && /dated 2027/.test(warn) && /2026/.test(warn), 'B15 Run Payroll for checks dated Jan 8 2027 with settings still on 2026 shows the yellow "update Payroll → Settings for 2027" warning', warn);
+ok(warn && /dated 2027/.test(warn) && /2026/.test(warn), 'B15 Run Payroll for checks dated Jan 15 2027 with settings still on 2026 shows the yellow "update Payroll → Settings for 2027" warning', warn);
 
 /* B14: the backup reminder does not come back on Jan 1 after a backup on Mon Dec 28 */
 await nowAt(T.j1);

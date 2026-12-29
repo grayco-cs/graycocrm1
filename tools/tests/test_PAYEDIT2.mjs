@@ -10,7 +10,7 @@ const { chromium } = createRequire(HARNESS)('playwright');
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_PAYEDIT2.mjs <dir with index.html>'); process.exit(2); }
 const shared = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
-chromium.launch = async () => ({ newContext: o => shared.newContext(o), close: async () => {} });
+chromium.launch = async () => ({ newContext: o => shared.newContext(o), isConnected: () => shared.isConnected(), close: async () => {} });
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 600) : '')); } };
 const ADMIN = 'wjohnson@grayco-cs.com';
 const USERS = [
@@ -57,6 +57,7 @@ await A.ev(() => { const b = document.querySelector('[data-open="RHAND"]'); if (
 ok(await A.ev(() => !!document.querySelector('[data-ledit="RHAND"]') && !!document.querySelector('[data-appr="RHAND"]')), 'its lines have ✏️ Edit and it needs ✓ Approve again');
 nd = A.dialogs.length;
 await A.ev(() => document.querySelector('[data-appr="RHAND"]').click()); await sleep(3000);
+await p.locator('button:visible', { hasText: 'Approve and record' }).last().click({ timeout: 8000 }).catch(e => console.log('  .. no question: ' + String(e.message).slice(0, 120))); await sleep(4000);   /* the question is on the page */
 const r2 = await A.ev(async () => { const r = (await window.__GC_PAY.runs()).find(x => x.id === 'RHAND'); return { st: r.status, re: !!r.reopenedForEdit && !(String(r.reapprovedAt || '') > String(r.reopenedForEdit)), h: (r.history || []).map(h => h.action) }; });
 ok(r2.st === 'paid' && !r2.re && r2.h.join() === 'reopened for edit,approved again', 'approved again → back to paid, both steps in its history', r2);
 // paystub run → past payroll grid with that run loaded

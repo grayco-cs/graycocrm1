@@ -339,11 +339,14 @@ try { new MutationObserver(function(){ if (D.querySelector('.gc-pj-co:empty')) p
 
 /* ── 3. payroll: the PM's job pay waits on the PM's closeout ── */
 /* the page's commission ledger (gc_commission_paid: { pid: { pm, amount, payDate } }) → the same gate as the core */
-function ledgerGate(who, from, to){
+function ledgerGate(who, from, to, payDate){
   var out = { removed: 0, added: 0, waiting: [], moved: [] }, w = low(who), led = {};
   try { led = JSON.parse(localStorage.getItem('gc_commission_paid') || '{}') || {}; } catch (e) {}
+  var Q = []; try { Q = JSON.parse(localStorage.getItem('gc_check_queue') || '[]') || []; } catch (e) {}
+  if (W._gcCommLedgerWin) { var lw = W._gcCommLedgerWin(from, to, payDate); from = lw.from; to = lw.to; }
   Object.keys(led).forEach(function(pid){
     var e = led[pid]; if (!e || low(e.pm || e.who) !== w) return;
+    if (CORE.commissionCheck && CORE.commissionCheck(pid, who, led, Q)) return;   /* patch PAYREL: it has its own commission check, so it is never payroll */
     var p = proj(pid); if (!p || low(CORE.pmNameOf(p)) !== w) return;   /* only the job's PM is gated */
     var d = ymd(e.payDate || e.at || e.date), amt = n2(e.amount != null ? e.amount : e.amt); if (!d || d < CORE.PM_GATE_START || !amt) return;
     var at = (CORE.payTurnInAt || CORE.pmCloseoutAt)(p), inWin = d >= ymd(from) && d <= ymd(to);
@@ -352,10 +355,10 @@ function ledgerGate(who, from, to){
   });
   return out;
 }
-function decorate(r, who, from, to){
+function decorate(r, who, from, to, payDate){
   if (!r || typeof r !== 'object') return r;
   if (r.source !== 'contract') {
-    var g = ledgerGate(who, from, to);
+    var g = ledgerGate(who, from, to, payDate);
     if (g.removed || g.added || g.waiting.length) {
       var earned = Math.max(0, n2(r.earned != null ? r.earned : r.total) - g.removed + g.added), paid = n2(r.alreadyOnACheck);
       r.earned = Math.round(earned * 100) / 100; r.total = Math.round(Math.max(0, earned - paid) * 100) / 100;
@@ -375,7 +378,7 @@ function decorate(r, who, from, to){
 }
 function wrapComm(){
   var cp = W._gcCommissionForPM; if (typeof cp !== 'function' || cp.__pmco) return;
-  var w = async function(who, from, to){ var r = await cp.apply(this, arguments); try { return decorate(r, who, from, to); } catch (e) { return r; } };
+  var w = async function(who, from, to, payDate){ var r = await cp.apply(this, arguments); try { return decorate(r, who, from, to, payDate); } catch (e) { return r; } };
   Object.keys(cp).forEach(function(k){ try { w[k] = cp[k]; } catch (e) {} });
   w.__pmco = true; w.__prOne = cp.__prOne; w.__noOwnerComm = cp.__noOwnerComm; W._gcCommissionForPM = w;
 }
@@ -396,6 +399,13 @@ function lastPayOf(pid){
   invs().forEach(function(i){ if (s(i.pid || i.projectId || i.jobId) !== s(pid)) return;
     [i.paidAt, i.paidDate, i.lastPaidDate].forEach(function(v){ if (s(v) > t) t = s(v); });
     arr(i.payments).forEach(function(x){ [x.receivedAt, x.at, x.recordedAt, x.date].forEach(function(v){ if (s(v) > t) t = s(v); }); }); });
+  return t;
+}
+/* patch YEARBACK: the day the money came in, as typed on the payment (not the moment somebody typed it) */
+function paidDayOf(pid){
+  var t = '', day = function(v){ v = s(v).slice(0, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(v) && v > t) t = v; };
+  invs().forEach(function(i){ if (s(i.pid || i.projectId || i.jobId) !== s(pid)) return; var rows = arr(i.payments).filter(function(x){ return !/void/i.test(s(x.status)); });
+    if (rows.length) rows.forEach(function(x){ day(x.date || x.receivedAt || x.at); }); else day(i.paidDate || i.lastPaidDate || i.paidAt); });
   return t;
 }
 /* patch PAIDCO (12/26): a computer that had the invoices but not yet the change orders completed a job whose signed change order was still open (and started the commission).
@@ -423,7 +433,7 @@ function paidRun(more){
       var mo = CORE.moneyOpen ? CORE.moneyOpen(p, invs(), cos) : null; if (!mo || !mo.ok || !(mo.billed > 0)) return;
       var f = facts(p), pk = s(PICKED[s(p.id)]) > s(p.statusPickedAt) ? s(PICKED[s(p.id)]) : s(p.statusPickedAt);
       if (s(p.reopenedAt) > pk) pk = s(p.reopenedAt);
-      var r = CORE.paidCloseout(p, mo, f, lastPayOf(p.id), pk, now);
+      var r = CORE.paidCloseout(p, mo, Object.assign({}, f, { paidDay: paidDayOf(p.id) }), lastPayOf(p.id), pk, now);
       if (!r.ok) { out.skipped.push({ id: s(p.id), why: r.why }); return; }
       saveJob(p.id, r.patch); closeTask(p.id);
       out.completed.push(s(p.name || p.id)); out.paidInFull.push(s(p.name || p.id));

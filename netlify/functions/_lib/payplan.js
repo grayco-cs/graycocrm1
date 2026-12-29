@@ -296,6 +296,11 @@ function calc(versions, inp, opts){
   /* PAYBIWEEKLY (owner 12/18): W-2 pay goes out every 2 weeks (ADP). A run's own length decides the share of a yearly amount: a 14-day run is
      1/26 of the year even when the contract or an old profile says "weekly" (that used to pay half the salary). */
   var runFreq = periodDays >= 13 && periodDays <= 15 ? 'biweekly' : periodDays >= 6 && periodDays <= 8 ? 'weekly' : '';
+  /* patch PAYREL (owner 12/28): paid on the 1st and the 15th: 24 checks a year, whatever the days the check covers */
+  if (freqKey(opts.frequency) === 'semimonthly' && freq !== 'semimonthly') {
+    if (termsFreq) info.push('The contract says paid ' + termsFreq + '; payroll goes out on the 1st and the 15th, 24 checks a year.');
+    freq = 'semimonthly'; perYear = FREQ[freq]; freqWhy = 'paid on the 1st and the 15th, 24 checks a year'; runFreq = '';
+  }
   if (runFreq && (!freq || freq === 'weekly' || freq === 'biweekly') && freq !== runFreq) {
     if (termsFreq === 'weekly' && runFreq === 'biweekly') info.push('The contract says paid weekly; W-2 payroll is every 2 weeks (ADP), so this ' + periodDays + '-day check carries two weeks of pay.');
     freqWhy = 'this check covers ' + periodDays + ' days — paid ' + (runFreq === 'biweekly' ? 'every 2 weeks' : 'weekly') + (termsFreq ? ' (the contract says ' + termsFreq + ')' : '');
@@ -306,8 +311,8 @@ function calc(versions, inp, opts){
      earlier) was paid in an earlier month. The caller may say it outright (inp.firstOfMonth). */
   var payDate = d10(inp.payDate) || to;
   var step = { weekly: 7, biweekly: 14, semimonthly: 15, monthly: 31 }[freq] || periodDays;
-  var firstOfMonth = typeof inp.firstOfMonth === 'boolean' ? inp.firstOfMonth : addDays(payDate, -step).slice(0, 7) < payDate.slice(0, 7);
-  var monthName = MONTHS[+payDate.slice(5, 7) - 1] + ' ' + payDate.slice(0, 4);
+  var firstOfMonth = typeof inp.firstOfMonth === 'boolean' ? inp.firstOfMonth : (freq === 'semimonthly' ? +payDate.slice(8) >= 25 || +payDate.slice(8) <= 5 : addDays(payDate, -step).slice(0, 7) < payDate.slice(0, 7));   /* patch PAYREL: of the 1st and the 15th, the 1st (paid on the last business day before when it is a weekend or a holiday) */
+  var moDay = freq === 'semimonthly' && firstOfMonth && +payDate.slice(8) >= 25 ? addDays(payDate, 8) : payDate, monthName = MONTHS[+moDay.slice(5, 7) - 1] + ' ' + moDay.slice(0, 4);
   function monthly(c, amt, what){
     if (firstOfMonth) line(c, amt, money(amt) + ' a month' + (what ? ' ' + what : '') + ' — paid once a month, in full, on the first payroll of ' + monthName + ' (pay date ' + payDate + ')', { monthly: true });
     else info.push((c.label || TYPES[c.type]) + ': ' + money(amt) + ' a month — paid on the first payroll of ' + monthName + ', not on this check (pay date ' + payDate + ')');
@@ -356,6 +361,7 @@ function calc(versions, inp, opts){
   }
   Object.keys(salBy).forEach(function(k){
     var b = salBy[k], c = b.c, share = b.days / periodDays, rw = b.raise ? ' (raise: ' + cite(b.raise) + ')' : '';
+    if (b.pp && freq === 'semimonthly' && termsFreq !== 'semimonthly') note(c, 'the contract states an amount per pay period; payroll is now 24 checks a year, so confirm the amount per check (owner)');   /* patch PAYREL */
     if (b.pp && termsFreq === 'weekly' && runFreq === 'biweekly') note(c, 'the contract states a weekly per-period salary but this check covers 2 weeks — confirm the amount per 2-week check (owner)');   /* PAYBIWEEKLY */
     if (b.pp) { line(c, num(c.params.per_period) * share, money(c.params.per_period) + ' a pay period' + (share < 1 ? ' × ' + b.days + '/' + periodDays + ' days in effect' : '') + rw); return; }
     if (!perYear) { note(c, 'how often pay goes out is not in the contract or Payroll setup — salary not figured'); return; }

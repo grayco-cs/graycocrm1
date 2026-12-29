@@ -210,7 +210,8 @@ function lcSorted(list){
   var tie = function(a, b){ var x = a.r.k.due, y = b.r.k.due, bx = lcBlank(x), by = lcBlank(y); if (bx !== by) return bx ? 1 : -1; if (!bx && x !== y) return x - y;
     var px = a.r.k.prio, py = b.r.k.prio, qx = lcBlank(px), qy = lcBlank(py); if (qx !== qy) return qx ? 1 : -1; if (!qx && px !== py) return py - px;
     return a.r.k.name < b.r.k.name ? -1 : a.r.k.name > b.r.k.name ? 1 : 0; };
-  rows.sort(function(a, b){ if (k === 'due') { var c0 = tie(a, b); return dir < 0 && !lcBlank(a.kk) && !lcBlank(b.kk) && a.kk !== b.kk ? -c0 : c0; }
+  if (W._gcLeadVet && k === 'due') rows.forEach(function(x){ x.vu = W._gcLeadVet.up(x.l); });   /* patch LEADVET: they replied, nobody has it yet: first */
+  rows.sort(function(a, b){ if (k === 'due' && (a.vu || b.vu) && a.vu !== b.vu) return (b.vu || 0) - (a.vu || 0); if (k === 'due') { var c0 = tie(a, b); return dir < 0 && !lcBlank(a.kk) && !lcBlank(b.kk) && a.kk !== b.kk ? -c0 : c0; }
     var x = a.kk, y = b.kk, bx = lcBlank(x), by = lcBlank(y);
     if (bx || by) return bx && by ? tie(a, b) : bx ? 1 : -1;
     return (x < y ? -1 : x > y ? 1 : 0) * dir || tie(a, b); });
@@ -240,7 +241,7 @@ function lcRowHtml(l, r, bc, del, now){
   return '<tr class="gcl-lr" data-gcl-id="' + id + '"><td class="c-name">'
     + '<button type="button" class="gclu-nb" data-gclu-note="' + id + '" title="Add a quick note" aria-label="Add a quick note">📝</button>'
     + '<b>' + r.ic + ' ' + r.name + '</b> ' + roleChip(l) + (r.addr ? '<div class="gcl-addr">' + r.addr + (r.d != null ? ' <span class="gclu-mi">· ' + miTxt(r.d) + '</span>' : '') + '</div>' : '')
-    + (r.note ? '<div class="gclu-np" title="' + r.note.tip + '">📝 ' + r.note.t + '</div>' : '') + '</td>'
+    + (r.note ? '<div class="gclu-np" title="' + r.note.tip + '">📝 ' + r.note.t + '</div>' : '') + (W._gcLeadVet ? W._gcLeadVet.mark(l) : '') /* patch LEADVET */ + '</td>'
     + '<td class="c-due">' + lcDue(l, r, now) + '</td>'
     + '<td class="c-prio">' + lcPrio(l) + '</td>'
     + (bc.names.length > 1 ? '<td class="c-bidto" title="' + esc('Bid to ' + bc.names.length + ' GCs: ' + bc.names.join(' · ')) + '"><button type="button" class="gcl-gcs" data-gcl-gcs="' + esc(l.id) + '" data-names="' + esc(JSON.stringify(bc.names)) + '">🏢 ' + esc(bc.txt) + '</button></td>' : cell('bidto', bc.txt, bc.txt))

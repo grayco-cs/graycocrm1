@@ -46,7 +46,7 @@ function tierOf(x, now){
   if (urg === 'soon' && kind !== 'portal_publish') return r(1, 'Needs a look soon');
   if (due && due - now <= 3 * DAY) return r(1, 'Due ' + day(due));
   if (kind === 'portal_publish') return r(1, 'Goes in the customer’s portal');
-  if (kind === 'sub_invoice') return r(1, 'Sub pay list closes Wednesday');
+  if (kind === 'sub_invoice') return r(1, 'Approve by 2 PM on the day payroll goes to ADP (Thursday, or Wednesday for a Thursday payday)');
   if (kind && !STAFF_ONLY.test(kind)) return r(1, x.channel === 'sms' ? 'Text to the customer' : 'Goes to the customer');
   return r(2, '');
 }

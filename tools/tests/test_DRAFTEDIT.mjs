@@ -1,5 +1,6 @@
 // test_DRAFTEDIT.mjs <build-dir> — patch DRAFTEDIT in a real (headless) browser, owner signed in, MADE-UP people only.
 // (1) Payroll → Approvals → a draft run's hourly line: ✏️ Edit → 45 hours → gross / taxes from computeLine, 40 + 5 OT,
+//     (12/28, patch PAYEXACT: the 45 hours come from the time clock, the box shows them and is not typed in)
 //     run pending + auto:false, history "hours changed by …"; the automatic draft does not revert it or add a 2nd draft.
 // (2) Pay stub opens on screen fast even when the paystubs server takes 20 s (draft run and a paid run entered by hand).
 import { pathToFileURL } from 'url';
@@ -37,7 +38,10 @@ await sleep(9000);
 // the automatic draft for this week (the salaried person), then Bree's line on it at $7.60
 const seed = await A.ev(async () => { const P = window.__GC_PAY; await window._gcAutoPayroll(); const all = await P.runs(); const r = all.find(x => x.auto === true && x.status === 'draft'); if (!r) return null;
   r.lines.push({ empId: 'UB1', name: 'Bree Testhour', payType: 'hourly', hours: 0.5, otHours: 0, rate: 15.2, gross: 7.6, fed: 0, ss: 0.47, med: 0.11, addlMed: 0, state: 0, net: 7.02, status: 'pending', grossParts: [{ label: 'Regular hours', amount: 7.6 }] });
-  await P.saveRuns(all); return { id: r.id, payDate: r.payDate, n: r.lines.length }; });
+  await P.saveRuns(all);
+  /* she worked five 9-hour days after that: 45 hours on the time clock */
+  const T = window._gcTimeClock, list = (await T.list()) || []; for (let i = 0; i < 5; i++) { const d = P.addDays(r.from, i); list.push({ id: 'TSB' + i, user: 'Bree Testhour', date: d, clockIn: '07:00', clockOut: '16:00', updatedAt: d + 'T23:00:00.000Z' }); } await T.save(list);
+  return { id: r.id, payDate: r.payDate, n: r.lines.length }; });
 ok(seed && seed.n === 2, 'automatic draft for this week, with the hourly line at $7.60', seed);
 const RID = seed && seed.id;
 await A.ev(() => window._gcOpenPayrollTab('approvals')); await sleep(2500);
@@ -67,9 +71,9 @@ await A.ev(id => { const b = document.querySelector('[data-open="' + id + '"]');
 const eb = await A.ev(id => [...document.querySelectorAll('[data-ledit="' + id + '"]')].map(b => b.getAttribute('data-idx')), RID);
 ok(eb.join() === '0,1', 'every line of the draft run has ✏️ Edit', eb);
 await A.ev(id => document.querySelector('[data-ledit="' + id + '"][data-idx="1"]').click(), RID); await sleep(1500);
-const box = await A.ev(() => { const o = document.getElementById('gc-draftedit-ov'); return o && { v: o.querySelector('[data-de="hrs"]').value, t: o.textContent }; });
-ok(box && box.v === '0.5' && /\$15\.20\/hr/.test(box.t), 'hours editor opens with 0.5 h at $15.20/hr from the profile', box);
-await p.locator('#gc-draftedit-ov [data-de="hrs"]').fill('45'); await sleep(300);
+const box = await A.ev(() => { const o = document.getElementById('gc-draftedit-ov'); return o && { v: o.querySelector('[data-de="hrs"]').value, ro: o.querySelector('[data-de="hrs"]').readOnly, t: o.textContent }; });
+ok(box && box.v === '45' && box.ro && /from the time clock/.test(box.t) && /\$15\.20\/hr/.test(box.t), 'the editor opens with the 45 h of the time clock at $15.20/hr from the profile', box);
+await sleep(700);
 ok(/Overtime 5\.00 h/.test(await A.ev(() => document.getElementById('gc-draftedit-ov').textContent)), 'shows 5 h overtime past 40');
 await A.ev(() => document.querySelector('#gc-draftedit-ov [data-de="save"]').click()); await sleep(2500);
 const r1 = await A.ev(async id => { const P = window.__GC_PAY, all = await P.runs(), r = all.find(x => x.id === id), L = r.lines[1];

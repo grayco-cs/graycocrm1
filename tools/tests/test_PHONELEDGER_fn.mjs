@@ -1,0 +1,18 @@
+/* test_PHONELEDGER_fn.mjs [build-dir] : patch PHONELEDGER (12/28, shuffled days 30016 and 30020), the page's real saving code (lib/savesim2.mjs), no browser, made-up data only.
+   What the people did: somebody on a phone with a weak signal types a word on a bill. Reading fails for a minute, so the phone's record of "what a person typed" goes up late. Meanwhile the office records a payment on that same
+   bill without having seen the word. The phone guard took the late upload for a machine's, dropped it and answered "saved", every 3 seconds, for ever; the word was gone everywhere. */
+import path from 'path'; import { pathToFileURL } from 'url';
+const build = path.resolve(process.argv[2] || '.'), here = path.dirname(new URL(import.meta.url).pathname), { world } = await import(pathToFileURL(path.join(here, 'lib/savesim2.mjs')).href), U = '2026-12-20T10:00:00.000Z';
+let n = 0, bad = 0; const ok = (g, t, x) => { n++; if (!g) bad++; console.log((g ? '  ok   ' : '  FAIL ') + t + (g ? '' : '  ' + JSON.stringify(x === undefined ? '' : x).slice(0, 400))); };
+const bill = (id, more) => ({ id, pid: 'J1', type: 'sub', num: id, vendorName: 'Sample Supply', amt: 900, status: 'approved', payments: [], updatedAt: U, savedAt: U, ...more });
+for (const [name, f, v] of [['a word', 'note', 'a word'], ['an approval', 'status', 'denied']]) { let wrong = 0, sent = 0, late = 0; const ex = [];
+  for (let s = 1; s <= 6; s++) { let weak = 0; const W = world(build, s * 29, { raw: true, fault: (who, m, q, i) => { if (who !== 'P') return null; if (/gc_decisions/.test(String(i && i.body).slice(0, 80))) sent++; return weak && m === 'GET' && W.now < weak && q.key === 'eq.gc_decisions' ? { status: 503 } : null; } });
+    W.cset('projects', [{ id: 'J1', name: 'Sample Porch', status: 'active', updatedAt: U, savedAt: U }]); W.cset('expenses', []); W.cset('invs', [bill('S1'), bill('S2', { vendorName: 'Sample Lumber', amt: 1400 })]);
+    const C = {}; for (const c of ['A', 'P']) { C[c] = W.computer(c, { phone: c === 'P' }); const w = C[c].w; w._supaUpsert = w._supaUpsert || ((k, x) => w.fetch('https://db.example/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: {}, body: JSON.stringify({ key: k, value: x, updated_at: new w.Date().toISOString() }) })); }
+    await W.run(40000 + s * 1700); weak = W.now + 60000 + s * 3000; C.A.online(false); C.P.act(); const P = C.P.w, at = new P.Date().toISOString(); P._setInvoices(l => l.map(r => r.id === 'S1' ? { ...r, [f]: v, updatedAt: at, savedAt: at } : r)); await W.run(20000);
+    const l = W.cget('invs'), now = new Date(W.now).toISOString(); W.cset('invs', l.map(r => r.id === 'S1' ? bill('S1', { memoOffice: 'of the office', updatedAt: now, savedAt: now }) : r)); W.cloud.get('invs').updated_at = now;   /* the office's save of that bill, from a page that never saw the word */
+    C.A.online(true); await W.run(180000); late += sent ? 1 : 0;
+    const led = JSON.stringify((W.cloud.get('gc_decisions') || {}).value || ''); if (!led.includes('"' + f + '"')) { wrong++; ex.push(s + ' the office never got what the person typed'); }
+    for (const [w, k] of [['office', W.cget('invs')], ['A', C.A.list('invs')], ['P', C.P.list('invs')]]) { const r = (k || []).find(x => x.id === 'S1') || {}; if (r[f] !== v) { wrong++; ex.push(s + ' ' + w + ' ' + r[f]); } if (r.memoOffice !== 'of the office') { wrong++; ex.push(s + ' ' + w + ' office word'); } } }
+  ok(!wrong, `a phone with a weak signal: ${name} on a bill the office saves too is there everywhere (6 moments)`, ex.slice(0, 8)); }
+console.log('PHONELEDGER_fn: ' + (n - bad) + ' passed, ' + bad + ' failed'); process.exit(bad ? 1 : 0);

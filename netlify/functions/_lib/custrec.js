@@ -13,7 +13,7 @@ function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function nmOf(v){ return low(v).replace(/\s+/g, ' '); }
 function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
-function phone10(v){ const d = s(v).replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; }
+function phone10(v){ if (/(?:ext(?:ension)?\.?|x|#)\s*\d{1,8}\s*$/i.test(s(v))) return ''; const d = s(v).replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; }   /* patch LSAEXT: a number with an extension: its last 10 digits are somebody else's phone */
 function idOf(p){ return s(p && (p.customerId || p.clientId || p.custId)); }
 function mails(l){ return l.map(low).filter(function(x){ return x.indexOf('@') > 0; }); }
 function phones(l){ return l.map(phone10).filter(Boolean); }

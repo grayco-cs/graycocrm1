@@ -29,8 +29,9 @@ function LW(){ return require('./lead-watch.js'); }
 function phone10(v){ const d = s(v).replace(/\D/g, ''), x = d.length === 11 && d[0] === '1' ? d.slice(1) : d; return /^[2-9]\d{9}$/.test(x) ? x : ''; }
 function okEmail(e){ return /^[^@\s,;<>"]+@[^@\s,;<>"]+\.[a-z]{2,}$/i.test(s(e)); }
 
-/* when a record was put in: its own stamp, else only the day (noon) */
-function madeAt(x){ for (const f of ['createdAt', 'addedAt', 'receivedAt']) { const v = x && x[f], t = typeof v === 'number' ? v : Date.parse(s(v)); if (isFinite(t)) return t; } const d = s(x && (x.created || x.date)).slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(d) && s(x && x.created) ? Date.parse(d + 'T18:00:00Z') : NaN; }
+/* when a record was put in: its own stamp, else only the day (noon). patch YEARBACK: a lead with an older day of its own is that old */
+function madeAt(x){ const t = putIn(x), own = isFinite(t) ? Date.parse(s(x.leadDate || x.date).slice(0, 10) + 'T18:00:00Z') : NaN; return own < t - DAY ? own : t; }
+function putIn(x){ for (const f of ['createdAt', 'addedAt', 'receivedAt']) { const v = x && x[f], t = typeof v === 'number' ? v : Date.parse(s(v)); if (isFinite(t)) return t; } const d = s(x && (x.created || x.date)).slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(d) && s(x && x.created) ? Date.parse(d + 'T18:00:00Z') : NaN; }
 const AUTO_BY = /^(auto\b|crm\b|system|lead ?watch|lead inbox|server|website|roof ?scout|companycam|quickbooks|import|grayco( |$))/i;
 const GONE = /^(lost|dead|deleted|declined|not\s*bidding|no\s*bid|pass(ed)?|archived|cancell?ed|dismissed|merged|spam|sales|blocked|duplicate)$/i;
 function byOf(l){ return s(l.createdBy) || s(l.addedBy); }
