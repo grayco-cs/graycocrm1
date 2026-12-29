@@ -22,6 +22,7 @@
 'use strict';
 const zlib = require('zlib');
 const crypto = require('crypto');
+const PAYDATE = require('./paydate.js');
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }
 function arr(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return []; } } return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
@@ -494,8 +495,9 @@ function payRule(recvYmd){
   const wd = new Date(recvYmd + 'T12:00:00Z').getUTCDay();          /* 0 Sun … 3 Wed */
   const made = wd <= 3;
   const cut = addDays(recvYmd, made ? 3 - wd : 7 - wd + 3);
-  const pay = addDays(cut, 9);   /* patch SUBREVIEW (owner 12/14): the NEXT week's Friday (was SUBPAYWED: that Friday). An Admin can pay ONE invoice on the same-week Friday (PAYOVER, logged). */
-  return { cutoff: cut, payDate: pay, made: made, rule: made ? 'in by Wednesday ' + cut + ' → paid the next week\'s Friday, ' + pay : 'after Wednesday → waits for the ' + cut + ' cut-off, paid the Friday after it, ' + pay };
+  const fri = addDays(cut, 9);   /* patch SUBREVIEW (owner 12/14): the NEXT week's Friday (was SUBPAYWED: that Friday). An Admin can pay ONE invoice on the same-week Friday (PAYOVER, logged). */
+  const pay = PAYDATE.adjust(fri), moved = pay !== fri ? ' (that Friday is a bank holiday: paid ' + pay + ', the business day before)' : '';   /* SUBPAYHOL: the same day as the check run */
+  return { cutoff: cut, payDate: pay, made: made, rule: (made ? 'in by Wednesday ' + cut + ' → paid the next week\'s Friday, ' + fri : 'after Wednesday → waits for the ' + cut + ' cut-off, paid the Friday after it, ' + fri) + moved };
 }
 /* the later of the rule and the invoice's own terms (net N from its date, or its due date) */
 function payDateFor(recvYmd, f){
@@ -512,7 +514,7 @@ function payDateFor(recvYmd, f){
 }
 
 /* patch PAYOVER: the date a stored sub invoice is paid — the hand-set override first, then its pay date, then the rule */
-function payDateOf(inv){ inv = inv || {}; return dateIn(inv.payDateOverride) || dateIn(inv.payDate) || payDateFor(s(inv.recvDate || inv.date).slice(0, 10) || centralYmd(), inv).payDate; }
+function payDateOf(inv){ inv = inv || {}; return dateIn(inv.payDateOverride) || PAYDATE.adjust(dateIn(inv.payDate) || '') || payDateFor(s(inv.recvDate || inv.date).slice(0, 10) || centralYmd(), inv).payDate; }
 
 /* ── 9. duplicates: same sub + invoice #, or the same amount on the same job / address within 30 days ── */
 function invKey(v){ return low(v).replace(/^(inv(oice)?|#|no\.?)\s*/i, '').replace(/[^a-z0-9]/g, '').replace(/^0+/, ''); }

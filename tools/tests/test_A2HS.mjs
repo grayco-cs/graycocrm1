@@ -201,13 +201,17 @@ if (!process.argv.includes('--no-browser')) {
       await pg.waitForSelector('#gcs-a2-card', { timeout: 6000 });
       const txt = await pg.textContent('#gcs-a2-card'); assert.ok(/home screen/.test(txt) && /Show me how/.test(txt) && /Not now/.test(txt), txt);
       await pg.screenshot({ path: SHOTS + '/sub_' + kind + '_card.png' });
+      /* walked 12/28: the card lay over the bottom buttons, so Bids · My jobs · Home · Profile · More could not be tapped until it was put away */
+      const cov = await pg.evaluate(() => { const c = document.querySelector('#gcs-a2-card').getBoundingClientRect(), t = document.querySelector('#tabs').getBoundingClientRect(); return { card: c.bottom, tabs: t.top }; });
+      assert.ok(cov.card <= cov.tabs, 'the card is above the bottom buttons ' + JSON.stringify(cov));
+      await pg.click('#tabs [data-tab="papers"]'); await pg.click('#tabs [data-tab="dash"]');
       await pg.click('#gcs-a2-how'); await pg.waitForSelector('#gca-two');
       assert.strictEqual(await pg.$('#gcs-a2-card'), null);
       okSteps(await steps(pg, '#gca-two-'));
       assert.ok(/GrayCo Portal like an app/.test(await pg.textContent('#gca-two')));
       await pg.screenshot({ path: SHOTS + '/sub_' + kind + '_howto.png' });
       await pg.click('#gca-two-ok');
-      assert.ok(await pg.$('#gcs-a2-line'), 'the line at the foot of Jobs');
+      await pg.click('#tabs [data-tab="home"]'); await pg.waitForSelector('#gcs-a2-line', { timeout: 6000 });   /* the line at the foot of 🧰 My jobs (the start page is the big buttons now) */
       await sleep(6500);
       assert.strictEqual(await pg.$('#gcp-install'), null, 'the old GCP bar is not shown to subs');
       assert.strictEqual(await pg.$('#gca-card'), null); assert.strictEqual(await pg.$('#gca-mbtn'), null); assert.strictEqual(await pg.$('#gca-help'), null, 'nothing of the customer portal');
@@ -219,10 +223,10 @@ if (!process.argv.includes('--no-browser')) {
     await pg.goto(ORIGIN + '/'); await pg.waitForSelector('#gcs-a2-card', { timeout: 12000 });
     await pg.click('#gcs-a2-not'); assert.strictEqual(await pg.$('#gcs-a2-card'), null);
     const d = Number(await pg.evaluate(() => localStorage.getItem('gc_sub_a2hs_dismiss'))); assert.ok(Math.abs(Date.now() - d) < 60e3);
-    await pg.reload(); await pg.waitForSelector('#gcs-a2-btn', { timeout: 12000 }); await sleep(3200);
+    await pg.reload(); await pg.waitForSelector('#gcs-a2-btn', { timeout: 25000 }).catch(async e => { console.log('page after the reload: ' + (await pg.innerText('body').catch(() => '')).slice(0, 300)); throw e; }); await sleep(3200);
     assert.strictEqual(await pg.$('#gcs-a2-card'), null, 'not again for 30 days');
     await pg.click('#gcs-a2-btn'); await pg.waitForSelector('#gca-two');
-    await pg.click('#gca-two-ok'); await pg.click('#gcs-a2-how2'); await pg.waitForSelector('#gca-two');
+    await pg.click('#gca-two-ok'); await pg.click('#tabs [data-tab="home"]'); await pg.click('#gcs-a2-how2'); await pg.waitForSelector('#gca-two');
     await pg.evaluate(() => localStorage.setItem('gc_sub_a2hs_dismiss', String(Date.now() - 31 * 864e5)));
     await pg.reload(); await pg.waitForSelector('#gcs-a2-card', { timeout: 12000 });
     await ctx.close();

@@ -14,6 +14,7 @@ const build = path.resolve(process.argv[2] || '.');
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 900) : '')); } };
 const W = await import(path.join(build, 'tools/tests/custportal_world.mjs'));
 const L = require(path.join(build, 'netlify/functions/_lib/portaled.js'));
+W.fullClock();   /* new Date() and Date.now() tell the same (made-up) day: the server's Memphis day reads new Date() */
 
 console.log('A. _lib/portaled.js');
 {

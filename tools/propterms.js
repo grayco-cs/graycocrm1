@@ -395,16 +395,20 @@ function apply(html, e, id){
 /* ── the job made / updated from the estimate (patch ESTFLOW hooks in _gcAutoSaveToCRM) ── */
 function jobType(est){
   var t = s(est && est.jobType);
+  if (low(t) === 'commercial (government / school)') return 'Commercial (Government / School)';   /* patch DAVISPUBLIC */
   if (/^commercial/i.test(t)) return 'Commercial TI';
   if (/^insurance/i.test(t)) return 'Insurance Claim';
   if (/^resid/i.test(t)) return 'Residential Reno';
   return t || 'Residential Reno';
 }
 function userOf(n){ n = low(n); return n ? arr(C().users).filter(function(u){ return u && (low(u.name) === n || low(u.email) === n); })[0] || null : null; }
-function jobHook(p, est, isNew){
+/* patch SIGNPLAN: may the signed estimate's payment schedule go on this job? not over a person's own schedule, a billing setup or an invoiced draw */
+function planFree(p, est){ var dp = p.drawPlan, sch = s(p.drawSchedule); return (!dp || (s(dp.from) !== s(est.id) && !dp._jobFe)) && (!sch || sch === '50/50' || sch === s(W._gcDefaultDraws)) && !(p.billing && p.billing.setAt) && !arr(p.drawPayments).length && !contractWinsPT(p) && !invsOf(p.id).some(function(iv){ return s(iv.id) !== 'INV_DEP_' + s(p.id); }); }
+function contractWinsPT(p){ try { return !!(W._gcPayTerms && W._gcPayTerms.contractWins && W._gcPayTerms.contractWins(p)); } catch (x) { return false; } }
+function jobHook(p, est, isNew, signed){
   try {
     if (!p || !est) return p;
-    var now = nowIso();
+    var now = nowIso(), fresh = isNew || (!!signed && planFree(p, est));
     if (isNew) {
       p.type = jobType(est);
       if (!/^commercial/i.test(s(est.jobType))) { p.isCommercial = false; }
@@ -413,7 +417,7 @@ function jobHook(p, est, isNew){
     if (s(est.clientPhone) && !s(p.clientPhone)) p.clientPhone = s(est.clientPhone);
     var key = tplKey(Object.assign({}, est, { pid: p.id })), P = payOf(est, key);
     if (isNew || !p.payTerms || p.payTermsFrom) { p.payTerms = P.key === 'custom' ? 'net' + P.days : P.key; p.payTermsDays = P.days; p.payTermsLabel = P.label; p.payTermsFrom = s(est.id); p.payTermsAt = p.payTermsAt && p.payTermsFrom === s(est.id) ? p.payTermsAt : now; p.payTermsFinal = P.final || ''; }   /* patch PROPFIX */
-    if (isNew) { var stJ = state(Object.assign({}, est, { pid: p.id })), pl = stJ.plan;
+    if (fresh) { var stJ = state(Object.assign({}, est, { pid: p.id }, signed && est.drawPlan ? { drawPlan: Object.assign({}, est.drawPlan, { auto: false }) } : {})), pl = stJ.plan;   /* patch SIGNPLAN: signed = the rows exactly as on the paper */
       p.drawPlan = { key: pl.key, label: pl.label, total: pl.total, draws: pl.draws, _fe: pl.person, from: s(est.id), at: now }; p.drawMode = pl.key === 'ins' ? 'insurance' : 'plan';
       if (pl.rows) { p.drawPlan.rows = JSON.parse(JSON.stringify(pl.rows)); p.drawPlan.v = 2; }   /* patch PAYTERMS: the proposal's rows are the job's billing milestones */
       p.drawSchedule = pl.key === 'nc' ? 'inspections' : pl.key === 'c1040' ? '10/40/40/10' : pl.key === 'g25254010' ? '25/25/40/10' : pl.key === 'r203050' ? '20/30/50' : ''; }
@@ -421,7 +425,8 @@ function jobHook(p, est, isNew){
     if (p.drawPlan && p.drawPlan.key === 'oncomp' && W._gcBillCore && (!p.billing || !p.billing.setAt || (p.billing.source && p.billing.source.oncomp))) {   /* patch GCDOCS-PAYC: one final invoice at completion; a billing setup from the contract wins */
       var bO = W._gcBillCore.clean({ method: 'lump', retainage: { work: 0 }, terms: { kind: P.days ? 'net' : 'receipt', days: P.days } }); bO.source = { oncomp: true, file: 'estimate ' + s(est.num || est.name || est.id), at: now, by: 'Pay on completion (estimate)' }; bO.setAt = now; bO.setBy = 'Pay on completion (estimate)';
       p.billing = bO; p.retainagePct = 0; p.drawSchedule = ''; p.payOnCompletion = true; }
-    if (isNew && kindOf(p, est) === 'insurance' && p.drawPlan && p.drawPlan.key === 'ins') { /* patch PAYTERMS: only when the proposal's plan is "as the carrier pays" */ p.drawMode = 'insurance'; p.drawSchedule = ''; p.drawNote = 'Draws follow the insurance claim: the carrier\'s payments as they are released (ACV, supplements, recoverable depreciation) plus the deductible — no fixed percentages.'; }
+    if (fresh && kindOf(p, est) === 'insurance' && p.drawPlan && p.drawPlan.key === 'ins') { /* patch PAYTERMS: only when the proposal's plan is "as the carrier pays" */ p.drawMode = 'insurance'; p.drawSchedule = ''; p.drawNote = 'Draws follow the insurance claim: the carrier\'s payments as they are released (ACV, supplements, recoverable depreciation) plus the deductible — no fixed percentages.'; }
+    if (signed && fresh && p.drawPlan && !(typeof W._gcAutoOn === 'function' && !W._gcAutoOn('sign_kickoff_cards'))) { p.drawPlan.depAt = now; p.drawPlan.depBy = 'the deposit card made by the signature'; }   /* patch SIGNPLAN: one deposit draft, not two */
   } catch (x) { warn(x); }
   return p;
 }
@@ -1043,7 +1048,7 @@ function wrapGlobal(name){
 var SI = 0;
 (function(){ var prev = W.__gcCrmBox; W.__gcCrmBox = function(o){ var r = typeof prev === 'function' ? prev(o) : o; try { wrapDraws(); wrapPct(); wrapInsp(); if (!SI) SI = later(function(){ SI = 0; try { stampInvoices(); scanRetainage(); scanStopWork(); } catch (x) { warn(x); } try { placeStop(); } catch (x) {} }, 600); } catch (e) {} return r; }; })();
 later(function(){ ['renderSlotTabs', 'addNewSlot', 'switchSlot', 'loadEst', 'newEst'].forEach(wrapGlobal); wrapDraws(); wrapPct(); soon(); load().then(function(){ soon(); }, function(){}); }, 1300);
-W._gcPropTerms = { sig: function(){ var x = slotState(); return x ? JSON.stringify([x.custBy === 'person' ? x.cust : '', x._fe, x.add, x.pay, x.draw]) : ''; }, myPref: myPref, loadPref: loadPref, savePref: savePref, canPref: canPref, payOf: payOf, rules: rules, load: load, saveRules: saveRules, state: state,   /* patch PROPFIX: payment terms defaults */ apply: apply, frozen: frozen, onSave: onSave, mount: mount, paint: paint, editor: editor, jobHook: jobHook, jobType: jobType,
+W._gcPropTerms = { planFree: planFree, sig: function(){ var x = slotState(); return x ? JSON.stringify([x.custBy === 'person' ? x.cust : '', x._fe, x.add, x.pay, x.draw]) : ''; }, myPref: myPref, loadPref: loadPref, savePref: savePref, canPref: canPref, payOf: payOf, rules: rules, load: load, saveRules: saveRules, state: state,   /* patch PROPFIX: payment terms defaults */ apply: apply, frozen: frozen, onSave: onSave, mount: mount, paint: paint, editor: editor, jobHook: jobHook, jobType: jobType,
   lineItems: lineItems, lineText: lineText, prices: prices, unitPrices: unitPrices, unitPrice: unitPrice, coMarkup: coMarkup, setCoMarkup: setCoMarkup, ncMarkup: ncMarkup, coLic: coLic, licenseFor: licenseFor, licList: licList, licReminder: licReminder, stateOf: stateOf, licenseOnto: licenseOnto, mitPricing: MIT_PRICING, mitPriceList: null, ncDefault: ncDefault, ncSplitOk: ncSplitOk, setNcSplit: setNcSplit, inspPassed: inspPassed, depositPaid: depositPaid, drawsOf: drawsOf, approvedOf: approvedOf, setDrawAmount: setDrawAmount, planAuto: planAuto, makeDrawInvoice: makeDrawInvoice, drawsDue: drawsDue, scanRetainage: scanRetainage, drawLine: drawLine, PLANS: PLANS, drawCfg: drawCfg, canOnComp: canOnComp, prefFor: prefFor, savePrefFor: savePrefFor, prefOk: prefOk, prefLabel: prefLabel, /* patch PAYTERMS2 */ scanStopWork: scanStopWork, pastDue: pastDue, placeStop: placeStop, stopped: stopped, swAct: swAct, notes: function(){ return NOTE.slice(); }, stampInvoices: stampInvoices, payOf: payOf, custAuto: custAuto, builderEst: builderEst, slotState: slotState, CATALOG: CATALOG, PAY: PAY, TYPES: TYPES, KEY: KEY };
 try { console.log('[GC] 📋 Proposal terms per job — notes / exclusions / clauses / payment terms (patch ESTFLOW) — _gcPropTerms'); } catch (e) {}
 })();

@@ -20,7 +20,7 @@ const html = fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8');
 const block = (re) => { const i = html.search(re); if (i < 0) return ''; const st = html.lastIndexOf('<script', i), en = html.indexOf('</script>', i); return html.slice(html.indexOf('>', st) + 1, en); };
 const S = {
   terms: block(/══ 1\. SUB PAY TERMS/), fri: block(/f\.__subfri\) return;/), run: block(/window\._gcChecksDue = async function/), owe: block(/window\._gcEveryoneWeOwe = async function/),
-  sup: block(/__GC_PATCH_SUPPLIERINV__ \(owner 11\/9/), acct: block(/if\(window\.__GC_ACCT_K__\) return;/), lump: block(/__GC_PATCH_LUMPSUM__ \(owner 11\/13/), va: block(/__GC_PATCH_LUMPACCT__ \(owner 11\/13/) };
+  sup: block(/__GC_PATCH_SUPPLIERINV__ \(owner 11\/9/), acct: block(/if\(window\.__GC_ACCT_K__\) return;/), lump: block(/__GC_PATCH_LUMPSUM__ \(owner 11\/13/), va: block(/__GC_PATCH_LUMPACCT__ \(owner 11\/13/), part: block(/W\._gcPartPaid = now;/) };
 ok('H0 index.html has the blocks (sub pay terms, the Friday wrapper, check run, Everyone we owe, SUPPLIERINV, Accounting rules, LUMPSUM, LUMPACCT)', Object.values(S).every(x => x.length > 3000), Object.fromEntries(Object.entries(S).map(([k, v]) => [k, v.length])));
 
 const P = [{ id: 'PJ1', name: 'Demo Kitchen', address: '1 Demo St, Memphis', client: 'Pat Demo', autoPO: 'T601', status: 'active' }, { id: 'PJ2', name: 'Demo Bath', address: '2 Demo Ave, Memphis', client: 'Lee Demo', autoPO: 'T602', status: 'active' }];
@@ -38,15 +38,15 @@ const USERS = [{ id: 'u2', name: 'Brittany Demo', email: 'office@grayco-cs.test'
 
 const { chromium } = require(PWDIR);
 const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
-const KV = {};
+const KV = { invs: JSON.parse(JSON.stringify(INV0)) };   /* the shared copy: a bill is looked up there before it is paid */
 const C = await browser.newContext({ viewport: { width: 1366, height: 900 }, serviceWorkers: 'block' });
 await C.route('**/*', async r => {
   const rq = r.request(), u = new URL(rq.url());
   if (u.host === 'crm.test') return r.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><html><head><meta charset="utf-8"></head><body><main id="app"></main></body></html>' });
   if (u.host === 'sb.test' && u.pathname === '/rest/v1/gc_kv') {
     if (rq.method() === 'POST') { const x = JSON.parse(rq.postData()); KV[x.key] = x.value; return r.fulfill({ status: 201, body: '' }); }
-    const k = (u.searchParams.get('key') || '').replace(/^eq\./, '');
-    return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(KV[k] !== undefined ? [{ key: k, value: KV[k] }] : []) });
+    const q = u.searchParams.get('key') || '', ks = /^in\.\(/.test(q) ? q.slice(4, -1).split(',') : [q.replace(/^eq\./, '')];   /* one key, or key=in.(a,b) */
+    return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(ks.filter(k => KV[k] !== undefined).map(k => ({ key: k, value: KV[k] }))) });
   }
   return r.fulfill({ status: 404, body: '' });
 });
@@ -67,7 +67,7 @@ await pg.evaluate(([inv, projects, users]) => {
   window._gcAddToRegister = () => Promise.resolve(); window._gcRemoveFromRegister = () => Promise.resolve();
   window._gcInvoiceApproved = iv => /approved|partial/.test(String(iv.status));
 }, [JSON.parse(JSON.stringify(INV0)), P, USERS]);
-for (const k of ['terms', 'fri', 'run', 'owe', 'sup', 'acct', 'lump', 'va']) await pg.addScriptTag({ content: S[k] });
+for (const k of ['part', 'terms', 'fri', 'run', 'owe', 'sup', 'acct', 'lump', 'va']) await pg.addScriptTag({ content: S[k] });
 await pg.clock.runFor(5000);
 const inv = id => pg.evaluate(id => JSON.parse(JSON.stringify(window._crm.invoices.find(x => x.id === id))), id);
 
@@ -101,8 +101,9 @@ const inv = id => pg.evaluate(id => JSON.parse(JSON.stringify(window._crm.invoic
   await pg.click('#gc-lump tr[data-party="Demo Lumber Supply"] [data-va="one"]');
   const sc = await pg.evaluate(() => ({ amt: document.querySelector('#gc-lump [data-lp="amount"]').value, on: [...document.querySelectorAll('#gc-lump tr.on')].map(t => t.getAttribute('data-id')), sum: document.querySelector('#gc-lump [data-lp="sum"]').textContent }));
   ok('H9 💵 Write one check → the lump-sum screen with DL-1 + DL-2 ticked, $1,500, balanced (Save writes it against each job)', sc.amt === '1500' && sc.on.sort().join() === 'S1,S2' && /✓ balanced/.test(sc.sum), sc);
-  await pg.fill('#gc-lump [data-lp="checkNo"]', '5001'); await pg.click('#gc-lump [data-lp="save"]'); await pg.clock.runFor(500);
-  ok('H10 saved: both bills paid with check #5001', (await inv('S1')).status === 'paid' && (await inv('S2')).checkNo === '5001');
+  await pg.fill('#gc-lump [data-lp="checkNo"]', '5001'); await pg.click('#gc-lump [data-lp="save"]');
+  for (let i = 0; i < 40 && (await inv('S1')).status !== 'paid'; i++) { await sleep(200); await pg.clock.runFor(200); }   /* the bill is looked up in the cloud first (BILLONCE) */
+  ok('H10 saved: both bills paid with check #5001', (await inv('S1')).status === 'paid' && (await inv('S2')).checkNo === '5001', await pg.evaluate(() => { const o = document.getElementById('gc-lump'); return o && o.innerText.slice(-500); }));
 }
 
 /* ─── I. the account ─── */

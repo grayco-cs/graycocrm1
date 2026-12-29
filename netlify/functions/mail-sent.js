@@ -84,6 +84,8 @@ exports.handler = async function(event){
       return J(r.ok ? 200 : 400, r, C);
     }
     if (op === 'list' || op === 'get') {
+      /* an owner's own estimated-tax reminder (with his amount) is the admins' only, never the office's (taxalerts.js) */
+      const ownTax = r => who.level !== 'admin' && /quarterly estimated tax/i.test([r.subject, r.snippet, r.html, r.text].map(s).join(' '));
       const plist = await projects(), mine = staffWide ? null : pmJobs(plist, who);
       const pname = {}; plist.forEach(p => { if (p && p.id) pname[s(p.id)] = s(p.name || p.address || p.id); });
       const fus = {}; (await SL.followups()).forEach(f => { fus[f.id] = f; });
@@ -95,9 +97,12 @@ exports.handler = async function(event){
       if (op === 'get') {
         const r = rows.find(x => x.id === s(qs.id)); if (!r) return J(404, { ok: false, error: 'Not found (only the last 3 months are kept here).' }, C);
         if (mine && mine.indexOf(s(r.pid)) < 0) return J(403, { ok: false, error: 'Only that job\'s PM, the office or an admin can open it.' }, C);
-        return J(200, { ok: true, row: view(r), body: await SL.bodyOf(r.id, r.at), followup: fus[r.id] ? fuView(fus[r.id]) : null }, C);
+        const mail = await SL.bodyOf(r.id, r.at);
+        if (ownTax(r) || ownTax(mail || {})) return J(403, { ok: false, error: 'This e-mail is for the admins only.' }, C);
+        return J(200, { ok: true, row: view(r), body: mail, followup: fus[r.id] ? fuView(fus[r.id]) : null }, C);
       }
       if (mine) rows = rows.filter(r => r.pid && mine.indexOf(s(r.pid)) >= 0);
+      rows = rows.filter(r => !ownTax(r));
       const seen = {}; rows = rows.filter(r => seen[r.id] ? false : (seen[r.id] = 1)).sort((a, b) => s(b.at).localeCompare(s(a.at))).map(view);
       const q = low(qs.q);
       rows = rows.filter(r => (!qs.type || r.type === qs.type) && (!qs.pid || r.pid === s(qs.pid))

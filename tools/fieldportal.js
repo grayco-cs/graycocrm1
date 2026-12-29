@@ -65,7 +65,9 @@ function rawLoad(){
 function allJobs(){ var l = arr(C().projects); if (!l.length) { rawLoad(); l = arr(RAWJ); } return l.filter(function(p){ return p && p.id && !p.deleted && !p.tombstoned; }); }
 function scoped(list){ try { if (typeof W._gcProjScope === 'function') return arr(W._gcProjScope(list)); } catch (e) {} return list; }
 function proj(pid){ return allJobs().filter(function(p){ return s(p.id) === s(pid); })[0] || null; }
-W._gcFPJobs = function(){ return scoped(allJobs()); };
+W._gcFPJobs = function(){ var a = allJobs(), l = scoped(a), c = crewJobs(); if (!c.length) return l; var h = {}; l.concat(c).forEach(function(p){ h[s(p.id)] = 1; }); return a.filter(function(p){ return h[s(p.id)]; }); };
+/* patch CREWJOBS: a field person's own jobs, as his Home lists them (named on the crew or on today's schedule) */
+function crewJobs(){ try { return W._gcField && W._gcField.crewJobs ? arr(W._gcField.crewJobs()) : []; } catch (e) { return []; } }
 /* the order of a job list: Active / In progress · the other open stages · Completed / Lost; latest activity on top */
 function grp(p){ var st = low(p.status); if (p.history || p.recordOnly || /complete|closed|lost|cancel|archiv|dead|void|history/.test(st)) return 2; if (!st || /active|in.?progress|started|underway|production|working/.test(st)) return 0; return 1; }
 function lastAt(p){
@@ -356,7 +358,7 @@ function run(a, p){
   if (a === 'fp-add' && pm.photos) { addPhotoFile(p); return true; }
   if (a === 'fp-money' && pm.photos) { moneySheet(p); return true; }
   if (a === 'fp-sched' && pm.photos) { schedSheet(p); return true; }
-  if (a === 'fp-log' && pm.photos) { try { W._gcRP.site().open(p.id, 'log'); } catch (e) { toast('The daily log is not on this phone yet.'); } return true; }
+  if (a === 'fp-log' && (pm.photos || crewJobs().some(function(j){ return s(j.id) === s(p.id); }))) {   /* CREWJOBS */ try { W._gcRP.site().open(p.id, 'log'); } catch (e) { toast('The daily log is not on this phone yet.'); } return true; }
   return false;
 }
 

@@ -1,0 +1,3 @@
+// test_SCHEDSAY_fn.mjs <build-dir> — patch SCHEDSAY: a signed job with no schedule told people the schedule comes "when the contract is signed". The line must name the card the server really makes at signing.
+import fs from 'fs'; const B = process.argv[2] || '.', H = fs.readFileSync(B + '/index.html', 'utf8'), K = fs.readFileSync(B + '/netlify/functions/_lib/estkickoff.js', 'utf8'); const l = (H.match(/text: 'No schedule yet\.[^\n]*/) || [''])[0], card = (K.match(/title: \('(🗓 [^—']*) —/) || [])[1] || '?';
+const c = l.includes('“' + card + '”') && /Approvals/.test(l); console.log(c ? 'ALL GREEN' : 'FAIL the empty Schedule tab does not name the card "' + card + '": ' + l.slice(0, 200)); process.exit(c ? 0 : 1);

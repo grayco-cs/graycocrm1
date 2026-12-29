@@ -10,7 +10,7 @@ const fb = T.indexOf('<script id="gc-patch-formbox">'); if (fb > 0) vm.runInCont
 let a = L.findIndex(x => x.startsWith('var _gcsvBase = {}')), b = L.findIndex((x, i) => i > a && x.startsWith('/* SAVES: this computer has what the cloud lacks')); vm.runInContext(L.slice(a, b).join('\n'), w);
 let e = L.findIndex(x => /^  window\._gcUnionMerge = function\(key, a, b\)/.test(x)), s = e; while (!/^\(function\(\)\{/.test(L[s])) s--; let t = e; while (!/^\}\)\(\);/.test(L[t])) t++; vm.runInContext(L.slice(s, t + 1).join('\n'), w);
 /* the form's Save: from "if(E){" to "}else{" in the shared form */
-const F = L.find(x => x.includes('N=Ee=>{const Je={};y.forEach(W=>{Je[W.k]=Ee[W.k]||W.def||""})')), at = F.indexOf('if(E){', F.indexOf('se("Required fields missing")')), SAVE = F.slice(at, F.indexOf('}else{const Ee={...z', at) + 1);
+const F = L.find(x => x.includes('N=Ee=>{const Je={};y.forEach(W=>{Je[W.k]=Ee[W.k]||W.def||""})')), at = F.indexOf('if(E){', F.indexOf('se("Required fields missing')), SAVE = F.slice(at, F.indexOf('}else{const Ee={...z', at) + 1);
 const CO = [{ k: 'pid' }, { k: 'desc' }, { k: 'amt' }, { k: 'status', def: 'pending' }];
 function pencil(rec, fields){ const E = J(rec), z = {}; fields.forEach(d => { z[d.k] = E[d.k] || d.def || ''; }); return { E, z, fields }; }
 function save(o, list, fid){ let out = list, said = ''; vm.runInNewContext('(function(E,z,y,Q,H,L,ke,_,q,De,w,se,window){' + SAVE + '})')(o.E, o.z, o.fields, fid || 'CO', list, null, {}, fn => { out = fn(out); }, () => 0, () => 0, () => 0, m => { said = m; }, w); return { rec: J(out)[0], list: J(out), said }; }
