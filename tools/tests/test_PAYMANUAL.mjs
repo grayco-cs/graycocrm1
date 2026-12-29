@@ -11,7 +11,7 @@ const { chromium } = createRequire(HARNESS)('playwright');
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_PAYMANUAL.mjs <dir with index.html>'); process.exit(2); }
 const shared = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
-chromium.launch = async () => ({ newContext: o => shared.newContext(o), close: async () => {} });
+chromium.launch = async () => ({ newContext: o => shared.newContext(o), isConnected: () => shared.isConnected(), close: async () => {} });
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 500) : '')); } };
 
 /* ── made-up company: two crew, the app's own shared "Office" sign-in, an admin ───────────────────── */
@@ -54,12 +54,25 @@ async function login(c, email){
   await ready(c);
 }
 async function ready(c){
-  await waitFor(c, async () => !!(window.__GC_PAY && window._gcPayManualOpen && window.__GC_PAY.canSee()) && (await window.__GC_PAY.runs()).length >= 3, null, 120000, 400);
-  await sleep(6000);
+  const up = () => waitFor(c, async () => !!(window.__GC_PAY && window._gcPayManualOpen && window.__GC_PAY.canSee()) && (await window.__GC_PAY.runs()).length >= 3, null, 120000, 400);
+  for (let i = 0; i < 6; i++) {   /* the page may load itself again once just after the sign-in: go on when it has stayed for 8 seconds */
+    try { await up(); await c.ev(() => { window.__testStay = 1; }); await sleep(8000); if (await c.ev(() => window.__testStay === 1)) return; } catch (e) { await sleep(1000); }
+  }
 }
 const disk = c => c.ev(async () => { const v = await window.idbGet('payrollRuns'); return (Array.isArray(v) ? v : []).map(r => ({ id: r.id, status: r.status, to: r.to, by: r.createdBy, man: !!r.enteredManually, n: (r.lines || []).length })); });
 const readRuns = c => c.ev(async () => (await window.__GC_PAY.runs()).map(r => ({ id: r.id, status: r.status })));
 async function toTab(c, tab){ await c.ev(t => { document.querySelectorAll('.gc-note-sheet button').forEach(b => b.click()); /* the person presses OK on the note first */ window._gcOpenPayrollTab(t); }, tab); await sleep(1800); }
+/* press Void on a run and answer its question the way a person does (null = Cancel): the page's own box, or the browser's on an older page */
+async function pressVoid(c, id, word){
+  const p = c.page(), out = { asked: '', native: false };
+  const box = d => { if (d.type() !== 'prompt') return; out.asked = d.message(); out.native = true; (word == null ? d.dismiss() : d.accept(word)).catch(() => {}); };
+  const old = p.listeners('dialog'); p.removeAllListeners('dialog'); p.on('dialog', box);
+  await p.locator(`[data-void="${id}"]`).first().click(); await sleep(1200);
+  const f = p.locator('#gc-sheet');
+  if (await f.locator('input').count()) { out.asked = (await f.innerText()).trim(); if (word == null) await f.locator('[data-gc-sheet="cancel"]').first().click(); else { await f.locator('input').first().fill(word); await f.locator('[data-gc-sheet="Void this run"]').click(); } }
+  await sleep(2500); p.removeListener('dialog', box); old.forEach(l => p.on('dialog', l));
+  return out;
+}
 const has = (c, sel) => c.ev(s => !!document.querySelector(s), sel);
 
 const A = await computer('A', { build }); await login(A, ADMIN);
@@ -104,7 +117,8 @@ ok(man.length === 1 && man[0].status === 'paid' && man[0].n === 2, '3 saved into
 const m1 = await A.ev(async () => (await window.__GC_PAY.runs()).find(r => r.enteredManually && r.to === '2026-09-02'));
 ok(m1 && m1.from === '2026-08-20' && m1.payDate === '2026-09-04' && m1.lines[1].checkNo === 'M-1' && m1.lines[1].net === 833.5 && m1.totals.gross === 1880 && m1.checksWritten === true,
   '3 the run carries its week, Friday check date, check #, net and totals', m1 && { from: m1.from, pay: m1.payDate, l: m1.lines.map(L => [L.name, L.gross, L.net, L.checkNo]), t: m1.totals });
-ok(said(A).slice(nd0).some(x => /entered by hand/.test(x)), '3 it says what was saved', said(A).slice(nd0));
+const note3 = await A.ev(() => [...document.querySelectorAll('.gc-note-sheet,.gc-nb-alert')].filter(e => e.offsetHeight > 0).map(e => e.innerText).join(' | '));   /* a note on the page, not a browser box */
+ok(/entered by hand/.test(note3), '3 it says what was saved, on the page', note3);
 const MAN1 = m1 && m1.id;
 let cr = null; for (let i = 0; i < 30 && !cr; i++) { await sleep(1000); cr = cloudRuns().find(r => r.id === MAN1); }
 ok(!!cr && cr.enteredManually === true, '3 the hand-entered run reached the cloud, where payroll is kept now (payrollRuns)');
@@ -157,10 +171,12 @@ ok(!r7.ok && /cannot be deleted/.test(r7.why) && (await disk(A)).some(r => r.id 
 const r7b = await A.ev(() => window._gcPayRunVoid('RPTPAID', { quiet: true, typed: 'yes' }));
 ok(!r7b.ok && (await disk(A)).some(r => r.id === 'RPTPAID' && r.status === 'paid'), '7 Void without typing VOID does nothing', r7b);
 const due0 = await A.ev(async m2 => { const x = await window._gcChecksDue('2026-12-31'); return (x.payroll || []).filter(p => p.runId === 'RPTPAID' || p.runId === m2).map(p => p.runId); }, MAN2);
-A.prompts = ['void'];
 const nd3 = A.dialogs.length;
-await toTab(A, 'approvals'); await pa.locator('[data-void="RPTPAID"]').click(); await sleep(2500);
-ok(/^prompt: Type VOID to void the PAID payroll run for the week Thu 9\/3\/2026 → Wed 9\/9\/2026/.test(said(A)[nd3] || '') && /\$762\.68 net/.test(said(A)[nd3] || ''), '7 Void asks for the typed word, naming the week and the total', said(A).slice(nd3));
+await toTab(A, 'approvals');
+const no7 = await pressVoid(A, 'RPTPAID', null);
+ok((await disk(A)).some(r => r.id === 'RPTPAID' && r.status === 'paid') && no7.asked, '7 Void, then Cancel: the run stays as it was');
+const q7 = await pressVoid(A, 'RPTPAID', 'void');
+ok(/^Type VOID to void the PAID payroll run for the week Thu 9\/3\/2026 → Wed 9\/9\/2026/.test(q7.asked) && /\$762\.68 net/.test(q7.asked), '7 Void asks for the typed word, naming the week and the total', q7);
 const v7 = await A.ev(async () => (await window.idbGet('payrollRuns')).find(r => r.id === 'RPTPAID'));
 ok(v7 && v7.status === 'voided' && v7.voidedFrom === 'paid' && !!v7.voidedBy && (v7.history || []).some(h => h.action === 'voided'), '7 the run is kept, marked voided, with who and when in its history', v7 && { st: v7.status, by: v7.voidedBy, h: v7.history, said: said(A).slice(nd3), note: await A.ev(() => [...document.querySelectorAll('.gc-note-sheet')].map(e => e.innerText.slice(0, 300))) });
 ok(await A.ev(() => /Voided/.test((document.querySelector('#gc-payroll-mount') || {}).innerText || '')), '7 the Approvals tab shows it as Voided');

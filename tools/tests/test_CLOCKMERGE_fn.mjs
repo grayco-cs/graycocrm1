@@ -1,0 +1,17 @@
+/* test_CLOCKMERGE_fn.mjs [dir with index.html] — patch CLOCKMERGE: two copies of one time clock entry are put together on a computer. The copy that counts is the
+   one the payroll rule (payexact-core.js) counts, whichever list came in first. Dee, Fri 12/18: the office typed 3:00 PM on Saturday; her phone sent its own
+   5:00 PM on Sunday. 7:00 AM → 3:00 PM = 8 h. Made-up people, no browser, no network. */
+import fs from 'fs'; import vm from 'vm'; import path from 'path'; import { fileURLToPath } from 'url'; import { rules } from './lib/payexact_ctx.mjs';
+const build = path.resolve(process.argv[2] || path.join(path.dirname(fileURLToPath(import.meta.url)), '../..')); let n = 0, bad = 0;
+const ok = (t, c, i) => { n++; if (!c) bad++; console.log((c ? '  ok   ' : '  FAIL ') + t + (c || i === undefined ? '' : '   ' + JSON.stringify(i))); }, J = v => JSON.parse(JSON.stringify(v));
+const html = fs.readFileSync(path.join(build, 'index.html'), 'utf8'), s = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(m => m[1]).find(x => x.includes('window._gcUnionMerge = function(')), noop = () => 0;
+function page(core) { const w = { addEventListener: noop, console: { log: noop, warn: noop, error: noop }, document: { addEventListener: noop, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null }, localStorage: { getItem: () => null, setItem: noop }, setTimeout: noop, setInterval: noop, MutationObserver: function () { this.observe = noop; } };
+  const ctx = vm.createContext(Object.assign(w, { window: w })); ctx.self = ctx; if (core) rules(ctx); vm.runInContext(s, ctx); return (a, b, key) => J(ctx._gcUnionMerge(key || 'timesheets', J(a), J(b))); }
+const m = page(true), office = { id: 'T1', user: 'Dee Drift', date: '2026-12-18', clockIn: '07:00', clockOut: '15:00', manual: true, updatedAt: '2026-12-19T15:00:00.000Z' }, phone = Object.assign({}, office, { manual: false, clockOut: '17:00', autoOut: true, updatedAt: '2026-12-20T23:00:00.000Z' });
+for (const [t, a, b] of [['the office list first, the phone’s later', [office], [phone]], ['the phone’s first, the office list later', [phone], [office]]]) { const x = m(a, b); ok(t + ': 3:00 PM, one entry', x.length === 1 && x[0].clockOut === '15:00' && x[0].manual === true, x); ok('  … and again with either copy: still 3:00 PM', m(x, b)[0].clockOut === '15:00' && m(a, x)[0].clockOut === '15:00'); }
+const early = Object.assign({}, office, { manual: false, clockOut: '', updatedAt: '2026-12-18T13:00:00.000Z' }), out = Object.assign({}, early, { clockOut: '15:30', updatedAt: '2026-12-18T21:30:00.000Z' });
+ok('nobody typed anything: the clock-out that came later counts', m([early], [out])[0].clockOut === '15:30' && m([out], [early])[0].clockOut === '15:30');
+const twice = Object.assign({}, office, { clockOut: '16:00', updatedAt: '2026-12-21T15:00:00.000Z' }); ok('the office changes it again: the last one counts', m([office], [twice])[0].clockOut === '16:00' && m([twice], [office])[0].clockOut === '16:00');
+ok('the same stamp: what comes in is kept, as before', m([Object.assign({}, out, { note: 'a' })], [Object.assign({}, out, { note: 'b' })])[0].note === 'b'); ok('another list: as before, the later save', m([office], [phone], 'gc_other')[0].clockOut === '17:00');
+ok('the rule file is not there: as before', page(false)([early], [out])[0].clockOut === '15:30');
+console.log(`CLOCKMERGE_fn ${n - bad}/${n}`); process.exit(bad ? 1 : 0);

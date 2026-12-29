@@ -188,7 +188,23 @@ async function adpMark(per, to, was){
     r.updatedAt = at; r.history = (Array.isArray(r.history) ? r.history : []).concat([{ at: at, by: P().me ? P().me() : '', action: 'ADP: ' + to }]); });
   if (n) await P().saveRuns(all); return n;
 }
-function periodNote(per){
+/* the runs this sheet was made from do not count any more, or were approved again with other numbers → why (nothing goes to ADP from it), else ''.
+   patch PAYVOID2 + PAYFULL: a sheet can be made of several approved runs (per.fromRun = their ids) */
+async function adpCheck(per){
+  if (!per || !per.rows) return '';
+  var runs = null; try { runs = await P().runs(); } catch (e) {} if (!Array.isArray(runs)) return 'The payroll runs could not be read just now. Nothing was made; try again in a moment.';
+  var why = '', ids = s(per.fromRun).split(/,\s*/).filter(Boolean);
+  if (!ids.length && !CORE.approvedRunsFor(runs, per).length) return per.rows.length ? 'No payroll run of this period is approved. Nothing goes to ADP from this sheet.' : '';
+  ids.forEach(function(id){ if (why) return;
+    var r = runs.filter(function(x){ return x && s(x.id) === id; })[0], st = r ? s(r.status) : '', at = r ? s((r.adpSnapshot || {}).at || r.approvedAt) : '';
+    why = !r ? 'is not in payroll any more' : /^void(ed)?$/.test(st) ? 'was voided' + (r.voidedAt ? ' on ' + s(r.voidedAt).slice(0, 10) : '') + (r.voidedBy ? ' by ' + s(r.voidedBy) : '') : !/^(approved|paid)$/.test(st) ? 'is open for a change and not approved'
+      : s(per.snapAt) && at && at > s(per.snapAt) ? 'was approved again after a change' : ''; });
+  if (!why) return '';
+  if (per.status === 'sent' || per.status === 'paid') return 'The payroll run of this sheet ' + why + ' and this period was already sent to ADP. Call ADP. No file is made from this sheet; an admin can reopen it.';
+  return 'The payroll run of this sheet ' + why + '. Nothing goes to ADP from it. ' + (per.status === 'ready' ? 'Press Back to Draft, then ' : 'Press ') + 'Reload from the approved run.';
+}
+function periodNote(per, bad){
+  if (bad) return '<div data-pr-badrun="' + esc(per.fromRun) + '" style="background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;border-radius:8px;padding:8px 10px;font-size:13px;font-weight:700;margin:8px 0;">' + esc(bad) + '</div>';
   var w = (per.pending || []).length ? '<div data-pr-pending="' + per.pending.length + '" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:8px;padding:8px 10px;font-size:12px;margin:8px 0;"><b>Still waiting for approval, not on this sheet:</b> ' + per.pending.map(esc).join(', ') + '.</div>' : '';   /* patch PAYFULL */
   if ((per.since || []).length) w += '<div data-pr-since="' + per.since.length + '" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:8px;padding:8px 10px;font-size:12px;margin:8px 0;"><b>Approved after this sheet was locked, not on it:</b> ' + per.since.map(esc).join(', ') + '. Move it back to Draft to add them, or enter them in ADP by hand.</div>';
   return periodNote0(per) + w;
@@ -366,7 +382,7 @@ wrapPlan(); wrapComm();
 
 W._gcPayReview = { freqOf: freqOf, freqLabel: freqLabel, freqOptionsHtml: freqOptionsHtml, wireFreq: wireFreq, fixFreq: function(p){ return CORE.fixFreq(p); }, noteFixed: noteFixed, noticeText: noticeText, w2NoticeHtml: w2NoticeHtml, w2NoticeDone: w2NoticeDone,   /* PAYBIWEEKLY */
   sched: sched, settingsRowHtml: settingsRowHtml, readSettings: readSettings, grossOnly: grossOnly, grossOnlyNote: grossOnlyNote, freeze: freeze,
-  adpBuild: adpBuild, adpWait: adpWait, adpMark: adpMark, fillOurs: fillOurs, hasMath: hasMath, periodNote: periodNote, companiesHtml: companiesHtml, readCompanies: readCompanies, adpFiles: adpFiles, adpSched: adpSched, scheduleCardHtml: scheduleCardHtml,
+  adpBuild: adpBuild, adpWait: adpWait, adpMark: adpMark, adpCheck: adpCheck, fillOurs: fillOurs, hasMath: hasMath, periodNote: periodNote, companiesHtml: companiesHtml, readCompanies: readCompanies, adpFiles: adpFiles, adpSched: adpSched, scheduleCardHtml: scheduleCardHtml,
   draftsHtml: draftsHtml, draftsMount: draftsMount, _dr: DR, core: CORE };
 try { console.log('[GC] 💵 Payroll every 2 weeks; ADP gets gross + hours from the approved run (patch PAYREVIEW)'); } catch (e) {}
 })();

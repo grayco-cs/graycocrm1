@@ -432,6 +432,11 @@ async function unbook(r){
   }catch(e){}
   return out;
 }
+/* patch PAYVOID2: approved, or approved before and open for a change */
+function wasBooked(r){ return low(r.status) === 'approved' || !!r.reopenedForEdit; }
+function drewOf(r, t){ return r.reopenNet != null ? r.reopenNet : t.net; }
+/* the take-home of a run that is not paid out goes back to the payroll account */
+function putBack(r, t, word){ try{ if(W._gcPayrollDraw) W._gcPayrollDraw(r, 0, drewOf(r, t), { date:W._gcDay ? W._gcDay() : nowISO().slice(0,10), who:me(), note:'Payroll '+r.from+' \u2192 '+r.to+' '+word+': put back' }); }catch(e){} }
 function logDelete(r, t, booked){
   try{
     var why = 'payroll week '+(ymd(r.from) || '?')+' → '+(runWeekEnd(r) || '?')+' · '+stLabel(r)+' · '+((r.lines||[]).length)+' checks · net '+money(t.net)
@@ -445,6 +450,20 @@ function logDelete(r, t, booked){
     localStorage.setItem('gc_delete_log', JSON.stringify(h));
   }catch(e2){}
 }
+/* patch PAYVOID2: did this run go to ADP: { how, from, to, at, by } or null */
+async function adpOf(id){
+  var a = {}; try { a = (await P().settings()).adp || {}; } catch(e){}
+  var per = a.periods || {}, out = null;
+  Object.keys(per).forEach(function(k){
+    var x = per[k]; if(!x || String(x.fromRun || '').split(/,\s*/).indexOf(String(id)) < 0) return; var st = low(x.status);
+    var file = (Array.isArray(a.sendLog) ? a.sendLog : []).filter(function(f){ return f && f.period === x.id && (!f.run || String(f.run).split(/,\s*/).indexOf(String(id)) >= 0); }).slice(-1)[0], h = (x.history || []).filter(function(q){ return q && q.to === 'sent'; }).slice(-1)[0];
+    if(st === 'sent' || st === 'paid') out = { how:st, from:x.start, to:x.end, at:(h && h.at) || x.sentAt || '', by:(h && h.by) || '' };
+    else if(file && !out) out = { how:'file', from:x.start, to:x.end, at:file.at || '', by:file.by || '' };
+  });
+  if(!out) (Array.isArray(a.sendLog) ? a.sendLog : []).forEach(function(f){ if(f && f.run && String(f.run).split(/,\s*/).indexOf(String(id)) >= 0) out = { how:'file', from:'', to:'', at:f.at || '', by:f.by || '' }; });
+  return out;
+}
+function adpWords(x){ return !x ? '' : (x.how === 'file' ? 'The ADP file of this run was already downloaded' : 'This run was already sent to ADP') + (x.at ? ' on '+String(x.at).slice(0,10) : '') + (x.by ? ' by '+x.by : '') + '. Voiding it here does not stop it at ADP: call ADP as well.'; }
 W._gcPayRunDelete = async function(runId, opts){
   opts = opts || {};
   var p = P(); if(!p) return { ok:false, why:'Payroll is still loading.' };
@@ -453,6 +472,9 @@ W._gcPayRunDelete = async function(runId, opts){
   if(!r){ if(!opts.quiet) alert('That payroll run is not here any more.'); return { ok:false, why:'not found' }; }
   var c = W._gcPayRunCan(r);
   if(!c.del){ if(!opts.quiet) alert(c.why || 'This run cannot be deleted.'); return { ok:false, why:c.why || 'not allowed' }; }
+  if(wasBooked(r) && (await adpOf(r.id))){   /* patch PAYVOID2: what went to ADP stays on record */
+    if(opts.quiet) return { ok:false, why:'This run already went to ADP. It is voided, not deleted.' };
+    return W._gcPayRunVoid(runId, opts.typed != null ? { typed:opts.typed } : {}); }
   var t = runTotals(r), st = low(r.status), n = (r.lines||[]).length;
   var q = 'Delete the payroll run for the week '+runWeekLabel(r)+'?\n\n'
     + stLabel(r)+' · '+n+' check'+(n===1?'':'s')+' · total '+money(t.net)+' net ('+money(t.gross)+' gross)'
@@ -468,6 +490,7 @@ W._gcPayRunDelete = async function(runId, opts){
   var fresh = await allRuns();
   await p.saveRuns(fresh.filter(function(x){ return x && String(x.id) !== String(r.id); }));
   var booked = (st === 'approved') ? await unbook(r) : null;
+  if(wasBooked(r)) putBack(r, t, 'deleted');
   logDelete(r, t, booked);
   try{ console.log('[GC] Payroll run deleted: '+runWeekLabel(r)+' · '+stLabel(r)+' · net '+money(t.net)+' (by '+me()+')'); }catch(e){}
   rerender();
@@ -480,20 +503,29 @@ W._gcPayRunVoid = async function(runId, opts){
   var all = await allRuns();
   var r = all.filter(function(x){ return x && String(x.id) === String(runId); })[0];
   if(!r){ if(!opts.quiet) alert('That payroll run is not here any more.'); return { ok:false, why:'not found' }; }
-  var c = W._gcPayRunCan(r);
-  if(!c.voidIt){ var why = low(r.status) === 'voided' ? 'This run is already voided.' : 'Only a paid run is voided. A run that is not paid can be deleted.'; if(!opts.quiet) alert(why); return { ok:false, why:why }; }
+  var sent = await adpOf(r.id), may = function(x){ return W._gcPayRunCan(x).voidIt || (!!sent && wasBooked(x)); };   /* patch PAYVOID2 */
+  if(!may(r)){ var why = low(r.status) === 'voided' ? 'This run is already voided.' : 'Only a paid run is voided. A run that is not paid can be deleted.'; if(!opts.quiet) alert(why); return { ok:false, why:why }; }
   var t = runTotals(r), n = (r.lines||[]).length;
-  var typed = opts.typed != null ? opts.typed : prompt('Type VOID to void the PAID payroll run for the week '+runWeekLabel(r)+'.\n\n'
-    + n+' check'+(n===1?'':'s')+' · total '+money(t.net)+' net ('+money(t.gross)+' gross).\n\n'
-    + 'It stays on record marked VOIDED and stops counting in totals, year-to-date, the tax figures and the checks due; its wages come back out of the books.');
+  var typed = opts.typed != null ? opts.typed : await W._gcSheet({ title:'Type VOID to void the '+(isPaid(r) ? 'PAID' : 'APPROVED')+' payroll run for the week '+runWeekLabel(r)+'.',
+    text:(sent ? adpWords(sent)+'\n\n' : '')+n+' check'+(n===1?'':'s')+' · total '+money(t.net)+' net ('+money(t.gross)+' gross).\n\n'
+    + 'It stays on record marked VOIDED and stops counting in totals, year-to-date, the tax figures and the checks due; its wages come back out of the books. Its hours can be paid on a new run.',
+    input:{ placeholder:'VOID' }, choices:[{ label:'Void this run', value:true, danger:true }] });   /* patch PAYVOID: asked on the page */
   if(typed === null || typed === undefined) return { ok:false, why:'cancelled' };
   if(String(typed).trim().toUpperCase() !== 'VOID'){ if(!opts.quiet) alert('Not voided — type the word VOID to void a paid run.'); return { ok:false, why:'not confirmed' }; }
+  var drawn = W._gcPayrollDrawn ? W._gcPayrollDrawn(r, drewOf(r, t)) : 0, back = opts.back;
+  if(drawn > 0 && back == null && opts.typed == null){
+    back = await W._gcSheet({ title:'Were these checks cashed or deposited?', text:money(drawn)+' was taken from the payroll account for this run.',
+      choices:[{ label:'No, put '+money(drawn)+' back in the payroll account', value:'back', primary:true }, { label:'Yes, the money was paid out', value:'keep' }] });
+    if(back == null) return { ok:false, why:'cancelled' };
+    back = back === 'back'; }
+  all = await allRuns(); r = all.filter(function(x){ return x && String(x.id) === String(runId); })[0];   /* read again after the answer */
+  if(!r || !may(r) || runTotals(r).net !== t.net){ if(!opts.quiet) alert('Not voided: this run was changed while you were typing. Look at it again.'); rerender(); return { ok:false, why:'changed meanwhile' }; }
   var now = nowISO(), who = me();
   r.voidedFrom = r.status; r.status = 'voided'; r.voidedBy = who; r.voidedAt = now; r.updatedAt = now;
   if(opts.reason) r.voidReason = String(opts.reason);
-  r.history = (Array.isArray(r.history) ? r.history : []).concat([{ at:now, by:who, action:'voided', from:r.voidedFrom, note:'net '+money(t.net)+' · '+n+' checks' }]);
+  r.history = (Array.isArray(r.history) ? r.history : []).concat([{ at:now, by:who, action:'voided', from:r.voidedFrom, note:'net '+money(t.net)+' · '+n+' checks'+(drawn > 0 && back != null ? (back ? ' · not cashed, put back in the payroll account' : ' · the money was paid out') : '')+(sent ? ' · already at ADP' : '') }]);
   await p.saveRuns(all);
-  var booked = await unbook(r);
+  var booked = await unbook(r); if(back) putBack(r, t, 'voided');
   try{ console.log('[GC] Payroll run voided: '+runWeekLabel(r)+' · net '+money(t.net)+' (by '+who+')'); }catch(e){}
   rerender();
   return { ok:true, booked:booked, run:r };
@@ -518,7 +550,7 @@ W._gcPayRunReopen = async function(runId, opts){
   if(!opts.noAsk && !confirm(q)) return { ok:false, why:'cancelled' };
   var now = nowISO(), who = me();
   var booked = await unbook(r);
-  r.reopenedFrom = st; r.reopenedForEdit = now; r.reopenedBy = who; r.reopenBooked = !!(booked && (booked.register || booked.payments)); r.status = 'pending'; r.updatedAt = now;
+  r.reopenedFrom = st; r.reopenNet = t.net; r.reopenedForEdit = now; r.reopenedBy = who; r.reopenBooked = !!(booked && (booked.register || booked.payments)); r.status = 'pending'; r.updatedAt = now;
   (r.lines||[]).forEach(function(L){ if(L && low(L.status) !== 'denied'){ L.statusBeforeReopen = L.status; L.status = 'pending'; } });
   r.history = (Array.isArray(r.history) ? r.history : []).concat([{ at:now, by:who, action:'reopened for edit', from:st, note:'reopened for edit by '+who+(written ? ' · checks were already written' : '') }]);
   await p.saveRuns(all);

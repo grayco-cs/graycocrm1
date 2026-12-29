@@ -424,13 +424,14 @@ async function renderPeriod(body, cfg){
   var base = periodFor(cfg, ST.perPay), per = getPer(cfg, base), edit = per.status === 'draft' && canSee(), a = isAdmin();
   if (!per.rows || (per.status === 'draft' && W._gcPayReview && W._gcPayReview.adpBuild)) { if (!per.rows) body.innerHTML = '<div style="' + C.card + '">Pulling hours and pay from the CRM…</div>'; var _nr = await build(per, cfg); if (_nr.length || !per.rows) per.rows = _nr; }   /* patch PAYFULL: a draft shows every check that is approved by now; notes and ticks stay */
   if (W._gcPayReview && W._gcPayReview.adpWait) await W._gcPayReview.adpWait(per);
+  var old = W._gcPayReview && W._gcPayReview.adpCheck ? await W._gcPayReview.adpCheck(per) : '';   /* patch PAYVOID2: the run of this sheet was voided or changed */
   var open = openFlags(per.rows), api = (ST.status && ST.status.api) || {};
   var cols = [['regHours', 'Reg hrs'], ['otHours', 'OT hrs'], ['days', 'Day-rate days'], ['dayAmount', 'Day-rate $'], ['commission', 'Commission'], ['bonus', 'Bonus'], ['correction', 'Correction'], ['reimbursement', 'Reimburse']];
   body.innerHTML = msgHtml() + '<div style="' + C.card + '" data-adp-period="' + esc(per.id) + '">'
     + '<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;"><div><div style="' + C.h2 + '">' + short(per.start) + ' → ' + short(per.end) + ' · pay date ' + esc(per.payDate) + ' ' + chip(per.status) + '</div>'
     + '<div style="' + C.sub + '">Batch ' + esc(batchIdFor(cfg, per)) + '. Every number comes from the approved payroll run (frozen when it was approved) — gross pay and hours only. ' + (edit ? 'Write notes or untick someone; to change a number, fix the run and approve it again.' : 'Locked — move it back to Draft to change it.') + '</div></div>'
     + '<button data-adp="back" style="' + C.btn2 + '">← All periods</button></div>'
-    + (W._gcPayReview ? W._gcPayReview.periodNote(per) : '')   /* patch PAYREVIEW */
+    + (W._gcPayReview ? W._gcPayReview.periodNote(per, old) : '')   /* patch PAYREVIEW */
     + (open.length ? '<div data-adp-flags="' + open.length + '" style="' + C.warn + '">' + open.length + ' row' + (open.length === 1 ? '' : 's') + ' flagged. Fix the number or write a note on the row before marking Ready.</div>' : '')
     + '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><thead><tr><th style="' + C.th + '">On file</th><th style="' + C.th + '">Employee</th><th style="' + C.th + '">ADP file #</th>'
     + cols.map(function(c){ return '<th style="' + C.th + '">' + c[1] + '</th>'; }).join('') + '<th style="' + C.th + '">Notes</th><th style="' + C.th + '">Flags</th></tr></thead><tbody>'
@@ -525,6 +526,8 @@ async function act(a, b, body, cfg){
     if (a === 'audit') { if (ST.audit) { ST.audit = null; return render(body); } var au = await post({ op: 'audit' }); ST.audit = au.ok ? au.log : []; if (!au.ok) say(au.error || 'Could not read the log.', true); return render(body); }
 
     var per = ST.per; if (!per) return;
+    if ((a === 'download' || a === 'api' || (a === 'to' && /^(ready|sent)$/.test(b.getAttribute('data-to')) && STATUS.indexOf(b.getAttribute('data-to')) > STATUS.indexOf(per.status))) && W._gcPayReview && W._gcPayReview.adpCheck) {   /* patch PAYVOID2 */
+      var gone = await W._gcPayReview.adpCheck(per); if (gone) { say(gone, true); return render(body); } }
     if (a === 'save' || a === 'pull' || a === 'to') { if (per.status === 'draft') readRows(body, per); }
     if (a === 'pull') { per.rows = await build(per, cfg); await savePer(cfg, per); say('Reloaded from the approved run; your notes were kept.'); return render(body); }
     if (a === 'save') { await savePer(cfg, per); say('Saved.'); return render(body); }
@@ -549,7 +552,7 @@ async function act(a, b, body, cfg){
       var t = (W._gcPayReview && W._gcPayReview.adpFiles) ? W._gcPayReview.adpFiles(cfg, per, bank, exportTable) : exportTable(cfg, per, bank); bank = null;   /* patch PAYREVIEW: one file per company code */
       if (t.blocked) { say(t.blocked, true); return render(body); }
       (t.files || [t]).forEach(function(f){ download(f.fileName, f.csv); });
-      cfg = await loadCfg(); cfg.sendLog.push({ at: new Date().toISOString(), by: me(), period: per.id, file: t.fileName, rows: t.rows.length - 1, bank: !!cfg.includeBank }); await saveCfg(cfg);
+      cfg = await loadCfg(); cfg.sendLog.push({ at: new Date().toISOString(), by: me(), period: per.id, run: s(per.fromRun), file: t.fileName, rows: t.rows.length - 1, bank: !!cfg.includeBank }); await saveCfg(cfg);
       say('Downloaded ' + t.fileName + ' (' + (t.rows.length - 1) + ' lines' + (t.skipped.length ? '; left out: ' + t.skipped.map(function(x){ return x.name; }).join(', ') : '') + '). Upload it to ADP, then mark it sent.');
       return render(body);
     }

@@ -10,7 +10,7 @@ const { chromium } = createRequire(HARNESS)('playwright');
 const build = process.argv[2];
 if (!build) { console.error('usage: node test_PAYREPLACE.mjs <dir with index.html>'); process.exit(2); }
 const shared = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
-chromium.launch = async () => ({ newContext: o => shared.newContext(o), close: async () => {} });
+chromium.launch = async () => ({ newContext: o => shared.newContext(o), isConnected: () => shared.isConnected(), close: async () => {} });
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 600) : '')); } };
 const ADMIN = 'wjohnson@grayco-cs.com';
 const USERS = [
@@ -39,7 +39,9 @@ await p.goto('https://app.local/index.html'); await sleep(2500);
 if (await p.locator('#gc-auth-email').count()) { await p.locator('#gc-auth-email').fill(ADMIN); await p.locator('#gc-auth-password').fill(ACCOUNTS[ADMIN].pw || "pw"); await sleep(300);
   const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2); }
 await waitFor(A, async () => !!(window.__GC_PAY && window._gcPastPayOpen && window.__GC_PAY.isAdmin()) && (await window.__GC_PAY.profiles()).length >= 2, null, 120000, 400);
-await sleep(4000);
+for (let i = 0; i < 6; i++) {   /* the page may load itself again once just after the sign-in: go on when it has stayed for 8 seconds */
+  try { await A.ev(() => { window.__testStay = 1; }); await sleep(8000); if (await A.ev(() => window.__testStay === 1)) break; } catch (e) {}
+  await sleep(1000); await waitFor(A, async () => !!(window.__GC_PAY && window._gcPastPayOpen && window.__GC_PAY.isAdmin()) && (await window.__GC_PAY.profiles()).length >= 2, null, 120000, 400).catch(() => {}); }
 const ids = async () => A.ev(async () => (await window.__GC_PAY.runs()).map(r => r.id + ':' + r.status + ':' + r.lines.length).sort());
 const i1 = await ids();
 ok(!i1.some(x => /^PRD1b:/.test(x)) && i1.some(x => /^PRD1:/.test(x)), 'on load the exact copy PRD1b folds into PRD1', i1);

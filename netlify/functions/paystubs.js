@@ -91,7 +91,9 @@ async function kvPut(key, value){
    that key; they read THEIR OWN stubs through this function, which matches the signed-in e-mail.
      GET  ?year=2026[&emp=<name or e-mail>][&from=YYYY-MM-DD&to=YYYY-MM-DD]
           → { stubs:[…], all:true|false }   (all = the caller may see everyone's)
-     POST { op:'issue',  stubs:[…] }        payroll/admin: save new stubs; an existing stub is never changed
+     POST { op:'issue',  stubs:[…], voided:[run ids] }   payroll/admin: save new stubs; an existing stub is never changed
+     A stub of a voided payroll run comes back with voided: true, is out of the year to date, is not e-mailed, and the new run
+     for the same week gets its own stub (patch PAYVOID).
      POST { op:'adjust', originalId, stub } payroll/admin: a correction — a NEW "Adjusted" stub that points at the original
      POST { op:'email',  id, year }         the stub's own employee, or payroll/admin: e-mail it to that employee
    A stub carries the last 4 of the SSN only; any longer number sent in is dropped. */
@@ -157,6 +159,14 @@ function withYtd(stub, all){
 }
 
 async function readYear(year){ const v = await kvGet(keyFor(year)); return Array.isArray(v) ? v : []; }
+/* patch PAYVOID: { run id: true } of the voided payroll runs (more = the ones the payroll page voided a moment ago) */
+async function voidedRuns(more){
+  const v = await kvGet('payrollRuns'), out = {};
+  (Array.isArray(v) ? v : []).forEach(function(r){ if (r && low(r.status) === 'voided') out[s(r.id)] = true; });
+  (Array.isArray(more) ? more : []).slice(0, 200).forEach(function(id){ if (s(id)) out[s(id)] = true; });
+  return out;
+}
+function marked(list, V){ return list.map(function(x){ return x.runId && V[x.runId] ? Object.assign({}, x, { voided: true }) : x; }); }
 
 /* patch PAYSSN: the SSN last 4 lives on the employee record (users_private, { <user id>: { ssn4 } }), which the person
    issuing payroll (the office) may not be allowed to read. A stub sent without it gets it filled here — last 4 only. */
@@ -201,7 +211,7 @@ exports.handler = async function(event){
   if (event.httpMethod === 'GET') {
     const q = event.queryStringParameters || {};
     const year = s(q.year) || String(new Date().getFullYear());
-    let list; try { list = await readYear(year); } catch (e) { return J(502, { error: 'Could not read pay stubs: ' + String(e && e.message || e) }); }
+    let list; try { list = await readYear(year); if (list.length) list = marked(list, await voidedRuns()); } catch (e) { return J(502, { error: 'Could not read pay stubs: ' + String(e && e.message || e) }); }
     if (!all) list = list.filter(function(x){ return low(x.email) && low(x.email) === who.email; });
     else if (q.emp) { const k = low(q.emp); list = list.filter(function(x){ return low(x.email) === k || low(x.name) === k || low(x.empKey) === k; }); }
     if (q.from) list = list.filter(function(x){ return s(x.payDate) >= s(q.from); });
@@ -221,6 +231,7 @@ exports.handler = async function(event){
     incoming.forEach(function(raw){ if (raw && s(raw.payDate)) (byYear[s(raw.payDate).slice(0, 4)] = byYear[s(raw.payDate).slice(0, 4)] || []).push(raw); });
     const result = { issued: [], skipped: [] };
     try {
+      const V = await voidedRuns(op === 'issue' ? body.voided : null);
       for (const y of Object.keys(byYear)) {
         const list = await readYear(y), have = {};
         list.forEach(function(x){ have[x.id] = x; });
@@ -233,11 +244,13 @@ exports.handler = async function(event){
             let n = 1; while (have[orig.id + '-ADJ' + n]) n++;
             st.id = orig.id + '-ADJ' + n; st.adjusts = orig.id; st.kind = 'adjusted'; st.note = s(body.note).slice(0, 300);
           } else {
-            st.id = stubId(st); st.kind = 'issued';
+            if (V[st.runId]) { result.skipped.push({ name: st.name, why: 'that payroll run is voided' }); continue; }
+            const base = stubId(st); let n = 1; st.id = base; st.kind = 'issued';
+            while (have[st.id] && have[st.id].runId !== st.runId && V[have[st.id].runId]) st.id = base + '-R' + (++n);   /* the week was paid again on a new run */
             if (have[st.id]) { result.skipped.push({ id: st.id, why: 'already issued (stubs never change — use Adjust)' }); continue; }
           }
           await fillSsn4([st]);   /* patch PAYSSN */
-          withYtd(st, list);
+          withYtd(st, list.filter(function(x){ return !V[x.runId]; }));
           list.push(st); have[st.id] = st; result.issued.push(st.id);
         }
         if (result.issued.length) await kvPut(keyFor(y), list);
@@ -248,11 +261,12 @@ exports.handler = async function(event){
 
   if (op === 'email') {
     const year = s(body.year) || s(body.id).replace(/.*_(\d{4})-\d\d-\d\d$/, '$1');
-    let list; try { list = await readYear(year); } catch (e) { return J(502, { error: 'Could not read pay stubs.' }); }
+    let list; try { list = marked(await readYear(year), await voidedRuns()); } catch (e) { return J(502, { error: 'Could not read pay stubs.' }); }
     const st = list.find(function(x){ return x.id === s(body.id); });
     if (!st) return J(404, { error: 'Stub not found.' });
     if (!all && low(st.email) !== who.email) return J(403, { error: 'That is not your pay stub.' });
     if (!st.email) return J(400, { error: 'No e-mail on file for this employee.' });
+    if (st.voided) return J(409, { error: 'That payroll run was voided. Its pay stub is not e-mailed.' });
     const key = process.env.RESEND_API_KEY;
     if (!key) return J(500, { error: 'E-mail is not set up (RESEND_API_KEY).' });
     const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
