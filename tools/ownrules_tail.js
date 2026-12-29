@@ -225,10 +225,17 @@ function howFiled(r){
   if (r.autoLinked === true || r.autoMatched === true || r.autoFiledByPo || /auto|finder|router|by po|\bpo\b|rule/i.test(w)) return 'the CRM filed it' + (w ? ' — ' + w : '');
   return '';
 }
-function costs(pid){
+/* patch DASHODD: the same answers for many jobs, the lists read once */
+function costsMany(pids){
+  var X = { ex: Object.create(null), inv: Object.create(null), Q: [], dec: {} }, out = {}, put = function(m, r){ if (r) (m[s(r.pid)] = m[s(r.pid)] || []).push(r); };
+  arr(crm().expenses).forEach(function(r){ put(X.ex, r); }); invoices().forEach(function(r){ put(X.inv, r); });
+  try { X.Q = W._gcMatchOk && W._gcMatchOkUI && W._gcMatchOkUI.questions ? W._gcMatchOkUI.questions() : []; if (X.Q.length) { X.idx = W._gcMatchOk.index(projects()); X.usual = W._gcMatchOk.usualMap(crm().expenses, today()); } } catch (e) { warn(e); X.Q = []; }
+  (Array.isArray(pids) ? pids : []).forEach(function(id){ out[s(id)] = costs(id, X); }); return out;
+}
+function costs(pid, X){
   var p = proj(pid); if (!p) return [];
   var since = Date.now() - 60 * 864e5, out = [], C = CONF.items;
-  [['expenses', arr(crm().expenses)], ['invs', invoices()]].forEach(function(L){ L[1].forEach(function(r){
+  [['expenses', X ? arr(X.ex[s(pid)]) : arr(crm().expenses)], ['invs', X ? arr(X.inv[s(pid)]) : invoices()]].forEach(function(L){ L[1].forEach(function(r){
     if (s(r.pid) !== s(pid) || r.deleted || r.archived || /void|denied|rejected|cancel/i.test(s(r.status)) || !amtOf(r)) return;
     if (L[0] === 'invs' && !/^(sub|supplier)$/i.test(s(r.type))) return;
     if (L[0] === 'expenses' && (COSTY.test(low(r.type)) || amtOf(r) < 0)) return;
@@ -239,12 +246,12 @@ function costs(pid){
   }); });
   /* the open Match & approve questions that point at this job (its likely jobs) */
   try {
-    var MO = W._gcMatchOk, Q = W._gcMatchOkUI && W._gcMatchOkUI.questions ? W._gcMatchOkUI.questions() : [];
+    var MO = W._gcMatchOk, Q = X ? X.Q : W._gcMatchOkUI && W._gcMatchOkUI.questions ? W._gcMatchOkUI.questions() : [];
     if (MO && Q.length) {
-      var idx = MO.index(projects()), usual = MO.usualMap(crm().expenses, today());
+      var idx = X ? X.idx : MO.index(projects()), usual = X ? X.usual : MO.usualMap(crm().expenses, today());
       Q.forEach(function(it){
         if (!it || it.owner || it.skipped) return;
-        var d = MO.decide({ vendor: it.vendor, memo: it.memo, desc: it.title, address: it.address, po: it.po, text: [it.address, it.memo, it.klass].join(' \n ') }, { idx: idx, usual: usual });
+        var d = X && X.dec[s(it.id)] || MO.decide({ vendor: it.vendor, memo: it.memo, desc: it.title, address: it.address, po: it.po, text: [it.address, it.memo, it.klass].join(' \n ') }, { idx: idx, usual: usual }); if (X) X.dec[s(it.id)] = d;
         var hit = d.auto && s(d.pid) === s(pid) ? { why: d.why } : arr(d.cands).filter(function(c){ return s(c.pid) === s(pid); })[0];
         if (!hit) return;
         var key = 'q:' + s(it.id); if (C[key] && s(C[key].pid) === s(pid)) return;
@@ -360,7 +367,7 @@ ST(function(){ pullConf(true); }, 5000);
 
 W._gcAssignNudge = nudge;
 W._gcOwnRules = { sweep: function(){ return sweep(true); }, checkJob: function(pid){ var p = proj(pid); return p ? checkJob(p) : null; }, marginNow: function(pid){ return marginNow(proj(pid)); }, line: function(pid){ return line(proj(pid)); },
-  setExpected: setExpected, costs: costs, confirm: confirm, nudge: nudge, fyiSweep: fyiSweep, friday: friday, needsOwner: needsOwner, openAlert: openAlert, pullConf: pullConf, paint: function(){ JOB.sig = ''; paintJob(); },
+  setExpected: setExpected, costs: function(pid){ return costs(pid); }, costsMany: costsMany, confirm: confirm, nudge: nudge, fyiSweep: fyiSweep, friday: friday, needsOwner: needsOwner, openAlert: openAlert, pullConf: pullConf, paint: function(){ JOB.sig = ''; paintJob(); },
   canSetExpected: function(pid){ return canSetExpected(proj(pid)); }, isCoKind: R.isCoKind, state: function(){ return { job: JOB.pid, last: SW.last, conf: Object.keys(CONF.items).length }; } };
 try { console.log('[GC] patch OWNRULES: change orders to the PM / office, office lead nudge, margin alerts, costs to confirm — _gcOwnRules'); } catch (e) {}
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : null);

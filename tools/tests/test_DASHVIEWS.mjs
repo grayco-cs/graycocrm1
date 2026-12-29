@@ -55,7 +55,7 @@ async function open(email, opt){
 }
 const tabsOf = A => A.ev(() => [...document.querySelectorAll('#gc-dashviews [data-dv-tab]')].map(b => b.textContent.trim()));
 const clickTab = async (A, label) => { await A.ev(l => { const b = [...document.querySelectorAll('#gc-dashviews [data-dv-tab]')].find(x => x.textContent.trim() === l); b && b.click(); }, label); await sleep(700); };
-const setYear = async (A, y) => { await A.ev(y => { const s = document.querySelector('#gc-dashviews [data-dv-year]'); s.value = String(y); s.dispatchEvent(new Event('change', { bubbles: true })); }, y); await sleep(700); };
+const setYear = async (A, y) => { await A.ev(y => { const s = document.querySelector('#root main select[data-dv-year]'); s.value = String(y); s.dispatchEvent(new Event('change', { bubbles: true })); }, y); await sleep(700); };
 const cards = A => A.ev(() => [...document.querySelectorAll('#gc-dashviews [data-dv-card]')].map(b => ({ label: b.getAttribute('data-dv-card'), key: b.getAttribute('data-dv-list'), value: b.getAttribute('data-dv-value'), n: +b.getAttribute('data-dv-n') })));
 const openList = async (A, key) => { await A.ev(k => { const b = [...document.querySelectorAll('#gc-dashviews [data-dv-list]')].find(x => x.getAttribute('data-dv-list') === k); b && b.click(); }, key); await sleep(400);
   return A.ev(() => { const l = document.querySelector('#gc-dashviews [data-dv-open]'); if (!l) return null; const rows = [...l.querySelectorAll('[data-dv-row]')]; return { key: l.getAttribute('data-dv-open'), count: +l.querySelector('[data-dv-count]').textContent, rows: rows.length, sum: Math.round(rows.reduce((t, r) => t + +r.querySelector('[data-dv-amt]').getAttribute('data-dv-amt'), 0) * 100) / 100, text: l.innerText.slice(0, 400) }; }); };
@@ -89,7 +89,7 @@ try {
   const A = await open('wjohnson@grayco-cs.com');
   const T = await tabsOf(A);
   ok(T.join('|') === 'This year|Year vs year|Active jobs|Pipeline|Finished|Cash coming in|Insurance|Change orders|Retainage|Lead sources|Crew load', 'Owner: the 5 tabs + the 6 Owner-only tabs', T);
-  ok(await A.ev(() => document.querySelector('#gc-dashviews [data-dv-year]').value) === String(Y), 'the year picker starts on this year');
+  ok(await A.ev(() => document.querySelector('#root main select[data-dv-year]').value) === String(Y), 'the year picker (top right of the page) starts on this year');
   let C = await cardsMatch(A, 'This year ' + Y);
   ok(val(C, /^Collected/) === 30000 + 30000 && val(C, /^Spent/) === 12000 + 36000 + 26000 && val(C, /^Profit/) === 60000 - 74000, Y + ': Collected $60,000 (cash received in ' + Y + ') · Spent $74,000 (receipt dates) · Profit = collected − spent', C);
   ok(val(C, /^Billed/) === 30000 + 40000 + 36000 + 30000, Y + ': Billed = invoices dated ' + Y, C);
@@ -101,7 +101,7 @@ try {
   await setYear(A, Y);
   for (const [tab, name] of [['Year vs year', 'yoy'], ['Active jobs', 'active'], ['Pipeline', 'pipeline'], ['Finished', 'finished'], ['Cash coming in', 'cash'], ['Insurance', 'insurance'], ['Change orders', 'changeorders'], ['Retainage', 'retainage'], ['Lead sources', 'leadsources'], ['Crew load', 'crew']]) {
     await clickTab(A, tab);
-    ok(await A.ev(() => document.querySelector('#gc-dashviews [data-dv-year]').value) === String(Y), tab + ': its year picker starts on this year');
+    ok(await A.ev(() => document.querySelector('#root main select[data-dv-year]').value) === String(Y), tab + ': the year on top is this year');
     C = await cardsMatch(A, tab, /Year vs year|Lead sources|Crew load/.test(tab)).catch(() => []);
     if (tab === 'Year vs year') {
       const yy = await A.ev(() => ({ cells: document.querySelectorAll('#gc-dashviews table [data-dv-list]').length, bars: document.querySelectorAll('#gc-dashviews [data-dv-chart] .dv-bar').length }));
