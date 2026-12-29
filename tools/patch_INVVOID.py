@@ -219,6 +219,61 @@ _i = t.index('<script src="invsend.js" id="gc-patch-invrule"></script>'); _l = t
 _x = '\n<script src="invvoid.js" id="gc-patch-invvoid"></script>'
 if _x not in t: t = t.replace(_l, _l + _x + '   <!-- patch INVVOID (owner 12/28): Edit and Void on every invoice row; nothing is deleted, nothing made twice -->'); n += 1
 
+# ── 11 · the second look (12/28 night) ──
+# a voided invoice stays voided, whatever an older page saves; only "Put it back" (putBackAt) brings it back
+def stick(t):
+    t = once(t, "function record(L, list){\n", "/* patch INVVOID: a voided invoice saved as normal by a page that did not know it: nobody's decision. Only Put it back (putBackAt) opens it */\nvar VOIDF = /^(status|paid|paidDate|archived|archivedAt|archivedBy|archivedWhy|statusBeforeArchive|voided\\w+|voidW\\w+|voidMoved|voidReg|voidSame|putBackAt|putBackBy)$/;\nfunction unvoids(a, b){ return !!s(a.voidedAt) && !(s(b.voidedAt) && b.archived === true && low(b.status) === 'void') && !(s(b.putBackAt) > s(a.voidedAt)); }\nfunction record(L, list){\n", 'the decisions: voided')
+    t = once(t, "    if (L === 'invs') { var np = payDiff(id, a, b, at, by); if (np) { n += np; hit[id] = 1; } }   /* patch PAYJOIN */\n", "    if (L === 'invs') { var np = payDiff(id, a, b, at, by); if (np) { n += np; hit[id] = 1; } }   /* patch PAYJOIN */\n    var vd = L === 'invs' && unvoids(a, b);   /* patch INVVOID */\n", 'the decisions: voided 2')
+    t = once(t, "      var bv = b[f]; if (canon(a[f]) === canon(bv)) return;\n", "      var bv = b[f]; if (canon(a[f]) === canon(bv)) return; if (vd && VOIDF.test(f)) return;   /* patch INVVOID */\n", 'the decisions: voided 3')
+    t = once(t, "function fixRec0(L, r, pay){\n  var id = rid(L, r); if (!id) return null; var M = DL[L] && DL[L][id]; if (!M) return null;\n", "function fixRec0(L, r, pay){\n  var id = rid(L, r); if (!id) return null; var M = DL[L] && DL[L][id]; if (!M) return null;\n  var vz = M.voidedAt, vd = L === 'invs' && !!s(r.voidedAt) && r.archived === true && !(vz && (vz.del || !s(vz.v)));   /* patch INVVOID: voided: its status is not a payment's */\n  var vb = L === 'invs' && !vd && low(r.status) === 'void' && !!M.putBackAt && !!s(M.putBackAt.v) && !!M.status && low(M.status.v) !== 'void';   /* put back: an older voided copy takes the status it came back with */\n", 'the correction: voided')
+    t = once(t, "    var E = M[f]; if (!E) return;\n    if (kn && s(E.h) === kn", "    var E = M[f]; if (!E || (vd && (f === 'status' || f === 'paid'))) return;\n    if (vb && f === 'status') { o = o || Object.assign({}, r); o[f] = clone(E.v); if (s(E.at) > top) top = s(E.at); return; }\n    if (kn && s(E.h) === kn", 'the correction: voided 2')
+    t = once(t, "  var I = IV(); if (I && I.rows && I.paid(r)) return paidOff(r, M);", "  var I = IV(); if (I && s(r.voidedAt) && r.archived === true) return r;   /* patch INVVOID */ if (I && I.rows && I.paid(r)) return paidOff(r, M);", 'the totals: voided')
+    t = once(t, "  var z = IV().payFit ? IV().payFit(y) : y; if (z !== y) return z;   /* patch PAYFIT */\n", "  if (s(y.voidedAt) && s(y.voidWhy) && y.archived === true && (low(y.status) !== 'void' || y.paid === true)) return Object.assign({}, y, { status: 'void', paid: false, updatedAt: new Date((Date.parse(s(y.updatedAt)) || Date.now()) + 1).toISOString() });   /* patch INVVOID: an older page's status on it */\n  var z = IV().payFit ? IV().payFit(y) : y; if (z !== y) return z;   /* patch PAYFIT */\n", 'the correction: voided 3')
+    return t
+t = stick(t); st0 = st = rd('tools/acctstick_tail.js'); st = stick(st)   # and its word-for-word copy
+# the invoice window: what was paid while it was open stays; Paid by mistake can be taken back
+t = once(t, "      Object.assign(inv, {\n        desc:desc, amt:amt, pid:pid,", """      var _stN='';   /* patch INVVOID */
+      if(!isNew && _V && _mOne){ var _nw=(await getInvs()).find(function(x){ return x && x.id===inv.id; }), _ss=document.getElementById('_ie_status');
+        if(_nw && _V.isOff(_nw)){ msg.style.color='#b91c1c'; msg.textContent='This invoice was voided while the window was open, so nothing was saved. Close this. Put it back to change it.'; return; }
+        if(_nw){ if(_ss.value===_st0 && String(_nw.status||'').toLowerCase()!==String(_was.status||'').toLowerCase()) _stN=_nw.status;   /* marked paid, or a payment came in, while this window was open */
+          ['status','payments','voidedPayments','onlinePays','paid','paidInFull','paidDate','lastPaidDate','amountPaid','partialPaid','openBalance','checkNo','payMethod','payInfo','payHistory'].forEach(function(k){ [inv,_was].forEach(function(o){ if(_nw[k]===undefined) delete o[k]; else o[k]=_nw[k]; }); }); }
+        pays=await getPays(); }
+      Object.assign(inv, {
+        desc:desc, amt:amt, pid:pid,""", 'what was paid meanwhile')
+t = once(t, "        type:inv.type||'client',\n        updatedAt:new Date().toISOString()\n      });\n      Object.assign(inv, window._gcSaidSent(inv, _was, _typed));", """        type:inv.type||'client',
+        updatedAt:new Date().toISOString()
+      });
+      if(_stN) inv.status=_stN;   /* patch INVVOID */
+      else if(!isNew && _V && _mOne && document.getElementById('_ie_status').value!==_st0){
+        var _to=String(inv.status).toLowerCase(), _lr=_mOne.rows(_mOne.withLedger(_was, pays[inv.id]||[]));
+        if(_to==='paid'){ if(!inv.paidDate) inv.paidDate=today(); }
+        else if(_mOne.paid(_was)){ if(_lr.length || (await _V.real(_was, pays)).length){ msg.style.color='#b91c1c'; msg.textContent='A payment is recorded on it, so it stays paid. Take the payment off in 💵 Payments first.'; document.getElementById('_ie_status').value=_st0; Object.assign(inv, _was); return; }
+          Object.assign(inv, {paid:false, paidDate:'', lastPaidDate:'', amountPaid:0, partialPaid:0, openBalance:amt}); if(inv.paidInFull) inv.paidInFull=false; }
+      }
+      Object.assign(inv, window._gcSaidSent(inv, _was, _typed));""", 'paid by mistake')
+# the Invoices page: a voided one says so and is never deleted; Void in the place of the bin
+t = once(t, "    if(!inv) return \"sent\";\n    // A person's click is FINAL.", "    if(!inv) return \"sent\";\n    if((inv.type===\"client\"||!inv.type)&&window._gcInvOff(inv)) return \"void\";   /* patch INVVOID */\n    // A person's click is FINAL.", 'the status word')
+_a = 'children:[e.jsx("button",{style:{background:u.acc+"15"'; _s = t.index(',H==="client"&&e.jsx("div",{children:De.length===0'); _z = 'title:"Delete",children:"🗑"})]})]},W.id)'
+if 'window._gcInvVoid.pageOff(W)' not in t:
+    i = t.index(_a, _s); t = t[:i] + 'children:window._gcInvVoid&&window._gcInvOff(W)?e.jsx("div",{style:{whiteSpace:"normal",minWidth:180,fontSize:11},dangerouslySetInnerHTML:{__html:window._gcInvVoid.pageOff(W)}}):' + t[i + 9:]
+    j = t.index(_z, i); k = t.rindex('e.jsx("button",{style:{background:"none",border:"none",color:u.red', i, j); t = t[:k] + 'window._gcInvVoid?e.jsx("span",{style:{marginLeft:4},dangerouslySetInnerHTML:{__html:window._gcInvVoid.pageVoid(W)}}):' + t[k:]; n += 1
+t = once(t, 'var _ov=(!_isDraft&&_st!=="paid"&&new Date(', 'var _ov=(!_isDraft&&_st!=="paid"&&!window._gcInvOff(W)&&new Date(', 'past due')
+# Next invoice pressed twice in one moment: the list on the screen does not have the first one yet
+t = once(t, "  if(!contract) return null;\n  if(window._gcDrawInvoiced(proj.id, m.n)) return null;\n", "  if(!contract) return null;\n  if(window._gcDrawInvoiced(proj.id, m.n)) return null;\n  var _mk=window._gcDrawMade=window._gcDrawMade||{}, _k0=proj.id+'|'+m.n, _z=_mk[_k0]; if(_z && _z.l===(window._crm&&window._crm.invoices) && Date.now()-_z.t<15000) return null;   /* patch INVVOID: pressed twice in one moment */\n", 'one draw at a time')
+t = once(t, "  if(window._setInvoices) window._setInvoices(function(list){ return (list||[]).concat([inv]); });\n  if(window._setProjects){\n    window._setProjects(function(list){\n      return list.map(function(p){\n        if(p.id !== proj.id) return p;\n        var b = Array.isArray(p.billedDraws)", "  _mk[_k0]={l:window._crm&&window._crm.invoices,t:Date.now()};   /* patch INVVOID */\n  if(window._setInvoices) window._setInvoices(function(list){ return (list||[]).concat([inv]); });\n  if(window._setProjects){\n    window._setProjects(function(list){\n      return list.map(function(p){\n        if(p.id !== proj.id) return p;\n        var b = Array.isArray(p.billedDraws)", 'one draw at a time 2')
+# a payment that landed on a voided invoice: the Data check says so (onesource-core.js)
+oc0 = oc = rd('onesource-core.js')
+oc = once(oc, "function offAt(x, at){", """/* patch INVVOID: money that came in on a voided invoice (another computer typed the check in the same moment): it is in no total until a person puts the invoice back.
+   voidSame = the payments the person said are the same money as on the other copy */
+function voidMoney(r){ if (!r || !s(r.voidedAt) || !s(r.voidWhy) || !isDeadInv(r)) return []; var ok = Array.isArray(r.voidSame) ? r.voidSame.map(String) : []; return payRows(r).filter(function(x){ return Math.abs(payAmt(x)) > 0.004 && ok.indexOf(s(x.id)) < 0; }); }
+function offAt(x, at){""", 'core: money on a voided one')
+oc = once(oc, "withLedger: withLedger, jobReceipts:", "withLedger: withLedger, voidMoney: voidMoney /* patch INVVOID */, jobReceipts:", 'core: its name')
+oc = once(oc, "  /* patch MONEYFLOW: a payment that is in the CRM's payment list but not on its invoice", """  D.invs.filter(function(r){ return isDeadInv(r) && s(r.voidedAt); }).forEach(function(r){   /* patch INVVOID */
+    var L = voidMoney(withLedger(Object.assign({}, r, { paid: false, status: 'void' }), D.ledger[s(r.id)])), a = money(sumRows(L)); if (!L.length) return;
+    out.push(flag('high', 'ar', 'void_money', 'Invoice ' + invNumber(r) + ' is voided, but ' + usd(a) + ' came in on it. That money is in no total. Open the job, press “Put it back” on it, then void it again and move the payment.', W0(r, 'invoice'), { label: 'Open the job', act: 'job', pid: pidOf(r), id: s(r.id) }, s(r.id)));
+  });
+  /* patch MONEYFLOW: a payment that is in the CRM's payment list but not on its invoice""", 'core: the check')
+
 if n:
     if t != t0: wr('index.html', t)
     if fp != fp0: wr('tools/fieldportal.js', fp)
@@ -226,5 +281,7 @@ if n:
     if pm != PM0: wr('tools/pmfield2_tail.js', pm)
     if ac != ac0: wr('acctans-ui.js', ac)
     if dc != dc0: wr('dupes-core.js', dc)
+    if oc != oc0: wr('onesource-core.js', oc)
+    if st != st0: wr('tools/acctstick_tail.js', st)
     print('INVVOID patched (%d)' % n)
 else: print('INVVOID already patched')
