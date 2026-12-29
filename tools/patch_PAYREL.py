@@ -14,7 +14,7 @@ S1 = 'In by the Wednesday before a payday and approved by your project manager b
 S2 = 'by the Wednesday before a payday and approved by your project manager by 2 PM the next day, Thursday, are paid that payday; otherwise the next payday (paydays are the 1st and the 15th, or the business day before; when a payday is a Thursday, both by 2 PM that Wednesday)'
 WORDS = [
   (r"([Ii])n by Wednesday of a payroll week and approved by your project manager by Thursday: paid that Friday\. Otherwise: the next payroll Friday", lambda m: ('I' if m.group(1) == 'I' else 'i') + S1[1:]),
-  (r"by Wednesday of a payroll week and approved by your project manager by Thursday are paid that Friday; otherwise the next payroll Friday \(payroll Fridays are every 2 weeks\)", lambda m: S2),
+  (r"by Wednesday of a payroll week and approved by your project manager by Thursday are paid that Friday; otherwise the next payroll Friday \(payroll Fridays are every 2 weeks(; Pay ASAP when GrayCo marks it)?\)", lambda m: S2[:-1] + (m.group(1) or '') + ')'),
   (r"by Wednesday of a payroll week and approved by your project manager by Thursday are paid that Friday\. Otherwise: the next payroll Friday\.( Payroll Fridays are every 2 weeks\.)?", lambda m: 'by the Wednesday before a payday and approved by your project manager by 2 PM the next day, Thursday, are paid that payday. Otherwise: the next payday. Paydays are the 1st and the 15th; when a payday is a Thursday, both by 2 PM that Wednesday.'),
   # the agreement texts
   (r"(<b>4\.3 When GrayCo pays\.</b> )GrayCo pays approved sub invoices on its payroll Fridays\. An invoice received by GrayCo on or before (<b>)?Wednesday \(11:59 p\.m\. Central\)(</b>)? of a payroll week is paid that Friday when the GrayCo project manager for the job approved it by Thursday \(11:59 p\.m\. Central\) of that week; an invoice received or approved later is paid on the next payroll Friday\. Payroll Fridays are every 2 weeks; when a payroll Friday is a bank holiday, payment is made the business day before and the approval is due the business day before that\.",
@@ -44,7 +44,7 @@ def words(t):
     for a, b in WORDS: t = re.sub(a, b, t)
     return t
 
-FILES = ['tools/adppay_block.js', 'tools/payfull_tail.js', 'netlify/functions/_lib/appr-order.js', 'netlify/functions/_lib/apprinbox.js', 'portal-app.js', 'subreview.js']
+FILES = ['tools/adppay_block.js', 'tools/payfull_tail.js', 'netlify/functions/_lib/appr-order.js', 'netlify/functions/_lib/apprinbox.js', 'portal-app.js', 'subreview.js', 'bid.html']
 changed = []
 for f in FILES:
     if os.path.exists(f):
