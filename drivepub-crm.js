@@ -64,7 +64,10 @@ function check(){
   if (on && (!shown || (card && !card.isConnected))) load().then(paint);
   shown = on;
 }
-function start(){ try { new MutationObserver(function(){ try { check(); } catch (e) {} }).observe(D.body, { childList: true, subtree: true }); } catch (e) {} check(); }
+/* patch STAYBEHIND (owner 12/29, the box on Projects: "shouldnt be on every page"): off Approvals the box is not shown. A style rule, so it is
+   gone in the same moment as the page */
+function css(){ var c = D.createElement('style'); c.id = 'gc-drivepub-css'; c.textContent = '.gc-main-in:not(:has(> #gc-apx-mount)) > [data-drivepub-card]{display:none!important}'; (D.head || D.documentElement).appendChild(c); }
+function start(){ css(); try { new MutationObserver(function(){ try { check(); } catch (e) {} }).observe(D.body, { childList: true, subtree: true }); } catch (e) {} check(); }
 if (D.body) start(); else D.addEventListener('DOMContentLoaded', start);
 W._gcDrivePub = { state: function(){ return S; }, load: load, paint: paint };
 })(window, document);
