@@ -94289,6 +94289,20 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
     var amt=parseFloat(amount)||0; if(amt<=0) return;
     addMovement({ account:'payroll', amount:-Math.abs(amt), kind:'payroll', date:opts.date||new Date().toLocaleDateString('en-CA',{timeZone:'America/Chicago'}), note:opts.note||'Payroll / salary', who:opts.who||'' });
   };
+  /* patch PAYVOID2: what one payroll run has taken from the payroll account; was = its take-home when it was drawn (older movements carry no run) */
+  function drawOf(l, run, was){
+    var id=String(run.id), c2=function(v){ return Math.round((parseFloat(v)||0)*100); }, mine=l.filter(function(m){ return m && m.runId===id; });
+    if(!mine.length && was!=null){ var head='Payroll '+run.from+' \u2192 '+run.to+' (', o=l.filter(function(m){ return m && !m.runId && m.kind==='payroll' && m.date===run.payDate && String(m.note||'').indexOf(head)===0 && c2(m.amount)===-c2(was); })[0]; if(o) mine=[o]; }
+    return { rows:mine, amount:-mine.reduce(function(t,m){ return t+c2(m.amount); },0)/100 };
+  }
+  window._gcPayrollDrawn = function(run, was){ return drawOf(ledger(), run, was).amount; };
+  /* the run takes `net` in all: only the difference is written; 0 = everything back */
+  window._gcPayrollDraw = function(run, net, was, opts){
+    opts=opts||{}; var l=ledger(), d=drawOf(l, run, was), diff=Math.round(((parseFloat(net)||0)-d.amount)*100)/100; if(!diff) return 0;
+    d.rows.forEach(function(m){ if(!m.runId) m.runId=String(run.id); });
+    l.unshift({ id:'mv'+Date.now().toString(36)+Math.random().toString(36).slice(2,5), at:new Date().toISOString(), account:'payroll', amount:-diff, kind:'payroll', runId:String(run.id), date:opts.date||run.payDate, who:opts.who||'',
+      note:opts.note||('Payroll '+run.from+' \u2192 '+run.to) }); saveLedger(l); return diff;
+  };
   // Generic money out of the cash account (owner draw, operating expense).
   window._gcRecordCashOut = function(amount, opts){
     opts=opts||{};
@@ -95811,7 +95825,8 @@ window._gcForceFixSchedule = async function(silent){
     function wire(){
       Array.prototype.forEach.call(box.querySelectorAll('._tsDel'), function(b){ b.onclick=async function(){ var id=b.getAttribute('data-id'); if(!confirm('Delete this time entry?'))return; var idx=list.findIndex(function(r){return r.id===id;}); if(idx>=0){ if(window._gcTombstone)try{window._gcTombstone('timesheets',id);}catch(e){} list.splice(idx,1); await persist(); refresh(); } }; });
       Array.prototype.forEach.call(box.querySelectorAll('._tsEm'), function(b){ b.onclick=async function(){ var r=list.find(function(x){return x.id===b.getAttribute('data-id');}); if(!r)return; r.emergency=!r.emergency; if(r.emergency){ r.emBy=user(); } r.updatedAt=new Date().toISOString(); r.savedAt=r.updatedAt; await persist(); refresh(); }; });   /* patch PAYEM */
-      Array.prototype.forEach.call(box.querySelectorAll('._tsEdit'), function(b){ b.onclick=async function(){ var id=b.getAttribute('data-id'); var r=list.find(function(x){return x.id===id;}); if(!r)return; var ni=prompt('Clock IN (HH:MM)', r.clockIn||'08:00'); if(ni===null)return; var no=prompt('Clock OUT (HH:MM)', r.clockOut||'17:00'); if(no===null)return; r.clockIn=ni; r.clockOut=no; r.manual=true; r.updatedAt=new Date().toISOString(); r.savedAt=r.updatedAt; await persist(); refresh(); }; });
+      Array.prototype.forEach.call(box.querySelectorAll('._tsEdit'), function(b){ b.onclick=async function(){ var id=b.getAttribute('data-id'); var r=list.find(function(x){return x.id===id;}); if(!r)return; var ni=prompt('Clock IN (HH:MM)', r.clockIn||'08:00'); if(ni===null)return; var no=prompt('Clock OUT (HH:MM)', r.clockOut||'17:00'); if(no===null)return; no=String(no).trim(); if(no) delete r.outCleared; else if(r.clockOut) r.outCleared=new Date().toISOString();   /* patch PAYVOID2: an older copy does not bring it back (payexact-core.js) */
+        r.clockIn=ni; r.clockOut=no; r.manual=true; r.updatedAt=new Date().toISOString(); r.savedAt=r.updatedAt; await persist(); refresh(); }; });
     }
     wire();
     if(admin){
@@ -98307,7 +98322,8 @@ async function postToBooks(run, lines, t){
   }catch(e){ console.warn('register post', e); }
 
   // 3) payroll bank account movement
-  try{ if(window._gcRecordPayroll) window._gcRecordPayroll(t.net, { date:run.payDate, who:P.me(), note:'Payroll '+run.from+' → '+run.to+' ('+lines.length+' checks)' }); }catch(e){}
+  try{ if(window._gcPayrollDraw && run.id) window._gcPayrollDraw(run, t.net, run.reopenNet, { date:run.payDate, who:P.me(), note:'Payroll '+run.from+' → '+run.to+' ('+lines.length+' checks'+(run.reopenNet!=null?', after an edit':'')+')' });   /* patch PAYVOID2: once per run */
+    else if(window._gcRecordPayroll) window._gcRecordPayroll(t.net, { date:run.payDate, who:P.me(), note:'Payroll '+run.from+' → '+run.to+' ('+lines.length+' checks)' }); }catch(e){}
 }
 
 /* ── TAB: withholding & taxes ────────────────────────────────────────────── */
@@ -99383,13 +99399,14 @@ function guideCard(){
 async function renderPeriod(body, cfg){
   var base = periodFor(cfg, ST.perPay), per = getPer(cfg, base), edit = per.status === 'draft' && canSee(), a = isAdmin();
   if (!per.rows) { body.innerHTML = '<div style="' + C.card + '">Pulling hours and pay from the CRM…</div>'; per.rows = await build(per, cfg); }
+  var old = W._gcPayReview && W._gcPayReview.adpCheck ? await W._gcPayReview.adpCheck(per) : '';   /* patch PAYVOID2: the run of this sheet was voided or changed */
   var open = openFlags(per.rows), api = (ST.status && ST.status.api) || {};
   var cols = [['regHours', 'Reg hrs'], ['otHours', 'OT hrs'], ['days', 'Day-rate days'], ['dayAmount', 'Day-rate $'], ['commission', 'Commission'], ['bonus', 'Bonus'], ['reimbursement', 'Reimburse']];
   body.innerHTML = msgHtml() + '<div style="' + C.card + '" data-adp-period="' + esc(per.id) + '">'
     + '<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;"><div><div style="' + C.h2 + '">' + short(per.start) + ' → ' + short(per.end) + ' · pay date ' + esc(per.payDate) + ' ' + chip(per.status) + '</div>'
     + '<div style="' + C.sub + '">Batch ' + esc(batchIdFor(cfg, per)) + '. Every number comes from the approved payroll run (frozen when it was approved) — gross pay and hours only. ' + (edit ? 'Write notes or untick someone; to change a number, fix the run and approve it again.' : 'Locked — move it back to Draft to change it.') + '</div></div>'
     + '<button data-adp="back" style="' + C.btn2 + '">← All periods</button></div>'
-    + (W._gcPayReview ? W._gcPayReview.periodNote(per) : '')   /* patch PAYREVIEW */
+    + (W._gcPayReview ? W._gcPayReview.periodNote(per, old) : '')   /* patch PAYREVIEW */
     + (open.length ? '<div data-adp-flags="' + open.length + '" style="' + C.warn + '">' + open.length + ' row' + (open.length === 1 ? '' : 's') + ' flagged. Fix the number or write a note on the row before marking Ready.</div>' : '')
     + '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><thead><tr><th style="' + C.th + '">On file</th><th style="' + C.th + '">Employee</th><th style="' + C.th + '">ADP file #</th>'
     + cols.map(function(c){ return '<th style="' + C.th + '">' + c[1] + '</th>'; }).join('') + '<th style="' + C.th + '">Notes</th><th style="' + C.th + '">Flags</th></tr></thead><tbody>'
@@ -99484,6 +99501,8 @@ async function act(a, b, body, cfg){
     if (a === 'audit') { if (ST.audit) { ST.audit = null; return render(body); } var au = await post({ op: 'audit' }); ST.audit = au.ok ? au.log : []; if (!au.ok) say(au.error || 'Could not read the log.', true); return render(body); }
 
     var per = ST.per; if (!per) return;
+    if ((a === 'download' || a === 'api' || (a === 'to' && /^(ready|sent)$/.test(b.getAttribute('data-to')) && STATUS.indexOf(b.getAttribute('data-to')) > STATUS.indexOf(per.status))) && W._gcPayReview && W._gcPayReview.adpCheck) {   /* patch PAYVOID2 */
+      var gone = await W._gcPayReview.adpCheck(per); if (gone) { say(gone, true); return render(body); } }
     if (a === 'save' || a === 'pull' || a === 'to') { if (per.status === 'draft') readRows(body, per); }
     if (a === 'pull') { per.rows = await build(per, cfg); await savePer(cfg, per); say('Reloaded from the approved run; your notes were kept.'); return render(body); }
     if (a === 'save') { await savePer(cfg, per); say('Saved.'); return render(body); }
@@ -99506,7 +99525,7 @@ async function act(a, b, body, cfg){
       var t = (W._gcPayReview && W._gcPayReview.adpFiles) ? W._gcPayReview.adpFiles(cfg, per, bank, exportTable) : exportTable(cfg, per, bank); bank = null;   /* patch PAYREVIEW: one file per company code */
       if (t.blocked) { say(t.blocked, true); return render(body); }
       (t.files || [t]).forEach(function(f){ download(f.fileName, f.csv); });
-      cfg = await loadCfg(); cfg.sendLog.push({ at: new Date().toISOString(), by: me(), period: per.id, file: t.fileName, rows: t.rows.length - 1, bank: !!cfg.includeBank }); await saveCfg(cfg);
+      cfg = await loadCfg(); cfg.sendLog.push({ at: new Date().toISOString(), by: me(), period: per.id, run: s(per.fromRun), file: t.fileName, rows: t.rows.length - 1, bank: !!cfg.includeBank }); await saveCfg(cfg);
       say('Downloaded ' + t.fileName + ' (' + (t.rows.length - 1) + ' lines' + (t.skipped.length ? '; left out: ' + t.skipped.map(function(x){ return x.name; }).join(', ') : '') + '). Upload it to ADP, then mark it sent.');
       return render(body);
     }
@@ -122456,6 +122475,7 @@ function meld(mine, theirs){
       if(filled(nv)){ out[k]=nv; return; }
       /* patch CLEARSTICK: a field a PERSON cleared (the newer copy's own person-edit record for it is empty, and newer than any the
          older copy has) stays cleared — clearing is an entry too */
+      if(k==='clockOut' && filled(newer.outCleared)){ out[k]=nv; return; }   /* patch PAYVOID2: the office took it away */
       try{ var fn = newer._fe && newer._fe[k], fo = older._fe && older._fe[k];
         if(fn && typeof fn === 'object' && 'v' in fn && !filled(fn.v) && fn.at && (!fo || !fo.at || Date.parse(fn.at) >= Date.parse(fo.at))){ out[k]=nv; if(out._fe !== newer._fe){ out._fe = Object.assign({}, older._fe || {}, newer._fe || {}); } return; } }catch(_c){}
       /* the newer copy has nothing here. Keep what the older one knew rather
@@ -231157,6 +231177,11 @@ async function unbook(r){
   }catch(e){}
   return out;
 }
+/* patch PAYVOID2: approved, or approved before and open for a change */
+function wasBooked(r){ return low(r.status) === 'approved' || !!r.reopenedForEdit; }
+function drewOf(r, t){ return r.reopenNet != null ? r.reopenNet : t.net; }
+/* the take-home of a run that is not paid out goes back to the payroll account */
+function putBack(r, t, word){ try{ if(W._gcPayrollDraw) W._gcPayrollDraw(r, 0, drewOf(r, t), { date:W._gcDay ? W._gcDay() : nowISO().slice(0,10), who:me(), note:'Payroll '+r.from+' \u2192 '+r.to+' '+word+': put back' }); }catch(e){} }
 function logDelete(r, t, booked){
   try{
     var why = 'payroll week '+(ymd(r.from) || '?')+' → '+(runWeekEnd(r) || '?')+' · '+stLabel(r)+' · '+((r.lines||[]).length)+' checks · net '+money(t.net)
@@ -231170,6 +231195,20 @@ function logDelete(r, t, booked){
     localStorage.setItem('gc_delete_log', JSON.stringify(h));
   }catch(e2){}
 }
+/* patch PAYVOID2: did this run go to ADP: { how, from, to, at, by } or null */
+async function adpOf(id){
+  var a = {}; try { a = (await P().settings()).adp || {}; } catch(e){}
+  var per = a.periods || {}, out = null;
+  Object.keys(per).forEach(function(k){
+    var x = per[k]; if(!x || String(x.fromRun || '') !== String(id)) return; var st = low(x.status);
+    var file = (Array.isArray(a.sendLog) ? a.sendLog : []).filter(function(f){ return f && f.period === x.id && (!f.run || String(f.run) === String(id)); }).slice(-1)[0], h = (x.history || []).filter(function(q){ return q && q.to === 'sent'; }).slice(-1)[0];
+    if(st === 'sent' || st === 'paid') out = { how:st, from:x.start, to:x.end, at:(h && h.at) || x.sentAt || '', by:(h && h.by) || '' };
+    else if(file && !out) out = { how:'file', from:x.start, to:x.end, at:file.at || '', by:file.by || '' };
+  });
+  if(!out) (Array.isArray(a.sendLog) ? a.sendLog : []).forEach(function(f){ if(f && f.run && String(f.run) === String(id)) out = { how:'file', from:'', to:'', at:f.at || '', by:f.by || '' }; });
+  return out;
+}
+function adpWords(x){ return !x ? '' : (x.how === 'file' ? 'The ADP file of this run was already downloaded' : 'This run was already sent to ADP') + (x.at ? ' on '+String(x.at).slice(0,10) : '') + (x.by ? ' by '+x.by : '') + '. Voiding it here does not stop it at ADP: call ADP as well.'; }
 W._gcPayRunDelete = async function(runId, opts){
   opts = opts || {};
   var p = P(); if(!p) return { ok:false, why:'Payroll is still loading.' };
@@ -231178,6 +231217,9 @@ W._gcPayRunDelete = async function(runId, opts){
   if(!r){ if(!opts.quiet) alert('That payroll run is not here any more.'); return { ok:false, why:'not found' }; }
   var c = W._gcPayRunCan(r);
   if(!c.del){ if(!opts.quiet) alert(c.why || 'This run cannot be deleted.'); return { ok:false, why:c.why || 'not allowed' }; }
+  if(wasBooked(r) && (await adpOf(r.id))){   /* patch PAYVOID2: what went to ADP stays on record */
+    if(opts.quiet) return { ok:false, why:'This run already went to ADP. It is voided, not deleted.' };
+    return W._gcPayRunVoid(runId, opts.typed != null ? { typed:opts.typed } : {}); }
   var t = runTotals(r), st = low(r.status), n = (r.lines||[]).length;
   var q = 'Delete the payroll run for the week '+runWeekLabel(r)+'?\n\n'
     + stLabel(r)+' · '+n+' check'+(n===1?'':'s')+' · total '+money(t.net)+' net ('+money(t.gross)+' gross)'
@@ -231193,6 +231235,7 @@ W._gcPayRunDelete = async function(runId, opts){
   var fresh = await allRuns();
   await p.saveRuns(fresh.filter(function(x){ return x && String(x.id) !== String(r.id); }));
   var booked = (st === 'approved') ? await unbook(r) : null;
+  if(wasBooked(r)) putBack(r, t, 'deleted');
   logDelete(r, t, booked);
   try{ console.log('[GC] Payroll run deleted: '+runWeekLabel(r)+' · '+stLabel(r)+' · net '+money(t.net)+' (by '+me()+')'); }catch(e){}
   rerender();
@@ -231205,23 +231248,29 @@ W._gcPayRunVoid = async function(runId, opts){
   var all = await allRuns();
   var r = all.filter(function(x){ return x && String(x.id) === String(runId); })[0];
   if(!r){ if(!opts.quiet) alert('That payroll run is not here any more.'); return { ok:false, why:'not found' }; }
-  var c = W._gcPayRunCan(r);
-  if(!c.voidIt){ var why = low(r.status) === 'voided' ? 'This run is already voided.' : 'Only a paid run is voided. A run that is not paid can be deleted.'; if(!opts.quiet) alert(why); return { ok:false, why:why }; }
+  var sent = await adpOf(r.id), may = function(x){ return W._gcPayRunCan(x).voidIt || (!!sent && wasBooked(x)); };   /* patch PAYVOID2 */
+  if(!may(r)){ var why = low(r.status) === 'voided' ? 'This run is already voided.' : 'Only a paid run is voided. A run that is not paid can be deleted.'; if(!opts.quiet) alert(why); return { ok:false, why:why }; }
   var t = runTotals(r), n = (r.lines||[]).length;
-  var typed = opts.typed != null ? opts.typed : await W._gcSheet({ title:'Type VOID to void the PAID payroll run for the week '+runWeekLabel(r)+'.',
-    text:n+' check'+(n===1?'':'s')+' · total '+money(t.net)+' net ('+money(t.gross)+' gross).\n\n'
+  var typed = opts.typed != null ? opts.typed : await W._gcSheet({ title:'Type VOID to void the '+(isPaid(r) ? 'PAID' : 'APPROVED')+' payroll run for the week '+runWeekLabel(r)+'.',
+    text:(sent ? adpWords(sent)+'\n\n' : '')+n+' check'+(n===1?'':'s')+' · total '+money(t.net)+' net ('+money(t.gross)+' gross).\n\n'
     + 'It stays on record marked VOIDED and stops counting in totals, year-to-date, the tax figures and the checks due; its wages come back out of the books. Its hours can be paid on a new run.',
     input:{ placeholder:'VOID' }, choices:[{ label:'Void this run', value:true, danger:true }] });   /* patch PAYVOID: asked on the page */
   if(typed === null || typed === undefined) return { ok:false, why:'cancelled' };
   if(String(typed).trim().toUpperCase() !== 'VOID'){ if(!opts.quiet) alert('Not voided — type the word VOID to void a paid run.'); return { ok:false, why:'not confirmed' }; }
+  var drawn = W._gcPayrollDrawn ? W._gcPayrollDrawn(r, drewOf(r, t)) : 0, back = opts.back;
+  if(drawn > 0 && back == null && opts.typed == null){
+    back = await W._gcSheet({ title:'Were these checks cashed or deposited?', text:money(drawn)+' was taken from the payroll account for this run.',
+      choices:[{ label:'No, put '+money(drawn)+' back in the payroll account', value:'back', primary:true }, { label:'Yes, the money was paid out', value:'keep' }] });
+    if(back == null) return { ok:false, why:'cancelled' };
+    back = back === 'back'; }
   all = await allRuns(); r = all.filter(function(x){ return x && String(x.id) === String(runId); })[0];   /* read again after the answer */
-  if(!r || !W._gcPayRunCan(r).voidIt || runTotals(r).net !== t.net){ if(!opts.quiet) alert('Not voided: this run was changed while you were typing. Look at it again.'); rerender(); return { ok:false, why:'changed meanwhile' }; }
+  if(!r || !may(r) || runTotals(r).net !== t.net){ if(!opts.quiet) alert('Not voided: this run was changed while you were typing. Look at it again.'); rerender(); return { ok:false, why:'changed meanwhile' }; }
   var now = nowISO(), who = me();
   r.voidedFrom = r.status; r.status = 'voided'; r.voidedBy = who; r.voidedAt = now; r.updatedAt = now;
   if(opts.reason) r.voidReason = String(opts.reason);
-  r.history = (Array.isArray(r.history) ? r.history : []).concat([{ at:now, by:who, action:'voided', from:r.voidedFrom, note:'net '+money(t.net)+' · '+n+' checks' }]);
+  r.history = (Array.isArray(r.history) ? r.history : []).concat([{ at:now, by:who, action:'voided', from:r.voidedFrom, note:'net '+money(t.net)+' · '+n+' checks'+(drawn > 0 && back != null ? (back ? ' · not cashed, put back in the payroll account' : ' · the money was paid out') : '')+(sent ? ' · already at ADP' : '') }]);
   await p.saveRuns(all);
-  var booked = await unbook(r);
+  var booked = await unbook(r); if(back) putBack(r, t, 'voided');
   try{ console.log('[GC] Payroll run voided: '+runWeekLabel(r)+' · net '+money(t.net)+' (by '+who+')'); }catch(e){}
   rerender();
   return { ok:true, booked:booked, run:r };
@@ -231246,7 +231295,7 @@ W._gcPayRunReopen = async function(runId, opts){
   if(!opts.noAsk && !confirm(q)) return { ok:false, why:'cancelled' };
   var now = nowISO(), who = me();
   var booked = await unbook(r);
-  r.reopenedFrom = st; r.reopenedForEdit = now; r.reopenedBy = who; r.reopenBooked = !!(booked && (booked.register || booked.payments)); r.status = 'pending'; r.updatedAt = now;
+  r.reopenedFrom = st; r.reopenNet = t.net; r.reopenedForEdit = now; r.reopenedBy = who; r.reopenBooked = !!(booked && (booked.register || booked.payments)); r.status = 'pending'; r.updatedAt = now;
   (r.lines||[]).forEach(function(L){ if(L && low(L.status) !== 'denied'){ L.statusBeforeReopen = L.status; L.status = 'pending'; } });
   r.history = (Array.isArray(r.history) ? r.history : []).concat([{ at:now, by:who, action:'reopened for edit', from:st, note:'reopened for edit by '+who+(written ? ' · checks were already written' : '') }]);
   await p.saveRuns(all);

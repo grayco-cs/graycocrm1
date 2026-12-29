@@ -414,6 +414,7 @@ function guideCard(){
 async function renderPeriod(body, cfg){
   var base = periodFor(cfg, ST.perPay), per = getPer(cfg, base), edit = per.status === 'draft' && canSee(), a = isAdmin();
   if (!per.rows) { body.innerHTML = '<div style="' + C.card + '">Pulling hours and pay from the CRM…</div>'; per.rows = await build(per, cfg); }
+  var old = W._gcPayReview && W._gcPayReview.adpCheck ? await W._gcPayReview.adpCheck(per) : '';   /* patch PAYVOID2: the run of this sheet was voided or changed */
   var open = openFlags(per.rows), api = (ST.status && ST.status.api) || {};
   var cols = [['regHours', 'Reg hrs'], ['otHours', 'OT hrs'], ['days', 'Day-rate days'], ['dayAmount', 'Day-rate $'], ['commission', 'Commission'], ['bonus', 'Bonus'], ['reimbursement', 'Reimburse']];
   body.innerHTML = msgHtml() + '<div style="' + C.card + '" data-adp-period="' + esc(per.id) + '">'
@@ -513,6 +514,8 @@ async function act(a, b, body, cfg){
     if (a === 'audit') { if (ST.audit) { ST.audit = null; return render(body); } var au = await post({ op: 'audit' }); ST.audit = au.ok ? au.log : []; if (!au.ok) say(au.error || 'Could not read the log.', true); return render(body); }
 
     var per = ST.per; if (!per) return;
+    if ((a === 'download' || a === 'api' || (a === 'to' && /^(ready|sent)$/.test(b.getAttribute('data-to')) && STATUS.indexOf(b.getAttribute('data-to')) > STATUS.indexOf(per.status))) && W._gcPayReview && W._gcPayReview.adpCheck) {   /* patch PAYVOID2 */
+      var gone = await W._gcPayReview.adpCheck(per); if (gone) { say(gone, true); return render(body); } }
     if (a === 'save' || a === 'pull' || a === 'to') { if (per.status === 'draft') readRows(body, per); }
     if (a === 'pull') { per.rows = await build(per, cfg); await savePer(cfg, per); say('Pulled again from the CRM; your typed changes were kept.'); return render(body); }
     if (a === 'save') { await savePer(cfg, per); say('Saved.'); return render(body); }
@@ -533,7 +536,7 @@ async function act(a, b, body, cfg){
       }
       var t = exportTable(cfg, per, bank); bank = null;
       download(t.fileName, t.csv);
-      cfg = await loadCfg(); cfg.sendLog.push({ at: new Date().toISOString(), by: me(), period: per.id, file: t.fileName, rows: t.rows.length - 1, bank: !!cfg.includeBank }); await saveCfg(cfg);
+      cfg = await loadCfg(); cfg.sendLog.push({ at: new Date().toISOString(), by: me(), period: per.id, run: s(per.fromRun), file: t.fileName, rows: t.rows.length - 1, bank: !!cfg.includeBank }); await saveCfg(cfg);
       say('Downloaded ' + t.fileName + ' (' + (t.rows.length - 1) + ' lines' + (t.skipped.length ? '; left out: ' + t.skipped.map(function(x){ return x.name; }).join(', ') : '') + '). Upload it to ADP, then mark it sent.');
       return render(body);
     }

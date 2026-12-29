@@ -18,7 +18,8 @@
    3. A PAID WEEK IS FROZEN. The approved line keeps what the clock said and the rates and settings it was paid at (line.clock). A later
       punch or correction, or a raise dated back into that week, shows as a "Correction" on the next run: what the clock says now − what
       was paid for it − corrections already made. Any other change of a rate or a setting is for the weeks not paid yet. Days that are on an
-      approved run are never paid again, also when the new run has other dates.
+      approved run are never paid again, also when the new run has other dates. A voided run pays nothing: its week can be paid on a new
+      run, and that run takes into account what other checks already paid or took back for the same week.
    4. COUNTED ONCE. An approved or paid run is the cost, on its pay date: gross + the employer taxes on its lines. The register's payroll
       lines are copies of the run. Paying the taxes pays down what is owed; it is not a second cost. */
 (function(root){
@@ -40,8 +41,10 @@ var ASK = 12 * 60;       /* a shift past midnight longer than this waits until t
 /* ── the clock ─────────────────────────────────────────────────────────────────────────────────────────── */
 /* two copies of one punch: what the office entered or confirmed wins, then what the person texted, then the newest copy. An entry the office
    changed while the person was still on the clock keeps the office's clock-in and takes the person's clock-out. */
+function cleared(e, o){ return !s(e.clockOut) && !!s(o.clockOut) && (s(e.outCleared) ? s(e.outCleared) >= s(o.updatedAt) : e.manual === true && o.manual === true && s(e.updatedAt) > s(o.updatedAt)); }   /* the office took that clock-out away */
 function rank(e){ return !s(e.clockOut) ? 0 : e.manual === true || e.outOk === true ? 2 : e.outByText === true ? 1 : 0; }
 function newer(a, b){   /* the same age: b stays */
+  if (cleared(a, b)) return a; if (cleared(b, a)) return b;
   var x = rank(a), y = rank(b), ua = s(a.updatedAt), ub = s(b.updatedAt), first = x !== y ? x > y : ua !== ub ? ua > ub : !ua && s(a.clockOut) > s(b.clockOut), w = first ? a : b, l = first ? b : a;
   var fix = l.officeIn || (l.manual === true && !s(l.clockOut) ? s(l.clockIn) : '');
   return fix && rank(w) < 2 && w.manual !== true && s(w.clockIn) !== fix ? Object.assign({}, w, { clockIn: fix, officeIn: fix }) : w;
@@ -181,13 +184,16 @@ function pay(o){
 }
 
 /* ── a paid week is frozen ─────────────────────────────────────────────────────────────────────────────── */
+function isVoid(r){ return /^void(ed)?$/.test(low(r && r.status)); }
 function done(r){ return /^(approved|paid)$/.test(low(r && r.status)); }
 function lineOf(run, prof){ var id = s(prof.userId || prof.name), nm = low(prof.name); return arr(run && run.lines).filter(function(L){ return low(L.status) !== 'denied' && ((s(L.empId) && s(L.empId) === id) || (nm && low(L.name) === nm)); }); }
 /* what the clock says now about weeks that were already paid → [{ runId, from, to, hours, amount, why }] */
 function corrections(o){
-  var prof = o.prof, out = [], used = {}, list = arr(o.runs);
+  var prof = o.prof, out = [], used = {}, list = arr(o.runs), F = d10(o.from), T = d10(o.to), given = {};   /* given: what approved checks paid or took back, by the run it was for */
   list.forEach(function(r){ if (!done(r) && (low(r.status) !== 'pending' || (d10(r.from) === d10(o.from) && d10(r.to) === d10(o.to)))) return; if (o.skipRun && s(r.id) === s(o.skipRun)) return;
-    lineOf(r, prof).forEach(function(L){ arr(L.corrections).forEach(function(c){ var u = used[c.runId] || (used[c.runId] = { h: 0, a: 0 }); u.h += n2(c.hours); u.a += n2(c.amount); if (c.rules && !u.rules) { u.rules = c.rules; u.since = s(r.approvedAt) || s(r.updatedAt) || '9'; } }); }); });
+    lineOf(r, prof).forEach(function(L){ arr(L.corrections).forEach(function(c){
+      if (done(r)) { var g = given[c.runId] || (given[c.runId] = { h: 0, a: 0, from: d10(c.from), to: d10(c.to), on: [] }); g.h += n2(c.hours); g.a += n2(c.amount); if (payDay(r)) g.on.push(payDay(r)); }
+      var u = used[c.runId] || (used[c.runId] = { h: 0, a: 0 }); u.h += n2(c.hours); u.a += n2(c.amount); if (c.rules && !u.rules) { u.rules = c.rules; u.since = s(r.approvedAt) || s(r.updatedAt) || '9'; } }); }); });
   list.filter(function(r){ return done(r) && d10(r.to) && (d10(r.to) < d10(o.from) || (o.also || {})[s(r.id)]) && s(r.id) !== s(o.skipRun); }).sort(function(a, b){ return s(a.from).localeCompare(s(b.from)); }).forEach(function(r){
     var L = lineOf(r, prof).filter(function(x){ return x.clock; })[0]; if (!L || low(L.payType) !== 'hourly') return;
     var now = pay(Object.assign({}, o, { from: d10(r.from), to: d10(r.to), emHours: L.clock.emHours, rules: L.clock.rules, paid: L.clock.paid, since: s(r.approvedAt) || s(r.updatedAt) || s(r.createdAt) || '9' })), u = used[r.id] || { h: 0, a: 0 };
@@ -199,12 +205,25 @@ function corrections(o){
   /* a run of the whole company this person had no check on (no clock-ins, or no clock-out, by then): hours that came in later. Days on
      another run of that person, approved or waiting, are that run's. */
   var mine = list.filter(function(r){ return (done(r) || low(r.status) === 'pending') && lineOf(r, prof).length; }).map(function(r){ return [d10(r.from), d10(r.to)]; });
-  list.filter(function(r){ return done(r) && r.clockRule && !r.splitFrom && !r.enteredManually && d10(r.from) && d10(r.to) && d10(r.to) < d10(o.from) && s(r.id) !== s(o.skipRun) && !lineOf({ lines: arr(r.lines).map(function(L){ return Object.assign({}, L, { status: '' }); }) }, prof).length; })
+  function spent(k){ return !!given[k] && Math.abs(given[k].a) >= 0.005; }
+  list.filter(function(r){ return done(r) && r.clockRule && !r.splitFrom && !r.enteredManually && d10(r.from) && d10(r.to) && (d10(r.to) < F || (spent(s(r.id)) && d10(r.from) <= T)) && s(r.id) !== s(o.skipRun) && !lineOf({ lines: arr(r.lines).map(function(L){ return Object.assign({}, L, { status: '' }); }) }, prof).length; })
     .sort(function(a, b){ return s(a.from).localeCompare(s(b.from)); }).forEach(function(r){
+    if (!spent(s(r.id)) && list.some(function(v){ return isVoid(v) && s(v.splitFrom) === s(r.id) && lineOf(v, prof).length; })) return;   /* that check was made apart and voided: paid again only on a run of its own week */
+    if (d10(r.to) >= F) mine.push([F, T]);   /* this run pays those days itself */
     var u = used[r.id] || { h: 0, a: 0 }, now = pay(Object.assign({}, o, { from: d10(r.from), to: d10(r.to), emHours: null, rules: u.rules || null, since: u.since || '', paid: mine.slice() })), a = r2(now.gross - u.a);
     mine.push([d10(r.from), d10(r.to)]); if (Math.abs(a) < 0.005) return;
     out.push({ runId: s(r.id), from: d10(r.from), to: d10(r.to), payDate: d10(r.payDate), hours: r2(now.hours.total - u.h), amount: a, rules: now.clock.rules,
       why: 'No check on that run. The clock now says ' + now.hours.total.toFixed(2) + ' hours, ' + money(now.gross) + (u.a ? ', paid since: ' + money(u.a) : '') + '.' });
+  });
+  /* what other checks paid or took back for a week whose own run does not count any more (voided, deleted, open for a change): when the week
+     is paid again, in full from the clock, that amount is settled, once */
+  Object.keys(given).forEach(function(k){
+    var g = given[k], K = list.filter(function(r){ return s(r.id) === k; })[0], own = s(o.skipRun) === k; if (!spent(k) || !g.from || !g.to || (K && !own && !isVoid(K))) return;
+    var here = g.from <= T && g.to >= F, before = !own && list.some(function(r){ return done(r) && s(r.id) !== s(o.skipRun) && d10(r.to) < F && lineOf(r, prof).some(function(L){ return !!L.clock; })
+      && (K ? d10(r.from) <= g.to && d10(r.to) >= g.from && s(r.approvedAt) > s(K.voidedAt) : d10(r.from) <= g.from && d10(r.to) >= g.to); });
+    if (!here && !before) return;
+    out.push({ runId: k, from: g.from, to: g.to, payDate: '', hours: r2(-g.h), amount: r2(-g.a), settled: true,
+      why: money(Math.abs(g.a)) + (g.a > 0 ? ' was already paid' : ' was already taken off') + ' for this week' + (g.on.length ? ' on the check of ' + g.on.join(', ') : '') + ', and the week is paid again in full from the time clock.' });
   });
   return out;
 }

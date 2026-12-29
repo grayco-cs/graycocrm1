@@ -167,12 +167,28 @@ async function adpBuild(per, cfg){
   var snap = run.adpSnapshot; if (!snap || !(snap.rows || []).length) { snap = CORE.snapshot(run); per.snapLate = true; }
   per.snapAt = s(snap.at); per.snapStale = CORE.snapshotStale(run);
   var old = {}; (per.rows || []).forEach(function(r){ if (r) old[r.key] = r; });
-  return CORE.adpRows(snap, cfg).map(function(r){ var o = old[r.key]; if (o) { r.notes = s(o.notes) || r.notes; if (o.include === false) r.include = false; if (s(o.fileNo) && !r.fileNo) r.fileNo = s(o.fileNo); } return r; });
+  return CORE.adpRows(snap, cfg).map(function(r){ var o = old[r.key]; if (o) { r.notes = (s(o.notes) !== s(o.payNote) ? s(o.notes) : '') || r.notes; if (o.include === false) r.include = false; if (s(o.fileNo) && !r.fileNo) r.fileNo = s(o.fileNo); } return r; });
 }
-function periodNote(per){
+/* the run this sheet was made from does not count any more, or was approved again with other numbers → why (nothing goes to ADP from it), else '' */
+async function adpCheck(per){
+  if (!per || !s(per.fromRun) || !per.rows) return '';
+  var runs = null; try { runs = await P().runs(); } catch (e) {} if (!Array.isArray(runs)) return 'The payroll runs could not be read just now. Nothing was made; try again in a moment.';
+  var r = runs.filter(function(x){ return x && s(x.id) === s(per.fromRun); })[0], st = r ? s(r.status) : '', at = r ? s((r.adpSnapshot || {}).at || r.approvedAt) : '';
+  var why = !r ? 'is not in payroll any more' : /^void(ed)?$/.test(st) ? 'was voided' + (r.voidedAt ? ' on ' + s(r.voidedAt).slice(0, 10) : '') + (r.voidedBy ? ' by ' + s(r.voidedBy) : '') : !/^(approved|paid)$/.test(st) ? 'is open for a change and not approved'
+    : s(per.snapAt) && at && s(per.snapAt) !== at ? 'was approved again after a change' : '';
+  /* people approved for this pay date on another run (a check approved alone, a week paid again): named on the sheet */
+  var on = {}; per.rows.forEach(function(x){ if (x) on[s(x.key)] = 1; }); per.missing = [];
+  runs.forEach(function(x){ if (x && s(x.id) !== s(per.fromRun) && CORE.approvedRunFor([x], { start: per.start, end: per.end, payDate: per.payDate })) CORE.adpRows(CORE.snapshot(x), {}).forEach(function(q){ if (q.include && !on[s(q.key)] && per.missing.indexOf(s(q.name)) < 0) per.missing.push(s(q.name)); }); });
+  if (!why) return '';
+  if (per.status === 'sent' || per.status === 'paid') return 'The payroll run of this sheet ' + why + ' and this period was already sent to ADP. Call ADP. No file is made from this sheet; an admin can reopen it.';
+  return 'The payroll run of this sheet ' + why + '. Nothing goes to ADP from it. ' + (per.status === 'ready' ? 'Press Back to Draft, then ' : 'Press ') + 'Reload from the approved run.';
+}
+function periodNote(per, bad){
+  if (bad) return '<div data-pr-badrun="' + esc(per.fromRun) + '" style="background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;border-radius:8px;padding:8px 10px;font-size:13px;font-weight:700;margin:8px 0;">' + esc(bad) + '</div>';
   if (!per.fromRun) return '<div data-pr-norun="1" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:8px;padding:8px 10px;font-size:12px;margin:8px 0;">No APPROVED payroll run for this period yet. The ADP numbers come only from the run the office / an owner approved — approve the server\'s draft card (✅ Approvals) or a run in 💵 Payroll → Approvals, then open this again.</div>';
   return '<div data-pr-fromrun="' + esc(per.fromRun) + '" style="background:#ecfdf5;border:1px solid #6ee7b7;color:#065f46;border-radius:8px;padding:8px 10px;font-size:12px;margin:8px 0;">Numbers from the approved run <b>' + esc(per.fromRun) + '</b>' + (per.snapAt ? ' (frozen ' + esc(per.snapAt.slice(0, 16).replace('T', ' ')) + ')' : '') + ' — not recalculated. Gross pay and hours only; ADP does taxes.'
-    + (per.snapLate ? ' (approved before the snapshot rule — taken from its saved lines)' : '') + (per.snapStale ? ' <b>⚠ The run was reopened after it was approved — approve it again to refresh these numbers.</b>' : '') + '</div>';
+    + (per.snapLate ? ' (approved before the snapshot rule — taken from its saved lines)' : '') + (per.snapStale ? ' <b>⚠ The run was reopened after it was approved — approve it again to refresh these numbers.</b>' : '') + '</div>'
+    + ((per.missing || []).length ? '<div data-pr-missing="' + per.missing.length + '" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:8px;padding:8px 10px;font-size:13px;font-weight:700;margin:8px 0;">Not on this sheet, but approved for this pay date on another run: ' + esc(per.missing.join(', ')) + '. Enter them at ADP by hand.</div>' : '');
 }
 
 /* ── 4. one file per company code ── */
@@ -327,7 +343,7 @@ wrapPlan(); wrapComm();
 
 W._gcPayReview = { freqOf: freqOf, freqLabel: freqLabel, freqOptionsHtml: freqOptionsHtml, wireFreq: wireFreq, fixFreq: function(p){ return CORE.fixFreq(p); }, noteFixed: noteFixed, noticeText: noticeText, w2NoticeHtml: w2NoticeHtml, w2NoticeDone: w2NoticeDone,   /* PAYBIWEEKLY */
   sched: sched, settingsRowHtml: settingsRowHtml, readSettings: readSettings, grossOnly: grossOnly, grossOnlyNote: grossOnlyNote, freeze: freeze,
-  adpBuild: adpBuild, periodNote: periodNote, companiesHtml: companiesHtml, readCompanies: readCompanies, adpFiles: adpFiles, adpSched: adpSched, scheduleCardHtml: scheduleCardHtml,
+  adpBuild: adpBuild, adpCheck: adpCheck, periodNote: periodNote, companiesHtml: companiesHtml, readCompanies: readCompanies, adpFiles: adpFiles, adpSched: adpSched, scheduleCardHtml: scheduleCardHtml,
   draftsHtml: draftsHtml, draftsMount: draftsMount, _dr: DR, core: CORE };
 try { console.log('[GC] 💵 Payroll every 2 weeks; ADP gets gross + hours from the approved run (patch PAYREVIEW)'); } catch (e) {}
 })();
