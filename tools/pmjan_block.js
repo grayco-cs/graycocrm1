@@ -192,7 +192,14 @@ function onJobNoteEdit(rec, prev, next, at, by){
     if (ch) rec.noteAdds = list.slice(-120);
   } catch (e) {}
 }
-W._gcNoteAdds = { onEdit: onJobNoteEdit };
+/* patch STAYSENT: the entries whose line was just taken out on this page (the screen's edit stamp wrote them down) */
+function takenOut(id, l){ var E = ((W._gcxFieldEdits && W._gcxFieldEdits(id)) || {}).notes, O = E && E.out; return O && O.length ? l.map(function(e){ return e && !e.removed && O.indexOf(s(e.id)) >= 0 ? Object.assign({}, e, { removed: true, removedAt: E.at, removedBy: E.by }) : e; }) : l; }
+W._gcNoteAdds = { gone: function(r, was){ return arr(r && r.noteAdds).filter(function(e){ return e && !e.removed && e.t && has(was, e.t) && !has(r.notes, e.t); }).map(function(e){ return s(e.id); }); }, onEdit: onJobNoteEdit, fill: function(l){   /* patch STAYSENT: added lines a copy is without, but never one that a person took out (the newest edit of the notes had it before and has it no more) */
+  var o = null; if (!Array.isArray(l)) return l; l.forEach(function(r, i){ if (!r || !Array.isArray(r.noteAdds) || !r.noteAdds.length) return; var E = [r._fe && r._fe.notes, ((W._gcxFieldEdits && W._gcxFieldEdits(idOf(r))) || {}).notes].filter(Boolean);
+    var all = takenOut(idOf(r), r.noteAdds), mk = all.some(function(e, j){ return e !== r.noteAdds[j]; }), ents = all.filter(function(e){ return e && !e.removed && e.t && !has(r.notes, e.t) && !E.some(function(f){ return !has(f.v, e.t) && arr(f.was).some(function(w){ return has(w, e.t); }); }); }); var F = ((W._gcxFieldEdits && W._gcxFieldEdits(idOf(r))) || {}).notes, back = F ? all.filter(function(e){ return e && e.removed && e.t && e.removedAt === F.at && has(r.notes, e.t) && !has(F.v, e.t); }) : [];   /* taken out by the newest edit, and a join on the way had put the line back */
+    if (back.length) { var t2 = back.reduce(function(n, e){ var w = swapLines(n, e.t, ''); return w === null ? n : w.split('\n').filter(function(x, j, L){ return x.trim() || (j && j < L.length - 1 && L[j - 1].trim()); }).join('\n'); }, s(r.notes)); r = Object.assign({}, r, { notes: t2 }); mk = true; }
+    if (!ents.length && !mk) return;
+    var n = ents.length ? fillJobs([Object.assign({}, r, { noteAdds: ents })], [], [])[0] : r; if (mk || n.notes !== r.notes) { (o = o || l.slice())[i] = Object.assign({}, r, { notes: n.notes, noteAdds: all }); } }); return o || l; } };
 function idOf(r){ return r && typeof r === 'object' && r.id != null && r.id !== '' ? String(r.id) : ''; }
 /* the one union rule for note lists: localsafe-core.js (window.GCLocalSafeCore.notesUnion); before it has loaded, only new ids are added */
 function nUnion(a, b){
@@ -208,7 +215,7 @@ function fillJobs(out, a, b){
     var r = out[i], id = idOf(r); if (!id) continue;
     var cps = [r].concat(A[id] || [], B[id] || []), ents = [];
     cps.forEach(function(c){ ents = nUnion(ents, arr(c && c.noteAdds).filter(function(e){ return e && e.id != null; })); });   /* LOCALSAFE's one rule: by id, the newer entry (a removal is newer) */
-    if (!ents.length) continue;
+    if (!ents.length) continue; ents = takenOut(id, ents);   /* patch STAYSENT */
     var miss = ents.filter(function(e){ return !e.removed && e.t && !has(r.notes, e.t); });
     var mine = arr(r.noteAdds), nextList = nUnion(mine, ents), needList = JSON.stringify(nextList) !== JSON.stringify(mine);
     if (!miss.length && !needList) continue;

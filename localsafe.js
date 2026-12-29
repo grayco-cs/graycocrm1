@@ -182,6 +182,7 @@ function jobWas(id, f){ try { var J3 = W._gcJob3, b = J3 && J3.base(id); return 
 function doCapture(k, why, v){
   return Promise.resolve(SEEDP).then(function(){ return BASEP[k]; }).then(function(){ return v !== undefined && Array.isArray(v) ? v : idbGet(k); }).then(function(list){
     if (list == null) return 0;
+    try { var tk0 = W._gcTypedKeep; if (k === 'projects' && tk0 && tk0.clean && Array.isArray(list)) list = tk0.clean(k, list); } catch (e) {}   /* patch STAYSENT: what nobody changed here and is only what the office had earlier is no change to keep */
     var now = nowMs(), sig = sigOf(list);
     if (LASTSIG[k] === sig && C.pending(OB, k).length) { C.setReason(OB, k, why, now); return save().then(function(){ after(); return 0; }); }
     var es = C.diff(k, list, BASE[k] || null, { now: now, since: ACK[k] || iso(now - 24 * 3600e3), why: why, itemsWas: k === 'projects' ? jobWas : null });
@@ -222,10 +223,12 @@ function unsentMap(){ var m = {}; try { (W._gcUnsent ? W._gcUnsent() : []).forEa
 var UPOK = {};
 function inCloud(k, e, list){
   if (k !== 'projects' || e.id === '*' || !Array.isArray(list)) return true;   /* patch OUTJOBS: the other lists as before */
+  try { var tk = W._gcTypedKeep; if (tk && tk.waits && tk.waits(k, e.id)) return false; } catch (x) {}   /* patch STAYSENT: something changed on this very job is not known to be in the office: another upload of the list that went through does not say so */
   if (UPOK[k] && UPOK[k] >= (flushing ? lastFlush.at : +e.whyAt || 0)) return true;
   var b = BASE[k] && BASE[k][e.id], r = list.filter(function(x){ return C.idOf(x) === e.id; })[0];
   return !!b && !!r && Object.keys(e.f).every(function(f){ return (b.f[f] || C.fh(undefined)) === C.fh(r[f]); });
 }
+function waiting(k, id){ try { var tk = W._gcTypedKeep; return !!(k === 'projects' && tk && tk.waits && tk.waits(k, id)); } catch (x) { return false; } }
 function verify(keys, settle){
   var U = unsentMap(), T = tombs(), now = nowMs();
   return keys.reduce(function(p, k){
@@ -237,7 +240,7 @@ function verify(keys, settle){
         /* QUIETCRM: "nothing to change" is sent only when the list really carries it — an edit set aside (archived / deleted later, gone from the
            list) is kept in the backup, and a list that could not be read settles nothing (both were marked sent before) */
         var done = [];
-        C.pending(OB, k).forEach(function(e){ var r = C.applyEntries(list, [e], T); if (r.changed) return; if (!r.skipped.length) { if (inCloud(k, e, list) || (settle && navigator.onLine !== false && (e.unsure = (+e.unsure || 0) + 1) >= 5)) done.push(e.id); return; } if (Array.isArray(list)) C.park(OB, k, e.id, r.skipped[0].why, now); });
+        C.pending(OB, k).forEach(function(e){ var r = C.applyEntries(list, [e], T); if (r.changed) return; if (!r.skipped.length) { if (inCloud(k, e, list) || (settle && !waiting(k, e.id) && navigator.onLine !== false && (e.unsure = (+e.unsure || 0) + 1) >= 5)) done.push(e.id); return; } if (Array.isArray(list)) C.park(OB, k, e.id, r.skipped[0].why, now); });
         if (done.length) C.markSent(OB, k, done, now);
         /* LSSETTLE (owner 12/22: 381 "unsent" on 12/17, still 376 five days later): this whole list is in the cloud (nothing of it is waiting),
            yet the change still does not match — the CRM itself rewrites that field on every save. After 3 such rounds it is done: out of the
@@ -268,9 +271,11 @@ function flush(why){
         var r = C.applyEntries(list, C.pending(OB, k), T);
         r.skipped.forEach(function(x){ C.park(OB, x.k, x.id, x.why, now); });
         if (r.changed) {
+          try { var tk1 = W._gcTypedKeep; if (k === 'projects' && tk1 && tk1.again) { var E1 = {}, A1 = {}; C.pending(OB, k).forEach(function(e){ E1[e.id] = e; }); list.forEach(function(x){ A1[C.idOf(x)] = x; });
+            tk1.again(k, list, r.list, function(id, f){ var e = E1[id], c = A1[id]; return !!(e && c && f in e.f && ((e.iw && e.iw[f]) || (e.was && e.was[f] != null && e.was[f] === C.fh(c[f])))); }); } } catch (e) {}   /* patch STAYSENT */
           var fit = /^inv(s|oices)$/.test(k) && W.GCOneSrc && W.GCOneSrc.inv && W.GCOneSrc.inv.payFit, sentPay = {}; if (fit) { C.pending(OB, k).forEach(function(e){ if (e.f && s(e.f.status).toLowerCase() === 'paid' && e.f.payHistory) sentPay[s(e.id)] = 1; }); r.list = r.list.map(function(x){ return x && sentPay[s(x.id)] ? fit(x, true) : x; }); }   /* patch PAYFIT: paid here, corrected to more elsewhere */
           var ok1 = await idbSet(k, r.list);
-          if (ok1) { try { var tk = W._gcTypedKeep; if (W._gcApplySync) W._gcApplySync(k, tk && tk.drop ? tk.drop(k, r.list) : r.list); } catch (e) {} }   /* patch FROMOFFICE: the copy of this device was read before the office's newest came in: without what a coworker took off since */
+          if (ok1) { try { var tk = W._gcTypedKeep; if (W._gcApplySync) { var l2 = tk && tk.drop ? tk.drop(k, r.list) : r.list, dr = function(){ W._gcApplySync(k, l2); }; if (k === 'projects' && tk && tk.office) tk.office(tk.from(l2), dr); else dr(); } } catch (e) {} }   /* patch FROMOFFICE: the copy of this device was read before the office's newest came in: without what a coworker took off since */
         }
         try { if (W.__gcFG && W.__gcFG.dirty) W.__gcFG.dirty[k] = Date.now(); } catch (e) {}   /* a person's change (it was typed here): the phone's field guard lets it go */
       }

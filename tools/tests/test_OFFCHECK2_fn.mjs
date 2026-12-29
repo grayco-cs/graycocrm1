@@ -10,14 +10,12 @@
 import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
 const here = path.dirname(fileURLToPath(import.meta.url)), B = path.resolve(process.argv[2] || '.'), E = process.env, N = +E.N || 60, FROM = +E.FROM || 7001, MAX = (+E.SECS || 95) * 1000, KIND = E.KIND || 'close', T0 = Date.now(), OLD = E.OLD ? path.resolve(E.OLD) : '';
 let src = fs.readFileSync(path.join(here, 'lib/jobsim.mjs'), 'utf8'); const sw = (a, b) => { if (!src.includes(a)) throw new Error('jobsim changed: ' + a); src = src.replace(a, () => b); };
-sw("if (!X.fresh) { dbs.grayco_crm =", "if (X.opt.from) { Object.assign(dbs, X.opt.from._dbs); X.opt.from._ls._m.forEach((v, k) => w.localStorage.setItem(k, v)); } else if (!X.fresh) { dbs.grayco_crm =");
 sw("computer(W, name, build, {", "computer(W, name, (o && o.build) || build, {");
-sw("let frozen = 0;", "let frozen = 0, dead = 0; const TXS = new Set();"); sw("const go = () => { if (h.off) return;", "const go = () => { if (h.off || dead) return;");
-sw("const pc = { name, w,", "const pc = { _dbs: dbs, _ls: w.localStorage, close(){ dead = 1; on = false; }, kill(){ dead = 1; on = false; [...TXS].reverse().forEach(t => t.back.reverse().forEach(f => f())); }, name, w,");
+sw("let frozen = 0, dead = 0;", "let frozen = 0, dead = 0; const TXS = new Set();");
+sw("const pc = { _dbs: dbs,", "const pc = { _dbs: dbs, kill(){ dead = 1; on = false; [...TXS].reverse().forEach(t => t.back.reverse().forEach(f => f())); },");
 /* a change that was not finished on the disk when the page was killed never happened */
 sw("this.db = db; this.n = 0;", "this.db = db; this.back = []; TXS.add(this); this.n = 0;"); sw("_end(){ if (this.done) return; this.done = 1;", "_end(){ if (this.done) return; this.done = 1; TXS.delete(this);");
 sw("this._s().set(k, js(v)); return", "{ const S = this._s(), had = S.has(k), was = S.get(k); this.transaction.back.push(() => had ? S.set(k, was) : S.delete(k)); } this._s().set(k, js(v)); return");
-sw("onerror: null, addEventListener(){} };", "onerror: null, _l: [], addEventListener(t, f){ if (t === 'success') this._l.push(f); } };"); sw("if (r.onsuccess) r.onsuccess({ target: r });", "r._l.forEach(f => { try { f({ target: r }); } catch (e) {} }); if (r.onsuccess) r.onsuccess({ target: r });");
 const { world } = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'));
 import { createRequire } from 'module'; const ONE = createRequire(import.meta.url)(path.join(B, 'onesource-core.js')).inv;
 const U = '2026-12-19T15:00:00Z', dice = s => { let q = Math.imul(s, 2654435761) >>> 0; return () => { q = q + 0x6D2B79F5 | 0; let t = Math.imul(q ^ q >>> 15, 1 | q); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };

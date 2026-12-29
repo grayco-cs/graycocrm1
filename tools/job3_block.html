@@ -189,7 +189,7 @@ var newItems = function(id, was, y){ var n = Date.now(); if (!was) return;
 var api = W._gcJob3 = {
   one: one, _touch: function(){ lastIn = Date.now(); }, base: function(id){ return BASE[id] || null; }, state: function(){ return { caught: N.caught || 0, merged: N.merged, theirs: N.theirs, log: N.log.slice(), base: Object.keys(BASE).length, seen: Object.keys(SEEN).length }; },
   /* the cloud's list, as just read (our own parsed copy) */
-  seen: function(l){ if (Array.isArray(l) && W._gcTypedKeep) W._gcTypedKeep.cloud('projects', l, true);   /* patch TYPEDKEEP */
+  seen: function(l, t, ver){ if (Array.isArray(l) && W._gcTypedKeep) W._gcTypedKeep.cloud('projects', l, true, t, ver);   /* patch TYPEDKEEP; patch STAYSENT: when it was asked for, and which version it is */
     if (Array.isArray(l)) l.forEach(function(r){ var id = idOf(r); if (id && (!SEEN[id] || at(r) >= at(SEEN[id]))) SEEN[id] = r; }); },
   /* a save made here just now must carry a later stamp than the copy it changes. A copy saved by a phone or computer whose clock is hours ahead
      (or this one's clock behind) had the "newer" stamp, so everybody else's saves on that job stayed on their own computer. */
@@ -218,7 +218,7 @@ var api = W._gcJob3 = {
   /* right before the upload: rows = the parsed body, cloud = the list read a moment ago (null: no answer — the last one seen) */
   wire: function(rows, cloud, KEY, t0){
     var C = {}, M = {}, P = {}; Object.defineProperty(M, '\u0000pre', { value: P }); Object.defineProperty(M, '\u0000cloud', { value: C }); Object.defineProperty(M, '\u0000t', { value: t0 || Date.now() }); if (Array.isArray(cloud)) { cloud.forEach(function(r){ var id = idOf(r); if (id) C[id] = r; }); }
-    var TK = W._gcTypedKeep; if (TK && Array.isArray(cloud)) TK.cloud(KEY, cloud, true);   /* patch TYPEDKEEP */
+    var TK = W._gcTypedKeep; if (TK && Array.isArray(cloud)) TK.cloud(KEY, cloud, true, cloud.gcT, cloud.gcAt);   /* patch TYPEDKEEP, STAYSENT */
     (Array.isArray(rows) ? rows : [rows]).forEach(function(row){
       if (!row || row.key !== KEY) return; var v = row.value, tx = false; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return; } tx = true; } if (!Array.isArray(v)) return;
       var v0 = v; if (TK) v = TK.up(KEY, v, C);
@@ -230,7 +230,7 @@ var api = W._gcJob3 = {
       if (TK) { var o2 = TK.less(KEY, out, C); if (o2 !== out) { o2.forEach(function(r, i){ if (r !== out[i]) M[idOf(r)] = 1; }); out = o2; ch = true; } }
       if (ch) row.value = tx ? JSON.stringify(out) : out;
     });
-    api.seen(cloud); return M;
+    api.seen(cloud, cloud && cloud.gcT, cloud && cloud.gcAt); return M;
   },
   /* last step before the upload (patch SENDLESS): two people's pages fill in the same automatic note (which estimate an amount came from, the contract
      log line, who touched the job last), each with its own name and time. Each page put its own over the other's, again and again, and every

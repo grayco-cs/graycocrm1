@@ -81,10 +81,85 @@ putRead().forEach(function(x){ if (x[0] === '*') return; var m = oweMap(x[0], x[
 function mark(r, f, q, back){ var h = hash(q), n = new Date().toISOString(), l = (Array.isArray(r.itemsOff) ? r.itemsOff : []).filter(function(x){ return isO(x) && Date.now() - (Date.parse(x.at) || 0) < 259200000 && !(x.f === f && x.q === h); }); if (back) { var was = (Array.isArray(r.itemsOff) ? r.itemsOff : []).filter(function(x){ return isO(x) && x.f === f && x.q === h; })[0]; if (!was) return null; } l.push(back ? { f: f, q: h, at: n, back: 1 } : { f: f, q: h, at: n }); return l.slice(-12); }
 function putBack(r, f, q, t0){ var h = null, l = null, w = null; (Array.isArray(r.itemsOff) ? r.itemsOff : []).forEach(function(x){ if (!isO(x) || x.f !== f) return; if (h === null) h = hash(q); if (x.q === h && (!w || String(x.at) > w)) { w = String(x.at); l = x; } }); return !!(l && l.back && Date.parse(l.at) > (t0 || 0)); }   /* t0 = when it was taken off here: a copy from before that says nothing about it */
 
+/* patch STAYSENT: a CHANGE a person made here (a tick on one item, a word in one field of a job) is written down on this device in the same moment, next to what stood there before, and is crossed off only
+   when the office is known to have it: our upload with it was taken, or a list read after it says so. Until then every list on its way to the disk, the screen or the office gets it, also after the page was
+   closed: a coworker's save of the same job carried what was there before.
+   CH: list -> job -> { t, s: how the job was when the first change was made (fingerprints), i: { field + item: { p: { part: { v, w: what stood there before } }, t, u } } }.
+   OLDV: per field, item and part what the office had earlier. Nobody changed it here and it is what the office had earlier: the office's newer one stands. */
+var CHK = { projects: 1 }, CHKEY = 'gc_typedkeep_chg', CH = {}, OLDV = {}, READ = {}, UPN = 0, UPEND = 0, POKE = { at: 0, n: 0 }, META = { updatedAt: 1, savedAt: 1, updated_at: 1, updatedBy: 1, modified: 1 };
+var H = function(v){ return hash(canon(v)); }, plain = function(f){ return !(SKIP[f] || META[f] || f.charAt(0) === '_'); }, K2 = function(f, q){ return f + '\u0001' + q; };
+var parts = function(a, b){ return isO(a) && isO(b) ? Object.keys(Object.assign({}, a, b)) : ['']; }, part = function(v, x){ return x === '' ? v : isO(v) ? v[x] : undefined; };
+function chRead(){ try { var o = JSON.parse(W.localStorage.getItem(CHKEY) || '{}'); return isO(o) ? o : {}; } catch (e) { return {}; } }
+function chSave(k, id){ try { var o = chRead(), L = CH[k] && CH[k].get(id), key = k + '|' + id; if (L) o[key] = L; else if (key in o) delete o[key]; else return; var n = Date.now(), ks = Object.keys(o).filter(function(x){ return isO(o[x]) && n - o[x].t < 2592000000; }).sort(function(a, b){ return o[b].t - o[a].t; }).slice(0, 80), m = {}; ks.forEach(function(x){ m[x] = o[x]; });
+  var tx = JSON.stringify(m); while (tx.length > 700000 && ks.length > 1) { delete m[ks.pop()]; tx = JSON.stringify(m); } W.localStorage.setItem(CHKEY, tx); } catch (e) {} }
+function chOf(k, id){ return (CH[k] && CH[k].get(id)) || null; }
+function oldOf(k, id, key, x){ var a = OLDV[k] && OLDV[k].get(id); return a && a.get(key + '\u0001' + x); }
+function oldAdd(k, id, key, x, h){ var m = OLDV[k] || (OLDV[k] = new Map()), a = m.get(id); if (!a) m.set(id, a = new Map()); var q = key + '\u0001' + x, l = (a.get(q) || []).filter(function(y){ return y !== h; }); l.push(h); a.set(q, l.slice(-10)); (a.at || (a.at = {}))[q + '\u0001' + h] = Date.now(); }
+/* the places where two copies of a job differ: a field, or one item of a list of numbered items */
+function places(a, b, fn){ Object.keys(Object.assign({}, a, b)).forEach(function(f){ var x = a[f], y = b[f]; if (!plain(f) || eq(x, y)) return;
+  if ((x == null || list(x)) && (y == null || list(y)) && (x || y) && each(x) && each(y)) { if (!x || !y) return; var kx = keyed(x); y.forEach(function(i){ var q = ikey(i), j = kx.get(q); if (q.charAt(0) === 'i' && j !== undefined && j !== i && !eq(j, i)) fn(f, q, j, i); }); return; }
+  fn(f, '', x, y); }); }
+function snap(r){ var o = {}; Object.keys(r).forEach(function(f){ if (!plain(f)) return; var v = r[f]; if (list(v) && v.length && each(v)) { var m = o[f] = {}; v.forEach(function(x){ var q = ikey(x); if (q.charAt(0) === 'i') m[q] = H(x); }); } else o[f] = H(v); }); return o; }
+/* p = the job before, r = after. tap: a person did it just now; otherwise only a change that is waiting already is followed. c = the office's copy: what is in it needs no note */
+function want(k, id, p, r, tap, new1){   /* new1 = r came by way of the device's own copy: only what the office never had is a change made here */
+  if (!CHK[k]) return; var L = chOf(k, id), n = Date.now(), c = D[k] && D[k].cloud.get(id), ch = false; if (!L && !tap) return;
+  places(p, r, function(f, q, a, b){ var key = K2(f, q), e = L && L.i[key]; if (!e && !tap) return; if (JSON.stringify(b === undefined ? null : b).length > 60000) return; var cv = c && c[f]; if (cv && q) { cv = list(cv) ? keyed(cv).get(q) : undefined; }
+    parts(a, b).forEach(function(x){ var va = part(a, x), vb = part(b, x), h0 = H(va), h = H(vb), P = e && e.p[x]; if (h === h0 || META[x]) return; if (!P && !q && joined(f, r, typeof va === 'string' ? va : '', vb)) return;   /* a line added to the notes is an entry of its own: joined, not put over */ if (new1 && ((c && H(part(cv, x)) === h) || (P && (P.w.indexOf(h) >= 0 || H(P.d ? undefined : P.v) === h)) || (oldOf(k, id, key, x) || []).indexOf(h) >= 0)) return; if (!P && (!tap || (c && H(part(cv, x)) === h) || ((new1 || n - lastTap > 2500) && (oldOf(k, id, key, x) || []).indexOf(h) >= 0))) return;   /* back to what the office had earlier, and not right at the tap: a program's old copy */
+      if (!L) { var J3 = W._gcJob3; (CH[k] || (CH[k] = new Map())).set(id, L = { t: n, s: snap((J3 && J3.base && J3.base(id)) || c || p), i: {} }); } if (!e) e = L.i[key] = { p: {}, t: n, u: 0 };
+      var w = (P ? P.w.concat([H(P.d ? undefined : P.v)]) : []).concat([h0]).filter(function(y, i, l){ return y !== h && l.indexOf(y) === i; }).slice(-12), N1 = e.p[x] = { v: vb, w: w }; if (vb === undefined) N1.d = 1; e.t = L.t = n; e.u = Math.max(ts(r), n); ch = true; }); });
+  if (ch) chSave(k, id);
+}
+/* the same new entry put in twice (the device's copy was drawn a moment before the page put it in itself): once */
+function once(p, r){ var o = null; Object.keys(r).forEach(function(f){ var b = r[f]; if (!plain(f) || !list(b) || b === p[f] || b.length < 2 || !each(b)) return; var m = keyed(b); if (m.size === b.length) return; var seen = {}, l = b.filter(function(x){ var q = ikey(x); if (q.charAt(0) !== 'i') return true; var c = canon(x); if (seen[q] === c) return false; if (!(q in seen)) seen[q] = c; return true; }); if (l.length !== b.length) { if (!o) o = Object.assign({}, r); o[f] = l; } }); return o || r; }
+/* the notes of a job are joined line by line when two people type on them (NOTEMERGE): what this person typed is there, and every other line is one a person added */
+function joined(f, r, mine, v){ if (f !== 'notes' || typeof mine !== 'string' || typeof v !== 'string' || !list(r.noteAdds)) return false; var ln = function(x){ return String(x).split('\n').map(function(y){ return y.trim(); }).filter(Boolean); }, M = ln(mine), V = ln(v), A = []; r.noteAdds.forEach(function(e){ if (e && !e.removed && e.t) A = A.concat(ln(e.t)); });
+  return M.every(function(x){ return V.indexOf(x) >= 0; }) && V.every(function(x){ return M.indexOf(x) >= 0 || A.indexOf(x) >= 0; }); }
+/* the change goes on the copy r where r still has what stood there before it, or what the office had earlier */
+function put2(k, id, r, only){
+  var L = chOf(k, id), o = null; if (!L) return r;
+  Object.keys(L.i).forEach(function(key){ var z = key.split('\u0001'), f = z[0], q = z[1], e = L.i[key], b = (o || r)[f], i = -1, v = b; if ((only && !only(e)) || noteSave(f)) return; if (q) { if (!list(b) || !each(b)) return; b.some(function(x, j){ if (ikey(x) === q) { i = j; return true; } return false; }); if (i < 0) return; v = b[i]; }
+    var nv = v; Object.keys(e.p).forEach(function(x){ var P = e.p[x], mine = P.d ? undefined : P.v, h = H(part(nv, x)); if (h === H(mine) || (!q && P.w.indexOf(h) < 0 && joined(f, r, mine, nv)) || !(P.w.indexOf(h) >= 0 || (oldOf(k, id, key, x) || []).indexOf(h) >= 0)) return; if (x === '') nv = mine; else if (isO(nv)) { nv = Object.assign({}, nv); if (mine === undefined) delete nv[x]; else nv[x] = mine; } });
+    if (nv === v) return; if (!o) o = Object.assign({}, r); if (q) { o[f] = b.slice(); o[f][i] = nv; } else if (nv === undefined) delete o[f]; else o[f] = nv; });
+  if (o) { N.stay = (N.stay || 0) + 1; if (!only) SEND[k] = 1; if (r.updatedAt) o.updatedAt = o.savedAt = new Date(ts(r) + 1).toISOString(); } return o || r;
+}
+/* a person is saving a job right now (the disk's copy comes before the screen's): the notes with a line taken out again are a text that was there before, and still their change */
+function noteSave(f){ return f === 'notes' && !!W.__GC_MANUAL_SAVE__ && Date.now() - lastTap < 6000; }
+/* c = the office's newest copy: what r shows differently, nobody changed here, and is only what was there earlier, becomes the office's */
+function late2(k, id, r, c, made){   /* made: this copy was written just now. What the office replaced after the last tap is not a choice of that tap: the writing began before it came in */
+  if (!c || c === r || !CHK[k]) return r; var L = chOf(k, id), a = OLDV[k] && OLDV[k].get(id), o = null; if (!a && !L) return r;
+  places(r, c, function(f, q, x, y){ if (y === undefined || noteSave(f) || (made && f === 'notes')) return; var key = K2(f, q), e = L && L.i[key], s = L && L.s && (q ? L.s[f] && L.s[f][q] : L.s[f]), same0 = (!!s && s === H(x)) || (oldOf(k, id, key, '*') || []).indexOf(H(x)) >= 0;
+    var nv = x; parts(x, y).forEach(function(z){ var vx = part(x, z), vy = part(y, z), h = H(vx); if (vy === undefined || (e && e.p[z]) || h === H(vy) || (made && !(a && a.at && a.at[key + '\u0001' + z + '\u0001' + h] > lastTap)) || !(same0 || (oldOf(k, id, key, z) || []).indexOf(h) >= 0)) return; if (z === '') nv = vy; else { if (nv === x) nv = Object.assign({}, x); nv[z] = vy; } });
+    if (nv === x) return; if (!o) o = Object.assign({}, r); if (q) o[f] = o[f].map(function(i){ return ikey(i) === q ? nv : i; }); else o[f] = nv; });
+  if (o) { N.late = (N.late || 0) + 1; o.updatedAt = o.savedAt = new Date(Math.max(ts(r), ts(c)) + 1).toISOString(); } return o || r;
+}
+/* C = the office's list as just read (the way up), otherwise the newest one this page saw */
+function settled(k, l, C, skip){ if (!CHK[k] || !D[k] || !Array.isArray(l)) return l; var out = null; l.forEach(function(r, i){ var id = idOf(r); if (!id) return; var c = (C && C[id]) || D[k].cloud.get(id), o = put2(k, id, late2(k, id, r, c, !!(skip && skip(r)))); if (o !== r && o.notes !== r.notes && W._gcNoteAdds && W._gcNoteAdds.fill) o = W._gcNoteAdds.fill([o])[0]; if (o !== r) { if (!out) out = l.slice(); out[i] = o; } }); return out || l; }
+/* a change is over: field by field, with nothing left the job is forgotten */
+function over2(k, id, key, x, theirs){ var L = chOf(k, id), e = L && L.i[key], P = e && e.p[x]; if (!e) return; if (P) (theirs ? P.w.concat([H(P.d ? undefined : P.v)]) : P.w).slice(-7).forEach(function(h){ oldAdd(k, id, key, x, h); });   /* what stood here before it is over too: a copy with it that still comes by is an old one */
+  delete e.p[x]; if (!Object.keys(e.p).length) delete L.i[key]; if (!Object.keys(L.i).length) { Object.keys(L.s || {}).forEach(function(f){ var s = L.s[f]; if (isO(s)) Object.keys(s).forEach(function(q){ oldAdd(k, id, K2(f, q), '*', s[q]); }); else oldAdd(k, id, K2(f, ''), '*', s); }); CH[k].delete(id); } POKE.n = 0; }
+/* the office's copy r of a job (o = the one before): what it had earlier is noted; what arrived is crossed off. t = when this read was asked for */
+function heard(k, id, o, r, old, t){
+  if (o && o !== r) places(o, r, function(f, q, a, b){ parts(a, b).forEach(function(x){ var va = part(a, x), vb = part(b, x), h = H(old ? vb : va); if (h !== H(old ? va : vb)) oldAdd(k, id, K2(f, q), x, h); }); if (!old && !q) { var e = D[k].to && D[k].to.get(id); if (e && e[f] && e[f].v === a) delete e[f]; } });
+  var L = chOf(k, id), ch = false; if (!L || old) return; var gone = D[k].gone.get(id);
+  Object.keys(L.i).forEach(function(key){ var z = key.split('\u0001'), f = z[0], q = z[1], e = L.i[key], v = r[f]; if (q) { v = list(v) ? keyed(v).get(q) : undefined; if (v === undefined) { if (gone && gone[f] && gone[f].has(q)) { delete L.i[key]; ch = true; } return; } }
+    Object.keys(e.p).forEach(function(x){ var P = e.p[x], h = H(part(v, x)); if (h === H(P.d ? undefined : P.v)) { if (t && t >= e.t && !UPN && t > UPEND) { over2(k, id, key, x); ch = true; } return; }
+      if (P.w.indexOf(h) >= 0 || (oldOf(k, id, key, x) || []).indexOf(h) >= 0) return; if (ts(r) > e.u || (!q && t && t >= e.t && !UPN && t > UPEND && joined(f, r, P.d ? undefined : P.v, part(v, x)))) { over2(k, id, key, x, true); ch = true; } else { P.w.push(h); ch = true; } }); });   /* a coworker changed this very thing after us: theirs stands */
+  if (!Object.keys(L.i).length && CH[k].get(id) === L) CH[k].delete(id); if (ch) chSave(k, id);
+}
+/* our own upload was taken (asked for at t) */
+function arrived(k, l, t){ if (!CHK[k] || !CH[k]) return; l.forEach(function(r){ var id = idOf(r), L = id && chOf(k, id), ch = false; if (!L) return; Object.keys(L.i).forEach(function(key){ var z = key.split('\u0001'), e = L.i[key], v = r[z[0]]; if (z[1]) v = list(v) ? keyed(v).get(z[1]) : undefined; if (e.t > t || UPN) return; Object.keys(e.p).forEach(function(x){ var P = e.p[x]; if (H(part(v, x)) === H(P.d ? undefined : P.v)) { over2(k, id, key, x); ch = true; } }); }); if (ch) chSave(k, id); }); }
+var waits = function(k, id){ return !!chOf(k, String(id)); };
+/* something waits and the office's list just read does not have it: it goes up with the page's next push (at most every 20 s, 20 times without anything arriving) */
+function poke(k){ var n = Date.now(), y = false; if (!CHK[k] || !CH[k] || !CH[k].size || UPN || n - POKE.at < 20000 || POKE.n >= 20 || !W._gcSyncDirty || (W.navigator && W.navigator.onLine === false)) return; CH[k].forEach(function(L, id){ if (y || !data(k).live.has(id)) return; Object.keys(L.i).forEach(function(q){ if (n - L.i[q].t > 5000) y = true; }); }); if (y) { POKE.at = n; POKE.n++; W._gcSyncDirty([k]); } }
+(function(){ var o = chRead(), n = Date.now(); Object.keys(o).forEach(function(q){ var i = q.indexOf('|'), k = q.slice(0, i), L = o[q]; if (!CHK[k] || !isO(L) || !isO(L.i) || !(n - L.t < 2592000000)) return; (CH[k] || (CH[k] = new Map())).set(q.slice(i + 1), L); data(k); }); })();
+
 /* the cloud's copy of a list came in */
-function cloud(k, l, now){   /* now = read from the database just now: counts whatever its time says (a slow upload carries the time it was made) */
-  if (!KEYS[k] || !Array.isArray(l)) return; var d = data(k);
-  l.forEach(function(r){ var id = idOf(r); if (!id) return; var o = d.cloud.get(id); if (o === r || (!now && o && ts(r) < ts(o))) return; d.cloud.set(id, r); var TM = d.best || (d.best = new Map()), best = TM.get(id) || 0, oldie = ts(r) < best; if (!oldie) TM.set(id, ts(r)); if (k === 'invs') billSeen(id, r, o || null); if (o ? eq(o, r) : !d.add.has(id) && !d.off.has(id)) return;
+function cloud(k, l, now, t, at, own){ at = typeof at === 'number' ? at : Date.parse(at || '') || 0;   /* now = read from the database just now: counts whatever its time says (a slow upload carries the time it was made) */
+  if (!KEYS[k] || !Array.isArray(l)) return; var d = data(k), RD = CHK[k] && (t || at) ? READ[k] || (READ[k] = { t: 0, at: 0, end: 0 }) : null;   /* patch STAYSENT: t = when it was asked for, at = the office's own mark of this version */
+  if (RD && !own && t && t < RD.end && !at) return;   /* asked for before the newest one came in, and it does not say which version it is */
+  if (RD && !own && (t ? (t < RD.t && !(at && RD.at && at > RD.at)) || (t < RD.end && at && at < RD.at) : at < RD.at)) { l.forEach(function(r){ var id = idOf(r), o = id && d.cloud.get(id); if (o && o !== r && !eq(o, r)) heard(k, id, o, r, true, t); }); return; }   /* an answer that was on its way for long: something newer is known already */
+  if (RD) { if (t > RD.t) RD.t = t; if (at && at > RD.at) RD.at = at; if (!t) { RD.end = Date.now(); now = true; } }   /* no t: the live feed brought it */
+  l.forEach(function(r){ var id = idOf(r); if (!id) return; var o = d.cloud.get(id); if (CHK[k] && (now || !o || ts(r) >= ts(o))) heard(k, id, o, r, !RD && !!o && ts(r) < ((d.best && d.best.get(id)) || 0), t); if (o === r || (!now && o && ts(r) < ts(o))) return; d.cloud.set(id, r); var TM = d.best || (d.best = new Map()), best = TM.get(id) || 0, oldie = ts(r) < best; if (!oldie) TM.set(id, ts(r)); if (k === 'invs') billSeen(id, r, o || null); if (o ? eq(o, r) : !d.add.has(id) && !d.off.has(id)) return;
     Object.keys(Object.assign({}, o || {}, r)).forEach(function(f){ var a = o && o[f], b = r[f]; if (SKIP[f] || (!list(a) && !list(b)) || (o && eq(a, b))) return; var ow = (oweMap(k, id) || {})[f]; a = list(a) ? a : []; b = list(b) ? b : [];
       if (!a.length && !b.length) return; if (!each(a) || !each(b)) { var w0 = slot(d.add, id, f), w1 = w0 && w0.get('*'); if (w1 && canon(o && o[f]) === w1.c && canon(r[f]) !== w1.c) w0.delete('*'); return; }
       var ka = keyed(a), kb = keyed(b), add = slot(d.add, id, f), off = slot(d.off, id, f), gone = slot(d.gone, id, f);
@@ -92,16 +167,17 @@ function cloud(k, l, now){   /* now = read from the database just now: counts wh
       kb.forEach(function(x, q){ if (gone) gone.delete(q); if (ow && ow.has(q)) paid(k, id, f, q); if (off && off.has(q) && ((o && !ka.has(q) && off.get(q) === 2) || putBack(r, f, q, OFFT[id + '|' + f + '|' + q]))) { off.delete(q); backOn(k, id, f, q); } });   /* somebody put it back */
       if (off && !oldie) off.forEach(function(v, q){ if (!kb.has(q)) { off.set(q, 2); backOn(k, id, f, q); } });   /* 2 = the cloud knows it is off (patch OFFHOLES: and nothing is left to remember). Not from an answer that is older than what the office already had: then what comes after it is not somebody putting it back */
     }); });
+  poke(k);
 }
 /* r = a copy that is about to replace what is on the screen (or go to the disk or the cloud), p = the job as the screen has it: r with what p has and r only does not have YET, without what was taken off here. young: only what was typed in the last seconds */
 /* patch OFFHOLES: the office took this upload: what was put in is there, what was taken off is off there */
-function landed(k, l){
-  if (!KEYS[k] || !Array.isArray(l)) return; var d = data(k), up = [];
+function landed(k, l, t, at){ at = typeof at === 'number' ? at : Date.parse(at || '') || 0;
+  if (!KEYS[k] || !Array.isArray(l)) return; var d = data(k), up = [], last = false; arrived(k, l, t); if (CHK[k]) { var RD = READ[k] || (READ[k] = { t: 0, at: 0, end: 0 }); last = t >= RD.t || !!(at && at > RD.at); if (t > RD.t) RD.t = t; if (at && at > RD.at) RD.at = at; RD.end = Date.now(); }   /* end: a list asked for before this moment can still be the one from before our upload */
   l.forEach(function(r){ var id = idOf(r); if (!id) return; var of = d.off.get(id), ow = oweMap(k, id); if (k === 'invs') billSeen(id, r, undefined); var TM = d.best || (d.best = new Map()); if (ts(r) > (TM.get(id) || 0)) TM.set(id, ts(r));
     if (of) Object.keys(of).forEach(function(f){ if (!of[f].size || !(r[f] == null || list(r[f])) || !each(r[f])) return; var kb = keyed(r[f] || []); of[f].forEach(function(v, q){ if (!kb.has(q)) { of[f].set(q, 2); backOn(k, id, f, q); } }); });
     if (ow) Object.keys(ow).forEach(function(f){ if (!list(r[f])) return; var kb = keyed(r[f]); Array.from(ow[f].keys()).forEach(function(q){ if (kb.has(q)) paid(k, id, f, q); }); });
-    var o = d.cloud.get(id); if ((of || ow) && o && ts(r) > ts(o)) up.push(r); });
-  if (up.length) cloud(k, up);
+    var o = d.cloud.get(id); if ((of || ow || CHK[k]) && o && (ts(r) > ts(o) || (last && !eq(o, r)))) up.push(r); });
+  if (up.length) { if (last) cloud(k, up, true, t, at, true); else cloud(k, up); }   /* no list was asked for since this upload began: it is the office's newest */
 }
 function keep(k, id, p, r, young){
   if (eq(p, r)) return r; var d = data(k), c = d.cloud.get(id), o = null;
@@ -124,7 +200,7 @@ function keep(k, id, p, r, young){
 function over(k, l, why, young){
   if (!KEYS[k] || !Array.isArray(l) || !D[k]) return l; var d = D[k], out = null; l = oweAll(k, l);
   l.forEach(function(r, i){ var id = idOf(r), p = id && d.live.get(id); if (!p || p === r) return; var o = keep(k, id, p, r, young); if (o !== r) { if (!out) out = l.slice(); out[i] = o; N[why]++; } });
-  return out || l;
+  return settled(k, out || l, null, young ? function(r){ return Date.now() - ts(r) < 3000; } : null);   /* patch STAYSENT: young and just made: a screen that writes the disk before the screen */
 }
 /* a change made on this page: what was put in, changed and taken off. A list inside the job that was on the screen before is an old copy, not a change */
 function mine(k, id, p, r, fn){
@@ -133,7 +209,7 @@ function mine(k, id, p, r, fn){
     if (!each(a) || !each(b)) { if (b && SHOWN.has(b)) { var h = {}, u = {}; h[f] = a; u[f] = b; u = keep(k, id, h, u, false); if (u[f] !== b) { if (!o) o = Object.assign({}, r); o[f] = u[f]; } } else if (canon(a) !== canon(b)) slot(d.add, id, f, true).set('*', { c: canon(b), was: canon(a), t: n }); return; }
     a = a || []; if (!a.length && !L.length) return;
     var ka = keyed(a), kb = keyed(L), old = b && SHOWN.has(b), same = L.some(function(x){ return isO(x) && ka.get(ikey(x)) === x; }), did = !old && (same || (fn && !L.length) || tap), back = false;
-    ka.forEach(function(x, q){ if (kb.has(q)) return; var m = slot(d.add, id, f), y = m && m.get(q); if (!voided(r, f, x) && (!did || (y && !same && !(fn && !L.length) && n - y.t < 8000))) { back = true; return; } if (y) m.delete(q); slot(d.off, id, f, true).set(q, 1); OFFT[id + '|' + f + '|' + q] = n; keepOff(k, id, f, q); paid(k, id, f, q); if (tap) offs.push([f, q]); });
+    ka.forEach(function(x, q){ if (kb.has(q)) return; var m = slot(d.add, id, f), y = m && m.get(q); if (!voided(r, f, x) && (!did || (y && !same && !(fn && !L.length) && n - y.t < 8000))) { back = true; return; } if (y) m.delete(q); var L2 = chOf(k, id); if (L2 && L2.i[K2(f, q)]) { delete L2.i[K2(f, q)]; if (!Object.keys(L2.i).length) CH[k].delete(id); chSave(k, id); } slot(d.off, id, f, true).set(q, 1); OFFT[id + '|' + f + '|' + q] = n; keepOff(k, id, f, q); paid(k, id, f, q); if (tap) offs.push([f, q]); });
     if (!old) kb.forEach(function(x, q){ var y = ka.get(q); if (y === x) return; var c = canon(x), w = y === undefined ? undefined : canon(y); if (w === c) return; var z = slot(d.off, id, f), t0 = OFFT[id + '|' + f + '|' + q] || 0;
       if (y === undefined && z && z.has(q) && (ts(r) < ts(p) || (n - t0 < 30000 && lastTap <= t0))) { back = true; return; }   /* taken off here a moment ago and it comes in again with an older copy, or without anybody touching the page: a program's old list, nobody put it back */
       if (z && z.delete(q)) backOn(k, id, f, q); var gz = y === undefined && slot(d.gone, id, f); if (gz) gz.delete(q); slot(d.add, id, f, true).set(q, { c: c, was: w, t: n }); if (y === undefined && n - lastTap < 120000) owed(k, id, f, x, q); else if (y !== undefined && (oweMap(k, id) || {})[f] && oweMap(k, id)[f].has(q)) owed(k, id, f, x, q); if (y === undefined && Array.isArray(r.itemsOff)) offs.push([f, q, 1]); });
@@ -148,7 +224,9 @@ function said(k, id, p, v, how){ var m = data(k).said, o = m.get(id), n = Date.n
 function done(k, prev, next, how, fn, prog){
   if (!Array.isArray(next) || next === prev) return next; var d = data(k), P = new Map(), out = null; if (Array.isArray(prev)) prev.forEach(function(r){ var id = idOf(r); if (id) P.set(id, r); });
   var V = null;   /* patch LATELIST: a record that shows, but was not in this list yet: what a person changed on it is typed here too */
-  next.forEach(function(r, i){ var id = idOf(r), p = id && P.get(id); if (!id) return; if (!p && how !== 'sync' && !d.live.has(id)) { if (!V) { V = new Map(); var c = (W._crm || {})[k]; if (Array.isArray(c)) c.forEach(function(x){ var q = idOf(x); if (q) V.set(q, x); }); } p = V.get(id); } var v = r; if (p && p !== r) { try { v = how === 'sync' || SHOWN.has(r) ? keep(k, id, p, r, false) : mine(k, id, p, r, fn); } catch (e) { v = r; } } if (how === 'sync' || !p || SHOWN.has(r)) v = owe(k, struck(k, v)); if (k === 'invs') { try { v = bill(id, p, v, how !== 'sync' && !prog && !SHOWN.has(r)); } catch (e) {} } if (v !== r) { if (!out) out = next.slice(); out[i] = v; } if (p && v !== p) said(k, id, p, v, how === 'sync' || SHOWN.has(r) ? 'sync' : how); if (v !== p || !d.live.has(id)) { shown(v); d.live.set(id, v); } });
+  next.forEach(function(r, i){ var id = idOf(r), p = id && P.get(id); if (!id) return; if (!p && how !== 'sync' && !d.live.has(id)) { if (!V) { V = new Map(); var c = (W._crm || {})[k]; if (Array.isArray(c)) c.forEach(function(x){ var q = idOf(x); if (q) V.set(q, x); }); } p = V.get(id); } var v = r; if (p && p !== r) { try { v = how === 'sync' || SHOWN.has(r) ? keep(k, id, p, r, false) : mine(k, id, p, r, fn); } catch (e) { v = r; } } var sy = how === 'sync' || !p || SHOWN.has(r); if (sy) v = owe(k, struck(k, v));
+    if (CHK[k]) { try { var n1 = Date.now(), tp = n1 - lastTap; if (sy) { if (p && tp < 15000 && n1 - ts(r) < 15000) want(k, id, p, r, true, true); v = put2(k, id, late2(k, id, v, d.cloud.get(id))); } else { v = once(p, v);  v = put2(k, id, v, function(e){ return lastTap <= e.t && !(ts(r) > ts(p) && n1 - ts(r) < 3000 && tp < 3000); }); want(k, id, p, v, !prog && tp < 15000); } } catch (e) {} }   /* patch STAYSENT */
+     if (k === 'invs') { try { v = bill(id, p, v, how !== 'sync' && !prog && !SHOWN.has(r)); } catch (e) {} } if (v !== r) { if (!out) out = next.slice(); out[i] = v; } if (p && v !== p) said(k, id, p, v, how === 'sync' || SHOWN.has(r) ? 'sync' : how); if (v !== p || !d.live.has(id)) { shown(v); d.live.set(id, v); } });
   return out || next;
 }
 /* patch OFFHOLES (C): a bill's lines have no number of their own, so lines and amount are ONE thing. Two people changed the same bill: the newest change stays whole, the other version goes into the
@@ -230,23 +308,30 @@ var pairs = function(l){ var out = null; l.forEach(function(r, i){ var id = idOf
 /* the way up: the last look (one version of every bill), then the office's answer */
 function wire(input, init){
   var url = typeof input === 'string' ? input : (input && input.url) || '', m = String(init.method || 'GET').toUpperCase(); if (!/\/rest\/v1\/gc_kv/.test(url) || (m !== 'POST' && m !== 'PATCH' && m !== 'PUT') || init.body.length > 12000000) return null;
-  var need = {}; Object.keys(KEYS).forEach(function(k){ if (init.body.indexOf('"' + k) < 0) return; var d = D[k], y = (OWE[k] && OWE[k].size) || (k === 'invs' && B.size); if (!y && d) d.off.forEach(function(a){ if (!y) Object.keys(a).forEach(function(f){ a[f].forEach(function(v){ if (v !== 2) y = 1; }); }); }); if (y) need[k] = 1; }); if (!Object.keys(need).length) return null;
+  var t0 = Date.now(), jobs = init.body.indexOf('"projects') >= 0; if (jobs) UPN++; var end = function(good){ if (!jobs) return; jobs = false; UPN--; UPEND = Math.max(UPEND, Date.now() + (good ? 0 : 20000)); };   /* patch STAYSENT: an upload without an answer can still arrive */
+  var need = {}; Object.keys(KEYS).forEach(function(k){ if (init.body.indexOf('"' + k) < 0) return; var d = D[k], y = (OWE[k] && OWE[k].size) || (k === 'invs' && B.size) || (CH[k] && CH[k].size); if (!y && d) d.off.forEach(function(a){ if (!y) Object.keys(a).forEach(function(f){ a[f].forEach(function(v){ if (v !== 2) y = 1; }); }); }); if (y) need[k] = 1; }); if (!Object.keys(need).length) return jobs ? { init: init, done: function(r){ end(!!r && r.status < 500); }, fail: end } : null;
   var b = JSON.parse(init.body), ch = false, rows = []; (Array.isArray(b) ? b : [b]).forEach(function(row){ var k = row && String(row.key || '').replace(/__chunk\d+$/, ''); if (!k || !need[k]) return; var v = row.value, tx = typeof v === 'string'; if (tx) { try { v = JSON.parse(v); } catch (e) { return; } } if (!Array.isArray(v)) return;
-    if (k === 'invs') { var o = pairs(v); if (o !== v) { v = o; row.value = tx ? JSON.stringify(v) : v; ch = true; } } rows.push([k, v]); }); if (!rows.length) return null;
-  return { init: ch ? Object.assign({}, init, { body: JSON.stringify(b) }) : init, done: function(r){ try { if (!r || !r.ok || (r.headers && r.headers.get && (r.headers.get('x-gc-held') || r.headers.get('x-gc-raced') || r.headers.get('x-gc-unread')))) return; rows.forEach(function(x){ landed(x[0], x[1]); }); } catch (e) {} } };
+    if (k === 'invs') { var o = pairs(v); if (o !== v) { v = o; row.value = tx ? JSON.stringify(v) : v; ch = true; } } rows.push([k, v, row.updated_at]); }); if (!rows.length) return jobs ? { init: init, done: function(r){ end(!!r && r.status < 500); }, fail: end } : null;
+  return { init: ch ? Object.assign({}, init, { body: JSON.stringify(b) }) : init, fail: end, done: function(r){ end(!!r && r.status < 500); try { if (!r || !r.ok || (r.headers && r.headers.get && (r.headers.get('x-gc-held') || r.headers.get('x-gc-raced') || r.headers.get('x-gc-unread')))) return; var at1 = r.headers && r.headers.get && r.headers.get('x-gc-at'); rows.forEach(function(x){ landed(x[0], x[1], t0, at1 || x[2]); }); } catch (e) {} } };
 }
 var NAME = { _setProjects: 'projects', _setInvoices: 'invs', _setExpenses: 'expenses', _setSchedule: 'schedule', _setLeads: 'leads' };
 W._gcTypedKeep = {
-  wire: function(input, init){ try { return wire(input, init); } catch (e) { return null; } },   /* patch OFFHOLES */
+  wire: function(input, init){ var n0 = UPN; try { return wire(input, init); } catch (e) { UPN = n0; return null; } },   /* patch OFFHOLES */
   versions: function(id){ var E = ver(String(id)); return E ? Array.from(E.v.values()).map(function(e){ return { t: e.t, by: e.by, amt: e.g.amt, amount: e.g.amount, lines: arr(e.g.lines).length, key: hash(e.c), office: e.c === E.office, mine: !!(E.mine && E.mine.c === e.c) }; }) : []; },
   prog: function(y){ PROG = !!y; },   /* a program corrects a list, right now: nobody typed it */
   bills: function(l){ try { arr(l).forEach(function(r){ var id = idOf(r); if (id && r) billSeen(id, r, (data('invs').cloud.get(id)) || null); }); } catch (e) {} },
   /* lists with an entry that was typed more than half a minute ago (or before the page was closed) and is not in the office: a refresh that ended in between marked the list as sent. At most 20 times */
-  unsent: function(){ return Object.keys(OWE).filter(function(k){ if (!OWE[k].size || (NAG[k] || 0) >= 20) return false; var y = false; OWE[k].forEach(function(M, id){ if (y || !data(k).live.has(id)) return; Object.keys(M).forEach(function(f){ M[f].forEach(function(x, q){ var m = slot(data(k).add, id, f), t = m && m.get(q); if (!t || Date.now() - t.t > 30000) y = true; }); }); }); if (y) NAG[k] = (NAG[k] || 0) + 1; return y; }); },
+  unsent: function(){ var U = Object.keys(CHK).filter(function(k){ var y = false; if (POKE.n < 20 && CH[k]) CH[k].forEach(function(L, id){ if (!y && data(k).live.has(id)) Object.keys(L.i).forEach(function(q){ if (Date.now() - L.i[q].t > 30000) y = true; }); }); if (y) POKE.n++; return y; }); return U.concat(Object.keys(OWE).filter(function(k){ if (!OWE[k].size || (NAG[k] || 0) >= 20) return false; var y = false; OWE[k].forEach(function(M, id){ if (y || !data(k).live.has(id)) return; Object.keys(M).forEach(function(f){ M[f].forEach(function(x, q){ var m = slot(data(k).add, id, f), t = m && m.get(q); if (!t || Date.now() - t.t > 30000) y = true; }); }); }); if (y) NAG[k] = (NAG[k] || 0) + 1; return y && U.indexOf(k) < 0; })); },
   owes: function(k, id, f, b){ var m = oweMap(k, String(id)), a = m && m[f]; if (!a || !a.size) return false; var have = keyed(arr(b)), y = false; a.forEach(function(x, q){ if (!have.has(q)) y = true; }); return y; },
   /* patch FROMOFFICE: a list that was held and is drawn now: without what a coworker took off meanwhile (the office's newest copy), unless it was put in here */
   drop: function(k, l){ try { if (!KEYS[k] || !Array.isArray(l) || !D[k]) return l; var d = D[k], out = null; l.forEach(function(r, i){ var id = idOf(r), gn = id && d.gone.get(id), o = null; if (gn) Object.keys(gn).forEach(function(f){ if (!gn[f].size || !list(r[f]) || !each(r[f])) return; var add = slot(d.add, id, f), m = r[f].filter(function(x){ var q = ikey(x); return !gn[f].has(q) || (add && add.has(q)); }); if (m.length !== r[f].length) { if (!o) o = Object.assign({}, r); o[f] = m; } }); if (o) { if (!out) out = l.slice(); out[i] = o; } }); return out || l; } catch (e) { return l; } },
-  cloud: function(k, l, now){ try { cloud(k, l, now); } catch (e) {} },
+  /* v in field f is only what the office has or had earlier, and nobody made it that on this page: an old copy came by, not an edit */
+  notMade: function(k, id, f, v){ if (noteSave(f)) return false; try { var c = D[k] && D[k].cloud.get(String(id)), h = H(v), e = chOf(k, String(id)); e = e && e.i[K2(f, '')]; return !!c && (h === H(c[f]) || (oldOf(k, String(id), K2(f, ''), '') || []).indexOf(h) >= 0) && !(e && e.p[''] && H(e.p[''].d ? undefined : e.p[''].v) === h); } catch (x) { return false; } },
+  clean: function(k, l){ try { return settled(k, l, null); } catch (e) { return l; } },
+  waits: waits,   /* patch STAYSENT: something of this job was changed here and is not known to be in the office */
+  /* the device's own waiting list put these changes on the list: they are a person's, and noted like one made now (only where the office's copy had what stood there before) */
+  again: function(k, was, now, ok){ try { if (!CHK[k] || !Array.isArray(was) || !Array.isArray(now)) return; var P = new Map(); was.forEach(function(r){ var id = idOf(r); if (id) P.set(id, r); }); now.forEach(function(r){ var id = idOf(r), p = id && P.get(id); if (!p || p === r || chOf(k, id)) return; var o = Object.assign({}, p); Object.keys(r).forEach(function(f){ if (ok(id, f)) o[f] = r[f]; }); want(k, id, p, o, true); }); } catch (e) {} },
+  cloud: function(k, l, now, t, at){ try { cloud(k, l, now, t, at); } catch (e) {} },
   from: function(l){ try { if (l && typeof l === 'object' || typeof l === 'function') FROM.add(l); } catch (e) {} return l; },
   /* patch FROMOFFICE: run() draws list v; when v came from the office (or is the screen's own list, only written down again), so does every copy of it that is made on the way to the screen */
   office: function(v, run){ var y = v && typeof v === 'object' && FROM.has(v); if (y) OFC++; try { return run(); } finally { if (y) OFC--; } },
@@ -268,15 +353,15 @@ W._gcTypedKeep = {
         if (!o) o = Object.assign({}, r); o[f] = c[f].indexOf(add[0]) === 0 ? add.concat(b) : b.concat(add); });
       var gn = d.gone.get(id); if (gn) Object.keys(gn).forEach(function(f){ var b = (o || r)[f], add = slot(d.add, id, f), kc = null; if (!gn[f].size || !Array.isArray(b)) return;   /* a coworker took it off; this page still shows it */
         var m = b.filter(function(x){ var q = ikey(x); if (!gn[f].has(q) || (add && add.has(q))) return true; kc = kc || keyed(Array.isArray(c[f]) ? c[f] : []); return kc.has(q); }); if (m.length !== b.length) { if (!o) o = Object.assign({}, r); o[f] = m; } });
-      if (o) { if (!out) out = l.slice(); out[i] = o; N.wire++; } }); return out || l; } catch (e) { return l; } },
+      if (o) { if (!out) out = l.slice(); out[i] = o; N.wire++; } }); return settled(k, out || l, C); } catch (e) { return l; } },
   /* the very last look after the join with the cloud's copy: what a person took off, here or on a coworker's page, does not ride along again */
   less: function(k, l, C){ try { if (!D[k]) return l; l = oweAll(k, l);   /* patch OFFHOLES: put back here after a coworker took it off: the join with the last common copy sees no change */
      var d = D[k], out = null;
     l.forEach(function(r, i){ var id = idOf(r), of = (id && d.off.get(id)) || {}, gn = (id && C && C[id] && d.gone.get(id)) || {}, o = null;
       Object.keys(Object.assign({}, of, gn)).forEach(function(f){ if (!((of[f] && of[f].size) || (gn[f] && gn[f].size)) || !list(r[f]) || !each(r[f])) return; var add = slot(d.add, id, f), kc = keyed(list(C && C[id] && C[id][f]) ? C[id][f] : []);
         var m = r[f].filter(function(x){ var q = ikey(x); return (add && add.has(q)) || !((of[f] && of[f].has(q)) || (gn[f] && gn[f].has(q) && !kc.has(q))); }); if (m.length !== r[f].length) { if (!o) o = Object.assign({}, r); o[f] = m; } });
-      if (o) { o.updatedAt = o.savedAt = new Date(Math.max(ts(r), ts(C && C[id])) + 1).toISOString(); if (!out) out = l.slice(); out[i] = o; N.off++; } }); return out || l; } catch (e) { return l; } },
-  state: function(){ return Object.assign({}, N); }
+      if (o) { o.updatedAt = o.savedAt = new Date(Math.max(ts(r), ts(C && C[id])) + 1).toISOString(); if (!out) out = l.slice(); out[i] = o; N.off++; } }); return settled(k, out || l, C); } catch (e) { return l; } },
+  state: function(){ var w = 0; Object.keys(CH).forEach(function(k){ w += CH[k].size; }); return Object.assign({ waiting: w }, N); }
 };
 try { var GP = W.IDBObjectStore.prototype, get0 = GP.get, disk1 = false; GP.get = function(key){ var q = get0.apply(this, arguments); try { if (!disk1 && this.name === 'kv' && key === 'invs') q.addEventListener('success', function(){ try { if (disk1 || !Array.isArray(q.result)) return; disk1 = true; q.result.forEach(function(r){ var id = idOf(r); if (id) version(id, r, 'disk'); }); } catch (e) {} }); } catch (e) {} return q; }; } catch (e) {}   /* patch OFFHOLES: the versions this computer had when the page opened */
 try { var IP = W.IDBObjectStore.prototype, put = IP.put; IP.put = function(v, k){ try { if (this.name === 'kv' && KEYS[k] && Array.isArray(v)) { var o = over(k, v, 'disk', Date.now() - lastTap < 15000); if (k === 'invs') o = pairs(o); if (o !== v || SEND[k]) { var a = Array.prototype.slice.call(arguments), n0 = NAG[k] || 0; a[0] = o; var rq = put.apply(this, a); if (SEND[k] && n0 < 20 && W._gcSyncDirty) { delete SEND[k]; NAG[k] = n0 + 1; rq.addEventListener('success', function(){ try { W._gcSyncDirty([k]); } catch (e) {} }); }   /* patch OFFHOLES: what was typed before the page closed is on the disk again: the list has something to send */
