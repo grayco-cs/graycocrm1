@@ -3,10 +3,11 @@
   1. the button asks what is due for this part (tools/subonce.js); its own words and the percent question for the customer's draw stay;
   2. "↩ Undo complete" beside it when the open item is complete: a bill nobody approved yet is void again;
   3. the sub invoice form offers what is left of the bid, not the whole bid;
-  4. a sub's own bill (portal, e-mail) for the same work goes on the bill the button made;
+  4. a sub's own bill (portal, e-mail) that is plainly the one the button made goes on it; else both stay and ✅ Approvals asks;
   5. two parts of the work with the same amount on one day are two bills;
   6. moving the % twice before the list is drawn again makes one draft for the customer, not two;
   7. the job page's "Pending Invoices" leaves void bills out.
+  8. "Open the bills" in the Data check shows that sub on that job only.
 The rule itself is in onesource-core.js (GCOneSrc.sub).
 usage: python3 tools/patch_SUBONCE.py [index.html]   (idempotent: a second run says "already patched"). Tests: tools/tests/test_SUBONCE_fn.mjs, test_SUBONCE.mjs"""
 import os, sys
@@ -23,8 +24,11 @@ rep('''_(Object.assign({},H,{completed:!0}));var _p=Wt.find(function(p){return p
     '''var _p=Wt.find(function(p){return p.id===H.pid});var _sub=(H.vendor||"").trim();/* patch SUBONCE */var _go=function(_bill,_say){_(Object.assign({},H,{completed:!0}));rn(''')
 rep('''if(_sub&&_p){Oa(function(a){return[{id:$t("INV"),pid:_p.id,type:"sub",sub:_sub,po:_po,amt:parseFloat(_amt)||0,desc:H.title+" \\u2014 "+(_p.name||"")+" \\u2014 from schedule",recvDate:Lt(),status:"received",by:"system",files:[]}].concat(a)});se("\\u2705 "+H.title+" complete \\u2014 sub bill logged for "+_sub);}else if(_p){''',
     '''if(_sub&&_p){Oa(function(a){return _bill?_bill(a):a});se(_say||"\\u2705 "+H.title+" complete");}else if(_p){''')
-rep('''}else{se("\\u2705 "+H.title+" complete")}},children:"✅ Complete & Invoice"}),''',
-    '''}else{se("\\u2705 "+H.title+" complete")}};if(_sub&&_p&&window._gcSubOnce)window._gcSubOnce.press({item:H,job:_p,sub:_sub,sched:la,say:se},_go);else _go(null)},children:"✅ Complete & Invoice"}),H&&(la.find(function(x){return x&&x.id===H.id})||{}).completed&&e.jsx("button",{"data-gc-undone":"1",style:{...ot,padding:"6px 14px",fontSize:12,fontWeight:700,borderRadius:6,marginRight:6},onClick:function(){var _it=H,_p=Wt.find(function(p){return p.id===_it.pid}),_open=function(){_(Object.assign({},_it,{completed:!1,completedDate:""}));rn(function(a){return a.map(function(x){return x.id===_it.id?Object.assign({},x,{completed:!1,completedDate:"",updatedAt:new Date().toISOString()}):x})})};if(window._gcSubOnce)window._gcSubOnce.undo({item:_it,job:_p,open:_open,say:se});else _open()},children:"↩ Undo complete"}),''')
+# the button's words: with or without patch SCHEDDONE ("✅ Mark complete" for people who see no money)
+L = '"✅ Complete & Invoice"'
+if 'complete")}},children:' + L not in t: L = 'window._gcSeesMoney&&window._gcSeesMoney.no()?"✅ Mark complete":' + L
+rep('''}else{se("\\u2705 "+H.title+" complete")}},children:''' + L + '''}),''',
+    '''}else{se("\\u2705 "+H.title+" complete")}};if(_sub&&_p&&window._gcSubOnce)window._gcSubOnce.press({item:H,job:_p,sub:_sub,sched:la,say:se},_go);else if(_sub&&_p)se("Still loading. Press again in a moment.");else _go(null)},children:''' + L + '''}),H&&(la.find(function(x){return x&&x.id===H.id})||{}).completed&&e.jsx("button",{"data-gc-undone":"1",style:{...ot,padding:"6px 14px",fontSize:12,fontWeight:700,borderRadius:6,marginRight:6},onClick:function(){var _it=H,_p=Wt.find(function(p){return p.id===_it.pid}),_open=function(){_(Object.assign({},_it,{completed:!1,completedDate:""}));rn(function(a){return a.map(function(x){return x.id===_it.id?Object.assign({},x,{completed:!1,completedDate:"",updatedAt:new Date().toISOString()}):x})})};if(window._gcSubOnce)window._gcSubOnce.undo({item:_it,job:_p,open:_open,say:se});else _open()},children:"↩ Undo complete"}),''')
 # 3 · the sub invoice form
 rep('''if(L.pid&&_sn){var _p=Wt.find(function(p){return p.id===L.pid});if(_p&&_p.subs){var _s=_p.subs.find(function(s){return s.name===_sn});if(_s&&_s.bidAmt)_bidAmt=String(parseFloat(_s.bidAmt))}};''',
     '''if(L.pid&&_sn&&window._gcSubOnce)_bidAmt=window._gcSubOnce.prefill(L.pid,_sn);''')
@@ -41,9 +45,11 @@ rep('''/* OWNERTODO's makeInvoices asks for each invoices@ e-mail''', '''/* patc
 function onOurs(rec, inv){ var b = W._gcSubOnce ? W._gcSubOnce.match(inv) : null; if (b) { delete S.held[rec.id]; markDone(rec.id, { done: true, invId: s(b.id), at: nowIso(), by: myName() }); } return b; }
 /* OWNERTODO's makeInvoices asks for each invoices@ e-mail''')
 rep('''  inv._jobCertain = true; inv._matchConfirmed = true; inv.matchedBy = myName(); inv.matchedAt = nowIso();
-''', '''  if (S.held[rec.id] !== 'dup' && s(rec.si.route) !== 'dup') { var ours = onOurs(rec, inv); if (ours) return ours; }   /* patch SUBONCE ("It is new" on a possible duplicate stays new) */
+''', '''  if (S.held[rec.id] !== 'dup' && s(rec.si.route) !== 'dup') { var ours = onOurs(rec, inv); if (ours) return ours; }   /* patch SUBONCE ("It is new" on a possible duplicate stays new) */ else if (W._gcSubOnce) W._gcSubOnce.isNew(inv);
   inv._jobCertain = true; inv._matchConfirmed = true; inv.matchedBy = myName(); inv.matchedAt = nowIso();
 ''')
+rep('''      if (s(h.id) === s(iv.id) || /sub-portal/.test(s(h.source)) || !(''', '''      if (s(h.schedId) && !h.ownBill) return false;   /* patch SUBONCE: ours, with no paper of theirs: ✅ Approvals asks */
+      if (s(h.id) === s(iv.id) || /sub-portal/.test(s(h.source)) || !(''')
 # 5 · the double check of sub invoices
 rep('''    return sub+'|'+amt+'|'+po+'|'+date+'|'+place;
   }''', '''    return sub+'|'+amt+'|'+po+'|'+date+'|'+place+(iv.schedId?'|'+iv.schedId:'');   /* patch SUBONCE: two parts of the work are two bills */
@@ -53,7 +59,7 @@ rep('''    var s=sig(inv);
     if(!s || s.indexOf('||')===0) return false; // too empty to judge''')
 rep('''      if(excludeId && iv.id===excludeId) return false;
       return sig(iv)===s;''', '''      if(excludeId && iv.id===excludeId) return false;
-      if(inv.schedId && iv.schedId && inv.schedId!==iv.schedId) return false;
+      if((inv.schedId||'')!==(iv.schedId||'') && !iv.ownBill && !inv.ownBill) return false;
       return sig(Object.assign({},iv,{schedId:''}))===s;''')
 # 6 · one draft for one milestone
 rep('''  if(window._setInvoices){ window._setInvoices(function(list){ return (list||[]).concat([inv]); }); }
@@ -72,6 +78,12 @@ function _gcShowDraft(inv){ var c=window._crm; if(c && Array.isArray(c.invoices)
 ''')
 # 7 · the job page: a void bill is not a pending one
 rep('''["Pending Invoices",ue(Mt.filter(G=>G.status!=="paid")''', '''["Pending Invoices",ue(Mt.filter(G=>G.status!=="paid"&&!/^void/i.test(G.status||"")/* patch SUBONCE */)''')
+# 8 · one sub on one job
+O = '(window._gcSubOnce?window._gcSubOnce.only(z):z)/* patch SUBONCE */'
+C = 'children:(window._gcIL100?window._gcIL100.cut("sub",z,Q):z).map(W=>{const F=U(W),xe=kn.find('   # with patch INVLIST100
+if C in t: rep(C, C.replace(',z,Q):z)', ',' + O + ',Q):z)'))
+else: rep('children:z.map(W=>{const F=U(W),xe=kn.find(', 'children:' + O + '.map(W=>{const F=U(W),xe=kn.find(')
+rep('''H==="sub"&&e.jsxs("div",{children:[z.length===0?''', '''H==="sub"&&e.jsxs("div",{children:[window._gcSubOnce?window._gcSubOnce.bar(e):null,z.length===0?''')
 B = open(os.path.join(R, 'tools', 'subonce.js'), encoding='utf-8', newline='').read()
 i = t.rindex('</script>') + 9
 t = t[:i] + '\n<script id="gc-patch-subonce">\n' + B + '</script>' + t[i:]

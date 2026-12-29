@@ -292,7 +292,7 @@ function moneyRule(a, b, kind){
   var pa = pidOf(a), pb = pidOf(b), da = day(first(a, ['date', 'recvDate', 'invDate', 'issued', 'billDate'])), db = day(first(b, ['date', 'recvDate', 'invDate', 'issued', 'billDate']));
   var sa = kind === 'bill' ? name(first(a, ['sub', 'company', 'vendor', 'from', 'subName'])) || s(a.subId) : '', sb = kind === 'bill' ? name(first(b, ['sub', 'company', 'vendor', 'from', 'subName'])) || s(b.subId) : '';
   if (kind === 'bill' && (!sa || sa !== sb)) return res('none');
-  if (kind === 'bill' && s(a.schedId) && s(b.schedId) && s(a.schedId) !== s(b.schedId)) return res('none');   /* patch SUBONCE: two parts of the work, each its own part of the bid */
+  if (kind === 'bill' && s(a.schedId) !== s(b.schedId) && !a.ownBill && !b.ownBill) return res('none');   /* patch SUBONCE: two parts of the work are two bills; one from the schedule and the sub's own: ✅ Approvals asks a person */
   var amtSame = amtOf(a) === amtOf(b), who = kind === 'bill' ? ['sub'] : [];
   if (na && na === nb) {
     if (pa === pb) {

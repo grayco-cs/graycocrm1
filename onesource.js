@@ -118,7 +118,7 @@ function act(a){
     if (a.act === 'job') { closeAll(); return a.tab === 'docs' && typeof W._navToJobDocs === 'function' ? W._navToJobDocs(a.pid) : job(a.pid); }
     if (a.act === 'view') { closeAll(); return go(a.view); }
     if (a.act === 'contract') { closeAll(); if (W._gcMoneyStrip && W._gcMoneyStrip.contract) return W._gcMoneyStrip.contract(a.pid); return job(a.pid); }
-    if (a.act === 'subBills') { closeAll(); go('invoices'); later(function(){ [].some.call(D.querySelectorAll('button'), function(b){ if (!/^Sub Invoices \(/.test(s(b.textContent)) || !b.getClientRects().length) return false; b.click(); return true; }); }, 500); return; }   /* patch SUBONCE */
+    if (a.act === 'subBills') { closeAll(); if (W._gcSubOnce) W._gcSubOnce.focus(a.pid, a.name); go('invoices'); later(function(){ [].some.call(D.querySelectorAll('button'), function(b){ if (!/^Sub Invoices \(/.test(s(b.textContent)) || !b.getClientRects().length) return false; b.click(); return true; }); }, 500); return; }   /* patch SUBONCE */
     if (a.act === 'jobsPair') return pair(a.pids || []);
     if (a.act === 'dupMerge' || a.act === 'dupUnmerge') { if (!W._gcDupJob) return toast('Reload the page and try again.'); return a.act === 'dupMerge' ? W._gcDupJob.openMerge(a.pids || []) : W._gcDupJob.unmerge(a.pid); }   /* patch DUPJOB5 */
     if (a.act === 'linkInvoice') return confirmBox('Link this invoice to the job?', 'It stays exactly as it is (same amount, same status) — it just gets this job’s id, so the job’s money, folders and reports count it like the portal does.', function(){ linkInvoice(a.id, a.pid); });
