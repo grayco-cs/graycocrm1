@@ -13223,7 +13223,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.639-2026-12-28-r372 -->
+<!-- GrayCo CRM Build: 33.640-2026-12-28-r373 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -14212,7 +14212,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.639-2026-12-28-r372");
+  console.log("[GC] Build 33.640-2026-12-28-r373");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -14260,7 +14260,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.639-2026-12-28-r372"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.640-2026-12-28-r373"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -143812,11 +143812,11 @@ function pmOwns(x){ return !!(x && x.step === 'pm' && x.chain && x.chain.length 
 function officeTakes(x){ return !!(x && officeMe() && officeKind(x) && !pmOwns(x)); }
 window._gcApOfficeKind = officeKind; window._gcApAdminOnlyKind = adminOnlyKind; window._gcApOfficeTakes = officeTakes;
 function waitingOnMe(x){
-  if(x.status !== 'waiting') return false;
+  if(x.status !== 'waiting' || x.fieldOk === false) return false;   /* APPRSAFE */
   if(isAdmin()) return (x.step === 'admin' && !(x.holder && x.holder.role === 'marketing' && !x.mmEsc) && !(window._gcOwnRulesCore && window._gcOwnRulesCore.isCoKind(x))) || (x.step === 'pm' && x.adminMay === true) || (x.holder && window._gcApprTrust ? (x.step === 'pm' && window._gcApprTrust.waitsOnMe(x)) : pmIsMe(x));   /* patch APPRTRUST: an admin who is the job's PM — unless an APM / super holds it */   /* patch OWNRULES (owner 12/9): a change order is the PM's / the office's — an Owner's only as that job's PM */
   return (x.step === 'pm' && (x.holder && window._gcApprTrust ? window._gcApprTrust.waitsOnMe(x) : pmIsMe(x))) || (x.step === 'office' && officeMe()) || officeTakes(x);   /* patch APPRTRUST: the holder (Super → APM → PM); step office */   /* patch APOFFICE2: the office's PM-step items are optional — behind "👷 PM approvals", not in her list */   /* patch APOFFICE4: except her own kinds — hers at once, any step */
 }
-function canAct(x){ return x.status === 'waiting' && (isAdmin() || officeTakes(x) || (x.step === 'office' && officeMe()) || (x.step === 'pm' && (pmIsMe(x) || (officeMe() && !adminOnlyKind(x) && !pmOwns(x))))); }   /* patch APPRTRUST: + step office; the office at a PM step only when that PM lets it */   /* patch APOFFICE4 */
+function canAct(x){ return x.status === 'waiting' && x.fieldOk !== false /* APPRSAFE */ && (isAdmin() || officeTakes(x) || (x.step === 'office' && officeMe()) || (x.step === 'pm' && (pmIsMe(x) || (officeMe() && !adminOnlyKind(x) && !pmOwns(x))))); }   /* patch APPRTRUST: + step office; the office at a PM step only when that PM lets it */   /* patch APOFFICE4 */
 function visible(x){ return isAdmin() || pmIsMe(x) || officeMe(); }
 function isPmPerson(){
   var u = myUser(); if(u && /project\s*manager|\bpm\b/i.test(s(u.role))) return true;
@@ -143835,9 +143835,25 @@ window._gcCustApprovals = function(){
   return { all: list.slice(), mine: CAM.mine.slice(), count: CAM.mine.length, admin: CAM.admin, name: CAM.name, loadedAt: loadedAt }; };
 
 /* ── read the list (text or list), merged with what this page saw ── */
+/* patch APPRSAFE: their own cards, from the server */
+var doorAt = 0, viaDoor = false, DOOR_MS = 120000;
+function ownDoor(){
+  if(isAdmin() || officeMe()) return false;
+  try{ var u = myUser(); if(!u && !((window._crm||{}).users || []).length) return false; if(u && s(u.role) && !s(window._gcRP && window._gcRP.role && window._gcRP.role())) return false; return !!window._gcJobUpdates.noMoney(); }catch(e){ return false; }
+}
+function askDoor(){
+  if(viaDoor && Date.now() - doorAt < DOOR_MS) return Promise.resolve(false);
+  if(!viaDoor){ viaDoor = true; list = []; } doorAt = Date.now();
+  var c = creds(), at = doorAt;   /* what was decided on this person's other devices stays shared (patch APPRSYNC) */
+  try{ window.fetch(c.u + '/rest/v1/gc_kv?key=eq.gc_apx_decided_approvals&select=key,value', { headers:{ apikey:c.k, Authorization:'Bearer ' + c.k }, cache:'no-store' }).then(function(r){ return r.ok ? r.json() : null; }).then(function(l){ if(Array.isArray(l) && l[0] && window._gcApprShared) window._gcApprShared.take(l[0].value); }).catch(function(){}); }catch(e){}
+  return window.fetch(FN, { method:'POST', headers:{ 'Content-Type':'application/json' }, body: JSON.stringify({ action:'approval', op:'list' }) }).then(function(r){ return r.ok ? r.json() : null; }, function(){ return null; })
+    .then(function(j){ var v = j && j.ok ? norm(j.items) : null; if(v){ list = v; loadedAt = Date.now(); } else if(doorAt === at) doorAt = at - DOOR_MS + 20000; });   /* no answer: again in 20 seconds */
+}
 function load(){
   if(loading) return loading;
   var c = creds(); if(!c.u || !c.k) return Promise.resolve(list);
+  if(ownDoor()){ loading = askDoor().then(function(){ paint(); try{ obReplay(); }catch(e){} return list; }).catch(function(){ return list; }).then(function(v){ loading = null; return v; }); return loading; }
+  viaDoor = false;
   loading = window.fetch(c.u + '/rest/v1/gc_kv?key=in.(' + K + ',gc_apx_decided_approvals,gc_inv_seen)&select=key,value,updated_at', { headers:{ apikey:c.k, Authorization:'Bearer ' + c.k }, cache:'no-store' })   /* patch APPRSYNC */
     .then(function(r){ return r.ok ? r.json() : null; })
     .then(function(rows){ if(Array.isArray(rows)){ var r0 = rows.filter(function(x){ return x && x.key === K; })[0], r1 = rows.filter(function(x){ return x && x.key === 'gc_apx_decided_approvals'; })[0];   /* patch APPRSYNC */
@@ -143892,7 +143908,7 @@ function act0(id, op, extra){   /* patch APPRCLEAR: the raw door — act() below
         notes[id] = j.scheduled ? (window._gcCQSay ? window._gcCQSay(j) : '⏰ Scheduled') /* patch CUSTQUIET: approved 7 PM–7 AM → 7:00 AM */ : j.sent ? (j.subPortal ? '✅ In ' + j.subPortal + '’s portal to sign — not the customer’s.' /* patch SUBSIGN */ : '✅ Sent to ' + s(j.item && j.item.to)) : (op === 'reject' ? 'Rejected.' : (j.next === 'admin' ? 'Approved — now waiting on Owner 1 or Owner 2.' : 'Done.'));
         if(j.sent && j.invoiceId) markInvoiceSent(j.invoiceId);
       } else notes[id] = '⚠ ' + (j.error || ('The server answered ' + j.__status));
-      paint(); load();
+      doorAt = 0; paint(); load();   /* APPRSAFE */
       return j;
     });
 }
@@ -144056,7 +144072,7 @@ window._gcOpenApprovals = function(){
     '<div class="_apList" style="flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:6px 14px calc(90px + env(safe-area-inset-bottom,0px));max-width:860px;width:100%;box-sizing:border-box;margin:0 auto"><div style="color:#8fa8c4;padding:20px">Loading…</div></div>';
   document.body.appendChild(ov);
   ov.querySelector('#_apBack').onclick = close; ov.querySelector('#_apClose').onclick = close;
-  render(ov); load();
+  if(Date.now() - doorAt > 15000) doorAt = 0; render(ov); load();   /* APPRSAFE */
   return ov;
 };
 

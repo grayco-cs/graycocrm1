@@ -25,6 +25,9 @@ async function act(body, who){
   if (op === 'rules') {
     const r = await IB().rulesGet();
     let log = []; try { const v = (await IB().D.kvRead([IB().RLOG]))[IB().RLOG]; log = (typeof v === 'string' ? JSON.parse(v) : v) || []; } catch (e) { log = []; }
+    /* patch APPRSAFE: the log names cards: an admin and the office read it all, everybody else the lines of their own cards */
+    if (!who.admin && log.length) { let V = null, q = null; try { V = await require('./_lib/apprsee.js').viewer(who, await portal._core.crmData(false)); q = V.office ? null : await IB().D.kvListRead(portal._core.AQ_KEY); } catch (e) { V = null; }
+      if (!V || !V.office) { const by = {}; (q && q.list || []).forEach(function(x){ if (x && x.id != null) by[s(x.id)] = x; }); log = !V ? [] : log.filter(function(l){ return l && (!l.id || (by[s(l.id)] && require('./_lib/apprsee.js').sees(by[s(l.id)], V))); }).map(function(l){ return V.price ? l : Object.assign({}, l, { title: require('./_lib/apprsee.js').say(l.title, V) }); }); } }
     let seen = []; try { const q = await IB().D.kvListRead(portal._core.AQ_KEY); seen = (q ? q.list : []).map(function(x){ return x && x.kind; }); } catch (e) {}
     return { status: 200, out: { ok: true, admin: !!who.admin, rules: r, kinds: IB().ruleKinds(seen), log: Array.isArray(log) ? log.slice(-40).reverse() : [] } };
   }
