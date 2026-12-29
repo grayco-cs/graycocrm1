@@ -43,7 +43,8 @@ function idTime(id){ const m = /^(?:CUST|PRJ|JOB|LEAD|LD|P|L)[-_]?(\d{13}|[0-9a-
 const OWN = ['startDate', 'endDate', 'completionDate', 'contractSignedAt', 'contractSignedOn', 'signedAt', 'soldAt', 'soldDate', 'wonAt', 'paidInFullAt', 'paidDate', 'completedAt', 'closedAt', 'customerSince', 'leadDate', 'date'];
 function ownAt(r){
   if (!r || typeof r !== 'object') return NaN; const in1 = (k, f) => r[k] && typeof r[k] === 'object' ? r[k][f] : null;
-  const l = OWN.map(k => timeOf(r[k])).concat([in1('contractSigned', 'at'), in1('estSigned', 'at'), in1('contractFrom', 'signedAt')].map(timeOf)).filter(t => isFinite(t) && t > 0); return l.length ? Math.min.apply(null, l) : NaN;
+  const l = OWN.map(k => timeOf(r[k])).concat([in1('contractSigned', 'at'), in1('estSigned', 'at'), in1('contractFrom', 'signedAt')].map(timeOf)).concat(arr(r.workOrders).map(w => timeOf(w && (w.doneAt || w.requestedAt))))   /* the small jobs of a running account */
+    .filter(t => isFinite(t) && t > 0); return l.length ? Math.min.apply(null, l) : NaN;
 }
 /* is this old work, only being added in? (the "Old job" box, or its own days) */
 function oldWork(r){ return !!r && (!!r.dataEntry || !!r.dataEnteredAt || ownAt(r) < NEW_DAY); }

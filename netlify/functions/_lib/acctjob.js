@@ -149,7 +149,7 @@ function fromIntake(rec, kind, at, by){
 function clean(f, base){
   f = f || {}; var w = Object.assign({}, base || {});
   ['title', 'unit', 'what', 'requestedBy', 'pm', 'crew', 'notes', 'custPo'].forEach(function(k){ if (k in f) w[k] = clip(f[k], k === 'what' || k === 'notes' ? 4000 : k === 'title' ? 120 : 160); });
-  ['requestedAt', 'schedDate'].forEach(function(k){ if (k in f) w[k] = ymd(f[k]); });
+  ['requestedAt', 'schedDate', 'doneAt'].forEach(function(k){ if (k in f) w[k] = ymd(f[k]); });   /* patch YEARACCT: + doneAt */
   if ('price' in f) { var pr = s(f.price).replace(/[$,\s]/g, ''); w.price = pr === '' || !isFinite(+pr) ? '' : r2(+pr); }
   if ('status' in f && STEPS.indexOf(s(f.status)) >= 0) w.status = s(f.status);
   if (!s(w.title)) w.title = 'Work order';
@@ -158,11 +158,17 @@ function clean(f, base){
   return w;
 }
 function labelOf(w){ return s(w.id) + ' — ' + s(w.title) + (s(w.unit) ? ' (' + s(w.unit) + ')' : '') + (s(w.custPo) ? ' · your PO ' + s(w.custPo) : ''); }
+/* patch YEARACCT: the day of an invoice for these small jobs: the last day the work was done when that was in an earlier year, else today */
+function invDay(ws, at){
+  var t = ymd(at) || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }), L = arr(ws).map(function(w){ return ymd(w.doneAt); }), d = L.slice().sort().pop() || '';
+  return L.length && L.every(Boolean) && d.slice(0, 4) < t.slice(0, 4) ? d : t;
+}
 /* one invoice for several small jobs: a line each, the same normal draft invoice (nothing is sent) */
 function invoiceForMany(p, ws, o){
   o = o || {}; ws = arr(ws);
   if (!ws.length || ws.some(function(w){ return !(r2(num(w.price)) > 0); })) return null;
   if (ws.length === 1) return invoiceFor(p, ws[0], o);
+  o = Object.assign({}, o, { date: ymd(o.date) || invDay(ws, o.at) });   /* patch YEARACCT */
   var x = invoiceFor(p, ws[0], o), ids = ws.map(function(w){ return s(w.id); }), pos = ws.map(function(w){ return s(w.custPo); }).filter(function(v, i, a){ return v && a.indexOf(v) === i; });
   x.woId = ''; x.woIds = ids; x.woUnit = ''; x.woTitle = clip(ws.map(function(w){ return s(w.title) + (s(w.unit) ? ' (' + s(w.unit) + ')' : ''); }).join(', '), 120);
   x.drawType = clip(ws.length + ' small jobs: ' + ids.join(', '), 120); x.desc = clip(ws.length + ' small jobs — ' + s(p.name) + ': ' + x.woTitle, 200);
@@ -179,7 +185,7 @@ function invoiceFor(p, w, o){
   var today = ymd(o.at) || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
   return { id: s(o.id) || 'INV' + Date.now() + 'W', pid: s(p.id), type: 'client', drawType: clip('Work order ' + label, 120), desc: clip('Work order ' + label + ' — ' + s(p.name), 200),
     lines: [{ desc: clip(label + (s(w.what) ? ': ' + s(w.what) : ''), 400), qty: 1, rate: amt, amt: amt, woId: s(w.id) }],
-    amt: amt, date: today, due: '', status: 'draft', po: s(p.autoPO || p.po), client: s(p.client || p.customer), created: today, woId: s(w.id), woTitle: clip(s(w.title), 120), woUnit: clip(s(w.unit), 40), custPo: s(w.custPo) || undefined,
+    amt: amt, date: ymd(o.date) || invDay([w], o.at), due: '', status: 'draft', po: s(p.autoPO || p.po), client: s(p.client || p.customer), created: today, woId: s(w.id), woTitle: clip(s(w.title), 120), woUnit: clip(s(w.unit), 40), custPo: s(w.custPo) || undefined,
     by: s(o.by), savedAt: s(o.at), updatedAt: s(o.at) };
 }
 /* "Split into its own job": a normal job with the account's customer / address / PM, the work order's notes / files linked */
@@ -215,6 +221,6 @@ function custView(p, invoices, invById){
 }
 
 var API = { STEPS: STEPS, STATUSES: STATUSES, LABEL: LABEL, CUST: CUST, isAcct: isAcct, gone: gone, list: list, get: get, nextId: nextId, isClientInv: isClientInv, invPaid: invPaid, invsOf: invsOf,
-  statusOf: statusOf, totals: totals, woFor: woFor, unitKey: unitKey, matchAcct: matchAcct, acctFor: acctFor, fromIntake: fromIntake, unitFrom: unitFrom, clean: clean, invoiceFor: invoiceFor, invoiceForMany: invoiceForMany, gotOf: gotOf, owedOf: owedOf, partOf: partOf, shared: shared, invAmt: invAmt,
+  statusOf: statusOf, totals: totals, woFor: woFor, unitKey: unitKey, matchAcct: matchAcct, acctFor: acctFor, fromIntake: fromIntake, unitFrom: unitFrom, clean: clean, invoiceFor: invoiceFor, invoiceForMany: invoiceForMany, invDay: invDay, gotOf: gotOf, owedOf: owedOf, partOf: partOf, shared: shared, invAmt: invAmt,
   splitJob: splitJob, custView: custView };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;

@@ -117,11 +117,14 @@ function setAcct(pid, on){
 }
 
 /* ══ 2. work orders ═══════════════════════════════════════════════════ */
+/* patch YEARACCT: a "Done on" day somebody typed means it is done */
+function doneOn(f, w){ return f && s(f.doneAt) && s(f.doneAt).slice(0, 10) !== s(w && w.doneAt).slice(0, 10) && s(f.status) !== 'done' ? Object.assign({}, f, { status: 'done' }) : f; }
 function add(pid, f){
   var p = proj(pid); if (!p) return { ok: false, error: 'That job is not here.' };
   if (!AJ.isAcct(p)) return { ok: false, error: 'Make the job an account first.' };
   if (!can(p)) return { ok: false, error: 'Only the office, an admin or the job\'s PM adds work orders.' };
   var m = me(), at = nowIso(), id = AJ.nextId(p);
+  f = doneOn(f, null);   /* patch YEARACCT */
   var w = AJ.clean(f, { id: id, requestedAt: today(), pm: s(p.pm), createdAt: at, createdBy: m.name, files: [] });
   if (f && f.from) w.from = f.from;
   if (s(w.status) === 'done' && !w.doneAt) w.doneAt = today();   /* patch ACCTBOARD: typed in already done */
@@ -133,7 +136,7 @@ function edit(pid, woId, f){
   var p = proj(pid), w = p && AJ.get(p, woId); if (!w) return { ok: false, error: 'That work order is not here.' };
   if (!canWo(p, w)) return { ok: false, error: 'Only the office, an admin, the job\'s PM or the work order\'s PM changes it.' };
   if (w.movedTo) return { ok: false, error: 'It is its own job now (' + s(w.movedTo.name) + ').' };
-  var was = s(w.status);
+  var was = s(w.status); f = doneOn(f, w);
   setWo(pid, woId, function(x){ var y = AJ.clean(f, x); if (s(y.status) === 'done' && was !== 'done') y.doneAt = y.doneAt || today(); if (s(y.status) !== 'done') delete y.doneAt; return y; }, 'edited' + (f && f.status && f.status !== was ? ' → ' + (AJ.LABEL[f.status] || f.status) : ''));
   return { ok: true };
 }
@@ -165,7 +168,7 @@ function invoice(pid, woId, o){
   if (w.movedTo) return { ok: false, error: 'It is its own job now — invoice it there.' };
   var open = AJ.invsOf(p, w, invList()).filter(function(i){ return !AJ.invPaid(i); });
   if (open.length && !o.again) return { ok: false, error: 'It already has an open invoice (' + s(open[0].invNum || open[0].id) + ').' };
-  var inv = AJ.invoiceFor(p, w, { at: nowIso(), by: me().name, amt: o.amt });
+  var inv = AJ.invoiceFor(p, w, { at: nowIso(), by: me().name, amt: o.amt, date: o.date || AJ.invDay([w], today()) });
   if (!inv) return { ok: false, error: 'Type its price first — the CRM never guesses labor.' };
   RECENT[inv.id] = inv;
   var ok = false;
@@ -173,29 +176,29 @@ function invoice(pid, woId, o){
   if (!ok) ok = saveInvoices(function(l){ return l.some(function(i){ return i && s(i.id) === inv.id; }) ? l : l.concat([inv]); });
   else push();
   if (!ok) { delete RECENT[inv.id]; return { ok: false, error: 'The invoices list is not ready yet — try again in a moment.' }; }
-  setWo(pid, woId, function(x){ x.invoiceIds = arr(x.invoiceIds).concat([inv.id]).filter(function(v, i, a){ return a.indexOf(v) === i; }); if (!x.doneAt && s(x.status) !== 'done') { x.status = 'done'; x.doneAt = today(); } return x; }, 'invoiced ' + usd(inv.amt) + ' (' + inv.id + ', a draft)');
+  setWo(pid, woId, function(x){ x.invoiceIds = arr(x.invoiceIds).concat([inv.id]).filter(function(v, i, a){ return a.indexOf(v) === i; }); if (!x.doneAt && s(x.status) !== 'done') { x.status = 'done'; x.doneAt = inv.date; } return x; }, 'invoiced ' + usd(inv.amt) + ' (' + inv.id + ', a draft)');
   return { ok: true, invoice: inv };
 }
 
 /* patch ACCTBOARD: one invoice for several small jobs (a line each), and a draft they were already given marked sent */
-function invoiceMany(pid, ids){
+function invoiceMany(pid, ids, day){
   var p = proj(pid), ws = (Array.isArray(ids) ? ids : []).map(function(id){ return p && AJ.get(p, id); }).filter(Boolean);
   if (!ws.length) return { ok: false, error: 'Tick the small jobs first.' };
-  if (ws.length === 1) return invoice(pid, ws[0].id);
+  if (ws.length === 1) return invoice(pid, ws[0].id, { date: day });
   if (!can(p)) return { ok: false, error: 'Only the office, an admin or the job\'s PM invoices small jobs.' };
   for (var k = 0; k < ws.length; k++) {
     if (ws[k].movedTo) return { ok: false, error: s(ws[k].id) + ' is its own job now. Invoice it there.' };
     if (AJ.invsOf(p, ws[k], invList()).length) return { ok: false, error: s(ws[k].id) + ' ' + s(ws[k].title) + ' already has an invoice.' };
     if (!(Number(ws[k].price) > 0)) return { ok: false, error: 'Type a price for ' + s(ws[k].id) + ' ' + s(ws[k].title) + ' first.' };
   }
-  var inv = AJ.invoiceForMany(p, ws, { at: nowIso(), by: me().name }), ok = false; RECENT[inv.id] = inv;
+  var inv = AJ.invoiceForMany(p, ws, { at: nowIso(), by: me().name, date: day || AJ.invDay(ws, today()) }), ok = false; RECENT[inv.id] = inv;
   try { if (typeof W._gcMergeInvoices === 'function') { W._gcMergeInvoices([inv]); ok = true; } } catch (e) {}
   if (!ok) ok = saveInvoices(function(l){ return l.some(function(i){ return i && s(i.id) === inv.id; }) ? l : l.concat([inv]); }); else push();
   if (!ok) { delete RECENT[inv.id]; return { ok: false, error: 'The invoices list is not ready yet. Try again in a moment.' }; }
-  saveJob(pid, function(q){ q.workOrders = arr(q.workOrders).map(function(x){ if (inv.woIds.indexOf(s(x.id)) < 0) return x; x.invoiceIds = (Array.isArray(x.invoiceIds) ? x.invoiceIds : []).concat([inv.id]); if (s(x.status) !== 'done') { x.status = 'done'; x.doneAt = x.doneAt || today(); } return logOf(x, 'on one invoice with ' + (inv.woIds.length - 1) + ' more (' + inv.id + ', a draft)'); }); return q; }, 'one invoice for several small jobs');
+  saveJob(pid, function(q){ q.workOrders = arr(q.workOrders).map(function(x){ if (inv.woIds.indexOf(s(x.id)) < 0) return x; x.invoiceIds = (Array.isArray(x.invoiceIds) ? x.invoiceIds : []).concat([inv.id]); if (s(x.status) !== 'done') { x.status = 'done'; x.doneAt = x.doneAt || inv.date; } return logOf(x, 'on one invoice with ' + (inv.woIds.length - 1) + ' more (' + inv.id + ', a draft)'); }); return q; }, 'one invoice for several small jobs');
   return { ok: true, invoice: inv };
 }
-function markSent(ids){ ids = (ids || []).map(s); return saveInvoices(function(l){ return l.map(function(i){ if (!i || ids.indexOf(s(i.id)) < 0 || low(i.status) !== 'draft') return i; return Object.assign({}, i, { status: 'sent', sentDate: s(i.sentDate) || today(), sentHow: 'already had it', updatedAt: nowIso(), savedAt: nowIso() }); }); }); }
+function markSent(ids){ ids = (ids || []).map(s); return saveInvoices(function(l){ return l.map(function(i){ if (!i || ids.indexOf(s(i.id)) < 0 || low(i.status) !== 'draft') return i; return Object.assign({}, i, { status: 'sent', sentDate: s(i.sentDate) || s(i.date).slice(0, 10) || today(), sentHow: 'already had it', updatedAt: nowIso(), savedAt: nowIso() }); }); }); }
 
 /* ══ 4. ↗ Split into its own job ═══════════════════════════════════════ */
 function split(pid, woId, o){
@@ -314,6 +317,7 @@ function formHtml(p, w, big){
     f('pm', 'PM', '<select data-f="pm">' + userOpts(w.pm) + '</select>') +
     f('crew', 'Crew / sub', inp('crew', 'text', 'who does it')) +
     f('schedDate', 'Scheduled for', inp('schedDate', 'date')) +
+    f('doneAt', 'Done on', inp('doneAt', 'date')) +   /* patch YEARACCT */
     f('status', 'Status', '<select data-f="status">' + AJ.STEPS.map(function(k){ return '<option value="' + k + '"' + (s(w.status || 'new') === k ? ' selected' : '') + '>' + AJ.LABEL[k] + '</option>'; }).join('') + '</select>') +
     f('price', 'Price / estimate $ (blank until you know it)', inp('price', 'number', 'blank — never guessed')) +
     f('notes', 'Notes (staff only)', '<textarea data-f="notes" rows="2">' + esc(w.notes) + '</textarea>', true) +
@@ -418,7 +422,7 @@ function wire(box, pid, big){
     else if (a === 'edit') { u.form = u.form === wid ? '' : wid; u.split = u.cost = ''; }
     else if (a === 'save') { var f = readForm(box, wid || 'new'); r = wid ? edit(pid, wid, f) : add(pid, f); if (r.ok) { u.form = ''; if (!wid) { key = s(r.id); r = { ok: true, text: '＋ ' + r.id + ' added' }; } } }
     else if (a === 'step') r = setStatus(pid, wid, b.getAttribute('data-st'));
-    else if (a === 'invoice') { r = invoice(pid, wid); if (r.ok) r.text = '🧾 Draft invoice ' + usd(r.invoice.amt) + ' made on this account — nothing was sent. Send it from Invoices.'; }
+    else if (a === 'invoice') { r = invoice(pid, wid); if (r.ok) r.text = '🧾 Draft invoice ' + usd(r.invoice.amt) + ' made on this account' + (r.invoice.date !== today() ? ', dated ' + day(r.invoice.date) : '') + ' — nothing was sent. Send it from Invoices.'; }
     else if (a === 'splitask') { u.split = u.split === wid ? '' : wid; u.form = u.cost = ''; }
     else if (a === 'split') { var mv = box.querySelector('[data-acct-conf="' + wid + '"] [data-acct-moveinv]'); r = split(pid, wid, { moveInvoice: !!(mv && mv.checked) }); if (r.ok) { u.split = ''; r.text = '↗ Now its own job: ' + r.job.name + (r.moved.length ? ' (its unpaid invoice moved with it)' : ''); } }
     else if (a === 'cost') { u.cost = u.cost === wid ? '' : wid; u.form = u.split = ''; }

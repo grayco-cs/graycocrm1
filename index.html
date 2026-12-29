@@ -279077,9 +279077,10 @@ function form(o){
     if (J) {
       var f0 = fields; fields = function(){ var f = f0(); ['start', 'end', 'source', 'sold', 'sector', 'bill', 'scope', 'notes'].forEach(function(k){ f[k] = s(q(k).value); }); if (q('old')) { f.old = q('old').checked; f.signed = s(q('signed').value); f.fin = s(q('fin').value); } return f; };
       if (q('old')) {   /* patch YEARBACK: a day from before the start ticks the box; she can take it off again */
-        var oldT = false, oldP = function(){ var on = q('old').checked; q('oldbox').hidden = !on && q('status').value !== 'completed'; q('oldnote').hidden = !on; };
-        q('old').addEventListener('change', function(){ oldT = true; oldP(); }); q('status').addEventListener('change', oldP);
-        ['start', 'end', 'signed', 'fin'].forEach(function(k){ q(k).addEventListener('change', function(){ var v = s(this.value); if (!oldT && W._gcYB.past(v) && v < W._gcYB.NEW && v < W._gcYB.today()) q('old').checked = true; oldP(); }); }); oldP();
+        var oldT = false, oldN = function(){ if (!oldT) q('old').checked = ['start', 'end', 'signed', 'fin'].some(function(k){ var v = s(q(k).value); return W._gcYB.past(v) && v < W._gcYB.NEW && v < W._gcYB.today(); }) || (q('status').value === 'completed' && W._gcYB.today() >= W._gcYB.NEW && !['start', 'end', 'signed', 'fin'].some(function(k){ return s(q(k).value); })); oldP(); },   /* patch YEARACCT */
+          oldP = function(){ var on = q('old').checked; q('oldbox').hidden = !on && q('status').value !== 'completed'; q('oldnote').hidden = !on; };
+        q('old').addEventListener('change', function(){ oldT = true; oldP(); }); q('status').addEventListener('change', oldN);
+        ['start', 'end', 'signed', 'fin'].forEach(function(k){ q(k).addEventListener('change', oldN); }); oldP();
       }
       q('more').addEventListener('click', function(){ var b = q('morebox'); b.hidden = !b.hidden; this.setAttribute('aria-expanded', String(!b.hidden)); this.textContent = b.hidden ? '＋ More details (optional)' : '－ Fewer details'; });
       if (q('fromlead')) q('fromlead').addEventListener('change', function(){ var id = this.value, l = LEADS.filter(function(x){ return s(x.id) === id; })[0]; if (l) res(form(jobCtx(W._gcLeadFill.fill(l)))); });   /* the form again, filled in from it */
@@ -324482,7 +324483,7 @@ function fromIntake(rec, kind, at, by){
 function clean(f, base){
   f = f || {}; var w = Object.assign({}, base || {});
   ['title', 'unit', 'what', 'requestedBy', 'pm', 'crew', 'notes', 'custPo'].forEach(function(k){ if (k in f) w[k] = clip(f[k], k === 'what' || k === 'notes' ? 4000 : k === 'title' ? 120 : 160); });
-  ['requestedAt', 'schedDate'].forEach(function(k){ if (k in f) w[k] = ymd(f[k]); });
+  ['requestedAt', 'schedDate', 'doneAt'].forEach(function(k){ if (k in f) w[k] = ymd(f[k]); });   /* patch YEARACCT: + doneAt */
   if ('price' in f) { var pr = s(f.price).replace(/[$,\s]/g, ''); w.price = pr === '' || !isFinite(+pr) ? '' : r2(+pr); }
   if ('status' in f && STEPS.indexOf(s(f.status)) >= 0) w.status = s(f.status);
   if (!s(w.title)) w.title = 'Work order';
@@ -324491,11 +324492,17 @@ function clean(f, base){
   return w;
 }
 function labelOf(w){ return s(w.id) + ' — ' + s(w.title) + (s(w.unit) ? ' (' + s(w.unit) + ')' : '') + (s(w.custPo) ? ' · your PO ' + s(w.custPo) : ''); }
+/* patch YEARACCT: the day of an invoice for these small jobs: the last day the work was done when that was in an earlier year, else today */
+function invDay(ws, at){
+  var t = ymd(at) || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }), L = arr(ws).map(function(w){ return ymd(w.doneAt); }), d = L.slice().sort().pop() || '';
+  return L.length && L.every(Boolean) && d.slice(0, 4) < t.slice(0, 4) ? d : t;
+}
 /* one invoice for several small jobs: a line each, the same normal draft invoice (nothing is sent) */
 function invoiceForMany(p, ws, o){
   o = o || {}; ws = arr(ws);
   if (!ws.length || ws.some(function(w){ return !(r2(num(w.price)) > 0); })) return null;
   if (ws.length === 1) return invoiceFor(p, ws[0], o);
+  o = Object.assign({}, o, { date: ymd(o.date) || invDay(ws, o.at) });   /* patch YEARACCT */
   var x = invoiceFor(p, ws[0], o), ids = ws.map(function(w){ return s(w.id); }), pos = ws.map(function(w){ return s(w.custPo); }).filter(function(v, i, a){ return v && a.indexOf(v) === i; });
   x.woId = ''; x.woIds = ids; x.woUnit = ''; x.woTitle = clip(ws.map(function(w){ return s(w.title) + (s(w.unit) ? ' (' + s(w.unit) + ')' : ''); }).join(', '), 120);
   x.drawType = clip(ws.length + ' small jobs: ' + ids.join(', '), 120); x.desc = clip(ws.length + ' small jobs — ' + s(p.name) + ': ' + x.woTitle, 200);
@@ -324512,7 +324519,7 @@ function invoiceFor(p, w, o){
   var today = ymd(o.at) || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
   return { id: s(o.id) || 'INV' + Date.now() + 'W', pid: s(p.id), type: 'client', drawType: clip('Work order ' + label, 120), desc: clip('Work order ' + label + ' — ' + s(p.name), 200),
     lines: [{ desc: clip(label + (s(w.what) ? ': ' + s(w.what) : ''), 400), qty: 1, rate: amt, amt: amt, woId: s(w.id) }],
-    amt: amt, date: today, due: '', status: 'draft', po: s(p.autoPO || p.po), client: s(p.client || p.customer), created: today, woId: s(w.id), woTitle: clip(s(w.title), 120), woUnit: clip(s(w.unit), 40), custPo: s(w.custPo) || undefined,
+    amt: amt, date: ymd(o.date) || invDay([w], o.at), due: '', status: 'draft', po: s(p.autoPO || p.po), client: s(p.client || p.customer), created: today, woId: s(w.id), woTitle: clip(s(w.title), 120), woUnit: clip(s(w.unit), 40), custPo: s(w.custPo) || undefined,
     by: s(o.by), savedAt: s(o.at), updatedAt: s(o.at) };
 }
 /* "Split into its own job": a normal job with the account's customer / address / PM, the work order's notes / files linked */
@@ -324548,7 +324555,7 @@ function custView(p, invoices, invById){
 }
 
 var API = { STEPS: STEPS, STATUSES: STATUSES, LABEL: LABEL, CUST: CUST, isAcct: isAcct, gone: gone, list: list, get: get, nextId: nextId, isClientInv: isClientInv, invPaid: invPaid, invsOf: invsOf,
-  statusOf: statusOf, totals: totals, woFor: woFor, unitKey: unitKey, matchAcct: matchAcct, acctFor: acctFor, fromIntake: fromIntake, unitFrom: unitFrom, clean: clean, invoiceFor: invoiceFor, invoiceForMany: invoiceForMany, gotOf: gotOf, owedOf: owedOf, partOf: partOf, shared: shared, invAmt: invAmt,
+  statusOf: statusOf, totals: totals, woFor: woFor, unitKey: unitKey, matchAcct: matchAcct, acctFor: acctFor, fromIntake: fromIntake, unitFrom: unitFrom, clean: clean, invoiceFor: invoiceFor, invoiceForMany: invoiceForMany, invDay: invDay, gotOf: gotOf, owedOf: owedOf, partOf: partOf, shared: shared, invAmt: invAmt,
   splitJob: splitJob, custView: custView };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 
@@ -324674,11 +324681,14 @@ function setAcct(pid, on){
 }
 
 /* ══ 2. work orders ═══════════════════════════════════════════════════ */
+/* patch YEARACCT: a "Done on" day somebody typed means it is done */
+function doneOn(f, w){ return f && s(f.doneAt) && s(f.doneAt).slice(0, 10) !== s(w && w.doneAt).slice(0, 10) && s(f.status) !== 'done' ? Object.assign({}, f, { status: 'done' }) : f; }
 function add(pid, f){
   var p = proj(pid); if (!p) return { ok: false, error: 'That job is not here.' };
   if (!AJ.isAcct(p)) return { ok: false, error: 'Make the job an account first.' };
   if (!can(p)) return { ok: false, error: 'Only the office, an admin or the job\'s PM adds work orders.' };
   var m = me(), at = nowIso(), id = AJ.nextId(p);
+  f = doneOn(f, null);   /* patch YEARACCT */
   var w = AJ.clean(f, { id: id, requestedAt: today(), pm: s(p.pm), createdAt: at, createdBy: m.name, files: [] });
   if (f && f.from) w.from = f.from;
   if (s(w.status) === 'done' && !w.doneAt) w.doneAt = today();   /* patch ACCTBOARD: typed in already done */
@@ -324690,7 +324700,7 @@ function edit(pid, woId, f){
   var p = proj(pid), w = p && AJ.get(p, woId); if (!w) return { ok: false, error: 'That work order is not here.' };
   if (!canWo(p, w)) return { ok: false, error: 'Only the office, an admin, the job\'s PM or the work order\'s PM changes it.' };
   if (w.movedTo) return { ok: false, error: 'It is its own job now (' + s(w.movedTo.name) + ').' };
-  var was = s(w.status);
+  var was = s(w.status); f = doneOn(f, w);
   setWo(pid, woId, function(x){ var y = AJ.clean(f, x); if (s(y.status) === 'done' && was !== 'done') y.doneAt = y.doneAt || today(); if (s(y.status) !== 'done') delete y.doneAt; return y; }, 'edited' + (f && f.status && f.status !== was ? ' → ' + (AJ.LABEL[f.status] || f.status) : ''));
   return { ok: true };
 }
@@ -324722,7 +324732,7 @@ function invoice(pid, woId, o){
   if (w.movedTo) return { ok: false, error: 'It is its own job now — invoice it there.' };
   var open = AJ.invsOf(p, w, invList()).filter(function(i){ return !AJ.invPaid(i); });
   if (open.length && !o.again) return { ok: false, error: 'It already has an open invoice (' + s(open[0].invNum || open[0].id) + ').' };
-  var inv = AJ.invoiceFor(p, w, { at: nowIso(), by: me().name, amt: o.amt });
+  var inv = AJ.invoiceFor(p, w, { at: nowIso(), by: me().name, amt: o.amt, date: o.date || AJ.invDay([w], today()) });
   if (!inv) return { ok: false, error: 'Type its price first — the CRM never guesses labor.' };
   RECENT[inv.id] = inv;
   var ok = false;
@@ -324730,29 +324740,29 @@ function invoice(pid, woId, o){
   if (!ok) ok = saveInvoices(function(l){ return l.some(function(i){ return i && s(i.id) === inv.id; }) ? l : l.concat([inv]); });
   else push();
   if (!ok) { delete RECENT[inv.id]; return { ok: false, error: 'The invoices list is not ready yet — try again in a moment.' }; }
-  setWo(pid, woId, function(x){ x.invoiceIds = arr(x.invoiceIds).concat([inv.id]).filter(function(v, i, a){ return a.indexOf(v) === i; }); if (!x.doneAt && s(x.status) !== 'done') { x.status = 'done'; x.doneAt = today(); } return x; }, 'invoiced ' + usd(inv.amt) + ' (' + inv.id + ', a draft)');
+  setWo(pid, woId, function(x){ x.invoiceIds = arr(x.invoiceIds).concat([inv.id]).filter(function(v, i, a){ return a.indexOf(v) === i; }); if (!x.doneAt && s(x.status) !== 'done') { x.status = 'done'; x.doneAt = inv.date; } return x; }, 'invoiced ' + usd(inv.amt) + ' (' + inv.id + ', a draft)');
   return { ok: true, invoice: inv };
 }
 
 /* patch ACCTBOARD: one invoice for several small jobs (a line each), and a draft they were already given marked sent */
-function invoiceMany(pid, ids){
+function invoiceMany(pid, ids, day){
   var p = proj(pid), ws = (Array.isArray(ids) ? ids : []).map(function(id){ return p && AJ.get(p, id); }).filter(Boolean);
   if (!ws.length) return { ok: false, error: 'Tick the small jobs first.' };
-  if (ws.length === 1) return invoice(pid, ws[0].id);
+  if (ws.length === 1) return invoice(pid, ws[0].id, { date: day });
   if (!can(p)) return { ok: false, error: 'Only the office, an admin or the job\'s PM invoices small jobs.' };
   for (var k = 0; k < ws.length; k++) {
     if (ws[k].movedTo) return { ok: false, error: s(ws[k].id) + ' is its own job now. Invoice it there.' };
     if (AJ.invsOf(p, ws[k], invList()).length) return { ok: false, error: s(ws[k].id) + ' ' + s(ws[k].title) + ' already has an invoice.' };
     if (!(Number(ws[k].price) > 0)) return { ok: false, error: 'Type a price for ' + s(ws[k].id) + ' ' + s(ws[k].title) + ' first.' };
   }
-  var inv = AJ.invoiceForMany(p, ws, { at: nowIso(), by: me().name }), ok = false; RECENT[inv.id] = inv;
+  var inv = AJ.invoiceForMany(p, ws, { at: nowIso(), by: me().name, date: day || AJ.invDay(ws, today()) }), ok = false; RECENT[inv.id] = inv;
   try { if (typeof W._gcMergeInvoices === 'function') { W._gcMergeInvoices([inv]); ok = true; } } catch (e) {}
   if (!ok) ok = saveInvoices(function(l){ return l.some(function(i){ return i && s(i.id) === inv.id; }) ? l : l.concat([inv]); }); else push();
   if (!ok) { delete RECENT[inv.id]; return { ok: false, error: 'The invoices list is not ready yet. Try again in a moment.' }; }
-  saveJob(pid, function(q){ q.workOrders = arr(q.workOrders).map(function(x){ if (inv.woIds.indexOf(s(x.id)) < 0) return x; x.invoiceIds = (Array.isArray(x.invoiceIds) ? x.invoiceIds : []).concat([inv.id]); if (s(x.status) !== 'done') { x.status = 'done'; x.doneAt = x.doneAt || today(); } return logOf(x, 'on one invoice with ' + (inv.woIds.length - 1) + ' more (' + inv.id + ', a draft)'); }); return q; }, 'one invoice for several small jobs');
+  saveJob(pid, function(q){ q.workOrders = arr(q.workOrders).map(function(x){ if (inv.woIds.indexOf(s(x.id)) < 0) return x; x.invoiceIds = (Array.isArray(x.invoiceIds) ? x.invoiceIds : []).concat([inv.id]); if (s(x.status) !== 'done') { x.status = 'done'; x.doneAt = x.doneAt || inv.date; } return logOf(x, 'on one invoice with ' + (inv.woIds.length - 1) + ' more (' + inv.id + ', a draft)'); }); return q; }, 'one invoice for several small jobs');
   return { ok: true, invoice: inv };
 }
-function markSent(ids){ ids = (ids || []).map(s); return saveInvoices(function(l){ return l.map(function(i){ if (!i || ids.indexOf(s(i.id)) < 0 || low(i.status) !== 'draft') return i; return Object.assign({}, i, { status: 'sent', sentDate: s(i.sentDate) || today(), sentHow: 'already had it', updatedAt: nowIso(), savedAt: nowIso() }); }); }); }
+function markSent(ids){ ids = (ids || []).map(s); return saveInvoices(function(l){ return l.map(function(i){ if (!i || ids.indexOf(s(i.id)) < 0 || low(i.status) !== 'draft') return i; return Object.assign({}, i, { status: 'sent', sentDate: s(i.sentDate) || s(i.date).slice(0, 10) || today(), sentHow: 'already had it', updatedAt: nowIso(), savedAt: nowIso() }); }); }); }
 
 /* ══ 4. ↗ Split into its own job ═══════════════════════════════════════ */
 function split(pid, woId, o){
@@ -324871,6 +324881,7 @@ function formHtml(p, w, big){
     f('pm', 'PM', '<select data-f="pm">' + userOpts(w.pm) + '</select>') +
     f('crew', 'Crew / sub', inp('crew', 'text', 'who does it')) +
     f('schedDate', 'Scheduled for', inp('schedDate', 'date')) +
+    f('doneAt', 'Done on', inp('doneAt', 'date')) +   /* patch YEARACCT */
     f('status', 'Status', '<select data-f="status">' + AJ.STEPS.map(function(k){ return '<option value="' + k + '"' + (s(w.status || 'new') === k ? ' selected' : '') + '>' + AJ.LABEL[k] + '</option>'; }).join('') + '</select>') +
     f('price', 'Price / estimate $ (blank until you know it)', inp('price', 'number', 'blank — never guessed')) +
     f('notes', 'Notes (staff only)', '<textarea data-f="notes" rows="2">' + esc(w.notes) + '</textarea>', true) +
@@ -324975,7 +324986,7 @@ function wire(box, pid, big){
     else if (a === 'edit') { u.form = u.form === wid ? '' : wid; u.split = u.cost = ''; }
     else if (a === 'save') { var f = readForm(box, wid || 'new'); r = wid ? edit(pid, wid, f) : add(pid, f); if (r.ok) { u.form = ''; if (!wid) { key = s(r.id); r = { ok: true, text: '＋ ' + r.id + ' added' }; } } }
     else if (a === 'step') r = setStatus(pid, wid, b.getAttribute('data-st'));
-    else if (a === 'invoice') { r = invoice(pid, wid); if (r.ok) r.text = '🧾 Draft invoice ' + usd(r.invoice.amt) + ' made on this account — nothing was sent. Send it from Invoices.'; }
+    else if (a === 'invoice') { r = invoice(pid, wid); if (r.ok) r.text = '🧾 Draft invoice ' + usd(r.invoice.amt) + ' made on this account' + (r.invoice.date !== today() ? ', dated ' + day(r.invoice.date) : '') + ' — nothing was sent. Send it from Invoices.'; }
     else if (a === 'splitask') { u.split = u.split === wid ? '' : wid; u.form = u.cost = ''; }
     else if (a === 'split') { var mv = box.querySelector('[data-acct-conf="' + wid + '"] [data-acct-moveinv]'); r = split(pid, wid, { moveInvoice: !!(mv && mv.checked) }); if (r.ok) { u.split = ''; r.text = '↗ Now its own job: ' + r.job.name + (r.moved.length ? ' (its unpaid invoice moved with it)' : ''); } }
     else if (a === 'cost') { u.cost = u.cost === wid ? '' : wid; u.form = u.split = ''; }
@@ -355403,10 +355414,11 @@ function css(){
     '.gcab input,.gcab select{min-height:44px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:10px;font:16px Inter,Arial,sans-serif;background:#fff;color:#0f172a;width:100%;min-width:0}.gcab input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:#0f766e;flex:none}' +
     '.gcab .tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}.gcab .tile{border:1px solid #e2e8f0;border-radius:12px;padding:10px 12px;background:#fff}.gcab .tile b{display:block;font-size:20px}' +
     '.gcab .card{border:1px solid #e2e8f0;border-radius:14px;background:#fff;padding:12px 14px;margin:0 0 10px}.gcab .acct{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;width:100%;text-align:left;height:auto;padding:12px 14px}.gcab .acct b{font-size:16px}' +
-    '.gcab .add{display:grid;grid-template-columns:130px minmax(0,1fr) 120px 140px 130px auto;gap:8px;align-items:end}.gcab label{font-size:12.5px;font-weight:700;color:#475569;display:block}.gcab label input,.gcab label select{margin-top:3px}' +
+    '.gcab .add{display:grid;grid-template-columns:110px minmax(0,1fr) 110px 120px 130px 160px auto;gap:8px;align-items:end}.gcab label{font-size:12.5px;font-weight:700;color:#475569;display:block}.gcab label input,.gcab label select{margin-top:3px}' +
     '.gcab .jr{display:grid;grid-template-columns:26px minmax(0,1fr) 120px 150px minmax(110px,auto);gap:10px;align-items:center;padding:10px 0;border-top:1px solid #eef2f7}.gcab .jr:first-of-type{border-top:0}.gcab .jr .t{font-weight:700}.gcab .chip{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12.5px;font-weight:700;background:#e2e8f0}' +
     '.gcab .chip.paid{background:#bbf7d0;color:#14532d}.gcab .chip.invoiced{background:#ffedd5;color:#9a3412}.gcab .chip.draft{background:#fef3c7;color:#92400e}.gcab .bar{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#f0fdfa;border:1px solid #0f766e;border-radius:12px;padding:10px 12px;margin-top:10px;z-index:2}' +
     '.gcab .ok{color:#166534;font-weight:700}.gcab .bad{color:#b91c1c;font-weight:700}.gcab .ir{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;padding:10px 0;border-top:1px solid #eef2f7}.gcab .ir:first-of-type{border-top:0}.gcab .grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}' +
+    '@media(min-width:761px){.gcab .add .gc-yb-h{height:0;margin:0!important}.gcab .card[data-ab-add]:has(.gc-yb-h){padding-bottom:28px}}' +
     '@media(max-width:760px){.gcab{padding:12px 12px 110px}.gcab .tiles,.gcab .grid4{grid-template-columns:1fr 1fr}.gcab .add{grid-template-columns:1fr 1fr}.gcab .add .w{grid-column:1/-1}.gcab .add button{grid-column:1/-1}.gcab .jr{grid-template-columns:26px 1fr 1fr}.gcab .jr .d{grid-column:2/-1}.gcab .jr .p{grid-column:2}.gcab .jr .i{grid-column:2/-1}}';
   (D.head || D.documentElement).appendChild(c);
 }
@@ -355452,10 +355464,10 @@ function acctHtml(p){
   var rows = f.J.filter(function(x){ return inShow(x.st, S.show); }).sort(function(a, b){ return num(s(b.w.id).slice(3)) - num(s(a.w.id).slice(3)); });
   return '<div class="top"><button type="button" data-ab="back">‹ All accounts</button><h1>' + esc(p.name || p.client) + '</h1><span class="sp"></span><button type="button" data-ab="job">Job page: photos, files, portal</button></div>' +
     '<div class="tiles">' + tile(f.open, 'small jobs open') + tile(f.ready + (f.readyAmt ? ' · ' + usd(f.readyAmt) : ''), 'done, not invoiced') + tile(usd(f.owed), 'they owe us, ' + f.owedN + ' invoice' + (f.owedN === 1 ? '' : 's')) + tile(usd(f.paid), 'paid so far') + '</div>' +
-    '<div class="card" data-ab-add><div class="add"><label>Unit<input data-a="unit" autocomplete="off" placeholder="4B"></label><label class="w">What is the job<input data-a="title" autocomplete="off" placeholder="Replace kitchen faucet"></label><label>Price $<input data-a="price" inputmode="decimal" autocomplete="off"></label><label>Their PO #<input data-a="custPo" autocomplete="off"></label><label>Status<select data-a="status">' + AJ().STEPS.map(function(k){ return '<option value="' + k + '"' + (S.st === k ? ' selected' : '') + '>' + AJ().LABEL[k] + '</option>'; }).join('') + '</select></label><button type="button" class="go" data-ab="add">＋ Add</button></div></div>' + msg() +
+    '<div class="card" data-ab-add><div class="add"><label>Unit<input data-a="unit" autocomplete="off" placeholder="4B"></label><label class="w">What is the job<input data-a="title" autocomplete="off" placeholder="Replace kitchen faucet"></label><label>Price $<input data-a="price" inputmode="decimal" autocomplete="off"></label><label>Their PO #<input data-a="custPo" autocomplete="off"></label><label>Status<select data-a="status">' + AJ().STEPS.map(function(k){ return '<option value="' + k + '"' + (S.st === k ? ' selected' : '') + '>' + AJ().LABEL[k] + '</option>'; }).join('') + '</select></label><label>Day<input data-a="day" type="date" value="' + today() + '" max="' + today() + '"></label><button type="button" class="go" data-ab="add">＋ Add</button></div></div>' + msg() +
     '<h2>Small jobs</h2><div class="top" style="gap:6px">' + SHOW.map(function(k){ var n = f.J.filter(function(x){ return inShow(x.st, k[0]); }).length; return '<button type="button" class="' + (S.show === k[0] ? 'on' : '') + '" data-ab="show" data-k="' + k[0] + '" aria-pressed="' + (S.show === k[0]) + '">' + k[1] + ' ' + n + '</button>'; }).join('') + '</div>' +
     '<div class="card">' + (rows.length ? rows.map(function(x){ return jobRow(p, x); }).join('') : '<span class="mut">Nothing here.</span>') + '</div>' +
-    (T.length ? '<div class="bar" data-ab-bar><b>' + T.length + ' ticked · ' + usd(sum) + '</b><span class="sp"></span><button type="button" class="go" data-ab="one">' + (T.length > 1 ? 'One invoice for all ' + T.length : 'Make the invoice') + '</button>' + (T.length > 1 ? '<button type="button" data-ab="each">An invoice for each</button>' : '') + '</div>' : '') +
+    (T.length ? '<div class="bar" data-ab-bar><b>' + T.length + ' ticked · ' + usd(sum) + '</b><span class="sp"></span><label>Invoice date<input data-ab-day type="date" value="' + esc(S.day || AJ().invDay(T.map(function(k){ return AJ().get(p, k); }), today())) + '" max="' + today() + '"></label><button type="button" class="go" data-ab="one">' + (T.length > 1 ? 'One invoice for all ' + T.length : 'Make the invoice') + '</button>' + (T.length > 1 ? '<button type="button" data-ab="each">An invoice for each</button>' : '') + '</div>' : '') +
     '<div class="top" style="margin:22px 0 8px"><h2 style="margin:0">Invoices and payments</h2><span class="sp"></span>' + (canPay() && !S.pay && f.I.some(function(i){ return !AJ().invPaid(i); }) ? '<button type="button" class="go" data-ab="pay">💰 They paid</button>' : '') + '</div>' + payHtml() +
     '<div class="card">' + (f.I.length ? f.I.map(function(i){ return invRow(p, i); }).join('') : '<span class="mut">No invoices yet. Tick small jobs above to make one.</span>') + '</div>';
 }
@@ -355468,7 +355480,7 @@ function paint(){
   var keep = {}; [].forEach.call(el.querySelectorAll('[data-a],[data-n]'), function(x){ if (x.value) keep[(x.hasAttribute('data-a') ? 'a' : 'n') + (x.getAttribute('data-a') || x.getAttribute('data-n'))] = x.value; });
   S.sig = sig(); el.innerHTML = '<div class="gcab">' + (p ? acctHtml(p) : listHtml()) + '</div>';
   if (!S.clear) [].forEach.call(el.querySelectorAll('[data-a],[data-n]'), function(x){ var v = keep[(x.hasAttribute('data-a') ? 'a' : 'n') + (x.getAttribute('data-a') || x.getAttribute('data-n'))]; if (v != null) x.value = v; });
-  S.clear = false;
+  S.clear = false; try { if (W._gcYB) W._gcYB.scan(); } catch (e) {}   /* patch YEARACCT: the last day used, "Counts in 2026" */
 }
 function say(ok, t){ S.msg = [ok, t]; paint(); }
 
@@ -355477,8 +355489,8 @@ function addJobRow(){
   var g = function(k){ var x = S.el.querySelector('[data-a="' + k + '"]'); return x ? x.value.trim() : ''; };
   if (!g('title')) { say(false, 'Type what the job is.'); return focus('title'); }
   if (g('price') && !(num(g('price')) > 0)) { say(false, 'The price should be a number.'); return focus('price'); }
-  S.st = g('status');
-  var u = g('unit'), r = A().add(S.pid, { title: g('title'), unit: /^[a-z]?\d+[a-z]?$/i.test(u) ? 'Unit ' + u : u, price: g('price'), custPo: g('custPo'), status: S.st }); if (!r.ok) return say(false, r.error);
+  S.st = g('status'); var dy = g('day') || today();
+  var u = g('unit'), r = A().add(S.pid, { title: g('title'), unit: /^[a-z]?\d+[a-z]?$/i.test(u) ? 'Unit ' + u : u, price: g('price'), custPo: g('custPo'), status: S.st, requestedAt: dy, doneAt: S.st === 'done' ? dy : '' }); if (!r.ok) return say(false, r.error);
   S.clear = true; S.show = S.show === 'all' ? 'all' : S.st === 'done' ? 'done' : 'open'; say(true, '✓ ' + r.id + ' added. Type the next one.'); focus('unit');
 }
 function focus(k){ var x = S.el.querySelector('[data-a="' + k + '"]'); if (x) x.focus(); }
@@ -355487,8 +355499,8 @@ function makeInv(each){
   var T = ticked(), p = A().proj(S.pid), no = T.map(function(k){ return AJ().get(p, k); }).filter(function(w){ return !(num(w.price) > 0); })[0];
   if (no) return say(false, 'Type a price for ' + (s(no.unit) ? s(no.unit) + ': ' : '') + s(no.title) + ' first.');
   var n = 0, tot = 0, bad = '';
-  (each ? T.map(function(k){ return [k]; }) : [T]).forEach(function(ids){ var r = A().invoiceMany(S.pid, ids); if (r.ok) { n++; tot += AJ().invAmt(r.invoice); } else bad = r.error; });
-  if (n) { S.tick = {}; S.show = 'invoiced'; }
+  (each ? T.map(function(k){ return [k]; }) : [T]).forEach(function(ids){ var r = A().invoiceMany(S.pid, ids, S.day); if (r.ok) { n++; tot += AJ().invAmt(r.invoice); } else bad = r.error; });
+  if (n) { S.tick = {}; S.day = ''; S.show = 'invoiced'; }
   say(!bad, bad || '✓ ' + (n === 1 ? 'Invoice' : n + ' invoices') + ' made, ' + usd(tot) + '. Nothing was sent. Check it, then send it from Invoices.');
 }
 function openAmt(){ var a = 0, p = A().proj(S.pid); invs(p).forEach(function(i){ if (S.pay.t[i.id]) a += AJ().owedOf(i); }); return Math.round(a * 100) / 100; }
@@ -355517,7 +355529,7 @@ function saveNew(){
 }
 function onClick(e){
   var b = e.target.closest && e.target.closest('[data-ab]'); if (!b || !S.el.contains(b)) return; var a = b.getAttribute('data-ab'); S.msg = null;
-  if (a === 'acct') { S.pid = b.getAttribute('data-id'); S.tick = {}; S.pay = null; S.show = 'open'; S.clear = true; paint(); try { S.el.scrollIntoView(); } catch (x) {} }
+  if (a === 'acct') { S.pid = b.getAttribute('data-id'); S.tick = {}; S.day = ''; S.pay = null; S.show = 'open'; S.clear = true; paint(); try { S.el.scrollIntoView(); } catch (x) {} }
   else if (a === 'back') { S.pid = ''; S.pay = null; S.clear = true; paint(); }
   else if (a === 'newacct') { S.adding = !S.adding; S.clear = true; paint(); }
   else if (a === 'savenew') saveNew(); else if (a === 'add') addJobRow(); else if (a === 'one') makeInv(false); else if (a === 'each') makeInv(true);
@@ -355529,6 +355541,7 @@ function onClick(e){
 }
 function onChange(e){
   var t = e.target, k; if (!t.getAttribute) return;
+  if (t.hasAttribute('data-ab-day')) { S.day = t.value; return; }
   if ((k = t.getAttribute('data-ab-tick'))) { S.tick[k] = t.checked; paint(); }
   else if ((k = t.getAttribute('data-ab-ptick'))) { S.pay.t[k] = t.checked; if (!S.pay.typed) S.pay.amount = openAmt() || ''; paint(); }
   else if ((k = t.getAttribute('data-ab-st'))) { var r = A().setStatus(S.pid, k, t.value); say(r.ok, r.ok ? '✓ ' + k + ' is ' + AJ().LABEL[t.value].toLowerCase() + '.' : r.error); }
@@ -356550,7 +356563,7 @@ function keep(k, v){ if (past(v) && v !== today()) MEM[k] = { v: v, at: Date.now
 var isNew = { exc: function(){ return !s((D.getElementById('gc-exc-eid') || {}).value); }, ie: function(el){ return !!el.getAttribute('data-yb-new'); }, yes: function(){ return true; }, no: function(){ return false; } };
 var BOX = [['[data-yb-paid]', 'paid', isNew.yes], ['#gc-pi-date', 'inv', isNew.yes], ['#_ie_date', 'inv', isNew.ie], ['#gc-exc-f-date', 'cost', isNew.exc], ['#_leDate', 'cost', isNew.yes], ['#gc-pf-date', 'cost', isNew.yes],
   ['#cj-l-date', 'cost', isNew.yes], ['#gc-man-date', 'cost', isNew.yes], ['#_cgDate', 'cost', isNew.yes], ['#gc-pl-date', 'pay', isNew.yes], ['#_pay_date', 'pay', isNew.yes], ['#gc-pd-date', 'pay', isNew.no], ['#gc-chk-date', 'pay', isNew.no],
-  ['[data-aa-f="date"]', 'pay', isNew.yes], ['#_tpDate', 'pay', isNew.yes], ['#_rcDate', 'pay', isNew.yes], ['#gc-co-date', 'co', isNew.yes], ['#_sb_bdate', 'bill', isNew.no], ['#_ie_sent', '', isNew.no], ['[data-lp="date"]', '', isNew.no],
+  ['[data-aa-f="date"]', 'pay', isNew.yes], ['#_tpDate', 'pay', isNew.yes], ['#_rcDate', 'pay', isNew.yes], ['#gc-co-date', 'co', isNew.yes], ['[data-a="day"]', 'small', isNew.yes], ['[data-ab-day]', '', isNew.no], ['.gcab [data-p="date"]', 'pay', isNew.yes], ['[data-f="doneAt"]', '', isNew.no], ['#_sb_bdate', 'bill', isNew.no], ['#_ie_sent', '', isNew.no], ['[data-lp="date"]', '', isNew.no],
   ['[data-f="invDate"]', '', isNew.no], ['[data-np="signed"],[data-np="fin"]', '', isNew.no], ['[data-yb]', '', function(el){ return /^new:/.test(el.getAttribute('data-yb')); }]];
 var ALL = BOX.map(function(b){ return b[0]; }).join(',');
 function info(el){ for (var i = 0; i < BOX.length; i++) if (el.matches(BOX[i][0])) return { k: BOX[i][1] || s(el.getAttribute('data-yb')).replace(/^(new|edit):?/, ''), fresh: BOX[i][2](el) }; return null; }
