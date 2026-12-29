@@ -7522,8 +7522,12 @@ function srvApplyOne(a){
     var inv = d.invoice; if (!inv || !inv.id || typeof W._setInvoices !== 'function') return null;
     if (srvRec(c.invoices, inv.id)) return { ok: true, note: 'already there' };
     if (Array.isArray(inv.drawIds) && inv.drawIds.length && (Array.isArray(c.invoices) ? c.invoices : []).some(function(x){ return x && !x.deleted && !/void|cancel/i.test(String(x.status || '')) && String(x.pid || '') === String(inv.pid || '') && Array.isArray(x.drawIds) && x.drawIds.some(function(i){ return inv.drawIds.indexOf(i) >= 0; }); })) return { ok: true, note: 'that payment has its invoice already' };   /* patch SIGNPLAN */
+    var fin = /^INV_FIN_/.test(String(inv.id)) && +inv.amt > 0, fj = fin && srvRec(c.projects, inv.pid), ft = null;   /* patch BILLPO: billed by hand since the card was made? */
+    if (fin && !fj) return null; if (fj) ft = W._gcMoneyStrip.toBill(fj);
+    if (ft && ft.contract > 0 && !(ft.left > 0)) return { ok: true, note: 'already billed in full: no second invoice made' };
+    var cut = !!(ft && ft.contract > 0 && ft.left < +inv.amt - 0.005); if (cut) inv = Object.assign({}, inv, { amt: ft.left, status: 'draft', cutFrom: +inv.amt });
     inv = Object.assign({}, inv, { updatedAt: at, approvedVia: by });
-    if (W._gcInvSend) inv = W._gcInvSend.made(inv, a);   /* patch INVRULE: the OK on the card is the Send — no second card */
+    if (W._gcInvSend && !cut) inv = W._gcInvSend.made(inv, a);   /* patch INVRULE: the OK on the card is the Send — no second card */
     W._setInvoices(function(l){ l = Array.isArray(l) ? l : []; return l.some(function(r){ return r && r.id === inv.id; }) ? l : l.concat([inv]); });
     if (inv.status !== 'sent') T(function(){ try { if (W._gcQueueInvoiceApproval) W._gcQueueInvoiceApproval(inv); } catch (e) {} }, 400);   /* a draft (no amount yet, papers missing) waits for its Send */
     return { ok: true, note: 'draft invoice made' };
@@ -13602,7 +13606,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.642-2026-12-28-r375 -->
+<!-- GrayCo CRM Build: 33.643-2026-12-28-r376 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -14591,7 +14595,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.642-2026-12-28-r375");
+  console.log("[GC] Build 33.643-2026-12-28-r376");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -14639,7 +14643,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.642-2026-12-28-r375"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.643-2026-12-28-r376"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 

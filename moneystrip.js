@@ -95,11 +95,13 @@ function cust(r){ var t = low(r.type); return t ? !/sub|vendor|bill|expense|cost
 /* the customer has it, or gets it back when its work is done (cardsrc.js) */
 function hasIt(r){ var st = low(r.status); return r.needsReview !== true && r.reviewHold !== true && (!/draft|pm_review/.test(st) || !!(r.coWait && s(r.coWaitWas) && !/draft/.test(low(r.coWaitWas)))); }
 function coYes(v){ v = low(v); return /approv|sign|accept/.test(v) && !/unsign|unapprov|pending|declin|reject|await|wait|need|review|for approval|not |void|cancel|archiv|draft|deleted/.test(v); }   /* as the customer's own total: onesource-core.js contractWith */
+/* patch BILLPO: an invoice typed with only the job's PO number (no job picked) is this job's too: without it the job was billed a second time */
+function onPo(r, p){ var a = low(r.po || r.autoPO || r.poNumber).replace(/[^a-z0-9]/g, ''); return !s(r.pid || r.projectId) && a.length > 2 && a === low(p && (p.autoPO || p.po)).replace(/[^a-z0-9]/g, ''); }
 function toBill(p, invs, cos){
   var pid = s(p && p.id), seen = {}, ok = [], own = 0, add = 0, billed = 0, c = r2(num(p && p.contract) || num(p && p.contractAmount) || num(p && p.contractAmt)), amt = function(r){ return r2(r.amt != null && r.amt !== '' ? r.amt : r.amount != null ? r.amount : r.total); };
   arr(cos).forEach(function(x){ var id = s(x.id); if (s(x.pid || x.projectId) !== pid || (id && seen['c' + id]) || x.deleted === true || x.archived === true || !coYes(x.status)) return; if (id) seen['c' + id] = 1; ok.push({ id: id, amt: amt(x), used: false }); if (!x._filed) add += amt(x); });
   var rest = [];
-  arr(invs).forEach(function(r){ var id = s(r.id); if (s(r.pid || r.projectId) !== pid || (id && seen['i' + id]) || !cust(r) || r.deleted === true || r.archived === true || r._pmDenied === true || /void|deleted|declined|denied|cancel|rejected/.test(low(r.status))) return;
+  arr(invs).forEach(function(r){ var id = s(r.id); if (!(s(r.pid || r.projectId) === pid || onPo(r, p)) || (id && seen['i' + id]) || !cust(r) || r.deleted === true || r.archived === true || r._pmDenied === true || /void|deleted|declined|denied|cancel|rejected/.test(low(r.status))) return;
     if (id) seen['i' + id] = 1; if (amt(r) < 0 && !hasIt(r)) return;   /* a minus typed by hand, still a draft: the customer does not have it */
     if (low(r.drawType) !== 'change_order' && !s(r.coId)) { billed += amt(r); return; } if (!(amt(r) > 0) && !hasIt(r)) return;
     var hit = s(r.coId) ? ok.filter(function(x){ return x.id === s(r.coId); })[0] : null; if (hit) { hit.used = true; own += amt(r); } else if (!s(r.coId)) rest.push(amt(r)); });
