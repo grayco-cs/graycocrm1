@@ -34,16 +34,27 @@ var OVERDUE_BD = 3;
 
 /* ── the types (sections inside each section), in this order ── */
 var TYPES = [
-  ['money', 'Payments & money'], ['bills', 'Bills & receipts'], ['customer', 'Customer messages'], ['leads', 'Leads'],
+  ['bills', 'Bills to pay'], ['invoices', 'Invoices'], ['payroll', 'Payroll'], ['money', 'Payments & money'], ['contracts', 'Contracts & change orders'], ['customer', 'Customer messages'], ['leads', 'Leads'],
   ['subs', 'Subs & papers'], ['bids', 'Bids & awards'], ['schedule', 'Schedule & field'], ['prices', 'Store prices'],
-  ['marketing', 'Marketing'], ['setup', 'Setup & records'], ['notices', 'Notices'], ['other', 'Other']];
+  ['marketing', 'Marketing'], ['documents', 'Documents'], ['time', 'Time'], ['setup', 'Setup & records'], ['notices', 'Notices'], ['other', 'Other']];
 var TYPE_L = {}; TYPES.forEach(function(t){ TYPE_L[t[0]] = t[1]; });
 var MKT = /^(mkt_(?!payout|feature)|social_post|soc_|review_reply|gbp_reply)/;
 /* a card's words: its kind, its key (source prefix) and its title */
 function words(c){ return { k: low(c && c.kind), key: low(c && (c.key || c.id)), t: low(c && c.title) }; }
+/* owner 12/29: Bills to pay, Invoices, Payroll, Contracts and change orders … each its own section (the same grouping, finer) */
 function typeOf(c){
   if (!c) return 'other';
   if (c.type && TYPE_L[c.type]) return c.type;
+  var a = typeOf0(c), w = words(c), k = w.k, t = w.t;
+  if (/dup_review|record_fix|contact_update/.test(k)) return 'setup';
+  if (/clock_?out|time_?off|timesheet|clock_review/.test(k) || /^(td:)?to:/.test(w.key) || /time off/.test(t)) return 'time';
+  if (a === 'money') return /payroll|pay_?run|f941|^td:pay|profit_share/.test(k + ' ' + w.key) || /^pay:/.test(w.key) || /payroll|form 941/.test(t) ? 'payroll'
+    : /^co$|change_order|co_contract|co_price/.test(k) || (/change order/.test(t) && !/invoice/.test(k + t)) ? 'contracts' : /invoice|pay_app|retainage|draw/.test(k) || /^inv:/.test(w.key) || /invoice/.test(t) ? 'invoices' : 'money';
+  if (a !== 'marketing' && /^contract|sign_contract|contract_|co_price|work_auth|sub_agreement/.test(k)) return 'contracts';
+  if (/^(portal_publish|portal_docs|document|doc|jobdocs|customer_paper|cert_completion|submittal|sds_needed)/.test(k)) return /contract|change order/.test(t) && /sign/.test(t) ? 'contracts' : 'documents';
+  return a;
+}
+function typeOf0(c){
   var w = words(c), k = w.k, key = w.key, t = w.t;
   if (/notice|notif|alert|fyi|heads_?up|jobmsg/.test(k) || /^(td:)?(nt|ntf|notif|notice|alert)[:_]/.test(key) || /new job messages?/.test(t)) return 'notices';
   if (MKT.test(k) || /^mkt|marketing|social|post_?retry|review_reply/.test(k)) return 'marketing';
@@ -57,6 +68,32 @@ function typeOf(c){
   if (/sched|appt|inspection|daily_log|crew_checkin|no_show|delivery|field_|punch|safety|time_?off/.test(k) || /^(td:)?to:/.test(key) || /schedule|inspection|time off|daily log/.test(t)) return 'schedule';
   if (/welcome|portal|customer|next_steps|closeout|checkup|progress|weekly_update|thank_you|review_request|followup|kickoff|reminder|statement|warranty|anniversary|maint|first_contact|good_text|mail_followup|brain_email|document|selection|walkthrough|gcp_link|msg_reply|preq_|pchoice/.test(k) || /^eq:/.test(key)) return 'customer';
   return 'other';
+}
+
+/* ── IMPORTANT or ROUTINE (owner 12/29: "important to-dos get shown, routines don't, they are a different little section") ──
+   One rule, by KIND. Important: money going out or in, contracts, change orders, signatures, awards, bid posting, ads that cost money,
+   anything dated today or tomorrow, anything a customer or a sub is stuck waiting on. Routine: records, photo links, data fixes, documents,
+   daily logs, contact updates, ordinary posts, and messages nobody waits for. A kind this list does not know = Important.
+   A card's age never counts. */
+var ROUTINE_RE = /^(dup_review|dup_merge|duplicate|record_fix|contact_update|job_contact|sub_contact|drive_public|cc_link|photo_link|field_photo|finish_photos|photos?|receipt_unsure|daily_log|crew_checkin|gcp_checkin|clock_?out_review|delivery|sched_day|inspection_sched|w9_reply|sub_doc_request|gcp_coi|coi_request|sub_coi_expired|sds_needed|safety_ack|qb_history\w*|qb_home|jobdocs\w*|customer_paper|portal_docs|portal_post|portal_publish|document|bid_samesub|lsa_check|thank_you|review_request|anniversary|checkup|winback|weekly_update|progress_update|next_steps|kickoff|maint_outreach|estimate_followup|mail_followup|store_?price\w*|price_change|social_post|soc_\w+|review_reply|gbp_reply|mkt_\w+)$/;
+var ROUTINE_TITLE = /possible duplicate|duplicate (record|contact|document|photo)|photo (project|link)|drive link|daily log|contact (update|detail|change)|record fix|data fix|fix the record|link (the )?photos/;
+var MUST_RE = /spend|budget|campaign|boost|\bads?\b|_ad(s|draft)?$|payout|contract|change_order|invoice|payroll|refund|payment|award|(^|_)sign/;
+var MUST_TITLE = /to sign|signature|contract|change order|invoice|payroll|refund|payment|\baward|ad (budget|spend)|\$\s?\d[\d,.]* (a|per) (day|week|month)/;
+function dayNo(v){ if (v == null || v === '') return null; var x = /^(\d{4})-(\d\d)-(\d\d)$/.exec(s(v)); if (x) return s(v); var t = typeof v === 'number' ? v : Date.parse(v); if (!(t > 1420070400000)) return null; try { return new Date(t).toLocaleDateString('en-CA', { timeZone: TZ }); } catch (e) { return null; } }
+var DATES = ['due', 'dueAt', 'dueDate', 'bidDue', 'bidDueAt', 'slaAt', 'apptAt', 'visitAt', 'neededBy'];
+/* c: { key, kind, title, meta?, due? } → true = Important */
+function important(c, now){
+  if (!c) return true;
+  var w = words(c), k = w.k, t = w.t, m = c.meta || {}, bare = w.key.replace(/^td:/, '');
+  if (m.urgent === true || c.urgent === true || low(m.urgency) === 'asap') return true;
+  if (/^(sub|exp|inv|eq|pay|f941|mat|coi|hot1)[:_]/.test(bare)) return true;   /* a bill, an expense, an invoice, payroll, a sub's paper, a lead with nobody on it */
+  var post = /^(social_post|soc_\w+|mkt_\w+)$/.test(k), rec = /^(dup_review|dup_merge|record_fix)$/.test(k);
+  if (!post && !rec) { var lim = dayNo((+now || Date.now()) + 864e5), hit = DATES.some(function(f){ var d = dayNo(c[f]) || dayNo(m[f]); return !!d && d <= lim; }); if (hit) return true; }
+  if (rec) return false;
+  if (MUST_RE.test(k)) return true;
+  if (ROUTINE_RE.test(k)) return post ? !!(m.spend || m.budget || m.costs === true) : /^(document|portal_\w+|customer_paper|jobdocs\w*)$/.test(k) ? MUST_TITLE.test(t) || m.sign === true || m.needsSign === true : false;
+  if (MUST_TITLE.test(t)) return true;
+  return !ROUTINE_TITLE.test(t);
 }
 
 /* ── the class of a card (C owner / B route) and who it routes to ── */
@@ -172,7 +209,7 @@ function slim(cards, who, ctx, now, opt){
   d.cards.forEach(function(c){
     var k = classOf(c), to = routeFor(c, ctx);
     var routed = admin && (!c.noRoute || officeBasic(c)) && k.cls === 'route' && to && !(to.name && isMe(to, who)) && !(to.role === 'admin');
-    if (routed) { var age = businessDays(+c.since || 0, now), r = Object.assign({}, c, { routedTo: to, ageBd: age }); if (age >= bd && low(c.kind) !== 'dup_review') out.overdue.push(r); else out.routedAway.push(r); return; }
+    if (routed) { var age = businessDays(+c.since || 0, now), r = Object.assign({}, c, { routedTo: to, ageBd: age }); if (age >= bd && low(c.kind) !== 'dup_review' && important(c, now)) out.overdue.push(r); else out.routedAway.push(r); return; }
     out.kept.push(c);
     var also = k.cls === 'owner' ? (k.also || []) : (to ? [to.role] : []);
     var shared = c.shared === true || also.filter(function(r){ return r !== who.role; }).length > 0 || (!admin && k.cls === 'owner' && who.role !== 'admin' && !/office/.test(who.role));
@@ -192,6 +229,6 @@ function overdueLine(list){
   var L = { pm: 'PMs', office: 'the office', estimator: 'estimators', marketing: 'the Marketing Manager' };
   return n + ' approval' + (n === 1 ? '' : 's') + ' overdue with others (' + OVERDUE_BD + '+ business days): ' + Object.keys(by).map(function(r){ return (L[r] || r) + ' ' + by[r]; }).join(' · ');
 }
-return { TYPES: TYPES, TYPE_L: TYPE_L, OVERDUE_BD: OVERDUE_BD, PROPOSED_AUTO: PROPOSED_AUTO, typeOf: typeOf, classOf: classOf, officeBasic: officeBasic, twoJobsDup: twoJobsDup, routeFor: routeFor, businessDays: businessDays,
+return { TYPES: TYPES, TYPE_L: TYPE_L, OVERDUE_BD: OVERDUE_BD, PROPOSED_AUTO: PROPOSED_AUTO, typeOf: typeOf, important: important, classOf: classOf, officeBasic: officeBasic, twoJobsDup: twoJobsDup, routeFor: routeFor, businessDays: businessDays,
   dedupe: dedupe, sigOf: sigOf, doneWhy: doneWhy, slim: slim, groupByType: groupByType, overdueLine: overdueLine, autoAllowed: autoAllowed };
 });

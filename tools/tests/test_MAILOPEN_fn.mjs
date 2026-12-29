@@ -7,7 +7,9 @@ const yes = (c, m) => { if (!c) throw new Error(m || 'expected true'); }, eq = (
 async function t(name, fn){ W.reset(); try { await fn(); pass++; console.log('  ok  ', name); } catch (e) { fail++; console.log('  FAIL', name, '\n      ', String(e && e.message).slice(0, 600)); } }
 const Q = 'Is the corridor wall one-hour rated to deck?', ANS = 'Yes, one hour, to deck. See A-501.';
 const asked = async (job, id) => { await W.ask(E.A, job || 'J1', id || 'q1', Q); };
-const link = (who, re) => { const m = W.mailTo(who, re || /Bid question/); yes(m.length, 'no e-mail to ' + who); return W.button(m[m.length - 1]); };
+/* owner 12/29 (patch BIDASK): a question or a message from a bidder is e-mailed to the bid's estimator only, not to the PM. The PM may still open and answer it:
+   his address for the same thing is made here. */
+const link = (who, re) => { if (who === E.pat && (!re || /Alpha|Message from/.test(String(re))) && !/New bid/.test(String(re))) { yes(!W.mailTo(who, re || /Bid question/).length, 'the PM got the question by e-mail'); const e = W.mailTo(E.eve, re || /Bid question/); yes(e.length, 'the estimator got no e-mail'); const u = new URL(W.button(e[e.length - 1])); yes(u.searchParams.get('t'), 'no link'); return mint(/Message/.test(String(re)) ? 'm' : 'q', /Message/.test(String(re)) ? 'm1' : 'q1', E.pat, 'J1'); } const m = W.mailTo(who, re || /Bid question/); yes(m.length, 'no e-mail to ' + who); return W.button(m[m.length - 1]); };
 const snap = () => JSON.stringify([T.sp_rows, KV.gc_job_messages, KV.gc_office_tasks]);
 const refused = (r, m) => { yes(!r.front, 'front page'); yes(/Please sign in/.test(r.page), (m || '') + ' not refused: ' + r.code + ' ' + r.page.slice(-300)); yes(!r.page.includes('corridor') && !/Alpha/.test(r.page), (m || '') + ' shows the item'); };
 const mint = (k, id, email, job) => W.mod('_lib/mailopen').url(k, id, email, job);
@@ -50,12 +52,12 @@ await t('changing an answer that went to everyone sends no second e-mail', async
 });
 
 console.log('who gets which link');
-await t('one e-mail each: nobody sees another address, the same people as before', async () => {
-  await asked(); const m = MAIL.filter(x => /Bid question/.test(x.subject)); eq(m.map(x => [].concat(x.to)).sort(), [[E.eve], [E.pat]]); yes(link(E.pat) !== link(E.eve));
+await t('one e-mail each: nobody sees another address, the bid\'s estimator only', async () => {
+  await asked(); const m = MAIL.filter(x => /Bid question/.test(x.subject)); eq(m.map(x => [].concat(x.to)).sort(), [[E.eve]], 'the estimator only'); yes(link(E.pat) !== link(E.eve));
   yes(!m.some(x => /pat@|eve@/.test(x.html + decodeURIComponent(W.button(x)))), 'an address in the mail'); const tok = new URL(link(E.pat)).searchParams.get('t').split('.')[0]; yes(!/pat|grayco/i.test(Buffer.from(tok, 'base64url').toString()), 'a name in the link');
 });
-await t('nobody on the job: the office mailbox gets a link that works as the office', async () => {
-  await asked('J2', 'q9'); const href = link(E.box), g = await W.open(href); yes(g.page.includes(Q), g.page.slice(-300)); eq((await W.press(href, { act: 'answer', text: ANS })).code, 200); eq(W.sp('questions', 'q9').answeredBy, 'GrayCo office');
+await t('nobody on the job: no e-mail (each Estimator has the To-Do); the office\'s link works as the office', async () => {
+  await asked('J2', 'q9'); eq(MAIL.filter(x => /Bid question/.test(x.subject)).length, 0, 'e-mails'); const href = mint('q', 'q9', E.box), g = await W.open(href); yes(g.page.includes(Q), g.page.slice(-300)); eq((await W.press(href, { act: 'answer', text: ANS })).code, 200); eq(W.sp('questions', 'q9').answeredBy, 'GrayCo office');
 });
 await t('each role: admin, office, estimator, the job\'s PM may; another PM, superintendent, Marketing, a sub, a stranger may not', async () => {
   await asked(); for (const w of ['owner', 'off', 'eve', 'pat']) yes((await W.open(mint('q', 'q1', E[w]))).page.includes(Q), w + ' refused');
@@ -107,7 +109,7 @@ await t('a limit on tries: wrong links from one phone, and too many sends on one
 });
 await t('no secret on the server: the e-mail carries today\'s link', async () => {
   const M = W.mod('_lib/mailopen'), k = process.env.SUPABASE_SERVICE_KEY; delete process.env.SUPABASE_SERVICE_KEY; delete process.env.SUPABASE_SERVICE_ROLE_KEY; const u = M.url('q', 'q1', E.pat), rd = M.read('e30.AAAA'); process.env.SUPABASE_SERVICE_KEY = k; eq(u, ''); eq(rd, null);
-  const real = M.url; M.url = () => ''; try { await asked(); eq(link(E.pat), 'https://bids.grayco-cs.com/'); eq(MAIL.filter(x => /Bid question/.test(x.subject)).length, 2); } finally { M.url = real; }
+  const real = M.url; M.url = () => ''; try { await asked(); eq(link(E.eve), 'https://bids.grayco-cs.com/'); eq(MAIL.filter(x => /Bid question/.test(x.subject)).length, 1); } finally { M.url = real; }
 });
 await t('the attachment of this question only, by a short-lived link', async () => {
   await asked(); W.sp('questions', 'q1').attachments = [{ name: 'Wall photo.jpg', fileRef: 'u_a/2026-12/ab12-wall.jpg', type: 'image/jpeg', size: 9 }, { name: 'Bad', dataUrl: 'javascript:alert(1)' }]; const g = await W.open(link(E.pat)); yes(/href="https:\/\/sb\.test\/storage\/v1\/object\/sign\/[^"]*wall\.jpg/.test(g.page) && g.page.includes('Wall photo.jpg'), 'no file'); yes(!/javascript:/.test(g.page));
@@ -150,9 +152,9 @@ const crmGet = async (who, qs) => { const r = await W.mod('mail-sent').handler({
 const told = g => (/class="done"[^>]*>([^<]*)/.exec(g.page) || /class=\\"done\\"[^>]*>([^<]*)/.exec(g.page) || [])[1] || '';
 await t('"Sent by the CRM" keeps each of these e-mails without the personal button: nobody else can use it', async () => {
   await asked(); await W.save(E.A, 'messages', { id: 'm1', jobId: 'J1', body: 'Can we start?' }); await W.save(E.A, 'bids', { id: 'b1', jobId: 'J1', amount: 48250, scope: 's', exclusions: 'e', docs: [] }); await new Promise(r => setTimeout(r, 400));
-  let n = 0; for (const who of [E.owner, E.off]) { const l = await crmGet(who, { op: 'list' }); eq(l.code, 200); const rows = l.j.rows.filter(r => /Bid question|Message from|New bid/.test(r.subject)); yes(rows.length >= 4, 'rows ' + rows.length);
+  let n = 0; for (const who of [E.owner, E.off]) { const l = await crmGet(who, { op: 'list' }); eq(l.code, 200); const rows = l.j.rows.filter(r => /Bid question|Message from|New bid/.test(r.subject)); yes(rows.length >= 3, 'rows ' + rows.length);
     for (const r of rows) { const g = await crmGet(who, { op: 'get', id: r.id }), x = JSON.stringify(g.j); yes(g.j.body && /Alpha/.test(x), 'the body is kept'); yes(!/mail-open/.test(x), 'the personal address is kept: ' + r.subject); yes(/crm\.grayco-cs\.com\/\?bidjob=J1/.test(x), 'the normal address is there'); n++; } }
-  yes(n >= 8); yes(!/mail-open\?t=/.test(JSON.stringify(KV)), 'anywhere in the CRM\'s own lists'); yes(MAIL.some(m => /mail-open\?t=/.test(m.html)), 'the e-mail itself has it');
+  yes(n >= 6); yes(!/mail-open\?t=/.test(JSON.stringify(KV)), 'anywhere in the CRM\'s own lists'); yes(MAIL.some(m => /mail-open\?t=/.test(m.html)), 'the e-mail itself has it');
 });
 await t('an e-mail that comes back quoted (a reply, a forward), or is read from a mailbox in the CRM: no personal address either', async () => {
   await asked(); const h = link(E.pat), M = W.mod('_lib/mailopen'); for (const x of [h, 'see ' + h + ' now', '<a href="' + h + '">x</a>', h.replace(/\?/, '?x=1&amp;'), encodeURIComponent(h), h.replace(/=/g, '=3D')]) yes(!/mail-open|[A-Za-z0-9_-]{43}/.test(M.plain(x)), M.plain(x)); eq(M.plain('no address here'), 'no address here');
@@ -206,10 +208,10 @@ await t('a bid that was taken back says so; a selected, not selected or closed o
   yes(/New bid/.test(await see())); b.accepted = true; yes(/Selected/.test(await see())); b.crmAwardedAt = new Date().toISOString(); yes(/Awarded/.test(await see())); b.accepted = false; b.crmAwardedAt = ''; b.rejected = true; yes(/Not selected/.test(await see())); b.rejected = false; b.withdrawn = true; yes(/taken back/i.test(await see())); b.withdrawn = false; W.sp('jobs', 'J1').status = 'closed'; yes(/closed/i.test(await see())); W.sp('jobs', 'J1').status = 'open';
   T.sp_rows.splice(T.sp_rows.findIndex(x => x.key === 'bids/b1'), 1); const g = await W.open(h); eq(g.code, 404); yes(/taken back or removed/.test(g.page) && !/Please sign in/.test(g.page) && /\?bidjob=J1&amp;bidtab=bids/.test(g.page), g.page.slice(-500)); refused(await W.open(h2), 'other PM');
 });
-await t('a PM whose sign-in address is another name for the mailbox: it opens for the PM; two people behind one mailbox, or nobody on the staff list: today\'s link', async () => {
-  const K = W.mod('_lib/mailcenter').SET_KEY, al = (a, m) => ({ address: a, kind: 'alias', mailbox: m }); KV[K] = { aliases: [al(E.pat, 'pat.manager@grayco-cs.com')] }; await asked(); const h = W.button(W.mailTo('pat.manager@grayco-cs.com')[0]); let g = await W.open(h); eq(g.code, 200, g.page.slice(-300)); eq((await W.press(h, { act: 'answer', text: ANS })).code, 200); eq(W.sp('questions', 'q1').answeredBy, 'Pat Manager');
-  KV[K] = { aliases: [al(E.pat, 'desk.two@grayco-cs.com'), al(E.quinn, 'desk.two@grayco-cs.com')] }; MAIL.length = 0; await W.ask(E.A, 'J1', 'q2', Q); yes(!/mail-open/.test(W.button(W.mailTo('desk.two@grayco-cs.com')[0])), 'two people');
-  delete KV[K]; T.gc_staff.splice(T.gc_staff.findIndex(x => x.email === E.pat), 1); MAIL.length = 0; await W.ask(E.A, 'J1', 'q3', Q); W.mailTo(E.pat).forEach(m => yes(!/mail-open/.test(W.button(m)), 'not on the staff list'));
+await t('an estimator whose sign-in address is another name for the mailbox: it opens for the estimator; two people behind one mailbox, or nobody on the staff list: today\'s link', async () => {
+  const K = W.mod('_lib/mailcenter').SET_KEY, al = (a, m) => ({ address: a, kind: 'alias', mailbox: m }); KV[K] = { aliases: [al(E.eve, 'eve.est@grayco-cs.com')] }; await asked(); const h = W.button(W.mailTo('eve.est@grayco-cs.com')[0]); let g = await W.open(h); eq(g.code, 200, g.page.slice(-300)); eq((await W.press(h, { act: 'answer', text: ANS })).code, 200); eq(W.sp('questions', 'q1').answeredBy, 'Eve Estimator');
+  KV[K] = { aliases: [al(E.eve, 'desk.two@grayco-cs.com'), al(E.quinn, 'desk.two@grayco-cs.com')] }; MAIL.length = 0; await W.ask(E.A, 'J1', 'q2', Q); yes(!/mail-open/.test(W.button(W.mailTo('desk.two@grayco-cs.com')[0])), 'two people');
+  delete KV[K]; T.gc_staff.splice(T.gc_staff.findIndex(x => x.email === E.eve), 1); MAIL.length = 0; await W.ask(E.A, 'J1', 'q3', Q); W.mailTo(E.eve).forEach(m => yes(!/mail-open/.test(W.button(m)), 'not on the staff list'));
 });
 await t('after 14 days the button on the page goes to that very item in the CRM', async () => {
   await asked(); const h = link(E.pat); W.clock.forward(15 * 864e5); const g = await W.open(h); refused(g); yes(g.page.includes('https://crm.grayco-cs.com/?bidjob=J1&amp;bidtab=qa&amp;bidq=q1'), g.page.slice(-400)); yes(!/bidjob/.test((await W.open(h.slice(0, -2) + 'zz')).page), 'a made-up address');

@@ -42,9 +42,10 @@ function dueBills(list, nowMs, done){
 async function subBillEsc(opts){
   opts = opts || {};
   const C = D.core(), nowMs = opts.now != null ? +opts.now : D.now(), at = new Date(nowMs).toISOString();
-  const kv = await C.kvRead(['gc_sub_approvals', ESC_KEY]);
+  const kv = await C.kvRead(['gc_sub_approvals', ESC_KEY, 'gc_apx_decided_approvals']);
+  const gone = require('./apprclear.js').gone(arr(kv.gc_apx_decided_approvals));   /* patch BIDASK: a card deleted for the team moves nobody */
   const doneRows = arr(kv[ESC_KEY]), done = {}; doneRows.forEach(function(x){ done[s(x.id)] = 1; });
-  const due = dueBills(kv.gc_sub_approvals, nowMs, done);
+  const due = dueBills(kv.gc_sub_approvals, nowMs, done).filter(function(a){ return !gone('sub:' + billId(a), 'sub', a); });
   if (!due.length) return { ok: true, moved: 0 };
   await A.loadStaff();
   let data = {}; try { data = await C.crmData(true); } catch (e) {}
