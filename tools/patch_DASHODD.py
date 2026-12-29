@@ -8,6 +8,7 @@ not come at all. Now their place is a part of the Dashboard page and they are dr
   * DASHYEAR: the year picker is back at the top right of the company Dashboard (patch FIVENUM had taken it away); it is the one year for the job list and
     every tab; the second picker in the tab row is gone.
   * Speed: overhead jobs, the job page's money and "costs to confirm" are looked up once for a list of jobs (same answers).
+  * One record with something else where a word belongs took the whole page away: the Dashboard's own lists are read safely too.
   * The five boxes: each number on its own as well (tools/fivenum_tail.js).
 Tests: tools/tests/test_DASHODD.mjs. Idempotent: a second run says "already patched"; a changed tools copy is put in again."""
 import os, sys
@@ -59,6 +60,23 @@ function costs(pid, X){
     bills: o ? { total:r2(o.totals.late+o.totals.thisFri), late:o.totals.late, n:o.all.filter(function(x){ return x.when==='late'||x.when==='thisFri'; }).length } : null };""", """  return { owed:t(function(){ var ar=computeAR(); return { total:ar.totals.all, n:ar.rows.length }; }), collected:t(function(){ var rev=pnlRows(monthR(),{basis:'cash'}).rev; return { total:sum(rev), n:rev.length }; }),
     losing:t(function(){ return { n:computeJobs({from:'',to:''},{pm:''}).rows.filter(function(r){ return r.losing; }).length }; }),
     bills: EXTRA.loadedAt ? t(function(){ var o=computeOut(); return { total:r2(o.totals.late+o.totals.thisFri), late:o.totals.late, n:o.all.filter(function(x){ return x.when==='late'||x.when==='thisFri'; }).length }; }) : null };""")
+M2 = '/* patch DASHODD: read safely */'
+if M2 not in t:   # a record where a word is expected (a name, a customer, a status) stopped the whole page ("Something went wrong"): the Dashboard reads its lists safely
+    i = t.index('vu=()=>{const _cWt=(window._gcCoOwnJobs||(x=>x))(Wt),'); j = t.index('},To=({title:g,desc:te,items:H,', i); v = t[i:j]
+    def two(a, b, n=1):
+        global v
+        if v.count(a) != n: sys.exit('DASHODD: %d of: %s' % (v.count(a), a[:120]))
+        v = v.replace(a, b)
+    two('_cWt=(window._gcCoOwnJobs||(x=>x))(Wt),', '_cWt=(window._gcCoOwnJobs||(x=>x))(_sw(Wt)),')
+    two('Ba.filter(_i=>window._gcCo.pass(_i,"inv")):Ba,', '_sw(Ba).filter(_i=>window._gcCo.pass(_i,"inv")):_sw(Ba),')
+    two('Ea.filter(_i=>window._gcCo.pass(_i,"inv")):Ea;', '_sw(Ea).filter(_i=>window._gcCo.pass(_i,"inv")):_sw(Ea);')
+    two('=kn.filter(', '=_sw(kn).filter('); two('=la.filter(', '=_sw(la).filter(', 3); two('_gcHomeDup.deskList(la,vo,_days)', '_gcHomeDup.deskList(_sw(la),vo,_days)')
+    # the same list when every record is as it should be; else a copy with words (the saved records are not touched)
+    v = v.replace('vu=()=>{const ', 'vu=()=>{const _sw=function(L){' + M2 + 'if(!Array.isArray(L))return[];var C=window.__GC_DSAFE__||(window.__GC_DSAFE__=new WeakMap()),R=C.get(L);if(R)return R;'
+        'var K=["name","client","pm","status","title","desc","time","date","by","assignee","type","recvDate","paidDate","autoPO"],W=function(v){try{if(Array.isArray(v))return v.filter(function(x){return x!=null&&typeof x!=="object"}).join(", ");var x=v.name||v.label||v.title||v.email||"";return typeof x==="object"?"":String(x)}catch(e){return""}},O=null;'
+        'for(var i=0;i<L.length;i++){var r=L[i],n=null;if(!r||typeof r!=="object"){O=O||L.slice(0,i);continue}for(var k=0;k<K.length;k++){var f=K[k],x=r[f];if(x!=null&&typeof x!=="string"&&(typeof x==="object"||f!=="time")){n=n||Object.assign({},r);n[f]=typeof x==="object"?W(x):f==="date"||f==="recvDate"||f==="paidDate"?"":String(x)}}if(n)O=O||L.slice(0,i);if(O)O.push(n||r)}'
+        'R=O||L;C.set(L,R);return R},', 1)
+    t = t[:i] + v + t[j:]
 block('<script id="gc-patch-dashviews">', rd(os.path.join(H, 'dashviews.js')).strip('\n'))
 block('<script id="gc-patch-fivenum">', '<script id="gc-patch-fivenum">\n' + rd(os.path.join(H, 'fivenum_tail.js')).rstrip('\n') + '\n</script>')
 if t == t0: print('DASHODD: already patched'); sys.exit(0)

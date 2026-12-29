@@ -15,6 +15,13 @@ gen = subprocess.check_output([sys.executable, os.path.join(H, 'patch_BOOTWATCH.
 assert 'gc-upd-line' in gen and '</script' not in gen.lower()
 HEAD = '<script type="text/plain" id="gc-bw-late">\n'; assert t.count(HEAD) == 1
 i = t.index(HEAD) + len(HEAD); j = t.index('</script>', i)
-if t[i:j].rstrip('\n') == gen.rstrip('\n'): print('UPDSOON: already patched'); sys.exit(0)
+OLD = '  localStorage.setItem("grayco_view", "dashboard");\n'
+NEW = """  var to = null; try { to = JSON.parse(sessionStorage.getItem('gc_upd_to') || 'null'); sessionStorage.removeItem('gc_upd_to'); } catch (e) {}   /* patch UPDSOON: after an update he is on the page he tapped */
+  localStorage.setItem("grayco_view", to && /^\\w{2,40}$/.test(to.v || '') && Date.now() - to.at < 300000 ? to.v : "dashboard");
+"""
+done = t[i:j].rstrip('\n') == gen.rstrip('\n') and NEW in t
+if done: print('UPDSOON: already patched'); sys.exit(0)
 t = t[:i] + gen + '\n' + t[j:]
+if NEW not in t:
+    assert t.count(OLD) == 1; t = t.replace(OLD, NEW)
 open(P + '.tmp', 'w', encoding='utf-8', errors='surrogateescape', newline='').write(t); os.replace(P + '.tmp', P); print('UPDSOON: patched')

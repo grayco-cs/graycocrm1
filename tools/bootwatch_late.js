@@ -88,6 +88,7 @@
     var go = false, reload = function(){
       if (go) return; if (soft && openWork()) { updating = false; del(HEAL_K); del('gc_bw_heal_for'); sched(CFG.tick); return; }
       go = true;
+      try { if (B.soon) sessionStorage.setItem('gc_upd_to', JSON.stringify({ v: s(get('grayco_view')), at: Date.now() })); } catch (e) {}   /* patch UPDSOON: the page he tapped (every start goes to the Dashboard otherwise) */
       W.__GC_USER_WANTS_RELOAD__ = true;   /* a person asked: the CRM's reload guard lets it through */
       try { var bu = bust(LIVE.v); if (bu) { W.location.replace(bu); return; } } catch (e) {}   /* patch STALEAPP: a new address (?gcv=) — no cache can answer with the old page */
       try { if (typeof W._gcReloadNow === 'function') W._gcReloadNow(); else W.location.reload(); } catch (e) { try { W.location.reload(); } catch (x) {} }
