@@ -22,9 +22,10 @@ try {
   if (WHO === 'phone') { const okTile = await c.ev(() => !!(window._gcRoleApps || window._setView)); ok(okTile, 'the phone can open it'); await H.waitFor(c, () => document.querySelector('#_gcJobPick.gc-fh') ? 1 : 0, null, 30000); await H.sleep(3000);   /* he sees Home first (the CRM opens it by itself after the start) */ await c.ev(() => { document.documentElement.classList.contains('_fieldmode') && window._gcFieldExit && window._gcFieldExit(); window._gcAcctBoard.open(''); }); }
   else { await H.waitFor(c, () => { const b = [...document.querySelectorAll('aside button,nav button,button,a')].find(e => /^\W*Projects$/.test(e.textContent.trim())); if (b) b.click(); return b ? 1 : 0; }, null, 20000);
     await H.waitFor(c, () => { const b = [...document.querySelectorAll('#root button')].find(e => /^\d+\s*🔨\s*Active$/.test(e.textContent.trim())); if (b) b.click(); return b ? 1 : 0; }, null, 20000); }
-  ok(await H.waitFor(c, () => document.querySelector('#root tr[data-pid="P_A"] [data-abs-line]') ? 1 : 0, null, 15000), 'the accounts stand in Projects → Active');
-  const names = await c.ev(() => [...[...document.querySelectorAll('#root tr[data-pid]')].filter(r => r.querySelector('[data-abs-line]')).map(r => r.querySelector('td:nth-child(2) b'))].map(e => e.textContent)); ok(WHO === 'pm' ? names.length === 1 : names.length === 2, WHO === 'pm' ? 'a PM sees only their own account' : 'every account is listed', names);
-  await pg.locator('#root tr[data-pid="P_A"] td:nth-child(2) b').first().click();
+  const ROW = WHO === 'phone' ? '#_gcJobPick ._jpItem[data-id]' : '#root tr[data-pid]', ONE = WHO === 'phone' ? '#_gcJobPick [data-id="P_A"]' : '#root tr[data-pid="P_A"]';   /* a phone: the app's Jobs list */
+  ok(await H.waitFor(c, q => document.querySelector(q + ' [data-abs-line]') ? 1 : 0, ONE, 15000), 'the accounts stand in the list');
+  const names = await c.ev(q => [...document.querySelectorAll(q)].filter(r => r.querySelector('[data-abs-line]')).map(r => r.innerText.slice(0, 40)), ROW); ok(WHO === 'pm' ? names.length === 1 : names.length === 2, WHO === 'pm' ? 'a PM sees only their own account' : 'every account is listed', names);
+  await pg.locator(ONE + (WHO === 'phone' ? '' : ' td:nth-child(2) b')).first().click();
   const add = async (u, t, p, po) => { await pg.fill('[data-a="unit"]', u); await pg.fill('[data-a="title"]', t); await pg.fill('[data-a="price"]', p); await pg.fill('[data-a="custPo"]', po); await pg.press('[data-a="custPo"]', 'Enter'); };
   await pg.selectOption('[data-a="status"]', 'done');
   await add('4B', 'Replace kitchen faucet', '240', '8841'); await add('12', 'Patch drywall', '180', '8842'); await add('Bldg C', 'Fix stair light', '95.50', '');

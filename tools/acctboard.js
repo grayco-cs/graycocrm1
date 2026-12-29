@@ -113,6 +113,7 @@ function paint(){
   S.sig = sig(); el.innerHTML = '<div class="gcab">' + (p ? acctHtml(p) : newHtml()) + '</div>';
   if (!S.clear) [].forEach.call(el.querySelectorAll('[data-a],[data-n]'), function(x){ var v = keep[(x.hasAttribute('data-a') ? 'a' : 'n') + (x.getAttribute('data-a') || x.getAttribute('data-n'))]; if (v != null) x.value = v; });
   S.clear = false;
+  if (S.top) { S.top = false; for (var x = el; x; x = x.parentElement) if (x.scrollTop) x.scrollTop = 0; }   /* he came from far down the list: the page begins at its top */
   if (S.hi && S.hiGo && p) { S.hiGo = false; var hr = [].filter.call(el.querySelectorAll('[data-ab-wo]'), function(x){ return x.getAttribute('data-ab-wo') === S.hi; })[0]; if (hr) hr.scrollIntoView({ block: 'center' }); }
 }
 function say(ok, t){ S.msg = [ok, t]; paint(); }
@@ -248,11 +249,13 @@ function key(){ var e = ''; try { e = low(W.__GC_AUTH__ && W.__GC_AUTH__.email &
 function shown(){ try { return JSON.parse(W.localStorage.getItem(key()) || '{}') || {}; } catch (e) { return {}; } }
 function toggle(pid){ var m = shown(); if (m[pid]) delete m[pid]; else m[pid] = 1; try { W.localStorage.setItem(key(), JSON.stringify(m)); } catch (e) {} }
 
+var FC = typeof WeakMap === 'function' ? new WeakMap() : null;
 function newest(p){ var q = A().proj(p.id); return q && s(q.savedAt || q.updatedAt) > s(p.savedAt || p.updatedAt) ? q : p; }
 function sees(p){ return canSee() && !AJ().gone(p) && A().can(p); }
 /* "Running account · 2 small jobs open · 1 done, not invoiced": who sees no invoices reads the first half; what they owe only where amounts stand and for who sees them */
 function lineOf(p, owe){
-  var q = newest(p), f = facts(q, invBy()), t = 'Running account · ' + (f.open || 'no') + ' small job' + (f.open === 1 ? '' : 's') + ' open';
+  var q = newest(p), by = invBy(), c = FC && FC.get(q), f = c && c.by === by ? c.f : facts(q, by), t = 'Running account · ' + (f.open || 'no') + ' small job' + (f.open === 1 ? '' : 's') + ' open';
+  if (FC && f !== (c && c.f)) FC.set(q, { by: by, f: f });   /* the list is drawn often: worked out once per change */
   if (!sees(p)) return { t: t, o: '' }; return { t: t + (f.ready ? ' · ' + f.ready + ' done, not invoiced' : ''), o: owe && f.owed > 0 ? 'they owe ' + usd(f.owed) : '' };
 }
 /* the open small jobs a PM asked to see, as things to look at and open: never a record, never counted */
@@ -323,7 +326,7 @@ function phoneCss(){
     Q + '.gc-abs-new{display:flex;justify-content:flex-end;margin:0 0 10px}' + Q + '.gc-abs-new button{min-height:44px;padding:0 14px;border:1px solid #cbd5e1;border-radius:12px;background:#fff;color:#1f2937;font:600 14px Inter,Arial,sans-serif;cursor:pointer}';
   (D.head || D.documentElement).appendChild(c);
 }
-function openAt(pid, add, wo){ S.last = ''; S.pid = s(pid); S.adding = !!add; S.show = 'open'; S.tick = {}; S.pay = null; S.msg = null; S.clear = true; S.hi = s(wo); S.hiGo = !!S.hi; S.go = true; offHome(); if (W._setView) W._setView('accts'); if (S.el && S.el.isConnected) { S.go = false; S.nav = nav(); paint(); } if (S.hi) return; try { W.scrollTo(0, 0); if (S.el) S.el.scrollIntoView(); } catch (e) {} }
+function openAt(pid, add, wo){ S.last = ''; S.pid = s(pid); S.adding = !!add; S.show = 'open'; S.tick = {}; S.pay = null; S.msg = null; S.clear = true; S.hi = s(wo); S.hiGo = !!S.hi; S.go = S.top = true; offHome(); if (W._setView) W._setView('accts'); if (S.el && S.el.isConnected) { S.go = false; S.nav = nav(); paint(); } }
 
 W._gcAcctCanSee = canSee;
 W._gcAcctBoard = {

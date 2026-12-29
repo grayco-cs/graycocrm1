@@ -36,7 +36,7 @@ try {
   if (WHO === 'big') {
     await desk(); await press('Projects$', 'aside nav button'); await sleep(3000); const ms = [];
     for (let i = 0; i < 6; i++) { await press('^\\d+ ?🏢 ?All(incl|$)'); await sleep(2500); ms.push(await c.ev(() => new Promise(z => { const b = [...document.querySelectorAll('#root button')].find(e => /^\d+\s*🔨\s*Active$/.test(e.textContent.trim())), t = performance.now(); b.click(); requestAnimationFrame(() => setTimeout(() => z(Math.round(performance.now() - t)), 0)); }))); await sleep(1500); }
-    const own = await c.ev(() => { const B = window._gcAcctBoard; if (!B.touches) return null; const a = window._crm.projects.filter(p => p.acctJob), t = performance.now(); for (let i = 0; i < 20; i++) { B.invs(window._crm.invs.slice()); a.forEach(p => B.touches({ ...p })); } return Math.round((performance.now() - t) / 2) / 10; });
+    const own = await c.ev(() => { const B = window._gcAcctBoard; if (!B.touches) return null; const a = window._crm.projects.filter(p => p.acctJob), t = performance.now(); for (let i = 0; i < 20; i++) { B.invs((window._crm.invs || window._crm.invoices || []).slice()); a.forEach(p => B.touches({ ...p })); } return Math.round((performance.now() - t) / 2) / 10; });
     const t = await T(), mid = ms.slice().sort((a, b) => a - b)[3]; console.log('  TIMES Active, ms:', ms.join(' '), ' middle', mid, ' the accounts alone, everything read anew, ms', JSON.stringify(own)); await shot('1');
     ok(mid < (+process.env.BIGMS || 1500), '300 jobs: Active opens without a wait', ms);
     if (!BASE) { ok(t.tile.Active === 240 && t.tile.All === 300 && t.ids.split(',').length === 100 && new Set(t.ids.split(',')).size === 100, 'an account is counted once; it draws 100 at a time', [t.tile, t.ids.split(',').length]); ok(own < 60, 'the accounts take a moment only', own);
@@ -49,7 +49,7 @@ try {
     await desk(); const small = WHO === 'office'; await active(); await list(); let t = await T(); await shot('1');
     ok(t.ids === 'P_A,P_B,P_K,P_Q,P_R' && t.tile.Active === 5 && t.tile.Completed === 4, 'one row per account; finished, archived and lost ones are not in Active', t); ok(/\$777\.25/.test(t.line.P_A) && !t.line.P_K && !t.small && !t.tog, 'what they owe is right; no small jobs here, and no button for them', t);
     await press('^\\d+ ?✅ ?Completed$'); await sleep(1200); t = await T(); ok(/P_E/.test(t.ids) && /P_F/.test(t.ids) && /\$66\.10/.test(t.line.P_E || '') && !/owe/.test(t.line.P_F), 'Completed lists the finished accounts, and which one still owes', t);
-    await press('^\\d+ ?🏢 ?All(incl|$)'); await sleep(3500); t = await T(); ok(['P_A', 'P_B', 'P_E', 'P_F', 'P_Q'].every(x => t.ids.split(',').filter(y => y === x).length === 1), 'All lists each account once', t);
+    await press('^\\d+ ?🏢 ?All(incl|$)'); await sleep(3500); t = await c.ev(() => [...document.querySelectorAll('#root table tbody tr[data-pid]')].map(r => r.dataset.pid));   /* finished ones are folded there */ ok(['P_A', 'P_B', 'P_E', 'P_F', 'P_Q'].every(x => t.filter(y => y === x).length === 1), 'All lists each account once', t);
     if (!small) {
       /* the find box */
       await active(); await list(); const f = pg.locator('#root input[placeholder^="Find any job"]').first(); await f.click(); await pg.keyboard.type('oaks', { delay: 60 }); await sleep(4500); await shot('2');
@@ -74,7 +74,7 @@ try {
       await pg.fill('.gcab [data-a="title"]', 'Fix gate'); await pg.fill('.gcab [data-a="price"]', '50'); await pg.click('.gcab [data-ab="add"]'); await pg.click('.gcab [data-ab="back"]'); await press('Dashboard$', 'aside nav button'); await sleep(5000); t = await T(); ok(t.view === 'dashboard', 'back, then Dashboard at once: he stays there', t);
     }
   } else {
-    await press('Jobs$', '#gc-fh-tabs button'); await sleep(2500); await shot('1');
+    if (K === 'super') { await sleep(2500); await c.ev(() => { window.__gcFhAll = true; window._gcJobPicker(); }); } /* his bar has no Jobs button: his list of all jobs */ else await press('Jobs$', '#gc-fh-tabs button'); await sleep(2500); await shot('1');
     const see = () => c.ev(() => { const o = document.getElementById('_gcJobPick'), it = o ? [...o.querySelectorAll('._jpItem')] : [], a = o && o.querySelector('[data-id="P_A"]'); return { order: it.map(b => b.getAttribute('data-id') || b.getAttribute('data-gc-sj')).join(), line: a && a.querySelector('[data-abs-line]') ? a.querySelector('[data-abs-line]').innerText : '', tog: o ? [...o.querySelectorAll('[data-abs-tog]')].map(b => b.innerText + Math.round(b.getBoundingClientRect().height)).join() : '', add: o ? o.querySelectorAll('[data-abs="new"]').length : 0, small: o ? [...o.querySelectorAll('[data-gc-sj]')].map(b => b.innerText.replace(/\s+/g, ' ')) : [], money: o ? /\$\s?\d/.test(o.innerText) : null, wide: document.documentElement.scrollWidth - innerWidth, here: document.body.innerText.slice(0, 300) }; });
     let p = await see();
     if (K === 'pm') { ok(/P_A/.test(p.order) && !/P_B|WO-/.test(p.order) && p.add === 1 && /1 small job open · 1 done, not invoiced$/.test(p.line) && /^Show small jobs(4[4-9]|5\d),/.test(p.tog + ','), 'a PM\'s phone: his own accounts are cards among his jobs, never another PM\'s; Show small jobs is off', p);

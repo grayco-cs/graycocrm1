@@ -138,7 +138,7 @@ function meNow(){
   var name = s(u && u.name) || (!em || low(m && m.email) === em ? s(m && m.name) : '');
   return em || name ? { name: name, email: em } : null;
 }
-function sig(p){ try { return JSON.stringify(p, function(k, v){ return k && (k === 'gcTouch' || /At$/.test(k) || k.charAt(0) === '_') ? undefined : v; }); } catch (e) { return ''; } }
+function sig(p){ try { return JSON.stringify(p, function(k, v){ return k && (k === 'gcTouch' || /At$/.test(k) || k.charAt(0) === '_' || (this.sourceSetBy === 'auto' && /^(leadSource|commissionSource|sourceSetBy)$/.test(k))) ? undefined : v; }); } catch (e) { return ''; } }   /* patch ACCTSEC: the source the CRM fills in by itself is nobody's change */
 var ST = { stamped: 0, skippedBulk: 0, seen: 0, last: null };
 function stamp(p, me){
   var at = new Date().toISOString(), k = me.email || low(me.name), g = p.gcTouch && typeof p.gcTouch === 'object' ? p.gcTouch : {};
