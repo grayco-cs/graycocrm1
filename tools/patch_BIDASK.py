@@ -133,6 +133,67 @@ if '__GC_PATCH_BIDASK2__' not in src:
     rep("(k.sfKind === 'matreq' ? '🧱 Approve", "(k.sfKind === 'matreq' && m.sf && m.sf.ask ? '🧱 Answer it in 🏗 Bid portal → 📂 Manage → 💬 Q&amp;A' : k.sfKind === 'matreq' ? '🧱 Approve")
     i = src.index('<script id="gc-patch-qa">')
     src = src[:i] + '<script id="gc-patch-bidask2">\n' + read('tools', 'bidask_block.js').strip('\n') + '\n</script>\n' + src[i:]
+if '__GC_PATCH_APPRIMP__' not in src:
+    did.append('important / routine, mass approve')
+    # the count: Important only (badge, menus, To-Do, page), the groups stay whole
+    rep("""memo = window._gcApprovalSet(); return memo; }""", """memo = window._gcApprovalSet(); if (window._gcApprSlim && window._gcApprSlim.split) memo = window._gcApprSlim.split(memo);   /* __GC_PATCH_APPRIMP__: total = Important only */ return memo; }""")
+    rep("""var _set = W._gcApprovalSet ? W._gcApprovalSet(st) : null; if (_set)""", """var _set = W._gcApprovalSet ? W._gcApprovalSet(st) : null; if (_set && W._gcApprSlim && W._gcApprSlim.split) _set = W._gcApprSlim.split(_set);   /* APPRIMP */ if (_set)""")
+    rep("""var set = window._gcApprovalSet(); var d = set.total - (c.appr || 0);""", """var set = window._gcApprovalSet(); if (window._gcApprSlim && window._gcApprSlim.split) set = window._gcApprSlim.split(set);   /* APPRIMP */ var d = set.total - (c.appr || 0);""")
+    rep("""try { v = W._gcApprovalSet ? W._gcApprovalSet() : null; } catch (e) { warn(e); } setMemo""", """try { v = W._gcApprovalSet ? W._gcApprovalSet() : null; if (v && W._gcApprSlim && W._gcApprSlim.split) v = W._gcApprSlim.split(v);   /* APPRIMP */ } catch (e) { warn(e); } setMemo""")
+    rep("""  if (set && set.groups) Object.keys(set.groups).forEach(function(g){ arr(set.groups[g]).forEach(function(x){ var t = s(x.title) || g;""", """  if (set && W._gcApprSlim && W._gcApprSlim.split) set = W._gcApprSlim.split(set);
+  if (set && set.groups) Object.keys(set.groups).forEach(function(g){ arr(set.groups[g]).forEach(function(x){ if (set.split && !W._gcApprSlim.impId(x.id)) return;   /* APPRIMP: this short list shows what is counted */ var t = s(x.title) || g;""")
+    # the chip: a routine card is never red, whatever its age
+    rep("""  r = r || {}; var now = Date.now(), x = rawFor(r) || {}, m = x.meta || {}, kind = low(r.kind || x.kind), title = s(r.title || x.title);
+""", """  r = r || {}; var now = Date.now(), x = rawFor(r) || {}, m = x.meta || {}, kind = low(r.kind || x.kind), title = s(r.title || x.title);
+  if (window._gcApprSlim && window._gcApprSlim.imp && !window._gcApprSlim.imp(r, x)) return { t: 2, why: '' };   /* APPRIMP: routine by its kind; its age never makes it red */
+""")
+    rep("""  return { t: 2, why: '' };
+}
+function sortRows(l){""", """  return { t: window._gcApprSlim && window._gcApprSlim.imp ? 1 : 2, why: '' };
+}
+function sortRows(l){""")
+    rep("""  return '<div class="gcao-line"><span class="gcao-chip ' + T[0] + '">'""", """  if (t.t === 2) return isNew(r) ? '<div class="gcao-line"><span class="gcao-new">🆕 new</span></div>' : '';   /* APPRIMP: the section says it is routine */
+  return '<div class="gcao-line"><span class="gcao-chip ' + T[0] + '">'""")
+    # the page: Select, the box per card, the bar
+    rep("""function rowHtml(r, now, where){
+""", """function isImp(r){ return !(W._gcApprSlim && W._gcApprSlim.imp) || W._gcApprSlim.imp(r); }   /* APPRIMP */
+function rowHtml(r, now, where){
+  if (r.escalated && !isImp(r)) r = Object.assign({}, r, { escalated: false, clock: '', step: 'me', waits: 'the owners or the office' });   /* APPRIMP: a routine card is not raised for its age */
+""")
+    a = src.index("    + (where === 'tab' && afTick(r) ? '<label class=\"apx-sel\">"); b = src.index('\n', a)
+    src = src[:a] + "    + (where === 'tab' && W._gcApprMass ? W._gcApprMass.tickHtml(r) : '')   /* APPRIMP */" + src[b:]
+    a = src.index("  if (list.some(afTick)) h += '<div class=\"apx-bulk\">'"); b = src.index("  var lim = UI.lim || 25;", a)
+    src = src[:a] + "  if (W._gcApprMass && list.length) h += '<div data-am-bar=\"apx-b\">' + W._gcApprMass.barHtml('apx-b') + '</div>';   /* APPRIMP: Select → Approve n · Clear n · Delete n */\n" + src[b:]
+    rep("""  var me = rows.filter(function(r){ return r.mine && !PEND[r.key]; }).length;""", """  var me = rows.filter(function(r){ return r.mine && !PEND[r.key] && isImp(r); }).length;""")
+    rep("""  if (sc.preview) n = B.rows.filter(function(r){ return r.mine; }).length;
+  var mine = sortRows(B.rows.filter(function(r){ return r.mine && (withQueue || r.src !== 'queue'); }));""", """  if (sc.preview) n = B.rows.filter(function(r){ return r.mine && isImp(r); }).length;
+  var mine = sortRows(B.rows.filter(function(r){ return r.mine && isImp(r) && (withQueue || r.src !== 'queue'); }));   /* APPRIMP */""")
+    rep("""function pendCount(){ return Object.keys(PEND).length; }""", """function pendCount(){ return Object.keys(PEND).filter(function(k){ return isImp(PEND[k].r); }).length; }   /* APPRIMP: only what is in the count */""")
+    rep("""function toast(msg){ try { var t = D.createElement('div'); t.setAttribute('data-gc-keep', '1'); t.className = 'apx-toast';""", """var MASS = false;   /* APPRIMP: a mass approve says it once, at the end */
+function toast(msg){ if (MASS) return; try { var t = D.createElement('div'); t.setAttribute('data-gc-keep', '1'); t.className = 'apx-toast';""")
+    rep("""  DONE[r.key] = { r: r, ok: ok || !!al, al: al, at: Date.now() };
+  if (ok || al) goneNow(r.key);   /* patch APPRCOUNT */""", """  if (!MASS) DONE[r.key] = { r: r, ok: ok || !!al, al: al, at: Date.now() };
+  if (ok || al) goneNow(r.key);   /* patch APPRCOUNT */""")
+    rep("""  later(function(){ delete DONE[r.key]; paintSoon(); }, 3500);
+  fresh(); paintSoon();
+""", """  if (MASS) { fresh(); return; }   /* APPRIMP */
+  later(function(){ delete DONE[r.key]; paintSoon(); }, 3500);
+  fresh(); paintSoon();
+""")
+    rep("""l = build().rows; for (var i = 0; i < l.length; i++) if (N(l[i].key) === k || (l[i].drop && N(l[i].drop) === k)) return l[i]; return null; },   /* BIDASK */""", """l = build().rows; if (RIX.l !== l) { RIX = { l: l, m: {} }; for (var i = l.length - 1; i >= 0; i--) { if (l[i].drop) RIX.m[N(l[i].drop)] = l[i]; RIX.m[N(l[i].key)] = l[i]; } } return RIX.m[k] || null; },   /* BIDASK · APPRIMP: an index, 300 cards */
+  busy: function(k){ return !!(PEND[k] || DONE[k]); }, asg: function(r){ return afAsg(r) ? afDefault(r) || true : ''; }, needsDoc: adBlock, mass: function(on){ MASS = !!on; if (!MASS) { fresh(); paintSoon(); try { if (W.__GC_REFRESH_UI__) later(W.__GC_REFRESH_UI__, 150); } catch (e) {} } },
+  commit: function(r){ var v; if (!r || !r.approve || PEND[r.key] || DONE[r.key]) return Promise.resolve(false); try { v = r.approve.f(); } catch (e) { warn(e); v = false; } return Promise.resolve(v).then(function(x){ finish(r, x); return x; }, function(){ finish(r, false); return false; }); },   /* APPRIMP: the card's own approve, its answer given back */""")
+    rep("""function build(){
+  if (buildMemo""", """var RIX = { l: null, m: {} };
+function build(){
+  if (buildMemo""")
+    rep("""Object.keys(DPEND).join(','), W._gcApprClear ? W._gcApprClear.ver() : '');   /* BIDASK */""", """Object.keys(DPEND).join(','), W._gcApprClear ? W._gcApprClear.ver() : '', W._gcApprMass ? W._gcApprMass.ver() : '');   /* BIDASK · APPRIMP */""")
+    # "Approve all routine": reminders to customers and waiver requests to subs in one tap. Owner: never mass e-mail or text anyone.
+    a = src.index("function routine(){ return mine().filter(function(x){ return x && ROUTINE[x.kind]"); b = src.index('\n', a)
+    src = src[:a] + "function routine(){ return []; }   /* APPRIMP (owner 12/29): these go to customers and subs; never in one tap. One at a time on Approvals. */" + src[b:]
+    i = src.index('<script id="gc-patch-apprslim">')
+    src = src[:i] + '<script id="gc-patch-apprmass">\n' + read('tools', 'apprmass_block.js').strip('\n') + '\n</script>\n' + src[i:]
+block('gc-patch-apprmass', 'tools', 'apprmass_block.js')
 block('gc-patch-bidask2', 'tools', 'bidask_block.js')
 block('gc-patch-apprclear-core', 'netlify', 'functions', '_lib', 'apprclear.js'); block('gc-patch-apprclear3', 'tools', 'apprclear_block.js')
 block('gc-patch-apprslim', 'tools', 'apprslim_block.js'); block('gc-patch-apprphonesec', 'tools', 'apprphonesec_block.js')

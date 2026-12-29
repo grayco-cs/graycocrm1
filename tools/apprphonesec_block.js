@@ -37,7 +37,7 @@ var OID = new WeakMap(), ON = 0; function oid(o){ if (!o || typeof o !== 'object
 
 /* ── what is waiting ── */
 function sig(set){
-  var p = [set.total, set.tip, W._gcAp2Cards.sig(), txtLen('gc_sub_approvals'), txtLen('gc_expense_approvals'), txtLen('gc_email_queue'), oid(crm().projects), oid(crm().invoices), W._gcApprClear ? W._gcApprClear.ver() : ''];   /* BIDASK */
+  var p = [set.total, set.tip, W._gcAp2Cards.sig(), txtLen('gc_sub_approvals'), txtLen('gc_expense_approvals'), txtLen('gc_email_queue'), oid(crm().projects), oid(crm().invoices), W._gcApprClear ? W._gcApprClear.ver() : '', W._gcApprMass ? W._gcApprMass.ver() : '', set.routineN];   /* BIDASK · APPRIMP */
   Object.keys(set.groups || {}).forEach(function(g){ arr(set.groups[g]).forEach(function(e){ p.push(e && e.id, e && e.title, e && e.sub); }); });
   return p.join('|');
 }
@@ -47,10 +47,10 @@ function build(set, sg){
   var X = W._gcApprSlim.sections(es);   /* { only: [{ type, label, rows }], shared, over, overLine, away } — apprslim-core's */
   function row(c){ var k = s(c.key), n = 2, b = k; while (seen[k]) k = b + '~' + n++; seen[k] = 1; return by[k] = { k: k, id: s(c.id), e: c.e || null, c: c }; }   /* the same id twice is counted twice, so it is listed twice */
   function secOf(name, gs){ return arr(gs).map(function(g){ return { id: name + ':' + g.type, type: g.type, label: g.label, rows: g.rows.map(row) }; }); }
-  var m = { sig: sg, by: by, set: set, only: secOf('only', X.only), shared: secOf('shared', X.shared), over: null, away: null };
+  var m = { sig: sg, by: by, set: set, only: secOf('only', X.only), shared: secOf('shared', X.shared), routine: secOf('routine', X.routine), over: null, away: null };   /* APPRIMP */
   if (X.overLine) m.over = { id: 'over', label: X.overLine, one: true, rows: X.over.map(function(c){ return row(Object.assign({}, c, { key: 'o~' + c.key, id: c.key })); }) };
   /* still waiting but not in this person's count (with the job's PM or the office, on a finished job …): never dropped, in one closed group at the end */
-  var have = {}; [m.only, m.shared, m.over ? [m.over] : []].forEach(function(l){ l.forEach(function(g){ g.rows.forEach(function(r){ have[nid(r.id)] = 1; }); }); });
+  var have = {}; [m.only, m.shared, m.routine, m.over ? [m.over] : []].forEach(function(l){ l.forEach(function(g){ g.rows.forEach(function(r){ have[nid(r.id)] = 1; }); }); });
   var aw = arr(X.away).filter(function(c){ return !have[nid(c.key)]; }); aw.forEach(function(c){ have[nid(c.key)] = 1; });
   try { arr(P && P.F.rest && P.F.rest()).forEach(function(x){ var ids = x.ids.map(s).filter(Boolean); if (!ids.length || ids.some(function(i){ return have[nid(x.k + ':' + i)]; })) return; ids.forEach(function(i){ have[nid(x.k + ':' + i)] = 1; });
     aw.push({ key: x.k + ':' + ids[0], kind: '', title: s(x.t), pid: s(x.pid), pm: s(x.pm), since: +x.at || Date.parse(x.at || '') || 0 }); }); } catch (e) { warn(e); }
@@ -110,10 +110,12 @@ function drawCards(g, G, X, left){
     if (c.__h !== h && !typing(c)) { c.__h = h; c.innerHTML = h; try { cardWire(c, r, X); } catch (e) { warn(e); } }
     else if (c.__one) c.__one[0] = r.e || c.__one[0];
     if (W._gcApprClear) { try { W._gcApprClear.phoneBar(c, r.id, r.e, r.c); } catch (e) { warn(e); } }   /* BIDASK: Open · Clear · Delete */
+    if (W._gcApprMass) { try { W._gcApprMass.phoneTick(c, W._gcApprMass.on() && g.id !== 'away' ? W._gcApprClear.row(r.id, r.e, r.c) : null); } catch (e) { warn(e); } }   /* APPRIMP */
     want.push(c);
   }
-  if (W._gcApprClear && /^(only|shared):/.test(g.id) && !S.q) {   /* BIDASK: 3 or more of a kind: Clear all · Delete all */
-    var ga = W._gcApprClear.groupHtml('ph:' + g.id, g.rows.map(function(r){ return W._gcApprClear.row(r.id, r.e, r.c); }), 'gc-aw-b');
+  var AM = W._gcApprMass, amOn = !!(AM && AM.on());   /* APPRIMP: Select → a box per card, Select all per type */
+  if (W._gcApprClear && /^(only|shared|routine):/.test(g.id) && !S.q) {   /* BIDASK: 3 or more of a kind: Clear all · Delete all */
+    var gr = g.rows.map(function(r){ return W._gcApprClear.row(r.id, r.e, r.c); }), ga = amOn ? AM.secHtml('ph:' + g.id, gr, 'gc-aw-b') : W._gcApprClear.groupHtml('ph:' + g.id, gr, 'gc-aw-b');
     if (ga) { if (!G.all) G.all = el('div', 'gc-aw-gb'); if (G.all.__h !== ga) { G.all.__h = ga; G.all.innerHTML = ga; } want.unshift(G.all); }
   }
   for (var i = 0; i < n; i++) put(g.rows[i]);
@@ -146,6 +148,14 @@ function section(id, title, sub, gs, X, left){
   sync(C.box, nodes); return C.node;
 }
 
+/* Routine (n): closed to start; its types are closed too */
+function routSec(gs, X, left){
+  var R = P.rout, n = count(gs), op = S.q ? true : !!S.open.routine;
+  if (!R) { R = P.rout = { node: el('div', 'aps-rs') }; R.node.setAttribute('data-aps-sec', 'routine'); R.h = el('button', 'aps-rh'); R.h.type = 'button'; R.h.setAttribute('data-aps-rout', '1'); R.h.appendChild(el('span', 'aps-car')); R.t = el('span', 'aps-gl'); R.h.appendChild(R.t); R.s = el('small', '', 'Records, photo links, documents, posts. Not in the count.'); R.h.appendChild(R.s); R.box = el('div', 'aps-rb'); R.node.appendChild(R.h); R.node.appendChild(R.box); }
+  set(R.t, 'Routine (' + n + ')'); R.h.setAttribute('aria-expanded', op ? 'true' : 'false');
+  sync(R.box, op ? gs.map(function(g){ var nd = group(g, X, left && left.n); if (left) left.n = Math.max(0, left.n - P.g[g.id].drawn); return nd; }) : []);
+  return R.node;
+}
 /* ── the search: name, address, PO, who, how much ── */
 function hay(r, X){
   if (r.h) return r.h;
@@ -157,16 +167,18 @@ function finder(q, X){ var w = low(q).replace(/^#/, '').split(/\s+/).filter(Bool
 
 function paint(){
   var p = live(); if (!p || !MOD) return;
-  p.kept = null; var t0 = performance.now(), m = MOD, X = recs(), only = m.only, shared = m.shared, over = m.over, away = m.away, left = null;
+  p.kept = null; var t0 = performance.now(), m = MOD, X = recs(), only = m.only, shared = m.shared, rout = m.routine, over = m.over, away = m.away, left = null;
   if (!S.touched) S.def = m.set.total <= FEW;   /* few: open. Settled with the first tap, so approving one never opens the rest */
-  if (S.q) { var f = finder(S.q, X), cut = function(gs){ return gs.map(function(g){ return Object.assign({}, g, { rows: g.rows.filter(f) }); }).filter(function(g){ return g.rows.length; }); }; only = cut(only); shared = cut(shared); over = over && cut([over])[0]; away = away && cut([away])[0]; left = { n: PAGE }; }
+  if (S.q) { var f = finder(S.q, X), cut = function(gs){ return gs.map(function(g){ return Object.assign({}, g, { rows: g.rows.filter(f) }); }).filter(function(g){ return g.rows.length; }); }; only = cut(only); shared = cut(shared); rout = cut(rout); over = over && cut([over])[0]; away = away && cut([away])[0]; left = { n: PAGE }; }
   var sh = (over ? [over] : []).concat(shared); if (away) sh = sh.concat([Object.assign({}, away, { uncounted: true })]);
   var admin = false; try { admin = p.F.admin(); } catch (e) {}
   var secs = [];
-  if (S.q) { var nf = count(only) + count(shared) + (over ? over.rows.length : 0) + (away ? away.rows.length : 0); set(p.found, nf ? nf + ' found' : 'Nothing matches “' + S.q + '”.'); } p.found.style.display = S.q ? '' : 'none';
+  if (S.q) { var nf = count(only) + count(shared) + count(rout) + (over ? over.rows.length : 0) + (away ? away.rows.length : 0); set(p.found, nf ? nf + ' found' : 'Nothing matches “' + S.q + '”.'); } p.found.style.display = S.q ? '' : 'none';
+  p.imp.style.display = !S.q && m.set.total ? '' : 'none'; set(p.impN, m.set.total);
   if (!S.q && !m.set.total) { secs.push(p.done); }
   if (!S.q && m.set.total || only.length) secs.push(section('only', 'Only you', admin ? 'only you (an owner / admin) decide these' : 'only you decide these', only, X, left));
   if (sh.length) secs.push(section('shared', 'Shared', 'others may decide these too', sh, X, left));
+  if (rout.length) secs.push(routSec(rout, X, left));   /* APPRIMP: one closed section, not in the count */
   var src = S.q ? null : p.F.src.count(); if (src && src.n) { var gs = { id: 'setup:src', label: 'Jobs still need a source', n: src.n, key: src.key, rows: [] }; var ss = section('setup', 'Setup & records', 'nothing to approve here', [gs], X); secs.push(ss); }
   if (W._gcApprClear && !S.q) { var dh = W._gcApprClear.deletedHtml(); if (dh) { if (!p.del) p.del = el('div'); if (p.del.__h !== dh) { p.del.__h = dh; p.del.innerHTML = dh; } secs.push(p.del); } }   /* BIDASK: Deleted (n) */
   sync(p.secs, secs);
@@ -188,7 +200,8 @@ function refresh(force){
   } catch (e) { warn(e); }
   return true;
 }
-function head(st){ var h = P.pill, t = st.total + ' to approve' + (st.tip ? ' — ' + st.tip : ''); set(h, t); h.setAttribute('data-gc-appr-total', String(st.total)); h.style.display = st.total ? '' : 'none'; routine(); }
+function head(st){ var h = P.pill, t = st.total + ' to approve' + (st.tip ? ' — ' + st.tip : ''); set(h, t); if (W._gcApprMass) { var mh = W._gcApprMass.barHtml('gc-aw-b'); if (P.mass.__h !== mh || P.mass.innerHTML === '') { P.mass.__h = mh; P.mass.innerHTML = mh; } P.mass.style.display = st.total || st.routineN ? '' : 'none'; var pb = P.ov.querySelector(':scope > .gc-pu-bar'); P.mass.style.top = (pb ? pb.offsetHeight : 0) + 'px'; }   /* APPRIMP */
+  h.setAttribute('data-gc-appr-total', String(st.total)); h.style.display = st.total ? '' : 'none'; routine(); }
 function routine(){   /* "✅ All routine (N)": patch AUTO-DIGEST's own list and window */
   var n = 0, A = W._gcAutoDigest; try { n = A && typeof A.routine === 'function' ? arr(A.routine()).length : 0; } catch (e) {}
   var b = P.bar.querySelector('[data-gc-routine]'); if (!n) { if (b) b.remove(); return; }
@@ -209,10 +222,11 @@ function mount(ov, card, F){
   P.bar.appendChild(q); P.bar.appendChild(P.hist);
   P.chips = el('div', 'aps-chips'); P.chips.setAttribute('role', 'group'); P.chips.setAttribute('aria-label', 'Kinds of approvals');
   P.found = el('div', 'aps-found'); P.found.setAttribute('data-aps-found', '1'); P.found.setAttribute('role', 'status'); P.found.style.display = 'none';
+  P.mass = el('div'); P.mass.setAttribute('data-am-bar', 'gc-aw-b'); P.imp = el('div', 'aps-imp', 'Important '); P.impN = el('b'); P.imp.appendChild(P.impN);   /* APPRIMP */
   P.secs = el('div', 'aps-secs'); P.secs.setAttribute('data-gc-appr-other-box', '');
-  P.done = el('div', 'aps-none aps-all', '✓ You\'re all caught up!');
+  P.done = el('div', 'aps-none aps-all', '✓ You\'re all caught up! Nothing important is waiting.');
   var x = el('button', 'aps-close', 'Close'); x.type = 'button'; x.onclick = function(){ ov.remove(); };
-  [t, i, P.pill, P.bar, P.chips, P.found, P.secs, x].forEach(function(n){ card.appendChild(n); });
+  [t, i, P.pill, P.bar, P.chips, P.found, P.mass, P.imp, P.secs, x].forEach(function(n){ card.appendChild(n); });
   card.addEventListener('click', tap); q.addEventListener('input', typed); card.addEventListener('pointerdown', fillSel, true); card.addEventListener('touchstart', fillSel, { capture: true, passive: true }); card.addEventListener('focusin', fillSel, true);
   refresh(true);
 }
@@ -223,6 +237,7 @@ function toggle(id, v){ S.touched = true; if (S.q) { if (v) delete S.shut[id]; e
 function tap(ev){
   var t = ev.target; if (!t || !t.closest || !live()) return; var b;
   if ((b = t.closest('.aps-gh'))) { var id = b.parentElement.getAttribute('data-aps-g'); toggle(id, !isOpen(id)); paint(); return; }
+  if ((b = t.closest('[data-aps-rout]'))) { if (!S.q) { S.open.routine = !S.open.routine; paint(); } return; }   /* APPRIMP */
   if ((b = t.closest('[data-aps-more]'))) { var g = b.getAttribute('data-aps-more'); S.touched = true; if (S.q) { S.q = ''; P.q.value = ''; S.open[g] = true; } S.lim[g] = (S.lim[g] || PAGE) + PAGE; paint(); return; }
   if ((b = t.closest('[data-aps-chip]'))) { var k = b.getAttribute('data-aps-chip'), first = null; ['only', 'shared'].forEach(function(n){ var i = n + ':' + k; if (MOD && MOD[n].some(function(x){ return x.id === i; })) { toggle(i, true); first = first || i; } }); paint(); if (first && P.g[first]) bring(P.g[first].node); return; }
 }
@@ -231,8 +246,8 @@ function bring(n){ var o = P.ov, bar = o.querySelector(':scope > .gc-pu-bar'), t
 function reveal(sel){
   var m = /\[data-(sub|inv|email)="((?:[^"\\]|\\.)*)"\]/.exec(s(sel)); if (!m || !live()) return false; refresh(); if (!MOD) return false;
   var want = m[2].replace(/\\(.)/g, '$1'), X = recs(), k = { sub: 'sub', inv: 'inv', email: 'eq' }[m[1]], hit = null;
-  MOD.only.concat(MOD.shared, MOD.over || [], MOD.away || []).forEach(function(g){ g.rows.forEach(function(r, i){ if (hit) return; var a = recOf(r, X); if (a && a.k === k && (s(a.x.invId) === want || s(a.x.id) === want)) hit = { g: g, i: i }; }); });
-  if (!hit) return false; S.q = ''; P.q.value = ''; toggle(hit.g.id, true); S.lim[hit.g.id] = Math.max(PAGE, Math.ceil((hit.i + 1) / PAGE) * PAGE); paint(); return true;
+  MOD.only.concat(MOD.shared, MOD.routine, MOD.over || [], MOD.away || []).forEach(function(g){ g.rows.forEach(function(r, i){ if (hit) return; var a = recOf(r, X); if (a && a.k === k && (s(a.x.invId) === want || s(a.x.id) === want)) hit = { g: g, i: i }; }); });
+  if (!hit) return false; if (/^routine:/.test(hit.g.id)) S.open.routine = true; S.q = ''; P.q.value = ''; toggle(hit.g.id, true); S.lim[hit.g.id] = Math.max(PAGE, Math.ceil((hit.i + 1) / PAGE) * PAGE); paint(); return true;
 }
 W.addEventListener('gc-approvals-changed', function(){ if (live()) refresh(); });
 
@@ -249,6 +264,7 @@ function css(){
     + '.aps-gl{flex:1 1 auto;min-width:0}.aps-gn{flex:none;min-width:28px;padding:3px 9px;box-sizing:border-box;border-radius:999px;background:#dcfce7;color:#166534;font-size:14px;text-align:center}'
     + '.aps-gh[aria-expanded="true"]{border-bottom:1px solid #e2e8f0;background:#f8fafc}.aps-gb{background:#f8fafc}.aps-gb:not(:empty){padding:8px 8px 1px}.aps-over{border-color:#fde68a}.aps-over .aps-gh{background:#fffbeb;color:#92400e;font-size:14px}'
     + '.aps-c{contain:layout style}[data-aps-g="away"] .aps-gn,[data-aps-g="setup:src"] .aps-gn{background:#e2e8f0;color:#475569}'
+    + '.aps-imp{font:800 19px Inter,-apple-system,Arial,sans-serif;color:#0f172a;margin:2px 2px 6px}.aps-imp b{display:inline-block;min-width:28px;padding:2px 9px;box-sizing:border-box;border-radius:999px;background:#16a34a;color:#fff;font-size:15px;text-align:center}.aps-rs{border:1px solid #cbd5e1;border-radius:12px;background:#fff;margin:0 0 14px;overflow:hidden}.aps-rh{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;width:100%;min-height:54px;padding:10px 12px;border:0;background:#fff;color:#1f2937;text-align:left;font:700 16px/1.3 Inter,-apple-system,Arial,sans-serif;cursor:pointer}.aps-rh small{flex:1 1 100%;padding-left:23px;font-weight:400;font-size:13px;color:#475569}.aps-rh[aria-expanded="true"] .aps-car{transform:rotate(45deg)}.aps-rb:not(:empty){padding:8px 8px 1px;border-top:1px solid #e2e8f0}'
     + '.aps-more{display:block;width:100%;min-height:46px;margin:0 0 8px;border:1px dashed #16a34a;border-radius:10px;background:#fff;color:#14532d;font:800 14px Inter,-apple-system,Arial,sans-serif}'
     + '.aps-ex button{display:block;width:100%;min-height:42px;margin:0 0 8px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#0f172a;font:700 13.5px Inter,-apple-system,Arial,sans-serif}'
     + '.aps-none{padding:12px;border:1px dashed #cbd5e1;border-radius:12px;color:#475569;text-align:center;font:600 13.5px Inter,-apple-system,Arial,sans-serif}.aps-all{padding:28px;margin:0 0 14px;color:#166534;background:#f0fdf4;border-color:#86efac;font-size:15px}'

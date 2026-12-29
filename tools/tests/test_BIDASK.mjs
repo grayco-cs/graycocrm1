@@ -13,7 +13,7 @@ const q = (id, kind, title, x) => Object.assign({ id, kind, title, jobId: 'P1', 
 H.resetCloud();
 H.cset('users', [{ id: 'u1', name: 'Demo Owner', email: ADM, role: 'Admin', payType: 'owner', active: true }, { id: 'u2', name: 'Demo Owner Two', email: ADM2, role: 'Admin', payType: 'owner', active: true }]);
 H.cset('projects', [{ id: 'P1', name: 'Made Up Kitchen', client: 'Pat Example', address: '100 Example St', autoPO: 'T100', pm: 'Demo Owner', status: 'Active', commissionSource: 'company', createdAt: ago(900), updatedAt: ago(50) }]);
-H.cset('gc_approval_queue', [q('a1', 'weekly_update', 'Weekly update for Pat Example'), q('a2', 'thank_you', 'Thank-you e-mail to Pat Example'), q('a3', 'next_steps', 'Next steps for Pat Example')]);
+H.cset('gc_approval_queue', [q('a1', 'final_invoice', 'Final invoice for Pat Example'), q('a2', 'lead_first_contact', 'First e-mail to Pat Example'), q('a3', 'payment_reminder', 'Payment reminder for Pat Example')]);
 H.cset('invs', [1, 2, 3].map(i => ({ id: 'SI' + i, type: 'sub', pid: 'P1', sub: 'Sample Sub ' + i + ' LLC', amt: 500 + i, status: 'received', createdAt: ago(20) })));
 H.cset('gc_sub_approvals', [1, 2, 3].map(i => ({ id: 'invId:SI' + i, invId: 'SI' + i, amt: 500 + i, pid: 'P1', sub: 'Sample Sub ' + i + ' LLC', desc: 'Framing labor', pmName: 'Demo Owner', status: 'pending_pm', matched: true, createdAt: Date.now() - 20 * 36e5, updatedAt: ago(20) })));
 const JOB = { id: 'J1', title: T1, status: 'open', visibility: 'public', due: '', invited: 2, bids: 0, plans: 0, openReq: 1, openAsk: 2, reqSince: ago(96), pmName: 'Demo Pm', crmProjectId: '' }, OPS = [];

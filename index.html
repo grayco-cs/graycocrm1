@@ -163130,7 +163130,7 @@ function counts(st){
     if (g.dueCls === 'over') c.over++; else if (g.dueCls === 'today') c.today++; else if (g.dueCls === 'week') c.week++;
     if (g.mine) c.mine++;
   });
-  try { var _set = W._gcApprovalSet ? W._gcApprovalSet(st) : null; if (_set) { c.appr = _set.total; c.apprSet = _set; } } catch (e) {}
+  try { var _set = W._gcApprovalSet ? W._gcApprovalSet(st) : null; if (_set && W._gcApprSlim && W._gcApprSlim.split) _set = W._gcApprSlim.split(_set);   /* APPRIMP */ if (_set) { c.appr = _set.total; c.apprSet = _set; } } catch (e) {}
   c.apprRows = apprRows; c.todos = Math.max(0, c.total - apprRows);   /* patch TODOPERF: the menu badge */
   ownTab(st.items, c);   /* patch LEADBADGE */
   c.now = c.appr + c.over + c.today;
@@ -183115,7 +183115,7 @@ try { console.log('[GC] ✅ Approvals: Open · Clear · Delete (patch APPRCLEAR3
      the panel are painted from the same numbers in the same second */
   var memo = null;
   function current(){ var ttl = 800; try { var q = window.__gcQuiet; if (q && q.idleMs && q.idleMs() > 3000) ttl = 2500; } catch (e) {}   /* SYNCCPU (APPRMEMO) */
-    if (memo && Date.now() - memo.at < ttl) return memo; memo = window._gcApprovalSet(); return memo; }
+    if (memo && Date.now() - memo.at < ttl) return memo; memo = window._gcApprovalSet(); if (window._gcApprSlim && window._gcApprSlim.split) memo = window._gcApprSlim.split(memo);   /* __GC_PATCH_APPRIMP__: total = Important only */ return memo; }
   window._gcApprovalSetFresh = function(){ memo = null; };   /* patch APPRCOUNT */
   window._gcApprovalCurrent = function(){ return current(); };   /* patch APPRSYNC */
   function chipSync(set){
@@ -183742,7 +183742,7 @@ console.log('[GC] Jobs stay put: a failed cloud read changes nothing, 5xx backs 
     var c0 = T.counts;
     var w3 = function(){
       var c = c0.apply(this, arguments);
-      try { if (c && typeof window._gcApprovalSet === 'function') { var set = window._gcApprovalSet(); var d = set.total - (c.appr || 0); c.appr = set.total; c.apprSet = set; if (typeof c.now === 'number') c.now += d; } } catch (e) {}
+      try { if (c && typeof window._gcApprovalSet === 'function') { var set = window._gcApprovalSet(); if (window._gcApprSlim && window._gcApprSlim.split) set = window._gcApprSlim.split(set);   /* APPRIMP */ var d = set.total - (c.appr || 0); c.appr = set.total; c.apprSet = set; if (typeof c.now === 'number') c.now += d; } } catch (e) {}
       return c;
     };
     w3.__gcDD = true; T.counts = w3;
@@ -189502,7 +189502,8 @@ function lsList(k){ try { var v = JSON.parse(localStorage.getItem(k) || '[]'); r
 function view(){ try { return localStorage.getItem('grayco_view') || ''; } catch (e) { return ''; } }
 function call(name){ var f = W[name]; if (typeof f !== 'function') return false; try { f.apply(W, Array.prototype.slice.call(arguments, 1)); } catch (e) { warn(e); } return true; }
 function warn(e){ try { console.warn('[GC APX]', e && e.message || e); } catch (x) {} }
-function toast(msg){ try { var t = D.createElement('div'); t.setAttribute('data-gc-keep', '1'); t.className = 'apx-toast'; t.textContent = msg; D.body.appendChild(t); later(function(){ t.remove(); }, 4200); } catch (e) {} }
+var MASS = false;   /* APPRIMP: a mass approve says it once, at the end */
+function toast(msg){ if (MASS) return; try { var t = D.createElement('div'); t.setAttribute('data-gc-keep', '1'); t.className = 'apx-toast'; t.textContent = msg; D.body.appendChild(t); later(function(){ t.remove(); }, 4200); } catch (e) {} }
 var H = 3600e3, ESC_MS = 24 * H;
 
 /* ── the data ─────────────────────────────────────────────────────────────── */
@@ -189558,7 +189559,7 @@ var QMEMO = null;   /* APPRFAST2: one read of the queue per paint (300 ms) */
 function queue(){ if (QMEMO && Date.now() - QMEMO.at < 300) return QMEMO.v; var v = []; try { var c = W._gcCustApprovals ? W._gcCustApprovals() : null; v = arr(c && c.all); } catch (e) { v = []; } QMEMO = { at: Date.now(), v: v }; return v; }
 function ap2Mine(){ try { return arr(W._gcAp2Items && W._gcAp2Items()); } catch (e) { return []; } }
 var setMemo = null;   /* one read of the set per half second for the pin, the tab and the badge together */
-function theSet(){ if (setMemo && Date.now() - setMemo.at < 500) return setMemo.v; var v = null; try { v = W._gcApprovalSet ? W._gcApprovalSet() : null; } catch (e) { warn(e); } setMemo = { at: Date.now(), v: v }; return v; }
+function theSet(){ if (setMemo && Date.now() - setMemo.at < 500) return setMemo.v; var v = null; try { v = W._gcApprovalSet ? W._gcApprovalSet() : null; if (v && W._gcApprSlim && W._gcApprSlim.split) v = W._gcApprSlim.split(v);   /* APPRIMP */ } catch (e) { warn(e); } setMemo = { at: Date.now(), v: v }; return v; }
 function fresh(){ setMemo = null; buildMemo = null; QMEMO = null; }   /* APPRFAST2 */
 function subs(){ return lsList('gc_sub_approvals'); }   /* read only (gate fix_11 de-duplicates whenever the set is read) */
 function emailQ(){ return lsList('gc_email_queue'); }
@@ -189667,6 +189668,7 @@ function cssq(v){ return String(v).replace(/["\\]/g, '\\$&'); }
 var buildMemo = null;
 var UIONLY = 0;   /* patch APXOPEN: a repaint for the deny box alone reuses the cards already built */
 function paintBox(){ UIONLY = 1; try { if (view() === 'approvals') drawTab(true); pinRoots(); } catch (e) { warn(e); } UIONLY = 0; }
+var RIX = { l: null, m: {} };
 function build(){
   if (buildMemo && (UIONLY || Date.now() - buildMemo.at < 500)) return buildMemo.v;
   var v = build0(); buildMemo = { at: Date.now(), v: v }; return v;
@@ -190343,13 +190345,14 @@ function when(v){ var t = typeof v === 'number' ? v : Date.parse(v || ''); if (!
    leaves. Something that goes to a customer (portal, e-mail / text, an admin invoice sign-off) asks once inside the
    card ("This sends it to …") — still no other screen. 📍 Job: pick or change the job on expense / sub-invoice cards. */
 var PEND = {}, DONE = {}, CONF = {}, PICK = { key: '', q: '' }, SEL = {}, BULK = 0;
-function pendCount(){ return Object.keys(PEND).length; }
+function pendCount(){ return Object.keys(PEND).filter(function(k){ return isImp(PEND[k].r); }).length; }   /* APPRIMP: only what is in the count */
 function finish(r, res){
   var ok = res !== false && !(res && res.ok === false);
   var al = !ok && res && res.alreadySay ? s(res.alreadySay) : '';   /* patch APPRCLEAR: someone else decided it — it leaves, quietly */
-  DONE[r.key] = { r: r, ok: ok || !!al, al: al, at: Date.now() };
+  if (!MASS) DONE[r.key] = { r: r, ok: ok || !!al, al: al, at: Date.now() };
   if (ok || al) goneNow(r.key);   /* patch APPRCOUNT */
   if (ok) { try { if (W._gcAwayAudit) W._gcAwayAudit(r, 'approved'); } catch (e) {} }   /* patch AWAY: the approval audit (who / when / device) */
+  if (MASS) { fresh(); return; }   /* APPRIMP */
   later(function(){ delete DONE[r.key]; paintSoon(); }, 3500);
   fresh(); paintSoon();
   try { if (W.__GC_REFRESH_UI__) later(W.__GC_REFRESH_UI__, 150); } catch (e) {}
@@ -191109,9 +191112,11 @@ function apdtRecs(r){
 W._gcApprDetailsInfo = function(k){ var r = rowByKey(s(k)); return r ? { row: r, info: apdtRecs(r) } : null; };
 W._gcApprDetailsPaint = function(){ paintBox(); };
 W._gcApprDoc = { docs: function(key){ return adDocs(adRowFor(key)); }, open: adOpen, attach: adAttach, settings: adSettings, save: adSave, lineDocs: function(k, id){ return adLineDocs(k, id); } };
+function isImp(r){ return !(W._gcApprSlim && W._gcApprSlim.imp) || W._gcApprSlim.imp(r); }   /* APPRIMP */
 function rowHtml(r, now, where){
+  if (r.escalated && !isImp(r)) r = Object.assign({}, r, { escalated: false, clock: '', step: 'me', waits: 'the owners or the office' });   /* APPRIMP: a routine card is not raised for its age */
   return '<div class="apx-row' + (r.escalated ? ' esc' : '') + (r.mine ? ' mine' : '') + (PEND[r.key] || DONE[r.key] ? ' done' : '') + '" data-k="' + esc(r.key) + '"' + (MNHL.k === r.key && Date.now() < MNHL.until ? ' data-apx-hl="1" style="outline:3px solid #6366f1;outline-offset:2px"' : '') + '>'   /* patch APPRMENTION: the card a mention opened */
-    + (where === 'tab' && afTick(r) ? '<label class="apx-sel"><input type="checkbox" data-apx-sel="' + esc(r.key) + '"' + (SEL[r.key] ? ' checked' : '') + '> Select' + (afAsg(r) ? (afDefault(r) ? ' — assign to ' + esc(afDefault(r)) : ' — you pick who') : '') + '</label>' : '')   /* patch ASSIGNFIX B */
+    + (where === 'tab' && W._gcApprMass ? W._gcApprMass.tickHtml(r) : '')   /* APPRIMP */
     + (W._gcApprovalChip ? W._gcApprovalChip(r) : '')   /* patch APPRORDER */
     + '<div class="apx-t">' + r.icon + ' <span class="apx-kl">' + esc(r.kindL) + '</span> · ' + esc(r.title) + '</div>'
     + (r.job ? '<div class="apx-j">🏗 ' + esc(r.job) + '</div>' : '')
@@ -191145,7 +191150,7 @@ function openJob(pid){
 function sortRows(l){ if (W._gcApprovalSort) { try { return W._gcApprovalSort(l); } catch (e) { warn(e); } } return l.slice().sort(function(a, b){ return (b.escalated - a.escalated) || ((a.since || 9e15) - (b.since || 9e15)); }); }   /* patch APPRORDER */
 
 function chipsFor(sc, rows){
-  var me = rows.filter(function(r){ return r.mine && !PEND[r.key]; }).length;   /* patch APPRCOUNT: the same N as the badge */
+  var me = rows.filter(function(r){ return r.mine && !PEND[r.key] && isImp(r); }).length;   /* patch APPRCOUNT: the same N as the badge */
   var c = [['', sc.preview ? 'Waiting on ' + (sc.kind === 'pm' ? (sc.pm || 'the PM') : 'the office') : 'Waiting on me', me]];
   if (sc.kind === 'admin') c.push(['pm', 'Waiting on a PM', rows.filter(function(r){ return r.step === 'pm'; }).length]);
   if (sc.kind === 'pm') c.push(['admin', 'Waiting on Owner 1 or Owner 2', rows.filter(function(r){ return r.step === 'admin' || r.step === 'sending'; }).length]);
@@ -191197,10 +191202,7 @@ function tabHtml(){
     + '<select data-apx="kind">' + opt('', 'Every kind', UI.kind) + Object.keys(kinds).sort().map(function(k){ return opt(k, k, UI.kind); }).join('') + '</select>'
     + (sc.kind === 'admin' ? '<select data-apx="pm">' + opt('', 'Every PM', UI.pm) + Object.keys(pms).sort().map(function(k){ return opt(k, k, UI.pm); }).join('') + '</select>' : '')
     + (UI.job || UI.kind || UI.pm ? '<button type="button" class="apx-b op" data-apx-clear="1">Clear</button>' : '') + '</div>';
-  if (list.some(afTick)) h += '<div class="apx-bulk">'   /* patch ASSIGNFIX B */
-    + (BULK ? '<span>Approve <b>' + selN + '</b> item' + (selN === 1 ? '' : 's') + '? Nothing that goes to a customer is sent without its own look.</span>' + afBulkNote() + '<button type="button" class="apx-b go" data-apx-bulk="yes">✅ Yes, approve ' + selN + '</button><button type="button" class="apx-b op" data-apx-bulk="no">Cancel</button>'
-      : '<button type="button" class="apx-b op" data-apx-bulk="routine">☐ Select all routine (' + routineN + ')</button>' + (selN ? '<button type="button" class="apx-b op" data-apx-bulk="none">Clear (' + selN + ')</button>' : '') + '<button type="button" class="apx-b go" data-apx-bulk="ask"' + (selN ? '' : ' disabled') + '>✅ Approve selected (' + selN + ')</button>')
-    + '</div>';
+  if (W._gcApprMass && list.length) h += '<div data-am-bar="apx-b">' + W._gcApprMass.barHtml('apx-b') + '</div>';   /* APPRIMP: Select → Approve n · Clear n · Delete n */
   var lim = UI.lim || 25;   /* patch TODOPERF: the first 25, then "Show more" */
   var slimL = '', slimH = ''; try { if (!UI.f && !UI.job && !UI.kind && !UI.pm && W._gcApprSlim && W._gcApprSlim.on()) slimH = W._gcApprSlim.tabHtml(sc, rows, list, now, function(r){ return rowHtml(r, now, 'tab'); }, lim); } catch (e) { warn(e); slimH = ''; }   /* patch APPRSLIM: Only you / Shared, a group per type */
   if (!slimH && list.length) { try { if (W._gcApprSlim && W._gcApprSlim.listHtml) slimL = W._gcApprSlim.listHtml(UI.f || 'x', list, function(r){ return rowHtml(r, now, 'tab'); }, lim); } catch (e) { warn(e); slimL = ''; } }   /* patch APPRPHONESEC: All, Waiting on a PM …: a group per type */
@@ -191223,8 +191225,8 @@ var PIN_MAX = 5;
 function pinHtml(withQueue){
   var B = build(), sc = B.scope, now = B.now;
   var set = theSet(), n = set ? set.total : B.rows.filter(function(r){ return r.mine; }).length;
-  if (sc.preview) n = B.rows.filter(function(r){ return r.mine; }).length;
-  var mine = sortRows(B.rows.filter(function(r){ return r.mine && (withQueue || r.src !== 'queue'); }));
+  if (sc.preview) n = B.rows.filter(function(r){ return r.mine && isImp(r); }).length;
+  var mine = sortRows(B.rows.filter(function(r){ return r.mine && isImp(r) && (withQueue || r.src !== 'queue'); }));   /* APPRIMP */
   n = Math.max(0, n - pendCount());   /* patch INLINEAPPR */
   Object.keys(DONE).forEach(function(k){ var d = DONE[k]; if (d && d.r && d.r.mine && (withQueue || d.r.src !== 'queue') && !mine.some(function(x){ return x.key === k; })) mine.unshift(d.r); });
   var poN = sc.kind === 'office' ? pmOptN(B.rows) : 0, poH = poN ? '<div class="apx-pin-n apx-pin-po"><button type="button" class="apx-lnk" data-apx-pmopt="1">👷 PM approvals (' + poN + ') — waiting on PMs, optional for you ›</button></div>' : '';   /* patch APOFFICE2 */
@@ -191370,7 +191372,7 @@ function dataSig(){
   var st = theSet(); if (st && st.groups) { parts.push(st.total); Object.keys(st.groups).forEach(function(g){ arr(st.groups[g]).forEach(function(e){ parts.push(s(e && e.id)); }); }); }
   ['projects', 'invoices', 'leads', 'users', 'expenses', 'changeOrders'].forEach(function(k){ parts.push(lfp(crm()[k])); });   /* the content, not the list object (a sync hands a new list with the same rows) */
   ['gc_sub_approvals', 'gc_office_tasks', 'gc_expense_approvals', 'gc_email_queue', 'gc_apx_denies'].forEach(function(k){ var v = ''; try { v = localStorage.getItem(k) || ''; } catch (e) {} parts.push(v.length + ':' + v.slice(-64)); });
-  parts.push(Object.keys(GONE).join(','), Object.keys(DPEND).join(','), W._gcApprClear ? W._gcApprClear.ver() : '');   /* BIDASK */
+  parts.push(Object.keys(GONE).join(','), Object.keys(DPEND).join(','), W._gcApprClear ? W._gcApprClear.ver() : '', W._gcApprMass ? W._gcApprMass.ver() : '');   /* BIDASK · APPRIMP */
   return parts.join('|');
 }
 /* APPRFAST2: patch the mount card by card — a card whose HTML did not change keeps its node */
@@ -191564,7 +191566,9 @@ css.textContent = ''
 W._gcAPX = { rows: function(){ return build().rows.map(function(r){ return { key: r.key, src: r.src, kind: r.kindL, title: r.title, job: r.job, pid: r.pid, step: r.step, waits: r.waits, mine: r.mine, escalated: r.escalated, amount: r.amount, approve: !!r.approve, doc: !!r.doc, pmOpt: !!r.pmOpt }; }); },
   state: function(){ var B = build(), set = theSet(); return { scope: B.scope, mine: B.rows.filter(function(r){ return r.mine; }).length, total: B.rows.length, setTotal: set ? set.total : null, ui: UI }; },
   open: open, lite: function(x, now){ return { kindL: kindLabel(x.kind), title: s(x.title) || (kindLabel(x.kind) + (x.to ? ' to ' + s(x.to) : '')), escalated: escalatedQ(x, now), chain: arr(x.approvals).length > 1, since: Date.parse((x.step === 'admin' ? x.adminSince : '') || x.createdAt || x.updatedAt || 0) || 0 }; },   /* patch APPRPHONESEC */
-  openOf: openOf, row: function(id){ var N = W._gcApprClearCore.norm, k = N(id), l = build().rows; for (var i = 0; i < l.length; i++) if (N(l[i].key) === k || (l[i].drop && N(l[i].drop) === k)) return l[i]; return null; },   /* BIDASK */
+  openOf: openOf, row: function(id){ var N = W._gcApprClearCore.norm, k = N(id), l = build().rows; if (RIX.l !== l) { RIX = { l: l, m: {} }; for (var i = l.length - 1; i >= 0; i--) { if (l[i].drop) RIX.m[N(l[i].drop)] = l[i]; RIX.m[N(l[i].key)] = l[i]; } } return RIX.m[k] || null; },   /* BIDASK · APPRIMP: an index, 300 cards */
+  busy: function(k){ return !!(PEND[k] || DONE[k]); }, asg: function(r){ return afAsg(r) ? afDefault(r) || true : ''; }, needsDoc: adBlock, mass: function(on){ MASS = !!on; if (!MASS) { fresh(); paintSoon(); try { if (W.__GC_REFRESH_UI__) later(W.__GC_REFRESH_UI__, 150); } catch (e) {} } },
+  commit: function(r){ var v; if (!r || !r.approve || PEND[r.key] || DONE[r.key]) return Promise.resolve(false); try { v = r.approve.f(); } catch (e) { warn(e); v = false; } return Promise.resolve(v).then(function(x){ finish(r, x); return x; }, function(){ finish(r, false); return false; }); },   /* APPRIMP: the card's own approve, its answer given back */
   draw: function(){ fresh(); tick(true); }, recent: function(){ return recent(scope(), Date.now()); }, kindLabel: kindLabel };   /* patch APPRHIST */
 try { console.log('[GC] 📋 Approvals tab + To-Do pin (patch APX): _gcAPX.state()'); } catch (e) {}
 })();
@@ -222953,6 +222957,7 @@ var STAFF_ONLY = /announcement|^mkt|social|news/;
 /* { t: 0 ASAP | 1 Soon | 2 Routine, why } */
 function tierOf(r){
   r = r || {}; var now = Date.now(), x = rawFor(r) || {}, m = x.meta || {}, kind = low(r.kind || x.kind), title = s(r.title || x.title);
+  if (window._gcApprSlim && window._gcApprSlim.imp && !window._gcApprSlim.imp(r, x)) return { t: 2, why: '' };   /* APPRIMP: routine by its kind; its age never makes it red */
   var urg = low(m.urgency || x.urgency);
   if (urg === 'asap' || m.urgent === true || x.urgent === true || arr(x.flags).some(function(f){ return /urgent/i.test(s(f)); })) return { t: 0, why: 'Marked urgent' };
   if (r.escalated || x.escalated) return { t: 0, why: 'Waiting over 24 h — the office can take it' };
@@ -222975,7 +222980,7 @@ function tierOf(r){
   if (kind === 'bid_review') return { t: 1, why: 'Bid with no PDF — not counted until you decide' };   /* patch BIDPDF2 */
   if (kind === 'dup_review') return { t: 2, why: 'Records check' };   /* patch APPROFFICE */
   if ((r.src === 'queue' || x.kind) && !STAFF_ONLY.test(kind) && (CUST.test(kind) || r.src === 'queue')) return { t: 1, why: x.channel === 'sms' ? 'Text to the customer' : /^(crm|invd)$/.test(window._gcCrmOnly ? window._gcCrmOnly(x) : '') ? 'In the CRM — nothing is sent' : 'Goes to the customer' };   /* patch CRMCARD */
-  return { t: 2, why: '' };
+  return { t: window._gcApprSlim && window._gcApprSlim.imp ? 1 : 2, why: '' };
 }
 function sortRows(l){
   var dec = arr(l).map(function(r, i){ var t = tierOf(r); return { r: r, t: t.t, c: createdOf(r, rawFor(r)), i: i }; });
@@ -223005,6 +223010,7 @@ W._gcApprovalIsNew = isNew;
 var TIER = [['t0', '🔴 ASAP'], ['t1', '🟠 Soon'], ['t2', '⚪ Routine']];
 W._gcApprovalChip = function(r){
   var t = tierOf(r), T = TIER[t.t];
+  if (t.t === 2) return isNew(r) ? '<div class="gcao-line"><span class="gcao-new">🆕 new</span></div>' : '';   /* APPRIMP: the section says it is routine */
   return '<div class="gcao-line"><span class="gcao-chip ' + T[0] + '">' + T[1] + (t.why ? ' · ' + esc(t.why) : '') + '</span>' + (isNew(r) ? '<span class="gcao-new">🆕 new</span>' : '') + '</div>';
 };
 try {
@@ -225635,7 +225641,7 @@ var ROUTINE = { payment_reminder: 1, final_reminder: 1, appt_confirm: 1, appt_re
 function s(v){ return v == null ? '' : String(v).trim(); }
 function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
 function mine(){ try { return W._gcAp2Items ? W._gcAp2Items() : []; } catch (e) { return []; } }
-function routine(){ return mine().filter(function(x){ return x && ROUTINE[x.kind] && x.status === 'waiting' && !(W._gcCardSrc && W._gcCardSrc.held({ key: 'ap2:' + s(x.id), src: 'queue', id: s(x.id) })); }); }   /* patch CARDSRC: held cards stay out of Approve all routine */
+function routine(){ return []; }   /* APPRIMP (owner 12/29): these go to customers and subs; never in one tap. One at a time on Approvals. */
 function toast(t){ var d = D.createElement('div'); d.textContent = t; d.style.cssText = 'position:fixed;bottom:80px;left:50%;transform:translateX(-50%);background:#0f2440;color:#fff;padding:10px 16px;border-radius:10px;z-index:2147483600;font:600 14px Arial;max-width:90vw'; D.body.appendChild(d); ST.call(W, function(){ d.remove(); }, 5000); }
 /* 1. the deep link */
 var WANT = '', since = 0;
@@ -227849,7 +227855,8 @@ function apprItems(){
   var set = null; try { set = typeof W._gcApprovalSet === 'function' ? W._gcApprovalSet() : null; } catch (e) {}
   var out = [];
   var GL = { email: 'Customer e-mail', subinv: 'Sub invoice', invsign: 'Invoice to sign off', expense: 'Expense' };
-  if (set && set.groups) Object.keys(set.groups).forEach(function(g){ arr(set.groups[g]).forEach(function(x){ var t = s(x.title) || g; out.push({ id: s(x.id), g: g, title: GL[g] && t.indexOf(GL[g]) !== 0 ? GL[g] + ' · ' + t : t, sub: s(x.sub), at: s(x.at || x.createdAt), urgency: s(x.urgency), act: x.act || null }); }); });
+  if (set && W._gcApprSlim && W._gcApprSlim.split) set = W._gcApprSlim.split(set);
+  if (set && set.groups) Object.keys(set.groups).forEach(function(g){ arr(set.groups[g]).forEach(function(x){ if (set.split && !W._gcApprSlim.impId(x.id)) return;   /* APPRIMP: this short list shows what is counted */ var t = s(x.title) || g; out.push({ id: s(x.id), g: g, title: GL[g] && t.indexOf(GL[g]) !== 0 ? GL[g] + ' · ' + t : t, sub: s(x.sub), at: s(x.at || x.createdAt), urgency: s(x.urgency), act: x.act || null }); }); });
   /* patch APPRORDER's one order (ASAP · Soon · Routine, newest first): each row in its shape, our tier chip from its why */
   try {
     if (typeof W._gcApprovalSort === 'function' && typeof W._gcApprovalTier === 'function') {
@@ -354415,6 +354422,151 @@ W._gcLaunchQuiet = { list: list, open: function(id){ var n = list().filter(funct
 try { console.log('[GC] 🤫 Nothing pops up on open — notices are ✅ Approvals cards (patch LAUNCHQUIET): _gcLaunchQuiet.list()'); } catch (e) {}
 })();
 </script><!-- /LAUNCHQUIET -->
+<script id="gc-patch-apprmass">
+/* __GC_PATCH_APPRMASS__ — ✅ Approvals: "Select" → tick cards, or "Select all" in a section → Approve n · Clear n · Delete n, computer and phone
+   (tools/patch_BIDASK.py; owner 12/29: "can mass approve things too, all in approvals").
+   · One box in the page says first what will happen, in plain words, with the money in all. Then each card goes through its own normal
+     approval, one after the other, with every check it has (pay check, limits, role, already decided). One that can't stays, with the reason.
+   · Never here, no tick box (owner: never mass e-mail or text anyone): anything that goes to a customer or a sub, payroll, contracts and
+     signatures, change orders, awards, bid posting, ads that cost money. Those are decided one at a time.
+   · Nothing is approved twice: one run at a time, and a card is looked up again right before its turn.
+   No timer, no cloud call of its own. Console: _gcApprMass.state() */
+(function(){
+'use strict';
+var W = window, D = document; if (W._gcApprMass) return;
+var ST = W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x != null; }) : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function warn(e){ try { console.warn('[GC APPRMASS]', e && e.message || e); } catch (x) {} }
+function money(n){ return (+n || 0).toLocaleString('en-US', { style: 'currency', currency: 'USD' }); }
+function A(){ return W._gcAPX || {}; }
+var S = { on: false, sel: {}, sec: {}, ask: '', run: null, res: null, v: 0 };
+var Q = { l: null, n: 0, m: {} };
+function raw(id){ var c = null; try { c = W._gcCustApprovals ? W._gcCustApprovals() : null; } catch (e) {} var l = arr(c && c.all); if (Q.src !== (c && c.all) || Q.n !== l.length) { Q = { src: c && c.all, n: l.length, m: {} }; l.forEach(function(x){ Q.m[s(x.id)] = x; }); } return Q.m[s(id)] || null; }
+var NEVER = /payroll|pay_?run|f941|contract|sign|award|bid|p10|spend|budget|campaign|boost|change_order|^co$|co_price|lien|waiver|agreement|refund|payout|invoice|portal|invite|offer_letter|golive|welcome/;
+var NEVER_T = /payroll|contract|to sign|signature|change order|\baward|\bbid\b|lien waiver|refund/;
+/* what this card is in the list of what will happen; '' = one at a time, no tick box */
+function what(r){
+  if (!r || !r.mine || !r.approve || (A().busy && A().busy(r.key))) return '';
+  try { if (W._gcCardSrc && W._gcCardSrc.held(r)) return ''; } catch (e) {}
+  if (r.src === 'sub') return 'sub';
+  if (r.src === 'exp') return 'exp';
+  if (A().asg && A().asg(r)) return 'lead';
+  if (r.src !== 'queue') return '';
+  var x = raw(r.id), k = low(x && x.kind); if (!x || x.status !== 'waiting') return '';
+  if (k === 'dup_review') return 'dup';
+  if (NEVER.test(k)) return '';
+  if (/^(social_post|soc_week)$/.test(k)) return W._gcApprSlim && W._gcApprSlim.imp(r, x) ? '' : 'post';
+  if (NEVER_T.test(low(x.title)) || !W._gcCrmOnly || W._gcCrmOnly(x) !== 'crm') return '';   /* only what changes the CRM and is sent to nobody */
+  return 'crm';
+}
+var CAN = new WeakMap();
+function can(r){ if (!r) return false; var h = CAN.get(r); if (h === undefined) { h = what(r); CAN.set(r, h); } return !!h; }   /* the page's rows are made new whenever anything changed */
+function key(r){ return s(r && r.key); }
+function btn(a, l, c, dis, k){ return '<button type="button" class="' + c + '" data-am="' + a + '"' + (k ? ' data-am-k="' + esc(k) + '"' : '') + (dis ? ' disabled' : '') + '>' + l + '</button>'; }
+function tickHtml(r){ if (!S.on || !can(r)) return ''; return '<label class="gc-am-t"><input type="checkbox" data-am-t="' + esc(key(r)) + '"' + (S.sel[key(r)] ? ' checked' : '') + (S.run ? ' disabled' : '') + '> Select</label>'; }
+function secHtml(id, rows, cls){
+  var l = arr(rows).filter(can); S.sec[id] = l.map(key); css();
+  if (!l.length) return '<span class="gc-am-one">one at a time</span>';
+  var all = l.every(function(r){ return S.sel[key(r)]; });
+  return '<span class="gc-aw-g">' + btn(all ? 'secno' : 'secall', all ? 'Unselect all' : 'Select all (' + l.length + ')', cls + ' gc-am-sa', !!S.run, id) + '</span>';
+}
+function rowOf(k){ try { return A().row ? A().row(k) : null; } catch (e) { warn(e); return null; } }
+function picked(){ return Object.keys(S.sel).map(rowOf).filter(function(r){ return r && what(r); }); }
+var N = { sub: ['sub bill', 'sub bills', 'on the pay list'], exp: ['expense', 'expenses', 'posted to the job'], lead: ['lead', 'leads', 'given to the usual person; where there is none you pick who'], dup: ['possible duplicate', 'possible duplicates', 'the older one stays, the copy is archived'],
+  post: ['post for our pages', 'posts for our pages', 'each one posts on its day'], crm: ['record', 'records', 'saved in the CRM, nothing is sent to anyone'] };
+function lines(rows, op){
+  var by = {}; rows.forEach(function(r){ var w = what(r), lab = w === 'crm' ? s(r.kindL) : '', g = w + '|' + lab, o = by[g] || (by[g] = { w: w, lab: lab, n: 0, amt: 0 }); o.n++; o.amt += +r.amount || 0; });
+  return Object.keys(by).map(function(g){ var o = by[g], T = N[o.w]; return '<li><b>' + o.n + ' ' + (o.lab ? esc(o.lab) : T[o.n === 1 ? 0 : 1]) + (o.amt ? ', ' + money(o.amt) + ' in all' : '') + '</b>' + (op === 'approve' ? '<span>' + T[2] + '</span>' : '') + '</li>'; }).join('');
+}
+function barHtml(cls){
+  css(); var c = cls || 'gc-aw-b';
+  if (!S.on) return (S.res ? resHtml(c) : '') + '<div class="gc-am-top">' + btn('on', 'Select', c + ' gc-am-sel') + '</div>';
+  if (S.run) return '<div class="gc-am-bar" role="status"><b>' + S.run.word + ' ' + Math.min(S.run.i + 1, S.run.n) + ' of ' + S.run.n + '…</b></div>';
+  var l = picked(), n = l.length;
+  if (S.ask && n) return '<div class="gc-am-bar gc-am-ask" role="group"><b>' + (S.ask === 'approve' ? 'Approve these ' + n + '?' : 'Delete these ' + n + ' without deciding? They stay on their jobs, nothing is paid or sent.') + '</b><ul>' + lines(l, S.ask) + '</ul><div>' + btn(S.ask === 'approve' ? 'yes' : 'delyes', (S.ask === 'approve' ? 'Approve ' : 'Delete ') + n, c + (S.ask === 'approve' ? ' gc-am-go' : ' gc-am-x')) + btn('no', 'Cancel', c) + '</div></div>';
+  return (S.res ? resHtml(c) : '') + '<div class="gc-am-bar"><div>' + btn('approve', 'Approve ' + n, c + ' gc-am-go', !n) + btn('clear', 'Clear ' + n, c, !n) + btn('delete', 'Delete ' + n, c + ' gc-am-d', !n) + btn('off', 'Done', c) + '</div><span>' + (n ? n + ' selected' + (sum(l) ? ', ' + money(sum(l)) + ' in all' : '') : 'Tick the cards, or Select all in a section. Cards without a box are decided one at a time.') + '</span></div>';
+}
+function sum(l){ return l.reduce(function(a, r){ return a + (+r.amount || 0); }, 0); }
+function resHtml(c){ var R = S.res; return '<div class="gc-am-res' + (R.bad.length ? ' w' : '') + '" role="status"><div><b>' + esc(R.say) + '</b>' + (R.bad.length ? '<ul>' + R.bad.slice(0, 12).map(function(b){ return '<li>' + esc(b.t) + ': ' + esc(b.why) + '</li>'; }).join('') + (R.bad.length > 12 ? '<li>and ' + (R.bad.length - 12) + ' more</li>' : '') + '</ul>' : '') + '</div>' + btn('resx', 'OK', c) + '</div>'; }
+/* only the bars and the section buttons: a tick never draws the cards again */
+function bars(){ S.v++; Array.prototype.forEach.call(D.querySelectorAll('[data-am-bar]'), function(b){ b.innerHTML = barHtml(b.getAttribute('data-am-bar')); });
+  Array.prototype.forEach.call(D.querySelectorAll('[data-am="secall"],[data-am="secno"]'), function(b){ var l = S.sec[b.getAttribute('data-am-k')] || [], all = l.length && l.every(function(k){ return S.sel[k]; }); b.setAttribute('data-am', all ? 'secno' : 'secall'); b.textContent = all ? 'Unselect all' : 'Select all (' + l.length + ')'; b.disabled = !!S.run; }); }
+function boxes(){ Array.prototype.forEach.call(D.querySelectorAll('[data-am-t]'), function(i){ var v = !!S.sel[i.getAttribute('data-am-t')]; if (i.checked !== v) i.checked = v; i.disabled = !!S.run; }); }
+function paint(){ S.v++; try { if (A().draw) A().draw(); } catch (e) { warn(e); } try { if (W._gcApprPhoneSec) W._gcApprPhoneSec.refresh(true); } catch (e) { warn(e); } }
+/* ── the run ── */
+function whyBill(id){
+  var p = []; try { p = arr(W._gcSubPayFails && W._gcSubPayFails()).filter(function(x){ return s(x.id) === s(id); }).map(function(x){ return arr(x.problems).join(' '); }); } catch (e) { warn(e); }
+  var t = p.join(' '); if (!t) return 'needs a look at the pay check';
+  var i = /\bCOI\b|insurance/i.test(t), w = /W-9/i.test(t);
+  return i && w ? 'needs its insurance paper and W-9' : i ? 'needs its insurance paper' : w ? 'needs its W-9' : /over by/i.test(t) ? 'is over the signed agreement' : t.slice(0, 120);
+}
+function bill(id){ try { return JSON.parse(localStorage.getItem('gc_sub_approvals') || '[]').filter(function(a){ return a && (s(a.invId) === s(id) || s(a.id).replace(/^invId:/, '') === s(id)); })[0] || null; } catch (e) { return null; } }
+function one(k){
+  var r = rowOf(k), w = what(r); if (!r || !r.mine) return Promise.resolve({ al: 1 });
+  if (!w) return Promise.resolve({ why: 'is decided one at a time' });
+  if (w === 'sub') { try { if (W._gcSubPayBlocked && W._gcSubPayBlocked(r.id)) return Promise.resolve({ why: whyBill(r.id) }); } catch (e) { warn(e); } }
+  try { if (A().needsDoc && A().needsDoc(r)) return Promise.resolve({ why: 'needs its document attached' }); } catch (e) { warn(e); }
+  if (w === 'lead') { var to = A().asg(r); if (!to || to === true || !W._gcLeadsHub || !W._gcLeadsHub.assign) return Promise.resolve({ why: 'needs you to pick who' }); return Promise.resolve(W._gcLeadsHub.assign(s(r.key).replace(/^td:hot1:asg:/, '').replace(/#\d+$/, ''), to)).then(function(v){ return v === false ? { why: 'was not saved, try again' } : { ok: 1 }; }, function(){ return { why: 'was not saved, try again' }; }); }
+  return A().commit(r).then(function(v){
+    if (v === false || (v && v.ok === false)) return v && v.alreadySay ? { al: 1 } : { why: v && v.queuedSay ? 'is saved and goes through when the signal is back' : 'was not saved' + (v && v.error ? ' (' + s(v.error).slice(0, 80) + ')' : ', try again') };
+    if (w === 'sub') { var b = bill(r.id); if (b && b.status === 'pending_pm') return { why: 'needs a look at the pay check' }; }
+    return { ok: 1 };
+  });
+}
+function say(ok, al, bad){
+  var by = {}, p = [ok + ' approved']; bad.forEach(function(b){ by[b.why] = (by[b.why] || 0) + 1; });
+  if (al) p.push(al + ' already decided');
+  Object.keys(by).forEach(function(w){ p.push(by[w] + ' ' + (by[w] === 1 ? w : w.replace(/^needs /, 'need ').replace(/^is /, 'are ').replace(/^was /, 'were ').replace(/\bits\b/g, 'their'))); });
+  return p.join(', ');
+}
+function run(){
+  if (S.run) return Promise.resolve(); var l = picked().map(function(r){ return { k: key(r), t: s(r.title) }; }); S.ask = ''; if (!l.length) { bars(); return Promise.resolve(); }
+  S.run = { i: 0, n: l.length, word: 'Approving' }; S.res = null; bars(); boxes(); var ok = 0, al = 0, bad = [];
+  if (A().mass) A().mass(true);
+  return l.reduce(function(p, x, i){ return p.then(function(){
+    S.run.i = i; if (i % 5 === 0 || i === l.length - 1) bars();
+    return new Promise(function(y){ ST.call(W, y, 0); }).then(function(){ return one(x.k); }).catch(function(e){ warn(e); return { why: 'was not saved, try again' }; }).then(function(z){ if (z.ok) ok++; else if (z.al) al++; else bad.push({ t: x.t, why: z.why, k: x.k }); delete S.sel[x.k]; });
+  }); }, Promise.resolve()).then(function(){
+    S.run = null; S.res = { say: say(ok, al, bad), bad: bad, ok: ok, al: al }; if (A().mass) A().mass(false);
+    try { if (W._gcApprCount && W._gcApprCount.bump) W._gcApprCount.bump(); } catch (e) {} paint(); bars();
+  });
+}
+function act(a, k){
+  if (S.run) return;
+  if (a === 'on') { S.on = true; S.sel = {}; S.res = null; return paint(); }
+  if (a === 'off') { S.on = false; S.sel = {}; S.ask = ''; S.res = null; return paint(); }
+  if (a === 'resx') { S.res = null; return bars(); }
+  if (a === 'secall' || a === 'secno') { arr(S.sec[k]).forEach(function(x){ if (a === 'secall') S.sel[x] = 1; else delete S.sel[x]; }); S.ask = ''; bars(); return boxes(); }
+  if (a === 'approve' || a === 'delete') { S.ask = a; S.res = null; return bars(); }
+  if (a === 'no') { S.ask = ''; return bars(); }
+  if (a === 'yes') return run();
+  var l = picked(); if (!l.length || !W._gcApprClear) return;
+  S.sel = {}; S.ask = ''; if (a === 'clear') W._gcApprClear.clear(l); else if (a === 'delyes') W._gcApprClear.del(l); else return;
+  paint(); bars();
+}
+W.addEventListener('click', function(ev){ var b = ev.target && ev.target.closest && ev.target.closest('[data-am]'); if (!b || b.disabled) return; ev.preventDefault(); ev.stopPropagation(); try { act(b.getAttribute('data-am'), b.getAttribute('data-am-k')); } catch (e) { warn(e); } }, true);
+W.addEventListener('change', function(ev){ var t = ev.target; if (!t || !t.hasAttribute || !t.hasAttribute('data-am-t')) return; ev.stopPropagation(); if (S.run) return; var k = t.getAttribute('data-am-t'); if (t.checked) S.sel[k] = 1; else delete S.sel[k]; S.ask = ''; bars(); }, true);
+/* the phone card: the box above it */
+function phoneTick(c, r){ var h = tickHtml(r), t = c.querySelector(':scope > .gc-am-pt'); if (!h) { if (t) t.remove(); return; } if (!t) { t = D.createElement('div'); t.className = 'gc-am-pt'; c.insertBefore(t, c.firstChild); } else if (t !== c.firstChild) c.insertBefore(t, c.firstChild); if (t.__h !== h) { t.__h = h; t.innerHTML = h; } }
+function css(){
+  if (D.getElementById('gc-am-css')) return; try { W._gcApprClear.css(); } catch (e) {} var t = D.createElement('style'); t.id = 'gc-am-css';
+  t.textContent = '.gc-am-top{display:flex;justify-content:flex-end;margin:4px 0 8px}.gc-am-top .gc-am-sel{flex:none;min-height:44px;min-width:96px;font-size:14.5px;color:#1f2937}'
+    + '[data-am-bar]{position:sticky;top:0;z-index:6}.gc-am-bar{background:#fff;border:1px solid #94a3b8;border-radius:12px;padding:10px;margin:4px 0 10px;box-shadow:0 4px 14px rgba(15,23,42,.14);font:14px/1.4 Inter,-apple-system,Arial,sans-serif;color:#1f2937}'
+    + '.gc-am-bar>div{display:flex;flex-wrap:wrap;gap:8px}.gc-am-bar>span{display:block;margin-top:6px;font-size:13px;color:#475569}.gc-am-bar button{flex:1 1 auto;min-height:44px;font-size:14.5px;font-weight:700;color:#1f2937}.gc-am-bar button.gc-am-go{background:#15803d;border-color:#15803d;color:#fff}.gc-am-bar button.gc-am-d{color:#b91c1c;border-color:#fca5a5;background:#fff}.gc-am-bar button.gc-am-x{background:#b91c1c;border-color:#b91c1c;color:#fff}.gc-am-bar button:disabled{background:#f1f5f9;border-color:#e2e8f0;color:#64748b;cursor:default}'
+    + '.gc-am-ask ul{margin:8px 0 12px;padding-left:20px}.gc-am-ask li{margin:4px 0}.gc-am-ask li span{display:block;font-size:13px;color:#475569}.gc-am-ask>b{font-size:16px}'
+    + '.gc-am-res{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;background:#f0fdf4;border:1px solid #86efac;border-radius:12px;padding:10px 12px;margin:4px 0 8px;font:14px/1.4 Inter,-apple-system,Arial,sans-serif;color:#14532d}.gc-am-res.w{background:#fffbeb;border-color:#fcd34d;color:#78350f}.gc-am-res ul{margin:6px 0 0;padding-left:18px}.gc-am-res button{flex:none;min-height:40px;min-width:56px;color:#1f2937}'
+    + '.gc-am-t{display:flex;align-items:center;gap:10px;min-height:40px;font:700 14px Inter,-apple-system,Arial,sans-serif;color:#1f2937;cursor:pointer}.gc-am-t input{width:22px;height:22px;accent-color:#15803d;margin:0}.gc-am-pt{padding:0 4px}'
+    + '.gc-am-one{margin-left:auto;font:500 12.5px Inter,-apple-system,Arial,sans-serif;color:#475569}.gc-aw-g .gc-am-sa{color:#1f2937}';
+  (D.head || D.documentElement).appendChild(t);
+}
+W._gcApprMass = { on: function(){ return S.on; }, can: can, what: what, tickHtml: tickHtml, secHtml: secHtml, barHtml: barHtml, phoneTick: phoneTick, ver: function(){ return (S.on ? 1 : 0) + ':' + S.v; }, off: function(){ S.on = false; S.sel = {}; S.ask = ''; S.res = null; },
+  state: function(){ return { on: S.on, selected: Object.keys(S.sel), running: !!S.run, result: S.res }; } };
+try { console.log('[GC] ✅ Approvals: Select, mass approve (patch APPRMASS): _gcApprMass.state()'); } catch (e) {}
+})();
+</script>
 <script id="gc-patch-apprslim">
 /* __GC_PATCH_APPRSLIM__ — the owner's Approvals hold only what truly needs an owner (owner 12/21: "I have 162 approvals myself … some things
    can be auto approved or they are someone else's responsibility"; "show admin their approvals that they have to do strictly them as the
@@ -354486,7 +354638,7 @@ function maps(){
 /* what already waits on someone else (the job's PM, the office) and has sat OVERDUE business days — the owner's one line */
 function others(M, cx, now, inSet){
   var C = K(), bd = C.OVERDUE_BD, out = [];
-  function add(d, role, name){ if (W._gcApprClear && W._gcApprClear.hidden(d.key)) return;   /* BIDASK: cleared / deleted */ if (inSet[d.key] || d.kind === 'dup_review' || C.doneWhy(d, cx)) return; var age = C.businessDays(d.since, now); if (age >= bd) out.push(Object.assign(d, { routedTo: { role: role, name: s(name) }, ageBd: age })); }
+  function add(d, role, name){ if (W._gcApprClear && W._gcApprClear.hidden(d.key)) return;   /* BIDASK: cleared / deleted */ if (inSet[d.key] || d.kind === 'dup_review' || !C.important(d, now) || C.doneWhy(d, cx)) return; var age = C.businessDays(d.since, now); if (age >= bd) out.push(Object.assign(d, { routedTo: { role: role, name: s(name) }, ageBd: age })); }
   Object.keys(M.q).forEach(function(id){ var x = M.q[id]; if (!x || x.status !== 'waiting' || (x.step !== 'pm' && x.step !== 'office')) return; add({ key: 'ap2:' + id, kind: s(x.kind), title: s(x.title || x.subject), pid: s(x.jobId || x.pid), since: ms(x.createdAt) }, x.step, x.pm && x.pm.name || x.pm); });
   lsList('gc_sub_approvals').forEach(function(a){ if (!a || (a.status !== 'pending_pm' && a.status !== 'escalated')) return; add({ key: 'sub:' + s(a.id || a.invId), kind: 'sub_invoice', title: s(a.sub || a.desc), pid: s(a.pid), since: ms(a.createdAt || a.enteredAt || a.updatedAt), to: s(a.id) }, a.status === 'escalated' ? 'office' : 'pm', a.pmName); });
   lsList('gc_expense_approvals').forEach(function(a){ if (!a || (a.status !== 'pending_pm' && a.status !== 'escalated')) return; add({ key: 'exp:' + s(a.expId || a.id), kind: 'expense', title: s(a.payee || a.desc), pid: s(a.jobId || a.pid), since: ms(a.enteredAt || a.createdAt || a.updatedAt), to: s(a.expId || a.id) }, a.status === 'escalated' ? 'office' : 'pm', a.pm); });
@@ -354529,6 +354681,38 @@ function wrap(){
   w.__gcSlim = true; W._gcApprovalSet = w; S.wraps++;
   try { if (W._gcApprovalSetFresh) W._gcApprovalSetFresh(); } catch (e) {}
 }
+/* ── APPRIMP (owner 12/29): Important = what the badge, the menus and the page count; Routine = one closed section below ──
+   The rule is C.important (by kind). One answer per card, kept a few minutes, so the count and the page can never differ. */
+var IMPK = {}, IMPB = 0, SPLIT = new WeakMap();
+function bucket(){ var b = Math.floor(Date.now() / 3e5); if (b !== IMPB) { IMPB = b; IMPK = {}; } }
+function nkey(k){ return s(k).replace(/#\d+$/, ''); }
+function impOf(c, x){ return K().important(Object.assign({}, x && typeof x === 'object' ? { due: x.due, dueAt: x.dueAt, dueDate: x.dueDate, bidDue: x.bidDue, slaAt: x.slaAt, urgent: x.urgent } : {}, { key: c.key, kind: c.kind, title: c.title, meta: (x && x.meta) || c.meta }), Date.now()); }
+function impSet(es){   /* the entries of the one set → { id: true | false } */
+  bucket(); var M = null, X = null, now = Date.now();
+  es.forEach(function(e){
+    var id = nkey(e && e.id), h = IMPK[id], t = s(e && e.title); if (id === OVK || (h && h.t === t)) return;
+    if (!M) { M = maps(); X = extras(who(), now); }
+    var c = secCard(e, M, X, now), v = impOf(c, /^ap2:/.test(id) ? M.q[id.slice(4)] : null); IMPK[id] = { t: t, v: v, y: K().typeOf(c) };
+    var x = X[c.key]; if (x && x.key) IMPK[nkey(x.key)] = IMPK[id];
+  });
+}
+function impId(id){ id = nkey(id); return id === OVK || !IMPK[id] ? true : IMPK[id].v; }
+var KP = { queue: 'ap2:', sub: 'sub:', inv: 'inv:', exp: 'exp:', eq: 'eq:' };
+function imp(r, raw){   /* a row of the page, or a card's own record */
+  if (!r || !K()) return true; bucket();
+  var k = nkey(r.key || (KP[r.src] || '') + s(r.id)), h = IMPK[k] || IMPK[k.replace(/^td:/, '')]; if (h) return h.v;
+  return impOf({ key: k, kind: s(r.kind) === 'todo' ? '' : s(r.kind), title: s(r.title) + ' ' + s(r.kindL), meta: r.meta }, raw || r.__raw);
+}
+/* the one set as everybody counts it: total = Important only; all / routineN = the rest; the groups stay whole */
+function split(set){
+  if (!set || !set.groups || set.split || !K()) return set;
+  var es = []; Object.keys(set.groups).forEach(function(g){ arr(set.groups[g]).forEach(function(e){ es.push(e); }); });
+  var h = SPLIT.get(set); if (h && h.all === es.length && h.b === IMPB && Math.floor(Date.now() / 3e5) === IMPB) return h.v;
+  impSet(es);
+  var C = K(), n = 0, by = {}; es.forEach(function(e){ if (!impId(e.id)) return; n++; var h1 = IMPK[nkey(e.id)], t = C.TYPE_L[h1 && h1.y || 'other']; by[t] = (by[t] || 0) + 1; });
+  var v = Object.assign({}, set, { split: true, total: n, all: es.length, routineN: es.length - n, tip: Object.keys(by).map(function(t){ return t + ' ' + by[t]; }).join(' · ') });
+  SPLIT.set(set, { all: es.length, b: IMPB, v: v }); return v;
+}
 /* ── the tab: Only you / Shared, a group per type ── */
 function rowCard(r){ return { key: s(r.key).replace(/#\d+$/, ''), kind: s(r.kind) === 'todo' ? '' : s(r.kind), title: s(r.title) + ' ' + s(r.kindL), pid: s(r.pid), pm: s(r.pm), since: +r.since || 0, shared: !!(r.escalated || r.pmOpt || (r.chain && /→/.test(r.chain))), noRoute: true, row: r }; }
 /* patch APPRPHONESEC: the same sections for the phone's My Approvals page — an entry of the ONE set → the card the tab's rows become (rowCard) */
@@ -354547,7 +354731,8 @@ function sections(list){
   arr(list).forEach(function(e){ if (s(e.id) === OVK) { ov = true; return; } cards.push(secCard(e, M, X, now)); });
   var o = C.slim(cards, { name: w.name, email: w.email, role: w.role }, { users: [], projects: [] }, now, { noTidy: true });
   function mark(d){ return Object.assign({}, d, { e: d.__e || null }); }
-  return { only: C.groupByType(o.only), shared: C.groupByType(o.shared), over: ov ? S.overdue.map(mark) : [], overLine: ov ? C.overdueLine(S.overdue) : '', away: w.role === 'admin' && !w.preview ? S.away.map(mark) : [] };
+  impSet(arr(list)); var I = function(c){ return impId(c.id); }, N = function(c){ return !impId(c.id); };   /* APPRIMP */
+  return { only: C.groupByType(o.only.filter(I)), shared: C.groupByType(o.shared.filter(I)), routine: C.groupByType(o.only.concat(o.shared).filter(N)), over: ov ? S.overdue.map(mark) : [], overLine: ov ? C.overdueLine(S.overdue) : '', away: w.role === 'admin' && !w.preview ? S.away.map(mark) : [] };
 }
 /* … and for the tab's other lists (All, Waiting on a PM, a job, a kind …): one group per type, closed to start when there are many */
 function listHtml(id, list, rowFn, lim){
@@ -354569,13 +354754,13 @@ function patch(a, b){
   a.__slim = nx; return true;
 }
 /* at most `lim` cards drawn in all (the tab's own 25, then "Show more"); a group past that shows its header and count only */
-var LEFT = 0;
+var LEFT = 0, FEW = 8;
 function groupsH(sec, list, rowFn, def){
   var C = K();
   return C.groupByType(list).map(function(g){
     var id = sec + ':' + g.type, op = S.open[id] !== undefined ? !!S.open[id] : def !== false, n = op ? Math.min(g.rows.length, Math.max(0, LEFT)) : 0;
     LEFT -= n;
-    return '<details class="slim-g" data-slim-g="' + esc(id) + '"' + (def === false ? ' data-slim-d="0"' : '') + (op ? ' open' : '') + '><summary>' + esc(g.label) + ' <b>' + g.rows.length + '</b>' + (W._gcApprClear ? W._gcApprClear.groupHtml(id, g.rows.map(function(c){ return c.row; }), 'apx-b') : '') /* BIDASK: Clear all · Delete all */ + '</summary>'
+    return '<details class="slim-g" data-slim-g="' + esc(id) + '"' + (def === false ? ' data-slim-d="0"' : '') + (op ? ' open' : '') + '><summary>' + esc(g.label) + ' <b>' + g.rows.length + '</b>' + (W._gcApprMass && W._gcApprMass.on() ? W._gcApprMass.secHtml(id, g.rows.map(function(c){ return c.row; }), 'apx-b') : W._gcApprClear ? W._gcApprClear.groupHtml(id, g.rows.map(function(c){ return c.row; }), 'apx-b') : '') /* BIDASK: Clear all · Delete all · APPRIMP: Select all */ + '</summary>'
       + (n ? '<div class="apx-list">' + g.rows.slice(0, n).map(function(c){ return ri(c.row, rowFn); }).join('') + '</div>' : '') + (op && g.rows.length > n ? '<button type="button" class="apx-more" data-apx-more="1">Show more (' + (g.rows.length - n) + ')</button>' : '') + '</details>';
   }).join('');
 }
@@ -354584,16 +354769,18 @@ function tabHtml(sc, rows, list, now, rowFn, lim){
   var w = who(); lim = lim || 25; LEFT = lim; CARDS = {};
   var cards = arr(list).filter(function(r){ return r && !/slim:overdue/.test(s(r.key)); }).map(rowCard);
   var out = C.slim(cards, { name: w.name, email: w.email, role: w.role }, { users: [], projects: [] }, now, { noTidy: true });
-  var only = out.only, shared = out.shared;
+  var isI = function(c){ return imp(c.row); }, rout = out.only.concat(out.shared).filter(function(c){ return !isI(c); }), only = out.only.filter(isI), shared = out.shared.filter(isI);   /* APPRIMP */
+  var few = only.length + shared.length <= FEW;   /* a few: their cards are open; many: every type closed with its count */
   var ovKeys = {}; S.overdue.forEach(function(d){ ovKeys[s(d.key)] = 1; });
   var ov = arr(rows).filter(function(r){ return r && !r.mine && ovKeys[s(r.key).replace(/#\d+$/, '')]; }).map(rowCard);
-  var h = '<div class="apx-slim">';
+  var h = '<div class="apx-slim"><div class="slim-top" data-slim-imp="' + (only.length + shared.length) + '">Important <b>' + (only.length + shared.length + (ov.length ? 1 : 0)) + '</b></div>';
   h += '<div class="slim-sec" data-slim-sec="only"><div class="slim-h">Only you <b>' + only.length + '</b><span> — only you' + (w.role === 'admin' ? ' (an owner / admin)' : '') + ' can decide these</span></div>'
-    + (only.length ? groupsH('only', only, rowFn) : '<div class="apx-empty sm">✓ Nothing waits only on you.</div>') + '</div>';
+    + (only.length ? groupsH('only', only, rowFn, few) : '<div class="apx-empty sm">✓ Nothing waits only on you.</div>') + '</div>';
   h += '<div class="slim-sec" data-slim-sec="shared"><div class="slim-h">Shared <b>' + (shared.length + (ov.length ? 1 : 0)) + '</b><span> — others may decide these too; whoever acts first wins</span></div>';
   if (ov.length) { var op = !!S.open['sh:over']; h += '<details class="slim-g slim-over" data-slim-g="sh:over"' + (op ? ' open' : '') + '><summary>⏰ ' + esc(C.overdueLine(S.overdue)) + '</summary>' + (op ? groupsH('over', ov, rowFn) : '') + '</details>'; }   /* closed: no hidden cards */
-  h += shared.length ? groupsH('shared', shared, rowFn) : (ov.length ? '' : '<div class="apx-empty sm">Nothing shared is waiting.</div>');
+  h += shared.length ? groupsH('shared', shared, rowFn, few) : (ov.length ? '' : '<div class="apx-empty sm">Nothing shared is waiting.</div>');
   h += '</div>';
+  if (rout.length) { var ro = !!S.open.routine; h += '<details class="slim-rt" data-slim-g="routine" data-slim-d="0"' + (ro ? ' open' : '') + '><summary>Routine (' + rout.length + ')<span>Records, photo links, documents, posts. Not in the count.</span></summary>' + (ro ? '<div class="slim-sec" data-slim-sec="routine">' + groupsH('routine', rout, rowFn, false) + '</div>' : '') + '</details>'; }   /* APPRIMP: closed: nothing of it is drawn */
   if (w.role === 'admin' && S.away.length) h += '<div class="slim-away">' + S.away.length + ' more ' + (S.away.length === 1 ? 'is' : 'are') + ' with the job’s PM or the office (not overdue) — under <button type="button" class="apx-lnk" data-apx-f="all">All</button>.</div>';
   h += '</div>';
   NEXT = { skel: h, cards: CARDS };
@@ -354610,9 +354797,13 @@ function css(){
     + '.slim-g>summary::-webkit-details-marker{display:none}.slim-g>summary:before{content:"▸";color:#94a3b8;font-size:12px}.slim-g[open]>summary:before{content:"▾"}'
     + '.slim-g>summary b{padding:0 7px;border-radius:999px;background:#ecfdf5;color:#047857;font-size:12px}'
     + '.slim-over{border:1px solid #fde68a;background:#fffbeb;border-radius:10px;padding:2px 6px;margin-bottom:6px}.slim-over>summary{color:#92400e;font-size:13.5px}'
+    + '.slim-top{font:800 19px Inter,sans-serif;color:#0f172a;margin:2px 2px -4px}.slim-top b{display:inline-block;min-width:26px;padding:1px 8px;margin-left:4px;border-radius:999px;background:#16a34a;color:#fff;font-size:15px;text-align:center}'
+    + '.slim-rt{border:1px solid #cbd5e1;border-radius:12px;background:#fff}.slim-rt>summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:12px 14px;font:700 15px Inter,sans-serif;color:#1f2937}.slim-rt>summary::-webkit-details-marker{display:none}.slim-rt>summary:before{content:"▸";color:#475569}.slim-rt[open]>summary:before{content:"▾"}.slim-rt>summary span{font-weight:400;font-size:13px;color:#475569}.slim-rt>.slim-sec{border:0;border-top:1px solid #e2e8f0;border-radius:0 0 12px 12px}'
     + '.slim-away{font:12.5px Inter,sans-serif;color:#64748b;padding:0 4px}';
   D.head.appendChild(st);
 }
+/* APPRIMP: a tap on a section's line opens it from here, not from the browser's own late "toggle": a redraw in between can't lose the tap */
+D.addEventListener('click', function(ev){ var t = ev.target, m = t && t.closest && t.closest('.apx-slim summary'); if (!m || t.closest('button,label,input,a') || !m.parentElement.hasAttribute('data-slim-g')) return; ev.preventDefault(); S.open[m.parentElement.getAttribute('data-slim-g')] = !m.parentElement.open; try { W._gcAPX.draw(); } catch (e) { warn(e); } }, true);
 D.addEventListener('toggle', function(ev){ var t = ev.target, id = t && t.getAttribute && t.getAttribute('data-slim-g'); if (!id) return; var was = S.open[id] !== undefined ? !!S.open[id] : id !== 'sh:over' && t.getAttribute('data-slim-d') !== '0'; S.open[id] = t.open;
   if (t.open && !was) { try { setTimeout(function(){ try { W._gcAPX.draw(); } catch (e) {} }, 0); } catch (e) {} } }, true);   /* opened: draw its cards */
 W._gcApprSlim = {
@@ -354621,6 +354812,7 @@ W._gcApprSlim = {
   sections: sections, listHtml: function(id, list, rowFn, lim){ try { css(); return listHtml(id, list, rowFn, lim); } catch (e) { warn(e); return ''; } },   /* patch APPRPHONESEC */
   patch: function(a, b){ try { return patch(a, b); } catch (e) { warn(e); return false; } },
   openGroup: function(id, on){ S.open[s(id)] = on !== false; },
+  imp: function(r, raw){ try { return imp(r, raw); } catch (e) { warn(e); return true; } }, split: function(x){ try { return split(x); } catch (e) { warn(e); return x; } }, impId: impId,   /* APPRIMP */
   trim: trim, archived: function(){ return S.archived.slice(); }, overdue: function(){ return S.overdue.slice(); }, away: function(){ return S.away.slice(); },
   state: function(){ return { who: S.who, overdue: S.overdue.length, away: S.away.length, archived: S.archived.length, wraps: S.wraps, at: S.at }; }
 };
@@ -354668,7 +354860,7 @@ var OID = new WeakMap(), ON = 0; function oid(o){ if (!o || typeof o !== 'object
 
 /* ── what is waiting ── */
 function sig(set){
-  var p = [set.total, set.tip, W._gcAp2Cards.sig(), txtLen('gc_sub_approvals'), txtLen('gc_expense_approvals'), txtLen('gc_email_queue'), oid(crm().projects), oid(crm().invoices), W._gcApprClear ? W._gcApprClear.ver() : ''];   /* BIDASK */
+  var p = [set.total, set.tip, W._gcAp2Cards.sig(), txtLen('gc_sub_approvals'), txtLen('gc_expense_approvals'), txtLen('gc_email_queue'), oid(crm().projects), oid(crm().invoices), W._gcApprClear ? W._gcApprClear.ver() : '', W._gcApprMass ? W._gcApprMass.ver() : '', set.routineN];   /* BIDASK · APPRIMP */
   Object.keys(set.groups || {}).forEach(function(g){ arr(set.groups[g]).forEach(function(e){ p.push(e && e.id, e && e.title, e && e.sub); }); });
   return p.join('|');
 }
@@ -354678,10 +354870,10 @@ function build(set, sg){
   var X = W._gcApprSlim.sections(es);   /* { only: [{ type, label, rows }], shared, over, overLine, away } — apprslim-core's */
   function row(c){ var k = s(c.key), n = 2, b = k; while (seen[k]) k = b + '~' + n++; seen[k] = 1; return by[k] = { k: k, id: s(c.id), e: c.e || null, c: c }; }   /* the same id twice is counted twice, so it is listed twice */
   function secOf(name, gs){ return arr(gs).map(function(g){ return { id: name + ':' + g.type, type: g.type, label: g.label, rows: g.rows.map(row) }; }); }
-  var m = { sig: sg, by: by, set: set, only: secOf('only', X.only), shared: secOf('shared', X.shared), over: null, away: null };
+  var m = { sig: sg, by: by, set: set, only: secOf('only', X.only), shared: secOf('shared', X.shared), routine: secOf('routine', X.routine), over: null, away: null };   /* APPRIMP */
   if (X.overLine) m.over = { id: 'over', label: X.overLine, one: true, rows: X.over.map(function(c){ return row(Object.assign({}, c, { key: 'o~' + c.key, id: c.key })); }) };
   /* still waiting but not in this person's count (with the job's PM or the office, on a finished job …): never dropped, in one closed group at the end */
-  var have = {}; [m.only, m.shared, m.over ? [m.over] : []].forEach(function(l){ l.forEach(function(g){ g.rows.forEach(function(r){ have[nid(r.id)] = 1; }); }); });
+  var have = {}; [m.only, m.shared, m.routine, m.over ? [m.over] : []].forEach(function(l){ l.forEach(function(g){ g.rows.forEach(function(r){ have[nid(r.id)] = 1; }); }); });
   var aw = arr(X.away).filter(function(c){ return !have[nid(c.key)]; }); aw.forEach(function(c){ have[nid(c.key)] = 1; });
   try { arr(P && P.F.rest && P.F.rest()).forEach(function(x){ var ids = x.ids.map(s).filter(Boolean); if (!ids.length || ids.some(function(i){ return have[nid(x.k + ':' + i)]; })) return; ids.forEach(function(i){ have[nid(x.k + ':' + i)] = 1; });
     aw.push({ key: x.k + ':' + ids[0], kind: '', title: s(x.t), pid: s(x.pid), pm: s(x.pm), since: +x.at || Date.parse(x.at || '') || 0 }); }); } catch (e) { warn(e); }
@@ -354741,10 +354933,12 @@ function drawCards(g, G, X, left){
     if (c.__h !== h && !typing(c)) { c.__h = h; c.innerHTML = h; try { cardWire(c, r, X); } catch (e) { warn(e); } }
     else if (c.__one) c.__one[0] = r.e || c.__one[0];
     if (W._gcApprClear) { try { W._gcApprClear.phoneBar(c, r.id, r.e, r.c); } catch (e) { warn(e); } }   /* BIDASK: Open · Clear · Delete */
+    if (W._gcApprMass) { try { W._gcApprMass.phoneTick(c, W._gcApprMass.on() && g.id !== 'away' ? W._gcApprClear.row(r.id, r.e, r.c) : null); } catch (e) { warn(e); } }   /* APPRIMP */
     want.push(c);
   }
-  if (W._gcApprClear && /^(only|shared):/.test(g.id) && !S.q) {   /* BIDASK: 3 or more of a kind: Clear all · Delete all */
-    var ga = W._gcApprClear.groupHtml('ph:' + g.id, g.rows.map(function(r){ return W._gcApprClear.row(r.id, r.e, r.c); }), 'gc-aw-b');
+  var AM = W._gcApprMass, amOn = !!(AM && AM.on());   /* APPRIMP: Select → a box per card, Select all per type */
+  if (W._gcApprClear && /^(only|shared|routine):/.test(g.id) && !S.q) {   /* BIDASK: 3 or more of a kind: Clear all · Delete all */
+    var gr = g.rows.map(function(r){ return W._gcApprClear.row(r.id, r.e, r.c); }), ga = amOn ? AM.secHtml('ph:' + g.id, gr, 'gc-aw-b') : W._gcApprClear.groupHtml('ph:' + g.id, gr, 'gc-aw-b');
     if (ga) { if (!G.all) G.all = el('div', 'gc-aw-gb'); if (G.all.__h !== ga) { G.all.__h = ga; G.all.innerHTML = ga; } want.unshift(G.all); }
   }
   for (var i = 0; i < n; i++) put(g.rows[i]);
@@ -354777,6 +354971,14 @@ function section(id, title, sub, gs, X, left){
   sync(C.box, nodes); return C.node;
 }
 
+/* Routine (n): closed to start; its types are closed too */
+function routSec(gs, X, left){
+  var R = P.rout, n = count(gs), op = S.q ? true : !!S.open.routine;
+  if (!R) { R = P.rout = { node: el('div', 'aps-rs') }; R.node.setAttribute('data-aps-sec', 'routine'); R.h = el('button', 'aps-rh'); R.h.type = 'button'; R.h.setAttribute('data-aps-rout', '1'); R.h.appendChild(el('span', 'aps-car')); R.t = el('span', 'aps-gl'); R.h.appendChild(R.t); R.s = el('small', '', 'Records, photo links, documents, posts. Not in the count.'); R.h.appendChild(R.s); R.box = el('div', 'aps-rb'); R.node.appendChild(R.h); R.node.appendChild(R.box); }
+  set(R.t, 'Routine (' + n + ')'); R.h.setAttribute('aria-expanded', op ? 'true' : 'false');
+  sync(R.box, op ? gs.map(function(g){ var nd = group(g, X, left && left.n); if (left) left.n = Math.max(0, left.n - P.g[g.id].drawn); return nd; }) : []);
+  return R.node;
+}
 /* ── the search: name, address, PO, who, how much ── */
 function hay(r, X){
   if (r.h) return r.h;
@@ -354788,16 +354990,18 @@ function finder(q, X){ var w = low(q).replace(/^#/, '').split(/\s+/).filter(Bool
 
 function paint(){
   var p = live(); if (!p || !MOD) return;
-  p.kept = null; var t0 = performance.now(), m = MOD, X = recs(), only = m.only, shared = m.shared, over = m.over, away = m.away, left = null;
+  p.kept = null; var t0 = performance.now(), m = MOD, X = recs(), only = m.only, shared = m.shared, rout = m.routine, over = m.over, away = m.away, left = null;
   if (!S.touched) S.def = m.set.total <= FEW;   /* few: open. Settled with the first tap, so approving one never opens the rest */
-  if (S.q) { var f = finder(S.q, X), cut = function(gs){ return gs.map(function(g){ return Object.assign({}, g, { rows: g.rows.filter(f) }); }).filter(function(g){ return g.rows.length; }); }; only = cut(only); shared = cut(shared); over = over && cut([over])[0]; away = away && cut([away])[0]; left = { n: PAGE }; }
+  if (S.q) { var f = finder(S.q, X), cut = function(gs){ return gs.map(function(g){ return Object.assign({}, g, { rows: g.rows.filter(f) }); }).filter(function(g){ return g.rows.length; }); }; only = cut(only); shared = cut(shared); rout = cut(rout); over = over && cut([over])[0]; away = away && cut([away])[0]; left = { n: PAGE }; }
   var sh = (over ? [over] : []).concat(shared); if (away) sh = sh.concat([Object.assign({}, away, { uncounted: true })]);
   var admin = false; try { admin = p.F.admin(); } catch (e) {}
   var secs = [];
-  if (S.q) { var nf = count(only) + count(shared) + (over ? over.rows.length : 0) + (away ? away.rows.length : 0); set(p.found, nf ? nf + ' found' : 'Nothing matches “' + S.q + '”.'); } p.found.style.display = S.q ? '' : 'none';
+  if (S.q) { var nf = count(only) + count(shared) + count(rout) + (over ? over.rows.length : 0) + (away ? away.rows.length : 0); set(p.found, nf ? nf + ' found' : 'Nothing matches “' + S.q + '”.'); } p.found.style.display = S.q ? '' : 'none';
+  p.imp.style.display = !S.q && m.set.total ? '' : 'none'; set(p.impN, m.set.total);
   if (!S.q && !m.set.total) { secs.push(p.done); }
   if (!S.q && m.set.total || only.length) secs.push(section('only', 'Only you', admin ? 'only you (an owner / admin) decide these' : 'only you decide these', only, X, left));
   if (sh.length) secs.push(section('shared', 'Shared', 'others may decide these too', sh, X, left));
+  if (rout.length) secs.push(routSec(rout, X, left));   /* APPRIMP: one closed section, not in the count */
   var src = S.q ? null : p.F.src.count(); if (src && src.n) { var gs = { id: 'setup:src', label: 'Jobs still need a source', n: src.n, key: src.key, rows: [] }; var ss = section('setup', 'Setup & records', 'nothing to approve here', [gs], X); secs.push(ss); }
   if (W._gcApprClear && !S.q) { var dh = W._gcApprClear.deletedHtml(); if (dh) { if (!p.del) p.del = el('div'); if (p.del.__h !== dh) { p.del.__h = dh; p.del.innerHTML = dh; } secs.push(p.del); } }   /* BIDASK: Deleted (n) */
   sync(p.secs, secs);
@@ -354819,7 +355023,8 @@ function refresh(force){
   } catch (e) { warn(e); }
   return true;
 }
-function head(st){ var h = P.pill, t = st.total + ' to approve' + (st.tip ? ' — ' + st.tip : ''); set(h, t); h.setAttribute('data-gc-appr-total', String(st.total)); h.style.display = st.total ? '' : 'none'; routine(); }
+function head(st){ var h = P.pill, t = st.total + ' to approve' + (st.tip ? ' — ' + st.tip : ''); set(h, t); if (W._gcApprMass) { var mh = W._gcApprMass.barHtml('gc-aw-b'); if (P.mass.__h !== mh || P.mass.innerHTML === '') { P.mass.__h = mh; P.mass.innerHTML = mh; } P.mass.style.display = st.total || st.routineN ? '' : 'none'; var pb = P.ov.querySelector(':scope > .gc-pu-bar'); P.mass.style.top = (pb ? pb.offsetHeight : 0) + 'px'; }   /* APPRIMP */
+  h.setAttribute('data-gc-appr-total', String(st.total)); h.style.display = st.total ? '' : 'none'; routine(); }
 function routine(){   /* "✅ All routine (N)": patch AUTO-DIGEST's own list and window */
   var n = 0, A = W._gcAutoDigest; try { n = A && typeof A.routine === 'function' ? arr(A.routine()).length : 0; } catch (e) {}
   var b = P.bar.querySelector('[data-gc-routine]'); if (!n) { if (b) b.remove(); return; }
@@ -354840,10 +355045,11 @@ function mount(ov, card, F){
   P.bar.appendChild(q); P.bar.appendChild(P.hist);
   P.chips = el('div', 'aps-chips'); P.chips.setAttribute('role', 'group'); P.chips.setAttribute('aria-label', 'Kinds of approvals');
   P.found = el('div', 'aps-found'); P.found.setAttribute('data-aps-found', '1'); P.found.setAttribute('role', 'status'); P.found.style.display = 'none';
+  P.mass = el('div'); P.mass.setAttribute('data-am-bar', 'gc-aw-b'); P.imp = el('div', 'aps-imp', 'Important '); P.impN = el('b'); P.imp.appendChild(P.impN);   /* APPRIMP */
   P.secs = el('div', 'aps-secs'); P.secs.setAttribute('data-gc-appr-other-box', '');
-  P.done = el('div', 'aps-none aps-all', '✓ You\'re all caught up!');
+  P.done = el('div', 'aps-none aps-all', '✓ You\'re all caught up! Nothing important is waiting.');
   var x = el('button', 'aps-close', 'Close'); x.type = 'button'; x.onclick = function(){ ov.remove(); };
-  [t, i, P.pill, P.bar, P.chips, P.found, P.secs, x].forEach(function(n){ card.appendChild(n); });
+  [t, i, P.pill, P.bar, P.chips, P.found, P.mass, P.imp, P.secs, x].forEach(function(n){ card.appendChild(n); });
   card.addEventListener('click', tap); q.addEventListener('input', typed); card.addEventListener('pointerdown', fillSel, true); card.addEventListener('touchstart', fillSel, { capture: true, passive: true }); card.addEventListener('focusin', fillSel, true);
   refresh(true);
 }
@@ -354854,6 +355060,7 @@ function toggle(id, v){ S.touched = true; if (S.q) { if (v) delete S.shut[id]; e
 function tap(ev){
   var t = ev.target; if (!t || !t.closest || !live()) return; var b;
   if ((b = t.closest('.aps-gh'))) { var id = b.parentElement.getAttribute('data-aps-g'); toggle(id, !isOpen(id)); paint(); return; }
+  if ((b = t.closest('[data-aps-rout]'))) { if (!S.q) { S.open.routine = !S.open.routine; paint(); } return; }   /* APPRIMP */
   if ((b = t.closest('[data-aps-more]'))) { var g = b.getAttribute('data-aps-more'); S.touched = true; if (S.q) { S.q = ''; P.q.value = ''; S.open[g] = true; } S.lim[g] = (S.lim[g] || PAGE) + PAGE; paint(); return; }
   if ((b = t.closest('[data-aps-chip]'))) { var k = b.getAttribute('data-aps-chip'), first = null; ['only', 'shared'].forEach(function(n){ var i = n + ':' + k; if (MOD && MOD[n].some(function(x){ return x.id === i; })) { toggle(i, true); first = first || i; } }); paint(); if (first && P.g[first]) bring(P.g[first].node); return; }
 }
@@ -354862,8 +355069,8 @@ function bring(n){ var o = P.ov, bar = o.querySelector(':scope > .gc-pu-bar'), t
 function reveal(sel){
   var m = /\[data-(sub|inv|email)="((?:[^"\\]|\\.)*)"\]/.exec(s(sel)); if (!m || !live()) return false; refresh(); if (!MOD) return false;
   var want = m[2].replace(/\\(.)/g, '$1'), X = recs(), k = { sub: 'sub', inv: 'inv', email: 'eq' }[m[1]], hit = null;
-  MOD.only.concat(MOD.shared, MOD.over || [], MOD.away || []).forEach(function(g){ g.rows.forEach(function(r, i){ if (hit) return; var a = recOf(r, X); if (a && a.k === k && (s(a.x.invId) === want || s(a.x.id) === want)) hit = { g: g, i: i }; }); });
-  if (!hit) return false; S.q = ''; P.q.value = ''; toggle(hit.g.id, true); S.lim[hit.g.id] = Math.max(PAGE, Math.ceil((hit.i + 1) / PAGE) * PAGE); paint(); return true;
+  MOD.only.concat(MOD.shared, MOD.routine, MOD.over || [], MOD.away || []).forEach(function(g){ g.rows.forEach(function(r, i){ if (hit) return; var a = recOf(r, X); if (a && a.k === k && (s(a.x.invId) === want || s(a.x.id) === want)) hit = { g: g, i: i }; }); });
+  if (!hit) return false; if (/^routine:/.test(hit.g.id)) S.open.routine = true; S.q = ''; P.q.value = ''; toggle(hit.g.id, true); S.lim[hit.g.id] = Math.max(PAGE, Math.ceil((hit.i + 1) / PAGE) * PAGE); paint(); return true;
 }
 W.addEventListener('gc-approvals-changed', function(){ if (live()) refresh(); });
 
@@ -354880,6 +355087,7 @@ function css(){
     + '.aps-gl{flex:1 1 auto;min-width:0}.aps-gn{flex:none;min-width:28px;padding:3px 9px;box-sizing:border-box;border-radius:999px;background:#dcfce7;color:#166534;font-size:14px;text-align:center}'
     + '.aps-gh[aria-expanded="true"]{border-bottom:1px solid #e2e8f0;background:#f8fafc}.aps-gb{background:#f8fafc}.aps-gb:not(:empty){padding:8px 8px 1px}.aps-over{border-color:#fde68a}.aps-over .aps-gh{background:#fffbeb;color:#92400e;font-size:14px}'
     + '.aps-c{contain:layout style}[data-aps-g="away"] .aps-gn,[data-aps-g="setup:src"] .aps-gn{background:#e2e8f0;color:#475569}'
+    + '.aps-imp{font:800 19px Inter,-apple-system,Arial,sans-serif;color:#0f172a;margin:2px 2px 6px}.aps-imp b{display:inline-block;min-width:28px;padding:2px 9px;box-sizing:border-box;border-radius:999px;background:#16a34a;color:#fff;font-size:15px;text-align:center}.aps-rs{border:1px solid #cbd5e1;border-radius:12px;background:#fff;margin:0 0 14px;overflow:hidden}.aps-rh{display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px;width:100%;min-height:54px;padding:10px 12px;border:0;background:#fff;color:#1f2937;text-align:left;font:700 16px/1.3 Inter,-apple-system,Arial,sans-serif;cursor:pointer}.aps-rh small{flex:1 1 100%;padding-left:23px;font-weight:400;font-size:13px;color:#475569}.aps-rh[aria-expanded="true"] .aps-car{transform:rotate(45deg)}.aps-rb:not(:empty){padding:8px 8px 1px;border-top:1px solid #e2e8f0}'
     + '.aps-more{display:block;width:100%;min-height:46px;margin:0 0 8px;border:1px dashed #16a34a;border-radius:10px;background:#fff;color:#14532d;font:800 14px Inter,-apple-system,Arial,sans-serif}'
     + '.aps-ex button{display:block;width:100%;min-height:42px;margin:0 0 8px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#0f172a;font:700 13.5px Inter,-apple-system,Arial,sans-serif}'
     + '.aps-none{padding:12px;border:1px dashed #cbd5e1;border-radius:12px;color:#475569;text-align:center;font:600 13.5px Inter,-apple-system,Arial,sans-serif}.aps-all{padding:28px;margin:0 0 14px;color:#166534;background:#f0fdf4;border-color:#86efac;font-size:15px}'
