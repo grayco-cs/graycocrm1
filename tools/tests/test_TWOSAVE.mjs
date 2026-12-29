@@ -14,6 +14,8 @@ const until = async (f, s) => { for (let i = 0; i < s * 4; i++) { if (f()) retur
 const open = async (name, em) => { const c = await H.computer(name, { build: B, viewport: { width: 1300, height: 850 } }); await H.signIn(c, em, 1000); await H.waitFor(c, () => (window._crm && window._crm.projects || []).length >= 4 && window._gcAut && window._gcxPatchJob, null, 90000); return c; };
 const ONLY = (process.env.ONLY || '').split(',').filter(Boolean), want = n => !ONLY.length || ONLY.includes(String(n));   /* ONLY=1,2: a part of it (a run has 7 minutes here) */
 const a = await open('office', AD), p = await open('pm', PM); await H.sleep(14000);
+/* SLOW=5: both computers five times slower, like an old phone */
+if (+process.env.SLOW) for (const c of [a, p]) { const z = await c.ctx.newCDPSession(c.page()); await z.send('Emulation.setCPUThrottlingRate', { rate: +process.env.SLOW }); }
 /* one save by a person on that computer: a real tap, then the job's own writer */
 const rfis = async (c, n, how, id) => { await c.page().mouse.click(650, 4); await c.ev(([n, how, id]) => window._gcAut.saveProject('P' + n, q => { const L = q.rfis || []; q.rfis = how === 'add' ? L.concat([{ id, n: id, subject: 'Question ' + id, status: 'open' }]) : how === 'off' ? L.map(x => x.id === id ? Object.assign({}, x, { deleted: true, deletedAt: new Date().toISOString() }) : x) : L.map(x => x.id === id ? Object.assign({}, x, { status: how }) : x); }), [n, how, id]); };
 const shows = (c, n, id, no) => H.waitFor(c, ([n, id, no]) => { const has = ((window._crm.projects.find(x => x.id === 'P' + n) || {}).rfis || []).some(r => r.id === id && !r.deleted); return no ? !has : has; }, [n, id, no], 60000);

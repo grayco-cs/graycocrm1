@@ -144705,7 +144705,7 @@ try{ console.log('[GC] Thank-you e-mail waits on ✅ Approvals (patch APPR2).');
     var cloud = cleanCloud(k, s.list);
     if (!cloud.length) { delete S[k]; return; }
     try {
-      set(function(prev){
+      var TK = W._gcTypedKeep, heal = function(prev){
         if (!isIdList(prev)) return prev;
         var b = behind(prev, cloud);
         if (!b.any) { s.oks++; return prev; }
@@ -144718,7 +144718,8 @@ try{ console.log('[GC] Thank-you e-mail waits on ✅ Approvals (patch APPR2).');
         stats.healed[k] = (stats.healed[k] || 0) + 1; s.oks = 0;
         try { console.log('[SYNCALL] ' + k + ': the screen lacked ' + b.miss + ' record(s) the cloud delivered' + (b.older ? ' and had ' + b.older + ' older cop' + (b.older === 1 ? 'y' : 'ies') : '') + ' - put together (' + prev.length + ' -> ' + m.length + ')'); } catch (e) {}
         return m;
-      });
+      };
+      set(TK && TK.from ? TK.from(heal) : heal);   /* patch FROMOFFICE: this comes from the office, no person did it */
     } catch (e) {}
     if (s.oks >= 2 && Date.now() - s.at > 20000) { delete S[k]; return; }
     next(k);
