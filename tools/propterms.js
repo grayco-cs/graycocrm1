@@ -395,6 +395,7 @@ function apply(html, e, id){
 /* ── the job made / updated from the estimate (patch ESTFLOW hooks in _gcAutoSaveToCRM) ── */
 function jobType(est){
   var t = s(est && est.jobType);
+  if (low(t) === 'commercial (government / school)') return 'Commercial (Government / School)';   /* patch DAVISPUBLIC */
   if (/^commercial/i.test(t)) return 'Commercial TI';
   if (/^insurance/i.test(t)) return 'Insurance Claim';
   if (/^resid/i.test(t)) return 'Residential Reno';
