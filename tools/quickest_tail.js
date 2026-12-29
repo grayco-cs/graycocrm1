@@ -320,7 +320,7 @@ function secOf(t){ return { trade: s(t.trade) || 'Scope of work', price: '', lin
 function trades(L){ return arr(L).map(function(x){ return s(x.trade); }).filter(function(t){ return t && !/^scope of work$/i.test(t); }).join(' / '); }
 function autoScope(){ var st = S.cur; if (!st || st.overview._scEdited) return; st.overview.scope = trades(st.sections); var x = D.getElementById('gc-qe-sc'); if (x) x.value = st.overview.scope; }   /* the short scope line follows the trades until the person types it */
 function fresh(ctx){
-  var p = proj(ctx.pid), lead = !p && ctx.leadId ? leadById(ctx.leadId) : null;
+  var p = proj(ctx.pid), lead = ctx.leadId ? leadById(ctx.leadId) : null;   /* LEADISJOB: the lead stays on the estimate when its project is there already */
   var jt = [p && p.type, p && p.jobType, p && p.name, lead && lead.type, lead && lead.service].map(s).join(' ');
   var guess = /roof|shingle/i.test(jt) ? (/paint|drywall|sheetrock/i.test(jt) ? 'q-roofpd' : 'q-roof') : /paint/i.test(jt) ? 'q-paint' : /drywall|sheetrock/i.test(jt) ? 'q-drywall' : 'q-blank';   /* the job's type picks the starter; the person can change it */
   var stx = starter(ctx.starter || guess) || starter('q-blank') || BUILT[BUILT.length - 1];
@@ -608,7 +608,7 @@ function status0(t){ var b = D.querySelector('#gc-qe [data-qe-msg]'); S.msg = [t
 /* not ready to be an estimate yet (no job or customer picked): kept on this device for the same person, and put back next time */
 var KEEP = 'gc_qe_keep';
 function keepHere(st){ try { if (!st) { localStorage.removeItem(KEEP); return; } if (!st.typed || st.id) return; var c = clone(st); c.busy = false; var v = JSON.stringify({ at: Date.now(), by: meName(), st: c }); if (v.length < 400000) localStorage.setItem(KEEP, v); } catch (e) {} }
-function keptHere(pid, lid){ try { var k = JSON.parse(localStorage.getItem(KEEP) || 'null'); return k && k.st && k.by === meName() && Date.now() - k.at < 14 * 864e5 && s(k.st.pid) === s(pid) && s(k.st.leadId) === s(lid) ? k.st : null; } catch (e) { return null; } }
+function keptHere(pid, lid){ try { var k = JSON.parse(localStorage.getItem(KEEP) || 'null'); return k && k.st && k.by === meName() && Date.now() - k.at < 14 * 864e5 && s(k.st.pid) === s(pid) && (s(pid) || s(k.st.leadId) === s(lid)) /* LEADISJOB */ ? k.st : null; } catch (e) { return null; } }
 W.addEventListener('pagehide', function(){ quiet(); }); D.addEventListener('visibilitychange', function(){ if (D.hidden) quiet(); });
 function onInput(ev){
   var t = ev.target, st = S.cur; if (!st || !t || !t.getAttribute) return;

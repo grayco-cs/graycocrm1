@@ -55,6 +55,7 @@ function seed(){
   H.cset('leads', [
     { id: 'LW_WEB', name: 'Website lead — Sample Home A', contactName: 'Sample Home A', phone: '(901) 555-0101', source: 'Website (grayco-cs.com)', origin: 'website', websiteLead: true, stage: 'New Lead', createdAt: iso(6), leadKind: 'Residential', companyId: 'construction' },
     { id: 'LW_PH', name: 'Johnson', contactName: 'Sample Home B', phone: '(901) 555-0102', source: 'Phone call', stage: 'New Lead', createdAt: iso(40), pm: 'Demo PM', pmEmail: PM, assignedAt: iso(30), leadKind: 'Residential', companyId: 'construction' },
+    { id: 'LW_PH2', name: 'Late caller', phone: '(901) 555-0109', source: 'Phone call', stage: 'New Lead', createdAt: iso(40), pm: 'Demo PM', pmEmail: PM, assignedAt: iso(30), leadKind: 'Residential', companyId: 'construction' },   /* no customer name yet: no job is made from it */
     { id: 'LW_MIT', name: 'Water in the basement', contactName: 'Sample Home C', phone: '(901) 555-0103', source: 'Website (grayco-cs.com)', origin: 'website', websiteLead: true, stage: 'New Lead', createdAt: iso(5), leadKind: 'Residential', type: 'Water Damage', companyId: 'mitigation' },
     { id: 'LW_OK', name: 'Contacted already', contactName: 'Sample Home D', source: 'Website (grayco-cs.com)', origin: 'website', websiteLead: true, stage: 'New Lead', createdAt: iso(50), pm: 'Demo PM', pmEmail: PM, assignedAt: iso(49), contactedAt: iso(48), companyId: 'construction' },
     { id: 'LW_NEW', name: 'Just came in', contactName: 'Sample Home E', source: 'Website (grayco-cs.com)', origin: 'website', websiteLead: true, stage: 'New Lead', createdAt: iso(2), companyId: 'construction' },
@@ -98,7 +99,7 @@ try {
   await sev(A, () => { try { localStorage.setItem('gc_co_leads_all', '0'); } catch (e) {} window._setView('leads'); });
   await H.waitFor(A, () => !!document.getElementById('gc-lw-card'), null, 20000);
   const card = await sev(A, () => { const c = document.getElementById('gc-lw-card'); return c ? { ids: [...c.querySelectorAll('[data-lw-row]')].map(r => r.getAttribute('data-lw-row')), text: c.innerText, afterTop: !!(c.previousElementSibling && c.previousElementSibling.classList.contains('gclu-top')) } : null; });
-  ok(card && card.ids.slice().sort().join() === 'LW_MIT,LW_PH,LW_WEB' && card.afterTop, 'the card lists the website lead (no PM 6 h), Pat\'s phone lead (30 h) and the Mitigation lead — not the bid, the contacted one, the 2-hour-old one', card);
+  ok(card && card.ids.slice().sort().join() === 'LW_MIT,LW_PH,LW_PH2,LW_WEB' && card.afterTop, 'the card lists the website lead (no PM 6 h), Pat\'s phone lead (30 h) and the Mitigation lead — not the bid, the contacted one, the 2-hour-old one', card);
   ok(/No PM — came in 6 h ago/.test(card.text) && /Not contacted — Demo PM has had it 30 h/.test(card.text) && /📞 \(901\) 555-0101/.test(card.text), 'each row says what is late and how to call', card.text);
   const pass2 = await sev(A, () => ({ mit: window._gcCo.passLead((window._crm.leads || []).find(l => l.id === 'LW_MIT'), 'construction'), new1: window._gcCo.passLead({ id: 'x', companyId: 'mitigation', stage: 'Won' }, 'construction') }));
   ok(pass2.mit === true && pass2.new1 === false, 'the company filter lets the Mitigation lead at risk through (only leads at risk)', pass2);
@@ -168,7 +169,8 @@ try {
   await sev(P, () => window._setView('leads')); await sleep(3000);
   const pm = await sev(P, () => ({ card: !!document.getElementById('gc-lw-card'), todo: (window._gcTD2 && window._gcTD2.state ? (window._gcTD2.paint(), window._gcTD2.state().items.map(x => x.title)) : []) }));
   ok(!pm.card, 'a PM sees no "Leads at risk" card (owners only)', pm);
-  ok(pm.todo.some(x => /Lead at risk: Sample Home B/.test(x)) && !pm.todo.some(x => /Sample Home A/.test(x)), 'the PM\'s own late lead is his To-Do (not the others)', pm.todo);
+  ok(pm.todo.some(x => /Lead at risk: Late caller/.test(x)) && !pm.todo.some(x => /Sample Home A/.test(x)), 'the PM\'s own late lead is his To-Do (not the others)', pm.todo);
+  ok(!pm.todo.some(x => /Lead at risk: Sample Home B/.test(x)), 'the lead that is a job now is not "at risk" any more (LEADISJOB, owner 12/28)', pm.todo);
   for (const c of OPEN.splice(0)) await c.close().catch(() => {});
 
   if (fs.existsSync(path.join(SNAP, 'rows.ndjson'))) {
