@@ -72,7 +72,8 @@ const SUBS = [{ id: 'SB1', company: 'Weekly Demo Roofing', name: 'Weekly Demo Ro
 cset('subs', SUBS); cset('vendors', []);
 const INV = [
   { id: 'IW', type: 'sub', sub: 'Weekly Demo Roofing', invNum: 'W-1', amt: 1500, status: 'approved', recvDate: add(R, -9), date: add(R, -9) },     /* in long before the Wednesday of the payroll week */
-  { id: 'IT', type: 'sub', sub: 'Weekly Demo Roofing', invNum: 'T-1', amt: 700, status: 'approved', recvDate: add(R, -1), date: add(R, -1) },      /* Thursday of the payroll week: after the Wednesday, so the next payroll Friday (owner 12/28) */
+  { id: 'IT', type: 'sub', sub: 'Weekly Demo Roofing', invNum: 'T-1', amt: 700, status: 'approved', recvDate: add(R, -8), date: add(R, -8) },      /* in before the Wednesday of the payroll week too */
+  { id: 'IL', type: 'sub', sub: 'Weekly Demo Roofing', invNum: 'L-1', amt: 310, status: 'approved', recvDate: add(R, -1), date: add(R, -1) },      /* Thursday of the payroll week: after the Wednesday, so the next payroll Friday (owner 12/28) */
   { id: 'IB', type: 'sub', sub: 'Biweekly Demo Framing', invNum: 'B-1', amt: 900, status: 'approved', recvDate: add(R, -9), date: add(R, -9) }       /* a Wednesday 9 days back */
 ];
 cset('invs', INV); cset('invoices', INV);
@@ -182,15 +183,15 @@ const runIds = async d => { await A.ev(d => { const s = document.getElementById(
   return A.ev(() => [...document.querySelectorAll('[data-sr-line]')].map(x => x.getAttribute('data-sr-line')).sort().join()); };
 const R2 = await A.ev(d => window._gcPayDateAdjust ? window._gcPayDateAdjust(d) : d, R);   /* a bank holiday on that Friday: paid the work day before */
 let ids = await runIds(R);
-ok(ids === 'IB,IW', 'Friday ' + R + ': the Wednesday invoice + the "same as payroll" sub (payroll pay date ' + R + ')', ids);
+ok(ids === 'IB,IT,IW', 'Friday ' + R + ': the bills in by Wednesday + the "same as payroll" sub (payroll pay date ' + R + ')', ids);
 /* that run is over on most days and no longer offered in the list: ask the rule itself, with the page's own bills */
 ids = await A.ev(([d, cfg]) => { const c = window._gcAdp.core, day = n => new Date(Date.parse(d + 'T12:00:00Z') - n * 864e5).toISOString().slice(0, 10), r = window._gcPayDateAdjust ? window._gcPayDateAdjust(d) : d;
   return c.subRun(r, (window._crm.invoices || []).map(x => Object.assign({}, x)), c.crsOf({}), cfg, day(9), window._gcSubTerms).lines.map(l => l.id).sort().join(); }, [add(R, -7), CFG]);
 ok(ids === '', 'the biweekly sub is NOT in the weekly run a week earlier', ids);
 ids = await runIds(add(R, 14));
-ok(ids.split(',').includes('IT'), 'the Thursday invoice goes to the next payroll Friday ' + add(R, 14), ids);
+ok(ids.split(',').includes('IL'), 'the Thursday invoice goes to the next payroll Friday ' + add(R, 14), ids);
 const due = await A.ev(async ([a, b]) => { const x = await window._gcChecksDue(a), y = await window._gcChecksDue(b); return [x.subs.map(r => r.id).sort().join(), y.subs.map(r => r.id).sort().join()]; }, [add(R, -7), R]);
-ok(!due[0].includes('IB') && due[1].includes('IB') && due[1].includes('IW') && !due[1].includes('IT'), 'the Friday "Checks to write" list follows the sub schedules too (biweekly sub waits for the payroll date)', due);
+ok(!due[0].includes('IB') && due[1].includes('IB') && due[1].includes('IW') && !due[1].includes('IL'), 'the Friday "Checks to write" list follows the sub schedules too (biweekly sub waits for the payroll date)', due);
 await A.ev(() => { document.getElementById('_pnInv').value = 'IT'; document.getElementById('_pnReason').value = ''; document.querySelector('[data-sr="payNow"]').click(); }); await sleep(1000);
 ok(/needs a reason/.test(await A.ev(() => (document.getElementById('_srMsg') || {}).textContent || '')), 'Pay now without a reason is refused');
 await A.ev(() => { document.getElementById('_pnInv').value = 'IT'; document.getElementById('_pnReason').value = 'crew leaves town Monday'; document.getElementById('_pnRef').value = '5521'; document.querySelector('[data-sr="payNow"]').click(); });
