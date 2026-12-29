@@ -318,7 +318,7 @@ function mergeLeads(keeper, others, o){
   k.gcs = gcs; k.trades = tradesOf(k).slice(0, 40);
   var nm = cleanTitle(s(keeper.name || keeper.title), cityOf(keeper)); if (nm && nm !== s(keeper.name || keeper.title)) { k.nameWas = s(keeper.name || keeper.title); if ('name' in keeper || !('title' in keeper)) k.name = nm; else k.title = nm; }
   var key = function(x){ return typeof x === 'object' ? s(x.hash || x.ref || x.url || x.id || x.subject + '|' + x.date || x.email || x.name) || JSON.stringify(x) : low(x); };
-  ['docs', 'files', 'plansLinks', 'emails', 'contacts', 'coAssignees', 'stageHistory', 'matchNotes'].forEach(function(f){
+  ['docs', 'files', 'ourEst', 'plansLinks', 'emails', 'contacts', 'coAssignees', 'stageHistory', 'matchNotes'].forEach(function(f){
     var m = uniq([].concat.apply([], all.map(function(l){ return arr(l[f]); })), key); if (m.length) k[f] = m;
   });
   k.sources = uniq([].concat.apply([], all.map(function(l){ return arr(l.sources).concat([l.source]); })).filter(Boolean));
