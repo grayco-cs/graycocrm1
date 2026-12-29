@@ -200204,6 +200204,7 @@ function hubHtml(){
       + '<button type="button" class="gclu-cnt' + (UI.nc ? ' on' : '') + (c.nc ? ' bad' : '') + '" data-gclu-cnt="nc" aria-pressed="' + !!UI.nc + '" title="Leads GrayCo should call: residential and insurance leads, and commercial leads where we are the GC that came from Google LSA, the website, a phone call, a referral, ads or manual entry. Bids as a sub under a GC and bid-site / plan-room / bids@ invitations are not counted."><b>' + c.nc + '</b><span>Not contacted</span></button>'
       + '</div>'
       + (UI.arch ? '<div class="gclu-banner">🗄 Showing archived leads — <button type="button" class="gclu-lnk" data-gcl-arch>back to open leads</button></div>' : UI.imp ? '<div class="gclu-banner">📦 Showing imported leads — <button type="button" class="gclu-lnk" data-gcl-impf>back to open leads</button></div>' : ''))
+    + (W._gcLeadJoin && W._gcLeadJoin.line ? W._gcLeadJoin.line() : '')   /* patch LEADDUP: leads joined by mistake (Admins) */
     + '<div class="gcl-body gcl-hide-rso">' + (out ? '' : bkHead() + bodyHtml()) + '</div>';   /* patch LEADBULK */
 }
 
@@ -200683,6 +200684,7 @@ function drawerHtml(l){
   var subp = secOf(old, /Sub bid portal/), est = secOf(old, /Estimate &amp; job|Estimate & job/);
   var notes = s(l.notes).trim();
   return hd + wonNext(l)
+    + (W._gcLeadJoin && W._gcLeadJoin.quiet ? W._gcLeadJoin.quiet(l) : '')   /* patch LEADDUP: maybe the same as … */
     + (W._gcClaimWay ? W._gcClaimWay.leadBox(l) : '')   /* patch CLAIMWAY */
     + (W._gcBidCoi ? W._gcBidCoi.panel(l, bc) : '')   /* patch BIDCOI */
     + '<section class="gclu-s-status"><h4>Status</h4>' + qnBox(l.id) + (function(n){ return n ? '<div class="note gclu-lastn">Latest note: ' + esc(s(n.text).slice(0, 300)) + (n.by || n.at ? ' <i>— ' + esc([s(n.by), n.at ? new Date(n.at).toLocaleString() : ''].filter(Boolean).join(', ')) + '</i>' : '') + '</div>' : ''; })(lastNote(l))
@@ -264653,7 +264655,7 @@ function tidy(){
   nav(d, st);
 }
 function group(x){
-  if (x.classList.contains('gcl-wonnext') /* patch WONNEXT: always in sight */ || wonJob(x) || x.hasAttribute('data-gcw-box')) return '';
+  if (x.hasAttribute('data-lj-quiet') /* patch LEADDUP */ || x.classList.contains('gcl-wonnext') /* patch WONNEXT: always in sight */ || wonJob(x) || x.hasAttribute('data-gcw-box')) return '';
   var i = x.id, k = x.getAttribute('data-lps'), h;
   if (x.classList.contains('gc-pu-bar') /* the phone app's own top bar: ‹ Back and the name */ || x.classList.contains('hd') || x.classList.contains('gclp-hd') || k === 'contact' || k === 'bid' || i === 'gc-lsa-dispute' || (i === 'gc-call-rec' && x.querySelector('[data-rec-play],[data-rec-google],[data-rec-texts],[data-rec-mark]')) /* patch LSATOP */ /* patch CALLTEXTS */ || i === 'gcbf-lead' || i === 'gcpb-lead' || /^(STYLE|SCRIPT)$/.test(x.tagName)) return '';
   if (k === 'status') return 'status'; if (k === 'takeoff') return 'at'; if (k === 'notes') return 'notes'; if (i === 'gc-lead-said') return 'said'; if (i === 'gcpp-lead' || i === 'gcpr-lead') return 'plans';
@@ -348184,7 +348186,7 @@ W._gcOweOnce = { tidy: safeTidy, draft: draft, clear: clear, archive: archive, h
 <script src="dupjob-core.js"></script>   <!-- patch DUPJOB5: one job per customer — the shared rules (onesource-core.js, website-intake.js) -->
 <script src="dupjob.js"></script>   <!-- patch DUPJOB5: phone / e-mail / address check before a job is made, Data check → Merge -->
 <script src="dupes-core.js"></script>   <!-- patch NODUPES: one duplicate guard — the rules (shared with netlify/functions/_lib/dupes.js) -->
-<script src="nodupes.js"></script>   <!-- patch NODUPES: exact copies merged at create time, possible ones carded, approved merges applied -->
+<script src="nodupes.js"></script><script src="leadjoin.js"></script>   <!-- patch NODUPES: exact copies merged at create time, possible ones carded, approved merges applied -->
 <script src="billmethods-core.js"></script><script src="billmethods.js"></script>   <!-- patch BILLMETHODS: every billing method per job, payments in, contract billing terms -->
 <script src="opencoappr.js" defer></script>   <!-- patch OPENCOAPPR: Approvals "Open change order" opens the change order + its PDF -->
 <!-- __GC_PATCH_STAGESYNC__: the progress % moves the customer portal's stage — ONE rule with the portal (netlify/functions/portal.js) -->

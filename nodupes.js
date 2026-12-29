@@ -154,6 +154,7 @@ function applyMerge(a){
     var L0 = arr(io.get()), p0 = G.leadPair(keep, dup, G.sharedOf(L0)), auto = d.auto || /^duplicate guard/i.test(s(a.approvedBy));
     if (p0.v === 'two' || (auto && !G.leadSure(keep, dup, L0))) return { ok: true, note: 'not the same lead: both stay' };
   }
+  if (kind === 'job' && d.auto && G.compare(kind, keep, dup).outcome !== 'exact') return { ok: true, note: 'may be two jobs: not joined by itself' };   /* patch JOBAPART */
   var m = G.merge(kind, keep, dup, { by: s(a.approvedBy) || 'Duplicate guard', why: s(d.why) || 'duplicate' });
   if (!m.ok) return { ok: false, note: m.reason };
   try {

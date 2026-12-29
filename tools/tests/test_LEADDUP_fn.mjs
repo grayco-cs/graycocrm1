@@ -142,4 +142,26 @@ console.log('I the page');
   const r4 = go('H1', 'H2', { approvedBy: 'Duplicate guard — exact copy' }), r5 = go('H3', 'H4');
   ok(r4.ok && r5.ok && arch() === 'H2,H4', 'I2 the real duplicate is joined; so is the unsure pair a person pressed', [r4, r5, arch()]);
 }
+console.log('J put back');
+{
+  let LJ = null; try { LJ = require(path.join(BUILD, 'leadjoin.js')); } catch (e) {} LJ = LJ || { find: () => [], putBack: () => ({ lists: {}, undo: {}, n: 0 }), takeBack: () => ({}), maybe: () => [] };
+  const A = bid('LEADIN-1', 'Oak School', { address: '12 Oak St', notes: 'Oak: walk Friday.', inboxId: 'LI-1', stage: 'Estimating', docs: [{ ref: 'oak.pdf' }], projectName: '', updatedAt: ISO(30 * DAY) }), B = bid('LEADIN-2', 'Pine School', { address: '99 Pine Rd', bidDue: '2027-02-02', notes: 'Pine: bond.', inboxId: 'LI-2', stage: 'New Lead', docs: [{ ref: 'pine.pdf' }], updatedAt: ISO(20 * DAY) });
+  const by = 'Duplicate guard — exact copy (same e-mail)', m = G.merge('lead', A, B, { by }), good = G.merge('lead', homes[0], homes[1], { by });
+  const old = m2 => { const k = clone(m2.kept); k.mergedFrom.forEach(x => delete x.was); return k; }, inbox = [{ id: 'LI-1', title: 'Oak School Renovation', address: '12 Oak St', bidDue: '', contact: GC, source: 'Bid invite' }];
+  const P0 = [{ id: 'P1', leadId: 'LEADIN-1', repointedFrom: 'LEADIN-2' }, { id: 'P2', leadId: 'LEADIN-1' }], same = (x, y) => ['name', 'address', 'bidDue', 'notes', 'docs', 'stage', 'inboxId', 'contact'].filter(f => JSON.stringify(x[f] || '') !== JSON.stringify(y[f] || ''));
+  let st = { leads: [clone(m.kept), clone(m.archived), good.kept, good.archived], projects: clone(P0) };
+  let rows = LJ.find(st.leads, [], G); ok(rows.length === 1 && rows[0].dupId === 'LEADIN-2' && rows[0].dup === 'Pine School Renovation' && rows[0].keep === 'Oak School Renovation' && !rows[0].person, 'J1 the one wrong join is found, both names; the right one is not', rows);
+  let r = LJ.putBack(st, rows, [], { by: 'Owner Sample' }), a1 = (r.lists.leads || [])[0] || {}, b1 = (r.lists.leads || [])[1] || {};
+  ok(r.n === 1 && !b1.archived && !b1.mergedInto && G.live(b1) && !same(a1, A).length && !same(b1, B).length, 'J2 put back: both exactly as they were (name, address, due, notes, files, stage)', [same(a1, A), same(b1, B)]);
+  ok((r.lists.projects || []).map(p => p.leadId).join() === 'LEADIN-2,LEADIN-1', 'J3 the job that was moved goes back to its lead, the other stays', r.lists.projects);
+  ok(LJ.find(r.lists.leads || [], [], G).length === 0 && G.sweep({ leads: r.lists.leads || [] }, {}).merges.length === 0, 'J4 never joined again, and the line is gone');
+  const st2 = Object.assign({}, st, r.lists), tb = LJ.takeBack(st2, r.undo || { before: {} }); ok((tb.leads || [])[1] && tb.leads[1].archived === true && tb.leads[0].name === m.kept.name && tb.projects[0].leadId === 'LEADIN-1', 'J5 Undo: joined as before');
+  st = { leads: [old(m), clone(m.archived)], projects: clone(P0) }; rows = LJ.find(st.leads, inbox, G); r = LJ.putBack(st, rows, inbox, {}); const a2 = (r.lists.leads || [])[0] || {};
+  ok(rows.length === 1 && a2.name === A.name && a2.address === A.address && a2.notes === A.notes && a2.docs.length === 2 && !rows[0].lost.length, 'J6 an old join (nothing remembered): its own name and address come from the Lead Inbox; its files stay', [rows, same(a2, A)]);
+  const L3 = [old(m), clone(m.archived)], C3 = bid('LEADIN-3', 'Elm Library', { address: '5 Elm St', updatedAt: ISO(DAY) }), m3 = G.merge('lead', L3[0], C3, { by }); m3.kept.mergedFrom.forEach(x => delete x.was); rows = LJ.find([m3.kept, L3[1], m3.archived], [], G);
+  ok(rows.length === 2 && rows.some(x => x.lost.includes('name')) && rows.every(x => x.keep === ''), 'J7 three bids in one, its own name gone everywhere: both are found, and the list says what cannot be restored', rows);
+  r = LJ.putBack({ leads: [m3.kept, L3[1], m3.archived] }, rows, [], {}); ok(r.n === 2 && r.lists.leads.filter(G.live).length === 3 && r.lost > 0, 'J8 all three are open again', r.n);
+  const pm = G.merge('lead', A, B, { by: 'Office Sample', why: 'approved: Possible duplicate lead' }); rows = LJ.find([pm.kept, pm.archived], [], G); ok(rows.length === 1 && rows[0].person === true, 'J9 a join a person pressed is marked (not in "all")', rows);
+  ok(LJ.maybe(homes[2], leads, G).map(x => x.id).join() === 'H4' && !LJ.maybe(bids[0], leads, G).length, 'J10 the quiet line: only the unsure pair', LJ.maybe(homes[2], leads, G));
+}
 console.log('\n' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
