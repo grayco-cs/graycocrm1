@@ -23,7 +23,8 @@ async function collect(now){
   const C = A.core();
   const data = await C.crmData(true);
   const cur = await C.kvListRead(C.AQ_KEY);
-  const extra = await C.kvRead(['gc_sub_approvals', 'gc_expense_approvals', 'payrollRuns']);
+  const extra = await C.kvRead(['gc_sub_approvals', 'gc_expense_approvals', 'payrollRuns', 'gc_apx_decided_approvals']);
+  const gone = require('./apprclear.js').gone(arr(extra.gc_apx_decided_approvals));   /* patch BIDASK: a card somebody deleted for the team is in nobody's reminder */
   const admins0 = C.adminEmails(data).filter(staffEmail), office = C.officeEmails(data).filter(staffEmail);
   /* NOTIFYPROF: "Approvals they handle" on each employee's profile — every queue defaults to today's role rule exactly; a ✓ adds a person,
      a ✗ takes them off (_lib/notifyprefs.js) */
@@ -77,19 +78,19 @@ async function collect(now){
   const jobBy = {}; arr(data.projects).forEach(function(p){ if (p && p.id != null) jobBy[s(p.id)] = p; });
   const jobLine = function(pid, name){ const p = jobBy[s(pid)]; return p ? '🏗 ' + clip(p.name || p.address || 'Job', 70) + (p.autoPO || p.po ? ' · PO ' + s(p.autoPO || p.po) : '') : s(name); };
   arr(extra.gc_sub_approvals).forEach(function(a){
-    if (!a || a.status !== 'pending_pm') return;
+    if (!a || a.status !== 'pending_pm' || gone('sub:' + s(a.id || a.invId), 'sub', a)) return;
     const it = { key: 'sub:' + s(a.id || a.invId), title: '👷 Sub invoice ' + usd(a.amt) + ' from ' + (s(a.sub) || 'a sub'), sub: jobLine(a.pid || a.jobId, a.jobName) || '⚠ no job yet', pid: s(a.pid || a.jobId), link: base + '/#apx=' + encodeURIComponent('sub:' + s(a.id || a.invId)),   /* AWAY: opens that one */ raw: { kind: 'sub_invoice', urgency: a.urgency, createdAt: a.createdAt } };
     jobCost(a.pmName, +a.createdAt || Date.parse(a.createdAt) || 0, it, 48 * 3600e3);
     moneyAdd(it, a.amt);   /* NOTIFYROUTE */
   });
   arr(extra.gc_expense_approvals).forEach(function(a){
-    if (!a || (a.status !== 'pending_pm' && a.status !== 'escalated')) return;
+    if (!a || (a.status !== 'pending_pm' && a.status !== 'escalated') || gone('exp:' + s(a.expId || a.id), 'exp', a)) return;
     const it = { key: 'exp:' + s(a.expId || a.id), title: '🧾 Job expense ' + usd(a.amount) + (a.payee ? ' — ' + s(a.payee) : ''), sub: (jobLine(a.jobId, a.jobName) || '⚠ no job yet') + (a.desc ? ' — ' + s(a.desc) : ''), pid: s(a.jobId), link: base + '/#apx=' + encodeURIComponent('exp:' + s(a.expId || a.id)),   /* AWAY */ raw: { kind: 'expense', createdAt: a.enteredAt } };
     jobCost(a.status === 'escalated' ? '' : a.pm, Date.parse(a.enteredAt) || 0, it);
     moneyAdd(it, a.amount);   /* NOTIFYROUTE: a supplier's bill / job expense */
   });
   arr(extra.payrollRuns).forEach(function(r){
-    if (!r || r.status !== 'pending') return;
+    if (!r || r.status !== 'pending' || gone('pay:' + s(r.id), 'pay')) return;
     const n = arr(r.lines).filter(function(L){ return L && L.status !== 'denied'; }).length;
     const it = { key: 'pay:' + s(r.id), title: '💵 Payroll for ' + s(r.payDate) + ' — ' + n + ' check' + (n === 1 ? '' : 's') + ', net ' + usd(r.totals && r.totals.net), sub: r.auto ? 'made by itself on Thursday' : '', link: base + '/#apx=' + encodeURIComponent('pay:' + s(r.id)),   /* AWAY */ raw: { kind: 'payroll_run', meta: { urgency: 'soon' }, createdAt: r.submittedAt || r.createdAt } };
     payrollTo.forEach(function(e){ add(e, it); });
