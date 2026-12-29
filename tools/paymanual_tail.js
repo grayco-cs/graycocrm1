@@ -482,11 +482,14 @@ W._gcPayRunVoid = async function(runId, opts){
   var c = W._gcPayRunCan(r);
   if(!c.voidIt){ var why = low(r.status) === 'voided' ? 'This run is already voided.' : 'Only a paid run is voided. A run that is not paid can be deleted.'; if(!opts.quiet) alert(why); return { ok:false, why:why }; }
   var t = runTotals(r), n = (r.lines||[]).length;
-  var typed = opts.typed != null ? opts.typed : prompt('Type VOID to void the PAID payroll run for the week '+runWeekLabel(r)+'.\n\n'
-    + n+' check'+(n===1?'':'s')+' · total '+money(t.net)+' net ('+money(t.gross)+' gross).\n\n'
-    + 'It stays on record marked VOIDED and stops counting in totals, year-to-date, the tax figures and the checks due; its wages come back out of the books.');
+  var typed = opts.typed != null ? opts.typed : await W._gcSheet({ title:'Type VOID to void the PAID payroll run for the week '+runWeekLabel(r)+'.',
+    text:n+' check'+(n===1?'':'s')+' · total '+money(t.net)+' net ('+money(t.gross)+' gross).\n\n'
+    + 'It stays on record marked VOIDED and stops counting in totals, year-to-date, the tax figures and the checks due; its wages come back out of the books. Its hours can be paid on a new run.',
+    input:{ placeholder:'VOID' }, choices:[{ label:'Void this run', value:true, danger:true }] });   /* patch PAYVOID: asked on the page */
   if(typed === null || typed === undefined) return { ok:false, why:'cancelled' };
   if(String(typed).trim().toUpperCase() !== 'VOID'){ if(!opts.quiet) alert('Not voided — type the word VOID to void a paid run.'); return { ok:false, why:'not confirmed' }; }
+  all = await allRuns(); r = all.filter(function(x){ return x && String(x.id) === String(runId); })[0];   /* read again after the answer */
+  if(!r || !W._gcPayRunCan(r).voidIt || runTotals(r).net !== t.net){ if(!opts.quiet) alert('Not voided: this run was changed while you were typing. Look at it again.'); rerender(); return { ok:false, why:'changed meanwhile' }; }
   var now = nowISO(), who = me();
   r.voidedFrom = r.status; r.status = 'voided'; r.voidedBy = who; r.voidedAt = now; r.updatedAt = now;
   if(opts.reason) r.voidReason = String(opts.reason);

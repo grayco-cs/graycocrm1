@@ -79186,6 +79186,8 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
     var a = Array.isArray(win.payments)?win.payments:[], b = Array.isArray(other.payments)?other.payments:[], h = {}; a.concat(Array.isArray(win.voidedPayments)?win.voidedPayments:[], Array.isArray(other.voidedPayments)?other.voidedPayments:[]).forEach(function(p){ if(p && p.id) h[p.id]=1; });
     var add = b.filter(function(p){ return p && p.id && !h[p.id]; }); return add.length ? Object.assign({}, win, {payments:a.concat(add)}) : win;
   }
+  /* patch CLOCKMERGE: which copy of a time clock entry counts is the payroll rule's answer; null = no rule here, or the same for both (then as every list) */
+  function tsPick(x, prev){ var X=window._gcPayExactCore; if(!X || !X.newer) return null; var w=X.newer(x, prev); return w===prev && X.newer(prev, x)===x ? null : w===x ? Object.assign({}, prev, x) : w; }
   // THE universal merge: union of a+b by id, minus tombstones. Never drops
   // anything that wasn't manually deleted. Also strips __TEST__ rows.
   window._gcUnionMerge = function(key, a, b){
@@ -79205,6 +79207,10 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
         if(!(id in byId)){ byId[id]=rec; order.push(id); }
         else if(QALT[key] && qRank(rec)!==qRank(byId[id])){ if(qRank(rec)>qRank(byId[id])) byId[id]=Object.assign({}, byId[id], rec); }   /* patch SYNCFIX: a decided approval stays decided */
         else if(key==='payrollProfiles'){ byId[id]=ppMerge(byId[id], rec); }   /* W4SAFE */
+        else if(key==='payrollRuns' && (rec.status==='voided')!==(byId[id].status==='voided')){   /* patch PAYVOID: a voided run stays voided whichever copy was saved last, and is the newer one from now on */
+          var _pvV = rec.status==='voided' ? rec : byId[id], _pvO = String((_pvV===rec ? byId[id] : rec).updatedAt||'');
+          byId[id] = _pvO>=String(_pvV.updatedAt||'') && Date.parse(_pvO) ? Object.assign({}, _pvV, { voidOver:_pvO, updatedAt:new Date(Date.parse(_pvO)+1).toISOString() }) : _pvV; }
+        else if(key==='timesheets' && tsPick(rec, byId[id])){ byId[id]=tsPick(rec, byId[id]); }   /* patch CLOCKMERGE */
         else { var _m3 = null; try{ if(window._gcsv3way) _m3 = window._gcsv3way(key, byId[id], rec); }catch(_e3){ _m3 = null; }   /* SAVES: field by field when the cloud's last copy is known (leads, customers, schedule, subs, vendors only — never payroll) */
                if(_m3) byId[id] = _m3; else { var _pjO = byId[id], _pjN = newer(rec, _pjO); _pjI = key==='invs' || key==='invoices';
                  if(_pjN) byId[id]=Object.assign({}, _pjO, _pjI ? _pjJoin(rec, _pjO) : rec); else if(_pjI) byId[id] = _pjJoin(_pjO, rec); } }   /* patch PAYJOIN: every payment of both copies */
@@ -97276,6 +97282,7 @@ async function saveRuns(l){
   try{ var was=await get(K_RUNS), by={}, now=new Date().toISOString(), done=function(r){ return /^(approved|paid|void|voided)$/.test(String(r.status||'')); }, bare=function(r){ return JSON.stringify(Object.assign({}, r, { updatedAt:0 })); };
     if(Array.isArray(l)){ (Array.isArray(was)?was:[]).forEach(function(r){ if(r && r.id!=null) by[r.id]=r; });
       l.forEach(function(r, i){ if(!r || r.id==null) return; var o=by[r.id]; if(!o){ if(!r.updatedAt) r.updatedAt=now; return; }
+        if(o.status==='voided' && r.status!=='voided'){ l[i]=o; return; }   /* patch PAYVOID: the last word on a run */
         if(done(o) && /^(draft|pending)?$/.test(String(r.status||'')) && String(r.reopenedForEdit||'')<=String(o.reopenedForEdit||'')){ l[i]=o; return; }
         var a=String(o.updatedAt||''); if(bare(r)===bare(o) || String(r.updatedAt||'')>a) return;
         r.updatedAt = now>a ? now : new Date(Date.parse(a)+1).toISOString(); }); }
@@ -97639,6 +97646,7 @@ window._gcPayrollComputeLine = computeLine;
 /* patch PAYREPLACE: the old automatic drafts give way to the payroll actually paid */
 function _prLow(v){ return String(v==null?'':v).trim().toLowerCase().replace(/\s+/g,' '); }
 function _prRunDone(r){ var s=_prLow(r&&r.status); return s==='approved' || s==='paid'; }
+function _prVoid(r){ return /^void(ed)?$/.test(_prLow(r&&r.status)); }   /* patch PAYVOID: kept as it is, and pays nobody */
 function _prLineDone(L){ var s=_prLow(L&&L.status); return s==='approved' || s==='paid'; }
 function _prFrom(r, L){ return String((L&&L.from)||r.from||r.payDate||'').slice(0,10); }
 function _prTo(r, L){ return String((L&&L.to)||r.to||r.payDate||'').slice(0,10); }
@@ -97652,7 +97660,7 @@ function _prTotals(lines){
 function _prDrop(list, keep, why, out){   /* keep(run, idx) false -> that line leaves; empty runs leave the list */
   var res=[];
   list.forEach(function(r){
-    if(!r || _prRunDone(r) || !Array.isArray(r.lines) || r.reopenedForEdit){ res.push(r); return; }   /* patch PAYEDIT2 */
+    if(!r || _prRunDone(r) || _prVoid(r) || !Array.isArray(r.lines) || r.reopenedForEdit){ res.push(r); return; }   /* patch PAYEDIT2 */
     var kept=[], gone=0;
     r.lines.forEach(function(L, i){ if(L && !_prLineDone(L) && !keep(r, L, i)){ gone++; out.retired.push({ runId:r.id, payDate:r.payDate, from:r.from, to:r.to, status:r.status, why:why(r, L), line:L }); } else kept.push(L); });
     if(!gone){ res.push(r); return; }
@@ -97668,7 +97676,7 @@ function payReplace(list, opts){
   var cut=String(opts.cutoff||'2026-11-03').slice(0,10), who=null;
   if(Array.isArray(opts.emps)){ who={}; opts.emps.forEach(function(e){ if(!e) return; if(typeof e==='object'){ if(e.empId) who[_prLow(e.empId)]=1; if(e.name) who[_prLow(e.name)]=1; } else who[_prLow(e)]=1; }); }
   var paid={};   /* person -> periods paid */
-  (list||[]).forEach(function(r){ if(!r) return; (r.lines||[]).forEach(function(L){
+  (list||[]).forEach(function(r){ if(!r || _prVoid(r)) return; (r.lines||[]).forEach(function(L){
     if(!L || L.status==='denied' || !(_prRunDone(r) || _prLineDone(L))) return;
     var p=[_prFrom(r,L), _prTo(r,L)]; [L.empId, L.name].forEach(function(k){ k=_prLow(k); if(k) (paid[k]=paid[k]||[]).push(p); });
   }); });
@@ -97684,7 +97692,7 @@ function _prSig(r, L){ return [_prLow(L.name||L.empId), _prFrom(r,L), _prTo(r,L)
 function foldDupRuns(list){
   var out={ retired:[], deadIds:[], changed:false }, seen={};
   var rank=function(r){ if(_prRunDone(r)) return 0; var s=_prLow(r.status); return s==='pending'?1:(s==='draft'?2:3); };
-  var order=(list||[]).map(function(r, i){ return { r:r, i:i }; }).filter(function(x){ return x.r && Array.isArray(x.r.lines); })
+  var order=(list||[]).map(function(r, i){ return { r:r, i:i }; }).filter(function(x){ return x.r && !_prVoid(x.r) && Array.isArray(x.r.lines); })
     .sort(function(a, b){ return rank(a.r)-rank(b.r) || a.i-b.i; });
   var drop=new Map();
   order.forEach(function(x){ x.r.lines.forEach(function(L, i){ if(!L) return; var g=_prSig(x.r, L);
@@ -98079,7 +98087,7 @@ function tile(label, val, sub, color){
 async function saveRun(status){
   var all=await P.runs();
   var t=totalsOf(S.lines);
-  var run = S.runId ? all.find(function(r){ return r.id===S.runId; }) : null;
+  var run = S.runId ? all.find(function(r){ return r.id===S.runId && r.status!=='voided'; }) : null;   /* patch PAYVOID */
   if(!run){
     run={ id:'PR'+Date.now().toString(36)+Math.random().toString(36).slice(2,5), createdBy:P.me(), createdAt:new Date().toISOString() };
     all.push(run);
@@ -98819,7 +98827,7 @@ window._gcPayStub = async function(runId, idx){
     +'<div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #0f2440;padding-bottom:10px;margin-bottom:16px;">'
       +'<div><h1>'+esc(s.companyName||'GrayCo')+'</h1>'
       +'<div style="font-size:12px;color:#555;">'+esc(s.companyAddr||'')+(s.ein?(' · EIN '+esc(s.ein)):'')+'</div></div>'
-      +'<div style="text-align:right;"><div style="font-size:15px;font-weight:800;">PAY STUB</div>'
+      +'<div style="text-align:right;"><div style="font-size:15px;font-weight:800;">PAY STUB'+(r.status==='voided'?' <span style="color:#b91c1c">VOID</span>':'')+'</div>'   /* patch PAYVOID */
       +'<div style="font-size:12px;color:#555;">Check date '+esc(r.payDate)+(L.checkNo?(' · Check #'+esc(L.checkNo)):'')+'</div></div></div>'
     +'<div class="box"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;">'
       +'<div><div style="font-size:10px;color:#666;text-transform:uppercase;">Employee</div><div style="font-size:16px;font-weight:700;">'+esc(L.name)+'</div></div>'
@@ -108491,7 +108499,7 @@ window._gcWriteCheckFor = async function(row, checkNo){
       var runs=await idb('payrollRuns')||[];
       var done=false;
       runs.forEach(function(r){
-        if(!r || r.id!==row.runId) return;
+        if(!r || r.id!==row.runId || r.status==='voided') return;   /* patch PAYVOID */
         var L=(r.lines||[])[row.idx];
         if(!L) return;
         L.checkNo=checkNo; L.status='paid'; L.paidOut=true; L.paidDate=today();
@@ -211415,7 +211423,7 @@ function issueRuns(runsList){
       var stubs = (r.lines || []).filter(function(L){ return L && L.status !== 'denied'; }).map(function(L){ return stubFromLine(r, L, set, profs); });
       chain = chain.then(function(){
         if (!stubs.length) return null;
-        return post({ op: 'issue', stubs: stubs }).then(function(o){
+        return post({ op: 'issue', stubs: stubs, voided: (runsList || []).filter(function(x){ return x && x.status === 'voided'; }).map(function(x){ return x.id; }).slice(-200) }).then(function(o){
           delete ISSUING[r.id];
           if (o && o.ok) { done.push(r.id); if ((o.issued || []).length) toast('💵 ' + o.issued.length + ' pay stub' + (o.issued.length > 1 ? 's' : '') + ' saved'); }
           else if (o && o.__status !== 403) toast('Pay stubs were not saved: ' + (o && o.error || 'try again'), true);
@@ -211449,7 +211457,7 @@ function stubHtml(st){
     + 'body{font-family:Arial,Helvetica,sans-serif;margin:0;padding:26px;color:#111}table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:5px 8px;border-bottom:1px solid #eee}'
     + 'th{text-align:left;font-size:10px;text-transform:uppercase;color:#555;border-bottom:2px solid #333}.r{text-align:right}.y{color:#666}.box{border:1px solid #ddd;border-radius:8px;padding:12px;margin:12px 0}'
     + '@media print{.noprint{display:none}}</style></head><body>' + head
-    + '<div style="text-align:center;font-weight:800;font-size:16px;margin:10px 0">PAY STUB' + (st.adjusts ? ' — ADJUSTED' : '') + '</div>'
+    + '<div style="text-align:center;font-weight:800;font-size:16px;margin:10px 0">PAY STUB' + (st.adjusts ? ' — ADJUSTED' : '') + (st.voided ? ' <span style="color:#b91c1c">VOID</span>' : '') + '</div>'
     + '<div class="box" style="display:flex;flex-wrap:wrap;gap:18px;justify-content:space-between">'
     + '<div><div class="y" style="font-size:10px">EMPLOYEE</div><b>' + esc(st.name) + '</b>' + '<div class="y" style="font-size:12px">SSN ' + (st.ssn4 ? '***-**-' + esc(st.ssn4) : '—') + '</div>' + '</div>'
     + '<div><div class="y" style="font-size:10px">PAY PERIOD</div>' + esc(st.periodFrom) + ' → ' + esc(st.periodTo) + '</div>'
@@ -211495,7 +211503,7 @@ var STATE = { year: String(new Date().getFullYear()), emp: '', list: null, all: 
 function rowsHtml(stubs, all){
   if (!stubs.length) return '<div style="color:#64748b;font-size:13px;padding:8px 0">No pay stubs ' + (all ? 'for this filter' : 'yet') + '. A stub is saved for every approved paycheck.</div>';
   return '<table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="text-align:left;color:#64748b;font-size:11px"><th style="padding:6px">Pay date</th>' + (all ? '<th>Employee</th>' : '') + '<th>Period</th><th style="text-align:right">Gross</th><th style="text-align:right">Net</th><th></th></tr>'
-    + stubs.map(function(st, i){ return '<tr style="border-top:1px solid #e2e8f0"><td style="padding:6px">' + esc(st.payDate) + (st.adjusts ? ' <b style="color:#b45309">ADJ</b>' : '') + '</td>' + (all ? '<td>' + esc(st.name) + '</td>' : '') + '<td>' + esc(st.periodFrom) + ' → ' + esc(st.periodTo) + '</td><td style="text-align:right">' + money(st.gross) + '</td><td style="text-align:right"><b>' + money(st.net) + '</b></td>'
+    + stubs.map(function(st, i){ return '<tr style="border-top:1px solid #e2e8f0"><td style="padding:6px">' + esc(st.payDate) + (st.adjusts ? ' <b style="color:#b45309">ADJ</b>' : '') + (st.voided ? ' <b style="color:#b91c1c">VOID</b>' : '') + '</td>' + (all ? '<td>' + esc(st.name) + '</td>' : '') + '<td>' + esc(st.periodFrom) + ' → ' + esc(st.periodTo) + '</td><td style="text-align:right">' + money(st.gross) + '</td><td style="text-align:right"><b>' + money(st.net) + '</b></td>'
       + '<td style="text-align:right;white-space:nowrap"><button data-pst="view" data-i="' + i + '" style="padding:4px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">View / print</button> <button data-pst="mail" data-i="' + i + '" style="padding:4px 10px;border-radius:6px;border:1px solid #cbd5e1;background:#fff;cursor:pointer">E-mail</button>'
       + (all ? ' <button data-pst="adj" data-i="' + i + '" style="padding:4px 10px;border-radius:6px;border:1px solid #fcd34d;background:#fffbeb;cursor:pointer">Adjust…</button>' : '') + '</td></tr>'; }).join('') + '</table>';
 }
@@ -231200,11 +231208,14 @@ W._gcPayRunVoid = async function(runId, opts){
   var c = W._gcPayRunCan(r);
   if(!c.voidIt){ var why = low(r.status) === 'voided' ? 'This run is already voided.' : 'Only a paid run is voided. A run that is not paid can be deleted.'; if(!opts.quiet) alert(why); return { ok:false, why:why }; }
   var t = runTotals(r), n = (r.lines||[]).length;
-  var typed = opts.typed != null ? opts.typed : prompt('Type VOID to void the PAID payroll run for the week '+runWeekLabel(r)+'.\n\n'
-    + n+' check'+(n===1?'':'s')+' · total '+money(t.net)+' net ('+money(t.gross)+' gross).\n\n'
-    + 'It stays on record marked VOIDED and stops counting in totals, year-to-date, the tax figures and the checks due; its wages come back out of the books.');
+  var typed = opts.typed != null ? opts.typed : await W._gcSheet({ title:'Type VOID to void the PAID payroll run for the week '+runWeekLabel(r)+'.',
+    text:n+' check'+(n===1?'':'s')+' · total '+money(t.net)+' net ('+money(t.gross)+' gross).\n\n'
+    + 'It stays on record marked VOIDED and stops counting in totals, year-to-date, the tax figures and the checks due; its wages come back out of the books. Its hours can be paid on a new run.',
+    input:{ placeholder:'VOID' }, choices:[{ label:'Void this run', value:true, danger:true }] });   /* patch PAYVOID: asked on the page */
   if(typed === null || typed === undefined) return { ok:false, why:'cancelled' };
   if(String(typed).trim().toUpperCase() !== 'VOID'){ if(!opts.quiet) alert('Not voided — type the word VOID to void a paid run.'); return { ok:false, why:'not confirmed' }; }
+  all = await allRuns(); r = all.filter(function(x){ return x && String(x.id) === String(runId); })[0];   /* read again after the answer */
+  if(!r || !W._gcPayRunCan(r).voidIt || runTotals(r).net !== t.net){ if(!opts.quiet) alert('Not voided: this run was changed while you were typing. Look at it again.'); rerender(); return { ok:false, why:'changed meanwhile' }; }
   var now = nowISO(), who = me();
   r.voidedFrom = r.status; r.status = 'voided'; r.voidedBy = who; r.voidedAt = now; r.updatedAt = now;
   if(opts.reason) r.voidReason = String(opts.reason);
@@ -250292,7 +250303,7 @@ W._gcPastPayOpen = async function(_pe2){ _pe2=(_pe2&&_pe2.runId)?_pe2:null; var 
   var _loaded={};
   $('load').onclick=async function(){ var msg=$('msg'); var all=[]; try{ all=(await p.runs())||[]; }catch(e){}
     var a=s($('first').value), b=s($('last').value);
-    var pick=all.filter(function(x){ return x && x.source==='paystub-entry' && !x.tombstoned && !x.deleted && (!a || s(x.payDate)>=a) && (!b || s(x.payDate)<=b) && !_loaded[x.id] && (!_only || String(x.id)===_only); });
+    var pick=all.filter(function(x){ return x && x.source==='paystub-entry' && x.status!=='voided' && !x.tombstoned && !x.deleted && (!a || s(x.payDate)>=a) && (!b || s(x.payDate)<=b) && !_loaded[x.id] && (!_only || String(x.id)===_only); });
     if(!pick.length){ msg.style.color='#b91c1c'; msg.textContent='No saved checks between those paydays.'; return; }
     if(rows.length && !confirm('Add '+pick.length+' saved run(s) below the '+rows.length+' row(s) already on screen?')) return;
     var n=0; pick.forEach(function(run){ _loaded[run.id]=1; (run.lines||[]).forEach(function(L){ var st=(s(L.withholdState||L.stateName)||'TN').toUpperCase(), cm=r2(n2(L.commission));
