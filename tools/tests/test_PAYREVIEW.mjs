@@ -84,7 +84,7 @@ ok(nr.gross === 0 && /No hourly rate/.test((nr.flags || []).join()), 'no rate on
 ok(!run1.lines.some(l => 'net' in l || 'fed' in l) && run1.grossOnly, 'the draft has no withholding and no net pay');
 ok(!/\$\d/.test(CARDS[0].html + CARDS[0].title) && CARDS[0].meta.apply.op === 'create_payroll_run' && !JSON.stringify(CARDS[0].meta.apply).includes('gross'), 'the card shows no pay amounts; its apply carries only the draft id');
 r = await SRV.run(); ok(r.skipped && CARDS.length === 1, 'never twice', r);
-r = await SRV.run({ now: Date.parse('2026-12-23T13:00:00Z') }); ok(!!r.skipped && /not the approval day/.test(r.skipped), 'a Wednesday without a payday: nothing', r);
+r = await SRV.run({ now: Date.parse('2026-12-23T13:00:00Z') }); ok(CARDS.length === 2 && CARDS[1].kind === 'pay_week' && CARDS.filter(c => c.kind === 'pay_draft').length === 1, 'a Wednesday without a payday: no payroll, one card for the week (PAYWEEKLY)', r); CARDS.length = 1;
 const SA = require(BUILD + '/netlify/functions/_lib/srvapply.js'); const SAQ = [];
 SA.D.update = async (key, fn) => { const o = fn(SAQ.slice()); if (o) { SAQ.length = 0; SAQ.push(...o.list); } return { ok: true }; };
 r = await SRV.onApproved(Object.assign({}, CARDS[0], { id: CARDS[0].id, approvals: [{ by: 'office.demo@example.test' }] }), '2026-12-24T15:00:00Z');

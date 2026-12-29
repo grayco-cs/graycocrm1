@@ -2913,7 +2913,7 @@ async function aqSend1(item, now){
 }
 async function aqSend0(item, now){
   if (item && s(item.kind) === 'mass_hold') { const n = await CQ().massApprove(s((item.meta || {}).mass)); return { ok: true, sent: false, recorded: true, note: n ? n + ' message' + (n === 1 ? ' goes' : 's go') + ' out one after another (customers 9 AM–5 PM).' : 'Nothing was waiting any more.' }; }   /* patch NOMASS */
-  if (item && /^(pay_draft|clockout_review)$/.test(s(item.kind))) return require('./_lib/payreview-srv.js').onApproved(item, now);   /* patch PAYREVIEW: the payroll draft / a clock-out check — nothing is sent */
+  if (item && /^(pay_draft|pay_week|clockout_review)$/.test(s(item.kind))) return require('./_lib/payreview-srv.js').onApproved(item, now);   /* patch PAYREVIEW: the payroll draft / a clock-out check — nothing is sent */
   let poPaper = null;   /* patch POPAPER: an approved supplier PO goes with its PDF (blank qty / already sent → refused, nothing sent) */
   if (item && s(item.kind) === 'supplier_po') { poPaper = await require('./_lib/po-send.js').before(exports._core, item); if (!poPaper.ok) return poPaper; if (poPaper.skip) poPaper = null; else if (poPaper.html) { item.html = poPaper.html; item.subject = poPaper.subject; } }
   if (item && /^(draw_draft|record_fix|dup_review)$/.test(s(item.kind))) return require('./_lib/srvapply.js').onApproved(item, now);   /* patch NODUPES: 🔗 Merge on a possible-duplicate card — the CRM page merges it (op dup_merge) */

@@ -20,6 +20,7 @@
 'use strict';
 const PR = require('./payreview.js');
 const PD = require('./paydays.js');   /* patch PAYREL: the payday rule */
+const PW = require('./payweek.js');   /* patch PAYWEEKLY: each week approved on its Wednesday */
 const X = require('./payexact.js');   /* patch PAYEXACT: the one payroll rule */
 const STORE = 'gc_payreview';
 const WHO = { ok: true, email: 'automation@grayco-cs.com', name: 'CRM (server payroll)', role: 'system', server: true };
@@ -192,6 +193,12 @@ function runExists(runs, per){
 function PR_DAY(iso){ const w = require('./autoclockout.js').wall(Date.parse(iso)); return { day: w.day, min: w.min }; }
 /* patch PAYREL: from which day the clock is read (the whole first work week, for its overtime) and the work week of this period */
 function clockWin(sc, per){ return per.old ? { from: per.start, clockFrom: '', to: per.end, weekStartDay: PR.dow(per.start), paid: [] } : PD.clockWindow(sc, per); }
+/* patch PAYFULL: clock entries of somebody who is not on the payroll list → [{ name, days }] */
+function notOnPayroll(L, from, to){
+  const t0 = obj(L.tomb), slugUser = function(k){ return L.users.filter(function(u){ return u && s(u.email) && 'gc_timeclock_' + low(u.email).replace(/[^a-z0-9]/g, '_') === k; })[0]; };
+  const all = X.punches(L.lists.map(function(q){ const u = q.key === 'timesheets' ? null : slugUser(q.key); return u && u.name ? q.list.map(function(e){ return Object.assign({}, e, { user: u.name }); }) : q.list; }), function(id){ return !!t0['timesheets:' + id]; });
+  return X.strangers({ rows: all, profs: L.profiles, users: L.users, from: from, to: to, skip: function(u){ return PR.is1099(u); } });
+}
 /* build the draft for a period (pure over the loaded data) */
 function buildDraft(L, per, iso){
   if (!per || !per.id || !per.start || !per.end) throw new Error('no pay period: ' + s(per && (per.needs || per.say)));   /* patch PAYREL */
@@ -202,9 +209,7 @@ function buildDraft(L, per, iso){
   const lines = profs.map(function(p){ return lineFor(p, ctx); }).filter(function(l){ return l.gross > 0 || l.flags.length; });
   /* patch PAYFULL: nobody's hours are left out without a word: people who left, and clock entries of somebody who is not on the payroll list */
   X.leavers(L.profiles, PR.is1099).forEach(function(p){ const l = lineFor(p, Object.assign({ left: true }, ctx)); if (l.gross > 0 || arr(l.needsOut).length || arr(l.openNow).length || l.hours + l.otHours > 0) lines.push(l); });
-  const t0 = obj(L.tomb), slugUser = function(k){ return L.users.filter(function(u){ return u && s(u.email) && 'gc_timeclock_' + low(u.email).replace(/[^a-z0-9]/g, '_') === k; })[0]; };
-  const all = X.punches(L.lists.map(function(q){ const u = q.key === 'timesheets' ? null : slugUser(q.key); return u && u.name ? q.list.map(function(e){ return Object.assign({}, e, { user: u.name }); }) : q.list; }), function(id){ return !!t0['timesheets:' + id]; });
-  const notOn = X.strangers({ rows: all, profs: L.profiles, users: L.users, from: per.start, to: per.end, skip: function(u){ return PR.is1099(u); } });
+  const notOn = notOnPayroll(L, per.start, per.end);
   const id = 'PRsrv_' + per.payday;
   return { id: id, from: per.start, to: per.end, payDate: per.payday, frequency: per.old ? 'biweekly' : PR.FREQ, periodId: per.id, clockFrom: ctx.win.clockFrom || '', weekStartDay: ctx.win.weekStartDay, lines: lines, notOn: notOn, createdBy: WHO.name, createdAt: iso, auto: true, server: true, grossOnly: true, clockRule: 1,
     totals: { gross: r2(lines.reduce(function(t, l){ return t + l.gross; }, 0)), hours: r2(lines.reduce(function(t, l){ return t + l.hours + l.otHours; }, 0)) },
@@ -216,7 +221,7 @@ function cardFor(draft, per){
   return { id: 'appr_pay_draft_' + (per.old ? per.start : per.id), kind: 'pay_draft', title: ('💵 Payroll for ' + (PD.nice(per.payday)) + ' (' + per.start + ' → ' + per.end + ') — ' + draft.lines.length + ' people' + (flagged ? ' · ⚠ ' + flagged + ' to check' : '') + (notOn.length ? ' · ' + notOn.length + ' not on it' : '')).slice(0, 120),
     pid: '', channel: 'crm', to: '', subject: 'Payroll for ' + PD.nice(per.payday), priority: 'high', attachments: [],
     html: '<p>The payroll draft for <b>' + esc(per.start) + ' → ' + esc(per.end) + '</b>, pay date <b>' + esc(PD.nice(per.payday)) + '</b>: ' + draft.lines.length + ' people, ' + draft.totals.hours + ' hours.' +
-      (flagged ? ' <b>' + flagged + '</b> line(s) have something to check.' : '') + '</p>' + (per.adpDay ? '<p>Approve it today. It goes to ADP by <b>' + esc(PD.nice(per.adpDay)) + ', 4 PM</b>.</p>' : '') + (s(draft.anchorNote) ? '<p>' + esc(draft.anchorNote) + '</p>' : '') + (notOn.length ? '<p><b>Clocked hours, not on this payroll:</b> ' + notOn.map(function(x){ return esc(x.name) + ' (' + x.days + (x.days === 1 ? ' day)' : ' days)'); }).join(', ') + '. Set up the pay on Payroll > Employees; the hours then come with the next run.</p>' : '') + '<p>Open <b>💵 Payroll → 🏦 ADP hand-off → Server payroll drafts</b> to see every line and how it was figured (payroll staff only — no pay amounts are shown on this card).</p>' +
+      (flagged ? ' <b>' + flagged + '</b> line(s) have something to check.' : '') + '</p>' + (per.adpDay ? '<p>Approve it today. It goes to ADP by <b>' + esc(PD.nice(per.adpDay)) + ', 4 PM</b>.</p>' : '') + (s(draft.anchorNote) ? '<p>' + esc(draft.anchorNote) + '</p>' : '') + PW.weeksHtml(draft.weeks) + (per.adpDay ? '<p>The sub checks for this payday are on Payroll > Sub check run.</p>' : '') + (notOn.length ? '<p><b>Clocked hours, not on this payroll:</b> ' + notOn.map(function(x){ return esc(x.name) + ' (' + x.days + (x.days === 1 ? ' day)' : ' days)'); }).join(', ') + '. Set up the pay on Payroll > Employees; the hours then come with the next run.</p>' : '') + '<p>Open <b>💵 Payroll → 🏦 ADP hand-off → Server payroll drafts</b> to see every line and how it was figured (payroll staff only — no pay amounts are shown on this card).</p>' +
       '<p style="color:#55626F">Approve → this becomes the approved run; the ADP files are made from exactly these numbers. Gross pay and hours only — ADP does taxes and net pay. Something wrong? Don\'t approve: fix it in 🕐 Timesheets / Run Payroll.</p>',
     meta: { by: WHO.email, server: true, payroll: true, neverAuto: true, risk: 'high', periodId: per.id, payDate: per.payday, apply: { op: 'create_payroll_run', target: draft.id, data: { draftId: draft.id, periodId: per.id } } } };
 }
@@ -227,19 +232,20 @@ async function run(opts){
   if (AUTO && AUTO.isOn && !(await AUTO.isOn('payroll_server_draft'))) return { off: true };
   const L0 = await D.kv(['payrollSettings']);
   const sc = PR.sched(obj(L0.payrollSettings)), per = opts.period || PR.draftDue(sc, c.ymd, c.hour, D.adjust);
-  if (!per) { const nx = PR.periodFor(sc, c.ymd); return { skipped: nx.needs || nx.say || 'not the approval day yet', next: nx.draftDay || nx.approveDay || '' }; }   /* patch PAYREL */
+  if (!per) { const nx = PR.periodFor(sc, c.ymd); if (!opts.period) { let wk = null; try { wk = await PW.run(sc, c, iso); } catch (e) { wk = { skipped: 'the time clock could not be read, again in 15 minutes', why: s(e && e.message) }; } if (wk && wk.week) return wk; }   /* patch PAYWEEKLY */
+    return { skipped: nx.needs || nx.say || 'not the approval day yet', next: nx.draftDay || nx.approveDay || '' }; }   /* patch PAYREL */
   const st = await D.store.get(STORE); st.drafts = obj(st.drafts);
   if (!st.oldClockOks && (!st.drafts[per.id] || !st.drafts[per.id].card)) { try { const k = await oldOks(iso); st.oldClockOks = { at: iso, n: k }; await D.store.put(STORE, st); } catch (e) { st.oldClockTries = (Number(st.oldClockTries) || 0) + 1; if (st.oldClockTries < 8) { await D.store.put(STORE, st); return { skipped: 'the time clock could not be read, again in 15 minutes', period: per.id }; } } }   /* after 2 hours the draft is made all the same; those days ask for a clock-out */
   if (st.drafts[per.id] && st.drafts[per.id].card) return { skipped: 'draft already made', period: per.id };
   let L; try { L = await load(); } catch (e) { return { skipped: 'the time clock could not be read, again in 15 minutes', period: per.id, why: s(e && e.message) }; }
   if (runExists(L.runs, per)) return { skipped: 'a run for ' + per.payday + ' is already there', period: per.id };
-  const draft = buildDraft(L, per, iso);
+  const draft = buildDraft(L, per, iso); try { draft.weeks = await PW.ofPayroll(L, per, iso); } catch (e) { draft.weeks = []; }   /* patch PAYWEEKLY: a note, never in the way of the pay */
   if (!draft.lines.length) return { skipped: 'nobody has pay in ' + per.label };
   st.drafts[per.id] = { id: draft.id, period: per, run: draft, at: iso, card: '' };
   const keys = Object.keys(st.drafts).sort(); if (keys.length > 60) keys.slice(0, keys.length - 60).forEach(function(k){ st.drafts[k].archived = true; });   /* archived, never purged */
   await D.store.put(STORE, st);
   const card = cardFor(draft, per), ok = await D.card(card);
-  if (ok) { st.drafts[per.id].card = card.id; await D.store.put(STORE, st); }
+  if (ok) { st.drafts[per.id].card = card.id; await D.store.put(STORE, st); await PW.replaced(draft.weeks, iso); }
   return { ok: !!ok, period: per.id, lines: draft.lines.length, card: ok ? card.id : '' };
 }
 /* patch PAYEXACT: "5:00 PM is right" cards the office approved before that answer was kept on the time clock: put on the entries once */
@@ -257,7 +263,7 @@ async function recheck(item, now){
   /* patch PAYREL: made for a payday that is over, or with another "Paid through": never approved by mistake */
   const P2 = per.old ? null : PR.periodFor(PR.sched(L.settings), per.payday); if (!P2 || P2.id !== per.id) return 'Not approved: this draft was made for other days. ' + (P2 && (P2.needs || P2.say) || 'The days already paid were changed since.') + ' Deny this card and make the payroll on Payroll > Run Payroll.';
   if (per.payday < central(Date.parse(iso)).ymd) return 'Not approved: the payday of this draft (' + PD.nice(per.payday) + ') is over. Deny this card and make the payroll on Payroll > Run Payroll.';
-  const N = buildDraft(L, per, iso), was = {}, ch = []; arr(d.run.lines).forEach(function(l){ was[s(l.empId)] = l; });
+  const N = buildDraft(L, per, iso), was = {}, ch = []; try { N.weeks = await PW.ofPayroll(L, per, iso); } catch (e) { N.weeks = arr(d.run.weeks); } arr(d.run.lines).forEach(function(l){ was[s(l.empId)] = l; });
   const hrs = function(l){ return r2(n2(l && l.hours) + n2(l && l.otHours)); };
   N.lines.forEach(function(l){ const o = was[s(l.empId)]; delete was[s(l.empId)]; if (Math.abs(n2(l.gross) - n2(o && o.gross)) > 0.005 || Math.abs(hrs(l) - hrs(o)) > 0.005) ch.push(l.name + (hrs(l) !== hrs(o) ? ' ' + hrs(o).toFixed(2) + ' → ' + hrs(l).toFixed(2) + ' hours' : ' (pay changed)')); });
   Object.keys(was).forEach(function(k){ if (n2(was[k].gross) > 0 || hrs(was[k])) ch.push(was[k].name + ' ' + hrs(was[k]).toFixed(2) + ' → 0.00 hours'); });
@@ -305,6 +311,7 @@ async function onApproved(item, now){
     try { why = await notReady(item); } catch (e) { why = ''; } if (why) return { ok: false, error: why };   /* patch PAYFULL */
     return require('./srvapply.js').onApproved(item, now);
   }
+  if (k === 'pay_week') return PW.onApproved(item, now);   /* patch PAYWEEKLY */
   if (k === 'clockout_review') {
     /* patch PAYEXACT: "5:00 PM is right" is written on the time-clock entry, so its hours count */
     const c = obj(obj(item.meta).clockout);
@@ -313,4 +320,4 @@ async function onApproved(item, now){
   }
   return { ok: false, error: 'Nothing to do for this card.' };
 }
-module.exports = { notReady, recheck, oldOks, run, drafts, markApplied, buildDraft, lineFor, cardFor, clockoutCard, clockoutReview, onApproved, entriesFor, structureJobs, jobOf, load, STORE, WHO, D };
+module.exports = { notOnPayroll, notReady, recheck, oldOks, run, drafts, markApplied, buildDraft, lineFor, cardFor, clockoutCard, clockoutReview, onApproved, entriesFor, structureJobs, jobOf, load, STORE, WHO, D };

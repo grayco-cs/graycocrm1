@@ -14134,7 +14134,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.647-2026-12-29-r380 -->
+<!-- GrayCo CRM Build: 33.648-2026-12-29-r381 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -15124,7 +15124,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.647-2026-12-29-r380");
+  console.log("[GC] Build 33.648-2026-12-29-r381");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -15172,7 +15172,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.647-2026-12-29-r380"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.648-2026-12-29-r381"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -44684,6 +44684,11 @@ window.gcReconcileExpenses = gcReconcileExpenses;
 // A sub bill should be ONE expense. Duplicates (same job+amount+desc, or
 // two expenses linked to the same sub invoice) are collapsed to one.
 // ══════════════════════════════════════════════════════════════════
+/* patch COSTKEEP: what the clean-up took off before by the amount and the words is not held back any more (that list made this computer take the cost
+   out of the shared list too). What a person deleted has its tombstone and stays deleted. Once per computer, before anything is read; the old list is kept. */
+try{ (function(){ var K='gc_deleted_expenses', M='gc_costkeep_was'; if(localStorage.getItem(M)!==null) return;
+  var l=JSON.parse(localStorage.getItem(K)||'[]')||[], T=JSON.parse(localStorage.getItem('gc_tombstones')||'{}')||{}; if(!Array.isArray(l)) l=[];
+  localStorage.setItem(M, JSON.stringify(l)); if(l.length) localStorage.setItem(K, JSON.stringify(l.filter(function(id){ return !!T['expenses:'+id]; }))); })(); }catch(_cke){}
 async function gcDedupeExpenses(){
   try{
     var exp = await _gcRecIDBget('expenses');
@@ -44691,11 +44696,8 @@ async function gcDedupeExpenses(){
     var seen = {}, out = [], removed = 0, _gcDedupeRemovedIds = [];
     exp.forEach(function(e){
       if(!e){ return; }
-      // key: prefer the linked sub-invoice id; else job+amount+normalized-desc
-      var amt = Math.abs(parseFloat(e.amt!=null?e.amt:e.amount)||0);
-      var descN = ((e.desc||'')+'').toLowerCase().replace(/\s+/g,' ').trim();
-      var key = e.subInvId ? ('sub:'+e.subInvId)
-              : ((e.pid||'')+'|'+amt.toFixed(2)+'|'+descN);
+      if(!e.subInvId){ out.push(e); return; }   /* patch COSTKEEP: only the same sub bill twice */
+      var key = 'sub:'+e.subInvId;
       if(seen[key]){
         // duplicate — keep the earlier one, drop this
         removed++;

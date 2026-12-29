@@ -186,7 +186,8 @@ async function op(who, body){
   if (o === 'payDrafts') {
     if (!canPayroll(who)) return R(403, { ok: false, error: 'Payroll is for admins and the payroll office.' });
     let list = []; try { list = await require('./_lib/payreview-srv.js').drafts(); } catch (e) { return R(200, { ok: false, error: 'Could not read the server drafts — try again.' }); }
-    return R(200, { ok: true, drafts: list });
+    let week = null; try { week = await require('./_lib/payweek.js').view(); } catch (e) {}   /* patch PAYWEEKLY */
+    return R(200, { ok: true, drafts: list, week: week });
   }
   if (o === 'payDraftApplied') {
     if (!canPayroll(who)) return R(403, { ok: false, error: 'Payroll is for admins and the payroll office.' });
