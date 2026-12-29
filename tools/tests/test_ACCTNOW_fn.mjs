@@ -22,7 +22,7 @@ for (const [x, y, w] of [[A, B, 'the project is typed after the account'], [B, A
   const g = D.guard('job', [x], [x, y], {}); ok(g.list.length === 2 && !g.merged.length && !g.likely.length, w + ': both stay, nothing is asked', g.merged);
   ok(PM.guardNew(y, [x]).outcome === 'none', w + ': the page does not fold it in', PM.guardNew(y, [x]));
 }
-ok(!DJ.groups([A, B]).length, 'they are not on the double-jobs list'); ok(DJ.groups([B, { ...B, id: 'P_C' }]).length === 1 && D.compare('job', B, { ...B, id: 'P_C' }).outcome === 'exact', 'two ordinary copies of one job are still found');
+ok(!DJ.groups([A, B]).length, 'they are not on the double-jobs list'); ok(DJ.groups([B, { ...B, id: 'P_C' }]).length === 1 && D.compare('job', B, { ...B, id: 'P_C' }).outcome === 'likely', 'two ordinary copies of one job are still found (with a contract: a person is asked, patch JOBAPART)');
 ok(D.compare('job', { ...A, qbId: 'Q100' }, { ...A, id: 'P_Z', acctJob: undefined, qbId: 'Q100' }).outcome === D.compare('job', { ...B, qbId: 'Q100' }, { ...B, id: 'P_Z', qbId: 'Q100' }).outcome, 'the same imported record twice is still one');
 
 /* a small job: its own place and dates */
