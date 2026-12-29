@@ -132,7 +132,7 @@ H.onFn('appr-away', async ({ body, A }) => {
   return { ok: true };
 });
 const BIDS = [{ id: 'u_new1', company: 'Sample Paint Co', name: 'Sal Sample', email: 'sal@samplepaint.test', trades: ['Paint'], at: iso(now - 2 * DAY), papers: { ready: true } }];
-const MATS = [{ id: 'mr1', userCompany: 'Sample Supply', qty: '10', unit: 'sheets', item: 'plywood', jobTitle: 'Sample Gym Remodel', crmProjectId: 'P1', reason: 'short', at: iso(now - DAY) }];
+const MATS = [{ id: 'mr1', userCompany: 'Sample Supply', qty: '10', unit: 'sheets', item: 'plywood', jobTitle: 'Sample Gym Remodel', crmProjectId: 'P1', reason: 'short', awarded: true, at: iso(now - DAY) }]   /* owner 12/29: only a sub who HAS the job waits on Approvals; a bidder's request is the estimator's */;
 async function routes(c){
   await c.ctx.route('**/.netlify/functions/portal-access*', async rt => { const b = JSON.parse(rt.request().postData() || '{}'), J = v => rt.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(v) });
     if (b.action === 's-sync') return J({ ok: true, events: [], unread: {}, links: {}, waiting: [], codes: [], admin: true, me: c.name, bids: BIDS.filter(x => !x.done) });

@@ -52,7 +52,7 @@ function descOf(e, M){
   if ((m = /^inv:(.+)$/.exec(id))) { var iv = M.inv[m[1]]; c.kind = 'invoice_signoff'; c.to = m[1]; if (iv) { c.pid = s(iv.pid); c.since = ms(iv.createdAt || iv.created || iv.date || iv.updatedAt); } return c; }
   if ((m = /^eq:(.+)$/.exec(id))) { var q = M.eq[m[1]]; c.kind = 'customer_email'; if (q) { c.pid = s(q.pid); c.since = ms(q.createdAt || q.created || q.at); c.to = s(q.to); } return c; }
   if ((m = /^td:(.+)$/.exec(id))) { var it = M.td[m[1]]; if (it) { c.pid = s(it.pid); c.since = ms(it.created || it.at || it.since); c.kind = s(it.kind || it.cat2 || ''); }
-    var lm = /^hot1:asg:(.+)$/.exec(m[1]); if (lm) { c.lead = M.lead[lm[1]] || null; c.kind = 'lead_assign'; } return c; }
+    var lm = /^hot1:asg:(.+)$/.exec(m[1]); if (lm) { c.lead = M.lead[lm[1]] || null; c.kind = 'lead_assign'; if (c.lead && !c.since) c.since = ms(c.lead.receivedAt || c.lead.createdAt || c.lead.created || c.lead.savedAt); } return c; }
   c.kind = s(e && e.kind) || id.split(':')[0]; c.since = ms(e && (e.since || e.createdAt)); return c;
 }
 function maps(){

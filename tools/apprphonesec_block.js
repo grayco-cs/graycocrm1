@@ -115,7 +115,7 @@ function drawCards(g, G, X, left){
   }
   var AM = W._gcApprMass, amOn = !!(AM && AM.on());   /* APPRIMP: Select → a box per card, Select all per type */
   if (W._gcApprClear && /^(only|shared|routine):/.test(g.id) && !S.q) {   /* BIDASK: 3 or more of a kind: Clear all · Delete all */
-    var gr = g.rows.map(function(r){ return W._gcApprClear.row(r.id, r.e, r.c); }), ga = amOn ? AM.secHtml('ph:' + g.id, gr, 'gc-aw-b') : W._gcApprClear.groupHtml('ph:' + g.id, gr, 'gc-aw-b');
+    var gr = g.rows.map(function(r){ return W._gcApprClear.row(r.id, r.e, r.c, !amOn); }), ga = amOn ? AM.secHtml('ph:' + g.id, gr, 'gc-aw-b') : W._gcApprClear.groupHtml('ph:' + g.id, gr, 'gc-aw-b');
     if (ga) { if (!G.all) G.all = el('div', 'gc-aw-gb'); if (G.all.__h !== ga) { G.all.__h = ga; G.all.innerHTML = ga; } want.unshift(G.all); }
   }
   for (var i = 0; i < n; i++) put(g.rows[i]);

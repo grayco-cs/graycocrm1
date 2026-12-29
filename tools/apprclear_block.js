@@ -39,9 +39,11 @@ function sigOf(k, o){
   return o && o.src && o.title ? C.sigText(o.title) : '';
 }
 var BUSY = {};   /* a ✅ queue card on its way to the server */
+function none(o){ for (var k in o) return false; return true; }
 function hidden(key, o){
+  var R = recs(); if (none(R.d) && none(R.a) && none(BUSY)) return false;   /* nothing cleared or deleted: no work per card */
   var k = C.norm(key); if (!k) return false; if (BUSY[k]) return true;
-  var R = recs(), d = R.d[k], a = preview() ? null : R.a[k];
+  var d = R.d[k], a = preview() ? null : R.a[k];
   if (!d && !(a && +a.until > Date.now())) return false;
   var sg = sigOf(k, o);
   return !!(d && C.same(d.sig, sg)) || !!(a && +a.until > Date.now() && C.same(a.sig, sg));
@@ -131,6 +133,7 @@ function groupHtml(id, rows, cls){
 }
 function act(b){
   var a = b.getAttribute('data-aw'), k = b.getAttribute('data-aw-k'), r = REG[k], g = GRP[k];
+  if (g && /^g/.test(a)) g = { all: g.all.map(full), del: g.del.map(full) };
   if (a === 'popen') { if (OPN[k]) OPN[k](b); return; }
   if (a === 'clear' && r) return clear([r]);
   if (a === 'del' && r) { if (C.money(r)) { ASK[C.norm(k)] = 1; return paint(); } return del([r]); }
@@ -159,10 +162,12 @@ function deletedHtml(cls){
     return '<div class="gc-aw-dr"><div><b>' + esc(x.title || x.kind) + '</b><span>' + esc([x.job, 'deleted by ' + (x.by || 'someone') + ', ' + when(x.at)].filter(Boolean).join(' · ')) + '</span></div>' + btn('back', x.key, 'Put it back', cls || 'gc-aw-b') + '</div>'; }).join('') + '</details>';
 }
 /* ── the phone card: the same three words under the card's own deciding buttons ── */
-function phoneRow(id, e, c){
-  var r = null; try { r = W._gcAPX && W._gcAPX.row ? W._gcAPX.row(id) : null; } catch (x) { warn(x); }
+/* lite: only what the words of a whole section need; the tap itself takes the full row (full below) */
+function full(r){ return r && r.lite ? phoneRow(r.lite[0], r.lite[1], r.lite[2]) : r; }
+function phoneRow(id, e, c, lite){
+  var r = null; if (!lite) try { r = W._gcAPX && W._gcAPX.row ? W._gcAPX.row(id, e) : null; } catch (x) { warn(x); }
   if (r) return e ? Object.assign({}, r, { mine: true }) : r;
-  var m = /^(ap2|sub|inv|exp|eq):/.exec(s(id)); return { key: m || /^td:/.test(s(id)) ? s(id) : 'td:' + s(id), title: s((e && e.title) || (c && c.title)), src: m ? { ap2: 'queue' }[m[1]] || m[1] : 'other', kind: s(c && c.kind), pid: s(c && c.pid), pm: s(c && c.pm), mine: !!e, act: e && e.act };
+  var m = /^(ap2|sub|inv|exp|eq):/.exec(s(id)); return { key: m || /^td:/.test(s(id)) ? s(id) : 'td:' + s(id), title: s((e && e.title) || (c && c.title)), src: m ? { ap2: 'queue' }[m[1]] || m[1] : 'other', kind: s(c && c.kind), pid: s(c && c.pid), pm: s(c && c.pm), mine: !!e, act: e && e.act, lite: lite ? [id, e, c] : null };
 }
 function phoneBar(box, id, e, c){
   if (box.querySelector('[data-gcpc]')) { var b0 = box.querySelector(':scope > .gc-aw-bar'); if (b0) b0.remove(); return; }   /* a marketing post's own card has the words on its row (below) */

@@ -193,6 +193,30 @@ function build(){
     src = src[:a] + "function routine(){ return []; }   /* APPRIMP (owner 12/29): these go to customers and subs; never in one tap. One at a time on Approvals. */" + src[b:]
     i = src.index('<script id="gc-patch-apprslim">')
     src = src[:i] + '<script id="gc-patch-apprmass">\n' + read('tools', 'apprmass_block.js').strip('\n') + '\n</script>\n' + src[i:]
+if '__GC_PATCH_APPRONE__' not in src:   # part 4: one card's row without building every card (the phone, 400 waiting)
+    rep("""var RIX = { l: null, m: {} };
+""", """var RIX = { l: null, m: {} };
+/* __GC_PATCH_APPRONE__ : one card's row, made from its own record. Building all of them for one card took seconds on a phone with 400 waiting. */
+var ONEC = null;
+function rowOne(id, e){
+  var N = W._gcApprClearCore.norm, k = N(id), now = Date.now(), m = /^(ap2|sub|inv|exp|eq):(.+)$/.exec(k), c = ONEC;
+  if (!e || (buildMemo && now - buildMemo.at < 500)) return rowAll(id);   /* e = its line in the set, given when a list is drawn. A decision always reads the full list: is it still yours, was it just decided */
+  if (!c || now - c.at > 1000) {
+    c = ONEC = { at: now, x: {}, ap2: {}, sub: {}, inv: {}, exp: {}, eq: {} }; var put = function(o, i, v){ i = s(i).replace(/^(invId|expId):/, ''); if (i && !o[i]) o[i] = v; }, sc = scope();
+    if (!sc.preview) arr(W._gcApxExtra).forEach(function(f){ try { arr(f(sc, now)).forEach(function(r){ if (!r) return; if (r.drop) c.x[N(r.drop)] = r; c.x[N(r.key)] = r; }); } catch (er) { warn(er); } });
+    queue().forEach(function(x){ if (x) put(c.ap2, x.id, x); }); ap2Mine().forEach(function(x){ if (x) put(c.ap2, x.id, x); });
+    subs().forEach(function(x){ if (x && x.status === 'pending_pm') { put(c.sub, x.invId, x); put(c.sub, x.id, x); } }); invSignList().forEach(function(x){ put(c.inv, x.id, x); }); emailQ().forEach(function(x){ if (x) put(c.eq, x.id, x); });
+    expenses().concat(lsList('gc_expense_approvals').filter(function(x){ return x && /^(pending_pm|escalated)$/.test(x.status); })).forEach(function(x){ if (x) { put(c.exp, x.expId, x); put(c.exp, x.id, x); } });
+  }
+  if (c.x[k]) return c.x[k];
+  if (m) { var x = c[m[1]][m[2]], F = { ap2: rowQueue, sub: rowSub, inv: rowInv, exp: rowExp, eq: rowEq }[m[1]]; return x ? F(x, true, now) : null; }
+  return e.id ? rowOther(e, true, now) : rowAll(id);
+}
+function rowAll(id){ var N = W._gcApprClearCore.norm, k = N(id), l = build().rows; if (RIX.l !== l) { RIX = { l: l, m: {} }; for (var i = l.length - 1; i >= 0; i--) { if (l[i].drop) RIX.m[N(l[i].drop)] = l[i]; RIX.m[N(l[i].key)] = l[i]; } } return RIX.m[k] || null; }
+""")
+    a = src.index("row: function(id){ var N = W._gcApprClearCore.norm, k = N(id), l = build().rows;"); b = src.index('/* BIDASK · APPRIMP: an index, 300 cards */', a)
+    src = src[:a] + 'row: rowOne,   ' + src[b:]
+    rep("function fresh(){ setMemo = null; buildMemo = null; QMEMO = null; }", "function fresh(){ setMemo = null; buildMemo = null; QMEMO = null; ONEC = null; }")
 block('gc-patch-apprmass', 'tools', 'apprmass_block.js')
 block('gc-patch-bidask2', 'tools', 'bidask_block.js')
 block('gc-patch-apprclear-core', 'netlify', 'functions', '_lib', 'apprclear.js'); block('gc-patch-apprclear3', 'tools', 'apprclear_block.js')

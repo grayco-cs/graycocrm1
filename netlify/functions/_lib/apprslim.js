@@ -31,6 +31,8 @@ function norm(v){ return low(v).replace(/[^a-z0-9]/g, ''); }
 function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
 var TZ = 'America/Chicago';
 var OVERDUE_BD = 3;
+/* a new lead with nobody on it is the office's to give out; one business day later the owner sees it too (it never waits three) */
+function newLead(c){ return /^(td:)?hot1:asg:/.test(low(c && c.key)); }
 
 /* ── the types (sections inside each section), in this order ── */
 var TYPES = [
@@ -79,7 +81,9 @@ var ROUTINE_RE = /^(dup_review|dup_merge|duplicate|record_fix|contact_update|job
 var ROUTINE_TITLE = /possible duplicate|duplicate (record|contact|document|photo)|photo (project|link)|drive link|daily log|contact (update|detail|change)|record fix|data fix|fix the record|link (the )?photos/;
 var MUST_RE = /spend|budget|campaign|boost|\bads?\b|_ad(s|draft)?$|payout|contract|change_order|invoice|payroll|refund|payment|award|(^|_)sign/;
 var MUST_TITLE = /to sign|signature|contract|change order|invoice|payroll|refund|payment|\baward|ad (budget|spend)|\$\s?\d[\d,.]* (a|per) (day|week|month)/;
-function dayNo(v){ if (v == null || v === '') return null; var x = /^(\d{4})-(\d\d)-(\d\d)$/.exec(s(v)); if (x) return s(v); var t = typeof v === 'number' ? v : Date.parse(v); if (!(t > 1420070400000)) return null; try { return new Date(t).toLocaleDateString('en-CA', { timeZone: TZ }); } catch (e) { return null; } }
+function dayNo(v){ if (v == null || v === '') return null; var x = /^(\d{4})-(\d\d)-(\d\d)$/.exec(s(v)); if (x) return s(v); var t = typeof v === 'number' ? v : Date.parse(v); if (!(t > 1420070400000)) return null; try { DF = DF || new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }); return DF.format(new Date(t)); } catch (e) { return null; } }
+var DF = null, LIM = { m: -1, v: null };   /* one formatter, and tomorrow's date worked out once a minute, not once per card (400 cards) */
+function tomorrow(now){ var m = Math.floor(now / 6e4); if (LIM.m !== m) LIM = { m: m, v: dayNo(now + 864e5) }; return LIM.v; }
 var DATES = ['due', 'dueAt', 'dueDate', 'bidDue', 'bidDueAt', 'slaAt', 'apptAt', 'visitAt', 'neededBy'];
 /* c: { key, kind, title, meta?, due? } → true = Important */
 function important(c, now){
@@ -88,7 +92,7 @@ function important(c, now){
   if (m.urgent === true || c.urgent === true || low(m.urgency) === 'asap') return true;
   if (/^(sub|exp|inv|eq|pay|f941|mat|coi|hot1)[:_]/.test(bare)) return true;   /* a bill, an expense, an invoice, payroll, a sub's paper, a lead with nobody on it */
   var post = /^(social_post|soc_\w+|mkt_\w+)$/.test(k), rec = /^(dup_review|dup_merge|record_fix)$/.test(k);
-  if (!post && !rec) { var lim = dayNo((+now || Date.now()) + 864e5), hit = DATES.some(function(f){ var d = dayNo(c[f]) || dayNo(m[f]); return !!d && d <= lim; }); if (hit) return true; }
+  if (!post && !rec) { var lim = tomorrow(+now || Date.now()), hit = DATES.some(function(f){ var d = dayNo(c[f]) || dayNo(m[f]); return !!d && d <= lim; }); if (hit) return true; }
   if (rec) return false;
   if (MUST_RE.test(k)) return true;
   if (ROUTINE_RE.test(k)) return post ? !!(m.spend || m.budget || m.costs === true) : /^(document|portal_\w+|customer_paper|jobdocs\w*)$/.test(k) ? MUST_TITLE.test(t) || m.sign === true || m.needsSign === true : false;
@@ -209,7 +213,7 @@ function slim(cards, who, ctx, now, opt){
   d.cards.forEach(function(c){
     var k = classOf(c), to = routeFor(c, ctx);
     var routed = admin && (!c.noRoute || officeBasic(c)) && k.cls === 'route' && to && !(to.name && isMe(to, who)) && !(to.role === 'admin');
-    if (routed) { var age = businessDays(+c.since || 0, now), r = Object.assign({}, c, { routedTo: to, ageBd: age }); if (age >= bd && low(c.kind) !== 'dup_review' && important(c, now)) out.overdue.push(r); else out.routedAway.push(r); return; }
+    if (routed) { var age = businessDays(+c.since || 0, now), r = Object.assign({}, c, { routedTo: to, ageBd: age }); if (age >= (newLead(c) ? 1 : bd) && low(c.kind) !== 'dup_review' && important(c, now)) out.overdue.push(r); else out.routedAway.push(r); return; }
     out.kept.push(c);
     var also = k.cls === 'owner' ? (k.also || []) : (to ? [to.role] : []);
     var shared = c.shared === true || also.filter(function(r){ return r !== who.role; }).length > 0 || (!admin && k.cls === 'owner' && who.role !== 'admin' && !/office/.test(who.role));
@@ -227,7 +231,8 @@ function overdueLine(list){
   var n = arr(list).length; if (!n) return '';
   var by = {}; arr(list).forEach(function(c){ var r = c.routedTo && c.routedTo.role || 'other'; by[r] = (by[r] || 0) + 1; });
   var L = { pm: 'PMs', office: 'the office', estimator: 'estimators', marketing: 'the Marketing Manager' };
-  return n + ' approval' + (n === 1 ? '' : 's') + ' overdue with others (' + OVERDUE_BD + '+ business days): ' + Object.keys(by).map(function(r){ return (L[r] || r) + ' ' + by[r]; }).join(' · ');
+  var ld = arr(list).filter(newLead).length;
+  return n + ' approval' + (n === 1 ? '' : 's') + ' overdue with others (' + (ld ? ld + ' new lead' + (ld === 1 ? '' : 's') + ' with nobody on ' + (ld === 1 ? 'it' : 'them') : OVERDUE_BD + '+ business days') + '): ' + Object.keys(by).map(function(r){ return (L[r] || r) + ' ' + by[r]; }).join(' · ');
 }
 return { TYPES: TYPES, TYPE_L: TYPE_L, OVERDUE_BD: OVERDUE_BD, PROPOSED_AUTO: PROPOSED_AUTO, typeOf: typeOf, important: important, classOf: classOf, officeBasic: officeBasic, twoJobsDup: twoJobsDup, routeFor: routeFor, businessDays: businessDays,
   dedupe: dedupe, sigOf: sigOf, doneWhy: doneWhy, slim: slim, groupByType: groupByType, overdueLine: overdueLine, autoAllowed: autoAllowed };

@@ -183702,9 +183702,11 @@ function sigOf(k, o){
   return o && o.src && o.title ? C.sigText(o.title) : '';
 }
 var BUSY = {};   /* a ✅ queue card on its way to the server */
+function none(o){ for (var k in o) return false; return true; }
 function hidden(key, o){
+  var R = recs(); if (none(R.d) && none(R.a) && none(BUSY)) return false;   /* nothing cleared or deleted: no work per card */
   var k = C.norm(key); if (!k) return false; if (BUSY[k]) return true;
-  var R = recs(), d = R.d[k], a = preview() ? null : R.a[k];
+  var d = R.d[k], a = preview() ? null : R.a[k];
   if (!d && !(a && +a.until > Date.now())) return false;
   var sg = sigOf(k, o);
   return !!(d && C.same(d.sig, sg)) || !!(a && +a.until > Date.now() && C.same(a.sig, sg));
@@ -183794,6 +183796,7 @@ function groupHtml(id, rows, cls){
 }
 function act(b){
   var a = b.getAttribute('data-aw'), k = b.getAttribute('data-aw-k'), r = REG[k], g = GRP[k];
+  if (g && /^g/.test(a)) g = { all: g.all.map(full), del: g.del.map(full) };
   if (a === 'popen') { if (OPN[k]) OPN[k](b); return; }
   if (a === 'clear' && r) return clear([r]);
   if (a === 'del' && r) { if (C.money(r)) { ASK[C.norm(k)] = 1; return paint(); } return del([r]); }
@@ -183822,10 +183825,12 @@ function deletedHtml(cls){
     return '<div class="gc-aw-dr"><div><b>' + esc(x.title || x.kind) + '</b><span>' + esc([x.job, 'deleted by ' + (x.by || 'someone') + ', ' + when(x.at)].filter(Boolean).join(' · ')) + '</span></div>' + btn('back', x.key, 'Put it back', cls || 'gc-aw-b') + '</div>'; }).join('') + '</details>';
 }
 /* ── the phone card: the same three words under the card's own deciding buttons ── */
-function phoneRow(id, e, c){
-  var r = null; try { r = W._gcAPX && W._gcAPX.row ? W._gcAPX.row(id) : null; } catch (x) { warn(x); }
+/* lite: only what the words of a whole section need; the tap itself takes the full row (full below) */
+function full(r){ return r && r.lite ? phoneRow(r.lite[0], r.lite[1], r.lite[2]) : r; }
+function phoneRow(id, e, c, lite){
+  var r = null; if (!lite) try { r = W._gcAPX && W._gcAPX.row ? W._gcAPX.row(id, e) : null; } catch (x) { warn(x); }
   if (r) return e ? Object.assign({}, r, { mine: true }) : r;
-  var m = /^(ap2|sub|inv|exp|eq):/.exec(s(id)); return { key: m || /^td:/.test(s(id)) ? s(id) : 'td:' + s(id), title: s((e && e.title) || (c && c.title)), src: m ? { ap2: 'queue' }[m[1]] || m[1] : 'other', kind: s(c && c.kind), pid: s(c && c.pid), pm: s(c && c.pm), mine: !!e, act: e && e.act };
+  var m = /^(ap2|sub|inv|exp|eq):/.exec(s(id)); return { key: m || /^td:/.test(s(id)) ? s(id) : 'td:' + s(id), title: s((e && e.title) || (c && c.title)), src: m ? { ap2: 'queue' }[m[1]] || m[1] : 'other', kind: s(c && c.kind), pid: s(c && c.pid), pm: s(c && c.pm), mine: !!e, act: e && e.act, lite: lite ? [id, e, c] : null };
 }
 function phoneBar(box, id, e, c){
   if (box.querySelector('[data-gcpc]')) { var b0 = box.querySelector(':scope > .gc-aw-bar'); if (b0) b0.remove(); return; }   /* a marketing post's own card has the words on its row (below) */
@@ -190359,7 +190364,7 @@ function queue(){ if (QMEMO && Date.now() - QMEMO.at < 300) return QMEMO.v; var 
 function ap2Mine(){ try { return arr(W._gcAp2Items && W._gcAp2Items()); } catch (e) { return []; } }
 var setMemo = null;   /* one read of the set per half second for the pin, the tab and the badge together */
 function theSet(){ if (setMemo && Date.now() - setMemo.at < 500) return setMemo.v; var v = null; try { v = W._gcApprovalSet ? W._gcApprovalSet() : null; if (v && W._gcApprSlim && W._gcApprSlim.split) v = W._gcApprSlim.split(v);   /* APPRIMP */ } catch (e) { warn(e); } setMemo = { at: Date.now(), v: v }; return v; }
-function fresh(){ setMemo = null; buildMemo = null; QMEMO = null; }   /* APPRFAST2 */
+function fresh(){ setMemo = null; buildMemo = null; QMEMO = null; ONEC = null; }   /* APPRFAST2 */
 function subs(){ return lsList('gc_sub_approvals'); }   /* read only (gate fix_11 de-duplicates whenever the set is read) */
 function emailQ(){ return lsList('gc_email_queue'); }
 function expenses(){ try { return arr(W._gcExpenseApprovalsFor && W._gcExpenseApprovalsFor()); } catch (e) { return []; } }
@@ -190468,6 +190473,23 @@ var buildMemo = null;
 var UIONLY = 0;   /* patch APXOPEN: a repaint for the deny box alone reuses the cards already built */
 function paintBox(){ UIONLY = 1; try { if (view() === 'approvals') drawTab(true); pinRoots(); } catch (e) { warn(e); } UIONLY = 0; }
 var RIX = { l: null, m: {} };
+/* __GC_PATCH_APPRONE__ : one card's row, made from its own record. Building all of them for one card took seconds on a phone with 400 waiting. */
+var ONEC = null;
+function rowOne(id, e){
+  var N = W._gcApprClearCore.norm, k = N(id), now = Date.now(), m = /^(ap2|sub|inv|exp|eq):(.+)$/.exec(k), c = ONEC;
+  if (!e || (buildMemo && now - buildMemo.at < 500)) return rowAll(id);   /* e = its line in the set, given when a list is drawn. A decision always reads the full list: is it still yours, was it just decided */
+  if (!c || now - c.at > 1000) {
+    c = ONEC = { at: now, x: {}, ap2: {}, sub: {}, inv: {}, exp: {}, eq: {} }; var put = function(o, i, v){ i = s(i).replace(/^(invId|expId):/, ''); if (i && !o[i]) o[i] = v; }, sc = scope();
+    if (!sc.preview) arr(W._gcApxExtra).forEach(function(f){ try { arr(f(sc, now)).forEach(function(r){ if (!r) return; if (r.drop) c.x[N(r.drop)] = r; c.x[N(r.key)] = r; }); } catch (er) { warn(er); } });
+    queue().forEach(function(x){ if (x) put(c.ap2, x.id, x); }); ap2Mine().forEach(function(x){ if (x) put(c.ap2, x.id, x); });
+    subs().forEach(function(x){ if (x && x.status === 'pending_pm') { put(c.sub, x.invId, x); put(c.sub, x.id, x); } }); invSignList().forEach(function(x){ put(c.inv, x.id, x); }); emailQ().forEach(function(x){ if (x) put(c.eq, x.id, x); });
+    expenses().concat(lsList('gc_expense_approvals').filter(function(x){ return x && /^(pending_pm|escalated)$/.test(x.status); })).forEach(function(x){ if (x) { put(c.exp, x.expId, x); put(c.exp, x.id, x); } });
+  }
+  if (c.x[k]) return c.x[k];
+  if (m) { var x = c[m[1]][m[2]], F = { ap2: rowQueue, sub: rowSub, inv: rowInv, exp: rowExp, eq: rowEq }[m[1]]; return x ? F(x, true, now) : null; }
+  return e.id ? rowOther(e, true, now) : rowAll(id);
+}
+function rowAll(id){ var N = W._gcApprClearCore.norm, k = N(id), l = build().rows; if (RIX.l !== l) { RIX = { l: l, m: {} }; for (var i = l.length - 1; i >= 0; i--) { if (l[i].drop) RIX.m[N(l[i].drop)] = l[i]; RIX.m[N(l[i].key)] = l[i]; } } return RIX.m[k] || null; }
 function build(){
   if (buildMemo && (UIONLY || Date.now() - buildMemo.at < 500)) return buildMemo.v;
   var v = build0(); buildMemo = { at: Date.now(), v: v }; return v;
@@ -192393,7 +192415,7 @@ css.textContent = ''
 W._gcAPX = { rows: function(){ return build().rows.map(function(r){ return { key: r.key, src: r.src, kind: r.kindL, title: r.title, job: r.job, pid: r.pid, step: r.step, waits: r.waits, mine: r.mine, escalated: r.escalated, amount: r.amount, approve: !!r.approve, doc: !!r.doc, pmOpt: !!r.pmOpt }; }); },
   state: function(){ var B = build(), set = theSet(); return { scope: B.scope, mine: B.rows.filter(function(r){ return r.mine; }).length, total: B.rows.length, setTotal: set ? set.total : null, ui: UI }; },
   open: open, lite: function(x, now){ return { kindL: kindLabel(x.kind), title: s(x.title) || (kindLabel(x.kind) + (x.to ? ' to ' + s(x.to) : '')), escalated: escalatedQ(x, now), chain: arr(x.approvals).length > 1, since: Date.parse((x.step === 'admin' ? x.adminSince : '') || x.createdAt || x.updatedAt || 0) || 0 }; },   /* patch APPRPHONESEC */
-  openOf: openOf, row: function(id){ var N = W._gcApprClearCore.norm, k = N(id), l = build().rows; if (RIX.l !== l) { RIX = { l: l, m: {} }; for (var i = l.length - 1; i >= 0; i--) { if (l[i].drop) RIX.m[N(l[i].drop)] = l[i]; RIX.m[N(l[i].key)] = l[i]; } } return RIX.m[k] || null; },   /* BIDASK · APPRIMP: an index, 300 cards */
+  openOf: openOf, row: rowOne,   /* BIDASK · APPRIMP: an index, 300 cards */
   busy: function(k){ return !!(PEND[k] || DONE[k]); }, asg: function(r){ return afAsg(r) ? afDefault(r) || true : ''; }, needsDoc: adBlock, mass: function(on){ MASS = !!on; if (!MASS) { fresh(); paintSoon(); try { if (W.__GC_REFRESH_UI__) later(W.__GC_REFRESH_UI__, 150); } catch (e) {} } },
   commit: function(r){ var v; if (!r || !r.approve || PEND[r.key] || DONE[r.key]) return Promise.resolve(false); try { v = r.approve.f(); } catch (e) { warn(e); v = false; } return Promise.resolve(v).then(function(x){ finish(r, x); return x; }, function(){ finish(r, false); return false; }); },   /* APPRIMP: the card's own approve, its answer given back */
   draw: function(){ fresh(); tick(true); }, recent: function(){ return recent(scope(), Date.now()); }, kindLabel: kindLabel };   /* patch APPRHIST */
@@ -355822,7 +355844,7 @@ function descOf(e, M){
   if ((m = /^inv:(.+)$/.exec(id))) { var iv = M.inv[m[1]]; c.kind = 'invoice_signoff'; c.to = m[1]; if (iv) { c.pid = s(iv.pid); c.since = ms(iv.createdAt || iv.created || iv.date || iv.updatedAt); } return c; }
   if ((m = /^eq:(.+)$/.exec(id))) { var q = M.eq[m[1]]; c.kind = 'customer_email'; if (q) { c.pid = s(q.pid); c.since = ms(q.createdAt || q.created || q.at); c.to = s(q.to); } return c; }
   if ((m = /^td:(.+)$/.exec(id))) { var it = M.td[m[1]]; if (it) { c.pid = s(it.pid); c.since = ms(it.created || it.at || it.since); c.kind = s(it.kind || it.cat2 || ''); }
-    var lm = /^hot1:asg:(.+)$/.exec(m[1]); if (lm) { c.lead = M.lead[lm[1]] || null; c.kind = 'lead_assign'; } return c; }
+    var lm = /^hot1:asg:(.+)$/.exec(m[1]); if (lm) { c.lead = M.lead[lm[1]] || null; c.kind = 'lead_assign'; if (c.lead && !c.since) c.since = ms(c.lead.receivedAt || c.lead.createdAt || c.lead.created || c.lead.savedAt); } return c; }
   c.kind = s(e && e.kind) || id.split(':')[0]; c.since = ms(e && (e.since || e.createdAt)); return c;
 }
 function maps(){
@@ -356138,7 +356160,7 @@ function drawCards(g, G, X, left){
   }
   var AM = W._gcApprMass, amOn = !!(AM && AM.on());   /* APPRIMP: Select → a box per card, Select all per type */
   if (W._gcApprClear && /^(only|shared|routine):/.test(g.id) && !S.q) {   /* BIDASK: 3 or more of a kind: Clear all · Delete all */
-    var gr = g.rows.map(function(r){ return W._gcApprClear.row(r.id, r.e, r.c); }), ga = amOn ? AM.secHtml('ph:' + g.id, gr, 'gc-aw-b') : W._gcApprClear.groupHtml('ph:' + g.id, gr, 'gc-aw-b');
+    var gr = g.rows.map(function(r){ return W._gcApprClear.row(r.id, r.e, r.c, !amOn); }), ga = amOn ? AM.secHtml('ph:' + g.id, gr, 'gc-aw-b') : W._gcApprClear.groupHtml('ph:' + g.id, gr, 'gc-aw-b');
     if (ga) { if (!G.all) G.all = el('div', 'gc-aw-gb'); if (G.all.__h !== ga) { G.all.__h = ga; G.all.innerHTML = ga; } want.unshift(G.all); }
   }
   for (var i = 0; i < n; i++) put(g.rows[i]);
