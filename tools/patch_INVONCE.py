@@ -85,7 +85,7 @@ R = [
     if (W._gcInvOnce) return W._gcInvOnce.preflight(fn, INV, b1, q1, invAsk);   /* patch INVONCE: "before sending" — a dry run, its notes in the ask */
     return invAsk(q1, b1);   /* PORTFORM: inline, no confirm() */"""),
  ("""return invAsk('Send ' + nt + ' invite e-mail' + (nt === 1 ? '' : 's') + ' — every sub in ' + ts.join(', ') + ' not invited yet? Each gets their own.', { all: true, trades: ts }); }   /* PORTFORM */""",
-  """var bt0 = { all: true, trades: ts, tradeNames: W._gcInvOnce ? W._gcInvOnce.tradeNames(INV) : ts, reach: INV.reach }, qt = 'Send ' + nt + ' invite e-mail' + (nt === 1 ? '' : 's') + ' — every sub in ' + ts.join(', ') + (INV.reach && INV.reach.mode === 'miles' ? ' within ' + INV.reach.miles + ' miles' : INV.reach && INV.reach.mode === 'states' ? ' in ' + INV.reach.states.join(', ') : '') + ' not invited yet? Each gets their own.'; if (W._gcInvOnce) return W._gcInvOnce.preflight(fn, INV, bt0, qt, invAsk); return invAsk(qt, bt0); }   /* PORTFORM */   /* patch INVONCE: the strict trade list + Who to invite, one message per sub"""),
+  """var bt0 = { all: true, trades: ts, tradeNames: W._gcInvOnce ? W._gcInvOnce.tradeNames(INV) : ts, reach: INV.reach }, qt = 'Send ' + nt + ' invite e-mail' + (nt === 1 ? '' : 's') + ' — every sub in ' + ts.join(', ') + (INV.reach && INV.reach.mode === 'miles' ? ' within ' + INV.reach.miles + ' miles' : INV.reach && INV.reach.mode === 'states' ? ' in ' + INV.reach.states.join(', ') : '') + ' not invited yet? Each gets their own.'; if (W._gcInvOnce) return W._gcInvOnce.preflight(fn, INV, bt0, qt, invAsk); return invAsk(qt, bt0); }   /* PORTFORM */   /* patch INVONCE: the strict trade list + Who to invite, one message per sub */"""),
 ]
 for a, b in R:
     n = src.count(a)

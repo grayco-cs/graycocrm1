@@ -325,6 +325,14 @@ await t('a Google sign-in without Gmail settings → "Reconnect Google" (Away st
   await act(N, { op: 'off' });
   const gs = require('fs').readFileSync(path.join(FN, 'gcal-oauth.js'), 'utf8'); assert.ok(gs.includes('gmail.settings.basic'));
 });
+await t('patch AWAYGOOGLE: Google connected afterwards → the auto-reply of the saved Away goes on by itself, once, only for that person', async () => {
+  reset(); VAC.D.gtok = GT([]); const f = require(path.join(FN, 'appr-away.js')).afterGoogle; assert.strictEqual(await f(N), null, 'not away: nothing'); assert.strictEqual(SENT.google.length, 0);
+  await act(N, { op: 'set', from: TODAY, to: TODAY, replyText: 'QA back soon' }); assert.strictEqual(SENT.google.length, 0);
+  VAC.D.gtok = GT([{ user: 'Nick Admin', value: { email: N, refresh_token: 'r2', scope: VAC.SCOPE } }]);
+  assert.strictEqual(await f(W), null, 'somebody else: nothing'); const v = await f(N); assert.strictEqual(v.ok, true, JSON.stringify(v));
+  assert.strictEqual(SENT.google.length, 1); assert.strictEqual(SENT.google[0].body.enableAutoReply, true); assert.strictEqual(SENT.google[0].body.responseBodyPlainText, 'QA back soon');
+  const st = await act(N, { op: 'state' }); assert.strictEqual(st.out.mine.vacation.ok, true); assert.strictEqual(await f(N), null, 'on already: not again'); await act(N, { op: 'off' });
+});
 await t('the optional summary e-mail (only when ticked) goes once at 6 PM, straight to the away person', async () => {
   reset(); VAC.D.gtok = GT([]); await act(W, { op: 'set', from: TODAY, to: TODAY, cover: N, summary: true });
   NOW = at(TODAY, '18:10'); await PG.run({});

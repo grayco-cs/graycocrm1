@@ -46,7 +46,8 @@ function load(){
   if (!ok()) { close(); return; } var run = ++U.run, p = P(), T0 = Date.now(); U.busy = true; U.src = { activity: 'loading', activity0: 'loading', ai: 'loading', appr: 'loading', photos: 'loading', logs: 'loading', posts: 'loading', est: 'loading', estsent: 'loading' }; U.X = null; paint();
   function done(k, good){ if (run !== U.run) return; if (Array.isArray(k)) k.forEach(function(x){ U.src[x] = good ? 'ok' : 'failed'; }); else U.src[k] = good ? 'ok' : 'failed'; var l = D.querySelector('#gc-tp [data-tp-wait]'); if (l) l.textContent = waitText(); }
   var G = U.data, H = W._gcHeavy;
-  var heavy = Promise.resolve(H && H.loaded && !H.loaded() ? waitFor(Promise.resolve(H.load('performance')).then(function(){ return new Promise(function(y){ LATER(y, 800); }); }), 45000) : true).then(function(v){ done('est', v !== 'late'); }, function(){ done('est', false); });
+  var heavy = Promise.resolve(H && H.loaded && !H.loaded() ? waitFor(Promise.resolve(H.load('performance')).then(function(){ return new Promise(function(y){ LATER(y, 800); }); }), 45000) : true).then(function(v){ return idb('estimates', crm().estimates).then(function(l){ if (run !== U.run) return;   /* the CRM's live object has no estimates: the saved list (what the Estimates tab shows) */
+    G.estimates = l.filter(function(e){ try { return !(e && W._gcIsTombstoned && W._gcIsTombstoned('estimates', e.id)); } catch (x) { return true; } }); done('est', v !== 'late'); }); }, function(){ done('est', false); });
   var jobs = [heavy,
     activity(p.from, p.to).then(function(v){ done('activity', v); return activity(p.pfrom, p.pto); }).then(function(v){ done('activity0', v); }, function(){ done(['activity', 'activity0'], false); }),
     U.since.activity ? null : kv('key=like.gc_activity_*&order=key.asc&limit=1').then(function(r){ if (r && r[0]) U.since.activity = r[0].key.slice(12, 22); }, warn),
@@ -64,7 +65,7 @@ function notes(){ return adminGet('key=like.gc_teamperf_note_*').then(function(r
 function build(){
   var c = crm(), G = U.data, p = P(), I = W.GCOneSrc && W.GCOneSrc.inv, act = [], d; for (d = p.pfrom; d <= p.to; d = C.add(d, 1)) if (U.act[d]) act = act.concat(U.act[d]);
   var dl = G.approvals ? G.approvals.map(function(x){ return s(x.at).slice(0, 10); }).filter(Boolean).sort()[0] : ''; U.since.appr = dl && dl < '2026-11-23' ? dl : '2026-11-23';   /* the CRM keeps who answered since that day */
-  U.X = C.make({ users: c.users, leads: c.leads, projects: c.projects, estimates: c.estimates, invs: c.invs || c.invoices, cos: c.changeOrders || c.cos, expenses: c.expenses, schedule: c.schedule, timesheets: G.timesheets, punch: G.punch, photos: G.photos, daily: G.daily, sitebook: G.sitebook, posts: G.posts, approvals: G.approvals, estSent: G.estSent, aiwork: G.aiwork, activity: act,
+  U.X = C.make({ users: c.users, leads: c.leads, projects: c.projects, estimates: G.estimates || c.estimates, invs: c.invs || c.invoices, cos: c.changeOrders || c.cos, expenses: c.expenses, schedule: c.schedule, timesheets: G.timesheets, punch: G.punch, photos: G.photos, daily: G.daily, sitebook: G.sitebook, posts: G.posts, approvals: G.approvals, estSent: G.estSent, aiwork: G.aiwork, activity: act,
     subApprovals: ls('gc_sub_approvals'), officeTasks: ls('gc_office_tasks'), adminTasks: ls('gc_admin_tasks') }, {
     now: Date.now(), ai: W.GCAiWork, aiOpts: W._gcAiWork && W._gcAiWork.opts, src: U.src, curFrom: p.from, since: { activity: U.since.activity, appr: U.since.appr, ai: '2026-12-28' }, inv: I,
     isBid: function(l){ try { return !!(W._gcIsBidLead && W._gcIsBidLead(l)); } catch (e) { return false; } }, kinds: function(u){ try { return W._gcPickRoles.kinds(u); } catch (e) { return {}; } },

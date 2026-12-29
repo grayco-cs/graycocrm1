@@ -14135,7 +14135,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.649-2026-12-29-r382 -->
+<!-- GrayCo CRM Build: 33.650-2026-12-29-r383 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -15125,7 +15125,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.649-2026-12-29-r382");
+  console.log("[GC] Build 33.650-2026-12-29-r383");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -15173,7 +15173,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.649-2026-12-29-r382"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.650-2026-12-29-r383"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -82592,7 +82592,7 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
         '<span style="color:#16a34a;">\u25CF Paid</span>'+
         '<span style="color:#dc2626;">\u25CF Overdue</span>'+
         '<span style="color:#e2e8f0;">\u25CB Needs sending (counts down to overdue)</span>'+
-        '<span style="color:#94a3b8;">\u25CF Sent (awaiting payment)</span>';
+        '<span style="color:#2563eb;">\u25CF Sent (awaiting payment)</span>';
       var hdr=null,hs2=document.querySelectorAll('h1,h2');
       for(var j=0;j<hs2.length;j++){ if(/invoice/i.test(hs2[j].textContent||'')){ hdr=hs2[j]; break; } }
       if(hdr){ var a=hdr.closest('div')||hdr; if(a&&a.parentElement) a.parentElement.insertBefore(lg, a.nextSibling); }
@@ -163767,6 +163767,13 @@ function meUser(){
 function myEmail(){ if (vas()) return low((meUser() || {}).email); return authEmail() || low((meUser() || {}).email); }
 function myName(){ var u = meUser() || {}; return s(u.name) || (myEmail() ? myEmail().split('@')[0] : 'me'); }
 function myKey(){ return myEmail() || low(myName()); }
+/* patch PAYTODO2 (owner 12/29): payroll lines are Owner 2's (the role, Team roles); nobody holds it → every admin, as before */
+function payForTwo(g, me){
+  if (!/^(payroll|autopay_)/i.test(s(g.thing).replace(/^task\|/, '')) && !/autopay_/i.test(s(g.key)) && !(/\bpayroll\b/i.test(s(g.title)) && !/certified|davis|wh-?347|\b94[01]\b|tax/i.test(s(g.title)))) return false;
+  if (!isAdmin() || (g.vis !== 'company' && g.mine)) return false;   /* the office keeps what it does itself */
+  var two = ''; try { two = low(W._gcRoleHolders.email('owner2')); } catch (e) {}
+  return !!two && low(me) !== two;
+}
 function isAdmin(){
   if (vas()) return false;   /* patch VAS */
   try { if (W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()) return true; } catch (e) {}
@@ -164402,6 +164409,7 @@ function build(){
   out.forEach(function(g){
     g.mine = g.who.indexOf(me) >= 0;
     g.visible = g.vis === 'office' ? isOffice() : g.vis === 'who' ? g.mine : g.vis === 'both' ? (company || g.mine) : company;
+    if (g.visible && payForTwo(g, me)) g.visible = false;   /* patch PAYTODO2 */
     g.dueCls = !g.due ? '' : g.due < t0 ? 'over' : g.due === t0 ? 'today' : g.due <= addDays(t0, 7) ? 'week' : 'later';
   });
   var vis = out.filter(function(g){ return g.visible && !g.snoozedTo; });
@@ -206611,7 +206619,7 @@ function onClick(ev){
     if (W._gcInvOnce) return W._gcInvOnce.preflight(fn, INV, b1, q1, invAsk);   /* patch INVONCE: "before sending" — a dry run, its notes in the ask */
     return invAsk(q1, b1);   /* PORTFORM: inline, no confirm() */
   }
-  if (a === 'sendtrades') { var ts = Object.keys(INV.trades), nt = invShown().filter(function(x){ return !x.invited; }).length; if (!ts.length) { invSay('Pick the trades first.', true); return; } var bt0 = { all: true, trades: ts, tradeNames: W._gcInvOnce ? W._gcInvOnce.tradeNames(INV) : ts, reach: INV.reach }, qt = 'Send ' + nt + ' invite e-mail' + (nt === 1 ? '' : 's') + ' — every sub in ' + ts.join(', ') + (INV.reach && INV.reach.mode === 'miles' ? ' within ' + INV.reach.miles + ' miles' : INV.reach && INV.reach.mode === 'states' ? ' in ' + INV.reach.states.join(', ') : '') + ' not invited yet? Each gets their own.'; if (W._gcInvOnce) return W._gcInvOnce.preflight(fn, INV, bt0, qt, invAsk); return invAsk(qt, bt0); }   /* PORTFORM */   /* patch INVONCE: the strict trade list + Who to invite, one message per sub
+  if (a === 'sendtrades') { var ts = Object.keys(INV.trades), nt = invShown().filter(function(x){ return !x.invited; }).length; if (!ts.length) { invSay('Pick the trades first.', true); return; } var bt0 = { all: true, trades: ts, tradeNames: W._gcInvOnce ? W._gcInvOnce.tradeNames(INV) : ts, reach: INV.reach }, qt = 'Send ' + nt + ' invite e-mail' + (nt === 1 ? '' : 's') + ' — every sub in ' + ts.join(', ') + (INV.reach && INV.reach.mode === 'miles' ? ' within ' + INV.reach.miles + ' miles' : INV.reach && INV.reach.mode === 'states' ? ' in ' + INV.reach.states.join(', ') : '') + ' not invited yet? Each gets their own.'; if (W._gcInvOnce) return W._gcInvOnce.preflight(fn, INV, bt0, qt, invAsk); return invAsk(qt, bt0); }   /* PORTFORM */   /* patch INVONCE: the strict trade list + Who to invite, one message per sub */
   if (a === 'sendall') { return invAsk('E-mail EVERY sub who is not invited yet (⛔ Do not use subs are skipped)? Each gets their own e-mail.', { all: true }); }
   if (a === 'tile') return tile(t.getAttribute('data-k'));
   /* patch SYS2 */
@@ -259474,7 +259482,7 @@ function paint(){ sheet(); if (X && X.UI.sec === 'connect' && X.UI.root && X.UI.
 function typing(){ var a = D.activeElement; return !!(a && a.closest && a.closest('[data-mkl-form]') && s(a.value)); }
 D.addEventListener('keydown', function(e){ if (e.key === 'Escape' && D.getElementById('gc-mkl-sheet')) close(); });
 function css(){ if (D.getElementById('gc-mkl-css')) return; var c = D.createElement('style'); c.id = 'gc-mkl-css';
-  c.textContent = '#gc-mkl-sheet{position:fixed;inset:0;z-index:2147482000;background:rgba(17,24,39,.45);display:flex;align-items:center;justify-content:center;padding:14px;font-family:Inter,-apple-system,Segoe UI,Arial,sans-serif;color:#1f2937}#gc-mkl-sheet .mkl-p{background:#fff;border-radius:14px;padding:16px;width:460px;max-width:100%;max-height:88vh;overflow:auto;box-sizing:border-box}#gc-mkl-sheet h2{font-size:17px;margin:0}#gc-mkl-sheet p{font-size:15px;line-height:1.45;margin:8px 0}' +
+  c.textContent = '#gc-mkl-sheet{position:fixed;inset:0;z-index:2147483500;background:rgba(17,24,39,.45);display:flex;align-items:center;justify-content:center;padding:14px;font-family:Inter,-apple-system,Segoe UI,Arial,sans-serif;color:#1f2937}#gc-mkl-sheet .mkl-p{background:#fff;border-radius:14px;padding:16px;width:460px;max-width:100%;max-height:88vh;overflow:auto;box-sizing:border-box}#gc-mkl-sheet h2{font-size:17px;margin:0}#gc-mkl-sheet p{font-size:15px;line-height:1.45;margin:8px 0}' +
     '#gc-mkl-sheet .gmt-btn{background:#15803d;color:#fff;border:1px solid transparent;border-radius:8px;min-height:44px;padding:9px 14px;font:700 14px Inter,Arial,sans-serif;cursor:pointer}#gc-mkl-sheet .gmt-btn.o{background:#fff;color:#1f2937;border-color:#cbd5e1}.mkl-h{display:flex;justify-content:space-between;align-items:center;gap:10px}' +
     '.mkl-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 0;border-top:1px solid #e5e7eb}.mkl-row:first-of-type{border-top:0}.mkl-row>b{font-size:16px;flex:1 1 180px;min-width:0}.mkl-row>div{flex:0 1 auto;text-align:right;min-width:0;max-width:62%}.mkl-row p{margin:0 0 6px}.mkl-ok{color:#166534;font-weight:800;overflow-wrap:anywhere}.mkl-note{background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;border-radius:10px;padding:10px 12px;font-size:15px;margin:0 0 12px}.mkl-note.no{background:#fff7ed;border-color:#fed7aa;color:#9a3412}' +
     '.mkl-f>summary{cursor:pointer;font-weight:800;font-size:15px;min-height:44px;display:flex;align-items:center}.mkl-f>summary:before{content:"▸";margin-right:8px}.mkl-f[open]>summary:before{content:"▾"}.mkl-f .mkl-f{border-top:1px solid #e5e7eb}.mkl-f ol{margin:4px 0 10px;padding-left:22px;font-size:14px;line-height:1.6}.mkl-f li{margin:0 0 8px}.mkl-f a,.mkl-row p a{color:#166534;font-weight:800}.mkl-cp{display:flex;gap:8px;margin-top:4px}.mkl-cp input,.mkl-in input{flex:1;min-width:0;width:100%}.mkl-in{display:grid;gap:8px;max-width:560px;margin-bottom:12px}' +
@@ -286278,6 +286286,7 @@ function draw(box, st, who){
       '<label style="display:block;margin:6px 0 2px;font-weight:700">Who covers (gets what waits on the away admin alone)</label><select data-gcaway-f="cover" style="' + IN + '">' + admins.filter(function(a){ return low(a.email) !== low(who); }).map(function(a){ return '<option value="' + esc(a.email) + '"' + (r && low(r.cover) === low(a.email) ? ' selected' : '') + '>' + esc(a.name) + '</option>'; }).join('') + '</select>' +
       '<label style="display:flex;gap:8px;align-items:center;margin:10px 0"><input type="checkbox" data-gcaway-f="summary"' + (r && r.summary ? ' checked' : '') + '> One summary e-mail at 6 PM of what was approved while I am away (optional)</label>' +
       '<label style="display:block;margin:6px 0 2px;font-weight:700">Gmail auto-reply to people who e-mail me</label><textarea data-gcaway-f="reply" rows="4" style="' + IN + '">' + esc((r && r.replyText) || st.defaultText || '') + '</textarea>' +
+      (r && r.vacation && (r.vacation.ok || r.vacation.needReconnect) ? '' : '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px;font-size:12.5px;color:#475569"><span style="flex:1;min-width:180px">The auto-reply needs your Google sign-in once.</span><button type="button" data-gcaway="google" style="' + BTN + 'background:#e2e8f0;color:#0f172a">Connect Google</button></div>') +   /* patch AWAYGOOGLE */
       '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button type="button" data-gcaway="on" style="' + BTN + 'background:#f59e0b;color:#111">🏖 ' + (r ? 'Save' : 'Turn Away on') + '</button>' + (r ? '<button type="button" data-gcaway="off" style="' + BTN + 'background:#16a34a;color:#fff">✓ I\'m back — turn Away off</button>' : '') +
       '<button type="button" data-gcaway="week" style="' + BTN + 'background:#e2e8f0;color:#0f172a">📊 Approvals this week</button></div><div data-gcaway-msg style="margin-top:8px;font-weight:700"></div></div>';
     /* QUIET (owner 11/16: 9 PM – 7 AM only call-outs / emergencies; everything else in ONE notification at 7 AM) */
@@ -340044,7 +340053,7 @@ try { console.log('[GC] 💲 Cost codes (patch COSTCODES) — _gcCostCodes.state
      The safety net for anything left open: a person's own punch still open from an earlier day is closed at 5:00 PM (or at its
      clock-in if that was later) the next time they open the app, marked autoOut + needsReview for the office (🕐 Timesheets).
    · patch CLOCKJOB (owner 12/28): choosing the job is part of the DAILY CLOCK-IN. On the phone of a superintendent or field person the
-     top of Home asks "Which job are you on today?" (#gccl-card: today's scheduled jobs, Another job, No job). One tap clocks in on it, or
+     top of Home asks "Which job are you on today?" (#gcclk-card: today's scheduled jobs, Another job, No job). One tap clocks in on it, or
      puts the day on it FROM the clock-in when that already ran — only the first pick of the day, and only within FIRST_MIN (3 hours) of
      the clock-in: that covers a phone opened at 7 and answered at the first break; later than that the person may well have been on
      another job, so the pick counts from now and the time before stays "no job". The ⏱ clock tile, pressed first, asks the same thing.
@@ -340291,14 +340300,14 @@ function css(){
     '.gccl-toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:2147483646;background:#fff;color:#111827;border:1px solid #e5e7eb;padding:10px 16px;border-radius:10px;font:600 14px Inter,Arial,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.18);max-width:calc(100vw - 32px)}.gccl-toast.bad{background:#fef2f2;color:#991b1b;border-color:#fca5a5}',
     '@media (max-width:640px){#gccl-pill{bottom:calc(84px + env(safe-area-inset-bottom,0px))}}',
     /* patch CLOCKJOB */
-    'html:has(#_gcJobPick.gc-fh #gccl-card:not([hidden])) #gccl-pill{display:none}html:not(._fieldmode) #gccl-pill{z-index:900}',
+    'html:has(#_gcJobPick.gc-fh #gcclk-card:not([hidden])) #gccl-pill{display:none}html:not(._fieldmode) #gccl-pill{z-index:900}',
     '.gccl-job em{display:block;font-style:normal;font-weight:500;font-size:12px;color:#6b7280}.gccl-job>span{min-width:0;overflow-wrap:anywhere}',
-    '#gccl-card{margin:12px 14px 0;font-family:Inter,-apple-system,Arial,sans-serif;color:#111827}#gccl-card[hidden]{display:none}',
-    '#gccl-card .ask{background:#fff;border:1px solid #d1d5db;border-left:5px solid #15803d;border-radius:14px;padding:14px 12px 12px;box-shadow:0 2px 8px rgba(16,24,40,.08)}#gccl-card .ask>b{display:block;font-size:19px;font-weight:800;margin:0 2px 10px}',
-    '#gccl-card .ask button{display:block;width:100%;box-sizing:border-box;min-height:56px;text-align:left;border-radius:12px;padding:9px 14px;margin:0 0 8px;font:800 17px/1.25 Inter,-apple-system,Arial,sans-serif;cursor:pointer;touch-action:manipulation;overflow-wrap:anywhere}#gccl-card .ask button:last-child{margin:0}',
-    '#gccl-card .j{background:#ecfdf5;border:1px solid #86efac;color:#065f46}#gccl-card .j em{display:block;font-style:normal;font-weight:600;font-size:13px;color:#047857}#gccl-card .o{background:#fff;border:1px solid #d1d5db;color:#111827;font-size:16px;min-height:50px}#gccl-card .ask button:active{filter:brightness(.94)}',
-    '#gccl-card .on{display:flex;align-items:center;gap:8px;min-height:46px;padding:0 4px 0 12px;background:#fff;border:1px solid #e5e7eb;border-radius:12px;font-size:14px}#gccl-card .on>span{flex:1;min-width:0;line-height:1.3;padding:5px 0;overflow-wrap:anywhere}#gccl-card .on small{color:#6b7280;font-size:12px}',
-    '#gccl-card .on button{flex:0 0 auto;min-height:44px;padding:0 10px;border:0;background:transparent;color:#15803d;font:800 15px Inter,-apple-system,Arial,sans-serif;cursor:pointer}'
+    '#gcclk-card{margin:12px 14px 0;font-family:Inter,-apple-system,Arial,sans-serif;color:#111827}#gcclk-card[hidden]{display:none}',
+    '#gcclk-card .ask{background:#fff;border:1px solid #d1d5db;border-left:5px solid #15803d;border-radius:14px;padding:14px 12px 12px;box-shadow:0 2px 8px rgba(16,24,40,.08)}#gcclk-card .ask>b{display:block;font-size:19px;font-weight:800;margin:0 2px 10px}',
+    '#gcclk-card .ask button{display:block;width:100%;box-sizing:border-box;min-height:56px;text-align:left;border-radius:12px;padding:9px 14px;margin:0 0 8px;font:800 17px/1.25 Inter,-apple-system,Arial,sans-serif;cursor:pointer;touch-action:manipulation;overflow-wrap:anywhere}#gcclk-card .ask button:last-child{margin:0}',
+    '#gcclk-card .j{background:#ecfdf5;border:1px solid #86efac;color:#065f46}#gcclk-card .j em{display:block;font-style:normal;font-weight:600;font-size:13px;color:#047857}#gcclk-card .o{background:#fff;border:1px solid #d1d5db;color:#111827;font-size:16px;min-height:50px}#gcclk-card .ask button:active{filter:brightness(.94)}',
+    '#gcclk-card .on{display:flex;align-items:center;gap:8px;min-height:46px;padding:0 4px 0 12px;background:#fff;border:1px solid #e5e7eb;border-radius:12px;font-size:14px}#gcclk-card .on>span{flex:1;min-width:0;line-height:1.3;padding:5px 0;overflow-wrap:anywhere}#gcclk-card .on small{color:#6b7280;font-size:12px}',
+    '#gcclk-card .on button{flex:0 0 auto;min-height:44px;padding:0 10px;border:0;background:transparent;color:#15803d;font:800 15px Inter,-apple-system,Arial,sans-serif;cursor:pointer}'
   ].join('\n');
   D.head.appendChild(st);
 }
@@ -340322,11 +340331,11 @@ var CARD = null, BACK = { at: 0, n: 0 };
 function seat(h, el){ if (el.parentNode === h) return; var top = h.querySelector(':scope > .fh-top'); if (top) top.insertAdjacentElement('afterend', el); else h.insertBefore(el, h.firstChild); }
 /* Home was drawn again without the card: the same card goes back at once, before the screen shows it gone (at most 6 times in 2 s: never a fight with another block) */
 function backAtOnce(){
-  var h = D.querySelector('#_gcJobPick.gc-fh'), t = Date.now(); if (!h || !CARD || CARD.isConnected || D.getElementById('gccl-card')) return;
+  var h = D.querySelector('#_gcJobPick.gc-fh'), t = Date.now(); if (!h || !CARD || CARD.isConnected || D.getElementById('gcclk-card')) return;
   if (t - BACK.at > 2000 || t < BACK.at) BACK = { at: t, n: 0 }; if (++BACK.n > 6) return; if (homeUp()) seat(h, CARD);
 }
 function paintCard(g){
-  var h = homeUp(), el = D.getElementById('gccl-card') || CARD, rec = g && g.rec, html = '';
+  var h = homeUp(), el = D.getElementById('gcclk-card') || CARD, rec = g && g.rec, html = '';
   if (!h) { if (el) el.remove(); CARD = null; return; }
   var loaded = arr(crm().projects).length > 0; try { if (W._gcDataLoaded && !W._gcDataLoaded()) loaded = false; } catch (e) {}
   var cur = curSeg(rec), p = pend();
@@ -340341,7 +340350,7 @@ function paintCard(g){
       '<button type="button" class="o" data-gccl-more="1">🔎 Another job</button><button type="button" class="o" data-gccl1="">🏠 No job (shop / office / driving)</button></div>';
   }
   css();
-  if (!el) { if (!html) return; el = D.createElement('div'); el.id = 'gccl-card'; el.setAttribute('data-gc-keep', '1'); }
+  if (!el) { if (!html) return; el = D.createElement('div'); el.id = 'gcclk-card'; el.setAttribute('data-gc-keep', '1'); }
   CARD = el; seat(h, el);
   if (el.__h !== html) { el.innerHTML = html; el.__h = html; }
   if (el.hidden !== !html) el.hidden = !html;
@@ -340349,7 +340358,7 @@ function paintCard(g){
 /* Home opened or drawn again, the CRM's lists changed: the card looks again (no timer; at most once in 1.5 s) */
 var LQ = 0, HOBS = null, HEL = null, FRESH = true;
 function look(){ var h = D.querySelector('#_gcJobPick.gc-fh'); if (LQ || !h) return; LQ = 1; later(function(){ LQ = 0; watchHome(); paintPill(); }, FRESH || (CARD && !CARD.isConnected) ? 60 : 1500); FRESH = false; }
-function watchHome(){ var h = D.querySelector('#_gcJobPick.gc-fh'); if (!h || h === HEL || typeof W.MutationObserver !== 'function') return; HEL = h; if (HOBS) HOBS.disconnect(); HOBS = new W.MutationObserver(function(){ if (!D.getElementById('gccl-card')) { backAtOnce(); look(); } }); HOBS.observe(h, { childList: true }); }
+function watchHome(){ var h = D.querySelector('#_gcJobPick.gc-fh'); if (!h || h === HEL || typeof W.MutationObserver !== 'function') return; HEL = h; if (HOBS) HOBS.disconnect(); HOBS = new W.MutationObserver(function(){ if (!D.getElementById('gcclk-card')) { backAtOnce(); look(); } }); HOBS.observe(h, { childList: true }); }
 function watch(){
   if (!D.body) { later(watch, 300); return; }
   try { new W.MutationObserver(function(l){ if (l.some(function(m){ return Array.prototype.some.call(m.addedNodes, function(x){ return x.id === '_gcJobPick'; }); })) { FRESH = true; watchHome(); backAtOnce(); look(); } }).observe(D.body, { childList: true }); } catch (e) { warn(e); }
@@ -340362,7 +340371,7 @@ var PILL = { rec: null };
 function paintPill(){
   if (!D.body) return;
   var old = D.getElementById('gccl-pill');
-  if (!clocked()) { if (old) old.remove(); return; }
+  if (!clocked() || !D.documentElement.classList.contains('_fieldmode')) { if (old) old.remove(); return; }   /* owner 12/28: the phone app only, never on a computer */
   if (!jobRole()) { if (old) old.remove(); return; }   /* patch CLOCKJOB: office people never pick a job */
   getPunch().then(function(g){
     try { paintCard(g); } catch (e) { warn(e); }
@@ -363282,7 +363291,9 @@ W._gcSubOnce = { press: press, undo: undo, match: match, questions: questions, o
 })(window, document);
 </script>
 <script src="aiwork-core.js"></script>   <!-- patch AIWORK: the rules, shared with netlify/functions/_lib/aiwork.js -->
-<script src="aiwork.js" id="gc-patch-aiwork"></script>   <!-- patch AIWORK: ➕ Add takeoff / AI work · 📂 Bring in my past chats -->
+<script src="aiwork.js" id="gc-patch-aiwork"></script>
+<style id="gc-small384-css">/* patch SMALL384 */@media (min-width:761px){#_gcPayHistBtn{left:218px!important}}@media (min-width:1000px) and (max-width:1439px){#root table[data-gcx-projects].gc-fit:not([data-gccw])>thead>tr>th,#root table[data-gcx-projects].gc-fit:not([data-gccw])>tbody>tr>td{padding-left:5px!important;padding-right:5px!important}#root table[data-gcx-projects].gc-fit>tbody>tr>td:nth-child(2)[data-gcw]{min-width:160px}}</style>
+   <!-- patch AIWORK: ➕ Add takeoff / AI work · 📂 Bring in my past chats -->
    <!-- /* patch GOODBAD */ patch ESTOFF, LEADISJOB, GOODBAD: leadflow.js, the rules for leads (estimator, projects, good / bad) -->
 <style id="gc-small378-css">/* patch SMALL378 */@media (max-width:760px){#_gcPayHistBtn,#_sbBtn,#_peBtn{font-size:12px!important;padding:8px 10px!important;min-height:40px}#_gcPayHistBtn{left:8px!important;bottom:calc(88px + env(safe-area-inset-bottom,0px))!important;max-width:calc(100vw - 164px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#_peBtn{right:8px!important;bottom:calc(88px + env(safe-area-inset-bottom,0px))!important}#_sbBtn{right:8px!important;bottom:calc(134px + env(safe-area-inset-bottom,0px))!important}}</style>
 <style id="gc-phoneform-css">/* patch PHONEFORM */@media (max-width:640px){[data-gc-fgrid]{grid-template-columns:minmax(0,1fr)!important}[data-gc-fgrid]>*{grid-column:1/-1!important;min-width:0}[data-gc-fgrid] input,[data-gc-fgrid] select,[data-gc-fgrid] textarea{max-width:100%}[data-gc-fgrid]{overflow-wrap:break-word}[data-gc-fpage="head"]>:first-child{min-width:0;overflow-wrap:break-word}[data-gc-fpage="info"]>:first-child b{min-width:0;overflow-wrap:anywhere}[data-gc-fpage="info"]{grid-template-columns:repeat(2,minmax(0,1fr))!important}[data-gc-fpage="info"]>*{min-width:0}[data-gc-fpage="draws"]{grid-template-columns:auto 1fr 1fr 1fr 0!important;column-gap:6px!important}[data-gc-fpage="tabs"],[data-gc-fpage="jobs"],[data-gc-fpage="jobs"]>:last-child{flex-wrap:wrap}}</style>

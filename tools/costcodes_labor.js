@@ -12,7 +12,7 @@
      The safety net for anything left open: a person's own punch still open from an earlier day is closed at 5:00 PM (or at its
      clock-in if that was later) the next time they open the app, marked autoOut + needsReview for the office (🕐 Timesheets).
    · patch CLOCKJOB (owner 12/28): choosing the job is part of the DAILY CLOCK-IN. On the phone of a superintendent or field person the
-     top of Home asks "Which job are you on today?" (#gccl-card: today's scheduled jobs, Another job, No job). One tap clocks in on it, or
+     top of Home asks "Which job are you on today?" (#gcclk-card: today's scheduled jobs, Another job, No job). One tap clocks in on it, or
      puts the day on it FROM the clock-in when that already ran — only the first pick of the day, and only within FIRST_MIN (3 hours) of
      the clock-in: that covers a phone opened at 7 and answered at the first break; later than that the person may well have been on
      another job, so the pick counts from now and the time before stays "no job". The ⏱ clock tile, pressed first, asks the same thing.
@@ -259,14 +259,14 @@ function css(){
     '.gccl-toast{position:fixed;left:50%;bottom:calc(96px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:2147483646;background:#fff;color:#111827;border:1px solid #e5e7eb;padding:10px 16px;border-radius:10px;font:600 14px Inter,Arial,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.18);max-width:calc(100vw - 32px)}.gccl-toast.bad{background:#fef2f2;color:#991b1b;border-color:#fca5a5}',
     '@media (max-width:640px){#gccl-pill{bottom:calc(84px + env(safe-area-inset-bottom,0px))}}',
     /* patch CLOCKJOB */
-    'html:has(#_gcJobPick.gc-fh #gccl-card:not([hidden])) #gccl-pill{display:none}html:not(._fieldmode) #gccl-pill{z-index:900}',
+    'html:has(#_gcJobPick.gc-fh #gcclk-card:not([hidden])) #gccl-pill{display:none}html:not(._fieldmode) #gccl-pill{z-index:900}',
     '.gccl-job em{display:block;font-style:normal;font-weight:500;font-size:12px;color:#6b7280}.gccl-job>span{min-width:0;overflow-wrap:anywhere}',
-    '#gccl-card{margin:12px 14px 0;font-family:Inter,-apple-system,Arial,sans-serif;color:#111827}#gccl-card[hidden]{display:none}',
-    '#gccl-card .ask{background:#fff;border:1px solid #d1d5db;border-left:5px solid #15803d;border-radius:14px;padding:14px 12px 12px;box-shadow:0 2px 8px rgba(16,24,40,.08)}#gccl-card .ask>b{display:block;font-size:19px;font-weight:800;margin:0 2px 10px}',
-    '#gccl-card .ask button{display:block;width:100%;box-sizing:border-box;min-height:56px;text-align:left;border-radius:12px;padding:9px 14px;margin:0 0 8px;font:800 17px/1.25 Inter,-apple-system,Arial,sans-serif;cursor:pointer;touch-action:manipulation;overflow-wrap:anywhere}#gccl-card .ask button:last-child{margin:0}',
-    '#gccl-card .j{background:#ecfdf5;border:1px solid #86efac;color:#065f46}#gccl-card .j em{display:block;font-style:normal;font-weight:600;font-size:13px;color:#047857}#gccl-card .o{background:#fff;border:1px solid #d1d5db;color:#111827;font-size:16px;min-height:50px}#gccl-card .ask button:active{filter:brightness(.94)}',
-    '#gccl-card .on{display:flex;align-items:center;gap:8px;min-height:46px;padding:0 4px 0 12px;background:#fff;border:1px solid #e5e7eb;border-radius:12px;font-size:14px}#gccl-card .on>span{flex:1;min-width:0;line-height:1.3;padding:5px 0;overflow-wrap:anywhere}#gccl-card .on small{color:#6b7280;font-size:12px}',
-    '#gccl-card .on button{flex:0 0 auto;min-height:44px;padding:0 10px;border:0;background:transparent;color:#15803d;font:800 15px Inter,-apple-system,Arial,sans-serif;cursor:pointer}'
+    '#gcclk-card{margin:12px 14px 0;font-family:Inter,-apple-system,Arial,sans-serif;color:#111827}#gcclk-card[hidden]{display:none}',
+    '#gcclk-card .ask{background:#fff;border:1px solid #d1d5db;border-left:5px solid #15803d;border-radius:14px;padding:14px 12px 12px;box-shadow:0 2px 8px rgba(16,24,40,.08)}#gcclk-card .ask>b{display:block;font-size:19px;font-weight:800;margin:0 2px 10px}',
+    '#gcclk-card .ask button{display:block;width:100%;box-sizing:border-box;min-height:56px;text-align:left;border-radius:12px;padding:9px 14px;margin:0 0 8px;font:800 17px/1.25 Inter,-apple-system,Arial,sans-serif;cursor:pointer;touch-action:manipulation;overflow-wrap:anywhere}#gcclk-card .ask button:last-child{margin:0}',
+    '#gcclk-card .j{background:#ecfdf5;border:1px solid #86efac;color:#065f46}#gcclk-card .j em{display:block;font-style:normal;font-weight:600;font-size:13px;color:#047857}#gcclk-card .o{background:#fff;border:1px solid #d1d5db;color:#111827;font-size:16px;min-height:50px}#gcclk-card .ask button:active{filter:brightness(.94)}',
+    '#gcclk-card .on{display:flex;align-items:center;gap:8px;min-height:46px;padding:0 4px 0 12px;background:#fff;border:1px solid #e5e7eb;border-radius:12px;font-size:14px}#gcclk-card .on>span{flex:1;min-width:0;line-height:1.3;padding:5px 0;overflow-wrap:anywhere}#gcclk-card .on small{color:#6b7280;font-size:12px}',
+    '#gcclk-card .on button{flex:0 0 auto;min-height:44px;padding:0 10px;border:0;background:transparent;color:#15803d;font:800 15px Inter,-apple-system,Arial,sans-serif;cursor:pointer}'
   ].join('\n');
   D.head.appendChild(st);
 }
@@ -290,11 +290,11 @@ var CARD = null, BACK = { at: 0, n: 0 };
 function seat(h, el){ if (el.parentNode === h) return; var top = h.querySelector(':scope > .fh-top'); if (top) top.insertAdjacentElement('afterend', el); else h.insertBefore(el, h.firstChild); }
 /* Home was drawn again without the card: the same card goes back at once, before the screen shows it gone (at most 6 times in 2 s: never a fight with another block) */
 function backAtOnce(){
-  var h = D.querySelector('#_gcJobPick.gc-fh'), t = Date.now(); if (!h || !CARD || CARD.isConnected || D.getElementById('gccl-card')) return;
+  var h = D.querySelector('#_gcJobPick.gc-fh'), t = Date.now(); if (!h || !CARD || CARD.isConnected || D.getElementById('gcclk-card')) return;
   if (t - BACK.at > 2000 || t < BACK.at) BACK = { at: t, n: 0 }; if (++BACK.n > 6) return; if (homeUp()) seat(h, CARD);
 }
 function paintCard(g){
-  var h = homeUp(), el = D.getElementById('gccl-card') || CARD, rec = g && g.rec, html = '';
+  var h = homeUp(), el = D.getElementById('gcclk-card') || CARD, rec = g && g.rec, html = '';
   if (!h) { if (el) el.remove(); CARD = null; return; }
   var loaded = arr(crm().projects).length > 0; try { if (W._gcDataLoaded && !W._gcDataLoaded()) loaded = false; } catch (e) {}
   var cur = curSeg(rec), p = pend();
@@ -309,7 +309,7 @@ function paintCard(g){
       '<button type="button" class="o" data-gccl-more="1">🔎 Another job</button><button type="button" class="o" data-gccl1="">🏠 No job (shop / office / driving)</button></div>';
   }
   css();
-  if (!el) { if (!html) return; el = D.createElement('div'); el.id = 'gccl-card'; el.setAttribute('data-gc-keep', '1'); }
+  if (!el) { if (!html) return; el = D.createElement('div'); el.id = 'gcclk-card'; el.setAttribute('data-gc-keep', '1'); }
   CARD = el; seat(h, el);
   if (el.__h !== html) { el.innerHTML = html; el.__h = html; }
   if (el.hidden !== !html) el.hidden = !html;
@@ -317,7 +317,7 @@ function paintCard(g){
 /* Home opened or drawn again, the CRM's lists changed: the card looks again (no timer; at most once in 1.5 s) */
 var LQ = 0, HOBS = null, HEL = null, FRESH = true;
 function look(){ var h = D.querySelector('#_gcJobPick.gc-fh'); if (LQ || !h) return; LQ = 1; later(function(){ LQ = 0; watchHome(); paintPill(); }, FRESH || (CARD && !CARD.isConnected) ? 60 : 1500); FRESH = false; }
-function watchHome(){ var h = D.querySelector('#_gcJobPick.gc-fh'); if (!h || h === HEL || typeof W.MutationObserver !== 'function') return; HEL = h; if (HOBS) HOBS.disconnect(); HOBS = new W.MutationObserver(function(){ if (!D.getElementById('gccl-card')) { backAtOnce(); look(); } }); HOBS.observe(h, { childList: true }); }
+function watchHome(){ var h = D.querySelector('#_gcJobPick.gc-fh'); if (!h || h === HEL || typeof W.MutationObserver !== 'function') return; HEL = h; if (HOBS) HOBS.disconnect(); HOBS = new W.MutationObserver(function(){ if (!D.getElementById('gcclk-card')) { backAtOnce(); look(); } }); HOBS.observe(h, { childList: true }); }
 function watch(){
   if (!D.body) { later(watch, 300); return; }
   try { new W.MutationObserver(function(l){ if (l.some(function(m){ return Array.prototype.some.call(m.addedNodes, function(x){ return x.id === '_gcJobPick'; }); })) { FRESH = true; watchHome(); backAtOnce(); look(); } }).observe(D.body, { childList: true }); } catch (e) { warn(e); }
@@ -330,7 +330,7 @@ var PILL = { rec: null };
 function paintPill(){
   if (!D.body) return;
   var old = D.getElementById('gccl-pill');
-  if (!clocked()) { if (old) old.remove(); return; }
+  if (!clocked() || !D.documentElement.classList.contains('_fieldmode')) { if (old) old.remove(); return; }   /* owner 12/28: the phone app only, never on a computer */
   if (!jobRole()) { if (old) old.remove(); return; }   /* patch CLOCKJOB: office people never pick a job */
   getPunch().then(function(g){
     try { paintCard(g); } catch (e) { warn(e); }
