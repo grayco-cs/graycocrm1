@@ -122,16 +122,16 @@ function page(opts){
   W._gcPayFrequency = function(x){ const p = x && typeof x === 'object' ? x : null; const f = (p && p.frequency) || 'weekly'; return { frequency: f, periods: f === 'weekly' ? 52 : 26, words: f }; };
   W._gcSetPayFrequency = async function(n, f){ setCalls.push([n, f]); return true; };
   const ctx = vm.createContext(W);
-  vm.runInContext(fs.readFileSync(BUILD + '/payreview-core.js', 'utf8'), ctx);
+  vm.runInContext(fs.readFileSync(BUILD + '/paydays-core.js', 'utf8'), ctx); vm.runInContext(fs.readFileSync(BUILD + '/payreview-core.js', 'utf8'), ctx);
   vm.runInContext(fs.readFileSync(BUILD + '/payreview-ui.js', 'utf8'), ctx);
   return { W, store, saved: () => saved, setCalls };
 }
 const pg = page({ admin: true, profiles: [Object.assign({}, W2H), Object.assign({}, W2S), Object.assign({}, C1099)] });
 const R = pg.W._gcPayReview || {};
-ok(/every 2 weeks/i.test(String(tryIt(() => pg.W._gcPaySchedule().label, ''))), 'H1 the Run Payroll schedule words say "Every 2 weeks" (was "Work week …, paid that Friday")', tryIt(() => pg.W._gcPaySchedule().label, ''));
-ok(tryIt(() => pg.W._gcPayHoursCutoff(), -1) === PR.sched({ payAnchorStart: '2026-12-14' }).endDay || tryIt(() => pg.W._gcPayHoursCutoff(), -1) === sc.endDay, 'H2 the work-week cut-off (overtime weeks on the page) comes from the biweekly schedule');
+ok(/the 1st and the 15th/i.test(String(tryIt(() => pg.W._gcPaySchedule().label, ''))), 'H1 the Run Payroll schedule words say "the 1st and the 15th" (patch PAYREL, owner 12/28)', tryIt(() => pg.W._gcPaySchedule().label, ''));
+ok(tryIt(() => pg.W._gcPayHoursCutoff(), -1) === 6, 'H2 the work-week cut-off (overtime weeks on the page) is Saturday (patch PAYREL)');
 const pgM = page({ admin: true, ls: { gc_pay_anchor: JSON.stringify({ payAnchorStart: '2026-12-14' }) } });
-ok(tryIt(() => pgM.W._gcPayHoursCutoff(), -1) === 0, 'H3 a first period start on a Monday → work weeks Monday–Sunday (cut-off Sunday) on the page too, as on the server', tryIt(() => pgM.W._gcPayHoursCutoff(), -1));
+ok(tryIt(() => pgM.W._gcPayHoursCutoff(), -1) === 6, 'H3 an old first period start on a Monday changes nothing: work weeks Sunday to Saturday', tryIt(() => pgM.W._gcPayHoursCutoff(), -1));
 const optW2 = String(tryIt(() => R.freqOptionsHtml(W2H), '')), opt99 = String(tryIt(() => R.freqOptionsHtml(C1099), ''));
 ok(optW2 && !/value="weekly"/.test(optW2) && /value="biweekly"[^>]*selected/.test(optW2), 'H4 the profile card: a W-2 is offered only "Every 2 weeks" (an old weekly record shows every 2 weeks)', optW2);
 ok(/value="weekly"[^>]*selected/.test(opt99), 'H5 the profile card: a 1099 contractor can be set weekly', opt99);
@@ -144,14 +144,14 @@ await tryIt(() => pg.W.__GC_PAY.saveProfiles([Object.assign({}, W2H), Object.ass
 const sv = pg.saved() || [];
 ok(sv.length === 3 && sv[0].period === 'biweekly' && sv[1].period === 'biweekly' && sv[2].period === 'weekly', 'H8 saving the payroll profiles never keeps a W-2 on weekly; the 1099 stays weekly', sv.map(p => p.period));
 const nh = String(tryIt(() => R.w2NoticeHtml(), ''));
-ok(/2 W-2 employees were set to weekly; payroll is biweekly for W-2\./.test(nh), 'H9 the admins get the notice: "2 W-2 employees were set to weekly; payroll is biweekly for W-2."', nh.slice(0, 200));
+ok(/2 W-2 employees were set to weekly; W-2 employees are paid on the 1st and the 15th\./.test(nh), 'H9 the admins get the notice: 2 W-2 employees were set to weekly', nh.slice(0, 200));
 tryIt(() => R.w2NoticeDone(null), null);
 ok(tryIt(() => R.w2NoticeHtml(), 'x') === '', 'H10 one time: after "Got it" it is not shown again');
 const pgO = page({ admin: false, ls: { gc_pay_w2weekly_notice: JSON.stringify({ n: 3, shown: false }) } });
 ok(tryIt(() => pgO.W._gcPayReview.w2NoticeHtml(), 'x') === '', 'H11 the notice is for admins only (by role)');
 const pgR = page({ admin: true, profiles: [Object.assign({}, W2H)] });
 const rl = await tryIt(() => pgR.W.__GC_PAY.profiles(), Promise.resolve([]));
-ok(rl[0] && rl[0].period === 'weekly' && tryIt(() => pgR.W._gcPayReview.freqOf(rl[0]), '') === 'biweekly' && /every 2 weeks/i.test(String(tryIt(() => pgR.W._gcPayReview.freqLabel(rl[0]), ''))) && /1 W-2 employee was set to weekly/.test(String(tryIt(() => pgR.W._gcPayReview.w2NoticeHtml(), ''))), 'H12 reading an old weekly W-2 record: shown and figured as every 2 weeks, counted for the notice, not rewritten behind anyone\'s back', rl[0]);
+ok(rl[0] && rl[0].period === 'weekly' && tryIt(() => pgR.W._gcPayReview.freqOf(rl[0]), '') === 'biweekly' && /1st and 15th/i.test(String(tryIt(() => pgR.W._gcPayReview.freqLabel(rl[0]), ''))) && /1 W-2 employee was set to weekly/.test(String(tryIt(() => pgR.W._gcPayReview.w2NoticeHtml(), ''))), 'H12 reading an old weekly W-2 record: shown and figured as every 2 weeks, counted for the notice, not rewritten behind anyone\'s back', rl[0]);
 
 out('I. index.html');
 const html = fs.readFileSync(BUILD + '/index.html', 'utf8');

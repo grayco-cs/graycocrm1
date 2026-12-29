@@ -108,7 +108,24 @@ one("run.from=S.from; run.to=S.to; run.payDate=S.payDate; run.lines=S.lines; run
 a = I.find("      +(function(){ var sc=window._gcPayScheduleFrom(s), cur=sc.weekStartDay+'|'+sc.payLagDays;   /* patch PAYWEEK: one company pay schedule */")
 if a >= 0:
     b = I.index("      +(window._gcPayReview ? window._gcPayReview.settingsRowHtml(s, CSS) : '')", a); I = I[:a] + I[b:]
-one("+(window._gcPayReview ? window._gcPayReview.settingsRowHtml(s, CSS) : '')   /* patch PAYREVIEW: the first period start date (admin) */", "+(window._gcPayReview ? window._gcPayReview.settingsRowHtml(s, CSS) : '')   /* patch PAYREL: the paydays and \"Paid through\" (admin) */")
+one("""Update them here each January — every calculation follows these numbers.</div>'
+    +'<table style="width:100%;border-collapse:collapse;margin-top:8px;">'
+""", """Update them here each January — every calculation follows these numbers.</div>'
+    +'<style>table[data-pr-set] td{white-space:normal!important;overflow-wrap:anywhere}table[data-pr-set] td:first-child{width:55%}</style>'   /* patch PAYREL: the whole row on one screen, nothing to scroll sideways */
+    +'<table data-pr-set="1" style="width:100%;border-collapse:collapse;margin-top:8px;table-layout:fixed;">'
+      +(window._gcPayReview ? window._gcPayReview.settingsRowHtml(s, CSS) : '')   /* patch PAYREL: the paydays and "Paid through" first (admin) */
+""")
+_old = """      +(window._gcPayReview ? window._gcPayReview.settingsRowHtml(s, CSS) : '')   /* patch PAYREVIEW: the first period start date (admin) */\n"""
+if I.count(_old): I = I.replace(_old, '')
+_old = """      +(window._gcPayReview ? window._gcPayReview.settingsRowHtml(s, CSS) : '')   /* patch PAYREL: the paydays and "Paid through" (admin) */\n"""
+if I.count(_old): I = I.replace(_old, '')
+one("async function saveRun(status){\n  var all=await P.runs();\n", """async function saveRun(status){
+  var all=await P.runs();
+  if(status==='pending'){   /* patch PAYREL: somebody of this payroll has the pay of this payday already: said at once, nothing is sent */
+    var _tC=window._gcPayReviewCore, _t2=_tC&&_tC.twice ? _tC.twice({ id:S.runId||'', from:S.from, to:S.to, payDate:S.payDate, lines:S.lines }, all) : [];
+    if(_t2.length){ var _tO=document.getElementById('_pOut'), _tB=_tO&&_tO.querySelector('[data-px-stop]'); if(_tO&&!_tB){ _tB=document.createElement('div'); _tB.setAttribute('data-px-stop','1'); _tB.style.cssText='background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;border-radius:10px;padding:12px 16px;margin-bottom:12px;font-size:13px;font-weight:700'; _tO.insertBefore(_tB, _tO.firstChild); }
+      if(_tB){ _tB.textContent=_tC.twiceText(_t2); try{ _tB.scrollIntoView({ block:'center' }); }catch(_e){} } return; } }
+""")
 one("    var _ps=body.querySelector('[data-paysched]'); if(_ps && window._gcPaySetSchedule){", "    var _ps=null; if(_ps && window._gcPaySetSchedule){")
 one("    try{ if(window._gcPayReview) window._gcPayReview.readSettings(body, out); }catch(_prE){}   /* patch PAYREVIEW */",
     "    var _ptWhy=''; try{ if(window._gcPayReview) _ptWhy=await window._gcPayReview.readSettings(body, out); }catch(_prE){ _ptWhy='The payroll settings could not be checked just now. Nothing was saved.'; }   /* patch PAYREVIEW · patch PAYREL */\n    if(_ptWhy){ var _ptB=body.querySelector('[data-pr-pt-say]'); if(_ptB){ _ptB.style.color='#b91c1c'; _ptB.style.fontWeight='700'; _ptB.textContent=_ptWhy; try{ _ptB.scrollIntoView({ block:'center' }); }catch(_x){} } return; }")

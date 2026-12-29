@@ -98645,6 +98645,10 @@ function tile(label, val, sub, color){
 
 async function saveRun(status){
   var all=await P.runs();
+  if(status==='pending'){   /* patch PAYREL: somebody of this payroll has the pay of this payday already: said at once, nothing is sent */
+    var _tC=window._gcPayReviewCore, _t2=_tC&&_tC.twice ? _tC.twice({ id:S.runId||'', from:S.from, to:S.to, payDate:S.payDate, lines:S.lines }, all) : [];
+    if(_t2.length){ var _tO=document.getElementById('_pOut'), _tB=_tO&&_tO.querySelector('[data-px-stop]'); if(_tO&&!_tB){ _tB=document.createElement('div'); _tB.setAttribute('data-px-stop','1'); _tB.style.cssText='background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;border-radius:10px;padding:12px 16px;margin-bottom:12px;font-size:13px;font-weight:700'; _tO.insertBefore(_tB, _tO.firstChild); }
+      if(_tB){ _tB.textContent=_tC.twiceText(_t2); try{ _tB.scrollIntoView({ block:'center' }); }catch(_e){} } return; } }
   var t=totalsOf(S.lines);
   var run = S.runId ? all.find(function(r){ return r.id===S.runId && r.status!=='voided'; }) : null;   /* patch PAYVOID */
   if(!run){
@@ -98991,7 +98995,9 @@ async function renderSettings(body){
   body.innerHTML='<div style="'+CSS.card+'">'
     +'<b style="font-size:13px;">Payroll settings</b>'
     +'<div style="'+CSS.sub+'">Rates and wage bases change every year. Update them here each January — every calculation follows these numbers.</div>'
-    +'<table style="width:100%;border-collapse:collapse;margin-top:8px;">'
+    +'<style>table[data-pr-set] td{white-space:normal!important;overflow-wrap:anywhere}table[data-pr-set] td:first-child{width:55%}</style>'   /* patch PAYREL: the whole row on one screen, nothing to scroll sideways */
+    +'<table data-pr-set="1" style="width:100%;border-collapse:collapse;margin-top:8px;table-layout:fixed;">'
+      +(window._gcPayReview ? window._gcPayReview.settingsRowHtml(s, CSS) : '')   /* patch PAYREL: the paydays and "Paid through" first (admin) */
       +row('taxYear','IRS table year',s.taxYear,'Which year’s withholding tables are loaded')
       +row('ssRate','Social Security rate',s.ssRate,'Employee and employer each pay this','= '+(n2(s.ssRate)*100).toFixed(2)+'%')
       +row('ssWageBase','Social Security wage base',s.ssWageBase,'No more SS is withheld above this yearly wage')
@@ -99007,7 +99013,6 @@ async function renderSettings(body){
       +row('companyAddr','Company address on stubs',s.companyAddr,'')
       +row('ein','EIN',s.ein,'Shown on pay stubs')
       +row('autoOutIdleMin','Auto clock-out: minutes idle after 5 PM',(s.autoOutIdleMin>0?s.autoOutIdleMin:30),'Hourly staff still clocked in after 5 PM Central with no CRM activity after 5 PM are clocked out AT 5:00 PM once this many minutes have passed, and the office gets a ⏱ Check clock-out card (owner 12/14). Someone who clocked in after 5 PM is never clocked out. 10–240, default 30')   /* patch STAYIN */
-      +(window._gcPayReview ? window._gcPayReview.settingsRowHtml(s, CSS) : '')   /* patch PAYREL: the paydays and "Paid through" (admin) */
     +'</table>'
     +'<button id="_setSave" style="'+CSS.btn+'margin-top:10px;">Save settings</button>'
     +'<div style="margin-top:10px;font-size:11px;color:#64748b;border-top:1px dashed #e2e8f0;padding-top:8px;">'
@@ -99598,7 +99603,7 @@ function periodFor(cfg, payDate){
   return { id: 'ADP_' + start + '_' + end, start: start, end: end, payDate: (typeof window !== 'undefined' && window._gcPayDateAdjust ? window._gcPayDateAdjust(payDate) : payDate), nominal: payDate };   /* OWNANS */
 }
 function payDateOnOrAfter(cfg, ds, today){
-  if (cal()) return cal().periodOf(ds).nominal;
+  if (cal()) return cal().periodOf(ds).payDate;
   var a = anchorOf(cfg, today), L = periodLen(cfg), k = Math.ceil(daysBetween(a, ds) / L);
   return addDays(a, k * L);
 }
@@ -99850,7 +99855,7 @@ async function render(body){
     + scheduleCard(cfg)
     + '<div style="' + C.card + '"><div style="' + C.h2 + '">Pay periods</div><table style="width:100%;border-collapse:collapse;"><thead><tr>'
     + ['Period', 'Pay date', 'Status', ''].map(function(h){ return '<th style="' + C.th + '">' + h + '</th>'; }).join('') + '</tr></thead><tbody>'
-    + list.map(function(b){ var p = getPer(cfg, b); return perRow(p, (p.nominal || p.payDate) === payDateOnOrAfter(cfg, t, t)); }).join('')
+    + list.map(function(b){ var p = getPer(cfg, b); return perRow(p, (cal() ? p.payDate : p.nominal || p.payDate) === payDateOnOrAfter(cfg, t, t)); }).join('')
     + '</tbody></table>'
     + (archive.length ? '<div style="margin-top:8px;"><button data-adp="archive" style="' + C.btn2 + '">' + (ST.showArchive ? 'Hide' : 'Show') + ' archive (' + archive.length + ')</button></div>'
       + (ST.showArchive ? '<table style="width:100%;border-collapse:collapse;margin-top:6px;"><tbody>' + archive.map(function(p){ return perRow(p, false); }).join('') + '</tbody></table>' : '') : '')
@@ -99865,7 +99870,7 @@ async function render(body){
 function perRow(p, cur){
   return '<tr data-adp-per="' + esc(p.id) + '"' + (cur ? ' style="background:#f0fdfa;"' : '') + '><td style="' + C.td + '">' + short(p.start) + ' → ' + short(p.end) + (cur ? ' <b style="color:#0d9488;">current</b>' : '') + '</td>'
     + '<td style="' + C.td + '">' + esc(p.payDate) + '</td><td style="' + C.td + '">' + chip(p.status || 'draft') + '</td>'
-    + '<td style="' + C.td + '"><button data-adp="open" data-id="' + esc(p.id) + '" data-pay="' + esc(p.nominal || p.payDate) + '" style="' + C.btn2 + '">Open</button></td></tr>';
+    + '<td style="' + C.td + '"><button data-adp="open" data-id="' + esc(p.id) + '" data-pay="' + esc(cal() ? p.payDate : p.nominal || p.payDate) + '" style="' + C.btn2 + '">Open</button></td></tr>';
 }
 function scheduleCard(cfg){ if (W._gcPayReview && W._gcPayReview.scheduleCardHtml) return W._gcPayReview.scheduleCardHtml(cfg, C) + W._gcPayReview.draftsHtml(); return scheduleCard0(cfg); }   /* patch PAYREVIEW */
 function scheduleCard0(cfg){

@@ -1,6 +1,7 @@
 // test_COMMPAYDAY.mjs [build-dir] — patch COMMPAYDAY. Owner: "Commission comes on the next real payday for adp turn in by
 // Wednesday paid next Friday if that falls on the same week and the following if it's the next week."
-// A staff (W-2) commission is paid on the first biweekly payday Friday whose Wednesday cut-off (2 days before) is on or after the
+// patch PAYREL (owner 12/28): the paydays are the 1st and the 15th; the approval Wednesday before a payday is the last day to turn one in.
+// Before that: a staff (W-2) commission is paid on the first biweekly payday Friday whose Wednesday cut-off (2 days before) is on or after the
 // day it was turned in. A 1099 contractor keeps the weekly rule (that week's Friday). Sub bills are unchanged.
 // Made-up people and dates only; nothing leaves this computer.
 //   A. the pay calendar used here (an admin-set first period start → known paydays)
@@ -24,8 +25,6 @@ const tryIt = (f, d) => { try { return f(); } catch (e) { return d === undefined
 const html = fs.readFileSync(BUILD + '/index.html', 'utf8');
 const PR = require(BUILD + '/netlify/functions/_lib/payreview.js');
 const ANCHOR = '2026-12-24';            /* a Thursday: work weeks Thu–Wed, the first period paid Friday 2027-01-08 */
-const SC = PR.sched({ payAnchorStart: ANCHOR });
-const payday = d => PR.periodFor(SC, d, x => x).payday;
 const dow = d => new Date(d + 'T12:00:00Z').getUTCDay();
 
 function block(marker){
@@ -51,32 +50,27 @@ function page(opts){
   W.__GC_PAY = { canSee: () => true, isAdmin: () => true, profiles: async () => [], saveProfiles: async () => true, settings: async () => ({}) };
   const ctx = vm.createContext(W);
   const run = (src, name) => { try { vm.runInContext(src, ctx, { filename: name }); } catch (e) { out('    (' + name + ' did not run: ' + String(e && e.message || e).slice(0, 160) + ')'); } };
-  run(fs.readFileSync(BUILD + '/payreview-core.js', 'utf8'), 'payreview-core.js');
+  run(fs.readFileSync(BUILD + '/paydays-core.js', 'utf8'), 'paydays-core.js'); run(fs.readFileSync(BUILD + '/payreview-core.js', 'utf8'), 'payreview-core.js');
   if (PAYRULES) run(PAYRULES, 'payrules');
   if (NPF) run(NPF, 'nopayfriday');
-  run(fs.readFileSync(BUILD + '/payreview-ui.js', 'utf8'), 'payreview-ui.js');
+  run(fs.readFileSync(BUILD + '/payreview-ui.js', 'utf8'), 'payreview-ui.js'); run(fs.readFileSync(BUILD + '/tools/oweonce_block.js', 'utf8'), 'oweonce');
   return { W, store, dialogs };
 }
 const USERS = [{ id: 'U1', name: 'Pat Demo', role: 'Project Manager' }, { id: 'U2', name: 'Ola Office', role: 'Office Manager' },
   { id: 'U3', name: 'Cy Contract', role: 'Project Manager', payType: 'contractor_1099' }];
 
 out('A. the pay calendar');
-ok(payday('2027-01-04') === '2027-01-08' && payday('2027-01-09') === '2027-01-22' && dow('2027-01-08') === 5, 'A1 first period start ' + ANCHOR + ' → paydays Fri 2027-01-08 and Fri 2027-01-22 (Fri 2027-01-15 is an off week)', [payday('2027-01-04'), payday('2027-01-09')]);
 const pg = page({ users: USERS });
-ok(tryIt(() => pg.W._gcPayPeriodFor('2027-01-09').payday, '') === '2027-01-22', 'A2 the page reads the same calendar', tryIt(() => pg.W._gcPayPeriodFor('2027-01-09'), null));
-
+ok(tryIt(() => pg.W._gcPayPeriodFor('2026-12-28').payday, '') === '2026-12-31' && tryIt(() => pg.W._gcPayPeriodFor('2027-01-09').payday, '') === '2027-01-15', 'A1 the page: paydays Thu 2026-12-31 and Fri 2027-01-15');
 /* turned in → expected staff payday */
 const CASES = [
-  ['2027-01-03', '2027-01-08', 'Sun of a payday week'],
-  ['2027-01-04', '2027-01-08', 'Mon of a payday week'], ['2027-01-05', '2027-01-08', 'Tue of a payday week'], ['2027-01-06', '2027-01-08', 'Wed of a payday week'],
-  ['2027-01-11', '2027-01-22', 'Mon of an off week'], ['2027-01-12', '2027-01-22', 'Tue of an off week'], ['2027-01-13', '2027-01-22', 'Wed of an off week'],
-  ['2026-12-31', '2027-01-08', 'Thu before a payday week'], ['2027-01-01', '2027-01-08', 'Fri before a payday week'], ['2027-01-02', '2027-01-08', 'Sat before a payday week'],
-  ['2027-01-07', '2027-01-22', 'Thu before an off week'], ['2027-01-08', '2027-01-22', 'Fri before an off week'], ['2027-01-09', '2027-01-22', 'Sat before an off week'],
-  ['2027-01-14', '2027-01-22', 'Thu before a payday week'], ['2027-01-16', '2027-01-22', 'Sat before a payday week']
+  ['2026-12-28', '2026-12-31', 'Mon before New Year'], ['2026-12-30', '2026-12-31', 'the approval Wednesday of Dec 31'], ['2026-12-31', '2027-01-15', 'the payday itself'],
+  ['2027-01-05', '2027-01-15', 'the first week of January'], ['2027-01-13', '2027-01-15', 'the approval Wednesday'], ['2027-01-14', '2027-02-01', 'Thu after it'], ['2027-01-15', '2027-02-01', 'the payday Friday'],
+  ['2027-01-27', '2027-02-01', 'the Wednesday of the week before a Monday payday'], ['2027-01-28', '2027-02-12', 'Thu after it'], ['2027-02-10', '2027-02-12', 'the Wednesday before Fri Feb 12 (Feb 15 is a holiday)']
 ];
-/* the owner's rule, computed independently: the first payday whose Wednesday (2 days before) is on / after the turn-in day */
-const ruleOf = t => { let f = t; while (!(dow(f) === 5 && payday(f) === f && PR.addDays(f, -2) >= t)) f = PR.addDays(f, 1); return f; };
-ok(CASES.every(c => ruleOf(c[0]) === c[1]), 'A3 the expected dates below match the owner\'s rule worked out on its own', CASES.filter(c => ruleOf(c[0]) !== c[1]));
+/* the same, worked out on its own: the 1st or the 15th or the business day before; its approval is the last Wednesday whose work week was over and before the payday */
+const PDT = require(BUILD + '/netlify/functions/_lib/paydate.js'), ruleOf = t => { for (let m = 0; m < 4; m++) for (const g of ['01', '15']) { const x = PDT.adjust(['2027-01-', '2027-02-', '2027-03-', '2027-04-'][m] + g); let w = PR.addDays(x, -1); while (dow(w) !== 3) w = PR.addDays(w, -1); if (w >= t) return x; } };
+ok(CASES.every(c => ruleOf(c[0]) === c[1]), 'A3 the expected dates below match the owner\'s rule worked out on its own', CASES.filter(c => ruleOf(c[0]) !== c[1]).map(c => [c, ruleOf(c[0])]));
 
 function staffBlock(label, W){
   CASES.forEach(([t, want, what]) => {
@@ -91,7 +85,7 @@ out('C. with the sub check-run setting "weeks after = 1" saved');
 const pgC = page({ users: USERS, ls: { gc_checkrun_settings: JSON.stringify({ cutoffDay: 3, payDay: 5, weeksAfter: 1 }) } });
 staffBlock('C', pgC.W);
 const office = tryIt(() => pgC.W._gcCommissionPayDate('2027-01-05', 'Ola Office'));
-ok(office.payDate === '2027-01-08', 'C-office another W-2 (office) turned in Tue 2027-01-05 → 2027-01-08', office);
+ok(office.payDate === '2027-01-15', 'C-office another W-2 (office) turned in Tue 2027-01-05 → 2027-01-15', office);
 
 out('D. 1099 and subs');
 [['2027-01-05', '2027-01-08'], ['2027-01-12', '2027-01-15'], ['2027-01-07', '2027-01-15']].forEach(([t, want]) => {
@@ -108,21 +102,21 @@ ok(subThu.payDate === '2027-01-15', 'D4 a sub bill in Thursday 2027-01-07 → th
 out('E. the words and the staff screens');
 const rs = CASES.map(c => String(tryIt(() => pgC.W._gcCommissionPayDate(c[0], 'Pat Demo').rule, '')));
 ok(rs.every(r => r && !/following Friday/i.test(r)), 'E1 no staff explanation says "following Friday"', rs.filter(r => /following Friday/i.test(r)));
-ok(rs.every((r, i) => r.includes(CASES[i][1]) && /next payday/i.test(r)), 'E2 each staff explanation names the payday and says it is the next payday', rs.slice(0, 2));
+ok(rs.every((r, i) => r.includes(new Date(CASES[i][1] + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' })) && /next payday/i.test(r)), 'E2 each staff explanation names the payday and says it is the next payday', rs.slice(0, 2));
 const r1 = String(tryIt(() => pg.W._gcCommissionPayDate('2027-01-12', 'Pat Demo').rule, ''));
-ok(/made the Wednesday 2027-01-13 cut-off/.test(r1) && /Friday 2027-01-22/.test(r1), 'E3 off-week words: "made the Wednesday 2027-01-13 cut-off … Friday 2027-01-22"', r1);
-const r2 = String(tryIt(() => pg.W._gcCommissionPayDate('2027-01-07', 'Pat Demo').rule, ''));
-ok(/after the Wednesday cut-off/i.test(r2) && /2027-01-13/.test(r2) && /Friday 2027-01-22/.test(r2), 'E4 Thursday words: after the Wednesday cut-off, waits for 2027-01-13, paid Friday 2027-01-22', r2);
+ok(/Turned in Tue Jan 12, 2027, so it is paid Fri Jan 15, 2027, the next payday/.test(r1), 'E3 the words: "Turned in Tue Jan 12, 2027, so it is paid Fri Jan 15, 2027, the next payday"', r1);
+const r2 = String(tryIt(() => pg.W._gcCommissionPayDate('2027-01-14', 'Pat Demo').rule, ''));
+ok(/Turned in Thu Jan 14, 2027, so it is paid Mon Feb 1/.test(r2), 'E4 Thursday after the approval: the next one, Mon Feb 1', r2);
 const rsub = String(tryIt(() => pg.W._gcCommissionPayDate('2027-01-05').rule, ''));
 ok(rsub && !/following Friday/i.test(rsub) && /2027-01-08/.test(rsub), 'E5 the weekly (sub / 1099) words do not say "following Friday" either', rsub);
 const sf = pgC.W._gcStaffCommissionPayDate;
 ok(typeof sf === 'function', 'E6 a staff commission date with no person is available (window._gcStaffCommissionPayDate)');
-const smp = tryIt(() => sf('2027-01-12')), smp2 = tryIt(() => sf('2027-01-07'));
-ok(smp.payDate === '2027-01-22' && smp2.payDate === '2027-01-22', 'E7 with weeks after = 1 saved, the staff date with no person is the payday (Tue 2027-01-12 → 2027-01-22, Thu 2027-01-07 → 2027-01-22)', [smp.payDate, smp2.payDate]);
+const smp = tryIt(() => sf('2027-01-12')), smp2 = tryIt(() => sf('2027-01-14'));
+ok(smp.payDate === '2027-01-15' && smp2.payDate === '2027-02-01', 'E7 with weeks after = 1 saved, the staff date with no person is the payday (Tue 2027-01-12 → 2027-01-15, Thu 2027-01-14 → 2027-02-01)', [smp.payDate, smp2.payDate]);
 ok(tryIt(() => sf('2027-01-05', 'Cy Contract').payDate, '') === '2027-01-08' && tryIt(() => sf('2027-01-12', 'Cy Contract').payDate, '') === '2027-01-15', 'E8 …and with a 1099 person, that week\'s Friday');
 const pgJ = page({ users: USERS, ls: { gc_checkrun_settings: JSON.stringify({ weeksAfter: 1 }) } });
 const job = tryIt(() => pgJ.W._gcCommissionForJob({ id: 'J1', name: 'Demo job', pm: 'Pat Demo', contractAmount: 10000 }, { turnedIn: '2027-01-05', pm: 'Pat Demo', revenue: 10000 }));
-ok(job && job.payDate === '2027-01-08', 'E9 a job\'s commission (turned in Tue 2027-01-05, weeks after = 1 saved) worked out on the Pay structures side is dated the payday 2027-01-08', job && (job.payDate || job.error));
+ok(job && job.payDate === '2027-01-15', 'E9 a job\'s commission (turned in Tue 2027-01-05, weeks after = 1 saved) worked out on the Pay structures side is dated the payday 2027-01-15', job && (job.payDate || job.error));
 ok(/_gcStaffCommissionPayDate\(today\(\)\)/.test(PAYRULES), 'E10 the Pay structures "turned in today" sample uses the staff date');
 
 out('F. callers');
@@ -144,7 +138,7 @@ const bad = calls.filter(a => { const first = a.split(',')[0]; return /^(pm|pmNa
 ok(calls.length >= 6 && bad.length === 0, 'F3 no caller hands the person first (' + calls.length + ' calls checked)', bad.length ? bad : calls);
 const staffCalls = ['window._gcCommissionPayDate(opts.turnedIn||today(), pm)', 'window._gcCommissionPayDate(closedOn, proj.pm||\'\')', '_gcCommissionPayDate(opts.turnedIn||today(), _bring.bringer)'];
 ok(staffCalls.every(c => !html.includes(c)), 'F4 the staff commission callers (job queue, check draft, handoff) use the staff date', staffCalls.filter(c => html.includes(c)));
-ok(html.includes("window._gcCommissionPayDate(from); if(_w && _w.payDate) return _w.payDate;"), 'F5 the sub invoice pay date still uses the weekly rule (no person)');
+ok(/window\._gcPayDateFor = function\(recvDate, o\)\{[^\n]*\/subpay-core\.js/.test(html), 'F5 the sub invoice pay date has its own rule (/subpay-core.js), never the staff one');
 
 out('G. the patch');
 ok(pg.dialogs.length === 0 && pgC.dialogs.length === 0, 'G1 no alert / confirm / prompt');

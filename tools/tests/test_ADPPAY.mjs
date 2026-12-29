@@ -1,6 +1,6 @@
 // test_ADPPAY.mjs <build-dir> — patch ADPPAY in the real page (offline harness_N, MADE-UP people, banks and subs only).
 // The Netlify function adp.js runs for real in this process (its database table mocked in memory), behind the harness.
-//   A. Payroll opens on 🏦 ADP hand-off: "ADP not connected yet — use the export file"; every 2 weeks from the anchor pay date
+//   A. Payroll opens on 🏦 ADP hand-off: "ADP not connected yet — use the export file"; the paydays of the 1st and the 15th (patch PAYREL)
 //   B. the period's input sheet from the CRM (time clock hours; a person with no hours is FLAGGED, not invented; a 1099
 //      contractor is left off); Ready is blocked until the flag is explained; Draft → Ready → Sent → Paid, kept in the cloud
 //   C. the ADP file: pay-data layout, file numbers + hours, no bank columns by default, NO sub
@@ -41,9 +41,11 @@ const C = require(BUILD + '/tools/adppay_block.js');
 const pad = n => String(n).padStart(2, '0'), ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const TODAY = ymd(new Date(new Date().toLocaleString('en-US', { timeZone: 'America/Chicago' })));
 const add = (ds, n) => { const d = new Date(ds + 'T12:00:00'); d.setDate(d.getDate() + n); return ymd(d); };
-const R = add(TODAY, (5 - new Date(TODAY + 'T12:00:00').getDay() + 7) % 7);                  /* the next sub run Friday — also the ADP anchor pay date */
+/* patch PAYREL (owner 12/28): the paydays are the 1st and the 15th. "Paid through" = the Saturday two work weeks before the last one this payday pays */
+const PRV = require(BUILD + '/netlify/functions/_lib/payreview.js'), SPV = require(BUILD + '/netlify/functions/_lib/subpay.js'), LASTD = PRV.periodFor(PRV.sched({}), TODAY).lastDay, PT = add(LASTD, -14), NOWP = PRV.periodFor(PRV.sched({ payPaidThrough: PT }), TODAY);
+const R = NOWP.payday, WEEKS = SPV.paydays(SPV.cal({}, {}), R, 0, 1), CUT = WEEKS[0].cutoff, R3 = WEEKS[1].payDate;   /* the next payday, the last day a sub bill can come in for it, the payday after it */
 const CFG = C.cfgOf({ adp: { anchorPayDate: R, lagDays: 2, coCode: 'DM1', fileNos: { 'P-crew': '000201', 'P-none': '000202', 'P-pm': '000203' } } });
-const PER = C.periodFor(CFG, R);
+const PER = { id: 'ADP_' + R, start: NOWP.start, end: NOWP.end, payDate: R };
 const D1 = add(PER.end, -3), D2 = add(PER.end, -2);
 
 /* ── made-up company ── */
@@ -66,15 +68,15 @@ cset('payrollRuns', [{ id: 'RUN-1', from: PER.start, to: PER.end, payDate: PER.p
   { userId: 'P-crew', name: 'Casey Crew', payType: 'hourly', hours: 18, otHours: 0, rate: 25, gross: 450 },
   { userId: 'P-none', name: 'Nolan Nohours', payType: 'hourly', hours: 0, otHours: 0, rate: 20, gross: 0 },
   { userId: 'P-1099', name: 'Cora Contract', payType: 'contractor_1099', taxType: '1099', gross: 1000 }] }]);
-cset('payrollSettings', { companyName: 'Demo Co LLC', payAnchorStart: add(R, -15), payAnchorConfirmed: true, /* the CRM's one every-2-weeks schedule (PAYREVIEW): a Thursday, paid that second Friday */ adp: { anchorPayDate: R, companies: [{ id: 'construction', coCode: 'DM1' }], companyOf: { 'P-crew': 'construction', 'P-none': 'construction' }, fileNos: CFG.fileNos } });
+cset('payrollSettings', { companyName: 'Demo Co LLC', payPaidThrough: PT, /* the CRM's one pay schedule (patch PAYREL) */ adp: { anchorPayDate: R, companies: [{ id: 'construction', coCode: 'DM1' }], companyOf: { 'P-crew': 'construction', 'P-none': 'construction' }, fileNos: CFG.fileNos } });
 const SUBS = [{ id: 'SB1', company: 'Weekly Demo Roofing', name: 'Weekly Demo Roofing' }, { id: 'SB2', company: 'Biweekly Demo Framing', name: 'Biweekly Demo Framing', payTerms: 'nextpayroll' },   /* the sub's existing pay terms */
   { id: 'SB3', company: 'Manual Demo Hauling', name: 'Manual Demo Hauling' }];
 cset('subs', SUBS); cset('vendors', []);
 const INV = [
-  { id: 'IW', type: 'sub', sub: 'Weekly Demo Roofing', invNum: 'W-1', amt: 1500, status: 'approved', recvDate: add(R, -9), date: add(R, -9) },     /* in long before the Wednesday of the payroll week */
-  { id: 'IT', type: 'sub', sub: 'Weekly Demo Roofing', invNum: 'T-1', amt: 700, status: 'approved', recvDate: add(R, -8), date: add(R, -8) },      /* in before the Wednesday of the payroll week too */
-  { id: 'IL', type: 'sub', sub: 'Weekly Demo Roofing', invNum: 'L-1', amt: 310, status: 'approved', recvDate: add(R, -1), date: add(R, -1) },      /* Thursday of the payroll week: after the Wednesday, so the next payroll Friday (owner 12/28) */
-  { id: 'IB', type: 'sub', sub: 'Biweekly Demo Framing', invNum: 'B-1', amt: 900, status: 'approved', recvDate: add(R, -9), date: add(R, -9) }       /* a Wednesday 9 days back */
+  { id: 'IW', type: 'sub', sub: 'Weekly Demo Roofing', invNum: 'W-1', amt: 1500, status: 'approved', recvDate: add(CUT, -7), date: add(CUT, -7) },     /* in long before the Wednesday */
+  { id: 'IT', type: 'sub', sub: 'Weekly Demo Roofing', invNum: 'T-1', amt: 700, status: 'approved', recvDate: add(CUT, -6), date: add(CUT, -6) },      /* in before the Wednesday too */
+  { id: 'IL', type: 'sub', sub: 'Weekly Demo Roofing', invNum: 'L-1', amt: 310, status: 'approved', recvDate: add(CUT, 1), date: add(CUT, 1) },      /* the day after the cut-off Wednesday: the next payday (owner 12/28) */
+  { id: 'IB', type: 'sub', sub: 'Biweekly Demo Framing', invNum: 'B-1', amt: 900, status: 'approved', recvDate: add(CUT, -7), date: add(CUT, -7) }       /* a week before the Wednesday */
 ];
 cset('invs', INV); cset('invoices', INV);
 cset('gc_checkrun_settings', { cutoffDay: 3, payDay: 5, weeksAfter: 0, requireApproval: true, requireCompliance: false });
@@ -94,7 +96,7 @@ let tabs = await A.ev(() => [...document.querySelectorAll('#gc-payroll-mount [da
 ok(tabs[0] === 'adp' && tabs[1] === 'subrun' && tabs.includes('run'), 'Payroll opens with 🏦 ADP hand-off first (Run Payroll kept)', tabs);
 let txt = await body();
 ok(/ADP not connected yet — use the export file/.test(txt), '"ADP not connected yet — use the export file"');
-ok(/Every 2 weeks/.test(txt) && txt.includes('First period starts ' + add(R, -15)) && /Confirmed with ADP/.test(txt), 'every 2 weeks from the CRM\'s one pay schedule (first period start, confirmed)', txt.slice(0, 2500));
+ok(/1st and the 15th/.test(txt) && !/Every 2 weeks|First period starts/i.test(txt), 'the CRM\'s one pay schedule: the 1st and the 15th', txt.slice(0, 2500));
 ok(await A.ev(id => !!document.querySelector('[data-adp-per="' + id + '"]'), PER.id), 'the current period is listed', PER);
 
 console.log('B. the input sheet');
@@ -183,13 +185,13 @@ const runIds = async d => { await A.ev(d => { const s = document.getElementById(
   return A.ev(() => [...document.querySelectorAll('[data-sr-line]')].map(x => x.getAttribute('data-sr-line')).sort().join()); };
 const R2 = await A.ev(d => window._gcPayDateAdjust ? window._gcPayDateAdjust(d) : d, R);   /* a bank holiday on that Friday: paid the work day before */
 let ids = await runIds(R);
-ok(ids === 'IB,IT,IW', 'Friday ' + R + ': the bills in by Wednesday + the "same as payroll" sub (payroll pay date ' + R + ')', ids);
+ok(ids === 'IB,IT,IW', 'payday ' + R + ': the bills in by Wednesday + the "same as payroll" sub (payroll pay date ' + R + ')', ids);
 /* that run is over on most days and no longer offered in the list: ask the rule itself, with the page's own bills */
 ids = await A.ev(([d, cfg]) => { const c = window._gcAdp.core, day = n => new Date(Date.parse(d + 'T12:00:00Z') - n * 864e5).toISOString().slice(0, 10), r = window._gcPayDateAdjust ? window._gcPayDateAdjust(d) : d;
   return c.subRun(r, (window._crm.invoices || []).map(x => Object.assign({}, x)), c.crsOf({}), cfg, day(9), window._gcSubTerms).lines.map(l => l.id).sort().join(); }, [add(R, -7), CFG]);
 ok(ids === '', 'the biweekly sub is NOT in the weekly run a week earlier', ids);
-ids = await runIds(add(R, 14));
-ok(ids.split(',').includes('IL'), 'the Thursday invoice goes to the next payroll Friday ' + add(R, 14), ids);
+ids = await runIds(R3);
+ok(ids.split(',').includes('IL'), 'the invoice of the day after goes to the next payday ' + R3, ids);
 const due = await A.ev(async ([a, b]) => { const x = await window._gcChecksDue(a), y = await window._gcChecksDue(b); return [x.subs.map(r => r.id).sort().join(), y.subs.map(r => r.id).sort().join()]; }, [add(R, -7), R]);
 ok(!due[0].includes('IB') && due[1].includes('IB') && due[1].includes('IW') && !due[1].includes('IL'), 'the Friday "Checks to write" list follows the sub schedules too (biweekly sub waits for the payroll date)', due);
 await A.ev(() => { document.getElementById('_pnInv').value = 'IT'; document.getElementById('_pnReason').value = ''; document.querySelector('[data-sr="payNow"]').click(); }); await sleep(1000);

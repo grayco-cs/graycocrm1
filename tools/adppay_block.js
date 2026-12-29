@@ -79,7 +79,7 @@ function periodFor(cfg, payDate){
   return { id: 'ADP_' + start + '_' + end, start: start, end: end, payDate: (typeof window !== 'undefined' && window._gcPayDateAdjust ? window._gcPayDateAdjust(payDate) : payDate), nominal: payDate };   /* OWNANS */
 }
 function payDateOnOrAfter(cfg, ds, today){
-  if (cal()) return cal().periodOf(ds).nominal;
+  if (cal()) return cal().periodOf(ds).payDate;
   var a = anchorOf(cfg, today), L = periodLen(cfg), k = Math.ceil(daysBetween(a, ds) / L);
   return addDays(a, k * L);
 }
@@ -331,7 +331,7 @@ async function render(body){
     + scheduleCard(cfg)
     + '<div style="' + C.card + '"><div style="' + C.h2 + '">Pay periods</div><table style="width:100%;border-collapse:collapse;"><thead><tr>'
     + ['Period', 'Pay date', 'Status', ''].map(function(h){ return '<th style="' + C.th + '">' + h + '</th>'; }).join('') + '</tr></thead><tbody>'
-    + list.map(function(b){ var p = getPer(cfg, b); return perRow(p, (p.nominal || p.payDate) === payDateOnOrAfter(cfg, t, t)); }).join('')
+    + list.map(function(b){ var p = getPer(cfg, b); return perRow(p, (cal() ? p.payDate : p.nominal || p.payDate) === payDateOnOrAfter(cfg, t, t)); }).join('')
     + '</tbody></table>'
     + (archive.length ? '<div style="margin-top:8px;"><button data-adp="archive" style="' + C.btn2 + '">' + (ST.showArchive ? 'Hide' : 'Show') + ' archive (' + archive.length + ')</button></div>'
       + (ST.showArchive ? '<table style="width:100%;border-collapse:collapse;margin-top:6px;"><tbody>' + archive.map(function(p){ return perRow(p, false); }).join('') + '</tbody></table>' : '') : '')
@@ -346,7 +346,7 @@ async function render(body){
 function perRow(p, cur){
   return '<tr data-adp-per="' + esc(p.id) + '"' + (cur ? ' style="background:#f0fdfa;"' : '') + '><td style="' + C.td + '">' + short(p.start) + ' → ' + short(p.end) + (cur ? ' <b style="color:#0d9488;">current</b>' : '') + '</td>'
     + '<td style="' + C.td + '">' + esc(p.payDate) + '</td><td style="' + C.td + '">' + chip(p.status || 'draft') + '</td>'
-    + '<td style="' + C.td + '"><button data-adp="open" data-id="' + esc(p.id) + '" data-pay="' + esc(p.nominal || p.payDate) + '" style="' + C.btn2 + '">Open</button></td></tr>';
+    + '<td style="' + C.td + '"><button data-adp="open" data-id="' + esc(p.id) + '" data-pay="' + esc(cal() ? p.payDate : p.nominal || p.payDate) + '" style="' + C.btn2 + '">Open</button></td></tr>';
 }
 function scheduleCard(cfg){ if (W._gcPayReview && W._gcPayReview.scheduleCardHtml) return W._gcPayReview.scheduleCardHtml(cfg, C) + W._gcPayReview.draftsHtml(); return scheduleCard0(cfg); }   /* patch PAYREVIEW */
 function scheduleCard0(cfg){
