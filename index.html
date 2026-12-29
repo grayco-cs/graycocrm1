@@ -253026,7 +253026,7 @@ function mine(){
     return true;
   }).sort(function(a, b){ return s(b.assignedAt || b.createdAt) < s(a.assignedAt || a.createdAt) ? -1 : 1; });
 }
-function digits(v){ return s(v).replace(/\D/g, '').slice(-10); }
+function digits(v){ return s(v).replace(/\s*(?:ext\.?|x)\s*\d{1,8}\s*$/i, '').replace(/\D/g, '').slice(-10) + (/(?:ext\.?|x)\s*(\d{1,8})\s*$/i.test(s(v)) ? ',' + RegExp.$1 : ''); }   /* patch LSAEXT */
 function cardHtml(L, field){
   var h = '<div class="gc-nl-h">📥 New lead' + (L.length === 1 ? '' : 's') + ' for you (' + L.length + ')</div>';
   L.slice(0, field ? 3 : 6).forEach(function(l){
@@ -253537,14 +253537,15 @@ function liInfo(l){
   if (s(said.bestTime)) facts.push(['🕒', 'Best time: ' + s(said.bestTime)]);
   var cl = low(said.claim || said.claimFiled || ex.claimFiled || l.claimFiled);
   if (/^(y|yes|true|filed|already)/.test(cl)) facts.push(['🧾', 'Insurance claim: yes']); else if (/^(n|no|false|not)/.test(cl)) facts.push(['🧾', 'Insurance claim: no']);
-  var c0 = liObj(l.contact), ph = s(l.phone || l.clientPhone || c0.phone || liObj(it.contact).phone || ex.smsFrom).replace(/\D/g, '').slice(-10);
-  return { label: label, words: liText(words), facts: facts, phone: ph.length === 10 ? ph : '', src: src };
+  var c0 = liObj(l.contact), ph = s(l.phone || l.clientPhone || c0.phone || liObj(it.contact).phone || ex.smsFrom), xt = (/(?:ext\.?|x)\s*(\d{1,8})\s*$/i.exec(ph) || ['', ''])[1];   /* patch LSAEXT */
+  ph = ph.replace(/\s*(?:ext\.?|x)\s*\d{1,8}\s*$/i, '').replace(/\D/g, '').slice(-10);
+  return { label: label, words: liText(words), facts: facts, phone: ph.length === 10 ? ph : '', ext: ph.length === 10 ? xt : '', src: src };
 }
 function liWords(l){ try { var i = liInfo(l); return i.words; } catch (e) { return ''; } }
 function liHtml(l){
   var i = liInfo(l); if (!i.words && !i.facts.length) return '';
   return '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px"><b>💬 What they said</b><span style="font-size:12.5px;color:#64748b">' + esc(i.label || i.src || 'Lead') + '</span>'
-    + (i.phone ? '<a href="tel:' + esc(i.phone) + '" data-li-tel style="margin-left:auto;font-weight:700;color:#1d4ed8;text-decoration:none">📞 ' + esc(recTidy(i.phone)) + '</a>' : '') + '</div>'
+    + (i.phone ? '<a href="tel:' + esc(i.phone + (i.ext ? ',' + i.ext : '')) + '" data-li-tel style="margin-left:auto;font-weight:700;color:#1d4ed8;text-decoration:none">📞 ' + esc(recTidy(i.phone) + (i.ext ? ' ext. ' + i.ext : '')) + '</a>' : '') + '</div>'
     + (i.words ? '<div data-li-words style="white-space:pre-wrap;font-size:14px;line-height:1.45;color:#1f2937;background:#fff;border-left:3px solid #d4a017;padding:7px 10px;margin-top:6px;max-height:260px;overflow:auto">' + esc(i.words) + '</div>' : '')
     + (i.facts.length ? '<div data-li-facts style="font-size:13px;color:#334155;margin-top:6px;line-height:1.5">' + i.facts.map(function(f){ return f[0] + ' ' + esc(f[1]); }).join(' · ') + '</div>' : '');
 }
@@ -356207,5 +356208,13 @@ W._gcTabVisIndex = function(TI){
 };
 W._gcTidy = { off: off, had: function(id){ return !!IDS[id]; }, pages: function(){ return Object.keys(OFF); }, open: open };
 })(window, document);
+</script>
+<script id="gc-patch-lsaext">/* patch LSAEXT: a tap on a phone number with an extension calls the number and then dials the extension (a comma is a pause) */
+document.addEventListener('click', function(e){
+  var a = e.target && e.target.closest ? e.target.closest('a[href^="tel:"]') : null; if (!a) return;
+  var v = a.getAttribute('href').slice(4); try { v = decodeURIComponent(v); } catch (x) {} if (/[,;]/.test(v) || /^\s*(\+(?!1)|011)/.test(v)) return;
+  var d = v.replace(/\D/g, ''); if (d.length > 11 && d.charAt(0) === '1') d = d.slice(1); if (d.length < 11 || (d.length === 11 && d.charAt(0) === '1') || d.length > 18) return;
+  a.setAttribute('href', 'tel:' + d.slice(0, 10) + ',' + d.slice(10));
+}, true);
 </script>
 <style id="gc-patch-pickread">/* patch PICKREAD */#_gcJobDash .gcja-bar,#_gcJobDash .gcsp-bar{background:#fff;color:#0f172a;border-radius:10px;padding:8px 12px}#_gcJobDash .gcja-bar span span{color:#475569!important}</style>

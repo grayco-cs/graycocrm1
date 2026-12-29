@@ -124,7 +124,7 @@ function ymd(v){
 }
 function norm(v){ return low(v).replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim(); }
 function digits(v){ return s(v).replace(/\D/g, ''); }
-function phone10(v){ const d = digits(v); return d.length >= 10 ? d.slice(-10) : ''; }
+function phone10(v){ if (/(?:ext(?:ension)?\.?|x|#)\s*\d{1,8}\s*$/i.test(s(v))) return ''; const d = digits(v); return d.length >= 10 ? d.slice(-10) : ''; }   /* patch LSAEXT: "(888) 555-0166 ext. 013" (Google's own number) cannot be texted or signed in with; its last 10 digits are somebody else's phone */
 function okEmail(e){ return /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(s(e)) && s(e).length <= 200; }
 function okId(v){ return /^[A-Za-z0-9_.:-]{1,80}$/.test(s(v)); }
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }

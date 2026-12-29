@@ -44,7 +44,7 @@ function low(v){ return s(v).toLowerCase(); }
 function clip(v, n){ const t = s(v); return t.length > n ? t.slice(0, n) : t; }
 function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typeof x === 'object'; }) : []; }
 function okEmail(e){ return /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(s(e)) && s(e).length <= 200; }
-function phone10(v){ const d = s(v).replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; }
+function phone10(v){ if (/(?:ext(?:ension)?\.?|x|#)\s*\d{1,8}\s*$/i.test(s(v))) return ''; const d = s(v).replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; }   /* patch LSAEXT: a number with an extension: its last 10 digits are somebody else's phone */
 function domainOf(e){ const m = /@([^@\s]+)$/.exec(low(e)); return m ? m[1] : ''; }
 function isFreeMail(e){ const d = domainOf(e); if (!d) return true; return FREE.indexOf(d) > -1 || /^(yahoo|hotmail|outlook|live|aol|gmx|yandex|icloud|proton)\./.test(d); }
 function sameDomain(a, b){ const x = domainOf(a), y = domainOf(b); return !!x && x === y && !isFreeMail(a); }
