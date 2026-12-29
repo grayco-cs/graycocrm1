@@ -49022,7 +49022,7 @@ css.textContent = [
 // Diamond gear indicator on logo
 '#gc-logo-wrap{position:relative;cursor:pointer;display:inline-flex;align-items:center;gap:6px;}',
 '#gc-logo-wrap:hover #gc-settings-gear{opacity:1!important;}',
-'#gc-settings-gear{position:absolute;top:-6px;right:-6px;background:#d4a017;border-radius:50%;width:18px;height:18px;display:flex;align-items:center;justify-content:center;font-size:10px;opacity:.75;transition:opacity .2s;pointer-events:none;z-index:10;}',
+'#gc-settings-gear{position:absolute;top:-6px;right:-6px;background:#d4a017;border-radius:50%;width:18px;height:18px;display:flex;align-items:center;justify-content:center;font-size:10px;color:#1c1917;opacity:1;transition:opacity .2s;pointer-events:none;z-index:10;}',
 ].join('');
 document.head.appendChild(css);
 
@@ -190601,7 +190601,7 @@ css.textContent = ''
   + '.td2 > .apx-pin{padding:0;border:0;background:none;margin:0 0 8px}.apx-pin-1{display:block;width:100%;text-align:left;border:1px solid #86efac;background:#f0fdf4;color:#14532d;border-radius:10px;padding:8px 12px;font:700 14px Inter,-apple-system,Arial,sans-serif;cursor:pointer}.apx-pin-1:hover{background:#dcfce7}.td2 > .apx-pin.empty .apx-pin-1{border-color:#bbf7d0;color:#166534;font-weight:600;font-size:13px}'   /* patch TODONOAPPR */
   + '.apx-lnk{background:none;border:none;color:#2563eb;font-weight:700;font-size:13px;text-decoration:underline;cursor:pointer;padding:4px}'
   + '.apx-links{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.apx-links button{border:1px solid #cbd5e1;background:#f8fafc;color:#1e3a8a;border-radius:8px;padding:7px 10px;font-weight:700;font-size:12px;cursor:pointer;min-height:36px}'
-  + '.apx-nb{margin-left:auto;background:#16a34a;color:#fff;font-size:11px;font-weight:800;min-width:20px;height:20px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;padding:0 6px}'
+  + '.apx-nb{margin-left:auto;background:#15803d;color:#fff;font-size:11px;font-weight:800;min-width:20px;height:20px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;padding:0 6px}'
   + '.apx-toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:#0f2440;color:#fff;padding:10px 18px;border-radius:8px;font:14px Arial;z-index:100400;box-shadow:0 6px 20px rgba(0,0,0,.25)}'
   + '.td2.compact .apx-bs .apx-b{flex:1 1 45%}'
   + '.apx-row.done{opacity:.75}.apx-okmsg{font-weight:800;color:#15803d;align-self:center;font-size:14px}.apx-okmsg.bad{color:#b91c1c}'
@@ -198149,7 +198149,7 @@ function css(){
     '#gcl-drawer .tl{font-size:12px;border-left:2px solid #e3e1f0;padding-left:10px;margin:0}#gcl-drawer .tl li{list-style:none;margin:0 0 6px}#gcl-drawer .tl i{color:#888;font-style:normal}',
     '#gcl-drawer .sm{display:flex;gap:4px;margin:6px 0}#gcl-drawer .sm button{flex:1}#gcl-drawer .sm button.on{background:#ede9fe;border-color:#5b21b6}',
     '#gcl-drawer .note{font-size:12px;color:#666;margin:4px 0}#gcl-drawer .err{color:#b91c1c;font-size:12px}',
-    '.gcl-nb{display:inline-block;margin-left:6px;min-width:18px;padding:0 5px;border-radius:999px;background:#f59e0b;color:#fff;font:700 11px Arial;line-height:18px;text-align:center}',
+    '.gcl-nb{display:inline-block;margin-left:6px;min-width:18px;padding:0 5px;border-radius:999px;background:#f59e0b;color:#1c1917;font:700 11px Arial;line-height:18px;text-align:center}',
     '.gcl-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1b1640;color:#fff;padding:10px 16px;border-radius:8px;font:14px Arial;z-index:100400;max-width:90vw}',
     '@media (max-width:760px){.gcl-board{grid-template-columns:repeat(9,82vw)}.gcl-map{grid-template-columns:1fr}.gcl-map iframe{height:300px}.gcl-kpi b{font-size:18px}}'
   ].join('\n');
@@ -257715,7 +257715,7 @@ function brand(){
   return BR;
 }
 function paintBrand(){ var b = brand(); if (!b.sub) return false;
-  try { var img = b.a.querySelector('img'); if (img) { if (!img.getAttribute('data-co-src0')) img.setAttribute('data-co-src0', img.getAttribute('src') || ''); var cc = cur(), want0 = cc && cc.logo && cc.logo !== '/portal-logo.png' ? cc.logo : img.getAttribute('data-co-src0'); if (want0 && img.getAttribute('src') !== want0) img.setAttribute('src', want0); } } catch (e) {}   /* the company's own logo in the corner */ var c = cur(), want = (c ? c.short : 'All companies') + (C.canSwitch() ? ' ▾' : ''); var _tt = C.canSwitch() ? 'Switch company' : 'Menu'; if (b.a.getAttribute('title') !== _tt) b.a.setAttribute('title', _tt);   /* patch COACCESS */   /* patch COLEAK2: no ▾ when locked */ if (b.sub.textContent !== want) b.sub.textContent = want; b.sub.style.color = c ? c.color === '#1d4ed8' ? '#93c5fd' : c.color === '#0e7490' ? '#67e8f9' : '#86efac' : '';   /* patch NAVYBACK */ var r = b.a.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
+  try { var img = b.a.querySelector('img'); if (img) { if (!img.getAttribute('data-co-src0')) img.setAttribute('data-co-src0', img.getAttribute('src') || ''); var cc = cur(), want0 = cc && cc.logo && cc.logo !== '/portal-logo.png' ? cc.logo : img.getAttribute('data-co-src0'); if (want0 && img.getAttribute('src') !== want0) img.setAttribute('src', want0); } } catch (e) {}   /* the company's own logo in the corner */ var c = cur(), want = (c ? c.short : 'All companies') + (C.canSwitch() ? ' ▾' : ''); var _tt = C.canSwitch() ? 'Switch company' : 'Menu'; if (b.a.getAttribute('title') !== _tt) b.a.setAttribute('title', _tt);   /* patch COACCESS */   /* patch COLEAK2: no ▾ when locked */ if (b.sub.textContent !== want) b.sub.textContent = want; b.sub.style.color = c ? c.color === '#1d4ed8' ? '#93c5fd' : c.color === '#0e7490' ? '#67e8f9' : '#86efac' : '#c7d6e6';   /* patch NAVYBACK */ /* patch BRANDREAD */ var r = b.a.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
 /* the colored strip under the top bar when one company is picked — so it is obvious whose CRM this is */
 function paint(){
   try {
