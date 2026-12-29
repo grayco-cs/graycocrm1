@@ -52,7 +52,7 @@ const OFFICE_KINDS = [
   /* APPRINBOX (owner 12/13): the lead "a PM will reach out" text and the new-customer welcome are approval cards now — office / admin approve */
   'lead_good_text', 'customer_welcome',
   /* PAYREVIEW (owner 12/14): the server's payroll draft ("an Approvals card for office/owner") and the forgotten clock-out check */
-  'pay_draft', 'clockout_review',
+  'pay_draft', 'pay_week', 'clockout_review',
   /* NODUPES (owner 12/17): "Possible duplicate" — 🔗 Merge / ✋ Not a duplicate (nothing is sent) */
   'dup_review'
 ];

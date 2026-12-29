@@ -301,13 +301,29 @@ function post(body){
 }
 function nextDraft(){ var p = CORE.periodFor(sched(), todayC(), adjust); return p.needs || p.say || 'The next one, for ' + nice(p.payday) + ', is made ' + nice(p.draftDay) + ' at 6 AM.'; }
 function draftsHtml(){ return canSee() ? '<div id="_prDrafts" data-pr-drafts="1"></div>' : ''; }
+/* patch PAYWEEKLY: the week between two paydays, with the pay. It is approved on its card in Approvals */
+function weekBox(C){
+  var w = DR.week; if (!w || !w.week) return ''; var k = w.week, no = 'padding:5px 0;border-top:1px solid #f3f4f6;font-size:13px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;', chg = w.changes || [];
+  return '<div data-pr-week="' + esc(k.sun) + '" style="' + C + '"><div style="font-size:15px;font-weight:800;">Payroll week ' + esc(nice(k.from)) + ' to ' + esc(nice(k.to)) + '</div>'
+    + '<div style="font-size:13px;margin:3px 0 6px;">' + w.people.length + (w.people.length === 1 ? ' person, ' : ' people, ') + r2(w.hours).toFixed(2) + ' hours, <b>' + money(w.gross) + '</b>. Paid with the payroll of ' + esc(nice(k.payday)) + '.</div>'
+    + (w.approved ? '<div data-pr-weekok="1" style="font-size:13px;font-weight:700;color:#15803d;">Approved by ' + esc(w.approved.by) + '.</div>' : '<div style="font-size:13px;color:#92400e;">Waiting for approval. <button data-pr-weekgo="1" style="min-height:36px;padding:6px 12px;border-radius:7px;border:1px solid #d1d5db;background:#fff;color:#1f2937;font-size:13px;font-weight:700;cursor:pointer;">Open Approvals</button></div>')
+    + (chg.length ? '<div data-pr-weekchg="' + chg.length + '" style="font-size:13px;color:#92400e;margin-top:4px;"><b>Changed after it was approved:</b> ' + esc(chg.join(', ')) + '. The payroll pays the new hours and says so on its card.</div>' : '')
+    + ((w.check || []).length ? '<div data-pr-weekcheck="' + w.check.length + '" style="font-size:13px;color:#92400e;margin-top:4px;"><b>To check:</b><br>' + w.check.map(esc).join('<br>') + '</div>' : '')
+    + '<details style="margin-top:8px;"><summary style="cursor:pointer;font-size:13px;font-weight:700;padding:6px 0;">Hours and pay (' + w.people.length + ')</summary>'
+    + w.people.map(function(l){ return '<div style="' + no + '"><b>' + esc(l.name) + '</b><span>' + n2(l.reg).toFixed(2) + ' h' + (n2(l.ot) ? ' + ' + n2(l.ot).toFixed(2) + ' h at 1.5' : '') + (n2(l.cls) ? ' + ' + n2(l.cls).toFixed(2) + ' h class' : '') + ' · <b>' + money(l.gross) + '</b></span></div>'; }).join('') + '</details>'
+    + '<div style="font-size:12px;color:#6b7280;margin-top:6px;">Salary, commission and the sub checks come with the payroll of the payday.</div></div>';
+}
+function weeksHtml(r){   /* the weeks in a payroll */
+  var l = r.weeks || []; if (l.length < 2) return '';
+  return '<div data-pr-weeks="' + l.length + '" style="font-size:13px;margin-top:6px;">' + l.map(function(w){ return '<div style="padding:3px 0;">Week ' + esc(nice(w.from)) + ' to ' + esc(nice(w.to)) + ': ' + r2(w.hours).toFixed(2) + ' hours, ' + money(w.gross) + '. ' + (w.last ? 'Approved with this payroll.' : !w.by ? 'Not approved yet, this payroll approves it too.' : 'Approved by ' + esc(w.by) + '.' + ((w.changes || []).length ? ' <b style="color:#92400e;">Changed since: ' + esc(w.changes.join(', ')) + '.</b>' : '')) + '</div>'; }).join('') + '</div>';
+}
 function drawDrafts(box){
   var C = 'background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:14px 16px;margin-bottom:12px;color:#1f2937;';
   var th = 'padding:6px 8px;text-align:left;font-size:10px;font-weight:700;color:#6b7280;text-transform:uppercase;border-bottom:1px solid #e5e7eb;white-space:nowrap;', td = 'padding:6px 8px;font-size:12px;border-bottom:1px solid #f3f4f6;vertical-align:top;';
   if (DR.list == null) { box.innerHTML = '<div style="' + C + '"><b>Server payroll drafts</b><div style="font-size:12px;color:#6b7280;">Loading…</div></div>'; return; }
   var list = DR.list || [];
-  box.innerHTML = '<div style="' + C + '"><div style="font-size:15px;font-weight:800;margin:0 0 4px;">🖥 Server payroll drafts</div>'
-    + '<div style="font-size:12px;color:#6b7280;margin-bottom:8px;">The server makes each payroll at 6 AM of its approval Wednesday — gross pay and hours only (ADP does taxes). Approve its card on ✅ Approvals and it becomes the approved run the ADP files are made from.</div>'
+  box.innerHTML = weekBox(C) + '<div style="' + C + '"><div style="font-size:15px;font-weight:800;margin:0 0 4px;">🖥 Server payroll drafts</div>'
+    + '<div style="font-size:12px;color:#6b7280;margin-bottom:8px;">The server makes each payroll at 6 AM of its approval Wednesday — gross pay and hours only (ADP does taxes). On a Wednesday without a payroll it makes a card for the week. Approve the payroll card on ✅ Approvals and it becomes the approved run the ADP files are made from.</div>'
     + (DR.err ? '<div style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:8px;padding:8px 10px;font-size:12px;">' + esc(DR.err) + '</div>' : '')
     + (!list.length && !DR.err ? '<div data-pr-nodrafts="1" style="font-size:12px;color:#6b7280;">No server draft yet. ' + esc(nextDraft()) + '</div>' : '')
     + list.map(function(d){
@@ -317,6 +333,7 @@ function drawDrafts(box){
         + (d.applied ? '<span style="color:#16a34a;font-weight:700;">approved → saved as run ' + esc(d.applied.runId || d.id) + '</span>' : '<span style="color:#b45309;font-weight:700;">waiting on ✅ Approvals</span>') + '</div>'
         + '<button data-pr-dopen="' + esc(d.id) + '" style="padding:6px 10px;border-radius:7px;border:1px solid #d1d5db;background:#fff;font-size:12px;cursor:pointer;">' + (open ? 'Hide lines' : 'Show lines') + '</button></div>'
         + ((r.notOn || []).length ? '<div data-pr-noton="' + r.notOn.length + '" style="font-size:12px;color:#92400e;margin-top:4px;"><b>Clocked hours, not on this payroll:</b> ' + r.notOn.map(function(x){ return esc(x.name) + ' (' + x.days + (x.days === 1 ? ' day)' : ' days)'); }).join(', ') + '. Set up the pay on the Employees tab; the hours then come with the next run.</div>' : '')   /* patch PAYFULL */
+        + weeksHtml(r)
         + (r.anchorNote ? '<div style="font-size:11px;color:#b45309;margin-top:4px;">⚠ ' + esc(r.anchorNote) + '</div>' : '')
         + (open ? '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;margin-top:6px;"><thead><tr>' + ['Employee', 'Pay type', 'Reg hrs', 'OT / 1.5× hrs', 'Gross', 'Check', 'How'].map(function(h){ return '<th style="' + th + '">' + h + '</th>'; }).join('') + '</tr></thead><tbody>'
           + (r.lines || []).map(function(L){ return '<tr data-pr-dline="' + esc(L.empId || L.name) + '"><td style="' + td + '"><b>' + esc(L.name) + '</b></td><td style="' + td + '">' + esc(L.payType || '—') + '</td><td style="' + td + '">' + (n2(L.hours) ? r2(L.hours).toFixed(2) : '') + '</td><td style="' + td + '">' + (n2(L.otHours) ? r2(L.otHours).toFixed(2) : '') + '</td>'
@@ -324,12 +341,13 @@ function drawDrafts(box){
         + '</div>';
     }).join('') + '</div>';
   Array.prototype.forEach.call(box.querySelectorAll('[data-pr-dopen]'), function(b){ b.onclick = function(){ var k = b.getAttribute('data-pr-dopen'); DR.open[k] = !DR.open[k]; drawDrafts(box); }; });
+  var go = box.querySelector('[data-pr-weekgo]'); if (go) go.onclick = function(){ if (typeof W._gcOpenApprovals === 'function') W._gcOpenApprovals(); };
 }
 function draftsMount(body){
   var box = body && body.querySelector('#_prDrafts'); if (!box) return;
   drawDrafts(box);
   if (DR.list != null && DR.at && Date.now() - DR.at < 60e3) return;   /* read when the tab is opened, at most once a minute — no timer */
-  post({ op: 'payDrafts' }).then(function(r){ DR.at = Date.now(); DR.list = r && r.ok ? (r.drafts || []) : []; DR.err = r && r.ok ? '' : ((r && r.error) || 'Could not read the server drafts.'); var b2 = document.getElementById('_prDrafts'); if (b2) drawDrafts(b2); });
+  post({ op: 'payDrafts' }).then(function(r){ DR.at = Date.now(); DR.list = r && r.ok ? (r.drafts || []) : []; DR.week = r && r.ok ? r.week || null : null; DR.err = r && r.ok ? '' : ((r && r.error) || 'Could not read the server drafts.'); var b2 = document.getElementById('_prDrafts'); if (b2) drawDrafts(b2); });
 }
 /* the approved card → the approved run (srvapply op create_payroll_run; this computer must be a payroll computer) */
 /* the employer's Social Security, Medicare and unemployment tax on a gross-only run, from the payroll engine (the year's own figures, the wage bases
