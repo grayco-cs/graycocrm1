@@ -361343,7 +361343,7 @@ function addPhoto(id, rowId){ var inp = D.createElement('input'), iv = byId(id),
 
 /* ── Sub check run: "Not on this list yet (n)" and "Checks we wrote ourselves (n)", both closed until opened ── */
 var OPENROW = {};
-function btn(a, id, t, x){ return '<button type="button" data-pf="' + a + '" data-id="' + esc(id) + '"' + (x ? ' data-x="' + esc(x) + '"' : '') + ' style="border:1px solid #cbd5e1;background:#fff;color:#1f2937;border-radius:7px;padding:6px 10px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap">' + esc(t) + '</button>'; }
+function btn(a, id, t, x){ return '<button type="button" data-spay="' + a + '" data-id="' + esc(id) + '"' + (x ? ' data-x="' + esc(x) + '"' : '') + ' style="border:1px solid #cbd5e1;background:#fff;color:#1f2937;border-radius:7px;padding:6px 10px;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap">' + esc(t) + '</button>'; }
 /* every open sub bill that is not on the run of this day, with its reason and the one button that solves it */
 function notOn(runDate, termsFn){
   var A = W._gcAdp && W._gcAdp.core, P = PP(), on = {}, o = []; if (!A || !P) return o; var run = A.subRun(runDate, invs(), A.crsOf(crs()), null, today(), termsFn || termsOf); run.lines.forEach(function(l){ on[l.id] = 1; });
@@ -361396,7 +361396,7 @@ function fix(id){
     P.put(id, function(b){ return Object.assign({}, b, { sub: s(su.company || su.name), subId: s(su.id), amt: a, amount: b.amount != null ? a : b.amount, needsAmount: false, fixedBy: me(), fixedAt: at, updatedAt: at }, again ? { status: 'received', approved: false, approvedAt: '', approvedDate: '' } : {}); });
     var q = lsj('gc_sub_approvals', []); if (Array.isArray(q)) { q = q.map(function(x){ return x && s(x.invId || x.id) === s(id) ? Object.assign({}, x, { sub: s(su.company || su.name), subId: s(su.id), amt: a, updatedAt: at }, again ? { status: 'pending_pm', pmDecidedAt: null } : {}) : x; }); try { localStorage.setItem('gc_sub_approvals', JSON.stringify(q)); if (W._supaUpsert) W._supaUpsert('gc_sub_approvals', q); } catch (e) {} } later(refresh, 200); return ''; });
 }
-if (D.addEventListener) { D.addEventListener('click', function(ev){ var t = ev.target, b = t && t.closest ? t.closest('[data-pf]') : null, o = !b && t && t.closest ? t.closest('[data-oc-open]') : null; if (o) { ev.preventDefault(); openOwn(o.getAttribute('data-oc-open')); return; } if (!b) return; ev.preventDefault(); ev.stopPropagation(); act(b.getAttribute('data-pf'), b.getAttribute('data-id'), b.getAttribute('data-x'), b); }, true);
+if (D.addEventListener) { D.addEventListener('click', function(ev){ var t = ev.target, b = t && t.closest ? t.closest('[data-spay]') : null, o = !b && t && t.closest ? t.closest('[data-oc-open]') : null; if (o) { ev.preventDefault(); openOwn(o.getAttribute('data-oc-open')); return; } if (!b) return; ev.preventDefault(); ev.stopPropagation(); act(b.getAttribute('data-spay'), b.getAttribute('data-id'), b.getAttribute('data-x'), b); }, true);
   D.addEventListener('toggle', function(ev){ var d = ev.target; if (d && d.getAttribute && d.getAttribute('data-pf-row')) OPENROW[d.getAttribute('data-pf-row')] = d.open; }, true); }
 
 /* ── what a sub was really paid in a year: payments only, one line per sub (the 1099 report, its warning and the W-9 check read this) ── */
@@ -361521,7 +361521,7 @@ function acRow(cfg){ var n = Object.keys(cfg && cfg.actuals || {}).filter(functi
 if (D.addEventListener) {
   D.addEventListener('toggle', function(ev){ var d = ev.target; if (!d || !d.getAttribute) return; if (d.getAttribute('data-ac-p')) { AC.who[d.getAttribute('data-ac-p')] = d.open; return; } if (d.getAttribute('data-ac-row')) { AC.open = d.open; if (d.open && canPay()) { acDraw(); acLoad().then(acDraw, function(){ var e = D.querySelector('[data-ac-body]'); if (e) e.textContent = 'The payroll could not be read just now. Close this row and open it again.'; }); } } }, true);
   D.addEventListener('change', function(ev){ var t = ev.target; if (t && t.getAttribute && t.getAttribute('data-ac') === 'sel') { AC.sel = t.value; AC.edit = false; AC.draft = null; AC.note = ''; acDraw(); } }, true);
-  D.addEventListener('click', function(ev){ var b = ev.target && ev.target.closest ? ev.target.closest('button[data-ac]') : null, a = b && b.getAttribute('data-ac'); if (!a || !AC.data) return; ev.preventDefault();
+  D.addEventListener('click', function(ev){ var b = ev.target && ev.target.closest ? ev.target.closest('[data-ac-body] button[data-ac]') : null, a = b && b.getAttribute('data-ac'); if (!a || !AC.data) return; ev.preventDefault();
     if (a === 'edit') { AC.draft = acDraft(); AC.edit = true; AC.note = ''; acDraw(); } else if (a === 'cancel') { AC.edit = false; AC.draft = null; AC.note = ''; acLoad().then(acDraw); } else if (a === 'csv') acCsv(); else if (a === 'print') acPrint(); else if (a === 'save') { b.disabled = true; acSave(); } }, true);
 }
 W._gcAdpCheck = { row: acRow, ourFigures: ourFigures, adpFigures: adpFigures, compare: compare, readRegister: readRegister, diffText: diffText, load: acLoad, html: acHtml, take: acTake, print: acPrint, state: AC };

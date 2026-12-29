@@ -10,7 +10,8 @@ export function blocks(index, ids){
   return out;
 }
 export async function world(build, ids, FN, KV){
-  const index = path.join(build, 'index.html'), B = blocks(index, ids);
+  const index = path.join(build, 'index.html'), PH = 'gc-patch-mktnums'; if (!ids.includes(PH) && fs.readFileSync(index, 'utf8').includes('<script id="' + PH + '"')) ids = [PH].concat(ids);   /* the phone numbers every marketing text reads */
+  const B = blocks(index, ids);
   const page0 = who => { const p = PEOPLE[who]; return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font-family:Inter,Arial,sans-serif}</style></head><body><div id="root"></div><script>' +
     'localStorage.setItem("grayco_sb_url", location.origin); localStorage.setItem("grayco_sb_key", "k"); localStorage.setItem("grayco_user_email", ' + JSON.stringify(p.email) + ');' +
     'window.__GC_AUTH__ = { email: function(){ return ' + JSON.stringify(p.email) + '; }, isAdmin: function(){ return ' + (who === 'admin') + '; }, mode: function(){ return "online"; }, role: function(){ return ' + JSON.stringify(p.role.toLowerCase()) + '; } };' +
