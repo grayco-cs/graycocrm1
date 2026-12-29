@@ -107,4 +107,17 @@ r = await rec('tok-none', { lead: 'LI-r1', play: REC }); ok(r.__code === 401, 'n
 await start([['LI-r2', { contact: { name: 'Zelda Quixote', phone: N10 }, address: '1 Demo Way' }]]); r = await api('tok-mm', 'GET', { lsaleads: '1' }); { const x = (r.items || [])[0] || {}; ok(x.phone === N10 && !/Zelda|Demo Way/.test(JSON.stringify(x)) && !/"(amount|contract|price)"/.test(JSON.stringify(x)), 'the Marketing Manager sees the caller\'s number, no name, no money', x); }
 r = await rec('tok-o1', { lead: 'LI-r2' }); ok(r.ok && !r.info.recs.length && !r.info.google, 'no recording: it says there is none');
 
+console.log('7. found by the second check (12/28 night)');
+const OP = require(path.join(SRC, '_lib/lsaopen.js')), LW = require(path.join(SRC, '_lib/lead-watch.js'));
+{ await start([['LI-w1']]); const add0 = OP._D.addCard; OP._D.addCard = async c => { await OP.closeFor('LI-w1', 'given to Sam'); return add0(c); };   /* he sends it in the same second */
+  setT(CALL + 24 * H + MIN); await tick(); OP._D.addCard = add0; ok(!waiting().length, 'sent in the very second the card is made: no card stays behind', cards().map(c => [c.key, c.status])); await tick(); ok(!waiting().length, 'nor at the next check'); }
+{ await start([['LI-w2']]); const t0 = PL._D.todo; PL._D.todo = async () => ({ ok: false }); setT(CALL + 31 * MIN); await tick(); PL._D.todo = t0; ok(!noph().length, '(Marketing\'s to-do could not be saved)');
+  setT(CALL + 41 * MIN); await tick(); ok(openNoph().length === 1, 'the to-do that could not be saved is made at the next check', noph()); await tick(); ok(noph().length === 1, 'once'); }
+{ await start([['LI-w3']]); const t0 = PL._D.todo; PL._D.todo = async o => { await OP.closeFor('LI-w3', 'given to Sam'); return t0(o); }; setT(CALL + 31 * MIN); await tick(); PL._D.todo = t0; ok(!openNoph().length, 'sent in the very second Marketing gets it: his to-do closes too', noph()); }
+{ const clear = () => { const l = getKv('leads'); l[0].lwClear = { at: iso(clock()), by: 'Ann Owner', sig: LW.clearSig(l[0]) }; setKv('leads', l); };
+  await start([['LI-w4', { contact: { name: '', phone: N10 } }]]); setT(CALL + 24 * H + MIN); await tick(); ok(waiting().length === 1, '(the card is there)'); setT(CALL + 25 * H); clear(); await tick(); ok(!waiting().length, 'an admin clears it on Leads at risk: the 24-hour card closes too', cards().map(c => c.status));
+  { const l = getKv('leads'); l[0].lastInboundAt = iso(clock()); setKv('leads', l); } setT(CALL + 26 * H); await tick(); ok(waiting().length === 1 && cards().length === 1, 'something new on that lead: the same card is back, like the row on Leads at risk', cards().map(c => c.status));
+  await start([['LI-w5', { contact: { name: '', phone: N10 } }]]); setT(CALL + 5 * H); clear(); setT(CALL + 25 * H); await tick(); ok(!cards().length, 'cleared before the 24 hours: no card', cards().map(c => c.title));
+  await start([['LI-w6', { contact: { name: '', phone: N10 } }]]); setT(CALL + 24 * H + MIN); await tick(); setT(CALL + 25 * H); { const l = getKv('leads'); l[0].contactedAt = iso(clock()); l[0].stage = 'Contacted'; setKv('leads', l); } await tick(); ok(!waiting().length, '"Contacted" on Leads at risk: the card closes too', cards().map(c => c.status)); }
+
 console.log((cnt.fail ? 'FAILED ' : 'ALL PASSED ') + cnt.pass + ' ok, ' + cnt.fail + ' failed'); process.exit(cnt.fail ? 1 : 0);

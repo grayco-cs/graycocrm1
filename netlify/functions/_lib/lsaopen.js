@@ -21,7 +21,8 @@ function clip(v, n){ v = s(v).replace(/\s+/g, ' '); return v.length > n ? v.slic
 function SA(){ return require('./smsalert.js'); }
 function PL(){ return require('./pmlsa.js'); }
 function IB(){ return require('./apprinbox.js'); }
-const KEY = 'gc_lsa_open', KIND = 'lsa_unassigned', H = 3600e3, DAY = 24 * H, MAX_AGE = 30 * DAY, FIRST_AGE = 7 * DAY, WHY = 'no phone number';
+const KEY = 'gc_lsa_open', KIND = 'lsa_unassigned', H = 3600e3, DAY = 24 * H, MAX_AGE = 30 * DAY, FIRST_AGE = 7 * DAY, WHY = 'no phone number', CLR = 'cleared on Leads at risk';
+const cleared = l => { try { return require('./lead-watch.js').cleared(l); } catch (e) { return false; } };   /* an admin's ✕ Clear on 🚨 Leads at risk: the row and the card are the same lead — both go */
 const now = () => PL()._D.now();
 const iso = t => new Date(t == null ? now() : t).toISOString();
 const crmId = id => 'LEADIN-' + s(id).replace(/^LI-/, '');
@@ -57,8 +58,10 @@ async function tick24(items){
   items = (items || []).filter(x => x && !x.stub && r.isLsaLead(x, x));
   const ripe = x => { const a = r.arrivedOf(x); return !!a && t - a >= DAY && t - a <= MAX_AGE; };
   const up = items.filter(x => s(obj(x.lsa24).at) && !obj(x.lsa24).done), cand = items.filter(x => !s(obj(x.lsa24).at) && ripe(x) && open(x) && !given(x) && !bad(x));
-  if (!up.length && !cand.length) return out;
-  const C = await crmBy(up.concat(cand)), over = x => { const l = obj(C[s(x.id)]); return given(x) || given(l) ? 'somebody has it' : bad(x) || bad(l) ? 'marked bad' : !open(x) || (s(l.id) && (!open(l) || l._deleted)) ? 'closed' : ''; };
+  const shut = items.filter(x => obj(x.lsa24).done && s(obj(x.lsa24).why) === CLR && ripe(x) && open(x));
+  if (!up.length && !cand.length && !shut.length) return out;
+  const C = await crmBy(up.concat(cand, shut)), over = x => { const l = obj(C[s(x.id)]); return given(x) || given(l) ? 'somebody has it' : bad(x) || bad(l) ? 'marked bad' : !open(x) || (s(l.id) && (!open(l) || l._deleted)) ? 'closed' : cleared(l) ? CLR : s(obj(x.lsa24).at) && s(l.contactedAt) > s(x.lsa24.at) ? 'they were called back' : ''; };
+  for (const x of shut) if (!over(x)) await reopen(x.id);   /* something new on a cleared lead: the row is back on Leads at risk, and so is the card */
   for (const x of up) { const why = over(x) || (/^good$/.test(mark(x)) && s(x.lsaDecidedAt) > s(x.lsa24.at) ? 'good lead: it is in Needs assigning' : ''); if (why) { await closeFor(x.id, why); out.closed.push(s(x.id)); } }
   const live = cand.filter(x => !over(x)), first = live.length ? await since() : 0, old = x => { const a = r.arrivedOf(x); return a < first && first - a > FIRST_AGE; };
   const want = {}; live.forEach(x => { if (!old(x)) want[s(x.id)] = 1; });
@@ -70,9 +73,10 @@ async function tick24(items){
   const todo = mine.concat(up.filter(x => !obj(x.lsa24).card && out.closed.indexOf(s(x.id)) < 0)), okd = {};
   for (const x of todo) { let c = null; try { c = await _D.addCard(cardOf(x)); } catch (e) { c = null; } if (c && c.ok) { okd[s(x.id)] = 1; if (mine.indexOf(x) >= 0) out.raised.push(s(x.id)); } }
   const h = hourC(t), tell = {}; if (h >= 7 && h < 21) mine.concat(up.filter(x => out.closed.indexOf(s(x.id)) < 0)).forEach(x => { if (!obj(x.lsa24).told) tell[s(x.id)] = 1; });
-  const say = []; if (Object.keys(okd).length || Object.keys(tell).length) await PL()._D.inboxCas(v => { const l = arr(v); let ch = false; say.length = 0;
-    l.forEach(x => { const d = obj(x.lsa24), id = s(x.id); if (!s(d.at) || d.done) return; const n = Object.assign({}, d); if (okd[id] && !d.card) n.card = true; if (tell[id] && !d.told && (n.card || okd[id])) { n.told = at; say.push(Object.assign({}, x)); } if (n.card !== d.card || n.told !== d.told) { x.lsa24 = n; ch = true; } });
+  const say = [], late = []; if (Object.keys(okd).length || Object.keys(tell).length) await PL()._D.inboxCas(v => { const l = arr(v); let ch = false; say.length = late.length = 0;
+    l.forEach(x => { const d = obj(x.lsa24), id = s(x.id); if (d.done && okd[id]) late.push([id, s(d.why)]); if (!s(d.at) || d.done) return; const n = Object.assign({}, d); if (okd[id] && !d.card) n.card = true; if (tell[id] && !d.told && (n.card || okd[id])) { n.told = at; say.push(Object.assign({}, x)); } if (n.card !== d.card || n.told !== d.told) { x.lsa24 = n; ch = true; } });
     return ch ? l : undefined; }).catch(() => { say.length = 0; });
+  for (const [id, why] of late) { try { await _D.resolve(cardKey(id), why); } catch (e) {} }   /* sent or marked in the same second the card was made */
   if (say.length) { const c = await PL().ctx(), to = Object.keys(c.admin), base = (s(process.env.CRM_URL) || 'https://crm.grayco-cs.com').replace(/\/$/, '');
     try { await _D.push(to, { title: say.length === 1 ? 'Google lead nobody took: ' + headline(say[0]) : say.length + ' Google leads nobody took in 24 hours', body: 'Hear the call, send it to a PM, or mark it good or bad.', url: base + '/#inbox=' + encodeURIComponent(say.length === 1 ? 'card:' + cardKey(say[0].id) : ''), tag: 'gc-lsa24' }); out.told = say.length; } catch (e) {} }
   return out;
