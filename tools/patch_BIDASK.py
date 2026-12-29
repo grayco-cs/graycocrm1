@@ -4,6 +4,8 @@ Owner: "need to be able to get things off this", "clear, open and delete", "clea
  Part 1. Open = the thing itself; Clear = off my list, back by itself in 24 hours; Delete = off for the whole team, kept in "Deleted (n)" with
    "Put it back"; it decides, sends, pays and tells nothing. The other buttons are under "More". 3 or more of a kind: Clear all / Delete all.
    Rules: netlify/functions/_lib/apprclear.js; page: tools/apprclear_block.js (both inlined here word for word).
+ Part 2. A sub's question / request on a bid is not an approval: off ✅ Approvals, a To-Do "Question from <sub> - <bid>" for the bid's estimator that
+   opens that very question (server: netlify/functions/_lib/bidask.js; page: tools/bidask_block.js).
 Also keeps tools/apprslim_block.js and tools/apprphonesec_block.js word for word with their blocks. A second run: "already patched".
 Tests: tools/tests/test_BIDASK_fn.mjs, tools/tests/test_BIDASK.mjs."""
 import os, sys
@@ -112,6 +114,26 @@ function btns(r, where){
 function setAdd(r){
   try {
     if (!r || !r.groups || !staffOk()) return r;''')
+if '__GC_PATCH_BIDASK2__' not in src:
+    did.append('questions to the estimator')
+    a = src.index("  arr(JOBS).forEach(function(j){\n    if (!j || j.deleted || !(j.openReq > 0) || !j.reqSince || bizDaysSince(j.reqSince) < 1) return;"); b = src.index('  return out;\n}\n', a)
+    src = src[:a] + '  /* __GC_PATCH_BIDASK2__: a plan / info request is a question for the estimator (_gcBidAsk), not an approval */\n' + src[b:]
+    rep("if (j && Array.isArray(j.requests)) { var was", "if (j && Array.isArray(j.requests)) { j.requests = j.requests.filter(function(x){ return x && x.awarded === true; });   /* BIDASK2: a bidder who asks is the estimator's */ var was")
+    a = src.index("  if (Date.now() - QA.at < 20000) return QA.v;\n  var me = myEmail(), big = isAdmin() || isEst(), out = [], t0 = window._gcDay();"); b = src.index('\n}\nW._gcTodoExt = ', a)
+    src = src[:a] + "  return [];   /* BIDASK2: one row per question, for the bid's estimator (gc_office_tasks kind 'bidask'), not one per job for the PM / poster / every admin */" + src[b:]
+    rep("function qaHtml(){\n  var qs = arr(M.data.questions);\n  if (!qs.length) return reqHtml()", "function qaHtml(){\n  var qs = arr(M.data.questions), AK = W._gcBidAsk ? W._gcBidAsk.html(M.data.asks) : '';   /* BIDASK2 */\n  if (!qs.length) return AK + reqHtml()")
+    rep("  return reqHtml() + qs.map(", "  return AK + reqHtml() + qs.map(")
+    rep("  if (a === 'answer' || a === 'answerall') { var id", "  if (/^ask(reply|yes|no)$/.test(a) && W._gcBidAsk) return W._gcBidAsk.click(a, t, M, val, post, toast);   /* BIDASK2 */\n  if (a === 'answer' || a === 'answerall') { var id")
+    rep("publish: a === 'answerall' }, t, function(){ toast(", "publish: a === 'answerall' }, t, function(){ try { W._gcBidAsk.answered('question', id); } catch (e) {} toast(")
+    rep("/* PRQUICK */ toast(a === 'prreply'", "/* PRQUICK */ try { W._gcBidAsk.answered('planreq', pid); } catch (e) {} toast(a === 'prreply'")
+    rep("""(j.openReq > 0 ? '<div><span class="pill draft" data-sys-req="' + esc(j.id) + '" title="Subs asked for plans / more info — answer in 📂 Manage → 💬 Q&amp;A" style="background:#fef3c7;color:#92400e">📩 ' + j.openReq + ' request' + (j.openReq === 1 ? '' : 's') + '</span></div>' : '')""",
+        """((j.openAsk || j.openReq) > 0 ? '<div><button type="button" class="pill draft" data-sys="m:qa" data-job="' + esc(j.id) + '" data-sys-req="' + esc(j.id) + '" title="Subs asked — open 📂 Manage → 💬 Q&amp;A" style="background:#fef3c7;color:#92400e;border:0;cursor:pointer">❓ ' + (j.openAsk || j.openReq) + ' question' + ((j.openAsk || j.openReq) === 1 ? '' : 's') + '</button></div>' : '')""")
+    rep("'❓ Answer questions' + (j.openReq ? ' · 📩 ' + j.openReq : '')", "'❓ Answer questions' + ((j.openAsk || j.openReq) ? ' · ' + (j.openAsk || j.openReq) : '')")
+    rep("🧱 Approve or decline it in ✅ Approvals</div>'", "' + (m.sf && m.sf.ask ? '🧱 Answer it in 🏗 Bid portal → 📂 Manage → 💬 Q&amp;A' : '🧱 Approve or decline it in ✅ Approvals') + '</div>'")
+    rep("(k.sfKind === 'matreq' ? '🧱 Approve", "(k.sfKind === 'matreq' && m.sf && m.sf.ask ? '🧱 Answer it in 🏗 Bid portal → 📂 Manage → 💬 Q&amp;A' : k.sfKind === 'matreq' ? '🧱 Approve")
+    i = src.index('<script id="gc-patch-qa">')
+    src = src[:i] + '<script id="gc-patch-bidask2">\n' + read('tools', 'bidask_block.js').strip('\n') + '\n</script>\n' + src[i:]
+block('gc-patch-bidask2', 'tools', 'bidask_block.js')
 block('gc-patch-apprclear-core', 'netlify', 'functions', '_lib', 'apprclear.js'); block('gc-patch-apprclear3', 'tools', 'apprclear_block.js')
 block('gc-patch-apprslim', 'tools', 'apprslim_block.js'); block('gc-patch-apprphonesec', 'tools', 'apprphonesec_block.js')
 now = open(path, encoding='utf-8').read()

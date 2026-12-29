@@ -204248,7 +204248,7 @@ function drawRows(){
       return '<tr data-sys-job="' + esc(j.id) + '"' + (del ? ' class="del"' : '') + '>' + (bulk ? '<td><input type="checkbox" data-sys="sel" data-job="' + esc(j.id) + '"' + (SEL[j.id] ? ' checked' : '') + ' aria-label="Select"></td>' : '')
         + '<td class="t" title="' + esc(j.title) + '"><b>' + esc(j.title || 'Bid job') + '</b><div class="mut">' + (j.auto ? '🤖 auto-added · ' : j.postedBy ? '📢 posted by ' + esc(j.postedByName || j.postedBy) + ' · ' : '') + (j.archived ? '🗄 ' + esc(j.archivedReason === 'auto' ? 'archived (auto-added)' : 'taken off the bid portal') + ' · ' : '') + (j.biddingClosed ? '⏸ bidding closed · ' : '') + esc([j.address, j.po].filter(Boolean).join(' · ')) + '</div>'
         + (s(j.trades) ? '<div class="mut" data-row-trades="' + esc(j.id) + '">🔨 Trades: ' + esc((function(l){ return l.slice(0, 3).join(' · ') + (l.length > 3 ? ' +' + (l.length - 3) : ''); })(s(j.trades).split(/\s*[,;\/]\s*/).filter(Boolean))) + '</div>' : '') + '</td>'   /* patch PLANREQ-T */
-        + '<td data-l="Who sees it">' + (del ? '<span class="pill draft">🗑 Deleted</span>' : visToggle(j)) + (j.openReq > 0 ? '<div><span class="pill draft" data-sys-req="' + esc(j.id) + '" title="Subs asked for plans / more info — answer in 📂 Manage → 💬 Q&amp;A" style="background:#fef3c7;color:#92400e">📩 ' + j.openReq + ' request' + (j.openReq === 1 ? '' : 's') + '</span></div>' : '') + '</td><td class="num" data-l="Invited">' + j.invited + '</td><td class="num" data-l="Bids">' + j.bids + (j.lateBids ? '<div data-sys-late="' + esc(j.id) + '" style="color:#b45309;font-weight:700;font-size:12px">⏰ ' + j.lateBids + ' late</div>' : '') + '</td>'
+        + '<td data-l="Who sees it">' + (del ? '<span class="pill draft">🗑 Deleted</span>' : visToggle(j)) + ((j.openAsk || j.openReq) > 0 ? '<div><button type="button" class="pill draft" data-sys="m:qa" data-job="' + esc(j.id) + '" data-sys-req="' + esc(j.id) + '" title="Subs asked — open 📂 Manage → 💬 Q&amp;A" style="background:#fef3c7;color:#92400e;border:0;cursor:pointer">❓ ' + (j.openAsk || j.openReq) + ' question' + ((j.openAsk || j.openReq) === 1 ? '' : 's') + '</button></div>' : '') + '</td><td class="num" data-l="Invited">' + j.invited + '</td><td class="num" data-l="Bids">' + j.bids + (j.lateBids ? '<div data-sys-late="' + esc(j.id) + '" style="color:#b45309;font-weight:700;font-size:12px">⏰ ' + j.lateBids + ' late</div>' : '') + '</td>'
         + '<td data-l="' + (del ? 'Deleted' : 'Bid due') + '" data-sys-duecell="' + esc(j.id) + '">' + (del ? '<span class="mut">' + esc(when(j.deletedAt)) + '<br>' + (j.archived ? 'keep — restore any time' : left + ' day' + (left === 1 ? '' : 's') + ' left') + '</span>' : dueCell(j)) + '</td>'
         + '<td><div class="acts">' + (del ? (canDelete() ? '<button type="button" class="b" data-sys="restore" data-job="' + esc(j.id) + '">↩ Restore</button>' : '')
           : (canInvite() ? '<button type="button" class="b pri" data-sys="manage" data-job="' + esc(j.id) + '">📂 Manage</button>' : '')
@@ -204271,7 +204271,7 @@ function openMenu(btn, jobId){
   if (ed) items.push(['m:due', '✏️ Due date']);
   if (canInvite() || (BP.me && BP.me.canInviteSubs)) items.push(['invite', '✉️ Invite subs (by trade)']);   /* patch SUGGESTINV: + PM / APM / Executive (by role) */
   if ((canInvite() || (BP.me && BP.me.canInviteSubs)) && W._gcSuggestInv) items.push(['suggest', '📨 Suggested invites']);   /* patch SUGGESTINV */
-  if (ed) items.push(['m:updates', '📣 Post update'], ['m:addenda', '📎 Post addendum'], ['m:plans', '📎 Add plans / specs / scopes'], ['m:link', '🔗 Add plan-room link'], ['m:qa', '❓ Answer questions' + (j.openReq ? ' · 📩 ' + j.openReq : '')]);
+  if (ed) items.push(['m:updates', '📣 Post update'], ['m:addenda', '📎 Post addendum'], ['m:plans', '📎 Add plans / specs / scopes'], ['m:link', '🔗 Add plan-room link'], ['m:qa', '❓ Answer questions' + ((j.openAsk || j.openReq) ? ' · ' + (j.openAsk || j.openReq) : '')]);
   items.push(['bids', '📊 Bids (compare / award)']);
   if (ed) items.push(['dup', '📋 Duplicate job'], ['m:crm', '🔗 Link to CRM lead / project']);
   if (j.leadId) items.push(['lead', '◈ Open the lead']);
@@ -205155,9 +205155,9 @@ function reqHtml(){
         + '</div>'; }).join('') + '<h4>💬 Questions</h4>';
 }
 function qaHtml(){
-  var qs = arr(M.data.questions);
-  if (!qs.length) return reqHtml() + '<div class="mut">No questions from the subs yet. They ask on the bid site (Questions); you answer here.</div>';
-  return reqHtml() + qs.map(function(q){ return '<div class="card" data-q="' + esc(q.id) + '"><div class="row"><b>' + esc(q.userCompany || q.userName) + '</b><span class="mut">' + esc(when(q.at)) + '</span>' + (q.visibility === 'public' ? '<span class="pill ok">Q' + esc(q.num || '') + ' · answered to all bidders</span>' : s(q.answer) ? '<span class="pill grey">answered privately</span>' : '<span class="pill warn">waiting for an answer</span>')
+  var qs = arr(M.data.questions), AK = W._gcBidAsk ? W._gcBidAsk.html(M.data.asks) : '';   /* BIDASK2 */
+  if (!qs.length) return AK + reqHtml() + '<div class="mut">No questions from the subs yet. They ask on the bid site (Questions); you answer here.</div>';
+  return AK + reqHtml() + qs.map(function(q){ return '<div class="card" data-q="' + esc(q.id) + '"><div class="row"><b>' + esc(q.userCompany || q.userName) + '</b><span class="mut">' + esc(when(q.at)) + '</span>' + (q.visibility === 'public' ? '<span class="pill ok">Q' + esc(q.num || '') + ' · answered to all bidders</span>' : s(q.answer) ? '<span class="pill grey">answered privately</span>' : '<span class="pill warn">waiting for an answer</span>')
     + (q.noticeStatus === 'waiting' ? '<span class="pill warn">e-mail to bidders waits on approval</span>' : q.noticeStatus === 'sent' ? '<span class="pill ok">e-mailed to bidders</span>' : '') + '</div>'
     + '<div style="white-space:pre-wrap">' + esc(q.body) + '</div>'
     + '<textarea data-k="qa_' + esc(q.id) + '" placeholder="Your answer">' + esc(q.answer) + '</textarea>'
@@ -205237,16 +205237,77 @@ function onClick(ev){
     var tg = val('utarget') || 'all', k = tg.split(':')[0], v = tg.slice(k.length + 1);
     return post({ op: 'post', body: val('ubody'), email: !!val('uemail'), target: { kind: k, trade: k === 'trade' ? v : '', email: k === 'sub' ? v : '' } }, t, function(r){ var x = D.querySelector('#gcsys2 [data-k=ubody]'); if (x) x.value = ''; toast('📣 Posted to ' + r.n + ' sub' + (r.n === 1 ? '' : 's')); });
   }
-  if (a === 'answer' || a === 'answerall') { var id = t.getAttribute('data-id'); return post({ op: 'answer', id: id, answer: val('qa_' + id), publish: a === 'answerall' }, t, function(){ toast(a === 'answerall' ? '📣 Answer published to all bidders (its e-mail waits on approval)' : '↩ Answered privately'); }); }
+  if (/^ask(reply|yes|no)$/.test(a) && W._gcBidAsk) return W._gcBidAsk.click(a, t, M, val, post, toast);   /* BIDASK2 */
+  if (a === 'answer' || a === 'answerall') { var id = t.getAttribute('data-id'); return post({ op: 'answer', id: id, answer: val('qa_' + id), publish: a === 'answerall' }, t, function(){ try { W._gcBidAsk.answered('question', id); } catch (e) {} toast(a === 'answerall' ? '📣 Answer published to all bidders (its e-mail waits on approval)' : '↩ Answered privately'); }); }
   if (a === 'prreply' || a === 'prsent') { var pid = t.getAttribute('data-id'), txt = val('pr_' + pid);   /* patch PLANREQ */
     if (a === 'prreply' && !txt) return toast('Write the reply first.', true);
-    return post({ op: 'planreq', id: pid, act: a === 'prreply' ? 'reply' : 'sent', text: txt }, t, function(r){ try { if (W._gcBpAppr && W._gcBpAppr.answered) W._gcBpAppr.answered(M.jobId); } catch (e) {} /* PRQUICK */ toast(a === 'prreply' ? '↩ Reply sent to the sub' + (r.mail === 'held' ? ' (e-mail held — data-entry mode; they see it on the bid site)' : '') : '✅ Marked sent — the To-Do is cleared'); }); }
+    return post({ op: 'planreq', id: pid, act: a === 'prreply' ? 'reply' : 'sent', text: txt }, t, function(r){ try { if (W._gcBpAppr && W._gcBpAppr.answered) W._gcBpAppr.answered(M.jobId); } catch (e) {} /* PRQUICK */ try { W._gcBidAsk.answered('planreq', pid); } catch (e) {} toast(a === 'prreply' ? '↩ Reply sent to the sub' + (r.mail === 'held' ? ' (e-mail held — data-entry mode; they see it on the bid site)' : '') : '✅ Marked sent — the To-Do is cleared'); }); }
   if (a === 'vis') { var to = t.getAttribute('data-to'); if (W._gcSys && W._gcSys.bp && W._gcSys.bp.vis) { var pr = W._gcSys.bp.vis(M.jobId, to, to !== 'public'); if (pr && pr.then) pr.then(function(){ load(); }); } return; }   /* patch PLANREQ-A */
   if (a === 'resend') return post({ op: 'notice', what: t.getAttribute('data-w'), ref: t.getAttribute('data-ref') }, t, function(r){ toast(r.notice && r.notice.status === 'waiting' ? '✉️ The e-mail waits on ✅ Approvals' : 'Still held'); });
 }
 
 W._gcSys2 = { job: function(){ return M.data && M.data.job ? M.data.job : null; } /* patch PLANROOM */, open: open, close: close, reload: load, state: function(){ return { jobId: M.jobId, tab: M.tab, loaded: !!M.data, err: M.err, files: AF.length }; } };
 try { console.log('[GC] patch SYS2: 📂 Manage a bid job — plans, scopes, addenda, updates, Q&A, activity; 🗑 Delete / ↩ Restore on the Bid portal tab — _gcSys2.state()'); } catch (e) {}
+})();
+</script>
+<script id="gc-patch-bidask2">
+/* ══ BIDASK2 — a sub's question on a bid goes to its estimator (owner 12/28: "these are questions and requests, those go to estimators"). ══
+   The server (_lib/bidask.js) makes one To-Do per question for the bid's estimator (else every Estimator, else the admins) and closes it when
+   it is answered. Here: that To-Do opens the very question with its answer box (📂 Manage → 💬 Q&A), a bidder's message / material request has
+   its answer box there too. window._gcBidAsk = { open(jobId, kind, id), openTask(t), html(asks), click(…), answered(kind, id) } — no timers, no fetches of its own. */
+(function(){
+'use strict';
+var W = window, D = document, DONE = {};
+function s(v){ return v == null ? '' : String(v).trim(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function when(v){ var d = new Date(v); return isNaN(d) ? '' : d.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); }
+/* open the question itself: the bid job's Q&A with that card in view and the cursor in its box */
+function open(jobId, kind, id){
+  if (!W._gcSys2 || !W._gcSys2.open || !s(jobId)) return false;
+  W._gcSys2.open(s(jobId), 'qa');
+  var at = kind === 'planreq' ? 'data-planreq' : kind === 'question' ? 'data-q' : 'data-ask', n = 0;
+  (function f(){
+    var l = D.querySelectorAll('#gcsys2 [' + at + ']'), x = null; for (var i = 0; i < l.length; i++) if (l[i].getAttribute(at) === s(id)) x = l[i];
+    if (!x) { if (n++ < 60 && D.getElementById('gcsys2')) setTimeout(f, 200); return; }
+    x.style.outline = '3px solid #16a34a'; x.style.outlineOffset = '2px'; x.scrollIntoView({ block: 'center' });
+    var t = x.querySelector('textarea'); if (t) { try { t.focus({ preventScroll: true }); } catch (e) { t.focus(); } }
+  })();
+  return true;
+}
+function openTask(t){ return !!t && open(t.bidJobId, s(t.askKind), t.askId); }
+/* the bidders' messages and material requests waiting for an answer (bid-hub ?manage → asks) */
+function html(asks){
+  var l = arr(asks).filter(function(a){ return a && !DONE[s(a.kind) + '|' + s(a.id)]; }); if (!l.length) return '';
+  return '<h4>💬 Waiting for an answer (' + l.length + ')</h4>' + l.map(function(a){
+    var mat = a.kind === 'matreq';
+    return '<div class="card" data-ask="' + esc(a.id) + '"><div class="row"><b>' + esc(a.company) + '</b><span class="mut">' + esc(when(a.at)) + '</span><span class="pill warn">' + (mat ? 'asks for material' : 'wrote a message') + '</span></div>'
+      + '<div style="white-space:pre-wrap">' + esc(mat ? a.note : a.text) + '</div>'
+      + '<textarea data-k="ask_' + esc(a.id) + '" placeholder="Your answer to ' + esc(a.company || 'the sub') + ' — only they see it" style="min-height:60px"></textarea>'
+      + '<div class="row">' + (mat ? '<button type="button" class="b pri" data-a="askyes" data-id="' + esc(a.id) + '">Yes, GrayCo orders it</button><button type="button" class="b" data-a="askno" data-id="' + esc(a.id) + '">No, send my answer</button>'
+        : '<button type="button" class="b pri" data-a="askreply" data-id="' + esc(a.id) + '">↩ Reply</button>') + '</div></div>'; }).join('');
+}
+function click(a, t, M, val, post, toast){
+  var id = s(t.getAttribute('data-id')), txt = s(val('ask_' + id)), x = arr(M.data && M.data.asks).filter(function(y){ return s(y.id) === id; })[0]; if (!x) return;
+  if (a !== 'askyes' && !txt) return toast('Write the answer first.', true);
+  var body = a === 'askreply' ? { op: 'subreply', kind: 'message', id: id, text: txt, pid: s(x.pid), msgId: s(x.msgId), company: s(x.company) } : { op: 'matreq', id: id, act: a === 'askyes' ? 'approve' : 'decline', note: txt };
+  return post(body, t, function(r){ if (!r || r.error) return; answered(x.kind, id); toast(a === 'askyes' ? 'Yes sent. It is on the draft supplier order.' : '↩ Answer sent to ' + s(x.company)); });
+}
+/* answered here → its To-Do leaves this screen at once (the server closes it for everybody) */
+function answered(kind, id){
+  DONE[s(kind) + '|' + s(id)] = 1;
+  try { if (W._gcTD2 && W._gcTD2.paint) W._gcTD2.paint(); } catch (e) {}
+}
+var prev = W._gcTodoStoredHook, hooked = 0;
+function hook(o, t){
+  if (!t || t.kind !== 'bidask') return;
+  o.cat = 'leads'; o.thing = 'bidask|' + s(t.id); o.act = { l: 'Answer', f: function(){ openTask(t); } };
+  if (DONE[s(t.askKind) + '|' + s(t.askId)]) { o.vis = 'who'; o.who = []; o.gone = true; }
+}
+/* the other To-Do hooks replace the whole function: this one goes on top once the page is complete */
+function put(){ if (hooked) return; hooked = 1; prev = W._gcTodoStoredHook; W._gcTodoStoredHook = function(o, t){ if (typeof prev === 'function') { try { prev(o, t); } catch (e) {} } hook(o, t); }; }
+if (D.readyState === 'loading') D.addEventListener('DOMContentLoaded', put); else put();
+W._gcBidAsk = { open: open, openTask: openTask, html: html, click: click, answered: answered };
 })();
 </script>
 <script id="gc-patch-qa">
@@ -270520,19 +270581,7 @@ RI.call(W, function(){ if (D.hidden) return; TICK++; if (!JOBS.list && !JOBS.bus
 /* ── the To-Do: a sub asked a question on a job you posted / you are the PM of (until it is answered) ── */
 var QA = { at: 0, v: [] };
 function todoItems(){
-  if (Date.now() - QA.at < 20000) return QA.v;
-  var me = myEmail(), big = isAdmin() || isEst(), out = [], t0 = window._gcDay();
-  arr(JOBS.list).forEach(function(j){
-    if (!j || j.deleted || !(j.openQ > 0)) return;
-    var mineJ = low(j.postedBy) === me || low(j.pmEmail) === me;
-    if (!mineJ && !big) return;
-    var who = [j.postedByName || j.postedBy, j.pmName].filter(Boolean);
-    out.push({ key: 'bidq:' + j.id, cat: 'jobs', prio: 'high', due: t0, pid: s(j.crmProjectId), title: '❓ ' + j.openQ + ' bid question' + (j.openQ === 1 ? '' : 's') + ' to answer — ' + s(j.title),
-      sub: 'Subs asked on the bid portal · answer privately or to all bidders', who: who, vis: mineJ ? 'who' : 'company',
-      act: { l: 'Answer', f: function(){ try { if (W._gcSys2 && W._gcSys2.open) W._gcSys2.open(j.id); else if (W._setView) W._setView('bidportal'); } catch (e) { warn(e); } } } });
-  });
-  QA = { at: Date.now(), v: out };
-  return out;
+  return [];   /* BIDASK2: one row per question, for the bid's estimator (gc_office_tasks kind 'bidask'), not one per job for the PM / poster / every admin */
 }
 W._gcTodoExt = Array.isArray(W._gcTodoExt) ? W._gcTodoExt : []; W._gcTodoExt.push(function(){ try { return todoItems(); } catch (e) { warn(e); return []; } });
 RI.call(W, function(){ if (!D.hidden && JOBS.list) jobs(false); }, 300000);
@@ -274609,12 +274658,7 @@ function rows(sc, now){
       pid: '', job: it.cands.map(function(c){ return c.why; }).join(' · '), pm: '', step: 'admin', waits: 'Owner 1 or Owner 2', since: it.at || 0, clock: '', amount: 0, mine: true, escalated: false, chain: 'Merge / Different subs',
       approve: { l: '🔗 Review', f: function(){ sameSheet(it); } }, open: null, doc: null, edit: null });
   });
-  arr(JOBS).forEach(function(j){
-    if (!j || j.deleted || !(j.openReq > 0) || !j.reqSince || bizDaysSince(j.reqSince) < 1) return;
-    out.push({ apdtSrc: function(){ return j; } /* patch OPENPDF: 🔍 Details */, key: 'bp:pr:' + s(j.id), id: s(j.id), src: 'bp', group: 'bp', kind: 'bid_planreq', kindL: 'Plan / info request', icon: '📩', title: '📩 ' + j.openReq + ' plan / info request' + (j.openReq === 1 ? '' : 's') + ' waiting — ' + s(j.title),
-      pid: s(j.crmProjectId), job: s(j.title), pm: s(j.pmName), step: 'admin', waits: s(j.pmName) || 'the PM / estimator', since: Date.parse(j.reqSince) || 0, clock: '', amount: 0, mine: true, escalated: false, chain: 'open more than 1 business day',
-      approve: { l: '📩 Answer', f: function(){ try { if (W._gcSys2 && W._gcSys2.open) W._gcSys2.open(j.id, 'qa'); } catch (e) { warn(e); } } }, open: null, doc: null, edit: null });
-  });
+  /* __GC_PATCH_BIDASK2__: a plan / info request is a question for the estimator (_gcBidAsk), not an approval */
   return out;
 }
 /* SUBSIGNUP: "New sub signed up: <company> · trades · contact" (an invited one: "joined from a job invite — please check") */
@@ -274859,7 +274903,7 @@ function load(force){
   if (MR.busy) return MR.busy;
   if (!force && MR.at && Date.now() - MR.at < 90000) return Promise.resolve(MR.list);
   MR.busy = W.fetch('/.netlify/functions/bid-hub?matreqs=1', { cache: 'no-store' }).then(function(r){ return r.ok ? r.json() : null; }).then(function(j){
-    MR.busy = null; MR.at = Date.now(); if (j && Array.isArray(j.requests)) { var was = MR.list.map(function(x){ return x.id; }).join(); MR.list = j.requests; if (was !== MR.list.map(function(x){ return x.id; }).join()) fresh(); } return MR.list;
+    MR.busy = null; MR.at = Date.now(); if (j && Array.isArray(j.requests)) { j.requests = j.requests.filter(function(x){ return x && x.awarded === true; });   /* BIDASK2: a bidder who asks is the estimator's */ var was = MR.list.map(function(x){ return x.id; }).join(); MR.list = j.requests; if (was !== MR.list.map(function(x){ return x.id; }).join()) fresh(); } return MR.list;
   }, function(){ MR.busy = null; return MR.list; });
   return MR.busy;
 }
@@ -300737,7 +300781,7 @@ function btn(m, pid){
     var w = what(m, pid); if (!w) return '';
     var st = 'display:inline-block;margin-top:4px;padding:6px 12px;min-height:34px;border:1px solid #2563eb;border-radius:8px;background:#eff6ff;color:#1d4ed8;font:700 12px Arial,sans-serif;cursor:pointer;touch-action:manipulation';
     if (w.kind === 'bid' || w.kind === 'mquote') return '<div data-sfnote="1" style="font-size:11px;color:#475569;margin-top:3px">📨 Compare it in 🏗 Bid portal → 📨 Bids</div>';
-    if (w.kind === 'matreq') return '<div data-sfnote="1" style="font-size:11px;color:#475569;margin-top:3px">🧱 Approve or decline it in ✅ Approvals</div>';
+    if (w.kind === 'matreq') return '<div data-sfnote="1" style="font-size:11px;color:#475569;margin-top:3px">' + (m.sf && m.sf.ask ? '🧱 Answer it in 🏗 Bid portal → 📂 Manage → 💬 Q&amp;A' : '🧱 Approve or decline it in ✅ Approvals') + '</div>';
     var by = answered()[s(m.id)];
     SHOWN[s(m.id)] = w;
     return (by ? '<div data-sfdone="1" style="font-size:11px;color:#15803d;font-weight:700;margin-top:3px">✓ Answered by ' + esc(by) + '</div>' : '') +
@@ -300998,7 +301042,7 @@ function barHtml(m, ctx){
   var b = '';
   if (canRoute()) b += '<button type="button" data-mr-act="route" data-mr-id="' + esc(m.id) + '" style="' + BTN + 'border:1px solid #059669;background:#ecfdf5;color:#065f46">➡ Send to…</button>';
   var subInThread = ctx === 'thread' && /^(question|planreq|message|portal)$/.test(k.kind);   /* the job thread already has SUBFLOW's ↩ Reply to the sub */
-  if (k.kind === 'bidnote') b += '<span style="font:11px Arial,sans-serif;color:#475569">' + (k.sfKind === 'matreq' ? '🧱 Approve or decline it in ✅ Approvals' : '📨 Compare it in 🏗 Bid portal → 📨 Bids') + '</span>';
+  if (k.kind === 'bidnote') b += '<span style="font:11px Arial,sans-serif;color:#475569">' + (k.sfKind === 'matreq' && m.sf && m.sf.ask ? '🧱 Answer it in 🏗 Bid portal → 📂 Manage → 💬 Q&amp;A' : k.sfKind === 'matreq' ? '🧱 Approve or decline it in ✅ Approvals' : '📨 Compare it in 🏗 Bid portal → 📨 Bids') + '</span>';
   else if (!subInThread && !(k.kind === 'team' && (k.mine || s(m.source) === 'route'))) b += '<button type="button" data-mr-act="reply" data-mr-id="' + esc(m.id) + '" style="' + BTN + 'border:1px solid #2563eb;background:#eff6ff;color:#1d4ed8">↩ Reply</button>';
   if (!h && !b) return '';
   return '<div class="gcmr-bar" data-gc-keep="1" data-mr-bar="' + esc(m.id) + '" data-mr-ctx="' + esc(ctx || '') + '" style="flex:1 1 100%;margin-top:4px;text-align:left">' + h + (b ? '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">' + b + '</div>' : '') + '</div>';

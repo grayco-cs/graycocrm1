@@ -1703,7 +1703,7 @@ async function saveCollection(who, key, upsert, del, ctx){
             notes.push({ kind: 'job-assigned', old: old ? Object.assign({}, old, { contacts: Object.assign({}, old.contacts || {}) }) : null, job: rec, who: { email: who.email, name: s(who.profile && who.profile.name) || who.email } });
         }
         if (key === 'messages') delete rec.threadWho;   /* patch NOUNKNOWN: the thread's name is worked out on each load, never stored */
-        if (key === 'messages' && !existing[rec.id] && rec.senderRole !== 'sub' && rec.recipientSubId) notes.push({ kind: 'message-to-sub', msg: rec });
+        if (key === 'messages' && !existing[rec.id] && rec.senderRole !== 'sub' && rec.recipientSubId) { notes.push({ kind: 'message-to-sub', msg: rec }); if (!rec.postId && s(rec.jobId)) notes.push({ kind: 'ask-replied', sub: s(rec.recipientSubId), job: s(rec.jobId), by: who.email }); }   /* BIDASK: their waiting message is answered */
         if (key === 'invites') { const old = existing[rec.id] && existing[rec.id].data;   /* patch BIDINVITE2: a stale page never un-archives a removed invite */
           if (old && old.archivedAt) ['archivedAt', 'archivedBy', 'archivedWhy', 'token'].forEach(function(k){ rec[k] = old[k]; });
           if (old) ['sendsAt', 'mailQueuedAt', 'mailCancelled', 'mailedHow', 'mailedAt', 'textedAt'].forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; }); }   /* patch INVITEHOLD: the 7 AM hold is the server's */
@@ -2816,6 +2816,11 @@ async function planAskContacts(job){
   const u = users.find(function(x){ return low(x.email) === em; }) || null;
   return [{ email: em, name: (s(c.role === 'office' ? 'Office' : c.name) || s(u && u.name) || em.split('@')[0]).replace(/\s+/g, ' ').trim(), roles: [c.role === 'office' ? 'Office' : 'Estimator'], crmId: s(u && u.id) }];
 }
+/* BIDASK (owner 12/28): what a sub asks on a bid goes to its ESTIMATOR (else every Estimator, else the admins) — _lib/bidask.js */
+let _BA = null;
+function BA(){ return _BA || (_BA = require('./_lib/bidask.js').make({ subPlanContact: function(j){ return subPlanContact(j, {}); }, listRows: function(f){ return listRows(f); }, eq: eq, kvRead: function(k){ return kvRead(k); }, kvListUpd: function(k, f){ return kvListUpd(k, f); }, prOpen: prOpen,
+  crmUsers: function(){ return crmUsers(); }, officeEmail: function(){ return low(process.env.SUBPORTAL_NOTIFY) || OFFICE; },
+  people: async function(){ const r = await require('./_lib/estimator.js').resolve({ sb: function(path){ return fetch(sbUrl() + '/rest/v1/' + path, { headers: H() }); }, settings: {} }); return { ests: r.candidates, admins: r.admins }; } })); }
 /* the CRM side of a new request: a 💬 Job Messages post naming them (→ 🔔 For you) and their To-Do */
 async function planReqCrm(job, rec, contacts){
   const pid = s(job.crmProjectId) || s(job.crmLeadId) || ('bidjob:' + s(job.id));
@@ -2830,12 +2835,9 @@ async function planReqCrm(job, rec, contacts){
   const hasM = function(l){ return l.some(function(m){ return m && s(m.id) === mid; }); };
   let r1 = { ok: false }; try { r1 = await kvListUpd('gc_job_messages', function(l){ return hasM(l) ? null : { list: l.concat([msg]), check: hasM }; }); } catch (e) {}
   const tid = 'planreq_' + rec.id;
-  const task = { id: tid, kind: 'planreq', label: '📩 ' + rec.company + ' asked for ' + prAsk(rec) + ' — ' + s(job.title).slice(0, 90),
-    note: prWhat(rec) + (rec.note ? ' — “' + rec.note.slice(0, 300) + '”' : '') + (contact ? ' · ' + contact : '') + ' · Answer: 🏗 Bid portal → 📂 Manage → 💬 Q&A, or add the plans (it clears itself).',
-    pid: s(job.crmProjectId), bidJobId: s(job.id), planReqId: rec.id, assignees: contacts.map(function(c){ return c.email; }), assignee: contacts.map(function(c){ return c.name; }).join(', '),
-    personal: contacts.length === 1, shared: contacts.length > 1, prio: 'high', due: rec.at.slice(0, 10), addedBy: 'Bid site', addedAt: rec.at, updatedAt: rec.at, done: false };
-  const hasT = function(l){ return l.some(function(t){ return t && s(t.id) === tid; }); };
-  let r2 = { ok: false }; try { r2 = await kvListUpd('gc_office_tasks', function(l){ return hasT(l) ? null : { list: l.concat([task]), check: hasT }; }); } catch (e) {}
+  const task = require('./_lib/bidask.js').task({ kind: 'planreq', id: rec.id, job: job, company: rec.company, userId: rec.userId, data: rec, contacts: contacts, at: rec.at, pid: pid, msgId: mid });   /* BIDASK */
+  const hasT = function(l){ return l.some(function(t){ return t && s(t.id) === tid && !t.done; }); };   /* BIDASK: asked again after it was answered → the row opens again */
+  let r2 = { ok: false }; try { r2 = await kvListUpd('gc_office_tasks', function(l){ return hasT(l) ? null : { list: l.filter(function(t){ return !t || s(t.id) !== tid; }).concat([task]), check: hasT }; }); } catch (e) {}
   return { msgId: r1.ok ? mid : '', todoId: r2.ok ? tid : '', pid: pid };
 }
 /* close requests (plans posted / answered / sent): the record, and each one's To-Do is done */
@@ -2875,7 +2877,7 @@ async function requestPlans(who, body, ctx){
     trade: s(body.trade).slice(0, 80) || arr([]).concat(Array.isArray(p.trades) ? p.trades : []).join(', ').slice(0, 80), needs: needs, note: note, lang: p.lang === 'es' ? 'es' : 'en',
     at: at, notifiedAt: '', status: 'open', plansAtAsk: plansCount(job, await plansOf(jobId)), via: body.via === 'portal' ? 'portal' : 'bidsite',
     history: old ? arr(old.data.history).concat([pick(old.data, ['at', 'needs', 'note', 'closedAt', 'closedHow', 'reply'])]).slice(-5) : [] };
-  const contacts = await planAskContacts(job);   /* patch SUBPLANS: the estimator only (was the PM + estimator) */
+  const contacts = await BA().contacts(job);   /* patch SUBPLANS: the estimator only (was the PM + estimator); BIDASK: nobody assigned → every Estimator, else the admins */
   rec.to = contacts.map(function(c){ return { email: c.email, name: c.name, roles: c.roles }; });
   await upsertRows([{ collection: 'planreqs', id: id, job_id: jobId, user_id: p.id, email: rec.email, data: rec }], who.email);
   const title = '📩 ' + rec.company + ' asked for ' + prAsk(rec) + ' — ' + s(job.title);
@@ -2884,7 +2886,7 @@ async function requestPlans(who, body, ctx){
     'Contact: ' + esc([rec.name, rec.phone, rec.email].filter(Boolean).join(' · ')) + (rec.trade ? ' · ' + esc(rec.trade) : ''),
     'Sent to ' + esc(contacts.map(function(c){ return c.name + ' (' + c.roles.join(', ') + ')'; }).join(', ')) + '.',
     'Answer it in the CRM: 🏗 Bid portal → 📂 Manage → 💬 Q&A (↩ Reply or ✅ Mark sent) — or add the plans / a plan link there; everyone who asked is told when they are posted.'];
-  try { const to = notOffice(contacts.map(function(c){ return c.email; }));   /* patch OFFICEMAIL: the office has the To-Do + 🔔 post */
+  try { const to = notOffice(contacts.filter(function(c){ return c.roles.indexOf('Estimator') > -1; }).map(function(c){ return c.email; }));   /* patch OFFICEMAIL: the office has the To-Do + 🔔 post */
     rec.mailed = to.length ? !!(await sendMail(to, title, mailHtml(title.replace(/^📩 /, ''), lines.filter(Boolean), { href: crmUrl(), label: 'Open the CRM' }))) : false; } catch (e) { rec.mailed = false; }
   const crm = await planReqCrm(job, rec, contacts).catch(function(){ return {}; });
   /* patch SUBFLOW: the push + staff text go through the job-message rules (🌙 staff quiet hours, 🏖 Away) — was a raw push at any hour */
@@ -3047,11 +3049,12 @@ async function sfTell(job, o){
   const notify = contacts.map(function(c){ return { id: c.crmId, e: c.email, n: c.name, why: 'mention' }; });
   const msg = { id: mid, pid: pid, authorId: 'bidsite:' + s(o.userId), authorName: s(o.company) + ' (' + via + ')', text: text, tags: contacts.map(function(c){ return c.crmId || c.email; }),
     mentions: notify.map(function(x){ return { id: x.id, e: x.e, n: x.n }; }), notify: notify, at: at, source: 'bidsite', bidJobId: s(job.id),
-    sf: { kind: o.kind, id: s(o.id), userId: s(o.userId), company: s(o.company), jobTitle: s(job.title) } };
+    sf: { kind: o.kind, id: s(o.id), userId: s(o.userId), company: s(o.company), jobTitle: s(job.title), ask: o.ask ? 1 : undefined } };
   const hasM = function(l){ return l.some(function(m){ return m && s(m.id) === mid; }); };
   let posted = false; try { posted = !!(await kvListUpd('gc_job_messages', function(l){ return hasM(l) ? null : { list: l.concat([msg]), check: hasM }; })).ok; } catch (e) {}
   let todoId = '';
-  if (o.todo) {
+  if (o.todo && o.ask) todoId = await BA().add({ kind: o.kind, id: o.id, job: job, company: o.company, userId: o.userId, data: o.ask, contacts: contacts, at: at, pid: pid, msgId: mid });   /* BIDASK: "Question from <sub> - <bid>" */
+  else if (o.todo) {
     const tid = 'sf_' + o.kind + '_' + s(o.id);
     const task = { id: tid, kind: 'subflow', sfKind: o.kind, sfId: s(o.id), label: (SF_ICON[o.kind] || '🔔') + ' ' + s(o.company) + ' ' + o.what + ' — ' + s(job.title).slice(0, 90),
       note: (words ? '“' + words.slice(0, 300) + '” · ' : '') + 'Answer: tap ↩ Reply in the job\'s 💬 Messages (desk or GrayCo Field), or 🏗 Bid portal → 📂 Manage → 💬 Q&A. It clears itself when answered.',
@@ -3153,6 +3156,13 @@ function nrJob(sfC){ return (Array.isArray(sfC) ? sfC : []).filter(function(c){ 
 async function nrRoute(kind, sfC, extra){ return require('./_lib/route.js').routeNow(kind, Object.assign({ job: nrJob(sfC), office: [process.env.SUBPORTAL_NOTIFY || OFFICE] }, extra || {})); }
 /* the contacts the 🔔 post / push go to: the routed people (the office as a contact when it is the office) */
 function nrContacts(sfC, r){ const l = (Array.isArray(sfC) ? sfC : []).filter(function(c){ return c && r.to.indexOf(low(c.email)) >= 0; }); r.to.forEach(function(e){ if (!l.some(function(c){ return low(c.email) === e; })) l.push({ email: e, name: officeBox(e) ? 'Office' : e.split('@')[0], roles: [officeBox(e) ? 'Office' : 'Routed'], crmId: '' }); }); return l; }
+/* BIDASK: the e-mail about a sub's question goes only to the bid's ASSIGNED estimator (his own 🔔 switch counts, as before); when nobody is
+   assigned the estimators have the notice and the To-Do, no e-mail */
+async function askMail(kind, sfC, ask){
+  if (ask && !sfC.some(function(c){ return c.roles.indexOf('Estimator') > -1; })) return { to: [] };
+  const r = await nrRoute(kind, sfC); if (!ask) return r;
+  const mine = sfC.map(function(c){ return low(c.email); }); return { to: r.to.filter(function(e){ return mine.indexOf(low(e)) > -1; }) };
+}
 async function notify(n){
   if (n.kind === 'job-result') return require('./_lib/bidmail.js').result(n.job, n.result);   /* patch BIDSITE3 */
   if (n.kind === 'addendum-mail') return require('./_lib/bidmail.js').addendum(n.job, n.add);
@@ -3161,6 +3171,7 @@ async function notify(n){
   if (n.kind === 'bid-review') return BRV().queue(n.bid, n.job || {});   /* patch BIDPDF2: ✅ Approvals card + To-Do for the estimator (else the office) */
   if (n.kind === 'bid-review-pdf') return BRV().pdfAdded(n.bid, n.by);
   if (n.kind === 'bid-review-gone') return BRV().closeOut(n.bid, '🗑 The sub took the bid back', s(n.by), {}, 'rejected');
+  if (n.kind === 'ask-replied') return BA().replied(n.sub, n.job, n.by);   /* BIDASK */
   if (n.kind === 'sf-done') return sfDone(n.what, n.id, n.by);   /* patch SUBFLOW */
   if (n.kind === 'crm-sitewalk') return crmSiteWalkPush(n.jobId, n.by);
   if (n.kind === 'job-assigned') return require('./_lib/jobassign.js').bidJob(n.old, n.job, n.who, { rowEmail: async function(id){ const r = await getRow('users', id); return r ? low(r.email || (r.data && r.data.email)) : ''; } });   /* patch ASSIGNNOTE */
@@ -3263,22 +3274,25 @@ async function notify(n){
   }
   if (n.kind === 'message-from-sub' && n.job) {
     const m = n.msg;
-    const sfC = await planReqContacts(n.job).catch(function(){ return []; });
+    /* BIDASK: a sub who was not awarded the job is asking about the bid → its estimator. An awarded sub's message stays with the job's PM / APM / estimator (owner 12/16) */
+    const ask = !(await BA().awarded(m.senderId, n.job.id));
+    const sfC = await (ask ? BA().contacts(n.job) : planReqContacts(n.job)).catch(function(){ return []; });
     let inCrm = false; try { inCrm = await toCrmThread(n.prof, n.job, m, sfC); } catch (e) { console.warn('[subportal] crm message', e.message); }   /* patch SUBMSG */
     /* patch SUBFLOW: the PM + estimator hear; in the CRM job's sub thread already (SUBMSG) → that post names them, only the push / text here */
-    const sfR = nrContacts(sfC, await nrRoute('sub_message', sfC, { noPrefs: true }));   /* NOTIFYROUTE: the job's PM / estimator, else the office */
-    try { if (inCrm) await sfPing(s(n.job.crmProjectId), 'SPM_' + s(inCrm), sfR, m.senderCompany + ' (bid site) on ' + s(n.job.title), '💬 ' + m.senderCompany + ': ' + m.body);
-      else await sfTell(n.job, { kind: 'message', id: m.id, userId: m.senderId, company: m.senderCompany, name: m.senderName, what: 'sent a message', body: m.body, contacts: sfR }); } catch (e) {}
-    const rtM = await nrRoute('sub_message', sfC);   /* NOTIFYROUTE */
+    const sfR = ask ? sfC : nrContacts(sfC, await nrRoute('sub_message', sfC, { noPrefs: true }));   /* NOTIFYROUTE: the job's PM / estimator, else the office */
+    try { if (inCrm) { await sfPing(s(n.job.crmProjectId), 'SPM_' + s(inCrm), sfR, m.senderCompany + ' (bid site) on ' + s(n.job.title), '💬 ' + m.senderCompany + ': ' + m.body);
+        if (ask) await BA().add({ kind: 'message', id: m.id, job: n.job, company: m.senderCompany, userId: m.senderId, data: m, contacts: sfR, at: m.at, pid: s(n.job.crmProjectId) }); }
+      else await sfTell(n.job, { kind: 'message', id: m.id, userId: m.senderId, company: m.senderCompany, name: m.senderName, what: 'sent a message', body: m.body, contacts: sfR, todo: ask, ask: ask ? m : null }); } catch (e) {}
+    const rtM = await askMail('sub_message', sfC, ask); if (ask && !rtM.to.length) return true;   /* NOTIFYROUTE */
     return sendMail(rtM.to, 'Message from ' + m.senderCompany + ' — ' + s(n.job.title),
       mailHtml('New message on ' + s(n.job.title), ['<b>' + esc(m.senderCompany) + '</b> (' + esc(m.senderName) + ') wrote:', esc(m.body.slice(0, 1500)).replace(/\n/g, '<br>')],
         { href: portalLink(), label: 'Reply in the portal' }));
   }
   if (n.kind === 'new-question' && n.job) {
     const q = n.q;
-    const sfC = await planReqContacts(n.job).catch(function(){ return []; });   /* patch SUBFLOW: 🔔 + push / text + a To-Do for the PM + estimator */
-    try { await sfTell(n.job, { kind: 'question', id: q.id, userId: q.userId, company: q.userCompany, name: q.userName, via: q.via === 'portal' ? 'sub portal' : 'bid site', what: 'asked a question', body: q.body, todo: true, contacts: nrContacts(sfC, await nrRoute('sub_question', sfC, { noPrefs: true })) }); } catch (e) {}
-    const rtQ2 = await nrRoute('sub_question', sfC);   /* NOTIFYROUTE (owner 12/9, decision 2): the job's PM / estimator, else the office — no Owners add-on */
+    const sfC = await BA().contacts(n.job).catch(function(){ return []; });   /* patch SUBFLOW: 🔔 + push / text + a To-Do · BIDASK: for the bid's estimator (not the PM, not the office) */
+    try { await sfTell(n.job, { kind: 'question', id: q.id, userId: q.userId, company: q.userCompany, name: q.userName, via: q.via === 'portal' ? 'sub portal' : 'bid site', what: 'asked a question', body: q.body, todo: true, ask: q, contacts: sfC }); } catch (e) {}
+    const rtQ2 = await askMail('sub_question', sfC, true); if (!rtQ2.to.length) return true;
     return sendMail(rtQ2.to,
       'Bid question — ' + s(n.job.title) + ' — ' + q.userCompany,
       mailHtml('New question on ' + s(n.job.title), ['<b>' + esc(q.userCompany) + '</b> (' + esc(q.userName) + ') asked:', esc(q.body.slice(0, 1500)).replace(/\n/g, '<br>'),
@@ -4243,7 +4257,7 @@ async function matReq(who, body, ctx){
   await upsertRows([rowFor('matreqs', rec)], who.email);
   /* patch SUBFLOW: the job's PM (+ estimator) hear through the job-message rules — a bid job with no PM e-mail of its own uses the CRM job's PM
      (was: a raw push to the bid job's PM e-mail only, so most requests told nobody) */
-  try { await sfTell(job, { kind: 'matreq', id: rec.id, userId: me, company: rec.userCompany, name: rec.userName, what: 'asked for material: ' + qty + ' ' + (rec.unit ? rec.unit + ' ' : '') + item, body: reason, hint: 'Approve or decline it in ✅ Approvals.' }); } catch (e) {}
+  try { await sfTell(job, { kind: 'matreq', id: rec.id, userId: me, company: rec.userCompany, name: rec.userName, what: 'asked for material: ' + qty + ' ' + (rec.unit ? rec.unit + ' ' : '') + item, body: reason, hint: rec.awarded ? 'Approve or decline it in ✅ Approvals.' : 'Answer it in 🏗 Bid portal → 📂 Manage → 💬 Q&A.', todo: !rec.awarded, ask: rec.awarded ? null : rec, contacts: rec.awarded ? undefined : await BA().contacts(job) });   /* BIDASK */ } catch (e) {}
   return { ok: true, request: mrView(rec) };
 }
 /* the job's PM (the bid job's PM e-mail, else its PM profile's) */
@@ -4265,19 +4279,20 @@ async function matReqsOpen(){
 async function matReqDecide(by, b){
   const r = await getRow('matreqs', s(b.id)); if (!r) throw Fail(404, 'No such material request.');
   const d = Object.assign({}, r.data), jr = await getRow('jobs', s(d.jobId)), job = jr ? jr.data : {};
-  if (!by.admin && low(by.email) !== await jobPmEmail(job)) throw Fail(403, 'Only the job\'s PM or an admin answers a material request.');
+  const mayAsk = !d.awarded && (by.estimator || (await BA().contacts(job)).some(function(c){ return c.email === low(by.email); }));   /* BIDASK: a bidder's request is the estimator's */
+  if (!by.admin && !mayAsk && low(by.email) !== await jobPmEmail(job)) throw Fail(403, 'Only the job\'s PM or an admin answers a material request.');
   if (d.status !== 'pending') return { ok: true, already: d.status, request: d };
   const at = new Date().toISOString();
   if (s(b.act) === 'decline') {
     const note = s(b.note).slice(0, 1000); if (!note) throw Fail(400, 'Add a note for the sub (why not).');
     Object.assign(d, { status: 'declined', answer: note, decidedAt: at, decidedBy: low(by.email), decidedByName: s(by.name) });
-    await upsertRows([rowFor('matreqs', d)], low(by.email));
+    await upsertRows([rowFor('matreqs', d)], low(by.email)); await sfDone('matreq', d.id, by.email);
     return { ok: true, request: d };
   }
   if (s(b.act) !== 'approve') throw Fail(400, 'Approve or decline?');
   const po = await mrToPo(d, job);
   Object.assign(d, { status: 'approved', answer: s(b.note).slice(0, 1000) || 'Approved — GrayCo is ordering it.', decidedAt: at, decidedBy: low(by.email), decidedByName: s(by.name), poId: po.id || '', poNo: po.poNo || '' });
-  await upsertRows([rowFor('matreqs', d)], low(by.email));
+  await upsertRows([rowFor('matreqs', d)], low(by.email)); await sfDone('matreq', d.id, by.email);   /* BIDASK */
   if (!po.id) { try { await officeTodo('matreq_' + d.id, '🧱 Order material for ' + (s(job.title) || 'a bid job'), d.userCompany + ' asked for ' + d.qty + ' ' + (d.unit ? d.unit + ' ' : '') + d.item + ' (approved by ' + (s(by.name) || by.email) + '). The bid job is not linked to a CRM job — add it to a supplier PO by hand.'); } catch (e) {} }
   return { ok: true, request: d, po: po };
 }
@@ -5421,6 +5436,7 @@ exports._hub.tkStaffView = tkStaffView;   /* patch SUBTKVIEW */
 exports._hub.clientError = function(body, event, whoId){ return clientError(body, event, whoId); };
 exports._hub.linkState = function(who, body, ctx){ return linkState(who, body, ctx); };   /* patch DLFIX-DRIVE: the GrayCo portal's Drive links */   /* patch DLFIX: the GrayCo portal's failed downloads → the same error log + digest (kind 'download') */
 exports._hub.whoAmI = whoAmI;   /* patch SUBREVIEW: the portal's "open signed in" from the bid site checks the same sign-in rules */
+exports._hub.bidask = BA;   /* BIDASK */
 exports._hub.subReplyIn = subReplyIn;   /* patch SUBREPLY */
 exports._hub.pendingBidder = pendingBidder;   /* patch PORTALOPEN */
 exports._hub.tradeFit = tradeFit; exports._hub.jobTrades = jobTrades;   /* patch TRADEVIS */
