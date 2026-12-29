@@ -14,6 +14,7 @@
      exact  = the same kind with the same strong keys (below). Money records (invoice, bill, expense, payment, po, co) are exact only
               when EVERY money field both carry is identical to the cent; one that differs makes it "likely".
      likely = some strong keys agree but something differs → a "Possible duplicate" card for the office (never merged by itself).
+              Never for a lead (patch LEADDUP, 3b): exact, or none (maybe: true = a quiet line on the lead, no card).
      A pair a person said "Not a duplicate" to (opts.notDup[pairKey]) is always 'none'.
    merge(kind, keep, dup, { by, at, why }) → { ok, kept, archived } — the OLDER record id is kept; notes / history / attachments are
      unioned; per field the newest value wins (an empty value never wipes one); the other is ARCHIVED "merged into <id>" (never
@@ -198,15 +199,13 @@ var RULES = {
     if (ja !== jb && !placeholder(ja) && !placeholder(jb) && ja.indexOf(jb) < 0 && jb.indexOf(ja) < 0) differs.push('job name');
     return differs.length ? res('likely', ['customer', 'address'], differs) : res('exact', ['customer', 'address']);
   },
-  lead: function(a, b){
+  lead: function(a, b, opts){   /* patch LEADDUP: decided, never asked: 'exact' or 'none' (maybe: true = a quiet line on the lead) */
     if (overlap(extIds(a), extIds(b))) return res('exact', ['lead id']);
     if (!open(a) || !open(b)) return res('none');
-    var ph = overlap(phones(a), phones(b)), em = overlap(emails(a), emails(b)), ad = addrCmp(addrOf(a), addrOf(b)), na = custName(a), nb = custName(b);
-    var nameOk = !na || !nb || na === nb || na.split(' ').pop() === nb.split(' ').pop();
-    if ((ph || em) && ad !== 'diff' && nameOk) return res('exact', [ph ? 'phone' : 'e-mail'].concat(ad === 'same' ? ['address'] : []));
-    if ((ph || em) && (ad === 'diff' || !nameOk)) return res('likely', [ph ? 'phone' : 'e-mail'], [ad === 'diff' ? 'address' : 'name']);
-    if (na && na === nb && ad === 'same') return res('likely', ['name', 'address'], ['phone / e-mail']);
-    return res('none');
+    var v = leadPair(a, b, opts && opts.shared);
+    if (v.v === 'same') return res('exact', v.same);
+    var o = res('none', v.same, v.differs); if (v.v === 'maybe') { o.maybe = true; o.why = v.why; } if (v.apart) o.apart = true;
+    return o;
   },
   customer: function(a, b){
     if (overlap(extIds(a), extIds(b))) return res('exact', ['import id']);
@@ -285,6 +284,153 @@ var RULES = {
     return md.length ? res('likely', ['job', key], md) : res('exact', ['job', key, 'amount']);
   }
 };
+/* ═════════ 3b. LEADS (patch LEADDUP) ═════════ */
+/* owner: "it's either a duplicate or it's not"; "Match by address, recent customer, name of job, PO". One contractor sends us many bids:
+   the sender's e-mail, phone or company never makes two BIDS one lead. The project decides (bid number, project name, address, due).
+   A homeowner is the same lead by phone / e-mail with the same address, or the same person when one of them has no address.
+   leadPair(a, b, shared) → { v: 'same' | 'two' | 'maybe', same, differs, why, apart }   apart = something says they ARE two
+   shared = sharedOf(leads): e-mails / phones on 3+ different projects or addresses. They are never an identity. */
+var LDUE = 5;
+var ROBOTBOX = /^(no-?_?reply|do-?_?not-?_?reply|notifications?|mailer-daemon|postmaster|bounces?|alerts?|messages?-?noreply)([+._-].*)?$/;
+var BIDSITE = /(^|\.)(planhub|buildingconnected|constructconnect|isqft|bidclerk|dodge|dodgeconstruction|construction|bidnet|bidnetdirect|procore|procoretech|smartbid|smartbidnet|pipelinesuite|autodesk|demandstar|bonfirehub|publicpurchase|vendorregistry|ionwave|planetbids|questcdn|thebluebook|bidexpress|bidsync|periscopeholdings|sam|bidplanroom|bidboard)\.[a-z.]+$/;
+var OURS = /(^|\.)grayco[a-z-]*\.(com|net|org)$/;
+var MAILFREE = /^(gmail|yahoo|ymail|outlook|hotmail|live|msn|aol|icloud|me|comcast|att|bellsouth|sbcglobal|verizon|proton|protonmail)\./;
+var BIDSRC = /\bbids?\b|bid[- ]?(invite|invitation|board|site|scan|room)|invitation|buildingconnected|planhub|plan ?room|constructconnect|isqft|dodge|permit|procurement|sam\.gov|\bcounty\b|city of|state of|\bschools?\b|airport|government|multi-?family/i;
+var LGEN = {}; ('the a an of for and at to in on with by project job bid new building school church center office renovation addition construction phase improvement repair roof roofing reroof replacement tenant finish buildout remodel facility '
+  + 'maintenance shop apartment fire park store retail restaurant clinic hospital medical high middle elementary county city state university college campus hall station warehouse plant north south east west upgrade expansion shell core '
+  + 'space suite unit interior exterior general existing complex service hvac plumbing electrical mechanical painting drywall flooring concrete demolition sitework paving package area lot section part house home residence kitchen bath work').split(' ').forEach(function(x){ LGEN[x] = 1; });
+var LABB = { bldg: 'building', ctr: 'center', centre: 'center', elem: 'elementary', sch: 'school', hosp: 'hospital', med: 'medical', reno: 'renovation', renovate: 'renovation', ofc: 'office', univ: 'university', ph: 'phase', pkg: 'package', bp: 'package', apt: 'apartment', facilitie: 'facility' };
+var LPRE = /^\s*(((re|fw|fwd)\s*:|(reminder(\s*to\s*bid)?|bid\s*reminder|invitation\s*to\s*bid|bid\s*invitation|invite\s*to\s*bid|bid\s*invite|you('|’)?re\s*invited\s*to\s*bid(\s*on)?|itb|ifb|rfp|rfq|request\s*for\s*(bids?|proposals?|quotes?)|addendum\s*(no\.?|#)?\s*\d*)\s*(:|-|–|—|\|))\s*)+/i;
+var NOBODY = /^(new|missed|unknown|wireless|google|lsa|website|web|phone|text|voice ?mail|anonymous|private|restricted|unavailable|no)\b.*\b(caller|call|lead|name|message|customer|user|number|lsa)\b|^(anonymous|private|restricted|unavailable|unknown|voice ?mail|no name|not given|lead|website|google|lsa)$/;
+function xf(r, k){ var v = r[k]; if (v == null || s(v) === '') v = (isObj(r.leadExtra) ? r.leadExtra : {})[k]; return v == null || typeof v === 'object' ? '' : s(v); }
+/* a person's name ('' = none, a placeholder, or an address standing in for one) */
+function personOf(r){
+  var c = isObj(r.contact) ? r.contact : {}, L = [c.name, r.contactName, r.clientName, r.customerName, r.client, r.customer, r.fullName, r.name, r.title];
+  for (var i = 0; i < L.length; i++) { if (typeof L[i] !== 'string' || !s(L[i]) || addr(L[i])) continue; var n = name(L[i]); if (n && !NOBODY.test(n) && !/^[\d\s]+$/.test(n)) return n; }
+  return '';
+}
+/* the same person: the same words, or one name inside the other / a short first name. The last word alone ("Sample") never is */
+function samePerson(a, b){
+  if (!a || !b) return false; if (a === b) return true;
+  var x = a.split(' '), y = b.split(' '), sm = x.length <= y.length ? x : y, bg = sm === x ? y : x;
+  if (sm.every(function(w){ return bg.indexOf(w) >= 0; }) && !(sm.length === 1 && sm[0] === bg[bg.length - 1])) return true;
+  return x.length > 1 && y.length > 1 && x[x.length - 1] === y[y.length - 1] && (x[0].indexOf(y[0]) === 0 || y[0].indexOf(x[0]) === 0);
+}
+function bidNoOf(r){ return s(first(r, ['bidNumber', 'bidNo', 'solicitation'])); }
+function dueDay(r){ return day(first(r, ['bidDue', 'bidDueDate'])); }
+function gcName(r){ var g = arr(r.gcs)[0]; return name(xf(r, 'gc') || xf(r, 'dueToCompany') || (g && g.name) || xf(r, 'generalContractor') || xf(r, 'company')); }
+/* a bid / commercial / permit / multi-family lead: the project decides, not the person */
+function isBid(r){
+  if (bidNoOf(r) || dueDay(r) || xf(r, 'gc') || xf(r, 'dueToCompany') || s(r.bidRole) || arr(r.gcs).length || r.isBid === true || s(r.permitKey) || xf(r, 'projectName')) return true;
+  if (/^(invitation|public_bid|permit)$/.test(low(r.sourceKind)) || BIDSRC.test(s(r.source))) return true;
+  if (/google\s*lsa|local\s*services/i.test(s(r.source)) || (xf(r, 'websiteType') && xf(r, 'websiteType') !== 'commercial')) return false;
+  return r.isCommercial === true || /commercial|industrial|government|multi|permit|\bbid\b/i.test([r.type, r.leadKind, r.category, xf(r, 'websiteType')].filter(function(v){ return typeof v === 'string'; }).join(' '));
+}
+/* the project's name; the company or the person is not one */
+function projOf(r){
+  var p = xf(r, 'projectName') || xf(r, 'projectTitle') || xf(r, 'project') || xf(r, 'websiteProject'), c = isObj(r.contact) ? r.contact : {};
+  if (!p) { p = s(r.name || r.title); var n = name(p); if (!n || NOBODY.test(n) || [c.name, r.contactName, r.client, r.customer, r.gc, xf(r, 'company'), r.dueToCompany].some(function(v){ return typeof v === 'string' && s(v) && name(v) === n; })) return ''; }
+  p = p.replace(LPRE, ''); return p;
+}
+function projWords(t){
+  var seen = {}, out = []; text(s(t).replace(/['’]/g, '')).split(' ').forEach(function(w){ if (w.length > 3 && !/ss$/.test(w)) w = w.replace(/ies$/, 'y').replace(/s$/, ''); w = LABB[w] || w; if (!w || /^(the|a|an|of|for|and|at|to|in|on|project|job)$/.test(w) || seen[w]) return; seen[w] = 1; out.push(w); });
+  return out;
+}
+/* the numbers in a name tell jobs apart: "Phase 1" / "Phase 2", "Station 4" / "Station 5" */
+function projMarks(t){
+  var out = {}, x = text(t).replace(/\b(phase|ph|area|building|bldg|package|pkg|bp|lot|unit|section|part|tower|wing)\s+(no |number )?([ivx]{1,4}|[a-h])\b/g, function(m, k, n, v){ out[{ i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8 }[v] || v] = 1; return ' '; });
+  (x.match(/\b\d+[a-z]?\b/g) || []).forEach(function(n){ out[n.replace(/^0+(?=\d)/, '')] = 1; });
+  return Object.keys(out);
+}
+var LPART = /\b(phase|ph|area|building|bldg|package|pkg|bp|lot|unit|section|part|tower|wing) (no |number )?(\d{1,3}|[ivx]{1,4}|[a-h])\b/;
+function inside(a, b){ return a.every(function(x){ return b.indexOf(x) >= 0; }); }
+/* → 'same' | 'like' (one name holds the other) | 'near' (a real word in common) | 'diff' | '' (a name is missing); generic = only common words */
+function projCmp(a, b){
+  var ta = projOf(a), tb = projOf(b), A = projWords(ta), B = projWords(tb), real = function(w){ return w.length > 2 && !LGEN[w] && !/^\d+$/.test(w); };
+  if (!A.length || !B.length) return { v: '' };
+  var ma = projMarks(ta), mb = projMarks(tb); if (ma.length && mb.length && !inside(ma, mb) && !inside(mb, ma)) return { v: 'diff', num: true };
+  if (A.length === B.length && inside(A, B)) return { v: ma.length === mb.length ? 'same' : 'like', generic: !A.some(real) };
+  var both = A.filter(function(w){ return B.indexOf(w) >= 0; }), ra = A.filter(function(w){ return B.indexOf(w) < 0 && real(w); }), rb = B.filter(function(w){ return A.indexOf(w) < 0 && real(w); }), sh = both.some(real);
+  if (sh && (!ra.length || !rb.length)) return { v: 'like', part: LPART.test(text(ta)) !== LPART.test(text(tb)) };   /* part: only one of them names a phase / area / package */
+  return { v: sh ? 'near' : 'diff' };
+}
+function cityName(r){ var c = low(r.city); if (!c) { var m = /,\s*([^,\d][^,]*?),\s*[a-z]{2}\b[^,]*$/i.exec(s(r.address)); c = m ? low(m[1]) : ''; } return c.replace(/[^a-z ]+/g, ' ').replace(/\s+/g, ' ').trim(); }
+/* the site: 'same' | 'diff' | 'unsure' (a unit on one side only, or words we cannot read) | '' (one has none) */
+function siteCmp(a, b){
+  var x = addrOf(a), y = addrOf(b), raw = function(r){ var t = text(first(r, ['address', 'siteAddress', 'jobAddress', 'street', 'addr'])); return /\d/.test(t.replace(/\b\d{5}\b/g, '')) || / (at|near|and) /.test(' ' + t + ' ') ? t : ''; };
+  if (x && y) { var c = addrCmp(x, y); return c === 'diff' && !!x.unit !== !!y.unit && addrCmp(Object.assign({}, x, { unit: '' }), Object.assign({}, y, { unit: '' })) === 'same' ? 'unsure' : c; }
+  var ra = raw(a), rb = raw(b); if (!ra || !rb) return ''; return ra === rb ? 'same' : 'unsure';
+}
+function identity(v, shared, kind){
+  if (kind === 'e') { var i = v.lastIndexOf('@'), d = v.slice(i + 1); if (ROBOTBOX.test(v.slice(0, i)) || BIDSITE.test(d) || OURS.test(d)) return false; }
+  return !(shared && shared[kind + ':' + v]);
+}
+function meets(a, b, shared, kind){ var x = kind === 'e' ? emails(a) : phones(a), y = kind === 'e' ? emails(b) : phones(b); return x.some(function(v){ return y.indexOf(v) >= 0 && identity(v, shared, kind); }); }
+/* the same project, but from another contractor: two GCs on one project is the Lead Inbox's own list (BIDMERGE), never a silent join here */
+function otherGc(a, b){
+  var x = gcName(a), y = gcName(b); if (x && y) return !(x === y || (' ' + x + ' ').indexOf(' ' + y + ' ') >= 0 || (' ' + y + ' ').indexOf(' ' + x + ' ') >= 0);
+  var ea = emails(a).filter(function(v){ return identity(v, null, 'e'); }), eb = emails(b).filter(function(v){ return identity(v, null, 'e'); });
+  if (!ea.length || !eb.length || overlap(ea, eb)) return false;
+  var dom = function(l){ return l.map(function(v){ return v.slice(v.lastIndexOf('@') + 1); }).filter(function(d){ return !MAILFREE.test(d); }); };
+  return !overlap(dom(ea), dom(eb));
+}
+function lv(v, same, differs, why, apart){ return { v: v, same: same || [], differs: differs || [], why: s(why), apart: !!apart }; }
+function leadPair(a, b, shared){
+  if (overlap(extIds(a), extIds(b))) return lv('same', ['lead id']);
+  var ph = meets(a, b, shared, 'p'), em = meets(a, b, shared, 'e'), site = siteCmp(a, b), by = ph ? 'phone' : 'e-mail';
+  if (isBid(a) || isBid(b)) {
+    if (!isBid(a) || !isBid(b)) return (ph || em) && site !== 'diff' ? lv('maybe', [by], [], 'the same ' + by) : lv('two', [], [site === 'diff' ? 'address' : 'project'], '', site === 'diff');
+    var P = projCmp(a, b), na = ref(bidNoOf(a)), nb = ref(bidNoOf(b)), full = function(raw, n){ return n.length >= 5 && /\d/.test(n) && !/^\s*(bp|pkg|package|bid\s*package|div|division|csi|opp|trade)\b/i.test(raw); };
+    var fa = full(bidNoOf(a), na), fb = full(bidNoOf(b), nb), noSame = fa && fb && na === nb, da = dueDay(a), db = dueDay(b);
+    var gap = da && db ? Math.abs(ms(da) - ms(db)) / 864e5 : null, late = gap != null && gap > LDUE, weak = !!(na && nb && na !== nb);
+    if (fa && fb && na !== nb) return lv('two', [], ['bid number'], '', true);
+    if (site === 'diff') return lv('two', [], ['address'], '', true);
+    var ca = cityName(a), cb = cityName(b); if (ca && cb && ca !== cb && (' ' + ca).slice(-cb.length - 1) !== ' ' + cb && (' ' + cb).slice(-ca.length - 1) !== ' ' + ca) return lv('two', [], ['city'], '', true);
+    if (gap != null && gap > (noSame ? 30 : 60)) return lv('two', [], ['bid due'], '', true);
+    var out = null;
+    if (noSame) out = (P.v === 'diff' || P.v === 'near') && site !== 'same' ? lv('maybe', ['bid number'], ['project name'], 'the same bid number') : lv('same', ['bid number']);
+    else if (P.v === 'diff' || P.v === 'near') return P.v === 'near' && site === 'same' ? lv('maybe', ['address'], ['project name'], 'the same address') : lv('two', [], ['project name'], '', true);
+    else if (!P.v) out = site === 'same' && (ph || em) && !late && !projOf(a) && !projOf(b) ? lv('same', [by, 'address']) : site === 'same' ? lv('maybe', ['address'], [], 'the same address') : (ph || em) ? lv('maybe', [by], [], 'the same ' + by) : lv('two', [], ['project name']);
+    else if (P.v === 'same') out = late ? lv('maybe', ['project name'], ['bid due'], 'the same project name, another due date') : site === 'unsure' || (P.generic && site !== 'same' && gap == null) ? lv('maybe', ['project name'], [], 'the same project name') : lv('same', ['project name'].concat(site === 'same' ? ['address'] : []));
+    else out = site === 'same' && !late && !P.part ? lv('same', ['address', 'project name']) : lv('maybe', ['project name'], [], 'nearly the same project name');
+    if (out.v === 'same' && weak) return lv('maybe', out.same, ['bid package'], 'the same project, another package');
+    if (out.v === 'same' && otherGc(a, b)) return lv('maybe', out.same, ['contractor'], 'the same project from another contractor');
+    return out;
+  }
+  var pa = personOf(a), pb = personOf(b), who = samePerson(pa, pb);
+  if (site === 'diff') return lv('two', [], ['address'], '', true);
+  if (ph || em) {
+    if (site === 'same') return lv('same', [by, 'address']);
+    if (site === 'unsure') return lv('maybe', [by], ['address'], 'the same ' + by);
+    if (who || ((!pa || !pb) && ph)) return lv('same', [by]);
+    return lv('maybe', [by], ['name'], 'the same ' + by);
+  }
+  /* a landlord's phone is on many addresses: the person and the address decide */
+  if (site === 'same' && who) return overlap(phones(a), phones(b)) || overlap(emails(a), emails(b)) ? lv('same', ['name', 'address']) : lv('maybe', ['name', 'address'], ['phone / e-mail'], 'the same name and address');
+  return lv('two', [], ['phone / e-mail']);
+}
+/* the e-mails / phones on 3 or more different projects or addresses → { 'e:…': n, 'p:…': n } */
+var SH = typeof WeakMap === 'function' ? new WeakMap() : null;
+function sharedOf(list){
+  var m0 = SH && Array.isArray(list) ? SH.get(list) : null; if (m0 && m0.n === list.length) return m0.v;
+  var m = {}, out = {};
+  arr(list).forEach(function(r){
+    if (r.deleted === true || r._deleted === true) return;
+    var e = emails(r), p = phones(r); if (!e.length && !p.length) return;
+    var a = addrOf(r), k = isBid(r) ? projWords(projOf(r)).slice().sort().join(' ') : ''; k = k ? 'j:' + k : a ? 'a:' + a.num + ' ' + a.name : ''; if (!k) return;
+    e.map(function(x){ return 'e:' + x; }).concat(p.map(function(x){ return 'p:' + x; })).forEach(function(i){ (m[i] = m[i] || {})[k] = 1; });
+  });
+  Object.keys(m).forEach(function(i){ var n = Object.keys(m[i]).length; if (n >= 3) out[i] = n; });
+  if (SH && Array.isArray(list)) SH.set(list, { n: list.length, v: out });
+  return out;
+}
+/* sure = the same lead AND not also the same as a third open lead that is another one ("Pat, no address" fits both of Pat's houses) */
+function leadSure(a, b, list, opts){
+  opts = Object.assign({}, opts || {}); opts.shared = opts.shared || sharedOf(list);
+  if (compare('lead', a, b, opts).outcome !== 'exact') return false;
+  var ids = {}; ids[s(a.id)] = 1; ids[s(b.id)] = 1;
+  return !arr(list).some(function(x){ if (ids[s(x.id)] || !live(x) || !open(x)) return false; var p = RULES.lead(a, x, opts), q = RULES.lead(b, x, opts); return (p.outcome === 'exact' && q.apart) || (q.outcome === 'exact' && p.apart); });
+}
 function moneyRule(a, b, kind){
   if (kind === 'invoice' && (arr0(a.notCopyOf).indexOf(s(b.id)) >= 0 || arr0(b.notCopyOf).indexOf(s(a.id)) >= 0)) return res('none');   /* patch INVVOID: a person said these are two invoices */
   var md = moneyDiff(a, b, kind);
@@ -330,22 +476,25 @@ function compare(kind, a, b, opts){
   if (!a || !b || a === b || (s(a.id) && s(a.id) === s(b.id))) return res('none');
   var R = RULES[kind]; if (!R) return res('none');
   if (notDupOf(opts, kind, a, b)) return res('none');
-  if (a._dupOk === true || b._dupOk === true) { var r0 = R(a, b); return r0.outcome === 'exact' ? res('likely', r0.same, ['kept apart by a person']) : r0; }
-  return R(a, b);
+  if (a._dupOk === true || b._dupOk === true) { var r0 = R(a, b, opts); if (kind === 'lead') return res('none'); return r0.outcome === 'exact' ? res('likely', r0.same, ['kept apart by a person']) : r0; }
+  return R(a, b, opts);
 }
 /* the cheap bucket a record falls in (only records in the same bucket are compared — the sweep is not n²) */
 function bucket(kind, r){
-  if (kind === 'job' || kind === 'lead' || kind === 'customer') { var a = addrOf(r); return [a ? 'a:' + a.num + ' ' + a.name : ''].concat(phones(r).map(function(p){ return 'p:' + p; }), emails(r).map(function(e){ return 'e:' + e; }), extIds(r).map(function(x){ return 'x:' + x; }), custName(r) ? ['n:' + custName(r)] : []).filter(Boolean); }
+  if (kind === 'job' || kind === 'lead' || kind === 'customer') { var a = addrOf(r); return [a ? 'a:' + a.num + ' ' + a.name : ''].concat(kind === 'lead' ? leadBucket(r) : [], phones(r).map(function(p){ return 'p:' + p; }), emails(r).map(function(e){ return 'e:' + e; }), extIds(r).map(function(x){ return 'x:' + x; }), custName(r) ? ['n:' + custName(r)] : []).filter(Boolean); }
   if (kind === 'document' || kind === 'photo') return [hashOf(r) ? 'h:' + hashOf(r) : 'n:' + pidOf(r) + ':' + text(r.name || r.fileName)];
   if (kind === 'schedule') return ['d:' + pidOf(r) + ':' + day(first(r, ['date', 'start', 'startDate']))];
   if (kind === 'po' || kind === 'co') return ['j:' + pidOf(r)];
   var nb = (kind === 'invoice' || kind === 'bill') ? ref(first(r, ['invNum', 'number', 'invoiceNumber', 'num', 'qbNum', 'billNo'])) : '';
   return ['m:' + amtOf(r)].concat(nb ? ['n:' + nb] : [], extIds(r).map(function(x){ return 'x:' + x; }));
 }
+/* leads: the project's name (its first real word) and the bid number too */
+function leadBucket(r){ if (!isBid(r)) return []; var n = ref(bidNoOf(r)), w = projWords(projOf(r)), d = w.filter(function(x){ return x.length > 2 && !LGEN[x]; }); return (n ? ['b:' + n] : []).concat((d.length ? d : w.length ? [w.slice().sort().join(' ')] : []).slice(0, 6).map(function(x){ return 'j:' + x; })); }
 /* the buckets of a record, remembered per record object (the create-time check compares one new record with the whole list) */
 var BK = typeof WeakMap === 'function' ? new WeakMap() : null;
 function bucketsOf(kind, r){ if (!BK) return bucket(kind, r); var m = BK.get(r); if (m && m.k === kind) return m.b; var b = bucket(kind, r); BK.set(r, { k: kind, b: b }); return b; }
 function findDup(kind, rec, list, opts){
+  if (kind === 'lead') { opts = Object.assign({}, opts || {}); if (!opts.shared) opts.shared = sharedOf(arr(list).concat(arr(list).indexOf(rec) < 0 ? [rec] : [])); }
   var best = null, mine = {}; bucket(kind, rec).forEach(function(k){ mine[k] = 1; });
   arr(list).forEach(function(x){
     if (x === rec || !live(x) || (s(x.id) && s(x.id) === s(rec.id))) return;
@@ -354,6 +503,7 @@ function findDup(kind, rec, list, opts){
     if (c.outcome === 'exact' && (!best || best.outcome !== 'exact' || born(x) < born(best.rec))) best = { outcome: 'exact', rec: x, same: c.same, differs: c.differs };
     else if (c.outcome === 'likely' && !best) best = { outcome: 'likely', rec: x, same: c.same, differs: c.differs };
   });
+  if (kind === 'lead' && best && !leadSure(best.rec, rec, list, opts)) best = null;   /* fits two different leads: not sure, both stay */
   return best || { outcome: 'none', rec: null, same: [], differs: [] };
 }
 
@@ -369,6 +519,11 @@ function keyOfItem(x){ return isObj(x) ? (s(x.id) || s(x.url) || s(x.ref) || JSO
 function unionArr(a, b){ var out = [], seen = {}; arr0(a).concat(arr0(b)).forEach(function(x){ var k = keyOfItem(x); if (seen[k]) return; seen[k] = 1; out.push(x); }); return out; }
 function arr0(v){ return Array.isArray(v) ? v : (v == null || v === '' ? [] : [v]); }
 function unionText(a, b){ a = s(a); b = s(b); if (!a) return b; if (!b || a.indexOf(b) >= 0) return a; if (b.indexOf(a) >= 0) return b; return a + '\n' + b; }
+/* a newer "New caller" never renames Pat Sample, and a second message never sets a lead we work on back to New */
+function leadStays(k, kv, dv){
+  if (/^(name|title|contactName|clientName|client)$/.test(k)) { var n = name(dv); return !n || NOBODY.test(n) || !!addr(dv) && !addr(kv); }
+  return /^(stage|status|inboxState|bidStatus)$/.test(k) && /^(new( lead)?|open|reviewing)$/i.test(s(dv));
+}
 function merge(kind, keep, dup, o){
   o = o || {};
   if (!keep || !dup) return { ok: false, reason: 'missing record' };
@@ -379,6 +534,7 @@ function merge(kind, keep, dup, o){
   Object.keys(dup).forEach(function(k){
     if (SKIP[k]) return;
     var kv = keep[k], dv = dup[k];
+    if (kind === 'lead' && !empty(kv) && newer === dup && leadStays(k, kv, dv)) return;   /* patch LEADDUP */
     if (UNION.test(k) || (Array.isArray(kv) && Array.isArray(dv))) {
       var u = (typeof kv === 'string' && typeof dv === 'string') ? unionText(kv, dv) : (typeof kv === 'string' || typeof dv === 'string') && !Array.isArray(kv) && !Array.isArray(dv) ? unionText(kv, dv) : unionArr(kv, dv);
       if (JSON.stringify(u) !== JSON.stringify(kv)) { kept[k] = u; moved.push(k); }
@@ -390,6 +546,7 @@ function merge(kind, keep, dup, o){
     if (newer === dup && JSON.stringify(kv) !== JSON.stringify(dv)) { kept[k] = dv; moved.push(k); }   /* the newest value per field */
   });
   var entry = { id: s(dup.id), at: at, by: by, why: why, fields: moved.slice(0, 40) };
+  if (kind === 'lead') { var was = {}; moved.forEach(function(k){ was[k] = keep[k] === undefined ? null : keep[k]; }); if (JSON.stringify(was).length < 40000) entry.was = was; }   /* patch LEADDUP: what the kept lead said before, so the join can be taken back exactly */
   kept.mergedFrom = arr(keep.mergedFrom).filter(function(x){ return s(x.id) !== s(dup.id); }).concat([entry]).slice(-50);
   kept.log = arr0(kept.log).concat([{ at: at, by: by, what: '🔗 Merged duplicate ' + LABEL[kind] + ' ' + s(dup.id) + ' (' + why + ')' }]).slice(-200);
   kept.updatedAt = at;
@@ -459,6 +616,7 @@ function sweep(data, opts){
     var lks = KIND_LISTS[kind], seenId = {}, recs = [];
     lks.forEach(function(lk){ arr(data[lk]).forEach(function(r){ var id = s(r.id); if (!id || seenId[id] || !live(r)) return; if (kindOf(lk, r) !== kind) return; seenId[id] = 1; recs.push({ r: r, lk: lk }); }); });
     if (recs.length < 2) return;
+    var ko = opts, all = null; if (kind === 'lead') { all = arr(data.leads); ko = Object.assign({}, opts, { shared: sharedOf(all) }); }   /* patch LEADDUP */
     var B = {};
     recs.forEach(function(x){ bucket(kind, x.r).forEach(function(k){ (B[k] = B[k] || []).push(x); }); });
     var done = {};
@@ -467,7 +625,7 @@ function sweep(data, opts){
       for (var i = 0; i < g.length; i++) for (var j = i + 1; j < g.length; j++) {
         var a = g[i], b = g[j], pk = pairKey(kind, a.r, b.r); if (done[pk]) continue; done[pk] = 1;
         if (gone[kind + ':' + s(a.r.id)] || gone[kind + ':' + s(b.r.id)]) continue;
-        var c = compare(kind, a.r, b.r, opts);
+        var c = compare(kind, a.r, b.r, ko); if (all && c.outcome === 'exact' && !leadSure(a.r, b.r, all, ko)) continue;
         if (c.outcome === 'exact') { var kp = keeperOf(a.r, b.r), kx = kp[0] === a.r ? a : b, dx = kx === a ? b : a; gone[kind + ':' + s(dx.r.id)] = 1;
           merges.push({ kind: kind, listKey: kx.lk, dupListKey: dx.lk, keepId: s(kx.r.id), dupId: s(dx.r.id), same: c.same, money: Math.abs(amtOf(kx.r)) }); }
         else if (c.outcome === 'likely' && !carded[pk]) cards.push({ kind: kind, listKey: a.lk, a: a.r, b: b.r, same: c.same, differs: c.differs, pairKey: pk, money: Math.max(Math.abs(amtOf(a.r)), Math.abs(amtOf(b.r)), cents(a.r.contract || 0), cents(b.r.contract || 0)), title: cardTitle({ kind: kind, same: c.same, differs: c.differs }) });
@@ -492,5 +650,6 @@ function describe(kind, r){
 return { version: 1, norm: { name: name, addr: addr, addrKey: function(v){ var a = addr(v); return a ? a.key : ''; }, phone: phone, email: email, cents: cents, day: day, text: text, ref: ref, last4: last4, vendor: vendorKey },
   KIND_LISTS: KIND_LISTS, LIST_KIND: LIST_KIND, LINKS: LINKS, MONEY_KIND: MONEY_KIND, LABEL: LABEL,
   kindOf: kindOf, live: live, compare: compare, findDup: findDup, merge: merge, keeperOf: keeperOf, repoint: repoint, guard: guard, sweep: sweep,
+  leadPair: leadPair, leadSure: leadSure, sharedOf: sharedOf, isBid: isBid,   /* patch LEADDUP */
   pairKey: pairKey, cardTitle: cardTitle, describe: describe, born: born, h32: h32, _t: { extIds: extIds, moneyDiff: moneyDiff, bucket: bucket, addrCmp: addrCmp } };
 });
