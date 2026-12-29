@@ -52,6 +52,7 @@ PAGE = [
   return m;"""),
 ]
 src = open(path, encoding='utf-8').read(); b = open(blk, encoding='utf-8').read()
+if 'function actEntries(){' in src and 'function actEntries(){' in b and 'data-gcaway-again' in src: print('already patched'); sys.exit(0)
 def rep(t, o, n, what):
     if n in t: return t
     if t.count(o) != 1: sys.exit('FINDAWAY: %s found %d times' % (what, t.count(o)))
