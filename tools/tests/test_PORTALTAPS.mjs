@@ -146,7 +146,7 @@ const PAGE = `(() => {
       imgs: [...document.querySelectorAll('img,canvas,iframe,embed,object,video')].filter(vis).length,
       cv: [...document.querySelectorAll('canvas')].filter(vis).map(c => { try { return hash(c.toDataURL()); } catch (e) { return 0; } }).join(','),
       ae: ae && ae !== document.body ? F.lname(ae) + ':' + ae.tagName : '', rec: window.__ft ? window.__ft.rec.length : 0, toast: F.toast(),
-      cst: c ? [...c.attributes].filter(a => !/^style$/.test(a.name)).map(a => a.name + '=' + a.value).join('&') + '|' + (c.checked ? 1 : 0) + '|' + hash(norm(c.innerText || c.value)) + '|' + hash(c.innerHTML) + '|' + ((c.parentElement && [...c.parentElement.querySelectorAll('input')].map(i => i.type).join()) || '') : '',
+      cst: c ? [...c.attributes].filter(a => !/^style$/.test(a.name)).map(a => a.name + '=' + a.value).join('&') + '|' + (c.checked ? 1 : 0) + (c.closest('details') ? (c.closest('details').open ? 'o' : 'c') : '') + '|' + hash(norm(c.innerText || c.value)) + '|' + hash(c.innerHTML) + '|' + ((c.parentElement && [...c.parentElement.querySelectorAll('input')].map(i => i.type).join()) || '') : '',
       sy: scrollY }; };
   const SEL = 'button,a[href],[role=button],[role=tab],[role=link],[role=switch],[role=checkbox],[role=menuitem],[onclick],input:not([type=hidden]),select,textarea,summary,label[for]';
   const isCtl = e => e.matches(SEL) || (getComputedStyle(e).cursor === 'pointer' && !(e.parentElement && getComputedStyle(e.parentElement).cursor === 'pointer') && e.children.length < 40 && !e.closest('button,a,label'));
