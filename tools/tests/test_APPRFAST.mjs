@@ -271,7 +271,10 @@ async function measure(dir, label){
     const out = {};
     let t = await mark();
     await A.ev(() => { window.__o0 = performance.now(); window._setView('approvals'); });
-    const fr = await H.waitFor(A, () => document.querySelector('#gc-apx-mount .apx-row') ? performance.now() - window.__o0 : null, null, 40000);
+    /* many waiting: every type is one closed line (owner 12/29); the first card shows when a type is opened */
+    const fr = await H.waitFor(A, () => { if (!document.querySelector('#gc-apx-mount .apx-row')) { const d = document.querySelector('#gc-apx-mount .slim-g:not([open])>summary'); if (d && !window.__opn) { window.__opn = 1; d.click(); } } return document.querySelector('#gc-apx-mount .apx-row') ? performance.now() - window.__o0 : null; }, null, 40000);
+    /* then the other types too, so the list on screen is as long as it was before the sections */
+    for (let k = 0; k < 12; k++) { const m = await A.ev(() => { const d = document.querySelector('#gc-apx-mount .slim-g:not([open])>summary'); if (!d) return 0; d.click(); return 1; }); if (!m) break; await sleep(300); }
     await sleep(4000);
     out.open = Object.assign({ firstRowMs: Math.round(fr || -1), rows: await A.ev(() => document.querySelectorAll('#gc-apx-mount .apx-row').length) }, sumLt(await lt(), t));
     t = await mark(); await sleep(20000); out.idle = sumLt(await lt(), t);
@@ -327,6 +330,9 @@ await H.signIn(O, 'office@grayco-cs.com', 20000);
 await H.waitFor(O, () => !!(window._crm && (window._crm.leads || []).length >= 2 && window._gcApprFast), null, 90000);
 await sleep(4000);
 await O.ev(() => { try { window._gcApprovalsRefresh(); } catch (e) {} window._setView('approvals'); });
+/* a portal link is Routine: open that section and its types (owner 12/29) */
+await H.waitFor(O, () => document.querySelector('#gc-apx-mount .slim-rt') ? true : null, null, 30000);
+for (let k = 0; k < 12; k++) { const m = await O.ev(() => { const d = document.querySelector('#gc-apx-mount .slim-rt:not([open])>summary') || document.querySelector('#gc-apx-mount .slim-g:not([open])>summary'); if (!d) return 0; d.click(); return 1; }); if (!m) break; await sleep(400); }
 const bt = await H.waitFor(O, () => { const t = k => { const e = document.querySelector('.apx-row[data-k="ap2:' + k + '"]'); return e ? [...e.querySelectorAll('button')].map(x => x.textContent.trim()) : null; };
   const a = t('LV'), b = t('PL1'); return a && b ? { lv: a, pl: b } : null; }, null, 40000);
 ok('8a. lead cards have 🚫 Spam — archive and ⛔ Block sender (office); the portal-link card does not', bt && bt.lv.includes('🚫 Spam — archive') && bt.lv.includes('⛔ Block sender') && !bt.pl.some(x => /Spam — archive|Block sender/.test(x)), bt);

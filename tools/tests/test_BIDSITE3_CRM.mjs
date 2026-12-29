@@ -25,8 +25,10 @@ H.cset('projects', [{ id: 'P1', name: 'Demo Clinic Remodel', address: '1 Demo Rd
 H.cset('leads', [{ id: 'L_PLANS', name: 'Demo Clinic Plans Lead', stage: 'Bidding', type: 'Commercial', address: '9 Demo Rd', city: 'Memphis', state: 'TN', estimator: 'Demo Owner One', bidDue: '2026-12-20', createdAt: '2026-11-18T12:00:00Z' }]);
 /* the bid-hub stand-in: the server's rules (a PM sees their jobs' requests, an admin every one) */
 const REQS = [
-  { id: 'mr_1', jobId: 'J1', jobTitle: 'Demo Clinic Remodel', item: '5/8 Type X board', qty: 30, unit: 'sht', reason: 'Added soffit per RFI 4', userCompany: 'Alpha Drywall', status: 'pending', at: '2026-11-20T15:00:00Z', pmEmail: PM, crmProjectId: 'P1' },
-  { id: 'mr_2', jobId: 'J2', jobTitle: 'Other Job', item: 'Studs', qty: 50, unit: 'ea', reason: 'More framing', userCompany: 'Beta Framing', status: 'pending', at: '2026-11-20T15:05:00Z', pmEmail: 'someone@grayco-cs.com', crmProjectId: '' }];
+  { id: 'mr_1', jobId: 'J1', jobTitle: 'Demo Clinic Remodel', item: '5/8 Type X board', qty: 30, unit: 'sht', reason: 'Added soffit per RFI 4', userCompany: 'Alpha Drywall', status: 'pending', at: '2026-11-20T15:00:00Z', pmEmail: PM, crmProjectId: 'P1', awarded: true },
+  { id: 'mr_2', jobId: 'J2', jobTitle: 'Other Job', item: 'Studs', qty: 50, unit: 'ea', reason: 'More framing', userCompany: 'Beta Framing', status: 'pending', at: '2026-11-20T15:05:00Z', pmEmail: 'someone@grayco-cs.com', crmProjectId: '', awarded: true },
+  /* owner 12/29: a bidder's request is a question for the estimator, not an approval: never here */
+  { id: 'mr_3', jobId: 'J1', jobTitle: 'Demo Clinic Remodel', item: 'Bidder question item', qty: 1, unit: 'ea', reason: 'Bidding', userCompany: 'Gamma Bidder', status: 'pending', at: '2026-11-20T15:06:00Z', pmEmail: PM, crmProjectId: 'P1', awarded: false }];
 const POSTS = []; const WHO = {};
 /* Owner 1 / Owner 2 as the server resolves them (texts.js ?owners — _lib/owners.js, by role) */
 H.onFn('texts', async ({ query }) => query.owners ? { ok: true, owners: [{ slot: 1, id: 'us1', email: OWNER1, name: 'Demo Owner One' }, { slot: 2, id: 'us2', email: OWNER2, name: 'Demo Owner Two' }], admins: [{ id: 'us1', email: OWNER1, name: 'Demo Owner One' }, { id: 'us2', email: OWNER2, name: 'Demo Owner Two' }], saved: null } : { ok: true });
@@ -55,7 +57,7 @@ try {
   await H.waitFor(pm, () => !!window._gcMatReq, null, 60000);
   await pm.ev(() => window._gcMatReq.load(true));
   const rows = await pm.ev(() => window._gcMatReq.rows().map(r => ({ key: r.key, group: r.group, title: r.title, approve: r.approve && r.approve.l, doc: r.doc && r.doc.l, chain: r.chain })));
-  ok(rows.length === 1 && rows[0].key === 'bp:mr:mr_1' && rows[0].group === 'bp' && /Alpha Drywall asks for 30 sht 5\/8 Type X board — Demo Clinic Remodel/.test(rows[0].title) && /Approve → PO draft/.test(rows[0].approve) && /Decline/.test(rows[0].doc) && /RFI 4/.test(rows[0].chain),
+  ok(rows.length === 1 && rows[0].key === 'bp:mr:mr_1' && rows[0].group === 'bp' && /Alpha Drywall asks for 30 sht 5\/8 Type X board — Demo Clinic Remodel \(awarded\)/.test(rows[0].title) && /Approve → PO draft/.test(rows[0].approve) && /Decline/.test(rows[0].doc) && /RFI 4/.test(rows[0].chain),
     'the PM\'s ✅ Approvals row: "🧱 Alpha Drywall asks for 30 sht 5/8 Type X board — Demo Clinic Remodel", why, ✅ Approve → PO draft / ✕ Decline (not another PM\'s job)', rows);
   const inExtra = await pm.ev(() => (window._gcApxExtra || []).some(f => { try { return f({ kind: 'pm' }, Date.now()).some(r => r.key === 'bp:mr:mr_1'); } catch (e) { return false; } }));
   ok(inExtra, 'the row is in the ✅ Approvals tab\'s rows (window._gcApxExtra)');

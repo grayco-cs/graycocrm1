@@ -52,7 +52,7 @@ function descOf(e, M){
   if ((m = /^inv:(.+)$/.exec(id))) { var iv = M.inv[m[1]]; c.kind = 'invoice_signoff'; c.to = m[1]; if (iv) { c.pid = s(iv.pid); c.since = ms(iv.createdAt || iv.created || iv.date || iv.updatedAt); } return c; }
   if ((m = /^eq:(.+)$/.exec(id))) { var q = M.eq[m[1]]; c.kind = 'customer_email'; if (q) { c.pid = s(q.pid); c.since = ms(q.createdAt || q.created || q.at); c.to = s(q.to); } return c; }
   if ((m = /^td:(.+)$/.exec(id))) { var it = M.td[m[1]]; if (it) { c.pid = s(it.pid); c.since = ms(it.created || it.at || it.since); c.kind = s(it.kind || it.cat2 || ''); }
-    var lm = /^hot1:asg:(.+)$/.exec(m[1]); if (lm) { c.lead = M.lead[lm[1]] || null; c.kind = 'lead_assign'; } return c; }
+    var lm = /^hot1:asg:(.+)$/.exec(m[1]); if (lm) { c.lead = M.lead[lm[1]] || null; c.kind = 'lead_assign'; if (c.lead && !c.since) c.since = ms(c.lead.receivedAt || c.lead.createdAt || c.lead.created || c.lead.savedAt); } return c; }
   c.kind = s(e && e.kind) || id.split(':')[0]; c.since = ms(e && (e.since || e.createdAt)); return c;
 }
 function maps(){
@@ -68,7 +68,7 @@ function maps(){
 /* what already waits on someone else (the job's PM, the office) and has sat OVERDUE business days — the owner's one line */
 function others(M, cx, now, inSet){
   var C = K(), bd = C.OVERDUE_BD, out = [];
-  function add(d, role, name){ if (inSet[d.key] || d.kind === 'dup_review' || C.doneWhy(d, cx)) return; var age = C.businessDays(d.since, now); if (age >= bd) out.push(Object.assign(d, { routedTo: { role: role, name: s(name) }, ageBd: age })); }
+  function add(d, role, name){ if (W._gcApprClear && W._gcApprClear.hidden(d.key)) return;   /* BIDASK: cleared / deleted */ if (inSet[d.key] || d.kind === 'dup_review' || !C.important(d, now) || C.doneWhy(d, cx)) return; var age = C.businessDays(d.since, now); if (age >= bd) out.push(Object.assign(d, { routedTo: { role: role, name: s(name) }, ageBd: age })); }
   Object.keys(M.q).forEach(function(id){ var x = M.q[id]; if (!x || x.status !== 'waiting' || (x.step !== 'pm' && x.step !== 'office')) return; add({ key: 'ap2:' + id, kind: s(x.kind), title: s(x.title || x.subject), pid: s(x.jobId || x.pid), since: ms(x.createdAt) }, x.step, x.pm && x.pm.name || x.pm); });
   lsList('gc_sub_approvals').forEach(function(a){ if (!a || (a.status !== 'pending_pm' && a.status !== 'escalated')) return; add({ key: 'sub:' + s(a.id || a.invId), kind: 'sub_invoice', title: s(a.sub || a.desc), pid: s(a.pid), since: ms(a.createdAt || a.enteredAt || a.updatedAt), to: s(a.id) }, a.status === 'escalated' ? 'office' : 'pm', a.pmName); });
   lsList('gc_expense_approvals').forEach(function(a){ if (!a || (a.status !== 'pending_pm' && a.status !== 'escalated')) return; add({ key: 'exp:' + s(a.expId || a.id), kind: 'expense', title: s(a.payee || a.desc), pid: s(a.jobId || a.pid), since: ms(a.enteredAt || a.createdAt || a.updatedAt), to: s(a.expId || a.id) }, a.status === 'escalated' ? 'office' : 'pm', a.pm); });
@@ -101,7 +101,7 @@ function lsLen(k){ try { var v = localStorage.getItem(k) || ''; return v.length 
 function memoSig(r, w){
   var p = [w.role, w.email], c = crm(), q = null; try { q = W._gcCustApprovals ? W._gcCustApprovals() : null; } catch (e) {}
   Object.keys(r.groups).forEach(function(g){ p.push(g); arr(r.groups[g]).forEach(function(e){ p.push(s(e && e.id)); }); });
-  p.push(q && q.loadedAt, arr(q && q.all).length, arr(c.projects).length, arr(c.users).length, arr(c.invoices).length, arr(c.leads).length, td2().length, lsLen('gc_sub_approvals'), lsLen('gc_expense_approvals'), lsLen('gc_email_queue'));
+  p.push(q && q.loadedAt, arr(q && q.all).length, arr(c.projects).length, arr(c.users).length, arr(c.invoices).length, arr(c.leads).length, td2().length, lsLen('gc_sub_approvals'), lsLen('gc_expense_approvals'), lsLen('gc_email_queue'), W._gcApprClear ? W._gcApprClear.ver() : '');   /* BIDASK */
   return p.join('|');
 }
 function wrap(){
@@ -110,6 +110,38 @@ function wrap(){
   try { Object.keys(f).forEach(function(k){ w[k] = f[k]; }); } catch (e) {}
   w.__gcSlim = true; W._gcApprovalSet = w; S.wraps++;
   try { if (W._gcApprovalSetFresh) W._gcApprovalSetFresh(); } catch (e) {}
+}
+/* ── APPRIMP (owner 12/29): Important = what the badge, the menus and the page count; Routine = one closed section below ──
+   The rule is C.important (by kind). One answer per card, kept a few minutes, so the count and the page can never differ. */
+var IMPK = {}, IMPB = 0, SPLIT = new WeakMap();
+function bucket(){ var b = Math.floor(Date.now() / 3e5); if (b !== IMPB) { IMPB = b; IMPK = {}; } }
+function nkey(k){ return s(k).replace(/#\d+$/, ''); }
+function impOf(c, x){ return K().important(Object.assign({}, x && typeof x === 'object' ? { due: x.due, dueAt: x.dueAt, dueDate: x.dueDate, bidDue: x.bidDue, slaAt: x.slaAt, urgent: x.urgent } : {}, { key: c.key, kind: c.kind, title: c.title, meta: (x && x.meta) || c.meta }), Date.now()); }
+function impSet(es){   /* the entries of the one set → { id: true | false } */
+  bucket(); var M = null, X = null, now = Date.now();
+  es.forEach(function(e){
+    var id = nkey(e && e.id), h = IMPK[id], t = s(e && e.title); if (id === OVK || (h && h.t === t)) return;
+    if (!M) { M = maps(); X = extras(who(), now); }
+    var c = secCard(e, M, X, now), v = impOf(c, /^ap2:/.test(id) ? M.q[id.slice(4)] : null); IMPK[id] = { t: t, v: v, y: K().typeOf(c) };
+    var x = X[c.key]; if (x && x.key) IMPK[nkey(x.key)] = IMPK[id];
+  });
+}
+function impId(id){ id = nkey(id); return id === OVK || !IMPK[id] ? true : IMPK[id].v; }
+var KP = { queue: 'ap2:', sub: 'sub:', inv: 'inv:', exp: 'exp:', eq: 'eq:' };
+function imp(r, raw){   /* a row of the page, or a card's own record */
+  if (!r || !K()) return true; bucket();
+  var k = nkey(r.key || (KP[r.src] || '') + s(r.id)), h = IMPK[k] || IMPK[k.replace(/^td:/, '')]; if (h) return h.v;
+  return impOf({ key: k, kind: s(r.kind) === 'todo' ? '' : s(r.kind), title: s(r.title) + ' ' + s(r.kindL), meta: r.meta }, raw || r.__raw);
+}
+/* the one set as everybody counts it: total = Important only; all / routineN = the rest; the groups stay whole */
+function split(set){
+  if (!set || !set.groups || set.split || !K()) return set;
+  var es = []; Object.keys(set.groups).forEach(function(g){ arr(set.groups[g]).forEach(function(e){ es.push(e); }); });
+  var h = SPLIT.get(set); if (h && h.all === es.length && h.b === IMPB && Math.floor(Date.now() / 3e5) === IMPB) return h.v;
+  impSet(es);
+  var C = K(), n = 0, by = {}; es.forEach(function(e){ if (!impId(e.id)) return; n++; var h1 = IMPK[nkey(e.id)], t = C.TYPE_L[h1 && h1.y || 'other']; by[t] = (by[t] || 0) + 1; });
+  var v = Object.assign({}, set, { split: true, total: n, all: es.length, routineN: es.length - n, tip: Object.keys(by).map(function(t){ return t + ' ' + by[t]; }).join(' · ') });
+  SPLIT.set(set, { all: es.length, b: IMPB, v: v }); return v;
 }
 /* ── the tab: Only you / Shared, a group per type ── */
 function rowCard(r){ return { key: s(r.key).replace(/#\d+$/, ''), kind: s(r.kind) === 'todo' ? '' : s(r.kind), title: s(r.title) + ' ' + s(r.kindL), pid: s(r.pid), pm: s(r.pm), since: +r.since || 0, shared: !!(r.escalated || r.pmOpt || (r.chain && /→/.test(r.chain))), noRoute: true, row: r }; }
@@ -129,7 +161,8 @@ function sections(list){
   arr(list).forEach(function(e){ if (s(e.id) === OVK) { ov = true; return; } cards.push(secCard(e, M, X, now)); });
   var o = C.slim(cards, { name: w.name, email: w.email, role: w.role }, { users: [], projects: [] }, now, { noTidy: true });
   function mark(d){ return Object.assign({}, d, { e: d.__e || null }); }
-  return { only: C.groupByType(o.only), shared: C.groupByType(o.shared), over: ov ? S.overdue.map(mark) : [], overLine: ov ? C.overdueLine(S.overdue) : '', away: w.role === 'admin' && !w.preview ? S.away.map(mark) : [] };
+  impSet(arr(list)); var I = function(c){ return impId(c.id); }, N = function(c){ return !impId(c.id); };   /* APPRIMP */
+  return { only: C.groupByType(o.only.filter(I)), shared: C.groupByType(o.shared.filter(I)), routine: C.groupByType(o.only.concat(o.shared).filter(N)), over: ov ? S.overdue.map(mark) : [], overLine: ov ? C.overdueLine(S.overdue) : '', away: w.role === 'admin' && !w.preview ? S.away.map(mark) : [] };
 }
 /* … and for the tab's other lists (All, Waiting on a PM, a job, a kind …): one group per type, closed to start when there are many */
 function listHtml(id, list, rowFn, lim){
@@ -151,13 +184,13 @@ function patch(a, b){
   a.__slim = nx; return true;
 }
 /* at most `lim` cards drawn in all (the tab's own 25, then "Show more"); a group past that shows its header and count only */
-var LEFT = 0;
+var LEFT = 0, FEW = 8;
 function groupsH(sec, list, rowFn, def){
   var C = K();
   return C.groupByType(list).map(function(g){
     var id = sec + ':' + g.type, op = S.open[id] !== undefined ? !!S.open[id] : def !== false, n = op ? Math.min(g.rows.length, Math.max(0, LEFT)) : 0;
     LEFT -= n;
-    return '<details class="slim-g" data-slim-g="' + esc(id) + '"' + (def === false ? ' data-slim-d="0"' : '') + (op ? ' open' : '') + '><summary>' + esc(g.label) + ' <b>' + g.rows.length + '</b></summary>'
+    return '<details class="slim-g" data-slim-g="' + esc(id) + '"' + (def === false ? ' data-slim-d="0"' : '') + (op ? ' open' : '') + '><summary>' + esc(g.label) + ' <b>' + g.rows.length + '</b>' + (W._gcApprMass && W._gcApprMass.on() ? W._gcApprMass.secHtml(id, g.rows.map(function(c){ return c.row; }), 'apx-b') : W._gcApprClear ? W._gcApprClear.groupHtml(id, g.rows.map(function(c){ return c.row; }), 'apx-b') : '') /* BIDASK: Clear all · Delete all · APPRIMP: Select all */ + '</summary>'
       + (n ? '<div class="apx-list">' + g.rows.slice(0, n).map(function(c){ return ri(c.row, rowFn); }).join('') + '</div>' : '') + (op && g.rows.length > n ? '<button type="button" class="apx-more" data-apx-more="1">Show more (' + (g.rows.length - n) + ')</button>' : '') + '</details>';
   }).join('');
 }
@@ -166,16 +199,18 @@ function tabHtml(sc, rows, list, now, rowFn, lim){
   var w = who(); lim = lim || 25; LEFT = lim; CARDS = {};
   var cards = arr(list).filter(function(r){ return r && !/slim:overdue/.test(s(r.key)); }).map(rowCard);
   var out = C.slim(cards, { name: w.name, email: w.email, role: w.role }, { users: [], projects: [] }, now, { noTidy: true });
-  var only = out.only, shared = out.shared;
+  var isI = function(c){ return imp(c.row); }, rout = out.only.concat(out.shared).filter(function(c){ return !isI(c); }), only = out.only.filter(isI), shared = out.shared.filter(isI);   /* APPRIMP */
+  var few = only.length + shared.length <= FEW;   /* a few: their cards are open; many: every type closed with its count */
   var ovKeys = {}; S.overdue.forEach(function(d){ ovKeys[s(d.key)] = 1; });
   var ov = arr(rows).filter(function(r){ return r && !r.mine && ovKeys[s(r.key).replace(/#\d+$/, '')]; }).map(rowCard);
-  var h = '<div class="apx-slim">';
+  var h = '<div class="apx-slim"><div class="slim-top" data-slim-imp="' + (only.length + shared.length) + '">Important <b>' + (only.length + shared.length + (ov.length ? 1 : 0)) + '</b></div>';
   h += '<div class="slim-sec" data-slim-sec="only"><div class="slim-h">Only you <b>' + only.length + '</b><span> — only you' + (w.role === 'admin' ? ' (an owner / admin)' : '') + ' can decide these</span></div>'
-    + (only.length ? groupsH('only', only, rowFn) : '<div class="apx-empty sm">✓ Nothing waits only on you.</div>') + '</div>';
+    + (only.length ? groupsH('only', only, rowFn, few) : '<div class="apx-empty sm">✓ Nothing waits only on you.</div>') + '</div>';
   h += '<div class="slim-sec" data-slim-sec="shared"><div class="slim-h">Shared <b>' + (shared.length + (ov.length ? 1 : 0)) + '</b><span> — others may decide these too; whoever acts first wins</span></div>';
   if (ov.length) { var op = !!S.open['sh:over']; h += '<details class="slim-g slim-over" data-slim-g="sh:over"' + (op ? ' open' : '') + '><summary>⏰ ' + esc(C.overdueLine(S.overdue)) + '</summary>' + (op ? groupsH('over', ov, rowFn) : '') + '</details>'; }   /* closed: no hidden cards */
-  h += shared.length ? groupsH('shared', shared, rowFn) : (ov.length ? '' : '<div class="apx-empty sm">Nothing shared is waiting.</div>');
+  h += shared.length ? groupsH('shared', shared, rowFn, few) : (ov.length ? '' : '<div class="apx-empty sm">Nothing shared is waiting.</div>');
   h += '</div>';
+  if (rout.length) { var ro = !!S.open.routine; h += '<details class="slim-rt" data-slim-g="routine" data-slim-d="0"' + (ro ? ' open' : '') + '><summary>Routine (' + rout.length + ')<span>Records, photo links, documents, posts. Not in the count.</span></summary>' + (ro ? '<div class="slim-sec" data-slim-sec="routine">' + groupsH('routine', rout, rowFn, false) + '</div>' : '') + '</details>'; }   /* APPRIMP: closed: nothing of it is drawn */
   if (w.role === 'admin' && S.away.length) h += '<div class="slim-away">' + S.away.length + ' more ' + (S.away.length === 1 ? 'is' : 'are') + ' with the job’s PM or the office (not overdue) — under <button type="button" class="apx-lnk" data-apx-f="all">All</button>.</div>';
   h += '</div>';
   NEXT = { skel: h, cards: CARDS };
@@ -192,9 +227,13 @@ function css(){
     + '.slim-g>summary::-webkit-details-marker{display:none}.slim-g>summary:before{content:"▸";color:#94a3b8;font-size:12px}.slim-g[open]>summary:before{content:"▾"}'
     + '.slim-g>summary b{padding:0 7px;border-radius:999px;background:#ecfdf5;color:#047857;font-size:12px}'
     + '.slim-over{border:1px solid #fde68a;background:#fffbeb;border-radius:10px;padding:2px 6px;margin-bottom:6px}.slim-over>summary{color:#92400e;font-size:13.5px}'
+    + '.slim-top{font:800 19px Inter,sans-serif;color:#0f172a;margin:2px 2px -4px}.slim-top b{display:inline-block;min-width:26px;padding:1px 8px;margin-left:4px;border-radius:999px;background:#16a34a;color:#fff;font-size:15px;text-align:center}'
+    + '.slim-rt{border:1px solid #cbd5e1;border-radius:12px;background:#fff}.slim-rt>summary{cursor:pointer;list-style:none;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;padding:12px 14px;font:700 15px Inter,sans-serif;color:#1f2937}.slim-rt>summary::-webkit-details-marker{display:none}.slim-rt>summary:before{content:"▸";color:#475569}.slim-rt[open]>summary:before{content:"▾"}.slim-rt>summary span{font-weight:400;font-size:13px;color:#475569}.slim-rt>.slim-sec{border:0;border-top:1px solid #e2e8f0;border-radius:0 0 12px 12px}'
     + '.slim-away{font:12.5px Inter,sans-serif;color:#64748b;padding:0 4px}';
   D.head.appendChild(st);
 }
+/* APPRIMP: a tap on a section's line opens it from here, not from the browser's own late "toggle": a redraw in between can't lose the tap */
+D.addEventListener('click', function(ev){ var t = ev.target, m = t && t.closest && t.closest('.apx-slim summary'); if (!m || t.closest('button,label,input,a') || !m.parentElement.hasAttribute('data-slim-g')) return; ev.preventDefault(); S.open[m.parentElement.getAttribute('data-slim-g')] = !m.parentElement.open; try { W._gcAPX.draw(); } catch (e) { warn(e); } }, true);
 D.addEventListener('toggle', function(ev){ var t = ev.target, id = t && t.getAttribute && t.getAttribute('data-slim-g'); if (!id) return; var was = S.open[id] !== undefined ? !!S.open[id] : id !== 'sh:over' && t.getAttribute('data-slim-d') !== '0'; S.open[id] = t.open;
   if (t.open && !was) { try { setTimeout(function(){ try { W._gcAPX.draw(); } catch (e) {} }, 0); } catch (e) {} } }, true);   /* opened: draw its cards */
 W._gcApprSlim = {
@@ -203,6 +242,7 @@ W._gcApprSlim = {
   sections: sections, listHtml: function(id, list, rowFn, lim){ try { css(); return listHtml(id, list, rowFn, lim); } catch (e) { warn(e); return ''; } },   /* patch APPRPHONESEC */
   patch: function(a, b){ try { return patch(a, b); } catch (e) { warn(e); return false; } },
   openGroup: function(id, on){ S.open[s(id)] = on !== false; },
+  imp: function(r, raw){ try { return imp(r, raw); } catch (e) { warn(e); return true; } }, split: function(x){ try { return split(x); } catch (e) { warn(e); return x; } }, impId: impId,   /* APPRIMP */
   trim: trim, archived: function(){ return S.archived.slice(); }, overdue: function(){ return S.overdue.slice(); }, away: function(){ return S.away.slice(); },
   state: function(){ return { who: S.who, overdue: S.overdue.length, away: S.away.length, archived: S.archived.length, wraps: S.wraps, at: S.at }; }
 };

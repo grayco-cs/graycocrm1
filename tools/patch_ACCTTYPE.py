@@ -16,5 +16,13 @@ one("/* a key that is the same for every copy of one client invoice (the totals 
 one("if(n) return 'QB#'+n+'|'+p+'|'+cents(amtOf(r));", "if(n) return 'QB#'+n+'|'+p+'|'+cents(amtOf(r))+(woOf(r)?'|'+s(r.pid)+'|'+woOf(r):'');", 'counted')
 one("  if(!isClientLike(a) && !isSubInv(a)) return false;\n  var na=invNo(a), nb=invNo(b);", "  if(!isClientLike(a) && !isSubInv(a)) return false;\n  if(isClientLike(a) && otherWo(a, b)) return false;   /* patch ACCTTYPE */\n  var na=invNo(a), nb=invNo(b);", 'same')
 one("    if(!isClientLike(r)) return false;\n    var nn=invNo(n), rn=invNo(r);", "    if(!isClientLike(r) || otherWo(n, r)) return false;\n    var nn=invNo(n), rn=invNo(r);", 'looks like')
+# two people typed at the same moment and one number was changed: the invoice stays with the small job it names (the page and its copy _lib/acctjob.js)
+A = os.path.join(R, 'netlify/functions/_lib/acctjob.js'); a = open(A, encoding='utf-8', newline='').read(); page = t; t = a; k = len(n)
+NAMED = [("function invsOf(p, w, invoices){", "/* patch ACCTTYPE: two list one invoice (their numbers were changed): it is the one the invoice names */\nfunction named(p, w, i){ var t = s(i.woTitle), is = function(x){ return clip(s(x.title), 120) === t; }; return shared(i) || !t || is(w) || !arr(p.workOrders).some(function(x){ return x !== w && is(x) && (claims(x, i) || hasWo(i, x.id)); }); }\nfunction invsOf(p, w, invoices){"),
+         ("&& s(i.pid || i.projectId || i.jobId) === pid; }); }\n/* patch ACCTNOW: one small job's money", "&& s(i.pid || i.projectId || i.jobId) === pid && named(p, w, i); }); }\n/* patch ACCTNOW: one small job's money")]
+for x, y in NAMED: one(x, y, 'acctjob.js')
+if t != a: open(A, 'w', encoding='utf-8', newline='').write(t)
+t = page
+for x, y in NAMED: one(x, y, 'the invoice it names')
 if t != t0: open(F, 'w', encoding='utf-8', newline='').write(t)
 print('ACCTTYPE: ' + ('patched ' + ', '.join(n) if n else 'already patched'))
