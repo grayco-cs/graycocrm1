@@ -90,13 +90,19 @@ async function logCall(c){
 async function calls(){ try { return arr(await L().kvGet('gc_mkt_calls')); } catch (e) { return []; } }
 
 /* ══════════════════ 3. ADS: Google Ads + Meta ══════════════════ */
-const G_VER = function(){ return env('GOOGLE_ADS_API_VERSION') || 'v21'; };
+/* patch LSAGOOGLE (12/28): Google serves a version for about a year (developers.google.com/google-ads/api/docs/sunset-dates). The setting
+   GOOGLE_ADS_API_VERSION still wins, but one Google has switched off is not used: every call would be refused. */
+const G_NEWEST = 26, G_ENDS = { 23: '2027-02-01', 24: '2027-05-01', 25: '2027-08-01', 26: '2027-11-01' };
+const G_VER = function(){ const v = env('GOOGLE_ADS_API_VERSION').toLowerCase(), m = /^v(\d{2,3})(?:_\d+)?$/.exec(v), n = m ? +m[1] : 0; return n > G_NEWEST || (G_ENDS[n] && nowFn() < Date.parse(G_ENDS[n])) ? v : 'v' + G_NEWEST; };
 const FB_VER = function(){ return env('META_API_VERSION') || 'v21.0'; };
-function gConfigured(){ return !!(env('GOOGLE_ADS_DEVELOPER_TOKEN') && (env('GOOGLE_ADS_CLIENT_ID') || env('GOOGLE_CLIENT_ID')) && (env('GOOGLE_ADS_CLIENT_SECRET') || env('GOOGLE_CLIENT_SECRET'))); }
-function gClient(){ return { id: env('GOOGLE_ADS_CLIENT_ID') || env('GOOGLE_CLIENT_ID'), secret: env('GOOGLE_ADS_CLIENT_SECRET') || env('GOOGLE_CLIENT_SECRET') }; }
+/* no developer token: Google ended them on 9 Sept 2026 and asks apps to stop sending one. The sign-in is the CRM's own Google client (the one
+   behind Connect Google); a client made only for Google Ads is used when both its parts are there. */
+function gClient(){ const own = env('GOOGLE_ADS_CLIENT_ID') && env('GOOGLE_ADS_CLIENT_SECRET'); return own ? { id: env('GOOGLE_ADS_CLIENT_ID'), secret: env('GOOGLE_ADS_CLIENT_SECRET'), own: true } : { id: env('GOOGLE_CLIENT_ID'), secret: env('GOOGLE_CLIENT_SECRET'), own: false }; }
+function gConfigured(){ const c = gClient(); return !!(c.id && c.secret); }
 function mConfigured(){ return !!(env('META_SYSTEM_TOKEN') || (env('META_APP_ID') && env('META_APP_SECRET'))); }
-function redirectUri(){ return site() + '/.netlify/functions/ads?callback=1'; }
-async function tokens(){ try { return require('./mktkeys.js').openTok((await L().kvGet('gc_ads_tokens')) || {}); } catch (e) { return {}; } }   /* patch MKTTRENDS: refresh tokens are sealed in place */
+function redirectUri(){ return site() + '/.netlify/functions/mkt2?callback=1'; }   /* was …/ads: no such function, so no sign-in could ever come back */
+const G_LOGIN = {};   /* ads account → the manager account it is reached through (nothing for an account the person is on himself) */
+async function tokens(){ try { const t = require('./mktkeys.js').openTok((await L().kvGet('gc_ads_tokens')) || {}); arr(t.google && t.google.customers).forEach(function(c){ if (c && c.id) { if (c.login) G_LOGIN[c.id] = s(c.login); else delete G_LOGIN[c.id]; } }); return t; } catch (e) { return {}; } }   /* patch MKTTRENDS: refresh tokens are sealed in place */
 async function saveTokens(plat, t){ t = require('./mktkeys.js').sealTok(t); await L().kvCas('gc_ads_tokens', function(v){ v = v && typeof v === 'object' ? v : {}; v[plat] = Object.assign({}, v[plat] || {}, t); return v; }); }
 async function forget(plat){ await L().kvCas('gc_ads_tokens', function(v){ v = v && typeof v === 'object' ? v : {}; if (!v[plat]) return undefined; delete v[plat]; return v; }); }
 async function adsStatus(){
@@ -120,10 +126,9 @@ function readState(st){
 }
 function authUrl(plat, email){
   const st = makeState(plat, email);
-  if (plat === 'google') {
+  if (plat === 'google') {   /* one door for Google: gcal-oauth.js, the return address every Google client of the CRM already has */
     if (!gConfigured()) return '';
-    return 'https://accounts.google.com/o/oauth2/v2/auth?' + ['client_id=' + encodeURIComponent(gClient().id), 'redirect_uri=' + encodeURIComponent(redirectUri()), 'response_type=code',
-      'scope=' + encodeURIComponent('https://www.googleapis.com/auth/adwords'), 'access_type=offline', 'prompt=consent', 'state=' + encodeURIComponent(st)].join('&');
+    const g = require('../gcal-oauth.js')._t.signState({ email: low(email), name: low(email), want: ['ads'] }); return g ? gSignIn(g) : '';
   }
   if (plat === 'meta') {
     if (!(env('META_APP_ID') && env('META_APP_SECRET'))) return '';
@@ -131,6 +136,24 @@ function authUrl(plat, email){
       'scope=' + encodeURIComponent('ads_read,ads_management,business_management'), 'state=' + encodeURIComponent(st)].join('&');
   }
   return '';
+}
+const G_SCOPE = 'https://www.googleapis.com/auth/adwords';
+function gBack(){ return env('GOOGLE_REDIRECT_URI') || site() + '/.netlify/functions/gcal-oauth'; }
+function gSignIn(state){
+  return 'https://accounts.google.com/o/oauth2/v2/auth?' + ['client_id=' + encodeURIComponent(gClient().id), 'redirect_uri=' + encodeURIComponent(gBack()), 'response_type=code', 'scope=' + encodeURIComponent('openid email ' + G_SCOPE),
+    'access_type=offline', 'prompt=' + encodeURIComponent('select_account consent'), 'state=' + encodeURIComponent(state)].join('&');
+}
+/* Google came back with a code → the sign-in is kept (sealed); → the word the Connect page knows */
+async function gFinish(code, email){
+  const c = gClient();
+  const r = await jfetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: ['code=' + encodeURIComponent(s(code)), 'client_id=' + encodeURIComponent(c.id), 'client_secret=' + encodeURIComponent(c.secret), 'redirect_uri=' + encodeURIComponent(gBack()), 'grant_type=authorization_code'].join('&') });
+  if (!r.ok || !r.j || !r.j.access_token) return 'ads-fail';
+  if ((' ' + s(r.j.scope) + ' ').indexOf(' ' + G_SCOPE + ' ') < 0) return 'ads-less';
+  if (!r.j.refresh_token) return 'ads-fail';
+  let as = ''; try { const p = JSON.parse(Buffer.from(s(r.j.id_token).split('.')[1], 'base64url').toString('utf8')); as = p && p.email_verified !== false ? low(p.email) : ''; } catch (e) {}
+  await saveTokens('google', { refresh: r.j.refresh_token, connectedAt: nowIso(), by: low(email), as: as, lastError: '', customers: [], customersAt: '' });
+  return 'ads-ok';
 }
 async function jfetch(url, opts){
   const r = await fetch(url, opts || {}); const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch (e) { j = null; }
@@ -142,15 +165,6 @@ async function callback(q){
   if (!st) return { ok: false, error: 'This sign-in link expired. Start again from Marketing → Ads hub.' };
   if (q.error) return { ok: false, error: s(q.error_description || q.error) };
   if (!s(q.code)) return { ok: false, error: 'No code came back.' };
-  if (st.p === 'google') {
-    const c = gClient();
-    const r = await jfetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: ['code=' + encodeURIComponent(q.code), 'client_id=' + encodeURIComponent(c.id), 'client_secret=' + encodeURIComponent(c.secret), 'redirect_uri=' + encodeURIComponent(redirectUri()), 'grant_type=authorization_code'].join('&') });
-    if (!r.ok || !r.j || !r.j.refresh_token) return { ok: false, error: 'Google did not give a refresh token: ' + apiErr(r) };
-    await saveTokens('google', { refresh: r.j.refresh_token, connectedAt: nowIso(), by: st.e, lastError: '' });
-    try { await googleCustomers(true); } catch (e) {}
-    return { ok: true, platform: 'Google Ads' };
-  }
   if (st.p === 'meta') {
     const base = 'https://graph.facebook.com/' + FB_VER() + '/oauth/access_token?';
     const r = await jfetch(base + ['client_id=' + encodeURIComponent(env('META_APP_ID')), 'redirect_uri=' + encodeURIComponent(redirectUri()), 'client_secret=' + encodeURIComponent(env('META_APP_SECRET')), 'code=' + encodeURIComponent(q.code)].join('&'));
@@ -163,37 +177,63 @@ async function callback(q){
   }
   return { ok: false, error: 'Unknown platform.' };
 }
+/* what Google refused, as ONE missing step: api_off · access · signin · account · setup · '' (busy: it is tried again by itself) */
+function gStep(r){
+  const j = r && r.j, e = (Array.isArray(j) ? j[0] && j[0].error : j && j.error) || {}, codes = [];
+  if (typeof e === 'string') codes.push(e); else { codes.push(s(e.status)); arr(e.details).forEach(function(d){ if (d && d.reason) codes.push(s(d.reason)); arr(d && d.errors).forEach(function(x){ const c = (x && x.errorCode) || {}; Object.keys(c).forEach(function(k){ codes.push(s(c[k])); }); }); }); }
+  const has = function(re){ return codes.some(function(c){ return re.test(c); }); };
+  return has(/^SERVICE_DISABLED$/) ? 'api_off' : has(/^(CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION|DEVELOPER_TOKEN_NOT_APPROVED|DEVELOPER_TOKEN_PARAMETER_MISSING|ACTION_NOT_PERMITTED)$/) ? 'access'
+    : has(/^(invalid_client|unauthorized_client|deleted_client)$/) ? 'setup' : has(/^(invalid_grant|ACCESS_TOKEN_SCOPE_INSUFFICIENT|OAUTH_TOKEN_(REVOKED|DISABLED|EXPIRED|INVALID)|GOOGLE_ACCOUNT_COOKIE_INVALID)$/) ? 'signin'
+    : has(/^(NOT_ADS_USER|USER_PERMISSION_DENIED|CUSTOMER_NOT_FOUND|CUSTOMER_NOT_ENABLED)$/) ? 'account' : has(/^UNAUTHENTICATED$/) ? 'signin' : '';
+}
+function gFail(pre, r){ const e = new Error(pre + apiErr(r)); e.step = gStep(r); return e; }
 /* Google: an access token from the refresh token */
 async function gAccess(){
   const t = (await tokens()).google || {}; if (!t.refresh) throw new Error('Google Ads is not connected.');
   const c = gClient();
   const r = await jfetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: ['client_id=' + encodeURIComponent(c.id), 'client_secret=' + encodeURIComponent(c.secret), 'refresh_token=' + encodeURIComponent(t.refresh), 'grant_type=refresh_token'].join('&') });
-  if (!r.ok || !r.j || !r.j.access_token) throw new Error('Google sign-in failed: ' + apiErr(r));
+  if (!r.ok || !r.j || !r.j.access_token) throw gFail('Google sign-in failed: ', r);
   return r.j.access_token;
 }
-function gHeaders(at){
-  const h = { Authorization: 'Bearer ' + at, 'developer-token': env('GOOGLE_ADS_DEVELOPER_TOKEN'), 'Content-Type': 'application/json' };
-  const lc = env('GOOGLE_ADS_LOGIN_CUSTOMER_ID').replace(/\D/g, ''); if (lc) h['login-customer-id'] = lc;
+function gHeaders(at, cid){
+  const h = { Authorization: 'Bearer ' + at, 'Content-Type': 'application/json' };
+  const lc = env('GOOGLE_ADS_LOGIN_CUSTOMER_ID').replace(/\D/g, '') || s(cid && G_LOGIN[cid]); if (lc) h['login-customer-id'] = lc;
   return h;
 }
 const GBASE = function(){ return 'https://googleads.googleapis.com/' + G_VER(); };
+/* the ads accounts this sign-in may read → [{ id, name, tz, login?, lsa }]. Nobody types a customer ID: Google lists them, and the one with
+   Local Services comes first. A manager account is opened to the accounts under it. GOOGLE_ADS_CUSTOMER_ID still fixes them. */
 async function googleCustomers(save){
   const fixed = env('GOOGLE_ADS_CUSTOMER_ID').split(',').map(function(x){ return x.replace(/\D/g, ''); }).filter(Boolean);
-  let ids = fixed;
-  if (!ids.length) {
-    const at = await gAccess();
-    const r = await jfetch(GBASE() + '/customers:listAccessibleCustomers', { headers: gHeaders(at) });
-    if (!r.ok) throw new Error('Google Ads: ' + apiErr(r));
-    ids = arr(r.j && r.j.resourceNames).map(function(n){ return s(n).replace(/^customers\//, ''); });
+  let list = fixed.map(function(id){ return { id: id }; });
+  if (!list.length) {
+    const at = await gAccess(), r = await jfetch(GBASE() + '/customers:listAccessibleCustomers', { headers: gHeaders(at) });
+    if (!r.ok) throw gFail('Google Ads: ', r);
+    const ids = arr(r.j && r.j.resourceNames).map(function(n){ return s(n).replace(/^customers\//, '').replace(/\D/g, ''); }).filter(Boolean).slice(0, 20), under = [];
+    let bad = null, read = 0;
+    for (const id of ids) {
+      let c = null; try { c = ((await gQuery(at, id, 'SELECT customer.id, customer.descriptive_name, customer.manager, customer.time_zone FROM customer LIMIT 1'))[0] || {}).customer || {}; read++; }
+      catch (e) { if (e.step && e.step !== 'account') { bad = bad || e; } else if (!e.step) list.push({ id: id }); continue; }   /* a closed account is left out; one that only did not answer stays */
+      if (!c.manager) { list.push({ id: id, name: s(c.descriptiveName), tz: s(c.timeZone) }); continue; }
+      G_LOGIN[id] = id; let kids = []; try { kids = await gQuery(at, id, "SELECT customer_client.id, customer_client.descriptive_name, customer_client.time_zone, customer_client.manager, customer_client.status FROM customer_client WHERE customer_client.manager = FALSE AND customer_client.status = 'ENABLED'"); } catch (e) {} delete G_LOGIN[id];
+      kids.slice(0, 20).forEach(function(k){ k = k.customerClient || {}; const kid = s(k.id).replace(/\D/g, ''); if (kid) under.push({ id: kid, name: s(k.descriptiveName), tz: s(k.timeZone), login: id }); });
+    }
+    if (bad && !read) throw bad;
+    under.forEach(function(k){ if (!list.some(function(x){ return x.id === k.id; })) list.push(k); });
+    for (const c of list) {
+      if (c.login) G_LOGIN[c.id] = c.login; else delete G_LOGIN[c.id];
+      c.lsa = false; for (const w of ["campaign.advertising_channel_type = 'LOCAL_SERVICES'", 'campaign.pmax_campaign_settings.local_services_enabled = TRUE']) { try { if ((await gQuery(at, c.id, 'SELECT campaign.id FROM campaign WHERE ' + w + ' LIMIT 1')).length) { c.lsa = true; break; } } catch (e) {} }
+    }
+    list = list.filter(function(c){ return c.lsa; }).concat(list.filter(function(c){ return !c.lsa; }));
   }
-  const list = ids.slice(0, 10).map(function(id){ return { id: id }; });
-  if (save) await saveTokens('google', { customers: list });
+  list = list.slice(0, 10);
+  if (save) await saveTokens('google', { customers: list, customersAt: nowIso() });
   return list;
 }
 async function gQuery(at, cid, query){
-  const r = await jfetch(GBASE() + '/customers/' + cid + '/googleAds:searchStream', { method: 'POST', headers: gHeaders(at), body: JSON.stringify({ query: query }) });
-  if (!r.ok) throw new Error('Google Ads: ' + apiErr(r));
+  const r = await jfetch(GBASE() + '/customers/' + cid + '/googleAds:searchStream', { method: 'POST', headers: gHeaders(at, cid), body: JSON.stringify({ query: query }) });
+  if (!r.ok) throw gFail('Google Ads: ', r);
   const out = []; arr(r.j).forEach(function(b){ arr(b && b.results).forEach(function(x){ out.push(x); }); });
   return out;
 }
@@ -310,11 +350,11 @@ async function applyChange(r){
       if (!cid || !id) return { ok: false, error: 'missing account / campaign' };
       let resp;
       if (action === 'pause' || action === 'enable') {
-        resp = await jfetch(GBASE() + '/customers/' + cid + '/campaigns:mutate', { method: 'POST', headers: gHeaders(at),
+        resp = await jfetch(GBASE() + '/customers/' + cid + '/campaigns:mutate', { method: 'POST', headers: gHeaders(at, cid),
           body: JSON.stringify({ operations: [{ update: { resourceName: 'customers/' + cid + '/campaigns/' + id, status: action === 'pause' ? 'PAUSED' : 'ENABLED' }, updateMask: 'status' }] }) });
       } else if (action === 'budget') {
         const ref = s(r.budgetRef); if (!/^customers\/\d+\/campaignBudgets\/\d+$/.test(ref)) return { ok: false, error: 'no budget reference — sync first' };
-        resp = await jfetch(GBASE() + '/customers/' + cid + '/campaignBudgets:mutate', { method: 'POST', headers: gHeaders(at),
+        resp = await jfetch(GBASE() + '/customers/' + cid + '/campaignBudgets:mutate', { method: 'POST', headers: gHeaders(at, cid),
           body: JSON.stringify({ operations: [{ update: { resourceName: ref, amountMicros: String(Math.round(num(r.amount) * 1e6)) }, updateMask: 'amount_micros' }] }) });
       } else return { ok: false, error: 'unknown change' };
       if (!resp.ok) return { ok: false, error: 'Google Ads refused: ' + apiErr(resp) };
@@ -977,5 +1017,5 @@ module.exports = {
   approvalFor, afterApproved, makeState, readState,
   _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; }, _cache: CACHE,
   /* LSAREC: the Google Ads read helpers, for the Local Services leads pull (_lib/lsarec.js) */
-  _g: { configured: gConfigured, tokens: tokens, access: gAccess, headers: gHeaders, base: GBASE, query: gQuery, customers: googleCustomers }
+  _g: { configured: gConfigured, tokens: tokens, access: gAccess, headers: gHeaders, base: GBASE, query: gQuery, customers: googleCustomers, signIn: gSignIn, finish: gFinish, step: gStep, client: gClient, version: G_VER }
 };

@@ -38,7 +38,7 @@ function mine(){
     return true;
   }).sort(function(a, b){ return s(b.assignedAt || b.createdAt) < s(a.assignedAt || a.createdAt) ? -1 : 1; });
 }
-function digits(v){ return s(v).replace(/\D/g, '').slice(-10); }
+function digits(v){ return s(v).replace(/\s*(?:ext\.?|x)\s*\d{1,8}\s*$/i, '').replace(/\D/g, '').slice(-10) + (/(?:ext\.?|x)\s*(\d{1,8})\s*$/i.test(s(v)) ? ',' + RegExp.$1 : ''); }   /* patch LSAEXT */
 function cardHtml(L, field){
   var h = '<div class="gc-nl-h">📥 New lead' + (L.length === 1 ? '' : 's') + ' for you (' + L.length + ')</div>';
   L.slice(0, field ? 3 : 6).forEach(function(l){

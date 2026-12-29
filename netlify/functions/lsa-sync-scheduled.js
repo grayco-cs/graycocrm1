@@ -1,6 +1,6 @@
 // netlify/functions/lsa-sync-scheduled.js — LSAREC, every 10 minutes (netlify.toml):
 //   · Google LSA calls / messages → leads with the caller's number, job type, length and Google's recording link (Google Ads
-//     API — only once Marketing → 📈 Ads hub is connected and Netlify has GOOGLE_ADS_DEVELOPER_TOKEN + the OAuth client);
+//     API — once Marketing → Connect → "Google LSA phone numbers" is connected);
 //   · Google's call e-mails read from the LSA mailbox (LSA_MAILBOX, else Owner 1's by role) (read-only Gmail — only when GOOGLE_SA_EMAIL / GOOGLE_SA_KEY are set);
 //   · LSA leads with no number ← the office line's call log (Twilio), and that call's recordings;
 //   · new call recordings / voicemails → a transcript + short summary (OPENAI_API_KEY or DEEPGRAM_API_KEY).

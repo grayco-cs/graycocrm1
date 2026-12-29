@@ -279,10 +279,10 @@ function cleanSettings(b){
 async function gads(){
   try { await D.keys().loadEnv(); } catch (e) {}
   let G; try { G = D.gads(); } catch (e) { G = null; }
-  if (!G || !G.configured()) return { ok: false, why: 'Google Ads is not set up yet (developer token + OAuth client).' };
+  if (!G || !G.configured()) return { ok: false, why: 'Google Ads is not set up yet (Marketing, Connect, Google LSA phone numbers).' };
   let t = {}; try { t = await G.tokens(); } catch (e) { t = {}; }
   if (!(t.google && t.google.refresh)) return { ok: false, why: 'Google Ads is not signed in yet.' };
-  const cid = (D.env('GOOGLE_ADS_LSA_CUSTOMER_ID') || D.env('GOOGLE_ADS_CUSTOMER_ID')).split(',').map(function(x){ return x.replace(/\D/g, ''); }).filter(Boolean)[0] || s(((t.google.customers || [])[0] || {}).id).replace(/\D/g, '');
+  const cid = (D.env('GOOGLE_ADS_LSA_CUSTOMER_ID') || D.env('GOOGLE_ADS_CUSTOMER_ID')).split(',').map(function(x){ return x.replace(/\D/g, ''); }).filter(Boolean)[0] || s(((t.google.customers || []).filter(function(c){ return c && c.lsa; })[0] || (t.google.customers || [])[0] || {}).id).replace(/\D/g, '');
   if (!cid) return { ok: false, why: 'No Google Ads customer ID yet.' };
   let at; try { at = await G.access(); } catch (e) { return { ok: false, why: s(e && e.message).slice(0, 200) }; }
   return { ok: true, G: G, at: at, cid: cid };
@@ -298,7 +298,7 @@ async function readLsa(g){
     schedule: sr.map(function(x){ const a = (x.campaignCriterion && x.campaignCriterion.adSchedule) || {}; return { resource: s(x.campaignCriterion.resourceName), day: s(a.dayOfWeek), start: +a.startHour || 0, end: a.endHour == null ? 24 : +a.endHour }; }) };
 }
 async function mutate(g, path, ops){
-  const r = await D.fetch(g.G.base() + '/customers/' + g.cid + '/' + path + ':mutate', { method: 'POST', headers: g.G.headers(g.at), body: JSON.stringify({ operations: ops }) });
+  const r = await D.fetch(g.G.base() + '/customers/' + g.cid + '/' + path + ':mutate', { method: 'POST', headers: g.G.headers(g.at, g.cid), body: JSON.stringify({ operations: ops }) });
   let j = null, t = ''; try { t = await r.text(); j = JSON.parse(t); } catch (e) { j = null; }
   if (!r.ok) { const e = j && (Array.isArray(j) ? j[0] && j[0].error : j.error); throw new Error('Google Ads refused: ' + s((e && e.message) || t || ('HTTP ' + r.status)).slice(0, 240)); }
   return j;
