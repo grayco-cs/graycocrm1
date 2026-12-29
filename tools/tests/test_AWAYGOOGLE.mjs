@@ -7,13 +7,13 @@ let pass = 0, fail = 0; const ok = (c, m, x) => { c ? pass++ : fail++; console.l
 const byId = id => Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].id === id), ME = byId('u-wesley'), TWO = byId('u-nick'), day = n => new Date(Date.now() + n * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
 resetCloud(); cset('users', [{ id: 'u1', name: 'Owner One', email: ME, role: 'Admin', active: true }, { id: 'u2', name: 'Owner Two', email: TWO, role: 'Admin', active: true }]);
 cset('projects', [{ id: 'P1', name: 'Sample Deck', client: 'Sample Client', status: 'active', pm: 'Owner One' }]);
-let REC = null, OK = false; const started = [];
-onFn('appr-away', ({ body }) => { if (body.op === 'set') { REC = { id: 'A1', email: ME, name: 'Owner One', from: day(0), to: body.to, cover: TWO, replyText: body.replyText, sentence: 'Owner One is away', vacation: OK ? { ok: true } : { ok: false, needReconnect: true, error: 'Reconnect Google to turn on the auto-reply.' } }; return { ok: true, away: REC, vacation: REC.vacation }; }
+const RECS = {}, OK = false; const started = [];
+onFn('appr-away', ({ body, A }) => { let REC = RECS[A.__who] || null; if (body.op === 'set') { REC = RECS[A.__who] = { id: 'A1', email: ME, name: 'Owner One', from: day(0), to: body.to, cover: TWO, replyText: body.replyText, sentence: 'Owner One is away', vacation: OK ? { ok: true } : { ok: false, needReconnect: true, error: 'Reconnect Google to turn on the auto-reply.' } }; return { ok: true, away: REC, vacation: REC.vacation }; }
   return { ok: true, me: { email: ME, admin: true }, today: day(0), mine: REC, away: REC ? [REC] : [], admins: [{ email: ME, name: 'Owner One' }, { email: TWO, name: 'Owner Two' }], push: { ready: true, key: '', devices: 0, on: false, list: [] }, covered: {}, defaultText: 'I am away.' }; });
 onFn('gcal-oauth', ({ body }) => { if (body && body.want) { started.push(body.want); return { ok: false, error: 'Test stops here.' }; } return { ok: true, can: true, connected: true, as: ME, want: ['mail'], drive: true, away: false }; });
 const front = sel => { const b = document.querySelector(sel); if (!b) return 'missing'; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(), t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return t && (t === b || b.contains(t)) ? 'front' : 'covered by ' + (t && (t.id || t.className || t.tagName)); };
 await Promise.all([['computer', { viewport: { width: 1440, height: 900 } }], ['phone', { mobile: true }]].map(async ([who, o]) => {
-  const A = await computer('ag' + who, { build, ...o }), P = A.page(); ok(await signIn(A, ME, 40000), who + ': signed in');
+  const A = await computer('ag' + who, { build, ...o }), P = A.page(); A.__who = who; ok(await signIn(A, ME, 40000), who + ': signed in');
   await waitFor(A, () => !!(window._gcAway && window._gcAway.open && window._gcGoogle && window._crm && !document.getElementById('gc-boot-cover')), null, 60000); await sleep(3000);
   if (who === 'computer') {   /* before Away is on */
     await A.ev(() => { window._gcAway.open(); }); await waitFor(A, () => !!document.querySelector('[data-gcaway="on"]'), null, 15000); await sleep(400);

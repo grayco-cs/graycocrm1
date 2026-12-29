@@ -254,6 +254,7 @@ exports.handler = async function(event){
       email: st.email
     };
     const saved = await saveTokens(before ? before.user : user, tokens);
+    if (saved && st.want.indexOf('away') >= 0 && GP().granted(tokens, 'away')) { try { await require('./appr-away.js').afterGoogle(st.email); } catch (e) {} }   /* patch AWAYGOOGLE */
     if (st.want.length) return home(st, !saved ? 'google-fail' : st.want.every(x => GP().granted(tokens, x)) ? 'google-ok' : 'google-less');
     if (!saved) return page(500, 'Google could not be saved', ['The CRM could not save the connection.'].concat(TRY_AGAIN));
 

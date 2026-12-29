@@ -47,6 +47,15 @@ function otherFor(rec, P){
   const e = low(rec.cover) || P.admins.filter(function(x){ return x !== low(rec.email); })[0] || '';
   return e ? { email: e, name: P.nameOf(e) } : null;
 }
+/* patch AWAYGOOGLE: Google was just connected → the auto-reply of the Away this person already saved goes on; no Away, nothing happens */
+async function afterGoogle(email){
+  email = low(email); const now = Date.now(), rec = AW().upcoming(await AW().load(true), now).filter(function(r){ return low(r.email) === email && !(r.vacation && r.vacation.ok); }).sort(function(a, b){ return s(b.setAt).localeCompare(s(a.setAt)); })[0];
+  if (!rec) return null;
+  const vac = await VAC().set(rec, otherFor(rec, await people()), true), v = { ok: !!vac.ok, needReconnect: !!vac.needReconnect, error: s(vac.error), at: new Date(now).toISOString() };
+  await AW().update(function(l){ const x = l.filter(function(y){ return y && y.id === rec.id && !y.endedAt; })[0]; if (!x) return null; x.vacation = v; return { list: l, check: function(l2){ return l2.some(function(y){ return y && y.id === rec.id; }); }, result: x }; });
+  return v;
+}
+exports.afterGoogle = afterGoogle;
 async function act(body, who){
   const op = s(body.op) || 'state', now = Date.now();
   const admin = !!who.admin;
