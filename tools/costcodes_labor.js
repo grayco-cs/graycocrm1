@@ -283,9 +283,16 @@ W.addEventListener('resize', function(){ var p = D.getElementById('gccl-pill'); 
 
 /* patch CLOCKJOB: the card on top of the phone's Home (after the header; data-gc-keep: Home's own redraws keep it) */
 function homeUp(){ var h = D.querySelector('#_gcJobPick.gc-fh'); return h && fieldRole() ? h : null; }
+var CARD = null, BACK = { at: 0, n: 0 };
+function seat(h, el){ if (el.parentNode === h) return; var top = h.querySelector(':scope > .fh-top'); if (top) top.insertAdjacentElement('afterend', el); else h.insertBefore(el, h.firstChild); }
+/* Home was drawn again without the card: the same card goes back at once, before the screen shows it gone (at most 6 times in 2 s: never a fight with another block) */
+function backAtOnce(){
+  var h = D.querySelector('#_gcJobPick.gc-fh'), t = Date.now(); if (!h || !CARD || CARD.isConnected || D.getElementById('gccl-card')) return;
+  if (t - BACK.at > 2000 || t < BACK.at) BACK = { at: t, n: 0 }; if (++BACK.n > 6) return; if (homeUp()) seat(h, CARD);
+}
 function paintCard(g){
-  var h = homeUp(), el = D.getElementById('gccl-card'), rec = g && g.rec, html = '';
-  if (!h) { if (el) el.remove(); return; }
+  var h = homeUp(), el = D.getElementById('gccl-card') || CARD, rec = g && g.rec, html = '';
+  if (!h) { if (el) el.remove(); CARD = null; return; }
   var loaded = arr(crm().projects).length > 0; try { if (W._gcDataLoaded && !W._gcDataLoaded()) loaded = false; } catch (e) {}
   var cur = curSeg(rec), p = pend();
   if (!g || emergency() || (rec && rec.clockOut) || (!rec && g.fixed) || (!loaded && !cur)) html = '';
@@ -300,17 +307,17 @@ function paintCard(g){
   }
   css();
   if (!el) { if (!html) return; el = D.createElement('div'); el.id = 'gccl-card'; el.setAttribute('data-gc-keep', '1'); }
-  if (el.parentNode !== h) { var top = h.querySelector(':scope > .fh-top'); if (top) top.insertAdjacentElement('afterend', el); else h.insertBefore(el, h.firstChild); }
+  CARD = el; seat(h, el);
   if (el.__h !== html) { el.innerHTML = html; el.__h = html; }
   if (el.hidden !== !html) el.hidden = !html;
 }
 /* Home opened or drawn again, the CRM's lists changed: the card looks again (no timer; at most once in 1.5 s) */
-var LQ = 0, HOBS = null, HEL = null;
-function look(){ if (LQ || !D.querySelector('#_gcJobPick.gc-fh')) return; LQ = 1; later(function(){ LQ = 0; watchHome(); paintPill(); }, HEL === D.querySelector('#_gcJobPick.gc-fh') ? 1500 : 60); }
-function watchHome(){ var h = D.querySelector('#_gcJobPick.gc-fh'); if (!h || h === HEL || typeof W.MutationObserver !== 'function') return; HEL = h; if (HOBS) HOBS.disconnect(); HOBS = new W.MutationObserver(function(){ if (!D.getElementById('gccl-card')) look(); }); HOBS.observe(h, { childList: true }); }
+var LQ = 0, HOBS = null, HEL = null, FRESH = true;
+function look(){ var h = D.querySelector('#_gcJobPick.gc-fh'); if (LQ || !h) return; LQ = 1; later(function(){ LQ = 0; watchHome(); paintPill(); }, FRESH || (CARD && !CARD.isConnected) ? 60 : 1500); FRESH = false; }
+function watchHome(){ var h = D.querySelector('#_gcJobPick.gc-fh'); if (!h || h === HEL || typeof W.MutationObserver !== 'function') return; HEL = h; if (HOBS) HOBS.disconnect(); HOBS = new W.MutationObserver(function(){ if (!D.getElementById('gccl-card')) { backAtOnce(); look(); } }); HOBS.observe(h, { childList: true }); }
 function watch(){
   if (!D.body) { later(watch, 300); return; }
-  try { new W.MutationObserver(function(l){ if (l.some(function(m){ return Array.prototype.some.call(m.addedNodes, function(x){ return x.id === '_gcJobPick'; }); })) look(); }).observe(D.body, { childList: true }); } catch (e) { warn(e); }
+  try { new W.MutationObserver(function(l){ if (l.some(function(m){ return Array.prototype.some.call(m.addedNodes, function(x){ return x.id === '_gcJobPick'; }); })) { FRESH = true; watchHome(); backAtOnce(); look(); } }).observe(D.body, { childList: true }); } catch (e) { warn(e); }
   var prev = W.__gcCrmBox; W.__gcCrmBox = function(o){ var r = typeof prev === 'function' ? prev(o) : o; look(); return r; };
   look();
 }
@@ -393,11 +400,13 @@ D.addEventListener('keydown', function(e){ if (e.key === 'Escape') { var o = D.g
 
 /* patch CLOCKJOB: the ⏱ clock tile, pressed before a job was picked today, asks the same question; then it goes on as before (the emergency
    question, safety, the start of the day) with that job. Already on a job → that job. Anything else (clocked out, a started day) → as before. */
+function callOut(){ try { var P = W._gcPayEm, J = W._gcField.jobs(); return !!(P && P.afterHours(new Date()) && arr(J && J.list).some(function(p){ return P.isEmergencyJob(p); })); } catch (e) { return false; } }
 function tile(cb){
   if (!jobRole() || emergency()) return false;
   var rec = PILL.rec && isMine(PILL.rec) ? PILL.rec : null, cur = curSeg(rec), open = false; if (rec && rec.clockOut) return false;
   try { var J = W._gcField.jobs(); open = arr(J && J.list).some(function(p){ var d = W._gcField.day(p.id) || {}; return d.started && !d.ended; }); } catch (e) {}
   if (open) return false;
+  if (callOut()) return false;   /* after hours with an emergency job: the call-out question comes first (patch PAYEM) */
   if (cur) { var p = cur.pid ? proj(cur.pid) : null; if (!p) return false; try { if ((W._gcField.day(cur.pid) || {}).ended) return false; } catch (e) {} cb(p); return true; }
   openSheet(cb); return true;
 }
