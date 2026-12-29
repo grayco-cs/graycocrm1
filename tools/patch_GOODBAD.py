@@ -26,6 +26,9 @@ R = [
  ("W._gcLeadScope = { of: function(){ return myScope(); },", "W._gcLeadScope = { auto: function(l){ return !!l && pmFam() && autoGiven(l); } /* GOODBAD */, of: function(){ return myScope(); },"),
  (P0, P1),
 ]
+# newer live code (r376+, TODOCLEAR) has another To-Do row: the three answers go in front of its Open button
+_o = "    + (it.act && (it.act.f || tot) ? '<button type=\"button\" class=\"td2-act\" data-td2=\"act\">'"; _n = "    + '<button type=\"button\" class=\"td2-act\" data-td2=\"open\" data-l=\"'"
+if t.count(_o) == 0 and t.count(_n) == 1: R = [(_n, b.replace(a, _n)) if a == _o else (a, b) for a, b in R]
 bad = ['%d of: %s' % (t.count(a), a[:130]) for a, b in R if t.count(a) != 1]
 b = rd('tools/badwhy_tail.js')
 if b.count(P0) != 1 and P1 not in b: bad.append('tools/badwhy_tail.js')
