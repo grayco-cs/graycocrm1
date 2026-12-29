@@ -176,7 +176,7 @@ function robotsAll(txt){
   const rules = []; let delay = 0, mine = false, inAgents = false, any = false;
   lines.forEach(l => {
     const m = /^([a-z-]+)\s*:\s*(.*)$/i.exec(l); if (!m) return; const k = low(m[1]), v = m[2].trim();
-    if (k === 'user-agent') { if (!inAgents) mine = false; inAgents = true; if (v === '*' || /^graycobidwatch/i.test(v)) mine = true; return; }
+    if (k === 'user-agent') { if (!inAgents) mine = false; inAgents = true; if (v === '*' || /^publicbidreader/i.test(v)) mine = true; return; }
     inAgents = false; if (!mine) return; any = true;
     if (k === 'allow' || k === 'disallow') { if (v) rules.push({ allow: k === 'allow', path: v }); }
     if (k === 'crawl-delay') { const n = parseFloat(v); if (n > delay) delay = n; }
