@@ -1552,6 +1552,10 @@ function invState(iv){
 /* the sub pay rule is one rule: _lib/subpay.js, with the saved payroll calendar (a bill just in and not approved yet: the Friday it can still make) */
 function payCal(data){ return require('./_lib/subinv.js').calOf(data); }
 function payDateFor(recv, data){ const d = ymd(recv) || require('./_lib/memday.js').day(); return require('./_lib/subinv.js').payRule(d, payCal(data)).payDate; }
+/* patch PAYFULL: the payments that are on the bill (a voided one is not) */
+function livePays(iv){ return arr(iv.payments).filter(function(p){ return p && !p.voided && !/^void/i.test(s(p.status)) && money(p.amount) > 0; }); }
+function lastPay(iv){ const l = livePays(iv), p = l[l.length - 1] || {}; return { method: s(p.method).toLowerCase(), date: ymd(p.date) }; }
+function partPay(iv){ const l = livePays(iv), p = lastPay(iv); return l.length ? { amount: money(l.reduce(function(t, x){ return t + money(x.amount); }, 0)), date: p.date, byCheck: p.method === 'check' } : null; }
 async function partnerInvoices(ctx){
   const gone = deletedTest(ctx.data), seen = {};
   const list = arr(ctx.data.invs).concat(arr(ctx.data.invoices)).filter(function(iv){
@@ -1565,7 +1569,7 @@ async function partnerInvoices(ctx){
     return { id: s(iv.id), pid: s(iv.pid), job: jobName[s(iv.pid)] || '', number: s(iv.invNum), po: s(iv.po), amount: money(iv.amt),
       made: iv.madeIn === 'sub-portal', file: /^SPI_E/.test(s(iv.id)) && arr(iv.files).length > 0,   /* patch SUBINVMAKE */
       state: st, submitted: ymd(iv.recvDate || iv.date), approved: ymd(iv.approvedDate || iv.approvedAt),
-      payDate: st === 'approved' || st === 'submitted' ? require('./_lib/subinv.js').expectDate(iv, cal, today, st === 'approved') : '', paidDate: st === 'paid' ? ymd(iv.paidDate || iv.date) : '' };
+      payDate: st === 'approved' || st === 'submitted' ? require('./_lib/subinv.js').expectDate(iv, cal, today, st === 'approved') : '', paidDate: st === 'paid' ? ymd(iv.paidDate || iv.date) : '', byCheck: st === 'paid' && lastPay(iv).method === 'check', part: st === 'paid' ? null : partPay(iv) };   /* patch PAYFULL: paid by check · a part that is paid already */
   }).filter(function(x){ return x.state !== 'void'; });
   /* sent from the portal, not filed by the CRM yet. Every invoice the CRM ever had counts as filed (void, archived, moved to another sub, deleted):
      one GrayCo took off shows as "Cancelled by GrayCo", never as waiting money; one that also came by e-mail and is booked on the same job shows once.
@@ -3582,7 +3586,7 @@ function tomorrowFor(ctx, data, sub){
 }
 /* patch SCHEDREVIEW: the decision handlers of _lib/schedreview.js (an Approvals-inbox approve) use the same deps as the CRM's own buttons */
 exports._schedReview = { deps: async function(){ const data = await crmData(true); return { data: data, sched: schedDeps(data), sy: syDeps(data), pmOf: function(p){ return pmOf(data, p); } }; }, textOptOf: function(){ return textOptOf.apply(null, arguments); }, tomorrowFor: function(){ return tomorrowFor.apply(null, arguments); } };
-exports._subreview = { payDateFor: payDateFor, bidsHandoff: function(e){ return bidsHandoff(e); }, subClaim: function(b){ return subClaim(b); }, pBidsOpen: function(c){ return pBidsOpen(c); }, subHoldStaff: function(){ return subHoldStaff.apply(null, arguments); }, partnerAction: function(){ return partnerAction.apply(null, arguments); } };   /* patch SUBREVIEW: tests */
+exports._subreview = { partnerInvoices: partnerInvoices, payDateFor: payDateFor, bidsHandoff: function(e){ return bidsHandoff(e); }, subClaim: function(b){ return subClaim(b); }, pBidsOpen: function(c){ return pBidsOpen(c); }, subHoldStaff: function(){ return subHoldStaff.apply(null, arguments); }, partnerAction: function(){ return partnerAction.apply(null, arguments); } };   /* patch SUBREVIEW: tests */
 /* ═══ patch SUBPAPERS (owner 12/10: a sub added to a job → a sub agreement draft that waits on the PM's ✅ Approvals) ═══
    The CRM's gc:sub-added listener (Sub/Vendor table, ➕ Add to a job, award-on-win) calls s-scope-save with auto 'sub-added'. Staff roles
    only (admin / office / PM / APM — never a name). ONE per job + sub: none is made when any scope already exists for them on that job;

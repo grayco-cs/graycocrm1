@@ -213,10 +213,145 @@ rep("      return [j, a.kickedBackToPm ? '↩ sent back by '", "      return [(W
 rep("""title:_mySubs.length+' sub invoice(s) need your approval', sub:'No check is cut until you approve. You have 1 week.', priority:1,""", """title:_mySubs.length+' sub invoice(s) need your approval', sub:(window._gcSubPay&&window._gcSubPay.todo(_mySubs))||'No check is cut until you approve.', priority:isAdmin?1:0,""")
 rep("""<div style="color:#64748b;font-size:11px;margin:6px 0 10px;">'+daysLeft+' day(s) left to approve</div>'""", """<div style="color:#64748b;font-size:11px;margin:6px 0 10px;" data-sa-by>'+((window._gcSubPay&&window._gcSubPay.why(a.invId))||(daysLeft+' day(s) left to approve'))+'</div>'""")
 rep("  if (key === 'week') { if (!W._crm) return false; week(); return true; }", "  if (key === 'subs') { if (!W._crm || !W._gcOpenSubApprovals) return false; W._gcOpenSubApprovals(); return true; }   /* patch PAYFULL: the sub bills that wait for you */\n  if (key === 'week') { if (!W._crm) return false; week(); return true; }")
-#@@STAGE2@@
+# ══ 3. a check we write ourselves; one answer to "may this bill be paid" ══
+rep("ref: s(x.checkNo), by: s(x.by) || who(), at: x.at || new Date().toISOString(), source: 'check run' }) || {};", "ref: s(x.checkNo), by: s(x.by) || who(), at: x.at || new Date().toISOString(), source: 'check run' }, x.row)) || {};")
+rep("return M.withPayment(iv, { id: x.rowId || rowId(iv), amount: a, date: x.date || today(),", "return M.withPayment(iv, Object.assign({ id: x.rowId || rowId(iv), amount: a, date: x.date || today(),")
+rep("payDate: today(), writtenBy: by, writtenAt: at, updatedAt: at, billPay: x.rowId, writeId: x.writeId }); return used; }", "payDate: x.date || today(), writtenBy: by, writtenAt: at, updatedAt: at, billPay: x.rowId, writeId: x.writeId }, x.chk || {}); return used; }")
+rep("/* pay a bill: x = { shown (left as the list showed it),", "/* patch PAYFULL: x.date (the day on the check), x.row (what else is kept with the payment), x.chk (… with the check), x.fresh (a bill made with its check: nobody has it yet) */\nfunction begin(id, b){ var add = function(l){ l = Array.isArray(l) ? l : []; return l.some(function(p){ return p && s(p.id) === id; }) ? l : [b].concat(l); }; if (find(id)) return look(id); put(id, function(p){ return p; }); if (W._setInvoices) W._setInvoices(function(prev){ var next = add(prev); try { if (W.idbSet) W.idbSet('invs', next); } catch (e) {} return next; }); else if (W._crm) W._crm.invoices = add(W._crm.invoices);\n  var t0 = Date.now(); return new Promise(function(go){ (function again(){ var iv = find(id); if (iv) return go({ iv: iv }); if (Date.now() - t0 > 6000) return go({ error: 'The bill could not be saved. Nothing was recorded. Try again.' }); (W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout).call(W, again, 60); })(); }); }\n/* pay a bill: x = { shown (left as the list showed it),")
+rep("  return look(id, x.shown).then(function(r){\n    if (r.error) return { ok: false, error: r.error };", "  return (x.fresh ? begin(id, x.fresh) : look(id, x.shown)).then(function(r){\n    if (r.error) return { ok: false, error: r.error };")
+rep("""    if (!x.anyway && !cleared(iv)) return { ok: false, error: NOTYET + '. Nothing was recorded.' };
+    if (!core())""", """    if (!x.anyway && !cleared(iv)) return { ok: false, error: NOTYET + '. Nothing was recorded.' };
+    var hd = W._gcSubPay && W._gcSubPay.hold ? W._gcSubPay.hold(iv, { method: m, anyway: !!x.anyway }) : null; if (hd) return { ok: false, error: hd.why + '. Nothing was recorded.', hold: hd };   /* patch PAYFULL: papers, a bank file that went out, a check that waits for its invoice */
+    if (!core())""")
+rep("var P = { rowId: rowId(iv), amount: a, date: today(), checkNo:", "var P = { rowId: rowId(iv), amount: a, date: s(x.date).slice(0, 10) || today(), row: x.row, checkNo:")
+rep("if (full) reg(regRow(Object.assign({}, iv, { paidDate: P.date }), true));", "var pd = find(id) || iv, cks = (pd.payments || []).filter(function(y){ return y && s(y.id) !== 'PRIOR-' + id; }).map(function(y){ return { no: s(y.checkNo) || s(y.ref), date: s(y.date).slice(0, 10), amount: r2(y.amount), account: s(y.account) }; }), sofar = { paidSoFar: r2(now(pd).paid), checks: cks };   /* patch PAYFULL: the bill's own line in the register names every check; still one line per bill */\n    if (full) reg(Object.assign(regRow(Object.assign({}, iv, { paidDate: P.date }), true), sofar)); else reg(Object.assign(regRow(iv, false), sofar, { _sofar: 1 }));")
+rep("checkId: x.checkId, writeId: at + '-' + Math.random().toString(36).slice(2, 7) });", "checkId: x.checkId, date: P.date, chk: x.chk, writeId: at + '-' + Math.random().toString(36).slice(2, 7) });")
+rep("return { ok: true, amount: a, left: r2(p.left - a), check: c && c.id };", "return { ok: true, amount: a, left: r2(p.left - a), check: c && c.id, row: P.rowId };")
+rep("""  if (was) reg(Object.assign(regRow(iv, false), { _reopen: 1 }));""", """  var rest = (find(id) || iv), pr = (rest.payments || []).filter(function(y){ return y && s(y.id) !== row; }), sf = { paidSoFar: r2(pr.reduce(function(t, y){ return t + r2(y.amount); }, 0)), checks: pr.map(function(y){ return { no: s(y.checkNo) || s(y.ref), date: s(y.date).slice(0, 10), amount: r2(y.amount), account: s(y.account) }; }) };   /* patch PAYFULL */
+  reg(Object.assign(regRow(iv, false), sf, was ? { _reopen: 1 } : { _sofar: 1 }));""")
+rep("  fire(); return true;\n}\n/* two computers wrote", "  if (W._gcOwnCheck) W._gcOwnCheck.after(id, s(why)); fire(); return true;   /* patch PAYFULL */\n}\n/* two computers wrote")
+rep("now.RET = 'Only retainage is left.", "now.win = win; now.SEL = SEL; now.queue = queue; now.keep = keep; now.put = put; now.reg = reg; now.regRow = regRow; now.fire = fire;   /* patch PAYFULL */\nnow.RET = 'Only retainage is left.")
+
+rep("""          if(exp._reopen){   /* patch VOIDLINE""", """          if(exp._sofar || exp._gone){   /* patch PAYFULL: a bill paid in part: its own line says how much and with which checks; a bill that was joined to its invoice: its line goes with it. Never a second line */
+            var _sb=function(v){ return String(v||'').replace(/^(SUB_|SUPPLIER_|EXPENSE_)/,''); }, _sl=(Array.isArray(rows)?rows:[]).filter(function(r){ return r && !r.deleted && r.srcInvId && _sb(r.srcInvId)===_sb(exp.srcInvId); });
+            for(var _si=0;_si<_sl.length;_si++){ var _s1=_sl[_si], _se=Object.assign({ srcInvId:_s1.srcInvId, _id:_s1._id||_s1.id, pid:_s1.pid||'', projName:_s1.projName||'', projPO:_s1.projPO||'', projAddr:_s1.projAddr||'', updatedAt:new Date().toISOString() }, exp._gone ? { status:'void', deleted:true, joinedTo:exp.joinedTo||'' } : { paidSoFar:exp.paidSoFar, checks:exp.checks||[] }); await f.apply(self, [_se]); Object.assign(_s1, _se); }
+            return;
+          }
+          if(exp._reopen){   /* patch VOIDLINE""")
+rep("desc:String(_o.desc||'').replace(/^(Sub|Supplier) paid: /,'$1 invoice: '), status:'owed', paidDate:'',", "desc:String(_o.desc||'').replace(/^(Sub|Supplier) paid: /,'$1 invoice: '), status:'owed', paidDate:'', paidSoFar:exp.paidSoFar||0, checks:exp.checks||[],")
+rep("""        if(iv.approved===true || st==='approved' || st==='paid'){ changed=true;""", """        if(iv.paidBeforePm && !iv.paidBeforePm.seenAt) return a;   /* patch PAYFULL: paid by our own check before his yes: he sees it, and says so */
+        if(a.kickedBackToPm && st==='denied') return a;   /* patch PAYFULL: sent back to him, not decided */
+        if(window._gcSubPay && window._gcSubPay.pmOf(iv)==='' && a.pmName){ a=Object.assign({},a,{pmName:'',selfTyped:true}); changed=true; }   /* patch PAYFULL: he typed it in himself: an admin or the office says yes */
+        if(iv.deleted===true || st==='void' || st==='voided' || st==='cancelled'){ changed=true; return Object.assign({},a,{status:'pm_denied', decidedBy:a.decidedBy||'void'}); }
+        if(iv.approved===true || st==='approved' || st==='paid'){ changed=true;""")
+rep("""      if(changed) writeQ(q);
+    }catch(e){}
+  };
+})();""", """      if(changed) writeQ(q);
+    }catch(e){}
+    try{ if(window._gcOwnCheck) window._gcOwnCheck.sweep(); }catch(e){}   /* patch PAYFULL: the invoice of a check that went out before it */
+  };
+})();""")
+rep("""    if(!iv || iv.id!==invId) return iv;
+    return Object.assign({}, iv, approve ? {
+      status:'approved',""", """    if(!iv || iv.id!==invId) return iv;
+    var _pp=window._gcPartPaid ? window._gcPartPaid(iv) : null, _b4=iv.paidBeforePm ? { paidBeforePm:Object.assign({}, iv.paidBeforePm, { seenAt:now, seenBy:who }) } : {};   /* patch PAYFULL: money that went out stays paid; the answer is kept beside it */
+    if(_pp && _pp.part) return Object.assign({}, iv, _b4, approve ? { approved:true, approvedBy:who, approvedAt:iv.approvedAt||now, _pmApproved:true, _pmDenied:false, _pmDecidedBy:who, approveNote:note||iv.approveNote||'', updatedAt:now, savedAt:now }
+      : Object.assign({ _pmDenied:true, _pmDecidedBy:who, denyNote:note||iv.denyNote||'', notAgreed:{ by:who, at:now, note:note||'' }, updatedAt:now, savedAt:now }, _pp.done ? {} : { approved:false, status:'denied' }));
+    return Object.assign({}, iv, approve ? {
+      status:'approved',""")
+rep("""  var amAdmin=isAdminLike();
+  var q=readQ();""", """  var amAdmin=isAdminLike();
+  if(approve && !amAdmin && window._gcSubPay && window._gcSubPay.typedByMe && window._gcSubPay.typedByMe(invId)){ window._gcPartPaid.say('You typed this bill in yourself, so an admin or the office approves it.'); return false; }   /* patch PAYFULL */
+  var _was=window._gcPartPaid && window._gcPartPaid.find(invId), _done=!!(_was && window._gcPartPaid(_was).done);
+  if(!approve && _done && window._gcSubPay) window._gcSubPay.task('OWNNO_'+invId, who+' does not agree with a paid bill: '+(_was.sub||''), (note||'No reason given')+'. Look at the bill and talk to him.');
+  var q=readQ();""")
+rep("""    if(!already && window._gcDraftCheck){
+      var iv=null; try{ iv=""", """    if(!already && !_done && window._gcDraftCheck){
+      var iv=null; try{ iv=""")
+rep("if(still && approve){\n        q=q.map(function(a){ return (a&&a.invId===invId)?Object.assign({},a,{status:'pm_approved'", "if(still && approve && out!==false && !(window._gcSubPay && window._gcSubPay.byId(invId) && window._gcSubPay.waits(window._gcSubPay.byId(invId)))){   /* patch PAYFULL: only when it was approved */\n        q=q.map(function(a){ return (a&&a.invId===invId)?Object.assign({},a,{status:'pm_approved'")
+# the papers check: a bill that is paid has nothing left to stop
+rep("function check(invId){\n  var row = rowOf(invId) || {}, iv = invOf(invId) || {};", "function check(invId, always){\n  var row = rowOf(invId) || {}, iv = invOf(invId) || {};")
+rep("  var ov = row.payOverride || iv.payOverride;\n  if (ov && ov.at) out.overridden = ov;", "  var ov = row.payOverride || iv.payOverride;\n  if (ov && ov.at) out.overridden = ov;\n  if (!always && iv.paidBeforePm && W._gcPartPaid && W._gcPartPaid(iv).done) return out;   /* patch PAYFULL: it is paid: his answer is not held up by the papers (they stay open on the list of our own checks) */")
+# the queue: any kind of sub bill; who typed it
+rep("""      if(!iv || iv.type!=='sub') return;
+      if(q.some(function(a){return a.invId===iv.id;})) return; // already queued""", """      if(!iv || String(iv.type||'').toLowerCase()!=='sub' || iv.deleted===true || /^(void|voided|cancelled)$/i.test(iv.status||'')) return;   /* patch PAYFULL */
+      if(q.some(function(a){return a.invId===iv.id;})) return; // already queued""")
+# ── every list asks the same question
+rep("    if(!iv || iv.type!=='sub') return;\n    var st=String(iv.status||'').toLowerCase();\n    if(st==='paid' || st==='rejected') return;", "    if(!iv || String(iv.type||'').toLowerCase()!=='sub') return;\n    if(window._gcSubPay ? window._gcSubPay.dead(iv) : /^(paid|rejected|void|voided|denied|deleted)$/i.test(iv.status||'')) return;   /* patch PAYFULL */")
+rep("    var c = compliance(iv.sub);", "    var _h = window._gcSubPay && window._gcSubPay.hold ? window._gcSubPay.hold(iv, { run:day }) : null, c = _h ? { ok:false, note:_h.why, davis:_h.kind==='davis' } : { ok:true, note:'' };   /* patch PAYFULL: one answer for every pay list */")
+rep("""        if(window._gcCheckSubProfile){
+          var c=window._gcCheckSubProfile(iv.sub);
+          if(c && c.ok===false){ row.why=c.note||'insurance / W-9 not current';""", """        if(window._gcSubPay && window._gcSubPay.hold){   /* patch PAYFULL: one answer for every pay list */
+          var c=window._gcSubPay.hold(iv, { run:pd||day });
+          if(c){ row.why=c.why;""")
+rep("    if (!iv || iv.type !== 'sub' || isPaid(iv)) return;\n    var sch", "    if (!iv || low(iv.type) !== 'sub' || (SPR() && SPR().dead ? SPR().dead(iv) : isPaid(iv))) return;\n    var sch")
+rep("dvh = typeof window !== 'undefined' && window._gcDavis && window._gcDavis.payHold ? window._gcDavis.payHold(iv) : ''; if (dvh) { row.why = dvh; row.davis = true; out.held.push(row); return; }", "dvh = SPR() && SPR().hold ? SPR().hold(iv, { run: runDate }) : null; if (dvh) { row.why = dvh.why; row.davis = dvh.kind === 'davis'; row.kind = dvh.kind; out.held.push(row); return; }")
+rep("function enteredOf(inv){ return s(inv.recvDate || inv.date || inv.createdAt).slice(0, 10); }", "function enteredOf(inv){ return SPR() && SPR().recvOf ? SPR().recvOf(inv) : s(inv.recvDate || inv.date || inv.createdAt).slice(0, 10); }   /* patch PAYFULL: also a date typed as 1/5/2027 */")
+rep("var open = invs().filter(function(iv){ return iv && iv.type === 'sub' && !isPaid(iv) && !(ppOf() && ppOf()(iv).done); });", "var open = invs().filter(function(iv){ return iv && low(iv.type) === 'sub' && !(SPR() && SPR().dead ? SPR().dead(iv) : isPaid(iv)) && !(ppOf() && ppOf()(iv).done); });")
+# ── the Sub check run page
+rep("  if (!canSee()) { body.innerHTML = '<div style=\"' + C.card + '\"><b>Payroll is for admins and the office.</b></div>'; return; }\n  try { if (W._gcDavis && W._gcDavis.loadHolds)", "  if (!canSee()) { body.innerHTML = '<div style=\"' + C.card + '\"><b>Payroll is for admins and the office.</b></div>'; return; }\n  body.setAttribute('data-sr-body', '1');   /* patch PAYFULL */\n  try { if (W._gcDavis && W._gcDavis.loadHolds)")
+rep("  var run = subRun(SR.date, invs(), crs, cfg, t, termsOf);", "  if (!dates.some(function(d){ return d.date === SR.date; })) dates = dates.concat([{ date: SR.date, kind: SPR() && SPR().paydays(SR.date, 0, 0).some(function(w){ return w.payDate === SR.date; }) ? 'payroll' : 'day' }]).sort(function(a, b){ return a.date < b.date ? -1 : 1; });   /* patch PAYFULL */\n  var run = subRun(SR.date, invs(), crs, cfg, t, termsOf);")
+rep("style=\"' + C.btn + '\">Mark paid</button></td></tr>'; }).join(''))", "style=\"' + C.btn + '\">Mark paid</button>' + (W._gcOwnCheck ? ' ' + W._gcOwnCheck.button(l.id) : '') + '</td></tr>'; }).join(''))")
+rep("    + payNowCard(run, crs)\n", "    + (SPR() && SPR().runRows ? SPR().runRows(SR.date, termsOf) : '')   /* patch PAYFULL: what is not on it and why; our own checks */\n    + payNowCard(run, crs)\n")
+rep("W._gcSubRunRender = renderSubs;", "W._gcSubRunRender = renderSubs;\nW._gcSubRunShow = function(d, body){ SR.date = s(d); SR.msg = ''; if (body) renderSubs(body); };   /* patch PAYFULL */")
+rep("var bfs = (Array.isArray(crs.bankFiles) ? crs.bankFiles : []).filter(function(f){ return f && f.date === run.date && f.paid && f.paid[id] != null; })", "var bfs = (Array.isArray(crs.bankFiles) ? crs.bankFiles : []).filter(function(f){ return f && f.date === run.date && f.paid && f.paid[id] != null && !(f.off && f.off[id]); })")
+rep("    if (why.length < 3) { SR.msg = 'Pay now needs a reason.'; SR.bad = true; return renderSubs(body); }\n", "    if (why.length < 3) { SR.msg = 'Pay now needs a reason.'; SR.bad = true; return renderSubs(body); }\n    var lk = SPR() && SPR().papers ? SPR().papers(ppOf().find(iid) || {}) : null;   /* patch PAYFULL: without the papers it is said first; the second press pays, with the reason kept */\n    if (lk && SR.sure !== iid + '|' + why) { SR.sure = iid + '|' + why; SR.msg = lk.why + '. Press Pay now again to pay anyway; your reason is kept.'; SR.bad = true; await renderSubs(body); var ri = body.querySelector('#_pnReason'), rr = body.querySelector('#_pnRef'), rs = body.querySelector('#_pnInv'); if (rs) rs.value = iid; if (ri) ri.value = why; if (rr) rr.value = rf; return; }\n    SR.sure = '';\n")
+rep("anyway: true /* outside the run on purpose, with a reason */, more:", "anyway: true /* outside the run on purpose, with a reason */, row: lk ? { noPapers: lk.why, why: why } : { why: why }, more:")
+# the button on the bill itself: ▥ Invoices, ✅ Approvals and 💳 Payment details
+rep("cell: !!cell });\n}\nW._gcPayOverRow", "cell: !!cell }).replace(/<\\/div>$/, (W._gcOwnCheck ? W._gcOwnCheck.button(s(id)) : '') + '</div>');   /* patch PAYFULL: Paid by our own check */\n}\nW._gcPayOverRow")
+rep("""if (add && d.bill && typeof W._gcSubPayCheck === 'function') { try { var ck = W._gcSubPayCheck(r.id);""", """if (add && d.bill && W._gcOwnCheck) warn = W._gcOwnCheck.button(r.id) ? '<div style="margin:6px 0">' + W._gcOwnCheck.button(r.id) + '</div>' : '';   /* patch PAYFULL */
+  if (add && d.bill && typeof W._gcSubPayCheck === 'function') { try { var ck = W._gcSubPayCheck(r.id);""")
+rep("""arr([]).concat(ck.problems || []).length) warn = '<div class="warn">⚠ '""", """arr([]).concat(ck.problems || []).length) warn += '<div class="warn">⚠ '""")
+# the bank line of a check that is on a bill: marked as cashed there
+rep("    return addExpenses(add).then(function(nAdded){", "    try { if (W._gcOwnCheck) W._gcOwnCheck.cashed(rows.filter(function(r){ return r.dup && r.checkNo && r.dir !== 'in'; }), A.name); } catch (e) {}   /* patch PAYFULL: a check that is on its bill already is not booked again, it is marked as cashed */\n    return addExpenses(add).then(function(nAdded){")
+# ▥ Invoices: ✅ Approve, 💰 Pay and Undo of a sub bill go the same way as everywhere else
+rep("Ee=W=>{const F=$t(\"EXP\");", "Ee=W=>{/* patch PAYFULL */if(W.type===\"sub\"&&window._gcSubPay&&window._gcSubPay.papers&&window._gcSubPay.papers(W)&&window._gcPmDecideSub){window._gcPmDecideSub(W.id,!0);return}const F=$t(\"EXP\");")
+rep("X.id===W.id?{...X,status:\"approved\",approvedDate:Lt(),approvedBy:n.name}:X)),se(`${W.po} approved", "X.id===W.id?{...X,status:\"approved\",approved:!0,approvedAt:new Date().toISOString(),approvedDate:Lt(),approvedBy:n.name}:X)),se(`${W.po} approved")
+rep("Je=W=>{Oa(F=>", "Je=W=>{/* patch PAYFULL */if(W.type===\"sub\"&&window._gcPartPaid&&window._gcPartPaid.pay){window._gcPartPaid.pay(W.id,{shown:window._gcPartPaid(W).left,method:\"check\",by:n.name}).then(function(r){se(r.ok?(W.po||W.sub||\"Bill\")+\" marked paid\":r.error)});return}Oa(F=>")
+rep('onClick:()=>{window._gcFoAsk("Unmark paid? This will revert to approved.","Yes")', 'onClick:()=>{/* patch PAYFULL */if(W.type==="sub"&&window._gcPartPaid&&window._gcPartPaid.takeOff&&window._gcPartPaid.takeOff(W.id))return;window._gcFoAsk("Unmark paid? This will revert to approved.","Yes")')
+# ── bills that were lost on the way in
+rep("window._gcApplySync=function(k,v){if(x.current[k]){", "window._gcApplySync=function(k,v){if(k===\"invoices\")k=\"invs\";/* patch PAYFULL: the invoices list has one name here */if(x.current[k]){")
+rep("status:'pending_pm', pm:job.pm||myName(), photo:photoData||'', enteredBy:myName(), enteredAt:new Date().toISOString(), manual:(kind==='manual') };\n          invs.unshift(inv);\n          if(window._gcApplySync) window._gcApplySync('invoices', invs);", """status:'received', invNum:v('_ifNum'), desc:v('_ifDesc'), subId:(((window._crm&&window._crm.subs)||[]).filter(function(x){ return x && (x.name===subName || x.company===subName); })[0]||{}).id||'', recvDate:(window._gcSubPay?window._gcSubPay.today():v('_ifDate')), pm:job.pm||myName(), photo:photoData||'', enteredBy:myName(), enteredAt:new Date().toISOString(), createdAt:new Date().toISOString(), updatedAt:new Date().toISOString(), manual:(kind==='manual') };
+          /* patch PAYFULL: saved the way every bill is saved (this computer and the cloud) */
+          if(window._setInvoices) window._setInvoices(function(l){ l=Array.isArray(l)?l:[]; var nx=l.some(function(x){ return x && x.id===id; })?l:[inv].concat(l); try{ if(window.idbSet) window.idbSet('invs', nx); }catch(e){} try{ if(window._supaUpsert) window._supaUpsert('invs', nx); }catch(e){} return nx; });
+          else { invs.unshift(inv); if(window._gcApplySync) window._gcApplySync('invs', invs); }""")
+rep("q.unshift({ id:id, jobId:job.id, pid:job.id, job:job.name, sub:subName, amount:amount, pm:job.pm||myName(), status:'pending_pm', at:new Date().toISOString() });", "q.unshift({ id:id, invId:id, jobId:job.id, pid:job.id, job:job.name, sub:subName, amount:amount, amt:amount, desc:v('_ifDesc'), pm:job.pm||myName(), pmName:(window._gcSubPay?window._gcSubPay.pmOf(inv):job.pm)||'', matched:true, status:'pending_pm', at:new Date().toISOString(), createdAt:Date.now() });   /* patch PAYFULL */")
+rep("      if (pid && !proj(pid) && ev.kind !== 'paper' && ev.kind !== 'lang') continue;    /* that job is not on this computer yet */", """      var lost = !!pid && ev.kind === 'invoice' && !proj(pid) && Date.now() - LOADED > 90000 && Date.now() - Date.parse(ev.created_at || 0) > 36e5;   /* patch PAYFULL: an invoice for a job that is gone from the list comes in without a job (the office picks one), it is never left out */
+      if (pid && !proj(pid) && !lost && ev.kind !== 'paper' && ev.kind !== 'lang') continue;    /* that job is not on this computer yet */
+      if (lost) { if (window._gcSubPay && window._gcSubPay.task) window._gcSubPay.task('SUBNOJOB_' + ev.id, 'Pick a job for a sub bill: ' + nm, 'Its job is not in the list any more' + (d.jobName ? ' (' + s(d.jobName) + ')' : '') + '. It waits in the sub invoices without a job.'); pid = ''; }""")
+rep("""          if (d.notOnJob === true) { var sij""", """          if (lost) { invs[invs.length - 1].desc = 'Its job is not in the list any more, pick the job. ' + invs[invs.length - 1].desc; invs[invs.length - 1].wasPid = s(ev.project_id); }   /* patch PAYFULL */
+          if (d.notOnJob === true) { var sij""")
+# Complete & Invoice: only what is left of the bid, and the sub by its record
+rep('Oa(function(a){return[{id:$t("INV"),pid:_p.id,type:"sub",sub:_sub,po:_po,amt:parseFloat(_amt)||0,', 'var _bl=window._gcSubPay&&window._gcSubPay.bidLeft?window._gcSubPay.bidLeft(_p,_sub,H.subId||H.vendorId):{bid:parseFloat(_amt)||0,left:parseFloat(_amt)||0,subId:""};/* patch PAYFULL: never more than what is left of the bid */if(_bl.bid>0&&!(_bl.left>.004)){se("\\u2705 "+H.title+" complete \\u2014 the whole bid of "+_sub+" is billed already, no new bill");return}var _nid=$t("INV");if(!(_bl.left>0)&&window._gcSubPay&&window._gcSubPay.task)window._gcSubPay.task("SUBAMT_"+_nid,"Put in the amount of a sub bill: "+_sub,H.title+" on "+(_p.name||"")+" is complete, but no bid of this sub is on the job. Payroll > Sub check run > Not on this list yet.");Oa(function(a){return[{id:_nid,subId:_bl.subId,needsAmount:!(_bl.left>0),pid:_p.id,type:"sub",sub:_sub,po:_po,amt:_bl.left||0,')
+# ── 1099: what was really paid, once
+between("    if(mode==='out'){\n      // Money GrayCo PAID to subs/vendors (1099-NEC we issue)\n", "      // 4) patch DAYRATE:", """    if(mode==='out'){
+      // Money GrayCo PAID to subs (1099-NEC we issue)
+      // patch PAYFULL: payments only, each one once, one line per sub (window._gcPaidToSubs); a card payment is reported by the card company
+      if(window._gcPaidToSubs) window._gcPaidToSubs(year, _scope==='mine' ? _myJobIds : null).forEach(function(x){ var k=norm(x.name); if(!totals[k]) totals[k]={amount:0,count:0}; totals[k].amount+=x.amount; totals[k].count+=x.count; });
+      // 4) patch DAYRATE:""")
+rep("var _1099count = Object.values(_subsPaid).filter(function(v){return v>=600;}).length;", "var _1099count = (window._gcPaidToSubs ? window._gcPaidToSubs(_yr).map(function(x){ return x.amount; }) : Object.values(_subsPaid)).filter(function(v){return v>=600;}).length;   /* patch PAYFULL */")
+rep("String(L.payType)!=='day_rate' || !isLine1099(L) || !(n2(L.gross)>0)) return;", "!isLine1099(L) || !(n2(L.gross)>0)) return;   /* patch PAYFULL: every line paid as 1099 */")
+
+rep("    try { if (window._gcSubPayHold) c = window._gcSubPayHold(iv, c) || c; } catch (e) {}   /* patch SUBREVIEW", "    /* the lien waiver and an admin's OK for an expired COI are part of that answer */   /* patch SUBREVIEW")
+rep("    if((s.requireCompliance || c.davis) && !c.ok){ row.why=c.note;", "    if(!c.ok){ row.why=c.note;")
+rep("""      rg.forEach(function(r){
+        if(!r || (r.type||'')==='income') return;
+        var a=parseFloat(r.amount!=null?r.amount:r.amt)||0; if(a<=0) return;
+        var y=(r.date||'').slice(0,4); if(String(yr)!==y) return;
+        var who=(r.payee||r.sub||'').trim(); if(!who) return;
+        paidTo[""", """      if(window._gcPaidToSubs) window._gcPaidToSubs(yr).forEach(function(x){ if(!x.w9) paidTo[x.name.toLowerCase()]={name:x.name, total:x.amount}; });   /* patch PAYFULL: the same total as the 1099 report */
+      else rg.forEach(function(r){
+        if(!r || (r.type||'')==='income') return;
+        var a=parseFloat(r.amount!=null?r.amount:r.amt)||0; if(a<=0) return;
+        var y=(r.date||'').slice(0,4); if(String(yr)!==y) return;
+        var who=(r.payee||r.sub||'').trim(); if(!who) return;
+        paidTo[""")
+#@@STAGE4@@
 
 i = t.rindex('</script>') + len('</script>'); i = t.index('\n', i) + 1 if '\n' in t[i:] else i
 t = t[:i] + TAIL + t[i:]
 wr(F('index.html'), t)
 i = t.index('var SUB_SCHED = {'); i = t.index('>', t.rindex('<script', 0, i)) + 1; wr(F('tools', 'adppay_block.js'), t[i:t.index('</script>', i)].lstrip('\n'))
+i = t.index('id="gc-patch-partpaid"'); i = t.index('>', i) + 1; wr(F('tools', 'partpaid_block.js'), t[i:t.index('</script>', i)])
 print('patched')

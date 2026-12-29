@@ -974,6 +974,7 @@ function invRow(x){
   var steps = ['submitted', 'approved', 'scheduled', 'paid'], at = x.state === 'paid' ? 3 : x.state === 'approved' ? (x.payDate ? 2 : 1) : 0;
   var bar = h('ol', { class: 'track', 'aria-label': st }, steps.map(function(k, i){ return h('li', { class: i <= at ? 'on' : '' }, [h('span', { text: t(k === 'submitted' ? 'stSubmitted' : k === 'approved' ? 'stApproved' : k === 'scheduled' ? 'stScheduled' : 'stPaid') })]); }));
   var when = x.state === 'paid' ? (x.byCheck ? t('payByCheck') + ', ' : t('paidOn') + ' ') + dt(x.paidDate) : x.payDate ? t(x.state === 'approved' ? 'payOn' : 'payExpect') + ' ' + dt(x.payDate) : dt(x.submitted);
+  if (x.part && x.state !== 'paid') when = usd(x.part.amount) + ' ' + (x.part.byCheck ? t('payByCheck') + ', ' : t('paidOn') + ' ') + dt(x.part.date) + ' · ' + when;   /* patch PAYFULL: a part that is paid already */
   return h('div', { class: 'inv' }, [h('div', { class: 'row' }, [h('span', null, [h('b', { text: usd(x.amount) }), ' ', h('span', { class: 'muted', text: [x.job, x.number ? '#' + x.number : '', x.po ? t('po') + ' ' + x.po : ''].filter(Boolean).join(' · ') })]), pill(st, x.state === 'paid' ? 'ok' : x.state === 'declined' ? 'due' : 'now')]),
     x.state !== 'declined' && x.state !== 'void' ? bar : null, h('div', { class: 'muted', text: when }), mkInvExtras(x)]);   /* patch SUBINVMAKE: ✍️ made here · ⬇️ PDF */
 }

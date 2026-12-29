@@ -185,7 +185,7 @@ function crsOf(raw){ var d = { cutoffDay: 3, payDay: 5, weeksAfter: 0, requireAp
 function SPR(){ return typeof window !== 'undefined' && window._gcSubPay || null; }
 function weeklyPayDate(ds){ return SPR() ? SPR().dateFor(ds).payDate : ''; }
 function termsOfInv(inv){ return low(inv && inv.payTerms) || 'friday'; }   /* in the page: window._gcSubTerms */
-function enteredOf(inv){ return s(inv.recvDate || inv.date || inv.createdAt).slice(0, 10); }
+function enteredOf(inv){ return SPR() && SPR().recvOf ? SPR().recvOf(inv) : s(inv.recvDate || inv.date || inv.createdAt).slice(0, 10); }   /* patch PAYFULL: also a date typed as 1/5/2027 */
 /* patch SUBHOLIDAY: a weekend or bank holiday → the business day before, as payroll does */
 function bizDay(d){ return d && typeof window !== 'undefined' && window._gcPayDateAdjust ? window._gcPayDateAdjust(d) : d; }
 /* the run a sub invoice belongs to (a date), or '' for a manual sub */
@@ -202,7 +202,7 @@ function leftOf(iv){ return ppOf() ? ppOf()(iv).left : r2(iv.amt); }
 function subRun(runDate, invs, crs, cfg, today, termsOf){
   var out = { date: runDate, lines: [], held: [], manual: [], later: [], total: 0 };
   (invs || []).forEach(function(iv){
-    if (!iv || iv.type !== 'sub' || isPaid(iv)) return;
+    if (!iv || low(iv.type) !== 'sub' || (SPR() && SPR().dead ? SPR().dead(iv) : isPaid(iv))) return;
     var sch = schedOfTerms((termsOf || termsOfInv)(iv)), rd = subRunDate(iv, crs, cfg, today, termsOf);
     var row = { id: s(iv.id), sub: s(iv.sub || iv.vendor) || '(no sub)', amt: leftOf(iv), part: ppOf() ? ppOf().line(iv) : '', invNum: s(iv.invNum), entered: enteredOf(iv), schedule: sch, runDate: rd, late: !!rd && rd < runDate };
     if (ppOf() && ppOf()(iv).done) return;   /* patch PARTPAID */
@@ -212,7 +212,7 @@ function subRun(runDate, invs, crs, cfg, today, termsOf){
       row.waits = true; row.pm = SPR() ? SPR().pmOf(iv) : ''; row.why = SPR() ? SPR().waitText(iv) : 'not approved yet'; out.held.push(row); return; }
     if (rd > runDate) { out.later.push(row); return; }
     if (ppOf() && ppOf()(iv).retOnly) { row.why = ppOf().RET; out.held.push(row); return; }   /* patch PARTPAID */
-    var dvh = typeof window !== 'undefined' && window._gcDavis && window._gcDavis.payHold ? window._gcDavis.payHold(iv) : ''; if (dvh) { row.why = dvh; row.davis = true; out.held.push(row); return; }   /* patch DAVIS: no certified payroll, no pay */
+    var dvh = SPR() && SPR().hold ? SPR().hold(iv, { run: runDate }) : null; if (dvh) { row.why = dvh.why; row.davis = dvh.kind === 'davis'; row.kind = dvh.kind; out.held.push(row); return; }   /* patch DAVIS: no certified payroll, no pay */
     out.lines.push(row); out.total = r2(out.total + row.amt);
   });
   out.lines.sort(function(a, b){ return (a.sub + a.entered).localeCompare(b.sub + b.entered); });
@@ -593,9 +593,11 @@ function setInv(id, patch){
 var SR = { msg: '', bad: false, payNow: '' }, TYPED = {};
 async function renderSubs(body){
   if (!canSee()) { body.innerHTML = '<div style="' + C.card + '"><b>Payroll is for admins and the office.</b></div>'; return; }
+  body.setAttribute('data-sr-body', '1');   /* patch PAYFULL */
   try { if (W._gcDavis && W._gcDavis.loadHolds) await W._gcDavis.loadHolds(); } catch (e) {}   /* patch DAVIS: check run */
   var cfg = await loadCfg(), crs = crsOf(crsRaw()), t = today(), dates = subRunDates(crs, cfg, t, 3, invs(), termsOf);
   if (!SR.date) SR.date = (dates.filter(function(d){ return d.date >= t; })[0] || dates[0]).date;
+  if (!dates.some(function(d){ return d.date === SR.date; })) dates = dates.concat([{ date: SR.date, kind: SPR() && SPR().paydays(SR.date, 0, 0).some(function(w){ return w.payDate === SR.date; }) ? 'payroll' : 'day' }]).sort(function(a, b){ return a.date < b.date ? -1 : 1; });   /* patch PAYFULL */
   var run = subRun(SR.date, invs(), crs, cfg, t, termsOf);
   var subs = subsList();
   try { var foc = document.activeElement, fid = foc && body.contains(foc) && foc.getAttribute('data-srref'); if (fid) { TYPED[fid] = TYPED[fid] || {}; TYPED[fid].on = true; TYPED[fid].at = foc.selectionStart; } } catch (e) {}   /* patch RUNTYPE */
@@ -609,11 +611,12 @@ async function renderSubs(body){
     + '<div style="' + C.card + '" data-sr-run="' + esc(run.date) + '"><div style="' + C.h2 + '">' + run.lines.length + ' invoice' + (run.lines.length === 1 ? '' : 's') + ' · ' + money(run.total) + ' — pay ' + esc(run.date) + '</div>'
     + tbl(['Sub', 'Invoice', 'Entered', 'Schedule', 'Amount', 'Paid with'], run.lines.map(function(l){
         return '<tr data-sr-line="' + esc(l.id) + '"><td style="' + C.td + '"><b>' + esc(l.sub) + '</b>' + (l.late ? ' <b style="color:#b45309;">late</b>' : '') + '</td><td style="' + C.td + '">' + esc(l.invNum || '—') + '</td><td style="' + C.td + '">' + esc(l.entered) + '</td><td style="' + C.td + '">' + esc(l.schedule) + '</td>'
-          + '<td style="' + C.td + 'text-align:right;font-weight:700;">' + money(l.amt) + (l.part ? ppOf().box(l.part) : '') + '</td><td style="' + C.td + 'white-space:nowrap;"><select data-srvia="' + esc(l.id) + '" style="' + C.inp + '"><option value="check">Check #</option><option value="ach">ACH ref</option><option value="bank">Bank file ref</option></select><!-- MONEYREVIEW-B1 --> <input data-srref="' + esc(l.id) + '" placeholder="number / ref" style="' + C.inp + 'width:100px;"> <button data-sr="paid" data-id="' + esc(l.id) + '" style="' + C.btn + '">Mark paid</button></td></tr>'; }).join(''))
+          + '<td style="' + C.td + 'text-align:right;font-weight:700;">' + money(l.amt) + (l.part ? ppOf().box(l.part) : '') + '</td><td style="' + C.td + 'white-space:nowrap;"><select data-srvia="' + esc(l.id) + '" style="' + C.inp + '"><option value="check">Check #</option><option value="ach">ACH ref</option><option value="bank">Bank file ref</option></select><!-- MONEYREVIEW-B1 --> <input data-srref="' + esc(l.id) + '" placeholder="number / ref" style="' + C.inp + 'width:100px;"> <button data-sr="paid" data-id="' + esc(l.id) + '" style="' + C.btn + '">Mark paid</button>' + (W._gcOwnCheck ? ' ' + W._gcOwnCheck.button(l.id) : '') + '</td></tr>'; }).join(''))
     + '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;"><button data-sr="csv" style="' + C.btn2 + '">Download list (CSV for checks)</button><button data-sr="bank" style="' + C.btn2 + '">🏦 Bank payment file (CSV)</button></div>'
     + '<div style="' + C.sub + 'margin-top:6px;">Bank payment file: the approved bills of this run only, one row per sub, for the bank\'s bulk payment / ACH upload. No sub bank details are kept in the CRM — the bank pays the payee it already has. Retainage held on a bill stays held.<!-- MONEYREVIEW-B2 --></div></div>'
     + (run.held.some(function(l){ return l.waits; }) ? '<div style="' + C.card + '" data-sr-waits><div style="' + C.h2 + '">Waiting for a project manager</div>' + tbl(['Sub', 'Entered', 'Amount', 'Who', 'What it needs'], run.held.filter(function(l){ return l.waits; }).map(function(l){ return '<tr data-sr-wait="' + esc(l.id) + '"><td style="' + C.td + '">' + esc(l.sub) + '</td><td style="' + C.td + '">' + esc(l.entered) + '</td><td style="' + C.td + '">' + money(l.amt) + '</td><td style="' + C.td + 'font-weight:700;">' + esc(l.pm || 'Admin or office') + '</td><td style="' + C.td + 'color:#b45309;">' + esc(l.why) + '</td></tr>'; }).join('')) + '</div>' : '')   /* patch PAYFULL */
     + (run.held.some(function(l){ return !l.waits; }) ? '<div style="' + C.card + '"><div style="' + C.h2 + '">Held back</div>' + tbl(['Sub', 'Entered', 'Amount', 'Why'], run.held.filter(function(l){ return !l.waits; }).map(function(l){ return '<tr><td style="' + C.td + '">' + esc(l.sub) + '</td><td style="' + C.td + '">' + esc(l.entered) + '</td><td style="' + C.td + '">' + money(l.amt) + (l.part ? ppOf().box(l.part) : '') + '</td><td style="' + C.td + 'color:#b45309;">' + esc(l.why) + (l.davis ? ' <button data-db-stop="' + esc(l.id) + '" style="' + C.btn2 + '">What is missing</button>' : '') + '</td></tr>'; }).join('')) + '</div>' : '')
+    + (SPR() && SPR().runRows ? SPR().runRows(SR.date, termsOf) : '')   /* patch PAYFULL: what is not on it and why; our own checks */
     + payNowCard(run, crs)
     + '<div style="' + C.card + '"><div style="' + C.h2 + '">Pay schedule per sub</div><div style="' + C.sub + '">New subs are paid on payroll Fridays. Admin or office can change it.</div>'
     + tbl(['Sub', 'Schedule'], subs.map(function(su){ var nm = s(su.company || su.name), t0 = termsOf({ sub: nm, type: 'sub' }), sch = schedOfTerms(t0);
@@ -632,7 +635,7 @@ async function renderSubs(body){
 function daySel(id, v){ return '<select id="' + id + '" style="' + C.inp + '">' + DN.map(function(d, i){ return '<option value="' + i + '"' + (i === +v ? ' selected' : '') + '>' + d + '</option>'; }).join('') + '</select>'; }
 function tbl(h, rows){ return '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><thead><tr>' + h.map(function(x){ return '<th style="' + C.th + '">' + x + '</th>'; }).join('') + '</tr></thead><tbody>' + (rows || '<tr><td style="' + C.td + 'color:#9ca3af;" colspan="' + h.length + '">Nothing here.</td></tr>') + '</tbody></table></div>'; }
 function payNowCard(run, crs){
-  var open = invs().filter(function(iv){ return iv && iv.type === 'sub' && !isPaid(iv) && !(ppOf() && ppOf()(iv).done); });
+  var open = invs().filter(function(iv){ return iv && low(iv.type) === 'sub' && !(SPR() && SPR().dead ? SPR().dead(iv) : isPaid(iv)) && !(ppOf() && ppOf()(iv).done); });
   return '<div style="' + C.card + '"><div style="' + C.h2 + '">Pay now (outside the run)</div><div style="' + C.sub + '">For a sub who must be paid right away. A reason is required and kept in the log.</div>'
     + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:end;"><select id="_pnInv" style="' + C.inp + 'max-width:320px;">' + open.map(function(iv){ return '<option value="' + esc(iv.id) + '" data-left="' + leftOf(iv) + '">' + esc((iv.sub || '(no sub)') + ' · ' + money(leftOf(iv)) + (ppOf() && ppOf()(iv).part ? ' left' : '') + (iv.invNum ? ' · inv ' + iv.invNum : '') + (ppOf() && ppOf().cleared && !ppOf().cleared(iv) ? ' · not approved yet' : '')) + '</option>'; }).join('') + '</select>'
     + '<input id="_pnReason" placeholder="Reason (required)" style="' + C.inp + 'width:220px;"><input id="_pnRef" placeholder="Check # / ACH ref" style="' + C.inp + 'width:130px;">'
@@ -669,7 +672,7 @@ async function srAct(a, b, body, run, crs){
     if (W._gcDavis && W._gcDavis.stop && W._gcDavis.stop(id)) return;   /* patch DAVIS */
     if (ppOf() && ppOf().pay) {   /* patch BILLONCE: one place pays a bill; the bank file closes only what it paid, the retainage stays held back */
       var sh = (run.lines.filter(function(l){ return l.id === id; })[0] || {}).amt, amt = null;
-      if (via === 'bank') { var bfs = (Array.isArray(crs.bankFiles) ? crs.bankFiles : []).filter(function(f){ return f && f.date === run.date && f.paid && f.paid[id] != null; }), nf = bfs.length ? null : W._gcMoneyReview && W._gcMoneyReview.bankFile ? W._gcMoneyReview.bankFile(run, invs()) : null; amt = bfs.length ? bfs[bfs.length - 1].paid[id] : nf && nf.paid && nf.paid[id] != null ? nf.paid[id] : null; if (nf && nf.paid && nf.paid[id] == null) { SR.msg = 'The bank file does not pay this bill. Nothing was recorded.'; SR.bad = true; return renderSubs(body); } }
+      if (via === 'bank') { var bfs = (Array.isArray(crs.bankFiles) ? crs.bankFiles : []).filter(function(f){ return f && f.date === run.date && f.paid && f.paid[id] != null && !(f.off && f.off[id]); }), nf = bfs.length ? null : W._gcMoneyReview && W._gcMoneyReview.bankFile ? W._gcMoneyReview.bankFile(run, invs()) : null; amt = bfs.length ? bfs[bfs.length - 1].paid[id] : nf && nf.paid && nf.paid[id] != null ? nf.paid[id] : null; if (nf && nf.paid && nf.paid[id] == null) { SR.msg = 'The bank file does not pay this bill. Nothing was recorded.'; SR.bad = true; return renderSubs(body); } }
       var rp = await ppOf().pay(id, { shown: via === 'bank' ? null : sh, amount: amt, checkNo: ref, method: via, by: me(), more: { paidRun: run.date } });
       if (rp.ok) delete TYPED[id];   /* patch RUNTYPE */
       SR.msg = !rp.ok ? rp.error : rp.left > 0.004 ? 'Paid ' + money(rp.amount) + '. ' + money(rp.left) + ' is still owed' + (ppOf()(ppOf().find(id)).retOnly ? ': the retainage stays held back.' : '.') : 'Marked paid.'; SR.bad = !rp.ok; return renderSubs(body);
@@ -683,9 +686,12 @@ async function srAct(a, b, body, run, crs){
     if (!iid) { SR.msg = 'Pick the invoice.'; SR.bad = true; return renderSubs(body); }
     if (W._gcDavis && W._gcDavis.stop && W._gcDavis.stop(iid)) return;   /* patch DAVIS */
     if (why.length < 3) { SR.msg = 'Pay now needs a reason.'; SR.bad = true; return renderSubs(body); }
+    var lk = SPR() && SPR().papers ? SPR().papers(ppOf().find(iid) || {}) : null;   /* patch PAYFULL: without the papers it is said first; the second press pays, with the reason kept */
+    if (lk && SR.sure !== iid + '|' + why) { SR.sure = iid + '|' + why; SR.msg = lk.why + '. Press Pay now again to pay anyway; your reason is kept.'; SR.bad = true; await renderSubs(body); var ri = body.querySelector('#_pnReason'), rr = body.querySelector('#_pnRef'), rs = body.querySelector('#_pnInv'); if (rs) rs.value = iid; if (ri) ri.value = why; if (rr) rr.value = rf; return; }
+    SR.sure = '';
     var iv = invs().filter(function(x){ return x && x.id === iid; })[0] || {}, at = new Date().toISOString(), left = leftOf(iv);
     if (ppOf() && ppOf().pay) {   /* patch BILLONCE */
-      var o1 = body.querySelector('#_pnInv').selectedOptions[0], rn = await ppOf().pay(iid, { shown: o1 && o1.getAttribute('data-left'), checkNo: rf, method: 'check', by: me(), anyway: true /* outside the run on purpose, with a reason */, more: { paidVia: 'pay-now', payNow: { at: at, by: me(), reason: why } } });
+      var o1 = body.querySelector('#_pnInv').selectedOptions[0], rn = await ppOf().pay(iid, { shown: o1 && o1.getAttribute('data-left'), checkNo: rf, method: 'check', by: me(), anyway: true /* outside the run on purpose, with a reason */, row: lk ? { noPapers: lk.why, why: why } : { why: why }, more: { paidVia: 'pay-now', payNow: { at: at, by: me(), reason: why } } });
       if (!rn.ok) { SR.msg = rn.error; SR.bad = true; return renderSubs(body); }
       crsSave({ payNowLog: crs.payNowLog.concat([{ at: at, by: me(), invId: iid, sub: s(iv.sub), amt: rn.amount, reason: why, ref: rf }]) }); SR.msg = 'Paid now — logged with the reason.'; return renderSubs(body);
     }
@@ -696,6 +702,7 @@ async function srAct(a, b, body, run, crs){
   }
 }
 W._gcSubRunRender = renderSubs;
+W._gcSubRunShow = function(d, body){ SR.date = s(d); SR.msg = ''; if (body) renderSubs(body); };   /* patch PAYFULL */
 
 /* The Friday "Checks to write" list (window._gcChecksDue) follows each sub's pay schedule too: a "same as payroll" sub waits
    for the payroll pay date; a "per invoice / manual" sub is held there (paid with Pay now). Wrapped ONCE; the wrapper keeps
