@@ -98,7 +98,7 @@ const COMM = '9015558801', COMM2 = '9015558802', RESI = '9015558901', RESI2 = '9
   setKv('gc_lead_inbox', [
     { id: 'LI-c1', title: 'Plaza TI — Suite 200', source: 'BuildingConnected', gc: 'Acme Builders', bidDue: '2027-01-10', contact: { name: 'Gina GC', phone: COMM }, createdAt: iso(T) },
     { id: 'LI-c2', title: 'Clinic Reroof', source: 'bids@ e-mailed ITB', websiteLead: true, contact: { name: 'Ivan ITB', phone: COMM2 }, createdAt: iso(T) },
-    { id: 'LI-r1', title: 'Roof leak', source: 'Website', websiteLead: true, contact: { name: 'Rhoda Home', phone: RESI }, createdAt: iso(T) },
+    { id: 'LI-r1', title: 'Roof leak', source: 'Website (grayco-cs.com)' /* LEADVET: a real website request */, websiteLead: true, contact: { name: 'Rhoda Home', phone: RESI }, createdAt: iso(T) },
     { id: 'LI-r2', title: 'Gutters', source: 'Website', websiteLead: true, contact: { name: 'Ray Home', phone: RESI2 }, createdAt: iso(T) }]);
   setKv('leads', [{ id: 'L-gc', name: 'Office Park bid', type: 'Commercial', customerType: 'General Contractor', gcPhone: GCPH, createdAt: OLD }]);
   setKv('projects', []); setKv('customers', []);

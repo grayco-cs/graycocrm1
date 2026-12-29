@@ -147,6 +147,7 @@ function toCard(it, now, viewerRole){
   } catch (e) {}
   if (c.kind === 'notices' && raw.meta && raw.meta.notice) { const m = raw.meta; c.notice = { text: clip(m.text, 1400), by: clip(m.by, 60), at: s(m.at), photo: /^https:\/\//.test(s(m.photo)) ? s(m.photo) : '' }; }   /* patch COMPNOTICE: 📣 a company notice — the words, ✓ Got it */
   if (c.kind === 'lead_nudge' && raw.meta && staff) { const m = raw.meta; c.nudge = { leadId: s(m.leadId), lead: clip(m.lead, 60), phone: s(m.phone).replace(/\D/g, '').slice(0, 11), note: clip(m.note, 120), by: clip(m.by, 60), age: clip(m.age, 20) }; }   /* NUDGEPM: 📞 Call / ✓ Mark contacted on the card */
+  if (c.kind === 'lsa_unassigned' && raw.meta && staff) { const m = raw.meta; c.lsa24 = { leadId: s(m.leadId), inboxId: s(m.inboxId), code: s(m.code), when: clip(m.when, 40), job: clip(m.job, 60), city: clip(m.city, 40), phone: s(m.phone).replace(/\D/g, '').slice(0, 11), noPhone: !!m.noPhone, recs: (Array.isArray(m.recs) ? m.recs : []).slice(0, 5), google: s(m.google), link: s(m.link), older: +m.older || 0 }; c.batchable = false; }   /* LSASENDNOPH: ▶ Hear the call / 📤 Send to / 👍 / 👎 on the card */
   return c;
 }
 
@@ -190,6 +191,13 @@ async function resolveCard(key, status, why, by){
     return { list: l, check: function(l2){ const z = l2.find(function(y){ return y && y.key === k; }); return !!(z && z.status === x.status); }, result: x };
   });
   return { ok: !!(r && r.ok), card: r && r.result };
+}
+/* LSASENDNOPH: an undo — the same card waits again (only one that was closed because the work was done elsewhere, never a decision) */
+async function reopenCard(key){
+  const k = /^card:/.test(s(key)) ? s(key) : 'card:' + s(key), at = new Date(D.now()).toISOString();
+  const r = await D.kvListUpdate(CARDS, function(l){ const x = l.find(function(y){ return y && y.key === k; }); if (!x || x.status !== 'done') return { list: null, result: x };
+    x.status = 'waiting'; x.reopenedAt = at; delete x.doneAt; delete x.doneBy; delete x.why; x.updatedAt = at; return { list: l, check: function(l2){ return l2.some(function(y){ return y && y.key === k && y.status === 'waiting'; }); }, result: x }; });
+  return { ok: !!(r && r.ok) };
 }
 /* the CRM page's own approvals (contract overrides, checks to sign, COs, cost reviews …), reported by ANY signed-in page and KEPT */
 async function report(who, items){
@@ -238,9 +246,11 @@ async function extraItems(data, now){
   const out = [], by = peopleByRole(data);
   let kv = {}; try { kv = await D.kvRead([CARDS, 'gc_cc_review', 'leads']); } catch (e) { kv = {}; }
   const nudgeDone = {}; try { const LW = require('./lead-watch.js'); list(kv.leads).forEach(function(l){ if (l && l.id && LW.contacted(l)) nudgeDone[s(l.id)] = 1; }); } catch (e) {}   /* NUDGEPM: a nudge leaves the inbox once the lead is contacted */
+  const taken = {}; list(kv.leads).forEach(function(l){ if (l.id && (s(l.pm) || s(l.estimator) || /^lost$/i.test(s(l.stage)) || l.deleted === true)) taken[s(l.id)] = 1; });
   list(kv[CARDS]).forEach(function(c){
     if (c.status !== 'waiting') return;
     if (c.kind === 'lead_nudge' && nudgeDone[s(obj(c.meta).leadId)]) return;
+    if (c.kind === 'lsa_unassigned' && taken[s(obj(c.meta).leadId)]) return;   /* LSASENDNOPH: somebody has it (the card itself closes at the next check) */
     out.push({ to: routeCard(c, by, now), it: { key: c.key, title: c.title, sub: c.sub, onApprove: c.onApprove, where: c.where, hashLink: c.link, amt: c.amount, risk: c.risk, raw: Object.assign({ kind: c.kind, createdAt: c.createdAt, risk: c.risk }, c.meta ? { meta: c.meta } : {}) } });
   });
   list(kv.gc_cc_review).forEach(function(x){
@@ -454,5 +464,5 @@ function ruleKinds(seen){
   return Object.keys(ks).filter(Boolean).sort().map(function(k){ const rk = R.riskOf({ kind: k }); return { kind: k, risk: rk.level, why: postKind(k) ? POST_WHY : rk.why, customer: R.audience({ kind: k }) === 'customer', allowed: rk.level !== 'high' && !postKind(k) }; });
 }
 
-module.exports = { CARDS, RULES, RLOG, ROLES, ROLE_LABEL, D, roleOf, toCard, cleanCard, addCard, cardStatus, resolveCard, report, extraItems, routeCard, peopleByRole, inbox, act, batch,
+module.exports = { CARDS, RULES, RLOG, ROLES, ROLE_LABEL, D, roleOf, toCard, cleanCard, addCard, cardStatus, resolveCard, reopenCard, report, extraItems, routeCard, peopleByRole, inbox, act, batch,
   rulesOf, rulesGet, rulesSet, ruleFits, runRules, ruleKinds, ruleProblem, slimSweep };

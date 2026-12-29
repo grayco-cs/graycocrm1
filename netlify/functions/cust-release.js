@@ -13,6 +13,7 @@ function isScheduled(event){ try { const b = JSON.parse((event && event.body) ||
 
 /* a released text's Job Messages line loses its "⏰ Scheduled 7:00 AM" label */
 async function jobMsgReleased(item, how){
+  if (item && item.meta && item.meta.vet) { try { await require('./_lib/leadvet.js').onReleased(item, item.sid); } catch (e) {} return; }   /* patch LEADVET: a lead's first text went out now */
   /* patch ESTPDF: a held estimate e-mail went out now — its version's sentAt is this moment (gc_kv gc_est_sent) */
   const esid = s(item && item.meta && item.meta.estSentId);
   if (esid) { try { await require('./_lib/estpdf.js').markSent(core(), esid, how); } catch (e) {} }

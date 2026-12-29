@@ -120,6 +120,7 @@ const _D = {
         if (d.pmAssign) x.pmAssign = Object.assign({}, d.pmAssign, { at }); delete x.autoAssignedAt;   /* patch PMLSA: who gave it (name + role) */
         if (x.hold) x.hold = Object.assign({}, x.hold, { state: 'approved', name: d.pm.name, email: low(d.pm.email), doneAt: at, doneBy: s(d.by) + ' (text)' });
         if (x.status === 'new') x.status = 'imported';
+        try { require('./pmlsa.js').markNow(x); } catch (e) {}   /* LSASENDNOPH: a number that comes later is noticed */
         x.rev = (x.rev || 1) + 1; x.updatedAt = at; out.assigned = Object.assign({}, x);
       }
       out.inbox = true; return l; }); } catch (e) {}
@@ -161,8 +162,10 @@ const _D = {
       x[f] = s(d.name); x[f + 'Email'] = low(d.email); x.assignedBy = s(d.by) + ' (text)'; x.assignedAt = at; x.assignConfirmed = true; delete x.autoAssignedAt; if (pa) x.pmAssign = Object.assign({ field: f }, pa);
       if (x.hold && x.hold.state) x.hold = Object.assign({}, x.hold, { state: 'approved', name: s(d.name), email: low(d.email), field: f, doneAt: at, doneBy: s(d.by) + ' (text)' });
       if (x.status === 'new') x.status = 'imported';
+      try { require('./pmlsa.js').markNow(x); } catch (e) {}   /* LSASENDNOPH */
       x.rev = (x.rev || 1) + 1; x.updatedAt = at; it = Object.assign({}, x); return l; }); } catch (e) {}
     if (!it) return out;
+    try { await require('./lsaopen.js').closeFor(s(d.leadId), 'given to ' + s(d.name), s(d.by)); } catch (e) {}   /* LSASENDNOPH */
     try { const row = { id: s(d.leadId), sent: true, assign: true, field: f, pm: s(d.name), pmEmail: low(d.email), by: s(d.by), byEmail: low(d.byEmail), at, code: s(d.code), name: s(d.lead) };
       const w = await core().kvListUpdate('gc_lsa_decisions', l => ({ list: l.filter(x => x && !(s(x.id) === row.id && x.sent)).concat([row]).slice(-500), check: l2 => l2.some(x => x && s(x.id) === row.id && x.at === at) })); out.list = !!(w && w.ok); } catch (e) {}
     try { out.notified = await L().alertsApi().notifyAssigned(Object.assign({}, it, { id: s(it.leadId) || ('LEADIN-' + s(it.id).replace(/^LI-/, '')) }), { by: low(d.byEmail), manual: true }); } catch (e) { out.notified = { error: s(e && e.message) }; }   /* ASGTEXT */
@@ -256,7 +259,8 @@ function now(){ return _D.now(); }
 async function decide(d){
   /* patch PMLSA (owner 12/18): every assignment records who gave it — name + ROLE (admin / office / self / marketing / staff) */
   if (d && d.good && d.pm && low(d.pm.email) && !(d.keepPm && !d.pmAssign)) { try { const PL = require('./pmlsa.js'); d = Object.assign({}, d, { pmAssign: PL.stamp(d.pm, { name: d.by, email: d.byEmail }, d.byRole || await PL.roleOf(d.byEmail, d.pm.email)) }); } catch (e) {} }
-  const r = await _D.lsaDecide(d); if (d && d.good && d.pm && low(d.pm.email) && d.isLsa !== false) { try { let x = await _D.inboxLead(d.leadId); if (x && !RATE().isRated(x)) await RATE().todo(d.leadId, Object.assign({}, x, { pmEmail: low(d.pm.email) })); } catch (e) {} } return r; }
+  const r = await _D.lsaDecide(d); if (d && s(d.leadId) && !d.noAnswer) { try { await require('./lsaopen.js').closeFor(d.leadId, !d.good ? 'marked bad' : d.pm && s(d.pm.name) ? 'given to ' + s(d.pm.name) : 'good lead', s(d.by)); } catch (e) {} }   /* LSASENDNOPH: the 24-hour card and Marketing's to-do */
+  if (d && d.good && d.pm && low(d.pm.email) && d.isLsa !== false) { try { let x = await _D.inboxLead(d.leadId); if (x && !RATE().isRated(x)) await RATE().todo(d.leadId, Object.assign({}, x, { pmEmail: low(d.pm.email) })); } catch (e) {} } return r; }
 function RATE(){ return require('./lsarate.js'); }
 function PTX(){ return require('./portaltext.js'); }   /* patch PORTALTEXT */
 
@@ -1016,7 +1020,7 @@ async function inboundText(o){
 /* a missed call (missed-call.js missed) */
 async function missedCall(o){
   const shown = clip(s(o.name) || 'a caller', 40) + ' ' + tidy(o.ph);
-  return notify({ type: 'missed', text: 'missed call from ' + shown + (o.job ? ' — ' + clip(o.job, 40) : '') + (s(o.said) ? ': ' + quote(o.said) : '') + '. They got the auto-text. Reply here within 30 min to text them.',
+  return notify({ type: 'missed', text: 'missed call from ' + shown + (o.job ? ' — ' + clip(o.job, 40) : '') + (s(o.said) ? ': ' + quote(o.said) : '') + '. ' + (o.noText ? 'No auto-text went (' + o.noText + ').' : 'They got the auto-text.') + ' Reply here within 30 min to text them.',
     link: site() + (o.pid ? '/?jobmsg=' + encodeURIComponent(o.pid) : '/#leads'), thread: 'p:' + phone10(o.ph), replyTo: { phone: o.ph, pid: o.pid || '', name: o.name || '' } });
 }
 /* patch SUBALERT (owner 10/29: "I don't want to see any sub leads in the GrayCo text for [the owners] — his prime leads and
@@ -1114,8 +1118,9 @@ async function leads(list, raw, isEm){
       let liTx = false; try { const li0 = LI().info(liRec(r, x)); liTx = !!li0.words && /^(call|voicemail)$/.test(li0.kind); } catch (e) {}   /* LEADINFO */
       try { out.push(await notify({ type: 'lead', lsa: { leadId: s(x.id), code, name: clip(name, 60), phone: callPh, link: s(obj(r.leadExtra).lsaLink || r.lsaLink), said: clip(s(msg).replace(/\s+/g, ' '), 140), em: !!em, isLsa: lsaL, label, menu: am, tx: liTx || undefined }, text: lt(0), body: lt, link, only: goog ? lsaTextTo(ppA) : lsaAdmins(), kind: em ? 'emerg' : lsaL ? 'lsa' : 'resi', thread: ph ? 'p:' + ph : 'lsa:' + s(x.id), emergency: em, newLead: nl, lsaNew: goog ? 'call' : undefined /* ASGTEXT: its 🔔 is the next line · GOOGLEADM */, portalReq: !!s(r.portalRequest || obj(r.leadExtra).portalRequest) || undefined, sqOnly: goog || undefined }));   /* ASGTEXT: a new LSA lead → a 🔔 to every admin-role person, a text only to who it is given to (an emergency: at once) */   /* NOTIFYPROF: kind — the profile switches add / take off people */   /* a texter's lead and their first text collapse into one alert */ } catch (e) { out.push({ error: s(e && e.message) }); }
       if (goog) { try { await require('./stafftext.js').bell(lsaTextTo(ppA), { kind: 'a_lead', key: 'newlead:' + s(x.id), title: lt(0, { newbie: false }), link: 'https://' + link }); } catch (e) {} }   /* LSATEXT2: the 🔔 too */
+      if (lsaL && obj(r.leadExtra).lsaCall && cb.out === 'answered' && callPh.length === 10) { try { await LV().talked(callPh); } catch (e) {} }   /* LEADVET */
       const custTxt = await require('./automations.js').isOn('lead_qualify_text').catch(() => false);   /* CUSTTEXT2 (owner 11/19): the qualify ask is ON again ("they'll vet our calls better") — its own switch */
-      if (custTxt && lsaL && !obj(r.leadExtra).lsaCall) try { out.push({ lsaAsk: await lsaAsk(callPh, { leadId: s(x.id), code, name, em, svc: s(obj(r.leadExtra).service || r.service || x.title) }) }); } catch (e) { out.push({ lsaAskError: s(e && e.message) }); }   /* LSAFLOW */
+      if (custTxt && lsaL && (!obj(r.leadExtra).lsaCall || cb.out === 'missed')) /* LEADVET: a Google call nobody answered too */ try { out.push({ lsaAsk: await lsaAsk(callPh, { call: !!obj(r.leadExtra).lsaCall, leadId: s(x.id), code, name, em, svc: s(obj(r.leadExtra).service || r.service || x.title) }) }); } catch (e) { out.push({ lsaAskError: s(e && e.message) }); }   /* LSAFLOW */
       else if (custTxt && !lsaL && /website lead/i.test(label) && callPh.length === 10) try { out.push({ webAsk: await webAsk(callPh, { leadId: s(x.id), name, em, svc: s(obj(r.leadExtra).service || r.service || '') }) }); } catch (e) { out.push({ webAskError: s(e && e.message) }); }   /* WEBTEXT */
       continue;
     }
@@ -1229,22 +1234,20 @@ function LAD(){ return require('./leadsadm.js'); }
 function asgMenu(r, x, pp, field){ try { return LAD().menu(Object.assign({}, obj(x), obj(r)), arr(pp && pp.users), { field, owners: lsaAdmins() }); } catch (e) { return []; } }
 function asgTxt(code, m){ try { return LAD().menuText(code, m); } catch (e) { return ''; } }
 /* an Owner's "K7Q2 2": the lead is that person's now (the Lead Inbox, the CRM via gc_lsa_decisions) + the normal "assigned to you" */
-/* LSANUM: a Google lead given to a PM by text needs the caller's number: in the same text ("GOOD K7Q2 Pat 901-555-0142") it is saved
-   first; without one nothing is saved and nobody is told but the sender → { res } (stop) or { rest, phone } (go on) */
-async function lsaNeed(ph, who, rec, words, pm, o){
-  o = obj(o); const P = require('./pmlsa.js'); if (rec.isLsa === false) return { rest: words };
+/* a Google lead given to a PM by text: a number in the same text ("GOOD K7Q2 Pat 901-555-0142") is saved first; without one the lead goes
+   as it is (LSASENDNOPH, owner 12/28: "should be able to send these still without phone") → { rest, phone } */
+async function lsaNeed(who, rec, words){
+  const P = require('./pmlsa.js'); if (rec.isLsa === false) return { rest: words };
   let x = null; try { x = await _D.inboxLead(rec.leadId); } catch (e) { x = null; }
   if (!x || !P.noPhone(x)) return { rest: words };
-  const f = P.findPhone(words), nd = await P.need(Object.assign({}, x, { id: s(x.id) || rec.leadId }), f ? f.phone : '', { name: s(who.name), email: low(who.email) });
-  if (nd.ok) { rec.phone = nd.phone; return { rest: f ? f.rest : words, phone: nd.phone }; }
-  const f1 = s(pm && pm.name).split(' ')[0] || 'the PM', line = rec.code + ' has no phone number, so it was not sent to ' + f1 + '. Reply GOOD ' + rec.code + ' ' + f1 + ' + the number.';
-  if (!o.quiet) { try { await sendL(ph, 'GrayCo: ' + line, leadNum()); } catch (e) {} }
-  return { res: { handled: true, staff: who.email, lsa: rec.leadId, needPhone: true, pm: s(pm && pm.name) }, line };
+  const f = P.findPhone(words); if (!f) return { rest: words };
+  const nd = await P.need(Object.assign({}, x, { id: s(x.id) || rec.leadId }), f.phone, { name: s(who.name), email: low(who.email) });
+  if (nd.ok && nd.phone) rec.phone = nd.phone;
+  return { rest: f.rest, phone: nd.phone };
 }
 async function asgByText(ph, who, rec, n, o){
   o = o || {}; const p = arr(rec.menu).find(m => +m.n === +n);
   if (!p) { if (!o.quiet) { try { await sendL(ph, 'GrayCo: ' + rec.code + ' has no choice ' + n + '.' + asgTxt(rec.code, rec.menu) + ' Nothing saved.', leadNum()); } catch (e) {} } return { handled: true, staff: who.email, lsa: rec.leadId, assign: 'no such choice', n }; }
-  { const nd = await lsaNeed(ph, who, rec, '', p, o); if (nd.res) return nd.res; }   /* LSANUM */
   try { await _D.ack(rec.leadId, 'assigned by text (' + (who.name || who.email) + ')'); } catch (e) {}
   const r = await _D.textAssign({ leadId: rec.leadId, field: p.field, name: p.name, email: p.email, by: who.name || who.email, byEmail: who.email, code: rec.code, lead: rec.name });
   await _D.kvCas(SKEY, v => { const st = loadState(v); arr(st.lsa[ph]).forEach(x => { if (x.leadId === rec.leadId) x.sentTo = p.name; }); return st; }).catch(() => {});
@@ -1361,7 +1364,7 @@ async function lsaApply(ph, who, isAdm, verb, rec, reason, o){
     if (!pm) notes = pmAsked.replace(/[.!]+$/, '');
   }
   if (!good) notes = reason; else if (mPick) notes = s(reason).replace(/[.!]+$/, '');
-  if (good && (pm || mPick) && low((pm || mPick).email) !== low(who.email)) { const nd = await lsaNeed(ph, who, rec, notes, pm || mPick, o); if (nd.res) return { res: nd.res, line: nd.line }; notes = nd.rest; }   /* LSANUM */
+  if (good && (pm || mPick) && low((pm || mPick).email) !== low(who.email)) notes = (await lsaNeed(who, rec, notes)).rest;   /* LSANUM */
   /* LEADWATCH (owner 11/19): "the suggested PM is THAT owner" — an owner's GOOD with no PM named → the owner who answered (role-based: the
      sender is Owner 1 / Owner 2 by role); GOOD <code> <PM> or SEND <code> <PM> gives it to someone else */
   let selfPm = false; if (good && !pm && !mPick && isAdm && lsaAdmins().indexOf(low(who.email)) >= 0) { let it0 = null; try { it0 = await _D.inboxLead(rec.leadId); } catch (e) {} if (!s(obj(it0).pm) && !s(obj(it0).estimator)) { const me = await pmByEmail(who.email); if (me) { pm = me; selfPm = true; } } }
@@ -1530,7 +1533,7 @@ async function lsaReply(ph, body, who){
     for (let k = Math.min(3, ws.length); k >= 1 && !pm0; k--) { const hit = await pmByName(ws.slice(0, k).join(' ').replace(/[,.;:!-]+$/, '')); if (hit) { pm0 = hit; nt0 = ws.slice(k).join(' ').replace(/^[\s,.;:-]+/, '').trim(); } }
     try { await _D.ack(rec0.leadId, 'sent to a PM by text (' + (who.name || who.email) + ')'); } catch (e) {}
     if (!pm0) { try { await sendL(ph, 'GrayCo: who should get ' + rec0.code + ' ' + clip(rec0.name, 40) + '? Reply SEND ' + rec0.code + ' <PM name>.', leadNum()); } catch (e) {} return { handled: true, staff: who.email, lsa: rec0.leadId, send: 'no PM found', asked: w0 }; }
-    if (low(pm0.email) !== low(who.email)) { const nd0 = await lsaNeed(ph, who, rec0, nt0, pm0); if (nd0.res) return nd0.res; nt0 = nd0.rest; }   /* LSANUM */
+    if (low(pm0.email) !== low(who.email)) nt0 = (await lsaNeed(who, rec0, nt0)).rest;   /* LSANUM */
     const r0 = await _D.lsaSend({ leadId: rec0.leadId, name: rec0.name, phone: rec0.phone, code: rec0.code, pm: pm0, notes: nt0, by: who.name || who.email, byEmail: who.email });
     const pmHead = 'GrayCo: ' + (rec0.label || 'Google LSA lead') + ' ' + rec0.code + ' sent to you by ' + s(who.name || 'the office').split(' ')[0] + ': ' + (rec0.phone ? tidy(rec0.phone) + ' ' : '') + clip(rec0.name, 40) + (rec0.said ? ' says "' + clip(rec0.said, 110) + '"' : '') + (nt0 ? ' Note: ' + clip(nt0, 60) + '.' : '');
     /* LEADTXT: the code in the reply hint every time; the longer how-to in a person's first month */
@@ -1715,9 +1718,13 @@ async function reachReply(ph, body){
   const ask = pr.ch === 'email' && !email;
   const msg = pr.es ? 'Entendido — usaremos ' + say[pr.ch] + '.' + (ask ? ' ¿A qué correo electrónico le escribimos? Responda CORREO y su dirección.' : '')
     : 'Got it — we\'ll use ' + say[pr.ch] + '.' + (ask ? ' What e-mail address should we use? Reply EMAIL and your address.' : '');
-  let ack = null; try { ack = await sendC(ph, msg, 'customer', { kind: 'customer', leadId: s(rec.leadId) }); } catch (e) {}
+  let ack = null; const vet = await LV().rowOf(ph).catch(() => null);   /* LEADVET: while they are vetted they get one basic answer only; the question is asked in the "a project manager will reach out" text */
+  if (!vet || (await pmTextSent(rec.leadId) && !(await LV().notHomeNow(ph, [rec.leadId]).catch(() => 'unknown')))) try { ack = await sendC(ph, msg, 'customer', { kind: 'customer', leadId: s(rec.leadId) }); } catch (e) {}
   return { reach: pr.ch, email: email || undefined, askedEmail: ask || undefined, saved: !!(saved && saved.ok), acked: !!(ack && ack.ok) };
 }
+function LV(){ return require('./leadvet.js'); }   /* patch LEADVET */
+/* the "a project manager will reach out" text of this lead went out (or waits for an OK): the vetting is over */
+async function pmTextSent(leadId){ let w = null; const id = s(leadId).replace(/^LEADIN-/, 'LI-'); await _D.kvCas(SKEY, v => { w = loadState(v).lsaPm[id] || null; return undefined; }).catch(() => {}); return !!w; }
 function firstOf(n){ const f = s(n).split(/\s+/)[0]; return /^(unknown|customer|lead|google)$/i.test(f) ? '' : f; }
 /* WEBTEXT (owner 11/10: "website leads can have the auto text too"): a website lead with a cell gets one text from the GrayCo number right
    away — daytime: we got it, someone calls shortly, reply with details / photos; 7 PM – 7 AM: the office is closed, we call in the morning
@@ -1725,7 +1732,7 @@ function firstOf(n){ const f = s(n).split(/\s+/)[0]; return /^(unknown|customer|
 async function webAsk(ph, o){
   if (env('WEB_TEXT_OFF') === '1' || phone10(ph).length !== 10) return { skipped: 'no cell / off' };
   ph = phone10(ph);
-  try { let lr = null; try { lr = await _D.inboxLead(s(o && o.leadId)); } catch (e) { lr = null; } if (await require('./nocommtext.js').blocks(ph, [lr, o && o.lead])) return { skipped: 'commercial / bid contact' }; } catch (e) {}   /* patch NOCOMMTEXT (owner 12/17): never a commercial-bid number */
+  const d = await who1(ph, o, 'website'); if (d.go === 'no') return { skipped: d.why };   /* LEADVET + NOCOMMTEXT: homes only, never a commercial-bid number */
   if (await _D.paused()) return { skipped: 'data-entry mode' };
   const opt = await _D.optouts(); if (opt[ph]) return { skipped: 'texted STOP' };
   if (await _D.consentNo(ph)) return { skipped: 'declined texts' };
@@ -1733,20 +1740,25 @@ async function webAsk(ph, o){
   await _D.kvCas(SKEY, v => { const st = loadState(v); claim = false; if (st.lsaCust[ph] && st.lsaCust[ph].leadId === o.leadId) return undefined; st.lsaCust[ph] = { leadId: o.leadId, name: clip(o.name, 60), at, stage: 'web' }; claim = true; return st; });
   if (!claim) return { skipped: 'already texted' };
   const f = firstOf(o.name), svc = clip(s(o.svc).replace(/[_-]+/g, ' '), 50), about = svc && !/^(general|other|contact|estimate)$/i.test(svc) ? ' about ' + svc.toLowerCase() : '';
-  const night = false;   /* CUSTTEXT2 (owner 11/19: customer texts obey the customer quiet hours): no night wording — a text asked for at night is held and goes at 7 AM with the day wording */
-  let body;
-  if (night) { const wd = new Date(now() + 6 * 3600e3).toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short' });
-    body = 'Hi' + (f ? ' ' + f : '') + ', this is GrayCo Construction Services. We got your request from our website' + about + '. Our office is closed now — we\'ll call you ' + (/^(Sat|Sun)/.test(wd) ? 'on Monday morning' : 'in the morning') + '. To help us get ready, reply with what you need help with (roof, water damage, remodel…) and the property address. If water is coming in or it\'s an emergency, reply EMERGENCY. Reply STOP to opt out.'; }
-  else body = fitFirst([{ t: 'Hi' + (f ? ' ' + f : '') + ', this is GrayCo Construction Services. We got your request from our website' }, { t: about, opt: 1 }, { t: ' — someone from our team will call you shortly.' },
-    { t: ' Reply here with any details or photos that help.', opt: 2 }, { t: ' ' + REACH_ASK }, { t: ' Reply STOP to opt out.' }]);   /* patch CUSTREACH: + how they want updates (480 max, optional parts trimmed first) */
-  /* patch GOLIVE2 JANUARY: in January the lead's first text is a ✅ Approvals card (an emergency still goes — tagged emergency) */
-  const r = await require('./golive.js').auto('lead_qualify_text', () => sendC(ph, body.slice(0, FIRST_MAX), o.em ? 'emergency' : 'customer', { kind: 'customer', leadId: s(o.leadId) }), { jobName: clip(o.name, 60), key: s(o.leadId) });   /* CUSTTEXT2: the customer quiet hours hold it */
-  return { sent: !!(r && r.ok && !r.held), held: r && r.held ? s(r.held.releaseAt) : undefined, night, january: r && r.january || undefined };
+  return firstText(ph, o, 'website', d, () => fitFirst([{ t: 'Hi' + (f ? ' ' + f : '') + ', this is GrayCo Construction Services. We got your request from our website' }, { t: about, opt: 1 }, { t: ' — someone from our team will call you shortly.' },
+    { t: ' Reply here with any details or photos that help.', opt: 2 }, { t: ' ' + REACH_ASK }, { t: ' Reply STOP to opt out.' }]));   /* patch CUSTREACH: + how they want updates (480 max, optional parts trimmed first) */
+}
+/* patch LEADVET (owner 12/28): the ONE first text of a website / Google lead (_lib/leadvet.js has the words): one question; their answer vets the lead.
+   January: a ✅ Approvals card, as every lead's first text (an emergency still goes); the customer hours and STOP as before. */
+/* who they are (leadvet.js decide): 'vet' = a new home · 'own' = an emergency, a claim, a customer, a sub, one of us: the text of today, nothing is judged · 'no' = no text */
+async function who1(ph, o, door){ let lr = null; try { lr = await _D.inboxLead(s(o && o.leadId)); } catch (e) { lr = null; } try { return await LV().decide({ ph, door, leadId: s(o.leadId), rec: lr || o.lead || null, name: o.name, em: !!o.em }); } catch (e) { return { go: 'no', why: 'could not check who they are' }; } }
+async function firstText(ph, o, door, d, today){
+  const send = body => require('./golive.js').auto('lead_qualify_text', () => sendC(ph, body.slice(0, FIRST_MAX), o.em ? 'emergency' : 'customer', { kind: 'customer', leadId: s(o.leadId) }), { jobName: clip(o.name, 60), key: s(o.leadId) });
+  if (d.go === 'own') { const L = LV(); if (await L.hadOwn(ph) || (!o.em && await L.rowOf(ph))) return { skipped: 'already texted' };
+    const r0 = await send(today()); if (r0 && r0.ok) await L.markOwn(ph, o.leadId, door); return { sent: !!(r0 && r0.ok && !r0.held), held: r0 && r0.held ? s(r0.held.releaseAt) : undefined, january: r0 && r0.january || undefined, own: d.why }; }
+  const r = await LV().first({ ph, door, leadId: s(o.leadId), name: o.name, d, body: o.call ? LV().T.missed() : '', send });
+  if (r && r.skipped) return { skipped: r.skipped };
+  return { sent: !!(r && r.ok && !r.held && !r.nothing), held: r && r.held ? s(r.held.releaseAt) : undefined, january: r && r.january || undefined };
 }
 async function lsaAsk(ph, o){
   if (env('LSA_QUALIFY_OFF') === '1' || phone10(ph).length !== 10) return { skipped: 'no cell / off' };
   ph = phone10(ph);
-  try { let lr = null; try { lr = await _D.inboxLead(s(o && o.leadId)); } catch (e) { lr = null; } if (await require('./nocommtext.js').blocks(ph, [lr, o && o.lead])) return { skipped: 'commercial / bid contact' }; } catch (e) {}   /* patch NOCOMMTEXT (owner 12/17): never a commercial-bid number */
+  const d = await who1(ph, o, 'google'); if (d.go === 'no') return { skipped: d.why };   /* LEADVET + NOCOMMTEXT: homes only, never a commercial-bid number */
   if (await _D.paused()) return { skipped: 'data-entry mode' };
   const opt = await _D.optouts(); if (opt[ph]) return { skipped: 'texted STOP' };
   if (await _D.consentNo(ph)) return { skipped: 'declined texts' };
@@ -1754,23 +1766,8 @@ async function lsaAsk(ph, o){
   await _D.kvCas(SKEY, v => { const st = loadState(v); claim = false; if (st.lsaCust[ph] && st.lsaCust[ph].leadId === o.leadId) return undefined; st.lsaCust[ph] = { leadId: o.leadId, code: o.code, name: clip(o.name, 60), at, stage: 'asked' }; claim = true; return st; });
   if (!claim) return { skipped: 'already asked' };
   const f = firstOf(o.name), svc = clip(s(o.svc).replace(/^(google\s*lsa|local services)[:\s-]*/i, ''), 50);
-  /* NIGHTREPLY (owner 11/10: "the overnight texts from LSA with customers — are we doing general texts back to them, making sure we know what
-     type of job they have, what help they need, and that we will call tomorrow"): 7 PM – 7 AM the customer gets an answer right away (a reply to
-     the request they just made — tagged 'reply', so the customer quiet hours let it through): we got it, we'll call in the morning, what do you
-     need, the address; EMERGENCY gets the on-call path (their reply is read like any customer text). */
-  const night = false;   /* CUSTTEXT2 (owner 11/19: customer texts obey the customer quiet hours): no night wording — a text asked for at night is held and goes at 7 AM with the day wording */
-  if (night) {
-    const wd = new Date(now() + 6 * 3600e3).toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short' });   /* the day after the night's 6 AM side */
-    const when = /^(Sat|Sun)/.test(wd) ? 'on Monday morning' : 'in the morning';
-    const nb = 'Hi' + (f ? ' ' + f : '') + ', this is GrayCo Construction Services. We got your request through Google' + (svc ? ' about ' + svc.toLowerCase() : '') + '. Our office is closed now — we\'ll call you ' + when + '. To help us get ready, reply with what you need help with (roof, water damage, remodel…) and the property address. If water is coming in or it\'s an emergency, reply EMERGENCY. Reply STOP to opt out.';
-    const rn = await require('./golive.js').auto('lead_qualify_text', () => sendC(ph, nb.slice(0, 480), 'customer', { kind: 'customer', leadId: s(o.leadId) }), { jobName: clip(o.name, 60), key: s(o.leadId) });   /* patch GOLIVE2 JANUARY */   /* CUSTTEXT2: the customer quiet hours hold it (was 'reply') */
-    await _D.kvCas(SKEY, v => { const st = loadState(v); if (st.lsaCust[ph]) st.lsaCust[ph].stage = 'night'; return st; }).catch(() => {});
-    return { sent: !!(rn && rn.ok), night: true };
-  }
-  const body = fitFirst([{ t: 'Hi' + (f ? ' ' + f : '') + ', this is GrayCo Construction Services. We received your request through Google' }, { t: svc ? ' about ' + svc.toLowerCase() : '', opt: 1 },
-    { t: '. Reply YES to confirm you\'d like a call and a GrayCo project manager will reach out to you shortly.' }, { t: ' ' + REACH_ASK }, { t: ' Reply STOP to opt out.' }]);   /* CUSTTEXT2: no PM name / number promised */   /* patch CUSTREACH: + how they want updates */
-  const r = await require('./golive.js').auto('lead_qualify_text', () => sendC(ph, body.slice(0, FIRST_MAX), o.em ? 'emergency' : 'customer'), { jobName: clip(o.name, 60), key: s(o.leadId) });   /* patch GOLIVE2 JANUARY: a card in January (an emergency still goes) */
-  return { sent: !!(r && r.ok), held: !!(r && r.held), january: r && r.january || undefined };
+  return firstText(ph, o, 'google', d, () => fitFirst([{ t: 'Hi' + (f ? ' ' + f : '') + ', this is GrayCo Construction Services. We received your request through Google' }, { t: svc ? ' about ' + svc.toLowerCase() : '', opt: 1 },
+    { t: '. Reply YES to confirm you\'d like a call and a GrayCo project manager will reach out to you shortly.' }, { t: ' ' + REACH_ASK }, { t: ' Reply STOP to opt out.' }]));   /* CUSTTEXT2: no PM name / number promised */
 }
 /* a text from a customer (missed-call.js, before the normal path): their YES to the qualify text. Never stops the normal path. */
 async function lsaCustomer(ph, body){
@@ -1780,7 +1777,8 @@ async function lsaCustomer(ph, body){
   const at = new Date(now()).toISOString();
   await _D.kvCas(SKEY, v => { const st = loadState(v); if (st.lsaCust[ph]) { st.lsaCust[ph].stage = 'yes'; st.lsaCust[ph].yesAt = at; } return st; }).catch(() => {});
   let saved = null; try { saved = await _D.lsaVerified(rec.leadId); } catch (e) {}
-  let ack = null; try { ack = await sendC(ph, 'Thank you' + (firstOf(rec.name) ? ', ' + firstOf(rec.name) : '') + ' — you\'re confirmed. A GrayCo project manager will reach out to you shortly.', 'customer'); } catch (e) {}
+  let ack = null; const vet = await LV().rowOf(ph).catch(() => null);   /* LEADVET: their one answer comes from there */
+  if (!vet) try { ack = await sendC(ph, 'Thank you' + (firstOf(rec.name) ? ', ' + firstOf(rec.name) : '') + ' — you\'re confirmed. A GrayCo project manager will reach out to you shortly.', 'customer'); } catch (e) {}
   /* patch LEADQUEUE (owner 12/16: "don't send a text to a pm or admin with their lead qualifying reply, that's just for qualifying the lead so we
      have some info on it"): their YES is a qualify answer — marked on the lead (lsaVerified) and in its 📝 Notes & activity; nobody is texted */
   return { lsaVerified: rec.leadId, saved, acked: !!(ack && ack.ok), told: 0 };
@@ -1803,7 +1801,7 @@ async function lsaPmText(lead, x){
   /* patch GOLIVE2: a lead that came in before the go-live cutoff never gets the GOOD text (nothing from before go-live goes out) */
   { const GL = require('./golive.js'); try { await GL.loadCutoff(); } catch (e) {} if (GL.isOld(GL.earliest(lead.createdAt, lead.receivedAt, lead.at, lead.created, ex.receivedAt))) return { skipped: 'before go-live' }; }
   const c = obj(lead.contact), ph = phone10(c.phone || lead.phone || ex.smsFrom); if (ph.length !== 10) return { skipped: 'no cell' };
-  try { if (await require('./nocommtext.js').blocks(ph, [lead])) return { skipped: 'commercial / bid contact' }; } catch (e) {}   /* patch NOCOMMTEXT */
+  try { if (await require('./nocommtext.js').blocks(ph, [lead])) return { skipped: 'commercial / bid contact' }; const nh = require('./homelead.js').notHome(lead) || await LV().notHomeNow(ph, [s(lead.inboxId) || s(lead.id)]); if (nh) return { skipped: nh === 'commercial' ? 'commercial / bid contact' : nh }; } catch (e) { return { skipped: 'could not check who they are' }; }   /* patch NOCOMMTEXT + LEADVET: homes only */
   const email = low(x && x.assigneeEmail), pmName = s(x && x.assignee) || (named ? '' : 'pm'); if (!pmName) return { skipped: 'no PM' };
   let pp = {}; try { pp = await _D.people(); } catch (e) {}
   const u = arr(pp.users).find(y => y && (low(y.email) === email || low(y.name) === low(pmName))) || {};
@@ -1820,8 +1818,8 @@ async function lsaPmText(lead, x){
   if (!claim) return { skipped: 'already sent', january: carded || undefined };
   const f = firstOf(c.name || lead.name);
   const body = named && s(x && x.assignee) ? 'Hi' + (f ? ' ' + f : '') + ', your GrayCo project manager is ' + (again ? 'now ' : '') + pmName + (pmPh.length === 10 ? ' — ' + tidy(pmPh) : '') + '. They will be calling you shortly. — GrayCo Construction Services'
-    : 'Hi' + (f ? ' ' + f : '') + ', thanks for reaching out to GrayCo Construction Services. A project manager will reach out to you shortly.';   /* CUSTTEXT2: no name / number by default */
-  const r = await require('./golive.js').auto('lead_good_text', () => sendC(ph, body.slice(0, 320), 'customer'), { jobName: clip(c.name || lead.name, 60), key: id + '_' + (email || low(pmName)) });   /* patch GOLIVE2 JANUARY: a card in January */
+    : 'Hi' + (f ? ' ' + f : '') + ', thanks for reaching out to GrayCo Construction Services. A project manager will reach out to you shortly. ' + REACH_ASK;   /* CUSTTEXT2: no name / number by default */
+  const r = await require('./golive.js').auto('lead_good_text', () => sendC(ph, body.slice(0, FIRST_MAX), 'customer'), { jobName: clip(c.name || lead.name, 60), key: id + '_' + (email || low(pmName)) });   /* patch GOLIVE2 JANUARY: a card in January */
   if (r && r.january) await _D.kvCas(SKEY, v => { const st = loadState(v); if (!obj(st.lsaPm[id]).at) return undefined; st.lsaPm[id].card = true; return st; }).catch(() => {});   /* APPRINBOX: a card for a person, not a text the customer has — the GOOD confirmation says so */
   return { sent: !!(r && r.ok), to: ph, pm: pmName, january: r && r.january || undefined };
 }
@@ -1890,8 +1888,8 @@ async function teamAssignText(pm, leadId, rec, o){
   let c = null; try { c = await require('./pmlsa.js').ctx(pp); } catch (e) { c = null; }
   const a = await PT().assigner(rec, em, { c, byEmail: o.byEmail, byName: o.byName, manual: !!o.manual });
   if (!a.ok) return { sent: 0, to: [], crmOnly: true, pmTextOnly: true, why: a.why };
-  /* patch LSANUM (owner 12/23: "When I send him a lead it has to have a phone number"): no number → no text; it goes by itself once the number is there (pmlsa.js tellPm) */
-  if (isLsaLead(rec, rec) && !PT().phoneOf(rec)) return { sent: 0, to: [], crmOnly: true, pmTextOnly: true, needPhone: true, why: 'no phone number on this Google lead yet' };
+  /* LSASENDNOPH (owner 12/28): a Google lead with no number is texted too (pmtextonly.js line) — only when a person gives it now, never an older one found by a check */
+  if (!o.manual && isLsaLead(rec, rec) && !PT().phoneOf(rec) && !(now() - Date.parse(s(obj(rec.pmAssign).at || rec.assignedAt)) < 6 * 3600e3)) return { sent: 0, to: [], crmOnly: true, pmTextOnly: true, why: 'an older Google lead with no phone number — in the CRM only' };
   const at = new Date(now()).toISOString(); let claim = false;
   await _D.kvCas(SKEY, v => { const st = loadState(v); claim = false; st.pmAsg = obj(st.pmAsg); if (low(obj(st.pmAsg[ck]).e) === em) return undefined;
     st.pmAsg[ck] = { e: em, at, by: a.byEmail || '', role: a.role }; claim = true;
@@ -2331,7 +2329,7 @@ async function lsaAssign(d, who){
     return { ok: true, code, good: false, saved: rb.saved, link: rb.link };
   }
   const pm = await pmByEmail(d.pmEmail); if (!pm) return { ok: false, error: 'Pick the PM first.' };
-  if (low(pm.email) !== low(who.email)) { const nd = await require('./pmlsa.js').need(x, d.phone, { name: byName, email: who.email }); if (!nd.ok) return nd; if (nd.added) { ph = nd.phone; x = Object.assign({}, x, { contact: Object.assign({}, obj(x.contact), { phone: nd.phone }) }); } }   /* LSANUM */
+  if (low(pm.email) !== low(who.email)) { const nd = await require('./pmlsa.js').need(x, d.phone, { name: byName, email: who.email }); if (!nd.ok) return nd; /* LSASENDNOPH: no number → it goes without one */ if (nd.added) { ph = nd.phone; x = Object.assign({}, x, { contact: Object.assign({}, obj(x.contact), { phone: nd.phone }) }); } }   /* LSANUM */
   const byRole = low(pm.email) === low(who.email) ? 'self' : who.admin ? 'admin' : who.office && !who.marketing ? 'office' : who.marketing ? 'marketing' : '';   /* patch PMLSA: the role the CRM checked */
   const r = await decide({ leadId, name: nm, phone: ph, code, good: true, reason: '', notes: clip(d.notes, 300), by: byName, byEmail: low(who.email), byRole, pm, link: s(obj(x.leadExtra).lsaLink) || LSA_LEADS_URL, isLsa: isLsaLead(x, x) });
   const it = obj(obj(x.leadExtra).intake), sum = obj(obj(x.leadExtra).callTranscript).summary;
@@ -2342,10 +2340,10 @@ async function lsaAssign(d, who){
   return { ok: true, code, good: true, pm: pm.name, saved: r, pmTexted: !!(pmTx && (pmTx.sent || pmTx.already || (pmTx.skipped && pmTx.skipped.held))) };
 }
 /* the PMs a Google lead can go to: active staff with a PM role — admins count (owner 11/19: an owner can be the PM) */
-async function lsaPms(){
-  let pp = {}; try { pp = await _D.people(); } catch (e) {}
+async function lsaPms(pp0){
+  let pp = pp0 || {}; if (!pp0) { try { pp = await _D.people(); } catch (e) {} }
   const roleOf = {}; arr(pp.staff).forEach(r => { if (r && r.email) roleOf[low(r.email)] = s(r.role); });
-  return arr(pp.users).filter(u => u && s(u.name) && isActiveUser(u) && staffEmail(low(u.email)) && /project\s*manager|\bpm\b|admin|owner|superintendent/i.test(require('./apmrole.js').gateText([require('./roles.js').gateText(u.role, pp), u.title, u.profile, roleOf[low(u.email)]].map(s).join(' '))))   /* APMROLE: APM / Assistant PM / Assistant Project Manager */
+  return arr(pp.users).filter(u => u && s(u.name) && isActiveUser(u) && staffEmail(low(u.email)) && /project\s*manager|\bpm\b|admin|owner/i.test(/* LSASENDNOPH: PMs, assistant PMs and the admins — no superintendent, no estimator */require('./apmrole.js').gateText([require('./roles.js').gateText(u.role, pp), u.title, u.profile, roleOf[low(u.email)]].map(s).join(' '))))   /* APMROLE: APM / Assistant PM / Assistant Project Manager */
     .map(u => ({ id: s(u.id) || low(u.email), name: s(u.name), email: low(u.email) })).sort((a, b) => a.name.localeCompare(b.name));
 }
 async function pmByEmail(e){ e = low(e); if (!e) return null; const l = await lsaPms(); const u = l.find(x => x.email === e || low(x.id) === e); return u ? { name: u.name, email: u.email } : null; }
@@ -2383,7 +2381,7 @@ async function lsaList(days){
     return { id: s(x.id), code: lsaCode(x.id), title: s(x.title), name: s(obj(x.contact).name), phone: phone10(obj(x.contact).phone), at: isFinite(t) ? new Date(t).toISOString() : '', status: s(x.status), check: chk,
       reason: s(x.lsaReason), reasonBy: s(x.lsaReasonBy || x.lsaDecidedBy), reasonAt: s(x.lsaReasonAt || (s(x.lsaReason) ? x.lsaDecidedAt : '')), decidedBy: s(x.lsaDecidedBy),   /* patch BADWHY */ disputed: s(x.lsaDisputedAt || ex.lsaDisputedAt), disputedBy: s(x.lsaDisputedBy), rated: s(x.lsaRatedAt || x.lsaGoogleOkAt || x.lsaDisputedAt || ex.lsaDisputedAt), ratedBy: s(x.lsaRatedBy || x.lsaGoogleOkBy || x.lsaDisputedBy), rateTurn: s(obj(x.lsaRateTurn).to),   /* LSAMM */ pm: s(x.pm), pmEmail: low(x.pmEmail), call: !!(ex.lsaCall || x.lsaCall), emergency: !!(x.emergency || ex.emergency), link: s(ex.lsaLink),
       info, intake: ex.intake || null, repeats: +ex.lsaRepeats || 0, merged: s(x.mergedInto), dismissed: x.status === 'dismissed',
-      noPhone: s(obj(x.noPhone).at) && !phone10(obj(x.contact).phone) ? { at: s(x.noPhone.at), auto: x.noPhone.auto === true, label: s(x.noPhone.label), why: s(x.noPhone.why) } : null,   /* patch PMLSA */
+      noPhone: s(obj(x.noPhone).at) && !phone10(obj(x.contact).phone) ? { at: s(x.noPhone.at), auto: x.noPhone.auto === true, label: require('./pmlsa.js').NOPH_LABEL, why: s(x.noPhone.why), mkt: !!s(x.noPhone.mkt) && !x.noPhone.mktDone, bad: s(obj(x.noPhoneBad).at) } : null,   /* patch PMLSA */
       pmBy: s(obj(x.pmAssign).by) && low(obj(x.pmAssign).email) === low(x.pmEmail) ? s(x.pmAssign.by) : '' };
   }).filter(Boolean).sort((a, b) => s(b.at).localeCompare(s(a.at)));
 }
@@ -2639,7 +2637,7 @@ async function lsaMark(d, who){
   if (v === 'good') {
     const r = await decide({ leadId, name: nm, phone: ph, code, good: true, reason: '', notes: clip(d.notes, 300), by: byName, byEmail: me, pm: s(x.pm) ? { name: s(x.pm), email: low(x.pmEmail) } : null, keepPm: true, isLsa: isLsaLead(x, x) });
     await _D.kvCas(SKEY, v2 => { const st = loadState(v2); lsaMarkDone(st, leadId, 'good'); return st; }).catch(() => {});
-    try { await goodCust(leadId, s(x.pm) ? { name: s(x.pm), email: low(x.pmEmail) } : null); } catch (e) {}   /* CUSTTEXT2 */
+    if (!d.noCust) { try { await goodCust(leadId, s(x.pm) ? { name: s(x.pm), email: low(x.pmEmail) } : null); } catch (e) {} }   /* CUSTTEXT2 · noCust: the 24-hour card marks it, nothing goes to the customer from there */
     if (isPm) { try { await pmReplied(leadId); await goodLadder(leadId); } catch (e) {} }   /* LEADWATCH: the PM's 👍 is his reply; then "mark it qualified in Google" */
     return { ok: true, code, verdict: 'good', saved: r };
   }
@@ -2686,17 +2684,30 @@ async function lsaAgeCheck(){
 }
 
 /* LSAMM: helpers for _lib/lsarate.js */
-const _r = { leadNum, lsaCode, isLsaLead, arrivedOf, mdhOf, lastNote, tidy, site, pmByName, staffList, officeEmails, sendStaff: (ph, body) => sendL(ph, body, leadNum()) };
+const _r = { leadNum, lsaCode, isLsaLead, lsaLinkOf, arrivedOf, mdhOf, lastNote, tidy, site, pmByName, staffList, officeEmails, sendStaff: (ph, body) => sendL(ph, body, leadNum()) };
 function isQualifyReply(lc, o){ return require('./leadqueue.js').isQualifyReply(lc, o); }   /* patch LEADQUEUE */
 module.exports = { isQualifyReply, _r, escAt, lsaPhoneTxt, lsaRecLink, fitMax, viewSettings, personView, savePerson, cellOf, welcome, effOf, ownerEmails, lsaUnmarkedText, escClose,custFrom, sendC, jobReady, lsaQualifiedG, goodLadder, escStart, pmAppt, LSA_DISPUTE_WINDOW_H, LSA_WARN_LEFT_H, lsaEscTick, goodCust, pmLeadText, speedText, bidDueText, pmAssignText, lsaBad, lsaDisputed, lsaMark, lsaMine, lsaAgeCheck, _lsaQualified: lsaQualified, loadOwners, lsaAdmins, lsaFollowUp, lsaIntake, lsaAssign, lsaPms, lsaDefaultPm, lsaSetDefaultPm, lsaList, sevenOk, bundleTexts, lsaCallBits, HOLD_KEY, emqArm, emqSend, emqOnCustomer, emqDue, _emqText: emqText, lsaCustOf, webAsk, reachReply, parseReach, fitFirst, REACH_ASK, _findJob: findJob, apptText, lsaVetted, jobNote, lsaAsk, lsaCustomer, lsaPmText, _lsaCode: lsaCode, _lsaParseMulti: lsaParseMulti, _isLsaLead: isLsaLead, _lsaReply: lsaReply, _D: _D, _isSubBid: isSubBid, ROLE_MIT, DEFAULT_PEOPLE, resolve, mitigationHolders, leadText, KEY, SKEY, TYPES, RATE_MS, REPLY_MS, settings, cleanPerson, staffList, load, save, notify, flushHeld, staffInbound, isStaffPhone, inboundText, missedCall, leads, assigned, approvals, textable, system,
   inQuiet, quietNow, centralHour, compose, wants, _D };
 module.exports.staffDirect = staffDirect; module.exports.lsaTextTo = lsaTextTo;   /* GCINVITE */
 module.exports.nudgeText = nudgeText;   /* NUDGETEXT */
 module.exports.asgLine = asgLine;   /* patch ASSIGNTEXT: the bid portal's PM / estimator text (jobassign.js) is the same new-lead text */
-module.exports.usersPhone = usersPhone;
+module.exports.usersPhone = usersPhone; module.exports.pmTextSent = pmTextSent; module.exports._sendC = sendC;   /* LEADVET */
 module.exports._stEmail = stEmail; module.exports.digestRun = digestRun;   /* QUIETTEXT step B */   /* PHONESAVE */   /* QUIET6 (kept off the export line above: other patches edit it) */
 module.exports.teamAssignText = teamAssignText;
 module.exports.ruleText = ruleText;
 module.exports.emergText = emergText;
 module.exports.emergReply = emergReply;
 module.exports.emergCall = emergCall; module.exports.emergSms = emergSms;   /* PMTEXTONLY: sendpm.js / jobassign.js use the same one assignment text */
+/* LSASENDNOPH: ↩ undo of "Send to <PM>" (sendpm.js) — his assignment text that still waits for the morning is taken out → { gone: false }; one
+   that went (or is going now) → { gone: true }, and the once-per-lead record stays, so giving him the same lead again is not a second text */
+async function takeBackText(email, leadId, rec){
+  const em = low(email), key = PT().canon(leadId, rec); let out = { gone: true, had: false };
+  await _D.kvCas(SKEY, v => { const st = loadState(v); st.pmAsg = obj(st.pmAsg); out = { gone: true, had: false }; const c = obj(st.pmAsg[key]); if (low(c.e) === em) out.had = true;
+    const l = arr(st.held[em]), keep = l.filter(h => !(h && s(h.kind) === 'assigned' && (s(obj(h.lsa).leadId) === key || s(h.asgLead) === key)));
+    let ch = false; if (keep.length < l.length) { if (keep.length) st.held[em] = keep; else delete st.held[em]; if (out.had) delete st.pmAsg[key]; out.gone = false; ch = true; }
+    st.lsaPmTx = obj(st.lsaPmTx); const crm = 'LEADIN-' + key.replace(/^LI-/, ''); [key, crm].forEach(k => { if (low(obj(st.lsaPmTx[k]).pm) === em) { delete st.lsaPmTx[k]; ch = true; } });
+    return ch ? st : undefined; }).catch(() => {});
+  try { await escClose(key, 'reply'); } catch (e) {}
+  return out;
+}
+module.exports.takeBackText = takeBackText;

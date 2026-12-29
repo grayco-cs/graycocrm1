@@ -22,6 +22,12 @@ const MAX_AUDIO = 4 * 1024 * 1024;   /* a Netlify answer is at most 6 MB; base64
 let _auth = null;   /* tests swap the sign-in check */
 async function auth(event){ return _auth ? _auth(event) : T().staffAuth(event); }
 async function leadOf(id){ id = s(id); if (!id || id.length > 120) return null; const list = await R._D.kvGet(R.INBOX); return (Array.isArray(list) ? list : []).find(x => x && s(x.id) === id && !x.deleted) || null; }
+/* LSASENDNOPH (owner 12/28: "recording needs to be available to hear too") — a Google LSA call: admins, the office, the Marketing Manager and
+   the PM / assistant PM who has that lead (_lib/lsaopen.js mayHear). Every other lead: signed-in staff, as before (not the Marketing Manager). */
+const NOHEAR = 'Only an admin, the office, Marketing or the PM who has this lead can hear this call.';
+function mktOnly(who){ return !!(who && who.marketing && !who.admin && !who.office); }
+async function canHear(who, x){ if (!R.isLsa(x)) return !mktOnly(who); try { return await require('./_lib/lsaopen.js').mayHear(who, x); } catch (e) { return false; } }
+function forMkt(i){ return Object.assign({}, i, { name: '', transcript: null, texts: [], log: [] }); }   /* the caller's number and the sound; no name, no words */
 async function status(){
   let api = { configured: false, connected: false, customers: [] }; try { api = await R.apiStatus(); } catch (e) {}
   const on = async k => { try { return await R._D.isOn(k); } catch (e) { return false; } };
@@ -34,11 +40,14 @@ exports.handler = async function(event){
   event = event || {};
   const C = cors(event), qs = event.queryStringParameters || {}, m = s(event.httpMethod).toUpperCase();
   if (m === 'OPTIONS') return J(200, {}, C);
-  const who = await auth(event); if (!who || !who.ok) return J((who && who.code) || 401, { ok: false, error: (who && who.error) || 'Sign in first.' }, C);
+  let who = await auth(event);
+  if (who && !who.ok && !_auth) { try { who = await require('./_lib/mm.js').orStaff(Object.assign({ statusCode: who.code }, who), event); } catch (e) {} }   /* LSASENDNOPH: the Marketing Manager hears the Google calls */
+  if (!who || !who.ok) return J((who && who.code) || 401, { ok: false, error: (who && who.error) || 'Sign in first.' }, C);
   try {
     if (m === 'GET' && qs.lead) {
       const x = await leadOf(qs.lead); if (!x) return J(404, { ok: false, error: 'Lead not found.' }, C);
-      const info = R.cardInfo(x);
+      if (!(await canHear(who, x))) return J(403, { ok: false, error: NOHEAR }, C);
+      const info = mktOnly(who) ? forMkt(R.cardInfo(x)) : R.cardInfo(x);
       if (qs.play) {
         const rsid = s(qs.play);
         if (!info.recs.some(r => r.id === rsid)) return J(404, { ok: false, error: 'That recording is not on this lead.' }, C);
@@ -51,6 +60,7 @@ exports.handler = async function(event){
     if (m === 'POST' && qs.transcribe) {
       let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
       const x = await leadOf(b.lead); if (!x) return J(404, { ok: false, error: 'Lead not found.' }, C);
+      if (mktOnly(who) || !(await canHear(who, x))) return J(403, { ok: false, error: NOHEAR }, C);
       const r = await R.transcribeLead(x.id, { rsid: s(b.rsid) || undefined, by: s(who.name) || s(who.email) });
       return J(200, r, C);
     }
