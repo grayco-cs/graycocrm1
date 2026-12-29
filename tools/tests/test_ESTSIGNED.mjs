@@ -72,7 +72,8 @@ try {
   ok(await A.ev(() => window._gcEST3.list().find(e => e.id === 'E1').lines[0].desc) === 'Shingles', 'nothing can save over a signed estimate');
   if (lk) await pg.click('#gc-es-lock [data-gces="co"]'); ok(await H.waitFor(A, () => !!document.getElementById('gc-co-amt'), null, 5000), '🔁 opens the job\'s change order'); await A.ev(() => window.gcAddCO.close());
   await A.ev(() => window._gcEST3.open('E3')); ok(await H.waitFor(A, () => document.getElementById('ej-name').value === 'Sample E3' && !document.getElementById('gc-es-lock') && !document.getElementById('gc-est-wrap').inert, null, 15000), 'the next unsigned one is open to edit again');
-  /* we put in a signed copy of E2 */
+  /* we put in a signed copy of E2. Its file opens from the storage (an unsigned copy goes only when the signed file really opens, patch DOCTRUTH); the portal's own signature above needs no file */
+  await A.ev(() => { window._gcFileUrl = async () => 'data:application/pdf;base64,JVBERi0xLjQKJSVFT0YK'; });
   await A.ev(async a => { const x = await window.idbGet('projectDocs'), n = x.concat([{ id: 'U2', pid: 'P1', name: 'Signed Estimate — Sample E2.pdf', cat: 'Contracts', type: 'application/pdf', ref: a.n, uploadedAt: a.t, signedCopy: true, signedCopyAt: a.t, updatedAt: a.t }]); await window.idbSet('projectDocs', n); if (window._setProjectDocs) window._setProjectDocs(() => n); window._crm.projectDocs = n; await window._gcSignedRep.tick(true); }, { n: REF('8'), t: ago(0) });
   await H.waitFor(A, () => window._gcEST3.list().some(e => e.id === 'E2' && e.customerSigned === true), null, 15000); L = await rows(); d = Object.fromEntries(await D());
   ok(/Signed/.test(row('E2')) && d.D3 === true && !d.U2 && /✏ Edit/.test(row('E3')) && d.D5 === false, 'a signed copy we put in: E2 is Signed, its unsigned PDF archived, E3 untouched', { L, d });

@@ -82,7 +82,7 @@ onFn('portal-sign', async ({ body }) => { if (body && body.action !== 'list') OU
 for (const f of ['send-email', 'send-sms', 'sms', 'push', 'notify', 'portal-notify']) onFn(f, async ({ body }) => { OUT.push([f, body && body.action]); return { ok: true }; });
 
 async function start(email, name, need){
-  const A = await computer(name, { build }); PAGE = A.page();
+  const A = await computer(name, { build, init: [`window.__GC_DOCTRUTH_SINCE__ = ${Date.now() - 9 * 864e5};`] }); PAGE = A.page();
   await A.ctx.route(/cdnjs\.cloudflare\.com\/ajax\/libs\/jszip\/3\.10\.1\/jszip\.min\.js/, r => r.fulfill({ path: P3.JSZIP, contentType: 'application/javascript', headers: { 'access-control-allow-origin': '*' } }));
   await A.page().exposeFunction('nodeStore', async (b64, nm) => { const buf = Buffer.from(b64, 'base64'), ext = (/\.([a-z0-9]+)$/i.exec(nm) || [, 'pdf'])[1].toLowerCase(), r = ref(buf, ext); return { ref: r.ref, hash: r.hash, type: 'application/pdf', size: buf.length }; });
   await A.page().exposeFunction('nodeFile', async r => { const f = FILES.get(r); return f ? f.buf.toString('base64') : ''; });
@@ -180,6 +180,9 @@ try {
     const a2 = await all(A);
     ok(live(a2[1]).length === live(a1[1]).length && live(a2[2]).length === live(a1[2]).length && a2[3].length === a1[3].length, 'the same ZIP again: nothing doubles', [a1, a2].map(a => [live(a[1]).length, live(a[2]).length, a[3].length]).concat([a2[3].filter(d => !a1[3].some(x => x.id === d.id)).map(d => d.name + ' ' + d.read)]));
     ok(!OUT.filter(o => o[1] !== 'paper-signed').length, 'nothing went to a customer or a sub (the open sign requests are only marked signed)', OUT); ok(a2[3].filter(d => d.subs).every(d => /Lien Waiver Test Drywall/.test(d.name)), 'only the sub’s own waiver is on that sub’s portal', a2[3].filter(d => d.subs));
+    const w = await A.ev(() => { const T = window._gcDocTruth, U = window._gcDocUnify, L = U._docs(), c = L.find(d => d.truth && d.truth.kind === 'contract' && d.truth.sig === 'yes'), keep = window.__GC_DOCTRUTH_SINCE__, o = x => ({ rec: x, m: { job: { pid: x.pid }, kind: 'contract', audience: 'customer' }, read: { sig: 'yes', fill: { kind: 'contract', contract: 98765, signed: true } } });
+      const a = T.takes(o(c)); window.__GC_DOCTRUTH_SINCE__ = Date.now() + 6e4; const b = T.takes(o(c)); window.__GC_DOCTRUTH_SINCE__ = keep; return { a, b }; });
+    ok(w.a === true && w.b === false, 'a signed paper put in now counts; one that was on the job before go-live changes nothing by itself', w);
     ok(!A.errs.length && !(A.dialogs || []).length, 'no page errors, no pop-ups', A.errs);
   }
   if (WHO === 'again') await again();

@@ -57,6 +57,7 @@ var OKS = {}, NOK = {};
 function fk(d){ return s(d.ref) || s(d.id); }
 function opens(d){
   var r = s(d.ref) || s(d.data || d.url || d.dataUrl), pdf = /\\.pdf$/i.test(s(d.name)) || /pdf/.test(s(d.type)); if (OKS[fk(d)]) return Promise.resolve(true);
+  if (/^portal-signature/.test(s(d.source))) { OKS[fk(d)] = true; return Promise.resolve(true); }   /* signed in the CRM or the portal: the signature itself is kept with the request */
   if (/^data:/i.test(r)) { OKS[fk(d)] = r.length > 200; return Promise.resolve(OKS[fk(d)]); }
   if (!r || typeof W._gcFileUrl !== 'function') return Promise.resolve(false);
   return Promise.resolve(W._gcFileUrl(r)).then(function(u){ return u ? W.fetch(u, { headers: { Range: 'bytes=0-2047' } }) : null; }).then(function(x){ return x && x.ok ? x.arrayBuffer() : null; }).then(function(b){ var a = b ? new Uint8Array(b) : [], ok = a.length > 0 && (!pdf || String.fromCharCode.apply(null, [].slice.call(a, 0, 1024)).indexOf('%PDF') >= 0); if (ok) OKS[fk(d)] = true; return ok; }).catch(function(){ return false; });
@@ -104,7 +105,7 @@ once("""ce.useEffect(()=>{t||(ia.current=!0)},[t])""", """ce.useEffect(()=>{t||(
 # a ZIP paper of mine left half read by a closed page is read again on any page, not only when its job is open
 once("""  var pid = openPid(); if (!pid || !canRead()) return;
   docsAll().forEach(function(d){ var r = d.docRead; if (!r || s(d.pid) !== pid ||""", """  var pid = openPid(); if (!canRead()) return;
-  docsAll().forEach(function(d){ var r = d.docRead; if (!r || (!(pid && s(d.pid) === pid) && !(r.state === 'reading' && s(d.source) === 'zip-import' && s(d.pid) && mine(d) /* patch DOCTRUTH */)) ||""", 'half read')
+  docsAll().forEach(function(d){ var r = d.docRead; if (!r || (!(pid && s(d.pid) === pid) && !(r.state === 'reading' && s(d.source) === 'zip-import' && s(d.pid) && mine(d) && W._gcDocTruth && W._gcDocTruth.live(d) /* patch DOCTRUTH */)) ||""", 'half read')
 # an archived paper (replaced by its signed copy, or an older version) is not in the job's own list and count any more; 🗄 Show archived has it
 once("""wa=gt.filter(G=>G.pid===j.id),""", """wa=gt.filter(G=>G.pid===j.id&&G.docArchived!==!0/* patch DOCTRUTH */),""", 'job files')
 once("""var docs=window._gcRank(crm.projectDocs,function(d){ return d&&window._gcHit(""", """var docs=window._gcRank(crm.projectDocs,function(d){ return d&&d.docArchived!==true/* patch DOCTRUTH */&&window._gcHit(""", 'search')

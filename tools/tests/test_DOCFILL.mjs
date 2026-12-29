@@ -65,7 +65,7 @@ onFn('doc-post', async ({ body }) => {
 onFn('portal-sign', async () => ({ ok: true, id: 'req_' + Date.now() }));
 
 try {
-  const A = await computer('Nick', { build });
+  const A = await computer('Nick', { build, init: [`window.__GC_DOCTRUTH_SINCE__ = ${Date.now() - 9 * 864e5};`] });   /* patch DOCTRUTH: a paper put in now counts as put in after go-live */
   PAGE = A.page();
   await signIn(A, NICK, 20000);
   ok(!!(await waitFor(A, () => (window._crm && window._crm.projects || []).length >= 4 && typeof window._gcSetCOs === 'function' && typeof window._gcxPatchJob === 'function' && !!window._gcDocFill && !!window._gcPostDoc, null, 60000)), 'the CRM is open with the jobs, Post job files and the DOCFILL helper');
@@ -125,7 +125,8 @@ try {
   ok(cos.some(c => c.num === 'CO-2' && c.amt === 1200 && c.status === 'pending' && !c.signed), 'the unsigned change order #2 ($1,200) is listed as pending', cos);
   ok(tot === 22400, 'the contract total with change orders counts only the signed one: $20,000 + $2,400 = $22,400', tot);
   const c3 = await card('CO1.pdf'), c4 = await card('CO2.pdf');
-  ok(/Change order CO-1 \$2,400 \(signed\) added from CO1\.pdf — counted in the contract total/.test(c3.text) && /CO-2 \$1,200 added from CO2\.pdf as pending — not signed/.test(c4.text), 'the cards say which was counted and which waits', [c3.text, c4.text]);
+  /* owner 12/28 "signed documents … change orders do too" (patch DOCTRUTH): the signed one says so on its card */
+  ok(/Change order CO-1 \$2,400 signed/.test(c3.text) && /CO-2 \$1,200 added from CO2\.pdf as pending — not signed/.test(c4.text), 'the cards say which was counted and which waits', [c3.text, c4.text]);
   const p3 = await job('P3');
   ok(+p3.contract === 20000, 'the job\'s own contract is not touched by a change order');
 

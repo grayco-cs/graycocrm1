@@ -263848,7 +263848,7 @@ function scan(){
 var AGAIN = {};
 function halfRead(){
   var pid = openPid(); if (!canRead()) return;
-  docsAll().forEach(function(d){ var r = d.docRead; if (!r || (!(pid && s(d.pid) === pid) && !(r.state === 'reading' && s(d.source) === 'zip-import' && s(d.pid) && mine(d) /* patch DOCTRUTH */)) || AGAIN[d.id] || INFLIGHT[d.id] || d.deleted === true || d.archived === true || d.unsorted === true || docAt(d) < SINCE) return;
+  docsAll().forEach(function(d){ var r = d.docRead; if (!r || (!(pid && s(d.pid) === pid) && !(r.state === 'reading' && s(d.source) === 'zip-import' && s(d.pid) && mine(d) && W._gcDocTruth && W._gcDocTruth.live(d) /* patch DOCTRUTH */)) || AGAIN[d.id] || INFLIGHT[d.id] || d.deleted === true || d.archived === true || d.unsorted === true || docAt(d) < SINCE) return;
     if (r.state === 'reading' ? Date.now() - (Date.parse(s(r.at)) || 0) > 18e4 && (+r.tries || 0) < 4 : r.state === 'ask' && r.keep) { AGAIN[d.id] = 1; queue(d, { again: true, preRead: r.state === 'ask' ? r.keep : null }); } });
 }
 /* patch PAYAPPOURS: our own invoices / pay apps this reader booked as a sub's bill with no sub on it. One press reads each again and puts it right */
@@ -306347,6 +306347,7 @@ var OKS = {}, NOK = {};
 function fk(d){ return s(d.ref) || s(d.id); }
 function opens(d){
   var r = s(d.ref) || s(d.data || d.url || d.dataUrl), pdf = /\.pdf$/i.test(s(d.name)) || /pdf/.test(s(d.type)); if (OKS[fk(d)]) return Promise.resolve(true);
+  if (/^portal-signature/.test(s(d.source))) { OKS[fk(d)] = true; return Promise.resolve(true); }   /* signed in the CRM or the portal: the signature itself is kept with the request */
   if (/^data:/i.test(r)) { OKS[fk(d)] = r.length > 200; return Promise.resolve(OKS[fk(d)]); }
   if (!r || typeof W._gcFileUrl !== 'function') return Promise.resolve(false);
   return Promise.resolve(W._gcFileUrl(r)).then(function(u){ return u ? W.fetch(u, { headers: { Range: 'bytes=0-2047' } }) : null; }).then(function(x){ return x && x.ok ? x.arrayBuffer() : null; }).then(function(b){ var a = b ? new Uint8Array(b) : [], ok = a.length > 0 && (!pdf || String.fromCharCode.apply(null, [].slice.call(a, 0, 1024)).indexOf('%PDF') >= 0); if (ok) OKS[fk(d)] = true; return ok; }).catch(function(){ return false; });

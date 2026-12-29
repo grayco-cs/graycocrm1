@@ -80,7 +80,7 @@ onFn('doc-post', async ({ body, A }) => {
   return { ok: true };
 });
 onFn('portal-sign', async () => ({ ok: true, id: 'req_' + Date.now() }));
-const SINCE_INIT = `window.__GC_DOCUNIFY_SINCE__ = ${Date.now() - 3600e3};`;
+const SINCE_INIT = `window.__GC_DOCUNIFY_SINCE__ = window.__GC_DOCTRUTH_SINCE__ = ${Date.now() - 3600e3};`;
 
 async function prep(A){
   const P = A.page();
@@ -113,13 +113,15 @@ try {
 
   console.log('1. a Files & Docs upload of a contract (a data: URL) fills the job like Post job files');
   await A.ev(d => window.__upload({ id: 'FD1', pid: 'P1', name: 'Contract.pdf', cat: 'Contracts', type: 'application/pdf', size: 1000, data: 'data:application/pdf;base64,' + d }), b64(CONTRACT));
-  await waitFor(A, () => { const p = (window._crm.projects || []).find(x => x.id === 'P1'); return p && +p.contract === 48500; }, null, 40000);
+  await waitFor(A, () => { const p = (window._crm.projects || []).find(x => x.id === 'P1'); return p && +p.contract === 48500 && p.startDate; }, null, 40000);
   const p1 = await job('P1'), fd1 = await doc('FD1');
   ok(p1 && +p1.contract === 48500 && p1.startDate === '2027-01-05', 'the contract value $48,500 and the start date are on the job', p1 && { c: p1.contract, s: p1.startDate });
   const cf1 = await A.ev(() => { const p = window._crm.projects.find(x => x.id === 'P1'); return p && p.contractFrom && p.contractFrom.file; });   /* patch CONTRACTAMT: a signed paper → the contract, recorded by CONTRACTAMT */
   ok(cf1 === 'Contract.pdf', 'the job keeps where the value came from (CONTRACTAMT record: the signed Contract.pdf)', cf1);
   ok(fd1 && fd1.docRead && /^sb:crm-files\//.test(fd1.ref || ''), 'the paper is marked read and has its stored copy', fd1 && { r: fd1.docRead, ref: fd1.ref });
-  ok(/Contract value \$48,500 added from Contract\.pdf/.test(await hostText('P1')) && !(await A.ev(() => !!document.getElementById('gcpd-sheet'))), 'quiet: the card is on the job (no sheet opened)', await hostText('P1'));
+  /* owner 12/28 "signed documents change contract amounts … those are law": the card says what it was and what the signed paper made of it (patch DOCTRUTH) */
+  await waitFor(A, () => /Contract: empty → \$48,500/.test(window._gcDocUnify.host('P1').innerText), null, 20000);
+  ok(/Contract: empty → \$48,500/.test(await hostText('P1')) && !(await A.ev(() => !!document.getElementById('gcpd-sheet'))), 'quiet: the card is on the job (no sheet opened)', await hostText('P1'));
 
   console.log('2. a pay application → 💰 Invoices and the customer portal');
   const rPA = ref(PAYAPP1);
@@ -219,9 +221,9 @@ try {
   const u1 = await doc('U1');
   ok(u1.cat === '📂 Unsorted' && u1.portalShare === false && u1.shareSubs === false, 'the paper is in 📂 Unsorted on the job — in no portal', u1);
   const t1 = await A.ev(() => JSON.parse(localStorage.getItem('gc_office_tasks') || '[]').filter(t => t.docId === 'U1'));
-  ok(t1.length === 1 && t1[0].kind === 'doc_unsorted' && t1[0].assignedTo === 'Nick Gray', 'one To-Do for the job\'s PM', t1);
+  ok(t1.length === 0, 'no To-Do for it (owner 12/28 "way too many todos", patch TODOLESS): it waits in 📂 Unsorted on its job', t1);
   await A.ev(() => window._gcDocUnify.intake(Object.assign({}, window._gcDocUnify._docs().find(x => x.id === 'U1'), { docRead: null })));
-  ok((await A.ev(() => JSON.parse(localStorage.getItem('gc_office_tasks') || '[]').filter(t => t.docId === 'U1').length)) === 1, 'never told twice');
+  ok((await A.ev(() => JSON.parse(localStorage.getItem('gc_office_tasks') || '[]').filter(t => t.docId === 'U1').length)) === 0, '… and none when it is looked at again');
   await A.ev(() => window._gcDocUnify.place());
   await waitFor(A, () => /📂 Unsorted \(1\)/.test(window._gcDocUnify.host('P2').innerText), null, 5000);
   await A.ev(() => { const r = window._gcDocUnify.host('P2').querySelector('[data-gcdu-u="U1"]'); r.querySelector('[data-gcdu-newcat]').click(); r.querySelector('[data-gcdu-ncname]').value = 'Meeting notes'; r.querySelector('[data-gcdu-ncvis]').checked = true; r.querySelector('[data-gcdu-ncsave]').click(); });
