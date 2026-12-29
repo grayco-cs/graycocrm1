@@ -184,6 +184,14 @@ function moneyDiff(a, b, kind){
 
 /* ═════════ 3. THE RULES ═════════ */
 function res(outcome, same, differs){ return { outcome: outcome, same: same || [], differs: differs || [] }; }
+/* the phase / unit / building / lot / number in a job's name (its own street number and ZIP are not one) */
+function jobMarks(r){ var x = addrOf(r) || {}; return projMarks(r.name).filter(function(m){ return m !== x.num && m !== x.zip && m !== x.unit; }).sort().join('|'); }
+/* a job the photo sync just made from a photo project (no contract of its own): it still goes onto the job it is */
+function photoNew(r){ return s(r.id).indexOf('PRJcc_') === 0; }
+/* a company, not a person (customers) */
+var BIZ = /\b(llc|inc|incorporated|corp|corporation|company|co|ltd|lp|llp|pllc|properties|property|management|mgmt|realty|holdings|group|partners|partnership|construction|contractors?|contracting|builders?|development|developers?|homes|investments?|enterprises|services|solutions|associates|associations?|hoa|apartments|church|school|schools|city|county|bank|hotel|restaurant|store|hospital|clinic|industries|systems|foundation|authority|university|college)\b/;
+function bizOf(r){ return s(r.company) ? name(r.company) : ''; }
+function isBiz(r){ return !!bizOf(r) || BIZ.test(low(first(r, ['client', 'customer', 'clientName', 'customerName', 'name', 'fullName'])).replace(/\./g, '')); }
 var RULES = {
   job: function(a, b){
     var ia = extIds(a), ib = extIds(b);
@@ -197,6 +205,10 @@ var RULES = {
     if (ca && cb && ca !== cb) differs.push('contract amount');
     var placeholder = function(t){ return !t || /google lsa|free estimate|missed call|new lead|caller/.test(t); };
     if (ja !== jb && !placeholder(ja) && !placeholder(jb) && ja.indexOf(jb) < 0 && jb.indexOf(ja) < 0) differs.push('job name');
+    /* patch JOBAPART: "Oak School" / "Oak School Phase 2" at one address are two jobs until a person says so; and a job with a contract is never joined by itself */
+    if (differs.indexOf('job name') < 0 && ja && jb && !placeholder(ja) && !placeholder(jb) && jobMarks(a) !== jobMarks(b)) differs.push('job name');
+    if (!!ca !== !!cb && !photoNew(ca ? b : a)) differs.push('contract amount');
+    if (!differs.length && ca && cb) return res('likely', ['customer', 'address', 'contract amount']);
     return differs.length ? res('likely', ['customer', 'address'], differs) : res('exact', ['customer', 'address']);
   },
   lead: function(a, b, opts){   /* patch LEADDUP: decided, never asked: 'exact' or 'none' (maybe: true = a quiet line on the lead) */
@@ -211,6 +223,7 @@ var RULES = {
     if (overlap(extIds(a), extIds(b))) return res('exact', ['import id']);
     var na = custName(a), nb = custName(b), nm = !!na && na === nb, ph = overlap(phones(a), phones(b)), em = overlap(emails(a), emails(b)), ad = addrCmp(addrOf(a), addrOf(b));
     if (nm && (ph || em) && ad === 'same') return res('exact', ['name', ph ? 'phone' : 'e-mail', 'address']);
+    if (na && nb && !nm && isBiz(a) && isBiz(b) && !inside(na.split(' '), nb.split(' ')) && !inside(nb.split(' '), na.split(' '))) return res('none');   /* patch JOBAPART: one contact at two companies = two customers */
     var same = [], differs = [];
     if (nm) same.push('name'); else if (na && nb) differs.push('name');
     if (ph) same.push('phone'); else if (phones(a).length && phones(b).length) differs.push('phone');
@@ -338,11 +351,11 @@ function projWords(t){
 }
 /* the numbers in a name tell jobs apart: "Phase 1" / "Phase 2", "Station 4" / "Station 5" */
 function projMarks(t){
-  var out = {}, x = text(t).replace(/\b(phase|ph|area|building|bldg|package|pkg|bp|lot|unit|section|part|tower|wing)\s+(no |number )?([ivx]{1,4}|[a-h])\b/g, function(m, k, n, v){ out[{ i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8 }[v] || v] = 1; return ' '; });
+  var out = {}, x = text(t).replace(/\b(phase|ph|area|building|bldg|package|pkg|bp|lot|unit|section|part|tower|wing)\s+(no |number )?([ivx]{1,4}|[a-z])\b/g, function(m, k, n, v){ out[{ i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8 }[v] || v] = 1; return ' '; });
   (x.match(/\b\d+[a-z]?\b/g) || []).forEach(function(n){ out[n.replace(/^0+(?=\d)/, '')] = 1; });
   return Object.keys(out);
 }
-var LPART = /\b(phase|ph|area|building|bldg|package|pkg|bp|lot|unit|section|part|tower|wing) (no |number )?(\d{1,3}|[ivx]{1,4}|[a-h])\b/;
+var LPART = /\b(phase|ph|area|building|bldg|package|pkg|bp|lot|unit|section|part|tower|wing) (no |number )?(\d{1,3}|[ivx]{1,4}|[a-z])\b/;
 function inside(a, b){ return a.every(function(x){ return b.indexOf(x) >= 0; }); }
 /* → 'same' | 'like' (one name holds the other) | 'near' (a real word in common) | 'diff' | '' (a name is missing); generic = only common words */
 function projCmp(a, b){
