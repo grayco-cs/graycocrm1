@@ -87691,7 +87691,8 @@ W._gcPartPaid = now;
   setInterval(function(){ if(isField()){ buildTabs(); } else { var t=document.getElementById('_gcAppTabs'); if(t) t.remove(); var h=document.getElementById('_gcFieldHomeOv'); if(h) h.remove(); } }, 1200);
   setInterval(tagSheets,15000);
   var _was=false;
-  setInterval(function(){ var f=isField(); if(f&&!_was){ injectCSS(); buildTabs(); setTimeout(function(){ if(Date.now()-(window.__gcFhLeft||0)<15000) return; /* patch MKTPHOTOS: not over a page just picked on Home */ if(!isField()||document.querySelector('#_gcJobPick,#_gcJobDash')) return; window._gcFieldHome(); },250); } _was=f; }, 1000);   /* __GC_PATCH_FIELDSWEEP__ 1 */ /* patch FIELDSWEEP: not over the Home / job list / job page already on the screen (an "All jobs" tapped right after Field turned on stayed) */
+  document.addEventListener('click',function(e){ if(e.isTrusted&&document.getElementById('_gcAppTabs')&&!document.getElementById('_gcJobPick')) window.__gcPageTap=Date.now(); },true);   /* patch HOMESTAY: a tap on a page of the phone app */
+  setInterval(function(){ var f=isField(); if(f&&!_was){ injectCSS(); buildTabs(); setTimeout(function(){ if(Date.now()-(Math.max(window.__gcFhLeft||0,window.__gcPageTap||0))<60000) return; /* patch MKTPHOTOS: not over a page just picked on Home */ if(!isField()||document.querySelector('#_gcJobPick,#_gcJobDash')) return; window._gcFieldHome(); },250); } _was=f; }, 1000);   /* __GC_PATCH_FIELDSWEEP__ 1 */ /* patch FIELDSWEEP: not over the Home / job list / job page already on the screen (an "All jobs" tapped right after Field turned on stayed) */
   setTimeout(function(){ if(isField()){ injectCSS(); buildTabs(); } }, 1500);
 
   console.log('[GC] Field App (simple, field-only) loaded.');
