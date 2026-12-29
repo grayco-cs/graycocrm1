@@ -82,7 +82,7 @@ function defaults(){
   const uses = {}; USES.forEach(function(u){ uses[u[0]] = true; });
   return { v: 1, include: inc, uses: uses, exclude: DEFAULT_EXCLUDE.slice(), minValue: 1000000, maxAgeDays: 14,
     nashville: { on: true },
-    memphis: { on: true, windowDays: 45 }, littlerock: { on: true, windowDays: 30 }, collierville: { on: true, windowDays: 120 },   /* patch PERMITS3: the free feeds found */
+    memphis: { on: true, windowDays: 45 }, littlerock: { on: true, windowDays: 30 }, collierville: { on: true, windowDays: 120 }, near: { on: true, windowDays: 120 },   /* patch PERMITS3: the free feeds found */
     customGroups: [],
     shovels: { on: false, auto: false, zips: DEFAULT_ZIPS.slice(), tags: ['-solar', '-pool_and_hot_tub', '-hvac', '-water_heater'], q: '', minJobValue: 1000000, windowDays: 14, perRun: 25, budget: 500 } };
 }
@@ -102,7 +102,7 @@ function clean(v){
     minValue: mv == null ? d.minValue : Math.max(0, Math.min(1e9, Math.round(mv))),
     maxAgeDays: age == null ? d.maxAgeDays : Math.max(1, Math.min(90, Math.round(age))),
     nashville: { on: !(v.nashville && v.nashville.on === false) },
-    memphis: feedClean(v.memphis, d.memphis), littlerock: feedClean(v.littlerock, d.littlerock), collierville: feedClean(v.collierville, d.collierville),
+    memphis: feedClean(v.memphis, d.memphis), littlerock: feedClean(v.littlerock, d.littlerock), collierville: feedClean(v.collierville, d.collierville), near: feedClean(v.near, d.near),
     customGroups: groupsClean(v.customGroups),
     shovels: { on: sh.on === true, auto: sh.auto === true, zips: zips, tags: tags, q: clip(sh.q, 50).replace(/[\u0000-\u001f]/g, ''),
       minJobValue: mjv == null ? d.shovels.minJobValue : Math.max(0, Math.min(1e9, Math.round(mjv))),
@@ -208,8 +208,8 @@ function classify(p, settings, nowMs){
   const ex = exclRx(S.exclude);
   const exHead = ex && ex.test(head), exDesc = ex && ex.test(desc) && !RX.bigWork.test(desc);
   const trade = (tags.length && tags.every(function(t){ return TRADE_TAGS[t]; })) || RX.tradeType.test(typ) || RX.tradeOnly.test(all);
-  if (!damage && (exHead || exDesc)) { out.why = 'excluded kind of work'; return out; }
-  if (!damage && trade && !roof && !demo) { out.why = 'trade-only permit (electrical / HVAC / plumbing)'; return out; }
+  if (!damage && p.landApp !== true && (exHead || exDesc)) { out.why = 'excluded kind of work'; return out; }
+  if (!damage && p.landApp !== true && trade && !roof && !demo) { out.why = 'trade-only permit (electrical / HVAC / plumbing)'; return out; }
   /* the bucket */
   let bucket;
   if (demo) bucket = 'demolition';
@@ -227,9 +227,9 @@ function classify(p, settings, nowMs){
   const yb0 = num(p.yearBuilt), leadRisk = yb0 != null && yb0 > 1700 && yb0 < 1978, asbRisk = yb0 != null && yb0 > 1700 && yb0 < 1980;
   const mitOn = inc.mitigation === true && (F.fire || F.water || F.storm || F.collapse);
   const oldOn = inc.oldBuilding === true && asbRisk && (demo || rehab) && bucket !== 'roofing' && bucket !== 'admin';
-  const planOn = p.devApp === true && inc.planning === true && ((RX.planningType.test(typ) && !RX.planningNot.test(typ)) || (/site plan/.test(typ) && RX.planningBig.test(desc)));
+  const planOn = p.landApp === true ? inc.planning === true : p.devApp === true && inc.planning === true && ((RX.planningType.test(typ) && !RX.planningNot.test(typ)) || (/site plan/.test(typ) && RX.planningBig.test(desc)));
   let wanted = (inc[bucket] === true) || (damage && inc.repair) || (repairWord && inc.repair && bucket !== 'admin') || envOn || mitOn || oldOn;   /* patch LEADBOTH · PERMITS3 */
-  if (p.devApp === true) wanted = planOn || envOn;   /* patch PERMITS3: a planning application is only a planning lead */
+  if (p.devApp === true || p.landApp === true) wanted = planOn || envOn;   /* patch PERMITS3: a planning application is only a planning lead */
   if (envOn || mitOn || oldOn || planOn) { /* patch LEADBOTH / PERMITS3: kept whatever the bucket */ }
   else if (bucket === 'roofing' && !inc.roofing && comm && !damage) { bucket = 'commercialRehab'; out.bucket = bucket; wanted = inc.commercialRehab === true; }   /* a big commercial re-roof is a commercial job */
   else if (bucket === 'roofing' && !inc.roofing && !damage) wanted = false;
@@ -280,7 +280,7 @@ function classify(p, settings, nowMs){
   if (K.indexOf('buildout') > -1) R.push('🏬 Build-out / tenant improvement');
   else if (K.indexOf('addition') > -1 && bucket !== 'roofing') R.push('➕ Addition');
   if (K.indexOf('stormRoof') > -1) R.push('🏠 Roof after a storm');
-  if (planOn) R.push('📐 Planning application (before the permit)');
+  if (planOn) R.push(p.landApp === true ? '📐 Land or plan-review record (not a building permit yet)' : '📐 Planning application (before the permit)');
   out.reasons = R; out.kinds = K; out.leadRisk = leadRisk; out.asbestosRisk = asbRisk;
   /* which company */
   const mitig = F.fire || F.water || F.storm || F.collapse;
@@ -427,7 +427,7 @@ function fromCollierville(a){
      recency      0–15  ≤2 days 15 · ≤7 13 · ≤14 10 · ≤30 6 · ≤60 3 · older 1 (no date 5)
    Not a match (kept under "Not matching") → fit and type 0. */
 const HQ = [35.20116, -89.87164];
-const AREA_MILES = [[/^Memphis \/ Shelby/, 12], [/^Bartlett/, 7], [/^Arlington/, 12], [/^DeSoto/, 24], [/^Tipton/, 28], [/^Fayette/, 30], [/^Marshall Co\., MS/, 40], [/^Crittenden/, 18], [/^Jonesboro/, 70], [/^Little Rock/, 130], [/^Nashville/, 200]];
+const AREA_MILES = [[/^Memphis \/ Shelby/, 12], [/^Bartlett/, 7], [/^Arlington/, 12], [/^DeSoto/, 24], [/^Tipton/, 28], [/^Fayette/, 30], [/^Shelby/, 12], [/^Germantown/, 10], [/^Marshall Co\., MS/, 40], [/^Crittenden/, 18], [/^Jonesboro/, 70], [/^Little Rock/, 130], [/^Nashville/, 200]];
 const SRC_MILES = { memphis: 12, collierville: 14, littlerock: 130, nashville: 200 };
 function miles(a, b){
   const R = 3958.8, r = Math.PI / 180, dLa = (b[0] - a[0]) * r, dLo = (b[1] - a[1]) * r;

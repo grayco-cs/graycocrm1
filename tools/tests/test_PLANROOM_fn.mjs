@@ -131,7 +131,7 @@ let JPR = null;
   ok('C12 no addenda yet (the Addenda tab is empty)', Array.isArray(F.addenda) && F.addenda.length === 0, F.addenda);
   ok('C13 the checklist: bid bond 5 % (bond or certified / cashier\'s check), state licence', r.checklist[0].kind === 'bond' && /5%/.test(r.checklist[0].label) && r.checklist[1].kind === 'license' && r.checklist.slice(2).every(x => /^(prebid|sealed|prequal|questions|biddue)$/.test(x.kind)) && /* BIDSITE3 I: + the reminder boxes */ r.checklist.every(x => x.done === false), r.checklist);
   ok('C14 where each came from: the page or "Invitation to Bid.pdf"', r.sourceSnippets.preBid && /PRE-BID CONFERENCE/.test(r.sourceSnippets.preBid.text) && r.sourceSnippets.owner && r.sourceSnippets.owner.from === 'Invitation to Bid.pdf' && r.sourceSnippets.bonds, r.sourceSnippets);
-  ok('C15 polite: robots.txt first, our user agent on every request, no sign-in page or download link asked for, at most 6 requests', /robots\.txt$/.test(N.calls[0].u) && N.calls.every(c => /^GrayCoBidWatch\//.test(c.ua)) && !N.calls.some(c => /auth\/login|\/download|\/cart/.test(c.u)) && N.calls.length <= 6, N.calls.map(c => c.u));
+  ok('C15 polite: robots.txt first, our user agent on every request, no sign-in page or download link asked for, at most 6 requests', /robots\.txt$/.test(N.calls[0].u) && N.calls.every(c => /^PublicBidReader\//.test(c.ua)) && !N.calls.some(c => /auth\/login|\/download|\/cart/.test(c.u)) && N.calls.length <= 6, N.calls.map(c => c.u));
   ok('C16 the source links (project page, Addenda, Specs, Plans, Plan holders)', ['Project page', 'Addenda', 'Specs', 'Plans', 'Plan holders'].every(l => r.sourceLinks.some(x => x.label === l)), r.sourceLinks);
 }
 
