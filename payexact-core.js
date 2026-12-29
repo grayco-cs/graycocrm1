@@ -187,7 +187,7 @@ function lineOf(run, prof){ var id = s(prof.userId || prof.name), nm = low(prof.
 function corrections(o){
   var prof = o.prof, out = [], used = {}, list = arr(o.runs);
   list.forEach(function(r){ if (!done(r) && (low(r.status) !== 'pending' || (d10(r.from) === d10(o.from) && d10(r.to) === d10(o.to)))) return; if (o.skipRun && s(r.id) === s(o.skipRun)) return;
-    lineOf(r, prof).forEach(function(L){ arr(L.corrections).forEach(function(c){ var u = used[c.runId] || (used[c.runId] = { h: 0, a: 0 }); u.h += n2(c.hours); u.a += n2(c.amount); }); }); });
+    lineOf(r, prof).forEach(function(L){ arr(L.corrections).forEach(function(c){ var u = used[c.runId] || (used[c.runId] = { h: 0, a: 0 }); u.h += n2(c.hours); u.a += n2(c.amount); if (c.rules && !u.rules) { u.rules = c.rules; u.since = s(r.approvedAt) || s(r.updatedAt) || '9'; } }); }); });
   list.filter(function(r){ return done(r) && d10(r.to) && (d10(r.to) < d10(o.from) || (o.also || {})[s(r.id)]) && s(r.id) !== s(o.skipRun); }).sort(function(a, b){ return s(a.from).localeCompare(s(b.from)); }).forEach(function(r){
     var L = lineOf(r, prof).filter(function(x){ return x.clock; })[0]; if (!L || low(L.payType) !== 'hourly') return;
     var now = pay(Object.assign({}, o, { from: d10(r.from), to: d10(r.to), emHours: L.clock.emHours, rules: L.clock.rules, paid: L.clock.paid, since: s(r.approvedAt) || s(r.updatedAt) || s(r.createdAt) || '9' })), u = used[r.id] || { h: 0, a: 0 };
@@ -195,6 +195,16 @@ function corrections(o){
     if (Math.abs(a) < 0.005) return;
     out.push({ runId: s(r.id), from: d10(r.from), to: d10(r.to), payDate: d10(r.payDate), hours: h, amount: a,
       why: 'The clock now says ' + now.hours.total.toFixed(2) + ' hours, ' + money(now.gross) + '. Paid: ' + n2(L.clock.total).toFixed(2) + ' hours, ' + money(L.clock.pay) + (u.a ? ', corrected before: ' + money(u.a) : '') + '.' });
+  });
+  /* a run of the whole company this person had no check on (no clock-ins, or no clock-out, by then): hours that came in later. Days on
+     another run of that person, approved or waiting, are that run's. */
+  var mine = list.filter(function(r){ return (done(r) || low(r.status) === 'pending') && lineOf(r, prof).length; }).map(function(r){ return [d10(r.from), d10(r.to)]; });
+  list.filter(function(r){ return done(r) && r.clockRule && !r.splitFrom && !r.enteredManually && d10(r.from) && d10(r.to) && d10(r.to) < d10(o.from) && s(r.id) !== s(o.skipRun) && !lineOf({ lines: arr(r.lines).map(function(L){ return Object.assign({}, L, { status: '' }); }) }, prof).length; })
+    .sort(function(a, b){ return s(a.from).localeCompare(s(b.from)); }).forEach(function(r){
+    var u = used[r.id] || { h: 0, a: 0 }, now = pay(Object.assign({}, o, { from: d10(r.from), to: d10(r.to), emHours: null, rules: u.rules || null, since: u.since || '', paid: mine.slice() })), a = r2(now.gross - u.a);
+    mine.push([d10(r.from), d10(r.to)]); if (Math.abs(a) < 0.005) return;
+    out.push({ runId: s(r.id), from: d10(r.from), to: d10(r.to), payDate: d10(r.payDate), hours: r2(now.hours.total - u.h), amount: a, rules: now.clock.rules,
+      why: 'No check on that run. The clock now says ' + now.hours.total.toFixed(2) + ' hours, ' + money(now.gross) + (u.a ? ', paid since: ' + money(u.a) : '') + '.' });
   });
   return out;
 }

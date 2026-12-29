@@ -98075,7 +98075,7 @@ async function saveRun(status){
     run={ id:'PR'+Date.now().toString(36)+Math.random().toString(36).slice(2,5), createdBy:P.me(), createdAt:new Date().toISOString() };
     all.push(run);
   }
-  run.from=S.from; run.to=S.to; run.payDate=S.payDate; run.lines=S.lines; run.totals=t;
+  run.from=S.from; run.to=S.to; run.payDate=S.payDate; run.lines=S.lines; run.totals=t; run.clockRule=1;   /* patch PAYEXACT2 */
   run.status=status;
   if(status==='pending'){ run.submittedBy=P.me(); run.submittedAt=new Date().toISOString(); }
   S.runId=run.id;

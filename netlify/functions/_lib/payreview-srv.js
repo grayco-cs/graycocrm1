@@ -171,7 +171,7 @@ function buildDraft(L, per, iso){
   const profs = L.profiles.filter(function(p){ return p && p.active !== false && low(p.payType) !== 'owner_draw' && !PR.is1099(p); });   /* PAYBIWEEKLY: every 1099 (a day-rate 1099 too) is a vendor — never on the W-2 draft / ADP file */
   const lines = profs.map(function(p){ return lineFor(p, ctx); }).filter(function(l){ return l.gross > 0 || l.flags.length; });
   const id = 'PRsrv_' + per.payday;
-  return { id: id, from: per.start, to: per.end, payDate: per.payday, frequency: 'biweekly', lines: lines, createdBy: WHO.name, createdAt: iso, auto: true, server: true, grossOnly: true,
+  return { id: id, from: per.start, to: per.end, payDate: per.payday, frequency: 'biweekly', lines: lines, createdBy: WHO.name, createdAt: iso, auto: true, server: true, grossOnly: true, clockRule: 1,
     totals: { gross: r2(lines.reduce(function(t, l){ return t + l.gross; }, 0)), hours: r2(lines.reduce(function(t, l){ return t + l.hours + l.otHours; }, 0)) },
     autoNote: 'Made by the server ' + iso.slice(0, 16).replace('T', ' ') + ' UTC, the morning after the ' + per.end + ' cut-off. Gross pay and hours only — ADP figures taxes, deductions and net pay.',
     anchorNote: sc.note };

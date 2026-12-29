@@ -33,6 +33,9 @@ rep("  // expenses\n  var unmapped=[];\n  EE.forEach(function(ex){\n    if(!ex) 
 rep("runs:c.runs, noTax:c.noTax };", "runs:c.runs, noTax:c.noTax, estTax:c.estTax||0 };")
 rep("the employer taxes the run worked out, never a guess (noTax = runs without any) */", "the employer taxes the run worked out; a run that came without them counts 7.65% for Social Security and Medicare (noTax = how many, estTax = how much) */")
 
+# ── a run of the whole company says so: hours that come in later for somebody without a check on it are on the next one ──
+rep("  run.from=S.from; run.to=S.to; run.payDate=S.payDate; run.lines=S.lines; run.totals=t;\n", "  run.from=S.from; run.to=S.to; run.payDate=S.payDate; run.lines=S.lines; run.totals=t; run.clockRule=1;   /* patch PAYEXACT2 */\n")
+
 # ── words ──
 rep('title="Leave blank to change the pay now. With a date, pay periods that end before it keep the old pay and tax type."', 'title="Leave blank: every day not paid yet gets the new pay. With a date, the days before it keep the old pay. Weeks already paid stay as they were paid."')
 
