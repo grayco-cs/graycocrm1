@@ -197,14 +197,16 @@ function uniq(a){ var h = {}; return a.filter(function(w){ return h[w] ? false :
 /* → { best: record|null, same: [other records that fit just as well] } */
 function match(title, ix){
   if (!ix || !ix.L) ix = index(ix); var T = {}, tw = words(title), top = 0, hit = []; tw.forEach(function(w){ T[w] = 1; });
-  ix.L.forEach(function(x){
+  var full = []; ix.L.forEach(function(x){
     var sc = 0, got = x.key.filter(function(w){ return T[w]; });
     if (x.no && T[x.no] && T[x.st]) sc = 10;                                                             /* the street number and name */
     if (x.key.length && got.length === x.key.length && (got.length > 1 || (got[0].length > 4 && ix.df[got[0]] < 4) || (x.all.length > 1 && x.all.every(function(w){ return T[w]; })))) sc = Math.max(sc, 8 + Math.min(3, got.length) * 0.5);   /* every word of the name that says something */
     else if (got.length > 1 && got.length / x.key.length >= 0.6) sc = Math.max(sc, 6);
     if (sc && x.co.length && x.co.some(function(w){ return T[w]; })) sc += 0.4; if (sc && x.all.length) sc += 0.9 * x.all.filter(function(w){ return T[w]; }).length / x.all.length * (x.key.length ? 1 : 0);
-    if (sc > top + 0.01) { top = sc; hit = [x.r]; } else if (sc && Math.abs(sc - top) <= 0.01) hit.push(x.r);
+    if (sc >= 8) full.push(x); if (sc > top + 0.01) { top = sc; hit = [x.r]; } else if (sc && Math.abs(sc - top) <= 0.01) hit.push(x.r);
   });
+  /* a title that names two leads ("Harbor Dental and Maple Clinic"): the other one is a choice too, never dropped without a word */
+  var b = ix.L.filter(function(x){ return x.r === hit[0]; })[0]; full.forEach(function(x){ if (hit.indexOf(x.r) < 0 && x.key.some(function(w){ return T[w] && b.key.indexOf(w) < 0; })) hit.push(x.r); });
   return { best: hit[0] || null, same: hit.slice(1) };
 }
 
@@ -213,16 +215,20 @@ var AUTO_NAME = /^(nobody|none|unassigned|—|-)$/i;
 function pmOnly(l, name, o){ return low(l && l.pm) === low(name) && low(l && l.estimator) !== low(name) && !(o && o.isEst && o.isEst(name, l)); }
 /* the estimator assignments the CRM kept with a date, oldest first */
 function timeline(l, o){
-  var out = []; if (!l) return out;
+  var out = [], wonAt = 0; if (!l) return out; function put(name, at, was){ out.push({ name: AUTO_NAME.test(s(name)) ? '' : s(name), at: at, was: s(was) }); }
+  /* once it is won, "Assigned to X" is the PM of the job, not a new estimator (it stays so when that PM changes later) */
+  wonAt = tms(l.wonAt) || 0; arr(l.stageHistory).forEach(function(h){ if (h && /^won/i.test(s(h.to)) && tms(h.at) && (!wonAt || tms(h.at) < wonAt)) wonAt = tms(h.at); });
+  function pmLine(name, at){ return pmOnly(l, name, o) || (wonAt && at >= wonAt - 1000 && low(name) !== low(l.estimator)); }
   arr(l.activity).forEach(function(x){
-    if (!x || x.type !== 'assign' || !tms(x.at)) return; var t = s(x.text), m, name = '';
-    if ((m = /^\W*Estimator:\s*(.+?)(?:\s+—\s.*)?$/.exec(t))) name = m[1];
-    else if ((m = /^Assigned to (.+?)(?: with the claim)?$/.exec(t)) || (m = /^Approved the suggestion: (.+)$/.exec(t))) { if (!pmOnly(l, m[1], o)) name = m[1]; }
-    if (s(name) && !AUTO_NAME.test(s(name))) out.push({ name: s(name), at: tms(x.at) });
+    if (!x || x.type !== 'assign' || !tms(x.at)) return; var t = s(x.text), at = tms(x.at), m;
+    if ((m = /^\W*Estimator:\s*(.+?)(?:\s+—\s.*)?$/.exec(t)) || (m = /^📤 Sent to (.+?) \(estimator\) by /.exec(t)) || (m = /^Auto-assigned to the .*?Estimator (.+)$/i.exec(t))) put(m[1], at);
+    else if ((m = /^Assigned to (.+?)(?: with the claim)?$/.exec(t)) || (m = /^Approved the suggestion: (.+)$/.exec(t)) || (m = /^Auto-assigned to (?!the )(.+?)(?: — .*)?$/.exec(t))) { if (!pmLine(m[1], at)) put(m[1], at); }
   });
-  if (tms(l.assignedToAt) && s(l.assignedTo) && l.assignManual === true && !pmOnly(l, l.assignedTo, o)) out.push({ name: s(l.assignedTo), at: tms(l.assignedToAt) });
-  if (tms(l.assignedAt) && s(l.estimator) && !(l.assignManual === true && s(l.assignedTo) && low(l.assignedTo) !== low(l.estimator)) && !out.some(function(x){ return x.at >= tms(l.assignedAt) - 2000; })) out.push({ name: s(l.estimator), at: tms(l.assignedAt) });
-  return out.sort(function(a, b){ return a.at - b.at; });
+  if (tms(l.assignedToAt) && s(l.assignedTo) && l.assignManual === true && !pmLine(l.assignedTo, tms(l.assignedToAt))) put(l.assignedTo, tms(l.assignedToAt));
+  /* the CRM's own mark on the estimator field: who it was changed to, when, and who was there; also when somebody was taken off */
+  var fe = l._fe && l._fe.estimator, W = fe && arr(fe.was); if (fe && tms(fe.at) && low(fe.v) === low(l.estimator)) put(fe.v, tms(fe.at), W.length === 1 ? W[0] : '');
+  if (tms(l.assignedAt) && s(l.estimator) && !(l.assignManual === true && s(l.assignedTo) && low(l.assignedTo) !== low(l.estimator)) && !out.some(function(x){ return x.at >= tms(l.assignedAt) - 2000; })) put(l.estimator, tms(l.assignedAt));
+  out.sort(function(a, b){ return a.at - b.at; }); return out.filter(function(x, i){ return x.name || x.was || i; });
 }
 function jobEst(p, o){ if (!p) return ''; if (s(p.estimator) || s(p.estimatorName)) return s(p.estimator) || s(p.estimatorName); return o && o.nameOf ? s(o.nameOf(p.estimatorEmail || p.estimatorId)) : ''; }
 /* today's estimator (o.today(lead) = the page's own answer, else read from the lead) */
@@ -230,13 +236,17 @@ function estToday(l, p, o){
   if (l) { if (o && o.today) return s(o.today(l)); if (l.assignManual === true && s(l.assignedTo) && !pmOnly(l, l.assignedTo, o)) return s(l.assignedTo); return s(l.estimator) || (s(l.pm) && o && o.isEst && o.isEst(l.pm, l) ? s(l.pm) : ''); }
   return jobEst(p, o);
 }
-/* → { name, how: 'that day' | 'today' | '' }. The lead decides; a job without a lead has only today's estimator. kept = what was true when it was
-   added ({ name, at }), used only when it was added on the day of the work and the CRM kept no date of its own */
+/* → { name, how: 'that day' | 'today' | 'first' | '' }. The lead decides; a job without a lead has only today's estimator. kept = what was true when it was
+   added ({ name, at }), used only when it was added on the day of the work and the CRM kept no date of its own.
+   Today always has today's answer (what the CRM shows). A day before the first dated assignment: the person who was there before it when the CRM kept that name,
+   else the first one it knows ('first'), never a later one who took the lead over. */
 function creditAt(l, p, day, o, kept){
-  var T = timeline(l, o), hit = null; T.forEach(function(x){ if (dayOf(x.at) <= day) hit = x; });
-  if (hit) return { name: hit.name, how: 'that day' };
+  var T = timeline(l, o), hit = null, now = dayOf(o && o.now || Date.now()), n = estToday(l, p, o); T.forEach(function(x){ if (dayOf(x.at) <= day) hit = x; });
+  if (day >= now && (l || p)) return n ? { name: n, how: hit && low(hit.name) === low(n) ? 'that day' : 'today' } : { name: '', how: '' };
+  if (hit) return hit.name ? { name: hit.name, how: 'that day' } : { name: '', how: '' };
   if (kept && s(kept.name) && dayOf(kept.at) === day) return { name: s(kept.name), how: 'that day' };
-  var n = estToday(l, p, o); if (n) return { name: n, how: 'today' };
+  if (T.length) { if (T[0].was) return { name: T[0].was, how: 'that day' }; var f = T.filter(function(x){ return x.name; })[0]; if (f) return { name: f.name, how: low(f.name) === low(n) ? 'today' : 'first' }; }
+  if (n) return { name: n, how: 'today' };
   return !l && !p && kept && s(kept.name) ? { name: s(kept.name), how: 'that day' } : { name: '', how: '' };
 }
 

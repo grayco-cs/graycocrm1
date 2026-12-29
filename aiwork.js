@@ -43,7 +43,7 @@ var OPT = { isEst: function(n, l){ try { return !!(W._gcBidRole && W._gcBidRole.
   nameOf: function(x){ x = low(x); var u = x && users().filter(function(y){ return low(y.email) === x || low(y.id) === x; })[0]; return u ? u.name : ''; } };
 function tied(t){ var p = job(t && t.pid), l = lead(t && t.leadId) || lead(p && (p.leadId || p.fromLeadId)); return { l: l, p: p }; }
 function credit(t, day, kept){ var x = tied(t); return C.creditAt(x.l, x.p, day, OPT, kept); }
-function countsLine(t, day){ if (!t) return ''; var c = credit(t, day); return c.name ? 'Counts for <b>' + esc(c.name) + '</b>, the estimator assigned ' + (c.how === 'that day' ? 'that day' : 'today') + '.' : '<b>Nobody is assigned as estimator here.</b> It is kept, but counts for nobody.'; }
+function countsLine(t, day){ if (!t) return ''; var c = credit(t, day); return c.name ? 'Counts for <b>' + esc(c.name) + '</b>, the estimator assigned ' + (c.how === 'that day' ? 'that day' : c.how === 'first' ? 'first' : 'today') + '.' : '<b>Nobody is assigned as estimator here.</b> It is kept, but counts for nobody.'; }
 
 /* ── the cloud ── */
 function token(){ try { var x = W.__GC_AUTH__ && W.__GC_AUTH__.session && W.__GC_AUTH__.session(); if (x && x.access_token) return x.access_token; } catch (e) {} try { return (JSON.parse(localStorage.getItem('gc_auth_v1') || 'null') || {}).access_token || ''; } catch (e) { return ''; } }

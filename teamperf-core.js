@@ -72,7 +72,7 @@ var DEADEST = /void|supersed|archiv|delet|template/i, ACTIVE = /^(active|in prog
 var OLDAUTO = '2026-12-17';   /* until this day the CRM put the Lead Estimator on jobs by itself (patch NOAUTO2) */
 
 function make(D, O){
-  D = D || {}; O = O || {}; var AI = O.ai, now = O.now || Date.now(), TODAY = dayOfMs(now), SRC = O.src || {}, SINCE = O.since || {};
+  D = D || {}; O = Object.assign({}, O || {}); var AI = O.ai, now = O.now || Date.now(); O.aiOpts = Object.assign({}, O.aiOpts || {}, { now: now }); var TODAY = dayOfMs(now), SRC = O.src || {}, SINCE = O.since || {};
   function deps(n, dflt){ return typeof O[n] === 'function' ? O[n] : dflt; }
   var isBid = deps('isBid', function(){ return false; }), kinds = deps('kinds', function(){ return {}; }), overdue = deps('overdue', function(){ return false; }), finished = deps('finished', function(p){ return /complet|closed/i.test(s(p.status)); }), need = deps('need', function(){ return []; });
   var INV = O.inv || {}, users = arr(D.users);
@@ -90,6 +90,10 @@ function make(D, O){
     [nm].concat(arr(u.aka)).forEach(function(n){ n = low(n); if (n) NAME[n] = NAME[n] && NAME[n] !== key ? '?' : key; }); if (em) MAIL[em] = key; if (s(u.id)) MAIL['id:' + low(u.id)] = key;
     var f = low(nm).split(/\s+/)[0]; if (f.length > 2) FIRST[f] = FIRST[f] && FIRST[f] !== key ? '?' : key;
   });
+  /* the same person twice in the list: a row without an e-mail joins the one that has it; of two rows with one name, the one who is still here is meant */
+  PEOPLE.slice().forEach(function(p){ var same = PEOPLE.filter(function(x){ return x !== p && low(x.name) === low(p.name); }); if (!p.email && same.length === 1 && same[0].email) { PEOPLE.splice(PEOPLE.indexOf(p), 1); delete BY[p.key]; Object.keys(MAIL).forEach(function(k){ if (MAIL[k] === p.key) MAIL[k] = same[0].key; }); } });
+  Object.keys(NAME).forEach(function(n){ var l = PEOPLE.filter(function(p){ return low(p.name) === n; }), on = l.filter(function(p){ return !p.gone; }); if (NAME[n] === '?' || !BY[NAME[n]]) { if (l.length === 1) NAME[n] = l[0].key; else if (on.length === 1) NAME[n] = on[0].key; } });
+  Object.keys(FIRST).forEach(function(n){ var l = PEOPLE.filter(function(p){ return low(p.name).split(/\s+/)[0] === n; }); if (l.length === 1) FIRST[n] = l[0].key; });
   /* who a stored name / e-mail is: a person's key, 'auto', or '' (no name, or not one person) */
   function who(v, mail){
     if (v && typeof v === 'object') { mail = mail || v.email; v = v.name || v.email; } var m = low(mail); if (m && MAIL[m]) return MAIL[m]; v = s(v); var t = low(v).replace(/\s+—.*$/, '').replace(/\s*\([^)]*\)\s*$/, ''); if (MAIL[t]) return MAIL[t];
@@ -97,6 +101,8 @@ function make(D, O){
   }
   function nm(k){ return BY[k] ? BY[k].name : ''; }
 
+  /* the estimator's name on a lead: when the name changed since (or two people carry it), the e-mail beside it on the lead says who */
+  function whoL(n, l){ return who(n) || (l && low(n) === low(l.estimator) && l.estimatorEmail ? who('', l.estimatorEmail) : '') || (l && low(n) === low(l.assignedTo) && l.assignedToEmail ? who('', l.assignedToEmail) : ''); }
   /* ── leads and jobs ── */
   var LEAD = {}, JOB = {}, L4J = {}, leads = arr(D.leads), jobs = arr(D.projects).filter(function(p){ return p && p.id && !p.deleted; });
   leads.forEach(function(l){ if (l && l.id) LEAD[s(l.id)] = l; }); jobs.forEach(function(p){ JOB[s(p.id)] = p; });
@@ -149,18 +155,19 @@ function make(D, O){
     if (!S.length && (/submit/i.test(s(l.bidStatus)) || /estimate sent|submit/i.test(s(l.stage)))) u.sentNoDay = true;
     S.sort(function(a, b){ return a.d < b.d ? -1 : a.d > b.d ? 1 : (a.t == null ? 1 : b.t == null ? -1 : a.t - b.t); }); u.first = S[0] || null;
     /* one amount a bid: the newest estimate that went out, else the amount written on the bid */
-    var E = u.ests.filter(function(e){ return arr(e.sentPdfs).length || e.sentPdf || e.sentDate || e.sentAt || e._sentAt || !e._isDraft; }).sort(function(a, b){ return s(b.savedAt) < s(a.savedAt) ? -1 : 1; }).filter(function(e){ return num(e.totalCharge) > 0; })[0];
+    var went = function(e){ return !!(arr(e.sentPdfs).length || e.sentPdf || e.sentDate || e.sentAt || e._sentAt || arr(byE && byE[s(e.id)]).length); }, anyOut = u.ests.some(went), E = u.ests.filter(function(e){ return anyOut ? went(e) : !e._isDraft; }).sort(function(a, b){ return s(b.savedAt) < s(a.savedAt) ? -1 : 1; }).filter(function(e){ return num(e.totalCharge) > 0; })[0];
     u.amt = E ? num(E.totalCharge) : num(l.bidAmount) || null;
     u.plan = u.ests.some(function(e){ return e.fromPlan || s(e.pbPlanName); });
     var st = low(l.stage) + '|' + low(l.status) + '|' + low(l.bidStatus);
     u.res = l.notBidding ? 'passed' : /(^|\|)won(\||$)/.test(st) ? 'won' : /(^|\|)(lost|dead|declined)(\||$)/.test(st) ? 'lost' : '';
     function hist(re){ var h = arr(l.stageHistory).filter(function(x){ return x && re.test(s(x.to)); }).pop(); return h && h.at; }
-    u.resAt = u.res === 'passed' ? when(l.notBiddingAt) : u.res === 'won' ? when(l.wonAt || hist(/^won/i) || l.convertedAt) : u.res === 'lost' ? when(l.lostAt || hist(/^(lost|dead)/i)) : null;
+    function last2(x, y){ x = when(x); y = when(y); return !x ? y : !y ? x : y.d > x.d ? y : x; }   /* lost and won again: the last time */
+    u.resAt = u.res === 'passed' ? when(l.notBiddingAt) : u.res === 'won' ? last2(l.wonAt, hist(/^won/i)) || when(l.convertedAt) : u.res === 'lost' ? last2(l.lostAt, hist(/^(lost|dead)/i)) : null;
     u.shut = !!(u.res || l.archived || l.dismissed || l.noBid || l.converted || /^(archived|dismissed|closed|converted|no bid)$/.test(low(l.stage || l.status)));
   }
-  function credit(u, day){ if (!AI) return ''; var K = u.cr || (u.cr = {}); if (K[day] !== undefined) return K[day]; var c = AI.creditAt(u.lead, u.job, day, O.aiOpts); return (K[day] = c.name ? who(c.name) : ''); }
-  /* the day it was given to this person (the newest one not after "day"); how = '' when only the day it came in is known */
-  function given(u, key, day){ var hit = null; u.line.forEach(function(x){ var d = dayOfMs(x.at); if (d <= day && who(x.name) === key) hit = d; }); return hit ? { d: hit, how: 'assigned' } : u.recv ? { d: u.recv.d, how: '' } : null; }
+  function credit(u, day){ if (!AI) return ''; var K = u.cr || (u.cr = {}); if (K[day] !== undefined) return K[day]; var c = AI.creditAt(u.lead, u.job, day, O.aiOpts); return (K[day] = c.name ? whoL(c.name, u.lead) : ''); }
+  /* the day it came to this person and stayed (given again to the same person = the first day; away and back = the day it came back), not after "day"; how = '' when only the day it came in is known */
+  function given(u, key, day){ var hit = null, on = false; u.line.forEach(function(x){ var d = dayOfMs(x.at); if (d > day) return; var me = !!x.name && whoL(x.name, u.lead) === key; if (me && !on) hit = d; on = me; }); return on && hit ? { d: hit, how: 'assigned' } : u.recv ? { d: u.recv.d, how: '' } : null; }
   function timely(u){ if (!u.first || !u.due) return ''; var f = u.first, d = u.due; if (f.d < d.d) return 'yes'; if (f.d > d.d) return f.how === 'click' ? 'unsure' : 'no'; if (!d.timed) return 'yes'; if (f.t == null) return 'unsure'; return f.t <= d.t ? 'yes' : f.how === 'click' ? 'unsure' : 'no'; }
   function inR(w, a, b){ return !!w && w.d >= a && w.d <= b; }
   function rec(u, sub, x){ return Object.assign({ id: u.id, title: u.name, sub: sub, open: u.open }, x || {}); }
@@ -173,7 +180,7 @@ function make(D, O){
   /* a source that is still coming, failed, or did not exist yet → says so instead of 0 */
   function ready(k, src, from, to, f){
     var st = SRC[src], since = SINCE[src]; if (st === 'loading') return M(k, null, [], { none: 'Loading…', wait: true }); if (st === 'failed') return M(k, null, [], { none: 'Could not be read', note: 'The cloud did not answer. Tap ↻ to try again.' });
-    var m = f(); if (since && to < since && !m.v) return M(k, null, [], { none: 'Not recorded', note: 'Recorded since ' + fmtDay(since) + '.' });
+    var m = f(); if (since && from < since) m.part = true; if (since && to < since && !m.v) return M(k, null, [], { none: 'Not recorded', note: 'Recorded since ' + fmtDay(since) + '.' });
     if (since && from < since) m.note = [m.note, src === 'ai' ? 'The CRM keeps these since ' + fmtDay(since) + '. Older ones count once they are added.' : 'Counted from ' + fmtDay(since) + ', when recording started.'].filter(Boolean).join(' '); return m;
   }
 
@@ -197,11 +204,12 @@ function make(D, O){
     var rv = 0, rvr = []; U.forEach(function(u){ if (!u.first || u.first.t == null) return; var n = 0, x = u.first.t; u.ests.forEach(function(e){ arr(e.sentPdfs).forEach(function(z){ var w = when(z && (z.heldAt || z.sentAt)); if (w && w.t > x + 6e4 && inR(w, a, b)) n++; }); }); if (n && credit(u, b) === key) { rv++; rvr.push(rec(u, 'sent again ' + n + ' time' + (n === 1 ? '' : 's'))); } }); Q.revs = M('revs', rv, rvr);
     /* AI work: what was DELIVERED, a lead at a time */
     var take = [], other = {}, msgs = 0, msgr = [];
-    U.forEach(function(u){ var R = u.ai.filter(function(r){ return who(r.person) === key && r.day >= a && r.day <= b; }); if (!R.length) return; var T = R.filter(function(r){ return r.kind === 'takeoff'; }).sort(function(x, y){ return x.day < y.day ? -1 : 1; });
+    U.forEach(function(u){ var R = u.ai.filter(function(r){ return whoL(r.person, u.lead) === key && r.day >= a && r.day <= b; }); if (!R.length) return; var T = R.filter(function(r){ return r.kind === 'takeoff'; }).sort(function(x, y){ return x.day < y.day ? -1 : 1; });
       if (T.length) take.push({ u: u, d: T[0].day, late: T.every(function(r){ return r.late; }), v: Math.max.apply(null, T.map(function(r){ return r.version; })), how: T[0].how });
       R.forEach(function(r){ if (r.kind !== 'takeoff') other[u.id + '|' + r.kind] = rec(u, r.kind + ' ' + fmtDay(r.day) + (r.late ? ', added later (' + fmtDay(r.addedDay) + ')' : '')); if (r.chat && r.chat.messages) { msgs += r.chat.messages; msgr.push(rec(u, r.chat.messages + ' messages, ' + fmtDay(r.chat.first))); } }); });
     var plan = sent.filter(function(u){ return u.plan && !take.some(function(x){ return x.u === u; }); });
     Q.takeoffs = ready('takeoffs', 'ai', a, b, function(){ return M('takeoffs', take.length, take.map(function(x){ return rec(x.u, 'done ' + fmtDay(x.d) + (x.late ? ', added later' : '') + (x.v > 1 ? ', version ' + x.v : '')); }), { note: [take.length ? '' : 'No takeoffs added to the CRM in these dates.', take.filter(function(x){ return x.late; }).length ? take.filter(function(x){ return x.late; }).length + ' added later than the day it was done.' : '', plan.length ? 'Also ' + plan.length + ' sent bid' + (plan.length === 1 ? '' : 's') + ' made from a plan in the plan builder.' : ''].filter(Boolean).join(' ') }); });
+    var oldT = SINCE.ai ? sent.filter(function(u){ return u.first.d < SINCE.ai && !u.plan && !u.ai.some(function(r){ return r.kind === 'takeoff'; }); }).length : 0; if (oldT && Q.takeoffs.v != null) Q.takeoffs.note = [Q.takeoffs.note, oldT + ' bid' + (oldT === 1 ? ' was' : 's were') + ' sent before the CRM had a place for takeoffs. ' + (oldT === 1 ? 'Its takeoff' : 'Their takeoffs') + ' can still be added.'].filter(Boolean).join(' ');
     var td = take.filter(function(x){ return x.u.recv && x.d >= x.u.recv.d; }); Q.tdays = ready('tdays', 'ai', a, b, function(){ return M('tdays', mid(td.map(function(x){ return gap(x.u.recv.d, x.d); })), td.map(function(x){ return rec(x.u, gap(x.u.recv.d, x.d) + ' days: in ' + fmtDay(x.u.recv.d) + ', takeoff ' + fmtDay(x.d)); })); });
     var tb = take.filter(function(x){ return x.u.first; }); Q.tobid = ready('tobid', 'ai', a, b, function(){ return M('tobid', take.length ? tb.length : null, take.map(function(x){ return rec(x.u, x.u.first ? 'sent ' + fmtDay(x.u.first.d) : 'not sent yet'); }), { of: take.length }); });
     var ok = Object.keys(other); Q.aiother = ready('aiother', 'ai', a, b, function(){ return M('aiother', ok.length, ok.map(function(k){ return other[k]; })); }); Q.chats = ready('chats', 'ai', a, b, function(){ return M('chats', msgs, msgr, { note: 'Says nothing about quality or hours.' }); });
@@ -209,19 +217,19 @@ function make(D, O){
     U.forEach(function(u){
       var g = given(u, key, b < TODAY ? b : TODAY), mine = credit(u, b < TODAY ? b : TODAY) === key, T = take.filter(function(x){ return x.u === u; })[0], S = sent.indexOf(u) >= 0, R = [won, lost, ps].some(function(l){ return l.indexOf(u) >= 0; });
       if (!(S || T || R || (mine && ((g && g.d >= a && g.d <= b) || (u.due && !u.shut && u.due.d >= a && u.due.d <= b))))) return;
-      var any = u.ai.filter(function(r){ return r.kind === 'takeoff' && who(r.person) === key; }).sort(function(x, y){ return x.day < y.day ? -1 : 1; })[0];
-      rows.push(rec(u, '', { asg: g ? g.d : '', asgHow: g ? g.how : '', due: u.due ? u.due.d : '', take: any ? any.day : u.plan ? 'plan' : '', late: !!(any && any.late), sent: u.first && credit(u, u.first.d) === key ? u.first.d : '', time: u.first && credit(u, u.first.d) === key ? timely(u) : '', res: u.res, amt: u.amt, system: u.system, hands: u.hands > 1,
+      var any = u.ai.filter(function(r){ return r.kind === 'takeoff' && whoL(r.person, u.lead) === key; }).sort(function(x, y){ return x.day < y.day ? -1 : 1; })[0];
+      rows.push(rec(u, '', { asg: g ? g.d : '', asgHow: g ? g.how : '', due: u.due ? u.due.d : '', take: any ? any.day : u.plan ? 'plan' : '', late: !!(any && any.late), sent: u.first && credit(u, u.first.d) === key ? u.first.d : '', before: u.first && credit(u, u.first.d) !== key ? u.first.d : '', time: u.first && credit(u, u.first.d) === key ? timely(u) : '', res: u.res, amt: u.amt, system: u.system, hands: u.hands > 1,
         state: u.res ? { won: 'Won', lost: 'Lost', passed: 'Not bidding' }[u.res] : u.first ? 'Sent' : u.sentNoDay ? 'Sent, day not recorded' : u.ests.length || any ? 'Started' : 'Nothing in the CRM yet' }));
     }); rows.sort(function(x, y){ return (x.asg || x.due) < (y.asg || y.due) ? 1 : -1; });
     /* what is missing, as of today: only what is on this person today */
-    var G = [], mineNow = U.filter(function(u){ return who(u.today) === key && !(u.lead && (u.lead.archived || u.lead.dismissed)); }), openU = mineNow.filter(function(u){ return !u.shut && !u.first && !u.sentNoDay; });
+    var G = [], mineNow = U.filter(function(u){ return whoL(u.today, u.lead) === key && !(u.lead && (u.lead.archived || u.lead.dismissed)); }), openU = mineNow.filter(function(u){ return !u.shut && !u.first && !u.sentNoDay; });
     function g(k, label, l, step){ if (l.length) G.push({ k: k, label: label, recs: l, step: step }); }
     var past = openU.filter(function(u){ return u.due && u.due.t < now; });
     g('past', 'Due date passed, nothing sent in the CRM', past.filter(function(u){ return u.due.d >= a; }).map(function(u){ return rec(u, 'was due ' + fmtDay(u.due.d)); }), 'Open each one: send it, or mark it Not bidding.');
     g('soon', 'Due in the next 3 days, nothing sent yet', openU.filter(function(u){ return u.due && u.due.t >= now && u.due.d <= add(TODAY, 3); }).map(function(u){ return rec(u, 'due ' + fmtDay(u.due.d)); }), 'Do these first.');
-    g('nodue', 'No due date', openU.filter(function(u){ var x = given(u, key, TODAY); return !u.due && x && x.d >= a; }).concat(sent.filter(function(u){ return !u.due && who(u.today) === key; })).map(function(u){ return rec(u, u.first ? 'sent ' + fmtDay(u.first.d) : 'not sent yet'); }), 'Add the due date the day the bid comes in.');
-    if (SRC.ai !== 'loading' && SRC.ai !== 'failed') g('notake', 'Sent, takeoff not added to the CRM yet', sent.filter(function(u){ return who(u.today) === key && !u.plan && !u.ai.some(function(r){ return r.kind === 'takeoff'; }); }).map(function(u){ return rec(u, 'sent ' + fmtDay(u.first.d)); }), 'Add the file with "Add takeoff / AI work" on the lead.');
-    g('noamt', 'Sent, no amount', noAmt.filter(function(u){ return who(u.today) === key; }).map(function(u){ return rec(u, 'sent ' + fmtDay(u.first.d)); }), 'Type the amount on the bid when it is marked sent.');
+    g('nodue', 'No due date', openU.filter(function(u){ var x = given(u, key, TODAY); return !u.due && x && x.d >= a; }).concat(sent.filter(function(u){ return !u.due && whoL(u.today, u.lead) === key; })).map(function(u){ return rec(u, u.first ? 'sent ' + fmtDay(u.first.d) : 'not sent yet'); }), 'Look up the due date and add it on the lead.');
+    if (SRC.ai !== 'loading' && SRC.ai !== 'failed') g('notake', 'Sent, takeoff not added to the CRM yet', sent.filter(function(u){ return !(SINCE.ai && u.first.d < SINCE.ai) && whoL(u.today, u.lead) === key && !u.plan && !u.ai.some(function(r){ return r.kind === 'takeoff'; }); }).map(function(u){ return rec(u, 'sent ' + fmtDay(u.first.d)); }), 'Add the file with "Add takeoff / AI work" on the lead.');
+    g('noamt', 'Sent, no amount', noAmt.filter(function(u){ return whoL(u.today, u.lead) === key; }).map(function(u){ return rec(u, 'sent ' + fmtDay(u.first.d)); }), 'Type the amount on the bid when it is marked sent.');
     var dr = openU.filter(function(u){ return u.ests.length; }); g('draft', 'Estimate started, never sent', dr.map(function(u){ return rec(u, 'last saved ' + fmtDay((when(u.ests[0].savedAt || u.ests[0].firstSavedAt) || {}).d)); }), 'Finish and send each one, or mark it Not bidding.');
     g('nothing', 'Assigned, nothing in the CRM yet', openU.filter(function(u){ var x = given(u, key, TODAY); return !u.ests.length && !u.ai.length && x && x.d >= a; }).map(function(u){ return rec(u, 'assigned ' + fmtDay(given(u, key, TODAY).d)); }), 'Start the estimate or add the takeoff as soon as work begins.');
     Q.drafts = b < TODAY ? M('drafts', null, [], { none: 'Today only', note: 'Shows what is open today; earlier days are not kept.' }) : M('drafts', dr.length, dr.map(function(u){ return rec(u, 'last saved ' + fmtDay((when(u.ests[0].savedAt || u.ests[0].firstSavedAt) || {}).d)); }));
@@ -229,14 +237,17 @@ function make(D, O){
   }
 
   /* ══ JOBS ══ */
+  function live(p){ return ACTIVE.test(s(p.status)) && p.archived !== true && !p.mergedInto && !p.history && !p.recordOnly && !p.tombstoned; }
   var PMAT = {};
   function pmAt(p, day){   /* walked back from today through the job's own history */
     var k = p.id + '|' + day; if (PMAT[k] !== undefined) return PMAT[k]; var cur = s(p.pm || p.projectManager), L = arr(p.assignLog).filter(function(x){ return x && x.field === 'pm' && when(x.at); }).sort(function(x, y){ return s(x.at) < s(y.at) ? 1 : -1; }), moved = false;
-    for (var i = 0; i < L.length; i++) if (when(L[i].at).d > day) { cur = s(L[i].from); moved = true; } return (PMAT[k] = cur ? who(cur, moved ? '' : p.pmEmail) : '');
+    for (var i = 0; i < L.length; i++) if (when(L[i].at).d > day) { cur = s(L[i].from); moved = true; } return (PMAT[k] = cur ? who(cur) || (moved ? '' : who('', p.pmEmail)) : '');
   }
   function apmOf(p, key){ if ([p.apm, p.assistantPm].concat(arr(p.apms)).some(function(n){ return n && who(n) === key; }) || (p.apmEmail && who('', p.apmEmail) === key)) return true; var u = BY[key].u, h = u.assistsPm || u.apmFor; return !!h && (Array.isArray(h) ? h : s(h).split(/\s*[,;]\s*/)).some(function(n){ var w = who(n); return !!w && w === pmAt(p, TODAY); }); }
   function supOf(p, key){ return [p.superintendent, p.superName, p.super].some(function(n){ return n && who(n) === key; }); }
   function jr(p, sub, x){ return Object.assign({ id: 'p:' + s(p.id), title: jname(p), sub: sub, open: 'job|' + s(p.id) }, x || {}); }
+  /* the days a job came to life: started, or given to somebody else */
+  function jobs2(p){ return [when(p.startDate), when(p.startedAt)].concat(arr(p.assignLog).filter(function(x){ return x && x.field === 'pm'; }).map(function(x){ return when(x.at); })).filter(function(w){ return w && w.d <= TODAY; }); }
   var LOGS = null;
   function logs(){   /* one line per job, person and day */
     if (LOGS) return LOGS; LOGS = []; var seen = {};
@@ -246,15 +257,17 @@ function make(D, O){
     var sb = D.sitebook; (Array.isArray(sb) ? sb : Object.keys(sb || {}).map(function(k){ return Object.assign({ pid: k }, sb[k]); })).forEach(function(r){ if (r) arr(r.logs).forEach(function(x){ put(r.pid || r.jobId || r.id, x, 'log'); }); }); return LOGS;
   }
   var INVS = null;
-  function invoices(){ if (INVS) return INVS; INVS = []; arr(D.invs).forEach(function(r){ if (!r || (INV.isCustomer && !INV.isCustomer(r)) || r.importedHistory || r.noSend || /quickbooks|import/i.test(s(r.source))) return; var p = JOB[s(r.pid || r.projectId || r.jobId)]; if (!p) return;
+  function invoices(){ if (INVS) return INVS; INVS = []; arr(D.invs).forEach(function(r){ if (!r || (INV.isCustomer && !INV.isCustomer(r)) || r.archived === true || r.importedHistory || r.noSend || /quickbooks|import/i.test(s(r.source))) return; var p = JOB[s(r.pid || r.projectId || r.jobId)]; if (!p) return;
     var S = arr(r.sendLog).map(function(x){ return when(x && x.at); }).concat([when(r.sentDate || r.sentOn || r.dateSent)]).filter(Boolean).sort(function(x, y){ return x.d < y.d ? -1 : 1; }); INVS.push({ r: r, p: p, sent: S[0] || null, amt: INV.amount ? INV.amount(r) : num(r.amt), by: s(arr(r.sendLog).length ? r.sendLog[0].by : r.sentBy) }); }); return INVS; }
+  /* a job that was billed at all: an invoice sent or paid (also from the old books), or a pay application */
+  function billed(p){ return !!(p.finalInvoiceId || p.finalInvoiceAt || p.paidInFull === true || arr(p.payApps).length) || arr(D.invs).some(function(r){ return r && r.archived !== true && s(r.pid || r.projectId || r.jobId) === s(p.id) && (!INV.isCustomer || INV.isCustomer(r)) && (when(r.sentDate || r.sentOn || r.dateSent) || arr(r.sendLog).length || r.importedHistory || r.noSend || (INV.paid ? INV.paid(r) : /paid/i.test(s(r.status)) && !/unpaid/i.test(s(r.status))) || (INV.got && INV.got(r) > 0)); }); }
   var PHOTOS = null;
   function photos(){ if (!PHOTOS) PHOTOS = arr(D.photos).filter(function(r){ return r && !r.deleted && !r.archived && r.source !== 'ccflag' && !/^sub:/.test(low(r.byKey)) && r.source !== 'sub'; }).map(function(r){ var w = when(r.at) || when(r.addedAt); return w ? { d: w.d, who: who(r.by || r.byName, r.byKey), raw: s(r.by || r.byName || r.byKey), pid: s(r.jobId) } : null; }).filter(Boolean); return PHOTOS; }
   function byJob(l, word){ var g = {}; l.forEach(function(x){ (g[x.pid] = g[x.pid] || []).push(x); }); return Object.keys(g).map(function(k){ var p = JOB[k], L = LEAD[k], n = g[k].length, t = n + ' ' + word + (n === 1 ? '' : 's') + ', last ' + fmtDay(g[k].map(function(x){ return x.d; }).sort().pop()); return p ? jr(p, t) : { id: k, title: L ? lname(L) : 'Not on a job', sub: t, open: L ? 'lead|' + k : '' }; }); }
   function workBlock(key, a, b, kind){
     var Q = {}, G = [], mineAt = function(p, d){ return kind === 'apm' ? apmOf(p, key) : kind === 'super' ? supOf(p, key) : pmAt(p, d) === key; };
     function g(k, label, l, step){ if (l.length) G.push({ k: k, label: label, recs: l, step: step }); }
-    var act = jobs.filter(function(p){ return ACTIVE.test(s(p.status)) && mineAt(p, TODAY); }); Q.active = M('active', b < TODAY ? null : act.length, act.map(function(p){ return jr(p, s(p.status) + (num(p.pct) ? ', ' + Math.round(num(p.pct)) + '% done' : '')); }), { none: 'Today only' });
+    var act = jobs.filter(function(p){ return live(p) && mineAt(p, TODAY); }); Q.active = M('active', b < TODAY ? null : act.length, act.map(function(p){ return jr(p, s(p.status) + (num(p.pct) ? ', ' + Math.round(num(p.pct)) + '% done' : '')); }), { none: 'Today only' });
     /* logs, updates and photos the person put in */
     var L = logs().filter(function(x){ return x.who === key && x.d >= a && x.d <= b; }), seen = {}; L = L.filter(function(x){ var k = x.pid + x.d; if (seen[k]) return false; return (seen[k] = 1); });
     Q.logs = ready('logs', 'logs', a, b, function(){ return M('logs', L.length, byJob(L, 'day'), { note: 'One a day for each job.' }); });
@@ -281,10 +294,11 @@ function make(D, O){
     }
     /* missing, as of today */
     var last = {}; function see(pid, d){ if (pid && d && (!last[pid] || d > last[pid])) last[pid] = d; } logs().forEach(function(x){ see(x.pid, x.d); }); photos().forEach(function(x){ see(x.pid, x.d); }); invoices().forEach(function(x){ see(s(x.p.id), x.sent && x.sent.d); }); jobs.forEach(function(p){ arr(p.statusHistory).forEach(function(h){ see(s(p.id), h && who(h.by) !== 'auto' && (when(h.at) || {}).d); }); });
-    if (kind !== 'field' && SRC.photos !== 'loading' && SRC.logs !== 'loading') g('quiet', 'Active job, nothing new in 7 days', act.filter(function(p){ return !last[p.id] || last[p.id] <= add(TODAY, -7); }).map(function(p){ return jr(p, last[p.id] ? 'last log, photo or update ' + fmtDay(last[p.id]) : 'no log, photo or update yet'); }), 'Post one photo or a two-line update from each job every week.');
+    var read = function(k){ return SRC[k] !== 'loading' && SRC[k] !== 'failed'; }, since7 = function(p){ var c = when(p.createdAt || p.created), t = c && c.d; jobs2(p).forEach(function(w){ if (w && (!t || w.d > t)) t = w.d; }); return t; };
+    if (kind !== 'field' && read('photos') && read('logs')) g('quiet', 'Active job, nothing new in 7 days', act.filter(function(p){ var c = since7(p); return (!last[p.id] || last[p.id] <= add(TODAY, -7)) && !(c && c > add(TODAY, -7)); }).map(function(p){ return jr(p, last[p.id] ? 'last sign of work in the CRM ' + fmtDay(last[p.id]) : 'no log, photo or update yet'); }), 'Post one photo or a two-line update from each job every week.');
     if (kind === 'pm') {
-      g('behind', 'End date passed, not finished', act.filter(function(p){ var e = when(p.endDate); return e && e.d < TODAY && num(p.pct) < 100; }).map(function(p){ return jr(p, 'end date ' + fmtDay(when(p.endDate).d) + ', ' + Math.round(num(p.pct)) + '% done'); }), 'Set the new end date, or mark the job finished.');
-      var hasInv = {}; invoices().forEach(function(x){ if (x.sent) hasInv[x.p.id] = 1; }); g('noinv', 'Finished, no invoice sent', jobs.filter(function(p){ return finished(p) && pmAt(p, TODAY) === key && !hasInv[p.id] && !p.archived && (when(p.completedAt || p.completionDate || p.updatedAt) || {}).d >= add(a, -30); }).map(function(p){ return jr(p, 'finished' + (when(p.completedAt || p.completionDate) ? ' ' + fmtDay(when(p.completedAt || p.completionDate).d) : '')); }), 'Send the final invoice the day the job is done.');
+      g('behind', 'End date passed, not finished', act.filter(function(p){ var e = when(p.endDate); return e && e.d < TODAY && num(p.pct) < 100; }).map(function(p){ return jr(p, 'end date ' + fmtDay(when(p.endDate).d) + (p.pct == null || p.pct === '' ? '' : ', ' + Math.round(num(p.pct)) + '% done')); }), 'Set the new end date, or mark the job finished.');
+      g('noinv', 'Finished, no invoice sent', jobs.filter(function(p){ return finished(p) && pmAt(p, TODAY) === key && !p.archived && !p.history && !p.recordOnly && !p.mergedInto && !billed(p) && (when(p.completedAt || p.completionDate || p.updatedAt) || {}).d >= add(a, -30); }).map(function(p){ return jr(p, 'finished' + (when(p.completedAt || p.completionDate) ? ' ' + fmtDay(when(p.completedAt || p.completionDate).d) : '')); }), 'Send the final invoice the day the job is done.');
       g('late', 'Invoice past due', invoices().filter(function(x){ return pmAt(x.p, TODAY) === key && overdue(x.r); }).map(function(x){ return { id: 'i:' + x.r.id, title: jname(x.p), sub: 'invoice ' + s(x.r.invNum || x.r.num) + ' · ' + usd(INV.balance ? INV.balance(x.r) : x.amt) + ' open' + (x.sent ? ', sent ' + fmtDay(x.sent.d) : ''), open: 'jobinv|' + s(x.p.id) }; }), 'Call each customer this week and write the answer on the job.');
       var nd2 = act.map(function(p){ return { p: p, n: arr(need(p.id)) }; }).filter(function(x){ return x.n.length; }); g('data', 'Job data missing', nd2.map(function(x){ return jr(x.p, x.n.slice(0, 3).join(', ') + (x.n.length > 3 ? ' and ' + (x.n.length - 3) + ' more' : '')); }), 'Fill these in from Missing job data, one job at a time.');
     }
@@ -335,6 +349,11 @@ function make(D, O){
     if ((P.role === 'estimator' || P.role === 'owner') && Wk.any) out.blocks.push({ k: 'pm', title: 'Jobs they run', list: BLOCK.pm.slice(0, 9) });
     if (main === 'est' || E.any || E.miss.length) { out.miss = out.miss.concat(E.miss); out.rows = E.rows; out.older = E.older; }
     if (kd || (Wk.any && (P.role === 'estimator' || P.role === 'owner'))) out.miss = out.miss.concat(Wk.miss); out.miss = out.miss.concat(Dk.miss);
+    if (/^(super|field)$/.test(P.role)) {
+      var bare = function(l){ return arr(l).map(function(r){ return Object.assign({}, r, { sub: s(r.sub).replace(/ · (\$[\d,.]+|no amount)/g, ''), amt: null }); }); }; out.blocks.forEach(function(b){ b.list = b.list.filter(function(k){ return MEASURES[k][1] !== '$'; }); });
+      ['value', 'invoiced', 'collected', 'coamt', 'cosigned', 'comade', 'invn', 'invsent', 'bills'].forEach(function(k){ delete out.q[k]; }); ['sent', 'won', 'lost', 'waiting', 'ontime'].forEach(function(k){ if (out.q[k]) { out.q[k].recs = bare(out.q[k].recs); out.q[k].note = s(out.q[k].note).replace(/\$[\d,.]+\.?\s*/g, ''); } });
+      out.rows = bare(out.rows); out.miss = out.miss.filter(function(g){ return g.k !== 'noamt'; });
+    }
     var seen = {}; out.miss.forEach(function(g){ g.recs.forEach(function(r){ seen[r.id || r.open || r.title] = 1; }); }); out.attention = Object.keys(seen).length;
     out.late = arr(out.q.ontime.late).length; return out;
   }
@@ -344,13 +363,13 @@ function make(D, O){
     var T = { rows: [], notes: {} }, U = units(), N = T.notes, end = b < TODAY ? b : TODAY;
     PEOPLE.forEach(function(p){ if (!p.gone) T.rows.push(p); }); T.rows.sort(function(x, y){ return ORDER.indexOf(x.role) - ORDER.indexOf(y.role) || x.name.localeCompare(y.name); });
     N.unassigned = [];
-    U.forEach(function(u){ if (!u.com) return; var w = []; if (inR(u.first, a, b) && !credit(u, u.first.d)) w.push('estimate sent ' + fmtDay(u.first.d)); u.ai.forEach(function(r){ if (r.day < a || r.day > b) return; var c = who(r.person); if (!c) w.push('work added for ' + (r.addedFor || 'somebody')); else if (r.addedFor && who(r.addedFor) && who(r.addedFor) !== c && !BY[c].gone) w.push('added as ' + r.addedFor + '’s work, but assigned to ' + nm(c)); }); if (!u.first && !u.ai.length && !credit(u, end) && u.ests.some(function(e){ return inR(when(e.firstSavedAt || e.createdAt), a, b); })) w.push('estimate started'); if (w.length) N.unassigned.push(rec(u, (credit(u, end) ? '' : 'nobody is assigned: ') + w.filter(function(x, i){ return w.indexOf(x) === i; }).join(', '))); });
+    U.forEach(function(u){ if (!u.com) return; var w = []; if (inR(u.first, a, b) && !credit(u, u.first.d)) w.push('estimate sent ' + fmtDay(u.first.d) + (credit(u, end) ? ', before it was assigned' : '')); u.ai.forEach(function(r){ if (r.day < a || r.day > b) return; var c = whoL(r.person, u.lead); if (!c) w.push('work added for ' + (r.addedFor || 'somebody')); else if (r.addedFor && who(r.addedFor) && who(r.addedFor) !== c && !BY[c].gone) w.push('added as ' + r.addedFor + '’s work, but assigned to ' + nm(c)); }); if (!u.first && !u.ai.length && !credit(u, end) && u.ests.some(function(e){ return inR(when(e.firstSavedAt || e.createdAt), a, b); })) w.push('estimate started'); if (w.length) N.unassigned.push(rec(u, (credit(u, end) ? '' : u.today ? 'the estimator on it, ' + u.today + ', is not one person in the user list: ' : 'nobody is assigned: ') + w.filter(function(x, i){ return w.indexOf(x) === i; }).join(', '))); });
     LOOSE.forEach(function(e){ var w = when(e.firstSavedAt || e.createdAt || e.savedAt); if (inR(w, a, b)) N.unassigned.push({ id: 'e:' + e.id, title: s(e.name || e.client) || 'Estimate', sub: 'estimate with no lead or job, started ' + fmtDay(w.d), open: 'view|estimates' }); });
     var resi = U.filter(function(u){ return !u.com && u.today && u.lead && !u.lead.archived; }), rday = function(u){ return u.recv && u.recv.d >= a && u.recv.d <= b; };
     N.oldauto = resi.filter(function(u){ return !u.person && rday(u); }).map(function(u){ return rec(u, 'on ' + u.today + ', came in ' + fmtDay(u.recv.d)); }); N.resi = resi.filter(function(u){ return u.person && rday(u); }).map(function(u){ return rec(u, 'on ' + u.today); });
     N.bysystem = U.filter(function(u){ return u.com && u.system && (rday(u) || inR(u.first, a, b)); }).map(function(u){ return rec(u, 'on ' + u.today + ' by the CRM, counted'); });
-    N.disagree = U.filter(function(u){ if (!u.com || !u.lead || !u.job || !u.today) return false; var j = AI ? s(AI.estToday(null, u.job, O.aiOpts)) : ''; return !!j && !!who(j) && who(j) !== who(u.today) && !u.shut; }).map(function(u){ return rec(u, 'the lead says ' + u.today + ', the job says ' + s(u.job.estimator || u.job.estimatorName) + '. The lead counts.'); });
-    N.nopm = jobs.filter(function(p){ return ACTIVE.test(s(p.status)) && !s(p.pm || p.projectManager); }).map(function(p){ return jr(p, 'active, no project manager'); });
+    N.disagree = U.filter(function(u){ if (!u.com || !u.lead || !u.job || !u.today) return false; var j = AI ? s(AI.estToday(null, u.job, O.aiOpts)) : ''; return !!j && !!who(j) && who(j) !== whoL(u.today, u.lead) && !u.shut; }).map(function(u){ return rec(u, 'the lead says ' + u.today + ', the job says ' + s(u.job.estimator || u.job.estimatorName) + '. The lead counts.'); });
+    N.nopm = jobs.filter(function(p){ return live(p) && !s(p.pm || p.projectManager); }).map(function(p){ return jr(p, 'active, no project manager'); });
     var nn = []; logs().forEach(function(x){ if (x.d >= a && x.d <= b && !x.who && !/^(auto|system)/i.test(x.raw)) { var p = JOB[x.pid]; nn.push(p ? jr(p, x.kind + ' of ' + fmtDay(x.d) + (x.raw ? ', signed “' + x.raw.slice(0, 40) + '”' : '')) : { title: 'Not on a job', sub: x.kind + ' of ' + fmtDay(x.d), open: '' }); } });
     photos().forEach(function(x){ if (x.d >= a && x.d <= b && !x.who && !x.raw) nn.push(JOB[x.pid] ? jr(JOB[x.pid], 'photo of ' + fmtDay(x.d)) : { title: 'Not on a job', sub: 'photo of ' + fmtDay(x.d), open: '' }); });
     invoices().forEach(function(x){ if (inR(x.sent, a, b) && !who(x.by)) nn.push({ title: jname(x.p), sub: 'invoice ' + s(x.r.invNum || x.r.num) + ', no name on who sent it', open: 'jobinv|' + s(x.p.id) }); }); N.noname = nn;
@@ -368,7 +387,7 @@ function meets(m, t){ if (m.v == null || t == null) return null; var v = m.f ===
 /* ══ what goes well / what to get better at: plain rules on the facts, each with its numbers and one next step ══ */
 function points(P, B, days, T){
   var good = [], better = [], q = P.q, o = B.q, has = {}; P.blocks.forEach(function(b){ b.list.forEach(function(k){ has[k] = 1; }); }); function n(x, w, ws){ return x + ' ' + (x === 1 ? w : ws || w + 's'); }
-  function up(k, t){ if (has[k] && q[k] && o[k] && q[k].v != null && o[k].v != null && q[k].v > o[k].v && o[k].v > 0) good.push({ t: t, n: q[k].txt + ' now, ' + o[k].txt + ' in the days before.' }); }
+  function up(k, t){ if (has[k] && q[k] && o[k] && q[k].v != null && o[k].v != null && q[k].v > o[k].v && o[k].v > 0 && !o[k].part && !q[k].part) good.push({ t: t, n: q[k].txt + ' now, ' + o[k].txt + ' in the days before.' }); }
   if (has.ontime && q.ontime.v != null && q.ontime.v === q.ontime.of) good.push({ t: q.ontime.of === 1 ? 'The bid with a due date went out in time.' : 'Every bid with a due date went out in time.', n: q.ontime.txt + '.' });
   if (has.won && q.won.v > 0) good.push({ t: n(q.won.v, 'bid') + ' won.', n: q.won.note });
   up('sent', 'More bids sent than before.'); up('invoiced', 'More invoiced than before.'); up('collected', 'More collected than before.');
@@ -377,8 +396,8 @@ function points(P, B, days, T){
   if (has.joblog && q.joblog.v != null && q.joblog.of > 0 && q.joblog.v === q.joblog.of) good.push({ t: 'Every active job has a log or update.', n: q.joblog.txt + ' jobs.' });
   if (has.tobid && q.tobid.v != null && q.tobid.of > 1 && q.tobid.v === q.tobid.of) good.push({ t: 'Every takeoff added became a sent bid.', n: q.tobid.txt + '.' });
   up('logs', 'More days with a log or update.'); up('photos', 'More photos than before.'); up('todos', 'More to-dos finished than before.'); up('appr', 'More approvals answered than before.'); up('posted', 'More posts went out than before.'); up('moved', 'More jobs moved forward.');
-  if (!P.miss.length && !q.act.wait && Object.keys(has).some(function(k){ return q[k] && q[k].v > 0; })) good.push({ t: 'Nothing is missing in the CRM today.', n: '' });
-  Object.keys(has).forEach(function(k){ var t = target(T, P.role, k, days), m = q[k]; if (t == null || !m || m.v == null) return; var g = meets(m, t), tt = m.f === '$' ? '$' + Math.round(t).toLocaleString('en-US') : m.f === 'of' ? t + '%' : t; (g ? good : better).push(g ? { t: m.label + ': target met.', n: m.txt + ', target ' + tt + '.' } : { t: m.label + ' is ' + (m.dir < 0 ? 'above' : 'below') + ' the target.', n: m.txt + ', target ' + tt + '.', step: 'Agree on what would help to reach it, and write it below.' }); });
+  if (!P.miss.length && !q.act.wait && !Object.keys(q).some(function(k){ return q[k] && q[k].none === 'Could not be read'; }) && Object.keys(has).some(function(k){ return q[k] && q[k].v > 0; })) good.push({ t: 'Nothing is missing in the CRM today.', n: '' });
+  Object.keys(has).forEach(function(k){ var t = target(T, P.role, k, days), m = q[k]; if (t == null || !m || m.v == null) return; var g = meets(m, t); if (m.part && !g) return; var tt = m.f === '$' ? '$' + Math.round(t).toLocaleString('en-US') : m.f === 'of' ? t + '%' : t; (g ? good : better).push(g ? { t: m.label + ': target met.', n: m.txt + ', target ' + tt + '.' } : { t: m.label + ' is ' + (m.dir < 0 ? 'above' : 'below') + ' the target.', n: m.txt + ', target ' + tt + '.', step: 'Agree on what would help to reach it, and write it below.' }); });
   if (has.ontime && P.late) better.push({ t: n(P.late, 'bid') + ' went out after ' + (P.late === 1 ? 'it was' : 'they were') + ' due.', n: P.late + ' of ' + q.ontime.of + ' sent bids with a due date.', step: 'Plan to send one day before the due date.' });
   var W = { past: function(c){ return n(c, 'bid') + (c === 1 ? ' is' : ' are') + ' past the due date with nothing sent in the CRM.'; }, noinv: function(c){ return n(c, 'finished job') + (c === 1 ? ' has' : ' have') + ' no invoice sent.'; }, late: function(c){ return n(c, 'invoice') + (c === 1 ? ' is' : ' are') + ' past due.'; }, quiet: function(c){ return n(c, 'active job') + (c === 1 ? ' has' : ' have') + ' nothing new in 7 days.'; }, behind: function(c){ return n(c, 'job') + (c === 1 ? ' is' : ' are') + ' past the end date and not finished.'; }, todo: function(c){ return n(c, 'to-do') + (c === 1 ? ' is' : ' are') + ' past the due date.'; }, draft: function(c){ return n(c, 'estimate') + (c === 1 ? ' was' : ' were') + ' started and not sent.'; }, nodue: function(c){ return n(c, 'bid') + (c === 1 ? ' has' : ' have') + ' no due date.'; }, notake: function(c){ return n(c, 'sent bid') + (c === 1 ? ' has' : ' have') + ' no takeoff in the CRM yet.'; }, noamt: function(c){ return n(c, 'sent bid') + (c === 1 ? ' has' : ' have') + ' no amount.'; }, data: function(c){ return n(c, 'job') + (c === 1 ? ' has' : ' have') + ' missing data.'; } };
   var told = {};   /* a record already in a point is not made a second point */

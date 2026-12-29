@@ -1,5 +1,5 @@
 /* patch AIWORK (owner 12/28) — the server side of "Add takeoff / AI work" (the page: /aiwork.js, the rules: /aiwork-core.js).
-   One small row per piece of work in gc_kv "gc_aiwork_<id>" (staff only; never read by the portal or the bid site; the page's bulk pull skips it):
+   One small row per piece of work in gc_admin_kv "gc_aiwork_<id>" (only this function and the admins reach that table; never the portal, the bid site or a role without prices):
      { v, id, kind, tool, source, title, day, savedAt, addedAt, late, leadId, pid, leadName, of, files: [{ ref, name, type, size, hash }], link,
        chat: { first, last, messages, attached }, by: { id, name, email } (the sign-in), person: { … } (whose work it is said to be),
        credit: { name, at } (the estimator the CRM showed when it was added), archivedAt, archivedBy }
@@ -16,7 +16,7 @@ function parse(v){ if (typeof v === 'string') { try { return JSON.parse(v); } ca
 function no(code, error){ return { ok: false, code, error }; }
 
 function realDeps(){
-  const base = () => (process.env.SUPABASE_URL || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, '') + '/rest/v1/gc_kv';
+  const base = () => (process.env.SUPABASE_URL || 'https://ieeonhpfahmwwecizdut.supabase.co').replace(/\/$/, '') + '/rest/v1/gc_admin_kv'   /* not gc_kv: every staff sign-in reads that table, and these rows hold the address of a priced takeoff */;
   const H = x => { const k = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || ''; return Object.assign({ apikey: k, Authorization: 'Bearer ' + k, 'Content-Type': 'application/json' }, x || {}); };
   const rows = async r => { if (!r.ok) throw new Error('storage ' + r.status); return arr(await r.json()).map(x => ({ key: x.key, value: parse(x.value), at: s(x.updated_at) })); };
   return {
