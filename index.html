@@ -5488,6 +5488,9 @@ try {
       P.start = function(){ TALK = Date.now(); try { this.addEventListener('end', function(){ TALK = 0; }); } catch (e) {} return f.apply(this, arguments); }; P.start.__upd = 1; });
   } catch (e) {}
   CFG.gone = CFG.gone || 60000; CFG.day = CFG.day || 86400000; CFG.fileSoon = CFG.fileSoon || 60000;
+  var undoUp = function(){ var q = D.querySelectorAll('button,[role="button"],a'); for (var i = 0; i < q.length && i < 3000; i++) if (/^\W*undo\b/i.test(s(q[i].textContent).slice(0, 12)) && q[i].closest('[data-gc-toast],[role="status"],[role="alert"],[class*="toast" i],[id*="toast" i],[id*="undo" i],[class*="undo" i],[style*="position: fixed"],[style*="position:fixed"]') && seen(q[i])) return true; return false; };
+  var owing = function(){ try { var d = W._gcSyncDebug && W._gcSyncDebug(); return !!(d && d.written && d.written.length); } catch (e) { return false; } };
+  var sendNow = function(){ flush(); try { if (typeof W._gcPushAll === 'function') W._gcPushAll(); } catch (e) {} };
   var openWork = function(){
     try {
       var t = Date.now();
@@ -5498,22 +5501,24 @@ try {
       if (authed() && W._gcUnsent && W._gcUnsent().some(function(x){ return x && !/held/i.test(s(x.why)) && !/^(401|403|413)$/.test(s(x.status)); })) return 'not sent yet';
       var L0 = W._gcLocalSafe; if (L0 && L0.pending && L0.pending().some(function(e){ return e && e.why !== 'held' && t - (+e.t || 0) < 600000; })) return 'not sent yet';   /* (kept on this device and sent after any reload: older ones do not hold it up) */
       if (t - Math.max(lastType, lastKey) < 1500) return 'typing';
+      if (undoUp()) return 'undo';
       var a = D.activeElement; if (a && a !== D.body && !SEARCHY.test(s(a.id) + ' ' + s(a.placeholder) + ' ' + s(a.getAttribute && a.getAttribute('aria-label'))) && ((/^(INPUT|TEXTAREA)$/.test(a.tagName) && !/^(checkbox|radio|button|submit)$/.test(a.type) && s(a.value).trim()) || (a.isContentEditable && s(a.textContent).trim()))) return 'editing';
       var sh = sheet(); if (sh) return 'open: ' + sh;
       if (W.__GC_FORM_OPEN__ === true && !gateUp()) return 'a form is open';
       var un = unsaved(); return un ? 'unsaved: ' + un : '';
     } catch (e) { return 'error'; }
   };
-  var WAITS = /^(saving|uploading|not sent|typing)/;
+  var WAITS = /^(saving|uploading|not sent|typing|undo)/;
   var behind = function(){ return !!LIVE.v && olderImpl(s(W.__GC_BUILD_ID__ || B.build), LIVE.v); };
   var recent = function(){ var h = +get(HEAL_K) || 0; return !!h && (Date.now() - h < 10 * 60e3 || get('gc_bw_heal_for') === LIVE.v); };
   var canSoon = function(){ return !!autoT0 && !updating && !going && !!authed() && NAV.onLine !== false && !recent() && behind(); };
   var went = 0; ['pointerdown', 'keydown', 'touchstart'].forEach(function(ty){ W.addEventListener(ty, function(e){ if (!e || e.isTrusted !== false) went = Date.now(); }, true); });
   var soon2 = function(how, at, arrived){
-    var n = 0, step = function(){
+    var n = 0, sent = 0, step = function(){
       if (went > at + 400 || !canSoon()) { line(); return; }
       var w = arrived() ? openWork() : 'not there yet';
       if (w) { if ((w === 'not there yet' && n < 8) || (WAITS.test(w) && n < 24)) { if (n === 4 && WAITS.test(w)) flush(); n++; NST.call(W, step, 250); } else line(); return; }
+      if (sent < 12 && owing()) { if (!sent++) sendNow(); NST.call(W, step, 250); return; }
       if (!ready()) return;   /* the new version is fetched first; the next tap takes it */
       autoToast(); B.autoUpd = ms(); B.soon = how; dirty = true; updateImpl(true);
     };
@@ -5539,9 +5544,9 @@ try {
     o.textContent = t; D.body.appendChild(o); NST.call(W, function(){ if (o.isConnected) o.remove(); }, 7000); } catch (e) {} };
   var asked = false;
   var byHand = function(){   /* what is on its way goes first; what is open is named; then the update */
-    if (asked || updating) return; asked = true; flush(); var t0 = Date.now(), l = D.getElementById('gc-upd-line');
+    if (asked || updating) return; asked = true; sendNow(); var t0 = Date.now(), l = D.getElementById('gc-upd-line');
     var go = function(){
-      var w = openWork(), wait = WAITS.test(w);
+      var w = openWork(), wait = WAITS.test(w); if (!w && owing() && Date.now() - t0 < 3000) { wait = true; w = 'saving'; }
       if (wait && Date.now() - t0 < 20000) { if (l) l.textContent = 'Saving first…'; NST.call(W, go, 400); return; }
       asked = false;
       if (w) { line(); say(wait ? 'Your last change is still on its way. Try again in a minute.' : 'Still open: ' + plain(w) + '. Save or close it, then tap Update.'); return; }
