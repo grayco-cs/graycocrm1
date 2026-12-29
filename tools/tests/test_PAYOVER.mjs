@@ -51,7 +51,7 @@ const m1 = SI.matchSub(got.subs, { email: 'qa.demo.billing@gmail.com', name: 'Qu
 ok(m1 && m1.id === 'SUBqa01' && m1.conf === 100, 'F2 sender e-mail only in contacts[] (other case) + "Q&amp;A" on the record → Q&A Construction LLC at 100 %', m1);
 const m2 = SI.matchSub(got.subs, { email: 'someone@gmail.com', name: 'Nobody', vendor: 'Q & A Construction, L.L.C.' });
 ok(m2 && m2.id === 'SUBqa01' && m2.conf >= 90, 'F3 "Q & A Construction, L.L.C." = "Q&amp;A Construction LLC" by the company name', m2);
-const DATA = { projects: PROJECTS, subs: got.subs, vendors: VENDORS, ccw_suppliers: [], invs: [], invoices: [], gc_deleted_projects: [], gc_orders: ORDERS };
+const DATA = { projects: PROJECTS, subs: got.subs, vendors: VENDORS, ccw_suppliers: [], invs: [], invoices: [], gc_deleted_projects: [], gc_orders: ORDERS, payrollSettings: { payAnchorStart: '2026-12-10' }, gc_checkrun_settings: null };
 const qaText = 'Q&A Construction LLC\nInvoice 1001\nBill To: GrayCo Construction Services\nJob: 551 Floyd Brown Rd, Brinkley, AR 72021\nLabor: tear off and install shingles, 30 squares\nTotal due $4,500.00\n';
 const rQA = await SI.analyze({ from: { email: 'QA.Demo.Billing@gmail.com', name: 'Quinn Demo' }, subject: 'Invoice 1001', text: qaText, date: '2026-12-10T15:00:00Z' }, [], { data: DATA, now: NOW });
 ok(rQA.payee === 'sub' && rQA.sub.id === 'SUBqa01' && rQA.sub.conf === 100, 'F4 the owner\'s invoice: a sub invoice from Q&A Construction LLC (not Circle C Farms)', rQA.sub);
@@ -67,7 +67,7 @@ const rS2 = await SI.analyze({ from: { email: 'billing@unknown-yard.test', name:
 ok(rS2.payee === 'supplier' && rS2.read.vendor === '' && rS2.read.vendorUnknown === true && !/gray\s*co/i.test(rS2.sub.name + rS2.read.vendor), 'F9 an unknown sender: still a supplier invoice (shingles, bundles …) and "vendor unknown" — never GrayCo', { payee: rS2.payee, v: rS2.read.vendor, why: rS2.read.supplierWhy });
 const subLabor = await SI.analyze({ from: { email: 'f3@filler-demo.test', name: 'Filler 3' }, subject: 'Invoice 77', text: 'Filler Demo Sub 3\nInvoice 77\nBill To: GrayCo Construction Services\nJob: 12 Demo St, Memphis, TN 38117\nLabor: install shingles and drip edge, 18 squares\nTotal $2,100.00', date: '2026-12-10T15:00:00Z' }, [], { data: DATA, now: NOW });
 ok(subLabor.payee === 'sub' && subLabor.sub.id === 'SUBf3', 'F10 a sub\'s labor invoice (shingles / squares named, a sub on the list) stays a sub invoice', { payee: subLabor.payee, sub: subLabor.sub });
-const pd = SI.payDateFor('2026-12-10', { payDateOverride: '2026-12-11', payOverBy: 'Office Manager', payOverWhy: 'paid early' });
+const pd = SI.payDateFor('2026-12-10', { payDateOverride: '2026-12-11', payOverBy: 'Office Manager', payOverWhy: 'paid early' }, SI.calOf(DATA));
 ok(pd.payDate === '2026-12-11' && pd.ruleDate === '2026-12-24' && pd.byHand && SI.payDateOf({ payDateOverride: '2026-12-11', payDate: '2026-12-24' }) === '2026-12-11' && SI.payDateOf({ payDate: '2026-12-24' }) === '2026-12-24',
   'F11 the server honours the hand-set date (payDateFor / payDateOf); without it, the rule', pd);
 
@@ -98,7 +98,7 @@ H.cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: ADMIN, role: 'Admin'
 H.cset('projects', PROJECTS.map(p => Object.assign({ created: '2026-11-20', createdAt: '2026-11-20T12:00:00.000Z' }, p)));
 H.cset('subs', SUBS); H.cset('vendors', VENDORS);
 H.cset('invs', []); H.cset('expenses', []); H.cset('gc_automation_pause', { paused: false });
-H.cset('gc_mail_money', MAIL); H.cset('gc_mail_money_done', {});
+H.cset('payrollSettings', { payAnchorStart: '2026-12-10' }); H.cset('gc_mail_money', MAIL); H.cset('gc_mail_money_done', {});
 let DONE = {};
 H.onFn('bid-inbox', ({ query, method, body }) => {
   if (!query.moneymail) return { ok: true, items: [], list: [] };

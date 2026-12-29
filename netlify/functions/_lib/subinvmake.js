@@ -249,7 +249,7 @@ async function handle(ctx, body, deps){
   const date = s(body.invDate) ? ymd(body.invDate) : today;
   if (!date || date > addDays(today, 1) || date < addDays(today, -366)) throw D.Fail(400, msg(lang, 'date'));
   const own = clip(body.invNum, 40);
-  if (own && !/^[A-Za-z0-9][A-Za-z0-9 #\-\/.]{0,39}$/.test(own)) throw D.Fail(400, msg(lang, 'invNum'));
+  if ((own || s(body.invNum)) && !/^[A-Za-z0-9][A-Za-z0-9 #\-\/.]{0,39}$/.test(own)) throw D.Fail(400, msg(lang, 'invNum'));
   const g = await D.photoState(ctx, p);
   const inv = await D.invoices(ctx);
   const ag = agreementState({ pid: p.id, scopes: ctx.scopes, invoices: inv, row: D.rowFor(p, sub), job: p, subId: sub.id });

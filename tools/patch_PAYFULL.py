@@ -410,6 +410,7 @@ rep("(open.length ? ' disabled title=\"Clear the flags first\"' : '') + '>Mark R
 rep("      if (to === 'ready' && openFlags(per.rows).length) {", "      if (to === 'ready' && (per.pending || []).length) { say('Still waiting for approval: ' + per.pending.join(', ') + '. Approve or deny first.', true); return render(body); }   /* patch PAYFULL */\n      if (to === 'ready' && openFlags(per.rows).length) {")
 rep("      move(per, to); await savePer(cfg, per); say('Marked ' + STATUS_LABEL[to] + '.'); return render(body);\n", "      var wasSt = per.status; move(per, to); await savePer(cfg, per); try { if (W._gcPayReview && W._gcPayReview.adpMark) await W._gcPayReview.adpMark(per, to, wasSt); } catch (e) {}   /* patch PAYFULL: the run itself says so too */\n      say('Marked ' + STATUS_LABEL[to] + '.'); return render(body);\n")
 rep("    + (isAdmin() ? fileCard(cfg) : '')\n    + guideCard();", "    + (isAdmin() ? fileCard(cfg) : '')\n    + (W._gcAdpCheck ? W._gcAdpCheck.row(cfg) : '')   /* patch PAYFULL: Check ADP against our math */\n    + guideCard();")
+rep("          if(!L || L.status==='denied') return;\n          out.payroll.push({ runId:r.id,", "          if(!L || L.status==='denied' || !(n2(L.net)>0)) return;   /* patch PAYFULL: ADP pays the others, there is no check to write */\n          out.payroll.push({ runId:r.id,")
 #@@STAGE5@@
 
 

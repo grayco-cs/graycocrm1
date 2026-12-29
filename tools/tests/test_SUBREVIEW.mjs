@@ -76,12 +76,13 @@ global.fetch = async (url, init) => {
 /* ═════ A. server rules ═════ */
 async function serverPart(){
   const SI = require(path.join(FN, '_lib/subinv.js'));
-  const r1 = SI.payRule('2026-12-16'), r2 = SI.payRule('2026-12-17'), r3 = SI.payRule('2026-12-14');
-  ok('pay rule: in Wed 12/16 → paid Fri 12/25 (next week\'s Friday); Thu 12/17 → Fri 1/1; Mon 12/14 → Fri 12/25', r1.payDate === '2026-12-25' && r2.payDate === '2027-01-01' && r3.payDate === '2026-12-25' && /next week's Friday/.test(r1.rule), [r1.payDate, r2.payDate, r3.payDate, r1.rule].join(' '));
+  /* owner 12/28: in by the payroll week's Wednesday and approved by Thursday = paid that Friday, else the next payroll Friday (every 2 weeks) */
+  const DATA = { payrollSettings: { payAnchorStart: '2026-12-10' }, gc_checkrun_settings: null }, cal = SI.calOf(DATA), r1 = SI.payRule('2026-12-16', cal), r2 = SI.payRule('2026-12-24', cal), r3 = SI.payRule('2027-01-06', cal);
+  ok('pay rule: in Wed 12/16 → Thu 12/24 (Christmas); Thu 12/24 → Fri 1/8; Wed 1/6 → Fri 1/8', r1.payDate === '2026-12-24' && r2.payDate === '2027-01-08' && r3.payDate === '2027-01-08', [r1.payDate, r2.payDate, r3.payDate, r1.rule].join(' '));
   const PA = require(path.join(FN, 'portal-access.js'));
-  ok('the sub portal\'s copy of the rule agrees (portal-access payDateFor)', PA._subreview.payDateFor('2026-12-16') === '2026-12-25' && PA._subreview.payDateFor('2026-12-17') === '2027-01-01');
+  ok('the sub portal has the same rule (portal-access payDateFor)', PA._subreview.payDateFor('2026-12-16', DATA) === '2026-12-24' && PA._subreview.payDateFor('2027-01-07', DATA) === '2027-01-22');
   const app = fs.readFileSync(path.join(ROOT, 'portal-app.js'), 'utf8');
-  ok('the portal\'s pay text says next week\'s Friday (EN + ES), no "paid that Friday"', /Friday of the following week|next week's Friday/.test(app) && /viernes de la semana siguiente/i.test(app) && !/paid that Friday/.test(app));
+  ok('the portal\'s pay text no longer tells the old rule (EN + ES)', !/Friday of the following week|next week's Friday|viernes de la semana siguiente/i.test(app));
 
   const SA = require(path.join(FN, '_lib/subauto.js'));
   const steps = [40, 30, 20, 14, 10, 7, 3, 0, -3, -7, -14].map(SA.stepOf);

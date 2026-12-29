@@ -101205,7 +101205,7 @@ window._gcChecksDue = async function(onDate){
         if(!r.payDate || r.payDate > day) return;
         if(r.checksWritten) return;
         (r.lines||[]).forEach(function(L){
-          if(!L || L.status==='denied') return;
+          if(!L || L.status==='denied' || !(n2(L.net)>0)) return;   /* patch PAYFULL: ADP pays the others, there is no check to write */
           out.payroll.push({ runId:r.id, name:L.name, amt:n2(L.net), checkNo:L.checkNo||'', payDate:r.payDate });
           out.total += n2(L.net);
         });

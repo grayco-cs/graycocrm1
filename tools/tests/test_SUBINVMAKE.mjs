@@ -42,9 +42,9 @@ const JOBM = { id: 'PZEDDM', name: 'Zedd Water Loss', address: '9 Demo Ave, Memp
   subs: [{ id: 'r3', subId: SUB.id, name: SUB.name, trade: 'Drywall', status: 'Awarded' }], createdAt: now(), updatedAt: now() };
 const JOB3 = { id: 'PDEMO3', name: 'Demo Bath', address: '5 Elsewhere Rd', client: 'Dot Demo', pm: 'Sam Biffle', status: 'active', autoPO: 'T503', subs: [{ id: 'r4', subId: SUB2.id, name: SUB2.name, status: 'Awarded' }], createdAt: now(), updatedAt: now() };
 
-let KV, KVAT, T; const STORE = new Map();
+let KV, KVAT, T; const STORE = new Map(); const PAYDATA = { payrollSettings: { payAnchorStart: '2026-12-10' }, gc_checkrun_settings: null };
 function freshDb(){
-  KV = { projects: [JOB, JOBM, JOB3], vendors: [SUB, SUB2], users: USERS, schedule: [], gc_sub_portal_settings: { invPhotoMin: 0 } }; KVAT = {};
+  KV = { projects: [JOB, JOBM, JOB3], vendors: [SUB, SUB2], users: USERS, schedule: [], gc_sub_portal_settings: { invPhotoMin: 0 }, payrollSettings: PAYDATA.payrollSettings }; KVAT = {};
   T = { gc_portal_session: [], gc_sub_link: [], gc_sub_event: [], gc_sub_scope: [], gc_portal_msg: [], gc_portal_code: [], gc_sub_device: [], gc_portal: [], gc_portal_lock: [], gc_portal_login: [], sp_rows: [], gc_lead_inbox_kv: [],
     gc_staff: [{ email: 'wjohnson@grayco-cs.com', role: 'admin', active: true, name: 'Wesley Johnson' }] };
 }
@@ -138,7 +138,7 @@ let SENT1;
   SENT1 = r.d;
   const ev = invEvents()[0] || {}, d = ev.data || {}, f = (d.files || [])[0] || {};
   ok('A7 Send → ONE gc_sub_event "invoice" like an upload (invId SPI_<event>, amount = the server total, PO, pay date by the sub pay rule) + made, the lines, the invoice date, the number',
-    r.st === 200 && invEvents().length === 1 && ev.project_id === JOB.id && ev.sub_id === SUB.id && d.invId === 'SPI_' + ev.id && r.d.id === d.invId && d.amount === 1625.25 && d.po === 'T501' && d.payDate === PA._core.payDateFor(TODAY) && d.made === true && d.lines.length === 3 && d.invNum === 'SUB-ZD-001' && d.numbered === 'auto' && d.invDate === TODAY && d.note === 'Thank you!', { r, d });
+    r.st === 200 && invEvents().length === 1 && ev.project_id === JOB.id && ev.sub_id === SUB.id && d.invId === 'SPI_' + ev.id && r.d.id === d.invId && d.amount === 1625.25 && d.po === 'T501' && d.payDate === PA._core.payDateFor(TODAY, PAYDATA) && d.made === true && d.lines.length === 3 && d.invNum === 'SUB-ZD-001' && d.numbered === 'auto' && d.invDate === TODAY && d.note === 'Thank you!', { r, d });
   const pdf = STORE.get(String(f.ref || '').replace('sb:crm-files/', '')) || Buffer.alloc(0), tx = pdfText(pdf);
   ok('A8 the PDF is made on the server and stored like an upload (crm-files, content-addressed): From Zedd Drywall LLC (address, phone, e-mail), Bill to GrayCo Construction Services, the job, address, PO, every line, qty, price, amount, TOTAL, date, invoice #',
     f.type === 'application/pdf' && /^sb:crm-files\/[0-9a-f]{64}\.pdf$/.test(f.ref) && f.hash === sha(pdf) && /^%PDF-1\.4/.test(tx) && /%%EOF\s*$/.test(tx) &&
@@ -321,7 +321,7 @@ let SENT2 = null;
   const filed = await waitFor(() => P.evaluate(() => (window._crm.invoices || []).length >= 4 ? window._crm.invoices : null), 15000);
   const mk = (filed || []).find(x => x.id === SENT1.id) || {}, upl = (filed || []).find(x => x.id === up.d.id) || {};
   ok('C1 the made invoice is filed EXACTLY where an uploaded one is: Sub Invoices, type sub, received, the sub, job, PO, pay date, source sub-portal, "(sub portal)" — the same fields as the uploaded UP-1',
-    mk.type === 'sub' && mk.status === 'received' && mk.pid === JOB.id && mk.subId === SUB.id && mk.sub === 'Zedd Drywall LLC' && mk.po === 'T501' && mk.amt === 1625.25 && mk.invNum === 'SUB-ZD-001' && mk.payDate === PA._core.payDateFor(TODAY) && mk.source === 'sub-portal' && /sub portal/.test(mk.by) &&
+    mk.type === 'sub' && mk.status === 'received' && mk.pid === JOB.id && mk.subId === SUB.id && mk.sub === 'Zedd Drywall LLC' && mk.po === 'T501' && mk.amt === 1625.25 && mk.invNum === 'SUB-ZD-001' && mk.payDate === PA._core.payDateFor(TODAY, PAYDATA) && mk.source === 'sub-portal' && /sub portal/.test(mk.by) &&
     upl.type === 'sub' && upl.status === upl.status && upl.source === mk.source && upl.amt === 250 && Object.keys(upl).every(k => k in mk), { mk, upl });
   ok('C2 … plus its lines (description · qty · price · amount), "✍️ Made in the sub portal" (also in the description the pay list / approvals show), the invoice date, the PDF as its file',
     mk.madeIn === 'sub-portal' && Array.isArray(mk.lines) && mk.lines.length === 3 && mk.lines[0].desc === 'Hang drywall — kitchen' && mk.lines[0].qty === 40 && mk.lines[0].price === 22.5 && mk.lines[0].amount === 900 && /^✍️ Made in the sub portal — Hang drywall — kitchen; Tape and mud/.test(mk.desc) && mk.invDate === TODAY && mk.files.length === 1 && mk.files[0].type === 'application/pdf' && !upl.madeIn, mk);
