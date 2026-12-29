@@ -143,7 +143,9 @@ ok(m.pid === 'P_KIT' && m.how === 'po', 'E6 QBCSV: the exact job number → the 
 m = mj({ memo: 'job 501 rough-in', side: 'cost' });
 ok(!m.pid, 'E7 QBCSV: "job 501" (the letters dropped) → no job', m);
 m = mj({ memo: '200 Sample Ave repaint', side: 'cost' });
-ok(!m.pid && m.cands[0] && m.cands[0].pid === 'P_BATH', 'E8 QBCSV: the address → a candidate', m);
+ok(m.pid === 'P_BATH' && m.how === 'address', 'E8 QBCSV: the address of exactly one job → that job (QBJOB, owner 12/28: was a candidate)', m);
+m = mj({ memo: '200 Sample Ave repaint', side: 'cost', kind: 'expense' });
+ok(!m.pid && m.cands[0] && m.cands[0].pid === 'P_BATH', 'E8b QBCSV: the same on a store purchase → a candidate only (it may be the store\'s address)', m);
 m = mj({ memo: 'cabinets', side: 'cost' }, { cabinets: { pid: 'P_KIT' } });
 ok(!m.pid && m.cands[0] && m.cands[0].pid === 'P_KIT', 'E9 QBCSV: a memo remembered from before → a candidate (was filed by itself)', m);
 m = mj({ memo: 'Lee Sample', name: 'Lee Sample', side: 'income', num: '1043' });
@@ -159,7 +161,7 @@ const asSrc = html.slice(as0, html.indexOf('/* an invoice # written in a payment
 const TW = vm.createContext({});
 vm.runInContext('function s(v){ return v == null ? "" : String(v).trim(); } function num(v){ return typeof v === "number" ? v : parseFloat(s(v)) || 0; } function c(v){ return Math.round(num(v) * 100); }\n' + asSrc + '\nthis.tier = tier;', TW);
 const T = TW.tier;
-ok(T({ action: 'new', make: 'bill', pid: 'P_KIT', match: { conf: 93, how: 'address' }, rec: {} }, { pastJob: () => false }).t === 'need', 'E13 ACCTSIMPLE: a QuickBooks bill placed by its address → waits (was applied)');
+ok(T({ action: 'new', make: 'bill', pid: 'P_KIT', match: { conf: 93, how: 'address' }, rec: {} }, { pastJob: () => false }).t === 'auto', 'E13 ACCTSIMPLE: a QuickBooks bill placed by the address of one job → applied (QBJOB, owner 12/28: waited since 12/8)');
 ok(T({ action: 'new', make: 'invoice', pid: 'P_KIT', match: { conf: 89, how: 'name' }, rec: {} }, { pastJob: () => false }).t === 'need', 'E14 ACCTSIMPLE: by the job name → waits');
 ok(T({ action: 'new', make: 'invoice', pid: 'P_KIT', match: { conf: 90, how: 'rule' }, rec: {} }, { pastJob: () => false }).t === 'need', 'E15 ACCTSIMPLE: a learned customer name → job → waits');
 ok(T({ action: 'new', make: 'bill', pid: 'P_KIT', match: { conf: 97, how: 'po' }, rec: {} }, { pastJob: () => false }).t === 'auto', 'E16 ACCTSIMPLE: by the job number / PO → applied');

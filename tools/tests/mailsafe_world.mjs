@@ -50,15 +50,16 @@ export function world(root, o = {}) {
       if (dl) return new Response(M.files[+dl[2]].buf, { status: 200 });
       const at = M.files.map((x, i) => ({ id: 'a' + i, filename: x.name, content_type: x.type, size: x.buf.length, download_url: 'https://files.test/' + M.id + '/' + i }));
       if (e[2]) return J({ data: at });
-      return J({ id: M.id, from: M.from, to: [M.to], subject: M.subject, text: M.text, created_at: M.at, message_id: M.mid, headers: M.headers });
+      return J({ id: M.id, from: M.from, to: [M.to], subject: M.subject, text: M.text, html: M.html, created_at: M.at, message_id: M.mid, headers: M.headers });
     }
+    if (w.ai && u.startsWith('https://api.anthropic.com/')) return J(w.ai(JSON.parse(init.body)));   /* a made-up reader (test_ALERTMAIL_fn) */
     if (w.outFault && w.outFault(m, u)) throw new TypeError('fetch failed');
     out.push([m, u.slice(0, 80), init.body ? String(init.body).slice(0, 4000) : '']); return J({ id: 'x' });
   };
   w.B = () => req(W + 'bid-inbox.js');
   let n = 0;
   w.mail = (from, to, subject, text, files = [], x = {}) => { const id = 'em' + (++n) + 'x', mid = x.mid || '<m' + n + '@x.example>';
-    mails[id] = { id, from, to, subject, text, files, mid, at: new Date().toISOString(), headers: { 'authentication-results': 'mx; spf=pass; dkim=pass header.d=' + from.replace(/^.*@|>$/g, '') + '; dmarc=pass', 'message-id': mid, ...(x.headers || {}) } };
+    mails[id] = { id, from, to, subject, text, files, mid, html: x.html, at: new Date().toISOString(), headers: { 'authentication-results': 'mx; spf=pass; dkim=pass header.d=' + from.replace(/^.*@|>$/g, '') + '; dmarc=pass', 'message-id': mid, ...(x.headers || {}) } };
     return { type: 'email.received', created_at: mails[id].at, data: { email_id: id, message_id: mid, from, to: [to], subject, created_at: mails[id].at, attachments: files.map((f, i) => ({ id: 'a' + i, filename: f.name, content_type: f.type, content_disposition: f.inline ? 'inline' : 'attachment' })) } }; };
   w.send = evt => w.B().handler({ httpMethod: 'POST', headers: {}, queryStringParameters: { token: 'tok' }, body: JSON.stringify(evt) }).then(r => ({ status: r.statusCode, body: JSON.parse(r.body || '{}') }));
   w.idle = async () => { while (bg.length) await Promise.all(bg.splice(0)); };

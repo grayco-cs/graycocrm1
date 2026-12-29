@@ -68,9 +68,9 @@ const card = (host, n, name, date, desc) => `<a class="row" href="${host}/projec
 
 /* 5. a site that moved or is gone says what to do, and since when */
 { pages[src('city-of-memphis').url] = { html: '<p>City bids are now on <a href="https://www.beaconbid.com/solicitations/city-of-memphis-95/open">Beacon</a></p>' };
-  const m = await run('city-of-memphis'), s = await run('shelby-county');
-  ok('5a City of Memphis: "now on Beacon, sign up with leads@"', /Beacon/.test(m.why) && /leads@/.test(m.why), m); ok('5b Shelby County: address gone, who to call', /Purchasing/.test(s.why), s);
-  ok('5c how long a site gives nothing is kept', stat('city-of-memphis').badSince && stat('shelby-county').badSince && !stat('bartlett').badSince && !stat('rka-planroom').badSince);
+  const m = await run('city-of-memphis'), s = src('shelby-county'); await run('gallatin');   /* BIDSITES: Shelby County is a sign-up now; Gallatin's page is not answering in this test */
+  ok('5a City of Memphis: "now on Beacon, sign up with leads@"', /Beacon/.test(m.why) && /leads@/.test(m.why), m); ok('5b Shelby County: not read any more, the sign-up steps', s.auto === false && /OneConnect/.test(s.how) && /leads@/.test(s.how), s);
+  ok('5c how long a site gives nothing is kept', stat('city-of-memphis').badSince && stat('gallatin').badSince && !stat('bartlett').badSince && !stat('rka-planroom').badSince);
   const was = stat('city-of-memphis').badSince; await run('city-of-memphis'); ok('5d and stays the first day it went quiet', stat('city-of-memphis').badSince === was);
   ok('5e the schools are read at their new address', /procurement25\/\?PN=232/.test(src('mscs').url)); }
 /* 6. the morning look is done by the long-running job, not cut off at 30 seconds */

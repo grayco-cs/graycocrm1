@@ -208,7 +208,7 @@ function noneLeft(r){
   return Math.abs(ap + ob - A) < 0.005 && (word || (ap > 0.004 && I.offTotal(ap, [], off))) ? Object.assign({}, r, I.settle(r, arr(r.payments), '')) : r;
 }
 function paySums(r, M){
-  var I = IV(); if (I && I.rows && I.paid(r)) return paidOff(r, M); if (I && I.rows && !I.rows(r).length) return noneLeft(r); if (!I || !I.rows || I.isDead(r)) return r; var L = I.rows(r), A = I.amount(r), t = 0, num = function(v){ return Number(v) || 0; }; if (!L.length || !(A > 0)) return r;
+  var I = IV(); if (I && s(r.voidedAt) && r.archived === true) return r;   /* patch INVVOID */ if (I && I.rows && I.paid(r)) return paidOff(r, M); if (I && I.rows && !I.rows(r).length) return noneLeft(r); if (!I || !I.rows || I.isDead(r)) return r; var L = I.rows(r), A = I.amount(r), t = 0, num = function(v){ return Number(v) || 0; }; if (!L.length || !(A > 0)) return r;
   for (var i = 0; i < L.length; i++) { var a = num(L[i].amount != null && L[i].amount !== '' ? L[i].amount : L[i].amt); if (a < 0) return r; t += a; } t = Math.round(t * 100) / 100;
   if (!(t > 0.004) || t > A - 0.005 || r.openBalance == null || r.openBalance === '') return r; var ob = num(r.openBalance), ap = num(r.amountPaid);
   if (Math.abs(ap + ob - A) < 0.005 && Math.abs(ap - t) < 0.005 && (arr(r.voidedPayments).length || (I.payKnown && I.payKnown(r))) && /^(approved|sent)$/.test(low(r.status))) return Object.assign({}, r, { status: 'partial' });   /* patch OFFLABEL2: the amounts are right, only the word was left */
@@ -244,6 +244,7 @@ function fixRec(L, r){
   if (L !== 'invs' || !IV()) return fixRec0(L, r, null);
   var id = rid(L, r); if (!id) return null; var a = payFix(id, r), M = DL.invs && DL.invs[id], b = M ? fixRec0(L, a, { payments: 1, at: M.payments ? s(M.payments.at0) || s(M.payments.at) : '', live: IV().rows(a).length }) : null;
   var y = b || a, ln = lineFix(id, y); if (ln !== y) { if (y === r) ln.updatedAt = new Date((Date.parse(s(r.updatedAt)) || Date.now()) + 1).toISOString(); y = b = ln; }   /* patch PAYWORD */
+  if (s(y.voidedAt) && s(y.voidWhy) && y.archived === true && (low(y.status) !== 'void' || y.paid === true)) return Object.assign({}, y, { status: 'void', paid: false, updatedAt: new Date((Date.parse(s(y.updatedAt)) || Date.now()) + 1).toISOString() });   /* patch INVVOID: an older page's status on it */
   /* patch PAYTWO: "paid" on it is still the one that payment wrote (or a total worked out from it), no later decision of a person: the rows say what is open */
   var ms = M && M.status, kn = ms && y.payFit && IV().payKnown ? IV().payKnown(y) : '', own = !!kn && low(ms.v) === 'paid' && s(ms.h) === kn && (!!ms.pf || s(ms.at) <= new Date((Date.parse(kn) || 0) + 15000).toISOString());
   var z = IV().payFit ? IV().payFit(y, own) : y; if (z !== y) return z;   /* patch PAYFIT */
@@ -253,11 +254,14 @@ function fixRec(L, r){
 function paySeen(L, f){ return L === 'invs' && !!IV() && !!IV().payKnown && IV().payFields.indexOf(f) > -1; }
 function fixRec0(L, r, pay){
   var id = rid(L, r); if (!id) return null; var M = DL[L] && DL[L][id]; if (!M) return null;
+  var vz = M.voidedAt, vd = L === 'invs' && !!s(r.voidedAt) && r.archived === true && !(vz && (vz.del || !s(vz.v)));   /* patch INVVOID: voided: its status is not a payment's */
+  var vb = L === 'invs' && !vd && low(r.status) === 'void' && !!M.putBackAt && !!s(M.putBackAt.v) && !!M.status && low(M.status.v) !== 'void';   /* put back: an older voided copy takes the status it came back with */
   var o = null, top = '';
   var kn = L === 'invs' && r.payFit && IV() && IV().payKnown ? IV().payKnown(r) : '', kt = kn ? new Date((Date.parse(kn) || 0) + 15000).toISOString() : '';   /* patch PAYFIT: that payment closed a smaller bill; what is written on the bill now follows its row */
   var kg = kn ? parseFloat((arr(r.payHistory).filter(function(h){ return h && s(h.id) === s(r.payFit); })[0] || {}).got) || 0 : 0;
   Object.keys(M).forEach(function(f){
-    var E = M[f]; if (!E) return;
+    var E = M[f]; if (!E || (vd && (f === 'status' || f === 'paid'))) return;
+    if (vb && f === 'status') { o = o || Object.assign({}, r); o[f] = clone(E.v); if (s(E.at) > top) top = s(E.at); return; }
     if (kn && s(E.h) === kn && (s(E.at) <= kt || (kg > 0 && M.amountPaid && s(M.amountPaid.at) === s(E.at) && parseFloat(M.amountPaid.v) <= kg + 0.005)) && (MONEYF[f] || paySeen(L, f))) return;   /* patch PAYTWO: written down late (a busy computer), still that payment's own "paid" */
     if (pay && (f === 'payments' || (MONEYF[f] && ((pay.at && (E.pf || s(E.at) <= pay.at)) || (pay.live && f === 'status' && /^(sent|overdue|outstanding|partial|draft|)$/.test(low(E.v))))))) return;   /* follows the payments */
     if (paySeen(L, f) && s(E.h !== undefined ? E.h : E.at) < IV().payKnown(r)) return;   /* patch PAYKEEP */
@@ -309,6 +313,9 @@ function theirs(L, list){
     if (o) { if (s(o.updatedAt) < s(p.updatedAt)) o.updatedAt = p.updatedAt; out = out || list.slice(); out[i] = o; STATS.theirs = (STATS.theirs || 0) + 1; } }
   return out || list;
 }
+/* patch INVVOID: a voided invoice saved as normal by a page that did not know it: nobody's decision. Only Put it back (putBackAt) opens it */
+var VOIDF = /^(status|paid|paidDate|archived|archivedAt|archivedBy|archivedWhy|statusBeforeArchive|voided\w+|voidW\w+|voidMoved|voidReg|voidSame|putBackAt|putBackBy)$/;
+function unvoids(a, b){ return !!s(a.voidedAt) && !(s(b.voidedAt) && b.archived === true && low(b.status) === 'void') && !(s(b.putBackAt) > s(a.voidedAt)); }
 function record(L, list){
   var prev = SNAP[L], next = snapOf(L, list), H = WAS[L] || (WAS[L] = {}), old = {}; SNAP[L] = next;
   if (prev) Object.keys(next).forEach(function(id){ var p = prev[id], x = next[id]; if (!p || p.b === x.b) return;
@@ -325,9 +332,10 @@ function record(L, list){
   ch.forEach(function(id){
     var a = jparse(prev[id].b, {}), b = next[id].r, ks = {};
     if (L === 'invs') { var np = payDiff(id, a, b, at, by); if (np) { n += np; hit[id] = 1; } }   /* patch PAYJOIN */
+    var vd = L === 'invs' && unvoids(a, b);   /* patch INVVOID */
     Object.keys(a).concat(Object.keys(b)).forEach(function(k){ ks[k] = 1; });
     Object.keys(ks).forEach(function(f){
-      var bv = b[f]; if (canon(a[f]) === canon(bv)) return;
+      var bv = b[f]; if (canon(a[f]) === canon(bv)) return; if (vd && VOIDF.test(f)) return;   /* patch INVVOID */
       if (old[id] && old[id].some(function(q){ return canon(q[f]) === canon(bv); })) return;   /* patch OLDROW: what an earlier copy said: nobody's decision */
       if (!takeable(f, bv) || !takeable(f, a[f] === undefined ? '' : a[f])) return;
       var cur = DL[L] && DL[L][id] && DL[L][id][f];

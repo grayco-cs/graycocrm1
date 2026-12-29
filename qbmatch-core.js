@@ -14,6 +14,8 @@
                       · customer name (case, punctuation, LLC / Inc, "&" / "and", "Last, First") · invoice / bill number
           supporting: job name (fuzzy) · amount to the cent · date inside the job's dates · payment ↔ invoice
         100% (automatic) ONLY when the strong keys agree — PO + customer, address + customer, PO + address, or invoice # + amount —
+        or (patch QBJOB) the row itself names one job: its claim number, its address, or the job on the line. The customer's name alone, or
+        his own billing address, is never enough, and a job still in the pipeline never gets an invoice by itself —
         nothing contradicts (another job's PO in the memo, another address, another customer name, an amount a cent off, a date far
         outside the job), and no other job is just as good. The record says how: "matched by address + customer name".
         Everything else is an office card "Check this match": the row, the top 3 candidates with each key ✓ / ✗, ✅ This one /
@@ -286,6 +288,10 @@ function index(crm){
 }
 
 /* ═════════ 4. THE MATCHER ═════════ */
+/* patch QBJOB: what the row's own text says about its job (claim number, one job's address, the job on the line) and what rules a job out
+   (another place, a pipeline job): the one rule in /netlify/functions/_lib/billmatch.js, in the page as window._gcBillMatch */
+function PLACE(){ var B = G && G._gcBillMatch; if (!B && typeof module !== 'undefined' && module.exports && typeof require === 'function') try { B = require('./netlify/functions/_lib/billmatch.js'); } catch (e) { try { B = require('../netlify/functions/_lib/billmatch.js'); } catch (e2) {} } return B && B.place || null; }
+function placeRec(rec){ var inc = rec.side === 'income', o = { type: inc ? 'client' : 'sub', qbKind: s(rec.kind), memo: s(rec.memo), desc: '', words: s(rec.desc), qbCust: s(rec.cust), qbClass: s(rec.klass), qbLines: arr(rec.lines).map(function(l){ return { desc: s(l.desc), memo: s(l.memo), customer: s(l.cust), cls: s(l.klass) }; }) }; if (inc) o.client = custPart(rec.cust) || s(rec.name); else o.sub = s(rec.name); return o; }
 var KEYS = [['po', 'PO / job #'], ['addr', 'Address'], ['cust', 'Customer'], ['inv', 'Invoice #'], ['job', 'Job name'], ['amt', 'Amount'], ['date', 'Date']];
 var KEYTXT = { po: 'PO', addr: 'address', cust: 'customer name', inv: 'invoice #', job: 'job name', amt: 'amount', date: 'date', link: 'the invoice it pays', vendor: 'vendor name', phone: 'phone', email: 'e-mail' };
 function rowText(rec){ return [rec.memo, rec.desc, jobPart(rec.cust), rec.klass].concat(arr(rec.lines).map(function(l){ return [l.memo, l.desc, jobPart(l.cust), l.klass].join(' '); })).join(' \n '); }
@@ -313,6 +319,8 @@ function matchRow(rec, I, o){
   if (o.linkPid) add(I.byId[o.linkPid]);
   if (rec.side === 'income' && rec.kind === 'invoice' && !order.length) (I.invAmt[cents(rec.amount)] || []).forEach(function(x){ add(I.byId[s(x.pid)]); });
   if (jp) { var jw = words(jp); if (jw.length) I.jobs.forEach(function(J){ if (jobHit(jw, J)) add(J); }); }
+  var PL = PLACE(), PR = PL ? placeRec(rec) : null, JL = PL ? I.jobs.map(function(J){ return J.p; }) : null; if (JL) JL = I.jl || (I.jl = JL);
+  var PF = PL ? PL.find(PR, { jobs: JL }) : null; if (PF && PF.certain) add(I.byId[PF.pid]);
   var custKnown = !!(custN && (I.custByName[custN] || I.byCust[custN]));
   var cands = order.map(function(id){
     var J = C[id], k = {}, why = [], bad = [];
@@ -325,6 +333,8 @@ function matchRow(rec, I, o){
     k.addr = hitA || billHit ? true : (own && J.addr) ? false : null;
     if (k.addr === false) bad.push('the address (' + s(rec.address).split(',')[0] + ') is not this job\'s');
     if (!hitA && !own && memoA.length && J.addr && !billHit && memoA.some(function(a){ return (I.byNum[a.num] || []).some(function(J2){ return J2.id !== J.id && addrCmp(a, J2.addr) && addrCmp(a, J2.addr) !== 'diff'; }); })) { k.addr = false; bad.push('the memo names another job\'s address'); }
+    var no = PL ? (PL.isPipe(J.p) && (o.linkPid === J.id || invs.some(function(x){ return s(x.pid) === J.id; })) ? PL.contra(PR, J.p, { jobs: JL }) : PL.blocked(PR, J.p, { jobs: JL })) : ''; if (no) { bad.push(no); if (!/pipeline/.test(no)) k.addr = false; }   /* patch QBJOB: another place, or a job that is not won */
+    if (PF && PF.certain && PF.pid === J.id) k.said = PF.why;
     k.addrSrc = hitA ? (ac.indexOf('match') >= 0 ? 'row' : 'row-nozip') : billHit ? 'billing' : '';
     /* customer */
     k.cust = custN ? !!J.names[custN] : null; if (k.cust === false) bad.push('the customer is "' + cust + '", the job\'s is "' + (J.client || '?') + '"');
@@ -342,7 +352,7 @@ function matchRow(rec, I, o){
     var dn = dayNum(rec.date);
     k.date = dn != null && (J.start != null || J.end != null) ? ((J.start == null || dn >= J.start - 60) && (J.end == null || dn <= J.end + 240)) : null;
     if (k.date === false) bad.push('the date ' + rec.date + ' is far outside the job\'s dates');
-    var sc = (k.po ? 40 : 0) + (k.addr ? (k.addrSrc === 'billing' ? 20 : 35) : 0) + (k.cust ? 30 : 0) + (k.inv ? 30 : 0) + (amtSame.length ? 15 : k.amt ? 8 : 0) + (k.job ? 10 : 0) + (k.date ? 3 : 0) + (k.link ? 30 : 0) - bad.length * 45;
+    var sc = (k.po ? 40 : 0) + (k.addr ? (k.addrSrc === 'billing' ? 20 : 35) : 0) + (k.cust ? 30 : 0) + (k.inv ? 30 : 0) + (amtSame.length ? 15 : k.amt ? 8 : 0) + (k.job ? 10 : 0) + (k.date ? 3 : 0) + (k.link ? 30 : 0) + (k.said ? 35 : 0) - bad.length * 45;
     return { pid: J.id, name: J.name, address: J.address, po: J.pos[0] || '', client: J.client, keys: k, bad: bad, score: Math.max(0, Math.min(99, sc)), amtSame: amtSame.length > 0, existing: mineInv[0] ? s(mineInv[0].id) : '' };
   }).sort(function(a, b){ return b.score - a.score; });
   /* the 100% rules */
@@ -353,7 +363,7 @@ function matchRow(rec, I, o){
     if (k.po && k.cust) return k.addr && k.addrSrc !== 'billing' ? 'PO + address + customer name' : 'PO + customer name';
     if (k.addr && k.addrSrc !== 'billing' && k.cust) return 'address + customer name';
     if (k.po && k.addr && k.addrSrc !== 'billing') return 'PO + address';
-    if (k.addr && k.addrSrc === 'billing' && k.cust && (I.byCust[custN] || []).filter(function(J){ return !J.lost; }).length === 1 && (I.custByName[custN] || []).length <= 1) return 'address + customer name';
+    if (k.said) return k.said;   /* patch QBJOB: a claim number, an address of one job or the job on the line (the customer's own billing address is only his name again) */
     if (k.link && k.cust) return 'the invoice it pays + customer name';
     if (k.link && o.linkRule) return 'the invoice it pays (' + o.linkRule + ')';
     return '';
@@ -362,10 +372,11 @@ function matchRow(rec, I, o){
   var compete = by && cands.slice(1).some(function(c){ return rule(c) || (!c.bad.length && ((c.keys.po && !top.keys.po) || (c.keys.addr && c.keys.addrSrc !== 'billing' && !(top.keys.addr && top.keys.addrSrc !== 'billing')) || (c.keys.inv && !top.keys.inv))); });
   var sameName = custN ? (I.custByName[custN] || []).filter(function(x){ return true; }) : [];
   var twins = sameName.length > 1 && (function(){ var ks = {}; sameName.forEach(function(x){ ks[x.addr ? x.addr.key : x.id] = 1; }); return Object.keys(ks).length > 1; })();
-  if (by && twins && !(top.keys.po || (top.keys.addr && top.keys.addrSrc !== 'billing') || (top.keys.inv && top.amtSame))) by = '';
+  if (by && twins && !(top.keys.po || (top.keys.addr && top.keys.addrSrc !== 'billing') || (top.keys.inv && top.amtSame) || top.keys.said)) by = '';
   var res = { cands: cands.slice(0, 3), all: cands.length, customer: cust, custKnown: custKnown };
   if (by && !compete) return Object.assign(res, { state: 'auto', pid: top.pid, by: by, keys: top.keys, why: 'matched by ' + by, conf: 100 });
-  var why = !cands.length ? (cust && !custKnown ? 'no customer or job in the CRM matches "' + cust + '"' : 'nothing in this row points to one CRM job') + ' — pick one, 🆕 create new, or skip'
+  if (PF && PF.noJobAt) res.noJobAt = PF.noJobAt;
+  var why = PF && PF.noJobAt ? 'no job is at ' + PF.noJobAt + ' — pick one, 🆕 create new, or skip' : !cands.length ? (cust && !custKnown ? 'no customer or job in the CRM matches "' + cust + '"' : 'nothing in this row points to one CRM job') + ' — pick one, 🆕 create new, or skip'
     : twins ? sameName.length + ' customers named "' + cust + '" at different addresses — which job?'
     : compete ? 'two jobs fit equally (' + cands.slice(0, 2).map(function(c){ return c.name; }).join(' / ') + ')'
     : top.bad.length ? 'not certain: ' + top.bad[0]
@@ -449,7 +460,7 @@ function plan(read, ctx, P){
     else if (row.action === 'pay' && row.target && s(row.target.pid)) { linkPid = s(row.target.pid); linkRule = 'invoice ' + (invNo(row.target) ? '#' + invNo(row.target) : s(row.target.id)); }
     var m = st.m || matchRow(rec, I, { billing: billing, linkPid: linkPid, linkRule: linkRule && !rec.name ? linkRule : '' });
     /* a payment goes in only with the invoice it pays (never a loose "paid income" that could count the money twice) */
-    if (/^(payment|deposit)$/.test(rec.kind) && !row.payRow && row.action !== 'pay' && m.state === 'auto') m = Object.assign({}, m, { state: 'office', pid: '', suggest: m.pid, why: 'no invoice found for this ' + rec.kind + ' (in these files or the CRM) — pick the job, or skip it if the invoice is not in yet' });
+    if (/^(payment|deposit)$/.test(rec.kind) && !row.payRow && row.action !== 'pay' && (m.state === 'auto' || (m.suggest && !m.noJobAt))) m = Object.assign({}, m, { state: 'office', pid: '', suggest: m.pid || m.suggest, why: 'no invoice found for this ' + rec.kind + ' (in these files or the CRM) — pick the job, or skip it if the invoice is not in yet' });
     if (linkPid && m.state !== 'auto' && m.cands[0] && m.cands[0].pid === linkPid && m.cands[0].keys.cust && !m.cands[0].bad.length) Object.assign(m, { state: 'auto', pid: linkPid, by: 'the invoice it pays (' + linkRule + ') + customer name', why: 'matched by the invoice it pays (' + linkRule + ') + customer name' });
     st.m = m;
     if (row.payRow && m.state === 'auto') { var iv = byKey[row.payRow.rec.key]; if (!iv || (iv.state !== 'auto' && !(iv.m && iv.m.state === 'auto'))) { m = Object.assign({}, m, { state: 'office', pid: '', suggest: m.pid, why: 'it pays invoice #' + (row.payRow.rec.num || '?') + ', which waits for the office — approve that one first' }); st.m = m; } }

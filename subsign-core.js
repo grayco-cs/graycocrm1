@@ -10,6 +10,10 @@
        waiver to the customer stays a customer paper, exactly as before).
    classify(rec, job, data) → { sub, why: 'attached' | 'named' | 'kind' | '', kind, named, match, cands, ambiguous }
      match: the one sub on the job it is for ({ id, name, contact }) or null → the CRM shows a picker of cands (the job's subs).
+   patch PAYROLLWALL (owner 12/28: "dont make them have todos for stuff we dont hav to do"): payroll(rec, job, data) reads a
+     Davis-Bacon / certified payroll / WH-347 paper: own = GrayCo's own (GrayCo is on it, or it is a payroll that names no sub) → never in any sub's portal;
+     signed = signed already → nobody has to sign it. Either way classify() gives keep: true: it stays on the job, no card. A blank sheet
+     that names one sub is still that sub's paper to sign. subWall(rec, sub, data) = why a paper may not go to that sub ('' = it may).
    strong(rec) (no job data needed): a sub kind / a sub marker — the portal server never lets such a paper skip the approval card
    (so ✅ Approvals routes it to the sub's portal, never the customer's).
    ========================================================================== */
@@ -59,10 +63,56 @@ function jobSubs(job, data){
   return out;
 }
 function attachedId(rec){ rec = rec || {}; return s(rec.subOnly || rec.subId || rec.vendorId); }
+/* patch PAYROLLWALL */
+var PAYR = /certified[\s.-]*payroll|\bwh[\s.-]*347\b/i, CERT = /davis[\s.-]*bacon|certified[\s.-]*payroll|\bwh[\s.-]*347\b/i, SELF = /\bgray\s?co\b/i;
+function plainOf(rec){ rec = rec || {}; var r = rec.docRead || {}; return [rec.name, rec.title, rec.docName, rec.cat, rec.kind, rec.docType, rec.company, rec.vendor, r.company, r.vendor].map(s).filter(Boolean).join(' | ').replace(/_/g, ' '); }
+function isPayroll(rec){ return CERT.test(plainOf(rec)) || !!(rec && rec.certPayroll === true); }
+function selfPaper(rec){ return SELF.test(plainOf(rec)); }
+function signedPaper(rec){
+  rec = rec || {};
+  if (rec.signedCopy === true || rec.customerSigned === true || s(rec.signedAt) || s(rec.signedBy) || s(rec.bsSigned) === 'signed') return true;
+  var t = [rec.name, rec.title, rec.docName].map(s).join(' | ').replace(/_/g, ' ');
+  return /\b(signed|executed)\b/i.test(t.replace(/\b(not|un|to be|needs? to be|must be|waiting to be|for)[ -]?(yet )?(signed|executed)\b/ig, ' '));
+}
+/* the sub whose company name is written on the paper (whole words, in order); two different ones = nobody */
+function coOn(t, list){
+  var x = ' ' + words(t).join(' ') + ' ', hit = [];
+  arr(list).forEach(function(c){
+    var n = words(c && c.name); while (n.length > 1 && CO_END[n[n.length - 1]]) n.pop();
+    var k = n.join(' '); if (k.length < 4 || n.every(function(w){ return CO_END[w]; }) || SELF.test(k)) return;
+    if (x.indexOf(' ' + k + ' ') > -1 && !hit.some(function(h){ return h.c.id === c.id; })) hit.push({ c: c, k: k });
+  });
+  if (hit.length > 1) hit = hit.filter(function(h){ return !hit.some(function(o){ return o !== h && (' ' + o.k + ' ').indexOf(' ' + h.k + ' ') > -1 && o.k !== h.k; }); });
+  return hit.length === 1 ? hit[0].c : null;
+}
+function allSubs(data){ return arr(data && data.subs).concat(arr(data && data.vendors)).filter(function(x){ return x && x.deleted !== true && s(x.id) && s(x.company || x.name); }).map(function(x){ return { id: s(x.id), name: s(x.company || x.name), contact: s(x.contact || x.contactName), contacts: [s(x.contact || x.contactName)].filter(Boolean) }; }); }
+function payroll(rec, job, data){
+  if (!isPayroll(rec)) return null;
+  var t = plainOf(rec), c = jobSubs(job, data), all = allSubs(data), aid = attachedId(rec), nm = low((rec || {}).sub || (rec || {}).subName), fn = forName(t), sub = null;
+  if (aid || nm) sub = c.concat(all).filter(function(x){ return (aid && x.id === aid) || (nm && low(x.name) === nm); })[0] || (aid ? { id: aid, name: s((rec || {}).sub), contacts: [] } : null);
+  if (!sub && fn) { var h = c.filter(function(x){ return nameHits(fn, x.name) || arr(x.contacts).some(function(n){ return nameHits(fn, n); }); }); if (h.length === 1) sub = h[0]; }
+  if (!sub) sub = coOn(t, c) || coOn(t, all);
+  return { own: selfPaper(rec) || (!sub && (PAYR.test(t) || rec.certPayroll === true)), signed: signedPaper(rec), sub: sub };
+}
+/* why this paper may not go to that sub ('' = it may): the server's last look before anything is put in a sub's portal */
+function subWall(rec, sub, data){
+  if (!isPayroll(rec)) return '';
+  if (selfPaper(rec)) return 'This is GrayCo’s own certified payroll. It never goes in a sub’s portal.';
+  var on = coOn(plainOf(rec), allSubs(data).concat(sub && sub.id ? [{ id: s(sub.id), name: s(sub.name) }] : []));
+  if (on && sub && on.id !== s(sub.id) && low(on.name) !== low(sub.name)) return 'This certified payroll names ' + on.name + '. It never goes in another sub’s portal.';
+  if (signedPaper(rec) && !on) return 'This certified payroll is signed and names no sub. It stays on the job in the CRM.';
+  return '';
+}
 function custNames(job){ job = job || {}; return [job.client, job.customer, job.clientName, job.contactName, job.clientFirst].map(s).filter(Boolean); }
 function classify(rec, job, data){
   rec = rec || {};
   var t = textOf(rec), kind = kindOf(t), named = forName(t), cands = jobSubs(job, data), out = { sub: false, why: '', kind: kind ? kind.k : '', kindLabel: kind ? kind.label : '', named: named, match: null, cands: cands, ambiguous: false };
+  var pay = payroll(rec, job, data);   /* patch PAYROLLWALL */
+  if (pay) {
+    out.payroll = true;
+    if (pay.own || pay.signed) { out.keep = true; out.why = pay.own ? 'own' : 'signed'; out.match = pay.own ? null : pay.sub; return out; }
+    if (pay.sub) { out.sub = true; out.why = attachedId(rec) || s(rec.sub || rec.subName) ? 'attached' : 'named'; out.match = pay.sub; return out; }   /* else: a blank Davis-Bacon form, a person picks the sub as before */
+  }
   /* attached */
   var aid = attachedId(rec), anm = low(rec.sub || rec.subName);
   if (aid || anm) {
@@ -99,5 +149,5 @@ function signKind(rec){
 }
 /* the card's words: "Put in Jose Example Concrete’s portal" */
 function portalLabel(c){ return c && c.match ? 'Put in ' + c.match.name + '’s portal' : 'Put in a sub’s portal'; }
-return { V: 1, classify: classify, strong: strong, routed: routed, jobSubs: jobSubs, forName: forName, kindOf: kindOf, signKind: signKind, portalLabel: portalLabel, nameHits: nameHits };
+return { V: 1, classify: classify, strong: strong, routed: routed, jobSubs: jobSubs, forName: forName, kindOf: kindOf, signKind: signKind, isPayroll: isPayroll, payroll: payroll, signedPaper: signedPaper, subWall: subWall, coOn: coOn, allSubs: allSubs, portalLabel: portalLabel, nameHits: nameHits };
 });

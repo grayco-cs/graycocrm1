@@ -7,7 +7,8 @@
 //   3. the paper is NOT in the customer's portal (their Documents; the gate key is recorded, never shown)
 //   4. Jose sees it (✍️ Waiting for your signature), can open the file and sign it; another sub on the job does not see it, cannot
 //      open or sign it
-//   5. a paper read as a sub's by its kind only (WH-347, no name): the server asks for the sub (nothing recorded yet); the picked sub
+//      (patch PAYROLLWALL, owner 12/28: a WH-347 / certified payroll that names no sub is GrayCo's own now: no card, see test_PAYROLLWALL_fn)
+//   5. a paper read as a sub's by its kind only (prevailing wage form, no name): the server asks for the sub (nothing recorded yet); the picked sub
 //      gets it; a sub that is not on the job is refused
 //   6. a customer paper still goes to the customer's portal (unchanged)
 //   [shot-dir] → 2x screenshots of Jose's portal (phone + desktop)
@@ -22,7 +23,7 @@ const ADMIN = { authorization: 'Bearer good-admin' };
 const JOSE = { id: 'SUBJ', name: 'Example Concrete LLC', contact: 'Jose Example', phone: '901-555-0410', email: 'jose@example-concrete.test' };
 const OTHER = { id: 'SUBO', name: 'Other Paint Co', contact: 'Olive Other', phone: '901-555-0420', email: 'olive@otherpaint.test' };
 const FAR = { id: 'SUBF', name: 'Far Away Roofing', contact: 'Fay Far', email: 'fay@far.test' };
-const T_JOSE = 'FOR JOSE TO SIGN - Q&A Certified Payroll.pdf', T_WH = 'WH-347 Week 2.pdf', T_CUST = 'Change order #3 — Fence (signed).pdf';
+const T_JOSE = 'FOR JOSE TO SIGN - Q&A Certified Payroll.pdf', T_WH = 'Prevailing wage form Week 2.pdf', T_CUST = 'Change order #3 — Fence (signed).pdf';
 try {
   W.seedSample({ photos: 5, crmDocs: false }); W.resetCaches(); W.fullClock(); W.setAt('2026-12-16T18:00:00Z');   /* a Wednesday, noon Central */
   put('gc_automation_pause', { on: true, until: '2027-01-01', by: 'Demo Owner' });
@@ -34,7 +35,7 @@ try {
   const pdf = (t) => W.storeFile(W.pdfOf(t.replace(/\.pdf$/, ''), ['Job: ' + jobs[0].name, 'Made-up paper for a test']), 'pdf', 'application/pdf');
   const docs = get('projectDocs');
   const dJ = { id: 'DOCJOSE', pid: S.pid, name: T_JOSE, cat: 'Payroll', ref: pdf(T_JOSE), type: 'application/pdf', uploadedAt: '2026-12-16T15:00:00.000Z', portalShare: true };
-  const dW = { id: 'DOCWH', pid: S.pid, name: T_WH, cat: 'Payroll', ref: pdf(T_WH), type: 'application/pdf', uploadedAt: '2026-12-16T15:01:00.000Z', portalShare: true };
+  const dW = { id: 'DOCWH', pid: S.pid, name: T_WH, cat: 'Other', ref: pdf(T_WH), type: 'application/pdf', uploadedAt: '2026-12-16T15:01:00.000Z', portalShare: true };
   const dC = { id: 'DOCCUST3', pid: S.pid, name: T_CUST, cat: 'Change Orders', ref: pdf(T_CUST), type: 'application/pdf', uploadedAt: '2026-12-16T15:02:00.000Z', portalShare: true };
   put('projectDocs', docs.concat([dJ, dW, dC]));
   W.resetCaches();
@@ -89,7 +90,7 @@ try {
   ok(sJ.ok && rec2.status === 'signed' && rec2.signed.name === 'Jose Example' && /^sb:crm-files\//.test(rec2.signed.ref), 'Jose signs it in his portal (signed copy kept)', sJ);
   ok(RESEND.length === mail0, 'data-entry mode: no "Signed" e-mail either');
 
-  console.log('5. a sub paper with no name on it (WH-347): pick the sub');
+  console.log('5. a sub paper with no name on it (prevailing wage form): pick the sub');
   const n0 = (get(SS.KEY) || []).length;
   const rW = await handlerCall('portal', { action: 'approval', op: 'approve', id: cW.id }, ADMIN);
   ok(rW.status === 409 && rW.data.needSub === true && (rW.data.subs || []).map(x => x.id).sort().join() === 'SUB1,SUBJ,SUBO', 'the server asks which sub (the job\'s subs listed)', rW.data);
@@ -101,7 +102,7 @@ try {
   const recW = (get(SS.KEY) || []).find(x => x.docRef === dW.ref);
   ok(rW2.status === 200 && recW && recW.subId === 'SUBO' && (get(SS.KEY) || []).length === n0 + 1, 'the picked sub (Other Paint Co) gets it in their portal', [rW2.data, recW]);
   W.resetCaches(); data = await C.crmData(true); view = await C.buildView(data, C.findProject(data, S.pid), { noGateQueue: true });
-  ok(!/WH-347/.test(names(view)), '…and the customer does not');
+  ok(!/Prevailing wage form/.test(names(view)), '…and the customer does not');
 
   console.log('6. a customer paper → the customer portal, as before');
   const rC = await handlerCall('portal', { action: 'approval', op: 'approve', id: cC.id }, ADMIN);

@@ -247,6 +247,7 @@ async function addPhoto(dep, body, who){
   const has = function(l){ return arr(l).some(function(x){ return x && x.id === rec.id; }); };
   const w = await dep.core.kvListUpdate('gc_photos', function(l){ return has(l) ? null : { list: arr(l).concat([rec]), check: has }; });
   if (w && w.ok === false) return bad(502, 'Not saved, try again.');
+  await require('./photolist.js').note({ update: dep.core.kvListUpdate }, rec);   /* patch PHOTOSAFE */
   return { status: 200, out: { ok: true, photo: photosAll({ projects: data.projects, gc_deleted_projects: data.gc_deleted_projects, gc_photos: [rec] })[0] } };
 }
 function teamSchedule(data, fromYmd, toYmd){

@@ -241,7 +241,7 @@ ok('J7 the Memphis-area MS / AR list: every id is a real place in the radius', p
 KV.clear(); FETCHED.length = 0;
 await FN.run({ gapMs: 0, budgetMs: 1, fresh: true });   /* no time: nothing read, the week's queue is just written */
 const q = (KV.get(PS.K.STATUS) || {}).queue || [], firstBig = q.indexOf('tn-nashville');
-ok('J8 the weekly queue starts with the covered MS / AR places next to Memphis (before Nashville)', q.length > 50 && PS.PRIORITY.filter(id => prioCov.find(p => p.id === id && p.covered)).every(id => q.indexOf(id) >= 0 && q.indexOf(id) < firstBig) && q[0] === 'ms-co-desoto-county', q.slice(0, 8));
+ok('J8 the weekly queue starts with Bartlett, Tipton and Fayette (owner 12/27), then the covered MS / AR places next to Memphis (before Nashville)', q.length > 50 && PS.PRIORITY.filter(id => prioCov.find(p => p.id === id && p.covered)).every(id => q.indexOf(id) >= 0 && q.indexOf(id) < firstBig) && q[0] === 'tn-bartlett' && q.indexOf('ms-co-desoto-county') < 10, q.slice(0, 8));
 KV.clear(); KV_SAVED.forEach((v, k) => KV.set(k, v)); NOW = NOW_SAVED;
 
 /* ── source hygiene ── */
