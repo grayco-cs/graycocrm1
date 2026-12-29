@@ -51,7 +51,7 @@ Object.assign(SA._D, {
   ack: async (id, why) => { acks.push({ id, why }); return { ok: true }; },
   lsaVerified: async () => true, jobs: async () => ({ projects: [], gc_deleted_projects: [] })
 });
-Object.assign(require(path.join(WT, 'netlify/functions/_lib/leadvet.js'))._D, { now: () => SA._D.now(), kvGet: async k => k === 'gc_lead_inbox' ? inbox : kv[k], kvCas: (k, f) => SA._D.kvCas(k, f), inbox: async () => inbox, inboxCas: async f => { const v = f(JSON.parse(JSON.stringify(inbox))); if (v) inbox = v; }, leadsUpdate: async () => null, read: async () => ({ users: USERS }), held: async () => [], status: async () => null, bell: async () => true, sms: () => ({ stateGet: async () => ({}), stateCas: async () => ({}) }) });   /* LEADVET: the same made-up world for the one first text */
+Object.assign(require(path.join(WT, 'netlify/functions/_lib/leadvet.js'))._D, { texts: async () => kv.gc_sms_state || {}, now: () => SA._D.now(), kvGet: async k => k === 'gc_lead_inbox' ? inbox : kv[k], kvCas: (k, f) => SA._D.kvCas(k, f), inbox: async () => inbox, inboxCas: async f => { const v = f(JSON.parse(JSON.stringify(inbox))); if (v) inbox = v; }, leadsUpdate: async () => null, read: async () => ({ users: USERS }), held: async () => [], status: async () => null, bell: async () => true, sms: () => ({ stateGet: async () => ({}), stateCas: async () => ({}) }) });   /* LEADVET: the same made-up world for the one first text */
 const code = id => SA._lsaCode(id);
 const to = ph => sent.filter(x => x.to === ph);
 function reset(){ Object.keys(kv).forEach(k => { delete kv[k]; }); sent.length = 0; decided.length = 0; sends.length = 0; pmbads.length = 0; tlog.length = 0; acks.length = 0; inbox = []; t = DAY; }

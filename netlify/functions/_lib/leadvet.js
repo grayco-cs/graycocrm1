@@ -39,9 +39,10 @@ const _D = {
   kvGet: k => require('../bid-inbox.js')._lib.kvGet(k),
   kvCas: (k, f) => require('../bid-inbox.js')._lib.kvCas(k, f),
   inboxCas: f => { const L = require('../bid-inbox.js')._lib; return L.kvCas(L.KV, f); },
-  inbox: async () => { const L = require('../bid-inbox.js')._lib; return arr(await L.kvGet(L.KV)); },
+  inbox: async () => { const L = require('../bid-inbox.js')._lib; return arr((await L.kvRead(L.KV)).v); },   /* cannot be read = an error, never "no leads" */
   leadsUpdate: f => require('./pmlsa.js')._D.leadsUpdate(f),
-  read: keys => require('../portal.js')._core.kvRead(keys),
+  read: keys => require('../portal.js')._core.kvRead(keys, true),
+  texts: async () => { const v = (await require('../bid-inbox.js')._lib.kvRead('gc_sms_state')).v; return v && typeof v === 'object' ? v : {}; },   /* STOP and "no texts", the same way */
   sms: () => require('../missed-call.js')._test,
   held: async () => require('./custquiet.js').list(),
   /* the phone company: did our text arrive? */
@@ -80,7 +81,7 @@ async function isOurs(ph){
 }
 /* everything on file about this phone and this lead, read now (never a copy of a minute ago: an Admin's "Commercial" counts at once) */
 async function onFile(ph, ids, leads){
-  const D = await _D.read(['projects', 'customers', 'leads', 'subs', 'vendors', 'users', 'gc_deleted_projects']), NC = require('./nocommtext.js'); if (Array.isArray(leads)) D.leads = leads; D.inbox = await _D.inbox(); ids = arr(ids).map(inbId).filter(Boolean);
+  const D = await _D.read(['projects', 'customers', 'leads', 'subs', 'vendors', 'users', 'gc_deleted_projects', require('./automations.js').KEY]), NC = require('./nocommtext.js'); if (Array.isArray(leads)) D.leads = leads; D.inbox = await _D.inbox(); ids = arr(ids).map(inbId).filter(Boolean);
   const mine = x => !!x && (ids.indexOf(inbId(x.id)) >= 0 || (s(x.inboxId) && ids.indexOf(inbId(x.inboxId)) >= 0) || (ph && NC.phonesOf(x).indexOf(ph) >= 0));
   return { D, recs: arr(D.inbox).concat(arr(D.leads)).filter(mine) };
 }
@@ -89,6 +90,12 @@ async function notHomeNow(ph, ids, words, leads){
   const f = await onFile(ph, ids, leads), H = HL(); for (const w of [].concat(words || [])) { const k = H.inWords(w); if (k) return k; }
   for (const x of f.recs) { const k = H.notHome(x); if (k) return k; }
   return require('./nocommtext.js').isCommercialBidNumberIn(ph, f.D) ? H.COMM : '';
+}
+/* '' = they may be texted: no STOP, no "no texts" on file, the switch is on. Read now; a list that cannot be read is an error (then nothing goes) */
+async function barred(ph, D, card){
+  const A = require('./automations.js'), st = await _D.texts(); D = D || await _D.read(['projects', 'customers', 'leads', A.KEY]);
+  if (obj(st.optout)[ph]) return 'texted STOP'; if (require('./smsconsent.js').statusFor(D, ph, obj(st.consent)) === 'no') return 'declined texts';
+  return card || A.valueOf(D[A.KEY], 'lead_qualify_text') ? '' : 'the first text is switched off in ⚡ Automations';
 }
 /* o = { ph, door, leadId, rec, name, said, em, current } → { go: 'vet' (the first text) | 'own' (today's text, nothing is judged) | 'no', why, kind } */
 async function decide(o){
@@ -104,6 +111,7 @@ async function decide(o){
   if (o.current || (rec && obj(rec.leadExtra).existingCustomer)) return own('a customer already');
   let who = null; try { who = require('./sms.js').match(f.D, ph); } catch (e) {} if (who && who.kind !== 'lead') return own(who.kind === 'sub' ? 'a sub or supplier' : 'a customer already');
   if (arr(f.D.users).some(u => [u.phone, u.cell, u.mobile].map(phone10).indexOf(ph) >= 0)) return own('one of us');
+  try { const w = await barred(ph, f.D); if (w) return no(w); } catch (e) { return no('could not check if they want texts'); }
   return { go: 'vet', why: '' };
 }
 /* today's text went (an emergency, a claim): no second first text by another door the same day */
@@ -182,18 +190,20 @@ async function attach(ph, leadId){
 async function onReleased(item, sid){
   const m = obj(item && item.meta), ph = phone10(item && item.to); if (!m.vet || ph.length !== 10) return;
   if (+m.vet === 2) { const r = await rowOf(ph); if (r) await logOut(r, ph, true); return; }
-  const row = await cas(ph, r => { if (!r || r.st !== 'held' || s(r.heldId) !== s(item.id)) return undefined; r.st = 'waiting'; r.sid = s(sid); r.sentAt = iso(); return r; });
+  const row = await cas(ph, r => { if (!r || !(r.st === 'held' || onlyCalled(r)) || s(r.heldId) !== s(item.id)) return undefined; if (r.st === 'held') r.st = 'waiting'; r.sid = s(sid); r.sentAt = iso(); return r; });
   if (row) { await show(row); await logOut(row, ph); }
 }
+/* they called while our text waited, and nobody has their words yet: a real person, and the one text still goes at 9 AM */
+function onlyCalled(r){ return r.st === 'replied' && r.how === 'call' && !r.wrote && !s(r.sid) && !s(r.talkedAt); }
 /* the last question before a waiting text goes: '' = still true */
 async function stale(item){
   const m = obj(item && item.meta), r = (await rows())[phone10(item && item.to)]; if (!r) return 'the lead is gone';
-  if (+m.vet !== 2 && r.st !== 'held') return 'they wrote or called already'; if (+m.vet === 2 && await staffSince(phone10(item.to), r.repliedAt)) return 'somebody wrote to them already';
+  if (+m.vet !== 2 && r.st !== 'held' && !onlyCalled(r)) return 'they wrote or called already'; if (+m.vet === 2 && await staffSince(phone10(item.to), r.repliedAt)) return 'somebody wrote to them already';
   return whyNot(phone10(item.to), r);
 }
 /* a waiting text: is it still a home's, and nobody's emergency or claim by now? */
-async function whyNot(ph, r){ try { const k = await notHomeNow(ph, idsOf(r)); return k ? 'the lead is ' + k : ''; } catch (e) { return 'could not check who they are'; } }
-async function cardAsk(ph){ ph = phone10(ph); const r = (await rows())[ph]; if (r && alive(r) && r.st === 'card') { const w = await whyNot(ph, r); if (w) return 'Not sent: ' + w + '. No automatic text goes to them.'; } return r && alive(r) && r.st !== 'card' ? 'Not needed any more: ' + (/^(replied|back|silent)$/.test(r.st) ? 'they wrote or called already' : 'they have their first text') + '.' : ''; }
+async function whyNot(ph, r, card){ try { const k = await notHomeNow(ph, idsOf(r)); return k ? 'the lead is ' + k : await barred(ph, null, card); } catch (e) { return 'could not check who they are'; } }
+async function cardAsk(ph){ ph = phone10(ph); const r = (await rows())[ph]; if (r && alive(r) && r.st === 'card') { const w = await whyNot(ph, r, true); if (w) return 'Not sent: ' + w + '. No automatic text goes to them.'; } return r && alive(r) && r.st !== 'card' ? 'Not needed any more: ' + (/^(replied|back|silent)$/.test(r.st) ? 'they wrote or called already' : 'they have their first text') + '.' : ''; }
 async function cardSent(ph, r){ const x = await rowOf(ph); if (x && x.st === 'card') await settle(ph, x.at, r); }
 
 /* ── they wrote ── */
@@ -206,7 +216,7 @@ async function inbound(o){
   const id = s(r0.leadId), over = !!id && ((await SA().pmTextSent(id)) || await staffSince(ph, r0.at, o.st0) || !!(await jobOf(id))), quiet = !em && !over && !(ms(r0.repliedAt) && now() - ms(r0.repliedAt) > QUIET);
   let was = '', thank = false, firstTime = false; const media = arr(o.media).filter(m => s(m.url)).slice(0, 10);
   const row = await cas(ph, r => { if (!alive(r)) return undefined; was = r.st; firstTime = r.st !== 'replied'; thank = false;
-    r.st = 'replied'; if (!r.repliedAt || firstTime) { r.repliedAt = at; r.how = 'text'; } if (no) r.no = no;
+    r.st = 'replied'; r.wrote = true; if (!r.repliedAt || firstTime) { r.repliedAt = at; r.how = 'text'; } if (no) r.no = no;
     r.todo = arr(r.todo).filter(t => s(t.id) !== s(o.id)).concat([Object.assign({ id: s(o.id), at, body }, media.length ? { media } : {})]).slice(-50);   /* kept here first; it leaves only when it is on the lead */
     if (quiet && !no && !o.help && !o.stop && !s(r.thanksAt)) { r.thanksAt = at; thank = true; } return r; });
   if (!row) return null;
@@ -220,7 +230,7 @@ async function inbound(o){
 }
 async function thanks(ph, row, body){
   try { const k = await notHomeNow(ph, idsOf(row), [body]); if (k) { await cas(ph, r => { if (!r) return undefined; r.kept = k; delete r.thanksAt; return r; }); return { skipped: k }; }
-    if (obj(await SA()._D.optouts())[ph] || await SA()._D.consentNo(ph)) return { skipped: 'no texts wanted' };
+    if (await barred(ph)) return { skipped: 'no texts wanted' };
     const r = await require('./custquiet.js').run('customer', () => SA().sendC(ph, T.thanks(), 'customer', { kind: 'customer', leadId: inbId(row.leadId) }), { answer: true, vet: 2 });
     if (kindOf(r) === 'waiting') await logOut(row, ph, true); return { ok: !!(r && r.ok), held: r && r.held ? s(r.held.releaseAt) : undefined }; } catch (e) { return { ok: false }; }
 }

@@ -197,7 +197,7 @@ function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
    single row and the pieces wins, exactly as the CRM itself reads it. Cached 30 s. */
 let kvCache = null;
 function ATC(){ return require('../../autotakeoff-core.js'); }
-async function kvRead(keys){
+async function kvRead(keys, sure){   /* LEADVET: sure = a list that is only half there is an error, never a shorter list */
   keys = keys.filter(function(k){ return !ATC().isInternalKey(k); });   /* patch AUTOTAKEOFF: auto takeoffs / internal material lists are never read here */
   const want = [];
   keys.forEach(function(k){ want.push(k, k + '__manifest'); });
@@ -216,14 +216,16 @@ async function kvRead(keys){
       try {
         const names = []; for (let i = 0; i < Math.min(mv.count, 60); i++) names.push('"' + k + '__chunk' + i + '"');
         const rr = await fetch(sbUrl() + '/rest/v1/gc_kv?select=key,value&key=in.(' + names.join(',') + ')', { headers: H() });
+        if (sure && !rr.ok) throw new Error('gc_kv read ' + rr.status);
         if (rr.ok) {
           const parts = await rr.json(); const by = {};
           (Array.isArray(parts) ? parts : []).forEach(function(x){ by[x.key] = x.value; });
+          if (sure) for (let i = 0; i < Math.min(mv.count, 60); i++) if (!(k + '__chunk' + i in by)) throw new Error('gc_kv read: a part of ' + k + ' is missing');
           let all = [];
           for (let i = 0; i < mv.count; i++) all = all.concat(arr(by[k + '__chunk' + i]));
           if (all.length) val = all;
         }
-      } catch (e) {}
+      } catch (e) { if (sure) throw e; }
     }
     out[k] = (typeof val === 'string') ? (function(){ try { return JSON.parse(val); } catch (e) { return val; } })() : val;
     out[k] = ATC().stripInternal(out[k]);   /* patch AUTOTAKEOFF: internal-only fields never leave the CRM */
