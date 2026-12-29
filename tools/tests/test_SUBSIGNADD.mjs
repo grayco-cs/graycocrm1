@@ -12,7 +12,7 @@ const ago = d => new Date(Date.now() - d * 864e5).toISOString();
 const OWNER = 'owner.subsign@grayco-cs.com'; ACCOUNTS[OWNER] = { id: 'u-ssown', name: 'Demo Owner SS', role: 'admin' };
 const PDF = 'data:application/pdf;base64,' + Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF').toString('base64');
 const SUBS = [{ id: 'SUBJ', name: 'Example Concrete LLC', contact: 'Jose Example', email: 'jose@example-concrete.test', trade: 'Concrete' }, { id: 'SUBO', name: 'Other Paint Co', contact: 'Olive Other', email: 'olive@otherpaint.test', trade: 'Paint' }];
-const DOCS = { DOC1: 'Demo_Davis_Bacon_Forms_Filled.pdf', DOC2: 'WH-347 Week 2.pdf' };
+const DOCS = { DOC1: 'Demo_Davis_Bacon_Forms_Filled.pdf', DOC2: 'Prevailing wage form Week 2.pdf' };
 const item = (id, refId) => ({ id, kind: 'portal_publish', status: 'waiting', step: 'admin', steps: ['admin'], pm: 'Demo Owner SS', jobId: 'P1', jobName: 'Demo Clinic Job', to: '', channel: 'portal', title: '📄 Put in the customer portal — Document: ' + DOCS[refId],
   subject: 'Show in the customer’s portal', html: '<p>Approve</p>', attachments: [], createdAt: ago(0.1), updatedAt: ago(0.1), adminSince: ago(0.1), meta: { gateKey: 'd:' + refId, type: 'd', refId, urgency: 'soon' } });
 resetCloud();
