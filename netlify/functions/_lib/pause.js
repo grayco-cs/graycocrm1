@@ -259,6 +259,8 @@ async function logSend(kind, opts, status, res){
        (verification links, reset links and codes are never kept in the CRM) */
     payloads.forEach(function(m, i){ const h = (m && m.headers) || {}; if (!(h['X-GC-Private'] || h['x-gc-private']) || !rows[i]) return;
       rows[i].subject = '[account e-mail — not kept]'; rows[i].snippet = ''; payloads[i] = Object.assign({}, m, { subject: rows[i].subject, html: '', text: '' }); });
+    /* patch MAILOPEN: a staff member's own button in an e-mail is for that person only: the kept copy has the normal CRM address */
+    if (bodyText(opts).indexOf('mail-open') > -1) payloads = payloads.map(function(m){ return m && Object.assign({}, m, { html: require('./mailopen.js').plain(m.html), text: require('./mailopen.js').plain(m.text) }); });
     /* patch SENTLOG: each e-mail's type, its body kept (we wrote it) and — when it asks for something — its follow-up */
     let SL = null; try { SL = require('./sentlog.js'); SL.decorate(rows, payloads); } catch (e) { SL = null; }
     await Promise.race([Promise.all([X.logCrmSend(rows), SL ? SL.onSent(rows, payloads).catch(function(){}) : null]), new Promise(function(r){ setTimeout(r, 1500); })]);

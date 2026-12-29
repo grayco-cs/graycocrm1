@@ -193,7 +193,7 @@ async function tellStaff(b, job, note, sub){
   try { await X.sfTell(job, { kind: 'bid', id: note.id, userId: sub.userId, company: sub.company || bidCompany(b), name: sub.name, via: note.via === 'email' ? 'e-mail' : note.via === 'portal' ? 'sub portal' : 'bid site',
     what: 'replied to GrayCo\'s note on their bid', body: note.text, hint: 'See it on the bid card (💬) in 🏗 Bid portal → 📨 Bids.', contacts: contacts, stamp: note.id }); out.told = true; } catch (e) {}
   try { const to = await X.sfEmails(job, contacts); const E = X.esc;
-    out.mail = !!(await X.sendOwn('b', b.key, to, '💬 Reply on a bid — ' + s(job.title) + ' — ' + (sub.company || bidCompany(b)),
+    out.mail = !!(await X.sendOwn('b', b.key, s(job.id), to, '💬 Reply on a bid — ' + s(job.title) + ' — ' + (sub.company || bidCompany(b)),
       'A sub replied on ' + s(job.title), ['<b>' + E(sub.company || bidCompany(b)) + '</b>' + (sub.name ? ' (' + E(sub.name) + ')' : '') + ' replied to GrayCo\'s note on their bid:', E(s(note.text).slice(0, 1500)).replace(/\n/g, '<br>')],
         'See the bid', X.PORTAL_ORIGIN + '/?open=' + encodeURIComponent(s(job.id)))); } catch (e) {}
   return out;

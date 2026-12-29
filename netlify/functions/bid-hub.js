@@ -1941,7 +1941,7 @@ async function canAnswer(who, job){
   try { return (await SP.planReqContacts(job)).some(c => c.email === low(who.email)); } catch (e) { return false; }
 }
 function PAXC(){ return require('./portal-access.js')._core; }
-async function subReply(who, b){
+async function subReply(who, b, o){
   const kind = s(b.kind), id = s(b.id), text = s(b.text).slice(0, 4000), pid = s(b.pid).slice(0, 120);
   if (!text) return { code: 400, error: 'Write the answer.' };
   const me = s(who.name) || who.email;
@@ -1963,6 +1963,8 @@ async function subReply(who, b){
     else await SP.saveCollection({ isAdmin: true, email: who.email, profile: { name: me } }, 'messages', [{ id: 'm_' + crypto.randomBytes(6).toString('hex'), jobId: s(m.jobId), recipientSubId: s(m.senderId),
       senderId: 'st_' + who.email.split('@')[0].replace(/[^a-z0-9]+/g, '_').slice(0, 40), senderName: me, senderCompany: 'GrayCo Construction Services', senderRole: 'admin', body: text, at: nowIso(), readBy: [], replyTo: id }], [], who.desk ? { desk: who.desk } : {});
     r = { ok: true, via: crmSub ? 'crm-thread' : 'bid-site' };
+    /* patch MAILOPEN: who answered this message, for the page behind the e-mail's button (o.rid = that page's own number for this tap) */
+    try { const rid = s(o && o.rid) || 'mo_' + crypto.randomBytes(9).toString('hex'); await SP.upsertRows([{ collection: 'mailopen', id: rid, job_id: s(job.id), user_id: null, data: { id: rid, msgId: id, jobId: s(job.id), by: who.email, byName: me, text, at: nowIso() } }], who.email); } catch (e) {}
   } else if (kind === 'portal') {
     const subId = s(b.subId); if (!/^[A-Za-z0-9_.:-]{1,80}$/.test(subId) || !/^[A-Za-z0-9_.:-]{1,80}$/.test(pid)) return { code: 400, error: 'Bad request.' };
     await PAXC().msgInsert(pid, 's:' + subId, 'gc', me, text, []);

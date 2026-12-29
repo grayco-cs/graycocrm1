@@ -436,10 +436,10 @@ async function readMail(data, asIs){   /* asIs: after a day of tries, take what 
     if (type === 'application/pdf' && buf.slice(0, 5).toString('latin1') !== '%PDF-') { skipped.push({ name, why: 'not a real PDF' }); continue; }
     files.push(Object.assign({ name, type, size: buf.length, buf }, /inline/i.test(s(a.content_disposition || a.disposition)) ? { inline: true } : {}));
   }
-  const html = s(m.html);
+  const own = require('./_lib/mailopen.js').plain, html = own(s(m.html));   /* patch MAILOPEN: a quoted staff e-mail is kept with the normal CRM address */
   const H0 = headerMap(m.headers || d.headers), via = groupSender(s(m.from || d.from), H0, m.reply_to || m.replyTo || d.reply_to);   /* patch VIAGROUP */
   return { id, from: via || addr(m.from || d.from), viaGroup: via ? addr(m.from || d.from).email : '', to: list(m.to || d.to), cc: list(m.cc || d.cc), subject: s(m.subject || d.subject),
-    text: (s(m.text) || htmlToText(html)).slice(0, 40000), html: html.slice(0, 400000), date: s(m.created_at || d.created_at),
+    text: (own(s(m.text)) || htmlToText(html)).slice(0, 40000), html: html.slice(0, 400000), date: s(m.created_at || d.created_at),
     files, skipped, headers: headerMap(m.headers || d.headers), messageId: s(m.message_id || (headerMap(m.headers || d.headers)['message-id'])) };
 }
 

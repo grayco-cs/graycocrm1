@@ -10,7 +10,7 @@ const asked = async (job, id) => { await W.ask(E.A, job || 'J1', id || 'q1', Q);
 const link = (who, re) => { const m = W.mailTo(who, re || /Bid question/); yes(m.length, 'no e-mail to ' + who); return W.button(m[m.length - 1]); };
 const snap = () => JSON.stringify([T.sp_rows, KV.gc_job_messages, KV.gc_office_tasks]);
 const refused = (r, m) => { yes(!r.front, 'front page'); yes(/Please sign in/.test(r.page), (m || '') + ' not refused: ' + r.code + ' ' + r.page.slice(-300)); yes(!r.page.includes('corridor') && !/Alpha/.test(r.page), (m || '') + ' shows the item'); };
-const mint = (k, id, email) => W.mod('_lib/mailopen').url(k, id, email);
+const mint = (k, id, email, job) => W.mod('_lib/mailopen').url(k, id, email, job);
 
 console.log('what he did');
 await t('the e-mail\'s button opens the question itself, no sign-in', async () => {
@@ -144,4 +144,78 @@ await t('e-mails to subs keep today\'s address', async () => {
   await asked(); MAIL.length = 0; await W.press(link0(), { act: 'answer', text: ANS, all: true }); const m = W.mailTo(E.A)[0]; eq(W.button(m), 'https://bids.grayco-cs.com/');
 });
 function link0(){ return mint('q', 'q1', E.pat); }
+
+console.log('the second look (12/28 evening)');
+const crmGet = async (who, qs) => { const r = await W.mod('mail-sent').handler({ httpMethod: 'GET', headers: { origin: 'https://crm.grayco-cs.com', authorization: 'Bearer tok:' + who }, queryStringParameters: qs }); return { code: r.statusCode, j: JSON.parse(r.body) }; };
+const told = g => (/class="done"[^>]*>([^<]*)/.exec(g.page) || /class=\\"done\\"[^>]*>([^<]*)/.exec(g.page) || [])[1] || '';
+await t('"Sent by the CRM" keeps each of these e-mails without the personal button: nobody else can use it', async () => {
+  await asked(); await W.save(E.A, 'messages', { id: 'm1', jobId: 'J1', body: 'Can we start?' }); await W.save(E.A, 'bids', { id: 'b1', jobId: 'J1', amount: 48250, scope: 's', exclusions: 'e', docs: [] }); await new Promise(r => setTimeout(r, 400));
+  let n = 0; for (const who of [E.owner, E.off]) { const l = await crmGet(who, { op: 'list' }); eq(l.code, 200); const rows = l.j.rows.filter(r => /Bid question|Message from|New bid/.test(r.subject)); yes(rows.length >= 4, 'rows ' + rows.length);
+    for (const r of rows) { const g = await crmGet(who, { op: 'get', id: r.id }), x = JSON.stringify(g.j); yes(g.j.body && /Alpha/.test(x), 'the body is kept'); yes(!/mail-open/.test(x), 'the personal address is kept: ' + r.subject); yes(/crm\.grayco-cs\.com\/\?bidjob=J1/.test(x), 'the normal address is there'); n++; } }
+  yes(n >= 8); yes(!/mail-open\?t=/.test(JSON.stringify(KV)), 'anywhere in the CRM\'s own lists'); yes(MAIL.some(m => /mail-open\?t=/.test(m.html)), 'the e-mail itself has it');
+});
+await t('an e-mail that comes back quoted (a reply, a forward), or is read from a mailbox in the CRM: no personal address either', async () => {
+  await asked(); const h = link(E.pat), M = W.mod('_lib/mailopen'); for (const x of [h, 'see ' + h + ' now', '<a href="' + h + '">x</a>', h.replace(/\?/, '?x=1&amp;'), encodeURIComponent(h), h.replace(/=/g, '=3D')]) yes(!/mail-open|[A-Za-z0-9_-]{43}/.test(M.plain(x)), M.plain(x)); eq(M.plain('no address here'), 'no address here');
+});
+await t('"All GrayCo e-mail": an admin who reads a PM\'s e-mail sees the normal address, never the PM\'s own button', async () => {
+  await asked(); const h = link(E.pat), G = W.mod('_lib/gmail'), old = { f: G.full, c: G.configured }; G.configured = () => true; G.full = async () => ({ row: { id: 'g1', subject: 'x' }, body: { text: 'Answer: ' + h, html: '<a href="' + h + '">Answer</a>', files: [] } });
+  try { const r = await W.mod('mail-all').handler({ httpMethod: 'GET', headers: { origin: 'https://crm.grayco-cs.com', authorization: 'Bearer tok:' + E.owner }, queryStringParameters: { op: 'get', mailbox: E.pat, id: 'g1' } }); eq(r.statusCode, 200); const j = JSON.parse(r.body); yes(j.ok && !/mail-open/.test(r.body) && /bidjob=J1/.test(j.body.html) && /bidjob=J1/.test(j.body.text), r.body); } finally { G.full = old.f; G.configured = old.c; }
+});
+await t('saving the same words again changes nothing and never blocks the next tap', async () => {
+  await asked(); KV.projects[0].apm = 'Sam Super'; const a = { act: 'answer', text: ANS, all: true }; for (let i = 0; i < 3; i++) eq((await W.press(mint('q', 'q1', E.sam), a)).code, 200, 'APM ' + i); eq(W.sp('questions', 'q1').noticeStatus, 'waiting');
+  MAIL.length = 0; const t0 = performance.now(), r = await W.press(mint('q', 'q1', E.pat), { act: 'send' }); eq(r.code, 200, r.page.slice(0, 200)); yes(performance.now() - t0 < 4000, 'slow'); eq(W.sp('questions', 'q1').noticeStatus, 'sent'); eq(MAIL.length, 2);
+  await W.ask(E.A, 'J1', 'q2', Q); for (let i = 0; i < 3; i++) eq((await W.press(mint('q', 'q2', E.pat), { act: 'answer', text: 'Same.' })).code, 200); eq((await W.press(mint('q', 'q2', E.eve), { act: 'answer', text: 'Other.' })).code, 200);
+});
+await t('two people in the same second: one answer is saved, the other person is told and keeps the words', async () => {
+  await asked(); const hp = link(E.pat), he = link(E.eve), gp = await W.open(hp), ge = await W.open(he);
+  const [a, b] = await Promise.all([W.press(hp, { act: 'answer', text: 'Private, from Pat.' }, { from: gp }), W.press(he, { act: 'answer', text: 'For all, from Eve.', all: true }, { from: ge })]);
+  eq([a.code, b.code].sort(), [200, 409]); const won = a.code === 200 ? 'Private, from Pat.' : 'For all, from Eve.', lost = a.code === 409 ? a : b; eq(W.sp('questions', 'q1').answer, won); yes(!lost.j.ok && /answered it while/.test(lost.j.error) && lost.page.includes(won), lost.page.slice(0, 300));
+});
+await t('a message: a colleague\'s reply shows first; an old page does not send a second, different answer', async () => {
+  await W.save(E.A, 'messages', { id: 'm1', jobId: 'J1', body: 'Can we start at 9?' }); const hp = mint('m', 'm1', E.pat), he = mint('m', 'm1', E.eve), gp = await W.open(hp); const n = () => T.sp_rows.filter(x => x.collection === 'messages' && x.data.senderRole === 'admin').length;
+  eq((await W.press(he, { act: 'reply', text: 'Yes, 9 AM.' })).code, 200); const r = await W.press(hp, { act: 'reply', text: 'No, not that day.' }, { from: gp }); eq(r.code, 409, r.page.slice(0, 200)); yes(/Eve Estimator/.test(r.j.error) && r.page.includes('Yes, 9 AM.')); eq(n(), 1);
+  eq((await W.press(hp, { act: 'reply', text: 'Bring two people.' })).code, 200); eq(n(), 2);
+  const g2 = await W.open(hp), g3 = await W.open(he), z = await Promise.all([W.press(hp, { act: 'reply', text: 'One' }, { from: g2 }), W.press(he, { act: 'reply', text: 'Two' }, { from: g3 })]); eq(z.map(x => x.code).sort(), [200, 409]); eq(n(), 3);
+});
+await t('a reply given in the CRM shows on the page too', async () => {
+  await W.save(E.A, 'messages', { id: 'm1', jobId: 'J1', body: 'Can we start at 9?' }); const g = await W.open(mint('m', 'm1', E.pat)); eq((await W.hub(E.eve, { op: 'subreply', kind: 'message', id: 'm1', pid: 'P1', text: 'From the CRM: yes.' })).code, 200);
+  yes((await W.open(mint('m', 'm1', E.pat))).page.includes('From the CRM: yes.')); eq((await W.press(mint('m', 'm1', E.pat), { act: 'reply', text: 'No.' }, { from: g })).code, 409);
+});
+await t('what the page says is what happened: e-mailed, on the bid site only, or in the morning', async () => {
+  await asked(); let r = await W.press(link(E.pat), { act: 'answer', text: ANS, all: true }); yes(/Sent to everyone bidding \(2\).*bid site.*2 got an e-mail/.test(told(r)), told(r)); yes(/2 got an e-mail/.test(told(await W.open(link(E.eve)))), 'opened later');
+  await W.ask(E.A, 'J1', 'q2', Q); KV.gc_sub_urgent = { kinds: {} }; try { W.mod('_lib/subnotify')._reset(); } catch (e) {} MAIL.length = 0; r = await W.press(mint('q', 'q2', E.pat), { act: 'answer', text: ANS, all: true }); eq(MAIL.length, 0); yes(/Sent to everyone bidding \(2\).*bid site/.test(told(r)) && /No e-mail/.test(told(r)), told(r));
+  KV.gc_sub_urgent = { kinds: { qa_answer: true } }; try { W.mod('_lib/subnotify')._reset(); } catch (e) {} await W.ask(E.A, 'J1', 'q3', Q); W.clock.forward(9 * 3600e3); MAIL.length = 0; r = await W.press(mint('q', 'q3', E.pat), { act: 'answer', text: ANS, all: true }); eq(MAIL.length, 0, 'at 9 PM'); yes(/goes out .*7:0\d AM/.test(told(r)), told(r)); yes(!/count|told/.test(JSON.stringify((await W.site(E.C, 'load')).j.data || {}).match(/"q3"[^}]*/) || ''), 'a count in what a sub reads');
+});
+await t('nobody invited, no bid yet: the one who asked is counted; never "(0)", no new e-mail', async () => {
+  await asked('J2', 'q9'); MAIL.length = 0; const r = await W.press(mint('q', 'q9', E.box), { act: 'answer', text: ANS, all: true }); eq(r.code, 200); yes(/Sent to everyone bidding \(1\)/.test(told(r)) && !/\(0\)/.test(r.page), told(r)); eq(MAIL.length, 0);
+});
+await t('the estimator\'s "Sub bid in" e-mail opens that bid too', async () => {
+  await W.save(E.A, 'bids', { id: 'b1', jobId: 'J1', amount: 48250, scope: 'Hang and finish', exclusions: 'x', docs: [] }); const EM = W.mod('_lib/estmail'); const q = (KV.gc_est_mail || {}).q || {}; yes((q[E.eve] || []).length === 1, 'not in the bundle: ' + JSON.stringify(q));
+  MAIL.length = 0; await EM.flush({}); const m = W.mailTo(E.eve, /Sub bid in/)[0]; yes(m, 'no e-mail'); const href = W.button(m, 'Open the bid'); yes(href, m.html); yes(!/#leads&amp;lead=J1/.test(m.html), 'the old address'); const g = await W.open(href); yes(!g.front && g.page.includes('$48,250') && g.page.includes('Alpha Drywall LLC'), href);
+  const c = EM.compose([{ id: 'x1', kind: 'subbid', bid: 'J1', job: 'J1', ref: 'b1', title: 'T' }, { id: 'x2', kind: 'addendum', bid: 'L9', title: 'U', line: 'Add 1' }], E.eve); yes(/#leads&amp;lead=L9/.test(c.html) && (c.html.match(/Open the bid</g) || []).length === 1, c.html);
+});
+await t('"Open the CRM" on a message goes to that job\'s messages, not to an empty Q&A', async () => {
+  await W.save(E.A, 'messages', { id: 'm1', jobId: 'J1', body: 'Hello' }); await W.save(E.A, 'messages', { id: 'm2', jobId: 'J2', body: 'Hello' }); const at = async id => /href="(https:\/\/crm[^"]+)"[^>]*>Open the CRM/.exec((await W.open(mint('m', id, E.owner))).page)[1].replace(/&amp;/g, '&');
+  eq(await at('m1'), 'https://crm.grayco-cs.com/?bidjob=J1&bidtab=msg&msgpid=P1'); eq(await at('m2'), 'https://crm.grayco-cs.com/?bidjob=J2&bidtab=msg&msgpid=bidjob%3AJ2');
+});
+await t('words in pointed brackets stay readable, and still can do nothing', async () => {
+  await asked(); await W.press(link(E.pat), { act: 'answer', text: 'See <A-501> detail 3, <b onclick=x()>under</b> 8\' & over 12"' }); const a = W.sp('questions', 'q1').answer; yes(/See ‹A-501› detail 3/.test(a), a); yes(!/<[a-z\/]/i.test(a) && !/onclick=/.test(a), a); const g = await W.open(link(E.pat)); yes(g.page.includes('‹A-501›'));
+});
+await t('a bid that was taken back says so; a selected, not selected or closed one shows its status', async () => {
+  await W.save(E.A, 'bids', { id: 'b1', jobId: 'J1', amount: 48250, scope: 's', exclusions: 'x', docs: [] }); const h = link(E.pat, /New bid/), h2 = mint('b', 'b1', E.quinn, 'J1'); const b = W.sp('bids', 'b1'), see = async () => (await W.open(h)).page;
+  yes(/New bid/.test(await see())); b.accepted = true; yes(/Selected/.test(await see())); b.crmAwardedAt = new Date().toISOString(); yes(/Awarded/.test(await see())); b.accepted = false; b.crmAwardedAt = ''; b.rejected = true; yes(/Not selected/.test(await see())); b.rejected = false; b.withdrawn = true; yes(/taken back/i.test(await see())); b.withdrawn = false; W.sp('jobs', 'J1').status = 'closed'; yes(/closed/i.test(await see())); W.sp('jobs', 'J1').status = 'open';
+  T.sp_rows.splice(T.sp_rows.findIndex(x => x.key === 'bids/b1'), 1); const g = await W.open(h); eq(g.code, 404); yes(/taken back or removed/.test(g.page) && !/Please sign in/.test(g.page) && /\?bidjob=J1&amp;bidtab=bids/.test(g.page), g.page.slice(-500)); refused(await W.open(h2), 'other PM');
+});
+await t('a PM whose sign-in address is another name for the mailbox: it opens for the PM; two people behind one mailbox, or nobody on the staff list: today\'s link', async () => {
+  const K = W.mod('_lib/mailcenter').SET_KEY, al = (a, m) => ({ address: a, kind: 'alias', mailbox: m }); KV[K] = { aliases: [al(E.pat, 'pat.manager@grayco-cs.com')] }; await asked(); const h = W.button(W.mailTo('pat.manager@grayco-cs.com')[0]); let g = await W.open(h); eq(g.code, 200, g.page.slice(-300)); eq((await W.press(h, { act: 'answer', text: ANS })).code, 200); eq(W.sp('questions', 'q1').answeredBy, 'Pat Manager');
+  KV[K] = { aliases: [al(E.pat, 'desk.two@grayco-cs.com'), al(E.quinn, 'desk.two@grayco-cs.com')] }; MAIL.length = 0; await W.ask(E.A, 'J1', 'q2', Q); yes(!/mail-open/.test(W.button(W.mailTo('desk.two@grayco-cs.com')[0])), 'two people');
+  delete KV[K]; T.gc_staff.splice(T.gc_staff.findIndex(x => x.email === E.pat), 1); MAIL.length = 0; await W.ask(E.A, 'J1', 'q3', Q); W.mailTo(E.pat).forEach(m => yes(!/mail-open/.test(W.button(m)), 'not on the staff list'));
+});
+await t('after 14 days the button on the page goes to that very item in the CRM', async () => {
+  await asked(); const h = link(E.pat); W.clock.forward(15 * 864e5); const g = await W.open(h); refused(g); yes(g.page.includes('https://crm.grayco-cs.com/?bidjob=J1&amp;bidtab=qa&amp;bidq=q1'), g.page.slice(-400)); yes(!/bidjob/.test((await W.open(h.slice(0, -2) + 'zz')).page), 'a made-up address');
+});
+await t('somebody who sees no prices: no price in the words either, and not the file with the price', async () => {
+  await W.save(E.A, 'bids', { id: 'b1', jobId: 'J1', amount: 48250, scope: 'Hang 12,500 sf. Total $48,250 incl. tax, or 51,000.00 with paint', exclusions: 'Dumpster $900', docs: [] }); W.sp('bids', 'b1').docs = [{ name: 'Alpha price.pdf', fileRef: 'u_a/x/price.pdf' }]; KV.projects[0].apm = 'Sam Super';
+  const g = await W.open(mint('b', 'b1', E.sam)); eq(g.code, 200); yes(!/48,250|51,000|\$ ?900|price\.pdf/.test(g.page), g.page.slice(-900)); yes(/12,500 sf/.test(g.page) && /Hang/.test(g.page)); const p = await W.open(mint('b', 'b1', E.pat)); yes(/48,250 incl/.test(p.page) && /price\.pdf/.test(p.page));
+});
 console.log('\nMAILOPEN fn: ' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);
