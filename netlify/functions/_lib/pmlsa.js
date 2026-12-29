@@ -211,6 +211,12 @@ async function giveMkt(list){
     let r = null; try { r = await _D.todo(td); } catch (e) { r = { error: s(e && e.message) }; }
     out.push({ id: s(x.id), code: t.code, to: mm.length ? 'marketing' : 'office', todo: !!(r && r.ok) });
   }
+  /* one that could not be saved is tried again at the next check · one that was sent or closed in the same second closes */
+  const ok = {}, late = []; out.forEach(r => { ok[r.id] = r.todo; });
+  if (out.length) await _D.inboxCas(v => { const l = arr(v); let ch = false; late.length = 0;
+    l.forEach(x => { const f = obj(x && x.noPhone), id = s(x && x.id); if (ok[id] === undefined) return; if (!s(f.at) || f.mktDone) { if (ok[id]) late.push(TODO + id); return; } if (!ok[id] && s(f.mkt)) { x.noPhone = Object.assign({}, f); delete x.noPhone.mkt; ch = true; } });
+    return ch ? l : undefined; }).catch(() => { late.length = 0; });
+  if (late.length) { try { await _D.done(late, 'somebody has the lead, or it is closed'); } catch (e) {} }
   return out;
 }
 const NEW_MS = 30 * 864e5;

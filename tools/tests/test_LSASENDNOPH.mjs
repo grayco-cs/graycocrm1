@@ -5,9 +5,9 @@
    presses Send. Before: a box asked for the number and the button stayed on "Sending…". Then: one tap (2), Undo (3), Leads at risk (4), the list
    row (5), no answer from the server (6), ▶ Hear the call (7), the admins' 24-hour card (8), the PM on the phone (9), Marketing (10), who hears
    nothing (11). Made-up people and numbers; every server answer is a fake.
-   GC_HARNESS=<harness_demo.mjs> [GC_SHOTS=dir] [GC_PART=a|b] node tools/tests/test_LSASENDNOPH.mjs [build] */
+   GC_HARNESS=<harness_demo.mjs> [GC_SHOTS=dir] [GC_PART=a|b|c] node tools/tests/test_LSASENDNOPH.mjs [build] */
 const H = await import(process.env.GC_HARNESS); H.resetCloud();
-const BUILD = process.argv[2] || '.', SHOTS = process.env.GC_SHOTS || '', PART = process.env.GC_PART || 'ab', E = id => Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].id === id);
+const BUILD = process.argv[2] || '.', SHOTS = process.env.GC_SHOTS || '', PART = process.env.GC_PART || 'abc', E = id => Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].id === id);
 const AD = E('u-wesley'), PM = E('u-pm'), EST = E('u-sbiffle'), CREW = E('u-crew'), MM = 'mark.sample@example.test'; H.ACCOUNTS[MM] = { id: 'u-marksample', name: 'Mark Sample', role: 'staff' };
 let bad = 0, n = 0; const ok = (t, c, x) => { n++; console.log((c ? 'PASS ' : 'FAIL ') + t + (c || x === undefined ? '' : '  ' + JSON.stringify(x).slice(0, 600))); if (!c) bad++; };
 const ago = h => new Date(Date.now() - h * 36e5).toISOString();
@@ -89,8 +89,10 @@ ok('no pop-ups, no page errors', !a.dialogs.length && !a.errs.length, { d: a.dia
 }
 if (/b/.test(PART)) {
 console.log('9. the PM opens his text on the phone');
-const p = await start('PM phone', PM, { mobile: true }); await until(p, () => document.getElementById('_gcJobPick') ? 1 : 0, null, 15000); await p.ev(() => { const h = document.getElementById('_gcJobPick'); if (h) h.remove(); window.__gcFhLeft = Date.now() + 120000; });   /* he has left the phone's Home (it may come up late on a slow start) */
-await p.ev(() => { location.hash = '#leads&lead=LEADIN-M8'; }); await H.sleep(4000); if (!await vis(p, BAR)) await openL(p, 'LEADIN-M8'); await shot(p, '6_pm_lead');
+const p = await start('PM phone', PM, { mobile: true }); const url = p.P.url().split('#')[0]; await p.P.goto('about:blank'); await p.P.goto(url + '#leads&lead=LEADIN-M8', { waitUntil: 'commit' });   /* as a tap in his text does it: a new page */
+const top = () => { const x = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return x && x.closest('#gcl-drawer') && document.getElementById('gc-lsa-dispute') ? 1 : 0; };
+await until(p, top, null, 60000); await H.sleep(3000); ok('the link in his text opens the lead, and it stays in front', !!await p.ev(top), await p.ev(() => { const x = document.elementFromPoint(innerWidth / 2, innerHeight / 2); return x && (x.closest('[id]') || x).id; }));
+if (!await p.ev(top)) { await p.ev(() => { const h = document.getElementById('_gcJobPick'); if (h) h.remove(); window.__gcFhLeft = Date.now() + 120000; }); await openL(p, 'LEADIN-M8'); } await shot(p, '6_pm_lead');
 ok('"No phone number yet" with one box, ▶ Hear the call, Open in Google LSA, no names', /No phone number yet/.test(await txt(p, BAR)) && await vis(p, BAR + ' [data-ls2-phin]') && await vis(p, BAR + ' [data-ls2-hear]') && /Open in Google LSA/.test(await txt(p, BAR)) && !await vis(p, BAR + ' [data-ls2-to]'), await txt(p, BAR));
 await click(p, BAR + ' [data-ls2-hear]'); ok('he hears the call of his lead', !!await until(p, () => document.querySelector('#gc-lsa-dispute audio') ? 1 : 0));
 ok('nothing wider than the phone', await p.ev(() => document.getElementById('gc-lsa-dispute').getBoundingClientRect().right <= innerWidth + 1));
@@ -106,5 +108,15 @@ await click(m, '[data-ls2-card="LI-D4"] [data-ls2-badno]'); await H.sleep(2000);
 await click(m, '[data-ls2-card="LI-C3"] [data-ls2-found]'); await m.P.fill('[data-ls2-card="LI-C3"] [data-ls2-phin]', '9015550177').catch(() => {}); await click(m, '[data-ls2-card="LI-C3"] [data-ls2-phgo]'); await H.sleep(1500); ok('Found the number: saved', PHONES.length === 1 && PHONES[0][0] === 'LI-C3' && PHONES[0][1] === '9015550177', PHONES);
 ok('Marketing: no pop-ups, no page errors', !m.dialogs.length && !m.errs.length, { d: m.dialogs, e: m.errs.slice(0, 3) }); await m.close();
 console.log('11. a superintendent'); const u = await start('superintendent', CREW); ok('no ▶ Hear the call and no names anywhere', await until(u, () => window._gcLsaSend && window._crm && window._gcLsaSend.hearBtn ? 1 : 0, null, 30000) && await u.ev(() => !window._gcLsaSend.hearBtn('LEADIN-M8') && !window._gcLsaSend.strip((window._crm.leads || []).find(l => l.id === 'LEADIN-A1') || { id: 'LEADIN-A1', lsaCheck: 'pending' }))); await u.close();
+}
+if (/c/.test(PART)) {
+console.log('12. the owner on his phone'); const o = await start('owner phone', AD, { phone: true, mobile: true }); await until(o, () => document.querySelector('#gc-lw-field [data-ls2-strip],#gc-lw-field [data-lw-row]') ? 1 : 0, null, 25000);
+const fit = (c, sel) => c.ev(sel => { const x = document.querySelector(sel); if (!x) return 'missing'; const b = [...x.querySelectorAll('button,a')].filter(y => y.getClientRects().length).map(y => y.getBoundingClientRect()); return b.every(y => y.left >= 0 && y.right <= innerWidth + 1 && y.height >= 40) ? 'ok' : b.map(y => [y.left | 0, y.right | 0, y.height | 0]); }, sel);
+await o.ev(() => { const x = document.getElementById('gc-lw-field'); if (x) x.scrollIntoView({ block: 'start' }); }); await H.sleep(600); await shot(o, '9_phone_risk'); const ph = await txt(o, '#gc-lw-field'); console.log('   Leads at risk on the phone: ' + JSON.stringify(ph.slice(0, 400)));
+await o.ev(() => window._gcInbox && window._gcInbox.open()); ok('the 24-hour card on the phone', !!await until(o, () => document.querySelector('[data-ls2-card="LI-E5"]') ? 1 : 0, null, 15000)); await o.ev(() => { const x = document.querySelector('[data-k="card:lsa24:LI-E5"]'); if (x) x.scrollIntoView({ block: 'center' }); }); await H.sleep(600); await shot(o, '10_phone_card24');
+ok('every button fits the phone and is big enough for a thumb', await fit(o, '[data-ls2-card="LI-E5"]') === 'ok', await fit(o, '[data-ls2-card="LI-E5"]'));
+await o.ev(() => window._gcLeadWatch.clear(['LEADIN-F6'])); await H.sleep(3500); ok('✕ Clear on Leads at risk: the same lead\'s 24-hour card goes too', !await vis(o, '[data-ls2-card="LI-F6"]') && await vis(o, '[data-ls2-card="LI-E5"]'));
+await click(o, '[data-ls2-card="LI-E5"] [data-ls2-to="' + PM + '"]'); await H.sleep(3500); ok('one tap sends it from the phone', (await crm(o, 'LEADIN-E5')).pm === 'Pat Sample', SENDS); await shot(o, '11_phone_sent');
+ok('owner phone: no pop-ups, no page errors', !o.dialogs.length && !o.errs.length, { d: o.dialogs, e: o.errs.slice(0, 3) }); await o.close();
 }
 console.log(bad ? bad + ' of ' + n + ' FAILED' : 'ALL PASSED ' + n); process.exit(bad ? 1 : 0);

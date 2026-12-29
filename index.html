@@ -294618,7 +294618,7 @@ function lrClear(ids, all){
   lrRepaint();
   return todo.reduce(function(p, l){ return p.then(function(){
     var r = riskOf(l), rec = { at: at, by: myName() || myEmail() || 'owner', byEmail: myEmail(), sig: C.clearSig(l), k: r ? r.k : '', all: !!all };
-    return lrSave(l.id, rec).then(function(ok){ if (ok === false) delete LR.clr[s(l.id)]; else out.push(s(l.id)); }, function(){ delete LR.clr[s(l.id)]; });
+    return lrSave(l.id, rec).then(function(ok){ if (ok === false) delete LR.clr[s(l.id)]; else { out.push(s(l.id)); try { if (W._gcLsaSend) W._gcLsaSend.gone24(l.id); } catch (e) {} /* patch LSASEND2: its 24-hour card goes too */ } }, function(){ delete LR.clr[s(l.id)]; });
   }); }, Promise.resolve()).then(function(){ LR.last = { at: at, all: !!all, cleared: out }; lrRepaint(); return LR.last; });
 }
 function lrDone(id, b){
@@ -356210,14 +356210,18 @@ function people(){
   return l.filter(forLsa).sort(function(a, b){ return (a.role === 'pm' ? 0 : 1) - (b.role === 'pm' ? 0 : 1) || loadN(a) - loadN(b) || (a.name < b.name ? -1 : 1); });
 }
 function forLsa(p){ return !!p && /^(pm|owner|admin)$/.test(s(p.role)); }   /* owner 12/17: an estimator gets no Google LSA leads */
-function loadN(p){ var n = low(p.name), e = low(p.email); return arr(W._crm && W._crm.leads).filter(function(l){ return !closed(l) && (low(l.pm || l.estimator || l.apm) === n || (e && (low(l.pmEmail) === e || low(l.estimatorEmail) === e))); }).length; }
+/* open leads per person, counted once a second at most (the lead page asks every 0.7 s, 🚨 Leads at risk once per row) */
+var LD = { at: 0, l: [], n: {} };
+function loadN(p){ var n = low(p.name), e = low(p.email), k = e + '|' + n;
+  if (Date.now() - LD.at > 1000) LD = { at: Date.now(), n: {}, l: arr(W._crm && W._crm.leads).filter(function(l){ return has(l) && !closed(l); }).map(function(l){ return [low(l.pm || l.estimator || l.apm), low(l.pmEmail), low(l.estimatorEmail)]; }) };
+  if (LD.n[k] == null) LD.n[k] = LD.l.filter(function(x){ return x[0] === n || (e && (x[1] === e || x[2] === e)); }).length; return LD.n[k]; }
 function firstOf(p, all){ var w = s(p.name).split(/\s+/), f = w[0]; return all.some(function(q){ return q !== p && s(q.name).split(/\s+/)[0] === f; }) && w[1] ? f + ' ' + w[1][0] + '.' : f; }
 
 /* ── 1. one tap ── */
 var S = {};   /* by inbox id: { busy, to, msg, sent: { sid, to, how, at, prev }, back } */
 function st(id){ id = ibId(id); return S[id] || (S[id] = {}); }
 var B = 'box-sizing:border-box;border-radius:10px;font:700 14px Inter,Arial,sans-serif;cursor:pointer;';
-var HOW = { sent: 'text sent', held: 'text waits for 7:00 AM', nocell: 'no cell on file', already: 'he was texted about it before', off: 'in the CRM only: his lead texts are off', optout: 'no text: his phone said STOP', paused: 'in the CRM only: staff texts are off' };
+var HOW = { sent: 'text sent', held: 'text waits for 7:00 AM', nocell: 'no cell on file', already: 'texted about it before', off: 'in the CRM only: lead texts are off for this person', optout: 'no text: this phone said STOP', paused: 'in the CRM only: staff texts are off' };
 function how(j){ return j.noCell ? HOW.nocell : HOW[j.sms] || s(j.say) || 'in the CRM'; }
 /* the job for this lead (LEADWATCH makes it when a person gives a lead to a PM) waits: while ↩ Undo is there, and on a lead without a number until
    the number is here or somebody marked it good — a caller nobody can call back is not a job yet */
@@ -356334,7 +356338,7 @@ function pagePhone(l){
   return '<div data-ls2-noph style="flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding-top:8px;border-top:1px solid #e5e7eb"><b style="flex:1 1 100%">' + (canSend() ? '📵 No phone number' + (n === 'mkt' && !has(l) ? ': with Marketing' : '') : 'No phone number yet') + '</b>' + phoneBox(id, l) + (n === 'mkt' && !has(l) && officeOnly() ? bt('data-ls2-badno', id, '✓ Marked bad: no phone number') : '') + '</div>';
 }
 function sig(l){ var id = ibId(l), z = st(id), p = obj(PH[id]); return [has(l), phoneOf(l), s(l.stage), noPh(id, l), canSend() ? 1 : 0, z.busy ? z.to : '', z.msg, z.sent ? z.sent.sid + (z.sent.undone || '') + (undoOk(z) ? 'u' : '') : '', PPL.list.length, sendable(l) ? people().map(loadN).join(',') : '', p.busy ? 1 : 0, p.msg].join('~'); }
-function repaint(id){
+function repaint(id){ LD.at = 0;
   try { if (W._gcLsaBar) W._gcLsaBar(); } catch (e) {} try { paintMenu(); } catch (e) {}
   try { if (W._gcLeadWatch && W._gcLeadWatch.paint) W._gcLeadWatch.paint(true); } catch (e) {}
   Array.prototype.forEach.call(D.querySelectorAll('[data-ls2-card]'), function(c){ if (!id || c.getAttribute('data-ls2-card') === ibId(id)) { var h = cardIn(ibId(c.getAttribute('data-ls2-card')), c.getAttribute('data-ls2-k')); c.innerHTML = h; } });
@@ -356392,7 +356396,7 @@ D.addEventListener('click', function(e){
 }, true);
 D.addEventListener('input', function(e){ var t = e.target, v = t && t.getAttribute && t.getAttribute('data-ls2-phin'); if (v) { PH[v] = Object.assign(PH[v] || {}, { v: t.value }); } }, true);
 D.addEventListener('keydown', function(e){ var v = e.key === 'Enter' && e.target && e.target.getAttribute && e.target.getAttribute('data-ls2-phin'); if (v) { e.preventDefault(); e.stopPropagation(); savePhone(v, e.target.value); } }, true);
-W._gcLsaSend = { strip: strip, go: go, undo: undo, menu: menu, sendable: sendable, hold: hold, forLsa: forLsa, hearBtn: hearBtn, hear: hear, au: au, heard: heard, phoneBox: phoneBox, pageTop: pageTop, pagePhone: pagePhone, sig: sig, linkOf: linkOf, mktCard: mktCard, card24: card24, isLsa: isLsa, noPh: noPh, state: function(id){ return S[ibId(id)] || null; } };
+W._gcLsaSend = { strip: strip, go: go, undo: undo, menu: menu, sendable: sendable, hold: hold, forLsa: forLsa, hearBtn: hearBtn, hear: hear, au: au, heard: heard, phoneBox: phoneBox, pageTop: pageTop, pagePhone: pagePhone, sig: sig, linkOf: linkOf, mktCard: mktCard, card24: card24, gone24: gone24, isLsa: isLsa, noPh: noPh, state: function(id){ return S[ibId(id)] || null; } };
 })();
 </script>
 <script id="gc-patch-leadvet">
