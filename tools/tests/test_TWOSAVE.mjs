@@ -1,19 +1,21 @@
 /* test_TWOSAVE.mjs <build dir> — two people save at the same time, in the real CRM page (SAVEFAULT and LISTRACE2). Made-up data only. The office (an admin on a
    desktop) and a PM on another desktop, one job. The upload of one waits half way while the other one saves: nothing either of them did may get lost.
    1 both add an RFI in the same moment, then the PM takes his own off again (marked as deleted, the CRM's way; patch JOBITEMS)   2 two ticks on two items; one is taken back   3 no signal: a tick, the coworker's newer
-   copy comes in first   4 the database answers with an error after the save landed   5 two people save a list of the second set (daily logs, payroll approvals) */
+   copy comes in first   4 the database answers with an error after the save landed   5 two people save a list of the second set (daily logs, payroll approvals)   7 no signal: a tick, he closes the page, the office saves the same job, he opens the page again */
 import path from 'path'; import { pathToFileURL } from 'url';
 const B = path.resolve(process.argv[2] || '.'), H = await import(pathToFileURL(path.join(B, 'tools/tests/lib/wN/harness_demo.mjs')).href);
 let good = 0, bad = 0; const ok = (c, t, x) => { if (c) good++; else bad++; console.log((c ? '  ✓ ' : '  ✗ FAIL ') + t + (c ? '' : '  ' + JSON.stringify(x === undefined ? null : x).slice(0, 2500))); };
 const at = new Date(Date.now() - 864e5).toISOString(), EM = Object.keys(H.ACCOUNTS), AD = EM.find(e => H.ACCOUNTS[e].role === 'admin'), PM = EM.find(e => H.ACCOUNTS[e].role === 'staff'), I = (id, x) => Object.assign({ id, n: id, subject: 'Question ' + id, status: 'open' }, x || {});
 H.resetCloud(); H.cset('users', [{ id: 'u1', name: 'Ada Admin', email: AD, role: 'Admin', active: true }, { id: 'u2', name: 'Pat Pm', email: PM, role: 'Project Manager', active: true }]);
 const J = n => ({ id: 'P' + n, name: 'Demo Job ' + n, client: 'Zed ' + n, address: n + '00 Demo St', status: 'active', pm: 'Pat Pm', pmEmail: PM, autoPO: 'T200' + n, rfis: [I('R1'), I('R2')], createdAt: at, updatedAt: at });
-H.cset('projects', [1, 2, 3, 4].map(J)); H.cset('logs', [{ id: 'L1', text: 'first', updatedAt: at }]); H.cset('gc_office_tasks', JSON.stringify([{ id: 'TD1', title: 'Call Demo', addedAt: at }])); H.cset('gc_payroll_approvals', [{ id: 'A1', status: 'waiting', updatedAt: at }]);
+H.cset('projects', [1, 2, 3, 4, 5].map(J)); H.cset('logs', [{ id: 'L1', text: 'first', updatedAt: at }]); H.cset('gc_office_tasks', JSON.stringify([{ id: 'TD1', title: 'Call Demo', addedAt: at }])); H.cset('gc_payroll_approvals', [{ id: 'A1', status: 'waiting', updatedAt: at }]);
 const job = n => (H.cget('projects') || []).find(x => x.id === 'P' + n) || {}, ids = n => (job(n).rfis || []).filter(r => !r.deleted).map(r => r.id).sort().join(), st = (n, id) => ((job(n).rfis || []).find(r => r.id === id) || {}).status;
 const until = async (f, s) => { for (let i = 0; i < s * 4; i++) { if (f()) return true; await H.sleep(250); } return false; };
 const open = async (name, em) => { const c = await H.computer(name, { build: B, viewport: { width: 1300, height: 850 } }); await H.signIn(c, em, 1000); await H.waitFor(c, () => (window._crm && window._crm.projects || []).length >= 4 && window._gcAut && window._gcxPatchJob, null, 90000); return c; };
 const ONLY = (process.env.ONLY || '').split(',').filter(Boolean), want = n => !ONLY.length || ONLY.includes(String(n));   /* ONLY=1,2: a part of it (a run has 7 minutes here) */
 const a = await open('office', AD), p = await open('pm', PM); await H.sleep(14000);
+/* SLOW=5: both computers five times slower, like an old phone */
+if (+process.env.SLOW) for (const c of [a, p]) { const z = await c.ctx.newCDPSession(c.page()); await z.send('Emulation.setCPUThrottlingRate', { rate: +process.env.SLOW }); }
 /* one save by a person on that computer: a real tap, then the job's own writer */
 const rfis = async (c, n, how, id) => { await c.page().mouse.click(650, 4); await c.ev(([n, how, id]) => window._gcAut.saveProject('P' + n, q => { const L = q.rfis || []; q.rfis = how === 'add' ? L.concat([{ id, n: id, subject: 'Question ' + id, status: 'open' }]) : how === 'off' ? L.map(x => x.id === id ? Object.assign({}, x, { deleted: true, deletedAt: new Date().toISOString() }) : x) : L.map(x => x.id === id ? Object.assign({}, x, { status: how }) : x); }), [n, how, id]); };
 const shows = (c, n, id, no) => H.waitFor(c, ([n, id, no]) => { const has = ((window._crm.projects.find(x => x.id === 'P' + n) || {}).rfis || []).some(r => r.id === id && !r.deleted); return no ? !has : has; }, [n, id, no], 60000);
@@ -55,5 +57,10 @@ console.log('6. the office to-do list: a tick, and the server puts a new one in 
   await p.page().mouse.click(650, 4); await p.ev(() => { const l = JSON.parse(localStorage.getItem('gc_office_tasks') || '[]'), t = l.find(x => x.id === 'TD1'), n = new Date().toISOString(); window.__had = !!t; if (t) { t.done = true; t.doneAt = t.updatedAt = n; } localStorage.setItem('gc_office_tasks', JSON.stringify(l)); window._gcOfficeTasksPush(); });
   const on = await until(() => gate && gate.hit, 60); H.cset('gc_office_tasks', JSON.stringify(T().concat([{ id: 'portal_9', title: 'Approve & send demo', addedAt: now() }]))); go(); await until(() => (T().find(x => x.id === 'TD1') || {}).done, 60); await H.sleep(2000);
   ok(on && (T().find(x => x.id === 'TD1') || {}).done && T().some(x => x.id === 'portal_9'), 'the tick and the server\'s new to-do are both there', { on, had: await p.ev(() => window.__had), l: T().map(x => [x.id, !!x.done]) }); } }
+if (want(7)) {
+console.log('7. no signal: a tick, the page is closed, the office saves the same job, the page is opened again');
+{ let off = true; await p.page().route(u => u.hostname === H.SBH, r => off ? r.abort('internetdisconnected') : r.fallback()); await p.ctx.setOffline(true); await rfis(p, 5, 'answered', 'R1'); await H.sleep(2500); await p.page().goto('about:blank').catch(() => {});
+  await rfis(a, 5, 'answered', 'R2'); ok(await until(() => st(5, 'R2') === 'answered', 60), 'the office\'s tick is in', job(5).rfis); await H.sleep(2000); off = false; await p.ctx.setOffline(false); await p.goto(); await H.waitFor(p, () => (window._crm && window._crm.projects || []).length >= 4, null, 60000);
+  ok(await until(() => st(5, 'R1') === 'answered', 75), 'opened again: his tick reaches the office', job(5).rfis); await H.sleep(8000); ok(st(5, 'R1') === 'answered' && st(5, 'R2') === 'answered', 'and both stay', job(5).rfis); } }
 ok(a.errs.length === 0 && p.errs.length === 0, 'no page errors', a.errs.concat(p.errs)); ok(!a.dialogs.length && !p.dialogs.length, 'no pop-up', a.dialogs.concat(p.dialogs));
 await a.close().catch(() => {}); await p.close().catch(() => {}); console.log('TWOSAVE ' + good + '/' + (good + bad)); process.exit(bad ? 1 : 0);
