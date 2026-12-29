@@ -182,22 +182,22 @@ ok(tb.rows[0].includes('Routing #') && tb.rows[1].includes(ACCT), 'bank columns 
 ok(A.csvCell('=HYPERLINK("x")') === '"\'=HYPERLINK(""x"")"', 'a formula in a name can never run in a spreadsheet');
 ok(t.fileName === 'PRGC1EPI.csv', 'the file name ADP expects (editable)', t.fileName);
 
-/* patch PAYFULL (owner 12/28): payroll Fridays (here Nov 27, Dec 11, Dec 24) */
+/* patch PAYREL (owner 12/28): the paydays are the 1st and the 15th (here Dec 31, Jan 15, Feb 1) */
 (await import('./lib/subpay_node.mjs')).nodeSubPay(BUILD);
 const crs = A.crsOf({ cutoffDay: 3, payDay: 5, weeksAfter: 0 });
-ok(A.weeklyPayDate('2026-12-09', crs) === '2026-12-11', 'entered Wednesday 12/9 → paid payroll Friday 12/11');
-ok(A.weeklyPayDate('2026-12-10', crs) === '2026-12-24', 'entered Thursday 12/10 → the next payroll Friday (Christmas: Thursday 12/24)');
+ok(A.weeklyPayDate('2027-01-13', crs) === '2027-01-15', 'entered Wednesday 1/13 → paid Friday 1/15');
+ok(A.weeklyPayDate('2027-01-14', crs) === '2027-02-01' && A.weeklyPayDate('2026-12-30', crs) === '2026-12-31', 'entered Thursday 1/14 → the next payday, Monday 2/1; Wednesday 12/30 → Thursday 12/31 (1/1 is a holiday)');
 const INV = [Object.assign({}, SUBINV, { id: 'W', recvDate: '2026-12-02' }), Object.assign({}, SUBINV, { id: 'T', recvDate: '2026-12-03' }),
   { id: 'B', type: 'sub', sub: 'Biweekly Demo Sub', amt: 800, status: 'approved', recvDate: '2026-12-02', payTerms: 'nextpayroll' },
   { id: 'M', type: 'sub', sub: 'Manual Demo Sub', amt: 50, status: 'approved', recvDate: '2026-12-01', payTerms: 'manual' },
-  { id: 'N', type: 'sub', sub: 'Net Demo Supply', amt: 75, status: 'approved', recvDate: '2026-11-05', payTerms: 'net30', payDate: '2026-12-11' },
+  { id: 'N', type: 'sub', sub: 'Net Demo Supply', amt: 75, status: 'approved', recvDate: '2026-11-05', payTerms: 'net30', payDate: '2026-12-31' },
   { id: 'U', type: 'sub', sub: 'Demo Roofing Sub LLC', amt: 10, status: 'pending', recvDate: '2026-12-01' }];
-let run = A.subRun('2026-12-04', INV, crs, cfg, '2026-12-01');
-ok(!run.lines.length && run.later.length === 5, 'Friday 12/4 is no payroll Friday: nothing is paid, every bill is on the later list', run);
-run = A.subRun('2026-12-11', INV, crs, cfg, '2026-12-01');
+let run = A.subRun('2026-12-24', INV, crs, cfg, '2026-12-01');
+ok(!run.lines.length && run.later.length === 5, 'Thursday 12/24 is no payday any more: nothing is paid, every bill is on the later list', run);
+run = A.subRun('2026-12-31', INV, crs, cfg, '2026-12-01');
 ok(run.held.map(x => x.id).join() === 'U' && run.held[0].waits && run.held[0].pm && run.manual.map(x => x.id).join() === 'M', 'unapproved stands apart with who has to say yes; a manual sub is never in a run', run);
-ok(run.lines.map(x => x.id).sort().join() === 'B,N,T,W', 'payroll Friday 12/11: both invoices, the "same as payroll" sub, and a Net 30 bill on its own date', run.lines.map(x => x.id));
-ok(A.subRunDate(INV[2], crs, cfg, '2026-12-01') === '2026-12-11', 'a "same as payroll" sub is paid on the payroll pay date');
+ok(run.lines.map(x => x.id).sort().join() === 'B,N,T,W', 'the 12/31 payday: both invoices, the "same as payroll" sub, and a Net 30 bill on its own date', run.lines.map(x => x.id));
+ok(A.subRunDate(INV[2], crs, cfg, '2026-12-01') === '2026-12-31', 'a "same as payroll" sub is paid on the payroll pay date');
 ok(A.schedOfTerms('') === 'weekly' && A.schedOfTerms('friday') === 'weekly' && A.schedOfTerms('nextpayroll') === 'payroll' && A.schedOfTerms('manual') === 'manual' && A.schedOfTerms('net30') === 'terms', 'schedules ride on the existing sub pay terms; a new sub (no terms) is weekly');
 
 out((fail ? 'FAILED ' : 'OK ') + pass + ' passed, ' + fail + ' failed');

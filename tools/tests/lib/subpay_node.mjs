@@ -1,4 +1,4 @@
-// subpay_node.mjs — the page's window._gcSubPay without a page (patch PAYFULL): the same rule file, a made-up calendar (paydays Dec 11, Dec 24, Jan 8, Jan 22 …)
+// subpay_node.mjs — the page's window._gcSubPay without a page (patch PAYFULL): the same rule file, a made-up calendar (patch PAYREL: Dec 31, Jan 15, Feb 1 …)
 import path from 'path'; import { createRequire } from 'module'; const require = createRequire(import.meta.url);
 export function nodeSubPay(R, set) {
   const SP = require(path.join(path.resolve(R), 'netlify/functions/_lib/subpay.js')), C = SP.cal(set || { payAnchorStart: '2026-12-10' }, {}), W = globalThis.window = globalThis.window || {}, t = iv => iv.payTerms || 'friday';

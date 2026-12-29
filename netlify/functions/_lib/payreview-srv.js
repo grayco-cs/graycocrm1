@@ -195,6 +195,7 @@ function clockWin(sc, per){ return per.old ? { from: per.start, clockFrom: '', t
 /* build the draft for a period (pure over the loaded data) */
 function buildDraft(L, per, iso){
   if (!per || !per.id || !per.start || !per.end) throw new Error('no pay period: ' + s(per && (per.needs || per.say)));   /* patch PAYREL */
+  if (!per.old && s(per.payday) < PR.FIRST_PAY) per = Object.assign({}, per, { old: true, perYear: 26 });   /* a payday of the time before: every two weeks, its own work week */
   const sc = PR.sched(L.settings), ctx = { sc: sc, per: per, win: clockWin(sc, per), queue: arr(L.queue), users: L.users, lists: L.lists, data: L.data, pays: L.pays, plans: L.plans, tba: L.tba, paidLog: L.paidLog, payplan: D.payplan(),
     runs: L.runs, tomb: L.tomb, classRate: L.classRate, today: PR_DAY(iso).day, nowMin: PR_DAY(iso).min };
   const profs = L.profiles.filter(function(p){ return p && p.active !== false && low(p.payType) !== 'owner_draw' && !PR.is1099(p); });   /* PAYBIWEEKLY: every 1099 (a day-rate 1099 too) is a vendor — never on the W-2 draft / ADP file */

@@ -5,14 +5,14 @@ import path from 'path'; import { page, world } from './lib/cutpage.mjs'; import
 const require = createRequire(import.meta.url), R = path.resolve(process.argv[2] || '.'), FN = R + '/netlify/functions/';
 let n = 0, bad = 0; const ok = (t, c, i) => { n++; if (!c) bad++; console.log((c ? '  ok   ' : '  FAIL ') + t + (c ? '' : '   ' + JSON.stringify(i))); };
 const SI = require(FN + '_lib/subinv.js'), PA = require(FN + 'portal-access.js')._subreview;
-/* patch PAYFULL (owner 12/28): payroll Fridays, every 2 weeks */
+/* patch PAYREL (owner 12/28): the paydays are the 1st and the 15th; a Thursday payday: in by 2 PM that Wednesday */
 const DATA = { payrollSettings: { payAnchorStart: '2026-12-10' }, gc_checkrun_settings: null }, CAL = SI.calOf(DATA);
-const W = [['2026-12-16', '2026-12-24', 'Christmas week'], ['2026-12-23', '2026-12-24', 'the Wednesday of Christmas week'], ['2026-12-24', '2027-01-08', 'Thursday: the next payroll Friday'], ['2026-12-30', '2027-01-08', 'the week between'], ['2027-01-07', '2027-01-22', 'after the cut-off']];
+const W = [['2026-12-16', '2026-12-31', 'Friday Jan 1 is a holiday'], ['2026-12-30', '2026-12-31', 'the Wednesday of New Year week'], ['2026-12-31', '2027-01-15', 'the payday itself: the next one'], ['2027-01-13', '2027-01-15', 'the Wednesday before'], ['2027-01-14', '2027-02-01', 'after the cut-off']];
 for (const [d, want, why] of W) {
   const r = SI.payDateFor(d, {}, CAL); ok('bill in on ' + d + ' → pays ' + want + ' (' + why + '), office side', r.payDate === want && r.ruleDate === want, r);
   const p = PA.payDateFor(d, DATA); ok('… and the sub portal says the same', p === want, p);
 }
-ok('the reason names the bank holiday', /bank holiday/.test(SI.payDateFor('2026-12-23', {}, CAL).rule), SI.payDateFor('2026-12-23', {}, CAL).rule); ok('a normal week says nothing about it', !/bank holiday/.test(SI.payDateFor('2026-12-30', {}, CAL).rule));
+ok('the reason names the bank holiday', /bank holiday/.test(SI.payDateFor('2026-12-23', {}, CAL).rule), SI.payDateFor('2026-12-23', {}, CAL).rule); ok('a normal week says nothing about it', !/bank holiday/.test(SI.payDateFor('2027-01-12', {}, CAL).rule));
 ok('a pay date typed by hand still wins', SI.payDateFor('2026-12-23', { payDateOverride: '2026-12-29' }, CAL).payDate === '2026-12-29');
 ok('a saved invoice dated Jan 1 by the old rule is read as Dec 31', SI.payDateOf({ payDate: '2027-01-01' }) === '2026-12-31', SI.payDateOf({ payDate: '2027-01-01' }));
 /* the page: "This Friday" and "Pay ASAP", pressed in New Year week, and the check run of Thursday Dec 31 */

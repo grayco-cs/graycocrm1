@@ -58,6 +58,7 @@ function centralAt(d, hour){ var t = ms(d) + (hour - 12 + 6) * 36e5; return new 
 function dayOf(v){
   if (typeof v === 'number') return isFinite(v) ? central(v).ymd : '';
   var t = s(v); if (/T\d\d:\d\d.*(Z|[+-]\d\d:?\d\d)$/i.test(t)) { var n = Date.parse(t); return isFinite(n) ? central(n).ymd : ''; }
+  var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t); if (m) return d10(m[3] + '-' + ('0' + m[1]).slice(-2) + '-' + ('0' + m[2]).slice(-2));   /* 01/04/2027, as an old screen saved it */
   return d10(t);
 }
 

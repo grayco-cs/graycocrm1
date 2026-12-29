@@ -9,7 +9,7 @@ import os from 'os';
 import path from 'path';
 import vm from 'vm';
 const require = createRequire(import.meta.url), here = path.dirname(fileURLToPath(import.meta.url));
-const FILE = process.env.PAYDAYS_JS || path.join(here, 'paydays.js'), R = require(FILE);
+const FILE = process.env.PAYDAYS_JS || path.join(here, '../../netlify/functions/_lib/paydays.js'), R = require(FILE);
 let ok = 0, bad = 0;
 const t = (n, c, x) => { if (c) ok++; else { bad++; console.log('FAIL ' + n + (x !== undefined ? '   got ' + JSON.stringify(x) : '')); } };
 const eq = (n, a, b) => t(n + ' = ' + JSON.stringify(b), JSON.stringify(a) === JSON.stringify(b), a);
@@ -169,7 +169,7 @@ const CT = (d, h, m = 0, sec = 0, x = 0) => { for (const o of [5, 6]) { const n 
 }
 /* 9. holidays and the clock change agree with the CRM and with the time zone tables */
 {
-  let P = null; try { P = require(path.join(process.env.LIBDIR || '/home/user/graycocrm1/.claude/worktrees/n28-payfull/netlify/functions/_lib', 'paydate.js')); } catch (e) { console.log('note: paydate.js not there, holidays not compared'); }
+  let P = null; try { P = require(path.join(process.env.LIBDIR || path.join(here, '../../netlify/functions/_lib'), 'paydate.js')); } catch (e) { console.log('note: paydate.js not there, holidays not compared'); }
   let n = 0; if (P) for (let d = '2026-01-01'; d <= '2035-12-31'; d = add(d, 1)) if (P.adjust(d) !== R.adjust(d) || P.holidayName(d) !== R.holidayName(d) || P.prevBizDay(d) !== R.prevBizDay(d)) n++;
   t('same holidays as paydate.js, 2026 to 2035', n === 0, n);
   const F = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }); let m = 0;
@@ -179,7 +179,7 @@ const CT = (d, h, m = 0, sec = 0, x = 0) => { for (const o of [5, 6]) { const n 
 /* 11. the split first week in the CRM's own clock reader (payexact.js) with patch_payexact_split.py, on a copy. Found by the check of 12/28: without it
    the overtime paid Dec 31 was taken back on Jan 15 (-$80), and days paid outside the CRM were paid again ($1,040 instead of $360) */
 {
-  const LIB = process.env.LIBDIR || '/home/user/graycocrm1/.claude/worktrees/n28-payfull/netlify/functions/_lib', dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pdx-')), copy = path.join(dir, 'payexact.js');
+  const LIB = process.env.LIBDIR || path.join(here, '../../netlify/functions/_lib'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pdx-')), copy = path.join(dir, 'payexact.js');
   if (!fs.existsSync(path.join(LIB, 'payexact.js'))) console.log('note: payexact.js not there'); else {
     fs.copyFileSync(path.join(LIB, 'payexact.js'), copy); const pt = spawnSync('python3', [path.join(here, 'patch_payexact_split.py'), copy], { encoding: 'utf8' }); t('the patch fits payexact.js', pt.status === 0, pt.stdout + pt.stderr);
     const X = require(copy), sc = S('2026-12-23'), prof = { userId: 'u1', name: 'Test Person', payType: 'hourly', hourlyRate: 20 };
