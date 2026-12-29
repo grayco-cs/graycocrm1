@@ -179,15 +179,15 @@ function campaignBodyFor(rec, c){
 
 /* patch MKTEITHER: the card of a post or a week — made here only, for a new card and again after somebody changed the words or the picture on it.
    retryCard: the card of a post that did not go out (its title says so) */
-async function postCard(kind, rec, doc, projects, retryCard){
+async function postCard(kind, rec, doc, projects, retryCard, lax){
   let title, to, subject, html; const meta = {};
   const weekPosts = kind === 'soc_week' ? arr(rec.postIds).map(function(x){ return get(doc, 'posts', x); }).filter(Boolean) : [];
   if (kind === 'soc_week') {   /* patch SOC: the week — three posts, one approval */
-    const a = await soc().weekApproval(rec, doc); if (a.error) return { error: a.error };
+    const a = await soc().weekApproval(rec, doc, lax); if (a.error) return { error: a.error };
     title = a.title; to = a.to; subject = a.subject; html = a.html; meta.posts = a.meta.posts;
   } else {
     const pr = C.guard(rec.caption, rec.jobAddresses || []).concat(SC().postProblems(rec));   /* patch SOC: every platform's version */
-    if (pr.length && !retryCard) return { error: pr.map(function(p){ return p.l; }).join(' ') };
+    if (pr.length && !retryCard && !lax) return { error: pr.map(function(p){ return p.l; }).join(' ') };
     const img = rec.photoRef ? await signRef(rec.photoRef, 7 * 86400) : '';
     const nets = arr(rec.networks).map(function(v){ const n0 = C.NETWORKS.find(function(x){ return x.v === v; }); return n0 ? n0.l : v; }).join(' · ');
     title = (rec.holiday ? '📣 ' + s(rec.title) + ' post' : '📣 Marketing — social post (' + (nets || 'no network') + ')') + (rec.scheduleAt ? ' · ' + C.ctLabel(rec.scheduleAt) : '');
@@ -197,9 +197,9 @@ async function postCard(kind, rec, doc, projects, retryCard){
     if (rec.versions) html += SC().PLATS.filter(function(x){ return rec.versions[x.v] && arr(rec.networks).indexOf(x.v) >= 0; }).map(function(x){ return '<div style="margin-top:8px"><b>' + C.esc(x.ic + ' ' + x.l) + '</b><br>' + C.esc(SC().captionFor(x.v, rec.versions[x.v])).replace(/\n/g, '<br>') + '</div>'; }).join('');   /* patch SOC */
   }
   const flags = SC().flagsOf(kind, rec, SC().stageCfg(cfg(doc)), { posts: weekPosts });
-  meta.view = await PO().view(kind === 'soc_week' ? weekPosts : [rec], doc, projects, flags);
+  meta.view = await PO().view(kind === 'soc_week' ? weekPosts : [rec], doc, projects, flags, kind === 'soc_week');
   if (retryCard) { title = ''; to = ''; }
-  else if (flags.length && !rec.holiday) title += ' ⚑ ' + flags.map(function(f){ return SC().FLAG_L[f] || f; }).join(', ');
+  /* patch POSTCARDS: no flag names in the title ("a new template" says nothing to the person who approves); what matters is one line under the post */
   return { title: title, to: to, subject: subject, html: html, meta: meta, flags: flags };
 }
 function PO(){ return require('./mktpost.js'); }   /* patch MKTEITHER: the one set of rules for marketing posts */
@@ -214,6 +214,7 @@ async function queueForApproval(body, who, core){
   const doc = await readDoc(); const rec0 = get(doc, coll, id), rec = rec0 ? Object.assign({}, rec0, { reviewLink: s(cfg(doc).reviewLink) }) : null;
   if (!rec) return { status: 404, out: { ok: false, retry: true, error: 'That draft is not in the cloud yet — try again in a few seconds.' } };
   if (/^(waiting|approved|sending|sent|posting|posted|applied|paid)$/.test(s(rec[stKey(coll)])) && !body.again) return { status: 200, out: { ok: true, already: rec[stKey(coll)], id: rec.apprId } };
+  if (kind === 'social_post' && s(rec.socWeek)) { const wk = get(doc, 'socweeks', s(rec.socWeek)); if (wk && s(wk.status) === 'waiting' && arr(wk.postIds).indexOf(id) >= 0) return { status: 200, out: { ok: true, already: 'waiting', id: wk.apprId, week: true } }; }   /* patch POSTCARDS: it is on the card of its week, not on a second one */
   const n = (+rec.submits || 0) + 1, qid = 'appr_mkt_' + id + '_' + n;
   let title, to, subject, html, meta = { recId: id, coll: coll, by: low(who && who.email) };
   if (PO().isPost(kind)) {   /* patch MKTEITHER */

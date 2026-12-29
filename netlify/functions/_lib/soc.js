@@ -369,10 +369,10 @@ async function readapt(id){
 }
 
 /* ── the approval of a week (one item, three posts) ── */
-async function weekApproval(rec, doc){
+async function weekApproval(rec, doc, lax){   /* lax (patch POSTCARDS): the card is made anyway; the post that must be changed says so itself */
   const posts = arr(rec.postIds).map(function(id){ return M()._get(doc, 'posts', id); }).filter(Boolean);
   const bad = []; posts.forEach(function(p){ SC.postProblems(p).forEach(function(x){ bad.push(s(p.socDay) + ' ' + x.l); }); });
-  if (bad.length) return { error: bad.slice(0, 3).join(' ') };
+  if (bad.length && !lax) return { error: bad.slice(0, 3).join(' ') };
   let html = '<p><b>The week of ' + C.esc(rec.week) + '</b> — 3 posts, each written for every platform. Approving approves all three; each one posts on its day (platforms not connected become a Ready-to-post pack on the To-Do).</p>';
   for (const p of posts) {
     const img = p.photoRef ? await M().signRef(p.photoRef, 7 * 86400) : '';
@@ -380,11 +380,13 @@ async function weekApproval(rec, doc){
       (img ? '<img src="' + C.esc(img) + '" alt="" style="max-width:100%;border-radius:8px;display:block;margin:8px 0">' : '') +
       arr(p.networks).map(function(n){ const pl = SC.plat(n); const v = (p.versions || {})[n]; if (!v) return ''; return '<div style="margin:6px 0"><b>' + C.esc(pl ? pl.ic + ' ' + pl.l : n) + '</b>' + (v.hook ? '<div><i>Hook:</i> ' + C.esc(v.hook) + '</div>' : '') + '<div>' + C.esc(SC.captionFor(n, v)).replace(/\n/g, '<br>') + '</div></div>'; }).join('') + '</div>';
   }
-  return { title: '📣 Marketing — the week of ' + rec.week + ': 3 posts (' + posts.map(function(p){ return s(p.socDay); }).join(' / ') + ')', to: posts.length + ' posts × ' + arr((posts[0] || {}).networks).length + ' platforms', subject: 'Social posts — week of ' + rec.week, html: html, meta: { posts: posts.length } };
+  const mo = new Date(rec.week + 'T12:00:00Z').toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }), nets = arr((posts[0] || {}).networks).map(function(n){ const pl = SC.plat(n); return pl ? pl.l : n; });
+  return { title: '📣 ' + posts.length + (posts.length === 1 ? ' post' : ' posts') + ' for the week of ' + mo, to: nets.join(' · '), subject: 'Posts for the week of ' + mo, html: html, meta: { posts: posts.length } };
 }
 function afterWeekApproved(d, rec, by){
-  const ch = [];
-  arr(rec.postIds).forEach(function(id){ const p = M()._get(d, 'posts', id); if (!p || !/^(draft|waiting|rejected)$/.test(s(p.status) || 'draft')) return; p.status = 'approved'; p.approvedBy = s(by.by) || 'admin'; p.approvedEmail = s(by.email); p.approvedAt = nowIso(); p.apprId = s(by.apprId); p.weekApproved = true; ch.push(['posts', id]); });
+  /* patch POSTCARDS: only the posts still open (never one that was left out); one whose time has passed gets the next open time, so nothing jumps out at the yes */
+  const ch = [], PO = require('./mktpost.js'), l = arr(rec.postIds).map(function(id){ return M()._get(d, 'posts', id); }).filter(Boolean), nx = PO.nextTimes(l, M()._recs(d, 'posts'), M()._cfg(d).trendTimes, nowFn());
+  PO.openOf(l).forEach(function(p){ if (nx[s(p.id)]) { p.movedFrom = p.scheduleAt; p.scheduleAt = nx[s(p.id)]; p.netAt = null; } PO.yes(p, by, by.apprId); ch.push(['posts', p.id]); });
   return ch;
 }
 
@@ -513,5 +515,5 @@ async function scheduled(o){
 }
 
 module.exports = { setStage, stageHint, digestHtml, scheduled, status, authUrl, callback, forget, tokens, publishTo, insights, adapt, planWeek, swapPost, readapt, weekApproval, afterWeekApproved, captionsFor, readyTodo,
-  sweepPassed, tooLate, listingsSync, mediaToken, readMediaToken, mondayOf, slotsFor, candidates, VTOOL, redirectUri, TK,
+  sweepPassed, tooLate, isHoliday, listingsSync, mediaToken, readMediaToken, mondayOf, slotsFor, candidates, VTOOL, redirectUri, TK,
   _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; } };

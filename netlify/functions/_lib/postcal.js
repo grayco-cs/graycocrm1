@@ -249,6 +249,9 @@ function late(d, r, now){
   for (let i = 0; i < 14; i++) { const x = slot({ id: r.id, day: DP.addDays(DP.dayOf(now), i), networks: r.networks, posts: M()._recs(d, 'posts'), trend: M()._cfg(d).trendTimes, now: now }); if (x.ok) { r.scheduleAt = x.scheduleAt; r.netAt = x.netAt; r.whyAt = x.whyAt; return true; } }
   return false;
 }
+/* patch POSTCARDS: the next open time for a post whose day has passed: the same rule (by day, 3 hours from every other post), from today on, never on
+   a day with a holiday post → { scheduleAt } or null */
+function nextFree(o){ for (let i = 0; i < 21; i++) { const day = DP.addDays(DP.dayOf(o.now), i); if (require('./soc.js').isHoliday(Date.parse(day + 'T12:00:00Z'))) continue; const x = slot({ id: o.id, day: day, networks: o.networks, posts: o.posts, trend: o.trend, now: o.now }); if (x.ok) return x; } return null; }
 /* the networks of a calendar post whose own time has come and that were not tried yet (null: not a calendar post with its own times) */
 function dueNets(p, now){ if (!p.cal) return null; const n = netAt(p), r = p.results || {}; return arr(p.networks).filter(function(k){ return !r[k] && (!n || !n[k] || ms(n[k]) <= now); }); }
 /* another post went out less than 3 hours ago (only asked before the first network of a calendar post) */
@@ -261,4 +264,4 @@ async function op(name, body, who, role, o){
   if (name === 'cal_undo') return undo(body, who, role, o); if (name === 'cal_edit') return edit(body, who, role, o);
   return R(400, { ok: false, error: 'Unknown op' });
 }
-module.exports = { op: op, slot: slot, ownBest: ownBest, bestHour: bestHour, movable: movable, netAt: netAt, timesOf: timesOf, dueNets: dueNets, tooSoon: tooSoon, late: late, nowOk: nowOk, pictureFor: pictureFor, pics: pics, USUAL: USUAL, WHY: WHY, NETL: NETL, GAP: GAP, _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; } };
+module.exports = { op: op, slot: slot, ownBest: ownBest, bestHour: bestHour, movable: movable, netAt: netAt, timesOf: timesOf, dueNets: dueNets, tooSoon: tooSoon, late: late, nextFree: nextFree, nowOk: nowOk, pictureFor: pictureFor, pics: pics, USUAL: USUAL, WHY: WHY, NETL: NETL, GAP: GAP, _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; } };
