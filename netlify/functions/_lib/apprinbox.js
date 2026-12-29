@@ -67,12 +67,14 @@ const D = {
     if (!r || !r.ok) return [];
     const rows = await r.json().catch(function(){ return []; }); return Array.isArray(rows) ? rows : [];
   },
-  approval: async function(body, who){ const P = require('../portal.js')._core; const a = await P.approvalAction(body, who); try { await P.apprAfter(body, a); } catch (e) {} return a; },
+  approval: async function(body, who, see){ const P = require('../portal.js')._core; const a = await P.approvalAction(body, who, see); try { await P.apprAfter(body, a); } catch (e) {} return a; },
   ruleSend: function(id, ro){ return C().ruleSendOne(id, ro); },
   paused: async function(){ try { return !!(await C().autoPaused()); } catch (e) { return true; } },
   audit: function(rec){ return require('./apprping.js').audit(rec); }
 };
 
+function SEE(){ return require('./apprsee.js'); }   /* patch APPRSAFE */
+async function rolesDoc(){ try { return ((await D.kvRead(['gc_roles'])) || {}).gc_roles; } catch (e) { return undefined; } }   /* a role an admin made works like its base role */
 /* ── the viewer's role (by role text, never by name) ── */
 function roleOf(who, user){
   if (who && who.admin) return 'admin';
@@ -269,7 +271,9 @@ async function inbox(who, opts){
   if (!user && g.users) user = arr(g.users).find(function(u){ return u && low(u.email) === me; }) || null;
   const role = roleOf(who, user);
   const seen = {}, mine = [];
-  arr((g.all || g.box || {})[me]).forEach(function(it){ const c = toCard(it, now, role); if (seen[c.key]) return; seen[c.key] = 1; mine.push(c); });
+  /* patch APPRSAFE: no amount for a role that sees no money (_lib/apprsee.js; no people list = no amount) */
+  const V = await SEE().viewer(who, { users: arr((g.data && g.data.users) || g.users), projects: g.data && g.data.projects, gc_roles: await rolesDoc() }), blind = !V.price && role !== 'admin';
+  arr((g.all || g.box || {})[me]).forEach(function(it){ if (blind) it = SEE().line(it); const c = toCard(it, now, role); if (seen[c.key]) return; seen[c.key] = 1; mine.push(c); });
   let all = null;
   if (role === 'admin' && opts.all) {
     all = []; const s2 = {};
@@ -278,6 +282,7 @@ async function inbox(who, opts){
   const order = function(a, b){ const r = { high: 0, medium: 1, low: 2 }; return (r[a.risk] - r[b.risk]) || s(b.createdAt).localeCompare(s(a.createdAt)); };
   mine.sort(order); if (all) all.sort(order);
   const low0 = mine.filter(function(c){ return c.batchable; });
+  if (blind) mine.forEach(function(c){ delete c.amount; });
   return { ok: true, role: role, roleLabel: ROLE_LABEL[role], me: me, cards: mine, all: all, counts: { total: mine.length, high: mine.filter(function(c){ return c.risk === 'high'; }).length, medium: mine.filter(function(c){ return c.risk === 'medium'; }).length, low: mine.filter(function(c){ return c.risk === 'low'; }).length, batch: low0.length }, now: new Date(now).toISOString() };
 }
 const ROLE_LABEL = { admin: 'Owner / Admin', office: 'Office', pm: 'Project Manager', apm: 'Assistant PM', estsup: 'Estimator / Superintendent', marketing: 'Marketing', crew: 'Crew', sub: 'Sub' };
@@ -295,8 +300,10 @@ async function act(who, body, opts){
   if (c.src === 'ap2') {
     const id = key.slice(4), b = { op: op === 'nosend' ? 'record' : op, id: id, device: clip(body.device, 60) || 'inbox', reason: clip(body.reason, 300) || undefined };
     if (op === 'reject' && !b.reason) b.reason = 'Not approved in the Approvals inbox';
-    const a = await D.approval(b, who);
-    return { status: a.status || 200, out: Object.assign({ key: key }, a.out || {}) };
+    /* patch APPRSAFE: the same rule as the ✅ Approvals door, before and after */
+    let V = null; if (ib.role !== 'admin') { let d = {}; try { d = await D.kvRead(['users', 'projects', 'leads', 'gc_roles']) || {}; } catch (e) { d = {}; } V = await SEE().viewer(who, d); }
+    const a = await D.approval(b, who, V);
+    return { status: a.status || 200, out: Object.assign({ key: key }, V ? SEE().answer(a.out || {}, V) : a.out || {}) };
   }
   /* a generic card: record the decision; its own code runs (handler) or reads cardStatus() */
   const at = new Date(D.now()).toISOString(), by = s(who.name) || low(who.email), dec = op === 'approve' ? 'approved' : op === 'reject' ? 'rejected' : op === 'hold' ? 'held' : 'approved';

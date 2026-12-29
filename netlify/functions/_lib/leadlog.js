@@ -145,7 +145,7 @@ async function notify(lead, e){
   to = Array.from(new Set(to)).slice(0, 6);
   if (!to.length) return { ok: false };
   const nm = s(lead.client || lead.contactName || lead.name || lead.title || 'the lead').slice(0, 60);
-  return _D.push(to, { title: '✉️ Reply from ' + nm, body: (s(e.subject) ? s(e.subject).slice(0, 80) + ' — ' : '') + s(e.text).replace(/\s+/g, ' ').slice(0, 120), tag: 'leadmail-' + tok(lead.id), url: '/?lead=' + encodeURIComponent(s(lead.id)) });
+  return _D.push(to, { title: '✉️ Reply from ' + nm, body: (s(e.subject) ? s(e.subject).slice(0, 80) + ' — ' : '') + s(e.text).replace(/\s+/g, ' ').slice(0, 120), tag: 'leadmail-' + tok(lead.id), url: '/#leads&lead=' + encodeURIComponent(s(lead.id)) });
 }
 async function unfiled(){ try { return arr(await _D.kvGet(UNFILED)).slice(-100).reverse(); } catch (e) { return []; } }
 

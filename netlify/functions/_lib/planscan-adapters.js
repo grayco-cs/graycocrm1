@@ -66,7 +66,10 @@ async function civicclerk(src, place, ctx){
   const c = s(src.client), api = 'https://' + c + '.api.civicclerk.com/v1';
   const r = await ctx.get(api + "/Events?$filter=startDateTime+ge+" + ctx.from + "T00:00:00Z+and+startDateTime+le+" + ctx.to + "T23:59:59Z&$orderby=startDateTime+desc&$top=50", { json: true });
   if (!r.json || !Array.isArray(r.json.value)) throw new Error('CivicClerk answered ' + (r.status || 'nothing'));
-  return civicclerkDocs(r.json.value, c);
+  /* NEARPLAN: it answers 15 meetings a page (newest first), so a full calendar hid every meeting that already has papers: the next pages too */
+  let all = r.json.value, next = s(r.json['@odata.nextLink']);
+  for (let n = 0; next && n < 6; n++) { if (next.indexOf('https://' + c + '.api.civicclerk.com/') !== 0) break; const g = await ctx.get(next, { json: true }); if (!g.json || !Array.isArray(g.json.value)) break; all = all.concat(g.json.value); next = s(g.json['@odata.nextLink']); }
+  return civicclerkDocs(all, c);
 }
 function civicclerkDocs(events, c){
   const docs = [];
@@ -127,7 +130,7 @@ function agendaCenterDocs(html, base){
   }
   return docs;
 }
-function bodyFromTitle(t){ const m = /(planning commission|planning (and|&) zoning|board of (zoning )?(adjustment|appeals)|design review[\w ]*|city council|board of (mayor and )?aldermen|county commission|quorum court|historic zoning commission)/i.exec(s(t)); return m ? m[1].replace(/\b\w/g, c => c.toUpperCase()) : ''; }
+function bodyFromTitle(t){ const m = /(planning commission|planning (and|&) zoning|industrial development board|board of (zoning )?(adjustment|appeals)|design review[\w ]*|city council|board of (mayor and )?aldermen|county commission|quorum court|historic zoning commission)/i.exec(s(t)); return m ? m[1].replace(/\b\w/g, c => c.toUpperCase()) : ''; }
 
 /* ── Granicus (the publisher's RSS) ── */
 async function granicus(src, place, ctx){
@@ -152,10 +155,43 @@ async function page(src, place, ctx){
   const url = src.platform === 'municode' ? 'https://' + s(src.client) + '.municodemeetings.com/' : s(src.url);
   const r = await ctx.get(url);
   if (r.status !== 200) throw new Error('The page answered ' + (r.status || 'nothing'));
-  return pageDocs(r.text, url).filter(d => inWindow(d.date, ctx));
+  return pageDocs(r.text, url, src.body).filter(d => inWindow(d.date, ctx));
 }
-function pageDocs(html, base){
+/* NEARPLAN: CivicPlus Archive Center (Bartlett): one <select> per kind of paper; an item says only its month, so its meeting day is read
+   from the paper itself */
+async function archive(src, place, ctx){
+  const r = await ctx.get(src.url); if (r.status !== 200) throw new Error('The Archive Center answered ' + (r.status || 'nothing'));
+  return archiveDocs(r.text, src.url, ctx);
+}
+function archiveDocs(html, base, ctx){
+  const docs = [], from = s(ctx.from).slice(0, 7), to = s(ctx.to).slice(0, 7);
+  s(html).replace(/<select\b[\s\S]*?<\/select>/gi, (sel, at) => {
+    const head = htmlText(s(html).slice(Math.max(0, at - 700), at)).split('\n').map(x => x.trim()).filter(Boolean).pop() || '', m = /(?:^|\s)([A-Z][A-Za-z &]+?) (Agendas|Minutes):?$/.exec(head); if (!m) return sel;
+    const body = bodyFromTitle(m[1]) || (/((?:Industrial Development|Design Review|Historic Preservation) (?:Board|Commission))/.exec(m[1]) || [])[1] || ''; if (!body || /historic/i.test(body) || !bodyOk(body)) return sel;
+    const kind = m[2] === 'Minutes' ? 'minutes' : 'agenda'; let n = 0;
+    sel.replace(/<option[^>]*value="1_0_0_(\d+)"[^>]*>([^<]*)/gi, (o, id, t) => { const w = /(January|February|March|April|May|June|July|August|September|October|November|December)[^0-9]*(20\d\d)/i.exec(t); if (!w || n >= 3) return o; const mo = w[2] + '-' + ('0' + MON[low(w[1]).slice(0, 3)]).slice(-2);
+      if (mo < from || mo > to) return o; n++; const u = abs('/ArchiveCenter/ViewFile/Item/' + id, base); docs.push({ id: 'ar:' + id, body, date: '', month: mo, kind, title: clip(htmlText(t), 120), url: u, fetch: u }); return o; });
+    return sel;
+  });
+  return docs;
+}
+/* NEARPLAN: a list of meetings, each on its own page with its papers (Munford) */
+async function meetings(src, place, ctx){
+  const url = s(src.url).replace('{Y}', s(ctx.year) || s(ctx.to).slice(0, 4)), r = await ctx.get(url); if (r.status !== 200) throw new Error('The page answered ' + (r.status || 'nothing'));
+  const list = [], seen = {}; s(r.text).replace(/<a\b[^>]*href\s*=\s*["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi, (m, h, t) => { const x = htmlText(t), d = dateIn(x), u = abs(h, url), b = bodyFromTitle(x); if (d && b && bodyOk(b) && inWindow(d, ctx) && !seen[u] && new URL(u).host === new URL(url).host) { seen[u] = 1; list.push({ u, d, b, x }); } return m; });
+  const docs = [];
+  for (const it of list.slice(0, 4)) { const g = await ctx.get(it.u); if (g.status !== 200) continue; meetingDocs(g.text, it).forEach(d => docs.push(d)); }
+  return docs;
+}
+function meetingDocs(html, it){
+  const docs = []; s(html).replace(/<a\b[^>]*href\s*=\s*["']([^"']+\.pdf)["'][^>]*>/gi, (m, h) => { const u = abs(h, it.u), k = /minutes/i.test(h) ? 'minutes' : /agenda|packet/i.test(h) ? 'agenda' : ''; if (k && !docs.some(d => d.fetch === u)) docs.push({ id: 'mt:' + u, body: it.b, date: it.d, kind: k, title: clip(it.x + (k === 'minutes' ? ' (minutes)' : ''), 120), url: it.u, fetch: u }); return m; });
+  return docs;
+}
+/* "Nov 11 – Planning Commission Agenda" with the year only in its address (…/uploads/2026/10/…) */
+function yearlessDate(text, url){ const m = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)[a-z]*\.?\s+(\d{1,2})\b/i.exec(s(text)), y = /\/(20\d\d)\/(\d\d)\//.exec(s(url)); if (!m || !y) return ''; const mo = MON[low(m[1]).slice(0, 3)]; return (+y[1] + (mo < +y[2] - 6 ? 1 : 0)) + '-' + ('0' + mo).slice(-2) + '-' + ('0' + m[2]).slice(-2); }
+function pageDocs(html, base, body0){
   const H = s(html), docs = [], seen = {};
+  const bh = /<base\b[^>]*href\s*=\s*["']([^"']+)["']/i.exec(H); if (bh) base = abs(bh[1], base) || base;   /* NEARPLAN: Tipton County's page says its links start at the site's front door */
   const re = /<a\b[^>]*href\s*=\s*["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi; let m;
   while ((m = re.exec(H)) && docs.length < 80) {
     const url = abs(m[1], base), text = htmlText(m[2]);
@@ -165,8 +201,9 @@ function pageDocs(html, base){
     const near = htmlText(H.slice(Math.max(0, m.index - 400), m.index + m[0].length + 100));
     const what = text + ' ' + decodeURIComponent(url.split('/').pop() || '');
     if (!/agenda|minutes|packet/i.test(what) && !(/^\s*(download|view|pdf|here|click here|open)?\s*$/i.test(text) && /agenda|minutes|packet/i.test(near.slice(-200)))) continue;   /* the link itself says agenda / minutes (or is a bare "Download" next to one) */
-    const date = dateIn(what) || dateIn(decodeURIComponent(url)) || dateIn(near.slice(-300));
-    const body = bodyFromTitle(what) || bodyFromTitle(near) || 'Agenda';
+    const row = body0 ? (htmlText(H.slice(Math.max(0, m.index - 400), m.index)).match(/\d{1,2}\/\d{1,2}\/20\d\d/g) || []).pop() : '';   /* NEARPLAN: Covington: the meeting day stands before its AGENDA link */
+    const date = dateIn(what) || (row ? dateIn(row) : '') || dateIn(decodeURIComponent(url)) || yearlessDate(text, url) || dateIn(near.slice(-300));
+    const body = bodyFromTitle(what) || s(body0) || bodyFromTitle(near) || 'Agenda';
     if (!bodyOk(body)) continue;
     seen[url] = 1;
     docs.push({ id: 'pg:' + url, body, date, kind: /minutes/i.test(what) ? 'minutes' : 'agenda', title: clip(text || body, 120), url, fetch: url });
@@ -174,9 +211,13 @@ function pageDocs(html, base){
   return docs;
 }
 
-const BY = { legistar, civicclerk, primegov, agendacenter, granicus, municode: page, page };
+const BY = { legistar, civicclerk, primegov, agendacenter, granicus, municode: page, page, archive, meetings };
 async function list(src, place, ctx){
   const f = BY[s(src.platform)]; if (!f) throw new Error((PS.PLATFORMS[s(src.platform)] || s(src.platform) || 'This platform') + ' is not read yet');
-  return f(src, place, ctx);
+  if (!arr(src.also).length) return f(src, place, ctx);
+  /* NEARPLAN: several pages for one place (planning commission + zoning appeals …): one that fails does not stop the others */
+  let docs = [], ok = 0, err = null;
+  for (const x of [src].concat(arr(src.also))) { try { docs = docs.concat(await BY[s(x.platform)](x, place, ctx)); ok++; } catch (e) { err = err || e; } }
+  if (!ok) throw err; const seen = {}; docs = docs.filter(d => !seen[d.fetch || d.id] && (seen[d.fetch || d.id] = 1)); if (err) docs.warn = 'one of its pages: ' + s(err.message); return docs;
 }
-module.exports = { list, legistarDoc, civicclerkDocs, primegovDocs, agendaCenterDocs, granicusDocs, pageDocs, htmlText, dateIn, bodyOk, bodyFromTitle, BY };
+module.exports = { list, legistarDoc, civicclerkDocs, primegovDocs, agendaCenterDocs, granicusDocs, pageDocs, archiveDocs, meetingDocs, yearlessDate, htmlText, dateIn, bodyOk, bodyFromTitle, BY };

@@ -294,11 +294,11 @@ function sendLink(subId, btn){
   api({ action: 's-link-send', subId: subId }).then(function(r){ if (btn) btn.disabled = false; toast(r.ok ? 'Portal link e-mailed to ' + sb.email : (r.data.error || 'Not sent'), !r.ok); checkLink(subId, true); });
 }
 function copyLink(subId){
-  var h = H();
+  var h = H(), why = '';
   api({ action: 's-link', subId: subId }).then(function(r){
     if (r.ok && r.data.url) return r.data.url;
-    return api({ action: 's-link', subId: subId, op: 'create' }).then(function(x){ return x.ok ? x.data.url : ''; });
-  }).then(function(u){ if (!u) return toast('Could not make the link.', true); if (h && h.copy) h.copy(u); LINKS[subId] = null; checkLink(subId, true); });
+    return api({ action: 's-link', subId: subId, op: 'create' }).then(function(x){ why = s(x.data && x.data.error); return x.ok ? x.data.url : ''; });
+  }).then(function(u){ if (!u) return toast(why || 'Could not make the link.', true);   /* patch SUBLINKSAY: the reason */ if (h && h.copy) h.copy(u); LINKS[subId] = null; checkLink(subId, true); });
 }
 var LAST_PREVIEW = null;
 function openPreview(body, label){

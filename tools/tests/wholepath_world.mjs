@@ -28,11 +28,11 @@ export const P = { owner: ['olive.owner@grayco-cs.com', 'Olive Owner', 'Admin', 
 for (const k of Object.keys(H.ACCOUNTS)) delete H.ACCOUNTS[k];
 for (const [k, v] of Object.entries(P)) H.ACCOUNTS[v[0]] = { id: 'u-' + k, name: v[1], role: v[3], profile: v[4] === 'senior_insurance_pm' ? 'insurance' : v[4] };
 export const MAILS = P, STAFF = Object.entries(P).map(([k, v], i) => ({ email: v[0], name: v[1], role: v[3], profile: v[4], active: true, phone: '90155501' + (10 + i) })).map(r => r.email === P.ipm[0] ? Object.assign(r, { profile: 'insurance', position_id: 'senior_insurance_pm' }) : r);   /* as Team roles saves the position */
-const USERS = () => Object.entries(P).map(([k, v], i) => Object.assign({ id: 'u-' + k, name: v[1], email: v[0], role: k === 'ipm' ? 'Insurance' : v[2], title: v[2], phone: '90155501' + (10 + i), workPhone: '90155501' + (10 + i), active: true, created: '2026-01-05' }, k === 'owner' ? { payType: 'owner' } : k === 'pm' || k === 'pm2' ? { payType: 'salary_commission', payRate: 60000 } : { payType: 'salary' }));
+const USERS = () => Object.entries(P).map(([k, v], i) => Object.assign({ id: 'u-' + k, name: v[1], email: v[0], role: k === 'ipm' ? 'Insurance' : v[2], title: v[2], phone: '90155501' + (10 + i), workPhone: '90155501' + (10 + i), active: true, created: '2026-01-05' }, k === 'ipm' ? { positionId: 'senior_insurance_pm' } : {} /* as Team & positions writes it */, k === 'owner' ? { payType: 'owner' } : k === 'pm' || k === 'pm2' ? { payType: 'salary_commission', payRate: 60000 } : { payType: 'salary' }));
 
 /* ── the servers' side ── */
 export const SENT = [], EXT = [], INBOX = {}; let VIA = '';
-const bridge = B.installBridge({ build: BUILD, cloud: H.cloud, accounts: H.ACCOUNTS, staffRows: STAFF });
+export const bridge = B.installBridge({ build: BUILD, cloud: H.cloud, accounts: H.ACCOUNTS, staffRows: STAFF });
 Object.assign(process.env, { RESEND_API_KEY: 're_test_only', TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: 'test-only', TWILIO_FROM: '+19015550000', TWILIO_FROM_ALERTS: '+19015550000', CLAIM_INBOX_INLINE: '1', CLAIM_INBOX_TOKEN: 'tok-test', OWNER_EMAILS: P.owner[0], SUPABASE_SERVICE_KEY: 'svc-test-fake' });
 ['PORTAL_MAIL_OFF', 'CUST_QUIET_OFF', 'URL', 'DEPLOY_PRIME_URL', 'ANTHROPIC_API_KEY', 'VAPID_PUBLIC_KEY', 'VAPID_PRIVATE_KEY', 'COMPANYCAM_TOKEN', 'PORTAL_BASE_URL'].forEach(k => delete process.env[k]);
 bridge.tables.set('gc_lead_inbox_kv', H.tables.gc_lead_inbox_kv); bridge.tables.set('gc_admin_kv', H.adminCloud);

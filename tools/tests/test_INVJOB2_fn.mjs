@@ -42,8 +42,9 @@ ok(JM.check(bill({ desc: 'QuickBooks bill #1530 — 9 Sample Club Dr Demoton tn'
 console.log('B. MATCHOK decide');
 const X = MO.index([R, K, L]);
 let d = MO.decide({ vendor: SUB.name, memo: MEMO, po: 'T724', autoLinked: true, source: 'quickbooks' }, { idx: X });
-ok(!d.auto && d.pid === '', 'B1 a PO a finder copied onto a QuickBooks bill is not "on it" → no job by itself', d);
-ok(d.cands[0] && d.cands[0].pid === 'P_L', 'B2 …the job at its street address is the first likely job', d.cands);
+ok(d.auto && d.pid === 'P_L' && d.how === 'address', 'B1 a PO a finder copied onto a QuickBooks bill is not "on it"; the street address in its memo decides (QBJOB, owner 12/28: was a question)', d);
+d = MO.decide({ vendor: SUB.name, memo: 'rough-in', po: 'T724', autoLinked: true, source: 'quickbooks' }, { idx: X });
+ok(!d.auto && d.pid === '', 'B2 …with no address on it → no job by itself', d);
 d = MO.decide({ vendor: SUB.name, memo: 'PO T724 grid · 214 Lakeview Rd Somerville' }, { idx: X });
 ok(!d.auto && /PO T724 is Demo Cadet Hall, but the street address 214 Lakeview Road on it is Demo Lake House/.test(d.why) && d.cands[0].pid === 'P_L' && d.cands.some(x => x.pid === 'P_R'), 'B3 one job\'s PO + ANOTHER job\'s street → a question, the address\'s job first, the PO\'s job listed', d);
 d = MO.decide({ vendor: SUB.name, memo: 'PO T702 grid · 214 Lakeview Rd Somerville' }, { idx: X });

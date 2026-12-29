@@ -383,25 +383,11 @@ async function storeImage(buf, kind){
   if (!up.ok && up.status !== 409) throw new Error('storage ' + up.status);
   return { ref: 'sb:crm-files/' + name, hash: hash };
 }
-/* gc_photos is the GrayCo Photos list (a JSON list, as the app and sub-photos.js write it): read, add, write back, check */
-async function photoRecAdd(rec){
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const r = await fetch(sbUrl() + '/rest/v1/gc_kv?key=eq.gc_photos&select=value,updated_at', { headers: H() });
-    if (!r.ok) throw new Error('gc_photos read ' + r.status);
-    const rows = await r.json(); let list = rows.length ? rows[0].value : [];
-    if (typeof list === 'string') { try { list = JSON.parse(list); } catch (e) { list = null; } }
-    if (!Array.isArray(list)) throw new Error('gc_photos unreadable');   /* never write over a list we cannot read */
-    { let dp = null; try { dp = require('./_lib/dupes.js').photoDup(list, rec); } catch (e) { dp = null; } if (dp) { rec.dupOf = s(dp.id); return true; } }   /* patch NODUPES: the same photo (contents) on the same job is already there — not added twice */
-    if (!list.some(function(x){ return x && x.id === rec.id; })) {
-      list.push(rec);
-      const w = await fetch(sbUrl() + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: H({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify({ key: 'gc_photos', value: list, updated_at: new Date().toISOString() }) });
-      if (!w.ok) throw new Error('gc_photos write ' + w.status);
-    }
-    await sleep(attempt === 0 ? 250 : 400);
-    const c = await fetch(sbUrl() + '/rest/v1/gc_kv?key=eq.gc_photos&select=value', { headers: H() });
-    if (c.ok) { const cr = await c.json(); let v = cr.length ? cr[0].value : []; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } } if (Array.isArray(v) && v.some(function(x){ return x && x.id === rec.id; })) return true; }
-  }
-  return false;
+/* gc_photos is the GrayCo Photos list (the app, the sub site and this portal write it) */
+async function photoRecAdd(rec){   /* patch PHOTOSAFE: _lib/photolist.js; true only when the photo is on the list */
+  const r = await require('./_lib/photolist.js').add(KVL, rec, { same: function(l){ try { return require('./_lib/dupes.js').photoDup(l, rec); } catch (e) { return null; } } });   /* patch NODUPES: the same photo (contents) on the same job is already there — not added twice */
+  if (r.same) rec.dupOf = s(r.same.id);
+  return r.ok;
 }
 function centralDay(t){ try { return new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); } catch (e) { return s(t).slice(0, 10); } }
 async function custPhotoAdd(p, body){
@@ -3113,8 +3099,10 @@ async function apprTodo(item){
   else if (item.step === 'pm') { extra.assignees = (Array.isArray(item.chain) ? item.chain : []).map(function(p){ return low(p && p.email); }).filter(Boolean); if (!extra.assignees.length && item.pmEmail) extra.assignees = [low(item.pmEmail)]; }
   else { let d = {}; try { d = await crmData(false); } catch (e) {} extra.assignees = item.step === 'office' ? officeEmails(d) : adminEmails(d); }
   if (!extra.forRole && !extra.assignees.length) delete extra.assignees;
+  /* patch APPRSAFE: a To-Do somebody without money shares says no amount (the card itself does, for the PM) */
+  let say = title; try { const SEE = require('./_lib/apprsee.js'); if (extra.forRole) say = SEE.say(title, null); else if (extra.assignees && item.step === 'pm') { const dU = await crmData(false); if (!extra.assignees.every(function(e){ return SEE.byEmail(e, dU).price; })) say = SEE.say(title, null); } } catch (e) { say = require('./_lib/nomoney.js').scrub(title); }
   try { const cur = await kvListRead('gc_office_tasks'); if (cur && cur.list.some(function(t){ return t && !t.done && !t.completed && (s(t.id) === 'appr_esc_' + id || s(t.apprId) === id); })) return false; } catch (e) {}
-  return officeTodo('appr_todo_' + id, '✅ Approve: ' + clip(title, 120), 'Waiting for your approval — open it in ✅ Approvals. This To-Do closes by itself when the card is decided.', extra);
+  return officeTodo('appr_todo_' + id, '✅ Approve: ' + clip(say, 120), 'Waiting for your approval — open it in ✅ Approvals. This To-Do closes by itself when the card is decided.', extra);
 }
 /* owner 12/17: what really happened to a card just queued (a person's Send → the page says "✅ Sent to …", not "waiting for approval"):
    { sent } | { scheduled, releaseAt } (quiet hours) | { held } (data-entry mode — nothing sent) | { failed, error } | { card } (waits on ✅ Approvals) */
@@ -3173,7 +3161,7 @@ async function approveNoSend(it0, body, me, o){
     if (last) { x.status = 'recorded'; x.noSend = true; x.recordOnly = true; x.recordedBy = me.by; x.recordedEmail = me.email; x.recordedAt = now; x.noSendBy = me.by; x.noSendAt = now; x.sentNote = note; x.claim = ''; x.lastError = ''; }
     else { x.noSendAsk = { by: me.by, email: me.email, role: me.role, at: now }; x.step = x.steps[x.steps.indexOf(x.step) + 1]; if (x.step === 'admin') x.adminSince = now; }
   }, function(z){ return last ? z.status === 'recorded' && z.noSendAt === now : z.step !== it0.step; });
-  if (!r.ok || !r.result || (last && r.result.noSendAt !== now)) return { status: 409, out: { ok: false, error: 'Someone else is on this one — look again.', item: r.result } };
+  if (!r.ok || !r.result || (last && (r.result.noSendAt !== now || low(r.result.recordedEmail) !== low(me.email)))) return { status: 409, out: { ok: false, error: 'Someone else is on this one — look again.', item: r.result } };
   if (!last) return { status: 200, out: { ok: true, item: r.result, next: r.result.step, noSendAsked: true, sent: false } };
   const m = it0.meta || {}, inv = s(m.invoiceId);
   try {   /* the record follows: the invoice counts as issued, and nothing goes after it */
@@ -3234,13 +3222,15 @@ async function pm2CustPhone(it){
     return l ? s(l.phone || (l.contact && l.contact.phone)) : ''; } catch (e) { return ''; }
 }
 /* approve / reject / edit-then-approve, from the CRM. who = the signed-in person (gcStaffAuth). */
-async function approvalAction(body, who){
+async function approvalAction(body, who, see){   /* see (patch APPRSAFE) = the viewer of _lib/apprsee.js: what a role without money may decide */
   const op = s(body.op), id = s(body.id);
   const admin = require('./_lib/staff-role.js').isAdmin(who);   /* patch AUTHFIX */
+  if (see) { const no = require('./_lib/apprsee.js').guard(body, see, []); if (no) return no; }   /* patch APPRSAFE: what is never theirs */
   let myName = s(who.name);
   if (op === 'escalate') { const AUTO = require('./_lib/automations.js'); if (!(await AUTO.isOn('approval_escalation'))) return { status: 200, out: Object.assign({ ok: true, escalated: 0 }, await AUTO.held('approval_escalation', null, [])) }; const e = await escalateDue({}); return { status: e.ok ? 200 : 502, out: e }; }   /* patch AUTOPANEL */   /* patch AP4: the page asks when a list is shown */
   const cur = await kvListRead(AQ_KEY);
   if (!cur) return { status: 502, out: { ok: false, error: 'Could not read the approvals list.' } };
+  if (see) { const no = require('./_lib/apprsee.js').guard(body, see, cur.list); if (no) return no; }   /* patch APPRSAFE */
   if (op === 'list') return { status: 200, out: { ok: true, items: cur.list, invSeen: await require('./_lib/invhold.js').seenIds(function(){ return crmData(); }) } };   /* patch ACCTANS: the invoices a customer already saw */
   /* patch AUTOAPPROVE: the auto-send settings (Admin settings → ✅ Approvals) — anyone on staff may read them, only an admin may change them */
   if (op === 'auto_cfg') return { status: 200, out: Object.assign({ ok: true, now: new Date().toISOString() }, await autoCfgState()) };
@@ -3560,7 +3550,7 @@ async function approvalAction(body, who){
   if (/^(phone|tablet|computer)$/.test(low(body.device))) me.device = low(body.device);   /* AWAY: which device approved (the approval audit) */
   const auditIt = async function(decision, item){ if (op !== 'approve' && op !== 'reject' && op !== 'record') return; try { await require('./_lib/apprping.js').audit({ key: 'ap2:' + id, src: 'queue', kind: s(it0.kind), title: s(it0.title) || s(it0.subject) || s(it0.kind), job: s(it0.jobName), decision: decision, by: me.by, email: me.email, role: me.role, device: me.device || '', since: s(it0.adminSince || it0.createdAt) }); } catch (e) {} };   /* AWAY */
   if (office && !officeAll && !officeStep && !it0.escalated && !it0.officeOk) { try { await escalateDue({ only: id }); } catch (e) {} }   /* patch APOFFICE4: not for her own kinds */
-  const upd = async function(fn, check){ return kvListUpdate(AQ_KEY, function(l){ const x = l.find(function(y){ return s(y.id) === id; }); if (!x) return null; const ok = fn(x); if (ok === false) return { list: null, result: x }; x.updatedAt = new Date().toISOString(); return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === id; }); return !!(z && check(z)); }, result: x }; }); };
+  const upd = async function(fn, check){ return kvListUpdate(AQ_KEY, function(l){ const x = l.find(function(y){ return s(y.id) === id; }); if (!x) return null; const ok = see && !require('./_lib/apprsee.js').still(x, see) ? false : fn(x);   /* APPRSAFE: still theirs to decide, in the same step */ if (ok === false) return { list: null, result: x }; x.updatedAt = new Date().toISOString(); return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === id; }); return !!(z && check(z)); }, result: x }; }); };
   /* patch LEADSRC: a lead-source card is answered only with its own buttons (✅ GrayCo lead / 👤 own lead; an adjustment: add / none) by the
      Owner / Admin role — never approved, recorded, edited or sent like a customer e-mail */
   if (require('./_lib/leadsrcq.js').handles(it0.kind)) {
@@ -4847,7 +4837,7 @@ exports.handler = async function (event) {
     { let nmD = null; try { nmD = await crmData(false); } catch (e) {}
       const DG = require('./_lib/doorguard.js'), dm = await DG.mayOf(who, nmD || {}), admA = require('./_lib/staff-role.js').isAdmin(who);
       if (!nmD && !admA && !(await isOffice(who).catch(function(){ return false; }))) return reply(503, headers, { ok: false, error: 'The team list could not be read just now. Try again.' });
-      if (nmD && !(action === 'subshare' ? dm.sub : action === 'approval' ? !dm.off && !require('./_lib/nomoney.js').noMoney(who, nmD) : dm.price) && !(await isOffice(who).catch(function(){ return false; }))) return reply(403, headers, { ok: false, error: require('./_lib/nomoney.js').REFUSE });
+      if (nmD && !(action === 'subshare' ? dm.sub : action === 'approval' ? !dm.off : dm.price) && !(await isOffice(who).catch(function(){ return false; }))) return reply(403, headers, { ok: false, error: require('./_lib/nomoney.js').REFUSE });
       if (['regenerate', 'revoke', 'devices'].indexOf(action) > -1) { const pn = findProject(nmD || {}, s(body.projectId)); await DG.note('portal', who, ({ regenerate: 'made a new portal link', revoke: 'turned the portal link off', devices: 'signed all devices out' })[action] + ' for ' + clip(pn && pn.name || s(body.projectId), 60)); }
     }   /* patch PMPOSTALL: no customer portal for an APM / super */
     if (action === 'settings') {
@@ -4919,7 +4909,9 @@ exports.handler = async function (event) {
       catch (e) { return reply(500, headers, { ok: false, error: 'The check hit a problem: ' + clip(e && e.message || e, 120) }); }
     }
     if (action === 'approval') {
-      try { const a = await approvalAction(body, who); await apprAfter(body, a); return reply(a.status, headers, a.out); }
+      /* patch APPRSAFE: each person's own cards, no amount for a role that sees no money; a superintendent / an Assistant PM: the field cards that wait on them (_lib/apprsee.js) */
+      try { const SEE = require('./_lib/apprsee.js'), V = await SEE.viewer(who, await crmData(false).catch(function(){ return {}; }));
+        const a = await approvalAction(body, who, V); await apprAfter(body, a); return reply(a.status, headers, SEE.answer(a.out, V)); }
       catch (e) { return reply(500, headers, { ok: false, error: 'The approval hit a problem: ' + clip(e && e.message || e, 120) }); }
     }
     if (action === 'portal-docs') {   /* patch PORTALFIX3: the job's portal documents exactly as the customer sees them (number, section, title,

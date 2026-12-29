@@ -620,7 +620,7 @@ function watchSave(b, kind){
       var n = 0; try { n = +(P && P.state ? P.state().saves : 0) || 0; } catch (e) {}
       if (kind === 'update') {
         if (sh && !sh.isConnected) { saved('Saved — ' + (p ? s(p.name) : 'the job') + ' updated'); return; }
-      } else if (n > s0) { later(function(){ saved(kind === 'work' ? 'Saved — on the schedule' : 'Saved — on your schedule', 'The office sees it on the Desk.'); }, 50); return; }
+      } else if (n > s0) { later(function(){ saved(kind === 'work' ? 'Saved — on the schedule' : 'Saved — on your schedule', ((W.navigator && W.navigator.onLine === false) || (W.__gcSyncBackoff && W.__gcSyncBackoff.failStreak > 0)) ? 'No signal: it is on this phone and goes to the office by itself.' : 'The office sees it on the Desk.');/* patch SAYSENT */ }, 50); return; }
       if (err && s(err.textContent) && s(err.textContent) !== e0 && !/saving/i.test(s(b.textContent))) return;   /* it said why (inline) */
       if (Date.now() - t0 < 15000) tick();
     }, 200);

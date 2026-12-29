@@ -166,7 +166,7 @@ await t('a sub\'s upload → GrayCo Photos: source sub, the company, the day, "F
   SP._reset(); SP.CHECK_MS = 1; KV.gc_photos.value = [];
   const r = await SP.uploadForSub({ id: 'S1', name: 'Ridgeway Framing', email: '' }, 'P1', { data: JPEG.toString('base64'), name: 'deck.jpg', tag: 'After' });
   assert.ok(r.ok, JSON.stringify(r));
-  const rec = KV.gc_photos.value.find(x => x.id === r.id);
+  const rec = [].concat(typeof KV.gc_photos.value === 'string' ? JSON.parse(KV.gc_photos.value) : KV.gc_photos.value).find(x => x.id === r.id);   /* a list or text, both are read */
   assert.strictEqual(rec.source, 'sub'); assert.strictEqual(rec.jobId, 'P1'); assert.strictEqual(rec.shared, false); assert.strictEqual(rec.subCompany, 'Ridgeway Framing');
   assert.strictEqual(rec.label, 'From sub portal'); assert.ok(rec.labels.includes('From sub portal') && rec.labels.includes(rec.at.slice(0, 10)));
   assert.strictEqual(SP.custOf(rec), false);
@@ -287,7 +287,7 @@ await t('run(): never in data-entry mode; a weekend skips; otherwise push + e-ma
 });
 await t('the 7 AM digest line: "📋 N approvals waiting" with the link to Approvals', () => {
   const l = DG.apprLine(3, 'https://crm.test');
-  assert.ok(l.includes('📋 3 approvals waiting.')); assert.ok(l.includes('href="https://crm.test/#todo"')); assert.ok(l.includes('Open 📋 Approvals'));
+  assert.ok(l.includes('📋 3 approvals waiting.')); assert.ok(l.includes('href="https://crm.test/#approvals"')); assert.ok(l.includes('Open 📋 Approvals'));
   assert.ok(DG.apprLine(1, 'https://crm.test').includes('📋 1 approval waiting.'));
   const src = require('fs').readFileSync(path.join(FN, '_lib/auto-digest.js'), 'utf8'); assert.ok(/apprLine\(list\.length, base\) \+ '<p>Tap one/.test(src), 'the digest e-mail starts with the line');
 });

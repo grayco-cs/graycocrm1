@@ -24,7 +24,9 @@ try {
   const shot = n => SHOTS ? c.page().screenshot({ path: SHOTS + '/' + n + '.jpg', type: 'jpeg', quality: 80 }) : 0;
   await press('Dashboard'); await sleep(3000);
   await c.ev(() => [...document.body.children].forEach(x => { if (/^\W*WRONG SITE/.test(x.innerText || '')) x.remove(); }));   /* the test address is not the real one: its warning is not what is tested */
-  const d = await c.ev(() => window.__bar()); ok(d.see && d.n >= 3, 'Dashboard: the top search and the buttons', d); await shot('dashboard');
+  /* the buttons come in one after another while the page loads: count them once the number has stood still for 8 s (busy computer: up to 60 s) */
+  let d = await c.ev(() => window.__bar()); for (let i = 0, same = 0; i < 30 && same < 4; i++) { await sleep(2000); const x = await c.ev(() => window.__bar()); same = x.see && x.n >= 3 && x.n === d.n ? same + 1 : 0; d = x; }
+  ok(d.see && d.n >= 3, 'Dashboard: the top search and the buttons', d); await shot('dashboard');
   ok(await press('Estimates'), 'pressed Estimates in the left menu'); await sleep(5000); const e = await c.ev(() => window.__bar());
   ok(e.see && e.n === d.n && e.right < 60, 'Estimates: the top search and the same buttons are still there', e); ok(e.est === null || e.est >= e.bottom - 1, 'the bar covers nothing of the Estimates page', e); await shot('estimates');
   const op = await c.ev(() => { try { window._gcEST3.open('E1'); return true; } catch (x) { return String(x); } }); await sleep(5000); const o = await c.ev(() => window.__bar());

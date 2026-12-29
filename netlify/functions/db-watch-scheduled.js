@@ -7,7 +7,7 @@
    Then again once an hour while it stays down, and "✅ … back up" when it answers again.
    No state is kept in the database (it is the thing that is down): what was already sent is read back from Twilio's own
    list of messages. Staff only — this never texts a customer, sub or GC, and it is not held by data-entry mode.
-   DB_WATCH_OFF=1 stops it. */
+   DB_WATCH_OFF=1 stops it (the photo look below goes on). */
 'use strict';
 const MARK_DOWN = '⚠️ GrayCo CRM database is DOWN';
 const MARK_UP = '✅ GrayCo CRM database is back up';
@@ -69,8 +69,11 @@ async function run(){
   }
   return out;
 }
+function photos(){ return require('./_lib/photolist.js').look(require('./_lib/kvlist.js').make({ url: sbUrl, headers: function(x){ const k = key(); return Object.assign({ apikey: k, Authorization: 'Bearer ' + k, 'Content-Type': 'application/json' }, x || {}); } })); }
 exports.handler = async function(){
   const out = await run();
+  /* patch PHOTOSAFE: this run is there every five minutes anyway: is every photo just added by a customer or a sub still on the job? (_lib/photolist.js) */
+  if (out.ok !== false) { try { out.photos = await photos(); } catch (e) { out.photos = { ok: false, error: String(e && e.message || e).slice(0, 120) }; } }
   try { console.log('[db-watch]', JSON.stringify(out)); } catch (e) {}
   return { statusCode: 200, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(out) };
 };

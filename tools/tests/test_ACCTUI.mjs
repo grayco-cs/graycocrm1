@@ -78,7 +78,7 @@ await click(A, '#acu-nav [data-acu-go="match"]');
 C = await counts();
 const m1 = await A.ev(() => ({ mok: window.__vis(document.getElementById('mok')), st: window._gcAcctUI.state(), on: [...document.querySelectorAll('#acu-msub .acu-f.on')].map(b => b.getAttribute('data-acu-sub')), f: [...document.querySelectorAll('#acu-msub .acu-f')].filter(window.__vis).map(b => b.getAttribute('data-acu-sub')) }));
 ok(m1.mok && m1.st.cur === 'match' && m1.on[0] === 'q' && C.shown.length === 2 && C.shown.every(n => n === C.q) && !C.other, 'C2 Match opens the one queue (Questions); its filter and the tab badge show the same count', { m1, C });
-ok(JSON.stringify(m1.f) === JSON.stringify(['q', 'done', 'auto', 'old', 'classic', 'rules', 'pnl']), 'C3 the old lists are filters inside Match: Questions · Filed by the CRM · Upload review (auto-matched) · Upload rows (old list) · Duplicates & approvals · Rules · P&L check', m1.f);
+ok(JSON.stringify(m1.f) === JSON.stringify(['q', 'done', 'wrong', 'auto', 'old', 'classic', 'rules', 'pnl']), 'C3 the old lists are filters inside Match: Questions · Filed by the CRM · Wrong job? (QBJOB) · Upload review (auto-matched) · Upload rows (old list) · Duplicates & approvals · Rules · P&L check', m1.f);
 if (SHOTS) await A.page().screenshot({ path: SHOTS + '/acctui_after_match.png' });
 const L1 = await look(A); ok(!L1.bad.length && !L1.navy.length, 'S1 Match: no unstyled button, no navy', L1);
 /* each filter shows its list */
