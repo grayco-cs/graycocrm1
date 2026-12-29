@@ -2,7 +2,9 @@
 """PHOTOSAFE (12/28): two people save the job photo list (or the job chat) in the same moment: both stay.
   · portal.js (a customer's photo, a texted-in photo) and sub-photos.js (a sub's photo) add through _lib/photolist.js → _lib/kvlist.js;
   · the page's own photo list and job chat go up only over the version just read (gc-patch-ifsame), else they are read again, joined and sent again;
-  · on the same version of a record the cloud's copy stays (it may carry a mark the server put on it);
+  · on the same version of a record the cloud's copy stays, and the marks only the server sets are always the cloud's; a removed photo stays removed;
+  · others were quicker many times in a row: the next try comes within seconds, not minutes;
+  · a photo added by a customer, a sub or marketing is looked after for half an hour (db-watch-scheduled.js → _lib/photolist.js look);
   · a sub whose photo did not go through reads that, not "could not load".
 Idempotent. python3 tools/patch_PHOTOSAFE.py [repo folder]"""
 import os, sys
@@ -43,6 +45,25 @@ t = ed(t, "    return reply(503, headers, { ok: false, error: 'We could not load
 save(f, t0, t)
 
 f = 'index.html'; t = t0 = rd(f)
+t = ed(t, "      L.absorb(cl.list);\n      var merged", "      L.still = cl.at && cl.at === L.tried ? (L.still || 0) + 1 : 0; L.tried = cl.at;   /* patch PHOTOSAFE: has the cloud copy moved since the last try? */\n      L.absorb(cl.list);\n      var merged", 'the version last tried')
+t = ed(t, "var o = L.map[r.id]; if (!o || (!o._local && stampOf(r) > stampOf(o))) { L.map[r.id] = r; put.push(r); } });", "var o = L.map[r.id], n = o ? joinRec(o, r) : r; if (n !== o) { L.map[r.id] = n; put.push(n); } });   /* patch PHOTOSAFE */", 'taking in the cloud copy')
+t = ed(t, "function clean(r){ var o = {}; Object.keys(r).forEach(function(k){ if (k.charAt(0) !== '_') o[k] = r[k]; }); return o; }\nfunction SyncList(", """/* patch PHOTOSAFE: the same record here (o) and in the cloud (r): the newer one, but
+     · removed stays removed when the other person changed it on a page that had not seen that yet (nothing here un-removes a photo or a chat line;
+       a CompanyCam choice record can be set again, that is its own thing);
+     · the marks only the server sets (kept for marketing, archived) are always the cloud's. Returns o itself when nothing changes here. */
+var SRV_MARKS = ['mktKeep', 'mktKeepBy', 'mktKeepAt', 'qArchive', 'fileArchive'];
+function joinRec(o, r){
+  if (o._local) return o;
+  var n = stampOf(r) > stampOf(o) ? r : o, x = n === o ? r : o;
+  if (x.deleted === true && n.deleted == null && n.source !== 'ccflag') n = Object.assign({}, n, { deleted: true, deletedAt: x.deletedAt, deletedBy: x.deletedBy, updatedAt: new Date((Date.parse(stampOf(n)) || Date.now()) + 1).toISOString() });
+  if (n === r) return n;
+  var m = SRV_MARKS.filter(function(k){ return n[k] !== r[k] && JSON.stringify(n[k]) !== JSON.stringify(r[k]); }); if (!m.length) return n;
+  n = Object.assign({}, n); m.forEach(function(k){ if (r[k] === undefined) delete n[k]; else n[k] = r[k]; });
+  if (r.qArchive && r.thumbRef) n.thumbRef = r.thumbRef;   /* an archived photo's small picture */
+  return n;
+}
+function clean(r){ var o = {}; Object.keys(r).forEach(function(k){ if (k.charAt(0) !== '_') o[k] = r[k]; }); return o; }
+function SyncList(""", 'one record from two places')
 t = ed(t, """        body: JSON.stringify({ key: key, value: merged, updated_at: at }) }).then(function(r){
         if (!r.ok) throw new Error('HTTP ' + r.status);
         L.fails = 0; L.lastPush = Date.now(); L.err = '';
@@ -56,6 +77,7 @@ t = ed(t, """    }).catch(function(e){
       L.schedule(Math.min(300000, 4000 * Math.pow(2, Math.min(L.fails, 7))));
     }).then(function(){ L.pushing = false; emit('sync'); });""", """    }).catch(function(e){
       if (e && e.raced && (L.raced = (L.raced || 0) + 1) <= 6) { L.err = e.message; L.schedule(200 + Math.random() * 300 * L.raced); return; }   /* patch PHOTOSAFE: read again, join, send again right away; it stays marked as not sent until it is in */
+      if (e && e.raced && !L.still) { L.err = e.message; L.schedule(3000 + Math.random() * 5000); return; }   /* others really were quicker each time: again in a few seconds. The cloud copy has not moved = the save itself fails: longer and longer waits, below */
       L.fails++; L.err = String(e && e.message || e);
       L.schedule(Math.min(300000, 4000 * Math.pow(2, Math.min(L.fails, 7))));
     }).then(function(){ L.pushing = false; emit('sync'); });""", 'photo list retry')

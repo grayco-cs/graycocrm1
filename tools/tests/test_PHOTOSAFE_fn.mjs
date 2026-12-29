@@ -7,20 +7,21 @@ const ROOT = path.resolve(process.argv[2] || path.join(path.dirname(fileURLToPat
 const W = await import(pathToFileURL(path.join(ROOT, 'tools/tests/custportal_world.mjs')).href), S = W.S;
 W.setAt(new Date(W.realNow()).toISOString()); W.seedSample({ crmDocs: false });
 let pass = 0, fail = 0; const LOST = [], ok = (c, m, x) => { if (c) { pass++; console.log('  ok   ' + m); } else { fail++; LOST.push(m); console.log('  FAIL ' + m + (x !== undefined ? '  ' + String(JSON.stringify(x)).slice(0, 420) : '')); } };
-const wait = ms => new Promise(r => setTimeout(r, ms)), KEY = 'gc_photos', CHAT = 'gc_jobchat';
+const wait = ms => new Promise(r => setTimeout(r, ms)), KEY = 'gc_photos', CHAT = 'gc_jobchat', NEWK = 'gc_photos_new';
 const quiet = console.error; console.error = (...a) => { if (!/\[kvlist\]/.test(String(a[0]))) quiet(...a); };
 
 /* ── the database: the made-up world's, with the writer's own stamp, a line that can be slow, and answers that get lost ── */
 const base = globalThis.fetch, J = (st, v) => new Response(v == null ? null : JSON.stringify(v), { status: st, headers: { 'Content-Type': 'application/json' } });
-let LAT = () => 1 + Math.random() * 3, SLOW = [], AFTER = null, NOWRITE = 0, log = [];
+let LAT = () => 1 + Math.random() * 3, SLOW = [], AFTER = null, NOWRITE = 0, RACE = 0, READS = 0, log = [];
 /* SLOW: [{ who, ms }] = the next write of this person is so long on its way · AFTER(who) = what happens to the answer of a write that landed */
 async function db(who, url, o){
   const u = new URL(String(url)); if (u.pathname !== '/rest/v1/gc_kv') return base(url, o);
   const m = String((o && o.method) || 'GET').toUpperCase(), b0 = o && o.body ? JSON.parse(o.body) : null, b = Array.isArray(b0) ? b0[0] : b0, k = m === 'GET' ? '' : (u.searchParams.get('key') || '').slice(3) || (b && b.key);
-  if (m === 'GET') { await wait(LAT()); const r = await base(url, o); await wait(LAT()); return r; }
-  if (k !== KEY && k !== CHAT) return base(url, o);
+  if (m === 'GET') { if (k === KEY || /eq\.gc_photos$/.test(u.searchParams.get('key') || '')) { if (/value/.test(u.searchParams.get('select') || '')) READS++; } await wait(LAT()); const r = await base(url, o); await wait(LAT()); return r; }
+  if (k !== KEY && k !== CHAT && k !== NEWK) return base(url, o);
   await wait(LAT()); if (NOWRITE) return J(NOWRITE, {});
   const i = SLOW.findIndex(x => x.who === who); if (i >= 0) { const x = SLOW.splice(i, 1)[0]; await wait(x.ms); }
+  if (RACE > 0 && k === KEY && m === 'PATCH') { RACE--; W.KV[k].at = new Date(Date.parse(W.KV[k].at) + 1000).toISOString(); }   /* somebody else was quicker */
   const was = W.KV[k] && W.KV[k].at, cond = u.searchParams.get('updated_at'); log.push(who + ' ' + m + (cond ? ' if' : ''));
   if (m === 'POST' && !/on_conflict/.test(u.search) && W.KV[k]) return J(409, { code: '23505' });
   if (m === 'PATCH' && (!W.KV[k] || (cond && cond.replace(/^eq\./, '') !== was))) return J(200, []);
@@ -53,7 +54,7 @@ const customer = (data, who) => AL.run(who || 'customer', async () => { const r 
 const TOK = 'demo-sub-token-' + 'x'.repeat(30); SP.validate = async t => t === TOK ? SUB : null;
 const sub = (data, who) => AL.run(who || 'sub', async () => { const r = await W.handlerCall('sub-photos', { action: 'upload', jobId: S.pid, data: data || jpg(), name: 'y.jpg', tag: 'During' }, { 'x-sub-token': TOK }); return { said: r.status === 200 && r.data.ok === true, id: r.data.id, error: r.data.error }; });
 const list = k => { const v = W.KV[k || KEY]; if (!v) return []; return typeof v.value === 'string' ? JSON.parse(v.value) : v.value; }, has = (id, k) => list(k).some(x => x.id === id), times = id => list().filter(x => x.id === id).length;
-const seed = (l, text) => { W.resetCaches(); SP._reset(); SLOW = []; AFTER = null; NOWRITE = 0; log = []; LAT = () => 1 + Math.random() * 3; for (const k of [KEY, CHAT]) W.KV[k] = { value: text ? JSON.stringify(l || []) : (l || []), at: iso(3600).replace('Z', '123+00:00') }; };
+const seed = (l, text) => { W.resetCaches(); SP._reset(); SLOW = []; AFTER = null; NOWRITE = 0; RACE = 0; READS = 0; log = []; LAT = () => 1 + Math.random() * 3; delete W.KV[NEWK]; for (const k of [KEY, CHAT]) W.KV[k] = { value: text ? JSON.stringify(l || []) : (l || []), at: iso(3600).replace('Z', '123+00:00') }; };
 const start = [rec('g1'), rec('g2', { tag: 'Before' })];
 /* after a loss: does it come back when the open pages look again? */
 const heal = async (pages, id, k) => { for (const p of pages) { await p.pull(true); await p.go(null, 3000); } return has(id, k) ? 'comes back when an open page that has it looks again' : 'gone for good'; };
@@ -113,5 +114,33 @@ for (const text of [false, true]) { seed(start.concat([rec('gone', { deleted: tr
   const M = await require(F + '/_lib/mkt.js').crmData([KEY]), K = await require(F + '/_lib/kvpieces.js').list(KEY), C = (await require(F + '/portal.js')._core.kvRead([KEY]))[KEY], CC = typeof C === 'string' ? JSON.parse(C) : C; ok([M[KEY], K, CC].every(l => Array.isArray(l) && l.length === 5), 'marketing, the photo tags, the archive' + how, [M[KEY], K, CC].map(l => l && l.length));
   SP._reset(); const L = await SP.photosForSub(SUB, S.pid); ok(L.ok && JSON.stringify(L.photos).includes(list().find(x => x.id === z.id).ref.slice(13)) && !JSON.stringify(L.photos).includes(list().find(x => x.id === c.id).ref.slice(13)), 'the sub site: his photo, not the customer\'s' + how, L.ok);
   await N.go(rec('n9')); await O.go(rec('o9')); ok(has('n9') && has('o9') && list().length === 7, 'both pages save on it' + how, list().length); N.stop(); O.stop(); }
+
+/* the server's own look every five minutes (db-watch-scheduled), as the clock starts it; the database's health answers "fine" here */
+const DW = require(F + '/db-watch-scheduled.js'); DW._test._D.fetch = async () => ({ ok: true, status: 200 });
+const five = async () => { const say = console.log; console.log = (...a) => { if (a[0] !== '[db-watch]') say(...a); }; try { return await AL.run('clock', () => DW.handler({})); } finally { console.log = say; } }, put = l => { if (W.KV[NEWK]) W.KV[NEWK].value = JSON.stringify(l); };
+const age = min => put(list(NEWK).map(x => Object.assign(x, { at: new Date(W.realNow() - min * 60000).toISOString() })));
+
+console.log('10. a page opened before this update, on a slow line: its save lands long after the photo was told "saved"');
+for (const [who, f] of [['customer', customer], ['sub', sub]]) for (const ms of [1300, 1800, 3000, 6000]) { seed(start); const O = await page('oldpage', KEY, true); SLOW = [{ who: 'oldpage', ms }]; const a = O.go(rec('o1')); await wait(60); const c = await f(); await a; const gone = !has(c.id); await five();
+  ok(c.said && times(c.id) === 1 && times('o1') === 1 && list().length === 4, ms + ' ms late, the ' + who + '\'s photo: on the list' + (gone ? ' again after the five-minute look' : ''), { said: c.said, there: has(c.id), rows: list().length }); O.stop(); }
+{ seed(start); const O = await page('oldpage', KEY, true); SLOW = [{ who: 'oldpage', ms: 2600 }]; const d = jpg(), a = O.go(rec('o2')); await wait(60); const c = await customer(d); await a; const c2 = await customer(d); await five();
+  ok(c.said && c2.said && list().filter(x => x.source === 'customer').length === 1, 'the customer sent the same photo again before the look: it is there once', list().map(x => x.id)); O.stop(); }
+{ seed(start); const B = await page('pm'); const c = await customer(); await B.pull(true); await B.go(Object.assign({}, B.map[c.id], { deleted: true })); await five();
+  W.KV[KEY] = { value: list().filter(x => x.id !== c.id), at: iso(0) }; await five(); const x = list().find(r => r.id === c.id); ok(!x || x.deleted === true, 'a customer\'s photo the PM removed, then an older page wrote the list without it: the look does not bring it back to life', x && { deleted: x.deleted }); B.stop(); }
+{ seed(start); const c = await customer(), z = await sub(); await five(); READS = 0; await five(); await five(); ok(READS === 0, 'nothing changed since the last look: the list is not read again', READS); age(45); await five(); ok(W.KV[NEWK] && list(NEWK).length === 0 && has(c.id) && has(z.id), 'after half an hour on the list the look is over', list(NEWK).length); READS = 0; await five(); ok(READS === 0 && list().length === 4, '… and costs nothing any more', READS); }
+{ seed(start); const c = await customer(); W.KV[KEY] = { value: 'not a list', at: iso(0) }; await five(); ok(W.KV[KEY].value === 'not a list' && list(NEWK).length === 1, 'a list that cannot be read is not written over by the look, and the photo is kept for the next one'); W.KV[KEY] = { value: start, at: iso(0) }; await five(); ok(has(c.id), '… which puts it back'); }
+
+console.log('11. a phone on a busy list: others are quicker again and again');
+for (const [n, most] of [[10, 60], [25, 300]]) { seed(start); const A = await page('phone'); A.timers.length = 0; RACE = n; const t = await A.go(rec('busy' + n), 60000), s = Math.round(A.timers.reduce((a, b) => a + b, 0) / 1000); ok(t && has('busy' + n) && s <= most, n + ' times in a row: it is in, its waits are at most ' + most + ' s together', { there: has('busy' + n), waits: s }); A.stop(); }
+{ seed(start); NOWRITE = 503; const A = await page('phone'); A.timers.length = 0; await A.go(rec('down'), 14000); const m = Math.max(...A.timers); ok(A.dirty && m >= 30000, 'the database takes no saves at all: the waits still get longer (the list is not sent every few seconds)', { longest: m, tries: A.timers.length }); NOWRITE = 0; A.stop(); }
+
+console.log('12. two people on the same photo, one page has not seen the other\'s change yet');
+{ seed(start); const A = await page('office'), B = await page('pm'); await A.go(Object.assign({}, A.map.g1, { deleted: true, deletedBy: 'Ada' })); await wait(5); await B.go(Object.assign({}, B.map.g1, { tag: 'After' })); const x = list().find(r => r.id === 'g1'); ok(x.deleted === true && x.deletedBy === 'Ada', 'the office removed it, then the PM changes the tag on his older page: it stays removed', x); ok(B.map.g1.deleted === true, '… and it is gone on the PM\'s page too'); await A.pull(true); await A.go(null); await B.pull(true); await B.go(null); const n0 = log.length; await A.pull(true); await B.pull(true); await wait(50); ok(log.length === n0 && !A.dirty && !B.dirty, '… and the pages come to rest'); A.stop(); B.stop(); }
+{ seed(start); const A = await page('office'), B = await page('pm'); A.map.g1 = Object.assign({}, A.map.g1, { deleted: true, updatedAt: iso(30) }); await B.go(Object.assign({}, B.map.g1, { tag: 'After' })); await A.go(rec('x12')); ok(list().find(r => r.id === 'g1').deleted === true && has('x12'), 'removed with no signal, the PM changed the tag meanwhile: removed once the signal is back'); A.stop(); B.stop(); }
+{ seed(start.concat([{ id: 'ccf_9', jobId: S.pid, ccId: '9', source: 'ccflag', deleted: true, at: iso(60), updatedAt: iso(60) }])); const A = await page('office'); await A.go(Object.assign({}, A.map.ccf_9, { deleted: false, shared: true })); ok(list().find(r => r.id === 'ccf_9').deleted === false, 'the "customer can see" choice of a CompanyCam photo can still be set again'); A.stop(); }
+{ const K = require(F + '/portal.js')._core, mark = (id, o) => K.kvListUpdate(KEY, l => ({ list: l.map(x => { if (x.id !== id) return x; const n = Object.assign({}, x, o); for (const k in o) if (o[k] === undefined) delete n[k]; return n; }), check: () => true }));
+  seed(start); const B = await page('pm'); await mark('g1', { mktKeep: true, mktKeepBy: 'Demo' }); await mark('g2', { qArchive: { zip: 'demo.zip', state: 'removed' }, thumbRef: 'sb:crm-files/' + W.sha('small') + '.jpg' }); await B.go(Object.assign({}, B.map.g1, { tag: 'After' })); await B.go(Object.assign({}, B.map.g2, { note: 'demo note' }));
+  const a = list().find(r => r.id === 'g1'), b = list().find(r => r.id === 'g2'); ok(a.tag === 'After' && a.mktKeep === true && a.mktKeepBy === 'Demo', 'the tag changed on a page that has not seen "keep for marketing": both stay', a); ok(b.note === 'demo note' && b.qArchive && b.qArchive.state === 'removed' && b.thumbRef === 'sb:crm-files/' + W.sha('small') + '.jpg', 'the same for an archived photo, with its small picture', b);
+  await mark('g1', { mktKeep: undefined, mktKeepBy: undefined }); await B.go(Object.assign({}, B.map.g1, { tag: 'Before' })); const c = list().find(r => r.id === 'g1'); ok(c.tag === 'Before' && c.mktKeep === undefined, 'the mark taken off again stays off when an older page saves the photo', c); B.stop(); }
 
 console.log('PHOTOSAFE: ' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

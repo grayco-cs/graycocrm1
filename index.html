@@ -148226,6 +148226,21 @@ function mergeLists(mine, cloud){
   arr(mine).forEach(function(r){ if (!r || !r.id) return; var o = by[r.id]; if (!o || stampOf(r) > stampOf(o)) by[r.id] = r; });   /* patch PHOTOSAFE: the same version = the cloud's copy, with the marks the server put on it (kept for marketing, archived); every change made here has a newer stamp */
   return Object.keys(by).map(function(k){ return by[k]; }).sort(function(a, b){ return s(a.at) < s(b.at) ? -1 : s(a.at) > s(b.at) ? 1 : (a.id < b.id ? -1 : 1); });
 }
+/* patch PHOTOSAFE: the same record here (o) and in the cloud (r): the newer one, but
+     · removed stays removed when the other person changed it on a page that had not seen that yet (nothing here un-removes a photo or a chat line;
+       a CompanyCam choice record can be set again, that is its own thing);
+     · the marks only the server sets (kept for marketing, archived) are always the cloud's. Returns o itself when nothing changes here. */
+var SRV_MARKS = ['mktKeep', 'mktKeepBy', 'mktKeepAt', 'qArchive', 'fileArchive'];
+function joinRec(o, r){
+  if (o._local) return o;
+  var n = stampOf(r) > stampOf(o) ? r : o, x = n === o ? r : o;
+  if (x.deleted === true && n.deleted == null && n.source !== 'ccflag') n = Object.assign({}, n, { deleted: true, deletedAt: x.deletedAt, deletedBy: x.deletedBy, updatedAt: new Date((Date.parse(stampOf(n)) || Date.now()) + 1).toISOString() });
+  if (n === r) return n;
+  var m = SRV_MARKS.filter(function(k){ return n[k] !== r[k] && JSON.stringify(n[k]) !== JSON.stringify(r[k]); }); if (!m.length) return n;
+  n = Object.assign({}, n); m.forEach(function(k){ if (r[k] === undefined) delete n[k]; else n[k] = r[k]; });
+  if (r.qArchive && r.thumbRef) n.thumbRef = r.thumbRef;   /* an archived photo's small picture */
+  return n;
+}
 function clean(r){ var o = {}; Object.keys(r).forEach(function(k){ if (k.charAt(0) !== '_') o[k] = r[k]; }); return o; }
 function SyncList(key, store){
   var L = { key: key, store: store, map: {}, dirty: false, gen: 0, pushing: false, pulling: false, pushT: null, fails: 0, seen: '', lastPush: 0, lastPull: 0, err: '', loaded: null };
@@ -148268,7 +148283,7 @@ function SyncList(key, store){
   /* take in what the cloud has that is newer here; returns how many changed */
   L.absorb = function(list){
     var put = [];
-    arr(list).forEach(function(r){ if (!r || !r.id) return; var o = L.map[r.id]; if (!o || (!o._local && stampOf(r) > stampOf(o))) { L.map[r.id] = r; put.push(r); } });
+    arr(list).forEach(function(r){ if (!r || !r.id) return; var o = L.map[r.id], n = o ? joinRec(o, r) : r; if (n !== o) { L.map[r.id] = n; put.push(n); } });   /* patch PHOTOSAFE */
     if (put.length) { iputMany(store, put).catch(function(){}); emit(key); }
     return put.length;
   };
@@ -148285,6 +148300,7 @@ function SyncList(key, store){
     L.pushing = true; var gen = L.gen;
     return L.cloud().then(function(cl){
       if (!cl) throw new Error('could not read the cloud copy');
+      L.still = cl.at && cl.at === L.tried ? (L.still || 0) + 1 : 0; L.tried = cl.at;   /* patch PHOTOSAFE: has the cloud copy moved since the last try? */
       L.absorb(cl.list);
       var merged = mergeLists(L.all().filter(function(r){ return !r._local; }).map(clean), cl.list);
       var at = nowIso();
@@ -148298,6 +148314,7 @@ function SyncList(key, store){
       });
     }).catch(function(e){
       if (e && e.raced && (L.raced = (L.raced || 0) + 1) <= 6) { L.err = e.message; L.schedule(200 + Math.random() * 300 * L.raced); return; }   /* patch PHOTOSAFE: read again, join, send again right away; it stays marked as not sent until it is in */
+      if (e && e.raced && !L.still) { L.err = e.message; L.schedule(3000 + Math.random() * 5000); return; }   /* others really were quicker each time: again in a few seconds. The cloud copy has not moved = the save itself fails: longer and longer waits, below */
       L.fails++; L.err = String(e && e.message || e);
       L.schedule(Math.min(300000, 4000 * Math.pow(2, Math.min(L.fails, 7))));
     }).then(function(){ L.pushing = false; emit('sync'); });
