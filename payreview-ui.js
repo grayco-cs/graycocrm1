@@ -293,7 +293,7 @@ function wrapComm(){
       if (PLANS.adminOnly ? !PLANS.onFile[pid] : CORE.commissionSource(vers, PP, to) !== 'contract') return cp.apply(this, arguments);
       var users = (W._crm && W._crm.users) || [], u = users.filter(function(x){ return x && s(x.id) === pid; })[0] || null;
       var pays = []; try { pays = await W.idbGet('projectPayments'); } catch (e) {} pays = Array.isArray(pays) ? pays : [];
-      var jobs = ((W._crm && W._crm.projects) || []).map(function(p){ var j = PC.jobOf(p, pays, u); if (j) j.pmCloseoutAt = CORE.pmCloseoutAt ? CORE.pmCloseoutAt(p) : ''; return j; });   /* PMCLOSEOUT */
+      var jobs = ((W._crm && W._crm.projects) || []).map(function(p){ var j = PC.jobOf(p, pays, u); if (j) j.pmCloseoutAt = CORE.payTurnInAt ? CORE.payTurnInAt(p) : ''; return j; });   /* PMCLOSEOUT */
       var c;
       if (PLANS.adminOnly) {   /* CONTRACTADMIN (owner 12/14): not an admin — the server figures the contract commission and sends the amounts only */
         var rr = await W.fetch('/.netlify/functions/pay-contract', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'commission', person: pid, from: from, to: to,
