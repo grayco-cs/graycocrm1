@@ -181,7 +181,8 @@ function online(list, done){
   var out = []; if (!invs().length && !arr(crm().projects).length) return out;
   arr(list).forEach(function(e){
     if (e.status !== 'paid' || !s(e.id) || !s(e.pid) || done[e.id] || !(+e.amount > 0) || !proj(e.pid)) return;
-    if (s(e.invId) && (invs().some(function(v){ return s(v.id) === s(e.invId); }) || !invs().length || Date.now() - (Date.parse(s(e.paidAt)) || Date.now()) < 864e5)) return;   /* it is there, or may still be on its way to this computer */
+    var vo = s(e.invId) && invs().some(function(v){ return s(v.id) === s(e.invId) && I.isDead(v); });   /* patch INVVOID: it was voided meanwhile: the money goes to the open one, or gets its own */
+    if (s(e.invId) && !vo && (invs().some(function(v){ return s(v.id) === s(e.invId); }) || !invs().length || Date.now() - (Date.parse(s(e.paidAt)) || Date.now()) < 864e5)) return;   /* it is there, or may still be on its way to this computer */
     if (invs().some(function(v){ return arr(v.payments).some(function(x){ return s(x.id) === 'PMT-' + s(e.id); }) || (Array.isArray(v.onlinePays) && v.onlinePays.map(String).indexOf(s(e.id)) >= 0); })) { done[e.id] = nowIso(); return; }
     var amt = r2(e.amount), f = fits(e.pid, amt); if (f === 'ask') f = openInvs(e.pid).filter(function(r){ return Math.abs(I.balance(r) - amt) < 0.005; }).sort(function(a, b){ return s(a.date).localeCompare(s(b.date)); })[0] || null;
     if (f) { e.invId = s(f.id); e.invNum = numOf(f); return; }

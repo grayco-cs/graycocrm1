@@ -3172,7 +3172,8 @@ exports.handler = async function(event){
         let list = arr(a.v), pmFixed = 0;
         try { const r = await MMK.pmRecheck(list, dn, { crmData: function(){ return core.kvRead(['projects', 'invs', 'invoices', 'gc_deleted_projects']); }, kvListUpdate: function(k, f){ return core.kvListUpdate(k, f); } }); list = arr(r.list); pmFixed = r.fixed.length; } catch (e) {}
         let crm; if (who.admin || who.office || /^office/i.test(s(who.role))) { try { crm = await require('./_lib/crminbox.js').summary(); } catch (e) { crm = undefined; } }   /* patch CRMINBOX: the ✅ Approvals count rides on this read (no new poll) */
-        return J(200, { ok: true, list: list, done: dn, at: nowIso(), pmFixed: pmFixed || undefined, crm: crm }, C); }
+        let heldBills; if (who.admin) { try { heldBills = await require('./_lib/mailguard.js').heldBills(); } catch (e) { heldBills = undefined; } }   /* patch HELDBILL: bills from a new sender wait in ✅ Approvals (Admins) */
+        return J(200, { ok: true, list: list, done: dn, at: nowIso(), pmFixed: pmFixed || undefined, crm: crm, heldBills: heldBills }, C); }
       catch (e) { return J(502, { error: 'Could not read the e-mailed invoices.' }, C); }
     }
     let b = {}; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
@@ -3321,7 +3322,8 @@ exports.handler = async function(event){
         const list = items.filter(x => x && (x.status === 'open' ? !ids[x.id] : Date.now() - Date.parse(x.decidedAt || x.at) < 14 * 864e5)).slice(-120).reverse()
           .map(x => ({ id: x.id, at: x.at, sent: x.sent, from: x.from, fromName: x.fromName, subject: x.subject, text: s(x.text).slice(0, 600), files: arr(x.files).map(f => ({ name: f.name, type: f.type, size: f.size, ref: f.ref })),
             reasons: arr(x.reasons), why: x.why, score: x.score, cameTo: arr(x.cameTo), status: x.status, by: x.by, decidedAt: x.decidedAt, mmId: x.mmId || '' }));
-        return J(200, { ok: true, items: list, seen, boxes: boxes.map(b => ({ box: b, label: IM.label(b) })), copyTo: IM.copyAddrs()[0], gmailReading: require('./_lib/gmail.js').configured(), caught, at: nowIso() }, C);
+        let heldBills; if (who.admin) { try { heldBills = await require('./_lib/mailguard.js').heldBills(); } catch (e) { heldBills = undefined; } }   /* patch HELDBILL */
+        return J(200, { ok: true, items: list, seen, boxes: boxes.map(b => ({ box: b, label: IM.label(b) })), copyTo: IM.copyAddrs()[0], gmailReading: require('./_lib/gmail.js').configured(), caught, heldBills, at: nowIso() }, C);
       } catch (e) { return J(502, { error: 'Could not read the possible invoices.' }, C); }
     }
     let b = {}; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }

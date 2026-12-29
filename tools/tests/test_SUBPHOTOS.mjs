@@ -166,7 +166,7 @@ await t('a sub\'s upload → GrayCo Photos: source sub, the company, the day, "F
   SP._reset(); SP.CHECK_MS = 1; KV.gc_photos.value = [];
   const r = await SP.uploadForSub({ id: 'S1', name: 'Ridgeway Framing', email: '' }, 'P1', { data: JPEG.toString('base64'), name: 'deck.jpg', tag: 'After' });
   assert.ok(r.ok, JSON.stringify(r));
-  const rec = KV.gc_photos.value.find(x => x.id === r.id);
+  const rec = [].concat(typeof KV.gc_photos.value === 'string' ? JSON.parse(KV.gc_photos.value) : KV.gc_photos.value).find(x => x.id === r.id);   /* a list or text, both are read */
   assert.strictEqual(rec.source, 'sub'); assert.strictEqual(rec.jobId, 'P1'); assert.strictEqual(rec.shared, false); assert.strictEqual(rec.subCompany, 'Ridgeway Framing');
   assert.strictEqual(rec.label, 'From sub portal'); assert.ok(rec.labels.includes('From sub portal') && rec.labels.includes(rec.at.slice(0, 10)));
   assert.strictEqual(SP.custOf(rec), false);

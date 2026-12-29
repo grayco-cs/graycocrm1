@@ -1,6 +1,6 @@
 // test_PORTALPAUSE_fn.mjs — patch PORTALPAUSE (owner 12/16, ✅ Approvals screenshot: "keep clicking put in portal and it says it can't …
 // that do not go through"). Data-entry mode (⏸ Automations paused until Jan 1) is on; an admin taps "✅ Approve — put in portal" on a
-// "Put in the customer portal — Document: Certified Payroll …" card. The REAL portal.js on custportal_world's fake database (made-up data).
+// "Put in the customer portal — Document: …" card (a change order here since patch PAYROLLWALL, owner 12/28: a certified payroll makes no card any more). The REAL portal.js on custportal_world's fake database (made-up data).
 //   1. it goes through: the card is done (sent), the document is approved in the portal gate
 //   2. nothing is e-mailed or texted to anyone (a portal post only)
 import { createRequire } from 'module';
@@ -14,7 +14,7 @@ try {
   const now = new Date().toISOString();
   const q = (get('gc_approval_queue') || []).filter(x => x && x.kind !== 'portal_publish');
   q.push({ id: 'aq_gate_cp1', kind: 'portal_publish', status: 'waiting', step: 'pm', steps: ['pm'], pm: 'Sample PM', jobId: 'P1', jobName: 'Sample Job', to: '', channel: 'portal',
-    subject: 'Show in the customer’s portal', title: '📄 Put in the customer portal — Document: Certified Payroll Packet - Week 1.pdf', html: '<p>Approve puts it in the portal.</p>', attachments: [],
+    subject: 'Show in the customer’s portal', title: '📄 Put in the customer portal — Document: Change order 1 - Fence.pdf', html: '<p>Approve puts it in the portal.</p>', attachments: [],
     createdAt: now, updatedAt: now, meta: { gateKey: 'd:DOCCP1', type: 'd', refId: 'DOCCP1', urgency: 'soon' }, madeBy: { kind: 'automation', name: 'Customer portal check', auto: 'portal_publish' } });
   put('gc_approval_queue', q);
   const mail0 = RESEND.length;
