@@ -138,7 +138,8 @@ function inside(list, day){ return arr(list).some(function(x){ return day >= x[0
 /* one person's clock in a period → { mins, reg, ot, em, cls (minutes), total … (hours), weeks, days, open: [], needs: [] } */
 function hours(o){
   var from = d10(o.from), to = d10(o.to), wsd = wsdOf(o), otAt = (n2(o.otAfter) || 40) * 60, W = {}, prior = {}, days = [], open = [], needs = [], overlap = 0;
-  var rows = arr(o.rows).filter(function(e){ var d = d10(e.date); return d && (!from || d >= from) && (!to || d <= to); })
+  var read0 = d10(o.clockFrom); if (!read0 || (from && read0 > from)) read0 = from;   /* patch PAYDAYS: the Sunday of a split first week */
+  var rows = arr(o.rows).filter(function(e){ var d = d10(e.date); return d && (!read0 || d >= read0) && (!to || d <= to); })
     .sort(function(a, b){ return (s(a.date) + s(a.clockIn)).localeCompare(s(b.date) + s(b.clockIn)) || s(a.id).localeCompare(s(b.id)); });
   var last = -1;   /* the end of the regular time counted so far (at) */
   rows.forEach(function(e){
@@ -149,7 +150,7 @@ function hours(o){
     var m = x.mins, cls = e.code === 'reqclass' || e.code === 'training', em = !!e.emergency && !cls;
     if (!e.emergency) { var a0 = at(day, mins(e.clockIn)), end = a0 + x.mins; if (a0 < last) { var cut = Math.min(m, last - a0); m -= cut; overlap += cut; } if (end > last) last = end; }
     if (!(m > 0)) return;
-    var k = weekStart(day, wsd); if (inside(o.paid, day)) { prior[k] = (prior[k] || 0) + m; return; }   /* on an approved run already: only counts toward that week's overtime line */
+    var k = weekStart(day, wsd); if (inside(o.paid, day) || (from && day < from)) { prior[k] = (prior[k] || 0) + m; return; }   /* on an approved run already: only counts toward that week's overtime line */
     var w = W[k] || (W[k] = { week: k, mins: 0, em: 0, cls: 0, straight: 0, emPay: 0, work: 0 }), rate = o.rateOn ? n2(o.rateOn(day)) : 0;
     w.mins += m;
     if (cls) w.cls += m; else if (em) { w.em += m; w.emPay += m * rate; } else { w.work += m; w.straight += m * rate; }
@@ -176,7 +177,7 @@ function hours(o){
 function pay(o){
   /* o.rules = the rates and settings a week was paid at (corrections only); o.paid = the days that are on an approved run */
   var F = o.rules || null, prof = o.prof || {}, mult = n2(F ? F.mult : prof.otMultiplier) || 1.5, CR = Math.max(7.25, n2(F ? F.classRate : o.classRate)), R = {}, steps = F ? F.rates : rateSteps(prof, o.to);
-  var h = hours({ rows: o.rows, from: o.from, to: o.to, weekStartDay: F ? F.weekStartDay : o.weekStartDay, otAfter: F ? F.otAfter : prof.otAfter, today: o.today, nowMin: o.nowMin, paid: o.paid,
+  var h = hours({ rows: o.rows, from: o.from, clockFrom: o.clockFrom, to: o.to, weekStartDay: F ? F.weekStartDay : o.weekStartDay, otAfter: F ? F.otAfter : prof.otAfter, today: o.today, nowMin: o.nowMin, paid: o.paid,
     emMins: o.emHours != null && o.emHours !== '' ? Math.round(n2(o.emHours) * 60) : null, rateOn: function(d){ return d in R ? R[d] : (R[d] = F ? paidRate(steps, prof, s(o.since), d) : rateAsOf(prof, 'hourlyRate', d)); } });
   var reg = 0, ot = 0, em = 0, cls = 0, otAvg = [];
   Object.keys(h.raw).sort().forEach(function(k){
@@ -198,7 +199,7 @@ function pay(o){
   var gross = r2(parts.reduce(function(t, p){ return t + p.amount; }, 0));
   return { hours: h, parts: parts, gross: gross, rates: RL, rate: RL.length === 1 ? RL[0].rate : rateAsOf(prof, 'hourlyRate', o.to), mult: mult, classRate: CR,
     emPay: emP ? emP.amount : 0, noRate: h.mins.reg + h.mins.ot + h.mins.em > 0 && !(gross > 0),
-    clock: { reg: h.reg, ot: h.ot, em: h.em, total: h.total, pay: gross, needs: h.needs.length, emHours: o.emHours != null && o.emHours !== '' ? n2(o.emHours) : null, paid: arr(o.paid),
+    clock: { reg: h.reg, ot: h.ot, em: h.em, total: h.total, pay: gross, needs: h.needs.length, emHours: o.emHours != null && o.emHours !== '' ? n2(o.emHours) : null, paid: arr(o.paid), clockFrom: d10(o.clockFrom),
       rules: { rates: steps, otAfter: n2(prof.otAfter) || 40, mult: mult, classRate: CR, weekStartDay: wsdOf(o) } } };
 }
 
@@ -216,7 +217,7 @@ function corrections(o){
   list.filter(function(r){ return done(r) && d10(r.to) && (d10(r.to) < d10(o.from) || (o.also || {})[s(r.id)]) && s(r.id) !== s(o.skipRun); }).sort(function(a, b){ return s(a.from).localeCompare(s(b.from)); }).forEach(function(r){
     var L = lineOf(r, prof).filter(function(x){ return x.clock; })[0]; if (!L || low(L.payType) !== 'hourly') return;
     var blank = n2(L.clock.total) > 0 && !(n2(L.clock.pay) > 0) && !(n2(L.gross) > 0);   /* patch PAYFULL: hours without a pay rate were never paid: the rate that is on file now pays them */
-    var now = pay(Object.assign({}, o, { from: d10(r.from), to: d10(r.to), emHours: L.clock.emHours, rules: blank ? (used[r.id] || {}).rules || null : L.clock.rules, paid: L.clock.paid, since: blank ? (used[r.id] || {}).since || '' : s(r.approvedAt) || s(r.updatedAt) || s(r.createdAt) || '9' })), u = used[r.id] || { h: 0, a: 0 };
+    var now = pay(Object.assign({}, o, { from: d10(r.from), clockFrom: d10(L.clock.clockFrom), to: d10(r.to), emHours: L.clock.emHours, rules: blank ? (used[r.id] || {}).rules || null : L.clock.rules, paid: L.clock.paid, since: blank ? (used[r.id] || {}).since || '' : s(r.approvedAt) || s(r.updatedAt) || s(r.createdAt) || '9' })), u = used[r.id] || { h: 0, a: 0 };
     var h = r2(now.hours.total - (blank ? 0 : n2(L.clock.total)) - u.h), a = r2(now.gross - n2(L.clock.pay) - u.a);
     if (Math.abs(a) < 0.005) return;
     out.push({ runId: s(r.id), from: d10(r.from), to: d10(r.to), payDate: d10(r.payDate), hours: h, amount: a,
@@ -231,7 +232,7 @@ function corrections(o){
     .sort(function(a, b){ return s(a.from).localeCompare(s(b.from)); }).forEach(function(r){
     if (!spent(s(r.id)) && list.some(function(v){ return isVoid(v) && s(v.splitFrom) === s(r.id) && lineOf(v, prof).length; })) return;   /* that check was made apart and voided: paid again only on a run of its own week */
     if (d10(r.to) >= F) mine.push([F, T]);   /* this run pays those days itself */
-    var u = used[r.id] || { h: 0, a: 0 }, now = pay(Object.assign({}, o, { from: d10(r.from), to: d10(r.to), emHours: null, rules: u.rules || null, since: u.since || '', paid: mine.slice() })), a = r2(now.gross - u.a);
+    var u = used[r.id] || { h: 0, a: 0 }, now = pay(Object.assign({}, o, { from: d10(r.from), clockFrom: d10(r.clockFrom), to: d10(r.to), emHours: null, rules: u.rules || null, since: u.since || '', paid: mine.slice() })), a = r2(now.gross - u.a);
     mine.push([d10(r.from), d10(r.to)]); if (Math.abs(a) < 0.005) return;
     out.push({ runId: s(r.id), from: d10(r.from), to: d10(r.to), payDate: d10(r.payDate), hours: r2(now.hours.total - u.h), amount: a, rules: now.clock.rules,
       why: 'No check on that run. The clock now says ' + now.hours.total.toFixed(2) + ' hours, ' + money(now.gross) + (u.a ? ', paid since: ' + money(u.a) : '') + '.' });

@@ -14,7 +14,7 @@
      route 'dup'   → ✅ Approvals "Possible duplicate" — never booked twice;
      route 'link'  → ✅ Approvals "🔗 Open this invoice link" — a Google link the CRM could not open;
      route 'review'→ ✅ Approvals "Match this invoice" — it does not say GrayCo owes it (paid / a statement / not an invoice).
-   Pay date: the CRM's sub pay rule (_lib/subpay.js, owner 12/28) — payroll Fridays: in by Wednesday and approved by Thursday → that
+   Pay date: the CRM's sub pay rule (_lib/subpay.js, owner 12/28) — the 1st and the 15th: in by Wednesday and approved by Thursday 2 PM → that
    Friday, else the next one; the invoice's own due date when that is later. No pay-when-paid. Retainage per the subcontract.
    No packages: a .docx / .xlsx is a ZIP (read with zlib), a PDF's text layer is read with zlib, the rest goes to the AI
    reader (_lib/ai.js) when ANTHROPIC_API_KEY is set.
@@ -491,7 +491,7 @@ function centralYmd(when){
   return p.year + '-' + p.month + '-' + p.day;
 }
 function addDays(ymd, n){ const d = new Date(ymd + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
-/* the one rule: _lib/subpay.js (payroll Fridays). cal = its calendar, made from the saved payroll settings (calOf(data)); without it no date is given */
+/* the one rule: _lib/subpay.js (the 1st and the 15th). cal = its calendar, made from the saved payroll settings (calOf(data)); without it no date is given */
 const SP = require('./subpay.js');
 function calOf(data){ data = data || {}; return data.payrollSettings === undefined ? null : SP.cal(data.payrollSettings || {}, data.gc_checkrun_settings); }
 function payRule(recvYmd, cal, o){
@@ -515,13 +515,13 @@ function payDateFor(recvYmd, f, cal){
 /* patch PAYOVER: the date a stored sub invoice is paid — the hand-set override first, then its pay date, then the rule */
 function payDateOf(inv, cal){ inv = inv || {}; return dateIn(inv.payDateOverride) || PAYDATE.adjust(dateIn(inv.payDate) || '') || payDateFor(s(inv.recvDate || inv.date).slice(0, 10) || centralYmd(), inv, cal).payDate; }
 /* the day a sub can expect his money (sub portal, bid site): the hand-set day first, then his own later terms (the date already on the bill), else the rule with
-   the day the bill came in and the day it was approved. A payday that has gone by without a payment → the next payroll Friday */
-function expectDate(inv, cal, today, approved){
+   the day the bill came in and the day it was approved. A payday that has gone by without a payment → the next payday */
+function expectDate(inv, cal, today, approved, now){   /* now: the moment, for the 2 PM of the last day (left out = the server's clock when today is today) */
   inv = inv || {}; today = today || centralYmd(); const ov = dateIn(inv.payDateOverride); if (ov) return ov;
   const terms = low(inv.payTerms); if (terms === 'manual') return ''; const kept = PAYDATE.adjust(dateIn(inv.payDate) || '');
   if (!cal || /^(net\d+|ondemand|thisfriday)$/.test(terms)) return kept;
-  const day = function(v){ return !v ? '' : /T\d\d:/.test(s(v)) || typeof v === 'number' ? centralYmd(v) : dateIn(v) || ''; };
-  const r = SP.where(cal, { recv: day(inv.recvDate || inv.date || inv.createdAt), isApproved: approved === true, approved: day(inv.approvedAt || inv.approvedDate), today: today });
+  const day = function(v){ return !v ? '' : /T\d\d:/.test(s(v)) || typeof v === 'number' ? v : dateIn(v) || ''; }, t = now != null ? now : centralYmd() === today ? Date.now() : null;
+  const r = SP.where(cal, Object.assign({ recv: SP.moment(day(inv.recvDate || inv.date || inv.createdAt), inv.recvAt, inv.receivedAt, inv.createdAt), isApproved: approved === true, approved: day(inv.approvedAt || inv.approvedDate) }, t != null ? { now: t } : { today: today }));   /* patch PAYREL: the times, not only the days */
   if (r.payDate && r.payDate < today) return (SP.paydays(cal, today, 0, 0)[0] || r).payDate;
   return r.payDate || kept;
 }

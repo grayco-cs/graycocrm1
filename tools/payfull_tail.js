@@ -1,6 +1,6 @@
 /* patch PAYFULL (owner 12/28) — tools/patch_PAYFULL.py · tools/payfull_tail.js (this text, word for word)
-   1. THE SUB PAY RULE. In by Wednesday of a payroll week and approved by your project manager by Thursday: paid that Friday. Otherwise:
-      the next payroll Friday. The rule itself is /subpay-core.js (the server requires the same file); here: which calendar, which day a
+   1. THE SUB PAY RULE (patch PAYREL: the 1st and the 15th). In by the Wednesday before the payday and approved by your project manager by Thursday,
+      2 PM: paid that payday. Otherwise: the next payday. The rule itself is /subpay-core.js (the server requires the same file); here: which calendar, which day a
       bill came in, which day it was approved. Every pay date of a sub bill on the page is asked here (window._gcSubPay).
       The calendar is the saved payroll calendar. People who may not open the payroll settings get its few date fields with the check run
       settings (payCal: no pay figures). No calendar read yet = no date is given and none is saved.
@@ -63,44 +63,48 @@ function load(){
 /* ── one bill ── */
 var QC = { raw: null, m: {} };
 function qRow(id){ var raw = null; try { raw = localStorage.getItem('gc_sub_approvals'); } catch (e) {} if (raw !== QC.raw) { QC = { raw: raw, m: {} }; try { arr(JSON.parse(raw || '[]')).forEach(function(a){ var k = a && s(a.invId || a.id); if (k && !QC.m[k]) QC.m[k] = a; }); } catch (e) {} } return QC.m[s(id)] || null; }
+function recvAt(iv){ return core.moment(iv.recvDate || iv.receivedDate || iv.date || iv.billDate || iv.createdAt, iv.recvAt, iv.receivedAt, iv.createdAt); }   /* with its time: 2 PM decides on the last day */
 function recvOf(iv){ return central(iv.recvDate || iv.receivedDate || iv.date || iv.billDate || iv.createdAt); }
 function approved(iv){ try { return !!((W._gcPartPaid && W._gcPartPaid.approved && W._gcPartPaid.approved(iv)) || (W._gcInvoiceApproved && W._gcInvoiceApproved(iv))); } catch (e) { return low(iv.status) === 'approved'; } }
 /* the day it was really approved: the time kept on the bill, or the time of the decision itself when that is earlier (an approval given on a phone or without
    a signal can reach the bill later). Not known = '' (then the day it came in decides) */
 function apprDay(iv){ var a = central(iv.approvedAt || iv.approvedDate), q = qRow(iv.id), b = q && /approved/.test(low(q.status)) ? central(q.pmDecidedAt) : ''; return a && b ? (b < a ? b : a) : a || b; }
+/* the same with its time */
+function apprAt(iv){ var a = iv.approvedAt || iv.approvedDate || '', q = qRow(iv.id), b = q && /approved/.test(low(q.status)) ? q.pmDecidedAt || '' : '', x = central(a), y = central(b); if (!x || !y) return a || b;
+  if (x !== y) return y < x ? b : a; var p = Date.parse(a), r = Date.parse(b), hp = /T\d\d:/.test(s(a)), hr = /T\d\d:/.test(s(b)); return hp && hr ? (r < p ? b : a) : hr ? b : a; }
 function noApproval(){ return crs().requireApproval === false; }
-function info(iv, day){ if (!iv) return core ? core.where(null) : {}; var ok = noApproval() || approved(iv); return core.where(CAL, { recv: recvOf(iv), isApproved: ok, approved: ok && !noApproval() ? apprDay(iv) : '', today: day || today() }); }
+function info(iv, day){ if (!iv) return core ? core.where(null) : {}; var ok = noApproval() || approved(iv); return core.where(CAL, Object.assign({ recv: recvAt(iv), isApproved: ok, approved: ok && !noApproval() ? apprAt(iv) : '' }, day && day !== today() ? { today: day } : { now: Date.now() })); }
 /* the rule for a day alone (a bill that is not on file yet) */
-function dateFor(recv, o){ var r = core ? core.where(CAL, Object.assign({ recv: central(recv) || today() }, o || {})) : { payDate: '' }; return { payDate: r.payDate || '', cutoff: r.cutoff || '', approveBy: r.approveBy || '', nominal: r.nominal || '', madeCutoff: !!r.inTime, rule: r.payDate ? r.rule : 'The payroll calendar is still loading', ready: !!CAL }; }
+function dateFor(recv, o){ var r = core ? core.where(CAL, Object.assign({ recv: !recv || s(recv) === today() ? Date.now() : recv }, o || {})) : { payDate: '' }; return { payDate: r.payDate || '', cutoff: r.cutoff || '', approveBy: r.approveBy || '', nominal: r.nominal || '', madeCutoff: !!r.inTime, rule: r.payDate ? r.rule : 'The payroll calendar is still loading', ready: !!CAL }; }
 function termsOf(iv){ try { return low(W._gcSubTerms ? W._gcSubTerms(iv) : iv.payTerms) || 'friday'; } catch (e) { return 'friday'; } }
 function byRule(iv){ var t = termsOf(iv); return !s(iv.payDateOverride) && (t === 'friday' || t === 'nextpayroll') && !(W._gcAlwaysThisFriday && W._gcAlwaysThisFriday(iv.sub)); }
 function dead(iv){ return !iv || iv.deleted === true || (low(iv.status) === 'denied' && !sentBack(iv)) || /^(paid|void|voided|rejected|declined|cancell?ed|deleted)$/.test(low(iv.status)); }
 /* the pay date of a bill as every list reads it */
 function dateOf(iv){ var o = s(iv && iv.payDateOverride).slice(0, 10); if (!iv) return ''; if (o) return o; if (byRule(iv)) return CAL ? info(iv).payDate : s(iv.payDate).slice(0, 10); var d = ''; try { d = W._gcSubPayDate ? s(W._gcSubPayDate(iv)) : ''; } catch (e) {} return d || (termsOf(iv) === 'manual' ? '' : s(iv.payDate).slice(0, 10)); }
 /* missed the Wednesday cut-off of the payroll week it came in */
-function late(iv){ if (!CAL || !iv || !byRule(iv)) return false; var d = recvOf(iv), w = d && core.paydays(CAL, d, 0, 0)[0]; return !!w && d > w.cutoff; }
+function late(iv){ if (!CAL || !iv || !byRule(iv)) return false; var d = recvOf(iv), w = d && core.paydays(CAL, d, 0, 0)[0]; return !!w && core.where(CAL, { recv: recvAt(iv) }).payDate > w.payDate; }
 /* the project manager whose yes it waits for ('' = no project manager on the job, or he typed the bill in himself: an admin or the office) */
 function typedBy(iv){ return s(iv.enteredBy || iv.createdBy || iv.addedBy || iv.by); }
 function same(a, b){ a = low(a); b = low(b); if (!a || !b) return false; if (a === b) return true; var u = arr(crm().users).filter(function(x){ return x && (low(x.email) === a || low(x.name) === a); })[0]; return !!u && (low(u.email) === b || low(u.name) === b); }
 function pmOf(iv){ var p = job(iv.pid || iv.jobId), pm = s(p && p.pm); return pm && !same(typedBy(iv), pm) ? pm : ''; }
 function waits(iv){ return !dead(iv) && !noApproval() && !approved(iv); }
-function waitText(iv, short){ var i = info(iv), pm = pmOf(iv); if (!i.payDate) return 'not approved yet'; return 'needs ' + (pm ? (short ? 'your' : 'the PM\'s') : 'an admin\'s or the office\'s') + ' approval by ' + core.nice(i.approveBy) + ' to be paid ' + core.nice(i.payDate); }
+function waitText(iv, short){ var i = info(iv), pm = pmOf(iv); if (!i.payDate) return 'not approved yet'; return 'needs ' + (pm ? (short ? 'your' : 'the PM\'s') : 'an admin\'s or the office\'s') + ' approval by ' + core.nice(i.approveBy) + ', 2 PM to be paid ' + core.nice(i.payDate); }
 /* the paper that stops his yes, and what is over the sub's bid on the job: said with the bill, before anybody approves it */
 var PC = { at: 0, m: {} };
 function stops(iv){ var id = s(iv.id), n = Date.now(); if (n - PC.at > 3000) PC = { at: n, m: {} }; if (!(id in PC.m)) { var p = null; try { p = papers(iv); } catch (e) {} PC.m[id] = p && p.kind !== 'loading' ? p.why : ''; } return PC.m[id]; }
 function overBid(iv){ var p = job(iv.pid || iv.jobId), b, co = 0; if (!p || !isSub(iv)) return 0; b = bidLeft(p, s(iv.sub || iv.vendor), s(iv.subId)); if (!(b.bid > 0)) return 0; try { var ck = W._gcSubPayCheck ? W._gcSubPayCheck(iv.id, true) : null; co = r2(ck && ck.changeOrders); } catch (e) {} var o = r2(b.billed - b.bid - co); return o > 0.5 ? o : 0; }
 function overText(iv){ var o = overBid(iv); return o ? 'All his bills on this job are ' + money(o) + ' over his bid' : ''; }
 function waitFull(iv, short){ var x = stops(iv); return [waitText(iv, short), x ? 'Can not be approved yet: ' + x : '', overText(iv)].filter(Boolean).join('. '); }
-/* one line for a waiting bill: "needs the PM's approval by Thursday Jan 7 to be paid Friday Jan 8" (for the project manager himself: "needs your approval ...") */
+/* one line for a waiting bill: "needs the PM's approval by Thursday Jan 14, 2 PM to be paid Friday Jan 15" (for the project manager himself: "needs your approval ...") */
 function byId(id){ id = s(id); return invs().filter(function(v){ return v && s(v.id) === id; })[0] || null; }
 function meName(){ return s(localStorage.getItem('grayco_user')); }
 function mine(iv){ return !!iv && same(pmOf(iv), meName()); }
 function why(id){ var iv = byId(id), b4 = iv ? beforeText(iv, mine(iv)) : ''; if (b4) return b4 + (waits(iv) && CAL && byRule(iv) ? '. The rest: ' + waitFull(iv, mine(iv)) : ''); return iv && waits(iv) && byRule(iv) && CAL ? waitFull(iv, mine(iv)) : ''; }
 function mineFirst(id){ var iv = byId(id); if (!iv || !waits(iv) || !CAL || !mine(iv)) return false; var n = core.paydays(CAL, today(), 0, 0)[0], d = dateOf(iv); return !!n && !!d && d <= n.payDate; }
-function todo(rows){ var l = arr(rows).map(function(a){ return byId(a.invId || a.id); }).filter(function(iv){ return iv && waits(iv) && byRule(iv); }).map(function(iv){ return info(iv); }).filter(function(i){ return i.payDate; }).sort(function(a, b){ return a.payDate < b.payDate ? -1 : 1; })[0]; return l ? 'Approve by ' + core.nice(l.approveBy) + ' to pay ' + core.nice(l.payDate) + '. No check is cut until you approve.' : ''; }
+function todo(rows){ var l = arr(rows).map(function(a){ return byId(a.invId || a.id); }).filter(function(iv){ return iv && waits(iv) && byRule(iv); }).map(function(iv){ return info(iv); }).filter(function(i){ return i.payDate; }).sort(function(a, b){ return a.payDate < b.payDate ? -1 : 1; })[0]; return l ? 'Approve by ' + core.nice(l.approveBy) + ', 2 PM to pay ' + core.nice(l.payDate) + '. No check is cut until you approve.' : ''; }
 function stale(iv){ if (!CAL || low(iv.type) !== 'sub' || dead(iv) || !byRule(iv)) return false; var i = info(iv); return !!i.payDate && (s(iv.payDate).slice(0, 10) !== i.payDate || s(iv.payDateRule) !== i.rule); }
 W._gcSubPay = { ready: function(){ return !!CAL; }, cal: function(){ return CAL; }, load: load, core: core, info: info, dateFor: dateFor, dateOf: dateOf, byRule: byRule, late: late, pmOf: pmOf, waits: waits, waitText: waitText, waitFull: waitFull, overBid: overBid, stale: stale, apprDay: apprDay, recvOf: recvOf, today: today, dead: dead, qRow: qRow, why: why, mineFirst: mineFirst, todo: todo, byId: byId,
-  paydays: function(day, back, fwd){ return CAL ? core.paydays(CAL, s(day).slice(0, 10) || today(), back, fwd) : []; }, SENTENCE: core && core.SENTENCE, state: function(){ return { ready: !!CAL, from: SRC, calendar: CAL && CAL.sc.anchor, next: CAL ? core.paydays(CAL, today(), 0, 2) : [] }; } };
+  paydays: function(day, back, fwd){ return CAL ? core.paydays(CAL, s(day).slice(0, 10) || today(), back, fwd) : []; }, SENTENCE: core && core.SENTENCE, state: function(){ return { ready: !!CAL, from: SRC, calendar: CAL && 'semimonthly', next: CAL ? core.paydays(CAL, today(), 0, 2) : [] }; } };
 load().catch(function(){});
 /* ── 2. may this bill be paid? One answer for every pay list, the bank file, Mark paid and the checks (window._gcSubPay.hold).
    null = yes. Else { kind, why } : amount · sub (not picked / not on the list) · papers (COI, W-9, over the signed agreement) · waiver · davis · sent (in a bank file that

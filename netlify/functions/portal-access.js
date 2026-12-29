@@ -1549,7 +1549,7 @@ function invState(iv){
   if (st === 'approved' || st === 'ready' || iv.approved === true) return 'approved';
   return 'submitted';
 }
-/* the sub pay rule is one rule: _lib/subpay.js, with the saved payroll calendar (a bill just in and not approved yet: the Friday it can still make) */
+/* the sub pay rule is one rule: _lib/subpay.js, with the saved payroll calendar (a bill just in and not approved yet: the payday it can still make) */
 function payCal(data){ return require('./_lib/subinv.js').calOf(data); }
 function payDateFor(recv, data){ const d = ymd(recv) || require('./_lib/memday.js').day(); return require('./_lib/subinv.js').payRule(d, payCal(data)).payDate; }
 /* patch PAYFULL: the payments that are on the bill (a voided one is not) */
@@ -1581,7 +1581,7 @@ async function partnerInvoices(ctx){
     const d = e.data || {}; if (have.has(s(d.invId)) || twin(d, e)) return;
     const was = all[s(d.invId)], off = !!was || gone('invs', s(d.invId)); if (was && s(was.subId) && s(was.subId) !== s(ctx.sub.id)) return;
     out.push({ id: s(d.invId), pid: s(e.project_id), job: jobName[s(e.project_id)] || '', number: s(d.invNum), po: s(d.po), amount: money(d.amount), state: off ? 'void' : 'submitted', made: d.made === true, file: arr(d.files).length > 0,   /* patch SUBINVMAKE */
-      submitted: ymd(e.created_at), approved: '', payDate: off ? '' : require('./_lib/subinv.js').expectDate({ recvDate: s(d.recvDate) || ymd(e.created_at) }, cal, today, false), paidDate: '' });
+      submitted: ymd(e.created_at), approved: '', payDate: off ? '' : require('./_lib/subinv.js').expectDate({ recvDate: s(d.recvDate) || e.created_at, createdAt: e.created_at }, cal, today, false), paidDate: '' });
   });
   out.sort(function(a, b){ return (b.paidDate || b.submitted).localeCompare(a.paidDate || a.submitted); });
   return out;
