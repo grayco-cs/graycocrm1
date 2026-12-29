@@ -161,7 +161,7 @@ G.fixtures.forEach(id => {
 });
 /* approval kinds added on purpose after the snapshot — each with its patch / owner date (see _lib/office-kinds.js). Any other kind added, moved or lost is a FAIL */
 const KINDS_ADDED = {
-  office: ['pchoice_submit' /* PORTALCHOICES */, 'lead_good_text', 'customer_welcome' /* APPRINBOX, owner 12/13 */, 'pay_draft', 'clockout_review' /* PAYREVIEW, owner 12/14 */, 'dup_review' /* NODUPES, owner 12/17 */],
+  office: ['pchoice_submit' /* PORTALCHOICES */, 'lead_good_text', 'customer_welcome' /* APPRINBOX, owner 12/13 */, 'pay_draft', 'pay_week' /* PAYWEEKLY, owner 12/28; Admin only by its name, see isAdminOnly */, 'clockout_review' /* PAYREVIEW, owner 12/14 */, 'dup_review' /* NODUPES, owner 12/17 */],
   adminOnly: ['lead_source', 'lead_source_adj' /* LEADSRC: the owner's lead-source decisions */] };
 const kindsWant = { office: G.officeKinds.office.concat(KINDS_ADDED.office).sort(), adminOnly: G.officeKinds.adminOnly.concat(KINDS_ADDED.adminOnly).sort(), adminOnlyRe: G.officeKinds.adminOnlyRe };
 ok(JSON.stringify(officeKinds) === JSON.stringify(kindsWant), 'office-kinds lists = the snapshot + the kinds added on purpose', officeKinds);
