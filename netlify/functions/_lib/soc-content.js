@@ -13,13 +13,13 @@
    Rules: never a customer's address or name without their OK, never an insurance carrier, photos only from jobs whose
    customer said yes to marketing. */
 (function(root, factory){
-  var MC = null;
-  try { if (typeof module === 'object' && module && module.exports) MC = require('./mkt-content.js'); } catch (e) {}
-  if (!MC && root && root.__gcMktContent) MC = root.__gcMktContent;
-  var S = factory(MC);
+  var MC = null, PN = null;
+  try { if (typeof module === 'object' && module && module.exports) { MC = require('./mkt-content.js'); PN = require('./mktphone.js'); } } catch (e) {}
+  if (!MC && root && root.__gcMktContent) { MC = root.__gcMktContent; PN = root.__gcMktPhone; }
+  var S = factory(MC, PN);
   if (typeof module === 'object' && module && module.exports) module.exports = S;
   if (root && typeof root === 'object' && typeof root.document !== 'undefined') root.__gcSocContent = S;
-})(typeof self !== 'undefined' ? self : this, function(MC){
+})(typeof self !== 'undefined' ? self : this, function(MC, PN){   /* PN = mktphone.js: the two phone numbers and their wording (patch MKTNUMS) */
 'use strict';
 
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -120,13 +120,21 @@ function restPage(sub, city){ return cityPage(sub === 'water' ? 'water-damage-mi
 /* is this one of the site's real pages? (the homepage, or <pattern>-<one of the 7 cities>-tn/) */
 function sitePageOk(url){ var m = /^https:\/\/grayco-cs\.com(\/[^?#]*)?/.exec(s(url)); if (!m) return false; var path = m[1] || '/'; if (path === '/') return true;
   var x = /^\/([a-z-]+)-([a-z-]+)-tn\/$/.exec(path); if (!x) return false; return SITE_PAGES.some(function(k){ var c = path.slice(1).replace(/-tn\/$/, ''); return c.indexOf(k + '-') === 0 && REST_CITIES.indexOf(c.slice(k.length + 1)) >= 0; }); }
+/* patch MKTNUMS: a tip or a seasonal post is about what it SAYS. The December tip on a roofing day is about burst pipes: then it is a water post
+   (its page, its campaign tag, its phone line), not a roofing one. */
+function subjectIdea(idea){
+  var t = idea && /^(tip|seasonal)$/.test(s(idea.type)) ? PN.subjectOf(s(idea.tip) + '\n' + (idea.season === idea.tip ? '' : s(idea.season))) : '';
+  return !t || (idea.service === 'restoration' && idea.sub === t) ? idea : Object.assign({}, idea, { service: 'restoration', sub: t });
+}
 function pageFor(idea){
+  idea = subjectIdea(idea);
   if (idea.service === 'restoration') return restPage(idea.sub, idea.city);
   if (idea.service === 'roofing') return cityPage(/repair|leak|patch/i.test(s(idea.jobText) + ' ' + s(idea.tip)) ? 'roof-repair' : 'roofing', idea.city);
   if (idea.service === 'remodel') return cityPage('remodeling', idea.city);
   return WEB + '/';   /* commercial: no page — the homepage */
 }
 function withUtm(url, platV, idea){
+  idea = subjectIdea(idea);
   var camp = 'soc-' + (idea.service || 'brand') + (idea.sub ? '-' + idea.sub : '');
   return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'utm_source=' + platV + '&utm_medium=social&utm_campaign=' + camp + (idea.week ? '&utm_content=' + idea.week : '');
 }
@@ -141,7 +149,7 @@ function subFor(idea, n){
 }
 /* the next sub for a template post: the one used least so far (ties: water, fire, storm) */
 function nextSub(counts){ counts = counts || {}; return RSUBS.slice().sort(function(a, b){ return (+counts[a] || 0) - (+counts[b] || 0) || RSUBS.indexOf(a) - RSUBS.indexOf(b); })[0]; }
-var CTA247 = '🚨 Water, fire or storm emergency? We answer 24/7: ' + PHONE;
+var CTA247 = '🚨 ' + PN.EMERG;
 /* the owner's positioning line (no license number is invented here) */
 var POSITION = 'Restoration + Licensed General Contractor (Unlimited) — one company from mitigation to full rebuild';
 var SVC = {
@@ -188,11 +196,12 @@ var SEASON = {
 /* idea = { type, service, sub, city, week, quote, quoteBy (first name, only with the customer's OK), tip, season, team (staff first names),
             photos (count), video (bool), title } */
 function templates(idea){
+  idea = subjectIdea(idea);
   var w = words(idea), city = s(idea.city) || 'the Memphis area', rest = idea.service === 'restoration';
-  var cta = rest ? CTA247 : 'Free estimates: ' + PHONE;
+  var cta = rest ? CTA247 : 'Estimates are free. ' + PN.NORMAL;
   var link = function(p){ return withUtm(pageFor(idea), p, idea); };
   var q = s(idea.quote), by = s(idea.quoteBy) || 'a GrayCo customer';
-  var tip = s(idea.tip), season = s(idea.season), team = s(idea.team) || 'our crew';
+  var tip = PN.without(idea.tip), season = s(idea.season), team = s(idea.team) || 'our crew';
   var head = {
     progress: { fb: 'Today in ' + city + ': our crew is in the middle of ' + w.what + '.', hook: 'POV: you called GrayCo about ' + w.short + ' ⬇️', li: 'Project update — ' + w.li + ' underway in ' + city + '.', g: 'Work in progress in ' + city + ': ' + w.what + '.' },
     beforeafter: { fb: 'Before ➡️ after in ' + city + '! We just finished ' + w.what + '.', hook: 'Wait for the after… 👀', li: 'Completed: ' + w.li + ' in ' + city + '.', g: 'Just finished ' + w.what + ' in ' + city + '.' },
@@ -210,22 +219,22 @@ function templates(idea){
   var many = (+idea.photos || 0) >= 3 && !idea.video;
   var ig = {
     format: many ? 'carousel' : 'reel',
-    slides: many ? ['Cover: the "after" with the GrayCo logo', 'The "before"', 'The work in progress', 'The finished detail shot', 'Last slide: ' + (rest ? '24/7 emergency line ' + PHONE : 'free estimate ' + PHONE)] : [],
-    script: many ? [] : ['0–2s: ' + head.hook, '2–8s: the ' + (idea.type === 'beforeafter' ? 'before' : 'problem') + ' — wide shot, then close-up', '8–14s: the crew at work (no faces of customers, no house numbers)', '14–20s: the result / the tip on screen', '20–25s: GrayCo logo + ' + (rest ? '"24/7 emergencies"' : '"Free estimates"') + ' + ' + PHONE],
-    caption: (idea.type === 'testimonial' ? '💬 ' : '') + head.hook.replace(/[⬇️👀💾📞🌧]/g, '').trim() + '\n\n' + body + '\n\n' + (rest ? 'One company from mitigation to full rebuild. 🚨 24/7 emergency line in our bio.' : 'Free estimates — link in bio.'),
+    slides: many ? ['Cover: the "after" with the GrayCo logo', 'The "before"', 'The work in progress', 'The finished detail shot', 'Last slide: ' + (rest ? '24/7 emergency line ' + PN.LINE_E : 'free estimate: ' + PN.LINE)] : [],
+    script: many ? [] : ['0–2s: ' + head.hook, '2–8s: the ' + (idea.type === 'beforeafter' ? 'before' : 'problem') + ' — wide shot, then close-up', '8–14s: the crew at work (no faces of customers, no house numbers)', '14–20s: the result / the tip on screen', '20–25s: GrayCo logo + ' + (rest ? '"24/7 emergencies"' : '"Free estimates"') + ' + ' + (rest ? PN.LINE_E : PN.LINE)],
+    caption: (idea.type === 'testimonial' ? '💬 ' : '') + head.hook.replace(/[⬇️👀💾📞🌧]/g, '').trim() + '\n\n' + body + '\n\n' + (rest ? 'One company from mitigation to full rebuild. 🚨 ' + PN.EMERG_S : 'Free estimates — link in bio. ' + PN.NORMAL_S),
     hashtags: w.tag + ' #GrayCo #Bartlett #MemphisHomes #MidSouth'
   };
   var tt = {
     hook: head.hook,
-    onScreen: [head.hook, idea.type === 'tip' || idea.type === 'seasonal' ? tip || season : w.short + ' in ' + city, rest ? '24/7 water · fire · storm' : 'Free estimates', PHONE],
+    onScreen: [head.hook, idea.type === 'tip' || idea.type === 'seasonal' ? tip || season : w.short + ' in ' + city, rest ? '24/7 water · fire · storm' : 'Free estimates', rest ? PN.LINE_E : PN.LINE],
     script: ['Hook (0–2s): say "' + head.hook.replace(/[⬇️👀💾📞🌧]/g, '').trim() + '" to camera or show the worst "before" shot', 'Show (2–15s): ' + (idea.type === 'tip' || idea.type === 'seasonal' ? 'walk through the tip in 3 quick shots' : 'quick cuts of the work — no house numbers, no customer faces'), 'Payoff (15–22s): the result / the answer', 'Close (22–25s): "GrayCo — ' + (rest ? 'we answer 24/7' : 'free estimates') + '."'],
     caption: (idea.type === 'testimonial' ? 'Real words from a real customer. ' : '') + (rest ? w.short.charAt(0).toUpperCase() + w.short.slice(1) + '? We answer 24/7 📞' : 'Local, licensed, insured — Bartlett / Memphis 🛠'),
     hashtags: '#fyp #homeowner ' + w.tag.split(' ').slice(0, 2).join(' ') + ' #memphis'
   };
   var li = head.li + '\n\n' + (idea.type === 'testimonial' ? 'Our customer shared: "' + q + '"' : body) + '\n\n' +
-    (rest ? 'GrayCo Construction Services — ' + POSITION + '. Water mitigation, fire and smoke restoration, storm restoration and insurance-claim documentation for homeowners, property managers and businesses across the Mid-South — 24/7 at ' + PHONE + '.'
-      : 'GrayCo Construction Services is a licensed general contractor (TN #85034 BCB) serving the Mid-South.') + '\n' + link('linkedin') + '\n\n#GrayCo ' + (rest ? '#PropertyManagement #Restoration' : '#Construction #MidSouth');
-  var g = { text: head.g + ' ' + (idea.type === 'testimonial' ? '"' + q.slice(0, 220) + '"' : body).slice(0, 600) + ' ' + (rest ? 'Restoration + licensed general contractor (unlimited): mitigation to full rebuild. Water, fire or storm emergency? We answer 24/7.' : 'Local, licensed and insured.'),
+    (rest ? 'GrayCo Construction Services — ' + POSITION + '. Water mitigation, fire and smoke restoration, storm restoration and insurance-claim documentation for homeowners, property managers and businesses across the Mid-South. ' + PN.EMERG
+      : 'GrayCo Construction Services is a licensed general contractor (TN #85034 BCB) serving the Mid-South. ' + PN.NORMAL) + '\n' + link('linkedin') + '\n\n#GrayCo ' + (rest ? '#PropertyManagement #Restoration' : '#Construction #MidSouth');
+  var g = { text: head.g + ' ' + (idea.type === 'testimonial' ? '"' + q.slice(0, 220) + '"' : body).slice(0, 600) + ' ' + (rest ? 'Restoration + licensed general contractor (unlimited): mitigation to full rebuild. ' + PN.EMERG_S : 'Local, licensed and insured. ' + PN.NORMAL_S),
     cta: rest ? 'CALL' : 'LEARN_MORE', url: link('gbp') };
   return { facebook: { caption: fb }, instagram: ig, tiktok: tt, linkedin: { text: li }, gbp: g };
 }
@@ -294,6 +303,7 @@ function distinct(versions, tpl){
 }
 /* the AI's answer, cleaned: the fields each platform needs, the rules applied, a template where it fell short */
 function normalize(raw, idea, o){
+  idea = subjectIdea(idea);
   var tpl = templates(idea), out = {};
   raw = raw || {};
   var clip = function(x, n){ return s(x).slice(0, n); }, list = function(x, n){ return arr(x).map(function(y){ return clip(y, 200); }).filter(Boolean).slice(0, n || 8); };
@@ -309,7 +319,8 @@ function normalize(raw, idea, o){
     if (!x || !s(captionFor(v, x))) { out[v] = tpl[v]; return; }
     if (v === 'instagram' && !x.slides.length && !x.script.length) x[x.format === 'carousel' ? 'slides' : 'script'] = tpl.instagram[x.format === 'carousel' ? 'slides' : 'script'].length ? tpl.instagram[x.format === 'carousel' ? 'slides' : 'script'] : tpl.instagram.script;
     if (v === 'tiktok' && !x.hook) x.hook = tpl.tiktok.hook;
-    if (idea.service === 'restoration' && (v === 'facebook' || v === 'linkedin') && !/24\/7|24-7|24 hours/i.test(captionFor(v, x))) { if (v === 'facebook') x.caption += '\n\n' + CTA247; else x.text += '\n\nWe answer 24/7: ' + PHONE; }
+    x = PN.fixVersion(v, x, idea.service === 'restoration');   /* patch MKTNUMS: whatever the writer put, the phone sentence is ours */
+    if (idea.service === 'restoration' && (v === 'facebook' || v === 'linkedin') && !PN.has(captionFor(v, x))) { if (v === 'facebook') x.caption += '\n\n' + CTA247; else x.text += '\n\n' + PN.EMERG; }
     if ((v === 'facebook' || v === 'linkedin') && !/https?:\/\//.test(captionFor(v, x))) { if (v === 'facebook') x.caption += '\n' + tpl.facebook.caption.split('\n').pop(); else x.text += '\n' + withUtm(pageFor(idea), 'linkedin', idea); }
     x = protectVersion(v, x, o);
     out[v] = problems(allText(v, x), o).length ? tpl[v] : x;
@@ -318,17 +329,18 @@ function normalize(raw, idea, o){
 }
 /* the AI's instructions (the tool's input schema lives in _lib/soc.js) */
 function aiPrompt(idea){
-  return 'You write social posts for GrayCo Construction Services (Bartlett, TN; licensed general contractor; ' + PHONE + '). ' +
+  idea = subjectIdea(idea);
+  return 'You write social posts for GrayCo Construction Services (Bartlett, TN; licensed general contractor). ' +
     'Write ONE idea five ways — each must read differently, never the same text:\n' +
     '• facebook: a friendly community-style post (neighbors, local), 60–120 words.\n' +
     '• instagram: either a Reel (script = 4–6 shot lines) or a carousel (slides = 4–6 slide lines) + a short caption + 5–8 hashtags.\n' +
     '• tiktok: a 1-line hook for the first 2 seconds, 3–4 on-screen text lines, a 4-line script, a very short caption, 4–5 hashtags.\n' +
     '• linkedin: a professional update for property managers / business owners, 50–100 words, no emojis.\n' +
     '• gbp: a Google Business "what\'s new" post, under 300 characters, and a call-to-action (CALL or LEARN_MORE).\n' +
-    'RULES: never a street address or house number, never a customer\'s name' + (idea.quoteBy ? ' (except the first name "' + idea.quoteBy + '", who gave permission)' : '') + ', never an insurance company\'s name (say "your insurance company"), no prices, no promises we cannot keep.' +
+    'RULES: never a street address or house number, never a customer\'s name' + (idea.quoteBy ? ' (except the first name "' + idea.quoteBy + '", who gave permission)' : '') + ', never an insurance company\'s name (say "your insurance company"), no prices, no promises we cannot keep. If you give a phone number, use exactly this: "' + (idea.service === 'restoration' ? PN.EMERG_S : PN.NORMAL_S) + '".' +
     ' Positioning: "' + POSITION + '" — never invent a license number.' + (idea.service === 'restoration' ? ' This is RESTORATION work (' + (idea.sub === 'water' ? 'water damage / mitigation' : idea.sub === 'fire' ? 'fire and smoke damage' : 'storm damage') + ', insurance-claim help): every version says we answer 24/7 for water, fire and storm emergencies.' : '') + '\n' +
     'The idea: type=' + idea.type + ', service=' + idea.service + (idea.sub ? '/' + idea.sub : '') + ', area=' + (idea.city || 'Memphis area') +
-    (idea.quote ? ', customer words: "' + idea.quote + '"' : '') + (idea.tip ? ', tip: ' + idea.tip : '') + (idea.season ? ', season: ' + idea.season : '') + (idea.team ? ', team: ' + idea.team : '') +
+    (idea.quote ? ', customer words: "' + idea.quote + '"' : '') + (idea.tip ? ', tip: ' + PN.without(idea.tip) : '') + (idea.season ? ', season: ' + idea.season : '') + (idea.team ? ', team: ' + idea.team : '') +
     ', photos: ' + (+idea.photos || 0) + (idea.video ? ', a video clip' : '') + '.';
 }
 
@@ -516,11 +528,11 @@ function adKeywords(sub, cities){
 var AD_LIMITS = { headline: 30, description: 90 };
 function adCopy(sub, city){
   var c = cap(city || 'Memphis'), w = ({ water: 'Water Damage', fire: 'Fire Damage', storm: 'Storm Damage' })[sub] || 'Restoration';
-  var H = ['24/7 ' + w + ' Help', w + ' ' + c, ({ water: 'Emergency Water Removal', fire: 'Smoke & Soot Cleanup', storm: 'Emergency Roof Tarping' })[sub], 'We Restore and Rebuild', 'Unlimited Licensed GC', 'Insurance Claim Help', 'Call (901) 585-0944', 'Local ' + c + ' Restoration'];
+  var H = ['24/7 ' + w + ' Help', w + ' ' + c, ({ water: 'Emergency Water Removal', fire: 'Smoke & Soot Cleanup', storm: 'Emergency Roof Tarping' })[sub], 'We Restore and Rebuild', 'Unlimited Licensed GC', 'Insurance Claim Help', PN.HEAD_E, 'Local ' + c + ' Restoration'];
   var Dd = ['Unlimited licensed general contractor — we restore and rebuild. 24/7 emergency response.',
     ({ water: 'Water extraction, drying and the rebuild — one company. Call us 24/7.', fire: 'Board-up, smoke and soot cleanup, then the rebuild — one company. 24/7.', storm: 'Emergency tarp, storm damage repair and the rebuild — one company. 24/7.' })[sub] || 'Mitigation to full rebuild — one company. Call us 24/7.',
     'We document the damage for your insurance claim and handle the repair, from the first call to the final walk-through.',
-    'Serving ' + c + ' and the Mid-South. Call (901) 585-0944 any time, day or night.'];
+    PN.EMERG_S];
   var fit = function(l, n){ return l.filter(Boolean).filter(function(x, i, a){ return x.length <= n && a.indexOf(x) === i; }); };
   return { sub: sub, city: c, headlines: fit(H, AD_LIMITS.headline), descriptions: fit(Dd, AD_LIMITS.description),
     finalUrl: restPage(sub, city) + '?utm_source=google&utm_medium=cpc&utm_campaign=ads-restoration-' + sub + '&utm_content=' + slugCity(city || 'memphis') };
@@ -637,7 +649,7 @@ function report(posts, leads, projects, nowMs, weeks, focus){
 return {
   PLATS: PLATS, PLAT_IDS: PLAT_IDS, plat: plat, SERVICES: SERVICES, FOCUS: FOCUS, focusOf: focusOf, serviceOf: serviceOf, allocate: allocate,
   TYPES: TYPES, typeLabel: typeLabel, planMix: planMix, weekNo: weekNo, REST_TIPS: REST_TIPS, SEASON: SEASON, CTA247: CTA247, SVC: SVC,
-  POSITION: POSITION, SITE_PAGES: SITE_PAGES, cityPage: cityPage, sitePageOk: sitePageOk, restPage: restPage, pageFor: pageFor, withUtm: withUtm, subFor: subFor, nextSub: nextSub, RSUBS: RSUBS, REST_CITIES: REST_CITIES, slugCity: slugCity,
+  POSITION: POSITION, SITE_PAGES: SITE_PAGES, cityPage: cityPage, subjectIdea: subjectIdea, sitePageOk: sitePageOk, restPage: restPage, pageFor: pageFor, withUtm: withUtm, subFor: subFor, nextSub: nextSub, RSUBS: RSUBS, REST_CITIES: REST_CITIES, slugCity: slugCity,
   templates: templates, captionFor: captionFor, allText: allText, problems: problems, protect: protect, protectVersion: protectVersion, postProblems: postProblems,
   distinct: distinct, normalize: normalize, aiPrompt: aiPrompt,
   ASTAGES: ASTAGES, CONTENT_KINDS: CONTENT_KINDS, stageCfg: stageCfg, flagsOf: flagsOf, FLAG_L: FLAG_L, tplKeys: tplKeys, route: route, stageHint: stageHint,

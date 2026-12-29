@@ -24,7 +24,7 @@ var DEFAULTS = [
   { id: 'tpl-default-2', name: 'Missed call', cat: 'Missed call', body: 'GrayCo Construction Services: Sorry we missed your call! How can we help? Reply here or call (901) 585-0944. Reply STOP to opt out, HELP for help.' },
   { id: 'tpl-default-3', name: 'Invoice ready', cat: 'Invoice', body: 'GrayCo Construction Services: Your invoice #[Invoice number] for $[Amount] is ready. View and pay in your customer portal: crm.grayco-cs.com/portal.html. Questions? Call (901) 585-0944. Reply STOP to opt out.' },
   { id: 'tpl-default-4', name: 'Subcontractor scheduled', cat: 'Subcontractor', body: 'GrayCo Construction Services: [Subcontractor name], you\'re scheduled for [Trade] at [Job address] on [Date]. Reply Y to confirm. Reply STOP to opt out.' },
-  { id: 'tpl-default-5', name: 'Fall roof check special', cat: 'Marketing', body: 'GrayCo Construction Services: Fall roof check special for past customers: $100 off any project over $1,000 through [Date]. Call (901) 585-0944 to book. Reply STOP to opt out.' }
+  { id: 'tpl-default-5', name: 'Fall roof check special', cat: 'Marketing', body: 'GrayCo Construction Services: Fall roof check special for past customers: $100 off any project over $1,000 through [Date]. To book, call our office at (901) 585-0944 during business hours or reply to this text. Reply STOP to opt out.' }
 ];
 var CTX = { pid: '', invoice: null };
 var TPL = null, LOADED = false, WORK = null, DIRTY = false;

@@ -80,7 +80,7 @@ function html(){
   h += '<h4>🧾 Check / call us</h4><div class="card"><label class="row"><input type="checkbox" data-po-f="checkOn"' + (ch.on !== false ? ' checked' : '') + '> Show the check instructions</label>'
     + '<label class="fld"><span>Make checks payable to</span><input type="text" data-po-f="payTo" maxlength="120" placeholder="' + esc(df.payTo) + '" value="' + esc(ch.payTo) + '"></label>'
     + '<label class="fld"><span>Mailing address (empty = the company address: ' + esc(df.address) + ')</span><input type="text" data-po-f="address" maxlength="200" placeholder="' + esc(df.address) + '" value="' + esc(ch.address) + '"></label>'
-    + '<label class="fld"><span>Extra line (optional)</span><input type="text" data-po-f="note" maxlength="300" placeholder="Questions? Call 901-585-0944" value="' + esc(ch.note) + '"></label></div>';
+    + '<label class="fld"><span>Extra line (optional)</span><input type="text" data-po-f="note" maxlength="300" placeholder="Questions? Text (901) 582-8255 any time" value="' + esc(ch.note) + '"></label></div>';
   h += '<div class="acts"><button type="button" class="btn" data-po-act="save">Save customer payments</button><span class="msg ' + (S.msgBad ? 'bad' : 'ok') + '" role="status" aria-live="polite" data-po-msg="1">' + esc(S.msg) + '</span></div>'
     + (d.at ? '<p class="note" style="margin-top:8px">Last changed ' + esc(day(d.at)) + '.</p>' : '');
   h += '<h4>⏳ Customer-reported payments waiting (' + S.waiting.length + ')</h4><div class="card">' + (S.waiting.length ? S.waiting.map(waitRow).join('') : '<p class="note">None waiting.</p>') + '</div></div>';
