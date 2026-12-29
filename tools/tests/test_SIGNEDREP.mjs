@@ -103,6 +103,8 @@ async function computer(email, who, mobile){
   const c = await H.computer(who, { build, mobile: !!mobile }); OPEN.push(c);
   await H.signIn(c, email, 9000);
   await H.waitFor(c, () => (window._crm && window._crm.projects || []).length >= 2 && !!window._gcSignedRep && !!window.GCSignedRep && !!window._gcZipImport, null, 45000);
+  /* patch DOCTRUTH: an unsigned copy goes only when the signed file opens from the storage, so the made-up files open here */
+  await c.ev(() => { window._gcFileUrl = async () => 'data:application/pdf;base64,JVBERi0xLjQKJSVFT0YK'; });
   await H.sleep(1500);
   return c;
 }
