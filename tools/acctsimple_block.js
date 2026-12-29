@@ -147,7 +147,7 @@ var HIGH = 70;
 /* patch MATCHOK (owner 12/8: "no guessing to match"): a row is applied by itself only when its job is CERTAIN — its job number / PO,
    an exact QuickBooks invoice #, the invoice it pays, a rule the office approved, or a person's pick. A job name, the customer's only
    job, a learned name → job or a remembered memo waits as a question with that job suggested. A payment: only when it names its invoice. */
-var SURE_HOW = /^(po|qbnum|jobnum|invnum|invoice|approved|picked|manual)$/;
+var SURE_HOW = /^(po|qbnum|jobnum|invnum|invoice|approved|picked|manual|address|claim|linejob)$/;   /* QBJOB: + an address of exactly one job, a claim number, the job picked on the line */
 function sure(row){ return !!row.picked || SURE_HOW.test(s(row.match && row.match.how)); }
 function poKey(v){ return s(v).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
 function payNum(row){ var rec = row.rec || {}, t = row.payRow ? row.payRow.rec : row.target; if (!t) return false; var tn = [t.num, t.invNum, t.qbNum].map(poKey).filter(Boolean), ref = poKey(rec.invRef), n = poKey(rec.num); return (!!ref && tn.indexOf(ref) >= 0) || (!!n && tn.indexOf(n) >= 0); }
