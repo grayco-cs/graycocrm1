@@ -147,7 +147,7 @@ try {
   /* counts */
   const cnt = await A.ev(() => Object.fromEntries([...document.querySelectorAll('#gc-leads-hub [data-gclu-cnt]')].map(b => [b.getAttribute('data-gclu-cnt'), +b.querySelector('b').textContent])));
   const mdl = await A.ev(() => window._gcLeadsUI.model().cnt);
-  ok(Object.keys(cnt).join() === 'un,d7,nc' && cnt.un === mdl.un && cnt.d7 === mdl.d7 && cnt.nc === mdl.nc && cnt.d7 >= 6, 'three count boxes: Needs assigning · Due in 7 days · Not contacted', cnt);
+  ok(Object.keys(cnt).join() .replace(/,wa$/, '') === 'un,d7,nc' && cnt.un === mdl.un && cnt.d7 === mdl.d7 && cnt.nc === mdl.nc && cnt.d7 >= 6, 'the count boxes: Needs assigning · Due in 7 days · Not contacted (· Waiting for an answer, GOODBAD)', cnt);
   await clickMs('#gc-leads-hub [data-gclu-cnt="d7"]');
   order = await rows(A); ok(order.length === cnt.d7 && !order.includes('L_over') && order.includes('L_soon'), 'Due in 7 days box → its leads', { n: order.length, want: cnt.d7 });
   await clickMs('#gc-leads-hub [data-gclu-cnt="d7"]');

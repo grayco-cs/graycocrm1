@@ -25,6 +25,7 @@ try {
   const q = () => ev(P, () => { const e = document.querySelector('#gc-lf-ans .h'); return e ? e.textContent : ''; }); ok(/Is it a good lead/.test(await q()) && isThree(await three(P, '#gc-lf-ans')), 'on top of the lead page: the three answers', await q());
   await shot(P, 'phone-lead');
   await press(P, '#gcl-drawer a[href^="tel:"][data-d]'); const how = await until(async () => /How did it go/.test(await q()) && 1, 9000); ok(!!how && isThree(await three(P, '#gc-lf-ans')), 'after 📞 Call and back on the page: "How did it go?" with the same three', await q());
+  await press(P, '.gcpt-menu [data-pt="call"]'); await sleep(800);   /* the CRM's own little phone menu: a person taps Call in it */
   await shot(P, 'phone-how-did-it-go');
   await press(P, '#gc-lf-ans [data-lf-v="good"]'); c = await until(() => { const l = cloudLead('P2'); return l && l.lwAns ? l : null; }, 15000); ok(c && c.lwAns.v === 'good' && c.lwAns.by === 'Demo PM', 'Good: on the lead with who and when', c && c.lwAns);
   const nx = await until(() => ev(P, () => { const e = document.querySelector('#gc-lf-ans,#gc-lf-next,#gc-lf-home'); return e && /What is next/.test(e.textContent) ? e.textContent : ''; }), 9000); ok(/Set appointment/.test(nx || '') && /Make the estimate/.test(nx || ''), 'then the next step: Set appointment, Make the estimate', nx); await shot(P, 'phone-next-step');
