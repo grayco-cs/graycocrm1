@@ -18,10 +18,11 @@ Object.assign(SA._D, { now: () => Date.parse('2026-10-29T15:00:00Z'), kvGet: asy
   send: async (to, body, from, tag) => { sent.push({ to, body, tag }); return { ok: true }; }, paused: async () => paused, optouts: async () => ({}), consentNo: async () => false,
   people: async () => ({ users: USERS, staff: [] }), vetTodo: async () => true, postReply: async m => ({ id: m.id }), hours: async () => null, lsaDecide: async d => ({ inbox: true, list: true }),
   inboxLead: async id => inbox.find(x => x.id === id) || null, tasksDone: async () => ({ ok: true }), intakeTodo: async () => ({ ok: true }) });
+Object.assign(require(path.join(__dirname, '../../netlify/functions/_lib/leadvet.js'))._D, { now: () => SA._D.now(), kvGet: async k => k === 'gc_lead_inbox' ? inbox : kv[k], kvCas: (k, f) => SA._D.kvCas(k, f), inbox: async () => inbox, inboxCas: async f => { const v = f(JSON.parse(JSON.stringify(inbox))); if (v) inbox = v; }, leadsUpdate: async () => null, read: async () => ({ users: USERS }), held: async () => [], status: async () => null, bell: async () => true, sms: () => ({ stateGet: async () => ({}), stateCas: async () => ({}) }) });   /* LEADVET: the same made-up world for the one first text */
 const cust = ph => sent.filter(x => x.to === ph);
 (async () => {
   assert.ok(AUTO.defaults().lead_qualify_text === true && AUTO.defaults().lead_good_text === true && AUTO.defaults().lead_good_text_pm === false && !('lead_customer_autotext' in AUTO.defaults()), 'the switches and their defaults');
-  assert.ok(/qualify ask/.test(AUTO.BY.lead_qualify_text.name) && /PM will reach out shortly/.test(AUTO.BY.lead_good_text.name), 'the names the owner asked for');
+  assert.ok(/first text/.test(AUTO.BY.lead_qualify_text.name) /* LEADVET (owner 12/28): the ask is the one first text now */ && /homes only: never commercial or multi-family/.test(AUTO.BY.lead_qualify_text.what || JSON.stringify(AUTO.BY.lead_qualify_text)) && /PM will reach out shortly/.test(AUTO.BY.lead_good_text.name), 'the names the owner asked for');
   /* 1. a new LSA lead: the owners + the qualify ask (tagged customer: the quiet hours hold it) */
   /* TEXTRULES 1 (owner 12/11): a new-lead text reaches an Owner only when the lead is assigned to that Owner; LSATEXT2 (owner 12/16): a Google
      LSA lead is the exception — every admin is texted (the website lead in 4. keeps the assigned-only rule) */
@@ -29,12 +30,12 @@ const cust = ph => sent.filter(x => x.to === ph);
   inbox = [{ id: 'LSA1', source: 'Google LSA', contact: lead.contact, leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending' } }];
   await SA.leads([lead], { LSA1: inbox[0] }, () => false);
   assert.ok(cust('9015550002').length === 1 && cust('9015550001').length === 1 && !cust('9015550003').length, 'an LSA lead: both admins once each, not the PM — LSATEXT2: ' + JSON.stringify(sent));
-  assert.ok(cust('9015550111').length === 1 && /Reply YES to confirm you'd like a call and a GrayCo project manager will reach out to you shortly/.test(cust('9015550111')[0].body) && cust('9015550111')[0].tag === 'customer', 'the qualify ask, tagged customer (quiet hours), no PM name promised: ' + JSON.stringify(cust('9015550111')));
+  assert.ok(cust('9015550111').length === 1 && /welcome to GrayCo Construction Services! We got your request\. What do you need done, and what is the address\?/.test(cust('9015550111')[0].body) /* LEADVET */ && cust('9015550111')[0].tag === 'customer', 'the qualify ask, tagged customer (quiet hours), no PM name promised: ' + JSON.stringify(cust('9015550111')));
   /* 2. GOOD <code> <PM> → "a PM will reach out shortly", no name / number */
   const code = SA._lsaCode('LSA1'); sent.length = 0;
   await SA.staffInbound('9015550002', 'GOOD ' + code + ' Pat', 'SM1');
   const g = cust('9015550111');
-  assert.ok(g.length === 1 && /^Hi Pat, thanks for reaching out to GrayCo Construction Services\. A project manager will reach out to you shortly\.$/.test(g[0].body) && g[0].tag === 'customer', 'GOOD → "a PM will reach out shortly" (no name, no number): ' + JSON.stringify(sent));
+  assert.ok(g.length === 1 && /^Hi Pat, thanks for reaching out to GrayCo Construction Services\. A project manager will reach out to you shortly\. How should we keep you updated\? Reply PORTAL \(our customer app\), TEXT, or EMAIL\.$/.test(g[0].body) /* LEADVET: the question moved here */ && g[0].tag === 'customer', 'GOOD → "a PM will reach out shortly" (no name, no number): ' + JSON.stringify(sent));
   assert.ok(sent.some(x => x.to === '9015550002' && /the customer is told a PM will reach out shortly/.test(x.body)), 'the confirmation says what the customer was told: ' + JSON.stringify(sent));
   /* 3. the third switch → the PM's name and number */
   setSw({ lead_good_text_pm: true }); inbox.push({ id: 'LSA2', source: 'Google LSA', contact: { name: 'Al Roe', phone: '(901) 555-0122' }, leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending' } }); sent.length = 0;

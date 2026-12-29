@@ -47,17 +47,19 @@ Object.assign(SA._D, {
   vetTodo: async () => true, postReply: async m => ({ id: m.id }), textLog: async row => { tlog.push(row); return true; },
   lsaDecide: async d => { decided.push(d); return { inbox: true, list: true, todo: !d.good }; },
   lsaSend: async d => { sends.push(d); return { inbox: true }; },
-  inboxLead: async () => null, officeTask: async () => ({ ok: true }), tasksDone: async () => ({ ok: true }),   /* LSAFLOW2 */
+  inboxLead: async id => inbox.find(x => x.id === id) || null, officeTask: async () => ({ ok: true }), tasksDone: async () => ({ ok: true }),   /* LSAFLOW2 */
   ack: async (id, why) => { acks.push({ id, why }); return { ok: true }; },
   lsaVerified: async () => true, jobs: async () => ({ projects: [], gc_deleted_projects: [] })
 });
+Object.assign(require(path.join(WT, 'netlify/functions/_lib/leadvet.js'))._D, { now: () => SA._D.now(), kvGet: async k => k === 'gc_lead_inbox' ? inbox : kv[k], kvCas: (k, f) => SA._D.kvCas(k, f), inbox: async () => inbox, inboxCas: async f => { const v = f(JSON.parse(JSON.stringify(inbox))); if (v) inbox = v; }, leadsUpdate: async () => null, read: async () => ({ users: USERS }), held: async () => [], status: async () => null, bell: async () => true, sms: () => ({ stateGet: async () => ({}), stateCas: async () => ({}) }) });   /* LEADVET: the same made-up world for the one first text */
 const code = id => SA._lsaCode(id);
 const to = ph => sent.filter(x => x.to === ph);
 function reset(){ Object.keys(kv).forEach(k => { delete kv[k]; }); sent.length = 0; decided.length = 0; sends.length = 0; pmbads.length = 0; tlog.length = 0; acks.length = 0; inbox = []; t = DAY; }
 let sid = 0;
 const txt = (ph, body) => SA.staffInbound(ph, body, 'SMT' + (++sid));
 /* a website lead (the LSA-shape lead text) — `n` people texts later, oldest first */
-async function web(id, name, phone){ t += 60000; return SA.leads([{ id, key: id, title: 'Website', source: 'Website', websiteLead: true, contact: { name, phone } }], { [id]: { id, websiteLead: true, leadExtra: { websiteForm: 'Contact' } } }, () => false); }
+async function web(id, name, phone){ t += 60000; const SRC = 'Website (grayco-cs.com)'; inbox = inbox.concat([{ id, title: name, source: SRC, websiteLead: true, type: 'residential', contact: { name, phone }, leadExtra: { websiteForm: 'Contact' } }]);   /* LEADVET: a real website request */
+  return SA.leads([{ id, key: id, title: 'Website', source: SRC, websiteLead: true, contact: { name, phone } }], { [id]: { id, websiteLead: true, leadExtra: { websiteForm: 'Contact' } } }, () => false); }
 async function three(){ await web('W1', 'Jo Smith', '9015550111'); await web('W2', 'Al Lee', '9015550122'); await web('W3', 'Ty Ray', '9015550133'); sent.length = 0; t += 60000; }
 
 (async () => {

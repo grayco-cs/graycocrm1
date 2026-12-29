@@ -51,6 +51,8 @@ const crypto = require('crypto');
 
 const TEXT = 'Sorry we missed your call — this is GrayCo Construction Services. How can we help? Reply here or call 901-585-0944.';
 const SAY = 'Thanks for calling GrayCo Construction Services. Sorry we missed you. We just sent you a text message, and someone from our team will get back to you shortly. Goodbye.';
+const SAY_NO = 'Thanks for calling GrayCo Construction Services. Sorry we missed you. Someone from our team will get back to you shortly. Goodbye.';   /* patch LEADVET: no text went to them */
+const NO_NUM = 'Call them back: number not passed on';
 const KS = 'gc_sms_state';
 const RETEXT_H = 12;
 const STOP = /^\s*(stop|stopall|unsubscribe|cancel|end|quit|opt[\s-]?out)\s*[.!]*\s*$/i;
@@ -107,7 +109,7 @@ function signed(event, p){
 
 function twiml(inner){ return { statusCode: 200, headers: { 'Content-Type': 'text/xml', 'Cache-Control': 'no-store' }, body: '<?xml version="1.0" encoding="UTF-8"?><Response>' + (inner || '') + '</Response>' }; }
 function J(code, body){ return { statusCode: code, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, body: JSON.stringify(body) }; }
-const sayBye = () => twiml('<Say voice="Polly.Joanna">' + esc(SAY) + '</Say><Hangup/>');
+const sayBye = r => twiml('<Say voice="Polly.Joanna">' + esc(r && (r.noNumber || r.commercial) ? SAY_NO : SAY) + '</Say><Hangup/>');
 
 /* ── state ── */
 function loadState(v){
@@ -191,6 +193,21 @@ async function callBackTodo(cust, ph, callSid, at, what){
   return { todo: id, saved: !!r.ok, mailed: m.ok };
 }
 
+/* patch LEADVET (owner 12/28: "Missed calls from office too"): the office line passed the call on without the caller's own number. Nobody can be texted
+   (never our own number): one Office To-Do a day with the time and what they said, and the same words in the call log. */
+async function noNumber(callSid, at, extra){
+  const id = 'MISSED_NONUM_' + at.slice(0, 10), t = new Date(at).toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' }).replace(/\u202f/g, ' '), what = s(extra.what);
+  const line = t + (what ? '. They said they need: “' + clip(what, 200) + '”.' : '. They said nothing in the menu.') + ' [' + callSid + ']', label = n => '📞 ' + NO_NUM + ' (' + (n > 1 ? n + ' calls today' : 'missed call ' + t) + ')'; let isNew = false;
+  await logPut(callSid, { outcome: NO_NUM, noNumber: true });
+  try {
+    await core().kvListUpdate('gc_office_tasks', function(l){
+      const x = l.find(y => y && s(y.id) === id), ok = l2 => l2.some(y => y && s(y.id) === id); isNew = false;
+      if (x) { if (s(x.note).indexOf(callSid) >= 0) return null; x.note = clip(s(x.note) + '\n' + line, 4000); x.repeats = (parseInt(x.repeats, 10) || 1) + 1; x.label = label(x.repeats); x.done = false; x.updatedAt = at; isNew = true; return { list: l, check: ok }; }
+      isNew = true; return { list: l.concat([{ id, label: label(1), note: 'A call to the office nobody answered came to us without the caller\'s number. Look at the missed calls on the office phone at this time and call them back.\n' + line, pid: '', assignees: [], office: true, prio: 'high', due: at.slice(0, 10), kind: 'missed_call', addedBy: 'Missed call (Twilio)', addedAt: at, updatedAt: at, done: false }]), check: ok };
+    });
+  } catch (e) {}
+  return { todo: id, added: isNew };
+}
 /* patch AHORDER: "Rang, no answer: Mitigation manager (name), On call (this week) (name), …" */
 function missedLine(l){ return 'Rang, no answer: ' + l.map(x => { const lb = s(x.label), nm = s(x.name); return nm && nm.indexOf(lb) === 0 ? nm : lb + (nm ? ' (' + nm + ')' : ''); }).join(', ') + '.'; }
 /* ── one missed call ── */
@@ -199,7 +216,8 @@ async function missed(p, how, extra){
   const ph = phone10(p.From), callSid = s(p.CallSid) || ('call-' + ph + '-' + nowIso().slice(0, 16)), at = nowIso();
   if (ph.length !== 10 || /^(anonymous|restricted|unknown|private)/i.test(s(p.From))) return { skipped: 'no caller id' };
   /* patch CALLCHAIN: our own office line / Twilio number as the caller ID (a forward that shows the forwarding line) is no lead and gets no text */
-  if (ph === CO().companyPhone() || ph === phone10(env('TWILIO_FROM'))) return { skipped: 'our own number' };
+  let ours = ph === CO().companyPhone() || ph === phone10(env('TWILIO_FROM')); if (!ours) { try { ours = await LV().isOurs(ph); } catch (e) {} }
+  if (ours) return { skipped: 'our own number', noNumber: await noNumber(callSid, at, extra) };   /* patch LEADVET: the office line forwarded it without the caller's number */
   try { const sg = await require('./_lib/salesguard.js').def().screenText({ via: 'call', phone: ph, text: s(extra.what), id: s(p.CallSid), logBlocked: false }); if (sg) return { skipped: 'salesblock (' + sg + ')' }; } catch (e) {}   /* patch SALESBLOCK */
   /* claim the call (a retry from Twilio or a second webhook for the same call does nothing) */
   let first = false, textIt = false;
@@ -213,11 +231,16 @@ async function missed(p, how, extra){
   });
   if (!first) return { skipped: 'already handled' };
   const out = { how };
-  /* patch LEADVET (owner 12/28): a new caller gets the one first text ("What do you need done, and what is the address?") and is vetted by the answer;
-     somebody we already have (or an emergency) gets today's text. Calling again = a real person. */
+  /* patch LEADVET (owner 12/28): a new home that calls gets the one first text ("What do you need done, and what is the address?") and is vetted by the
+     answer. Commercial or multi-family (what they said in the phone menu counts): no text. Somebody we already have, an emergency, a claim: today's text.
+     Calling again = a real person. */
   let cust = null; try { cust = await WI().findCustomer({ phone: ph, email: '' }); } catch (e) {}
-  const newOne = !(cust && (cust.pid || cust.client)); let vetRow = null;
-  if (newOne) { try { vetRow = await LV().rowOf(ph); if (vetRow && vetRow.st !== 'card') { if (textIt) { textIt = false; await stateCas(st => { if (st.texted[ph] === at) delete st.texted[ph]; return true; }).catch(() => {}); } out.text = { skipped: 'they already got their first text' }; if (await LV().again(ph, 'call')) out.vet = 'called again'; } } catch (e) {} }
+  let emerg0 = !!extra.emergency; if (!emerg0 && s(extra.what)) { try { emerg0 = require('./_lib/emergency.js').isEmergency({ title: s(extra.what), detail: s(extra.what) }); } catch (e) {} }
+  let dec = null; try { dec = await LV().decide({ ph, door: 'call', name: s(p.CallerName), said: s(extra.what), em: emerg0, current: !!extra.current || !!(cust && (cust.pid || cust.client)) }); } catch (e) { dec = { go: 'no', why: 'could not check who they are' }; }
+  if (dec.go === 'vet' && !(await require('./_lib/automations.js').isOn('lead_qualify_text').catch(() => false))) dec = { go: 'no', why: 'the first text is switched off in ⚡ Automations' };
+  const newOne = dec.go === 'vet'; let vetRow = null;
+  if (dec.go === 'no') { out.commercial = !!dec.kind || undefined; out.noText = dec.why; out.text = { skipped: dec.why + (dec.kind ? ' — no text-back' : '') }; if (textIt) { textIt = false; await stateCas(st => { if (st.texted[ph] === at) delete st.texted[ph]; return true; }).catch(() => {}); } }
+  else if (newOne || !emerg0) { try { vetRow = await LV().rowOf(ph); if (!vetRow && newOne && await LV().hadOwn(ph)) vetRow = { st: 'own' }; if (vetRow && vetRow.st !== 'card') { if (textIt) { textIt = false; await stateCas(st => { if (st.texted[ph] === at) delete st.texted[ph]; return true; }).catch(() => {}); } out.text = { skipped: 'they already got their first text' }; if (await LV().again(ph, 'call')) out.vet = 'called again'; } } catch (e) {} }
   /* patch SMSCONSENT: a customer who declined texts on their contract gets no automatic text (STOP is already handled above) */
   if (textIt) { try { const SC = require('./_lib/smsconsent.js'), D0 = await core().kvRead(['customers', 'projects', 'leads']), s0 = await stateGet();
     if (SC.statusFor(D0, ph, s0.consent) === 'no') { textIt = false; out.consent = 'declined'; } } catch (e) {} }
@@ -232,16 +255,15 @@ async function missed(p, how, extra){
   if (textIt) {
     /* patch CUSTQUIET / CUST95: outside 9 AM–5 PM Central this text-back is queued for 9 AM — unless the caller has an EMERGENCY (after-hours
        "press 1", or emergency words in what they said): that reply goes now, as before */
-    let emerg0 = !!extra.emergency; if (!emerg0 && s(extra.what)) { try { emerg0 = require('./_lib/emergency.js').isEmergency({ title: s(extra.what), detail: s(extra.what) }); } catch (e) {} }
-    const old0 = emerg0 || !newOne, body0 = old0 ? s(extra.text) || TEXT : LV().T.missed();   /* patch AFTERHOURS: the after-hours wording */
-    out.text = newOne ? await LV().first({ ph, door: 'call', name: s(p.CallerName), em: emerg0, body: body0, send: b => sendSms(ph, b) })   /* patch LEADVET */
+    const body0 = !newOne ? s(extra.text) || TEXT : LV().T.missed();   /* patch AFTERHOURS: the after-hours wording */
+    out.text = newOne ? await LV().first({ ph, door: 'call', name: s(p.CallerName), d: dec, body: body0, send: b => sendSms(ph, b) })   /* patch LEADVET */
       : await require('./_lib/custquiet.js').run(emerg0 ? 'emergency' : 'customer', () => sendSms(ph, body0), { answer: true });
-    out.said = body0;
+    out.said = body0; if (!newOne && out.text && out.text.ok && !(cust && (cust.pid || cust.client))) { try { await LV().markOwn(ph, '', 'call'); } catch (e) {} }   /* patch LEADVET: today's text went, no other first text today */
     if (out.text && out.text.held) out.heldUntil = out.text.held.releaseAt;
     if (!out.text.ok || out.text.nothing) await stateCas(st => { if (st.texted[ph] === at) delete st.texted[ph]; return true; }).catch(() => {});
   } else if (!out.text) out.text = { skipped: 'texted recently or opted out' };
   /* existing customer? */
-  try { out.cellAlerts = await SA().missedCall({ ph, name: cust ? cust.client : s(p.CallerName), job: cust ? cust.job : '', pid: cust ? cust.pid : '', said: s(extra && extra.what) }); } catch (e) {}   /* patch SMSALERT */
+  try { out.cellAlerts = await SA().missedCall({ ph, name: cust ? cust.client : s(p.CallerName), job: cust ? cust.job : '', pid: cust ? cust.pid : '', said: s(extra && extra.what), noText: out.commercial ? dec.kind : '' }); } catch (e) {}   /* patch SMSALERT */
   if (cust && (cust.pid || cust.client)) {
     out.customer = await callBackTodo(cust, ph, callSid, at, s(extra.what));
     await stateCas(st => { st.owner[ph] = { todo: out.customer.todo, pid: s(cust.pid), pm: s(cust.pm), at }; return true; }).catch(() => {});
@@ -265,8 +287,9 @@ async function missed(p, how, extra){
     title: (emerg ? '🚨 ' : '') + require('./_lib/leadname.js').nameFor({ name: who, at }), titleAuto: !emerg /* patch LEADNAME: the caller's name, else "New caller · M/D h:mm AM" — never the number; an emergency keeps its 🚨 */, patch: emerg ? { emergency: true, urgency: 'Emergency' } : undefined, leadExtra: Object.assign({ missedCall: true, callSid }, extra.emergency ? { pressed1: true } : {}, s(extra.what) ? { callerSaid: clip(extra.what, 300) } : {}, missedBy.length ? { missedBy } : {}) });
   out.lead = r.id; out.action = r.action;
   await stateCas(st => { st.owner[ph] = { lead: r.id, at }; return true; }).catch(() => {});
-  try { out.textLead = await TL().onMissed({ leadId: r.id, ph, said: s(extra && extra.what), autoText: '', callSid, at }); } catch (e) {}   /* patch TEXTLEAD */
+  try { out.textLead = await TL().onMissed({ leadId: r.id, ph, said: s(extra && extra.what), autoText: !newOne && out.text && out.text.ok && !out.text.held && !out.text.nothing ? s(out.said) : '', callSid, at }); } catch (e) {}   /* patch TEXTLEAD */
   try { if (r.id) await LV().attach(ph, r.id); } catch (e) {}   /* patch LEADVET: the lead shows "Waiting for their text"; the text itself is on it when it went */
+  if (newOne) { try { const lg = await L().kvGet(CO().LOG_KEY), y = ((lg && lg.calls) || []).find(x => x && x.sid === callSid); if (y && (Array.isArray(y.recs) ? y.recs : []).some(x => x && x.kind === 'voicemail' && !(+x.dur < 3))) await LV().voicemail(ph); } catch (e) {} }   /* patch LEADVET: their voicemail came in before the lead */
   out.alerts = r.action === 'added' ? await WI().alertLead(r.rec) : { skipped: r.action };
   return out;
 }
@@ -352,9 +375,10 @@ function menuTwiml(cfg, n, ah){
 }
 /* patch AFTERHOURS: "2" after hours — no ring: a text at once and a lead for the morning */
 const AH_TEXT = 'Thanks for calling GrayCo Construction Services — our office is closed. We got your call and someone from our team will call you shortly. Reply here with any details.';   /* patch SALESBLOCK: no time promise (was "in the morning") */
-async function nightText(p, row){
+async function nightText(p, row, menu){
   await logPut(s(p.CallSid), { outcome: 'after hours — texted, lead for the morning' });
-  await missed(p, 'after hours (pressed 2): texted, lead for the morning', { text: AH_TEXT, what: s(row && row.what) });
+  const r = await missed(p, 'after hours (pressed 2): texted, lead for the morning', { text: AH_TEXT, what: s(row && row.what), current: !!menu });
+  if (r && (r.noNumber || r.commercial)) return sayBye(r);   /* patch LEADVET: no text went */
   return twiml(SAYV + "Thank you. We've sent you a text and someone from our team will call you shortly. Goodbye.</Say><Hangup/>");   /* patch SALESBLOCK: no time promise */
 }
 const isAh = (row, qs) => s(row && row.ah) === '1' || s(qs && qs.ah) === '1';
@@ -366,8 +390,8 @@ function dialTwiml(cfg, list, i, sid, sayText, c, ah){   /* c = the menu answer,
 async function finishMissed(p, row, how, ah){
   const sid = s(p.CallSid);
   await logPut(sid, { outcome: 'missed' });
-  await missed(p, how, { what: s(row && row.what), emergency: !!ah && s(row && row.choice) === '1', missed: row && Array.isArray(row.missed) ? row.missed : [] });   /* patch AFTERHOURS: an after-hours "1" is an emergency lead; patch AHORDER: who missed it */
-  return sayBye();
+  const r = await missed(p, how, { current: s(row && row.choice) === '2', what: s(row && row.what), emergency: !!ah && s(row && row.choice) === '1', missed: row && Array.isArray(row.missed) ? row.missed : [] });   /* patch AFTERHOURS: an after-hours "1" is an emergency lead; patch AHORDER: who missed it */
+  return sayBye(r);
 }
 async function startRing(cfg, p, row, sayText, c, ah){
   c = s(row && row.choice) || s(c);
@@ -402,7 +426,7 @@ async function callOrder(ev, p, qs){
     }
     if (c === '3') { await logPut(sid, { from: phone10(p.From), choice: '3', outcome: 'sales / other (pressed 3)' }); return twiml(SAYV + esc(SALES) + '</Say><Hangup/>'); }
     const row = await logPut(sid, { from: phone10(p.From), choice: c, ah: ah ? '1' : '', outcome: ah ? (c === '1' ? 'after hours — EMERGENCY' : 'after hours') : c === '1' ? 'new work' : 'current customer' });
-    if (ah && c === '2') return nightText(p, row || { choice: '2' });   /* patch AFTERHOURS */
+    if (ah && c === '2') return nightText(p, row || { choice: '2' }, true);   /* patch AFTERHOURS */
     if (c === '1' && cfg.screen.askWhat) {
       const wu = hookUrl('what', Object.assign({ c }, AHQ(ah)));
       return twiml('<Gather input="speech" timeout="8" speechTimeout="auto" actionOnEmptyResult="true" action="' + esc(wu) + '" method="POST">' + SAYV + esc(ah ? 'In a few words, what happened?' : ASK_WHAT) + '</Say></Gather>'
@@ -893,8 +917,7 @@ exports.handler = async function(event){
       const c = await CC().get(s(p.CallSid)), i = parseInt(qs.i, 10) || 0;
       if (c && c.took) return twiml('<Hangup/>');
       if (c && i < c.chain.length) return twiml(dialStep(i, c.chain));
-      await missed(p, 'call chain: nobody took it');
-      return sayBye();
+      return sayBye(await missed(p, 'call chain: nobody took it'));
     }
     if (ev === 'screen') {   /* the person's phone answered: a voicemail must not take the call — press 1 */
       const c = await CC().get(s(p.ParentCallSid)).catch(() => null);
@@ -913,18 +936,16 @@ exports.handler = async function(event){
         const secs = Math.max(8, Math.min(60, parseInt(env('TWILIO_RING_SECONDS') || '20', 10) || 20));
         return twiml('<Dial timeout="' + secs + '" action="' + esc(hookUrl('dialdone')) + '" method="POST"><Number>+1' + ring + '</Number></Dial>');
       }
-      await missed(p, 'forwarded');
-      return sayBye();
+      return sayBye(await missed(p, 'forwarded'));
     }
     if (ev === 'dialdone') {
       if (/^(completed|answered)$/i.test(s(p.DialCallStatus))) { try { await LV().talked(phone10(p.From)); } catch (e) {} return twiml('<Hangup/>'); }   /* patch LEADVET: somebody talked with them */
-      await missed(p, 'ring ' + s(p.DialCallStatus || 'no-answer'));
-      return sayBye();
+      return sayBye(await missed(p, 'ring ' + s(p.DialCallStatus || 'no-answer')));
     }
     if (ev === 'status') {   /* a status callback: only an unanswered / busy / failed call counts */
       if (/^(no-answer|busy|failed|canceled)$/i.test(s(p.CallStatus))) {
         const row = await logGet(s(p.CallSid));   /* patch CALLSCREEN: a screened call is texted only after a 1 / 2 */
-        if (!row || ['1', '2', 'direct'].indexOf(s(row.choice)) >= 0) await missed(p, 'status ' + s(p.CallStatus), { what: s(row && row.what) });
+        if (!row || ['1', '2', 'direct'].indexOf(s(row.choice)) >= 0) await missed(p, 'status ' + s(p.CallStatus), { current: s(row && row.choice) === '2', what: s(row && row.what) });
       }
       return twiml('');
     }
@@ -953,7 +974,7 @@ async function recPost(event, r){
   if (!r || r.statusCode !== 200 || !/xml/.test(s(r.headers && r.headers['Content-Type'])) || !ready()) return r;
   const qs = event.queryStringParameters || {}, ev = s(qs.event) || 'voice';
   if (!/^(voice|menu|what|dialdone|chain)$/.test(ev)) return r;
-  let body = s(r.body); const BYE = '<Say voice="Polly.Joanna">' + esc(SAY) + '</Say><Hangup/>';
+  let body = s(r.body); const BYE = '<Say voice="Polly.Joanna">' + esc(s(r.body).indexOf(esc(SAY_NO)) >= 0 ? SAY_NO : SAY) + '</Say><Hangup/>';
   const hasDial = /<Dial[\s>]/.test(body), bye = body.indexOf(BYE) >= 0, greet = ev === 'voice' && /<Gather[\s>]/.test(body);
   if (!hasDial && !bye && !greet) return r;
   const sid = s(params(event).CallSid); if (!/^CA[0-9a-f]{32}$/.test(sid)) return r;

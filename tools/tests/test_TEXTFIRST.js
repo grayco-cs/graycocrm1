@@ -26,7 +26,10 @@ const sb = async p => { const m = /^gc_kv\?select=value&key=eq\.(.+)$/.exec(p); 
 const ENV = { RESEND_API_KEY: 'k', OWNER_EMAILS: '', CRM_URL: 'https://crm.test' };
 const A = BA.make({ env: k => ENV[k] != null ? ENV[k] : '', s: v => v == null ? '' : String(v).trim(), low: v => v == null ? '' : String(v).trim().toLowerCase(), arr: v => Array.isArray(v) ? v : [], nowIso: () => new Date().toISOString(), sb,
   kvGet: async k => store[k], kvCas: async (k, fn) => { const nv = fn(store[k]); if (nv !== undefined) store[k] = nv; return { value: store[k] }; }, now: () => Date.now() });
-{ const NN = A.notifyNew; A.notifyNew = (items, o) => NN((items || []).map(OWNED), o); }   /* TEXTRULES: the test leads are the Owners' */
+/* LEADVET: the same made-up world for the one first text */
+let li = []; Object.assign(SA._D, { inboxLead: async id => li.find(x => x.id === id) || null });
+Object.assign(require(path.join(__dirname, '../../netlify/functions/_lib/leadvet.js'))._D, { now: () => SA._D.now(), kvGet: k => SA._D.kvGet(k), kvCas: (k, f) => SA._D.kvCas(k, f), inbox: async () => li, inboxCas: async f => { const v = f(JSON.parse(JSON.stringify(li))); if (v) li = v; }, leadsUpdate: async () => null, read: async () => ({ users: USERS }), held: async () => [], status: async () => null, bell: async () => true, sms: () => ({ stateGet: async () => ({}), stateCas: async () => ({}) }) });
+{ const NN = A.notifyNew; A.notifyNew = (items, o) => { (items || []).forEach(x => { if (!li.some(y => y.id === x.id)) li.push(x); }); return NN((items || []).map(OWNED), o); }; }   /* TEXTRULES: the test leads are the Owners' */
 (async () => {
   /* 1. an LSA lead: Wesley + Nick are texted → the e-mail goes to office only */
   await A.notifyNew([{ id: 'l1', title: 'Roof replacement quote', source: 'Google LSA', leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending' }, contact: { name: 'Pat', phone: '9015550111' } }]);
@@ -34,7 +37,7 @@ const A = BA.make({ env: k => ENV[k] != null ? ENV[k] : '', s: v => v == null ? 
   assert.strictEqual(mails.length, 1, 'one e-mail');
   assert.deepStrictEqual(mails[0].to, ['office@grayco-cs.com'], 'texted admins get no e-mail: ' + JSON.stringify(mails[0].to));
   /* TEXTLOG: both alert texts are logged on lead l1; Wesley's GOOD answer + its confirmation too */
-  assert.ok(tlog.filter(r => r.dir === 'out' && r.leadId === 'l1').length === 2, 'alerts logged: ' + JSON.stringify(tlog));
+  assert.ok(tlog.filter(r => r.dir === 'out' && r.leadId === 'l1' && r.kind === 'staff').length === 2, 'alerts logged: ' + JSON.stringify(tlog));
   const r1 = await SA.staffInbound('9015550002', 'Good Pat', 'SMx1');
   assert.ok(r1 && r1.lsa === 'l1', JSON.stringify(r1));
   assert.ok(tlog.some(r => r.dir === 'in' && r.leadId === 'l1' && r.text === 'Good Pat' && r.result === 'GOOD' && r.email === 'wjohnson@grayco-cs.com'), 'reply logged: ' + JSON.stringify(tlog.slice(-3)));
@@ -95,24 +98,24 @@ const A = BA.make({ env: k => ENV[k] != null ? ENV[k] : '', s: v => v == null ? 
     const cust = texts.filter(x => x.to === '9015550155');
     /* CUSTTEXT2 (owner 11/19: the customer texts obey the customer quiet hours): no night wording — the text is tagged 'customer', so the quiet
        hours hold it to 7 AM (custquiet.js), and it reads right then */
-    assert.ok(cust.length === 1 && /^Hi Dana, this is GrayCo Construction Services\. We received your request through Google about roof repair\. Reply YES/.test(cust[0].body) && !/office is closed/.test(cust[0].body), 'night: the day wording (held to 7 AM by the customer quiet hours): ' + JSON.stringify(cust));
+    assert.ok(cust.length === 1 && /^Hi Dana, welcome to GrayCo Construction Services! We got your request\. What do you need done, and what is the address\?/.test(cust[0].body) /* LEADVET */ && !/office is closed/.test(cust[0].body), 'night: the day wording (held to 7 AM by the customer quiet hours): ' + JSON.stringify(cust));
     assert.ok(!texts.some(x => x.to === '9015550001' || x.to === '9015550002'), 'staff are not texted at 9 PM (held for the morning)');
     SA._D.now = () => Date.parse('2026-11-14T03:00:00Z');   /* Friday 9 PM → Monday */
     texts.length = 0;
     await A.notifyNew([{ id: 'l6', title: 'Gutters', source: 'Google LSA', leadExtra: { leadSource: 'Google LSA', lsaCheck: 'pending' }, contact: { name: 'Eli Ray', phone: '9015550156' } }]);
-    assert.ok(texts.some(x => x.to === '9015550156' && /Reply YES/.test(x.body) && !/Monday morning/.test(x.body)), 'Friday night: the day wording too (held by the quiet hours): ' + JSON.stringify(texts));
+    assert.ok(texts.some(x => x.to === '9015550156' && /What do you need done/.test(x.body) && !/Monday morning/.test(x.body)), 'Friday night: the day wording too (held by the quiet hours): ' + JSON.stringify(texts));
     SA._D.now = now1; SA._D.hours = hrs1; }
   /* WEBTEXT: a website lead with a cell → one text right away (day / night wording), once */
   { texts.length = 0; const now2 = SA._D.now; SA._D.now = () => Date.parse('2026-11-10T18:00:00Z');
     await A.notifyNew([{ id: 'w1', title: 'Roof estimate', source: 'Website (grayco-cs.com)', websiteForm: 'estimate', leadExtra: { service: 'roof repair' }, contact: { name: 'Gail Fox', phone: '9015550170' } }]);
     let c = texts.filter(x => x.to === '9015550170');
-    assert.ok(c.length === 1 && /^Hi Gail, this is GrayCo Construction Services\. We got your request from our website about roof repair — someone from our team will call you shortly\./.test(c[0].body), 'day web text: ' + JSON.stringify(texts));
+    assert.ok(c.length === 1 && /^Hi Gail, welcome to GrayCo Construction Services! We got your request\. What do you need done, and what is the address\?/.test(c[0].body), 'day web text: ' + JSON.stringify(texts));
     await A.notifyNew([{ id: 'w1', title: 'Roof estimate', source: 'Website (grayco-cs.com)', contact: { name: 'Gail Fox', phone: '9015550170' } }]);
     assert.strictEqual(texts.filter(x => x.to === '9015550170').length, 1, 'once');
     SA._D.now = () => Date.parse('2026-11-11T03:30:00Z');   /* Tue 9:30 PM */
     await A.notifyNew([{ id: 'w2', title: 'Kitchen remodel', source: 'Website (grayco-cs.com)', contact: { name: 'Hal Ng', phone: '9015550171' } }]);
     c = texts.filter(x => x.to === '9015550171');
-    assert.ok(c.length === 1 && /someone from our team will call you shortly/.test(c[0].body) && !/office is closed/.test(c[0].body), 'night web text: the day wording (held to 7 AM by the customer quiet hours): ' + JSON.stringify(c));
+    assert.ok(c.length === 1 && /What do you need done/.test(c[0].body) && !/office is closed/.test(c[0].body), 'night web text: the day wording (held to 7 AM by the customer quiet hours): ' + JSON.stringify(c));
     SA._D.now = now2; }
   console.log('TEXTFIRST: all passed');
 })().catch(e => { console.error('FAIL', e && e.stack || e); process.exit(1); });

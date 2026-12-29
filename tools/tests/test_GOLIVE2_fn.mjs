@@ -332,9 +332,10 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
     ok(ar.ok && mailTo('paul@example.com').length === 1 && /Payment received/.test(mailTo('paul@example.com')[0].subject), 'approved → the receipt e-mail goes (as the automation made it)', { ar, m: MAIL.map(x => x.subject) });
     /* c. a lead's first text (website) → a card */
     world(); T = CT('2027-01-07 10:00');
+    setKv('gc_lead_inbox', [{ id: 'LI-1', title: 'Lena Lead', source: 'Website (grayco-cs.com)', websiteLead: true, type: 'residential', contact: { name: 'Lena Lead', phone: '9015557400' }, receivedAt: '2027-01-07T16:00:00Z' }]);   /* LEADVET: a real website request of a home */
     let wa = null; try { wa = await SA.webAsk('9015557400', { leadId: 'LI-1', name: 'Lena Lead', svc: 'Roof repair' }); } catch (e) { wa = { error: e.message }; }
     j = jan();
-    ok(!SMS.length && j.length === 1 && j[0].kind === 'jan_lead_qualify_text' && /We got your request from our website/.test(j[0].text), 'a new website lead\'s first text → a card', { wa, j });
+    ok(!SMS.length && j.length === 1 && j[0].kind === 'jan_lead_qualify_text' && /We got your request\. What do you need done, and what is the address\?/.test(j[0].text), 'a new website lead\'s first text → a card', { wa, j });
     /* d. the other automatic kinds through the same door (golive.auto) — each a card, nothing sent */
     world(); T = CT('2027-01-11 10:00');
     const RS = (to, subject, extra) => fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer re-test', 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ from: 'GrayCo <portal@grayco-cs.com>', to: [to], subject, html: '<p>' + subject + '</p>' }, extra || {})) });

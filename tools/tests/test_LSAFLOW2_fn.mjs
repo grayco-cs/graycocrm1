@@ -135,7 +135,7 @@ const ALL_CUST = [];
   /* BEFORE→AFTER: CUSTTEXT2 (the customer got "a PM will reach out shortly" at once) → APPRINBOX (owner 12/13, golive.js alwaysCardOf):
      lead_good_text is ALWAYS a ✅ Approvals card — no text to the customer until a person approves; never a PM's name or number */
   { const cards = (getKv('gc_approval_queue') || []).filter(c => c && c.kind === 'lead_good_text' && c.channel === 'sms');
-    ok(custSms().length === 0 && cards.length === 1 && /A project manager will reach out to you shortly\.$/.test(cards[0].text) && !/Pat|555-2003/.test(cards[0].text), 'APPRINBOX: "a PM will reach out shortly" waits as ONE ✅ Approvals card (no text yet) — no PM name or number', { sms: custSms(), cards }); }
+    ok(custSms().length === 0 && cards.length === 1 && /A project manager will reach out to you shortly\. How should we keep you updated\? Reply PORTAL \(our customer app\), TEXT, or EMAIL\.$/.test(cards[0].text) /* LEADVET (owner 12/28): the question moved here from the first text */ && !/Pat|555-2003/.test(cards[0].text), 'APPRINBOX: "a PM will reach out shortly" waits as ONE ✅ Approvals card (no text yet) — no PM name or number', { sms: custSms(), cards }); }
 
   console.log('3. Pat replies BAD by text');
   SMS.length = 0; T += 3600e3;

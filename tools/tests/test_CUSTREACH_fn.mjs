@@ -142,13 +142,19 @@ function sub(){ const e = crypto.createECDH('prime256v1'); e.generateKeys(); con
   console.log('3. the first lead text asks PORTAL / TEXT / EMAIL; the reply is saved (who: customer reply) and answered once');
   {
     world(); T = CT('2027-02-02 10:00');
+    /* LEADVET (owner 12/28): the first text has ONE question (what do you need, where); "how should we keep you updated" is asked in the later
+       "a project manager will reach out" text, and its answers work as before */
+    const LI = (id, name, phone, source) => ({ id, title: name, source, websiteLead: source !== 'Google LSA', type: 'residential', contact: { name, phone }, leadExtra: source === 'Google LSA' ? { leadSource: source, lsaCheck: 'pending' } : {}, receivedAt: '2027-02-02T16:00:00Z' });
+    setKv('gc_lead_inbox', [LI('LI-w1', 'Wendy West', '9015557501', 'Website (grayco-cs.com)'), LI('LI-g1', 'Gus Green', '9015557502', 'Google LSA'), LI('LI-s', 'Stan Sample', '9015557503', 'Website (grayco-cs.com)')]);
     const w = await SA.webAsk('9015557501', { leadId: 'LI-w1', name: 'Wendy West', svc: 'roof leak' });
     const wb = (SMS[0] || {}).Body || '';
-    ok(w.sent && wb.indexOf(SA.REACH_ASK) > 0 && /someone from our team will call you shortly/.test(wb) && /Reply STOP to opt out\.$/.test(wb) && wb.length <= 480, 'website lead text: the old wording + "How should we keep you updated? Reply PORTAL (our customer app), TEXT, or EMAIL." (≤ 480)', wb);
+    ok(w.sent && wb.indexOf(SA.REACH_ASK) < 0 && /What do you need done, and what is the address\?/.test(wb) && /Reply STOP to opt out\.$/.test(wb) && wb.length <= 480, 'website lead text: one question (LEADVET), the updates question comes later (≤ 480)', { w, wb });
     SMS.length = 0;
     const l = await SA.lsaAsk('9015557502', { leadId: 'LI-g1', code: 'G1', name: 'Gus Green', svc: 'Google LSA: Roofing' });
     const lb = (SMS[0] || {}).Body || '';
-    ok(l.sent && /Reply YES to confirm/.test(lb) && lb.indexOf(SA.REACH_ASK) > 0 && lb.length <= 480, 'Google LSA text: "Reply YES to confirm" kept + the question (≤ 480)', lb);
+    ok(l.sent && /What do you need done, and what is the address\?/.test(lb) && lb.indexOf(SA.REACH_ASK) < 0 && lb.length <= 480, 'Google LSA text: the same one question (≤ 480)', { l, lb });
+    for (const x of getKv('gc_lead_inbox').slice(0, 2)) await SA.lsaPmText(x, { assignee: 'Pat Miller', assigneeEmail: 'pat@grayco-cs.com' });
+    { const cd = (v => typeof v === 'string' ? JSON.parse(v) : v)(getKv('gc_approval_queue')).filter(c => c.kind === 'lead_good_text'); ok(cd.length === 2 && cd.every(c => c.text.indexOf(SA.REACH_ASK) > 0), 'the "a project manager will reach out" text asks PORTAL / TEXT / EMAIL', cd.map(c => c.text)); }
     const long = SA.fitFirst([{ t: 'Hi Xavier, this is GrayCo Construction Services. We got your request from our website' }, { t: ' about ' + 'very long service name '.repeat(20), opt: 1 }, { t: ' — someone will call.' }, { t: ' Reply here with any details or photos that help.', opt: 2 }, { t: ' ' + SA.REACH_ASK }, { t: ' Reply STOP to opt out.' }]);
     ok(long.length <= 480 && long.indexOf(SA.REACH_ASK) > 0 && /Reply STOP to opt out\.$/.test(long) && long.indexOf('very long') < 0 && long.indexOf('photos') > 0, '480 max: the optional parts are trimmed first (the question and STOP stay)', long);
     ok(SA.parseReach('yes text').ch === 'text' && SA.parseReach('PORTAL').ch === 'portal' && SA.parseReach('Email rita2@example.com').email === 'rita2@example.com' && SA.parseReach('correo').ch === 'email' && SA.parseReach('Sí texto').es && SA.parseReach('e-mail').ch === 'email', 'PORTAL / TEXT / EMAIL (+ an address), any case, Spanish TEXTO / CORREO, with YES');

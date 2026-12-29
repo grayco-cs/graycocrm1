@@ -1020,7 +1020,7 @@ async function inboundText(o){
 /* a missed call (missed-call.js missed) */
 async function missedCall(o){
   const shown = clip(s(o.name) || 'a caller', 40) + ' ' + tidy(o.ph);
-  return notify({ type: 'missed', text: 'missed call from ' + shown + (o.job ? ' — ' + clip(o.job, 40) : '') + (s(o.said) ? ': ' + quote(o.said) : '') + '. They got the auto-text. Reply here within 30 min to text them.',
+  return notify({ type: 'missed', text: 'missed call from ' + shown + (o.job ? ' — ' + clip(o.job, 40) : '') + (s(o.said) ? ': ' + quote(o.said) : '') + '. ' + (o.noText ? 'No auto-text went (' + o.noText + ').' : 'They got the auto-text.') + ' Reply here within 30 min to text them.',
     link: site() + (o.pid ? '/?jobmsg=' + encodeURIComponent(o.pid) : '/#leads'), thread: 'p:' + phone10(o.ph), replyTo: { phone: o.ph, pid: o.pid || '', name: o.name || '' } });
 }
 /* patch SUBALERT (owner 10/29: "I don't want to see any sub leads in the GrayCo text for [the owners] — his prime leads and
@@ -1719,7 +1719,7 @@ async function reachReply(ph, body){
   const msg = pr.es ? 'Entendido — usaremos ' + say[pr.ch] + '.' + (ask ? ' ¿A qué correo electrónico le escribimos? Responda CORREO y su dirección.' : '')
     : 'Got it — we\'ll use ' + say[pr.ch] + '.' + (ask ? ' What e-mail address should we use? Reply EMAIL and your address.' : '');
   let ack = null; const vet = await LV().rowOf(ph).catch(() => null);   /* LEADVET: while they are vetted they get one basic answer only; the question is asked in the "a project manager will reach out" text */
-  if (!vet || await pmTextSent(rec.leadId)) try { ack = await sendC(ph, msg, 'customer', { kind: 'customer', leadId: s(rec.leadId) }); } catch (e) {}
+  if (!vet || (await pmTextSent(rec.leadId) && !(await LV().notHomeNow(ph, [rec.leadId]).catch(() => 'unknown')))) try { ack = await sendC(ph, msg, 'customer', { kind: 'customer', leadId: s(rec.leadId) }); } catch (e) {}
   return { reach: pr.ch, email: email || undefined, askedEmail: ask || undefined, saved: !!(saved && saved.ok), acked: !!(ack && ack.ok) };
 }
 function LV(){ return require('./leadvet.js'); }   /* patch LEADVET */
@@ -1732,34 +1732,42 @@ function firstOf(n){ const f = s(n).split(/\s+/)[0]; return /^(unknown|customer|
 async function webAsk(ph, o){
   if (env('WEB_TEXT_OFF') === '1' || phone10(ph).length !== 10) return { skipped: 'no cell / off' };
   ph = phone10(ph);
-  try { let lr = null; try { lr = await _D.inboxLead(s(o && o.leadId)); } catch (e) { lr = null; } if (await require('./nocommtext.js').blocks(ph, [lr, o && o.lead])) return { skipped: 'commercial / bid contact' }; } catch (e) {}   /* patch NOCOMMTEXT (owner 12/17): never a commercial-bid number */
+  const d = await who1(ph, o, 'website'); if (d.go === 'no') return { skipped: d.why };   /* LEADVET + NOCOMMTEXT: homes only, never a commercial-bid number */
   if (await _D.paused()) return { skipped: 'data-entry mode' };
   const opt = await _D.optouts(); if (opt[ph]) return { skipped: 'texted STOP' };
   if (await _D.consentNo(ph)) return { skipped: 'declined texts' };
   let claim = false; const at = new Date(now()).toISOString();
   await _D.kvCas(SKEY, v => { const st = loadState(v); claim = false; if (st.lsaCust[ph] && st.lsaCust[ph].leadId === o.leadId) return undefined; st.lsaCust[ph] = { leadId: o.leadId, name: clip(o.name, 60), at, stage: 'web' }; claim = true; return st; });
   if (!claim) return { skipped: 'already texted' };
-  return firstText(ph, o, 'website');
+  const f = firstOf(o.name), svc = clip(s(o.svc).replace(/[_-]+/g, ' '), 50), about = svc && !/^(general|other|contact|estimate)$/i.test(svc) ? ' about ' + svc.toLowerCase() : '';
+  return firstText(ph, o, 'website', d, () => fitFirst([{ t: 'Hi' + (f ? ' ' + f : '') + ', this is GrayCo Construction Services. We got your request from our website' }, { t: about, opt: 1 }, { t: ' — someone from our team will call you shortly.' },
+    { t: ' Reply here with any details or photos that help.', opt: 2 }, { t: ' ' + REACH_ASK }, { t: ' Reply STOP to opt out.' }]));   /* patch CUSTREACH: + how they want updates (480 max, optional parts trimmed first) */
 }
 /* patch LEADVET (owner 12/28): the ONE first text of a website / Google lead (_lib/leadvet.js has the words): one question; their answer vets the lead.
    January: a ✅ Approvals card, as every lead's first text (an emergency still goes); the customer hours and STOP as before. */
-async function firstText(ph, o, door){
-  const r = await LV().first({ ph, door, leadId: s(o.leadId), name: o.name, em: !!o.em, body: o.call ? LV().T.missed() : '',
-    send: body => require('./golive.js').auto('lead_qualify_text', () => sendC(ph, body.slice(0, FIRST_MAX), o.em ? 'emergency' : 'customer', { kind: 'customer', leadId: s(o.leadId) }), { jobName: clip(o.name, 60), key: s(o.leadId) }) });
+/* who they are (leadvet.js decide): 'vet' = a new home · 'own' = an emergency, a claim, a customer, a sub, one of us: the text of today, nothing is judged · 'no' = no text */
+async function who1(ph, o, door){ let lr = null; try { lr = await _D.inboxLead(s(o && o.leadId)); } catch (e) { lr = null; } try { return await LV().decide({ ph, door, leadId: s(o.leadId), rec: lr || o.lead || null, name: o.name, em: !!o.em }); } catch (e) { return { go: 'no', why: 'could not check who they are' }; } }
+async function firstText(ph, o, door, d, today){
+  const send = body => require('./golive.js').auto('lead_qualify_text', () => sendC(ph, body.slice(0, FIRST_MAX), o.em ? 'emergency' : 'customer', { kind: 'customer', leadId: s(o.leadId) }), { jobName: clip(o.name, 60), key: s(o.leadId) });
+  if (d.go === 'own') { const L = LV(); if (await L.hadOwn(ph) || (!o.em && await L.rowOf(ph))) return { skipped: 'already texted' };
+    const r0 = await send(today()); if (r0 && r0.ok) await L.markOwn(ph, o.leadId, door); return { sent: !!(r0 && r0.ok && !r0.held), held: r0 && r0.held ? s(r0.held.releaseAt) : undefined, january: r0 && r0.january || undefined, own: d.why }; }
+  const r = await LV().first({ ph, door, leadId: s(o.leadId), name: o.name, d, body: o.call ? LV().T.missed() : '', send });
   if (r && r.skipped) return { skipped: r.skipped };
   return { sent: !!(r && r.ok && !r.held && !r.nothing), held: r && r.held ? s(r.held.releaseAt) : undefined, january: r && r.january || undefined };
 }
 async function lsaAsk(ph, o){
   if (env('LSA_QUALIFY_OFF') === '1' || phone10(ph).length !== 10) return { skipped: 'no cell / off' };
   ph = phone10(ph);
-  try { let lr = null; try { lr = await _D.inboxLead(s(o && o.leadId)); } catch (e) { lr = null; } if (await require('./nocommtext.js').blocks(ph, [lr, o && o.lead])) return { skipped: 'commercial / bid contact' }; } catch (e) {}   /* patch NOCOMMTEXT (owner 12/17): never a commercial-bid number */
+  const d = await who1(ph, o, 'google'); if (d.go === 'no') return { skipped: d.why };   /* LEADVET + NOCOMMTEXT: homes only, never a commercial-bid number */
   if (await _D.paused()) return { skipped: 'data-entry mode' };
   const opt = await _D.optouts(); if (opt[ph]) return { skipped: 'texted STOP' };
   if (await _D.consentNo(ph)) return { skipped: 'declined texts' };
   let claim = false; const at = new Date(now()).toISOString();
   await _D.kvCas(SKEY, v => { const st = loadState(v); claim = false; if (st.lsaCust[ph] && st.lsaCust[ph].leadId === o.leadId) return undefined; st.lsaCust[ph] = { leadId: o.leadId, code: o.code, name: clip(o.name, 60), at, stage: 'asked' }; claim = true; return st; });
   if (!claim) return { skipped: 'already asked' };
-  return firstText(ph, o, 'google');
+  const f = firstOf(o.name), svc = clip(s(o.svc).replace(/^(google\s*lsa|local services)[:\s-]*/i, ''), 50);
+  return firstText(ph, o, 'google', d, () => fitFirst([{ t: 'Hi' + (f ? ' ' + f : '') + ', this is GrayCo Construction Services. We received your request through Google' }, { t: svc ? ' about ' + svc.toLowerCase() : '', opt: 1 },
+    { t: '. Reply YES to confirm you\'d like a call and a GrayCo project manager will reach out to you shortly.' }, { t: ' ' + REACH_ASK }, { t: ' Reply STOP to opt out.' }]));   /* CUSTTEXT2: no PM name / number promised */
 }
 /* a text from a customer (missed-call.js, before the normal path): their YES to the qualify text. Never stops the normal path. */
 async function lsaCustomer(ph, body){
@@ -1793,7 +1801,7 @@ async function lsaPmText(lead, x){
   /* patch GOLIVE2: a lead that came in before the go-live cutoff never gets the GOOD text (nothing from before go-live goes out) */
   { const GL = require('./golive.js'); try { await GL.loadCutoff(); } catch (e) {} if (GL.isOld(GL.earliest(lead.createdAt, lead.receivedAt, lead.at, lead.created, ex.receivedAt))) return { skipped: 'before go-live' }; }
   const c = obj(lead.contact), ph = phone10(c.phone || lead.phone || ex.smsFrom); if (ph.length !== 10) return { skipped: 'no cell' };
-  try { if (await require('./nocommtext.js').blocks(ph, [lead])) return { skipped: 'commercial / bid contact' }; } catch (e) {}   /* patch NOCOMMTEXT */
+  try { if (await require('./nocommtext.js').blocks(ph, [lead])) return { skipped: 'commercial / bid contact' }; const nh = require('./homelead.js').notHome(lead) || await LV().notHomeNow(ph, [s(lead.inboxId) || s(lead.id)]); if (nh) return { skipped: nh === 'commercial' ? 'commercial / bid contact' : nh }; } catch (e) { return { skipped: 'could not check who they are' }; }   /* patch NOCOMMTEXT + LEADVET: homes only */
   const email = low(x && x.assigneeEmail), pmName = s(x && x.assignee) || (named ? '' : 'pm'); if (!pmName) return { skipped: 'no PM' };
   let pp = {}; try { pp = await _D.people(); } catch (e) {}
   const u = arr(pp.users).find(y => y && (low(y.email) === email || low(y.name) === low(pmName))) || {};
@@ -2683,7 +2691,7 @@ module.exports = { isQualifyReply, _r, escAt, lsaPhoneTxt, lsaRecLink, fitMax, v
 module.exports.staffDirect = staffDirect; module.exports.lsaTextTo = lsaTextTo;   /* GCINVITE */
 module.exports.nudgeText = nudgeText;   /* NUDGETEXT */
 module.exports.asgLine = asgLine;   /* patch ASSIGNTEXT: the bid portal's PM / estimator text (jobassign.js) is the same new-lead text */
-module.exports.usersPhone = usersPhone; module.exports.pmTextSent = pmTextSent;   /* LEADVET */
+module.exports.usersPhone = usersPhone; module.exports.pmTextSent = pmTextSent; module.exports._sendC = sendC;   /* LEADVET */
 module.exports._stEmail = stEmail; module.exports.digestRun = digestRun;   /* QUIETTEXT step B */   /* PHONESAVE */   /* QUIET6 (kept off the export line above: other patches edit it) */
 module.exports.teamAssignText = teamAssignText;
 module.exports.ruleText = ruleText;
