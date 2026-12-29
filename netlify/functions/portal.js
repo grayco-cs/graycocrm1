@@ -2704,7 +2704,7 @@ async function queueApproval(o){
   let mine = false;
   const has = function(l){ return l.some(function(x){ return s(x.id) === item.id; }); };
   const r = await kvListUpdate(AQ_KEY, function(l){ mine = false; if (has(l)) return null; mine = true; return { list: l.concat([item]), check: has }; });   /* the list may be read again: only the last look counts */
-  if (r.ok && mine && !(tp && tp.direct) && item.status === 'waiting') { try { await apprTodo(item); } catch (e) {} }   /* owner 12/17: one To-Do per waiting card */
+  if (r.ok && mine && !(tp && tp.direct) && item.status === 'waiting' && o.noTodo !== true /* patch MKTEITHER: posts have one bundled notice */) { try { await apprTodo(item); } catch (e) {} }   /* owner 12/17: one To-Do per waiting card */
   if (r.ok && mine && tp && tp.direct) {
     const by = tp.direct === 'click' ? (item.byClick.name || item.byClick.email) : 'Automatic (🤝 Trust)';
     const note = tp.direct === 'click' ? 'Sent by ' + by + ' (their own click — no approval needed)' : 'Automatic — trusted (Admin → ⚡ Automations → 🤝 Trust)';
@@ -3420,6 +3420,10 @@ async function approvalAction(body, who, see){   /* see (patch APPRSAFE) = the v
   const it0 = cur.list.find(function(x){ return s(x.id) === id; });
   if (!it0) return { status: 404, out: { ok: false, error: 'That approval is not on the list any more.' } };
   if (!myName) { try { const d = await crmData(false); const u = arr(d.users).find(function(x){ return low(x.email) === low(who.email); }); myName = s(u && u.name); } catch (e) {} }
+  /* patch MKTEITHER (owner 12/28: "admin reviews and so does marketing manager anyone that approves sends it in"): a marketing post is on the Admins
+     and the Marketing Manager at once, both of his sign-ins; the first yes sends it. Only posts: ad money, payouts and e-mail campaigns keep their rules. */
+  const MPO = require('./_lib/mktpost.js'), postCard = MPO.isPost(it0);
+  if (postCard && !admin && !who.marketing) { try { who = await MPO.asMarketing(who, arr((await crmData(false)).users)); } catch (e) {} }
   let isPm = (it0.pmEmail && low(it0.pmEmail) === low(who.email)) || (it0.pm && myName && low(it0.pm) === low(myName));
   /* patch PMG: the job's APM may take the PM's step only when an admin turned "APMs may approve" on (Admin → Employees) */
   let isApmStep = false;
@@ -3465,6 +3469,7 @@ async function approvalAction(body, who, see){   /* see (patch APPRSAFE) = the v
      after a real edit — the edit comes with the resubmit (body.edit, applied here) or was saved after the send-back; never by itself. */
   if (op === 'resubmit') {
     if (it0.status !== 'rejected') return { status: 200, out: { ok: true, unchanged: true, item: it0 } };
+    if (postCard) return { status: 409, out: { ok: false, error: 'Fix the post in Marketing and send it for approval again.' } };   /* patch MKTEITHER */
     if (it0.noResubmit || it0.spam) return { status: 409, out: { ok: false, error: 'Archived as spam — it never goes out.' } };
     if (it0.archived) return { status: 409, out: { ok: false, archived: true, error: 'Archived — it never goes out. Restore it first.' } };   /* patch SENTBACK */
     if (s(it0.kind) === 'lead_first_contact') {   /* patch LEADSPAM2: a blocked / spam sender, or a lead that was deleted, never comes back */
@@ -3566,11 +3571,17 @@ async function approvalAction(body, who, see){   /* see (patch APPRSAFE) = the v
     if (!sn.ok) return { status: 502, out: { ok: false, error: sn.error, item: sn.item } };
     return { status: 200, out: { ok: true, sent: true, override: true, item: sn.item, invoiceId: s(((sn.item || {}).meta || {}).invoiceId) } };
   }
+  if (postCard && op === 'retrypost') {   /* patch MKTEITHER: "Try again" on a post that did not go out */
+    if (!admin && who.marketing !== true && !(await isOffice(who))) return { status: 403, out: { ok: false, error: 'An Admin, the office or the Marketing Manager does that.' } };
+    if (it0.status !== 'sent') return { status: 409, out: { ok: false, error: 'Look again: this one is ' + it0.status + '.', item: it0 } };
+    const rt = await MPO.retry(it0, { by: myName || s(who.name) || who.email, email: low(who.email) });
+    return { status: 200, out: { ok: true, say: s(rt && rt.say), retry: !!(rt && rt.retry), posted: !!(rt && rt.posted), post: rt, item: Object.assign({}, it0, { post: rt }) } };
+  }
   if (it0.status !== 'waiting' && !stale) return { status: 409, out: { ok: false, error: 'Already ' + it0.status + '.', item: it0 } };
   /* patch AP4: an item the admins left at their step for 24 hours is the office's too (whoever acts first wins) */
   /* owner 12/17: the person who entered a card never approves it (someone else in the chain, the office or an admin does) */
-  if (op === 'approve' && it0.enteredBy && who && low(who.email) === low(it0.enteredBy) && s((it0.trust || {}).level) !== 'marketing') return { status: 403, out: { ok: false, selfEntry: true, error: 'You entered this one — someone else approves it.' } };
-  const mmOk = !admin && !!who && who.marketing === true && it0.mmOk === true && it0.step === 'admin' && (op === 'approve' || op === 'reject') && AT().keepReason(it0) !== 'ads';   /* patch MM; owner 12/16: ad money is never his */
+  if (op === 'approve' && it0.enteredBy && who && low(who.email) === low(it0.enteredBy) && s((it0.trust || {}).level) !== 'marketing' && !postCard) return { status: 403, out: { ok: false, selfEntry: true, error: 'You entered this one — someone else approves it.' } };
+  const mmOk = !admin && !!who && who.marketing === true && (postCard || (it0.mmOk === true && it0.step === 'admin')) && (op === 'approve' || op === 'reject' || (postCard && MPO.OPS[op])) && AT().keepReason(it0) !== 'ads';   /* patch MM; owner 12/16: ad money is never his */
   if (who && who.marketing === true && !mmOk) return { status: 403, out: { ok: false, error: 'This one needs an admin.' } };
   const office0 = mmOk || (!admin && it0.step === 'admin' && (it0.officeOk === true || escalatedOrDue(it0, Date.now())) && await isOffice(who));   /* patch SOC: officeOk (approval stage 2 / 3) */
   /* patch APOFFICE (owner 10/28): "anything a PM can approve, the office can approve too" — an item waiting at the PM step is
@@ -3596,6 +3607,11 @@ async function approvalAction(body, who, see){   /* see (patch APPRSAFE) = the v
   const auditIt = async function(decision, item){ if (op !== 'approve' && op !== 'reject' && op !== 'record') return; try { await require('./_lib/apprping.js').audit({ key: 'ap2:' + id, src: 'queue', kind: s(it0.kind), title: s(it0.title) || s(it0.subject) || s(it0.kind), job: s(it0.jobName), decision: decision, by: me.by, email: me.email, role: me.role, device: me.device || '', since: s(it0.adminSince || it0.createdAt) }); } catch (e) {} };   /* AWAY */
   if (office && !officeAll && !officeStep && !it0.escalated && !it0.officeOk) { try { await escalateDue({ only: id }); } catch (e) {} }   /* patch APOFFICE4: not for her own kinds */
   const upd = async function(fn, check){ return kvListUpdate(AQ_KEY, function(l){ const x = l.find(function(y){ return s(y.id) === id; }); if (!x) return null; const ok = see && !require('./_lib/apprsee.js').still(x, see) ? false : fn(x);   /* APPRSAFE: still theirs to decide, in the same step */ if (ok === false) return { list: null, result: x }; x.updatedAt = new Date().toISOString(); return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === id; }); return !!(z && check(z)); }, result: x }; }); };
+  if (postCard && op === 'editpost') return MPO.edit(it0, body, me);   /* patch MKTEITHER: change the words or the picture, still waiting */
+  if (postCard && (op === 'edit' || op === 'record' || body.edit || body.noSend === true)) return { status: 409, out: { ok: false, error: 'This page is old. Reload it, then use the buttons on the post.', item: it0 } };   /* the old edit box holds the words of every network in one text */
+  if (postCard && MPO.OPS[op]) { const d1 = await MPO.decideOne(it0, op, body, me); if (d1.out.ok && op !== 'putback') { try { await require('./_lib/apprping.js').audit({ key: 'ap2:' + id + ':' + s(body.postId), src: 'queue', kind: s(it0.kind), title: s(it0.title), decision: op === 'leaveout' ? 'denied' : 'approved', by: me.by, email: me.email, role: me.role, device: me.device || '', since: s(it0.adminSince || it0.createdAt) }); } catch (e) {} } return d1; }   /* patch POSTCARDS: one post of the week alone */
+  if (postCard && op === 'approve') { const st1 = await MPO.stopped(it0); if (st1) return { status: 409, out: { ok: false, error: st1, item: it0 } }; }   /* patch POSTCARDS */
+  if (postCard && op === 'approve') { const nw = await MPO.changed(it0, body.seen); if (nw) return { status: 409, out: { ok: false, changed: true, error: 'The words, the picture or the time changed. Look at it again, then approve.', item: nw.item || it0 } }; }   /* nobody says yes to words he did not see */
   /* patch LEADSRC: a lead-source card is answered only with its own buttons (✅ GrayCo lead / 👤 own lead; an adjustment: add / none) by the
      Owner / Admin role — never approved, recorded, edited or sent like a customer e-mail */
   if (require('./_lib/leadsrcq.js').handles(it0.kind)) {
@@ -3710,7 +3726,7 @@ async function approvalAction(body, who, see){   /* see (patch APPRSAFE) = the v
   if (!r.ok || !r.result || (last && r.result.claim !== claim)) return { status: 409, out: { ok: false, error: 'Someone else is on this one — look again.', item: r.result } };
   await auditIt('approved');   /* AWAY: the approval is recorded on the item; the audit keeps who / when / which device */
   if (!last) return { status: 200, out: { ok: true, item: r.result, next: r.result.step } };
-  if (cqHold) return { status: 200, out: { ok: true, item: r.result, sent: false, scheduled: true, releaseAt: r.result.releaseAt, say: cqSay(it0), overrideRefused: body.sendNow === true && !admin } };   /* patch CUSTQUIET */
+  if (cqHold) return { status: 200, out: { ok: true, item: r.result, sent: false, scheduled: true, releaseAt: r.result.releaseAt, say: postCard ? await MPO.heldSay(it0, Date.parse(r.result.releaseAt)) /* patch MKTEITHER */ : cqSay(it0), overrideRefused: body.sendNow === true && !admin } };   /* patch CUSTQUIET */
   const sent = await CQ().run(dvW ? 'manual' : cqOverride ? 'override' : null, function(){ return aqSendHold(r.result, now); });   /* patch CUSTQUIET: an admin's emergency send goes now */   /* WELCOMEAPPR item 4: aqSendHold */
   const stOk = sent.ok ? 'sent' : sent.pauseHeld || sent.capped ? 'scheduled' : sent.startOff ? 'expired' : 'waiting';
   r = await upd(function(x){
@@ -3728,6 +3744,11 @@ async function approvalAction(body, who, see){   /* see (patch APPRSAFE) = the v
   if (sent.ok && s(item.kind) !== 'portal_publish') { try { await gateFromMail(item, me); } catch (e) {} }   /* patch PORTALGATE */
   if (sent.ok) { try { await require('./_lib/capp.js').onPublished(exports._core, item); } catch (e) {} }   /* patch PORTALAPP: one push to the customer's installed app (consent + keys; held 7 PM–7 AM) */
   if (!sent.ok) return { status: 502, out: { ok: false, error: sent.error, item: item } };
+  if (postCard) {   /* patch MKTEITHER: the yes is saved first, then what is due goes out now; the person is told what really happened */
+    let ps = null; try { ps = await MPO.afterYes(item); } catch (e) { ps = null; }
+    if (ps) { try { await upd(function(x){ x.post = ps; }, function(z){ return !!z.post; }); } catch (e) {} item.post = ps; }
+    return { status: 200, out: { ok: true, item: item, sent: true, post: ps, say: s(ps && ps.say) || 'Approved. It posts within 15 minutes.', retry: !!(ps && ps.retry), posted: !!(ps && ps.posted) } };
+  }
   return { status: 200, out: { ok: true, item: item, sent: true, invoiceId: s((item.meta || {}).invoiceId), subPortal: s(sent.subPortal) || undefined } };   /* + patch SUBSIGN: subPortal */
 }
 /* ── patch CUSTQUIET: scheduled approvals (approved 7 PM–7 AM Central) go out at 7:00 AM — cust-release.js calls
@@ -3921,7 +3942,7 @@ async function escalateDue(opts){
   const r = await kvListUpdate(AQ_KEY, function(l){
     fresh = [];
     l.forEach(function(x){
-      if (!x || x.escalated || (opts.only && s(x.id) !== s(opts.only))) return;
+      if (!x || x.escalated || require('./_lib/mktpost.js').isPost(x) /* patch MKTEITHER: a post nags nobody */ || (opts.only && s(x.id) !== s(opts.only))) return;
       if (require('./_lib/office-kinds.js').isAdminOnly(x)) return;   /* patch APOFFICE4: owner money / permission kinds stay with Owner 1 and Owner 2 */
       const pmDue = x.pmEsc === true && x.status === 'waiting' && x.step === 'pm' && nowMs - Date.parse(x.createdAt || 0) >= ESC_MS;   /* patch SUBCONTACT: the PM did not answer → the office */
       if (!pmDue && !escalatedOrDue(x, nowMs)) return;
@@ -4023,7 +4044,7 @@ async function autoSendOne(id, cfg, nowMs, ro){   /* APPRINBOX: ro = { ok(x), no
   let r = await kvListUpdate(AQ_KEY, function(l){
     const x = l.find(function(y){ return y && s(y.id) === s(id); });
     cqHold = !!x && !CQ().off() && (cqClosed(x, nowMs) || (cqCust(x) && (!trustRun || (x.meta && x.meta.goesAlone === true))));   /* patch INVRULE: an invoice that goes by itself takes its turn too */   /* patch CUST95: nobody clicked → it takes its turn (releaseScheduled), never a burst */
-    if (!x || !(ro && ro.ok ? ro.ok(x) : AA.isDue(x, cfg, nowMs))) return { list: null, result: x };
+    if (!x || require('./_lib/mktpost.js').isPost(x) /* patch MKTEITHER: a post never goes without a person's yes */ || !(ro && ro.ok ? ro.ok(x) : AA.isDue(x, cfg, nowMs))) return { list: null, result: x };
     x.approvals = arr(x.approvals).concat([Object.assign({ step: x.step }, me)]);
     if (trustRun) x.trustRun = { at: at, note: note, rule: s(ro.rule) };   /* patch APPRTRUST: a click / a trusted kind — not an auto-approval */
     else x.autoApproved = ro ? { at: at, note: note, rule: s(ro.rule) } : { at: at, note: note, hours: AA.cfgOf(cfg).hours, dueAt: new Date(AA.dueAt(x, cfg)).toISOString() };

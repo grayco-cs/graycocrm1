@@ -88,7 +88,8 @@ function hasMoney(x){
 /* the field card's rule holds for a superintendent and an Assistant PM, and for anybody else without money who stands on this job as one (a crew lead) */
 function fieldHand(x, V){ return !!V && !V.off && !V.price && !V.marketing && (V.field || arr(x && x.chain).some(function(p){ return /^(super|apm)$/.test(s(p.role)) && AT.inChain({ kind: x.kind, chain: [p] }, V); })); }
 /* the card for this person: null = not theirs */
-function card(x, V){ if (!sees(x, V)) return null; if (V.price) return x; const o = noAmounts(x); o.fieldOk = !fieldHand(x, V) ? undefined : !why(x, V); return o; }
+function card(x, V){ if (!sees(x, V)) return null; if (V.price) return x; const o = noAmounts(x); if (V.marketing && require('./mktpost.js').isPost(x)) { ['title', 'text', 'html'].forEach(function(k){ if (x[k] !== undefined) o[k] = x[k]; }); if (x.meta && x.meta.view) o.meta = Object.assign({}, o.meta, { view: x.meta.view }); }   /* patch POSTCARDS: a post is what everybody will read: its words, picture and video are whole for marketing */
+  o.fieldOk = !fieldHand(x, V) ? undefined : !why(x, V); return o; }
 function cards(l, V){ return arr(l).map(function(x){ return card(x, V); }).filter(Boolean); }
 function say(t, V){ return V && V.price ? t : NM.scrub(t); }
 /* an answer that carries cards, for this person */

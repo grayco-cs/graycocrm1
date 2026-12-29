@@ -19,7 +19,6 @@ const RANK = { tag: 3, ai: 2, order: 1 };
 
 function doneDate(p){ const v = s(p.completedAt || p.completionDate || p.endDate || p.closedAt || p.finishedAt); return /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : ''; }
 function isDone(p){ return /^(completed?|closed|paid|finished)/i.test(s(p.status)) || (!!doneDate(p) && /complete/i.test(s(p.status))); }
-function permOk(doc, p){ const r = doc && doc.perms && doc.perms['job_' + s(p && p.id)]; return !!((r && !r.del && r.marketing === true) || (p && (p.marketingOk === true || p.mktPhotoOk === true))); }
 function ccIds(p){ return [p.ccProjectId, p.ccamId, p.companycamId, p.companyCamId].map(s).filter(Boolean).filter(function(v, i, a){ return a.indexOf(v) === i; }); }
 function cityOf(p){ const a = s(p.address || p.jobAddress).split(','); return s(p.city) || s(a[1]).replace(/\b(TN|MS|AR)\b.*$/i, '').trim(); }
 function toMs(v){ if (typeof v === 'number') return v > 1e12 ? v : v * 1000; const t = Date.parse(s(v)); return isFinite(t) ? t : 0; }
@@ -101,10 +100,10 @@ function picks(data, o){
     const pr = pairFor(photosFor(p, data.gc_photos, obj(data.ccRows), aiMap)); if (!pr) return;
     const pid = s(p.id);
     out.push({ jobId: pid, label: kindOf(p) + ' — ' + (cityOf(p) || 'Memphis area') + ' · ' + pid.slice(-5), kind: kindOf(p), done: doneDate(p),
-      ok: permOk(data.doc, p), used: !!used[pid], guess: pr.guess, score: pr.score,
+      ok: true, asked: require('./mktpost.js').askedNot(data.doc, p), used: !!used[pid], guess: pr.guess, score: pr.score,
       before: slim(pr.before), after: slim(pr.after), befores: pr.befores.map(slim), afters: pr.afters.map(slim) });
   });
-  out.sort(function(a, b){ return (a.used - b.used) || (b.ok - a.ok) || (b.score - a.score) || (a.done < b.done ? 1 : -1); });
+  out.sort(function(a, b){ return (a.used - b.used) || (a.asked - b.asked) || (b.score - a.score) || (a.done < b.done ? 1 : -1); });
   return { jobs: out, looked: jobs.length };
 }
 function slim(ph){ return { key: ph.key, src: ph.src, ref: ph.ref, thumb: ph.thumb, how: ph.how, tag: ph.tag || ph.ai || '', at: ph.at ? new Date(ph.at).toISOString().slice(0, 10) : '' }; }

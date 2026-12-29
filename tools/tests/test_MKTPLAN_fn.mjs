@@ -73,19 +73,19 @@ const MMW = { by: 'Max Marketer', email: 'mm@grayco-cs.com', role: 'marketing' }
 /* ── 1. the pool ── */
 console.log('pool');
 const L = await P.loadPool(), pool = L.pool, ids = a => a.map(x => x.photoId).sort().join(',');
-ok(ids(pool.eligible) === 'a1,a3,g1,g2', 'eligible = great finished photos (AI read) + ⭐ finished ones, on OK jobs only', ids(pool.eligible));
-ok(P.jobPhotoOk(KV.gc_mkt_v1, projects[0]).ok && !P.jobPhotoOk(KV.gc_mkt_v1, projects[1]).ok && !P.jobPhotoOk(KV.gc_mkt_v1, projects[2]).ok, 'residential ON by default, GC job OFF, opted-out job OFF');
-ok(!pool.eligible.some(x => /^(c1|o1)$/.test(x.photoId)), 'a ⭐ photo of a commercial / GC job or an opted-out job is never eligible');
+ok(ids(pool.eligible) === 'a1,a3,c1,e1,g1,g2,o1', 'eligible = great finished photos (AI read) + ⭐ finished ones, of every job (owner 12/28: no customer OK needed)', ids(pool.eligible));
+ok([0, 1, 2].every(i => P.jobPhotoOk(KV.gc_mkt_v1, projects[i]).ok) && !P.jobPhotoOk(KV.gc_mkt_v1, projects[1]).asked && P.jobPhotoOk(KV.gc_mkt_v1, projects[2]).asked, 'house and GC jobs are OK; the opted-out one is marked "asked us not to"');
+ok(pool.eligible.some(x => x.photoId === 'c1' && !x.asked) && pool.eligible.some(x => x.photoId === 'o1' && x.asked), 'a ⭐ photo of a GC job and of the opted-out job can be picked by a person; the second is marked');
 ok(!pool.eligible.some(x => /^(a2|a4|d1|g3|b1)$/.test(x.photoId)), 'no quality read, a face, damage, a ⭐ progress photo or a before photo → not eligible');
 ok(pool.candidates.some(x => x.photoId === 'a2') && pool.before.map(x => x.photoId).sort().join() === 'b1,b6', 'finished-without-read photos are candidates for ⭐; before photos kept apart');
 /* J5 is commercial (isCommercial) — off unless turned on */
-ok(!P.jobPhotoOk({}, projects[4]).ok && P.jobPhotoOk({ perms: { job_J5: { marketing: true } } }, projects[4]).ok, 'commercial job: OFF by default, ON when an admin turns it on');
+ok(P.jobPhotoOk({}, projects[4]).ok && !P.jobPhotoOk({}, projects[4]).asked, 'commercial job: OK like any other');
 KV.gc_mkt_v1.perms.job_J5 = { id: 'job_J5', marketing: false };
 const L2 = await P.loadPool();
-ok(!L2.pool.eligible.some(x => x.photoId === 'e1'), 'commercial job switched off → its photo leaves the pool');
+ok(L2.pool.eligible.some(x => x.photoId === 'e1' && x.asked), 'recorded "asked us not to" → still there for a person, marked');
 delete KV.gc_mkt_v1.perms.job_J5;
 const L3 = await P.loadPool();
-ok(!L3.pool.eligible.some(x => x.photoId === 'e1'), 'commercial job with no switch → excluded (default OFF)');
+ok(L3.pool.eligible.some(x => x.photoId === 'e1' && !x.asked), 'commercial job with nothing recorded → in the list');
 
 /* ── 2. drafting ── */
 console.log('draft');
@@ -94,7 +94,7 @@ const days = Object.keys(plan.days);
 ok(days.length === 31 && days.every(d => plan.days[d].options.length >= 2 && plan.days[d].options.length <= 3), '31 days × 2–3 options', days.map(d => plan.days[d].options.length).join(''));
 const allOpts = days.flatMap(d => plan.days[d].options);
 ok(allOpts.every(o => P.photosAllowed(o.photos, L3.pool).ok), 'every option uses only allowed photos');
-ok(allOpts.every(o => !o.photos.some(p => /^(c1|o1|e1|a2|a4|b6)$/.test(p.photoId))), 'no commercial, opted-out, unchecked or unpaired-before photo in any option');
+ok(allOpts.every(o => !o.photos.some(p => /^(o1|a2|a4|b6)$/.test(p.photoId))), 'no opted-out, unchecked or unpaired-before photo in any option the CRM made');
 const ba = allOpts.filter(o => o.photos.some(p => p.before));
 ok(ba.length > 0 && ba.every(o => o.kind === 'beforeafter' && o.photos.some(p => !p.before && p.jobId === o.photos.find(q => q.before).jobId)), 'a before photo appears only in a before / after option with a finished photo of the same job', ba.length);
 ok(allOpts.every(o => P.truthProblems(P.postText(o), { addresses: projects.map(p => p.address), names: projects.map(p => p.client) }).length === 0), 'every drafted caption passes the truth + name / address check',
@@ -139,7 +139,7 @@ st = (await P.store()).months[M1];
 ok(r.ok && /Fresh roof/.test(st.days[d5].options[0].caption) && st.days[d5].options[0].hashtags.join(' ') === '#GrayCo #Roofing' && st.days[d5].options[0].src === 'edited', 'edit saved (caption, hashtags normalised)');
 const opB = st.days[d6].options[1];
 r = await P.act('swap', { month: M1, date: d6, optionId: opB.id, photoIds: ['ph_b1'] }, MMW); ok(!r.ok && /before photo/.test(r.error), 'swap to a lone before photo refused', r);
-r = await P.act('swap', { month: M1, date: d6, optionId: opB.id, photoIds: ['ph_c1'] }, MMW); ok(!r.ok, 'swap to a commercial job photo refused');
+r = await P.act('swap', { month: M1, date: d6, optionId: opB.id, photoIds: ['ph_c1'] }, MMW); ok(r.ok, 'swap to a commercial job photo: fine (owner 12/28)');
 r = await P.act('swap', { month: M1, date: d6, optionId: opB.id, photoIds: ['ph_b1', 'ph_a1'] }, MMW);
 st = (await P.store()).months[M1];
 ok(r.ok && st.days[d6].options[1].kind === 'beforeafter' && st.days[d6].options[1].photos.map(p => p.photoId).join() === 'b1,a1', 'swap to before + finished of the same job → a before / after option');
@@ -159,7 +159,7 @@ r = await P.act('add', { month: M1, date: '2027-01-10', caption: 'Thanks for the
 
 /* ── 5. approve + post ── */
 console.log('approve');
-r = await P.act('approve', { month: M1 }, MMW); ok(!r.ok && r.status === 403, 'the Marketing Manager cannot approve the month (admins only)');
+r = await P.act('approve', { month: M1 }, { by: 'Pat', email: 'pm@grayco-cs.com', role: 'staff' }); ok(!r.ok && r.status === 403, 'anybody else cannot approve the month (admins and the Marketing Manager: test_MKTEITHER_fn)');
 ok(!Object.keys(KV.gc_mkt_v1.posts || {}).length, 'nothing is in the posting queue before an admin approves');
 await M.runDue({ budgetMs: 4000 }); ok(PUB.length === 0, 'the posting run publishes nothing unapproved');
 const tb = TODOS.length, bb = BELLS.length;

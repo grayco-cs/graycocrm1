@@ -98,7 +98,6 @@ function cityOf(p){
   return c.replace(/\s+/g, ' ');
 }
 function pmOf(p){ return s(p.pm || p.projectManager || p.pmName || p.assignedPm) || 'Unassigned'; }
-function permOk(doc, p){ const r = doc && doc.perms && doc.perms['job_' + s(p && p.id)]; return !!((r && !r.del && r.marketing === true) || (p && (p.marketingOk === true || p.mktPhotoOk === true))); }
 
 /* ══════════════ (2) BEFORE / AFTER DRAFTS ══════════════ */
 function isSubPhoto(r){ return low(r.source) === 'sub' || !!s(r.subId) || /^sub:/.test(low(r.byKey)) || /\(sub\)\s*$/i.test(s(r.by)) || r.fromSub === true; }
@@ -127,7 +126,7 @@ function baStatus(p, data, doc, st){
   const other = M()._recs(doc, 'posts').find(function(x){ return s(x.jobId) === pid && (x.kind === 'job' || x.socType === 'beforeafter' || x.autoBA); });
   if (have || (st && st.ba.jobs[pid] && st.ba.jobs[pid].postId)) return { status: 'drafted', postId: id, post: have && !have.del ? have : null };
   if (other) return { status: 'drafted', postId: s(other.id), post: other };
-  if (!permOk(doc, p)) return { status: 'no-ok' };
+  if (require('./mktpost.js').askedNot(doc, p)) return { status: 'no-ok' };   /* patch MKTEITHER: only a customer who asked us not to; the CRM drafts nothing of that job by itself */
   const pair = pickPair(customerPhotos(data, pid));
   if (!pair) return { status: 'photos', shared: customerPhotos(data, pid).length };
   return { status: 'ready', pair: pair };

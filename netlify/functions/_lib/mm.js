@@ -81,13 +81,14 @@ async function kvPut(key, value){
   if (!r.ok) throw new Error('gc_kv write ' + r.status);
 }
 const ADMIN_KEY = 'gc_mkt_admin';
-function settingsOf(v){ const m = (v && v.mm) || {}; return { soldValues: m.soldValues !== false, approvesStage2: m.approvesStage2 !== false }; }
+function settingsOf(v){ const m = (v && v.mm) || {}; return { soldValues: m.soldValues !== false, approvesStage2: m.approvesStage2 !== false, autoPost: m.autoPost === true /* patch MKTEITHER: posts go out by themselves — off until an Admin turns it on */ }; }
 async function settings(){ try { return settingsOf(await kvGet(ADMIN_KEY)); } catch (e) { return settingsOf(null); } }
 async function adminDoc(){ try { return (await kvGet(ADMIN_KEY)) || {}; } catch (e) { return {}; } }
 async function setSettings(patch, who){
   const cur = await adminDoc(), mm = Object.assign({}, cur.mm || {});
   if (patch.soldValues != null) mm.soldValues = patch.soldValues === true;
   if (patch.approvesStage2 != null) mm.approvesStage2 = patch.approvesStage2 === true;
+  if (patch.autoPost != null) { mm.autoPost = patch.autoPost === true; mm.autoPostBy = s(who && (who.name || who.email)); mm.autoPostAt = nowIso(); }
   mm.by = low(who && who.email); mm.at = nowIso();
   await kvPut(ADMIN_KEY, Object.assign({}, cur, { mm: mm }));
   return settingsOf({ mm: mm });
@@ -187,7 +188,8 @@ function mergeWrite(real, mine, ctx){
 function streetName(a){ return s(a).split(',')[0].replace(/^\s*\d+[A-Za-z]?\s+/, '').trim(); }
 function cityOf(p){ const a = s(p.address || p.jobAddress).split(','); return s(p.city) || s(a[1]).replace(/\b(TN|MS|AR)\b.*$/i, '').trim(); }
 function stateZip(p){ const a = s(p.address || p.jobAddress).split(','); return s(a.slice(2).join(',')); }
-function permOk(doc, p){ const r = doc && doc.perms && doc.perms['job_' + s(p && p.id)]; return !!((r && !r.del && r.marketing === true) || (p && (p.marketingOk === true || p.mktPhotoOk === true))); }
+/* patch MKTEITHER (owner 12/28: "The customers do not have to ok us posting pics. We will post pics"): every job's photos may be used */
+function webOk(doc, p){ const r = doc && doc.perms && doc.perms['job_' + s(p && p.id)]; return !!((r && !r.del && r.marketing === true) || (p && (p.marketingOk === true || p.mktPhotoOk === true))); }
 const SC = function(){ return require('./soc-content.js'); };
 function jobs(data, doc){
   return arr(data.projects).filter(function(p){ return p && p.deleted !== true; }).map(function(p){
@@ -195,12 +197,14 @@ function jobs(data, doc){
     const label = ({ restoration: 'Restoration', roofing: 'Roofing', remodel: 'Remodel', commercial: 'Commercial' })[svc] + ' — ' + (city || 'Memphis area') + ' · ' + s(p.id).slice(-5);
     return { id: s(p.id), name: label, address: [streetName(p.address || p.jobAddress), city, stateZip(p)].filter(Boolean).join(', '), city: city, type: s(p.type || p.jobType || p.projectType), jobType: s(p.jobType),
       status: s(p.status), completedAt: s(p.completedAt || p.completionDate || p.endDate || p.closedAt || p.finishedAt), createdAt: s(p.createdAt), isInsurance: p.isInsurance === true,
-      marketingOk: permOk(doc, p), mktPhotoOk: permOk(doc, p), service: svc };
+      marketingOk: true, mktPhotoOk: true, webOk: webOk(doc, p) /* the public website only */, askedNot: require('./mktpost.js').askedNot(doc, p), service: svc };
   });
 }
+/* every job, newest first. Room for 2,500: every job gets its newest 24 first, then the rest by date */
 function photos(data, doc){
-  const ok = {}; arr(data.projects).forEach(function(p){ if (p && permOk(doc, p)) ok[s(p.id)] = 1; });
-  return arr(data.gc_photos).filter(function(r){ return r && r.deleted !== true && r.source !== 'ccflag' && ok[s(r.jobId)] && s(r.ref) && r.shared !== false && s(r.tag) !== 'Damage'; })
+  const ok = {}, n = {}, gone = {}; arr(data.gc_deleted_projects).forEach(function(x){ gone[s(x && (x.id || x))] = 1; }); arr(data.projects).forEach(function(p){ if (p && p.deleted !== true && !gone[s(p.id)]) ok[s(p.id)] = 1; });
+  return arr(data.gc_photos).filter(function(r){ return r && r.deleted !== true && r.source !== 'ccflag' && ok[s(r.jobId)] && s(r.ref) && s(r.tag) !== 'Damage'; })
+    .sort(function(a, b){ const x = s(a.at || a.takenAt), y = s(b.at || b.takenAt); return x < y ? 1 : x > y ? -1 : 0; }).map(function(r, i){ const k = s(r.jobId); n[k] = (n[k] || 0) + 1; return { r: r, i: i, more: n[k] > 24 ? 1 : 0 }; }).sort(function(a, b){ return a.more - b.more || a.i - b.i; }).slice(0, 2500).sort(function(a, b){ return a.i - b.i; }).map(function(x){ return x.r; })
     .map(function(r){ return { id: s(r.id), jobId: s(r.jobId), ref: s(r.ref), thumbRef: s(r.thumbRef), tag: s(r.tag), at: s(r.at || r.takenAt), source: s(r.source) }; });
 }
 /* ── MMJOBS (owner 11/10: "Malcolm needs full access to the CRM like GrayCo Photos and project notes, but no money data … add scheduling to
