@@ -145960,7 +145960,7 @@ function createJob(id){
   if (_nc && !(l.pid && projects().some(function(p){ return p && p.id === l.pid; }))) return Promise.reject(new Error('Not a customer lead — ' + _nc + '. It cannot become a job.'));
   return Promise.resolve(l).then(function(lead){
     if (lead.pid && projects().some(function(p){ return p && p.id === lead.pid; })) return { ok: true, pid: lead.pid, existed: true, lead: lead };
-    var _have = projects().filter(function(p){ return p && s(p.leadId) === s(lead.id) && !p.deleted && !/archiv|deleted/i.test(s(p.status)); })[0];   /* patch GOODJOB: a job made from this lead already (another computer) — linked, not made twice */
+    var _have = projects().filter(function(p){ return p && s(p.leadId) === s(lead.id) && !p.deleted && !/archiv|deleted/i.test(s(p.status)); })[0] || (window._gcLeadFlow ? window._gcLeadFlow.same(lead) : null) /* LEADONCE */;   /* patch GOODJOB: a job made from this lead already (another computer) — linked, not made twice */
     if (_have) return patchLead(lead.id, function(x){ x.pid = _have.id; x.inboxState = 'job'; }).then(function(){ return fillJob(lead.id); }).then(function(){ return { ok: true, pid: _have.id, existed: true, lead: lead }; });
     return bidPoFor(lead).then(function(bpo){ return makeJob(lead, bpo); }, function(){ return makeJob(lead, ''); });
   });
@@ -294844,7 +294844,7 @@ function apprList(l){
   if (c === 'good') out.push({ how: 'good', by: s(l.lsaDecidedBy || ex.lsaDecidedBy || l.lsaPmBy), at: tms(l.lsaDecidedAt || ex.lsaDecidedAt || l.lsaPmOkAt || l.lsaPmAt), sure: true });
   if (c === 'pm_good') out.push({ how: 'pm_good', by: s(l.lsaPmBy || l.lsaDecidedBy), at: tms(l.lsaPmAt || l.lsaDecidedAt), sure: true });
   if (/^won$/i.test(s(l.stage))) { var w = arr(l.stageHistory).filter(function(h){ return /^won$/i.test(s(h.to)); }).pop(); if (w && personBy(w.by)) out.push({ how: 'won', by: s(w.by), at: tms(w.at || l.wonAt), sure: true }); }
-  if (C.assignee(l) && (l.assignConfirmed || (personBy(l.assignedBy) && !s(l.autoAssignedAt)))) out.push({ how: 'assigned', by: s(l.assignedBy), at: C.asgAt(l), sure: false });
+  if (C.assignee(l) && !(W._gcLeadFlow && W._gcLeadFlow.core.estOnly(l)) /* LEADONCE */ && (l.assignConfirmed || (personBy(l.assignedBy) && !s(l.autoAssignedAt)))) out.push({ how: 'assigned', by: s(l.assignedBy), at: C.asgAt(l), sure: false });
   return out;
 }
 function explicitGood(l){ return apprList(l).some(function(a){ return a.sure; }); }
@@ -294868,7 +294868,7 @@ function myId(){ return myEmail() || low(myName()); }
 function patchLead(id, patch){ try { if (typeof W._setLeads === 'function') W._setLeads(function(list){ return arr(list).map(function(l){ return l && s(l.id) === s(id) ? Object.assign({}, l, typeof patch === 'function' ? patch(l) : patch, { updatedAt: new Date().toISOString() }) : l; }); }); } catch (e) {} }
 function leadById(id){ return leads().filter(function(l){ return s(l.id) === s(id); })[0] || null; }
 function liveJob(pid){ return arr(W._crm && W._crm.projects).filter(function(p){ return p && s(p.id) === s(pid) && !p.deleted && !/archiv|deleted/i.test(s(p.status)); })[0] || null; }
-function jobOfLead(l){ return arr(W._crm && W._crm.projects).filter(function(p){ return p && s(p.leadId) === s(l.id) && !p.deleted && !/archiv|deleted/i.test(s(p.status)); })[0] || null; }
+function jobOfLead(l){ return arr(W._crm && W._crm.projects).filter(function(p){ return p && s(p.leadId) === s(l.id) && !p.deleted && !/archiv|deleted/i.test(s(p.status)); })[0] || (W._gcLeadFlow ? W._gcLeadFlow.same(l) : null); }   /* patch LEADONCE: also the one job that is clearly the same */
 /* the roles that make jobs (the ones with Launch Job): admin, PM, office — by role, never by name */
 function mayMakeJobs(){
   if (vas()) return false; if (admin()) return true;
@@ -294923,7 +294923,7 @@ function makeJob(id, o){
   if (!goodLead(l)) return Promise.resolve(log({ skipped: 'not a GOOD customer lead' }));
   if (s(l.pid) && liveJob(l.pid)) return Promise.resolve(log({ skipped: 'has a job', pid: s(l.pid) }));
   var had = jobOfLead(l);
-  if (had) { patchLead(id, { pid: had.id, inboxState: 'job' }); try { W._gcLeadInbox.fillJob(id); } catch (e) {} /* patch TEXTJOB: its PM too */ return Promise.resolve(log({ linked: had.id })); }
+  if (had) { if (W._gcLeadFlow) W._gcLeadFlow.know(l, had.id); /* LEADONCE */ patchLead(id, { pid: had.id, inboxState: 'job' }); try { W._gcLeadInbox.fillJob(id); } catch (e) {} /* patch TEXTJOB: its PM too */ return Promise.resolve(log({ linked: had.id })); }
   var LI = W._gcLeadInbox; if (!LI || typeof LI.createJob !== 'function') return Promise.resolve(log({ skipped: 'not ready' }));
   if (o.sweep) { try { if (W._gcStaleGate && W._gcStaleGate.holdSweeps()) return Promise.resolve(log({ skipped: 'stale copy' })); } catch (e) {} }   /* a sweep never runs on a stale copy (a person's approval is that person's own save, like "Create bid job") */
   patchLead(id, { lwJobClaim: { by: myId(), at: new Date().toISOString() } });
@@ -294931,7 +294931,7 @@ function makeJob(id, o){
     if (!ok) return log({ skipped: 'another computer has it' });
     var l2 = leadById(id);
     if (!l2 || !goodLead(l2) || (s(l2.pid) && liveJob(l2.pid))) return log({ skipped: 'changed' });
-    var h2 = jobOfLead(l2); if (h2) { patchLead(id, { pid: h2.id, inboxState: 'job' }); clDone(id, h2.id); return log({ linked: h2.id }); }
+    var h2 = jobOfLead(l2); if (h2) { if (W._gcLeadFlow) W._gcLeadFlow.know(l2, h2.id); /* LEADONCE */ patchLead(id, { pid: h2.id, inboxState: 'job' }); clDone(id, h2.id); return log({ linked: h2.id }); }
     return Promise.resolve(LI.createJob(id)).then(function(r){
       if (!(r && r.pid)) return log({ err: 'no job' });
       var why = apprList(l2).filter(function(a){ return a.sure; })[0] || apprList(l2)[0];

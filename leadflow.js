@@ -46,6 +46,8 @@ function estOk(l, name, env){
   return true;
 }
 function est(l, env){ return l && estOk(l, l.estimator, env) ? s(l.estimator) : ''; }
+/* the last "assigned" stamp on a lead with a PM is only an estimator taken off or picked: nobody approved the lead by that */
+function estOnly(l){ var o = obj(l && l.estOff), a = s(l && l.assignedAt); return !!a && !!s(l.pm) && Object.keys(o).some(function(k){ return s(obj(o[k]).at) === a; }); }
 function line(x, text, by, at){ x.activity = arr(x.activity).concat([{ type: 'assign', text: s(text).slice(0, 500), at: at, by: s(by) }]).slice(-200); }
 function setFe(x, k, v, at, by){ x._fe = Object.assign({}, obj(x._fe)); x._fe[k] = { v: v, at: at, by: s(by) }; }
 /* take a person off (on the copy being saved) */
@@ -180,7 +182,7 @@ function setNo(x, who, at){ x.noAnswerAt = at; x.noAnswerCount = tries(x) + 1; x
 function act(x, type, text, at, by){ x.activity = arr(x.activity).concat([{ id: 'LF_' + type + '_' + at, type: type, text: s(text).slice(0, 500), at: at, by: s(by) }]).slice(-200); }
 
 return { s: s, low: low, arr: arr, obj: obj, tms: tms, person: person, DAY: DAY, H: H,
-  isOff: isOff, byHand: byHand, estOk: estOk, est: est, takeOff: takeOff, putOn: putOn, clean: clean, mergeOff: mergeOff, offAt: offAt, line: line, setFe: setFe,
+  isOff: isOff, byHand: byHand, estOk: estOk, est: est, takeOff: takeOff, putOn: putOn, clean: clean, mergeOff: mergeOff, offAt: offAt, estOnly: estOnly, line: line, setFe: setFe,
   addrOf: addrOf, sameStreet: sameStreet, marks: marks, names: names, liveJob: liveJob, liveLead: liveLead, jobIndex: jobIndex, projectOf: projectOf, leadDay: leadDay,
   reasonOf: reasonOf, hasContact: hasContact, answerOf: answerOf, answerBy: answerBy, tries: tries, hasSince: hasSince, nextMorning: nextMorning, asks: asks, setGood: setGood, setNo: setNo, act: act };
 });
@@ -343,10 +345,14 @@ function toProject(id, how, via){
     var pid = s(r && (r.made || r.linked || r.pid)); if (pid) linkPapers(id, pid); delete BUSY[id]; return pid ? { pid: pid, made: !!(r && r.made) } : { skipped: s(r && (r.skipped || r.err || r.need)) || 'not made' }; }, function(e){ warn(e); delete BUSY[id]; return { skipped: 'not made' }; });
   return BUSY[id];
 }
-/* nobody linked them: the lead and its job know each other */
-function linkTo(l, pid){
+/* the one job somebody typed in by hand that is clearly this lead's (nobody linked them yet) */
+function same(l){ var r = l ? project(l) : null; return r && r.how === 'match' && r.job ? r.job : null; }
+function know(l, pid){
   var p = px().i.byId[s(pid)]; if (p && !s(p.leadId) && !s(p.fromLeadId) && typeof W._gcxPatchJob === 'function') { try { W._gcxPatchJob(s(pid), { leadId: s(l.id) }, 'the lead of this job'); } catch (e) { warn(e); } }
-  linkPapers(l.id, pid); if (s(l.pid) === s(pid)) return Promise.resolve(true);
+}
+/* the lead and its job know each other */
+function linkTo(l, pid){
+  know(l, pid); linkPapers(l.id, pid); if (s(l.pid) === s(pid)) return Promise.resolve(true);
   return save(l.id, function(x){ x.pid = s(pid); x.inboxState = 'job'; });
 }
 /* the lead's estimates and appointments are on its job: each keeps being one record */
@@ -443,7 +449,7 @@ D.addEventListener('change', function(ev){ var t = ev.target; if (!t || !t.hasAt
 function needLine(l){ if (!l || !custLead(l) || isProject(l) || C.hasContact(l) || !reason(l)) return ''; return '<b data-lf-need style="color:#92400e">Add a phone or e-mail to make this a project</b>'; }
 since();
 
-W._gcLeadFlow = { core: C, project: project, isProject: isProject, jobGone: jobGone, pidGone: pidGone, jobTag: jobTag, ver: function(){ return px().ver + (W._gcLeadWatch && W._gcLeadWatchCore ? 'w' : '') + (isOffice() ? 'o' : '') + (meU() ? 'u' : ''); }, toProject: toProject, reason: reason, waitingList: waitingList, needLine: needLine, isBid: isBid, custLead: custLead, since: since, env: ENV, est: function(l){ return C.est(l, ENV); }, estFor: estFor, mayAuto: mayAuto, autoName: autoName, jobAuthor: jobAuthor, mayImport: mayImport, onlyEst: onlyEst, commercial: commercial, estLine: estLine, shownEst: shownEst, takeOffEst: takeOffEst, putOnEst: putOnEst,
+W._gcLeadFlow = { core: C, same: same, know: know, project: project, isProject: isProject, jobGone: jobGone, pidGone: pidGone, jobTag: jobTag, ver: function(){ return px().ver + (W._gcLeadWatch && W._gcLeadWatchCore ? 'w' : '') + (isOffice() ? 'o' : '') + (meU() ? 'u' : ''); }, toProject: toProject, reason: reason, waitingList: waitingList, needLine: needLine, isBid: isBid, custLead: custLead, since: since, env: ENV, est: function(l){ return C.est(l, ENV); }, estFor: estFor, mayAuto: mayAuto, autoName: autoName, jobAuthor: jobAuthor, mayImport: mayImport, onlyEst: onlyEst, commercial: commercial, estLine: estLine, shownEst: shownEst, takeOffEst: takeOffEst, putOnEst: putOnEst,
   clean: C.clean, sig: function(l){ return Object.keys(obj(l && l.estOff)).length + '|' + C.est(l, ENV); }, isAdmin: isAdmin, isOffice: isOffice, _in: { place: place, lead: lead, leads: leads, projects: projects, save: save, redraw: redraw, reopen: reopen, toast: toast, myName: myName, email: email, isMkt: isMkt, mineL: mineL, holder: holder, role: role, esc: esc, later: later, warn: warn } };
 })(typeof window !== 'undefined' ? window : null);
 
@@ -457,7 +463,9 @@ var F = W._gcLeadFlow, C = F.core, I = F._in, D = W.document, s = C.s, low = C.l
 function nowIso(){ return new Date().toISOString(); }
 function who(){ return { name: I.myName(), email: I.email() }; }
 function mayAnswer(l){ return !!l && (F.isOffice() || I.isMkt() || I.mineL(l)); }
-function open(l){ return !!l && F.custLead(l) && !C.answerOf(l); }
+/* its project is there and somebody works it (typed in by hand, or past Bidding): nobody is asked Good or bad any more */
+function worked(l){ var r = F.project(l); if (!r) return false; if (r.how === 'match') return true; var st = low(r.job && r.job.status); return !!st && !/^(bidding|lead)$/.test(st); }
+function open(l){ return !!l && F.custLead(l) && !C.answerOf(l) && !worked(l); }
 function google(l){ try { return !!(W._gcLsaCheck && W._gcLsaCheck.isLsa(l)); } catch (e) { return false; } }
 function wait(l){ try { return s(W._gcLeadWatchCore.waitState(l)); } catch (e) { return ''; } }
 function nameOf(l){ return s(l && (l.contactName || obj(l.contact).name || l.name)) || 'Lead'; }
