@@ -417,7 +417,8 @@ function cosHere(){
 }
 var RUNNING = false;
 function paidRule(){
-  var open = arr(C().projects).some(function(p){ if (!p || p.id == null || CORE.isDone(p.status) || !CORE.moneyOpen) return false; var m = CORE.moneyOpen(p, invs(), arr(C().changeOrders)); return m.ok && m.billed > 0; });
+  var IV = invs(), CO = arr(C().changeOrders);   /* patch OPENFAST: the list once, not per job */
+  var open = arr(C().projects).some(function(p){ if (!p || p.id == null || CORE.isDone(p.status) || !CORE.moneyOpen) return false; var m = CORE.moneyOpen(p, IV, CO); return m.ok && m.billed > 0; });
   if (!open || RUNNING) return Promise.resolve(paidRun([]));
   return cosHere().then(function(l){ return l ? paidRun(l) : { completed: [], queued: 0, paidInFull: [], skipped: [], waiting: true }; });
 }
@@ -428,9 +429,9 @@ function paidRun(more){
   try {
     var cos = arr(C().changeOrders).concat(arr(C().cos)), now = new Date().toISOString();
     var on = {}; cos.forEach(function(c){ if (c) on[s(c.id)] = 1; }); cos = cos.concat(more.filter(function(c){ return c && !on[s(c.id)]; }));
-    arr(C().projects).forEach(function(p){
+    var IV2 = invs(); arr(C().projects).forEach(function(p){
       if (!p || p.id == null || CORE.isDone(p.status)) return;
-      var mo = CORE.moneyOpen ? CORE.moneyOpen(p, invs(), cos) : null; if (!mo || !mo.ok || !(mo.billed > 0)) return;
+      var mo = CORE.moneyOpen ? CORE.moneyOpen(p, IV2, cos) : null; if (!mo || !mo.ok || !(mo.billed > 0)) return;
       var f = facts(p), pk = s(PICKED[s(p.id)]) > s(p.statusPickedAt) ? s(PICKED[s(p.id)]) : s(p.statusPickedAt);
       if (s(p.reopenedAt) > pk) pk = s(p.reopenedAt);
       var r = CORE.paidCloseout(p, mo, Object.assign({}, f, { paidDay: paidDayOf(p.id) }), lastPayOf(p.id), pk, now);

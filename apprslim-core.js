@@ -152,11 +152,14 @@ function classOf(c){
 /* ── business days (Mon–Fri, Chicago) between two times ── */
 var YMD = {};   /* one Intl call per hour of time, not per card */
 function ymd(ms){ var h = Math.floor(ms / 36e5); if (YMD[h]) return YMD[h]; var v; try { v = new Date(ms).toLocaleDateString('en-CA', { timeZone: TZ }); } catch (e) { v = new Date(ms).toISOString().slice(0, 10); } if (Object.keys(YMD).length > 2000) YMD = {}; YMD[h] = v; return v; }
+var BDS = {}, BDN = 0;
 function businessDays(fromMs, toMs){
   if (!(fromMs > 0) || !(toMs > fromMs)) return 0;
-  var a = ymd(fromMs), b = ymd(toMs), d = new Date(a + 'T12:00:00Z'), n = 0, guard = 0;
+  var a = ymd(fromMs), b = ymd(toMs), k = a + b; if (BDS[k] !== undefined) return BDS[k];   /* patch OPENFAST: once per pair of days */
+  var d = new Date(a + 'T12:00:00Z'), n = 0, guard = 0;
   while (guard++ < 400) { d.setUTCDate(d.getUTCDate() + 1); var x = d.toISOString().slice(0, 10); if (x > b) break; var wd = d.getUTCDay(); if (wd !== 0 && wd !== 6) n++; }
-  return n;
+  if (++BDN > 5000) { BDS = {}; BDN = 1; }
+  return (BDS[k] = n);
 }
 
 /* ── who a routed card goes to (ctx: { users, projects, leads }) ── */
