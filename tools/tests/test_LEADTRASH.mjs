@@ -2,7 +2,7 @@
 // delete leads when we get them if I want"). Admin's desk (1884, 1440, 1366, 1280 wide): a 🗑 in sight at the right end of every row, not cut;
 // tap → "Delete this lead?" at the row → Keep keeps it, Delete takes the row away at once with Undo; Recently deleted has it. A PM has no 🗑.
 import * as T from './lib/n28lead.mjs'; const { ok, L, ev, sleep, H } = T;
-T.seed([L('T1', { name: 'Oak Street Bath' }), L('T2', { name: 'Elm Kitchen', pm: 'Demo PM', pmEmail: T.PM }), L('T3', { name: 'Pine Deck' })]);
+T.seed([L('T1', { name: 'Oak Street Bath' }), L('T2', { name: 'Elm Kitchen', pm: 'Demo PM', pmEmail: T.PM, createdAt: T.iso(24 * 60), updatedAt: T.iso(24 * 60) }), L('T3', { name: 'Pine Deck' })]);
 const eye = (A, id) => ev(A, id => { const b = document.querySelector('#gc-leads-hub tr[data-gcl-id="' + id + '"] .gcl-del'); if (!b) return null; const r = b.getBoundingClientRect(), w = b.closest('.gcl-wrap').getBoundingClientRect(), row = b.closest('tr').getBoundingClientRect(), cs = getComputedStyle(b);
   const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { shown: cs.display !== 'none' && r.width > 20 && +cs.opacity > .7, w: r.width, h: r.height, inWrap: r.right <= Math.min(w.right, innerWidth) + 1, end: row.right - r.right < 40, top: at === b || b.contains(at) }; }, id);
 try {
