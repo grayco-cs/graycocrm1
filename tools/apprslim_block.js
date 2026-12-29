@@ -68,7 +68,7 @@ function maps(){
 /* what already waits on someone else (the job's PM, the office) and has sat OVERDUE business days — the owner's one line */
 function others(M, cx, now, inSet){
   var C = K(), bd = C.OVERDUE_BD, out = [];
-  function add(d, role, name){ if (inSet[d.key] || d.kind === 'dup_review' || C.doneWhy(d, cx)) return; var age = C.businessDays(d.since, now); if (age >= bd) out.push(Object.assign(d, { routedTo: { role: role, name: s(name) }, ageBd: age })); }
+  function add(d, role, name){ if (W._gcApprClear && W._gcApprClear.hidden(d.key)) return;   /* BIDASK: cleared / deleted */ if (inSet[d.key] || d.kind === 'dup_review' || C.doneWhy(d, cx)) return; var age = C.businessDays(d.since, now); if (age >= bd) out.push(Object.assign(d, { routedTo: { role: role, name: s(name) }, ageBd: age })); }
   Object.keys(M.q).forEach(function(id){ var x = M.q[id]; if (!x || x.status !== 'waiting' || (x.step !== 'pm' && x.step !== 'office')) return; add({ key: 'ap2:' + id, kind: s(x.kind), title: s(x.title || x.subject), pid: s(x.jobId || x.pid), since: ms(x.createdAt) }, x.step, x.pm && x.pm.name || x.pm); });
   lsList('gc_sub_approvals').forEach(function(a){ if (!a || (a.status !== 'pending_pm' && a.status !== 'escalated')) return; add({ key: 'sub:' + s(a.id || a.invId), kind: 'sub_invoice', title: s(a.sub || a.desc), pid: s(a.pid), since: ms(a.createdAt || a.enteredAt || a.updatedAt), to: s(a.id) }, a.status === 'escalated' ? 'office' : 'pm', a.pmName); });
   lsList('gc_expense_approvals').forEach(function(a){ if (!a || (a.status !== 'pending_pm' && a.status !== 'escalated')) return; add({ key: 'exp:' + s(a.expId || a.id), kind: 'expense', title: s(a.payee || a.desc), pid: s(a.jobId || a.pid), since: ms(a.enteredAt || a.createdAt || a.updatedAt), to: s(a.expId || a.id) }, a.status === 'escalated' ? 'office' : 'pm', a.pm); });
@@ -101,7 +101,7 @@ function lsLen(k){ try { var v = localStorage.getItem(k) || ''; return v.length 
 function memoSig(r, w){
   var p = [w.role, w.email], c = crm(), q = null; try { q = W._gcCustApprovals ? W._gcCustApprovals() : null; } catch (e) {}
   Object.keys(r.groups).forEach(function(g){ p.push(g); arr(r.groups[g]).forEach(function(e){ p.push(s(e && e.id)); }); });
-  p.push(q && q.loadedAt, arr(q && q.all).length, arr(c.projects).length, arr(c.users).length, arr(c.invoices).length, arr(c.leads).length, td2().length, lsLen('gc_sub_approvals'), lsLen('gc_expense_approvals'), lsLen('gc_email_queue'));
+  p.push(q && q.loadedAt, arr(q && q.all).length, arr(c.projects).length, arr(c.users).length, arr(c.invoices).length, arr(c.leads).length, td2().length, lsLen('gc_sub_approvals'), lsLen('gc_expense_approvals'), lsLen('gc_email_queue'), W._gcApprClear ? W._gcApprClear.ver() : '');   /* BIDASK */
   return p.join('|');
 }
 function wrap(){
@@ -157,7 +157,7 @@ function groupsH(sec, list, rowFn, def){
   return C.groupByType(list).map(function(g){
     var id = sec + ':' + g.type, op = S.open[id] !== undefined ? !!S.open[id] : def !== false, n = op ? Math.min(g.rows.length, Math.max(0, LEFT)) : 0;
     LEFT -= n;
-    return '<details class="slim-g" data-slim-g="' + esc(id) + '"' + (def === false ? ' data-slim-d="0"' : '') + (op ? ' open' : '') + '><summary>' + esc(g.label) + ' <b>' + g.rows.length + '</b></summary>'
+    return '<details class="slim-g" data-slim-g="' + esc(id) + '"' + (def === false ? ' data-slim-d="0"' : '') + (op ? ' open' : '') + '><summary>' + esc(g.label) + ' <b>' + g.rows.length + '</b>' + (W._gcApprClear ? W._gcApprClear.groupHtml(id, g.rows.map(function(c){ return c.row; }), 'apx-b') : '') /* BIDASK: Clear all · Delete all */ + '</summary>'
       + (n ? '<div class="apx-list">' + g.rows.slice(0, n).map(function(c){ return ri(c.row, rowFn); }).join('') + '</div>' : '') + (op && g.rows.length > n ? '<button type="button" class="apx-more" data-apx-more="1">Show more (' + (g.rows.length - n) + ')</button>' : '') + '</details>';
   }).join('');
 }

@@ -37,7 +37,7 @@ var OID = new WeakMap(), ON = 0; function oid(o){ if (!o || typeof o !== 'object
 
 /* ── what is waiting ── */
 function sig(set){
-  var p = [set.total, set.tip, W._gcAp2Cards.sig(), txtLen('gc_sub_approvals'), txtLen('gc_expense_approvals'), txtLen('gc_email_queue'), oid(crm().projects), oid(crm().invoices)];
+  var p = [set.total, set.tip, W._gcAp2Cards.sig(), txtLen('gc_sub_approvals'), txtLen('gc_expense_approvals'), txtLen('gc_email_queue'), oid(crm().projects), oid(crm().invoices), W._gcApprClear ? W._gcApprClear.ver() : ''];   /* BIDASK */
   Object.keys(set.groups || {}).forEach(function(g){ arr(set.groups[g]).forEach(function(e){ p.push(e && e.id, e && e.title, e && e.sub); }); });
   return p.join('|');
 }
@@ -54,6 +54,7 @@ function build(set, sg){
   var aw = arr(X.away).filter(function(c){ return !have[nid(c.key)]; }); aw.forEach(function(c){ have[nid(c.key)] = 1; });
   try { arr(P && P.F.rest && P.F.rest()).forEach(function(x){ var ids = x.ids.map(s).filter(Boolean); if (!ids.length || ids.some(function(i){ return have[nid(x.k + ':' + i)]; })) return; ids.forEach(function(i){ have[nid(x.k + ':' + i)] = 1; });
     aw.push({ key: x.k + ':' + ids[0], kind: '', title: s(x.t), pid: s(x.pid), pm: s(x.pm), since: +x.at || Date.parse(x.at || '') || 0 }); }); } catch (e) { warn(e); }
+  if (W._gcApprClear) aw = aw.filter(function(c){ return !W._gcApprClear.hidden(c.key); });   /* BIDASK: cleared / deleted */
   if (aw.length) m.away = { id: 'away', label: 'Also waiting — with the PM or office, or a finished job', rows: aw.map(function(c){ return row(Object.assign({}, c, { key: 'w~' + c.key, id: c.key })); }) };
   return m;
 }
@@ -108,7 +109,12 @@ function drawCards(g, G, X, left){
     if (!c) { c = G.cards[r.k] = el('div', 'aps-c'); c.setAttribute('data-aps-c', r.id); S.cards++; }
     if (c.__h !== h && !typing(c)) { c.__h = h; c.innerHTML = h; try { cardWire(c, r, X); } catch (e) { warn(e); } }
     else if (c.__one) c.__one[0] = r.e || c.__one[0];
+    if (W._gcApprClear) { try { W._gcApprClear.phoneBar(c, r.id, r.e, r.c); } catch (e) { warn(e); } }   /* BIDASK: Open · Clear · Delete */
     want.push(c);
+  }
+  if (W._gcApprClear && /^(only|shared):/.test(g.id) && !S.q) {   /* BIDASK: 3 or more of a kind: Clear all · Delete all */
+    var ga = W._gcApprClear.groupHtml('ph:' + g.id, g.rows.map(function(r){ return W._gcApprClear.row(r.id, r.e, r.c); }), 'gc-aw-b');
+    if (ga) { if (!G.all) G.all = el('div', 'gc-aw-gb'); if (G.all.__h !== ga) { G.all.__h = ga; G.all.innerHTML = ga; } want.unshift(G.all); }
   }
   for (var i = 0; i < n; i++) put(g.rows[i]);
   /* a card just answered keeps its place while it says so (✓ Approved · saved), then goes */
@@ -162,6 +168,7 @@ function paint(){
   if (!S.q && m.set.total || only.length) secs.push(section('only', 'Only you', admin ? 'only you (an owner / admin) decide these' : 'only you decide these', only, X, left));
   if (sh.length) secs.push(section('shared', 'Shared', 'others may decide these too', sh, X, left));
   var src = S.q ? null : p.F.src.count(); if (src && src.n) { var gs = { id: 'setup:src', label: 'Jobs still need a source', n: src.n, key: src.key, rows: [] }; var ss = section('setup', 'Setup & records', 'nothing to approve here', [gs], X); secs.push(ss); }
+  if (W._gcApprClear && !S.q) { var dh = W._gcApprClear.deletedHtml(); if (dh) { if (!p.del) p.del = el('div'); if (p.del.__h !== dh) { p.del.__h = dh; p.del.innerHTML = dh; } secs.push(p.del); } }   /* BIDASK: Deleted (n) */
   sync(p.secs, secs);
   /* the type buttons */
   var by = {}; only.concat(shared).forEach(function(g){ by[g.type] = (by[g.type] || 0) + g.rows.length; });

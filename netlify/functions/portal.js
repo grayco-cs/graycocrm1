@@ -2703,7 +2703,7 @@ async function queueApproval(o){
   }
   let mine = false;
   const has = function(l){ return l.some(function(x){ return s(x.id) === item.id; }); };
-  const r = await kvListUpdate(AQ_KEY, function(l){ mine = false; if (has(l)) return null; mine = true; return { list: l.concat([item]), check: has }; });   /* the list may be read again: only the last look counts */
+  const r = await kvListUpdate(AQ_KEY, function(l){ mine = false; if (has(l) || removedTwin(l, item) /* patch BIDASK */) return null; mine = true; return { list: l.concat([item]), check: has }; });   /* the list may be read again: only the last look counts */
   if (r.ok && mine && !(tp && tp.direct) && item.status === 'waiting') { try { await apprTodo(item); } catch (e) {} }   /* owner 12/17: one To-Do per waiting card */
   if (r.ok && mine && tp && tp.direct) {
     const by = tp.direct === 'click' ? (item.byClick.name || item.byClick.email) : 'Automatic (🤝 Trust)';
@@ -2715,7 +2715,14 @@ async function queueApproval(o){
 }
 async function aqOpenFor(test){
   const cur = await kvListRead(AQ_KEY);
-  return !!(cur && cur.list.some(function(x){ return (x.status === 'waiting' || x.status === 'sending') && test(x); }));
+  return !!(cur && cur.list.some(function(x){ return (x.status === 'waiting' || x.status === 'sending' || x.status === 'removed' /* patch BIDASK: deleted by a person — not made again */) && test(x); }));
+}
+/* patch BIDASK: a card a person deleted is not made again by the CRM: the same kind, job, receiver, title and words (30 days). Anything new on it
+   (another amount, other words) is a new card. A card made by a person's own click is never held back. */
+function removedTwin(l, it){
+  if (!it || !it.byCrm) return false; const cut = Date.now() - 30 * 864e5;
+  return l.some(function(x){ return x && x.status === 'removed' && (Date.parse((x.removed || {}).at) || 0) > cut && s(x.kind) === s(it.kind) && s(x.jobId) === s(it.jobId) && low(x.to) === low(it.to) && s(x.title) === s(it.title) && s(x.text) === s(it.text)
+    && JSON.stringify([(x.meta || {}).invoiceId, (x.meta || {}).amount, (x.meta || {}).balance, (x.meta || {}).leadId]) === JSON.stringify([(it.meta || {}).invoiceId, (it.meta || {}).amount, (it.meta || {}).balance, (it.meta || {}).leadId]); });
 }
 /* patch GOLIVE2 (owner 12/4: "nothing in past emails or texts … only from then on"): from the go-live cutoff, an approval card whose
    source record (meta.sourceAt — the invoice / estimate / job / request it is about) or the card itself (createdAt — a card queued
@@ -3123,13 +3130,13 @@ function apprDecidedInfo(x){
   const ap = (Array.isArray(x.approvals) ? x.approvals : []).slice(-1)[0] || {};
   const st = s(x.status);
   const by = st === 'sent' ? s(x.sentBy) || s(ap.by) : st === 'rejected' ? s(x.rejectedBy) : st === 'recorded' ? s(x.noSendBy) || s(x.recordedBy) || s(ap.by)
-    : st === 'scheduled' ? s(x.scheduledBy) || s(ap.by) : s(ap.by);
-  const at = st === 'sent' ? s(x.sentAt) : st === 'rejected' ? s(x.rejectedAt) : st === 'recorded' ? s(x.noSendAt) || s(x.recordedAt) : st === 'scheduled' ? s(x.scheduledAt) : '';
+    : st === 'scheduled' ? s(x.scheduledBy) || s(ap.by) : st === 'removed' ? s((x.removed || {}).by) /* patch BIDASK */ : s(ap.by);
+  const at = st === 'removed' ? s((x.removed || {}).at) : st === 'sent' ? s(x.sentAt) : st === 'rejected' ? s(x.rejectedAt) : st === 'recorded' ? s(x.noSendAt) || s(x.recordedAt) : st === 'scheduled' ? s(x.scheduledAt) : '';
   return { status: st, by: by, role: s(ap.role), at: at || s(ap.at) || s(x.updatedAt), waits: Array.isArray(x.massHeld), pauseHeld: x.pauseHeld === true && st === 'scheduled', cust: cqCust(x) };
 }
 function apprAlreadySay(d){
   if (!d) return '';
-  const what = d.status === 'rejected' ? 'not approved' : d.status === 'recorded' ? 'approved without sending' : d.status === 'scheduled' ? (d.waits ? 'not sent yet, it waits on the ✋ card' : d.pauseHeld ? 'approved, not sent (messages to customers start January 4)' : (d.cust ? 'approved (goes out from 9:00 AM)' : 'approved (goes out at 7:00 AM)')) : d.status === 'expired' ? 'expired, not sent' : d.status === 'sending' ? 'being sent' : d.status === 'sent' ? 'approved and sent' : s(d.status);
+  const what = d.status === 'rejected' ? 'not approved' : d.status === 'recorded' ? 'approved without sending' : d.status === 'scheduled' ? (d.waits ? 'not sent yet, it waits on the ✋ card' : d.pauseHeld ? 'approved, not sent (messages to customers start January 4)' : (d.cust ? 'approved (goes out from 9:00 AM)' : 'approved (goes out at 7:00 AM)')) : d.status === 'expired' ? 'expired, not sent' : d.status === 'removed' ? 'deleted from the list, nothing was sent' /* patch BIDASK */ : d.status === 'sending' ? 'being sent' : d.status === 'sent' ? 'approved and sent' : s(d.status);
   return 'Already handled' + (d.by ? ' by ' + d.by + (d.role && d.role !== 'auto' ? ' (' + d.role + ')' : '') : '') + (d.at ? ' at ' + nsWhen(d.at) : '') + ' — ' + what + '.';
 }
 /* the escalation's copies of decided items: the office To-Do done, the notices marked closed (one write each, only when something is open) */
@@ -3148,6 +3155,13 @@ async function apprTodo(item){
   let say = title; try { const SEE = require('./_lib/apprsee.js'); if (extra.forRole) say = SEE.say(title, null); else if (extra.assignees && item.step === 'pm') { const dU = await crmData(false); if (!extra.assignees.every(function(e){ return SEE.byEmail(e, dU).price; })) say = SEE.say(title, null); } } catch (e) { say = require('./_lib/nomoney.js').scrub(title); }
   try { const cur = await kvListRead('gc_office_tasks'); if (cur && cur.list.some(function(t){ return t && !t.done && !t.completed && (s(t.id) === 'appr_esc_' + id || s(t.apprId) === id); })) return false; } catch (e) {}
   return officeTodo('appr_todo_' + id, '✅ Approve: ' + clip(say, 120), 'Waiting for your approval — open it in ✅ Approvals. This To-Do closes by itself when the card is decided.', extra);
+}
+/* patch BIDASK: the card is put back — its own To-Do (closed with it) opens again */
+async function apprTodoBack(item){
+  const id = s(item && item.id), at = new Date().toISOString(); let hit = false;
+  await kvListUpdate('gc_office_tasks', function(l){ const t = l.find(function(y){ return y && s(y.id) === 'appr_todo_' + id && (y.done || y.completed); }); hit = !!t; if (!t) return null;
+    t.done = false; if (t.completed) t.completed = false; ['doneAt', 'doneBy', 'closedBy'].forEach(function(k){ delete t[k]; }); t.updatedAt = at; return { list: l, check: function(l2){ return l2.some(function(y){ return y && s(y.id) === 'appr_todo_' + id && !y.done; }); } }; });
+  if (!hit) await apprTodo(item);
 }
 /* owner 12/17: what really happened to a card just queued (a person's Send → the page says "✅ Sent to …", not "waiting for approval"):
    { sent } | { scheduled, releaseAt } (quiet hours) | { held } (data-entry mode — nothing sent) | { failed, error } | { card } (waits on ✅ Approvals) */
@@ -3185,7 +3199,7 @@ async function apprCloseCopies(items){
   return { tasks: nt, notices: nn };
 }
 /* after every approval answer: a decided item closes its copies; a decision on an item someone already decided answers who / when */
-const APPR_DECIDE_OPS = { approve: 1, reject: 1, record: 1, sendnow: 1 };
+const APPR_DECIDE_OPS = { approve: 1, reject: 1, record: 1, sendnow: 1, delete: 1 /* patch BIDASK */ };
 async function apprAfter(body, a){
   try {
     const op = s(body && body.op), out = a && a.out;
@@ -3566,11 +3580,13 @@ async function approvalAction(body, who, see){   /* see (patch APPRSAFE) = the v
     if (!sn.ok) return { status: 502, out: { ok: false, error: sn.error, item: sn.item } };
     return { status: 200, out: { ok: true, sent: true, override: true, item: sn.item, invoiceId: s(((sn.item || {}).meta || {}).invoiceId) } };
   }
-  if (it0.status !== 'waiting' && !stale) return { status: 409, out: { ok: false, error: 'Already ' + it0.status + '.', item: it0 } };
+  const back = op === 'putback' && it0.status === 'removed';   /* patch BIDASK */
+  if (op === 'putback' && !back) return { status: 409, out: { ok: false, error: 'It is not in the deleted list.', item: it0 } };
+  if (it0.status !== 'waiting' && !stale && !back) return { status: 409, out: { ok: false, error: 'Already ' + it0.status + '.', item: it0 } };
   /* patch AP4: an item the admins left at their step for 24 hours is the office's too (whoever acts first wins) */
   /* owner 12/17: the person who entered a card never approves it (someone else in the chain, the office or an admin does) */
   if (op === 'approve' && it0.enteredBy && who && low(who.email) === low(it0.enteredBy) && s((it0.trust || {}).level) !== 'marketing') return { status: 403, out: { ok: false, selfEntry: true, error: 'You entered this one — someone else approves it.' } };
-  const mmOk = !admin && !!who && who.marketing === true && it0.mmOk === true && it0.step === 'admin' && (op === 'approve' || op === 'reject') && AT().keepReason(it0) !== 'ads';   /* patch MM; owner 12/16: ad money is never his */
+  const mmOk = !admin && !!who && who.marketing === true && it0.mmOk === true && it0.step === 'admin' && (op === 'approve' || op === 'reject' || op === 'delete' || op === 'putback' /* patch BIDASK */) && AT().keepReason(it0) !== 'ads';   /* patch MM; owner 12/16: ad money is never his */
   if (who && who.marketing === true && !mmOk) return { status: 403, out: { ok: false, error: 'This one needs an admin.' } };
   const office0 = mmOk || (!admin && it0.step === 'admin' && (it0.officeOk === true || escalatedOrDue(it0, Date.now())) && await isOffice(who));   /* patch SOC: officeOk (approval stage 2 / 3) */
   /* patch APOFFICE (owner 10/28): "anything a PM can approve, the office can approve too" — an item waiting at the PM step is
@@ -3589,11 +3605,11 @@ async function approvalAction(body, who, see){   /* see (patch APPRSAFE) = the v
   const officePm = !admin && !office && !isPm && it0.step === 'pm' && !pmOwns && await isOffice(who);
   /* patch WELCOMEAPPR (owner 12/15: "as approvals to admin until January 1"; owner answer 12/15: the office may approve them too): the
      until-Jan-1 welcome / portal-invite card is decided by an admin or the office (by role) — never a PM, an APM or a superintendent */
-  if (it0.meta && it0.meta.welcomeAppr === true && !admin && !office && /^(approve|reject|record|edit)$/.test(op)) return { status: 403, out: { ok: false, adminOnly: true, error: 'Until January 4 an admin or the office approves the welcome / portal invite.' } };
+  if (it0.meta && it0.meta.welcomeAppr === true && !admin && !office && /^(approve|reject|record|edit|delete|putback)$/.test(op)) return { status: 403, out: { ok: false, adminOnly: true, error: 'Until January 4 an admin or the office approves the welcome / portal invite.' } };
   if (!admin && !office && !(it0.step === 'pm' && (isPm || officePm))) return { status: 403, out: { ok: false, error: it0.step === 'admin' ? 'This one needs Owner 1 or Owner 2 now (the office can take it after 24 hours).' : 'Only the job\'s PM (' + (it0.pm || 'none') + '), the office or an admin can approve this.' } };
   const now = new Date().toISOString(), me = { by: myName || who.email, email: low(who.email), role: admin ? 'admin' : mmOk ? 'marketing' : ((office || officePm) ? 'office' : (isApmStep ? (chainRole && chainRole !== 'pm' ? chainRole : 'apm') : 'pm')), at: now };
   if (/^(phone|tablet|computer)$/.test(low(body.device))) me.device = low(body.device);   /* AWAY: which device approved (the approval audit) */
-  const auditIt = async function(decision, item){ if (op !== 'approve' && op !== 'reject' && op !== 'record') return; try { await require('./_lib/apprping.js').audit({ key: 'ap2:' + id, src: 'queue', kind: s(it0.kind), title: s(it0.title) || s(it0.subject) || s(it0.kind), job: s(it0.jobName), decision: decision, by: me.by, email: me.email, role: me.role, device: me.device || '', since: s(it0.adminSince || it0.createdAt) }); } catch (e) {} };   /* AWAY */
+  const auditIt = async function(decision, item){ if (op !== 'approve' && op !== 'reject' && op !== 'record' && op !== 'delete' && op !== 'putback' /* patch BIDASK */) return; try { await require('./_lib/apprping.js').audit({ key: 'ap2:' + id, src: 'queue', kind: s(it0.kind), title: s(it0.title) || s(it0.subject) || s(it0.kind), job: s(it0.jobName), decision: decision, by: me.by, email: me.email, role: me.role, device: me.device || '', since: s(it0.adminSince || it0.createdAt) }); } catch (e) {} };   /* AWAY */
   if (office && !officeAll && !officeStep && !it0.escalated && !it0.officeOk) { try { await escalateDue({ only: id }); } catch (e) {} }   /* patch APOFFICE4: not for her own kinds */
   const upd = async function(fn, check){ return kvListUpdate(AQ_KEY, function(l){ const x = l.find(function(y){ return s(y.id) === id; }); if (!x) return null; const ok = see && !require('./_lib/apprsee.js').still(x, see) ? false : fn(x);   /* APPRSAFE: still theirs to decide, in the same step */ if (ok === false) return { list: null, result: x }; x.updatedAt = new Date().toISOString(); return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === id; }); return !!(z && check(z)); }, result: x }; }); };
   /* patch LEADSRC: a lead-source card is answered only with its own buttons (✅ GrayCo lead / 👤 own lead; an adjustment: add / none) by the
@@ -3603,6 +3619,24 @@ async function approvalAction(body, who, see){   /* see (patch APPRSAFE) = the v
     return { status: 400, out: { ok: false, leadSource: true, error: 'Answer this one with its own buttons (✅ GrayCo lead / 👤 own lead).' } };
   }
   /* patch CARDSRC: "Release hold" — a person (who may approve this card) lifts a HOLD / DO NOT SEND; a SEND AFTER date waits for its day */
+  /* patch BIDASK (owner 12/28: "need to be able to get things off this"; "clear, open and delete"): 🗑 Delete — the card leaves the list for the whole
+     team and is kept (status 'removed', who + when, never purged). It is no decision: nothing is approved, sent, posted, paid or declined, the maker
+     is not told and none of the kinds' onRejected / onApproved run. "Put it back" (putback) makes it wait again. Who may = who may decide it (above). */
+  if (op === 'delete') {
+    if (it0.status !== 'waiting') return { status: 409, out: { ok: false, error: 'It is being sent right now — look again in a minute.', item: it0 } };
+    const rd = await upd(function(x){ if (x.status !== 'waiting') return false; x.status = 'removed'; x.removed = { by: me.by, email: me.email, role: me.role, at: now }; x.log = arr(x.log).concat([{ at: now, by: me.by, what: '🗑 Deleted from the list — not decided, nothing sent' }]).slice(-30); }, function(z){ return z.status === 'removed'; });
+    if (!rd.ok || !rd.result || rd.result.status !== 'removed') return { status: 409, out: { ok: false, error: 'Could not save it — look again.', item: rd.result } };
+    await auditIt('removed');
+    return { status: 200, out: { ok: true, removed: true, sent: false, item: rd.result } };
+  }
+  if (op === 'putback') {
+    const rb = await upd(function(x){ if (x.status !== 'removed') return false; x.status = 'waiting'; x.removedHistory = arr(x.removedHistory).concat([Object.assign({}, x.removed, { backBy: me.by, backAt: now })]).slice(-10); delete x.removed; x.putBackAt = now;
+      if (x.step === 'admin') x.adminSince = now; x.log = arr(x.log).concat([{ at: now, by: me.by, what: '↩ Put back on the list' }]).slice(-30); }, function(z){ return z.status === 'waiting' && !z.removed; });
+    if (!rb.ok || !rb.result || rb.result.status !== 'waiting') return { status: 409, out: { ok: false, error: 'Could not save it — look again.', item: rb.result } };
+    try { await apprTodoBack(rb.result); } catch (e) {}
+    await auditIt('putback');
+    return { status: 200, out: { ok: true, back: true, sent: false, item: rb.result } };
+  }
   if (op === 'holdrelease') {
     const hd = await holdForItem(it0);
     if (!hd) return { status: 200, out: { ok: true, item: it0, hold: null } };

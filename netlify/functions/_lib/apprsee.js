@@ -72,7 +72,7 @@ function clean(v, key, W, depth){
 function files(l, W){ return arr(l).filter(function(a){ if (NM.docPriced(a) || a.invoiceId || NM.docPriced({ name: s(a.ref).split(/[\/?#]/).pop() }) || NM.scrub(s(a.name).replace(/\.[a-z0-9]{2,5}$/i, '')) !== s(a.name).replace(/\.[a-z0-9]{2,5}$/i, '')) { W.hit = true; return false; } return true; }).map(function(a){ const o = {}; ['kind', 'name', 'ref', 'type', 'size', 'id'].forEach(function(k){ if (a[k] != null) o[k] = a[k]; }); return o; }); }
 const OPEN = ['id', 'kind', 'jobId', 'jobName', 'pm', 'pmEmail', 'channel', 'to', 'toMore', 'cc', 'steps', 'step', 'status', 'priority', 'urgency', 'createdAt', 'updatedAt', 'holder', 'holderSince', 'chain', 'chainSay', 'enteredBy', 'byClick', 'trustAuto', 'editedBy', 'editedEmail', 'editedAt',
   'rejectedBy', 'rejectedEmail', 'rejectedAt', 'recordedBy', 'recordedEmail', 'recordedAt', 'noSend', 'noSendBy', 'noSendAt', 'sentAt', 'sentBy', 'scheduledAt', 'scheduledBy', 'releaseAt', 'pauseHeld', 'resubmittedAt', 'resubmittedBy', 'adminSince', 'officeSince', 'officeOk', 'officeMay', 'adminMay', 'mmOk', 'noResubmit', 'byCrm'];
-const SAID = ['title', 'subject', 'text', 'html', 'reason', 'note', 'lastError', 'heldSay', 'sentNote', 'approvals', 'log', 'denials', 'edits', 'onHold', 'archived', 'escalated', 'undone', 'watch', 'flags', 'madeBy', 'meta'];
+const SAID = ['title', 'subject', 'text', 'html', 'reason', 'note', 'lastError', 'heldSay', 'sentNote', 'approvals', 'log', 'denials', 'edits', 'onHold', 'archived', 'removed', 'escalated', 'undone', 'watch', 'flags', 'madeBy', 'meta'];
 function noAmounts(x, W){
   W = W || {}; const o = {}; OPEN.forEach(function(k){ if (x[k] !== undefined) o[k] = x[k]; });
   SAID.forEach(function(k){ if (x[k] === undefined) return; const c = clean(x[k], k, W, 0); if (c !== undefined) o[k] = c; });
@@ -121,12 +121,12 @@ function why(x, V){
 function guard(body, V, list){
   if (!V || V.price) return null;
   const op = s(body && body.op), no = function(m){ return { status: 403, out: { ok: false, error: m || NM.REFUSE } }; };
-  if (V.field && !/^(list|approve|reject|edit)$/.test(op)) return no();
+  if (V.field && !/^(list|approve|reject|edit|delete|putback)$/.test(op)) return no();
   if (op === 'list') return null;
   const x = arr(list).find(function(y){ return s(y.id) === s(body && body.id); }), hand = V.field || fieldHand(x, V); if (!x) return null;
-  if (hand && !/^(approve|reject|edit)$/.test(op)) return no();
+  if (hand && !/^(approve|reject|edit|delete|putback)$/.test(op)) return no();
   if (!hand) return op === 'edit' && hasMoney(x) ? no('There is an amount on this one, so the PM changes it.') : null;   /* the field, marketing, no role: the card's own rules decide, as before */
-  const w = sees(x, V) ? why(x, V) : NOT; if (w) return no(w);
+  const w = sees(x, V) ? why(op === 'putback' && x.status === 'removed' ? Object.assign({}, x, { status: 'waiting' }) : x, V) : NOT; if (w) return no(w);   /* patch BIDASK: delete / putback by who may decide it */
   const e = body.edit && typeof body.edit === 'object' ? body.edit : null;
   if (e) {
     if (s(e.to) || (Array.isArray(e.cc) ? e.cc.length : s(e.cc))) return no('This one is not sent to anybody.');
@@ -136,7 +136,7 @@ function guard(body, V, list){
   if (op === 'approve') body.noSend = true;
   return null;
 }
-function still(x, V){ return !V || V.price || !fieldHand(x, V) || (sees(x, V) && !why(x, V)); }
+function still(x, V){ return !V || V.price || !fieldHand(x, V) || (sees(x, V) && !why(x.status === 'removed' ? Object.assign({}, x, { status: 'waiting' }) : x, V)); }   /* patch BIDASK: a deleted card is only ever put back */
 
 /* ── one line of a notice / the inbox ({ title, sub, amt, raw }): the same thing without amounts for somebody who sees none ── */
 function line(it){ const o = Object.assign({}, it, { title: NM.scrub(it.title), sub: NM.scrub(it.sub) }); delete o.amt; if (it.raw && typeof it.raw === 'object') { const m = it.raw.meta; o.raw = noAmounts(it.raw); if (it.raw.risk !== undefined) o.raw.risk = it.raw.risk; if (it.raw.emergency === true) o.raw.emergency = true; if (m && m.emergency === true) o.raw.meta.emergency = true; ['link', 'pid'].forEach(function(k){ if (it.raw[k] !== undefined) o.raw[k] = it.raw[k]; }); } return o; }
