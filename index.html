@@ -35799,7 +35799,7 @@ function renderPtZones(){try{
         <div class="f"><label style="font-size:10px">Paint material (search)</label>
           <input list="pt-ml-${z.id}" value="${z.matDesc||''}" placeholder="Type to search..."
             oninput="ptZones.find(x=>x.id==='${z.id}').matDesc=this.value"
-            onchange="(function(el,zid){var opt=document.querySelector('#pt-ml-'+zid+' option[value=\''+el.value+'\']');var cost=opt?parseFloat(opt.dataset.cost)||0:0;var z=ptZones.find(x=>x.id===zid);if(z&&cost>0){z.matRate=cost;z.matDesc=el.value;}renderPtZones();})(this,'${z.id}')">
+            onchange="(function(el,zid){/* patch PAINTPICK */var dl=document.getElementById('pt-ml-'+zid);var opt=dl?Array.from(dl.options).find(function(o){return o.value===el.value;}):null;var cost=opt?parseFloat(opt.dataset.cost)||0:0;var z=ptZones.find(x=>x.id===zid);if(z&&cost>0){z.matRate=cost;z.matDesc=el.value;}renderPtZones();})(this,'${z.id}')">
           <datalist id="pt-ml-${z.id}">${paintOpts}</datalist></div>
         <div class="f"><label style="font-size:10px">Margin</label>
           <select onchange="ptZones.find(x=>x.id==='${z.id}').mult=this.value;calcPaint()">${multOpts}</select></div>
