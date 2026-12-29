@@ -52,7 +52,7 @@ function noticeHtml(){
   var o = lsGet(NOTICE_KEY); if (o && o.shown) return '';
   var n = count(); if (!(n > 0)) return '';
   return '<div data-nopayfri="' + n + '" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:10px;padding:10px 14px;font-size:12px;margin:0 0 12px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;">'
-    + '<span>' + esc(noticeText(n)) + ' W-2 pay goes out every 2 weeks.</span>'
+    + '<span>' + esc(noticeText(n)) + ' W-2 paydays are the 1st and the 15th.</span>'
     + '<button type="button" onclick="window._gcNoPayFri.done(this)" style="padding:5px 10px;border-radius:7px;border:1px solid #d1d5db;background:#fff;color:#111;font-size:12px;cursor:pointer;">Got it</button></div>';
 }
 function done(btn){

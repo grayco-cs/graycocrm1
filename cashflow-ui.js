@@ -84,6 +84,7 @@ function hooks(){
     tomb: function(id){ try { return !!(R && (R.tomb('invs', id) || R.tomb('invoices', id) || (R.folded && R.folded('invs', id)))); } catch (e) { return false; } },
     subPayDate: function(iv){ try { if (W._gcSubPayDate) return W._gcSubPayDate(iv); } catch (e) {} var d = s(iv.recvDate || iv.date); return d ? C().util.addDays(d, (5 - new Date(d.slice(0, 10) + 'T12:00:00').getDay() + 7) % 7) : ''; },
     payAnchor: function(){ var c = W._gcCurrentPayPeriod && W._gcCurrentPayPeriod(); return c && (c.nominal || c.payday); },
+    paydays: W._gcPayPeriodFor && W._gcNextPayPeriod ? function(from, to){ var out = [], p = W._gcPayPeriodFor(from), i = 0; for (; p && p.payday && p.payday <= to && i < 40; p = W._gcNextPayPeriod(p), i++) out.push({ payday: p.payday, weeks: p.weeks && p.weeks.length ? p.weeks.length : 2, perYear: p.old ? 26 : 24 }); return out; } : null,   /* patch PAYREL */
     payDateAdjust: W._gcPayDateAdjust ? function(d){ return W._gcPayDateAdjust(d); } : null,
     drawsOf: function(p){ var T = W._gcPropTerms; if (!T || !T.drawsOf || !p.drawPlan || !p.drawPlan.key) return []; return T.drawsOf(p.drawPlan.key, baseOf(p), p); },
     depositPaid: function(p){ var T = W._gcPropTerms; return !!(T && T.depositPaid && T.depositPaid(p)); },

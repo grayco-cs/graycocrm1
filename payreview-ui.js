@@ -3,14 +3,15 @@
    The rules: /payreview-core.js (window._gcPayReviewCore — the server requires the same file, netlify/functions/_lib/payreview.js).
 
    What this page part does (no timers of its own; nothing polls the cloud; nothing is sent to anyone):
-     1. EVERY 2 WEEKS: the CRM's pay-period helpers (_gcPayPeriodFor, _gcPayPeriodContaining, _gcCurrentPayPeriod, _gcNextPayPeriod,
-        _gcCommissionWindow, _gcPayApprove) answer with the biweekly schedule — Run Payroll, Enter by hand, the ADP hand-off, the sub
-        check run and the server all agree. The first period start date is an Admin setting (Payroll → Settings), "confirm with ADP".
+     1. THE 1ST AND THE 15TH (patch PAYREL, owner 12/28): the CRM's pay-period helpers (_gcPayPeriodFor, _gcPayPeriodContaining, _gcCurrentPayPeriod,
+        _gcNextPayPeriod, _gcPrevPayPeriod, _gcCommissionWindow, _gcPayApprove) answer from paydays-core.js — Run Payroll, Enter by hand, the ADP
+        hand-off, the sub check run and the server all agree. "Paid through" (the last work day already paid) is an Admin setting (Payroll →
+        Settings) and has no default: without it no period is given.
      2. ADP gets gross pay and hours only: the Run Payroll screen hides the CRM's withholding / net columns (ADP figures them).
      3. The ADP sheet is taken from the APPROVED run's frozen snapshot (run.adpSnapshot, taken when the run is approved) — never rebuilt.
      4. One ADP file per company code; each employee is mapped to a company (ADP file settings, admin); unmapped → the download is blocked
         with the list.
-     5. Payroll → 🏦 ADP hand-off → "Server payroll drafts": the server's draft (6 AM the day after the cut-off), every line and how it was
+     5. Payroll → 🏦 ADP hand-off → "Server payroll drafts": the server's draft (6 AM of the approval Wednesday), every line and how it was
         figured; approving its ✅ Approvals card saves it here as the approved run (window._gcPayReviewApply, through srvapply).
      7. Commission: one calculator — a confirmed contract's terms (paid when the customer pays, even when the paper says "earned when
         completed": a note says so), otherwise the job pay structure.
@@ -34,33 +35,47 @@ function isAdmin(){ try { return !!(P() && P().isAdmin()); } catch (e) { return 
 function todayC(){ try { var o = {}; new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()).forEach(function(p){ o[p.type] = p.value; }); return o.year + '-' + o.month + '-' + o.day; } catch (e) { return new Date().toISOString().slice(0, 10); } }
 
 /* ── 1. the schedule (synchronous: the copy of payrollSettings this computer keeps — gc_pay_schedule + gc_pay_anchor) ── */
+var PDC = W._gcPayDaysCore;
 function setNow(){ return Object.assign({}, lsGet('gc_pay_schedule') || {}, lsGet('gc_pay_anchor') || {}); }
 function sched(){ return CORE.sched(setNow()); }
 function adjust(d){ try { return W._gcPayDateAdjust ? W._gcPayDateAdjust(d) : d; } catch (e) { return d; } }
-function shape(p){ return { id: p.id, start: p.start, end: p.end, payday: p.payday, nominal: p.nominal, frequency: 'biweekly', label: p.label, weeks: p.weeks }; }
-function remember(set){ if (set && typeof set === 'object') lsSet('gc_pay_anchor', { payAnchorStart: s(set.payAnchorStart), payAnchorConfirmed: set.payAnchorConfirmed === true }); }
+function nice(d){ return d ? PDC.nice(s(d).slice(0, 10)) : ''; }
+function shape(p){ var o = {}; ['id', 'k', 'start', 'end', 'payday', 'nominal', 'moved', 'label', 'weeks', 'old', 'approveDay', 'adpDay', 'adpHour', 'sameDay', 'lastDay', 'needs', 'say', 'empty', 'flags'].forEach(function(x){ if (p[x] !== undefined) o[x] = p[x]; });
+  o.frequency = p.old ? 'biweekly' : CORE.FREQ; o.perYear = p.perYear || CORE.PER_YEAR; return o; }
+function remember(set){ if (set && typeof set === 'object') lsSet('gc_pay_anchor', { payAnchorStart: s(set.payAnchorStart), payAnchorConfirmed: set.payAnchorConfirmed === true, payPaidThrough: s(set.payPaidThrough) }); }
 W._gcPayPeriodFor = function(ds){ return shape(CORE.periodFor(sched(), s(ds).slice(0, 10) || todayC(), adjust)); };
 W._gcPayPeriodContaining = function(ds){ return shape(CORE.periodContaining(sched(), s(ds).slice(0, 10) || todayC(), adjust)); };
 W._gcCurrentPayPeriod = function(){ return W._gcPayPeriodFor(todayC()); };
-W._gcNextPayPeriod = function(){ var c = CORE.periodFor(sched(), todayC(), adjust); return shape(CORE.periodAt(sched(), c.k + 1, adjust)); };
-/* commission rides on the period the customer's payment came in (paid when the customer pays) */
-W._gcCommissionWindow = function(from, to){ return { from: from, to: to }; };
+W._gcNextPayPeriod = function(p){ p = p && p.payday ? p : W._gcCurrentPayPeriod(); return W._gcPayPeriodFor(CORE.addDays(p.payday, 1)); };
+/* the check before one: back over the change (the last one of the calendar before was paid Dec 24, 2026) */
+W._gcPrevPayPeriod = function(p){ p = p && p.payday ? p : W._gcCurrentPayPeriod(); if (!p.old && p.k > 0) return shape(CORE.periodAt(sched(), p.k - 1)); return W._gcPayPeriodFor(p.old ? CORE.addDays(p.payday, -14) : '2026-12-24'); };
+/* which commission a run carries: turned in by the approval Wednesday of its payday, from the day after the approval before */
+W._gcCommissionWindow = function(from, to, payDate){
+  try { var sc = sched(), pd = s(payDate).slice(0, 10), per = pd ? CORE.periodFor(sc, pd) : CORE.periodContaining(sc, s(to).slice(0, 10)); if (per && !per.old && per.payday && (pd ? per.payday === pd : per.end === s(to).slice(0, 10))) { var w = CORE.commissionWindow(sc, per); return { from: w.from || from, to: w.to || to }; } } catch (e) {}
+  return { from: from, to: to }; };
+/* the clock of a run: the work week it is read in, and from which day (the Sunday of a first week that is partly paid already: overtime looks at the whole week) */
+W._gcPayClockWin = function(from, to, payDate){
+  var sc = sched(), f = s(from).slice(0, 10), t = s(to).slice(0, 10), pd = s(payDate).slice(0, 10), wk = f ? CORE.workweekOf(sc, f) : '';
+  if (!f || (pd ? pd < CORE.FIRST_PAY : t <= '2026-12-23')) return { weekStartDay: wk ? CORE.dow(wk) : sc.old.weekStartDay, clockFrom: '' };
+  var sun = CORE.addDays(f, -CORE.dow(f)); return { weekStartDay: 0, clockFrom: sun < f && sc.paidThrough && CORE.addDays(f, -1) === sc.paidThrough ? sun : '' };
+};
+W._gcWorkWeekStart = function(day){ return CORE.workweekOf(sched(), s(day).slice(0, 10)); };
 W._gcPayApprove = function(day){
   var t = s(day).slice(0, 10) || todayC(), per = CORE.periodFor(sched(), t, adjust), PD = W._gcPayDay || {};
-  var ap = PD.prevBizDay ? PD.prevBizDay(per.payday) : CORE.addDays(per.payday, -1), wd = function(d){ return PD.wdName ? PD.wdName(d) : d; };
+  var ap = per.approveDay || (PD.prevBizDay ? PD.prevBizDay(per.payday) : CORE.addDays(per.payday, -1)), wd = function(d){ return PD.wdName ? PD.wdName(d) : d; };
   return { today: ap === t, approveDay: ap, payday: per.payday, nominal: per.nominal, moved: per.payday !== per.nominal, why: per.payday !== per.nominal && PD.why ? PD.why(per.nominal) : '', approveWd: wd(ap), payWd: wd(per.payday), isPayDay: per.payday === t };
 };
-W._gcSetPayrollAnchor = function(){ try { console.log('[GC] Payroll is every 2 weeks — set the first period start in 💵 Payroll → Settings (admin).'); } catch (e) {} };
+W._gcSetPayrollAnchor = function(){ try { console.log('[GC] Paydays are the 1st and the 15th — set "Paid through" in 💵 Payroll → Settings (admin).'); } catch (e) {} };
 /* the copy of the anchor this computer keeps, refreshed when payroll settings load (once, like the schedule's own copy) */
 (W.__GC_NATIVE_SETTIMEOUT__ || setTimeout)(function(){ try { if (P() && P().settings) P().settings().then(remember, function(){}); } catch (e) {} }, 1800);
 
 /* ── PAYBIWEEKLY (owner 12/18): the schedule words, the work-week cut-off and who may be paid weekly ─────────────────────────────
-   · _gcPaySchedule / _gcPayHoursCutoff answer from the biweekly schedule (the first period start decides the work week), so Run Payroll's
+   · _gcPaySchedule / _gcPayHoursCutoff answer from the payday rule (work weeks Sunday to Saturday), so Run Payroll's
      words, overtime weeks (weekKey) and the contract run view agree with the server's draft.
-   · W-2 employees are ALWAYS every 2 weeks; only 1099 contractors may be weekly (by worker type, never a name). An old W-2 record set to
+   · W-2 employees are ALWAYS paid with the payroll (the 1st and the 15th; the stored word stays "biweekly"); only 1099 contractors may be weekly (by worker type, never a name). An old W-2 record set to
      weekly is read as every 2 weeks (payFreqOf) and stored that way on the next payroll-profile save; admins get a one-time notice with the count. */
 var DN7 = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-W._gcPaySchedule = function(){ var sc = sched(); return { weekStartDay: sc.weekStartDay, payLagDays: sc.payLagDays, endDay: sc.endDay, payDay: sc.payDay, label: sc.label, freq: 'biweekly', anchor: sc.anchor }; };
+W._gcPaySchedule = function(){ var sc = sched(); return { weekStartDay: sc.weekStartDay, payLagDays: sc.old.payLagDays, endDay: sc.endDay, payDay: null, label: sc.label, freq: CORE.FREQ, anchor: sc.anchor, needs: sc.needs }; };
 W._gcPayHoursCutoff = function(){ return sched().endDay; };
 var NOTICE_KEY = 'gc_pay_w2weekly_notice';
 function fromCloud(v){
@@ -71,27 +86,27 @@ function fromCloud(v){
   } catch (e) {}
 }
 function freqOf(p){ return CORE.payFreqOf(p || {}); }
-function freqLabel(p){ return freqOf(p) === 'weekly' ? 'Every week (1099)' : 'Every 2 weeks (26/yr)'; }
+function freqLabel(p){ return freqOf(p) === 'weekly' ? 'Every week (1099)' : '1st and 15th (24 a year)'; }
 function freqOptionsHtml(p){
   var cur = freqOf(p || {});
-  return CORE.allowedFreqs(p || {}).map(function(v){ return '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + (v === 'weekly' ? 'Every week — 1099 contractors only' : 'Every 2 weeks (26/yr)') + '</option>'; }).join('');
+  return CORE.allowedFreqs(p || {}).map(function(v){ return '<option value="' + v + '"' + (cur === v ? ' selected' : '') + '>' + (v === 'weekly' ? 'Every week — 1099 contractors only' : '1st and 15th (24 a year)') + '</option>'; }).join('');
 }
 /* the profile editor: the "How often paid" choices follow the pay type picked on the same card */
 function wireFreq(body){
   if (!body) return;
   var per = body.querySelector('select[data-p="period"]'), pt = body.querySelector('select[data-p="payType"]'), dt = body.querySelector('select[data-p="dayTax"]');
   if (!per || !pt) return;
-  var redo = function(){ var p = { payType: pt.value, dayTax: dt ? dt.value : '', period: per.value }; per.innerHTML = freqOptionsHtml(p); per.title = CORE.is1099(p) ? '' : 'W-2 employees are paid every 2 weeks (ADP). Weekly is for 1099 contractors only.'; };
+  var redo = function(){ var p = { payType: pt.value, dayTax: dt ? dt.value : '', period: per.value }; per.innerHTML = freqOptionsHtml(p); per.title = CORE.is1099(p) ? '' : 'W-2 employees are paid on the 1st and the 15th (ADP). Weekly is for 1099 contractors only.'; };
   pt.addEventListener('change', redo); if (dt) dt.addEventListener('change', redo); redo();
 }
 function noticeGet(){ return lsGet(NOTICE_KEY) || null; }
 function noteFixed(n){ n = parseInt(n, 10) || 0; if (n <= 0) return; var o = noticeGet(); if (o && o.shown) return; lsSet(NOTICE_KEY, { n: Math.max(n, (o && o.n) || 0), at: new Date().toISOString(), shown: false }); }
-function noticeText(n){ return n + ' W-2 employee' + (n === 1 ? ' was' : 's were') + ' set to weekly; payroll is biweekly for W-2.'; }
+function noticeText(n){ return n + ' W-2 employee' + (n === 1 ? ' was' : 's were') + ' set to weekly; W-2 employees are paid on the 1st and the 15th.'; }
 /* the one-time notice (admins): shown until an admin taps "Got it" */
 function w2NoticeHtml(){
   if (!isAdmin()) return ''; var o = noticeGet(); if (!o || o.shown || !(o.n > 0)) return '';
   return '<div data-pr-w2notice="' + o.n + '" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:10px;padding:10px 14px;font-size:12px;margin-bottom:12px;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;">'
-    + '<span>⚠ ' + esc(noticeText(o.n)) + ' They are paid every 2 weeks now (weekly is for 1099 contractors only).</span>'
+    + '<span>⚠ ' + esc(noticeText(o.n)) + ' Weekly is for 1099 contractors only.</span>'
     + '<button type="button" onclick="window._gcPayReview.w2NoticeDone(this)" style="padding:5px 10px;border-radius:7px;border:1px solid #d1d5db;background:#fff;font-size:12px;cursor:pointer;">Got it</button></div>';
 }
 function w2NoticeDone(btn){ var o = noticeGet() || {}; o.shown = true; o.shownAt = new Date().toISOString(); lsSet(NOTICE_KEY, o); try { var b = btn && btn.closest && btn.closest('[data-pr-w2notice]'); if (b) b.remove(); } catch (e) {} }
@@ -106,7 +121,7 @@ function wrapPay(){
     p[fn] = function(k){ return Promise.resolve(rd.apply(this, arguments)).then(function(v){ if (fn === 'settings' || (p.K_SET && k === p.K_SET)) fromCloud(v); return v; }); }; });
   p.__pbwWrapped = true; return true;
 }
-/* the Pay structures screen (one frequency per person): W-2 → every 2 weeks; weekly is refused for a W-2 */
+/* the Pay structures screen (one frequency per person): W-2 → the 1st and the 15th; weekly is refused for a W-2 */
 function wrapFreqFns(){
   var gf = W._gcPayFrequency;
   if (typeof gf === 'function' && !gf.__pbw) {
@@ -114,7 +129,7 @@ function wrapFreqFns(){
       var p = (x && typeof x === 'object') ? x : null, nm = p ? String(p.name || '') : String(x || ''), map = lsGet('gc_pay_frequency') || {};
       try { gf.apply(this, arguments); } catch (e) {}
       var w2 = !CORE.is1099(p || {}), f = w2 ? 'biweekly' : CORE.payFreqOf(Object.assign({}, p || {}, { period: (p && (p.frequency || p.period)) || map[nm] || 'biweekly' }));
-      return { frequency: f, periods: f === 'weekly' ? 52 : 26, w2: w2, words: f === 'weekly' ? 'paid every week (1099)' : 'paid every two weeks' }; };
+      return { frequency: f, periods: f === 'weekly' ? 52 : 24, w2: w2, words: f === 'weekly' ? 'paid every week (1099)' : 'paid on the 1st and the 15th' }; };
     nf.__pbw = true; W._gcPayFrequency = nf;
   }
   var sf = W._gcSetPayFrequency;
@@ -133,21 +148,31 @@ function wrapFreqFns(){
 wrapPay(); wrapFreqFns();
 (W.__GC_NATIVE_SETTIMEOUT__ || setTimeout)(function(){ wrapPay(); wrapFreqFns(); try { if (canSee() && P().settings) P().settings().catch(function(){}); } catch (e) {} }, 2600);
 
-/* Payroll → Settings: the first period start (admin) */
+/* Payroll → Settings: the paydays and "Paid through" (admin). Nothing is filled in by the CRM: empty = no payroll is made */
 function settingsRowHtml(set, CSS){
-  var sc = CORE.sched(set || {}), td = (CSS && CSS.td) || 'padding:6px 8px;', inp = (CSS && CSS.inp) || '';
-  return '<tr data-pr-anchor-row="1"><td style="' + td + '"><b>Pay period — first period start date</b><div style="font-size:10px;color:#94a3b8;">Payroll is every 2 weeks (owner 12/14). Periods run 14 days from this date (two work weeks; overtime is per work week). ' + esc(sc.label) + '.</div>'
-    + (function(){ var w = CORE.weekly(set || {}); return (sc.anchorSet && w.weekStartDay !== sc.weekStartDay) ? '<div data-pr-anchor-wd="1" style="font-size:11px;color:#b45309;font-weight:700;margin-top:3px;">⚠ The first period start is a ' + DN7[sc.weekStartDay] + ', so work weeks (and overtime) run ' + DN7[sc.weekStartDay] + '–' + DN7[sc.endDay] + ' — not the ' + DN7[w.weekStartDay] + ' week picked above. Pick a start date on a ' + DN7[w.weekStartDay] + ' to keep that week.</div>' : ''; })()
-    + (sc.note ? '<div data-pr-anchor-note="1" style="font-size:11px;color:#b45309;font-weight:700;margin-top:3px;">⚠ ' + esc(sc.note) + '</div>' : '') + '</td>'
-    + '<td style="' + td + '"><input type="date" data-pr-anchor="1" value="' + esc(sc.anchor) + '" style="' + inp + '"' + (isAdmin() ? '' : ' disabled') + '>'
-    + ' <label style="font-size:11px;"><input type="checkbox" data-pr-anchor-ok="1"' + (sc.confirmed ? ' checked' : '') + (isAdmin() ? '' : ' disabled') + '> Confirmed with ADP</label>'
-    + (isAdmin() ? '' : '<div style="font-size:10px;color:#94a3b8;">Only an admin changes it.</div>') + '</td></tr>';
+  var sc = CORE.sched(set || {}), td = (CSS && CSS.td) || 'padding:6px 8px;', inp = (CSS && CSS.inp) || '', a = isAdmin();
+  return '<tr data-pr-payday-row="1"><td style="' + td + '"><b>Paydays</b><div style="font-size:11px;color:#64748b;">' + esc(sc.label) + '</div></td><td style="' + td + '"><b>The 1st and the 15th</b><div data-pr-nextpay="1" style="font-size:12px;color:#334155;margin-top:3px;">' + nextTwo(sc) + '</div></td></tr>'
+    + '<tr data-pr-anchor-row="1"><td style="' + td + '"><b>Paid through</b><div style="font-size:11px;color:#64748b;">The last work day that is already paid. The first check starts the day after. Look at the last payroll report from ADP: the end date of the pay period.</div>'
+    + (sc.needs ? '<div data-pr-anchor-note="1" style="font-size:12px;color:#b45309;font-weight:700;margin-top:3px;">⚠ Needed before the first payroll of the 1st and 15th can be made.</div>' : '') + '</td>'
+    + '<td style="' + td + '"><input type="date" data-pr-paidthrough="1" data-was="' + esc(sc.paidThrough) + '" value="' + esc(sc.paidThrough) + '" onchange="window._gcPayReview.paidThroughSay(this)" style="' + inp + '"' + (a ? '' : ' disabled') + '>'
+    + '<div data-pr-pt-say="1" style="font-size:12px;margin-top:4px;color:#334155;">' + (sc.needs ? '' : esc(sayPer(CORE.periodFor(sc, todayC())))) + '</div>'
+    + (a ? '' : '<div style="font-size:11px;color:#64748b;">Only an admin changes it.</div>') + '</td></tr>';
 }
-function readSettings(body, out){
-  if (!isAdmin()) return out;
-  var a = body.querySelector('[data-pr-anchor]'), ok = body.querySelector('[data-pr-anchor-ok]');
-  if (a && /^\d{4}-\d{2}-\d{2}$/.test(s(a.value))) { out.payAnchorStart = s(a.value); out.payAnchorConfirmed = !!(ok && ok.checked); }
-  remember(out); return out;
+function sayPer(p){ return !p || p.old ? '' : p.say ? p.say : 'The check of ' + nice(p.payday) + ' pays ' + nice(p.start) + ' to ' + nice(p.end) + '.'; }
+function nextTwo(sc){ var p = PDC.periodFor(sc, todayC()), q = PDC.periodAt(sc, p.k + 1); return [p, q].map(function(x){ return '<b>' + esc(nice(x.payday)) + '</b>: approve ' + esc(nice(x.approveDay)) + ', to ADP by ' + esc(nice(x.adpDay)) + ', 4 PM'; }).join('<br>'); }
+/* what the picked day means, before it is saved */
+async function paidThroughSay(i){
+  var box = i && i.parentNode && i.parentNode.querySelector('[data-pr-pt-say]'); if (!box) return; var r = await paidThroughCheck(i.value);
+  box.setAttribute('data-ok', r.ok ? '1' : '0'); box.style.color = r.ok ? '#166534' : '#b91c1c';
+  box.innerHTML = r.ok ? esc(r.say) + (r.warn ? '<div style="color:#92400e;margin-top:3px;">' + esc(r.warn) + '</div>' : '') : 'Not possible: ' + esc(r.why);
+}
+async function paidThroughCheck(v){ var runs = []; try { runs = await P().runs(); } catch (e) { return { ok: false, why: 'The payroll runs could not be read just now. Try again.', warn: '', say: '' }; } return PDC.checkPaidThrough(v, todayC(), runs); }
+/* Save settings: "" = fine, else why "Paid through" can not be saved (nothing is saved then). Once it is filled in, it is never emptied */
+async function readSettings(body, out){
+  if (!isAdmin()) return '';
+  var a = body.querySelector('[data-pr-paidthrough]'), v = a ? s(a.value) : '', was = a ? s(a.getAttribute('data-was')) : '';
+  if (a && v !== was) { if (!v) return '"Paid through" can not be empty again. Put the last day already paid.'; var c = await paidThroughCheck(v); if (!c.ok) return '"Paid through" was not saved. ' + c.why; out.payPaidThrough = v; out.payPaidThroughBy = P().me ? s(P().me()) : ''; out.payPaidThroughAt = new Date().toISOString(); }
+  remember(out); return '';
 }
 
 /* ── 2. gross pay + hours only ── */
@@ -250,12 +275,22 @@ function adpFiles(cfg, per, bank, exportTable){
   });
   return { files: files, rows: rows, skipped: skipped, fileName: files.map(function(f){ return f.fileName; }).join(', '), csv: '' };
 }
-function adpSched(){ var sc = sched(), p0 = CORE.periodAt(sc, 0, null); return { freq: 'biweekly', anchorPayDate: p0.nominal, lagDays: sc.payLagDays }; }
+/* the ADP hand-off asks the same calendar: a check by its payday, and the ones around it */
+function adpPer(p){ return { id: p.old ? 'ADP_' + p.start + '_' + p.end : 'ADP_' + p.payday, start: p.start, end: p.end, payDate: p.payday, nominal: p.nominal, approveDay: p.approveDay || '', adpDay: p.adpDay || '', needs: p.needs || '', say: p.say || '', old: !!p.old }; }
+function adpSched(){ return { freq: 'biweekly', anchorPayDate: CORE.periodFor(sched(), todayC()).nominal, lagDays: sched().old.payLagDays }; }   /* kept in the saved ADP settings for an old page; the page asks adpCal */
+var adpCal = { periodOf: function(payDate){ return adpPer(W._gcPayPeriodFor(payDate)); },
+  around: function(today, back, ahead){ var c = W._gcPayPeriodFor(today), out = [c], x = c, i; for (i = 0; i < (back || 0); i++) { x = W._gcPrevPayPeriod(x); out.unshift(x); } x = c; for (i = 0; i < (ahead || 0); i++) { x = W._gcNextPayPeriod(x); out.push(x); } return out.map(adpPer); } };
+/* "Send to ADP by Wed Dec 30, 4 PM" on a check's page and in the list */
+function adpByHtml(per){
+  if (!per || !per.adpDay || /^(sent|paid)$/.test(s(per.status))) return ''; var c = PDC.central(Date.now()), st = PDC.adpState({ adpDay: per.adpDay, adpHour: 16 }, c.ymd, c.hour);
+  return '<div data-pr-adpby="' + st + '" style="' + (st === 'late' ? 'background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;' : st === 'today' ? 'background:#fffbeb;border:1px solid #fcd34d;color:#92400e;' : 'background:#f8fafc;border:1px solid #e2e8f0;color:#334155;') + 'border-radius:8px;padding:8px 10px;font-size:13px;margin:8px 0;"><b>'
+    + (st === 'late' ? 'ADP needed this by ' + esc(nice(per.adpDay)) + ', 4 PM. Call ADP.' : (st === 'today' ? 'Send to ADP today by 4 PM.' : 'Send to ADP by ' + esc(nice(per.adpDay)) + ', 4 PM.')) + '</b> Payday ' + esc(nice(per.payDate)) + '.</div>';
+}
 function scheduleCardHtml(cfg, C){
   var sc = sched();
-  return '<div data-pr-sched="1" style="' + ((C && C.card) || '') + '"><div style="' + ((C && C.h2) || '') + '">Pay schedule</div>'
-    + '<div style="' + ((C && C.sub) || '') + '"><b>' + esc(sc.label) + '</b>, paid by ADP direct deposit. First period starts ' + esc(sc.anchor) + '. The CRM, Run Payroll, the server\'s draft and this hand-off all use this schedule.'
-    + (sc.note ? ' <b data-pr-sched-note="1" style="color:#b45309;">⚠ ' + esc(sc.note) + '</b>' : ' <span style="color:#065f46;">Confirmed with ADP.</span>') + ' An admin changes it in 💵 Payroll → Settings.</div></div>';
+  return '<div data-pr-sched="1" style="' + ((C && C.card) || '') + '"><div style="' + ((C && C.h2) || '') + '">Paydays: the 1st and the 15th</div>'
+    + '<div style="' + ((C && C.sub) || '') + '">' + esc(sc.label) + '<div style="margin-top:6px;">' + nextTwo(sc) + '</div>'
+    + (sc.needs ? '<b data-pr-sched-note="1" style="color:#b45309;">⚠ ' + esc(sc.needs) + ' Payroll → Settings → Paid through (admin).</b>' : '<span>Paid through ' + esc(nice(sc.paidThrough)) + '.</span>') + '</div></div>';
 }
 
 /* ── 5. the server's payroll drafts (payroll staff; read through the payroll-only adp function) ── */
@@ -264,6 +299,7 @@ function post(body){
   return W.fetch('/.netlify/functions/adp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' })
     .then(function(r){ return r.json().catch(function(){ return { ok: false, error: 'The server answered ' + r.status + '.' }; }); }, function(){ return { ok: false, error: 'Cannot reach the server.' }; });
 }
+function nextDraft(){ var p = CORE.periodFor(sched(), todayC(), adjust); return p.needs || p.say || 'The next one, for ' + nice(p.payday) + ', is made ' + nice(p.draftDay) + ' at 6 AM.'; }
 function draftsHtml(){ return canSee() ? '<div id="_prDrafts" data-pr-drafts="1"></div>' : ''; }
 function drawDrafts(box){
   var C = 'background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:14px 16px;margin-bottom:12px;color:#1f2937;';
@@ -271,13 +307,13 @@ function drawDrafts(box){
   if (DR.list == null) { box.innerHTML = '<div style="' + C + '"><b>Server payroll drafts</b><div style="font-size:12px;color:#6b7280;">Loading…</div></div>'; return; }
   var list = DR.list || [];
   box.innerHTML = '<div style="' + C + '"><div style="font-size:15px;font-weight:800;margin:0 0 4px;">🖥 Server payroll drafts</div>'
-    + '<div style="font-size:12px;color:#6b7280;margin-bottom:8px;">The server figures each period at 6 AM the day after the cut-off — gross pay and hours only (ADP does taxes). Approve its card on ✅ Approvals and it becomes the approved run the ADP files are made from.</div>'
+    + '<div style="font-size:12px;color:#6b7280;margin-bottom:8px;">The server makes each payroll at 6 AM of its approval Wednesday — gross pay and hours only (ADP does taxes). Approve its card on ✅ Approvals and it becomes the approved run the ADP files are made from.</div>'
     + (DR.err ? '<div style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:8px;padding:8px 10px;font-size:12px;">' + esc(DR.err) + '</div>' : '')
-    + (!list.length && !DR.err ? '<div data-pr-nodrafts="1" style="font-size:12px;color:#6b7280;">No server draft yet. The next one is made the morning after ' + esc(CORE.periodFor(sched(), todayC(), adjust).end) + '.</div>' : '')
+    + (!list.length && !DR.err ? '<div data-pr-nodrafts="1" style="font-size:12px;color:#6b7280;">No server draft yet. ' + esc(nextDraft()) + '</div>' : '')
     + list.map(function(d){
       var r = d.run || {}, open = !!DR.open[d.id];
       return '<div data-pr-draft="' + esc(d.id) + '" style="border:1px solid #e5e7eb;border-radius:8px;padding:8px 10px;margin-top:8px;">'
-        + '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;"><div><b>' + esc(r.from) + ' → ' + esc(r.to) + '</b> · pay date ' + esc(r.payDate) + ' · ' + (r.lines || []).length + ' people · '
+        + '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;"><div><b>' + esc(r.from) + ' → ' + esc(r.to) + '</b> · payday ' + esc(nice(r.payDate)) + ' · ' + (r.lines || []).length + ' people · '
         + (d.applied ? '<span style="color:#16a34a;font-weight:700;">approved → saved as run ' + esc(d.applied.runId || d.id) + '</span>' : '<span style="color:#b45309;font-weight:700;">waiting on ✅ Approvals</span>') + '</div>'
         + '<button data-pr-dopen="' + esc(d.id) + '" style="padding:6px 10px;border-radius:7px;border:1px solid #d1d5db;background:#fff;font-size:12px;cursor:pointer;">' + (open ? 'Hide lines' : 'Show lines') + '</button></div>'
         + ((r.notOn || []).length ? '<div data-pr-noton="' + r.notOn.length + '" style="font-size:12px;color:#92400e;margin-top:4px;"><b>Clocked hours, not on this payroll:</b> ' + r.notOn.map(function(x){ return esc(x.name) + ' (' + x.days + (x.days === 1 ? ' day)' : ' days)'); }).join(', ') + '. Set up the pay on the Employees tab; the hours then come with the next run.</div>' : '')   /* patch PAYFULL */
@@ -330,10 +366,12 @@ W._gcPayReviewApply = async function(a){
   var at = new Date().toISOString(), run = JSON.parse(JSON.stringify(d.run));
   run.status = 'approved'; run.approvedBy = 'Approved card' + (a.approvedBy ? ' (' + s(a.approvedBy) + ')' : ''); run.approvedAt = s(a.approvedAt) || at; run.approvedVia = 'card ' + s(a.card); run.updatedAt = at;
   (run.lines || []).forEach(function(L){ L.status = 'approved'; });
+  var two = CORE.twice(run, all); if (two.length) return { ok: false, note: CORE.twiceText(two) };   /* patch PAYREL: approved by hand in the meantime: nobody is paid twice */
   try { await fillOurs(all); } catch (e) {}   /* patch PAYFULL */
   try { run.employerCost = await employerCost(run, all); } catch (e) {}   /* patch PAYEXACT: what the company pays on top, for the books (ADP files and pays it) */
   freeze(run);
-  all = all.filter(function(x){ return !(x && x.auto === true && s(x.status) === 'draft' && s(x.id).indexOf('PRauto_') !== 0 && s(x.payDate).slice(0, 10) === s(run.payDate)); });
+  /* the automatic drafts of the same payday and the ones waiting for the same people are done with: kept, never approvable beside this one */
+  all.forEach(function(x){ if (x && x.auto === true && s(x.status) === 'draft' && s(x.payDate).slice(0, 10) === s(run.payDate)) { x.status = 'voided'; x.voidedAt = at; x.voidedBy = 'CRM'; x.voidReason = 'The payroll of ' + s(run.payDate) + ' was approved from the server draft'; x.updatedAt = at; } });
   all.push(run); await P().saveRuns(all);
   post({ op: 'payDraftApplied', draftId: id, runId: run.id });
   return { ok: true, note: 'payroll run ' + run.id + ' saved as approved (ADP snapshot frozen)' };
@@ -354,7 +392,7 @@ function wrapPlan(){
 }
 function wrapComm(){
   var cp = W._gcCommissionForPM; if (typeof cp !== 'function' || cp.__prOne) return;
-  var one = async function(pmName, from, to){
+  var one = async function(pmName, from, to, payDate){
     try {
       var PP = W._gcPayPlan, PC = W._gcPayContract; if (!PP || !PC) return cp.apply(this, arguments);
       var people = await plans(), profs = await P().profiles(), nm = s(pmName).toLowerCase();
@@ -370,7 +408,11 @@ function wrapComm(){
         if (!(rr && rr.ok)) { var why = '⚠ The contract commission could not be figured just now (the server did not answer) — try again before you approve.'; return { total: 0, earned: 0, alreadyOnACheck: 0, source: 'contract', detail: [], notes: [why], note: why }; }   /* never the old calculator for a contract person */
         c = rr.commission; if (!c || c.source !== 'contract') return cp.apply(this, arguments);
       } else c = CORE.commissionPlan({ versions: vers, payplan: PP, from: from, to: to, jobs: jobs.filter(function(j){ return (j.roles || []).length; }), allJobs: jobs });
-      return { total: c.total, earned: c.total, alreadyOnACheck: 0, source: 'contract', waiting: c.waiting || [], waitingTotal: c.waitingTotal || 0, detail: c.lines.map(function(l){ return { job: l.job, commission: l.amount, why: l.why }; }), notes: c.notes,
+      /* patch PAYREL: a job whose commission has its own check (waiting or written) is not on a payroll again */
+      var nmj = {}, Q = lsGet('gc_check_queue'), LG = lsGet('gc_commission_paid'), off = []; jobs.forEach(function(j){ if (j) nmj[s(j.id)] = s(j.name) || s(j.id); });
+      c.lines = (c.lines || []).filter(function(l){ if (!s(l.job) || !(n2(l.amount) > 0) || !CORE.commissionCheck(l.job, pmName, LG, Q)) return true; off.push(l); return false; });
+      if (off.length) { c.total = r2(c.lines.reduce(function(x, l){ return x + n2(l.amount); }, 0)); c.notes = (c.notes || []).concat(off.map(function(l){ return (nmj[s(l.job)] || s(l.job)) + ' ' + money(l.amount) + ' has its own commission check (Checks), so it is not on this payroll'; })); }
+      return { jobs: c.lines.map(function(l){ return { job: s(l.job), amount: n2(l.amount) }; }), total: c.total, earned: c.total, alreadyOnACheck: r2(off.reduce(function(x, l){ return x + n2(l.amount); }, 0)), source: 'contract', waiting: c.waiting || [], waitingTotal: c.waitingTotal || 0, detail: c.lines.map(function(l){ return { job: l.job, commission: l.amount, why: l.why }; }), notes: c.notes,
         note: (c.total ? money(c.total) + ' of commission this period from the confirmed contract (paid when the customer pays)' + (c.contractHidden ? ' — ' + CORE.CONTRACT_HIDDEN : '') : 'no contract commission payable this period') + (c.notes.length ? ' — ' + c.notes.join(' · ') : '') };
     } catch (e) { return cp.apply(this, arguments); }
   };
@@ -381,8 +423,8 @@ wrapPlan(); wrapComm();
 (W.__GC_NATIVE_SETTIMEOUT__ || setTimeout)(function(){ wrapPlan(); wrapComm(); }, 2500);   /* once more after late scripts wrap it */
 
 W._gcPayReview = { freqOf: freqOf, freqLabel: freqLabel, freqOptionsHtml: freqOptionsHtml, wireFreq: wireFreq, fixFreq: function(p){ return CORE.fixFreq(p); }, noteFixed: noteFixed, noticeText: noticeText, w2NoticeHtml: w2NoticeHtml, w2NoticeDone: w2NoticeDone,   /* PAYBIWEEKLY */
-  sched: sched, settingsRowHtml: settingsRowHtml, readSettings: readSettings, grossOnly: grossOnly, grossOnlyNote: grossOnlyNote, freeze: freeze,
-  adpBuild: adpBuild, adpWait: adpWait, adpMark: adpMark, adpCheck: adpCheck, fillOurs: fillOurs, hasMath: hasMath, periodNote: periodNote, companiesHtml: companiesHtml, readCompanies: readCompanies, adpFiles: adpFiles, adpSched: adpSched, scheduleCardHtml: scheduleCardHtml,
+  sched: sched, settingsRowHtml: settingsRowHtml, readSettings: readSettings, paidThroughSay: paidThroughSay, paidThroughCheck: paidThroughCheck, adpByHtml: adpByHtml, nice: nice, sayPer: sayPer, grossOnly: grossOnly, grossOnlyNote: grossOnlyNote, freeze: freeze,
+  adpBuild: adpBuild, adpWait: adpWait, adpMark: adpMark, adpCheck: adpCheck, fillOurs: fillOurs, hasMath: hasMath, periodNote: periodNote, companiesHtml: companiesHtml, readCompanies: readCompanies, adpFiles: adpFiles, adpSched: adpSched, adpCal: adpCal, scheduleCardHtml: scheduleCardHtml,
   draftsHtml: draftsHtml, draftsMount: draftsMount, _dr: DR, core: CORE };
-try { console.log('[GC] 💵 Payroll every 2 weeks; ADP gets gross + hours from the approved run (patch PAYREVIEW)'); } catch (e) {}
+try { console.log('[GC] 💵 Payroll on the 1st and the 15th; ADP gets gross + hours from the approved run (patch PAYREVIEW)'); } catch (e) {}
 })();

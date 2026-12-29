@@ -58,6 +58,7 @@ function stLabel(r){ var s = low(r && r.status); return LABEL[s] || (s ? s : 'No
 /* ── the payroll week ─────────────────────────────────────────────────────── */
 function weekOf(dateStr){
   var d = ymd(dateStr) || today();
+  try{ var q = W._gcPayPeriodContaining && W._gcPayPeriodContaining(d); if(q && !q.end && W._gcPayPeriodFor && W._gcPayReviewCore) return { start:addDays(d,-13), end:d, payday:W._gcPayPeriodFor(d).payday, label:addDays(d,-13)+' → '+d, say:q.say||'' }; }catch(e){}   /* patch PAYREL: a day already paid, or "Paid through" is not set */
   try{ if(W._gcPayPeriodContaining){ var p = W._gcPayPeriodContaining(d); if(p && p.end) return p; } }catch(e){}
   return { start:addDays(d,-6), end:d, payday:addDays(d,2), label:addDays(d,-6)+' → '+d };   /* fallback only; the company schedule (patch PAYWEEK) answers first */
 }
@@ -67,7 +68,7 @@ function thisWeek(){
 }
 function lastWeek(){
   var c = thisWeek();
-  try{ var p = W._gcPayPeriodFor && W._gcPayPeriodFor(addDays(c.payday,-14)); if(p && p.end) return p; }catch(e){}
+  try{ var p = W._gcPrevPayPeriod ? W._gcPrevPayPeriod() : W._gcPayPeriodFor && W._gcPayPeriodFor(addDays(c.payday,-14)); if(p && p.end) return p; }catch(e){}   /* patch PAYREL */
   return weekOf(addDays(c.end,-7));
 }
 /* the week a saved run is for (runs from every screen: from/to, or the older period / payday shape) */
@@ -195,7 +196,7 @@ W._gcPayManualSave = async function(spec){
   var t = totalsOf(lines);
   var run = {
     id: 'PR'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),
-    from: wk.start, to: wk.end, payDate: pay, payday: pay, date: pay, period: wk.start+' → '+wk.end, frequency: 'weekly',
+    from: wk.start, to: wk.end, payDate: pay, payday: pay, date: pay, period: wk.start+' → '+wk.end, frequency: pay >= '2026-12-31' ? 'semimonthly' : 'weekly',   /* patch PAYREL */
     lines: lines, totals: t, totalGross: t.gross, totalNet: t.net, totalWithheld: r2(t.fed + t.ss + t.med + t.addlMed + t.state),
     status: status, createdBy: who, createdAt: now, updatedAt: now,
     enteredManually: true, enteredBy: who, enteredAt: now,
@@ -206,6 +207,7 @@ W._gcPayManualSave = async function(spec){
   if(status === 'approved' || status === 'paid'){ run.approvedBy = who; run.approvedAt = now; }
   if(status === 'paid'){ run.paidAt = now; run.checksWritten = true; }
   var all = await allRuns();
+  if(status !== 'draft' && W._gcPayReviewCore && W._gcPayReviewCore.twice){ var two = W._gcPayReviewCore.twice(run, all); if(two.length) return { ok:false, why:W._gcPayReviewCore.twiceText(two).replace('Deny this one, or void', 'Nothing was saved. Void') }; }   /* patch PAYREL: the same pay is approved already */
   all.push(run);
   await p.saveRuns(all);
   if(status === 'pending'){ try{ if(W._gcPayrollNotify) W._gcPayrollNotify(run); }catch(e){} }
@@ -241,7 +243,7 @@ W._gcPayManualOpen = async function(opts){
   ov.innerHTML = '<div style="background:#fff;color:#0f2440;border-radius:12px;width:min(1080px,98vw);padding:18px 20px;margin:auto 0;box-sizing:border-box;">'
     + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">'
       + '<div><div style="font-size:19px;font-weight:800;">✍ Enter a week of payroll by hand</div>'
-      + '<div style="font-size:12px;color:#64748b;margin-top:2px;">Pick the period, add a line for each person paid and type what was paid. Payroll is every 2 weeks (W-2). '
+      + '<div style="font-size:12px;color:#64748b;margin-top:2px;">Pick the period, add a line for each person paid and type what was paid. Paydays are the 1st and the 15th (W-2). '
       + (admin ? 'As an admin you can save it approved or paid.' : 'It goes to an admin to approve.') + '</div></div>'
       + '<button id="_pmX" style="'+BTN+'background:#e2e8f0;color:#334155;">Close</button></div>'
     + '<div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin:14px 0 6px;">'

@@ -129,6 +129,7 @@ function safeTidy(){ try { return tidy(); } catch (e) { try { console.warn('[GC 
 function hold(c){
   if (c && c.awaitingCollection) return s(c.holdWhy) || 'the job is not collected in full yet';
   if (!engine(c) || !waiting(c) || rest(c)) return '';
+  var C = PR(), runs = crm().payrollRuns || W.__GC_RUNS_CACHE__, u = C && C.commissionRun ? C.commissionRun(c.jobId, c.emp, runs) : null; if (u) return 'This commission is on the payroll of ' + nice(u.payDate) + ' already. Void this check, so it is not paid twice';   /* patch PAYREL */
   var p = queue().filter(function(x){ return engine(x) && done(x) && keyOf(x) === keyOf(c); })[0];
   return p ? 'A check for this commission was already written ' + nice(localDay(p.writtenAt)) + ' (' + money(p.amount) + '). Is this one really still owed? Void it, or write it, in Checks' : '';
 }

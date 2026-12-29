@@ -103,16 +103,24 @@ async function recalc(runId){
   return { ok: true, changed: ch };
 }
 function changeText(ch){ return ch.map(function(c){ return '<b>' + esc(c.name) + '</b> ' + c.was.toFixed(2) + ' → ' + c.hours.toFixed(2) + ' hours, ' + money(c.wasPay) + ' → ' + money(c.pay); }).join('<br>'); }
-var SAY = {}, UNREAD = {};   /* what an approval just changed / that the time clock could not be read, until the page is drawn again */
+var SAY = {}, UNREAD = {}, STOP = {};   /* what an approval just changed / that the time clock could not be read, until the page is drawn again */
 /* the line in a waiting run's card */
 async function runMount(el, again){
   var id = el.getAttribute('data-px-run'), all = await P().runs(), run = all.filter(function(r){ return r && s(r.id) === id; })[0]; if (!run) return;
   var c = await look(run.from, run.to, run.payDate), ch = await changed(run, all), h = ''; c.none = []; c.paid = [];
   if (UNREAD[id]) { h += '<div data-px-unread="approve" style="' + AMB + '"><b>Not approved.</b> The time clock could not be read just now, so the hours could not be checked. Check the connection, then press Approve again.</div>'; delete UNREAD[id]; c.unread = false; }
+  if (STOP[id]) { h += '<div data-px-stop="1" style="background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;border-radius:10px;padding:12px 16px;margin-bottom:12px;font-size:13px;font-weight:700;">' + esc(STOP[id]) + '</div>'; delete STOP[id]; }   /* patch PAYREL */
   if (SAY[id]) { h += '<div data-px-say="1" style="' + AMB + '"><b>Not approved yet.</b> The time clock changed since these checks were made. These are the new numbers — look at them, then approve.<br>' + SAY[id] + '</div>'; delete SAY[id]; }
   if (ch.length) h += '<div data-px-changed="' + ch.length + '" style="' + AMB + '"><b>The time clock changed</b> since these checks were made:<br>' + changeText(ch) + '<div style="margin-top:8px;"><button data-px-recalc="1" style="' + BT + '">Use the clock’s hours</button></div></div>';
   el.innerHTML = h || noticeHtml(c) ? '<div style="margin-top:10px;">' + h + noticeHtml(c) + '</div>' : '';
   wire(el, again); var b = el.querySelector('[data-px-recalc]'); if (b) b.onclick = async function(){ if (b.disabled) return; b.disabled = true; b.textContent = 'Working it out…'; await recalc(id); again(); };
+}
+/* patch PAYREL: what an approval may not go through: the same pay already approved (also a server draft of this payday), no payday or no days */
+function stop(run, all, only){
+  var C = W._gcPayReviewCore, t = ''; if (!C || run.reopenedForEdit) return false;
+  if (!/^\d{4}-\d\d-\d\d/.test(s(run.payDate)) || !s(run.from) || !s(run.to)) t = 'Not approved: this payroll has no pay date or no days. Open Run Payroll and make it again.';
+  else t = C.twiceText(C.twice(run, all, only));
+  if (t) STOP[s(run.id)] = t; return !!t;
 }
 /* before a run is approved: the crew's punches read again; anything that moved is put in the run and shown, and the run waits for a second look */
 async function beforeApprove(runId, only){
@@ -120,8 +128,8 @@ async function beforeApprove(runId, only){
   var all = await P().runs(), run = all.filter(function(r){ return r && s(r.id) === s(runId); })[0]; if (!run) return true;
   if (read === false && !run.reopenedForEdit) { var profs = await P().profiles(); if (arr(run.lines).some(function(L){ var pr = L && L.status !== 'denied' && profOf(profs, L); return !!pr && s(L.payType || pr.payType) === 'hourly'; })) { UNREAD[s(runId)] = 1; return false; } }   /* hourly hours nobody could check: nothing is recorded */
   var ch = await changed(run, all); if (only != null) ch = ch.filter(function(c){ return c.idx === only; });
-  if (!ch.length) return true;
-  await recalc(runId); SAY[s(runId)] = changeText(ch); return false;
+  if (ch.length) { await recalc(runId); SAY[s(runId)] = changeText(ch); return false; }
+  return !stop(run, all, only);
 }
 
 /* ── one line for the Admins: saved twice in the past ── */

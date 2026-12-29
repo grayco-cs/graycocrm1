@@ -1,7 +1,7 @@
 /* ============================================================================
    GrayCo CRM — SUB & BID PORTAL OWNER DECISIONS (patch SUBREVIEW, owner 12/14).   /subreview.js (loaded by index.html, defer)
 
-   1. Sub pay rule: payroll Fridays (_lib/subpay.js = /subpay-core.js; the CRM, the server and the sub portal ask the same rule).
+   1. Sub pay rule: the paydays (_lib/subpay.js = /subpay-core.js; the CRM, the server and the sub portal ask the same rule).
       Only an ADMIN (by role) can move ONE invoice up to an earlier Friday (📅 Pay date by hand / ⚡ Pay ASAP) — it
       is logged on the invoice (payOverLog / asapBy) as before. window._gcSubPayEarlyOk(inv, date) answers "may this person?".
    2. An expired insurance certificate (COI) while the sub is on an ACTIVE job: the Friday pay list holds the check

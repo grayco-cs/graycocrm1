@@ -2,7 +2,7 @@
    GrayCo — PAYROLL → ADP HAND-OFF   (patch ADPPAY)   __GC_ADPPAY__
 
    Owner 12/4: ADP runs GrayCo's payroll (taxes, withholding, direct deposit). The CRM only gathers the hours and pay
-   inputs and hands them to ADP. Payroll is every 2 weeks, by direct deposit.
+   inputs and hands them to ADP. Paydays are the 1st and the 15th, by direct deposit.
 
    Payroll → 🏦 ADP hand-off:
      • the pay schedule (every 2 weeks by default; an admin sets the anchor pay date) and each period's status:
@@ -71,15 +71,20 @@ function periodLen(cfg){ return cfg.freq === 'weekly' ? 7 : 14; }
 /* the pay dates: anchor + k × 14 days (weekly: 7). Without an anchor: the next Friday, marked "not set". */
 var DEFAULT_ANCHOR = '2026-01-02';   /* a Friday — used only until an admin sets the real anchor pay date */
 function anchorOf(cfg){ return dt(cfg.anchorPayDate) ? s(cfg.anchorPayDate).slice(0, 10) : DEFAULT_ANCHOR; }
+/* patch PAYREL: on the page the one payday calendar answers (the 1st and the 15th); the lines below stay for the days before it and for the plain file */
+function cal(){ return typeof window !== 'undefined' && window._gcPayReview && window._gcPayReview.adpCal ? window._gcPayReview.adpCal : null; }
 function periodFor(cfg, payDate){
+  if (cal()) return cal().periodOf(payDate);
   var end = addDays(payDate, -cfg.lagDays), start = addDays(end, -(periodLen(cfg) - 1));
   return { id: 'ADP_' + start + '_' + end, start: start, end: end, payDate: (typeof window !== 'undefined' && window._gcPayDateAdjust ? window._gcPayDateAdjust(payDate) : payDate), nominal: payDate };   /* OWNANS */
 }
 function payDateOnOrAfter(cfg, ds, today){
+  if (cal()) return cal().periodOf(ds).nominal;
   var a = anchorOf(cfg, today), L = periodLen(cfg), k = Math.ceil(daysBetween(a, ds) / L);
   return addDays(a, k * L);
 }
 function periodsAround(cfg, today, back, ahead){
+  if (cal()) return cal().around(today, back, ahead);
   var cur = payDateOnOrAfter(cfg, today, today), L = periodLen(cfg), out = [];
   for (var k = -(back || 0); k <= (ahead || 0); k++) out.push(periodFor(cfg, addDays(cur, k * L)));
   return out;
@@ -177,7 +182,7 @@ function exportTable(cfg, per, bank){
 }
 
 /* ── subs: the check run (gc_checkrun_settings + the sub invoices the CRM already keeps) ──────────────────── */
-var SUB_SCHED = { weekly: 'Payroll Fridays (in by Wednesday, approved by Thursday)', payroll: 'Same as payroll (every 2 weeks)', manual: 'Per invoice / manual', terms: 'Its own terms (Net 30 …)' };
+var SUB_SCHED = { weekly: 'Paydays (in by Wednesday, approved by Thursday 2 PM)', payroll: 'Same as payroll (the 1st and the 15th)', manual: 'Per invoice / manual', terms: 'Its own terms (Net 30 …)' };
 /* A sub's schedule IS its existing pay terms (sub record payTerms / gc_sub_pay_terms, window._gcSubTerms — the store the CRM
    already keeps): friday → weekly (the default), nextpayroll → same as payroll, manual → per invoice. Any other terms the
    office set (Net 30, on receipt …) keep the pay date the CRM already stamped on the invoice. */
@@ -303,7 +308,9 @@ async function build0(per, cfg){
   }
   return mergeRows(fresh, per.rows);
 }
-function getPer(cfg, base){ var x = cfg.periods[base.id]; return x ? x : Object.assign({}, base, { status: 'draft', rows: null, history: [] }); }
+function getPer(cfg, base){ var x = cfg.periods[base.id]; if (!x) return Object.assign({}, base, { status: 'draft', rows: null, history: [] });
+  if ((x.status || 'draft') === 'draft' && base.adpDay) { if (x.start !== base.start || x.end !== base.end) x.rows = null; ['start', 'end', 'payDate', 'nominal', 'approveDay', 'adpDay', 'needs', 'say'].forEach(function(k){ x[k] = base[k]; }); }   /* patch PAYREL: "Paid through" was corrected: the sheet follows */
+  return x; }
 function move(per, to){ per.history = (per.history || []).concat([{ at: new Date().toISOString(), by: me(), from: per.status, to: to }]); per.status = to; per[to + 'At'] = new Date().toISOString(); }
 
 async function render(body){
@@ -431,6 +438,7 @@ async function renderPeriod(body, cfg){
     + '<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;"><div><div style="' + C.h2 + '">' + short(per.start) + ' → ' + short(per.end) + ' · pay date ' + esc(per.payDate) + ' ' + chip(per.status) + '</div>'
     + '<div style="' + C.sub + '">Batch ' + esc(batchIdFor(cfg, per)) + '. Every number comes from the approved payroll run (frozen when it was approved) — gross pay and hours only. ' + (edit ? 'Write notes or untick someone; to change a number, fix the run and approve it again.' : 'Locked — move it back to Draft to change it.') + '</div></div>'
     + '<button data-adp="back" style="' + C.btn2 + '">← All periods</button></div>'
+    + (W._gcPayReview && W._gcPayReview.adpByHtml ? W._gcPayReview.adpByHtml(per) : '') + (!per.start && per.say ? '<div data-adp-noperiod="1" style="' + C.warn + '">' + esc(per.say) + '</div>' : '')   /* patch PAYREL */
     + (W._gcPayReview ? W._gcPayReview.periodNote(per, old) : '')   /* patch PAYREVIEW */
     + (open.length ? '<div data-adp-flags="' + open.length + '" style="' + C.warn + '">' + open.length + ' row' + (open.length === 1 ? '' : 's') + ' flagged. Fix the number or write a note on the row before marking Ready.</div>' : '')
     + '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;"><thead><tr><th style="' + C.th + '">On file</th><th style="' + C.th + '">Employee</th><th style="' + C.th + '">ADP file #</th>'
@@ -615,14 +623,14 @@ async function renderSubs(body){
   try { var foc = document.activeElement, fid = foc && body.contains(foc) && foc.getAttribute('data-srref'); if (fid) { TYPED[fid] = TYPED[fid] || {}; TYPED[fid].on = true; TYPED[fid].at = foc.selectionStart; } } catch (e) {}   /* patch RUNTYPE */
   body.innerHTML = (SR.msg ? '<div id="_srMsg" style="' + (SR.bad ? C.warn : C.ok) + '">' + esc(SR.msg) + '</div>' : '')
     + '<div style="' + C.card + '"><div style="' + C.h2 + '">🧾 Sub check run</div>'
-    + '<div style="' + C.sub + '">Subs are paid as vendors (1099) — never through ADP payroll and never on the ADP file. ' + (crs.cutoffDay === 3 ? 'In by Wednesday of a payroll week and approved by your project manager by Thursday: paid that Friday. Otherwise: the next payroll Friday.' : 'In by ' + DN[crs.cutoffDay] + ' of a payroll week and approved by the project manager by the day before payday: paid that payday. Otherwise: the next payday.') + '</div>'
+    + '<div style="' + C.sub + '">Subs are paid as vendors (1099) — never through ADP payroll and never on the ADP file. ' + (crs.cutoffDay === 3 ? 'In by the Wednesday before a payday and approved by your project manager by 2 PM the next day, Thursday: paid that payday. Paydays are the 1st and the 15th; when a payday is a Thursday, both by 2 PM that Wednesday. Otherwise: the next payday.' : 'In by ' + DN[crs.cutoffDay] + ' of a payroll week and approved by the project manager by the day before payday: paid that payday. Otherwise: the next payday.') + '</div>'
     + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;"><label style="font-size:11px;color:#6b7280;">Run date<br><select id="_srDate" data-gc-selfdraw="1" style="' + C.inp + '">'
-    + dates.map(function(d){ return '<option value="' + d.date + '"' + (d.date === SR.date ? ' selected' : '') + '>' + short(d.date) + ' ' + d.date + (d.kind === 'payroll' ? ' (payroll Friday)' : ' (set for a bill)') + '</option>'; }).join('') + '</select></label>'
-    + (isAdmin() ? '<label style="font-size:11px;color:#6b7280;">Cut-off day<br>' + daySel('_srCut', crs.cutoffDay) + '</label><label style="font-size:11px;color:#6b7280;">Pay day<br><span id="_srPay" title="Set in Payroll > Settings" style="display:inline-block;padding:7px 2px;font-size:13px;color:#1f2937;">Payroll Friday</span></label><button data-sr="saveRule" style="' + C.btn2 + '">Save rule</button>' : '')
+    + dates.map(function(d){ return '<option value="' + d.date + '"' + (d.date === SR.date ? ' selected' : '') + '>' + short(d.date) + ' ' + d.date + (d.kind === 'payroll' ? ' (payday)' : ' (set for a bill)') + '</option>'; }).join('') + '</select></label>'
+    + (isAdmin() ? '<label style="font-size:11px;color:#6b7280;">Cut-off day<br>' + daySel('_srCut', crs.cutoffDay) + '</label><label style="font-size:11px;color:#6b7280;">Pay day<br><span id="_srPay" title="Set in Payroll > Settings" style="display:inline-block;padding:7px 2px;font-size:13px;color:#1f2937;">The 1st and the 15th</span></label><button data-sr="saveRule" style="' + C.btn2 + '">Save rule</button>' : '')
     + '</div></div>'
     + '<div style="' + C.card + '" data-sr-run="' + esc(run.date) + '"><div style="' + C.h2 + '">' + run.lines.length + ' invoice' + (run.lines.length === 1 ? '' : 's') + ' · ' + money(run.total) + ' — pay ' + esc(run.date) + '</div>'
     + tbl(['Sub', 'Invoice', 'Entered', 'Schedule', 'Amount', 'Paid with'], run.lines.map(function(l){
-        return '<tr data-sr-line="' + esc(l.id) + '"><td style="' + C.td + '"><b>' + esc(l.sub) + '</b>' + (l.late ? ' <b style="color:#b45309;">late</b>' : '') + '</td><td style="' + C.td + '">' + esc(l.invNum || '—') + '</td><td style="' + C.td + '">' + esc(l.entered) + '</td><td style="' + C.td + '">' + esc(({ weekly: 'Payroll Fridays', payroll: 'Same as payroll', manual: 'Per invoice', terms: 'Its own terms' })[l.schedule] || l.schedule) + '</td>'
+        return '<tr data-sr-line="' + esc(l.id) + '"><td style="' + C.td + '"><b>' + esc(l.sub) + '</b>' + (l.late ? ' <b style="color:#b45309;">late</b>' : '') + '</td><td style="' + C.td + '">' + esc(l.invNum || '—') + '</td><td style="' + C.td + '">' + esc(l.entered) + '</td><td style="' + C.td + '">' + esc(({ weekly: 'Paydays', payroll: 'Same as payroll', manual: 'Per invoice', terms: 'Its own terms' })[l.schedule] || l.schedule) + '</td>'
           + '<td style="' + C.td + 'text-align:right;font-weight:700;">' + money(l.amt) + (l.part ? ppOf().box(l.part) : '') + '</td><td style="' + C.td + 'white-space:nowrap;"><select data-srvia="' + esc(l.id) + '" style="' + C.inp + '"><option value="check">Check #</option><option value="ach">ACH ref</option><option value="bank">Bank file ref</option></select><!-- MONEYREVIEW-B1 --> <input data-srref="' + esc(l.id) + '" placeholder="number / ref" style="' + C.inp + 'width:100px;"> <button data-sr="paid" data-id="' + esc(l.id) + '" style="' + C.btn + '">Mark paid</button>' + (W._gcOwnCheck ? ' ' + W._gcOwnCheck.button(l.id) : '') + '</td></tr>'; }).join(''))
     + '<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;"><button data-sr="csv" style="' + C.btn2 + '">Download list (CSV for checks)</button><button data-sr="bank" style="' + C.btn2 + '">🏦 Bank payment file (CSV)</button></div>'
     + '<div style="' + C.sub + 'margin-top:6px;">Bank payment file: the approved bills of this run only, one row per sub, for the bank\'s bulk payment / ACH upload. No sub bank details are kept in the CRM — the bank pays the payee it already has. Retainage held on a bill stays held.<!-- MONEYREVIEW-B2 --></div></div>'
@@ -630,7 +638,7 @@ async function renderSubs(body){
     + (run.held.some(function(l){ return !l.waits; }) ? '<div style="' + C.card + '"><div style="' + C.h2 + '">Held back</div>' + tbl(['Sub', 'Entered', 'Amount', 'Why'], run.held.filter(function(l){ return !l.waits; }).map(function(l){ return '<tr><td style="' + C.td + '">' + esc(l.sub) + '</td><td style="' + C.td + '">' + esc(l.entered) + '</td><td style="' + C.td + '">' + money(l.amt) + (l.part ? ppOf().box(l.part) : '') + '</td><td style="' + C.td + 'color:#b45309;">' + esc(l.why) + (l.davis ? ' <button data-db-stop="' + esc(l.id) + '" style="' + C.btn2 + '">What is missing</button>' : '') + '</td></tr>'; }).join('')) + '</div>' : '')
     + (SPR() && SPR().runRows ? SPR().runRows(SR.date, termsOf) : '')   /* patch PAYFULL: what is not on it and why; our own checks */
     + payNowCard(run, crs)
-    + '<div style="' + C.card + '"><div style="' + C.h2 + '">Pay schedule per sub</div><div style="' + C.sub + '">New subs are paid on payroll Fridays. Admin or office can change it.</div>'
+    + '<div style="' + C.card + '"><div style="' + C.h2 + '">Pay schedule per sub</div><div style="' + C.sub + '">New subs are paid on the paydays, the 1st and the 15th. Admin or office can change it.</div>'
     + tbl(['Sub', 'Schedule'], subs.map(function(su){ var nm = s(su.company || su.name), t0 = termsOf({ sub: nm, type: 'sub' }), sch = schedOfTerms(t0);
         return '<tr><td style="' + C.td + '">' + esc(nm) + '</td><td style="' + C.td + '"><select data-srsched="' + esc(nm) + '" data-was="' + esc(sch) + '" style="' + C.inp + '">' + Object.keys(SUB_SCHED).filter(function(o){ return o !== 'terms' || sch === 'terms'; }).map(function(o){ return '<option value="' + o + '"' + (o === sch ? ' selected' : '') + '>' + esc(o === 'terms' ? 'Its own terms (' + t0 + ')' : SUB_SCHED[o]) + '</option>'; }).join('') + '</select></td></tr>'; }).join(''))
     + '<button data-sr="saveSched" style="' + C.btn2 + 'margin-top:8px;">Save schedules</button></div>';

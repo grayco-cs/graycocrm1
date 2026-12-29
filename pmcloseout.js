@@ -339,11 +339,14 @@ try { new MutationObserver(function(){ if (D.querySelector('.gc-pj-co:empty')) p
 
 /* ── 3. payroll: the PM's job pay waits on the PM's closeout ── */
 /* the page's commission ledger (gc_commission_paid: { pid: { pm, amount, payDate } }) → the same gate as the core */
-function ledgerGate(who, from, to){
+function ledgerGate(who, from, to, payDate){
   var out = { removed: 0, added: 0, waiting: [], moved: [] }, w = low(who), led = {};
   try { led = JSON.parse(localStorage.getItem('gc_commission_paid') || '{}') || {}; } catch (e) {}
+  var Q = []; try { Q = JSON.parse(localStorage.getItem('gc_check_queue') || '[]') || []; } catch (e) {}
+  if (W._gcCommLedgerWin) { var lw = W._gcCommLedgerWin(from, to, payDate); from = lw.from; to = lw.to; }
   Object.keys(led).forEach(function(pid){
     var e = led[pid]; if (!e || low(e.pm || e.who) !== w) return;
+    if (CORE.commissionCheck && CORE.commissionCheck(pid, who, led, Q)) return;   /* patch PAYREL: it has its own commission check, so it is never payroll */
     var p = proj(pid); if (!p || low(CORE.pmNameOf(p)) !== w) return;   /* only the job's PM is gated */
     var d = ymd(e.payDate || e.at || e.date), amt = n2(e.amount != null ? e.amount : e.amt); if (!d || d < CORE.PM_GATE_START || !amt) return;
     var at = (CORE.payTurnInAt || CORE.pmCloseoutAt)(p), inWin = d >= ymd(from) && d <= ymd(to);
@@ -352,10 +355,10 @@ function ledgerGate(who, from, to){
   });
   return out;
 }
-function decorate(r, who, from, to){
+function decorate(r, who, from, to, payDate){
   if (!r || typeof r !== 'object') return r;
   if (r.source !== 'contract') {
-    var g = ledgerGate(who, from, to);
+    var g = ledgerGate(who, from, to, payDate);
     if (g.removed || g.added || g.waiting.length) {
       var earned = Math.max(0, n2(r.earned != null ? r.earned : r.total) - g.removed + g.added), paid = n2(r.alreadyOnACheck);
       r.earned = Math.round(earned * 100) / 100; r.total = Math.round(Math.max(0, earned - paid) * 100) / 100;
@@ -375,7 +378,7 @@ function decorate(r, who, from, to){
 }
 function wrapComm(){
   var cp = W._gcCommissionForPM; if (typeof cp !== 'function' || cp.__pmco) return;
-  var w = async function(who, from, to){ var r = await cp.apply(this, arguments); try { return decorate(r, who, from, to); } catch (e) { return r; } };
+  var w = async function(who, from, to, payDate){ var r = await cp.apply(this, arguments); try { return decorate(r, who, from, to, payDate); } catch (e) { return r; } };
   Object.keys(cp).forEach(function(k){ try { w[k] = cp[k]; } catch (e) {} });
   w.__pmco = true; w.__prOne = cp.__prOne; w.__noOwnerComm = cp.__noOwnerComm; W._gcCommissionForPM = w;
 }
