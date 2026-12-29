@@ -35,6 +35,9 @@ R = [
  ("    if (!goodLead(l) || (s(l.pid) && liveJob(l.pid)) || MK[l.id] || !inScope(l, c)) return false;", "    if (!goodLead(l) || (s(l.pid) && liveJob(l.pid)) || MK[l.id] || !inScope(l, c)) return false;\n    if (W._gcLeadFlow && (W._gcLeadFlow.jobGone(l) || W._gcLeadFlow.isProject(l))) return false;   /* LEADISJOB: its job was deleted / there is a job already */"),
  ("    if (SEEN.tried[l.id] || (s(l.pid) && liveJob(l.pid))) return;\n", "    if (SEEN.tried[l.id] || (s(l.pid) && liveJob(l.pid))) return;\n    if (W._gcLeadFlow && W._gcLeadFlow.jobGone(l)) return;   /* LEADISJOB */\n"),
  # the lead page
+ ('lead = !p && ctx.leadId ? leadById(ctx.leadId) : null;', 'lead = ctx.leadId ? leadById(ctx.leadId) : null;   /* LEADISJOB: the lead stays on the estimate when its project is there already */'),
+ ('s(k.st.pid) === s(pid) && s(k.st.leadId) === s(lid) ? k.st', 's(k.st.pid) === s(pid) && (s(pid) || s(k.st.leadId) === s(lid)) /* LEADISJOB */ ? k.st'),
+ ('<button type="button" class="b pri" data-d="convert">＋ Make it a project</button></div></section>\'', '\' + (function(j){ return \'<button type="button" class="b pri" data-d="convert"\' + (j ? \' data-lw-jobopen="\' + esc(j) + \'">◫ Open the job\' : \'>＋ Make it a project\'); })(W._gcLeadFlow && W._gcLeadFlow.project(l) ? s(W._gcLeadFlow.project(l).pid) : \'\') /* LEADISJOB */ + \'</button></div></section>\''),
  (" ln('Estimator', W._gcLeadFlow.estLine(l));", " ln('Project', W._gcLeadFlow.needLine(l)); ln('Estimator', W._gcLeadFlow.estLine(l));"),
 ]
 R = [(a, b) for a, b in R]

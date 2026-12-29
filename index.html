@@ -199845,7 +199845,7 @@ function drawerHtml0(l){
     + '<div class="row" style="margin-top:8px"><button type="button" class="b pri" data-d="portal" data-m="private">🔒 Save & open to invited subs (private)</button>'
     + ((adm || isEstimatorMe()) ? '<button type="button" class="b" data-d="portal" data-m="public">🌐 Make public to all subs</button>' : '') + '</div></section>'
     /* estimate / job */
-    + '<section><h4>📐 Estimate & job</h4><div class="row">' + (est ? '<button type="button" class="b" data-d="openest">Open estimate: ' + esc(s(est.name || est.title || 'estimate').slice(0, 40)) + '</button>' : '<span class="note">No estimate yet.</span>') + '<button type="button" class="b" data-d="estimates">📐 Estimates</button><button type="button" class="b" data-estin="upload" data-lead="' + esc(l.id) + '">📤 Upload estimate</button><button type="button" class="b" data-estin="draft" data-lead="' + esc(l.id) + '">✨ Draft estimate</button><button type="button" class="b" data-estin="measure" data-lead="' + esc(l.id) + '">📏 Measurements & notes</button><button type="button" class="b pri" data-d="convert">＋ Make it a project</button></div></section>'
+    + '<section><h4>📐 Estimate & job</h4><div class="row">' + (est ? '<button type="button" class="b" data-d="openest">Open estimate: ' + esc(s(est.name || est.title || 'estimate').slice(0, 40)) + '</button>' : '<span class="note">No estimate yet.</span>') + '<button type="button" class="b" data-d="estimates">📐 Estimates</button><button type="button" class="b" data-estin="upload" data-lead="' + esc(l.id) + '">📤 Upload estimate</button><button type="button" class="b" data-estin="draft" data-lead="' + esc(l.id) + '">✨ Draft estimate</button><button type="button" class="b" data-estin="measure" data-lead="' + esc(l.id) + '">📏 Measurements & notes</button>' + (function(j){ return '<button type="button" class="b pri" data-d="convert"' + (j ? ' data-lw-jobopen="' + esc(j) + '">◫ Open the job' : '>＋ Make it a project'); })(W._gcLeadFlow && W._gcLeadFlow.project(l) ? s(W._gcLeadFlow.project(l).pid) : '') /* LEADISJOB */ + '</button></div></section>'
     /* activity */
     + '<section><h4>🕘 Activity</h4><ul class="tl">' + (tl.length ? tl.slice(0, 40).map(function(h){ return '<li>' + (h.html || esc(h.t)) + (h.n > 1 ? ' <span class="gcl-xn" data-gcl-xn="' + h.n + '" title="The same line was saved ' + h.n + ' times — shown once" style="font:700 11px Arial;color:#475569;background:#e2e8f0;border-radius:8px;padding:0 6px">×' + h.n + '</span>' : '') /* PRIODUP */ + ' <i>' + (h.at ? esc(new Date(h.at).toLocaleString()) : '') + (h.by ? ' · ' + esc(h.by) : '') + '</i></li>'; }).join('') : '<li>Nothing yet.</li>') + '</ul></section>';
 }
@@ -319199,7 +319199,7 @@ function secOf(t){ return { trade: s(t.trade) || 'Scope of work', price: '', lin
 function trades(L){ return arr(L).map(function(x){ return s(x.trade); }).filter(function(t){ return t && !/^scope of work$/i.test(t); }).join(' / '); }
 function autoScope(){ var st = S.cur; if (!st || st.overview._scEdited) return; st.overview.scope = trades(st.sections); var x = D.getElementById('gc-qe-sc'); if (x) x.value = st.overview.scope; }   /* the short scope line follows the trades until the person types it */
 function fresh(ctx){
-  var p = proj(ctx.pid), lead = !p && ctx.leadId ? leadById(ctx.leadId) : null;
+  var p = proj(ctx.pid), lead = ctx.leadId ? leadById(ctx.leadId) : null;   /* LEADISJOB: the lead stays on the estimate when its project is there already */
   var jt = [p && p.type, p && p.jobType, p && p.name, lead && lead.type, lead && lead.service].map(s).join(' ');
   var guess = /roof|shingle/i.test(jt) ? (/paint|drywall|sheetrock/i.test(jt) ? 'q-roofpd' : 'q-roof') : /paint/i.test(jt) ? 'q-paint' : /drywall|sheetrock/i.test(jt) ? 'q-drywall' : 'q-blank';   /* the job's type picks the starter; the person can change it */
   var stx = starter(ctx.starter || guess) || starter('q-blank') || BUILT[BUILT.length - 1];
@@ -319487,7 +319487,7 @@ function status0(t){ var b = D.querySelector('#gc-qe [data-qe-msg]'); S.msg = [t
 /* not ready to be an estimate yet (no job or customer picked): kept on this device for the same person, and put back next time */
 var KEEP = 'gc_qe_keep';
 function keepHere(st){ try { if (!st) { localStorage.removeItem(KEEP); return; } if (!st.typed || st.id) return; var c = clone(st); c.busy = false; var v = JSON.stringify({ at: Date.now(), by: meName(), st: c }); if (v.length < 400000) localStorage.setItem(KEEP, v); } catch (e) {} }
-function keptHere(pid, lid){ try { var k = JSON.parse(localStorage.getItem(KEEP) || 'null'); return k && k.st && k.by === meName() && Date.now() - k.at < 14 * 864e5 && s(k.st.pid) === s(pid) && s(k.st.leadId) === s(lid) ? k.st : null; } catch (e) { return null; } }
+function keptHere(pid, lid){ try { var k = JSON.parse(localStorage.getItem(KEEP) || 'null'); return k && k.st && k.by === meName() && Date.now() - k.at < 14 * 864e5 && s(k.st.pid) === s(pid) && (s(pid) || s(k.st.leadId) === s(lid)) /* LEADISJOB */ ? k.st : null; } catch (e) { return null; } }
 W.addEventListener('pagehide', function(){ quiet(); }); D.addEventListener('visibilitychange', function(){ if (D.hidden) quiet(); });
 function onInput(ev){
   var t = ev.target, st = S.cur; if (!st || !t || !t.getAttribute) return;
