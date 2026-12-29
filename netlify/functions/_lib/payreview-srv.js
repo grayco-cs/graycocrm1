@@ -194,7 +194,7 @@ async function run(opts){
   const sc = PR.sched(obj(L0.payrollSettings)), per = opts.period || PR.draftDue(sc, c.ymd, c.hour, D.adjust);
   if (!per) return { skipped: 'not the morning after a cut-off', next: PR.periodContaining(sc, c.ymd, D.adjust).draftDay };
   const st = await D.store.get(STORE); st.drafts = obj(st.drafts);
-  if (!st.oldClockOks && (!st.drafts[per.id] || !st.drafts[per.id].card)) { try { const k = await oldOks(iso); st.oldClockOks = { at: iso, n: k }; await D.store.put(STORE, st); } catch (e) { return { skipped: 'the time clock could not be read, again in 15 minutes', period: per.id }; } }
+  if (!st.oldClockOks && (!st.drafts[per.id] || !st.drafts[per.id].card)) { try { const k = await oldOks(iso); st.oldClockOks = { at: iso, n: k }; await D.store.put(STORE, st); } catch (e) { st.oldClockTries = (Number(st.oldClockTries) || 0) + 1; if (st.oldClockTries < 8) { await D.store.put(STORE, st); return { skipped: 'the time clock could not be read, again in 15 minutes', period: per.id }; } } }   /* after 2 hours the draft is made all the same; those days ask for a clock-out */
   if (st.drafts[per.id] && st.drafts[per.id].card) return { skipped: 'draft already made', period: per.id };
   let L; try { L = await load(); } catch (e) { return { skipped: 'the time clock could not be read, again in 15 minutes', period: per.id }; }
   if (runExists(L.runs, per)) return { skipped: 'a run for ' + per.payday + ' is already there', period: per.id };

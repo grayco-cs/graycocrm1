@@ -6,6 +6,7 @@
     the register is read again soon when the payroll runs were not on the page yet;
   - the 8-week forecast: the estimate for a payday stays the same until the pay period is over, then the calculated run takes its place;
     the office's pay is only filled in when none was typed;
+  - a payroll run that changed is stamped when it is saved, so the other computers take it;
   - Payroll → a person's pay: what "Pay change takes effect" means; the hours window of a waiting check: its box and its message.
 Idempotent: a second run says "already patched"."""
 import os, sys
@@ -43,6 +44,10 @@ rep("    if(allPaid) return;\n    var est=st!=='approved';   /* patch PAYEXACT",
     "    if(allPaid) return;\n    if(r.auto===true && st==='draft' && day(r.to)>=t) return;   /* patch PAYEXACT2: the pay period still runs: the usual estimate stays until its hours are all in */\n    var est=st!=='approved';   /* patch PAYEXACT")
 rep("(p.payType!=='hourly' || Number(p.hourlyRate)!==20)){",
     '!(n2(p.hourlyRate)>0) && !(n2(p.annualSalary)>0) && !(n2(p.dayRate)>0)){   /* patch PAYEXACT2: only when no pay was typed; a pay somebody typed stays */')
+
+# ── a saved run ──
+rep('async function saveRuns(l){ await put(K_RUNS, l); }\n',
+    "/* patch PAYEXACT2: a run that changed is stamped, so every other computer takes it; an approved, paid or voided run never falls back to a waiting copy unless it was reopened */\nasync function saveRuns(l){\n  try{ var was=await get(K_RUNS), by={}, now=new Date().toISOString(), done=function(r){ return /^(approved|paid|void|voided)$/.test(String(r.status||'')); }, bare=function(r){ return JSON.stringify(Object.assign({}, r, { updatedAt:0 })); };\n    if(Array.isArray(l)){ (Array.isArray(was)?was:[]).forEach(function(r){ if(r && r.id!=null) by[r.id]=r; });\n      l.forEach(function(r, i){ if(!r || r.id==null) return; var o=by[r.id]; if(!o){ if(!r.updatedAt) r.updatedAt=now; return; }\n        if(done(o) && /^(draft|pending)?$/.test(String(r.status||'')) && String(r.reopenedForEdit||'')<=String(o.reopenedForEdit||'')){ l[i]=o; return; }\n        var a=String(o.updatedAt||''); if(bare(r)===bare(o) || String(r.updatedAt||'')>a) return;\n        r.updatedAt = now>a ? now : new Date(Date.parse(a)+1).toISOString(); }); }\n  }catch(e){}\n  await put(K_RUNS, l); }\n")
 
 # ── words ──
 rep('title="Leave blank to change the pay now. With a date, pay periods that end before it keep the old pay and tax type."', 'title="Leave blank: every day not paid yet gets the new pay. With a date, the days before it keep the old pay. Weeks already paid stay as they were paid."')
