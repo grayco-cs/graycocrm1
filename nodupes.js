@@ -150,6 +150,10 @@ function applyMerge(a){
   if (!G.live(keep)) return { ok: false, note: 'the record to keep is archived' };
   var kind = s(d.kind) || G.kindOf(lk, keep), j1 = s(keep.pid || keep.projectId || keep.jobId), j2 = s(dup.pid || dup.projectId || dup.jobId);
   if (/^(document|photo)$/.test(kind) && j1 && j2 && j1 !== j2) return { ok: false, note: 'on two different jobs: each job keeps its own' };   /* owner 12/21: the same file on two jobs is not a duplicate */
+  if (kind === 'lead' && !d.byPerson) {   /* patch LEADDUP: looked at again with today's rule; two projects are never joined, whatever waits on the list */
+    var L0 = arr(io.get()), p0 = G.leadPair(keep, dup, G.sharedOf(L0)), auto = d.auto || /^duplicate guard/i.test(s(a.approvedBy));
+    if (p0.v === 'two' || (auto && !G.leadSure(keep, dup, L0))) return { ok: true, note: 'not the same lead: both stay' };
+  }
   var m = G.merge(kind, keep, dup, { by: s(a.approvedBy) || 'Duplicate guard', why: s(d.why) || 'duplicate' });
   if (!m.ok) return { ok: false, note: m.reason };
   try {

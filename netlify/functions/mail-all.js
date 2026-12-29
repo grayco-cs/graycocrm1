@@ -214,6 +214,7 @@ exports.handler = async function(event){
       if (op === 'thread') { const rows = await G.thread(box, id); return J(200, { ok: true, rows }, C); }
       const g = await G.full(box, id);
       await X.logAccess(who.email, g.row);
+      const PL = require('./_lib/mailopen.js').plain; if (g.body) ['html', 'text'].forEach(k => { if (typeof g.body[k] === 'string') g.body[k] = PL(g.body[k]); });   /* patch MAILOPEN: somebody's own e-mail button is for that person only */
       return J(200, { ok: true, row: g.row, body: g.body, gmail: 'https://mail.google.com/mail/?authuser=' + encodeURIComponent(box) + '#all/' + encodeURIComponent(g.row.thread || id) }, C);
     }
     return J(400, { ok: false, error: 'Bad request.' }, C);

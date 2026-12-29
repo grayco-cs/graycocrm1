@@ -69,7 +69,7 @@ async function queue(body, who, deps){
   const C = G(), Q = (deps && deps.queueApproval) || D.core().queueApproval;
   const pairs = arr(body && body.pairs).slice(0, 10), nd = await notDup(), out = { queued: 0, skipped: 0 };
   for (const p of pairs) {
-    const kind = s(p.kind); if (twoJobs(kind, p.differs)) { out.skipped++; continue; } if (!C.KIND_LISTS[kind] || !p.a || !p.b || !s(p.a.id) || !s(p.b.id)) { out.skipped++; continue; }
+    const kind = s(p.kind); if (kind === 'lead' /* patch LEADDUP: decided by the rule, never a card (an old open page still asks) */ || twoJobs(kind, p.differs)) { out.skipped++; continue; } if (!C.KIND_LISTS[kind] || !p.a || !p.b || !s(p.a.id) || !s(p.b.id)) { out.skipped++; continue; }
     const pk = C.pairKey(kind, p.a, p.b);
     if (nd[pk]) { out.skipped++; continue; }
     const card = cardFor({ kind: kind, a: slim(kind, p.a), b: slim(kind, p.b), same: arr0(p.same).map(s).slice(0, 8), differs: arr0(p.differs).map(s).slice(0, 8), pairKey: pk, listKey: s(p.listKey), money: +p.money || 0 });
@@ -91,11 +91,16 @@ async function onRejected(item, me){
 }
 
 /* ── server create paths ── */
-/* a lead about to be filed: an exact copy of an OPEN lead (same phone / e-mail, no other address or name, or the same lead id) → fold the
+/* a lead about to be filed: the same OPEN lead (dupes-core.js 3b: a bid by its project, a homeowner by phone / e-mail and address or person) → fold the
    touch onto it. → the lead it is, or null */
 function guardLead(list, rec){
   const f = G().findDup('lead', rec, arr(list).filter(function(x){ return !x.dismissed && s(x.status) !== 'dismissed'; }), {});
   return f.outcome === 'exact' ? f.rec : null;
+}
+/* patch LEADDUP: something says they ARE two leads (another project, bid number, address, city) → fn(x) */
+function leadApart(list, rec){
+  let C, sh; try { C = G(); sh = C.sharedOf(arr(list)); } catch (e) { return function(){ return false; }; }
+  return function(x){ try { return C.leadPair(x, rec, sh).apart === true; } catch (e) { return false; } };
 }
 /* every time the same person reaches us again (a call, an LSA message, a form …) the lead keeps the touch: leadExtra.touches */
 function touch(x, rec, at, how){
@@ -137,23 +142,81 @@ function photoDup(list, rec){
   return f.outcome === 'exact' ? f.rec : null;
 }
 
+/* ── patch LEADDUP: the cards about leads that already wait ("Leads 181") ──
+   Each pair is looked at again with today's rule (dupes-core.js 3b): surely the same → joined by itself like an exact copy; anything else → both
+   stay. Either way the card is ARCHIVED with the reason (never deleted), the pair that is two leads is remembered, and nobody is told. An
+   automatic join still waiting on gc_srv_apply that the rule no longer backs is closed too. Each list is written once, however many cards. */
+const TIDY = 'GrayCo (tidy)';
+function mergeRec(C, m, iso){
+  const pk = C.pairKey(m.kind, m.keepId, m.dupId);
+  return { id: 'apply_dupx_' + C.h32(pk) + '_' + C.h32('x' + pk), card: '', op: 'dup_merge', target: m.dupId, pid: '', status: 'approved', approvedBy: WHO + ' — exact copy (same ' + m.same.join(', ') + ')', approvedAt: iso, createdAt: iso,
+    data: { kind: m.kind, listKey: m.listKey, dupListKey: m.dupListKey, keepId: m.keepId, dupId: m.dupId, pairKey: pk, why: 'exact duplicate — same ' + m.same.join(', '), auto: true } };
+}
+async function tidyLeads(opts){
+  opts = opts || {};
+  const C = G(), core = D.core(), iso = new Date(D.now()).toISOString(), AQ = core.AQ_KEY || 'gc_approval_queue', out = { ok: true, cards: 0, joined: 0, two: 0, unsure: 0, gone: 0, stopped: 0 };
+  const isCard = function(x){ return !!x && x.status === 'waiting' && x.kind === 'dup_review' && s(((x.meta || {}).dup || {}).kind) === 'lead'; };
+  const isWait = function(x){ return !!x && x.op === 'dup_merge' && x.status === 'approved' && s((x.data || {}).kind) === 'lead'; };
+  const aq = await core.kvListRead(AQ), ap = await core.kvListRead(APPLY_KEY), cards = (aq ? aq.list : []).filter(isCard), waits = (ap ? ap.list : []).filter(isWait);
+  if (!cards.length && !waits.length) return out;
+  let leads = opts.leads; if (!leads) { try { leads = (await core.kvRead(['leads'])).leads; } catch (e) { leads = null; } }
+  leads = arr(leads); if (!leads.length) return Object.assign(out, { ok: false, error: 'the leads could not be read' });
+  const by = {}, nd = await notDup(), o = { shared: C.sharedOf(leads), notDup: nd }; leads.forEach(function(l){ by[s(l.id)] = l; });
+  const look = function(x, y){
+    const a = by[s(x)], b = by[s(y)]; if (!a || !b || !C.live(a) || !C.live(b)) return { v: 'gone' };
+    if (C.leadSure(a, b, leads, o)) return { v: 'same', a: a, b: b, same: C.compare('lead', a, b, o).same };
+    return { v: C.leadPair(a, b, o.shared).v === 'two' ? 'two' : 'maybe', a: a, b: b };
+  };
+  const why = {}, joins = [], remember = [];
+  cards.forEach(function(x){
+    const d = x.meta.dup, r = look(d.aId, d.bId); let w = 'Not a duplicate, closed by itself: two leads, both stay.';
+    if (r.v === 'gone') { out.gone++; w = 'Closed by itself: only one of the two leads is still open.'; }
+    else if (r.v === 'same') { const k = C.keeperOf(r.a, r.b); out.joined++; joins.push({ kind: 'lead', listKey: 'leads', dupListKey: 'leads', keepId: s(k[0].id), dupId: s(k[1].id), same: r.same }); w = 'The same lead: joined by itself (same ' + r.same.join(', ') + ').'; }
+    else if (r.v === 'two') { out.two++; remember.push({ pairKey: C.pairKey('lead', d.aId, d.bId), kind: 'lead', a: s(d.aId), b: s(d.bId), by: TIDY, at: iso, card: s(x.id) }); }
+    else { out.unsure++; w = 'Not a duplicate, closed by itself: not sure they are one lead, both stay.'; }
+    why[s(x.id)] = w;
+  });
+  const stop = {}; waits.forEach(function(x){ const d = x.data || {}, auto = d.auto === true || s(x.approvedBy).indexOf(WHO) === 0, r = look(d.keepId, d.dupId); if (r.v === 'two' || (auto && r.v === 'maybe')) stop[s(x.id)] = 1; });
+  /* 1. the joins (first: a card closes only when its join is on the list), and the joins that are not one */
+  const recs = joins.map(function(m){ return mergeRec(C, m, iso); }), ids = {}; recs.forEach(function(x){ ids[x.id] = 1; });
+  if (recs.length || Object.keys(stop).length) {
+    let fresh = [];
+    const r = await core.kvListUpdate(APPLY_KEY, function(l){
+      const have = {}; let ch = false; out.stopped = 0; l.forEach(function(x){ have[s(x.id)] = 1; if (stop[s(x.id)] && isWait(x)) { x.status = 'done'; x.doneAt = iso; x.doneBy = TIDY; x.result = { ok: true, note: 'not the same lead: both stay' }; ch = true; out.stopped++; } });
+      fresh = recs.filter(function(x){ const n = !have[x.id]; have[x.id] = 1; return n; }); if (!fresh.length && !ch) return null;
+      let l2 = l.concat(fresh); if (l2.length > 500) { let over = l2.length - 500; l2 = l2.filter(function(x){ if (over > 0 && /^(done|failed)$/.test(s(x.status))) { over--; return false; } return true; }); }   /* a change that still waits is never pushed off the list */
+      return { list: l2, check: function(l3){ return fresh.every(function(x){ return l3.some(function(y){ return s(y.id) === x.id; }); }); } };
+    });
+    if (r && r.ok === false) return Object.assign(out, { ok: false, error: 'the joins could not be recorded' });
+    if (fresh.length) { try { await core.kvListUpdate(LOG_KEY, function(l){ return { list: l.concat(fresh.map(function(x){ return { at: iso, kind: 'lead', keepId: x.data.keepId, dupId: x.data.dupId, same: joins.filter(function(j){ return j.dupId === x.data.dupId && j.keepId === x.data.keepId; })[0].same, by: WHO }; })).slice(-1000) }; }); } catch (e) {} }
+  }
+  /* 2. the pairs that are two leads */
+  if (remember.length) await core.kvListUpdate(NOT_KEY, function(l){ const have = {}; l.forEach(function(x){ have[s(x.pairKey)] = 1; }); const add = remember.filter(function(x){ const n = !have[x.pairKey]; have[x.pairKey] = 1; return n; }); return add.length ? { list: l.concat(add).slice(-5000), check: function(){ return true; } } : null; });
+  /* 3. the cards */
+  if (cards.length) {
+    const mine = function(y){ return isCard(y) && !!why[s(y.id)]; };
+    const r = await core.kvListUpdate(AQ, function(l){ out.cards = l.filter(mine).length; if (!out.cards) return null;
+      l.forEach(function(y){ if (!mine(y)) return; y.status = 'archived'; y.archivedAt = iso; y.archivedBy = TIDY; y.why = why[s(y.id)]; y.updatedAt = iso; });
+      return { list: l, check: function(l2){ return !l2.some(mine); } }; });
+    if (r && r.ok === false) out.ok = false;
+  }
+  return out;
+}
+
 /* ── the nightly sweep (dupes-scheduled.js) ── */
 async function run(opts){
   opts = opts || {};
   const C = G(), core = D.core(), now = D.now(), iso = new Date(now).toISOString(), res = { at: iso, merges: 0, cards: 0, skipped: 0 };
   const data = Object.assign({}, await core.crmData(true));
   try { Object.assign(data, await core.kvRead(['expenses', 'gc_supplier_pos', 'projectPayments'])); } catch (e) {}
+  try { res.leads = await tidyLeads({ leads: data.leads }); } catch (e) { res.leads = { ok: false, error: s(e && e.message || e).slice(0, 120) }; }   /* patch LEADDUP */
   const nd = await notDup();
   const aq = await core.kvListRead(core.AQ_KEY || 'gc_approval_queue'), carded = {};
   (aq ? aq.list : []).forEach(function(x){ const d = x && x.meta && x.meta.dup; if (d && s(d.pairKey)) carded[s(d.pairKey)] = 1; });
   const sw = C.sweep(data, { notDup: nd, carded: carded, cap: opts.cap == null ? CAP : opts.cap });
   /* exact → already-approved merges for the CRM page (each pair once: a fixed id) */
   if (sw.merges.length) {
-    const recs = sw.merges.slice(0, 200).map(function(m){
-      const pk = C.pairKey(m.kind, m.keepId, m.dupId);
-      return { id: 'apply_dupx_' + C.h32(pk) + '_' + C.h32('x' + pk), card: '', op: 'dup_merge', target: m.dupId, pid: '', status: 'approved', approvedBy: WHO + ' — exact copy (same ' + m.same.join(', ') + ')', approvedAt: iso, createdAt: iso,
-        data: { kind: m.kind, listKey: m.listKey, dupListKey: m.dupListKey, keepId: m.keepId, dupId: m.dupId, pairKey: pk, why: 'exact duplicate — same ' + m.same.join(', '), auto: true } };
-    });
+    const recs = sw.merges.slice(0, 200).map(function(m){ return mergeRec(C, m, iso); });
     const r = await core.kvListUpdate(APPLY_KEY, function(l){
       const have = {}; l.forEach(function(x){ have[s(x.id)] = 1; });
       const add = recs.filter(function(x){ return !have[x.id]; }); res.merges = add.length;
@@ -171,4 +234,4 @@ async function run(opts){
   return res;
 }
 
-module.exports = { handles, queue, onApproved, onRejected, notDup, cardFor, cardId, guardLead, foldLead, touch, guardAdd, photoDup, run, D, NOT_KEY, LOG_KEY, CAP };
+module.exports = { handles, queue, onApproved, onRejected, notDup, cardFor, cardId, guardLead, leadApart, tidyLeads, foldLead, touch, guardAdd, photoDup, run, D, NOT_KEY, LOG_KEY, CAP };

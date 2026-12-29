@@ -17,7 +17,7 @@
 const C = require('./mkt-content.js'), SC = require('./soc-content.js'), HOL = require('./holpost.js'), L = require('./dailypost-lib.js');
 const DAYS_AHEAD = 14, GAP_DAYS = 60, KEEP_TOUCHED = 30;
 const LOGO = 'https://crm.grayco-cs.com/grayco-logo.jpg';
-const LAST = { E: 'Water, fire or storm emergency? We answer 24/7: (901) 582-8255', O: 'Questions? Call our office at (901) 585-0944.' };   /* E: word for word the line of the holiday posts */
+const PN = require('./mktphone.js'), LAST = { E: PN.EMERG, O: PN.NORMAL };   /* E: word for word the line of the holiday posts */
 const SVC = { roofing: ['roofing'], storm: ['roofing', 'restoration'], water: ['restoration'], fire: ['restoration'], remodel: ['remodel'], commercial: ['commercial'], home: ['remodel', 'roofing'], team: ['remodel', 'roofing', 'commercial'] };
 function s(v){ return v == null ? '' : String(v).trim(); }
 function arr(v){ return Array.isArray(v) ? v : []; }
@@ -32,7 +32,7 @@ function idOf(day){ return 'dp_' + day; }
 
 /* the words, checked. Our own two phone lines are taken out before the "no phone numbers" rule reads it. */
 function wordsProblems(text, ctx){
-  const t = s(text).replace(LAST.E, '').replace(LAST.O, '');
+  const t = PN.noNumbers(s(text).replace(LAST.E, '').replace(LAST.O, ''));
   return MP().truthProblems(t, ctx || {}).concat(SC.postProblems({ caption: s(text), jobAddresses: arr((ctx || {}).addresses), names: arr((ctx || {}).names), nameOk: !!(ctx || {}).nameOk }).map(function(p){ return p.l; }));
 }
 function tipText(r){ return [r[4], LAST[r[5]] || '', '#GrayCo #MidSouth ' + r[6]].filter(Boolean).join('\n\n'); }

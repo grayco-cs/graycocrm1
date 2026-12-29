@@ -289,6 +289,7 @@ function ideaFor(slot, cands, doc, inp, ctx){
     else { const t = C.tipFor(month, usedIds(doc, 'tipId')); idea.tip = t.t; rec.tipId = t.id; }
   }
   if (type === 'seasonal') idea.season = SC.SEASON[month];
+  { const about = SC.subjectIdea(idea); if (about !== idea) { idea.sub = about.sub; if (svc !== 'restoration') rec.socSub = about.sub; } }   /* patch MKTNUMS: a burst-pipe tip is a water post, whatever day of the mix it fell on */
   if (type === 'team') {
     const team = M()._recs(doc, 'media').filter(function(m){ return m.type === 'team' && s(m.ref); }).sort(function(a, b){ return s(a.lastUsed) < s(b.lastUsed) ? -1 : 1; })[0];
     if (team) { rec.photoRef = team.ref; rec.mediaId = team.id; idea.photos = 1; idea.team = s(team.people); }

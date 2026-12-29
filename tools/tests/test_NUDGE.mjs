@@ -80,7 +80,7 @@ ok('the admin sees "➕ To-Do for someone"', await Adm.ev(() => !!document.query
 const G = await computer('gary', { build });
 await signIn(G, GZ, 12000); await leadsReady(G); await sleep(4000);
 await G.ev(() => window._setView('todo')); await sleep(5000);
-let gt = await G.ev(() => { const rows = [...document.querySelectorAll('.td2-row[data-k]')].filter(r => /Zedd Kitchen Remodel/.test(r.textContent)); return rows.map(r => ({ t: r.innerText.replace(/\s+/g, ' '), act: (r.querySelector('.td2-act') || {}).textContent || '' })); });
+let gt = await G.ev(() => { const rows = [...document.querySelectorAll('.td2-row[data-k]')].filter(r => /Zedd Kitchen Remodel/.test(r.textContent)); return rows.map(r => ({ t: r.innerText.replace(/\s+/g, ' '), act: (((r.querySelector('.td2-act') || {}).dataset || {}).l || (r.querySelector('.td2-act') || {}).textContent) || '' })); });
 ok('Gary\'s To-Do has the nudge: "Call the customer — Zedd Kitchen Remodel", from Wesley, 2 reminders, Open lead', gt.length === 1 && /Call the customer — Zedd Kitchen Remodel/.test(gt[0].t) && /from Wesley/.test(gt[0].t) && /2 reminders/.test(gt[0].t) && gt[0].act === 'Open lead', gt);
 let card = await G.ev(() => { const c = document.getElementById('gcn-card'); return c ? c.innerText.replace(/\s+/g, ' ') : ''; });
 ok('…and the in-app notice: "📌 Follow-up from Wesley (×2)"', /Follow-up from Wesley \(×2\)/.test(card) && /Zedd Kitchen Remodel/.test(card), card);
@@ -127,7 +127,7 @@ ok('the office\'s "Given by me": open, to Gary', /Order the Zedd tile samples/.t
 /* Gary gets it (his next pull), checks it off */
 await G.page().reload(); await sleep(3000); await leadsReady(G); await sleep(4000);
 await G.ev(() => window._setView('todo')); await sleep(5000);
-gt = await G.ev(() => [...document.querySelectorAll('.td2-row[data-k]')].filter(r => /Order the Zedd tile samples/.test(r.textContent)).map(r => ({ k: r.getAttribute('data-k'), t: r.innerText.replace(/\s+/g, ' '), act: (r.querySelector('.td2-act') || {}).textContent || '' })));
+gt = await G.ev(() => [...document.querySelectorAll('.td2-row[data-k]')].filter(r => /Order the Zedd tile samples/.test(r.textContent)).map(r => ({ k: r.getAttribute('data-k'), t: r.innerText.replace(/\s+/g, ' '), act: (((r.querySelector('.td2-act') || {}).dataset || {}).l || (r.querySelector('.td2-act') || {}).textContent) || '' })));
 ok('Gary\'s To-Do: "Order the Zedd tile samples" from the office, on the job, Open job', gt.length === 1 && /from (GrayCo|Office)/.test(gt[0].t) && gt[0].act === 'Open job', gt);
 card = await G.ev(() => { const c = document.getElementById('gcn-card'); return c ? c.innerText.replace(/\s+/g, ' ') : ''; });
 ok('…the notice: "📋 New To-Do from" the office', /New To-Do from (GrayCo|Office)/.test(card), card);

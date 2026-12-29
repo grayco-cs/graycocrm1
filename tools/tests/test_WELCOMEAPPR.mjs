@@ -8,7 +8,7 @@
 //      it (an admin or the office may — owner answer 12/15); from Jan 1 the normal rules again.
 //   A9 a new customer's job reaching estimating / a staff "Send welcome" → a welcome card too (not for keyed-in jobs or known customers).
 //   A10 item 4: another customer card approved in data-entry mode is "✅ Approved — held until Jan 1 (data-entry mode)", never "sent";
-//      it never goes (owner 12/24: nothing from before January 4 is sent): kept with the reason, one list for the office.
+//      it never goes (owner 12/24: nothing from before January 8 is sent): kept with the reason, one list for the office.
 //   B  page (desktop 1440 + phone 390): the 👷 PM panel on a portal job (not on a job whose customer never signed in, not for a
 //      superintendent), its quick actions open the existing tools, the To-Do nudge, the ✅ Approvals row shows the job + message, fits 390.
 // Failure details never print a customer's phone or e-mail.
@@ -92,10 +92,10 @@ C.queueApproval && await C.queueApproval({ id: 'appr_other_1', kind: 'payment_re
 r = await appr('good-admin', 'approve', 'appr_other_1');
 ok(mailsTo(NORA).length === 0, 'an admin approving another customer card (payment reminder) still reaches nobody in data-entry mode (skipped by the pause)', r.data && (r.data.error || r.status));
 const o1 = card('appr_other_1');
-ok(r.status === 200 && r.data.held === true && r.data.sent === false && o1.status === 'scheduled' && o1.pauseHeld === true && o1.heldSay === '✅ Approved, but not sent: messages to customers start January 4 and nothing from before goes out. Send it again then if it is still needed' && !o1.sentAt, 'item 4: it is NOT marked sent, and the words say so', o1 && { st: o1.status, held: o1.pauseHeld, say: o1.heldSay, data: r.data });
-ok(o1 && o1.releaseAt === new Date(P.ENDS_AT).toISOString() && /but not sent: messages to customers start January 4/.test(JSON.stringify(o1.log || [])), 'it waits for the end of data-entry mode (logged on the card)', o1 && o1.releaseAt);
+ok(r.status === 200 && r.data.held === true && r.data.sent === false && o1.status === 'scheduled' && o1.pauseHeld === true && o1.heldSay === '✅ Approved, but not sent: messages to customers start January 8 and nothing from before goes out. Send it again then if it is still needed' && !o1.sentAt, 'item 4: it is NOT marked sent, and the words say so', o1 && { st: o1.status, held: o1.pauseHeld, say: o1.heldSay, data: r.data });
+ok(o1 && o1.releaseAt === new Date(P.ENDS_AT).toISOString() && /but not sent: messages to customers start January 8/.test(JSON.stringify(o1.log || [])), 'it waits for the end of data-entry mode (logged on the card)', o1 && o1.releaseAt);
 r = await appr('good-admin', 'approve', 'appr_other_1');
-ok(r.status === 409 && /but not sent: messages to customers start January 4/.test(JSON.stringify(r.data)), 'a second tap says it is already approved and held', r.data);
+ok(r.status === 409 && /but not sent: messages to customers start January 8/.test(JSON.stringify(r.data)), 'a second tap says it is already approved and held', r.data);
 let rel = await C.releaseScheduled({});
 ok(rel.sent === 0 && card('appr_other_1').status === 'scheduled' && mailsTo(NORA).length === 0, 'a release run while data-entry mode is still on sends nothing', rel);
 
@@ -171,22 +171,22 @@ ok(r.data.scheduled === true && card('appr_other_3').status === 'scheduled' && !
 W.setAt('2026-12-18T15:05:00Z');
 rel = await C.releaseScheduled({});
 ok(rel.held === 1 && rel.sent === 0 && card('appr_other_3').status === 'scheduled' && card('appr_other_3').pauseHeld === true && mailsTo(NORA).length === 2, 'at 7 AM, still in data-entry mode → kept, not "sent"', rel);
-/* owner 12/24: nothing that waited before January 4 ever goes; it is kept with the reason, the office gets one list */
+/* owner 12/24: nothing that waited before January 8 ever goes; it is kept with the reason, the office gets one list */
 W.newOnly(true); const before4 = W.RESEND.filter(m => !/@grayco-cs\.com/.test(JSON.stringify(m.to))).length, KEEP = JSON.stringify([W.KV, W.TABLES]);
-W.setAt('2027-01-04T14:30:00Z'); P.reset();   /* 8:30 AM Central, Monday January 4 */
-ok(await P.isPaused({ fresh: true }), 'data-entry mode is still on at 8:30 AM on January 4');
+W.setAt('2027-01-08T14:30:00Z'); P.reset();   /* 8:30 AM Central, Friday January 8 */
+ok(await P.isPaused({ fresh: true }), 'data-entry mode is still on at 8:30 AM on January 8');
 await C.releaseScheduled({}); ok(mailsTo(NORA).length === 2, 'nothing goes at 8:30 AM');
-for (const at of ['2027-01-04T15:05:00Z', '2027-01-04T15:20:00Z', '2027-01-04T18:00:00Z', '2027-01-05T15:05:00Z', '2027-01-06T15:05:00Z']) { W.setAt(at); W.resetCaches(); P.reset(); rel = await C.releaseScheduled({}); }
-ok(!(await P.isPaused({ fresh: true })), 'data-entry mode ended by itself on January 4, 9 AM');
-ok(W.RESEND.filter(m => !/@grayco-cs\.com/.test(JSON.stringify(m.to))).length === before4, 'what was approved and waiting goes to nobody: 0 e-mails on January 4, 5 and 6', mailsTo(NORA).map(m => m.subject));
-ok(['appr_other_1', 'appr_other_2', 'appr_other_3'].every(id => card(id) && card(id).status === 'expired') && /from before January 4/.test(card('appr_other_1').note) && /from before January 4/.test(card('appr_other_3').note), 'the cards are kept with the reason (never deleted)', ['appr_other_1', 'appr_other_2', 'appr_other_3'].map(id => card(id) && [card(id).status, card(id).note]));
+for (const at of ['2027-01-08T15:05:00Z', '2027-01-08T15:20:00Z', '2027-01-08T18:00:00Z', '2027-01-12T15:05:00Z', '2027-01-13T15:05:00Z']) { W.setAt(at); W.resetCaches(); P.reset(); rel = await C.releaseScheduled({}); }
+ok(!(await P.isPaused({ fresh: true })), 'data-entry mode ended by itself on January 8, 9 AM');
+ok(W.RESEND.filter(m => !/@grayco-cs\.com/.test(JSON.stringify(m.to))).length === before4, 'what was approved and waiting goes to nobody: 0 e-mails on January 8, 12 and 13', mailsTo(NORA).map(m => m.subject));
+ok(['appr_other_1', 'appr_other_2', 'appr_other_3'].every(id => card(id) && card(id).status === 'expired') && /from before January 8/.test(card('appr_other_1').note) && /from before January 8/.test(card('appr_other_3').note), 'the cards are kept with the reason (never deleted)', ['appr_other_1', 'appr_other_2', 'appr_other_3'].map(id => card(id) && [card(id).status, card(id).note]));
 { const l = (W.get('gc_office_tasks') || []).filter(x => /before_jan4/.test(x.id)); ok(l.length === 1 && /Payment reminder|Newman Kitchen/.test(JSON.stringify(l[0])), 'the office gets ONE list', l); }
 { const b = JSON.parse(KEEP); Object.assign(W.KV, b[0]); Object.assign(W.TABLES, b[1]); } W.resetCaches(); W.newOnly(false);
 W.setAt('2026-12-16T16:00:00Z'); P.reset();
 
-console.log('A8 from January 4: the normal rules');
-W.setAt('2027-01-05T16:00:00Z'); P.reset();
-ok(GL.welcomeApprOn() === false, 'the exception is off from January 4');
+console.log('A8 from January 8: the normal rules');
+W.setAt('2027-01-12T16:00:00Z'); P.reset();
+ok(GL.welcomeApprOn() === false, 'the exception is off from January 8');
 const late = await CQ.run('customer', () => P.shouldSkip('https://api.resend.com/emails', { method: 'POST', body: JSON.stringify({ to: [NORA] }) }), { welcomeAppr: 'x' });
 ok(P.welcomeApprPass() === false, 'the data-entry-mode pass never applies from Jan 1');
 void late;

@@ -105,7 +105,7 @@ function compact(c){
     var t = txt(d);
     if (!who && /^Needs (an admin|PM)/.test(t)) { who = d; d.classList.add('gc-as-who'); return; }
     if (!say && /f1f5f9|241, 245, 249/.test(d.getAttribute('style') || '')) { say = d; return; }
-    if (/^Last try:|^✏️/.test(t)) d.classList.add('gc-as-keep');
+    if (/^Last try:|^✏️/.test(t) || (x.kind === 'dup_review' && /^For the office/.test(t))) d.classList.add('gc-as-keep');   /* patch TODOOPEN: a duplicate card names both jobs */
   });
   var kindL = sub ? txt(sub).split(' · ')[0] : s(x.kind).replace(/_/g, ' ');
   /* badges: one line */

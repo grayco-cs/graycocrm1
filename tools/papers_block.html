@@ -104,7 +104,7 @@ function basic(p, x){
 }
 /* the paper is on an older job and is not one it keeps */
 function dropped(p, x){ return !!(x && older(p) && !turnedOn(p) && !basic(p, x) && !required(x) && !x.xr); }
-function itemState(p, x){ return dropped(p, x) ? { done: true, na: true, older: true, txt: 'Not needed (older job)' } : null; }
+function itemState(p, x){ if (dropped(p, x)) return { done: true, na: true, older: true, txt: 'Not needed (older job)' }; var L = W._gcTodoLess; return L && !L.fits(p, x) ? { done: true, na: true, older: true, txt: 'Not for this kind of job' } : null; }   /* patch TODOLESS */
 
 /* ── 2 · routing: the PM first, then the office, then the admins ── */
 function live(p){ return !!p && !p.deleted && !p.archived && !GONE.test(s(p.status)) && !(older(p) && FINISHED.test(s(p.status))); }
@@ -125,7 +125,8 @@ function fieldModel(){
     var mine = isPM(p);
     if (!mine && !adm && !off) return;
     toSend(p).forEach(function(z){
-      var t = tier(p, z);
+      var t = tier(p, z), TL = W._gcTodoLess;
+      if (TL && !TL.mustPaper(p, z.x) && !(mine && !TL.rider(z.x) && W._gcTodoExtras && W._gcTodoExtras.on('papers'))) return;   /* patch TODOLESS: suggested papers only for the person who wants them */
       if (mine) out.push({ p: p, x: z.x, d: z.d, t: t });
       else if (adm && t >= 2) out.push({ p: p, x: z.x, d: z.d, t: t, esc: 'admin' });
       else if (off && t >= 1) out.push({ p: p, x: z.x, d: z.d, t: t, esc: 'office' });
@@ -141,17 +142,25 @@ function wanted(){
     if (!live(p) || p.importedHistory || legacy(p)) return;   /* an older job: no To-Dos (its basics are in its PM's Needs you) */
     if (!off && !isPM(p)) return;
     toSend(p).forEach(function(z){
+      if (W._gcTodoLess && !W._gcTodoLess.mustPaper(p, z.x)) return;   /* patch TODOLESS: a suggested paper is no To-Do, for nobody, and never goes up to the office */
       var d = day(z.d && z.d.date); if (!d) return;
       var n = Math.round((Date.parse(d + 'T12:00:00Z') - Date.parse(t0 + 'T12:00:00Z')) / 864e5);
       if (n > 3) return;
       var job = s(p.name || p.client || p.id), lab = s(z.x.label).split(' — ')[0], req = required(z.x), past = n < 0;
-      var when = (req ? 'required by ' : 'suggested by ') + nice(d) + (past ? ' — not sent yet' : '');
-      want['EPAHUD_' + p.id + '_' + z.x.k] = { p: p, assignee: s(p.pm) || 'Office', prio: past && req ? 'high' : 'med', label: '📑 ' + job + ': ' + lab + ' — ' + when, note: s(z.x.label) + '\n' + s(z.d.txt) + (z.d.cite ? ' (' + z.d.cite + ')' : '') + '\n' + (req ? 'Required — the job waits for it.' : 'Suggested — send it if it fits this job, or mark it N/A.') + '\nJob → 📑 Paperwork → 📤 Send… (or GrayCo Field → Needs you).' };
+      var when = (req ? 'required by ' : 'due ') + nice(d) + (past ? ' — not sent yet' : '');
+      want['EPAHUD_' + p.id + '_' + z.x.k] = { p: p, assignee: s(p.pm) || 'Office', prio: past && req ? 'high' : 'med', label: '📑 ' + job + ': ' + lab + ' — ' + when, note: s(z.x.label) + '\n' + s(z.d.txt) + (z.d.cite ? ' (' + z.d.cite + ')' : '') + '\n' + (req ? 'Required — the job waits for it.' : 'The rule asks for it on this job. Mark it N/A if it does not fit.') + '\nJob → 📑 Paperwork → 📤 Send… (or GrayCo Field → Needs you).' };
       var tr = tier(p, z);
+      if (tr >= 1) delete want['EPAHUD_' + p.id + '_' + z.x.k];   /* patch TODOLESS: one row per paper, for the one whose turn it is */
       if (tr >= 1) want['EPAHUD_ESC_' + p.id + '_' + z.x.k] = { p: p, assignee: 'Office', prio: req ? 'high' : 'med', label: '📑 ' + job + ': ' + lab + ' — not sent ' + bdAfter(d, t0) + ' business days after ' + nice(d) + ' — PM ' + (s(p.pm) || 'not set') + (tr >= 2 ? ' (office + admins)' : ' (office)'), note: s(z.x.label) + '\nSuggested by ' + nice(d) + ' — ' + s(z.d.txt) + (z.d.cite ? ' (' + z.d.cite + ')' : '') + '. The PM has it first; not sent ' + ESC_OFFICE_BD + '+ business days → the office' + (legacy(p) ? ' (an older job: it does not go up to the admins).' : paused() ? ' (⏸ data-entry mode: it does not go up to the admins).' : '; ' + ESC_ADMIN_BD + '+ → the admins.') };
     });
   });
   return want;
+}
+/* patch TODOLESS: the papers a person may send on his own jobs (his own screen, when he turned them on) */
+function suggested(){
+  var L = W._gcTodoLess, out = []; if (!L || superRole()) return out;
+  projects().forEach(function(p){ if (!live(p) || p.importedHistory || legacy(p) || L.isOver(p) || !isPM(p)) return; toSend(p).forEach(function(z){ if (!L.mustPaper(p, z.x) && !L.rider(z.x) && s(z.x.doc) !== 'gcb_contract') out.push({ p: p, x: z.x, d: z.d }); }); });
+  return out;
 }
 /* why EPAHUD's sweep closes a To-Do it no longer wants (the To-Do is kept, ticked, with this reason) */
 function closeWhy(t){
@@ -160,6 +169,7 @@ function closeWhy(t){
   try { x = (arr(obj(p.jobDocs).items).length ? arr(p.jobDocs.items) : arr(JD().want(p).items)).find(function(y){ return y && y.k === k; }) || null; } catch (e) {}
   if (x && dropped(p, x)) return 'not needed (older job) — only the basics are suggested on jobs from before ' + nice(OLDER_BEFORE) + '/' + OLDER_BEFORE.slice(0, 4);
   if (!live(p)) return 'the job is finished / closed';
+  if (x && W._gcTodoLess && !W._gcTodoLess.mustPaper(p, x)) return W._gcTodoLess.WHY;   /* patch TODOLESS */
   if (x && toSend(p).some(function(z){ return z.x && z.x.k === k; })) return 'not escalated — the PM has it first (papers rule ' + nice(OLDER_BEFORE) + ')';
   return '';
 }
@@ -303,7 +313,7 @@ function state(){
   var M = fieldModel();
   return { today: today(), olderBefore: OLDER_BEFORE, escOffice: ESC_OFFICE_BD, escAdmin: ESC_ADMIN_BD, jobs: P.length, older: o, paused: paused(), role: admin() ? 'admin' : officeRole() ? 'office' : 'staff', needsYou: M.length, mine: M.filter(function(z){ return !z.esc; }).length, office: M.filter(function(z){ return z.esc === 'office'; }).length, admin: M.filter(function(z){ return z.esc === 'admin'; }).length };
 }
-W._gcPapers = { older: older, basic: basic, dropped: dropped, required: required, itemState: itemState, fieldModel: fieldModel, wanted: wanted, tier: tier, bdAfter: bdAfter, rowDue: rowDue, head: head,
+W._gcPapers = { suggested: suggested, meName: myName, older: older, basic: basic, dropped: dropped, required: required, itemState: itemState, fieldModel: fieldModel, wanted: wanted, tier: tier, bdAfter: bdAfter, rowDue: rowDue, head: head,
   closeWhy: closeWhy, turnOn: turnOn, todoDrop: todoDrop, autoRec: autoRec, colOf: colOf, colSet: colSet, selBox: selBox, selAll: selAll, bar: bar, sel: SEL, olderBar: olderBar, live: live, state: state, OLDER_BEFORE: OLDER_BEFORE, ESC_OFFICE_BD: ESC_OFFICE_BD, ESC_ADMIN_BD: ESC_ADMIN_BD };
 try { console.log('[GC] 📑 papers: older jobs keep the basics · suggested · PM → office → admins (patch PAPERS) — _gcPapers'); } catch (e) {}
 })(window);

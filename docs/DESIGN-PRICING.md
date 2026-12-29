@@ -124,7 +124,7 @@ One room, at most ten short questions; nothing else is pushed. The first room is
 
 **On a lead:** "Price needed: 3 items" on the lead of a website design, the same questions there, a low and a high each. What is typed is kept for every next design. The lead's count is asked from the cloud once, when somebody who may see prices opens that lead.
 
-**The To-Do** "Go over design prices (about 10 minutes)": Admins, from January 4, 2027, until the first room is answered or an Admin closes it.
+**The To-Do** "Go over design prices (about 10 minutes)": Admins, from January 8, 2027, until the first room is answered or an Admin closes it.
 
 ## Pictures of the products
 

@@ -31,6 +31,7 @@ const MKT_KINDS = { mkt_campaign: 'campaigns', social_post: 'posts', mkt_neighbo
 function stKey(coll){ return coll === 'roofevents' ? 'remindStatus' : coll === 'giveaways' ? 'notifyStatus' : 'status'; }   /* an event keeps its own open / closed status */
 function mkt2(){ return require('./mkt2.js'); }
 function soc(){ return require('./soc.js'); }   /* patch SOC */
+const PN = require('./mktphone.js');   /* patch MKTNUMS: 585 = the office in business hours, 582 = texts and emergencies */
 function SC(){ return require('./soc-content.js'); }
 function TT(){ return require('./mkttrends.js'); }   /* patch MKTTRENDS */
 function PC(){ return require('./postcal.js'); }   /* patch POSTCAL */
@@ -172,6 +173,7 @@ function campaignVars(rec, c){
   return v;
 }
 function campaignBodyFor(rec, c){
+  rec = PN.fixCampaign(rec);   /* patch MKTNUMS */
   const v = campaignVars(rec, c);
   if (rec.approvedHtml) return { subject: C.fill(rec.subject, v), html: C.emailShell({ bodyHtml: C.fill(rec.approvedHtml, v) }) };
   return { subject: C.fill(rec.subject, v), html: C.campaignHtml(rec, v) };
@@ -203,6 +205,36 @@ async function postCard(kind, rec, doc, projects, retryCard, lax){
   return { title: title, to: to, subject: subject, html: html, meta: meta, flags: flags };
 }
 function PO(){ return require('./mktpost.js'); }   /* patch MKTEITHER: the one set of rules for marketing posts */
+/* patch MKTNUMS: what is not out yet gets the right phone numbers and the page of its subject by itself: the drafts, the posts waiting for a yes, the
+   approved ones. Only the phone sentence and the link change; a person's own words stay; no new card. A post that is out is never touched. */
+function numbersPlan(doc, coll, id){
+  const out = [], add = function(c, r, x){ if (x !== r) out.push([c, r.id]); };
+  const only = !coll ? null : coll === 'socweeks' ? arr((get(doc, 'socweeks', id) || {}).postIds) : [id];
+  if (!coll || coll === 'posts' || coll === 'socweeks') recs(doc, 'posts').forEach(function(p){ if ((!only || only.indexOf(p.id) >= 0) && PN.openPost(p)) add('posts', p, PN.fixPost(p)); });
+  if (!coll || coll === 'campaigns') recs(doc, 'campaigns').forEach(function(c){ if ((!only || c.id === id) && /^(|draft|waiting|approved)$/.test(s(c.status))) add('campaigns', c, PN.fixCampaign(c)); });
+  return out;
+}
+function numbersPut(d, plan){ return plan.map(function(x){ const r = get(d, x[0], x[1]); if (!r || (x[0] === 'posts' && !PN.openPost(r))) return null; Object.assign(r, x[0] === 'posts' ? PN.fixPost(r) : PN.fixCampaign(r)); return x; }).filter(Boolean); }
+async function numbersIn(doc, coll, id){ const plan = numbersPlan(doc, coll, id); if (!plan.length) return doc; const w = await update(function(d){ return numbersPut(d, plan); }); return w.ok ? w.doc : doc; }
+/* every 15 minutes: the records, and the words on the cards that already wait on ✅ Approvals (the same card, the same id) */
+async function numbersSweep(doc){
+  doc = await numbersIn(doc);
+  let q = []; try { q = arr((await kvRow(AQ_KEY)).v); } catch (e) { return doc; }
+  const post = PO().isPost, off = function(x){ return !post(x) && PN.fixCard(x) !== x; };
+  if (q.some(off)) await require('../portal.js')._core.kvListUpdate(AQ_KEY, function(l){ let n = 0; arr(l).forEach(function(x){ if (!off(x)) return; const f = PN.fixCard(x); x.html = f.html; if (f.text) x.text = f.text; x.updatedAt = nowIso(); n++; }); return n ? { list: l } : null; });
+  /* patch POSTCARDS: the card of a post shows its record (meta.view), and a yes is compared with it: it is made new from the record, not patched */
+  if (q.some(function(x){ return x && x.status === 'waiting' && post(x); })) { await PO().freshen(); doc = await readDoc(); }
+  return doc;
+}
+/* the words a person changed on a card made before patch POSTCARDS (the e-mail window kept them on the card only) → the record. A card with a view
+   has them in the record already: its text is a list of all networks, never a caption */
+function takeEdit(rec, item){
+  if (!rec || !item || !item.editedAt || !s(item.text) || (item.meta || {}).view || s(item.kind) === 'soc_week') return false;
+  const was = s(rec.caption), now = s(item.text); if (was === now) return false; rec.caption = now;
+  if (rec.versions) { rec.versions = Object.assign({}, rec.versions); Object.keys(rec.versions).forEach(function(n){ const v = rec.versions[n]; if (v && typeof v.caption === 'string' && (n === 'facebook' || s(v.caption) === was)) rec.versions[n] = Object.assign({}, v, { caption: now }); }); }
+  return true;
+}
+
 /* ── 1. onto the approvals list (called by portal.js op "queue") ── */
 async function queueForApproval(body, who, core){
   const kind = s(body.kind), coll = MKT_KINDS[kind], id = s(body.recId);
@@ -211,7 +243,7 @@ async function queueForApproval(body, who, core){
   const role = roleOf(who, data);
   if (role === 'marketing' && !(SC().CONTENT_KINDS[kind] || kind === 'mkt_event' || kind === 'mkt_page' || kind === 'mkt_outreach' || kind === 'mkt_experiment' || kind === 'mkt_feature')) return { status: 403, out: { ok: false, error: 'The Marketing Manager profile cannot send that for approval.' } };   /* patch MM */
   if (role === 'staff' && !body.system) return { status: 403, out: { ok: false, error: 'Only the office or an admin can send marketing for approval.' } };
-  const doc = await readDoc(); const rec0 = get(doc, coll, id), rec = rec0 ? Object.assign({}, rec0, { reviewLink: s(cfg(doc).reviewLink) }) : null;
+  const doc = await numbersIn(await readDoc(), coll, id); const rec0 = get(doc, coll, id), rec = rec0 ? Object.assign({}, rec0, { reviewLink: s(cfg(doc).reviewLink) }) : null;
   if (!rec) return { status: 404, out: { ok: false, retry: true, error: 'That draft is not in the cloud yet — try again in a few seconds.' } };
   if (/^(waiting|approved|sending|sent|posting|posted|applied|paid)$/.test(s(rec[stKey(coll)])) && !body.again) return { status: 200, out: { ok: true, already: rec[stKey(coll)], id: rec.apprId } };
   if (kind === 'social_post' && s(rec.socWeek)) { const wk = get(doc, 'socweeks', s(rec.socWeek)); if (wk && s(wk.status) === 'waiting' && arr(wk.postIds).indexOf(id) >= 0) return { status: 200, out: { ok: true, already: 'waiting', id: wk.apprId, week: true } }; }   /* patch POSTCARDS: it is on the card of its week, not on a second one */
@@ -289,7 +321,9 @@ async function onApproved(item){
     if (/^edited:/.test(s(rec.apprId))) { edited = true; return null; }   /* patch MKTFIX: changed after it was sent for approval (_lib/mm.js) */
     if (coll === 'posts' && /^(posting|posted)$/.test(s(rec.status))) return null;   /* patch MKTEITHER: the same yes heard twice: it is on its way or out already */
     rec[stKey(coll)] = 'approved'; rec.approvedBy = s(last.by) || 'admin'; rec.approvedEmail = s(last.email); rec.approvedAt = nowIso(); rec.apprId = s(item.id);
+    if (coll === 'posts') takeEdit(rec, item);   /* patch MKTNUMS: the words a person changed on an older card go out too */
     if (coll === 'campaigns' && item.editedAt) { rec.subject = s(item.subject) || rec.subject; rec.approvedHtml = String(item.html || ''); }
+    if (coll === 'posts') { if (PN.openPost(rec)) Object.assign(rec, PN.fixPost(rec)); } else if (coll === 'campaigns') Object.assign(rec, PN.fixCampaign(rec));   /* patch MKTNUMS */
     if (coll === 'posts' && !rec.scheduleAt) rec.scheduleAt = nowIso();
     if (coll === 'posts' && rec.cal) {   /* patch POSTCAL: a retry forgets only what failed; a yes that came after the post's time gets the next good time */
       if (s(item.kind) === 'mkt_postretry') { const res = Object.assign({}, rec.results || {}); Object.keys(res).forEach(function(n){ if (!(res[n] && (res[n].ok || res[n].notLinked))) delete res[n]; }); rec.results = res; }
@@ -297,6 +331,7 @@ async function onApproved(item){
       else PC().late(d, rec, nowFn());
     }
     const ch = [[coll, id]];
+    if (coll === 'socweeks') numbersPut(d, numbersPlan(d, 'socweeks', id));   /* patch MKTNUMS (its posts are stamped just below) */
     if (coll === 'socweeks') soc().afterWeekApproved(d, rec, { by: last.by, email: last.email, apprId: item.id }).forEach(function(x){ ch.push(x); });   /* patch SOC */
     if (/admin/.test(low(last.role)) && SC().CONTENT_KINDS[item.kind]) {   /* patch SOC: an admin approved this kind of draft → a known template for stage 3 */
       const posts = coll === 'socweeks' ? arr(rec.postIds).map(function(x){ return get(d, 'posts', x); }).filter(Boolean) : [];
@@ -360,7 +395,7 @@ async function sendCampaign(rec, deadline){
     if (nowFn() > deadline) { more = true; break; }
     const b = campaignBodyFor(mine, c);
     const res = await news().sendNews({ to: c.email, subject: b.subject, html: b.html });
-    L[c.email] = { st: res.skipped ? (/before January/.test(s(res.skipped)) ? 'portal only (customer from before January 4)' : 'unsubscribed') : (res.ok ? 'sent' : 'failed'), at: nowIso(), err: res.ok ? '' : s(res.error || res.status) };
+    L[c.email] = { st: res.skipped ? (/before January/.test(s(res.skipped)) ? 'portal only (customer from before ' + require('./startday.js').LABEL + ')' : 'unsubscribed') : (res.ok ? 'sent' : 'failed'), at: nowIso(), err: res.ok ? '' : s(res.error || res.status) };
     n++;
     if (n % 10 === 0) { try { await kvPut(LOG_KEY, log); } catch (e) {} }
     await sleep(+process.env.MKT_SEND_GAP_MS || 250);
@@ -372,6 +407,7 @@ async function sendCampaign(rec, deadline){
   return { sent: n, more: more, stats: stats };
 }
 async function publishPost(rec){
+  rec = PN.fixPost(rec);   /* patch MKTNUMS: the last look before it goes out */
   const st = await soc().status();   /* patch SOC: + TikTok / LinkedIn */
   const cal = PC().dueNets(rec, nowFn());   /* patch POSTCAL: a calendar post goes to each network at that network's own time */
   const want = cal || arr(rec.networks);
@@ -396,9 +432,10 @@ async function publishPost(rec){
     return { manual: true };
   }
   const claim = 'p' + crypto.randomBytes(5).toString('hex');
-  const c1 = await update(function(d){ const r = get(d, 'posts', rec.id); if (!r || r.status !== 'approved') return null; r.status = 'posting'; r.claim = claim; r.claimAt = nowIso(); r.tried = want.filter(function(n){ return st[n] && !(r.results && r.results[n] && r.results[n].ok); }); return [['posts', r.id]]; });
-  const mine = get(c1.doc, 'posts', rec.id);
+  const c1 = await update(function(d){ const r = get(d, 'posts', rec.id); if (!r || r.status !== 'approved') return null; if (PN.openPost(r)) Object.assign(r, PN.fixPost(r)); /* patch MKTNUMS */ r.status = 'posting'; r.claim = claim; r.claimAt = nowIso(); r.tried = want.filter(function(n){ return st[n] && !(r.results && r.results[n] && r.results[n].ok); }); return [['posts', r.id]]; });
+  let mine = get(c1.doc, 'posts', rec.id);
   if (!mine || mine.claim !== claim) return { skipped: 'busy' };
+  mine = PN.fixPost(mine);
   const img = mine.photoRef ? await signRef(mine.photoRef, 3600) : '';
   const imgs = arr(mine.photoRefs).length > 1 ? (await Promise.all(arr(mine.photoRefs).slice(0, 10).map(function(r){ return signRef(r, 3600); }))).filter(Boolean) : [];   /* patch MKTPLAN: a photo set */
   const noPic = !mine.photoRef && !mine.videoRef;   /* patch SOC: a platform connected since its Ready-to-post pack posts now; one that needs a picture waits for the pack */
@@ -479,6 +516,7 @@ async function runDue(o){
   try { out.passed = await soc().sweepPassed(doc); } catch (e) { out.passedError = s(e && e.message); }   /* patch MKTCONNECT: a week that is over leaves Approvals; an old post never goes out late */
   try { out.back = await backToPeople(doc); } catch (e) { out.backError = s(e && e.message); }   /* patch MKTEITHER */
   if (out.passed !== 0 || out.back) doc = await readDoc();
+  try { doc = await numbersSweep(doc); } catch (e) { out.numbersError = s(e && e.message); }   /* patch MKTNUMS */
   const now = nowFn();
   for (const p of recs(doc, 'posts')) {
     if (nowFn() > deadline) break;
@@ -617,7 +655,7 @@ async function refreshInsights(){
 module.exports = { FEATURE_KEY: FEATURE_KEY, featureLog: featureLog, kvRow: kvRow, KEY: KEY, LOG_KEY: LOG_KEY, MKT_KINDS: MKT_KINDS, isMktKind: function(k){ return !!MKT_KINDS[s(k)]; },
   queueForApproval: queueForApproval, onApproved: onApproved, onRejected: onRejected, reconcile: reconcile, runDue: runDue, autopilot: autopilot,
   approveReply: approveReply, refreshInsights: refreshInsights, audienceFor: audienceFor, readDoc: readDoc, update: update, crmData: crmData, roleOf: roleOf, signRef: signRef,
-  kvPut: kvPut, postCard: postCard, postNow: postNow,   /* patch MKTEITHER */
-  reviewReplyDraft: reviewReplyDraft, publishPost: publishPost, _recs: recs, _get: get, _put: put, _rid: rid, _cfg: cfg,   /* patch SOC */
+  kvPut: kvPut, postCard: postCard, postNow: postNow, numbersIn: numbersIn, takeEdit: takeEdit,   /* patch MKTEITHER */
+  reviewReplyDraft: reviewReplyDraft, publishPost: publishPost, numbersSweep: numbersSweep, _recs: recs, _get: get, _put: put, _rid: rid, _cfg: cfg,   /* patch SOC */
   autoCfg: autoCfg, planOn: planOn, autoState: autoState,   /* patch MKTCONNECT */
   _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; } };

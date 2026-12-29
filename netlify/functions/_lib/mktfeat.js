@@ -116,8 +116,8 @@ function pickPair(list){
   return { before: before, after: after };
 }
 function baCaption(svc, city){
-  const B = C().BRAND;
-  return '✨ Before & after: ' + (SVC_WORDS[svc] || 'a home project') + ' in ' + city + '. From the first look to the final walk-through — thank you for trusting GrayCo. 🏡\n\nFree estimates: ' + B.phone + '\n\n' + (B.hashtags || '#GrayCo');
+  const B = C().BRAND, PN = require('./mktphone.js');
+  return '✨ Before & after: ' + (SVC_WORDS[svc] || 'a home project') + ' in ' + city + '. From the first look to the final walk-through — thank you for trusting GrayCo. 🏡\n\nEstimates are free. ' + (/^(water|fire|storm)$/.test(svc) ? PN.EMERG : PN.NORMAL) + '\n\n' + (B.hashtags || '#GrayCo');
 }
 function baPostId(pid){ return 'post_ba_' + hash('ba|' + pid); }
 /* what each finished job can get: { pid, status: 'ready' | 'drafted' | 'no-ok' | 'photos', pair } */

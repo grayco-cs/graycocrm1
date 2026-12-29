@@ -74,7 +74,7 @@ ok(r.ok && D.length === want.length && D.every((p, i) => p.forDay === want[i] &&
 ok(D.every(p => p.status === 'draft' && !p.scheduleAt && !p.apprId) && q().length === cards0 && !outs().length, 'they are drafts only: no card on ✅ Approvals, nothing posted');
 ok(D.every(p => (p.photoRef && !p.needsPicture) || (!p.photoRef && p.needsPicture === true)) && D.some(p => p.photoRef), 'each has a picture, or says it needs one', D.map(p => p.photoRef));
 ok(new Set(D.map(p => p.caption)).size === D.length && new Set(D.map(p => p.topic)).size >= 5 && D.every(p => p.testimonialId || p.caption.length > 250), 'all different, at least five kinds, real detail', D.map(p => p.topic));
-ok(D.every(p => !/585-0944[^]*24\/7|24\/7[^\n]*585/.test(p.caption)) && D.some(p => /We answer 24\/7: \(901\) 582-8255/.test(p.caption)), '"we answer 24/7" is only ever the 582 number');
+ok(D.every(p => !/585-0944[^]*24\/7|24\/7[^\n]*585/.test(p.caption)) && D.some(p => /Emergency\? Call or text \(901\) 582-8255, day or night/.test(p.caption)), 'day or night is only ever the 582 number');   /* patch MKTNUMS: the owner's new wording */
 r = await DP.make({ now: NOW }); ok(r.made === 0 && Object.values(posts()).filter(p => p.daily).length === D.length, 'a second run makes nothing new', r);
 at('2026-12-24T16:30:00Z'); r = await DP.make({ now: NOW }); ok(r.made === 1 && r.away === 1 && post('dp_2026-12-23').status === 'expired' && !post('dp_2026-12-23').caption && post('dp_2027-01-06'), 'next day: one new, yesterday\'s unused one is put away (kept, not deleted)', r);
 const st = await MM.settings && 1; ok(st && !JSON.stringify(q()).includes('dp_'), 'still no card for them');

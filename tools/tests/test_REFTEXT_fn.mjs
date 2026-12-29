@@ -74,11 +74,11 @@ await part('A4 limits', async () => {
   world('2027-01-12T18:00:00Z'); await put('gc_ref_texts', []); fresh(); const RX = require(path.join(W.FNDIR, '_lib', 'reftext.js')), two = await Promise.all(['Ann Example', 'Ben Example'].map((n, i) => RX.send({ pre: { go: true, ph: '9015550192' }, member: { id: 'MX' + i, name: n }, friend: { name: 'Shared Friend' }, leadId: 'LX' + i, referralId: 'RX' + i })));
   ok(SMS.length === 1 && two.filter(x => x.sent).length === 1 && (await kv('gc_ref_texts')).length === 1, 'two customers enter the same friend at the same moment: one text', { two, n: SMS.length });
 });
-await part('A5 before January 4', async () => {
-  world('2026-12-29T18:00:00Z', true); r = await sign({ action: 'view' }); ok(r.data.refer && r.data.refer.on === false && r.data.refer.from === 'January 4' && !r.data.refer.tpl, 'the card may not promise a text', r.data.refer);
+await part('A5 before January 8', async () => {
+  world('2026-12-29T18:00:00Z', true); r = await sign({ action: 'view' }); ok(r.data.refer && r.data.refer.on === false && r.data.refer.from === 'January 8' && !r.data.refer.tpl, 'the card may not promise a text', r.data.refer);
   r = await refer({ name: 'Dee December', phone: '901-555-0192' }); ok(r.data.ok && r.data.text === '' && !SMS.length && await leadOf('Dee December') && !(await kv('gc_ref_texts')).length, 'the lead, nothing waiting', r.data);
-  W.put('gc_automation_pause', { on: false }); for (const d of ['04', '05', '06']) for (let i = 0; i < 6; i++) await run('2027-01-' + d + 'T' + (15 + i) + ':05:00Z'); r = await refer({ name: 'Dee December', phone: '901-555-0192' });
-  ok(!SMS.length && r.data.text === '', 'January 4 and after: no text for them, also when added again', SMS); r = await sign({ action: 'view' }); ok(r.data.refer.on === true, 'the card changes by itself');
+  W.put('gc_automation_pause', { on: false }); for (const d of ['08', '11', '12']) for (let i = 0; i < 6; i++) await run('2027-01-' + d + 'T' + (15 + i) + ':05:00Z'); r = await refer({ name: 'Dee December', phone: '901-555-0192' });
+  ok(!SMS.length && r.data.text === '', 'January 8 and after: no text for them, also when added again', SMS); r = await sign({ action: 'view' }); ok(r.data.refer.on === true, 'the card changes by itself');
   const t = L('_lib/reftext.js').state; await put(L('_lib/stafftext.js').KEY, { modes: { c_friend_text: 'off' } }); fresh(); ok((await t('Pat Sample')).on === false, 'the owner can switch it off in the list of messages');
 });
 
@@ -96,7 +96,7 @@ await part('B1 certain: on the balance by itself, once', async () => {
   await hired(); await Promise.all([R.sweep({}), R.sweep({}), R.sweep({})]); fresh(); await R.sweep({});
   ok(await bal() === 400, '$400 for a $30,000 job, once, with several runs at the same time', await bal()); ok(!cards().length, 'no Approvals card', cards());
   const t = todo('refauto_'); ok(t.length === 1 && t[0].label === '🎁 Credit added by itself: $400 for ' + S.customer.name && t[0].kind === 'ref_autocredit' && t[0].ledgerId && (t[0].assignees || []).length && t[0].assignees.every(e => /admin/.test(e)), 'one line, for the admins', t);
-  ok(!W.RESEND.some(m => JSON.stringify(m.to).includes(S.customer.email)), 'a customer from before January 4: no e-mail by itself (the guards stay)', W.RESEND.map(m => m.to));
+  ok(!W.RESEND.some(m => JSON.stringify(m.to).includes(S.customer.email)), 'a customer from before January 8: no e-mail by itself (the guards stay)', W.RESEND.map(m => m.to));
   const h = await W.handlerCall('portal', { action: 'referral', op: 'state' }, { 'x-portal-token': S.link }); ok(h.data.balance === 400 && /Credit earned/.test(JSON.stringify(h.data.referrals)), 'they see it in the portal', h.data);
   await C.queueApproval({ id: 'OLD', kind: 'refcredit', jobName: 'x', to: '', subject: 'x', html: 'x', attachments: [], meta: { memberId: 'M1', referralId: 'RR1', referredName: 'Fay Friend', amount: 400 } }); x = await R.onApproved({ id: 'OLD', kind: 'refcredit', meta: { memberId: 'M1', referralId: 'RR1', amount: 400 }, approvals: [] }); ok(!x.ok && await bal() === 400, 'an old card for the same referral adds nothing', x);
   x = await act('pm', 'takeback', { ledgerId: t[0].ledgerId }); ok(x.status === 403 && await bal() === 400, 'a PM cannot take it back', x.status);

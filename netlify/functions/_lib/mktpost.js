@@ -122,6 +122,8 @@ async function heldSay(item, nextMs){
   return 'Approved. ' + (own.length ? 'The first posts ' : 'It posts ') + d + ' after 7 AM. ' + (own.length ? 'The rest go out ' + names(own.map(whenL)) + '. ' : '') + 'Nothing is posted from 7 PM to 7 AM.';
 }
 
+/* patch MKTNUMS: the records behind a card with the right phone sentence and link, before anybody's yes is compared with what he saw */
+async function fixed(item){ const m = (item && item.meta) || {}; return M().numbersIn(await M().readDoc(), isWeek(item) ? 'socweeks' : 'posts', s(m.recId)); }
 function isWeek(x){ return s(x && x.kind) === 'soc_week'; }
 /* the records behind a card */
 function recsOf(doc, item){ const m = (item && item.meta) || {}, id = s(m.recId); if (s(item && item.kind) === 'soc_week') { const w = M()._get(doc, 'socweeks', id); return arr(w && w.postIds).map(function(x){ return M()._get(doc, 'posts', x); }).filter(Boolean); } const p = M()._get(doc, 'posts', id); return p ? [p] : []; }
@@ -171,6 +173,7 @@ async function edit(item, b, me){
     } else { ch.caption = t; ch.versions = null; }
   }
   if (!Object.keys(ch).length) return bad('Nothing to change.', 400);
+  if (b.text != null) { const o = Object.assign({}, rec, ch); if (!o.versions) delete o.versions; const f = require('./mktphone.js').fixPost(o); if (f !== o) { ch.caption = f.caption; if (f.versions) ch.versions = f.versions; if (f.link) ch.link = f.link; } }   /* patch MKTNUMS: the card shows the phone sentence as it goes out */
   let late = false;
   const w = await M().update(function(d){ const r = M()._get(d, 'posts', rec.id); late = false; if (!r || !/^(draft|waiting|failed|rejected)$/.test(s(r.status) || 'draft')) { late = true; return null; } Object.assign(r, ch); if (!r.versions) delete r.versions; r.touched = true; r.postEditedBy = s(me.by); r.postEditedAt = iso(); delete r.calPrev; return [['posts', rec.id]]; });
   if (late) return bad('Someone just decided this one. Look again.'); if (!w.ok) return bad('Busy. Try again in a moment.', 503);
@@ -190,7 +193,7 @@ function put(x, c){ x.html = c.html; x.text = s(c.html).replace(/<br\s*\/?>/gi, 
    week posts at its time (the 15-minute job), and one whose time has passed gets the next open time first. */
 async function decideOne(item, op, b, me){
   const bad = function(e, st, more){ return { status: st || 409, out: Object.assign({ ok: false, error: e }, more || {}) }; }; if (!isWeek(item)) return bad('This card has one post. Use its own button.', 400);
-  const doc = await M().readDoc(), rec = recsOf(doc, item).find(function(p){ return s(p.id) === s(b.postId); }); if (!rec) return bad('That post is not there any more.', 404);
+  const doc = await fixed(item), rec = recsOf(doc, item).find(function(p){ return s(p.id) === s(b.postId); }); if (!rec) return bad('That post is not there any more.', 404);
   const st0 = stateOf(rec), again = async function(e){ return bad(e, 409, { changed: true, item: await show(item) }); };
   if (op !== 'putback' && st0) return again(st0 === 'out' ? 'This one was left out already.' : 'This one is approved already.');
   if (op === 'putback' && !st0) return again('This one still waits.');
@@ -225,7 +228,7 @@ async function stopped(item){ const doc = await M().readDoc(), l = recsOf(doc, i
 /* right before a yes: is the record still what the card shows, and what this person has on the screen (seen)? If not, the card is made new and
    he looks again → { item } (the new card); null = nothing changed */
 async function changed(item, seen){
-  const doc = await M().readDoc(), l = recsOf(doc, item), m = item.meta || {}; if (!l.length || s(item.status) !== 'waiting') return null;
+  const doc = await fixed(item), l = recsOf(doc, item), m = item.meta || {}; if (!l.length || s(item.status) !== 'waiting') return null;
   const now = sig(l), card = s((m.view || {}).sig); if ((!card || card === now) && (!s(seen) || s(seen) === now)) return null;
   let data = {}, c = null; try { data = await M().crmData(['projects']); c = await rebuild(item, doc, data.projects); } catch (e) { c = null; } if (!c || c.error) return {};
   const at = iso(), r = await core().kvListUpdate(AQ, function(q){ const x = q.find(function(y){ return y && s(y.id) === s(item.id); }); if (!x || x.status !== 'waiting') return { list: null, result: x }; put(x, c); x.updatedAt = at; return { list: q, result: x }; });
@@ -244,7 +247,10 @@ function doubles(q, doc){
 /* every 15 minutes, and when somebody opens the list with an older card on it (old): the card gets the new shape; nothing is sent */
 async function freshen(){
   const cur = await core().kvListRead(AQ), w = arr(cur && cur.list).filter(function(x){ return x && x.status === 'waiting' && isPost(x); }); if (!w.length) return 0;
-  const doc = await M().readDoc(), dbl = doubles(w, doc), l = w.filter(function(x){ if (dbl[s(x.id)]) return false; const v = x.meta && x.meta.view; return old(x) || nowFn() - (Date.parse(v.at) || 0) >= FRESH_MS || (recsOf(doc, x).length && v.sig !== sig(recsOf(doc, x))); }).slice(0, 12); if (!l.length && !Object.keys(dbl).length) return 0;   /* + one whose words, picture or time changed on another screen */
+  let doc = await M().readDoc(); for (const x of w) doc = await M().numbersIn(doc, isWeek(x) ? 'socweeks' : 'posts', s((x.meta || {}).recId));   /* patch MKTNUMS: the numbers first, then the card */
+  const ed = w.filter(function(x){ const p = M()._get(doc, 'posts', s((x.meta || {}).recId)); return p && /^(|draft|waiting|failed)$/.test(s(p.status)) && M().takeEdit(Object.assign({}, p), x); });   /* words somebody changed on an older card: into the record first, or the new card would lose them */
+  if (ed.length) { const u = await M().update(function(d){ const ch = []; ed.forEach(function(x){ const p = M()._get(d, 'posts', s((x.meta || {}).recId)); if (p && M().takeEdit(p, x)) { Object.assign(p, require('./mktphone.js').fixPost(p)); ch.push(['posts', p.id]); } }); return ch; }); if (!u.ok) return 0; doc = u.doc; }
+  const dbl = doubles(w, doc), l = w.filter(function(x){ if (dbl[s(x.id)]) return false; const v = x.meta && x.meta.view; return old(x) || nowFn() - (Date.parse(v.at) || 0) >= FRESH_MS || (recsOf(doc, x).length && v.sig !== sig(recsOf(doc, x))); }).slice(0, 12); if (!l.length && !Object.keys(dbl).length) return 0;   /* + one whose words, picture or time changed on another screen */
   const data = await M().crmData(['projects']), by = {};
   for (const x of l) { try { const c = await rebuild(x, doc, data.projects); if (c && !c.error) by[s(x.id)] = c; } catch (e) {} }
   if (!Object.keys(by).length && !Object.keys(dbl).length) return 0;

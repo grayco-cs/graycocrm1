@@ -10,10 +10,12 @@
    * Never an insurance carrier's name (guard() refuses, scrub() takes it out).
    * Fair-housing: no targeting by a protected trait (mkcalc.PROTECTED is checked too when present). */
 (function(root, factory){
-  var C = factory();
+  var PN = null; try { if (typeof module === 'object' && module && module.exports) PN = require('./mktphone.js'); } catch (e) {}
+  if (!PN && root && root.__gcMktPhone) PN = root.__gcMktPhone;   /* patch MKTNUMS: the phone wording */
+  var C = factory(PN);
   if (typeof module === 'object' && module && module.exports) module.exports = C;
   if (root && typeof root === 'object' && typeof root.document !== 'undefined') root.__gcMktContent = C;
-})(typeof self !== 'undefined' ? self : this, function(){
+})(typeof self !== 'undefined' ? self : this, function(PN){
 'use strict';
 
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -137,9 +139,9 @@ function emailShell(o){
     (o.title ? '<h1 style="font-size:22px;color:' + BRAND.navy + ';margin:0 0 14px">' + esc(o.title) + '</h1>' : '') +
     (o.photo ? '<img src="' + esc(o.photo) + '" alt="" style="width:100%;border-radius:8px;margin:0 0 14px">' : '') +
     s(o.bodyHtml) + cta +
-    '<p style="margin:22px 0 0">— The GrayCo team<br><a href="tel:' + BRAND.tel + '" style="color:' + BRAND.navy + ';font-weight:bold;text-decoration:none">' + BRAND.phone + '</a> · <a href="' + BRAND.web + '" style="color:' + BRAND.navy + '">grayco-cs.com</a></p>' +
+    '<p style="margin:22px 0 0">— The GrayCo team<br>Office <a href="tel:' + BRAND.tel + '" style="color:' + BRAND.navy + ';font-weight:bold;text-decoration:none">' + BRAND.phone + '</a> · Text or emergency <a href="tel:' + PN.ANY_TEL + '" style="color:' + BRAND.navy + ';font-weight:bold;text-decoration:none">' + PN.ANY + '</a> · <a href="' + BRAND.web + '" style="color:' + BRAND.navy + '">grayco-cs.com</a></p>' +
     '</div>' +
-    '<div style="background:' + BRAND.navy2 + ';color:#c9d3e3;font-size:11.5px;line-height:1.6;padding:14px 20px;text-align:center">' + esc(BRAND.name) + ' · ' + esc(BRAND.address) + ' · ' + esc(BRAND.phone) + '<br>' + esc(BRAND.licenseLine) + '</div>' +
+    '<div style="background:' + BRAND.navy2 + ';color:#c9d3e3;font-size:11.5px;line-height:1.6;padding:14px 20px;text-align:center">' + esc(BRAND.name) + ' · ' + esc(BRAND.address) + ' · ' + esc(PN.SIGN) + '<br>' + esc(BRAND.licenseLine) + '</div>' +
     '</div></div>';
 }
 
@@ -173,7 +175,7 @@ var TEMPLATES = [
     subject: 'Freeze warning: protect your home from ice and water damage', preheader: 'Ice backups and burst pipes — what to watch for this winter.',
     title: 'Winter is hard on homes. We’re here if it bites.',
     body: P('Hi {{first_name}},') + UL(['Keep gutters clear so melting ice can drain', 'Let faucets drip on nights below 20°', 'Know where your main water shut-off is', 'Look for ceiling stains after an ice storm']) +
-      P('If water gets in, call us right away, day or night, at (901) 582-8255 — GrayCo does emergency water mitigation and the full repair, and we meet your adjuster to show the damage we documented.'),
+      P(PN.EMERG + ' If water gets in, GrayCo does emergency water mitigation and the full repair, and we meet your adjuster to show the damage we documented.'),
     cta: { label: 'Save our number', url: 'tel:+19015828255' } },
   { id: 'holiday_thanks', ic: '🎁', name: 'Holiday thank-you', months: [11, 12], audience: { type: 'all' },
     subject: 'Thank you from all of us at GrayCo', preheader: 'From our family to yours — happy holidays.',
@@ -363,7 +365,7 @@ var TIPS = [
   { id: 'tip_wind', m: [3, 4, 5, 11], t: '🌬 After a windstorm, walk your yard: shingle pieces, granules in the gutters or a flapping ridge cap mean it’s time for a roof check. We’ll look free.' },
   { id: 'tip_attic', m: [6, 7, 8], t: '☀️ Memphis attics can hit 150° in July. Good ridge + soffit ventilation lowers your cooling bill and makes your shingles last longer.' },
   { id: 'tip_gutter', m: [9, 10, 11], t: '🍂 Clogged gutters = rotten fascia and water in the basement. Clean them after the leaves drop — or let us add gutter guards.' },
-  { id: 'tip_ice', m: [12, 1, 2], t: '❄️ Freeze night? Drip your faucets, open sink cabinets on outside walls, and know where your main water shut-off is. Water in the house? We answer 24/7: (901) 582-8255' },
+  { id: 'tip_ice', m: [12, 1, 2], t: '❄️ Freeze night? Drip your faucets, open sink cabinets on outside walls, and know where your main water shut-off is. ' + PN.EMERG },
   { id: 'tip_claim', m: [], t: '📋 Insurance claim tip: take photos before anything is moved, keep every receipt, and let your contractor meet the adjuster. We work on insurance repairs every week — ask us anything.' },
   { id: 'tip_boots', m: [], t: '🔧 The #1 roof leak we fix? Cracked pipe boots. A $40 part can ruin a ceiling. If your roof is 8+ years old, have them checked.' },
   { id: 'tip_age', m: [], t: '🏠 How old is your roof? Most architectural shingles in the Mid-South last 20–25 years. Curling, bald spots or granules in the gutter mean it’s time for a look.' },
@@ -374,12 +376,13 @@ var TIPS = [
 ];
 function tipFor(month, used){ used = arr(used); var list = TIPS.filter(function(t){ return (t.m.length === 0 || t.m.indexOf(month) >= 0) && used.indexOf(t.id) < 0; }); if (!list.length) list = TIPS.filter(function(t){ return t.m.length === 0 || t.m.indexOf(month) >= 0; }); return list[0] || TIPS[0]; }
 function areaOf(job){ var a = s(job && (job.address || job.jobAddress)); var parts = a.split(','); var city = s(parts[1]).replace(/\b(TN|MS|AR)\b.*$/i, '').trim(); return city || 'the Memphis area'; }
+function jobPhone(k, short){ return k === 'Insurance' ? (short ? PN.EMERG_S : PN.EMERG) : (short ? PN.NORMAL_S : PN.NORMAL); }
 function jobCaption(job, style){
   var k = kindOf(job), area = areaOf(job), st = streetOnly(job && (job.address || job.jobAddress));
   var what = k === 'Roofing' ? 'a brand-new roof' : k === 'Insurance' ? 'a full storm-damage restoration' : k === 'Commercial' ? 'a commercial project' : 'a home renovation';
   var t = style === 'gbp'
-    ? 'Just finished ' + what + ' in ' + area + '. Local, licensed and insured — call ' + BRAND.phone + ' for a free estimate.'
-    : '✨ Before & after! Our crew just finished ' + what + ' in ' + area + '. Thank you to our customer for trusting GrayCo with their home. 🏡\n\nThinking about your own project? Free estimates: ' + BRAND.phone + '\n\n' + BRAND.hashtags;
+    ? 'Just finished ' + what + ' in ' + area + '. Local, licensed and insured. Estimates are free. ' + jobPhone(k, true)
+    : '✨ Before & after! Our crew just finished ' + what + ' in ' + area + '. Thank you to our customer for trusting GrayCo with their home. 🏡\n\nThinking about your own project? Estimates are free. ' + jobPhone(k) + '\n\n' + BRAND.hashtags;
   return scrub(t, [job && job.address, job && job.jobAddress, st && /^\d/.test(st) ? st : '']);
 }
 function reviewCaption(r){

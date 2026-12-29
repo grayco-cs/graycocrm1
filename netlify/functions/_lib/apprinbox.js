@@ -434,14 +434,16 @@ async function slimSweep(opts){
   if (r && r.ok === false) out.ok = false;
   /* owner 12/21: the same file on two jobs is not a duplicate — those cards are archived with the reason (nothing merged, nothing deleted) */
   const isDup = function(y){ return !!y && y.status === 'waiting' && SL.twoJobsDup(y); };
-  let n = 0;
+  let n = 0, leadCards = false;
   const r2 = await D.kvListUpdate('gc_approval_queue', function(l){
+    leadCards = l.some(function(y){ return !!y && y.status === 'waiting' && y.kind === 'dup_review' && s(((y.meta || {}).dup || {}).kind) === 'lead'; });
     n = l.filter(isDup).length; if (!n) return null;
     l.forEach(function(y){ if (!isDup(y)) return; y.status = 'archived'; y.archivedAt = at; y.archivedBy = 'GrayCo (tidy)'; y.why = SL.doneWhy(y, ctx); y.updatedAt = at; });
     return { list: l, check: function(l2){ return !l2.some(isDup); } };
   });
   if (n && r2 && r2.ok !== false) out.done += n;
   if (r2 && r2.ok === false) out.ok = false;
+  if (leadCards) { try { out.leadCards = await require('./dupes.js').tidyLeads({}); } catch (e) { out.leadCards = { ok: false, error: s(e && e.message || e).slice(0, 120) }; } }   /* patch LEADDUP: a lead is a duplicate or it is not, never a card */
   return out;
 }
 /* the kinds an admin may pick a rule for (everything known that is not High) */
