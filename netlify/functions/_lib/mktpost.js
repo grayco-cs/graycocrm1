@@ -48,7 +48,7 @@ async function asMarketing(who, users){ if (!who || who.marketing || !(await MM(
 
 function names(l){ l = l.filter(function(x, i){ return x && l.indexOf(x) === i; }); return l.length < 2 ? s(l[0]) : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]; }
 function netL(n){ return NET[n] || s(n); }
-/* "Jan 4 at 9 AM" (Central) */
+/* "Jan 8 at 9 AM" (Central) */
 function whenL(t){
   const p = C().ctParts(Date.parse(t) || +t), mo = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][p.mo - 1];
   return mo + ' ' + p.d + ' at ' + (p.h % 12 || 12) + (p.mi ? ':' + ('0' + p.mi).slice(-2) : '') + (p.h < 12 ? ' AM' : ' PM');
