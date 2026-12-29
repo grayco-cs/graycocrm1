@@ -183,6 +183,7 @@ ok('B1 before: the auto-added jobs are listed as "🤖 auto-added", with "🧹 C
 await shot(A, '01_bidportal_before_cleanup');
 A.acceptConfirm = true;
 await A.ev(() => document.querySelector('#gc-sys-bp-mount [data-sys="cleanup"]').click());
+await wait(A, () => { const b = [...document.querySelectorAll('#gc-sheet button')].find(x => x.textContent.trim() === 'Yes'); if (b) b.click(); return !!b; }, null, 15000);   /* patch BIDSURE: asked on the page */
 await wait(A, () => !document.querySelector('#gc-sys-bp-mount [data-sys-auto]') && document.querySelectorAll('#gc-sys-bp-mount tr[data-sys-job]').length === 1);
 const b2 = await A.ev(() => ({ rows: [...document.querySelectorAll('#gc-sys-bp-mount tr[data-sys-job]')].map(r => r.getAttribute('data-sys-job')), arch: [...document.querySelectorAll('#gc-sys-bp-mount [data-sys="f"]')].map(b => b.textContent).find(x => /Archived/.test(x)) }));
 ok('B1 after the admin\'s click (a confirm first): only the real job is listed; "🗄 Archived (4)" holds the rest', HUB.cleanups === 1 && b2.rows.join() === 'J_real' && b2.arch === '🗄 Archived (4)', b2);

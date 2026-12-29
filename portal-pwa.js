@@ -63,6 +63,8 @@ function dismissed(){ var t = Number(ls('gc_pwa_dismiss')) || 0; return t && Dat
 
 var CSS = ''
   + '.gca-card{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:60;max-width:520px;margin:0 auto;background:var(--navy,#0F1D2F);color:#fff;border-radius:18px;padding:16px;box-shadow:0 12px 36px rgba(0,0,0,.35);font-family:inherit}'
+  /* over the page, never over the buttons at the bottom of the phone (Home, Photos, Bids, More …) */
+  + '@media(max-width:899px){body:has(#tabs:not([hidden])) .gca-card{bottom:calc(88px + env(safe-area-inset-bottom,0px))}}'
   + '.gca-card .top{display:flex;gap:12px;align-items:center}.gca-card img{width:52px;height:52px;border-radius:12px;flex:none}'
   + '.gca-card h3{margin:0;font-size:18px;line-height:1.25}.gca-card p{margin:4px 0 0;color:var(--soft,#C9D3DF);font-size:14px;line-height:1.35}'
   + '.gca-go{display:flex;width:100%;min-height:52px;margin-top:14px;align-items:center;justify-content:center;gap:8px;border:none;border-radius:12px;background:var(--gold,#D4A017);color:var(--navy,#0F1D2F);font:700 17px inherit;font-family:inherit;cursor:pointer}'

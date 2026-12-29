@@ -87,6 +87,7 @@ for (const kind of DEVS) {
     await pg.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
     await step('sign in', 'e-mail + starter password → Log in → "Make your own password"', async () => {
       await pg.waitForSelector('#siEmail', { timeout: 45000 }); await pg.fill('#siEmail', S.customer.email); await pg.fill('#siPw', 'Sample'); await pg.click('#siLogin');
+      await pg.waitForSelector('#siCode', { timeout: 30000 }); await pg.fill('#siCode', W.lastCode()); await pg.click('#siVerify');   /* patch FIRSTCODE: the e-mailed code */
       await pg.waitForSelector('#setPwStep', { timeout: 30000 }); return 'the set-your-own-password step'; });
     await step('sign in', 'a new password → Save → home (the job)', async () => {
       await pg.fill('#spNew', 'Birch-Lane-' + kind); await pg.fill('#spNew2', 'Birch-Lane-' + kind); await pg.click('#spSave');

@@ -38,7 +38,7 @@ function fresh(){
   KV = { vendors: [SUB1], projects: [JA, JA2, JB, JC], customers: [{ id: 'C1', name: 'Jordan Sample', firstName: 'Jordan', email: 'jordan@samplehome.test', phone: '901-555-0111' }, { id: 'C2', name: 'Riley Example', email: 'riley@examplehome.test' }],
     users: [{ id: 'u1', name: 'Sample PM', email: 'pm@grayco.test', role: 'Project Manager', active: true }, { id: 'u2', name: 'Ofelia Office', email: 'office@grayco.test', role: 'Office Manager', active: true },
       { id: 'u3', name: 'Other PM', email: 'pm2@grayco.test', role: 'Project Manager', active: true }, { id: 'u4', name: 'Cal Crew', email: 'crew@grayco.test', role: 'Field', active: true }, { id: 'u5', name: 'Owen Owner', email: 'owner@grayco.test', role: 'admin', active: true }],
-    gc_sub_portal_settings: { deviceCode: 'off' } };
+    gc_sub_portal_settings: { deviceCode: 'off' }, gc_automation_pause: { on: false } };   /* a working day after the start: until January 4 the "you are in" e-mail is held (that hold has its own tests) */
   T = { gc_portal_session: [], gc_portal_code: [], gc_portal_lock: [], gc_portal_login: [], gc_sub_device: [], gc_sub_event: [], gc_sub_scope: [], gc_portal_msg: [],
     gc_sub_link: [{ token: 'a'.repeat(43), sub_id: SUB1.id, revoked: false, created_at: now() }],
     gc_portal: [{ token: 'k'.repeat(43), project_id: JA.id, revoked: false }, { token: 'f'.repeat(43), project_id: JA2.id, revoked: false }, { token: 'r'.repeat(43), project_id: JB.id, revoked: false }, { token: 'd'.repeat(43), project_id: JC.id, revoked: false }],
@@ -51,6 +51,7 @@ fresh();
 const res = (status, body, hd) => ({ ok: status >= 200 && status < 300, status, headers: { get: k => (hd || {})[String(k).toLowerCase()] || null }, json: async () => (typeof body === 'string' ? JSON.parse(body) : body), text: async () => typeof body === 'string' ? body : JSON.stringify(body), arrayBuffer: async () => new ArrayBuffer(0) });
 const dv = v => decodeURIComponent(String(v || ''));
 const inl = v => dv(v).replace(/^in\.\(/, '').replace(/\)$/, '').split(',').map(x => x.replace(/"/g, ''));
+const KVV = {};
 global.fetch = async (url, init) => {
   init = init || {}; const u = new URL(url), q = u.searchParams, m = (init.method || 'GET').toUpperCase(), hd = init.headers || {};
   if (u.host === 'api.resend.com') { const b = JSON.parse(init.body); MAIL.push(b); return res(200, { id: 'mail-' + MAIL.length }); }
@@ -63,8 +64,10 @@ global.fetch = async (url, init) => {
   if (u.pathname === '/auth/v1/token') return res(400, { error: 'invalid_grant' });
   if (u.pathname === '/rest/v1/gc_kv') {
     const k = q.get('key') || ''; const keys = k.startsWith('in.') ? inl(k) : [dv(k).replace(/^eq\./, '')];
-    if (m === 'POST') { const b = JSON.parse(init.body); (Array.isArray(b) ? b : [b]).forEach(x => { KV[x.key] = x.value; }); return res(201, null); }
-    return res(200, keys.filter(x => KV[x] !== undefined).map(x => ({ key: x, value: KV[x], updated_at: 'T0' })));
+    if (m === 'POST') { const b = JSON.parse(init.body); (Array.isArray(b) ? b : [b]).forEach(x => { KV[x.key] = x.value; KVV[x.key] = (KVV[x.key] || 0) + 1; }); return res(201, null); }
+    if (m === 'PATCH') { const b = JSON.parse(init.body), want = q.get('updated_at'), hit = keys.filter(x => KV[x] !== undefined && (!want || dv(want).replace(/^eq\./, '') === 'T' + (KVV[x] || 0)));   /* the real table's "only if nobody changed it since" save */
+      hit.forEach(x => { KV[x] = b.value; KVV[x] = (KVV[x] || 0) + 1; }); return res(200, hit.map(x => ({ key: x, value: KV[x], updated_at: 'T' + KVV[x] }))); }
+    return res(200, keys.filter(x => KV[x] !== undefined).map(x => ({ key: x, value: KV[x], updated_at: 'T' + (KVV[x] || 0) })));
   }
   if (u.pathname.startsWith('/storage/v1/')) return res(200, []);
   const tm = /^\/rest\/v1\/([a-z_]+)$/.exec(u.pathname);
@@ -90,6 +93,7 @@ global.fetch = async (url, init) => {
 const PA = require(path.join(BUILD, 'netlify/functions/portal-access.js'));
 const SPF = require(path.join(BUILD, 'netlify/functions/subportal.js'));
 const PJ = require(path.join(BUILD, 'netlify/functions/portal.js'));
+require(path.join(BUILD, 'netlify/functions/_lib/newcust.js'))._t.set({ off: true });   /* the "new customers only" start rule has its own tests */
 const SU = require(path.join(BUILD, 'netlify/functions/_lib/portalsignup.js'));
 const reset = () => { try { PA._core._reset(); } catch (e) {} };
 let IPN = 0; const ipNext = () => '10.' + (1 + (IPN >> 8) % 200) + '.' + (IPN++ % 250) + '.9';
@@ -546,8 +550,10 @@ if (!NO_BROWSER) {
       const ct = await txt(p, '.gcps-card');
       ok('C ' + tag + ': the ✅ Approvals card shows what they typed, the job and what matched; the default Approve / Don\'t approve are replaced', /They typed/.test(ct) && /Sample Roof/.test(ct) && /✓ Name/.test(ct) && /✓ Address/.test(ct) && !(await p.isVisible('._ap2Yes')) && !(await p.isVisible('._ap2No')), ct);
       if (tag === 'phone') {
+        const pz = KV.gc_automation_pause; delete KV.gc_automation_pause; require(path.join(BUILD, 'netlify/functions/_lib/pause.js')).reset();   /* before January 4 the "you are in" e-mail is held: the card must say so (patch PORTALHELD) */
         await p.click('[data-gcps-c=approve]');
-        ok('C phone: the job\'s PM taps ✅ Approve — let them in → approved (granted to the job)', !!(await waitFor(async () => rowOf('riley.crm@freemail.test').status === 'granted' && /Approved/.test(await txt(p, '.gcps-card')), 30000)), await txt(p, '.gcps-card'));
+        ok('C phone: the job\'s PM taps ✅ Approve — let them in → approved (granted to the job)', !!(await waitFor(async () => rowOf('riley.crm@freemail.test').status === 'granted' && /✅ (Approved|Let in)/.test(await txt(p, '.gcps-card')), 30000)), await txt(p, '.gcps-card'));
+        ok('C phone: …and the card does not claim an e-mail went out while it is held', !!(await waitFor(async () => /did NOT go out/.test(await txt(p, '.gcps-card')))) && !/e-mail went out/.test(await txt(p, '.gcps-card')), await txt(p, '.gcps-card')); KV.gc_automation_pause = pz; require(path.join(BUILD, 'netlify/functions/_lib/pause.js')).reset();
       } else {
         await p.click('[data-gcps-c=other]');
         await p.fill('[data-gcps-q]', 'Birch');

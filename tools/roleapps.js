@@ -682,6 +682,7 @@ function css(){
 }
 
 W._gcRA = {
+  homeNow: fieldInject,   /* patch HOMESTILL */
   state: function(){ return { app: app(), mode: mode(), rk: rk(), ready: ready(), phone: phone(), desk: DESK.shown, deskApp: DESK.app, vas: vas(), off: off(),
     fieldBar: (D.getElementById('gc-fh-tabs') || { getAttribute: function(){ return null; } }).getAttribute('data-ra-bar') }; },
   app: app, mode: function(){ return mode(); }, actions: function(a, where){ return actions(a || app(), where); },

@@ -84,9 +84,9 @@ function myLeads(){
     (all || [l.pm, l.estimator, l.assignedTo, l.owner].some(function(v){ return low(v) === me || (m && low(v) === m); })); }).slice(0, 60);
 }
 /* the job's quick draft (newest, not sent yet) — opening the form on the job again resumes it */
-function draftOf(pid){
-  pid = s(pid); if (!pid) return null;
-  return ests().filter(function(e){ return s(e.pid) === pid && s(e.source) === SRC && e.quick && e.deleted !== true && e.estinHold === true && !/won|signed|accept|lost|declin|dead|void|cancel/i.test(s(e.status)); })
+function draftOf(pid, lid){   /* patch LEADDRAFT: on a lead too */
+  pid = s(pid); lid = s(lid); if (!pid && !lid) return null;
+  return ests().filter(function(e){ return (pid ? s(e.pid) === pid : s(e.leadId) === lid) && s(e.source) === SRC && e.quick && e.deleted !== true && e.estinHold === true && !/won|signed|accept|lost|declin|dead|void|cancel/i.test(s(e.status)); })
     .sort(function(a, b){ return s(b.savedAt) < s(a.savedAt) ? -1 : 1; })[0] || null;
 }
 
@@ -325,7 +325,7 @@ function fresh(ctx){
   var guess = /roof|shingle/i.test(jt) ? (/paint|drywall|sheetrock/i.test(jt) ? 'q-roofpd' : 'q-roof') : /paint/i.test(jt) ? 'q-paint' : /drywall|sheetrock/i.test(jt) ? 'q-drywall' : 'q-blank';   /* the job's type picks the starter; the person can change it */
   var stx = starter(ctx.starter || guess) || starter('q-blank') || BUILT[BUILT.length - 1];
   var st = { id: '', pid: p ? s(p.id) : '', leadId: s(lead && lead.id), nc: { name: '', address: '' }, starter: stx.id, paper: '', dirty: false,
-    overview: { project: s(p && p.name) || s(lead && (lead.name || lead.client)), location: s(p && (p.address || p.jobAddress)) || s(lead && lead.address), to: s(p && p.client) || s(lead && (lead.client || lead.contact || lead.name)), scope: '' },
+    overview: { project: s(p && p.name) || s(lead && (lead.name || lead.client)), location: s(p && (p.address || p.jobAddress)) || s(lead && lead.address), to: s(p && p.client) || s(lead && lead.dueToCompany) /* patch LEADFULL: a bid goes to the GC */ || s(lead && (lead.client || lead.contact || lead.name)), scope: '' },
     sections: stx.sections.map(secOf), total: '', exc: '', deposit: '', margin: '', pay: null, editing: {}, sched: null };   /* patch PAYTERMS: sched null = the template's default schedule */
   st.overview.scope = trades(st.sections);
   st.paper = paperFor(st.pid, { paper: stx.paper }); st.pay = payStart(st.pid, st.paper);
@@ -471,7 +471,7 @@ function open(ctx){
   ctx = ctx || {}; css(); close(); wrapPaper();
   var pid = s(ctx.pid), lead = ctx.lead || leadById(ctx.leadId);
   if (!pid && lead) { var lp = proj(lead.projectId || lead.pid || lead.convertedTo || lead.jobId); if (lp) pid = s(lp.id); }
-  var dr = ctx.estId ? estById(ctx.estId) : ctx.sections ? null : draftOf(pid);   /* patch DESIGNPRICE: a design's list starts its own estimate */
+  var dr = ctx.estId ? estById(ctx.estId) : ctx.sections ? null : draftOf(pid, lead && lead.id);   /* patch DESIGNPRICE: a design's list starts its own estimate */
   S.cur = dr && dr.quick ? fromEst(dr) : fresh({ pid: pid, leadId: s(lead && lead.id) });
   var o = D.createElement('div'); o.id = 'gc-qe'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-gcnav-ignore', '1'); o.setAttribute('data-gc-pu-own', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'New estimate');
   if (!phone()) o.className = 'desk';
@@ -550,6 +550,8 @@ function secHtml(sec, si){
 }
 function paint(){
   var o = D.getElementById('gc-qe'), st = S.cur; if (!o || !st) return;
+  var lk = D.activeElement && o.contains(D.activeElement) && D.activeElement.getAttribute('data-qe-lt'), was = lk ? st.editing[lk] : 1; if (W.event && W.event.type === 'click') lk = '';   /* patch QETYPE: the line someone is typing in stays a box */
+  if (lk && !was) st.editing[lk] = true;
   var dk = o.className === 'desk', y = o.querySelector('.in').scrollTop, pays = payList(), ps = papers(), stx = starters();
   var opt = function(val, t, cur){ return '<option value="' + esc(val) + '"' + (val === cur ? ' selected' : '') + '>' + esc(t) + '</option>'; };
   var h = '<div class="hd">' + (dk ? '<button type="button" class="b hdb" data-qe="x">← ' + (curView() === 'estbuilder' ? 'Estimates' : 'Back') + '</button>' : '') + '<div style="flex:1;min-width:0"><h3>📐 ' + (st.id ? 'Estimate' : 'New estimate') + '</h3><div class="job" data-qe-head>' + esc(head()) + (st.id ? ' · saved' : '') + '</div></div><span class="tot" data-qe-total>' + totTxt(st) + '</span>' +
@@ -582,8 +584,12 @@ function paint(){
     '<div class="pg" style="margin-top:0"><div></div><div>' + (phone() ? '' : '<button type="button" class="lnk" data-qe="full">🧮 Open the full estimate builder instead</button>') +
     (S.oldOpen && phone() ? '<button type="button" class="lnk" data-qe="other">📋 Paste their text, 🖼 a screenshot or 📎 a paper instead</button>' : '') +
     '<div class="note">Saves as an estimate on the job — the office sees it under 📐 Estimates and can open it in the full builder. Prices are only what you type or pick from our price list; a new material or labor price is kept in the price list for the next bid (bid items are not). 📤 Send puts the proposal on ✅ Approvals; nothing goes to the customer until it is approved.</div></div></div>';
+  var fe = D.activeElement, fk = '', fs = null;   /* patch QETYPE: a redraw never takes the box away from under the fingers */
+  if (fe && o.contains(fe) && /^(INPUT|TEXTAREA)$/.test(fe.tagName)) { Array.prototype.forEach.call(fe.attributes, function(x){ if (/^(id|data-qe[a-z-]*|data-k)$/.test(x.name)) fk += '[' + x.name + '="' + String(x.value).replace(/["\\]/g, '\\$&') + '"]'; }); try { fs = [fe.selectionStart, fe.selectionEnd]; } catch (e) {} }
   o.querySelector('.in').innerHTML = h;
   o.querySelector('.in').scrollTop = y;
+  if (lk && !was) delete st.editing[lk];
+  if (fk) try { var fn1 = o.querySelector(fe.tagName + fk); if (fn1) { fn1.focus({ preventScroll: true }); if (fs && fs[0] != null) fn1.setSelectionRange(fs[0], fs[1]); } } catch (e) {}
   if (S.edit) paintEditor();
   if (S.msg) status(S.msg[0], S.msg[1]);
 }
@@ -666,7 +672,7 @@ function onClick(ev){
   if (a === 'pick') { var pl = st.sections[k[0]].lines[k[1]], pr = arr(S.P).filter(function(x){ return x.r === t.getAttribute('data-r') && x.n === t.getAttribute('data-n'); })[0]; if (!pr) return;
     pl.t = pr.n; pl.i = { k: /^(labor|equipment|sub)$/.test(pr.k) ? pr.k : 'material', q: s(pl.i && pl.i.q), u: s(pr.u), c: String(pr.c), n: pr.n, r: pr.r }; delete st.editing[k[0] + ':' + k[1]]; autoPrice(st); touch(); paint(); var qi = o.querySelector('[data-qe-i="q"][data-k="' + k[0] + ':' + k[1] + '"]'); try { qi.focus(); } catch (e) {} return; }
   if (a === 'useline') { st.sections[k[0]].own = false; autoPrice(st); touch(); paint(); return; }
-  if (a === 'full') { var gf = function(id){ var c1 = { pid: st.pid, lid: st.leadId }; close(); try { if (id) W._gcEST3.open(id, { full: true }); else W._gcEST3.newEst(c1.pid, { full: true, leadId: c1.lid }); } catch (e) { warn(e); } }; if (st.dirty && !ready()) save('draft').then(function(e){ if (e) gf(e.id); }); else gf(st.id); return; }
+  if (a === 'full') { var gf = function(id){ var c1 = { pid: st.pid, lid: st.leadId }, L1 = leadById(st.leadId) || {}, o1 = st.overview || {}; close();   /* patch LEADFULL */ try { if (id) W._gcEST3.open(id, { full: true }); else W._gcEST3.newEst(c1.pid, { full: true, leadId: c1.lid, name: s(o1.project) || s(L1.name), client: s(o1.to) || s(L1.dueToCompany) || s(L1.client) || s(L1.contactName) || s(L1.contact), address: s(o1.location) || s(L1.address), phone: s(L1.phone), due: s(L1.bidDue).slice(0, 10) }); } catch (e) { warn(e); } }; if (st.dirty && !ready()) save('draft').then(function(e){ if (e) gf(e.id); }); else gf(st.id); return; }
   if (a === 'tpladd') { S.tplNew = s(st.overview.scope); paint(); var tn = D.getElementById('gc-qe-tn'); try { tn.focus(); } catch (e) {} return; }
   if (a === 'tplno') { S.tplNew = null; paint(); return; }
   if (a === 'tplsave') { var EA = W._gcEstAny; if (!EA || !EA.saveTpl) return; t.disabled = true; EA.saveTpl(S.tplNew).then(function(r){ if (S.cur !== st) return; if (r && r.ok) { S.tplNew = null; paint(); } else t.disabled = false; status(r && r.ok ? 'Template saved ✓ — it is under Template for everyone. Prices come from the price list each time it is used.' : s(r && r.why) || 'Not saved.', r && r.ok ? 'ok' : 'warn'); }); return; }
@@ -776,6 +782,7 @@ function save(mode){
   st.editing = {}; autoPrice(st);
   var e = build(mode); if (st.__lbLog && st.__lbLog.at) { e.lowBidLog = arr(e.lowBidLog).concat([st.__lbLog]).slice(-50); st.__lbLog = null; }   /* patch LOWBID */
   put(e); st.id = e.id; st.dirty = false; st.unrem = false; keepHere(null);
+  try { var adr = s(((e.quick || {}).overview || {}).location), jb = adr && s(e.pid) && W._gcAut && W._gcAut.proj ? W._gcAut.proj(e.pid) : null; if (jb && !s(jb.address) && !s(jb.jobAddress)) W._gcAut.saveProject(e.pid, function(q){ if (s(q.address) || s(q.jobAddress)) return false; q.address = adr; }); } catch (x) { warn(x); }   /* patch LEADFULL: a job without an address takes the estimate's */
   return seen(e).then(function(ok){
     if (!ok) { status('Not saved — try 💾 Save again.', 'warn'); return null; }
     return remember(st).then(function(n){ if (S.cur !== st) return e; if (n) e.quick.sections = build(mode).quick.sections;

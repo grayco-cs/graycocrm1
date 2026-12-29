@@ -308,7 +308,7 @@ function appt(id, o){
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s(o.date))) return Promise.resolve(note0({ id: id, error: 'Pick the day.' }));
   var at = nowIso(), time = /^\d{2}:\d{2}$/.test(s(o.time)) ? s(o.time) : '', kind = o.kind === 'estimate' ? 'estimate' : 'site visit', address = s(o.address) || addrOf(l), job = jobOf(l);
   var row = { id: 'SCH_SPM_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), leadId: s(l.id), pid: job ? s(job.id) : '', title: (kind === 'estimate' ? '💲 Estimate — ' : '🏠 Site visit — ') + nameOf(l), date: s(o.date), time: time, endTime: '',
-    assignee: myName(), assigneeEmail: myEmail(), vendor: '', type: kind, apptKind: kind, address: address, phone: phoneOf(l), notes: s(o.notes).slice(0, 300), scope: 'job', private: false, internal: false, by: myName(), source: 'sendpm', addedAt: at };
+    assignee: s(obj(o.who).name) || myName(), assigneeEmail: s(obj(o.who).name) ? low(o.who.email) : myEmail(), vendor: '', type: kind, apptKind: kind, address: address, phone: phoneOf(l), notes: s(o.notes).slice(0, 300), scope: 'job', private: false, internal: false, by: myName(), source: 'sendpm', addedAt: at };
   var put = false;
   if (typeof W._setSchedule === 'function') { try { W._setSchedule(function(prev){ var nx = arr(prev).filter(function(x){ return !(x && x.id === row.id); }).concat([row]); try { if (W._supaUpsert) W._supaUpsert('schedule', nx); } catch (e) {} try { if (W._gcRecIDBput) W._gcRecIDBput('schedule', nx); } catch (e) {} return nx; }); put = true; } catch (e) { put = false; } }
   return save(l.id, function(x){
@@ -316,7 +316,7 @@ function appt(id, o){
     fe(x, 'apptDate', row.date, at); fe(x, 'apptTime', time, at);
     if (/^(New Lead|Contacted)$/.test(stageOf(x))) { x.stage = 'Site Visit'; x.stageChangedAt = at; fe(x, 'stage', 'Site Visit', at); }
     if (!s(x.contactedAt)) { x.contactedAt = at; x.contactedBy = myName(); }
-    act(x, 'appointment', '📅 Appointment set: ' + (kind === 'estimate' ? 'estimate' : 'site visit') + ' ' + dayLabel(row.date, time) + (address ? ' · ' + address : '') + ' (on the schedule)', at);
+    act(x, 'appointment', '📅 Appointment set: ' + (kind === 'estimate' ? 'estimate' : 'site visit') + ' ' + dayLabel(row.date, time) + (address ? ' · ' + address : '') + (s(obj(o.who).name) && !o.who.me ? ' · ' + s(o.who.name) + ' goes' : '') + ' (on the schedule)', at);
   }).then(function(ok){ return logT(l, { kind: 'appt', date: row.date, time: time, address: address, notes: s(o.notes) }).then(function(j){ return note0({ id: id, appt: !!ok, schedule: put, row: row, logged: !!(j && j.ok) }); }); });
 }
 function noteL(id, text){

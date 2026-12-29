@@ -119,8 +119,8 @@ function itemOf(key){ return J.BY_KEY[key] || J.LEAD_ITEMS.filter(function(x){ r
 function manual(why){ try { W.__GC_MANUAL_SAVE__ = true; if (W._gcManualNow) W._gcManualNow(why || 'job data'); } catch (e) {} later(function(){ try { W.__GC_MANUAL_SAVE__ = false; } catch (e) {} }, 1500); }
 function patchProject(pid, mut){
   if (typeof W._setProjects !== 'function') return false;
-  manual('job data');
-  W._setProjects(function(list){ return (list || []).map(function(p){ if (!p || s(p.id) !== s(pid)) return p; var q = Object.assign({}, p); mut(q); q.updatedAt = nowIso(); q.updatedBy = myName() || q.updatedBy; return q; }); });
+  manual('job data'); var dv0 = Object.assign({}, proj(pid));   /* patch DAVISPUBLIC */
+  W._setProjects(function(list){ return (list || []).map(function(p){ if (!p || s(p.id) !== s(pid)) return p; var q = Object.assign({}, p); mut(q); if (W._gcDavisRetype && s(q.type) !== s(dv0.type)) q = W._gcDavisRetype(q, q.type, dv0); q.updatedAt = nowIso(); q.updatedBy = myName() || q.updatedBy; return q; }); });
   try { var cp = C().projects; if (Array.isArray(cp)) cp.forEach(function(p){ if (p && s(p.id) === s(pid)) mut(p); }); } catch (e) {}
   CACHE.sig = ''; CACHE.at = 0;
   later(paintAll, 400);
@@ -166,7 +166,7 @@ function toast(t){
 }
 
 /* ── "Fix": the right field, filled in by the person ── */
-var TYPES = ['Residential Reno', 'Commercial TI', 'Commercial Reno', 'Insurance Claim', 'Water Damage', 'Fire Damage', 'New Construction', 'Roofing', 'Repair', 'Program Work', 'Other'];
+var TYPES = ['Residential Reno', 'Commercial TI', 'Commercial Reno', 'Commercial (Government / School)', 'Insurance Claim', 'Water Damage', 'Fire Damage', 'New Construction', 'Roofing', 'Repair', 'Program Work', 'Other'];
 var STATUSES = ['bidding', 'approved', 'active' /* patch ACTIVELOW */, 'on_hold', 'completed', 'lost'];
 function people(){ var u = []; try { u = typeof W._gcActivePeople === 'function' ? arr(W._gcActivePeople()) : []; } catch (e) {} if (!u.length) u = arr(C().users).filter(function(x){ return x.active !== false && !x.departed; }); return u; }
 function pmNames(){ var seen = {}, out = []; people().forEach(function(u){ var n = s(u.name); if (n && !seen[low(n)] && /manager|pm\b|admin|owner|super|estimat|office/i.test(s(u.role) + ' ' + s(u.payType) + ' ' + s(u.title))) { seen[low(n)] = 1; out.push(n); } }); arr(C().projects).forEach(function(p){ var n = s(p.pm); if (n && !seen[low(n)]) { seen[low(n)] = 1; out.push(n); } }); return out.sort(); }

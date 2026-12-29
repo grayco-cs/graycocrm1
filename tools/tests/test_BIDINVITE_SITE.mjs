@@ -27,10 +27,11 @@ W.H.cset('gc_automation_pause', { on: true, why: 'data entry (test)' });
 DB.gc_staff.push({ email: 'owner@grayco-cs.com', name: 'Demo Owner', role: 'admin', active: true }, { email: 'wjohnson@grayco-cs.com', name: 'Demo Owner', role: 'admin', active: true });
 putRow('users', 'st_owner', { id: 'st_owner', email: 'owner@grayco-cs.com', name: 'Demo Owner', role: 'admin', approved: true, company: 'GrayCo Construction Services' }, { user_id: 'st_owner', email: 'owner@grayco-cs.com' });
 ACC['owner@grayco-cs.com'] = { pw: 'Admin-Pass-1', id: 'auth-owner' };
-putRow('jobs', 'J1', { id: 'J1', title: 'Private Fit-out Demo', status: 'open', visibility: 'private', draft: false, bidDueDate: DAY(14), pmId: 'st_owner', estimatorId: 'st_owner', tradesSought: 'Drywall', createdAt: new Date().toISOString() }, { job_id: 'J1' });
+putRow('jobs', 'J1', { id: 'J1', title: 'Private Fit-out Demo', status: 'open', visibility: 'private', draft: false, bidDueDate: DAY(14), pmId: 'st_owner', estimatorId: 'st_owner', createdBy: 'owner@grayco-cs.com', tradesSought: 'Drywall', createdAt: new Date().toISOString() }, { job_id: 'J1' });
 const { chromium } = require(path.join(process.env.NODE_PATH || '/opt/node22/lib/node_modules', 'playwright')  /* MISSING FILE: the old scratch node_modules is gone */);
 const browser = await chromium.launch({ args: ['--proxy-server=http://127.0.0.1:9'] });
 const errs = []; const OPEN = [];
+{ const d = new Date(); d.setUTCHours(17, 0, 0, 0); while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() + 1); require(path.join(BUILD, 'netlify/functions/_lib/subnotify.js'))._D.now = () => d.getTime(); }   /* a weekday at noon: after 6 PM and on weekends an invite text waits for 7:00 AM (patch INVITEHOLD) */
 try {
   /* ═══ the bid site ═══ */
   const ctx = await W.bidsCtx(browser, BUILD, F, 'desktop'); const A = await ctx.newPage(); A.on('pageerror', e => errs.push(String(e.message).slice(0, 200)));

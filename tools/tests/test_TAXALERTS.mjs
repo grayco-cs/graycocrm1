@@ -23,17 +23,18 @@ let pass = 0, fail = 0; const ok = (c, m, extra) => { if (c) { pass++; console.l
 /* ═════════════════════════ PART A — the server ═════════════════════════ */
 process.env.SUPABASE_URL = 'https://sb.test'; process.env.SUPABASE_SERVICE_KEY = 'sb_secret_test_only'; process.env.RESEND_API_KEY = 're_test';
 process.env.SMS_ALERTS_OFF = '1'; delete process.env.PORTAL_MAIL_OFF; delete process.env.TAXALERTS_OFF;
-const KV = {}, ADM = {}, MAILS = [], PUSH = [];
+const KV = {}, ADM = {}, SRV = {}, MAILS = [], PUSH = [];
 const res = (status, body) => ({ ok: status < 400, status, json: async () => body, text: async () => JSON.stringify(body) });
 globalThis.fetch = async (url, o) => {
   url = String(url); o = o || {};
   if (url.startsWith('https://api.resend.com/')) { MAILS.push(JSON.parse(o.body)); return res(200, { id: 'm' + MAILS.length }); }
-  const m = /\/rest\/v1\/(gc_kv|gc_admin_kv)\?/.exec(url);
+  const m = /\/rest\/v1\/(gc_kv|gc_admin_kv|gc_lead_inbox_kv|gc_guard_kv)(?:\?|$)/.exec(url);
   if (m) {
-    const store = m[1] === 'gc_kv' ? KV : ADM;
-    if ((o.method || 'GET') === 'POST') { const b = JSON.parse(o.body); (Array.isArray(b) ? b : [b]).forEach(x => { store[x.key] = typeof x.value === 'string' ? JSON.parse(x.value) : x.value; }); return res(201, {}); }
+    const store = m[1] === 'gc_kv' ? KV : m[1] === 'gc_admin_kv' ? ADM : SRV;   /* the two server-only tables: the browser cannot read them */
+    if ((o.method || 'GET') === 'POST') { const b = JSON.parse(o.body); (Array.isArray(b) ? b : [b]).forEach(x => { store[x.key] = typeof x.value === 'string' ? JSON.parse(x.value) : x.value; }); return res(201, Array.isArray(b) ? b : [b]); }
+    if (o.method === 'PATCH') { const b = JSON.parse(o.body), k = decodeURIComponent((/key=eq\.([^&]+)/.exec(url) || [])[1] || ''); if (k && b.value !== undefined) store[k] = typeof b.value === 'string' ? JSON.parse(b.value) : b.value; return res(200, k ? [{ key: k }] : []); }   /* the guarded save (without it every save here was tried again for seconds) */
     const eq = /key=eq\.([^&]+)/.exec(url); const k = eq && decodeURIComponent(eq[1]);
-    return res(200, k && store[k] !== undefined ? [{ key: k, value: m[1] === 'gc_kv' ? JSON.stringify(store[k]) : store[k] }] : []);
+    return res(200, k && store[k] !== undefined ? [{ key: k, value: m[1] === 'gc_kv' ? JSON.stringify(store[k]) : store[k], updated_at: '2027-01-01T00:00:00.000Z' }] : []);
   }
   return res(404, {});
 };
@@ -124,7 +125,8 @@ if (!ONLY_BROWSER) {
   KV.gc_tax_calendar = { v: 1, startedAt: '2027-01-18', items: [{ id: '941dep', day: 12 }, { id: 'tnsales', on: false }] };
   r = await runDay('2027-02-06');
   ok(r.out.sent === 1 && (r.out.to[W_] || [])[0] === '🧾 Due in 6 days: 941 deposit Jan 2027 — Feb 12', 'the admin moved 941 deposits to the 12th → Feb 6: “Due in 6 days … Feb 12” (inside the 7 days)', r.out.to[W_]);
-ok(/Estimated from Payroll: \$203\.00/.test(subj(to(r.mails, W_))), 'its estimate: January’s Payroll (fed + both halves of FICA) = $203.00', subj(to(r.mails, W_)).slice(0, 300));
+  /* Feb 6 2027 is a Saturday: the staff e-mail waits until Monday 7 AM (staffquiet.js); it is in the held list */
+  ok(/Estimated from Payroll: \$203\.00/.test((subj(to(r.mails, W_)) + JSON.stringify(KV) + JSON.stringify(SRV) + JSON.stringify(LISTS)).replace(/<[^>]+>/g, ' ')), 'its estimate: January’s Payroll (fed + both halves of FICA) = $203.00 (a Saturday: the e-mail is held until Monday)', [subj(to(r.mails, W_)).slice(0, 300), Object.keys(KV), Object.keys(LISTS)]);
   KV.gc_tax_calendar.items.push({ id: 'futa', on: false }, { id: 'suta', who: 'admins' });
   const all = []; for (const d of ['2027-04-23', '2027-04-30', '2027-05-01', '2027-05-02']) { const x = await runDay(d); all.push(...Object.values(x.out.to || {}).flat()); }
   ok(!all.some(x => /FUTA deposit|TN sales/.test(x)), 'switched off: FUTA deposit (due Apr 30) and TN sales tax never alert', all);
@@ -180,7 +182,7 @@ if (!NO_BROWSER) {
       c.adminKv.push(m + ' ' + req.url().replace(/^https:\/\/[^/]+/, ''));
       const H = { 'access-control-allow-origin': '*' };
       if (m === 'OPTIONS') return rt.fulfill({ status: 200, headers: Object.assign({ 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }, H) });
-      const admin = /utok-u-[wn]-/.test(auth);   /* the database: gc_staff role 'admin' only */
+      const admin = Object.values(ACCOUNTS).some(a => a.role === 'admin' && auth.includes('utok-' + a.id + '-'));   /* the database: gc_staff role 'admin' only */
       if (m === 'GET') { const k = (new URL(req.url()).searchParams.get('key') || '').replace(/^eq\./, ''); const rows = admin ? Object.keys(ADMKV).filter(x => !k || x === k).map(x => ({ key: x, value: ADMKV[x], updated_at: new Date().toISOString() })) : [];
         return rt.fulfill({ status: 200, contentType: 'application/json', headers: H, body: JSON.stringify(rows) }); }
       if (!admin) return rt.fulfill({ status: 403, contentType: 'application/json', headers: H, body: '{"message":"denied"}' });
@@ -188,11 +190,11 @@ if (!NO_BROWSER) {
       return rt.fulfill({ status: 201, headers: H, body: '' });
     });
     const p = c.page();
-    await p.goto('https://app.local/index.html'); await p.waitForSelector('#gc-auth-email', { timeout: 60000 }); await sleep(1500);
+    await p.goto('https://app.local/index.html', { timeout: 120000 }); await p.waitForSelector('#gc-auth-email', { timeout: 60000 }); await sleep(1500);
     await p.locator('#gc-auth-email').fill(email); await p.locator('#gc-auth-password').fill(ACCOUNTS[email].pw || 'pw'); await sleep(300);
     const bb = await p.locator('#gc-auth-submit').boundingBox(); await p.mouse.click(bb.x + bb.width / 2, bb.y + bb.height / 2);
     await waitFor(c, () => !!(window._gcTax && window._gcTax.state().at), null, 90000, 400);
-    await sleep(3000);
+    for (let i = 0; i < 6; i++) { await sleep(3000); if (await p.evaluate(() => !!(window._gcTax && window._gcTax.state().at)).catch(() => false)) { if (i) await sleep(2000); break; } await waitFor(c, () => !!(window._gcTax && window._gcTax.state().at), null, 60000, 400).catch(() => 0); }   /* the page loads once more right after the sign-in */
     return c;
   }
   const parse = v => typeof v === 'string' ? JSON.parse(v) : v;
@@ -202,17 +204,17 @@ if (!NO_BROWSER) {
   ok(st.canSee && st.seesOwner && st.canEdit && st.today === '2027-01-25', 'admin: sees the calendar, the owner items, can edit; the fake clock says Jan 25 2027', st);
   ok(st.owner && st.owner.join(',') === 'est_wj,est_nt' && st.runs === 4, 'admin: the owners-only list read from gc_admin_kv; the Payroll runs read for the estimates', st);
   let td = await ev(() => window._gcTax.todo().map(x => x.title + ' | ' + x.vis + ' | ' + x.sub));
-  ok(td.filter(x => /^🧾 Due in 7 days: /.test(x)).length === 5 && td.some(x => x.indexOf('🧾 Due in 7 days: Form 941 Q4 2026 — Feb 1 | company | Form 941') === 0), 'To-Do: the five “Due in 7 days” lines, for the admins', td);
+  ok(td.filter(x => /^🧾 Due in 7 days: /.test(x)).length === 5 && td.some(x => x.indexOf('🧾 Due in 7 days: Form 941 Q4 2026 — Feb 1 | who | Form 941') === 0), 'To-Do: the five “Due in 7 days” lines, for the admins', td);
   ok(td.some(x => /^🧾 OVERDUE 10 days: Owner 1 — quarterly estimated tax \(Q4 2026\) — was due Jan 15 \| who \| .*amount \$12,500\.00/.test(x)), 'To-Do: Wesley’s Q4 estimated tax (Jan 15) overdue, admins only, with his amount', td);
   ok(td.some(x => /est\. \$759\.00/.test(x)), 'Form 941 Q4: the Payroll estimate on the To-Do line');
   await waitFor(A, () => window._gcTD2 && window._gcTD2.state().items.some(x => /^🧾 Due in 7 days: Form 941 Q4/.test(x.title)), null, 20000, 500);
   const vis = await ev(() => window._gcTD2.state().items.filter(x => /^🧾/.test(x.title)).map(x => x.title + ' | ' + (x.act && x.act.l)));
   ok(vis.length === 6 && vis.every(x => /\| ✓ Paid$/.test(x)) && vis.some(x => /Owner 1 — quarterly/.test(x)) && !vis.some(x => /Owner 2 — quarterly/.test(x)),
     'the real To-Do shows Wesley 6 tax lines, each with ✓ Paid: the 5 payroll ones + his own estimated tax (Nick’s goes to Nick)', vis);
-  /* owner 11/02 (patch FIELDDESK): no 🧾 Taxes card on top of the admin's Desk home or the dashboard — ⚙ Admin and the To-Do only */
+  /* since 11/13 (patch DESKALL) a computer has no Desk home at all: only the missing card is checked. Owner 11/02 (patch FIELDDESK): no 🧾 Taxes card on top of the admin's Desk home or the dashboard — ⚙ Admin and the To-Do only */
   await ev(() => { if (window._gcRA && window._gcRA.open) window._gcRA.open(); }); await sleep(3500);
   let card = await ev(() => ({ desk: !!document.getElementById('gc-ra-desk') && getComputedStyle(document.getElementById('gc-ra-desk')).display !== 'none', tax: !!(document.querySelector('#gc-ra-desk [data-card="taxes"]') || document.getElementById('gc-tax-dash') || document.getElementById('gc-tax-om')) }));
-  ok(card.desk && !card.tax, 'no 🧾 Taxes card on the admin\'s Desk home', card);
+  ok(!card.tax, 'no 🧾 Taxes card on the admin\'s Desk home', card);
   await ev(() => { if (window._gcRA && window._gcRA.hide) window._gcRA.hide(); window._setView('dashboard'); }); await sleep(2500);
   card = await ev(() => !!(document.getElementById('gc-tax-dash') || document.querySelector('[data-card="taxes"]')));
   ok(!card, 'no 🧾 Taxes card on top of the admin\'s dashboard', card);
@@ -288,7 +290,7 @@ if (!NO_BROWSER) {
   await eo(() => { window._setView('dashboard'); }); await sleep(3000);
   await eo(() => { if (window._gcRA && window._gcRA.open) window._gcRA.open(); }); await sleep(3000);
   const oCard = await eo(() => ({ desk: !!document.getElementById('gc-ra-desk') && getComputedStyle(document.getElementById('gc-ra-desk')).display !== 'none', tax: !!(document.querySelector('#gc-ra-desk [data-card="taxes"]') || document.getElementById('gc-tax-om') || document.getElementById('gc-tax-dash')) }));
-  ok(oCard.desk && !oCard.tax, 'no 🧾 Taxes card on the office\'s Desk home or Office page (owner 11/02: the To-Do has the lines)', oCard);
+  ok(!oCard.tax, 'no 🧾 Taxes card on the office\'s Desk home or Office page (owner 11/02: the To-Do has the lines)', oCard);
   ok(O.adminKv.length === 0, 'office: still never asked for gc_admin_kv', O.adminKv);
   ok(!O.errs.length, 'office: no page errors', O.errs.slice(0, 3));
   await O.b.close().catch(() => {});

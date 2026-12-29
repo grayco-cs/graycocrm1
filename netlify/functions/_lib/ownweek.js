@@ -210,7 +210,7 @@ function build(src, now){
     N.jobs = J.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   }
   if (Array.isArray(src.leads)) N.bids = src.leads.filter(l => l && !l.deleted && !/submitted|won|lost|declin|no bid|closed/.test(low(l.stage || l.status))).map(l => ({ due: ymd(first(l, ['bidDue', 'dueDate', 'bidDate'])), title: clip(l.title || l.name || l.project, 60) })).filter(x => x.due && x.due >= today && x.due <= nextTo).sort((a, b) => a.due < b.due ? -1 : 1);
-  { const dw = new Date(today + 'T12:00:00Z').getUTCDay(), payday = addDays(today, ((5 - dw + 7) % 7) || 7);   /* weekly payroll: every Friday — the next one */
+  { const PR = require('./payreview.js'), payday = PR.periodFor(PR.sched(obj(src.payrollSettings)), addDays(today, 1), require('./paydate.js').adjust).payday;   /* the next pay day: every 2 weeks, the business day before a bank holiday (was: every Friday) */
     const run = (src.payrollRuns || []).find(r => r && ymd(r.payDate || r.payday || r.date) === payday && !/denied|void|deleted|cancel/i.test(s(r.status)));
     N.payroll = { date: payday, status: run ? s(run.status) || 'draft' : '' }; }
   if (src.tax) { try { const T = require('./taxcal.js'); const rows = [].concat(T.upcoming(src.tax.company || {}, today, (src.tax.company || {}).paid, 20).next, src.tax.owner ? T.upcoming(src.tax.owner, today, src.tax.owner.paid, 20).next : []);
@@ -275,8 +275,8 @@ async function gather(now){
   src.projects = Array.isArray(data.projects) ? data.projects : undefined;
   src.schedule = Array.isArray(data.schedule) ? data.schedule : undefined;
   try { src.invoices = C ? C.listOf(data, ['invs', 'invoices']) : arr(data.invoices); src.isInv = C ? C.isCustomerInvoice : undefined; src.bal = C ? C.invBalance : undefined; } catch (e) {}
-  let ex = {}; try { ex = await _D.kvRead(['payrollRuns', 'gc_approval_queue', 'gc_appr_ping']); } catch (e) { ex = {}; }
-  src.payrollRuns = arr(ex.payrollRuns); src.queue = arr(ex.gc_approval_queue); src.came = obj(obj(ex.gc_appr_ping).came);
+  let ex = {}; try { ex = await _D.kvRead(['payrollRuns', 'payrollSettings', 'gc_approval_queue', 'gc_appr_ping']); } catch (e) { ex = {}; }
+  src.payrollRuns = arr(ex.payrollRuns); src.payrollSettings = obj(ex.payrollSettings); src.queue = arr(ex.gc_approval_queue); src.came = obj(obj(ex.gc_appr_ping).came);
   let pp = {}; try { pp = await _D.people(); } catch (e) {}
   src.office = officeOf(pp.users || data.users, pp.staff);
   try { src.stash = arr(obj(await _D.kvGet(STASH)).items); } catch (e) { src.stash = []; }

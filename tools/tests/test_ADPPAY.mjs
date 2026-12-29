@@ -178,11 +178,14 @@ await B.close(); CUR = ADMIN;
 
 console.log('F. the sub check run');
 await A.ev(() => window._gcOpenPayrollTab('subrun')); await sleep(2000);
-const runIds = async d => { await A.ev(d => { const s = document.getElementById('_srDate'); s.value = d; s.onchange(); }, d); await sleep(1200);
+const runIds = async d => { await A.ev(d => { const s = document.getElementById('_srDate'), P = n => new Date(Date.parse(d + 'T12:00:00Z') - n * 864e5).toISOString().slice(0, 10); /* a bank holiday on that Friday: the run is on the work day before */ s.value = [d, P(1), P(2)].find(x => [...s.options].some(o => o.value === x)) || ''; s.onchange(); }, d); await sleep(1200);
   return A.ev(() => [...document.querySelectorAll('[data-sr-line]')].map(x => x.getAttribute('data-sr-line')).sort().join()); };
+const R2 = await A.ev(d => window._gcPayDateAdjust ? window._gcPayDateAdjust(d) : d, R);   /* a bank holiday on that Friday: paid the work day before */
 let ids = await runIds(R);
 ok(ids === 'IB,IW', 'Friday ' + R + ': the Wednesday invoice + the "same as payroll" sub (payroll pay date ' + R + ')', ids);
-ids = await runIds(add(R, -7));
+/* that run is over on most days and no longer offered in the list: ask the rule itself, with the page's own bills */
+ids = await A.ev(([d, cfg]) => { const c = window._gcAdp.core, day = n => new Date(Date.parse(d + 'T12:00:00Z') - n * 864e5).toISOString().slice(0, 10), r = window._gcPayDateAdjust ? window._gcPayDateAdjust(d) : d;
+  return c.subRun(r, (window._crm.invoices || []).map(x => Object.assign({}, x)), c.crsOf({}), cfg, day(9), window._gcSubTerms).lines.map(l => l.id).sort().join(); }, [add(R, -7), CFG]);
 ok(ids === '', 'the biweekly sub is NOT in the weekly run a week earlier', ids);
 ids = await runIds(add(R, 7));
 ok(ids.split(',').includes('IT'), 'the Thursday invoice goes to the next Friday ' + add(R, 7), ids);
@@ -199,7 +202,7 @@ const crs = cget('gc_checkrun_settings') || {};
 ok((crs.payNowLog || []).some(x => x.invId === 'IT' && x.reason === 'crew leaves town Monday' && x.by), 'Pay now is logged with who and why', crs.payNowLog);
 ids = await runIds(R);
 await A.ev(() => { document.querySelector('[data-srref="IW"]').value = '1001'; document.querySelector('[data-sr="paid"][data-id="IW"]').click(); }); const iw = await cloudInv('IW', x => x.status === 'paid');
-ok(iw.status === 'paid' && iw.checkNo === '1001' && iw.paidRun === R, 'Mark paid with a check number', iw);
+ok(iw.status === 'paid' && iw.checkNo === '1001' && iw.paidRun === R2, 'Mark paid with a check number', iw);
 await A.ev(() => window._gcOpenPayrollTab('subrun')); await sleep(1500);
 const sched0 = await A.ev(() => [...document.querySelectorAll('[data-srsched]')].map(x => x.getAttribute('data-srsched') + '=' + x.value).join('|'));
 ok(/^Weekly Demo Roofing=weekly\|Biweekly Demo Framing=payroll\|Manual Demo Hauling=weekly/.test(sched0), 'per-sub schedules come from the existing sub pay terms; a new sub is weekly', sched0);

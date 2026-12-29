@@ -24,6 +24,8 @@ const H = await import(pathToFileURL(HARNESS).href);
 const sleep = H.sleep;
 const byId = id => Object.keys(H.ACCOUNTS).find(e => H.ACCOUNTS[e].id === id);
 const ADMIN = byId('u-wesley'), PM = byId('u-pm'), OFFICE = byId('u-office');
+W.fullClock();   /* the world's day for new Date() too: the milestone is inside the customer's next 2 weeks */
+const MSDAY = '2026-11-06';
 const S = W.S;
 
 /* ── the made-up world: the SAMPLE job (has a portal), the same customer's second job (no portal), another PM's job ── */
@@ -129,7 +131,7 @@ try {
   let fr = await custView(A);
   const cv = fr ? await fr.evaluate(() => ({ job: document.getElementById('jobName').textContent, pv: !!document.getElementById('pvbar'), text: document.body.innerText, html: document.getElementById('main').outerHTML + document.querySelector('header').outerHTML, hrefs: [...document.querySelectorAll('a[href],iframe[src],img[src]')].map(a => a.getAttribute('href') || a.getAttribute('src')) })) : null;
   ok(!!cv && /Roof & Kitchen/.test(cv.job) && cv.pv && /Materials are on site/.test(cv.text), '👁 Customer view: the real portal (staff preview bar) with the job and its updates', cv && { job: cv.job, pv: cv.pv });
-  ok(!!cv && /Your insurance/.test(cv.text) && cv.text.includes(S.carrier), 'PORTALPOL: customer view shows their own insurance company (🛡 Your insurance)', cv && cv.text.slice(0, 300));
+  ok(!!cv && !/Your insurance/.test(cv.text), 'PORTALKIND: a job not marked insurance shows no 🛡 Your insurance box', cv && cv.text.slice(0, 300));
   ok(!!cv && !cv.html.includes(S.sub) && !cv.hrefs.some(h => /subportal|portal-app|#s=|\/#t=/.test(h || '')), 'customer view: no sub name, no sub-portal link', cv && cv.hrefs.filter(h => /subportal|portal-app|#s=|\/#t=/.test(h || '')));
   await shot(A, '03_customer_view');
   await tap(A, '#gcpe [data-pe="mode"][data-m="edit"]');
@@ -189,12 +191,12 @@ try {
   await tap(A, '#gcpe .pe-vis [data-v="ok"]');
   ok(await waitCloud(() => /kitchen remodel/.test(((cloudJob(S.pid).portalSummary) || {}).text || '')), 'About your project saved');
   await A.page().locator('#gcpe [data-f="ms-name"]').fill('Cabinets installed');
-  await A.page().locator('#gcpe [data-f="ms-date"]').fill('2026-11-06');   /* patch SCHEDSYNC: inside the customer's 2-week view (the world's day is 11/02) */
+  await A.page().locator('#gcpe [data-f="ms-date"]').fill(MSDAY);   /* patch SCHEDSYNC: inside the customer's 2-week view (the world's day is 11/02) */
   await tap(A, '#gcpe [data-pe="ms-add"]'); await tap(A, '#gcpe .pe-vis [data-v="ok"]');
   ok(await waitCloud(() => (cloudJob(S.pid).portalMilestones || []).some(m => m.name === 'Cabinets installed')), 'milestone saved');
   /* PORTALPOL: the milestone is on the job's 📅 Schedule too (customer-visible, no sub, no appointment message) */
   const msId = await A.ev(() => { const m = (window._crm.projects.find(p => p.id === 'PSAMPLE1').portalMilestones || []).find(x => x.name === 'Cabinets installed'); return m ? window._gcPortalEd.msRowId(m) : ''; });
-  ok(await waitCloud(() => (H.cget('schedule') || []).some(r => r.id === msId && r.pid === S.pid && r.date === '2026-11-06' && r.customerVisible === true && r.notify === false && !r.vendor && !r.assignee && r.type === 'milestone' && /Cabinets installed/.test(r.title))), 'PORTALPOL: milestone → a 📅 Schedule row on the job (customerVisible, notify off, no sub / assignee)', (H.cget('schedule') || []).filter(r => /pms_/.test(r.id)));
+  ok(await waitCloud(() => (H.cget('schedule') || []).some(r => r.id === msId && r.pid === S.pid && r.date === MSDAY && r.customerVisible === true && r.notify === false && !r.vendor && !r.assignee && r.type === 'milestone' && /Cabinets installed/.test(r.title))), 'PORTALPOL: milestone → a 📅 Schedule row on the job (customerVisible, notify off, no sub / assignee)', (H.cget('schedule') || []).filter(r => /pms_/.test(r.id)));
   const msB = await A.ev(() => [...document.querySelectorAll('#gcpe [data-ms]')].map(x => x.getAttribute('data-ms')));
   await A.ev(() => { const r = [...document.querySelectorAll('#gcpe [data-ms]')].find(x => /Cabinets installed/.test(x.textContent)); r.querySelector('[data-pe="ms-done"]').setAttribute('data-test-msd', '1'); });
   await tap(A, '#gcpe [data-test-msd]'); await tap(A, '#gcpe .pe-vis [data-v="ok"]');
@@ -213,8 +215,6 @@ try {
   ok(!!home && home.sum.includes(S.carrier) && !/your insurance company/i.test(home.sum), 'PORTALPOL: customer view — the typed carrier name is shown as typed', home && home.sum);
   const nq = fr ? await fr.evaluate(() => { const c = document.getElementById('gcNewQ'); return c ? { t: c.innerText, q: c.getAttribute('data-q'), btn: !!c.querySelector('#gcNewQGo'), first: (document.querySelector('#main .card') || {}).id } : null; }) : null;
   ok(!!nq && /1 new question from GrayCo/.test(nq.t) && nq.q === '1' && nq.btn, 'PORTALPOL: the customer\'s Home shows "💬 1 new question from GrayCo" with Answer', nq);
-  const ic = fr ? await fr.evaluate(() => (document.getElementById('gcInsDetails') || {}).innerText || '') : '';
-  ok(ic.includes('Sample Mutual Insurance'), 'PORTALPOL: 🛡 Your insurance card — the insurance company', ic);
   if (fr) await fr.evaluate(() => { const e = document.getElementById('gcEdSummary') || document.getElementById('gcEdTasks'); if (e) e.scrollIntoView({ block: 'start' }); });
   await shot(A, '06_customer_view_after');
   if (fr) {

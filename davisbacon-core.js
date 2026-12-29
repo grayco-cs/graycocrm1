@@ -3,7 +3,9 @@
 
    job.davisBacon = { on: true | false (a person's pick — always wins; missing = by itself, publicWork below), contractNo, wdNo, project (the
      project name printed on the forms), sendTo: { name, email }, classes: [{ name, rate, fringe }] (typed by a person: a blank one is
-     "Needs info", never a guess), firstWeek (the first week ending that needs a payroll), by, at }.
+     "Needs info", never a guess), firstWeek (the first week ending that needs a payroll), by, at,
+     ask: true, was (the public type was picked later on a job already here: ask the office, not on by itself;
+     was = the type before: what the job is on for without the new type stays on) }.
    A week runs Sunday–Saturday and is named by its Saturday ("week ending").
    A sheet (one sub, one job, one week) = { workers: [{ id, name, last4, kind: 'w2' | '1099' | 'owner', exempt, cls, hrs: [Sun..Sat], rate, fica,
      wh, other, otherWhat }], fringe: 'cash' | 'plan', plan, exceptions, remarks, signer, title, payrollNo, waiverAmt }.
@@ -49,20 +51,78 @@ function bidsOf(job, src){
   return arr(src.bids).concat(arr(src.leads), arr(src.jobs)).filter(function(b){ return (s(b.id) && mine[s(b.id)]) || (id && [b.pid, b.projectId, b.crmProjectId, b.convertedTo, b.convertedPid].some(function(x){ return s(x) === id; })) || [b.leadId, b.crmLeadId].some(function(x){ return s(x) && mine[s(x)]; }); });
 }
 function customerOf(job, list){ var id = s(job && job.customerId), n = low(job && job.client); return arr(list).filter(function(c){ return id && s(c.id) === id; })[0] || arr(list).filter(function(c){ return n && (low(c.name) === n || low(c.company) === n); })[0] || null; }
+/* the one public choice in the job Type list (owner 12/28). Its words are on purpose: "Commercial" = every commercial rule, "Government" / "School" = this rule. */
+var GOV_TYPE = 'Commercial (Government / School)';
+function isGovType(t){ return low(t).replace(/\s+/g, ' ') === low(GOV_TYPE); }
+function govOf(job){ job = job || {}; return isGovType(job.type) || isGovType(job.jobType) || isGovType(job.projectType); }
+/* a private / church school, preschool or daycare is private work, also when somebody picked the public type for the word "School" */
+var CHURCHY = /\b(catholic|christian|lutheran|episcopal|baptist|methodist|presbyterian|adventist|evangelical|islamic|hebrew|jewish|holy|sacred|cathedral|immaculate|our lady|trinity|faith|grace|bible|church(?! hill\b)|diocese|ministr(y|ies)|private|parochial|montessori|preparatory|prep school|day school)\b|(^|[^\w\s]\s*|\b(at|for|by|of|the)\s+)(saint|st\.?)\s+[a-z]/i;
+function privateSchool(t){ t = s(t); if (!/\b(schools?|elementary|academy|preschool|pre-?k|daycare|day care|college)\b/i.test(t) || /\b(school district|public schools?|board of education|(county|city|municipal) schools?|head ?start)\b/i.test(t)) return false;
+  return CHURCHY.test(t) || /\b(driving|dance|karate|music|beauty|barber|cosmetology) (school|academy|college)\b/i.test(t) || (/\b(preschool|daycare|day care)\b/i.test(t) && !/\b(elementary|middle|high) school\b/i.test(t)); }
+function whoOf(job, c){ job = job || {}; c = c || {}; return [job.client, job.customer, job.clientName, c.name, c.company].map(s).filter(Boolean); }
 /* ctx: { bids: the bid records of THIS job (CRM bids / bid-site jobs / the lead), customer: its customer record } → { on, why } */
 function publicWork(job, ctx){
   job = job || {}; ctx = ctx || {}; var c = ctx.customer || {};
-  var who = [job.client, job.customer, job.clientName, c.name, c.company].map(s).filter(Boolean), w = '';
+  var who = whoOf(job, c), w = '', gov = govOf(job) && !who.some(privateSchool);   /* gov = a person picked the public type */
   for (var i = 0; i < who.length && !w; i++) w = strongWord(who[i]);
   if (w) return { on: true, why: 'the customer is public (' + w + ')' };
   var ct = [c.type, c.customerType, c.category, job.customerType, job.clientType].map(s).join(' | ');
   if (/\b(government|governmental|public agency|municipal|federal|state agency|county|school district|public school|head ?start|housing authority)\b/i.test(ct)) return { on: true, why: 'the customer type is public' };
   var home = /^residential/i.test(s(job.sector)) || /homeowner|residential/i.test(ct) || (!s(job.sector) && /^(residential|whole-home|kitchen|bath|insurance claim)/i.test(s(job.type || job.jobType)));
-  if (home) return { on: false, why: 'a homeowner / residential job' };
-  if ([job.type, job.jobType, job.projectType, job.sector, job.bidType].some(function(t){ return TYPE_RX.test(s(t)) && !/real estate/i.test(s(t)); })) return { on: true, why: 'the job type is public work' };
+  if (home && !gov) return { on: false, why: 'a homeowner / residential job' };
+  if ([job.type, job.jobType, job.projectType, job.sector, job.bidType].some(function(t){ return isGovType(t) ? gov : TYPE_RX.test(s(t)) && !/real estate/i.test(s(t)); })) return { on: true, why: 'the job type is public work' };
   if (arr(ctx.bids).some(bidNeeds) || bidNeeds(job)) return { on: true, why: 'the bid asks for prevailing wage / certified payroll' };
   w = strongWord(job.name || job.title); if (w) return { on: true, why: 'the job name says ' + w };
   return { on: false, why: 'not public work' };
+}
+/* ── 1b. what is SHOWN (owner 12/28: "only show davis bacon payroll button on state school government and public commercial jobs, not private
+   ones") ── looksPublic = the words of this job, its customer or its own bid / lead say public. It only decides what the CRM shows: it never
+   switches the payroll on and holds nobody's pay (isOn does that, as before). */
+var BIZ = /^\w*\W*(\w+\W+)?(cafe|coffee|bbq|barbecue|grill|pub|pizza|restaurant|diner|bistro|brewery|lofts?|apartments?|condos?|boutique|salon|spa|townhomes?|townhouses?|hoa|home ?owners|inn|bakery|credit union|fitness(?=\s*$)|bar(?=\s*($|&|and\b))|church(?!\s+(st|street|rd|road)\b))\b/i;
+var ALSO = /\b(community college|technical college|college of applied technology|university of (tennessee|mississippi|memphis|arkansas|alabama|missouri|kentucky|georgia)|city hall|town hall|court ?house|(county|city) jail|jail|prison|correctional (facility|center|institution)|police (department|dept|station|precinct)|fire (department|dept|station|hall)(?! connection)|sheriff'?s? (office|department|dept)|post office|va (medical center|hospital|clinic)|(airport|transit|port|water|public) authority|utility district|water district|parks (and|&) recreation|public (agency|safety|college|university)|municipal (airport|building|complex|court|center)|(county|city|town|municipal) schools?|armory|veterans (home|clinic|hospital))\b/i;
+/* "Demo County", "Demo County, TN" as the customer (in a job name it is only the place); "Demo County Health Department"; an elementary school written short */
+var COUNTY = /^[a-z][a-z.' -]{1,30} county(,? (tn|ms|ar|al|mo|ky|ga|la|tennessee|mississippi|arkansas|alabama|missouri|kentucky|georgia|louisiana))?\.?$/i;
+var MORE = [/\b(county|city|state|metro) ([a-z&]+ ){1,3}(department|dept|commission)\b(?! store)/i, /^(the )?government of [a-z]/i, /\bmetro(politan)? government\b/i,
+  /\bunited states (of america|government|postal|army|navy|air force|marine|coast guard|department)\b/i, /\b(utilit(y|ies) (commission|board)|light,? gas (and|&) water|naval (support|air|station)|air force base|army (depot|post|reserve))\b/i, /\bco\.? schools\b/i, /\b(elementary|primary school|isd)$/i];
+var AGENCY = /\b(TDOT|MDOT|ARDOT|GSA|USACE|USPS|USDA|NASA|FEMA|MSCS|MLGW)\b/;
+function publicWord(t, inName){
+  t = s(t); if (!t || /\b(llc|l\.l\.c|llp|pllc)\b/i.test(t) || privateSchool(t) || /\b(state of (mind|grace|the art|being)|city of (hope|praise|refuge|god|joy|faith|life|light|david))\b/i.test(t)) return '';
+  var L = STRONG.map(function(x){ return x[0]; }).concat([ALSO, AGENCY], MORE, inName ? [] : [COUNTY]); for (var i = 0; i < L.length; i++) { var m = L[i].exec(t); if (m && !BIZ.test(t.slice(m.index + m[0].length))) return m[0].toLowerCase(); } return '';
+}
+/* a job / bid name: a street ("County Road 12", "Demo High School Rd") and what the job only stands beside ("house by Demo Middle School") say nothing about who pays */
+function publicName(t){
+  t = s(t); if (/\b(llc|l\.l\.c|llp|pllc)\b/i.test(t)) t = t.split(/\s+[-–—|]\s+|[(),:]|\s+(?:for|with)\s+/i).filter(function(x){ return !/\b(llc|l\.l\.c|llp|pllc)\b/i.test(x); }).join(' ');   /* "City Hall lobby - Demo Builders LLC": the contractor's part says nothing */
+  t = t.replace(/\b(city|town|village|county|state) of ([a-z.]+ ){1,2}(permit|inspections?|codes?|lot|subdivision)\b/ig, ' ').replace(/\b(beside|next to|near|nearby|across from|behind|opposite|adjacent to|close to|down from|by)\b.*$/i, ' ')
+    .replace(/\b(schools?|county|city|state|court ?house|college|station|hall|library|office|jail|armory)\s+(road|rd|street|st|drive|dr|avenue|ave|lane|ln|boulevard|blvd|parkway|pkwy|cove|cv|circle|cir|way|highway|hwy|loop|place|pl)\b\.?/ig, ' ');
+  return publicWord(t, true);
+}
+var KIND_RX = /\b(government|governmental|municipal|municipality|public works?|public (agency|school|college|bid)|school district|federal|state agency|housing authority|davis[ -]?bacon|prevailing wage)\b/i;
+function looksPublic(job, ctx){
+  job = job || {}; ctx = ctx || {}; var c = ctx.customer || {}, who = whoOf(job, c), priv = who.some(privateSchool), w = '', B = arr(ctx.bids).filter(function(b){ return b.deleted !== true; });
+  if (govOf(job) && !priv) return { on: true, why: 'the job type is government / school' };
+  for (var i = 0; i < who.length && !w; i++) w = publicWord(who[i]); if (w) return { on: true, why: 'the customer is public (' + w + ')' };
+  var ct = [c.type, c.customerType, c.category, job.customerType, job.clientType].map(s).join(' | ');
+  if (KIND_RX.test(ct) || (/\b(county|city|state|head ?start)\b/i.test(ct) && !/real estate/i.test(ct))) return { on: true, why: 'the customer type is public' };
+  if (/^residential/i.test(s(job.sector)) || /homeowner|residential/i.test(ct) || (!s(job.sector) && /^(residential|whole-home|kitchen|bath|insurance claim)/i.test(s(job.type || job.jobType)))) return { on: false, why: 'a homeowner / residential job' };
+  if (bidNeeds(job) || B.some(bidNeeds)) return { on: true, why: 'the bid asks for prevailing wage / certified payroll' };
+  if (priv) return { on: false, why: 'a private school' };
+  if ([job.type, job.jobType, job.projectType, job.sector, job.bidType].map(s).some(function(t){ return !isGovType(t) && TYPE_RX.test(t) && !/real estate|private|church/i.test(t); })) return { on: true, why: 'the job type is public work' };
+  if (B.some(function(b){ return [b.leadKind, b.kind, b.type, b.projectType, b.jobType, b.category].map(s).some(function(t){ return isGovType(t) || KIND_RX.test(t); }) || /^gov(ernment)?$/i.test(s(b.source)); })) return { on: true, why: 'the lead it came from is a government lead' };
+  if (B.some(function(b){ return [b.owner, b.agency, b.client, b.customer].some(function(t){ return !!(typeof t === 'string' && publicWord(t)); }) || !!publicName(b.name || b.title); })) return { on: true, why: 'its bid / lead is for a public owner' };
+  w = s(job.name || job.title); if (/fire|water|insur|mitig|storm|restor/i.test(s(job.type || job.jobType))) w = w.replace(/\bfire (department|dept)\b\.?/ig, ' ');   /* who came to the fire, not who pays */
+  w = publicName(w); if (w) return { on: true, why: 'the job name says ' + w };
+  return { on: false, why: 'not public work' };
+}
+/* Is anything Davis-Bacon shown on this job? ctx.papers = it has payroll weeks / papers. A job that is on (a person's On, or by itself) or has
+   papers always shows it, whatever the words say: hiding it would hold a sub's pay with no way to see why. */
+function showFor(job, ctx){ return cfgOf(job).on === true || !!(ctx && ctx.papers) || isOn(job, ctx).on || looksPublic(job, ctx).on; }
+/* The Type of a job that is ALREADY in the CRM is changed: picking the public type shows the box, but never switches the payroll on by itself
+   (davisBacon.ask = the office is asked). was = the job as it is saved. Back to another type: the mark goes again. */
+function retype(job, type, was){
+  var o = Object.assign({}, job, { type: type }), d = cfgOf(job), had = govOf(was);
+  if (isGovType(type) && was && !had && d.on !== true && d.on !== false && !isOn(was).on) o.davisBacon = Object.assign({}, d, { ask: true, was: s(was.type) });
+  else if (d.ask && !isGovType(type)) { var n = Object.assign({}, d); delete n.ask; delete n.was; if (Object.keys(n).length || cfgOf(was).ask) o.davisBacon = n; else delete o.davisBacon; }
+  return o;
 }
 /* owner 12/23: a public job that was already in the CRM when this went live is never switched on by itself (that would hold its subs' pay): the
    office turns each one on. No date on the job: the time inside its id (PRJ + time); neither: it counts as already here. */
@@ -73,6 +133,7 @@ function wasHere(job){ return !(madeAt(job) >= SINCE); }
 function cfgOf(job){ var d = job && job.davisBacon; return d && typeof d === 'object' ? d : {}; }
 function isOn(job, ctx){ var d = cfgOf(job); if (d.on === true || d.on === false) return { on: d.on, by: 'person', why: (d.on ? 'turned on' : 'turned off') + (s(d.by) ? ' by ' + s(d.by) : '') }; var p = publicWork(job, ctx);
   if (p.on && wasHere(job)) return { on: false, by: 'ask', why: 'it looks like public work (' + p.why + '), but it was in the CRM before this started. Turn it on if this job needs certified payroll' };
+  if (p.on && d.ask === true && !publicWork(Object.assign({}, job, { type: s(d.was), jobType: isGovType(job.jobType) ? '' : job.jobType, projectType: isGovType(job.projectType) ? '' : job.projectType }), ctx).on) return { on: false, by: 'ask', why: 'it looks like public work (' + p.why + '), and its type was changed later. Turn it on if this job needs certified payroll' };
   return { on: p.on, by: 'auto', why: p.why }; }
 function classesOf(cfg){ return arr((cfg || {}).classes).filter(function(c){ return s(c.name); }).map(function(c){ var r = num(c.rate), f = num(c.fringe); return { name: s(c.name).slice(0, 80), rate: r != null && r > 0 ? r : null, fringe: f != null && f >= 0 ? f : null }; }); }
 /* what a person still has to type on the job */
@@ -188,6 +249,6 @@ function billHold(o){
 }
 var ST = { open: ['not filled out yet', 'falta llenarla'], draft: ['started, not signed', 'empezada, sin firmar'], signed: ['waiting for the office to check it', 'la oficina la está revisando'], back: ['sent back to fix', 'regresada para corregir'], ok: ['OK’d', 'aprobada'], nowork: ['no work that week', 'sin trabajo esa semana'], notopen: ['opens Saturday', 'se abre el sábado'] };
 function statusWord(st, es){ var x = ST[s(st)] || ST.open; return x[es ? 1 : 0]; }
-return { V: 1, s: s, arr: arr, num: num, r2: r2, usd: usd, ymd: ymd, mdy: mdy, md: md, addDays: addDays, weekEnd: weekEnd, weekStart: weekStart, weekDays: weekDays, publicWork: publicWork, bidsOf: bidsOf, customerOf: customerOf, isOn: isOn, bidNeeds: bidNeeds, cfgOf: cfgOf, classesOf: classesOf, needs: needs, cleanCfg: cleanCfg,
+return { V: 1, s: s, arr: arr, num: num, r2: r2, usd: usd, ymd: ymd, mdy: mdy, md: md, addDays: addDays, weekEnd: weekEnd, weekStart: weekStart, weekDays: weekDays, publicWork: publicWork, GOV_TYPE: GOV_TYPE, isGovType: isGovType, looksPublic: looksPublic, showFor: showFor, retype: retype, bidsOf: bidsOf, customerOf: customerOf, isOn: isOn, bidNeeds: bidNeeds, cfgOf: cfgOf, classesOf: classesOf, needs: needs, cleanCfg: cleanCfg,
   personKey: personKey, blankRow: blankRow, calc: calc, check: check, cleanSheet: cleanSheet, carryWorkers: carryWorkers, hasSsn: hasSsn, required: required, minRate: minRate, billHold: billHold, statusWord: statusWord, DONE: DONE };
 });

@@ -62,6 +62,7 @@ async function sp(email, body){ const r = await F.sp.handler({ httpMethod: 'POST
 
 /* ═══ B. reminders ═══ */
 const CARE = require(path.join(BUILD, 'netlify/functions/_lib/care11.js'));
+{ const d = new Date(); d.setUTCHours(17, 0, 0, 0); while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() + 1); require(path.join(BUILD, 'netlify/functions/_lib/subnotify.js'))._D.now = () => d.getTime(); }   /* a weekday at noon: at night a sub's text waits for 7 AM (quiet hours) */
 {
   const S = (id, x) => Object.assign({ id, isSub: true, name: 'Sub ' + id, email: id.toLowerCase() + '@sub.test', phone: '901555' + String(1000 + id.length * 7).slice(-4) }, x);
   const vendors = [S('S30', { insExp: DAY(30) }), S('S14', { wcExp: DAY(14) }), S('S7', { licenseExp: DAY(7) }), S('S0', { insExp: DAY(0) }), S('SW1', { insExp: DAY(-8) }), S('SW3', { insExp: DAY(-22) }),

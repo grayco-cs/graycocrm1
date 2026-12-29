@@ -80,7 +80,7 @@ ok('B4 nothing for the PM', !sch.some(x => x.who === 'Demo PM'), sch);
 const n2 = await A.ev(() => window._gcBudgets.ensureMeetings()); await sleep(800);
 const cnt2 = await A.ev(() => (window._crm.schedule || []).filter(x => x.kind === 'budget_meeting').length);
 ok('B5 a second run adds nothing (one entry per person per year)', n1 === 5 && n2 === 0 && cnt2 === 5, { n1, n2, cnt2 });
-await sleep(3000);
+for (let i = 0; i < 90 && (cget('schedule') || []).filter(x => x.kind === 'budget_meeting').length < 5; i++) await sleep(1000);   /* a busy computer needs longer than 3 s */
 ok('B6 … the entries reached the cloud schedule', (cget('schedule') || []).filter(x => x.kind === 'budget_meeting').length === 5, (cget('schedule') || []).length);
 const nj = await A.ev(() => ({ td: [].concat(...window._gcTodoExt.map(f => { try { return f() || []; } catch (e) { return []; } })).filter(x => /^budget:/.test(x.key)).map(x => x.key + ' ' + x.title), bell: (window._gcFieldAlerts ? window._gcFieldAlerts() : []).filter(x => x.act === 'budgets').map(x => x.label) }));
 ok('B7 the day before: To-Do + 🔔 "Budget meeting tomorrow — Fri, Jan 15 · 8:00 AM (marketing manager 10:00 AM)"', nj.td.some(t => /budget:meeting:2027 .*tomorrow.*Fri, Jan 15 · 8:00 AM \(marketing manager 10:00 AM\)/.test(t)) && nj.bell.some(t => /tomorrow/.test(t)), nj);

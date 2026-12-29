@@ -50,7 +50,7 @@ for (const kind of ['phone', 'desktop']) {
   const pmTop = await pg.evaluate(() => { const pm = document.querySelector('.pm'); const s = document.getElementById('gcSuper'); return pm && s ? [Math.round(pm.closest('section').getBoundingClientRect().top), Math.round(s.getBoundingClientRect().top), pm.closest('section').parentNode === s.parentNode] : null; });
   ok(!!pmTop && pmTop[0] < pmTop[1] && pmTop[2], kind + ': the superintendent card sits under the PM card', pmTop);
   const o = await order(pg);
-  ok(o[0] === 'jobbar' || o[0] === 'gcSched' ? o.filter(x => x !== 'jobbar')[0] === 'gcSched' : false, kind + ': 📅 Your schedule is the first card', o);
+  ok(o.filter(x => x !== 'jobbar' && x !== 'gcWelcome')[0] === 'gcSched', kind + ': 📅 Your schedule is the first card (under the welcome card a new customer closes once)', o);
   const lastAsks = o.slice(-3);
   ok(o.indexOf('gcpp-heard') > o.indexOf('gcSched') && o.slice(o.indexOf('gcpp-heard')).every(x => /^(gcpp-heard|gcpp-maint|gcRefCard|gcrefer|gcReview|gcph-testi)$/.test(x)), kind + ': the asks are last ("How did you hear" then referral / review)', o);
   const vw = await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1); ok(vw, kind + ': no sideways scroll');
@@ -150,7 +150,7 @@ try {
   await A.ev(() => document.querySelector('#gcpe [data-pj="set"][data-k="heard"][data-v="off"]').click());
   const saved = await (async () => { const t0 = Date.now(); while (Date.now() - t0 < 20000) { const p = (H.cget('projects') || []).find(x => x.id === S.pid) || {}; if (p.portalOverrides && p.portalOverrides.heard === 'off') return p; await sleep(400); } return null; })();
   ok(!!saved, 'Hide "How did you hear" (Only this job) → job.portalOverrides.heard = off reaches the cloud', saved && saved.portalOverrides);
-  if (saved) { const diff = Object.keys(Object.assign({}, before, saved)).filter(k => !/^(portalShow|portalOverrides|portalOverrideLog|updatedAt|updatedBy|_fe|_lastEdit|savedAt|_v|_rev)$/.test(k) && JSON.stringify(before[k]) !== JSON.stringify(saved[k])); ok(diff.length === 0, '…from the newest copy of the job, and nothing else on it changed', diff); }
+  if (saved) { const diff = Object.keys(Object.assign({}, before, saved)).filter(k => !/^(portalShow|portalOverrides|portalOverrideLog|updatedAt|updatedBy|_fe|_lastEdit|savedAt|_v|_rev|gcTouch)$/.test(k) && JSON.stringify(before[k]) !== JSON.stringify(saved[k])); ok(diff.length === 0, '…from the newest copy of the job, and nothing else on it changed', diff); }
   ok(await A.ev(() => /Saved — 🙋 How did you hear about us: Hide on this job only\. Nothing was sent/.test(document.querySelector('#gcpe [data-pj-msg]').textContent)), 'the editor says what was saved (nothing was sent)');
   await A.page().locator('#gcpe [data-pe-sec="see"]').screenshot({ path: path.join(SHOTS, 'crm_editor_switches_saved.png') });
   /* 👁 Customer view = exactly what the customer gets */
