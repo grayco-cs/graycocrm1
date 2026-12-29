@@ -109,8 +109,10 @@ function events(p){
 function keysOf(u){ if (!u) return []; return [u.name, u.email].concat(arr(u.aka)).map(low).filter(Boolean); }
 function createdOf(p){ return tOf(p && (p.createdAt || p.created || p.dateCreated || p.startDate)); }
 function score(p, who){
-  var ev = events(p), ks = keysOf(who), own = 0, any = 0;
+  var ev = p && p.__ev || events(p), ks = keysOf(who), own = 0, any = 0;
   for (var i = 0; i < ev.length; i++) { var e = ev[i]; if (e.t > any) any = e.t; if (e.t > own && ks.indexOf(e.who) >= 0) own = e.t; }
+  if (p && p.__ev) own = any;   /* patch ACCTSEC: a small job a PM asked to see is in his own account: whoever worked on it last counts */
+  if (p && p.acctJob === true && W._gcAcctBoard && W._gcAcctBoard.touches) W._gcAcctBoard.touches(p).forEach(function(e){ if (e.t > any) any = e.t; if (e.t > own && ks.indexOf(e.who) >= 0) own = e.t; });   /* patch ACCTSEC: an account = everything inside it */
   return { own: own, any: any, cr: createdOf(p) };
 }
 function cmpRecent(a, b, who){
@@ -136,7 +138,7 @@ function meNow(){
   var name = s(u && u.name) || (!em || low(m && m.email) === em ? s(m && m.name) : '');
   return em || name ? { name: name, email: em } : null;
 }
-function sig(p){ try { return JSON.stringify(p, function(k, v){ return k && (k === 'gcTouch' || /At$/.test(k) || k.charAt(0) === '_') ? undefined : v; }); } catch (e) { return ''; } }
+function sig(p){ try { return JSON.stringify(p, function(k, v){ return k && (k === 'gcTouch' || /At$/.test(k) || k.charAt(0) === '_' || (this.sourceSetBy === 'auto' && /^(leadSource|commissionSource|sourceSetBy)$/.test(k))) ? undefined : v; }); } catch (e) { return ''; } }   /* patch ACCTSEC: the source the CRM fills in by itself is nobody's change */
 var ST = { stamped: 0, skippedBulk: 0, seen: 0, last: null };
 function stamp(p, me){
   var at = new Date().toISOString(), k = me.email || low(me.name), g = p.gcTouch && typeof p.gcTouch === 'object' ? p.gcTouch : {};

@@ -285,8 +285,10 @@ function guardNew(nj, jobs, opts){
   var po = poKey(nj.po || nj.poNumber || nj.autoPO);
   if (po) {
     var ph = others.filter(function(j){ return posOf(j).indexOf(po) >= 0; });
-    if (ph.length) { var pj = ph.length > 1 ? canonical(ph) : ph[0]; return { outcome: 'sure', job: pj, jobs: ph, by: 'PO', why: 'PO ' + po + ' is already "' + label(pj) + '"' }; }
+    if (ph.length) { var pj = ph.length > 1 ? canonical(ph) : ph[0]; return { outcome: nj.acctJob === true || pj.acctJob === true ? 'likely' : 'sure', job: pj, jobs: ph, by: 'PO', why: 'PO ' + po + ' is already "' + label(pj) + '"' }; }
   }
+  if (nj.acctJob === true) return { outcome: 'none', job: null, jobs: [], by: '', why: 'a running account' };   /* patch ACCTNOW: an account and a job of the same customer are two */
+  others = others.filter(function(j){ return j.acctJob !== true; });
   var p = { id: '', name: s(nj.name), notes: s(nj.notes || nj.description), address: addrOf(nj), contact: { name: customerOf(nj) }, photoSource: 'crm' };
   var m = match(p, others, { now: opts.now, source: 'crm' });
   if ((m.outcome === 'sure' || m.outcome === 'likely') && m.job) return { outcome: 'likely', job: m.job, jobs: m.jobs, by: m.by, why: s(m.why).replace(/ — .*already has a photo project.*$/, '') };

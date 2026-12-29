@@ -1,5 +1,5 @@
 /* patch ACCTBOARD: 🏢 Running accounts, used as the owner does it (made-up data): open the complex, type three finished small jobs one after the
-   other, tick two → one invoice, the third its own; one check pays both; a part payment stays owed. WHO=admin (computer) | phone | pm */
+   other, tick two → one invoice, the third its own; one check pays both; a part payment stays owed. An account is a row of Projects → Active since 12/28 (test_ACCTSEC). WHO=admin (computer) | phone | pm */
 import { pathToFileURL } from 'url'; import fs from 'fs'; import { createRequire } from 'module';
 const AJ = createRequire(import.meta.url)(process.cwd() + '/netlify/functions/_lib/acctjob.js');
 const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_demo.mjs').href);
@@ -19,11 +19,13 @@ const c = await H.computer('ab-' + WHO, WHO === 'phone' ? { build: process.argv[
 try {
   await H.signIn(c, WHO === 'pm' ? PM : ADMIN, 9000); if (WHO === 'phone') await pg.setViewportSize({ width: 390, height: 844 });
   await H.waitFor(c, () => window._gcAcctBoard && window._gcAcctCanSee && window._gcAcctCanSee() && window._crm && (window._crm.projects || []).length ? 1 : 0, null, 60000);
-  if (WHO === 'phone') { const okTile = await c.ev(() => !!(window._gcRoleApps || window._setView)); ok(okTile, 'the phone can open it'); await c.ev(() => { document.documentElement.classList.contains('_fieldmode') && window._gcFieldExit && window._gcFieldExit(); window._gcAcctBoard.open(''); }); }
-  else { await H.waitFor(c, () => { const b = [...document.querySelectorAll('aside button,nav button,button,a')].find(e => /Running accounts$/.test(e.textContent.trim())); if (b) b.click(); return b ? 1 : 0; }, null, 20000); }
-  ok(await H.waitFor(c, () => document.querySelector('.gcab [data-ab="acct"]') ? 1 : 0, null, 15000), 'Running accounts opens from the menu');
-  const names = await c.ev(() => [...document.querySelectorAll('.gcab [data-ab="acct"] b')].map(e => e.textContent)); ok(WHO === 'pm' ? names.length === 1 : names.length === 2, WHO === 'pm' ? 'a PM sees only their own account' : 'every account is listed', names);
-  await pg.click('.gcab [data-ab="acct"][data-id="P_A"]');
+  if (WHO === 'phone') { const okTile = await c.ev(() => !!(window._gcRoleApps || window._setView)); ok(okTile, 'the phone can open it'); await H.waitFor(c, () => document.querySelector('#_gcJobPick.gc-fh') ? 1 : 0, null, 30000); await H.sleep(3000);   /* he sees Home first (the CRM opens it by itself after the start) */ await c.ev(() => { document.documentElement.classList.contains('_fieldmode') && window._gcFieldExit && window._gcFieldExit(); window._gcAcctBoard.open(''); }); }
+  else { await H.waitFor(c, () => { const b = [...document.querySelectorAll('aside button,nav button,button,a')].find(e => /^\W*Projects$/.test(e.textContent.trim())); if (b) b.click(); return b ? 1 : 0; }, null, 20000);
+    await H.waitFor(c, () => { const b = [...document.querySelectorAll('#root button')].find(e => /^\d+\s*🔨\s*Active$/.test(e.textContent.trim())); if (b) b.click(); return b ? 1 : 0; }, null, 20000); }
+  const ROW = WHO === 'phone' ? '#_gcJobPick ._jpItem[data-id]' : '#root tr[data-pid]', ONE = WHO === 'phone' ? '#_gcJobPick [data-id="P_A"]' : '#root tr[data-pid="P_A"]';   /* a phone: the app's Jobs list */
+  ok(await H.waitFor(c, q => document.querySelector(q + ' [data-abs-line]') ? 1 : 0, ONE, 15000), 'the accounts stand in the list');
+  const names = await c.ev(q => [...document.querySelectorAll(q)].filter(r => r.querySelector('[data-abs-line]')).map(r => r.innerText.slice(0, 40)), ROW); ok(WHO === 'pm' ? names.length === 1 : names.length === 2, WHO === 'pm' ? 'a PM sees only their own account' : 'every account is listed', names);
+  await pg.locator(ONE + (WHO === 'phone' ? '' : ' td:nth-child(2) b')).first().click();
   const add = async (u, t, p, po) => { await pg.fill('[data-a="unit"]', u); await pg.fill('[data-a="title"]', t); await pg.fill('[data-a="price"]', p); await pg.fill('[data-a="custPo"]', po); await pg.press('[data-a="custPo"]', 'Enter'); };
   await pg.selectOption('[data-a="status"]', 'done');
   await add('4B', 'Replace kitchen faucet', '240', '8841'); await add('12', 'Patch drywall', '180', '8842'); await add('Bldg C', 'Fix stair light', '95.50', '');
@@ -49,7 +51,7 @@ try {
     ok(Math.abs(f.owed - 40) < 0.01 && Math.abs(f.paid - 475.5) < 0.01 && JSON.stringify(f.chk).split('4411').length === 3, 'one check on two invoices; the $40 left is still owed', f);
     if (process.env.TRAP) console.log('TRAP', JSON.stringify(await c.ev(() => window.__trap), null, 1));
     await pg.click('[data-ab="show"][data-k="all"]'); if (SH) { await c.ev(() => document.querySelector('.gcab').scrollIntoView()); await pg.screenshot({ path: SH + '/acctboard_' + WHO + '_3.png', fullPage: false }); }
-    if (WHO === 'admin') { await pg.click('[data-ab="back"]'); await pg.click('[data-ab="newacct"]'); await pg.fill('[data-n="name"]', 'Demo Pines'); await pg.click('[data-ab="savenew"]'); ok(await H.waitFor(c, () => /Demo Pines/.test((document.querySelector('.gcab h1') || {}).textContent) && document.querySelector('[data-a="title"]') ? 1 : 0, null, 8000), 'a new account opens ready for its first job'); }
+    if (WHO === 'admin') { await pg.click('[data-ab="back"]'); await pg.click('#root [data-abs="new"]'); await pg.fill('[data-n="name"]', 'Demo Pines'); await pg.click('[data-ab="savenew"]'); ok(await H.waitFor(c, () => /Demo Pines/.test((document.querySelector('.gcab h1') || {}).textContent) && document.querySelector('[data-a="title"]') ? 1 : 0, null, 8000), 'a new account opens ready for its first job'); }
   }
   ok(!(c.errs || []).filter(e => !/ResizeObserver/.test(e)).length, 'no page errors', c.errs);
 } catch (e) { ok(false, 'ran to the end', String(e && e.stack).slice(0, 900)); }

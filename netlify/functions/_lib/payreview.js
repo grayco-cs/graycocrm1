@@ -441,6 +441,7 @@ function paidCloseout(p, mo, f, lastPay, picked, now){
   p = p || {}; now = s(now) || new Date().toISOString();
   if (!p.id || p.archived || p.deleted || p.importedHistory || p.historyOnly || PAID_SKIP.test(s(p.status))) return { ok: false, why: 'not a job this rule touches' };
   if (isDone(p.status)) return { ok: false, why: 'already complete' };
+  if (p.acctJob === true) return { ok: false, why: 'a running account stays open' };   /* patch ACCTNOW */
   if (!mo || mo.ok !== true || !(n2(mo.billed) > 0.005)) return { ok: false, why: mo && mo.msg ? mo.msg : 'nothing billed yet' };
   if (mo.onlyDeposits) return { ok: false, why: 'only payments so far and no contract amount — add the contract amount' };   /* patch ACCTANS */
   if (f && n2(f.retainageHeld) > 0.005) return { ok: false, why: money(f.retainageHeld) + ' retainage still held' };

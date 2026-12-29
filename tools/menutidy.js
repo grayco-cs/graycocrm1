@@ -1,7 +1,7 @@
 /* patch MENUTIDY (owner 12/27, pick 7: hide the duplicate and old pages, all still found by search). tools/menutidy.js is a word-for-word copy.
    Hidden from menus, nothing removed: every page still opens from 🔍 Search tabs, from links and from buttons on other pages.
      Left menu  Payments (Accounting → Money in has it) · Forms & Docs (the Docs page has the 📄 Forms & Documents button) — only for a person whose
-                menu has the page that stays; Large Job CRMs; for a PM also Scopes, Site Book, Quick Add (they are on the job page / the phone).
+                menu has the page that stays; Large Job CRMs; Running accounts (rows of Projects → Active: patch ACCTSEC); for a PM also Scopes, Site Book, Quick Add (they are on the job page / the phone).
      Inside     Accounting: Next 8 weeks (when Cash forecast is there), Classic overview, Classic P&L, Transactions. Leads: Calendar, Map.
                 Marketing: the second calendar, the second idea board, Social report, Neighborhood flyers (Print pack has flyers).
    Kept for a person who has one as his start page (the page the CRM opens with) or pinned it (📌 Add to my tabs, on the page itself); a hidden page
@@ -10,7 +10,7 @@
 (function(W, D){
 'use strict';
 if (!D || W.__GC_PATCH_MENUTIDY__) return; W.__GC_PATCH_MENUTIDY__ = true;
-var OFF = { payments: 'taxcenter', forms: 'docs', mastercrm: '', scopes: 'pm', sitebook: 'pm', quickadd: 'pm' };   /* id → the page that must be in his menu ('' = always, 'pm' = PMs only) */
+var OFF = { payments: 'taxcenter', forms: 'docs', mastercrm: '', scopes: 'pm', sitebook: 'pm', quickadd: 'pm', accts: '' };   /* id → the page that must be in his menu ('' = always, 'pm' = PMs only) */
 var IDS = {}, START = here();
 function here(){ try { return String(W.localStorage.getItem('grayco_view') || '').replace(/"/g, ''); } catch (e) { return ''; } }
 function pm(){
@@ -19,7 +19,7 @@ function pm(){
     return !/^(assistant|apm)\b/i.test(v || String((u && u.role) || '')); } catch (e) { return false; }   /* an Assistant PM works with the Site Book like a superintendent: his menu stays */
 }
 function off(id){ var k = OFF[id]; if (k === undefined || !IDS[id]) return false; return k === '' || (k === 'pm' ? pm() : !!IDS[k]); }
-function kept(id){ try { if (id === START || id === here()) return true; return !!(W._gcNavPins && W._gcNavPins.list().indexOf(id) >= 0); } catch (e) { return false; } }
+function kept(id){ if (id === 'accts') return false; /* patch ACCTSEC: rows of Projects → Active, never a tab */ try { if (id === START || id === here()) return true; return !!(W._gcNavPins && W._gcNavPins.list().indexOf(id) >= 0); } catch (e) { return false; } }
 function menu(){
   var R = W._gcRP; if (!R || typeof R.menu !== 'function' || R.menu.__tidy) return; var f = R.menu;
   var m = function(){ var l = f.apply(this, arguments); try { if (Array.isArray(l)) { IDS = {}; l.forEach(function(g){ if (g) IDS[g.id] = g.l || 1; }); l = l.filter(function(g){ return !g || !off(g.id) || kept(g.id); }); } } catch (e) {} return l; };

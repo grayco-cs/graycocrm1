@@ -444,10 +444,12 @@ function leadSure(a, b, list, opts){
   var ids = {}; ids[s(a.id)] = 1; ids[s(b.id)] = 1;
   return !arr(list).some(function(x){ if (ids[s(x.id)] || !live(x) || !open(x)) return false; var p = RULES.lead(a, x, opts), q = RULES.lead(b, x, opts); return (p.outcome === 'exact' && q.apart) || (q.outcome === 'exact' && p.apart); });
 }
+function woOf(r){ return s(r && r.woId) || (r && Array.isArray(r.woIds) ? r.woIds.map(s).join('+') : ''); }
 function moneyRule(a, b, kind){
   if (kind === 'invoice' && (arr0(a.notCopyOf).indexOf(s(b.id)) >= 0 || arr0(b.notCopyOf).indexOf(s(a.id)) >= 0)) return res('none');   /* patch INVVOID: a person said these are two invoices */
   var md = moneyDiff(a, b, kind);
   if (overlap(extIds(a), extIds(b))) return md.length ? res('likely', ['import id'], md) : res('exact', ['import id']);
+  if (kind === 'invoice' && woOf(a) && woOf(b) && pidOf(a) + '|' + woOf(a) !== pidOf(b) + '|' + woOf(b)) return res('none');   /* patch ACCTTYPE: the invoices of two small jobs are two */
   var na = ref(first(a, ['invNum', 'number', 'invoiceNumber', 'num', 'qbNum', 'billNo'])), nb = ref(first(b, ['invNum', 'number', 'invoiceNumber', 'num', 'qbNum', 'billNo']));
   var pa = pidOf(a), pb = pidOf(b), da = day(first(a, ['date', 'recvDate', 'invDate', 'issued', 'billDate'])), db = day(first(b, ['date', 'recvDate', 'invDate', 'issued', 'billDate']));
   var sa = kind === 'bill' ? name(first(a, ['sub', 'company', 'vendor', 'from', 'subName'])) || s(a.subId) : '', sb = kind === 'bill' ? name(first(b, ['sub', 'company', 'vendor', 'from', 'subName'])) || s(b.subId) : '';
@@ -489,6 +491,7 @@ function compare(kind, a, b, opts){
   if (!a || !b || a === b || (s(a.id) && s(a.id) === s(b.id))) return res('none');
   var R = RULES[kind]; if (!R) return res('none');
   if (notDupOf(opts, kind, a, b)) return res('none');
+  if (kind === 'job' && (a.acctJob === true || b.acctJob === true) && !overlap(extIds(a), extIds(b))) return res('none');   /* patch ACCTNOW: a running account and a job of the same customer are two */
   if (a._dupOk === true || b._dupOk === true) { var r0 = R(a, b, opts); if (kind === 'lead') return res('none'); return r0.outcome === 'exact' ? res('likely', r0.same, ['kept apart by a person']) : r0; }
   return R(a, b, opts);
 }
