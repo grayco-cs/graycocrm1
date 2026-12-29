@@ -108,7 +108,7 @@ for (const bad of [{ space: '__proto__' }, { space: 'kitchen', style: '__proto__
 const o = await PUB._t.handle({ httpMethod: 'POST', headers: { origin: 'https://other.example.com' }, body: '{}' }, {}); ok(o.statusCode === 403, 'H16 only our own sites');
 
 console.log('I. the January To-Do');
-fresh(); await save([cell('k.top', 'g', 1, 2)]); r = await staff('admin', { op: 'todo' }); ok(r.j.todo.on === false && r.j.todo.n === 1, 'I1 not before January 4'); NOW = Date.parse('2027-01-04T14:00:00Z'); r = await staff('admin2', { op: 'todo' }); ok(r.j.todo.on === true && r.j.todo.n === 1, 'I2 on from January 4, the other Admin sees the same count');
+fresh(); await save([cell('k.top', 'g', 1, 2)]); r = await staff('admin', { op: 'todo' }); ok(r.j.todo.on === false && r.j.todo.n === 1, 'I1 not before January 8'); NOW = Date.parse('2027-01-08T14:00:00Z'); r = await staff('admin2', { op: 'todo' }); ok(r.j.todo.on === true && r.j.todo.n === 1, 'I2 on from January 8, the other Admin sees the same count');
 r = await staff('admin', { op: 'close', on: true }); ok(r.j.todo.on === false, 'I3 closed by an Admin'); DP.reset(); ok((await staff('admin2', { op: 'todo' })).j.todo.on === false, 'I3 for both'); R.ROWS.push({ id: 'k.newthing', room: 'kitchen', n: 'New', unit: 'each', lv: { g: '', b: '', x: '' } }); R.BY && (R.BY['k.newthing'] = R.ROWS[R.ROWS.length - 1]); r = await staff('admin', { op: 'todo' }); ok(r.j.todo.on === false, 'I4 closed stays closed, also when a new item comes on the list', r.j.todo); R.ROWS.pop(); delete R.BY['k.newthing'];
 
 console.log('J. the website lead');

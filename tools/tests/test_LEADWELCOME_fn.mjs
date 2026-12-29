@@ -85,7 +85,7 @@ async function world(paused){
   setKv('customers', [{ id: 'C-old', name: 'Ellen Oldham', type: 'homeowner', phone: '9015557100', email: 'ellen@example.com', createdAt: OLD }]);
   setKv('projects', [{ id: 'P-old', name: 'Oldham Roof', client: 'Ellen Oldham', customerId: 'C-old', clientPhone: '9015557100', status: 'active', pm: 'Pat Miller', createdAt: OLD, leadId: 'L-x' }]);
   setKv('leads', [{ id: 'LEADBEFORE', name: 'Before Rule', contactName: 'Before Rule', phone: '9015557000', address: '7 Before St', createdBy: 'Olive Office', createdVia: 'desk', stage: 'New Lead', source: 'Walk in', createdAt: '2026-12-15T15:00:00Z' }]);
-  setKv('schedule', []); T = CT('2026-12-28 08:00'); if (paused === false) T = CT('2027-01-04 08:00'); await W.tick({}); T += 600e3; await W.tick({});
+  setKv('schedule', []); T = CT('2026-12-28 08:00'); if (paused === false) T = CT('2027-01-11 08:00'); await W.tick({}); T += 600e3; await W.tick({});
 }
 let N = 0;
 const lead = (name, ph, o) => { const r = Object.assign({ id: 'LEADT' + (++N), name, client: name, contactName: name, contact: name, phone: ph, email: '', address: N + '1 Entry St', type: 'Residential Reno', stage: 'New Lead', status: 'new', priority: 'Medium', source: 'Yard sign', scope: 'needs a new roof', createdBy: 'Owen Admin', createdByEmail: 'owner@grayco-cs.com', createdVia: 'desk', createdAt: iso(T), updatedAt: iso(T) }, o || {}); put('leads', r); return r; };
@@ -100,7 +100,7 @@ const wipe = () => { const v = st(); delete v.leadArm; setKv('gc_welcome', v); }
 
 (async () => {
   for (const paused of [true, false]) {
-    const D = d => new Date(Date.parse(paused ? '2026-12-28T12:00:00Z' : '2027-01-04T12:00:00Z') + d * 86400e3).toISOString().slice(0, 10), H = paused ? 'data-entry mode on' : 'after January 1';
+    const D = d => new Date(Date.parse(paused ? '2026-12-28T12:00:00Z' : '2027-01-11T12:00:00Z') + d * 86400e3).toISOString().slice(0, 10), H = paused ? 'data-entry mode on' : 'after January 8';
     if (!ONLY) {
     console.log('1. 200 leads that are there already (' + H + ')'); await world(paused); await until(D(0) + ' 09:30'); wipe();
     const olds = []; for (let i = 0; i < 200; i++) { const l = inb('OLD' + i, 'Old Person' + String.fromCharCode(65 + i % 26) + String.fromCharCode(97 + Math.floor(i / 26)), '901555' + (4000 + i), Object.assign({ createdAt: iso(i % 2 ? T - 70 * 60e3 + i * 1000 : T - 3 * 3600e3 - i * 600e3) }, i % 3 === 1 ? LSA : i % 3 === 2 ? CALL : {})); olds.push(l); if (i % 5) olds[i].row = book(l, D(2 + i % 20), { addedAt: iso(i % 2 ? T - 60 * 60e3 + i * 1000 : T - 2 * 3600e3 - i * 300e3) }); }
@@ -122,7 +122,8 @@ const wipe = () => { const v = st(); delete v.leadArm; setKv('gc_welcome', v); }
     ok(['9015551101', '9015551102'].every(d => welc(d).length === 1), 'moved, a second appointment, the same person with a second lead: still one welcome each', ['9015551101', '9015551102'].map(d => to(d).map(x => x.Body.slice(0, 70)))); console.log('     what they got besides: ' + JSON.stringify(['9015551101', '9015551102'].map(d => to(d).filter(x => !/^Welcome/.test(x.Body)).map(x => x.Body.slice(0, 60)))));
 
     console.log('3. the hours'); await world(paused); await until(D(0) + ' 21:00'); book(inb('N1', 'Nat Night', '9015551201'), D(3)); await until(D(1) + ' 08:55'); ok(!SMS.length, 'booked at 9 PM: nothing in the night'); await until(D(1) + ' 09:30'); one('9015551201', 'it goes at 9 AM');
-    await until(D(5) + ' 11:00'); book(inb('N2', 'Sat Saturday', '9015551202'), D(8)); await until(D(7) + ' 08:55'); ok(!to('9015551202').length, 'booked on a Saturday: nothing on the weekend'); await until(D(7) + ' 09:30'); if (!paused) one('9015551202', 'it goes Monday at 9 AM'); else ok(!to('9015551202').length, 'that Monday is January 4: what waited from before the start does not go (NEWONLY; the office has it on its list)');
+    await until(D(5) + ' 11:00'); book(inb('N2', 'Sat Saturday', '9015551202'), D(8)); await until(D(7) + ' 08:55'); ok(!to('9015551202').length, 'booked on a Saturday: nothing on the weekend'); await until(D(7) + ' 09:30'); one('9015551202', 'it goes Monday at 9 AM');
+    if (paused) { await until(D(10) + ' 21:00'); book(inb('N3', 'Thea Thursday', '9015551203'), D(14)); await until(D(11) + ' 09:30'); ok(!to('9015551203').length, 'booked on the evening of January 7: what waited from before the start (January 8, 9 AM) does not go (NEWONLY; the office has it on its list)'); }
 
     console.log('4. who never gets one'); await world(paused); await until(D(0) + ' 09:30'); setKv('gc_sms_state', { optout: { '9015551390': { at: iso(T) } } });
     const no = { 'a GC on it': { gc: 'Big Builder Inc', websiteLead: undefined, origin: 'email', source: 'Lead Inbox' }, 'a sub bid': { bidRole: 'sub' }, 'a prime bid': { bidRole: 'prime' }, 'commercial': { leadKind: 'Commercial', type: 'Commercial Reno' }, 'government': { leadKind: 'Government' }, 'a GC job': { gcJob: true }, 'a bid due date': { bidDue: D(9) }, 'a due-to company': { dueToCompany: 'City Builders' }, 'a bid number': { bidNumber: 'B-7' }, 'a pre-bid': { preBid: D(3) },

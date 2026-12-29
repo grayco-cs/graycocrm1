@@ -145,7 +145,7 @@ ok('7. an invoice e-mail approved without sending while data-entry mode is on: r
 cset('gc_automation_pause', { on: false }); PZ.reset();
 
 { const b = await B4.check({ req: require, FN, C, admin: ADM, pid: 'P2', oldTo: 'kim@sample-customer.test', sent: () => SENT, addLead: async l => cset('leads', [l]) });
-  ok('8. January 5: a customer from before January 4 gets 0 by itself, a new one gets 1', b.old === 0 && b.fresh === 1, b); }
+  ok('8. January 12: a customer from before January 8 gets 0 by itself, a new one gets 1', b.old === 0 && b.fresh === 1, b); }
 if (NODE_ONLY) { const n = R.filter(Boolean).length; console.log('APPRNOSEND ' + n + '/' + R.length); process.exit(n === R.length ? 0 : 1); }
 
 /* ═════ the browser ═════ */

@@ -291,12 +291,13 @@ function repeatOf(list, rec, id){
   let free = true; try { free = !dom || require('./_lib/salesguard.js').FREE.test(dom) || /(^|\.)grayco-cs\.com$/.test(dom); } catch (e) {}
   if (!em && ph.length !== 10) return null;
   const now = Date.now();
+  const apart = NODUP().leadApart(list, rec);   /* patch LEADDUP: another project or another address is another lead, whoever sent it */
   return list.find(x => {
     if (!x || String(x.id) === String(id) || x.deleted || x.dismissed || x.mergedInto || CLOSED_LEAD.test(s(x.status)) || CLOSED_LEAD.test(s(x.stage))) return false;
     const t = Math.max(Date.parse((x.leadExtra || {}).receivedAt || x.receivedAt || x.createdAt || '') || 0, Date.parse(s((x.leadExtra || {}).sentAgainAt)) || 0);
     if (!t || now - t > REPEAT_MS) return false;
     const xc = x.contact || {}, xe = low(xc.email || x.email), xp = phone10(xc.phone || x.phone), xd = xe.indexOf('@') > 0 ? xe.slice(xe.indexOf('@') + 1) : '';
-    return (!!em && xe === em) || (ph.length === 10 && xp === ph) || (!free && !!xd && xd === dom);
+    return ((!!em && xe === em) || (ph.length === 10 && xp === ph) || (!free && !!xd && xd === dom)) && !apart(x);
   }) || null;
 }
 function NODUP(){ return require('./_lib/dupes.js'); }   /* patch NODUPES */
@@ -361,6 +362,7 @@ async function fileLead(f, extra){
   try { const said = require('./_lib/leadmsg.js').shared(f); if (Object.keys(said).length) leadExtra.said = said; } catch (e) {}   /* patch LEADMAILMSG: everything the customer typed, in full (never carrier / claim #) */
   if (f.howHeard) { try { const MX = require('./_lib/maint.js'); leadExtra.howHeard = MX.heardNorm(f.howHeard); } catch (e) { leadExtra.howHeard = clip(f.howHeard, 60); } }   /* patch X9: "How did you hear about us?" */
   if (f.type === 'commercial' && f.company) leadExtra.company = f.company;
+  if (f.type === 'commercial' && f.project) leadExtra.websiteProject = f.project;   /* patch LEADDUP: two projects of one company are two leads */
   if (f.attrib && Object.keys(f.attrib).length) {   /* patch MKT2: the ad / link / partner the lead came from */
     const a = f.attrib; leadExtra.attrib = a; if (a.utm_campaign) leadExtra.utmCampaign = a.utm_campaign; if (a.gc) leadExtra.trackCode = a.gc;
     const src = low(a.utm_source), med = low(a.utm_medium);

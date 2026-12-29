@@ -41,7 +41,7 @@ TOU_CUSTOMER = [
          "Do not upload anything unlawful, harmful (such as viruses), or that you do not have the right to share.",
          "Use the message tool for project matters, not for emergencies. For an emergency call " + EMERGENCY_PHONE + " (24/7)."]),
  ('h', '5. Photos and files'),
- ('p', "Project photos and documents shown in the Portal belong to GrayCo or to you, as the case may be, and are shown for your project. You may download and keep what is yours. What you upload or write in the Portal may be used by GrayCo to do the work, document it, and handle insurance, warranty and legal matters about your project. GrayCo will not post your photos publicly without your permission."),
+ ('p', "Project photos and documents shown in the Portal belong to GrayCo or to you, as the case may be, and are shown for your project. You may download and keep what is yours. What you upload or write in the Portal may be used by GrayCo to do the work, document it, and handle insurance, warranty and legal matters about your project. GrayCo may use photos of the work in our marketing. We never show your name or address. Tell us if you'd rather we didn't."),
  ('h', '6. Privacy and text messages'),
  ('p', "How we handle your information is described in our Privacy Policy (privacy.html). Texts about your job are sent only if you checked the separate Job texts box; promotional texts are only if you checked the separate, optional Offers box. Reply STOP to opt out. See the Text Message Consent page."),
  ('h', '7. Availability'),

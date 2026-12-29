@@ -131,8 +131,8 @@ ok(F.finished(projects[0]) && F.finished(projects[1]) && F.finished(projects[5])
 const pw = F.customerPhotos({ gc_photos: get('gc_photos') }, 'PW').map(r => r.id);
 ok(pw.join(',') === 'w1,w4', 'customer-visible photos of the water job: only shared:true, no sub photo, no Damage, no unset — ' + pw.join(','));
 let r1 = await F.runBeforeAfter({});
-ok(r1.made.length === 2 && r1.made.includes(F.baPostId('PW')) && r1.made.includes(F.baPostId('PC')), 'the first run drafts the water job and the 100% roof (jobs with the OK and two shared photos)', r1);
-ok(r1.skipped.photos === 1 && r1.skipped['no-ok'] === 1, 'skipped: the roof with one shared photo, the remodel without the marketing OK; the 100-day-old job is outside the window', r1.skipped);
+ok(r1.made.length === 3 && r1.made.includes(F.baPostId('PW')) && r1.made.includes(F.baPostId('PC')), 'the first run drafts the water job and the 100% roof and the remodel nobody asked about (two shared photos; no customer OK needed, owner 12/28)', r1);
+ok(r1.skipped.photos === 1 && !r1.skipped['no-ok'], 'skipped: the roof with one shared photo; the 100-day-old job is outside the window', r1.skipped);
 let doc = get('gc_mkt_v1'), post = doc.posts[F.baPostId('PW')];
 ok(post && post.status === 'draft' && post.autoBA === true && !post.apprId, 'it lands as a DRAFT in Social posts (not sent for approval, never posted)', post && post.status);
 ok(post.beforeRef === 'sb:crm-files/w-before.jpg' && post.afterRef === 'sb:crm-files/w-after.jpg' && post.photoRef === post.afterRef, 'before = the early shared photo, after = the final shared one', [post.beforeRef, post.afterRef]);

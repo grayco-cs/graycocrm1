@@ -38,7 +38,7 @@ function fresh(){
   KV = { vendors: [SUB1], projects: [JA, JA2, JB, JC], customers: [{ id: 'C1', name: 'Jordan Sample', firstName: 'Jordan', email: 'jordan@samplehome.test', phone: '901-555-0111' }, { id: 'C2', name: 'Riley Example', email: 'riley@examplehome.test' }],
     users: [{ id: 'u1', name: 'Sample PM', email: 'pm@grayco.test', role: 'Project Manager', active: true }, { id: 'u2', name: 'Ofelia Office', email: 'office@grayco.test', role: 'Office Manager', active: true },
       { id: 'u3', name: 'Other PM', email: 'pm2@grayco.test', role: 'Project Manager', active: true }, { id: 'u4', name: 'Cal Crew', email: 'crew@grayco.test', role: 'Field', active: true }, { id: 'u5', name: 'Owen Owner', email: 'owner@grayco.test', role: 'admin', active: true }],
-    gc_sub_portal_settings: { deviceCode: 'off' }, gc_automation_pause: { on: false } };   /* a working day after the start: until January 4 the "you are in" e-mail is held (that hold has its own tests) */
+    gc_sub_portal_settings: { deviceCode: 'off' }, gc_automation_pause: { on: false } };   /* a working day after the start: until January 8 the "you are in" e-mail is held (that hold has its own tests) */
   T = { gc_portal_session: [], gc_portal_code: [], gc_portal_lock: [], gc_portal_login: [], gc_sub_device: [], gc_sub_event: [], gc_sub_scope: [], gc_portal_msg: [],
     gc_sub_link: [{ token: 'a'.repeat(43), sub_id: SUB1.id, revoked: false, created_at: now() }],
     gc_portal: [{ token: 'k'.repeat(43), project_id: JA.id, revoked: false }, { token: 'f'.repeat(43), project_id: JA2.id, revoked: false }, { token: 'r'.repeat(43), project_id: JB.id, revoked: false }, { token: 'd'.repeat(43), project_id: JC.id, revoked: false }],
@@ -550,7 +550,7 @@ if (!NO_BROWSER) {
       const ct = await txt(p, '.gcps-card');
       ok('C ' + tag + ': the ✅ Approvals card shows what they typed, the job and what matched; the default Approve / Don\'t approve are replaced', /They typed/.test(ct) && /Sample Roof/.test(ct) && /✓ Name/.test(ct) && /✓ Address/.test(ct) && !(await p.isVisible('._ap2Yes')) && !(await p.isVisible('._ap2No')), ct);
       if (tag === 'phone') {
-        const pz = KV.gc_automation_pause; delete KV.gc_automation_pause; require(path.join(BUILD, 'netlify/functions/_lib/pause.js')).reset();   /* before January 4 the "you are in" e-mail is held: the card must say so (patch PORTALHELD) */
+        const pz = KV.gc_automation_pause; delete KV.gc_automation_pause; require(path.join(BUILD, 'netlify/functions/_lib/pause.js')).reset();   /* before January 8 the "you are in" e-mail is held: the card must say so (patch PORTALHELD) */
         await p.click('[data-gcps-c=approve]');
         ok('C phone: the job\'s PM taps ✅ Approve — let them in → approved (granted to the job)', !!(await waitFor(async () => rowOf('riley.crm@freemail.test').status === 'granted' && /✅ (Approved|Let in)/.test(await txt(p, '.gcps-card')), 30000)), await txt(p, '.gcps-card'));
         ok('C phone: …and the card does not claim an e-mail went out while it is held', !!(await waitFor(async () => /did NOT go out/.test(await txt(p, '.gcps-card')))) && !/e-mail went out/.test(await txt(p, '.gcps-card')), await txt(p, '.gcps-card')); KV.gc_automation_pause = pz; require(path.join(BUILD, 'netlify/functions/_lib/pause.js')).reset();

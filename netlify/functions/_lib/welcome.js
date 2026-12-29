@@ -1046,7 +1046,7 @@ async function jobWelcomePaused(t, D0){
   return out;
 }
 
-/* patch NEWONLY: January 4 — automatic ones still waiting from before never go. → the list for the office */
+/* patch NEWONLY: the start day — automatic ones still waiting from before never go. → the list for the office */
 async function dropBefore(ms, why){
   const old = i => i.status === 'held' && !(Date.parse(i.createdAt || 0) >= ms), l0 = (await readState()).st.items.some(old); let l = []; if (!l0) return l;
   await change(st => { l = []; st.items.forEach(i => { if (!old(i)) return; const a = i.apptId && st.appts[i.apptId]; l.push({ at: i.createdAt, who: [s(i.name).slice(0, 50), phone10(i.phone) ? tidy(i.phone) : ''].filter(Boolean).join(' '), what: (SAY[i.kind] || i.kind) + (a && a.date ? ' · appointment ' + whenLabel(a.date, a.time) : '') }); i.status = 'skipped'; i.doneAt = iso(now()); i.result = { why }; const e = st.cust[i.custId]; if (e && e.welcome && e.welcome.itemId === i.id) e.welcome.status = 'skipped'; }); return l.length ? true : undefined; });
@@ -1177,7 +1177,7 @@ async function deliver(it, data){
   const pz = await _D.pause();
   /* patch APPTWELCOME: in data-entry mode only the exempt first-appointment welcome goes (flag really on, not unreadable; not killed) */
   const pass = pz.paused && !!it.pausePass && (it.kind === 'welcome' || APPT_PASS[it.kind]) && !!pz.real && !apptWelcomeOff();   /* + patch CUSTMSG: the appointment notices (owner 12/17) */   /* CUSTTEXT3: the job-event welcome too (no card) */   /* WELCOMEAPPR: a job welcome (→ an approval card) */
-  if (pz.paused && !pass) return { ok: false, skip: true, why: it.waJob ? 'data-entry mode (the welcome card is off: WELCOME_APPR_OFF / January 4)' : apptWelcomeOff() && it.pausePass ? 'data-entry mode (APPT_WELCOME_OFF)' : 'data-entry mode' };
+  if (pz.paused && !pass) return { ok: false, skip: true, why: it.waJob ? 'data-entry mode (the welcome card is off: WELCOME_APPR_OFF / ' + require('./startday.js').LABEL + ')' : apptWelcomeOff() && it.pausePass ? 'data-entry mode (APPT_WELCOME_OFF)' : 'data-entry mode' };
   const st = (await readState()).st;
   let a = it.apptId ? st.appts[it.apptId] : null; const rowHeld = it.apptId ? heldRow(data, it.apptId) : null;
   if (it.auto && rowHeld && it.kind !== 'appt_cancel') return { ok: false, skip: true, why: 'the appointment is on hold with its job' };   /* SCHEDHOLD */
@@ -1226,7 +1226,7 @@ async function deliver(it, data){
   const o = { pm, link, appt, jobName: s((linkJob && (linkJob.name || linkJob.address)) || it.jobName), first: (c && c.first) || s(it.name).split(/\s+/)[0], newProj: !!it.newProj && !!link,
     kind: kindNow };   /* patch CUSTWELCOME: only the wording follows the customer's kind */
   const body = compose(it.kind, o);
-  /* patch NEWONLY (owner 12/24): automatic ones only to customers who are new from January 4 on; until then only the welcome, for people added now.
+  /* patch NEWONLY (owner 12/24): automatic ones only to customers who are new from January 8 on; until then only the welcome, for people added now.
      Somebody from before: an appointment stands on their portal page; with no job page the office gets the "call them" To-Do. */
   if (it.auto) {
     const no = await require('./newcust.js').mayAuto([ph, em], { hello: it.kind === 'welcome' }); if (/^wait: /.test(no)) return { ok: false, hold: true, why: no.slice(6) };
@@ -1273,7 +1273,7 @@ async function logJob(it, r){
 
 /* ── patch WELCOMEAUTO (owner 12/21, a yes/no answer: "we can turn that on right now, welcome texts with portal goes out. As long as our
    portal is live it should go out" — "make sure it's in its own approval category"). Data-entry mode keeps pausing every other customer
-   automation until 2027-01-01; the ONE automatic welcome with the portal link (the triggers above: first appointment from a lead, first
+   automation until the start (startday.js); the ONE automatic welcome with the portal link (the triggers above: first appointment from a lead, first
    photos, signing) goes by itself — through the same sender, wording, "one welcome per customer ever", STOP / 🔕 / consent and the customer
    hours (9 AM–5 PM; held for the morning) — and only while the customer portal answers (portalLive: one HEAD of the portal page,
    remembered 5 minutes; not answering / a server error → held, tried again on the next cust-release run, nothing in the browser).
@@ -1591,7 +1591,7 @@ async function manual(b, who){
   const r = await sendDue({ data, passOnly: waMan || undefined });
   const mine = r.find(x => x.id === item.id) || {};
   const st2 = (await readState()).st, y = st2.items.find(i => i.id === item.id) || {};
-  if (mine.ok && mine.january) return { ok: true, sent: false, card: true, status: 'card', say: waMan ? 'Waiting on ✅ Approvals — until January 4 an admin or the office approves the welcome (data-entry mode).' : 'Waiting on ✅ Approvals — it goes once an admin or the office approves it.' };   /* WELCOMEAPPR — also after Jan 1: a card was answered "sent" though nothing had gone */
+  if (mine.ok && mine.january) return { ok: true, sent: false, card: true, status: 'card', say: waMan ? 'Waiting on ✅ Approvals — until ' + require('./startday.js').LABEL + ' an admin or the office approves the welcome (data-entry mode).' : 'Waiting on ✅ Approvals — it goes once an admin or the office approves it.' };   /* WELCOMEAPPR — also after Jan 1: a card was answered "sent" though nothing had gone */
   if (waMan && !mine.ok) return { ok: false, code: 409, paused: true, error: 'Data-entry mode is on — the welcome could not be put on ✅ Approvals' + (y.result && y.result.why ? ' (' + y.result.why + ')' : '') + '.' };
   return { ok: !!mine.ok, sent: !!mine.ok, text: mine.text, email: mine.email, why: s(y.result && y.result.why), status: y.status, held: !!(y.result && y.result.heldTo), error: mine.ok ? '' : 'Not sent' + (y.result && y.result.why ? ' — ' + y.result.why : '') };
 }

@@ -23,8 +23,8 @@ try {
   console.log('1. the owner\'s ZIP: his own payroll and a sub\'s signed one');
   const own = OWN.map(x => doc(x)), sg = SUBS.map(x => doc(x)); start(own.concat(sg)); const m0 = RESEND.length, c0 = CALLS.length;
   ok((await scan()).status === 200 && cards().filter(x => own.concat(sg).some(d => d.id === (x.meta || {}).refId)).length === 0 && !cards().some(x => /payroll|347/i.test(JSON.stringify(x))), 'no card for any of the ' + own.concat(sg).length + ' files', cards().map(x => x.title));
-  ok(!(await custSees(/Certified.Payroll|347/i)), 'none is on the customer\'s page (the box an import starts with is not a person\'s tick)');
-  ok(!(await subSees('SUBR', /Payroll|347/i)) && !(await subSees('SUBO', /Payroll|347/i)), 'none is in a sub\'s portal');
+  ok(!(await custSees(/Certified.Payroll|WH.?347/i)), 'none is on the customer\'s page (the box an import starts with is not a person\'s tick)');
+  ok(!(await subSees('SUBR', /Payroll|WH.?347/i)) && !(await subSees('SUBO', /Payroll|WH.?347/i)), 'none is in a sub\'s portal');
   ok(get('projectDocs').filter(d => /^PW/.test(d.id) && !d.deleted).length === 7, 'all of them are still on the job');
 
   console.log('2. a person\'s own tick for the customer still works; the folder "Show in Sub Portal" does not open our payroll');

@@ -1,0 +1,22 @@
+// test_JOBAPART_fn.mjs <build-dir> — jobs that may be two are never joined by themselves, one contact at two companies is no pair. Made-up data.
+import path from 'path'; import { createRequire } from 'module';
+const require = createRequire(import.meta.url), G = require(path.join(path.resolve(process.argv[2] || '.'), 'dupes-core.js'));
+let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + '  ' + JSON.stringify(i)); } };
+const J = (id, name, o) => Object.assign({ id, name, client: 'Example GC', address: '12 Oak St', status: 'active', createdAt: '2026-11-0' + (id.length) + 'T10:00:00Z' }, o);
+const job = (x, y) => G.compare('job', x, y), sw = (x, y) => G.sweep({ projects: [x, y] }, {});
+const card = (m, x, y) => { const r = job(x, y), s = sw(x, y); ok(r.outcome === 'likely' && s.merges.length === 0 && s.cards.length === 1, m, [r, s.merges.length, s.cards.length]); };
+card('1 "Oak School" / "Oak School Phase 2", a contract on one', J('a', 'Oak School', { contract: 90000 }), J('bb', 'Oak School Phase 2'));
+card('2 … and no contract at all', J('a', 'Oak School'), J('bb', 'Oak School Phase 2'));
+[['Unit 3', ''], ['Building B', ''], ['Lot 7', 'Lot 8'], ['2', ''], ['Phase II', 'Phase I']].forEach(p => card('3 "Oak School ' + p[0] + '" / "Oak School ' + p[1] + '"', J('a', ('Oak School ' + p[0]).trim()), J('bb', ('Oak School ' + p[1]).trim())));
+card('4 the same name, a contract on one of them', J('a', 'Oak School', { contract: 90000 }), J('bb', 'Oak School'));
+card('5 the same name and the same contract on both', J('a', 'Oak School', { contract: 90000 }), J('bb', 'Oak School', { contract: 90000 }));
+ok(job(J('a', 'Oak School'), J('bb', 'Oak School')).outcome === 'exact', '6 the same job typed twice, no contract: still one', job(J('a', 'Oak School'), J('bb', 'Oak School')));
+ok(job(J('a', 'Oak School'), J('bb', 'Oak School - 12 Oak St')).outcome === 'exact', '7 its own street number in the name is no difference');
+ok(job(J('a', 'Oak School', { contract: 90000 }), J('PRJcc_7', 'Oak School', { ccProjectId: '7' })).outcome === 'exact', '8 a photo project still goes onto its job');
+ok(job(J('a', 'Oak School', { contract: 90000 }), J('PRJcc_7', 'Oak School Phase 2', { ccProjectId: '7' })).outcome === 'likely', '9 … but not a photo project of Phase 2');
+const C = (id, name, o) => Object.assign({ id, name, email: 'pat@example-gc.com', phone: '901-555-0100' }, o), cu = (x, y) => G.compare('customer', x, y).outcome;
+const s8 = G.sweep({ customers: ['Oak', 'Pine', 'Elm', 'Cedar', 'Maple', 'Birch', 'Willow', 'Aspen'].map((x, i) => C('C' + i, x + ' Properties LLC')) }, {});
+ok(!s8.cards.length && !s8.moreCards && !s8.merges.length, '10 8 companies with one contact: no card', s8.cards.length);
+ok(cu(C('1', '', { company: 'Oak' }), C('2', '', { company: 'Pine' })) === 'none', '11 … also when only the company field says so');
+ok(cu(C('1', 'Oak Properties LLC'), C('2', 'Oak Properties')) !== 'none' && cu(C('1', 'Pat Sample'), C('2', 'Patricia Sample')) === 'likely' && cu(C('1', 'Pat Sample'), C('2', 'Oak Properties LLC')) === 'likely', '12 one company written two ways, one person, a person and a company: asked as before');
+console.log('\n' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

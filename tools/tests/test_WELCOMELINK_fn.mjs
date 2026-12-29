@@ -3,7 +3,7 @@
 import { H, P, SENT, clockRun, fresh, day, rows, ok, part, note, laterBy, sentTo } from './wholepath_world.mjs';
 const say = w => JSON.stringify(w || {}).slice(0, 420);
 await part('WELCOMELINK', '', async () => {
-  H.cset('gc_automation_pause', { on: true, at: '2026-11-01T15:00:00.000Z', by: P.owner[1] });   /* data-entry mode, as in the CRM: ends by itself on January 4, 9 AM */
+  H.cset('gc_automation_pause', { on: true, at: '2026-11-01T15:00:00.000Z', by: P.owner[1] });   /* data-entry mode, as in the CRM: ends by itself on January 8, 9 AM */
   H.cset('customers', [{ id: 'COLD', name: 'Oren Oldham', phone: '9015550202', createdAt: '2026-11-10T15:00:00.000Z' }]);
   await clockRun('cust-release'); laterBy(5 * 60000);
   const t = () => new Date().toISOString(), n = t();

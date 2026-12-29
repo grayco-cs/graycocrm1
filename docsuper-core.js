@@ -124,6 +124,9 @@ function sameDoc(a, b){
 }
 function isPhoto(name){ return /\.(jpe?g|png|gif|webp|heic|heif|bmp|tiff?)$/i.test(s(name)); }
 
+/* patch DOCTRUTH (owner 12/28: every week's payroll is its own paper): a paper of a week, a period or a day is another paper than the one with another date */
+var PERIOD = /\b(?:we|week|weekly|payroll|wh ?347|pay ?app\w*|application|invoice|inv|lien|waiver|period|no work|daily|time ?sheets?|statement|receipt)\b/;
+function otherPeriod(a, b){ var x = low(stem(a)).replace(/[_\-]+/g, ' '), y = low(stem(b)).replace(/[_\-]+/g, ' '); return (PERIOD.test(x) || PERIOD.test(y)) && !supInfo(a).sup && !supInfo(b).sup && nameDate(a) !== nameDate(b); }
 /* items: [{ id, pid, name, path, mtime, order, signed, existing }] (existing: already on the job); opts: { jobWords: pid → words,
    pick: sig → id | '__all', year } → groups [{ sig, pid, label, n, win, lone, chosen, members: [{ id, name, status, signed, sup, date,
    existing, to }] }]. status: 'win' | 'kept' (another signed copy) | 'beside' (newer than the kept signed copy) | 'archive' | 'keep' */
@@ -137,7 +140,7 @@ function plan(items, opts){
   });
   var par = L.map(function(_, i){ return i; });
   function root(i){ while (par[i] !== i) { par[i] = par[par[i]]; i = par[i]; } return i; }
-  for (var i = 0; i < L.length; i++) for (var j = i + 1; j < L.length; j++) if (L[i].pid === L[j].pid && (L[i].std && L[j].std ? L[i].w.join(' ') === L[j].w.join(' ') : sameDoc(L[i].w, L[j].w))) par[root(i)] = root(j);   /* patch DOCNAMES: two standard names are one paper only when their identity is the same */
+  for (var i = 0; i < L.length; i++) for (var j = i + 1; j < L.length; j++) if (L[i].pid === L[j].pid && !otherPeriod(L[i].x.name, L[j].x.name) && (L[i].std && L[j].std ? L[i].w.join(' ') === L[j].w.join(' ') : sameDoc(L[i].w, L[j].w))) par[root(i)] = root(j);   /* patch DOCNAMES: two standard names are one paper only when their identity is the same */
   var G = {}, order = [];
   L.forEach(function(e, k){ var r = root(k); if (!G[r]) { G[r] = []; order.push(r); } G[r].push(e); });
   function better(a, b){   /* a before b? */
@@ -294,7 +297,7 @@ function custNever(rec, opts){
   return k === 'submoney' || k === 'payroll' || k === 'subscope' ? k : '';
 }
 
-return { V: 1, datesIn: datesIn, nameDate: nameDate, supInfo: supInfo, signedName: signedName, words: words, label: label, sameDoc: sameDoc, jobWords: jobWords, plan: plan, say: say,
+return { V: 1, datesIn: datesIn, nameDate: nameDate, supInfo: supInfo, signedName: signedName, words: words, label: label, sameDoc: sameDoc, jobWords: jobWords, plan: plan, otherPeriod: otherPeriod, say: say,
   isArchived: isArchived, archLine: archLine, archive: archive, restore: restore, moneyClass: moneyClass, moneyWhy: moneyWhy, custNever: custNever, fmt: fmt,
   scopeFor: scopeFor, stdOf: stdOf, subNamed: subNamed, subNameList: subNameList, subLabel: function(t){ return SUB_LABEL.test(s(t)); } };
 });

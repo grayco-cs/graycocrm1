@@ -157,7 +157,7 @@ console.log('B. the CRM');
     const found = await B.ev(() => window._gcTD2.find(/says they paid \$19,300\.00 by Venmo/).map(x => ({ key: x.key, act: x.act && x.act.l, act2: x.act2 && x.act2.l, cat: x.cat })));
     ok(found.length === 1 && found[0].act === '✓ Confirm received' && found[0].act2 === '✕ Not received' && found[0].cat === 'money', 'the To-Do: "Sample Customer says they paid $19,300.00 by Venmo …" — ✓ Confirm received / ✕ Not received', found);
     await B.ev(() => window._gcTD2.open()); await sleep(1500);
-    const clicked = await B.ev(() => { const rows = [...document.querySelectorAll('.td2-row[data-k]')].filter(r => /says they paid \$19,300\.00 by Venmo/.test(r.textContent)); const b = rows[0] && rows[0].querySelector('[data-td2="act"]'); if (!b) return { rows: rows.length }; const t = b.textContent; b.click(); return { t }; });
+    const clicked = await B.ev(() => { const rows = [...document.querySelectorAll('.td2-row[data-k]')].filter(r => /says they paid \$19,300\.00 by Venmo/.test(r.textContent)); const o = rows[0] && rows[0].querySelector('[data-td2="open"].td2-act'); if (!o) return { rows: rows.length }; o.click(); const b = document.querySelector('#gc-td2-panel [data-p="main"]'); if (!b) return { rows: 'no panel' }; const t = b.textContent; b.click(); return { t }; });
     ok(clicked && /Confirm received/.test(clicked.t || ''), 'one tap on "✓ Confirm received" in the To-Do', clicked);
     const paid = await H.waitFor(B, () => { const i = (window._crm.invoices || window._crm.invs || []).find(x => x.id === 'INVS2'); return i && /^paid$/i.test(i.status) ? i.status : null; }, null, 40000);
     const e = (W.get('gc_portal_payments') || []).find(x => x.id === reportId);

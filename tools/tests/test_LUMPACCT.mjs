@@ -20,7 +20,7 @@ const html = fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8');
 const block = (re) => { const i = html.search(re); if (i < 0) return ''; const st = html.lastIndexOf('<script', i), en = html.indexOf('</script>', i); return html.slice(html.indexOf('>', st) + 1, en); };
 const S = {
   terms: block(/══ 1\. SUB PAY TERMS/), fri: block(/f\.__subfri\) return;/), run: block(/window\._gcChecksDue = async function/), owe: block(/window\._gcEveryoneWeOwe = async function/),
-  sup: block(/__GC_PATCH_SUPPLIERINV__ \(owner 11\/9/), acct: block(/if\(window\.__GC_ACCT_K__\) return;/), lump: block(/__GC_PATCH_LUMPSUM__ \(owner 11\/13/), va: block(/__GC_PATCH_LUMPACCT__ \(owner 11\/13/), part: block(/W\._gcPartPaid = now;/) };
+  sup: block(/__GC_PATCH_SUPPLIERINV__ \(owner 11\/9/), acct: block(/if\(window\.__GC_ACCT_K__\) return;/), lump: block(/__GC_PATCH_LUMPSUM__ \(owner 11\/13/), va: block(/__GC_PATCH_LUMPACCT__ \(owner 11\/13/), part: block(/W\._gcPartPaid = now;/), once: block(/W\._gcOweOnce = \{/) };
 ok('H0 index.html has the blocks (sub pay terms, the Friday wrapper, check run, Everyone we owe, SUPPLIERINV, Accounting rules, LUMPSUM, LUMPACCT)', Object.values(S).every(x => x.length > 3000), Object.fromEntries(Object.entries(S).map(([k, v]) => [k, v.length])));
 
 const P = [{ id: 'PJ1', name: 'Demo Kitchen', address: '1 Demo St, Memphis', client: 'Pat Demo', autoPO: 'T601', status: 'active' }, { id: 'PJ2', name: 'Demo Bath', address: '2 Demo Ave, Memphis', client: 'Lee Demo', autoPO: 'T602', status: 'active' }];
@@ -67,7 +67,7 @@ await pg.evaluate(([inv, projects, users]) => {
   window._gcAddToRegister = () => Promise.resolve(); window._gcRemoveFromRegister = () => Promise.resolve();
   window._gcInvoiceApproved = iv => /approved|partial/.test(String(iv.status));
 }, [JSON.parse(JSON.stringify(INV0)), P, USERS]);
-for (const k of ['part', 'terms', 'fri', 'run', 'owe', 'sup', 'acct', 'lump', 'va']) await pg.addScriptTag({ content: S[k] });
+for (const k of ['part', 'terms', 'fri', 'run', 'once', 'owe', 'sup', 'acct', 'lump', 'va']) await pg.addScriptTag({ content: S[k] });
 await pg.clock.runFor(5000);
 const inv = id => pg.evaluate(id => JSON.parse(JSON.stringify(window._crm.invoices.find(x => x.id === id))), id);
 

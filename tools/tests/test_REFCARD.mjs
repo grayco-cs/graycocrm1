@@ -32,7 +32,7 @@ W.setAt('2027-01-13T00:30:00Z'); x = await open('desktop'); await x.pg.fill('#gc
 await x.pg.click('#gcrefer-send'); await x.pg.waitForFunction(() => /Thank you/.test(document.getElementById('gcrefer-msg').textContent), null, { timeout: 20000 }); ok(await x.pg.innerText('#gcrefer-msg') === 'Thank you! We will text Nora once, tomorrow morning.', 'computer, 6:30 PM: tomorrow morning', await x.pg.innerText('#gcrefer-msg')); ok(await wide(x.pg) && !x.errs.length, 'computer: no page errors', x.errs); await x.ctx.close();
 
 W.setAt('2026-12-29T18:00:00Z'); W.put('gc_automation_pause', { on: true, at: '2026-12-01T12:00:00Z', since: '2026-12-01T12:00:00Z', by: 'x' }); x = await open('phone'); t = await x.card.innerText();
-ok(/Put their name and number in here and we will reach out to them\./.test(t) && !/we will text|will text them|Please only add/i.test(t) && await x.pg.locator('#gcrefer-own').isVisible() && !(await x.pg.locator('#gcrefer-text').count()), 'before January 4: no text is promised, the own-phone button is there', t); await x.ctx.close();
+ok(/Put their name and number in here and we will reach out to them\./.test(t) && !/we will text|will text them|Please only add/i.test(t) && await x.pg.locator('#gcrefer-own').isVisible() && !(await x.pg.locator('#gcrefer-text').count()), 'before January 8: no text is promised, the own-phone button is there', t); await x.ctx.close();
 
 /* a realtor on somebody else's job */
 W.setAt('2027-01-12T18:00:00Z'); W.put('gc_automation_pause', { on: false }); const R = L('_lib/referral.js'), KV = L('bid-inbox.js')._lib, RITA = 'rita.realtor@example.com';

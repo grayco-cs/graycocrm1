@@ -108,7 +108,7 @@ function photosAfter(pid){ try { if (W._gcPhotos && W._gcPhotos.open) W._gcPhoto
 /* FINISHPHOTO calls this instead of its box: the 100 % stays; a note; a To-Do "Add finish photos to <job>" for the PM */
 function finishNote(p){
   if (!p) return; var nm = s(p.name || p.client || 'this job');
-  todoFor(p, 'FINISHPHOTO_' + p.id, 'finish_photos', '📷 Add finish photos to ' + nm, 'The job is at 100 % with no After photos yet — take or upload them in GrayCo Photos and tag them After.');
+  /* patch TODOLESS: the note says it; no To-Do */
   toast('📷 No finish photos yet — add After photos (' + nm + ')', 'Add After photos', function(){ photosAfter(p.id); });
   try { paintNotes(p.id); } catch (e) {}
 }

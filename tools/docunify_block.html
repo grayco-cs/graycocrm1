@@ -166,6 +166,7 @@ function addCat(name, vis){ return cats().then(function(L){ var c = { id: 'cat_'
 /* ── the PM is told once (in-app To-Do; a phone push only on a weekday) ── */
 function tasks(){ var l = []; try { l = JSON.parse(localStorage.getItem('gc_office_tasks') || '[]'); } catch (e) {} if (typeof l === 'string') { try { l = JSON.parse(l); } catch (e) { l = []; } } return Array.isArray(l) ? l : []; }
 function tell(d, kind){
+  if (W._gcTodoLess) return false;   /* patch TODOLESS: an unsorted paper waits in 📂 Unsorted on its job (one with no job: 📄 Post job files); no To-Do, no push */
   var id = 'DOCU_' + kind + '_' + s(d.id), l = tasks(); if (l.some(function(x){ return x && x.id === id; })) return false;
   var p = proj(d.pid), pm = s(p && p.pm);
   var t = { id: id, kind: kind === 'nojob' ? 'doc_needs_job' : 'doc_unsorted', docId: s(d.id), pid: s(d.pid), assignedTo: pm || 'the office', for: pm || 'the office', link: p ? '#job/' + s(p.id) : '#postjobfiles',
@@ -179,6 +180,8 @@ function tell(d, kind){
 
 /* ── 📂 Unsorted: the job is sure, the kind is not → on the job, in no portal, nothing changed ── */
 function unsorted(card, it, m){
+  /* patch TODOLESS: a store receipt sorts itself (the same as Put in → Receipt) */
+  var rq = arguments[3] || {}, rd = docById(s(it.docId)); if (rd && !(it.force && it.force.kind) && /\breceipt/i.test([it.name, m && m.kind, rq.kind, rq.docType, rq.type, rq.title].map(s).join(' '))) { try { card.remove(); } catch (e) {} return putIn(rd, 'k:receipt', 'the other store receipts'); }
   var id = s(it.docId), at = nowIso(), pid = s((it.force && it.force.pid) || (m.job && m.job.pid));
   var go = id ? setDoc(id, function(q){ q.unsortedFrom = { cat: s(q.cat), portalShare: q.portalShare === true, shareSubs: q.shareSubs === true }; q.unsorted = true; q.cat = '📂 Unsorted'; q.portalShare = false; q.portalLive = false; q.shareSubs = false;
     q.docRead = { at: at, by: me(), via: 'intake', kind: 'unsorted' }; }) : Promise.resolve(null);

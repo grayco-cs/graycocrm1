@@ -99,12 +99,12 @@ await t('… a 💬 Job Messages post on the CRM project\'s thread naming @Gus E
   eq(m.notify.map(x => x.e + ':' + x.why).sort(), ['gestimator@grayco-cs.com:mention']);
   eq(m.notify.map(x => x.id).sort(), ['U_est'], 'the CRM people ids (tags)');
 });
-await t('… and a To-Do "📩 Sample Drywall LLC asked for plans — Sample Clinic Remodel" for the estimator (not done)', async () => {
+await t('… and a To-Do "Question from Sample Drywall LLC - Sample Clinic Remodel" (BIDASK) for the estimator (not done)', async () => {
   const td = kvList('gc_office_tasks').find(x => x.id === 'planreq_j_noplans__u_sam');
   yes(td && !td.done, JSON.stringify(td));
-  eq(td.label, '📩 Sample Drywall LLC asked for plans — Sample Clinic Remodel');
+  eq(td.label, 'Question from Sample Drywall LLC - Sample Clinic Remodel');
   eq(td.assignees.slice().sort(), ['gestimator@grayco-cs.com']);
-  eq([td.kind, td.pid, td.bidJobId, td.prio], ['planreq', 'P1', 'j_noplans', 'high']);
+  eq([td.kind, td.pid, td.bidJobId, td.prio], ['bidask', 'P1', 'j_noplans', 'high']);
 });
 await t('one open request per sub per job: asking again → "already", no second e-mail / message / To-Do', async () => {
   const n0 = MAIL.length, m0 = kvList('gc_job_messages').length, t0 = kvList('gc_office_tasks').length;
@@ -120,20 +120,20 @@ await t('only approved subs, only jobs open to them for bids; "Other" needs a no
   await no(() => ask(SUB2, 'j_lead', ['other'], ''), /Write what you need/);
   await no(() => HUBX.requestPlans({ isAdmin: true, email: 'wjohnson@grayco-cs.com', profile: {} }, { jobId: 'j_noplans' }, {}), /for subcontractors/);
 });
-await t('who hears: the CRM lead\'s estimator; no estimator → the office, never the (admin) poster (patch SUBPLANS); nobody at all → the office (To-Do, no e-mail) — not the Senior Estimator (MYSCOPE)', async () => {
+await t('who hears: the CRM lead\'s estimator; nobody assigned → everybody with the Estimator role (To-Do, no e-mail), never the poster (BIDASK, owner 12/28); nobody has the role → the admins', async () => {
   MAIL.length = 0;
   await ask(SUB, 'j_lead', ['specs'], ''); eq(MAIL[0].to.slice().sort(), ['gestimator@grayco-cs.com'], 'lead');
   eq(kvList('gc_job_messages').find(x => x.planReqId === 'j_lead__u_sam').pid, 'L1', 'the lead\'s thread');
   yes(/asked for more info/.test(MAIL[0].subject), 'specs only → "more info": ' + MAIL[0].subject);
   await ask(SUB, 'j_poster', ['plans'], ''); eq(MAIL.length, 1, 'the poster (an admin) is not e-mailed — the office To-Do instead');
-  yes((kvList('gc_office_tasks') || []).some(x => x.planReqId === 'j_poster__u_sam' && (x.assignees || []).join() === 'office@grayco-cs.com'), 'poster job → the office');
+  yes((kvList('gc_office_tasks') || []).some(x => x.planReqId === 'j_poster__u_sam' && (x.assignees || []).join() === 'gestimator@grayco-cs.com'), 'poster job → the estimators');
   MAIL.push(MAIL[0]);   /* keep the counts below as they were */
   await ask(SUB, 'j_nobody', ['plans'], ''); eq(MAIL.length, 2, 'nobody on the job → no e-mail to the Senior Estimator (the one person with the Estimator role): the office (MYSCOPE)');
-  yes((kvList('gc_office_tasks') || []).some(x => x.planReqId === 'j_nobody__u_sam' && (x.assignees || []).indexOf('office@grayco-cs.com') > -1), 'the office To-Do (Senior Estimator seat held): ' + JSON.stringify((kvList('gc_office_tasks') || []).map(x => [x.planReqId, x.assignees])));
+  yes((kvList('gc_office_tasks') || []).some(x => x.planReqId === 'j_nobody__u_sam' && (x.assignees || []).join() === 'gestimator@grayco-cs.com'), 'nobody assigned → every estimator: ' + JSON.stringify((kvList('gc_office_tasks') || []).map(x => [x.planReqId, x.assignees])));
   eq(kvList('gc_job_messages').find(x => x.planReqId === 'j_nobody__u_sam').pid, 'bidjob:j_nobody', 'no CRM job / lead → the bid job\'s own thread');
   STAFF = STAFF.filter(x => !/estimat/.test(x.profile || '')); KV.users = KV.users.filter(u => u.role !== 'Estimator');
   await ask(SUB2, 'j_nobody', ['plans'], ''); eq(MAIL.length, 2, 'no estimator at all → the office: its To-Do + 🔔 post, no e-mail (patch OFFICEMAIL)');
-  yes((kvList('gc_office_tasks') || []).some(x => x.planReqId === 'j_nobody__u_otto' && (x.assignees || []).indexOf('office@grayco-cs.com') > -1), 'the office To-Do: ' + JSON.stringify((kvList('gc_office_tasks') || []).map(x => [x.planReqId, x.assignees])));
+  yes((kvList('gc_office_tasks') || []).some(x => x.planReqId === 'j_nobody__u_otto' && (x.assignees || []).join() === 'wjohnson@grayco-cs.com'), 'no estimator at all → the admins: ' + JSON.stringify((kvList('gc_office_tasks') || []).map(x => [x.planReqId, x.assignees])));
   STAFF.push({ email: 'gestimator@grayco-cs.com', name: 'Gus Estimator', role: 'staff', profile: 'estimator', active: true }); KV.users.push({ id: 'U_est', name: 'Gus Estimator', email: 'gestimator@grayco-cs.com', role: 'Estimator', active: true });
 });
 await t('⏸ data-entry mode: the request e-mail to staff still goes (staff only)', async () => {

@@ -85,7 +85,7 @@ async function world(paused){
   setKv('customers', [{ id: 'C-old', name: 'Ellen Oldham', type: 'homeowner', phone: '9015557100', email: 'ellen@example.com', createdAt: OLD }]);
   setKv('projects', [{ id: 'P-old', name: 'Oldham Roof', client: 'Ellen Oldham', customerId: 'C-old', clientPhone: '9015557100', status: 'active', pm: 'Pat Miller', createdAt: OLD, leadId: 'L-x' }]);
   setKv('leads', [{ id: 'LEADBEFORE', name: 'Before Rule', contactName: 'Before Rule', phone: '9015557000', address: '7 Before St', createdBy: 'Olive Office', createdVia: 'desk', stage: 'New Lead', source: 'Walk in', createdAt: '2026-12-15T15:00:00Z' }]);
-  setKv('schedule', []); T = CT('2026-12-28 08:00'); if (paused === false) T = CT('2027-01-04 08:00'); await W.tick({}); T += 600e3; await W.tick({});
+  setKv('schedule', []); T = CT('2026-12-28 08:00'); if (paused === false) T = CT('2027-01-11 08:00'); await W.tick({}); T += 600e3; await W.tick({});
 }
 let N = 0;
 const lead = (name, ph, o) => { const r = Object.assign({ id: 'LEADT' + (++N), name, client: name, contactName: name, contact: name, phone: ph, email: '', address: N + '1 Entry St', type: 'Residential Reno', stage: 'New Lead', status: 'new', priority: 'Medium', source: 'Yard sign', scope: 'needs a new roof', createdBy: 'Owen Admin', createdByEmail: 'owner@grayco-cs.com', createdVia: 'desk', createdAt: iso(T), updatedAt: iso(T) }, o || {}); put('leads', r); return r; };
@@ -94,7 +94,7 @@ const one = (d, n, extra) => ok(welc(d).length === 1 && to(d).length === 1 && /h
 
 (async () => {
   for (const paused of [true, false]) {
-    const D = d => new Date(Date.parse(paused ? '2026-12-28T12:00:00Z' : '2027-01-04T12:00:00Z') + d * 86400e3).toISOString().slice(0, 10), H = paused ? 'data-entry mode on' : 'after January 1';
+    const D = d => new Date(Date.parse(paused ? '2026-12-28T12:00:00Z' : '2027-01-11T12:00:00Z') + d * 86400e3).toISOString().slice(0, 10), H = paused ? 'data-entry mode on' : 'after January 8';
     console.log('1. a new lead typed in (' + H + ')'); await world(paused);
     await until(D(0) + ' 09:00'); lead('Ada Admin-Lead', '9015551101'); T += 60e3;
     await until(D(0) + ' 10:00'); lead('Olga Office-Lead', '9015551102', { createdBy: 'Olive Office', createdByEmail: EM.off, id: 'LCALL_1', source: 'Phone call', origin: 'phone', phoneCall: true, addedBy: 'Olive Office' });

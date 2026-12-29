@@ -26,7 +26,7 @@ var RANK = { active: 0, bidding: 1, other: 2, finished: 3, lost: 4 };
    every row it made; such a row still at that exact status is no working job: the All card only, as before r17j.
    A person's choice is lower case ("active"), and a non-QuickBooks "Active" (maintenance, typed) stays active. */
 function qbImportStatus(p){
-  return s(p.status) === 'Active' && (low(p.source) === 'quickbooks' || !!s(p.qbId) || !!s(p.qbCustomerId));
+  return s(p.status) === 'Active' && p.acctJob !== true /* patch ACCTSEC */ && (low(p.source) === 'quickbooks' || !!s(p.qbId) || !!s(p.qbCustomerId));
 }
 function cls(p){
   if (!p) return 'other';

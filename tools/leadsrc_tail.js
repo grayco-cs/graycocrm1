@@ -300,7 +300,7 @@ function moneyAfter(j, choice, m){
     var old = arr(q).filter(function(c){ return c && s(c.jobId) === pid && /commission/i.test(s(c.type)) && s(c.status) === 'entered'; });
     arch.push({ at: nowIso(), by: m.name, jobId: pid, why: 'lead source confirmed ' + choice, entry: log[pid], checks: old });
     lsPut('gc_commission_recalc_archive', arch.slice(-2000));
-    lsPut('gc_check_queue', arr(q).filter(function(c){ return old.indexOf(c) < 0; }));
+    lsPut('gc_check_queue', W._gcOweOnce ? W._gcOweOnce.archive(arr(q), old, 'Lead source confirmed: worked out again.') : arr(q).filter(function(c){ return old.indexOf(c) < 0; }));   /* patch OWEONCE: archived in place, or the cloud brings it back */
     if (e.hand) log[pid] = { pm: e.pm, amount: hp, at: e.at, by: e.by, hand: e.hand, paid: true }; else delete log[pid];   /* a part paid by hand stays on file */
     lsPut('gc_commission_paid', log);
     try { if (W._supaUpsert) { W._supaUpsert('gc_commission_paid', log); W._supaUpsert('gc_check_queue', lsJ('gc_check_queue', [])); W._supaUpsert('gc_commission_recalc_archive', lsJ('gc_commission_recalc_archive', [])); } } catch (x) {}
