@@ -132,11 +132,12 @@ function build(src, opts){
     const superJob = function(p){ return samePerson(p.superintendent || p.super, me); };
 
     /* everyone: approvals waiting on me */
+    let sees = R.admin || R.office; if (!sees) { try { sees = require('./apprsee.js').byEmail(me.email, src).price; } catch (e) { sees = false; } }   /* patch APPRSAFE: no amount for a role that sees none */
     arr(src.gc_approval_queue).forEach(function(q){
       if (!q || !/^(waiting|sending)$/.test(s(q.status))) return;
       const atAdmin = s(q.step) === 'admin', mine = s(q.step) === 'pm' && (low(q.pmEmail) === me.email || samePerson(q.pm, me));
       const escalated = atAdmin && q.adminSince && (now - Date.parse(q.adminSince)) > 24 * 3600e3;
-      if (mine || (atAdmin && R.admin) || (escalated && R.office && !R.admin)) add('appr:' + s(q.id), 'appr', '✅ Approve: ' + clip(q.title || q.subject || q.kind, 90) + (q.jobName ? ' — ' + clip(q.jobName, 40) : ''), { tab: 'approvals' }, { aq: { claim: s((q.meta || {}).claimId), pid: s(q.jobId), kind: s(q.kind) } });
+      if (mine || (atAdmin && R.admin) || (escalated && R.office && !R.admin)) add('appr:' + s(q.id), 'appr', '✅ Approve: ' + clip(sees ? q.title || q.subject || q.kind : require('./nomoney.js').scrub(q.title || q.subject || q.kind), 90) + (q.jobName ? ' — ' + clip(q.jobName, 40) : ''), { tab: 'approvals' }, { aq: { claim: s((q.meta || {}).claimId), pid: s(q.jobId), kind: s(q.kind) } });
     });
     /* everyone: my to-dos due by today (overdue included) — not the plans themselves */
     arr(src.gc_office_tasks).forEach(function(t){

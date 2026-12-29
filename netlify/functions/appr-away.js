@@ -29,6 +29,13 @@ function PG(){ return require('./_lib/apprping.js'); }
 function VAC(){ return require('./_lib/vacation.js'); }
 function pub(r){ return r && { id: s(r.id), email: low(r.email), name: s(r.name), from: s(r.from), to: s(r.to), cover: low(r.cover), coverName: s(r.coverName), summary: r.summary === true, replyText: s(r.replyText), setBy: s(r.setBy), setAt: s(r.setAt), vacation: r.vacation || null, sentence: AW().sentence(r) }; }
 
+/* patch APPRSAFE: a 🔔 about an approval says no amount to somebody who sees none (also one written before) */
+async function myBell(who){
+  let l = []; try { l = await require('./_lib/stafftext.js').bellFor(who.email); } catch (e) { return []; }
+  if (who.admin || !l.some(function(x){ return s(x.kind) === 'a_approvals'; })) return l;
+  const SEE = require('./_lib/apprsee.js'); let V = null; try { V = await SEE.viewer(who, await portal._core.crmData(false)); } catch (e) {}
+  return V && V.price ? l : l.map(function(x){ return s(x.kind) === 'a_approvals' ? Object.assign({}, x, { title: SEE.say(x.title, null), body: SEE.say(x.body, null) }) : x; });
+}
 async function people(){
   const C = portal._core; let data = {}; try { data = await C.crmData(true); } catch (e) {}
   const users = arr(data.users).filter(function(u){ return u && u.active !== false && /@/.test(s(u.email)); });
@@ -50,7 +57,7 @@ async function act(body, who){
     try { const v = await portal._core.kvRead([PG().STATE]); const st = v[PG().STATE] || {}; cov = (st.covered && st.covered[low(who.email)]) || {}; } catch (e) {}
     return { status: 200, out: { ok: true, me: { email: low(who.email), admin: admin }, today: AW().ymdC(now), mine: pub(up.filter(function(r){ return low(r.email) === low(who.email); }).sort(function(a, b){ return s(b.setAt).localeCompare(s(a.setAt)); })[0] || null),
       activeMine: !!AW().activeMap(list, now)[low(who.email)], away: up.map(pub), admins: P ? P.list : [],
-      quiet: await require('./_lib/staffquiet.js').settings(true), bell: await require('./_lib/stafftext.js').bellFor(who.email).catch(function(){ return []; }),   /* QUIETTEXT: my 🔔 items */
+      quiet: await require('./_lib/staffquiet.js').settings(true), bell: await myBell(who),   /* QUIETTEXT: my 🔔 items */
       push: { ready: !!K, key: K ? K.pub : '', devices: subs.length, on: SP().hasOn(subs, body.endpoint), list: subs.map(function(x){ return { device: s(x.device) || 'phone', at: s(x.at) }; }) }, covered: cov,
       defaultText: P ? VAC().defaultText({ to: s(body.to) }, otherFor({ email: low(body.email) || low(who.email), cover: low(body.cover) }, P)) : '' } };
   }
@@ -92,8 +99,15 @@ async function act(body, who){
   if (op === 'history') {   /* APPRHIST: 📜 All approvals history — who sees ✅ Approvals (admins, PMs, the office), by role */
     let ok = admin || /office/i.test(s(who.role));
     if (!ok) { try { const d = await portal._core.crmData(true); const u = arr(d.users).filter(function(x){ return x && low(x.email) === low(who.email) && x.active !== false; })[0]; ok = !!(u && /office|project manager|^admin$/i.test(require('./_lib/apmrole.js').gateText(require('./_lib/roles.js').gateText(u.role, d)))); }   /* + patch ROLEADMIN */   /* APMROLE */ catch (e) {} }   /* the CRM role */
+    /* patch APPRSAFE: an admin and the office read all of it; a PM the decisions he made and those of the jobs he runs; an Assistant PM his own and those of his cards, without amounts */
+    let keep = null, blind = false; if (ok && !admin) { let d = {}; try { d = await portal._core.crmData(false); } catch (e) { d = {}; } const SEE = require('./_lib/apprsee.js'), V = await SEE.viewer(who, d);
+      if (!V.office) { ok = V.price || V.field; blind = !V.price; const q = ok ? await portal._core.kvListRead(portal._core.AQ_KEY).catch(function(){ return null; }) : null, by = {}, jobs = {}; arr(q && q.list).forEach(function(x){ if (x && x.id != null) by[s(x.id)] = x; });
+        arr(d.projects).concat(arr(d.leads)).forEach(function(p){ if (p && SEE.myJob(p, V)) { jobs[s(p.id)] = 1; if (s(p.name)) jobs['n:' + low(p.name)] = 1; } });
+        keep = function(x){ if (low(x.email) === V.email || (x.pid && jobs[s(x.pid)]) || (x.job && jobs['n:' + low(x.job)])) return true; const m = /^ap2:(.+)$/.exec(s(x.key)); return !!(m && by[m[1]] && SEE.sees(by[m[1]], V)); }; } }
     if (!ok) return { status: 403, out: { ok: false, error: 'Approvals history is for admins, project managers and the office.' } };
-    return { status: 200, out: await PG().history({ before: body.before, limit: body.limit }) };
+    const H = await PG().history({ before: body.before, limit: body.limit, keep: keep });
+    if (blind) { const say = require('./_lib/apprsee.js').say; H.items = arr(H.items).map(function(x){ return Object.assign({}, x, { title: say(x.title, null) }, x.note ? { note: say(x.note, null) } : {}); }); }
+    return { status: 200, out: H };
   }
   if (op === 'callout') {
     const kind = /^(sick|late|cant)$/.test(s(body.kind)) ? s(body.kind) : '';

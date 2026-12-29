@@ -287,7 +287,7 @@ function page(kind, title, sub){
 }
 
 /* ══ 3. ✏️ Job info ══ */
-var TYPES = ['Residential Reno', 'Commercial Reno', 'Commercial TI', 'New Construction', 'Industrial', 'Fire Damage', 'Water Damage', 'Mitigation', 'Environmental', 'Insurance Claim', 'Program Work', 'Whole-Home Reno', 'Roofing', 'Addition', 'Kitchen', 'Bath', 'Other'];
+var TYPES = ['Residential Reno', 'Commercial Reno', 'Commercial TI', 'Commercial (Government / School)', 'New Construction', 'Industrial', 'Fire Damage', 'Water Damage', 'Mitigation', 'Environmental', 'Insurance Claim', 'Program Work', 'Whole-Home Reno', 'Roofing', 'Addition', 'Kitchen', 'Bath', 'Other'];
 function poField(p){ return s(p.autoPO) || !s(p.po) ? 'autoPO' : 'po'; }
 function opt(v, l, on){ return '<option value="' + esc(v) + '"' + (on ? ' selected' : '') + '>' + esc(l) + '</option>'; }
 function fld(label, inner, extra){ return '<label class="gcji-f"><span>' + esc(label) + '</span>' + inner + '</label>' + (extra || ''); }

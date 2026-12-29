@@ -44,7 +44,7 @@ const INCLUDE = ['roof', 'roofing', 'reroof', 're-roof', 'shingle', 'tpo', 'epdm
   'job order contracting', 'idiq', 'tenant improvement', 'build-out', 'finish-out', 'excavation', 'foundation', 'bridge'];
 /* HARD non-construction words: vehicles, equipment, supplies, services, buying things … */
 const EXCLUDE = ['loader', 'track loader', 'skid steer', 'excavators', 'backhoe', 'bulldozer', 'tractor', 'mower', 'mowing', 'lawn care', 'lawn', 'landscaping maintenance', 'landscape maintenance',
-  'grounds maintenance', 'tree trimming', 'tree removal', 'truck', 'trucks', 'vehicle', 'vehicles', 'automobile', 'van', 'vans', 'bus', 'school bus', 'police car', 'patrol car', 'suv', 'pickup', 'sedan',
+  'grounds maintenance', 'tree trimming', 'tree removal', 'truck', 'trucks', 'vehicle', 'vehicles', 'automobile', 'trolley motor', 'transmission repair', 'transmission repairs', 'trolley motors', 'air compressor motor', 'van', 'vans', 'bus', 'school bus', 'police car', 'patrol car', 'suv', 'pickup', 'sedan',
   'trailer', 'fleet', 'ambulance', 'fire truck', 'golf cart', 'forklift', 'heavy equipment', 'sweeper', 'scrubber', 'uniform', 'uniforms', 'janitorial', 'custodial', 'cleaning services',
   'window cleaning', 'food', 'food service', 'catering', 'meals', 'software', 'license', 'licenses', 'subscription', 'it services', 'information technology', 'computer', 'computers', 'laptop', 'laptops',
   'tablets', 'chromebook', 'copier', 'copiers', 'printer', 'printers', 'printing', 'telecommunication', 'insurance', 'insurance broker', 'audit', 'legal', 'legal services', 'attorney', 'consultant',
@@ -68,6 +68,9 @@ const CLEAR = [
   /\bdesign build\b/, /\bcmar\b/, /\bcm at risk\b/, /\bconstruction manager\b/, /\bgeneral contractor\b/, /\bjob order contract\w*/, /\bjoc\b/, /\b(idiq construction|construction idiq)\b/,
   /\bsite ?work\b/, /\b(building|facility|interior|exterior|capital|ada|site|campus) (improvement|improvements|upgrades?|repairs?)\b/, /\bimprovements (to|at|for)\b/, /\btenant improvement/, /\bbuild ?out\b/, /\bfinish ?out\b/,
   /\bada (compliance|upgrades?|restrooms?|accessib\w*)\b/, /\badditions?\b/, /\balterations?\b/, /\bstorm shelter/, /\bgym floor/, /\bparking lot\b/, /\bwaterproofing\b/,
+  /* SCANLIVE: more of our own work by its plain name */
+  /\b(carpet|vct|tile|skylights?|gutters?|siding|awnings?|water heaters?|cooling towers?|rtus?|ahus?|air handlers?|rooftop units?|countertops?|partitions?|grease traps?|showers?|handrails?|(?:kitchen|exhaust) hoods?|overhead doors?) (?:system )?(replacements?|replace|upgrades?|retrofit|repairs?|installation|conversions?)\b/,
+  /\b(hail|wind|tornado|flood|smoke|freeze) damage\b/, /\b(raz(e|ing)|demolish\w*) \b/, /\bdemo (and removal )?of (?!software|products?)[a-z0-9 ]*\b(house|houses|home|homes|buildings?|structures?|school|garage|barn)\b/,
   /\bdivision (0?[2-9]|1\d|2[0-8]|3[1-3]|4[0-8])\b/, /\bcsi\b/, /\bnaics\b[^a-z0-9]*23[678]\d*/
 ];
 /* "installation of …", "generator installation", "furnish and install" (rule 2) */
@@ -77,6 +80,15 @@ const SUPPLY_INSTALL = /\b(suppl(y|ying)|provid(e|ing)|deliver(y|ing)?|purchas(e
 /* LEADSCAN: a building named after what is in it is still a building ("New Industrial Training Facility", "Bus Garage", "Vehicle Storage Building"):
    the word before it is not what is being bought */
 const PLACE = /\b(?:training|medical|vehicles?|bus|trucks?|fire truck|fleet|fuel|food service|food|bank|insurance|equipment|salt|laundry|computer|heavy equipment|athletic equipment|van|police car) ((?:(?!and |of |for )[a-z]+ )?(?:buildings?|facility|facilities|center|garage|barn|shed|bay|bays|canopy|depot|warehouse|hangar))\b/g;
+/* SCANLIVE: the same for a room, a shop or a yard ("Medical Clinic Interior Painting", "Computer Lab Flooring", "Bus Lot Fencing"): only when the title also
+   names our kind of work and nothing that is bought, cleaned or managed */
+const ROOM = /\b(?:medical|food service|food|fleet|computer|bus|trucks?|insurance|training|furniture|laundry|tire) ((?:(?:maintenance|service|repair|tire) )?(?:clinics?|offices?|labs?|laborator(?:y|ies)|lots?|areas?|shops?|kitchens?|terminals?|shelters?|stations?|rooms?|stops?|claims?))\b/g;
+const FOODBANK = /\bfood banks?\b/g, OUR_WORK = /\b(reroof\w*|roof\w*|shingles?|gutters?|painting|floor(?:s|ing)?|carpet|tile|drywall|sheet ?rock|ceilings?|hvac|plumbing|electrical|lighting|masonry|brick|concrete|fenc(?:e|es|ing)|doors?|windows?|siding|canop(?:y|ies)|demolition|renovat\w*|remodel\w*|repairs?|restoration|construction|additions?|hoods?|insulation|waterproofing)\b/;
+const NOT_WORK = /\b(equipment|supplies|supply|purchase|parts|software|cleaning|janitorial|custodial|management|rental|lease|chairs?|tables?|furnishings?|signs?|coverage|broker|policy|consult\w*|engineering|architect\w*)\b/;
+/* SCANLIVE: building work whose name has none of the trade words above */
+const OURS = [/\b(housing|homes?|house|building|unit|units) rehab\b/, /\brehab of\b/, /\bweatherization\b/, /\bsheet ?rock\b/, /\bhandyman (services?|work|repairs?)\b/, /\bgeneral (contracting|trades)\b/, /\b(interior|room) finish(es)?\b/, /\b(remov\w+|clearance) of condemned\b/, /\bcondemned (structures?|houses?|buildings?|properties)\b/,
+  /\brefurbish(ment|ing)? (?:[a-z0-9]+ ){0,4}(office|courtroom|room|interior|library|hall|suite|lobby|building|school|classrooms?)\b/, /\b(office|courtroom|room|interior|library|hall|suite|lobby|building|school|classrooms?) refurbish\w*/, /\bvacant units?\b/, /\bunit turn(s|over|overs|around)?\b/,
+  /\bsecurity vestibules?\b/, /\bair condition(ing|ers?) (system )?(replacement|repairs?|installation|upgrades?)\b/, /\bsecure entr(y|ies|ance|ances)\b/, /\b(wheelchair|handicap|accessible|ada) ramps?\b/, /\bhandrails?\b/, /\bcountertops?\b/, /\bskylights?\b/, /\brooftop units?\b/, /\bclassroom (wing|build|building)s?\b/, /\b(house|structure|kitchen) fire (repairs?|clean ?up|rebuild)\b/];
 /* text that must not count as an "installation" or as "construction" in the pre-pass */
 const NEUTRAL = /\b(military|army|navy|air force) installations?\b|\b(mosquito|pest|weed) abatement\b|\binstallation support\b|\bconstruction (equipment|supplies|vehicles?|materials|testing|inspection|software|machinery)\b/g;
 const WORK = /\b(work|works|labor|contractor)\b/, WORK_ANY = /\b(work|works|labor|contractor|replacement|replace|repair|repairs|install\w*|resurfacing|upgrade|upgrades|retrofit|rehab\w*)\b/;
@@ -110,10 +122,14 @@ function merge(){
 function clean(list, drop){ const d = {}; arr(drop).forEach(x => { d[low(x)] = 1; }); return arr(list).map(low).map(x => x.trim()).filter(x => x && !d[x]); }
 
 /* ── the gate ──────────────────────────────────────────────────────────────── */
+const MAYBE = /\b(boardwalks?|pavilions?|gazebos?|shelters?|field ?houses?|gym(?:nasium)?s?|theat(?:re|er)s?|auditoriums?|(?:civic|community|visitors?|senior|recreation|health|welcome|early learning) cent(?:er|re)s?|librar(?:y|ies)|court ?houses?|city halls?|town halls?|fire (?:station|hall|department)s?|splash ?pads?|playgrounds?|concessions?(?: stands?)?|rest ?rooms?|museums?|dorm(?:itor(?:y|ies))?s?|residence halls?|stadiums?|press ?box(?:es)?|boat (?:dock|ramp|house)s?|piers?|(?:walking )?trails?|streetscapes?|multimodal|sidewalks?|storefronts?|dugouts?|tracks?|tennis|pickleball|pool|upgrades?|phase (?:[ivx]+|\d+)|project no\.?|build[- ]?outs?|expansions?|additions?|modernization|makeready|make[- ]ready|housing units?|punch ?list|capital projects?|police (?:station|headquarters)|new police department|new classrooms?|animal shelter|armor(?:y|ies))\b/i;
+const NOT_MAYBE = /\b(audio|sound|camera|scoreboard|calculators?|devices?|laptops?|computers?|network|internet|e-?rate|licens\w+|subscription|audit\w*|insurance|bank\w*|architects?|engineers?|engineering|designers?|design services|legal|marketing|advertising|consult\w*|management|operator|operations|planning|plan update|study|survey|staffing|nurs\w+|medical|therap\w+|tutor\w*|curriculum|books?|food|snacks?|vending|catering|milk|bread|uniforms?|apparel|shirts?|towing|fuel|gasoline|chemicals?|equipment|supplies|tires?|vehicles?|bus(?:es)?|trucks?|tractors?|mowers?|printer|copier\w*|programs?|training|grants? writer|grant admin\w*|therapy|slp|photograph\w*|trophies)\b/i;
 function evalText(text, extra){
   const env = EW.hits(text);   /* patch LEADBOTH: asbestos / lead / mold abatement is always our work (Environmental) — before any skip word */
   if (env.length) return { ok: true, rule: 0, hit: env[0], env: env };
-  const t = normalize(text).replace(NEUTRAL, ' ').replace(PLACE, '$1').replace(/\s+/g, ' ');
+  let t = normalize(text).replace(NEUTRAL, ' '); const ours = OUR_WORK.test(t) && !NOT_WORK.test(t);
+  if (ours) t = t.replace(FOODBANK, 'site');
+  t = t.replace(PLACE, '$1').replace(/\s+/g, ' '); if (ours) t = t.replace(ROOM, '$1');   /* SCANLIVE */
   const clear = anyRx(t, CLEAR), inst = anyRx(t, INSTALL);
   const hard = anyWord(t, extra.exclude) || anyWord(t, EXCLUDE);
   const sup = anyWord(t, SUPPLY), eq = anyWord(t, EQUIP);
@@ -127,17 +143,21 @@ function evalText(text, extra){
     return { ok: false, rule: 4, hit: sup || eq, why: 'a purchase / supply / rental (' + (sup || eq) + ')' };
   }
   if (trade) return { ok: true, rule: 5, hit: trade };
+  const own = anyRx(t, OURS); if (own) return { ok: true, rule: 5, hit: own };   /* SCANLIVE */
+  /* BIDSITES (n28): a public bid that names a place that is built, or an upgrade, without saying what is asked: kept, marked "check" */
+  if (extra.maybe && MAYBE.test(t) && !NOT_MAYBE.test(t)) return { ok: true, rule: 7, hit: 'check' };
   return { ok: false, rule: 6, hit: '', why: 'no sign of construction work', none: true };
 }
 /* check(title, description, { include, exclude }) → { ok, why, hit, rule }
    The title decides; the description is read only when the title shows nothing either way. */
 function check(title, desc, opts){
   opts = opts || {};
-  const extra = { include: clean(opts.include, LEGACY_DROP), exclude: clean(opts.exclude, LEGACY_DROP) };
+  const extra = { include: clean(opts.include, LEGACY_DROP), exclude: clean(opts.exclude, LEGACY_DROP), maybe: !!opts.maybe };
   const t = s(title), d = s(desc).slice(0, 700);
-  const a = evalText(t, extra);
-  if (a.none && d) { const b = evalText(t + ' ' + d, extra); return b; }
-  return a;
+  const plain = Object.assign({}, extra, { maybe: false }), a = evalText(t, plain);
+  if (!a.none) return a;
+  const b = d ? evalText(t + ' ' + d, plain) : a;
+  return b.none && extra.maybe ? evalText(t, extra) : b;
 }
 /* the same, for a lead-inbox item / watcher record */
 function checkItem(it, opts){

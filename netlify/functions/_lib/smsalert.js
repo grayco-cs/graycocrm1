@@ -2149,7 +2149,7 @@ async function bidDueText(kind, x){
 }
 /* the morning approvals digest (auto-digest.js) — at most one text a day per person */
 async function approvals(email, n){
-  return notify({ type: 'approvals', text: n + ' approval' + (n === 1 ? '' : 's') + ' waiting on you.', link: site() + '/#todo', thread: 'appr', mine: [email], daily: true });
+  return notify({ type: 'approvals', text: n + ' approval' + (n === 1 ? '' : 's') + ' waiting on you.', link: site() + '/#approvals', thread: 'appr', mine: [email], daily: true });
 }
 /* APPRONCE (owner 11/19): can this person get a staff text (a cell on their text-alerts row or CRM record, not switched off, not opted out)?
    The 7 AM digest uses it: while the 5-minute approval pings are on, their 8 AM "Still waiting on you" text is the one reminder */
