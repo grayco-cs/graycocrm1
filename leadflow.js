@@ -577,7 +577,8 @@ function paintCard(){
     if (!open(l) || !mayAnswer(l) || b.querySelector('[data-lsa-b]')) { if (have) have.remove(); return; } css(); var h = btns(l.id, '', 'lf-big', asked(l) ? 'How did it go?' : ''); if (!have) { have = D.createElement('div'); have.className = 'lf-card'; have.style.marginTop = '8px'; b.insertAdjacentElement('beforebegin', have); } if (have.querySelector('.gc-bw')) return; if (have.__h !== h) { have.__h = h; have.innerHTML = h; } });
 }
 /* 9 AM the next working day: "Good or bad?" for the person who has it (To-Do, and on top of the phone home) */
-function due(){ var now = Date.now(), t = F.since(), me = I.email(); if (!me || F.isAdmin() && !I.leads().length) return []; return I.leads().filter(function(l){ return l && I.mineL(l) && open(l) && C.asks(l, now, { since: t }); }).sort(function(a, b){ return C.hasSince(a) - C.hasSince(b); }); }
+function handed(l){ try { return !!(W._gcLeadScope && W._gcLeadScope.auto && W._gcLeadScope.auto(l)); } catch (e) { return false; } }   /* put on a PM by a rule, not by a person: not his yet, so he is not asked */
+function due(){ var now = Date.now(), t = F.since(), me = I.email(); if (!me || F.isAdmin() && !I.leads().length) return []; return I.leads().filter(function(l){ return l && I.mineL(l) && !handed(l) && open(l) && C.asks(l, now, { since: t }); }).sort(function(a, b){ return C.hasSince(a) - C.hasSince(b); }); }
 var DU = { k: '', L: [] };
 function dueC(){ var k = [W._crm && W._crm.leads, Math.floor(Date.now() / 60000), I.email()]; if (!DU.k || k.some(function(x, i){ return x !== DU.k[i]; })) DU = { k: k, L: due() }; return DU.L; }
 function paintHome(){

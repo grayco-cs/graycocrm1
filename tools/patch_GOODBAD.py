@@ -23,6 +23,7 @@ R = [
  ("<b>' + c.nc + '</b><span>Not contacted</span></button>'", "<b>' + c.nc + '</b><span>Not contacted</span></button>'\n      + (W._gcLeadFlow && W._gcLeadFlow.isOffice() && (c.wa || UI.wa) ? '<button type=\"button\" class=\"gclu-cnt' + (UI.wa ? ' on' : '') + '\" data-gclu-cnt=\"wa\" aria-pressed=\"' + !!UI.wa + '\" title=\"Customer leads nobody marked Good or Bad yet\"><b>' + c.wa + '</b><span>Waiting for an answer</span></button>' : '')   /* GOODBAD */"),
  ("i === 'gc-lsa-dispute' || (i === 'gc-call-rec'", "i === 'gc-lsa-dispute' || i === 'gc-lf-ans' /* GOODBAD */ || (i === 'gc-call-rec'"),
  ("    + (it.act && (it.act.f || tot) ? '<button type=\"button\" class=\"td2-act\" data-td2=\"act\">'", "    + (it.lfAns && window._gcLeadFlow && window._gcLeadFlow.todoBtns ? window._gcLeadFlow.todoBtns(it) : '')   /* GOODBAD */\n    + (it.act && (it.act.f || tot) ? '<button type=\"button\" class=\"td2-act\" data-td2=\"act\">'"),
+ ("W._gcLeadScope = { of: function(){ return myScope(); },", "W._gcLeadScope = { auto: function(l){ return !!l && pmFam() && autoGiven(l); } /* GOODBAD */, of: function(){ return myScope(); },"),
  (P0, P1),
 ]
 bad = ['%d of: %s' % (t.count(a), a[:130]) for a, b in R if t.count(a) != 1]

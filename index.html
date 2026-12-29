@@ -197976,7 +197976,7 @@ function scoped(withJobs){ var sc = myScope(), all = leads(), lv = W._gcCo ? (W.
   return sc.kind === 'all' ? all : all.filter(function(l){ return inScopeFor(l, sc); }); }   /* the scope once per call (LEADPERF) */
 function officeAsg(){ try { return typeof W._gcIsOfficeFull === 'function' && !!W._gcIsOfficeFull() && !(W._gcVAS && W._gcVAS.active && W._gcVAS.active()); } catch (e) { return false; } }   /* patch OFFFIX1: the office assigns leads (her Approvals' "Assign this lead") */
 function canAssignAll(){ return (isAdmin() && myScope().kind === 'all' && myScope().why === 'admin') || officeAsg(); }
-W._gcLeadScope = { of: function(){ return myScope(); }, forLabel: scopeForLabel, has: function(l, label){ return label ? inScopeFor(l, scopeForLabel(label, myName(), myEmail())) && appOkS(l, { role: label }) /* APPLEADS */ : inScope(l); }, visible: function(){ return scoped().map(function(l){ return l.id; }); } };
+W._gcLeadScope = { auto: function(l){ return !!l && pmFam() && autoGiven(l); } /* GOODBAD */, of: function(){ return myScope(); }, forLabel: scopeForLabel, has: function(l, label){ return label ? inScopeFor(l, scopeForLabel(label, myName(), myEmail())) && appOkS(l, { role: label }) /* APPLEADS */ : inScope(l); }, visible: function(){ return scoped().map(function(l){ return l.id; }); } };
 function archivedL(l){ return !!l && (l.archived === true || /^archived$/i.test(s(l.status))); }
 function born(l){ var t = Date.parse(s(l.createdAt || l.receivedAt || l.created || l.dateAdded || l.date)); return isFinite(t) ? t : 0; }
 function dueMs(l){ var d = s(l.bidDue); if (!d) return NaN; return Date.parse(d.length === 10 ? d + 'T17:00:00' : d); }
