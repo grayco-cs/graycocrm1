@@ -279,7 +279,7 @@ let SAMPLE_TEXT = '', SAMPLE_SUBJECT = '';
   T += 10 * 60e3; addAppt('S-ch2', { leadId: 'L-ch', pid: 'P-ch', date: '2027-01-22', time: '09:00', address: '9 Ch St' }); r = await run();
   ok(ch().length === 1, 'a second appointment the same day → its confirmation waits', ch());
   T = CT('2027-01-13 09:05'); r = await run();
-  ok(ch().length === 2 && /1\/15/.test(ch()[1]) && !/Welcome to GrayCo/.test(ch()[1]), 'the next morning → exactly ONE appointment confirmation (owner 12/17; not a second welcome)', ch());
+  ok(ch().length === 2 && /1\/22/.test(ch()[1]) && !/Welcome to GrayCo/.test(ch()[1]), 'the next morning → exactly ONE appointment confirmation (owner 12/17; not a second welcome)', ch());
   T += 10 * 60e3; schedule.find(x => x.id === 'S-ch').time = '15:00'; r = await run(); T = CT('2027-01-14 09:05'); r = await run();
   ok(ch().length === 3 && /3:00 PM/.test(ch()[2]), 'rescheduled → exactly one "updated time" notice', ch());
   T += 10 * 60e3; schedule.find(x => x.id === 'S-ch2').status = 'cancelled'; r = await run(); T = CT('2027-01-15 09:05'); r = await run();
