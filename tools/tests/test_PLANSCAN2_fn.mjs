@@ -49,11 +49,11 @@ const parse = (id, html) => { const x = byId(id); return x.kind === 'apptegy' ? 
   ok('A5 Arkansas: SAP Ariba (ARBuy replaced, register again) on sas.arkansas.gov', /Ariba/.test(byId('arbuy').how) && /not carried over/.test(byId('arbuy').how) && byId('arbuy').url === 'https://sas.arkansas.gov/procurement/vendor-registration-resources/' && !/Register \(free\) in ARBuy/.test(byId('arbuy').how));
   const urls = { 'memphis-oracle': 'https://www.memphistn.gov/become-a-supplier/', 'ms-magic': 'https://www.dfa.ms.gov/vendors', mlgw: 'https://www.mlgw.com/purchasingcontracting', 'mscaa-opengov': 'https://flymemphis.com/rfps-rfqs', 'loc-collierville': 'https://tocpurchasing.colliervilletn.gov/bso/', 'loc-uofm': 'https://www.memphis.edu/procurement/oracle/', 'munford-register': 'https://www.munford.com/bid-and-rfp-vendor-registration/', olemiss: 'https://olemiss.edu/procurement/purchasing/' };
   ok('A6 the verified sign-up links are on their entries', Object.keys(urls).every(id => byId(id).url === urls[id]), Object.keys(urls).map(id => [id, byId(id).url]));
-  ok('A7 Shelby County: no online page — call Purchasing at 160 N Main St, Suite 500', /160 N Main St, Suite 500/.test(byId('shelby-notify').how) && !byId('shelby-notify').url);
+  ok('A7 Shelby County (BIDSITES): the new OneConnect sign-up, with who gives the numbers', /OneConnect/.test(byId('shelby-notify').how) && /Purchasing/.test(byId('shelby-notify').how) && /oneconnectbids/.test(byId('shelby-notify').url));
   ok('A8 the reasons are said: robots / browser check / sign-in / terms', /Access Denied/.test(byId('loc-germantown').how) && /Just a moment/.test(byId('loc-germantown-schools').how) && /robots/.test(byId('olemiss').how) && /terms of use/.test(byId('msstate-planroom').how) && /sign-in|log-in/.test(byId('mlgw').how));
   const gone = ['loc-arlington', 'loc-lakeland', 'loc-mata', 'loc-fayette-county', 'loc-bartlett', 'loc-millington', 'loc-mha', 'loc-bartlett-schools', 'loc-collierville-schools', 'loc-lakeland-schools', 'loc-millington-schools'];
   ok('A9 no "find the vendor page" placeholder is left for an agency whose list is read', gone.every(id => !BW.SOURCES.some(x => x.id === id)) && !BW.SOURCES.some(x => /find the vendor page/.test(x.name) && /Arlington|Lakeland|MATA|Fayette|Bartlett|Millington|Memphis Housing/.test(x.name) && !/Schools/.test(x.name) && x.id !== 'loc-tbr'));
-  ok('A10 the earlier plan rooms and agencies are unchanged (A2H, MR, Barge, RKA, Shelby County, MSCS, STREAM)', byId('a2h-planroom').kind === 'rka' && byId('mr-planroom').auto && byId('barge-planroom').auto && byId('rka-planroom').auto && byId('shelby-county').auto && byId('mscs').auto && byId('tn-stream').kind === 'stream');
+  ok('A10 the earlier plan rooms and agencies are unchanged (A2H, MR, Barge, RKA, Shelby County, MSCS, STREAM)', byId('a2h-planroom').kind === 'rka' && byId('mr-planroom').auto && byId('barge-planroom').auto && byId('rka-planroom').auto && !byId('shelby-county').auto && byId('mscs').auto && byId('tn-stream').kind === 'stream');
 }
 
 /* ── B. robots.txt ── */
@@ -140,7 +140,7 @@ const inbox = () => { for (const tb of ['gc_lead_inbox_kv', 'gc_kv']) { const r 
     const site = calls.slice(c0).filter(c => !/nominatim|census|geocod/.test(c.u));
     per[id] = { out: (out.sources || []).find(x => x.id === id) || {}, site };
   }
-  const order = Object.keys(per).filter(id => { const s = per[id].site; return !(s.length === 2 && /\/robots\.txt$/.test(s[0].u) && s[1].u === NEW[id].url && s.every(c => /^GrayCoBidWatch\//.test(c.h['User-Agent'] || ''))); });
+  const order = Object.keys(per).filter(id => { const s = per[id].site; return !(s.length === 2 && /\/robots\.txt$/.test(s[0].u) && s[1].u === NEW[id].url && s.every(c => /^PublicBidReader\//.test(c.h['User-Agent'] || ''))); });
   ok('E1 each new source: robots.txt asked first, then ONE page, both with our own user agent', !order.length, order.map(id => [id, per[id].site.map(c => c.u)]));
   const noBids = Object.keys(per).filter(id => !(per[id].out.http === 200 && per[id].out.parsed >= 1));
   ok('E2 each run read its page (200) and at least one bid from it', !noBids.length, noBids.map(id => [id, per[id].out]));
@@ -172,7 +172,7 @@ const inbox = () => { for (const tb of ['gc_lead_inbox_kv', 'gc_kv']) { const r 
   const c0 = calls.length;
   const out = await BW.runAll({ only: 'sam-gov', pauseMs: 0, noFlush: true, by: 'test' });
   const sam = calls.slice(c0).filter(c => /api\.sam\.gov/.test(c.u));
-  ok('F2 with SAM_API_KEY set: the official API is asked, one call per state (TN, MS, AR), our user agent', sam.length === 3 && ['TN', 'MS', 'AR'].every(s => sam.some(c => new RegExp('[?&]state=' + s + '(&|$)').test(c.u))) && sam.every(c => /^GrayCoBidWatch\//.test(c.h['User-Agent'] || '')), sam.map(c => c.u.replace(/api_key=[^&]+/, 'api_key=…')));
+  ok('F2 with SAM_API_KEY set: the official API is asked, one call per state (TN, MS, AR), our user agent', sam.length === 3 && ['TN', 'MS', 'AR'].every(s => sam.some(c => new RegExp('[?&]state=' + s + '(&|$)').test(c.u))) && sam.every(c => /^PublicBidReader\//.test(c.h['User-Agent'] || '')), sam.map(c => c.u.replace(/api_key=[^&]+/, 'api_key=…')));
   const fed = inbox().find(x => x.samId === 'n-1');
   ok('F3 the federal roof notice is a lead (Millington TN, USACE Memphis District), the key is in no lead', fed && fed.city === 'Millington' && /MEMPHIS DISTRICT/.test(fed.owner) && !JSON.stringify(inbox()).includes('test_key_'), fed);
   process.env.SAM_API_KEY = '';

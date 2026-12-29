@@ -49,14 +49,16 @@
 'use strict';
 require('./_lib/pause').install();   /* patch PAUSE: data-entry mode — every outbound send is checked here first (this file only reads) */
 const P = require('./_lib/permits.js');
+const NB = require('./_lib/permits-near.js');   /* NEARPERMIT: Fayette, Tipton, Shelby, DeSoto, Germantown */
 function inbox(){ return require('./bid-inbox.js'); }
 const K = { SETTINGS: 'gc_permit_settings', LEADS: 'gc_permit_leads', STATUS: 'gc_permit_status', CONTRACTORS: 'gc_permit_contractors' };
 const KEEP = 1500, LIST_MAX = 1500;
 const SHOVELS = 'https://api.shovels.ai/v2';
-const UA = 'GrayCo-CRM permit-watch (read-only)';
+const UA = 'PublicPermitReader/1.0 (reads public permit lists once a day; read-only)';
 const GC_DEFAULT_ORIGINS = 'https://graycocrm1.netlify.app,https://crm.grayco-cs.com';
 /* everything that reaches outside goes through D (the tests swap it) */
 const D = {
+  paused: async function(){ try { return await require('./_lib/pause').isPaused(); } catch (e) { return true; } },   /* NEARPERMIT */
   fetch: function(u, o){ return fetch(u, o); },
   kvGet: function(k){ return inbox()._lib.kvGet(k); },
   kvCas: function(k, f){ return inbox()._lib.kvCas(k, f); },
@@ -396,8 +398,30 @@ async function zipSearch(q){
 /* ── storing: one per source + permit id, newest first, the last 1500; what a person did is kept ── */
 const SAME = ['type', 'subtype', 'desc', 'value', 'issued', 'filed', 'address', 'city', 'usState', 'zip', 'contractor', 'contractorPhone', 'contractorEmail', 'contractorWebsite', 'contractorLicense', 'contractorAddress', 'owner', 'yearBuilt', 'hint', 'bucket', 'nomatch'];
 function sortKey(x){ return s(x.issued || x.filed || '').slice(0, 10) + '|' + s(x.firstSeen); }
+/* ── NEARPERMIT: the state and city lists for Fayette, Tipton, Shelby, DeSoto and Germantown (_lib/permits-near.js), side by side, each at
+   most once a day; one that fails never stops the others ── */
+async function runNear(S, found, t0, ctx, prev, deadline){
+  prev = obj(prev); const was = obj(prev.parts), now = D.now(), S2 = feedS(S, 'near'), parts = {};
+  const st = { on: true, ok: false, lastRun: nowIso(), read: 0, matched: 0, error: '', lastOk: prev.lastOk || '', parts: parts };
+  const io = { text: getText, json: getJson, UA: UA, paused: D.paused }, o = { since: centralDay(now - S2.maxAgeDays * 864e5), today: centralDay(now) };
+  await Promise.all(NB.PARTS.map(async function(p){
+    const w = obj(was[p.id]), r = parts[p.id] = { name: p.name, ok: false, at: nowIso(), read: 0, matched: 0, error: '' };
+    if (w.ok && now - Date.parse(w.at) < 20 * 36e5) { parts[p.id] = Object.assign({}, w, { skipped: true }); return; }
+    let timer = null;
+    try {
+      const rows = await Promise.race([NB.readPart(p, io, o), new Promise(function(a, b){ timer = setTimeout(function(){ b(new Error('took too long')); }, Math.max(1000, Math.min(20000, deadline - D.now() - 2000))); })]);
+      rows.filter(Boolean).forEach(function(x){ r.read++; const c = P.classify(x, S2, now); if (c.match) { r.matched++; found.push(tag(x, c, ctx)); } }); r.ok = true;
+    } catch (e) { r.error = clip(e && e.message || e, 120); if (e && e.wait) r.wait = true; }
+    if (timer) clearTimeout(timer);
+  }));
+  const l = Object.keys(parts).map(function(k){ return parts[k]; }); l.forEach(function(x){ st.read += +x.read || 0; st.matched += +x.matched || 0; });
+  st.ok = l.some(function(x){ return x.ok; }); if (st.ok) st.lastOk = st.lastRun; const bad = l.filter(function(x){ return !x.ok; });
+  st.note = bad.map(function(x){ return x.name + ': ' + x.error; }).join(' · '); if (!st.ok) { st.error = clip(st.note, 300); st.note = ''; }
+  st.ms = D.now() - t0; return st;
+}
+
 async function store(found){
-  const added = { nashville: 0, shovels: 0, memphis: 0, littlerock: 0, collierville: 0 };
+  const added = { nashville: 0, shovels: 0, memphis: 0, littlerock: 0, collierville: 0, near: 0 };
   if (!found.length) return added;
   const at = nowIso();
   await D.kvCas(K.LEADS, function(cur){
@@ -490,21 +514,22 @@ async function run(opts){
         S.nashville.on ? runNashville(S, found, t0, ctx) : off,
         S.memphis.on ? runMemphis(S, found, t0, ctx) : off,
         S.littlerock.on ? runLittleRock(S, found, t0, ctx, prevStatus.littlerock) : off,
-        S.collierville.on ? runCollierville(S, found, t0, ctx) : off]);
-      out.nashville = got[0]; out.memphis = got[1]; out.littlerock = got[2]; out.collierville = got[3];
+        S.collierville.on ? runCollierville(S, found, t0, ctx) : off,
+        S.near.on ? runNear(S, found, t0, ctx, prevStatus.near, deadline) : off]);
+      out.nashville = got[0]; out.memphis = got[1]; out.littlerock = got[2]; out.collierville = got[3]; out.near = got[4];
     }
     if (opts.nashvilleOnly !== true) out.shovels = await runShovels(S, found, prevStatus.shovels, deadline, t0, { manual: opts.manualShovels === true }, ctx);
   } catch (e) { out.error = clip(e && e.message || e, 200); }
-  let added = { nashville: 0, shovels: 0, memphis: 0, littlerock: 0, collierville: 0 };
+  let added = { nashville: 0, shovels: 0, memphis: 0, littlerock: 0, collierville: 0, near: 0 };
   try { added = await store(found); } catch (e) { out.error = 'Could not save the permits (' + clip(e && e.message || e, 100) + ')'; }
   if (out.nashville && out.nashville.on !== false) out.nashville.added = added.nashville || 0;
-  ['memphis', 'littlerock', 'collierville'].forEach(function(k){ if (out[k] && out[k].on !== false) out[k].added = added[k] || 0; });   /* patch PERMITS3 */
+  ['memphis', 'littlerock', 'collierville', 'near'].forEach(function(k){ if (out[k] && out[k].on !== false) out[k].added = added[k] || 0; });   /* patch PERMITS3 */
   if (out.shovels && out.shovels.lastPull && !out.shovels.skipped && !out.shovels.manualOnly) out.shovels.added = added.shovels || 0;
   let status = null;
   await D.kvCas(K.STATUS, function(v){
     v = obj(v);
     if (out.nashville) v.nashville = out.nashville;
-    ['memphis', 'littlerock', 'collierville'].forEach(function(k){ if (out[k]) v[k] = out[k]; });   /* patch PERMITS3 */
+    ['memphis', 'littlerock', 'collierville', 'near'].forEach(function(k){ if (out[k]) v[k] = out[k]; });   /* patch PERMITS3 */
     if (out.shovels) { const cur = obj(v.shovels); out.shovels.spent = Object.assign({}, obj(cur.spent), out.shovels.spent); out.shovels.spent30 = spent30(out.shovels.spent); v.shovels = out.shovels; }   /* a contractor look-up during the pull keeps its credits */
     v.lastRun = nowIso(); v.lastBy = s(opts.by) || 'schedule'; if (out.error) v.error = out.error; else delete v.error;
     delete v.running; status = v; return v;
@@ -513,7 +538,7 @@ async function run(opts){
 }
 
 /* patch PERMITS3: the sources, for the screens */
-const SOURCES = { nashville: 'Nashville / Davidson Co. (Metro open data)', memphis: 'Memphis / Shelby Co. (Develop 901 open data)', littlerock: 'Little Rock (city permit file)', collierville: 'Collierville (development applications)', shovels: 'Shovels (paid)' };
+const SOURCES = { nashville: 'Nashville / Davidson Co. (Metro open data)', memphis: 'Memphis / Shelby Co. (Develop 901 open data)', littlerock: 'Little Rock (city permit file)', collierville: 'Collierville (development applications)', near: 'Fayette, Tipton, Shelby, DeSoto, Germantown (state and city land and plan-review lists)', shovels: 'Shovels (paid)' };
 /* ── the CRM's calls ── */
 async function staffAction(body, who, headers){
   const action = s(body.action);
@@ -534,7 +559,7 @@ async function staffAction(body, who, headers){
     if (s(body.sort) === 'score') all.sort(function(a, b){ return ((+b.score || 0) - (+a.score || 0)) || (sortKey(a) < sortKey(b) ? 1 : sortKey(a) > sortKey(b) ? -1 : 0); });   /* patch PERMITS3: the best first */
     const stO = obj(st); if (stO.shovels) { stO.shovels = Object.assign({}, stO.shovels, { spent30: spent30(stO.shovels.spent), left: budgetLeft(S, stO.shovels) }); delete stO.shovels.zips; }
     return reply(200, headers, { ok: true, items: all.slice(0, Math.min(LIST_MAX, +body.limit || LIST_MAX)), total: all.length, counts: n, status: stO, settings: S,
-      active: { nashville: S.nashville.on, memphis: S.memphis.on, littlerock: S.littlerock.on, collierville: S.collierville.on, shovels: !!shovelsKey() && S.shovels.on }, shovelsConfigured: !!shovelsKey(), admin: admin,
+      active: { nashville: S.nashville.on, memphis: S.memphis.on, littlerock: S.littlerock.on, collierville: S.collierville.on, near: S.near.on, shovels: !!shovelsKey() && S.shovels.on }, shovelsConfigured: !!shovelsKey(), admin: admin,
       kinds: P.KIND_LABEL, sources: SOURCES });
   }
   if (action === 'run') {   /* ↻ Run now: Nashville (free); Shovels only when its daily pull is on and has not run today */
@@ -605,7 +630,7 @@ async function staffAction(body, who, headers){
   if (action === 'settings-set') {
     if (!admin) return reply(403, headers, { ok: false, error: 'Only an owner, an admin or the office can change the permit filters.' });
     const cur = await settings(), nv = body.settings && typeof body.settings === 'object' ? body.settings : {};
-    const S = P.clean(Object.assign({}, cur, nv, { nashville: Object.assign({}, cur.nashville, nv.nashville || {}), memphis: Object.assign({}, cur.memphis, nv.memphis || {}), littlerock: Object.assign({}, cur.littlerock, nv.littlerock || {}), collierville: Object.assign({}, cur.collierville, nv.collierville || {}), shovels: Object.assign({}, cur.shovels, nv.shovels || {}) }));   /* ⚙ Filters and Integrations → Shovels each send their own part (PERMITS3: + the new feeds) */
+    const S = P.clean(Object.assign({}, cur, nv, { nashville: Object.assign({}, cur.nashville, nv.nashville || {}), memphis: Object.assign({}, cur.memphis, nv.memphis || {}), littlerock: Object.assign({}, cur.littlerock, nv.littlerock || {}), collierville: Object.assign({}, cur.collierville, nv.collierville || {}), near: Object.assign({}, cur.near, nv.near || {}), shovels: Object.assign({}, cur.shovels, nv.shovels || {}) }));   /* ⚙ Filters and Integrations → Shovels each send their own part (PERMITS3: + the new feeds) */
     S.updatedAt = nowIso(); S.updatedBy = clip(who.name || who.email, 80);
     await D.kvCas(K.SETTINGS, function(){ return S; });
     return reply(200, headers, { ok: true, settings: S });
@@ -642,4 +667,4 @@ exports.handler = async function(event){
   } catch (e) { return reply(500, headers, { ok: false, error: 'Something went wrong: ' + clip(e && e.message || e, 120) }); }
 };
 exports.run = run;
-exports._test = { runMemphis: runMemphis, runLittleRock: runLittleRock, runCollierville: runCollierville, getText: getText, SOURCES: SOURCES, nashWhere: nashWhere, importRows: importRows, D: D, K: K, run: run, store: store, runNashville: runNashville, runShovels: runShovels, plan: plan, budgetLeft: budgetLeft, spent30: spent30, contractorLookup: contractorLookup, centralDay: centralDay, STOP: STOP, KEEP: KEEP };
+exports._test = { runMemphis: runMemphis, runLittleRock: runLittleRock, runCollierville: runCollierville, runNear: runNear, NB: NB, getText: getText, SOURCES: SOURCES, nashWhere: nashWhere, importRows: importRows, D: D, K: K, run: run, store: store, runNashville: runNashville, runShovels: runShovels, plan: plan, budgetLeft: budgetLeft, spent30: spent30, contractorLookup: contractorLookup, centralDay: centralDay, STOP: STOP, KEEP: KEEP };

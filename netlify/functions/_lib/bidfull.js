@@ -30,7 +30,7 @@ const BM = require('./bid-merge.js');
 
 const MAX_FILE = 50 * 1024 * 1024;          /* the CRM's own file cap (bid portal / subportal MAX_FILE) */
 const MAX_READ = 20 * 1024 * 1024;          /* PDFs read for words up to this size */
-const MAX_LINKS = 20, DL_MS = 30000, UA = 'GrayCoBidWatch/1.0 (+https://crm.grayco-cs.com)';
+const MAX_LINKS = 20, DL_MS = 30000, UA = 'PublicBidReader/1.0 (reads public bid notices once a day; read-only)';
 
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }

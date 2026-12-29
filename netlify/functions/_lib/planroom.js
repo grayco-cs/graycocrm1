@@ -44,7 +44,7 @@
 const BD = require('./bid-due.js');
 const PDF = require('./pdftext.js');
 
-const UA = 'GrayCoBidWatch/1.0 (+https://crm.grayco-cs.com; leads@grayco-cs.com; GrayCo Construction Services, Bartlett TN)';
+const UA = 'PublicBidReader/1.0 (reads public bid notices once a day; read-only)';
 const LIM = { page: 3 * 1024 * 1024, doc: 8 * 1024 * 1024, docs: 3, text: 60000, timeout: 12000 };
 const REPRO_HOST = /(^|\.)(mrplanroom\.com|memphisreprographics\.com|rkaplanroom\.build|bargedesign\.com|a2hplanroom\.com|reproconnect\.com)$/i;   /* PLANSCAN: + A2H (the same ReproConnect software) */
 const REPRO_PATH = /^\/projects\/(\d+)\/(details|plans|specs|addenda|plan-holders|bidding)\/?([^\/?#]*)/i;
@@ -99,7 +99,7 @@ function robots(txt){
     if (k === 'allow' || k === 'disallow') g.rules.push({ allow: k === 'allow', path: v });
     if (k === 'content-signal') g.signal += ' ' + low(v);
   });
-  const mine = groups.find(x => x.agents.some(a => /^graycobidwatch(\/|$)/.test(a))) || groups.find(x => x.agents.indexOf('*') >= 0);
+  const mine = groups.find(x => x.agents.some(a => /^publicbidreader(\/|$)/.test(a))) || groups.find(x => x.agents.indexOf('*') >= 0);
   const sig = mine ? mine.signal : '';
   return {
     aiInput: /ai-input\s*=\s*no/.test(sig) ? 'no' : /ai-input\s*=\s*yes/.test(sig) ? 'yes' : '',

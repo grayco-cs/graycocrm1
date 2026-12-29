@@ -112,7 +112,7 @@ function mountRank(redrawOnly){
   var h1 = invoicesHead(), host = null, before = false;
   if (h1) host = h1.parentNode && h1.parentNode.parentNode;
   else if (w.kind === 'pm' && !invoicesTab()) { host = D.getElementById('gc-apx-mount'); before = true; }   /* a PM without the Invoices tab: on ✅ Approvals, above his cards */
-  if (!host || !host.parentNode || !host.getClientRects().length) { if (el && !el.getClientRects().length) el.remove(); return false; }
+  if (!host || !host.parentNode || !host.getClientRects().length) { if (el) el.remove(); return false; }   /* patch STALESTRIP: it never stays on the next page */
   if (el && el.parentNode !== host.parentNode) { el.remove(); el = null; if (redrawOnly) redrawOnly = false; }   /* moved between Invoices and ✅ Approvals */
   if (!el) { if (redrawOnly) return false; el = D.createElement('div'); el.id = 'gcln-rank'; host.parentNode.insertBefore(el, before ? host : host.nextSibling); if (!S.v) load(false); }
   css(); el.innerHTML = rankHtml(); return true;
@@ -297,7 +297,7 @@ D.addEventListener('click', function(ev){
   if ((b = t.closest('[data-gcln-ts]'))) { ev.preventDefault(); tplSave(b.getAttribute('data-gcln-ts'), false); return; }
   if ((b = t.closest('[data-gcln-tclear]'))) { ev.preventDefault(); tplSave(b.getAttribute('data-gcln-tclear'), true); return; }
   /* the Invoices page drawn again by the app: put the ranking back (page only, no cloud) */
-  if (!D.getElementById('gcln-rank')) ST(function(){ try { mountRank(false); } catch (e) {} }, 300); else leave();
+  ST(function(){ try { var el = D.getElementById('gcln-rank'); if (!el || !(invoicesHead() || (D.getElementById('gc-apx-mount') || el).getClientRects().length && D.getElementById('gc-apx-mount'))) mountRank(false); } catch (e) {} }, 300);   /* patch STALESTRIP */
 }, true);
 D.addEventListener('input', function(ev){
   var t = ev.target; if (!t || !t.getAttribute) return;

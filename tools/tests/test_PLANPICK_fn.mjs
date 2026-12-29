@@ -112,7 +112,7 @@ let FIRST = null;
   ok('C5 listed "not downloaded — open in plan room": the sheet with no download link, the Reference invitation (unsure)', r.listed.some(x => x.name === 'C-101 Site Plan' && /open in plan room/.test(x.why)) && r.listed.some(x => x.name === 'Invitation to Bid.pdf') && !F.calls.some(c => /files\/3901\//.test(c.u)), r.listed);
   const a1 = r.files.find(f => /Addendum 1/.test(f.name)), a2 = r.files.find(f => /Narrative/.test(f.name)), fp = r.files.find(f => f.name === 'A1.01 Floor Plan.pdf');
   ok('C6 named by sheet / section with site and date; addenda flagged Addendum N', fp.sheet === 'A1.01' && fp.site === 'MR Plan Room (Memphis Reprographics)' && /^2026-12-08/.test(fp.at) && a1.addendum === 1 && /^Addendum 1/.test(a1.label) && a2.addendum === 2 && fp.kind === 'plans', [fp, a1.label, a2.addendum]);
-  ok('C7 every request carries our user agent; downloads only with the signed-in session cookie', F.calls.every(c => /GrayCoBidWatch/.test(c.ua)) && F.calls.filter(c => /\/download$/.test(c.u)).every(c => /session=auth-ok/.test(c.cookie)));
+  ok('C7 every request carries our user agent; downloads only with the signed-in session cookie', F.calls.every(c => /PublicBidReader/.test(c.ua)) && F.calls.filter(c => /\/download$/.test(c.u)).every(c => /session=auth-ok/.test(c.cookie)));
   const big = r.files.find(f => /Huge/.test(f.name));
   ok('C8 a file over 25 MB: kept as a link only ("open in plan room"), not stored', big && big.linkOnly && !big.ref && /25 MB/.test(big.why), big);
   ok('C9 robots.txt Crawl-delay 5 is obeyed (the pause between requests became 5 s)', D.sessions.MR.pauseMs === 5000, D.sessions.MR.pauseMs);

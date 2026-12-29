@@ -502,9 +502,12 @@ const BOARDS = [
   [/(^|\.)(isqft|constructconnect|bidclerk|cmdgroup|dodge|construction)\.com$/, 'ConstructConnect/Dodge'],
   [/(^|\.)(procore|smartbidnet|pipelinesuite|bidmail|bidplanroom|e-builder|textura|plangrid|bluebeam|planswift)\.(com|net)$/, 'Bid platform'],
   [/(^|\.)(ionwave\.net|bidnetdirect\.com|centralbidding\.com|centralauctionhouse\.com|demandstar\.com|bonfirehub\.com|opengov\.com|periscopeholdings\.com|bidsync\.com|questcdn\.com|arbuy\.arkansas\.gov|ms\.gov|tn\.gov|arkansas\.gov)$/, 'Government'],
+  /* ALERTMAIL: the sites on the sign-up list */
+  [/(^|\.)(beaconbid\.com|vendorregistry\.com|opengov\.net|opengov\.dev|publicnoticeads\.com|mspublicnotices\.org|publicnoticearkansas\.com|arkansaspublicnotices\.com|column\.us|sam\.gov|govdelivery\.com|ariba\.com|jaggaer\.com|sciquest\.com|bidexpress\.com|bidexpress\.net|oneconnect[a-z]*\.com|b2gnow\.com|tva\.(gov|com)|ardoe\.gov|tnpublicnotice\.com)$/, 'Government'],
   [/(^|\.)(memphistn|shelbycountytn|shelbycountybids|scsk12|mlgw|flymemphis|desotocountyms|southaven|olivebranchms|cityofsouthaven|hernandoms)\.(gov|org|com)$/, 'Government']
 ];
-function boardOf(host){ host = low(host); for (const b of BOARDS) if (b[0].test(host)) return b[1]; if (/\.gov$|\.k12\.|\.us$/.test(host)) return 'Government'; return ''; }
+function boardOf(host){ host = low(host); if (PLAN_HOSTS.test(host)) return 'Other'; for (const b of BOARDS) if (b[0].test(host)) return b[1]; if (/\.gov$|\.k12\.|\.us$/.test(host)) return 'Government'; return ''; }
+const PLAN_HOSTS = /(^|\.)(phbidding\.com?|allenhoshall(planroom)?\.com|reproconnect\.com|midsouthplanroom\.com|tupelomsbids\.com)$/;   /* ALERTMAIL: plan rooms, not agencies */
 const FILE_HOSTS = /(^|\.)(dropbox\.com|box\.com|drive\.google\.com|docs\.google\.com|sharefile\.com|egnyte\.com|onedrive\.live\.com|1drv\.ms|sharepoint\.com|wetransfer\.com|we\.tl|hightail\.com)$/;
 const JUNK_LINK = /unsubscribe|optout|opt-out|preferences|privacy|terms|facebook\.com|twitter\.com|x\.com\/|linkedin\.com|instagram\.com|youtube\.com|apple\.com\/app|play\.google\.com|mailto:|tel:|\.(png|jpg|gif)(\?|$)|tracking|\/o\/[A-Za-z0-9]{20,}|list-manage|sendgrid\.net\/wf\/open|google\.com\/maps/i;
 /* patch ACCTMAIL / ACCTMAIL2's account-mail test lives in _lib/leadacct.js now (patch LEADACCT) */
@@ -698,6 +701,7 @@ function normCity(c){ return low(c).replace(/,.*$/, '').replace(/\b(tn|ms|ar|ten
 function normNum(n){ const v = low(n).replace(/[^a-z0-9]+/g, ''); return v.length >= 4 ? v : ''; }
 function tokens(t){ return normTitle(t).split(' ').filter(Boolean); }
 function jaccard(a, b){ const A = {}, B = {}; a.forEach(x => A[x] = 1); b.forEach(x => B[x] = 1); const all = Object.keys(Object.assign({}, A, B)); if (!all.length) return 0; return all.filter(x => A[x] && B[x]).length / all.length; }
+function holds(a, b){ const x = a.length <= b.length ? a : b, y = {}; (x === a ? b : a).forEach(w => { y[w] = 1; }); return x.length >= 4 && x.every(w => y[w]); }
 function dayOf(due){ return s(due).slice(0, 10); }
 function dueGap(a, b){ if (!a || !b) return 0; return Math.abs(Date.parse(dayOf(a)) - Date.parse(dayOf(b))) / 86400000; }
 function liveTarget(items, it){ let x = it, n = 0; while (x && x.status === 'merged' && x.mergedInto && n++ < 10) x = items.find(y => y.id === x.mergedInto) || null; return x || it; }
@@ -726,6 +730,7 @@ function findMatch(items, rec){
       const sameDay = rec.bidDue && it.bidDue && dayOf(rec.bidDue) === dayOf(it.bidDue);
       if (j >= 0.67 && city && ic && (sameDay || !rec.bidDue || !it.bidDue || rec.addendum)) sc = j;
       else if (j >= 0.8 && sameDay) sc = j;
+      else if (sameDay && !(num && normNum(it.bidNumber)) && holds(tk, tokens(it.title))) sc = 0.8;   /* BIDSITES: the plan room's short name of the architect's long one, bids due the same day */
     }
     if (sc > bestScore) { bestScore = sc; best = it; }
   }
@@ -1605,7 +1610,7 @@ async function placeOf(L, cache){
   if (cache[key] !== undefined) return cache[key];
   const q = key[0] === 'z' ? 'postalcode=' + zip : 'city=' + encodeURIComponent(city) + '&state=' + encodeURIComponent(st);
   try { const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), 6000);
-    const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&' + q, { headers: { 'User-Agent': 'GrayCoLeads/1.0 (+https://crm.grayco-cs.com; leads@grayco-cs.com)' }, signal: ac.signal }); clearTimeout(tm);
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&' + q, { headers: { 'User-Agent': 'PublicBidReader/1.0 (town distance lookup)' }, signal: ac.signal }); clearTimeout(tm);
     const j = r.ok ? await r.json() : []; const p = Array.isArray(j) && j[0] ? [Number(j[0].lat), Number(j[0].lon)] : null;
     cache[key] = p && isFinite(p[0]) && isFinite(p[1]) ? p : null; cache.__new = true; return cache[key];
   } catch (e) { return null; }
@@ -1868,7 +1873,7 @@ async function fetchPlans(items){
       const res = { url: s(l.url) };
       try {
         const ctl = typeof AbortController === 'function' ? new AbortController() : null; const tm = ctl ? setTimeout(() => ctl.abort(), 20000) : null;
-        const r = await fetch(res.url, { headers: { 'User-Agent': 'GrayCoBidWatch/1.0 (+https://crm.grayco-cs.com; bids@grayco-cs.com)' }, redirect: 'follow', signal: ctl ? ctl.signal : undefined });
+        const r = await fetch(res.url, { headers: { 'User-Agent': 'PublicBidReader/1.0 (reads public bid notices once a day; read-only)' }, redirect: 'follow', signal: ctl ? ctl.signal : undefined });
         if (tm) clearTimeout(tm);
         const type = low(r.headers.get('content-type') || '').split(';')[0], len = +(r.headers.get('content-length') || 0);
         if (!r.ok) res.why = 'the link answered ' + r.status;
@@ -3220,12 +3225,12 @@ exports.handler = async function(event){
     if (url) {
       if (!/^https?:\/\/[^\s"'<>]{4,500}$/i.test(url)) return J(400, { error: 'That web address does not look right.' }, C);
       /* RKAROOM: a site whose robots.txt says Content-Signal ai-input=no is never fed to the AI reader (or one that disallows all) */
-      try { const ro = new URL(url).origin + '/robots.txt', rr = await require('./_lib/doorguard.js').fetchOut(ro, { headers: { 'User-Agent': 'GrayCoLeads/1.0' } });   /* patch DOORGUARD: the open internet only */
+      try { const ro = new URL(url).origin + '/robots.txt', rr = await require('./_lib/doorguard.js').fetchOut(ro, { headers: { 'User-Agent': 'PublicBidReader/1.0 (reads public bid notices once a day; read-only)' } });   /* patch DOORGUARD: the open internet only */
         if (rr.ok) { const rt = await rr.text(); const star = (rt.split(/\n(?=\s*user-agent\s*:)/i).find(g => /user-agent\s*:\s*\*/i.test(g)) || '');
           if (/content-signal\s*:[^\n]*ai-input\s*=\s*no/i.test(star)) return J(200, { ok: false, error: 'That website asks not to be read by AI tools. GrayCo watches it with a plain reader instead (ask Claude to add it to the morning bid scan), or type the project into a new lead by hand.' }, C);
           if (/^\s*disallow\s*:\s*\/\s*$/im.test(star)) return J(200, { ok: false, error: 'That website does not allow automated reading. Type the project into a new lead by hand.' }, C); } } catch (e) {}
       try { const ac = new AbortController(); const tm = setTimeout(() => ac.abort(), 12000);
-        const r = await require('./_lib/doorguard.js').fetchOut(url, { headers: { 'User-Agent': 'GrayCoLeads/1.0 (+https://crm.grayco-cs.com)', Accept: 'text/html,text/plain,*/*' }, signal: ac.signal }); clearTimeout(tm);
+        const r = await require('./_lib/doorguard.js').fetchOut(url, { headers: { 'User-Agent': 'PublicBidReader/1.0 (reads public bid notices once a day; read-only)', Accept: 'text/html,text/plain,*/*' }, signal: ac.signal }); clearTimeout(tm);
         if (!r.ok) return J(200, { ok: false, error: 'The page answered ' + r.status + ' — it may need a sign-in. Copy its text and paste it instead.' }, C);
         html = (await r.text()).slice(0, 600000); const tt = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html); title = tt ? s(decodeEntities(tt[1])).slice(0, 160) : '';
         text = (htmlToText(html) + (text ? '\n\n' + text : '')).slice(0, 40000);

@@ -137,4 +137,17 @@ async function read(buf, o){
   finally { out.ms = Date.now() - t0; if (!o.ocr) await done(); }
   return out;
 }
-module.exports = { read, grid, cells, ocrTesseract, done };
+/* NEARPLAN: the words of a scanned paper's first pages (a town's one- or two-page agenda) → { text, pages, error? } */
+async function readText(buf, o){
+  o = o || {}; const ocr = o.ocr || ocrTesseract, deadline = o.deadline || Date.now() + 90e3, out = [];
+  try {
+    for (const p of PI.pages(buf).slice(0, o.pages || 3)) {
+      if (Date.now() > deadline) break; if (!p.img) continue;
+      let g = PI.gray(p.img); if (!g || g.w < 600 || g.h < 600) continue;
+      if (p.rotate) g = PI.rotate(g, p.rotate); const r = await ocr(PI.pgm(norm(g)), { psm: 4 }); if (r && r.text) out.push(String(r.text));
+    }
+    return { text: out.join('\n').trim(), pages: out.length, error: out.length ? '' : 'its pages are pictures this reader can not open' };
+  } catch (e) { return { text: '', pages: 0, error: String(e && e.message || e) }; }
+  finally { if (!o.ocr) await done(); }
+}
+module.exports = { readText, read, grid, cells, ocrTesseract, done };

@@ -65,6 +65,7 @@ function build(real, map){
     var n = numKey(c.claimNumber); if (n) hn[n] = c.id;
     var a = street(c.address || (jobs[s(c.projectId)] || {}).address); if (a && !/closed/i.test(s(c.phase))) ha[a] = { id: c.id, n: n, own: !!s(c.projectId) };
   });
+  var off = {}; Object.keys(map || {}).forEach(function(k){ var c = map[k]; if (!c || c.deleted !== true) return; [c.projectId, c.leadId, o.jobOf[s(c.leadId)]].map(s).forEach(function(i){ if (i) off[i] = 1; }); });   /* patch CLAIMGONE: archived by a person: not made again under another id */
   var leadOfJob = {}; Object.keys(o.jobOf).forEach(function(i){ if (o.lead[i] && !leadOfJob[o.jobOf[i]]) leadOfJob[o.jobOf[i]] = o.lead[i]; });
   function add(c, k){ if (map && map[c.id]) return false;   /* saved before, or taken away by a person */
     o.list.push(c); o.by[c.id] = c; var n = numKey(c.claimNumber); if (n) hn[n] = c.id; var a = street(c.address); if (a) ha[a] = { id: c.id, n: n, own: k === 'job', nm: low(c.insured) }; return true; }
@@ -72,6 +73,7 @@ function build(real, map){
     if (!openJob(p) || hp[s(p.id)]) return; var l = leadOfJob[s(p.id)] || null;
     if (!isJob(p) && !R.ofJob(p, l)) return;   /* patch CLAIMJOB: its own lead is a claim and no person said no */
     if (l && hl[s(l.id)]) { o.covered[s(p.id)] = hl[s(l.id)]; return; }
+    if (off[s(p.id)]) return;
     var c = make('job', p, l), n = numKey(c.claimNumber), a = street(c.address), h = a && ha[a];
     if (n && hn[n]) { o.covered[s(p.id)] = hn[n]; return; }
     if (h && !h.own && !(n && h.n && h.n !== n)) { o.covered[s(p.id)] = h.id; return; }   /* a claim with no job yet at this address: that is this job's */
@@ -80,7 +82,7 @@ function build(real, map){
   var jobAt = {}, jobOfName = {}; P.forEach(function(p){ if (!p || p.deleted === true) return; var a = street(p.address), n = low(p.client); if (a) jobAt[a] = 1; if (n) jobOfName[n] = 1; });
   L.forEach(function(l){
     var won = wonNoJob(l); if (won && (jobAt[street(l.address)] || jobOfName[low(l.client || l.contactName)])) won = false;
-    if ((!won && !openLead(l)) || hl[s(l.id)] || o.jobOf[s(l.id)] || o.by['CLM-L-' + s(l.id)] || !isLead(l)) return;
+    if ((!won && !openLead(l)) || hl[s(l.id)] || off[s(l.id)] || o.jobOf[s(l.id)] || o.by['CLM-L-' + s(l.id)] || !isLead(l)) return;
     var c = make('lead', l, null), n = numKey(c.claimNumber), a = street(c.address), h = a && ha[a];
     if (n && hn[n]) { o.onClaim[s(l.id)] = hn[n]; return; }
     if (h && !(n && h.n && h.n !== n)) { o.onClaim[s(l.id)] = h.id; return; }
