@@ -91,6 +91,14 @@ function say(recs, now){
     say: (other.join(' ') + (later.length ? (other.length ? ' The rest go out ' : 'Approved. They post ') + names(later) + '.' : '')).trim() };
 }
 
+/* a yes given between 7 PM and 7 AM: nothing is posted then (custquiet); say when it goes: its own time, or the next 7 AM */
+async function heldSay(item, nextMs){
+  let l = []; try { l = recsOf(await M().readDoc(), item); } catch (e) { l = []; }
+  const own = l.map(function(p){ return Date.parse(p.scheduleAt) || 0; }).filter(function(x){ return x > nextMs; }).sort(function(a, b){ return a - b; }), now = l.length - own.length, d = whenL(nextMs).replace(/ at .*$/, '');
+  if (l.length && !now) return own.length === 1 ? 'Approved. It posts ' + whenL(own[0]) + '.' : 'Approved. They post ' + names(own.map(whenL)) + '.';
+  return 'Approved. ' + (own.length ? 'The first posts ' : 'It posts ') + d + ' after 7 AM. ' + (own.length ? 'The rest go out ' + names(own.map(whenL)) + '. ' : '') + 'Nothing is posted from 7 PM to 7 AM.';
+}
+
 /* the records behind a card */
 function recsOf(doc, item){ const m = (item && item.meta) || {}, id = s(m.recId); if (s(item && item.kind) === 'soc_week') { const w = M()._get(doc, 'socweeks', id); return arr(w && w.postIds).map(function(x){ return M()._get(doc, 'posts', x); }).filter(Boolean); } const p = M()._get(doc, 'posts', id); return p ? [p] : []; }
 /* right after a yes: what is due goes out now (the same claims as the 15-minute job, so once), the rest at its time → what to tell the person */
@@ -185,4 +193,4 @@ async function notice(now, o){
 /* the 15-minute run (mkt-scheduled.js) */
 async function scheduled(){ const out = {}; try { out.fresh = await freshen(); } catch (e) { out.freshError = s(e && e.message); } try { out.notice = await notice(); } catch (e) { out.noticeError = s(e && e.message); } return out; }
 
-module.exports = { POSTS: POSTS, ASKED: ASKED, WARN: WARN, isPost: isPost, changed: changed, unsure: unsure, UNSURE: UNSURE, askedNot: askedNot, autoOn: autoOn, asMarketing: asMarketing, view: view, say: say, whenL: whenL, afterYes: afterYes, retry: retry, edit: edit, freshen: freshen, notice: notice, scheduled: scheduled, NKEY: NKEY, _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; } };
+module.exports = { POSTS: POSTS, ASKED: ASKED, WARN: WARN, isPost: isPost, changed: changed, unsure: unsure, UNSURE: UNSURE, askedNot: askedNot, autoOn: autoOn, asMarketing: asMarketing, view: view, say: say, whenL: whenL, heldSay: heldSay, afterYes: afterYes, retry: retry, edit: edit, freshen: freshen, notice: notice, scheduled: scheduled, NKEY: NKEY, _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; } };

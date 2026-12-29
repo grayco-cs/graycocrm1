@@ -3688,7 +3688,7 @@ async function approvalAction(body, who){
   if (!r.ok || !r.result || (last && r.result.claim !== claim)) return { status: 409, out: { ok: false, error: 'Someone else is on this one — look again.', item: r.result } };
   await auditIt('approved');   /* AWAY: the approval is recorded on the item; the audit keeps who / when / which device */
   if (!last) return { status: 200, out: { ok: true, item: r.result, next: r.result.step } };
-  if (cqHold) return { status: 200, out: { ok: true, item: r.result, sent: false, scheduled: true, releaseAt: r.result.releaseAt, say: cqSay(it0), overrideRefused: body.sendNow === true && !admin } };   /* patch CUSTQUIET */
+  if (cqHold) return { status: 200, out: { ok: true, item: r.result, sent: false, scheduled: true, releaseAt: r.result.releaseAt, say: postCard ? await MPO.heldSay(it0, Date.parse(r.result.releaseAt)) /* patch MKTEITHER */ : cqSay(it0), overrideRefused: body.sendNow === true && !admin } };   /* patch CUSTQUIET */
   const sent = await CQ().run(dvW ? 'manual' : cqOverride ? 'override' : null, function(){ return aqSendHold(r.result, now); });   /* patch CUSTQUIET: an admin's emergency send goes now */   /* WELCOMEAPPR item 4: aqSendHold */
   const stOk = sent.ok ? 'sent' : sent.pauseHeld || sent.capped ? 'scheduled' : sent.startOff ? 'expired' : 'waiting';
   r = await upd(function(x){

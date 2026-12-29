@@ -67,6 +67,7 @@ global.fetch = async function(url, init = {}){
   return J(m === 'GET' ? 200 : 201, []);
 };
 const F = path.join(build, 'netlify/functions'), LIVE = {};
+const CUSTQ = require(F + '/_lib/custquiet.js'); let EVENING = false; CUSTQ.postQuiet = () => EVENING;   /* the server's 7 PM to 7 AM rule: by day, whatever the clock says when this runs */
 ['soc', 'mkt', 'mkt2', 'referral', 'portal', 'staff-admin', 'x10', 'comms', 'bid-inbox', 'website-intake', 'plan-nightly', 'cust-care', 'portal-extra', 'social-post', 'send-email', 'mkt-report', 'review-queue', 'mkt-public', 'ai-assist', 'integrations', 'lead-source', 'mail-center', 'texts', 'photo-tag', 'automation-pause', 'storage-usage', 'crm-health', 'mkt-feat'].forEach(n => { try { LIVE[n] = require(F + '/' + n + '.js'); } catch (e) { if (!/Cannot find module/.test(String(e))) console.log('  (not loadable: ' + n + ': ' + String(e).slice(0, 80) + ')'); } });
 let DOWN = false; const seen = [], calls = [];
 async function fnRoute(c, who){
@@ -175,6 +176,8 @@ if (PHONE) { await press('ad', 'pine', /^Change words$/); await sleep(1200); awa
   POSTS.ash[1] = 'Bath in Memphis, words from another screen.'; ok(await until(async () => { const x = await see('mm', 'ash'); return x && /words from another screen/.test(x.text) && x.btn.includes('Approve and post'); }, 20000), 'the new words are on the card, with its button', await see('mm', 'ash')); await shot('mm', 'changed'); }
 { const S = P.mm.locator('#gcpc-sheet'); await press('mm', 'ash', /^Send back$/); await S.locator('textarea').fill('Use a brighter picture', { timeout: 6000 }).catch(() => {}); await shot('mm', 'back'); await S.locator('button').filter({ hasText: /^Send back$/ }).first().click({ timeout: 6000 }).catch(() => {});
   ok(await until(() => item('ash').status === 'rejected' && /brighter/.test(item('ash').reason), 9000), 'sent back with the reason', { st: item('ash').status, why: item('ash').reason }); ok(await away('ad', 'ash'), 'it leaves the Admin\'s list too'); }
+console.log('a yes in the evening');
+{ EVENING = true; const n = POSTED.length, id2 = 'pine'; ok(await press('ad', id2, /^Approve/) && await says('ad', /It posts [A-Z][a-z]{2} \d+ after 7 AM/, 12000), 'after 7 PM it says it posts after 7 AM', await note('ad')); await shot('ad', 'evening'); ok(POSTED.length === n && item(id2).status === 'scheduled', 'nothing is posted at night', { n: POSTED.length, st: item(id2).status }); EVENING = false; }
 console.log('the switch');
 const sw = w => P[w].evaluate(() => { const l = [...document.querySelectorAll('label')].find(x => /Post by itself without a review/.test(x.innerText)); if (!l) return null; const i = l.querySelector('input'); return { t: l.innerText.replace(/\s+/g, ' ').trim(), on: !!(i && i.checked), can: !!(i && !i.disabled) }; });
 await P.ad.evaluate(() => { try { document.querySelectorAll('[data-gc-ap2="green"]').forEach(e => e.remove()); } catch (e) {} if (window._gcMkt) window._gcMkt.open('mktsettings'); }); const v1 = await until(() => sw('ad'), 15000); ok(v1 && !v1.on && v1.can && /Off/.test(v1.t), 'an Admin has the switch "Post by itself without a review: Off"', v1); await sleep(700); await P.ad.evaluate(() => { const l = [...document.querySelectorAll('label')].find(x => /Post by itself/.test(x.innerText)); if (l) l.scrollIntoView({ block: 'center' }); }); await shot('ad', 'switch');
