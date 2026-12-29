@@ -23,7 +23,7 @@
    Usage:  node tools/build_split.mjs --deploy        rewrite ./index.html in place, write ./gcb/   (the Netlify build only)
            node tools/build_split.mjs --out <dir>     write <dir>/index.html + <dir>/gcb/ and link every other repo file into
                                                       <dir> (to test the published copy with the offline harness)  */
-import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url'; import { lean, fileFor } from './build_lean.mjs';
+import fs from 'fs'; import crypto from 'crypto'; import path from 'path'; import { fileURLToPath } from 'url'; import { lean, fileFor } from './build_lean.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -126,13 +126,27 @@ for (const pc of pieces) {
 if (!gated && gateAt >= at) { out += html.slice(at, gateAt) + GATE; at = gateAt; gated = true; }
 out += html.slice(at);
 for (const f of LEAN.extra) files.push({ name: f.name, body: f.body, n: 0 });   /* loaded only when needed; kept with the others */
+/* 3b · patch OWNFILES (owner 12/29: "Needs to open faster than 9 seconds"): the page's own .js files beside it (~125 of them) carry no version, so the browser asked
+   the server about every one at every opening (about a second, more on a phone). The published page names each by its content in /gcb/ like the rest: kept a
+   year, kept by the service worker, fetched again only when changed. The file runs as it is (no document.write); "#name.js" keeps its own name readable and the
+   last line names it in an error. Not: a file that is not there, one that asks for its own address, one with a query. GC_OWN=0 builds without it. */
+let ownN = 0;
+const firstAt = out.indexOf('<script src="/gcb/');   /* the loader stands before the first moved script, not before an own file */
+if (firstAt >= 0) out = out.slice(0, firstAt) + '<!--gcb-loader-->' + out.slice(firstAt);
+if (process.env.GC_OWN !== '0') out = out.replace(/(<script\b[^>]*?\bsrc=")(\/?[A-Za-z0-9_.\/-]+\.js)(")/g, (all, a, src, z) => {
+  const rel = src.replace(/^\//, ''); if (/^gcb\//.test(rel) || rel.includes('..') || !fs.existsSync(path.join(ROOT, rel))) return all;
+  let js = fs.readFileSync(path.join(ROOT, rel), 'utf8'); if (/currentScript/.test(js) || /^\s*</.test(js)) return all;
+  if (!/\n\/\/# sourceURL=/.test(js)) js = js.replace(/\n\/\/# sourceMappingURL=[^\n]*\s*$/, '\n') + '\n//# sourceURL=/' + rel + '\n';
+  const name = 'gcb/' + crypto.createHash('sha256').update(js).digest('hex').slice(0, 20) + '.js';
+  if (!files.some(f => f.name === name)) files.push({ name, body: js, n: 0 }); ownN++;
+  return a + '/' + name + '#' + rel + z;
+});
 const LOADER = '<script id="gc-gcb-loader">\n/* patch LOADSPLIT (tools/build_split.mjs): the page\'s inline scripts come from /gcb/<hash>.js files, which hand the same\n' +
   '   markup back to the parser in place. A file that cannot be loaded: one reload from the network, then BOOTSAFE. */\n' +
   '(function(){var W=window;W.__gcbBuild=' + JSON.stringify(BUILD) + ';W.__gcbFiles=' + JSON.stringify(files.map(f => '/' + f.name)) + ';W.__gcbL=' + JSON.stringify(LINES) + ';\n' +
   'W.__gcbFail=function(el){var u=(el&&el.src)||"";(W.__gcbFailed=W.__gcbFailed||[]).push(u);try{if(W.navigator.onLine!==false&&!W.sessionStorage.getItem("gc_gcb_retry")){W.sessionStorage.setItem("gc_gcb_retry",String(Date.now()));W.location.replace("/?nosw=1&gcb="+Date.now());}}catch(e){}};\n' +
   'W.addEventListener("load",function(){try{setTimeout(function(){try{W.sessionStorage.removeItem("gc_gcb_retry");}catch(e){}},30000);}catch(e){}});})();\n' + HOLD + '</script>\n';
-const first = out.indexOf('<script src="/gcb/');
-if (first >= 0) out = out.slice(0, first) + LOADER + out.slice(first);
+if (firstAt >= 0) out = out.replace('<!--gcb-loader-->', () => LOADER);
 
 /* 4 · write */
 fs.mkdirSync(path.join(OUT, 'gcb'), { recursive: true });
@@ -148,5 +162,6 @@ fs.writeFileSync(path.join(OUT, 'gcb', 'build-' + BUILD + '.json'), JSON.stringi
 for (const e of fs.readdirSync(path.join(OUT, 'gcb'))) if (/^[0-9a-f]{20}\.js$/.test(e) && !keepNames.has(e)) fs.unlinkSync(path.join(OUT, 'gcb', e));
 fs.writeFileSync(path.join(OUT, 'index.html'), out);
 const moved = pieces.reduce((a, p) => a + p.list.length, 0);
+console.log('build_split: own files kept by content: ' + ownN);
 console.log('build_split: lean ' + (LEAN.done.join(', ') || '-') + (LEAN.skipped.length ? '; skipped ' + LEAN.skipped.join(', ') : ''));
 console.log('build_split: ' + BUILD + ': ' + moved + ' of ' + blocks.length + ' scripts moved into ' + files.length + ' files (' + blocks.srcUrls + ' with their index.html line); page ' + (html0.length / 1e6).toFixed(1) + ' → ' + (out.length / 1e6).toFixed(2) + ' MB');

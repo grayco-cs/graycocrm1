@@ -13,7 +13,7 @@ cset('expenses', [X('A1', 'Demo Lumber Supply'), X('A2', 'Demo Hardware'), X('A3
 for (const k of ['leads', 'schedule', 'invs', 'invoices', 'subs', 'vendors', 'gcAcctRegister']) cset(k, []); cset('gc_tombstones', {});
 /* this computer was cleaned up before the repair: A3 is on its removed list, nobody deleted it. A4 was deleted by a person here. */
 const A = await computer('adm', { build: BUILD, init: [() => { try { if (!localStorage.getItem('__ck')) { localStorage.setItem('__ck', '1'); localStorage.setItem('gc_deleted_expenses', JSON.stringify(['A3', 'A4'])); localStorage.setItem('gc_tombstones', JSON.stringify({ 'expenses:A4': Date.now() })); } } catch (e) {} }] });
-ok(await signIn(A, ADMIN, 60000), 'signed in'); await waitFor(A, () => (window._crm && window._crm.expenses || []).length > 1 && window._gcTombstone, null, 120000);
+ok(await signIn(A, ADMIN, 60000), 'signed in'); await waitFor(A, () => (window._crm && window._crm.expenses || []).length > 1 && !!window._gcTombstone, null, 120000);
 ok(await A.ev(() => window._gcIsTombstoned('expenses', 'A4') && !window._gcIsTombstoned('expenses', 'A3')), 'the made-up start is as meant (A4 deleted by a person, A3 not)');
 let gone = 0, seen = 0; for (const t0 = Date.now(); Date.now() - t0 < 45000;) { const l = await A.ev(() => (window._crm.expenses || []).map(x => x.id)); if (l.includes('A2')) seen++; else if (seen) gone++; await sleep(500); }
 ok(seen > 0 && gone === 0, 'the second purchase never leaves the screen', { seen, gone });
