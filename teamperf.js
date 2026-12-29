@@ -47,7 +47,7 @@ function load(){
   if (!ok()) { close(); return; } var run = ++U.run, p = P(), T0 = Date.now(); U.busy = true; U.src = { activity: 'loading', activity0: 'loading', ai: 'loading', appr: 'loading', photos: 'loading', logs: 'loading', posts: 'loading', est: 'loading' }; U.X = null; paint();
   function done(k, good){ if (run !== U.run) return; if (Array.isArray(k)) k.forEach(function(x){ U.src[x] = good ? 'ok' : 'failed'; }); else U.src[k] = good ? 'ok' : 'failed'; var l = D.querySelector('#gc-tp [data-tp-wait]'); if (l) l.textContent = waitText(); }
   var G = U.data, H = W._gcHeavy;
-  var heavy = Promise.resolve(H && H.loaded && !H.loaded() ? waitFor(Promise.resolve(H.load('performance')), 45000) : true).then(function(v){ done('est', v !== 'late'); }, function(){ done('est', false); });
+  var heavy = Promise.resolve(H && H.loaded && !H.loaded() ? waitFor(Promise.resolve(H.load('performance')).then(function(){ return new Promise(function(y){ LATER(y, 800); }); }), 45000) : true).then(function(v){ done('est', v !== 'late'); }, function(){ done('est', false); });
   var jobs = [heavy,
     activity(p.from, p.to).then(function(v){ done('activity', v); return activity(p.pfrom, p.pto); }).then(function(v){ done('activity0', v); }, function(){ done(['activity', 'activity0'], false); }),
     U.since.activity ? null : kv('key=like.gc_activity_*&order=key.asc&limit=1').then(function(r){ if (r && r[0]) U.since.activity = r[0].key.slice(12, 22); }, warn),
@@ -104,6 +104,9 @@ function cmp(m, o){   /* against the days just before: a word and a direction, c
 }
 function tline(m, role){ var t = C.target(U.targets, role, m.k, P().days); if (t == null) return ''; var g = C.meets(m, t); return '<span class="d' + (g == null ? '' : g ? ' g' : ' w') + '">target ' + (m.f === '$' ? '$' + Math.round(t).toLocaleString('en-US') : t + (m.f === 'of' ? '%' : '')) + (g == null ? '' : g ? ', met' : ', not yet') + '</span>'; }
 function waitText(){ var k = Object.keys(U.src), n = k.filter(function(x){ return U.src[x] !== 'loading'; }).length; return 'Reading the records: ' + n + ' of ' + k.length + ' done. Numbers fill in as they come.'; }
+/* a list that could not be read is said, on the screen and on paper: a number is never quietly too low */
+var SRCNAME = { est: 'estimates', activity: 'activity log', activity0: 'activity log', ai: 'takeoffs', appr: 'approvals', photos: 'photos', logs: 'daily logs', posts: 'marketing posts' };
+function badHtml(){ var l = Object.keys(U.src).filter(function(k){ return U.src[k] === 'failed'; }).map(function(k){ return SRCNAME[k]; }).filter(function(x, i, a){ return a.indexOf(x) === i; }); return l.length ? '<p class="ld" data-tp-bad style="color:#92400e"><b>Could not be read just now: ' + esc(l.join(', ')) + '.</b> Numbers that need them may be too low. Tap ↻ to read again.</p>' : ''; }
 function per(){ var p = P(); return '<div class="per">' + KIND.map(function(k){ return '<button type="button" class="b' + (U.kind === k[0] ? ' on' : '') + '" data-tp-per="' + k[0] + '">' + k[1] + '</button>'; }).join('') + (U.kind === 'own' ? '<input type="date" aria-label="From" data-tp-a value="' + esc(U.a || p.from) + '"><input type="date" aria-label="To" data-tp-b value="' + esc(U.b || p.to) + '">' : '') + '</div>'; }
 function dates(){ var p = P(); return fmt(p.from) + ' to ' + fmt(p.to, 1) + ', compared with ' + fmt(p.pfrom) + ' to ' + fmt(p.pto, 1); }
 var FOOT = 'Shows only what is in the CRM. Calls, site visits and e-mail outside it do not count here.';
@@ -111,7 +114,7 @@ var FOOT = 'Shows only what is in the CRM. Calls, site visits and e-mail outside
 /* ══ the team page ══ */
 function cols(x){ var l = C.TEAMCOLS[x.role].slice(); if (x.role === 'owner' && x.blocks.some(function(b){ return b.k === 'est'; })) l = ['assigned', 'sent', 'value'].concat(l.slice(0, 2)); return l; }
 function teamHtml(){
-  if (!U.X) return '<div class="ld" data-tp-wait>' + esc(waitText()) + '</div>'; var p = P(), T = U.X.team(p.from, p.to), h = U.busy ? '<div class="ld" data-tp-wait>' + esc(waitText()) + '</div>' : '', last = '';
+  if (!U.X) return '<div class="ld" data-tp-wait>' + esc(waitText()) + '</div>'; var p = P(), T = U.X.team(p.from, p.to), h = badHtml() + (U.busy ? '<div class="ld" data-tp-wait>' + esc(waitText()) + '</div>' : '');
   C.ORDER.forEach(function(role){
     var L = T.rows.filter(function(x){ return x.role === role; }); if (!L.length) return; var cs = []; L.forEach(function(x){ cols(two(x.key).a).forEach(function(k){ if (cs.indexOf(k) < 0) cs.push(k); }); });
     h += '<h3>' + C.ROLES[role] + '</h3><table class="t2"><thead><tr><th>Name</th>' + cs.map(function(k){ return '<th>' + esc(C.MEASURES[k][0]) + '</th>'; }).join('') + '<th>Needs attention</th></tr></thead><tbody>' + L.map(function(x){ var t = two(x.key); return '<tr data-tp-row="' + esc(x.key) + '"><td class="f"><button type="button" class="who" data-tp-p="' + esc(x.key) + '">' + esc(x.name) + '</button></td>' +
@@ -136,7 +139,7 @@ function pts(l, step){ return l.length ? '<ul class="pl">' + l.map(function(x){ 
 function missHtml(a, open){ return a.miss.map(function(g){ return '<div class="ms"><p>' + esc(g.label) + ' (' + g.recs.length + ')</p>' + g.recs.slice(0, open ? 999 : 8).map(row).join('') + (!open && g.recs.length > 8 ? '<button type="button" class="r" data-tp-miss="' + esc(g.k) + '"><span>Show all ' + g.recs.length + '</span></button>' : '') + '</div>'; }).join(''); }
 function row(r){ return '<button type="button" class="r"' + (r.open ? ' data-tp-open="' + esc(r.open) + '"' : ' disabled') + '><b>' + esc(r.title) + '</b> <span>' + esc(r.sub) + '</span></button>'; }
 function personHtml(){
-  var t = two(U.person), a = t.a, b = t.b; if (!a) return '<p class="nt">This person is not in the user list.</p>'; var pt = C.points(a, b, P().days, U.targets), h = U.busy ? '<div class="ld" data-tp-wait>' + esc(waitText()) + '</div>' : '', T = ['actdays', 'act'].concat(a.q.clockdays.v ? ['clockdays', 'clockh'] : []);
+  var t = two(U.person), a = t.a, b = t.b; if (!a) return '<p class="nt">This person is not in the user list.</p>'; var pt = C.points(a, b, P().days, U.targets), h = badHtml() + (U.busy ? '<div class="ld" data-tp-wait>' + esc(waitText()) + '</div>' : ''), T = ['actdays', 'act'].concat(a.q.clockdays.v ? ['clockdays', 'clockh'] : []);
   a.blocks.forEach(function(k){ h += '<h3>' + esc(k.title) + '</h3><div class="gr">' + k.list.map(function(m){ return tile(a.q[m], b.q[m], a.key, a.role); }).join('') + '</div>'; }); if (a.blocks.some(function(k){ return k.k === 'est'; }) && a.q.takeoffs.v === 0) h += '<p class="nt">No takeoffs added to the CRM in these dates.</p>';
   h += asgHtml(a) + '<h3>What is going well</h3>' + (pts(pt.good) || '<p class="nt">Nothing stands out in the records for these dates.</p>');
   h += '<h3>What is missing in the system<small>as of today</small></h3>' + (missHtml(a) || '<p class="nt">Nothing is missing today.</p>') + (a.older.length ? '<button type="button" class="r" data-tp-older="1"><span>' + a.older.length + ' older bid' + (a.older.length === 1 ? '' : 's') + ' still open with an earlier due date</span></button>' : '');
@@ -215,7 +218,7 @@ function print(){
     C.ORDER.forEach(function(r){ var L = T.rows.filter(function(x){ return x.role === r; }); if (!L.length) return; var cs = []; L.forEach(function(x){ cols(two(x.key).a).forEach(function(k){ if (cs.indexOf(k) < 0) cs.push(k); }); }); h += '<h2>' + C.ROLES[r] + '</h2><table><tr><th style="width:20%">Name</th>' + cs.map(function(k){ return '<th>' + esc(C.MEASURES[k][0]) + '</th>'; }).join('') + '<th>Needs attention</th></tr>' + L.map(function(x){ var t = two(x.key); return '<tr><td>' + esc(x.name) + '</td>' + cs.map(function(k){ return '<td>' + (cols(t.a).indexOf(k) >= 0 ? '<b>' + esc(t.a.q[k].txt) + '</b>' + was(t.a.q[k], t.b.q[k]) : '') + '</td>'; }).join('') + '<td>' + (t.a.attention || 'nothing') + '</td></tr>'; }).join('') + '</table>'; });
     var sh = Object.keys(U.noteText || {}).filter(function(k){ return T.notes[k].length; }); if (sh.length) h += '<h2>Not on anyone’s page</h2><ul>' + sh.map(function(k){ return '<li>' + esc(U.noteText[k][1]) + ': ' + T.notes[k].length + '</li>'; }).join('') + '</ul>';
   }
-  U.paper = paper(title, h); if (W._gcOpenDocHTML) W._gcOpenDocHTML(U.paper);
+  U.paper = paper(title, badHtml().replace(' Tap ↻ to read again.', '') + h); if (W._gcOpenDocHTML) W._gcOpenDocHTML(U.paper);
 }
 
 function key(e){ if (e.key !== 'Escape' || !U.ov || D.getElementById('gc-viewer')) return; e.stopPropagation(); if (U.sheet) unsheet(); else if (U.person) { U.person = ''; paint(); } else close(); }
