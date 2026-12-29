@@ -12,6 +12,9 @@
     2. DONE BY THE CRM — what the CRM filed by itself lately (a job number / PO, an exact invoice #, a remembered rule), with the reason;
        ↩ Undo makes it a question again (kept for good: the decisions ledger, patch ACCTSTICK).
     3. RULES — the remembered rules (vendor + words / address on it → job), used how often, Off / Archive (never deleted).
+    5. WRONG JOB? (patch QBJOB, owner 12/28) — "Invoices that look like they are on the wrong job": imported records whose own text names
+       another place than their job, that sit on a pipeline job, or that only the customer's name put there. Read-only: nothing moves by
+       itself; a person presses one row, or ticks some; every move has ↩ Undo; never a job a person picked. Worked out when the tab opens.
     4. P&L CHECK — what makes the P&L uncertain now, per company (QuickBooks class) and in total; "P&L is clean" when all zero.
   The rule itself: netlify/functions/_lib/matchok.js (window._gcMatchOk). Records: gc_kv gc_match_rules (rules + settings) · gc_match_log
   (every answer). Writes to the money lists go through the decisions ledger (window._gcDecide) and the lists' own save, so another
@@ -147,6 +150,12 @@ function billQ(v, since){
   if (!/^(sub|supplier)$/i.test(s(v.type)) || v.deleted || v.archived || v._archived || v.qbJunk || GONE.test(s(v.status)) || s(v.pid) || overhead(v) || !(amtOf(v) > 0)) return false;
   return v.mqAsk === true || recDay(v) >= since;
 }
+/* patch QBJOB: an imported customer invoice with no job is a question too (it used to sit there without anyone being asked) */
+function PL(){ return W._gcBillMatch && W._gcBillMatch.place || null; }
+function invQ(v, since){
+  if (!/^(client|customer)$/i.test(s(v.type)) || v.deleted || v.archived || v._archived || v._dupOf || v.qbJunk || GONE.test(s(v.status)) || s(v.pid) || overhead(v) || !(amtOf(v) > 0) || !PL() || !PL().imported(v)) return false;
+  return v.mqAsk === true || recDay(v) >= since || day(v.importedAt || v.savedAt) >= since;
+}
 function expQ(e, since){
   if (e.deleted || e.archived || s(e.pid) || overhead(e) || GONE.test(s(e.status)) || /^(payment|mpo|cardpayment|income)$/i.test(s(e.type)) || !amtOf(e)) return false;
   if (s(e.subInvId) || s(e.srcInvId) || s(e._fromInvId)) return false;   /* its bill is the question */
@@ -157,12 +166,13 @@ function fileOf(r){
   var ref = s(r.fileRef || r.receiptRef || r.pdfRef || r.ref && /^(gcf|sb|file|stor)/i.test(s(r.ref)) && r.ref), url = s(r.receiptUrl || r.fileUrl || r.pdfUrl);
   return ref || url ? { ref: ref, url: url, name: s(r.fileName) || 'file' } : null;
 }
+function lineJob(r){ var L = [s(r.qbCust)].concat(arr(r.qbLines).map(function(l){ return s(l.customer); })).filter(Boolean); return L.filter(function(x, i){ return L.indexOf(x) === i; }).slice(0, 3).join(' · '); }   /* the customer / job on the line, as imported */
 function recItem(list, r){
-  var bill = list === 'invs';
-  return { id: 'rec:' + list + ':' + s(r.id), src: 'rec', list: list, rid: s(r.id), kind: bill ? 'bill' : cardCharge(r) ? 'card' : 'receipt', vendor: s(r.sub || r.vendor || r.payee || r.merchant) || s(r.desc).slice(0, 40),
-    amount: r2(amtOf(r)), date: recDay(r), memo: [r.desc, r.description, r.memo, r.qbMemo, r.notes].map(s).filter(Boolean).filter(function(x, i, a){ return a.indexOf(x) === i; }).join(' — ').slice(0, 300),
+  var bill = list === 'invs', cl = bill && /^(client|customer)$/i.test(s(r.type));
+  return { id: 'rec:' + list + ':' + s(r.id), src: 'rec', list: list, rid: s(r.id), kind: cl ? 'invoice' : bill ? 'bill' : cardCharge(r) ? 'card' : 'receipt', vendor: (cl ? s(r.client || r.customer) : '') || s(r.sub || r.vendor || r.payee || r.merchant) || s(r.desc).slice(0, 40),
+    amount: r2(amtOf(r)), date: recDay(r), line: lineJob(r), memo: [r.desc, r.description, r.memo, r.qbMemo, r.notes].map(s).filter(Boolean).filter(function(x, i, a){ return a.indexOf(x) === i; }).join(' — ').slice(0, 300),
     address: s(r.jobAddress || r.shipTo || r.siteAddress || (r.read && r.read.jobAddress)), po: s(r.po || r.poRef || (r.read && r.read.po)), invNum: s(r.invNum || r.qbNum),
-    source: fromQB(r) ? 'QuickBooks' : r.mailId || /e-?mail/i.test(s(r.source)) ? 'e-mail' : cardCharge(r) ? 'card statement' : s(r.source) || 'typed in', klass: s(r.qbClass || r.klass),
+    source: fromQB(r) ? 'accounting import' : r.mailId || /e-?mail/i.test(s(r.source)) ? 'e-mail' : cardCharge(r) ? 'card statement' : s(r.source) || 'typed in', klass: s(r.qbClass || r.klass),
     file: fileOf(r), why: r.mqAsk ? 'the CRM\'s automatic match was undone — which job is it?' : '', rec: r, owner: ownerOnly(r), canSplit: !bill };
 }
 function acctItem(n){
@@ -195,7 +205,7 @@ function qSig(){
 function questions(force){
   var sig = qSig(); if (!force && QC.list && QC.sig === sig && Date.now() - QC.at < 20000) return QC.list;
   var since = sinceDay(), out = [], owner = isOwner();
-  invoices().forEach(function(v){ if (billQ(v, since)) out.push(recItem('invs', v)); });
+  invoices().forEach(function(v){ if (billQ(v, since) || invQ(v, since)) out.push(recItem('invs', v)); });
   arr(crm().expenses).forEach(function(e){ if (expQ(e, since)) out.push(recItem('expenses', e)); });
   try { if (W._gcAcctSimple && W._gcAcctSimple.needs) arr(W._gcAcctSimple.needs()).forEach(function(n){ out.push(acctItem(n)); }); } catch (e) {}
   moneyNeeds().forEach(function(n){ out.push(moneyItem(n)); });
@@ -213,12 +223,22 @@ function ctx(){
   if (!CX.idx || CX.sig !== sig) CX = { sig: sig, p: crm().projects, idx: MO.index(projects()), usual: MO.usualMap(crm().expenses, today()) };
   return CX;
 }
+/* patch QBJOB: what the matcher may read of an item: the bill's / invoice's own memo, its lines and the job on them (never the vendor) */
+function memoTxt(it){ var r = it.src === 'rec' ? it.rec : {}; return s(r.qbMemo) || s(it.memo).replace(/^QuickBooks [a-z ]+(#\S+)?\s*(—\s*)?/i, ''); }   /* as shown on the card */
+function askRec(it){
+  var r = it.src === 'rec' ? it.rec : it.src === 'acct' && it.need ? obj(it.need.rec) : {}, o = { memo: it.memo };
+  if (it.kind === 'invoice') { o.type = 'client'; o.client = it.vendor; } else if (it.kind === 'bill') { o.type = 'sub'; o.sub = it.vendor; }
+  if (it.src === 'rec') ['source', 'qbKey', 'qbcsvKey', 'qbKind', 'qbMemo', 'qbCust', 'qbClass', 'qbLines', 'jobAddress'].forEach(function(k){ if (r[k]) o[k] = r[k]; });
+  if (it.src === 'rec' && o.qbMemo) o.memo = o.qbMemo;
+  if (it.src === 'acct' && o.type) { o.qbCust = s(r.cust); o.qbClass = s(r.klass); o.qbLines = arr(r.lines).map(function(l){ return { desc: s(l.desc) || s(l.memo), customer: s(l.cust), cls: s(l.klass) }; }); }
+  return o;
+}
 function candsFor(it){
   if (it.cands) return it.cands;
   var X = ctx(), extra = [];
   if (it.sug && it.sug.pid) extra.push({ pid: it.sug.pid, why: s(it.sug.why) || 'the importer\'s suggestion', score: 58, how: 'hint' });
   arr(it.top).slice(0, 3).forEach(function(t){ if (t && t.pid) extra.push({ pid: t.pid, why: s(t.why) || 'the reader\'s suggestion', score: Math.min(55, num(t.conf) || 40), how: 'hint' }); });
-  var d = MO.decide({ vendor: it.vendor, memo: it.memo, desc: it.title, address: it.address, po: it.po, text: [it.address, it.memo, it.klass].join(' \n ') }, { idx: X.idx, usual: X.usual, extra: extra });
+  var d = MO.decide(Object.assign(askRec(it), { vendor: it.vendor, desc: it.title, address: it.address, po: it.po, text: [it.address, it.memo, it.klass].join(' \n ') }), { idx: X.idx, usual: X.usual, extra: extra });
   it.decision = d;
   it.cands = d.auto ? [{ pid: d.pid, name: jobLabel(d.pid), why: d.why + ' (the CRM would file it by itself — approve it)', score: 99, how: d.how }] : arr(d.cands);
   return it.cands;
@@ -308,6 +328,120 @@ function checked(it){
   return done(it, 'checked', W._gcAcctSimple.confirm(it.nid));
 }
 function realBill(it){ return done(it, 'a real separate bill', W._gcAcctSimple.notStatement(it.need.invId)); }
+/* ════════════════ patch QBJOB: PLACES THE CRM HAS NO JOB FOR, AND INVOICES ON THE WRONG JOB ════════════════ */
+function PM(){ return W._gcAcctJob && W._gcAcctJob.add ? W._gcAcctJob : null; }
+/* what to propose when no job has the place the text names: a small job in the customer's running account, else a new job */
+function proposal(it){
+  candsFor(it); var d = it.decision || {}; if (!d.noJobAt || (it.src !== 'rec' && it.src !== 'acct')) return null;
+  var a = PL() && PL().accountFor ? PL().accountFor(askRec(it), projects()) : null;
+  return { place: d.noJobAt, work: s(d.work), acct: a && PM() ? s(a.id) : '', acctName: a ? s(a.name) : '' };
+}
+/* the small job for one place in a running account: the open one with the same place and work, else a new one (done, no price: nobody guesses one) */
+function smallJob(acctPid, place, work, memo, date){
+  var A = PM(), p = A && (A.proj ? A.proj(acctPid) : proj(acctPid)) || proj(acctPid); if (!A || !p || p.acctJob !== true) return { ok: false, error: 'That job is not a running account any more.' };
+  var title = (s(work) || 'Work at ' + s(place)).slice(0, 120), unit = s(place).slice(0, 160);
+  var ex = arr(p.workOrders).filter(function(w){ return !w.archived && !w.movedTo && MO.nk(w.title) === MO.nk(title) && MO.nk(w.unit) === MO.nk(unit); })[0];
+  if (ex) return { ok: true, id: s(ex.id), wo: ex, made: false };
+  var r = A.add(acctPid, { title: title, unit: unit, what: s(memo).slice(0, 1000), status: 'done', requestedAt: s(date) }); if (!r || r.ok === false) return { ok: false, error: s(r && r.error) || 'The small job could not be made.' };
+  return { ok: true, id: s(r.id), wo: r.wo || {}, made: true };
+}
+/* move one record to a job (or to a small job in an account); its job cost follows; what it was before is kept for ↩ Undo */
+function moveRec(list, rec, to, why){
+  var f = jobFields(to.pid, { matchWhy: 'moved by ' + myName() + (why ? ' — ' + why : ''), linkedBy: 'picked by ' + myName(), autoLinked: undefined, qbNeedsHome: undefined }), sj = null;
+  if (to.acct) { sj = smallJob(to.pid, to.place, to.work, to.memo, recDay(rec)); if (!sj.ok) return Promise.resolve(sj); f.woId = sj.id; f.woTitle = s(sj.wo.title); f.woUnit = s(sj.wo.unit); }
+  else if (s(rec.woId)) { f.woId = undefined; f.woTitle = undefined; f.woUnit = undefined; }
+  var before = {}; Object.keys(f).forEach(function(k){ before[k] = rec[k] === undefined ? null : rec[k]; });
+  var U = { list: list, id: s(rec.id), before: before, exp: [], wo: sj && sj.made ? { pid: to.pid, id: sj.id } : null };
+  return setRec(list, rec.id, f, 'Match & approve: moved to its job').then(function(r){
+    if (r && r.ok === false) { if (U.wo) try { PM().archive(U.wo.pid, U.wo.id); } catch (e) {} return r; }
+    if (list !== 'invs' || !/^(sub|supplier)$/i.test(s(rec.type))) return r;
+    var c = arr(crm().expenses).filter(function(e){ return s(e.subInvId) === s(rec.id) && !e.deleted; })[0]; if (!c) return r;
+    var g = { pid: f.pid, po: f.po, woId: f.woId }, b = {}; Object.keys(g).forEach(function(k){ b[k] = c[k] === undefined ? null : c[k]; }); U.exp.push({ id: s(c.id), before: b });
+    return setRec('expenses', c.id, g, 'Match & approve: its bill moved').then(function(){ return r; });
+  }).then(function(r){
+    if (r && r.ok === false) return r; WC.list = null; QC.list = null; MC = {};
+    return logIt({ item: 'rec:' + list + ':' + s(rec.id), what: to.stay ? 'kept on its job' : 'moved to its job', pid: s(to.pid), from: s(rec.pid), title: recTitle(list, rec), why: s(why), undo: U }).then(function(){ return { ok: true, undo: U }; });
+  });
+}
+function findRec(list, id){ return (list === 'invs' ? invoices() : arr(crm()[list])).filter(function(x){ return s(x.id) === s(id); })[0] || null; }
+function recTitle(list, r){ var n = s(r.invNum || r.qbNum || r.ref), cl = /^(client|customer)$/i.test(s(r.type)); return (cl ? 'Invoice ' : list === 'invs' ? 'Bill ' : 'Cost ') + (n ? '#' + n + ' ' : '') + (cl ? 'to ' : 'from ') + (s(cl ? r.client || r.customer : r.sub || r.vendor || r.payee) || 'someone') + ' · ' + money(amtOf(r)) + (recDay(r) ? ' · ' + recDay(r) : ''); }
+/* the list: worked out when the tab is open (and again only after something changed), never on a timer, never when the page loads */
+var WC = { sig: '', list: null };
+function wrongSig(){ return [invoices().length, arr(crm().expenses).length, projects().length, crm().invs === WC.a && crm().expenses === WC.b && crm().projects === WC.c ? 1 : 0].join('|'); }
+function byPersonLedger(r){ try { var D0 = W._gcDecisions && W._gcDecisions.get('invs', s(r.id)), x = D0 && D0.pid; return !!x && x.src === 'person' && !/undo/i.test(s(x.what)) && s(x.v) === s(r.pid); } catch (e) { return false; } }
+function wrong(force){
+  if (!PL()) return []; if (!force && WC.list && WC.sig === wrongSig()) return WC.list;
+  var P = projects(), out = [], owner = isOwner(), A = !!PM();
+  [['invs', invoices()], ['expenses', arr(crm().expenses)]].forEach(function(L){ L[1].forEach(function(r){
+    if (r.archived || r._archived || r._dupOf || (!owner && ownerOnly(r))) return; var x = PL().review(r, { jobs: P, person: byPersonLedger }); if (!x) return;
+    x.list = L[0]; x.key = L[0] + ':' + x.id; x.memo = s(r.qbMemo) || PL().wordsOf(r).raw.join(' ').slice(0, 300); if (x.prop && x.prop.acct && !A) x.prop = null; out.push(x);
+  }); });
+  var rank = { place: 0, pipeline: 1, name: 2 }; out.sort(function(a, b){ return rank[a.kind] - rank[b.kind] || (b.prop ? 1 : 0) - (a.prop ? 1 : 0) || recDay(b.rec).localeCompare(recDay(a.rec)); });
+  WC = { a: crm().invs, b: crm().expenses, c: crm().projects, sig: '', list: out }; WC.sig = wrongSig(); return out;
+}
+function wrongBy(key){ return wrong().filter(function(x){ return x.key === key; })[0] || null; }
+/* one press on one row: 'ok' takes the proposal · 'pick' another job · 'stay' it is right where it is */
+function wrongDo(key, act, pid){
+  if (!canUse()) return Promise.resolve({ ok: false, error: 'Match & approve is for the office and the owners.' });
+  var x = wrongBy(key), r = x && findRec(x.list, x.id); if (!x || !r || s(r.pid) !== x.pid) return Promise.resolve({ ok: false, error: 'That one changed in the meantime. Look again.' });
+  if (act === 'stay') return moveRec(x.list, r, { pid: x.pid, stay: true }, 'it is right on this job').then(function(q){ return q.ok === false ? q : { ok: true, note: 'It stays on ' + x.job + ' and is not asked about again.' }; });
+  if (act === 'pick') { if (!proj(pid)) return Promise.resolve({ ok: false, error: 'Pick the job.' }); return moveRec(x.list, r, { pid: s(pid) }, 'picked in the wrong-job list').then(function(q){ return q.ok === false ? q : { ok: true, note: 'Moved to ' + jobLabel(pid) + '. ↩ Undo is under "Moved lately".' }; }); }
+  if (!x.prop) return Promise.resolve({ ok: false, error: 'There is no job to move it to yet. Pick one, or make the job.' });
+  if (x.prop.acct) return moveRec(x.list, r, { pid: x.prop.acct, acct: true, place: x.prop.place, work: x.prop.work, memo: x.memo }, x.why).then(function(q){ return q.ok === false ? q : { ok: true, note: 'A small job at ' + x.prop.place + ' is in ' + x.prop.name + ', with this on it. ↩ Undo is under "Moved lately".' }; });
+  return moveRec(x.list, r, { pid: x.prop.pid }, x.prop.why).then(function(q){ return q.ok === false ? q : { ok: true, note: 'Moved to ' + jobLabel(x.prop.pid) + '. ↩ Undo is under "Moved lately".' }; });
+}
+/* the ticked rows, one after the other (a list is saved once per row, so nothing is half done) */
+function wrongMany(keys){
+  var n = 0, bad = ''; return arr(keys.map(function(k){ return { k: k }; })).reduce(function(p, o){ return p.then(function(){ return wrongDo(o.k, 'ok').then(function(r){ if (r && r.ok) n++; else bad = bad || s(r && r.error); }); }); }, Promise.resolve()).then(function(){ return n || !bad ? { ok: true, note: n + ' moved.' + (bad ? ' Not all: ' + bad : ' ↩ Undo is under "Moved lately".') } : { ok: false, error: bad }; });
+}
+function movedLately(){ var since = Date.now() - 30 * 864e5; return Object.keys(S.log).map(function(k){ return S.log[k]; }).filter(function(l){ return l && l.undo && l.undo.id && !l.undone && Date.parse(l.at) >= since; }).sort(function(a, b){ return s(b.at).localeCompare(s(a.at)); }); }
+function undoMove(logId){
+  if (!canUse()) return Promise.resolve({ ok: false, error: 'Match & approve is for the office and the owners.' });
+  var l = S.log[logId], U = l && l.undo; if (!U || l.undone) return Promise.resolve({ ok: false, error: 'Nothing to undo.' });
+  var r = findRec(U.list, U.id); if (!r) return Promise.resolve({ ok: false, error: 'That record is not in the CRM any more.' });
+  if (s(r.pid) !== s(l.pid)) return Promise.resolve({ ok: false, error: 'It was moved again since. Move it from where it is now.' });
+  var back = function(b){ var o = {}; Object.keys(b).forEach(function(k){ o[k] = b[k] === null ? undefined : b[k]; }); if (!('pid' in b) || b.pid === null) o.pid = ''; return o; };
+  return setRec(U.list, U.id, back(U.before), 'Match & approve: undo').then(function(q){ if (q && q.ok === false) return q;
+    return arr(U.exp).reduce(function(p, e){ return p.then(function(){ return setRec('expenses', e.id, back(e.before), 'Match & approve: undo'); }); }, Promise.resolve()).then(function(){
+      if (U.wo && PM()) { var used = invoices().some(function(i){ return s(i.pid) === s(U.wo.pid) && s(i.woId) === s(U.wo.id) && s(i.id) !== s(U.id) && !i.deleted; }), p = proj(U.wo.pid), w = arr(p && p.workOrders).filter(function(z){ return s(z.id) === s(U.wo.id); })[0]; if (!used && w && !w.archived) try { PM().archive(U.wo.pid, U.wo.id); } catch (e) {} }
+      WC.list = null; QC.list = null; MC = {}; var o = {}; o[logId] = Object.assign({}, l, { undone: nowIso(), undoneBy: myName(), upd: nowIso() }); return push('log', o).then(function(){ return { ok: true, note: 'Undone: it is back where it was.' }; });
+    }); });
+}
+/* ➕ the job for a place no job has: the normal new-project form, filled in; the person saves it, then the record goes on it */
+function makeJob(o, then){
+  if (typeof W._gcNewProjectFor !== 'function') return say({ ok: false, error: 'The new project form is not ready yet.' });
+  var r = o.rec || {}, cl = /^(client|customer)$/i.test(s(r.type)), c = cl ? s(r.client || r.customer) : s(r.qbCust).split(':')[0];
+  W._gcNewProjectFor({ id: s(r.id), kind: cl ? 'client' : 'sub', client: c, vendor: cl ? '' : s(r.sub || r.vendor), memo: s(o.memo), name: [s(o.work), s(o.place)].filter(Boolean).join(' — ').slice(0, 120), address: s(o.place), amount: amtOf(r), amt: amtOf(r), invNum: s(r.invNum || r.qbNum), date: recDay(r), status: s(r.status), source: 'Match & approve' }, function(p){ if (p && s(p.id)) then(s(p.id)); });
+}
+function wrongHtml(){
+  var L = wrong(), sh = L.slice(0, UI.shown), nt = Object.keys(UI.tick).filter(function(k){ return UI.tick[k] && L.some(function(x){ return x.key === k && x.prop; }); }).length, ML = movedLately();
+  var h = '<h3 class="mok-h3">Invoices that look like they are on the wrong job</h3><div class="mok-sub" style="margin-bottom:10px">From the accounting import. Nothing here moves by itself: press OK on a row, or tick rows and press OK once. A job somebody picked is never listed.</div>';
+  if (!L.length) h += '<div class="mok-clean">No imported invoice looks like it is on the wrong job. ✅</div>';
+  else h += '<div class="mok-filter mok-bar"><b data-mok-wn>' + L.length + (L.length === 1 ? ' record' : ' records') + '</b><button type="button" class="mok-a go" data-mok="wmany"' + (nt ? '' : ' disabled') + '>✓ OK for the ' + (nt || '') + ' ticked</button></div>';
+  h += sh.map(wrongCard).join('');
+  if (L.length > UI.shown) h += '<button type="button" class="mok-a" data-mok="more">Show ' + Math.min(25, L.length - UI.shown) + ' more (' + (L.length - UI.shown) + ' left)</button>';
+  if (ML.length) h += '<h3 class="mok-h3">Moved lately</h3>' + ML.slice(0, 40).map(function(l){ return '<div class="mok-cand" data-mok-mv="' + esc(l.id) + '"><div class="t"><b>' + esc(l.title) + '</b><div class="mok-sub">' + (l.what === 'kept on its job' ? 'Stays on ' + esc(jobLabel(l.pid)) : esc(jobLabel(l.from) || 'no job') + ' → ' + esc(jobLabel(l.pid))) + (l.undo.wo ? ' (a small job was made)' : '') + ' · ' + esc(s(l.by)) + ', ' + esc(s(l.at).slice(0, 10)) + '</div></div><button type="button" class="mok-a" data-mok="mvundo">↩ Undo</button></div>'; }).join('');
+  return h;
+}
+function wrongCard(x){
+  var r = x.rec, p = x.prop, t = '', op = UI.open['w:' + x.key], tick = p ? '<label class="mok-tick"><input type="checkbox" data-mok-tick="' + esc(x.key) + '"' + (UI.tick[x.key] ? ' checked' : '') + ' aria-label="Tick this one"></label>' : '';
+  if (p && p.acct) t = '<div class="mok-cand prop"><div class="t"><b>Make a small job in this account</b><div class="mok-sub"><b>' + esc(p.name) + '</b> · ' + esc(p.place) + (p.work ? ' · ' + esc(p.work) : '') + '<br>' + esc(p.why) + ', and no job is at that place. The invoice goes on the small job and counts in the account.</div></div><button type="button" class="mok-a go" data-mok="wok">✓ Make it and move</button></div>';
+  else if (p) t = '<div class="mok-cand prop"><div class="t"><b>→ ' + esc(jobLabel(p.pid) || p.name) + '</b><div class="mok-sub">Why: ' + esc(p.why) + '</div></div><button type="button" class="mok-a go" data-mok="wok">✓ OK, move it</button></div>';
+  else if (x.noJobAt) t = '<div class="mok-cand prop"><div class="t"><b>No job has this address: ' + esc(x.noJobAt) + '</b><div class="mok-sub">Make the job' + (x.work ? ' (' + esc(x.work) + ')' : '') + ', then this goes on it. The form opens filled in; you save it.</div></div><button type="button" class="mok-a" data-mok="wmake">＋ Make the job</button></div>';
+  else t = '<div class="mok-sub" style="margin:6px 0">Its text names no job. Say it is right here, or pick the job.</div>';
+  var C = p ? [] : arr(x.cands).slice(0, 3);
+  return '<div class="mok-card" data-mok-w="' + esc(x.key) + '"><div class="mok-wt">' + tick + '<div class="mok-q">' + esc(recTitle(x.list, r)) + '</div></div>' +
+    '<div class="mok-ev">' + ev('Job now', jobLabel(x.pid)) + ev('Memo', x.memo.slice(0, 200)) + '</div><div class="mok-why">' + esc(x.why.charAt(0).toUpperCase() + x.why.slice(1)) + '.</div>' + t +
+    C.map(function(c){ return '<div class="mok-cand" data-mok-pid="' + esc(c.pid) + '"><div class="t"><b>' + esc(jobLabel(c.pid) || c.name) + '</b><div class="mok-sub">Maybe: ' + esc(c.why) + '</div></div><button type="button" class="mok-a" data-mok="wpick">Use this job</button></div>'; }).join('') +
+    '<div class="mok-acts"><button type="button" class="mok-a" data-mok="wstay">It is right here</button><button type="button" class="mok-a" data-mok="wpickopen">Pick another job</button></div>' +
+    (op ? '<div class="mok-more"><input class="mok-in" data-mok-wsearch placeholder="Type a job name, PO, address or customer" style="width:340px"><div data-mok-whits><div class="mok-sub">Type at least 2 letters.</div></div></div>' : '') + '</div>';
+}
+/* on a question card: the place the text names has no job */
+function proposalHtml(it){
+  var q = proposal(it); if (!q) return '';
+  if (q.acct && it.src === 'rec') return '<div class="mok-cand prop"><div class="t"><b>Make a small job in this account</b><div class="mok-sub"><b>' + esc(q.acctName) + '</b> · ' + esc(q.place) + (q.work ? ' · ' + esc(q.work) : '') + '<br>No job is at that place, and this customer has a running account.</div></div><button type="button" class="mok-a go" data-mok="small">✓ Make it and file</button></div>';
+  return '<div class="mok-cand prop"><div class="t"><b>No job has this address: ' + esc(q.place) + '</b><div class="mok-sub">' + (q.acct ? 'This customer has a running account (' + esc(q.acctName) + '): put it there, or make the job.' : 'Make the job' + (q.work ? ' (' + esc(q.work) + ')' : '') + ', then this goes on it. The form opens filled in; you save it.') + '</div></div><button type="button" class="mok-a" data-mok="makejob">＋ Make the job</button></div>';
+}
 function byId(id){ return questions().filter(function(x){ return x.id === id; })[0] || null; }
 /* one entry for every answer (tests and other screens): action approve | pick | split | notjob | skip | checked | realbill */
 function answer(id, action, arg){
@@ -315,6 +449,7 @@ function answer(id, action, arg){
   var it = byId(id); if (!it) return Promise.resolve({ ok: false, error: 'That item is not waiting any more.' });
   arg = arg || {};
   if (action === 'approve' || action === 'pick') return approve(it, arg.pid, Object.assign({}, arg, { how: action === 'pick' ? 'picked' : 'approved' }));
+  if (action === 'small') { var q0 = proposal(it); if (!q0 || !q0.acct || it.src !== 'rec') return Promise.resolve({ ok: false, error: 'This customer has no running account.' }); return moveRec(it.list, it.rec, { pid: q0.acct, acct: true, place: q0.place, work: q0.work, memo: s(it.rec.qbMemo) || it.memo }, 'no job is at ' + q0.place).then(function(r){ return r.ok === false ? r : { ok: true, note: 'A small job at ' + q0.place + ' is in ' + q0.acctName + ', with this on it. ↩ Undo is in "Wrong job?".' }; }); }
   if (action === 'split') return split(it, arg.parts);
   if (action === 'notjob') return notJob(it, arg.cat);
   if (action === 'checked') return checked(it);
@@ -409,10 +544,11 @@ var CSS = [
 '#mok table.mok-t{border-collapse:collapse;width:100%;font-size:13px;background:#fff}#mok table.mok-t th,#mok table.mok-t td{border-bottom:1px solid #e2e8f0;padding:7px 8px;text-align:left;vertical-align:top}#mok table.mok-t th{color:#475569;font-size:12px}',
 '#mok .mok-clean{padding:14px;border-radius:10px;background:#f0fdf4;color:#166534;font-weight:700;font-size:15px;margin-bottom:10px}',
 '#mok .mok-filter{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}',
+'#mok .mok-h3{margin:6px 0 4px;font-size:16px}#mok .mok-cand.prop{background:#f0fdf4;border-color:#86efac}#mok .mok-wt{display:flex;gap:8px;align-items:flex-start}#mok .mok-wt .mok-q{flex:1;min-width:0}#mok .mok-tick{display:flex;align-items:center;justify-content:center;min-width:32px;min-height:32px;margin:-6px 0 0 -6px}#mok .mok-tick input{width:20px;height:20px}#mok .mok-ev span,#mok .mok-why{overflow-wrap:anywhere;min-width:0}',
 '#mok .mok-tag{display:inline-block;font-size:11px;font-weight:700;color:#475569;background:#f1f5f9;border-radius:6px;padding:1px 6px;margin-left:6px}'
 ].join('\n');
 function css(){ if (D.getElementById('mok-css')) return; var st = D.createElement('style'); st.id = 'mok-css'; st.textContent = CSS; D.head.appendChild(st); }
-var UI = { on: false, tab: 'q', shown: 25, kind: '', find: '', msg: '', bad: false, open: {}, focus: '', rem: {}, cat: {} };
+var UI = { on: false, tab: 'q', shown: 25, kind: '', find: '', msg: '', bad: false, tick: {}, open: {}, focus: '', rem: {}, cat: {} };
 /* Accounting redraws its own area after a save (the lists change): while this screen is open, put it straight back (same tab, message,
    ticked boxes) — a page-only check (getElementById), nothing reaches the cloud */
 var MOB = null;
@@ -463,12 +599,14 @@ function draw(){
   if (!UI.on) return; var h = host(); if (!h) return;
   MC = {};
   var Q = questions(), live = Q.filter(function(x){ return !x.skipped; }).length, P = UI.tab === 'pnl' ? pnl() : null, DN = UI.tab === 'done' ? doneList() : null;
+  if (UI.tab === 'wrong') wrong();   /* only while its tab is open */
   var html = '<div class="mok-hd"><h2>✅ Match &amp; approve</h2><button type="button" class="mok-a" data-mok="close">← Back to Accounting</button></div>' +
-    '<div class="mok-sub" style="margin-bottom:8px">The CRM files an item by itself only on an exact job number / PO, an exact invoice number, or a rule you approved. Everything else waits here as a question — nothing is guessed.</div>' +
-    '<div class="mok-tabs">' + tabBtn('q', 'Questions', live, live ? 'hot' : 'ok') + tabBtn('done', 'Done by the CRM', null) + tabBtn('rules', 'Rules', rulesAll().filter(function(r){ return !r.archived; }).length) + tabBtn('pnl', 'P&amp;L check', null) + '</div>';
+    '<div class="mok-sub" style="margin-bottom:8px">The CRM files an item by itself only on an exact job number / PO, an exact invoice number, a rule you approved, or (invoices and bills) a claim number, an address of one job or the job on the line. Everything else waits here as a question — nothing is guessed.</div>' +
+    '<div class="mok-tabs">' + tabBtn('q', 'Questions', live, live ? 'hot' : 'ok') + tabBtn('done', 'Done by the CRM', null) + tabBtn('wrong', 'Wrong job?', WC.list ? WC.list.length : null, WC.list && WC.list.length ? 'hot' : 'ok') + tabBtn('rules', 'Rules', rulesAll().filter(function(r){ return !r.archived; }).length) + tabBtn('pnl', 'P&amp;L check', null) + '</div>';
   if (UI.msg) html += '<div class="mok-msg ' + (UI.bad ? 'bad' : 'good') + '" data-mok-msg>' + esc(UI.msg) + '</div>';
   if (UI.tab === 'q') html += qHtml(Q);
   else if (UI.tab === 'done') html += doneHtml(DN);
+  else if (UI.tab === 'wrong') html += wrongHtml();
   else if (UI.tab === 'rules') html += rulesHtml();
   else if (UI.tab === 'pnl') html += pnlHtml(P);
   h.innerHTML = html;
@@ -489,15 +627,17 @@ function ev(k, v){ return v ? '<span>' + k + ': <b>' + esc(v) + '</b></span>' : 
 function cardHtml(it){
   var h = '<div class="mok-card' + (it.skipped ? ' skipped' : '') + '" data-mok-q="' + esc(it.id) + '">';
   h += '<div class="mok-q">' + esc(MO.question(it)) + (it.skipped ? '<span class="mok-tag">skipped today</span>' : '') + '</div>';
-  h += '<div class="mok-ev">' + ev('From', it.source) + ev('Vendor', it.vendor) + ev('Date', it.date) + ev('Amount', money(it.amount)) + ev('Memo', s(it.memo).slice(0, 160)) + ev('Address', it.address) + ev('PO', it.po) + ev('Invoice #', it.invNum) +
+  h += '<div class="mok-ev">' + ev('From', it.source) + ev(it.kind === 'invoice' ? 'Customer' : 'Vendor', it.vendor) + ev('Date', it.date) + ev('Amount', money(it.amount)) + ev('Memo', memoTxt(it).slice(0, 160)) + ev('Line customer / job', it.line) + ev('Address', it.address) + ev('PO', it.po) + ev('Invoice #', it.invNum) +
     (it.file ? '<span><button type="button" class="mok-a" style="min-height:0;padding:2px 8px;font-size:12px" data-mok="file">📄 ' + esc(it.file.name || 'Open the file') + '</button></span>' : '') + '</div>';
+  if (it.src === 'rec' && (it.kind === 'invoice' || it.kind === 'bill') && !it.why) { candsFor(it); if (it.decision && !it.decision.auto && it.decision.noJobAt) it.why = 'Its text names a place no job has.'; else if (it.decision && !it.decision.auto && it.kind === 'invoice') it.why = 'The customer\'s name alone does not say which job.'; }
   if (it.why || it.title) h += '<div class="mok-why">' + esc(it.why || it.title) + '</div>';
   if (it.kind === 'check') return h + '<div class="mok-acts"><button type="button" class="mok-a go" data-mok="checked">✓ Checked</button><button type="button" class="mok-a" data-mok="skip">Skip for now</button></div></div>';
   if (it.kind === 'stmtflag') return h + '<div class="mok-acts"><button type="button" class="mok-a go" data-mok="checked">This is a statement for several jobs</button><button type="button" class="mok-a" data-mok="realbill">It is a real separate bill</button><button type="button" class="mok-a" data-mok="skip">Skip for now</button></div></div>';
   if (it.kind === 'pay') return h + payHtml(it) + '</div>';
   var C = candsFor(it), side = sideOf(it), op = UI.open[it.id] || '';
+  h += proposalHtml(it);
   if (C.length) h += C.map(function(c){ return '<div class="mok-cand" data-mok-pid="' + esc(c.pid) + '"><div class="t"><b>' + esc(jobLabel(c.pid) || c.name) + '</b><div class="mok-sub">Why: ' + esc(c.why) + '</div>' + effectHtml(c.pid, it.amount, side) + '</div><button type="button" class="mok-a go" data-mok="approve">✓ Approve</button></div>'; }).join('');
-  else h += '<div class="mok-sub">No likely job found — pick the job, split it, or mark it not a job cost.</div>';
+  else if (!proposal(it)) h += '<div class="mok-sub">No likely job found — pick the job, split it, or mark it not a job cost.</div>';
   var rm = UI.rem[it.id] || {};
   h += '<div class="mok-rem"><label><input type="checkbox" data-mok-rem' + (rm.on ? ' checked' : '') + '> Remember this: always file <b>' + esc(it.vendor || 'this vendor') + '</b> with</label><input class="mok-in" data-mok-pat value="' + esc(rm.pat != null ? rm.pat : MO.patternFor({ vendor: it.vendor, memo: it.memo, address: it.address })) + '" style="width:200px"><span>on it to the job I approve</span></div>';
   h += '<div class="mok-acts"><button type="button" class="mok-a" data-mok="pickopen">Pick another job</button>' +
@@ -566,7 +706,7 @@ D.addEventListener('click', function(e){
   var t = e.target && e.target.closest ? e.target.closest('[data-mok],[data-mok-tab],[data-mok-old]') : null; if (!t) return;
   var a = t.getAttribute('data-mok'), tb = t.getAttribute('data-mok-tab'), old = t.getAttribute('data-mok-old');
   if (old) { e.preventDefault(); close(); try { W._gcAcctSimple.open(old); } catch (x) {} return; }
-  if (tb) { e.preventDefault(); UI.tab = tb; UI.msg = ''; UI.pnlShow = ''; draw(); return; }
+  if (tb) { e.preventDefault(); UI.tab = tb; UI.shown = 25; UI.msg = ''; UI.pnlShow = ''; draw(); return; }
   if (!a) return;
   if (a === 'open') { e.preventDefault(); open('q'); return; }
   if (a === 'close') { close(); return; }
@@ -580,10 +720,19 @@ D.addEventListener('click', function(e){
     if (a === 'rulerestore') setRule(rid, { archived: false, on: true }).then(function(){ say({ ok: true, note: 'Restored.' }); });
     return; }
   var dr = t.closest('[data-mok-done]'); if (dr && a === 'undo') { t.disabled = true; undoDone(dr.getAttribute('data-mok-done')).then(say); return; }
+  var mv = t.closest('[data-mok-mv]'); if (mv && a === 'mvundo') { t.disabled = true; undoMove(mv.getAttribute('data-mok-mv')).then(say); return; }
+  if (a === 'wmany') { t.disabled = true; var ks = wrong().filter(function(x){ return x.prop && UI.tick[x.key]; }).map(function(x){ return x.key; }); wrongMany(ks).then(function(r){ UI.tick = {}; say(r); }); return; }
+  var wc = t.closest('[data-mok-w]');
+  if (wc) { var wk = wc.getAttribute('data-mok-w'), wx = wrongBy(wk); if (!wx) return say({ ok: false, error: 'That one changed in the meantime. Look again.' });
+    if (a === 'wpickopen') { var wo = UI.open['w:' + wk]; UI.open = {}; UI.open['w:' + wk] = !wo; draw(); var wi = D.querySelector('[data-mok-w="' + wk.replace(/"/g, '') + '"] [data-mok-wsearch]'); if (wi) wi.focus(); return; }
+    if (a === 'wmake') { makeJob({ rec: wx.rec, memo: wx.memo, work: wx.work, place: wx.noJobAt }, function(pid){ wrongDo(wk, 'pick', pid).then(say); }); return; }
+    t.disabled = true; var wp = t.closest('[data-mok-pid]');
+    wrongDo(wk, a === 'wok' ? 'ok' : a === 'wstay' ? 'stay' : 'pick', wp ? wp.getAttribute('data-mok-pid') : '').then(function(r){ delete UI.tick[wk]; UI.open = {}; say(r); }); return; }
   var card = t.closest('[data-mok-q]'); if (!card) return;
   var id = card.getAttribute('data-mok-q'), it = byId(id); if (!it) return say({ ok: false, error: 'That item is not waiting any more.' });
   if (a === 'file') { var f = it.file; try { if (f.ref && typeof W._gcOpenRef === 'function') W._gcOpenRef(f.ref, f.name); else if (f.url) W.open(f.url, '_blank'); } catch (x) {} return; }
   if (a === 'pickopen' || a === 'splitopen' || a === 'notjobopen') { var k = a.replace('open', ''), was = UI.open[id]; UI.open = {}; UI.open[id] = was === k ? '' : k; UI.focus = id; UI.search = ''; if (k === 'split') UI.split = null; draw(); var inp = D.querySelector('[data-mok-q="' + id.replace(/"/g, '') + '"] [data-mok-search]'); if (inp) inp.focus(); return; }
+  if (a === 'makejob') { var pj = proposal(it); if (pj) makeJob({ rec: it.src === 'rec' ? it.rec : { id: it.id, type: it.kind === 'invoice' ? 'client' : 'sub', client: it.vendor, sub: it.vendor, amt: it.amount, invNum: it.invNum, date: it.date, qbCust: s(obj(it.need && it.need.rec).cust) }, memo: it.memo, work: pj.work, place: pj.place }, function(pid){ var again = byId(id); if (again) approve(again, pid, { how: 'picked', why: 'its job was just made' }).then(say); else draw(); }); return; }
   if (a === 'splitadd') { if (UI.split && UI.split.id === id) UI.split.rows.push({ pid: '', amount: '' }); draw(); return; }
   t.disabled = true;
   var cand = t.closest('[data-mok-pid]'), pid = cand ? cand.getAttribute('data-mok-pid') : '';
@@ -591,17 +740,19 @@ D.addEventListener('click', function(e){
   if (a === 'payinv') { answer(id, 'approve', { pid: pid || 'x', inv: cand.getAttribute('data-mok-inv') }).then(say); return; }
   if (a === 'split') { answer(id, 'split', { parts: arr(UI.split && UI.split.rows).map(function(r){ return { pid: r.pid, amount: num(r.amount) }; }) }).then(function(r){ if (r && r.ok) { UI.split = null; UI.open = {}; } say(r); }); return; }
   if (a === 'notjob') { var sel = card.querySelector('[data-mok-cat]'); answer(id, 'notjob', { cat: sel ? sel.value : '' }).then(say); return; }
-  if (a === 'checked' || a === 'realbill' || a === 'skip') { answer(id, a).then(say); return; }
+  if (a === 'checked' || a === 'realbill' || a === 'skip' || a === 'small') { answer(id, a).then(say); return; }
 }, true);
 D.addEventListener('input', function(e){
   var t = e.target; if (!t || !t.closest || !t.closest('#mok')) return;
   if (t.hasAttribute('data-mok-find')) { UI.find = t.value; UI.shown = 25; clearTimeout(UI.ft); UI.ft = ST(function(){ draw(); var f = D.querySelector('[data-mok-find]'); if (f) { f.focus(); try { f.setSelectionRange(f.value.length, f.value.length); } catch (x) {} } }, 250); return; }
   if (t.hasAttribute('data-mok-pat')) { var pc = t.closest('[data-mok-q]'); if (pc) UI.rem[pc.getAttribute('data-mok-q')] = patOf(pc, true); return; }
+  if (t.hasAttribute('data-mok-wsearch')) { var wb = t.closest('[data-mok-w]'), wq = low(t.value), hb = wb && wb.querySelector('[data-mok-whits]'); if (hb) hb.innerHTML = wq.length < 2 ? '<div class="mok-sub">Type at least 2 letters.</div>' : projects().filter(function(p){ return !p.archived && low([p.name, p.autoPO, p.po, p.address, p.client, p.customer].join(' ')).indexOf(wq) >= 0; }).slice(0, 8).map(function(p){ return '<div class="mok-cand" data-mok-pid="' + esc(p.id) + '"><div class="t"><b>' + esc(jobLabel(p.id)) + '</b><div class="mok-sub">' + esc([s(p.address).split(',')[0], s(p.client || p.customer), s(p.status)].filter(Boolean).join(' · ')) + '</div></div><button type="button" class="mok-a go" data-mok="wpick">Use this job</button></div>'; }).join('') || '<div class="mok-sub">No job matches.</div>'; return; }
   if (t.hasAttribute('data-mok-search')) { var card = t.closest('[data-mok-q]'), it = card && byId(card.getAttribute('data-mok-q')); UI.search = t.value; UI.focus = it ? it.id : ''; var box = card && card.querySelector('[data-mok-hits]'); if (box && it) box.innerHTML = hitsHtml(it, t.value); return; }
   if (t.hasAttribute('data-mok-sa')) { var i = +t.getAttribute('data-mok-sa'); if (UI.split && UI.split.rows[i]) UI.split.rows[i].amount = t.value; var c2 = t.closest('[data-mok-q]'), it2 = c2 && byId(c2.getAttribute('data-mok-q')), lf = c2 && c2.querySelector('[data-mok-left]'); if (lf && it2) { var sum = UI.split.rows.reduce(function(x, r){ return x + Math.round(num(r.amount) * 100); }, 0) / 100, left = r2(Math.abs(it2.amount) - sum); lf.textContent = left === 0 ? 'Adds up to ' + money(Math.abs(it2.amount)) + ' ✓' : 'Left to place: ' + money(left) + ' of ' + money(Math.abs(it2.amount)); } return; }
 }, true);
 D.addEventListener('change', function(e){
   var t = e.target; if (!t || !t.closest || !t.closest('#mok')) return;
+  if (t.hasAttribute('data-mok-tick')) { UI.tick[t.getAttribute('data-mok-tick')] = t.checked; var bm = D.querySelector('[data-mok="wmany"]'), nk0 = wrong().filter(function(x){ return x.prop && UI.tick[x.key]; }).length; if (bm) { bm.disabled = !nk0; bm.textContent = '✓ OK for the ' + (nk0 || '') + ' ticked'; } return; }
   if (t.hasAttribute('data-mok-kind')) { UI.kind = t.value; UI.shown = 25; draw(); return; }
   if (t.hasAttribute('data-mok-rem') || t.hasAttribute('data-mok-pat')) { var rc = t.closest('[data-mok-q]'); if (rc) UI.rem[rc.getAttribute('data-mok-q')] = patOf(rc, true); return; }
   if (t.hasAttribute('data-mok-cat')) { var cc = t.closest('[data-mok-q]'); if (cc) UI.cat[cc.getAttribute('data-mok-q')] = t.value; return; }   /* kept across redraws */
@@ -611,7 +762,8 @@ D.addEventListener('change', function(e){
 /* the button only (page-side, like ACCTSIMPLE's own 1.5 s paint) — nothing here reaches the cloud */
 SI(function(){ if (!D.hidden && root()) paint(); }, 1500);
 W._gcMatchOkUI = { open: open, close: close, draw: draw, paint: paint, questions: function(){ return questions(true); }, answer: answer, done: doneList, undoDone: undoDone, rules: rulesAll, setRule: setRule, setSince: setSince, pnl: pnl, pull: pull,
-  state: function(){ return { S: S, UI: UI }; }, canUse: canUse, count: count };
+  state: function(){ return { S: S, UI: UI }; }, canUse: canUse, count: count,
+  wrong: function(){ return wrong(true); }, wrongDo: wrongDo, wrongMany: wrongMany, moved: movedLately, undoMove: undoMove, proposal: function(id){ var it = byId(id); return it ? proposal(it) : null; } };
 try { console.log('[GC] ✅ Match & approve — one certain-match rule, the office answers the rest (patch MATCHOK)'); } catch (e) {}
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : null);
 </script>

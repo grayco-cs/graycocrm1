@@ -2589,7 +2589,7 @@ function check(doc, pid, jobs, opt){
 /* the street / PO / date the document names, for a card ("214 Lakeview Rd Somerville 38068 · PO T601") */
 function foundText(m){ var f = m && m.found || {}; return [].concat(f.streets || [], (f.pos || []).map(function(p){ return 'PO ' + p; })).join(' · '); }
 
-var API = { v: 1, match: match, check: check, docOf: docOf, streets: streets, parseAddr: parseAddr, jobStreet: jobStreet, sameStreet: sameStreet, poTokens: poTokens,
+var API = { v: 1, OURS: OURS_DEFAULT, match: match, check: check, docOf: docOf, streets: streets, parseAddr: parseAddr, jobStreet: jobStreet, sameStreet: sameStreet, poTokens: poTokens,
   jobNums: jobNums, activeOn: activeOn, subOn: subOn, foundText: foundText, ownPO: ownPO };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 else if (root) root._gcJobMatch = API;
@@ -3198,8 +3198,12 @@ else if (root) root._gcPayPlan = API;
    supplier statement line, QuickBooks row, payment) is filed to a job BY ITSELF only on:
      · an exact job number / PO of ONE job written on it ("T601", "PO# T-601") — never a near spelling, never a number with its letters dropped;
      · an exact invoice number (a payment that names the invoice it pays; a QuickBooks invoice # already on one job);
-     · a rule the office approved ("remember this": this vendor + these words / this address on it → this job), all of its conditions met.
-   Everything else is a QUESTION for the office, with the evidence and the likely jobs (each with why): the street address, the customer's
+     · a rule the office approved ("remember this": this vendor + these words / this address on it → this job), all of its conditions met;
+     · patch QBJOB (owner 12/28), for customer invoices and bills: what the text itself says — a claim number, a street address of exactly
+       ONE job, or the job picked on the line ("Customer:Job" / a project) that is exactly one CRM job — when nothing in it contradicts
+       that job. And whatever the way: a text that names another street, place or town than a job's never files to that job, and a
+       pipeline job never gets a customer invoice by itself (_lib/billmatch.js: place).
+   Everything else is a QUESTION for the office, with the evidence and the likely jobs (each with why): an address of several jobs, the customer's
    name, the job name, the customer's only job, the vendor's usual job, a memo remembered from before, an amount. None is pre-picked.
    A job a person picked is never moved; items already filed are not re-checked (only new matching follows this rule).
 
@@ -3220,6 +3224,7 @@ function money(n){ var v = r2(n); return (v < 0 ? '-$' : '$') + Math.abs(v).toLo
 function md(d){ var m = /^(\d{4})-(\d\d)-(\d\d)/.exec(s(d)); return m ? (+m[2]) + '/' + (+m[3]) : s(d); }
 
 /* ── how a finder placed something → certain or a guess ── */
+/* an address, a claim number or the job on the line is certain only through decide() / billmatch place.find(), which check that it is one job's */
 var CERTAIN = { po: 1, jobnum: 1, qbnum: 1, invnum: 1, invoice: 1, approved: 1, picked: 1, manual: 1, person: 1 };
 function certain(how){ return !!CERTAIN[low(how)]; }
 
@@ -3258,6 +3263,17 @@ function tokens(text){
 }
 function exactNumber(text, p, T){ T = T || tokens(text); var n = jobNums(p); for (var i = 0; i < n.length; i++) if (T[n[i]]) return n[i]; return ''; }
 var CLOSED = /^(lost|dead|cancell?ed|declined|rejected|deleted|void|archived)$/i;
+/* patch QBJOB: the "what the text itself says" part of _lib/billmatch.js */
+function PL(){ try { var B = root && root._gcBillMatch || (typeof require === 'function' ? require('./billmatch.js') : null); return B && B.place || null; } catch (e) { return null; } }
+function jobsOf(X){ if (!X.P) X.P = X.jobs.map(function(J){ return J.p; }); return X.P; }
+/* the customer's own jobs on a question about a customer invoice: suggestions, whatever their number */
+function withPlace(d, item, X, pl, f){
+  d.place = f.place; d.town = f.town; d.work = f.work; d.noJobAt = f.noJobAt; if (f.why && !d.auto && !d.keepWhy) d.why = f.noJobAt ? f.why + ' — make the job from it, or pick one' : f.why;
+  var out = arr(f.cands).slice(), add = function(c){ if (!out.some(function(x){ return x.pid === c.pid; })) out.push(c); };
+  arr(d.cands).forEach(function(c){ var J = X.byId[c.pid], b = J ? pl.blocked(item, J.p, jobsOf(X)) : ''; add(b ? Object.assign({}, c, { score: 20, why: c.why + ' — but ' + b }) : c); });
+  if (pl.isIncome(item)) arr(pl.custJobs(item, jobsOf(X))).forEach(add);
+  d.cands = out.sort(function(a, b){ return b.score - a.score; }).slice(0, 5); return d;
+}
 function liveJob(p){ return !!p && !p.deleted && !p._deleted && !CLOSED.test(s(p.status)); }
 
 /* ── the office's rules: { id, vendor, vendorKey, pattern, patternKey, pid, by, at, on, archived, uses } ── */
@@ -3344,6 +3360,18 @@ function index(projects){
 /* ════ THE RULE: decide(item, ctx) → { auto, pid, how, why, cands:[{ pid, name, why, how, score }] } ════
    ctx: { jobs | idx, rules (default: setRules), invs (client invoices, for an invoice number), extra:[{pid, why, score, how}], usual } */
 function decide(item, ctx){
+  item = item || {}; var pl = PL(), d; if (!pl || !pl.applies(item)) return decideMO(item, ctx);
+  ctx = Object.assign({}, ctx || {}); var X = ctx.idx = ctx.idx || index(ctx.jobs || ctx.projects); d = decideMO(item, ctx);
+  try {   /* patch QBJOB */
+    var P = jobsOf(X), f = pl.find(item, P), J = d.auto ? X.byId[s(d.pid)] : null, bad = J ? pl.blocked(item, J.p, P) : '';
+    if (f.certain && J && d.how !== 'po' && !bad && f.pid !== d.pid) bad = f.why;
+    if (bad) { return withPlace({ auto: false, pid: '', how: '', keepWhy: true, why: d.why + ', but ' + bad, cands: [{ pid: J.id, name: J.name, score: 50, why: d.why, how: 'po-addr' }].concat(d.cands) }, item, X, pl, f); }
+    if (d.auto) return d;
+    if (f.certain && X.byId[f.pid] && !(d.how === 'po-several')) return { auto: true, pid: f.pid, how: f.how, why: f.why, cands: [] };
+    return withPlace(d, item, X, pl, f);
+  } catch (e) { return d; }
+}
+function decideMO(item, ctx){
   ctx = ctx || {}; item = item || {};
   /* patch INVJOB2: a PO a finder / an import copied from a job (QuickBooks bills have no PO field) is not "on it" */
   if ((item.po || item.poRef) && (item.poFromJob || item.autoLinked === true || item.importedHistory === true || /quickbooks/i.test(s(item.source)) || /^QB:/.test(s(item.qbKey)))) item = Object.assign({}, item, { po: '', poRef: '' });
@@ -3353,7 +3381,7 @@ function decide(item, ctx){
   Object.keys(T).forEach(function(k){ arr(X.byNum[k]).forEach(function(J){ if (J.live && !seen[J.id]) { seen[J.id] = 1; hits.push({ J: J, n: k }); } }); });
   var own = poN(item.po || item.poRef); if (own && X.byNum[own]) arr(X.byNum[own]).forEach(function(J){ if (J.live && !seen[J.id]) { seen[J.id] = 1; hits.push({ J: J, n: own }); } });
   /* patch INVJOB2: one job's number, but the street address on it is ANOTHER job's (not this one's) → a question, the address's job first */
-  if (hits.length === 1) { var ij2 = poVsAddr(text, hits[0], X); if (ij2) { var ij2c = candidates(item, Object.assign({}, ctx, { idx: X }), []); if (hits[0].J.live && !ij2c.some(function(c){ return c.pid === hits[0].J.id; })) ij2c.push({ pid: hits[0].J.id, name: hits[0].J.name, score: 55, why: 'job number ' + hits[0].n + ' is on it (but the street address is another job\'s)', how: 'po-addr' }); return { auto: false, pid: '', how: '', why: ij2, cands: ij2c.slice(0, 3) }; } }
+  if (hits.length === 1) { var ij2 = poVsAddr(text, hits[0], X); if (ij2) { var ij2c = candidates(item, Object.assign({}, ctx, { idx: X }), []); if (hits[0].J.live && !ij2c.some(function(c){ return c.pid === hits[0].J.id; })) ij2c.push({ pid: hits[0].J.id, name: hits[0].J.name, score: 55, why: 'job number ' + hits[0].n + ' is on it (but the street address is another job\'s)', how: 'po-addr' }); return { auto: false, pid: '', how: 'po-several', why: ij2, cands: ij2c.slice(0, 3) }; } }
   if (hits.length === 1) return { auto: true, pid: hits[0].J.id, how: 'po', why: 'job number / PO ' + hits[0].n + ' is on it', cands: [] };
   /* 2. an exact invoice number (money in: a payment naming its invoice; a QuickBooks invoice # already on one job) */
   var inv = invoiceFor(item, ctx.invs);
@@ -3363,7 +3391,7 @@ function decide(item, ctx){
   if (r && rj && rj.live) return { auto: true, pid: rj.id, how: 'approved', why: 'your remembered rule: ' + ruleText(r), rule: r.id, cands: [] };
   /* everything else: a question */
   var why = hits.length > 1 ? 'the numbers of ' + hits.length + ' jobs are on it' : inv && inv.why ? inv.why : 'no job number, PO, invoice number or remembered rule on it';
-  return { auto: false, pid: '', how: '', why: why, cands: candidates(item, Object.assign({}, ctx, { idx: X }), hits) };
+  return { auto: false, pid: '', how: hits.length > 1 ? 'po-several' : '', why: why, cands: candidates(item, Object.assign({}, ctx, { idx: X }), hits) };
 }
 /* patch INVJOB2: the PO's job vs the street address on the item — '' when they agree (or no other job's street is on it) */
 function poVsAddr(text, hit, X){
@@ -3483,6 +3511,10 @@ else if (root) root._gcMatchOk = API;
 <script id="gc-patch-billmatch">
 /* netlify/functions/_lib/billmatch.js — patch BILLMATCH (owner 11/24: "bills or invoices need po or address or customer name to
    match expense" · "abc bills have address or pos to match invoices and expenses per job").
+
+   patch QBJOB (owner 12/28): a street address of exactly ONE job, a claim number and the job picked on the line are certain again, and a
+   text that names another street / place / town is never this job (see WHAT THE TEXT ITSELF SAYS below); this replaces the part of the
+   next paragraph about addresses. The customer's name alone still never decides.
 
    patch MATCHOK (owner 12/8: "no guessing to match"): ok() is now the ONE certain-match rule (_lib/matchok.js): a bill is placed by
    itself only by its PO / the job's number, or a rule the office approved. A street address or the customer's name (and a one-letter
@@ -3622,6 +3654,303 @@ function custHit(text, rec, p){
   return '';
 }
 
+/* ════ WHAT THE TEXT ITSELF SAYS ABOUT ITS PLACE (patch QBJOB, owner 12/28: imported customer invoices sat on the wrong job because
+   only the customer's name decided, though the memo named another address) ════
+   find(rec, jobs)     → the job the text names: a claim number, a street address of exactly one job, or the job picked on the
+                         line ("Customer:Job" / a project). certain only when ONE job fits all of them and nothing contradicts it.
+   contra(rec, job)    → why this can not be the record's job ('' = nothing against it): another claim #, street, place or town.
+   support(rec, job)   → what in the text speaks for this job ('' = only the customer's name, or nothing).
+   review(rec, jobs)   → a row for "Invoices that look like they are on the wrong job", or null.
+   Read: the memo, the description, the line texts and the line's customer / job / class. Never the vendor's own name or address,
+   never the full text of a scanned paper (that carries letterheads), never our own office. A spelling that is close is a hint only. */
+var DIRS = { n: 'n', s: 's', e: 'e', w: 'w', ne: 'ne', nw: 'nw', se: 'se', sw: 'sw', north: 'n', south: 's', east: 'e', west: 'w' };
+var SUFN = { street: 'st', road: 'rd', drive: 'dr', lane: 'ln', cove: 'cv', avenue: 'ave', av: 'ave', boulevard: 'blvd', court: 'ct', circle: 'cir', place: 'pl', parkway: 'pkwy', trail: 'trl', terrace: 'ter', highway: 'hwy', square: 'sq', point: 'pt', crossing: 'xing', crescent: 'cres', plaza: 'plz', bend: 'bnd', hill: 'hl', hollow: 'holw' };
+var ROADW = /^(rd|road|street|ave|avenue|blvd|boulevard|ln|lane|cv|cove|pkwy|parkway|pike|hwy|highway|dr)$/;
+var WORKW = /^(a|an|and|or|the|of|to|for|in|on|at|from|with|per|by|is|was|are|this|that|new|old|our|your|their|his|her|its|all|both|each|every|same|other|another|second|first|third|main|extra|add|added|additional|remove|removed|removal|replace|replaced|replacement|repair|repairs|repaired|repairing|install|installed|installation|paint|painted|painting|clean|cleaning|cleaned|wash|washing|pressure|service|services|call|demo|demolition|haul|hauling|build|built|work|job|project|site|location|store|branch|office|building|unit|suite|ste|apt|apartment|room|floor|house|home|shop|warehouse|front|back|rear|side|left|right|upper|lower|interior|exterior|inside|outside|door|doors|window|windows|wall|walls|roof|roofs|gutter|gutters|shingle|shingles|column|columns|beam|beams|deck|porch|fence|gate|stairs|steps|floors|flooring|tile|tiles|carpet|vinyl|drywall|sheetrock|insulation|concrete|asphalt|gravel|dirt|sand|brick|bricks|block|blocks|stone|wood|birch|pine|metal|steel|glass|plumbing|electrical|hvac|water|fire|flood|mold|damage|leak|leaks|sink|toilet|toilets|bath|bathroom|bathrooms|kitchen|cabinet|cabinets|counter|light|lights|lighting|outlet|outlets|sign|signs|panel|panels|slab|commercial|residential|material|materials|labor|draw|deposit|final|progress|payment|balance|invoice|estimate|contract|change|order|phase|permit|permits|dumpster|equipment|access|private|driveway|parking|lot|story|stories|coat|coats|bed|beds|car|cars|trees|tree|bushes|bush|holes|hole|spots|spot|areas|area|places|locations|stores|buildings|boards|board|studs|trim|posts|post|wide|long|tall|high|deep|x|by|due|total|plus|incl|including|gallon|sqft|heater|trip|charge|framing|ready|make|crew|guys|night|nights|week|month|tn|ms|ar)$/;
+var PLACEW = /^(corporate|corp|leasing|manager|managers|head|home|regional|local|retail|grocery|hardware|convenience|dollar|depot|storage|department|drug|liquor|furniture|current|former|previous|different|separate|multiple|several|various|customer|customers|client|clients|broken|fallen|limb|large|small|big|said|any|one|two|three|downtown|midtown|east|west|north|south|central|bank|gas|station)$/;
+var STATEW = { tn: 'TN', ms: 'MS', ar: 'AR', al: 'AL', ky: 'KY', ga: 'GA', mo: 'MO', la: 'LA', tx: 'TX', fl: 'FL', tennessee: 'TN', mississippi: 'MS', arkansas: 'AR' };
+/* towns of the area and its states; the second list are also everyday words or people's names: they count only written as a place */
+var TOWNS = {}, SOFT = {};
+('memphis|bartlett|germantown|collierville|cordova|arlington|millington|piperton|eads|rossville|somerville|munford|atoka|covington|drummonds|la grange|southaven|olive branch|horn lake|hernando|byhalia|holly springs|nesbit|senatobia|tunica|tupelo|batesville|west memphis|jonesboro|osceola|blytheville|forrest city|wynne|little rock|north little rock|nashville|hendersonville|murfreesboro|brentwood|gallatin|clarksville|mount juliet|smyrna|chattanooga|knoxville|dyersburg|union city|brownsville|humboldt|corinth|new albany|pontotoc|booneville|starkville|clarksdale|fayetteville|hot springs|pine bluff|birmingham|huntsville|atlanta|louisville|paducah|johnson city|kingsport|cookeville|hattiesburg|gulfport|biloxi').split('|').forEach(function(t){ TOWNS[t] = 1; });
+('franklin|jackson|martin|marion|walls|paris|milan|mason|oxford|lebanon|columbia|savannah|cleveland|moscow|brighton|oakland|lakeland|ripley|conway|greenwood|greenville|spring hill|grenada|bolivar|selmer|henderson|lexington|camden|dickson|manchester|athens|bristol|dover|clinton|madison|meridian|greeneville|tipton').split('|').forEach(function(t){ SOFT[t] = 1; });
+var METRO = /^(memphis|bartlett|germantown|collierville|cordova|arlington|millington|lakeland|eads|southaven|olive branch|horn lake|hernando|walls|nesbit|oakland|piperton)$/;   /* the mail town of one street is often written either way here */
+var MAILT = /^(memphis|bartlett|cordova)$/;
+var PIPE = /^(lead|new lead|prospect|bid|bids|bidding|pre[ _-]?bid|estimate|estimates|estimated|estimating|quote|quoted|quoting|proposal|proposed|submitted|follow[ _-]?up|opportunity|pipeline)$/i;
+var DEADJ = /^(lost|dead|cancell?ed|declined|rejected|deleted|void|archived|merged)$/i;
+function isPipe(p){ return !!p && PIPE.test(s(p.status)); }
+function deadJob(p){ return !p || p.deleted === true || p._deleted === true || p.archived === true || !!s(p.mergedInto) || DEADJ.test(s(p.status)); }
+function isIncome(r){ return !!r && typeof r === 'object' && (/^(client|customer|client-review|income)$/i.test(s(r.type)) || r.side === 'income' || (!s(r.type) && /^(client|invoice)$/i.test(s(r.kind))) || (!s(r.type) && !!s(r.client) && !s(r.sub || r.vendor || r.payee))); }
+/* a store purchase / card charge prints the STORE's street and town: its place never counts against a job, nor decides one */
+function isBuy(r){ return !!r && typeof r === 'object' && !isIncome(r) && /^(expense|refund|check|card|receipt|charge)$/i.test(s(r.qbKind) || s(r.kind) || s(r.type)); }
+/* customer invoices, bills and everything the accounting import made; other money (cards, receipts, statement lines) keeps its own rule */
+function applies(r){ return !!r && typeof r === 'object' && (isIncome(r) || /^(sub|supplier|bill)$/i.test(s(r.type) || s(r.kind)) || fromQB(r)); }
+function isAcctJob(p){ return !!p && p.acctJob === true; }
+function cap(t){ return s(t).replace(/\b[a-z]/g, function(c){ return c.toUpperCase(); }).replace(/\b(Ne|Nw|Se|Sw)\b/g, function(c){ return c.toUpperCase(); }); }
+function esc4re(t){ return t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+/* a name is not a place: "Franklin Demo Bank" on a line does not say the work is in Franklin */
+function dropNames(text, names){
+  names.forEach(function(n){ n = s(n); if (n.length < 4) return; var w = n.split(/[^A-Za-z0-9]+/).filter(Boolean).map(esc4re); if (w.length) try { text = text.replace(new RegExp('\\b' + w.join('[^A-Za-z0-9]+') + '\\b', 'gi'), ' | '); } catch (e) {} });
+  return text;
+}
+/* a text → its words, '|' where a comma / a dash / a line ends a thought, 'at' for "@" */
+function toks(text){
+  var t = s(text).replace(/&amp;/gi, '&').toLowerCase().replace(/['‘’`"]/g, '').replace(/(\d)\s*x\s*(\d)/g, '$1by$2').replace(/@/g, ' at ')
+    .replace(/[,;:()\[\]\n\r|\/•]+|\s[-–—]+\s|[–—]/g, ' | ')
+    .replace(/([a-z0-9]+)\.(?=\s|$)/g, function(m, w){ return w.length <= 2 || SUF.test(w) || /^(mt|ste|apt|bldg|hwy|co)$/.test(w) ? w + ' ' : w + ' | '; });
+  return t.split(' ').map(function(w){ return w === '|' ? w : w.replace(/[^a-z0-9]+/g, ' ').trim(); }).join(' ').split(/\s+/).filter(Boolean);
+}
+function sufAhead(w, j){ return (SUF.test(w[j + 1] || '') || (/^[a-z]{3,}$/.test(w[j + 1] || '') && SUF.test(w[j + 2] || ''))); }
+function townAt(w, i, extra){   /* the longest town that starts at word i → { t, n } */
+  for (var n = 3; n >= 1; n--) { var a = w.slice(i, i + n); if (a.length < n || a.indexOf('|') >= 0) continue; if (a[0] === 'mt') a[0] = 'mount'; var t = a.join(' '); if (TOWNS[t] || SOFT[t] || (extra && extra[t])) return { t: t, n: n, soft: !!SOFT[t] && !TOWNS[t] }; }
+  return null;
+}
+/* the places in a text: streets (house # + street), roads named without a number, towns, "… store / branch / location" */
+function placesIn(text, opt){
+  opt = opt || {};
+  var w = toks(opt.addr ? text : noNums(text)), used = {}, X = { streets: [], roads: [], towns: [], spots: [] }, i, j;
+  for (i = 0; i < w.length - 1; i++) {
+    var m = /^(\d{1,6})[a-z]?$/.exec(w[i]); if (!m || used[i]) continue;
+    var words = [], dir = '', mt = false, suf = '', sufw = '', x = '', stop = '', big = m[1].length >= 3 || i === 0 || /^(at|address|\|)$/.test(w[i - 1]);
+    for (j = i + 1; j < w.length && words.length < 4; j++) {
+      x = w[j];
+      if (x === '|') { stop = 'end'; break; }
+      if (/^\d+$/.test(x)) { if (/^(highway|hwy)$/.test(w[j - 1])) { words.push('hwy', x); suf = 'hwy'; j++; } break; }
+      if (/^\d+(st|nd|rd|th)$/.test(x)) { words.push(x); continue; }
+      if (DIRS[x] && j + 1 < w.length && w[j + 1] !== '|') { dir = dir || DIRS[x]; continue; }
+      if (/^(mt|mount|saint)$/.test(x) || (x === 'st' && !words.length)) { mt = true; continue; }
+      if (/^(us|state|county)$/.test(x) && /^(highway|hwy)$/.test(w[j + 1] || '')) continue;
+      if (SUF.test(x) && (words.length || mt) && !SUF.test(w[j + 1] || '')) { suf = SUFN[x] || x; sufw = x; j++; break; }
+      if (/^(highway|hwy)$/.test(x)) continue;
+      if (MEASURE.test(x) || (WORKW.test(x) && !((big || (m[1].length >= 2 && ROADW.test(w[j + 1] || '') || (m[1].length >= 2 && w[j + 1] === 'st'))) && x.length > 2 && !/^(and|for|the|with|from)$/.test(x) && !words.some(function(z){ return WORKW.test(z); }) && (sufAhead(w, j) || (!words.length && (opt.addr || !!dir)))))) { stop = 'word'; break; }
+      if (words.length && townAt(w, j, opt.towns) && !(SUF.test(w[j + 1] || ''))) { stop = 'town'; break; }
+      words.push(x);
+    }
+    if (!words.length) continue;
+    if (j >= w.length) stop = 'end';
+    var year = /^(19|20)\d\d$/.test(w[i]), cue = i === 0 || /^(at|address|near)$/.test(w[i - 1]) || (w[i - 1] === '|' && opt.addr);
+    if (suf && DIRS[w[j]] && !dir) { dir = DIRS[w[j]]; j++; }
+    var st = { n: m[1], w: words, aw: sufw ? words.concat(sufw) : words, dir: dir, suf: suf, mt: mt, year: year, raw: w.slice(i, j).join(' '), at: i, to: j };
+    st.full = !!suf && m[1].length >= 2 || (!!suf && cue);
+    st.loose = !st.full && m[1].length >= 2 && (i > 0 && /^(at|address)$/.test(w[i - 1]));   /* "@ 4924 maple": a street named without its Rd / St */
+    st.exactish = st.full || st.loose || mt || !!dir || words.length >= 2 || stop === 'end' || stop === 'town' || opt.addr;
+    X.streets.push(st);
+    if (st.full || st.loose || opt.addr) for (var u = i; u < j; u++) used[u] = 1;
+  }
+  for (i = 0; i < w.length; i++) {
+    if (used[i] || w[i] === '|') continue;
+    /* a town */
+    var tn = townAt(w, i, opt.towns);
+    if (tn) {
+      var nx = w[i + tn.n] || '', pv = w[i - 1] || '|', stt = STATEW[nx] || (nx === '|' && STATEW[w[i + tn.n + 1]]) || '';
+      var road = SUF.test(nx) || (!stt && townAt(w, i + tn.n, opt.towns) && SUF.test(w[i + tn.n + townAt(w, i + tn.n, opt.towns).n] || ''));
+      if (road && !stt) { for (j = i; j < i + tn.n; j++) used[j] = 2; i += tn.n - 1; }
+      else if (!tn.soft || opt.addr || stt || (/^(in|at)$/.test(pv) && tn.t !== 'walls') || used[i - 1] || (/^(store|branch|location|office)$/.test(nx) && tn.t !== 'walls') || (opt.name && pv === '|' && (nx === '|' || !nx))) {
+        if (X.towns.indexOf(tn.t) < 0) X.towns.push(tn.t); for (j = i; j < i + tn.n; j++) used[j] = 1; i += tn.n - 1; continue;
+      }
+    } else if (/^[a-z]{3,}$/.test(w[i]) && !WORKW.test(w[i]) && !SUF.test(w[i]) && (w[i + 1] === '|' || /^[a-z]{3,}$/.test(w[i + 1] || ''))) {   /* "Somewhere, TN 38000" — a town we do not know yet */
+      var k = i; while (k - i < 3 && /^[a-z]{3,}$/.test(w[k] || '') && !WORKW.test(w[k])) k++;
+      var a2 = w[k] === '|' ? k + 1 : k; if (w[k] === '|' && /^(tn|ms|ar)$/.test(w[a2] || '') && (/^\d{5}$/.test(w[a2 + 1] || '') || a2 + 1 >= w.length || w[a2 + 1] === '|') && (used[i - 1] || i === 0 || w[i - 1] === '|')) { var t2 = w.slice(i, k).join(' '); if (X.towns.indexOf(t2) < 0) X.towns.push(t2); for (j = i; j < k; j++) used[j] = 1; i = k; continue; }
+    }
+  }
+  for (i = 1; i < w.length; i++) {
+    /* "@ sample rd location": a road without a house number */
+    if (ROADW.test(w[i]) && !used[i]) {
+      var b = [], q = i - 1; while (q >= 0 && b.length < 2 && used[q] !== 1 && w[q] !== '|' && !/\d/.test(w[q]) && (!WORKW.test(w[q])) && w[q].length >= 3 && !DIRS[w[q]]) { b.unshift(w[q]); q--; }
+      if (b.length && (w[i] !== 'dr' || /^(at|on|in)$/.test(w[q] || ''))) X.roads.push({ w: b, last: b[b.length - 1], raw: b.join(' ') + ' ' + w[i] });
+    }
+    /* "at the Riverside branch", "Oak Hill store" */
+    if (/^(store|branch|location)$/.test(w[i]) && !used[i - 1]) {
+      var c2 = [], r = i - 1; while (r >= 0 && c2.length < 3 && w[r] !== '|' && !used[r] && !/\d/.test(w[r]) && !WORKW.test(w[r]) && !PLACEW.test(w[r]) && !SUF.test(w[r]) || (r >= 0 && w[r] === 'mt')) { c2.unshift(w[r]); r--; if (c2.length > 3) break; }
+      var cue2 = /^(at|in)$/.test(w[r] || '') || (w[r] === 'the' && /^(at|in)$/.test(w[r - 1] || '')) || c2[0] === 'mt' || c2[0] === 'mount';
+      var sw = c2.filter(function(z){ return z !== 'mt' && z !== 'mount' && z.length >= 3; });
+      if (cue2 && sw.length) X.spots.push({ w: sw, raw: c2.join(' ') + ' ' + w[i] });
+    }
+  }
+  return X;
+}
+/* two streets: 'same' · 'near' (a hint: one letter, another Rd / St, another direction) · '' */
+function sameSt(a, b){
+  if (a.n !== b.n) return '';
+  var m = Math.min(a.w.length, b.w.length), eq = m > 0; for (var i = 0; i < m; i++) if (a.w[i] !== b.w[i]) eq = false;
+  if (!eq) { var A = a.aw || a.w, B = b.aw || b.w, S0 = A.length <= B.length ? A : B, G0 = S0 === A ? B : A; if (S0.length >= 2 && S0.every(function(z, k){ return z === G0[k]; })) return 'same'; }   /* "310 Oak Hollow" = "310 Oak Hollow Rd" */
+  if (eq) {
+    if (a.w.length !== b.w.length && a.suf && b.suf) return 'near';
+    if (a.suf && b.suf && a.suf !== b.suf) return 'near';
+    if (a.dir && b.dir && a.dir !== b.dir) return 'near';
+    return a.exactish || a.suf ? 'same' : 'near';
+  }
+  if (a.w.some(function(x){ return b.w.some(function(y){ return near(x, y); }); }) || near(a.w.join(''), b.w.join(''))) return 'near';
+  return '';
+}
+function stTxt(x){ return cap(x.raw); }
+/* one job, read once */
+function jobView(p){
+  if (!p || typeof p !== 'object') return null;
+  var a = s(p.address || p.jobAddress || p.siteAddress || p.addr || (p.location && p.location.address)), c = custName(p);
+  var sig = [a, p.city, p.name, c, p.qbClient, p.status, p.acctJob, p.claimNumber, p.claimNo, p.autoPO, p.po].join('\u0001'), v = p.__qbj; if (v && v.sig === sig) return v;
+  var A = placesIn(a, { addr: true }), nameT = dropNames(s(p.name), [c, s(p.qbClient)]), N = placesIn(nameT, { name: true }), parts = a.split(',').map(s);
+  var towns = A.towns.slice(); if (s(p.city)) { var ct = nk(s(p.city)); if (ct && towns.indexOf(ct) < 0) towns.push(ct); }
+  if (!towns.length && parts.length >= 3 && /^[A-Za-z][A-Za-z .]{2,30}$/.test(parts[parts.length - 2])) towns.push(nk(parts[parts.length - 2]));
+  N.towns.forEach(function(t){ if (towns.indexOf(t) < 0) towns.push(t); });
+  v = { sig: sig, p: p, id: s(p.id), name: s(p.name), nameN: nk(p.name), custN: nk(c), qbN: nk(p.qbClient), streets: A.streets.concat(N.streets.filter(function(x){ return x.full || /^\s*\d/.test(s(p.name)) || /\(\s*\d/.test(s(p.name)); })), towns: towns,
+    words: ' ' + nk(a + ' ' + s(p.name)) + ' ', nameW: nk(nameT).split(' ').filter(function(x){ return x.length >= 4 && !WORKW.test(x) && !PLACEW.test(x) && !SUF.test(x) && !/^\d+$/.test(x) && !TOWNS[x]; }),
+    claims: [p.claimNumber, p.claimNo, p.claim].map(function(z){ return typeof z === 'object' ? '' : poN(z); }).filter(function(z){ return z.length >= 5 && /\d{4}/.test(z); }), pos: jobPOs(p), pipe: isPipe(p), dead: deadJob(p), acct: isAcctJob(p) };
+  try { Object.defineProperty(p, '__qbj', { value: v, enumerable: false, configurable: true, writable: true }); } catch (e) {}
+  return v;
+}
+function jobsNow(opt){ var o = Array.isArray(opt) ? opt : opt && (opt.jobs || opt.projects); if (Array.isArray(o)) return o; var c = root && root._crm; return c && Array.isArray(c.projects) ? c.projects : null; }
+var VC = { src: null, n: -1, at: 0, L: [], T: {} };
+function views(jobs){
+  if (VC.src === jobs && VC.n === jobs.length && Date.now() - VC.at < 2000) return VC;
+  var L = [], T = {}; jobs.forEach(function(p){ if (!p || p.id == null) return; var v = jobView(p); if (!v) return; L.push(v); if (!v.dead) v.towns.forEach(function(t){ if (/^[a-z]{4,}( [a-z]+){0,2}$/.test(t) && !SOFT[t] && !WORKW.test(t)) T[t] = 1; }); });
+  VC = { src: jobs, n: jobs.length, at: Date.now(), L: L, T: T }; return VC;
+}
+/* the record's own words */
+function descTail(d){ d = s(d); var i = d.indexOf(' — '); if (/^(Sub Invoice:\s*)?(QuickBooks|Imported|Accounting)\b/i.test(d)) return i >= 0 ? d.slice(i + 3) : ''; return d; }
+function wordsOf(rec){
+  if (rec == null) return { text: '', line: [] };
+  if (typeof rec === 'string') return { text: rec, line: [], name: '' };
+  var P = [], J = [], add = function(v){ if (v != null && typeof v !== 'object' && s(v) && P.indexOf(s(v)) < 0) P.push(s(v).slice(0, 2000)); }, lj = function(v){ v = s(v); if (v && J.indexOf(v) < 0) J.push(v); };
+  add(rec.qbMemo); add(rec.memo); add(descTail(rec.desc)); add(descTail(rec.description)); add(rec.words); add(rec.jobAddress); add(rec.siteAddress); add(rec.shipTo); add(rec.deliverTo);
+  [rec.lines, rec.qbLines].forEach(function(L){ if (Array.isArray(L)) L.slice(0, 60).forEach(function(l){ if (!l || typeof l !== 'object') return; add(l.desc); add(l.description); add(l.memo); lj(l.customer); lj(l.cust); lj(l.cls); lj(l.klass); }); });
+  lj(rec.qbCust); lj(rec.cust); lj(rec.qbProject); lj(rec.qbJob); lj(rec.qbClass); lj(rec.klass);
+  var who = [rec.sub, rec.vendor, rec.payee, rec.vendorName, rec.supplier, rec.client, rec.customer, rec.clientName].concat(J.map(function(x){ return x.split(':')[0]; })).filter(function(x){ return x && typeof x !== 'object'; });
+  J.forEach(function(x){ if (x.indexOf(':') > 0) P.push(x.split(':').slice(1).join(' | ')); else if (/^\s*\d{2,6}\s+[a-z]/i.test(x)) P.push(x); });
+  return { text: dropNames(P.join(' \n '), who.filter(function(x){ return !/^\s*\d/.test(x); })), raw: P, line: J };
+}
+var OURSC = null;
+function oursSt(){ if (OURSC) return OURSC; var L = null; try { var JM = root && root._gcJobMatch; if (!JM && typeof require === 'function') JM = require('./jobmatch.js'); L = JM && JM.OURS; } catch (e) {} if (!L) return []; OURSC = L.reduce(function(a, x){ return a.concat(placesIn(x, { addr: true }).streets); }, []); return OURSC; }
+/* everything the record's text says about its place */
+function says(rec, V){
+  var W0 = wordsOf(rec), txt = W0.text, claims = [], m, re = /\bclaim\b\s*(?:#|no\.?|number|num)?\s*[:#]?\s*([a-z0-9-]*\d[a-z0-9-]{4,})/gi;
+  while ((m = re.exec(txt))) { var c = poN(m[1]); if (c.length >= 5 && claims.indexOf(c) < 0) claims.push(c); }
+  var rest = txt.replace(re, ' | '), big = (rest.toUpperCase().match(/[A-Z0-9][A-Z0-9-]{5,}/g) || []).map(poN).filter(function(x){ return (x.match(/\d/g) || []).length >= 5; });
+  var P = placesIn(rest, { towns: V && V.T }), ours = oursSt();
+  P.streets = P.streets.filter(function(x){ return !ours.some(function(o){ return sameSt(x, o) === 'same'; }); });
+  if (isBuy(rec)) { P.towns = []; P.roads = []; P.spots = []; P.streets = P.streets.filter(function(x){ return V && V.L && V.L.some(function(v){ return !v.dead && v.streets.some(function(y){ return sameSt(x, y); }); }); }); }
+  return { buy: isBuy(rec), text: txt, raw: W0.raw || [txt], line: W0.line, claims: claims, big: big, P: P, named: P.streets.filter(function(x){ return (x.full || x.loose) && !x.year; }) };
+}
+function hitIn(S, v){ var r = ''; S.P.streets.some(function(x){ return v.streets.some(function(y){ var h = sameSt(x, y); if (h === 'same') { r = 'same'; return true; } if (h) r = 'near'; return false; }); }); return r; }
+function claimHit(S, v){ return v.claims.filter(function(c){ return S.claims.indexOf(c) >= 0 || S.big.indexOf(c) >= 0; })[0] || ''; }
+/* the job picked on the line: "Customer:Job" (its last part), or a project whose name is exactly one job's name — never a bare customer */
+function lineHits(S, L){
+  var out = [];
+  S.line.forEach(function(x){
+    var parts = x.split(':').map(nk).filter(Boolean), last = parts[parts.length - 1], cu = parts.length > 1 ? parts[0] : ''; if (!last || last.length < 4) return;
+    if (!cu && L.some(function(v){ return v.custN === last || v.qbN === last; })) return;
+    var h = L.filter(function(v){ return v.nameN && (v.nameN === last || nk(v.p.qbJob) === last); });
+    if (cu && h.length) h = h.filter(function(v){ return !v.custN || sameCust(v.custN, cu) || (v.qbN && sameCust(v.qbN, cu)); });
+    h.forEach(function(v){ if (out.indexOf(v) < 0) out.push(v); });
+  });
+  return out;
+}
+function sameCust(a, b){ a = custToks(a); b = custToks(b); if (!a.length || !b.length) return false; var S0 = a.length <= b.length ? a : b, G = S0 === a ? b : a; return S0.every(function(x){ return G.some(function(y){ return near(x, y); }); }) && (S0.length === G.length || S0.length >= 2 || S0[0].length >= 5); }
+function townClash(S, v, stSame){
+  var T = S.P.towns; if (!T.length || !v.towns.length) return '';
+  if (T.some(function(t){ return v.towns.indexOf(t) >= 0 || v.words.indexOf(' ' + t + ' ') >= 0 || (MAILT.test(t) && v.towns.some(function(x){ return MAILT.test(x); })); })) return '';
+  if (stSame && T.some(function(t){ return METRO.test(t); }) && v.towns.some(function(x){ return METRO.test(x); })) return '';
+  return 'its text names ' + cap(T[0]) + ', this job is in ' + cap(v.towns[0]);
+}
+function contraV(S, v, L){
+  var ch = claimHit(S, v), i;
+  if (!ch && S.claims.length) {
+    var oc = L.filter(function(o){ return o !== v && !o.dead && claimHit(S, o); })[0];
+    if (oc) return 'its claim number belongs to ' + oc.name; if (v.claims.length) return 'its text names claim ' + S.claims[0] + ', this job is another claim';
+  }
+  var h = hitIn(S, v);
+  if (h !== 'same' && S.P.streets.length) {
+    for (i = 0; i < L.length; i++) if (L[i] !== v && !L[i].dead && hitIn(S, L[i]) === 'same' && h !== 'near') return 'its text names ' + stTxt(S.P.streets.filter(function(x){ return L[i].streets.some(function(y){ return sameSt(x, y) === 'same'; }); })[0]) + ', the address of ' + L[i].name;
+  }
+  if (v.acct) return '';   /* a running account has work at many addresses */
+  if (!h && S.named.length && v.streets.length) return 'its text names ' + stTxt(S.named[0]) + ', this job is at ' + stTxt(v.streets[0]);
+  if (h !== 'near' && !ch) { var tc = townClash(S, v, h === 'same'); if (tc) return tc; }
+  if (!h && !ch && v.streets.length) {
+    var off = function(x){ return !x.w.some(function(z){ return v.words.indexOf(' ' + z + ' ') >= 0 || v.words.split(' ').some(function(y){ return near(y, z); }); }); };
+    if (S.P.roads.length && S.P.roads.every(function(r){ return off({ w: [r.last] }); })) return 'its text names ' + cap(S.P.roads[0].raw) + ', this job is at ' + stTxt(v.streets[0]);
+    if (!S.P.roads.length && S.P.spots.length && S.P.spots.every(off)) return 'its text names the ' + cap(S.P.spots[0].raw).replace(/ (Store|Branch|Location)$/, function(m0){ return m0.toLowerCase(); }) + ', this job is at ' + stTxt(v.streets[0]);
+  }
+  return '';
+}
+function supportV(S, rec, v){
+  var ch = claimHit(S, v); if (ch) return 'the claim number';
+  if (v.pos.length && poHit(S.text, rec, v.p)) return 'the job number';
+  var qn = poN(rec && (rec.qbNum || rec.invNum)); if (qn && Array.isArray(v.p.qbInvoiceNums) && v.p.qbInvoiceNums.map(poN).indexOf(qn) >= 0) return 'its invoice number';
+  if (hitIn(S, v)) return 'the address';
+  if (lineHits(S, [v]).length) return 'the job on the line';
+  if (S.P.towns.some(function(t){ return v.towns.indexOf(t) >= 0; })) return 'the town';
+  if (S.P.roads.some(function(r){ return v.words.indexOf(' ' + r.last + ' ') >= 0; }) || S.P.spots.some(function(x){ return x.w.some(function(z){ return v.words.indexOf(' ' + z + ' ') >= 0; }); })) return 'the place';
+  var tw = ' ' + nk(S.text) + ' ', nh = v.nameW.filter(function(x){ return tw.indexOf(' ' + x + ' ') >= 0; }); if (nh.length) return 'the job name';
+  return '';
+}
+function placeTxt(S){ var a = S.named[0], t = S.P.towns[0], r = S.P.roads[0], sp = S.P.spots[0], x = a ? stTxt(a) : r ? cap(r.raw) : ''; if (!x && sp) x = cap(sp.raw).replace(/ (Store|Branch|Location)$/, function(m0){ return m0.toLowerCase(); }); if (t && nk(x).indexOf(t) < 0) x = x ? x + ', ' + cap(t) : cap(t); return x; }
+/* the work in a memo, without its address: "18 Demo Ave Nashville, TN 37000 - Window replacement" → "Window replacement" */
+function workOf(S){
+  var out = [];
+  S.raw.some(function(t){
+    t.split(/[,;|\n@]+|\s[-–—]+\s|[–—]|\bat\b/i).forEach(function(x){
+      x = s(x).replace(/^(the|for|on|in|and)\s+/i, '').replace(/[\s.:-]+$/, ''); var P = placesIn(x, { towns: VC.T }), k = nk(x);
+      if (!k || k.length < 3 || /^(tn|ms|ar)?\s*\d{0,5}$/.test(k) || /^claim\b/.test(k) || P.streets.some(function(z){ return z.full || z.year && z.suf; }) || P.towns.concat(S.P.towns).some(function(z){ return !k.replace(z, '').replace(/\b(tn|ms|ar|tennessee|mississippi|arkansas)\b|\b\d{5}\b/g, '').trim(); }) || (P.roads.length && k.split(' ').length <= 3) || /\b(store|branch|location)$/.test(k) && k.split(' ').length <= 4 || /^\d+( [a-z]+){1,2}$/.test(k)) return;
+      if (P.towns.length) x = s(x.replace(new RegExp('\\s*\\b(in|at)?\\s*' + esc4re(P.towns[0]) + '\\s*$', 'i'), '')); if (x && out.indexOf(x) < 0) out.push(x);
+    });
+    return out.length > 0;
+  });
+  var w = out.join(' ').replace(/\s+/g, ' ').trim(); return w ? w.charAt(0).toUpperCase() + w.slice(1, 120) : '';
+}
+function find(rec, opt){
+  var jobs = jobsNow(opt), r = { pid: '', certain: false, how: '', why: '', noJobAt: '', place: '', town: '', work: '', cands: [] }; if (!jobs || rec == null) return r;
+  var V = views(jobs), S = opt && opt.S || says(rec, V), inc = isIncome(rec), L = V.L.filter(function(v){ return !v.dead; });
+  r.place = placeTxt(S); r.town = S.P.towns[0] || ''; r.work = workOf(S);
+  var sets = [], c = L.filter(function(v){ return claimHit(S, v); }); if (c.length) sets.push({ how: 'claim', L: c });
+  var many = false, near0 = [], named0 = [];
+  S.P.streets.forEach(function(x){ var h = L.filter(function(v){ return v.streets.some(function(y){ return sameSt(x, y) === 'same'; }); }); if (h.length) sets.push({ how: 'address', L: h, x: x }); else if ((x.full || x.loose) && !x.year) many = true; if (!h.length) L.forEach(function(v){ if (v.streets.some(function(y){ return sameSt(x, y) === 'near'; })) near0.push(v); else if (!v.streets.length && !(inc && v.pipe) && x.w.join('').length >= 4 && x.w.every(function(z){ return !WORKW.test(z) && (' ' + v.nameN + ' ').indexOf(' ' + z + ' ') >= 0; })) named0.push(v); }); });
+  var lh = lineHits(S, L); if (lh.length) sets.push({ how: 'linejob', L: lh });
+  var add = function(v, why, score, how){ if (!r.cands.some(function(k){ return k.pid === v.id; })) r.cands.push({ pid: v.id, name: v.name, why: why + (v.pipe && inc ? ' (still a pipeline job)' : ''), score: score, how: how }); };
+  var WHY = { claim: 'the claim number', address: 'the address', linejob: 'the job picked on the line' };
+  if (sets.length) {
+    var both = sets.reduce(function(a, x){ return a == null ? x.L.slice() : a.filter(function(v){ return x.L.indexOf(v) >= 0; }); }, null), v = both[0];
+    var bad = both.length === 1 ? contraV(S, v, L) : '';
+    if (both.length === 1 && !bad && !many && !(S.buy && sets.every(function(x){ return x.how === 'address'; })) && !(inc && v.pipe) && !(v.acct && sets.every(function(x){ return x.how !== 'linejob'; }))) { r.pid = v.id; r.certain = true; r.how = sets[0].how; r.why = WHY[sets[0].how] + (sets[0].x ? ' ' + stTxt(sets[0].x) : '') + ' is this job\'s'; }
+    else r.why = both.length === 1 ? (bad || (S.buy ? 'an address on a purchase is a hint only' : inc && v.pipe ? 'the job it names, ' + v.name + ', is still a pipeline job' : many ? 'its text names more than one address' : 'it names the running account')) : both.length ? both.length + ' jobs fit ' + WHY[sets[0].how] : 'its text names two different jobs';
+    sets.forEach(function(x){ x.L.forEach(function(k){ add(k, WHY[x.how] + ' is on it', x.how === 'claim' ? 96 : 95, x.how); }); });
+  }
+  named0.forEach(function(k){ add(k, 'its name names this place (it has no street yet)', 60, 'place'); });
+  near0.forEach(function(k){ add(k, 'an address close to this one is on it', 45, 'address-near'); });
+  if (!r.certain && r.place && !sets.length && !near0.length && !named0.length) { r.noJobAt = r.place; r.why = 'no job is at ' + r.place; }
+  return r;
+}
+function contra(rec, p, opt){ try { var jobs = jobsNow(opt); if (!p || rec == null) return ''; var V = views(jobs || [p]), v = jobView(p); return contraV(says(rec, V), v, V.L); } catch (e) { return ''; } }
+function support(rec, p, opt){ try { var jobs = jobsNow(opt); return p && rec ? supportV(says(rec, views(jobs || [p])), typeof rec === 'object' ? rec : null, jobView(p)) : ''; } catch (e) { return ''; } }
+/* may the machine put this record on this job? '' = yes, else why not (the owner's rules 3 and 4) */
+function blocked(rec, p, opt){ if (!p || !applies(rec)) return ''; if (isIncome(rec) && isPipe(p)) return 'this is still a pipeline job (' + s(p.status) + '): a past or paid invoice does not go on it by itself'; return contra(rec, p, opt); }
+function imported(r){ return !!r && (fromQB(r) || !!s(r.qbNum) && !!s(r.importId)); }
+/* a row for the read-only list, or null: { rec, pid, job, kind: 'place' | 'pipeline' | 'name', why, prop: { pid | acct, name, why }, noJobAt } */
+function review(rec, opt){
+  opt = opt || {}; var jobs = jobsNow(opt); if (!rec || !jobs || !s(rec.pid) || rec.deleted || !imported(rec) || /^(void|voided|deleted|archived|denied|rejected|cancell?ed)$/i.test(s(rec.status)) || s(rec.subInvId)) return null;
+  if (placedByPerson(rec) || /picked by/i.test(s(rec.linkedBy)) || (opt.person && opt.person(rec))) return null;
+  var V = views(jobs), v = null; V.L.some(function(x){ if (x.id === s(rec.pid)) { v = x; return true; } return false; }); if (!v || (v.acct && s(rec.woId))) return null;
+  var S = says(rec, V), inc = isIncome(rec), bad = contraV(S, v, V.L), kind = bad ? 'place' : '', why = bad;
+  if (!kind && inc && v.pipe) { kind = 'pipeline'; why = 'this job is still in the pipeline (' + s(v.p.status) + ')'; }
+  if (!kind && !v.acct && !supportV(S, rec, v) && (inc || /customer/i.test(s(rec.linkedBy) + ' ' + s(rec.matchWhy)))) { kind = 'name'; why = nk(S.text) ? 'only the customer\'s name put it here, its text names nothing of this job' : 'only the customer\'s name put it here, it has no memo'; }
+  if (!kind) return null;
+  var f = find(rec, { jobs: jobs, S: S }), out = { rec: rec, id: s(rec.id), pid: v.id, job: v.name, kind: kind, why: why, place: f.place, town: f.town, work: f.work, noJobAt: '', prop: null, cands: f.cands.filter(function(c){ return c.pid !== v.id; }) };
+  if (f.certain && f.pid !== v.id) out.prop = { pid: f.pid, name: V.L.filter(function(x){ return x.id === f.pid; })[0].name, why: f.why };
+  else if (!f.certain) { out.noJobAt = f.noJobAt; var ac = acctOf(rec, V, v); if (ac && (f.noJobAt || (kind === 'place' && f.place && !f.cands.length))) out.prop = { acct: ac.id, name: ac.name, why: 'This customer has a running account', place: f.place, work: f.work }; }
+  if (kind === 'name' && !out.prop && f.certain) return null;
+  return out;
+}
+/* the customer's running account (the CRM's own marking on the job), when there is exactly one */
+function acctOf(rec, V, cur){
+  var c = nk(rec.client || rec.customer || s(rec.qbCust).split(':')[0] || (cur && cur.custN)); if (!isIncome(rec)) c = nk(s(rec.qbCust).split(':')[0]) || (cur ? cur.custN : ''); if (!c && cur) c = cur.custN;
+  var h = V.L.filter(function(v){ return v.acct && !v.dead && (v.custN && sameCust(v.custN, c) || v.qbN && sameCust(v.qbN, c)); }); return h.length === 1 ? h[0] : null;
+}
+function accountFor(rec, opt){ var jobs = jobsNow(opt); if (!jobs || !rec) return null; var v = acctOf(rec, views(jobs), null); return v ? v.p : null; }
+/* the customer's own live jobs: suggestions only, whatever their number */
+function custJobs(rec, opt){
+  var jobs = jobsNow(opt), c = nk(rec && (rec.client || rec.customer || s(rec.qbCust || rec.cust).split(':')[0])); if (!jobs || !c || NOT_CUST.test(c)) return [];
+  var S = says(rec, views(jobs)), L = VC.L; return L.filter(function(v){ return !v.dead && ((v.custN && sameCust(v.custN, c)) || (v.qbN && sameCust(v.qbN, c))); }).map(function(v){ var bad = contraV(S, v, L); return { pid: v.id, name: v.name, why: bad ? 'the same customer, but ' + bad : 'the same customer' + (v.pipe ? ' (still a pipeline job)' : ''), score: bad ? 20 : v.pipe ? 30 : 40, how: 'customer' }; }).sort(function(a, b){ return b.score - a.score; });
+}
+var PLACE = { find: find, contra: contra, support: support, blocked: blocked, review: review, applies: applies, placesIn: placesIn, wordsOf: wordsOf, isPipe: isPipe, isIncome: isIncome, imported: imported, accountFor: accountFor, custJobs: custJobs, workOf: function(rec, opt){ return workOf(says(rec, views(jobsNow(opt) || []))); } };
+
 /* ════ THE GATE: which of PO / street address / customer name ties this bill to this job ════
    → { ok, by: ['po' | 'address' | 'customer'], why, vs } — ok false: a person picks (🧾 Match this invoice) */
 function basis(rec, p, opt){
@@ -3643,7 +3972,18 @@ function basis(rec, p, opt){
 /* a rule the office approved ("remember this": vendor + words on it → this job) — _lib/matchok.js */
 function MO(opt){ if (opt && opt.matchOk) return opt.matchOk; if (root && root._gcMatchOk) return root._gcMatchOk; try { return typeof require === 'function' ? require('./matchok.js') : null; } catch (e) { return null; } }
 function ruleOk(rec, p, opt){ try { var M = MO(opt); if (!M || !p) return ''; var r = M.ruleFor(rec, opt && opt.rules); return r && s(r.pid) === s(p.id) ? 'your remembered rule (' + M.ruleText(r) + ')' : ''; } catch (e) { return ''; } }
-function ok(rec, p, opt){ try { return !!(p && basis(rec, p, opt).ok); } catch (e) { return false; } }
+/* patch QBJOB (owner 12/28): beside the PO and an approved rule, a street address of exactly one job, a claim number or the job picked on
+   the line is certain too (when the page's / caller's jobs are known), and a text that names another street, place or town than this
+   job's is never this job, whatever else fits. A past or paid customer invoice never goes on a pipeline job by itself. */
+function ok(rec, p, opt){
+  try {
+    if (!p) return false;
+    if (blocked(rec, p, opt)) return false;
+    if (basis(rec, p, opt).ok) return true;
+    if (!applies(rec) || !jobsNow(opt)) return false;
+    var f = find(rec, opt); return f.certain && f.pid === s(p.id);
+  } catch (e) { return false; }
+}
 /* a job a person put the bill on (never moved by a finder) */
 function placedByPerson(r){
   if (!r || !s(r.pid || r.projectId)) return false;
@@ -3652,7 +3992,7 @@ function placedByPerson(r){
     (/^(manual|accounting)$/i.test(s(r.source)) && !r.autoLinked && !r.autoMatched);
 }
 var API = { v: 1, basis: basis, ok: ok, textOf: textOf, jobPOs: jobPOs, poHit: poHit, keysIn: keysIn, streetsIn: streetsIn, jobStreet: jobStreet, addrHit: addrHit, streetVs: streetVs,
-  custHit: custHit, custName: custName, placedByPerson: placedByPerson, nk: nk, poN: poN };
+  custHit: custHit, custName: custName, placedByPerson: placedByPerson, nk: nk, poN: poN, place: PLACE };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 else if (root) root._gcBillMatch = API;
 })(typeof window !== 'undefined' ? window : this);
@@ -114344,6 +114684,7 @@ window._gcJobForInvoice = function(inv, projList){
   if(best.length!==1) return null;                     /* a customer with several jobs, two jobs at one address — ask */
   if(top===1) return null;   /* INVLINK-C1: the customer's name alone is a suggestion, never a link (owner 11/19: A & B's invoices on its first job) */
   /* BILLMATCH: a bill goes on a job by itself only by its PO, street address or customer name — the job name alone: the office picks */
+  if(window._gcBillMatch && window._gcBillMatch.place && window._gcBillMatch.place.blocked(inv, best[0].p)) return null;   /* QBJOB: its text names another place, or the job is still in the pipeline */
   if(window._gcBillMatch && !(/^(client|customer|client-review)$/i.test(String(inv.type||'')) || (!inv.type && inv.client)) && !window._gcBillMatch.ok(inv, best[0].p)) return null;
   return best[0].p;
 };
@@ -134671,6 +135012,8 @@ var QB_FIELDS = {
   num:      ['num','no.','no','number','invoice no','invoice no.','invoice #','invoice number','doc number','ref no.','ref no','ref #','bill no.'],
   name:     ['name','customer','customer name','customer full name','vendor','vendor name','payee','display name','customer/project','client','vendor display name','customer display name','payee name','customer/job'],
   memo:     ['memo/description','memo','description','product/service description','message'],
+  linecust: ['customer','customer:job','customer/job','customer:project','customer/project','customer full name','project','job','billable to'],   /* QBJOB: beside a Vendor / Name column, the line's customer / job */
+  klass:    ['class','class full name','location','location full name'],
   due:      ['due date','due'],
   amount:   ['amount','total','total amount','invoice amount','debit','amount ($)','amount (usd)','total ($)','total (usd)'],
   open:     ['open balance','balance','balance due','open bal','open balance (usd)'],
@@ -134701,12 +135044,15 @@ function csvRows(text){
   var D=window._gcDecodeEnt||String;
   return rows.map(function(r){ return r.map(function(x){ return String(D(String(x))).trim(); }); });
 }
+function lineCustCol(row, map){ if(!map || map.name===undefined) return map; row.forEach(function(h, j){ h=low(h).replace(/\s+/g,' '); if(map.linecust===undefined && j!==map.name && QB_FIELDS.linecust.indexOf(h)>=0) map.linecust=j; if(map.linecust===map.name) delete map.linecust; }); return map; }
 function fieldOf(h){ h=low(h).replace(/\s+/g,' '); for(var f in QB_FIELDS){ if(QB_FIELDS[f].indexOf(h)>=0) return f; } return null; }
 function detect(rows){
   var best=null;
   for(var i=0;i<Math.min(rows.length,15);i++){
     var map={}, hits=0;
     rows[i].forEach(function(h, j){ var f=fieldOf(h); if(f && map[f]===undefined){ map[f]=j; hits++; } });
+    if(map.name!==undefined && QB_FIELDS.linecust.indexOf(low(rows[i][map.name]).replace(/\s+/g,' '))>=0) rows[i].some(function(h, j){ if(j!==map.name && /^(name|vendor|vendor name|payee|payee name|display name|vendor display name)$/.test(low(h).replace(/\s+/g,' '))){ map.linecust=map.name; map.name=j; return true; } return false; });   /* QBJOB: Customer | Vendor */
+    lineCustCol(rows[i], map);
     if(hits>=2 && (!best || hits>best.hits)) best={ row:i, map:map, hits:hits, headers:rows[i] };
   }
   if(!best) return null;
@@ -134754,7 +135100,7 @@ function parseQb(text){
     if(d.kind==='salesbycustomer' && !t) rec.kind='invoice';
     if(d.kind==='billlist') rec.kind=/payment/.test(t)?'billpayment':(/credit/.test(t)?'vendorcredit':(!t && /bill payment/.test(d.title||'')?'billpayment':'bill'));   /* patch STMTPDF · ACCTAUTO-IMP: a Bill Payment List is payments */
     rec.qbType=g('type')||(d.kind==='billlist'?'Bill':'Invoice');
-    rec.date=ymd(g('date'))||qbDate(g('date')); rec.num=g('num').replace(/^#/,''); rec.name=g('name')||curName; rec.memo=g('memo'); rec.due=ymd(g('due'))||qbDate(g('due'));
+    rec.date=ymd(g('date'))||qbDate(g('date')); rec.num=g('num').replace(/^#/,''); rec.name=g('name')||curName; rec.memo=g('memo'); rec.cust=g('linecust')||(rec.name.indexOf(':')>0?rec.name:''); rec.klass=g('klass'); rec.due=ymd(g('due'))||qbDate(g('due'));
     var a=g('amount'); rec.amount=num(a); rec.open = (g('open')!=='' && !(d.kind==='transactions' && /^balance$/i.test(s(d.headers[m.open])))) ? num(g('open')) : null; rec.account=(curAcct && /^split/i.test(s(d.headers[m.account]))) ? curAcct : (g('account')||curAcct); rec.status=g('status');   /* patch STMTPDF: a running Balance is not an open balance; the heading is the account, Split the other side */
     if(!rec.date && !rec.num && !rec.amount) continue;
     if(d.kind==='transactions' && !rec.date && !rec.num) continue;   /* patch ACCTFIX-1: P&L Detail's "Gross Profit" / "Net Income" lines are not invoices */
@@ -134897,6 +135243,20 @@ window._gcQbCsvPlan = async function(text){
   return plan;
 };
 function candText(c){ return (isClientLike(c)||isSubInv(c)) ? ((invNo(c)?'#'+invNo(c)+' ':'')+party(c)+' '+money(amtOf(c))+' '+(invDay(c)||'')+' ('+(c.status||'')+') '+c.id) : (c.name ? (c.name+(c.autoPO?' ['+c.autoPO+']':'')+' '+c.id) : (s(c.desc)+' '+money(amtOf(c))+' '+c.id)); }
+/* QBJOB: what the row says about its job, kept on the record: fills blanks only, never overwrites; with no job yet the matcher looks again */
+function qjKeep(t, r){
+  if(!t || !r) return false; var ch=false, put=function(f, v){ v=s(v); if(v && !s(t[f])){ t[f]=v; ch=true; } };
+  if(!/^(invoice|salesreceipt|bill|expense|check|vendorcredit)$/.test(s(r.kind))) return false;
+  put('qbMemo', r.memo); put('qbCust', r.cust); put('qbClass', r.klass); put('qbKind', r.kind); put('qbNum', r.num);
+  if(!(Array.isArray(t.qbLines) && t.qbLines.length) && (s(r.memo)||s(r.cust)||s(r.klass))){ t.qbLines=[{ desc:s(r.memo).slice(0,300), customer:s(r.cust), cls:s(r.klass), account:s(r.account), amount:num(r.amount) }]; ch=true; }
+  return ch;
+}
+function qjFind(t, r){
+  if(!t || s(t.pid) || t.noAutoLink || t.pidManual || !window._gcQbMatch) return null;
+  var inc=isClientLike(t)&&!isSubInv(t); try { var m=window._gcQbMatch.matchJob({ memo:s(t.qbMemo), cust:s(t.qbCust), klass:s(t.qbClass), name:s(inc?t.client:(t.sub||t.vendor)), side:inc?'income':'cost', kind:s(t.qbKind||r&&r.kind), num:s(t.qbNum||t.invNum), lines:(t.qbLines||[]).map(function(l){ return { memo:l.desc, cust:l.customer, klass:l.cls }; }) }, { projects:projects(), memoMap:{} });
+    var ok=m && m.pid && /^(po|qbnum|jobnum|invnum|invoice|approved|address|claim|linejob)$/.test(m.how), p=ok?projects().find(function(x){ return x && s(x.id)===s(m.pid); }):null; if(!p) return null;
+    t.pid=p.id; t.po=s(p.autoPO||p.po); t.linkedBy='QuickBooks import — '+m.why; t.matchWhy=m.why; delete t.qbNeedsHome; return p; } catch(e){ return null; }
+}
 window._gcQbCsvApply = async function(plan){
   var I=await getList('invs'), E=await getList('expenses'), C=await getList('customers'), V=await getList('vendors'), T=tasksRaw();
   var ch={ invs:false, expenses:false, customers:false, vendors:false, tasks:false }, who=me().name||'';
@@ -134905,13 +135265,16 @@ window._gcQbCsvApply = async function(plan){
   /* patch LCLEAN-Q: the customer's ONE job (the same name, not a loose match) — else no job (the office places it) */
   function histJobFor(name){ var n=nk(name); if(!n) return null; var js=projects().filter(function(p){ return p && !p.deleted && !/^(lost|cancelled|canceled|declined|dead|rejected)$/i.test(s(p.status)) && (nk(p.client||p.customer)===n || nk(p.name)===n); }); return js.length===1 ? js[0] : null; }
   var findIn=function(list, t){ return list.find(function(x){ return x && t && (x.id===t.id); }); };
+  /* QBJOB: a bill on a job carries its one job cost row (the same id the newer import uses, so it is never there twice) */
+  function qjCost(b){ if(!b || !s(b.pid) || !/^(sub|supplier)$/i.test(s(b.type))) return; var x=E.find(function(e){ return e && s(e.subInvId)===s(b.id); }); if(x){ if(!s(x.pid)){ x.pid=b.pid; x.po=b.po||''; x.updatedAt=nowISO(); ch.expenses=true; } return; } var c0=null; try{ c0=window._gcCostRowFor?window._gcCostRowFor(E,b):null; }catch(e){} if(c0){ c0.subInvId=b.id; c0._fromSub=true; ch.expenses=true; return; }
+    var pd=b.paid===true||/^paid$/i.test(s(b.status)); E.push({ id:'EXPQ-'+b.id, pid:b.pid, subInvId:b.id, _fromSub:true, type:'expense', vendor:b.sub, payee:b.sub, desc:'Sub Invoice: '+s(b.desc), po:b.po||'', amt:b.amt, amount:b.amt, category:b.payeeType==='supplier'?'Materials':'Subcontractor', status:pd?'paid':'pending', date:b.date||b.recvDate||'', direction:'out', isIncome:false, source:'quickbooks', qbKey:b.qbKey, qbNum:b.qbNum||b.invNum||'', enteredAt:nowISO() }); ch.expenses=true; }
   function addTodo(row, recId){
     var r=row.rec; if(T.some(function(t){ return t && t.qbKey===r.key; })) return;
     if(HIST && recId){ var _hr=I.find(function(x){ return x && x.id===recId; }); if(_hr && _hr.pid) return; histHome++; }   /* patch LCLEAN-Q: linked to its job → nothing to do; no job → the office places it ("needs a home"), recorded, never sent */
     T.unshift({ id:'TQB'+Date.now().toString(36)+Math.random().toString(36).slice(2,6), kind:'qb_home', qbKey:r.key, cat:'QuickBooks import — needs a home',
       label:(HIST?'📜 History (recorded, not sent) — ':'')+(r.qbType||r.kind)+(r.num?' #'+r.num:'')+' — '+(r.name||'?')+' — '+money(r.amount)+(r.date?' — '+r.date:''),
       note:row.why+(row.candidates&&row.candidates.length?(' · best candidate(s): '+row.candidates.slice(0,3).map(candText).join(' | ')):''),
-      qb:{ kind:r.kind, qbType:r.qbType, num:r.num, name:r.name, amount:r.amount, date:r.date, due:r.due, open:r.open, memo:r.memo }, recordId:recId||'', candidates:(row.candidates||[]).slice(0,5).map(function(c){ return { id:c.id, text:candText(c), job:!!c.autoPO||(c.status!==undefined&&c.client!==undefined&&!c.type) }; }),
+      qb:{ kind:r.kind, qbType:r.qbType, num:r.num, name:r.name, amount:r.amount, date:r.date, due:r.due, open:r.open, memo:r.memo, cust:r.cust, klass:r.klass }, recordId:recId||'', candidates:(row.candidates||[]).slice(0,5).map(function(c){ return { id:c.id, text:candText(c), job:!!c.autoPO||(c.status!==undefined&&c.client!==undefined&&!c.type) }; }),
       addedBy:'QuickBooks import', addedAt:nowISO(), updatedAt:nowISO(), done:false });
     ch.tasks=true;
   }
@@ -134925,6 +135288,7 @@ window._gcQbCsvApply = async function(plan){
     if(row.action==='already' || row.action==='match'){
       if(row.target && (row.target.type!==undefined || row.target.amt!==undefined)){
         var t0=findIn(I,row.target)||findIn(E,row.target);
+        if(t0 && qjKeep(t0, r)){ qjFind(t0, r); t0.updatedAt=nowISO(); if(findIn(I,row.target)){ ch.invs=true; qjCost(t0); } else ch.expenses=true; }   /* QBJOB */
         if(t0 && t0.qbKey!==r.key){ t0.qbKeys=(t0.qbKeys||[]).concat(t0.qbKeys&&t0.qbKeys.indexOf(r.key)>=0?[]:[r.key]); if(findIn(I,row.target)) ch.invs=true; else ch.expenses=true; }
       }
       return;
@@ -134937,6 +135301,7 @@ window._gcQbCsvApply = async function(plan){
       var lst = (row.rec.kind==='customer') ? C : (row.rec.kind==='vendor' ? V : (findIn(I,row.target)?I:E));
       var t=findIn(lst,row.target); if(!t) return;
       Object.keys(row.changes).forEach(function(f){ if(f==='statusNote'){ t.qbNote=row.changes[f]; return; } if(f==='status' && handEntered(t)) return; t[f]=row.changes[f]; });
+      if(lst!==C && lst!==V && qjKeep(t, r)){ qjFind(t, r); if(lst===I) qjCost(t); }   /* QBJOB */
       if(row.rec.kind!=='customer' && row.rec.kind!=='vendor'){ t.qbKeys=(t.qbKeys||[]); if(t.qbKeys.indexOf(r.key)<0) t.qbKeys.push(r.key); }
       t.updatedAt=nowISO();
       ch[lst===I?'invs':lst===E?'expenses':lst===C?'customers':'vendors']=true; return;
@@ -134950,9 +135315,10 @@ window._gcQbCsvApply = async function(plan){
       var rec;
       if(r.kind==='bill'){ var ve=findVendor(r.name)||{}; rec={ id:uid('INV'), type:'sub', pid:'', sub:ve.name||r.name, subId:ve.id||'', invNum:r.num||'', amt:r.amount, desc:'QuickBooks bill'+(r.num?' #'+r.num:'')+(r.memo?' — '+r.memo:''), recvDate:r.date||today(), date:r.date||today(), status:(r.open===0?'paid':'received'), paid:(r.open===0)||undefined, openBalance:r.open!=null?r.open:undefined, source:'quickbooks', qbKey:r.key, by:'QuickBooks import' }; }   /* patch STMTPDF: a Bill List row with no open balance is paid */
       else { var cu=findCustomer(r.name)||{name:r.name}; var paid=r.open===0; rec={ id:uid('INV'), type:'client', pid:'', client:cu.name, invNum:r.num||'', qbNum:r.num||'', amt:r.amount, desc:'QuickBooks invoice'+(r.num?' #'+r.num:'')+(r.memo?' — '+r.memo:''), date:r.date||'', recvDate:r.date||'', dueDate:r.due||'', status:paid?'paid':(r.due&&r.due<today()?'overdue':'sent'), paid:paid||undefined, openBalance:r.open!=null?r.open:undefined, source:'quickbooks', qbKey:r.key, by:'QuickBooks import' }; }
-      histMark(rec);
-      if(HIST && rec.type==='client'){   /* patch LCLEAN-Q: on its job when the customer has one; partial payments kept */
-        var _hj=(window._gcInvLink&&window._gcInvLink.sureJob)?window._gcInvLink.sureJob(rec,projects()):null;/* INVLINK-C3: no job from the customer's name alone */ if(_hj){ rec.pid=_hj.id; rec.po=_hj.autoPO||''; rec.linkedBy='QuickBooks history import (the customer\'s only job)'; } else rec.qbNeedsHome=true;
+      histMark(rec); qjKeep(rec, r);   /* QBJOB */
+      if(qjFind(rec, r)){ if(rec.type!=='client') qjCost(rec); }
+      if(HIST && rec.type==='client' && !rec.pid){   /* patch LCLEAN-Q: on its job when the customer has one; partial payments kept */
+        var _hj=(window._gcInvLink&&window._gcInvLink.sureJob)?window._gcInvLink.sureJob(rec,projects()):null;/* INVLINK-C3: no job from the customer's name alone */ if(_hj){ rec.pid=_hj.id; rec.po=_hj.autoPO||''; rec.linkedBy='QuickBooks history import (its text names this job)'; } else rec.qbNeedsHome=true;
         if(r.open!=null && r.open>0 && r.open<r.amount){ rec.status='partial'; rec.amountPaid=Math.round((r.amount-r.open)*100)/100; }
       }
       I.push(rec); ch.invs=true;
@@ -135069,7 +135435,7 @@ window._gcOpenQbHome = function(taskId){
   async function ensureRecord(extra){
     var I=await getList('invs'), rec=t.recordId ? I.find(function(x){ return x&&x.id===t.recordId; }) : null;
     if(!rec && (isInv||isBill)){
-      rec = isBill ? { id:uid('INV'), type:'sub', pid:'', sub:q.name, invNum:q.num||'', amt:q.amount, desc:'QuickBooks bill'+(q.num?' #'+q.num:''), recvDate:q.date||today(), date:q.date||today(), status:'received', source:'quickbooks', qbKey:t.qbKey, by:'QuickBooks import' }
+      rec = isBill ? { id:uid('INV'), type:'sub', pid:'', sub:q.name, invNum:q.num||'', amt:q.amount, desc:'QuickBooks bill'+(q.num?' #'+q.num:'')+(q.memo?' — '+q.memo:''), qbMemo:s(q.memo), qbCust:s(q.cust), qbClass:s(q.klass), qbKind:'bill', recvDate:q.date||today(), date:q.date||today(), status:'received', source:'quickbooks', qbKey:t.qbKey, by:'QuickBooks import' }
                    : { id:uid('INV'), type:'client', pid:'', client:q.name, invNum:q.num||'', qbNum:q.num||'', amt:q.amount, desc:'QuickBooks invoice'+(q.num?' #'+q.num:'')+(q.memo?' — '+q.memo:''), date:q.date||'', recvDate:q.date||'', dueDate:q.due||'', status:(q.open===0?'paid':'sent'), source:'quickbooks', qbKey:t.qbKey, by:'QuickBooks import' };
       if(!I.some(function(x){ return x && sameInvoice(x, rec); })) I.push(rec); else rec=I.find(function(x){ return x && sameInvoice(x, rec); });
     }
@@ -277597,7 +277963,29 @@ function streetsIn(t){
 /* patch JOBMATCH (owner 12/9: "it should be matching from address pos and dates on invoices"): money out — the one matcher
    (window._gcJobMatch) first: the bill's PO / exact street address → its job; any other answer (a remembered rule, a near PO) whose job the
    bill's own address or PO contradicts → no job, the matcher's candidates first (a person picks) */
+/* __GC_PATCH_QBJOB__ (owner 12/28): what the row itself says about its place decides (its job number, a claim number, a street address of
+   exactly one job, the job picked on the line); a job its text contradicts, a pipeline job for a customer invoice, and the customer's name
+   alone are never an answer — then: no job, and the likely ones as suggestions */
+function placeRec(input){ return { type: input.side === 'income' ? 'client' : 'sub', qbKind: s(input.kind), memo: s(input.memo), words: s(input.desc), qbCust: s(input.cust), qbClass: s(input.klass), client: input.side === 'income' ? s(input.name) : '', sub: input.side === 'income' ? '' : s(input.name), lines: (input.lines || []).map(function(l){ return { desc: s(l.desc), memo: s(l.memo), customer: s(l.cust), cls: s(l.klass) }; }) }; }
 function matchJob(input, ctx){
+  input = input || {}; ctx = ctx || {};
+  var r = matchJobJM(input, ctx), PL = W._gcBillMatch && W._gcBillMatch.place; if (!PL) return r;
+  try {
+    var P = ctx.projects || ctx.qjP || (ctx.qjP = (ctx.jobs || []).map(function(j){ return j.p; })), rec = placeRec(input), f = PL.find(rec, P), J = null, by = {};
+    P.forEach(function(p){ if (p) by[s(p.id)] = p; }); J = r.pid ? by[s(r.pid)] : null;
+    var bad = J ? PL.blocked(rec, J, P) : ''; if (J && !bad && r.how === 'customer') bad = 'only the customer\'s name points to it';
+    if (f.certain && (!r.pid || r.pid === f.pid || !/^(po|qbnum|jobnum|invnum|invoice|approved)$/.test(r.how))) return { pid: f.pid, conf: 98, how: f.how === 'address' && r.how === 'po' && r.pid === f.pid ? 'po' : f.how, why: f.why, place: f.place, work: f.work, cands: r.cands && r.cands.length ? r.cands : [{ pid: f.pid, score: 98, how: f.how, why: f.why, name: s(by[f.pid] && by[f.pid].name) }] };
+    if (f.certain && r.pid && r.pid !== f.pid) bad = bad || f.why + ' (' + s(by[f.pid] && by[f.pid].name) + ')';
+    if (r.pid && !bad) return r;
+    var C = f.cands.slice(), add = function(c){ if (!c || !s(c.pid) || C.some(function(k){ return s(k.pid) === s(c.pid); })) return; var b = by[s(c.pid)] ? PL.blocked(rec, by[s(c.pid)], P) : ''; C.push(b ? Object.assign({}, c, { score: 20, why: s(c.why) + ' — but ' + b }) : c); };
+    if (J) add({ pid: r.pid, name: s(J.name), score: 50, how: r.how, why: s(r.why) });
+    (r.cands || []).forEach(add); if (input.side === 'income') PL.custJobs(rec, P).forEach(add);
+    C.sort(function(a, b){ return b.score - a.score; });
+    var why = bad ? s(r.why) + ' — but ' + bad + ': pick the job' : f.noJobAt ? f.why + ' — make the job from it, or pick one' : f.why || r.why;
+    return Object.assign({}, r, { pid: '', guess: '', noBasis: !!(bad || r.noBasis), conf: C[0] ? Math.min(num(C[0].score), 95) : 0, how: bad ? 'contra' : r.how, why: why, noJobAt: f.noJobAt, place: f.place, work: f.work, cands: C.slice(0, 5) });
+  } catch (e) { return r; }
+}
+function matchJobJM(input, ctx){
   input = input || {}; ctx = ctx || {};
   var JMq = W._gcJobMatch, r = matchJobMO(input, ctx);
   if (!JMq || input.side === 'income') return r;
@@ -277835,7 +278223,7 @@ function decide(row, pid, ctx){
 function plan(parsed, ctx){
   ctx = ctx || {}; var jobs = ctx.jobs || jobIndex(ctx.projects), seen = {};
   var rows = (parsed.recs || []).map(function(rec, i){
-    var mt = matchJob({ memo: rec.memo, desc: rec.desc, lines: rec.lines, cust: rec.cust, klass: rec.klass, name: rec.name, side: rec.side, num: rec.num }, { jobs: jobs, memoMap: ctx.memoMap });
+    var mt = matchJob({ memo: rec.memo, desc: rec.desc, lines: rec.lines, cust: rec.cust, klass: rec.klass, name: rec.name, side: rec.side, num: rec.num, kind: rec.kind }, ctx.qjC || (ctx.qjC = { jobs: jobs, memoMap: ctx.memoMap }));
     var row = { i: i, rec: rec, match: mt, pid: mt.pid };
     if (seen[rec.key]) { Object.assign(row, { action: 'same', becomes: '✓ the same row twice in this file', include: false, quiet: true }); return row; }
     seen[rec.key] = 1;
@@ -278369,7 +278757,7 @@ function descTail(x){ var d = s(x.desc), i = d.indexOf(' — '); return i >= 0 ?
 function isClientRec(x){ return /^(client|customer|client-review)$/i.test(s(x.type)); }
 function recInput(x){
   var tail = descTail(x), q = C.qbNum(x) || {};
-  return { memo: s(x.qbMemo) || tail, desc: s(x.qbMemo) ? tail : '', cust: s(x.qbCust), klass: s(x.qbClass), name: isClientRec(x) ? s(x.client || x.customer) : '', side: isClientRec(x) ? 'income' : 'cost', num: q.num,
+  return { memo: s(x.qbMemo) || tail, desc: s(x.qbMemo) ? tail : '', cust: s(x.qbCust), klass: s(x.qbClass), name: isClientRec(x) ? s(x.client || x.customer) : '', side: isClientRec(x) ? 'income' : 'cost', num: q.num, kind: s(x.qbKind),
     lines: arr(x.qbLines).map(function(l){ return { memo: s(l.desc), cust: s(l.customer), klass: s(l.cls) }; }).concat(arr(x.lines).slice(0, 20).map(function(l){ return { memo: s(l && (l.desc || l.description || l.name)) }; })) };
 }
 function qbRecords(ctx){
@@ -290064,12 +290452,19 @@ function match(inv, projects, opts){
     else if (top.score >= 50 && gap >= 20 && (top.strong || top.why.length >= 2)) level = 'likely';
     else level = 'weak';
   }
-  if (level === 'sure' && !client && !bmOk(inv, top.p)) { level = 'likely'; top.why.push('but no PO / job number of this job on the bill — a person picks'); }   /* BILLMATCH */
+  if (level === 'sure' && !client && !bmOk(inv, top.p, projects)) { level = 'likely'; top.why.push('but no PO / job number of this job on the bill — a person picks'); }   /* BILLMATCH */
   return { level: level, top: top || null, pid: top && level === 'sure' ? top.pid : '', conf: top ? Math.max(0, Math.min(100, top.score)) : 0, list: out.slice(0, 6) };
 }
 /* BILLMATCH (owner 11/24): a bill / expense is placed by itself only by its PO, street address or customer name (window._gcBillMatch) */
-function bmOk(inv, p){ var B = W && W._gcBillMatch; return !B || !p || B.ok(inv, p); }
-function sureJob(inv, projects, opts){ var m = match(inv, projects, opts); return m.level === 'sure' ? m.top.p : null; }
+function bmOk(inv, p, projects){ var B = W && W._gcBillMatch; return !B || !p || B.ok(inv, p, projects); }
+/* QBJOB (owner 12/28): never a job its text contradicts (another street, place, town or claim), never a pipeline job; a claim number, an address of
+   exactly one job or the job picked on the line is sure by itself */
+function sureJob(inv, projects, opts){
+  var m = match(inv, projects, opts), p = m.level === 'sure' ? m.top.p : null, PL = typeof W !== 'undefined' && W && W._gcBillMatch && W._gcBillMatch.place; if (!PL) return p;
+  if (p && PL.blocked(inv, p, projects)) p = null;
+  if (!p) { var f = PL.find(inv, projects); if (f.certain) p = arr(projects).filter(function(x){ return s(x.id) === f.pid && liveJob(x) && !(opts && opts.isDeleted && opts.isDeleted(x.id)); })[0] || null; }
+  return p;
+}
 
 /* ── who placed the current link ── */
 function placedOK(v){ return !v.autoLinked && !/customer's only job/i.test(s(v.linkedBy)); }   /* a QuickBooks invoice whose job did not come from a guess */
@@ -290278,7 +290673,7 @@ function matchPayable(inv, projects, opts){
     var top = m.list[0], next = m.list[1], gap = top ? top.score - (next ? next.score : 0) : 0;
     m.top = top || null; m.conf = top ? Math.min(100, top.score) : 0;
     m.level = !top ? 'none' : (top.strong && top.score >= 90 && gap >= 25) ? 'sure' : (top.score >= 35 && gap >= 15) ? 'likely' : 'weak';
-    if (m.level === 'sure' && !bmOk(inv, top.p)) { m.level = 'likely'; top.why.push('but no PO / job number of this job on the bill — a person picks'); }   /* BILLMATCH */
+    if (m.level === 'sure' && !bmOk(inv, top.p, projects)) { m.level = 'likely'; top.why.push('but no PO / job number of this job on the bill — a person picks'); }   /* BILLMATCH */
     m.pid = m.level === 'sure' ? top.pid : '';
   }
   return m;
@@ -323081,9 +323476,9 @@ var NAV = [['home', '🏠 Home', 'k_home'], ['in', '⬇ Money in', 'k_in'], ['ou
   ['pnl', '💰 Profit & loss', 'k_pnl'], ['w8', '📅 Next 8 weeks', 'k_w8'], ['cf', '📈 Cash forecast', 'k_cf'] /* patch CASHFLOW */, ['bud', '💰 Budgets', 'k_bud'] /* patch BUDGETS */, ['tools', '🧰 Tools', '']];
 var K2NAV = { k_home: 'home', k_in: 'in', k_out: 'out', k_match: 'match', k_jobs: 'jobs', k_pnl: 'pnl', k_w8: 'w8', k_cf: 'cf' /* patch CASHFLOW */, k_bud: 'bud' /* patch BUDGETS */ };
 var NAV2K = {}; NAV.forEach(function(n){ if (n[2]) NAV2K[n[0]] = n[2]; });
-var MOKSUB = { q: 1, done: 1, rules: 1, pnl: 1 };
+var MOKSUB = { q: 1, done: 1, wrong: 1, rules: 1, pnl: 1 };
 /* the filters inside Match: [key, label, needs] */
-var SUBS = [['q', 'Questions', 'mok'], ['done', 'Filed by the CRM', 'mok'], ['auto', 'Upload review (auto-matched)', 'as'], ['old', 'Upload rows (old list)', 'as'],
+var SUBS = [['q', 'Questions', 'mok'], ['done', 'Filed by the CRM', 'mok'], ['wrong', 'Wrong job?', 'mok'], ['auto', 'Upload review (auto-matched)', 'as'], ['old', 'Upload rows (old list)', 'as'],
   ['classic', 'Duplicates & approvals', ''], ['rules', 'Rules', 'mok'], ['pnl', 'P&L check', 'mok']];
 /* Tools: [section, [[label, data-acu-do, title]…]] — each shows only when what it opens is there for this person */
 var TOOLS = [
@@ -323511,7 +323906,7 @@ var HIGH = 70;
 /* patch MATCHOK (owner 12/8: "no guessing to match"): a row is applied by itself only when its job is CERTAIN — its job number / PO,
    an exact QuickBooks invoice #, the invoice it pays, a rule the office approved, or a person's pick. A job name, the customer's only
    job, a learned name → job or a remembered memo waits as a question with that job suggested. A payment: only when it names its invoice. */
-var SURE_HOW = /^(po|qbnum|jobnum|invnum|invoice|approved|picked|manual)$/;
+var SURE_HOW = /^(po|qbnum|jobnum|invnum|invoice|approved|picked|manual|address|claim|linejob)$/;   /* QBJOB: + an address of exactly one job, a claim number, the job picked on the line */
 function sure(row){ return !!row.picked || SURE_HOW.test(s(row.match && row.match.how)); }
 function poKey(v){ return s(v).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
 function payNum(row){ var rec = row.rec || {}, t = row.payRow ? row.payRow.rec : row.target; if (!t) return false; var tn = [t.num, t.invNum, t.qbNum].map(poKey).filter(Boolean), ref = poKey(rec.invRef), n = poKey(rec.num); return (!!ref && tn.indexOf(ref) >= 0) || (!!n && tn.indexOf(n) >= 0); }
@@ -326471,6 +326866,9 @@ try { console.log('[GC] 🎯 My work only (patch MYSCOPE) — _gcMyScope.state()
     2. DONE BY THE CRM — what the CRM filed by itself lately (a job number / PO, an exact invoice #, a remembered rule), with the reason;
        ↩ Undo makes it a question again (kept for good: the decisions ledger, patch ACCTSTICK).
     3. RULES — the remembered rules (vendor + words / address on it → job), used how often, Off / Archive (never deleted).
+    5. WRONG JOB? (patch QBJOB, owner 12/28) — "Invoices that look like they are on the wrong job": imported records whose own text names
+       another place than their job, that sit on a pipeline job, or that only the customer's name put there. Read-only: nothing moves by
+       itself; a person presses one row, or ticks some; every move has ↩ Undo; never a job a person picked. Worked out when the tab opens.
     4. P&L CHECK — what makes the P&L uncertain now, per company (QuickBooks class) and in total; "P&L is clean" when all zero.
   The rule itself: netlify/functions/_lib/matchok.js (window._gcMatchOk). Records: gc_kv gc_match_rules (rules + settings) · gc_match_log
   (every answer). Writes to the money lists go through the decisions ledger (window._gcDecide) and the lists' own save, so another
@@ -326606,6 +327004,12 @@ function billQ(v, since){
   if (!/^(sub|supplier)$/i.test(s(v.type)) || v.deleted || v.archived || v._archived || v.qbJunk || GONE.test(s(v.status)) || s(v.pid) || overhead(v) || !(amtOf(v) > 0)) return false;
   return v.mqAsk === true || recDay(v) >= since;
 }
+/* patch QBJOB: an imported customer invoice with no job is a question too (it used to sit there without anyone being asked) */
+function PL(){ return W._gcBillMatch && W._gcBillMatch.place || null; }
+function invQ(v, since){
+  if (!/^(client|customer)$/i.test(s(v.type)) || v.deleted || v.archived || v._archived || v._dupOf || v.qbJunk || GONE.test(s(v.status)) || s(v.pid) || overhead(v) || !(amtOf(v) > 0) || !PL() || !PL().imported(v)) return false;
+  return v.mqAsk === true || recDay(v) >= since || day(v.importedAt || v.savedAt) >= since;
+}
 function expQ(e, since){
   if (e.deleted || e.archived || s(e.pid) || overhead(e) || GONE.test(s(e.status)) || /^(payment|mpo|cardpayment|income)$/i.test(s(e.type)) || !amtOf(e)) return false;
   if (s(e.subInvId) || s(e.srcInvId) || s(e._fromInvId)) return false;   /* its bill is the question */
@@ -326616,12 +327020,13 @@ function fileOf(r){
   var ref = s(r.fileRef || r.receiptRef || r.pdfRef || r.ref && /^(gcf|sb|file|stor)/i.test(s(r.ref)) && r.ref), url = s(r.receiptUrl || r.fileUrl || r.pdfUrl);
   return ref || url ? { ref: ref, url: url, name: s(r.fileName) || 'file' } : null;
 }
+function lineJob(r){ var L = [s(r.qbCust)].concat(arr(r.qbLines).map(function(l){ return s(l.customer); })).filter(Boolean); return L.filter(function(x, i){ return L.indexOf(x) === i; }).slice(0, 3).join(' · '); }   /* the customer / job on the line, as imported */
 function recItem(list, r){
-  var bill = list === 'invs';
-  return { id: 'rec:' + list + ':' + s(r.id), src: 'rec', list: list, rid: s(r.id), kind: bill ? 'bill' : cardCharge(r) ? 'card' : 'receipt', vendor: s(r.sub || r.vendor || r.payee || r.merchant) || s(r.desc).slice(0, 40),
-    amount: r2(amtOf(r)), date: recDay(r), memo: [r.desc, r.description, r.memo, r.qbMemo, r.notes].map(s).filter(Boolean).filter(function(x, i, a){ return a.indexOf(x) === i; }).join(' — ').slice(0, 300),
+  var bill = list === 'invs', cl = bill && /^(client|customer)$/i.test(s(r.type));
+  return { id: 'rec:' + list + ':' + s(r.id), src: 'rec', list: list, rid: s(r.id), kind: cl ? 'invoice' : bill ? 'bill' : cardCharge(r) ? 'card' : 'receipt', vendor: (cl ? s(r.client || r.customer) : '') || s(r.sub || r.vendor || r.payee || r.merchant) || s(r.desc).slice(0, 40),
+    amount: r2(amtOf(r)), date: recDay(r), line: lineJob(r), memo: [r.desc, r.description, r.memo, r.qbMemo, r.notes].map(s).filter(Boolean).filter(function(x, i, a){ return a.indexOf(x) === i; }).join(' — ').slice(0, 300),
     address: s(r.jobAddress || r.shipTo || r.siteAddress || (r.read && r.read.jobAddress)), po: s(r.po || r.poRef || (r.read && r.read.po)), invNum: s(r.invNum || r.qbNum),
-    source: fromQB(r) ? 'QuickBooks' : r.mailId || /e-?mail/i.test(s(r.source)) ? 'e-mail' : cardCharge(r) ? 'card statement' : s(r.source) || 'typed in', klass: s(r.qbClass || r.klass),
+    source: fromQB(r) ? 'accounting import' : r.mailId || /e-?mail/i.test(s(r.source)) ? 'e-mail' : cardCharge(r) ? 'card statement' : s(r.source) || 'typed in', klass: s(r.qbClass || r.klass),
     file: fileOf(r), why: r.mqAsk ? 'the CRM\'s automatic match was undone — which job is it?' : '', rec: r, owner: ownerOnly(r), canSplit: !bill };
 }
 function acctItem(n){
@@ -326654,7 +327059,7 @@ function qSig(){
 function questions(force){
   var sig = qSig(); if (!force && QC.list && QC.sig === sig && Date.now() - QC.at < 20000) return QC.list;
   var since = sinceDay(), out = [], owner = isOwner();
-  invoices().forEach(function(v){ if (billQ(v, since)) out.push(recItem('invs', v)); });
+  invoices().forEach(function(v){ if (billQ(v, since) || invQ(v, since)) out.push(recItem('invs', v)); });
   arr(crm().expenses).forEach(function(e){ if (expQ(e, since)) out.push(recItem('expenses', e)); });
   try { if (W._gcAcctSimple && W._gcAcctSimple.needs) arr(W._gcAcctSimple.needs()).forEach(function(n){ out.push(acctItem(n)); }); } catch (e) {}
   moneyNeeds().forEach(function(n){ out.push(moneyItem(n)); });
@@ -326672,12 +327077,22 @@ function ctx(){
   if (!CX.idx || CX.sig !== sig) CX = { sig: sig, p: crm().projects, idx: MO.index(projects()), usual: MO.usualMap(crm().expenses, today()) };
   return CX;
 }
+/* patch QBJOB: what the matcher may read of an item: the bill's / invoice's own memo, its lines and the job on them (never the vendor) */
+function memoTxt(it){ var r = it.src === 'rec' ? it.rec : {}; return s(r.qbMemo) || s(it.memo).replace(/^QuickBooks [a-z ]+(#\S+)?\s*(—\s*)?/i, ''); }   /* as shown on the card */
+function askRec(it){
+  var r = it.src === 'rec' ? it.rec : it.src === 'acct' && it.need ? obj(it.need.rec) : {}, o = { memo: it.memo };
+  if (it.kind === 'invoice') { o.type = 'client'; o.client = it.vendor; } else if (it.kind === 'bill') { o.type = 'sub'; o.sub = it.vendor; }
+  if (it.src === 'rec') ['source', 'qbKey', 'qbcsvKey', 'qbKind', 'qbMemo', 'qbCust', 'qbClass', 'qbLines', 'jobAddress'].forEach(function(k){ if (r[k]) o[k] = r[k]; });
+  if (it.src === 'rec' && o.qbMemo) o.memo = o.qbMemo;
+  if (it.src === 'acct' && o.type) { o.qbCust = s(r.cust); o.qbClass = s(r.klass); o.qbLines = arr(r.lines).map(function(l){ return { desc: s(l.desc) || s(l.memo), customer: s(l.cust), cls: s(l.klass) }; }); }
+  return o;
+}
 function candsFor(it){
   if (it.cands) return it.cands;
   var X = ctx(), extra = [];
   if (it.sug && it.sug.pid) extra.push({ pid: it.sug.pid, why: s(it.sug.why) || 'the importer\'s suggestion', score: 58, how: 'hint' });
   arr(it.top).slice(0, 3).forEach(function(t){ if (t && t.pid) extra.push({ pid: t.pid, why: s(t.why) || 'the reader\'s suggestion', score: Math.min(55, num(t.conf) || 40), how: 'hint' }); });
-  var d = MO.decide({ vendor: it.vendor, memo: it.memo, desc: it.title, address: it.address, po: it.po, text: [it.address, it.memo, it.klass].join(' \n ') }, { idx: X.idx, usual: X.usual, extra: extra });
+  var d = MO.decide(Object.assign(askRec(it), { vendor: it.vendor, desc: it.title, address: it.address, po: it.po, text: [it.address, it.memo, it.klass].join(' \n ') }), { idx: X.idx, usual: X.usual, extra: extra });
   it.decision = d;
   it.cands = d.auto ? [{ pid: d.pid, name: jobLabel(d.pid), why: d.why + ' (the CRM would file it by itself — approve it)', score: 99, how: d.how }] : arr(d.cands);
   return it.cands;
@@ -326767,6 +327182,120 @@ function checked(it){
   return done(it, 'checked', W._gcAcctSimple.confirm(it.nid));
 }
 function realBill(it){ return done(it, 'a real separate bill', W._gcAcctSimple.notStatement(it.need.invId)); }
+/* ════════════════ patch QBJOB: PLACES THE CRM HAS NO JOB FOR, AND INVOICES ON THE WRONG JOB ════════════════ */
+function PM(){ return W._gcAcctJob && W._gcAcctJob.add ? W._gcAcctJob : null; }
+/* what to propose when no job has the place the text names: a small job in the customer's running account, else a new job */
+function proposal(it){
+  candsFor(it); var d = it.decision || {}; if (!d.noJobAt || (it.src !== 'rec' && it.src !== 'acct')) return null;
+  var a = PL() && PL().accountFor ? PL().accountFor(askRec(it), projects()) : null;
+  return { place: d.noJobAt, work: s(d.work), acct: a && PM() ? s(a.id) : '', acctName: a ? s(a.name) : '' };
+}
+/* the small job for one place in a running account: the open one with the same place and work, else a new one (done, no price: nobody guesses one) */
+function smallJob(acctPid, place, work, memo, date){
+  var A = PM(), p = A && (A.proj ? A.proj(acctPid) : proj(acctPid)) || proj(acctPid); if (!A || !p || p.acctJob !== true) return { ok: false, error: 'That job is not a running account any more.' };
+  var title = (s(work) || 'Work at ' + s(place)).slice(0, 120), unit = s(place).slice(0, 160);
+  var ex = arr(p.workOrders).filter(function(w){ return !w.archived && !w.movedTo && MO.nk(w.title) === MO.nk(title) && MO.nk(w.unit) === MO.nk(unit); })[0];
+  if (ex) return { ok: true, id: s(ex.id), wo: ex, made: false };
+  var r = A.add(acctPid, { title: title, unit: unit, what: s(memo).slice(0, 1000), status: 'done', requestedAt: s(date) }); if (!r || r.ok === false) return { ok: false, error: s(r && r.error) || 'The small job could not be made.' };
+  return { ok: true, id: s(r.id), wo: r.wo || {}, made: true };
+}
+/* move one record to a job (or to a small job in an account); its job cost follows; what it was before is kept for ↩ Undo */
+function moveRec(list, rec, to, why){
+  var f = jobFields(to.pid, { matchWhy: 'moved by ' + myName() + (why ? ' — ' + why : ''), linkedBy: 'picked by ' + myName(), autoLinked: undefined, qbNeedsHome: undefined }), sj = null;
+  if (to.acct) { sj = smallJob(to.pid, to.place, to.work, to.memo, recDay(rec)); if (!sj.ok) return Promise.resolve(sj); f.woId = sj.id; f.woTitle = s(sj.wo.title); f.woUnit = s(sj.wo.unit); }
+  else if (s(rec.woId)) { f.woId = undefined; f.woTitle = undefined; f.woUnit = undefined; }
+  var before = {}; Object.keys(f).forEach(function(k){ before[k] = rec[k] === undefined ? null : rec[k]; });
+  var U = { list: list, id: s(rec.id), before: before, exp: [], wo: sj && sj.made ? { pid: to.pid, id: sj.id } : null };
+  return setRec(list, rec.id, f, 'Match & approve: moved to its job').then(function(r){
+    if (r && r.ok === false) { if (U.wo) try { PM().archive(U.wo.pid, U.wo.id); } catch (e) {} return r; }
+    if (list !== 'invs' || !/^(sub|supplier)$/i.test(s(rec.type))) return r;
+    var c = arr(crm().expenses).filter(function(e){ return s(e.subInvId) === s(rec.id) && !e.deleted; })[0]; if (!c) return r;
+    var g = { pid: f.pid, po: f.po, woId: f.woId }, b = {}; Object.keys(g).forEach(function(k){ b[k] = c[k] === undefined ? null : c[k]; }); U.exp.push({ id: s(c.id), before: b });
+    return setRec('expenses', c.id, g, 'Match & approve: its bill moved').then(function(){ return r; });
+  }).then(function(r){
+    if (r && r.ok === false) return r; WC.list = null; QC.list = null; MC = {};
+    return logIt({ item: 'rec:' + list + ':' + s(rec.id), what: to.stay ? 'kept on its job' : 'moved to its job', pid: s(to.pid), from: s(rec.pid), title: recTitle(list, rec), why: s(why), undo: U }).then(function(){ return { ok: true, undo: U }; });
+  });
+}
+function findRec(list, id){ return (list === 'invs' ? invoices() : arr(crm()[list])).filter(function(x){ return s(x.id) === s(id); })[0] || null; }
+function recTitle(list, r){ var n = s(r.invNum || r.qbNum || r.ref), cl = /^(client|customer)$/i.test(s(r.type)); return (cl ? 'Invoice ' : list === 'invs' ? 'Bill ' : 'Cost ') + (n ? '#' + n + ' ' : '') + (cl ? 'to ' : 'from ') + (s(cl ? r.client || r.customer : r.sub || r.vendor || r.payee) || 'someone') + ' · ' + money(amtOf(r)) + (recDay(r) ? ' · ' + recDay(r) : ''); }
+/* the list: worked out when the tab is open (and again only after something changed), never on a timer, never when the page loads */
+var WC = { sig: '', list: null };
+function wrongSig(){ return [invoices().length, arr(crm().expenses).length, projects().length, crm().invs === WC.a && crm().expenses === WC.b && crm().projects === WC.c ? 1 : 0].join('|'); }
+function byPersonLedger(r){ try { var D0 = W._gcDecisions && W._gcDecisions.get('invs', s(r.id)), x = D0 && D0.pid; return !!x && x.src === 'person' && !/undo/i.test(s(x.what)) && s(x.v) === s(r.pid); } catch (e) { return false; } }
+function wrong(force){
+  if (!PL()) return []; if (!force && WC.list && WC.sig === wrongSig()) return WC.list;
+  var P = projects(), out = [], owner = isOwner(), A = !!PM();
+  [['invs', invoices()], ['expenses', arr(crm().expenses)]].forEach(function(L){ L[1].forEach(function(r){
+    if (r.archived || r._archived || r._dupOf || (!owner && ownerOnly(r))) return; var x = PL().review(r, { jobs: P, person: byPersonLedger }); if (!x) return;
+    x.list = L[0]; x.key = L[0] + ':' + x.id; x.memo = s(r.qbMemo) || PL().wordsOf(r).raw.join(' ').slice(0, 300); if (x.prop && x.prop.acct && !A) x.prop = null; out.push(x);
+  }); });
+  var rank = { place: 0, pipeline: 1, name: 2 }; out.sort(function(a, b){ return rank[a.kind] - rank[b.kind] || (b.prop ? 1 : 0) - (a.prop ? 1 : 0) || recDay(b.rec).localeCompare(recDay(a.rec)); });
+  WC = { a: crm().invs, b: crm().expenses, c: crm().projects, sig: '', list: out }; WC.sig = wrongSig(); return out;
+}
+function wrongBy(key){ return wrong().filter(function(x){ return x.key === key; })[0] || null; }
+/* one press on one row: 'ok' takes the proposal · 'pick' another job · 'stay' it is right where it is */
+function wrongDo(key, act, pid){
+  if (!canUse()) return Promise.resolve({ ok: false, error: 'Match & approve is for the office and the owners.' });
+  var x = wrongBy(key), r = x && findRec(x.list, x.id); if (!x || !r || s(r.pid) !== x.pid) return Promise.resolve({ ok: false, error: 'That one changed in the meantime. Look again.' });
+  if (act === 'stay') return moveRec(x.list, r, { pid: x.pid, stay: true }, 'it is right on this job').then(function(q){ return q.ok === false ? q : { ok: true, note: 'It stays on ' + x.job + ' and is not asked about again.' }; });
+  if (act === 'pick') { if (!proj(pid)) return Promise.resolve({ ok: false, error: 'Pick the job.' }); return moveRec(x.list, r, { pid: s(pid) }, 'picked in the wrong-job list').then(function(q){ return q.ok === false ? q : { ok: true, note: 'Moved to ' + jobLabel(pid) + '. ↩ Undo is under "Moved lately".' }; }); }
+  if (!x.prop) return Promise.resolve({ ok: false, error: 'There is no job to move it to yet. Pick one, or make the job.' });
+  if (x.prop.acct) return moveRec(x.list, r, { pid: x.prop.acct, acct: true, place: x.prop.place, work: x.prop.work, memo: x.memo }, x.why).then(function(q){ return q.ok === false ? q : { ok: true, note: 'A small job at ' + x.prop.place + ' is in ' + x.prop.name + ', with this on it. ↩ Undo is under "Moved lately".' }; });
+  return moveRec(x.list, r, { pid: x.prop.pid }, x.prop.why).then(function(q){ return q.ok === false ? q : { ok: true, note: 'Moved to ' + jobLabel(x.prop.pid) + '. ↩ Undo is under "Moved lately".' }; });
+}
+/* the ticked rows, one after the other (a list is saved once per row, so nothing is half done) */
+function wrongMany(keys){
+  var n = 0, bad = ''; return arr(keys.map(function(k){ return { k: k }; })).reduce(function(p, o){ return p.then(function(){ return wrongDo(o.k, 'ok').then(function(r){ if (r && r.ok) n++; else bad = bad || s(r && r.error); }); }); }, Promise.resolve()).then(function(){ return n || !bad ? { ok: true, note: n + ' moved.' + (bad ? ' Not all: ' + bad : ' ↩ Undo is under "Moved lately".') } : { ok: false, error: bad }; });
+}
+function movedLately(){ var since = Date.now() - 30 * 864e5; return Object.keys(S.log).map(function(k){ return S.log[k]; }).filter(function(l){ return l && l.undo && l.undo.id && !l.undone && Date.parse(l.at) >= since; }).sort(function(a, b){ return s(b.at).localeCompare(s(a.at)); }); }
+function undoMove(logId){
+  if (!canUse()) return Promise.resolve({ ok: false, error: 'Match & approve is for the office and the owners.' });
+  var l = S.log[logId], U = l && l.undo; if (!U || l.undone) return Promise.resolve({ ok: false, error: 'Nothing to undo.' });
+  var r = findRec(U.list, U.id); if (!r) return Promise.resolve({ ok: false, error: 'That record is not in the CRM any more.' });
+  if (s(r.pid) !== s(l.pid)) return Promise.resolve({ ok: false, error: 'It was moved again since. Move it from where it is now.' });
+  var back = function(b){ var o = {}; Object.keys(b).forEach(function(k){ o[k] = b[k] === null ? undefined : b[k]; }); if (!('pid' in b) || b.pid === null) o.pid = ''; return o; };
+  return setRec(U.list, U.id, back(U.before), 'Match & approve: undo').then(function(q){ if (q && q.ok === false) return q;
+    return arr(U.exp).reduce(function(p, e){ return p.then(function(){ return setRec('expenses', e.id, back(e.before), 'Match & approve: undo'); }); }, Promise.resolve()).then(function(){
+      if (U.wo && PM()) { var used = invoices().some(function(i){ return s(i.pid) === s(U.wo.pid) && s(i.woId) === s(U.wo.id) && s(i.id) !== s(U.id) && !i.deleted; }), p = proj(U.wo.pid), w = arr(p && p.workOrders).filter(function(z){ return s(z.id) === s(U.wo.id); })[0]; if (!used && w && !w.archived) try { PM().archive(U.wo.pid, U.wo.id); } catch (e) {} }
+      WC.list = null; QC.list = null; MC = {}; var o = {}; o[logId] = Object.assign({}, l, { undone: nowIso(), undoneBy: myName(), upd: nowIso() }); return push('log', o).then(function(){ return { ok: true, note: 'Undone: it is back where it was.' }; });
+    }); });
+}
+/* ➕ the job for a place no job has: the normal new-project form, filled in; the person saves it, then the record goes on it */
+function makeJob(o, then){
+  if (typeof W._gcNewProjectFor !== 'function') return say({ ok: false, error: 'The new project form is not ready yet.' });
+  var r = o.rec || {}, cl = /^(client|customer)$/i.test(s(r.type)), c = cl ? s(r.client || r.customer) : s(r.qbCust).split(':')[0];
+  W._gcNewProjectFor({ id: s(r.id), kind: cl ? 'client' : 'sub', client: c, vendor: cl ? '' : s(r.sub || r.vendor), memo: s(o.memo), name: [s(o.work), s(o.place)].filter(Boolean).join(' — ').slice(0, 120), address: s(o.place), amount: amtOf(r), amt: amtOf(r), invNum: s(r.invNum || r.qbNum), date: recDay(r), status: s(r.status), source: 'Match & approve' }, function(p){ if (p && s(p.id)) then(s(p.id)); });
+}
+function wrongHtml(){
+  var L = wrong(), sh = L.slice(0, UI.shown), nt = Object.keys(UI.tick).filter(function(k){ return UI.tick[k] && L.some(function(x){ return x.key === k && x.prop; }); }).length, ML = movedLately();
+  var h = '<h3 class="mok-h3">Invoices that look like they are on the wrong job</h3><div class="mok-sub" style="margin-bottom:10px">From the accounting import. Nothing here moves by itself: press OK on a row, or tick rows and press OK once. A job somebody picked is never listed.</div>';
+  if (!L.length) h += '<div class="mok-clean">No imported invoice looks like it is on the wrong job. ✅</div>';
+  else h += '<div class="mok-filter mok-bar"><b data-mok-wn>' + L.length + (L.length === 1 ? ' record' : ' records') + '</b><button type="button" class="mok-a go" data-mok="wmany"' + (nt ? '' : ' disabled') + '>✓ OK for the ' + (nt || '') + ' ticked</button></div>';
+  h += sh.map(wrongCard).join('');
+  if (L.length > UI.shown) h += '<button type="button" class="mok-a" data-mok="more">Show ' + Math.min(25, L.length - UI.shown) + ' more (' + (L.length - UI.shown) + ' left)</button>';
+  if (ML.length) h += '<h3 class="mok-h3">Moved lately</h3>' + ML.slice(0, 40).map(function(l){ return '<div class="mok-cand" data-mok-mv="' + esc(l.id) + '"><div class="t"><b>' + esc(l.title) + '</b><div class="mok-sub">' + (l.what === 'kept on its job' ? 'Stays on ' + esc(jobLabel(l.pid)) : esc(jobLabel(l.from) || 'no job') + ' → ' + esc(jobLabel(l.pid))) + (l.undo.wo ? ' (a small job was made)' : '') + ' · ' + esc(s(l.by)) + ', ' + esc(s(l.at).slice(0, 10)) + '</div></div><button type="button" class="mok-a" data-mok="mvundo">↩ Undo</button></div>'; }).join('');
+  return h;
+}
+function wrongCard(x){
+  var r = x.rec, p = x.prop, t = '', op = UI.open['w:' + x.key], tick = p ? '<label class="mok-tick"><input type="checkbox" data-mok-tick="' + esc(x.key) + '"' + (UI.tick[x.key] ? ' checked' : '') + ' aria-label="Tick this one"></label>' : '';
+  if (p && p.acct) t = '<div class="mok-cand prop"><div class="t"><b>Make a small job in this account</b><div class="mok-sub"><b>' + esc(p.name) + '</b> · ' + esc(p.place) + (p.work ? ' · ' + esc(p.work) : '') + '<br>' + esc(p.why) + ', and no job is at that place. The invoice goes on the small job and counts in the account.</div></div><button type="button" class="mok-a go" data-mok="wok">✓ Make it and move</button></div>';
+  else if (p) t = '<div class="mok-cand prop"><div class="t"><b>→ ' + esc(jobLabel(p.pid) || p.name) + '</b><div class="mok-sub">Why: ' + esc(p.why) + '</div></div><button type="button" class="mok-a go" data-mok="wok">✓ OK, move it</button></div>';
+  else if (x.noJobAt) t = '<div class="mok-cand prop"><div class="t"><b>No job has this address: ' + esc(x.noJobAt) + '</b><div class="mok-sub">Make the job' + (x.work ? ' (' + esc(x.work) + ')' : '') + ', then this goes on it. The form opens filled in; you save it.</div></div><button type="button" class="mok-a" data-mok="wmake">＋ Make the job</button></div>';
+  else t = '<div class="mok-sub" style="margin:6px 0">Its text names no job. Say it is right here, or pick the job.</div>';
+  var C = p ? [] : arr(x.cands).slice(0, 3);
+  return '<div class="mok-card" data-mok-w="' + esc(x.key) + '"><div class="mok-wt">' + tick + '<div class="mok-q">' + esc(recTitle(x.list, r)) + '</div></div>' +
+    '<div class="mok-ev">' + ev('Job now', jobLabel(x.pid)) + ev('Memo', x.memo.slice(0, 200)) + '</div><div class="mok-why">' + esc(x.why.charAt(0).toUpperCase() + x.why.slice(1)) + '.</div>' + t +
+    C.map(function(c){ return '<div class="mok-cand" data-mok-pid="' + esc(c.pid) + '"><div class="t"><b>' + esc(jobLabel(c.pid) || c.name) + '</b><div class="mok-sub">Maybe: ' + esc(c.why) + '</div></div><button type="button" class="mok-a" data-mok="wpick">Use this job</button></div>'; }).join('') +
+    '<div class="mok-acts"><button type="button" class="mok-a" data-mok="wstay">It is right here</button><button type="button" class="mok-a" data-mok="wpickopen">Pick another job</button></div>' +
+    (op ? '<div class="mok-more"><input class="mok-in" data-mok-wsearch placeholder="Type a job name, PO, address or customer" style="width:340px"><div data-mok-whits><div class="mok-sub">Type at least 2 letters.</div></div></div>' : '') + '</div>';
+}
+/* on a question card: the place the text names has no job */
+function proposalHtml(it){
+  var q = proposal(it); if (!q) return '';
+  if (q.acct && it.src === 'rec') return '<div class="mok-cand prop"><div class="t"><b>Make a small job in this account</b><div class="mok-sub"><b>' + esc(q.acctName) + '</b> · ' + esc(q.place) + (q.work ? ' · ' + esc(q.work) : '') + '<br>No job is at that place, and this customer has a running account.</div></div><button type="button" class="mok-a go" data-mok="small">✓ Make it and file</button></div>';
+  return '<div class="mok-cand prop"><div class="t"><b>No job has this address: ' + esc(q.place) + '</b><div class="mok-sub">' + (q.acct ? 'This customer has a running account (' + esc(q.acctName) + '): put it there, or make the job.' : 'Make the job' + (q.work ? ' (' + esc(q.work) + ')' : '') + ', then this goes on it. The form opens filled in; you save it.') + '</div></div><button type="button" class="mok-a" data-mok="makejob">＋ Make the job</button></div>';
+}
 function byId(id){ return questions().filter(function(x){ return x.id === id; })[0] || null; }
 /* one entry for every answer (tests and other screens): action approve | pick | split | notjob | skip | checked | realbill */
 function answer(id, action, arg){
@@ -326774,6 +327303,7 @@ function answer(id, action, arg){
   var it = byId(id); if (!it) return Promise.resolve({ ok: false, error: 'That item is not waiting any more.' });
   arg = arg || {};
   if (action === 'approve' || action === 'pick') return approve(it, arg.pid, Object.assign({}, arg, { how: action === 'pick' ? 'picked' : 'approved' }));
+  if (action === 'small') { var q0 = proposal(it); if (!q0 || !q0.acct || it.src !== 'rec') return Promise.resolve({ ok: false, error: 'This customer has no running account.' }); return moveRec(it.list, it.rec, { pid: q0.acct, acct: true, place: q0.place, work: q0.work, memo: s(it.rec.qbMemo) || it.memo }, 'no job is at ' + q0.place).then(function(r){ return r.ok === false ? r : { ok: true, note: 'A small job at ' + q0.place + ' is in ' + q0.acctName + ', with this on it. ↩ Undo is in "Wrong job?".' }; }); }
   if (action === 'split') return split(it, arg.parts);
   if (action === 'notjob') return notJob(it, arg.cat);
   if (action === 'checked') return checked(it);
@@ -326868,10 +327398,11 @@ var CSS = [
 '#mok table.mok-t{border-collapse:collapse;width:100%;font-size:13px;background:#fff}#mok table.mok-t th,#mok table.mok-t td{border-bottom:1px solid #e2e8f0;padding:7px 8px;text-align:left;vertical-align:top}#mok table.mok-t th{color:#475569;font-size:12px}',
 '#mok .mok-clean{padding:14px;border-radius:10px;background:#f0fdf4;color:#166534;font-weight:700;font-size:15px;margin-bottom:10px}',
 '#mok .mok-filter{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}',
+'#mok .mok-h3{margin:6px 0 4px;font-size:16px}#mok .mok-cand.prop{background:#f0fdf4;border-color:#86efac}#mok .mok-wt{display:flex;gap:8px;align-items:flex-start}#mok .mok-wt .mok-q{flex:1;min-width:0}#mok .mok-tick{display:flex;align-items:center;justify-content:center;min-width:32px;min-height:32px;margin:-6px 0 0 -6px}#mok .mok-tick input{width:20px;height:20px}#mok .mok-ev span,#mok .mok-why{overflow-wrap:anywhere;min-width:0}',
 '#mok .mok-tag{display:inline-block;font-size:11px;font-weight:700;color:#475569;background:#f1f5f9;border-radius:6px;padding:1px 6px;margin-left:6px}'
 ].join('\n');
 function css(){ if (D.getElementById('mok-css')) return; var st = D.createElement('style'); st.id = 'mok-css'; st.textContent = CSS; D.head.appendChild(st); }
-var UI = { on: false, tab: 'q', shown: 25, kind: '', find: '', msg: '', bad: false, open: {}, focus: '', rem: {}, cat: {} };
+var UI = { on: false, tab: 'q', shown: 25, kind: '', find: '', msg: '', bad: false, tick: {}, open: {}, focus: '', rem: {}, cat: {} };
 /* Accounting redraws its own area after a save (the lists change): while this screen is open, put it straight back (same tab, message,
    ticked boxes) — a page-only check (getElementById), nothing reaches the cloud */
 var MOB = null;
@@ -326922,12 +327453,14 @@ function draw(){
   if (!UI.on) return; var h = host(); if (!h) return;
   MC = {};
   var Q = questions(), live = Q.filter(function(x){ return !x.skipped; }).length, P = UI.tab === 'pnl' ? pnl() : null, DN = UI.tab === 'done' ? doneList() : null;
+  if (UI.tab === 'wrong') wrong();   /* only while its tab is open */
   var html = '<div class="mok-hd"><h2>✅ Match &amp; approve</h2><button type="button" class="mok-a" data-mok="close">← Back to Accounting</button></div>' +
-    '<div class="mok-sub" style="margin-bottom:8px">The CRM files an item by itself only on an exact job number / PO, an exact invoice number, or a rule you approved. Everything else waits here as a question — nothing is guessed.</div>' +
-    '<div class="mok-tabs">' + tabBtn('q', 'Questions', live, live ? 'hot' : 'ok') + tabBtn('done', 'Done by the CRM', null) + tabBtn('rules', 'Rules', rulesAll().filter(function(r){ return !r.archived; }).length) + tabBtn('pnl', 'P&amp;L check', null) + '</div>';
+    '<div class="mok-sub" style="margin-bottom:8px">The CRM files an item by itself only on an exact job number / PO, an exact invoice number, a rule you approved, or (invoices and bills) a claim number, an address of one job or the job on the line. Everything else waits here as a question — nothing is guessed.</div>' +
+    '<div class="mok-tabs">' + tabBtn('q', 'Questions', live, live ? 'hot' : 'ok') + tabBtn('done', 'Done by the CRM', null) + tabBtn('wrong', 'Wrong job?', WC.list ? WC.list.length : null, WC.list && WC.list.length ? 'hot' : 'ok') + tabBtn('rules', 'Rules', rulesAll().filter(function(r){ return !r.archived; }).length) + tabBtn('pnl', 'P&amp;L check', null) + '</div>';
   if (UI.msg) html += '<div class="mok-msg ' + (UI.bad ? 'bad' : 'good') + '" data-mok-msg>' + esc(UI.msg) + '</div>';
   if (UI.tab === 'q') html += qHtml(Q);
   else if (UI.tab === 'done') html += doneHtml(DN);
+  else if (UI.tab === 'wrong') html += wrongHtml();
   else if (UI.tab === 'rules') html += rulesHtml();
   else if (UI.tab === 'pnl') html += pnlHtml(P);
   h.innerHTML = html;
@@ -326948,15 +327481,17 @@ function ev(k, v){ return v ? '<span>' + k + ': <b>' + esc(v) + '</b></span>' : 
 function cardHtml(it){
   var h = '<div class="mok-card' + (it.skipped ? ' skipped' : '') + '" data-mok-q="' + esc(it.id) + '">';
   h += '<div class="mok-q">' + esc(MO.question(it)) + (it.skipped ? '<span class="mok-tag">skipped today</span>' : '') + '</div>';
-  h += '<div class="mok-ev">' + ev('From', it.source) + ev('Vendor', it.vendor) + ev('Date', it.date) + ev('Amount', money(it.amount)) + ev('Memo', s(it.memo).slice(0, 160)) + ev('Address', it.address) + ev('PO', it.po) + ev('Invoice #', it.invNum) +
+  h += '<div class="mok-ev">' + ev('From', it.source) + ev(it.kind === 'invoice' ? 'Customer' : 'Vendor', it.vendor) + ev('Date', it.date) + ev('Amount', money(it.amount)) + ev('Memo', memoTxt(it).slice(0, 160)) + ev('Line customer / job', it.line) + ev('Address', it.address) + ev('PO', it.po) + ev('Invoice #', it.invNum) +
     (it.file ? '<span><button type="button" class="mok-a" style="min-height:0;padding:2px 8px;font-size:12px" data-mok="file">📄 ' + esc(it.file.name || 'Open the file') + '</button></span>' : '') + '</div>';
+  if (it.src === 'rec' && (it.kind === 'invoice' || it.kind === 'bill') && !it.why) { candsFor(it); if (it.decision && !it.decision.auto && it.decision.noJobAt) it.why = 'Its text names a place no job has.'; else if (it.decision && !it.decision.auto && it.kind === 'invoice') it.why = 'The customer\'s name alone does not say which job.'; }
   if (it.why || it.title) h += '<div class="mok-why">' + esc(it.why || it.title) + '</div>';
   if (it.kind === 'check') return h + '<div class="mok-acts"><button type="button" class="mok-a go" data-mok="checked">✓ Checked</button><button type="button" class="mok-a" data-mok="skip">Skip for now</button></div></div>';
   if (it.kind === 'stmtflag') return h + '<div class="mok-acts"><button type="button" class="mok-a go" data-mok="checked">This is a statement for several jobs</button><button type="button" class="mok-a" data-mok="realbill">It is a real separate bill</button><button type="button" class="mok-a" data-mok="skip">Skip for now</button></div></div>';
   if (it.kind === 'pay') return h + payHtml(it) + '</div>';
   var C = candsFor(it), side = sideOf(it), op = UI.open[it.id] || '';
+  h += proposalHtml(it);
   if (C.length) h += C.map(function(c){ return '<div class="mok-cand" data-mok-pid="' + esc(c.pid) + '"><div class="t"><b>' + esc(jobLabel(c.pid) || c.name) + '</b><div class="mok-sub">Why: ' + esc(c.why) + '</div>' + effectHtml(c.pid, it.amount, side) + '</div><button type="button" class="mok-a go" data-mok="approve">✓ Approve</button></div>'; }).join('');
-  else h += '<div class="mok-sub">No likely job found — pick the job, split it, or mark it not a job cost.</div>';
+  else if (!proposal(it)) h += '<div class="mok-sub">No likely job found — pick the job, split it, or mark it not a job cost.</div>';
   var rm = UI.rem[it.id] || {};
   h += '<div class="mok-rem"><label><input type="checkbox" data-mok-rem' + (rm.on ? ' checked' : '') + '> Remember this: always file <b>' + esc(it.vendor || 'this vendor') + '</b> with</label><input class="mok-in" data-mok-pat value="' + esc(rm.pat != null ? rm.pat : MO.patternFor({ vendor: it.vendor, memo: it.memo, address: it.address })) + '" style="width:200px"><span>on it to the job I approve</span></div>';
   h += '<div class="mok-acts"><button type="button" class="mok-a" data-mok="pickopen">Pick another job</button>' +
@@ -327025,7 +327560,7 @@ D.addEventListener('click', function(e){
   var t = e.target && e.target.closest ? e.target.closest('[data-mok],[data-mok-tab],[data-mok-old]') : null; if (!t) return;
   var a = t.getAttribute('data-mok'), tb = t.getAttribute('data-mok-tab'), old = t.getAttribute('data-mok-old');
   if (old) { e.preventDefault(); close(); try { W._gcAcctSimple.open(old); } catch (x) {} return; }
-  if (tb) { e.preventDefault(); UI.tab = tb; UI.msg = ''; UI.pnlShow = ''; draw(); return; }
+  if (tb) { e.preventDefault(); UI.tab = tb; UI.shown = 25; UI.msg = ''; UI.pnlShow = ''; draw(); return; }
   if (!a) return;
   if (a === 'open') { e.preventDefault(); open('q'); return; }
   if (a === 'close') { close(); return; }
@@ -327039,10 +327574,19 @@ D.addEventListener('click', function(e){
     if (a === 'rulerestore') setRule(rid, { archived: false, on: true }).then(function(){ say({ ok: true, note: 'Restored.' }); });
     return; }
   var dr = t.closest('[data-mok-done]'); if (dr && a === 'undo') { t.disabled = true; undoDone(dr.getAttribute('data-mok-done')).then(say); return; }
+  var mv = t.closest('[data-mok-mv]'); if (mv && a === 'mvundo') { t.disabled = true; undoMove(mv.getAttribute('data-mok-mv')).then(say); return; }
+  if (a === 'wmany') { t.disabled = true; var ks = wrong().filter(function(x){ return x.prop && UI.tick[x.key]; }).map(function(x){ return x.key; }); wrongMany(ks).then(function(r){ UI.tick = {}; say(r); }); return; }
+  var wc = t.closest('[data-mok-w]');
+  if (wc) { var wk = wc.getAttribute('data-mok-w'), wx = wrongBy(wk); if (!wx) return say({ ok: false, error: 'That one changed in the meantime. Look again.' });
+    if (a === 'wpickopen') { var wo = UI.open['w:' + wk]; UI.open = {}; UI.open['w:' + wk] = !wo; draw(); var wi = D.querySelector('[data-mok-w="' + wk.replace(/"/g, '') + '"] [data-mok-wsearch]'); if (wi) wi.focus(); return; }
+    if (a === 'wmake') { makeJob({ rec: wx.rec, memo: wx.memo, work: wx.work, place: wx.noJobAt }, function(pid){ wrongDo(wk, 'pick', pid).then(say); }); return; }
+    t.disabled = true; var wp = t.closest('[data-mok-pid]');
+    wrongDo(wk, a === 'wok' ? 'ok' : a === 'wstay' ? 'stay' : 'pick', wp ? wp.getAttribute('data-mok-pid') : '').then(function(r){ delete UI.tick[wk]; UI.open = {}; say(r); }); return; }
   var card = t.closest('[data-mok-q]'); if (!card) return;
   var id = card.getAttribute('data-mok-q'), it = byId(id); if (!it) return say({ ok: false, error: 'That item is not waiting any more.' });
   if (a === 'file') { var f = it.file; try { if (f.ref && typeof W._gcOpenRef === 'function') W._gcOpenRef(f.ref, f.name); else if (f.url) W.open(f.url, '_blank'); } catch (x) {} return; }
   if (a === 'pickopen' || a === 'splitopen' || a === 'notjobopen') { var k = a.replace('open', ''), was = UI.open[id]; UI.open = {}; UI.open[id] = was === k ? '' : k; UI.focus = id; UI.search = ''; if (k === 'split') UI.split = null; draw(); var inp = D.querySelector('[data-mok-q="' + id.replace(/"/g, '') + '"] [data-mok-search]'); if (inp) inp.focus(); return; }
+  if (a === 'makejob') { var pj = proposal(it); if (pj) makeJob({ rec: it.src === 'rec' ? it.rec : { id: it.id, type: it.kind === 'invoice' ? 'client' : 'sub', client: it.vendor, sub: it.vendor, amt: it.amount, invNum: it.invNum, date: it.date, qbCust: s(obj(it.need && it.need.rec).cust) }, memo: it.memo, work: pj.work, place: pj.place }, function(pid){ var again = byId(id); if (again) approve(again, pid, { how: 'picked', why: 'its job was just made' }).then(say); else draw(); }); return; }
   if (a === 'splitadd') { if (UI.split && UI.split.id === id) UI.split.rows.push({ pid: '', amount: '' }); draw(); return; }
   t.disabled = true;
   var cand = t.closest('[data-mok-pid]'), pid = cand ? cand.getAttribute('data-mok-pid') : '';
@@ -327050,17 +327594,19 @@ D.addEventListener('click', function(e){
   if (a === 'payinv') { answer(id, 'approve', { pid: pid || 'x', inv: cand.getAttribute('data-mok-inv') }).then(say); return; }
   if (a === 'split') { answer(id, 'split', { parts: arr(UI.split && UI.split.rows).map(function(r){ return { pid: r.pid, amount: num(r.amount) }; }) }).then(function(r){ if (r && r.ok) { UI.split = null; UI.open = {}; } say(r); }); return; }
   if (a === 'notjob') { var sel = card.querySelector('[data-mok-cat]'); answer(id, 'notjob', { cat: sel ? sel.value : '' }).then(say); return; }
-  if (a === 'checked' || a === 'realbill' || a === 'skip') { answer(id, a).then(say); return; }
+  if (a === 'checked' || a === 'realbill' || a === 'skip' || a === 'small') { answer(id, a).then(say); return; }
 }, true);
 D.addEventListener('input', function(e){
   var t = e.target; if (!t || !t.closest || !t.closest('#mok')) return;
   if (t.hasAttribute('data-mok-find')) { UI.find = t.value; UI.shown = 25; clearTimeout(UI.ft); UI.ft = ST(function(){ draw(); var f = D.querySelector('[data-mok-find]'); if (f) { f.focus(); try { f.setSelectionRange(f.value.length, f.value.length); } catch (x) {} } }, 250); return; }
   if (t.hasAttribute('data-mok-pat')) { var pc = t.closest('[data-mok-q]'); if (pc) UI.rem[pc.getAttribute('data-mok-q')] = patOf(pc, true); return; }
+  if (t.hasAttribute('data-mok-wsearch')) { var wb = t.closest('[data-mok-w]'), wq = low(t.value), hb = wb && wb.querySelector('[data-mok-whits]'); if (hb) hb.innerHTML = wq.length < 2 ? '<div class="mok-sub">Type at least 2 letters.</div>' : projects().filter(function(p){ return !p.archived && low([p.name, p.autoPO, p.po, p.address, p.client, p.customer].join(' ')).indexOf(wq) >= 0; }).slice(0, 8).map(function(p){ return '<div class="mok-cand" data-mok-pid="' + esc(p.id) + '"><div class="t"><b>' + esc(jobLabel(p.id)) + '</b><div class="mok-sub">' + esc([s(p.address).split(',')[0], s(p.client || p.customer), s(p.status)].filter(Boolean).join(' · ')) + '</div></div><button type="button" class="mok-a go" data-mok="wpick">Use this job</button></div>'; }).join('') || '<div class="mok-sub">No job matches.</div>'; return; }
   if (t.hasAttribute('data-mok-search')) { var card = t.closest('[data-mok-q]'), it = card && byId(card.getAttribute('data-mok-q')); UI.search = t.value; UI.focus = it ? it.id : ''; var box = card && card.querySelector('[data-mok-hits]'); if (box && it) box.innerHTML = hitsHtml(it, t.value); return; }
   if (t.hasAttribute('data-mok-sa')) { var i = +t.getAttribute('data-mok-sa'); if (UI.split && UI.split.rows[i]) UI.split.rows[i].amount = t.value; var c2 = t.closest('[data-mok-q]'), it2 = c2 && byId(c2.getAttribute('data-mok-q')), lf = c2 && c2.querySelector('[data-mok-left]'); if (lf && it2) { var sum = UI.split.rows.reduce(function(x, r){ return x + Math.round(num(r.amount) * 100); }, 0) / 100, left = r2(Math.abs(it2.amount) - sum); lf.textContent = left === 0 ? 'Adds up to ' + money(Math.abs(it2.amount)) + ' ✓' : 'Left to place: ' + money(left) + ' of ' + money(Math.abs(it2.amount)); } return; }
 }, true);
 D.addEventListener('change', function(e){
   var t = e.target; if (!t || !t.closest || !t.closest('#mok')) return;
+  if (t.hasAttribute('data-mok-tick')) { UI.tick[t.getAttribute('data-mok-tick')] = t.checked; var bm = D.querySelector('[data-mok="wmany"]'), nk0 = wrong().filter(function(x){ return x.prop && UI.tick[x.key]; }).length; if (bm) { bm.disabled = !nk0; bm.textContent = '✓ OK for the ' + (nk0 || '') + ' ticked'; } return; }
   if (t.hasAttribute('data-mok-kind')) { UI.kind = t.value; UI.shown = 25; draw(); return; }
   if (t.hasAttribute('data-mok-rem') || t.hasAttribute('data-mok-pat')) { var rc = t.closest('[data-mok-q]'); if (rc) UI.rem[rc.getAttribute('data-mok-q')] = patOf(rc, true); return; }
   if (t.hasAttribute('data-mok-cat')) { var cc = t.closest('[data-mok-q]'); if (cc) UI.cat[cc.getAttribute('data-mok-q')] = t.value; return; }   /* kept across redraws */
@@ -327070,7 +327616,8 @@ D.addEventListener('change', function(e){
 /* the button only (page-side, like ACCTSIMPLE's own 1.5 s paint) — nothing here reaches the cloud */
 SI(function(){ if (!D.hidden && root()) paint(); }, 1500);
 W._gcMatchOkUI = { open: open, close: close, draw: draw, paint: paint, questions: function(){ return questions(true); }, answer: answer, done: doneList, undoDone: undoDone, rules: rulesAll, setRule: setRule, setSince: setSince, pnl: pnl, pull: pull,
-  state: function(){ return { S: S, UI: UI }; }, canUse: canUse, count: count };
+  state: function(){ return { S: S, UI: UI }; }, canUse: canUse, count: count,
+  wrong: function(){ return wrong(true); }, wrongDo: wrongDo, wrongMany: wrongMany, moved: movedLately, undoMove: undoMove, proposal: function(id){ var it = byId(id); return it ? proposal(it) : null; } };
 try { console.log('[GC] ✅ Match & approve — one certain-match rule, the office answers the rest (patch MATCHOK)'); } catch (e) {}
 })(typeof window !== 'undefined' ? window : globalThis, typeof document !== 'undefined' ? document : null);
 </script>

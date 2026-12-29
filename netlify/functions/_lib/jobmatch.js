@@ -307,7 +307,7 @@ function check(doc, pid, jobs, opt){
 /* the street / PO / date the document names, for a card ("214 Lakeview Rd Somerville 38068 · PO T601") */
 function foundText(m){ var f = m && m.found || {}; return [].concat(f.streets || [], (f.pos || []).map(function(p){ return 'PO ' + p; })).join(' · '); }
 
-var API = { v: 1, match: match, check: check, docOf: docOf, streets: streets, parseAddr: parseAddr, jobStreet: jobStreet, sameStreet: sameStreet, poTokens: poTokens,
+var API = { v: 1, OURS: OURS_DEFAULT, match: match, check: check, docOf: docOf, streets: streets, parseAddr: parseAddr, jobStreet: jobStreet, sameStreet: sameStreet, poTokens: poTokens,
   jobNums: jobNums, activeOn: activeOn, subOn: subOn, foundText: foundText, ownPO: ownPO };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 else if (root) root._gcJobMatch = API;
