@@ -5248,7 +5248,7 @@ try {
   };
   var updating = false;
   var bust = function(v){ try { var L0 = W.location, p = s(L0.pathname); if (p !== '/' && p !== '/index.html') return ''; var q = s(L0.search).replace(/([?&])gcv=[^&]*(&|$)/, function(m, a, b){ return b ? a : ''; }).replace(/[?&]$/, ''); return p + q + (q ? '&' : '?') + 'gcv=' + encodeURIComponent(s(v) || String(Date.now())) + (L0.hash || ''); } catch (e) { return ''; } };   /* patch STALEAPP: the same page with ?gcv=<live build> (the STALEAPP block takes it off the address again) */
-  updateImpl = function(){
+  updateImpl = function(soft){   /* patch UPDSOON: soft = by itself at a tap / a return: looked at once more right before the reload */
     var last = +get(HEAL_K) || 0;
     if (updating || (last && Date.now() - last < 10 * 60e3)) {
       try { var b = D.getElementById('gc-bw-update-btn'); if (b) b.textContent = 'Just updated — if this stays, close the app and open it again.'; } catch (e) {}
@@ -5264,7 +5264,8 @@ try {
       if (/^gc-crm-shell-/.test(n) && W._gcFastOpen && W._gcFastOpen.sw && W._gcFastOpen.sw.keep) return W._gcFastOpen.sw.keep(n, LIVE.v);   /* patch FASTOPEN */
       return caches.delete(n); })); })); } catch (e) {}
     var go = false, reload = function(){
-      if (go) return; go = true;
+      if (go) return; if (soft && openWork()) { updating = false; del(HEAL_K); del('gc_bw_heal_for'); sched(CFG.tick); return; }
+      go = true;
       W.__GC_USER_WANTS_RELOAD__ = true;   /* a person asked: the CRM's reload guard lets it through */
       try { var bu = bust(LIVE.v); if (bu) { W.location.replace(bu); return; } } catch (e) {}   /* patch STALEAPP: a new address (?gcv=) — no cache can answer with the old page */
       try { if (typeof W._gcReloadNow === 'function') W._gcReloadNow(); else W.location.reload(); } catch (e) { try { W.location.reload(); } catch (x) {} }
@@ -5390,8 +5391,7 @@ try {
   CFG.night = CFG.night || 120000; CFG.awayPc = CFG.awayPc || 600000; CFG.awayPhone = CFG.awayPhone || 15000; CFG.young = CFG.young || 180000;
   try { D.addEventListener('visibilitychange', function(){ hidAt = D.visibilityState === 'hidden' ? Date.now() : 0; if (hidAt && autoT0 && !going) sched(Math.min(night() ? CFG.night : 1e9, kind() === 'pc' ? CFG.awayPc : CFG.awayPhone) + 300); else if (!hidAt && autoT0 && !going) sched(500); }); } catch (e) {}
   var dayNo = function(v){ var m = /(\d{4}-\d\d-\d\d)/.exec(s(v)); return m ? Date.parse(m[1]) / 864e5 : 0; };
-  /* patch HELDSEND: changes made on this copy wait for the update: then it does not wait for a quiet moment */
-  var heldWork = function(){ try { var L = W._gcLocalSafe; return !!(L && L.pending && L.pending().some(function(e){ return e && e.why === 'held'; })); } catch (e) { return false; } };
+  var heldWork = function(){ try { var L = W._gcLocalSafe; return !!(L && L.pending && L.pending().some(function(e){ return e && e.why === 'held'; })); } catch (e) { return false; } };   /* patch HELDSEND: changes made on this copy wait for the update: then it does not wait for a quiet moment */
   var young = function(){ if (heldWork()) return false; var a = dayNo(W.__GC_BUILD_ID__ || B.build), b = dayNo(LIVE.v); return !!a && !!b && b - a <= 1 && (B.m.paint != null || ms() < 60000); };
   var askAt = 0, prepV = '', prepAt = 0, prepOk = false, prepN = 0;
   var ready = function(){
@@ -5408,6 +5408,7 @@ try {
       if (D.visibilityState === 'hidden' && !aw) return 'hidden';
       var fr = front(t);   /* patch AUTOUPD: just opened / back to the front: no wait for idle minutes */
       if (U.picker || (U.file && t - U.file < CFG.file)) return 'file picker';
+      if (recording()) return 'recording';
       for (var k in U.fly) { if (t - U.fly[k] < 300000) return 'saving'; delete U.fly[k]; }
       if (W._gcSending && W._gcSending().length) return 'uploading';
       if (authed() && t - (autoT0 || t) < 600000 && W._gcUnsent && W._gcUnsent().some(function(x){ return x && !/held/i.test(s(x.why)) && !/^(401|403|413)$/.test(s(x.status)) && t - (+x.at || 0) < 60000; })) return 'not sent yet';
@@ -5425,7 +5426,6 @@ try {
     } catch (e) { return 'error'; }
   };
   whyImpl = whyBusy;
-  var showPill = function(){};   /* patch QUIETCRM: no pill, it updates by itself */
   var saveEp = -1, saveUntil = 0;   /* a save on its way when the window opened: it is waited for (at most 20 s more) */
   var front = function(t){ t = t || Date.now(); return D.visibilityState !== 'hidden' && !young() && (t - Math.max(T0, U.vis || 0) < (CFG.front || 0) || t < saveUntil); };
   var flushedAt = 0;
@@ -5436,7 +5436,7 @@ try {
   var gen = 0, going = false;
   var sched = function(wait){ var g = ++gen; autoT = NST.call(W, function(){ if (g === gen) tick(); }, wait); };
   var tick = function(){
-    autoT = null; autoN++;
+    autoT = null; autoN++; if (going) { sched(CFG.tick); return; }
     if (!LIVE.v) { B.updWait = 'which version?'; if (Date.now() - askAt > 15000) { askAt = Date.now(); fetchLive(); } sched(1000); return; }   /* patch FRESH6: told by the page's own check before this one had its answer: never a reload on a guess */
     var t = Date.now(), fr = front(t), why = whyBusy(); B.updWait = why; if (why && young()) ready();   /* patch FRESH6: fetched meanwhile */
     if (!why) {
@@ -5454,7 +5454,7 @@ try {
       var ep = Math.max(T0, U.vis || 0); if (saveEp !== ep) { saveEp = ep; saveUntil = t + 20000; }
       flush();
     }
-    if (t - autoT0 > CFG.pill) showPill();
+    line();
     sched(fr ? 500 : (t - autoT0 > 600000 ? Math.max(CFG.tick, 5000) : CFG.tick));
   };
   var autoUpdate = function(){
@@ -5470,6 +5470,97 @@ try {
       t.textContent = 'Updating…'; (D.body || H).appendChild(t); NST.call(W, function(){ try { t.remove(); } catch (e) {} }, 4000); } catch (e) {}
   };
   autoImpl = autoUpdate;
+  var LIVEM = [], RECS = [], TALK = 0;
+  var recording = function(){
+    try {
+      LIVEM = LIVEM.filter(function(m){ return m.getTracks().some(function(k){ return k.readyState === 'live'; }); });
+      RECS = RECS.filter(function(r){ return r.state !== 'inactive'; });
+      return LIVEM.length > 0 || RECS.length > 0 || (!!TALK && Date.now() - TALK < 600000);
+    } catch (e) { return false; }
+  };
+  try {
+    var MD = NAV.mediaDevices, gum = MD && MD.getUserMedia;
+    if (typeof gum === 'function') MD.getUserMedia = function(){ return gum.apply(MD, arguments).then(function(m){ if (m && m.getTracks) LIVEM.push(m); return m; }); };
+    var RP = W.MediaRecorder && W.MediaRecorder.prototype, rs = RP && RP.start;
+    if (typeof rs === 'function') RP.start = function(){ RECS.push(this); return rs.apply(this, arguments); };
+    ['SpeechRecognition', 'webkitSpeechRecognition'].forEach(function(n){ var P = W[n] && W[n].prototype, f = P && P.start; if (typeof f !== 'function' || f.__upd) return;
+      P.start = function(){ TALK = Date.now(); try { this.addEventListener('end', function(){ TALK = 0; }); } catch (e) {} return f.apply(this, arguments); }; P.start.__upd = 1; });
+  } catch (e) {}
+  CFG.gone = CFG.gone || 60000; CFG.day = CFG.day || 86400000; CFG.fileSoon = CFG.fileSoon || 60000;
+  var openWork = function(){
+    try {
+      var t = Date.now();
+      if (U.picker || (U.file && t - U.file < (kind() === 'pc' ? CFG.fileSoon : CFG.file))) return 'file picker';
+      if (recording()) return 'recording';
+      for (var k in U.fly) if (t - U.fly[k] < 300000) return 'saving';
+      if (W._gcSending && W._gcSending().length) return 'uploading';
+      if (authed() && W._gcUnsent && W._gcUnsent().some(function(x){ return x && !/held/i.test(s(x.why)) && !/^(401|403|413)$/.test(s(x.status)); })) return 'not sent yet';
+      var L0 = W._gcLocalSafe; if (L0 && L0.pending && L0.pending().some(function(e){ return e && e.why !== 'held' && t - (+e.t || 0) < 600000; })) return 'not sent yet';   /* (kept on this device and sent after any reload: older ones do not hold it up) */
+      if (t - Math.max(lastType, lastKey) < 1500) return 'typing';
+      var a = D.activeElement; if (a && a !== D.body && !SEARCHY.test(s(a.id) + ' ' + s(a.placeholder) + ' ' + s(a.getAttribute && a.getAttribute('aria-label'))) && ((/^(INPUT|TEXTAREA)$/.test(a.tagName) && !/^(checkbox|radio|button|submit)$/.test(a.type) && s(a.value).trim()) || (a.isContentEditable && s(a.textContent).trim()))) return 'editing';
+      var sh = sheet(); if (sh) return 'open: ' + sh;
+      if (W.__GC_FORM_OPEN__ === true && !gateUp()) return 'a form is open';
+      var un = unsaved(); return un ? 'unsaved: ' + un : '';
+    } catch (e) { return 'error'; }
+  };
+  var WAITS = /^(saving|uploading|not sent|typing)/;
+  var behind = function(){ return !!LIVE.v && olderImpl(s(W.__GC_BUILD_ID__ || B.build), LIVE.v); };
+  var recent = function(){ var h = +get(HEAL_K) || 0; return !!h && (Date.now() - h < 10 * 60e3 || get('gc_bw_heal_for') === LIVE.v); };
+  var canSoon = function(){ return !!autoT0 && !updating && !going && !!authed() && NAV.onLine !== false && !recent() && behind(); };
+  var went = 0; ['pointerdown', 'keydown', 'touchstart'].forEach(function(ty){ W.addEventListener(ty, function(e){ if (!e || e.isTrusted !== false) went = Date.now(); }, true); });
+  var soon2 = function(how, at, arrived){
+    var n = 0, step = function(){
+      if (went > at + 400 || !canSoon()) { line(); return; }
+      var w = arrived() ? openWork() : 'not there yet';
+      if (w) { if ((w === 'not there yet' && n < 8) || (WAITS.test(w) && n < 24)) { if (n === 4 && WAITS.test(w)) flush(); n++; NST.call(W, step, 250); } else line(); return; }
+      if (!ready()) return;   /* the new version is fetched first; the next tap takes it */
+      autoToast(); B.autoUpd = ms(); B.soon = how; dirty = true; updateImpl(true);
+    };
+    NST.call(W, step, 350);
+  };
+  D.addEventListener('click', function(ev){
+    try {
+      if (ev.isTrusted === false || !canSoon()) return;
+      var el = ev.target && ev.target.closest ? ev.target.closest('#root aside nav button,#root aside nav a,[data-co-f],[data-gc-co-brand]') : null; if (!el) return;
+      if (openWork() && !WAITS.test(openWork())) { line(); return; }   /* something open on the page he leaves: not now */
+      var v = s(get('grayco_view')), co = el.hasAttribute('data-co-f'), logo = el.hasAttribute('data-gc-co-brand');
+      soon2('tap', Date.now(), function(){ if (logo && D.getElementById('gc-co-pop')) return false; return co || s(get('grayco_view')) !== v || (!logo && /inset/.test(W.getComputedStyle(el).boxShadow)); });
+    } catch (e) {}
+  }, true);
+  var goneAt = D.visibilityState === 'hidden' ? Date.now() : 0;
+  var leave = function(){ if (!goneAt && !(D.activeElement && D.activeElement.tagName === 'IFRAME' && D.visibilityState !== 'hidden')) goneAt = Date.now(); };   /* (a click into a frame of this page is not leaving) */
+  var back = function(){ if (D.visibilityState === 'hidden') return; var g = goneAt, t = Date.now(); goneAt = 0; if (g && t - g >= CFG.gone) { var n = 0, look = function(){ if (canSoon()) soon2('back', t, function(){ return true; }); else if (n++ < 8 && went <= t + 400) NST.call(W, look, 700); }; NST.call(W, look, 400); } };   /* (the page asks for the version itself when he comes back) */
+  W.addEventListener('blur', function(e){ if (!e || e.isTrusted !== false) leave(); }); W.addEventListener('focus', function(e){ if (!e || e.isTrusted !== false) back(); });
+  D.addEventListener('visibilitychange', function(){ if (D.visibilityState === 'hidden') leave(); else back(); });
+  var plain = function(w){ return w === 'file picker' ? 'a photo or file you are adding' : w === 'recording' ? 'a recording or a call' : /^open: /.test(w) ? 'a window on this page' : w === 'a form is open' ? 'a form' : 'something typed that is not saved'; };
+  var say = function(t){ try { var o = D.getElementById('gc-upd-say'); if (o) o.remove(); if (!t) return; var l = D.getElementById('gc-upd-line'), r = l && l.getBoundingClientRect(); o = D.createElement('div'); o.id = 'gc-upd-say'; o.setAttribute('role', 'status'); o.setAttribute('data-gc-keep', '1');
+    o.style.cssText = 'position:fixed;z-index:10002;max-width:300px;background:#fff;color:#1c1917;border:1px solid #E2DCCD;border-radius:10px;padding:9px 12px;font:600 13px/1.4 Inter,Arial,sans-serif;box-shadow:0 8px 24px rgba(28,25,23,.2);' + (r && r.top < 60 ? 'top:52px;left:' + Math.max(8, Math.min(r.left, W.innerWidth - 316)) + 'px' : 'left:16px;bottom:calc(130px + env(safe-area-inset-bottom,0px))');
+    o.textContent = t; D.body.appendChild(o); NST.call(W, function(){ if (o.isConnected) o.remove(); }, 7000); } catch (e) {} };
+  var asked = false;
+  var byHand = function(){   /* what is on its way goes first; what is open is named; then the update */
+    if (asked || updating) return; asked = true; flush(); var t0 = Date.now(), l = D.getElementById('gc-upd-line');
+    var go = function(){
+      var w = openWork(), wait = WAITS.test(w);
+      if (wait && Date.now() - t0 < 20000) { if (l) l.textContent = 'Saving first…'; NST.call(W, go, 400); return; }
+      asked = false;
+      if (w) { line(); say(wait ? 'Your last change is still on its way. Try again in a minute.' : 'Still open: ' + plain(w) + '. Save or close it, then tap Update.'); return; }
+      B.soon = 'line'; if (!updateImpl()) { line(); say('This copy was just updated. Try again in a few minutes.'); }
+    };
+    NST.call(W, go, 60);
+  };
+  var line = function(){
+    try {
+      var l = D.getElementById('gc-upd-line'), t = Date.now(), days = dayNo(LIVE.v) - dayNo(W.__GC_BUILD_ID__ || B.build), old = days >= 2 || (!!autoT0 && t - autoT0 > CFG.day);
+      var host = D.getElementById('_masterSearch'), hr = host && seen(host), show = canSoon() && !gateUp() && (old || (!!hr && !!openWork()));
+      if (!show) { if (l && !asked) { l.remove(); say(''); } return; }
+      if (!l) { l = D.createElement('button'); l.type = 'button'; l.id = 'gc-upd-line'; l.setAttribute('data-gc-keep', '1'); l.addEventListener('click', function(e){ e.preventDefault(); e.stopPropagation(); byHand(); }); }
+      var css = 'cursor:pointer;white-space:nowrap;font:600 13px/1.3 Inter,Arial,sans-serif;' + (hr ? 'flex:0 0 auto;margin:0 4px 0 8px;' : 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(88px + env(safe-area-inset-bottom,0px));z-index:9998;box-shadow:0 2px 10px rgba(0,0,0,.25);')
+        + (old ? 'background:#fbbf24;color:#1c1917;border:0;border-radius:999px;padding:7px 12px' : 'background:transparent;color:#dbe6f2;border:0;padding:7px 4px');
+      if (l.__css !== css) { l.style.cssText = css; l.__css = css; }
+      if (!asked) { var tx = old ? (days >= 2 ? 'This copy is ' + days + ' days old' : 'This copy is more than a day old') : 'New version ready'; if (l.getAttribute('data-t') !== tx || !l.querySelector('u')) { l.setAttribute('data-t', tx); l.textContent = tx + ' · '; var u = D.createElement('u'); u.textContent = 'Update'; l.appendChild(u); } }
+      if (hr) { var tb = D.getElementById('gc-topbar'), bf = tb && tb.parentNode === host ? tb : null; if (l.parentNode !== host || (bf && l.nextSibling !== bf)) host.insertBefore(l, bf); } else if (l.parentNode !== D.body) D.body.appendChild(l);
+    } catch (e) {}
+  };
   W._gcNightLook = function(){
     try {
       if (!night()) return false; var k = 'gc_night_look', o = {}; try { o = JSON.parse(get(k) || '{}') || {}; } catch (e) {}
