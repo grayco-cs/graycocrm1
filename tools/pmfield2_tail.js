@@ -79,7 +79,9 @@ function schedOf(pid, a, b){ return arr(C().schedule).filter(function(x){ if (pi
 function signedJob(p){ return !!p && (p.contractSigned === true || /^signed$/i.test(s(p.contractStatus || p.signatureStatus))); }   /* patch FIELDSIMPLE's bidding() rule */
 function bidding(p){ if (!p || signedJob(p)) return false; var st = low(p.stage || p.status); return !st || /bid|estimat|lead|prospect|proposal|quote|pending|new|site visit/.test(st); }
 function finished(p){ try { if (W._gcCloseout && W._gcCloseout.finished) return !!W._gcCloseout.finished(p); } catch (e) {} return /complete|closed|done|finished/i.test(s(p.status || p.stage)); }
-function apprFor(p){ var L = []; try { L = arr(FLD() && FLD().approvals ? FLD().approvals() : []); } catch (e) {} var n = low(p.name), po = low(p.autoPO || p.po); return L.filter(function(x){ var t = low(x.title + ' ' + x.sub); return (n && t.indexOf(n) >= 0) || (po && po.length > 3 && t.indexOf(po) >= 0); }); }
+var APL = null;   /* patch HOMEAPPR: the approvals while Home is being drawn (every job asks) */
+function apprList(){ if (APL) return APL; try { return arr(FLD() && FLD().approvals ? FLD().approvals() : []); } catch (e) { return []; } }
+function apprFor(p){ var L = apprList(), n = low(p.name), po = low(p.autoPO || p.po); return L.filter(function(x){ var t = low(x.title + ' ' + x.sub); return (n && t.indexOf(n) >= 0) || (po && po.length > 3 && t.indexOf(po) >= 0); }); }
 function dayOf(pid){ try { return FLD() && FLD().day ? FLD().day(pid) || {} : {}; } catch (e) { return {}; } }
 function ccOn(){ return !!(W._gcCostCodes && typeof W._gcCostCodes.report === 'function'); }
 function ccRep(p){ if (!ccOn()) return null; try { if (W._gcCostCodes.canJob && !W._gcCostCodes.canJob(p)) return null; var r = W._gcCostCodes.report(p.id); if (r && !r.flag && !(r.total && num(r.total.budget) > 0)) return null; return r; } catch (e) { warn(e); return null; } }   /* no sold-estimate budget yet → "No budget" (never a false "On budget") */
@@ -201,7 +203,8 @@ function rowsHtml(p){
     return '<button type="button" class="gc-pj-r" data-pj="sheet:' + r.k + '" data-pid="' + esc(pid) + '"><span class="e">' + r.ic + '</span><span class="t"><b>' + esc(r.l) + '</b><small>' + esc(r.sub) + '</small></span><span class="d ' + esc(r.tone) + '"></span><span class="go">›</span></button>'; }).join('') + '</div></div>';
 }
 function homeHtml(){
-  var J = myJobs(), L = J.map(function(p){ var n = nexts(p); return { p: p, n: n, w: n.length ? ({ r: 0, o: 1, b: 2, g: 3 })[n[0].tone] : 9 }; }).sort(function(a, b){ return a.w - b.w; });
+  var J = myJobs(), L; APL = apprList();
+  try { L = J.map(function(p){ var n = nexts(p); return { p: p, n: n, w: n.length ? ({ r: 0, o: 1, b: 2, g: 3 })[n[0].tone] : 9 }; }).sort(function(a, b){ return a.w - b.w; }); } finally { APL = null; }
   var shown = L.slice(0, 4);
   return '<div class="gc-pj-box gc-pj-home" data-pj-home="1"><div class="fh-sec gc-pj-h"><span>🧰 My jobs — what\'s next</span>' + (L.length > shown.length ? '<button type="button" class="x" data-fa="alljobs">All ' + L.length + ' ›</button>' : '') + '</div>' +
     (shown.length ? shown.map(function(x){ var a = x.n[0];
@@ -452,13 +455,14 @@ function drawSheet(p){
     '<label for="gc-pj-du">Due</label><input id="gc-pj-du" data-f="due" type="date" value="' + esc(due) + '">' +
     '<div class="note">This makes a DRAFT invoice. It goes through ✅ Approvals before the customer sees it — nothing is sent now.</div><div class="gc-pj-st" role="status"></div></div>',
     btn('sheet:inv', '‹ Cancel', pid) + '<button type="button" class="gc-pj-b pri" data-pj-save>💾 Make the draft</button>');
-  o.querySelector('[data-pj-save]').addEventListener('click', function(){
+  o.querySelector('[data-pj-save]').addEventListener('click', async function(){
     var amt = num(o.querySelector('[data-f="amt"]').value), desc = s(o.querySelector('[data-f="desc"]').value), du = s(o.querySelector('[data-f="due"]').value);
     if (!(amt > 0)) { stat(o, 'Enter the amount.', true); return; }
     if (!desc) { stat(o, 'Say what the draw is for.', true); return; }
     var X = W._gcX12; if (!X || typeof X.draftInvoice !== 'function') { stat(o, 'Invoices are still loading — try again in a moment.', true); return; }
+    if (o.__made || (W._gcInvVoid && !(await W._gcInvVoid.fresh({ pid: pid, type: 'client', drawType: desc.split(' — ')[0], amt: amt })))) return; if (o.__made) return; o.__made = 1;   /* patch INVVOID: two taps are one, and an equal one is asked about */
     var inv = null; try { inv = X.draftInvoice(pid, { amt: amt, desc: desc, due: du, source: 'phone-draw' }); } catch (e) { warn(e); }
-    if (!inv) { stat(o, 'Not saved — try again in a moment.', true); return; }
+    if (!inv) { o.__made = 0; stat(o, 'Not saved — try again in a moment.', true); return; }
     ST.saves.push('draw'); toast('💵 Draft invoice made — it waits in ✅ Approvals.'); SHEETS.inv(proj(pid) || p, [inv]); repaintSoon();
   });
   return o;

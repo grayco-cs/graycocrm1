@@ -383,25 +383,11 @@ async function storeImage(buf, kind){
   if (!up.ok && up.status !== 409) throw new Error('storage ' + up.status);
   return { ref: 'sb:crm-files/' + name, hash: hash };
 }
-/* gc_photos is the GrayCo Photos list (a JSON list, as the app and sub-photos.js write it): read, add, write back, check */
-async function photoRecAdd(rec){
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const r = await fetch(sbUrl() + '/rest/v1/gc_kv?key=eq.gc_photos&select=value,updated_at', { headers: H() });
-    if (!r.ok) throw new Error('gc_photos read ' + r.status);
-    const rows = await r.json(); let list = rows.length ? rows[0].value : [];
-    if (typeof list === 'string') { try { list = JSON.parse(list); } catch (e) { list = null; } }
-    if (!Array.isArray(list)) throw new Error('gc_photos unreadable');   /* never write over a list we cannot read */
-    { let dp = null; try { dp = require('./_lib/dupes.js').photoDup(list, rec); } catch (e) { dp = null; } if (dp) { rec.dupOf = s(dp.id); return true; } }   /* patch NODUPES: the same photo (contents) on the same job is already there — not added twice */
-    if (!list.some(function(x){ return x && x.id === rec.id; })) {
-      list.push(rec);
-      const w = await fetch(sbUrl() + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: H({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify({ key: 'gc_photos', value: list, updated_at: new Date().toISOString() }) });
-      if (!w.ok) throw new Error('gc_photos write ' + w.status);
-    }
-    await sleep(attempt === 0 ? 250 : 400);
-    const c = await fetch(sbUrl() + '/rest/v1/gc_kv?key=eq.gc_photos&select=value', { headers: H() });
-    if (c.ok) { const cr = await c.json(); let v = cr.length ? cr[0].value : []; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } } if (Array.isArray(v) && v.some(function(x){ return x && x.id === rec.id; })) return true; }
-  }
-  return false;
+/* gc_photos is the GrayCo Photos list (the app, the sub site and this portal write it) */
+async function photoRecAdd(rec){   /* patch PHOTOSAFE: _lib/photolist.js; true only when the photo is on the list */
+  const r = await require('./_lib/photolist.js').add(KVL, rec, { same: function(l){ try { return require('./_lib/dupes.js').photoDup(l, rec); } catch (e) { return null; } } });   /* patch NODUPES: the same photo (contents) on the same job is already there — not added twice */
+  if (r.same) rec.dupOf = s(r.same.id);
+  return r.ok;
 }
 function centralDay(t){ try { return new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); } catch (e) { return s(t).slice(0, 10); } }
 async function custPhotoAdd(p, body){
@@ -933,6 +919,11 @@ function gateAllows(G, p, key, rec, pending, info){
     if (SGC().routed(rec) && !(es && es.cust === true)) return false;
     if (es && es.st === 'approved') return true;
     if (G.gf[s(p.id)] && G.gf[s(p.id)][key]) return true;
+    if (SGC().isPayroll(rec)) {   /* patch PAYROLLWALL: certified payroll makes no customer card; it shows only when a person ticks it for the customer on the paper itself (the box an upload starts with is not that) */
+      const up = s(rec.uploadedAt || rec.savedAt || rec.uploaded), lv = s(rec.portalLiveAt);
+      if (staffLiveDoc(key, rec) && (/^(portal-editor|portal-card)$/.test(s(rec.source)) || (lv && up && lv !== up)) && !(es && lv < s(es.decidedAt || es.at))) return true;
+      if (SGC().signedPaper(rec)) return false;
+    }
     if (es || historyJob(p) || historyRec(rec)) return false;
     if (pending && info) pending.push(Object.assign({ key: key }, info));
     return false;
@@ -971,10 +962,40 @@ function offerSkip(p, rows, data){
   const of = rows.map(function(r){ return by[s(r.refId)] || { name: r.title }; }), off = rows.filter(function(r, i){ return offerOpen(p, of[i]); });
   return off.length < rows.length ? off.map(function(r){ return r.key; }) : rows.filter(function(r, i){ return DRAFT_WORD.test(paperWords(of[i])); }).map(function(r){ return r.key; });
 }
+/* patch PAYROLLWALL (owner 12/28): a paper nobody has to decide about — GrayCo's own certified payroll, one that is signed already — makes no
+   card; nor does a sub's paper that came in a ZIP without one certain sub to sign it. It stays on the job, in the CRM only. */
+async function withSubs(data){ if (arr(data && data.subs).length) return data; try { const ex = await kvRead(['subs', 'vendors']); return Object.assign({}, data, { subs: ex.subs, vendors: ex.vendors }); } catch (e) { return data; } }
+function noCard(data, p, id){
+  const d = arr(data.projectDocs).find(function(x){ return x && s(x.id) === s(id); }); if (!d) return '';
+  let c = null; try { c = SGC().classify(d, p, data); } catch (e) { return ''; }
+  if (c.keep) return c.why === 'own' ? 'GrayCo’s own certified payroll never goes in a sub’s portal' : 'Signed already: nobody has to sign it';
+  if (c.sub && s(d.source) === 'zip-import' && (!c.match || SGC().signedPaper(d))) return 'From a ZIP: it stays on the job';
+  return '';
+}
+/* the cards of such papers that wait already: closed (archived with the reason), nothing published; a card with other papers on it keeps those */
+async function gateClose(data){
+  const cur = await kvListRead(AQ_KEY); if (!cur || !cur.list.some(function(x){ return x && x.kind === 'portal_publish' && x.status === 'waiting' && !x.archived; })) return { closed: 0 };
+  data = await withSubs(data); const at = new Date().toISOString(), why = {};
+  const whyOf = function(k, x){ if (k.slice(0, 2) !== 'd:') return ''; if (why[k] === undefined) { const id = k.slice(2), d = arr(data.projectDocs).find(function(y){ return y && s(y.id) === id; }), p = findProject(data, (d && pidOf(d)) || s(x.jobId || x.pid)) || {}; why[k] = d ? (p.id != null ? noCard(data, p, id) : '') : noCard({ projectDocs: [{ id: id, name: s(x.title) }], subs: data.subs, vendors: data.vendors }, p, id); } return why[k]; };
+  const r = await kvListUpdate(AQ_KEY, function(l){
+    const keys = []; let cards = 0;
+    l.forEach(function(x){ const m = x && x.meta || {}; if (!x || x.kind !== 'portal_publish' || x.status !== 'waiting' || x.archived || !m.gateKey) return;
+      const ks = Array.isArray(m.gateKeys) && m.gateKeys.length ? m.gateKeys.map(s) : [s(m.gateKey)], off = ks.filter(function(k){ return whyOf(k, x); }); if (!off.length) return;
+      off.forEach(function(k){ keys.push(k); }); x.updatedAt = at;
+      if (off.length === ks.length) { cards++; x.status = 'recorded'; x.archived = true; x.archivedAt = at; x.closedBy = 'GrayCo'; x.closedWhy = whyOf(off[0], x); x.note = x.closedWhy + '. It stays on the job; nothing was put in a portal.'; return; }
+      const left = ks.filter(function(k){ return off.indexOf(k) < 0; }); x.meta = Object.assign({}, m, { gateKey: left[0], gateKeys: left, rows: arr(m.rows).filter(function(q){ return left.indexOf(s(q.key)) > -1; }), refId: left[0].slice(2), gateSkip: strs(m.gateSkip).filter(function(k){ return left.indexOf(k) > -1; }) });
+      x.title = '📄 Put in the customer portal — ' + left.length + (left.length === 1 ? ' document' : ' documents') + ' on ' + clip(s(x.jobName) || 'the job', 60); x.log = arr(x.log).concat([{ at: at, by: 'GrayCo', what: off.length + ' taken off this card: ' + whyOf(off[0], x) }]).slice(-30); });
+    return keys.length ? { list: l, check: function(){ return true; }, result: { keys: keys, cards: cards } } : null;
+  });
+  const out = r && r.ok && r.result && r.result.keys ? r.result : null; if (!out) return { closed: 0 };
+  await kvListUpdate(GATE_KEY, function(l){ let n = 0; l.forEach(function(y){ if (y && y.st === 'pending' && out.keys.indexOf(s(y.id)) > -1) { y.st = 'recorded'; y.by = 'GrayCo'; y.decidedAt = at; y.why = clip(why[s(y.id)], 120); n++; } }); return n ? { list: l, check: function(){ return true; } } : null; });
+  GATE_AT = 0; return { closed: out.cards, papers: out.keys.length };
+}
 /* a new thing → "pending" on the gate + one approval for the job's PM (idempotent by key) */
 async function gateQueue(data, p, pending){
   if (!pending || !pending.length) return 0;
   const now = new Date().toISOString(), pid = s(p.id);
+  if (pending.some(function(x){ return x.type === 'd'; })) { data = await withSubs(data); pending = pending.filter(function(x){ return !(x.type === 'd' && noCard(data, p, x.refId)); }); if (!pending.length) return 0; }   /* patch PAYROLLWALL */
   const add = pending.filter(function(x, i, a){ return a.findIndex(function(y){ return y.key === x.key; }) === i; }).slice(0, 25);
   const r = await kvListUpdate(GATE_KEY, function(l){
     const have = {}; l.forEach(function(x){ if (x && x.id) have[s(x.id)] = 1; });
@@ -1054,6 +1075,9 @@ async function gateSet(key, st, me, why, extra){
 async function gateOnApproved(item, now){
   const m = item.meta || {}, key = s(m.gateKey);
   if (!key) return { ok: false, error: 'This approval has no portal item.' };
+  const pay = await payKeep(item); if (pay.length) { for (const k of pay) await gateSet(k, 'recorded', { by: 'GrayCo' }, 'certified payroll stays on the job');   /* patch PAYROLLWALL: an old card, approved: nothing is put in any portal */
+    const rest = (Array.isArray(m.gateKeys) ? m.gateKeys : []).map(s).filter(function(k){ return pay.indexOf(k) < 0; }); if (!rest.length) return { ok: true, posted: false, kept: true, pauseNote: 'It stays on the job in the CRM. It is not in any portal.' };
+    return gateOnApproved(Object.assign({}, item, { meta: Object.assign({}, m, { gateKey: rest[0], gateKeys: rest }) }), now); }
   if (Array.isArray(m.gateKeys) && m.gateKeys.length) {   /* patch DOCBATCH: the batch card — every file but the ones a person left out */
     const apB = (item.approvals || []).slice(-1)[0] || {}, skip = strs(m.gateSkip);
     let good = 0, inN = 0;
@@ -1091,6 +1115,12 @@ async function gateOnApproved(item, now){
 function SGC(){ return require('../../subsign-core.js'); }
 function SSG(){ return require('./_lib/subsign.js'); }
 function subStrong(rec){ try { return SGC().strong(rec); } catch (e) { return false; } }
+async function payKeep(item){   /* the certified payroll papers on a card that go nowhere */
+  const m = (item && item.meta) || {}, ks = (Array.isArray(m.gateKeys) && m.gateKeys.length ? m.gateKeys : [m.gateKey]).map(s).filter(function(k){ return k.slice(0, 2) === 'd:'; }); if (!ks.length) return [];
+  const data = await withSubs(await crmData(true));
+  return ks.filter(function(k){ const d = arr(data.projectDocs).find(function(x){ return x && s(x.id) === k.slice(2); }), rec = d || { name: s(item.title) }, p = d && findProject(data, pidOf(d) || s(item.jobId || item.pid));
+    try { return !!SGC().classify(rec, p || {}, data).keep; } catch (e) { return false; } });
+}
 async function subPaperPlan(item, data){
   const m = (item && item.meta) || {};
   if (s(m.type) !== 'd' || !s(m.refId)) return { sub: false };
@@ -1126,8 +1156,9 @@ async function gateScan(opts){
     gateCandidates(data, p).forEach(function(c){ gateAllows(G, p, c.key, c.rec, pending, c.info); });
     if (pending.length) { jobs++; queued += await gateQueue(data, p, pending); }
   }
+  let closed = null; try { closed = await gateClose(data); } catch (e) { closed = { closed: 0, error: String(e && e.message || e).slice(0, 120) }; }   /* patch PAYROLLWALL: before the merge, so they are never listed again */
   let merged = null; try { merged = await gateMerge(G); } catch (e) { merged = { ok: false, error: String(e && e.message || e).slice(0, 120) }; }   /* patch DOCBATCH */
-  return { ok: true, queued: queued, jobs: jobs, merged: merged && merged.merged || 0 };
+  return { ok: true, queued: queued, jobs: jobs, closed: closed && closed.closed || 0, merged: merged && merged.merged || 0 };
 }
 /* patch DOCBATCH: tidy — the per-file "Put in the customer portal" cards still open from the same job and the same hour → ONE card listing
    the files (the earliest card carries them); the others are archived (kept, never deleted) with mergedInto. Nothing is approved, nothing
@@ -3113,8 +3144,10 @@ async function apprTodo(item){
   else if (item.step === 'pm') { extra.assignees = (Array.isArray(item.chain) ? item.chain : []).map(function(p){ return low(p && p.email); }).filter(Boolean); if (!extra.assignees.length && item.pmEmail) extra.assignees = [low(item.pmEmail)]; }
   else { let d = {}; try { d = await crmData(false); } catch (e) {} extra.assignees = item.step === 'office' ? officeEmails(d) : adminEmails(d); }
   if (!extra.forRole && !extra.assignees.length) delete extra.assignees;
+  /* patch APPRSAFE: a To-Do somebody without money shares says no amount (the card itself does, for the PM) */
+  let say = title; try { const SEE = require('./_lib/apprsee.js'); if (extra.forRole) say = SEE.say(title, null); else if (extra.assignees && item.step === 'pm') { const dU = await crmData(false); if (!extra.assignees.every(function(e){ return SEE.byEmail(e, dU).price; })) say = SEE.say(title, null); } } catch (e) { say = require('./_lib/nomoney.js').scrub(title); }
   try { const cur = await kvListRead('gc_office_tasks'); if (cur && cur.list.some(function(t){ return t && !t.done && !t.completed && (s(t.id) === 'appr_esc_' + id || s(t.apprId) === id); })) return false; } catch (e) {}
-  return officeTodo('appr_todo_' + id, '✅ Approve: ' + clip(title, 120), 'Waiting for your approval — open it in ✅ Approvals. This To-Do closes by itself when the card is decided.', extra);
+  return officeTodo('appr_todo_' + id, '✅ Approve: ' + clip(say, 120), 'Waiting for your approval — open it in ✅ Approvals. This To-Do closes by itself when the card is decided.', extra);
 }
 /* owner 12/17: what really happened to a card just queued (a person's Send → the page says "✅ Sent to …", not "waiting for approval"):
    { sent } | { scheduled, releaseAt } (quiet hours) | { held } (data-entry mode — nothing sent) | { failed, error } | { card } (waits on ✅ Approvals) */
@@ -3173,7 +3206,7 @@ async function approveNoSend(it0, body, me, o){
     if (last) { x.status = 'recorded'; x.noSend = true; x.recordOnly = true; x.recordedBy = me.by; x.recordedEmail = me.email; x.recordedAt = now; x.noSendBy = me.by; x.noSendAt = now; x.sentNote = note; x.claim = ''; x.lastError = ''; }
     else { x.noSendAsk = { by: me.by, email: me.email, role: me.role, at: now }; x.step = x.steps[x.steps.indexOf(x.step) + 1]; if (x.step === 'admin') x.adminSince = now; }
   }, function(z){ return last ? z.status === 'recorded' && z.noSendAt === now : z.step !== it0.step; });
-  if (!r.ok || !r.result || (last && r.result.noSendAt !== now)) return { status: 409, out: { ok: false, error: 'Someone else is on this one — look again.', item: r.result } };
+  if (!r.ok || !r.result || (last && (r.result.noSendAt !== now || low(r.result.recordedEmail) !== low(me.email)))) return { status: 409, out: { ok: false, error: 'Someone else is on this one — look again.', item: r.result } };
   if (!last) return { status: 200, out: { ok: true, item: r.result, next: r.result.step, noSendAsked: true, sent: false } };
   const m = it0.meta || {}, inv = s(m.invoiceId);
   try {   /* the record follows: the invoice counts as issued, and nothing goes after it */
@@ -3234,13 +3267,15 @@ async function pm2CustPhone(it){
     return l ? s(l.phone || (l.contact && l.contact.phone)) : ''; } catch (e) { return ''; }
 }
 /* approve / reject / edit-then-approve, from the CRM. who = the signed-in person (gcStaffAuth). */
-async function approvalAction(body, who){
+async function approvalAction(body, who, see){   /* see (patch APPRSAFE) = the viewer of _lib/apprsee.js: what a role without money may decide */
   const op = s(body.op), id = s(body.id);
   const admin = require('./_lib/staff-role.js').isAdmin(who);   /* patch AUTHFIX */
+  if (see) { const no = require('./_lib/apprsee.js').guard(body, see, []); if (no) return no; }   /* patch APPRSAFE: what is never theirs */
   let myName = s(who.name);
   if (op === 'escalate') { const AUTO = require('./_lib/automations.js'); if (!(await AUTO.isOn('approval_escalation'))) return { status: 200, out: Object.assign({ ok: true, escalated: 0 }, await AUTO.held('approval_escalation', null, [])) }; const e = await escalateDue({}); return { status: e.ok ? 200 : 502, out: e }; }   /* patch AUTOPANEL */   /* patch AP4: the page asks when a list is shown */
   const cur = await kvListRead(AQ_KEY);
   if (!cur) return { status: 502, out: { ok: false, error: 'Could not read the approvals list.' } };
+  if (see) { const no = require('./_lib/apprsee.js').guard(body, see, cur.list); if (no) return no; }   /* patch APPRSAFE */
   if (op === 'list') return { status: 200, out: { ok: true, items: cur.list, invSeen: await require('./_lib/invhold.js').seenIds(function(){ return crmData(); }) } };   /* patch ACCTANS: the invoices a customer already saw */
   /* patch AUTOAPPROVE: the auto-send settings (Admin settings → ✅ Approvals) — anyone on staff may read them, only an admin may change them */
   if (op === 'auto_cfg') return { status: 200, out: Object.assign({ ok: true, now: new Date().toISOString() }, await autoCfgState()) };
@@ -3571,7 +3606,7 @@ async function approvalAction(body, who){
   if (/^(phone|tablet|computer)$/.test(low(body.device))) me.device = low(body.device);   /* AWAY: which device approved (the approval audit) */
   const auditIt = async function(decision, item){ if (op !== 'approve' && op !== 'reject' && op !== 'record') return; try { await require('./_lib/apprping.js').audit({ key: 'ap2:' + id, src: 'queue', kind: s(it0.kind), title: s(it0.title) || s(it0.subject) || s(it0.kind), job: s(it0.jobName), decision: decision, by: me.by, email: me.email, role: me.role, device: me.device || '', since: s(it0.adminSince || it0.createdAt) }); } catch (e) {} };   /* AWAY */
   if (office && !officeAll && !officeStep && !it0.escalated && !it0.officeOk) { try { await escalateDue({ only: id }); } catch (e) {} }   /* patch APOFFICE4: not for her own kinds */
-  const upd = async function(fn, check){ return kvListUpdate(AQ_KEY, function(l){ const x = l.find(function(y){ return s(y.id) === id; }); if (!x) return null; const ok = fn(x); if (ok === false) return { list: null, result: x }; x.updatedAt = new Date().toISOString(); return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === id; }); return !!(z && check(z)); }, result: x }; }); };
+  const upd = async function(fn, check){ return kvListUpdate(AQ_KEY, function(l){ const x = l.find(function(y){ return s(y.id) === id; }); if (!x) return null; const ok = see && !require('./_lib/apprsee.js').still(x, see) ? false : fn(x);   /* APPRSAFE: still theirs to decide, in the same step */ if (ok === false) return { list: null, result: x }; x.updatedAt = new Date().toISOString(); return { list: l, check: function(l2){ const z = l2.find(function(y){ return s(y.id) === id; }); return !!(z && check(z)); }, result: x }; }); };
   if (postCard && op === 'editpost') return MPO.edit(it0, body, me);   /* patch MKTEITHER: change the words or the picture, still waiting */
   if (postCard && (op === 'edit' || op === 'record' || body.edit || body.noSend === true)) return { status: 409, out: { ok: false, error: 'This page is old. Reload it, then use the buttons on the post.', item: it0 } };   /* the old edit box holds the words of every network in one text */
   if (postCard && op === 'approve') { const nw = await MPO.changed(it0, body.seen); if (nw) return { status: 409, out: { ok: false, changed: true, error: 'The words, the picture or the time changed. Look at it again, then approve.', item: nw.item || it0 } }; }   /* nobody says yes to words he did not see */
@@ -3656,6 +3691,7 @@ async function approvalAction(body, who){
   /* patch SUBSIGN: a sub's paper — the sub it goes to (matched, or the person's pick); no match → the CRM's picker (nothing recorded yet) */
   let ssPick = '';
   if (s(it0.kind) === 'portal_publish') {
+    const pk = await payKeep(it0), all = strs((it0.meta || {}).gateKeys).length || 1; if (pk.length && pk.length >= all) { try { await gateClose(await crmData(true)); } catch (e) {} return { status: 409, out: { ok: false, kept: true, error: 'This certified payroll stays on the job in the CRM. It goes in no portal, so this card is closed.' } }; }   /* patch PAYROLLWALL */
     let pl = null; try { pl = await subPaperPlan(it0); } catch (e) { pl = null; }
     if (pl && pl.sub) {
       const pick = s(body.subPick), byKind = pl.c.why === 'kind' && !pl.c.named;
@@ -4866,7 +4902,7 @@ exports.handler = async function (event) {
     { let nmD = null; try { nmD = await crmData(false); } catch (e) {}
       const DG = require('./_lib/doorguard.js'), dm = await DG.mayOf(who, nmD || {}), admA = require('./_lib/staff-role.js').isAdmin(who);
       if (!nmD && !admA && !(await isOffice(who).catch(function(){ return false; }))) return reply(503, headers, { ok: false, error: 'The team list could not be read just now. Try again.' });
-      if (nmD && !(action === 'subshare' ? dm.sub : action === 'approval' ? !dm.off && !require('./_lib/nomoney.js').noMoney(who, nmD) : dm.price) && !(await isOffice(who).catch(function(){ return false; }))) return reply(403, headers, { ok: false, error: require('./_lib/nomoney.js').REFUSE });
+      if (nmD && !(action === 'subshare' ? dm.sub : action === 'approval' ? !dm.off : dm.price) && !(await isOffice(who).catch(function(){ return false; }))) return reply(403, headers, { ok: false, error: require('./_lib/nomoney.js').REFUSE });
       if (['regenerate', 'revoke', 'devices'].indexOf(action) > -1) { const pn = findProject(nmD || {}, s(body.projectId)); await DG.note('portal', who, ({ regenerate: 'made a new portal link', revoke: 'turned the portal link off', devices: 'signed all devices out' })[action] + ' for ' + clip(pn && pn.name || s(body.projectId), 60)); }
     }   /* patch PMPOSTALL: no customer portal for an APM / super */
     if (action === 'settings') {
@@ -4938,7 +4974,9 @@ exports.handler = async function (event) {
       catch (e) { return reply(500, headers, { ok: false, error: 'The check hit a problem: ' + clip(e && e.message || e, 120) }); }
     }
     if (action === 'approval') {
-      try { const a = await approvalAction(body, who); await apprAfter(body, a); return reply(a.status, headers, a.out); }
+      /* patch APPRSAFE: each person's own cards, no amount for a role that sees no money; a superintendent / an Assistant PM: the field cards that wait on them (_lib/apprsee.js) */
+      try { const SEE = require('./_lib/apprsee.js'), V = await SEE.viewer(who, await crmData(false).catch(function(){ return {}; }));
+        const a = await approvalAction(body, who, V); await apprAfter(body, a); return reply(a.status, headers, SEE.answer(a.out, V)); }
       catch (e) { return reply(500, headers, { ok: false, error: 'The approval hit a problem: ' + clip(e && e.message || e, 120) }); }
     }
     if (action === 'portal-docs') {   /* patch PORTALFIX3: the job's portal documents exactly as the customer sees them (number, section, title,

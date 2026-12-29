@@ -160,6 +160,9 @@ async function create(o, data){
   const p = C.findProject(data, s(o.pid)); if (!p) return { ok: false, status: 404, error: 'That job is not in the cloud yet.' };
   const sc = subOf(data, o.subId, o.sub); if (!sc) return { ok: false, status: 400, error: 'Pick the sub.' };
   if (!/^sb:crm-files\/[0-9a-f]{64}\.[a-z0-9]{1,8}$/.test(s(o.docRef))) return { ok: false, status: 400, error: 'Save the file first.' };
+  const SW = require('../../../subsign-core.js'), sbx = { id: sc.id, name: sc.name };   /* patch PAYROLLWALL: our workers' payroll never goes to a sub, whoever asks */
+  const wall = SW.subWall({ name: o.docName, title: o.title }, sbx, data) || arr(data.projectDocs).filter(function(d){ return d && s(d.ref) === s(o.docRef) && s(d.pid || d.projectId || d.jobId) === s(p.id); }).map(function(d){ return SW.subWall(d, sbx, data); }).filter(Boolean)[0];
+  if (wall) return { ok: false, status: 400, wall: true, error: wall };
   const kind = kindOf(o.kind), now = new Date().toISOString();
   const rec = { id: ID(), pid: s(p.id), jobName: s(p.name), jobAddress: s(p.address || p.jobAddress), po: s(p.autoPO || p.po), subId: sc.id, sub: sc.name, contact: sc.contact, subEmail: sc.email,
     kind: kind, label: LABELS[kind], title: clip(o.title || o.docName || LABELS[kind], 140), docRef: s(o.docRef), docName: clip(o.docName, 140), amount: num(o.amount) ? Math.round(num(o.amount) * 100) / 100 : null,

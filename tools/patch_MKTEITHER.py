@@ -17,8 +17,8 @@ f = 'index.html'; t = t0 = rd(f)
 
 # ── the approvals list: a post waits on every Admin, the Marketing Manager and the office, at once ──
 P = "window._gcPostCard && window._gcPostCard.is(x)"
-t = ed(t, "function waitingOnMe(x){\n  if(x.status !== 'waiting') return false;\n", "function waitingOnMe(x){\n  if(x.status !== 'waiting') return false;\n  if(" + P + ") return window._gcPostCard.may();   /* patch MKTEITHER: a post waits on the Admins and the Marketing Manager at once; the first yes sends it */\n", 'waitingOnMe')
-t = ed(t, "function canAct(x){ return x.status === 'waiting' && (isAdmin()", "function canAct(x){ if(" + P + ") return x.status === 'waiting' && window._gcPostCard.may(); return x.status === 'waiting' && (isAdmin()", 'canAct')
+t = ed(t, "function waitingOnMe(x){\n", "function waitingOnMe(x){\n  if(" + P + ") return x.status === 'waiting' && window._gcPostCard.may();   /* patch MKTEITHER: a post waits on the Admins and the Marketing Manager at once; the first yes sends it */\n", 'waitingOnMe')
+t = ed(t, "function canAct(x){ return x.status === 'waiting' && x.fieldOk !== false /* APPRSAFE */ && (isAdmin()", "function canAct(x){ if(" + P + ") return x.status === 'waiting' && window._gcPostCard.may(); return x.status === 'waiting' && x.fieldOk !== false /* APPRSAFE */ && (isAdmin()", 'canAct')
 t = ed(t, "function visible(x){ return isAdmin() || pmIsMe(x) || officeMe(); }", "function visible(x){ return isAdmin() || pmIsMe(x) || officeMe() || !!(" + P + " && window._gcPostCard.him()); }", 'visible')
 t = ed(t, "return isAdmin() || isPmPerson() || list.some(pmIsMe); }", "return isAdmin() || isPmPerson() || !!(window._gcPostCard && window._gcPostCard.him()) || list.some(pmIsMe); }", 'showButton')
 t = ed(t, "if(v){ list = merge(list, v); loadedAt = Date.now(); } } paint(); try{ obReplay(); }catch(e){} return list; })", "if(v){ list = merge(list, v); loadedAt = Date.now(); } } paint(); try{ window.dispatchEvent(new Event('gc-appr')); }catch(e){} /* patch MKTEITHER */ try{ obReplay(); }catch(e){} return list; })", 'load')

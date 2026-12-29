@@ -134,7 +134,7 @@ function shape(rows, R, o){
   });
   const chRow = {}; arr(R.channels).forEach(function(c){ chRow[c.channel] = c; });
   const sources = Object.keys(bySrc).filter(function(k){ return k !== 'All sources'; }).sort(function(a, b){ return bySrc[b].l - bySrc[a].l; }).concat(['All sources']).map(function(k){
-    const c = bySrc[k], ch = k === 'All sources' ? R.totals : chRow[k] || {};
+    const c = bySrc[k] || cell(), ch = k === 'All sources' ? R.totals : chRow[k] || {};
     const spend = ch.spend || 0;
     return { source: k, leads: c.l, booked: c.b, won: c.w, revenue: r2(c.r), spend: spend ? r2(spend) : null,
       cpl: spend && c.l ? r2(spend / c.l) : null, cpw: spend && c.w ? r2(spend / c.w) : null, why: spend ? (c.w ? '' : 'no won jobs yet') : 'no spend entered', paid: PAID.test(k) };

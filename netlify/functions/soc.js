@@ -146,7 +146,8 @@ async function postOps(op, body, who, headers, onlyPosts){
   if (op === 'mm_approvals') return reply(200, headers, { ok: true, items: redactPosts(await approvalsFor(onlyPosts)) });
   const d = String(body.decision || ''); if (['approve', 'reject', 'editpost', 'retrypost'].indexOf(d) < 0) return reply(400, headers, { ok: false, error: 'approve or reject' });
   if (onlyPosts) { const q = ((await core().kvListRead('gc_approval_queue')) || {}).list || [], x = q.find(function(y){ return y && String(y.id) === String(body.id || ''); }); if (!x || !PO.isPost(x)) return reply(403, headers, { ok: false, error: 'This one needs an admin.' }); }
-  const a = await core().approvalAction({ op: d, id: String(body.id || ''), reason: String(body.reason || '').slice(0, 400), device: body.device, postId: body.postId, text: body.text, photoRef: body.photoRef, seen: body.seen }, who), o = MM.redact(a.out);
+  const SEE = require('./_lib/apprsee.js'), V = await SEE.viewer(who, await core().crmData(false).catch(function(){ return {}; }));   /* patch APPRSAFE */
+  const a = await core().approvalAction({ op: d, id: String(body.id || ''), reason: String(body.reason || '').slice(0, 400), device: body.device, postId: body.postId, text: body.text, photoRef: body.photoRef, seen: body.seen }, who, V), o = MM.redact(SEE.answer(a.out, V));
   if (a.out && a.out.item && PO.isPost(a.out.item) && o.item) { o.item.meta = Object.assign({}, o.item.meta || {}, { view: (a.out.item.meta || {}).view }); }
   return reply(a.status, headers, o);
 }

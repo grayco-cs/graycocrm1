@@ -286,6 +286,7 @@ var RULES = {
   }
 };
 function moneyRule(a, b, kind){
+  if (kind === 'invoice' && (arr0(a.notCopyOf).indexOf(s(b.id)) >= 0 || arr0(b.notCopyOf).indexOf(s(a.id)) >= 0)) return res('none');   /* patch INVVOID: a person said these are two invoices */
   var md = moneyDiff(a, b, kind);
   if (overlap(extIds(a), extIds(b))) return md.length ? res('likely', ['import id'], md) : res('exact', ['import id']);
   var na = ref(first(a, ['invNum', 'number', 'invoiceNumber', 'num', 'qbNum', 'billNo'])), nb = ref(first(b, ['invNum', 'number', 'invoiceNumber', 'num', 'qbNum', 'billNo']));

@@ -83,6 +83,8 @@ const T = require('./_lib/mkttrends.js');
 function mk(){ return require('./_lib/mkt.js'); }
 function reply(code, headers, o){ return { statusCode: code, headers: headers, body: JSON.stringify(o) }; }
 function s(v){ return v == null ? '' : String(v).trim(); }
+/* the admins' switch "Marketing Manager sees sold values" is off: no sold amount leaves (the counts stay) */
+function noSold(o){ if (!o || typeof o !== 'object') return; Object.keys(o).forEach(function(k){ if (typeof o[k] === 'number' && (k === 'revenue' || (k === 'r' && 'l' in o))) o[k] = 0; else noSold(o[k]); }); }
 exports.handler = async function(event){
   const headers = Object.assign(gcCors(event, 'POST, OPTIONS'), { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
   if (event.httpMethod === 'OPTIONS') return { statusCode: 200, headers: headers, body: '' };
@@ -102,7 +104,7 @@ exports.handler = async function(event){
       return reply(r.ok ? 200 : 503, headers, { ok: r.ok, error: r.ok ? '' : 'Busy — try again.' });
     }
     if (!admin && !mm) return reply(403, headers, { ok: false, error: 'Trends are for Owner 1, Owner 2 and the Marketing Manager.' });
-    if (op === 'view') { const v = await T.view({ fresh: body.fresh === true }); if (v.ok) { v.role = role; if (!admin) v.log = v.log.map(function(x){ return Object.assign({}, x, { email: '' }); }); } return reply(v.ok ? 200 : 500, headers, v); }
+    if (op === 'view') { const v = await T.view({ fresh: body.fresh === true }); if (v.ok) { v.role = role; if (!admin) v.log = v.log.map(function(x){ return Object.assign({}, x, { email: '' }); }); if (v.ok && mm && !(await require('./_lib/mm.js').settings()).soldValues) noSold(v); } return reply(v.ok ? 200 : 500, headers, v); }
     if (op === 'posts') return reply(200, headers, await posts());
     if (!admin) return reply(403, headers, { ok: false, error: 'Only Owner 1 or Owner 2 can do that.' });
     if (op === 'settings') {

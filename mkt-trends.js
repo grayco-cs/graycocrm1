@@ -187,6 +187,7 @@ function install(){
     return on; }
   ensure();
   var tries2 = 0; (function again(){ if (!ensure() && tries2++ < 20) W.setTimeout(again, 1500); })();   /* the role can arrive a moment after start-up (bounded, start-up only — nothing is read from the cloud) */
+  var hv = X.VIEWS.home; if (hv) X.VIEWS.home = function(){ ensure(); return hv.apply(this, arguments); };   /* somebody who signed in later than that: looked at again when Marketing opens */
   var A = X.ACT;
   A['mtr-refresh'] = function(){ ST.v = null; ST.err = ''; load(true); redraw(); };
   A['mtr-src'] = function(t){ ST.src = t.value; redraw(); };
