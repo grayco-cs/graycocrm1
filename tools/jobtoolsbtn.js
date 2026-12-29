@@ -16,7 +16,7 @@ function s(v){ return v == null ? '' : String(v).replace(/\s+/g, ' ').trim(); }
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 function field(){ return D.documentElement.classList.contains('_fieldmode'); }
 /* what stays in view on the job page (everything else in the box becomes a button) */
-var KEEP = '.gc-a8-bar,#gc-jp2-tools,.gcja-bar,#gc-jp2-auto,#gc-jp2-portals,.gccp-jobwarn,#gcjtb-now,.gcjp2-inl,style,script';
+var KEEP = '.gc-a8-bar,#gc-jp2-tools,.gcja-bar,#gc-jp2-auto,#gc-jp2-portals,.gccp-jobwarn,#gcjtb-now,.gcjp2-inl,.gcf-row,style,script';
 /* nicer names for the panels we know (anything else: its own heading) */
 var NAMES = [['#gc-js', '🧭 Steps & papers'], ['#gcsf-job', '🦺 Safety docs'], ['#gc-jp2-measure', '📏 Measure / Plans'], ['#gc-payterms-job', '💵 Payment schedule'],
   ['#gc-ec', '🌿 Environmental'], ['#gc-sds-jc', '🧪 Materials & SDS'], ['#gc-ownrules-job', '💲 Costs to confirm'], ['.gcx9-bars', '💬 Communication'],

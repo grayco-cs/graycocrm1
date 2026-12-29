@@ -43,7 +43,7 @@ async function ready(A) { await H.waitFor(A, () => !!window._gcDesign3D && !!win
 const tidy = A => A.ev(() => document.querySelectorAll('#gc-ai-day,#_gcHelpWelcome,#gc-update-bar,#gc-bw-update').forEach(x => x.remove()));
 async function openJob(A, id, name) {
   await A.ev(() => window._setView('projects')); await sleep(1500); await A.ev(i => window._gcGoToTaskJob(i, ''), id); await sleep(1500);
-  let c = await H.waitFor(A, i => !!document.querySelector('.gcq-card[data-pid="' + i + '"]'), id, 12000); if (!c) { await A.page().getByText(name).first().click({ timeout: 8000 }).catch(() => {}); c = await H.waitFor(A, i => !!document.querySelector('.gcq-card[data-pid="' + i + '"]'), id, 20000); } await tidy(A); return c;
+  let c = await H.waitFor(A, i => !!document.querySelector('.gcq-card[data-pid="' + i + '"]'), id, 12000); if (!c) { await A.page().getByText(name).first().click({ timeout: 8000 }).catch(() => {}); c = await H.waitFor(A, i => !!document.querySelector('.gcq-card[data-pid="' + i + '"]'), id, 20000); } await tidy(A); await sleep(800); await A.ev(() => document.querySelectorAll('.gcf-row[aria-expanded="false"]').forEach(b => b.click()));   /* 12/28: the boxes are closed rows; open them first */ await sleep(300); return c;
 }
 /* 📐 PlanBuilder in the CRM's own menu, a real click where the menu shows it */
 async function menuPB(A) { const l = A.page().locator('nav button').filter({ hasText: /PlanBuilder$/ }); if (!(await l.count())) return false; await l.first().click({ timeout: 8000 }); return true; }

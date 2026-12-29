@@ -77,12 +77,12 @@ try {
   ok(await go('PJR'), 'the roofing job opens');
   ok(await H.waitFor(A, () => !!document.querySelector('#gc-js [data-jp2-papers]') && !!document.querySelector('#gc-jp2-portals .gca11-jobbar') && !!document.querySelector('#gc-jp2-portals .gcsub-row') && !!document.getElementById('gc-jp2-tools') && !!document.querySelector('#gc-jp2-measure section.gcrm'), null, 30000), 'the new blocks are drawn',
     await A.ev(() => ({ js: !!document.getElementById('gc-js'), pap: !!document.querySelector('[data-jp2-papers]'), por: !!document.getElementById('gc-jp2-portals'), t: !!document.getElementById('gc-jp2-tools'), m: !!document.getElementById('gc-jp2-measure'), err: window.__gcJp2Err })));
-  await sleep(2500);
+  await sleep(2500); await A.ev(() => document.querySelectorAll('.gcf-row[aria-expanded="false"]').forEach(b => b.click()));   /* 12/28: the boxes are closed rows; open them first, as a person does */ await sleep(400);
   const L = await A.ev(() => {
     const box = document.getElementById('gc-job-widgets'), top = e => e ? Math.round(e.getBoundingClientRect().top) : null;
     const back = [...document.querySelectorAll('main button')].find(b => /^\s*←\s*All Projects\s*$/.test(b.textContent || '')), root = back.parentElement;
     const ys = { js: top(document.getElementById('gc-js')), auto: top(box.querySelector(':scope > .gcja-bar')), portals: top(document.getElementById('gc-jp2-portals')), tools: top(document.getElementById('gc-jp2-tools')), measure: top(document.getElementById('gc-jp2-measure')) };
-    const others = [...box.children].filter(x => getComputedStyle(x).display !== 'none' && !['gc-js', 'gc-jp2-portals', 'gc-jp2-tools', 'gc-jp2-measure'].includes(x.id) && !x.classList.contains('gcja-bar')).map(top);
+    const others = [...box.children].filter(x => getComputedStyle(x).display !== 'none' && !['gc-js', 'gc-jp2-portals', 'gc-jp2-tools', 'gc-jp2-measure'].includes(x.id) && !x.classList.contains('gcja-bar') && !x.classList.contains('gcf-row')).map(top);
     const roofUnderTitle = [...root.children].indexOf(document.querySelector('section.gcrm')) >= 0;
     const half = w => document.querySelector('#gc-jp2-portals [data-jp2-half="' + w + '"]');
     return { ys, maxOther: Math.max(...others), minOther: Math.min(...others), roofUnderTitle, cust: half('cust') && half('cust').innerText.replace(/\s+/g, ' ').slice(0, 3000), need: (document.querySelector('#gc-jp2-portals [data-jp2-need]') || {}).textContent, sub: half('sub') && half('sub').innerText.replace(/\s+/g, ' ').slice(0, 300),
@@ -216,6 +216,7 @@ try {
   await A.ev(() => { const b = [...document.querySelectorAll('main button')].find(x => /✏️ Edit Project/.test(x.textContent)); if (b) b.click(); });
   const gin = await H.waitFor(A, () => !!document.querySelector('input[data-jp2-gcout]'), null, 10000);
   if (gin) {
+    await A.ev(() => document.querySelectorAll('.gcf-row[aria-expanded="false"]').forEach(b => b.click())); await sleep(300);
     await A.page().fill('input[data-jp2-gcout]', 'https://gc-site.example.com · user demo.pm');
     await A.ev(() => { let n = document.querySelector('input[data-jp2-gcout]'), b = null; while (n && !b) { n = n.parentElement; b = n && [...n.querySelectorAll('button')].find(x => /^\s*(💾\s*)?Save( Changes)?\s*$/.test(x.textContent)); } if (b) b.click(); });
   }
