@@ -31,6 +31,12 @@ try {
   back = back.replace(/<script src="\/gcb\/([0-9a-f]{20})\.js" onerror="__gcbFail\(this\)"><\/script>/g, (m0, h) => {
     const body = fs.readFileSync(path.join(o1, 'gcb', h + '.js'), 'utf8'); const mm = /^document\.write\(([\s\S]*)\);\n$/.exec(body); if (!mm) { bad++; return ''; } const mk = JSON.parse(mm[1]); srcUrls += (mk.match(/\n\/\/# sourceURL=\/index\.html\?gcbL=x[0-9a-f]{8}<\/script/g) || []).length; return mk.replace(/\n\/\/# sourceURL=\/index\.html\?gcbL=x[0-9a-f]{8}(?=<\/script)/g, '');
   });
+  /* patch OWNFILES: the page's own .js files, named by their content; each is the file itself with its own name on the last line */
+  let own = 0, ownBad = [];
+  back = back.replace(/\/gcb\/([0-9a-f]{20})\.js#([A-Za-z0-9_.\/-]+\.js)"/g, (m0, h, n) => { own++; const b = fs.readFileSync(path.join(o1, 'gcb', h + '.js'), 'utf8'), f = fs.readFileSync(path.join(repo, n), 'utf8');
+    if (!(b.startsWith(f.replace(/\n\/\/# source(Mapping)?URL=[^\n]*\s*$/, '')) && /\n\/\/# sourceURL=/.test(b) && b.length < f.length + 200)) ownBad.push(n); return (src.includes('src="/' + n + '"') ? '/' : '') + n + '"'; });
+  const left = [...page.matchAll(/<script\b[^>]*\bsrc="(\/?[A-Za-z0-9_.\/-]+\.js)"/g)].map(x => x[1].replace(/^\//, '')).filter(x => !/^gcb\//.test(x) && fs.existsSync(path.join(repo, x)) && !/currentScript/.test(fs.readFileSync(path.join(repo, x), 'utf8')));
+  ok(own > 100 && !ownBad.length && !left.length, 'OWNFILES: ' + own + ' own files are kept by content (nothing left to ask the server about at every opening)', { ownBad, left });
   /* patch LOADLEAN: the build first makes its start-up changes (tools/build_lean.mjs); put back, the page is the source with exactly those */
   const LN = (await import(pathToFileURL(path.join(repo, 'tools/build_lean.mjs')).href)).lean(src);
   ok(!bad && back === LN.html, 'each file\'s markup put back in place of its <script src> gives exactly the source index.html (with the LOADLEAN changes: ' + LN.done.join(', ') + ')', bad ? { bad } : (back === LN.html ? undefined : { at: [...back].findIndex((c, i) => c !== LN.html[i]) }));
@@ -58,7 +64,7 @@ try {
   ok(page.indexOf('var BUILD_ID = "' + ver + '"') >= 0 && (page.match(new RegExp(ver.replace(/\./g, '\\.'), 'g')) || []).length >= 3, 'the page itself names the build (= version.txt) in its 3 places');
   for (const id of ['gc-patch-bootwatch', 'gc-patch-lsguard', 'gc-patch-bootsafe', 'gc-patch-boot-cover', 'gc-patch-regfix-stalegate', 'gc-bw-late'])
     if (src.indexOf('id="' + id + '"') >= 0) ok(page.indexOf('id="' + id + '"') >= 0, 'the early guard ' + id + ' stays in the page itself');
-  ok(page.indexOf('<script id="gc-gcb-loader">') < page.indexOf('<script src="/gcb/') && (() => { const g = /<script id="(gc-(patch-)?[a-z0-9-]+)">/.exec(page); return !!g && g[1] !== 'gc-gcb-loader' && /^gc-(patch-)?(phoneperf-early|fieldwatch|lsguard|bootwatch|fieldboot)/.test(g[1]); })(), 'the loader comes after the first early guard (the first script in the page) and before the first file');
+  ok(page.indexOf('<script id="gc-gcb-loader">') < page.search(/<script src="\/gcb\/[0-9a-f]{20}\.js"/) && (() => { const g = /<script id="(gc-(patch-)?[a-z0-9-]+)">/.exec(page); return !!g && g[1] !== 'gc-gcb-loader' && /^gc-(patch-)?(phoneperf-early|fieldwatch|lsguard|bootwatch|fieldboot)/.test(g[1]); })(), 'the loader comes after the first early guard (the first script in the page) and before the first file');
   /* patch LATEBOOT ("run after first paint", OFF by default): the gate sits in the page at the start-up boundary, the hold in the loader */
   const gi0 = page.indexOf('<script id="gc-late-gate">'), loaderTxt = (/<script id="gc-gcb-loader">[\s\S]*?<\/script>\n/.exec(page) || [''])[0];
   ok(gi0 > 0 && page.indexOf('<script id="gc-late-gate">', gi0 + 1) < 0 && page.indexOf(fs.readFileSync(path.join(repo, 'tools/lateboot_gate.js'), 'utf8')) === gi0 + '<script id="gc-late-gate">\n'.length, 'LATEBOOT: the gate is in the page itself, once (tools/lateboot_gate.js as is)');
@@ -93,6 +99,7 @@ try {
   ok(man.build === ver && man.files.length === files.length && man.files.every(f => files.includes(path.basename(f))), 'gcb/build-<BUILD>.json lists this build\'s files');
   /* a split page is not split again; a wrong build id stops the build; no in-place write without --deploy */
   const w = path.join(tmp, 'w'); fs.mkdirSync(path.join(w, 'tools'), { recursive: true }); fs.copyFileSync(path.join(repo, 'tools/build_split.mjs'), path.join(w, 'tools/build_split.mjs')); for (const f of ['build_lean.mjs', 'lateboot_gate.js', 'lateboot_hold.js']) fs.copyFileSync(path.join(repo, 'tools', f), path.join(w, 'tools', f));
+  for (const e of fs.readdirSync(repo)) if (/\.js$/.test(e) || e === 'vendor') fs.symlinkSync(path.join(repo, e), path.join(w, e));
   fs.writeFileSync(path.join(w, 'index.html'), page); fs.writeFileSync(path.join(w, 'version.txt'), ver + '\n');
   ok(/already split/.test(run([path.join(w, 'tools/build_split.mjs'), '--deploy'], w).out) && fs.readFileSync(path.join(w, 'index.html'), 'utf8') === page, 'a split page: "already split", nothing changes');
   fs.writeFileSync(path.join(w, 'index.html'), src); fs.writeFileSync(path.join(w, 'version.txt'), 'x-other\n');
