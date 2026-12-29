@@ -31,6 +31,10 @@ function later(f, ms){ return setTimeout(f, ms); }   /* local waits only — not
 
 /* ── the words people use for a feature (added to its title and description) ── */
 var SYN = [
+  [/^away\b/, 'away vacation out of office out of town auto reply auto replies autoreply auto-reply automatic reply holiday time off cover covering gmail google notifications'],   /* patch FINDAWAY */
+  [/^phone notifications/, 'push notifications notification alerts phone bell'],
+  [/^connect google/, 'google gmail connect reconnect link email e-mail account calendar drive sign in'],
+  [/^my email/, 'email e-mail emails mail gmail inbox'],
   [/^quick add|^(?:job )?expenses/, 'receipt receipts expense expenses cost scan'],
   [/^timesheets?|^time clock/, 'hours time clock timesheet timesheets'],
   [/^team roles/, 'team roles roles owner 1 owner 2 owners owner seats seat safety coordinator senior pm apm assistant pm job teams titles who does what positions'],
@@ -127,9 +131,18 @@ function hubItems(){
 D.addEventListener('gc-hub-open', function(e){ var p = e && e.detail && e.detail.panel; later(function(){ if (p && p.isConnected) { HUB.items = readHub(p); HUB.who = who(); } }, 450); });
 function diamondEntries(){ return hubItems().map(function(x){ return { kind: 'hub', t: x.label, ic: x.ic || '💎', d: '', where: '💎 menu' }; }); }
 
+/* patch FINDAWAY: 5. windows that open from a small button somewhere: found by their own name and opened directly */
+function actEntries(){
+  var out = [], adm = false; try { adm = !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) {}
+  if (W._gcAway && W._gcAway.open) out.push({ kind: 'act', act: 'away', ic: adm ? '🏖' : '🔔', t: adm ? 'Away & phone notifications' : 'Phone notifications', d: adm ? 'Out of office: who covers, the Gmail auto-reply, notifications' : 'Notifications on this phone', where: '💎 menu' });
+  if (adm && W._gcConnectGoogleCal) out.push({ kind: 'act', act: 'google', ic: '🔗', t: 'Connect Google (Gmail)', d: 'Link your own Gmail to the CRM', where: '🏖 Away' });
+  if (W._gcMyEmail && W._gcMyEmail.open) { var can = true; try { can = typeof W._gcMyEmail.can !== 'function' || !!W._gcMyEmail.can(); } catch (e) { can = false; } if (can) out.push({ kind: 'act', act: 'mail', ic: '✉', t: 'My email', d: 'Your Gmail in the CRM', where: '💎 menu' }); }
+  return out;
+}
+var ACT = { away: function(){ W._gcAway.open(); }, google: function(){ W._gcConnectGoogleCal('away'); }, mail: function(){ W._gcMyEmail.open(); } };
 function all(){
   var out = [], seen = {};
-  [hubEntries, cardEntries, tabEntries, hiddenEntries, diamondEntries].forEach(function(f){ var l = []; try { l = f(); } catch (e) {} l.forEach(function(x){
+  [actEntries, hubEntries, cardEntries, tabEntries, hiddenEntries, diamondEntries].forEach(function(f){ var l = []; try { l = f(); } catch (e) {} l.forEach(function(x){
     var k = low(bare(x.t)) + (x.find ? '|' + x.find : ''); if (!k || seen[k]) return; seen[k] = 1; x.syn = synFor(x.t); out.push(x); }); });
   return out;
 }
@@ -149,7 +162,7 @@ function find(q){
     var T = low(bare(x.t)), S = low(x.syn), A = T + ' ' + S + ' ' + low(x.d) + ' ' + low(x.where);
     if (!toks.every(function(t){ return has(short ? T + ' ' + S : A, t, short); })) return;
     var sc = T.indexOf(q) === 0 ? 120 : T.indexOf(q) >= 0 ? 100 : toks.every(function(t){ return has(T, t); }) ? 85 : (' ' + S + ' ').indexOf(' ' + q + ' ') >= 0 ? 75 : toks.every(function(t){ return has(T + ' ' + S, t); }) ? 60 : 30;
-    sc += { sec: 6, card: 6, row: 4, tab: 3, hub: 2 }[x.kind] || 0;
+    sc += { act: 8, sec: 6, card: 6, row: 4, tab: 3, hub: 2 }[x.kind] || 0;
     if (x.find) sc += 1;
     res.push({ x: x, sc: sc });
   });
@@ -211,6 +224,7 @@ function open(x){
       });
       return;
     }
+    if (x.kind === 'act') { try { ACT[x.act](); } catch (e) { note('Could not open ' + x.t + ' right now.'); } return; }   /* FINDAWAY */
     if (x.kind === 'page') { if (typeof W._setView === 'function') W._setView(x.id); return; }   /* SEARCHHIDE */
     if (x.kind === 'tab') {
       var t = low(bare(x.t)), b = navButtons().filter(function(n){ return low(bare(n.textContent)) === t; })[0];
