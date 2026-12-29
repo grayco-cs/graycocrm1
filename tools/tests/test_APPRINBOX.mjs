@@ -131,10 +131,11 @@ ok(ck('sub:S1').act === 'open' && ck('sub:S1').risk === 'high' && ck('ap2:r1').a
 ok(adm.cards.every(c => c.onApprove && c.link), 'every card says what happens on approve and links to the real document');
 
 const pv = await IB.batch(who(ADM, true), {});
-ok(pv.out.preview && pv.out.items.map(x => x.key).sort().join() === 'ap2:r1,ap2:w1', 'batch preview = only the Low items (summary first)', pv.out.items);
+ok(pv.out.preview && pv.out.items.map(x => x.key).sort().join() === '', 'batch preview: a reminder or a welcome to a customer is never in it (12/29)', pv.out.items);
 const bad = await IB.batch(who(ADM, true), { keys: ['ap2:c1', 'ap2:r1'], confirm: true });
-ok(bad.out.approved === 1 && bad.out.refused.some(x => x.key === 'ap2:c1' && /High/.test(x.why)), 'a High item in a batch is refused', bad.out);
-ok(APPROVALS.length === 1 && APPROVALS[0].b.op === 'approve' && APPROVALS[0].b.id === 'r1' && APPROVALS[0].who === ADM, 'each batch item is approved under the person\'s own name');
+ok(!bad.out.approved && bad.out.refused.some(x => x.key === 'ap2:c1' && /High/.test(x.why)) && bad.out.refused.some(x => x.key === 'ap2:r1' && /customer/.test(x.why)), 'a High item and a customer message in a batch are refused', bad.out);
+ok(APPROVALS.length === 0, 'nothing went out'); await IB.act(who(ADM, true), { key: 'ap2:r1', op: 'approve' });
+ok(APPROVALS.length === 1 && APPROVALS[0].b.op === 'approve' && APPROVALS[0].b.id === 'r1' && APPROVALS[0].who === ADM, 'one at a time it is approved under the person\'s own name');
 const one = await IB.act(who(ADM, true), { key: 'ap2:c1', op: 'approve' });
 ok(one.out.ok && APPROVALS.length === 2, 'a High item may be approved one at a time');
 const op1 = await IB.act(who(PM), { key: 'sub:S1', op: 'approve' });

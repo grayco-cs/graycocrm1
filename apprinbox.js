@@ -334,7 +334,7 @@ function paint(){
   else if (S.err) h += '<div class="ib-empty" style="color:#b91c1c">' + esc(S.err) + '</div>';
   else {
     h += '<div class="ib-f">' + [['all', 'All (' + l.length + ')'], ['high', 'High (' + cnt('high') + ')'], ['medium', 'Medium (' + cnt('medium') + ')'], ['low', 'Low (' + cnt('low') + ')']].map(function(x){ return '<button type="button" class="ib-chip' + (S.risk === x[0] ? ' on' : '') + '" data-ib-risk="' + x[0] + '">' + esc(x[1]) + '</button>'; }).join('') + '</div>';
-    if (nb && S.tab === 'mine') h += '<div class="ib-batch"><span>Low risk only: reminders, confirmations, welcome notices. You see the list first.</span><button type="button" class="ib-btn go" data-ib-batch>Approve all low-risk (' + nb + ')</button></div>';
+    if (nb && S.tab === 'mine') h += '<div class="ib-batch"><span>Low risk only, nothing that goes to a customer or a sub. You see the list first.</span><button type="button" class="ib-btn go" data-ib-batch>Approve all low-risk (' + nb + ')</button></div>';
     h += shown.length ? shown.map(cardHtml).join('') : '<div class="ib-empty">' + (S.job ? '✅ Nothing waiting on this job.' : '✅ Nothing waiting here.') + '</div>';
   }
   h += '</div></div>' + sheetHtml();

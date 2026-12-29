@@ -192048,7 +192048,7 @@ function tabHtml(){
   var jobs = {}, kinds = {}, pms = {};
   rows.forEach(function(r){ if (r.pid) jobs[r.pid] = r.job || r.pid; kinds[r.kindL] = 1; if (r.pm) pms[r.pm] = 1; });
   var h = '<div class="apx">'
-    + '<div class="apx-h"><h2>📋 Approvals</h2><button type="button" class="apx-b go" data-gc-inbox-open="1" style="margin:4px 0 6px">📥 Open the Approvals inbox</button><div class="apx-sub">The check and balance on every job: nothing goes to a customer, gets paid or gets signed until the right person approves it. Tap a job or a document to see exactly what you are approving.</div></div>';
+    + '<div class="apx-h"><h2>📋 Approvals</h2><div class="apx-sub">The check and balance on every job: nothing goes to a customer, gets paid or gets signed until the right person approves it. Tap a job or a document to see exactly what you are approving.</div></div>';
   h += (W._gcAutoApBanner ? W._gcAutoApBanner() : '');   /* patch AUTOAPPROVE: "From Feb 1, items go out after 24 h without an answer." */
   if (sc.preview) h += '<div class="apx-pv">👁 Viewing as <b>' + (sc.kind === 'pm' ? 'Project Manager' : 'Office') + '</b>' + (sc.kind === 'pm' ? ' — <select data-apx="previewPm">' + pmNames().map(function(n){ return opt(n, n, sc.pm); }).join('') + '</select>' : '') + ' (this is what they see on their Approvals tab).</div>';
   if (UI.f === 'pmopt') h += '<div class="apx-pv" data-apx-pmopt-note="1">👷 <b>PM approvals — optional for you.</b> These wait on the job’s PM; you may approve, deny, edit or note any of them, and whoever acts first wins. Your own approvals: <button type="button" class="apx-lnk" data-apx-f="">Waiting on me ›</button></div>';   /* patch APOFFICE2 */

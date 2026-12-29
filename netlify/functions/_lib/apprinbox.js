@@ -136,7 +136,7 @@ function toCard(it, now, viewerRole){
     act: server ? 'server' : 'open', createdAt: made ? new Date(made).toISOString() : '', waitH: made ? Math.max(0, Math.round((now - made) / 36e5)) : null,
     preselect: R.preselect(raw) && rk.level === 'low', stale: !!it.stale, coverFor: s(it.coverFor) };
   const pid = s(it.pid || raw.jobId || raw.pid); if (pid) c.pid = pid;   /* patch EXPJOB: "only this job" goes by the job itself */
-  c.batchable = server && rk.level === 'low';
+  c.batchable = server && rk.level === 'low' && c.audience === 'internal';   /* a message to a customer or a sub is approved one at a time (owner 12/22: never mass e-mail or text anyone) */
   if (staff && it.amt > 0) c.amount = Math.round(it.amt * 100) / 100;
   if (raw.onHold) c.held = true;
   /* patch CARDSRC: "Made by" (who / what made the item and the card) and hold words — a card on hold is never in "Approve all" */
@@ -295,7 +295,7 @@ async function act(who, body, opts){
   const ib = opts.view || await inbox(who, { all: true });
   const c = arr(ib.cards).concat(arr(ib.all)).find(function(x){ return x.key === key; });
   if (!c) return { status: 404, out: { ok: false, gone: true, error: 'That approval is done already, or it is not yours to approve.' } };
-  if (opts.batch && !c.batchable) return { status: 400, out: { ok: false, error: c.risk === 'high' ? 'High risk — open it and approve it on its own.' : 'Only low-risk items can be approved together.' } };
+  if (opts.batch && !c.batchable) return { status: 400, out: { ok: false, error: c.risk === 'high' ? 'High risk — open it and approve it on its own.' : c.audience !== 'internal' ? 'This one goes to a customer or a sub. Approve it on its own.' : 'Only low-risk items can be approved together.' } };
   if (c.act !== 'server') return { status: 200, out: { ok: false, open: true, card: c, error: 'Open it to approve it where it lives (' + (c.where || 'its screen') + ').' } };
   if (c.src === 'ap2') {
     const id = key.slice(4), b = { op: op === 'nosend' ? 'record' : op, id: id, device: clip(body.device, 60) || 'inbox', reason: clip(body.reason, 300) || undefined };
@@ -326,7 +326,7 @@ async function batch(who, body){
   const pool = arr(view.cards).concat(arr(view.all)).filter(function(c, i, a){ return a.findIndex(function(z){ return z.key === c.key; }) === i; });
   const want = Array.isArray(body.keys) ? body.keys.map(s) : pool.filter(function(c){ return c.batchable; }).map(function(c){ return c.key; });
   const picked = want.map(function(k){ return pool.find(function(c){ return c.key === k; }); }).filter(Boolean);
-  const refused = picked.filter(function(c){ return !c.batchable; }).map(function(c){ return { key: c.key, title: c.title, risk: c.risk, why: c.risk === 'high' ? 'High risk — open it on its own' : c.act !== 'server' ? 'opens in its own screen' : 'not low risk' }; });
+  const refused = picked.filter(function(c){ return !c.batchable; }).map(function(c){ return { key: c.key, title: c.title, risk: c.risk, why: c.risk === 'high' ? 'High risk — open it on its own' : c.audience !== 'internal' ? 'goes to a customer or a sub: one at a time' : c.act !== 'server' ? 'opens in its own screen' : 'not low risk' }; });
   const ok = picked.filter(function(c){ return c.batchable; });
   if (body.confirm !== true) return { status: 200, out: { ok: true, preview: true, items: ok.map(function(c){ return { key: c.key, title: c.title, sub: c.sub, onApprove: c.onApprove }; }), refused: refused } };
   const done = [], failed = [];
