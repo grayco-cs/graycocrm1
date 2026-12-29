@@ -85284,6 +85284,7 @@ W._gcPartPaid = now;
   window._gcMarkCheckWritten = function(checkId, opt){
     // Office or owner can mark a check WRITTEN (physically cut). This is when money counts as paid + posts to accounting.
     var q=[]; try{ q=JSON.parse(localStorage.getItem('gc_check_queue')||'[]'); }catch(e){}
+    if(window._gcOweOnce && window._gcOweOnce.tidy()) try{ q=JSON.parse(localStorage.getItem('gc_check_queue')||'[]'); }catch(e){}   /* patch OWEONCE: a second copy of a commission is never written */
     var chk=q.find(function(x){return x.id===checkId;});
     if(!chk || chk.status!=='entered') return;
     if(window._gcPartPaid.forBill(chk)) return window._gcPartPaid.write(chk, opt);   /* patch BILLONCE: the check of a bill closes that bill, once */
@@ -85340,6 +85341,7 @@ W._gcPartPaid = now;
 
     function render(){
       var all=(JSON.parse(localStorage.getItem('gc_check_queue')||'[]'));
+      if(window._gcOweOnce) window._gcOweOnce.tidy();   /* patch OWEONCE */
       var two={}; window._gcPartPaid.asks().forEach(function(x){ if(x.two) two[x.id]=x; });   /* patch BILLONCE */
       all=(JSON.parse(localStorage.getItem('gc_check_queue')||'[]'));
       var active=all.filter(function(x){return (x.status==='entered'&&!window._gcPartPaid.check(x).done)||x.status==='written';});
@@ -98311,7 +98313,7 @@ async function render(){
       + tabs.map(function(t){ return '<button data-tab="'+t[0]+'" style="'+(S.tab===t[0]?CSS.tabOn:CSS.tab)+'">'+t[1]+'</button>'; }).join('')
     + '</div>'   /* patch PMPAY2: heading + tabs first, then the bars, the tab, and the PM pay check last */
     + (pend.length ? redBar(pend) : '')
-    + (due && (due.subs.length||due.payroll.length) ? checksDueBar(due) : '')
+    + (due && window._gcOweOnce.sum(due).n ? checksDueBar(due) : '')
     + '<div id="_payBody"></div>'
     + ((P.canSee()&&window._gcPmPayCard) ? '<div id="_gcPmPayCardMount" style="margin-top:18px"></div>' : '')
     + '</div>';
@@ -98350,13 +98352,14 @@ function redBar(pend){
     +'<button id="_payGoAppr" style="background:#fff;color:#dc2626;border:none;border-radius:7px;padding:8px 16px;font-weight:800;cursor:pointer;font-family:inherit;">Review now →</button></div>';
 }
 function checksDueBar(due){
-  var n=due.subs.length+due.payroll.length;
-  return '<div style="background:#0f2440;color:#fff;border-radius:10px;padding:12px 16px;margin-bottom:12px;display:flex;'
+  var OS=window._gcOweOnce.sum(due), n=OS.n, sp=(due.suppliers||[]).length;   /* patch OWEONCE */
+  return '<div style="background:#0f766e;color:#fff;border-radius:10px;padding:12px 16px;margin-bottom:12px;display:flex;'
     +'justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;box-shadow:0 2px 8px rgba(15,36,64,.35);">'
-    +'<div><b style="font-size:14px;">🖊 '+n+' check'+(n>1?'s':'')+' due — '+money(due.total)+'</b>'
+    +'<div><b style="font-size:14px;">🖊 '+n+' check'+(n>1?'s':'')+' due — '+money(OS.total)+'</b>'
     +'<div style="font-size:12px;opacity:.85;">'
       +(due.subs.length?(due.subs.length+' sub check'+(due.subs.length>1?'s':'')):'')
-      +(due.subs.length&&due.payroll.length?' · ':'')
+      +(sp?((due.subs.length?' · ':'')+sp+' supplier check'+(sp>1?'s':'')):'')
+      +((due.subs.length||sp)&&due.payroll.length?' · ':'')
       +(due.payroll.length?(due.payroll.length+' payroll check'+(due.payroll.length>1?'s':'')):'')
       +(due.blocked&&due.blocked.length?(' · '+due.blocked.length+' held back (needs approval/compliance)'):'')
     +'</div></div>'
@@ -101570,13 +101573,13 @@ function compliance(subName){
 window._gcChecksDue = async function(onDate){
   var s=settings();
   var day = onDate || today();
-  var out = { date:day, subs:[], payroll:[], blocked:[], total:0 };
+  var out = { date:day, subs:[], suppliers:[], payroll:[], blocked:[], old:[], total:0, supplierTotal:0, oldTotal:0 }, OO=window._gcOweOnce;   /* patch OWEONCE: both pay lists are made of this answer */
   try { if (window._gcDavis && window._gcDavis.loadHolds) await window._gcDavis.loadHolds(); } catch (e) {}   /* patch DAVIS: Friday list — which weeks still need a certified payroll */
 
   invoices().forEach(function(iv){
     if(!iv || iv.type!=='sub') return;
     var st=String(iv.status||'').toLowerCase();
-    if(st==='paid' || st==='rejected') return;
+    if(st==='paid' || st==='rejected' || st==='void') return;
     var pd = iv.payDateOverride || (String(iv.payTerms||'').toLowerCase()==='nextpayroll' && window._gcSubPayDate && window._gcSubPayDate(iv)) || iv.payDate || window._gcPayDateFor(iv.recvDate||iv.date||day).payDate;   /* patch LISTTRUE */
     if(pd && !iv.payDateOverride && window._gcPayDateAdjust) pd = window._gcPayDateAdjust(pd);   /* patch SUBHOLIDAY: stamped on a holiday before */
     if(!pd || pd > day) return;                       // not due yet
@@ -101584,15 +101587,20 @@ window._gcChecksDue = async function(onDate){
     var pp = window._gcPartPaid(iv); if(pp.done) return;   /* patch PARTPAID: what is still owed; paid in full = not on the list */
     var row = { id:iv.id, sub:iv.sub||'(no sub)', amt:pp.left, part:window._gcPartPaid.line(iv), po:iv.po||'', invNum:iv.invNum||'',
                 job:(proj?proj.name:''), payDate:pd, overdue: pd<day,
-                approved: window._gcPartPaid.approved(iv), rule:iv.payDateRule||'' };
+                kind: OO&&OO.supplierOf(iv)?'supplier':'sub',
+                approved: window._gcPartPaid.approved(iv) || !!(window._gcInvoiceApproved && !/deni|reject|question|disput|hold/.test(st) && window._gcInvoiceApproved(iv)), rule:iv.payDateRule||'' };   /* OWEONCE: a PM's or the office's approval counts, as when the check is written */
     var c = compliance(iv.sub);
     try { if (window._gcSubPayHold) c = window._gcSubPayHold(iv, c) || c; } catch (e) {}   /* patch SUBREVIEW: ⛔ expired COI on an active job / 📝 lien waiver to sign */
     row.compliance = c.note;
-    if(s.requireApproval && !row.approved){ row.why='not approved yet'; out.blocked.push(row); return; }
-    if(pp.retOnly){ row.why=window._gcPartPaid.RET; out.blocked.push(row); return; }
-    if((s.requireCompliance || c.davis) && !c.ok){ row.why=c.note; row.davis=!!c.davis; out.blocked.push(row); return; }   /* patch DAVIS: + certified payroll, always */
-    out.subs.push(row); out.total += row.amt;
+    var put=OO ? function(w){ OO.place(out, row, w||''); } : function(w){ if(w){ row.why=w; out.blocked.push(row); } else { out.subs.push(row); out.total += row.amt; } };   /* OWEONCE: old bills go to their own list */
+    if(s.requireApproval && !row.approved) return put('not approved yet');
+    if(pp.retOnly) return put(window._gcPartPaid.RET);
+    if((s.requireCompliance || c.davis) && !c.ok){ row.davis=!!c.davis; return put(c.note); }   /* patch DAVIS: + certified payroll, always */
+    if(!iv.sub) return put('we do not know who to pay');
+    if(proj && window._gcJobStatus && window._gcJobStatus(proj) && window._gcJobCounts && !window._gcJobCounts(proj)) return put('its job is not a won job');
+    put('');
   });
+  if(OO) OO.suppliers(out, day);
 
   // payroll checks approved for this pay date
   try{
@@ -101611,7 +101619,7 @@ window._gcChecksDue = async function(onDate){
     }
   }catch(e){}
 
-  try{ window._gcPartPaid.asks().forEach(function(x){ var p=projects().find(function(q){ return q.id===x.jobId; }); out.blocked.push({ id:x.id, sub:x.who+(x.what?' ('+x.what+')':''), job:p?p.name:'', amt:x.amt, why:x.why, ask:x.ask, drafted:true }); }); }catch(e){}   /* patch BILLONCE */
+  try{ window._gcPartPaid.asks().forEach(function(x){ var p=projects().find(function(q){ return q.id===x.jobId; }); out.blocked.push({ id:x.id, sub:x.who+(x.what?' ('+x.what+')':''), who:x.who, what:x.what, job:p?p.name:'', amt:x.amt, why:x.why, ask:x.ask, drafted:true }); }); }catch(e){}   /* patch BILLONCE */
   out.subs.sort(function(a,b){ return (a.payDate+a.sub).localeCompare(b.payDate+b.sub); });
   return out;
 };
@@ -101619,63 +101627,59 @@ window._gcChecksDue = async function(onDate){
 /* ── the Friday check-run panel ──────────────────────────────────────────── */
 window._gcOpenCheckRun = async function(forDate){
   var d = forDate || today();
-  var due = await window._gcChecksDue(d);
+  var due = await window._gcChecksDue(d), OO=window._gcOweOnce, SUM=OO.sum(due); OO.css();   /* patch OWEONCE */
   var isAdmin=false; try{ isAdmin = !!(window._gcPayrollIsAdmin && window._gcPayrollIsAdmin()); }catch(e){}
   var ov=document.createElement('div');
   ov.style.cssText='position:fixed;inset:0;background:rgba(6,12,20,.72);z-index:2147483004;display:flex;'
     +'align-items:flex-start;justify-content:center;padding:22px 14px;overflow:auto;font-family:inherit;';
   var card=document.createElement('div');
-  card.style.cssText='background:#fff;color:#0f2440;border-radius:12px;max-width:920px;width:100%;box-shadow:0 24px 70px rgba(0,0,0,.45);overflow:hidden;';
+  card.style.cssText='background:#fff;color:#0f2440;border-radius:12px;max-width:960px;width:100%;box-shadow:0 24px 70px rgba(0,0,0,.45);overflow:hidden;';
   var th='padding:8px 10px;text-align:left;font-size:10px;font-weight:700;color:#64748b;text-transform:uppercase;border-bottom:1px solid #e2e8f0;';
   var td='padding:9px 10px;font-size:13px;border-bottom:1px solid #f1f5f9;';
 
   card.innerHTML=''
-    +'<div style="padding:16px 20px;background:#0f2440;color:#fff;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">'
-      +'<div><div style="font-size:18px;font-weight:800;">🖊 Checks to write — '+esc(d)+'</div>'
-      +'<div style="font-size:12px;opacity:.8;">'+(due.subs.length+due.payroll.length)+' checks · '+money(due.total)+' total</div></div>'
-      +'<div style="display:flex;gap:8px;"><button id="_crPrint" style="background:#fff;color:#0f2440;border:none;border-radius:8px;padding:8px 14px;font-weight:800;cursor:pointer;font-family:inherit;">Print the list</button>'
+    +'<div style="padding:16px 20px;background:#0f766e;color:#fff;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">'
+      +'<div><div style="font-size:18px;font-weight:800;">🖊 Checks to write — '+esc(OO.nice(d))+'</div>'
+      +'<div style="font-size:12px;opacity:.8;">'+SUM.n+' checks · '+money(SUM.total)+' total</div></div>'
+      +'<div style="display:flex;gap:8px;"><button id="_crPrint" style="background:#fff;color:#0f766e;border:none;border-radius:8px;padding:8px 14px;font-weight:800;cursor:pointer;font-family:inherit;">Print the list</button>'
       +'<button id="_crClose" style="background:transparent;color:#fff;border:1px solid rgba(255,255,255,.5);border-radius:8px;padding:8px 14px;font-weight:700;cursor:pointer;font-family:inherit;">Close</button></div>'
     +'</div>'
     +'<div style="padding:14px 18px;max-height:70vh;overflow:auto;">'
-      + section('Subcontractor checks', due.subs.length ? tbl(
-          ['Sub','Job','PO','Amount','Pay date',''],
-          due.subs.map(function(r){
-            return '<tr>'
-              +'<td style="'+td+'"><b>'+esc(r.sub)+'</b>'+(r.invNum?('<div style="font-size:10px;color:#94a3b8;">inv '+esc(r.invNum)+'</div>'):'')+'</td>'
-              +'<td style="'+td+'">'+esc(r.job||'—')+'</td>'
-              +'<td style="'+td+'font-family:monospace;">'+esc(r.po||'—')+'</td>'
-              +'<td style="'+td+'text-align:right;font-weight:800;">'+money(r.amt)+window._gcPartPaid.box(r.part)+'</td>'
-              +'<td style="'+td+'">'+esc(r.payDate)+(r.overdue?' <b style="color:#dc2626;">late</b>':'')+'</td>'
-              +'<td style="'+td+'white-space:nowrap;">'
-                +'<button data-paid="'+esc(r.id)+'" style="background:#16a34a;color:#fff;border:none;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;">Check written</button>'
-                +(isAdmin?(' <button data-pd="'+esc(r.id)+'" style="background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:5px 9px;font-size:11px;cursor:pointer;font-family:inherit;">Change date</button>'):'')
-              +'</td></tr>';
-          }).join('')
-        ) : empty('No sub checks due.'))
+      + section('Sub and supplier checks', due.subs.length+due.suppliers.length ? billTbl(due.subs.concat(due.suppliers), true) : empty('No sub or supplier checks due.'))
       + section('Payroll checks', due.payroll.length ? tbl(
           ['Employee','Check #','Amount','Pay date'],
           due.payroll.map(function(r){
             return '<tr><td style="'+td+'"><b>'+esc(r.name)+'</b></td><td style="'+td+'">'+esc(r.checkNo||'—')+'</td>'
-              +'<td style="'+td+'text-align:right;font-weight:800;">'+money(r.amt)+'</td><td style="'+td+'">'+esc(r.payDate)+'</td></tr>';
+              +'<td style="'+td+'text-align:right;font-weight:800;">'+money(r.amt)+'</td><td style="'+td+'">'+esc(OO.nice(r.payDate))+'</td></tr>';
           }).join('')
         ) : empty('No payroll checks due.'))
-      + (due.blocked.length ? section('Held back — not ready to pay', tbl(
-          ['Sub','Job','Amount','Why it is held',''],
-          due.blocked.map(function(r){
-            return '<tr style="background:#fffbeb;"><td style="'+td+'">'+esc(r.sub)+'</td><td style="'+td+'">'+esc(r.job||'—')+'</td>'
-              +'<td style="'+td+'text-align:right;">'+money(r.amt)+window._gcPartPaid.box(r.part)+'</td>'
-              +'<td style="'+td+'color:#b45309;font-weight:600;">'+esc(r.why||'')+(r.davis?' <button data-db-stop="'+esc(r.id)+'" style="background:#fff;border:1px solid #b45309;color:#92400e;border-radius:6px;padding:3px 8px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;">What is missing</button>':'')+'</td>'
-              +'<td style="'+td+'">'+(r.drafted?(r.ask?window._gcPartPaid.askBtn(r.id):''):isAdmin?('<button data-pd="'+esc(r.id)+'" style="background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:5px 9px;font-size:11px;cursor:pointer;font-family:inherit;">Change date</button>'):'')+'</td></tr>';
-          }).join('')
-        )) : '')
+      + (due.blocked.length ? section('Held back — not ready to pay', billTbl(due.blocked, false)) : '')
+      + OO.oldBox(due.old, billTbl(due.old, true))
       +'<div style="margin-top:8px;font-size:11px;color:#64748b;">Invoices in by Wednesday are paid the Friday of the following week. Only an admin can move one up to the same-week Friday (logged).</div>'
     +'</div>';
+  /* one table for the bills to pay, held back and old: a bill that is held (r.why) has no button to pay it */
+  function kindOf(r){ return r.kind==='supplier'?'Supplier':r.kind==='commission'?'Commission':r.drafted?'Check':'Sub'; }
+  function billTbl(rows, pay){
+    return tbl(['Who','Job','PO','Amount','Pay date',''], rows.map(function(r){
+      return '<tr'+(r.why?' style="background:#fffbeb;"':'')+'>'
+        +'<td style="'+td+'"><b>'+esc(r.sub)+'</b><div style="font-size:11px;color:#64748b;">'+kindOf(r)+(r.invNum?(' · inv '+esc(r.invNum)):'')+'</div></td>'
+        +'<td style="'+td+'">'+esc(r.job||'—')+'</td>'
+        +'<td style="'+td+'font-family:monospace;">'+esc(r.po||'—')+'</td>'
+        +'<td style="'+td+'text-align:right;font-weight:800;">'+money(r.amt)+window._gcPartPaid.box(r.part)+'</td>'
+        +'<td style="'+td+'">'+esc(r.payDate?OO.nice(r.payDate):'—')+(r.overdue&&!r.why?' <b style="color:#dc2626;">late</b>':'')
+          +(r.why?'<div style="color:#b45309;font-weight:600;">'+esc(r.why)+(r.davis?' <button data-db-stop="'+esc(r.id)+'" style="background:#fff;border:1px solid #b45309;color:#92400e;border-radius:6px;padding:3px 8px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;">What is missing</button>':'')+'</div>':'')+'</td>'
+        +'<td style="'+td+'white-space:nowrap;">'
+          +(r.drafted?(r.ask?window._gcPartPaid.askBtn(r.id):'')
+            :(pay&&!r.why?'<button data-paid="'+esc(r.id)+'" style="background:#16a34a;color:#fff;border:none;border-radius:6px;padding:5px 10px;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit;">Check written</button>':'')
+              +(isAdmin&&!r.bill?(' <button data-pd="'+esc(r.id)+'" style="background:#fff;border:1px solid #cbd5e1;border-radius:6px;padding:5px 9px;font-size:11px;cursor:pointer;font-family:inherit;">Change date</button>'):''))
+        +'</td></tr>'; }).join(''));
+  }
   function section(title, inner){
     return '<div style="margin-bottom:16px;"><div style="font-size:13px;font-weight:800;margin-bottom:6px;">'+esc(title)+'</div>'+inner+'</div>';
   }
   function tbl(heads, rows){
     return '<div style="border:1px solid #e2e8f0;border-radius:9px;overflow:hidden;"><div style="overflow-x:auto;">'
-      +'<table style="width:100%;border-collapse:collapse;"><thead><tr style="background:#f8fafc;">'
+      +'<table class="oo-t" style="width:100%;border-collapse:collapse;"><thead><tr style="background:#f8fafc;">'
       +heads.map(function(h){ return '<th style="'+th+(/(amount)/i.test(h)?'text-align:right;':'')+'">'+esc(h)+'</th>'; }).join('')
       +'</tr></thead><tbody>'+rows+'</tbody></table></div></div>';
   }
@@ -101686,7 +101690,7 @@ window._gcOpenCheckRun = async function(forDate){
   card.querySelector('#_crClose').onclick=function(){ ov.remove(); };
   card.querySelector('#_crPrint').onclick=function(){ printList(due); };
   Array.prototype.forEach.call(card.querySelectorAll('[data-paid]'), function(b){
-    b.onclick=function(){ var id=b.getAttribute('data-paid'); var go=Promise.resolve(markPaid(id, (due.subs.filter(function(r){ return r.id===id; })[0]||{}).amt)); ov.remove(); go.then(function(){ setTimeout(function(){ window._gcOpenCheckRun(d); }, 400); }); };   /* patch BILLONCE */
+    b.onclick=function(){ var id=b.getAttribute('data-paid'); var go=Promise.resolve(markPaid(id, (due.subs.concat(due.suppliers,due.old).filter(function(r){ return r.id===id; })[0]||{}).amt)); ov.remove(); go.then(function(){ setTimeout(function(){ window._gcOpenCheckRun(d); }, 400); }); };   /* patch BILLONCE */
   });
   Array.prototype.forEach.call(card.querySelectorAll('[data-pd]'), function(b){
     b.onclick=function(){ window._gcSetPayDate(b.getAttribute('data-pd')); ov.remove(); setTimeout(function(){ window._gcOpenCheckRun(d); }, 500); };
@@ -101700,7 +101704,7 @@ function markPaid(invId, shown){
   return window._gcPartPaid.pay(invId, { shown:shown, checkNo:String(num||'').trim() }).then(function(r){ if(!r.ok) window._gcPartPaid.say(r.error); return r; });   /* patch BILLONCE: one place pays a bill */
 }
 function printList(due){
-  var rows = due.subs.map(function(r){
+  var rows = due.subs.concat(due.suppliers||[]).map(function(r){
     return '<tr><td>'+esc(r.sub)+'</td><td>'+esc(r.job||'')+'</td><td>'+esc(r.po||'')+'</td><td style="text-align:right">'+money(r.amt)+window._gcPartPaid.box(r.part)+'</td><td></td></tr>';
   }).concat(due.payroll.map(function(r){
     return '<tr><td>'+esc(r.name)+' (payroll)</td><td></td><td>'+esc(r.checkNo||'')+'</td><td style="text-align:right">'+money(r.amt)+'</td><td></td></tr>';
@@ -101709,8 +101713,8 @@ function printList(due){
     +'<style>@media print{.noprint{display:none}}body{font-family:Arial;margin:0;padding:28px;color:#111}'
     +'table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;border-bottom:2px solid #333;padding:6px 8px;font-size:11px;text-transform:uppercase}'
     +'td{padding:8px;border-bottom:1px solid #eee}</style></head><body>'
-    +'<h1 style="font-size:20px;margin:0 0 4px;">Checks to write — '+esc(due.date)+'</h1>'
-    +'<div style="font-size:12px;color:#555;margin-bottom:14px;">'+(due.subs.length+due.payroll.length)+' checks · '+money(due.total)+' total</div>'
+    +'<h1 style="font-size:20px;margin:0 0 4px;">Checks to write — '+esc(window._gcOweOnce.nice(due.date))+'</h1>'
+    +'<div style="font-size:12px;color:#555;margin-bottom:14px;">'+window._gcOweOnce.sum(due).n+' checks · '+money(window._gcOweOnce.sum(due).total)+' total</div>'
     +'<table><thead><tr><th>Pay to</th><th>Job</th><th>PO / check #</th><th style="text-align:right">Amount</th><th>Written ✓</th></tr></thead><tbody>'+rows+'</tbody></table>'
     +'<div class="noprint" style="text-align:center;margin-top:20px;"><button onclick="window.print()" style="padding:10px 20px;border:none;border-radius:8px;background:#2563eb;color:#fff;font-weight:700;cursor:pointer;">Print</button></div>'
     +'</body></html>';
@@ -101739,12 +101743,13 @@ setInterval(refreshDue, 60000);
         var isPayDay = (new Date()).getDay()===s.payDay;
         var d=_due;
         if(d && (isPayDay || d.subs.some(function(r){ return r.overdue; }))){
-          var n=d.subs.length+d.payroll.length;
+          var n=window._gcOweOnce.sum(d).n;
           if(n>0){
             items.unshift({ priority:'high', icon:'🖊',
-              text:'Write '+n+' check'+(n>1?'s':'')+' today — '+money(d.total),
+              text:'Write '+n+' check'+(n>1?'s':'')+' today — '+money(window._gcOweOnce.sum(d).total),
               sub:(d.subs.length?(d.subs.length+' sub check'+(d.subs.length>1?'s':'')):'')
-                 +(d.subs.length&&d.payroll.length?' · ':'')
+                 +(d.suppliers&&d.suppliers.length?((d.subs.length?' · ':'')+d.suppliers.length+' supplier check'+(d.suppliers.length>1?'s':'')):'')
+                 +((d.subs.length||(d.suppliers||[]).length)&&d.payroll.length?' · ':'')
                  +(d.payroll.length?(d.payroll.length+' payroll check'+(d.payroll.length>1?'s':'')):'')
                  +' · tap to open the list',
               tag:'Friday checks', id:'checkrun_'+d.date,
@@ -108851,75 +108856,10 @@ window._gcEveryoneWeOwe = async function(){
   var day=today();
   var pj=(window._crm&&window._crm.projects)||await idb('projects')||[];
 
-  /* 1. subs — from their invoices */
-  try{
-    var invs=(window._crm&&window._crm.invoices)||await idb('invs')||[];
-    (Array.isArray(invs)?invs:[]).forEach(function(iv){
-      if(!iv) return;
-      if(String(iv.type||'').toLowerCase()!=='sub') return;
-      var st=String(iv.status||'').toLowerCase();
-      if(st==='paid' || st==='rejected' || st==='void') return;
-      if(iv.checkNo && st==='paid') return;
-
-      var pd='';
-      try{
-        pd = iv.payDateOverride || iv.payDate ||
-             (window._gcSubPayDate ? window._gcSubPayDate(iv) : '') ||
-             (window._gcPayDateFor ? (window._gcPayDateFor(iv.recvDate||iv.date||day)||{}).payDate : '');
-      }catch(e){}
-      var terms='';
-      try{ terms = window._gcSubTermsLabel ? window._gcSubTermsLabel(iv) : ''; }catch(e){}
-      var row={ kind:'sub', id:iv.id, who:iv.sub||'(sub not set)',
-                what:(iv.invNum?('Invoice '+iv.invNum):(iv.desc||'Sub invoice'))
-                     +(terms?(' · '+terms):''),
-                job:projName(iv.pid,pj), po:iv.po||'', amt:window._gcPartPaid(iv).left, part:window._gcPartPaid.line(iv),
-                payDate:pd||'', ref:iv.id };
-      if(window._gcPartPaid(iv).done) return;   /* patch PARTPAID */
-
-      if(!window._gcInvoiceApproved(iv)){
-        row.why='waiting on approval'; out.held.push(row); out.heldTotal+=row.amt; return;
-      }
-      if(window._gcPartPaid(iv).retOnly){ row.why=window._gcPartPaid.RET; out.held.push(row); out.heldTotal+=row.amt; return; }
-      // compliance, if the app tracks it
-      try{
-        if(window._gcCheckSubProfile){
-          var c=window._gcCheckSubProfile(iv.sub);
-          if(c && c.ok===false){ row.why=c.note||'insurance / W-9 not current';
-                                 out.held.push(row); out.heldTotal+=row.amt; return; }
-        }
-      }catch(e){}
-      if(!row.who || row.who==='(sub not set)'){
-        row.why='we do not know who to pay'; out.held.push(row); out.heldTotal+=row.amt; return;
-      }
-      if(pd && pd>day){ out.scheduled.push(row); out.schedTotal+=row.amt; }
-      else { out.due.push(row); out.dueTotal+=row.amt; }
-    });
-  }catch(e){}
-
-  /* 1b. suppliers — ABC, Camco, Lowes. No withholding, just the face amount. */
-  try{
-    var sinvs=(window._crm&&window._crm.invoices)||await idb('invs')||[];
-    (Array.isArray(sinvs)?sinvs:[]).forEach(function(iv){
-      if(!iv || String(iv.type||'').toLowerCase()!=='supplier') return;
-      var st=String(iv.status||'').toLowerCase();
-      if(st==='paid' || st==='void' || st==='cancelled') return;
-      var amt=window._gcPartPaid(iv).left;   /* patch PARTPAID */
-      if(amt<=0) return;
-      var dd=iv.dueDate||iv.due||'';
-      var row={ kind:'supplier', id:iv.id, who:iv.supplier||iv.vendor||'(supplier not set)',
-                what:(iv.invNum?('Bill '+iv.invNum):(iv.desc||'Supplier bill'))
-                     +(iv.account?(' · acct '+iv.account):''),
-                job:projName(iv.pid,pj), po:'', amt:amt, part:window._gcPartPaid.line(iv), payDate:dd, ref:iv.id };
-      if(!row.who || row.who==='(supplier not set)'){
-        row.why='we do not know who to pay'; out.held.push(row); out.heldTotal+=amt; return;
-      }
-      if(!dd){
-        row.why='no due date on the bill'; out.held.push(row); out.heldTotal+=amt; return;
-      }
-      if(dd>day){ out.scheduled.push(row); out.schedTotal+=amt; }
-      else { out.due.push(row); out.dueTotal+=amt; }
-    });
-  }catch(e){}
+  /* 1. the bills of subs and suppliers and the waiting checks: the answer of "Checks to write", with no end date (patch OWEONCE: one rule, both lists) */
+  var OO=window._gcOweOnce, cd=await window._gcChecksDue(OO.far()), R=OO.rowsOf(cd); out.old=R.old; out.oldTotal=0;
+  R.ready.forEach(function(r){ (r.payDate && r.payDate>day ? out.scheduled : out.due).push(r); });
+  out.held=R.held;
 
   /* 2. wages — payroll lines not yet cut */
   try{
@@ -108937,37 +108877,18 @@ window._gcEveryoneWeOwe = async function(){
                   what:'Wages'+(n(L.commission)?(' + commission '+money(L.commission)):'')
                        +(r.label?(' — '+r.label):''),
                   job:'', po:'', amt:amt, payDate:r.payDate||r.payday||r.date||'', ref:r.id };
-        if(row.payDate && row.payDate>day){ out.scheduled.push(row); out.schedTotal+=amt; }
-        else { out.due.push(row); out.dueTotal+=amt; }
+        (row.payDate && row.payDate>day ? out.scheduled : out.due).push(row);
       });
     });
   }catch(e){}
 
-  /* 3. commissions and anything else already in the check queue */
-  try{
-    var q=ls('gc_check_queue','[]')||[];
-    q.forEach(function(c){
-      if(!c || c.status!=='entered') return;
-      if(c.dir==='in') return;                                 // money coming in, not out
-      if(window._gcPartPaid.forBill(c)) return;   /* patch BILLONCE: the bill has its own line; what has to be asked is held back below */
-      var amt=r2(c.amount);
-      if(amt<=0) return;
-      var kind = /commission/i.test(String(c.type||'')) ? 'commission' : 'other';
-      var row={ kind:kind, id:c.id, who:c.emp||c.payee||c.name||'', queued:true,
-                what:(kind==='commission'?'Commission':(c.type||'Payment'))
-                     +(c.ref?(' — '+c.ref):''),
-                job:projName(c.jobId,pj), po:'', amt:amt,
-                payDate:c.payDate||c.dueDate||'', ref:c.id };
-      if(row.payDate && row.payDate>day){ out.scheduled.push(row); out.schedTotal+=amt; }
-      else { out.due.push(row); out.dueTotal+=amt; }
-    });
-    window._gcPartPaid.asks().forEach(function(x){ out.held.push({ kind:'other', id:x.id, who:x.who, what:x.what, job:projName(x.jobId,pj), po:'', amt:x.amt, payDate:'', ref:x.id, why:x.why, ask:x.ask }); out.heldTotal+=x.amt; });   /* patch BILLONCE */
-  }catch(e){}
+  try{ OO.inRuns(out.due.concat(out.scheduled), await idb('payrollRuns')); }catch(e){}
 
   function srt(a,b){ return String(a.payDate||'9999').localeCompare(String(b.payDate||'9999'))
                           || String(a.who).localeCompare(String(b.who)); }
-  out.due.sort(srt); out.scheduled.sort(srt); out.held.sort(srt);
-  out.dueTotal=r2(out.dueTotal); out.schedTotal=r2(out.schedTotal); out.heldTotal=r2(out.heldTotal);
+  out.due.sort(srt); out.scheduled.sort(srt); out.held.sort(srt); out.old.sort(srt);
+  function tot(l){ return r2(l.reduce(function(t,r){ return t+n(r.amt); },0)); }
+  out.dueTotal=tot(out.due); out.schedTotal=tot(out.scheduled); out.heldTotal=tot(out.held); out.oldTotal=tot(out.old);
   return out;
 };
 
@@ -109019,6 +108940,7 @@ window._gcWriteCheckFor = async function(row, checkNo){
 
     // already a queued check — the app's own routine posts it to accounting
     if(row.queued){
+      if(window._gcOweOnce){ window._gcOweOnce.tidy(); var _gone=window._gcOweOnce.gone(row.id); if(_gone){ row.err=_gone; return false; } }   /* patch OWEONCE: the list may be older than the check */
       try{
         if(checkNo){
           var q=ls('gc_check_queue','[]')||[];
@@ -109040,24 +108962,25 @@ var TAG={ sub:['#1d4ed8','Sub'], wages:['#166534','Wages'],
           other:['#475569','Other'] };
 
 window._gcOpenPayEveryone = async function(){
-  var d=await window._gcEveryoneWeOwe();
+  var d=await window._gcEveryoneWeOwe(), OO=window._gcOweOnce; OO.css();   /* patch OWEONCE */
   var old=document.getElementById('_peOv'); if(old) old.remove();
 
-  function rows(list, payable){
+  function rows(list, payable, old){
     if(!list.length) return '<tr><td colspan="6" style="padding:14px;color:#64748b;font-size:13px">Nothing here.</td></tr>';
     return list.map(function(r,i){
-      var t=TAG[r.kind]||['#475569',r.kind];
+      var t=TAG[r.label||r.kind]||['#475569',r.kind];
       return '<tr data-k="'+esc(r.kind)+'" data-id="'+esc(r.id)+'" style="border-bottom:1px solid #f1f5f9">'
         +'<td style="padding:9px 10px"><span style="background:'+t[0]+';color:#fff;border-radius:5px;padding:2px 7px;font-size:10px;font-weight:800">'+t[1]+'</span></td>'
         +'<td style="padding:9px 10px;font-weight:700;font-size:13px">'+esc(r.who)+'</td>'
         +'<td style="padding:9px 10px;font-size:12px;color:#334155">'+esc(r.what)
           +(r.job?('<div style="font-size:11px;color:#64748b">'+esc(r.job)+(r.po?(' · PO '+esc(r.po)):'')+'</div>'):'')
           +(r.why?('<div style="font-size:11px;color:#b91c1c;font-weight:700">'+esc(r.why)+'</div>'):'')+window._gcPartPaid.box(r.part)
+          +(old&&(r.kind==='sub'||r.kind==='supplier')?('<div style="font-size:11px;color:#64748b">'+esc(OO.oldNote(r))+'</div>'):'')+OO.more(r)
         +'</td>'
-        +'<td style="padding:9px 10px;font-size:12px;color:#475569;white-space:nowrap">'+esc(r.payDate||'—')+'</td>'
+        +'<td style="padding:9px 10px;font-size:12px;color:#475569;white-space:nowrap">'+esc(r.payDate?OO.nice(r.payDate):'—')+'</td>'
         +'<td style="padding:9px 10px;text-align:right;font-weight:800;font-size:13px;white-space:nowrap">'+money(r.amt)+'</td>'
         +'<td style="padding:9px 10px;white-space:nowrap">'
-          +(payable
+          +(payable&&!r.why
             ? '<input class="_peChk" data-id="'+esc(r.id)+'" placeholder="check #" style="width:78px;padding:5px 7px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px">'
               +' <button class="_peGo" data-id="'+esc(r.id)+'" style="background:#166534;color:#fff;border:none;border-radius:6px;padding:6px 11px;font-weight:800;cursor:pointer;font-size:12px">Written</button>'
             : r.ask ? window._gcPartPaid.askBtn(r.id) : '<span style="font-size:11px;color:#94a3b8">not payable yet</span>')
@@ -109071,35 +108994,37 @@ window._gcOpenPayEveryone = async function(){
   var th='padding:7px 10px;text-align:left;font-size:10px;font-weight:800;color:#64748b;text-transform:uppercase;border-bottom:1px solid #e2e8f0';
 
   ov.innerHTML='<div style="background:#fff;color:#0f2440;border-radius:12px;width:min(1040px,99vw);box-shadow:0 24px 70px rgba(0,0,0,.45);overflow:hidden">'
-    +'<div style="padding:16px 20px;background:#0f2440;color:#fff">'
+    +'<div style="padding:16px 20px;background:#0f766e;color:#fff">'
       +'<div style="font-size:19px;font-weight:800">Everyone we owe</div>'
       +'<div style="font-size:12.5px;opacity:.85;margin-top:3px">'
         +d.due.length+' check'+(d.due.length===1?'':'s')+' to write now — <b>'+money(d.dueTotal)+'</b>'
         +' · '+d.scheduled.length+' coming up ('+money(d.schedTotal)+')'
         +' · '+d.held.length+' held back ('+money(d.heldTotal)+')'
+        +(d.old.length?(' · '+d.old.length+' old ('+money(d.oldTotal)+')'):'')
       +'</div>'
     +'</div>'
-    +'<div style="max-height:74vh;overflow:auto">'
+    +'<div data-oo-list style="max-height:74vh;overflow:auto">'
       +'<div style="padding:12px 20px 4px;font-size:14px;font-weight:800">Write these today</div>'
-      +'<table style="width:100%;border-collapse:collapse"><thead><tr>'
+      +'<table class="oo-t" style="width:100%;border-collapse:collapse"><thead><tr>'
         +'<th style="'+th+'">Type</th><th style="'+th+'">Who</th><th style="'+th+'">For</th>'
         +'<th style="'+th+'">Pay date</th><th style="'+th+';text-align:right">Amount</th><th style="'+th+'"></th>'
       +'</tr></thead><tbody>'+rows(d.due,true)+'</tbody></table>'
 
       +'<div style="padding:16px 20px 4px;font-size:14px;font-weight:800">Coming up</div>'
-      +'<table style="width:100%;border-collapse:collapse"><tbody>'+rows(d.scheduled,true)+'</tbody></table>'
+      +'<table class="oo-t" style="width:100%;border-collapse:collapse"><tbody>'+rows(d.scheduled,true)+'</tbody></table>'
 
       +'<div style="padding:16px 20px 4px;font-size:14px;font-weight:800;color:#b91c1c">Held back — can\'t pay yet</div>'
-      +'<table style="width:100%;border-collapse:collapse"><tbody>'+rows(d.held,false)+'</tbody></table>'
+      +'<table class="oo-t" style="width:100%;border-collapse:collapse"><tbody>'+rows(d.held,false)+'</tbody></table>'
+      +OO.oldBox(d.old, '<table class="oo-t" style="width:100%;border-collapse:collapse"><tbody>'+rows(d.old,true,true)+'</tbody></table>')
     +'</div>'
     +'<div style="padding:13px 20px;border-top:1px solid #e2e8f0;display:flex;gap:9px;align-items:center;flex-wrap:wrap">'
       +'<button id="_pePrint" style="background:#e2e8f0;border:none;border-radius:7px;padding:10px 15px;font-weight:700;cursor:pointer">Print the list</button>'
       +'<span id="_peMsg" style="font-size:12.5px;color:#166534;font-weight:700"></span>'
-      +'<button id="_peClose" style="margin-left:auto;background:#0f2440;color:#fff;border:none;border-radius:7px;padding:10px 17px;font-weight:800;cursor:pointer">Close</button>'
+      +'<button id="_peClose" style="margin-left:auto;background:#0f766e;color:#fff;border:none;border-radius:7px;padding:10px 17px;font-weight:800;cursor:pointer">Close</button>'
     +'</div></div>';
   document.body.appendChild(ov);
 
-  var all=d.due.concat(d.scheduled);
+  var all=d.due.concat(d.scheduled,d.old);
   document.getElementById('_peClose').onclick=function(){ ov.remove(); };
   document.getElementById('_pePrint').onclick=function(){
     var w=window.open('','_blank'); if(!w) return;
@@ -109993,7 +109918,7 @@ window._gcSetSubTerms = async function(invId){
        return '<label style="display:flex;gap:9px;align-items:center;padding:9px 10px;border:1px solid '
          +(k===cur?'#166534':'#e2e8f0')+';border-radius:8px;margin-bottom:6px;cursor:pointer">'
          +'<input type="radio" name="_stT" value="'+k+'"'+(k===cur?' checked':'')+' style="width:16px;height:16px">'
-         +'<span style="font-weight:700;font-size:13px">'+TERMS[k]+'</span>'
+         +'<span style="font-weight:700;font-size:13px">'+(window._gcOweOnce?window._gcOweOnce.words(TERMS[k]):TERMS[k])+'</span>'   /* patch OWEONCE */
          +(k==='friday'?'<span style="font-size:11px;color:#64748b;margin-left:auto">default for subs</span>':'')
        +'</label>';
      }).join('')
@@ -110130,6 +110055,7 @@ window._gcQueueCommissionForJob = async function(pid, opts){
 
   var log=commissionLog();
   var had=(log[pid]&&log[pid].hand)||null;   /* COMMSEEN 2: what was paid by hand comes off, person by person */
+  if(!log[pid] && !opts.force && window._gcOweOnce && window._gcOweOnce.has(pid)) return {ok:false, why:'commission already has its check'};   /* patch OWEONCE: worked out on another computer; the ledger is still on its way */
   if(log[pid] && !opts.force && !window._gcCommRestOpen(log[pid])) return {ok:false, why:'commission already worked out for this job', already:log[pid]};
 
   var col=await window._gcJobFullyCollected(pid);
@@ -110223,30 +110149,22 @@ window._gcQueueCommissionForJob = async function(pid, opts){
      waiting, not put a second one beside it — two checks for the same job is
      how a PM gets paid twice. Any commission check for this job that has not
      been written yet is dropped first. */
-  try{
-    var _q=JSON.parse(localStorage.getItem('gc_check_queue')||'[]');
-    if(Array.isArray(_q)){
-      var _keep=_q.filter(function(c){
-        return !(c && c.jobId===pid && /commission/i.test(String(c.type||''))
-                 && String(c.status||'')==='entered');
-      });
-      if(_keep.length!==_q.length) localStorage.setItem('gc_check_queue', JSON.stringify(_keep));
-    }
-  }catch(e){}
+  var _oo=window._gcOweOnce, _dr=_oo ? _oo.draft : function(f){ return window._gcDraftCheck(f); }, _dro={ turnedIn:opts.turnedIn, turnSrc:opts.turnSrc, was:[], collected:!!(col.ok && !col.provisional) };   /* patch OWEONCE: archived, not deleted (a deleted one came back from the cloud) */
+  try{ if(_oo) _dro.was=_oo.clear(pid); }catch(e){}
 
   var rec=null;
   try{
     if(window._gcDraftCheck){
-      if(amt>0) rec=window._gcDraftCheck({ dir:'out', emp:pm, amount:amt, type:'commission',
-        ref:(job.name||job.address||pid)+' — collected in full'+(_bring?' (handoff, running it)':'')+_hn, jobId:pid, payDate:payDate });
+      if(amt>0) rec=_dr({ dir:'out', emp:pm, amount:amt, type:'commission',
+        ref:(job.name||job.address||pid)+' — collected in full'+(_bring?' (handoff, running it)':'')+_hn, jobId:pid, payDate:payDate }, 1, _dro);
     }
   }catch(e){}
   var rec2=null;
   try{
     if(_bring && window._gcDraftCheck){
       var _pd2=_cpd ? _cpd(opts.turnedIn||today(), _bring.bringer).payDate : payDate;
-      rec2=window._gcDraftCheck({ dir:'out', emp:_bring.bringer, amount:r2(_bring.bringerAmt), type:'commission',
-        ref:(job.name||job.address||pid)+' — handoff, brought in'+_hn, jobId:pid, payDate:_pd2 });
+      rec2=_dr({ dir:'out', emp:_bring.bringer, amount:r2(_bring.bringerAmt), type:'commission',
+        ref:(job.name||job.address||pid)+' — handoff, brought in'+_hn, jobId:pid, payDate:_pd2 }, 2, _dro);
     }
   }catch(e){}
 
@@ -110254,7 +110172,8 @@ window._gcQueueCommissionForJob = async function(pid, opts){
              checkId:rec?rec.id:'', by:opts.by||me()||'auto', source:self?'self':'gray',
              revenue:calc.revenue, msTax:calc.msTax, overhead:calc.overhead,
              expenses:costs.total, profit:calc.profit, pmPct:calc.pmPct,
-             structure:calc.structureUsed, collected:col.paid };
+             structure:calc.structureUsed, collected:col.paid,
+             costParts:{ materials:costs.materials, labor:costs.labor, subs:costs.subs, supplies:costs.supplies, other:costs.other } };   /* patch OWEONCE: + the parts, for "How this was worked out" */
   if(had) Object.assign(log[pid], { hand:had, handDone:Object.assign({}, had), restAt:log[pid].at, full:_full });
   put('gc_commission_paid', log);
 
@@ -110282,6 +110201,7 @@ window._gcSweepCommissions = async function(quiet){
       if(_e && (_no || _e.restWhy!==_w)){ _L[p.id]=Object.assign({}, _e, _no?{restAt:new Date().toISOString()}:{}, {restWhy:_w}); put('gc_commission_paid', _L); }
     }
   }
+  if(window._gcOweOnce) window._gcOweOnce.tidy();   /* patch OWEONCE */
   if(!quiet){
     console.log('%c[GC] commission sweep','background:#7c3aed;color:#fff;padding:2px 6px;font-weight:bold');
     if(!done.length) console.log('  nothing new — '+skipped+' job(s) already done.');
@@ -112076,7 +111996,8 @@ window.__GC_WAIT('_gcEveryoneWeOwe', function(orig){
           return !m || ok[m.id];
         });
       }
-      d.due=keep(d.due); d.scheduled=keep(d.scheduled); d.held=keep(d.held);
+      d.due=keep(d.due); d.scheduled=keep(d.scheduled); d.held=keep(d.held); d.old=keep(d.old);
+      [['due','dueTotal'],['scheduled','schedTotal'],['held','heldTotal'],['old','oldTotal']].forEach(function(k){ d[k[1]]=Math.round(d[k[0]].reduce(function(t,r){ return t+(parseFloat(r.amt)||0); },0)*100)/100; });   /* patch OWEONCE: the totals count what is listed */
     }catch(e){}
     return d;
   };
@@ -117400,14 +117321,14 @@ window._gcSetAlwaysThisFriday = function(who, on){ var k=low(who); if(!k) return
 window._gcCommissionPayDate = function(turnedIn, who){
   if(!who) return weekPayDate(turnedIn);
   var _r=weekPayDate(turnedIn, true);
-  try{ if(window._gcNoPayFri) return window._gcNoPayFri.snap(_r, who); }catch(_np){}
-  return _r;
+  try{ if(window._gcNoPayFri) _r=window._gcNoPayFri.snap(_r, who); }catch(_np){}
+  return window._gcOweOnce ? window._gcOweOnce.rule(_r, who) : _r;   /* patch OWEONCE: the 1st / 15th paydays */
 };
 /* a staff commission's date, also when no person is known (staff screens): the next payday */
 window._gcStaffCommissionPayDate = function(turnedIn, who){
   var _r=weekPayDate(turnedIn, true);
-  try{ if(window._gcNoPayFri) return who ? window._gcNoPayFri.snap(_r, who) : window._gcNoPayFri.forStaff(_r); }catch(_np){}
-  return _r;
+  try{ if(window._gcNoPayFri) _r=who ? window._gcNoPayFri.snap(_r, who) : window._gcNoPayFri.forStaff(_r); }catch(_np){}
+  return window._gcOweOnce ? window._gcOweOnce.rule(_r, who) : _r;   /* patch OWEONCE */
 };
 function weekPayDate(turnedIn, staff){
   var s=ruleSettings();
@@ -117437,6 +117358,8 @@ function weekPayDate(turnedIn, staff){
       opts=opts||{};
       var turnedIn=opts.turnedIn||today();
       var when=(window._gcStaffCommissionPayDate||window._gcCommissionPayDate)(turnedIn, (function(){ try{ var j=((window._crm&&window._crm.projects)||[]).find(function(x){ return x&&x.id===pid; }); return (j&&(j.pm||j.soldBy))||''; }catch(e){ return ''; } })());
+      var _ti=window._gcOweOnce ? window._gcOweOnce.turnIn(pid, opts) : null;   /* patch OWEONCE: a typed day, else the PM's closeout, else the day given, else today */
+      if(_ti){ opts=Object.assign({}, opts, { turnedIn:_ti.day, turnSrc:_ti.src }); var _tw=''; try{ var _tj=((window._crm&&window._crm.projects)||[]).find(function(x){ return x&&x.id===pid; }); _tw=(_tj&&(_tj.pm||_tj.soldBy))||''; }catch(e){} when=(window._gcStaffCommissionPayDate||window._gcCommissionPayDate)(_ti.day, _tw); }
       var out=await f.call(this, pid, opts);
       try{
         if(out && out.ok){
@@ -117445,7 +117368,7 @@ function weekPayDate(turnedIn, staff){
           var log=lsJSON('gc_commission_paid', {});
           if(log && log[pid]){
             log[pid].payDate=when.payDate;
-            log[pid].turnedIn=when.turnedIn;
+            log[pid].turnedIn=when.turnedIn; if(_ti) log[pid].turnSrc=_ti.src;
             log[pid].cutoff=when.cutoff;
             log[pid].payRule=when.rule;
             lsPut('gc_commission_paid', log);
@@ -118839,14 +118762,14 @@ function commLog(){
 
 /* ── 1. queued checks are part of Friday ────────────────────────────────── */
 window._gcQueuedChecksDue = function(onDate){
-  var day=ymd(onDate||today());
+  var day=ymd(onDate||today()), OO=window._gcOweOnce; if(OO) OO.tidy();   /* patch OWEONCE */
   return queue().filter(function(c){
-    if(!c) return false;
+    if(!c || (OO && OO.hold(c))) return false;           // held: on "Held back", with the reason
     if(low(c.status)!=='entered') return false;          // already written, voided, or denied
     if(low(c.dir||'out')!=='out') return false;          // money going out
     if(c.isSub || window._gcPartPaid.forBill(c)) return false;   // the bill itself is on the list (patch BILLONCE)
     var pd=ymd(c.payDate||c.date||'');
-    if(!pd) return false;
+    if(!pd) return true;                                 // no date: somebody has to look at it (patch OWEONCE)
     return pd <= day;                                    // due by this Friday, or overdue
   }).map(function(c){
     return { checkId:c.id, who:c.emp||c.payee||'(no name)', amt:n2(c.amount||c.amt),
@@ -118867,6 +118790,7 @@ window._gcQueuedChecksDue = function(onDate){
         var q=window._gcQueuedChecksDue(day);
         if(!Array.isArray(out.payroll)) out.payroll=[];
         out.queued=q;
+        if(window._gcOweOnce && Array.isArray(out.blocked)) window._gcOweOnce.heldChecks(day).forEach(function(c){ if(!out.blocked.some(function(b){ return b && b.id===c.id; })) out.blocked.push(c); });   /* patch OWEONCE */
         q.forEach(function(c){
           out.payroll.push({ runId:'', checkId:c.checkId,
                              name:c.who+' — '+c.kind,
@@ -118978,8 +118902,8 @@ window._gcCommissionAudit = async function(){
     }catch(e){}
 
     var rec=log[p.id]||null;
-    var chk=q.filter(function(x){ return x && x.jobId===p.id && /commission/i.test(String(x.type||'')); })[0]||null;
-    var queuedAmt = chk ? q.filter(function(x){ return x && x.jobId===p.id && /commission/i.test(String(x.type||'')); }).reduce(function(s,x){ return s+n2(x.amount||x.amt); },0) : (rec && rec.amount!=null ? n2(rec.amount) : null);
+    var chk=q.filter(function(x){ return x && !x.dupOf && x.jobId===p.id && /commission/i.test(String(x.type||'')); })[0]||null;   /* patch OWEONCE: not an archived copy */
+    var queuedAmt = chk ? q.filter(function(x){ return x && !x.dupOf && x.jobId===p.id && /commission/i.test(String(x.type||'')); }).reduce(function(s,x){ return s+n2(x.amount||x.amt); },0) : (rec && rec.amount!=null ? n2(rec.amount) : null);
 
     var row={ id:p.id, job:p.name||p.n||p.id, pm:pm, contract:contract,
               collected:r2(col?col.paid:0), paidInFull:paidInFull, finished:finished,
@@ -123271,7 +123195,7 @@ function alreadyDone(pid){
   try{
     var q=JSON.parse(localStorage.getItem('gc_check_queue')||'[]');
     return q.some(function(c){
-      return c && c.jobId===pid && low(c.type)==='commission' && low(c.status)!=='void';
+      return c && c.jobId===pid && low(c.type)==='commission' && low(c.status)!=='void' && !c.dupOf;   /* patch OWEONCE */
     });
   }catch(e){}
   return false;
@@ -124089,7 +124013,7 @@ function onACheck(who, from, to){
     var q=JSON.parse(localStorage.getItem('gc_check_queue')||'[]');
     (Array.isArray(q)?q:[]).forEach(function(c){
       if(!c) return;
-      if(low(c.status)==='void') return;
+      if(low(c.status)==='void' || c.dupOf) return;   /* patch OWEONCE */
       if(low(c.dir)!=='out') return;
       if(low(c.type)!=='commission') return;
       if(low(c.emp)!==w) return;
@@ -126784,7 +126708,7 @@ window._gcSubsDue = async function(){
       dated:(x.recvDate||x.date||x.billDate||'—')+(d?(' '+DOW[d.getDay()]):''),
       amount:money(amt),
       'to be paid':(pd||'—')+(pdD?(' '+DOW[pdD.getDay()]):''),
-      terms:(function(){ try{ return window._gcSubTermsLabel(x)||''; }catch(e){ return ''; } })(),
+      terms:(function(){ try{ return (window._gcOweOnce?window._gcOweOnce.words(window._gcSubTermsLabel(x)):window._gcSubTermsLabel(x))||''; }catch(e){ return ''; } })(),
       status: held || (pd<day ? 'OVERDUE' : (pd===day ? 'today' : 'scheduled'))
     });
   });
@@ -281612,7 +281536,7 @@ function listAccounts(){
   var G = Object.keys(by).map(function(k){ return by[k]; }).sort(function(a, b){ return b.open - a.open || a.name.localeCompare(b.name); });
   var ov = sheet('📒 Vendor accounts', '<div class="sub">Every supplier / sub with bills in the CRM — account #, terms, what is open, the next pay date.</div><div style="overflow-x:auto"><table><thead><tr><th>Vendor</th><th>Account #</th><th>Terms</th><th class="n">Bills</th><th class="n">Open</th><th>Next pays</th><th></th></tr></thead><tbody>' +
     G.map(function(g){ var v = vendorRec(g.name) || {}; var probe = invoices().filter(function(r){ return core.isBill(r) && core.sameParty(core.partyOf(r), g.name); })[0]; var t = probe ? termsFor(probe) : null;
-      return '<tr data-party="' + esc(g.name) + '"><td><b>' + esc(g.name) + '</b></td><td>' + esc(v.accountNo || '—') + '</td><td>' + esc(t ? TERMS[t] : 'Sub rule (in by Wed → Friday)') + '</td><td class="n">' + g.nOpen + ' open / ' + g.n + '</td><td class="n">' + money(g.open) + '</td><td>' + esc(g.next || '—') + '</td><td><button type="button" class="b" data-va="open">📒 Open</button></td></tr>'; }).join('') + '</tbody></table></div>');
+      return '<tr data-party="' + esc(g.name) + '"><td><b>' + esc(g.name) + '</b></td><td>' + esc(v.accountNo || '—') + '</td><td>' + esc(t ? (W._gcOweOnce ? W._gcOweOnce.words(TERMS[t]) : TERMS[t]) : 'Sub rule (in by Wed → Friday)') + '</td><td class="n">' + g.nOpen + ' open / ' + g.n + '</td><td class="n">' + money(g.open) + '</td><td>' + esc(g.next || '—') + '</td><td><button type="button" class="b" data-va="open">📒 Open</button></td></tr>'; }).join('') + '</tbody></table></div>');
   ov.addEventListener('click', function(e){ var t = e.target; if (t.getAttribute && t.getAttribute('data-va') === 'open') openAcct(t.closest('tr').getAttribute('data-party'), 'pay'); });
   return { ok: true };
 }
@@ -281625,7 +281549,7 @@ function openAcct(name, side){
   side = side === 'receive' ? 'receive' : 'pay';
   var lg = ledger(name, side); if (!lg) return { ok: false };
   var pay = side === 'pay', t0 = today();
-  var termOpts = Object.keys(TERMS).map(function(k){ return '<option value="' + k + '"' + (lg.termsKey === k ? ' selected' : '') + '>' + TERMS[k] + '</option>'; }).join('');
+  var termOpts = Object.keys(TERMS).map(function(k){ return '<option value="' + k + '"' + (lg.termsKey === k ? ' selected' : '') + '>' + (W._gcOweOnce ? W._gcOweOnce.words(TERMS[k]) : TERMS[k]) + '</option>'; }).join('');
   var dueTxt = function(r){ if (!(r.open > 0) || r.dueIn == null) return ''; return r.dueIn > 0 ? 'due in ' + r.dueIn + ' day' + (r.dueIn === 1 ? '' : 's') : (r.dueIn === 0 ? 'due today' : '<b style="color:#b91c1c">' + (-r.dueIn) + ' days past due</b>'); };
   var body = '<div class="sub">' + (pay ? 'Every bill and every payment with this vendor, the running balance and aging.' : 'Every invoice and payment with this customer.') + '</div>' +
     (pay ? '<div class="row"><label>Our account # with them<input data-va="acctno" value="' + esc(lg.accountNo) + '" style="width:170px"></label><label>Pay terms<select data-va="terms"><option value="">' + (lg.terms ? 'Default — ' + esc(lg.terms) : 'Default (suppliers Net 30, subs Friday rule)') + '</option>' + termOpts + '</select></label><button type="button" class="b pri" data-va="savev">Save</button><span class="msg" data-va="vmsg"></span></div>' : '') +
@@ -340929,7 +340853,7 @@ function moneyAfter(j, choice, m){
     var old = arr(q).filter(function(c){ return c && s(c.jobId) === pid && /commission/i.test(s(c.type)) && s(c.status) === 'entered'; });
     arch.push({ at: nowIso(), by: m.name, jobId: pid, why: 'lead source confirmed ' + choice, entry: log[pid], checks: old });
     lsPut('gc_commission_recalc_archive', arch.slice(-2000));
-    lsPut('gc_check_queue', arr(q).filter(function(c){ return old.indexOf(c) < 0; }));
+    lsPut('gc_check_queue', W._gcOweOnce ? W._gcOweOnce.archive(arr(q), old, 'Lead source confirmed: worked out again.') : arr(q).filter(function(c){ return old.indexOf(c) < 0; }));   /* patch OWEONCE: archived in place, or the cloud brings it back */
     if (e.hand) log[pid] = { pm: e.pm, amount: hp, at: e.at, by: e.by, hand: e.hand, paid: true }; else delete log[pid];   /* a part paid by hand stays on file */
     lsPut('gc_commission_paid', log);
     try { if (W._supaUpsert) { W._supaUpsert('gc_commission_paid', log); W._supaUpsert('gc_check_queue', lsJ('gc_check_queue', [])); W._supaUpsert('gc_commission_recalc_archive', lsJ('gc_commission_recalc_archive', [])); } } catch (x) {}
@@ -347024,6 +346948,270 @@ function draw2(out, ctx, list, tbaList){
 }
 W._gcPayContract = { mount: mount, runMount: runMount, _st: ST, _run: RUN, rolesOf: rolesOf, jobOf: jobOf, canSee: canSee, isAdmin: isAdmin };
 })();
+</script>
+<script src="paydays-core.js"></script>   <!-- OWEONCE: the payday rule (the server has the same file) -->
+<script id="gc-patch-oweonce">
+/* __GC_OWEONCE__ — patch OWEONCE (owner 12/28): "Everyone we owe" and "Checks to write" say the same, once, with the right day.
+   · A commission has ONE check for one job, one person and one part (1 = who ran the job, 2 = who brought it in). Its id is made of those three, so
+     two computers that work the same job out make the same check. Extra waiting copies from before are archived (voided with the reason, never deleted).
+     A written or signed check is never changed.
+   · The pay date is the payday after the day the job was turned in: a day typed by an admin or the office, else the PM's closeout, else the day it was
+     worked out (and the row says so). The typed day is on the job (commTurnedIn), so every computer and the payroll draft read the same one.
+   · A bill due more than 60 days ago is in "Old, check these first". Nothing is marked paid and no amount is changed by itself.
+   No timers here: the lists call it when they are opened or counted. The page copy is this file word for word (tools/patch_OWEONCE.py). */
+(function(W){
+'use strict';
+if (W.__GC_OWEONCE__) return; W.__GC_OWEONCE__ = true;
+var D = W.document, QK = 'gc_check_queue', LK = 'gc_commission_paid', DAY = 864e5, OLD_DAYS = 60, CRM_FROM = '2026-11-03', RULE_FROM = '2026-12-17', FIRST = '2026-12-31';
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function n2(v){ var x = parseFloat(String(v == null ? '' : v).replace(/[$,]/g, '')); return isFinite(x) ? x : 0; }
+function r2(v){ return Math.round(n2(v) * 100) / 100; }
+function money(v){ var x = r2(v); return (x < 0 ? '-$' : '$') + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function read(k, d){ try { var v = JSON.parse(W.localStorage.getItem(k) || 'null'); return v == null ? d : v; } catch (e) { return d; } }
+function write(k, v){ try { W.localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+function queue(){ var q = read(QK, []); return Array.isArray(q) ? q : []; }
+function ledger(){ return W._gcCommLog ? W._gcCommLog() : (function(l){ return l && typeof l === 'object' && !Array.isArray(l) ? l : {}; })(read(LK, {})); }
+function crm(){ return W._crm || {}; }
+function projects(){ return Array.isArray(crm().projects) ? crm().projects : []; }
+function job(pid){ return projects().filter(function(p){ return p && s(p.id) === s(pid); })[0] || null; }
+function ymd(d){ return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+function today(){ return ymd(new Date()); }
+function localDay(v){ var x = s(v); if (!x) return ''; if (x.length <= 10) return x; var d = new Date(x); return isNaN(d) ? x.slice(0, 10) : ymd(d); }
+function days(a, b){ return Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / DAY); }
+/* "Thu Dec 31" (with the year when it is not this one) */
+function nice(d){ d = s(d).slice(0, 10); if (!/^\d{4}-\d\d-\d\d$/.test(d)) return s(d); var x = new Date(d + 'T12:00:00Z');
+  return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][x.getUTCDay()] + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][x.getUTCMonth()] + ' ' + x.getUTCDate() + (d.slice(0, 4) === today().slice(0, 4) ? '' : ', ' + d.slice(0, 4)); }
+function words(t){ return s(t).replace(/^Paid Friday/, 'Pay on Friday'); }   /* the terms, not a payment. The stored words stay as they are: old pages compare them */
+/* admins and the office, by role */
+function canUse(){ try { return !!(W._gcLumpSum && W._gcLumpSum.canUse()); } catch (e) { return false; } }
+function me(){ var em = ''; try { em = low(W.__GC_AUTH__ && W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) {} var raw = ''; try { raw = s(W.localStorage.getItem('grayco_user')); } catch (e) {}
+  var u = (Array.isArray(crm().users) ? crm().users : []).filter(function(x){ return x && low(x.email) === (em || low(raw)); })[0]; return s(u && u.name) || (/^[^{@]+$/.test(raw) ? raw : '') || em || 'the office'; }
+
+/* ── one commission, one check ── */
+function waiting(c){ return !!c && low(c.status) === 'entered'; }
+function done(c){ return !!c && /^(written|signed)$/.test(low(c.status)); }
+/* made by the commission rules; a check a person typed and a lead-source adjustment are something else */
+function engine(c){ return !!c && low(c.dir || 'out') === 'out' && low(c.type) === 'commission' && !!s(c.jobId) && !!s(c.emp) && (!!c.commPart || /— collected in full|— handoff, brought in/.test(s(c.ref))); }
+function partOf(c){ return c.commPart || (/— handoff, brought in/.test(s(c.ref)) ? 2 : 1); }
+function rest(c){ return /\(the rest:/.test(s(c && c.ref)); }
+function keyOf(c){ return s(c.jobId) + '|' + partOf(c) + '|' + low(c.emp); }
+function idFor(pid, who, part){ return 'CHKC_' + s(pid).replace(/[^\w-]/g, '-') + '_' + part + '_' + low(who).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''); }
+/* the stamp of a check just worked out: the same on every computer and older than anything a person does, so a check written anywhere wins.
+   Two computers with different numbers keep the same one: the earlier day, then the larger amount */
+function lowStamp(amount){ var d = Math.max(0, days('2026-01-01', today())); return new Date(Date.parse('2020-01-01T00:00:00Z') + (4000 - Math.min(d, 3999)) * 1e7 + Math.min(Math.round(r2(amount) * 100), 1e7 - 1)).toISOString(); }
+function after(c){ var t = Math.max(Date.parse(c.createdAt) || 0, Date.parse(c.updatedAt) || 0); return new Date(t + 1).toISOString(); }   /* newer than the copy it was read from, older than a real change after it */
+function put(c, why, keep){ return Object.assign({}, c, { status: 'voided', archived: true, voidNote: why, dupOf: s(keep), updatedAt: after(c) }); }
+/* the waiting commission checks of a job leave the list (before a new one is worked out): archived, not deleted */
+function archive(q, list, why){ return q.map(function(c){ return list.indexOf(c) < 0 ? c : put(c, why, c.id); }); }
+function clear(pid, why){ var q = queue(), l = q.filter(function(c){ return c && s(c.jobId) === s(pid) && /commission/i.test(s(c.type)) && waiting(c); }); if (l.length) write(QK, archive(q, l, why || 'Worked out again: the new check takes its place.')); return l; }
+/* a job that already has a commission check, seen on a computer that has not got the ledger yet */
+function has(pid){ return queue().some(function(c){ return engine(c) && s(c.jobId) === s(pid) && (waiting(c) || done(c)); }); }
+function draft(f, part, o){
+  o = o || {}; var q = queue(), base = idFor(f.jobId, f.emp, part), id = base, n = 1; while (q.some(function(c){ return c && c.id === id; })) id = base + '_' + (++n);
+  var T = turnIn(f.jobId, o), was = (o.was || []).filter(function(c){ return c.awaitingCollection; })[0];
+  var rec = Object.assign({}, f, { id: id, commPart: part, turnedIn: T.day, turnSrc: T.src, updatedAt: n > 1 ? new Date().toISOString() : lowStamp(f.amount) }, was && !o.collected ? { awaitingCollection: true, holdWhy: was.holdWhy, owing: was.owing } : {});
+  return W._gcDraftCheck ? W._gcDraftCheck(rec) : null;
+}
+
+/* ── the day it was turned in → the payday ── */
+function PD(){ return W._gcPayDaysCore || null; }
+function PR(){ return W._gcPayReviewCore || null; }
+function typed(p){ var t = p && p.commTurnedIn; return t && /^\d{4}-\d\d-\d\d$/.test(s(t.date)) ? t : null; }
+function closeDay(p){ var C = PR(); if (!p || !C || !C.pmCloseoutAt || !C.pmCloseoutAt(p)) return ''; var a = s(p.pmCloseout && p.pmCloseout.at), k = PD(); return a.length > 10 && k && k.central ? k.central(Date.parse(a)).ymd : a.slice(0, 10); }
+/* { day, src: typed | closeout | given | worked, by, at } */
+function turnIn(pid, o){
+  o = o || {}; var p = job(pid), t = typed(p), e, d; if (t) return { day: t.date, src: 'typed', by: s(t.by), at: s(t.at) };
+  d = closeDay(p); if (d) return { day: d, src: 'closeout' };
+  if (s(o.turnedIn)) return { day: s(o.turnedIn).slice(0, 10), src: s(o.turnSrc) || 'given' };
+  e = ledger()[pid]; if (e && e.turnedIn && (e.checkId || e.checkId2)) return { day: s(e.turnedIn).slice(0, 10), src: e.turnSrc === 'given' ? 'given' : 'worked' };
+  return { day: today(), src: 'worked' };
+}
+function is1099(who){ var C = PR(), u = (Array.isArray(crm().users) ? crm().users : []).filter(function(x){ return x && low(x.name) === low(who); })[0]; try { return !!(u && C && C.is1099 && C.is1099(u)); } catch (e) { return false; } }
+/* a W-2 commission turned in from Dec 17, 2026 on is paid on the payday of the 1st / 15th rule. Earlier days, 1099s and subs: as before */
+function rule(r, who){
+  var C = PD(), d = r && s(r.turnedIn).slice(0, 10); if (!r || !C || !d || d < RULE_FROM || (who && is1099(who))) return r;
+  var x = C.commissionPayday(d); return x.payday ? Object.assign({}, r, { payDate: x.payday, cutoff: x.approveDay, biweekly: true, rule: 'Turned in ' + nice(d) + ', so it is paid ' + nice(x.payday) + ', the next payday.' }) : r;
+}
+function payOn(day, who){ var f = W._gcStaffCommissionPayDate || W._gcCommissionPayDate; try { return f ? s(f(day, who).payDate) : ''; } catch (e) { return ''; } }
+
+/* ── put the data right: called when a list is opened or counted, saves only when something changed ── */
+function tidy(){
+  var q = queue(), led = ledger(), G = {}, ch = {}, qn = 0, ln = 0;
+  q.forEach(function(c){ if (engine(c)) (G[keyOf(c)] = G[keyOf(c)] || []).push(c); });
+  function set(c, n){ ch[c.id] = n; qn++; return n; }
+  Object.keys(G).forEach(function(k){
+    var g = G[k], pid = s(g[0].jobId), who = low(g[0].emp), part = partOf(g[0]), paid = g.filter(done).sort(function(a, b){ return s(a.writtenAt) < s(b.writtenAt) ? 1 : -1; })[0], live = g.filter(waiting);
+    if (!live.length && !paid) return;
+    if (paid) live = live.filter(function(c){
+      if (rest(c) || (s(c.createdAt) > s(paid.writtenAt) && Math.abs(n2(c.amount) - n2(paid.amount)) > 0.004)) return true;
+      set(c, put(c, 'The same commission was already paid: check ' + (s(paid.checkNo) || '(no number)') + ', ' + nice(localDay(paid.writtenAt)) + '.', paid.id)); return false; });
+    /* one stays: the last one worked out. Not "the one of the ledger": each computer has its own ledger, and two computers would archive each other's */
+    live.sort(function(a, b){ return s(a.createdAt) === s(b.createdAt) ? (s(a.id) < s(b.id) ? -1 : 1) : s(a.createdAt) < s(b.createdAt) ? 1 : -1; });
+    var keep = live[0], first = '';
+    if (keep) {
+      g.forEach(function(c){ if ((waiting(c) || c.dupOf) && !(paid && s(c.createdAt) <= s(paid.writtenAt))) { var d = s(c.turnedIn).slice(0, 10) || localDay(c.createdAt); if (d && (!first || d < first)) first = d; } });
+      var other = keep.otherAmount;
+      live.slice(1).forEach(function(c){ if (Math.abs(n2(c.amount) - n2(keep.amount)) > 0.004) other = r2(c.amount); set(c, put(c, 'The same commission twice (worked out on two computers). The other check stays.', keep.id)); });
+      var T = turnIn(pid, { turnedIn: keep.turnSrc === 'given' ? keep.turnedIn : '' }); if (T.src === 'worked') T.day = first || T.day;
+      var pd = payOn(T.day, keep.emp), up = {};
+      if (!pd || keep.payDateOverride || (T.src !== 'typed' && s(keep.payDate) && s(keep.payDate) < FIRST)) pd = s(keep.payDate);
+      if (pd !== s(keep.payDate)) up.payDate = pd; if (T.day !== s(keep.turnedIn)) up.turnedIn = T.day; if (T.src !== s(keep.turnSrc)) up.turnSrc = T.src; if (other !== keep.otherAmount) up.otherAmount = other;
+      if (Object.keys(up).length) keep = set(keep, Object.assign({}, keep, up));
+    }
+    /* this computer's ledger points to the check that stays */
+    var e = led[pid], t = keep || paid, idF = part === 2 ? 'checkId2' : 'checkId', amF = part === 2 ? 'bringerAmount' : 'amount', whF = part === 2 ? 'bringer' : 'pm', n; if (!e || low(e[whF]) !== who || !s(e[idF])) return;
+    n = Object.assign({}, e);
+    if (s(e[idF]) !== t.id) { n[idF] = t.id; if (Math.abs(n2(e[amF]) - n2(t.amount)) > 0.004 && !e.hand) { n[part === 2 ? 'saidAmount2' : 'saidAmount'] = r2(e[amF]); n[amF] = r2(t.amount); } }
+    if (t === paid) {
+      if (!(n.paidChecks || {})[t.id]) n.paidChecks = Object.assign({}, n.paidChecks); if (!n.paidChecks) n.paidChecks = {}; if (!n.paidChecks[t.id]) n.paidChecks[t.id] = s(paid.writtenAt);
+      /* written on another computer, noted here as "by hand": it is this check, not money on top of it */
+      var h = n2((n.hand || {})[who]) - n2((n.handDone || {})[who]); if (h >= n2(t.amount) - 0.004 && !(n.handFixed || {})[t.id]) { n.hand = Object.assign({}, n.hand); n.hand[who] = r2(n2(n.hand[who]) - n2(t.amount)); n.handFixed = Object.assign({}, n.handFixed); n.handFixed[t.id] = 1; }
+      if ([n.checkId, n.checkId2].filter(Boolean).every(function(i){ return n.paidChecks[i]; }) && n.paid !== true) { n.paid = true; n.paidAt = s(paid.writtenAt); }
+    } else if (part === 1) { if (keep.payDate) n.payDate = keep.payDate; n.turnedIn = keep.turnedIn; n.turnSrc = keep.turnSrc; if (n.payDate !== e.payDate || n.turnedIn !== e.turnedIn) n.payRule = 'Turned in ' + nice(n.turnedIn) + ', paid ' + nice(n.payDate) + '.'; }
+    if (JSON.stringify(n) !== JSON.stringify(e)) { led[pid] = n; ln++; }
+  });
+  if (qn) write(QK, q.map(function(c){ return c && ch[c.id] && engine(c) ? ch[c.id] : c; }));
+  if (ln) write(LK, led);
+  return qn + ln;
+}
+function safeTidy(){ try { return tidy(); } catch (e) { try { console.warn('[GC OWEONCE]', e && e.message); } catch (x) {} return 0; } }
+
+/* why a waiting check may not be written yet ('' = it may) */
+function hold(c){
+  if (c && c.awaitingCollection) return s(c.holdWhy) || 'the job is not collected in full yet';
+  if (!engine(c) || !waiting(c) || rest(c)) return '';
+  var p = queue().filter(function(x){ return engine(x) && done(x) && keyOf(x) === keyOf(c); })[0];
+  return p ? 'A check for this commission was already written ' + nice(localDay(p.writtenAt)) + ' (' + money(p.amount) + '). Is this one really still owed? Void it, or write it, in Checks' : '';
+}
+function heldChecks(day){ return queue().filter(function(c){ return waiting(c) && low(c.dir || 'out') === 'out' && !c.isSub && !(W._gcPartPaid && W._gcPartPaid.forBill(c)) && s(c.payDate || c.date).slice(0, 10) <= day && !!hold(c); })
+  .map(function(c){ return { id: c.id, checkId: c.id, sub: s(c.emp || c.payee), kind: /commission/i.test(s(c.type)) ? 'commission' : 'other', what: s(c.ref), job: s((job(c.jobId) || {}).name), jobId: s(c.jobId), amt: r2(c.amount || c.amt), payDate: s(c.payDate || c.date).slice(0, 10), why: hold(c), drafted: true }; }); }
+/* what to say when a check on an open list is not waiting any more ('' = it can be written) */
+function gone(id){
+  var c = queue().filter(function(x){ return x && x.id === id; })[0]; if (!c) return 'This check is not on the list any more. Nothing was recorded. Open the list again.';
+  if (done(c)) return 'Already written ' + nice(localDay(c.writtenAt)) + (s(c.checkNo) ? ', check ' + s(c.checkNo) : '') + '. Nothing was recorded.';
+  if (!waiting(c)) return (c.dupOf ? s(c.voidNote) : 'This check was voided.') + ' Nothing was recorded. Open the list again.';
+  return '';
+}
+
+/* ── one rule for both lists ── */
+function isOld(d){ d = s(d).slice(0, 10); return !!d && days(d, today()) > OLD_DAYS; }
+function supplierOf(iv){ try { if (/^supplier$/i.test(s(iv.type))) return true; var L = W._gcInvLink; return !!(W._gcIsSupplierInv && W._gcIsSupplierInv(iv) && (!L || !L.payableKind || L.payableKind(iv, { subs: crm().subs || [], vendors: crm().vendors || [] }).kind !== 'unclear')); } catch (e) { return false; } }
+/* where a bill goes: ready, held back (why) or old. Retainage that waits for its release is not old */
+function place(out, row, why){
+  if (why) row.why = why; var ret = W._gcPartPaid && why === W._gcPartPaid.RET;
+  if (isOld(row.payDate) && !ret) { out.old.push(row); out.oldTotal = r2(out.oldTotal + n2(row.amt)); return; }
+  if (why) { out.blocked.push(row); return; }
+  if (row.kind === 'supplier' && row.bill) { out.suppliers.push(row); out.supplierTotal = r2(out.supplierTotal + n2(row.amt)); } else { out.subs.push(row); out.total += row.amt; }
+}
+/* the suppliers' bills (type "supplier"): no approval and no papers, the due date of the bill */
+function suppliers(out, day){
+  var P = W._gcPartPaid; (Array.isArray(crm().invoices) ? crm().invoices : []).forEach(function(iv){
+    if (!iv || low(iv.type) !== 'supplier' || /^(paid|void|voided|cancelled|canceled)$/.test(low(iv.status)) || (P.dead && P.dead(iv))) return; var left = P(iv).left; if (!(left > 0)) return;
+    var dd = s(iv.dueDate || iv.due).slice(0, 10), who = s(iv.supplier || iv.vendor); if (dd && dd > day) return;
+    place(out, { id: iv.id, kind: 'supplier', bill: true, sub: who || '(supplier not set)', amt: left, part: P.line(iv), po: '', invNum: s(iv.invNum), job: s((job(iv.pid) || {}).name), payDate: dd, overdue: !!dd && dd < today(), approved: true, rule: '' },
+      !who ? 'we do not know who to pay' : !dd ? 'no due date on the bill' : iv.payHold ? '⏸ on hold' : ''); });
+}
+/* all checks of a "Checks to write" answer: { n, total } */
+function sum(d){ d = d || {}; return { n: (d.subs || []).length + (d.suppliers || []).length + (d.payroll || []).length, total: r2(n2(d.total) + n2(d.supplierTotal)) }; }
+/* the "Checks to write" answer → the rows of "Everyone we owe" (wages come from the payroll runs, as before) */
+function rowsOf(cd){
+  var P = W._gcPartPaid; function bill(r){ var iv = P.find(r.id) || {}, sup = low(iv.type) === 'supplier', t = ''; try { t = !sup && W._gcSubTermsLabel ? words(W._gcSubTermsLabel(iv)) : ''; } catch (e) {}
+    return { kind: sup ? 'supplier' : 'sub', label: r.kind === 'supplier' ? 'supplier' : 'sub', id: r.id, ref: r.id, who: r.sub, what: (s(iv.invNum) ? (sup ? 'Bill ' : 'Invoice ') + s(iv.invNum) : s(iv.desc) || (sup ? 'Supplier bill' : 'Sub invoice')) + (t ? ' · ' + t : '') + (sup && s(iv.account) ? ' · acct ' + s(iv.account) : ''),
+      job: r.job, po: r.po, amt: r2(r.amt), part: r.part, payDate: r.payDate, why: r.why, davis: r.davis, recv: s(iv.recvDate || iv.date || iv.billDate).slice(0, 10) }; }
+  function chk(r, q){ var c = r.kind === 'commission'; return { kind: c ? 'commission' : 'other', id: r.checkId || r.id, ref: r.checkId || r.id, who: r.who || r.sub, queued: q, what: r.ask || !r.checkId ? s(r.what) || s(r.kind) : (c ? 'Commission' : s(r.type) || 'Payment') + (s(r.what) ? ' — ' + s(r.what) : ''), job: r.job, jobId: s(r.jobId), po: '', amt: r2(r.amt), payDate: r.payDate || '', why: r.why, ask: r.ask, check: true }; }
+  return { ready: (cd.subs || []).concat(cd.suppliers || []).map(bill).concat((cd.queued || []).map(function(c){ var k = /commission/i.test(s(c.kind)); return chk({ checkId: c.checkId, who: c.who, kind: k ? 'commission' : 'other', type: c.kind, what: c.ref, job: s((job(c.jobId) || {}).name), jobId: c.jobId, amt: c.amt, payDate: c.payDate }, true); })),
+    held: (cd.blocked || []).map(function(r){ return r.drafted ? chk(r, false) : bill(r); }), old: (cd.old || []).map(bill) };
+}
+/* a payroll run of that payday that already has commission for this person (only what is on file; nothing is guessed) */
+function inRuns(rows, runs){
+  rows.forEach(function(r){ if (r.kind !== 'commission' || !r.payDate) return; var t = 0; (Array.isArray(runs) ? runs : []).forEach(function(u){ if (!u || /void|denied|cancel/.test(low(u.status)) || s(u.payDate || u.payday).slice(0, 10) !== r.payDate) return;
+    (u.lines || []).forEach(function(L){ if (!L || low(L.name) !== low(r.who) || low(L.status) === 'denied') return; var a = n2(L.commission); if (!a) (L.grossParts || []).forEach(function(g){ if (/^commission/i.test(s(g && g.label))) a += n2(g.amount); }); t += a; }); }); if (t > 0) r.inPayroll = r2(t); });
+}
+
+/* ── the screens ── */
+var B = 'border:1px solid #cbd5e1;background:#fff;color:#1f2937;border-radius:7px;padding:6px 10px;font-size:12px;font-weight:700;cursor:pointer;font-family:inherit;';
+function css(){ if (!D || D.getElementById('gc-oo-css')) return; var e = D.createElement('style'); e.id = 'gc-oo-css';
+  e.textContent = '.oo-more{margin-top:6px;font-size:12px;color:#475569;line-height:1.45;white-space:normal}.oo-more button{margin:4px 6px 0 0}.oo-work{margin-top:8px;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;max-width:420px;background:#f8fafc}.oo-work div.l{display:flex;justify-content:space-between;gap:12px;padding:2px 0}.oo-work .b{font-weight:800;border-top:1px solid #cbd5e1}.oo-work div.i{padding-left:14px;color:#64748b}'
+    + '@media (max-width:640px){.oo-t,.oo-t tbody,.oo-t tr,.oo-t td{display:block;width:auto!important}.oo-t thead{display:none}.oo-t tr{padding:10px 14px}.oo-t td{padding:2px 0!important;text-align:left!important;border:0!important;white-space:normal!important}.oo-t tr{border-bottom:1px solid #e2e8f0}.oo-t input{font-size:16px!important}.oo-t button,.oo-old{min-height:40px}#_peOv [data-oo-list]{max-height:none!important}#_peOv{padding-bottom:120px!important}}'; D.head.appendChild(e); }
+/* under a commission: the day it was turned in, a warning, how it was worked out */
+function more(r){
+  if (r.kind !== 'commission' || !r.check) return ''; var c = queue().filter(function(x){ return x && x.id === r.id; })[0]; if (!engine(c)) return '';
+  var T = turnIn(c.jobId, { turnedIn: c.turnSrc === 'given' ? c.turnedIn : '' }), p = job(c.jobId), e = ledger()[c.jobId] || {}, L = ((p && p.commTurnedIn && p.commTurnedIn.log) || []), said = partOf(c) === 2 ? e.saidAmount2 : e.saidAmount, o = c.otherAmount != null ? c.otherAmount : said, use = canUse(), h = '';
+  h += T.src === 'worked' ? '<div>No turn-in day on file. Counted from the day it was worked out, ' + esc(nice(c.turnedIn || T.day)) + '.</div>' : '<div>Turned in ' + esc(nice(T.day)) + (T.src === 'typed' ? ' (set by ' + esc(T.by) + ', ' + esc(nice(localDay(T.at))) + ')' : '') + '</div>';
+  if (r.inPayroll) h += '<div style="color:#b45309;font-weight:700">The payroll run for ' + esc(nice(r.payDate)) + ' already has ' + money(r.inPayroll) + ' of commission for this person. Look before you write this check.</div>';
+  if (o != null && Math.abs(n2(o) - n2(c.amount)) > 0.004) h += '<div style="color:#b45309;font-weight:700">Another copy of this commission said ' + money(o) + '. Look at how it was worked out.</div>';
+  if (use) h += (p ? '<button type="button" data-oo="turn" style="' + B + '">Turned in on…</button>' : '') + (canUndo(L) ? '<button type="button" data-oo="undo" style="' + B + '">Undo the turn-in day</button>' : '') + '<button type="button" data-oo="work" aria-expanded="false" style="' + B + '">How this was worked out</button>'
+    + '<div data-oo-form hidden style="margin-top:8px"><label>Turned in on <input type="date" max="' + today() + '" value="' + esc(T.src === 'worked' ? '' : T.day) + '" style="padding:6px;border:1px solid #cbd5e1;border-radius:6px;font-size:14px"></label> <button type="button" data-oo="save" style="' + B + 'background:#166534;color:#fff;border-color:#166534">Save</button></div><div data-oo-work class="oo-work" hidden></div><div data-oo-msg role="status" style="color:#b91c1c;font-weight:700"></div>';
+  return '<div class="oo-more" data-oo-check="' + esc(c.id) + '" data-oo-pid="' + esc(c.jobId) + '">' + h + '</div>';
+}
+/* "Old, check these first (3) $4,200.00", closed */
+function oldBox(list, table){
+  if (!list.length) return ''; var t = list.reduce(function(a, r){ return a + n2(r.amt); }, 0), n = list.filter(function(r){ return before(r); }).length;
+  return '<div style="padding:12px 20px"><button type="button" class="oo-old" data-oo="old" aria-expanded="false" style="' + B + 'font-size:14px;padding:10px 14px;border-color:#f59e0b;background:#fffbeb;color:#92400e">Old, check these first (' + list.length + ') ' + money(t) + '</button><div data-oo-old hidden style="margin-top:8px"><div style="font-size:12.5px;color:#475569;line-height:1.5;margin-bottom:8px">Due more than 60 days ago and not marked paid. They are not in the totals above. Pay one only when you know it is still owed.</div>'
+    + (n && canUse() ? '<button type="button" data-oo="before" style="' + B + 'margin-bottom:8px">Paid before the CRM (' + n + ')</button>' : '') + table + '</div></div>';
+}
+function before(r){ var d = s(r.recv || (function(iv){ return iv && (iv.recvDate || iv.date || iv.billDate); })(W._gcPartPaid && W._gcPartPaid.find(r.id))).slice(0, 10); return !!d && d <= CRM_FROM; }
+function oldNote(r){ return before(r) ? 'If it was paid before we used the CRM: Paid before the CRM' : 'If it is paid already, open the bill and record the payment'; }
+
+/* save on the job, as the other job fields are saved */
+function saveJob(pid, patch){
+  var at = new Date().toISOString(), did = false, apply = function(l){ return (Array.isArray(l) ? l : []).map(function(x){ return x && s(x.id) === s(pid) ? Object.assign({}, x, patch, { updatedAt: at }) : x; }); };
+  if (W._setProjects) try { W._setProjects(function(l){ var u = apply(l); try { if (W._gcApplySync) W._gcApplySync('projects', u); } catch (e) {} did = true; return u; }); did = true; } catch (e) {}
+  if (!did) { var u = apply(projects()); try { if (W._gcApplySync) W._gcApplySync('projects', u); else if (W.idbSet) W.idbSet('projects', u); } catch (e) {} if (W._crm) W._crm.projects = u; }
+  var p = job(pid); if (p) Object.assign(p, patch, { updatedAt: at });
+}
+/* '' = saved, else what is wrong */
+function setTurnedIn(pid, date){
+  if (!canUse()) return 'Only an admin or the office can set this day.'; var p = job(pid); if (!p) return 'The job is not on this computer yet. Try again in a moment.'; date = s(date);
+  if (!/^\d{4}-\d\d-\d\d$/.test(date) || isNaN(Date.parse(date))) return 'Pick the day it was turned in.'; if (date > today()) return 'That day has not come yet. Pick today or an earlier day.'; if (date < '2020-01-01') return 'Look at the year of that day.';
+  var was = p.commTurnedIn || {}, at = new Date().toISOString(), by = me(); if (s(was.date) === date) return '';
+  saveJob(pid, { commTurnedIn: { date: date, by: by, at: at, log: (was.log || []).concat([{ date: date, was: s(was.date), wasBy: s(was.by), wasAt: s(was.at), by: by, at: at }]).slice(-40) } }); safeTidy(); return '';
+}
+function canUndo(L){ var i, back = 0; for (i = (L || []).length - 1; i >= 0; i--) { if (L[i].undo) back++; else if (back) back--; else return L[i]; } return null; }
+function undoTurnedIn(pid){
+  if (!canUse()) return 'Only an admin or the office can change this day.'; var p = job(pid), t = p && p.commTurnedIn, L = (t && t.log) || [], x = canUndo(L); if (!x) return 'There is nothing to undo.';
+  var at = new Date().toISOString(), by = me(); saveJob(pid, { commTurnedIn: { date: s(x.was), by: s(x.wasBy), at: s(x.wasAt), log: L.concat([{ undo: true, date: s(x.was), was: s(t.date), by: by, at: at }]).slice(-40) } }); safeTidy(); return '';
+}
+
+/* how it was worked out: the numbers kept in the ledger; today's only next to them */
+async function working(id){
+  var c = queue().filter(function(x){ return x && x.id === id; })[0]; if (!c) return ''; var pid = c.jobId, e = ledger()[pid] || {}, part = partOf(c), out = '', live = null, bill = null;
+  function L(t, a, k){ return '<div class="l ' + (k || '') + '"><span>' + esc(t) + '</span><span>' + (a == null ? '' : esc(a)) + '</span></div>'; }
+  if (e.revenue == null && e.expenses == null) return '<div>The working of this one was not kept. Work it out again to see it.</div>' + again(pid);
+  try { live = await W._gcJobExpenses(pid); } catch (x) {} try { bill = W._gcJobBilled ? r2(W._gcJobBilled(pid)) : null; } catch (x) {}
+  var P = e.costParts || (live && Math.abs(n2(live.total) - n2(e.expenses)) < 0.005 ? live : null), rev = n2(e.billed != null ? e.billed : e.revenue), had = r2(Object.keys(e.hand || {}).reduce(function(t, k){ return t + n2(e.hand[k]); }, 0));
+  out += L('Billed', money(rev)); if (n2(e.msTax)) out += L('Mississippi tax', money(-n2(e.msTax))); out += L('Overhead', money(-n2(e.overhead))) + L('Job costs', money(-n2(e.expenses)));
+  if (P) out += L('Materials', money(n2(P.materials) + n2(P.supplies)), 'i') + L('Labor', money(P.labor), 'i') + L('Subs', money(P.subs), 'i') + L('Other', money(P.other), 'i');
+  out += L('Profit', money(e.profit), 'b'); if (!e.method || e.method === 'split') out += L('Share ' + r2(e.pmPct) + '%', money(Math.max(0, n2(e.profit) * n2(e.pmPct) / 100))); else if (e.note) out += L(s(e.note));
+  if (s(e.bringer)) out += L(part === 2 ? 'Half, for bringing the job in' : 'Half, for running the job'); if (had) out += L('Already paid', money(had)); out += L('This check', money(c.amount), 'b') + (e.at ? '<div style="color:#64748b">Worked out ' + esc(nice(localDay(e.at))) + '</div>' : '');
+  var w = []; if (live && Math.abs(n2(live.total) - n2(e.expenses)) > 0.004) w.push('Costs changed since: was ' + money(e.expenses) + ', now ' + money(live.total) + '.'); if (bill != null && Math.abs(bill - rev) > 0.004) w.push('Billed changed since: was ' + money(rev) + ', now ' + money(bill) + '.');
+  return out + (w.length ? '<div style="color:#b45309;font-weight:700;margin-top:6px">' + esc(w.join(' ')) + '</div>' + again(pid) : '');
+}
+function again(pid){ return written(pid) ? '<div>A check of this commission was already written, so it is not worked out again.</div>' : '<button type="button" data-oo="again" style="' + B + '">Work it out again</button>'; }
+function written(pid){ var e = ledger()[pid] || {}; return queue().some(function(c){ return engine(c) && done(c) && s(c.jobId) === s(pid); }) || e.paid === true || Object.keys(e.paidChecks || {}).length > 0; }
+async function rework(pid, id){
+  if (!canUse()) return { error: 'Only an admin or the office can do this.' }; if (written(pid)) return { error: 'A check of this commission was already written. Nothing was changed.' };
+  var c = queue().filter(function(x){ return x && x.id === id; })[0] || {}, was = r2(c.amount), x = null; try { x = await W._gcJobExpenses(pid); } catch (e) {}
+  if (!x || !(n2(x.total) > 0)) return { error: 'No job costs are on file, so it cannot be worked out. Nothing was changed.' };
+  var r = null; try { r = await W._gcQueueCommissionForJob(pid, { force: true, rework: true, by: me() }); } catch (e) {}
+  if (!r || !r.ok) return { error: 'Not changed: ' + s(r && r.why || 'it could not be worked out') + '.' }; safeTidy(); return { ok: true, say: 'Worked out again: ' + money(partOf(c) === 2 ? r.bringerAmount : r.amount) + ' (was ' + money(was) + ').' };
+}
+function reopen(say, bad){ var o = D.getElementById('_peOv'), b = D.querySelector('#_peOv [data-oo-list]'), top = b ? b.scrollTop : 0, all = o ? o.scrollTop : 0; Promise.resolve(W._gcOpenPayEveryone()).then(function(){ var n = D.querySelector('#_peOv [data-oo-list]'), m = D.getElementById('_peMsg'); if (n) n.scrollTop = top; if (all) D.getElementById('_peOv').scrollTop = all; if (m && say) { m.textContent = say; m.style.color = bad ? '#b91c1c' : '#166534'; } }); }
+if (D && D.addEventListener) D.addEventListener('click', function(ev){
+  var b = ev.target && ev.target.closest && ev.target.closest('[data-oo]'); if (!b) return; var a = b.getAttribute('data-oo'), x = b.closest('[data-oo-check]'), q = function(k){ return x.querySelector('[data-oo-' + k + ']'); }, say = function(t){ q('msg').textContent = t; }, pid = x && x.getAttribute('data-oo-pid'), id = x && x.getAttribute('data-oo-check');
+  if (a === 'old') { var o = b.parentNode.querySelector('[data-oo-old]'); o.hidden = !o.hidden; b.setAttribute('aria-expanded', String(!o.hidden)); return; }
+  if (a === 'before') { var pe = D.getElementById('_peOv'), cr = D.getElementById('_crClose'); if (pe) pe.remove(); if (cr) cr.click(); if (W._gcPaidBeforeSheet) W._gcPaidBeforeSheet(); return; }
+  if (!x) return;
+  if (a === 'turn') { q('form').hidden = !q('form').hidden; say(''); return; }
+  if (a === 'save' || a === 'undo') { var e = a === 'save' ? setTurnedIn(pid, q('form').querySelector('input').value) : undoTurnedIn(pid); if (e) { say(e); return; } reopen(a === 'save' ? 'Saved. The pay date follows the day it was turned in.' : 'The turn-in day is back as it was.'); return; }
+  if (a === 'work') { var w = q('work'); w.hidden = !w.hidden; b.setAttribute('aria-expanded', String(!w.hidden)); if (!w.hidden) { w.textContent = 'Reading the job…'; working(id).then(function(h){ w.innerHTML = h; }, function(){ w.textContent = 'That could not be read. Try again.'; }); } return; }
+  if (a === 'again') { b.disabled = true; b.textContent = 'Working it out…'; rework(pid, id).then(function(r){ if (r.error) { say(r.error); b.disabled = false; b.textContent = 'Work it out again'; } else reopen(r.say); }); }
+});
+W._gcOweOnce = { tidy: safeTidy, draft: draft, clear: clear, archive: archive, has: has, idFor: idFor, engine: engine, turnIn: turnIn, rule: rule, hold: hold, heldChecks: heldChecks, gone: gone, isOld: isOld, supplierOf: supplierOf, place: place, suppliers: suppliers, sum: sum, rowsOf: rowsOf, inRuns: inRuns,
+  nice: nice, words: words, css: css, more: more, oldBox: oldBox, oldNote: oldNote, setTurnedIn: setTurnedIn, undoTurnedIn: undoTurnedIn, working: working, rework: rework, canUse: canUse, far: function(){ return '2099-12-31'; } };
+})(window);
 </script>
 <script src="payreview-core.js"></script>   <!-- PAYREVIEW: the payroll rules (the server requires the same file) -->
 <script src="payreview-ui.js" id="gc-patch-payreview"></script>   <!-- PAYREVIEW: every 2 weeks, ADP gross + hours from the approved run, one file per company -->
