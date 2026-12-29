@@ -59,4 +59,8 @@ const X = { id: 'WO-1', title: 'Mine', createdAt: '2026-12-29T14:00:01.000Z', cr
 const u = (a, b) => { const r = tr(() => AJ.apart(a, b)); if (r.err) return r; const o = r.mine.slice(); r.theirs.forEach(x => { if (!o.some(y => y.id === x.id)) o.push(x); }); return o; }, s = l => Array.isArray(l) ? l.map(x => x.id + x.title).sort().join() : l;
 ok(s(u([X], [Y])) === 'WO-1Theirs,WO-2Mine' && s(u([Y], [X])) === 'WO-1Theirs,WO-2Mine', 'both are kept, with the same numbers on both computers', [u([X], [Y]), u([Y], [X])]);
 const one = u([X], [Y]); ok(s(u(one, [X])) === 'WO-1Theirs,WO-2Mine' && s(u(one, one)) === 'WO-1Theirs,WO-2Mine', 'and nothing is doubled the next time', u(one, [X]));
+/* two people add a small job in the same seconds; the numbers were changed and both list the one invoice (test_ACCTTYPE two) */
+{ const p = { id: 'P_Z', acctJob: true, workOrders: [{ id: 'WO-1', title: 'PM job', status: 'new', invoiceIds: ['I41'] }, { id: 'WO-2', title: 'Office job', status: 'done', invoiceIds: ['I41'] }] }, iv = [{ id: 'I41', pid: 'P_Z', type: 'client', amt: 40, status: 'sent', woId: 'WO-1', woTitle: 'Office job' }];
+  const g = k => tr(() => AJ.moneyOf(p, p.workOrders[k], iv).invoiced); ok(g(0) === 0 && g(1) === 40, 'an invoice two small jobs list is on the one it names', [g(0), g(1)]);
+  p.workOrders[1].title = 'Office job, new name'; ok(tr(() => AJ.moneyOf(p, p.workOrders[1], iv).invoiced) === 40, 'a small job that got a new name keeps its invoice'); }
 console.log('ACCTNOW_fn ' + (n - bad) + '/' + n); process.exit(bad ? 1 : 0);

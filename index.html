@@ -325796,7 +325796,9 @@ function partOf(i, w){
   return all > 0 ? r2(mine * invAmt(i) / all) : 0;   /* the invoice total was changed by hand: each part follows it */
 }
 function claims(w, i){ return Array.isArray(w.invoiceIds) && w.invoiceIds.indexOf(s(i.id)) >= 0; }   /* the small job that lists the invoice has it, also when its number changed */
-function invsOf(p, w, invoices){ var pid = s(p && p.id); return arr(invoices).filter(function(i){ return isClientInv(i) && (claims(w, i) || hasWo(i, w.id) && !arr(p.workOrders).some(function(x){ return x !== w && s(x.id) !== s(w.id) && claims(x, i); })) && s(i.pid || i.projectId || i.jobId) === pid; }); }
+/* patch ACCTTYPE: two list one invoice (their numbers were changed): it is the one the invoice names */
+function named(p, w, i){ var t = s(i.woTitle), is = function(x){ return clip(s(x.title), 120) === t; }; return shared(i) || !t || is(w) || !arr(p.workOrders).some(function(x){ return x !== w && is(x) && (claims(x, i) || hasWo(i, x.id)); }); }
+function invsOf(p, w, invoices){ var pid = s(p && p.id); return arr(invoices).filter(function(i){ return isClientInv(i) && (claims(w, i) || hasWo(i, w.id) && !arr(p.workOrders).some(function(x){ return x !== w && s(x.id) !== s(w.id) && claims(x, i); })) && s(i.pid || i.projectId || i.jobId) === pid && named(p, w, i); }); }
 /* patch ACCTNOW: one small job's money: invoiced (no drafts), received, still owed; its part of an invoice that covers several */
 function moneyOf(p, w, invoices){
   var m = { invoiced: 0, paid: 0, owed: 0, draft: 0 };
