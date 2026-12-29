@@ -109,6 +109,7 @@ function compute(opt){
     if(inQ){ ru={ id:s(r.id), source:s(r.source), payDate:pd, from:s(r.from), to:s(r.to), status:r.status, checks:0, wages:0, fed:0, ee:0, excluded:0 }; usedRuns.push(ru); }
     (r.lines||[]).forEach(function(L){
       if(!L || L.status==='denied') return;
+      if(window.__GC_PAY && window.__GC_PAY.math) L=window.__GC_PAY.math(L);   /* patch PAYFULL: our own figures of a check ADP paid */
       var k=lineKind(L), key=s(L.empId||L.name), nm=s(L.name||L.empId);
       if(k!=='w2'){
         if(inQ){ excluded.push({ run:s(r.id), payDate:pd, name:nm, kind:k, gross:r2(L.gross) }); ru.excluded++; }

@@ -111,7 +111,8 @@ function structureJobs(prof, u, data, paidLog){
 /* one person's draft line — gross + hours only */
 function lineFor(prof, ctx){
   const sc = ctx.sc, per = ctx.per, u = userOf(prof, ctx.users), pt = low(prof.payType), flags = [], parts = [], trace = [];
-  const L = { empId: s(prof.userId || prof.id), userId: s(prof.userId), name: s(prof.name), payType: pt, hours: 0, otHours: 0, emHours: 0, clsHours: 0, rate: 0, gross: 0,
+  const L = { empId: s(prof.userId || prof.name),   /* patch PAYFULL: the same key as the payroll page */
+     userId: s(prof.userId), name: s(prof.name), payType: pt, hours: 0, otHours: 0, emHours: 0, clsHours: 0, rate: 0, gross: 0,
     grossParts: parts, trace: trace, flags: flags, status: 'pending', source: 'server', grossOnly: true };
   function add(label, amount, extra){ amount = r2(amount); if (!amount) return; parts.push(Object.assign({ label: label, amount: amount }, extra || {})); L.gross = r2(L.gross + amount); }
   if (pt === 'hourly') {
@@ -134,7 +135,7 @@ function lineFor(prof, ctx){
     if (a) add('Salary', a / PR.PER_YEAR, { annual: a }); else flags.push('No salary on file');
   }
   if (pt === 'commission' || pt === 'salary_commission') {
-    const vers = arr(obj(ctx.plans)[L.empId] && obj(ctx.plans)[L.empId].versions);
+    const plan = obj(ctx.plans)[L.empId] || obj(ctx.plans)[s(prof.id)], vers = arr(plan && plan.versions);
     const P = ctx.payplan, jobs = arr(ctx.data.projects).map(function(p){ return jobOf(p, ctx.pays, u, P, ctx.tba); });
     let c = PR.commissionPlan({ versions: vers, payplan: P, from: per.start, to: per.end, payDate: per.payday, jobs: jobs.filter(function(j){ return j.roles.length; }), allJobs: jobs,
       structureJobs: structureJobs(prof, u, ctx.data, ctx.paidLog), weekOf: function(d){ return PR.workweekOf(sc, d); } });
@@ -144,7 +145,12 @@ function lineFor(prof, ctx){
     c.notes.forEach(function(n){ flags.push(n); });
     if (c.waiting && c.waiting.length) { L.waitingPm = c.waiting.map(function(w){ return { job: w.job, name: w.name, amount: w.amount }; }); trace.push({ label: '⏳ ' + PR.WAIT_PM + ' (not on this check, not on the ADP file)', detail: c.waiting.map(function(w){ return (w.name || w.job) + ' ' + PR.money(w.amount); }).join(' · ') }); }   /* PMCLOSEOUT */
   }
-  if (pt === 'day_rate') flags.push('Day-rate worker — open 💵 Payroll → Run Payroll to count the days (not figured by the server)');
+  if (pt === 'day_rate') {   /* patch PAYFULL: with days on the clock the card can not be approved until Run Payroll counted them */
+    const nm = {}; ctx.users.forEach(function(x){ nm[low(x.name)] = 1; });
+    if (entriesFor(prof, u, ctx.lists, ctx.tomb, nm).some(function(e){ const d = s(e.date).slice(0, 10); return d >= per.start && d <= per.end; })) L.notFigured = true;
+    flags.push('Day-rate worker — open 💵 Payroll → Run Payroll to count the days (not figured by the server)');
+  }
+  if (ctx.left) { L.lastHours = true; flags.push('Left the company: last hours'); }   /* patch PAYFULL */
   if (!pt) flags.push('Pay type not set (Payroll → Employees)');
   return L;
 }
@@ -170,18 +176,23 @@ function buildDraft(L, per, iso){
     runs: L.runs, tomb: L.tomb, classRate: L.classRate, today: PR_DAY(iso).day, nowMin: PR_DAY(iso).min };
   const profs = L.profiles.filter(function(p){ return p && p.active !== false && low(p.payType) !== 'owner_draw' && !PR.is1099(p); });   /* PAYBIWEEKLY: every 1099 (a day-rate 1099 too) is a vendor — never on the W-2 draft / ADP file */
   const lines = profs.map(function(p){ return lineFor(p, ctx); }).filter(function(l){ return l.gross > 0 || l.flags.length; });
+  /* patch PAYFULL: nobody's hours are left out without a word: people who left, and clock entries of somebody who is not on the payroll list */
+  X.leavers(L.profiles, PR.is1099).forEach(function(p){ const l = lineFor(p, Object.assign({ left: true }, ctx)); if (l.gross > 0 || arr(l.needsOut).length || arr(l.openNow).length || l.hours + l.otHours > 0) lines.push(l); });
+  const t0 = obj(L.tomb), slugUser = function(k){ return L.users.filter(function(u){ return u && s(u.email) && 'gc_timeclock_' + low(u.email).replace(/[^a-z0-9]/g, '_') === k; })[0]; };
+  const all = X.punches(L.lists.map(function(q){ const u = q.key === 'timesheets' ? null : slugUser(q.key); return u && u.name ? q.list.map(function(e){ return Object.assign({}, e, { user: u.name }); }) : q.list; }), function(id){ return !!t0['timesheets:' + id]; });
+  const notOn = X.strangers({ rows: all, profs: L.profiles, users: L.users, from: per.start, to: per.end, skip: function(u){ return PR.is1099(u); } });
   const id = 'PRsrv_' + per.payday;
-  return { id: id, from: per.start, to: per.end, payDate: per.payday, frequency: 'biweekly', lines: lines, createdBy: WHO.name, createdAt: iso, auto: true, server: true, grossOnly: true, clockRule: 1,
+  return { id: id, from: per.start, to: per.end, payDate: per.payday, frequency: 'biweekly', lines: lines, notOn: notOn, createdBy: WHO.name, createdAt: iso, auto: true, server: true, grossOnly: true, clockRule: 1,
     totals: { gross: r2(lines.reduce(function(t, l){ return t + l.gross; }, 0)), hours: r2(lines.reduce(function(t, l){ return t + l.hours + l.otHours; }, 0)) },
     autoNote: 'Made by the server ' + iso.slice(0, 16).replace('T', ' ') + ' UTC, the morning after the ' + per.end + ' cut-off. Gross pay and hours only — ADP figures taxes, deductions and net pay.',
     anchorNote: sc.note };
 }
 function cardFor(draft, per){
-  const flagged = draft.lines.filter(function(l){ return l.flags.length; }).length;
-  return { id: 'appr_pay_draft_' + per.start, kind: 'pay_draft', title: ('💵 Payroll draft ' + per.start + ' → ' + per.end + ', pay date ' + per.payday + ' — ' + draft.lines.length + ' people' + (flagged ? ' · ⚠ ' + flagged + ' to check' : '')).slice(0, 120),
+  const flagged = draft.lines.filter(function(l){ return l.flags.length; }).length, notOn = arr(draft.notOn);
+  return { id: 'appr_pay_draft_' + per.start, kind: 'pay_draft', title: ('💵 Payroll draft ' + per.start + ' → ' + per.end + ', pay date ' + per.payday + ' — ' + draft.lines.length + ' people' + (flagged ? ' · ⚠ ' + flagged + ' to check' : '') + (notOn.length ? ' · ' + notOn.length + ' not on it' : '')).slice(0, 120),
     pid: '', channel: 'crm', to: '', subject: 'Payroll draft ' + per.start + ' → ' + per.end, priority: 'high', attachments: [],
     html: '<p>The payroll draft for <b>' + esc(per.start) + ' → ' + esc(per.end) + '</b> (every 2 weeks), pay date <b>' + esc(per.payday) + '</b>: ' + draft.lines.length + ' people, ' + draft.totals.hours + ' hours.' +
-      (flagged ? ' <b>' + flagged + '</b> line(s) have something to check.' : '') + '</p><p>Open <b>💵 Payroll → 🏦 ADP hand-off → Server payroll drafts</b> to see every line and how it was figured (payroll staff only — no pay amounts are shown on this card).</p>' +
+      (flagged ? ' <b>' + flagged + '</b> line(s) have something to check.' : '') + '</p>' + (notOn.length ? '<p><b>Clocked hours, not on this payroll:</b> ' + notOn.map(function(x){ return esc(x.name) + ' (' + x.days + (x.days === 1 ? ' day)' : ' days)'); }).join(', ') + '. Set up the pay on Payroll > Employees; the hours then come with the next run.</p>' : '') + '<p>Open <b>💵 Payroll → 🏦 ADP hand-off → Server payroll drafts</b> to see every line and how it was figured (payroll staff only — no pay amounts are shown on this card).</p>' +
       '<p style="color:#55626F">Approve → this becomes the approved run; the ADP files are made from exactly these numbers. Gross pay and hours only — ADP does taxes and net pay. Something wrong? Don\'t approve: fix it in 🕐 Timesheets / Run Payroll.</p>',
     meta: { by: WHO.email, server: true, payroll: true, neverAuto: true, risk: 'high', periodId: per.id, payDate: per.payday, apply: { op: 'create_payroll_run', target: draft.id, data: { draftId: draft.id, periodId: per.id } } } };
 }
@@ -229,6 +240,12 @@ async function recheck(item, now){
   const c = cardFor(N, per); try { await D.recard(s(item.id), function(x){ x.title = c.title; x.html = c.html; x.text = c.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(); return true; }); } catch (e) {}
   return 'Not approved yet: the time clock changed after this draft was made. ' + ch.slice(0, 6).join(', ') + (ch.length > 6 ? ' and ' + (ch.length - 6) + ' more' : '') + '. The draft has the new hours now. Look at it, then approve.';
 }
+/* patch PAYFULL: a day-rate worker with days on the clock would get nothing on this run: Run Payroll counts the days */
+async function notReady(item){
+  const a = obj(obj(item.meta).apply), id = s(obj(a.data).draftId) || s(a.target), st = await D.store.get(STORE), d = Object.keys(obj(st.drafts)).map(function(k){ return st.drafts[k]; }).filter(function(x){ return x && x.id === id; })[0];
+  const l = arr(d && d.run && d.run.lines).filter(function(x){ return x.notFigured && !(n2(x.gross) > 0); }); if (!l.length || d.applied) return '';
+  return 'Not approved: ' + l.map(function(x){ return x.name; }).join(', ') + (l.length === 1 ? ' is' : ' are') + ' paid by the day, and this draft has no days. Make this payroll on Payroll > Run Payroll, it counts the days for everyone. This card can then be denied.';
+}
 /* adp.js op payDrafts (payroll staff): the drafts, newest first */
 async function drafts(){ const st = await D.store.get(STORE); return Object.keys(obj(st.drafts)).map(function(k){ return st.drafts[k]; }).filter(function(d){ return d && !d.archived; }).sort(function(a, b){ return s(b.at).localeCompare(s(a.at)); }).slice(0, 6); }
 async function markApplied(draftId, info){
@@ -255,6 +272,7 @@ async function onApproved(item, now){
   if (k === 'pay_draft') {
     let why = ''; try { why = await recheck(item, now); } catch (e) { return { ok: false, error: 'The time clock could not be read just now, so nothing was approved. Approve it again in a minute.' }; }
     if (why) return { ok: false, error: why };
+    try { why = await notReady(item); } catch (e) { why = ''; } if (why) return { ok: false, error: why };   /* patch PAYFULL */
     return require('./srvapply.js').onApproved(item, now);
   }
   if (k === 'clockout_review') {
@@ -265,4 +283,4 @@ async function onApproved(item, now){
   }
   return { ok: false, error: 'Nothing to do for this card.' };
 }
-module.exports = { recheck, oldOks, run, drafts, markApplied, buildDraft, lineFor, cardFor, clockoutCard, clockoutReview, onApproved, entriesFor, structureJobs, jobOf, load, STORE, WHO, D };
+module.exports = { notReady, recheck, oldOks, run, drafts, markApplied, buildDraft, lineFor, cardFor, clockoutCard, clockoutReview, onApproved, entriesFor, structureJobs, jobOf, load, STORE, WHO, D };

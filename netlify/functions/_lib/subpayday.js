@@ -21,7 +21,7 @@ function waiting(kv, data, cal, today, wk){
   arr(kv.gc_sub_approvals).forEach(function(a){
     if (!a || a.status !== 'pending_pm') return;
     const id = s(a.invId || a.id), iv = bills[id] || {}, job = jobs[s(iv.pid || a.pid || a.jobId)], pm = job ? mail[low(job.pm)] : ''; if (!pm) return;
-    if (iv.deleted === true || /^(paid|void|voided|rejected|denied|approved|cancell?ed)$/.test(low(iv.status))) return;
+    if (iv.deleted === true || (/^(paid|void|voided|rejected|denied|approved|cancell?ed)$/.test(low(iv.status)) && !(low(iv.status) === 'denied' && a.kickedBackToPm === true))) return;   /* sent back to him by the office = it waits for him */
     if (mail[low(iv.enteredBy || iv.createdBy || iv.addedBy || iv.by)] === pm) return;   /* he typed it in himself: an admin or the office says yes */
     const d = s(iv.payDateOverride).slice(0, 10) || (/^(net\d+|manual|ondemand)$/.test(low(iv.payTerms)) ? '' : SI.expectDate({ recvDate: iv.recvDate || a.recvDate || a.createdAt || iv.date }, cal, today, false)); if (!d || d > wk.payDate) return;
     const l = out[pm] = out[pm] || []; if (!l.some(function(x){ return x.id === id; })) l.push({ id: id, sub: s(iv.sub || a.sub || a.subName || a.vendor) || 'a sub' });

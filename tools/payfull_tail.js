@@ -316,5 +316,114 @@ function paidToSubs(year, onlyJobs){
 Object.assign(W._gcSubPay, { hold: hold, papers: papers, sentIn: sentIn, isSub: isSub, bidLeft: bidLeft, typedByMe: typedByMe, notOn: notOn, runRows: runRows, sentBack: sentBack, task: task, beforeText: beforeText });
 W._gcOwnCheck = { open: openOwn, openNew: openNew, can: canOwn, join: join, sweep: sweep, askJoin: askJoin, askSent: askSent, after: after, cashed: cashed, list: owns, used: usedNo, record: record, button: function(id){ var iv = byId(id), P = PP(); return P && iv && isSub(iv) && canOwn() && !P(iv).done && !dead(iv) ? btn('own', s(id), 'Paid by our own check') : ''; } };
 W._gcPaidToSubs = paidToSubs;
-/*@@STAGE4@@*/
+/* ── 4. Payroll > ADP hand-off: "Check ADP against our math" ──
+   Our own payroll math (window.__GC_PAY.computeLine, kept on every check) beside the figures ADP shows, per payday and for the year, per person and in total.
+   ADP's figures are typed by the office or read from ADP's register (CSV) and looked at before Save. They are kept beside ours (payroll settings > adp > actuals)
+   and never go into a check, the books or the ADP file. Nothing typed = "not entered"; nothing is guessed. */
+var MEAS = [['gross', 'Wages'], ['fed', 'Federal income tax'], ['ss', 'Social Security'], ['med', 'Medicare'], ['state', 'State income tax'], ['er', 'Employer taxes'], ['net', 'Net pay']], TOT = '_total';
+var AC = { open: false, sel: '', edit: false, draft: null, note: '', bad: false, data: null, who: {} };
+function PAY(){ return W.__GC_PAY || null; }
+function nk(v){ return low(v).replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim(); }
+/* pure: our figures → { day: { days: [], people: { key: { name, gross, … } }, none: [names without our taxes] } }, only W-2 checks of approved and paid runs */
+function ourFigures(runs, mathFn, days){
+  var o = { people: {}, none: [], days: [] }, on = {}; arr(days).forEach(function(d){ on[d] = 1; });
+  arr(runs).forEach(function(r){ var d = s(r && r.payDate).slice(0, 10); if (!r || !on[d] || !/^(approved|paid)$/.test(s(r.status))) return; if (o.days.indexOf(d) < 0) o.days.push(d);
+    arr(r.lines).forEach(function(L0){ if (!L0 || s(L0.status) === 'denied' || s(L0.taxType) === '1099' || /^(contractor_1099|owner_draw)$/.test(s(L0.payType)) || !(n2(L0.gross) > 0)) return;
+      var L = mathFn ? mathFn(L0) : L0, k = nk(L.name || L.empId), p = o.people[k] = o.people[k] || { name: s(L.name || L.empId), gross: 0, fed: 0, ss: 0, med: 0, state: 0, er: 0, net: 0 }, has = n2(L.ss) || n2(L.fed) || n2(L.med) || n2(L.net);
+      if (!has && o.none.indexOf(p.name) < 0) o.none.push(p.name);
+      p.gross += n2(L.gross); p.fed += n2(L.fed); p.ss += n2(L.ss); p.med += n2(L.med) + n2(L.addlMed); p.state += n2(L.state); p.er += n2(L.employerSS) + n2(L.employerMed) + n2(L.futa) + n2(L.suta); p.net += n2(L.net); }); });
+  Object.keys(o.people).forEach(function(k){ MEAS.forEach(function(m){ o.people[k][m[0]] = r2(o.people[k][m[0]]); }); }); return o;
+}
+/* pure: ADP's figures for a payday, or for the year (typed for the year, else the paydays added up when every one of them has the figure) */
+function adpFigures(actuals, sel, days){
+  var a = actuals || {}, own = a[sel] && a[sel].people || {}, o = { people: {}, missing: [] };
+  Object.keys(own).forEach(function(k){ o.people[k] = Object.assign({ name: own[k].name }, own[k]); });
+  if (/^Y/.test(sel)) { o.missing = arr(days).filter(function(d){ return !(a[d] && Object.keys(a[d].people || {}).length); }); var sum = {}, seen = {};
+    arr(days).forEach(function(d){ var p = a[d] && a[d].people || {}; Object.keys(p).forEach(function(k){ seen[k] = 1; var t = sum[k] = sum[k] || { name: p[k].name, sumOf: 0 }; t.sumOf++; MEAS.forEach(function(m){ if (p[k][m[0]] === '' || p[k][m[0]] == null) t['x' + m[0]] = 1; else t[m[0]] = r2(n2(t[m[0]]) + n2(p[k][m[0]])); }); }); });
+    if (!o.missing.length) Object.keys(sum).forEach(function(k){ var t = sum[k]; MEAS.forEach(function(m){ if (t['x' + m[0]]) t[m[0]] = ''; }); if (!o.people[k]) o.people[k] = t; }); }
+  return o;
+}
+function blank(v){ return v === '' || v == null; }
+function diffText(our, adp){ if (blank(adp)) return 'not entered'; var d = r2(n2(adp) - n2(our)); return Math.abs(d) <= 1 ? 'matches' : 'ADP is ' + money(Math.abs(d)) + (d > 0 ? ' more' : ' less'); }
+function isOff(t){ return /^ADP is/.test(t); }
+/* pure: everything the page and the print need */
+function compare(our, adp){
+  var keys = Object.keys(our.people), rows = []; Object.keys(adp.people).forEach(function(k){ if (k !== TOT && keys.indexOf(k) < 0) keys.push(k); });
+  keys.sort().forEach(function(k){ var a = our.people[k], b = adp.people[k], l = MEAS.map(function(m){ var x = a ? a[m[0]] : 0, y = b ? b[m[0]] : ''; return { k: m[0], label: m[1], our: x, adp: y, text: diffText(x, y) }; }), off = l.filter(function(x){ return isOff(x.text); }), miss = l.filter(function(x){ return x.text === 'not entered'; });
+    rows.push({ key: k, name: s((a || b).name), m: l, ours: !!a, status: !a ? 'in ADP, not on our payroll' : !b || miss.length === MEAS.length ? 'not entered' : off.length ? off.map(function(x){ return x.label + ': ' + x.text; }).join('. ') : miss.length ? 'matches so far, ' + miss.length + ' not entered' : 'matches' }); });
+  var tot = MEAS.map(function(m){ var x = r2(rows.reduce(function(t, r){ return t + n2(r.m.filter(function(y){ return y.k === m[0]; })[0].our); }, 0)), t = adp.people[TOT], v = t && !blank(t[m[0]]) ? n2(t[m[0]]) : rows.length && rows.every(function(r){ return !blank(r.m.filter(function(y){ return y.k === m[0]; })[0].adp); }) ? r2(rows.reduce(function(u, r){ return u + n2(r.m.filter(function(y){ return y.k === m[0]; })[0].adp); }, 0)) : ''; return { k: m[0], label: m[1], our: x, adp: v, text: diffText(x, v) }; });
+  var offT = tot.filter(function(x){ return isOff(x.text); }).length, offP = rows.filter(function(r){ return isOff(r.status.replace(/^[^:]*: /, '')) || !r.ours; }).length, none = tot.every(function(x){ return x.text === 'not entered'; }) && rows.every(function(r){ return r.status === 'not entered'; });
+  return { rows: rows, tot: tot, none: none, status: none ? 'not entered' : offT || offP ? (offP ? offP + (offP === 1 ? ' person is' : ' people are') + ' off' : 'the total is off') : tot.some(function(x){ return x.text === 'not entered'; }) ? 'matches so far, not all entered' : 'matches' };
+}
+/* pure: ADP's payroll register as CSV. Only read when the name and the gross column are clear; a column that is not found stays empty and is named */
+function readRegister(text, names, fileNos){
+  var rows = [], row = [], c = '', q = false, t = s(text).replace(/^\ufeff/, ''), i; for (i = 0; i <= t.length; i++) { var ch = t[i]; if (q) { if (ch === '"') { if (t[i + 1] === '"') { c += '"'; i++; } else q = false; } else if (ch === undefined) break; else c += ch; continue; } if (ch === '"') q = true; else if (ch === ',' || ch === '\t') { row.push(c.trim()); c = ''; } else if (ch === '\n' || ch === undefined) { row.push(c.trim()); if (row.some(Boolean)) rows.push(row); row = []; c = ''; } else if (ch !== '\r') c += ch; }
+  var RX = { name: /^(payroll name|employee name|employee|name|associate name)$/i, file: /^(file (number|#|no\.?)|associate id|employee id)$/i, gross: /^(total )?gross( pay| wages| earnings)?$|^total earnings$/i, fed: /^(federal|fed|fit|federal (income )?tax( withheld)?|federal withholding|fed withholding)( ee)?( amount)?$/i, ss: /^(social security|soc sec|oasdi|ss|fica ss)( tax| ee| employee| employee tax| withheld)?( amount)?$/i, med: /^(medicare|med|fica med)( tax| ee| employee| employee tax| withheld)?( amount)?$/i, state: /^(state|sit|state (income )?tax( withheld)?|state withholding|worked in state( tax)?)( amount)?$/i, er: /^(total )?(employer (taxes|tax|liability)|er taxes|total employer taxes?)$/i, net: /^net( pay| amount| check)?$/i };
+  var h = -1, col = {}; for (i = 0; i < Math.min(rows.length, 15); i++) { var m = {}; rows[i].forEach(function(x, j){ Object.keys(RX).forEach(function(k){ if (m[k] == null && RX[k].test(x.replace(/[_:]/g, ' ').replace(/\s+/g, ' ').trim())) m[k] = j; }); }); if (m.gross != null && (m.name != null || m.file != null)) { h = i; col = m; break; } }
+  if (h < 0) return { ok: false, why: 'This file was not read: it needs a column with the employee name and a column with the gross pay. Type the figures instead.' };
+  var num = function(v){ v = s(v).replace(/[$,\s]/g, ''); if (!v) return ''; var neg = /^\(.*\)$/.test(v), x = parseFloat(v.replace(/[()]/g, '')); return isFinite(x) ? r2(neg ? -x : x) : ''; }, byName = {}, out = { ok: true, people: {}, unknown: [], lacking: MEAS.filter(function(z){ return col[z[0]] == null; }).map(function(z){ return z[1]; }) };
+  arr(names).forEach(function(n){ var w = nk(n).split(' '); byName[nk(n)] = nk(n); if (w.length > 1) { byName[w[w.length - 1] + ' ' + w.slice(0, -1).join(' ')] = nk(n); byName[w[w.length - 1] + ' ' + w[0]] = nk(n); } });
+  rows.slice(h + 1).forEach(function(r){ var nm = col.name != null ? s(r[col.name]) : '', f = col.file != null ? s(r[col.file]).replace(/^0+/, '') : '', k = byName[nk(nm)] || byName[nk(nm).split(' ').slice(0, 2).join(' ')] || ''; if (!k && f) Object.keys(fileNos || {}).forEach(function(z){ if (s(fileNos[z]).replace(/^0+/, '') === f) k = nk(z); });
+    if (/^(grand |company |report )?totals?\b/i.test(nm) || (!nm && !f) || num(r[col.gross]) === '') return; if (!k) { k = nk(nm || f); out.unknown.push(nm || 'File ' + f); }
+    var p = out.people[k] = out.people[k] || { name: nm || f }; MEAS.forEach(function(z){ if (col[z[0]] == null) return; var v = num(r[col[z[0]]]); if (v !== '') p[z[0]] = r2(n2(p[z[0]]) + v); }); });
+  return Object.keys(out.people).length ? out : { ok: false, why: 'No employee with a gross amount was found in this file.' };
+}
+async function acLoad(){
+  var p = PAY(), runs = await p.runs(), set = (await p.get(p.K_SET)) || {}, n = 0; try { if (W._gcPayReview && W._gcPayReview.fillOurs) n = await W._gcPayReview.fillOurs(runs); } catch (e) {} if (n) await p.saveRuns(runs);
+  var a = set.adp || {}, fn = {}, prof = []; try { prof = await p.profiles(); } catch (e) {} Object.keys(a.fileNos || {}).forEach(function(k){ var q = prof.filter(function(x){ return s(x.userId || x.name) === k; })[0]; fn[s(q && q.name) || k] = a.fileNos[k]; });
+  var days = {}; runs.forEach(function(r){ if (r && /^(approved|paid)$/.test(s(r.status)) && s(r.payDate)) days[s(r.payDate).slice(0, 10)] = 1; });
+  AC.data = { runs: runs, actuals: a.actuals || {}, fileNos: fn, days: Object.keys(days).sort().reverse() }; if (!AC.sel) AC.sel = AC.data.days[0] || 'Y' + today().slice(0, 4); return AC.data;
+}
+function daysOf(sel){ return /^Y/.test(sel) ? AC.data.days.filter(function(d){ return d.slice(0, 4) === sel.slice(1); }).sort() : [sel]; }
+function acNow(){ var d = daysOf(AC.sel), p = PAY(), our = ourFigures(AC.data.runs, p.math, d), adp = adpFigures(AC.data.actuals, AC.sel, d); return { our: our, adp: adp, c: compare(our, adp), days: d }; }
+function selName(sel){ return /^Y/.test(sel) ? 'the year ' + sel.slice(1) : 'payday ' + sel; }
+function tone(t){ return isOff(t.replace(/^[^:]*: /, '')) || /not on our/.test(t) ? '#b45309' : /^matches/.test(t) ? '#15803d' : '#6b7280'; }
+var TH2 = 'padding:6px 8px;text-align:right;font-size:11.5px;color:#6b7280;font-weight:700;border-bottom:1px solid #e5e7eb', TDN = 'padding:6px 8px;text-align:right;font-size:13px;border-bottom:1px solid #f3f4f6;white-space:nowrap', TDL = 'padding:6px 8px;text-align:left;font-size:13px;border-bottom:1px solid #f3f4f6';
+function measTable(l, key, edit){
+  return '<table style="border-collapse:collapse;width:100%;max-width:640px"><tr><th style="' + TH2 + ';text-align:left"></th><th style="' + TH2 + '">Our math</th><th style="' + TH2 + '">ADP</th><th style="' + TH2 + ';text-align:left">Difference</th></tr>' + l.map(function(x){ return '<tr><td style="' + TDL + '">' + esc(x.label) + '</td><td style="' + TDN + '">' + (key === TOT && !AC.rowsN ? '' : money(x.our)) + '</td><td style="' + TDN + '">' + (edit ? '<input data-ac-in="' + esc(key + '|' + x.k) + '" inputmode="decimal" aria-label="ADP ' + esc(x.label) + '" value="' + (blank(edit[x.k]) ? '' : esc(edit[x.k])) + '" style="width:110px;padding:6px;border:1px solid #cbd5e1;border-radius:6px;font:inherit;text-align:right">' : blank(x.adp) ? '<span style="color:#6b7280">not entered</span>' : money(x.adp)) + '</td><td style="' + TDL + ';color:' + tone(x.text) + '">' + (edit ? '' : esc(x.text)) + '</td></tr>'; }).join('') + '</table>';
+}
+function acHtml(){
+  if (!AC.data) return '<div style="font-size:13px;color:#6b7280">Loading…</div>'; var z = acNow(), c = z.c, yrs = {}; AC.data.days.forEach(function(d){ yrs[d.slice(0, 4)] = 1; }); yrs[today().slice(0, 4)] = 1; AC.rowsN = c.rows.length;
+  var b = 'padding:8px 12px;border-radius:8px;border:1px solid #cbd5e1;background:#fff;color:#1f2937;font:inherit;font-size:13px;font-weight:700;cursor:pointer', ed = AC.edit && AC.draft;
+  return '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><select data-ac="sel" aria-label="Payday or year" style="padding:8px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;font-size:14px;background:#fff;color:#1f2937">' + Object.keys(yrs).sort().reverse().map(function(y){ return '<option value="Y' + y + '"' + (AC.sel === 'Y' + y ? ' selected' : '') + '>Whole year ' + y + '</option>'; }).join('') + AC.data.days.slice(0, 60).map(function(d){ return '<option value="' + d + '"' + (AC.sel === d ? ' selected' : '') + '>Payday ' + d + '</option>'; }).join('') + '</select>'
+    + (ed ? '<button type="button" data-ac="save" style="' + b + ';background:#0d9488;border-color:#0d9488;color:#fff">Save ADP\'s figures</button><button type="button" data-ac="cancel" style="' + b + '">Cancel</button>' : '<button type="button" data-ac="edit" style="' + b + '">Type in ADP\'s figures</button><button type="button" data-ac="csv" style="' + b + '">Read ADP\'s register (CSV)</button><button type="button" data-ac="print" style="' + b + '">Print or save as PDF</button>')
+    + '<span data-ac-status style="font-size:14px;font-weight:700;color:' + tone(/off$/.test(c.status) ? 'ADP is' : c.status) + '">' + esc(c.status) + '</span></div>'
+    + (AC.note ? '<div data-ac-note style="font-size:13px;margin-bottom:10px;padding:8px 10px;border-radius:8px;background:' + (AC.bad ? '#fffbeb;color:#78350f' : '#ecfdf5;color:#065f46') + '">' + esc(AC.note) + '</div>' : '')
+    + (z.our.none.length ? '<div style="font-size:13px;color:#92400e;margin-bottom:8px">No taxes worked out for: ' + z.our.none.map(esc).join(', ') + ' (no payroll profile, or entered without them).</div>' : '')
+    + (/^Y/.test(AC.sel) && z.adp.missing.length && z.adp.missing.length < z.days.length ? '<div style="font-size:13px;color:#6b7280;margin-bottom:8px">Not entered yet for: ' + z.adp.missing.join(', ') + '. Enter them, or type ADP\'s figures for the whole year.</div>' : '')
+    + (!c.rows.length ? '<div style="font-size:13px;color:#6b7280">No approved payroll for ' + esc(selName(AC.sel)) + '.</div>' : '<div style="font-size:13px;font-weight:700;margin:4px 0">Company total</div>' + measTable(c.tot, TOT, ed ? AC.draft[TOT] || {} : null)
+      + '<div style="font-size:13px;font-weight:700;margin:14px 0 4px">Per person</div>' + c.rows.map(function(r){ return '<details data-ac-p="' + esc(r.key) + '"' + (AC.who[r.key] ? ' open' : '') + ' style="border-top:1px solid #f1f5f9"><summary style="cursor:pointer;padding:8px 2px;font-size:13.5px;display:flex;justify-content:space-between;gap:10px;list-style:none"><span>▸ <b>' + esc(r.name) + '</b></span><span style="color:' + tone(r.status) + ';text-align:right">' + esc(r.status) + '</span></summary>' + measTable(r.m, r.key, ed ? AC.draft[r.key] || {} : null) + '</details>'; }).join(''))
+    + '<div style="font-size:12px;color:#6b7280;margin-top:10px">Up to one dollar of difference counts as the same (rounding). ADP\'s figures are only compared; they never change a check, the books or the ADP file. The accountant decides which figure is filed.</div>';
+}
+function acDraw(){ var e = D.querySelector('[data-ac-body]'); if (e) e.innerHTML = acHtml(); }
+function acCollect(){ Array.prototype.forEach.call(D.querySelectorAll('[data-ac-in]'), function(i){ var k = i.getAttribute('data-ac-in').split('|'), v = s(i.value).replace(/[$,\s]/g, ''); AC.draft[k[0]] = AC.draft[k[0]] || {}; AC.draft[k[0]][k[1]] = v === '' ? '' : isFinite(parseFloat(v)) ? r2(v) : ''; }); }
+function acDraft(){ var a = AC.data.actuals[AC.sel], o = {}; Object.keys(a && a.people || {}).forEach(function(k){ o[k] = Object.assign({}, a.people[k]); }); return o; }
+async function acSave(){
+  acCollect(); var p = PAY(), set = await p.get(p.K_SET); if (!set || typeof set !== 'object') { AC.note = 'The payroll settings have not loaded yet. Try again in a moment.'; AC.bad = true; return acDraw(); }
+  var z = acNow(), names = {}, people = {}; z.c.rows.forEach(function(r){ names[r.key] = r.name; }); Object.keys(AC.draft).forEach(function(k){ var q = AC.draft[k], o = { name: s(q.name) || names[k] || (k === TOT ? 'Company total' : k) }, any = false; MEAS.forEach(function(m){ if (!blank(q[m[0]])) { o[m[0]] = r2(q[m[0]]); any = true; } }); if (any) people[k] = o; });
+  var adp = Object.assign({}, set.adp), act0 = Object.assign({}, adp.actuals), was = act0[AC.sel]; act0[AC.sel] = { people: people, by: me(), at: new Date().toISOString(), from: AC.from || 'typed', history: arr(was && was.history).concat(was ? [{ at: was.at, by: was.by, from: was.from, people: was.people }] : []).slice(-5) }; adp.actuals = act0;
+  await p.saveSettings(Object.assign({}, set, { adp: adp })); AC.data.actuals = act0; AC.edit = false; AC.draft = null; AC.from = ''; AC.note = 'Saved. ADP\'s figures are kept beside ours.'; AC.bad = false; acDraw();
+}
+function acPrint(){
+  var z = acNow(), c = z.c, co = 'GrayCo Construction Services', th = function(x){ return '<th>' + esc(x) + '</th>'; }, line = function(n, l, st){ return '<tr><td><b>' + esc(n) + '</b></td>' + l.map(function(x){ return '<td>' + money(x.our) + '<br>' + (blank(x.adp) ? 'not entered' : money(x.adp)) + '<br><i>' + esc(x.text) + '</i></td>'; }).join('') + '<td>' + esc(st) + '</td></tr>'; };
+  var h = '<!doctype html><html><head><meta charset="utf-8"><title>Payroll check, ' + esc(selName(AC.sel)) + '</title><style>@page{size:landscape;margin:12mm}body{font:12px Arial,sans-serif;color:#111;margin:24px}h1{font-size:18px;margin:0 0 4px}table{border-collapse:collapse;width:100%;margin-top:12px}th,td{border:1px solid #bbb;padding:5px 6px;text-align:right;vertical-align:top}th:first-child,td:first-child,th:last-child,td:last-child{text-align:left}th{background:#f3f4f6}i{color:#555}tr{page-break-inside:avoid}@media print{.np{display:none}}</style></head><body><h1>Check of ADP against our own payroll math</h1><div>' + esc(co) + ', ' + esc(selName(AC.sel)) + (/^Y/.test(AC.sel) ? ' (' + z.days.length + ' paydays)' : '') + '. In each box: our math, ADP, the difference. Printed ' + esc(today()) + '.</div><table><tr>' + th('Employee') + MEAS.map(function(m){ return th(m[1]); }).join('') + th('Result') + '</tr>' + c.rows.map(function(r){ return line(r.name, r.m, r.status); }).join('') + line('Company total', c.tot, c.status) + '</table><p>Up to one dollar of difference counts as the same (rounding). A working paper from the CRM, not a filed form. The 2027 figures wait for the accountant\'s yes.</p><button class="np" onclick="window.print()" style="padding:10px 20px">Print or save as PDF</button></body></html>';
+  if (W._gcOpenDocHTML) W._gcOpenDocHTML(h); else { var w = W.open('', '_blank'); if (w) { w.document.write(h); w.document.close(); } } return h;
+}
+function acCsv(){
+  var i = D.createElement('input'); i.type = 'file'; i.accept = '.csv,text/csv,text/plain'; i.onchange = function(){ var f = i.files && i.files[0]; if (f) f.text().then(acTake); }; i.click();
+}
+function acTake(text){
+  var z = acNow(), r = readRegister(text, z.c.rows.filter(function(x){ return x.ours; }).map(function(x){ return x.name; }), AC.data.fileNos); if (!r.ok) { AC.note = r.why; AC.bad = true; return acDraw(); }
+  AC.draft = acDraft(); Object.keys(r.people).forEach(function(k){ AC.draft[k] = Object.assign({}, AC.draft[k], r.people[k]); AC.who[k] = false; if (!z.our.people[k]) AC.data.actuals[AC.sel] = AC.data.actuals[AC.sel] || { people: {} }; if (!z.our.people[k]) AC.data.actuals[AC.sel].people[k] = Object.assign({}, r.people[k]); });
+  AC.edit = true; AC.from = 'ADP register (CSV)'; var n = Object.keys(r.people).length; AC.bad = !!(r.unknown.length || r.lacking.length); AC.note = 'Read ' + n + (n === 1 ? ' person' : ' people') + ' from the file. Look at the figures, then press Save.' + (r.lacking.length ? ' Not in the file: ' + r.lacking.join(', ') + '.' : '') + (r.unknown.length ? ' Not on our payroll for this day: ' + r.unknown.join(', ') + '.' : ''); acDraw();
+}
+function acRow(cfg){ var n = Object.keys(cfg && cfg.actuals || {}).filter(function(k){ return !/^Y/.test(k) && k.slice(0, 4) === today().slice(0, 4); }).length;
+  return '<details data-ac-row="1"' + (AC.open ? ' open' : '') + ' style="' + CARD + '"><summary style="' + SUM + '"><span>▸ Check ADP against our math</span><span style="font-weight:600;font-size:12.5px;color:#6b7280">' + (n ? n + (n === 1 ? ' payday' : ' paydays') + ' entered this year' : 'ADP\'s figures not entered yet') + '</span></summary><div data-ac-body style="padding:0 16px 16px">' + (AC.open && AC.data ? acHtml() : '') + '</div></details>'; }
+if (D.addEventListener) {
+  D.addEventListener('toggle', function(ev){ var d = ev.target; if (!d || !d.getAttribute) return; if (d.getAttribute('data-ac-p')) { AC.who[d.getAttribute('data-ac-p')] = d.open; return; } if (d.getAttribute('data-ac-row')) { AC.open = d.open; if (d.open && canPay()) { acDraw(); acLoad().then(acDraw, function(){ var e = D.querySelector('[data-ac-body]'); if (e) e.textContent = 'The payroll could not be read just now. Close this row and open it again.'; }); } } }, true);
+  D.addEventListener('change', function(ev){ var t = ev.target; if (t && t.getAttribute && t.getAttribute('data-ac') === 'sel') { AC.sel = t.value; AC.edit = false; AC.draft = null; AC.note = ''; acDraw(); } }, true);
+  D.addEventListener('click', function(ev){ var b = ev.target && ev.target.closest ? ev.target.closest('button[data-ac]') : null, a = b && b.getAttribute('data-ac'); if (!a || !AC.data) return; ev.preventDefault();
+    if (a === 'edit') { AC.draft = acDraft(); AC.edit = true; AC.note = ''; acDraw(); } else if (a === 'cancel') { AC.edit = false; AC.draft = null; AC.note = ''; acLoad().then(acDraw); } else if (a === 'csv') acCsv(); else if (a === 'print') acPrint(); else if (a === 'save') { b.disabled = true; acSave(); } }, true);
+}
+W._gcAdpCheck = { row: acRow, ourFigures: ourFigures, adpFigures: adpFigures, compare: compare, readRegister: readRegister, diffText: diffText, load: acLoad, html: acHtml, take: acTake, print: acPrint, state: AC };
 })();

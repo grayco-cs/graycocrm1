@@ -50,7 +50,7 @@ var DEFAULT_HEADERS = { coCode: 'Co Code', batchId: 'Batch ID', fileNo: 'File #'
 var DEFAULTS = {
   freq: 'biweekly', anchorPayDate: '', lagDays: 5, coCode: '', batchPrefix: 'GC', fileName: 'PR{co}EPI.csv',
   slots: [3, 4, 5], headers: DEFAULT_HEADERS,
-  codes: { dayRate: 'DAY', commission: 'C', bonus: 'B', reimbursement: 'R', salary: '' },   /* '' = not on the file */
+  codes: { dayRate: 'DAY', commission: 'C', bonus: 'B', reimbursement: 'R', salary: '', correction: '' },   /* '' = not on the file */
   includeBank: false, fileNos: {}, periods: {}, sendLog: []
 };
 function cfgOf(set){
@@ -130,10 +130,14 @@ function flagsFor(row){
   if (row.payType === 'day_rate' && !n2(row.days)) f.push('No days worked found');
   if (!s(row.fileNo)) f.push('No ADP file #');
   if (row.gone) f.push('No longer on the payroll employee list');
+  /* patch PAYFULL: pay the hours columns do not say. The CRM's own note never clears these, a note of the office does */
+  if (n2(row.correction) && !(CFG_NOW && s(CFG_NOW.codes.correction))) f.push('Correction of ' + money(row.correction) + ' for an earlier period is not in the file: enter the correction code (ADP file settings), or enter it in ADP by hand and write a note');
+  if ((row.rates || []).length > 1) f.push('Two pay rates (' + row.rates.map(function(x){ return hrs(x.hours) + ' h at ' + money(x.rate); }).join(', ') + '): the file has hours only. Enter this pay in ADP by hand, then write a note');
+  if ((row.also || []).length) f.push('Also on another approved run of this period (' + row.also.map(function(x){ return money(x.gross); }).join(', ') + '): look at both, then write a note');
   return f;
 }
 /* open flags: a flag is cleared by fixing the value, or by a note on the row (the office explains) */
-function openFlags(rows){ return (rows || []).filter(function(r){ return r && flagsFor(r).length && !s(r.notes); }); }
+function openFlags(rows){ return (rows || []).filter(function(r){ return r && flagsFor(r).length && (!s(r.notes) || s(r.notes) === s(r.payNote)); }); }
 
 /* the ADP file: one line per employee (more lines when there are more earnings than slots); never a sub */
 function csvCell(v){
@@ -154,7 +158,7 @@ function exportTable(cfg, per, bank){
   (per.rows || []).forEach(function(r){
     if (!r || !r.include || r.vendor || r.isSub) { if (r && !r.include) skipped.push({ name: r.name, why: r.why || 'left out' }); return; }
     var earn = [];
-    [['dayAmount', 'dayRate'], ['commission', 'commission'], ['bonus', 'bonus'], ['reimbursement', 'reimbursement'], ['salary', 'salary']].forEach(function(p){
+    [['dayAmount', 'dayRate'], ['commission', 'commission'], ['bonus', 'bonus'], ['correction', 'correction'], ['reimbursement', 'reimbursement'], ['salary', 'salary']].forEach(function(p){
       var code = s(cfg.codes[p[1]]); if (code && n2(r[p[0]])) earn.push([code, amt(r[p[0]])]);
     });
     var first = true;
@@ -327,6 +331,7 @@ async function render(body){
     + '</div>'
     + bankCard(bank)
     + (isAdmin() ? fileCard(cfg) : '')
+    + (W._gcAdpCheck ? W._gcAdpCheck.row(cfg) : '')   /* patch PAYFULL: Check ADP against our math */
     + guideCard();
   wire(body, cfg);
   try { if (W._gcPayReview) W._gcPayReview.draftsMount(body); } catch (e) {}   /* patch PAYREVIEW: the server's payroll drafts */
@@ -391,6 +396,7 @@ function fileCard(cfg){
     + '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;">'
     + fld('Company code', 'coCode', cfg.coCode) + fld('Batch ID start (+ MMDD)', 'batchPrefix', cfg.batchPrefix) + fld('File name ({co}, {batch})', 'fileName', cfg.fileName)
     + fld('Day-rate earnings code', 'codes.dayRate', cfg.codes.dayRate) + fld('Commission code', 'codes.commission', cfg.codes.commission) + fld('Bonus code', 'codes.bonus', cfg.codes.bonus)
+    + fld('Correction code (pay of an earlier period)', 'codes.correction', cfg.codes.correction)   /* patch PAYFULL */
     + fld('Reimbursement code', 'codes.reimbursement', cfg.codes.reimbursement) + fld('Salary code (blank = ADP pays the salary it has)', 'codes.salary', cfg.codes.salary)
     + Object.keys(DEFAULT_HEADERS).map(function(k){ return fld('Column: ' + DEFAULT_HEADERS[k], 'headers.' + k, cfg.headers[k]); }).join('')
     + '</div>'
@@ -416,9 +422,10 @@ function guideCard(){
 
 async function renderPeriod(body, cfg){
   var base = periodFor(cfg, ST.perPay), per = getPer(cfg, base), edit = per.status === 'draft' && canSee(), a = isAdmin();
-  if (!per.rows) { body.innerHTML = '<div style="' + C.card + '">Pulling hours and pay from the CRM…</div>'; per.rows = await build(per, cfg); }
+  if (!per.rows || (per.status === 'draft' && W._gcPayReview && W._gcPayReview.adpBuild)) { if (!per.rows) body.innerHTML = '<div style="' + C.card + '">Pulling hours and pay from the CRM…</div>'; var _nr = await build(per, cfg); if (_nr.length || !per.rows) per.rows = _nr; }   /* patch PAYFULL: a draft shows every check that is approved by now; notes and ticks stay */
+  if (W._gcPayReview && W._gcPayReview.adpWait) await W._gcPayReview.adpWait(per);
   var open = openFlags(per.rows), api = (ST.status && ST.status.api) || {};
-  var cols = [['regHours', 'Reg hrs'], ['otHours', 'OT hrs'], ['days', 'Day-rate days'], ['dayAmount', 'Day-rate $'], ['commission', 'Commission'], ['bonus', 'Bonus'], ['reimbursement', 'Reimburse']];
+  var cols = [['regHours', 'Reg hrs'], ['otHours', 'OT hrs'], ['days', 'Day-rate days'], ['dayAmount', 'Day-rate $'], ['commission', 'Commission'], ['bonus', 'Bonus'], ['correction', 'Correction'], ['reimbursement', 'Reimburse']];
   body.innerHTML = msgHtml() + '<div style="' + C.card + '" data-adp-period="' + esc(per.id) + '">'
     + '<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;"><div><div style="' + C.h2 + '">' + short(per.start) + ' → ' + short(per.end) + ' · pay date ' + esc(per.payDate) + ' ' + chip(per.status) + '</div>'
     + '<div style="' + C.sub + '">Batch ' + esc(batchIdFor(cfg, per)) + '. Every number comes from the approved payroll run (frozen when it was approved) — gross pay and hours only. ' + (edit ? 'Write notes or untick someone; to change a number, fix the run and approve it again.' : 'Locked — move it back to Draft to change it.') + '</div></div>'
@@ -430,15 +437,15 @@ async function renderPeriod(body, cfg){
     + per.rows.map(function(r, i){
       var fl = flagsFor(r);
       return '<tr data-adp-row="' + esc(r.key) + '"' + (r.include ? '' : ' style="opacity:.55;"') + '><td style="' + C.td + '"><input type="checkbox" data-inc="' + i + '"' + (r.include ? ' checked' : '') + (edit ? '' : ' disabled') + '></td>'
-        + '<td style="' + C.td + '"><b>' + esc(r.name) + '</b><div style="font-size:10px;color:#6b7280;">' + esc(r.payType || 'no pay type') + (r.salary ? ' · salary ' + money(r.salary) + ' (ADP pays it)' : '') + (r.setHours ? ' · set hours, no clock-ins' : '') + (r.why ? ' · ' + esc(r.why) : '') + '</div></td>'
+        + '<td style="' + C.td + '"><b>' + esc(r.name) + '</b><div style="font-size:10px;color:#6b7280;">' + esc(r.payType || 'no pay type') + (r.salary ? ' · salary ' + money(r.salary) + ' (ADP pays it)' : '') + (r.setHours ? ' · set hours, no clock-ins' : '') + (n2(r.gross) ? '<br>' + (r.payType === 'hourly' && n2(r.regHours) + n2(r.otHours) ? hrs(r.regHours) + (n2(r.otHours) ? ' + ' + hrs(r.otHours) : '') + ' h' + ((r.rates || []).length > 1 ? ' at ' + r.rates.map(function(x){ return money(x.rate); }).join(' and ') : n2(r.rate) ? ' at ' + money(r.rate) : '') + ' = ' : '') + 'gross ' + money(r.gross) : '') + (r.why ? ' · ' + esc(r.why) : '') + '</div></td>'
         + cell(i, 'fileNo', r.fileNo, edit, 80)
-        + cols.map(function(c){ return cell(i, c[0], n2(r[c[0]]) ? r2(r[c[0]]) : '', edit && !r.fromRun, 70); }).join('')   /* patch PAYREVIEW: the approved numbers are not typed over */
+        + cols.map(function(c){ return cell(i, c[0], n2(r[c[0]]) ? r2(r[c[0]]) : '', edit && !r.fromRun && EDITABLE.indexOf(c[0]) >= 0, 70); }).join('')   /* patch PAYREVIEW: the approved numbers are not typed over */
         + cell(i, 'notes', r.notes, edit, 150)
         + '<td style="' + C.td + 'color:#b45309;font-size:11px;" data-adp-rowflags>' + esc(fl.join('; ')) + '</td></tr>';
     }).join('') + '</tbody></table></div>'
     + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">'
     + (edit ? '<button data-adp="save" style="' + C.btn2 + '">Save changes</button><button data-adp="pull" style="' + C.btn2 + '">Reload from the approved run</button>' : '')
-    + (per.status === 'draft' ? '<button data-adp="to" data-to="ready" style="' + C.btn + '"' + (open.length ? ' disabled title="Clear the flags first"' : '') + '>Mark Ready</button>' : '')
+    + (per.status === 'draft' ? '<button data-adp="to" data-to="ready" style="' + C.btn + '"' + (open.length || (per.pending || []).length ? ' disabled title="' + (open.length ? 'Clear the flags first' : 'Someone still waits for approval') + '"' : '') + '>Mark Ready</button>' : '')
     + (per.status === 'ready' ? '<button data-adp="to" data-to="draft" style="' + C.btn2 + '">Back to Draft</button>' : '')
     + (per.status === 'ready' || per.status === 'sent' ? '<button data-adp="download" style="' + C.btn + '">Download ADP file</button>' : '')
     + (per.status === 'ready' ? '<button data-adp="api" style="' + C.btn2 + '"' + (api.connected && a ? '' : ' disabled') + ' title="' + (api.connected ? 'Send through the ADP API' : 'ADP not connected yet — use the export file') + '">Send through ADP</button>' : '')
@@ -524,8 +531,10 @@ async function act(a, b, body, cfg){
     if (a === 'to') {
       var to = b.getAttribute('data-to');
       if (!canMove(per.status, to, isAdmin())) { say('That step is not allowed here.', true); return render(body); }
+      if (to === 'ready' && (per.pending || []).length) { say('Still waiting for approval: ' + per.pending.join(', ') + '. Approve or deny first.', true); return render(body); }   /* patch PAYFULL */
       if (to === 'ready' && openFlags(per.rows).length) { say('Clear the flags first (fix the number or write a note).', true); return render(body); }
-      move(per, to); await savePer(cfg, per); say('Marked ' + STATUS_LABEL[to] + '.'); return render(body);
+      var wasSt = per.status; move(per, to); await savePer(cfg, per); try { if (W._gcPayReview && W._gcPayReview.adpMark) await W._gcPayReview.adpMark(per, to, wasSt); } catch (e) {}   /* patch PAYFULL: the run itself says so too */
+      say('Marked ' + STATUS_LABEL[to] + '.'); return render(body);
     }
     if (a === 'download') {
       var bank = null;
@@ -549,7 +558,7 @@ async function act(a, b, body, cfg){
         var L = [];
         if (n2(r.regHours)) L.push({ code: 'REG', hours: r2(r.regHours) });
         if (n2(r.otHours)) L.push({ code: 'OT', hours: r2(r.otHours) });
-        [['dayAmount', 'dayRate'], ['commission', 'commission'], ['bonus', 'bonus'], ['reimbursement', 'reimbursement']].forEach(function(p){ var c = s(cfg.codes[p[1]]); if (c && n2(r[p[0]])) L.push({ code: c, amount: r2(r[p[0]]) }); });
+        [['dayAmount', 'dayRate'], ['commission', 'commission'], ['bonus', 'bonus'], ['correction', 'correction'], ['reimbursement', 'reimbursement']].forEach(function(p){ var c = s(cfg.codes[p[1]]); if (c && n2(r[p[0]])) L.push({ code: c, amount: r2(r[p[0]]) }); });
         return { fileNo: r.fileNo, lines: L }; }) } });
       say(r3.ok ? 'Sent to ADP.' : (r3.error || 'ADP not connected yet — use the export file.'), !r3.ok);
       if (r3.ok) { move(per, 'sent'); await savePer(cfg, per); }

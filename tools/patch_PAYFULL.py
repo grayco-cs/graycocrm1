@@ -347,7 +347,71 @@ rep("""      rg.forEach(function(r){
         var y=(r.date||'').slice(0,4); if(String(yr)!==y) return;
         var who=(r.payee||r.sub||'').trim(); if(!who) return;
         paidTo[""")
-#@@STAGE4@@
+# ── 4. hours and our own payroll math ──
+rep("window._gcPayrollYTD = ytdFor;", """window._gcPayrollYTD = ytdFor;
+/* patch PAYFULL: a check ADP pays keeps the CRM's own figures beside it (L.our, worked out when the run was approved): the year totals, the wage bases and the
+   check against ADP read them. The check itself, the books and the ADP file do not change. */
+function mathOf(L){ return L && L.our && !(n2(L.fed)||n2(L.ss)||n2(L.med)||n2(L.net)) ? Object.assign({}, L, L.our) : L; }""")
+rep("      if(!L || L.status==='denied') return;\n      if(String(L.empId||L.name)!==String(empKey)) return;\n", "      if(!L || L.status==='denied') return;\n      if(String(L.empId||L.name)!==String(empKey) && String(L.name||'').trim().toLowerCase()!==String(empKey).trim().toLowerCase()) return;\n      L=mathOf(L);   /* patch PAYFULL */\n")
+rep("  runs:runs, saveRuns:saveRuns, ytdFor:ytdFor,", "  math:mathOf, runs:runs, saveRuns:saveRuns, ytdFor:ytdFor,")
+rep("      var k=L.empId||L.name;\n      var e=byEmp[k]||(byEmp[k]={name:L.name,gross:0,", "      L=P.math(L); var _nk=String(L.name||'').trim().toLowerCase(), k=Object.keys(byEmp).filter(function(x){ return _nk && String(byEmp[x].name||'').trim().toLowerCase()===_nk; })[0]||L.empId||L.name;   /* patch PAYFULL: our own figures of a check ADP paid; one row per person */\n      var e=byEmp[k]||(byEmp[k]={ssW:0,medW:0,name:L.name,gross:0,")
+rep("      e.futa+=n2(L.futa); e.suta+=n2(L.suta); e.checks++;\n", "      e.futa+=n2(L.futa); e.suta+=n2(L.suta); e.checks++; e.ssW+=n2(L.ssWages!=null?L.ssWages:L.gross); e.medW+=n2(L.medWages!=null?L.medWages:L.gross);\n")
+rep("(r.lines||[]).forEach(function(L){ if(L.status!=='denied') q[qq]+=n2(L.fed)+n2(L.ss)*2", "(r.lines||[]).forEach(function(L){ L=P.math(L); if(L && L.status!=='denied') q[qq]+=n2(L.fed)+n2(L.ss)*2")
+rep("'State','Net','Employer tax']];\n  Object.keys(byEmp)", "'State','Net','Employer tax','Social Security wages','Medicare wages']];   /* patch PAYFULL */\n  Object.keys(byEmp)")
+rep("e.net.toFixed(2),r2(e.erSS+e.erMed+e.futa+e.suta).toFixed(2)]);\n  });\n  rows.push([]);", "e.net.toFixed(2),r2(e.erSS+e.erMed+e.futa+e.suta).toFixed(2),r2(e.ssW).toFixed(2),r2(e.medW).toFixed(2)]);\n  });\n  rows.push([]);")
+rep("    if(L.gross>0 || manual!=null) lines.push(L); else if(n2(L.hours)+n2(L.otHours)>0) S.noRate.push({ name:L.name||pr.name, hours:r2(n2(L.hours)+n2(L.otHours)) });\n  }\n", """    if(L.gross>0 || manual!=null) lines.push(L); else if(n2(L.hours)+n2(L.otHours)>0) S.noRate.push({ name:L.name||pr.name, hours:r2(n2(L.hours)+n2(L.otHours)) });
+  }
+  /* patch PAYFULL: somebody who left during the period is still owed the last hours on the clock */
+  try{ var _lv=window._gcPayExactCore.leavers(await P.profiles(), function(p){ return !!(window._gc1099&&window._gc1099.skipPay(p)); });
+    for(var _li=0;_li<_lv.length;_li++){ var _lp=_lv[_li], _ly=P.ytdFor(all, _lp.userId||_lp.name, year, S.payDate), _lL=await P.computeLine(_lp, S.from, S.to, set, _ly, S.manual[_lp.userId||_lp.name], { commMethod:S.commMethod||'', payDate:S.payDate }); _lL.ytdBefore=_ly; if(_lL.gross>0){ _lL.lastHours=true; lines.push(_lL); } else if(n2(_lL.hours)+n2(_lL.otHours)>0) S.noRate.push({ name:_lL.name, hours:r2(n2(_lL.hours)+n2(_lL.otHours)) }); } }catch(_lE){}
+""")
+rep("    if (r.frozen) out.paid.push(nm); else if (!h.days.length && !h.open.length && !h.needs.length) out.none.push(nm);\n  }\n", """    if (r.frozen) out.paid.push(nm); else if (!h.days.length && !h.open.length && !h.needs.length) out.none.push(nm);
+  }
+  /* patch PAYFULL: people who left with hours in this period, and clock entries of somebody who is not on the payroll list */
+  out.left = []; out.strangers = [];
+  try { var all = await p.profiles(), sk = function(x){ return !!(W._gc1099 && W._gc1099.skipPay(x)); }, lv = X().leavers(all, sk);
+    for (var j = 0; j < lv.length; j++) { var q = await p.clockPay(lv[j], from, to, payDate), g = q.hours; g.needs.forEach(function(x){ out.needs.push(Object.assign({ name: lv[j].name }, x)); }); if (!q.frozen && (g.days.length || g.needs.length)) out.left.push(lv[j].name); }
+    var T = W._gcTimeClock, rows = T && T.list ? X().punches([await T.list()], function(id){ return !!(W._gcIsTombstoned && W._gcIsTombstoned('timesheets', id)); }) : [];
+    out.strangers = X().strangers({ rows: rows, profs: all, users: (W._crm && W._crm.users) || [], from: from, to: to, skip: function(u){ return sk(u) || s(u.employment) === '1099'; } }); } catch (e) {}
+""")
+rep("  if (c.paid.length) l.push('<div data-px-paid=", "  if ((c.left || []).length) l.push('<div data-px-left=\"' + c.left.length + '\"><b>Left the company, last hours:</b> ' + c.left.map(esc).join(', ') + '</div>');   /* patch PAYFULL */\n  if ((c.strangers || []).length) l.push('<div data-px-strangers=\"' + c.strangers.length + '\" style=\"color:#92400e\"><b>Clocked hours, not on this payroll:</b> ' + c.strangers.map(function(x){ return esc(x.name) + ' (' + x.days + (x.days === 1 ? ' day)' : ' days)'); }).join(', ') + '. Set up the pay on the Employees tab, then press Calculate payroll again.</div>');\n  if (c.paid.length) l.push('<div data-px-paid=")
+rep("var q = profs[k]; if (q.active === false || s(q.payType) !== 'hourly' || seen[s(q.id)]", "var q = profs[k]; if ((q.active === false && X().leavers(profs).indexOf(q) < 0) || s(q.payType) !== 'hourly' || seen[s(q.id)]")
+# Timesheets → + Add time: the employee is one of the people here (an unknown name would never be paid)
+rep('<input id="_tsU" placeholder="name" style="', '<input id="_tsU" placeholder="name" list="_tsUl" autocomplete="off" style="')
+rep("""color:#fff;width:120px;"></div>'
+      +'<div><div style="font-size:10px;color:#9db4cf;">DATE""", """color:#fff;width:120px;"><datalist id="_tsUl">'+_tsNames().map(function(n){ return '<option value="'+String(n).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;')+'">'; }).join('')+'</datalist></div>'   /* patch PAYFULL */
+      +'<div><div style="font-size:10px;color:#9db4cf;">DATE""")
+rep("  window._gcOpenTimesheets = async function(){\n", "  function _tsNames(){ var o={}; ((window._crm&&window._crm.users)||[]).forEach(function(u){ if(u && u.name && u.active!==false && u.deleted!==true) o[String(u.name).trim()]=1; }); return Object.keys(o).sort(); }   /* patch PAYFULL */\n  window._gcOpenTimesheets = async function(){\n")
+rep("        if(!u||!d){ alert('Enter at least an employee name and date.'); return; }\n", "        if(!u||!d){ alert('Enter at least an employee name and date.'); return; }\n        { var _tn=_tsNames(), _tm=_tn.filter(function(n){ return n.toLowerCase()===u.toLowerCase(); })[0]; if(_tn.length && !_tm){ var _tb=box.querySelector('#_tsU'); _tb.style.borderColor='#fbbf24'; if(window._gcToast) window._gcToast('Pick the employee from the list. Hours under another name are not paid.'); _tb.focus(); return; } if(_tm) u=_tm; }   /* patch PAYFULL */\n")
+# a run ADP has: void, never deleted
+rep("  if(isAdmin()) return { del:true, voidIt:false, why:'' };\n", "  if(r.adpSentAt) return isAdmin() ? { del:false, voidIt:true, why:'This run went to ADP — void it instead of deleting it.' } : { del:false, voidIt:false, why:'This run went to ADP. An admin can void it.' };   /* patch PAYFULL */\n  if(isAdmin()) return { del:true, voidIt:false, why:'' };\n")
+# 941 worksheet: our own figures of the checks ADP paid
+F941 = ("      if(!L || L.status==='denied') return;\n      var k=lineKind(L), key=s(L.empId||L.name)", "      if(!L || L.status==='denied') return;\n      if(window.__GC_PAY && window.__GC_PAY.math) L=window.__GC_PAY.math(L);   /* patch PAYFULL: our own figures of a check ADP paid */\n      var k=lineKind(L), key=s(L.empId||L.name)")
+rep(*F941); _f = rd(F('tools', 'f941_tail.js'))
+if 'patch PAYFULL' not in _f: assert _f.count(F941[0]) == 1; wr(F('tools', 'f941_tail.js'), _f.replace(*F941))
+# ── ADP hand-off: corrections, two rates, every approved check of the period
+rep("codes: { dayRate: 'DAY', commission: 'C', bonus: 'B', reimbursement: 'R', salary: '' },", "codes: { dayRate: 'DAY', commission: 'C', bonus: 'B', reimbursement: 'R', salary: '', correction: '' },")
+rep("  if (row.gone) f.push('No longer on the payroll employee list');\n", """  if (row.gone) f.push('No longer on the payroll employee list');
+  /* patch PAYFULL: pay the hours columns do not say. The CRM's own note never clears these, a note of the office does */
+  if (n2(row.correction) && !(CFG_NOW && s(CFG_NOW.codes.correction))) f.push('Correction of ' + money(row.correction) + ' for an earlier period is not in the file: enter the correction code (ADP file settings), or enter it in ADP by hand and write a note');
+  if ((row.rates || []).length > 1) f.push('Two pay rates (' + row.rates.map(function(x){ return hrs(x.hours) + ' h at ' + money(x.rate); }).join(', ') + '): the file has hours only. Enter this pay in ADP by hand, then write a note');
+  if ((row.also || []).length) f.push('Also on another approved run of this period (' + row.also.map(function(x){ return money(x.gross); }).join(', ') + '): look at both, then write a note');
+""")
+rep("return r && flagsFor(r).length && !s(r.notes); }); }", "return r && flagsFor(r).length && (!s(r.notes) || s(r.notes) === s(r.payNote)); }); }")
+rep("['bonus', 'bonus'], ['reimbursement', 'reimbursement'], ['salary', 'salary']].forEach(", "['bonus', 'bonus'], ['correction', 'correction'], ['reimbursement', 'reimbursement'], ['salary', 'salary']].forEach(")
+rep("['bonus', 'bonus'], ['reimbursement', 'reimbursement']].forEach(function(p){ var c = s(cfg.codes", "['bonus', 'bonus'], ['correction', 'correction'], ['reimbursement', 'reimbursement']].forEach(function(p){ var c = s(cfg.codes")
+rep("    + fld('Reimbursement code', 'codes.reimbursement', cfg.codes.reimbursement)", "    + fld('Correction code (pay of an earlier period)', 'codes.correction', cfg.codes.correction)   /* patch PAYFULL */\n    + fld('Reimbursement code', 'codes.reimbursement', cfg.codes.reimbursement)")
+rep("if (!per.rows) { body.innerHTML = '<div style=\"' + C.card + '\">Pulling hours and pay from the CRM…</div>'; per.rows = await build(per, cfg); }", """if (!per.rows || (per.status === 'draft' && W._gcPayReview && W._gcPayReview.adpBuild)) { if (!per.rows) body.innerHTML = '<div style="' + C.card + '">Pulling hours and pay from the CRM…</div>'; var _nr = await build(per, cfg); if (_nr.length || !per.rows) per.rows = _nr; }   /* patch PAYFULL: a draft shows every check that is approved by now; notes and ticks stay */
+  if (W._gcPayReview && W._gcPayReview.adpWait) await W._gcPayReview.adpWait(per);""")
+rep("['bonus', 'Bonus'], ['reimbursement', 'Reimburse']];", "['bonus', 'Bonus'], ['correction', 'Correction'], ['reimbursement', 'Reimburse']];")
+rep("(r.setHours ? ' · set hours, no clock-ins' : '')", "(r.setHours ? ' · set hours, no clock-ins' : '') + (n2(r.gross) ? '<br>' + (r.payType === 'hourly' && n2(r.regHours) + n2(r.otHours) ? hrs(r.regHours) + (n2(r.otHours) ? ' + ' + hrs(r.otHours) : '') + ' h' + ((r.rates || []).length > 1 ? ' at ' + r.rates.map(function(x){ return money(x.rate); }).join(' and ') : n2(r.rate) ? ' at ' + money(r.rate) : '') + ' = ' : '') + 'gross ' + money(r.gross) : '')")
+rep("cell(i, c[0], n2(r[c[0]]) ? r2(r[c[0]]) : '', edit && !r.fromRun, 70)", "cell(i, c[0], n2(r[c[0]]) ? r2(r[c[0]]) : '', edit && !r.fromRun && EDITABLE.indexOf(c[0]) >= 0, 70)")
+rep("(open.length ? ' disabled title=\"Clear the flags first\"' : '') + '>Mark Ready</button>'", "(open.length || (per.pending || []).length ? ' disabled title=\"' + (open.length ? 'Clear the flags first' : 'Someone still waits for approval') + '\"' : '') + '>Mark Ready</button>'")
+rep("      if (to === 'ready' && openFlags(per.rows).length) {", "      if (to === 'ready' && (per.pending || []).length) { say('Still waiting for approval: ' + per.pending.join(', ') + '. Approve or deny first.', true); return render(body); }   /* patch PAYFULL */\n      if (to === 'ready' && openFlags(per.rows).length) {")
+rep("      move(per, to); await savePer(cfg, per); say('Marked ' + STATUS_LABEL[to] + '.'); return render(body);\n", "      var wasSt = per.status; move(per, to); await savePer(cfg, per); try { if (W._gcPayReview && W._gcPayReview.adpMark) await W._gcPayReview.adpMark(per, to, wasSt); } catch (e) {}   /* patch PAYFULL: the run itself says so too */\n      say('Marked ' + STATUS_LABEL[to] + '.'); return render(body);\n")
+rep("    + (isAdmin() ? fileCard(cfg) : '')\n    + guideCard();", "    + (isAdmin() ? fileCard(cfg) : '')\n    + (W._gcAdpCheck ? W._gcAdpCheck.row(cfg) : '')   /* patch PAYFULL: Check ADP against our math */\n    + guideCard();")
+#@@STAGE5@@
+
 
 i = t.rindex('</script>') + len('</script>'); i = t.index('\n', i) + 1 if '\n' in t[i:] else i
 t = t[:i] + TAIL + t[i:]

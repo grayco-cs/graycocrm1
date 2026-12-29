@@ -161,15 +161,39 @@ function freeze(run){ try { if (run && /^(approved|paid)$/.test(s(run.status))) 
 /* ADP sheet rows: the approved run's snapshot; office notes / "on file" ticks are kept (the numbers never change here) */
 async function adpBuild(per, cfg){
   var runs = []; try { runs = await P().runs(); } catch (e) {}
-  var run = CORE.approvedRunFor(runs, { start: per.start, end: per.end, payDate: per.payDate });
-  per.fromRun = run ? s(run.id) : ''; per.snapAt = ''; per.snapLate = false; per.snapStale = false;
-  if (!run) return [];
-  var snap = run.adpSnapshot; if (!snap || !(snap.rows || []).length) { snap = CORE.snapshot(run); per.snapLate = true; }
-  per.snapAt = s(snap.at); per.snapStale = CORE.snapshotStale(run);
-  var old = {}; (per.rows || []).forEach(function(r){ if (r) old[r.key] = r; });
-  return CORE.adpRows(snap, cfg).map(function(r){ var o = old[r.key]; if (o) { r.notes = s(o.notes) || r.notes; if (o.include === false) r.include = false; if (s(o.fileNo) && !r.fileNo) r.fileNo = s(o.fileNo); } return r; });
+  per.fromRun = ''; per.snapAt = ''; per.snapLate = false; per.snapStale = false;
+  /* patch PAYFULL: every approved run of the period (a check that was approved alone, then the rest), one row per person; the newest approval first */
+  var list = CORE.approvedRunsFor(runs, { start: per.start, end: per.end, payDate: per.payDate }), have = {}, rows = [], old = {};
+  (per.rows || []).forEach(function(r){ if (r) old[r.key] = r; });
+  list.forEach(function(run){
+    var snap = run.adpSnapshot; if (!snap || !(snap.rows || []).length) { snap = CORE.snapshot(run); per.snapLate = true; }
+    per.fromRun += (per.fromRun ? ', ' : '') + s(run.id); if (s(snap.at) > per.snapAt) per.snapAt = s(snap.at); if (CORE.snapshotStale(run)) per.snapStale = true;
+    CORE.adpRows(snap, cfg).forEach(function(r){ var k = s(r.name).toLowerCase() || r.key, o = have[k]; if (o) { if (r2(r.gross) > 0) o.also = (o.also || []).concat([{ run: s(run.id), gross: r2(r.gross) }]); return; } have[k] = r; rows.push(r); });
+  });
+  return rows.map(function(r){ var o = old[r.key]; if (o) { if (s(o.notes) && s(o.notes) !== s(o.payNote)) r.notes = s(o.notes); if (o.include === false) r.include = false; if (s(o.fileNo) && !r.fileNo) r.fileNo = s(o.fileNo); } return r; });
+}
+/* patch PAYFULL: who of the period is not approved yet (it can not be marked Ready without them), and who was approved after the sheet was locked */
+async function adpWait(per){
+  var runs = [], have = {}; per.pending = []; per.since = []; try { runs = await P().runs(); } catch (e) { return per; }
+  (per.rows || []).forEach(function(r){ if (r) have[s(r.name).toLowerCase()] = 1; }); per.pending = CORE.waitingFor(runs, per, have);
+  if (s(per.status) !== 'draft') CORE.approvedRunsFor(runs, per).forEach(function(run){ CORE.adpRows(CORE.snapshot(run), {}).forEach(function(r){ if (r.include && r2(r.gross) > 0 && !have[s(r.name).toLowerCase()] && per.since.indexOf(r.name) < 0) per.since.push(r.name); }); });
+  return per;
+}
+/* patch PAYFULL: marked sent / paid on the ADP page: the runs of the period say so too. A run that went to ADP is voided, never deleted; paid = paid */
+async function adpMark(per, to, was){
+  var all = await P().runs(), at = new Date().toISOString(), n = 0, ids = s(per.fromRun).split(/,\s*/);
+  all.forEach(function(r){ if (!r || ids.indexOf(s(r.id)) < 0) return;
+    if (to === 'sent' && was !== 'paid') { r.adpSentAt = at; n++; } else if (to === 'paid') { r.adpSentAt = r.adpSentAt || at; r.adpPaidAt = at; if (s(r.status) === 'approved') { r.status = 'paid'; r.paidAt = at; r.paidVia = 'ADP'; } n++; }
+    else if (to === 'sent' && was === 'paid') { delete r.adpPaidAt; if (r.paidVia === 'ADP' && s(r.status) === 'paid') { r.status = 'approved'; r.paidAt = ''; r.paidVia = ''; } n++; } else if (to === 'ready' && was === 'sent') { r.adpSentAt = ''; n++; }
+    r.updatedAt = at; r.history = (Array.isArray(r.history) ? r.history : []).concat([{ at: at, by: P().me ? P().me() : '', action: 'ADP: ' + to }]); });
+  if (n) await P().saveRuns(all); return n;
 }
 function periodNote(per){
+  var w = (per.pending || []).length ? '<div data-pr-pending="' + per.pending.length + '" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:8px;padding:8px 10px;font-size:12px;margin:8px 0;"><b>Still waiting for approval, not on this sheet:</b> ' + per.pending.map(esc).join(', ') + '.</div>' : '';   /* patch PAYFULL */
+  if ((per.since || []).length) w += '<div data-pr-since="' + per.since.length + '" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:8px;padding:8px 10px;font-size:12px;margin:8px 0;"><b>Approved after this sheet was locked, not on it:</b> ' + per.since.map(esc).join(', ') + '. Move it back to Draft to add them, or enter them in ADP by hand.</div>';
+  return periodNote0(per) + w;
+}
+function periodNote0(per){
   if (!per.fromRun) return '<div data-pr-norun="1" style="background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:8px;padding:8px 10px;font-size:12px;margin:8px 0;">No APPROVED payroll run for this period yet. The ADP numbers come only from the run the office / an owner approved — approve the server\'s draft card (✅ Approvals) or a run in 💵 Payroll → Approvals, then open this again.</div>';
   return '<div data-pr-fromrun="' + esc(per.fromRun) + '" style="background:#ecfdf5;border:1px solid #6ee7b7;color:#065f46;border-radius:8px;padding:8px 10px;font-size:12px;margin:8px 0;">Numbers from the approved run <b>' + esc(per.fromRun) + '</b>' + (per.snapAt ? ' (frozen ' + esc(per.snapAt.slice(0, 16).replace('T', ' ')) + ')' : '') + ' — not recalculated. Gross pay and hours only; ADP does taxes.'
     + (per.snapLate ? ' (approved before the snapshot rule — taken from its saved lines)' : '') + (per.snapStale ? ' <b>⚠ The run was reopened after it was approved — approve it again to refresh these numbers.</b>' : '') + '</div>';
@@ -197,6 +221,9 @@ function readCompanies(body, cfg){
 /* the download: one file per company code (blocked with a clear list when someone is unmapped / a code is missing) */
 function adpFiles(cfg, per, bank, exportTable){
   if (!per.fromRun) return { blocked: 'No approved run for this period — the ADP file is made only from the approved run.' };
+  /* patch PAYFULL: pay that is in the gross but not in the file stops the download until it has a code or a note */
+  var AC = W._gcAdp && W._gcAdp.core, open = AC && AC.openFlags ? AC.openFlags(per.rows).filter(function(r){ return n2(r.correction) && !s(cfg.codes && cfg.codes.correction); }) : [];
+  if (open.length) return { blocked: 'The ADP files were not made. A correction of an earlier period is not in the hours: ' + open.map(function(r){ return s(r.name) + ' ' + money(r.correction); }).join(', ') + '. Enter the correction code in ADP file settings, or enter it in ADP by hand and write a note on the row.' };
   var sp = CORE.splitByCompany(per.rows, cfg);
   if (!sp.ok) return { blocked: 'The ADP files were not made. ' + (sp.why || 'Nobody is on the file.') };
   var files = [], rows = [[]], skipped = (per.rows || []).filter(function(r){ return r && !r.include; }).map(function(r){ return { name: r.name, why: r.why || 'left out' }; });
@@ -237,6 +264,7 @@ function drawDrafts(box){
         + '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;"><div><b>' + esc(r.from) + ' → ' + esc(r.to) + '</b> · pay date ' + esc(r.payDate) + ' · ' + (r.lines || []).length + ' people · '
         + (d.applied ? '<span style="color:#16a34a;font-weight:700;">approved → saved as run ' + esc(d.applied.runId || d.id) + '</span>' : '<span style="color:#b45309;font-weight:700;">waiting on ✅ Approvals</span>') + '</div>'
         + '<button data-pr-dopen="' + esc(d.id) + '" style="padding:6px 10px;border-radius:7px;border:1px solid #d1d5db;background:#fff;font-size:12px;cursor:pointer;">' + (open ? 'Hide lines' : 'Show lines') + '</button></div>'
+        + ((r.notOn || []).length ? '<div data-pr-noton="' + r.notOn.length + '" style="font-size:12px;color:#92400e;margin-top:4px;"><b>Clocked hours, not on this payroll:</b> ' + r.notOn.map(function(x){ return esc(x.name) + ' (' + x.days + (x.days === 1 ? ' day)' : ' days)'); }).join(', ') + '. Set up the pay on the Employees tab; the hours then come with the next run.</div>' : '')   /* patch PAYFULL */
         + (r.anchorNote ? '<div style="font-size:11px;color:#b45309;margin-top:4px;">⚠ ' + esc(r.anchorNote) + '</div>' : '')
         + (open ? '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;margin-top:6px;"><thead><tr>' + ['Employee', 'Pay type', 'Reg hrs', 'OT / 1.5× hrs', 'Gross', 'How', 'Check'].map(function(h){ return '<th style="' + th + '">' + h + '</th>'; }).join('') + '</tr></thead><tbody>'
           + (r.lines || []).map(function(L){ return '<tr data-pr-dline="' + esc(L.empId || L.name) + '"><td style="' + td + '"><b>' + esc(L.name) + '</b></td><td style="' + td + '">' + esc(L.payType || '—') + '</td><td style="' + td + '">' + (n2(L.hours) ? r2(L.hours).toFixed(2) : '') + '</td><td style="' + td + '">' + (n2(L.otHours) ? r2(L.otHours).toFixed(2) : '') + '</td>'
@@ -254,17 +282,27 @@ function draftsMount(body){
 }
 /* the approved card → the approved run (srvapply op create_payroll_run; this computer must be a payroll computer) */
 /* the employer's Social Security, Medicare and unemployment tax on a gross-only run, from the payroll engine (the year's own figures, the wage bases
-   and what each person had this year). Only on the run (employerCost): the lines, the ADP file and the tax forms stay as they are. */
-async function employerCost(run, all){
+   and what each person had this year). The books read it from the run (employerCost); the hours, the gross and the ADP file stay as they are. */
+var OUR = ['preTax', 'otherDed', 'taxable', 'ssWages', 'medWages', 'fed', 'ss', 'med', 'addlMed', 'state', 'stateName', 'withholdState', 'net', 'employerSS', 'employerMed', 'futa', 'suta', 'sutaState', 'taxYear'];
+function hasMath(L){ return !!(L && (L.our || n2(L.fed) || n2(L.ss) || n2(L.med) || n2(L.net) || n2(L.employerSS))); }
+/* patch PAYFULL: the whole check as the CRM works it out is kept on the line (L.our), to hold against ADP's figures; all = the runs before it, with theirs */
+async function employerCost(run, all, only){
   var p = P(), profs = await p.profiles(), set = await p.settings(), y = s(run.payDate).slice(0, 4), t = { ss: 0, med: 0, futa: 0, suta: 0, by: [], how: 'worked out by the CRM from the gross' };
   for (var i = 0; i < (run.lines || []).length; i++) {
-    var L = run.lines[i], g = r2(L && L.gross); if (!(g > 0) || s(L.status) === 'denied' || n2(L.employerSS) > 0) continue;
+    var L = run.lines[i], g = r2(L && L.gross); if (!(g > 0) || s(L.status) === 'denied' || n2(L.employerSS) > 0 || (only && hasMath(L)) || s(L.taxType) === '1099') continue;
     var pr = profs.filter(function(x){ return x && ((s(L.empId) && (s(x.userId) === s(L.empId) || s(x.id) === s(L.empId))) || s(x.name).toLowerCase() === s(L.name).toLowerCase()); })[0]; if (!pr || CORE.is1099(pr)) continue;
     var ytd = p.ytdFor(all, pr.userId || pr.name, y, run.payDate), ex = { payDate: run.payDate, pmBonus: 0 }, N = await p.computeLine(pr, run.from, run.to, set, ytd, g, ex);
     if (Math.abs(n2(N.gross) - g) > 0.005) N = await p.computeLine(pr, run.from, run.to, set, ytd, r2(2 * g - n2(N.gross)), ex);
+    if (Math.abs(n2(N.gross) - g) < 0.01) { L.our = {}; OUR.forEach(function(k){ if (N[k] != null) L.our[k] = N[k]; }); }
     t.ss += n2(N.employerSS); t.med += n2(N.employerMed); t.futa += n2(N.futa); t.suta += n2(N.suta); t.by.push({ empId: s(L.empId), tax: r2(n2(N.employerSS) + n2(N.employerMed) + n2(N.futa) + n2(N.suta)) });
   }
   ['ss', 'med', 'futa', 'suta'].forEach(function(k){ t[k] = r2(t[k]); }); t.total = r2(t.ss + t.med + t.futa + t.suta); return t;
+}
+/* patch PAYFULL: approved runs that were saved with the gross only get our figures once, in pay-date order (the year's wage bases follow). Nothing else on them changes. */
+async function fillOurs(all){
+  var n = 0, l = (all || []).filter(function(r){ return r && /^(approved|paid)$/.test(s(r.status)) && s(r.payDate) && (r.lines || []).some(function(L){ return L && r2(L.gross) > 0 && s(L.status) !== 'denied' && s(L.taxType) !== '1099' && !hasMath(L) && !L.ourTried; }); }).sort(function(a, b){ return s(a.payDate).localeCompare(s(b.payDate)); });
+  for (var i = 0; i < l.length; i++) { await employerCost(l[i], all, true); (l[i].lines || []).forEach(function(L){ if (L && r2(L.gross) > 0 && !hasMath(L)) L.ourTried = 1; }); n++; }
+  return n;
 }
 W._gcPayReviewApply = async function(a){
   if (!canSee() || !P()) return null;
@@ -276,6 +314,7 @@ W._gcPayReviewApply = async function(a){
   var at = new Date().toISOString(), run = JSON.parse(JSON.stringify(d.run));
   run.status = 'approved'; run.approvedBy = 'Approved card' + (a.approvedBy ? ' (' + s(a.approvedBy) + ')' : ''); run.approvedAt = s(a.approvedAt) || at; run.approvedVia = 'card ' + s(a.card); run.updatedAt = at;
   (run.lines || []).forEach(function(L){ L.status = 'approved'; });
+  try { await fillOurs(all); } catch (e) {}   /* patch PAYFULL */
   try { run.employerCost = await employerCost(run, all); } catch (e) {}   /* patch PAYEXACT: what the company pays on top, for the books (ADP files and pays it) */
   freeze(run);
   all = all.filter(function(x){ return !(x && x.auto === true && s(x.status) === 'draft' && s(x.id).indexOf('PRauto_') !== 0 && s(x.payDate).slice(0, 10) === s(run.payDate)); });
@@ -327,7 +366,7 @@ wrapPlan(); wrapComm();
 
 W._gcPayReview = { freqOf: freqOf, freqLabel: freqLabel, freqOptionsHtml: freqOptionsHtml, wireFreq: wireFreq, fixFreq: function(p){ return CORE.fixFreq(p); }, noteFixed: noteFixed, noticeText: noticeText, w2NoticeHtml: w2NoticeHtml, w2NoticeDone: w2NoticeDone,   /* PAYBIWEEKLY */
   sched: sched, settingsRowHtml: settingsRowHtml, readSettings: readSettings, grossOnly: grossOnly, grossOnlyNote: grossOnlyNote, freeze: freeze,
-  adpBuild: adpBuild, periodNote: periodNote, companiesHtml: companiesHtml, readCompanies: readCompanies, adpFiles: adpFiles, adpSched: adpSched, scheduleCardHtml: scheduleCardHtml,
+  adpBuild: adpBuild, adpWait: adpWait, adpMark: adpMark, fillOurs: fillOurs, hasMath: hasMath, periodNote: periodNote, companiesHtml: companiesHtml, readCompanies: readCompanies, adpFiles: adpFiles, adpSched: adpSched, scheduleCardHtml: scheduleCardHtml,
   draftsHtml: draftsHtml, draftsMount: draftsMount, _dr: DR, core: CORE };
 try { console.log('[GC] 💵 Payroll every 2 weeks; ADP gets gross + hours from the approved run (patch PAYREVIEW)'); } catch (e) {}
 })();

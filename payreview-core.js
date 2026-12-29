@@ -484,7 +484,8 @@ function snapRow(L){
   return { key: s(L.empId || L.userId || L.name), empId: s(L.empId || L.userId), name: s(L.name), payType: pt,
     regHours: pt === 'hourly' ? r2(L.hours) : 0, otHours: pt === 'hourly' ? r2(L.otHours) : 0, rate: r2(L.rate), emHours: r2(L.emHours), clsHours: r2(L.clsHours),
     days: pt === 'day_rate' ? r2(L.dayCount) : 0, dayAmount: pt === 'day_rate' ? part(L, /^Day rate/) : 0,
-    salary: part(L, /^Salary/), commission: part(L, /^Commission/), bonus: r2(n2(L.pmBonus) + part(L, /^Bonus$/)), reimbursement: r2(L.reimbursement),
+    salary: part(L, /^Salary/), commission: part(L, /^Commission/), correction: part(L, /^Correction /), rates: pt === 'hourly' && arr(L.rates).length > 1 ? arr(L.rates).map(function(x){ return { rate: r2(x.rate), hours: r2(x.hours) }; }) : [],   /* patch PAYFULL */
+    bonus: r2(n2(L.pmBonus) + part(L, /^Bonus$/)), reimbursement: r2(L.reimbursement),
     gross: r2(L.gross), taxType: s(L.taxType), payNote: payNote(L) };
 }
 /* patch PAYEXACT: what the hours columns cannot say: a correction of a paid week, two rates in one period (the note column of the ADP sheet) */
@@ -503,6 +504,20 @@ function snapshot(run){
 function approvedRunFor(runs, per){
   return arr(runs).filter(function(r){ return /^(approved|paid)$/.test(s(r.status)) && ((d10(r.from) === per.start && d10(r.to) === per.end) || d10(r.payDate) === d10(per.payDate || per.payday)); })
     .sort(function(a, b){ return s(b.approvedAt).localeCompare(s(a.approvedAt)); })[0] || null;
+}
+/* patch PAYFULL: every approved run of a period, newest approval first (one check can be approved on its own) */
+function ofPeriod(r, per){ return (d10(r.from) === per.start && d10(r.to) === per.end) || d10(r.payDate) === d10(per.payDate || per.payday); }
+function approvedRunsFor(runs, per){
+  return arr(runs).filter(function(r){ return r && /^(approved|paid)$/.test(s(r.status)) && !r.noBooks && s(r.source) !== 'paystub-entry' && ofPeriod(r, per); })
+    .sort(function(a, b){ return s(b.approvedAt).localeCompare(s(a.approvedAt)); });
+}
+/* who of this period still waits for an approval (their pay is not on the ADP sheet yet) */
+function waitingFor(runs, per, have){
+  var out = [];
+  arr(runs).forEach(function(r){ if (!r || low(r.status) !== 'pending' || !ofPeriod(r, per)) return;
+    arr(r.lines).forEach(function(L){ if (!L || low(L.status) === 'denied' || low(L.taxType) === '1099' || /^(contractor_1099|owner_draw)$/.test(low(L.payType)) || !(n2(L.gross) > 0)) return;
+      if ((have || {})[low(L.name)] || out.indexOf(s(L.name)) >= 0) return; out.push(s(L.name)); }); });
+  return out;
 }
 /* ADP sheet rows from a snapshot (the shape the ADP hand-off already uses) — the snapshot's numbers, as approved */
 function adpRows(snap, cfg){
@@ -563,7 +578,7 @@ var API = { REF_DAY: REF_DAY, FREQ: FREQ, LEN: LEN, PER_YEAR: PER_YEAR, END_MIN:
   rowHours: rowHours, weekSplit: weekSplit, hours: hours, rateAsOf: rateAsOf, forgotOut: forgotOut, hm: hm,
   contractComms: contractComms, commissionSource: commissionSource, companyTiming: companyTiming, contractNote: contractNote, withCompanyRule: withCompanyRule,
   jobStructure: jobStructure, commissionPayable: commissionPayable, commissionPlan: commissionPlan, payOnly: payOnly, CONTRACT_HIDDEN: CONTRACT_HIDDEN,
-  snapRow: snapRow, snapshot: snapshot, approvedRunFor: approvedRunFor, adpRows: adpRows, snapshotStale: snapshotStale, companies: companies, splitByCompany: splitByCompany,
+  snapRow: snapRow, snapshot: snapshot, approvedRunFor: approvedRunFor, approvedRunsFor: approvedRunsFor, waitingFor: waitingFor, adpRows: adpRows, snapshotStale: snapshotStale, companies: companies, splitByCompany: splitByCompany,
   addDays: addDays, dow: dow, money: money,
   is1099: is1099, payFreqOf: payFreqOf, allowedFreqs: allowedFreqs, fixFreq: fixFreq, normalizeFreqs: normalizeFreqs, runPerYear: runPerYear,   /* PAYBIWEEKLY */
   PM_GATE_START: PM_GATE_START, WAIT_PM: WAIT_PM, isDone: isDone, isJobPm: isJobPm, closerPm: closerPm, pmRole: pmRole, pmNameOf: pmNameOf, pmCloseoutAt: pmCloseoutAt, closeoutChecklist: closeoutChecklist, closeoutMissing: closeoutMissing, closeoutBlocking: closeoutBlocking, closeoutPapers: closeoutPapers, CO_PAPERS: CO_PAPERS,

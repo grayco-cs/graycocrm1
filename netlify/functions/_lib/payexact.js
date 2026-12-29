@@ -62,6 +62,25 @@ function isMine(e, prof, user, names){
   if (who === low(prof && prof.name) || (user && who === low(user.name)) || (mail && who === mail)) return true;
   return !!mail && who === mail.split('@')[0] && !(names && names[who]);
 }
+/* patch PAYFULL: hourly people whose profile was turned off: the hours they worked before that are still theirs. A second copy of somebody who is
+   on the payroll (the same user, the same name) is not a person who left. */
+function leavers(profs, skip){
+  var l = arr(profs).filter(Boolean), nm = function(p){ return low(p.name).replace(/\s+/g, ' '); };
+  return l.filter(function(p, i){ return p.active === false && low(p.payType) === 'hourly' && s(p.name) && !(skip && skip(p))
+    && !l.some(function(q, j){ return j !== i && (q.active !== false || j < i) && ((s(p.userId) && s(q.userId) === s(p.userId)) || nm(q) === nm(p)); }); });
+}
+/* patch PAYFULL: clock entries of this period that belong to nobody on the payroll list → [{ name, days, mins }] (skip: 1099 people) */
+function strangers(o){
+  var by = {}, profs = arr(o.profs).filter(Boolean), us = arr(o.users).filter(Boolean), names = {}; us.forEach(function(u){ if (s(u.name)) names[low(u.name)] = 1; });
+  arr(o.rows).forEach(function(e){
+    var d = d10(e && e.date); if (!d || d < o.from || d > o.to || e.deleted === true || !low(e.user)) return;
+    if (profs.some(function(p){ var u = us.filter(function(x){ return (p.userId && s(x.id) === s(p.userId)) || low(x.name) === low(p.name); })[0] || null; return isMine(e, p, u, names); })) return;
+    var who = us.filter(function(u){ return low(u.name) === low(e.user) || low(u.email) === low(e.user) || (s(u.email) && low(u.email).split('@')[0] === low(e.user)); })[0], name = s(who && who.name) || s(e.user);
+    if (o.skip && o.skip(who || { name: name })) return;
+    var x = by[low(name)] = by[low(name)] || { name: name, days: 0, on: {} }; if (!x.on[d]) { x.on[d] = 1; x.days++; }
+  });
+  return Object.keys(by).sort().map(function(k){ return { name: by[k].name, days: by[k].days }; });
+}
 function confirmed(e){ return e.manual === true || e.outOk === true || e.outByText === true; }
 /* the clock moves at 2 AM on the second Sunday of March and the first Sunday of November (Central time) */
 var DST = {};
@@ -190,11 +209,13 @@ function corrections(o){
     lineOf(r, prof).forEach(function(L){ arr(L.corrections).forEach(function(c){ var u = used[c.runId] || (used[c.runId] = { h: 0, a: 0 }); u.h += n2(c.hours); u.a += n2(c.amount); if (c.rules && !u.rules) { u.rules = c.rules; u.since = s(r.approvedAt) || s(r.updatedAt) || '9'; } }); }); });
   list.filter(function(r){ return done(r) && d10(r.to) && (d10(r.to) < d10(o.from) || (o.also || {})[s(r.id)]) && s(r.id) !== s(o.skipRun); }).sort(function(a, b){ return s(a.from).localeCompare(s(b.from)); }).forEach(function(r){
     var L = lineOf(r, prof).filter(function(x){ return x.clock; })[0]; if (!L || low(L.payType) !== 'hourly') return;
-    var now = pay(Object.assign({}, o, { from: d10(r.from), to: d10(r.to), emHours: L.clock.emHours, rules: L.clock.rules, paid: L.clock.paid, since: s(r.approvedAt) || s(r.updatedAt) || s(r.createdAt) || '9' })), u = used[r.id] || { h: 0, a: 0 };
-    var h = r2(now.hours.total - n2(L.clock.total) - u.h), a = r2(now.gross - n2(L.clock.pay) - u.a);
+    var blank = n2(L.clock.total) > 0 && !(n2(L.clock.pay) > 0) && !(n2(L.gross) > 0);   /* patch PAYFULL: hours without a pay rate were never paid: the rate that is on file now pays them */
+    var now = pay(Object.assign({}, o, { from: d10(r.from), to: d10(r.to), emHours: L.clock.emHours, rules: blank ? (used[r.id] || {}).rules || null : L.clock.rules, paid: L.clock.paid, since: blank ? (used[r.id] || {}).since || '' : s(r.approvedAt) || s(r.updatedAt) || s(r.createdAt) || '9' })), u = used[r.id] || { h: 0, a: 0 };
+    var h = r2(now.hours.total - (blank ? 0 : n2(L.clock.total)) - u.h), a = r2(now.gross - n2(L.clock.pay) - u.a);
     if (Math.abs(a) < 0.005) return;
     out.push({ runId: s(r.id), from: d10(r.from), to: d10(r.to), payDate: d10(r.payDate), hours: h, amount: a,
-      why: 'The clock now says ' + now.hours.total.toFixed(2) + ' hours, ' + money(now.gross) + '. Paid: ' + n2(L.clock.total).toFixed(2) + ' hours, ' + money(L.clock.pay) + (u.a ? ', corrected before: ' + money(u.a) : '') + '.' });
+      why: (blank ? 'No pay rate was on file then. ' : '') + 'The clock now says ' + now.hours.total.toFixed(2) + ' hours, ' + money(now.gross) + '. Paid: ' + n2(L.clock.total).toFixed(2) + ' hours, ' + money(L.clock.pay) + (u.a ? ', corrected before: ' + money(u.a) : '') + '.' });
+    if (blank) out[out.length - 1].rules = now.clock.rules;
   });
   /* a run of the whole company this person had no check on (no clock-ins, or no clock-out, by then): hours that came in later. Days on
      another run of that person, approved or waiting, are that run's. */
@@ -352,7 +373,7 @@ function setFor(set, payDate){
   return o;
 }
 
-var API = { punches: punches, newer: newer, counts: counts, withoutPay: withoutPay, paidDays: paidDays, isMine: isMine, read: read, confirmed: confirmed, weekStart: weekStart, rateAsOf: rateAsOf, hours: hours, pay: pay, corrections: corrections, person: person,
+var API = { leavers: leavers, strangers: strangers, punches: punches, newer: newer, counts: counts, withoutPay: withoutPay, paidDays: paidDays, isMine: isMine, read: read, confirmed: confirmed, weekStart: weekStart, rateAsOf: rateAsOf, hours: hours, pay: pay, corrections: corrections, person: person,
   runCost: runCost, cost: cost, payDay: payDay, done: done, books: books, runRow: runRow, posted: posted, isCopy: isCopy, isTaxPayment: isTaxPayment, OFFICIAL: OFFICIAL, SOURCE: SOURCE, setFor: setFor, r2: r2, money: money, addDays: addDays, LONGEST: LONGEST };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 if (root) root._gcPayExactCore = API;
