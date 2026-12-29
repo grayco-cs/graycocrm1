@@ -436,10 +436,10 @@ async function readMail(data, asIs){   /* asIs: after a day of tries, take what 
     if (type === 'application/pdf' && buf.slice(0, 5).toString('latin1') !== '%PDF-') { skipped.push({ name, why: 'not a real PDF' }); continue; }
     files.push(Object.assign({ name, type, size: buf.length, buf }, /inline/i.test(s(a.content_disposition || a.disposition)) ? { inline: true } : {}));
   }
-  const html = s(m.html);
+  const own = require('./_lib/mailopen.js').plain, html = own(s(m.html));   /* patch MAILOPEN: a quoted staff e-mail is kept with the normal CRM address */
   const H0 = headerMap(m.headers || d.headers), via = groupSender(s(m.from || d.from), H0, m.reply_to || m.replyTo || d.reply_to);   /* patch VIAGROUP */
   return { id, from: via || addr(m.from || d.from), viaGroup: via ? addr(m.from || d.from).email : '', to: list(m.to || d.to), cc: list(m.cc || d.cc), subject: s(m.subject || d.subject),
-    text: (s(m.text) || htmlToText(html)).slice(0, 40000), html: html.slice(0, 400000), date: s(m.created_at || d.created_at),
+    text: (own(s(m.text)) || htmlToText(html)).slice(0, 40000), html: html.slice(0, 400000), date: s(m.created_at || d.created_at),
     files, skipped, headers: headerMap(m.headers || d.headers), messageId: s(m.message_id || (headerMap(m.headers || d.headers)['message-id'])) };
 }
 
@@ -997,11 +997,14 @@ async function subBidMailTo(rec, contacts){
   const who = rec.sub.company ? rec.sub.company + ' (' + rec.sub.name + ')' : rec.sub.name;
   const subject = rec.jobId ? 'Sub bid received: ' + who + ' — ' + rec.jobTitle : 'Sub bid received (no matching bid job): ' + who + ' — ' + s(rec.subject).slice(0, 80);
   const esc = v => s(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  /* patch MAILOPEN: a bid that is on a bid job opens on that job's bids in the CRM; one with no job yet: the 📨 Sub bids list. Reply goes to the sub here, so
+     this e-mail has the CRM's own address for everybody, never a personal button. */
+  const h = rec.jobId ? site + '/?bidjob=' + encodeURIComponent(s(rec.jobId)) + '&bidtab=bids' : '';
   const html = '<div style="font:14px Arial;color:#1b1640;max-width:640px"><div style="background:#241968;color:#fff;padding:14px 18px;font-weight:700;font-size:16px">GrayCo — sub bid received</div><div style="padding:6px 18px 18px">'
     + '<p><b>' + esc(who) + '</b> (' + esc(rec.sub.email) + ') sent a bid to bids@' + (rec.jobId ? ' for <b>' + esc(rec.jobTitle) + '</b>' : ' — <b>it did not match a bid job</b>; pick the job in the CRM (Leads → 📨 Sub bids)') + '.</p>'
     + '<p style="color:#555">Subject: ' + esc(rec.subject) + '<br>' + (rec.files.length ? rec.files.length + ' file(s): ' + rec.files.map(f => esc(f.name)).join(', ') : 'No files attached') + '</p>'
     + (rec.text ? '<blockquote style="border-left:3px solid #ddd;margin:8px 0;padding:4px 10px;color:#333">' + esc(rec.text.slice(0, 1200)).replace(/\n/g, '<br>') + '</blockquote>' : '')
-    + '<p><a href="' + esc(site) + '/#leads" style="background:#d4a017;color:#1b1640;padding:10px 16px;border-radius:6px;text-decoration:none;font-weight:700">Open Sub bids in the CRM</a></p>'
+    + '<p><a href="' + esc(h || site + '/#leads') + '" style="background:#d4a017;color:#1b1640;padding:10px 16px;border-radius:6px;text-decoration:none;font-weight:700">' + (h ? 'Open the bid' : 'Open Sub bids in the CRM') + '</a></p>'
     + '<p style="color:#777;font-size:12px">Hit Reply to answer the sub. Sent to the estimator (the Estimator role / Leads ⚙ Senior Estimator).</p></div></div>';
   const BN = require('./_lib/bidnotify.js'), SQ = require('./_lib/staffquiet.js'), MT = require('./_lib/mailtag.js');
   const from = env('SUB_BID_FROM') || 'GrayCo Bids <bids@grayco-cs.com>';
@@ -2859,6 +2862,10 @@ async function staffAuth(event){
   catch (e) { return { ok: false, code: 503, error: 'Could not reach the sign-in service.' }; }
   const email = low(user && user.email);
   if (!email) return { ok: false, code: 401, error: 'Your sign-in has expired. Sign in again.' };
+  return staffOf(email);
+}
+/* who this e-mail is on the staff list right now (role, office, Executive): the one rule for a sign-in and for the personal button in a staff e-mail (_lib/mailopen.js) */
+async function staffOf(email){
   let role = null, name = '', listed = false, srow = null, down = false, off = false;
   if (sbKey()) {
     try { const r = await sb('gc_staff?select=*&email=eq.' + encodeURIComponent(email)); if (r.ok) { listed = true; const rows = await r.json(); const row = Array.isArray(rows) && rows[0]; if (row && row.active !== false) { role = low(row.role || 'staff'); name = s(row.name); srow = row; } else off = !!row && row.mkt_active !== true; } else if (r.status >= 500 || r.status === 429) down = true; } catch (e) { down = true; }   /* patch OFFICEFULL: * = the profile too */
@@ -3172,7 +3179,8 @@ exports.handler = async function(event){
         let list = arr(a.v), pmFixed = 0;
         try { const r = await MMK.pmRecheck(list, dn, { crmData: function(){ return core.kvRead(['projects', 'invs', 'invoices', 'gc_deleted_projects']); }, kvListUpdate: function(k, f){ return core.kvListUpdate(k, f); } }); list = arr(r.list); pmFixed = r.fixed.length; } catch (e) {}
         let crm; if (who.admin || who.office || /^office/i.test(s(who.role))) { try { crm = await require('./_lib/crminbox.js').summary(); } catch (e) { crm = undefined; } }   /* patch CRMINBOX: the ✅ Approvals count rides on this read (no new poll) */
-        return J(200, { ok: true, list: list, done: dn, at: nowIso(), pmFixed: pmFixed || undefined, crm: crm }, C); }
+        let heldBills; if (who.admin) { try { heldBills = await require('./_lib/mailguard.js').heldBills(); } catch (e) { heldBills = undefined; } }   /* patch HELDBILL: bills from a new sender wait in ✅ Approvals (Admins) */
+        return J(200, { ok: true, list: list, done: dn, at: nowIso(), pmFixed: pmFixed || undefined, crm: crm, heldBills: heldBills }, C); }
       catch (e) { return J(502, { error: 'Could not read the e-mailed invoices.' }, C); }
     }
     let b = {}; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
@@ -3321,7 +3329,8 @@ exports.handler = async function(event){
         const list = items.filter(x => x && (x.status === 'open' ? !ids[x.id] : Date.now() - Date.parse(x.decidedAt || x.at) < 14 * 864e5)).slice(-120).reverse()
           .map(x => ({ id: x.id, at: x.at, sent: x.sent, from: x.from, fromName: x.fromName, subject: x.subject, text: s(x.text).slice(0, 600), files: arr(x.files).map(f => ({ name: f.name, type: f.type, size: f.size, ref: f.ref })),
             reasons: arr(x.reasons), why: x.why, score: x.score, cameTo: arr(x.cameTo), status: x.status, by: x.by, decidedAt: x.decidedAt, mmId: x.mmId || '' }));
-        return J(200, { ok: true, items: list, seen, boxes: boxes.map(b => ({ box: b, label: IM.label(b) })), copyTo: IM.copyAddrs()[0], gmailReading: require('./_lib/gmail.js').configured(), caught, at: nowIso() }, C);
+        let heldBills; if (who.admin) { try { heldBills = await require('./_lib/mailguard.js').heldBills(); } catch (e) { heldBills = undefined; } }   /* patch HELDBILL */
+        return J(200, { ok: true, items: list, seen, boxes: boxes.map(b => ({ box: b, label: IM.label(b) })), copyTo: IM.copyAddrs()[0], gmailReading: require('./_lib/gmail.js').configured(), caught, heldBills, at: nowIso() }, C);
       } catch (e) { return J(502, { error: 'Could not read the possible invoices.' }, C); }
     }
     let b = {}; try { b = JSON.parse(rawBody(event) || '{}'); } catch (e) { return J(400, { error: 'Not JSON.' }, C); }
@@ -3692,6 +3701,7 @@ exports._lib = { handOff, lqDeps, auto48, roleRules, emergLadder, emergTick2, el
 exports._test = { bfUpsert, bfApi, bfRole, bfAdmin, rawText, bidDocsFromEmail, KV_BIDDOCS, radiusGate, miles, bidPath, noticeGate, cleanupPick, CLEANUP_REASON, BF, bidsKind, knownSubs, repliesApi, unsortedBidsMail, fetchPlans, leadItem, isCommercial, estimatorOf, subBidFromEmail, portalJobs, KV_SUBBIDS, svixOk, verified, forBids, forLeads, leadAddrs, forOrders, orderAddrs, otherInbox, ownOrAuto, linksOf, sourceHint, recordsFrom, extract, readMail, processEvent, applyAct, upsert, findMatch, trim, handoffSig, staffAuth, cleanSettings, LEAD_TOOL, afterStore, flushPortal, kvTable, resetKvTable: () => { KVT = null; } };
 /* patch WEB: website-intake.js keeps an applicant's résumé in crm-files the same way */
 exports._lib.storeFile = storeFile;
+exports._lib.staffOf = staffOf;   /* patch MAILOPEN */
 exports._lib.pickUp = pickUp;
 Object.assign(exports._test, { fileMail, retryMail, keepApi, resendGet, setTry: (f, cas) => { TRY_WAIT = f || TRY_WAIT; CAS_MS = cas || CAS_MS; } });
 exports._lib.handOffJson = function(obj){ return handOff(JSON.stringify(obj)); };   /* patch SUBINV: mail-all-sync → the office@ mailbox reader in the background */

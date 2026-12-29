@@ -1,7 +1,7 @@
 /* mkt-plan.js — patch MKTPLAN: 📣 Marketing → 📅 Monthly plan and 📸 Jobs & LSA leads (the page side of netlify/functions/mkt-plan.js +
    _lib/mktplan.js). Plugs into the Marketing screen (window._gcMktExt) as two sections for the Marketing Manager and admins (by ROLE).
-   Reads only when a section is opened or a button is tapped — no timer polls the cloud. The Marketing Manager picks first; only an admin's
-   ✅ Approve month makes posts; budgets change only after an admin's ✅ Apply. No dialogs: a second tap confirms. */
+   Reads only when a section is opened or a button is tapped — no timer polls the cloud. An admin or the Marketing Manager
+   approves the month, the first yes counts (patch MKTEITHER, owner 12/28); no photo needs a customer's OK; budgets change only after an admin's ✅ Apply. No dialogs: a second tap confirms. */
 (function(){
 'use strict';
 var W = window, D = document, X = null, tries = 0;
@@ -10,7 +10,7 @@ var DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 var KIND = { showcase: 'Finished work', set: 'Photo set', beforeafter: 'Before / after', tip: 'Home tip', future: 'Future job' };
 function s(v){ return v == null ? '' : String(v).trim(); }
 function esc(v){ return s(v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-function role(){ try { return X.role(); } catch (e) { return ''; } }
+function role(){ try { if (W._gcPostCard && W._gcPostCard.pos()) return 'marketing'; /* an employee whose position is Marketing Manager */ return X.role(); } catch (e) { return ''; } }
 function isAdmin(){ return role() === 'admin'; }
 function canSee(){ var r = role(); return r === 'admin' || r === 'marketing'; }
 function api(b){ return X.api('mkt-plan', b); }
@@ -114,7 +114,7 @@ function poolHtml(){
   var h = '<details class="mpl-card"' + (ST.poolOpen ? ' open' : '') + ' data-pool="1"><summary style="cursor:pointer;font-weight:800">⭐ Photos for marketing' + (P ? ' — ' + P.eligible.length + ' ready · ' + P.candidates.length + ' to look at' : '') + '</summary>';
   if (!P) return h + '<div class="m">Open to load.</div></details>';
   var cell = function(x){ return '<div class="mpl-pick">' + img(P.urls[x.thumbRef], x.job) + '<span>' + esc(x.job) + '</span><button class="mpl-star" data-a="mpl-star" data-id="' + esc(x.id) + '" data-on="' + (x.starred ? '0' : '1') + '" aria-label="' + (x.starred ? 'Remove from marketing' : 'Use for marketing') + '">' + (x.starred ? '⭐' : '☆') + '</button></div>'; };
-  return h + '<div class="m" style="margin:6px 0">Ready = ⭐ by a person, or a finished photo the photo check found sharp, well lit, with no face, house number or plate. Jobs whose marketing OK is off never show here (commercial / GC jobs are off unless turned on).</div>' +
+  return h + '<div class="m" style="margin:6px 0">Ready = ⭐ by a person, or a finished photo the photo check found sharp, well lit, with no face, house number or plate. Photos of every job, no customer OK needed.</div>' +
     '<b>Ready</b><div class="mpl-grid" style="margin:6px 0 10px">' + (P.eligible.map(cell).join('') || '<span class="m">None yet.</span>') + '</div><b>Finished — tap ☆ to use</b><div class="mpl-grid" style="margin-top:6px">' + (P.candidates.map(cell).join('') || '<span class="m">None.</span>') + '</div></details>';
 }
 function planView(){
@@ -126,13 +126,13 @@ function planView(){
   var days = pl ? Object.keys(pl.days).sort().map(function(d){ return pl.days[d]; }) : [];
   var picked = days.filter(function(d){ return !d.deleted && d.pick && !d.approved && !d.posted; }).length, appr = days.filter(function(d){ return d.approved || d.posted; }).length, unp = days.filter(function(d){ return !d.deleted && !d.pick; }).length;
   var top = '<div class="mpl-card"><div class="mpl-row" style="justify-content:space-between"><div class="mpl-row"><h3 style="margin:0">📅 Posts for</h3><select data-ch="mpl-month">' + months.map(function(m){ return '<option' + (m === v.month ? ' selected' : '') + '>' + esc(m) + '</option>'; }).join('') + '</select>' +
-    (pl ? '<span class="mpl-chip ' + (pl.status === 'approved' ? 'ok' : pl.status === 'changed' ? 'no' : '') + '">' + esc({ draft: 'draft — Marketing Manager picks', picked: 'picked — waiting for an admin\'s ✅', approved: 'approved', changed: 'changes need ✅' }[pl.status] || pl.status) + '</span>' : '') +
+    (pl ? '<span class="mpl-chip ' + (pl.status === 'approved' ? 'ok' : pl.status === 'changed' ? 'no' : '') + '">' + esc({ draft: 'draft — Marketing Manager picks', picked: 'picked — waiting for a yes', approved: 'approved', changed: 'changes wait for a yes' }[pl.status] || pl.status) + '</span>' : '') +
     '<span class="mpl-chip ' + (v.facebook ? 'ok' : 'no') + '">Facebook ' + (v.facebook ? 'connected' : 'not connected') + '</span></div>' +
     '<div class="mpl-row">' + (pl ? '<button class="mpl-b o" data-a="mpl-export">⬇ Export CSV</button>' : '') + '</div></div>';
   if (!pl) top += '<p class="m">No plan for ' + esc(v.month) + ' yet — the marketing agent drafts next month\'s posts on the 1st.</p>' + (isAdmin() ? '<button class="mpl-b" data-a="mpl-draft">Draft ' + esc(v.month) + ' now</button>' : '');
-  else top += '<p class="m" style="margin:8px 0">' + days.length + ' days · ' + appr + ' approved · ' + picked + ' picked, not approved yet · ' + unp + ' not picked. Pick one option a day, edit, 🔁 swap photos, delete or ➕ add. ' + (role() === 'marketing' ? 'When you are done, send them to the admins — nothing posts until an admin approves.' : 'Only ✅ Approve month makes posts; each posts once, on its day.') + '</p>' +
-    '<div class="mpl-row">' + (unp ? '<button class="mpl-b o" data-a="mpl-pickall">Pick option A for ' + unp + ' unpicked day(s)</button>' : '') + (picked ? '<button class="mpl-b o" data-a="mpl-send">📤 Send to admins (' + picked + ')</button>' : '') +
-    (isAdmin() && picked ? '<button class="mpl-b g" data-a="mpl-approve">' + (ST.sure === 'approve' ? 'Tap again to approve ' + picked + ' post(s)' : '✅ Approve month (' + picked + ' picked)') + '</button>' : '') + '</div>' +
+  else top += '<p class="m" style="margin:8px 0">' + days.length + ' days · ' + appr + ' approved · ' + picked + ' picked, not approved yet · ' + unp + ' not picked. Pick one option a day, edit, 🔁 swap photos, delete or ➕ add. ' + ('Nothing posts until you approve the month (an Admin or the Marketing Manager); each posts once, on its day.') + '</p>' +
+    '<div class="mpl-row">' + (unp ? '<button class="mpl-b o" data-a="mpl-pickall">Pick option A for ' + unp + ' unpicked day(s)</button>' : '') + '' +
+    (picked ? '<button class="mpl-b g" data-a="mpl-approve">' + (ST.sure === 'approve' ? 'Tap again to approve ' + picked + ' post(s)' : '✅ Approve month (' + picked + ' picked)') + '</button>' : '') + '</div>' +
     (pl.sentAt ? '<div class="m">Sent to admins by ' + esc(pl.sentBy) + '.</div>' : '') + (v.facebook ? '' : '<div class="mpl-warn">Facebook is not connected yet: approved posts become a "Ready to post" To-Do with the caption and photo on their day (or use ⬇ Export CSV). The owner connects the Facebook Page in 📈 Trends → Auto-apply connections.</div>');
   top += '</div>';
   return '<div class="mpl">' + top + adHtml(v) + (pl ? poolHtml() + days.map(function(d){ return dayHtml(d, urls); }).join('') : '') + '</div>';
@@ -149,8 +149,8 @@ function mmViewHtml(){
   var jh = jobs.slice(0, 120).map(function(j){
     return '<div class="mpl-job"><div class="mpl-row" style="justify-content:space-between"><b style="font-size:13.5px">' + esc(j.label) + '</b><span class="mpl-chip ' + (j.state === 'active' ? 'st' : j.state === 'finished' ? 'ok' : '') + '">' + esc(j.status) + (j.pct != null ? ' · ' + j.pct + '%' : '') + '</span></div>' +
       '<div class="m">' + esc([j.street, j.city].filter(Boolean).join(', ')) + (j.start ? ' · started ' + esc(j.start) : '') + (j.done ? ' · done ' + esc(j.done) : '') + '</div>' +
-      '<div class="m">' + j.count + ' GrayCo photo(s)' + (j.ccCount ? ' · ' + j.ccCount + ' CompanyCam' : '') + ' · ' + (j.photoOk ? '<span style="color:#166534">✓ OK for marketing</span>' : '<span style="color:#9a3412">✗ not for marketing</span>') + ' <span class="m">(' + esc(j.photoOkWhy) + ')</span>' +
-      (isAdmin() ? ' <button class="mpl-b o sm" data-a="mpl-jobok" data-pid="' + esc(j.id) + '" data-on="' + (j.photoOk ? '0' : '1') + '">' + (j.photoOk ? 'Turn off' : 'Turn on') + '</button>' : '') + '</div>' +
+      '<div class="m">' + j.count + ' GrayCo photo(s)' + (j.ccCount ? ' · ' + j.ccCount + ' CompanyCam' : '') + (j.asked && !isAdmin() ? ' · <span style="color:#92400e">This customer asked us not to post their job</span>' : '') +
+      (isAdmin() ? '<br><label style="display:inline-flex;gap:6px;align-items:center;min-height:32px"><input type="checkbox" data-ch="mpl-jobok" data-pid="' + esc(j.id) + '"' + (j.asked ? ' checked' : '') + '> This customer asked us not to post their job</label>' : '') + '</div>' +
       '<div class="mpl-jph">' + j.photos.slice(0, 8).map(function(p){ return '<div>' + (urls[p.thumbRef] ? '<img src="' + esc(urls[p.thumbRef]) + '" alt="' + esc(p.tag || 'photo') + '" loading="lazy">' : '<div style="height:60px;background:#f3f4f6;border-radius:6px"></div>') +
         '<span class="mpl-tg">' + esc(p.before ? 'Before · pairs only' : (p.tag || 'photo')) + (p.eligible ? ' ✓' : '') + '</span>' +
         (p.before ? '' : '<button class="mpl-star" style="width:26px;height:26px;font-size:13px" data-a="mpl-star" data-id="' + esc(p.id) + '" data-on="' + (p.starred ? '0' : '1') + '" aria-label="' + (p.starred ? 'Remove from marketing' : 'Use for marketing') + '">' + (p.starred ? '⭐' : '☆') + '</button>') + '</div>'; }).join('') +
@@ -167,7 +167,7 @@ function install(){
   if (!D.getElementById('mpl-css')) { var st = D.createElement('style'); st.id = 'mpl-css'; st.textContent = CSS; (D.head || D.documentElement).appendChild(st); }
   X.VIEWS.monthplan = planView; X.VIEWS.mmview = mmViewHtml;
   function ensure(){ var on = canSee(), ch = false;
-    [['mmview', '📸', 'Jobs & LSA leads', 'Every job with its newest photos, ⭐ the best ones, Google LSA leads — no money'], ['monthplan', '📅', 'Monthly plan', 'Next month\'s 30 days of Facebook posts: pick, edit, swap, add — then an admin approves']].forEach(function(sct){
+    [['mmview', '📸', 'Jobs & LSA leads', 'Every job with its newest photos, ⭐ the best ones, Google LSA leads — no money'], ['monthplan', '📅', 'Monthly plan', 'Next month\'s 30 days of Facebook posts: pick, edit, swap, add, approve']].forEach(function(sct){
       if (on && !X.SECS.some(function(y){ return y.id === sct[0]; })) { X.SECS.splice(Math.min(1, X.SECS.length), 0, { id: sct[0], ic: sct[1], l: sct[2], d: sct[3] }); ch = true; } });
     if (ch && X.UI.root && X.UI.root.isConnected && X.redrawSoon) X.redrawSoon(); return on; }
   ensure();
@@ -201,7 +201,7 @@ function install(){
     try { var u = URL.createObjectURL(new Blob([j.csv], { type: 'text/csv' })), a = D.createElement('a'); a.href = u; a.download = j.name; D.body.appendChild(a); a.click(); a.remove(); W.setTimeout(function(){ URL.revokeObjectURL(u); }, 2000); } catch (e) { toast('Could not download.', true); } }); };
   A['mpl-star'] = function(b, ev){ if (ev && ev.stopPropagation) ev.stopPropagation(); var on = b.getAttribute('data-on') === '1'; b.disabled = true;
     api({ op: 'star', id: b.getAttribute('data-id'), on: on }).then(function(j){ toast(j && j.ok ? (on ? '⭐ Used for marketing.' : 'Taken off the marketing list.') : (j && j.error) || 'Not saved.', !(j && j.ok)); if (j && j.ok) { if (ST.pool) loadPool(); if (ST.mm) loadMM(); } else b.disabled = false; }); };
-  A['mpl-jobok'] = function(b){ api({ op: 'job_ok', pid: b.getAttribute('data-pid'), on: b.getAttribute('data-on') === '1' }).then(function(j){ toast(j && j.ok ? 'Saved.' : (j && j.error) || 'Not saved.', !(j && j.ok)); if (j && j.ok) loadMM(); }); };
+  A['mpl-jobok'] = function(b){ api({ op: 'job_ok', pid: b.getAttribute('data-pid'), on: !b.checked }).then(function(j){ toast(j && j.ok ? 'Saved.' : (j && j.error) || 'Not saved.', !(j && j.ok)); if (j && j.ok) loadMM(); }); };
   A['mpl-jf'] = function(b){ ST.jf = b.getAttribute('data-f'); redraw(); };
   A['mpl-adapply'] = function(b){ var id = b.getAttribute('data-id'); if (ST.sure !== 'ad' + id) { ST.sure = 'ad' + id; redraw(); return; } ST.sure = ''; b.disabled = true;
     api({ op: 'ad_apply', id: id }).then(function(j){ after(j, j && j.scheduled ? 'Applied — each morning gets that weekday\'s budget.' : 'Recorded — set the numbers by hand (steps on the card).'); }); };

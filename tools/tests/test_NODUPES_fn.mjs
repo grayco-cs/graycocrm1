@@ -59,7 +59,8 @@ ok(G.compare('expense', EXP, Object.assign({}, EXP, { id: 'X3', memo: 'HOME DEPO
 ok(G.compare('expense', EXP, Object.assign({}, EXP, { id: 'X4', pid: 'P2' })).outcome === 'likely', 'A9 expense: same charge on another job → likely, never two job P&Ls by itself');
 ok(G.compare('expense', EXP, Object.assign({}, EXP, { id: 'X5', amt: 99 })).outcome === 'none', 'A10 expense: another amount → not a duplicate');
 const JOB = { id: 'J1', name: 'Kitchen remodel', client: 'Dana Whitfield', address: '88 Elm Ave, Memphis, TN 38117', status: 'active', contract: 30000, createdAt: ISO(20 * DAY) };
-ok(G.compare('job', JOB, Object.assign({}, JOB, { id: 'J2', client: 'Whitfield, Dana', address: '88 Elm Avenue' })).outcome === 'exact', 'A11 job: same normalized address + same customer → exact');
+const JOBN = Object.assign({}, JOB); delete JOBN.contract;   /* patch JOBAPART: a job with a contract is never joined by itself */
+ok(G.compare('job', JOBN, Object.assign({}, JOBN, { id: 'J2', client: 'Whitfield, Dana', address: '88 Elm Avenue' })).outcome === 'exact' && G.compare('job', JOB, Object.assign({}, JOB, { id: 'J2' })).outcome === 'likely', 'A11 job: same normalized address + same customer → exact; with a contract on it → a card');
 const jl = G.compare('job', JOB, Object.assign({}, JOB, { id: 'J3', contract: 34500 }));
 ok(jl.outcome === 'likely' && jl.differs.includes('contract amount'), 'A12 job: same name and address but a different amount → likely (a card, not a merge)', jl);
 ok(G.compare('job', Object.assign({}, JOB, { status: 'completed' }), Object.assign({}, JOB, { id: 'J4' })).outcome === 'none', 'A13 job: a finished job and a new one at the address = a repeat customer, not a duplicate');
@@ -129,7 +130,7 @@ inbox = kvGet('gc_lead_inbox'); inbox.push({ id: 'LEADIN-old1', title: 'Old lead
 const old2 = await WI.fileLead({ type: 'estimate', name: 'Rory Sample', phone: '901 555 0188', email: '', address: '9 Birch Lane', message: 'Still need the fence.' }, { customer: null, screened: true });
 const rory = (kvGet('gc_lead_inbox') || []).filter(x => /0188/.test(JSON.stringify(x.contact || {})));
 ok(old2.action === 'merged' && old2.id === 'LEADIN-old1' && rory.length === 1 && rory[0].notes.some(n => /Same person again/.test(n)), 'D3 an exact copy of an open lead older than 30 days joins it (one lead, the touch noted)', { a: old2.action, n: rory.length });
-const ga = DUP.guardAdd('job', [JOB], [Object.assign({}, JOB, { id: 'PRJcc_9001', name: 'Kitchen remodel', ccProjectId: '9001', createdAt: now })], { at: now });
+const ga = DUP.guardAdd('job', [JOB], [Object.assign({}, JOBN, { id: 'PRJcc_9001', name: 'Kitchen remodel', ccProjectId: '9001', createdAt: now })], { at: now });
 ok(!ga.add.length && ga.fold.J1 && ga.fold.J1.ccProjectId === '9001', 'D4 a job made from a photo project that is an exact copy of a live job → not added; its photo-project id goes onto that job');
 const portal = require(FN + '/portal.js'); const C = portal._core;
 kvSet('gc_photos', [{ id: 'ph1', jobId: 'J1', hash: 'feed01', ref: 'sb:x/1.jpg', at: ISO(DAY) }]);
@@ -173,7 +174,7 @@ console.log('F the nightly sweep');
 const many = [];
 for (let i = 0; i < 25; i++) many.push({ id: 'JA' + i, name: 'Bath ' + i, client: 'Client ' + i, address: (100 + i) + ' Oak St', status: 'active', contract: 1000 * (i + 1), createdAt: ISO(30 * DAY) },
   { id: 'JB' + i, name: 'Bath ' + i, client: 'Client ' + i, address: (100 + i) + ' Oak Street', status: 'active', contract: 1000 * (i + 1) + 50, createdAt: ISO(10 * DAY) });
-const fake = { kv: { projects: many.concat([JOB, Object.assign({}, JOB, { id: 'J7', createdAt: ISO(DAY) })]), invs: [INV, Object.assign({}, INV, { id: 'I11', createdAt: ISO(DAY) })], expenses: [EXP, Object.assign({}, EXP, { id: 'X12', createdAt: ISO(1000) })], projectDocs: [DOC] },
+const fake = { kv: { projects: many.concat([JOBN, Object.assign({}, JOBN, { id: 'J7', createdAt: ISO(DAY) })]), invs: [INV, Object.assign({}, INV, { id: 'I11', createdAt: ISO(DAY) })], expenses: [EXP, Object.assign({}, EXP, { id: 'X12', createdAt: ISO(1000) })], projectDocs: [DOC] },
   aq: [], apply: [], notdup: [{ pairKey: G.pairKey('job', 'JA0', 'JB0') }], log: [] };
 DUP.D.core = () => ({ AQ_KEY: 'gc_approval_queue',
   crmData: async () => ({ projects: fake.kv.projects, invs: fake.kv.invs, projectDocs: fake.kv.projectDocs }),

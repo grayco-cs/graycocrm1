@@ -189,7 +189,7 @@ const allErrs = [];
 ok('E1 no page errors on any computer', allErrs.length === 0, allErrs.slice(0, 4));
 { const toCust = SENT.filter(m => m.sms || !/@grayco-cs\.com/.test(JSON.stringify(m.to || ''))); console.log('INFO to customers during the page test: ' + toCust.length);
   const b = await B4.check({ req: require, FN: path.join(BUILD, 'netlify/functions'), C, admin: WHO.admin, pid: 'PT2', oldTo: 'lee@beta-customer.test', sent: () => SENT, addLead: async l => cset('leads', [l]) });
-  ok('E2 January 5: a customer from before January 4 gets 0 by itself, a new one gets 1', b.old === 0 && b.fresh === 1, b); }
+  ok('E2 January 12: a customer from before January 8 gets 0 by itself, a new one gets 1', b.old === 0 && b.fresh === 1, b); }
 const f = R.filter(x => !x).length;
 console.log(`\n${R.length - f}/${R.length} passed`);
 process.exit(f ? 1 : 0);

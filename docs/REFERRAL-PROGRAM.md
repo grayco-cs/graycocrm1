@@ -45,7 +45,7 @@ Everything is in the service-only `gc_lead_inbox_kv` table, never synced to a br
 ## Setup
 
 The friend's text (`netlify/functions/_lib/reftext.js`): one text ever per friend's number, at most 5 a day per member and 20 a day in all, customer hours,
-STOP list, never to a number we already know, not before January 4. The words are in `_lib/msgcatalog.js` (c_friend_text; the owner can switch it off).
+STOP list, never to a number we already know, not before January 8. The words are in `_lib/msgcatalog.js` (c_friend_text; the owner can switch it off).
 Realtors have their own membership (only by the e-mail of their own confirmed sign-in) and never use credit on somebody else's job.
 
 Nothing new on Netlify. `REFERRAL_OFF=1` stops the hourly proposals.

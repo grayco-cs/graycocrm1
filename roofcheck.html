@@ -8,7 +8,7 @@
 <header class="gp-head"><img src="img/grayco-logo-white.png" alt="GrayCo Construction Services"><div><b>GrayCo Construction Services</b><span>Licensed general contractor · TN · MS · AR · Bartlett, TN</span></div></header>
 <div class="gp-gold"></div>
 <main class="gp-main" id="app"><p class="gp-muted">Loading…</p></main>
-<footer class="gp-foot">GrayCo Construction Services · <span data-gc-addr>4007 Broadway Rd, Bartlett, TN 38135</span> · <a href="tel:+19015850944">(901) 585-0944</a></footer>
+<footer class="gp-foot">GrayCo Construction Services · <span data-gc-addr>4007 Broadway Rd, Bartlett, TN 38135</span> · Office <a href="tel:+19015850944">(901) 585-0944</a> · Text or emergency <a href="tel:+19015828255">(901) 582-8255</a></footer>
 <script>
 /* GrayCo free roof check events + lunch-and-learn RSVPs (patch MKT2): ?e=<event id>. Pick a time, add your details —
    a roof check books a GrayCo lead for the event's PM; a lunch-and-learn RSVP joins the referral partner program. */
@@ -17,9 +17,9 @@
   var id = new URLSearchParams(location.search).get('e') || '', slot = '';
   var attrib = {}; try { new URLSearchParams(location.search).forEach(function(v, k){ if (/^(utm_|gc$)/.test(k)) attrib[k] = v; }); } catch (e) {}
   function esc(v){ return String(v == null ? '' : v).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
-  if (!id) { app.innerHTML = '<div class="gp-card"><h2>Free roof check</h2><p>This link is missing its event. Call us at <a href="tel:+19015850944">(901) 585-0944</a>.</p></div>'; return; }
+  if (!id) { app.innerHTML = '<div class="gp-card"><h2>Free roof check</h2><p>This link is missing its event. Call our office at <a href="tel:+19015850944">(901) 585-0944</a> during business hours, or text <a href="tel:+19015828255">(901) 582-8255</a> any time.</p></div>'; return; }
   fetch(API + '?event=' + encodeURIComponent(id)).then(function(r){ return r.json(); }).then(function(ev){
-    if (!ev.ok) { app.innerHTML = '<div class="gp-card"><h2>Sign-ups are closed</h2><p>' + esc(ev.error || '') + ' Call us at <a href="tel:+19015850944">(901) 585-0944</a> for a free inspection any time.</p></div>'; return; }
+    if (!ev.ok) { app.innerHTML = '<div class="gp-card"><h2>Sign-ups are closed</h2><p>' + esc(ev.error || '') + ' For a free inspection, call our office at <a href="tel:+19015850944">(901) 585-0944</a> during business hours, or text <a href="tel:+19015828255">(901) 582-8255</a> any time.</p></div>'; return; }
     var lunch = ev.kind === 'lunch';
     document.title = ev.title + ' — GrayCo';
     app.innerHTML = '<div class="gp-card gp-hero"><h1>' + esc(ev.title) + '</h1><div class="big">' + esc(ev.day) + '</div><p>' + esc(ev.area || '') + (ev.place ? ' · ' + esc(ev.place) : '') + '</p>' +
@@ -37,7 +37,7 @@
         .then(function(r){ return r.json(); }).then(function(j){ b.disabled = false; out.innerHTML = j.ok ? '<div class="gp-ok">' + esc(j.message) + '</div>' : '<span class="gp-err">' + esc(j.error || 'Not booked — call (901) 585-0944.') + '</span>'; if (j.ok) b.style.display = 'none'; },
           function(){ b.disabled = false; out.innerHTML = '<span class="gp-err">No connection — call (901) 585-0944.</span>'; });
     };
-  }, function(){ app.innerHTML = '<div class="gp-card"><p>Could not load. Call us at <a href="tel:+19015850944">(901) 585-0944</a>.</p></div>'; });
+  }, function(){ app.innerHTML = '<div class="gp-card"><p>Could not load. Call our office at <a href="tel:+19015850944">(901) 585-0944</a> during business hours, or text <a href="tel:+19015828255">(901) 582-8255</a> any time.</p></div>'; });
 })();
 </script>
 </body></html>

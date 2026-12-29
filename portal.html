@@ -2604,7 +2604,7 @@ function goPapers(){
 /* 🎁 Refer a friend — owner: "Contact your PM about our referral program" */
 /* patch REFTEXT (owner 12/24: "say if you put your referral into here we will text them"): ONE referral card. A friend's name and number, the
    gold button (GrayCo sends one text) and "Text them from my phone instead". What may be promised comes from the server (D.refer): before
-   January 4, or switched off, it never says a text goes. The referral program part (patch REF) sits in the same card, below. */
+   January 8, or switched off, it never says a text goes. The referral program part (patch REF) sits in the same card, below. */
 function fillText(name){
   var w = String(name || '').normalize('NFC').split(/\s+/).filter(function(x){ return !/[\d@\/:_<>\\#$%^*={}\[\]|~]/.test(x) && !/\.[^\s.]{2,}/.test(x); }).map(function(x){ return x.replace(/[^\p{L}\p{M}'’&.-]/gu, ''); }).filter(function(x){ return /\p{L}/u.test(x); })[0] || '';
   w = w.replace(/^[^\p{L}]+/u, ''); w = /^\p{L}[\p{L}\p{M}'’-]{0,19}$/u.test(w) ? w : '';

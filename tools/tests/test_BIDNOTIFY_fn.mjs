@@ -101,6 +101,7 @@ const held = () => { let v = (KV.get(SQ.HELD) || {}).value; if (typeof v === 'st
   console.log('A. who gets it (10 AM Central, a Tuesday)');
   const a = await step('PM + estimator', 'Ann Demo <ann@demodrywall.test>', 'Alpha Clinic Remodel PO A101 drywall', 'Our price for Alpha Clinic Remodel PO A101 is $18,900.\n\nAnn Demo\nDemo Drywall LLC', [E.pm, E.est]);
   ok(a.got.every(x => /^\[GrayCo CRM · Bids\] Sub bid received: /.test(x.subject) && x.reply_to === 'ann@demodrywall.test'), 'the wording kept: "[GrayCo CRM · Bids] Sub bid received: …", Reply-To the sub', a.got.map(x => x.subject));
+  ok(a.got.every(x => /\/\?bidjob=j_a&amp;bidtab=bids"/.test(x.html) && !/mail-open/.test(x.html)), 'MAILOPEN: the button opens that job\'s bids in the CRM (Reply goes to the sub: no personal button in it)', a.got.map(x => (/href="([^"]*)"/.exec(x.html) || [])[1]));
   await step('the Owner is the PM (no estimator)', 'Bo Demo <bo@demoelectric.test>', 'Bravo Bank Branch PO B202', 'Our price for Bravo Bank Branch PO B202 is $9,100.', [E.own1]);
   await step('the Owner is the estimator', 'Cy Demo <cy@demopaint.test>', 'Charlie Church Hall PO C303', 'Our price for Charlie Church Hall PO C303 is $7,400.', [E.pm, E.own1]);
   const d = await step('no PM yet → the estimator only', 'Di Demo <di@demoroof.test>', 'Delta Depot Shell PO D404', 'Our price for Delta Depot Shell PO D404 is $31,000.', [E.est]);

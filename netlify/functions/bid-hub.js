@@ -44,8 +44,11 @@ function cors(event){
 function J(code, body, C){ return { statusCode: code, headers: Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, C || {}), body: JSON.stringify(body) }; }
 
 /* who: staffAuth (bid-inbox) + the profile (estimator / office) from gc_staff */
-async function whoIs(event){
-  const who = await T.staffAuth(event); if (!who.ok) return who;
+async function whoIs(event){ return whoRoles(await T.staffAuth(event)); }
+/* patch MAILOPEN: the same answer for a staff e-mail address (the personal button in a staff e-mail, _lib/mailopen.js): read fresh every time */
+async function whoOf(email){ CRMC = null; return whoRoles(await L.staffOf(low(email))); }
+async function whoRoles(who){
+  if (!who.ok) return who;
   let prof = '';
   try { const r = await L.sb('gc_staff?select=profile,role,admin_tier&email=eq.' + encodeURIComponent(who.email)); if (r.ok) { const row = arr(await r.json())[0]; prof = low(row && (s(row.profile) + ' ' + s(row.role))); who.tier = low(row && row.admin_tier); } } catch (e) {}
   who.estimator = /estimat/.test(prof + ' ' + who.role);
@@ -1938,7 +1941,7 @@ async function canAnswer(who, job){
   try { return (await SP.planReqContacts(job)).some(c => c.email === low(who.email)); } catch (e) { return false; }
 }
 function PAXC(){ return require('./portal-access.js')._core; }
-async function subReply(who, b){
+async function subReply(who, b, o){
   const kind = s(b.kind), id = s(b.id), text = s(b.text).slice(0, 4000), pid = s(b.pid).slice(0, 120);
   if (!text) return { code: 400, error: 'Write the answer.' };
   const me = s(who.name) || who.email;
@@ -1958,8 +1961,10 @@ async function subReply(who, b){
     const crmSub = s(job.crmProjectId) ? await SP.crmSubFor(prof) : null;
     if (crmSub) await PAXC().msgInsert(s(job.crmProjectId), 's:' + s(crmSub.id), 'gc', me, text, []);   /* both sites show the CRM sub thread */
     else await SP.saveCollection({ isAdmin: true, email: who.email, profile: { name: me } }, 'messages', [{ id: 'm_' + crypto.randomBytes(6).toString('hex'), jobId: s(m.jobId), recipientSubId: s(m.senderId),
-      senderId: 'st_' + who.email.split('@')[0].replace(/[^a-z0-9]+/g, '_').slice(0, 40), senderName: me, senderCompany: 'GrayCo Construction Services', senderRole: 'admin', body: text, at: nowIso(), readBy: [], replyTo: id }], [], {});
+      senderId: 'st_' + who.email.split('@')[0].replace(/[^a-z0-9]+/g, '_').slice(0, 40), senderName: me, senderCompany: 'GrayCo Construction Services', senderRole: 'admin', body: text, at: nowIso(), readBy: [], replyTo: id }], [], who.desk ? { desk: who.desk } : {});
     r = { ok: true, via: crmSub ? 'crm-thread' : 'bid-site' };
+    /* patch MAILOPEN: who answered this message, for the page behind the e-mail's button (o.rid = that page's own number for this tap) */
+    try { const rid = s(o && o.rid) || 'mo_' + crypto.randomBytes(9).toString('hex'); await SP.upsertRows([{ collection: 'mailopen', id: rid, job_id: s(job.id), user_id: null, data: { id: rid, msgId: id, jobId: s(job.id), by: who.email, byName: me, text, at: nowIso() } }], who.email); } catch (e) {}
   } else if (kind === 'portal') {
     const subId = s(b.subId); if (!/^[A-Za-z0-9_.:-]{1,80}$/.test(subId) || !/^[A-Za-z0-9_.:-]{1,80}$/.test(pid)) return { code: 400, error: 'Bad request.' };
     await PAXC().msgInsert(pid, 's:' + subId, 'gc', me, text, []);
@@ -1976,12 +1981,12 @@ async function subReply(who, b){
   return r;
 }
 /* a sub's question: answer privately, or publish the answer to every bidder (its e-mail waits on approval, as before) */
-async function answer(who, b){
+async function answer(who, b, o){   /* patch MAILOPEN: o.approve = the person who sends it to every bidder may approve it, and their tap is the approval (one save, one e-mail to each) */
   const q = await SP.getRow('questions', s(b.id)); if (!q) return { code: 404, error: 'No such question.' };
   if (!(await canAnswer(who, await jobRow(q.data.jobId)))) return { code: 403, error: 'Only an admin, an estimator, the office or the job\'s PM answers bid questions.' };   /* patch BIDPOST: + the poster / PM · patch SUBFLOW: + whoever it was sent to */
   const pub = b.publish === true;
   const r = await SP.saveCollection({ isAdmin: true, email: who.email, profile: { name: s(who.name) || who.email } }, 'questions',
-    [{ id: q.data.id, answer: s(b.answer).slice(0, 8000), visibility: pub ? 'public' : 'private' }], [], {});
+    [Object.assign({ id: q.data.id, answer: s(b.answer).slice(0, 8000), visibility: pub ? 'public' : 'private' }, pub && o && o.approve === true && s(q.data.noticeStatus) !== 'sent' ? { noticeStatus: 'approve' } : {})], [], who.desk ? { desk: who.desk } : {});   /* who.desk: the office mailbox's link, already checked */
   const job = await jobRow(q.data.jobId);
   if (job) { logTo(job, who, '💬 Answered ' + s(q.data.userCompany) + '\'s question' + (pub ? ' — published to all bidders' : ' (private)')); await saveJob(job, who); }
   const now = await SP.getRow('questions', s(b.id));
@@ -2167,6 +2172,8 @@ exports._bidPrice = bidPrice; exports._test.award = exports._test.award || award
 exports._test.queuedWhy = queuedWhy; exports._test.sendOneRes = sendOneRes;   /* patch BIDPATH (tests) */
 exports._test.queueNotice = queueNotice;   /* patch PSOFFER: "Notify them" about an offer — the same ✅ Approvals e-mail path, one sub */   /* patch TRADEEDIT (tests) */
 exports._ops = { postjob, addendum, invite };   /* patch RESBIDS: a ⭐ P10 card's ✅ Post it invites its picked subs through the same op invite */   /* patch PPLOGIN: 📢 Ready to post (bid-inbox) posts through the same postjob / addendum */
+exports._mail = { whoOf, canAnswer, mayTakeoffs, subReply, answer, jobRow,
+  mayApprove: async (who, job) => !!(who.canInvite || await canAward(who, job)) };   /* patch MAILOPEN: _lib/mailopen.js answers through these */
 exports._test.mayTakeoffs = mayTakeoffs;   /* patch SUBTKVIEW (tests) */
 exports._test.linkCheck = linkCheck;   /* patch DRIVECHECK (tests) */
 exports._test.delCascade = delCascade;   /* patch DELCASCADE (tests) */

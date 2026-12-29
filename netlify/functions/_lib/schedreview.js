@@ -15,7 +15,7 @@
       affected subs (each sees ONLY their own moved work, on their own job) and the affected customers (only rows the customer may see —
       schedsync.custVisible — with neutral titles: never a sub / crew name, never a price). Nothing is sent until the PM approves it
       in the Approvals inbox. On approve: each sub gets it in their job thread (the sub-notice gate decides portal / text / e-mail);
-      each customer in their portal thread — but while ⏸ data-entry mode is on (until January 4, 2027) the customer copies are HELD
+      each customer in their portal thread — but while ⏸ data-entry mode is on (until January 8, 2027) the customer copies are HELD
       (gc_kv "gc_wxnote_held") and released by cust-release.js only once data-entry mode is off AND the new dates are still ahead;
       a held note whose dates have passed is archived, never sent. Rejected → nothing goes. Every outcome is logged on the card. */
 'use strict';
@@ -177,7 +177,7 @@ async function wxCard(body, who){
   try { const p = arr(dp.data.projects).find(function(x){ return s(x.id) === s(arr(body.jobs)[0] && arr(body.jobs)[0].pid); }); const pm = p ? dp.pmOf(p) : null; if (pm && /@/.test(s(pm.email))) pmEmail = low(pm.email); } catch (e) {}
   const r = await D.ib().addCard({ key: key, kind: 'weather_day_note', title: '🌧 Weather day ' + md(b.day) + ' — note to ' + [nS ? nS + ' sub' + (nS === 1 ? '' : 's') : '', nC ? nC + ' customer' + (nC === 1 ? '' : 's') : ''].filter(Boolean).join(' + '),
     sub: clip(b.notes[0].text, 120), jobId: s(arr(body.jobs)[0] && arr(body.jobs)[0].pid), roles: pmEmail && b.jobs.length === 1 ? ['pm'] : ['pm', 'admin'], pmEmail: b.jobs.length === 1 ? pmEmail : '',
-    where: 'Approvals inbox', onApprove: 'Sends this one short note: each sub sees only their own moved work; each customer only their dates (no sub names, no prices).' + (nC ? ' Customer copies wait while data-entry mode is on (until January 4).' : ''),
+    where: 'Approvals inbox', onApprove: 'Sends this one short note: each sub sees only their own moved work; each customer only their dates (no sub names, no prices).' + (nC ? ' Customer copies wait while data-entry mode is on (until ' + require('./startday.js').LABEL + ').' : ''),
     handler: 'schedreview.js', meta: { what: 'wxnote', day: b.day, by: s(who && (who.name || who.email)), notes: b.notes } });
   return { ok: !!(r && r.ok), card: r && r.key, notes: b.notes, error: r && r.error };
 }
@@ -198,7 +198,7 @@ async function holdCust(n, card, me){
   const rec = { id: 'WXH' + hash(card.key + '|' + n.pid), pid: n.pid, text: n.text, last: s(n.last), day: s(obj(card.meta).day), card: card.key, by: me, at: new Date(D.now()).toISOString(), status: 'held' };
   return D.kvListUpdate(HELD_KEY, function(l){ if (l.some(function(x){ return x && x.id === rec.id; })) return null; return { list: l.concat([rec]).slice(-500), check: function(a){ return a.some(function(x){ return x && x.id === rec.id; }); } }; });
 }
-/* patch NEWONLY: January 4 — customer notes still waiting from before never go. → the list for the office */
+/* patch NEWONLY: the start day — customer notes still waiting from before never go. → the list for the office */
 async function dropBefore(ms, why){
   const old = x => x && x.status === 'held' && !(Date.parse(s(x.at)) >= ms), cur = await D.core().kvListRead(HELD_KEY); let l = []; if (!cur) throw new Error('the weather notes could not be read'); if (!cur.list.some(old)) return l;
   const r = await D.kvListUpdate(HELD_KEY, function(a){ l = []; a.forEach(function(x){ if (!old(x)) return; l.push({ at: x.at, who: '', what: x.text }); x.status = 'archived'; x.why = why; x.doneAt = new Date(D.now()).toISOString(); }); return l.length ? { list: a } : null; });

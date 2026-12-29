@@ -121,5 +121,5 @@ These are also on the admins' To-Do under 🔧 Owner setup → *Accounting — s
 - **Sub bill stuck with a PM:** after **48 hours** it goes to the office (by role) with an internal note to the PM; pushes wait for the staff quiet hours (`_lib/moneyreview.js`, run by `approval-escalate.js`).
 - **Pay app = the invoice:** when a pay app is approved, the CRM makes (or links / updates) its invoice by itself (`moneyreview.js`, id `INV_PA_…`, `payAppId`). Never type a second one.
 - **Retainage:** the job's money tiles show retainage owed to us and held for subs; a job marked complete with retainage gets one "💵 Release retainage" office To-Do.
-- **Past-due reminders:** OFF until data-entry mode ends Jan 1 2027. Then the office approves the FIRST reminder per invoice; the later ones for that invoice go by themselves (`_lib/autoappr.js` SERIES_AUTO `payment_reminder`), customer quiet hours apply.
+- **Past-due reminders:** OFF until data-entry mode ends January 8, 2027. Then the office approves the FIRST reminder per invoice; the later ones for that invoice go by themselves (`_lib/autoappr.js` SERIES_AUTO `payment_reminder`), customer quiet hours apply.
 - **Portal card / bank payments** are booked on the invoice (partialPaid) and Money In now counts a partly paid invoice correctly.

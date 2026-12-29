@@ -2278,10 +2278,13 @@ const SUBDOC_NO = /proposal|estimate|contract|invoice|insurance|\bclaim|carrier|
    one (it is archived in the CRM, off this portal) and is added beside a signed one ("— v2 (new)") — /docver-core.js, the CRM's same rule */
 function DVR(){ return require('../../docver-core.js'); }
 function SSG(){ return require('./_lib/subsign.js'); }   /* patch PORTALDOCS2 */
+/* patch PAYROLLWALL: a certified payroll shows only to the sub it is for; GrayCo's own to no sub, also when its folder says "Show in Sub Portal" */
+function payWall(d, p, sub, data){ const C = require('../../subsign-core.js'), y = C.payroll(d, p, data); if (!y) return false; return y.own || (y.signed && !y.sub) || (!!y.sub && s(y.sub.id) !== s(sub && sub.id)); }
 function subDocPick(data, p, sub){
   const pick = arr(data.projectDocs).filter(function(d){
     if (s(d.pid || d.projectId) !== s(p.id) || d.deleted === true || d.hideFromSubs === true || d.hideSubs === true || !refPath(d.ref)) return false;
     if (s(d.subOnly) && (!sub || s(sub.id) !== s(d.subOnly))) return false;   /* patch PORTALDOCS2: posted to ONE sub's portal (📄 Post a document) */
+    if (payWall(d, p, sub, data)) return false;   /* patch PAYROLLWALL */
     if (d.shareSubs === true) return true;
     const t = s(d.cat) + ' | ' + s(d.name) + ' | ' + s(d.kind);
     return SUBDOC_OK.test(t) && !SUBDOC_NO.test(t);
@@ -2373,7 +2376,7 @@ async function bidsAccept(sub, body){
      the CRM: Subs tab → Bid site requests); one request = one notice (ledger gc_notify_told) */
   const NR = require('./_lib/route.js');
   if (await NR.once('signup:' + (s(profile.id) || email))) { const rt = await NR.routeNow('sub_signup', {}); if (rt.to.length) await sendMail(rt.to, 'Bid site request — ' + s(sub.company || sub.name),
-    mailHtml('Approve a company for the bid site', s(sub.company || sub.name) + ' (' + s(sub.trade) + ') asked to bid on GrayCo jobs at bids.grayco-cs.com. Approve or deny it in the CRM: Subs tab → Bid site requests, or the 🔨 Sub Portal tab → Pending Subs.', '', { href: 'https://crm.grayco-cs.com/', label: 'Open the CRM' })); }
+    mailHtml('Approve a company for the bid site', s(sub.company || sub.name) + ' (' + s(sub.trade) + ') asked to bid on GrayCo jobs at bids.grayco-cs.com. Approve or deny it in the CRM: Subs tab → Bid site requests, or the 🔨 Sub Portal tab → Pending Subs.', '', { href: 'https://crm.grayco-cs.com/?approvals=1', label: 'Open ✅ Approvals' })); }
   return { ok: true, state: 'waiting' };
 }
 

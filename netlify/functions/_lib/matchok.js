@@ -6,8 +6,12 @@
    supplier statement line, QuickBooks row, payment) is filed to a job BY ITSELF only on:
      · an exact job number / PO of ONE job written on it ("T601", "PO# T-601") — never a near spelling, never a number with its letters dropped;
      · an exact invoice number (a payment that names the invoice it pays; a QuickBooks invoice # already on one job);
-     · a rule the office approved ("remember this": this vendor + these words / this address on it → this job), all of its conditions met.
-   Everything else is a QUESTION for the office, with the evidence and the likely jobs (each with why): the street address, the customer's
+     · a rule the office approved ("remember this": this vendor + these words / this address on it → this job), all of its conditions met;
+     · patch QBJOB (owner 12/28), for customer invoices and bills: what the text itself says — a claim number, a street address of exactly
+       ONE job, or the job picked on the line ("Customer:Job" / a project) that is exactly one CRM job — when nothing in it contradicts
+       that job. And whatever the way: a text that names another street, place or town than a job's never files to that job, and a
+       pipeline job never gets a customer invoice by itself (_lib/billmatch.js: place).
+   Everything else is a QUESTION for the office, with the evidence and the likely jobs (each with why): an address of several jobs, the customer's
    name, the job name, the customer's only job, the vendor's usual job, a memo remembered from before, an amount. None is pre-picked.
    A job a person picked is never moved; items already filed are not re-checked (only new matching follows this rule).
 
@@ -28,6 +32,7 @@ function money(n){ var v = r2(n); return (v < 0 ? '-$' : '$') + Math.abs(v).toLo
 function md(d){ var m = /^(\d{4})-(\d\d)-(\d\d)/.exec(s(d)); return m ? (+m[2]) + '/' + (+m[3]) : s(d); }
 
 /* ── how a finder placed something → certain or a guess ── */
+/* an address, a claim number or the job on the line is certain only through decide() / billmatch place.find(), which check that it is one job's */
 var CERTAIN = { po: 1, jobnum: 1, qbnum: 1, invnum: 1, invoice: 1, approved: 1, picked: 1, manual: 1, person: 1 };
 function certain(how){ return !!CERTAIN[low(how)]; }
 
@@ -66,6 +71,17 @@ function tokens(text){
 }
 function exactNumber(text, p, T){ T = T || tokens(text); var n = jobNums(p); for (var i = 0; i < n.length; i++) if (T[n[i]]) return n[i]; return ''; }
 var CLOSED = /^(lost|dead|cancell?ed|declined|rejected|deleted|void|archived)$/i;
+/* patch QBJOB: the "what the text itself says" part of _lib/billmatch.js */
+function PL(){ try { var B = root && root._gcBillMatch || (typeof require === 'function' ? require('./billmatch.js') : null); return B && B.place || null; } catch (e) { return null; } }
+function jobsOf(X){ if (!X.P) X.P = X.jobs.map(function(J){ return J.p; }); return X.P; }
+/* the customer's own jobs on a question about a customer invoice: suggestions, whatever their number */
+function withPlace(d, item, X, pl, f){
+  d.place = f.place; d.town = f.town; d.work = f.work; d.noJobAt = f.noJobAt; if (f.why && !d.auto && !d.keepWhy) d.why = f.noJobAt ? f.why + ' — make the job from it, or pick one' : f.why;
+  var out = arr(f.cands).slice(), add = function(c){ if (!out.some(function(x){ return x.pid === c.pid; })) out.push(c); };
+  arr(d.cands).forEach(function(c){ var J = X.byId[c.pid], b = J ? pl.blocked(item, J.p, jobsOf(X)) : ''; add(b ? Object.assign({}, c, { score: 20, why: c.why + ' — but ' + b }) : c); });
+  if (pl.isIncome(item)) arr(pl.custJobs(item, jobsOf(X))).forEach(add);
+  d.cands = out.sort(function(a, b){ return b.score - a.score; }).slice(0, 5); return d;
+}
 function liveJob(p){ return !!p && !p.deleted && !p._deleted && !CLOSED.test(s(p.status)); }
 
 /* ── the office's rules: { id, vendor, vendorKey, pattern, patternKey, pid, by, at, on, archived, uses } ── */
@@ -152,6 +168,18 @@ function index(projects){
 /* ════ THE RULE: decide(item, ctx) → { auto, pid, how, why, cands:[{ pid, name, why, how, score }] } ════
    ctx: { jobs | idx, rules (default: setRules), invs (client invoices, for an invoice number), extra:[{pid, why, score, how}], usual } */
 function decide(item, ctx){
+  item = item || {}; var pl = PL(), d; if (!pl || !pl.applies(item)) return decideMO(item, ctx);
+  ctx = Object.assign({}, ctx || {}); var X = ctx.idx = ctx.idx || index(ctx.jobs || ctx.projects); d = decideMO(item, ctx);
+  try {   /* patch QBJOB */
+    var P = jobsOf(X), f = pl.find(item, P), J = d.auto ? X.byId[s(d.pid)] : null, bad = J ? pl.blocked(item, J.p, P) : '';
+    if (f.certain && J && d.how !== 'po' && !bad && f.pid !== d.pid) bad = f.why;
+    if (bad) { return withPlace({ auto: false, pid: '', how: '', keepWhy: true, why: d.why + ', but ' + bad, cands: [{ pid: J.id, name: J.name, score: 50, why: d.why, how: 'po-addr' }].concat(d.cands) }, item, X, pl, f); }
+    if (d.auto) return d;
+    if (f.certain && X.byId[f.pid] && !(d.how === 'po-several')) return { auto: true, pid: f.pid, how: f.how, why: f.why, cands: [] };
+    return withPlace(d, item, X, pl, f);
+  } catch (e) { return d; }
+}
+function decideMO(item, ctx){
   ctx = ctx || {}; item = item || {};
   /* patch INVJOB2: a PO a finder / an import copied from a job (QuickBooks bills have no PO field) is not "on it" */
   if ((item.po || item.poRef) && (item.poFromJob || item.autoLinked === true || item.importedHistory === true || /quickbooks/i.test(s(item.source)) || /^QB:/.test(s(item.qbKey)))) item = Object.assign({}, item, { po: '', poRef: '' });
@@ -161,7 +189,7 @@ function decide(item, ctx){
   Object.keys(T).forEach(function(k){ arr(X.byNum[k]).forEach(function(J){ if (J.live && !seen[J.id]) { seen[J.id] = 1; hits.push({ J: J, n: k }); } }); });
   var own = poN(item.po || item.poRef); if (own && X.byNum[own]) arr(X.byNum[own]).forEach(function(J){ if (J.live && !seen[J.id]) { seen[J.id] = 1; hits.push({ J: J, n: own }); } });
   /* patch INVJOB2: one job's number, but the street address on it is ANOTHER job's (not this one's) → a question, the address's job first */
-  if (hits.length === 1) { var ij2 = poVsAddr(text, hits[0], X); if (ij2) { var ij2c = candidates(item, Object.assign({}, ctx, { idx: X }), []); if (hits[0].J.live && !ij2c.some(function(c){ return c.pid === hits[0].J.id; })) ij2c.push({ pid: hits[0].J.id, name: hits[0].J.name, score: 55, why: 'job number ' + hits[0].n + ' is on it (but the street address is another job\'s)', how: 'po-addr' }); return { auto: false, pid: '', how: '', why: ij2, cands: ij2c.slice(0, 3) }; } }
+  if (hits.length === 1) { var ij2 = poVsAddr(text, hits[0], X); if (ij2) { var ij2c = candidates(item, Object.assign({}, ctx, { idx: X }), []); if (hits[0].J.live && !ij2c.some(function(c){ return c.pid === hits[0].J.id; })) ij2c.push({ pid: hits[0].J.id, name: hits[0].J.name, score: 55, why: 'job number ' + hits[0].n + ' is on it (but the street address is another job\'s)', how: 'po-addr' }); return { auto: false, pid: '', how: 'po-several', why: ij2, cands: ij2c.slice(0, 3) }; } }
   if (hits.length === 1) return { auto: true, pid: hits[0].J.id, how: 'po', why: 'job number / PO ' + hits[0].n + ' is on it', cands: [] };
   /* 2. an exact invoice number (money in: a payment naming its invoice; a QuickBooks invoice # already on one job) */
   var inv = invoiceFor(item, ctx.invs);
@@ -171,7 +199,7 @@ function decide(item, ctx){
   if (r && rj && rj.live) return { auto: true, pid: rj.id, how: 'approved', why: 'your remembered rule: ' + ruleText(r), rule: r.id, cands: [] };
   /* everything else: a question */
   var why = hits.length > 1 ? 'the numbers of ' + hits.length + ' jobs are on it' : inv && inv.why ? inv.why : 'no job number, PO, invoice number or remembered rule on it';
-  return { auto: false, pid: '', how: '', why: why, cands: candidates(item, Object.assign({}, ctx, { idx: X }), hits) };
+  return { auto: false, pid: '', how: hits.length > 1 ? 'po-several' : '', why: why, cands: candidates(item, Object.assign({}, ctx, { idx: X }), hits) };
 }
 /* patch INVJOB2: the PO's job vs the street address on the item — '' when they agree (or no other job's street is on it) */
 function poVsAddr(text, hit, X){

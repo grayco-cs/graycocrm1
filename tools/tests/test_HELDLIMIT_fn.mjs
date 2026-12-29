@@ -31,7 +31,7 @@ for (const change of [false, true]) {
 }
 // b
 for (const by of ['a person', 'the automatic rule']) {
-  world('2027-01-06T17:00:00Z', true); W.put('gc_automation_pause', { on: true, at: '2027-01-06T12:00:00Z', since: '2027-01-06T12:00:00Z', by: 'x' }); fresh(); for (let i = 1; i <= 3; i++) { await queue({ id: 'OLD' + i, kind: 'document', subject: 'Old paper ' + i, html: '<p>Old paper number ' + i + '</p>', meta: { ref: 'O' + i } }); await appr('OLD' + i); }
+  world('2027-01-11T17:00:00Z', true); W.put('gc_automation_pause', { on: true, at: '2027-01-11T12:00:00Z', since: '2027-01-11T12:00:00Z', by: 'x' }); fresh(); for (let i = 1; i <= 3; i++) { await queue({ id: 'OLD' + i, kind: 'document', subject: 'Old paper ' + i, html: '<p>Old paper number ' + i + '</p>', meta: { ref: 'O' + i } }); await appr('OLD' + i); }
   W.setAt('2027-01-19T17:00:00Z'); for (let i = 1; i <= 10; i++) { await queue({ id: 'H' + i, kind: 'document', subject: 'Paper ' + i, html: '<p>Paper number ' + i + '</p>', meta: { ref: 'T' + i } }); await appr('H' + i); if (by !== 'a person') auto('H' + i); }
   W.setAt('2027-01-22T14:00:00Z'); W.put('gc_automation_pause', { on: false, at: '2027-01-22T14:00:00Z' });
   const n = []; for (const d of ['2027-01-22', '2027-01-23', '2027-01-24', '2027-01-25', '2027-01-26', '2027-01-27']) n.push(await day(d));
