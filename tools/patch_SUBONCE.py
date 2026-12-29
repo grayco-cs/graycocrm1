@@ -3,7 +3,7 @@
   1. the button asks what is due for this part (tools/subonce.js); its own words and the percent question for the customer's draw stay;
   2. "↩ Undo complete" beside it when the open item is complete: a bill nobody approved yet is void again;
   3. the sub invoice form offers what is left of the bid, not the whole bid;
-  4. a sub's own bill (portal, e-mail) that is plainly the one the button made goes on it; else both stay and ✅ Approvals asks;
+  4. a sub's own bill (portal, e-mail) that is plainly the one the button made goes on it; else both stay and the new bill's card in ✅ Approvals asks;
   5. two parts of the work with the same amount on one day are two bills;
   6. moving the % twice before the list is drawn again makes one draft for the customer, not two;
   7. the job page's "Pending Invoices" leaves void bills out.
@@ -61,6 +61,27 @@ rep('''      if(excludeId && iv.id===excludeId) return false;
       return sig(iv)===s;''', '''      if(excludeId && iv.id===excludeId) return false;
       if((inv.schedId||'')!==(iv.schedId||'') && !iv.ownBill && !inv.ownBill) return false;
       return sig(Object.assign({},iv,{schedId:''}))===s;''')
+rep('''    subInvs.forEach(function(iv){
+      var s=sig(iv);
+''', '''    subInvs.forEach(function(iv){
+      if(/^void/i.test(iv.status||'')){ keep.push(iv); return; }   /* patch SUBONCE: a void bill is kept and never stands for a live one */
+      var s=sig(iv);
+''')
+# 4b · the question on the new bill's card: the Approvals tab, the APPROVE panel (and the phone page), the older sub invoice screen
+Q = '''(window._gcSubOnce?window._gcSubOnce.card(a.invId):'')/* patch SUBONCE */+'''
+rep('''            (_jmc&&_jmc.body?_jmc.body:'')+
+''', '''            (_jmc&&_jmc.body?_jmc.body:'')+
+            ''' + Q + '''
+''')
+rep('''          (a.desc?('<div style="color:#94a3b8;font-size:12px;">'+a.desc+'</div>'):'')+
+          '<div style="color:#64748b;font-size:11px;margin:6px 0 10px;">'+daysLeft''', '''          (a.desc?('<div style="color:#94a3b8;font-size:12px;">'+a.desc+'</div>'):'')+
+          ''' + Q + '''
+          '<div style="color:#64748b;font-size:11px;margin:6px 0 10px;">'+daysLeft''')
+rep('''    + (r.mine && !DONE[r.key] ? jobPickHtml(r) : '')
+''', '''    + (r.mine && !DONE[r.key] ? jobPickHtml(r) : '')
+    + (r.src === 'sub' && W._gcSubOnce && !PEND[r.key] && !DONE[r.key] ? W._gcSubOnce.card(r.id) : '')   /* patch SUBONCE */
+''')
+rep('''    approve: (mine || adminLike()) && !(W._gcJobMatchUI && W._gcJobMatchUI.block(id)) ? { l: '✅ Approve', mode: (typeof W._gcSubPayBlocked''', '''    approve: (mine || adminLike()) && !(W._gcJobMatchUI && W._gcJobMatchUI.block(id)) && !(W._gcSubOnce && W._gcSubOnce.open(id)) /* patch SUBONCE */ ? { l: '✅ Approve', mode: (typeof W._gcSubPayBlocked''')
 # 6 · one draft for one milestone
 rep('''  if(window._setInvoices){ window._setInvoices(function(list){ return (list||[]).concat([inv]); }); }
   else if(window._gcApplySync){ window._gcApplySync('invoices', ((window._crm&&window._crm.invoices)||[]).concat([inv])); }''', '''  if(window._setInvoices){ window._setInvoices(_gcOneDraft(inv)); }

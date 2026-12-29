@@ -1571,7 +1571,10 @@ async function partnerInvoices(ctx){
       placed: s(iv.schedId) && !iv.ownBill ? true : undefined,   /* patch SUBONCE: made by the office from the schedule, their own bill is not in yet */
       state: st, submitted: ymd(iv.recvDate || iv.date), approved: ymd(iv.approvedDate || iv.approvedAt),
       payDate: st === 'approved' ? ymd(iv.payDateOverride) || require('./_lib/paydate.js').adjust(ymd(iv.payDate)) || payDateFor(iv.recvDate || iv.date) : '', paidDate: st === 'paid' ? ymd(iv.paidDate || iv.date) : '' };
-  }).filter(function(x){ return x.state !== 'void'; });
+  }).filter(function(x){ return x.state !== 'void'; }).filter(function(x, i, l){   /* patch SUBONCE: their one bill on two of ours shows once, the full amount, as far along as the slower one */
+    const of = function(y){ const v = list.find(function(iv){ return s(iv.id) === y.id; }); return s(v && v.schedId) && s(v.ownBill && v.ownBill.id); }, k = of(x), f = k && l.slice(0, i).find(function(y){ return of(y) === k; }); if (!f) return true;
+    f.amount = money(f.amount + x.amount);
+    const at = function(y){ return y.state === 'paid' ? 2 : y.state === 'approved' ? 1 : 0; }; if (at(x) < at(f)) ['state', 'approved', 'payDate', 'paidDate'].forEach(function(z){ f[z] = x[z]; }); return false; });
   /* sent from the portal, not filed by the CRM yet. Every invoice the CRM ever had counts as filed (void, archived, moved to another sub, deleted):
      one GrayCo took off shows as "Cancelled by GrayCo", never as waiting money; one that also came by e-mail and is booked on the same job shows once.
      A declined one sent again, or the same number on another job, is a new invoice: it waits and counts */

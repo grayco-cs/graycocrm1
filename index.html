@@ -65900,6 +65900,7 @@ console.log("[GC] Business Brain components loaded:", !!window.GrayCoBrain, !!wi
       .sort(function(a,b){ return score(b)-score(a); });
     var others=invs.filter(function(iv){return !iv||iv.type!=='sub';});
     subInvs.forEach(function(iv){
+      if(/^void/i.test(iv.status||'')){ keep.push(iv); return; }   /* patch SUBONCE: a void bill is kept and never stands for a live one */
       var s=sig(iv);
       // Signatures too empty to trust are always kept (can't safely call them dupes).
       if(!s || /^\|0\|\|\|$/.test(s)){ keep.push(iv); return; }
@@ -85007,6 +85008,7 @@ W._gcPartPaid = now;
           '<div style="display:flex;justify-content:space-between;align-items:baseline;"><span style="color:#fff;font-weight:800;font-size:17px;">'+money(a.amt)+'</span>'+(a.matched?'<span style="color:#22c55e;font-size:11px;">\u2713 matched</span>':'<span style="color:#f59e0b;font-size:11px;">\u26A0 check match</span>')+'</div>'+
           '<div style="color:#cbd5e1;font-size:13px;margin:4px 0;">'+(a.sub||'Sub')+' \u2014 '+(job?job.name:'?')+'</div>'+
           (a.desc?('<div style="color:#94a3b8;font-size:12px;">'+a.desc+'</div>'):'')+
+          (window._gcSubOnce?window._gcSubOnce.card(a.invId):'')/* patch SUBONCE */+
           '<div style="color:#64748b;font-size:11px;margin:6px 0 10px;">'+daysLeft+' day(s) left to approve</div>'+
           '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;"><button class="_saApprove" style="padding:12px;border-radius:9px;border:none;background:#16a34a;color:#fff;font-weight:800;font-size:14px;cursor:pointer;">\u2713 Approve</button><button class="_saDeny" style="padding:12px;border-radius:9px;border:1px solid #7f1d1d;background:transparent;color:#fca5a5;font-weight:700;font-size:14px;cursor:pointer;">\u2715 Deny</button></div>'+
         '</div>';
@@ -85370,6 +85372,7 @@ W._gcPartPaid = now;
             '<div class="gc-jm-job" style="color:#cbd5e1;font-size:13px;margin:3px 0;">'+(a.sub||'Sub')+' \u2014 '+(job?job.name:'')+'</div>'+
             (a.desc?('<div style="color:#94a3b8;font-size:12px;margin-bottom:8px;">'+a.desc+'</div>'):'')+
             (_jmc&&_jmc.body?_jmc.body:'')+
+            (window._gcSubOnce?window._gcSubOnce.card(a.invId):'')/* patch SUBONCE */+
             (a.denyNote?('<div style="background:#3a1a1a;border-left:3px solid #dc2626;color:#fca5a5;font-size:12px;padding:8px 10px;border-radius:6px;margin-bottom:8px;">\u21A9\uFE0F Sent back'+(a.deniedBy?(' by '+a.deniedBy):'')+': '+a.denyNote+'</div>'):'')+
             (a.approveNote?('<div style="background:#12291a;border-left:3px solid #16a34a;color:#86efac;font-size:12px;padding:8px 10px;border-radius:6px;margin-bottom:8px;">\u2705 Note'+(a.decidedBy?(' from '+a.decidedBy):'')+': '+a.approveNote+'</div>'):'')+
             '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;"><button class="_pcSubY" style="padding:11px;border-radius:8px;border:none;background:#16a34a;color:#fff;font-weight:800;font-size:13px;cursor:pointer;">\u2713 Approve</button><button class="_pcSubN" style="padding:11px;border-radius:8px;border:1px solid #7f1d1d;background:transparent;color:#fca5a5;font-weight:700;font-size:13px;cursor:pointer;">\u2715 Deny</button></div>'+
@@ -188692,7 +188695,7 @@ function rowSub(a, mine, now){
     pid: s(a.pid), job: jobLine(p, a.jobName), pm: s(a.pmName) || s(p && p.pm), step: 'pm', waits: 'PM ' + ((s(a.pmName) || s(p && p.pm)) ? (s(a.pmName) || s(p && p.pm)) + ' ' : '') + 'or the office',   /* patch APOFFICE */ since: t, clock: '', amount: num(a.amt || a.amount), mine: mine,
     escalated: false, chain: (function(){ var v = null; try { v = W._gcJobMatchUI ? W._gcJobMatchUI.state(a) : null; } catch (e) {} var j = !v ? '' : v.state === 'conflict' && v.unset ? '❓ Pick the job — ' + v.why : v.state === 'none' && v.was ? '❓ Pick the job' + (v.noJobAt ? ' — No job at ' + v.noJobAt + ': pick a job or create one' : '') + ' · the CRM had guessed ' + s(v.was.line || v.was.name) + ' — taken off' : v.state === 'conflict' ? '⚠ Job doesn\'t match the invoice ' + (/PO/.test(v.label) ? 'PO' : 'address') + ' — pick the job (' + v.why + ')' : v.state === 'none' ? '❓ Needs a job' + (v.noJobAt ? ' — No job at ' + v.noJobAt + ': pick a job or create one' : v.found ? ' (' + v.found + ')' : '') : v.label;   /* patch JOBMATCH */
       return [j, a.kickedBackToPm ? '↩ sent back by ' + s(a.deniedBy) : '', (function(){ try { return W._gcSubInvJob ? W._gcSubInvJob.note(a) : ''; } catch (e) { return ''; } })()].filter(Boolean).join(' · '); })(),   /* patch SUBINVJOB */
-    approve: (mine || adminLike()) && !(W._gcJobMatchUI && W._gcJobMatchUI.block(id)) ? { l: '✅ Approve', mode: (typeof W._gcSubPayBlocked === 'function' && W._gcSubPayBlocked(id)) ? undefined : 'defer', f: function(){ return call('_gcPmDecideSub', id, true, ''); } } : null, jobPick: s(a.pid) && !(W._gcJobMatchUI && W._gcJobMatchUI.block(id)) ? '' : 'sub',   /* patch PAYFAST: a stopped one opens the pay-check window at once */
+    approve: (mine || adminLike()) && !(W._gcJobMatchUI && W._gcJobMatchUI.block(id)) && !(W._gcSubOnce && W._gcSubOnce.open(id)) /* patch SUBONCE */ ? { l: '✅ Approve', mode: (typeof W._gcSubPayBlocked === 'function' && W._gcSubPayBlocked(id)) ? undefined : 'defer', f: function(){ return call('_gcPmDecideSub', id, true, ''); } } : null, jobPick: s(a.pid) && !(W._gcJobMatchUI && W._gcJobMatchUI.block(id)) ? '' : 'sub',   /* patch PAYFAST: a stopped one opens the pay-check window at once */
     open: { l: 'Open / Edit', f: function(){ panelAt('[data-sub="' + cssq(id) + '"]'); } }, edit: { l: '✏️ Open sub invoice', form: 'sub' },
     doc: { l: '📄 Sub invoice', f: function(){ if (!call('_gcViewSubPDF', id, s(a.pid))) panelAt('[data-sub="' + cssq(id) + '"]'); } } };
 }
@@ -190187,6 +190190,7 @@ function rowHtml(r, now, where){
     + apxNotesHtml(r)   /* patch APXNOTE */
     + (W._gcPayOverRow ? W._gcPayOverRow(r) : '')   /* patch PAYOVER: Pays … · 📅 Pay date (Admin / Office) */
     + (r.mine && !DONE[r.key] ? jobPickHtml(r) : '')
+    + (r.src === 'sub' && W._gcSubOnce && !PEND[r.key] && !DONE[r.key] ? W._gcSubOnce.card(r.id) : '')   /* patch SUBONCE */
     + '<div class="apx-m"><span class="apx-w ' + esc(r.step) + '">Waits on: ' + esc(r.mine ? 'you' + (r.step !== 'me' && r.waits ? ' (' + r.waits + ')' : '') : r.waits) + '</span>'
     + (age(r, now) ? '<span>⏱ ' + esc(age(r, now)) + '</span>' : '')
     + (r.clock ? '<span class="apx-clock">→ ' + esc(r.clock) + '</span>' : '')
@@ -356186,7 +356190,8 @@ W._gcTidy = { off: off, had: function(id){ return !!IDS[id]; }, pages: function(
      press(o, go)   the button: asks how much is due for this part (never more than what is left), then go(addBill, words); go(null, words) = only complete
      undo(o)        a completed item opened again: the bill this button made is void while nobody has approved it, so the amount is free again
      match(bill)    the sub's own bill (portal, e-mail) that is plainly the one this button made goes on it; anything else stays its own bill and a person is asked
-     questions() / answer(id, ids)   "Same bill or another one?" in ✅ Approvals; ids = the bills it is the same as, none = another bill
+     card(id)       the question on the new bill's own card in ✅ Approvals: "Is this the bill for Drywall hang ($2,250)?" Yes / No, for whoever decides that bill
+     answer(id, ids) / takeBack(id)   ids = the bills it is the same as, none = another bill; takeBack = Undo
      prefill(pid, name)   the sub invoice form: what is left of the bid
      can(job)       admins, the office and a PM on his own job; everybody else only marks complete and sees no amount. By role only; no timers, no cloud calls.
    This text is word for word in tools/subonce.js and index.html. */
@@ -356237,9 +356242,15 @@ function made(b){ return low(b.type) === 'sub' && s(b.schedId) !== ''; }
 function live(b){ return core() ? core().sub.live(b) : !/void|denied|rejected|cancel/.test(low(b.status)); }
 function decided(b){ var q = queue().filter(function(a){ return s(a.invId || a.id) === s(b.id); })[0];
   return b._pmApproved === true || b.approved === true || b.paid === true || num(b.amountPaid) > 0 || arr(b.payments).length > 0 || !/^(|received|draft|new|pending|pending_pm)$/.test(low(b.status)) || !!(q && !/^(|pending|pending_pm|needs_office_match)$/.test(low(q.status))); }
-function ofItem(it){ return invs().filter(function(b){ return s(b.schedId) === s(it.id) && made(b) && live(b); })[0] || null; }
+/* is this the bill of that item? (one bill of the sub can stand for several items) */
+function forItem(b, id){ return s(b.schedId) === id || Array.isArray(b.soItems) && b.soItems.map(s).indexOf(id) > -1; }
+function ofItem(it){ return invs().filter(function(b){ return made(b) && live(b) && forItem(b, s(it.id)); })[0] || null; }
+function billOf(id){ return invs().filter(function(b){ return s(b.id) === s(id); })[0] || null; }
+function rowOf(id){ return queue().filter(function(a){ return s(a.invId || a.id) === s(id); })[0] || null; }
+function newId(base){ var used = {}, id = base, n = 1; invs().forEach(function(b){ used[s(b.id)] = 1; }); gone().forEach(function(x){ used[s(x)] = 1; }); queue().forEach(function(a){ used[s(a.invId || a.id)] = 1; });   /* a void one is remembered there also while the list is catching up */ while (used[id]) id = base + '-' + (++n); return id; }
 function setInvs(f){
-  if (typeof W._setInvoices === 'function') W._setInvoices(function(l){ return f(Array.isArray(l) ? l : []); });
+  try { W.__GC_MANUAL_SAVE__ = true; if (W._gcManualNow) W._gcManualNow('sub bill'); setTimeout(function(){ W.__GC_MANUAL_SAVE__ = false; }, 2000); } catch (e) {}   /* a person's own save, like the other money buttons: on this device and in the cloud at once, so an older copy does not bring the old list back */
+  if (typeof W._setInvoices === 'function') W._setInvoices(function(l){ var n = f(Array.isArray(l) ? l : []); try { if (W.idbSet) W.idbSet('invs', n); } catch (e) {} try { if (W._supaUpsert) W._supaUpsert('invs', n); } catch (e) {} return n; });
   show(f);
 }
 /* this page's own copy at once, so the next press already counts it */
@@ -356259,8 +356270,7 @@ function words(L, m, title){
     (m.items || m.days ? 'How much is due for this part?' : 'This is their last item on the schedule. How much is due?');
 }
 function billFor(o, L, amt){
-  var it = o.item, p = o.job, base = 'INVSCH-' + s(it.id), used = {}, id = base, n = 1, K = core().sub;
-  invs().forEach(function(b){ used[s(b.id)] = 1; }); gone().forEach(function(x){ used[s(x)] = 1; }); while (used[id]) id = base + '-' + (++n);
+  var it = o.item, p = o.job, id = newId('INVSCH-' + s(it.id)), K = core().sub;
   var rec = arr(crm().subs).concat(arr(crm().vendors)).filter(function(r){ return L.who.ids[s(r.id)]; }).sort(function(a, b){ return (/^SBP/.test(s(a.id)) ? 1 : 0) - (/^SBP/.test(s(b.id)) ? 1 : 0); })[0];
   var row = arr(p.subs).filter(function(r){ return K.is(L.who, r); })[0] || {};
   return { id: id, pid: p.id, type: 'sub', sub: s(rec && rec.name) || s(row.name) || o.sub, subId: s(rec && rec.id) || s(row.subId), po: s(p.autoPO), amt: r2(amt), desc: s(it.title) + ' — ' + s(p.name) + ' — from schedule',
@@ -356276,7 +356286,10 @@ var CSS = '#gc-subonce{position:fixed;inset:0;z-index:2147483000;background:rgba
   '#gc-subonce .so-t{display:flex;align-items:flex-start;gap:8px;font-weight:700;font-size:17px}#gc-subonce .so-t span{flex:1;overflow-wrap:anywhere}#gc-subonce .so-x{border:0;background:none;color:#4b5563;font-size:18px;min-width:44px;min-height:44px;margin:-10px -10px 0 0;cursor:pointer}' +
   '#gc-subonce p{margin:6px 0 14px;overflow-wrap:anywhere}#gc-subonce .so-b{display:block;width:100%;min-height:46px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#111827;font:600 15px system-ui,-apple-system,sans-serif;padding:8px 12px;cursor:pointer;margin:0 0 10px}' +
   '#gc-subonce .so-g{background:#15803d;border-color:#15803d;color:#fff}#gc-subonce .so-r{display:flex;gap:8px;margin:0 0 10px}#gc-subonce .so-r label{flex:1;position:relative;min-width:0}#gc-subonce .so-r label i{position:absolute;left:12px;top:12px;font-style:normal;color:#4b5563}' +
-  '#gc-subonce .so-r input{width:100%;box-sizing:border-box;min-height:46px;border:1px solid #cbd5e1;border-radius:10px;padding:8px 10px 8px 26px;font-size:16px;color:#111827;background:#fff}#gc-subonce .so-r .so-b{width:auto;margin:0}#gc-subonce .so-m{color:#b45309;font-weight:600;min-height:0}#gc-subonce .so-m:not(:empty){margin:0 0 10px}#gc-subonce .so-b small{display:block;font-weight:400;font-size:13px;color:#4b5563;margin-top:2px}#gc-subonce .so-n{color:#4b5563;font-size:13px;margin:0}';
+  '#gc-subonce .so-r input{width:100%;box-sizing:border-box;min-height:46px;border:1px solid #cbd5e1;border-radius:10px;padding:8px 10px 8px 26px;font-size:16px;color:#111827;background:#fff}#gc-subonce .so-r .so-b{width:auto;margin:0}#gc-subonce .so-m{color:#b45309;font-weight:600;min-height:0}#gc-subonce .so-m:not(:empty){margin:0 0 10px}#gc-subonce .so-n{color:#4b5563;font-size:13px;margin:0}' +
+  '.so-q{background:#fffbeb;border:1px solid #f59e0b;border-radius:10px;padding:10px 12px;margin:8px 0;color:#111827;font:14px/1.4 system-ui,-apple-system,sans-serif;overflow-wrap:anywhere}.so-q b{display:block}.so-q small{display:block;font-size:13px;color:#4b5563}.so-q>div:not(:empty){display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.so-q .so-qm{color:#b45309;font-weight:600}.so-q .so-qo{display:block;color:#b45309;font-weight:600;margin-top:6px}' +
+  '.so-q .so-qb{min-height:44px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#111827;font:600 14px system-ui,-apple-system,sans-serif;padding:8px 14px;cursor:pointer;text-align:left}.so-q .so-qg{background:#15803d;border-color:#15803d;color:#fff}' +
+  '.so-toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483001;background:#166534;color:#fff;border-radius:10px;padding:10px 14px;font:600 14px system-ui,-apple-system,sans-serif;width:max-content;max-width:90vw;box-sizing:border-box;display:flex;gap:10px;align-items:center}.so-toast button{flex:none;width:auto;min-height:40px;border:0;border-radius:8px;background:#fff;color:#14532d;font:700 14px system-ui,-apple-system,sans-serif;padding:6px 12px;white-space:nowrap;cursor:pointer}';
 function css(){ if (!D.getElementById('gc-subonce-css')) { var st = D.createElement('style'); st.id = 'gc-subonce-css'; st.textContent = CSS; D.head.appendChild(st); } }
 function ask(o, L, go){
   if (D.getElementById('gc-subonce')) return;
@@ -356322,92 +356335,160 @@ function undo(o){
   if (b.ownBill || decided(b)) return o.say(t + ' is open again. The bill of ' + usd(b.amt) + ' stays: ' + (b.ownBill ? 'it is the sub’s own bill' : 'it is already approved') + '. Void it in Invoices if it is wrong');
   voidOne([s(b.id)], 'The schedule item was opened again', at, who); o.say(t + ' is open again. Its bill of ' + usd(b.amt) + ' is void');
 }
+/* a person's decision, field by field, in the CRM's own list of decisions: an older copy (this screen's, or another computer's) does not turn it back */
+function said(b, y){
+  if (typeof W._gcDecide !== 'function') return; var f = {}, n = 0; Object.keys(y).forEach(function(k){ if (k !== 'updatedAt' && JSON.stringify(b[k]) !== JSON.stringify(y[k])) { f[k] = y[k]; n++; } });
+  if (n) try { W._gcDecide('invs', s(b.id), f, { what: 'sub bill' }); } catch (e) {}
+}
 function voidOne(ids, why, at, who){
-  setInvs(function(l){ return l.map(function(x){ return x && ids.indexOf(s(x.id)) > -1 ? Object.assign({}, x, { status: 'void', voidedAt: at, voidedBy: who, voidReason: why, updatedAt: at }) : x; }); });
+  var f = function(x){ return Object.assign({}, x, { status: 'void', voidedAt: at, voidedBy: who, voidReason: why, updatedAt: at }, x.approved ? { approved: false } : {}, x._pmApproved ? { _pmApproved: false } : {}); };   /* who approved it, and when, stays on it */
+  ids.forEach(function(id){ var b = billOf(id); if (b) said(b, f(b)); });
+  setInvs(function(l){ return l.map(function(x){ return x && ids.indexOf(s(x.id)) > -1 ? f(x) : x; }); });
   var q = queue(), hit = {}; q = q.map(function(a){ if (ids.indexOf(s(a.invId || a.id)) < 0) return a; hit[s(a.invId || a.id)] = 1; return Object.assign({}, a, { status: 'void', decidedBy: who, matchedAt: Date.now(), updatedAt: at }); });
   ids.forEach(function(id){ if (!hit[id]) { var b = invs().filter(function(x){ return s(x.id) === id; })[0] || {}; q.unshift({ invId: id, pid: s(b.pid), sub: s(b.sub), amt: num(b.amt), desc: s(b.desc), status: 'void', createdAt: Date.now(), updatedAt: at }); } });   /* so it is not asked about later */
   saveQueue(q);
 }
-/* the sub's own bill comes in. It goes on the bill this button made by itself only in the plain case: that bill is not decided, the amount is the same, and every
-   other part of theirs on the schedule has its bill. Everything else: both bills stay as they are and a person is asked in ✅ Approvals (questions / answer).
-   No amount is changed and nothing is void by itself, and bills from before this button knew its item are never touched. */
+/* the sub's own bill comes in. It goes on the bill this button made by itself only when all of this is so: ours is not approved, paid or void; the amount is the same
+   to the cent (or all of theirs that wait are together exactly that much); and no other waiting bill and no item finished without a bill could be meant instead.
+   Everything else: both bills stay as they are and a person is asked on the new bill's card (card / answer). No amount is changed and nothing is void by itself,
+   and bills from before this button knew its item are never touched. */
 var PAPER = ['invNum', 'invDate', 'date', 'dueDate', 'terms', 'lines', 'subtotal', 'tax', 'fileName', 'fileData', 'fileLink', 'mailId', 'fromEmail', 'forwardedBy', 'madeIn', 'numbered', 'note', 'scopeId', 'payDate', 'payDateAuto', 'payDateRule', 'retainagePct', 'retainage', 'netPayable'];
-var PAPER2 = ['invNum', 'invDate', 'fileName', 'fileData', 'fileLink', 'mailId', 'fromEmail', 'forwardedBy', 'note', 'scopeId'];   /* on a bill that is already approved: its money and its pay date stay */
+var PAPER2 = ['invNum', 'invDate', 'fileName', 'fileData', 'fileLink', 'mailId', 'fromEmail', 'forwardedBy', 'note', 'scopeId'];   /* on a paid bill, or one paper for several bills: their money stays their own */
 function free(b){ return made(b) && !b.ownBill && live(b); }
+function sumOf(l){ return r2(l.reduce(function(t, b){ return t + r2(b.amt); }, 0)); }
 function same(a, b){ return Math.abs(r2(a) - r2(b)) < 0.005; }
 function no(v){ return low(v).replace(/[^a-z0-9]/g, '').replace(/^0+/, ''); }
 function paperOn(b, iv, keys, at){
   if (b.ownBill && s(b.ownBill.id) === s(iv.id)) return b;
-  var up = { ownBill: { id: s(iv.id), from: s(iv.source), at: at }, updatedAt: at }; keys.forEach(function(k){ if (iv[k] != null && iv[k] !== '' && !(Array.isArray(iv[k]) && !iv[k].length)) up[k] = iv[k]; });
+  var up = { updatedAt: at }, was = {}; keys.forEach(function(k){ if (iv[k] != null && iv[k] !== '' && !(Array.isArray(iv[k]) && !iv[k].length)) up[k] = iv[k]; });
   if (arr(iv.files).length) up.files = arr(b.files).concat(arr(iv.files));
-  up.desc = s(b.desc).replace(/ — from schedule$/, '') + ' — sub’s bill' + (s(iv.invNum) ? ' #' + s(iv.invNum) : ''); return Object.assign({}, b, up);
+  up.desc = s(b.desc).replace(/ — from schedule$/, '') + ' — sub’s bill' + (s(iv.invNum) ? ' #' + s(iv.invNum) : '');
+  Object.keys(up).forEach(function(k){ was[k] = b[k] === undefined ? null : b[k]; }); up.ownBill = { id: s(iv.id), from: s(iv.source), at: at, was: was }; return Object.assign({}, b, up);
 }
-/* does every part of this sub's work on the job have its bill? (not known = no) */
-function allBilled(p, w, hit){
-  var parts = {}, has = {}, seen = false, K = core().sub; invs().forEach(function(b){ if (made(b) && live(b)) has[s(b.schedId)] = 1; });
-  arr(crm().schedule).forEach(function(x){ if (s(x.id) === s(hit.schedId)) seen = true; if (pidOf(x) !== s(p.id) || x.deleted || x.archived || x._gcDerived || !(s(x.vendor) || s(x.subId)) || !K.is(w, { subId: x.subId, vendor: x.vendor })) return; var g = s(x.groupId) || s(x.id); parts[g] = parts[g] || !!has[s(x.id)]; });
-  return seen && Object.keys(parts).every(function(g){ return parts[g]; });
+/* an item of this sub that is finished with no bill of its own? (the schedule is not there = not known = yes) */
+function unbilledDone(p, w, hits){
+  var done = {}, has = {}, seen = {}, K = core().sub, bills = invs().filter(function(b){ return made(b) && live(b); });
+  arr(crm().schedule).forEach(function(x){ var id = s(x.id), g = s(x.groupId) || id; seen[id] = 1; if (pidOf(x) !== s(p.id) || x.deleted || x.archived || x._gcDerived || !(s(x.vendor) || s(x.subId)) || !K.is(w, { subId: x.subId, vendor: x.vendor })) return;
+    if (x.completed) done[g] = 1; if (bills.some(function(b){ return forItem(b, id); })) has[g] = 1; });
+  return hits.some(function(b){ return !seen[s(b.schedId)]; }) || Object.keys(done).some(function(g){ return !has[g]; });
 }
+/* "another bill" is kept in notDup, the CRM's own "not the same" list */
+function apart(a, b){ return Array.isArray(a.notDup) && a.notDup.map(s).indexOf(s(b.id)) > -1 || Array.isArray(b.notDup) && b.notDup.map(s).indexOf(s(a.id)) > -1; }
 function match(iv){
   try {
     var p = jobOf(iv && iv.pid), amt = r2(iv && iv.amt), list = invs(), n = no(iv && iv.invNum); if (!p || !core() || !(amt > 0) || low(iv.type) !== 'sub') return null;
     var had = list.filter(function(b){ return b.ownBill && s(b.ownBill.id) === s(iv.id); })[0]; if (had) return had;
     if (list.some(function(b){ return s(b.id) === s(iv.id); })) return null;
-    var w = left(p, { subId: iv.subId, name: iv.sub }).who, mine = list.filter(function(b){ return pidOf(b) === s(p.id) && low(b.type) === 'sub' && live(b) && core().sub.is(w, b); }), eq = mine.filter(function(b){ return free(b) && same(b.amt, amt); }), hit = eq[0];
-    if (!hit || eq.some(decided) || (n && mine.some(function(b){ return no(b.invNum || b.invNo) === n; })) || !allBilled(p, w, hit)) return null;
-    var at = now(), up = paperOn(hit, iv, PAPER, at);
-    setInvs(function(l){ return l.map(function(x){ return x && s(x.id) === s(hit.id) ? paperOn(x, iv, PAPER, at) : x; }); });
-    saveQueue(queue().map(function(a){ return s(a.invId || a.id) === s(hit.id) ? Object.assign({}, a, { desc: up.desc, updatedAt: up.updatedAt }) : a; }));
-    return up;
+    var w = left(p, { subId: iv.subId, name: iv.sub }).who, mine = list.filter(function(b){ return pidOf(b) === s(p.id) && low(b.type) === 'sub' && live(b) && core().sub.is(w, b); }), hits = mine.filter(function(b){ return free(b) && !decided(b); });
+    if (!hits.length || !same(sumOf(hits), amt) || (n && mine.some(function(b){ return no(b.invNum || b.invNo) === n; }))) return null;
+    /* another one that could be meant: it waits too, or it is ours, approved, the same amount and has no paper yet */
+    if (mine.some(function(b){ return hits.indexOf(b) < 0 && !b.ownBill && (free(b) ? same(b.amt, amt) : !decided(b) && !hits.every(function(h){ return apart(b, h); })); }) || unbilledDone(p, w, hits)) return null;
+    var at = now(), ids = hits.map(function(b){ return s(b.id); }), keys = hits.length > 1 ? PAPER2.concat(['date', 'dueDate', 'terms', 'payDate', 'payDateAuto', 'payDateRule']) : PAPER, desc = {};
+    hits.forEach(function(b){ desc[s(b.id)] = paperOn(b, iv, keys, at).desc; });
+    setInvs(function(l){ return l.map(function(x){ return x && ids.indexOf(s(x.id)) > -1 ? paperOn(x, iv, keys, at) : x; }); });
+    saveQueue(queue().map(function(a){ var d = desc[s(a.invId || a.id)]; return d ? Object.assign({}, a, { desc: d, updatedAt: at }) : a; }));
+    return billOf(ids[0]);
   } catch (e) { try { console.warn('[GC SUBONCE]', e && e.message || e); } catch (x) {} return null; }
 }
-/* "is this the same bill?": a sub's bill that came in after the button's bill for that sub on that job, and nobody answered yet. "Another bill" is kept in notDup, the CRM's own "not the same" list */
-function apart(a, b){ return Array.isArray(a.notDup) && a.notDup.map(s).indexOf(s(b.id)) > -1 || Array.isArray(b.notDup) && b.notDup.map(s).indexOf(s(a.id)) > -1; }
-function questions(){
-  try {
-    var ours = invs().filter(free), jobs = {}, out = []; if (!ours.length || !core()) return out; ours.forEach(function(b){ (jobs[pidOf(b)] = jobs[pidOf(b)] || []).push(b); });
-    invs().forEach(function(o){
-      var l = jobs[pidOf(o)]; if (!l || low(o.type) !== 'sub' || s(o.schedId) || o.ownBill || !(num(o.amt) > 0) || !live(o)) return;
-      var p = jobOf(pidOf(o)); if (!p || can(p) !== true) return; if (!l.d) l.d = data(p);
-      var w = core().sub.who(l.d, { subId: s(o.subId), name: s(o.sub || o.vendor) }), c = l.filter(function(b){ return core().sub.is(w, b) && !apart(o, b); });
-      if (c.length) out.push({ own: o, cands: c, job: p, all: c.length > 1 && same(c.reduce(function(t, b){ return t + r2(b.amt); }, 0), o.amt) }); });
-    return out;
-  } catch (e) { return []; }
+/* who is asked: whoever decides that bill today (its PM in ✅ Approvals; no PM: admins and the office). Nobody who may not see money. */
+function asks(o, p){
+  var c = can(p); if (c === true || c === 'wait') return c === true;
+  try { var a = rowOf(o.id); return !!(a && s(a.pmName) && s(a.pmName) === meName() && W._gcSeesMoney.yes() && !(W._gcNoCustMoney && W._gcNoCustMoney())); } catch (e) { return false; }
 }
+/* the open question of one bill: a sub's bill that came in after the button's bill for that sub on that job, and nobody answered yet */
+function qOf(o, seen){
+  if (!core() || low(o.type) !== 'sub' || s(o.schedId) || !(num(o.amt) > 0) || !live(o)) return null;
+  var pid = pidOf(o), ours = invs().filter(function(b){ return pidOf(b) === pid && free(b); }), p = ours.length ? jobOf(pid) : null; if (!p || !asks(o, p)) return null;
+  var d = seen && seen[pid] || data(p); if (seen) seen[pid] = d;
+  var w = core().sub.who(d, { subId: s(o.subId), name: s(o.sub || o.vendor) }), c = ours.filter(function(b){ return core().sub.is(w, b) && !apart(o, b); });
+  return c.length ? { own: o, cands: c, job: p, all: c.length > 1 && same(sumOf(c), o.amt) } : null;
+}
+function questions(){ try { var seen = {}; return invs().map(function(o){ return qOf(o, seen); }).filter(Boolean); } catch (e) { return []; } }
+function open(id){ try { var o = billOf(id); return !!(o && qOf(o)); } catch (e) { return false; } }
 function title2(b){ return s(b.desc).split(' — ')[0] || 'the schedule'; }
+/* has money left for this bill? (paid, part paid, or its check is written) */
+function checks(){ try { return arr(JSON.parse(W.localStorage.getItem('gc_check_queue') || '[]')); } catch (e) { return []; } }
+function moved(b){ return b.paid === true || /paid|partial/.test(low(b.status)) && !/unpaid/.test(low(b.status)) || num(b.amountPaid) > 0 || arr(b.payments).some(function(x){ return !/void/.test(low(x.status)); }) || checks().some(function(c){ return s(c.subInvId) === s(b.id) && !/^(|entered|void|voided)$/.test(low(c.status)); }); }
+/* a person said this bill is not one of its own: void with the note, its drafted check and its cost line too */
+function drop(ids, why, at, who){
+  voidOne(ids, why, at, who); var on = function(x){ return ids.indexOf(s(x && x.subInvId)) > -1; };
+  if (checks().some(function(c){ return on(c) && low(c.status) === 'entered'; })) try { W.localStorage.setItem('gc_check_queue', JSON.stringify(checks().map(function(c){ return on(c) && low(c.status) === 'entered' ? Object.assign({}, c, { status: 'voided', voidNote: why, updatedAt: at }) : c; }))); } catch (e) {}
+  if (typeof W._setExpenses === 'function' && arr(crm().expenses).some(on)) W._setExpenses(function(l){ return (Array.isArray(l) ? l : []).map(function(e){ return e && on(e) ? Object.assign({}, e, { status: 'void', voidReason: why, updatedAt: at }) : e; }); });
+}
+function put(id, f){ var b = billOf(id); if (b) said(b, f(b)); setInvs(function(l){ return l.map(function(x){ return x && s(x.id) === s(id) ? f(x) : x; }); }); }
 function answer(ownId, ids){
-  var q = questions().filter(function(x){ return s(x.own.id) === s(ownId); })[0], at = now(), who = meName(), why = 'The same bill as the sub’s own'; if (!q) return { ok: true, say: 'Already answered' };
-  var o = q.own, set = q.cands.filter(function(b){ return ids.indexOf(s(b.id)) > -1; }), put = function(id, f){ setInvs(function(l){ return l.map(function(x){ return x && s(x.id) === id ? f(x) : x; }); }); };
-  if (!ids.length) { put(s(o.id), function(x){ return Object.assign({}, x, { notDup: (Array.isArray(x.notDup) ? x.notDup : []).concat(q.cands.map(function(b){ return s(b.id); })).filter(function(v, i, l){ return l.indexOf(v) === i; }), updatedAt: at }); }); return { ok: true, say: 'Both bills stay' }; }
-  if (!set.length) return { ok: false, say: 'These bills just changed. Look again.' };
-  var sum = r2(set.reduce(function(t, b){ return t + r2(b.amt); }, 0)), all = set.map(function(b){ return s(b.id); });
-  if (!set.some(decided)) {   /* the sub's own bill counts */
-    voidOne(all, why, at, who); put(s(o.id), function(x){ return Object.assign({}, x, { schedId: s(set[0].schedId), ownBill: { id: s(o.id), from: s(o.source), at: at }, updatedAt: at }); });
-    return { ok: true, say: 'One bill now: ' + usd(o.amt) };
+  var o = billOf(ownId), q = o && qOf(o), at = now(), who = meName(); if (!q) return { ok: true, say: 'Already answered' };
+  if (!ids.length) { var c = q.cands.map(function(b){ return s(b.id); }); put(ownId, function(x){ return Object.assign({}, x, { notDup: (Array.isArray(x.notDup) ? x.notDup : []).concat(c), soSaid: { no: c, by: who, at: at }, updatedAt: at }); }); return { ok: true, undo: true, say: 'Both bills stay' }; }
+  var set = q.cands.filter(function(b){ return ids.indexOf(s(b.id)) > -1; }), all = set.map(function(b){ return s(b.id); }), sum = sumOf(set), more = r2(num(o.amt) - sum), names = set.map(title2).join(', ');
+  if (set.length !== ids.length) return { ok: false, say: 'These bills just changed. Look again.' };
+  if (!set.some(moved)) {   /* the sub's own amount and paper count */
+    drop(all, 'The same bill as the sub’s own' + (s(o.invNum) ? ' #' + s(o.invNum) : ''), at, who);
+    put(ownId, function(x){ return Object.assign({}, x, { schedId: s(set[0].schedId), soItems: set.map(function(b){ return s(b.schedId); }), ownBill: { id: s(o.ownBill && o.ownBill.id) || s(o.id), from: s(o.source), at: at }, soSaid: { yes: all, was: set.map(slim), names: names, sum: sum, by: who, at: at }, updatedAt: at }); });
+    return { ok: true, undo: true, say: 'One bill now: ' + usd(o.amt) };
   }
-  if (decided(o)) return { ok: false, say: 'Both are already approved or paid. Void the extra one in Invoices.' };
-  all.forEach(function(id){ put(id, function(x){ return paperOn(x, o, PAPER2, at); }); }); voidOne([s(o.id)], why, at, who);
-  if (typeof W._setExpenses === 'function' && arr(crm().expenses).some(function(e){ return s(e.subInvId) === s(o.id); })) W._setExpenses(function(l){ return (Array.isArray(l) ? l : []).map(function(e){ return e && s(e.subInvId) === s(o.id) ? Object.assign({}, e, { status: 'void', voidReason: why, updatedAt: at }) : e; }); });
-  return { ok: true, say: 'One bill now: ' + usd(sum) + ' stays' + (same(sum, o.amt) ? '' : '. The sub’s paper says ' + usd(o.amt)) };
+  if (moved(o)) return { ok: false, say: 'Both are already paid. Look at them in Invoices.' };
+  if (more > 0.004) return { ok: false, say: 'We already paid ' + usd(sum) + ' for this. This bill is ' + usd(more) + ' more. Press No and change it to ' + usd(more) + ', so that is still owed.' };
+  all.forEach(function(id){ put(id, function(x){ return paperOn(x, o, PAPER2, at); }); }); drop([s(o.id)], 'The same bill as ' + names + ', already paid', at, who);
+  put(ownId, function(x){ return Object.assign({}, x, { soSaid: { on: all, by: who, at: at }, updatedAt: at }); });
+  return { ok: true, undo: true, say: 'One bill now: ' + usd(sum) + ' stays, it is already paid' + (same(sum, o.amt) ? '' : '. The sub’s paper says ' + usd(o.amt)) };
 }
-function toast(t){ try { if (typeof W._gcToast === 'function') return W._gcToast(t); } catch (e) {} var e = D.createElement('div'); e.setAttribute('role', 'status'); e.textContent = t; e.style.cssText = 'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:2147483001;background:#166534;color:#fff;border-radius:10px;padding:12px 16px;font:600 14px system-ui,sans-serif;max-width:90vw'; D.body.appendChild(e); setTimeout(function(){ e.remove(); }, 6000); }
-function askSame(ownId){
-  var q = questions().filter(function(x){ return s(x.own.id) === s(ownId); })[0]; if (!q || D.getElementById('gc-subonce')) return; css();
-  var o = q.own, el = D.createElement('div'), n = q.cands.length, amt = usd(o.amt); el.id = 'gc-subonce'; el.setAttribute('data-gc-keep', '1');
-  var row = function(ids, t, l){ var fix = l.some(decided), sum = r2(l.reduce(function(x, b){ return x + r2(b.amt); }, 0)); return '<button type="button" class="so-b" data-so-same="' + esc(ids.join('|')) + '">Same: ' + esc(t) + ' ' + usd(sum) + '<small>' + (fix ? 'Already approved: ' + usd(sum) + ' stays' + (same(sum, o.amt) ? '' : ', not ' + amt) : amt + ' from the sub counts, ours is void') + '</small></button>'; };
-  el.innerHTML = '<div class="so-c" role="dialog" aria-modal="true" aria-label="Same bill or another one"><div class="so-t"><span>🧾 Same bill or another one?</span><button type="button" class="so-x" data-so-same="x" aria-label="Close">✕</button></div>' +
-    '<p>' + esc(s(o.sub || o.vendor)) + ' sent a bill of <b>' + amt + '</b>' + (s(o.invNum) ? ' (#' + esc(o.invNum) + ')' : '') + ' for ' + esc(q.job.name) + (s(o.desc) ? ': ' + esc(s(o.desc).slice(0, 120)) : '') + '. We already made ' + (n === 1 ? 'a bill' : n + ' bills') + ' for them from the schedule.</p>' +
-    (q.all ? row(q.cands.map(function(b){ return s(b.id); }), 'all of them together', q.cands) : '') + q.cands.map(function(b){ return row([s(b.id)], '“' + title2(b) + '”', [b]); }).join('') +
-    '<button type="button" class="so-b" data-so-same="">Another bill: keep both<small>Both count on the job</small></button><div class="so-m" data-so-msg role="status"></div></div>';
-  function close(){ el.remove(); D.removeEventListener('keydown', key, true); } function key(e){ if (e.key === 'Escape') { e.stopPropagation(); close(); } }
-  el.addEventListener('click', function(e){ if (e.target === el) return close(); var b = e.target.closest && e.target.closest('[data-so-same]'); if (!b) return; var v = b.getAttribute('data-so-same'); if (v === 'x') return close();
-    var r = answer(ownId, v ? v.split('|') : []); if (!r.ok) { el.querySelector('[data-so-msg]').textContent = r.say; return; } close(); toast(r.say); try { if (W._gcApprovalSetFresh) W._gcApprovalSetFresh(); } catch (x) {} });
-  D.addEventListener('keydown', key, true); D.body.appendChild(el);
+/* a void bill stays void (that is how the lists sync); its copy counts again and waits in ✅ Approvals. Its id is made from the void one: two computers make the same copy, and no id comes twice */
+function slim(b){ var x = Object.assign({}, b); ['files', '_files', 'soSaid', 'payHistory', 'history', 'statusHistory'].forEach(function(k){ delete x[k]; }); return x; }   /* kept with the answer: Undo must not depend on the void bill still being in the list */
+function again(id, more, at, was){
+  var b = billOf(id) || was; if (!b) return false; var x = Object.assign({}, b, { id: s(id) + 'u', status: 'received', copyOf: s(id), createdAt: at, updatedAt: at, notDup: (Array.isArray(b.notDup) ? b.notDup : []).concat(invs().filter(function(o){ return Array.isArray(o.notDup) && o.notDup.map(s).indexOf(s(id)) > -1; }).map(function(o){ return s(o.id); })) }, more);
+  ['voidedAt', 'voidedBy', 'voidReason', 'approved', 'approvedBy', 'approvedAt', '_pmApproved', '_pmDenied', '_pmDecidedBy', 'soSaid'].forEach(function(k){ delete x[k]; }); setInvs(function(l){ return l.some(function(y){ return y && s(y.id) === x.id; }) ? l : [x].concat(l); });
+  return true;
 }
-/* ✅ Approvals: one card for each question */
+function takeBack(ownId){
+  var o = billOf(ownId), d = o && o.soSaid, at = now(), lost = false; if (!d) return { ok: false, say: 'Nothing to undo' };
+  var clean = function(x, f){ x = Object.assign({}, x, { updatedAt: at, soSaid: null }); f(x); return x; };
+  if (d.no) put(ownId, function(x){ return clean(x, function(y){ y.notDup = (Array.isArray(y.notDup) ? y.notDup : []).filter(function(v){ return d.no.indexOf(s(v)) < 0; }); }); });
+  else if (d.yes) { put(ownId, function(x){ return clean(x, function(y){ y.schedId = ''; y.soItems = null; if (y.ownBill && s(y.ownBill.id) === s(y.id)) y.ownBill = null; }); }); d.yes.forEach(function(id){ if (!again(id, {}, at, arr(d.was).filter(function(b){ return s(b.id) === s(id); })[0])) lost = true; }); }
+  else if (d.on) { d.on.forEach(function(id){ put(id, function(x){ return x.ownBill && x.ownBill.was ? Object.assign({}, x, x.ownBill.was, { ownBill: null, updatedAt: at }) : x; }); }); put(ownId, function(x){ return clean(x, function(){}); }); again(ownId, { ownBill: { id: s(o.ownBill && o.ownBill.id) || s(ownId), from: s(o.source), at: at } }, at); }
+  return lost ? { ok: false, say: 'The other bill could not be found. Look in Invoices.' } : { ok: true, say: 'Undone. Both bills are there again' };
+}
+/* the lines on a bill's card in ✅ Approvals */
+function card(id){
+  try {
+    var o = billOf(id), p = o && jobOf(pidOf(o)); if (!p || !core() || !live(o) || !(s(o.schedId) || o.soSaid || invs().some(free)) || !asks(o, p)) return '';
+    var q = qOf(o), d = o.soSaid, h = '', L = left(p, { subId: o.subId, name: o.sub || o.vendor }), b = function(at, t, g){ return '<button type="button" class="so-qb' + (g ? ' so-qg' : '') + '" ' + at + '>' + esc(t) + '</button>'; };
+    var one = function(l){ return (l.length > 1 ? 'all of these together' : title2(l[0])) + ' (' + usd(sumOf(l)) + ')'; }, yes = function(l){ return 'data-so-yes="' + esc(l.map(function(x){ return s(x.id); }).join('|')) + '"'; }, st = function(l){ return l.some(moved) ? 'paid' : l.some(decided) ? 'approved' : ''; };
+    if (q && q.cands.length === 1) h = '<b>Is this the bill for ' + esc(one(q.cands)) + '?</b>' + (st(q.cands) ? '<small>That one is already ' + st(q.cands) + '.</small>' : '') + '<div>' + b(yes(q.cands), 'Yes', 1) + b('data-so-no="1"', 'No, it is another bill') + '</div>';
+    else if (q) h = '<b>Is this the bill for one of these?</b><div>' + (q.all ? [q.cands] : []).concat(q.cands.map(function(c){ return [c]; }), q.all ? [] : [q.cands]).map(function(l){ return b(yes(l), 'Yes, ' + one(l) + (st(l) ? ', already ' + st(l) : ''), 1); }).join('') + b('data-so-no="1"', 'No, it is another bill') + '</div>';
+    else if (d && (d.yes || d.no)) h = '<span>' + (d.yes ? 'This is the bill for ' + esc(d.names) + '. Ours (' + usd(d.sum) + ') is void.' : 'This is another bill. Both stay.') + '</span><div>' + b('data-so-undo="1"', '↩ Undo') + '</div>';
+    if (L && L.over > 0 && !decided(o)) h += '<span class="so-qo">⚠ With this, ' + esc(L.name) + ' is billed ' + usd(L.over) + ' more than the bid.</span>';
+    if (!h) return ''; css(); return '<div class="so-q" data-so-q="' + esc(id) + '">' + h + '<div class="so-qm" role="status"></div></div>';
+  } catch (e) { return ''; }
+}
+function toast(t, id){
+  if (id) [].slice.call(D.querySelectorAll('.so-toast [data-so-undo]')).forEach(function(b){ if (b.getAttribute('data-so-undo') === s(id)) b.closest('.so-toast').remove(); });
+  var e = D.createElement('div'); e.className = 'so-toast'; e.setAttribute('role', 'status'); e.setAttribute('data-gc-keep', '1'); e.innerHTML = '<span>' + esc(t) + '</span>' + (id ? '<button type="button" data-so-undo="' + esc(id) + '">↩ Undo</button>' : ''); css(); D.body.appendChild(e); setTimeout(function(){ e.remove(); }, id ? 15000 : 6000);
+}
+function click(ev){
+  var b = ev.target && ev.target.closest && ev.target.closest('[data-so-yes],[data-so-no],[data-so-undo]'); if (!b) return; ev.preventDefault(); ev.stopPropagation();
+  var box = b.closest('[data-so-q]'), id = box ? box.getAttribute('data-so-q') : b.getAttribute('data-so-undo'), r = b.hasAttribute('data-so-undo') ? takeBack(id) : answer(id, (b.getAttribute('data-so-yes') || '').split('|').filter(Boolean));
+  if (!r.ok && box) { box.querySelector('.so-qm').textContent = r.say; return; }
+  var t = b.closest('.so-toast'), dlg = b.closest('#gc-subonce'); if (t) t.remove(); if (dlg) dlg.remove(); toast(r.say, r.undo ? id : '');
+  var o = billOf(id), h = card(id); [].forEach.call(D.querySelectorAll('[data-so-q]'), function(x){ if (x.getAttribute('data-so-q') !== id) return; var c = x.closest('[data-sub]'); if (c && !(o && live(o))) c.remove(); else x.outerHTML = h; });
+  try { if (W._gcApprovalSetFresh) W._gcApprovalSetFresh(); if (W._gcAPX && W._gcAPX.draw) W._gcAPX.draw(); if (W.__GC_REFRESH_UI__) W.__GC_REFRESH_UI__(); } catch (e) {}
+}
+D.addEventListener('click', click, true);
+/* "✓ Approve" on the new bill waits for the answer (both would count and nobody had looked), and an old card of a void bill cannot bring it back */
+function guard(){
+  var f = W._gcPmDecideSub; if (typeof f !== 'function' || f.__gcSO) return;
+  var g = function(id, yes){ if (yes) { var o = billOf(id); if (o && !live(o) && /void/.test(low(o.status)) && (made(o) || o.soSaid)) { toast('This bill is void. Nothing was approved.'); return false; } if (open(id)) { toast('First say if this is the bill we already made. The question is on its card.'); return false; } } return f.apply(this, arguments); };
+  Object.keys(f).forEach(function(k){ g[k] = f[k]; }); g.__gcSO = true; W._gcPmDecideSub = g;
+}
+guard();
+/* a bill that was approved elsewhere has no card of its own any more: then the question is a line in ✅ Approvals */
+function askSame(id){
+  var o = billOf(id), h = card(id); if (!o || !h || D.getElementById('gc-subonce')) return; var el = D.createElement('div'); el.id = 'gc-subonce'; el.setAttribute('data-gc-keep', '1');
+  el.innerHTML = '<div class="so-c" role="dialog" aria-modal="true" aria-label="Which bill is this?"><div class="so-t"><span>🧾 ' + esc(s(o.sub || o.vendor)) + ' ' + usd(o.amt) + '</span><button type="button" class="so-x" data-so="x" aria-label="Close">✕</button></div><p>' + esc(s((jobOf(pidOf(o)) || {}).name)) + (s(o.desc) ? ': ' + esc(s(o.desc).slice(0, 120)) : '') + '</p>' + h + '</div>';
+  el.addEventListener('click', function(e){ if (e.target === el || e.target.closest && e.target.closest('[data-so="x"]')) el.remove(); }); D.body.appendChild(el);
+}
 (function(){
   var prev = W._gcHot1Approvals, w = function(){ var base = []; try { base = typeof prev === 'function' ? arr(prev.apply(this, arguments)) : []; } catch (e) {}
-    return base.concat(questions().map(function(q){ var o = q.own; return { id: 'subonce:' + s(o.id), title: '🧾 Same bill or another one? ' + s(o.sub || o.vendor) + ' ' + usd(o.amt), sub: s(q.job.name) + ' · from the schedule: ' + q.cands.map(function(b){ return title2(b) + ' ' + usd(b.amt); }).join(', '), at: s(o.createdAt || o.recvDate), urgency: 'soon', act: { l: 'Answer', f: function(){ askSame(s(o.id)); } } }; })); };
+    return base.concat(questions().filter(function(q){ return decided(q.own); }).map(function(q){ var o = q.own; return { id: 'subonce:' + s(o.id), title: '🧾 Is this a bill we already have? ' + s(o.sub || o.vendor) + ' ' + usd(o.amt), sub: s(q.job.name) + ' · from the schedule: ' + q.cands.map(function(b){ return title2(b) + ' ' + usd(b.amt); }).join(', '), at: s(o.createdAt || o.recvDate), urgency: 'soon', act: { l: 'Answer', f: function(){ askSame(s(o.id)); } } }; })); };
   if (prev) Object.keys(prev).forEach(function(k){ w[k] = prev[k]; }); W._gcHot1Approvals = w;
 })();
 /* "It is new" was pressed on a possible double: not asked again */
@@ -356418,7 +356499,7 @@ function focus(pid, name){ F = pid ? { pid: s(pid), name: s(name) } : null; }
 function only(l){ if (!F || !core() || !Array.isArray(l)) return l; var w = core().sub.who(core().norm({ projects: [], subs: arr(crm().subs).concat(arr(crm().vendors)) }), { name: F.name }), r = l.filter(function(b){ return b && pidOf(b) === F.pid && core().sub.is(w, b); }); return r.length ? r : l; }
 function bar(e){ return F && e.jsxs('div', { 'data-so-only': '1', style: { display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', background: '#f0fdf4', border: '1px solid #86efac', borderRadius: 8, padding: '8px 12px', margin: '0 0 10px', fontSize: 13, color: '#14532d' }, children: ['Only ' + F.name + ' on ' + s((jobOf(F.pid) || {}).name),
   e.jsx('button', { type: 'button', style: { border: '1px solid #86efac', background: '#fff', color: '#14532d', borderRadius: 8, minHeight: 36, padding: '4px 12px', fontWeight: 700, cursor: 'pointer' }, onClick: function(){ focus(''); setInvs(function(l){ return l.slice(); }); }, children: 'Show all' })] }); }
-W._gcSubOnce = { press: press, undo: undo, match: match, questions: questions, answer: answer, askSame: askSame, isNew: isNew, focus: focus, only: only, bar: bar, prefill: prefill, can: can, left: left };
+W._gcSubOnce = { press: press, undo: undo, match: match, questions: questions, open: open, card: card, answer: answer, takeBack: takeBack, askSame: askSame, guard: guard, isNew: isNew, focus: focus, only: only, bar: bar, prefill: prefill, can: can, left: left };
 })(window, document);
 </script>
 <style id="gc-patch-pickread">/* patch PICKREAD */#_gcJobDash .gcja-bar,#_gcJobDash .gcsp-bar{background:#fff;color:#0f172a;border-radius:10px;padding:8px 12px}#_gcJobDash .gcja-bar span span{color:#475569!important}</style>
