@@ -25,7 +25,8 @@ try {
   await c.ev(() => document.querySelector('._apCard[data-id="a_log"] ._apApprove').click()); await H.sleep(2500); v = await look(c); ok('he approves it', Q[0].status === 'recorded' && Q[0].approvals[0].email === E.sup && !v.mine.length, { st: Q[0].status, mine: v.mine });
   const k0 = asked.filter(x => x === E.sup + ' list').length; await c.ev(async () => { for (let i = 0; i < 5; i++) await window._gcApprovalsRefresh(); }); ok('the page does not ask again every time', asked.filter(x => x === E.sup + ' list').length === k0, asked);
   c = await boot('tech', true); v = await look(c); ok('a technician has no card', !v.all.length, v.all);
-  for (const k of ['pm', 'admin']) { c = await boot(k, false); v = await look(c); ok(NAME[k] + ' reads the whole stored list as before', v.all.join() === 'a_inv,a_log,a_mat' && AMT.test(v.raw) && !asked.includes(E[k] + ' list'), { all: v.all, asked });
+  for (const k of ['pm', 'admin']) { c = await boot(k, false); const early = asked.filter(x => x === E[k] + ' list').length;   /* before the page knows who signed in it may ask the safe door once; after that never */
+    await c.ev(async () => { for (let i = 0; i < 4; i++) await window._gcApprovalsRefresh(); }); v = await look(c); const now = asked.filter(x => x === E[k] + ' list').length; ok(NAME[k] + ' reads the whole stored list as before', v.all.join() === 'a_inv,a_log,a_mat' && AMT.test(v.raw) && early <= 1 && now === early, { all: v.all, early, now, asked });
     if (k === 'pm') { s = await cards(c); ok('the PM may still decide the card with an amount', s.on.includes('a_mat+') && s.on.includes('a_inv+'), s.on); } }
 } catch (e) { ok('no error: ' + String(e && e.stack || e).slice(0, 400), false); }
 await shut();
