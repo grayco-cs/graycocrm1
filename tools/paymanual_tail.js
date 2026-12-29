@@ -399,6 +399,7 @@ W._gcPayRunCan = function(r){
   if(st === 'voided') return { del:false, voidIt:false, why:'This run is voided — it stays on record.' };
   if(isPaid(r)) return isAdmin() ? { del:false, voidIt:true, why:'A paid run cannot be deleted — void it instead.' }
                                  : { del:false, voidIt:false, why:'A paid run cannot be deleted. An admin can void it.' };
+  if(r.adpSentAt) return isAdmin() ? { del:false, voidIt:true, why:'This run went to ADP — void it instead of deleting it.' } : { del:false, voidIt:false, why:'This run went to ADP. An admin can void it.' };   /* patch PAYFULL */
   if(isAdmin()) return { del:true, voidIt:false, why:'' };
   if(isOffice() && (st === 'draft' || st === '') && mine(r)) return { del:true, voidIt:false, why:'' };
   return { del:false, voidIt:false, why:'The office can delete only its own drafts. Ask an admin to delete this run.' };

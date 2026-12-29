@@ -37,13 +37,19 @@ function take(set, src){
   var c = crs(), k = JSON.stringify([core.calOf(set), c.cutoffDay]); if (k === KEYT) return true;
   CAL = core.cal(set, c); if (!CAL) return false; KEYT = k; SRC = src; later(function(){ try { if (W._gcRefreshCheckRun) W._gcRefreshCheckRun(); } catch (e) {} }, 50); return true;
 }
-function publish(set){   /* the few calendar fields for the project managers, once, when they changed */
-  var c = crs(), want = Object.assign({ v: 1 }, core.calOf(set)); if (JSON.stringify(c.payCal || null) === JSON.stringify(want)) return;
-  c.payCal = want; try { localStorage.setItem('gc_checkrun_settings', JSON.stringify(c)); } catch (e) {} try { if (W._supaUpsert) W._supaUpsert('gc_checkrun_settings', c); } catch (e) {}
+/* one row of the cloud: { v } (v null = never saved), or null when it could not be read */
+function kv(key){ var u = s(localStorage.getItem('grayco_sb_url')).replace(/\/$/, ''), k = s(localStorage.getItem('grayco_sb_key')); if (!u || !k) return Promise.resolve(null);
+  return W.fetch(u + '/rest/v1/gc_kv?key=eq.' + key + '&select=key,value', { headers: { apikey: k, Authorization: 'Bearer ' + k }, cache: 'no-store' }).then(function(r){ return r && r.ok ? r.json() : null; }).then(function(l){ if (!Array.isArray(l)) return null; var v = l[0] && l[0].value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { return null; } } return { v: v || null }; }).catch(function(){ return null; }); }
+var PUB = false;
+function publish(set){   /* the few calendar fields for the project managers, once, when they changed. Written onto the cloud's own copy: this computer may not have the rest of these settings yet */
+  var want = Object.assign({ v: 1 }, core.calOf(set)), K = 'gc_checkrun_settings', is = function(c){ return !!c && JSON.stringify(c.payCal || null) === JSON.stringify(want); }; if (PUB || is(lsj(K, null))) return Promise.resolve(false); PUB = true;
+  return (s(localStorage.getItem('grayco_sb_url')) ? kv(K) : Promise.resolve({ v: lsj(K, null) })).then(function(r){ PUB = false; if (!r || (r.v && (typeof r.v !== 'object' || Array.isArray(r.v)))) return false;
+    var mine = lsj(K, null), full = Object.assign({}, r.v, { payCal: want }); try { localStorage.setItem(K, JSON.stringify(mine && Object.keys(mine).some(function(x){ return x !== 'payCal'; }) ? Object.assign({}, mine, { payCal: want }) : full)); } catch (e) {}
+    if (!is(r.v)) try { if (W._supaUpsert) W._supaUpsert(K, full); } catch (e) {} return true; }, function(){ PUB = false; return false; });
 }
 function cloudSet(){   /* an office computer that has no payroll settings here: asked once, so "never saved" and "not here yet" are not mixed up */
-  var u = s(localStorage.getItem('grayco_sb_url')).replace(/\/$/, ''), k = s(localStorage.getItem('grayco_sb_key')); if (ASKED || !u || !k) return Promise.resolve(null); ASKED = true;
-  return W.fetch(u + '/rest/v1/gc_kv?key=eq.payrollSettings&select=key,value', { headers: { apikey: k, Authorization: 'Bearer ' + k }, cache: 'no-store' }).then(function(r){ return r && r.ok ? r.json() : null; }).then(function(l){ if (!Array.isArray(l)) return null; var v = l[0] && l[0].value; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } } return v || (l.length ? null : {}); }).catch(function(){ return null; });
+  if (ASKED || !s(localStorage.getItem('grayco_sb_url')) || !s(localStorage.getItem('grayco_sb_key'))) return Promise.resolve(null); ASKED = true;
+  return kv('payrollSettings').then(function(r){ return r ? r.v || {} : null; });
 }
 function load(){
   if (!core) core = W._gcSubPayCore; if (!core) return Promise.resolve(false);
@@ -79,15 +85,21 @@ function same(a, b){ a = low(a); b = low(b); if (!a || !b) return false; if (a =
 function pmOf(iv){ var p = job(iv.pid || iv.jobId), pm = s(p && p.pm); return pm && !same(typedBy(iv), pm) ? pm : ''; }
 function waits(iv){ return !dead(iv) && !noApproval() && !approved(iv); }
 function waitText(iv, short){ var i = info(iv), pm = pmOf(iv); if (!i.payDate) return 'not approved yet'; return 'needs ' + (pm ? (short ? 'your' : 'the PM\'s') : 'an admin\'s or the office\'s') + ' approval by ' + core.nice(i.approveBy) + ' to be paid ' + core.nice(i.payDate); }
+/* the paper that stops his yes, and what is over the sub's bid on the job: said with the bill, before anybody approves it */
+var PC = { at: 0, m: {} };
+function stops(iv){ var id = s(iv.id), n = Date.now(); if (n - PC.at > 3000) PC = { at: n, m: {} }; if (!(id in PC.m)) { var p = null; try { p = papers(iv); } catch (e) {} PC.m[id] = p && p.kind !== 'loading' ? p.why : ''; } return PC.m[id]; }
+function overBid(iv){ var p = job(iv.pid || iv.jobId), b, co = 0; if (!p || !isSub(iv)) return 0; b = bidLeft(p, s(iv.sub || iv.vendor), s(iv.subId)); if (!(b.bid > 0)) return 0; try { var ck = W._gcSubPayCheck ? W._gcSubPayCheck(iv.id, true) : null; co = r2(ck && ck.changeOrders); } catch (e) {} var o = r2(b.billed - b.bid - co); return o > 0.5 ? o : 0; }
+function overText(iv){ var o = overBid(iv); return o ? 'All his bills on this job are ' + money(o) + ' over his bid' : ''; }
+function waitFull(iv, short){ var x = stops(iv); return [waitText(iv, short), x ? 'Can not be approved yet: ' + x : '', overText(iv)].filter(Boolean).join('. '); }
 /* one line for a waiting bill: "needs the PM's approval by Thursday Jan 7 to be paid Friday Jan 8" (for the project manager himself: "needs your approval ...") */
 function byId(id){ id = s(id); return invs().filter(function(v){ return v && s(v.id) === id; })[0] || null; }
 function meName(){ return s(localStorage.getItem('grayco_user')); }
 function mine(iv){ return !!iv && same(pmOf(iv), meName()); }
-function why(id){ var iv = byId(id), b4 = iv ? beforeText(iv, mine(iv)) : ''; if (b4) return b4 + (waits(iv) && CAL && byRule(iv) ? '. The rest: ' + waitText(iv, mine(iv)) : ''); return iv && waits(iv) && byRule(iv) && CAL ? waitText(iv, mine(iv)) : ''; }
+function why(id){ var iv = byId(id), b4 = iv ? beforeText(iv, mine(iv)) : ''; if (b4) return b4 + (waits(iv) && CAL && byRule(iv) ? '. The rest: ' + waitFull(iv, mine(iv)) : ''); return iv && waits(iv) && byRule(iv) && CAL ? waitFull(iv, mine(iv)) : ''; }
 function mineFirst(id){ var iv = byId(id); if (!iv || !waits(iv) || !CAL || !mine(iv)) return false; var n = core.paydays(CAL, today(), 0, 0)[0], d = dateOf(iv); return !!n && !!d && d <= n.payDate; }
 function todo(rows){ var l = arr(rows).map(function(a){ return byId(a.invId || a.id); }).filter(function(iv){ return iv && waits(iv) && byRule(iv); }).map(function(iv){ return info(iv); }).filter(function(i){ return i.payDate; }).sort(function(a, b){ return a.payDate < b.payDate ? -1 : 1; })[0]; return l ? 'Approve by ' + core.nice(l.approveBy) + ' to pay ' + core.nice(l.payDate) + '. No check is cut until you approve.' : ''; }
 function stale(iv){ if (!CAL || low(iv.type) !== 'sub' || dead(iv) || !byRule(iv)) return false; var i = info(iv); return !!i.payDate && (s(iv.payDate).slice(0, 10) !== i.payDate || s(iv.payDateRule) !== i.rule); }
-W._gcSubPay = { ready: function(){ return !!CAL; }, cal: function(){ return CAL; }, load: load, core: core, info: info, dateFor: dateFor, dateOf: dateOf, byRule: byRule, late: late, pmOf: pmOf, waits: waits, waitText: waitText, stale: stale, apprDay: apprDay, recvOf: recvOf, today: today, dead: dead, qRow: qRow, why: why, mineFirst: mineFirst, todo: todo, byId: byId,
+W._gcSubPay = { ready: function(){ return !!CAL; }, cal: function(){ return CAL; }, load: load, core: core, info: info, dateFor: dateFor, dateOf: dateOf, byRule: byRule, late: late, pmOf: pmOf, waits: waits, waitText: waitText, waitFull: waitFull, overBid: overBid, stale: stale, apprDay: apprDay, recvOf: recvOf, today: today, dead: dead, qRow: qRow, why: why, mineFirst: mineFirst, todo: todo, byId: byId,
   paydays: function(day, back, fwd){ return CAL ? core.paydays(CAL, s(day).slice(0, 10) || today(), back, fwd) : []; }, SENTENCE: core && core.SENTENCE, state: function(){ return { ready: !!CAL, from: SRC, calendar: CAL && CAL.sc.anchor, next: CAL ? core.paydays(CAL, today(), 0, 2) : [] }; } };
 load().catch(function(){});
 /* ── 2. may this bill be paid? One answer for every pay list, the bank file, Mark paid and the checks (window._gcSubPay.hold).
@@ -206,7 +218,7 @@ function join(ownId, id, by){
   var P = PP(), M = W.GCOneSrc && W.GCOneSrc.inv, a = byId(ownId), iv = byId(id); if (!P || !M || !a || !iv || !a.needsInvoice || gone(a) || gone(iv)) return false;
   var at = new Date().toISOString(), rows = arr(a.payments).filter(function(p){ return p && !/^void/.test(low(p.status)); }), late = !approved(iv) && !noApproval(), n = 0;
   P.put(id, function(b){ var x = b; rows.forEach(function(r){ var f = M.withPayment(x, r); if (f) { x = Object.assign({}, x, f); n++; } }); var l = rows[rows.length - 1] || {}; return Object.assign({}, x, { ownCheck: true, joinedCheck: s(ownId), joinedBy: s(by), joinedAt: at, updatedAt: at }, x.paid ? { checkNo: s(l.checkNo), payRef: s(l.checkNo), paidVia: 'own-check', paidBy: s(l.by) } : {}, late ? { paidBeforePm: a.paidBeforePm ? Object.assign({}, a.paidBeforePm, { seenAt: '', seenBy: '' }) : { at: at, by: s(l.by), why: s(l.why), no: s(l.checkNo), date: s(l.date), amount: r2(l.amount) } } : {}); });
-  P.put(ownId, function(b){ return Object.assign({}, b, { status: 'void', needsInvoice: false, joinedTo: s(id), voidWhy: 'Its invoice came in' + (s(iv.invNum) ? ': ' + s(iv.invNum) : ''), voidedBy: s(by), voidedAt: at, updatedAt: at }); });
+  P.put(ownId, function(b){ return Object.assign({}, b, { status: 'void', paid: false, needsInvoice: false, joinedTo: s(id), voidWhy: 'Its invoice came in' + (s(iv.invNum) ? ': ' + s(iv.invNum) : ''), voidedBy: s(by), voidedAt: at, updatedAt: at }); });
   P.keep(P.queue().map(function(c){ return c && s(c.subInvId) === s(ownId) ? Object.assign({}, c, { subInvId: s(id), ref: s(iv.invNum) ? 'Invoice ' + s(iv.invNum) : s(c.ref), updatedAt: at }) : c; }));
   var q = lsj('gc_sub_approvals', []); if (Array.isArray(q)) { q = q.map(function(x){ return x && s(x.invId) === s(ownId) && x.status !== 'pm_approved' ? Object.assign({}, x, { status: 'pm_approved', decidedBy: 'joined to its invoice', updatedAt: at }) : x; }); try { localStorage.setItem('gc_sub_approvals', JSON.stringify(q)); if (W._supaUpsert) W._supaUpsert('gc_sub_approvals', q); } catch (e) {} }
   later(function(){ var z = byId(id) || iv, p = P(z), d = s((rows[rows.length - 1] || {}).date), ck = arr(z.payments).map(function(y){ return { no: s(y.checkNo), date: s(y.date).slice(0, 10), amount: r2(y.amount), account: s(y.account) }; });
@@ -255,7 +267,7 @@ function notOn(runDate, termsFn){
     else if (h && h.kind === 'sent') { r.why = h.why; r.act = 'sent'; r.btn = 'Answer'; }
     else if (sentBack(iv)) { var q = qRow(iv.id) || {}; r.why = 'Sent back to the PM by ' + (s(q.deniedBy) || 'the office') + (s(q.denyNote) ? ': ' + s(q.denyNote) : ''); r.act = 'appr'; r.btn = 'Look at it'; }
     else if (!s(iv.pid || iv.jobId) || !p) { r.why = s(iv.pid || iv.jobId) ? 'Its job is not in the list any more' : 'No job picked yet'; r.act = 'match'; r.btn = 'Pick the job'; }
-    else if (w) { r.why = waitText(iv); r.act = 'appr'; r.btn = canPay() ? 'Approve or look' : 'Look at it'; }
+    else if (w) { r.why = waitFull(iv); r.act = 'appr'; r.btn = canPay() ? 'Approve or look' : 'Look at it'; if (stops(iv)) { r.act = h && h.kind === 'sub' ? 'edit' : 'sub'; r.btn = h && h.kind === 'sub' ? 'Pick the sub' : 'Open the sub'; } }
     else if (h) { r.why = h.why; r.act = h.kind === 'davis' ? 'davis' : 'sub'; r.btn = h.kind === 'davis' ? 'What is missing' : h.kind === 'sub' ? 'Pick the sub' : 'Open the sub'; if (h.kind === 'sub') r.act = 'edit'; }
     else if (P(iv).retOnly) { r.why = P.RET; r.act = 'own'; r.btn = 'Paid by our own check'; }
     else { var d = dateOf(iv); if (!d && termsFn ? A.schedOfTerms(termsFn(iv)) === 'manual' : !d) { r.why = termsOf(iv) === 'manual' || !d ? 'Waits for you to pick a day (paid per invoice)' : ''; r.act = 'day'; r.btn = 'Pick the day'; } else { r.why = 'Paid on ' + core.nice(d || i.payDate); r.act = 'run'; r.btn = 'Show that run'; r.x = d || i.payDate; r.calm = true; } }
@@ -344,16 +356,16 @@ function adpFigures(actuals, sel, days){
   return o;
 }
 function blank(v){ return v === '' || v == null; }
-function diffText(our, adp){ if (blank(adp)) return 'not entered'; var d = r2(n2(adp) - n2(our)); return Math.abs(d) <= 1 ? 'matches' : 'ADP is ' + money(Math.abs(d)) + (d > 0 ? ' more' : ' less'); }
+function diffText(our, adp){ if (blank(adp)) return 'not entered'; var d = r2(n2(adp) - n2(our)); return !d ? 'matches' : Math.abs(d) <= 1 ? 'matches within $1 (ADP ' + money(Math.abs(d)) + (d > 0 ? ' more' : ' less') + ')' : 'ADP is ' + money(Math.abs(d)) + (d > 0 ? ' more' : ' less'); }
 function isOff(t){ return /^ADP is/.test(t); }
 /* pure: everything the page and the print need */
 function compare(our, adp){
   var keys = Object.keys(our.people), rows = []; Object.keys(adp.people).forEach(function(k){ if (k !== TOT && keys.indexOf(k) < 0) keys.push(k); });
   keys.sort().forEach(function(k){ var a = our.people[k], b = adp.people[k], l = MEAS.map(function(m){ var x = a ? a[m[0]] : 0, y = b ? b[m[0]] : ''; return { k: m[0], label: m[1], our: x, adp: y, text: diffText(x, y) }; }), off = l.filter(function(x){ return isOff(x.text); }), miss = l.filter(function(x){ return x.text === 'not entered'; });
-    rows.push({ key: k, name: s((a || b).name), m: l, ours: !!a, status: !a ? 'in ADP, not on our payroll' : !b || miss.length === MEAS.length ? 'not entered' : off.length ? off.map(function(x){ return x.label + ': ' + x.text; }).join('. ') : miss.length ? 'matches so far, ' + miss.length + ' not entered' : 'matches' }); });
+    rows.push({ key: k, name: s((a || b).name), m: l, ours: !!a, status: !a ? 'in ADP, not on our payroll' : !b || miss.length === MEAS.length ? 'not entered' : off.length ? off.map(function(x){ return x.label + ': ' + x.text; }).join('. ') : miss.length ? 'matches so far, ' + miss.length + ' not entered' : l.some(function(x){ return /within/.test(x.text); }) ? 'matches within $1' : 'matches' }); });
   var tot = MEAS.map(function(m){ var x = r2(rows.reduce(function(t, r){ return t + n2(r.m.filter(function(y){ return y.k === m[0]; })[0].our); }, 0)), t = adp.people[TOT], v = t && !blank(t[m[0]]) ? n2(t[m[0]]) : rows.length && rows.every(function(r){ return !blank(r.m.filter(function(y){ return y.k === m[0]; })[0].adp); }) ? r2(rows.reduce(function(u, r){ return u + n2(r.m.filter(function(y){ return y.k === m[0]; })[0].adp); }, 0)) : ''; return { k: m[0], label: m[1], our: x, adp: v, text: diffText(x, v) }; });
   var offT = tot.filter(function(x){ return isOff(x.text); }).length, offP = rows.filter(function(r){ return isOff(r.status.replace(/^[^:]*: /, '')) || !r.ours; }).length, none = tot.every(function(x){ return x.text === 'not entered'; }) && rows.every(function(r){ return r.status === 'not entered'; });
-  return { rows: rows, tot: tot, none: none, status: none ? 'not entered' : offT || offP ? (offP ? offP + (offP === 1 ? ' person is' : ' people are') + ' off' : 'the total is off') : tot.some(function(x){ return x.text === 'not entered'; }) ? 'matches so far, not all entered' : 'matches' };
+  return { rows: rows, tot: tot, none: none, status: none ? 'not entered' : offT || offP ? (offP ? offP + (offP === 1 ? ' person is' : ' people are') + ' off' : 'the total is off') : tot.some(function(x){ return x.text === 'not entered'; }) ? 'matches so far, not all entered' : tot.concat.apply(tot, rows.map(function(r){ return r.m; })).some(function(x){ return /within/.test(x.text); }) ? 'matches within $1' : 'matches' };
 }
 /* pure: ADP's payroll register as CSV. Only read when the name and the gross column are clear; a column that is not found stays empty and is named */
 function readRegister(text, names, fileNos){
