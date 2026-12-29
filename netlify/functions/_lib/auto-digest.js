@@ -36,7 +36,8 @@ async function collect(now){
   const nameOf = {}; users.forEach(function(u){ if (u && staffEmail(u.email)) nameOf[low(u.email)] = s(u.name); });
   const box = {}, opt = {};   /* patch APOFFICE2: per office person, how many wait on a PM (optional for the office) */
   const optional = function(){ office.forEach(function(e){ opt[e] = (opt[e] || 0) + 1; }); };
-  const add = function(email, it){ email = low(email); if (!staffEmail(email)) return; const l = (box[email] = box[email] || []); if (l.indexOf(it) < 0) l.push(it); };   /* patch APOFFICE: once per person */
+  const mineOf = require('./apprsee.js').forPeople(data, { admins: admins0, office: office });   /* patch APPRSAFE: no amount for somebody who sees none */
+  const add = function(email, it){ email = low(email); if (!staffEmail(email)) return; it = mineOf(email, it); const l = (box[email] = box[email] || []); if (l.indexOf(it) < 0) l.push(it); };   /* patch APOFFICE: once per person */
   const base = A.crmBase();
   const OK4 = require('./office-kinds.js');
   /* patch NOTIFYROUTE (owner 12/9, decision 4c): the money items (a sub / supplier invoice, a change order, a payment) with their amount —
