@@ -21,4 +21,16 @@ for (const [name, opt] of [['a good computer', {}], ['without the live line', { 
   took.sort((x, y) => x - y); const good = !late.length && !lost && !errs; if (!good) bad++;
   console.log((good ? '  ok   ' : '  FAIL ') + name + ': ' + took.length + ' of ' + N + ' ticks reached the office within 30 s (middle ' + took[took.length >> 1] + ' s, longest ' + took[took.length - 1] + ' s)' + (late.length ? '; not in time: order ' + late.join(', ') : '') + (lost ? '; ' + lost + ' items of the office gone' : '') + (errs ? '; ' + errs + ' page errors' : ''));
 }
-console.log('SIGNALBACK ' + (3 - bad) + '/3'); process.exit(bad ? 1 : 0);
+/* 2: his tick and the office's on two items of one job, then he takes his own back while the office's is not on his screen yet (a slow phone, just opened). His goes up within a minute, both ways, and the office's stays */
+for (const [name, opt] of [['a slow phone, just opened', { feed: false, lat: [60, 600], slow: 3000, freeze: 2500 }], ['the same with the live line', { lat: [60, 600], slow: 3000, freeze: 2500 }]]) {
+  const late = [], undone = []; let unseen = 0;
+  for (let s = 1; s <= N; s++) { let q = s * 7919 >>> 0; const D = () => { q = (Math.imul(q, 1664525) + 1013904223) >>> 0; return q / 4294967296; }, W = world(B, s, opt);
+    W.cset('projects', [1, 2, 3, 4].map(n => ({ id: 'P' + n, autoPO: 'T20' + n, name: 'Place ' + n, client: 'K' + n, address: n + ' B St', status: 'active', rfis: [I('R1'), I('R2')], createdAt: U, updatedAt: U }))); for (const k of ['schedule', 'leads', 'expenses', 'invs']) W.cset(k, []);
+    const a = W.computer('office'), p = W.computer('pm'), of = (l, id) => ((((l || []).find(x => x.id === 'P2') || {}).rfis || []).find(r => r.id === id) || {}).status, st = id => of(W.cget('projects'), id); await W.run(20000);
+    const tick = (c, id, v) => c.edit('projects', 'P2', q => { q.rfis = (q.rfis || []).map(x => x.id === id ? Object.assign({}, x, { status: v }) : x); q.updatedAt = new Date(W.now).toISOString(); return q; });
+    tick(p, 'R1', 'answered'); await W.run(Math.floor(D() * 2500)); tick(a, 'R2', 'answered'); if (!await W.until(() => st('R1') === 'answered' && st('R2') === 'answered', 60000)) { late.push(s); continue; }
+    await W.run(3000 + Math.floor(D() * 9000)); if (of(p.scr('projects'), 'R2') !== 'answered') unseen++; tick(p, 'R1', 'open'); if (!await W.until(() => st('R1') === 'open', 60000)) late.push(s); await W.run(10000); if (st('R2') !== 'answered') undone.push(s); }
+  const good = !late.length && !undone.length; if (!good) bad++;
+  console.log((good ? '  ok   ' : '  FAIL ') + name + ': ' + N + ' orders (' + unseen + ' where the office\'s was not on his screen yet)' + (late.length ? '; his tick not there within a minute: order ' + late.join(', ') : '') + (undone.length ? '; the office\'s tick undone: order ' + undone.join(', ') : ''));
+}
+console.log('SIGNALBACK ' + (5 - bad) + '/5'); process.exit(bad ? 1 : 0);

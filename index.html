@@ -11388,7 +11388,7 @@ var data = function(k){ return D[k] || (D[k] = { live: new Map(), cloud: new Map
 var slot = function(m, id, f, mk){ var a = m.get(id); if (!a) { if (!mk) return null; m.set(id, a = {}); } return a[f] || (mk ? (a[f] = new Map()) : null); };
 /* the same words = nothing to look at (a list of hundreds of jobs in a moment) */
 var eq = function(a, b){ return a === b || (!!a && !!b && typeof a === 'object' && JSON.stringify(a) === JSON.stringify(b)); };
-var SHOWN = new WeakSet(), FROM = new WeakSet();
+var SHOWN = new WeakSet(), FROM = new WeakSet(), OFC = 0;
 var shown = function(r){ try { SHOWN.add(r); Object.keys(r).forEach(function(f){ if (Array.isArray(r[f])) SHOWN.add(r[f]); }); } catch (e) {} };
 try { ['pointerdown', 'keydown', 'touchstart', 'change', 'input'].forEach(function(ev){ W.addEventListener(ev, function(e){ if (e && e.isTrusted) lastTap = Date.now(); }, true); }); } catch (e) {}
 
@@ -11448,7 +11448,7 @@ function cloud(k, l, now){   /* now = read from the database just now: counts wh
     Object.keys(Object.assign({}, o || {}, r)).forEach(function(f){ var a = o && o[f], b = r[f]; if (SKIP[f] || (!list(a) && !list(b)) || (o && eq(a, b))) return; var ow = (oweMap(k, id) || {})[f]; a = list(a) ? a : []; b = list(b) ? b : [];
       if (!a.length && !b.length) return; if (!each(a) || !each(b)) { var w0 = slot(d.add, id, f), w1 = w0 && w0.get('*'); if (w1 && canon(o && o[f]) === w1.c && canon(r[f]) !== w1.c) w0.delete('*'); return; }
       var ka = keyed(a), kb = keyed(b), add = slot(d.add, id, f), off = slot(d.off, id, f), gone = slot(d.gone, id, f);
-      ka.forEach(function(x, q){ var m = add && add.get(q); if (!kb.has(q)) { (gone || (gone = slot(d.gone, id, f, true))).set(q, 1); if (add) add.delete(q); if (ow && !oldie) paid(k, id, f, q); } else if (m && m.c === canon(x) && m.c !== canon(kb.get(q))) add.delete(q); });   /* a coworker took it off, or changed it after us */
+      ka.forEach(function(x, q){ var m = add && add.get(q); if (!kb.has(q)) { (gone || (gone = slot(d.gone, id, f, true))).set(q, 1); if (add) add.delete(q); if (ow && !oldie) paid(k, id, f, q); return; } var y = kb.get(q), cx = canon(x), cy = canon(y); if (cx === cy) return; if (q.charAt(0) !== 'j') { var ps = slot(d.past || (d.past = new Map()), id, f, true); ps.set(q, (ps.get(q) || []).concat([hash(oldie ? cy : cx)]).slice(-8)); } if (m && m.c === cx && !(m.was === cy && ts(r) < m.t)) add.delete(q); });   /* a coworker took it off, or changed it after us (an answer from before our change that still says what was there before is neither). past = what the office had in this item earlier */
       kb.forEach(function(x, q){ if (gone) gone.delete(q); if (ow && ow.has(q)) paid(k, id, f, q); if (off && off.has(q) && ((o && !ka.has(q) && off.get(q) === 2) || putBack(r, f, q, OFFT[id + '|' + f + '|' + q]))) { off.delete(q); backOn(k, id, f, q); } });   /* somebody put it back */
       if (off && !oldie) off.forEach(function(v, q){ if (!kb.has(q)) { off.set(q, 2); backOn(k, id, f, q); } });   /* 2 = the cloud knows it is off (patch OFFHOLES: and nothing is left to remember). Not from an answer that is older than what the office already had: then what comes after it is not somebody putting it back */
     }); });
@@ -11606,7 +11606,9 @@ W._gcTypedKeep = {
   owes: function(k, id, f, b){ var m = oweMap(k, String(id)), a = m && m[f]; if (!a || !a.size) return false; var have = keyed(arr(b)), y = false; a.forEach(function(x, q){ if (!have.has(q)) y = true; }); return y; },
   cloud: function(k, l, now){ try { cloud(k, l, now); } catch (e) {} },
   from: function(l){ try { if (l && typeof l === 'object' || typeof l === 'function') FROM.add(l); } catch (e) {} return l; },
-  how: function(v){ return v && (typeof v === 'object' || typeof v === 'function') && (FROM.has(v) || (Array.isArray(v) && SHOWN.has(v))) ? 'sync' : 'page'; },
+  /* patch FROMOFFICE: run() draws list v; when v came from the office (or is the screen's own list, only written down again), so does every copy of it that is made on the way to the screen */
+  office: function(v, run){ var y = v && typeof v === 'object' && FROM.has(v); if (y) OFC++; try { return run(); } finally { if (y) OFC--; } },
+  how: function(v){ return OFC > 0 || v && (typeof v === 'object' || typeof v === 'function') && (FROM.has(v) || (Array.isArray(v) && SHOWN.has(v))) ? 'sync' : 'page'; },
   /* the last layer before the page's own setter */
   set: function(name, v, how, fn){ var k = NAME[name]; if (!k) return v; var prog = PROG; return function(prev){ var nx = typeof v === 'function' ? v(prev) : v; try { nx = done(k, prev, nx, how, fn, prog); if (Array.isArray(nx)) SHOWN.add(nx); } catch (e) {} return nx; }; },
   /* a list a person's tap made while the screen is held: what it takes off and puts in is known now; it is drawn later, as an old copy */
@@ -11619,7 +11621,8 @@ W._gcTypedKeep = {
   /* right before the job list goes up, next to what the cloud has now: something only leaves the cloud when a person took it off on this page */
   up: function(k, l, C){ try { l = over(k, l, 'wire', false); if (!D[k]) return l; var d = D[k], out = null;
     l.forEach(function(r, i){ var id = idOf(r), c = id && C[id], o = null; if (!c || !d.live.has(id) || eq(c, r)) return;
-      Object.keys(c).forEach(function(f){ if (SKIP[f] || !list(c[f]) || !c[f].length || eq(c[f], r[f]) || !(r[f] == null || list(r[f])) || !each(c[f]) || !each(r[f])) return; var b = r[f] || [], kb = keyed(b), off = slot(d.off, id, f), add = c[f].filter(function(x){ var q = ikey(x); return !kb.has(q) && !(off && off.has(q)) && !voided(r, f, x); }); if (!add.length) return;
+      Object.keys(c).forEach(function(f){ if (SKIP[f] || !list(c[f]) || !c[f].length || eq(c[f], r[f]) || !(r[f] == null || list(r[f])) || !each(c[f]) || !each(r[f])) return; var b = r[f] || [], ps = d.past && slot(d.past, id, f), pa = slot(d.add, id, f), kc = ps && keyed(c[f]), nb = b; if (ps) nb = b.map(function(x){ var q = ikey(x), h = ps.get(q), y = h && kc.get(q), m, cx; if (y === undefined) return x; cx = canon(x); if (canon(y) === cx || h.indexOf(hash(cx)) < 0) return x; m = pa && pa.get(q); return m && m.c === cx ? x : y; });   /* patch FROMOFFICE: nobody touched this one here and it is what the office had earlier: a coworker's newer one stays */
+         if (nb.some(function(x, i){ return x !== b[i]; })) { b = nb; if (!o) o = Object.assign({}, r); o[f] = b; } var kb = keyed(b), off = slot(d.off, id, f), add = c[f].filter(function(x){ var q = ikey(x); return !kb.has(q) && !(off && off.has(q)) && !voided(r, f, x); }); if (!add.length) return;
         if (!o) o = Object.assign({}, r); o[f] = c[f].indexOf(add[0]) === 0 ? add.concat(b) : b.concat(add); });
       var gn = d.gone.get(id); if (gn) Object.keys(gn).forEach(function(f){ var b = (o || r)[f], add = slot(d.add, id, f), kc = null; if (!gn[f].size || !Array.isArray(b)) return;   /* a coworker took it off; this page still shows it */
         var m = b.filter(function(x){ var q = ikey(x); if (!gn[f].has(q) || (add && add.has(q))) return true; kc = kc || keyed(Array.isArray(c[f]) ? c[f] : []); return kc.has(q); }); if (m.length !== b.length) { if (!o) o = Object.assign({}, r); o[f] = m; } });
@@ -61784,7 +61787,7 @@ function _flushPendingSync(){
     if(!keys.length){ _applyQueued=false; return; }
     keys.forEach(function(k){
       if(k==='__estimator__'){ try{ if(window._gcReloadEstimatorData) window._gcReloadEstimatorData(); }catch(e){} }
-      else { try{ if(window._gcApplySync) window._gcApplySync(k, k === 'leads' ? _ffKeepLocalLeads(_pendingApply[k]) : _pendingApply[k]); }catch(e){} }   /* patch FIELDFAST: leads — merged with the screen's */
+      else { try{ var _tkf = window._gcTypedKeep, _dr = function(){ if(window._gcApplySync) window._gcApplySync(k, k === 'leads' ? _ffKeepLocalLeads(_pendingApply[k]) : _pendingApply[k]); }; if(_tkf && _tkf.office) _tkf.office(_pendingApply[k], _dr); else _dr(); }catch(e){} }   /* patch FROMOFFICE */   /* patch FIELDFAST: leads — merged with the screen's */
       delete _pendingApply[k];
     });
     _applyQueued=false;
@@ -62292,7 +62295,7 @@ async function pullAll(force){
       // it back over the newer cloud data (why two admins saw different totals).
       try{
         var _skip = (Array.isArray(_val) && _val.length === 0);
-        if(!_skip) _applyOrQueue(row.key, _val);
+        var _tko = window._gcTypedKeep; if(!_skip) _applyOrQueue(row.key, _tko && _tko.from ? _tko.from(_val) : _val);   /* patch FROMOFFICE */
       }catch(e){}
       updated = true;
     }
@@ -62504,13 +62507,19 @@ async function initialSync(){
   // Then snapshot local state
   for(var i=0; i<SYNC_KEYS.length; i++){
     if(_idbSnapshot[SYNC_KEYS[i]] === '__gc_local_differs__') continue;   /* SAVES: this computer has what the cloud lacks: keep it to send */
+    var _osv = _openSaves && _openSaves[SYNC_KEYS[i]]; if(_osv) delete _openSaves[SYNC_KEYS[i]];   /* patch FROMOFFICE: what is saved from here on is looked at below */
     var val = await idbGet(SYNC_KEYS[i]);
     if(val !== null && val !== undefined){
       var _now = JSON.stringify(val);
       var _fgd = window.__gcFG && window.__gcFG.dirty;
-      if((_openSaves && _openSaves[SYNC_KEYS[i]] && _idbSnapshot[SYNC_KEYS[i]] !== _now) || (_fgd && _fgd[SYNC_KEYS[i]])){ window._gcSyncDirty(SYNC_KEYS[i]); continue; }   /* patch OPENSAVE: saved here while the page was loading, or (a phone's own mark) before it was closed: not known to the office yet */
+      if((_osv && _idbSnapshot[SYNC_KEYS[i]] !== _now) || (_fgd && _fgd[SYNC_KEYS[i]])){ window._gcSyncDirty(SYNC_KEYS[i]); continue; }   /* patch OPENSAVE: saved here while the page was loading, or (a phone's own mark) before it was closed: not known to the office yet */
       _idbSnapshot[SYNC_KEYS[i]] = _now;
     }
+  }
+  /* patch FROMOFFICE: a list a person saved after this look had already passed it goes up too */
+  for(var _or = 0; _or < 5 && _openSaves; _or++){
+    var _ol = Object.keys(_openSaves); if(!_ol.length) break; _openSaves = {};
+    for(var _oi = 0; _oi < _ol.length; _oi++){ var _ov = await idbGet(_ol[_oi]); if(_ov !== null && _ov !== undefined && _idbSnapshot[_ol[_oi]] !== JSON.stringify(_ov)) window._gcSyncDirty(_ol[_oi]); }
   }
   _openSaves = null;
 }
@@ -91374,7 +91383,8 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
       persistTimer = setTimeout(function(){
         try{
           var list = (window._crm && window._crm.projects) || [];
-          if(window._gcApplySync && Array.isArray(list)) window._gcApplySync('projects', list);
+          var tk = window._gcTypedKeep, go = function(){ if(window._gcApplySync && Array.isArray(list)) window._gcApplySync('projects', list); };
+          if(tk && tk.office) tk.office(tk.from(list), go); else go();
         }catch(e){}
       }, 400);
     }
@@ -95577,7 +95587,7 @@ window._gcPickZ = window._gcPickZ || function(sel, base){   /* patch PICKZ: abov
             /* patch DOCDEL: deleted while this pull was reading or writing: not put back, here or on the screen */
             var _live=window._gcLiveRows || function(k, l){ return l; };
             var _m1=_live(key, m); if(_m1!==m){ m=_m1; await idbSet(key, m); }
-            try{ if(window._applyOrQueue) window._applyOrQueue(key, m); }catch(e){}
+            try{ if(window._applyOrQueue) window._applyOrQueue(key, _tk && _tk.from ? _tk.from(m) : m); }catch(e){}
             /* patch LEADPERF (LEADKEEP restore race): "local" above is this computer's saved copy, which is written a moment AFTER
                the screen changes — a lead added (or a value set) less than ~1 s before this pull (a pull runs on every tab change)
                was not in it yet, and putting m on the screen threw it away for good. Now m is joined with what is on the
@@ -121864,6 +121874,7 @@ function park(name, fn, args){
   try{ if(window.__gcSafePark) window.__gcSafePark(name, args, (name in waiting) && waiting[name] ? waiting[name].args : null); }catch(_j){}
   if(!(name in waiting)) order.push(name);
   waiting[name] = {fn:fn, args:args, at:Date.now()};
+  try{ var tk = window._gcTypedKeep; if(tk && args && tk.how(args[args.length - 1]) === 'sync') waiting[name].office = 1; }catch(_o){}   /* patch FROMOFFICE */
 }
 
 /* A LIST THAT WAITED IS A LIST THAT HAS GONE STALE.  Build 33.135
@@ -121927,7 +121938,7 @@ function flush(why){
         if(names[i].indexOf('_gcApplySync') === 0){ dropped++; continue; }          /* the next pull carries the current cloud */
         if(redrawFromDisk(names[i], job.fn)){ refreshed++; continue; }              /* drawn from disk, a moment later */
       }
-      try{ job.fn.apply(window, freshArgs(names[i], job.args)); n++; }catch(e){}
+      try{ var tk = window._gcTypedKeep, ja = freshArgs(names[i], job.args); if(job.office && tk && tk.office) tk.office(tk.from(ja), function(){ job.fn.apply(window, ja); }); else job.fn.apply(window, ja); n++; }catch(e){}   /* patch FROMOFFICE: held or not, it still comes from the office */
     }
   } finally { flushing = false; }
   if(n || refreshed || dropped){
