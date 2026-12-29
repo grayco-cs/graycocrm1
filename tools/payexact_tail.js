@@ -28,6 +28,12 @@ async function look(from, to, payDate){
     h.needs.forEach(function(x){ out.needs.push(Object.assign({ name: nm }, x)); }); h.open.forEach(function(x){ out.open.push(Object.assign({ name: nm }, x)); });
     if (r.frozen) out.paid.push(nm); else if (!h.days.length && !h.open.length && !h.needs.length) out.none.push(nm);
   }
+  /* patch PAYFULL: people who left with hours in this period, and clock entries of somebody who is not on the payroll list */
+  out.left = []; out.strangers = [];
+  try { var all = await p.profiles(), sk = function(x){ return !!(W._gc1099 && W._gc1099.skipPay(x)); }, lv = X().leavers(all, sk);
+    for (var j = 0; j < lv.length; j++) { var q = await p.clockPay(lv[j], from, to, payDate), g = q.hours; g.needs.forEach(function(x){ out.needs.push(Object.assign({ name: lv[j].name }, x)); }); if (!q.frozen && (g.days.length || g.needs.length)) out.left.push(lv[j].name); }
+    var T = W._gcTimeClock, rows = T && T.list ? X().punches([await T.list()], function(id){ return !!(W._gcIsTombstoned && W._gcIsTombstoned('timesheets', id)); }) : [];
+    out.strangers = X().strangers({ rows: rows, profs: all, users: (W._crm && W._crm.users) || [], from: from, to: to, skip: function(u){ return sk(u) || s(u.employment) === '1099'; } }); } catch (e) {}
   out.unread = !!(W._gcTimeClock && W._gcTimeClock.unread && W._gcTimeClock.unread());
   return out;
 }
@@ -42,6 +48,8 @@ function noticeHtml(c){
   var l = [];
   if (c.open.length) l.push('<div data-px-open="' + c.open.length + '"><b>On the clock now</b> (not in these totals): ' + c.open.map(function(x){ return esc(x.name) + ' since ' + esc(clk(x.clockIn)) + ', ' + hm(x.mins); }).join(' · ') + '</div>');
   if (c.none.length) l.push('<div data-px-none="' + c.none.length + '"><b>No clock-ins</b> this period, 0.00: ' + c.none.map(esc).join(', ') + '</div>');
+  if ((c.left || []).length) l.push('<div data-px-left="' + c.left.length + '"><b>Left the company, last hours:</b> ' + c.left.map(esc).join(', ') + '</div>');   /* patch PAYFULL */
+  if ((c.strangers || []).length) l.push('<div data-px-strangers="' + c.strangers.length + '" style="color:#92400e"><b>Clocked hours, not on this payroll:</b> ' + c.strangers.map(function(x){ return esc(x.name) + ' (' + x.days + (x.days === 1 ? ' day)' : ' days)'); }).join(', ') + '. Set up the pay on the Employees tab, then press Calculate payroll again.</div>');
   if (c.paid.length) l.push('<div data-px-paid="' + c.paid.length + '"><b>Already paid</b> for this period: ' + c.paid.map(esc).join(', ') + '</div>');
   if (l.length) h += '<div style="' + BOX + 'line-height:1.7;">' + l.join('') + '</div>';
   return h;
@@ -76,7 +84,7 @@ async function changed(run, all){
     var r = await p.clockPay(pr, run.from, run.to, run.payDate, { emHours: L.clock && L.clock.emHours, skipRun: run.id }), was = X().r2(n2(L.hours) + n2(L.otHours)), h = r.hours.total;
     if (Math.abs(was - h) > 0.005 || Math.abs(hourlyOf(L) - r.gross) > 0.005) out.push({ idx: i, name: L.name, was: was, hours: h, wasPay: hourlyOf(L), pay: r.gross }); }
   /* someone whose hours came in after the run was made — only when this run is the one of the whole period */
-  if (!run.splitFrom && !run.enteredManually && arr(run.lines).length > 1) for (var k = 0; k < profs.length; k++) { var q = profs[k]; if (q.active === false || s(q.payType) !== 'hourly' || seen[s(q.id)] || (W._gc1099 && W._gc1099.skipPay(q))) continue;
+  if (!run.splitFrom && !run.enteredManually && arr(run.lines).length > 1) for (var k = 0; k < profs.length; k++) { var q = profs[k]; if ((q.active === false && X().leavers(profs).indexOf(q) < 0) || s(q.payType) !== 'hourly' || seen[s(q.id)] || (W._gc1099 && W._gc1099.skipPay(q))) continue;
     if (arr(all).some(function(r2){ return r2 && r2.id !== run.id && !/denied|void/.test(s(r2.status)) && r2.auto !== true && s(r2.from) <= s(run.to) && s(r2.to) >= s(run.from) && arr(r2.lines).some(function(L2){ return L2 && s(L2.name) === s(q.name); }); })) continue;
     var y = await p.clockPay(q, run.from, run.to, run.payDate, {}); if (y.gross > 0) out.push({ idx: -1, prof: q, name: q.name, was: 0, hours: y.hours.total, wasPay: 0, pay: y.gross }); }
   return out;
