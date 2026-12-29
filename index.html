@@ -14032,7 +14032,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.644-2026-12-29-r377 -->
+<!-- GrayCo CRM Build: 33.645-2026-12-29-r378 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -15021,7 +15021,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.644-2026-12-29-r377");
+  console.log("[GC] Build 33.645-2026-12-29-r378");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -15069,7 +15069,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.644-2026-12-29-r377"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.645-2026-12-29-r378"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -361698,4 +361698,5 @@ W._gcYB = { NEW: NEW, dayOf: dayOf, today: today, past: past, last: last, scan: 
   line: line, fields: fields, jobYear: jobYear, doneDay: doneDay, moved: moved, carry: carry, paidAt: paidAt, paidShow: paidShow, yearFor: yearFor, subPaid: subPaid };
 })();
 </script>
+<style id="gc-small378-css">/* patch SMALL378 */@media (max-width:760px){#_gcPayHistBtn,#_sbBtn,#_peBtn{font-size:12px!important;padding:8px 10px!important;min-height:40px}#_gcPayHistBtn{left:8px!important;bottom:calc(88px + env(safe-area-inset-bottom,0px))!important;max-width:calc(100vw - 164px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#_peBtn{right:8px!important;bottom:calc(88px + env(safe-area-inset-bottom,0px))!important}#_sbBtn{right:8px!important;bottom:calc(134px + env(safe-area-inset-bottom,0px))!important}}</style>
 <style id="gc-phoneform-css">/* patch PHONEFORM */@media (max-width:640px){[data-gc-fgrid]{grid-template-columns:minmax(0,1fr)!important}[data-gc-fgrid]>*{grid-column:1/-1!important;min-width:0}[data-gc-fgrid] input,[data-gc-fgrid] select,[data-gc-fgrid] textarea{max-width:100%}[data-gc-fgrid]{overflow-wrap:break-word}[data-gc-fpage="head"]>:first-child{min-width:0;overflow-wrap:break-word}[data-gc-fpage="info"]>:first-child b{min-width:0;overflow-wrap:anywhere}[data-gc-fpage="info"]{grid-template-columns:repeat(2,minmax(0,1fr))!important}[data-gc-fpage="info"]>*{min-width:0}[data-gc-fpage="draws"]{grid-template-columns:auto 1fr 1fr 1fr 0!important;column-gap:6px!important}[data-gc-fpage="tabs"],[data-gc-fpage="jobs"],[data-gc-fpage="jobs"]>:last-child{flex-wrap:wrap}}</style>

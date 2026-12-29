@@ -58,7 +58,7 @@ eq((await line(Object.assign({}, base, { filing: 'single', w4Form: '2019', allow
 eq((await line(Object.assign({}, base, { filing: 'married', multipleJobs: true }), { manual: 1000 })).fed, Math.round((1240 + 0.12 * (52000 - 28500)) / 52 * 100) / 100, 'step 2 table, no 1g');
 eq((await line(Object.assign({}, base, { filing: 'single', exemptFed: true }), { manual: 1000 })).fed, 0, 'exempt');
 /* PAYEXACT (owner 12/28: "any hourly employee now clocks in through the crm"): set hours are an estimate only; no clock-ins = 0.00, for every role. Before that —
-   SETHOURS (owner 11/10): Brittany is paid 13 hours a week when nobody clocked her in; a set value on the profile wins; clock-ins would win over both */
+   SETHOURS (owner 11/10): the office person is paid 13 hours a week when nobody clocked her in; a set value on the profile wins; clock-ins would win over both */
 /* NONAMES: the 13-hour default goes by ROLE (the Office Admin), never by her name */
 const BH = Object.assign({}, base, { name: 'Brittany Plunket', role: 'Office Admin', state: 'TN', workState: 'TN', filing: 'single', payType: 'hourly', hourlyRate: 20 });
 /* the CRM's people list (window._gcRoleHolders) says who holds the Office Admin role — stubbed here as the page has it */
