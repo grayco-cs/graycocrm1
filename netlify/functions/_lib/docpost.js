@@ -215,6 +215,8 @@ function match(P, data, opts){
   /* the audience */
   let kind = P.kind, audience = SUB_KINDS[kind] ? 'sub' : CUST_KINDS[kind] ? 'customer' : /^(plans|addendum)$/.test(kind) ? 'plans' : kind === 'change_order' ? '' : 'office';
   if (kind === 'change_order') audience = P.sideSub && !P.sideCust ? 'sub' : P.sideCust && !P.sideSub ? 'customer' : (opts.subId ? 'sub' : '');
+  /* patch DOCTRUTH: a change order that names the job's own customer and none of our subs is the customer's */
+  if (kind === 'change_order' && !audience && p && custOn(p, s(opts.text)) && !subsOnJob(p).some(function(x){ const k = coKey(x.name); return k.length > 3 && coKey(s(opts.text)).indexOf(k) > -1; })) audience = 'customer';
   if ((kind === 'invoice' || kind === 'pay_app') && P.fromUs) audience = 'customer';   /* patch DOCUNIFY: GrayCo's own invoice → the job's 💰 Invoices (the customer's) */
   if (P.std) audience = P.std.post.audience;   /* patch DOCNAMES: the type in the standard name says who it is for */
   if (P.cls && !P.std && P.cls.side === 'sub' && kind === 'scope') audience = 'sub';   /* patch DOCCLASS: addressed to a sub */
@@ -322,8 +324,9 @@ function extract(text, fileName, P){
   if (kind === 'proposal' && !signed) { out.skipped = 'not signed'; return out; }   /* an estimate / proposal only counts once it is signed */
   if (kind === 'change_order') {
     const nm = /\bchange\s*order\s*(?:#|no\.?|number)\s*:?\s*([A-Z]{0,3}-?\d{1,4}[A-Z]?)\b/i.exec(t) || /\bCO\s*(?:#|no\.?)\s*:?\s*(\d{1,4})\b/.exec(t) || /\bchange\s*order\s*(?:#|no\.?|number)?\s*[-_ ]?\s*(\d{1,4})\b/i.exec(s(fileName).replace(/[_]+/g, ' '));
-    const amt = labelled(lines, /\b(?:change\s*order\s+(?:amount|total|price|sum|value)|amount\s+of\s+(?:this\s+)?change(?:\s*order)?|this\s+change(?:\s*order)?\s+(?:amount|total)?|(?:co|change)\s+(?:amount|total)|total\s+change(?:\s*order)?(?:\s+amount)?|^(?:total|amount|price))\b\s*:?/i,
+    let amt = labelled(lines, /\b(?:change\s*order\s+(?:amount|total|price|sum|value)|amount\s+of\s+(?:this\s+)?change(?:\s*order)?|this\s+change(?:\s*order)?\s+(?:amount|total)?|(?:co|change)\s+(?:amount|total)|total\s+change(?:\s*order)?(?:\s+amount)?|^(?:total|amount|price))\b\s*:?/i,
       /\b(new|revised|adjusted|original|previous|prior)\s+contract|\bcontract\s+(sum|amount|price|total)|sub-?total|\btax\b/i);
+    if (amt > 0 && lines.some(function(l){ return l.indexOf('$') > -1 && /change|amount|total/i.test(l) && /\b(?:deduct(?:ion|ive)?|credit|decrease)\b/i.test(l); })) amt = -amt;   /* patch DOCTRUTH: "Change order amount: $1,200.00 (deduct)" */
     const desc = scopeOf(lines);
     out.co = { num: nm ? s(nm[1]).toUpperCase() : '', amount: amt, signed: signed, desc: desc, date: P.date ? isoOf(DATE_RE.exec(P.date)) : '' };
     return out;
@@ -332,6 +335,10 @@ function extract(text, fileName, P){
   const strong = /\b(?:(?:total\s+)?contract\s+(?:sum|amount|price|value|total)|total\s+contract(?:\s+(?:sum|amount|price|value))?|(?:purchase\s+order|po)\s+(?:total|amount|value)|(?:proposal|estimate|bid|quote)\s+(?:total|amount|price)|total\s+(?:proposal|estimate|bid|price|project\s+(?:cost|price)|cost|amount))\b\s*:?/i;
   let c = labelled(lines, strong, bad);
   if (c == null && !lines.some(function(l){ return strong.test(l) && !bad.test(l); })) c = labelled(lines, /^(?:grand\s+)?total\b\s*:?/i, bad);
+  /* patch DOCTRUTH: a paper that states the original sum and a changed one: the original is the contract, its change orders count on their own */
+  const og = labelled(lines, /\boriginal\s+contract\s+(?:sum|amount|price|value|total)\b\s*:?/i), td = labelled(lines, /\b(?:contract\s+(?:sum|amount|price|total)\s+to\s+date|(?:revised|new|adjusted)\s+contract\s+(?:sum|amount|price|value|total))\b\s*:?/i);
+  if (td > 0) out.toDate = td;
+  if (og > 0) c = og; else if (td > 0 && c != null && Math.abs(c - td) < 0.01) c = null;
   if (c != null && c > 0) out.contract = c;
   const po = /\bpurchase\s+order\s*(?:#|no\.?|number)\s*:?\s*([A-Z]{0,3}-?\d{2,8}[A-Z]?)\b/i.exec(t);
   if (po) out.po = s(po[1]); else if (P.po && /\bP\.?\s?O\.?\s*(?:#|no\.?|number)?\s*[:#]?\s*[A-Z]{0,3}-?\d/i.test(t)) out.po = P.po;   /* the PO printed on the paper (not only its file name) */
@@ -453,4 +460,35 @@ function extractSchedule(text, fileName){
     return out;
   } catch (e) { return { kind: 'schedule', tentative: false, grayco: false, rows: [], needsDate: [], error: s(e && e.message) }; }
 }
-module.exports = { parties: parties, whose: whose, custOn: custOn, extractSchedule, parse, match, extract, isoOf, FILL_KINDS, addrKey, coKey, LABEL, SUB_KINDS, CUST_KINDS, SIGN_KINDS, SUBREF_KINDS, NOJOB_KINDS };
+/* ── patch DOCTRUTH (owner 12/28: "any real document with signatures is real and what is fact"): signers = did the other side sign, or only GrayCo;
+   paperDate = the date the paper carries (never a start, completion or due date); named = does it name THIS job by its PO, street address or project name (the
+   customer's name alone never names a job); subFill = what a sub's signed agreement / change order states. ── */
+function signers(text){
+  const L = s(text).replace(/\r/g, '').split('\n').map(function(l){ return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean), o = { us: false, them: false }, RX = /\/s\/\s*\S|\b(?:[Ss]igned|[Aa]ccepted|[Aa]pproved|[Ee]xecuted)\s+(?:[Aa]nd\s+\w+\s+)?[Bb]y\s*:?\s*[A-Z][a-z]|\b(?:[Dd]igitally|[Ee]lectronically)\s+signed\b|\b[Dd]ocu[Ss]igned\s+by\b/;
+  L.forEach(function(l, i){ if (!RX.test(l)) return; const pv = i && !RX.test(L[i - 1]) && L[i - 1].length < 60 ? L[i - 1] : '', w = (/^(?:gray\s?co|(?:general\s+)?contractor|for\s+gray\s?co)\b/i.test(pv) ? pv + ' ' : '') + l; if (US.test(w) || /(?:^|\b(?:general|prime)\s)contractor\b/i.test(w)) o.us = true; else o.them = true; });
+  return o;
+}
+function paperDate(text){
+  const lab = /(?:\b(?:contract|agreement|change\s*order|sign(?:ed|ature)?|execut(?:ed|ion)|effective|invoice|application|order|issue)\s+date|\bdate\s+of\s+(?:the\s+)?(?:contract|agreement|signature|signing|invoice|application)|\b(?:dated|signed\s+on|executed\s+on)|^date(?:\s+signed)?)\b/i;
+  let best = '';
+  s(text).replace(/\r/g, '').split('\n').forEach(function(l){ l = l.replace(/\s+/g, ' ').trim(); const m = lab.exec(l); if (!m) return; const rest = l.slice(m.index + m[0].length, m.index + m[0].length + 40), d = DATE_RE.exec(rest); if (!d || !/^[\s:,.\-–—]*(on\s+|is\s+|as\s+of\s+|of\s+)?$/i.test(rest.slice(0, d.index))) return; const v = isoOf(d); if (v > best) best = v; });
+  return best;
+}
+function nameKey(v){ return ' ' + low(v).replace(/[^a-z0-9]+/g, ' ').trim() + ' '; }
+function named(P, text, projects, pid){
+  const L = arr(projects).filter(function(p){ return p && p.id != null && p.deleted !== true; }), T = nameKey(text), out = { by: '', other: '' };
+  const pos = P.po ? L.filter(function(p){ return jobPo(p) && poNorm(jobPo(p)) === poNorm(P.po); }) : [], ads = P.addrKey ? L.filter(function(p){ return addrKey(jobAddr(p)) === P.addrKey; }) : [];
+  const nms = L.filter(function(p){ const k = nameKey(p.name); return k.trim().length > 7 && k.trim().indexOf(' ') > 0 && T.indexOf(k) > -1; });
+  const longest = nms.filter(function(p){ return !nms.some(function(q){ return q !== p && nameKey(q.name).length > nameKey(p.name).length && nameKey(q.name).indexOf(nameKey(p.name).trim()) > -1; }); });
+  [['po', pos], ['address', ads], ['name', longest]].forEach(function(x){ if (x[1].length !== 1) return; const id = s(x[1][0].id); if (id === s(pid)) { if (!out.by) out.by = x[0]; } else if (!out.other && x[0] !== 'name') out.other = id; });
+  if (out.by) out.other = '';   /* one clear sign of this job is enough */
+  return out;
+}
+function subFill(text, fileName, kind){
+  if (!/^(sub_agreement|change_order|scope)$/.test(kind)) return null;
+  const lines = s(text).replace(/\r/g, '').split('\n').map(function(l){ return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean); if (!lines.length) return null;
+  if (kind === 'change_order') { const x = extract(text, fileName, Object.assign(parse(text, fileName), { kind: 'change_order' })); return x && x.co ? { co: true, num: x.co.num, amount: x.co.amount } : null; }
+  const a = labelled(lines, /\b(?:(?:sub-?\s?contract|contract|agreement)\s+(?:sum|amount|price|value|total)|total\s+(?:sub-?\s?contract|agreement|contract)(?:\s+(?:sum|amount|price))?|agreed\s+(?:sum|amount|price))\b\s*:?/i, /\bchange|\brevised|\boriginal|to\s+date|retain|deposit|\bpaid\b/i);
+  return { co: false, amount: a };
+}
+module.exports = { signers, paperDate, named, subFill, parties: parties, whose: whose, custOn: custOn, extractSchedule, parse, match, extract, isoOf, FILL_KINDS, addrKey, coKey, LABEL, SUB_KINDS, CUST_KINDS, SIGN_KINDS, SUBREF_KINDS, NOJOB_KINDS };
