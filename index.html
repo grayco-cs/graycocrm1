@@ -98648,7 +98648,7 @@ async function saveRun(status){
   if(status==='pending'){   /* patch PAYREL: somebody of this payroll has the pay of this payday already: said at once, nothing is sent */
     var _tC=window._gcPayReviewCore, _t2=_tC&&_tC.twice ? _tC.twice({ id:S.runId||'', from:S.from, to:S.to, payDate:S.payDate, lines:S.lines }, all) : [];
     if(_t2.length){ var _tO=document.getElementById('_pOut'), _tB=_tO&&_tO.querySelector('[data-px-stop]'); if(_tO&&!_tB){ _tB=document.createElement('div'); _tB.setAttribute('data-px-stop','1'); _tB.style.cssText='background:#fef2f2;border:1px solid #fca5a5;color:#991b1b;border-radius:10px;padding:12px 16px;margin-bottom:12px;font-size:13px;font-weight:700'; _tO.insertBefore(_tB, _tO.firstChild); }
-      if(_tB){ _tB.textContent=_tC.twiceText(_t2); try{ _tB.scrollIntoView({ block:'center' }); }catch(_e){} } return; } }
+      if(_tB){ _tB.textContent=_tC.twiceText(_t2).replace('Not approved:','Not sent:').replace('Deny this one, or void','Nothing was sent. If the other one is wrong, void'); try{ _tB.scrollIntoView({ block:'center' }); }catch(_e){} } return; } }
   var t=totalsOf(S.lines);
   var run = S.runId ? all.find(function(r){ return r.id===S.runId && r.status!=='voided'; }) : null;   /* patch PAYVOID */
   if(!run){

@@ -43,7 +43,7 @@ const REG = [
   { id: 'RGT3', srcInvId: 'TESTSUPPLY1', type: 'expense', category: 'Materials', payee: 'Test Supply Co', amt: 123.45, date: '2026-09-20', status: 'paid' }];
 const PROJECTS = [{ id: 'PJT1', name: 'Test Reroof One', client: 'Test Customer A', status: 'active', pm: 'Tess Admin' }, { id: 'PJT2', name: 'Test Gutter Two', client: 'Test Customer B', status: 'active', pm: 'Tess Admin' }];
 resetCloud();
-cset('users', USERS); cset('payrollProfiles', PROFILES); cset('payrollRuns', RUNS); cset('gcAcctRegister', REG); cset('projects', PROJECTS);
+cset('users', USERS); cset('payrollSettings', { payPaidThrough: '2026-12-23' });   /* patch PAYREL: needed before a payday of the 1st / 15th has days */ cset('payrollProfiles', PROFILES); cset('payrollRuns', RUNS); cset('gcAcctRegister', REG); cset('projects', PROJECTS);
 cset('gc_tombstones', {}); cset('timesheets', [{ id: 'TSA1', user: 'Avery Testworth', date: '2026-08-12', clockIn: '07:00', clockOut: '17:00', updatedAt: '2026-08-12T23:00:00.000Z' }]);   /* patch PAYEXACT: the office's week (part 10) is the clock's: 10 h */
 
 const cloudRuns = () => { let v = cget('payrollRuns'); if (typeof v === 'string') v = JSON.parse(v); return Array.isArray(v) ? v : []; };
@@ -182,7 +182,7 @@ ok(v7 && v7.status === 'voided' && v7.voidedFrom === 'paid' && !!v7.voidedBy && 
 ok(await A.ev(() => /Voided/.test((document.querySelector('#gc-payroll-mount') || {}).innerText || '')), '7 the Approvals tab shows it as Voided');
 const after7 = await A.ev(async () => { const P = window.__GC_PAY, all = await P.runs(); const ytd = P.ytdFor(all, 'Avery Testworth', '2026', '2026-12-31'); const x = await window._gcChecksDue('2026-12-31');
   return { ytdGross: ytd.gross, due: (x.payroll || []).filter(p => p.runId === 'RPTPAID').length, cost: await window._gcPayrollCost('2026-09-01', '2026-09-30') }; });
-ok(after7.ytdGross === 0 && after7.due === 0, '7 a voided run is out of year-to-date and the checks due', { after7, due0 });
+ok(after7.ytdGross === 880 && after7.due === 0, '7 a voided run is out of year-to-date and the checks due (880.00 stays: her other check, entered by hand in part 3)', { after7, due0 });
 const r7c = await A.ev(() => window._gcPayRunDelete('RPTPAID', { quiet: true, noAsk: true }));
 ok(!r7c.ok, '7 a voided run is not deleted either (kept for the record)', r7c);
 

@@ -261,6 +261,7 @@ await waitFor(A, () => !!document.querySelector('[data-pr-draft]'), null, 15000)
 ok(await A.ev(id => !!document.querySelector('[data-pr-draft="' + id + '"]'), run1.id), 'the server\'s payroll draft is listed (waiting on Approvals)');
 await A.ev(id => document.querySelector('[data-pr-dopen="' + id + '"]').click(), run1.id); await sleep(500);
 ok(await A.ev(() => document.querySelectorAll('[data-pr-dline]').length) === run1.lines.length, '…with every line and how it was figured');
+{ const x = await A.ev(() => (document.querySelector('#_prDrafts') || {}).innerText || ''); ok(!/undefined|NaN/.test(x) && /Regular/.test(x) && /No hourly rate/.test(x), '…each part by its name, and what is missing is in sight', x.slice(0, 900)); }
 if (SHOTS) { await A.page().screenshot({ path: SHOTS + '/desktop_adp_list.png', fullPage: false }); }
 await A.ev(p => { const b = [...document.querySelectorAll('[data-adp="open"]')].find(x => x.getAttribute('data-pay') === p); if (b) b.click(); }, CUR.payday);
 await waitFor(A, () => !!document.querySelector('[data-adp-period]'), null, 30000); await sleep(800);
@@ -289,6 +290,11 @@ await click('#_setSave'); await sleep(3000);
 const ps = cget('payrollSettings') || {};
 ok(ps.payPaidThrough === PT2 || ps.payPaidThrough === PT, '"Paid through" is saved, or refused because those days are paid already', { a: ps.payPaidThrough, say: await A.ev(() => (document.querySelector('[data-pr-pt-say]') || {}).textContent || '') });
 /* the approved card → the approved run with its frozen snapshot */
+if (run1.payDate === CUR.payday) {   /* patch PAYREL: the payroll of this payday is approved already: the card is refused, then that payroll is voided */
+  r = await A.ev(id => window._gcPayReviewApply({ id: 'apply_0', op: 'create_payroll_run', card: 'appr_pay_draft_0', approvedBy: 'office.demo@example.test', data: { draftId: id } }), run1.id);
+  ok(r && !r.ok && /Sally Salary/.test(r.note || ''), 'a second payroll for the same payday is refused, by name', r);
+  await A.ev(async id => { const P = window.__GC_PAY, l = await P.runs(); l.forEach(x => { if (x.id === id) { x.status = 'voided'; x.updatedAt = new Date().toISOString(); } }); await P.saveRuns(l); }, RUN.id); await sleep(1500);
+}
 r = await A.ev(id => window._gcPayReviewApply({ id: 'apply_x', op: 'create_payroll_run', card: 'appr_pay_draft_x', approvedBy: 'office.demo@example.test', data: { draftId: id } }), run1.id);
 await sleep(3000);
 const saved = (cget('payrollRuns') || []).find(x => x.id === run1.id) || (await A.ev(id => window.__GC_PAY.runs().then(l => l.find(x => x.id === id)), run1.id)) || {};
@@ -301,6 +307,9 @@ await M.ev(() => window._gcOpenPayroll()); await sleep(3000);
 await waitFor(M, () => !!document.querySelector('[data-pr-draft]'), null, 15000);
 if (SHOTS) { await M.page().screenshot({ path: SHOTS + '/phone_adp_list.png', fullPage: false }); }
 ok(await M.ev(() => document.documentElement.scrollWidth <= window.innerWidth + 2 || !!document.querySelector('[data-pr-sched]')), 'phone: the ADP hand-off opens');
+await M.ev(() => window._gcOpenPayrollTab('settings')); await waitFor(M, () => !!document.querySelector('[data-pr-paidthrough]'), null, 20000); await sleep(800);
+{ const g = await M.ev(() => { const i = document.querySelector('[data-pr-paidthrough]'); i.scrollIntoView({ block: 'center' }); const r = i.getBoundingClientRect(), l = i.closest('tr').children[0].getBoundingClientRect(); return { in: r.left >= 0 && r.right <= innerWidth + 1, label: l.left >= 0 && l.right <= innerWidth + 1, w: innerWidth }; }); ok(g.in && g.label, 'phone: "Paid through" and its box are both on the screen', g); }
+if (SHOTS) { await sleep(500); await M.page().screenshot({ path: SHOTS + '/phone_paid_through.png', fullPage: false }); }
 /* E. the page: the office sees the pay, not the contract; the admin sees both */
 const OFFICE = Object.keys(ACCOUNTS).find(e => ACCOUNTS[e].role === 'office');
 const openProfile = async (C, id) => { await C.ev(() => window._gcOpenPayroll()); await sleep(2500);
@@ -429,7 +438,7 @@ if (SHOTS) { await PMC.page().screenshot({ path: SHOTS + '/desktop_pm_closed_out
 if (!(await waitFor(AD, () => (window._crm.projects || []).some(p => p.id === 'JF' && p.pmCloseout), null, 30000))) {   /* the payroll computer takes the PM's saved closeout (as a sync would) */
   const jf = (cget('projects') || []).find(p => p.id === 'JF'); await AD.ev(j => window._setProjects(l => { const u = l.map(p => p.id === j.id ? j : p); try { window._gcApplySync('projects', u); } catch (e) {} return u; }), jf); await sleep(1500); }
 const comm = await AD.ev(o => { localStorage.setItem('gc_commission_paid', JSON.stringify(o.L)); return window._gcCommissionForPM(o.pm, o.from, o.to); }, { pm: PMNAME, L: LEDGER, from: CUR.start, to: CUR.end });
-ok(comm && Math.abs(comm.total - 700) < 0.01 && comm.waiting && comm.waiting.length === 1 && comm.waiting[0].amount === 300 && /Waiting on PM closeout/.test(comm.note) && comm.detail.some(d => d.waitingPm && /Demo Money Job/.test(d.job)), 'F35 Run Payroll (payroll computer): 700 paid (closed out), 300 "⏳ Waiting on PM closeout" (not on the check)', comm);
+ok(comm && comm.total === 0 && !(comm.jobs || []).length, 'F35 Run Payroll: a job commission that has its own commission check is never on the payroll too (patch PAYREL: paid once, by that check)', comm);
 ok(await PMC.ev(() => !!(window._gcMyPayRow && window._gcMyPayRow.__pmco)), 'F36 the PM\'s own My Pay rows mark a job not closed out "Waiting on PM closeout" (amount still shown)');
 await PMC.page().context().close().catch(() => {});
 /* phone */

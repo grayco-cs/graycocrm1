@@ -76,11 +76,11 @@ global.fetch = async (url, init) => {
 /* ═════ A. server rules ═════ */
 async function serverPart(){
   const SI = require(path.join(FN, '_lib/subinv.js'));
-  /* owner 12/28: in by the payroll week's Wednesday and approved by Thursday = paid that Friday, else the next payroll Friday (every 2 weeks) */
+  /* owner 12/28: in by the Wednesday before a payday (the 1st, the 15th) and approved in time = paid that payday, else the next one */
   const DATA = { payrollSettings: { payAnchorStart: '2026-12-10' }, gc_checkrun_settings: null }, cal = SI.calOf(DATA), r1 = SI.payRule('2026-12-16', cal), r2 = SI.payRule('2026-12-24', cal), r3 = SI.payRule('2027-01-06', cal);
-  ok('pay rule: in Wed 12/16 → Thu 12/24 (Christmas); Thu 12/24 → Fri 1/8; Wed 1/6 → Fri 1/8', r1.payDate === '2026-12-24' && r2.payDate === '2027-01-08' && r3.payDate === '2027-01-08', [r1.payDate, r2.payDate, r3.payDate, r1.rule].join(' '));
+  ok('pay rule: in Wed 12/16 → Thu 12/31 (New Year); Thu 12/24 → Thu 12/31; Wed 1/6 → Fri 1/15', r1.payDate === '2026-12-31' && r2.payDate === '2026-12-31' && r3.payDate === '2027-01-15', [r1.payDate, r2.payDate, r3.payDate, r1.rule].join(' '));
   const PA = require(path.join(FN, 'portal-access.js'));
-  ok('the sub portal has the same rule (portal-access payDateFor)', PA._subreview.payDateFor('2026-12-16', DATA) === '2026-12-24' && PA._subreview.payDateFor('2027-01-07', DATA) === '2027-01-22');
+  ok('the sub portal has the same rule (portal-access payDateFor)', PA._subreview.payDateFor('2026-12-16', DATA) === '2026-12-31' && PA._subreview.payDateFor('2027-01-14', DATA) === '2027-02-01');
   const app = fs.readFileSync(path.join(ROOT, 'portal-app.js'), 'utf8');
   ok('the portal\'s pay text no longer tells the old rule (EN + ES)', !/Friday of the following week|next week's Friday|viernes de la semana siguiente/i.test(app));
 

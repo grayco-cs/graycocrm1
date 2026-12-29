@@ -37,6 +37,7 @@ ok('the card has the day it goes to ADP, and no amount', /ADP by <b>[^<]*Dec 30,
 ok('hours from the clock: the week of Dec 20 has 48 h, 32 paid before: 8 regular + 8 overtime = 400.00', near(h.hours, 8) && near(h.otHours, 8) && near(h.gross, 400), [h.hours, h.otHours, h.gross, h.trace]);
 ok('Monday Dec 28 waits for the next payday', !/2026-12-27: [1-9]/.test(JSON.stringify(h.trace)));
 ok('salary: 48,000 ÷ 24 = 2,000.00', near(w.line('Sal Salary').gross, 2000), w.line('Sal Salary').gross); ok('no clock-in: 0.00, whatever hours the profile says', !(w.line('Ida Idle').gross > 0), w.line('Ida Idle'));
+ok('every part of every check has its name and its amount, and they add up', w.draft.lines.every(l => (l.grossParts || []).every(x => x.label && x.amount > 0) && near((l.grossParts || []).reduce((t, x) => t + (+x.amount || 0), 0), l.gross)) && /^Regular/.test(((h.grossParts || [])[0] || {}).label || ''), h.grossParts);
 const c1 = w.cards.length; await S.run(); ok('fifteen minutes later: no second card', w.cards.length === c1);
 let r = await w.ok(); ok('approved: it goes to payroll once', r.ok && w.queue.length === 1 && w.queue[0].op === 'create_payroll_run', r); await w.ok(); ok('the same card approved again: still once', w.queue.length === 1);
 

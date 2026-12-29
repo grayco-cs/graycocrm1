@@ -115,14 +115,14 @@ function lineFor(prof, ctx){
   const L = { empId: s(prof.userId || prof.name),   /* patch PAYFULL: the same key as the payroll page */
      userId: s(prof.userId), name: s(prof.name), payType: pt, hours: 0, otHours: 0, emHours: 0, clsHours: 0, rate: 0, gross: 0,
     grossParts: parts, trace: trace, flags: flags, status: 'pending', source: 'server', grossOnly: true };
-  function add(label, amount, extra){ amount = r2(amount); if (!amount) return; parts.push(Object.assign({ label: label, amount: amount }, extra || {})); L.gross = r2(L.gross + amount); }
+  function add(label, amount, extra){ amount = r2(amount); if (!amount) return; parts.push(Object.assign({}, extra || {}, { label: label, amount: amount })); L.gross = r2(L.gross + amount); }
   if (pt === 'hourly') {
     /* patch PAYEXACT: the one payroll rule (hours from the clock only, the rate of each day worked, paid weeks corrected here) */
     const names = {}; ctx.users.forEach(function(x){ names[low(x.name)] = 1; });
     const p = X.person({ prof: prof, rows: entriesFor(prof, u, ctx.lists, ctx.tomb, names), from: per.start, to: per.end, clockFrom: ctx.win.clockFrom, weekStartDay: ctx.win.weekStartDay, classRate: ctx.classRate, runs: ctx.runs, today: ctx.today, nowMin: ctx.nowMin }), h = p.hours;
     L.hours = h.reg; L.otHours = h.ot; L.emHours = h.em; L.clsHours = h.cls; L.rate = p.rate;
     L.clock = p.clock; L.corrections = p.corrections; L.rates = p.rates; L.needsOut = h.needs; L.openNow = h.open;
-    p.parts.forEach(function(x){ add(x.label, x.amount, Object.assign({}, x, { label: undefined, amount: undefined })); }); L.gross = r2(p.gross);
+    p.parts.forEach(function(x){ add(x.label, x.amount, x); }); L.gross = r2(p.gross);
     if (h.needs.length) flags.push('Needs a clock-out: ' + h.needs.map(function(x){ return x.date; }).join(', ') + ' — no pay for ' + (h.needs.length === 1 ? 'it' : 'them') + ' until the office enters the time');
     if (h.open.length) flags.push('On the clock now (' + h.open.map(function(x){ return x.date + ' since ' + x.clockIn; }).join(', ') + ') — not in these hours');
     if (!n2(prof.hourlyRate) && !n2(p.rate)) flags.push('No hourly rate on file — enter it on Payroll → Employees');

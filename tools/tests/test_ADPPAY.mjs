@@ -91,7 +91,7 @@ const body = () => A.ev(() => (document.getElementById('_payBody') || {}).innerT
 const click = sel => A.ev(s => { const e = document.querySelector(s); if (!e) return false; e.click(); return true; }, sel);
 
 console.log('A. the ADP tab');
-await A.ev(() => window._gcOpenPayroll()); await sleep(2500);
+for (let i = 0; i < 4; i++) { await A.ev(() => window._gcOpenPayroll()); if (await waitFor(A, () => !!document.querySelector('#gc-payroll-mount [data-tab]') && !!document.querySelector('[data-adp-per]'), null, 15000).catch(() => false)) break; } await sleep(2500);   /* a busy machine: opened when the page is ready */
 let tabs = await A.ev(() => [...document.querySelectorAll('#gc-payroll-mount [data-tab]')].map(b => b.getAttribute('data-tab')));
 ok(tabs[0] === 'adp' && tabs[1] === 'subrun' && tabs.includes('run'), 'Payroll opens with 🏦 ADP hand-off first (Run Payroll kept)', tabs);
 let txt = await body();
