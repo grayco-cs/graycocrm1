@@ -317,6 +317,9 @@ function joinMap(mine, cloud){
   var isM = function(v){ return !!v && typeof v === 'object' && !Array.isArray(v); }; if (!isM(cloud)) return mine; if (!isM(mine)) return cloud; var o = {};
   Object.keys(mine).concat(Object.keys(cloud)).forEach(function(k){ if (k in o) return; var a = mine[k], b = cloud[k]; o[k] = Array.isArray(a) && Array.isArray(b) ? joinRows(k, a, b, {}) : (k in mine ? a : b); }); return o;
 }
+/* patch INVVOID: money that came in on a voided invoice (another computer typed the check in the same moment): it is in no total until a person puts the invoice back.
+   voidSame = the payments the person said are the same money as on the other copy */
+function voidMoney(r){ if (!r || !s(r.voidedAt) || !s(r.voidWhy) || !isDeadInv(r)) return []; var ok = Array.isArray(r.voidSame) ? r.voidSame.map(String) : []; return payRows(r).filter(function(x){ return Math.abs(payAmt(x)) > 0.004 && ok.indexOf(s(x.id)) < 0; }); }
 function offAt(x, at){ at = s(at) || new Date().toISOString(); var t = rowAt(x); return t >= at ? stampAfter(t, '') : at; }   /* never before the payment itself (a computer with a wrong clock) */
 function offRow(x, at, by){ at = offAt(x, at); return Object.assign({}, x, { amount: 0, amt: 0, amountWas: payAmt(x), status: 'void', voided: true, voidedAt: at, updatedAt: at, voidedBy: s(by) }); }
 /* the payments of that list that are not on the invoice (and were not taken off it): by id first, then the same money the same day under another id */
@@ -364,7 +367,7 @@ function mergeLive(a, b){
   return out;
 }
 var inv = { mergeLive: mergeLive, isCustomer: isCustomerInvoice, isSubBill: isSubBill, isDead: isDeadInv, number: invNumber, amount: invAmount, ofJob: invOfJob, linked: invLinked, paid: invPaid, balance: invBalance, payments: invPayments,
-  got: invGot, rows: payRows, receipts: invReceipts, overpaid: overpaidBy, withPayment: withPayment, withoutPayment: withoutPayment, withLedger: withLedger, jobReceipts: jobReceipts, otherCheck: otherCheck,
+  got: invGot, rows: payRows, receipts: invReceipts, overpaid: overpaidBy, withPayment: withPayment, withoutPayment: withoutPayment, withLedger: withLedger, voidMoney: voidMoney /* patch INVVOID */, jobReceipts: jobReceipts, otherCheck: otherCheck,
   onlineIds: onlineIds, onlineBooked: onlineBooked,   /* patch PAYMARK */
   papers: joinPapers, lostPay: lostPay,   /* patch PAYLOST */
   undone: undone, priorTwin: priorTwin,   /* patch PAYTOTAL */
@@ -710,6 +713,10 @@ function companyFlags(data, opts){
     var appr = ymd(r.approvedAt || r._approvedAt || r.ownerApprovedAt), approved = !!appr || /^(approved|ready)$/.test(low(r.status)) || r.approved === true;
     if (approved && !invPaid(r) && r.paid !== true && appr && (Date.parse(today) - Date.parse(appr)) / 864e5 > 21) out.push(flag('high', 'ap', 'approved_unpaid', clip(r.sub || r.vendor || 'Sub', 40) + ' bill ' + (s(r.invNum) ? '#' + clip(r.invNum, 20) + ' ' : '') + '(' + usd(amt) + ') was approved ' + appr + ' and is still not paid — it has not gone out on a check run / bank file.', W0(r, 'bill'), { label: 'Open the sub check run', act: 'view', view: 'payroll', id: s(r.id) }, s(r.id)));
     if (amt > 0 && (pays > amt + 1 || (refs.length > 1 && refs.length !== refs.filter(function(x, i){ return refs.indexOf(x) === i; }).length) || (refs.length > 1 && pays >= amt * 2 - 1))) out.push(flag('high', 'ap', 'paid_twice', clip(r.sub || r.vendor || 'Sub', 40) + ' bill ' + (s(r.invNum) ? '#' + clip(r.invNum, 20) + ' ' : '') + 'looks paid more than once: ' + usd(pays) + ' paid on a ' + usd(amt) + ' bill.', W0(r, 'bill'), { label: 'Open sub approvals', act: 'view', view: 'approvals', id: s(r.id) }, s(r.id)));
+  });
+  D.invs.filter(function(r){ return isDeadInv(r) && s(r.voidedAt); }).forEach(function(r){   /* patch INVVOID */
+    var L = voidMoney(withLedger(Object.assign({}, r, { paid: false, status: 'void' }), D.ledger[s(r.id)])), a = money(sumRows(L)); if (!L.length) return;
+    out.push(flag('high', 'ar', 'void_money', 'Invoice ' + invNumber(r) + ' is voided, but ' + usd(a) + ' came in on it. That money is in no total. Open the job, press “Put it back” on it, then void it again and move the payment.', W0(r, 'invoice'), { label: 'Open the job', act: 'job', pid: pidOf(r), id: s(r.id) }, s(r.id)));
   });
   /* patch MONEYFLOW: a payment that is in the CRM's payment list but not on its invoice (the invoice, the portal and A/R still ask for it) */
   D.invs.filter(function(r){ return isCustomerInvoice(r) && !isDeadInv(r) && D.ledger[s(r.id)]; }).forEach(function(r){   /* patch PAYJOIN: each payment by its id (two equal ones, one missing = found); a paid invoice too when its own payments are listed */

@@ -455,13 +455,14 @@ function drawSheet(p){
     '<label for="gc-pj-du">Due</label><input id="gc-pj-du" data-f="due" type="date" value="' + esc(due) + '">' +
     '<div class="note">This makes a DRAFT invoice. It goes through ✅ Approvals before the customer sees it — nothing is sent now.</div><div class="gc-pj-st" role="status"></div></div>',
     btn('sheet:inv', '‹ Cancel', pid) + '<button type="button" class="gc-pj-b pri" data-pj-save>💾 Make the draft</button>');
-  o.querySelector('[data-pj-save]').addEventListener('click', function(){
+  o.querySelector('[data-pj-save]').addEventListener('click', async function(){
     var amt = num(o.querySelector('[data-f="amt"]').value), desc = s(o.querySelector('[data-f="desc"]').value), du = s(o.querySelector('[data-f="due"]').value);
     if (!(amt > 0)) { stat(o, 'Enter the amount.', true); return; }
     if (!desc) { stat(o, 'Say what the draw is for.', true); return; }
     var X = W._gcX12; if (!X || typeof X.draftInvoice !== 'function') { stat(o, 'Invoices are still loading — try again in a moment.', true); return; }
+    if (o.__made || (W._gcInvVoid && !(await W._gcInvVoid.fresh({ pid: pid, type: 'client', drawType: desc.split(' — ')[0], amt: amt })))) return; if (o.__made) return; o.__made = 1;   /* patch INVVOID: two taps are one, and an equal one is asked about */
     var inv = null; try { inv = X.draftInvoice(pid, { amt: amt, desc: desc, due: du, source: 'phone-draw' }); } catch (e) { warn(e); }
-    if (!inv) { stat(o, 'Not saved — try again in a moment.', true); return; }
+    if (!inv) { o.__made = 0; stat(o, 'Not saved — try again in a moment.', true); return; }
     ST.saves.push('draw'); toast('💵 Draft invoice made — it waits in ✅ Approvals.'); SHEETS.inv(proj(pid) || p, [inv]); repaintSoon();
   });
   return o;

@@ -267,14 +267,14 @@ function canProfit(p){ try { if (W._gcFieldSimple && W._gcFieldSimple.noProfit &
 function isPaid(iv){ return iv.paid === true || /^paid$/i.test(s(iv.status)); }
 function moneyOf(p){
   var c = C(), pid = s(p.id), on = function(x){ return x && !x.deleted && (s(x.pid) === pid || s(x.jobId) === pid || s(x.projectId) === pid); };
-  var invs = arr(c.invoices || c.invs).filter(on), cli = invs.filter(function(iv){ return iv.type === 'client' || !iv.type; }), sub = invs.filter(function(iv){ return iv.type === 'sub'; });
+  var invs = arr(c.invoices || c.invs).filter(on), cliAll = invs.filter(function(iv){ return iv.type === 'client' || !iv.type; }), cli = cliAll.filter(function(iv){ return !(W._gcInvOff && W._gcInvOff(iv)); }) /* patch INVVOID */, sub = invs.filter(function(iv){ return iv.type === 'sub'; });
   var cos = arr(c.changeOrders || c.cos).filter(on), coOk = cos.filter(function(x){ return /approv|signed|accept|complete|paid/i.test(s(x.status)); });
   var exp = arr(c.expenses).filter(on);
   var one = typeof W._gcJobCost === 'function' ? W._gcJobCost(pid) : null;   /* patch ONECOST: the same cost as every screen */
   var spent = 0; try { spent = one ? one.total : typeof W._gcJobSpent === 'function' ? num(W._gcJobSpent(pid)) : exp.reduce(function(a, e){ return a + num(e.amt || e.amount); }, 0); } catch (e) {}
   var subPaid = one ? 0 : sub.filter(function(iv){ return isPaid(iv) && !exp.some(function(e){ return e && e.subInvId === iv.id && e.status !== 'denied'; }); }).reduce(function(a, iv){ return a + num(iv.amt || iv.amount); }, 0);
   var contract = num(p.contract || p.contractAmount), coAmt = coOk.reduce(function(a, x){ return a + num(x.amt || x.amount); }, 0);
-  var m = { contract: contract, co: coAmt, coN: cos.length, invoiced: cli.reduce(function(a, iv){ return a + num(iv.amt || iv.amount); }, 0), paid: cli.filter(isPaid).reduce(function(a, iv){ return a + num(iv.amt || iv.amount); }, 0), costs: spent + subPaid, costNote: one ? [one.open > 0.004 ? 'Paid ' + usdc(one.paid) + ' · approved, not paid yet ' + usdc(one.open) : '', one.waiting > 0.004 ? 'Waiting for approval ' + usdc(one.waiting) + ' (not counted yet)' : ''].filter(Boolean).join(' · ') : '', invs: cli, cos: cos };
+  var m = { contract: contract, co: coAmt, coN: cos.length, invoiced: cli.reduce(function(a, iv){ return a + num(iv.amt || iv.amount); }, 0), paid: cli.filter(isPaid).reduce(function(a, iv){ return a + num(iv.amt || iv.amount); }, 0), costs: spent + subPaid, invAll: cliAll, costNote: one ? [one.open > 0.004 ? 'Paid ' + usdc(one.paid) + ' · approved, not paid yet ' + usdc(one.open) : '', one.waiting > 0.004 ? 'Waiting for approval ' + usdc(one.waiting) + ' (not counted yet)' : ''].filter(Boolean).join(' · ') : '', invs: cli, cos: cos };
   var rev = contract + coAmt; m.profit = rev - m.costs; m.margin = rev > 0 ? Math.round(m.profit / rev * 100) : null;
   return m;
 }
@@ -282,14 +282,14 @@ function moneySheet(p){
   if (!perms(p).money) return;   /* no money for a super */ /*SUPERNOMONEY*/
   var m = moneyOf(p), show = canProfit(p), cell = function(l, v, cls){ return '<div class="gcfp-cell' + (cls ? ' ' + cls : '') + '"><span>' + esc(l) + '</span><b>' + esc(v) + '</b></div>'; };
   var newInv = typeof W._gcInvoiceEditor === 'function' && (show || own(p)), newCo = !!(W.gcAddCO && W.gcAddCO.open);
-  var h = '<div class="gcfp-k">Money</div><div class="gcfp-cells" data-m="sum">' + cell('Contract', m.contract ? usd(m.contract) : 'No contract yet') + cell('Change orders', usd(m.co) + (m.coN ? ' (' + m.coN + ')' : '')) + cell('Invoiced', usd(m.invoiced)) + cell('Paid', usd(m.paid)) + cell('Costs', usdc(m.costs)) +
+  var h = '<div class="gcfp-k">Money</div><div class="gcfp-cells" data-m="sum" data-iv-sheet="' + esc(p.id) + '">' + cell('Contract', m.contract ? usd(m.contract) : 'No contract yet') + cell('Change orders', usd(m.co) + (m.coN ? ' (' + m.coN + ')' : '')) + cell('Invoiced', usd(m.invoiced)) + cell('Paid', usd(m.paid)) + cell('Costs', usdc(m.costs)) +
       (show ? cell('Profit', m.contract ? usd(m.profit) : '—', m.profit >= 0 ? 'ok' : 'bad') + cell('Margin', m.margin == null ? '—' : m.margin + '%') : '') + '</div>' + (m.costNote ? '<div class="gcfp-mut" data-m="costnote">' + esc(m.costNote) + '</div>' : '') +
-    '<div class="gcfp-k">Invoices (' + m.invs.length + ')</div>' + (m.invs.length ? m.invs.map(function(iv){ return '<button type="button" class="gcfp-line" data-inv="' + esc(iv.id) + '"><span>' + esc(iv.num || iv.invNum || iv.desc || 'Invoice') + ' · ' + esc(isPaid(iv) ? 'Paid' : (iv.status || 'open')) + '</span><b>' + usd(num(iv.amt || iv.amount)) + '</b></button>'; }).join('') : '<div class="gcfp-mut">No invoices yet.</div>') +
+    '<div class="gcfp-k">Invoices (' + m.invs.length + ')</div>' + (m.invAll.length ? m.invAll.map(function(iv){ var V = W._gcInvVoid, off = !!(W._gcInvOff && W._gcInvOff(iv)); return '<button type="button" class="gcfp-line' + (off ? ' gc-iv-off' : '') + '" data-inv="' + esc(iv.id) + '"><span>' + esc(iv.num || iv.invNum || iv.desc || 'Invoice') + ' · ' + esc(isPaid(iv) ? 'Paid' : (iv.status || 'open')) + '</span><b>' + usd(num(iv.amt || iv.amount)) + '</b></button>' + (V ? V.phone(iv) : ''); }).join('') : '<div class="gcfp-mut">No invoices yet.</div>') +
     (newInv ? '<button type="button" class="gcfp-sm" data-g="newinv">＋ New invoice</button>' : '') +
     '<div class="gcfp-k">Change orders (' + m.cos.length + ')</div>' + (m.cos.length ? m.cos.map(function(x){ return '<div class="gcfp-line"><span>' + esc(x.desc || x.title || 'Change order') + ' · ' + esc(x.status || 'pending') + '</span><b>' + usd(num(x.amt || x.amount)) + '</b></div>'; }).join('') : '<div class="gcfp-mut">No change orders yet.</div>') +
     (newCo ? '<button type="button" class="gcfp-sm" data-g="newco">✨ New change order</button>' : '') +
     (typeof W._gcJobFinancials === 'function' ? '<button type="button" class="gcfp-sm" data-g="full">💰 The job\'s full money page</button>' : '');
-  var sh = sheet('💰 ' + s(p.name), h);
+  var sh = sheet('💰 ' + s(p.name), h); sh.o.setAttribute('data-iv-root', '1');   /* patch INVVOID */
   sh.body.addEventListener('click', function(e){
     var b = e.target.closest && e.target.closest('[data-inv],[data-g]'); if (!b) return;
     var inv = b.getAttribute('data-inv'), g = b.getAttribute('data-g');
