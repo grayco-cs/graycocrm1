@@ -106,7 +106,7 @@ async function collect(now){
 }
 /* patch SUBPHOTOS: the one line at the top of the digest — how many approvals wait and the link to 📋 Approvals */
 function apprLine(n, base){
-  return '<p style="font-size:15px;margin:0 0 10px"><b>📋 ' + n + ' approval' + (n === 1 ? '' : 's') + ' waiting.</b> <a href="' + esc(base + '/#todo') + '" style="color:#0F1D2F;font-weight:bold">Open 📋 Approvals</a></p>';
+  return '<p style="font-size:15px;margin:0 0 10px"><b>📋 ' + n + ' approval' + (n === 1 ? '' : 's') + ' waiting.</b> <a href="' + esc(base + '/#approvals') + '" style="color:#0F1D2F;font-weight:bold">Open 📋 Approvals</a></p>';
 }
 async function run(opts){
   opts = opts || {};
@@ -135,7 +135,7 @@ async function run(opts){
       apprLine(list.length, base) + '<p>Tap one to open it in the CRM (you may be asked to sign in). Nothing is approved from this e-mail.</p><ul style="padding-left:18px">' + list.slice(0, MAX).map(line).join('') + '</ul>' + optLine +
       (list.length > MAX ? '<p>+' + (list.length - MAX) + ' more in the CRM.</p>' : '') +
       '<p style="font-size:13px;color:#55626F">Routine ones (payment reminders, appointment reminders, waiver requests to known subs) can be approved together in the CRM: ✅ Approvals → <b>Approve all routine</b>.</p>' +
-      '<p><a href="' + esc(base + '/#todo') + '">Open my approvals</a></p>');
+      '<p><a href="' + esc(base + '/#approvals') + '">Open my approvals</a></p>');
     /* APPRONCE (owner 11/19: "I don't need 3 reminders"): while the 5-minute approval pings are on, the morning reminder is their ONE 8 AM
        "Still waiting on you" text (_lib/apprping.js) — this digest no longer texts; someone who gets texts gets nothing more from it */
     if (isOwn) { rep.ownerDigests = (rep.ownerDigests || 0) + 1; }   /* NOTIFYROUTE: an Owner's digest is e-mail + push only (no text) */
