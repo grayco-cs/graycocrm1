@@ -97,14 +97,12 @@ function isCommercialJob(p){
   if (/^res/i.test(s(p.jobType)) && p.gcJob !== true) return false;
   return /commercial|industrial|tenant|\bti\b|government|municipal|church|school|warehouse|retail|office build|new construction|general contractor|\bgc\b/i.test([p.type, p.projectType, p.customerType, p.division, p.sector, p.market].map(s).join(' '));
 }
-/* → { ok, why, explicit, commercial } — the switch when someone set it; else residential ON, commercial / GC OFF */
+/* patch MKTEITHER (owner 12/28: "The customers do not have to ok us posting pics"): → { ok: true, asked, why, explicit, commercial } — every job is
+   OK, commercial and GC too. asked = it is recorded that this customer asked us not to: the approver sees one line, and the CRM's own picks skip it. */
 function jobPhotoOk(doc, p){
   if (!p) return { ok: false, why: 'no job', explicit: false };
-  const r = obj(doc && doc.perms && doc.perms['job_' + s(p.id)]), com = isCommercialJob(p);
-  if (!r.del && typeof r.marketing === 'boolean') return { ok: r.marketing, why: r.marketing ? 'turned on' : 'turned off', explicit: true, commercial: com };
-  if (p.marketingOptOut === true || p.noMarketing === true || p.mktOptOut === true || p.marketingOk === false || p.mktPhotoOk === false) return { ok: false, why: 'the customer said no', explicit: true, commercial: com };
-  if (p.marketingOk === true || p.mktPhotoOk === true) return { ok: true, why: 'turned on', explicit: true, commercial: com };
-  return com ? { ok: false, why: 'commercial / GC job — off unless turned on', explicit: false, commercial: true } : { ok: true, why: 'residential — on by default', explicit: false, commercial: false };
+  const asked = require('./mktpost.js').askedNot(doc, p);
+  return { ok: true, asked: asked, why: asked ? 'this customer asked us not to post their job' : 'our photo', explicit: asked, commercial: isCommercialJob(p) };
 }
 function liveJobs(projects, deleted){
   const del = {}; arr(deleted).forEach(function(x){ del[s(x && (x.id || x))] = 1; });
@@ -121,7 +119,7 @@ function qualityOk(q){ return !!q && q.sharp !== false && q.lit !== false && !q.
 function photoPool(o){
   o = o || {}; const doc = o.doc || {}, tags = obj(o.tags), media = obj(doc.media);
   const jobs = {}; liveJobs(o.projects, o.deleted).forEach(function(p){ jobs[s(p.id)] = p; });
-  const okJob = {}; Object.keys(jobs).forEach(function(id){ okJob[id] = jobPhotoOk(doc, jobs[id]).ok; });
+  const okJob = {}; Object.keys(jobs).forEach(function(id){ okJob[id] = jobPhotoOk(doc, jobs[id]); });
   const all = [];
   arr(o.photos).forEach(function(r){
     if (!r || r.deleted === true || r.source === 'ccflag' || !s(r.ref) || /\.(mp4|mov|webm|pdf)$/i.test(s(r.ref))) return;
@@ -136,9 +134,8 @@ function photoPool(o){
     x.finished = x.tag === 'After' || x.stage === 'final';
     x.isBefore = !x.finished && x.tag !== 'Damage' && (x.tag === 'Before' || x.stage === 'before');   /* a photo tagged Damage is never a before photo in a post */
     x.inProgress = !x.finished && (x.tag === 'During' || x.tag === 'Punch' || /tear-off|decking|underlayment|dry-in|install|progress|punch/.test(x.stage));   /* a ⭐ never makes a progress photo "finished work" */
-    x.jobOk = !!okJob[x.jobId];
+    x.jobOk = true; x.asked = okJob[x.jobId].asked === true;
     out.byId[x.id] = x;
-    if (!x.jobOk) return;
     if (x.isBefore) { if (!(x.mk && (x.mk.faces || x.mk.plates))) out.before.push(x); return; }
     if (x.damage) return;
     if ((x.starred && !x.inProgress) || (x.finished && qualityOk(x.mk))) { x.eligible = true; out.eligible.push(x); }
@@ -155,8 +152,8 @@ function photosAllowed(photos, pool){
   photos = arr(photos); if (!photos.length) return { ok: true };
   const by = pool.byId, el = {}; pool.eligible.forEach(function(x){ el[x.id] = 1; });
   const befores = photos.filter(function(p){ const x = by[s(p.id)]; return x && x.isBefore; });
-  const bad = photos.filter(function(p){ const x = by[s(p.id)]; return !x || !x.jobOk || (!el[x.id] && !x.isBefore); });
-  if (bad.length) return { ok: false, why: 'A photo is not on the marketing list (not ⭐ / not a great finished photo, or its job is not OK for marketing).' };
+  const bad = photos.filter(function(p){ const x = by[s(p.id)]; return !x || (!el[x.id] && !x.isBefore); });
+  if (bad.length) return { ok: false, why: 'A photo is not on the marketing list (not ⭐ and not a great finished photo).' };
   if (befores.length) {
     const okB = befores.every(function(b){ const jb = by[s(b.id)].jobId; return photos.some(function(p){ const x = by[s(p.id)]; return x && el[x.id] && x.jobId === jb; }); });
     if (!okB) return { ok: false, why: 'A before photo can only be posted next to a finished photo of the same job.' };
@@ -205,7 +202,7 @@ function postText(o){ return [s(o.caption), s(o.cta), arr(o.hashtags).join(' ')]
 function lite(x){ return { id: x.id, photoId: x.photoId, ref: x.ref, thumbRef: x.thumbRef, jobId: x.jobId, before: !!x.isBefore }; }
 function draftMonth(month, pool, ctx){
   ctx = ctx || {}; const jobs = {}; arr(ctx.projects).forEach(function(p){ if (p && p.id) jobs[s(p.id)] = p; });
-  const tags = obj(ctx.tags), dates = daysOf(month), el = pool.eligible, used = {}, plan = { month: month, status: 'draft', createdAt: new Date(D.now()).toISOString(), by: 'Marketing agent', days: {} };
+  const tags = obj(ctx.tags), dates = daysOf(month), el = pool.eligible.filter(function(x){ return !x.asked; }) /* patch MKTEITHER: the CRM's own picks */, used = {}, plan = { month: month, status: 'draft', createdAt: new Date(D.now()).toISOString(), by: 'Marketing agent', days: {} };
   const byJob = {}; el.forEach(function(x){ (byJob[x.jobId] = byJob[x.jobId] || []).push(x); });
   const pairs = []; Object.keys(byJob).forEach(function(j){ const b = pool.before.filter(function(x){ return x.jobId === j; }); if (b.length) pairs.push({ before: b[0], after: byJob[j][0] }); });
   let cur = 0, ci = 0;
@@ -308,7 +305,7 @@ async function draftNext(o){
   const P = o.loaded || await loadPool();
   const plan = draftMonth(month, P.pool, { projects: P.data.projects, tags: P.tags, trendTimes: obj(obj(P.doc.cfg).main).trendTimes });
   await change(function(v){ if (v.months[month] && !o.replace) return false; v.months[month] = plan; archiveOld(v); });
-  const t = await addTask({ id: 'mktplan_' + month, label: '📅 Next month\'s posts — review (' + month + ')', note: 'Marketing → 📅 Monthly plan: pick one option a day, edit, swap photos, delete or add posts, then tap "Send to admins". Nothing posts until an admin approves.', extra: { month: month } }, o.ppl);
+  const t = await addTask({ id: 'mktplan_' + month, label: '📅 Next month\'s posts — review (' + month + ')', note: 'Marketing → 📅 Monthly plan: pick one option a day, edit, swap photos, delete or add posts, then approve it (or send it to the admins). Nothing posts until an admin or the Marketing Manager approves.', extra: { month: month } }, o.ppl);
   return { month: month, days: Object.keys(plan.days).length, options: Object.keys(plan.days).reduce(function(a, d){ return a + plan.days[d].options.length; }, 0), pool: P.pool.eligible.length, task: t };
 }
 function archiveOld(v){ const ks = Object.keys(v.months).sort(); ks.slice(0, Math.max(0, ks.length - 6)).forEach(function(k){ v.archive = obj(v.archive); v.archive[k] = { month: k, status: v.months[k].status, approvedAt: v.months[k].approvedAt, days: Object.keys(obj(v.months[k].days)).length }; delete v.months[k]; }); }   /* archive, never purge: a summary stays */
@@ -354,7 +351,7 @@ async function syncPosted(month){
   await change(function(w){ const x = w.months[s(month)]; if (!x) return false; done.forEach(function(d){ if (x.days[d]) { x.days[d].posted = true; x.days[d].postedAt = s(obj(obj(doc.posts)[x.days[d].postId]).postedAt); } }); });
   return done.length;
 }
-/* ── 2d. review actions (admin or the Marketing Manager; only an admin approves) ── */
+/* ── 2d. review actions and the yes on the month (an admin or the Marketing Manager: patch MKTEITHER, owner 12/28) ── */
 function findDay(v, month, date){ const pl = v.months[s(month)]; const day = pl && pl.days[s(date)]; return { pl: pl, day: day }; }
 function touch(pl, day, who){ day.editedAt = new Date(D.now()).toISOString(); day.editedBy = s(who && who.by); if (day.approved) { day.approved = false; day.changedAfter = true; pl.status = 'changed'; } }
 async function act(op, b, who, o){
@@ -413,7 +410,7 @@ async function act(op, b, who, o){
     });
     if (err) return { ok: false, status: 400, error: err };
     if (res === undefined) return { ok: false, status: 503, error: 'Busy — try again.' };
-    if (op === 'add' && res && res.future) await addTask({ id: 'mktfuture_' + date + '_' + res.id, label: '📷 Get photos at ' + (clip(b.jobLabel, 80) || 'the future job') + ' for the ' + date + ' post', note: 'Marketing → 📅 Monthly plan → ' + date + ': swap the placeholder photo for a finished photo of that job (then an admin approves).', extra: { month: month, date: date } });
+    if (op === 'add' && res && res.future) await addTask({ id: 'mktfuture_' + date + '_' + res.id, label: '📷 Get photos at ' + (clip(b.jobLabel, 80) || 'the future job') + ' for the ' + date + ' post', note: 'Marketing → 📅 Monthly plan → ' + date + ': swap the placeholder photo for a finished photo of that job (then an Admin or the Marketing Manager approves the month).', extra: { month: month, date: date } });
     if (op !== 'pick_all') await withdrawIfChanged(month, date);
     return Object.assign({ ok: true }, res && typeof res === 'object' ? res : {});
   }
@@ -428,7 +425,6 @@ async function act(op, b, who, o){
     return { ok: true, picked: picked };
   }
   if (op === 'approve') {
-    if (!admin) return { ok: false, status: 403, error: 'Only an admin approves the month — the Marketing Manager picks and sends it.' };
     return approveMonth(month, who, o);
   }
   return { ok: false, status: 400, error: 'Unknown op' };
@@ -604,7 +600,7 @@ function mmView(o){
     const ph = (byJob[s(p.id)] || []).sort(function(a, b){ return s(a.at || a.takenAt) < s(b.at || b.takenAt) ? 1 : -1; }), ok = jobPhotoOk(doc, p);
     return { id: s(p.id), label: ((SVC[svcOf(p)] || SVC[''])[0].replace(/^./, function(c){ return c.toUpperCase(); })) + ' — ' + (cityOf(p) || 'Memphis area') + ' · ' + s(p.autoPO || p.po || p.id).slice(-6),
       street: streetName(p.address || p.jobAddress), city: cityOf(p), status: s(p.status) || 'Active', state: stateOf(p), pct: (function(){ const x = parseFloat(p.pct != null ? p.pct : p.progress); return isFinite(x) ? Math.max(0, Math.min(100, Math.round(x))) : null; })(),
-      start: s(p.startDate || p.start).slice(0, 10), done: s(p.completedAt || p.completionDate || p.closedAt).slice(0, 10), photoOk: ok.ok, photoOkWhy: ok.why, commercial: !!ok.commercial, count: ph.length,
+      start: s(p.startDate || p.start).slice(0, 10), done: s(p.completedAt || p.completionDate || p.closedAt).slice(0, 10), photoOk: true, asked: ok.asked, photoOkWhy: ok.why, commercial: !!ok.commercial, count: ph.length,
       photos: ph.slice(0, o.perJob || 8).map(function(r){ const x = pool.byId['ph_' + s(r.id)] || {}; return { id: 'ph_' + s(r.id), thumbRef: s(r.thumbRef || r.ref), tag: s(r.tag) || s(x.stage), at: s(r.at || r.takenAt).slice(0, 10), starred: !!x.starred, eligible: !!x.eligible, before: !!x.isBefore }; }) };
   }).sort(function(a, b){ const r = { active: 0, finished: 1, lost: 2 }; return (r[a.state] - r[b.state]) || (a.start < b.start ? 1 : -1); });
   const roleOf = function(who){ const n = low(who); if (!n) return 'Unassigned'; const u = users.find(function(x){ return x && (low(x.name) === n || low(x.email) === n); }); const r = s(u && u.role) || 'Staff'; return /admin|owner/i.test(r) ? 'Owner / admin' : /office/i.test(r) ? 'Office' : /project|pm/i.test(r) ? 'Project Manager' : 'Staff'; };
@@ -645,10 +641,11 @@ async function star(id, on, who){
   const M = D.M(), r = await M.update(function(d){ const cur = M._get(d, 'media', id) || { id: id }; return [M._put(d, 'media', Object.assign({}, cur, { id: id, best: on === true, src: x.src, jobId: x.jobId, by: s(who.by), bestBy: s(who.by), bestAt: new Date(D.now()).toISOString() }))]; });
   return r.ok === false ? { ok: false, status: 503, error: 'Busy — try again.' } : { ok: true, on: on === true };
 }
-/* the per-job "OK to use photos in marketing" switch: admins and the office (never the Marketing Manager — he cannot open a job's photos himself) */
+/* what the office or an admin recorded on a job: on = false → "this customer asked us not to post their job" (patch MKTEITHER: no OK is needed any more) */
 async function jobOk(pid, on, who){
-  if (!/^(admin|office)$/.test(s(who && who.role))) return { ok: false, status: 403, error: 'An admin or the office sets a job\'s marketing OK.' };
-  const M = D.M(), r = await M.update(function(d){ return [M._put(d, 'perms', Object.assign({}, M._get(d, 'perms', 'job_' + pid) || {}, { id: 'job_' + pid, pid: s(pid), marketing: on === true, by: s(who.by), setAt: new Date(D.now()).toISOString() }))]; });
+  if (!/^(admin|office)$/.test(s(who && who.role))) return { ok: false, status: 403, error: 'An admin or the office records that.' };
+  const M = D.M(), r = await M.update(function(d){ const was = M._get(d, 'perms', 'job_' + pid) || {};   /* taking the note off never turns into a yes from the customer (the public website still goes by a recorded yes) */
+    return [M._put(d, 'perms', Object.assign({}, was, { id: 'job_' + pid, pid: s(pid), jobId: s(pid), asked: on !== true, marketing: on !== true ? false : was.marketing === true ? true : null, by: s(who.by), setAt: new Date(D.now()).toISOString() }))]; });
   return r.ok === false ? { ok: false, status: 503, error: 'Busy — try again.' } : { ok: true };
 }
 function exportCsv(plan){

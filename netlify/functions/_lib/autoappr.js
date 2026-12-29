@@ -126,7 +126,7 @@ function excluded(x, cfg){
   if (/^(jan_)?estimate_?follow/.test(k) || m.autoCard === 'estimate_followup' || m.auto === 'estimate_followup') return 'estfollow';   /* patch ESTREVIEW (owner decision 7): estimate follow-up texts (day 3 / 7) — ALWAYS a person */
   if (m.kickoff === true) return 'kickoff';               /* patch ESTREVIEW (owner decision 3): the signature kickoff cards — the PM approves */
   if (/^lead_source/.test(k) || m.leadSource === true) return 'leadsrc';
-  if (m.neverAuto === true || k === 'mkt_spend' || k === 'mkt_postretry') return 'choice';   /* patch MKTTRENDS: ad spend suggestions, trend-timed posts and post retries wait for a person — never by themselves */   /* patch LEADSRC (owner 12/10): a lead-source decision is the owner's, never automatic */
+  if (m.neverAuto === true || k === 'mkt_spend' || k === 'mkt_postretry' || k === 'social_post' || k === 'soc_week' /* patch MKTEITHER */) return 'choice';   /* patch MKTTRENDS: ad spend suggestions, trend-timed posts and post retries wait for a person — never by themselves */   /* patch LEADSRC (owner 12/10): a lead-source decision is the owner's, never automatic */
   if (m.january === true) return 'january';                /* patch GOLIVE2 JANUARY: a card made in January — a person approves or dismisses it */
   if (c.exclude.price && (RE.price.test(k) || m.priceChange === true || /^💲/.test(t))) return 'price';
   if (c.exclude.ads && (RE.ads.test(k) || fl.indexOf('ad-spend') >= 0 || m.paidAds === true || m.spends === true || m.adSpend === true)) return 'ads';
@@ -146,7 +146,7 @@ function excluded(x, cfg){
   return '';
 }
 /* ── patch INSREVIEW: the per-kind series allowlist (see the header) ── */
-const SERIES_AUTO = Object.freeze({ adjuster_followup: 'Depreciation follow-ups to the adjuster (every 7 days): only the first one per claim needs approval; the rest go by themselves while the adjuster has not answered', payment_reminder: 'Past-due invoice reminders: the office approves the FIRST reminder per invoice; the later steps of that invoice go by themselves (customer quiet hours; data-entry mode holds all of them until January 4)' });   /* patch MONEYREVIEW (owner 12/14, Review 6 decision 5): + payment_reminder (_lib/auto-ar.js) */
+const SERIES_AUTO = Object.freeze({ adjuster_followup: 'Depreciation follow-ups to the adjuster (every 7 days): only the first one per claim needs approval; the rest go by themselves while the adjuster has not answered', payment_reminder: 'Past-due invoice reminders: the office approves the FIRST reminder per invoice; the later steps of that invoice go by themselves (customer quiet hours; data-entry mode holds all of them until January 8)' });   /* patch MONEYREVIEW (owner 12/14, Review 6 decision 5): + payment_reminder (_lib/auto-ar.js) */
 function personApproved(x){
   if (!x || typeof x !== 'object' || s(x.status) !== 'sent' || x.autoApproved) return false;
   const ap = arr(x.approvals); if (!ap.length) return false;

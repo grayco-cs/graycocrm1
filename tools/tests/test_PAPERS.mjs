@@ -218,7 +218,7 @@ try {
   // the row ⋯ menu has "✓ Not needed" too
   const mk = await sev(dk, a => { const row = document.querySelector(a.r + ' .td2-row[data-k="' + a.k + '"]'); const m = row && row.querySelector('[data-td2="more"]'); if (m) m.click(); const menu = document.querySelector('.td2-menu'); return menu ? menu.innerText : ''; }, { r: R, k: target.key });
   ok(/Not needed/.test(mk) && /Delete/.test(mk), 'the row\'s ⋯ menu keeps "✓ Not needed (archive)" (and Delete)', mk.slice(0, 300));
-  await sev(dk, () => { const m = document.querySelector('.td2-menu [data-m="na"]'); if (m) m.click(); });
+  await sev(dk, () => { const m = document.querySelector('.td2-menu'), id = m && m.__k; if (m) { m.remove(); const r = [...document.querySelectorAll('.td2-row[data-k]')].find(x => x.getAttribute('data-k') === id); if (r) r.querySelector('[data-td2="rm"]').click(); } });
   ok(await H.waitFor(dk, () => !window._gcTD2.state().items.some(x => x.title === 'Check the permit: New Job NEW2'), null, 8000), '⋯ → ✓ Not needed archives it too');
   // a fresh open of the CRM: collapsed again
   await dk.page().reload({ waitUntil: 'domcontentloaded' }); await ready(dk);

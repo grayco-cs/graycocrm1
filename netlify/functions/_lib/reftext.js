@@ -16,7 +16,7 @@
    Store: gc_ref_texts (the server-only table). The words: msgcatalog.js FRIEND_TEXT.
    ========================================================================== */
 'use strict';
-const KEY = 'gc_ref_texts', PER_MEMBER = 5, PER_DAY = 20, FROM = 'January 4';
+const KEY = 'gc_ref_texts', PER_MEMBER = 5, PER_DAY = 20, FROM = require('./startday.js').LABEL;
 const OK_WORDS = 'Please only add friends who said it is OK for us to text them.';
 function s(v){ return v == null ? '' : String(v).trim(); }
 function low(v){ return s(v).toLowerCase(); }

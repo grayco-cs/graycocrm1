@@ -346,7 +346,7 @@ function ledgerGate(who, from, to){
     var e = led[pid]; if (!e || low(e.pm || e.who) !== w) return;
     var p = proj(pid); if (!p || low(CORE.pmNameOf(p)) !== w) return;   /* only the job's PM is gated */
     var d = ymd(e.payDate || e.at || e.date), amt = n2(e.amount != null ? e.amount : e.amt); if (!d || d < CORE.PM_GATE_START || !amt) return;
-    var at = CORE.pmCloseoutAt(p), inWin = d >= ymd(from) && d <= ymd(to);
+    var at = (CORE.payTurnInAt || CORE.pmCloseoutAt)(p), inWin = d >= ymd(from) && d <= ymd(to);
     if (!at) { if (d <= ymd(to)) out.waiting.push({ job: pid, name: s(p.name || e.job || pid), amount: amt }); if (inWin) out.removed += amt; return; }
     if (at > d) { var inWin2 = at >= ymd(from) && at <= ymd(to); if (inWin && !inWin2) out.removed += amt; if (!inWin && inWin2) { out.added += amt; out.moved.push({ job: pid, name: s(p.name || pid), amount: amt, at: at }); } }
   });

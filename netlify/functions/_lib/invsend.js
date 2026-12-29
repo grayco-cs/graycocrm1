@@ -127,7 +127,7 @@ async function stop(D, data, p, r){
 function say(o, name){
   const to = name || 'the customer';
   if (o.waits) return s(o.error) || 'Waits in Approvals.';   /* patch SENTFAIL */
-  if (o.held) return NC().started() ? 'Saved. It goes to ' + to + ' when data-entry mode ends.' : 'Saved, not sent. Messages to customers start January 4 and nothing from before goes out. Press Send again then.';
+  if (o.held) return NC().started() ? 'Saved. It goes to ' + to + ' when data-entry mode ends.' : 'Saved, not sent. Messages to customers start ' + NC().LABEL + ' and nothing from before goes out. Press Send again then.';
   if (o.scheduled) return 'Sent. ' + to + ' sees it in the portal now; the message goes at 9 AM.';
   if (o.sending) return 'It is on its way to ' + to + '.';
   if (o.failed) return 'Not sent: ' + (s(o.error).replace(/^not sent:?\s*/i, '').replace(/[\s.]+$/, '') || 'it did not go') + '. The invoice is a draft again. Press Send to try again.';   /* patch SENTFAIL */
@@ -166,7 +166,7 @@ async function send(body, who, D){
   if (!role) return out(403, { ok: false, notYours: true, error: NOTMINE });
   const mine = function(l){ return arr(l).filter(function(x){ return s(x.id) === 'appr_inv_' + id || (s((x.meta || {}).invoiceId) === id && /^(invoice|final_invoice)$/.test(s(x.kind))); }); };
   const cur = await D.kvListRead(D.AQ_KEY); if (!cur) return out(502, { ok: false, retry: true, error: 'Could not read the approvals list.' });
-  const went = mine(cur.list).find(function(x){ return /^(sent|recorded|scheduled|sending)$/.test(s(x.status)) && !(x.status === 'scheduled' && NC().cardOld(x)); });   /* NEWONLY: held since before January 4 = it never went; this press sends it */
+  const went = mine(cur.list).find(function(x){ return /^(sent|recorded|scheduled|sending)$/.test(s(x.status)) && !(x.status === 'scheduled' && NC().cardOld(x)); });   /* NEWONLY: held since before the start = it never went; this press sends it */
   if (went) { const o = await settle(D, s(went.id)); if (o.waits) return out(200, Object.assign({}, o, { ok: false, id: s(went.id), invoiceId: id, say: say(o, name) })); return out(200, Object.assign({ ok: true, already: true, id: s(went.id), invoiceId: id, say: o.held || o.scheduled ? say(o, name) : 'Already sent to ' + (name || 'the customer') + '.' }, o)); }
   const no = await stop(D, data, p, r); if (no) return out(200, Object.assign({ ok: false, invoiceId: id }, no));
   if (body.check === true) { if (!(await note(D, { id: id, at: new Date().toISOString(), by: em, ask: true }))) return out(502, { ok: false, retry: true, error: 'Could not save it. Press Send again.' }); return out(200, { ok: true, ready: true, invoiceId: id, to: name, base: got ? got.base : '' }); }   /* patch OWNSAVE: base = the time of the saved copy his was just compared with */

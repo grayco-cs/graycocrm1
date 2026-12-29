@@ -165,6 +165,7 @@ function phoneRow(id, e, c){
   var m = /^(ap2|sub|inv|exp|eq):/.exec(s(id)); return { key: m || /^td:/.test(s(id)) ? s(id) : 'td:' + s(id), title: s((e && e.title) || (c && c.title)), src: m ? { ap2: 'queue' }[m[1]] || m[1] : 'other', kind: s(c && c.kind), pid: s(c && c.pid), pm: s(c && c.pm), mine: !!e, act: e && e.act };
 }
 function phoneBar(box, id, e, c){
+  if (box.querySelector('[data-gcpc]')) { var b0 = box.querySelector(':scope > .gc-aw-bar'); if (b0) b0.remove(); return; }   /* a marketing post's own card has the words on its row (below) */
   var r = phoneRow(id, e, c), o = null; try { o = W._gcAPX && W._gcAPX.openOf ? W._gcAPX.openOf(r) : null; } catch (x) { warn(x); }
   var own = box.querySelector('button[data-i]'), lb = own && /^[^A-Za-z]*(open|see|view)\b/i.test(s(own.textContent)); css();
   if (lb) { own.style.display = 'none'; o = { f: function(){ own.click(); } }; }   /* its own "Open": the same button, once */
@@ -182,6 +183,8 @@ function popup(card){
     phoneBar(c, id, { id: id });
   });
 }
+/* the marketing post card (patch MKTEITHER): Clear · Delete next to its Approve; the card itself is the open post */
+D.addEventListener('DOMContentLoaded', function(){ var P = W._gcPostCard; if (!P || !P.more || !P.more.push) return; P.more.push(function(x){ if (!x || x.status !== 'waiting' || !P.may()) return ''; return pair(phoneRow('ap2:' + s(x.id), { title: x.title }, { kind: x.kind }), 'gcpc-x'); }); });
 function css(){
   if (D.getElementById('gc-aw-css')) return; var t = D.createElement('style'); t.id = 'gc-aw-css';
   t.textContent = '.gc-aw-b{flex:1 1 0;min-height:44px;padding:0 12px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#1f2937;font:700 14px Inter,-apple-system,Arial,sans-serif;cursor:pointer}'

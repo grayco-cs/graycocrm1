@@ -244,8 +244,8 @@ function tap(ev){
 function bring(n){ var o = P.ov, bar = o.querySelector(':scope > .gc-pu-bar'), top = bar ? bar.getBoundingClientRect().bottom : 0; o.scrollTop += n.getBoundingClientRect().top - top - 8; }
 /* one card asked for from somewhere else (✏️ Open invoice …): its group opens as far as that card */
 function reveal(sel){
-  var m = /\[data-(sub|inv|email)="((?:[^"\\]|\\.)*)"\]/.exec(s(sel)); if (!m || !live()) return false; refresh(); if (!MOD) return false;
-  var want = m[2].replace(/\\(.)/g, '$1'), X = recs(), k = { sub: 'sub', inv: 'inv', email: 'eq' }[m[1]], hit = null;
+  var m = /\[data-(sub|inv|email|ap2)="((?:[^"\\]|\\.)*)"\]/.exec(s(sel)); if (!m || !live()) return false; refresh(); if (!MOD) return false;
+  var want = m[2].replace(/\\(.)/g, '$1'), X = recs(), k = { sub: 'sub', inv: 'inv', email: 'eq', ap2: 'ap2' }[m[1]], hit = null;
   MOD.only.concat(MOD.shared, MOD.routine, MOD.over || [], MOD.away || []).forEach(function(g){ g.rows.forEach(function(r, i){ if (hit) return; var a = recOf(r, X); if (a && a.k === k && (s(a.x.invId) === want || s(a.x.id) === want)) hit = { g: g, i: i }; }); });
   if (!hit) return false; if (/^routine:/.test(hit.g.id)) S.open.routine = true; S.q = ''; P.q.value = ''; toggle(hit.g.id, true); S.lim[hit.g.id] = Math.max(PAGE, Math.ceil((hit.i + 1) / PAGE) * PAGE); paint(); return true;
 }

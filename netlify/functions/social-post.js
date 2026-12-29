@@ -93,8 +93,8 @@ exports.handler = async function(event){
     if (body.op === 'publish') {
       const doc = await L.readDoc(); const p = doc.posts && doc.posts[String(body.postId || '')];
       if (!p || p.del) return reply(404, headers, { ok: false, error: 'That post is not in the cloud yet.' });
-      if (p.status !== 'approved' && p.status !== 'failed') return reply(409, headers, { ok: false, error: p.status === 'posted' ? 'Already posted.' : 'Approve it first (Approvals).' });
-      if (p.status === 'failed') await L.update(function(d){ const r = d.posts[p.id]; r.status = 'approved'; return [['posts', p.id]]; });
+      if (p.status !== 'approved' && p.status !== 'failed') return reply(409, headers, { ok: false, error: p.status === 'posted' ? 'Already posted.' : p.status === 'posting' ? 'It is going out right now.' : 'Approve it first (Approvals).' });
+      if (p.status === 'failed') await L.update(function(d){ const r = d.posts[p.id]; if (!r || r.status !== 'failed') return null; r.status = 'approved'; return [['posts', p.id]]; });   /* patch MKTEITHER: two presses at once send it once */
       const r = await L.runDue({ budgetMs: 15000 });
       const after = (await L.readDoc()).posts[p.id];
       return reply(200, headers, { ok: after && after.status === 'posted', post: after, run: r });

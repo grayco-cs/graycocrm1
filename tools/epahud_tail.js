@@ -53,7 +53,7 @@ function users(){ return arr(W._crm && W._crm.users); }
 function JD(){ return W._gcJobDocs || null; }
 function EC(){ return W._gcEnvComp || null; }
 function paused(){ try { var st = W._gcPause && W._gcPause.state(); return !!(st && st.paused); } catch (e) { return false; } }
-function pauseNote(){ var n = ''; try { var st = W._gcPause.state(); n = s(st && (st.note || (st.flag && st.flag.note))); } catch (e) {} return '⏸ Data-entry mode is on' + (n ? ' (' + n + ')' : '') + ' — CRM e-mail, text and portal sends are HELD (logged, nothing goes out) until an admin turns it off (planned: Jan 3). 📤 Share from this phone still works.'; }
+function pauseNote(){ var n = ''; try { var st = W._gcPause.state(); n = s(st && (st.note || (st.flag && st.flag.note))); } catch (e) {} return '⏸ Data-entry mode is on' + (n ? ' (' + n + ')' : '') + ' — CRM e-mail, text and portal sends are HELD (logged, nothing goes out) until it ends by itself on January 8 or an admin turns it off. 📤 Share from this phone still works.'; }
 function toast(m, bad){ try { if (W._gcSys && W._gcSys.toast) return W._gcSys.toast(m, bad); } catch (e) {} try { var t = D.createElement('div'); t.setAttribute('data-gc-keep', '1'); t.setAttribute('role', 'status'); t.className = 'gc-ep-toast'; t.textContent = m; t.style.cssText = 'position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:2147483100;background:' + (bad ? '#7f1d1d' : '#0f1d2f') + ';color:#fff;padding:10px 16px;border-radius:10px;font:600 13px Inter,Arial,sans-serif;max-width:90vw'; D.body.appendChild(t); ST.call(W, function(){ try { t.remove(); } catch (e) {} }, 4500); } catch (e) {} }
 function sb(k){ try { return Promise.resolve(W._ehSb ? W._ehSb(k) : null).then(function(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) {} } return v; }, function(){ return null; }); } catch (e) { return Promise.resolve(null); } }
 function put(k, v){ try { var f = W._supaUpsertNow || W._supaUpsert; return Promise.resolve(f ? f(k, v) : null); } catch (e) { return Promise.resolve(null); } }
@@ -406,9 +406,10 @@ function sweep(){
     if (!signedIn() || !projects().length) return 0;
     var l = tasks(), now = nowIso(), ch = 0, want = wanted();
     Object.keys(want).forEach(function(id){ var w = want[id], cur = l.find(function(y){ return y && y.id === id; });
+      if (cur && cur.archived) { if (!cur.notNeeded || cur.notNeeded.by !== 'CRM') return; cur.archived = false; cur.done = true; }   /* patch TODOLESS: a person removed it: it stays away; the CRM did and the job needs it now: back */
       if (!cur) { l.push({ id: id, kind: 'epahud', pid: w.p.id, label: w.label, note: w.note, assignee: w.assignee, prio: w.prio, addedBy: 'CRM', addedAt: now, updatedAt: now, done: false }); ch++; }
       else if (cur.done || cur.label !== w.label) { cur.label = w.label; cur.note = w.note; cur.prio = w.prio; cur.done = false; cur.updatedAt = now; ch++; } });
-    l.forEach(function(y){ if (y && !y.done && /^EPAHUD_/.test(s(y.id)) && !want[y.id]) { var p = proj(y.pid); if (!office() && !(p && low(p.pm) === low(me()))) return; y.done = true; y.doneAt = y.updatedAt = now; y.resolution = 'sent / handled on 📑 Paperwork'; ch++; } });
+    l.forEach(function(y){ if (y && !y.done && !y.archived && !y.restored && /^EPAHUD_/.test(s(y.id)) && !want[y.id]) { var p = proj(y.pid); if (!office() && !(p && low(p.pm) === low(me()))) return; y.done = true; y.doneAt = y.updatedAt = now; y.resolution = 'sent / handled on 📑 Paperwork'; ch++; } });
     if (ch) saveTasks(l);
     return ch;
   } catch (e) { W.__gcEpErr = String(e && e.stack || e); return 0; }

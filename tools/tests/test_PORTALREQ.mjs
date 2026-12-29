@@ -379,7 +379,7 @@ await t('function hygiene: pause installed, node --check, CORS for the portal', 
 Date.now = realNow;
 
 /* ═════════ the browser ═════════ */
-await t('customers from before January 4 get nothing by itself, a new one does (owner 12/24)', async () => {
+await t('customers from before January 8 get nothing by itself, a new one does (owner 12/24)', async () => {
   world(); const b = await B4.check({ req: require, FN: FNDIR, C, admin: { email: 'wes.test@grayco-cs.com', role: 'admin', name: 'Wes Admin', admin: true }, pid: 'P1', oldTo: 'dana@example.test', sent: () => RESEND, addLead: async l => put('leads', [l]) });
   assert.deepStrictEqual([b.old, b.fresh], [0, 1], JSON.stringify(b)); world();
 });

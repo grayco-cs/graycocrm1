@@ -1,11 +1,11 @@
-// test_OLDCUSTAPPT_fn.mjs <build-dir> — a customer from before January 4 with an open lead gets an appointment after January 4: nothing goes to him by
+// test_OLDCUSTAPPT_fn.mjs <build-dir> — a customer from before January 8 with an open lead gets an appointment after January 8: nothing goes to him by
 // itself, no text and no e-mail (owner: customers already in the CRM keep the portal only). The server's clock runs four times. No browser. Made-up people.
 import { H, P, SENT, fresh, clockRun, day, ok, part, note, laterBy, sentTo } from './wholepath_world.mjs';
 const say = w => JSON.stringify(w || {}).slice(0, 420);
 /* the same person with a lead only, and with an earlier job too; the appointment is saved on `when` */
-await part('OLDCUSTAPPT', '', async () => { for (const [name, when, jobs] of [['after January 4, a lead only', '2027-01-05T16:00:00Z', 0], ['after January 4, with an earlier job', '2027-01-05T16:00:00Z', 1], ['December 29, with an earlier job', '2026-12-29T16:00:00Z', 1]]) {
+await part('OLDCUSTAPPT', '', async () => { for (const [name, when, jobs] of [['after January 8, a lead only', '2027-01-12T16:00:00Z', 0], ['after January 8, with an earlier job', '2027-01-12T16:00:00Z', 1], ['December 29, with an earlier job', '2026-12-29T16:00:00Z', 1]]) {
   fresh(); laterBy(Date.parse(when) - Date.now()); SENT.length = 0;
-  H.cset('gc_automation_pause', { on: true, at: '2026-11-01T15:00:00.000Z', by: P.owner[1] });   /* data-entry mode, as in the CRM: ends by itself on January 4, 9 AM */
+  H.cset('gc_automation_pause', { on: true, at: '2026-11-01T15:00:00.000Z', by: P.owner[1] });   /* data-entry mode, as in the CRM: ends by itself on January 8, 9 AM */
   H.cset('customers', [{ id: 'COLD', name: 'Oren Oldham', phone: '9015550202', email: 'oren@example.test', type: 'Homeowner', createdAt: '2026-11-10T15:00:00.000Z' }]);
   H.cset('projects', jobs ? [{ id: 'JOLD', name: 'Oldham Porch', client: 'Oren Oldham', customerId: 'COLD', clientPhone: '9015550202', clientEmail: 'oren@example.test', address: '9 Older Rd, Memphis, TN 38111', status: 'completed', type: 'Residential Reno', pm: P.pm[1], pmEmail: P.pm[0], createdAt: '2026-06-10T15:00:00.000Z', updatedAt: '2026-09-01T15:00:00.000Z' }] : []);
   H.cset('leads', [{ id: 'LOLD', name: 'Oren Oldham', phone: '9015550202', email: 'oren@example.test', address: '9 Older Rd, Memphis, TN 38111', stage: 'Contacted', pm: P.pm[1], pmEmail: P.pm[0], type: 'Residential Reno', source: 'Phone call', createdBy: P.owner[1], createdAt: '2026-11-10T15:00:00.000Z', updatedAt: '2026-12-01T15:00:00.000Z' }]);

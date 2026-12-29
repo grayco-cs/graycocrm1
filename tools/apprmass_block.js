@@ -3,7 +3,7 @@
    · One box in the page says first what will happen, in plain words, with the money in all. Then each card goes through its own normal
      approval, one after the other, with every check it has (pay check, limits, role, already decided). One that can't stays, with the reason.
    · Never here, no tick box (owner: never mass e-mail or text anyone): anything that goes to a customer or a sub, payroll, contracts and
-     signatures, change orders, awards, bid posting, ads that cost money. Those are decided one at a time.
+     signatures, change orders, awards, bid posting, ads that cost money, marketing posts (each is read first). Those are decided one at a time.
    · Nothing is approved twice: one run at a time, and a card is looked up again right before its turn.
    No timer, no cloud call of its own. Console: _gcApprMass.state() */
 (function(){
@@ -33,7 +33,7 @@ function what(r){
   var x = raw(r.id), k = low(x && x.kind); if (!x || x.status !== 'waiting') return '';
   if (k === 'dup_review') return 'dup';
   if (NEVER.test(k)) return '';
-  if (/^(social_post|soc_week)$/.test(k)) return W._gcApprSlim && W._gcApprSlim.imp(r, x) ? '' : 'post';
+  if (/^(social_post|soc_\w+|mkt_\w+|review_reply|gbp_reply)$/.test(k)) return '';   /* patch MKTEITHER: nobody approves words he did not see: a post is decided on its own card */
   if (NEVER_T.test(low(x.title)) || !W._gcCrmOnly || W._gcCrmOnly(x) !== 'crm') return '';   /* only what changes the CRM and is sent to nobody */
   return 'crm';
 }
@@ -50,8 +50,7 @@ function secHtml(id, rows, cls){
 }
 function rowOf(k){ try { return A().row ? A().row(k) : null; } catch (e) { warn(e); return null; } }
 function picked(){ return Object.keys(S.sel).map(rowOf).filter(function(r){ return r && what(r); }); }
-var N = { sub: ['sub bill', 'sub bills', 'on the pay list'], exp: ['expense', 'expenses', 'posted to the job'], lead: ['lead', 'leads', 'given to the usual person; where there is none you pick who'], dup: ['possible duplicate', 'possible duplicates', 'the older one stays, the copy is archived'],
-  post: ['post for our pages', 'posts for our pages', 'each one posts on its day'], crm: ['record', 'records', 'saved in the CRM, nothing is sent to anyone'] };
+var N = { sub: ['sub bill', 'sub bills', 'on the pay list'], exp: ['expense', 'expenses', 'posted to the job'], lead: ['lead', 'leads', 'given to the usual person; where there is none you pick who'], dup: ['possible duplicate', 'possible duplicates', 'the older one stays, the copy is archived'], crm: ['record', 'records', 'saved in the CRM, nothing is sent to anyone'] };
 function lines(rows, op){
   var by = {}; rows.forEach(function(r){ var w = what(r), lab = w === 'crm' ? s(r.kindL) : '', g = w + '|' + lab, o = by[g] || (by[g] = { w: w, lab: lab, n: 0, amt: 0 }); o.n++; o.amt += +r.amount || 0; });
   return Object.keys(by).map(function(g){ var o = by[g], T = N[o.w]; return '<li><b>' + o.n + ' ' + (o.lab ? esc(o.lab) : T[o.n === 1 ? 0 : 1]) + (o.amt ? ', ' + money(o.amt) + ' in all' : '') + '</b>' + (op === 'approve' ? '<span>' + T[2] + '</span>' : '') + '</li>'; }).join('');

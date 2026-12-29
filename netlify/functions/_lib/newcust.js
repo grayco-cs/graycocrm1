@@ -5,24 +5,24 @@
    same way they have been doing, probably just portal."
 
    THE ONE RULE, asked by every way out (pause.js, right before anything leaves) and by the parts that can post on the portal instead:
-     · automatic texts and e-mails start Monday January 4, 2027, 9 AM Central, and go only to a customer who is NEW: the PERSON was first added on
-       or after January 4. By person (phone, e-mail, the customer record behind a job or lead, the street address), never by job: a customer from
+     · automatic texts and e-mails start Friday January 8, 2027, 9 AM Central (startday.js; owner 12/28), and go only to a customer who is NEW: the PERSON was first added on
+       or after that day. By person (phone, e-mail, the customer record behind a job or lead, the street address), never by job: a customer from
        before with a new job stays "from before". No date on a record, an import or a record typed in from old papers = from before.
      · a customer from before: automatic things show on the portal page only. No text, no e-mail.
      · nothing that was made, held or approved before the start goes out, not later either (sweep() below: kept, with the reason, and the office
        gets ONE list).
    Goes on as today for everybody: a sign-in code or link they ask for, what a person writes or sends with a click, emergencies, staff, subs and
-   suppliers. Until January 4 the one welcome with the portal link goes to people added from December 24 on.
+   suppliers. Until then the one welcome with the portal link goes to people added from December 24 on.
    Who was known before the start is also kept as unreadable marks (gc_before_start), so a lead of December that becomes a job in January,
    or a record that is deleted and typed in again, does not look new.  The CRM's lists cannot be read → nothing automatic goes.
    Tests: tools/tests/test_NEWONLY_fn.mjs.
    ========================================================================== */
 'use strict';
-const START = Date.parse('2027-01-04T15:00:00Z');         /* Monday January 4, 2027, 9:00 AM Central */
-const NEW_DAY = Date.parse('2027-01-04T06:00:00Z');       /* added on this day or later = a new customer */
+const SD = require('./startday.js'), START = SD.START;    /* Friday January 8, 2027, 9:00 AM Central (owner 12/28) */
+const NEW_DAY = SD.MIDNIGHT;                              /* added on this day or later = a new customer */
 const WELCOME_FROM = Date.parse('2026-12-24T06:00:00Z');  /* until the start: the welcome, for people added from here on */
-const LABEL = 'January 4', REASON = 'Not sent: from before January 4';
-const SAY = 'Not sent: customer from before January 4 (portal only)', SAY_WAIT = 'Not sent: automatic messages start January 4';
+const LABEL = SD.LABEL, REASON = 'Not sent: from before ' + LABEL;
+const SAY = 'Not sent: customer from before ' + LABEL + ' (portal only)', SAY_WAIT = 'Not sent: automatic messages start ' + LABEL;
 const SNAP = 'gc_before_start', DAY = 86400000;
 let hook = null, IDX = new WeakMap(), SNAPC = null;
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -153,7 +153,7 @@ function custCard(x){ return !!x && core().glCustomerKind(x) && !NOT_A_MESSAGE.t
 async function cardToPortal(item, data, p, own){
   if ((hook && hook.off) || !started() || !item.byCrm || !custCard(item) || (OWN_WAY.test(s(item.kind)) && !own) || !p || !/^(email|sms)$/.test(s(item.channel) || 'email') || !(await portalOnly(data, p))) return false;
   const had = (item.meta || {}).reach || {}, post = (s(had.post) || (s(item.channel) === 'sms' ? '' : s(item.subject) + '\n') + plain(s(item.html) || s(item.text))).slice(0, 1500);
-  item.meta = Object.assign({}, item.meta, { reach: { route: 'portal', label: 'Portal', why: 'a customer from before January 4: portal only', only: true, post, at: new Date(now()).toISOString(), was: { channel: s(item.channel), to: s(item.to) }, emailHtml: s(item.channel) === 'sms' ? '' : s(item.html) } });
+  item.meta = Object.assign({}, item.meta, { reach: { route: 'portal', label: 'Portal', why: 'a customer from before ' + LABEL + ': portal only', only: true, post, at: new Date(now()).toISOString(), was: { channel: s(item.channel), to: s(item.to) }, emailHtml: s(item.channel) === 'sms' ? '' : s(item.html) } });
   item.channel = 'portal'; item.to = 'Customer portal' + (s(item.jobName) ? ' — ' + s(item.jobName) : ''); item.text = post; return true;
 }
 function plain(h){ return s(h).replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').replace(/<a\b[\s\S]*?<\/a>/gi, '').replace(/<(br|\/p|\/div|\/li|\/tr)[^>]*>/gi, '\n').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
@@ -161,7 +161,7 @@ function plain(h){ return s(h).replace(/<(style|script)[\s\S]*?<\/\1>/gi, '').re
 /* made before the start (and nobody pressed Send on it since): it never goes */
 function cardOld(x){ if (hook && hook.off) return false; const t = Date.parse(s(x && x.createdAt)); return started() && custCard(x) && !(t >= START) && !(Date.parse(s(x.byClick && x.byClick.at)) >= START); }
 
-/* ── January 4: what was held, waiting or approved before the start. Kept, with the reason; ONE list for the office; nothing goes ── */
+/* ── the start day: what was held, waiting or approved before the start. Kept, with the reason; ONE list for the office; nothing goes ── */
 const DONE = 'gc_start_done';
 function line(at, who, what){ const d = Date.parse(s(at)); return '• ' + (isFinite(d) ? new Date(d).toLocaleDateString('en-US', { timeZone: 'America/Chicago', month: 'short', day: 'numeric' }) + ' · ' : '') + [s(who).slice(0, 80), s(what).split('\n')[0].slice(0, 90)].filter(Boolean).join(' · '); }
 async function sweep(){
@@ -173,7 +173,7 @@ async function sweep(){
     return hit.length ? { list: l, check: l2 => !l2.some(old) } : null; });
   if (!r || r.ok === false) return { ok: false, error: 'the approvals list could not be written' };
   /* read again: a run that broke off after closing the cards still tells about them */
-  const cl = await C.kvListRead(C.AQ_KEY); if (!cl) return { ok: false, error: 'the approvals list could not be read' }; const shut = cl.list.filter(x => x && x.startOff && s(x.note) === REASON), texts = [];
+  const cl = await C.kvListRead(C.AQ_KEY); if (!cl) return { ok: false, error: 'the approvals list could not be read' }; const shut = cl.list.filter(x => x && x.startOff && /^Not sent: from before January/.test(s(x.note))), texts = [];
   shut.forEach(x => rows.push(line(x.madeAt || x.createdAt, x.jobName || x.to, x.subject || x.title)));
   /* 2 the waiting texts and e-mails · 3 the welcome list · 4 the weather-day notes */
   for (const part of [() => CQ.dropBefore(START, REASON), () => require('./welcome.js').dropBefore(START, REASON), () => require('./schedreview.js').dropBefore(START, REASON)]) { try { (await part()).forEach(x => { rows.push(line(x.at, x.who, x.what)); if (x.inv) texts.push(x.inv); }); } catch (e) { ok = false; try { console.log('[newonly] start sweep: ' + s(e && e.message).slice(0, 120)); } catch (e2) {} } }
@@ -191,7 +191,7 @@ async function invTodos(C, cards, shut, texts){
   const IS = require('./invsend.js'), data = await C.crmData(true), at = new Date(now()).toISOString(), l = [];
   ids.forEach(id => { const ij = C.invoiceAndJob(data, id); if (!ij || IS.deleted(data, id) || ij.r.deleted === true || ij.r.archived || /void|cancel|delet|denied/i.test(s(ij.r.status)) || C.invPaid(ij.r) || C.invBalance(ij.r) <= 0) return;
     const pm = C.pmOf(data, ij.p), who = pm && /@/.test(s(pm.email)) ? [low(pm.email)] : C.officeEmails(data), name = s(ij.p.client || ij.p.customer) || 'the customer';
-    l.push(Object.assign({ id: INVTODO + id, label: '🧾 Invoice #' + C.invNumber(ij.r) + ' to ' + name.slice(0, 60) + ' was not sent. Press Send again', note: 'It waited from before January 4, and nothing from before goes out by itself. ' + name + ' got no message about it. Open the invoice on the job and press Send.', kind: 'inv_notsent', invoiceId: id, pid: s(ij.p.id), link: '#job=' + encodeURIComponent(s(ij.p.id)), addedBy: 'GrayCo CRM', addedAt: at, updatedAt: at, done: false }, who.length ? { assignees: who } : {})); });
+    l.push(Object.assign({ id: INVTODO + id, label: '🧾 Invoice #' + C.invNumber(ij.r) + ' to ' + name.slice(0, 60) + ' was not sent. Press Send again', note: 'It waited from before ' + LABEL + ', and nothing from before goes out by itself. ' + name + ' got no message about it. Open the invoice on the job and press Send.', kind: 'inv_notsent', invoiceId: id, pid: s(ij.p.id), link: '#job=' + encodeURIComponent(s(ij.p.id)), addedBy: 'GrayCo CRM', addedAt: at, updatedAt: at, done: false }, who.length ? { assignees: who } : {})); });
   if (!l.length) return true; const r = await C.kvListUpdate('gc_office_tasks', t => { const add = l.filter(x => !t.some(y => y && s(y.id) === x.id)); return add.length ? { list: t.concat(add), check: t2 => add.every(x => t2.some(y => y && s(y.id) === x.id)) } : null; }); return !!(r && r.ok);
 }
 /* he pressed Send and it is on its way: the To-Do is done */
@@ -200,9 +200,9 @@ async function invDone(kvListUpdate, id, by){
   try { await kvListUpdate('gc_office_tasks', l => { const x = l.find(open); if (!x) return null; x.done = true; x.doneAt = x.updatedAt = at; x.doneBy = s(by); return { list: l, check: l2 => !l2.some(open) }; }); } catch (e) {}
 }
 async function officeList(L){
-  const id = 'before_jan4_list', C = core(), at = new Date(now()).toISOString(), head = 'These were held, waiting or approved before January 4. They were not sent and will not go by themselves. Still needed? Call, or send it yourself from the job.';
+  const id = 'before_jan4_list' /* the id stays, whatever the day: one list */, C = core(), at = new Date(now()).toISOString(), head = 'These were held, waiting or approved before ' + LABEL + '. They were not sent and will not go by themselves. Still needed? Call, or send it yourself from the job.';
   const w = await C.kvListUpdate('gc_office_tasks', l => { const i = l.findIndex(x => x && s(x.id) === id), was = i > -1 ? l[i] : null, h0 = was ? s(was.all || was.note).split('\n').filter(x => /^•/.test(x)) : [], all = h0.concat(L.filter(x => h0.indexOf(x) < 0)), note = [head].concat(all.slice(0, 200)).join('\n') + (all.length > 200 ? '\n… and ' + (all.length - 200) + ' more on ✅ Approvals' : '');
-    const it = Object.assign({ addedBy: 'GrayCo CRM', addedAt: at, kind: 'before_start' }, was || {}, { id, label: '📋 ' + all.length + ' message' + (all.length === 1 ? '' : 's') + ' from before January 4: not sent', note, updatedAt: at, done: false });
+    const it = Object.assign({ addedBy: 'GrayCo CRM', addedAt: at, kind: 'before_start' }, was || {}, { id, label: '📋 ' + all.length + ' message' + (all.length === 1 ? '' : 's') + ' from before ' + LABEL + ': not sent', note, updatedAt: at, done: false });
     return { list: was ? l.map(x => x === was ? it : x) : l.concat([it]), check: l2 => l2.some(x => x && s(x.id) === id && s(x.note) === note) }; });
   return !!(w && w.ok);
 }

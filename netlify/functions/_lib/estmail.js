@@ -136,7 +136,7 @@ async function queue(items){
   items = arr(items).filter(x => staffEmail(x.est) && s(x.id)); if (!items.length) return { queued: 0 };
   let n = 0; const now = _D.now();
   await _D.kvCas(KEY, v => { const st = obj(v); st.q = obj(st.q); st.done = obj(st.done); n = 0;
-    items.forEach(x => { const e = low(x.est), l = arr(st.q[e]); if (st.done[x.id] || l.some(y => y.id === x.id)) return; l.push({ id: s(x.id), kind: s(x.kind), bid: s(x.bid), title: clip(x.title, 80), line: clip(x.line, 120), who: clip(x.who, 50), due: s(x.due).slice(0, 10), msgId: s(x.msgId), pid: s(x.pid), at: s(x.at) || new Date(now).toISOString(), q: new Date(now).toISOString() }); st.q[e] = l.slice(-40); n++; });
+    items.forEach(x => { const e = low(x.est), l = arr(st.q[e]); if (st.done[x.id] || l.some(y => y.id === x.id)) return; l.push({ id: s(x.id), kind: s(x.kind), bid: s(x.bid), title: clip(x.title, 80), line: clip(x.line, 120), who: clip(x.who, 50), due: s(x.due).slice(0, 10), msgId: s(x.msgId), pid: s(x.pid), job: s(x.job) || undefined, ref: s(x.ref) || undefined, at: s(x.at) || new Date(now).toISOString(), q: new Date(now).toISOString() }); st.q[e] = l.slice(-40); n++; });
     return n ? st : undefined; }).catch(() => { n = 0; });
   return { queued: n };
 }
@@ -151,16 +151,18 @@ function mayNow(now, items){
   if (/^(Sat|Sun)$/.test(c.wd)) { const mon = addDays(c.ymd, c.wd === 'Sat' ? 2 : 1); const l = arr(items).filter(x => s(x.due) === mon); return l.length ? { ok: true, only: l } : { ok: false, why: 'weekend (no bid due Monday)' }; }
   return { ok: true };
 }
-function compose(items){
+/* patch MAILOPEN: a sub's bid opens that very bid (this estimator's own link, _lib/mailopen.js; else that job's bids in the CRM) */
+function bidLink(x, to){ let u = ''; try { const M = require('./mailopen.js'); u = (to && x.ref && M.url('b', x.ref, to, x.job)) || M.crmJob(x.job, 'bids'); } catch (e) {} return u; }
+function compose(items, to){
   const n = items.length, by = {};
   items.forEach(x => { (by[x.bid || x.title] = by[x.bid || x.title] || { title: x.title, due: x.due, l: [] }).l.push(x); });
   const subject = n === 1 ? (items[0].kind === 'noreply' ? (items[0].who || 'A customer') + ' e-mailed you — no reply yet' : KIND_LABEL[items[0].kind]) + ': ' + items[0].title : n + ' things on your bids and estimates';
   const html = '<div style="font-family:Arial,Helvetica,sans-serif;max-width:620px;color:#1f2937"><div style="background:#0f766e;color:#fff;padding:12px 16px;border-radius:10px 10px 0 0;font-weight:700">📐 Your bids and estimates — ' + n + ' to look at</div>' +
     '<div style="border:1px solid #e5e0d4;border-top:none;border-radius:0 0 10px 10px;padding:10px 16px">' +
-    Object.keys(by).map(k => { const g = by[k]; return '<div style="margin:10px 0"><div style="font-weight:700">' + esc(g.title) + (g.due ? ' <span style="color:#6b7280;font-weight:400">· due ' + esc(g.due) + '</span>' : '') + '</div><ul style="margin:4px 0 0;padding-left:18px">' +
+    Object.keys(by).map(k => { const g = by[k], w = g.l.filter(x => x.bid && !(x.kind === 'subbid' && x.job))[0]; return '<div style="margin:10px 0"><div style="font-weight:700">' + esc(g.title) + (g.due ? ' <span style="color:#6b7280;font-weight:400">· due ' + esc(g.due) + '</span>' : '') + '</div><ul style="margin:4px 0 0;padding-left:18px">' +
       g.l.map(x => '<li style="margin:3px 0">' + (x.kind === 'noreply' ? '✉️ ' + esc(x.who || 'A customer') + ' e-mailed you — no reply yet' + (x.line ? ' (' + esc(x.line) + ')' : '')
-        : esc(KIND_LABEL[x.kind] || x.kind) + (x.who ? ' — ' + esc(x.who) : '') + (x.line ? ': ' + esc(x.line) : '')) + '</li>').join('') + '</ul>' +
-      (g.l[0].bid ? '<a href="' + esc(site() + (g.l[0].pid && g.l[0].bid === g.l[0].pid ? '/#job=' + encodeURIComponent(g.l[0].pid) : '/#leads&lead=' + encodeURIComponent(g.l[0].bid))) + '" style="color:#0f766e;font-weight:700">Open it</a>' : '') + '</div>'; }).join('') +
+        : esc(KIND_LABEL[x.kind] || x.kind) + (x.who ? ' — ' + esc(x.who) : '') + (x.line ? ': ' + esc(x.line) : '')) + (x.kind === 'subbid' && x.job ? ' <a href="' + esc(bidLink(x, to)) + '" style="color:#0f766e;font-weight:700">Open the bid</a>' : '') + '</li>').join('') + '</ul>' +
+      (w ? '<a href="' + esc(site() + (w.pid && w.bid === w.pid ? '/#job=' + encodeURIComponent(w.pid) : '/#leads&lead=' + encodeURIComponent(w.bid))) + '" style="color:#0f766e;font-weight:700">Open it</a>' : '') + '</div>'; }).join('') +
     '<p style="font-size:11.5px;color:#6b7280">One e-mail at most every 2 hours, in work hours. New leads and bid invites are in the CRM (🔔), not e-mailed.</p></div></div>';
   return { subject: subject + ' — GrayCo CRM', html };
 }
@@ -181,7 +183,8 @@ async function flush(o){
     let mine = false; const ids = items.map(x => x.id);
     await _D.kvCas(KEY, v => { const st = obj(v); st.sent = obj(st.sent); if (now - (Date.parse(st.sent[e]) || 0) < GAP_MS) return undefined; st.sent[e] = new Date(now).toISOString(); mine = true; return st; }).catch(() => { mine = false; });
     if (!mine) continue;
-    const m = compose(items); let r = null; try { r = await _D.mail(e, m.subject, m.html, now); } catch (er) { r = { ok: false }; }
+    let own = e; try { if (items.some(x => x.ref)) own = await require('./mailopen.js').readerOf(e); } catch (x) {}
+    const m = compose(items, own); let r = null; try { r = await _D.mail(e, m.subject, m.html, now); } catch (er) { r = { ok: false }; }
     if (!(r && r.ok)) { await _D.kvCas(KEY, v => { const st = obj(v); st.sent = obj(st.sent); delete st.sent[e]; return st; }).catch(() => {}); out.waiting.push({ email: e, n: items.length, why: 'mail failed' }); continue; }
     await _D.kvCas(KEY, v => { const st = obj(v); st.q = obj(st.q); st.done = obj(st.done); const at = new Date(now).toISOString();
       ids.concat(dropped).forEach(id => { st.done[id] = at; }); st.q[e] = arr(st.q[e]).filter(x => ids.indexOf(x.id) < 0 && dropped.indexOf(x.id) < 0); if (!st.q[e].length) delete st.q[e];

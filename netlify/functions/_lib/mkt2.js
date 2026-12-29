@@ -336,8 +336,8 @@ async function applyChange(r){
 const LIMITS = { google: { headline: 30, description: 90, nH: 10, nD: 4 }, meta: { headline: 40, primary: 300, nH: 5, nD: 3 } };
 function fit(list, max, n){ const seen = {}; return arr(list).map(function(x){ x = s(x).replace(/\s+/g, ' '); if (x.length > max) x = x.slice(0, max).replace(/\s+\S*$/, ''); return x; }).filter(function(x){ if (!x || seen[low(x)]) return false; seen[low(x)] = 1; return true; }).slice(0, n); }
 async function draftCopy(o){
-  o = o || {}; const plat = o.platform === 'meta' ? 'meta' : 'google', lim = LIMITS[plat];
-  const facts = 'GrayCo Construction Services, ' + require('./brand.js').companyAddress() + ', (901) 585-0944, licensed general contractor (TN #85034 BCB). Services: roofing, roof repair, storm and insurance restoration, water mitigation, remodeling, maintenance plans. Warranty: 5 years on roofing and insurance work, 1 year on other work. Areas: Bartlett, Memphis, Germantown, Collierville, Cordova, Arlington, Lakeland, DeSoto County.';
+  o = o || {}; const plat = o.platform === 'meta' ? 'meta' : 'google', lim = LIMITS[plat], PN = require('./mktphone.js'), em = !!PN.subjectOf(s(o.service) + ' damage ' + s(o.offer)) || /water|flood|mitigat|storm|hail|fire|smoke|emergen/i.test(s(o.service));   /* patch MKTNUMS */
+  const facts = 'GrayCo Construction Services, ' + require('./brand.js').companyAddress() + ', phone (if you give one, exactly this): "' + (em ? PN.EMERG_S : PN.NORMAL_S) + '", licensed general contractor (TN #85034 BCB). Services: roofing, roof repair, storm and insurance restoration, water mitigation, remodeling, maintenance plans. Warranty: 5 years on roofing and insurance work, 1 year on other work. Areas: Bartlett, Memphis, Germantown, Collierville, Cordova, Arlington, Lakeland, DeSoto County.';
   const ask = 'Write ' + (plat === 'google' ? 'a Google Ads responsive search ad: ' + lim.nH + ' headlines (max ' + lim.headline + ' characters each) and ' + lim.nD + ' descriptions (max ' + lim.description + ' characters each)'
     : 'Facebook / Instagram ad copy: ' + lim.nD + ' primary texts (max ' + lim.primary + ' characters) and ' + lim.nH + ' headlines (max ' + lim.headline + ' characters). Facebook home-improvement ads run in the Housing special category: no wording about age, gender, family or who the reader is') +
     ' for: ' + (s(o.service) || 'roof replacement') + (s(o.city) ? ' in ' + s(o.city) + ', TN' : '') + (s(o.offer) ? '. Offer: ' + s(o.offer) : '') +
@@ -355,8 +355,9 @@ async function draftCopy(o){
       descriptions: [svc + ' by GrayCo Construction Services — a licensed Tennessee general contractor. Free estimates. 5-year warranty on roofing and insurance work. Call (901) 585-0944.',
         'Storm or water damage? GrayCo helps from the first inspection through the insurance claim to the final repair. Serving the Memphis area.', 'Local, licensed and right here in Bartlett. Book your free inspection with GrayCo today.'] };
   const src = out && arr(out.headlines).length ? out : base;
+  const ph = function(l, max, head){ return arr(l).map(function(x){ return PN.fixAd(x, max, em, head); }); }, dMax = plat === 'google' ? lim.description : lim.primary;   /* the right number in every line, the ad writer's too */
   return { ok: true, ai: !!(out && arr(out.headlines).length), platform: plat,
-    headlines: fit(src.headlines, lim.headline, lim.nH), descriptions: fit(src.descriptions || src.primary || src.primaryTexts, plat === 'google' ? lim.description : lim.primary, lim.nD), limits: lim };
+    headlines: fit(ph(src.headlines, lim.headline, true), lim.headline, lim.nH), descriptions: fit(ph(src.descriptions || src.primary || src.primaryTexts, dMax), dMax, lim.nD), limits: lim };
 }
 
 /* ══════════════════ 4. PUBLIC SITE DATA (pixels, counts, testimonials) ══════════════════ */
@@ -559,7 +560,7 @@ function draftNewsletter(doc, data, month){
   body += '<h3 style="color:#1E2060">Tip of the month</h3><p>' + esc(NL_TIPS[m]) + '</p>';
   body += '<h3 style="color:#1E2060">The GrayCo Referral Program</h3><p>Know someone who needs a roof, a repair or a remodel? Every friend you refer who hires GrayCo earns you GrayCo credit toward your own projects.' + (ref ? ' Thank you to the ' + ref + ' customers who sent us a friend last month!' : '') + ' Reply to this e-mail or ask your project manager how it works.</p>';
   if (gw) body += '<h3 style="color:#1E2060">Giveaway</h3><p>' + esc(s(gw.title)) + (s(gw.winner) ? ' — congratulations to ' + esc(shortName(gw.winner)) + '!' : '') + '</p>';
-  body += '<p>Need anything for your home? Call us at (901) 585-0944 — we are right here in Bartlett.</p>';
+  body += '<p>Need anything for your home? We are right here in Bartlett. ' + require('./mktphone.js').NORMAL + '</p>';
   return { id: 'nl_' + month.replace('-', ''), kind: 'newsletter', title: 'GrayCo News — ' + name, ctitle: 'GrayCo News — ' + name, subject: 'GrayCo News — ' + name, preheader: 'What is new at GrayCo, a home tip for ' + MONTHS[m - 1] + ', and our referral program',
     body: body, cta: { label: 'Book a free inspection', url: web() + '/#contact' }, aud: { type: 'all' }, status: 'draft', month: month, autoDrafted: true, draftedAt: nowIso() };
 }
@@ -601,7 +602,7 @@ function cleanNewsHtml(html){
     return '<' + name + '>';
   });
   h = h.replace(/[A-Za-z0-9._%+-]+@(?!grayco-cs\.com)[A-Za-z0-9.-]+\.[a-z]{2,}/gi, '');
-  h = h.replace(/\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/g, function(m){ return m.replace(/\D/g, '') === '9015850944' ? m : ''; });
+  h = h.replace(/\(?\b\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}\b/g, function(m){ return /^901(5850944|5828255)$/.test(m.replace(/\D/g, '')) ? m : ''; });
   h = h.replace(/<(p|li|h[2-4])>\s*<\/\1>/g, '').replace(/\s{3,}/g, ' ').trim();
   return { html: h, images: imgs };
 }
@@ -673,7 +674,7 @@ async function afterApproved(kind, r, item, core){
   if (kind === 'mkt_outreach') {
     const key = env('RESEND_API_KEY'); let ok = false;
     if (key && okEmail(r.to) && /@grayco-cs\.com$/i.test(s(r.fromEmail))) {
-      const html = '<div style="font-family:Arial,sans-serif;font-size:15px;color:#14202E">' + esc(r.body).replace(/\n/g, '<br>') + '<p style="color:#55626F;font-size:12px">GrayCo Construction Services · ' + require('./brand.js').companyAddress() + ' · (901) 585-0944<br>Not interested? Reply "no thanks" and we will not write again.</p></div>';
+      const html = '<div style="font-family:Arial,sans-serif;font-size:15px;color:#14202E">' + esc(r.body).replace(/\n/g, '<br>') + '<p style="color:#55626F;font-size:12px">GrayCo Construction Services · ' + require('./brand.js').companyAddress() + ' · ' + require('./mktphone.js').SIGN + '<br>Not interested? Reply "no thanks" and we will not write again.</p></div>';
       const x = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: s(r.fromName || 'GrayCo').replace(/[<>"]/g, '') + ' <' + low(r.fromEmail) + '>', reply_to: low(r.fromEmail), to: [low(r.to)], subject: s(r.subject), html: html }) }).catch(function(){ return { ok: false }; });
       ok = !!(x && x.ok);
     }
@@ -821,7 +822,7 @@ async function couponClaim(srcCode, b){
   const key = env('RESEND_API_KEY');
   if (key && okEmail(email)) {
     await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: 'GrayCo Construction Services <portal@grayco-cs.com>', reply_to: 'replies@grayco-cs.com', to: [email],
-      subject: 'Your GrayCo $100 coupon: ' + code, html: '<p>Hi ' + esc(name.split(/\s+/)[0]) + ',</p><p>Here is your coupon: <b style="font-size:20px;letter-spacing:1px">' + esc(code) + '</b></p><p><b>$100 off GrayCo work</b> on projects over $1,000.</p><p style="font-size:15px"><b>Expires ' + esc(longDate(expires)) + '</b> (' + days + ' days after it was issued).</p><p style="font-size:13px;color:#55626F">Terms: one coupon per household and one use per coupon; not combined with other coupons or discounts (GrayCo referral credit is OK); no cash value; not valid toward an insurance deductible or on insurance-paid work; not transferable or for sale; void where prohibited. Give the code to your GrayCo project manager before your estimate or invoice is final, on or before the expiration date.</p><p>Call (901) 585-0944 to book a free estimate.</p><p style="color:#55626F;font-size:12px">GrayCo Construction Services · ' + require('./brand.js').companyAddress() + '</p>' }) }).catch(function(){});
+      subject: 'Your GrayCo $100 coupon: ' + code, html: '<p>Hi ' + esc(name.split(/\s+/)[0]) + ',</p><p>Here is your coupon: <b style="font-size:20px;letter-spacing:1px">' + esc(code) + '</b></p><p><b>$100 off GrayCo work</b> on projects over $1,000.</p><p style="font-size:15px"><b>Expires ' + esc(longDate(expires)) + '</b> (' + days + ' days after it was issued).</p><p style="font-size:13px;color:#55626F">Terms: one coupon per household and one use per coupon; not combined with other coupons or discounts (GrayCo referral credit is OK); no cash value; not valid toward an insurance deductible or on insurance-paid work; not transferable or for sale; void where prohibited. Give the code to your GrayCo project manager before your estimate or invoice is final, on or before the expiration date.</p><p>Estimates are free. ' + require('./mktphone.js').NORMAL + '</p><p style="color:#55626F;font-size:12px">GrayCo Construction Services · ' + require('./brand.js').companyAddress() + '</p>' }) }).catch(function(){});
   }
   return { ok: true, code: code, expires: expires, expiresText: longDate(expires), message: 'Your coupon: ' + code + ' — $100 off GrayCo work on projects over $1,000. Expires ' + longDate(expires) + '. We also e-mailed it to you.' };
 }

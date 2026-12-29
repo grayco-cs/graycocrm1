@@ -65,7 +65,7 @@ if (want('desk')) {
     await c.page().locator('#gc-apx-mount .gc-aw-dl > summary').click(); await sleep(500); await see(c, '#gc-apx-mount .gc-aw-dl'); await sleep(300); await shot(c, 'computer_deleted_list');
     await c.page().locator('#gc-apx-mount .gc-aw-dr', { hasText: 'Sample Sub 1' }).locator('button').click(); await sleep(1200); r = await rows(c); ok(r.keys.includes('sub:SI1') && /Deleted \(1\)/.test(r.del), 'Put it back: the bill waits again', r);
     /* three of a kind */
-    const gb = await c.ev(() => [...document.querySelectorAll('#gc-apx-mount .slim-g>summary')].map(e => e.textContent)); ok(gb.some(t => /Bills & receipts/.test(t) && /Clear all/.test(t) && /Delete all/.test(t)), 'three bills: "Clear all" and "Delete all" in their header', gb);
+    const gb = await c.ev(() => [...document.querySelectorAll('#gc-apx-mount .slim-g>summary')].map(e => e.textContent)); ok(gb.some(t => /Bills to pay/.test(t) && /Clear all/.test(t) && /Delete all/.test(t)), 'three bills: "Clear all" and "Delete all" in their header', gb);
     await c.page().locator('#gc-apx-mount .slim-g>summary', { hasText: 'Bills' }).locator('button', { hasText: 'Delete all' }).click(); await sleep(700); await shot(c, 'computer_delete_all'); await c.page().locator('#gc-apx-mount .slim-g>summary .gc-aw-ask button', { hasText: 'Delete all' }).click(); await sleep(1200);
     r = await rows(c); ok(!r.keys.some(k => /^sub:/.test(k)) && /Deleted \(4\)/.test(r.del), 'Delete all: asked once, all three are off', r); await undo(c); r = await rows(c); ok(r.keys.filter(k => /^sub:/.test(k)).length === 3, 'Undo brings the three back', r);
     await press(c, 'sub:SI2', 'Delete'); await press(c, 'sub:SI2', 'Delete'); await sleep(2500);

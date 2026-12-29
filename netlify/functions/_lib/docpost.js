@@ -97,7 +97,7 @@ function parse(text, fileName){
   const amount = num(field(all, /\b(?:amount|sum|total|payment|price|contract\s+amount)\b[^$\n]{0,40}\$\s?([\d,]+(?:\.\d{2})?)/i) || field(all, /\$\s?([\d,]+\.\d{2})/));
   const date = field(all, /\b(?:date|dated|through|thru)\b[^0-9\n]{0,12}(\d{1,2}\/\d{1,2}\/\d{2,4}|\d{4}-\d{2}-\d{2})/i);
   /* patch DOCNAMES (owner 12/11): a file named by the standard (docname-core.js) is read EXACTLY first — its PO, type, sub, SIGNED and
-     date win over anything guessed from the words: "H206 Brinkley - Sub Scope - ABC Drywall LLC - 2027-01-15.pdf" → job H206, a scope
+     date win over anything guessed from the words: "H206 Cedar - Sub Scope - ABC Drywall LLC - 2027-01-15.pdf" → job H206, a scope
      for ABC Drywall LLC (the sub portal) */
   let std = null; try { std = require('../../../docname-core.js').parse(fileName); } catch (e) { std = null; }
   if (std) {
@@ -115,11 +115,55 @@ function parse(text, fileName){
     signed: /\/s\/\s*\S|\bsigned\s+by\s*:?\s*[A-Z][a-z]|\bdigitally\s+signed\b|\belectronically\s+signed\b/.test(t),
     sideSub: cls && cls.side === 'gc' ? false : /\bsub-?contractor\b/i.test(t), sideCust: cls && cls.side === 'sub' ? false : (cls && cls.side === 'gc') || /\b(home)?owner\b|\bcustomer\b/i.test(t),
     fromUs: fromUs(t), toUs: toUs(t),   /* patch DOCUNIFY: an invoice / pay application GrayCo issued (to its customer) vs one billed TO GrayCo (a sub / supplier) */
-    text: t.length > 0
+    text: t.length > 0, file: s(fileName), bill: kind === 'invoice' || kind === 'pay_app' ? parties(t) : null   /* patch PAYAPPOURS */
   };
 }
 /* patch DOCUNIFY: who issued an invoice / pay application — GrayCo's own letterhead or "Contractor: GrayCo" (to the customer), or a
    paper that bills GrayCo ("Bill to: GrayCo", "To: GrayCo") — a sub's or a supplier's. */
+/* patch PAYAPPOURS (owner 12/29: "these are my pay apps to that company so I can get paid, not sub invoices"): WHO bills WHOM on an invoice / a pay
+   application, from its own labels: { usFrom, usTo, to: [], from: [], top }. A label's words end where the next label on that line starts ("TO
+   CONTRACTOR: Demo Builders   FROM SUBCONTRACTOR: GrayCo" is billed BY GrayCo), and may stand on the line under it. */
+const US = /\bgray\s?co\b|grayco/i;
+const PARTY = /\b(bill(?:ed)?\s*to|sold\s*to|invoice\s*to|submitted\s*to|remit\s*to|payable\s+to|bill\s*from|to\s*\(?\s*(?:owner|(?:general\s+)?contractor|gc|customer|client)\s*\)?|from\s*\(?\s*(?:(?:general\s+)?contractor|sub-?\s?contractor|vendor|company)\s*\)?|via\s*\(?\s*(?:architect|engineer)\s*\)?|to|from|(?:home)?owner|customer|client|general\s+contractor|gc|sub-?\s?contractor|contractor|vendor|supplier|company|project(?:\s+name)?|application\s*(?:no\.?|number|#|date)|period\s+to|contract\s+(?:for|date|no\.?)|invoice\s*(?:no\.?|number|#|date)|architect|date|address)\s*:/gi;
+const BARE = /^(bill\s*to|sold\s*to|to\s+owner|to\s+(?:general\s+)?contractor|from\s+contractor|from\s+sub-?\s?contractor|remit\s*to)\b\s*/i;
+function parties(t){
+  const L = s(t).split('\n').map(function(l){ return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean), o = { to: [], from: [], con: [], sub: [], top: L.slice(0, 3).join('\n') };
+  const put = function(k, v){ k = low(k).replace(/[():]/g, ' ').replace(/\s+/g, ' ').trim(); v = s(v); if (!v) return;
+    if (/^from.*sub|^sub/.test(k)) { o.sub.push(v); o.from.push(v); } else if (/^(contractor|from (general )?contractor)$/.test(k)) o.con.push(v);
+    else if (/^(from|bill from|remit to|payable to|vendor|supplier|company)/.test(k)) o.from.push(v); else if (/^(to|bill|sold|invoice to|submitted|owner|homeowner|customer|client|general contractor|gc)/.test(k)) o.to.push(v); };
+  L.forEach(function(l, i){
+    PARTY.lastIndex = 0; const hits = []; let m; while ((m = PARTY.exec(l))) hits.push({ k: m[1], a: m.index, b: PARTY.lastIndex });
+    if (!hits.length) { const b = BARE.exec(l); if (b) put(b[1], l.slice(b[0].length) || s(L[i + 1])); return; }
+    const open = hits.filter(function(h, n){ h.v = s(l.slice(h.b, hits[n + 1] ? hits[n + 1].a : l.length)); return !h.v; });
+    hits.forEach(function(h){ if (h.v) put(h.k, h.v); else if (open.length === 1) put(h.k, L[i + 1]); });   /* several empty labels side by side: the line under them mixes the columns, it decides nothing */
+  });
+  /* "Contractor:" is the one who is billed when a subcontractor is named too, else the one who bills */
+  const subO = o.sub.filter(function(v){ return !US.test(v); }).length > 0, sub1 = o.sub.length > 0;
+  (sub1 ? o.to : o.from).push.apply(sub1 ? o.to : o.from, o.con);
+  o.usFrom = o.from.some(function(v){ return US.test(v); }); o.usTo = o.to.some(function(v){ return US.test(v); }) || (subO && o.con.some(function(v){ return US.test(v); }));
+  return o;
+}
+/* is the job's customer (its name, its initials, the last part of the job's name: "Demo School - Demo School - KLM") written here? */
+function custOn(p, text){
+  if (!p) return false; const T = ' ' + low(text).replace(/[^a-z0-9]+/g, ' ').trim() + ' ', out = [];
+  [p.client, p.customer, p.clientName, p.clientCompany, p.company].map(s).filter(Boolean).forEach(function(n){ if (US.test(n)) return; const k = coKey(n); if (k.length > 2) out.push(k); const w = n.replace(/\b(llc|inc|co|corp|ltd|the)\b\.?/ig, ' ').split(/[^A-Za-z0-9]+/).filter(Boolean); if (w.length > 2) out.push(low(w.map(function(x){ return x[0]; }).join(''))); });
+  const seg = s(p.name).split(/\s+[-–—|]\s+/); if (seg.length > 1) { const k = coKey(seg[seg.length - 1]); if (k.length > 2 && !US.test(k)) out.push(k); }
+  return out.some(function(k){ return T.indexOf(' ' + k.replace(/[^a-z0-9]+/g, ' ').trim() + ' ') > -1; });
+}
+/* whose bill is it: { who: 'us' | 'sub' | '', sub } — a sub's only when a sub / supplier of ours is known to be the one who bills */
+function whose(P, p, data, text){
+  const B = P.bill || parties(text), SG = require('../../../subsign-core.js'), fn = s(P.file).replace(/\.[a-z0-9]{1,5}$/i, '').replace(/_/g, ' ');
+  const job = p ? subsOnJob(p).map(function(x){ const r = arr(data.subs).concat(arr(data.vendors)).find(function(y){ return (x.id && s(y.id) === x.id) || coKey(y.company || y.name) === coKey(x.name); }); return r ? { id: s(r.id), name: s(r.company || r.name) } : null; }).filter(Boolean) : [];
+  const all = SG.allSubs({ subs: data.subs, vendors: data.vendors }).filter(function(x){ return !US.test(x.name) && !custOn(p, x.name); }), of = function(v){ v = s(v); return v ? SG.coOn(v, job.filter(function(x){ return all.some(function(y){ return y.id === x.id; }); })) || SG.coOn(v, all) : null; };
+  const by = of(B.from.join(' | ')) || of(fn) || of(P.names && P.names.sub) || of(B.top), cust = custOn(p, B.to.join(' | '));
+  if (B.usFrom && !B.usTo) return { who: 'us' };
+  if (B.usTo && !B.usFrom) { const x = by || of(text); return x ? { who: 'sub', sub: x } : { who: '' }; }
+  const ex = /\b(?:executed|approved|signed|certified)\s+by\s+(.+)$/i.exec(fn); if (ex && !US.test(ex[1]) && custOn(p, ex[1]) && !of(fn)) return { who: 'us' };
+  if (cust && !by) return { who: 'us' };
+  if (by) return { who: 'sub', sub: by };
+  if (P.fromUs || (P.kind === 'pay_app' && US.test(text) && custOn(p, text))) return { who: 'us' };
+  return { who: '' };
+}
 function toUs(t){ return /^\s*(?:bill(?:ed)?\s*to|sold\s*to|to|invoice\s*to|customer|owner|general\s+contractor|gc)\s*:?[^\n]{0,40}grayco/im.test(s(t)); }
 function fromUs(t){
   t = s(t); if (toUs(t)) return false;
@@ -175,7 +219,11 @@ function match(P, data, opts){
   if (P.std) audience = P.std.post.audience;   /* patch DOCNAMES: the type in the standard name says who it is for */
   if (P.cls && !P.std && P.cls.side === 'sub' && kind === 'scope') audience = 'sub';   /* patch DOCCLASS: addressed to a sub */
   if (P.cls && !P.std && P.cls.side === 'gc' && CUST_KINDS[kind]) audience = 'customer';   /* patch DOCCLASS: GrayCo's own paper → the customer's */
+  /* patch PAYAPPOURS: an invoice / pay application is ours when we bill the customer, a sub's only when a known sub bills us, else ONE question */
+  const billK = kind === 'invoice' || kind === 'pay_app'; let whoB = null;
+  if (billK && !P.std && !opts.audience) { whoB = s(opts.subId) ? { who: 'sub' } : whose(P, p, data, s(opts.text)); audience = whoB.who === 'us' ? 'customer' : 'office'; }
   if (opts.audience === 'sub' || opts.audience === 'customer') audience = opts.audience;
+  if (billK && audience === 'sub') { audience = 'office'; whoB = { who: 'sub' }; }   /* a sub's bill to us: booked for the PM, never put in a portal */
   /* patch SCOPERULE (owner 12/11): "a sub scope with subs' names is for subs, and a scope without sub names is for the portals for customers" —
      a scope of work that names none of our subs / suppliers (Subs + Vendors + the job's subs, a "Subcontractor:" / "Sub:" label) → the customer */
   if (kind === 'scope' && audience === 'sub' && !s(opts.subId) && opts.audience !== 'sub' && !P.std && !(P.cls && P.cls.side === 'sub')) {
@@ -205,6 +253,7 @@ function match(P, data, opts){
       const cands = subs.map(function(r){ const k = coKey(r.company || r.name); let sc = 0; if (k.length > 3 && T.indexOf(k) > -1) sc += 5; if (named && k === named) sc += 5; if (p && subsOnJob(p).some(function(x){ return (x.id && x.id === s(r.id)) || coKey(x.name) === k; })) sc += 3;
         return { id: s(r.id), name: s(r.company || r.name), score: sc }; }).filter(function(x){ return x.score > 0; });
       sub.candidates = top3(cands);
+      if (whoB && whoB.sub) sub = { id: whoB.sub.id, name: whoB.sub.name, certain: true, why: whoB.sub.name + ' bills us on this paper', candidates: [] };
       if (!sub.id) sub.why = jobHits.length > 1 ? 'two subs fit' : 'no sub name matched';
     }
   }
@@ -221,7 +270,8 @@ function match(P, data, opts){
   else if (unsure) question = { ask: 'Not sure — is this a:', kind: 'doctype', why: unsure === 'conflict' ? 'it has signs of both a customer paper and a sub’s paper' : 'a scope of work that names no sub and is not on GrayCo’s letterhead', choices: [{ id: 'contract', label: 'Customer contract' }, { id: 'sub_scope', label: 'Sub scope' }, { id: 'other', label: 'Other' }] };   /* patch DOCCLASS */
   else if (!kindClear) question = { ask: 'What is this paper?', kind: 'kind', choices: ['lien', 'sub_agreement', 'change_order', 'work_order', 'contract', 'plans', 'other'].map(function(k){ return { id: k, label: LABEL[k] || 'Other' }; }) };
   else if (!audience) question = { ask: 'Is this for the customer or for a sub?', kind: 'audience', choices: [{ id: 'customer', label: 'The customer' }].concat(p ? subsOnJob(p).slice(0, 2).map(function(x){ return { id: 'sub:' + x.id, label: x.name + ' (sub)' }; }) : [{ id: 'sub', label: 'A sub' }]) };
-  else if (audience === 'sub' && !sub.certain) question = { ask: 'Which sub is this for?', kind: 'sub', choices: sub.candidates.map(function(c){ return { id: c.id, label: c.name }; }) };
+  else if (whoB && !whoB.who) question = { ask: 'Is this our ' + (kind === 'pay_app' ? 'pay app' : 'invoice') + ' to the customer, or a sub’s bill to us?', kind: 'audience', choices: [{ id: 'customer', label: 'Ours, to the customer' }, { id: 'sub', label: 'A sub’s bill' }] };   /* patch PAYAPPOURS */
+  else if ((audience === 'sub' || (whoB && whoB.who === 'sub')) && !sub.certain) question = { ask: 'Which sub is this for?', kind: 'sub', choices: sub.candidates.map(function(c){ return { id: c.id, label: c.name }; }) };
   return { noJob: noJob, invNum: P.invNum, vendor: P.names.sub, claim: P.claim, job: job, sub: sub, kind: kind, label: (P.kind === kind && P.label) || LABEL[kind] || 'Document', side: P.cls ? P.cls.side : '', sideWhy: P.cls ? P.cls.why : [], audience: audience, dest: dest, needsSign: !!needsSign, certain: !question, question: question,
     amount: P.amount, date: P.date, signed: P.signed, lien: P.lien, po: P.po, address: P.address };
 }
@@ -325,7 +375,9 @@ function invoiceOf(t, lines, kind, fileName){
   }
   o.final = /\bfinal\s+(?:invoice|pay(?:ment)?\s*app(?:lication)?|application|billing|payment\s+application)\b/i.test(t);
   o.draft = /\bdraft\b|\bpro[\s-]?forma\b|\bnot\s+an\s+invoice\b|\bestimate\s+only\b/i.test(t);
-  o.issued = !o.draft && !!(o.num || o.payApp) && !!o.date && o.amountDue > 0;   /* a final, issued paper: its number, its date, the amount due — else a draft */
+  o.executed = !/\b(?:not|un|to\s+be)[ -]?executed\b/i.test(s(fileName).replace(/_/g, ' ')) && /\bexecuted\b/i.test(s(fileName).replace(/_/g, ' '));   /* patch PAYAPPOURS: the customer signed it */
+  if (o.executed && !o.date && o.periodTo) o.date = o.periodTo;
+  o.issued = !o.draft && !!(o.num || o.payApp) && (!!o.date || o.executed) && o.amountDue > 0;   /* a final, issued paper: its number, its date, the amount due — else a draft */
   return o;
 }
 /* "Scope of work: …" (and the lines under it, up to the next "Label:" line) */
@@ -401,4 +453,4 @@ function extractSchedule(text, fileName){
     return out;
   } catch (e) { return { kind: 'schedule', tentative: false, grayco: false, rows: [], needsDate: [], error: s(e && e.message) }; }
 }
-module.exports = { extractSchedule, parse, match, extract, isoOf, FILL_KINDS, addrKey, coKey, LABEL, SUB_KINDS, CUST_KINDS, SIGN_KINDS, SUBREF_KINDS, NOJOB_KINDS };
+module.exports = { parties: parties, whose: whose, custOn: custOn, extractSchedule, parse, match, extract, isoOf, FILL_KINDS, addrKey, coKey, LABEL, SUB_KINDS, CUST_KINDS, SIGN_KINDS, SUBREF_KINDS, NOJOB_KINDS };

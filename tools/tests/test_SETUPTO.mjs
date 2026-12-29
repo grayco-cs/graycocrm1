@@ -33,7 +33,7 @@ const approve = async (c, pid, patch) => {   /* a real tap on the page (this per
   await sleep(600); await c.ev(() => window._gcSetupTo.check()); await sleep(2500);
 };
 const todoRows = async (c, rx) => { await c.ev(() => window._setView('todo')); await sleep(4000);
-  return c.ev(r => [...document.querySelectorAll('.td2-row[data-k]')].filter(x => new RegExp(r).test(x.textContent)).map(x => ({ t: x.innerText.replace(/\s+/g, ' '), act: (x.querySelector('.td2-act') || {}).textContent || '' })), rx); };
+  return c.ev(r => [...document.querySelectorAll('.td2-row[data-k]')].filter(x => new RegExp(r).test(x.textContent)).map(x => ({ t: x.innerText.replace(/\s+/g, ' '), act: (((x.querySelector('.td2-act') || {}).dataset || {}).l || (x.querySelector('.td2-act') || {}).textContent) || '' })), rx); };
 const card = c => c.ev(() => { const x = document.getElementById('gcn-card'); return x ? x.innerText.replace(/\s+/g, ' ') : ''; });
 
 /* A. the Owner */
