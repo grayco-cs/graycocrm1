@@ -77195,10 +77195,41 @@ try { console.log('[GC] 🧾 Log Expense job list (patch LEJOBS) — _gcLeJobs')
     return { ms: true, inLines: true, tax: 0, included: base * rate / (1 + rate), grand: subtotal, rate: rate };
   };
 
+  /* patch COSTPAPER: the lines of an estimate as the customer pays them. Never our cost on a customer's paper. */
+  window._gcPriceLines = function(est){
+    var L = (est && Array.isArray(est.lines)) ? est.lines : [];
+    var N = function(v){ var x = parseFloat(String(v == null ? '' : v).replace(/[$,]/g, '')); return isFinite(x) ? x : 0; };
+    var has = function(l){ return (l.charge != null && isFinite(parseFloat(l.charge))) || (l.sell != null && isFinite(parseFloat(l.sell))); };
+    var bare = [], known = 0, plain = 0;
+    L.forEach(function(l, i){ if (!l || typeof l !== 'object') return; if (has(l)) known += N(l.charge != null && isFinite(parseFloat(l.charge)) ? l.charge : l.sell); else { bare.push(i); plain += N(l.cost) * (N(l.qty) || 1); } });
+    if (!bare.length) return L;
+    var total = N(est.totalCharge) || N(est.quoteTotal) || N(est.total);
+    if (!(total > 0) || Math.abs(known + plain - total) <= 1) return L;   /* no total to share, or the lines already are the prices */
+    var S = est.settings || {}; try { S = Object.assign({}, typeof settings !== 'undefined' && settings || {}, S); } catch (e) {}   // eslint-disable-line no-undef
+    var by = { material: S.matMult, labor: S.labMult, sub: S.subMult, equipment: S.eqMult }, sum = 0;
+    var w = bare.map(function(i){
+      var l = L[i], ty = l.type || 'labor', q = N(l.qty) || 1, m = N(l.mult), x;
+      if (ty === 'mh') x = q * (N(S.mhCharge) || 75);
+      else {
+        if (!(m > 0)) m = est.useOvr ? N(est.ovrMult) : 0;
+        if (!(m > 0)) m = N(est.jobMult);
+        if (!(m > 0)) m = N(by[ty] || S.labMult) || 1;
+        x = N(l.cost) * q * (ty === 'material' ? 1 + N(S.tax) / 100 : 1) * m;
+      }
+      sum += x; return x;
+    });
+    var left = Math.round((total - known) * 100), used = 0, top = 0, out = L.slice();
+    if (!(sum > 0) || left < 0) left = 0;
+    var c = w.map(function(x, k){ var v = left ? Math.round(left * x / sum) : 0; used += v; if (x > w[top]) top = k; return v; });
+    if (left) c[top] += left - used;   /* the cents that rounding leaves */
+    bare.forEach(function(i, k){ out[i] = Object.assign({}, L[i], { charge: c[k] / 100 }); });
+    return out;
+  };
+
   // Build the numbered SCOPE OF WORK from the estimate's line items, grouped by trade/category so
   // each numbered line reads like "Insulation ... - $13,940.53" (the way GrayCo writes proposals).
   function scopeLines(est){
-    var lines=(est&&est.lines)||[];
+    var lines=window._gcPriceLines(est);   /* patch COSTPAPER */
     var groups={}; var order=[];
     lines.forEach(function(l){
       if(!l) return;
@@ -95593,6 +95624,7 @@ window._gcForceFixSchedule = async function(silent){
   function scopeByCategory(est){
     var lines=(est&&est.lines)||est.materials||est.mats||[];
     if(!Array.isArray(lines)) lines=[];
+    if(est&&lines===est.lines&&window._gcPriceLines) lines=window._gcPriceLines(est);   /* patch COSTPAPER */
     var groups={}, order=[];
     lines.forEach(function(l){
       if(!l) return;
@@ -125061,7 +125093,7 @@ function chargeOf(l){
 
 function linesOf(est){
   if(!est) return [];
-  if(Array.isArray(est.lines) && est.lines.length) return est.lines;
+  if(Array.isArray(est.lines) && est.lines.length) return window._gcPriceLines ? window._gcPriceLines(est) : est.lines;   /* patch COSTPAPER */
   var out = [];
   if(Array.isArray(est.mats))  out = out.concat(est.mats.map(function(m){
     return {desc:m.name||m.desc, cat:m.cat||'Materials', qty:m.qty, uc:m.uc}; }));
