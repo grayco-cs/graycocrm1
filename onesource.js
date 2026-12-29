@@ -54,9 +54,10 @@ function pull(force){
       CACHE = {}; return true;
     }, function(){ EXTRA.busy = false; return false; });
 }
+function subQueue(){ try { return JSON.parse(W.localStorage.getItem('gc_sub_approvals') || '[]'); } catch (e) { return []; } }   /* patch SUBONCE: the sub bills that wait in Approvals */
 function data(){
   var c = crm();
-  return C.norm({ projects: c.projects, invoices: c.invoices, invs: c.invs, changeOrders: c.changeOrders, cos: c.cos, expenses: c.expenses, gcAcctRegister: W._gcCostRegister ? W._gcCostRegister() : c.gcAcctRegister /* patch ONECOST: the bank lines the job cost is counted with */, projectDocs: c.projectDocs, estimates: c.estimates,
+  return C.norm({ gc_sub_approvals: subQueue(), goneInvs: W._gcInvTombstones ? W._gcInvTombstones() : [] /* patch SUBONCE */, projects: c.projects, invoices: c.invoices, invs: c.invs, changeOrders: c.changeOrders, cos: c.cos, expenses: c.expenses, gcAcctRegister: W._gcCostRegister ? W._gcCostRegister() : c.gcAcctRegister /* patch ONECOST: the bank lines the job cost is counted with */, projectDocs: c.projectDocs, estimates: c.estimates,
     subs: c.subs, projectPayments: c.projectPayments, invoicePayments: EXTRA.ledger, customers: c.customers, gc_deleted_projects: c.gc_deleted_projects,
     payrollRuns: EXTRA.payrollRuns || c.payrollRuns, timesheets: EXTRA.timesheets || c.timesheets, gc_portal_payments: EXTRA.gc_portal_payments, gc_sign_requests: EXTRA.gc_sign_requests });
 }
@@ -117,6 +118,7 @@ function act(a){
     if (a.act === 'job') { closeAll(); return a.tab === 'docs' && typeof W._navToJobDocs === 'function' ? W._navToJobDocs(a.pid) : job(a.pid); }
     if (a.act === 'view') { closeAll(); return go(a.view); }
     if (a.act === 'contract') { closeAll(); if (W._gcMoneyStrip && W._gcMoneyStrip.contract) return W._gcMoneyStrip.contract(a.pid); return job(a.pid); }
+    if (a.act === 'subBills') { closeAll(); if (W._gcSubOnce) W._gcSubOnce.focus(a.pid, a.name); go('invoices'); later(function(){ [].some.call(D.querySelectorAll('button'), function(b){ if (!/^Sub Invoices \(/.test(s(b.textContent)) || !b.getClientRects().length) return false; b.click(); return true; }); }, 500); return; }   /* patch SUBONCE */
     if (a.act === 'jobsPair') return pair(a.pids || []);
     if (a.act === 'dupMerge' || a.act === 'dupUnmerge') { if (!W._gcDupJob) return toast('Reload the page and try again.'); return a.act === 'dupMerge' ? W._gcDupJob.openMerge(a.pids || []) : W._gcDupJob.unmerge(a.pid); }   /* patch DUPJOB5 */
     if (a.act === 'linkInvoice') return confirmBox('Link this invoice to the job?', 'It stays exactly as it is (same amount, same status) — it just gets this job’s id, so the job’s money, folders and reports count it like the portal does.', function(){ linkInvoice(a.id, a.pid); });
