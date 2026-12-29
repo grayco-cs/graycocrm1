@@ -15,7 +15,7 @@ once (a marker in gc_kv `gc_autowins_log`). An admin can run one part now: `POST
 | AUTO-LIEN | every run | Sub lien waivers, **optional, default off** (SUBREVIEW: turned on per job by the job's PM or an admin — for commercial jobs; then pay waits for the signed waiver; commercial jobs are no longer on by themselves). 📝 Request lien waiver on the Friday pay list and at closeout; the sub signs online or uploads their own (`/.netlify/functions/lien?t=…`). Turned on per sub or per job: approved invoices / closeout ask by themselves, and only then do the pay list and closeout show a missing waiver. |
 | AUTO-DIGEST | Mon–Sat, first run after 7 AM | One e-mail + phone push per approver listing what waits on them; each line opens that item in the CRM (`#appr=<id>`). ✅ Approve all routine inside the CRM, behind a confirm. |
 | AUTO-SCORE | Monday, first run after 7 AM | Owner scorecard to Wesley and Nick: last week's leads by source, bids, wins, collected, A/R by age, jobs at risk, approvals and payroll waiting. |
-| AUTO-ASAP | — | ⚡ Pay ASAP per sub and per sub invoice: skips the Wednesday cut-off (next pay list), sorts first on the approvals list and in Accounting ⬆ Money Out. Still needs the normal approval. |
+| AUTO-ASAP | — | ⚡ Pay ASAP per sub and per sub invoice: skips the cut-offs of the sub pay rule (next pay list), sorts first on the approvals list and in Accounting ⬆ Money Out. Still needs the normal approval. |
 
 Owner steps: none required. Confirm the hours cut-off (Payroll → Settings; Wednesday by default). Netlify `PAYROLL_ANCHOR` is no longer used. Optional:
 have the lawyer read the lien waiver wording (_lib/lien.js waiverText).

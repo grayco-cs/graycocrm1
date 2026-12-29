@@ -3360,7 +3360,7 @@ async function aiPlans(fileRef){
 /* A big list may be stored in pieces (<key>__manifest + <key>__chunkN); the newer of the single
    row and the pieces wins, exactly as the CRM itself reads it (same as portal.js). Cached 30 s. */
 const CRM_KEYS = ['vendors', 'subs', 'projects', 'invs', 'invoices', 'scopes', 'users',
-                  'gc_tombstones', 'gc_deleted_subs', 'gc_deleted_vendors', 'gc_deleted_projects', 'gc_deleted_invs'];
+                  'gc_tombstones', 'gc_deleted_subs', 'gc_deleted_vendors', 'gc_deleted_projects', 'gc_deleted_invs', 'payrollSettings', 'gc_checkrun_settings'];   /* + the payroll calendar (the sub pay rule) */
 let kvCache = null;
 function ATC(){ return require('../../autotakeoff-core.js'); }
 async function kvRead(keys){
@@ -3822,7 +3822,7 @@ async function myWork(profile){
   });
 
   // Pay: the sub invoices / bills GrayCo has on file for this sub.
-  const seenInv = {};
+  const seenInv = {}, payCal = require('./_lib/subinv.js').calOf(data), today = require('./_lib/memday.js').day();
   const invoices = arr(data.invs).concat(arr(data.invoices)).filter(function(iv){
     if (s(iv.type) !== 'sub' || gone('invs', iv.id)) return false;
     if (seenInv[s(iv.id)]) return false; seenInv[s(iv.id)] = 1;
@@ -3839,7 +3839,7 @@ async function myWork(profile){
     else { state = 'received'; label = 'Received — waiting for approval'; }
     return { id: s(iv.id), number: s(iv.invNum), job: s(p.name), po: s(iv.po || p.autoPO), desc: s(iv.desc).slice(0, 300),
       amount: money(iv.amt), received: ymd(iv.recvDate || iv.date), approved: ymd(iv.approvedDate || iv.approvedAt),
-      payDate: paid ? '' : ymd(iv.payDateOverride) || require('./_lib/paydate.js').adjust(ymd(iv.payDate)), paidDate: paid ? ymd(iv.paidDate || iv.date) : '',
+      payDate: state === 'approved' || state === 'received' ? require('./_lib/subinv.js').expectDate(iv, payCal, today, state === 'approved') : '', paidDate: paid ? ymd(iv.paidDate || iv.date) : '',
       checkNo: paid ? s(iv.checkNo) : '', state: state, label: label };
   }).filter(function(iv){ return iv.state !== 'void'; })
     .sort(function(a, b){ return (b.paidDate || b.received).localeCompare(a.paidDate || a.received); });

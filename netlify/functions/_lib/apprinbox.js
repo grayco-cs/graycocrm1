@@ -94,7 +94,7 @@ function staffRole(r){ return r !== 'crew' && r !== 'sub'; }
 /* ── words: what happens on approve, where the real document is ── */
 const ON = {
   ap2: 'Sends it exactly as shown (e-mail, text or portal post) — or "Don\'t send" records it without sending',
-  sub: 'Approves the sub invoice for the Wednesday pay list',
+  sub: 'Approves the sub invoice for payroll Friday',
   exp: 'Posts the expense to the job\'s costs',
   pay: 'Approves the payroll run for ADP',
   f941: 'Approves Form 941 for filing',

@@ -85,7 +85,7 @@ The tests ran offline, so nothing touched the real data.
 - **Insurance and residential margin tiers pay the tier % of billed revenue.** For example, a 45% margin pays 12% → $12,000 on $100,000.
 - **Handoffs:** the PM share is split evenly between the person who brought the job in and the person who runs it. An owner's half goes to GrayCo.
   - Set this per job in 💎 → Job Source (commission) → "Brought in by".
-- **Sub invoices received by Wednesday are paid the following Friday;** Thursday to Sunday, the Friday after next.
+- **Sub invoices:** in by Wednesday of a payroll week and approved by your project manager by Thursday: paid that Friday. Otherwise: the next payroll Friday.
   - "Always pay this Friday" is a per-person option.
   - The late banner follows this rule.
 - **Bugs fixed:**

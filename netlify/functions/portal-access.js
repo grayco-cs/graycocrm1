@@ -106,7 +106,7 @@ const SESSION_DAYS = 30, CODE_MIN = 10, CODE_TRIES = 5, MIN_FAIL_MS = 250, SIGN_
 const MAX_UPLOAD = 4.5 * 1024 * 1024;
 const KV_KEYS = ['gc_senior_pm', 'projects', 'subs', 'vendors', 'users', 'invs', 'invoices', 'punch', 'schedule', 'projectDocs', 'customers',
                  'gc_tombstones', 'gc_deleted_projects', 'gc_deleted_subs', 'gc_deleted_vendors', 'gc_deleted_invs', 'gc_sub_portal_settings',
-                 'gc_sub_signin_off'];   /* patch SUBACCT: accounts an owner turned off (sub-accounts.js) */
+                 'gc_sub_signin_off', 'payrollSettings', 'gc_checkrun_settings'];   /* + the payroll calendar (the sub pay rule); never in an answer */   /* patch SUBACCT: accounts an owner turned off (sub-accounts.js) */
 
 /* ── small helpers ─────────────────────────────────────────────────────────── */
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -1549,13 +1549,9 @@ function invState(iv){
   if (st === 'approved' || st === 'ready' || iv.approved === true) return 'approved';
   return 'submitted';
 }
-function payDateFor(recv){
-  const d = new Date((ymd(recv) || require('./_lib/memday.js').day()) + 'T12:00:00Z');
-  const day = d.getUTCDay(), cut = new Date(d);
-  if (day <= 3) cut.setUTCDate(d.getUTCDate() + (3 - day)); else cut.setUTCDate(d.getUTCDate() + (7 - day) + 3);
-  const pay = new Date(cut); pay.setUTCDate(cut.getUTCDate() + 9);   /* patch SUBREVIEW (owner 12/14): in by Wednesday → paid the NEXT week's Friday (was that Friday) — the same rule as _lib/subinv.js payRule */
-  return require('./_lib/paydate.js').adjust(pay.toISOString().slice(0, 10));   /* SUBPAYHOL: a bank holiday Friday pays the business day before, like the check run */
-}
+/* the sub pay rule is one rule: _lib/subpay.js, with the saved payroll calendar (a bill just in and not approved yet: the Friday it can still make) */
+function payCal(data){ return require('./_lib/subinv.js').calOf(data); }
+function payDateFor(recv, data){ const d = ymd(recv) || require('./_lib/memday.js').day(); return require('./_lib/subinv.js').payRule(d, payCal(data)).payDate; }
 async function partnerInvoices(ctx){
   const gone = deletedTest(ctx.data), seen = {};
   const list = arr(ctx.data.invs).concat(arr(ctx.data.invoices)).filter(function(iv){
@@ -1563,13 +1559,13 @@ async function partnerInvoices(ctx){
     seen[s(iv.id)] = 1;
     const sid = s(iv.subId); return sid ? sid === s(ctx.sub.id) : rowIsSub({ name: iv.sub || iv.vendor }, ctx.sub);
   });
-  const jobName = {}; ctx.jobs.forEach(function(p){ jobName[s(p.id)] = s(p.name); });
+  const jobName = {}, cal = payCal(ctx.data), today = require('./_lib/memday.js').day(); ctx.jobs.forEach(function(p){ jobName[s(p.id)] = s(p.name); });
   const out = list.map(function(iv){
     const st = invState(iv);
     return { id: s(iv.id), pid: s(iv.pid), job: jobName[s(iv.pid)] || '', number: s(iv.invNum), po: s(iv.po), amount: money(iv.amt),
       made: iv.madeIn === 'sub-portal', file: /^SPI_E/.test(s(iv.id)) && arr(iv.files).length > 0,   /* patch SUBINVMAKE */
       state: st, submitted: ymd(iv.recvDate || iv.date), approved: ymd(iv.approvedDate || iv.approvedAt),
-      payDate: st === 'approved' ? ymd(iv.payDateOverride) || require('./_lib/paydate.js').adjust(ymd(iv.payDate)) || payDateFor(iv.recvDate || iv.date) : '', paidDate: st === 'paid' ? ymd(iv.paidDate || iv.date) : '' };
+      payDate: st === 'approved' || st === 'submitted' ? require('./_lib/subinv.js').expectDate(iv, cal, today, st === 'approved') : '', paidDate: st === 'paid' ? ymd(iv.paidDate || iv.date) : '' };
   }).filter(function(x){ return x.state !== 'void'; });
   /* sent from the portal, not filed by the CRM yet. Every invoice the CRM ever had counts as filed (void, archived, moved to another sub, deleted):
      one GrayCo took off shows as "Cancelled by GrayCo", never as waiting money; one that also came by e-mail and is booked on the same job shows once.
@@ -1581,7 +1577,7 @@ async function partnerInvoices(ctx){
     const d = e.data || {}; if (have.has(s(d.invId)) || twin(d, e)) return;
     const was = all[s(d.invId)], off = !!was || gone('invs', s(d.invId)); if (was && s(was.subId) && s(was.subId) !== s(ctx.sub.id)) return;
     out.push({ id: s(d.invId), pid: s(e.project_id), job: jobName[s(e.project_id)] || '', number: s(d.invNum), po: s(d.po), amount: money(d.amount), state: off ? 'void' : 'submitted', made: d.made === true, file: arr(d.files).length > 0,   /* patch SUBINVMAKE */
-      submitted: ymd(e.created_at), approved: '', payDate: '', paidDate: '' });
+      submitted: ymd(e.created_at), approved: '', payDate: off ? '' : require('./_lib/subinv.js').expectDate({ recvDate: s(d.recvDate) || ymd(e.created_at) }, cal, today, false), paidDate: '' });
   });
   out.sort(function(a, b){ return (b.paidDate || b.submitted).localeCompare(a.paidDate || a.submitted); });
   return out;
@@ -1740,7 +1736,7 @@ async function pHome(ctx){
     signPapers: await SSG().forSub(sub, pids).catch(function(){ return []; }),   /* patch PORTALDOCS2: ✍️ Waiting for your signature (+ ✅ signed, ⬇ copy) — their own papers only */
     davis: await DB().forHome(ctx, inv.filter(function(x){ return x.state === 'submitted' || x.state === 'approved'; }).map(function(x){ return { pid: x.pid, date: x.submitted }; })).catch(function(){ return null; }),   /* patch DAVIS: 🏛 payroll papers to fill out (+ what waits on GrayCo / is done) */
     holds: await SH().forPartner(ctx).catch(function(){ return { coi: null, lien: [] }; }),   /* patch SUBREVIEW: ⛔ expired COI (no new dates, pay held) · 📝 lien waiver needed to get paid — their own jobs only */
-    payRule: 'wed-nextfri'
+    payRule: 'payroll-friday'
   };
 }
 /* patch X10: the sub's own schedule (60 days) and their busy days (the CRM's scheduler warns when a sub is booked on one) */
@@ -1903,7 +1899,7 @@ function simDeps(ctx){
     madeCount: async function(sub){ const ev = await dbGet('gc_sub_event', 'select=id,data&kind=eq.invoice&sub_id=' + eq(sub.id) + '&order=created_at.desc&limit=1000');
       return { count: ev.filter(function(e){ return (e.data || {}).made === true && (e.data || {}).numbered === 'auto'; }).length, nums: ev.map(function(e){ return s((e.data || {}).invNum); }).concat(arr(ctx.data.invs).concat(arr(ctx.data.invoices)).filter(function(iv){ return s(iv.subId) === s(sub.id); }).map(function(iv){ return s(iv.invNum); })).filter(Boolean) }; },
     companies: function(){ return kvRead(['gc_companies']).then(function(x){ return x.gc_companies; }, function(){ return null; }); },
-    storeFile: storeFile, postEvent: function(row){ return dbPost('gc_sub_event', row); }, newId: newId, payDateFor: payDateFor };
+    storeFile: storeFile, postEvent: function(row){ return dbPost('gc_sub_event', row); }, newId: newId, payDateFor: function(d){ return payDateFor(d, ctx.data); } };
 }
 async function simPdf(ctx, body){
   const m = /^SPI_(E[A-Za-z0-9]{6,60})$/.exec(s(body.id));
@@ -2116,8 +2112,8 @@ async function partnerAction0(action, body, ctx){
     const eid = newId('E');
     await dbPost('gc_sub_event', { id: eid, kind: 'invoice', project_id: null, sub_id: s(sub.id), data: { subName: s(sub.name || sub.company), invId: 'SPI_' + eid,
       amount: amount, po: clip(body.po, 40), invNum: clip(body.invNum, 40), note: clip(body.note, 500), notOnJob: true, jobAddr: addr, jobName: clip(body.jobName, 120),
-      recvDate: today, payDate: payDateFor(today), files: files } });
-    return { ok: true, id: 'SPI_' + eid, payDate: payDateFor(today), notOnJob: true };
+      recvDate: today, payDate: payDateFor(today, ctx.data), files: files } });
+    return { ok: true, id: 'SPI_' + eid, payDate: payDateFor(today, ctx.data), notOnJob: true };
   }
   if (action === 'p-invoice') {
     const p = jobOf(ctx, body.projectId);
@@ -2131,8 +2127,8 @@ async function partnerAction0(action, body, ctx){
     const eid = newId('E');
     await dbPost('gc_sub_event', { id: eid, kind: 'invoice', project_id: s(p.id), sub_id: s(sub.id), data: { subName: s(sub.name || sub.company), invId: 'SPI_' + eid,
       amount: amount, po: clip(SW().poOf(p) || body.po, 40), invNum: clip(body.invNum, 40), note: clip(body.note, 500), scopeId: clip(body.scopeId, 80), scopeTitle: scopeTitle,
-      recvDate: today, payDate: payDateFor(today), files: files } });
-    return { ok: true, id: 'SPI_' + eid, payDate: payDateFor(today) };
+      recvDate: today, payDate: payDateFor(today, ctx.data), files: files } });
+    return { ok: true, id: 'SPI_' + eid, payDate: payDateFor(today, ctx.data) };
   }
   if (action === 'p-invoice-make') return SIM().handle(ctx, body, simDeps(ctx));   /* patch SUBINVMAKE: ✍️ Make an invoice — the same 'invoice' event as p-invoice */
   if (action === 'p-invoice-pdf') return simPdf(ctx, body);                         /* patch SUBINVMAKE: the invoice's file (the made PDF, or the one they attached) */

@@ -61,8 +61,10 @@ payments, grouped as **Past its pay date**, **This Friday**, **Next Friday** and
 
 Sub bills follow the owner's rule:
 
-- A bill **in by Wednesday** is paid the **following Friday**.
-- A bill that comes in **Thursday to Sunday** is paid the **Friday after next**.
+- In by Wednesday of a payroll week and approved by your project manager by Thursday: paid that Friday. Otherwise: the next payroll Friday.
+- Payroll Fridays are the paydays of the payroll calendar (every 2 weeks; the business day before on a bank holiday).
+- The approval counts on the day it was given. A job without a project manager, or a bill the project manager typed in
+  himself, is approved by an admin or the office.
 - Subs marked **"always this Friday"** are paid this Friday.
 - A pay date typed on the invoice always wins.
 

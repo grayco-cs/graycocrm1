@@ -37,8 +37,8 @@ automatically."*
      Invoice;
    - the job's P&L: one **pending** Subcontractor cost row (linked to the invoice, so it is never counted twice);
    - ✅ Approvals: the sub-invoice approval for the job's PM (then the office, see *Approval routing*);
-   - the **pay date**: the sub pay rule — received by Wednesday (Central) → paid the Friday of the following week; later →
-     the Friday after; the invoice's own due date / Net terms when they are later. No pay-when-paid. Retainage from the
+   - the **pay date**: the sub pay rule (`_lib/subpay.js`): in by Wednesday of a payroll week and approved by the project
+     manager by Thursday → paid that Friday; otherwise the next payroll Friday; the invoice's own due date / Net terms when they are later. No pay-when-paid. Retainage from the
      signed subcontract (shown on the invoice: retainage and the net check). **Nothing is paid without approval**: the
      check is drafted only when the invoice is approved.
    - **📅 Pay date by hand** (patch PAYOVER, owner 12/11): an Admin or the Office can pay ONE invoice on a LATER Friday; only an **Admin** can move one EARLIER than the rule (e.g. same-week Friday — SUBREVIEW, owner 12/14; logged) — on the 🧾

@@ -1,8 +1,8 @@
 /* ============================================================================
    GrayCo CRM — SUB & BID PORTAL OWNER DECISIONS (patch SUBREVIEW, owner 12/14).   /subreview.js (loaded by index.html, defer)
 
-   1. Sub pay rule: an invoice in by Wednesday is paid the NEXT week's Friday (the CRM's rule, the server's _lib/subinv.js and the sub
-      portal agree). Only an ADMIN (by role) can move ONE invoice up to the same-week Friday (📅 Pay date by hand / ⚡ Pay ASAP) — it
+   1. Sub pay rule: payroll Fridays (_lib/subpay.js = /subpay-core.js; the CRM, the server and the sub portal ask the same rule).
+      Only an ADMIN (by role) can move ONE invoice up to an earlier Friday (📅 Pay date by hand / ⚡ Pay ASAP) — it
       is logged on the invoice (payOverLog / asapBy) as before. window._gcSubPayEarlyOk(inv, date) answers "may this person?".
    2. An expired insurance certificate (COI) while the sub is on an ACTIVE job: the Friday pay list holds the check
       (window._gcSubPayHold) and the job page shows a red banner to the PM; an admin can override it for that sub and that expiry date
@@ -160,5 +160,5 @@ try { new MutationObserver(function(){ if (pend) return; pend = true; ST.call(W,
 function canAwardJob(jobId){ try { var S = W._gcBidSys || null, me0 = (W.__GC_BP_ME__ || (S && S.state && S.state().me)) || null; return !!(me0 && Array.isArray(me0.canAwardJobs) && me0.canAwardJobs.indexOf(s(jobId)) > -1); } catch (e) { return false; } }
 
 W._gcSubReview = { isJobPm: isJobPm, pmRole: pmRole, isAdmin: isAdmin, coiHold: coiHold, lienHold: lienHold, loadHolds: loadHolds, paint: paint, canAwardJob: canAwardJob, _holds: HOLDS };
-try { console.log('[GC] Sub & bid portal decisions (patch SUBREVIEW): pay next week\'s Friday, COI hold, lien waivers per job, PM awards'); } catch (e) {}
+try { console.log('[GC] Sub & bid portal decisions (patch SUBREVIEW): COI hold, lien waivers per job, PM awards'); } catch (e) {}
 })();

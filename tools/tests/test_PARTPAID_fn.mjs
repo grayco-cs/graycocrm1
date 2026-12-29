@@ -8,7 +8,7 @@ const LEFT = { WHOLE: 600, ONCE: 3000, TWICE: 1500, FULL: 0, VOID: 1200, BANK: 1
 global.window = { GCOneSrc: { inv: require(R + '/onesource-core.js').inv }, _crm: { invoices: B } }; const f = R + '/tools/partpaid_block.js'; if (fs.existsSync(f)) require(f); const PP = window._gcPartPaid, was = JSON.stringify(B);
 ok(!!PP && B.every(b => PP(b).left === LEFT[b.id]), 'what is still owed on each kind of bill', PP && B.map(b => [b.id, PP(b).left]));
 ok(!!PP && PP.line(B[1]) === 'Paid so far $2,000.00 / Left $3,000.00' && PP.line(B[0]) === '' && PP.line(B[4]) === '' && /\$300\.00 of it is retainage/.test(PP.line(B[8])), 'the line under a partly paid bill', PP && B.map(b => PP.line(b)));
-const A = require(R + '/tools/adppay_block.js'), run = A.subRun('2027-01-22', B, A.crsOf({}), A.cfgOf({}), '2026-12-24', () => 'friday');
+(await import('./lib/subpay_node.mjs')).nodeSubPay(R); const A = require(R + '/tools/adppay_block.js'), run = A.subRun('2027-01-22', B, A.crsOf({}), A.cfgOf({}), '2026-12-24', () => 'friday');
 const got = Object.fromEntries(run.lines.map(l => [l.id, l.amt])), want = { WHOLE: 600, ONCE: 3000, TWICE: 1500, VOID: 1200, BANK: 1700, BANK2: 1700, RETP: 2000 }, srt = o => JSON.stringify(Object.entries(o).sort());
 ok(srt(got) === srt(want) && run.total === 11700, 'the sub check run', [got, run.total]); ok(run.held.map(h => h.id).sort().join() === 'NEVER,RET' && /retainage/i.test((run.held.find(h => h.id === 'RET') || {}).why), 'held: only retainage left, and the bill nobody approved', run.held);
 ok(/T-ONCE,3000\.00/.test(A.subRunCsv(run)) && !/5000\.00/.test(A.subRunCsv(run)), 'its list', A.subRunCsv(run));

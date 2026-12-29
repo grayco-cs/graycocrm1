@@ -27,7 +27,7 @@ var L = {
     pct: '% done', postProgress: 'Post progress', progressNote: 'What got done today', noProgress: 'No progress posted yet.',
     noPunch: 'No punch items for you on this job.', markDone: 'Mark done with a photo', isDone: 'Done', due: 'due',
     newInvoice: '🧾 Send an invoice', amount: 'Amount', invNum: 'Your invoice #', againstScope: 'For', whole: 'This job', invFile: 'Invoice (PDF or photo)', invNote: 'Note (optional)',
-    payRule: 'Invoices in by Wednesday are paid the Friday of the following week; later invoices are paid the Friday after that. Only a GrayCo admin can move one invoice up to that same week’s Friday. Send invoices to invoices@grayco-cs.com (include the job name/PO).', stSubmitted: 'Submitted', stApproved: 'Approved', stScheduled: 'Scheduled for Friday pay', stPaid: 'Paid', stDeclined: 'Not approved — call the office', stVoid: 'Cancelled by GrayCo', noInvoices: 'No invoices yet.', payOn: 'pay date', paidOn: 'paid',
+    payRule: 'Invoices in by Wednesday of a payroll week and approved by your project manager by Thursday are paid that Friday. Otherwise: the next payroll Friday. Payroll Fridays are every 2 weeks. Send invoices to invoices@grayco-cs.com (include the job name/PO).', stSubmitted: 'Submitted', stApproved: 'Approved', stScheduled: 'Scheduled to pay', stPaid: 'Paid', stDeclined: 'Not approved — call the office', stVoid: 'Cancelled by GrayCo', noInvoices: 'No invoices yet.', payOn: 'pay date', payExpect: 'If approved in time, paid on', payByCheck: 'Paid by check', paidOn: 'paid',
     lien: 'A signed lien waiver is required for this job. Upload it under Papers.',
     msgPh: 'Write a message', noMsgs: 'No messages yet. Write to your Project Manager here.', read: 'Read', sentM: 'Sent', attach: '📎 Photo / file',
     w9: 'W-9', coi: 'Insurance certificate (COI)', agreement: 'Agreement with GrayCo', lienW: 'Lien waivers', onFile: 'On file', missing: 'Not on file', sentFile: 'Sent — GrayCo is filing it', expires: 'Expires', expired: 'Expired', upload: 'Upload', uploadNew: 'Upload new', expDate: 'Date it runs out', language: 'Language', score: 'Your GrayCo scorecard', scoreShow: 'Show my scorecard', scoreHide: 'Hide', scoreTips: 'How to raise it', scoreNote: 'From your on-time work, punch items, callbacks, paperwork and your PM\u2019s rating. Only you and GrayCo see it.',
@@ -55,7 +55,7 @@ var L = {
     pct: '% hecho', postProgress: 'Publicar avance', progressNote: 'Lo que se hizo hoy', noProgress: 'Todavía no hay avance publicado.',
     noPunch: 'No tiene pendientes en este trabajo.', markDone: 'Marcar hecho con una foto', isDone: 'Hecho', due: 'para el',
     newInvoice: '🧾 Enviar una factura', amount: 'Monto', invNum: 'Su factura #', againstScope: 'Por', whole: 'Este trabajo', invFile: 'Factura (PDF o foto)', invNote: 'Nota (opcional)',
-    payRule: 'Las facturas recibidas hasta el miércoles se pagan el viernes de la semana siguiente; las demás, el viernes posterior. Solo un administrador de GrayCo puede adelantar una factura al viernes de esa misma semana. Envíe las facturas a invoices@grayco-cs.com (con el nombre del trabajo y el PO).', stSubmitted: 'Enviada', stApproved: 'Aprobada', stScheduled: 'Programada para el pago del viernes', stPaid: 'Pagada', stDeclined: 'No aprobada — llame a la oficina', stVoid: 'Anulada por GrayCo', noInvoices: 'Todavía no hay facturas.', payOn: 'fecha de pago', paidOn: 'pagada',
+    payRule: 'Las facturas recibidas hasta el miércoles de una semana de nómina y aprobadas por su gerente de proyecto a más tardar el jueves se pagan ese viernes. Las demás, el siguiente viernes de nómina. Los viernes de nómina son cada 2 semanas. Envíe las facturas a invoices@grayco-cs.com (con el nombre del trabajo y el PO).', stSubmitted: 'Enviada', stApproved: 'Aprobada', stScheduled: 'Programada para pagar', stPaid: 'Pagada', stDeclined: 'No aprobada — llame a la oficina', stVoid: 'Anulada por GrayCo', noInvoices: 'Todavía no hay facturas.', payOn: 'fecha de pago', payExpect: 'Si se aprueba a tiempo, se paga el', payByCheck: 'Pagada con cheque', paidOn: 'pagada',
     lien: 'Este trabajo requiere una renuncia de gravamen (lien waiver) firmada. Súbala en Papeles.',
     msgPh: 'Escriba un mensaje', noMsgs: 'Todavía no hay mensajes. Escríbale a su Gerente de Proyecto aquí.', read: 'Leído', sentM: 'Enviado', attach: '📎 Foto / archivo',
     w9: 'W-9', coi: 'Certificado de seguro (COI)', agreement: 'Acuerdo con GrayCo', lienW: 'Renuncias de gravamen', onFile: 'En archivo', missing: 'No está en archivo', sentFile: 'Enviado — GrayCo lo está archivando', expires: 'Vence', expired: 'Vencido', upload: 'Subir', uploadNew: 'Subir nuevo', expDate: 'Fecha en que vence', language: 'Idioma', score: 'Su calificación con GrayCo', scoreShow: 'Ver mi calificación', scoreHide: 'Ocultar', scoreTips: 'Cómo subirla', scoreNote: 'Según trabajos a tiempo, pendientes, llamadas de garantía, papeles y la calificación de su gerente. Solo usted y GrayCo la ven.',
@@ -973,7 +973,7 @@ function invRow(x){
   var st = x.state === 'paid' ? t('stPaid') : x.state === 'approved' ? (x.payDate ? t('stScheduled') : t('stApproved')) : x.state === 'declined' ? t('stDeclined') : x.state === 'void' ? t('stVoid') : t('stSubmitted');
   var steps = ['submitted', 'approved', 'scheduled', 'paid'], at = x.state === 'paid' ? 3 : x.state === 'approved' ? (x.payDate ? 2 : 1) : 0;
   var bar = h('ol', { class: 'track', 'aria-label': st }, steps.map(function(k, i){ return h('li', { class: i <= at ? 'on' : '' }, [h('span', { text: t(k === 'submitted' ? 'stSubmitted' : k === 'approved' ? 'stApproved' : k === 'scheduled' ? 'stScheduled' : 'stPaid') })]); }));
-  var when = x.state === 'paid' ? t('paidOn') + ' ' + dt(x.paidDate) : x.payDate ? t('payOn') + ' ' + dt(x.payDate) : dt(x.submitted);
+  var when = x.state === 'paid' ? (x.byCheck ? t('payByCheck') + ', ' : t('paidOn') + ' ') + dt(x.paidDate) : x.payDate ? t(x.state === 'approved' ? 'payOn' : 'payExpect') + ' ' + dt(x.payDate) : dt(x.submitted);
   return h('div', { class: 'inv' }, [h('div', { class: 'row' }, [h('span', null, [h('b', { text: usd(x.amount) }), ' ', h('span', { class: 'muted', text: [x.job, x.number ? '#' + x.number : '', x.po ? t('po') + ' ' + x.po : ''].filter(Boolean).join(' · ') })]), pill(st, x.state === 'paid' ? 'ok' : x.state === 'declined' ? 'due' : 'now')]),
     x.state !== 'declined' && x.state !== 'void' ? bar : null, h('div', { class: 'muted', text: when }), mkInvExtras(x)]);   /* patch SUBINVMAKE: ✍️ made here · ⬇️ PDF */
 }
@@ -1034,7 +1034,7 @@ function invoiceSheet(pid, opt){
     (file ? invoiceUpload(file, other ? null : sel.value) : Promise.resolve(null)).then(function(u){
       if (other) return api('p-invoice', { otherJob: true, jobAddr: oAddr.value, jobName: oName.value, po: poBox.value, amount: amt.value, invNum: num.value, note: note.value, uploadId: u ? u.id : undefined });
       return api('p-invoice', { projectId: sel.value, amount: amt.value, invNum: num.value, note: note.value, scopeId: scopeSel.value, uploadId: u ? u.id : undefined });
-    }).then(function(r){ sh.close(); toast(r.notOnJob ? t('invOtherSent') : t('saved') + ' · ' + t('payOn') + ' ' + dt(r.payDate)); reloadHome(); if (JOB && !r.notOnJob) openJob(JOB.job.id, 'invoices'); }, function(e){ busy(go, false); toast(e.message, true); });
+    }).then(function(r){ sh.close(); toast(r.notOnJob ? t('invOtherSent') : t('saved') + (r.payDate ? ' · ' + t('payExpect') + ' ' + dt(r.payDate) : '')); reloadHome(); if (JOB && !r.notOnJob) openJob(JOB.job.id, 'invoices'); }, function(e){ busy(go, false); toast(e.message, true); });
   });
 }
 
@@ -1228,7 +1228,7 @@ function makeInvoiceSheet(pid0){
     send.addEventListener('click', function(){
       busy(send, true);
       api('p-invoice-make', payload('send', overBox ? overBox.checked : false)).then(function(x){
-        mkDraftDrop(pid); sh.close(); toast(t('mkSent') + ' · #' + x.number + ' · ' + t('payOn') + ' ' + dt(x.payDate)); reloadHome(); if (JOB) openJob(JOB.job.id, 'invoices');
+        mkDraftDrop(pid); sh.close(); toast(t('mkSent') + ' · #' + x.number + (x.payDate ? ' · ' + t('payExpect') + ' ' + dt(x.payDate) : '')); reloadHome(); if (JOB) openJob(JOB.job.id, 'invoices');
       }, function(e){ busy(send, false); toast(e.message, true); });
     });
     form.style.display = 'none'; pv.style.display = 'flex';
@@ -1246,7 +1246,7 @@ function makeInvoiceSheet(pid0){
 Object.assign(L.en, { ssSched: 'Schedule', ssBids: 'Bids', ssMyJobs: '🏠 My jobs', ssToSign: '✍ To sign', ssSignCo: 'Change order', ssSignScope: 'Sub agreement', ssSignBtn: 'Review & sign ›', ssSignQ: 'you asked a question',
   ssPmL: 'Your PM', ssScopeL: 'Your scope', ssSigned: 'Signed ✓', ssNotSigned: 'To sign', ssDocsL: 'Plans & documents', ssDocsNone: 'No plans posted yet — tap 📄 Request plans on the job.', ssDocsLoading: 'Loading plans…',
   ssOpenJob: '📂 Everything on this job', ssMsgs: '💬 Messages', ssInvBtn: '💵 Invoice this job', ssBidBtn: '🔨 Jobs open for bids', ssBidHide: 'Hide jobs to bid', ssBidJoin: '🔨 Bid on GrayCo jobs',
-  ssHowPaid: '💵 How to get paid', ssStep1: 'Pick your job.', ssStep2: 'Upload your invoice (PDF or a photo) — or tap ⚡ Quick invoice and just type the amount.', ssStep3: 'Invoices in by Wednesday are paid the Friday of the following week.', ssStep4: 'Watch it here: Submitted → Approved → Scheduled → Paid.',
+  ssHowPaid: '💵 How to get paid', ssStep1: 'Pick your job.', ssStep2: 'Upload your invoice (PDF or a photo) — or tap ⚡ Quick invoice and just type the amount.', ssStep3: 'Invoices in by Wednesday of a payroll week and approved by your project manager by Thursday are paid that Friday. Otherwise: the next payroll Friday.', ssStep4: 'Watch it here: Submitted → Approved → Scheduled → Paid.',
   ssOrEmail: 'Or e-mail it to', ssUpload: '📄 Upload an invoice', ssUploadHint: 'Have an invoice already? Send the PDF or a photo of it.', ssQuick: '⚡ Quick invoice', ssQuickHint: 'No invoice? Type the amount (e.g. $300 for this job) — we make the invoice for you.',
   ssNeedFile: 'Pick your invoice file (PDF or a photo) first.', ssQiTitle: '⚡ Quick invoice', ssQiAmt: 'Amount ($)', ssQiNote: 'What it is for (optional)', ssQiNotePh: 'e.g. Drywall hang — 1st floor', ssQiSend: '📨 Send invoice',
   ssQiNeed: 'Type the amount — more than $0.', ssQiWork: 'Work on', ssQiDone: 'Invoice sent to GrayCo', ssQiKeep: 'Save this PDF for your records:', ssQiOk: 'Done',
@@ -1256,7 +1256,7 @@ Object.assign(L.en, { ssSched: 'Schedule', ssBids: 'Bids', ssMyJobs: '🏠 My jo
 Object.assign(L.es, { ssSched: 'Horario', ssBids: 'Ofertas', ssMyJobs: '🏠 Mis trabajos', ssToSign: '✍ Para firmar', ssSignCo: 'Orden de cambio', ssSignScope: 'Acuerdo de subcontrato', ssSignBtn: 'Revisar y firmar ›', ssSignQ: 'usted hizo una pregunta',
   ssPmL: 'Su gerente', ssScopeL: 'Su alcance', ssSigned: 'Firmado ✓', ssNotSigned: 'Para firmar', ssDocsL: 'Planos y documentos', ssDocsNone: 'Todavía no hay planos — toque 📄 Pedir planos en el trabajo.', ssDocsLoading: 'Cargando planos…',
   ssOpenJob: '📂 Todo de este trabajo', ssMsgs: '💬 Mensajes', ssInvBtn: '💵 Facturar este trabajo', ssBidBtn: '🔨 Trabajos para ofertar', ssBidHide: 'Ocultar trabajos para ofertar', ssBidJoin: '🔨 Ofertar en trabajos GrayCo',
-  ssHowPaid: '💵 Cómo cobrar', ssStep1: 'Escoja su trabajo.', ssStep2: 'Suba su factura (PDF o una foto) — o toque ⚡ Factura rápida y solo escriba el monto.', ssStep3: 'Las facturas recibidas hasta el miércoles se pagan el viernes de la semana siguiente.', ssStep4: 'Sígala aquí: Enviada → Aprobada → Programada → Pagada.',
+  ssHowPaid: '💵 Cómo cobrar', ssStep1: 'Escoja su trabajo.', ssStep2: 'Suba su factura (PDF o una foto) — o toque ⚡ Factura rápida y solo escriba el monto.', ssStep3: 'Las facturas recibidas hasta el miércoles de una semana de nómina y aprobadas por su gerente de proyecto a más tardar el jueves se pagan ese viernes. Las demás, el siguiente viernes de nómina.', ssStep4: 'Sígala aquí: Enviada → Aprobada → Programada → Pagada.',
   ssOrEmail: 'O envíela a', ssUpload: '📄 Subir una factura', ssUploadHint: '¿Ya tiene factura? Envíe el PDF o una foto.', ssQuick: '⚡ Factura rápida', ssQuickHint: '¿No tiene factura? Escriba el monto (ej. $300 por este trabajo) — nosotros hacemos la factura.',
   ssNeedFile: 'Primero escoja el archivo de su factura (PDF o foto).', ssQiTitle: '⚡ Factura rápida', ssQiAmt: 'Monto ($)', ssQiNote: 'Para qué es (opcional)', ssQiNotePh: 'ej. Colgar drywall — 1er piso', ssQiSend: '📨 Enviar factura',
   ssQiNeed: 'Escriba el monto — más de $0.', ssQiWork: 'Trabajo en', ssQiDone: 'Factura enviada a GrayCo', ssQiKeep: 'Guarde este PDF para sus registros:', ssQiOk: 'Listo',
@@ -1458,7 +1458,7 @@ function quickInvoiceSheet(pid){
         extra.appendChild(h('div', { class: 'mk-warn', id: 'qiOverWarn' }, [h('span', { text: t('mkOver', { left: usd(Math.max(0, r.agreement.left)), agreement: usd(r.agreement.agreement) }) }), h('label', { style: 'display:flex;gap:8px;align-items:center;font-weight:700' }, [over, t('mkOverOk')])])); return; }
       return api('p-invoice-make', payload('send')).then(function(x){
         body.innerHTML = '';
-        body.appendChild(h('div', { class: 'how', id: 'qiDone', text: '✓ ' + t('ssQiDone') + ' · ' + usd(x.total) + ' · #' + x.number + ' · ' + t('payOn') + ' ' + dt(x.payDate) }));
+        body.appendChild(h('div', { class: 'how', id: 'qiDone', text: '✓ ' + t('ssQiDone') + ' · ' + usd(x.total) + ' · #' + x.number + (x.payDate ? ' · ' + t('payExpect') + ' ' + dt(x.payDate) : '') }));
         body.appendChild(h('div', { class: 'muted', text: t('ssQiKeep') }));
         body.appendChild(mkInvExtras({ id: x.id, made: true, file: true }));
         body.appendChild(h('button', { type: 'button', class: 'btn navy', id: 'qiOk', text: t('ssQiOk'), on: { click: function(){ sh.close(); } } }));
