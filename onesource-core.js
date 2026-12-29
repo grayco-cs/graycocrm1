@@ -417,6 +417,7 @@ function norm(d){
     invs: listOf(d, ['invs', 'invoices']),
     cos: listOf(d, ['cos', 'changeOrders']).filter(function(c){ return c.deleted !== true; }),
     expenses: arr(d.expenses).filter(function(x){ return x.deleted !== true && x._deleted !== true; }),
+    approvals: arr(d.gc_sub_approvals), gone: (function(l){ var m = {}; (Array.isArray(l) ? l : []).forEach(function(x){ m[s(x)] = 1; }); return m; })(d.goneInvs),   /* patch SUBONCE */
     register: arr(d.gcAcctRegister),   /* patch ONECOST: the bank lines, for a job's cost */
     docs: arr(d.projectDocs),
     estimates: arr(d.estimates).filter(function(e){ return !e.deleted && !e.isTemplate; }),
@@ -533,6 +534,69 @@ var cost = { rows: costRows, jobs: costJobs, paid: costPaid, amount: costAmt, on
 function jobCostTotal(D, p){
   if (!D.__cost) D.__cost = costJobs(costRows({ expenses: D.expenses, register: D.register, invoices: D.invs }));
   return (D.__cost[s(p.id)] || { total: 0 }).total;
+}
+/* patch SUBONCE (owner 12/28): THE one rule for "what is left of a sub's bid on this job". The Schedule's ✅ Complete & Invoice, the sub invoice form
+   and the Data check line "Billed more than the bid" all read it.
+     agreed = the signed sub agreement, else the CRM's sub agreement, else the awarded bid, plus the approved change orders to that sub, each once
+     billed = every bill of that sub on the job that is not void or denied, whatever way it came in, what waits in Approvals, and money paid to that sub
+              on the job with no bill of its own (the shared cost rule above keeps a bill and its payment one amount)
+     left   = agreed − billed, never below zero
+   The same sub = the same id (or one tied to it), else the same name without LLC / Inc. / Co., case, dots and blanks. */
+function subKey(v){ var t = low(v).replace(/[.'\u2019]/g, '').replace(/&/g, ' and '), k = t.replace(/\b(llc|inc|co|corp|company|incorporated|corporation|ltd|the)\b/g, '').replace(/[^a-z0-9]/g, ''); return k || t.replace(/[^a-z0-9]/g, ''); }
+function subNames(r){ return [r.name, r.company, r.sub, r.vendor, r.subName, r.subcontractor, r.payee].map(subKey).filter(Boolean); }
+function subAlias(r){ return [s(r.id)].concat((Array.isArray(r.portalAliases) ? r.portalAliases : []).map(s)).filter(Boolean); }
+/* o: { subId, name } → everything this sub is called: { ids, keys } */
+function subWho(D, o){
+  var w = { ids: {}, keys: {}, name: s(o.name) }, L = D.__subx || (D.__subx = D.subs.map(function(r){ return { a: subAlias(r), k: [r.name, r.company].map(subKey).filter(Boolean), n: s(r.name || r.company) }; })), id = s(o.subId), k = subKey(o.name), first = [];
+  if (id) w.ids[id] = 1; if (k) w.keys[k] = 1;
+  if (id) first = L.filter(function(r){ return r.a.indexOf(id) > -1; });
+  if (!first.length && k) first = L.filter(function(r){ return r.k.indexOf(k) > -1; });
+  first.forEach(function(r){ r.a.forEach(function(x){ w.ids[x] = 1; }); });
+  for (var n = 0; n < 2; n++) L.forEach(function(r){ if (r.a.some(function(x){ return w.ids[x]; })) { r.a.forEach(function(x){ w.ids[x] = 1; }); r.k.forEach(function(x){ w.keys[x] = 1; }); if (!w.name) w.name = r.n; } });
+  return w;
+}
+function subIs(w, r){ var id = s(r.subId || r.vendorId); return !!(id && w.ids[id]) || subNames(r).some(function(k){ return !!w.keys[k]; }); }
+function subInvs(D, pid){ if (!D.__byPid) { var m = D.__byPid = Object.create(null); D.invs.forEach(function(b){ var k = pidOf(b); (m[k] = m[k] || []).push(b); }); } return D.__byPid[pid] || []; }
+function subBillLive(r){ return !isDeadInv(r) && r._deleted !== true && !s(r._dupOf) && !s(r.mergedInto) && !/^(duplicate|excluded)$|denied/.test(low(r.status)); }
+function subAgreed(D, p, w){
+  var all = arr(p.subs).filter(function(r){ return subIs(w, r) && r.deleted !== true && r.archived !== true && !s(r.removedAt) && !/^removed|reject|declin|lost/.test(low(r.status)); });
+  var won = all.filter(function(r){ return num(r.agreementAmt) > 0 || r.selected === true || (s(r.status) && !/^(bid|bidding|invited|quoted|pending|waiting)$/.test(low(r.status))); }), rows = won.length ? won : all, seen = {}, signed = false;
+  rows = rows.filter(function(r){ var a = num(r.agreementAmt) || num(r.bidAmt), k = 'i' + s(r.id), k2 = 'k' + subKey(r.trade) + '|' + s(r.scopeId) + '|' + low(typeof r.scope === 'string' ? r.scope : '').slice(0, 80) + '|' + a; if ((s(r.id) && seen[k]) || seen[k2]) return false; seen[k] = seen[k2] = 1; return true; });   /* the same row twice is one bid */
+  var base = rows.reduce(function(t, r){ if (num(r.agreementAmt) > 0 && r.agreementSignedAt) { signed = true; return t + num(r.agreementAmt); } return t + (num(r.bidAmt) || num(r.contractAmt) || num(r.amount)); }, 0);
+  if (!signed) {   /* the CRM's own sub agreement: the newest of each scope */
+    var ags = {}, n = 0, sum = 0; arr(p.subAgreements).filter(function(a){ return subIs(w, a) && a.deleted !== true && a.archived !== true && !/void|cancel|replaced|declin|reject/.test(low(a.status)); }).forEach(function(a){
+      var v = num(a.signedAmount) || num(a.amount) || num(a.amt) || num(a.total), k = low(typeof a.scope === 'string' && a.scope ? a.scope : a.title).slice(0, 120); if (!(v > 0)) return; if (!ags[k]) n++; if (!ags[k] || s(a.createdAt) > ags[k].at) ags[k] = { v: v, at: s(a.createdAt) }; });
+    Object.keys(ags).forEach(function(k){ sum += ags[k].v; });
+    if (sum > 0 && (n >= rows.length || sum > base)) base = sum;
+  }
+  var cs = {}, cos = 0; function add(id, title, a){ a = money(a); var k = id ? 'i' + id : 't' + low(title) + '|' + a; if (cs[k] || !a) return; cs[k] = 1; cos += a; }
+  all.forEach(function(r){ arr(r.signedCOs).forEach(function(c){ add(s(c.id), c.title, num(c.total)); }); arr(r.cos).filter(coApproved).forEach(function(c){ add(s(c.id), c.title || c.desc, coAmount(c)); }); });
+  arr(p.subCOs).concat(D.cos, arr(p.changeOrders)).forEach(function(c){
+    var st = low(c.status) + (c.signed === true || c.signedAt ? ' signed' : ''); if ((pidOf(c) || s(p.id)) !== s(p.id) || c.deleted === true || c.archived === true || !(s(c.subId) || s(c.sub || c.vendor || c.subName || c.subcontractor)) || !subIs(w, { subId: c.subId, sub: c.sub, vendor: c.vendor, subName: c.subName, subcontractor: c.subcontractor })) return;
+    if (/declin|reject|void|cancel|unapprov|await|wait|need|review|for approval|unsign|pending|draft|not /.test(st) || !/approv|sign|accept|execut/.test(st)) return;
+    add(s(c.id), c.title || c.desc || c.description, num(c.subAmt != null ? c.subAmt : c.subAmount) || coAmount(c)); });
+  var paid = rows.reduce(function(t, r){ return t + (typeof r.paid === 'boolean' ? 0 : num(r.paid)); }, 0);   /* what was typed as paid on the sub's line */
+  return { paid: money(paid), base: money(base), cos: money(cos), total: money(base + cos), signed: signed, onJob: all.length > 0 };
+}
+/* the job's cost lines with no bill of their own, by job (counted once for the whole list) */
+function subLoose(D, pid){ if (!D.__loose) { var m = D.__loose = Object.create(null), c = costRows({ expenses: D.expenses, register: D.register, invoices: D.invs }); c.rows.concat(c.waiting).forEach(function(r){ if (r.bill || !r.pid || !(r.amt > 0)) return; (m[r.pid] = m[r.pid] || []).push(r); }); } return D.__loose[pid] || []; }
+function subLeft(D, p, o){
+  D = N(D); var w = o.ids ? o : subWho(D, o), ag = subAgreed(D, p, w), pid = s(p.id), have = D.__invIds, no = D.__denied, seen = {}, list = [];
+  if (!have) { have = D.__invIds = {}; D.invs.forEach(function(b){ have[s(b.id)] = 1; }); no = D.__denied = {};
+    D.approvals.forEach(function(a){ var st = low(a.status); if (/denied|void|declin|reject|cancel/.test(st)) no[s(a.invId || a.id)] = 1; }); }
+  subInvs(D, pid).forEach(function(b){ var id = s(b.id); if (!id || seen[id]) return; seen[id] = 1; if (!isSubBill(b) || !subIs(w, b) || !subBillLive(b) || (no[id] && !invPaid(b))) return;
+    list.push({ id: id, amt: invAmount(b), on: ymd(b.recvDate || b.date || b.invDate), no: s(b.invNum || b.invNo || b.invoiceNum), desc: clip(b.desc || b.description, 90), status: s(b.status), schedId: s(b.schedId), kind: 'bill' }); });
+  D.approvals.forEach(function(a){ var id = s(a.invId || a.id); if (!id || have[id] || seen[id] || D.gone[id] || no[id] || s(a.pid || a.jobId) !== pid || !subIs(w, { subId: a.subId, sub: a.sub || a.subName })) return; seen[id] = 1;
+    list.push({ id: id, amt: invAmount(a), on: ymd(typeof a.createdAt === 'string' ? a.createdAt : a.at), no: '', desc: clip(a.desc, 90), status: s(a.status), schedId: '', kind: 'waiting' }); });
+  subLoose(D, pid).forEach(function(r){ var e = r.e, of = s(e.subInvId) || costBare(e.srcInvId); if ((of && (have[of] || D.gone[of])) || !subIs(w, { subId: e.subId, sub: e.sub, vendor: e.vendor, payee: e.payee })) return; list.push({ id: s(e.id || e._id), amt: r.amt, on: r.on, no: s(e.invoiceNum), desc: clip(e.desc || e.description || e.category, 90), status: s(e.status), schedId: '', kind: 'paid' }); });
+  var billed = money(Math.max(list.reduce(function(t, b){ return t + b.amt; }, 0), ag.paid));
+  return { name: w.name, who: w, onJob: ag.onJob, bid: ag.base, cos: ag.cos, agreed: ag.total, signed: ag.signed, billed: billed, left: money(Math.max(0, ag.total - billed)), over: ag.total > 0 ? money(Math.max(0, billed - ag.total)) : 0, bills: list };
+}
+/* every sub with a bill on the job → [subLeft] */
+function subsBilled(D, p){
+  D = N(D); var done = [], out = [];
+  subInvs(D, s(p.id)).forEach(function(b){ if (!isSubBill(b) || !subBillLive(b)) return; var o = { subId: s(b.subId || b.vendorId), name: s(b.sub || b.vendor) }; if (!(o.subId || subKey(o.name)) || done.some(function(w){ return subIs(w, b); })) return; var w = subWho(D, o); done.push(w); out.push(subLeft(D, p, w)); });
+  return out;
 }
 function payOff(p){ var sh = p && (p.portalShow || p.portalSections); return !!(sh && sh.pay === false); }
 function coOfJob(p){ var c = s(p && p.companyId); return CO_IDS[c] ? c : 'construction'; }
@@ -661,15 +725,12 @@ function jobFlags(data, p, opts){
     var on = all.some(function(r){ return s(r.coId) === s(c.id) || arr(r.coIds).map(String).indexOf(s(c.id)) > -1 || arr(r.lines).some(function(l){ return s(l && l.coId) === s(c.id); }) || (s(r.drawType) === 'change_order' && Math.abs(invAmount(r) - coAmount(c)) < 0.01); });
     if (!on && (isClosed(p) || num(p.pct) >= 95)) out.push(flag('med', 'ar', 'co_not_billed', 'Approved change order “' + clip(c.desc || c.title || c.name || c.id, 50) + '” (' + usd(coAmount(c)) + ') is not on any invoice.', jobWhere(p, { kind: 'co', id: s(c.id) }), { label: 'Open the job', act: 'job', pid: pid, tab: 'changeorders' }, s(c.id)));
   });
-  /* sub bills vs their agreement / bid (+ approved sub change orders) */
-  var bySub = {};
-  jobBills(D, p).forEach(function(b){ var k = s(b.subId) || low(b.sub || b.vendor); if (!k) return; (bySub[k] = bySub[k] || { name: s(b.sub || b.vendor) || 'Sub', billed: 0, subId: s(b.subId) }).billed = money(bySub[k].billed + invAmount(b)); });
-  Object.keys(bySub).forEach(function(k){
-    var b = bySub[k], ag = arr(p.subAgreements).filter(function(a){ return (b.subId && s(a.subId) === b.subId) || low(a.sub || a.name) === low(b.name); });
-    var row = arr(p.subs).filter(function(r){ return (b.subId && s(r.subId) === b.subId) || low(r.name) === low(b.name); })[0];
-    var base = money(ag.reduce(function(t, a){ return t + num(a.amount); }, 0)) || money(row && row.bidAmt);
-    var subCo = money(arr(row && row.cos).concat(arr(p.subCOs).filter(function(x){ return (b.subId && s(x.subId) === b.subId) || low(x.sub) === low(b.name); })).filter(coApproved).reduce(function(t, x){ return t + coAmount(x); }, 0));
-    if (base > 0 && b.billed > base + subCo + tol) out.push(flag('high', 'ap', 'sub_over_po', b.name + ' has billed ' + usd(b.billed) + ' on this job — more than their agreement ' + usd(base) + (subCo ? ' + approved change orders ' + usd(subCo) : '') + '.', jobWhere(p, { kind: 'sub', id: b.subId || b.name }), { label: 'Open sub approvals', act: 'view', view: 'approvals', pid: pid }, k));
+  /* patch SUBONCE: sub bills vs the agreed amount, the same one rule the Schedule books by. A person looks and voids the extra one; nothing changes by itself */
+  subsBilled(D, p).forEach(function(b){
+    if (!(b.over > tol)) return;
+    var f = flag('high', 'ap', 'sub_over_po', 'Billed more than the bid: ' + (b.name || 'Sub') + ' · bid ' + usd(b.bid) + (b.cos ? ' + change orders ' + usd(b.cos) : '') + ' · billed ' + usd(b.billed) + ' · ' + usd(b.over) + ' too much.', jobWhere(p, { kind: 'sub', id: Object.keys(b.who.ids)[0] || b.name }), { label: 'Open the bills', act: 'subBills', pid: pid, name: b.name }, subKey(b.name) || Object.keys(b.who.ids)[0]);
+    f.list = b.bills.slice(0, 12).map(function(x){ return usd(x.amt) + (x.on ? ' · ' + x.on : '') + (x.no ? ' · #' + x.no : '') + (x.desc ? ' · ' + x.desc : '') + (x.kind === 'waiting' ? ' · waiting in Approvals' : x.kind === 'paid' ? ' · paid, no bill' : ''); }).concat(['If one is there twice, void the extra one. Nothing is changed by itself.']);
+    out.push(f);
   });
   /* retainage held vs pay apps */
   var apps = arr(p.payApps).filter(function(a){ return a.id && !a.removed && a.status !== 'draft'; }).sort(function(a, b){ return num(a.n) - num(b.n); }), last = apps[apps.length - 1];
@@ -826,6 +887,6 @@ function checkAll(data, opts){
   return { at: new Date(opts.now || Date.now()).toISOString(), counts: counts, flags: flags, sig: h32(flags.map(function(f){ return f.id; }).join('|')) };
 }
 
-return { STAGES: STAGES, CO_IDS: CO_IDS, inv: inv, cost: cost, jobCostTotal: jobCostTotal, norm: N, folderRows: folderRows, folderCount: folderCount, jobFlags: jobFlags, companyFlags: companyFlags, checkAll: checkAll,
+return { STAGES: STAGES, CO_IDS: CO_IDS, inv: inv, cost: cost, sub: { key: subKey, who: subWho, is: subIs, left: subLeft, billed: subsBilled, live: subBillLive } /* patch SUBONCE */, jobCostTotal: jobCostTotal, norm: N, folderRows: folderRows, folderCount: folderCount, jobFlags: jobFlags, companyFlags: companyFlags, checkAll: checkAll,
   contractOf: contractOf, contractWith: contractWith, impliedStage: impliedStage, addrKey: addrKey, _u: { usd: usd, ymd: ymd, money: money, h32: h32 } };
 });

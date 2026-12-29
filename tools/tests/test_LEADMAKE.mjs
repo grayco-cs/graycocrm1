@@ -25,7 +25,7 @@ const AUTOH = at => ({ state: 'auto', name: 'Demo PM', email: mail('u-pm'), fiel
 function world(){
   resetCloud();
   cset('users', [
-    { id: 'u-wesley', name: 'Wesley Johnson', email: mail('u-wesley'), role: 'Admin', payType: 'owner', active: true },
+    { id: 'u-wesley', name: 'Demo Owner', email: mail('u-wesley'), role: 'Admin', payType: 'owner', active: true },
     { id: 'u-nick', name: 'Nick Gray', email: mail('u-nick'), role: 'Admin', payType: 'owner', active: true },
     { id: 'u-office', name: 'Office Demo', email: mail('u-office'), role: 'Office', active: true },
     { id: 'u-pm', name: 'Demo PM', email: mail('u-pm'), role: 'Project Manager', active: true },
@@ -39,14 +39,14 @@ function world(){
       pm: 'Demo PM', pmEmail: mail('u-pm'), assignedBy: 'Auto · 5 PM default PM (nobody assigned it)', assignedAt: t5, autoAssignedAt: t5, hold: AUTOH(t5), createdAt: ago(5), updatedAt: t5 },
     { id: 'LEADIN-w2', inboxId: 'LI-w2', name: 'Website lead — Otto Other', contactName: 'Otto Other', phone: '(901) 555-0178', source: 'Website (grayco-cs.com)', origin: 'website', websiteLead: true, stage: 'New Lead', leadKind: 'Residential',
       pm: 'Other PM', pmEmail: 'pm2@grayco-cs.com', assignedBy: 'Auto · 5 PM default PM (nobody assigned it)', assignedAt: t5, autoAssignedAt: t5, hold: Object.assign(AUTOH(t5), { name: 'Other PM', email: 'pm2@grayco-cs.com' }), createdAt: ago(5), updatedAt: t5 },
-    { id: 'L-plain', name: 'Demo Kitchen Remodel', contactName: 'Kim Plain', phone: '(901) 555-0190', source: 'Referral', stage: 'New Lead', pm: 'Demo PM', pmEmail: mail('u-pm'), assignedBy: 'Wesley Johnson', assignedAt: ago(20), createdAt: ago(20), updatedAt: ago(20) }]);
+    { id: 'L-plain', name: 'Demo Kitchen Remodel', contactName: 'Kim Plain', phone: '(901) 555-0190', source: 'Referral', stage: 'New Lead', pm: 'Demo PM', pmEmail: mail('u-pm'), assignedBy: 'Demo Owner', assignedAt: ago(1440), createdAt: ago(1440), updatedAt: ago(1440) }]);
 }
 const ITEMS = [{ id: 'LI-a62a91ac75182360', code: '9ZQH', title: 'Google LSA call', name: 'Lisa Caller', phone: '9015550142', at: ago(5), status: 'imported', check: 'pending', pm: 'Demo PM', pmEmail: mail('u-pm'), call: true, emergency: false, link: '', intake: null, repeats: 0,
   info: { id: 'LI-a62a91ac75182360', phone: '9015550142', callAtLabel: '11/30, 2:04 PM', dur: '1m 52s', job: 'Roofer — roof repair', outcome: 'answered', lsa: true, recs: [] } }];
 const POSTS = [];
 onFn('texts', ({ query, body }) => {
-  if (query.lsaleads) return { ok: true, items: ITEMS, pms: [{ id: 'u-pm', name: 'Demo PM', email: mail('u-pm') }, { id: 'u-pm2', name: 'Other PM', email: 'pm2@grayco-cs.com' }, { id: 'u-wesley', name: 'Wesley Johnson', email: mail('u-wesley') }],
-    defaultPm: 'u-nick', defaultPmAuto: true, owners: [{ slot: 1, name: 'Wesley Johnson' }, { slot: 2, name: 'Nick Gray' }], admin: true, office: false, assign: true };
+  if (query.lsaleads) return { ok: true, items: ITEMS, pms: [{ id: 'u-pm', name: 'Demo PM', email: mail('u-pm') }, { id: 'u-pm2', name: 'Other PM', email: 'pm2@grayco-cs.com' }, { id: 'u-wesley', name: 'Demo Owner', email: mail('u-wesley') }],
+    defaultPm: 'u-nick', defaultPmAuto: true, owners: [{ slot: 1, name: 'Demo Owner' }, { slot: 2, name: 'Nick Gray' }], admin: true, office: false, assign: true };
   if (query.lsamark) { POSTS.push({ q: 'lsamark', body }); return { ok: true, code: '9ZQH', verdict: body.verdict }; }
   return { ok: true };
 });
@@ -108,7 +108,7 @@ try {
   await A.ev(() => window._gcLeadsHub.open('LEADIN-w1')); await sleep(1500);
   await A.page().locator('#gc-lm-box [data-lm-make]').click(); await sleep(3000);
   const w1m = await lead(A, 'LEADIN-w1'), ar2 = await rows(A);
-  ok(w1m && w1m.lwMade && w1m.lwMade.by === 'Wesley Johnson' && w1m._fe && w1m._fe.lwMade && !(await A.ev(l => window._gcLeadMake.waiting(l), w1m)), '✅ Make it a lead → a lead (lwMade by the admin, in _fe)', w1m && { m: w1m.lwMade, fe: w1m._fe });
+  ok(w1m && w1m.lwMade && w1m.lwMade.by === 'Demo Owner' && w1m._fe && w1m._fe.lwMade && !(await A.ev(l => window._gcLeadMake.waiting(l), w1m)), '✅ Make it a lead → a lead (lwMade by the admin, in _fe)', w1m && { m: w1m.lwMade, fe: w1m._fe });
   await A.ev(() => { try { window._gcLeadsHub.close(); } catch (e) {} }); await sleep(2500);
   ok((await rows(A)).includes('LEADIN-w1'), 'and it is on the Leads list now', await rows(A));
   await A.ev(() => window._gcLeadsHub.open('LEADIN-a62a91ac75182360')); await sleep(1500);

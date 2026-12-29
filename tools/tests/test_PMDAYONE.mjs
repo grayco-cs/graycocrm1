@@ -354,7 +354,9 @@ try {
   const lj = await waitFor(P, () => !!document.getElementById('gc-np-ov'), null, 15000); await sleep(500);
   const ljv = await P.ev(() => { const g = k => { const i = document.querySelector('#gc-np-ov [data-np="' + k + '"]'); return i ? i.value : null; }; return { name: g('name'), addr: g('addr'), pm: g('pm'), phone: g('ph') }; });
   const s4a = await shot(P, 's4_pm_new_project.png');
-  ok('4.1', !!cv1 && !!lj && /Sample Porch/.test(ljv.name || '') && ljv.pm === NEWNAME, '＋ Make it a project (after ✅ Before you book) opens the ➕ New project form filled from the lead, PM = him', s4a, J({ cv1, gcai: !!gcai, gcaiWhy, ljv }));
+  const auto = await P.ev(() => { const l = (window._crm.leads || []).find(x => x.id === 'LC1') || {}, p = (window._crm.projects || []).find(x => x.id === l.pid); return p ? { name: p.name, pm: p.pm, leadId: p.leadId } : null; });
+  /* owner 12/28: the appointment makes the project by itself, so the lead offers the job, never a second one */
+  ok('4.1', /Open the job/.test(cv1 || '') ? !lj && !!auto && /Sample Porch/.test(auto.name || '') && auto.pm === NEWNAME && auto.leadId === 'LC1' : !!cv1 && !!lj && /Sample Porch/.test(ljv.name || '') && ljv.pm === NEWNAME, 'the appointment made the project, PM = him: the lead says ◫ Open the job (or ＋ Make it a project opens the form filled from the lead)', s4a, J({ cv1, auto, gcai: !!gcai, gcaiWhy, ljv }));
   if (ljv.addr && /,\s*Memphis.*,\s*Memphis/i.test(ljv.addr)) note('4.1n', 'the form\'s Address repeats the city / state / ZIP', ljv.addr);
   if (lj) await P.page().locator('#gc-np-ov [data-np="ok"]').click().catch(() => {});
   const made = await waitFor(P, () => (window._crm.projects || []).filter(p => /Sample Porch/.test(p.name || '')).map(p => JSON.parse(JSON.stringify(p)))[0] || null, null, 30000);

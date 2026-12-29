@@ -97,7 +97,7 @@ function agreementState(o){
   let agreement = r2(acc.reduce(function(t, x){ return t + (num(x.total) || 0); }, 0)), from = acc.length ? 'scopes' : '';
   if (!(agreement > 0)) { const b = num(o.row && o.row.bidAmt); if (b > 0) { agreement = r2(b); from = 'bid'; } }
   if (!(agreement > 0)) { const a = arr(o.job && o.job.subAgreements).filter(function(x){ return s(x.subId) === s(o.subId); })[0]; if (a && num(a.amount) > 0) { agreement = r2(num(a.amount)); from = 'agreement'; } }
-  const invoiced = r2(arr(o.invoices).filter(function(x){ return s(x.pid) === pid && x.state !== 'declined' && x.state !== 'void'; }).reduce(function(t, x){ return t + (num(x.amount) || 0); }, 0));
+  const invoiced = r2(arr(o.invoices).filter(function(x){ return s(x.pid) === pid && x.state !== 'declined' && x.state !== 'void' && !(x.placed && x.state === 'submitted'); /* patch SUBONCE */ }).reduce(function(t, x){ return t + (num(x.amount) || 0); }, 0));
   return { agreement: agreement, invoiced: invoiced, left: agreement > 0 ? r2(agreement - invoiced) : null, from: from };
 }
 

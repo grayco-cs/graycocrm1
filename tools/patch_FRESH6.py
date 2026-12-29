@@ -69,6 +69,7 @@ LATE = [
 def strip(late):   # the page's copy: what patch_BOOTWATCH.py makes of the source (notes dropped)
     return subprocess.check_output([sys.executable, os.path.join(H, 'patch_BOOTWATCH.py'), '--print']).decode('utf-8').split('\n\0\n')[1]
 src = open(L, encoding='utf-8').read(); s0 = src
+if 'patch UPDSOON' in src: print('FRESH6 already patched'); sys.exit(0)   # patch_UPDSOON.py keeps the page's copy the same as the source from there on
 for a, b in LATE: src = rep(src, a, b)
 t = open(P, encoding='utf-8', newline='').read(); t0 = t
 HEAD = '<script type="text/plain" id="gc-bw-late">\n'; i = t.index(HEAD) + len(HEAD); j = t.index('</script>', i)

@@ -89,6 +89,28 @@ function pullList(now){
   var f = typeof W.__GC_AUTH_FETCH__ === 'function' ? W.__GC_AUTH_FETCH__ : W.fetch;
   return Promise.resolve(f('/.netlify/functions/staff-admin?action=list')).then(function(r){ return r && r.ok ? r.json() : null; }).then(function(j){ if (j && Array.isArray(j.staff)) LS.list = j.staff; return JSON.stringify(flags()) !== was; }, function(){ LS.at = 0; return false; });
 }
+/* patch SWITCHOFF: Disable or the trash can on the Employees list. ask → flip() changes the record → the sign-in ends as soon as the record is off.
+   A server that does not answer leaves the To-Do for the admins (endSign). */
+W._gcSwitchOff = function(u, flip, del){
+  var n = s(u && u.name) || 'This person', off = del || W._gcPeople.isActive(u), me = W._gcMeNow || {}, say2 = function(x){   /* its own line: the page's notice is gone after 3 seconds */
+    var o = D.getElementById('gc-so-note'); if (o) o.remove(); o = D.createElement('div'); o.id = 'gc-so-note'; o.setAttribute('role', 'status');
+    o.style.cssText = 'position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:2147483000;max-width:min(560px,calc(100vw - 24px));box-sizing:border-box;background:#fff;color:#111827;border:1px solid ' + (/NOT ended/.test(x) ? '#b45309' : '#166534') + ';border-radius:10px;padding:10px 12px;font:600 14px/1.4 Inter,Arial,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.18);display:flex;gap:10px;align-items:flex-start';
+    o.innerHTML = '<span style="flex:1">' + esc(x) + '</span><button type="button" aria-label="Close" style="border:0;background:none;font-size:16px;cursor:pointer;min-width:32px;min-height:32px">✕</button>';
+    o.lastChild.onclick = function(){ o.remove(); }; D.body.appendChild(o); setTimeout(function(){ o.remove(); }, 15000);
+  };
+  if (!off) { flip(); say2(n + ' is on again. They need a new sign-in: More → 👥 Team access → Add.'); return Promise.resolve({ on: true }); }
+  if ((s(me.id) && s(me.id) === s(u.id)) || (mail(u) && mail(u) === low(me.signInEmail || me.email))) { say2('You cannot switch yourself off.'); return Promise.resolve({ self: true }); }
+  var gone = function(){ var r = people().filter(function(x){ return s(x.id) === s(u.id); })[0]; return !r || !W._gcPeople.isActive(r); };
+  var wait = function(k){ return gone() || k < 1 ? Promise.resolve() : new Promise(function(r){ setTimeout(r, 150); }).then(function(){ return wait(k - 1); }); };
+  var ask = typeof W._gcFoAsk === 'function' ? W._gcFoAsk((del ? 'Delete ' : 'Disable ') + n + '? Their sign-in ends right away on every phone and computer. Their jobs, pay and history stay.', del ? '🗑 Delete' : 'Disable') : Promise.resolve(true);
+  return ask.then(function(yes){
+    if (!yes) return { no: true }; flip();
+    var word = n + (del ? ' is deleted.' : ' is switched off.');
+    say2(word + ' Ending their sign-in…'); return wait(40).then(function(){ return endSign(u); }).then(function(r){
+      say2(r.ok ? word + ' Their sign-in has ended.' : r.none ? word + ' No sign-in was found under their e-mail; look in More → 👥 Team access if they use another one.' : word + ' The sign-in is NOT ended yet: ' + r.error + ' More → 👥 Team access.'); return r;
+    });
+  });
+};
 W._gcLeftCheck = { flags: flags, pull: pullList, end: function(a){ return endSign(people().filter(function(y){ return s(y.name) === s(a.name); })[0] || { name: a.name, email: a.email }, a.email); } };
 var B = 'min-height:44px;border:0;border-radius:8px;font:700 14px Inter,Arial,sans-serif;padding:0 16px;cursor:pointer;';
 W._gcLeftCard = function(box, name){
