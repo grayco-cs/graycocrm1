@@ -156,8 +156,11 @@ ok('C0 the admin\'s computer is up', !!await waitOn(C, () => window._gcJobReq &&
 const ovk = await C.ev(d => window._gcJobReq.add('POV', { kind: 'fill', label: 'Roof deck inspection photos', note: 'photos of the deck before dry-in', party: 'pm', act: 'fill', due: 'date', dueDate: d, why: 'insurance asks' }).k, day(-7));   /* PAPERS: 7 calendar days = 5 business days → the office (and the admins) */
 await sleep(1200);
 await C.ev(() => window._gcEpaHud.sweep());
-const tk = await waitOn(C, k => { const l = JSON.parse(localStorage.getItem('gc_office_tasks') || '[]'); const a = l.find(t => t.id === 'EPAHUD_POV_' + k), b = l.find(t => t.id === 'EPAHUD_ESC_POV_' + k); return a && b && { a, b }; }, ovk, 10000);
-ok('C1 past its date → a To-Do for the job\'s PM ("suggested by … not sent yet") and, 5 business days later, the office (+ admins) (PAPERS)', tk && tk.a.assignee === 'Demo PM' && /(OVERDUE|suggested by .* not sent yet)/.test(tk.a.label) && /Roof deck inspection photos/.test(tk.a.label) && tk.b.assignee === 'Office' && /(days late|business days)/.test(tk.b.label), tk);
+/* one row per paper, for the one whose turn it is (owner 12/28 "way too many todos", patch TODOLESS): the PM's on its day, the office's after 2 business days; it stays in the PM's Needs you */
+const tk = await waitOn(C, k => { const l = JSON.parse(localStorage.getItem('gc_office_tasks') || '[]'); const b = l.find(t => t.id === 'EPAHUD_ESC_POV_' + k); return b && { b, both: l.some(t => t.id === 'EPAHUD_POV_' + k && !t.done) }; }, ovk, 10000);
+ok('C1 a paper a person added, 5 business days past its date → one To-Do, the office\'s (+ admins), naming the PM', tk && !tk.both && tk.b.assignee === 'Office' && /Roof deck inspection photos/.test(tk.b.label) && /business days/.test(tk.b.label) && /PM Demo PM/.test(tk.b.label), tk);
+const tk1 = await C.ev(a => { window.__GC_PAPERS_TODAY__ = a.d; const w = window._gcPapers.wanted(); window.__GC_PAPERS_TODAY__ = ''; const x = w['EPAHUD_POV_' + a.k]; return x ? { who: x.assignee, l: x.label, esc: !!w['EPAHUD_ESC_POV_' + a.k] } : null; }, { k: ovk, d: day(-7) });
+ok('C1b …on its day it is the PM\'s', tk1 && tk1.who === 'Demo PM' && !tk1.esc && /Roof deck inspection photos/.test(tk1.l), tk1);
 await C.ev(() => { if (window._navToJob) window._navToJob('PJ'); });
 await waitOn(C, () => { const c = document.getElementById('gc-js'); return c && c.getAttribute('data-pid') === 'PJ'; }, null, 15000) || await C.ev(() => { window._gcOpenProject = { id: 'PJ' }; });
 await waitOn(C, k => document.querySelector('#gc-js [data-jk="' + k + '"] [data-jd="xrm"]'), up.k, 15000);
