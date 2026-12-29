@@ -1,9 +1,7 @@
 // test_LSAPMBTN.mjs <build-dir> — patch LSAFLOW2 (owner 11/19): the PM marks his Google LSA lead in the Leads section of the app.
 // Offline harness (made-up people, numbers and links; the server answers are fakes that record what the page sends):
-//   phone (390 px) and desk: the PM sees his Google lead on the Leads list; opening it shows big 👍 Good lead / 👎 Bad lead;
-//   👍 → ?lsamark good; 👎 asks why → ?lsamark bad + the reason → the bar shows ⚖️ Dispute in Google ↗ (the lead's own link) and
-//   ✓ Disputed in Google → ?lsamark disputed → "✓ Disputed in Google … closed"; another PM's lead and a website lead show no bar;
-//   nothing wider than the screen; no page errors.
+//   phone (390 px) and desk: the office said Good, the PM calls and it is a salesman (12/29): 👎 in the bar he can see → why → ?lsamark bad + the reason →
+//   ⚖️ Dispute in Google (the lead's own link) and ✓ Disputed in Google → ?lsamark disputed → closed; another PM's lead: nothing to press; no page errors.
 import { computer, signIn, sleep, cset, resetCloud, waitFor, onFn } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 700) : '')); };
 const build = process.argv[2];
@@ -39,31 +37,23 @@ async function run(label, mobile){
   ok(label + ': his Google lead is on his Leads list', !!rows && rows.includes('LEADIN-p1'), rows || await P.ev(() => [...document.querySelectorAll('#gc-leads-hub [data-gcl-id]')].map(x => x.getAttribute('data-gcl-id'))));
   await P.ev(() => window._gcLsaPm && window._gcLsaPm.load()); await sleep(500);
   await P.ev(() => window._gcLeadsHub.open('LEADIN-p1'));
-  const b0 = await waitFor(P, () => { const b = document.querySelector('#gcl-drawer #gc-lsa-pm'); if (!b) return null; const g = b.querySelector('[data-pmb="good"]'), x = b.querySelector('[data-pmb="bad"]');
-    const rb = b.getBoundingClientRect(); return { t: b.textContent, g: g && g.getBoundingClientRect().height, x: x && x.getBoundingClientRect().height, gw: g && g.getBoundingClientRect().width, right: rb.right, vw: innerWidth, sw: document.documentElement.scrollWidth, vis: g && g.getClientRects().length }; }, null, 10000);
-  ok(label + ': the open lead shows big 👍 Good lead / 👎 Bad lead for its PM', b0 && /YOUR GOOGLE LSA LEAD · P7Q2/.test(b0.t) && /👍 Good lead/.test(b0.t) && /👎 Bad lead/.test(b0.t) && b0.g >= 48 && b0.x >= 48 && b0.vis, b0);
-  ok(label + ': … and says no answer is needed for a good lead (silence = good)', b0 && /No answer needed for a good lead/.test(b0.t), b0 && b0.t);
-  ok(label + ': nothing wider than the screen', b0 && b0.sw <= b0.vw + 1 && b0.right <= b0.vw + 1, b0);
-  await P.page().click('#gc-lsa-pm [data-pmb="good"]'); await sleep(1200);
-  const g1 = await P.ev(() => { const b = document.querySelector('#gc-lsa-pm'); const g = b && b.querySelector('[data-pmb="good"]'); return { t: b ? b.textContent : '', pressed: g && g.getAttribute('aria-pressed'), l: (window._crm.leads.find(x => x.id === 'LEADIN-p1') || {}).lsaPmOkAt }; });
-  ok(label + ': 👍 → ?lsamark { LI-p1, good } and the bar says so', POSTS.some(p => p.leadId === 'LI-p1' && p.verdict === 'good') && /You marked it 👍 Good/.test(g1.t) && g1.pressed === 'true' && !!g1.l, { POSTS, g1 });
-  await P.page().click('#gc-lsa-pm [data-pmb="bad"]'); await sleep(500);   /* patch BADWHY: the reason is typed in a box under the bar — no pop-up */
-  const bw = await P.ev(() => { const b = document.querySelector('#gcl-drawer .gc-bw'); return b ? { n: b.querySelectorAll('[data-bw-pick]').length, after: b.previousElementSibling && b.previousElementSibling.id } : null; });
-  ok(label + ': 👎 opens the reason box under the bar (quick picks + type your own), not a pop-up', bw && bw.n === 5 && bw.after === 'gc-lsa-pm' && !P.dialogs.length, { bw, d: P.dialogs });
-  await P.page().fill('#gcl-drawer .gc-bw [data-bw-txt]', 'selling solar panels');
-  await P.page().click('#gcl-drawer .gc-bw [data-bw-save]'); await sleep(1400);
-  const b1 = await P.ev(() => { const b = document.querySelector('#gc-lsa-pm'); const a = b && b.querySelector('a[data-pmb="link"]'), d = b && b.querySelector('[data-pmb="disputed"]'); const l = window._crm.leads.find(x => x.id === 'LEADIN-p1') || {};
-    return { t: b ? b.textContent : '', href: a && a.getAttribute('href'), tgt: a && a.getAttribute('target'), d: !!d, dh: d && d.getBoundingClientRect().height, chk: l.lsaCheck, why: l.lsaReason, toast: [...document.querySelectorAll('[role=status]')].map(x => x.textContent).join(' | ') }; });
-  ok(label + ': 👎 + the typed reason → ?lsamark { LI-p1, bad, the reason }', POSTS.some(p => p.leadId === 'LI-p1' && p.verdict === 'bad' && p.reason === 'selling solar panels'), POSTS);
-  ok(label + ': the lead is BAD; the bar: ⚖️ Dispute in Google ↗ (its own link, new tab) + ✓ Disputed in Google', b1.chk === 'bad' && b1.why === 'selling solar panels' && b1.href === 'https://c.gle/DEMOPM1' && b1.tgt === '_blank' && b1.d && b1.dh >= 48 && /Marked BAD/.test(b1.t), b1);
-  const rb = await P.ev(() => { const b = document.querySelector('#gcl-drawer #gc-bad-why'); const l = window._crm.leads.find(x => x.id === 'LEADIN-p1') || {}; return { t: b ? b.textContent : '', by: l.lsaReasonBy, at: l.lsaReasonAt }; });
-  ok(label + ': BADWHY: the lead keeps who and when, and its page shows "👎 BAD LEAD — selling solar panels"', /selling solar panels/.test(rb.t) && /BAD LEAD/.test(rb.t) && !!rb.by && !!rb.at, rb);
-  ok(label + ': the toast says the dispute link is on its way by text', /dispute link is on its way by text/.test(b1.toast), b1.toast);
-  await P.page().click('#gc-lsa-pm [data-pmb="disputed"]'); await sleep(1400);
-  const d1 = await P.ev(() => { const b = document.querySelector('#gc-lsa-pm'); const l = window._crm.leads.find(x => x.id === 'LEADIN-p1') || {}; return { t: b ? b.textContent : '', at: l.lsaDisputedAt, btns: b ? b.querySelectorAll('button').length : -1 }; });
-  ok(label + ': ✓ Disputed → ?lsamark { LI-p1, disputed }; the bar: "✓ Disputed in Google … closed", no buttons left', POSTS.some(p => p.leadId === 'LI-p1' && p.verdict === 'disputed') && /✓ Disputed in Google by Demo PM — closed/.test(d1.t) && !!d1.at && d1.btns === 0, d1);
+  const see = () => P.ev(() => { const b = document.querySelector('#gcl-drawer #gc-lsa-dispute'), l = window._crm.leads.find(x => x.id === 'LEADIN-p1') || {}; if (!b) return null; const v = k => { const x = b.querySelector('[data-lsa-b="' + k + '"]'); return x && x.getClientRects().length ? Math.round(x.getBoundingClientRect().height) : 0; }, a = b.querySelector('a[target="_blank"]');
+    return { t: b.innerText.replace(/\s+/g, ' '), good: v('good'), bad: v('bad'), disp: (x => x && x.getClientRects().length ? Math.round(x.getBoundingClientRect().height) : 0)(b.querySelector('[data-lsa2="btn"]')), href: a && a.getAttribute('href'), wide: document.documentElement.scrollWidth <= innerWidth + 1, l: { chk: l.lsaCheck, why: l.lsaReason, by: l.lsaReasonBy, at: l.lsaReasonAt, d: l.lsaDisputedAt, ok: l.lsaPmOkAt }, toast: [...document.querySelectorAll('[role=status]')].map(x => x.textContent).join(' | ') }; });
+  let b0 = null; for (let i = 0; i < 40 && !(b0 && b0.bad); i++) { await sleep(500); b0 = await see(); }
+  ok(label + ': the office said Good; the PM who calls can still press 👎 Bad lead (a big button he can see)', b0 && /Good lead/.test(b0.t) && b0.bad >= 44 && b0.wide, b0);
+  await P.page().click('#gc-lsa-dispute [data-lsa-b="bad"]'); await sleep(600);
+  const bw = await P.ev(() => { const b = document.querySelector('#gcl-drawer .gc-bw'); return b ? { n: b.querySelectorAll('[data-bw-pick]').length, seen: b.getClientRects().length } : null; });
+  ok(label + ': 👎 opens the reason box (quick picks + type your own), not a pop-up', bw && bw.n === 5 && bw.seen && !P.dialogs.length, { bw, d: P.dialogs });
+  await P.page().fill('#gcl-drawer .gc-bw [data-bw-txt]', 'selling solar panels'); await P.page().click('#gcl-drawer .gc-bw [data-bw-save]'); await sleep(2600);
+  const b1 = await see();
+  ok(label + ': the typed reason → ?lsamark { LI-p1, bad, the reason }, once', POSTS.filter(p => p.leadId === 'LI-p1' && p.verdict === 'bad' && p.reason === 'selling solar panels').length === 1, POSTS);
+  ok(label + ': the lead is BAD with who and when; the bar: ⚖️ Dispute in Google (its own link) + ✓ one Disputed button', b1 && b1.l.chk === 'bad' && b1.l.why === 'selling solar panels' && !!b1.l.by && !!b1.l.at && b1.href === 'https://c.gle/DEMOPM1' && b1.disp >= 36 && !b1.bad && /Marked bad/.test(b1.t), b1);
+  ok(label + ': the lead page says "👎 BAD LEAD … selling solar panels"', await P.ev(() => { const b = document.querySelector('#gcl-drawer #gc-bad-why'); return !!b && /BAD LEAD/i.test(b.textContent) && /selling solar panels/.test(b.textContent); }));
+  if (process.env.GC_SHOTS) await P.page().screenshot({ path: process.env.GC_SHOTS + '/pm_bad_' + label + '.png' });
+  await P.page().click('#gc-lsa-dispute [data-lsa2="btn"]'); await sleep(2600); const d1 = await see();
+  ok(label + ': ✓ Disputed → ?lsamark { LI-p1, disputed }; "Disputed in Ads … closed", no button left', POSTS.some(p => p.leadId === 'LI-p1' && p.verdict === 'disputed') && d1 && /Marked bad and closed/.test(d1.t) && /Disputed in Ads/.test(d1.t) && !!d1.l.d && !d1.bad && !d1.disp && !d1.good, d1);
   await P.ev(() => window._gcLeadsHub.open('LEADIN-p2')); await sleep(2000);
-  ok(label + ': another PM\'s Google lead — no bar', await P.ev(() => !document.querySelector('#gcl-drawer #gc-lsa-pm')));
+  ok(label + ': another PM\'s Google lead — nothing to press', await P.ev(() => ![...document.querySelectorAll('#gcl-drawer [data-lsa-b]')].some(x => x.getClientRects().length && window._crm.leads.find(l => l.id === 'LEADIN-p2'))));
   await P.ev(() => window._gcLeadsHub.open('L-web')); await sleep(2000);
   ok(label + ': a website lead — no bar', await P.ev(() => !document.querySelector('#gcl-drawer #gc-lsa-pm')));
   ok(label + ': no alert / confirm / prompt', !P.dialogs.length, P.dialogs);

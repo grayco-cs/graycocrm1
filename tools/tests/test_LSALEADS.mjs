@@ -64,8 +64,8 @@ try {
   ok('no page errors (desk)', !A.errs.length, A.errs);
   /* the open lead's page has the bar */
   await A.ev(() => { const o = document.getElementById('gc-lc-ov'); if (o) o.remove(); window._gcLeadsHub.open('LEADIN-lsa1'); }); await sleep(2500);
-  const dr = await A.ev(() => { const b = document.querySelector('#gcl-drawer #gc-lc-bar'); return b ? b.textContent : ''; });
-  ok('the open Google lead shows its code, state and ➡ Send to PM', /K7Q2/.test(dr) && /Send to PM/.test(dr), dr);
+  const dr = await A.ev(() => { return [...document.querySelectorAll('#gcl-drawer #gc-lc-bar, #gcl-drawer #gc-lsa-dispute')].filter(b => b.getClientRects().length).map(b => b.textContent).join(' '); });   /* 12/29: Send to PM sits in the one bar at the top */
+  ok('the open Google lead: one 📤 Send to, ▶ Hear the call, Open in Google', (dr.match(/Send to/g) || []).length === 1 && /Hear the call/.test(dr) && /Open in Google/.test(dr), dr);
   /* 3a. outreach on the desk */
   await A.ev(() => { try { window._gcLeadsHub.close(); } catch (e) {} const b = [...document.querySelectorAll('#gc-leads-hub button')].find(b => /Outreach/.test(b.textContent)); if (b) b.click(); });
   await waitFor(A, () => window._gcOutreach && window._gcOutreach.items().length > 0, null, 20000);

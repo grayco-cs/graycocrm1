@@ -15,6 +15,7 @@ rd = lambda f: open(os.path.join(H, f), encoding='utf-8').read().rstrip('\n')
 def once(old, new, what):
     global src
     if new in src: return
+    if 'patch LSABADLATE' in src and what in ('bar sig', 'bar top', 'bar words', 'bar phone', 'bar api', 'bar hear'): return   # LSABADLATE and LEADVET changed these lines later
     assert src.count(old) == 1, ('LSASENDNOPH anchor', what, src.count(old)); src = src.replace(old, new)
 def cut(a, b, what):   # an old LSANUM line goes
     global src
