@@ -148223,7 +148223,7 @@ function stampOf(r){ return s(r && (r.updatedAt || r.at)); }
 function mergeLists(mine, cloud){
   var by = {};
   arr(cloud).forEach(function(r){ if (r && r.id) by[r.id] = r; });
-  arr(mine).forEach(function(r){ if (!r || !r.id) return; var o = by[r.id]; if (!o || stampOf(r) >= stampOf(o)) by[r.id] = r; });
+  arr(mine).forEach(function(r){ if (!r || !r.id) return; var o = by[r.id]; if (!o || stampOf(r) > stampOf(o)) by[r.id] = r; });   /* patch PHOTOSAFE: the same version = the cloud's copy, with the marks the server put on it (kept for marketing, archived); every change made here has a newer stamp */
   return Object.keys(by).map(function(k){ return by[k]; }).sort(function(a, b){ return s(a.at) < s(b.at) ? -1 : s(a.at) > s(b.at) ? 1 : (a.id < b.id ? -1 : 1); });
 }
 function clean(r){ var o = {}; Object.keys(r).forEach(function(k){ if (k.charAt(0) !== '_') o[k] = r[k]; }); return o; }
@@ -148289,13 +148289,15 @@ function SyncList(key, store){
       var merged = mergeLists(L.all().filter(function(r){ return !r._local; }).map(clean), cl.list);
       var at = nowIso();
       return window.fetch(c.u + '/rest/v1/gc_kv?on_conflict=key', { method: 'POST', headers: H(c, { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' }),
-        body: JSON.stringify({ key: key, value: merged, updated_at: at }) }).then(function(r){
+        body: JSON.stringify({ key: key, value: merged, updated_at: at }), __gcIfAt: cl.at || undefined }).then(function(r){   /* patch PHOTOSAFE: only over the version just read */
+        if (r.status === 409 && r.headers && r.headers.get && r.headers.get('x-gc-raced')) throw Object.assign(new Error('somebody else was saving'), { raced: true });
         if (!r.ok) throw new Error('HTTP ' + r.status);
-        L.fails = 0; L.lastPush = Date.now(); L.err = '';
+        L.fails = 0; L.raced = 0; L.lastPush = Date.now(); L.err = '';
         if (gen === L.gen) { L.dirty = false; iput('meta', { k: 'dirty:' + key, v: false }).catch(function(){}); }
         else L.schedule(600);
       });
     }).catch(function(e){
+      if (e && e.raced && (L.raced = (L.raced || 0) + 1) <= 6) { L.err = e.message; L.schedule(200 + Math.random() * 300 * L.raced); return; }   /* patch PHOTOSAFE: read again, join, send again right away; it stays marked as not sent until it is in */
       L.fails++; L.err = String(e && e.message || e);
       L.schedule(Math.min(300000, 4000 * Math.pow(2, Math.min(L.fails, 7))));
     }).then(function(){ L.pushing = false; emit('sync'); });
