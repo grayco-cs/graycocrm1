@@ -285,9 +285,11 @@ var RULES = {
     return md.length ? res('likely', ['job', key], md) : res('exact', ['job', key, 'amount']);
   }
 };
+function woOf(r){ return s(r && r.woId) || (r && Array.isArray(r.woIds) ? r.woIds.map(s).join('+') : ''); }
 function moneyRule(a, b, kind){
   var md = moneyDiff(a, b, kind);
   if (overlap(extIds(a), extIds(b))) return md.length ? res('likely', ['import id'], md) : res('exact', ['import id']);
+  if (kind === 'invoice' && woOf(a) && woOf(b) && pidOf(a) + '|' + woOf(a) !== pidOf(b) + '|' + woOf(b)) return res('none');   /* patch ACCTTYPE: the invoices of two small jobs are two */
   var na = ref(first(a, ['invNum', 'number', 'invoiceNumber', 'num', 'qbNum', 'billNo'])), nb = ref(first(b, ['invNum', 'number', 'invoiceNumber', 'num', 'qbNum', 'billNo']));
   var pa = pidOf(a), pb = pidOf(b), da = day(first(a, ['date', 'recvDate', 'invDate', 'issued', 'billDate'])), db = day(first(b, ['date', 'recvDate', 'invDate', 'issued', 'billDate']));
   var sa = kind === 'bill' ? name(first(a, ['sub', 'company', 'vendor', 'from', 'subName'])) || s(a.subId) : '', sb = kind === 'bill' ? name(first(b, ['sub', 'company', 'vendor', 'from', 'subName'])) || s(b.subId) : '';

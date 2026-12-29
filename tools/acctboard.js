@@ -166,15 +166,16 @@ function addJobRow(){
   if (billed && !(num(g('price')) > 0)) { say(false, 'Type the price that was invoiced.'); return focus('price'); }
   if (billed && !g('invDate')) { say(false, 'Type the date of the invoice.'); return focus('invDate'); }
   if (st === 'paid' && !g('paidDate')) { say(false, 'Type the date they paid.'); return focus('paidDate'); }
+  var got = billed ? A().haveInvoice(S.pid, { num: g('invNum'), amt: num(g('price')), date: g('invDate') }) : {}; if (got.error) { say(false, got.error); return focus('invNum'); }   /* patch ACCTTYPE */
   S.st = st; var pid = S.pid, inv = { date: g('invDate'), num: g('invNum'), sent: true }, pay = { date: g('paidDate'), checkNo: g('checkNo') };
   var r = A().add(pid, { title: g('title'), unit: unitName(g('unit')), address: g('address'), price: g('price'), custPo: g('custPo'), status: billed ? 'done' : st, requestedAt: g('requestedAt'), schedDate: st === 'scheduled' ? g('schedDate') : '', doneAt: billed ? g('doneAt') || inv.date : st === 'done' ? g('doneAt') : '', what: g('what'), notes: g('notes') }); if (!r.ok) return say(false, r.error);
   S.clear = true; S.show = S.show === 'all' ? 'all' : st === 'done' || billed ? st : 'open'; var t = '✓ ' + r.id + ' added. Type the next one.';
-  if (billed) { var v = A().invoice(pid, r.id, inv); if (!v.ok) { say(false, r.id + ' is added, but not its invoice: ' + v.error); return focus('unit'); } if (st === 'paid') paidNow(pid, r.id, v.invoice, pay, 0); }
+  if (billed) { var v = got.inv ? A().putInvoice(pid, r.id, got.inv.id) : A().invoice(pid, r.id, inv); if (!v.ok) { say(false, r.id + ' is added, but not its invoice: ' + v.error); return focus('unit'); } if (got.inv) t = '✓ ' + r.id + ' added with the invoice that was already here. Type the next one.'; if (st === 'paid' && AJ().owedOf(v.invoice) > 0) paidNow(pid, r.id, v.invoice, pay, 0); }
   say(true, t); focus('unit');
 }
 /* the payment of an invoice that was typed in just now: saved as soon as the invoices list has it */
 function paidNow(pid, id, inv, pay, n){
-  var p = A().proj(pid) || {}, a = AJ().invAmt(inv), r = L().save({ side: 'receive', party: s(p.client || p.name), amount: a, date: pay.date, method: 'check', checkNo: pay.checkNo, ref: '', lines: [{ invId: inv.id, amount: a }] });
+  var p = A().proj(pid) || {}, a = AJ().owedOf(inv), r = L().save({ side: 'receive', party: s(p.client || p.name), amount: a, date: pay.date, method: 'check', checkNo: pay.checkNo, ref: '', lines: [{ invId: inv.id, amount: a }] });
   if (r.ok) return ST.call(W, paint, 700); if (n < 40) return ST.call(W, function(){ paidNow(pid, id, inv, pay, n + 1); }, 150);
   if (S.pid === pid) say(false, id + ' and its invoice are added, but not the payment. Press They paid below to add it.');
 }

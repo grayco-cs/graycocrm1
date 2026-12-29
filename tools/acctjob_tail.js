@@ -178,6 +178,25 @@ function invoice(pid, woId, o){
   return { ok: true, invoice: inv };
 }
 
+/* patch ACCTTYPE: an invoice the CRM already has is put on the small job that is typed in for it; it is never made a second time.
+   → { inv } it is here and free, { error } it is somewhere else or for another amount, {} it is new */
+function haveInvoice(pid, f){
+  var p = proj(pid) || {}, nr = function(v){ return low(v).replace(/^(inv(oice)?|#|no\.?)\s*/i, '').replace(/[^a-z0-9]/g, '').replace(/^0+/, ''); }, k = nr(f.num), amt = Number(f.amt) || 0, same = function(i){ return Math.abs(AJ.invAmt(i) - amt) < 0.005; };
+  var free = invList().filter(function(i){ return AJ.isClientInv(i) && i.archived !== true && !s(i.woId) && !arr2(i.woIds).length; }), here = free.filter(function(i){ return s(i.pid || i.projectId || i.jobId) === s(pid) && !arr(p.workOrders).some(function(w){ return arr2(w.invoiceIds).indexOf(s(i.id)) >= 0; }); });
+  if (!k) { var d = here.filter(function(i){ return same(i) && s(i.date).slice(0, 10) === s(f.date); })[0]; return d ? { inv: d } : {}; }
+  var hit = function(i){ return nr(i.invNum || i.number || i.num || i.qbNum) === k; }, h = here.filter(hit), g = h.filter(same)[0]; if (g) return { inv: g };
+  if (h[0]) return { error: 'Invoice #' + s(f.num) + ' is already here for ' + usd(AJ.invAmt(h[0])) + '. Check the number or the price.' };
+  var o = free.filter(function(i){ return s(i.pid || i.projectId || i.jobId) !== s(pid) && hit(i) && same(i) && !!(W._gcId && W._gcId.sameInvoice && W._gcId.sameInvoice(i, { type: 'client', pid: s(pid), client: s(p.client || p.customer), invNum: s(f.num), amt: amt, date: s(f.date) })); })[0];
+  return o ? { error: 'Invoice #' + s(f.num) + ' is already here on ' + (s((proj(o.pid) || {}).name) || 'another job') + ', so it is not added again.' } : {};
+}
+function arr2(v){ return Array.isArray(v) ? v.map(s) : []; }
+function putInvoice(pid, woId, invId){
+  var p = proj(pid), w = p && AJ.get(p, woId); if (!w || !can(p)) return { ok: false, error: 'That work order is not here.' };
+  if (!saveInvoices(function(l){ return l.map(function(i){ return !i || s(i.id) !== s(invId) ? i : Object.assign({}, i, { woId: s(w.id), woTitle: s(w.title).slice(0, 120), woUnit: AJ.placeOf(w).slice(0, 160), woPutBy: me().name, updatedAt: nowIso(), savedAt: nowIso() }); }); })) return { ok: false, error: 'The invoices list is not ready yet. Try again in a moment.' };
+  setWo(pid, woId, function(x){ x.invoiceIds = arr2(x.invoiceIds).concat([s(invId)]).filter(function(v, i, a){ return a.indexOf(v) === i; }); return x; }, 'its invoice was already here (' + s(invId) + ')');
+  return { ok: true, invoice: invList().filter(function(i){ return s(i.id) === s(invId); })[0] };
+}
+
 /* patch ACCTBOARD: one invoice for several small jobs (a line each), and a draft they were already given marked sent */
 function invoiceMany(pid, ids, o){
   o = o || {};
@@ -572,7 +591,7 @@ SI.call(W, tick, 2000);   /* the page's own lists only — nothing here reaches 
 ST.call(W, tick, 300);
 
 W._gcAcctJob = { AJ: AJ, isAcct: AJ.isAcct, can: can, setAcct: setAcct, add: add, edit: edit, setStatus: setStatus, archive: archive, attach: attach, invoice: invoice, invoiceMany: invoiceMany, markSent: markSent, invList: invList, proj: proj, projects: projects, addJob: addJob, openJob: openJob, split: split,
-  offerFor: offerFor, addFromIntake: addFromIntake, notPart: notPart, noticeNew: noticeNew, link: link, acctOf: acctOf, costsOf: costsOf, tagCost: tagCost, tagRecord: tagRecord, editToggle: editToggle,
+  offerFor: offerFor, addFromIntake: addFromIntake, notPart: notPart, noticeNew: noticeNew, link: link, haveInvoice: haveInvoice, putInvoice: putInvoice, acctOf: acctOf, costsOf: costsOf, tagCost: tagCost, tagRecord: tagRecord, editToggle: editToggle,
   totals: function(pid){ var p = proj(pid); return p ? AJ.totals(p, invList(), costRecs(p.id)) : null; }, list: function(pid, all){ var p = proj(pid); return p ? AJ.list(p, all) : []; },
   paint: tick, deskPaint: deskPaint, fieldPaint: fieldPaint, me: me };
 try { console.log('[GC] 🏢 Account jobs — work orders, each invoiced and progressed on its own (patch ACCTJOB) — _gcAcctJob'); } catch (e) {}
