@@ -65,7 +65,7 @@ function suggested(){
 def put(t, a, b, who):
     if b in t: return t
     n = t.count(a); assert n == 1, (who, n, a[:150]); return t.replace(a, b)
-for a, b in L: x = put(x, a, b, 'index')
+for a, b in ([] if 'patch TODOCLEAR' in x else L): x = put(x, a, b, 'index')   # patch_TODOCLEAR.py changed some of these lines again
 for f, a, b in S:
     x = put(x, a, b, f)
     if real:

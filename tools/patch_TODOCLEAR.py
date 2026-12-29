@@ -25,9 +25,16 @@ L = [
  ("else if (a === 'to') reassign(it, v); else if (a === 'del') remove(it);\n    else if (a === 'na') removeRows([it]); else if (a === 'rmall') removeRows(alike(it));   /* PAPERS */\n", "else if (a === 'to') reassign(it, v);\n"),
  ("(it.store && root.getAttribute('data-td2-host') === 'as' ? '<div class=\"td2-ml\">📝 Note", "(it.store ? '<div class=\"td2-ml\">📝 Note"),
  ("title=\"Remove from my list (the approvals stay on Approvals)\" aria-label=\"Remove from my list\"", "title=\"Clear this line until another approval comes (the approvals stay on Approvals)\" aria-label=\"Clear this line\""),
+ ("    if (a === 'clr') { e.stopPropagation(); if (it) clearRows([it]); return; }   " + C + "\n", "    if (a === 'clr') { e.stopPropagation(); if (it) clearRows([it]); return; }   " + C + "\n    if (a === 'rall') { e.stopPropagation(); routineAll(b.getAttribute('data-c'), b.getAttribute('data-a')); return; }\n"),
+ ("|| (g.sug && !g.ring)) return;\n    if (leadItem(g))", "|| (routineOf(g) && !g.ring)) return;   /* routine work is not counted */\n    if (leadItem(g))"),
+ ("' · ' + st.counts.later + ' more open' : '')", "' · ' + st.counts.later + ' routine' : '')"),
+ ("c.later = Math.max(0, c.open - c.todos);", "c.later = things(todayOf(items).routine);"),
+ ("    if (g.cat === 'appr') { c.appr++; apprRows++; }\n    if (g.dueCls", "    if (g.cat === 'appr') { c.appr++; apprRows++; }\n    if (routineOf(g)) return;   " + C + "\n    if (g.dueCls"),
+ ("c.wait++; return; } c.total++; if (g.dueCls === 'over') c.over++; else if (g.dueCls === 'today') c.today++; else if (g.dueCls === 'week') c.week++; if (g.mine) c.mine++; });", "c.wait++; return; } c.total++; if (g.mine) c.mine++; if (routineOf(g)) return; if (g.dueCls === 'over') c.over++; else if (g.dueCls === 'today') c.today++; else if (g.dueCls === 'week') c.week++; });"),
+ ("f === 'appr' ? x.cat === 'appr' : x.dueCls === f; });", "f === 'appr' ? x.cat === 'appr' : x.dueCls === f && !routineOf(x); });"),
 ]
 for a, b in L:
     if (b and b in x) or (not b and a not in x): continue
-    assert x.count(a) == 1, (x.count(a), a[:150]); x = x.replace(a, b)
+    assert x.count(a) == (2 if a.startswith('c.wait++') else 1), (x.count(a), a[:150]); x = x.replace(a, b)
 if x == x0: print('TODOCLEAR: already patched')
 else: h.write_text(x); print('TODOCLEAR: patched')
