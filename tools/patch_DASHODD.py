@@ -79,5 +79,15 @@ if M2 not in t:   # a record where a word is expected (a name, a customer, a sta
     t = t[:i] + v + t[j:]
 block('<script id="gc-patch-dashviews">', rd(os.path.join(H, 'dashviews.js')).strip('\n'))
 block('<script id="gc-patch-fivenum">', '<script id="gc-patch-fivenum">\n' + rd(os.path.join(H, 'fivenum_tail.js')).rstrip('\n') + '\n</script>')
+M3 = '/* patch DASHODD: a customer or payee that is not a word */'
+if M3 not in t:   # the customer list (made on every page) and the payee's category: the same, one odd record stopped the page
+    a = 'if(!te.client)return;const H=te.client.toLowerCase();'
+    if t.count(a) != 2: sys.exit('DASHODD: %d of: %s' % (t.count(a), a))
+    t = t.replace(a, 'if(!te.client)return;const H=(typeof te.client==="object"?String(te.client.name||""):String(te.client)).toLowerCase();if(!H)return;' + M3)
+    a = 'id:$t("CUS"),name:te.client,'
+    if t.count(a) != 2: sys.exit('DASHODD: %d of: %s' % (t.count(a), a))
+    t = t.replace(a, 'id:$t("CUS"),name:typeof te.client==="object"?String(te.client.name):te.client,')
+    a = "var p = (payee||'').toLowerCase();"; b = "var p=(payee||'').toLowerCase();"
+    once(a, "var p = String(payee||'').toLowerCase();"); once(b, "var p=String(payee||'').toLowerCase();")
 if t == t0: print('DASHODD: already patched'); sys.exit(0)
 open(P + '.tmp', 'w', encoding='utf-8', errors='surrogateescape', newline='').write(t); os.replace(P + '.tmp', P); print('DASHODD: patched')
