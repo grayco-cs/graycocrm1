@@ -16,7 +16,7 @@ let pass = 0, fail = 0; const ok = (c, n, x) => { c ? pass++ : fail++; console.l
 const wait = H.sleep, ADM = Object.keys(H.ACCOUNTS).find(k => H.ACCOUNTS[k].role === 'admin'), was = '2026-11-02T15:00:00.000Z';
 H.resetCloud();
 H.cset('users', [{ id: 'u1', name: H.ACCOUNTS[ADM].name, email: ADM, role: 'Admin', payType: 'owner', active: true }]);
-H.cset('subs', [{ id: 'SB1', name: 'Demo Tile Sub', company: 'Demo Tile Sub', trade: 'Tile', w9: true, insExp: '2027-12-31', wcExp: '2027-12-31', wcExempt: true, status: 'active' }]);
+H.cset('subs', [{ id: 'SB1', isSub: true, name: 'Demo Tile Sub', company: 'Demo Tile Sub', trade: 'Tile', w9: true, insExp: '2027-12-31', wcExp: '2027-12-31', wcExempt: true, status: 'active' }]);
 const job = (id, name, o) => Object.assign({ id, name, client: name + ' Customer', clientPhone: '901-555-0100', address: '10 Sample ' + id + ' St, Memphis, TN', type: 'Residential Reno', status: 'active', contractSigned: true, created: '2026-11-02', createdAt: was, updatedAt: was, savedAt: was, companyId: 'construction' }, o || {});
 H.cset('projects', [job('JA', 'Sample Porch', { contract: 9000, autoPO: 'P101' }),
   job('JE', 'Sample New Year Eve Bath', { contract: 700, autoPO: 'P102', status: 'completed', completedAt: '2027-01-01T01:00:00.000Z' })]);   /* done Dec 31 at 7 PM */
