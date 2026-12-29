@@ -21,7 +21,7 @@ var warn = function(e){ try { console.warn('[GC LAUNCHQUIET]', e); } catch (x) {
 var EL = [
   { sel: '#gcn-card', icon: '📋', sig: function(e){ return s(e.getAttribute('data-id')); }, t: function(e){ var h = e.querySelector('.hd'), tt = e.querySelector('.tt'); return [s(h && h.textContent), s(tt && tt.textContent)]; } },
   { sel: '#gc-adm-inbox', icon: '📣', sig: function(e){ return s(e.getAttribute('data-sig')); }, t: function(e){ var h = e.querySelector('.hd'), b = e.querySelector('b'), bd = e.querySelector('.bd'); return [s(h && h.textContent), s(b && b.textContent) || s(bd && bd.textContent)]; } },
-  { sel: '#gc-nn-owners', icon: '👑', sig: function(e){ return 'owners'; }, t: function(e){ return ['Owner 1 / Owner 2', s(e.textContent).replace(/\s+/g, ' ').replace(/^👑\s*/, '')]; } }
+  { sel: '#gc-nn-owners', icon: '👑', sig: function(e){ return 'owners'; }, t: function(e){ return ['Owner 1 / Owner 2', s((e.querySelector('[data-nn-o="text"]') || e).textContent).replace(/\s+/g, ' ').replace(/^👑\s*/, '')]; } }
 ];
 var LK = 'gc_lq_notices', KEEP = 7 * 864e5;
 function lsGet(){ try { return arr(JSON.parse(localStorage.getItem(LK) || '[]')); } catch (e) { return []; } }

@@ -190758,7 +190758,7 @@ function css2(){
   st.textContent = '.apdt{margin:6px 0 0}.apdt-t{border:1px solid #cbd5e1;background:#fff;color:#0f172a;border-radius:8px;padding:6px 12px;min-height:36px;font:700 13px Inter,Arial,sans-serif;cursor:pointer}.apdt-t[aria-expanded="true"]{background:#eef2ff;border-color:#a5b4fc;color:#3730a3}' +
     '.apdt-p{margin-top:6px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;padding:10px 12px;font:13px/1.45 Inter,Arial,sans-serif;color:#0f172a;text-align:left;overflow-wrap:anywhere}' +
     '.apdt-sec{margin:0 0 10px}.apdt-sec:last-child{margin-bottom:0}.apdt-st{font-weight:800;margin:0 0 4px;color:#1f2937}.apdt-sub{margin:6px 0 4px 0;padding-left:8px;border-left:3px solid #e2e8f0}.apdt-mut{color:#64748b}' +
-    '.apdt-f{border-collapse:collapse;width:100%}.apdt-f th{text-align:left;font-weight:600;color:#475569;padding:2px 10px 2px 0;vertical-align:top;width:34%;min-width:90px}.apdt-f td{padding:2px 0;vertical-align:top}' +
+    '.apdt-f{border-collapse:collapse;width:100%}.apdt-f th{text-align:left;font-weight:600;color:#475569;padding:2px 10px 2px 0;vertical-align:top;width:34%;min-width:90px}.apdt-f td{padding:2px 0;vertical-align:top;white-space:normal!important;overflow-wrap:anywhere}' +
     '.apdt-tw{overflow-x:auto;max-width:100%}.apdt-tb{border-collapse:collapse;font-size:12.5px;min-width:100%}.apdt-tb th,.apdt-tb td{border:1px solid #e2e8f0;padding:3px 6px;text-align:left;vertical-align:top;background:#fff}.apdt-tb th{background:#f1f5f9}' +
     '.apdt-h{margin:2px 0;padding-left:18px}.apdt-msg{white-space:pre-wrap;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:8px;max-height:260px;overflow:auto}' +
     '.apdt-files{display:flex;flex-direction:column;gap:6px}.apdt-files a.gcop-a{display:inline-block;padding:6px 10px;border:1px solid #bfdbfe;background:#eff6ff;border-radius:8px;text-decoration:none;font-weight:700;min-height:20px}' +
@@ -200779,6 +200779,7 @@ function model(){
   var r = rawLeads(), sc = myScope();
   var key = [refId(r), OVL_V, sc.kind, sc.why, appKeyS() /* APPLEADS */, myName(), (function(){ try { return W._gcCo ? (W._gcCo.leadView ? W._gcCo.leadView() : W._gcCo.filter()) : ''; } catch (e) { return ''; } })(), JSON.stringify([UI.pb, UI.k, UI.un, UI.pk, UI.wk, UI.d7, UI.nc, UI.mi, UI.q, UI.who, UI.src, chPick(), UI.type, UI.stage, UI.due, UI.prio, UI.role, UI.exp, UI.closed, UI.imp, UI.arch, UI.preset, UI.lsort, UI.ldir]), GEO.ver, GEO.from, Object.keys(LC_GONE).length, s(inboxRaw()).length, Math.floor(Date.now() / 6e5), W._gcBidGcs ? W._gcBidGcs.ver() : 0].join('|');
   key += '|nc' + (W._gcLeadWatchCore ? 1 : 0);   /* patch NCFIX */
+  key += '|lv' + (W._gcLeadVet ? 1 : 0) + (W._gcLeadSee ? 1 : 0);   /* patch SMALL378: who replied goes on top once that block is here */
   key += '|bf' + (W._gcBidFull ? W._gcBidFull.ver() : 0);   /* patch BIDFULL: a saved 🎯 profile re-sorts */
   if (MD.key === key && MD.v) return MD.v;
   var list = filtered().filter(function(l){ return !LC_GONE[s(l.id)]; }), now = Date.now();
@@ -356388,7 +356389,7 @@ var warn = function(e){ try { console.warn('[GC LAUNCHQUIET]', e); } catch (x) {
 var EL = [
   { sel: '#gcn-card', icon: '📋', sig: function(e){ return s(e.getAttribute('data-id')); }, t: function(e){ var h = e.querySelector('.hd'), tt = e.querySelector('.tt'); return [s(h && h.textContent), s(tt && tt.textContent)]; } },
   { sel: '#gc-adm-inbox', icon: '📣', sig: function(e){ return s(e.getAttribute('data-sig')); }, t: function(e){ var h = e.querySelector('.hd'), b = e.querySelector('b'), bd = e.querySelector('.bd'); return [s(h && h.textContent), s(b && b.textContent) || s(bd && bd.textContent)]; } },
-  { sel: '#gc-nn-owners', icon: '👑', sig: function(e){ return 'owners'; }, t: function(e){ return ['Owner 1 / Owner 2', s(e.textContent).replace(/\s+/g, ' ').replace(/^👑\s*/, '')]; } }
+  { sel: '#gc-nn-owners', icon: '👑', sig: function(e){ return 'owners'; }, t: function(e){ return ['Owner 1 / Owner 2', s((e.querySelector('[data-nn-o="text"]') || e).textContent).replace(/\s+/g, ' ').replace(/^👑\s*/, '')]; } }
 ];
 var LK = 'gc_lq_notices', KEEP = 7 * 864e5;
 function lsGet(){ try { return arr(JSON.parse(localStorage.getItem(LK) || '[]')); } catch (e) { return []; } }
@@ -356605,7 +356606,7 @@ function phoneTick(c, r){ var h = tickHtml(r), t = c.querySelector(':scope > .gc
 function css(){
   if (D.getElementById('gc-am-css')) return; try { W._gcApprClear.css(); } catch (e) {} var t = D.createElement('style'); t.id = 'gc-am-css';
   t.textContent = '.gc-am-top{display:flex;justify-content:flex-end;margin:4px 0 8px}.gc-am-top .gc-am-sel{flex:none;min-height:44px;min-width:96px;font-size:14.5px;color:#1f2937}'
-    + '[data-am-bar]{position:sticky;top:0;z-index:6}.gc-am-bar{background:#fff;border:1px solid #94a3b8;border-radius:12px;padding:10px;margin:4px 0 10px;box-shadow:0 4px 14px rgba(15,23,42,.14);font:14px/1.4 Inter,-apple-system,Arial,sans-serif;color:#1f2937}'
+    + '[data-am-bar]{position:sticky;top:0;z-index:6}[data-am-bar]:has(>.gc-am-top){position:static}.gc-am-bar{background:#fff;border:1px solid #94a3b8;border-radius:12px;padding:10px;margin:4px 0 10px;box-shadow:0 4px 14px rgba(15,23,42,.14);font:14px/1.4 Inter,-apple-system,Arial,sans-serif;color:#1f2937}'
     + '.gc-am-bar>div{display:flex;flex-wrap:wrap;gap:8px}.gc-am-bar>span{display:block;margin-top:6px;font-size:13px;color:#475569}.gc-am-bar button{flex:1 1 auto;min-height:44px;font-size:14.5px;font-weight:700;color:#1f2937}.gc-am-bar button.gc-am-go{background:#15803d;border-color:#15803d;color:#fff}.gc-am-bar button.gc-am-d{color:#b91c1c;border-color:#fca5a5;background:#fff}.gc-am-bar button.gc-am-x{background:#b91c1c;border-color:#b91c1c;color:#fff}.gc-am-bar button:disabled{background:#f1f5f9;border-color:#e2e8f0;color:#64748b;cursor:default}'
     + '.gc-am-ask ul{margin:8px 0 12px;padding-left:20px}.gc-am-ask li{margin:4px 0}.gc-am-ask li span{display:block;font-size:13px;color:#475569}.gc-am-ask>b{font-size:16px}'
     + '.gc-am-res{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;background:#f0fdf4;border:1px solid #86efac;border-radius:12px;padding:10px 12px;margin:4px 0 8px;font:14px/1.4 Inter,-apple-system,Arial,sans-serif;color:#14532d}.gc-am-res.w{background:#fffbeb;border-color:#fcd34d;color:#78350f}.gc-am-res ul{margin:6px 0 0;padding-left:18px}.gc-am-res button{flex:none;min-height:40px;min-width:56px;color:#1f2937}'
