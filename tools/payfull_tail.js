@@ -79,8 +79,15 @@ function same(a, b){ a = low(a); b = low(b); if (!a || !b) return false; if (a =
 function pmOf(iv){ var p = job(iv.pid || iv.jobId), pm = s(p && p.pm); return pm && !same(typedBy(iv), pm) ? pm : ''; }
 function waits(iv){ return !dead(iv) && !noApproval() && !approved(iv); }
 function waitText(iv, short){ var i = info(iv), pm = pmOf(iv); if (!i.payDate) return 'not approved yet'; return 'needs ' + (pm ? (short ? 'your' : 'the PM\'s') : 'an admin\'s or the office\'s') + ' approval by ' + core.nice(i.approveBy) + ' to be paid ' + core.nice(i.payDate); }
+/* one line for a waiting bill: "needs the PM's approval by Thursday Jan 7 to be paid Friday Jan 8" (for the project manager himself: "needs your approval ...") */
+function byId(id){ id = s(id); return invs().filter(function(v){ return v && s(v.id) === id; })[0] || null; }
+function meName(){ return s(localStorage.getItem('grayco_user')); }
+function mine(iv){ return !!iv && same(pmOf(iv), meName()); }
+function why(id){ var iv = byId(id); return iv && waits(iv) && byRule(iv) && CAL ? waitText(iv, mine(iv)) : ''; }
+function mineFirst(id){ var iv = byId(id); if (!iv || !waits(iv) || !CAL || !mine(iv)) return false; var n = core.paydays(CAL, today(), 0, 0)[0], d = dateOf(iv); return !!n && !!d && d <= n.payDate; }
+function todo(rows){ var l = arr(rows).map(function(a){ return byId(a.invId || a.id); }).filter(function(iv){ return iv && waits(iv) && byRule(iv); }).map(function(iv){ return info(iv); }).filter(function(i){ return i.payDate; }).sort(function(a, b){ return a.payDate < b.payDate ? -1 : 1; })[0]; return l ? 'Approve by ' + core.nice(l.approveBy) + ' to pay ' + core.nice(l.payDate) + '. No check is cut until you approve.' : ''; }
 function stale(iv){ if (!CAL || low(iv.type) !== 'sub' || dead(iv) || !byRule(iv)) return false; var i = info(iv); return !!i.payDate && (s(iv.payDate).slice(0, 10) !== i.payDate || s(iv.payDateRule) !== i.rule); }
-W._gcSubPay = { ready: function(){ return !!CAL; }, cal: function(){ return CAL; }, load: load, core: core, info: info, dateFor: dateFor, dateOf: dateOf, byRule: byRule, late: late, pmOf: pmOf, waits: waits, waitText: waitText, stale: stale, apprDay: apprDay, recvOf: recvOf, today: today, dead: dead, qRow: qRow,
+W._gcSubPay = { ready: function(){ return !!CAL; }, cal: function(){ return CAL; }, load: load, core: core, info: info, dateFor: dateFor, dateOf: dateOf, byRule: byRule, late: late, pmOf: pmOf, waits: waits, waitText: waitText, stale: stale, apprDay: apprDay, recvOf: recvOf, today: today, dead: dead, qRow: qRow, why: why, mineFirst: mineFirst, todo: todo, byId: byId,
   paydays: function(day, back, fwd){ return CAL ? core.paydays(CAL, s(day).slice(0, 10) || today(), back, fwd) : []; }, SENTENCE: core && core.SENTENCE, state: function(){ return { ready: !!CAL, from: SRC, calendar: CAL && CAL.sc.anchor, next: CAL ? core.paydays(CAL, today(), 0, 2) : [] }; } };
 load().catch(function(){});
 /*@@STAGE2@@*/

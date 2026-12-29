@@ -205,6 +205,14 @@ rep("It skips the Wednesday cut-off and goes on the next Friday pay list", "It s
 rep("invoices in by Wednesday are paid that Friday; Thursday–Sunday invoices the Friday after. GrayCo may mark", SL + ". GrayCo may mark")
 rep("deadline every Wednesday, pay day every Friday. A bill in by Wednesday is paid that Friday; one in Thursday through Sunday is paid the following Friday.", "in by Wednesday, approved by Thursday, paid on payroll Friday. " + S)
 rep("A bill in by Wednesday is paid that Friday. One in Thursday through Sunday is paid the following Friday.", S)
+
+# ══ 2. the project manager's own list: what waits for his yes comes first, with its Thursday (in the app only) ══
+rep("if (r.src === 'sub' || kind === 'sub_invoice') return { t: 1, why: 'Sub pay list closes Wednesday' };", "if (r.src === 'sub' || kind === 'sub_invoice') return { t: 1, why: window._gcSubPay && window._gcSubPay.why(r.id) || 'Approve by Thursday of a payroll week to pay that Friday' };   /* patch PAYFULL */")
+rep("  dec.sort(function(a, b){ return (a.t - b.t) || ((b.c || 0) - (a.c || 0)) || (a.i - b.i); });\n  return dec.map(function(d){ return d.r; });", "  var SPR = window._gcSubPay; dec.forEach(function(d){ d.f = SPR && d.r && d.r.src === 'sub' && SPR.mineFirst(d.r.id) ? 0 : 1; });   /* patch PAYFULL: a project manager's sub bills for the coming payday */\n  dec.sort(function(a, b){ return (a.f - b.f) || (a.t - b.t) || ((b.c || 0) - (a.c || 0)) || (a.i - b.i); });\n  return dec.map(function(d){ return d.r; });")
+rep("      return [j, a.kickedBackToPm ? '↩ sent back by '", "      return [(W._gcSubPay && W._gcSubPay.why(id)) || '', j, a.kickedBackToPm ? '↩ sent back by '")
+rep("""title:_mySubs.length+' sub invoice(s) need your approval', sub:'No check is cut until you approve. You have 1 week.', priority:1,""", """title:_mySubs.length+' sub invoice(s) need your approval', sub:(window._gcSubPay&&window._gcSubPay.todo(_mySubs))||'No check is cut until you approve.', priority:isAdmin?1:0,""")
+rep("""<div style="color:#64748b;font-size:11px;margin:6px 0 10px;">'+daysLeft+' day(s) left to approve</div>'""", """<div style="color:#64748b;font-size:11px;margin:6px 0 10px;" data-sa-by>'+((window._gcSubPay&&window._gcSubPay.why(a.invId))||(daysLeft+' day(s) left to approve'))+'</div>'""")
+rep("  if (key === 'week') { if (!W._crm) return false; week(); return true; }", "  if (key === 'subs') { if (!W._crm || !W._gcOpenSubApprovals) return false; W._gcOpenSubApprovals(); return true; }   /* patch PAYFULL: the sub bills that wait for you */\n  if (key === 'week') { if (!W._crm) return false; week(); return true; }")
 #@@STAGE2@@
 
 i = t.rindex('</script>') + len('</script>'); i = t.index('\n', i) + 1 if '\n' in t[i:] else i

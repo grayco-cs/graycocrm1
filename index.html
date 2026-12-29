@@ -47051,7 +47051,7 @@ async function checkAlerts(){
     var _myName2=(user&&user.name)||'';
     var _mySubs=_saPending.filter(function(a){return isAdmin || a.pmName===_myName2;});
     if(_mySubs.length){
-      alerts.push({ type:'sub_approval', icon:'\uD83D\uDD27', title:_mySubs.length+' sub invoice(s) need your approval', sub:'No check is cut until you approve. You have 1 week.', priority:1, tab:'invoices', _openSubApprovals:true });
+      alerts.push({ type:'sub_approval', icon:'\uD83D\uDD27', title:_mySubs.length+' sub invoice(s) need your approval', sub:(window._gcSubPay&&window._gcSubPay.todo(_mySubs))||'No check is cut until you approve.', priority:isAdmin?1:0, tab:'invoices', _openSubApprovals:true });
     }
     // 1-week nudge: sub invoices the PM hasn't acted on -> alert office/owner
     if(isAdmin){
@@ -85102,7 +85102,7 @@ W._gcPartPaid = now;
           '<div style="display:flex;justify-content:space-between;align-items:baseline;"><span style="color:#fff;font-weight:800;font-size:17px;">'+money(a.amt)+'</span>'+(a.matched?'<span style="color:#22c55e;font-size:11px;">\u2713 matched</span>':'<span style="color:#f59e0b;font-size:11px;">\u26A0 check match</span>')+'</div>'+
           '<div style="color:#cbd5e1;font-size:13px;margin:4px 0;">'+(a.sub||'Sub')+' \u2014 '+(job?job.name:'?')+'</div>'+
           (a.desc?('<div style="color:#94a3b8;font-size:12px;">'+a.desc+'</div>'):'')+
-          '<div style="color:#64748b;font-size:11px;margin:6px 0 10px;">'+daysLeft+' day(s) left to approve</div>'+
+          '<div style="color:#64748b;font-size:11px;margin:6px 0 10px;" data-sa-by>'+((window._gcSubPay&&window._gcSubPay.why(a.invId))||(daysLeft+' day(s) left to approve'))+'</div>'+
           '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;"><button class="_saApprove" style="padding:12px;border-radius:9px;border:none;background:#16a34a;color:#fff;font-weight:800;font-size:14px;cursor:pointer;">\u2713 Approve</button><button class="_saDeny" style="padding:12px;border-radius:9px;border:1px solid #7f1d1d;background:transparent;color:#fca5a5;font-weight:700;font-size:14px;cursor:pointer;">\u2715 Deny</button></div>'+
         '</div>';
       });
@@ -188806,7 +188806,7 @@ function rowSub(a, mine, now){
   return { key: 'sub:' + id, id: id, src: 'sub', kind: 'sub_invoice', kindL: 'Sub invoice', icon: '🔧', title: 'Sub invoice — ' + (unEnt(a.sub || a.subName || a.vendor) || 'Sub') + (a.desc ? ' · ' + unEnt(a.desc).slice(0, 60) : ''),   /* INVJOB: unEnt */
     pid: s(a.pid), job: jobLine(p, a.jobName), pm: s(a.pmName) || s(p && p.pm), step: 'pm', waits: 'PM ' + ((s(a.pmName) || s(p && p.pm)) ? (s(a.pmName) || s(p && p.pm)) + ' ' : '') + 'or the office',   /* patch APOFFICE */ since: t, clock: '', amount: num(a.amt || a.amount), mine: mine,
     escalated: false, chain: (function(){ var v = null; try { v = W._gcJobMatchUI ? W._gcJobMatchUI.state(a) : null; } catch (e) {} var j = !v ? '' : v.state === 'conflict' && v.unset ? '❓ Pick the job — ' + v.why : v.state === 'none' && v.was ? '❓ Pick the job' + (v.noJobAt ? ' — No job at ' + v.noJobAt + ': pick a job or create one' : '') + ' · the CRM had guessed ' + s(v.was.line || v.was.name) + ' — taken off' : v.state === 'conflict' ? '⚠ Job doesn\'t match the invoice ' + (/PO/.test(v.label) ? 'PO' : 'address') + ' — pick the job (' + v.why + ')' : v.state === 'none' ? '❓ Needs a job' + (v.noJobAt ? ' — No job at ' + v.noJobAt + ': pick a job or create one' : v.found ? ' (' + v.found + ')' : '') : v.label;   /* patch JOBMATCH */
-      return [j, a.kickedBackToPm ? '↩ sent back by ' + s(a.deniedBy) : '', (function(){ try { return W._gcSubInvJob ? W._gcSubInvJob.note(a) : ''; } catch (e) { return ''; } })()].filter(Boolean).join(' · '); })(),   /* patch SUBINVJOB */
+      return [(W._gcSubPay && W._gcSubPay.why(id)) || '', j, a.kickedBackToPm ? '↩ sent back by ' + s(a.deniedBy) : '', (function(){ try { return W._gcSubInvJob ? W._gcSubInvJob.note(a) : ''; } catch (e) { return ''; } })()].filter(Boolean).join(' · '); })(),   /* patch SUBINVJOB */
     approve: (mine || adminLike()) && !(W._gcJobMatchUI && W._gcJobMatchUI.block(id)) ? { l: '✅ Approve', mode: (typeof W._gcSubPayBlocked === 'function' && W._gcSubPayBlocked(id)) ? undefined : 'defer', f: function(){ return call('_gcPmDecideSub', id, true, ''); } } : null, jobPick: s(a.pid) && !(W._gcJobMatchUI && W._gcJobMatchUI.block(id)) ? '' : 'sub',   /* patch PAYFAST: a stopped one opens the pay-check window at once */
     open: { l: 'Open / Edit', f: function(){ panelAt('[data-sub="' + cssq(id) + '"]'); } }, edit: { l: '✏️ Open sub invoice', form: 'sub' },
     doc: { l: '📄 Sub invoice', f: function(){ if (!call('_gcViewSubPDF', id, s(a.pid))) panelAt('[data-sub="' + cssq(id) + '"]'); } } };
@@ -222076,7 +222076,7 @@ function tierOf(r){
   if (urg === 'soon' && kind !== 'portal_publish') return { t: 1, why: 'Needs a look soon' };
   if (due && due - now <= 3 * DAY) return { t: 1, why: 'Due ' + day(due) };
   if (kind === 'portal_publish') return { t: 1, why: (window._gcSubSignLabel && window._gcSubSignLabel(x)) ? 'Goes in a sub’s portal to sign' : 'Goes in the customer’s portal' };   /* patch SUBSIGN */
-  if (r.src === 'sub' || kind === 'sub_invoice') return { t: 1, why: 'Sub pay list closes Wednesday' };
+  if (r.src === 'sub' || kind === 'sub_invoice') return { t: 1, why: window._gcSubPay && window._gcSubPay.why(r.id) || 'Approve by Thursday of a payroll week to pay that Friday' };   /* patch PAYFULL */
   if (r.src === 'inv' || kind === 'invoice_signoff') return { t: 1, why: 'Invoice for the customer' };
   if (kind === 'bid_review') return { t: 1, why: 'Bid with no PDF — not counted until you decide' };   /* patch BIDPDF2 */
   if (kind === 'dup_review') return { t: 2, why: 'Records check' };   /* patch APPROFFICE */
@@ -222085,7 +222085,8 @@ function tierOf(r){
 }
 function sortRows(l){
   var dec = arr(l).map(function(r, i){ var t = tierOf(r); return { r: r, t: t.t, c: createdOf(r, rawFor(r)), i: i }; });
-  dec.sort(function(a, b){ return (a.t - b.t) || ((b.c || 0) - (a.c || 0)) || (a.i - b.i); });
+  var SPR = window._gcSubPay; dec.forEach(function(d){ d.f = SPR && d.r && d.r.src === 'sub' && SPR.mineFirst(d.r.id) ? 0 : 1; });   /* patch PAYFULL: a project manager's sub bills for the coming payday */
+  dec.sort(function(a, b){ return (a.f - b.f) || (a.t - b.t) || ((b.c || 0) - (a.c || 0)) || (a.i - b.i); });
   return dec.map(function(d){ return d.r; });
 }
 function sortItems(l){ return sortRows(arr(l).map(function(x){ return { src: 'queue', id: x.id, kind: x.kind, title: x.title, escalated: x.escalated, __raw: x, __item: x }; })).map(function(r){ return r.__item; }); }
@@ -283138,6 +283139,7 @@ function flash(key){ var n = 0; (function find(){ var el = D.querySelector('.apx
 var KIND_OPEN = { sub: '_gcOpenSubApprovals', inv: '_gcOpenInvoiceApprovals', exp: '_gcOpenExpenseApprovals' };
 function go(key){
   key = s(key); if (!key) return false;
+  if (key === 'subs') { if (!W._crm || !W._gcOpenSubApprovals) return false; W._gcOpenSubApprovals(); return true; }   /* patch PAYFULL: the sub bills that wait for you */
   if (key === 'week') { if (!W._crm) return false; week(); return true; }
   if (key === 'mine') { if (!W._crm || !(W._gcAPX || W._gcOpenPmApprovals)) return false; openList(); return true; }
   var m = /^ap2:(.+)$/.exec(key);
@@ -356624,8 +356626,15 @@ function same(a, b){ a = low(a); b = low(b); if (!a || !b) return false; if (a =
 function pmOf(iv){ var p = job(iv.pid || iv.jobId), pm = s(p && p.pm); return pm && !same(typedBy(iv), pm) ? pm : ''; }
 function waits(iv){ return !dead(iv) && !noApproval() && !approved(iv); }
 function waitText(iv, short){ var i = info(iv), pm = pmOf(iv); if (!i.payDate) return 'not approved yet'; return 'needs ' + (pm ? (short ? 'your' : 'the PM\'s') : 'an admin\'s or the office\'s') + ' approval by ' + core.nice(i.approveBy) + ' to be paid ' + core.nice(i.payDate); }
+/* one line for a waiting bill: "needs the PM's approval by Thursday Jan 7 to be paid Friday Jan 8" (for the project manager himself: "needs your approval ...") */
+function byId(id){ id = s(id); return invs().filter(function(v){ return v && s(v.id) === id; })[0] || null; }
+function meName(){ return s(localStorage.getItem('grayco_user')); }
+function mine(iv){ return !!iv && same(pmOf(iv), meName()); }
+function why(id){ var iv = byId(id); return iv && waits(iv) && byRule(iv) && CAL ? waitText(iv, mine(iv)) : ''; }
+function mineFirst(id){ var iv = byId(id); if (!iv || !waits(iv) || !CAL || !mine(iv)) return false; var n = core.paydays(CAL, today(), 0, 0)[0], d = dateOf(iv); return !!n && !!d && d <= n.payDate; }
+function todo(rows){ var l = arr(rows).map(function(a){ return byId(a.invId || a.id); }).filter(function(iv){ return iv && waits(iv) && byRule(iv); }).map(function(iv){ return info(iv); }).filter(function(i){ return i.payDate; }).sort(function(a, b){ return a.payDate < b.payDate ? -1 : 1; })[0]; return l ? 'Approve by ' + core.nice(l.approveBy) + ' to pay ' + core.nice(l.payDate) + '. No check is cut until you approve.' : ''; }
 function stale(iv){ if (!CAL || low(iv.type) !== 'sub' || dead(iv) || !byRule(iv)) return false; var i = info(iv); return !!i.payDate && (s(iv.payDate).slice(0, 10) !== i.payDate || s(iv.payDateRule) !== i.rule); }
-W._gcSubPay = { ready: function(){ return !!CAL; }, cal: function(){ return CAL; }, load: load, core: core, info: info, dateFor: dateFor, dateOf: dateOf, byRule: byRule, late: late, pmOf: pmOf, waits: waits, waitText: waitText, stale: stale, apprDay: apprDay, recvOf: recvOf, today: today, dead: dead, qRow: qRow,
+W._gcSubPay = { ready: function(){ return !!CAL; }, cal: function(){ return CAL; }, load: load, core: core, info: info, dateFor: dateFor, dateOf: dateOf, byRule: byRule, late: late, pmOf: pmOf, waits: waits, waitText: waitText, stale: stale, apprDay: apprDay, recvOf: recvOf, today: today, dead: dead, qRow: qRow, why: why, mineFirst: mineFirst, todo: todo, byId: byId,
   paydays: function(day, back, fwd){ return CAL ? core.paydays(CAL, s(day).slice(0, 10) || today(), back, fwd) : []; }, SENTENCE: core && core.SENTENCE, state: function(){ return { ready: !!CAL, from: SRC, calendar: CAL && CAL.sc.anchor, next: CAL ? core.paydays(CAL, today(), 0, 2) : [] }; } };
 load().catch(function(){});
 /*@@STAGE2@@*/

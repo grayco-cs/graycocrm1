@@ -49,5 +49,27 @@ await part(1, async () => {
   const html = fs.readFileSync(R + '/index.html', 'utf8') + fs.readFileSync(R + '/portal-app.js', 'utf8') + fs.readFileSync(R + '/bid.html', 'utf8');
   const old = html.match(/(paid the Friday of the following week|paid the next week.{0,3}s Friday|payment issued Friday|se pagan el viernes de la semana siguiente)/g); ok(!old, 'no page still tells the old pay rule', old);
 });
+await part(2, async () => {
+  /* the project manager's one notice on the approval day (made-up people) */
+  const Q = require(LIB + 'subpayday.js'), users = [{ name: 'Pat Sample', email: 'pat@example.test', role: 'pm' }, { name: 'Lee Sample', email: 'lee@example.test', role: 'pm' }, { name: 'Ada Sample', email: 'ada@example.test', role: 'admin' }];
+  const projects = [{ id: 'J1', name: 'Sample job', pm: 'Pat Sample' }, { id: 'J2', name: 'Other job', pm: 'Lee Sample' }, { id: 'J3', name: 'No PM job', pm: '' }], iv = (id, sub, o) => Object.assign({ id, type: 'sub', sub, pid: 'J1', amt: 4321.5, status: 'received', recvDate: '2027-01-05' }, o);
+  const run = async (when, invs, st = {}, away = {}) => { const bells = st.bells = st.bells || {}, push = []; Object.assign(Q.D, { base: () => 'https://crm.test', away: async () => away, core: () => ({ kvRead: async () => ({ payrollSettings: st.set === undefined ? SET : st.set, gc_checkrun_settings: null, gc_sub_approvals: invs.map(v => ({ id: 'A' + v.id, invId: v.id, pid: v.pid, sub: v.sub, amt: v.amt, status: v.q || 'pending_pm', pmName: 'Pat Sample' })) }), crmData: async () => ({ projects, users, invs }) }),
+    bell: async (e, o) => { const k = e[0] + o.key; if (bells[k]) return { added: [] }; bells[k] = o; return { added: e }; }, push: async (e, p) => { push.push([e, p]); return { sent: 1 }; } }); const r = await Q.run({ now: Date.parse(when) }); return { r, push, bells }; };
+  const L = [iv('B1', 'Sample Tile'), iv('B2', 'Sample Roofing'), iv('B3', 'Sample Paint', { pid: 'J3' }), iv('B4', 'Sample Drywall', { recvDate: '2027-01-07' }), iv('B5', 'Sample Floors', { enteredBy: 'Pat Sample' }), iv('B6', 'Sample Fence', { status: 'void' })], st = {};
+  ok(!(await run('2027-01-07T12:30:00Z', L, st)).push.length, 'Thursday 6:30 AM: nothing yet');
+  const a = await run('2027-01-07T13:05:00Z', L, st); ok(a.push.length === 1 && a.push[0][0].join() === 'pat@example.test', 'Thursday 7:05 AM: one notice, to the job\'s own project manager', a.push);
+  const p = (a.push[0] || [])[1] || {}; ok(/2 sub bills wait/.test(p.title) && /Sample Tile, Sample Roofing/.test(p.body) && /Friday Jan 8/.test(p.body) && !/Paint|Drywall|Floors|Fence/.test(p.body), 'it names the subs whose bills he can still approve for this Friday, and only those', p);
+  ok(!/\$|4,?321/.test(JSON.stringify(p)), 'no amount on the lock screen'); ok(/#apx=subs$/.test(p.url), 'a tap opens those bills', p.url);
+  ok(!(await run('2027-01-07T13:10:00Z', L, st)).push.length, 'five minutes later: not a second time');
+  ok(!(await run('2027-01-07T13:05:00Z', [iv('B9', 'X', { status: 'approved', q: 'pm_approved' })], {})).push.length, 'nothing waits: nothing is sent');
+  ok(!(await run('2027-01-14T13:05:00Z', L, {})).push.length && !(await run('2027-01-06T13:05:00Z', L, {})).push.length, 'no notice on a Thursday without payroll, or on another day');
+  const h = await run('2026-12-23T13:05:00Z', [iv('H1', 'Sample Tile', { recvDate: '2026-12-22' })], {}); ok(h.push.length === 1 && /Thursday Dec 24/.test(h.push[0][1].body), 'Christmas week: the notice comes on Wednesday Dec 23', h.push);
+  const two = await run('2027-01-07T13:05:00Z', [iv('B1', 'Sample Tile'), iv('C1', 'Sample Stone', { pid: 'J2' })], {}); ok(two.push.length === 2 && /Sample Tile/.test(two.push.find(x => x[0][0][0] === 'p')[1].body) && !/Stone/.test(two.push.find(x => x[0][0][0] === 'p')[1].body), 'two project managers: each his own bills only', two.push);
+  const aw = await run('2027-01-07T13:05:00Z', L, {}, { 'pat@example.test': {} }); ok(!aw.push.length && Object.keys(aw.bells).length === 1, 'on Away: it waits in his bell, nobody else gets it');
+  ok(!/sms|sendText|sendMail|twilio/i.test(fs.readFileSync(LIB + 'subpayday.js', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')), 'no text and no e-mail in it');
+  /* his own list in the app */
+  const w = pg({ day: '2027-01-05', store: { grayco_user: 'Pat Sample' }, projects, users, invoices: L }); await tick();
+  ok(w._gcSubPay.mineFirst('B1') === true && w._gcSubPay.mineFirst('B4') === false && w._gcSubPay.mineFirst('B5') === false, 'his bills for this payday come first'); ok(w._gcSubPay.why('B1') === 'needs your approval by Thursday Jan 7 to be paid Friday Jan 8', 'with the Thursday', w._gcSubPay.why('B1'));
+});
 /*@@NEXT@@*/
 T.end();
