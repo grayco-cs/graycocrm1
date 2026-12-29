@@ -32,8 +32,14 @@ function repeatsAppr(g){
   if (!g || g.children) return false; var ms = arr(g.members).length ? g.members : [g];
   return ms.every(function(m){ var a = m.rec && apprOf(m.rec); if (!a) return false; var x = apprItem(a).x; return !!x && !decided(x); });
 }
-/* ✕ Remove: off the list, kept in the archive, Undo. It never approves, sends or publishes anything. */
-function rmLabel(it){ return it && (it.personal || it.vis === 'who') ? 'Remove from my list' : 'Remove from the list, for everyone'; }
+/* Clear and Delete (owner 12/28: "clear, open and delete", "clear means come back in 24 hours"). Clear: gone now, back 24 hours later by itself if it
+   is still not done, only for the person who pressed it (gc_todo_meta, "clr|<person>|<item>" = { until }: phone and computer alike; looked at when the
+   list is drawn, no timer). Delete: off the list for good for everybody it is for, kept in the archive. Both have Undo; neither approves, sends or publishes. */
+function clrKey(k){ return 'clr|' + myKey() + '|' + k; }
+function clearedTo(k){ var m = metaGet(clrKey(k)), u = m && s(m.until); return u && Date.parse(u) > Date.now() ? u : ''; }
+function backAt(u){ var d = new Date(u), y = ymd(d), t0 = today(); return (y === t0 ? 'today' : y === addDays(t0, 1) ? 'tomorrow' : d.toLocaleDateString('en-US', { weekday: 'long' })) + ' at ' + d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); }
+function many(it){ return arr(it && it.children).length > 2 ? ' all' : ''; }
+function rmLabel(it){ return it && (it.personal || it.vis === 'who') ? 'Delete: off the list for good (kept in the archive)' : 'Delete: off the list for good, for everyone it is for (kept in the archive)'; }
 /* rows of one kind (never the ones a person wrote): the same saved kind / paper / generated thing */
 function kindKey(it){
   if (!it || it.children) return ''; var t = it.rec, m;
@@ -45,13 +51,24 @@ function kindKey(it){
   return it.src + ':' + s(it.thing).split('|')[0].split(':')[0];
 }
 function alike(it){ var k = kindKey(it); return k ? arr(noAppr(state()).items).filter(function(g){ return kindKey(g) === k; }) : []; }
+function likeThis(l, attr, word, f){   /* after one of a kind: the rest of that kind in one tap */
+  var t = D.getElementById('gc-td2-toast'); if (!t || l.length < 2) return;
+  var b = D.createElement('button'); b.type = 'button'; b.setAttribute(attr, '1'); b.textContent = word + ' all ' + l.length + ' like this'; b.onclick = function(){ t.remove(); f(l); }; t.insertBefore(b, t.lastChild);
+}
+function others(l){ return l.length === 1 ? alike(l[0]).filter(function(g){ return g.key !== l[0].key; }) : []; }
+function flat(l){ var o = []; arr(l).forEach(function(g){ if (g.children) o = o.concat(g.children); else o.push(g); }); return o; }
+function nOf(l){ return l.length > 1 ? ' ' + l.length + ' to-dos' : ': ' + l[0].title.slice(0, 50); }
 function removeRows(l){
   l = arr(l); if (!l.length || vasRefuse()) return;
-  var more = l.length === 1 ? alike(l[0]).filter(function(g){ return g.key !== l[0].key; }) : [];
-  l.forEach(function(g){ notNeeded(g, true); }); paint(true);
-  toast('✕ Removed' + (l.length > 1 ? ' ' + l.length + ' rows' : ': ' + l[0].title.slice(0, 50)) + ' (kept in the archive)', function(){ l.forEach(function(g){ notNeeded(g, false); }); paint(true); });
-  var t = D.getElementById('gc-td2-toast');
-  if (t && more.length >= 2) { var b = D.createElement('button'); b.type = 'button'; b.setAttribute('data-rmall', '1'); b.textContent = 'Remove all ' + more.length + ' like this'; b.onclick = function(){ t.remove(); removeRows(more); }; t.insertBefore(b, t.lastChild); }
+  var more = others(l), all = flat(l); all.forEach(function(g){ notNeeded(g, true); }); paint(true);
+  toast('Deleted' + nOf(all), function(){ all.forEach(function(g){ notNeeded(g, false); }); paint(true); });
+  likeThis(more, 'data-rmall', 'Delete', removeRows);
+}
+function clearRows(l){
+  l = arr(l); if (!l.length || vasRefuse()) return;
+  var more = others(l), all = flat(l), u = new Date(Date.now() + 864e5).toISOString(); all.forEach(function(g){ metaSet(clrKey(g.key), { until: u }); }); paint(true);
+  toast('Back ' + backAt(u) + nOf(all), function(){ all.forEach(function(g){ metaSet(clrKey(g.key), { until: '' }); }); paint(true); });
+  likeThis(more, 'data-clrall', 'Clear', clearRows);
 }
 function onPhone(){ try { return !!(W._gcField && W._gcField.phone && W._gcField.phone() && W._gcField.eligible && W._gcField.eligible()); } catch (e) { return false; } }
 function openAppr(id){
@@ -198,7 +215,7 @@ function panel(it, root, tg, rem){
     + '<div class="bd"></div>'
     + '<div class="bs">' + (main ? '<button type="button" class="main" data-p="main">' + esc(main) + '</button>' : '') + (tg.html && tg.f ? '<button type="button" data-p="main2">' + esc(tg.l) + '</button>' : '')
     + (it.act2 && it.act2.f && !d ? '<button type="button" data-p="act2">' + esc(it.act2.l) + '</button>' : '')
-    + '<button type="button" ' + (tg.gone ? 'class="main" ' : '') + 'data-p="done" title="Done, take it off the list">Mark done</button><button type="button" data-p="snz">Snooze</button><button type="button" data-p="give">Give it to</button><button type="button" data-p="na" title="' + esc(rmLabel(it)) + '">✕ Remove</button>' + (!rem && !d && alike(it).length > 2 ? '<button type="button" data-p="rmall">Remove all ' + alike(it).length + ' like this</button>' : '') + '</div><div class="fo"></div></div>';
+    + '<button type="button" ' + (tg.gone ? 'class="main" ' : '') + 'data-p="done" title="Done, take it off the list">Mark done</button><button type="button" data-p="snz">Snooze</button><button type="button" data-p="give">Give it to</button><button type="button" data-p="clr" title="Clear: comes back in 24 hours">Clear</button><button type="button" data-p="na" title="' + esc(rmLabel(it)) + '">Delete</button>' + (!rem && !d && alike(it).length > 2 ? '<button type="button" data-p="rmall">Delete all ' + alike(it).length + ' like this</button>' : '') + '</div><div class="fo"></div></div>';
   o.innerHTML = h; D.body.appendChild(o);
   var bd = o.querySelector('.bd'), fo = o.querySelector('.fo');
   function poll(){ if (!o.isConnected || !tg.msg) return; var m = tg.msg(); if (m && m !== seen) { seen = m; if (m.bad || !m.t) bd.innerHTML = tg.html(); else { closePanel(); toast(m.t); dirty = true; paint(true); return; } } later(poll, 400); }
@@ -224,6 +241,7 @@ function panel(it, root, tg, rem){
     if (a === 'job') { closePanel(); closeHostOverlay(root); later(function(){ run(actJob(pid).f); }, 30); return; }
     if (a === 'done') { closePanel(); if (rem) rem.forEach(function(y){ if (!y.merged) storeDone(y.store.n, y.store.id, true); }); complete(it, true); return; }
     if (a === 'na') { closePanel(); removeRows([it]); return; }
+    if (a === 'clr') { closePanel(); clearRows([it]); return; }
     if (a === 'rmall') { var al = alike(it); closePanel(); removeRows(al); return; }
     if (a === 'snz' || a === 'give') { var same = fo.__a === a; fo.__a = same ? '' : a; fo.innerHTML = same ? '' : a === 'snz' ? snzHtml() : giveHtml(it); try { fo.scrollIntoView({ block: 'nearest' }); } catch (x) {} return; }
     if (a === 'snzv') { closePanel(); snooze(it, b.getAttribute('data-v')); return; }
@@ -268,7 +286,8 @@ function signBody(it, tg, bd, o){
     }
   };
 }
-CSS += '.td2-rm{flex:0 0 auto;border:0;background:none;color:#64748b;border-radius:8px;min-width:34px;min-height:34px;padding:4px 7px;font:600 12.5px Inter,-apple-system,Arial,sans-serif;cursor:pointer;white-space:nowrap}.td2-rm:hover{background:#fee2e2;color:#991b1b}.td2.compact .td2-rm{min-width:40px;min-height:44px;padding:0;font-size:16px}.td2.compact .td2-rm span{display:none}.td2.compact .td2-mo{min-height:44px}'
+CSS += '.td2-rm,.td2-cl{flex:0 0 auto;border:1px solid #cbd5e1;background:#fff;color:#334155;border-radius:8px;min-height:32px;padding:5px 10px;font:700 12.5px Inter,-apple-system,Arial,sans-serif;cursor:pointer;white-space:nowrap}.td2-rm{color:#b91c1c}.td2-rm:hover{background:#fee2e2}.td2-cl:hover{background:#f1f5f9}'
+ + '.td2.compact .td2-row[data-k]:not(.snz){flex-wrap:wrap}.td2.compact .td2-row[data-k]:not(.snz)>.td2-tt{flex:1 1 calc(100% - 90px)}.td2.compact .td2-row[data-k]>.td2-due{order:2;flex:1 1 40px;min-width:0;max-width:none;text-align:left;margin-left:28px}.td2.compact .td2-row[data-k]:not(.snz)>.td2-act{order:3;margin-left:auto}.td2.compact .td2-row[data-k]>.td2-cl{order:4}.td2.compact .td2-row[data-k]>.td2-rm{order:5}.td2.compact .td2-row[data-k]>.td2-mo{order:6;min-width:36px}.td2.compact .td2-row[data-k]>.td2-act,.td2.compact .td2-cl,.td2.compact .td2-rm,.td2.compact .td2-mo{min-height:44px}'
  + '.td2 .td2-row[data-k]{cursor:pointer}@media (hover:hover){.td2 .td2-row[data-k]:hover{background:#f8fafc}}.td2-row.full .td2-tt{white-space:normal!important;overflow:visible;display:block!important}.td2-act.lt{background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe}'
  + '#gc-td2-panel{position:fixed;inset:0;z-index:2147482400;background:rgba(15,23,42,.35);display:flex;align-items:flex-start;justify-content:center;padding:max(6vh,16px) 12px 16px;overflow:auto;font:14.5px/1.45 Inter,-apple-system,Segoe UI,Arial,sans-serif;color:#0f172a;text-align:left}'
  + '#gc-td2-panel *{box-sizing:border-box}#gc-td2-panel .p{background:#fff;border-radius:14px;width:100%;max-width:600px;padding:16px 18px;box-shadow:0 18px 50px rgba(15,23,42,.28)}'
