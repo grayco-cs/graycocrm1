@@ -270,7 +270,7 @@ function flush(why){
         if (r.changed) {
           var fit = /^inv(s|oices)$/.test(k) && W.GCOneSrc && W.GCOneSrc.inv && W.GCOneSrc.inv.payFit, sentPay = {}; if (fit) { C.pending(OB, k).forEach(function(e){ if (e.f && s(e.f.status).toLowerCase() === 'paid' && e.f.payHistory) sentPay[s(e.id)] = 1; }); r.list = r.list.map(function(x){ return x && sentPay[s(x.id)] ? fit(x, true) : x; }); }   /* patch PAYFIT: paid here, corrected to more elsewhere */
           var ok1 = await idbSet(k, r.list);
-          if (ok1) { try { if (W._gcApplySync) W._gcApplySync(k, r.list); } catch (e) {} }
+          if (ok1) { try { var tk = W._gcTypedKeep; if (W._gcApplySync) W._gcApplySync(k, tk && tk.drop ? tk.drop(k, r.list) : r.list); } catch (e) {} }   /* patch FROMOFFICE: the copy of this device was read before the office's newest came in: without what a coworker took off since */
         }
         try { if (W.__gcFG && W.__gcFG.dirty) W.__gcFG.dirty[k] = Date.now(); } catch (e) {}   /* a person's change (it was typed here): the phone's field guard lets it go */
       }
