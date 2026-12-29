@@ -14,9 +14,9 @@ const PDF = 'data:application/pdf;base64,' + Buffer.from('%PDF-1.4\n1 0 obj<</Ty
 const PAPER = n => '<!doctype html><html><head><title>Sample</title></head><body><h1>Sample paper ' + n + '</h1><p>' + 'Words of the proposal that was sent. '.repeat(12) + '</p></body></html>', GONE = 'sb:crm-files/' + 'ab'.repeat(32) + '.pdf', REAL = 'sb:crm-files/' + crypto.createHash('sha256').update(Buffer.from(PDF.split(',')[1], 'base64')).digest('hex') + '.pdf';
 /* kind: [record, papers, what a person must see: doc = the paper, ask = one sentence and a button] */
 const K = {
-  lines: [{ lines: L(6), totalCharge: 1500, totalCost: 1200, pid: 'J1' }, [], 'doc'],
+  lines: [{ lines: L(6), totalCharge: 1500, totalCost: 1200, pid: 'PRJ1' }, [], 'doc'],
   empty: [{ lines: [], status: 'Bidding' }, [], 'ask'],
-  emptyjob: [{ status: 'Bidding', pid: 'J2' }, [], 'ask'],
+  emptyjob: [{ status: 'Bidding', pid: 'PRJ2' }, [], 'ask'],
   fromlead: [{ status: 'Bidding', leadId: 'LD1', source: 'lead', lines: [] }, [], 'ask'],
   onecopy: [{ lines: L(3), totalCharge: 750, status: 'Submitted' }, [{ content: PAPER('one'), type: 'html', name: 'Sample.html' }], 'doc'],
   copies: [{ lines: L(3), totalCharge: 750, status: 'Submitted' }, [{ content: PAPER('a'), type: 'html', name: 'A.html' }, { content: PAPER('b'), type: 'html', name: 'B.html' }], 'pick'],
@@ -27,7 +27,7 @@ const K = {
   pdfcopy: [{ lines: L(3), totalCharge: 750, status: 'Submitted' }, [{ data: PDF, name: 'Sample.pdf', mime: 'application/pdf' }], 'pdf'],
   badcopy: [{ lines: L(3), totalCharge: 750, status: 'Submitted' }, [{ data: 'data:application/pdf;base64,', name: 'Sample.pdf' }], 'any'],
   sentgone: [{ lines: L(3), totalCharge: 750, status: 'Submitted', sentPdfs: [{ id: 'v1', ref: GONE, status: 'sent', via: 'crm-email', sentAt: at(3), sentTo: 'pat@example.test', version: 1 }] }, [], 'any'],
-  signed: [{ lines: L(3), totalCharge: 750, status: 'Signed', signedAt: at(2), customerSigned: true, pid: 'J3' }, [], 'any'],
+  signed: [{ lines: L(3), totalCharge: 750, status: 'Signed', signedAt: at(2), customerSigned: true, pid: 'PRJ3' }, [], 'any'],
   signedgone: [{ lines: L(3), totalCharge: 750, status: 'Signed', signedAt: at(2), customerSigned: true, signedDocRef: GONE }, [], 'any'],
   notmeas: [{ lines: [], status: 'Bidding', fromPlan: 'PL1', pbWait: [{ name: 'Drywall' }, { name: 'Paint' }] }, [], 'ask'],
   somemeas: [{ lines: L(2), totalCharge: 500, fromPlan: 'PL1', pbWait: [{ name: 'Drywall' }] }, [], 'ask'],
@@ -42,17 +42,17 @@ const K = {
   kept: [{ lines: L(3), totalCharge: 750, proposalHtml: PAPER('kept'), proposalAt: at(4) }, [], 'doc'],
   webcopy: [{ lines: L(3), totalCharge: 750, status: 'Submitted' }, [{ url: 'https://files.example.test/sample.pdf', name: 'Sample.pdf' }], 'any'],
   leadscope: [{ lines: [], status: 'Bidding', scope: { overview: 'Sample words about the work that came with the lead.' } }, [], 'doc'],
-  realsent: [{ lines: L(3), totalCharge: 750, status: 'Submitted', pid: 'J2', sentPdfs: [{ id: 'v9', ref: REAL, status: 'sent', via: 'crm-email', sentAt: at(3), sentTo: 'pat@example.test', version: 1 }] }, [], 'pdf'],
+  realsent: [{ lines: L(3), totalCharge: 750, status: 'Submitted', pid: 'PRJ2', sentPdfs: [{ id: 'v9', ref: REAL, status: 'sent', via: 'crm-email', sentAt: at(3), sentTo: 'pat@example.test', version: 1 }] }, [], 'pdf'],
   realsigned: [{ lines: L(3), totalCharge: 750, status: 'Signed', signedAt: at(30), customerSigned: true, signedDocRef: REAL }, [], 'pdf'],
-  uplreal: [{ source: 'upload', sourceRef: REAL, sourceType: 'application/pdf', sourceName: 'Uploaded.pdf', lines: [], totalCharge: 2200, pid: 'J2' }, [], 'pdf'],
-  filesigned: [{ lines: L(3), totalCharge: 750, pid: 'J1' }, [{ ref: REAL, cat: 'Contracts', name: 'Signed contract.pdf', type: 'application/pdf', signed: true, pid: 'J1' }], 'pdf'],
+  uplreal: [{ source: 'upload', sourceRef: REAL, sourceType: 'application/pdf', sourceName: 'Uploaded.pdf', lines: [], totalCharge: 2200, pid: 'PRJ2' }, [], 'pdf'],
+  filesigned: [{ lines: L(3), totalCharge: 750, pid: 'PRJ1' }, [{ ref: REAL, cat: 'Contracts', name: 'Signed contract.pdf', type: 'application/pdf', signed: true, pid: 'PRJ1' }], 'pdf'],
 };
 const EST = Object.keys(K).map((k, i) => Object.assign({ id: 'E_' + k, name: 'Sample ' + k, client: 'Pat Sample', address: (10 + i) + ' Demo St, Memphis, TN 38103', status: 'Draft', createdAt: at(9), firstSavedAt: at(9), savedAt: at(5), updatedAt: at(5), estimator: 'Demo Person' }, K[k][0]));
 const DOCS = [].concat(...Object.keys(K).map(k => K[k][1].map((d, i) => Object.assign({ id: 'D_' + k + i, estimateId: 'E_' + k, cat: 'Estimates', savedAt: at(4 - i), confirmed: true }, d))));
 function seed(email, role) {
   H.resetCloud(); const me = { id: 'u2', name: 'Demo Person', email, role, title: role, active: true };
   H.cset('users', role === 'Admin' ? [Object.assign(me, { payType: 'owner' })] : [{ id: 'u1', name: 'Demo Owner', email: 'other@example.test', role: 'Admin', payType: 'owner', active: true }, me]);
-  H.cset('projects', ['J1', 'J2', 'J3'].map((id, i) => ({ id, name: 'Demo Job ' + (i + 1), client: 'Pat Sample', pm: 'Demo Person', estimator: 'Demo Person', address: (i + 1) + ' Demo Ave, Memphis, TN 38103', status: i === 2 ? 'signed' : 'bidding', contract: i === 2 ? 750 : 0, type: 'Remodel', createdAt: at(20), updatedAt: at(5) })));
+  H.cset('projects', ['PRJ1', 'PRJ2', 'PRJ3'].map((id, i) => ({ id, name: 'Demo Job ' + (i + 1), client: 'Pat Sample', pm: 'Demo Person', estimator: 'Demo Person', address: (i + 1) + ' Demo Ave, Memphis, TN 38103', status: i === 2 ? 'signed' : 'bidding', contract: i === 2 ? 750 : 0, type: 'Remodel', autoPO: 'T88' + i, created: at(20).slice(0, 10), createdAt: at(20), savedAt: at(5), updatedAt: at(5) })));
   H.cset('estimates', EST); H.cset('projectDocs', DOCS); H.cset('gc_pb_plans', [{ id: 'PLX', name: 'Plan', data: { levels: [] } }]);
 }
 async function start(id, role, o) {
@@ -190,7 +190,7 @@ try {
   }
   if (PART.includes('phone')) {
     const c = await start('u-pm', 'Estimator', { mobile: true, init: PRN + `(() => { try { Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' }); } catch (e) {} })()` }); await ready(c); await store(c); await sleep(4000);
-    for (const [k, j] of [['lines', 'J1'], ['emptyjob', 'J2'], ['signed', 'J3'], ['filesigned', 'J1']]) { await clear(c); await c.ev(p => { const o = document.getElementById('gc-jobest'); if (o) o.remove(); window._gcJobEst.open(p); }, j); await sleep(800); const v = await press(c, `#gc-jobest [data-je="orig"][data-id="E_${k}"]`); ok(good(K[k][2], v), `phone, the job's estimates, ${k}`, v); { const b = await back(c); ok(backOk(b), `phone, the job's estimates, ${k}: Back is there`, b); } await shot(c, 'phone_' + k); }
+    for (const [k, j] of [['lines', 'PRJ1'], ['emptyjob', 'PRJ2'], ['signed', 'PRJ3'], ['filesigned', 'PRJ1']]) { await clear(c); await c.ev(p => { const o = document.getElementById('gc-jobest'); if (o) o.remove(); window._gcJobEst.open(p); }, j); await sleep(800); const v = await press(c, `#gc-jobest [data-je="orig"][data-id="E_${k}"]`); ok(good(K[k][2], v), `phone, the job's estimates, ${k}`, v); { const b = await back(c); ok(backOk(b), `phone, the job's estimates, ${k}: Back is there`, b); } await shot(c, 'phone_' + k); }
     await clear(c); await c.ev(() => { const o = document.getElementById('gc-jobest'); if (o) o.remove(); window._setView('estbuilder'); }); await sleep(3500);
     if (await c.ev(() => !!document.querySelector('#gc-est3-chips [data-f="all"]'))) { await toList(c); for (const k of ['lines', 'empty', 'drive', 'somemeas', 'sentgone']) { await clear(c); const v = await press(c, `#gc-est3-rows [data-ac="pdf"][data-id="E_${k}"]`); ok(good(K[k][2], v), `phone, the list, ${k}`, v); if (k !== 'somemeas') { const b = await back(c); ok(backOk(b), `phone, the list, ${k}: Back is there`, b); } await shot(c, 'phone_list_' + k); } } else console.log('  (the Estimates list is not on this phone)');
     ok(!(c.errs || []).length, 'phone: no page errors', (c.errs || []).slice(0, 3)); await c.close();
