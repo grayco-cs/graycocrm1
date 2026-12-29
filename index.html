@@ -361819,6 +361819,27 @@ var MEM = {};
 function last(k){ var m = MEM[k]; return m && Date.now() - m.at < SIT ? m.v : ''; }
 function keep(k, v){ if (past(v) && v !== today()) MEM[k] = { v: v, at: Date.now() }; else if (v) delete MEM[k]; }
 
+/* ── the year of the job (owner 12/29: a job still active counts in the current year; what is put in for a job that was over before this year counts
+   in the year it was over). seat(p) = the day a new entry starts on, '' = today. A customer's payment keeps its real day, except on a job marked
+   "Old job, just adding it in". ── */
+var OVER = /^\s*(complete|completed|closed|closed out|done|finished|paid in full|cancel|lost|archived)/i;
+function over(p){ return !!p && (OVER.test(s(p.status)) || !!s(p.closedAt)); }
+function seat(p, kind){
+  var y = today().slice(0, 4); if (y < '2027' || !over(p) || ((kind === 'pay' || kind === 'paid') && !marked(p))) return '';
+  var d = dayOf(p.completionDate) || dayOf(p.completedAt) || dayOf(p.closedAt) || (past(dayOf(p.endDate))); if (d) return d.slice(0, 4) < y ? d : '';
+  var c = dayOf(p.created) || dayOf(p.createdAt); return marked(p) || (c && c.slice(0, 4) < y) ? (y - 1) + '-12-31' : '';
+}
+function jobs(){ return arr((W._crm || {}).projects); }
+/* the job a date box is about: the job picked on the same form, else the job page it stands on */
+function jobOf(el){
+  var L = jobs(), by = {}; L.forEach(function(p){ if (p && p.id) by[s(p.id)] = p; });
+  for (var n = el.parentElement, i = 0; n && n !== D.body && i < 10; n = n.parentElement, i++) {
+    var q = n.querySelectorAll('select,input[type="hidden"]'); if (q.length > 40) break;
+    for (var j = 0; j < q.length; j++) { if (by[s(q[j].value)]) return by[s(q[j].value)]; if (/job|pid|proj/i.test(q[j].id) && q[j].tagName === 'SELECT') return null; }
+  }
+  return by[s(W._gcOpenPid)] || null;
+}
+
 /* ── date boxes: [selector, form, is it a new entry] ── */
 var isNew = { exc: function(){ return !s((D.getElementById('gc-exc-eid') || {}).value); }, ie: function(el){ return !!el.getAttribute('data-yb-new'); }, yes: function(){ return true; }, no: function(){ return false; } };
 var BOX = [['[data-yb-paid]', 'paid', isNew.yes], ['#gc-pi-date', 'inv', isNew.yes], ['#_ie_date', 'inv', isNew.ie], ['#gc-exc-f-date', 'cost', isNew.exc], ['#_leDate', 'cost', isNew.yes], ['#gc-pf-date', 'cost', isNew.yes],
@@ -361843,10 +361864,19 @@ function light(el){
   for (var p = el.parentElement; p; p = p.parentElement) { var m = /rgba?\((\d+), ?(\d+), ?(\d+)(?:, ?([\d.]+))?/.exec(getComputedStyle(p).backgroundColor); if (m && (m[4] == null || +m[4] > 0.5)) return (+m[1] * 3 + +m[2] * 6 + +m[3]) / 10 > 128; if (m && m[4] !== '0' && +m[4] > 0) return false; }
   return true;
 }
+/* the day a new entry starts on: the last day typed for this same job, else the job's own rule; with no job known, the last day typed on this form */
+function startOn(el, k){
+  var p = jobOf(el); if (!p || k === 'small') return last(k);
+  return last(k + '|' + p.id) || seat(p, k);
+}
+function begin(el){
+  var f = info(el); if (!f || !f.fresh || !f.k || el.__ybHand || !(el.value === today() || el.__ybAuto === el.value)) return;
+  var v = startOn(el, f.k) || (el.__ybAuto ? today() : ''); if (v && v !== el.value) { el.__ybAuto = v; put(el, v); }
+}
 function scan(){
   Array.prototype.forEach.call(D.querySelectorAll('.gc-yb-h'), function(h){ if (!h.__in || !h.__in.isConnected) h.remove(); });
   Array.prototype.forEach.call(D.querySelectorAll(ALL), function(el){
-    if (!el.__yb) { el.__yb = 1; var f = info(el), v = f && f.fresh && f.k ? last(f.k) : ''; if (v && el.value === today() && v !== el.value) { MEM[f.k].at = Date.now(); put(el, v); } }
+    if (!el.__yb) { el.__yb = 1; begin(el); }
     hint(el);
   });
 }
@@ -361854,8 +361884,9 @@ var due = 0;
 function soon(){ [60, 350, 1200].forEach(function(ms){ later(function(){ if (ms === 60) due = 0; try { scan(); } catch (e) {} }, ms); }); }
 D.addEventListener('click', function(){ if (!due) { due = 1; soon(); } }, true);
 ['input', 'change'].forEach(function(t){ D.addEventListener(t, function(e){
-  var el = e.target; if (!el || el.type !== 'date' || !el.matches || !el.matches(ALL)) return;
-  el.__yb = 1; hint(el); if (t === 'change' || !el.__ybSet) { var f = info(el); if (f && f.k && !el.__ybSet && (f.fresh || f.k === 'paid')) keep(f.k, el.value); }
+  var el = e.target; if (el && el.tagName === 'SELECT' && t === 'change') later(function(){ Array.prototype.forEach.call(D.querySelectorAll(ALL), function(b){ if (b.__yb) { begin(b); hint(b); } }); }, 30);
+  if (!el || el.type !== 'date' || !el.matches || !el.matches(ALL)) return;
+  el.__yb = 1; hint(el); if (t === 'change' || !el.__ybSet) { var f = info(el); if (f && f.k && !el.__ybSet && (f.fresh || f.k === 'paid')) { el.__ybHand = 1; keep(f.k, el.value); var p = jobOf(el); if (p) { if (el.value === today()) MEM[f.k + '|' + p.id] = { v: el.value, at: Date.now() }; else keep(f.k + '|' + p.id, el.value); } } }
 }, true); });
 
 /* ── "Paid on" ── */
@@ -361910,6 +361941,7 @@ function fields(e, z, set, Row, inp){
 }
 /* the year a job is listed under: its own earliest day, else the day it was added */
 function jobYear(p){
+  var q = seat(p, 'cost'), c0 = dayOf(p && p.createdAt) || dayOf(p && p.created); if (q && c0 >= '2027-01-01') { var w = own(p); return w && w.d < q ? w.d.slice(0, 4) : q.slice(0, 4); }   /* an old job put in now is listed in its own year */
   var c = dayOf(p && p.created) || dayOf(p && p.createdAt), o = p && ['contractSignedOn', 'contractSignedAt', 'soldAt', 'startDate', 'completionDate'].map(function(k){ return dayOf(p[k]); }).filter(Boolean).sort()[0] || '';
   var d = o && (!c || o < c) ? o : c || o; return (d || '2025-01-01').slice(0, 4);
 }
@@ -361953,7 +361985,7 @@ function subPaid(year, only){
   return out;
 }
 
-W._gcYB = { NEW: NEW, dayOf: dayOf, today: today, past: past, last: last, scan: scan, paidOn: paidOn, paidBox: paidBox, paidStart: paidStart, paidReact: paidReact, own: own, marked: marked, why: why, words: words, mark: mark,
+W._gcYB = { NEW: NEW, seat: seat, over: over, jobOf: jobOf, dayOf: dayOf, today: today, past: past, last: last, scan: scan, paidOn: paidOn, paidBox: paidBox, paidStart: paidStart, paidReact: paidReact, own: own, marked: marked, why: why, words: words, mark: mark,
   line: line, fields: fields, jobYear: jobYear, doneDay: doneDay, moved: moved, carry: carry, paidAt: paidAt, paidShow: paidShow, yearFor: yearFor, subPaid: subPaid };
 })();
 </script>
