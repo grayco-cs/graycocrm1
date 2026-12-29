@@ -4,7 +4,7 @@
 // the portal function is answered here (the server side is test_SUBSIGN_fn.mjs on the real portal.js).
 //   1. the card reads "✅ Put in Example Concrete LLC’s portal" and its sentence says never the customer's
 //   2. tapping it sends Jose's sub id (subPick) — the toast says it is in his portal, not the customer's
-//   3. a sub paper with no name (WH-347) → the CRM's own picker of the job's subs (no alert / confirm / prompt); the pick is sent
+//   3. a sub paper with no name (prevailing wage form) → the CRM's own picker of the job's subs (no alert / confirm / prompt); the pick is sent
 //   4. a customer paper keeps "✅ Approve — put in portal" and sends no sub
 //   5. no dialogs, no page errors; 2x screenshots of the card (desktop + phone)
 import path from 'path'; import fs from 'fs'; import { pathToFileURL } from 'url';
@@ -18,7 +18,7 @@ const ago = d => new Date(Date.now() - d * 864e5).toISOString();
 const OWNER = 'owner.subsign@grayco-cs.com';
 ACCOUNTS[OWNER] = { id: 'u-ssown', name: 'Demo Owner SS', role: 'admin' };
 const pdf = name => 'data:application/pdf;base64,' + Buffer.from(`%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF ${name}`).toString('base64');
-const T_JOSE = 'FOR JOSE TO SIGN - Q&A Certified Payroll.pdf', T_WH = 'WH-347 Week 2.pdf', T_CUST = 'Change order #3 — Fence (signed).pdf';
+const T_JOSE = 'FOR JOSE TO SIGN - Q&A Certified Payroll.pdf', T_WH = 'Prevailing wage form Week 2.pdf', T_CUST = 'Change order #3 — Fence (signed).pdf';
 const SUBS = [{ id: 'SUBJ', name: 'Example Concrete LLC', contact: 'Jose Example', email: 'jose@example-concrete.test', trade: 'Concrete' }, { id: 'SUBO', name: 'Other Paint Co', contact: 'Olive Other', email: 'olive@otherpaint.test', trade: 'Paint' }];
 function item(id, title, refId){
   return { id, kind: 'portal_publish', status: 'waiting', step: 'admin', steps: ['admin'], pm: 'Demo Owner SS', jobId: 'P1', jobName: 'Demo Clinic Job', to: '', channel: 'portal', title: '📄 Put in the customer portal — Document: ' + title,
@@ -89,8 +89,8 @@ try {
   const t1 = await toastText();
   ok(t1.some(x => /In Example Concrete LLC’s portal to sign — not the customer’s/.test(x)), 'the toast: "In Example Concrete LLC’s portal to sign — not the customer’s"', t1);
 
-  console.log('3. a sub paper with no name (WH-347) → pick the sub');
-  ok(await showCard(KW), 'the WH-347 card is listed');
+  console.log('3. a sub paper with no name (prevailing wage form) → pick the sub');
+  ok(await showCard(KW), 'the prevailing wage card is listed');
   const c3 = await card(KW);
   ok(c3 && c3.btns.includes('✅ Put in a sub’s portal'), 'its button reads "✅ Put in a sub’s portal"', c3 && c3.btns);
   await openConf(KW); await yesBtn(KW).click();

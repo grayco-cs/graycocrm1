@@ -919,6 +919,11 @@ function gateAllows(G, p, key, rec, pending, info){
     if (SGC().routed(rec) && !(es && es.cust === true)) return false;
     if (es && es.st === 'approved') return true;
     if (G.gf[s(p.id)] && G.gf[s(p.id)][key]) return true;
+    if (SGC().isPayroll(rec)) {   /* patch PAYROLLWALL: certified payroll makes no customer card; it shows only when a person ticks it for the customer on the paper itself (the box an upload starts with is not that) */
+      const up = s(rec.uploadedAt || rec.savedAt || rec.uploaded), lv = s(rec.portalLiveAt);
+      if (staffLiveDoc(key, rec) && (/^(portal-editor|portal-card)$/.test(s(rec.source)) || (lv && up && lv !== up)) && !(es && lv < s(es.decidedAt || es.at))) return true;
+      if (SGC().signedPaper(rec)) return false;
+    }
     if (es || historyJob(p) || historyRec(rec)) return false;
     if (pending && info) pending.push(Object.assign({ key: key }, info));
     return false;
@@ -957,10 +962,40 @@ function offerSkip(p, rows, data){
   const of = rows.map(function(r){ return by[s(r.refId)] || { name: r.title }; }), off = rows.filter(function(r, i){ return offerOpen(p, of[i]); });
   return off.length < rows.length ? off.map(function(r){ return r.key; }) : rows.filter(function(r, i){ return DRAFT_WORD.test(paperWords(of[i])); }).map(function(r){ return r.key; });
 }
+/* patch PAYROLLWALL (owner 12/28): a paper nobody has to decide about — GrayCo's own certified payroll, one that is signed already — makes no
+   card; nor does a sub's paper that came in a ZIP without one certain sub to sign it. It stays on the job, in the CRM only. */
+async function withSubs(data){ if (arr(data && data.subs).length) return data; try { const ex = await kvRead(['subs', 'vendors']); return Object.assign({}, data, { subs: ex.subs, vendors: ex.vendors }); } catch (e) { return data; } }
+function noCard(data, p, id){
+  const d = arr(data.projectDocs).find(function(x){ return x && s(x.id) === s(id); }); if (!d) return '';
+  let c = null; try { c = SGC().classify(d, p, data); } catch (e) { return ''; }
+  if (c.keep) return c.why === 'own' ? 'GrayCo’s own certified payroll never goes in a sub’s portal' : 'Signed already: nobody has to sign it';
+  if (c.sub && s(d.source) === 'zip-import' && (!c.match || SGC().signedPaper(d))) return 'From a ZIP: it stays on the job';
+  return '';
+}
+/* the cards of such papers that wait already: closed (archived with the reason), nothing published; a card with other papers on it keeps those */
+async function gateClose(data){
+  const cur = await kvListRead(AQ_KEY); if (!cur || !cur.list.some(function(x){ return x && x.kind === 'portal_publish' && x.status === 'waiting' && !x.archived; })) return { closed: 0 };
+  data = await withSubs(data); const at = new Date().toISOString(), why = {};
+  const whyOf = function(k, x){ if (k.slice(0, 2) !== 'd:') return ''; if (why[k] === undefined) { const id = k.slice(2), d = arr(data.projectDocs).find(function(y){ return y && s(y.id) === id; }), p = findProject(data, (d && pidOf(d)) || s(x.jobId || x.pid)) || {}; why[k] = d ? (p.id != null ? noCard(data, p, id) : '') : noCard({ projectDocs: [{ id: id, name: s(x.title) }], subs: data.subs, vendors: data.vendors }, p, id); } return why[k]; };
+  const r = await kvListUpdate(AQ_KEY, function(l){
+    const keys = []; let cards = 0;
+    l.forEach(function(x){ const m = x && x.meta || {}; if (!x || x.kind !== 'portal_publish' || x.status !== 'waiting' || x.archived || !m.gateKey) return;
+      const ks = Array.isArray(m.gateKeys) && m.gateKeys.length ? m.gateKeys.map(s) : [s(m.gateKey)], off = ks.filter(function(k){ return whyOf(k, x); }); if (!off.length) return;
+      off.forEach(function(k){ keys.push(k); }); x.updatedAt = at;
+      if (off.length === ks.length) { cards++; x.status = 'recorded'; x.archived = true; x.archivedAt = at; x.closedBy = 'GrayCo'; x.closedWhy = whyOf(off[0], x); x.note = x.closedWhy + '. It stays on the job; nothing was put in a portal.'; return; }
+      const left = ks.filter(function(k){ return off.indexOf(k) < 0; }); x.meta = Object.assign({}, m, { gateKey: left[0], gateKeys: left, rows: arr(m.rows).filter(function(q){ return left.indexOf(s(q.key)) > -1; }), refId: left[0].slice(2), gateSkip: strs(m.gateSkip).filter(function(k){ return left.indexOf(k) > -1; }) });
+      x.title = '📄 Put in the customer portal — ' + left.length + (left.length === 1 ? ' document' : ' documents') + ' on ' + clip(s(x.jobName) || 'the job', 60); x.log = arr(x.log).concat([{ at: at, by: 'GrayCo', what: off.length + ' taken off this card: ' + whyOf(off[0], x) }]).slice(-30); });
+    return keys.length ? { list: l, check: function(){ return true; }, result: { keys: keys, cards: cards } } : null;
+  });
+  const out = r && r.ok && r.result && r.result.keys ? r.result : null; if (!out) return { closed: 0 };
+  await kvListUpdate(GATE_KEY, function(l){ let n = 0; l.forEach(function(y){ if (y && y.st === 'pending' && out.keys.indexOf(s(y.id)) > -1) { y.st = 'recorded'; y.by = 'GrayCo'; y.decidedAt = at; y.why = clip(why[s(y.id)], 120); n++; } }); return n ? { list: l, check: function(){ return true; } } : null; });
+  GATE_AT = 0; return { closed: out.cards, papers: out.keys.length };
+}
 /* a new thing → "pending" on the gate + one approval for the job's PM (idempotent by key) */
 async function gateQueue(data, p, pending){
   if (!pending || !pending.length) return 0;
   const now = new Date().toISOString(), pid = s(p.id);
+  if (pending.some(function(x){ return x.type === 'd'; })) { data = await withSubs(data); pending = pending.filter(function(x){ return !(x.type === 'd' && noCard(data, p, x.refId)); }); if (!pending.length) return 0; }   /* patch PAYROLLWALL */
   const add = pending.filter(function(x, i, a){ return a.findIndex(function(y){ return y.key === x.key; }) === i; }).slice(0, 25);
   const r = await kvListUpdate(GATE_KEY, function(l){
     const have = {}; l.forEach(function(x){ if (x && x.id) have[s(x.id)] = 1; });
@@ -1040,6 +1075,9 @@ async function gateSet(key, st, me, why, extra){
 async function gateOnApproved(item, now){
   const m = item.meta || {}, key = s(m.gateKey);
   if (!key) return { ok: false, error: 'This approval has no portal item.' };
+  const pay = await payKeep(item); if (pay.length) { for (const k of pay) await gateSet(k, 'recorded', { by: 'GrayCo' }, 'certified payroll stays on the job');   /* patch PAYROLLWALL: an old card, approved: nothing is put in any portal */
+    const rest = (Array.isArray(m.gateKeys) ? m.gateKeys : []).map(s).filter(function(k){ return pay.indexOf(k) < 0; }); if (!rest.length) return { ok: true, posted: false, kept: true, pauseNote: 'It stays on the job in the CRM. It is not in any portal.' };
+    return gateOnApproved(Object.assign({}, item, { meta: Object.assign({}, m, { gateKey: rest[0], gateKeys: rest }) }), now); }
   if (Array.isArray(m.gateKeys) && m.gateKeys.length) {   /* patch DOCBATCH: the batch card — every file but the ones a person left out */
     const apB = (item.approvals || []).slice(-1)[0] || {}, skip = strs(m.gateSkip);
     let good = 0, inN = 0;
@@ -1077,6 +1115,12 @@ async function gateOnApproved(item, now){
 function SGC(){ return require('../../subsign-core.js'); }
 function SSG(){ return require('./_lib/subsign.js'); }
 function subStrong(rec){ try { return SGC().strong(rec); } catch (e) { return false; } }
+async function payKeep(item){   /* the certified payroll papers on a card that go nowhere */
+  const m = (item && item.meta) || {}, ks = (Array.isArray(m.gateKeys) && m.gateKeys.length ? m.gateKeys : [m.gateKey]).map(s).filter(function(k){ return k.slice(0, 2) === 'd:'; }); if (!ks.length) return [];
+  const data = await withSubs(await crmData(true));
+  return ks.filter(function(k){ const d = arr(data.projectDocs).find(function(x){ return x && s(x.id) === k.slice(2); }), rec = d || { name: s(item.title) }, p = d && findProject(data, pidOf(d) || s(item.jobId || item.pid));
+    try { return !!SGC().classify(rec, p || {}, data).keep; } catch (e) { return false; } });
+}
 async function subPaperPlan(item, data){
   const m = (item && item.meta) || {};
   if (s(m.type) !== 'd' || !s(m.refId)) return { sub: false };
@@ -1112,8 +1156,9 @@ async function gateScan(opts){
     gateCandidates(data, p).forEach(function(c){ gateAllows(G, p, c.key, c.rec, pending, c.info); });
     if (pending.length) { jobs++; queued += await gateQueue(data, p, pending); }
   }
+  let closed = null; try { closed = await gateClose(data); } catch (e) { closed = { closed: 0, error: String(e && e.message || e).slice(0, 120) }; }   /* patch PAYROLLWALL: before the merge, so they are never listed again */
   let merged = null; try { merged = await gateMerge(G); } catch (e) { merged = { ok: false, error: String(e && e.message || e).slice(0, 120) }; }   /* patch DOCBATCH */
-  return { ok: true, queued: queued, jobs: jobs, merged: merged && merged.merged || 0 };
+  return { ok: true, queued: queued, jobs: jobs, closed: closed && closed.closed || 0, merged: merged && merged.merged || 0 };
 }
 /* patch DOCBATCH: tidy — the per-file "Put in the customer portal" cards still open from the same job and the same hour → ONE card listing
    the files (the earliest card carries them); the others are archived (kept, never deleted) with mergedInto. Nothing is approved, nothing
@@ -3632,6 +3677,7 @@ async function approvalAction(body, who, see){   /* see (patch APPRSAFE) = the v
   /* patch SUBSIGN: a sub's paper — the sub it goes to (matched, or the person's pick); no match → the CRM's picker (nothing recorded yet) */
   let ssPick = '';
   if (s(it0.kind) === 'portal_publish') {
+    const pk = await payKeep(it0), all = strs((it0.meta || {}).gateKeys).length || 1; if (pk.length && pk.length >= all) { try { await gateClose(await crmData(true)); } catch (e) {} return { status: 409, out: { ok: false, kept: true, error: 'This certified payroll stays on the job in the CRM. It goes in no portal, so this card is closed.' } }; }   /* patch PAYROLLWALL */
     let pl = null; try { pl = await subPaperPlan(it0); } catch (e) { pl = null; }
     if (pl && pl.sub) {
       const pick = s(body.subPick), byKind = pl.c.why === 'kind' && !pl.c.named;

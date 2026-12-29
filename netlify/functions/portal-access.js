@@ -2278,10 +2278,13 @@ const SUBDOC_NO = /proposal|estimate|contract|invoice|insurance|\bclaim|carrier|
    one (it is archived in the CRM, off this portal) and is added beside a signed one ("— v2 (new)") — /docver-core.js, the CRM's same rule */
 function DVR(){ return require('../../docver-core.js'); }
 function SSG(){ return require('./_lib/subsign.js'); }   /* patch PORTALDOCS2 */
+/* patch PAYROLLWALL: a certified payroll shows only to the sub it is for; GrayCo's own to no sub, also when its folder says "Show in Sub Portal" */
+function payWall(d, p, sub, data){ const C = require('../../subsign-core.js'), y = C.payroll(d, p, data); if (!y) return false; return y.own || (y.signed && !y.sub) || (!!y.sub && s(y.sub.id) !== s(sub && sub.id)); }
 function subDocPick(data, p, sub){
   const pick = arr(data.projectDocs).filter(function(d){
     if (s(d.pid || d.projectId) !== s(p.id) || d.deleted === true || d.hideFromSubs === true || d.hideSubs === true || !refPath(d.ref)) return false;
     if (s(d.subOnly) && (!sub || s(sub.id) !== s(d.subOnly))) return false;   /* patch PORTALDOCS2: posted to ONE sub's portal (📄 Post a document) */
+    if (payWall(d, p, sub, data)) return false;   /* patch PAYROLLWALL */
     if (d.shareSubs === true) return true;
     const t = s(d.cat) + ' | ' + s(d.name) + ' | ' + s(d.kind);
     return SUBDOC_OK.test(t) && !SUBDOC_NO.test(t);
