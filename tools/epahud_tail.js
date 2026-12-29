@@ -404,6 +404,7 @@ function wanted(){
 function sweep(){
   try {
     if (!signedIn() || !projects().length) return 0;
+    if (W._gcTodoLess && !(W._gcDavis && W._gcDavis.on)) return 0;   /* patch TODOLESS: the Davis-Bacon file is not loaded yet (slow signal): not known which jobs are public work, so nothing is opened or closed now */
     var l = tasks(), now = nowIso(), ch = 0, want = wanted();
     Object.keys(want).forEach(function(id){ var w = want[id], cur = l.find(function(y){ return y && y.id === id; });
       if (cur && cur.archived) { if (!cur.notNeeded || cur.notNeeded.by !== 'CRM') return; cur.archived = false; cur.done = true; }   /* patch TODOLESS: a person removed it: it stays away; the CRM did and the job needs it now: back */

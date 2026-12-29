@@ -1,7 +1,7 @@
 // test_TODOOPEN_fn.mjs [index.html] — every kind of To-Do has something to open or the panel (tools/todoopen_block.js, no browser): for each id the CRM
 // and the server make, targetOf() gives a sure target, a named button, or nothing → then openItem shows the panel. No kind ends at "nothing".
 import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), html = fs.readFileSync(process.argv[2] || path.join(ROOT, 'index.html'), 'utf8');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), html = fs.readFileSync(/\.html$/.test(process.argv[2] || '') ? process.argv[2] : path.join(process.argv[2] || ROOT, 'index.html'), 'utf8');
 let bad = 0, n = 0; const ok = (m, c, i) => { n++; if (!c) bad++; console.log((c ? 'PASS ' : 'FAIL ') + m + (!c && i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); };
 const a = html.indexOf('/* ── __GC_PATCH_TODOOPEN__'), E = '/* ── /TODOOPEN ── */', B = a < 0 ? '' : html.slice(a, html.indexOf(E, a) + E.length);
 ok('the block is in the page, word for word tools/todoopen_block.js', !!B && fs.existsSync(path.join(ROOT, 'tools/todoopen_block.js')) && fs.readFileSync(path.join(ROOT, 'tools/todoopen_block.js'), 'utf8').trim() === B.trim());

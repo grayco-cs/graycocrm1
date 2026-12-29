@@ -27,6 +27,7 @@ function mustPaper(p, x){
   if (!x || rider(x)) return false;
   if (x.gate || x.hold || x.xr || x.la || x.ep || cited(x)) return true;
   if (s(x.doc) === 'gcb_contract') return false;   /* the "Upload the signed contract" row says it */
+  if (p && obj(obj(p.jobDocs).olderOn).on) return true;   /* an admin turned this job's papers back on by hand (↩ Turn them back on): he wants them */
   return publicJob(p);
 }
 /* what kind of job: 'co' (commercial / a company or public customer), 'home', '' = not known. No type and a company as the customer is
@@ -50,6 +51,8 @@ function fits(p, x){
   return true;
 }
 function isOver(p){ return !!p && (p.archived === true || p.deleted === true || /complete|closed|close.?out|finished|warrant|paid in full|lost|cancel|dead|archiv/i.test(s(p.status))); }
+/* the job's contract is signed (the CRM's own test: a signed proposal or estimate counts), so nothing is to upload */
+function signed(p){ try { var R = W._gcSetupReq; return !!(R && R.contractSigned && R.contractSigned(p).signed); } catch (e) { return false; } }
 function isActive(p){ return !!p && !isOver(p) && !/\bbid|lead|estimat|proposal|prospect|quote|pending/i.test(s(p.status).replace(/bid won/i, '')); }
 function paperId(t){ var m = /^EPAHUD_(ESC_)?(.+)$/.exec(s(t && t.id)); return m ? { esc: !!m[1], rest: m[2] } : null; }
 function paperOf(t, p){
@@ -74,7 +77,7 @@ function why(r, proj){
   }
   if (t && (/^(finish_photos|doc_unsorted|doc_needs_job)$/.test(s(t.kind)) || /^(FINISHPHOTO_|DOCU_|maint_offer_|checkup11_)/.test(id))) return 'sug';
   if (!t) for (var i = 0; i < OM.length; i++) if (OM[i][0].test(T)) return OM[i][1];
-  if (/^contract\|/.test(thing)) return isActive(p) || !p ? '' : 'over';
+  if (/^contract\|/.test(thing)) { if (p && signed(p)) return 'has'; return isActive(p) || !p ? '' : 'over'; }
   if (/^info\|/.test(thing) && !(/phone/i.test(T) && /e-?mail/i.test(T))) return 'sug';
   if (isOver(p) && /^(jobs|setup)$/.test(s(r.cat)) && !(t && /^(ENVDOCS_|JOBDOCS_ENV_|portal_|cust_|warranty48_|JOBDONE_)/.test(id)) && !/^(bill|ar|draft|final)\|/.test(thing)) return 'over';
   return '';
@@ -82,9 +85,11 @@ function why(r, proj){
 function on(k){ try { return !!(W._gcTodoExtras && W._gcTodoExtras.on(k)); } catch (e) { return false; } }
 /* what the list shows; "sug" ones come back for a person who turned them on, marked so they are not counted unless he asked for that too */
 function filter(raw, proj){
-  var yes = on('papers'), ring = on('papersme'), out = [], both = raw.some(function(r){ return r && r.rec && s(r.rec.id) === 'JOBCONTACT' && !r.rec.done; }), bill = raw.some(function(r){ return r && r.roll === 'submatch'; });
+  var yes = on('papers'), ring = on('papersme'), out = [], both = raw.some(function(r){ return r && r.rec && s(r.rec.id) === 'JOBCONTACT' && !r.rec.done; }), setup = {}, bill = raw.some(function(r){ return r && r.roll === 'submatch'; });
+  raw.forEach(function(r){ var t = r && r.rec; if (t && t.setupTo && !t.done && !t.archived && !t.deleted && /signed contract/i.test(s(t.label))) setup[s(t.pid)] = 1; });
   raw.forEach(function(r){
-    var w = why(r, proj); if (!w && bill && !r.rec && /^Sub invoice has no job\b/i.test(s(r.title))) w = 'twice';   /* "Which job is this bill for?" says it */
+    var w = why(r, proj); if (!w && /^contract\|/.test(s(r.thing)) && setup[s(r.thing).slice(9)]) w = 'twice';   /* "Finish job setup: … missing: signed contract" says it */
+    if (!w && bill && !r.rec && /^Sub invoice has no job\b/i.test(s(r.title))) w = 'twice';   /* "Which job is this bill for?" says it */
     if (!w && both && /^info\|/.test(s(r.thing))) w = 'twice';
     if (!w) { out.push(r); return; }
     if (w === 'sug' && yes) { r.sug = true; r.ring = ring; out.push(r); }

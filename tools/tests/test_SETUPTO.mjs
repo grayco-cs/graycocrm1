@@ -69,7 +69,9 @@ await signIn(P, PMA, 12000); await ready(P); await sleep(5000);
 await waitFor(P, () => /SETUPTO_PS1/.test(localStorage.getItem('gc_office_tasks') || ''), null, 80000);
 rows = await todoRows(P, 'Testcove Kitchen');
 ok('the PM\'s To-Do: "Finish job setup: Testcove Kitchen — missing: signed contract" with Open job', rows.length === 1 && /Finish job setup: Testcove Kitchen — missing: signed contract/.test(rows[0].t) && /Open job/.test(rows[0].act), { rows, t: byId('PS1'), p: await P.ev(() => (window._crm.projects.find(x => x.id === 'PS1') || {}).status), find: await P.ev(() => window._gcTD2.find('Finish').map(x => [x.title, x.visible])), ls: await P.ev(() => (localStorage.getItem('gc_office_tasks') || '').slice(0, 300)) });
-ok('…and the in-app notice card', /New To-Do from GrayCo/.test(await card(P)) && /Testcove Kitchen/.test(await card(P)), await card(P));
+/* owner 12/21 "no notifications right when I open the app": no card over the phone app (patches TYPECALM, LAUNCHQUIET). It counts on the To-Do instead. */
+ok('…no notice card over the phone app; it counts on his To-Do number', await card(P) === '' && await P.ev(() => document.documentElement.classList.contains('_fieldmode') && window._gcTD2.counts().todos >= 1), await card(P));
+ok('…one row says it: no second "Upload the signed contract" row for the same job', await P.ev(() => !window._gcTD2.state().items.some(x => x.pid === 'PS1' && /Upload the signed contract/.test(x.title))));
 await approve(P, 'PS3');
 const st = await P.ev(() => { const x = document.getElementById('gc-setupto-strip'); return x ? { t: x.innerText.replace(/\s+/g, ' '), open: !!x.querySelector('[data-sto-open]'), w: document.documentElement.scrollWidth <= window.innerWidth + 1 } : null; });
 ok('the PM approves his own job here → the inline strip "Job approved — finish setup: signed contract [Open job]"', st && /Job approved — finish setup: signed contract/.test(st.t) && st.open && /Open job/.test(st.t), st);

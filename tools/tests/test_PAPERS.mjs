@@ -9,6 +9,10 @@
 //   E. the admin on the desk: the older job's 📑 Paperwork lists the dropped papers as "Not needed (older job)" (kept, not deleted),
 //      the agreement as "Suggested by"; ↩ Turn them back on (admin) brings them back and is logged on the job; the To-Dos follow the
 //      same routing and an old "escalated" To-Do of a dropped paper is ticked off with the reason, not removed.
+// Owner 12/28 (patches TODOLESS / TODOCLEAR) changed what is asked: "important stuff only", "only the ones with davis bacon have all that paperwork",
+//   "just have the option to have the busy work but it's never required or notified unless they want it", "clear open and delete", "important todos
+//   get shown, routines don't". So: a normal job's papers are in nobody's Needs you or To-Do until that person turns his own switch on; public work
+//   (PUB1) keeps the whole chain PM → office → admins, one row per paper; Today is open, every other group is closed; Delete is on the row.
 // Usage: node test_PAPERS.mjs <dir with index.html>   (GC_HARNESS = the offline harness_N.mjs)
 import fs from 'fs'; import path from 'path'; import { pathToFileURL } from 'url';
 const HARNESS = process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_N.mjs';
@@ -37,7 +41,7 @@ function seed(){
   const projects = [
     { id: 'OLD1', name: 'Older Job One', client: 'Sample Customer A', address: '1 Demo St, Memphis, TN 38135', type: 'Residential Reno', status: 'Active', pm: 'Demo PM', created: '2026-09-08', startDate: '2026-10-01', contract: 9000, updatedAt: '2026-10-01T12:00:00.000Z' },
     { id: 'OLD2', name: 'Older Commercial', client: 'Sample Customer B', address: '2 Demo St, Memphis, TN 38135', type: 'Commercial TI', status: 'Active', pm: 'Other PM', created: '2026-03-17', startDate: '2026-08-01', contract: 50000, updatedAt: '2026-10-01T12:00:00.000Z' },
-    NEWJ('NEW1', 'Demo PM'), NEWJ('NEW2', 'Other PM')];
+    NEWJ('NEW1', 'Demo PM'), NEWJ('NEW2', 'Other PM'), Object.assign(NEWJ('PUB1', 'Other PM'), { client: 'City of Demoville', type: 'Commercial (Government / School)' })];
   for (let i = 0; i < 40; i++) projects.push({ id: 'OLDX' + i, name: 'Older Demo ' + i, client: 'Sample Customer ' + i, address: (100 + i) + ' Demo St, Memphis, TN 38135', type: i % 4 ? 'Residential Reno' : 'Commercial TI', status: i === 5 ? 'Completed' : 'Active', pm: 'Other PM', created: '2026-0' + (3 + (i % 6)) + '-1' + (i % 9), startDate: '2026-0' + (4 + (i % 6)) + '-0' + (1 + (i % 8)), contract: 1000 + i, updatedAt: '2026-10-01T12:00:00.000Z' });
   H.cset('projects', projects);
   H.cset('invs', [{ id: 'IV1', pid: 'OLD2', num: 'INV-1', amt: 1000, status: 'sent', type: 'client', date: '2026-09-01' }]);
@@ -71,7 +75,7 @@ const DAY = d => `window.__GC_PAPERS_TODAY__ = ${JSON.stringify(d)};`;
 const setDay = (A, d) => sev(A, x => { window.__GC_PAPERS_TODAY__ = x; try { window._gcEpaHud._reset(); window._gcEpaHud.fieldPaint(); } catch (e) {} }, d);
 const model = A => sev(A, () => window._gcPapers.fieldModel().map(z => ({ pid: z.p.id, k: z.x.k, date: z.d.date, esc: z.esc || '' })));
 const home = async A => { for (let i = 0; i < 40; i++) { const v = await sev(A, () => { const b = document.getElementById('gc-ep-field'); return b ? b.innerText : ''; }); if (v && /papers? to send/.test(v)) return v; await sleep(500); } return await sev(A, () => (document.getElementById('gc-ep-field') || {}).innerText || ''); };
-const ready = A => H.waitFor(A, () => window._gcPapers && window._gcEpaHud && window._gcJobDocs && (window._crm.projects || []).length >= 44, null, 60000);
+const ready = A => H.waitFor(A, () => window._gcPapers && window._gcEpaHud && window._gcJobDocs && window._gcDavis && window._gcDavis.on && window._gcEpaHudCore && (window._crm.projects || []).length >= 44, null, 60000);
 
 const OPEN = [];
 try {
@@ -81,17 +85,22 @@ try {
   ok(await H.signIn(pm, PM, 20000), 'PM signs in');
   ok(!!await ready(pm), 'the CRM is up with PAPERS, EPAHUD and JOBDOCS');
   const st0 = await sev(pm, () => window._gcPapers.state());
-  ok(st0.older === 42 && st0.jobs === 44, 'older jobs: the 42 made / started before 11/19 (the 2 new ones are not)', st0);
+  ok(st0.older === 42 && st0.jobs === 45, 'older jobs: the 42 made / started before 11/19 (the 3 new ones are not)', st0);
   const ob = await sev(pm, () => { const P = id => window._crm.projects.find(p => p.id === id); return { o1: window._gcPapers.older(P('OLD1')), n1: window._gcPapers.older(P('NEW1')) }; });
   ok(ob.o1 === true && ob.n1 === false, 'OLD1 (made 9/8) is older, NEW1 (made 11/20) is not', ob);
+  const mp0 = await model(pm);
+  ok(!mp0.length, 'as it comes: no suggested paper in his Needs you (owner 12/28: never required or notified unless they want it)', mp0);
+  await sev(pm, () => window._gcTodoExtras.setMine({ papers: true })); await setDay(pm, '2026-11-20');   /* his own switch: "Show suggested paperwork on To-Do" */
   const mp = await model(pm);
   const newK = mp.filter(z => z.pid === 'NEW1').map(z => z.k), oldK = mp.filter(z => z.pid === 'OLD1').map(z => z.k);
-  ok(['gcb_contract', 'gcb_scope', 'gcb_permit_auth', 'gcb_selections'].every(k => newK.includes(k)), 'the PM sees the new job\'s papers (agreement, scope, permit, selection sheet)', newK);
+  ok(['gcb_contract', 'gcb_scope', 'gcb_permit_auth', 'gcb_selections'].every(k => newK.includes(k)), 'his switch on: the PM sees the new job\'s papers (agreement, scope, permit, selection sheet)', newK);
   ok(oldK.length === 1 && oldK[0] === 'gcb_contract', 'the older job: only its basic (the construction agreement) — scope / permit / selections are off', oldK);
   ok(!mp.some(z => z.pid === 'NEW2' || z.pid === 'OLD2' || /^OLDX/.test(z.pid)), 'nobody else\'s job is in the PM\'s list', mp.filter(z => z.pid !== 'NEW1' && z.pid !== 'OLD1'));
   const fh = await home(pm);
   ok(/Needs you · 📑 \d+ papers? to send \(suggested\)/i.test(fh) && /Suggested by/.test(fh) && !/OVERDUE/.test(fh), 'GrayCo Field home: "Needs you · 📑 N papers to send (suggested)", "Suggested by …", never "OVERDUE"', fh.slice(0, 600));
   ok(!pm.errs.length, 'no page errors (PM)', pm.errs.slice(0, 5));
+  await sev(pm, () => window._gcTodoExtras.setMine({})); await setDay(pm, '2026-11-20'); const mp9 = await model(pm);
+  ok(!mp9.length, 'his switch off again: gone', mp9);
   await pm.close();
 
   console.log('C. the office on an iPhone');
@@ -102,9 +111,11 @@ try {
   const o1 = await model(of);
   ok(!o1.some(z => /^NEW/.test(z.pid)), '11/20 (1 business day after the date): the new jobs\' papers are still the PMs\' only', o1);
   await setDay(of, '2026-11-23');
+  await H.waitFor(of, () => window._gcPapers.fieldModel().length > 0, null, 15000);
   const o2 = await model(of);
-  const n2 = o2.filter(z => z.pid === 'NEW2');
-  ok(n2.length >= 4 && n2.every(z => z.esc === 'office'), '11/23 (2 business days, a weekend in between): the other PM\'s new-job papers reach the office', o2.slice(0, 8));
+  const n2 = o2.filter(z => z.pid === 'PUB1');
+  ok(!o1.some(z => z.pid === 'PUB1') && n2.length >= 3 && n2.every(z => z.esc === 'office'), '11/23 (2 business days, a weekend in between): the public (Davis-Bacon) job\'s papers reach the office', o2.slice(0, 8));
+  ok(!o2.some(z => /^NEW/.test(z.pid)), '…a normal job\'s suggested papers never do (owner 12/28)', o2.filter(z => /^NEW/.test(z.pid)));
   ok(o2.filter(z => /^OLD/.test(z.pid)).every(z => z.k === 'gcb_contract' || z.k === 'gcb_pay_app'), 'older jobs reach the office only with their basics', o2.filter(z => /^OLD/.test(z.pid)).slice(0, 6));
   const fo = await home(of);
   ok(/business days — office/.test(fo), 'the office\'s rows say why they are there ("not sent 2+ business days — office")', fo.slice(0, 500));
@@ -118,17 +129,18 @@ try {
   await ready(ad); await H.waitFor(ad, () => window.__GC_AUTH__ && window.__GC_AUTH__.isAdmin && window.__GC_AUTH__.isAdmin(), null, 20000);
   const a1 = await model(ad);
   const all = await ad.ev(() => { let n = 0; window._crm.projects.forEach(p => { n += window._gcEpaHud.toSend(p).length; }); return n; });
-  ok(a1.length === 0, '11/23: nothing is in the admin\'s Needs you yet (the PM has it, then the office) — 44 jobs, ' + all + ' papers still to send', a1);
+  ok(a1.length === 0, '11/23: nothing is in the admin\'s Needs you yet (the PM has it, then the office) — 45 jobs, ' + all + ' papers still to send', a1);
   await setDay(ad, '2026-11-26');
+  await H.waitFor(ad, () => window._gcPapers.fieldModel().length > 0, null, 15000);
   const a2 = await model(ad);
-  ok(a2.length > 0 && a2.length <= 10 && a2.every(z => /^NEW/.test(z.pid) && z.esc === 'admin'), '11/26 (5 business days): only the 2 new jobs\' unsent papers reach the admin — a handful (' + a2.length + ')', a2);
+  ok(a2.length > 0 && a2.length <= 10 && a2.every(z => z.pid === 'PUB1' && z.esc === 'admin'), '11/26 (5 business days): only the public job\'s unsent papers reach the admin — a handful (' + a2.length + ')', a2);
   ok(!a2.some(z => /^OLD/.test(z.pid)), 'no older job ever goes up to the admin', a2);
   const fa = await home(ad);
   ok(/Needs you · 📑 \d+ papers? to send \(suggested\)/i.test(fa) && !/OVERDUE/.test(fa) && /admins/.test(fa), 'the admin\'s Needs you: suggested papers, "— admins", no OVERDUE', fa.slice(0, 500));
   PAUSED = true; await ad.ev(() => window._gcPause.refresh()); await H.waitFor(ad, () => window._gcPause.state().paused, null, 8000);
   const a3 = await model(ad);
   ok(a3.length === 0, '⏸ data-entry mode: nothing escalates to the admin at all', a3);
-  const wq = await ad.ev(() => Object.entries(window._gcPapers.wanted()).filter(([k]) => /^EPAHUD_ESC_NEW2_/.test(k)).map(([k, w]) => w.label));
+  const wq = await ad.ev(() => Object.entries(window._gcPapers.wanted()).filter(([k]) => /^EPAHUD_ESC_PUB1_/.test(k)).map(([k, w]) => w.label));
   ok(wq.length && wq.every(l => /\(office\)$/.test(l)), '⏸ data-entry mode: the To-Do stays with the office (not "office + admins")', wq);
   PAUSED = false; await ad.ev(() => window._gcPause.refresh());
   ok(!ad.errs.length, 'no page errors (admin phone)', ad.errs.slice(0, 5));
@@ -142,14 +154,17 @@ try {
   /* the job's 📑 Paperwork card, as the desk job page paints it (window._gcJobDocs.html) */
   const card = id => sev(dk, x => { const p = window._crm.projects.find(q => q.id === x); const d = document.createElement('div'); d.className = 'gc-jd'; d.setAttribute('data-pid', x); d.id = 'pp-test-card'; d.innerHTML = window._gcJobDocs.html(p); const o = document.getElementById('pp-test-card'); if (o) o.remove(); document.body.appendChild(d); return d.innerText; }, id);
   const c1 = await card('OLD1');
-  const rowTxt = k => dk.ev(x => { const r = document.querySelector('#pp-test-card [data-jk="' + x + '"]'); return r ? r.innerText : null; }, k);
+  const rowTxt = k => dk.ev(x => { const r = document.querySelector('#pp-test-card [data-jk="' + x + '"]'); return r ? (r.innerText || r.textContent) : null; }, k);   /* a not-needed row sits in a closed fold: its words, not what is painted */
   const rs = { scope: await rowTxt('gcb_scope'), permit: await rowTxt('gcb_permit_auth'), sel: await rowTxt('gcb_selections'), contract: await rowTxt('gcb_contract') };
   ok(rs.scope && /Not needed \(older job\)/.test(rs.scope) && /Not needed \(older job\)/.test(rs.permit || '') && /Not needed \(older job\)/.test(rs.sel || '') && !/Undo/.test(rs.scope), 'the older job\'s 📑 Paperwork keeps scope / permit / selection sheet, marked "Not needed (older job)"', rs);
   ok(rs.contract && /Suggested (by|before)/.test(rs.contract) && !/OVERDUE|Not needed|Was due/.test(rs.contract), 'its construction agreement stays: "Suggested before …", no OVERDUE / "Was due"', rs.contract);
   ok(/Older job/.test(c1) && /papers? to send \(suggested\)/.test(c1) && /Turn them back on/.test(c1) && !/OVERDUE/.test(c1), 'the card: 🗂 Older job — only the basics … ↩ Turn them back on (admin); "N papers to send (suggested)"', c1.slice(0, 700));
   const wt = await dk.ev(() => Object.keys(window._gcPapers.wanted()));
   ok(!wt.some(k => /^EPAHUD_(ESC_)?OLD1_gcb_(scope|permit_auth|selections)$/.test(k)), 'To-Dos: the dropped papers have none (PM, office or admins)', wt.filter(k => /OLD1/.test(k)));
-  ok(wt.includes('EPAHUD_NEW2_gcb_scope') && wt.includes('EPAHUD_ESC_NEW2_gcb_scope'), 'To-Dos: the new job\'s paper → its PM, and 5 business days later the office (+ admins)', wt.filter(k => /NEW2/.test(k)));
+  ok(wt.includes('EPAHUD_ESC_PUB1_gcb_scope') && !wt.includes('EPAHUD_PUB1_gcb_scope'), 'To-Dos: the public job\'s unsent paper is one row, and 5 business days later it is the office\'s (+ admins)', wt.filter(k => /PUB1/.test(k)));
+  await sev(dk, () => { window.__GC_PAPERS_TODAY__ = '2026-11-20'; }); const wt1 = await dk.ev(() => Object.keys(window._gcPapers.wanted())); await sev(dk, () => { window.__GC_PAPERS_TODAY__ = '2026-11-26'; });
+  ok(wt1.includes('EPAHUD_PUB1_gcb_scope') && !wt1.includes('EPAHUD_ESC_PUB1_gcb_scope'), '…on its day the row is its PM\'s', wt1.filter(k => /PUB1/.test(k)));
+  ok(!wt.concat(wt1).some(k => /NEW[12]_/.test(k)), '…a normal job\'s suggested papers are nobody\'s To-Do (owner 12/28)', wt.filter(k => /NEW/.test(k)));
   await dk.ev(() => window._gcEpaHud.sweep());
   const tk = await H.waitFor(dk, () => { const l = JSON.parse(localStorage.getItem('gc_office_tasks') || '[]'); const x = l.find(y => y.id === 'EPAHUD_ESC_OLD1_gcb_scope'); return x && x.done ? x : null; }, null, 10000);
   ok(tk && tk.done && /not needed \(older job\)/.test(tk.resolution || ''), 'the old "escalated" To-Do of the older job\'s scope of work is ticked off with the reason, still on the list (not removed)', tk);
@@ -157,7 +172,7 @@ try {
   const before = (H.cget('projects') || []).find(p => p.id === 'OLD1') || {};
   ok(!before.jobDocs, 'the rule itself wrote nothing to the older job (no data migration)', before.jobDocs);
   await dk.ev(() => { const b = document.querySelector('#pp-test-card [data-pp="on"]'); if (b) b.click(); });   /* the button on the card (confirm is accepted) */
-  let back = null; for (let i = 0; i < 30 && !back; i++) { await sleep(500); await card('OLD1'); back = await dk.ev(() => { const r = document.querySelector('#pp-test-card [data-jk="gcb_scope"]'); return r && !/Not needed/.test(r.innerText) && /Suggested (by|before)/.test(r.innerText) ? r.innerText : null; }); }
+  let back = null; for (let i = 0; i < 30 && !back; i++) { await sleep(500); await card('OLD1'); back = await dk.ev(() => { const r = document.querySelector('#pp-test-card [data-jk="gcb_scope"]'); return r && !/Not needed/.test(r.textContent) && /Suggested (by|before)/.test(r.textContent) ? r.textContent : null; }); }
   ok(!!back, '↩ Turn them back on: the scope of work is a paper to send again', back);
   const on = await H.waitFor(dk, () => { const p = window._crm.projects.find(x => x.id === 'OLD1'); const J = p && p.jobDocs || {}; return J.olderOn && J.olderOn.on && (J.olderLog || []).length ? { on: J.olderOn, log: J.olderLog } : null; }, null, 10000);
   ok(on && on.on.by && on.log[0].act === 'turned back on', 'the switch is kept on the job (who / when, jobDocs.olderLog)', on);
@@ -184,8 +199,8 @@ try {
   const R = '[data-td2-host="' + root + '"]';
   const secs = () => sev(dk, r => [...document.querySelectorAll(r + ' .td2-body > .td2-sec, ' + r + ' .td2-body > div > .td2-sec')].map(x => ({ s: x.getAttribute('data-s'), col: x.classList.contains('col'), n: (x.querySelector('.td2-n') || {}).textContent, t: ((x.querySelector('.td2-st') || {}).textContent || '').slice(0, 40) })), R);
   const s1 = await secs();
-  ok(root && s1.length >= 2 && s1.every(x => x.col) && s1.every(x => /^\d+$/.test(x.n || '')), 'the desk To-Do opens with every group collapsed, each with its count (' + s1.map(x => x.t.trim() + ' ' + x.n).join(' · ') + ')', s1);
-  const first = s1[0] && s1[0].s;
+  ok(root && s1.length >= 2 && s1.every(x => x.col === (x.s !== 't:today')) && s1.every(x => /^\d+( of \d+)?$/.test(x.n || '')), 'the desk To-Do opens with Today open and every other group closed, each with its count (' + s1.map(x => x.t.trim() + ' ' + x.n).join(' · ') + ')', s1);
+  const first = (s1.find(x => x.col) || {}).s;
   await sev(dk, a => { const b = document.querySelector(a.r + ' .td2-sec[data-s="' + a.s + '"] > .td2-sh'); if (b) b.click(); }, { r: R, s: first });
   await sev(dk, () => window._gcTD2.paint()); await sleep(400);
   const s2 = await secs();
@@ -216,16 +231,19 @@ try {
   const back2 = await H.waitFor(dk, () => window._gcTD2.state().items.some(x => x.title === 'Check the permit: New Job NEW2'), null, 10000);
   ok(!!back2, '↩ Restore puts it back on the list');
   // the row ⋯ menu has "✓ Not needed" too
+  const btns = await sev(dk, a => { const row = document.querySelector(a.r + ' .td2-row[data-k="' + a.k + '"]'); return row ? [...row.querySelectorAll('.td2-act,.td2-cl,.td2-rm')].map(b => b.textContent.trim()) : []; }, { r: R, k: target.key });
   const mk = await sev(dk, a => { const row = document.querySelector(a.r + ' .td2-row[data-k="' + a.k + '"]'); const m = row && row.querySelector('[data-td2="more"]'); if (m) m.click(); const menu = document.querySelector('.td2-menu'); return menu ? menu.innerText : ''; }, { r: R, k: target.key });
-  ok(/Not needed/.test(mk) && /Delete/.test(mk), 'the row\'s ⋯ menu keeps "✓ Not needed (archive)" (and Delete)', mk.slice(0, 300));
+  ok(btns.join('|') === 'Open|Clear|Delete' && /SNOOZE/i.test(mk) && !/Not needed|Delete/.test(mk), 'the row has Open, Clear and Delete (owner 12/28); its ⋯ menu keeps snooze, give it to, note, due date', { btns, mk: mk.slice(0, 200) });
   await sev(dk, () => { const m = document.querySelector('.td2-menu'), id = m && m.__k; if (m) { m.remove(); const r = [...document.querySelectorAll('.td2-row[data-k]')].find(x => x.getAttribute('data-k') === id); if (r) r.querySelector('[data-td2="rm"]').click(); } });
-  ok(await H.waitFor(dk, () => !window._gcTD2.state().items.some(x => x.title === 'Check the permit: New Job NEW2'), null, 8000), '⋯ → ✓ Not needed archives it too');
+  ok(await H.waitFor(dk, () => !window._gcTD2.state().items.some(x => x.title === 'Check the permit: New Job NEW2'), null, 8000), 'Delete on the row takes it off too');
+  const rec2 = await sev(dk, () => JSON.parse(localStorage.getItem('gc_office_tasks') || '[]').find(t => t.id === 'TNOPM_NEW2'));
+  ok(rec2 && rec2.archived === true && rec2.notNeeded && !!rec2.notNeeded.by, '…and keeps its record in the archive (who / when), nothing is purged', rec2);
   // a fresh open of the CRM: collapsed again
   await dk.page().reload({ waitUntil: 'domcontentloaded' }); await ready(dk);
   await sev(dk, () => { if (window._setView) window._setView('todo'); });
   await H.waitFor(dk, r => !!document.querySelector(r + ' .td2-sec'), R, 20000);
   const s3 = await secs();
-  ok(s3.length && s3.every(x => x.col), 'a fresh open: every group collapsed again', s3);
+  ok(s3.length && s3.every(x => x.col === (x.s !== 't:today')), 'a fresh open: Today open, every other group closed again', s3);
   ok(!dk.errs.length, 'no page errors (desk)', dk.errs.slice(0, 5));
 } catch (e) { fail++; console.log('  ✗ FAIL threw: ' + (e && e.stack || e)); }
 finally { for (const c of OPEN) { try { await c.close(); } catch (e) {} } }

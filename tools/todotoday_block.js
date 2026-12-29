@@ -26,18 +26,24 @@ function urg(g){   /* 0 a person waits · 1 money · 2 today / late · 3 a missi
 }
 function byUrg(a, b){ return urg(a) - urg(b) || ((a.dueCls === 'over' ? 0 : 1) - (b.dueCls === 'over' ? 0 : 1)) || ({ high: 0, med: 1, low: 2 }[a.prio] - { high: 0, med: 1, low: 2 }[b.prio]) || (s(a.due || '9999') < s(b.due || '9999') ? -1 : s(a.due || '9999') > s(b.due || '9999') ? 1 : 0) || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0); }
 function things(l){ return l.reduce(function(n, g){ return n + (g.src === 'grp' ? g.children.length : 1); }, 0); }
+/* a To-Do a person gave, wrote or nudged: always its own row (what it is, from whom, a circle to check it off), never inside a closed job row.
+   Three or more given on one job are one row, which names them. */
+function byPerson(g){ var t = g && g.rec; return !!t && g.src === 'st' && !t.setupTo && (!!t.self || !!t._deny || !!t.reassignedBy || !!g.reassigned || /^(quick|mention|nudge|given)$/.test(s(t.kind))); }
 /* → { rows (shown), n (rows of Today), urgent, later, sug, badge } */
 function todayOf(items){
-  var by = {}, unit = [], rt = [];
+  var by = {}, unit = [], rt = [], hand = {}, nud = {};
+  arr(items).forEach(function(g){ var t = g && !g.waiting && g.rec; if (t && t.kind === 'nudge' && t.nudgeKind === 'lead') nud['lw:' + s(t.nudgeId)] = 1; if (byPerson(g) && g.pid && !g.waiting) hand[g.pid] = (hand[g.pid] || 0) + 1; });
   arr(items).forEach(function(g){
-    if (!g || g.waiting) return; if (routineOf(g) && !g.ring) { rt.push(g); return; }
+    if (!g || g.waiting) return; if (nud[g.key]) return;   /* somebody already asked for this lead: one row, not "Lead at risk" too */
+    if (routineOf(g) && !g.ring) { rt.push(g); return; }
     if (!g.pid || g.children) { unit.push(g); return; }
+    if (byPerson(g)) { if (hand[g.pid] < 3) unit.push(g); else (by[g.pid + '|hand'] = by[g.pid + '|hand'] || []).push(g); return; }
     (by[g.pid] = by[g.pid] || []).push(g);
   });
   Object.keys(by).forEach(function(pid){
     var l = by[pid].sort(byUrg); if (l.length < 2) { unit.push(l[0]); return; }
     var due = l.map(function(x){ return x.due || ''; }).filter(Boolean).sort()[0] || '';
-    unit.push({ key: 'grp:' + pid, src: 'grp', pid: pid, children: l, title: l.length + ' things', urg: Math.min.apply(null, l.map(urg)), prio: l.reduce(function(a, x){ return prioMax(a, x.prio); }, 'low'), due: due,
+    unit.push({ key: 'grp:' + pid, src: 'grp', pid: s(l[0].pid), children: l, title: l.length + ' things', urg: Math.min.apply(null, l.map(urg)), prio: l.reduce(function(a, x){ return prioMax(a, x.prio); }, 'low'), due: due,
       dueCls: l.some(function(x){ return x.dueCls === 'over'; }) ? 'over' : l.some(function(x){ return x.dueCls === 'today'; }) ? 'today' : due ? l.filter(function(x){ return x.due === due; })[0].dueCls : '', who: [], members: [], cat: l[0].cat, sub: '' });
   });
   unit.sort(byUrg);
@@ -61,7 +67,7 @@ function routineAll(k, a){
 function grpHtml(g){
   ITEMS[g.key] = g; var open = !!UI.open[g.key], over = g.children.filter(function(x){ return x.dueCls === 'over'; }).length;
   return '<div class="td2-row td2-grp p-' + g.prio + '" data-k="' + esc(g.key) + '"><span class="td2-car" aria-hidden="true">' + (open ? '▾' : '▸') + '</span><div class="td2-tt" data-td2="subs" role="button" aria-expanded="' + open + '"><span class="td2-ti">' + esc((jobName(g.pid) || 'Job') + ': ' + g.title) + '</span>'
-    + '<span class="td2-sub">' + esc(g.children.slice(0, 3).map(function(x){ return x.title; }).join(' · ')) + '</span></div>' + (over ? '<span class="td2-due over">' + over + ' late</span>' : g.due ? '<span class="td2-due ' + g.dueCls + '">' + esc(dueLabel(g.due)) + '</span>' : '')
+    + '<span class="td2-sub">' + esc(g.children.slice(0, 3).map(function(x){ return x.title; }).join(' · ') + (g.children.length > 3 ? ' · + ' + (g.children.length - 3) + ' more' : '')) + '</span></div>' + (over ? '<span class="td2-due over">' + over + ' late</span>' : g.due ? '<span class="td2-due ' + g.dueCls + '">' + esc(dueLabel(g.due)) + '</span>' : '')
     + '<button type="button" class="td2-act lt" data-td2="subs">' + (open ? 'Close' : 'Open') + '</button>' + rowBtns(g) + '</div>'
     + (open ? '<div class="td2-kids">' + g.children.map(function(x){ return rowHtml(x, 0); }).join('') + '</div>' : '');
 }

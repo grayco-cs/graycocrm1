@@ -1,6 +1,6 @@
 // test_TODOLESS_fn.mjs — the rule itself (tools/todoless_block.js, no browser): which kinds of To-Do stay, which are only suggested, which never come.
 import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url';
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), html = fs.readFileSync(process.argv[2] || path.join(ROOT, 'index.html'), 'utf8');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), html = fs.readFileSync(/\.html$/.test(process.argv[2] || '') ? process.argv[2] : path.join(process.argv[2] || ROOT, 'index.html'), 'utf8');
 let bad = 0, n = 0; const ok = (m, c, i) => { n++; if (!c) bad++; console.log((c ? 'PASS ' : 'FAIL ') + m + (!c && i !== undefined ? '  ' + JSON.stringify(i).slice(0, 400) : '')); };
 const f = path.join(ROOT, 'tools/todoless_block.js'), B = fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() : '';
 ok('the block is in the page, word for word tools/todoless_block.js', !!B && html.includes(B)); if (!html.includes('_gcTodoLess')) { console.log('TODOLESS_fn ' + (n - bad) + '/' + n); process.exit(1); }

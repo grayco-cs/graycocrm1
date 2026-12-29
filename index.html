@@ -162348,6 +162348,7 @@ function mustPaper(p, x){
   if (!x || rider(x)) return false;
   if (x.gate || x.hold || x.xr || x.la || x.ep || cited(x)) return true;
   if (s(x.doc) === 'gcb_contract') return false;   /* the "Upload the signed contract" row says it */
+  if (p && obj(obj(p.jobDocs).olderOn).on) return true;   /* an admin turned this job's papers back on by hand (↩ Turn them back on): he wants them */
   return publicJob(p);
 }
 /* what kind of job: 'co' (commercial / a company or public customer), 'home', '' = not known. No type and a company as the customer is
@@ -162371,6 +162372,8 @@ function fits(p, x){
   return true;
 }
 function isOver(p){ return !!p && (p.archived === true || p.deleted === true || /complete|closed|close.?out|finished|warrant|paid in full|lost|cancel|dead|archiv/i.test(s(p.status))); }
+/* the job's contract is signed (the CRM's own test: a signed proposal or estimate counts), so nothing is to upload */
+function signed(p){ try { var R = W._gcSetupReq; return !!(R && R.contractSigned && R.contractSigned(p).signed); } catch (e) { return false; } }
 function isActive(p){ return !!p && !isOver(p) && !/\bbid|lead|estimat|proposal|prospect|quote|pending/i.test(s(p.status).replace(/bid won/i, '')); }
 function paperId(t){ var m = /^EPAHUD_(ESC_)?(.+)$/.exec(s(t && t.id)); return m ? { esc: !!m[1], rest: m[2] } : null; }
 function paperOf(t, p){
@@ -162395,7 +162398,7 @@ function why(r, proj){
   }
   if (t && (/^(finish_photos|doc_unsorted|doc_needs_job)$/.test(s(t.kind)) || /^(FINISHPHOTO_|DOCU_|maint_offer_|checkup11_)/.test(id))) return 'sug';
   if (!t) for (var i = 0; i < OM.length; i++) if (OM[i][0].test(T)) return OM[i][1];
-  if (/^contract\|/.test(thing)) return isActive(p) || !p ? '' : 'over';
+  if (/^contract\|/.test(thing)) { if (p && signed(p)) return 'has'; return isActive(p) || !p ? '' : 'over'; }
   if (/^info\|/.test(thing) && !(/phone/i.test(T) && /e-?mail/i.test(T))) return 'sug';
   if (isOver(p) && /^(jobs|setup)$/.test(s(r.cat)) && !(t && /^(ENVDOCS_|JOBDOCS_ENV_|portal_|cust_|warranty48_|JOBDONE_)/.test(id)) && !/^(bill|ar|draft|final)\|/.test(thing)) return 'over';
   return '';
@@ -162403,9 +162406,11 @@ function why(r, proj){
 function on(k){ try { return !!(W._gcTodoExtras && W._gcTodoExtras.on(k)); } catch (e) { return false; } }
 /* what the list shows; "sug" ones come back for a person who turned them on, marked so they are not counted unless he asked for that too */
 function filter(raw, proj){
-  var yes = on('papers'), ring = on('papersme'), out = [], both = raw.some(function(r){ return r && r.rec && s(r.rec.id) === 'JOBCONTACT' && !r.rec.done; }), bill = raw.some(function(r){ return r && r.roll === 'submatch'; });
+  var yes = on('papers'), ring = on('papersme'), out = [], both = raw.some(function(r){ return r && r.rec && s(r.rec.id) === 'JOBCONTACT' && !r.rec.done; }), setup = {}, bill = raw.some(function(r){ return r && r.roll === 'submatch'; });
+  raw.forEach(function(r){ var t = r && r.rec; if (t && t.setupTo && !t.done && !t.archived && !t.deleted && /signed contract/i.test(s(t.label))) setup[s(t.pid)] = 1; });
   raw.forEach(function(r){
-    var w = why(r, proj); if (!w && bill && !r.rec && /^Sub invoice has no job\b/i.test(s(r.title))) w = 'twice';   /* "Which job is this bill for?" says it */
+    var w = why(r, proj); if (!w && /^contract\|/.test(s(r.thing)) && setup[s(r.thing).slice(9)]) w = 'twice';   /* "Finish job setup: … missing: signed contract" says it */
+    if (!w && bill && !r.rec && /^Sub invoice has no job\b/i.test(s(r.title))) w = 'twice';   /* "Which job is this bill for?" says it */
     if (!w && both && /^info\|/.test(s(r.thing))) w = 'twice';
     if (!w) { out.push(r); return; }
     if (w === 'sug' && yes) { r.sug = true; r.ring = ring; out.push(r); }
@@ -163415,18 +163420,24 @@ function urg(g){   /* 0 a person waits · 1 money · 2 today / late · 3 a missi
 }
 function byUrg(a, b){ return urg(a) - urg(b) || ((a.dueCls === 'over' ? 0 : 1) - (b.dueCls === 'over' ? 0 : 1)) || ({ high: 0, med: 1, low: 2 }[a.prio] - { high: 0, med: 1, low: 2 }[b.prio]) || (s(a.due || '9999') < s(b.due || '9999') ? -1 : s(a.due || '9999') > s(b.due || '9999') ? 1 : 0) || (a.title < b.title ? -1 : a.title > b.title ? 1 : 0); }
 function things(l){ return l.reduce(function(n, g){ return n + (g.src === 'grp' ? g.children.length : 1); }, 0); }
+/* a To-Do a person gave, wrote or nudged: always its own row (what it is, from whom, a circle to check it off), never inside a closed job row.
+   Three or more given on one job are one row, which names them. */
+function byPerson(g){ var t = g && g.rec; return !!t && g.src === 'st' && !t.setupTo && (!!t.self || !!t._deny || !!t.reassignedBy || !!g.reassigned || /^(quick|mention|nudge|given)$/.test(s(t.kind))); }
 /* → { rows (shown), n (rows of Today), urgent, later, sug, badge } */
 function todayOf(items){
-  var by = {}, unit = [], rt = [];
+  var by = {}, unit = [], rt = [], hand = {}, nud = {};
+  arr(items).forEach(function(g){ var t = g && !g.waiting && g.rec; if (t && t.kind === 'nudge' && t.nudgeKind === 'lead') nud['lw:' + s(t.nudgeId)] = 1; if (byPerson(g) && g.pid && !g.waiting) hand[g.pid] = (hand[g.pid] || 0) + 1; });
   arr(items).forEach(function(g){
-    if (!g || g.waiting) return; if (routineOf(g) && !g.ring) { rt.push(g); return; }
+    if (!g || g.waiting) return; if (nud[g.key]) return;   /* somebody already asked for this lead: one row, not "Lead at risk" too */
+    if (routineOf(g) && !g.ring) { rt.push(g); return; }
     if (!g.pid || g.children) { unit.push(g); return; }
+    if (byPerson(g)) { if (hand[g.pid] < 3) unit.push(g); else (by[g.pid + '|hand'] = by[g.pid + '|hand'] || []).push(g); return; }
     (by[g.pid] = by[g.pid] || []).push(g);
   });
   Object.keys(by).forEach(function(pid){
     var l = by[pid].sort(byUrg); if (l.length < 2) { unit.push(l[0]); return; }
     var due = l.map(function(x){ return x.due || ''; }).filter(Boolean).sort()[0] || '';
-    unit.push({ key: 'grp:' + pid, src: 'grp', pid: pid, children: l, title: l.length + ' things', urg: Math.min.apply(null, l.map(urg)), prio: l.reduce(function(a, x){ return prioMax(a, x.prio); }, 'low'), due: due,
+    unit.push({ key: 'grp:' + pid, src: 'grp', pid: s(l[0].pid), children: l, title: l.length + ' things', urg: Math.min.apply(null, l.map(urg)), prio: l.reduce(function(a, x){ return prioMax(a, x.prio); }, 'low'), due: due,
       dueCls: l.some(function(x){ return x.dueCls === 'over'; }) ? 'over' : l.some(function(x){ return x.dueCls === 'today'; }) ? 'today' : due ? l.filter(function(x){ return x.due === due; })[0].dueCls : '', who: [], members: [], cat: l[0].cat, sub: '' });
   });
   unit.sort(byUrg);
@@ -163450,7 +163461,7 @@ function routineAll(k, a){
 function grpHtml(g){
   ITEMS[g.key] = g; var open = !!UI.open[g.key], over = g.children.filter(function(x){ return x.dueCls === 'over'; }).length;
   return '<div class="td2-row td2-grp p-' + g.prio + '" data-k="' + esc(g.key) + '"><span class="td2-car" aria-hidden="true">' + (open ? '▾' : '▸') + '</span><div class="td2-tt" data-td2="subs" role="button" aria-expanded="' + open + '"><span class="td2-ti">' + esc((jobName(g.pid) || 'Job') + ': ' + g.title) + '</span>'
-    + '<span class="td2-sub">' + esc(g.children.slice(0, 3).map(function(x){ return x.title; }).join(' · ')) + '</span></div>' + (over ? '<span class="td2-due over">' + over + ' late</span>' : g.due ? '<span class="td2-due ' + g.dueCls + '">' + esc(dueLabel(g.due)) + '</span>' : '')
+    + '<span class="td2-sub">' + esc(g.children.slice(0, 3).map(function(x){ return x.title; }).join(' · ') + (g.children.length > 3 ? ' · + ' + (g.children.length - 3) + ' more' : '')) + '</span></div>' + (over ? '<span class="td2-due over">' + over + ' late</span>' : g.due ? '<span class="td2-due ' + g.dueCls + '">' + esc(dueLabel(g.due)) + '</span>' : '')
     + '<button type="button" class="td2-act lt" data-td2="subs">' + (open ? 'Close' : 'Open') + '</button>' + rowBtns(g) + '</div>'
     + (open ? '<div class="td2-kids">' + g.children.map(function(x){ return rowHtml(x, 0); }).join('') + '</div>' : '');
 }
@@ -289522,6 +289533,7 @@ function wanted(){
 function sweep(){
   try {
     if (!signedIn() || !projects().length) return 0;
+    if (W._gcTodoLess && !(W._gcDavis && W._gcDavis.on)) return 0;   /* patch TODOLESS: the Davis-Bacon file is not loaded yet (slow signal): not known which jobs are public work, so nothing is opened or closed now */
     var l = tasks(), now = nowIso(), ch = 0, want = wanted();
     Object.keys(want).forEach(function(id){ var w = want[id], cur = l.find(function(y){ return y && y.id === id; });
       if (cur && cur.archived) { if (!cur.notNeeded || cur.notNeeded.by !== 'CRM') return; cur.archived = false; cur.done = true; }   /* patch TODOLESS: a person removed it: it stays away; the CRM did and the job needs it now: back */
