@@ -329,6 +329,7 @@ function compare(kind, a, b, opts){
   if (!a || !b || a === b || (s(a.id) && s(a.id) === s(b.id))) return res('none');
   var R = RULES[kind]; if (!R) return res('none');
   if (notDupOf(opts, kind, a, b)) return res('none');
+  if (kind === 'job' && (a.acctJob === true || b.acctJob === true) && !overlap(extIds(a), extIds(b))) return res('none');   /* patch ACCTNOW: a running account and a job of the same customer are two */
   if (a._dupOk === true || b._dupOk === true) { var r0 = R(a, b); return r0.outcome === 'exact' ? res('likely', r0.same, ['kept apart by a person']) : r0; }
   return R(a, b);
 }

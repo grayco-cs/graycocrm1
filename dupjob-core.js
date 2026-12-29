@@ -140,6 +140,7 @@ function match(nj, jobs, opts){
   var best = null, repeat = [], other = [], conflict = false;
   objs(jobs).forEach(function(j){
     if (!live(j) || s(j.id) === s(nj.id) || notSame(nj, j)) return;
+    if ((j.acctJob === true) !== (nj.acctJob === true) && ptr !== s(j.id)) return;   /* patch ACCTNOW: a big job of a running account's customer is its own project */
     var pr = pair(kn, keysOf(j));
     if (ptr && ptr === s(j.id) && !pr.addrConflict) { pr.by.unshift('intake'); pr.sure = true; pr.any = true; }
     if (!pr.by.length) return;
@@ -170,7 +171,7 @@ function groups(jobs, opts){
     var b = idx[key]; if (b.length < 2 || b.length > 12) return;   /* a key on 13+ open jobs is a company number, not one customer */
     for (var x = 0; x < b.length; x++) for (var y = x + 1; y < b.length; y++) {
       var i = b[x], k = b[y], pk = i + '|' + k; if (done[pk]) continue; done[pk] = 1;
-      if (notSame(list[i], list[k])) continue;
+      if (notSame(list[i], list[k]) || list[i].acctJob === true || list[k].acctJob === true) continue;   /* patch ACCTNOW: a running account is never a copy of a job */
       var pr = pair(K[i], K[k]); if (!pr.any) continue;
       var ri = root(i), rk = root(k); if (ri !== rk) par[rk] = ri;
       why[pk] = pr.by; sure[pk] = pr.sure;
