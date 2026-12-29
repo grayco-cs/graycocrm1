@@ -6,6 +6,7 @@ wrong. Idempotent."""
 import os, sys
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); n = 0
 F = os.path.join(R, 'index.html'); t = t0 = open(F, encoding='utf-8', newline='').read()
+if '/* patch DOCTRUTH' in t and 'function wrongOnes(){' in t: print('already patched'); sys.exit(0)   # patch_DOCTRUTH.py builds on this one and changes a line of it
 def once(a, b, what):
     global n, t
     if b in t: return

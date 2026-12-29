@@ -49,6 +49,29 @@ function norm(name){
   while (tk.length > 1 && /^\d{1,3}$/.test(tk[0])) tk.shift();   /* "05_", "12 " */
   return tk.filter(function(x){ return !NOISE[x]; }).join(' ');
 }
+/* ── patch DOCTRUTH: the exact name. Dates, weeks, numbers and revisions stay (another week is another paper); only the words that say "signed" / "unsigned",
+   "by <who signed>", GrayCo, "(1)", copy / scan / draft / final and the extension come off ── */
+var SINCE = '2026-12-29T11:00:00', LOOSE = { grayco: 1, signed: 1, executed: 1, countersigned: 1, unsigned: 1, unexecuted: 1, fully: 1, copy: 1, final: 1, draft: 1, scan: 1, scanned: 1, pdf: 1, docx: 1 };
+var PERIOD = /\b(?:we|week|weekly|payroll|wh ?347|pay ?app\w*|application|invoice|inv|lien|waiver|period|no work|daily|report|time ?sheets?|statement|receipt)\b/;
+function p2(v){ v = String(+v); return v.length < 2 ? '0' + v : v; }
+function ident(name){
+  var ds = [], t = low(base(name)).replace(/\.[a-z0-9]{2,5}$/i, '').replace(/\(\s*\d+\s*\)/g, ' ').replace(/_/g, ' ');
+  var day = function(y, m, d){ if (+y < 100) y = 2000 + +y; var k = 'd' + y + p2(m) + p2(d); ds.push(k); return ' ' + k + ' '; };
+  t = t.replace(/\b(20\d{2})[-. \/](\d{1,2})[-. \/](\d{1,2})\b/g, function(a, y, m, d){ return day(y, m, d); }).replace(/\b(\d{1,2})[-. \/](\d{1,2})[-. \/](20\d{2}|\d{2})\b/g, function(a, m, d, y){ return +m > 12 || +d > 31 ? a : day(y, m, d); })
+    .replace(/\b(20\d{2})(0[1-9]|1[0-2])([0-2]\d|3[01])\b/g, function(a, y, m, d){ return day(y, m, d); })
+    .replace(/[\-–—.,;:()\[\]{}'"!?#&+]+/g, ' ').replace(/\bgray\s+co\b/g, 'grayco').replace(/\bcounter\s+signed\b/g, 'countersigned').replace(/\b(un|not)\s+signed\b/g, 'unsigned').replace(/\b(signed|executed)\s+by\b.*$/, '$1');
+  var k = t.split(/\s+/).filter(function(x){ return x && !LOOSE[x]; }).map(function(x){ return /^\d+$/.test(x) ? String(+x) : x; }).join(' ');
+  return { key: k, dates: ds.slice().sort().join(), period: PERIOD.test(k) };
+}
+/* two names that cannot be one paper: a paper of a week / a period / a number with another date */
+function clash(a, b){ var x = ident(a), y = ident(b); return (x.period || y.period) && x.dates !== y.dates; }
+function kindOf(d){ var k = low(d.docKind || (d.docRead && d.docRead.kind)); return /^(contract|proposal|estimate|purchase_order)$/.test(k) ? 'base' : /^(other|unsorted|no-file|scope|)$/.test(k) ? '' : k; }
+function subOf(d){ return s(d.subId || d.subOnly); }
+function twin(sg, d){ var a = ident(sg.name || sg.title), b = ident(d.name || d.title), k = kindOf(sg), q = kindOf(d); return !!a.key && a.key === b.key && !(k && q && k !== q) && !(subOf(sg) && subOf(d) && subOf(sg) !== subOf(d)); }
+/* signed by one side only: the copy that is out for the other signature stays */
+function oneSide(d){ return !!d && !isPortalSig(d) && (d.signedOneSide === true || /\b(?:signed|executed)\s+by\s+(?:gray\s?co|us)\b|\b(?:partly|partially|half|one side)\s+signed\b/i.test(base(d.name || d.title).replace(/_+/g, ' '))) && d.customerSigned !== true && d.signedCopy !== true; }
+function payApp(d){ return low(d.docKind) === 'pay_app' || /\bpay\s*app|application\s+(?:and certificate\s+)?for\s+payment/i.test(s(d.name).replace(/_+/g, ' ')); }
+function isFresh(sg, o){ return (o && o.all === true) || s(sg.uploadedAt || sg.savedAt) >= s((o && o.since) || SINCE); }
 var NOT_SIGNED = /\b(?:un-?\s*signed|unexecuted|to\s+be\s+signed|to\s+sign|for\s+signatures?|not\s+signed|needs?\s+(?:a\s+)?signatures?|signature\s+required|sign\s+here)\b/i;
 function looksSigned(name){ var n = base(name).replace(/[_]+/g, ' '); return /\b(?:signed|executed|counter\s*-?\s*signed|countersigned)\b/i.test(n) && !NOT_SIGNED.test(n); }
 function isPortalSig(d){ return /^portal-signature/.test(s(d && d.source)); }
@@ -64,7 +87,7 @@ function isSigned(d){
 function isPhoto(d){ return /^image\//.test(s(d.type)) || /\.(jpe?g|png|gif|webp|heic|heif|bmp|tiff?)$/i.test(s(d.name)); }
 function gone(d){ return !d || d.deleted === true || d.docArchived === true || d.archived === true; }
 /* never touched: an estimate's own PDF, an invoice PDF, a schedule paper, a photo */
-function exempt(d){ return gone(d) || !!s(d.estimateId) || d.sentPdf === true || !!s(d.invId) || !!s(d.schedDoc) || isPhoto(d); }
+function exempt(d){ return gone(d) || !!s(d.estimateId) || d.sentPdf === true || (!!s(d.invId) && !payApp(d)) || !!s(d.schedDoc) || isPhoto(d); }
 /* an estimate's own PDF: never the signed copy by its name alone, but its signed copy replaces it (patch ESTSIGNED) */
 function estPdf(d){ return !gone(d) && (!!s(d.estimateId) || d.sentPdf === true) && !s(d.invId) && !s(d.schedDoc) && !isPhoto(d); }
 function estSigned(d){ return estPdf(d) && d.signedCopy !== false && (d.signedCopy === true || isPortalSig(d) || !!s(d.signedAt) || d.signed === true || d.customerSigned === true || s(d.source) === 'estin-signed'); }
@@ -87,7 +110,7 @@ function fromRef(sg, reqs){
   var q = arr(reqs).filter(function(x){ return s(x.id) === s(sg.signRequestId); })[0];
   return q ? s(q.docRef) : '';
 }
-function twinOk(d, sg){ return d.id !== sg.id && pidOf(d) === pidOf(sg) && (estPdf(d) ? !estSigned(d) : !exempt(d) && !isSigned(d)) && d.signedTwinKeep !== true; }
+function twinOk(d, sg){ return d.id !== sg.id && pidOf(d) === pidOf(sg) && (estPdf(d) ? !estSigned(d) : !exempt(d) && (!isSigned(d) || (oneSide(d) && !oneSide(sg)))) && d.signedTwinKeep !== true; }
 function candidates(list, sg, opts){
   opts = opts || {}; list = arr(list);
   var fr = fromRef(sg, opts.reqs), eid = estOf(sg, opts.reqs, list, fr);
@@ -99,14 +122,17 @@ function candidates(list, sg, opts){
   var k = norm(sg.name || sg.title); if (!k) return { linked: false, list: [] };
   var at = postedAt(sg), noSent = function(x){ return (' ' + x + ' ').replace(/ sent /g, ' ').trim(); };   /* "Estimate — X — sent <day>" */
   var L = list.filter(function(d){
-    if (!twinOk(d, sg) || (estPdf(d) ? noSent(norm(d.name || d.title)) !== noSent(k) : norm(d.name || d.title) !== k)) return false;
+    if (!twinOk(d, sg) || (estPdf(d) ? noSent(norm(d.name || d.title)) !== noSent(k) : norm(d.name || d.title) !== k && !(isFresh(sg, opts) && twin(sg, d)))) return false;
+    if (subOf(d) && subOf(sg) && subOf(d) !== subOf(sg)) return false;   /* patch DOCTRUTH: another sub's paper */
     if (fileKey(d) && fileKey(d) === fileKey(sg) && !isPortalSig(sg)) return false;   /* the same stored file: not a twin */
-    var pa = postedAt(d); return !at || !pa || pa <= at;                                /* a NEWER unsigned version stays */
+    if (!estPdf(d) && clash(sg.name || sg.title, d.name || d.title)) return false;       /* patch DOCTRUTH: another week / date */
+    var pa = postedAt(d); return !at || !pa || pa <= at || (isFresh(sg, opts) && twin(sg, d) && (sameLoad(sg, d) || !!ident(d.name).dates));   /* a NEWER unsigned version stays (not one of the same ZIP, or of the same week) */
   });
   var one = L.length && estPdf(L[0]) ? s(L[0].estimateId) : '';
   if (one && L.every(function(d){ return s(d.estimateId) === one; })) return ofEst(one);   /* the versions of ONE estimate */
   return { linked: false, list: L };
 }
+function sameLoad(a, b){ return (!!s(a.zipBatch) && s(a.zipBatch) === s(b.zipBatch)) || Math.abs((Date.parse(postedAt(a)) || 0) - (Date.parse(postedAt(b)) || 0)) < 6e5; }
 /* → { action: 'replace' | 'ask' | 'none', targets: [docs], choices: [docs], linked } */
 function plan(list, sg, opts){
   var none = { action: 'none', targets: [], choices: [], linked: false };
@@ -116,8 +142,15 @@ function plan(list, sg, opts){
     var pk = list.filter(function(d){ return s(d.id) === pickOf(sg); })[0];
     return pk && twinOk(pk, sg) ? { action: 'replace', targets: [pk], choices: [], linked: false } : none;
   }
-  var c = candidates(list, sg, opts);
-  if (!c.list.length) return none;
+  if (oneSide(sg)) return none;
+  var c = candidates(list, sg, opts), fr = isFresh(sg, opts);
+  if (!c.list.length || (!fr && payApp(sg) && s(sg.invId))) return none;
+  if (!c.linked && fr) {   /* patch DOCTRUTH: every copy with exactly this name; not certain = both stay */
+    var ex = c.list.filter(function(d){ return twin(sg, d); });
+    if (ex.length) return { action: 'replace', targets: ex, choices: [], linked: false, exact: true };
+    if (kindOf(sg) && c.list.some(function(d){ return kindOf(d) && kindOf(d) !== kindOf(sg); })) return none;
+    if (c.list.length > 1 && s(sg.source) === 'zip-import') return none;
+  }
   if (c.linked || c.list.length === 1) return { action: 'replace', targets: c.list, choices: [], linked: c.linked };
   var keys = {}; c.list.forEach(function(d){ keys[fileKey(d) || ('#' + d.id)] = 1; });
   if (Object.keys(keys).length === 1) return { action: 'replace', targets: c.list, choices: [], linked: false };   /* the same file twice */
@@ -204,24 +237,26 @@ function pick(list, sgId, choice, o){
 function sweep(list, opts){
   opts = opts || {}; list = arr(list);
   var byPid = {}; list.forEach(function(d){ var p = pidOf(d); if (p) (byPid[p] = byPid[p] || []).push(d); });
-  var changed = {}, replaced = [], ask = [];
+  var changed = {}, replaced = [], ask = [], wait = [];
   Object.keys(byPid).forEach(function(pid){
     if (opts.pid && s(opts.pid) !== pid) return;
     byPid[pid].forEach(function(sg0){
       var sg = list.filter(function(d){ return d.id === sg0.id; })[0] || sg0;
-      if (done(sg) || skip(sg)) return;
-      var p = plan(list, sg, opts);
+      if (skip(sg) || (done(sg) && !isFresh(sg, opts))) return;
+      if (opts.only && !opts.only(sg)) return;
+      var p = plan(list, sg, opts); if (done(sg) && !p.exact) return;
+      if (p.action === 'replace' && opts.opens && !opts.opens(sg)) { wait.push(sg); return; }   /* patch DOCTRUTH: the signed file must open first */
       if (p.action === 'replace') { var r = replace(list, sg.id, p.targets.map(function(t){ return t.id; }), opts); list = r.list; Object.assign(changed, r.changed); if (r.targets.length) replaced.push({ signed: r.signed, targets: r.targets, linked: p.linked }); }
       else if (p.action === 'ask') ask.push({ signed: sg, choices: p.choices });
     });
   });
-  return { list: list, changed: changed, replaced: replaced, ask: ask };
+  return { list: list, changed: changed, replaced: replaced, ask: ask, wait: wait };
 }
 /* handled: replaced / answered after the ✍ box was last ticked (a re-tick makes it new again — never a key that must be deleted) */
 function done(sg){ var r = s(sg.signedRepAt); return !!r && !(s(sg.signedCopyAt) > r); }
 function pickOf(sg){ var p = s(sg.signedRepPick); return p && !(s(sg.signedCopyAt) > s(sg.signedRepPickAt)) ? p : ''; }
 function line(d){ return d && d.docArchived === true && s(d.signedReplacedBy) ? 'Replaced by signed copy' + (fmt(d.signedReplacedAt || d.archivedAt) ? ' on ' + fmt(d.signedReplacedAt || d.archivedAt) : '') : ''; }
 
-return { V: 1, norm: norm, looksSigned: looksSigned, isSigned: isSigned, exempt: exempt, estSigned: estSigned, estOf: estOf, candidates: candidates, plan: plan, replace: replace, restore: restore,
+return { V: 2, SINCE: SINCE, ident: ident, oneSide: oneSide, norm: norm, looksSigned: looksSigned, isSigned: isSigned, exempt: exempt, estSigned: estSigned, estOf: estOf, candidates: candidates, plan: plan, replace: replace, restore: restore,
   unmark: unmark, mark: mark, pick: pick, sweep: sweep, line: line, done: done, fmt: fmt, fromRef: fromRef, postedAt: postedAt };
 });

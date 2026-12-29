@@ -46,11 +46,13 @@ function dsPlan(all, dups){
   arr(all).forEach(function(d){ if (!d || d.deleted === true || d.docArchived === true || !pids[String(d.pid)] || isPhoto(d.name, d.type) || s(d.source) === 'portal-signature') return;
     items.push({ id: 'd:' + d.id, pid: String(d.pid), name: s(d.name), path: s(d.zipPath), mtime: s(d.uploadedAt || d.savedAt), existing: true, signed: dsDocSigned(d) }); });
   Object.keys(pids).forEach(function(pid){ jw[pid] = C.jobWords(proj(pid)); });
-  return C.plan(items, { jobWords: jw, pick: S.dsPick || {} });
+  var G = C.plan(items, { jobWords: jw, pick: S.dsPick || {} }), SR = W.GCSignedRep;   /* patch DOCTRUTH */
+  if (SR && SR.ident) G.forEach(function(g){ if (g.chosen) return; g.members.forEach(function(m){ if (m.status === 'archive' && !m.sup && g.members.some(function(x){ return x.signed && SR.ident(x.name).key === SR.ident(m.name).key; })) m.status = 'twin'; }); });
+  return G;
 }
 function dsIndex(groups){ var h = {}; arr(groups).forEach(function(g){ g.members.forEach(function(m){ h[m.id] = { m: m, g: g }; }); }); return h; }
 function dsShort(n){ n = s(n); return n.length > 70 ? n.slice(0, 67) + '…' : n; }
-var DS_ST = { win: ['win', '✓ the version kept'], kept: ['kept', '✅ signed — stays on the portal'], beside: ['beside', '🆕 newer version — stays beside the signed one (to be signed)'], keep: ['keep', 'kept (not a version)'] };
+var DS_ST = { win: ['win', '✓ the version kept'], kept: ['kept', '✅ signed — stays on the portal'], beside: ['beside', '🆕 newer version — stays beside the signed one (to be signed)'], keep: ['keep', 'kept (not a version)'], twin: ['sg', '✍ the signed copy takes its place'] };
 function dsChip(m, g){
   if (m.status === 'archive') return '<span class="tag ds arch" data-ds-st="archive">🗄 ' + (g.lone ? 'says SUPERSEDED — archived' : 'older version — archived, superseded by “' + esc(dsShort(g.winName)) + '”') + '</span>';
   var x = DS_ST[m.status]; return x ? '<span class="tag ds ' + x[0] + '" data-ds-st="' + m.status + '">' + esc(x[1]) + '</span>' : '';
