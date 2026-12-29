@@ -191681,12 +191681,16 @@ function setStatus(st){ try { var e = D.getElementById('ej-status'); if (e && Ar
 /* ── list mode / edit mode ──────────────────────────────────────────────────────── */
 function ov(){ return D.getElementById('gc-est-overlay'); }
 function mount(){ return D.getElementById('gc-rp-estb-mount'); }
+function upTo(el){ var l = []; while (el) { if (el.scrollTop > 0) l.push([el, el.scrollTop]); el = el.parentElement; } return l; }   /* patch ESTPDFOPEN */
 function setMode(m){
+  var was = M.mode, at = m === 'edit' && was === 'list' ? upTo(D.getElementById('gc-est3-list')) : null;   /* patch ESTPDFOPEN */
   if (m !== 'edit') flush();
   M.mode = m;
   var o = ov(); if (o) { o.classList.toggle('gc-est3-hide', m !== 'edit'); o.classList.add('gc-est3'); }
   var mt = mount(); if (mt) { mt.classList.toggle('gc-est3-listing', m !== 'edit'); }
   if (m === 'list') renderList(true); else { var h = D.getElementById('gc-est3-list'); if (h) h.style.display = 'none'; paintBar(); }
+  /* patch ESTPDFOPEN: the builder begins at its top; back on the list, where it was */
+  try { if (at) { M.listAt = at; at.concat(upTo(D.getElementById('gc-est3-acts'))).forEach(function(x){ x[0].scrollTop = 0; }); } else if (m === 'list' && was === 'edit' && M.listAt) { M.listAt.forEach(function(x){ x[0].scrollTop = x[1]; }); M.listAt = null; } } catch (e) { warn(e); }
 }
 function toList(){ flush(); setMode('list'); }
 
@@ -355531,7 +355535,7 @@ function file(e, what, sub, src, name, tk, o, show){
     if (tk !== SEQ || !ov.isConnected) return null;   /* closed, or another one was pressed */
     if (r.b) { close(); if (show) return own(show()); if (/html/i.test(r.b.type)) return r.b.text().then(function(t){ return paper(e, sub, t, '', o); }); return own(W._gcViewer.open({ blob: r.b, name: name, type: r.b.type || 'application/pdf' })); }
     warn(r.x); var again = { t: 'Try again', f: function(){ file(e, what, sub, src, name, ++SEQ, o, show); } }, cur = { t: 'Open the estimate as it is now', f: function(){ now(e, Object.assign({}, o, { noFile: true }), ++SEQ); } };
-    if (/^https?:/i.test(s(src)) && !/^HTTP|empty|damaged/.test(s(r.x && r.x.message)) && W.navigator.onLine !== false) return say(titleOf(e), what + ' is kept at another web address and cannot be shown here.', { t: 'Open it there', href: s(src) }, empty(e) ? null : cur);   /* a site that does not let the CRM read it: its own page still opens */
+    if (/^https?:/i.test(s(src)) && !/^HTTP (404|410)|empty|damaged/.test(s(r.x && r.x.message)) && W.navigator.onLine !== false) return say(titleOf(e), what + ' is kept at another web address and cannot be shown here.', { t: 'Open it there', href: s(src) }, empty(e) ? null : cur);   /* a site that does not let the CRM read it: its own page still opens */
     return say(titleOf(e), what + ' cannot be opened right now: ' + whyNot(r.x) + '.', empty(e) ? again : cur, empty(e) ? null : again);
   });
 }

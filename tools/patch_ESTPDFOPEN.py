@@ -31,6 +31,18 @@ PAGE = [
  # the job's estimate card: the PDF that was sent, the uploaded one
  ("      if (a === 'pdf') view(estId); else if (a === 'all')", "      if (a === 'pdf') { if (W._gcEstPdfDoor && estById(estId)) W._gcEstPdfDoor.open(estById(estId)); else view(estId); } else if (a === 'all')"),
  ("else if (a === 'upl') { var x = estById(estId); if (x) showPdf(", "else if (a === 'upl') { var x = estById(estId); if (x && W._gcEstPdfDoor) W._gcEstPdfDoor.upload(x); else if (x) showPdf("),
+ # an estimate opened from far down the list: the builder began just as far down, its 📄 PDF and ⋯ More under the search bar. Now at the top; the list comes back where it was
+ ("function setMode(m){\n  if (m !== 'edit') flush();\n  M.mode = m;\n", """function upTo(el){ var l = []; while (el) { if (el.scrollTop > 0) l.push([el, el.scrollTop]); el = el.parentElement; } return l; }   /* patch ESTPDFOPEN */
+function setMode(m){
+  var was = M.mode, at = m === 'edit' && was === 'list' ? upTo(D.getElementById('gc-est3-list')) : null;   /* patch ESTPDFOPEN */
+  if (m !== 'edit') flush();
+  M.mode = m;
+"""),
+ ("if (h) h.style.display = 'none'; paintBar(); }\n}\nfunction toList(){ flush(); setMode('list'); }", """if (h) h.style.display = 'none'; paintBar(); }
+  /* patch ESTPDFOPEN: the builder begins at its top; back on the list, where it was */
+  try { if (at) { M.listAt = at; at.concat(upTo(D.getElementById('gc-est3-acts'))).forEach(function(x){ x[0].scrollTop = 0; }); } else if (m === 'list' && was === 'edit' && M.listAt) { M.listAt.forEach(function(x){ x[0].scrollTop = x[1]; }); M.listAt = null; } } catch (e) { warn(e); }
+}
+function toList(){ flush(); setMode('list'); }"""),
  # 3
  # a value changed, saved, and typed back to what it was when the estimate was opened: that was never saved (and nothing said so)
  ("if (sg && sg !== M.sess.savedSig && sg !== M.sess.base) silentSave('flush');", "if (sg && sg !== M.sess.savedSig && (M.sess.savedSig || sg !== M.sess.base)) silentSave('flush');   /* patch ESTPDFOPEN: after a save only that save counts */"),

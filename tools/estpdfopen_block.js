@@ -89,7 +89,7 @@ function file(e, what, sub, src, name, tk, o, show){
     if (tk !== SEQ || !ov.isConnected) return null;   /* closed, or another one was pressed */
     if (r.b) { close(); if (show) return own(show()); if (/html/i.test(r.b.type)) return r.b.text().then(function(t){ return paper(e, sub, t, '', o); }); return own(W._gcViewer.open({ blob: r.b, name: name, type: r.b.type || 'application/pdf' })); }
     warn(r.x); var again = { t: 'Try again', f: function(){ file(e, what, sub, src, name, ++SEQ, o, show); } }, cur = { t: 'Open the estimate as it is now', f: function(){ now(e, Object.assign({}, o, { noFile: true }), ++SEQ); } };
-    if (/^https?:/i.test(s(src)) && !/^HTTP|empty|damaged/.test(s(r.x && r.x.message)) && W.navigator.onLine !== false) return say(titleOf(e), what + ' is kept at another web address and cannot be shown here.', { t: 'Open it there', href: s(src) }, empty(e) ? null : cur);   /* a site that does not let the CRM read it: its own page still opens */
+    if (/^https?:/i.test(s(src)) && !/^HTTP (404|410)|empty|damaged/.test(s(r.x && r.x.message)) && W.navigator.onLine !== false) return say(titleOf(e), what + ' is kept at another web address and cannot be shown here.', { t: 'Open it there', href: s(src) }, empty(e) ? null : cur);   /* a site that does not let the CRM read it: its own page still opens */
     return say(titleOf(e), what + ' cannot be opened right now: ' + whyNot(r.x) + '.', empty(e) ? again : cur, empty(e) ? null : again);
   });
 }
