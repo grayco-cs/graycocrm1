@@ -24,7 +24,7 @@ try {
   await toLeads(P); await ev(P, () => window._gcLeadsHub.open('P2')); await sleep(2500);
   const q = () => ev(P, () => { const e = document.querySelector('#gc-lf-ans .h'); return e ? e.textContent : ''; }); ok(/Is it a good lead/.test(await q()) && isThree(await three(P, '#gc-lf-ans')), 'on top of the lead page: the three answers', await q());
   await shot(P, 'phone-lead');
-  await press(P, '#gcl-drawer a[href^="tel:"]'); const how = await until(async () => /How did it go/.test(await q()) && 1, 9000); ok(!!how && isThree(await three(P, '#gc-lf-ans')), 'after 📞 Call and back on the page: "How did it go?" with the same three', await q());
+  await press(P, '#gcl-drawer a[href^="tel:"][data-d]'); const how = await until(async () => /How did it go/.test(await q()) && 1, 9000); ok(!!how && isThree(await three(P, '#gc-lf-ans')), 'after 📞 Call and back on the page: "How did it go?" with the same three', await q());
   await shot(P, 'phone-how-did-it-go');
   await press(P, '#gc-lf-ans [data-lf-v="good"]'); c = await until(() => { const l = cloudLead('P2'); return l && l.lwAns ? l : null; }, 15000); ok(c && c.lwAns.v === 'good' && c.lwAns.by === 'Demo PM', 'Good: on the lead with who and when', c && c.lwAns);
   const nx = await until(() => ev(P, () => { const e = document.querySelector('#gc-lf-ans,#gc-lf-next,#gc-lf-home'); return e && /What is next/.test(e.textContent) ? e.textContent : ''; }), 9000); ok(/Set appointment/.test(nx || '') && /Make the estimate/.test(nx || ''), 'then the next step: Set appointment, Make the estimate', nx); await shot(P, 'phone-next-step');
@@ -50,8 +50,9 @@ try {
   await press(A, 'tr[data-gcl-id="G1"] [data-lf-v="bad"]'); await press(A, '.gc-bw [data-bw-pick="2"]'); await press(A, '.gc-bw [data-bw-save]'); c = await until(() => { const l = cloudLead('G1'); return l && l.lsaCheck === 'bad' ? l : null; }, 15000); ok(!!c && /Spam/.test(c.lsaReason) && !c.lwAns && !c.lwNot, 'a Google lead: the same answer Google leads always had, one record', c ? [c.lsaCheck, c.lsaReason, c.lwAns] : [cloudLead('G1'), await lead(A, 'G1')]);
   const tk = list(H.cget('gc_office_tasks')).filter(x => x && x.leadId === 'G1' && !x.done); ok(tk.length <= 1, 'one dispute reminder at most', tk.map(x => x.id));
   /* Good → the project, the next step */
-  await press(A, 'tr[data-gcl-id="U1"] [data-lf-v="good"]'); c = await until(() => { const l = cloudLead('U1'); return l && l.lwAns ? l : null; }, 15000); ok(c && c.lwAns.v === 'good' && c.lwGood && c.lwGood.at, 'Good: the same GOOD as a text reply', c && [c.lwAns, c.lwGood]);
+  await press(A, 'tr[data-gcl-id="U1"] [data-lf-v="good"]');
   const n2 = await until(() => ev(A, () => { const e = document.getElementById('gc-lf-next'); return e ? e.textContent : ''; }), 9000); ok(/Casey Web is a good lead/.test(n2 || '') && /Set appointment/.test(n2 || ''), 'the next step stays on the page', n2); await shot(A, 'good-next-step');
+  c = await until(() => { const l = cloudLead('U1'); return l && l.lwAns && l.lwGood ? l : null; }, 30000) || cloudLead('U1'); ok(c && c.lwAns && c.lwAns.v === 'good' && c.lwGood && c.lwGood.at, 'Good: the same GOOD as a text reply', c && [c.lwAns, c.lwGood]);
   const j = await until(() => cloudJobs(p => p.leadId === 'U1').length, 45000, 1000); await sleep(4000); r = await rows(A); ok(j === 1 && !r.includes('U1'), 'a good lead is a project, and off the Leads page', [j, r]);
   ok(cloudJobs(p => p.leadId === 'U1').length === 1, 'one project only');
   ok(!TEXTS.some(x => x.b && (x.b.to || x.b.text) && !x.q.lwjob && !x.q.lsamark), 'nothing was sent to a customer', TEXTS.map(x => x.q));

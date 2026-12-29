@@ -444,7 +444,7 @@ function needLine(l){ if (!l || !custLead(l) || isProject(l) || C.hasContact(l) 
 since();
 
 W._gcLeadFlow = { core: C, project: project, isProject: isProject, jobGone: jobGone, pidGone: pidGone, jobTag: jobTag, ver: function(){ return px().ver + (W._gcLeadWatch && W._gcLeadWatchCore ? 'w' : '') + (isOffice() ? 'o' : '') + (meU() ? 'u' : ''); }, toProject: toProject, reason: reason, waitingList: waitingList, needLine: needLine, isBid: isBid, custLead: custLead, since: since, env: ENV, est: function(l){ return C.est(l, ENV); }, estFor: estFor, mayAuto: mayAuto, autoName: autoName, jobAuthor: jobAuthor, mayImport: mayImport, onlyEst: onlyEst, commercial: commercial, estLine: estLine, shownEst: shownEst, takeOffEst: takeOffEst, putOnEst: putOnEst,
-  clean: C.clean, sig: function(l){ return Object.keys(obj(l && l.estOff)).length + '|' + C.est(l, ENV); }, isAdmin: isAdmin, isOffice: isOffice, _in: { lead: lead, leads: leads, projects: projects, save: save, redraw: redraw, reopen: reopen, toast: toast, myName: myName, email: email, isMkt: isMkt, mineL: mineL, holder: holder, role: role, esc: esc, later: later, warn: warn } };
+  clean: C.clean, sig: function(l){ return Object.keys(obj(l && l.estOff)).length + '|' + C.est(l, ENV); }, isAdmin: isAdmin, isOffice: isOffice, _in: { place: place, lead: lead, leads: leads, projects: projects, save: save, redraw: redraw, reopen: reopen, toast: toast, myName: myName, email: email, isMkt: isMkt, mineL: mineL, holder: holder, role: role, esc: esc, later: later, warn: warn } };
 })(typeof window !== 'undefined' ? window : null);
 
 /* ══ GOOD OR BAD ON THE PAGE (GOODBAD) ═══════════════════════════════════════════════════════════════════════
@@ -479,18 +479,18 @@ W.addEventListener('click', function(ev){
 
 /* ── the answer ── */
 function done(id, r){ delete BUSY[id]; TOLD[id] = Date.now(); if (ASK && ASK.id === id) setAsk(null); I.redraw(); I.reopen(id); paint(); try { if (W._gcNewLead && r !== 'na') W._gcNewLead.seen(id); } catch (e) {} return r; }
-function fail(id){ delete BUSY[id]; I.toast('Not saved yet. Please try again.'); paint(); return false; }
+function fail(id){ delete BUSY[id]; if (NEXT && NEXT.id === id) NEXT = null; I.toast('Not saved yet. Please try again.'); paint(); return false; }
 function answer(id, v, why){
   id = s(id); var l = I.lead(id), me = who(), at = nowIso(); if (!l || BUSY[id] || !mayAnswer(l)) return Promise.resolve(false);
   if (C.answerOf(l)) { I.toast('Already answered: ' + (C.answerOf(l) === 'good' ? '👍 Good' : '👎 Bad') + (s(C.answerBy(l).by) ? ' (' + s(C.answerBy(l).by) + ')' : '')); paint(); return Promise.resolve(false); }
-  BUSY[id] = 1; paint(); var g = google(l), p;
+  BUSY[id] = 1; if (v === 'good') NEXT = { id: id, t: Date.now(), name: nameOf(l) }; paint(); var g = google(l), p;   /* the next step is there at once, also with a slow signal */
   if (v === 'na') p = g ? googleNa(id, me, at) : I.save(id, function(x){ C.setNo(x, me, at); });
   else if (g) p = googleMark(l, v === 'good', s(why), me, at);
   else if (v === 'good') p = I.save(id, function(x){ var w = wait(x); C.setGood(x, me, at); if (w) { var a = x.activity, f = W._gcLeadWatchCore.makeFields(x, me, Date.now()); f._fe = Object.assign({}, x._fe, { lwMade: f._fe.lwMade }); Object.assign(x, f, { activity: a }); } });
   else { var was = keep(l); p = I.save(id, function(x){ setBad(x, why, me, at); }).then(function(ok){ if (ok) undoToast(id, was, why); return ok; }); }
   return Promise.resolve(p).then(function(ok){
     if (!ok) return fail(id);
-    if (v === 'good') { NEXT = { id: id, t: Date.now(), name: nameOf(l) }; try { Promise.resolve(W._gcLeadWatch.approve(id, 'good')).then(function(){ I.redraw(); paint(); }, I.warn); } catch (e) { I.warn(e); } }
+    if (v === 'good') { try { Promise.resolve(W._gcLeadWatch.approve(id, 'good')).then(function(){ I.redraw(); paint(); }, I.warn); } catch (e) { I.warn(e); } }
     if (v === 'na') { var n = C.tries(I.lead(id)); I.toast(n >= 3 ? 'No answer ' + n + ' times. If it is no use, tap 👎 Bad.' : '📵 Noted. The lead stays; you are asked again the next working day.'); }
     return done(id, v);
   }, function(e){ I.warn(e); return fail(id); });
@@ -570,7 +570,7 @@ function paintLand(){
   put('gc-lf-land', boxFor(l, o), function(e){ e.setAttribute('data-lf-id', s(l.id)); e.style.marginTop = '10px'; if (m.previousElementSibling !== e) m.insertAdjacentElement('beforebegin', e); });
 }
 function paintHub(){ var h0 = D.getElementById('gc-leads-hub'), d = D.getElementById('gcl-drawer'); if (!shown(h0) || shown(d)) { put('gc-lf-next', ''); return; }
-  put('gc-lf-next', nextHtml(false), function(e){ e.style.margin = '0 0 10px'; F.place(h0, e); }); }
+  put('gc-lf-next', nextHtml(false), function(e){ e.style.margin = '0 0 10px'; I.place(h0, e); }); }
 /* the PM's 📥 New lead card: the same three */
 function paintCard(){
   [].forEach.call(D.querySelectorAll('.gc-nl .gc-nl-r[data-id]'), function(r){ var l = I.lead(r.getAttribute('data-id')), b = r.querySelector('.gc-nl-b'); if (!l || !b) return; var have = r.querySelector('.lf-card');
