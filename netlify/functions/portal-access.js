@@ -1568,6 +1568,7 @@ async function partnerInvoices(ctx){
     const st = invState(iv);
     return { id: s(iv.id), pid: s(iv.pid), job: jobName[s(iv.pid)] || '', number: s(iv.invNum), po: s(iv.po), amount: money(iv.amt),
       made: iv.madeIn === 'sub-portal', file: /^SPI_E/.test(s(iv.id)) && arr(iv.files).length > 0,   /* patch SUBINVMAKE */
+      placed: s(iv.schedId) && !iv.ownBill ? true : undefined,   /* patch SUBONCE: made by the office from the schedule, their own bill is not in yet */
       state: st, submitted: ymd(iv.recvDate || iv.date), approved: ymd(iv.approvedDate || iv.approvedAt),
       payDate: st === 'approved' ? ymd(iv.payDateOverride) || require('./_lib/paydate.js').adjust(ymd(iv.payDate)) || payDateFor(iv.recvDate || iv.date) : '', paidDate: st === 'paid' ? ymd(iv.paidDate || iv.date) : '' };
   }).filter(function(x){ return x.state !== 'void'; });
@@ -1575,7 +1576,7 @@ async function partnerInvoices(ctx){
      one GrayCo took off shows as "Cancelled by GrayCo", never as waiting money; one that also came by e-mail and is booked on the same job shows once.
      A declined one sent again, or the same number on another job, is a new invoice: it waits and counts */
   const all = {}; arr(ctx.data.invs).concat(arr(ctx.data.invoices)).forEach(function(iv){ if (!all[s(iv.id)]) all[s(iv.id)] = iv; });
-  const have = new Set(out.map(function(x){ return x.id; })), nk = require('./_lib/subinv.js').invKey, day = function(v){ return Date.parse(s(v).slice(0, 10)) || 0; }, booked = out.slice();
+  const have = new Set(out.map(function(x){ return x.id; }).concat(list.map(function(iv){ return s(iv.ownBill && iv.ownBill.id); }).filter(Boolean)))/* patch SUBONCE: their bill is on the one the office had made */, nk = require('./_lib/subinv.js').invKey, day = function(v){ return Date.parse(s(v).slice(0, 10)) || 0; }, booked = out.slice();
   const twin = function(d, e){ const k = nk(d.invNum); return booked.some(function(x){ const same = Math.round(x.amount * 100) === Math.round(num(d.amount) * 100); return (x.pid === s(e.project_id) || (!x.pid && k && same)) && x.state !== 'declined' && (k ? nk(x.number) === k : Math.round(x.amount * 100) === Math.round(num(d.amount) * 100) && Math.abs(day(x.submitted) - day(e.created_at)) <= 30 * 864e5); }); };
   (await dbGet('gc_sub_event', 'select=id,project_id,data,created_at&kind=eq.invoice&sub_id=' + eq(ctx.sub.id) + '&order=created_at.desc&limit=200')).forEach(function(e){
     const d = e.data || {}; if (have.has(s(d.invId)) || twin(d, e)) return;
