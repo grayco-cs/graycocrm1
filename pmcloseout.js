@@ -401,6 +401,13 @@ function lastPayOf(pid){
     arr(i.payments).forEach(function(x){ [x.receivedAt, x.at, x.recordedAt, x.date].forEach(function(v){ if (s(v) > t) t = s(v); }); }); });
   return t;
 }
+/* patch YEARBACK: the day the money came in, as typed on the payment (not the moment somebody typed it) */
+function paidDayOf(pid){
+  var t = '', day = function(v){ v = s(v).slice(0, 10); if (/^\d{4}-\d{2}-\d{2}$/.test(v) && v > t) t = v; };
+  invs().forEach(function(i){ if (s(i.pid || i.projectId || i.jobId) !== s(pid)) return; var rows = arr(i.payments).filter(function(x){ return !/void/i.test(s(x.status)); });
+    if (rows.length) rows.forEach(function(x){ day(x.date || x.receivedAt || x.at); }); else day(i.paidDate || i.lastPaidDate || i.paidAt); });
+  return t;
+}
 /* patch PAIDCO (12/26): a computer that had the invoices but not yet the change orders completed a job whose signed change order was still open (and started the commission).
    Nothing is completed before the shared lists have come in once, and the change orders saved here (the screen may still wait for them) count too. */
 function cosHere(){
@@ -426,7 +433,7 @@ function paidRun(more){
       var mo = CORE.moneyOpen ? CORE.moneyOpen(p, invs(), cos) : null; if (!mo || !mo.ok || !(mo.billed > 0)) return;
       var f = facts(p), pk = s(PICKED[s(p.id)]) > s(p.statusPickedAt) ? s(PICKED[s(p.id)]) : s(p.statusPickedAt);
       if (s(p.reopenedAt) > pk) pk = s(p.reopenedAt);
-      var r = CORE.paidCloseout(p, mo, f, lastPayOf(p.id), pk, now);
+      var r = CORE.paidCloseout(p, mo, Object.assign({}, f, { paidDay: paidDayOf(p.id) }), lastPayOf(p.id), pk, now);
       if (!r.ok) { out.skipped.push({ id: s(p.id), why: r.why }); return; }
       saveJob(p.id, r.patch); closeTask(p.id);
       out.completed.push(s(p.name || p.id)); out.paidInFull.push(s(p.name || p.id));

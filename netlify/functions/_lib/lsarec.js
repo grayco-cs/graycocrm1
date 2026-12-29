@@ -315,6 +315,7 @@ async function onRecording(p, qs){
     row.recs = recsOf(row).concat([rec]).slice(-4); row.upd = rec.at;
     v.calls = l.slice(-200); return v;
   });
+  if (kind === 'voicemail' && rec.dur >= 3) { try { await require('./leadvet.js').voicemail(row && row.from || p.From); } catch (e) {} }   /* patch LEADVET: a voicemail = they told us what they need */
   const leads = await attachRow(row || { sid: callSid, from: phone10(p.From), at: rec.at, recs: [rec] });
   const followUp = await fu(leads);   /* LSADIRECT: "the call / voicemail is over" — the recording follows the text */
   const out = { ok: true, rsid, kind, leads, followUp };
@@ -324,7 +325,8 @@ async function onRecording(p, qs){
 /* patch VMCRM (owner 12/23: "the voicemail made should go to crm from 582"): a voicemail that belongs to no new lead (a current customer,
    a repeat caller) is never only in the phone company's box: on their job's Messages with the audio, else on their open lead, else 📥 Unsorted */
 async function vmNote(row, rec){
-  const ph = phone10(row.from), id = 'VM_' + rec.rsid;
+  let ph = phone10(row.from); try { if (await require('./leadvet.js').isOurs(ph)) ph = ''; } catch (e) {}   /* patch LEADVET: the office's own number is not the caller's */
+  const id = 'VM_' + rec.rsid;
   try {
     let c = null; try { c = ph.length === 10 ? await _D.customer(ph) : null; } catch (e) {}
     if (!(c && c.pid) && ph.length === 10) {   /* a repeat caller: their newest open lead */
@@ -471,7 +473,7 @@ function cardInfo(x){
     google: s(ex.lsaRecUrl) ? { url: s(ex.lsaRecUrl) } : null,
     transcript: ex.callTranscript ? { summary: s(ex.callTranscript.summary), text: s(ex.callTranscript.text), at: s(ex.callTranscript.at), by: s(ex.callTranscript.by), src: s(ex.callTranscript.src) } : null,
     txError: s(ex.callTxError),
-    log: arr(ex.textLog).filter(e => e && s(e.text)).slice(-30).map(e => ({ at: s(e.at), dir: s(e.dir), who: s(e.who), text: clip(e.text, 1000) }))   /* patch CALLTEXTS: the texts with this caller */
+    log: arr(ex.textLog).filter(e => e && (s(e.text) || arr(e.media).length)).slice(-80).map(e => Object.assign({ at: s(e.at), dir: s(e.dir), who: s(e.who), text: s(e.text).slice(0, 2000) }, arr(e.media).length ? { media: arr(e.media).map(f => ({ ref: s(f.ref), name: s(f.name), type: s(f.type) })) } : {})) /* LEADVET: whole, with the pictures */   /* patch CALLTEXTS: the texts with this caller */
   };
 }
 

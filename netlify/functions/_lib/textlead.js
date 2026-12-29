@@ -29,7 +29,7 @@ function obj(v){ return v && typeof v === 'object' && !Array.isArray(v) ? v : {}
 function phone10(v){ const d = s(v).replace(/\D/g, ''); return d.length === 11 && d[0] === '1' ? d.slice(1) : d; }
 function tidy(v){ const d = phone10(v); return d.length === 10 ? '(' + d.slice(0, 3) + ') ' + d.slice(3, 6) + '-' + d.slice(6) : s(v); }
 function clip(v, n){ v = s(v); return v.length > n ? v.slice(0, n - 1) + '…' : v; }
-const LOG_MAX = 200;
+const LOG_MAX = 400;
 
 /* ── deps (tests swap these) ── */
 function L(){ return require('../bid-inbox.js')._lib; }
@@ -41,6 +41,8 @@ const _D = {
   projects: async () => { try { return arr((await core().kvRead(['projects'])).projects); } catch (e) { return []; } },
   ai: () => { try { return require('./ai.js'); } catch (e) { return null; } },
   commsAdd: async (pid, o) => { try { await require('./comms.js').addMessage(pid, o); return true; } catch (e) { return false; } },
+  textNote: async row => { try { return await require('./smsalert.js')._D.textNote(row); } catch (e) { return false; } },   /* patch LEADVET */
+  photos: o => require('./textjob.js').photos(o),
   jobMsg: async msg => { const has = l => l.some(m => m && s(m.id) === msg.id); try { return await core().kvListUpdate('gc_job_messages', l => has(l) ? null : { list: l.concat([msg]), check: has }); } catch (e) { return { ok: false }; } }
 };
 function central(ms){
@@ -139,15 +141,20 @@ function fill(it, ex, ph){
   if (!phone10(it.contact.phone) && ph) it.contact.phone = tidy(ph);
   return done;
 }
-function logLine(e){ if (e.qual) return '📝 ' + central(Date.parse(e.at)) + ' — Qualifying answer (customer text): ' + clip(e.text, 1000);   /* patch LEADQUEUE: the reply to the qualify text */
-  return '💬 ' + central(Date.parse(e.at)) + ' — ' + (e.dir === 'out' ? 'GrayCo' + (e.who ? ' (' + e.who + ')' : '') : e.dir === 'call' ? 'Caller said' : 'Customer') + ': ' + clip(e.text, 1000); }
+/* patch LEADVET: the words + how many pictures came with them */
+function wordsOf(e){ const n = arr(e.media).length, w = s(e.text); return w + (n ? (w ? ' ' : '') + '[' + n + (n === 1 ? ' picture]' : ' pictures]') : ''); }
+function logLine(e){ if (e.qual) return '📝 ' + central(Date.parse(e.at)) + ' — Qualifying answer (customer text): ' + clip(wordsOf(e), 2000);   /* patch LEADQUEUE: the reply to the qualify text */
+  return '💬 ' + central(Date.parse(e.at)) + ' — ' + (e.dir === 'out' ? 'GrayCo' + (e.who ? ' (' + e.who + ')' : '') : e.dir === 'call' ? 'Caller said' : 'Customer') + ': ' + clip(wordsOf(e), 2000); }
 function addLog(it, e){
   it.leadExtra = obj(it.leadExtra);
   const log = arr(it.leadExtra.textLog);
-  if (e.id && log.some(x => x.id === e.id)) return false;
-  log.push(Object.assign({ id: s(e.id), at: e.at, dir: e.dir, who: clip(e.who, 60), text: clip(e.text, 2000) }, e.qual ? { qual: true } : {}));   /* patch LEADQUEUE: + qual */
+  { const was = e.id ? log.find(x => x.id === e.id) : null;
+    if (was) { const more = arr(e.media).filter(f => !arr(was.media).some(z => s(z.ref) === s(f.ref))); if (!more.length) return false;   /* a picture that came through later */
+      was.media = arr(was.media).concat(more); it.leadExtra.textLog = log; const had = arr(it.files); it.files = had.concat(more.filter(f => !had.some(z => s(z.ref) === s(f.ref)))); it.updatedAt = new Date(_D.now()).toISOString(); return true; } }
+  log.push(Object.assign({ id: s(e.id), at: e.at, dir: e.dir, who: clip(e.who, 60), text: clip(e.text, 2000) }, e.qual ? { qual: true } : {}, arr(e.media).length ? { media: arr(e.media) } : {}));   /* patch LEADQUEUE: + qual */
+  if (arr(e.media).length) { const had = arr(it.files); it.files = had.concat(arr(e.media).filter(f => !had.some(z => s(z.ref) === s(f.ref)))); }
   it.leadExtra.textLog = log.slice(-LOG_MAX);
-  it.notes = arr(it.notes).concat([logLine(e)]).slice(-120);
+  it.notes = arr(it.notes).concat([logLine(e)]).slice(-400);
   it.updatedAt = e.at; it.lastTextAt = e.at;
   return true;
 }
@@ -167,9 +174,9 @@ async function onInbound(o){
   let res = { ok: false };
   await _D.kvCasLeads(v => {
     const items = arr(v); const it = findLead(items, o); if (!it) { res = { ok: false, why: 'no lead' }; return undefined; }
-    const logged = addLog(it, { id: o.id || '', at, dir: 'in', who: o.qual ? 'qualifying answer' : '', text: o.body, qual: !!o.qual });   /* patch LEADQUEUE */
+    const logged = addLog(it, { id: o.id || '', at, dir: 'in', who: o.qual ? 'qualifying answer' : '', text: o.body, qual: !!o.qual, media: o.media });   /* patch LEADQUEUE */
     const done = fill(it, ex, ph);
-    if (done.length) it.notes = arr(it.notes).concat(['📱 From text ' + central(Date.parse(at)) + ': ' + done.join(', ')]).slice(-120);
+    if (done.length) it.notes = arr(it.notes).concat(['📱 From text ' + central(Date.parse(at)) + ': ' + done.join(', ')]).slice(-400);
     res = { ok: true, id: it.id, filled: done, logged, item: JSON.parse(JSON.stringify(it)) };
     return logged || done.length ? items : undefined;
   });
@@ -208,18 +215,26 @@ function jobFor(projects, it){
       .filter(p => s(p.created || p.createdAt || p.startDate || '9') >= s(it.createdAt || it.receivedAt || obj(it.leadExtra).receivedAt || '').slice(0, 10))
       .sort((a, b) => s(b.created || b.createdAt).localeCompare(s(a.created || a.createdAt)))[0] : null) || null;
 }
+/* lines → texts of at most n characters; a line is split only when it is longer than that itself */
+function pieces(lines, n){ const out = []; let cur = ''; arr(lines).forEach(l => { l = String(l); while (l.length > n) { if (cur) { out.push(cur); cur = ''; } out.push(l.slice(0, n)); l = l.slice(n); } if (cur && cur.length + l.length + 1 > n) { out.push(cur); cur = ''; } cur = cur ? cur + '\n' + l : l; }); if (s(cur)) out.push(cur); return out; }
 async function copyToJob(it, p){
   const pid = s(p.id), le = obj(it.leadExtra), log = arr(le.textLog);
   let n = 0;
   for (const e of log) {
     const ok = await _D.commsAdd(pid, { id: 'tl_' + s(it.id) + '_' + (s(e.id) || s(e.at)), kind: 'text', dir: e.dir === 'out' ? 'out' : 'in', at: e.at,
-      from: e.dir === 'out' ? 'GrayCo' + (e.who ? ' (' + e.who + ')' : '') : tidy(le.smsFrom || obj(it.contact).phone), fromName: e.dir === 'out' ? s(e.who) : s(obj(it.contact).name), text: e.text, fromLead: s(it.id) });
+      from: e.dir === 'out' ? 'GrayCo' + (e.who ? ' (' + e.who + ')' : '') : tidy(le.smsFrom || obj(it.contact).phone), fromName: e.dir === 'out' ? s(e.who) : s(obj(it.contact).name), text: wordsOf(e), files: arr(e.media).map(f => ({ name: s(f.name), ref: s(f.ref), type: s(f.type), size: f.size || 0 })), fromLead: s(it.id) });
     if (ok) n++;
   }
   const notes = arr(it.notes).map(x => typeof x === 'string' ? x : s(x && (x.text || x.note))).filter(Boolean).filter(x => !/^💬 /.test(x));   /* the 💬 lines are the conversation above */
-  if (notes.length) await _D.commsAdd(pid, { id: 'tl_notes_' + s(it.id), kind: 'note', dir: '', at: new Date(_D.now()).toISOString(), from: 'Lead notes', fromName: 'Lead', text: clip(notes.join('\n'), 7900), fromLead: s(it.id) });
-  const body = '📋 From the lead "' + clip(it.title, 80) + '" — the texts and notes before this became a job:\n\n' + log.map(logLine).join('\n') + (notes.length ? '\n\n📝 Lead notes:\n' + notes.join('\n') : '');
-  await _D.jobMsg({ id: 'TLJOB_' + s(it.id) + '_' + pid, pid, authorId: 'sms:lead', authorName: '📋 Lead history', text: clip(body, 8000), tags: [], at: new Date(_D.now()).toISOString(), source: 'lead', fromLead: s(it.id) });
+  const np = pieces(notes, 7800); for (let i = 0; i < np.length; i++) await _D.commsAdd(pid, { id: 'tl_notes_' + s(it.id) + (i ? '_' + (i + 1) : ''), kind: 'note', dir: '', at: new Date(_D.now()).toISOString(), from: 'Lead notes', fromName: 'Lead', text: np[i], fromLead: s(it.id) });
+  /* patch LEADVET: never cut — a long history is several messages */
+  const bp = pieces(['📋 From the lead "' + clip(it.title, 80) + '" — the texts and notes before this became a job:', ''].concat(log.map(logLine), notes.length ? ['', '📝 Lead notes:'].concat(notes) : []), 7800);
+  for (let i = 0; i < bp.length; i++) await _D.jobMsg({ id: 'TLJOB_' + s(it.id) + '_' + pid + (i ? '_' + (i + 1) : ''), pid, authorId: 'sms:lead', authorName: '📋 Lead history', text: bp[i], tags: [], at: new Date(_D.now() + i).toISOString(), source: 'lead', fromLead: s(it.id) });
+  /* patch LEADVET (owner 12/28: "replies go into the projects notes so when we call we know more info"): what they wrote → the job's Notes (gc_text_notes, as every
+     texted job note), their pictures → the job's photos (staff only) */
+  const said = log.filter(e => e.dir !== 'out'), at0 = new Date(_D.now()).toISOString(), who = s(obj(it.contact).name) || 'Customer';
+  const sp = pieces(said.map(e => central(Date.parse(e.at)) + ': ' + wordsOf(e)), 3800); for (let i = 0; i < sp.length; i++) await _D.textNote({ id: 'TN_lead_' + s(it.id) + (i ? '_' + (i + 1) : ''), pid, text: (i ? '' : 'What they told us before this was a job:\n') + sp[i], by: who, byEmail: '', at: at0, via: 'text' });
+  for (const e of said) if (arr(e.media).length) { try { await _D.photos({ pid, files: e.media, at: e.at, sid: e.id, text: e.text, who: { name: who } }); } catch (x) {} }
   return n;
 }
 /* every 15 minutes (approval-escalate.js) and when the number texts again: leads with a conversation that became jobs */

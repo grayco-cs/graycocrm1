@@ -18,7 +18,7 @@ const J = (b, st = 200) => new Response(JSON.stringify(b), { status: st, headers
 globalThis.fetch = async (url, o = {}) => {
   const u = new URL(String(url && url.url || url)), me = (o.method || 'GET').toUpperCase(); await new Promise(r => setTimeout(r, 1 + Math.random() * 4));
   if (u.host === 'api.resend.com') { MAIL.push(JSON.parse(o.body)); return J({ id: 'm' + MAIL.length }); }
-  if (u.host === 'api.twilio.com') { TEXT.push(String(o.body)); return J({ sid: 'S1' }); }
+  if (u.host === 'api.twilio.com') { TEXT.push(String(o.body)); return J({ sid: 'SM' + String(TEXT.length).padStart(32, '0') }); }
   if (u.host !== 'db.test') return J({}, 404);
   if (u.pathname === '/auth/v1/user') { const a = String((o.headers || {}).Authorization || ''); return /good-admin/.test(a) ? J({ id: 'ua', email: 'owner@grayco-cs.com' }) : /good-pm/.test(a) ? J({ id: 'up', email: 'pam@grayco-cs.com' }) : J({}, 401); }
   if (u.pathname.startsWith('/auth/')) return J({ error: 'no' }, 400); if (u.pathname.startsWith('/storage/')) return J([]); if (u.pathname.includes('/rpc/')) { if (!HITS.on || !/gc_guard_hit/.test(u.pathname)) return J(1); const b = JSON.parse(o.body), k = b.p_k + '|' + Math.floor(Date.now() / 1000 / b.p_win); return J(HITS.n[k] = (HITS.n[k] || 0) + (b.p_n == null ? 1 : b.p_n)); }   /* HITS.on: the send counts for real (the 3 a day to one person) */

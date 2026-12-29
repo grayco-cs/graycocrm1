@@ -127,10 +127,11 @@ async function send(d, who){
   let item = null; if (inboxId) { try { item = await A._D.inboxLead(inboxId); } catch (e) { item = null; } }
   let m = Object.assign({}, obj(item), lead, { leadExtra: Object.assign({}, obj(obj(item).leadExtra), obj(lead.leadExtra)), contact: Object.assign({}, obj(obj(item).contact), obj(lead.contact)) });
   const isLsa = !!A._isLsaLead(m, m), code = A._lsaCode(inboxId || crmId), mark = lsaMark(m), lsaOpen = isLsa && !/^(good|bad|pm_good)$/.test(mark) && !s(m.lsaDisputedAt);
-  /* LSANUM (owner 12/23): a Google lead goes to a PM only with the caller's number; typed here, it is saved on the lead first */
-  if (low(who.email) !== em) { const m0 = leadPhone(m) ? null : Object.assign({}, m, { id: inboxId || crmId, inboxId });
-    const nd = m0 ? await require('./pmlsa.js').need(m0, d.phone, { name: s(who.name), email: low(who.email) }) : { ok: true };
-    if (!nd.ok) return { ok: false, code: 400, needPhone: true, error: nd.error };
+  /* LSASENDNOPH (owner 12/28): a Google lead goes with or without the caller's number; one typed here is saved on the lead first. Never to an
+     estimator (owner 12/17: they get the commercial leads they are assigned, no Google LSA leads) or a superintendent */
+  if (isLsa && !x.admin && !/^(pm|owner|admin)$/.test(x.role)) return { ok: false, code: 400, error: 'A Google lead goes to a PM or an admin. Pick one of them.' };
+  if (low(who.email) !== em && !leadPhone(m)) { const nd = await require('./pmlsa.js').need(Object.assign({}, m, { id: inboxId || crmId, inboxId }), d.phone, { name: s(who.name), email: low(who.email) });
+    if (!nd.ok) return { ok: false, code: 400, badPhone: true, error: nd.error };
     if (nd.added) m = Object.assign({}, m, { contact: Object.assign({}, obj(m.contact), { phone: nd.phone }) }); }
   const nm = leadName(m), ph = leadPhone(m), addr = leadAddr(m), note = clip(d.note, 300);
   const field = x.role === 'estimator' ? 'estimator' : 'pm';
@@ -141,15 +142,21 @@ async function send(d, who){
   const prev = (await trail(crmId)).filter(e => e.kind === 'sent').slice(-1)[0] || null;
 
   /* the lead inbox item: theirs now (a person's action — a lead, not waiting) */
-  let inboxOk = false;
-  if (item) { try { await A._D.kvCas('gc_lead_inbox', v => { const l = arr(v); const it = l.find(y => y && s(y.id) === inboxId); if (!it) return undefined;
+  let inboxOk = false, dup = null;
+  if (item) { try { await A._D.kvCas('gc_lead_inbox', v => { const l = arr(v); const it = l.find(y => y && s(y.id) === inboxId); dup = null; if (!it) return undefined;
+    /* LSASENDNOPH: a double tap (d.once, the one-tap names) is one send */
+    if (d.once && low(obj(it.sentPm).toEmail) === em && low(it[field + 'Email']) === em && now() - ts(it.sentPm.at) < 90e3) { dup = Object.assign({}, it.sentPm); return undefined; }
+    const was = {}; WAS.forEach(k => { was[k] = it[k] === undefined ? null : it[k]; });
     it[field] = x.name; it[field + 'Email'] = em; it.assignedBy = byName + ' (📤 Send to PM)'; it.assignedAt = at; it.assignConfirmed = true;
-    it.sentPm = { sid, to: x.name, toEmail: em, by: byName, byEmail: low(who.email), at, note };
+    it.sentPm = { sid, to: x.name, toEmail: em, by: byName, byEmail: low(who.email), at, note, field, was };
     try { it.pmAssign = Object.assign({ field }, require('./pmlsa.js').stamp({ name: x.name, email: em }, { name: byName, email: low(who.email) }, low(who.email) === em ? 'self' : who.admin ? 'admin' : 'office', at)); } catch (e) {}   /* PMTEXTONLY / PMLSA: who gave it (name + role) */
     if (!s(obj(it.lwMade).at)) it.lwMade = { at, by: byName, byEmail: low(who.email), was: 'sent to PM' };
     if (it.hold) it.hold = Object.assign({}, it.hold, { state: 'approved', name: x.name, email: em, doneAt: at, doneBy: byName + ' (📤 Send to PM)' });
     if (it.status === 'new') it.status = 'imported';
+    try { require('./pmlsa.js').markNow(it); } catch (e) {}   /* LSASENDNOPH: no number — one that comes later is noticed */
     it.rev = (it.rev || 1) + 1; it.updatedAt = at; inboxOk = true; return l; }); } catch (e) {} }
+  if (dup) return { ok: true, already: true, sid: s(dup.sid), leadId: crmId, inboxId, to: x.name, toEmail: em, role: field, noCell: false, sms: 'already', say: 'sent already', text: '', inbox: true, at: s(dup.at), atLabel: memphis(ts(dup.at)) };
+  if (isLsa && inboxId) { try { await require('./lsaopen.js').closeFor(inboxId, 'sent to ' + x.name, byName); } catch (e) {} }   /* LSASENDNOPH: the 24-hour card and Marketing's to-do */
 
   /* the other "assigned" paths: told it was sent (no second text / "Assigned to you" for this lead and person) */
   try { await A._D.kvCas(A.SKEY, v => { const st = obj(v); st.lsaPmTx = Object.assign({}, obj(st.lsaPmTx)); [inboxId, crmId].filter(Boolean).forEach(k => { st.lsaPmTx[k] = { pm: em, at, via: 'sendpm' }; }); return st; }); } catch (e) {}
@@ -190,6 +197,25 @@ async function send(d, who){
   const saved = await addEvent(ev);
   return { ok: true, sid, leadId: crmId, inboxId, to: x.name, toEmail: em, role: field, noCell, noCellName: noCell ? x.name : undefined, sms, say: SMS_SAY[sms] || '', text: noCell ? '' : (team && team.text ? team.text : text),   /* PMTEXTONLY: the text that really went (the one assignment text) */
     mail, inbox: inboxOk, resend: !!prev, prevTo: ev.prevTo, event: ev, saved, at, atLabel: memphis(ts(at)) };
+}
+
+/* ── ↩ undo (LSASENDNOPH): "Send to <PM>" was the wrong person → off the lead, back as it was. d = { sid }. Ten minutes, an admin or the
+   office, only while that send is still the last word on the lead. His text: still waiting for the morning → it does not go; gone → we say so. ── */
+const WAS = ['pm', 'pmEmail', 'estimator', 'estimatorEmail', 'assignedBy', 'assignedAt', 'assignConfirmed', 'pmAssign', 'hold', 'lwMade', 'status'], UNDO_MS = 10 * 60e3;
+async function undo(d, who){
+  d = obj(d); who = obj(who); if (!(who.admin || who.office)) return { ok: false, code: 403, error: 'Only the office or an admin.' };
+  const sid = s(d.sid), ev = sid ? (await events()).find(e => e.kind === 'sent' && s(e.sid) === sid) : null; if (!ev || !s(ev.inboxId)) return { ok: false, code: 404, error: 'Nothing to undo.' };
+  if (now() - ts(ev.at) > UNDO_MS) return { ok: false, code: 409, error: 'Too late to undo. Pick another PM on the lead instead.' };
+  const A = SA(), at = iso(), by = await byNameOf(who), em = low(ev.toEmail); let it = null;
+  try { await A._D.kvCas('gc_lead_inbox', v => { const l = arr(v), x = l.find(y => s(y.id) === s(ev.inboxId)), sp = obj(x && x.sentPm), w = obj(sp.was); it = null; if (!x || s(sp.sid) !== sid || low(x[s(sp.field) + 'Email']) !== em) return undefined;
+    WAS.forEach(k => { if (w[k] === null || w[k] === undefined) delete x[k]; else x[k] = w[k]; }); delete x.sentPm; x.rev = (x.rev || 1) + 1; x.updatedAt = at; it = Object.assign({}, x); return l; }); } catch (e) { it = null; }
+  if (!it) return { ok: false, code: 409, error: 'The lead changed since. Look at it again.' };
+  const tb = await A.takeBackText(em, s(ev.inboxId), it), had = /^(sent|held|already)$/.test(s(ev.sms)), textGone = had && tb.gone, first = s(ev.to).split(/\s+/)[0];
+  try { await A._D.kvCas('gc_lead_inbox_alerts', v => { const st = obj(v); st.assigned = Object.assign({}, obj(st.assigned)); delete st.assigned[s(ev.leadId) + '|' + em]; st.asgText = Object.assign({}, obj(st.asgText)); delete st.asgText[s(ev.leadId)]; return st; }); } catch (e) {}
+  try { await require('./lsaopen.js').reopen(s(ev.inboxId)); } catch (e) {}
+  await addEvent({ kind: 'note', leadId: s(ev.leadId), inboxId: s(ev.inboxId), by, byEmail: low(who.email), at, notes: '↩ Taken back from ' + s(ev.to) + (textGone ? ' (his text had gone)' : '') });
+  if (textGone) { try { await require('./stafftext.js').bell([em], { kind: 'lead', key: 'lsaback:' + sid, title: 'A Google lead sent to you was taken back', body: 'by ' + by, link: '#leads' }); } catch (e) {} }
+  return { ok: true, sid, leadId: s(ev.leadId), inboxId: s(ev.inboxId), to: s(ev.to), textGone, back: { pm: s(it.pm), pmEmail: low(it.pmEmail), estimator: s(it.estimator), estimatorEmail: low(it.estimatorEmail) }, say: 'Taken back from ' + first + (textGone ? '. The text has already gone.' : had ? '. The text will not go.' : '.') };
 }
 
 /* ── the PM opened the link (#sp=<id>) ── */
@@ -257,4 +283,4 @@ async function report(days){
   let leads = []; try { leads = arr((await core().kvRead(['leads'])).leads); } catch (e) {}
   return reportOf(await events(), leads, now(), { days });
 }
-module.exports = { deepOf, TRAIL_KEY, KINDS, OUTCOMES, SMS_SAY, send, opened, log, trail, events, people, report, reportOf, textOf, memphis, _newSid: newSid };
+module.exports = { deepOf, TRAIL_KEY, KINDS, OUTCOMES, SMS_SAY, send, undo, UNDO_MS, opened, log, trail, events, people, report, reportOf, textOf, memphis, _newSid: newSid };

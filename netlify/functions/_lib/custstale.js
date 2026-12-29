@@ -31,6 +31,7 @@ async function heldInvoice(item){
 }
 async function why(item, nowMs){
   { const w = await heldInvoice(item); if (w) return w; }
+  if (item && item.meta && item.meta.vet) return require('./leadvet.js').stale(item);   /* patch LEADVET */
   const m = /^([a-z0-9_]+):(.*)$/i.exec(s(item && item.key)); if (!m) return '';
   const kind = m[1].replace(/^welcome_(?=.)/, ''), ref = m[2], p = ref.split('|');
   if (kind === 'ctext_due' || kind === 'ctext_invoice') {

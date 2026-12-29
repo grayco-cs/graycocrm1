@@ -1937,6 +1937,7 @@ function holdPick(it, pick){
 async function releaseHolds(crmLeads){
   const LH = require('./_lib/lead-hold.js'), now = typeof exports._now === 'function' ? exports._now() : Date.now();
   const out = { assigned: [], dropped: 0, notified: 0, crmOnly: 0 };
+  try { out.vet = await require('./_lib/leadvet.js').sweep(crmLeads); } catch (e) { out.vet = { error: s(e && e.message) }; }   /* patch LEADVET: did the first texts arrive, who did not answer in 24 hours */
   const plan = LH.dueItems(arr(await kvGet(KV)), crmLeads, now);
   /* patch AUTOPANEL: "5 PM lead auto-assign" (default OFF) — a held lead stays "Suggested" until an admin acts; an admin's own
      approve / reassign in the CRM (plan.drop) is still carried over */
@@ -3554,6 +3555,7 @@ exports.handler = async function(event){
       if (x.hold && x.hold.state === 'held') { x.hold = Object.assign({}, x.hold, { state: 'released by assignment', to: nm, doneAt: at, doneBy: s(who.name) || who.email }); ch = true; }
       if (!ch) return undefined; if (x.status === 'new') x.status = 'imported';
       x.rev = (x.rev || 1) + 1; x.updatedAt = at; return list; }); } catch (e) {} }
+    if (manual && s(lead.inboxId) && s(lead.pm || lead.estimator)) { try { await require('./_lib/lsaopen.js').closeFor(s(lead.inboxId), 'given to ' + s(lead.pm || lead.estimator), s(who.name) || who.email); } catch (e) {} }   /* LSASENDNOPH */
     try { const r = await alertsApi().notifyAssigned(lead, { by: who.email, byName: who.name, manual }); return J(200, Object.assign({ ok: true }, r), C); } catch (e) { return J(503, { error: s(e && e.message) }, C); }
   }
   /* patch PORTALSTAGE: 👤 an estimator invite (🔔 + a work-hours text) and 🙋 a lead picked up (🔔 to the admins) — _lib/jobassign.js */

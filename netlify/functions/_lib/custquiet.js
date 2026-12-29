@@ -483,7 +483,8 @@ async function sendItem(x){
     const r = await f('https://api.twilio.com/2010-04-01/Accounts/' + encodeURIComponent(sid) + '/Messages.json', { method: 'POST',
       headers: { Authorization: 'Basic ' + Buffer.from(sid + ':' + tok).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
       body: (function(){ const fm = new URLSearchParams({ To: x.to, From: x.from || s(process.env.TWILIO_FROM), Body: s(x.body) }); (Array.isArray(x.media) ? x.media : []).forEach(u => fm.append('MediaUrl', s(u))); return fm.toString(); })() });   /* patch ESTSEND: + the held PDF (MMS) */
-    return Object.assign({ ok: !!r.ok, retry: !r.ok && r.status >= 500, status: r.status, paused: pausedOf(r), why: keptWhy(r) }, require('./personwall.js').capped(r));
+    let sid1 = ''; if (r.ok && !pausedOf(r)) { try { sid1 = s((await r.clone().json()).sid); } catch (e) {} }   /* patch LEADVET: which text it was (did it arrive?) */
+    return Object.assign({ ok: !!r.ok, retry: !r.ok && r.status >= 500, status: r.status, paused: pausedOf(r), why: keptWhy(r) }, sid1 ? { sid: sid1 } : {}, require('./personwall.js').capped(r));
   }
   const key = s(process.env.RESEND_API_KEY);
   if (!key) return { ok: false, retry: false, error: 'e-mail is not set up' };
@@ -519,7 +520,7 @@ let afterSend = null;   /* hook (cust-release.js): a released text's Job Message
 
 /* patch INVITEAUTO: the new-job portal invite held overnight keeps its data-entry pass (meta.portalInvite) when it is released at 7 AM —
    without it the release ran with no pass and data-entry mode skipped it. Only that key; nothing else of the stored meta is carried. */
-function passMeta(m){ return m && typeof m === 'object' && (m.mainFive || m.massOk || m.click || m.person || m.manual || m.own || m.self || m.made || m.welcomeAppr || m.apptWelcome) ? { apptWelcome: m.apptWelcome /* a welcome that waited for its turn still passes data-entry mode */, own: m.own ? 1 : undefined, self: m.self, made: m.made /* NEWONLY */, welcomeAppr: m.welcomeAppr, friend: /^friend_text:/.test(s(m.msgKey)) ? 1 : undefined /* REFTEXT */, mainFive: m.mainFive, massOk: m.massOk, click: m.click || m.person || m.manual ? 1 : undefined } : undefined; }   /* PERSONWALL: click = a person pressed Send; it stays a person's message when it goes in the morning */   /* patch CUSTTEXT3: a main-5 send held overnight still passes data-entry mode at the 7 AM release */
+function passMeta(m){ return m && typeof m === 'object' && (m.mainFive || m.massOk || m.click || m.person || m.manual || m.own || m.self || m.made || m.welcomeAppr || m.apptWelcome || m.vet) ? { vet: m.vet, answer: m.vet ? 1 : undefined /* LEADVET: the answer to their own request */, apptWelcome: m.apptWelcome /* a welcome that waited for its turn still passes data-entry mode */, own: m.own ? 1 : undefined, self: m.self, made: m.made /* NEWONLY */, welcomeAppr: m.welcomeAppr, friend: /^friend_text:/.test(s(m.msgKey)) ? 1 : undefined /* REFTEXT */, mainFive: m.mainFive, massOk: m.massOk, click: m.click || m.person || m.manual ? 1 : undefined } : undefined; }   /* PERSONWALL: click = a person pressed Send; it stays a person's message when it goes in the morning */   /* patch CUSTTEXT3: a main-5 send held overnight still passes data-entry mode at the 7 AM release */
 /* claim → send → mark. Only items this run claimed are sent; a claimed item is never sent by anyone else. */
 async function sendClaimed(claimed, how, together){   /* together: these go as ONE e-mail */
   const out = [];
@@ -539,7 +540,7 @@ async function sendClaimed(claimed, how, together){   /* together: these go as O
       else if (r.retry && y.tries < MAX_TRIES) { y.status = 'held'; y.error = s(r.error || r.status); }
       else { y.status = 'failed'; y.doneAt = iso(now()); y.error = s(r.error || r.status || 'not sent'); }
       delete y.claim; }); return hit; });
-    for (const x1 of all) { if (r.ok && !r.paused && afterSend) { try { await afterSend(x1, how); } catch (e) {} } out.push({ id: x1.id, kind: x1.kind, ok: !!r.ok, paused: !!r.paused, capped: r.capped ? true : undefined }); }
+    for (const x1 of all) { if (r.sid) x1.sid = r.sid; if (r.ok && !r.paused && afterSend) { try { await afterSend(x1, how); } catch (e) {} } out.push({ id: x1.id, kind: x1.kind, ok: !!r.ok, paused: !!r.paused, capped: r.capped ? true : undefined }); }
   }
   return out;
 }
