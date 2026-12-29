@@ -69712,8 +69712,11 @@ async function poll(silent){
       overhead: r.overhead === true || low(r.category)==='overhead', status: r.status || '', source: r.source || 'register',
       isIncome: r.isIncome === true, direction: r.direction || '', method: r.method || '', srcInvId: r.srcInvId || '', __reg: true };
   }
+  var payRuns = [], payTries = 0;   /* patch PAYEXACT2 */
+  function noPay(l){ var X = window._gcPayExactCore; return X && X.withoutPay && payRuns.length ? X.withoutPay(l, payRuns, true) : l; }   /* patch PAYEXACT2: a run's own money typed or read from the bank again */
   async function refreshRegister(){
-    try{ var v = await window.idbGet('gcAcctRegister'), _PX = window._gcPayExactCore; if(_PX && Array.isArray(v)){ window._gcPayBooks = _PX.books(v, await window.idbGet('payrollRuns')); v = window._gcPayBooks.rows; }   /* patch PAYEXACT: a payroll run once, tax payments pay down what is owed */
+    try{ var v = await window.idbGet('gcAcctRegister'), _PX = window._gcPayExactCore; if(_PX && Array.isArray(v)){ var _pr = await window.idbGet('payrollRuns'); payRuns = Array.isArray(_pr) ? _pr : []; window._gcPayBooks = _PX.books(v, payRuns); v = window._gcPayBooks.rows;
+        if(window._gcPayBooks.partial && !payRuns.length && payTries++ < 20) setTimeout(refreshRegister, 1500); }   /* patch PAYEXACT2: the runs were not on this page yet */   /* patch PAYEXACT: a payroll run once, tax payments pay down what is owed */
       regCache = Array.isArray(v) ? v.filter(function(r){ return r && !r._dupOf; }).map(fromRegister).filter(Boolean) : []; regAt = Date.now(); }catch(e){}   /* 33.139: a folded copy of the same money is not counted */
   }
   window._gcRefreshSpend = refreshRegister;
@@ -69732,7 +69735,7 @@ async function poll(silent){
   setTimeout(refreshRegister, 2500);
   (window.__GC_RAW_SETINTERVAL__ || setInterval).call(window, refreshRegister, 30000);
   function allRows(){
-    var live = (window._crm && window._crm.expenses) || [];
+    var live = noPay((window._crm && window._crm.expenses) || []);
     return live.concat(regCache);
   }
 
@@ -69758,7 +69761,7 @@ async function poll(silent){
     var sig = costSig(), now = Date.now(); if(OC.v && OC.sig === sig && now - OC.at < 15000) return OC.v;
     try{ repairPids(); }catch(_e){}
     var c = window._crm || {}, dead = {}, T = window._gcIsTombstoned; try{ (JSON.parse(localStorage.getItem('gc_deleted_expenses')||'[]')||[]).forEach(function(x){ dead[x] = 1; }); }catch(e){}
-    var r = K.rows({ expenses: c.expenses, register: regCache, invoices: (c.invoices||[]).concat(c.invs||[]), gate: window._gcCostGate,
+    var r = K.rows({ expenses: noPay(c.expenses), register: regCache, invoices: (c.invoices||[]).concat(c.invs||[]), gate: window._gcCostGate,
       spend: function(e){ return isSpendAny(e) && !(num(e.amt!=null ? e.amt : e.amount)<0 && !e.__reg && window._gcIsMoneyIn && window._gcIsMoneyIn(e)); },
       gone: function(e, bill){ try{ var id = e.id || e._id; if(bill) return !!(T && (T('invs', id) || T('invoices', id))); if(dead[id]) return true; if(!T) return false; if(T('expenses', id)) return true; if(e.__reg){ if(T('gcAcctRegister', id)) return true; var src = String(e.srcInvId||'').replace(/^(EXPENSE_|SUB_)/,''); return !!(src && (T('expenses', src) || T('invs', src) || T('invoices', src))); } }catch(x){} return false; } });
     r.rows.forEach(function(x){
@@ -95616,7 +95619,8 @@ window._gcForceFixSchedule = async function(silent){
      phone, cleared site data or a full localStorage showed "not clocked in" with no hours — clock in on one phone, clock out
      on another was impossible. The cloud copy (gc_timeclock_<email>) is now read back and merged in (by id, newest wins). */
   var TCMEM=null, tcHyd=0;
-  function tcUnion(a, b){ var by={}, out=[]; (a||[]).concat(b||[]).forEach(function(r){ if(!r||!r.id) return; var k=String(r.id), o=by[k]; if(!o){ by[k]=r; out.push(k); } else if(String(r.updatedAt||r.clockOut||'')>String(o.updatedAt||o.clockOut||'')) by[k]=r; }); return out.map(function(k){ return by[k]; }); }
+  function tcNewer(r, o){ var X=window._gcPayExactCore; return X && X.newer ? X.newer(r, o) : String(r.updatedAt||r.clockOut||'')>String(o.updatedAt||o.clockOut||'') ? r : o; }   /* patch PAYEXACT2: the payroll rule says which copy counts (the office's own first) */
+  function tcUnion(a, b){ var by={}, out=[]; (a||[]).concat(b||[]).forEach(function(r){ if(!r||!r.id) return; var k=String(r.id), o=by[k]; if(!o){ by[k]=r; out.push(k); } else by[k]=tcNewer(r, o); }); return out.map(function(k){ return by[k]; }); }
   function tcMine(){ var l=tcMineLs(); return TCMEM ? tcUnion(l, TCMEM) : l; }
   function tcHydrate(){
     if(tcHyd>40) return; tcHyd++;
@@ -95650,14 +95654,14 @@ window._gcForceFixSchedule = async function(silent){
       if(!u || !k) return false;
       var hd={ headers:{ apikey:k, Authorization:'Bearer '+k }, cache:'no-store' }, r=await fetch(u+'/rest/v1/gc_kv?key=like.'+TC_PFX+'*&select=key,value', hd);
       if(!r.ok) return false; var rows=await r.json(); if(!Array.isArray(rows)) return false;
-      if(again){ var r1=await fetch(u+'/rest/v1/gc_kv?key=eq.'+KEY+'&select=key,value', hd); if(r1.ok) rows=rows.concat((await r1.json())||[]); }
+      if(again){ var r1=await fetch(u+'/rest/v1/gc_kv?key=eq.'+KEY+'&select=key,value', hd); if(!r1.ok) return false; rows=rows.concat((await r1.json())||[]); }   /* patch PAYEXACT2: the office list was not read = not read */
       if(!rows.length) return true;
       var list=await idbGet(KEY); if(!Array.isArray(list)) list=[];
       var at={}, ch=0; list.forEach(function(x,n){ if(x && x.id) at[x.id]=n; });
       rows.forEach(function(row){ var v=row && row.value; if(typeof v==='string'){ try{ v=JSON.parse(v); }catch(e){ v=null; } } (Array.isArray(v)?v:[]).forEach(function(e){
         if(!e || !e.id || !e.user || !e.date) return; if(window._gcIsTombstoned && window._gcIsTombstoned(KEY, e.id)) return;
         if(!(e.id in at)){ at[e.id]=list.length; list.push(e); ch++; }
-        else if(String(e.updatedAt||'') > String((list[at[e.id]]||{}).updatedAt||'')){ list[at[e.id]]=e; ch++; }
+        else { var o=list[at[e.id]]||{}, w=tcNewer(e, o); if(w!==o){ list[at[e.id]]=w; ch++; } }
       }); });
       if(ch){ await idbSet(KEY, list); console.log('[GC] Time clock: '+ch+' crew clock entr'+(ch===1?'y':'ies')+' added to Timesheets.'); }
       return true;
@@ -98598,7 +98602,7 @@ window._gcRenderEmployeeProfile = async function(body, S, render){
         +fld('Day rate ($ per day worked)','<input data-p="dayRate" inputmode="decimal" placeholder="e.g. 250" value="'+esc(n2(p.dayRate)||'')+'" style="'+CSS.inp+'width:100%;">')
         +fld('Day rate — tax','<select data-p="dayTax" style="'+CSS.inp+'width:100%;"><option value="1099"'+(String(p.dayTax||'')!=='w2'?' selected':'')+'>1099 contractor — no withholding</option><option value="w2"'+(String(p.dayTax||'')==='w2'?' selected':'')+'>W-2 employee — taxed like wages</option></select>')
         +fld('Half day under (hours on the clock; blank = off)','<input data-p="dayHalfUnder" inputmode="decimal" placeholder="off" value="'+esc(n2(p.dayHalfUnder)||'')+'" style="'+CSS.inp+'width:100%;">')
-        +fld('Pay change takes effect (optional)','<input id="_pPayEff" type="date" value="" title="Leave blank to change the pay now. With a date, pay periods that end before it keep the old pay and tax type." style="'+CSS.inp+'width:100%;">')
+        +fld('Pay change takes effect (optional)','<input id="_pPayEff" type="date" value="" title="Leave blank: every day not paid yet gets the new pay. With a date, the days before it keep the old pay. Weeks already paid stay as they were paid." style="'+CSS.inp+'width:100%;">')
       +'</div>'
       +((window._gcPayEm&&window._gcPayEm.historyHtml)?window._gcPayEm.historyHtml(p):'')   /* patch PAYEM: 📈 pay rate history (🎖 cert raises) */
       +((p.payType==='commission'||p.payType==='salary_commission')
@@ -115295,9 +115299,9 @@ function paidAmount(iv){
 window._gcPayrollCost = async function(from, to){
   var runs=await get('payrollRuns');
   if(!Array.isArray(runs)) runs=[];
-  /* patch PAYEXACT: approved and paid runs, on their pay date; the employer taxes the run worked out, never a guess (noTax = runs without any) */
+  /* patch PAYEXACT: approved and paid runs, on their pay date; the employer taxes the run worked out; a run that came without them counts 7.65% for Social Security and Medicare (noTax = how many, estTax = how much) */
   var X=window._gcPayExactCore, c=X ? X.cost(runs, from, to) : { gross:0, employerTax:0, total:0, runs:0, noTax:0 };
-  return { gross:c.gross, employerTax:c.employerTax, total:c.total, runs:c.runs, noTax:c.noTax };
+  return { gross:c.gross, employerTax:c.employerTax, total:c.total, runs:c.runs, noTax:c.noTax, estTax:c.estTax||0 };
 };
 
 /* ── credit cards ───────────────────────────────────────────────────────── */
@@ -115363,8 +115367,9 @@ window._gcBooksPnL = async function(opts){
 
   // expenses
   var unmapped=[];
+  var _PX2=window._gcPayExactCore; if(_PX2 && _PX2.withoutPay) EE=_PX2.withoutPay(EE, await get('payrollRuns'));   /* patch PAYEXACT · PAYEXACT2: payroll is added below, once */
   EE.forEach(function(ex){
-    if(!ex) return; if(window._gcPayExactCore && window._gcPayExactCore.isCopy(ex)) return;   /* patch PAYEXACT: payroll is added below, once */
+    if(!ex) return;
     if(ex.isIncome===true || ex.direction==='in' || low(ex.type)==='income') return;
     var c=low(ex.category);
     if(/^(client invoice|invoice|client payment|income|draw|deposit)$/.test(c)) return;
@@ -251948,7 +251953,7 @@ W._gcDraftEditLine = async function(runId, idx){
   if (!prof || s(prof.payType) !== 'hourly') return otherEdit(runId, idx);
   var rate = (p.rateAsOf ? p.rateAsOf(prof, 'hourlyRate', run.to) : n2(prof.hourlyRate)) || n2(L.rate), after = n2(prof.otAfter) || 40, mult = n2(prof.otMultiplier) || 1.5;   /* patch PAYEM: the rate in effect (🎖 cert raise) */
   var was = r2(n2(L.hours) + n2(L.otHours)), ck = null;
-  try { if (W._gcTimeClock && W._gcTimeClock.fresh) await W._gcTimeClock.fresh(); ck = await p.clockPay(prof, run.from, run.to, run.payDate, { skipRun: run.id }); } catch (e) { alert(String(e && e.message || e)); return; }   /* patch PAYEXACT: the hours are the time clock's */
+  try { if (W._gcTimeClock && W._gcTimeClock.fresh) await W._gcTimeClock.fresh(); ck = await p.clockPay(prof, run.from, run.to, run.payDate, { skipRun: run.id }); } catch (e) { if (W._gcStageNote) W._gcStageNote.alert('The time clock could not be read just now. Try again in a minute.'); return; }   /* patch PAYEXACT: the hours are the time clock's */
   var old = D.getElementById('gc-draftedit-ov'); if (old) old.remove();
   var ov = D.createElement('div'); ov.id = 'gc-draftedit-ov'; ov.setAttribute('data-gc-keep', '1');
   ov.style.cssText = 'position:fixed;inset:0;z-index:2147483550;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;font-family:Arial,sans-serif;padding:16px';
@@ -251957,7 +251962,7 @@ W._gcDraftEditLine = async function(runId, idx){
     + '<div style="font-size:12px;color:#556;margin:2px 0 12px">Week ' + esc(run.from) + ' → ' + esc(run.to) + ' · ' + money(rate) + '/hr (from the profile)</div>'
     + '<label style="font-size:11px;font-weight:700">Hours worked, from the time clock</label>'
     + '<div data-de="clock" style="font-size:12px;color:#475569;margin:2px 0 4px">To change them, fix the clock-in or clock-out in Timesheets.' + (ck.hours.needs.length ? ' <b>Needs a clock-out:</b> ' + ck.hours.needs.map(function(x){ return esc(x.date); }).join(', ') : '') + (W._gcOpenTimesheets ? ' <button data-de="ts" style="border:none;background:none;color:#2563eb;font-weight:700;cursor:pointer;padding:0;font-size:12px">Open Timesheets</button>' : '') + '</div>'
-    + '<input data-de="hrs" readonly type="number" step="0.01" min="0" inputmode="decimal" value="' + ck.hours.total + '" style="background:#f8fafc;"width:100%;padding:10px;border:1px solid #ccd;border-radius:7px;font-size:16px;text-align:right;margin:3px 0 10px">'
+    + '<input data-de="hrs" readonly type="number" step="0.01" min="0" inputmode="decimal" value="' + ck.hours.total + '" style="background:#f8fafc;width:100%;padding:10px;border:1px solid #ccd;border-radius:7px;font-size:16px;text-align:right;margin:3px 0 10px">'
     + '<label style="font-size:11px;font-weight:700">🚨 of those, emergency call-out (after hours) — paid 1.5×</label>'   /* patch PAYEM */
     + '<input data-de="em" type="number" step="0.01" min="0" inputmode="decimal" value="' + r2(n2(L.emHours)) + '" style="width:100%;padding:10px;border:1px solid #ccd;border-radius:7px;font-size:16px;text-align:right;margin:3px 0 10px">'
     + '<div data-de="calc" style="background:#f1f5f9;border-radius:8px;padding:10px;font-size:13px;margin-bottom:12px"></div>'
@@ -356200,7 +356205,7 @@ async function look(from, to, payDate){
 }
 function needRows(list){
   return list.map(function(x){ return '<div data-px-need="' + esc(x.id) + '" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;"><span style="min-width:210px;"><b>' + esc(x.name) + '</b> · ' + esc(day(x.date)) + ', in ' + esc(clk(x.clockIn))
-    + '<span style="display:block;font-size:11.5px;color:#92400e;">' + (x.guess ? 'The CRM put ' + esc(clk(x.guess)) + ' because nobody clocked out. Is that right?' : x.why === 'no clock-out' ? 'No clock-out.' : 'The times do not fit.') + '</span></span>'
+    + '<span style="display:block;font-size:11.5px;color:#92400e;">' + (x.long ? 'Out ' + esc(clk(x.guess)) + ' the next morning is ' + hm(x.long) + '. Is that right?' : x.guess ? 'The CRM put ' + esc(clk(x.guess)) + ' because nobody clocked out. Is that right?' : x.why === 'no clock-out' ? 'No clock-out.' : 'The times do not fit.') + '</span></span>'
     + '<input type="time" data-px-out="' + esc(x.id) + '" value="' + esc(x.guess) + '" aria-label="Clock-out for ' + esc(x.name) + '" style="' + INP + '"><button data-px-save="' + esc(x.id) + '" style="' + BT + '">Save</button><span data-px-msg="' + esc(x.id) + '" style="font-size:12px;"></span></div>'; }).join('');
 }
 function noticeHtml(c){
@@ -356218,10 +356223,10 @@ async function saveOut(id, out){
   if (!/^\d{1,2}:\d{2}$/.test(s(out))) return { ok: false, why: 'Type the clock-out time.' };
   var T = W._gcTimeClock, list = T && await T.list(); list = Array.isArray(list) ? list : [];
   var e = list.filter(function(r){ return r && s(r.id) === s(id); })[0]; if (!e) return { ok: false, why: 'This entry is not here any more. Open the page again.' };
-  var t = X().read(Object.assign({}, e, { clockOut: s(out), manual: true })); if (t.state !== 'ok' || !(t.mins > 0)) return { ok: false, why: 'That time does not fit the clock-in.' };
+  var span = s(e.clockIn) + '-' + s(out), t = X().read(Object.assign({}, e, { clockOut: s(out), manual: true, outOk: true, outOkFor: span })); if (t.state !== 'ok' || !(t.mins > 0)) return { ok: false, why: 'That time does not fit the clock-in.' };
   var at = new Date().toISOString();
   if (e.autoOut && s(e.clockOut) !== s(out)) e.outBefore = s(e.clockOut);
-  Object.assign(e, { clockOut: s(out), manual: true, outOk: true, outOkBy: P().me(), outOkAt: at, updatedAt: at, savedAt: at });
+  Object.assign(e, { clockOut: s(out), manual: true, outOk: true, outOkFor: span, outOkBy: P().me(), outOkAt: at, updatedAt: at, savedAt: at });
   await T.save(list); return { ok: true };
 }
 function wire(root, after){
@@ -356262,11 +356267,12 @@ async function recalc(runId){
   return { ok: true, changed: ch };
 }
 function changeText(ch){ return ch.map(function(c){ return '<b>' + esc(c.name) + '</b> ' + c.was.toFixed(2) + ' → ' + c.hours.toFixed(2) + ' hours, ' + money(c.wasPay) + ' → ' + money(c.pay); }).join('<br>'); }
-var SAY = {};   /* what an approval just changed, until the page is drawn again */
+var SAY = {}, UNREAD = {};   /* what an approval just changed / that the time clock could not be read, until the page is drawn again */
 /* the line in a waiting run's card */
 async function runMount(el, again){
   var id = el.getAttribute('data-px-run'), all = await P().runs(), run = all.filter(function(r){ return r && s(r.id) === id; })[0]; if (!run) return;
   var c = await look(run.from, run.to, run.payDate), ch = await changed(run, all), h = ''; c.none = []; c.paid = [];
+  if (UNREAD[id]) { h += '<div data-px-unread="approve" style="' + AMB + '"><b>Not approved.</b> The time clock could not be read just now, so the hours could not be checked. Check the connection, then press Approve again.</div>'; delete UNREAD[id]; c.unread = false; }
   if (SAY[id]) { h += '<div data-px-say="1" style="' + AMB + '"><b>Not approved yet.</b> The time clock changed since these checks were made. These are the new numbers — look at them, then approve.<br>' + SAY[id] + '</div>'; delete SAY[id]; }
   if (ch.length) h += '<div data-px-changed="' + ch.length + '" style="' + AMB + '"><b>The time clock changed</b> since these checks were made:<br>' + changeText(ch) + '<div style="margin-top:8px;"><button data-px-recalc="1" style="' + BT + '">Use the clock’s hours</button></div></div>';
   el.innerHTML = h || noticeHtml(c) ? '<div style="margin-top:10px;">' + h + noticeHtml(c) + '</div>' : '';
@@ -356274,8 +356280,9 @@ async function runMount(el, again){
 }
 /* before a run is approved: the crew's punches read again; anything that moved is put in the run and shown, and the run waits for a second look */
 async function beforeApprove(runId, only){
-  var T = W._gcTimeClock; if (T && T.fresh) await T.fresh();
+  var T = W._gcTimeClock, read = true; if (T && T.fresh) { try { read = await T.fresh(); } catch (e) { read = false; } }
   var all = await P().runs(), run = all.filter(function(r){ return r && s(r.id) === s(runId); })[0]; if (!run) return true;
+  if (read === false && !run.reopenedForEdit) { var profs = await P().profiles(); if (arr(run.lines).some(function(L){ var pr = L && L.status !== 'denied' && profOf(profs, L); return !!pr && s(L.payType || pr.payType) === 'hourly'; })) { UNREAD[s(runId)] = 1; return false; } }   /* hourly hours nobody could check: nothing is recorded */
   var ch = await changed(run, all); if (only != null) ch = ch.filter(function(c){ return c.idx === only; });
   if (!ch.length) return true;
   await recalc(runId); SAY[s(runId)] = changeText(ch); return false;
@@ -356283,14 +356290,17 @@ async function beforeApprove(runId, only){
 
 /* ── one line for the Admins: saved twice in the past ── */
 async function books(){ var reg = null, runs = null; try { reg = await W.idbGet('gcAcctRegister'); runs = await W.idbGet('payrollRuns'); } catch (e) {} return X().books(arr(reg), arr(runs)); }
-var OPEN = false;
+var OPEN = {};
 async function twiceMount(el){
-  if (!el || !P().isAdmin()) return; var b = await books(); if (!b.extra.length && !b.taxPaid.length) { el.innerHTML = ''; return; }
+  if (!el || !P().isAdmin()) return; var b = await books(), c = { noTax: 0 }; try { c = X().cost(await P().runs()); } catch (e) {}
   var ln = function(x){ return '<tr><td style="padding:5px 8px;">' + esc(x.date) + '</td><td style="padding:5px 8px;">' + esc(x.who) + '</td><td style="padding:5px 8px;text-align:right;">' + money(x.amount) + '</td></tr>'; };
-  el.innerHTML = b.extra.length ? '<div data-px-twice="' + b.extra.length + '" style="' + BOX + 'color:#475569;">' + b.extra.length + ' payroll line' + (b.extra.length === 1 ? ' was' : 's were') + ' saved twice in the past, ' + money(b.extraTotal) + '. ' + (b.extra.length === 1 ? 'It is' : 'They are') + ' left out of every total; nothing saved was changed. '
-    + '<button data-px-list="1" style="border:none;background:none;color:#2563eb;font-weight:700;cursor:pointer;font-size:13px;padding:4px 0;font-family:inherit;">' + (OPEN ? 'Hide the list' : 'See the list') + '</button>'
-    + (OPEN ? '<table style="border-collapse:collapse;margin-top:6px;font-size:12.5px;">' + b.extra.map(ln).join('') + '</table>' : '') + '</div>' : '';
-  var t = el.querySelector('[data-px-list]'); if (t) t.onclick = function(){ OPEN = !OPEN; twiceMount(el); };
+  function box(k, l, text){ return l.length ? '<div data-px-' + k + '="' + l.length + '" style="' + BOX + 'color:#475569;">' + text + ' <button data-px-list="' + k + '" style="border:none;background:none;color:#2563eb;font-weight:700;cursor:pointer;font-size:13px;padding:4px 0;font-family:inherit;">' + (OPEN[k] ? 'Hide the list' : 'See the list') + '</button>'
+    + (OPEN[k] ? '<table style="border-collapse:collapse;margin-top:6px;font-size:12.5px;">' + l.map(ln).join('') + '</table>' : '') + '</div>' : ''; }
+  var one = function(l, a, z){ return l.length === 1 ? a : z; };
+  el.innerHTML = box('twice', b.extra, b.extra.length + ' payroll line' + one(b.extra, ' was', 's were') + ' saved twice in the past, ' + money(b.extraTotal) + '. ' + one(b.extra, 'It is', 'They are') + ' left out of every total; nothing saved was changed.')
+    + box('off', b.off, b.off.length + ' payroll line' + one(b.off, ' belongs', 's belong') + ' to a run that was denied, voided or marked as not for these books, ' + money(b.offTotal) + '. ' + one(b.off, 'It is', 'They are') + ' left out of every total; nothing saved was changed.')
+    + (c.noTax ? '<div data-px-notax="' + c.noTax + '" style="' + BOX + 'color:#475569;">Employer taxes were never entered for ' + c.noTax + ' payroll run' + (c.noTax === 1 ? '' : 's') + '. The books count 7.65% for Social Security and Medicare, ' + money(c.estTax) + '; unemployment tax is not in.</div>' : '');
+  Array.prototype.forEach.call(el.querySelectorAll('[data-px-list]'), function(t){ t.onclick = function(){ var k = t.getAttribute('data-px-list'); OPEN[k] = !OPEN[k]; twiceMount(el); }; });
 }
 
 /* ── Payroll → Settings: 2027 ── */

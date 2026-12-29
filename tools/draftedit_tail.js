@@ -42,7 +42,7 @@ W._gcDraftEditLine = async function(runId, idx){
   if (!prof || s(prof.payType) !== 'hourly') return otherEdit(runId, idx);
   var rate = (p.rateAsOf ? p.rateAsOf(prof, 'hourlyRate', run.to) : n2(prof.hourlyRate)) || n2(L.rate), after = n2(prof.otAfter) || 40, mult = n2(prof.otMultiplier) || 1.5;   /* patch PAYEM: the rate in effect (🎖 cert raise) */
   var was = r2(n2(L.hours) + n2(L.otHours)), ck = null;
-  try { if (W._gcTimeClock && W._gcTimeClock.fresh) await W._gcTimeClock.fresh(); ck = await p.clockPay(prof, run.from, run.to, run.payDate, { skipRun: run.id }); } catch (e) { alert(String(e && e.message || e)); return; }   /* patch PAYEXACT: the hours are the time clock's */
+  try { if (W._gcTimeClock && W._gcTimeClock.fresh) await W._gcTimeClock.fresh(); ck = await p.clockPay(prof, run.from, run.to, run.payDate, { skipRun: run.id }); } catch (e) { if (W._gcStageNote) W._gcStageNote.alert('The time clock could not be read just now. Try again in a minute.'); return; }   /* patch PAYEXACT: the hours are the time clock's */
   var old = D.getElementById('gc-draftedit-ov'); if (old) old.remove();
   var ov = D.createElement('div'); ov.id = 'gc-draftedit-ov'; ov.setAttribute('data-gc-keep', '1');
   ov.style.cssText = 'position:fixed;inset:0;z-index:2147483550;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;font-family:Arial,sans-serif;padding:16px';
@@ -51,7 +51,7 @@ W._gcDraftEditLine = async function(runId, idx){
     + '<div style="font-size:12px;color:#556;margin:2px 0 12px">Week ' + esc(run.from) + ' → ' + esc(run.to) + ' · ' + money(rate) + '/hr (from the profile)</div>'
     + '<label style="font-size:11px;font-weight:700">Hours worked, from the time clock</label>'
     + '<div data-de="clock" style="font-size:12px;color:#475569;margin:2px 0 4px">To change them, fix the clock-in or clock-out in Timesheets.' + (ck.hours.needs.length ? ' <b>Needs a clock-out:</b> ' + ck.hours.needs.map(function(x){ return esc(x.date); }).join(', ') : '') + (W._gcOpenTimesheets ? ' <button data-de="ts" style="border:none;background:none;color:#2563eb;font-weight:700;cursor:pointer;padding:0;font-size:12px">Open Timesheets</button>' : '') + '</div>'
-    + '<input data-de="hrs" readonly type="number" step="0.01" min="0" inputmode="decimal" value="' + ck.hours.total + '" style="background:#f8fafc;"width:100%;padding:10px;border:1px solid #ccd;border-radius:7px;font-size:16px;text-align:right;margin:3px 0 10px">'
+    + '<input data-de="hrs" readonly type="number" step="0.01" min="0" inputmode="decimal" value="' + ck.hours.total + '" style="background:#f8fafc;width:100%;padding:10px;border:1px solid #ccd;border-radius:7px;font-size:16px;text-align:right;margin:3px 0 10px">'
     + '<label style="font-size:11px;font-weight:700">🚨 of those, emergency call-out (after hours) — paid 1.5×</label>'   /* patch PAYEM */
     + '<input data-de="em" type="number" step="0.01" min="0" inputmode="decimal" value="' + r2(n2(L.emHours)) + '" style="width:100%;padding:10px;border:1px solid #ccd;border-radius:7px;font-size:16px;text-align:right;margin:3px 0 10px">'
     + '<div data-de="calc" style="background:#f1f5f9;border-radius:8px;padding:10px;font-size:13px;margin-bottom:12px"></div>'

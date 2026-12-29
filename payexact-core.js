@@ -9,13 +9,16 @@
       planned or assumed. A punch is one of: 'ok' (paid) · 'open' (on the clock now, shown apart, never in a total) · 'needsOut' (no
       clock-out, a clock-out the CRM filled in that nobody has confirmed, or times that do not fit: 0 hours until the office fixes it).
       A shift past midnight belongs to the day it started (out earlier than in = the next day, up to 16 hours). Two regular punches of
-      one person that overlap (two devices) count the shared time once.
+      one person that overlap (two devices) count the shared time once. A shift past midnight of more than 12 hours is asked about first
+      (6:00 typed for 6 PM). Hours are real hours: the two nights a year the clock moves are one hour shorter or longer.
    2. PAY = minutes × the rate in effect on the day worked. Over 40 (the person's setting) in a 7-day work week: the overtime multiplier
       on that week's average rate. Emergency call-outs 1.5×, never stacked. Class hours at the class rate. Rounded once, here: the
       hours of each part to the hundredth, times the rate, to the cent (the hours and rate ADP gets make the same amount); the gross
       is the sum of the parts.
-   3. A PAID WEEK IS FROZEN. The approved line keeps what the clock said (line.clock). A later punch, correction or rate change shows as
-      a "Correction" on the next run: what the clock says now − what was paid for it − corrections already made.
+   3. A PAID WEEK IS FROZEN. The approved line keeps what the clock said and the rates and settings it was paid at (line.clock). A later
+      punch or correction, or a raise dated back into that week, shows as a "Correction" on the next run: what the clock says now − what
+      was paid for it − corrections already made. Any other change of a rate or a setting is for the weeks not paid yet. Days that are on an
+      approved run are never paid again, also when the new run has other dates.
    4. COUNTED ONCE. An approved or paid run is the cost, on its pay date: gross + the employer taxes on its lines. The register's payroll
       lines are copies of the run. Paying the taxes pays down what is owed; it is not a second cost. */
 (function(root){
@@ -32,14 +35,23 @@ function between(a, b){ return Math.round((ms(b) - ms(a)) / 864e5); }
 function mins(t){ var m = /^(\d{1,2}):(\d{2})/.exec(s(t)); return m ? (+m[1]) * 60 + (+m[2]) : NaN; }
 function money(v){ var x = r2(v); return (x < 0 ? '-$' : '$') + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 var LONGEST = 16 * 60;   /* a shift past midnight, or one still open, longer than this is a missing clock-out */
+var ASK = 12 * 60;       /* a shift past midnight longer than this waits until the office says the times are right */
 
 /* ── the clock ─────────────────────────────────────────────────────────────────────────────────────────── */
-/* every punch once: all lists together, the newest copy of an id wins; deleted ones (and ids in gone) are out */
+/* two copies of one punch: what the office entered or confirmed wins, then what the person texted, then the newest copy. An entry the office
+   changed while the person was still on the clock keeps the office's clock-in and takes the person's clock-out. */
+function rank(e){ return !s(e.clockOut) ? 0 : e.manual === true || e.outOk === true ? 2 : e.outByText === true ? 1 : 0; }
+function newer(a, b){   /* the same age: b stays */
+  var x = rank(a), y = rank(b), ua = s(a.updatedAt), ub = s(b.updatedAt), first = x !== y ? x > y : ua !== ub ? ua > ub : !ua && s(a.clockOut) > s(b.clockOut), w = first ? a : b, l = first ? b : a;
+  var fix = l.officeIn || (l.manual === true && !s(l.clockOut) ? s(l.clockIn) : '');
+  return fix && rank(w) < 2 && w.manual !== true && s(w.clockIn) !== fix ? Object.assign({}, w, { clockIn: fix, officeIn: fix }) : w;
+}
+/* every punch once: all lists together (newer decides which copy); deleted ones (and ids in gone) are out */
 function punches(lists, gone){
   var by = {}, order = [];
   (lists || []).forEach(function(l){ arr(l).forEach(function(e){
     var k = s(e.id) || [low(e.user), s(e.date), s(e.clockIn)].join('|'), o = by[k];
-    if (!o) { by[k] = e; order.push(k); } else if (s(e.updatedAt) > s(o.updatedAt)) by[k] = e;
+    if (!o) { by[k] = e; order.push(k); } else by[k] = newer(e, o);
   }); });
   return order.filter(function(k){ return by[k].deleted !== true && !(gone && gone(k)); }).map(function(k){ return by[k]; });
 }
@@ -51,18 +63,29 @@ function isMine(e, prof, user, names){
   return !!mail && who === mail.split('@')[0] && !(names && names[who]);
 }
 function confirmed(e){ return e.manual === true || e.outOk === true || e.outByText === true; }
+/* the clock moves at 2 AM on the second Sunday of March and the first Sunday of November (Central time) */
+var DST = {};
+function summer(day, min){
+  var y = +day.slice(0, 4), x = DST[y];
+  if (!x) { var a = y + '-03-01', b = y + '-11-01'; x = DST[y] = [addDays(a, (7 - new Date(ms(a)).getUTCDay()) % 7 + 7), addDays(b, (7 - new Date(ms(b)).getUTCDay()) % 7)]; }
+  if (day === x[0]) return min >= 120; if (day === x[1]) return min < 120; return day > x[0] && day < x[1];
+}
+/* a moment as minutes that can be subtracted: the wall clock without the summer hour */
+function at(day, min){ if (min >= 1440) { day = addDays(day, 1); min -= 1440; } return between('2020-01-01', day) * 1440 + min - (summer(day, min) ? 60 : 0); }
 /* one punch → { state: 'ok' | 'open' | 'needsOut' | 'skip', mins, why } */
 function read(e, today, nowMin){
   var day = d10(e && e.date), a = mins(e && e.clockIn), b = mins(e && e.clockOut);
   if (!day || !isFinite(a) || e.payroll === false || e.deleted === true) return { state: 'skip', mins: 0 };
   if (!isFinite(b)) {
-    var run = today ? between(day, today) * 1440 + (isFinite(nowMin) ? nowMin : 0) - a : LONGEST + 1;
+    var run = today ? at(today, isFinite(nowMin) ? nowMin : 0) - at(day, a) : LONGEST + 1;
     if (today && run <= LONGEST && run > -60) return { state: 'open', mins: 0, soFar: Math.max(0, run) };
     return { state: 'needsOut', mins: 0, why: 'no clock-out' };
   }
   if (e.autoOut === true && !confirmed(e)) return { state: 'needsOut', mins: 0, why: 'the clock-out was filled in by the CRM', guess: s(e.clockOut) };
-  var m = b - a;
-  if (m < 0) { m += 1440; if (m > LONGEST) return { state: 'needsOut', mins: 0, why: 'the clock-out is before the clock-in' }; }
+  var m = at(day, b < a ? b + 1440 : b) - at(day, a);
+  if (b < a && m > LONGEST) return { state: 'needsOut', mins: 0, why: 'the clock-out is before the clock-in' };
+  if (b < a && m > ASK && !(e.outOk === true && s(e.outOkFor) === s(e.clockIn) + '-' + s(e.clockOut))) return { state: 'needsOut', mins: 0, why: 'a very long shift', guess: s(e.clockOut), long: m };
+  m = Math.max(0, m);
   m -= Math.max(0, n2(e.breakMins));
   return { state: 'ok', mins: Math.max(0, m), over: b < a };
 }
@@ -73,24 +96,39 @@ function rateAsOf(prof, field, date){
     .sort(function(a, b){ return s(a.effective).localeCompare(s(b.effective)) || s(a.at).localeCompare(s(b.at)); });
   return later.length ? n2(later[0].from) : cur;
 }
+/* the rates a week is paid at, kept on the paid line: [[from which day ('' = always), rate], …] */
+function rateSteps(prof, to){
+  var by = {}, out = [['', rateAsOf(prof, 'hourlyRate', '0000-00-00')]];
+  arr(prof && prof.rateHistory).forEach(function(e){ var d = s(e.effective).slice(0, 10); if (e.field === 'hourlyRate' && d && (!to || d <= to)) by[d] = 1; });
+  Object.keys(by).sort().forEach(function(d){ out.push([d, rateAsOf(prof, 'hourlyRate', d)]); }); return out;
+}
+/* the rate of a day in a paid week: as it was paid, unless a raise dated on or before that day was entered after the approval */
+function paidRate(steps, prof, since, day){
+  var a = ['', 0]; arr(steps).forEach(function(x){ if (x[0] <= day && x[0] >= a[0]) a = x; });
+  var late = arr(prof && prof.rateHistory).filter(function(e){ var d = s(e.effective).slice(0, 10); return e.field === 'hourlyRate' && s(e.at) > since && d && d <= day && d >= a[0]; })
+    .sort(function(x, y){ return s(x.effective).localeCompare(s(y.effective)) || s(x.at).localeCompare(s(y.at)); }).pop();
+  return n2(late ? late.to : a[1]);
+}
 /* the weekStartDay of the pay schedule: a number 0-6 (Sunday = 0); Thursday when nothing is set */
 function wsdOf(o){ var w = parseInt(o && o.weekStartDay, 10); return w >= 0 && w <= 6 ? w : 4; }
 
+function inside(list, day){ return arr(list).some(function(x){ return day >= x[0] && day <= x[1]; }); }
 /* one person's clock in a period → { mins, reg, ot, em, cls (minutes), total … (hours), weeks, days, open: [], needs: [] } */
 function hours(o){
-  var from = d10(o.from), to = d10(o.to), wsd = wsdOf(o), otAt = (n2(o.otAfter) || 40) * 60, W = {}, days = [], open = [], needs = [], overlap = 0;
+  var from = d10(o.from), to = d10(o.to), wsd = wsdOf(o), otAt = (n2(o.otAfter) || 40) * 60, W = {}, prior = {}, days = [], open = [], needs = [], overlap = 0;
   var rows = arr(o.rows).filter(function(e){ var d = d10(e.date); return d && (!from || d >= from) && (!to || d <= to); })
     .sort(function(a, b){ return (s(a.date) + s(a.clockIn)).localeCompare(s(b.date) + s(b.clockIn)) || s(a.id).localeCompare(s(b.id)); });
-  var last = -1;   /* the end of the regular time counted so far (minutes since the first day) */
+  var last = -1;   /* the end of the regular time counted so far (at) */
   rows.forEach(function(e){
     var x = read(e, o.today, o.nowMin), day = d10(e.date);
     if (x.state === 'skip') return;
     if (x.state === 'open') { open.push({ id: s(e.id), date: day, clockIn: s(e.clockIn), mins: x.soFar }); return; }
-    if (x.state === 'needsOut') { needs.push({ id: s(e.id), date: day, clockIn: s(e.clockIn), guess: x.guess || '', why: x.why }); return; }
+    if (x.state === 'needsOut') { needs.push({ id: s(e.id), date: day, clockIn: s(e.clockIn), guess: x.guess || '', why: x.why, long: x.long || 0 }); return; }
     var m = x.mins, cls = e.code === 'reqclass' || e.code === 'training', em = !!e.emergency && !cls;
-    if (!e.emergency) { var a0 = between(rows[0] ? d10(rows[0].date) : day, day) * 1440 + mins(e.clockIn), end = a0 + x.mins; if (a0 < last) { var cut = Math.min(m, last - a0); m -= cut; overlap += cut; } if (end > last) last = end; }
+    if (!e.emergency) { var a0 = at(day, mins(e.clockIn)), end = a0 + x.mins; if (a0 < last) { var cut = Math.min(m, last - a0); m -= cut; overlap += cut; } if (end > last) last = end; }
     if (!(m > 0)) return;
-    var k = weekStart(day, wsd), w = W[k] || (W[k] = { week: k, mins: 0, em: 0, cls: 0, straight: 0, emPay: 0, work: 0 }), rate = o.rateOn ? n2(o.rateOn(day)) : 0;
+    var k = weekStart(day, wsd); if (inside(o.paid, day)) { prior[k] = (prior[k] || 0) + m; return; }   /* on an approved run already: only counts toward that week's overtime line */
+    var w = W[k] || (W[k] = { week: k, mins: 0, em: 0, cls: 0, straight: 0, emPay: 0, work: 0 }), rate = o.rateOn ? n2(o.rateOn(day)) : 0;
     w.mins += m;
     if (cls) w.cls += m; else if (em) { w.em += m; w.emPay += m * rate; } else { w.work += m; w.straight += m * rate; }
     days.push({ id: s(e.id), date: day, inT: s(e.clockIn), outT: s(e.clockOut), mins: m, hours: r2(m / 60), emergency: em, cls: cls, rate: rate, segs: e.jobSegs });
@@ -101,7 +139,7 @@ function hours(o){
       var all = w.work + w.em, pay = w.straight + w.emPay, e2 = Math.min(all, Math.max(0, o.emMins - (o._em || 0))); o._em = (o._em || 0) + e2;
       w.em = e2; w.work = all - e2; w.emPay = all ? pay * e2 / all : 0; w.straight = all ? pay * (all - e2) / all : 0;
     }
-    var over = Math.max(0, w.mins - otAt), base = w.work + w.cls;
+    var pr = prior[k] || 0, over = Math.max(0, pr + w.mins - otAt) - Math.max(0, pr - otAt), base = w.work + w.cls;
     w.ot = w.cls ? Math.max(0, over - w.em) : Math.min(base, over); w.reg = w.work - (w.cls ? 0 : w.ot);
     t.reg += w.cls ? w.work + w.cls - w.ot : w.reg; t.ot += w.ot; t.em += w.em; t.cls += w.cls;
     return w;
@@ -114,9 +152,10 @@ function hours(o){
 }
 /* hours → pay. o: { prof, rows (this person's), from, to, weekStartDay, classRate, today, nowMin, emHours } */
 function pay(o){
-  var prof = o.prof || {}, mult = n2(prof.otMultiplier) || 1.5, CR = Math.max(7.25, n2(o.classRate)), R = {};
-  var h = hours({ rows: o.rows, from: o.from, to: o.to, weekStartDay: o.weekStartDay, otAfter: prof.otAfter, today: o.today, nowMin: o.nowMin,
-    emMins: o.emHours != null && o.emHours !== '' ? Math.round(n2(o.emHours) * 60) : null, rateOn: function(d){ return d in R ? R[d] : (R[d] = rateAsOf(prof, 'hourlyRate', d)); } });
+  /* o.rules = the rates and settings a week was paid at (corrections only); o.paid = the days that are on an approved run */
+  var F = o.rules || null, prof = o.prof || {}, mult = n2(F ? F.mult : prof.otMultiplier) || 1.5, CR = Math.max(7.25, n2(F ? F.classRate : o.classRate)), R = {}, steps = F ? F.rates : rateSteps(prof, o.to);
+  var h = hours({ rows: o.rows, from: o.from, to: o.to, weekStartDay: F ? F.weekStartDay : o.weekStartDay, otAfter: F ? F.otAfter : prof.otAfter, today: o.today, nowMin: o.nowMin, paid: o.paid,
+    emMins: o.emHours != null && o.emHours !== '' ? Math.round(n2(o.emHours) * 60) : null, rateOn: function(d){ return d in R ? R[d] : (R[d] = F ? paidRate(steps, prof, s(o.since), d) : rateAsOf(prof, 'hourlyRate', d)); } });
   var reg = 0, ot = 0, em = 0, cls = 0, otAvg = [];
   Object.keys(h.raw).sort().forEach(function(k){
     var w = h.raw[k], avg = w.work ? w.straight / w.work : 0;
@@ -137,7 +176,8 @@ function pay(o){
   var gross = r2(parts.reduce(function(t, p){ return t + p.amount; }, 0));
   return { hours: h, parts: parts, gross: gross, rates: RL, rate: RL.length === 1 ? RL[0].rate : rateAsOf(prof, 'hourlyRate', o.to), mult: mult, classRate: CR,
     emPay: emP ? emP.amount : 0, noRate: h.mins.reg + h.mins.ot + h.mins.em > 0 && !(gross > 0),
-    clock: { reg: h.reg, ot: h.ot, em: h.em, total: h.total, pay: gross, needs: h.needs.length, emHours: o.emHours != null && o.emHours !== '' ? n2(o.emHours) : null } };
+    clock: { reg: h.reg, ot: h.ot, em: h.em, total: h.total, pay: gross, needs: h.needs.length, emHours: o.emHours != null && o.emHours !== '' ? n2(o.emHours) : null, paid: arr(o.paid),
+      rules: { rates: steps, otAfter: n2(prof.otAfter) || 40, mult: mult, classRate: CR, weekStartDay: wsdOf(o) } } };
 }
 
 /* ── a paid week is frozen ─────────────────────────────────────────────────────────────────────────────── */
@@ -148,9 +188,9 @@ function corrections(o){
   var prof = o.prof, out = [], used = {}, list = arr(o.runs);
   list.forEach(function(r){ if (!done(r) && (low(r.status) !== 'pending' || (d10(r.from) === d10(o.from) && d10(r.to) === d10(o.to)))) return; if (o.skipRun && s(r.id) === s(o.skipRun)) return;
     lineOf(r, prof).forEach(function(L){ arr(L.corrections).forEach(function(c){ var u = used[c.runId] || (used[c.runId] = { h: 0, a: 0 }); u.h += n2(c.hours); u.a += n2(c.amount); }); }); });
-  list.filter(function(r){ return done(r) && d10(r.to) && (o.sameTo ? d10(r.to) <= d10(o.to) : d10(r.to) < d10(o.from)) && s(r.id) !== s(o.skipRun); }).sort(function(a, b){ return s(a.from).localeCompare(s(b.from)); }).forEach(function(r){
+  list.filter(function(r){ return done(r) && d10(r.to) && (d10(r.to) < d10(o.from) || (o.also || {})[s(r.id)]) && s(r.id) !== s(o.skipRun); }).sort(function(a, b){ return s(a.from).localeCompare(s(b.from)); }).forEach(function(r){
     var L = lineOf(r, prof).filter(function(x){ return x.clock; })[0]; if (!L || low(L.payType) !== 'hourly') return;
-    var now = pay(Object.assign({}, o, { from: d10(r.from), to: d10(r.to), emHours: L.clock.emHours })), u = used[r.id] || { h: 0, a: 0 };
+    var now = pay(Object.assign({}, o, { from: d10(r.from), to: d10(r.to), emHours: L.clock.emHours, rules: L.clock.rules, paid: L.clock.paid, since: s(r.approvedAt) || s(r.updatedAt) || s(r.createdAt) || '9' })), u = used[r.id] || { h: 0, a: 0 };
     var h = r2(now.hours.total - n2(L.clock.total) - u.h), a = r2(now.gross - n2(L.clock.pay) - u.a);
     if (Math.abs(a) < 0.005) return;
     out.push({ runId: s(r.id), from: d10(r.from), to: d10(r.to), payDate: d10(r.payDate), hours: h, amount: a,
@@ -158,12 +198,20 @@ function corrections(o){
   });
   return out;
 }
-/* THE payroll of one hourly person and period: pay from the clock + corrections of paid weeks. A period that person was already paid for
-   (an approved run with the clock on it) gives no second pay, only its correction. */
+/* the days of this period that person was already paid for: approved runs with their hours, whatever dates those runs have → [[from, to, run id]] */
+function paidDays(o){
+  return arr(o.runs).filter(function(r){ return done(r) && d10(r.from) && d10(r.to) && d10(r.from) <= d10(o.to) && d10(r.to) >= d10(o.from) && s(r.id) !== s(o.skipRun)
+    && lineOf(r, o.prof).some(function(L){ return low(L.payType) === 'hourly' && (L.clock || n2(L.hours) + n2(L.otHours) > 0); }); })
+    .map(function(r){ return [d10(r.from) > d10(o.from) ? d10(r.from) : d10(o.from), d10(r.to) < d10(o.to) ? d10(r.to) : d10(o.to), s(r.id)]; }).sort(function(a, b){ return a[0].localeCompare(b[0]); });
+}
+/* THE payroll of one hourly person and period: pay from the clock + corrections of paid weeks. Days that person was already paid for
+   (on an approved run) give no second pay, only their correction. */
 function person(o){
-  var p = pay(o), paidRun = arr(o.runs).filter(function(r){ return done(r) && d10(r.from) === d10(o.from) && d10(r.to) === d10(o.to) && s(r.id) !== s(o.skipRun) && lineOf(r, o.prof).some(function(L){ return low(L.payType) === 'hourly' && (L.clock || n2(L.hours) > 0); }); })[0] || null;
-  if (paidRun) { p = Object.assign({}, p, { parts: [], gross: 0, frozen: { runId: s(paidRun.id), line: lineOf(paidRun, o.prof)[0] }, hours: Object.assign({}, p.hours, { reg: 0, ot: 0, em: 0, otOnly: 0, cls: 0, total: 0, weeks: [], days: [] }), clock: null, emPay: 0 }); }
-  var fix = corrections(Object.assign({}, o, { sameTo: !!paidRun })), carry = p.gross;
+  var done0 = paidDays(o), next = d10(o.from), also = {}; done0.forEach(function(x){ also[x[2]] = 1; if (x[0] <= next && x[1] >= next) next = addDays(x[1], 1); });
+  var p = pay(Object.assign({}, o, { paid: done0.map(function(x){ return [x[0], x[1]]; }) }));
+  if (done0.length) p.paidDays = done0.map(function(x){ return { from: x[0], to: x[1], runId: x[2] }; });
+  if (done0.length && next > d10(o.to)) p = Object.assign({}, p, { frozen: { runId: done0[0][2], line: lineOf(arr(o.runs).filter(function(r){ return s(r.id) === done0[0][2]; })[0], o.prof)[0] }, clock: null });   /* every day of it */
+  var fix = corrections(Object.assign({}, o, { also: also })), carry = p.gross;
   p.corrections = [];
   fix.forEach(function(c){ if (c.amount < 0 && carry + c.amount < 0) { c = Object.assign({}, c, { amount: r2(-carry), hours: 0, part: true }); } if (!c.amount) return; carry = r2(carry + c.amount); p.corrections.push(c);
     p.parts = p.parts.concat([{ label: 'Correction ' + c.from + ' → ' + c.to, amount: c.amount, hours: c.hours, correction: true }]); });
@@ -172,18 +220,23 @@ function person(o){
 }
 
 /* ── counted once ──────────────────────────────────────────────────────────────────────────────────────── */
-/* what a run costs: gross + the employer taxes on its lines (denied lines never count) */
+/* what a run costs: gross + the employer taxes (denied lines never count). The taxes: on its lines; else what the CRM worked out when the
+   run was approved (employerCost); else the run's own total; else 7.65 % of the W-2 wages (Social Security and Medicare are the law; est: true). */
 function runCost(r){
-  var L = arr(r && r.lines).filter(function(x){ return low(x.status) !== 'denied'; }), g = 0, t = 0;
-  L.forEach(function(x){ g += r2(x.gross); t += r2(x.employerSS) + r2(x.employerMed) + r2(x.futa) + r2(x.suta); });
-  if (!arr(r && r.lines).length) { g = n2(r && (r.totalGross || (r.totals && r.totals.gross) || r.total)); t = n2(r && r.totals && r.totals.employerTotal); }
-  return { gross: r2(g), employerTax: r2(t), total: r2(g + t), people: L.length };
+  var all = arr(r && r.lines), L = all.filter(function(x){ return low(x.status) !== 'denied'; }), g = 0, t = 0, w = 0, est = false;
+  L.forEach(function(x){ g += r2(x.gross); t += r2(x.employerSS) + r2(x.employerMed) + r2(x.futa) + r2(x.suta); if (low(x.taxType) !== '1099' && !/^(contractor_1099|owner_draw)$/.test(low(x.payType))) w += r2(x.gross); });
+  if (!all.length) { g = w = n2(r && (r.totalGross || (r.totals && r.totals.gross) || r.total)); }
+  if (!(t > 0) && w > 0) { t = n2(r.employerCost && r.employerCost.total) || (L.length === all.length ? n2(r.totals && r.totals.employerTotal) : 0); if (!(t > 0)) { t = r2(w * 0.0765); est = true; } }
+  return { gross: r2(g), employerTax: r2(t), total: r2(g + t), people: L.length, est: est };
 }
 function payDay(r){ return d10(r && (r.payDate || r.payday || r.date)); }
-/* the payroll cost of a time span: approved and paid runs, on their pay date */
+/* a run that is in the books: approved or paid (also while it is opened again for a change), and not marked as booked elsewhere */
+function outside(r){ return !!r.noBooks || s(r.source) === 'paystub-entry'; }
+function counts(r){ return (done(r) || (low(r && r.status) === 'pending' && !!r.reopenedForEdit)) && !outside(r); }
+/* the payroll cost of a time span: the runs in the books, on their pay date */
 function cost(runs, from, to){
-  var o = { gross: 0, employerTax: 0, total: 0, runs: 0, noTax: 0, list: [] };
-  arr(runs).forEach(function(r){ if (!done(r) || r.noBooks || s(r.source) === 'paystub-entry') return; var d = payDay(r); if ((from && d < from) || (to && d > to)) return; var c = runCost(r); o.gross += c.gross; o.employerTax += c.employerTax; o.runs++; if (c.gross > 0 && !(c.employerTax > 0)) o.noTax++; o.list.push(s(r.id)); });
+  var o = { gross: 0, employerTax: 0, total: 0, runs: 0, noTax: 0, estTax: 0, list: [] };
+  arr(runs).forEach(function(r){ if (!counts(r)) return; var d = payDay(r); if ((from && d < from) || (to && d > to)) return; var c = runCost(r); o.gross += c.gross; o.employerTax += c.employerTax; o.runs++; if (c.est) { o.noTax++; o.estTax = r2(o.estTax + c.employerTax); } o.list.push(s(r.id)); });
   o.gross = r2(o.gross); o.employerTax = r2(o.employerTax); o.total = r2(o.gross + o.employerTax); return o;
 }
 function srcOf(r){ return s(r.srcInvId) || s(r._id) || s(r.id); }
@@ -199,18 +252,39 @@ function runRow(r, runs){
   return null;
 }
 function isTaxPayment(r){ var k = srcOf(r); return k.indexOf('PAYROLLTAX_') === 0 || low(r.category) === 'payroll taxes paid'; }
+/* wages typed by hand or read from the bank that are provably a run's own money: it says payroll, the day is around the pay date, and the amount
+   is to the cent that person's gross or net, or the run's gross, net, taxes or both together. → fn(row) → { run, what } or null */
+function sameMoney(runs){
+  var F = []; arr(runs).filter(counts).forEach(function(r){
+    var d = payDay(r), c = runCost(r), net = 0, held = 0; if (!d) return; var add = function(amt, what, who){ amt = r2(amt); if (amt > 0) F.push({ run: s(r.id), day: d, amt: amt, what: what, who: low(who) }); };
+    arr(r.lines).forEach(function(L){ if (low(L.status) === 'denied') return; add(L.gross, 'the wages of ' + s(L.name), L.name); if (n2(L.net) > 0 && n2(L.net) !== n2(L.gross)) add(L.net, 'the check of ' + s(L.name), L.name); net += r2(L.net); held += r2(L.ss) + r2(L.med) + r2(L.addlMed) + r2(L.fed) + r2(L.state); });
+    add(c.gross, 'the wages of the run'); if (r2(net) !== c.gross) add(net, 'the checks of the run'); if (!c.est) { add(c.total, 'the whole run'); if (held > 0) add(held + c.employerTax, 'the taxes of the run'); }
+  });
+  return function(r){
+    if (!F.length || r.isIncome === true || low(r.direction) === 'in' || low(r.type) === 'income') return null;
+    var txt = low([r.category, r.cat, r.desc, r.payee, r.vendor].join(' ')), a = n2(r.amount != null && r.amount !== '' ? r.amount : r.amt), d = d10(r.date), id = srcOf(r).replace(/^EXPENSE_/, '');
+    if (!(a > 0) || !d || !/payroll|\bwages?\b|\bpay ?checks?\b|\badp\b|paychex|gusto|direct deposit/.test(txt)) return null;
+    var x = F.filter(function(f){ if (f.used && f.used !== id) return false; var n = between(f.day, d); return Math.abs(f.amt - a) < 0.005 && n >= -3 && n <= 7 && (!f.who || txt.indexOf(f.who) >= 0); })[0];
+    if (!x) return null; x.used = id; return x;
+  };
+}
+/* a list of expenses without a run's own money typed or read from the bank again (and, unless copies stay, without the copies of register
+   lines and the tax payments) */
+function withoutPay(list, runs, copies){ var m = sameMoney(runs); return arr(list).filter(function(e){ return !!e && (isCopy(e) ? !!copies : !m(e)); }); }
 /* the register as every total reads it: each run's wages (gross) and employer taxes once; tax payments out. Nothing saved is changed.
-   → { rows, extra: [{ id, who, amount, date, payDate, why }], extraTotal, taxPaid: [{ … }], taxPaidTotal } */
+   → { rows, extra: [{ id, who, amount, date, why }], extraTotal, off: [lines of a run that is denied or not for the books], offTotal, taxPaid: [{ … }], taxPaidTotal,
+       partial: take-home lines whose run is not on this page yet } */
 function books(register, runs){
-  var out = [], keep = {}, extra = [], taxPaid = [], free = {}, gross = [], all = arr(register), R = arr(runs);
+  var out = [], keep = {}, extra = [], off = [], taxPaid = [], free = {}, gross = [], partial = 0, twin = sameMoney(runs), all = arr(register), R = arr(runs);
   function amtOf(r){ return n2(r.amount != null && r.amount !== '' ? r.amount : r.amt); }
   function dead(r){ return r.deleted === true || /^(denied|void|voided|rejected|deleted)$/.test(low(r.status)); }
-  var live = R.filter(function(r){ return done(r) && !r.noBooks && s(r.source) !== 'paystub-entry'; });
+  var live = R.filter(counts);
   all.forEach(function(r){
     if (isTaxPayment(r)) { if (!dead(r)) taxPaid.push({ id: srcOf(r), who: s(r.payee || r.vendor), amount: r2(amtOf(r)), date: d10(r.date) }); return; }
     var m = runRow(r, R); if (r._dupOf || dead(r)) { out.push(r); return; }
-    if (!m) { loose(r); return; }
+    if (!m) { var tw = srcOf(r).indexOf('PAYROLL') === 0 ? null : twin(r); if (tw) { extra.push(brief(r, tw.what + ', on payroll run ' + tw.run)); return; } loose(r); return; }
     var key = s(m.run.id) + '#' + m.line, had = keep[key], isGross = /_WAGES$/.test(srcOf(r));
+    if (live.indexOf(m.run) < 0 && low(r.status) !== 'pending' && (outside(m.run) || /denied|void|cancel|deleted/.test(low(m.run.status)))) { off.push(brief(r, outside(m.run) ? 'the run is marked as not for these books' : 'the run was denied or voided')); return; }
     if (live.indexOf(m.run) < 0) { if (had) return note(r, had.row); keep[key] = { row: r }; out.push(r); return; }
     if (!had) { keep[key] = { row: r, run: m.run, line: m.line }; return; }
     if (isGross && !/_WAGES$/.test(srcOf(had.row))) { note(had.row, r); had.row = r; } else note(r, had.row);
@@ -224,9 +298,10 @@ function books(register, runs){
     else if (h) had = free[id] || gross.filter(function(q){ return q.who === who && q.k.indexOf('PAYROLL_' + h[1] + '_') === 0; })[0];
     else had = free[id];
     if (had) { if (g) { out[had.at] = r; note(had.row, r); had.row = r; had.h = false; gross.push({ who: who, k: k, row: r, at: had.at }); } else note(r, had.row); return; }
-    var o = { row: r, at: out.length, h: !!h, who: who, k: k }; free[id] = o; if (g) gross.push(o); out.push(r);
+    var o = { row: r, at: out.length, h: !!h, who: who, k: k }; free[id] = o; if (g) gross.push(o); if (h && s(r.source) === 'payroll') partial++; out.push(r);
   }
-  function note(r, first){ if (low(r.status) === 'pending' || low(first.status) === 'pending') return; extra.push({ id: srcOf(r), who: s(r.payee || r.vendor || r.desc), amount: r2(amtOf(r)), date: d10(r.date), why: 'the same pay as ' + srcOf(first) }); }
+  function brief(r, why){ return { id: srcOf(r), who: s(r.payee || r.vendor || r.desc), amount: r2(amtOf(r)), date: d10(r.date), why: why }; }
+  function note(r, first){ if (low(r.status) === 'pending' || low(first.status) === 'pending') return; extra.push(brief(r, 'the same pay as ' + srcOf(first))); }
   live.forEach(function(run){
     var day = payDay(run), er = runCost(run).employerTax;
     arr(run.lines).forEach(function(L, i){ var g = r2(L.gross); if (!(g > 0) || low(L.status) === 'denied') return; var k = keep[s(run.id) + '#' + i];
@@ -234,7 +309,8 @@ function books(register, runs){
     if (er > 0) { var t = keep[s(run.id) + '#-1']; out.push(row(t && t.row, 'PAYROLL_' + s(run.id) + '_ERTAX', 'Payroll — Employer Taxes', 'IRS / State', 'Employer payroll taxes for ' + d10(run.from) + ' → ' + d10(run.to), er, day)); }
   });
   function row(saved, id, cat, who, desc, amt, day){ var o = Object.assign({}, saved || { srcInvId: id, id: id, pid: '', type: 'expense' }); o.srcInvId = id; o.category = cat; o.payee = who; o.vendor = who; if (!saved) o.desc = desc; o.amt = o.amount = amt; o.date = day; o.status = 'paid'; o.fromRun = true; return o; }
-  return { rows: out, extra: extra, extraTotal: r2(extra.reduce(function(t, x){ return t + x.amount; }, 0)), taxPaid: taxPaid, taxPaidTotal: r2(taxPaid.reduce(function(t, x){ return t + x.amount; }, 0)) };
+  function add(l){ return r2(l.reduce(function(t, x){ return t + x.amount; }, 0)); }
+  return { rows: out, extra: extra, extraTotal: add(extra), off: off, offTotal: add(off), taxPaid: taxPaid, taxPaidTotal: add(taxPaid), partial: partial };
 }
 /* is this line (or, line -1, the employer taxes) of the run on the register already, whichever path wrote it */
 function posted(register, run, line){ return arr(register).some(function(r){ var m = runRow(r, [run]); return !!m && m.line === line && r.deleted !== true; }); }
@@ -266,7 +342,7 @@ function setFor(set, payDate){
   return o;
 }
 
-var API = { punches: punches, isMine: isMine, read: read, confirmed: confirmed, weekStart: weekStart, rateAsOf: rateAsOf, hours: hours, pay: pay, corrections: corrections, person: person,
+var API = { punches: punches, newer: newer, counts: counts, withoutPay: withoutPay, paidDays: paidDays, isMine: isMine, read: read, confirmed: confirmed, weekStart: weekStart, rateAsOf: rateAsOf, hours: hours, pay: pay, corrections: corrections, person: person,
   runCost: runCost, cost: cost, payDay: payDay, done: done, books: books, runRow: runRow, posted: posted, isCopy: isCopy, isTaxPayment: isTaxPayment, OFFICIAL: OFFICIAL, SOURCE: SOURCE, setFor: setFor, r2: r2, money: money, addDays: addDays, LONGEST: LONGEST };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 if (root) root._gcPayExactCore = API;

@@ -57,10 +57,15 @@ const D = {
       body: JSON.stringify({ key: key, value: value, updated_at: new Date(D.now()).toISOString() }) }); if (!r.ok) throw new Error('store write ' + r.status); return true; }
   },
   card: async function(o){ return D.core().queueApproval(o); },
+  cards: async function(){ const q = await D.core().kvListRead('gc_approval_queue'); return arr(q && q.list); },
+  recard: async function(id, fn){ return D.core().kvListUpdate('gc_approval_queue', function(l){ const x = l.find(function(y){ return s(y.id) === id; }); if (!x || !fn(x)) return null; return { list: l, check: function(){ return true; } }; }); },
   /* patch PAYEXACT: an office person confirmed the clock-out the CRM filled in (an entry the office changed since then is left alone) */
-  clockOk: async function(id, out, by, at){
+  clockOk: async function(id, out, by, at){ return D.clockOks([{ id: id, out: out, by: by }], at); },
+  clockOks: async function(list, at){
     const A = require('./autoclockout.js').make({ now: D.now, sb: function(p, o){ o = o || {}; return fetch(sbUrl() + '/rest/v1/' + p, Object.assign({}, o, { headers: H(o.headers) })); } });
-    return A.apply(await A.load(), id, function(e){ if (e.manual || e.outOk || s(e.clockOut) !== out) return false; e.outOk = true; e.outOkBy = by; e.outOkAt = at; e.updatedAt = at; e.savedAt = at; return true; });
+    const L = await A.load(); let n = 0;
+    for (const c of list) { const w = await A.apply(L, c.id, function(e){ if (e.manual || e.outOk || s(e.clockOut) !== c.out) return false; e.outOk = true; e.outOkBy = c.by; e.outOkAt = at; e.updatedAt = at; e.savedAt = at; return true; }); if (w && w.length) n++; }
+    return n;
   }
 };
 
@@ -147,7 +152,7 @@ function lineFor(prof, ctx){
 async function load(){
   const kv = await D.kv(['payrollSettings', 'payrollProfiles', 'payrollRuns', 'timesheets', 'users', 'gc_commission_paid', 'gc_tombstones', 'gc_cert_plan']);
   const data = await D.core().crmData(true);
-  let tc = []; try { tc = await D.timeclocks(); } catch (e) { tc = []; }
+  const tc = await D.timeclocks();   /* patch PAYEXACT: not read = no draft now (tried again in 15 minutes), never a draft with hours missing */
   const lists = [{ key: 'timesheets', list: arr(kv.timesheets) }].concat(tc.filter(function(r){ return /^gc_timeclock_[a-z0-9_]+$/.test(s(r.key)); }).map(function(r){ return { key: r.key, list: arr(r.value) }; }));
   let pc = {}; try { pc = await D.store.get('gc_paycontract'); } catch (e) { pc = {}; }
   return { settings: obj(kv.payrollSettings), profiles: arr(kv.payrollProfiles), runs: arr(kv.payrollRuns), users: arr(kv.users).length ? arr(kv.users) : arr(data.users), lists: lists,
@@ -189,8 +194,9 @@ async function run(opts){
   const sc = PR.sched(obj(L0.payrollSettings)), per = opts.period || PR.draftDue(sc, c.ymd, c.hour, D.adjust);
   if (!per) return { skipped: 'not the morning after a cut-off', next: PR.periodContaining(sc, c.ymd, D.adjust).draftDay };
   const st = await D.store.get(STORE); st.drafts = obj(st.drafts);
+  if (!st.oldClockOks && (!st.drafts[per.id] || !st.drafts[per.id].card)) { try { const k = await oldOks(iso); st.oldClockOks = { at: iso, n: k }; await D.store.put(STORE, st); } catch (e) { return { skipped: 'the time clock could not be read, again in 15 minutes', period: per.id }; } }
   if (st.drafts[per.id] && st.drafts[per.id].card) return { skipped: 'draft already made', period: per.id };
-  const L = await load();
+  let L; try { L = await load(); } catch (e) { return { skipped: 'the time clock could not be read, again in 15 minutes', period: per.id }; }
   if (runExists(L.runs, per)) return { skipped: 'a run for ' + per.payday + ' is already there', period: per.id };
   const draft = buildDraft(L, per, iso);
   if (!draft.lines.length) return { skipped: 'nobody has pay in ' + per.label };
@@ -200,6 +206,28 @@ async function run(opts){
   const card = cardFor(draft, per), ok = await D.card(card);
   if (ok) { st.drafts[per.id].card = card.id; await D.store.put(STORE, st); }
   return { ok: !!ok, period: per.id, lines: draft.lines.length, card: ok ? card.id : '' };
+}
+/* patch PAYEXACT: "5:00 PM is right" cards the office approved before that answer was kept on the time clock: put on the entries once */
+async function oldOks(iso){
+  const from = X.addDays(central(Date.parse(iso)).ymd, -45), list = (await D.cards()).filter(function(c){ const k = obj(obj(c.meta).clockout); return s(c.kind) === 'clockout_review' && s(c.status) === 'sent' && s(k.id) && s(k.out) && s(k.date) >= from; })
+    .map(function(c){ const k = c.meta.clockout; return { id: s(k.id), out: s(k.out), by: s((arr(c.approvals).slice(-1)[0] || {}).by) || 'office' }; });
+  return list.length ? D.clockOks(list, iso) : 0;
+}
+/* patch PAYEXACT: the draft card is approved hours after the draft was made. The clock is read again: the same → approved as it is; changed →
+   the draft is made new, nothing is recorded, and the card says who changed (hours only, never an amount). */
+async function recheck(item, now){
+  const a = obj(obj(item.meta).apply), id = s(obj(a.data).draftId) || s(a.target), st = await D.store.get(STORE), key = Object.keys(obj(st.drafts)).filter(function(k){ return st.drafts[k] && st.drafts[k].id === id; })[0], d = key && st.drafts[key];
+  if (!d || !d.run || d.applied) return null;
+  const per = d.period, iso = new Date(now || D.now()).toISOString(), L = await load(); L.runs = L.runs.filter(function(r){ return s(r.id) !== id; });
+  const N = buildDraft(L, per, iso), was = {}, ch = []; arr(d.run.lines).forEach(function(l){ was[s(l.empId)] = l; });
+  const hrs = function(l){ return r2(n2(l && l.hours) + n2(l && l.otHours)); };
+  N.lines.forEach(function(l){ const o = was[s(l.empId)]; delete was[s(l.empId)]; if (Math.abs(n2(l.gross) - n2(o && o.gross)) > 0.005 || Math.abs(hrs(l) - hrs(o)) > 0.005) ch.push(l.name + (hrs(l) !== hrs(o) ? ' ' + hrs(o).toFixed(2) + ' → ' + hrs(l).toFixed(2) + ' hours' : ' (pay changed)')); });
+  Object.keys(was).forEach(function(k){ if (n2(was[k].gross) > 0 || hrs(was[k])) ch.push(was[k].name + ' ' + hrs(was[k]).toFixed(2) + ' → 0.00 hours'); });
+  if (!ch.length) return null;
+  N.history = arr(d.run.history).concat([{ at: iso, by: WHO.name, action: 'made new before approval', note: ch.join(', ').slice(0, 600) }]);
+  st.drafts[key] = Object.assign({}, d, { run: N, at: iso, remade: (n2(d.remade) || 0) + 1 }); await D.store.put(STORE, st);
+  const c = cardFor(N, per); try { await D.recard(s(item.id), function(x){ x.title = c.title; x.html = c.html; x.text = c.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(); return true; }); } catch (e) {}
+  return 'Not approved yet: the time clock changed after this draft was made. ' + ch.slice(0, 6).join(', ') + (ch.length > 6 ? ' and ' + (ch.length - 6) + ' more' : '') + '. The draft has the new hours now. Look at it, then approve.';
 }
 /* adp.js op payDrafts (payroll staff): the drafts, newest first */
 async function drafts(){ const st = await D.store.get(STORE); return Object.keys(obj(st.drafts)).map(function(k){ return st.drafts[k]; }).filter(function(d){ return d && !d.archived; }).sort(function(a, b){ return s(b.at).localeCompare(s(a.at)); }).slice(0, 6); }
@@ -224,7 +252,11 @@ async function clockoutReview(rec){ try { return !!(await D.card(clockoutCard(re
 /* portal.js aqSend0: a pay_draft / clockout_review card was approved — nothing is sent to anyone */
 async function onApproved(item, now){
   const k = s(item && item.kind);
-  if (k === 'pay_draft') return require('./srvapply.js').onApproved(item, now);
+  if (k === 'pay_draft') {
+    let why = ''; try { why = await recheck(item, now); } catch (e) { return { ok: false, error: 'The time clock could not be read just now, so nothing was approved. Approve it again in a minute.' }; }
+    if (why) return { ok: false, error: why };
+    return require('./srvapply.js').onApproved(item, now);
+  }
   if (k === 'clockout_review') {
     /* patch PAYEXACT: "5:00 PM is right" is written on the time-clock entry, so its hours count */
     const c = obj(obj(item.meta).clockout);
@@ -233,4 +265,4 @@ async function onApproved(item, now){
   }
   return { ok: false, error: 'Nothing to do for this card.' };
 }
-module.exports = { run, drafts, markApplied, buildDraft, lineFor, cardFor, clockoutCard, clockoutReview, onApproved, entriesFor, structureJobs, jobOf, load, STORE, WHO, D };
+module.exports = { recheck, oldOks, run, drafts, markApplied, buildDraft, lineFor, cardFor, clockoutCard, clockoutReview, onApproved, entriesFor, structureJobs, jobOf, load, STORE, WHO, D };

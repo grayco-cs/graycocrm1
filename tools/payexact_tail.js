@@ -33,7 +33,7 @@ async function look(from, to, payDate){
 }
 function needRows(list){
   return list.map(function(x){ return '<div data-px-need="' + esc(x.id) + '" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px;"><span style="min-width:210px;"><b>' + esc(x.name) + '</b> · ' + esc(day(x.date)) + ', in ' + esc(clk(x.clockIn))
-    + '<span style="display:block;font-size:11.5px;color:#92400e;">' + (x.guess ? 'The CRM put ' + esc(clk(x.guess)) + ' because nobody clocked out. Is that right?' : x.why === 'no clock-out' ? 'No clock-out.' : 'The times do not fit.') + '</span></span>'
+    + '<span style="display:block;font-size:11.5px;color:#92400e;">' + (x.long ? 'Out ' + esc(clk(x.guess)) + ' the next morning is ' + hm(x.long) + '. Is that right?' : x.guess ? 'The CRM put ' + esc(clk(x.guess)) + ' because nobody clocked out. Is that right?' : x.why === 'no clock-out' ? 'No clock-out.' : 'The times do not fit.') + '</span></span>'
     + '<input type="time" data-px-out="' + esc(x.id) + '" value="' + esc(x.guess) + '" aria-label="Clock-out for ' + esc(x.name) + '" style="' + INP + '"><button data-px-save="' + esc(x.id) + '" style="' + BT + '">Save</button><span data-px-msg="' + esc(x.id) + '" style="font-size:12px;"></span></div>'; }).join('');
 }
 function noticeHtml(c){
@@ -51,10 +51,10 @@ async function saveOut(id, out){
   if (!/^\d{1,2}:\d{2}$/.test(s(out))) return { ok: false, why: 'Type the clock-out time.' };
   var T = W._gcTimeClock, list = T && await T.list(); list = Array.isArray(list) ? list : [];
   var e = list.filter(function(r){ return r && s(r.id) === s(id); })[0]; if (!e) return { ok: false, why: 'This entry is not here any more. Open the page again.' };
-  var t = X().read(Object.assign({}, e, { clockOut: s(out), manual: true })); if (t.state !== 'ok' || !(t.mins > 0)) return { ok: false, why: 'That time does not fit the clock-in.' };
+  var span = s(e.clockIn) + '-' + s(out), t = X().read(Object.assign({}, e, { clockOut: s(out), manual: true, outOk: true, outOkFor: span })); if (t.state !== 'ok' || !(t.mins > 0)) return { ok: false, why: 'That time does not fit the clock-in.' };
   var at = new Date().toISOString();
   if (e.autoOut && s(e.clockOut) !== s(out)) e.outBefore = s(e.clockOut);
-  Object.assign(e, { clockOut: s(out), manual: true, outOk: true, outOkBy: P().me(), outOkAt: at, updatedAt: at, savedAt: at });
+  Object.assign(e, { clockOut: s(out), manual: true, outOk: true, outOkFor: span, outOkBy: P().me(), outOkAt: at, updatedAt: at, savedAt: at });
   await T.save(list); return { ok: true };
 }
 function wire(root, after){
@@ -95,11 +95,12 @@ async function recalc(runId){
   return { ok: true, changed: ch };
 }
 function changeText(ch){ return ch.map(function(c){ return '<b>' + esc(c.name) + '</b> ' + c.was.toFixed(2) + ' → ' + c.hours.toFixed(2) + ' hours, ' + money(c.wasPay) + ' → ' + money(c.pay); }).join('<br>'); }
-var SAY = {};   /* what an approval just changed, until the page is drawn again */
+var SAY = {}, UNREAD = {};   /* what an approval just changed / that the time clock could not be read, until the page is drawn again */
 /* the line in a waiting run's card */
 async function runMount(el, again){
   var id = el.getAttribute('data-px-run'), all = await P().runs(), run = all.filter(function(r){ return r && s(r.id) === id; })[0]; if (!run) return;
   var c = await look(run.from, run.to, run.payDate), ch = await changed(run, all), h = ''; c.none = []; c.paid = [];
+  if (UNREAD[id]) { h += '<div data-px-unread="approve" style="' + AMB + '"><b>Not approved.</b> The time clock could not be read just now, so the hours could not be checked. Check the connection, then press Approve again.</div>'; delete UNREAD[id]; c.unread = false; }
   if (SAY[id]) { h += '<div data-px-say="1" style="' + AMB + '"><b>Not approved yet.</b> The time clock changed since these checks were made. These are the new numbers — look at them, then approve.<br>' + SAY[id] + '</div>'; delete SAY[id]; }
   if (ch.length) h += '<div data-px-changed="' + ch.length + '" style="' + AMB + '"><b>The time clock changed</b> since these checks were made:<br>' + changeText(ch) + '<div style="margin-top:8px;"><button data-px-recalc="1" style="' + BT + '">Use the clock’s hours</button></div></div>';
   el.innerHTML = h || noticeHtml(c) ? '<div style="margin-top:10px;">' + h + noticeHtml(c) + '</div>' : '';
@@ -107,8 +108,9 @@ async function runMount(el, again){
 }
 /* before a run is approved: the crew's punches read again; anything that moved is put in the run and shown, and the run waits for a second look */
 async function beforeApprove(runId, only){
-  var T = W._gcTimeClock; if (T && T.fresh) await T.fresh();
+  var T = W._gcTimeClock, read = true; if (T && T.fresh) { try { read = await T.fresh(); } catch (e) { read = false; } }
   var all = await P().runs(), run = all.filter(function(r){ return r && s(r.id) === s(runId); })[0]; if (!run) return true;
+  if (read === false && !run.reopenedForEdit) { var profs = await P().profiles(); if (arr(run.lines).some(function(L){ var pr = L && L.status !== 'denied' && profOf(profs, L); return !!pr && s(L.payType || pr.payType) === 'hourly'; })) { UNREAD[s(runId)] = 1; return false; } }   /* hourly hours nobody could check: nothing is recorded */
   var ch = await changed(run, all); if (only != null) ch = ch.filter(function(c){ return c.idx === only; });
   if (!ch.length) return true;
   await recalc(runId); SAY[s(runId)] = changeText(ch); return false;
@@ -116,14 +118,17 @@ async function beforeApprove(runId, only){
 
 /* ── one line for the Admins: saved twice in the past ── */
 async function books(){ var reg = null, runs = null; try { reg = await W.idbGet('gcAcctRegister'); runs = await W.idbGet('payrollRuns'); } catch (e) {} return X().books(arr(reg), arr(runs)); }
-var OPEN = false;
+var OPEN = {};
 async function twiceMount(el){
-  if (!el || !P().isAdmin()) return; var b = await books(); if (!b.extra.length && !b.taxPaid.length) { el.innerHTML = ''; return; }
+  if (!el || !P().isAdmin()) return; var b = await books(), c = { noTax: 0 }; try { c = X().cost(await P().runs()); } catch (e) {}
   var ln = function(x){ return '<tr><td style="padding:5px 8px;">' + esc(x.date) + '</td><td style="padding:5px 8px;">' + esc(x.who) + '</td><td style="padding:5px 8px;text-align:right;">' + money(x.amount) + '</td></tr>'; };
-  el.innerHTML = b.extra.length ? '<div data-px-twice="' + b.extra.length + '" style="' + BOX + 'color:#475569;">' + b.extra.length + ' payroll line' + (b.extra.length === 1 ? ' was' : 's were') + ' saved twice in the past, ' + money(b.extraTotal) + '. ' + (b.extra.length === 1 ? 'It is' : 'They are') + ' left out of every total; nothing saved was changed. '
-    + '<button data-px-list="1" style="border:none;background:none;color:#2563eb;font-weight:700;cursor:pointer;font-size:13px;padding:4px 0;font-family:inherit;">' + (OPEN ? 'Hide the list' : 'See the list') + '</button>'
-    + (OPEN ? '<table style="border-collapse:collapse;margin-top:6px;font-size:12.5px;">' + b.extra.map(ln).join('') + '</table>' : '') + '</div>' : '';
-  var t = el.querySelector('[data-px-list]'); if (t) t.onclick = function(){ OPEN = !OPEN; twiceMount(el); };
+  function box(k, l, text){ return l.length ? '<div data-px-' + k + '="' + l.length + '" style="' + BOX + 'color:#475569;">' + text + ' <button data-px-list="' + k + '" style="border:none;background:none;color:#2563eb;font-weight:700;cursor:pointer;font-size:13px;padding:4px 0;font-family:inherit;">' + (OPEN[k] ? 'Hide the list' : 'See the list') + '</button>'
+    + (OPEN[k] ? '<table style="border-collapse:collapse;margin-top:6px;font-size:12.5px;">' + l.map(ln).join('') + '</table>' : '') + '</div>' : ''; }
+  var one = function(l, a, z){ return l.length === 1 ? a : z; };
+  el.innerHTML = box('twice', b.extra, b.extra.length + ' payroll line' + one(b.extra, ' was', 's were') + ' saved twice in the past, ' + money(b.extraTotal) + '. ' + one(b.extra, 'It is', 'They are') + ' left out of every total; nothing saved was changed.')
+    + box('off', b.off, b.off.length + ' payroll line' + one(b.off, ' belongs', 's belong') + ' to a run that was denied, voided or marked as not for these books, ' + money(b.offTotal) + '. ' + one(b.off, 'It is', 'They are') + ' left out of every total; nothing saved was changed.')
+    + (c.noTax ? '<div data-px-notax="' + c.noTax + '" style="' + BOX + 'color:#475569;">Employer taxes were never entered for ' + c.noTax + ' payroll run' + (c.noTax === 1 ? '' : 's') + '. The books count 7.65% for Social Security and Medicare, ' + money(c.estTax) + '; unemployment tax is not in.</div>' : '');
+  Array.prototype.forEach.call(el.querySelectorAll('[data-px-list]'), function(t){ t.onclick = function(){ var k = t.getAttribute('data-px-list'); OPEN[k] = !OPEN[k]; twiceMount(el); }; });
 }
 
 /* ── Payroll → Settings: 2027 ── */

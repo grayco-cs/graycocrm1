@@ -253,6 +253,19 @@ function draftsMount(body){
   post({ op: 'payDrafts' }).then(function(r){ DR.at = Date.now(); DR.list = r && r.ok ? (r.drafts || []) : []; DR.err = r && r.ok ? '' : ((r && r.error) || 'Could not read the server drafts.'); var b2 = document.getElementById('_prDrafts'); if (b2) drawDrafts(b2); });
 }
 /* the approved card → the approved run (srvapply op create_payroll_run; this computer must be a payroll computer) */
+/* the employer's Social Security, Medicare and unemployment tax on a gross-only run, from the payroll engine (the year's own figures, the wage bases
+   and what each person had this year). Only on the run (employerCost): the lines, the ADP file and the tax forms stay as they are. */
+async function employerCost(run, all){
+  var p = P(), profs = await p.profiles(), set = await p.settings(), y = s(run.payDate).slice(0, 4), t = { ss: 0, med: 0, futa: 0, suta: 0, by: [], how: 'worked out by the CRM from the gross' };
+  for (var i = 0; i < (run.lines || []).length; i++) {
+    var L = run.lines[i], g = r2(L && L.gross); if (!(g > 0) || s(L.status) === 'denied' || n2(L.employerSS) > 0) continue;
+    var pr = profs.filter(function(x){ return x && ((s(L.empId) && (s(x.userId) === s(L.empId) || s(x.id) === s(L.empId))) || s(x.name).toLowerCase() === s(L.name).toLowerCase()); })[0]; if (!pr || CORE.is1099(pr)) continue;
+    var ytd = p.ytdFor(all, pr.userId || pr.name, y, run.payDate), ex = { payDate: run.payDate, pmBonus: 0 }, N = await p.computeLine(pr, run.from, run.to, set, ytd, g, ex);
+    if (Math.abs(n2(N.gross) - g) > 0.005) N = await p.computeLine(pr, run.from, run.to, set, ytd, r2(2 * g - n2(N.gross)), ex);
+    t.ss += n2(N.employerSS); t.med += n2(N.employerMed); t.futa += n2(N.futa); t.suta += n2(N.suta); t.by.push({ empId: s(L.empId), tax: r2(n2(N.employerSS) + n2(N.employerMed) + n2(N.futa) + n2(N.suta)) });
+  }
+  ['ss', 'med', 'futa', 'suta'].forEach(function(k){ t[k] = r2(t[k]); }); t.total = r2(t.ss + t.med + t.futa + t.suta); return t;
+}
 W._gcPayReviewApply = async function(a){
   if (!canSee() || !P()) return null;
   var id = s(a && a.data && a.data.draftId); if (!id) return { ok: false, note: 'no draft id' };
@@ -263,6 +276,7 @@ W._gcPayReviewApply = async function(a){
   var at = new Date().toISOString(), run = JSON.parse(JSON.stringify(d.run));
   run.status = 'approved'; run.approvedBy = 'Approved card' + (a.approvedBy ? ' (' + s(a.approvedBy) + ')' : ''); run.approvedAt = s(a.approvedAt) || at; run.approvedVia = 'card ' + s(a.card); run.updatedAt = at;
   (run.lines || []).forEach(function(L){ L.status = 'approved'; });
+  try { run.employerCost = await employerCost(run, all); } catch (e) {}   /* patch PAYEXACT: what the company pays on top, for the books (ADP files and pays it) */
   freeze(run);
   all = all.filter(function(x){ return !(x && x.auto === true && s(x.status) === 'draft' && s(x.id).indexOf('PRauto_') !== 0 && s(x.payDate).slice(0, 10) === s(run.payDate)); });
   all.push(run); await P().saveRuns(all);

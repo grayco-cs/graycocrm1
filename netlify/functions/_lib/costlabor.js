@@ -28,12 +28,12 @@ function toMin(hm){ const m = /^(\d{1,2}):(\d{2})/.exec(s(hm)); return m ? (+m[1
 function weekOf(d){ const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s(d)); if (!m) return ''; const t = Date.UTC(+m[1], +m[2] - 1, +m[3]), w = (new Date(t).getUTCDay() + 6) % 7; return new Date(t - w * 864e5).toISOString().slice(0, 10); }
 function code6(v){ const m = /^(\d{2})[\s.\-_]?(\d{2})[\s.\-_]?(\d{2})(?!\d)/.exec(s(v)); return m ? m[1] + ' ' + m[2] + ' ' + m[3] : ''; }
 
-/* every punch once: "timesheets" + each person's own key, newest copy of an id wins */
+/* every punch once: "timesheets" + each person's own key, one copy of an id (X.newer) */
 function punches(timesheets, ownLists){
   const by = {}, order = [];
   arr(timesheets).concat.apply(arr(timesheets), (ownLists || []).map(arr)).forEach(function(e){
     if (!e.id) return; const k = s(e.id), o = by[k];
-    if (!o) { by[k] = e; order.push(k); } else if (s(e.updatedAt) > s(o.updatedAt)) by[k] = e;
+    if (!o) { by[k] = e; order.push(k); } else by[k] = X.newer(e, o);   /* patch PAYEXACT: the office's copy first, like payroll */
   });
   return order.map(function(k){ return by[k]; }).filter(function(e){ return e.deleted !== true; });
 }
@@ -67,7 +67,7 @@ function segsOf(p){
   let b = toMin(p.clockOut); if (!isFinite(b)) return null; if (b < a) b += 1440; if (b <= a) return null;
   const L = arr(p.jobSegs).map(function(x, i){ let at = toMin(x.at); if (isFinite(at) && b > 1440 && at < a) at += 1440; return { i: i, pid: s(x.pid), code: code6(x.code), at: at }; }).filter(function(x){ return isFinite(x.at); }).sort(function(x, y){ return x.at - y.at || x.i - y.i; });
   const out = []; let noJob = 0;
-  if (!L.length) return { segs: [], noJob: b - a };
+  if (!L.length) return { segs: [], noJob: r.state === 'ok' ? r.mins : b - a };
   if (L[0].at > a) noJob += Math.min(b, L[0].at) - a;
   L.forEach(function(x, k){
     const st = Math.max(a, x.at), en = Math.min(b, k + 1 < L.length ? L[k + 1].at : b);
@@ -75,6 +75,9 @@ function segsOf(p){
     if (!x.pid) { noJob += en - st; return; }
     out.push({ i: x.i, pid: x.pid, code: x.code, mins: en - st });
   });
+  /* patch PAYEXACT: the minutes payroll pays (breaks off, a night the clock moves): shared over the day's jobs */
+  const all = out.reduce(function(t, x){ return t + x.mins; }, noJob);
+  if (r.state === 'ok' && all > 0 && Math.abs(all - r.mins) > 0.01) { const f = r.mins / all; out.forEach(function(x){ x.mins *= f; }); noJob *= f; }
   return { segs: out, noJob: noJob };
 }
 
