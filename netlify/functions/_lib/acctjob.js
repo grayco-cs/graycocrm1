@@ -10,7 +10,9 @@
        price (blank until a person types it), schedDate, doneAt, notes, files: [{ ref, name, type, at, by }], from: { kind, id },
        movedTo: { pid, name, at, by } (split into its own job — kept, archived), archived, log: [{ at, by, what }], createdAt, createdBy }]
      invoice.woId / woTitle   — a normal client invoice on the account job, for one work order (A/R, payments, the portal, QuickBooks as any)
-     expense.woId / woTitle   — a job cost tagged to a work order (optional)
+     expense.woId / woTitle   — a job cost tagged to a work order (optional); a sub or supplier bill the same way
+     patch ACCTNOW: workOrder.address (its own place; blank = the account's) and doneAt typed; project.acctPid = a big project a person put on an
+     account (it stays an ordinary project with its own money; the account only lists it)
    'invoiced' / 'paid' are never typed: a work order is invoiced when an invoice names it, paid when every one of them is paid. */
 var PT = (typeof window !== 'undefined' && window.GCPmTrackCore) || (typeof require === 'function' ? require('./pmtrack.js') : null);
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -31,6 +33,18 @@ function gone(p){ return !p || p.deleted === true || p.archived === true || !!s(
 /* the job's work orders: open ones (all = also moved / archived) */
 function list(p, all){ return arr(p && p.workOrders).filter(function(w){ return s(w.id) && (all || (!w.archived && !w.movedTo)); }); }
 function get(p, id){ return arr(p && p.workOrders).filter(function(w){ return s(w.id) === s(id); })[0] || null; }
+/* patch ACCTNOW: where it is: the unit and its own address */
+function placeOf(w){ return [s(w && w.unit), s(w && w.address)].filter(Boolean).join(', '); }
+/* two people added a small job at the same moment and both got the same number: the later one gets the next free number, the same on every computer */
+function apart(mine, theirs){
+  var key = function(w){ return s(w.createdAt) + '|' + s(w.createdBy); }, a = arr(mine).slice(), b = arr(theirs).slice(), all = [], seen = {};
+  a.concat(b).forEach(function(w){ if (!s(w.createdAt) || !/^WO-\d+$/.test(s(w.id))) return; var k = key(w); if (!seen[k]) { seen[k] = { k: k, id: s(w.id), at: s(w.createdAt) }; all.push(seen[k]); } else if (nr(w.id) > nr(seen[k].id)) seen[k].id = s(w.id); });
+  function nr(id){ return +(/(\d+)$/.exec(s(id)) || [0, 0])[1]; }
+  var top = Math.max.apply(null, [0].concat(a.concat(b).map(function(w){ return nr(w.id); }))), used = {}, moved = false;
+  all.sort(function(x, y){ return x.at < y.at ? -1 : x.at > y.at ? 1 : x.k < y.k ? -1 : 1; }).forEach(function(x){ if (used[x.id]) { x.id = 'WO-' + (++top); moved = true; } used[x.id] = 1; });
+  var fix = function(l){ return l.map(function(w){ var x = seen[key(w)]; return x && s(w.createdAt) && x.id !== s(w.id) ? Object.assign({}, w, { id: x.id }) : w; }); };
+  return { mine: fix(a), theirs: fix(b), moved: moved };
+}
 function nextId(p){ var n = 0; arr(p && p.workOrders).forEach(function(w){ var m = /^WO-(\d+)$/.exec(s(w.id)); if (m) n = Math.max(n, +m[1]); }); return 'WO-' + (n + 1); }
 
 /* invoices */
@@ -53,7 +67,22 @@ function partOf(i, w){
   var L = arr(i.lines), v = function(l){ return num(l.amt != null ? l.amt : num(l.qty || 1) * num(l.rate)); }, all = L.reduce(function(a, l){ return a + v(l); }, 0), mine = L.filter(function(l){ return s(l.woId) === s(w.id); }).reduce(function(a, l){ return a + v(l); }, 0);
   return all > 0 ? r2(mine * invAmt(i) / all) : 0;   /* the invoice total was changed by hand: each part follows it */
 }
-function invsOf(p, w, invoices){ var pid = s(p && p.id); return arr(invoices).filter(function(i){ return isClientInv(i) && hasWo(i, w.id) && s(i.pid || i.projectId || i.jobId) === pid; }); }
+function claims(w, i){ return Array.isArray(w.invoiceIds) && w.invoiceIds.indexOf(s(i.id)) >= 0; }   /* the small job that lists the invoice has it, also when its number changed */
+/* patch ACCTTYPE: two list one invoice (their numbers were changed): it is the one the invoice names */
+function named(p, w, i){ var t = s(i.woTitle), is = function(x){ return clip(s(x.title), 120) === t; }; return shared(i) || !t || is(w) || !arr(p.workOrders).some(function(x){ return x !== w && is(x) && (claims(x, i) || hasWo(i, x.id)); }); }
+function invsOf(p, w, invoices){ var pid = s(p && p.id); return arr(invoices).filter(function(i){ return isClientInv(i) && (claims(w, i) || hasWo(i, w.id) && !arr(p.workOrders).some(function(x){ return x !== w && s(x.id) !== s(w.id) && claims(x, i); })) && s(i.pid || i.projectId || i.jobId) === pid && named(p, w, i); }); }
+/* patch ACCTNOW: one small job's money: invoiced (no drafts), received, still owed; its part of an invoice that covers several */
+function moneyOf(p, w, invoices){
+  var m = { invoiced: 0, paid: 0, owed: 0, draft: 0 };
+  invsOf(p, w, invoices).forEach(function(i){
+    var a = partOf(i, w), full = invAmt(i), k = shared(i) ? (full > 0 ? a / full : 0) : 1, pd = invPaid(i);
+    if (low(i.status) === 'draft' && !pd && !(gotOf(i) > 0)) { m.draft += a; return; }
+    m.invoiced += a; m.paid += pd ? a : gotOf(i) * k; m.owed += owedOf(i) * k;
+  });
+  Object.keys(m).forEach(function(k){ m[k] = r2(m[k]); }); return m;
+}
+/* the big projects of an account: the ones a person put on it, and the ones made out of a small job */
+function linked(p, projects){ return arr(projects).filter(function(j){ return s(j.id) !== s(p && p.id) && !isAcct(j) && !gone(j) && (s(j.acctPid) ? s(j.acctPid) === s(p.id) : !!j.fromWorkOrder && s(j.fromWorkOrder.pid) === s(p.id)); }); }
 /* the work order's state: moved › paid (every invoice paid) › invoiced (an invoice names it) › what a person set */
 function statusOf(p, w, invoices){
   if (!w) return 'new';
@@ -64,20 +93,20 @@ function statusOf(p, w, invoices){
 }
 /* money per work order and the account's totals = the sum of its work orders (job costs not tagged to one are shown apart) */
 function totals(p, invoices, expenses){
-  var out = { open: 0, done: 0, price: 0, invoiced: 0, paid: 0, cost: 0, untaggedCost: 0, byWo: {} };
+  var out = { open: 0, done: 0, price: 0, invoiced: 0, paid: 0, owed: 0, cost: 0, untaggedCost: 0, byWo: {} };
   var pid = s(p && p.id);
   list(p, true).forEach(function(w){
     if (w.movedTo) return;
     var iv = invsOf(p, w, invoices), st = statusOf(p, w, invoices);
     var c = arr(expenses).filter(function(e){ return s(e.woId) === s(w.id) && s(e.pid || e.jobId || e.projectId) === pid && e.deleted !== true; }).reduce(function(t, e){ return t + num(e.amt != null ? e.amt : e.amount); }, 0);
-    var t = { price: s(w.price) === '' ? null : r2(num(w.price)), invoiced: r2(iv.reduce(function(a, i){ return a + partOf(i, w); }, 0)), paid: r2(iv.filter(invPaid).reduce(function(a, i){ return a + partOf(i, w); }, 0)), cost: r2(c), status: st, invoices: iv.map(function(i){ return s(i.id); }) };
+    var t = { price: s(w.price) === '' ? null : r2(num(w.price)), invoiced: r2(iv.reduce(function(a, i){ return a + partOf(i, w); }, 0)), paid: moneyOf(p, w, invoices).paid, owed: moneyOf(p, w, invoices).owed, cost: r2(c), status: st, invoices: iv.map(function(i){ return s(i.id); }) };
     out.byWo[s(w.id)] = t;
     if (w.archived) return;
     if (/^(new|scheduled|in_progress)$/.test(st)) out.open++; else out.done++;
-    out.price += t.price || 0; out.invoiced += t.invoiced; out.paid += t.paid; out.cost += t.cost;
+    out.price += t.price || 0; out.invoiced += t.invoiced; out.paid += t.paid; out.owed += t.owed; out.cost += t.cost;
   });
   out.untaggedCost = r2(arr(expenses).filter(function(e){ return s(e.pid || e.jobId || e.projectId) === pid && !s(e.woId) && e.deleted !== true; }).reduce(function(t, e){ return t + num(e.amt != null ? e.amt : e.amount); }, 0));
-  ['price', 'invoiced', 'paid', 'cost'].forEach(function(k){ out[k] = r2(out[k]); });
+  ['price', 'invoiced', 'paid', 'owed', 'cost'].forEach(function(k){ out[k] = r2(out[k]); });
   return out;
 }
 
@@ -128,7 +157,7 @@ function matchAcct(rec, p){
   return '';
 }
 function acctFor(rec, projects){
-  if (!rec || isAcct(rec) || rec.acctOfferNo === true || (rec.fromWorkOrder && s(rec.fromWorkOrder.pid))) return null;   /* a job split from a work order is its own job on purpose */
+  if (!rec || isAcct(rec) || rec.acctOfferNo === true || s(rec.acctPid) || (rec.fromWorkOrder && s(rec.fromWorkOrder.pid))) return null;   /* a job split from a work order is its own job on purpose */
   var out = [];
   arr(projects).forEach(function(p){ if (!isAcct(p) || gone(p) || s(p.id) === s(rec.id) || s(rec.mergedInto) === s(p.id)) return; var how = matchAcct(rec, p); if (how) out.push({ p: p, how: how }); });
   var rank = { address: 0, customer: 1, phone: 2, 'e-mail': 3 };
@@ -139,17 +168,17 @@ function acctFor(rec, projects){
 function unitFrom(addr){ var m = /\b(?:unit|apt|apartment|suite|ste|bldg|building)\s*#?\s*([a-z0-9-]{1,8})\b/i.exec(s(addr)) || /#\s*([a-z0-9-]{1,8})\b/i.exec(s(addr)); return m ? (/^#/.test(m[0]) ? 'Unit ' + m[1] : m[0].replace(/\s+/g, ' ')) : ''; }
 function fromIntake(rec, kind, at, by){
   rec = rec || {};
-  var what = s(rec.scope || rec.description || rec.notes || rec.message || rec.details || rec.desc);
+  var what = s(rec.scope || rec.description || rec.message || rec.details || rec.desc);
   var title = s(rec.woTitle || rec.title || rec.subject) || clip(what.split(/[\n.!?]/)[0], 60) || clip(s(rec.name), 60) || 'Work order';
   var who = [s(rec.contactName || rec.client || rec.clientName || rec.name), s(rec.phone || rec.clientPhone), s(rec.email || rec.clientEmail)].filter(Boolean).join(' · ');
-  return { title: clip(title, 80), unit: clip(s(rec.unit) || unitFrom(rec.address || rec.jobAddress), 40), what: clip(what, 2000), requestedAt: ymd(rec.createdAt || rec.receivedAt || rec.date || at) || ymd(at),
+  return { title: clip(title, 80), unit: clip(s(rec.unit) || unitFrom(rec.address || rec.jobAddress), 160), what: clip(what, 2000), notes: clip(rec.notes, 4000), requestedAt: ymd(rec.createdAt || rec.receivedAt || rec.date || at) || ymd(at),
     requestedBy: clip(who, 160), from: { kind: s(kind), id: s(rec.id), at: s(at), by: s(by) } };
 }
 /* a clean work order out of what a person typed (nothing invented: price stays blank until a person types it) */
 function clean(f, base){
   f = f || {}; var w = Object.assign({}, base || {});
-  ['title', 'unit', 'what', 'requestedBy', 'pm', 'crew', 'notes', 'custPo'].forEach(function(k){ if (k in f) w[k] = clip(f[k], k === 'what' || k === 'notes' ? 4000 : k === 'title' ? 120 : 160); });
-  ['requestedAt', 'schedDate'].forEach(function(k){ if (k in f) w[k] = ymd(f[k]); });
+  ['title', 'unit', 'address', 'what', 'requestedBy', 'pm', 'crew', 'notes', 'custPo'].forEach(function(k){ if (k in f) w[k] = clip(f[k], k === 'what' || k === 'notes' ? 4000 : k === 'title' ? 120 : 160); });
+  ['requestedAt', 'schedDate', 'doneAt'].forEach(function(k){ if (k in f) w[k] = ymd(f[k]); });
   if ('price' in f) { var pr = s(f.price).replace(/[$,\s]/g, ''); w.price = pr === '' || !isFinite(+pr) ? '' : r2(+pr); }
   if ('status' in f && STEPS.indexOf(s(f.status)) >= 0) w.status = s(f.status);
   if (!s(w.title)) w.title = 'Work order';
@@ -157,14 +186,14 @@ function clean(f, base){
   if (!('price' in w)) w.price = '';
   return w;
 }
-function labelOf(w){ return s(w.id) + ' — ' + s(w.title) + (s(w.unit) ? ' (' + s(w.unit) + ')' : '') + (s(w.custPo) ? ' · your PO ' + s(w.custPo) : ''); }
+function labelOf(w){ return s(w.id) + ' — ' + s(w.title) + (placeOf(w) ? ' (' + placeOf(w) + ')' : '') + (s(w.custPo) ? ' · your PO ' + s(w.custPo) : ''); }
 /* one invoice for several small jobs: a line each, the same normal draft invoice (nothing is sent) */
 function invoiceForMany(p, ws, o){
   o = o || {}; ws = arr(ws);
   if (!ws.length || ws.some(function(w){ return !(r2(num(w.price)) > 0); })) return null;
   if (ws.length === 1) return invoiceFor(p, ws[0], o);
   var x = invoiceFor(p, ws[0], o), ids = ws.map(function(w){ return s(w.id); }), pos = ws.map(function(w){ return s(w.custPo); }).filter(function(v, i, a){ return v && a.indexOf(v) === i; });
-  x.woId = ''; x.woIds = ids; x.woUnit = ''; x.woTitle = clip(ws.map(function(w){ return s(w.title) + (s(w.unit) ? ' (' + s(w.unit) + ')' : ''); }).join(', '), 120);
+  x.woId = ''; x.woIds = ids; x.woUnit = ''; x.woTitle = clip(ws.map(function(w){ return s(w.title) + (placeOf(w) ? ' (' + placeOf(w) + ')' : ''); }).join(', '), 120);
   x.drawType = clip(ws.length + ' small jobs: ' + ids.join(', '), 120); x.desc = clip(ws.length + ' small jobs — ' + s(p.name) + ': ' + x.woTitle, 200);
   x.lines = ws.map(function(w){ var a = r2(num(w.price)); return { desc: clip(labelOf(w) + (s(w.what) ? ': ' + s(w.what) : ''), 400), qty: 1, rate: a, amt: a, woId: s(w.id) }; });
   x.amt = r2(x.lines.reduce(function(a, l){ return a + l.amt; }, 0)); if (pos.length === 1) x.custPo = pos[0]; else delete x.custPo;
@@ -176,20 +205,21 @@ function invoiceFor(p, w, o){
   var amt = r2(num(o.amt != null ? o.amt : w.price));
   if (!(amt > 0)) return null;
   var label = labelOf(w);
-  var today = ymd(o.at) || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
-  return { id: s(o.id) || 'INV' + Date.now() + 'W', pid: s(p.id), type: 'client', drawType: clip('Work order ' + label, 120), desc: clip('Work order ' + label + ' — ' + s(p.name), 200),
+  var today = ymd(o.date) || ymd(o.at) || new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
+  /* patch ACCTNOW: o.date / o.num / o.sent = an invoice they already have, typed in later with its own date (nothing is sent) */
+  return Object.assign({ id: s(o.id) || 'INV' + Date.now() + 'W' + s(w.id).replace(/\D/g, ''), pid: s(p.id), type: 'client', drawType: clip('Work order ' + label, 120), desc: clip('Work order ' + label + ' — ' + s(p.name), 200),
     lines: [{ desc: clip(label + (s(w.what) ? ': ' + s(w.what) : ''), 400), qty: 1, rate: amt, amt: amt, woId: s(w.id) }],
-    amt: amt, date: today, due: '', status: 'draft', po: s(p.autoPO || p.po), client: s(p.client || p.customer), created: today, woId: s(w.id), woTitle: clip(s(w.title), 120), woUnit: clip(s(w.unit), 40), custPo: s(w.custPo) || undefined,
-    by: s(o.by), savedAt: s(o.at), updatedAt: s(o.at) };
+    amt: amt, date: today, due: '', status: 'draft', po: s(p.autoPO || p.po), client: s(p.client || p.customer), created: today, woId: s(w.id), woTitle: clip(s(w.title), 120), woUnit: clip(placeOf(w), 160), custPo: s(w.custPo) || undefined,
+    by: s(o.by), savedAt: s(o.at), updatedAt: s(o.at) }, s(o.num) ? { invNum: clip(o.num, 40) } : {}, o.sent ? { status: 'sent', sentDate: today, sentHow: 'already had it' } : {});
 }
 /* "Split into its own job": a normal job with the account's customer / address / PM, the work order's notes / files linked */
 function splitJob(p, w, o){
   o = o || {};
   var at = s(o.at) || new Date().toISOString();
   var notes = ['From work order ' + s(w.id) + ' on ' + s(p.name) + (s(p.autoPO) ? ' (PO ' + s(p.autoPO) + ')' : ''), s(w.what), s(w.notes) ? 'Notes: ' + s(w.notes) : '', s(w.requestedBy) ? 'Asked by: ' + s(w.requestedBy) + (s(w.requestedAt) ? ' on ' + s(w.requestedAt) : '') : ''].filter(Boolean).join('\n');
-  var j = { id: s(o.id) || 'PRJ' + Date.now().toString(36).toUpperCase() + 'WO', name: clip(s(p.client || p.name) + ' – ' + s(w.title) + (s(w.unit) ? ' (' + s(w.unit) + ')' : ''), 120),
+  var j = { id: s(o.id) || 'PRJ' + Date.now().toString(36).toUpperCase() + 'WO', name: clip(s(p.client || p.name) + ' – ' + s(w.title) + (placeOf(w) ? ' (' + placeOf(w) + ')' : ''), 120),
     client: s(p.client), clientName: s(p.clientName), clientPhone: s(p.clientPhone), clientEmail: s(p.clientEmail), customerId: s(p.customerId), company: s(p.company),
-    address: s(p.address) + (s(w.unit) && low(p.address).indexOf(low(w.unit)) < 0 ? ', ' + s(w.unit) : ''), jobAddress: s(p.jobAddress), type: s(p.type) || 'Commercial', pm: s(w.pm) || s(p.pm),
+    address: s(w.address) ? s(w.address) + (s(w.unit) ? ', ' + s(w.unit) : '') : s(p.address) + (s(w.unit) && low(p.address).indexOf(low(w.unit)) < 0 ? ', ' + s(w.unit) : ''), jobAddress: s(w.address) || s(p.jobAddress), type: s(p.type) || 'Commercial', pm: s(w.pm) || s(p.pm),
     status: 'bidding', stage: 'Bidding', contract: s(w.price) === '' ? 0 : r2(num(w.price)), pct: 0, scope: s(w.what), notes: notes, created: at.slice(0, 10), createdAt: at, updatedAt: at, createdBy: s(o.by),
     createdFrom: 'work order ' + s(w.id) + ' on ' + s(p.name), source: 'account work order',
     fromWorkOrder: { pid: s(p.id), po: s(p.autoPO || p.po), acct: s(p.name), woId: s(w.id), title: s(w.title), unit: s(w.unit), files: arr(w.files).slice(0, 60), at: at, by: s(o.by) } };
@@ -206,7 +236,7 @@ function custView(p, invoices, invById){
     var st = statusOf(p, w, invoices);
     var inv = invsOf(p, w, invoices).map(function(i){ var x = invById[s(i.id)]; if (!x || !shared(i)) return x; var a = partOf(i, w);
       return { id: x.id, number: x.number, amount: a, balance: x.balance > 0 && !(gotOf(i) > 0) ? a : 0, status: x.status }; }).filter(Boolean);   /* one invoice for several: this job's own part */
-    return { id: clip(w.id, 20), title: clip(w.title, 120), unit: clip(w.unit, 40), what: clip(w.what, 400), status: CUST[st] || 'Received', state: st,
+    return { id: clip(w.id, 20), title: clip(w.title, 120), unit: clip(placeOf(w), 160), what: clip(w.what, 400), status: CUST[st] || 'Received', state: st,
       requested: ymd(w.requestedAt || w.createdAt), scheduled: ymd(w.schedDate), done: ymd(w.doneAt),
       movedTo: w.movedTo ? clip(w.movedTo.name, 120) : '', invoices: inv.map(function(x){ return { id: x.id, number: x.number, amount: x.amount, balance: x.balance, status: x.status }; }) };
   });
@@ -214,7 +244,7 @@ function custView(p, invoices, invById){
   return out.slice(0, 200);
 }
 
-var API = { STEPS: STEPS, STATUSES: STATUSES, LABEL: LABEL, CUST: CUST, isAcct: isAcct, gone: gone, list: list, get: get, nextId: nextId, isClientInv: isClientInv, invPaid: invPaid, invsOf: invsOf,
+var API = { STEPS: STEPS, STATUSES: STATUSES, LABEL: LABEL, CUST: CUST, isAcct: isAcct, gone: gone, list: list, get: get, nextId: nextId, placeOf: placeOf, apart: apart, moneyOf: moneyOf, linked: linked, isClientInv: isClientInv, invPaid: invPaid, invsOf: invsOf,
   statusOf: statusOf, totals: totals, woFor: woFor, unitKey: unitKey, matchAcct: matchAcct, acctFor: acctFor, fromIntake: fromIntake, unitFrom: unitFrom, clean: clean, invoiceFor: invoiceFor, invoiceForMany: invoiceForMany, gotOf: gotOf, owedOf: owedOf, partOf: partOf, shared: shared, invAmt: invAmt,
   splitJob: splitJob, custView: custView };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;

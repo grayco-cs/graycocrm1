@@ -73,15 +73,15 @@ async function gcStaffAuth(event){
 //   POST { op:'pool' }                               same → the marketing photos: ready (eligible), to look at (finished, no quality read), before photos
 //   POST { op:'pick'|'edit'|'swap'|'delete'|'restore'|'del_option'|'add'|'time'|'pick_all', month, date, … }  same → review edits
 //   POST { op:'send', month }                        same → picks done: the admins' ✅ To-Do + 🔔
-//   POST { op:'approve', month }                     ADMIN only → picked days become approved Facebook posts (posted at their time)
+//   POST { op:'approve', month }                     admin + the Marketing Manager → picked days become approved Facebook posts (posted at their time)
 //   POST { op:'draft', month, replace }              admin → draft that month now (the hourly job does it on the 1st)
 //   POST { op:'star', id, on }                       admin + the Marketing Manager → ⭐ Use for marketing
-//   POST { op:'job_ok', pid, on }                    admin / office → the job's "OK to use photos in marketing"
+//   POST { op:'job_ok', pid, on }                    admin / office → on: false = "this customer asked us not to post their job" (no OK is needed)
 //   POST { op:'mm_view' }                            admin + the Marketing Manager → every job (no money) with its newest photos + Google LSA leads (no name / phone / charge)
 //   POST { op:'ad_apply'|'ad_dismiss'|'ad_stop', id } ADMIN only → the day-of-week budget card
 //   POST { op:'export', month }                      admin + the Marketing Manager → the month as CSV (for posting by hand)
 //   POST { op:'task', label, note }                  admin + the Marketing Manager → a marketing To-Do (the Marketing Manager first, admins after 3 days)
-// Nothing here posts, sends or spends by itself: posts go out only once an admin approved them; budgets only after an admin's ✅ Apply.
+// Nothing here posts, sends or spends by itself: posts go out only once an admin or the Marketing Manager approved them; budgets only after an admin's ✅ Apply.
 'use strict';
 const P = require('./_lib/mktplan.js');
 function mk(){ return require('./_lib/mkt.js'); }
@@ -96,7 +96,8 @@ exports.handler = async function(event){
   let body = {}; try { body = JSON.parse(event.body || '{}') || {}; } catch (e) { return reply(400, headers, { ok: false, error: 'Bad request' }); }
   const op = s(body.op);
   let data = {}; try { data = await mk().crmData(['users']); } catch (e) {}
-  const role = mk().roleOf(who, data), me = { by: who.name || who.email, email: who.email, role: role };
+  let role = mk().roleOf(who, data); if (role === 'staff' && await require('./_lib/mm.js').isPosition(who, data.users)) role = 'marketing';   /* patch MKTEITHER: an employee whose position is Marketing Manager */
+  const me = { by: who.name || who.email, email: who.email, role: role };
   const out = function(r){ return reply(r.ok ? 200 : (r.status || 400), headers, r); };
   try {
     if (op === 'job_ok') return out(await P.jobOk(s(body.pid), body.on === true, me));

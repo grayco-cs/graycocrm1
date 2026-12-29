@@ -113,7 +113,7 @@ ok('C3 router: the PO → placed (as before)', sr.pid === 'P_KIT', sr);
 vm.runInContext(blockAt('FIND THE JOB, AND NEVER LEAVE A PO WITHOUT ONE'), ctx);
 const fj = (inv, list) => W._gcJobForInvoice(inv, list);
 ok('C4 FINDJOB: a bill naming only the job\'s name → no job (the office picks)', !fj(bill('Harborview Plaza Repaint — touch up'), [KITCHEN, PLAZA]));
-ok('C5 FINDJOB: by the address alone → no job (MATCHOK: the office approves it)', !fj(bill('touch up at 77 Harbor Plaza Dr'), [KITCHEN, PLAZA]));
+ok('C5 FINDJOB: by the address of exactly one job → that job (QBJOB, owner 12/28: the office approved it since 12/8)', (fj(bill('touch up at 77 Harbor Plaza Dr'), [KITCHEN, PLAZA]) || {}).id === 'P_PLAZA');
 ok('C6 FINDJOB: a CUSTOMER invoice keeps its matcher (the rule is for bills)', (fj({ id: 'C1', type: 'client', desc: 'Harborview Plaza Repaint — draw 1' }, [KITCHEN, PLAZA]) || {}).id === 'P_PLAZA');
 
 /* INVLINK */
@@ -124,9 +124,9 @@ const OTHERCUST = Object.assign({}, KITCHEN, { client: 'Someone Else Entirely', 
 let m = IL.matchPayable(qb({ qbCust: 'Zedd Quinlan:Zedd Kitchen Remodel' }), [OTHERCUST, PLAZA]);
 ok('C7 INVLINK: a QuickBooks project tag naming the job, but no PO / address / customer of it → "likely" (a person accepts), not "sure"', m.level !== 'sure' && !m.pid && m.top && m.top.pid === 'P_KIT', { level: m.level, why: m.top && m.top.why });
 m = IL.matchPayable(qb({ qbCust: 'Zedd Quinlan:Zedd Kitchen Remodel' }), [KITCHEN, PLAZA]);
-ok('C8 INVLINK: the same tag on the customer\'s own job (the customer named) → likely, not sure (MATCHOK)', m.level !== 'sure' && !m.pid && m.top && m.top.pid === 'P_KIT', { level: m.level, why: m.top && m.top.why });
+ok('C8 INVLINK: the same tag on the customer\'s own job (the customer named) → sure (QBJOB, owner 12/28: the job on the line; was likely)', m.level === 'sure' && m.pid === 'P_KIT', { level: m.level, why: m.top && m.top.why });
 m = IL.matchPayable(qb({ desc: 'QuickBooks bill #882 — 77 Harbor Plaza Dr touch up' }), [KITCHEN, PLAZA]);
-ok('C9 INVLINK: the street address → likely, not sure (MATCHOK)', m.level !== 'sure' && !m.pid && m.top && m.top.pid === 'P_PLAZA', { level: m.level });
+ok('C9 INVLINK: the street address of one job → sure (QBJOB, owner 12/28: was likely)', m.level === 'sure' && m.pid === 'P_PLAZA', { level: m.level });
 const ci = IL.match({ id: 'CI', type: 'client', client: 'Zedd Quinlan', qbCust: 'Zedd Quinlan:Zedd Kitchen Remodel', desc: 'Invoice', source: 'quickbooks', qbKey: 'QB:invoice:1:z', amt: 100 }, [OTHERCUST, PLAZA]);
 ok('C10 INVLINK: a customer invoice keeps its matcher', ci.level === 'sure', { level: ci.level });
 
@@ -138,7 +138,7 @@ ok('C11 QBCSV money out: the job name in the memo → no job, the guess is a can
 q = Q.matchJob({ memo: 'Harborview Plaza Repaint', name: 'Velquist Holdings', side: 'income', kind: 'invoice' }, { projects: [KITCHEN, PLAZA] });
 ok('C12 QBCSV money in (a customer invoice): the job name → no job, that job first (MATCHOK: a question)', !q.pid && q.cands[0] && q.cands[0].pid === 'P_PLAZA', q);
 q = Q.matchJob({ memo: 'touch up 77 Harbor Plaza Dr', side: 'cost', kind: 'bill' }, { projects: [KITCHEN, PLAZA] });
-ok('C13 QBCSV money out: the memo\'s street address → no job, that job a candidate (MATCHOK)', !q.pid && q.cands[0] && q.cands[0].pid === 'P_PLAZA', q);
+ok('C13 QBCSV money out: the memo\'s street address of one job → that job (QBJOB, owner 12/28: was a candidate)', q.pid === 'P_PLAZA' && q.how === 'address', q);
 q = Q.matchJob({ memo: 'Rough-in — Zedd Quinlan', side: 'cost', kind: 'bill' }, { projects: [KITCHEN, PLAZA] });
 ok('C14 QBCSV money out: the customer\'s name → no job, that job a candidate (MATCHOK)', !q.pid && q.cands.some(c => c.pid === 'P_KIT'), q);
 q = Q.matchJob({ memo: 'paint touch up', side: 'cost', kind: 'bill' }, { projects: [KITCHEN, PLAZA], memoMap: { 'paint touch up': { pid: 'P_PLAZA' } } });

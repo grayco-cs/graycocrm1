@@ -9,7 +9,7 @@
    Never used as an estimate price: estimates stay cost plus margin from their own places.                                                              */
 'use strict';
 const R = require('../../../designprice-rows.js'), C = require('../../../designprice-core.js'), S = require('../../../designprice-styles.js'), K = require('../../../designprice-known.js');
-const START = '2027-01-04', OLD = 90 * 864e5, HIST = 120, TTL = 20000, BASE = 'gc_designprice';
+const START = require('./startday.js').DAY, OLD = 90 * 864e5, HIST = 120, TTL = 20000, BASE = 'gc_designprice';
 const s = v => v == null ? '' : String(v).trim(), obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {}, arr = v => Array.isArray(v) ? v : [], num = C.num, r2 = C.r2, own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const L = () => require('../bid-inbox.js')._lib;
 async function key(base){ const T = await require('../bid-inbox.js')._test.kvTable(); return T === 'gc_kv' ? 'users__' + base.replace(/^gc_/, '') : base; }

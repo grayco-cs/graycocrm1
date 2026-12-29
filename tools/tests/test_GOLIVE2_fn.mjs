@@ -78,26 +78,26 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
 
 (async () => {
   console.log('0. the cutoff — one helper');
-  ok(G.GOLIVE_AT === '2027-01-04T09:00' && new Date(G.startMs()).toISOString() === '2027-01-04T15:00:00.000Z' && new Date(G.cutoffMs()).toISOString() === '2027-01-04T06:00:00.000Z', 'GOLIVE_AT = 2027-01-04 09:00 America/Chicago; old = dated before that day', new Date(G.cutoffMs()).toISOString());
-  ok(!G.isOld('2027-01-03', CT('2027-01-04 08:59')) && G.isOld('2027-01-03', CT('2027-01-05 09:00')) && !G.isOld('2027-01-04', CT('2027-01-05 09:00')) && G.isOld('2027-01-03T23:59:00-06:00', CT('2027-02-02 09:00')),
+  ok(G.GOLIVE_AT === '2027-01-08T09:00' && new Date(G.startMs()).toISOString() === '2027-01-08T15:00:00.000Z' && new Date(G.cutoffMs()).toISOString() === '2027-01-08T06:00:00.000Z', 'GOLIVE_AT = 2027-01-08 09:00 America/Chicago; old = dated before that day', new Date(G.cutoffMs()).toISOString());
+  ok(!G.isOld('2027-01-03', CT('2027-01-08 08:59')) && G.isOld('2027-01-03', CT('2027-01-12 09:00')) && !G.isOld('2027-01-08', CT('2027-01-12 09:00')) && G.isOld('2027-01-03T23:59:00-06:00', CT('2027-02-02 09:00')),
     'isOld: before the cutoff nothing is "old" (data-entry mode is the gate); from it, anything dated before it is');
   {
     let st = {}; G._D.kvGet = async () => st; G._D.kvPut = async (k, v) => { st = v; return true; };
     T = CT('2026-12-10 10:00');
     const v0 = await G.view();
-    ok(v0.cutoff && v0.cutoff.date === '2027-01-04' && v0.cutoff.isDefault === true && /Nothing dated before/.test(v0.cutoff.say), 'Admin → ⚡ Automations → Go-live shows the cutoff', v0.cutoff);
-    const r = await G.admin('cutoff', { date: '2027-01-06' }, { name: 'Admin Person', email: 'a@grayco-cs.com' });
-    ok(r.ok && r.cutoff.date === '2027-01-06' && st.cutoff.by === 'Admin Person' && /cutoff changed from 2027-01-04 to 2027-01-06/.test(st.log[0].what), 'an admin changes the cutoff — logged (who / what)', { c: r.cutoff, log: st.log && st.log[0] });
+    ok(v0.cutoff && v0.cutoff.date === '2027-01-08' && v0.cutoff.isDefault === true && /Nothing dated before/.test(v0.cutoff.say), 'Admin → ⚡ Automations → Go-live shows the cutoff', v0.cutoff);
+    const r = await G.admin('cutoff', { date: '2027-01-13' }, { name: 'Admin Person', email: 'a@grayco-cs.com' });
+    ok(r.ok && r.cutoff.date === '2027-01-13' && st.cutoff.by === 'Admin Person' && /cutoff changed from 2027-01-08 to 2027-01-13/.test(st.log[0].what), 'an admin changes the cutoff — logged (who / what)', { c: r.cutoff, log: st.log && st.log[0] });
     const bad = await G.admin('cutoff', { date: 'soon' }, { name: 'x' });
     ok(!bad.ok && bad.code === 400, 'a bad date is refused', bad);
     G.resetCutoff(); G._D.cutoffRead = async () => ({});
     await G.loadCutoff(true);
-    ok(G.cutoffDay() === '2027-01-04', 'back to the default for the rest of the test');
+    ok(G.cutoffDay() === '2027-01-08', 'back to the default for the rest of the test');
   }
   const AUTOS = require(path.join(SRC, 'automations.js'));
   ok(/isAdmin\(who\)\) return J\(403, \{ error: 'Only an admin can change the go-live/.test(require('fs').readFileSync(path.join(SRC, 'automations.js'), 'utf8')) && !!AUTOS, 'changing it is admin-only (automations.js op golive checks the role)');
 
-  console.log('1. an old invoice, an old estimate, an old job anniversary, an old open request — nothing on January 4, nothing Feb 2');
+  console.log('1. an old invoice, an old estimate, an old job anniversary, an old open request — nothing on January 8, nothing Feb 2');
   world();
   const projects = [
     { id: 'P-old', name: 'Oldham Roof', client: 'Ellen Oldham', clientEmail: 'ellen@example.com', clientPhone: '9015557100', status: 'estimate sent', pm: 'Pat Miller', createdAt: '2026-11-01T15:00:00Z', proposalSentAt: '2026-12-20T16:00:00Z' },
@@ -108,7 +108,7 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
   setKv('invs', [{ id: 'INV-old', pid: 'P-ins', projectId: 'P-ins', num: '1001', amount: 5000, amt: 5000, status: 'sent', date: '2026-11-20', dueDate: '2026-12-01', createdAt: '2026-11-20T15:00:00Z', client: 'Ivy Inez' }]);
   setKv('gc_cust_needs', [{ id: 'CN-old', pid: 'P-ins', kind: 'adjuster', label: 'Adjuster name, phone and e-mail', status: 'open', createdAt: '2026-12-15T15:00:00Z' }]);
   setKv('gc_field_auto_state', '[]');
-  for (const when of ['2027-01-04 09:30', '2027-01-05 10:00', '2027-02-02 10:00']) {
+  for (const when of ['2027-01-08 09:30', '2027-01-12 10:00', '2027-02-02 10:00']) {
     T = CT(when); P.reset();
     let q1 = null; try { q1 = await C.queueNewInvoices({}); } catch (e) { q1 = { error: e.message }; }
     let ar = null; try { ar = await AR.run({ now: T }); } catch (e) { ar = { error: e.message }; }
@@ -119,9 +119,9 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
     ok(!custKinds.length && !SMS.length && !MAIL.length, when + ' Central: no invoice card, no past-due card, no estimate text, no "we need" card, no one-year note', { q1, ar, fu, nd, an, custKinds, sms: SMS.length, mail: MAIL.length });
   }
   {   /* the one-year note that would go by itself (one was approved before) — still not for a job completed before the cutoff */
-    T = CT('2027-01-06 10:00');
+    T = CT('2027-01-11 10:00');
     let an = null; try { an = await FAUTO.runAnniversary({ force: true }); } catch (e) { an = { error: e.message }; }
-    ok(!MAIL.length && an && JSON.stringify(an).indexOf('completed before go-live') >= 0, 'the January 6 one-year anniversary of a job completed January 5, 2026: skipped "completed before go-live"', an);
+    ok(!MAIL.length && an && JSON.stringify(an).indexOf('completed before go-live') >= 0, 'the January 11 one-year anniversary of a job completed January 5, 2026: skipped "completed before go-live"', an);
   }
 
   console.log('2. the last guard — a send whose source predates the cutoff is refused and logged "skipped: before go-live"');
@@ -135,7 +135,7 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
     const it = { id: 'appr_inv_X', kind: 'invoice', jobId: 'P-x', to: 'ivy@example.com', channel: 'email', status: 'sending', createdAt: '2026-12-28T15:00:00Z', subject: 'Invoice', html: '<p>x</p>', meta: { invoiceId: 'X' } };
     const r3 = await C.aqSend(it, iso(T));
     ok(r3 && r3.ok === false && r3.beforeGoLive === true && /before go-live/.test(r3.error) && !MAIL.length, 'an approval card queued in December (data-entry mode) and approved Feb 2 is NOT sent — "Skipped: before go-live"', r3);
-    const it2 = Object.assign({}, it, { id: 'appr_inv_Y', createdAt: '2027-01-05T15:00:00Z', meta: { invoiceId: 'Y', sourceAt: '2026-12-10T15:00:00Z' } });
+    const it2 = Object.assign({}, it, { id: 'appr_inv_Y', createdAt: '2027-01-12T15:00:00Z', meta: { invoiceId: 'Y', sourceAt: '2026-12-10T15:00:00Z' } });
     const r4 = await C.aqSend(it2, iso(T));
     ok(r4 && r4.beforeGoLive === true && !MAIL.length, 'a January card about a December invoice (meta.sourceAt) is not sent either', r4);
   }
@@ -170,11 +170,11 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
     ok(AA.excluded({ status: 'waiting', kind: 'thank_you' }, AA.cfgOf({ exclude: { price: false, ads: false, payments: false, security: false, legal: false } })) === 'review', 'even with every admin exclusion switched off');
     ok(AA.excluded({ status: 'waiting', kind: 'lead_first_contact' }, cfg) === 'late', 'a lead\'s first e-mail is never sent a day late');
     /* paid off before / after the cutoff */
-    T = CT('2027-01-10 10:00');
+    T = CT('2027-01-17 10:00');
     const dataOld = { projects: [{ id: 'J1' }], invs: [{ id: 'I1', pid: 'J1', amount: 100, status: 'paid', paidDate: '2026-12-20', payments: [{ amt: 100, date: '2026-12-20' }] }] };
-    const dataNew = { projects: [{ id: 'J1' }], invs: [{ id: 'I1', pid: 'J1', amount: 100, status: 'paid', paidDate: '2027-01-08', payments: [{ amt: 60, date: '2026-12-20' }, { amt: 40, date: '2027-01-08' }] }] };
+    const dataNew = { projects: [{ id: 'J1' }], invs: [{ id: 'I1', pid: 'J1', amount: 100, status: 'paid', paidDate: '2027-01-15', payments: [{ amt: 60, date: '2026-12-20' }, { amt: 40, date: '2027-01-15' }] }] };
     const a = C.jobPaidOffAt(dataOld, dataOld.projects[0]), b = C.jobPaidOffAt(dataNew, dataNew.projects[0]);
-    ok(G.isOld(a) && !G.isOld(b), 'paid off Dec 20 → no thank-you; paid off Jan 8 (last payment) → the thank-you text goes on ✅ Approvals', { a: iso(a), b: iso(b) });
+    ok(G.isOld(a) && !G.isOld(b), 'paid off Dec 20 → no thank-you; paid off Jan 15 (last payment) → the thank-you text goes on ✅ Approvals', { a: iso(a), b: iso(b) });
   }
 
   console.log('5. estimate follow-up TEXTS (cards a person sends — ESTREVIEW) — day 3 and day 7, weekends → Monday 8 AM, quiet hours → 7 AM');
@@ -271,17 +271,17 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
 
   console.log('8. "We need from you" — insurance / adjuster paperwork only, opened after the cutoff');
   {
-    world(); T = CT('2027-01-10 10:00');
+    world(); T = CT('2027-01-17 10:00');
     setKv('projects', [{ id: 'P-ins', name: 'Ivy Claim', client: 'Ivy Inez', clientEmail: 'ivy@example.com', status: 'active', pm: 'Pat Miller', createdAt: '2026-10-01T15:00:00Z' }]);
-    setKv('gc_cust_needs', [{ id: 'CN-1', pid: 'P-ins', kind: 'adjuster', label: 'Adjuster name, phone and e-mail', status: 'open', createdAt: iso(CT('2027-01-05 10:00')) },
-      { id: 'CN-2', pid: 'P-ins', kind: 'colors', label: 'Paint / material colors', status: 'open', createdAt: iso(CT('2027-01-05 10:00')) }]);
+    setKv('gc_cust_needs', [{ id: 'CN-1', pid: 'P-ins', kind: 'adjuster', label: 'Adjuster name, phone and e-mail', status: 'open', createdAt: iso(CT('2027-01-12 10:00')) },
+      { id: 'CN-2', pid: 'P-ins', kind: 'colors', label: 'Paint / material colors', status: 'open', createdAt: iso(CT('2027-01-12 10:00')) }]);
     await C.crmData(true);
     const nr = await CARE.needsRun(T);
     const q = queue().filter(x => x.kind === 'cneeds_remind');
     ok(q.length === 1 && /Adjuster/.test(q[0].html) && !/colors/i.test(q[0].html), 'the day-3 card lists the adjuster info only — colors stay in the portal', { nr, q: queue().map(x => x.kind) });
-    world(); T = CT('2027-01-10 10:00');
+    world(); T = CT('2027-01-17 10:00');
     setKv('projects', [{ id: 'P-c', name: 'Cole Paint', client: 'Cy Cole', clientEmail: 'cy@example.com', status: 'active', pm: 'Pat Miller', createdAt: '2026-10-01T15:00:00Z' }]);
-    setKv('gc_cust_needs', [{ id: 'CN-3', pid: 'P-c', kind: 'photos', label: 'Photos', status: 'open', createdAt: iso(CT('2027-01-05 10:00')) }]);
+    setKv('gc_cust_needs', [{ id: 'CN-3', pid: 'P-c', kind: 'photos', label: 'Photos', status: 'open', createdAt: iso(CT('2027-01-12 10:00')) }]);
     await C.crmData(true);
     await CARE.needsRun(T);
     ok(!queue().some(x => x.kind === 'cneeds_remind'), 'a photos-only request: no reminder (portal only)', queue().map(x => x.kind));
@@ -293,12 +293,12 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
     /* patch ESTREVIEW / WELCOMEAPPR (owner 12/13–12/15): the always-a-card kinds keep their own card kind (golive alwaysCardOf):
        estimate follow-up → 'estimate_followup', welcome / appointment / reminder → 'customer_welcome', lead GOOD text → 'lead_good_text' */
     const KIND = k => k === 'estimate_followup' ? 'estimate_followup' : k === 'lead_good_text' ? 'lead_good_text' : /^welcome_/.test(k) ? 'customer_welcome' : 'jan_' + k;
-    T = CT('2027-01-08 10:00');
-    ok(G.inJanuary(CT('2027-01-04 09:00')) && G.inJanuary(CT('2027-01-31 23:59')) && !G.inJanuary(CT('2027-02-01 00:00')) && !G.inJanuary(CT('2027-01-04 08:59')), 'January = January 4, 9:00 AM to Feb 1 12:00 AM Central');
+    T = CT('2027-01-15 10:00');
+    ok(G.inJanuary(CT('2027-01-08 09:00')) && G.inJanuary(CT('2027-01-31 23:59')) && !G.inJanuary(CT('2027-02-01 00:00')) && !G.inJanuary(CT('2027-01-08 08:59')), 'January = January 8, 9:00 AM to Feb 1 12:00 AM Central');
     {   /* admin-viewable, stored with the cutoff, admin-changeable, logged */
       let st = {}; const g0 = G._D.kvGet, p0 = G._D.kvPut; G._D.kvGet = async () => st; G._D.kvPut = async (k, v) => { st = v; return true; };
       const v = await G.view();
-      ok(v.january && v.january.from === '2027-01-04' && v.january.until === '2027-02-01' && /waits on ✅ Approvals/.test(v.january.say) && /STOP \/ HELP/.test(v.january.say), 'Admin → ⚡ Automations → Go-live shows the January window and the exceptions', v.january);
+      ok(v.january && v.january.from === '2027-01-08' && v.january.until === '2027-02-01' && /waits on ✅ Approvals/.test(v.january.say) && /STOP \/ HELP/.test(v.january.say), 'Admin → ⚡ Automations → Go-live shows the January window and the exceptions', v.january);
       const r = await G.admin('january', { date: '2027-02-08' }, { name: 'Admin Person' });
       ok(r.ok && r.january.until === '2027-02-08' && st.cutoff.januaryEnd === '2027-02-08' && /ends 2027-02-08 \(was 2027-02-01\)/.test(st.log[0].what), 'an admin moves the end (stored with the cutoff, logged)', { j: r.january, log: st.log && st.log[0] });
       const bad = await G.admin('january', { date: '2026-12-20' }, { name: 'x' });
@@ -306,37 +306,37 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
       G._D.kvGet = g0; G._D.kvPut = p0; G.resetCutoff(); await G.loadCutoff(true);
       ok(G.januaryEndDay() === '2027-02-01', 'back to the default (Feb 1)');
     }
-    /* a. the estimate follow-up texts → cards on Jan 8 and Jan 12, nothing texted */
-    await estWorld(CT('2027-01-05 10:00'));
-    let r = await tick('2027-01-08 10:00');
+    /* a. the estimate follow-up texts → cards on Jan 15 and Jan 19, nothing texted */
+    await estWorld(CT('2027-01-12 10:00'));
+    let r = await tick('2027-01-15 10:00');
     let j = jan();
-    ok(!SMS.length && j.length === 1 && j[0].channel === 'sms' && j[0].kind === KIND('estimate_followup') && /^Hi Cara, just checking in on your GrayCo estimate for Newman Kitchen\./.test(j[0].text) && j[0].status === 'waiting', 'Jan 8 (day 3): the estimate text is a ✅ Approvals card — nothing texted', { r, j, sms: SMS.length });
+    ok(!SMS.length && j.length === 1 && j[0].channel === 'sms' && j[0].kind === KIND('estimate_followup') && /^Hi Cara, just checking in on your GrayCo estimate for Newman Kitchen\./.test(j[0].text) && j[0].status === 'waiting', 'Jan 15 (day 3): the estimate text is a ✅ Approvals card — nothing texted', { r, j, sms: SMS.length });
     ok(((getKv('gc_est_texts') || [])[0] || {}).sent[0].how === 'approval card (January)' && r.carded === 1, 'recorded as "approval card (January)"', getKv('gc_est_texts'));
-    await tick('2027-01-08 15:00'); ok(jan().length === 1, 'no second card for the same step');
-    await tick('2027-01-12 10:00'); j = jan();
-    ok(!SMS.length && j.length === 2, 'Jan 12 (day 7): the second card', j.map(x => x.id));
+    await tick('2027-01-15 15:00'); ok(jan().length === 1, 'no second card for the same step');
+    await tick('2027-01-19 10:00'); j = jan();
+    ok(!SMS.length && j.length === 2, 'Jan 19 (day 7): the second card', j.map(x => x.id));
     /* a person approves one → sent exactly as written */
     const ap = await C.aqSend(j[0], iso(T));
     ok(ap.ok && SMS.length === 1 && SMS[0].Body === j[0].text && SMS[0].To === '+19015557301', 'approved → the text goes, word for word', { ap, sms: SMS.map(x => x.Body) });
     /* b. a payment receipt → a card (same id: one receipt per payment), sent when approved */
-    world(); T = CT('2027-01-06 10:00');
+    world(); T = CT('2027-01-13 10:00');
     setKv('projects', [{ id: 'P-pay', name: 'Payne Fence', client: 'Paul Payne', clientEmail: 'paul@example.com', status: 'active', pm: 'Pat Miller', createdAt: '2027-01-02T15:00:00Z' }]);
     setKv('invs', [{ id: 'INV-1', pid: 'P-pay', projectId: 'P-pay', num: '2001', amount: 1000, amt: 1000, status: 'partial', date: '2027-01-03', createdAt: '2027-01-03T15:00:00Z', client: 'Paul Payne', clientEmail: 'paul@example.com',
-      payments: [{ id: 'PAY-typed', amt: 400, date: '2027-01-06', method: 'check', by: 'Office' }] }]);
+      payments: [{ id: 'PAY-typed', amt: 400, date: '2027-01-13', method: 'check', by: 'Office' }] }]);
     let rs = await C.receiptSweep({ now: T });
     j = jan();
-    ok(!MAIL.length && rs.carded === 1 && j.length === 1 && j[0].kind === 'receipt' && /PAY-typed/.test(j[0].id) && /\$400\.00/.test(j[0].html), 'a hand-typed payment on Jan 6: the receipt is a card, not e-mailed', { rs, j: j.map(x => x.id) });
+    ok(!MAIL.length && rs.carded === 1 && j.length === 1 && j[0].kind === 'receipt' && /PAY-typed/.test(j[0].id) && /\$400\.00/.test(j[0].html), 'a hand-typed payment on Jan 13: the receipt is a card, not e-mailed', { rs, j: j.map(x => x.id) });
     rs = await C.receiptSweep({ now: T + 3600e3 });
     ok(jan().length === 1 && rs.already === 1 && !MAIL.length, 'the next hour: no second card', rs);
     const ar = await C.aqSend(jan()[0], iso(T));
     ok(ar.ok && mailTo('paul@example.com').length === 1 && /Payment received/.test(mailTo('paul@example.com')[0].subject), 'approved → the receipt e-mail goes (as the automation made it)', { ar, m: MAIL.map(x => x.subject) });
     /* c. a lead's first text (website) → a card */
-    world(); T = CT('2027-01-07 10:00');
+    world(); T = CT('2027-01-14 10:00');
     let wa = null; try { wa = await SA.webAsk('9015557400', { leadId: 'LI-1', name: 'Lena Lead', svc: 'Roof repair' }); } catch (e) { wa = { error: e.message }; }
     j = jan();
     ok(!SMS.length && j.length === 1 && j[0].kind === 'jan_lead_qualify_text' && /We got your request from our website/.test(j[0].text), 'a new website lead\'s first text → a card', { wa, j });
     /* d. the other automatic kinds through the same door (golive.auto) — each a card, nothing sent */
-    world(); T = CT('2027-01-11 10:00');
+    world(); T = CT('2027-01-18 10:00');
     const RS = (to, subject, extra) => fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: 'Bearer re-test', 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ from: 'GrayCo <portal@grayco-cs.com>', to: [to], subject, html: '<p>' + subject + '</p>' }, extra || {})) });
     const kinds = [
       ['welcome_welcome', () => SA.sendC('9015557501', 'Hi Wes, welcome to GrayCo …', 'customer')],
@@ -366,34 +366,34 @@ const mailTo = e => MAIL.filter(x => [].concat(x.to || []).indexOf(e) >= 0);
     await SA.sendC('9015552003', 'New lead for you', 'staff');
     ok(SMS.length === 5 && MAIL.length === 1 && jan().length === n0, 'STOP / HELP reply, sign-in code, emergency text, missed-call text-back, text auto-answer, staff alert: all go at once (no card)', { sms: SMS.map(x => x.To), mail: MAIL.length, cards: jan().length - n0 });
     /* f. the 1-hour reminder card carries its deadline and expires after the appointment */
-    world(); T = CT('2027-01-12 08:55');
-    const appt = CT('2027-01-12 10:00');
+    world(); T = CT('2027-01-19 08:55');
+    const appt = CT('2027-01-19 10:00');
     await G.auto('welcome_reminder', () => SA.sendC('9015557701', 'Reminder: GrayCo is coming at 10:00 AM today.', 'customer'), { expiresAt: appt, expireWhy: 'the appointment time passed', key: 'R1' });
-    await G.auto('welcome_appt', () => SA.sendC('9015557702', 'Your site visit is Tue Jan 12 at 9:30 AM.', 'customer'), { expiresAt: CT('2027-01-12 09:30'), expireWhy: 'the appointment time passed', key: 'A1' });
+    await G.auto('welcome_appt', () => SA.sendC('9015557702', 'Your site visit is Tue Jan 19 at 9:30 AM.', 'customer'), { expiresAt: CT('2027-01-19 09:30'), expireWhy: 'the appointment time passed', key: 'A1' });
     j = jan();
     const isRem = x => x.kind === KIND('welcome_reminder') && /9015557701/.test(String(x.to)), isAppt = x => x.kind === KIND('welcome_appt') && /9015557702/.test(String(x.to));
     const rem = j.find(isRem);
-    ok(rem && rem.meta.expiresAt === iso(appt) && /approve before Tue, Jan 12, 10:00 AM/.test(rem.title) && rem.priority === 'high', 'the 1-hour reminder card carries its deadline ("approve before Tue, Jan 12, 10:00 AM")', rem && rem.title);
-    let sw = await C.autoApproveDue({ now: CT('2027-01-12 09:45'), cfg: {} });
+    ok(rem && rem.meta.expiresAt === iso(appt) && /approve before Tue, Jan 19, 10:00 AM/.test(rem.title) && rem.priority === 'high', 'the 1-hour reminder card carries its deadline ("approve before Tue, Jan 19, 10:00 AM")', rem && rem.title);
+    let sw = await C.autoApproveDue({ now: CT('2027-01-19 09:45'), cfg: {} });
     ok(jan().find(isAppt).status === 'rejected' && jan().find(isRem).status === 'waiting', '9:45: the 9:30 appointment notice expired; the 10:00 reminder still waits', jan().map(x => [x.kind, x.status]));
-    sw = await C.autoApproveDue({ now: CT('2027-01-12 10:05'), cfg: {} });
+    sw = await C.autoApproveDue({ now: CT('2027-01-19 10:05'), cfg: {} });
     const remX = jan().find(isRem);
     ok(remX.status === 'rejected' && remX.meta.expired && /Expired — the appointment time passed/.test(remX.reason) && !SMS.length, '10:05: the reminder expired (never sent late)', { st: remX.status, reason: remX.reason });
-    T = CT('2027-01-12 10:10');
+    T = CT('2027-01-19 10:10');
     const late = await C.aqSend(rem, iso(T));
     ok(late.ok === false && late.expired && !SMS.length, 'a person approving it after the appointment: refused — "Expired … Not sent"', late);
     /* auto-queue appointment confirmations (the CRM page) in January: never "at once" after the first approved one */
     {
-      world(); T = CT('2027-01-12 08:00');
-      setKv('projects', [{ id: 'P-ap', name: 'Appt House', client: 'Ann Appt', clientEmail: 'annappt@example.com', clientPhone: '9015557801', status: 'active', pm: 'Pat Miller', type: 'residential', auto: { apptAuto: true }, createdAt: '2027-01-05T15:00:00Z' }]);
+      world(); T = CT('2027-01-19 08:00');
+      setKv('projects', [{ id: 'P-ap', name: 'Appt House', client: 'Ann Appt', clientEmail: 'annappt@example.com', clientPhone: '9015557801', status: 'active', pm: 'Pat Miller', type: 'residential', auto: { apptAuto: true }, createdAt: '2027-01-12T15:00:00Z' }]);
       await C.crmData(true);
       const AQm = require(path.join(SRC, '_lib/auto-queue.js'));
       const I = { crmData: C.crmData, findProject: C.findProject, pmOf: C.pmOf, queueApproval: C.queueApproval, kvListRead: C.kvListRead, kvListUpdate: C.kvListUpdate, aqSend: C.aqSend, AQ_KEY: C.AQ_KEY };
-      const qr = await AQm.queue({ kind: 'appt_confirm', projectId: 'P-ap', ref: 'S1_20270112930', apptAt: '2027-01-12 9:30 AM', sourceAt: iso(T), subject: 'Your site visit Tue 9:30 AM', html: '<p>See you Tue 9:30 AM</p>', title: '📅 Confirm' }, { email: 'pat@grayco-cs.com', name: 'Pat Miller' }, I);
+      const qr = await AQm.queue({ kind: 'appt_confirm', projectId: 'P-ap', ref: 'S1_20270112930', apptAt: '2027-01-19 9:30 AM', sourceAt: iso(T), subject: 'Your site visit Tue 9:30 AM', html: '<p>See you Tue 9:30 AM</p>', title: '📅 Confirm' }, { email: 'pat@grayco-cs.com', name: 'Pat Miller' }, I);
       const it = queue().find(x => x.kind === 'appt_confirm');
       ok(qr.out && qr.out.queued && !qr.out.sent && it && it.status === 'waiting' && !MAIL.length && !SMS.length, 'January: an appointment confirmation on a job set to "send appointment messages by themselves" waits on ✅ Approvals', { out: qr.out, st: it && it.status });
-      ok(it && it.meta.expiresAt === iso(CT('2027-01-12 09:30')), 'it carries the appointment time as its deadline (Tue 9:30 AM)', it && it.meta);
-      await C.autoApproveDue({ now: CT('2027-01-12 09:31'), cfg: {} });
+      ok(it && it.meta.expiresAt === iso(CT('2027-01-19 09:30')), 'it carries the appointment time as its deadline (Tue 9:30 AM)', it && it.meta);
+      await C.autoApproveDue({ now: CT('2027-01-19 09:31'), cfg: {} });
       const it2 = queue().find(x => x.kind === 'appt_confirm');
       ok(it2.status === 'rejected' && /Expired/.test(it2.reason) && !MAIL.length, '9:31: expired — never sent late', { st: it2.status, r: it2.reason });
     }

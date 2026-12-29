@@ -134,7 +134,7 @@ async function run(now){
   if (Object.keys(mark).length) await C.kvListUpdate(TB.VISITS_KEY, function(l){ let n = 0; l.forEach(function(v, i){ if (mark[v.id]) { l[i] = Object.assign({}, v, mark[v.id]); n++; } }); return n ? { list: l } : null; });
   /* selling: finished residential jobs with no plan, once per job */
   const has = {}; A.list.forEach(function(c){ if (!/^(cancelled)$/.test(s(c.status))) has[s(c.pid)] = 1; });
-  for (const p of arr(A.data.projects)) {
+  for (const p of []) {   /* patch TODOLESS: only suggested: no To-Do (job → 🛠 Maintenance, and the customer's portal, have the offer) */
     if (!p || !p.id || has[s(p.id)] || !DONE.test(s(p.status)) || !M.eligible(p, A.settings)) continue;
     if (p.importedHistory === true || p.noSend === true || p.historyOnly === true) continue;   /* patch LCLEAN-H: no maintenance-plan offer for a history job */
     const at = Date.parse(p.completedAt || p.completionDate || p.endDate || p.closedAt || p.updatedAt || ''); if (!isFinite(at) || now - at > 45 * 864e5 || at > now + 864e5) continue;

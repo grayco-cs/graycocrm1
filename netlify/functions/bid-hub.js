@@ -44,8 +44,11 @@ function cors(event){
 function J(code, body, C){ return { statusCode: code, headers: Object.assign({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, C || {}), body: JSON.stringify(body) }; }
 
 /* who: staffAuth (bid-inbox) + the profile (estimator / office) from gc_staff */
-async function whoIs(event){
-  const who = await T.staffAuth(event); if (!who.ok) return who;
+async function whoIs(event){ return whoRoles(await T.staffAuth(event)); }
+/* patch MAILOPEN: the same answer for a staff e-mail address (the personal button in a staff e-mail, _lib/mailopen.js): read fresh every time */
+async function whoOf(email){ CRMC = null; return whoRoles(await L.staffOf(low(email))); }
+async function whoRoles(who){
+  if (!who.ok) return who;
   let prof = '';
   try { const r = await L.sb('gc_staff?select=profile,role,admin_tier&email=eq.' + encodeURIComponent(who.email)); if (r.ok) { const row = arr(await r.json())[0]; prof = low(row && (s(row.profile) + ' ' + s(row.role))); who.tier = low(row && row.admin_tier); } } catch (e) {}
   who.estimator = /estimat/.test(prof + ' ' + who.role);
@@ -112,6 +115,7 @@ async function crmRanked(){ try { return await SP.crmSubs(); } catch (e) { retur
 function langOf(spUser, crmRaw){ return low((spUser && spUser.lang) || (crmRaw && (crmRaw.lang || crmRaw.language || crmRaw.preferredLang))).slice(0, 2) === 'es' || /spanish|espa/i.test(s(crmRaw && (crmRaw.language || crmRaw.lang))) ? 'es' : 'en'; }
 
 /* ── the bid jobs ── */
+function arr2(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } } return Array.isArray(v) ? v : []; }
 async function jobsList(){
   const [jobs, invites, bids, plans, qs, mq] = await Promise.all([
     SP.listRows([SP.eq('collection', 'jobs')]), SP.listRows([SP.eq('collection', 'invites')]).catch(() => []), SP.listRows([SP.eq('collection', 'bids')]).catch(() => []),
@@ -119,6 +123,9 @@ async function jobsList(){
   const mail = arr(await L.kvGet(T.KV_SUBBIDS).catch(() => [])).filter(x => !MQS().isOwnRec(x));   /* patch MAILQUOTE: GrayCo's own mail is never a bid */
   const prAll = {}, mqN = {}; mq.forEach(r => { if (r && r.job_id) mqN[r.job_id] = (mqN[r.job_id] || 0) + 1; });   /* patch BIDAUTO: every plan / info request and material quote a sub ever sent */
   const reqN = {}, reqAt = {}; (await SP.listRows([SP.eq('collection', 'planreqs')]).catch(() => [])).forEach(r => { if (r && r.job_id) prAll[r.job_id] = (prAll[r.job_id] || 0) + 1; if (SP.prOpen && SP.prOpen(r.data)) { reqN[r.job_id] = (reqN[r.job_id] || 0) + 1; const a = s(r.data && r.data.at); if (a && (!reqAt[r.job_id] || a < reqAt[r.job_id])) reqAt[r.job_id] = a; } });   /* + the oldest open one (patch BPAPPR) */   /* patch PLANREQ: 📩 open plan / info requests */
+  const askN = {}, addAsk = id => { if (id) askN[id] = (askN[id] || 0) + 1; };   /* BIDASK: every open question / request on a job, one count */
+  qs.forEach(r => { if (r && r.data && !s(r.data.answer)) addAsk(s(r.job_id || r.data.jobId)); }); Object.keys(reqN).forEach(k => { askN[k] = (askN[k] || 0) + reqN[k]; });
+  try { arr2((await SP.kvRead(['gc_office_tasks'])).gc_office_tasks).forEach(t => { if (t && !t.done && t.kind === 'bidask' && /^(message|matreq)$/.test(s(t.askKind))) addAsk(s(t.bidJobId)); }); } catch (e) {}
   const c = counts(invites, bids, mail, plans, qs);
   const AW = awardsByJob(bids, mail, await users());   /* patch AWARDSUB: each job's selected / awarded bids (staff only) */
   const ps = await SP.poSync(jobs.map(r => r.data || {}), { by: 'bidpo-sync' }).catch(() => ({ jobs: jobs.map(r => r.data || {}) }));   /* patch BIDPO: the CRM's PO on every bid job */
@@ -132,7 +139,7 @@ async function jobsList(){
     archived: GONE.test(s(j.status)) && (/^(auto|taken off)$/.test(s(j.archivedReason)) || s(j.archivedReason) === DC_WHY /* patch DELCASCADE */), archivedReason: s(j.archivedReason),   /* patch BIDPOST: 🗄 Archived (auto-added, taken off) */
     id: s(j.id), title: s(j.title), address: s(j.address), po: s(j.poNumber), status: s(j.status), draft: j.draft === true || low(j.status) === 'draft' || ad,
     visibility: j.draft === true || low(j.status) === 'draft' || ad ? 'draft' : (s(j.visibility) || 'public'), due: validDay(j.bidDueDate), dueTime: s(j.bidDueTime), trades: tradesPicked(j) ? s(j.tradesSought) : '', tradesSuggested: tradesPicked(j) ? '' : s(j.tradesSought),   /* patch PLANREQ-H */
-    invited: k.invites, bids: k.bids, plans: k.plans, openQ: k.openQ, openReq: reqN[s(j.id)] || 0, reqSince: reqAt[s(j.id)] || '', leadId: s(j.leadInbox && j.leadInbox.id), source: s(j.leadInbox && j.leadInbox.source), autoPrivate: !!j.autoPrivate, updatedAt: s(j.updatedAt),
+    invited: k.invites, bids: k.bids, plans: k.plans, openQ: k.openQ, openReq: reqN[s(j.id)] || 0, openAsk: askN[s(j.id)] || 0, reqSince: reqAt[s(j.id)] || '', leadId: s(j.leadInbox && j.leadInbox.id), source: s(j.leadInbox && j.leadInbox.source), autoPrivate: !!j.autoPrivate, updatedAt: s(j.updatedAt),
     pastDue: !!(SP.dueOver && SP.dueOver(j)), lateBids: k.late || 0,   /* patch LATEBID: past the sub due date (Central, the server's rule) → off the default Open list; ⏰ late bids */
     biddingClosed: !!j.biddingClosed, projectType: s(j.projectType), ourDue: validDay(j.ourDue), ourDueTime: s(j.ourDueTime), crmProjectId: s(j.crmProjectId), crmProjectName: s(j.crmProjectName),   /* patch BIDEST: the CRM project this job's awarded bids go into */
     crmLeadId: s(j.crmLeadId), crmEstId: s(j.crmEstId), postedBy: s(j.postedBy), postedByName: s(j.postedByName), postedAt: s(j.postedAt), pmEmail: s(j.pmEmail), pmName: s(j.pmName),   /* patch BIDPOST */
@@ -1501,8 +1508,9 @@ async function manageView(jobId, who){
     SP.listRows([SP.eq('collection', 'activity'), SP.eq('job_id', job.id)]).catch(() => []), audience(job)]);
   let paused = false; try { paused = await require('./_lib/pause').isPaused(); } catch (e) { paused = true; }
   let reqs = []; try { reqs = await SP.planReqsFor(job.id); } catch (e) { reqs = []; }   /* patch PLANREQ: 📩 the subs' plan / info requests (staff only) */
+  let asks = []; try { asks = arr2((await SP.kvRead(['gc_office_tasks'])).gc_office_tasks).filter(t => t && !t.done && t.kind === 'bidask' && /^(message|matreq)$/.test(s(t.askKind)) && s(t.bidJobId) === s(job.id)).map(t => ({ kind: s(t.askKind), id: s(t.askId), company: s(t.company), text: s(t.text), note: s(t.note).split(' · Answer:')[0], at: s(t.updatedAt || t.addedAt), pid: s(t.msgPid), msgId: s(t.msgId), to: s(t.assignee) })); } catch (e) { asks = []; }   /* BIDASK: a bidder's message / material request waiting for an answer */
   let subPlans; try { subPlans = SP.plansCount(job0, plans); } catch (e) { subPlans = undefined; }   /* patch BIDPLANS: plan files + plan links a sub can see (0 → 📐 No plans uploaded yet) */
-  return { ok: true, paused, subPlans, resort: resortCount(plans), planreqs: reqs.map(q => ({ id: s(q.id), company: s(q.company), name: s(q.name), phone: s(q.phone), email: s(q.email), trade: s(q.trade), needs: arr(q.needs).length ? q.needs : ['plans'], note: s(q.note), at: s(q.at),
+  return { ok: true, paused, asks, subPlans, resort: resortCount(plans), planreqs: reqs.map(q => ({ id: s(q.id), company: s(q.company), name: s(q.name), phone: s(q.phone), email: s(q.email), trade: s(q.trade), needs: arr(q.needs).length ? q.needs : ['plans'], note: s(q.note), at: s(q.at),
       open: SP.prOpen(q), closedHow: s(q.closedHow) || (s(q.notifiedAt) ? 'plans' : ''), closedAt: s(q.closedAt), closedBy: s(q.closedBy), reply: s(q.reply), repliedByName: s(q.repliedByName), sentNote: s(q.sentNote), notifiedAt: s(q.notifiedAt), mailHeld: !!q.mailHeld, replyMail: s(q.replyMail), to: arr(q.to).map(x => ({ name: s(x.name), roles: arr(x.roles) })) })),
     job: { id: job.id, title: s(job.title), address: s(job.address), po: s(job.poNumber), due: s(job.bidDueDate), dueTime: s(job.bidDueTime),
       visibility: job.draft === true ? 'draft' : s(job.visibility) || 'public', deleted: GONE.test(s(job.status)), trades: tradesPicked(job) ? s(job.tradesSought) : '', tradesSuggested: tradesPicked(job) ? '' : s(job.tradesSought),   /* patch PLANREQ-H */ scope: s(job.scope),
@@ -1938,7 +1946,7 @@ async function canAnswer(who, job){
   try { return (await SP.planReqContacts(job)).some(c => c.email === low(who.email)); } catch (e) { return false; }
 }
 function PAXC(){ return require('./portal-access.js')._core; }
-async function subReply(who, b){
+async function subReply(who, b, o){
   const kind = s(b.kind), id = s(b.id), text = s(b.text).slice(0, 4000), pid = s(b.pid).slice(0, 120);
   if (!text) return { code: 400, error: 'Write the answer.' };
   const me = s(who.name) || who.email;
@@ -1958,8 +1966,11 @@ async function subReply(who, b){
     const crmSub = s(job.crmProjectId) ? await SP.crmSubFor(prof) : null;
     if (crmSub) await PAXC().msgInsert(s(job.crmProjectId), 's:' + s(crmSub.id), 'gc', me, text, []);   /* both sites show the CRM sub thread */
     else await SP.saveCollection({ isAdmin: true, email: who.email, profile: { name: me } }, 'messages', [{ id: 'm_' + crypto.randomBytes(6).toString('hex'), jobId: s(m.jobId), recipientSubId: s(m.senderId),
-      senderId: 'st_' + who.email.split('@')[0].replace(/[^a-z0-9]+/g, '_').slice(0, 40), senderName: me, senderCompany: 'GrayCo Construction Services', senderRole: 'admin', body: text, at: nowIso(), readBy: [], replyTo: id }], [], {});
+      senderId: 'st_' + who.email.split('@')[0].replace(/[^a-z0-9]+/g, '_').slice(0, 40), senderName: me, senderCompany: 'GrayCo Construction Services', senderRole: 'admin', body: text, at: nowIso(), readBy: [], replyTo: id }], [], who.desk ? { desk: who.desk } : {});
+    try { await SP.bidask().replied(s(m.senderId), s(m.jobId), who.email); } catch (e) {}   /* BIDASK: its To-Do is done */
     r = { ok: true, via: crmSub ? 'crm-thread' : 'bid-site' };
+    /* patch MAILOPEN: who answered this message, for the page behind the e-mail's button (o.rid = that page's own number for this tap) */
+    try { const rid = s(o && o.rid) || 'mo_' + crypto.randomBytes(9).toString('hex'); await SP.upsertRows([{ collection: 'mailopen', id: rid, job_id: s(job.id), user_id: null, data: { id: rid, msgId: id, jobId: s(job.id), by: who.email, byName: me, text, at: nowIso() } }], who.email); } catch (e) {}
   } else if (kind === 'portal') {
     const subId = s(b.subId); if (!/^[A-Za-z0-9_.:-]{1,80}$/.test(subId) || !/^[A-Za-z0-9_.:-]{1,80}$/.test(pid)) return { code: 400, error: 'Bad request.' };
     await PAXC().msgInsert(pid, 's:' + subId, 'gc', me, text, []);
@@ -1976,12 +1987,12 @@ async function subReply(who, b){
   return r;
 }
 /* a sub's question: answer privately, or publish the answer to every bidder (its e-mail waits on approval, as before) */
-async function answer(who, b){
+async function answer(who, b, o){   /* patch MAILOPEN: o.approve = the person who sends it to every bidder may approve it, and their tap is the approval (one save, one e-mail to each) */
   const q = await SP.getRow('questions', s(b.id)); if (!q) return { code: 404, error: 'No such question.' };
   if (!(await canAnswer(who, await jobRow(q.data.jobId)))) return { code: 403, error: 'Only an admin, an estimator, the office or the job\'s PM answers bid questions.' };   /* patch BIDPOST: + the poster / PM · patch SUBFLOW: + whoever it was sent to */
   const pub = b.publish === true;
   const r = await SP.saveCollection({ isAdmin: true, email: who.email, profile: { name: s(who.name) || who.email } }, 'questions',
-    [{ id: q.data.id, answer: s(b.answer).slice(0, 8000), visibility: pub ? 'public' : 'private' }], [], {});
+    [Object.assign({ id: q.data.id, answer: s(b.answer).slice(0, 8000), visibility: pub ? 'public' : 'private' }, pub && o && o.approve === true && s(q.data.noticeStatus) !== 'sent' ? { noticeStatus: 'approve' } : {})], [], who.desk ? { desk: who.desk } : {});   /* who.desk: the office mailbox's link, already checked */
   const job = await jobRow(q.data.jobId);
   if (job) { logTo(job, who, '💬 Answered ' + s(q.data.userCompany) + '\'s question' + (pub ? ' — published to all bidders' : ' (private)')); await saveJob(job, who); }
   const now = await SP.getRow('questions', s(b.id));
@@ -2047,7 +2058,8 @@ async function bhHandler(event){
         const all = (await jobsList()).filter(j => !j.deleted && (j.autoDraft || j.autoOpenedTouched));
         return J(200, { ok: true, autoOpened: all.length, nowDrafts: all.filter(j => j.autoDraft).length, subTouched: all.filter(j => j.autoOpenedTouched).map(j => ({ id: j.id, title: j.title, po: j.po, visibility: j.visibility, touch: j.subTouch })) }, C);
       }
-      if (q.jobs) { const jl = await jobsList(); let aj = null; if (!who.canPublic) { aj = []; for (const j of jl) { if (await canAward(who, j)) aj.push(s(j.id)); } }   /* patch SUBREVIEW: the jobs a PM may award on (their own) */
+      if (q.jobs) { try { await SP.bidask().sync(); } catch (e) { console.warn('[bid-hub] asks', e.message); }   /* BIDASK: at most every 5 minutes; the open questions sit with the right person */
+        const jl = await jobsList(); let aj = null; if (!who.canPublic) { aj = []; for (const j of jl) { if (await canAward(who, j)) aj.push(s(j.id)); } }   /* patch SUBREVIEW: the jobs a PM may award on (their own) */
         return J(200, { ok: true, jobs: jl, me: { email: who.email, admin: who.admin, estimator: who.estimator, office: who.office, canInvite: who.canInvite, canInviteSubs: who.canInviteSubs, canStar: who.canStar, canPublic: who.canPublic, canAwardJobs: aj, canBlock: who.canBlock, canUnblock: who.canUnblock } }, C); }
       if (q.subbids || q.lead) {
         let jobId = s(q.subbids) || L.portalApi().jobIdFor({ id: s(q.lead) });
@@ -2066,7 +2078,7 @@ async function bhHandler(event){
       if (q.manage) { if (!who.canInvite && !(await posterRole(who, {}, await jobRow(s(q.manage)))))  return J(403, { error: 'Only an admin, an estimator or the office manages a bid job.' }, C); const r = await manageView(s(q.manage), who); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch SYS2 */
       if (q.matreqs) {   /* patch BIDSITE3 F: the subs' "Request more materials" waiting — an admin sees every one, a PM those of their jobs */
         const all = await SP.matReqsOpen();
-        return J(200, { ok: true, requests: all.filter(x => who.admin || (x.pmEmail && x.pmEmail === low(who.email))), me: { email: who.email, admin: !!who.admin } }, C);
+        return J(200, { ok: true, requests: all.filter(x => x.awarded === true && (who.admin || (x.pmEmail && x.pmEmail === low(who.email))))   /* BIDASK: a bidder who was not awarded the job is ASKING — the estimator's, in Manage → Q&A, never an approval */, me: { email: who.email, admin: !!who.admin } }, C);
       }
       if (q.pmpicks) { const r = await pmPicks(who); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch BSPMAPPR: PM picks waiting on an Owner (bid site) */
       if (q.subfavs) { const FV = require('./_lib/subfav.js'); return J(200, { ok: true, favs: await FV.list(), log: who.canStar ? await FV.log(100) : [], me: { canStar: !!who.canStar } }, C); }   /* patch SUGGESTINV: ⭐ favorites (the CRM keeps its ⭐ Preferred marks in step) */
@@ -2095,7 +2107,7 @@ async function bhHandler(event){
     else if (b.op === 'bidreview') r = await bidReview(who, b);   /* patch BIDPDF2: ✅ Include / ✖ Don't include a bid with no PDF */
     else if (b.op === 'scopeask') r = await scopeAsk(who, b);
     else if (b.op === 'scopereview') r = await scopeReview(who, b);
-    else if (b.op === 'matreq') { try { r = await SP.matReqDecide({ email: who.email, name: who.name, admin: !!who.admin }, b); } catch (e) { r = { code: e.status || 500, error: e.message }; } }   /* patch BIDSITE3 F: approve → the PO draft / decline with a note */
+    else if (b.op === 'matreq') { try { r = await SP.matReqDecide({ email: who.email, name: who.name, admin: !!who.admin, estimator: !!who.estimator }, b); } catch (e) { r = { code: e.status || 500, error: e.message }; } }   /* patch BIDSITE3 F: approve → the PO draft / decline with a note */
     else if (b.op === 'invitenow') r = who.canInviteSubs ? await inviteNow(who, b) : { code: 403, error: SAY_INV };   /* patch INVITEHOLD */
     else if (b.op === 'signuplink') r = who.canInvite ? await require('./_lib/bidinvite.js').signupLink(Object.assign({}, b, { by: who.email })) : { code: 403, error: 'Only an admin, an estimator or the office sends sign-up links.' };   /* patch BIDINVITE: 📨 Send sign-up link */
     else if (b.op === 'substar') r = who.canStar ? await subStar(who, b) : { code: 403, error: 'Only an admin, an Executive, the office, an estimator, a PM or an APM stars a favorite sub.' };   /* patch SUGGESTINV: ⭐ favorite */
@@ -2167,6 +2179,8 @@ exports._bidPrice = bidPrice; exports._test.award = exports._test.award || award
 exports._test.queuedWhy = queuedWhy; exports._test.sendOneRes = sendOneRes;   /* patch BIDPATH (tests) */
 exports._test.queueNotice = queueNotice;   /* patch PSOFFER: "Notify them" about an offer — the same ✅ Approvals e-mail path, one sub */   /* patch TRADEEDIT (tests) */
 exports._ops = { postjob, addendum, invite };   /* patch RESBIDS: a ⭐ P10 card's ✅ Post it invites its picked subs through the same op invite */   /* patch PPLOGIN: 📢 Ready to post (bid-inbox) posts through the same postjob / addendum */
+exports._mail = { whoOf, canAnswer, mayTakeoffs, subReply, answer, jobRow,
+  mayApprove: async (who, job) => !!(who.canInvite || await canAward(who, job)) };   /* patch MAILOPEN: _lib/mailopen.js answers through these */
 exports._test.mayTakeoffs = mayTakeoffs;   /* patch SUBTKVIEW (tests) */
 exports._test.linkCheck = linkCheck;   /* patch DRIVECHECK (tests) */
 exports._test.delCascade = delCascade;   /* patch DELCASCADE (tests) */

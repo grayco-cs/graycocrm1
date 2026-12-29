@@ -36,9 +36,9 @@ var NAV = [['home', '🏠 Home', 'k_home'], ['in', '⬇ Money in', 'k_in'], ['ou
   ['pnl', '💰 Profit & loss', 'k_pnl'], ['w8', '📅 Next 8 weeks', 'k_w8'], ['tools', '🧰 Tools', '']];
 var K2NAV = { k_home: 'home', k_in: 'in', k_out: 'out', k_match: 'match', k_jobs: 'jobs', k_pnl: 'pnl', k_w8: 'w8' };
 var NAV2K = {}; NAV.forEach(function(n){ if (n[2]) NAV2K[n[0]] = n[2]; });
-var MOKSUB = { q: 1, done: 1, rules: 1, pnl: 1 };
+var MOKSUB = { q: 1, done: 1, wrong: 1, rules: 1, pnl: 1 };
 /* the filters inside Match: [key, label, needs] */
-var SUBS = [['q', 'Questions', 'mok'], ['done', 'Filed by the CRM', 'mok'], ['auto', 'Upload review (auto-matched)', 'as'], ['old', 'Upload rows (old list)', 'as'],
+var SUBS = [['q', 'Questions', 'mok'], ['done', 'Filed by the CRM', 'mok'], ['wrong', 'Wrong job?', 'mok'], ['auto', 'Upload review (auto-matched)', 'as'], ['old', 'Upload rows (old list)', 'as'],
   ['classic', 'Duplicates & approvals', ''], ['rules', 'Rules', 'mok'], ['pnl', 'P&L check', 'mok']];
 /* Tools: [section, [[label, data-acu-do, title]…]] — each shows only when what it opens is there for this person */
 var TOOLS = [

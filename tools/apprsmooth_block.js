@@ -105,7 +105,7 @@ function compact(c){
     var t = txt(d);
     if (!who && /^Needs (an admin|PM)/.test(t)) { who = d; d.classList.add('gc-as-who'); return; }
     if (!say && /f1f5f9|241, 245, 249/.test(d.getAttribute('style') || '')) { say = d; return; }
-    if (/^Last try:|^✏️/.test(t)) d.classList.add('gc-as-keep');
+    if (/^Last try:|^✏️/.test(t) || (x.kind === 'dup_review' && /^For the office/.test(t))) d.classList.add('gc-as-keep');   /* patch TODOOPEN: a duplicate card names both jobs */
   });
   var kindL = sub ? txt(sub).split(' · ')[0] : s(x.kind).replace(/_/g, ' ');
   /* badges: one line */
@@ -194,7 +194,7 @@ function settle(){
     /* the approval center redraws its whole card when the count changes (after every decision): that wiped the customer e-mails,
        and patch AP2 put them back up to a second later — the list vanished and came back. The same list goes back at once, where
        it was (AP2 then updates it in place, as for any change) */
-    if (!sec && KEEP.sec && KEEP.page === p && !KEEP.sec.isConnected) {
+    if (!sec && KEEP.sec && KEEP.page === p && !KEEP.sec.isConnected && !p.__aps /* patch MKTEITHER: the page in sections has every card itself; an old plain list put back here never changed again */) {
       var ref = KEEP.afterPill ? card.querySelector(':scope > [data-gc-appr-total]') : null;
       ref = ref ? ref.nextSibling : (card.children[2] || null);
       card.insertBefore(KEEP.sec, ref); sec = KEEP.sec; S.kept++;

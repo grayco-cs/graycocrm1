@@ -42,8 +42,10 @@ ok('…with the four quick reasons', m && ['Bid it or pass on it', 'Call the cus
 ok('…and "Reassign to…" is the existing picker\'s people list', m && m.re && m.people.length >= 2, m && m.people);
 await mclick(Adm.page(), '#gcl-asgpick [data-gcn-r="Bid it or pass on it"]'); await sleep(300);
 await shot(Adm, '1_nudge_menu_leads.png');
+const there = await Adm.ev(() => !!document.querySelector('#gcl-asgpick [data-gcn-go]'));   /* the menu is still open just before Send (a repaint of the list can close it) */
 await mclick(Adm.page(), '#gcl-asgpick [data-gcn-go]'); await sleep(2500);
 let T = tasks();
+if (!T.length) console.log('  not sent: menu open before Send ' + there + ', on this computer ' + await Adm.ev(() => (localStorage.getItem('gc_office_tasks') || '').length));
 ok('sent: ONE To-Do for Gary in the cloud (gc_office_tasks), kind nudge, from Wesley', T.length === 1 && T[0].kind === 'nudge' && T[0].assignees[0] === GZ && T[0].addedBy === 'Wesley Johnson' && /Bid it or pass on it — Zedd Kitchen Remodel/.test(T[0].label) && T[0].due === new Date().toLocaleDateString('en-CA'), T.map(t => [t.id, t.label, t.assignees, t.due]));
 ok('the picker closed', !(await Adm.ev(() => !!document.getElementById('gcl-asgpick'))));
 await sleep(1500);
@@ -80,7 +82,7 @@ ok('the admin sees "➕ To-Do for someone"', await Adm.ev(() => !!document.query
 const G = await computer('gary', { build });
 await signIn(G, GZ, 12000); await leadsReady(G); await sleep(4000);
 await G.ev(() => window._setView('todo')); await sleep(5000);
-let gt = await G.ev(() => { const rows = [...document.querySelectorAll('.td2-row[data-k]')].filter(r => /Zedd Kitchen Remodel/.test(r.textContent)); return rows.map(r => ({ t: r.innerText.replace(/\s+/g, ' '), act: (r.querySelector('.td2-act') || {}).textContent || '' })); });
+let gt = await G.ev(() => { const rows = [...document.querySelectorAll('.td2-row[data-k]')].filter(r => /Zedd Kitchen Remodel/.test(r.textContent)); return rows.map(r => ({ t: r.innerText.replace(/\s+/g, ' '), act: (((r.querySelector('.td2-act') || {}).dataset || {}).l || (r.querySelector('.td2-act') || {}).textContent) || '' })); });
 ok('Gary\'s To-Do has the nudge: "Call the customer — Zedd Kitchen Remodel", from Wesley, 2 reminders, Open lead', gt.length === 1 && /Call the customer — Zedd Kitchen Remodel/.test(gt[0].t) && /from Wesley/.test(gt[0].t) && /2 reminders/.test(gt[0].t) && gt[0].act === 'Open lead', gt);
 let card = await G.ev(() => { const c = document.getElementById('gcn-card'); return c ? c.innerText.replace(/\s+/g, ' ') : ''; });
 ok('…and the in-app notice: "📌 Follow-up from Wesley (×2)"', /Follow-up from Wesley \(×2\)/.test(card) && /Zedd Kitchen Remodel/.test(card), card);
@@ -127,8 +129,9 @@ ok('the office\'s "Given by me": open, to Gary', /Order the Zedd tile samples/.t
 /* Gary gets it (his next pull), checks it off */
 await G.page().reload(); await sleep(3000); await leadsReady(G); await sleep(4000);
 await G.ev(() => window._setView('todo')); await sleep(5000);
-gt = await G.ev(() => [...document.querySelectorAll('.td2-row[data-k]')].filter(r => /Order the Zedd tile samples/.test(r.textContent)).map(r => ({ k: r.getAttribute('data-k'), t: r.innerText.replace(/\s+/g, ' '), act: (r.querySelector('.td2-act') || {}).textContent || '' })));
+gt = await G.ev(() => [...document.querySelectorAll('.td2-row[data-k]')].filter(r => /Order the Zedd tile samples/.test(r.textContent)).map(r => ({ k: r.getAttribute('data-k'), t: r.innerText.replace(/\s+/g, ' '), act: (((r.querySelector('.td2-act') || {}).dataset || {}).l || (r.querySelector('.td2-act') || {}).textContent) || '' })));
 ok('Gary\'s To-Do: "Order the Zedd tile samples" from the office, on the job, Open job', gt.length === 1 && /from (GrayCo|Office)/.test(gt[0].t) && gt[0].act === 'Open job', gt);
+ok('…it is its own row in the open Today list (not hidden inside the job\'s row): what, from whom, a circle to check it off', await G.ev(() => { const r = [...document.querySelectorAll('.td2-row[data-k]')].find(x => /Order the Zedd tile samples/.test(x.textContent)); return !!r && !r.closest('.td2-kids') && !r.classList.contains('td2-grp') && !r.closest('.td2-sec.col') && !!r.querySelector('.td2-ck') && r.getClientRects().length > 0; }));
 card = await G.ev(() => { const c = document.getElementById('gcn-card'); return c ? c.innerText.replace(/\s+/g, ' ') : ''; });
 ok('…the notice: "📋 New To-Do from" the office', /New To-Do from (GrayCo|Office)/.test(card), card);
 if (gt[0]) { await mclick(G.page(), `.td2-row[data-k="${gt[0].k}"] .td2-ck`); await sleep(3500); }

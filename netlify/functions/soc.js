@@ -128,6 +128,31 @@ async function ideasView(who, admin, month){
   return { ok: true, results: results, scorecard: sc, soldValues: st.soldValues };
 }
 /* patch MKTPHOTOS: the job photos (looking, and adding his own). The only calls an employee whose position is Marketing Manager gets too. */
+/* patch MKTEITHER: the posts that wait, for an employee whose position is Marketing Manager (posts only: never a campaign, an ad or a payout),
+   and the pictures + settings of a post card for the office and admins too */
+const POST_OPS = { mm_approvals: 1, mm_approve: 1, post_pics: 1, post_cards: 1 };
+const PO = require('./_lib/mktpost.js');
+async function approvalsFor(onlyPosts){
+  let q = ((await core().kvListRead('gc_approval_queue')) || {}).list || [];
+  if (q.some(PO.old)) { try { await PO.freshen(); q = ((await core().kvListRead('gc_approval_queue')) || {}).list || q; } catch (e) {} }   /* patch POSTCARDS: an older card is made new before it is shown */
+  return q.filter(function(x){ return x && (MKT_APPR[x.kind] || PO.isPost(x)) && (!onlyPosts || PO.isPost(x)) && (x.status === 'waiting' || Date.parse(x.updatedAt || 0) > Date.now() - 14 * 864e5); }).slice(-80)
+    .map(function(x){ const post = PO.isPost(x), v = post && x.meta && x.meta.view, a = (x.approvals || []).slice(-1)[0] || {};
+      return { id: x.id, kind: x.kind, title: mmTitle(x), to: x.kind === 'mkt_giveaway' ? 'the winner' : x.to, subject: x.kind === 'mkt_campaign' || x.kind === 'mkt_giveaway' ? '' : x.subject, html: HTML_OK[x.kind] || PO.isPost(x) ? x.html : '', status: x.status, mine: post || x.mmOk === true, flags: x.flags || [], createdAt: x.createdAt, decidedBy: a.role || (x.status === 'rejected' && x.rejectedBy ? 'person' : ''),
+        post: post, view: v || null, warn: (v && v.warn) || [], done: post ? x.post || null : undefined, why: post && x.kind === 'mkt_postretry' ? String((x.meta || {}).why || '') : '', unsure: !!(post && x.meta && x.meta.unsure), who: post ? (x.status === 'rejected' ? x.rejectedBy : a.by) || '' : '', at: post ? (x.status === 'rejected' ? x.rejectedAt : a.at) || '' : '', reason: post && x.status === 'rejected' ? x.reason || '' : '' }; });
+}
+/* the post's own words are public words: the redaction (phone / house numbers) must not change what he reads and edits */
+function redactPosts(items){ return MM.redact(items).map(function(x, i){ if (items[i].post) { x.view = items[i].view; x.done = items[i].done; } return x; }); }
+async function postOps(op, body, who, headers, onlyPosts){
+  if (op === 'post_pics') return reply(200, headers, (await require('./_lib/postcal.js').pics({ q: body.q, skip: body.skip, all: true })).out);
+  if (op === 'post_cards') { let n = 0; try { n = await PO.freshen(); } catch (e) { return reply(503, headers, { ok: false, error: 'The posts did not load. Try again.' }); } return reply(200, headers, { ok: true, n: n }); }   /* patch POSTCARDS: the page saw an older card */
+  if (op === 'mm_approvals') return reply(200, headers, { ok: true, items: redactPosts(await approvalsFor(onlyPosts)) });
+  const d = String(body.decision || ''); if (['approve', 'reject', 'editpost', 'retrypost', 'approveone', 'leaveout', 'putback'].indexOf(d) < 0) return reply(400, headers, { ok: false, error: 'approve or reject' });
+  if (onlyPosts) { const q = ((await core().kvListRead('gc_approval_queue')) || {}).list || [], x = q.find(function(y){ return y && String(y.id) === String(body.id || ''); }); if (!x || !PO.isPost(x)) return reply(403, headers, { ok: false, error: 'This one needs an admin.' }); }
+  const SEE = require('./_lib/apprsee.js'), V = await SEE.viewer(who, await core().crmData(false).catch(function(){ return {}; }));   /* patch APPRSAFE */
+  const a = await core().approvalAction({ op: d, id: String(body.id || ''), reason: String(body.reason || '').slice(0, 400), device: body.device, postId: body.postId, net: body.net, text: body.text, photoRef: body.photoRef, seen: body.seen }, who, V), o = MM.redact(SEE.answer(a.out, V));
+  if (a.out && a.out.item && PO.isPost(a.out.item) && o.item) { o.item.meta = Object.assign({}, o.item.meta || {}, { view: (a.out.item.meta || {}).view }); }
+  return reply(a.status, headers, o);
+}
 const PHOTO_OPS = { mm_photos: 1, mm_files: 1, mm_jobsfull: 1, mm_addphoto: 1 };
 async function mmPhotoOps(op, body, who, headers){
   const PH = require('./_lib/mmphotos.js');
@@ -160,7 +185,7 @@ async function mmOps(op, body, who, headers){
     return R(w.ok ? 200 : 503, { ok: w.ok, changed: (w.changed || []).length });
   }
   /* the jobs as a marketing projection, the photos he may use, and one picture link at a time */
-  if (op === 'mm_jobs') { const data = await M.crmData(['projects', 'gc_photos']), doc = await M.readDoc(); return reply(200, headers, { ok: true, jobs: MM.jobs(data, doc), photos: MM.photos(data, doc) }); }   /* built safe: no customer, no money, no house number */
+  if (op === 'mm_jobs') { const data = await M.crmData(['projects', 'gc_photos', 'gc_deleted_projects']), doc = await M.readDoc(); return reply(200, headers, { ok: true, jobs: MM.jobs(data, doc), photos: MM.photos(data, doc) }); }   /* built safe: no customer, no money, no house number */
   if (PHOTO_OPS[op]) return await mmPhotoOps(op, body, who, headers);   /* patch MKTPHOTOS: every photo of every job, as an admin has them in GrayCo Photos (+ MMJOBS, MKTACTIVE) */
   if (op === 'mm_team') { const data = await M.crmData(['projects', 'schedule', 'gc_deleted_projects']); const f = String(body.from || '').slice(0, 10), t2 = String(body.to || '').slice(0, 10); return reply(200, headers, { ok: true, items: MM.teamSchedule(data, f, t2) }); }   /* MMJOBS */
   if (op === 'ba_picks') return reply(200, headers, Object.assign({ ok: true }, await require('./_lib/bapicks.js').load({ M: M })));   /* patch BAPICKS: built safe — city + job tail, no customer, address or money */
@@ -192,7 +217,7 @@ async function mmOps(op, body, who, headers){
     const drafts = M._recs(doc, 'posts').filter(function(p){ return (p.status === 'draft' && !p.daily) || p.status === 'rejected'; }).length;   /* patch POSTCAL: the ready daily posts are not a to-do */
     const q = ((await core().kvListRead('gc_approval_queue')) || {}).list || [];
     return R(200, { ok: true, tasks: MM.myTasks(cur && cur.list, who.email, who.marketing === true), plan: { posts: posts.map(function(p){ return { id: p.id, title: p.title, when: p.scheduleAt, status: p.status }; }), drafts: drafts,
-      approvals: q.filter(function(x){ return x && x.status === 'waiting' && x.mmOk === true; }).length, week: M._recs(doc, 'socweeks').filter(function(w){ return w.status === 'draft' || w.status === 'rejected'; }).map(function(w){ return w.id; }) } });
+      approvals: q.filter(function(x){ return x && x.status === 'waiting' && (x.mmOk === true || PO.isPost(x)); }).length, week: M._recs(doc, 'socweeks').filter(function(w){ return w.status === 'draft' || w.status === 'rejected'; }).map(function(w){ return w.id; }) } });
   }
   if (op === 'mm_task') {
     const id = String(body.id || ''), email = who.email, at = new Date().toISOString();
@@ -207,14 +232,8 @@ async function mmOps(op, body, who, headers){
     return R(r.ok && r.result ? 200 : 403, { ok: !!(r.ok && r.result), id: r.result });
   }
   /* the marketing approvals: the list (what he may decide is marked), approve / reject what carries mmOk, queue his drafts */
-  if (op === 'mm_approvals') {
-    const q = ((await core().kvListRead('gc_approval_queue')) || {}).list || [];
-    const items = q.filter(function(x){ return x && MKT_APPR[x.kind] && (x.status === 'waiting' || Date.parse(x.updatedAt || 0) > Date.now() - 14 * 864e5); }).slice(-80)
-      .map(function(x){ return { id: x.id, kind: x.kind, title: mmTitle(x), to: x.kind === 'mkt_giveaway' ? 'the winner' : x.to, subject: x.kind === 'mkt_campaign' || x.kind === 'mkt_giveaway' ? '' : x.subject, html: HTML_OK[x.kind] ? x.html : '', status: x.status, mine: x.mmOk === true, flags: x.flags || [], createdAt: x.createdAt, decidedBy: (x.approvals || []).slice(-1).map(function(a){ return a.role; })[0] || '' }; });
-    return R(200, { ok: true, items: items });
-  }
+  if (POST_OPS[op]) return await postOps(op, body, who, headers, false);   /* patch MKTEITHER */
   if (op === 'ideas') return R(200, await ideasView(who, false));   /* 💡 Ideas & experiments: results + the monthly scorecard */
-  if (op === 'mm_approve') { const d = String(body.decision || ''); if (['approve', 'reject'].indexOf(d) < 0) return R(400, { ok: false, error: 'approve or reject' }); const SEE = require('./_lib/apprsee.js'), V = await SEE.viewer(who, await core().crmData(false).catch(function(){ return {}; })), a = await core().approvalAction({ op: d, id: String(body.id || ''), reason: String(body.reason || '').slice(0, 400) }, who, V); return R(a.status, SEE.answer(a.out, V)); }   /* patch APPRSAFE */
   if (op === 'mm_upload') {   /* a picture / short video from a content session or a post: stored like the CRM stores files (fingerprint name), marked in the marketing document */
     const m = /^data:((?:image|video)\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/i.exec(String(body.dataUrl || ''));
     if (!m) return R(400, { ok: false, error: 'A picture or a video, please.' });
@@ -269,6 +288,7 @@ exports.handler = async function(event){
   let data = {}; try { data = await M.crmData(['users']); } catch (e) {}
   const role = M.roleOf(who, data), admin = role === 'admin', office = admin || role === 'office';
   if (PHOTO_OPS[op] && !who.marketing && !office && await MM.isPosition(who, data.users)) { try { return await mmPhotoOps(op, body, who, headers); } catch (e) { return reply(500, headers, { ok: false, error: 'Marketing hit a problem: ' + String(e && e.message || e).slice(0, 160) }); } }   /* patch MKTPHOTOS: an employee whose position is Marketing Manager */
+  if (POST_OPS[op] && !who.marketing && ((op === 'post_pics' || op === 'post_cards') && office || await MM.isPosition(who, data.users))) { try { return await postOps(op, body, who, headers, true); } catch (e) { return reply(500, headers, { ok: false, error: 'Marketing hit a problem: ' + String(e && e.message || e).slice(0, 160) }); } }   /* patch MKTEITHER */
   if (who.marketing) { try { return await mmOps(op, body, who, headers); } catch (e) { return reply(500, headers, { ok: false, error: 'Marketing hit a problem: ' + String(e && e.message || e).slice(0, 160) }); } }   /* patch MM */
   try {
     if (op === 'mm_settings') {   /* patch MM: the admin settings of the Marketing Manager profile (gc_kv gc_mkt_admin) */

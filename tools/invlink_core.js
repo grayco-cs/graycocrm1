@@ -164,7 +164,14 @@ function match(inv, projects, opts){
   }
   return { level: level, top: top || null, pid: top && level === 'sure' ? top.pid : '', conf: top ? Math.max(0, Math.min(100, top.score)) : 0, list: out.slice(0, 6) };
 }
-function sureJob(inv, projects, opts){ var m = match(inv, projects, opts); return m.level === 'sure' ? m.top.p : null; }
+/* QBJOB (owner 12/28): never a job its text contradicts (another street, place, town or claim), never a pipeline job; a claim number, an address of
+   exactly one job or the job picked on the line is sure by itself */
+function sureJob(inv, projects, opts){
+  var m = match(inv, projects, opts), p = m.level === 'sure' ? m.top.p : null, PL = typeof W !== 'undefined' && W && W._gcBillMatch && W._gcBillMatch.place; if (!PL) return p;
+  if (p && PL.blocked(inv, p, projects)) p = null;
+  if (!p) { var f = PL.find(inv, projects); if (f.certain) p = arr(projects).filter(function(x){ return s(x.id) === f.pid && liveJob(x) && !(opts && opts.isDeleted && opts.isDeleted(x.id)); })[0] || null; }
+  return p;
+}
 
 /* ── who placed the current link ── */
 function placedOK(v){ return !v.autoLinked && !/customer's only job/i.test(s(v.linkedBy)); }   /* a QuickBooks invoice whose job did not come from a guess */

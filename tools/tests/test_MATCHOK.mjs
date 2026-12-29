@@ -78,7 +78,7 @@ ok(/✅ Match & approve/.test(btn.t) && !btn.bar.some(t => /^Needs a match/.test
 const t0 = await A.ev(() => { const a = performance.now(); document.getElementById('mok-btn').click(); return performance.now() - a; });
 await H.waitFor(A, () => !!document.querySelector('#mok .mok-tabs'), null, 10000);
 const scr = await A.ev(() => ({ tabs: [...document.querySelectorAll('#mok [data-mok-tab]')].filter(b => b.classList.contains('mok-tab')).map(b => b.textContent.trim().replace(/\s+\d+$/, '')), body: getComputedStyle(document.getElementById('gck-body') || document.body).display, cards: document.querySelectorAll('#mok [data-mok-q]').length, dark: [...document.querySelectorAll('#mok *')].some(e => /rgb\(0, 0, 128\)|rgb\(30, 58, 138\)|rgb\(23, 37, 84\)/.test(getComputedStyle(e).backgroundColor)) }));
-ok(JSON.stringify(scr.tabs) === JSON.stringify(['Questions', 'Done by the CRM', 'Rules', 'P&L check']) && scr.cards >= 5, 'O2 the screen opens on tabs (not a pop-up): Questions · Done by the CRM · Rules · P&L check', scr);
+ok(JSON.stringify(scr.tabs) === JSON.stringify(['Questions', 'Done by the CRM', 'Wrong job?', 'Rules', 'P&L check']) && scr.cards >= 5, 'O2 the screen opens on tabs (not a pop-up): Questions · Done by the CRM · Wrong job? · Rules · P&L check', scr);
 ok(t0 < 1000, 'O3 opening it with ~500 jobs and 3,000 costs takes under 1 second (' + Math.round(t0) + ' ms)', t0);
 const tSwitch = await A.ev(() => { const r = {}; ['pnl', 'done', 'rules', 'q'].forEach(k => { const a = performance.now(); document.querySelector('#mok .mok-tab[data-mok-tab="' + k + '"]').click(); r[k] = Math.round(performance.now() - a); }); return r; });
 ok(Object.values(tSwitch).every(v => v < 1000), 'O4 every tab draws in under 1 second', tSwitch);

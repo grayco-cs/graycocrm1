@@ -6,7 +6,7 @@ const require = createRequire(import.meta.url), build = path.resolve(process.arg
 const H = await import(pathToFileURL(process.env.GC_HARNESS || process.cwd() + '/tools/tests/lib/wN/harness_demo.mjs').href), HP = require(path.join(build, 'netlify/functions/_lib/holpost.js'));
 let pass = 0, fail = 0; const ok = (c, m, i) => { if (c) { pass++; console.log('  ok   ' + m); } else { fail++; console.log('  FAIL ' + m + (i !== undefined ? '  ' + JSON.stringify(i).slice(0, 500) : '')); } };
 const by = re => Object.keys(H.ACCOUNTS).find(e => re.test(H.ACCOUNTS[e].role + ' ' + (H.ACCOUNTS[e].title || ''))), ADMIN = by(/^admin/i), OFFICE = by(/office/i);
-const x = HP.due(Date.parse('2026-12-23T16:00:00Z'), 10)[0], now = new Date().toISOString(), IMG = 'https://crm.grayco-cs.com/img/holiday/christmas.jpg';
+const YR = Date.now() < Date.parse('2026-12-25T15:00:00Z') ? 2026 : 2027, x = HP.due(Date.parse(YR + '-12-23T16:00:00Z'), 10)[0] /* a day that is still to come */, DAY = new Date(x.at).toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'short', day: 'numeric' }), now = new Date().toISOString(), IMG = 'https://crm.grayco-cs.com/img/holiday/christmas.jpg';
 function seed(){
   H.resetCloud(); H.cset('users', [ADMIN, OFFICE].filter(Boolean).map((e, i) => ({ id: 'u' + i, name: H.ACCOUNTS[e].name, email: e, role: i ? 'Office Manager' : 'Admin', payType: i ? 'salary' : 'owner', active: true }))); H.cset('projects', [{ id: 'P1', name: 'Demo Job', client: 'Sample Customer', status: 'Active' }]);
   H.cset('gc_approval_queue', [{ id: 'appr_mkt_hol_2026_christmas_1', kind: 'social_post', title: '📣 Christmas post · Fri 12/25 9:00 AM CT', jobId: '', jobName: '', to: 'Facebook · Instagram · Google Business', subject: 'Christmas', officeOk: true, channel: 'email', attachments: [],
@@ -29,8 +29,8 @@ for (const [who, em] of [['admin', ADMIN], ['office', OFFICE]]) {
   const seen = () => c.ev(() => { const i = [...document.querySelectorAll('img')].find(e => /holiday\/christmas/.test(e.src) && e.naturalWidth > 0 && e.getBoundingClientRect().width > 60); return { pic: !!i, words: /Merry Christmas from all of us/.test(document.body.innerText) || [...document.querySelectorAll('iframe')].some(f => /Merry Christmas from all of us/.test(f.srcdoc || (f.contentDocument && f.contentDocument.body.innerText) || '')) }; });
   let v = await seen(); console.log('  on the card without opening it', JSON.stringify(v));
   ok(v.pic && v.words, who + ': the picture and the words are right on the card', v);
-  t = await c.ev(() => (document.querySelector('._ap2Card') || document.body).innerText); ok(/Approve posts it Fri, Dec 25/.test(t) && !/sends it now|e-mail/i.test(t), who + ': it says when it posts, not that something is sent', t);
-  await c.page().locator('._ap2Card ._ap2Yes').filter({ visible: true }).first().click({ timeout: 8000 }).catch(e => console.log('  click: ' + String(e.message).slice(0, 200)));
+  t = await c.ev(() => (document.querySelector('.gcpc') || document.body).innerText); ok(t.includes('Posts ' + DAY + ' at 9 AM') && /Approve, posts Dec 25 at 9 AM/.test(t) /* patch MKTEITHER */ && !/sends it now|e-mail/i.test(t), who + ': it says when it posts, not that something is sent', t);
+  await c.page().locator('.gcpc .gcpc-y').filter({ visible: true }).first().click({ timeout: 8000 }).catch(e => console.log('  click: ' + String(e.message).slice(0, 200)));
   for (let i = 0; i < 40 && !DID.includes('approve'); i++) await H.sleep(500);
   if (SHOTS) await c.page().screenshot({ path: path.join(SHOTS, 'hol_' + who + '_after.png') }).catch(() => {});
   await c.ctx.close().catch(() => {});

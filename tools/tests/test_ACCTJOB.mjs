@@ -85,7 +85,7 @@ H.cset('users', [{ id: 'u1', name: 'Demo Owner', email: ADMIN, role: 'Admin', pa
 H.cset('projects', [ACCT0,
   { id: 'P_RIDGE', name: 'Ridgeway Roof', client: 'Carla Ridgeway', address: '418 Demo Cove, Demo City, TN', type: 'Residential Reno', status: 'active', pm: 'Demo PM', autoPO: 'R505', createdAt: ago(30), createdBy: 'Office Demo', commissionSource: 'company', leadSourceV: 2 }]);
 H.cset('invs', [{ id: 'INV_OLD', pid: 'P_ACCT', type: 'client', invNum: '1100', client: ACCT0.client, amt: 1500, date: ago(20).slice(0, 10), status: 'sent', sentDate: ago(20).slice(0, 10), desc: 'Clubhouse paint' }]);
-H.cset('expenses', [{ id: 'EXP1', pid: 'P_ACCT', vendor: 'Demo Supply Co', amt: 42.5, date: ago(1).slice(0, 10), desc: 'faucet cartridge', category: 'Materials' }]);
+H.cset('expenses', [{ id: 'EXP1', pid: 'P_ACCT', vendor: 'Demo Supply Co', amt: 42.5, date: ago(1).slice(0, 10), desc: 'faucet cartridge', category: 'Materials', status: 'approved', approved: true }]);
 H.cset('leads', []); H.cset('projectDocs', []); H.cset('schedule', []);
 
 const A = await H.computer('office', { build: BUILD });

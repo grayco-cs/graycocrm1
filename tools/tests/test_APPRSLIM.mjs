@@ -62,7 +62,7 @@ ok(['portal_publish', 'thank_you', 'invoice', 'contract', 'proposal_send', 'sign
 const g = SL.groupByType(o.only.concat(o.shared));
 ok(g.length >= 3 && g.every(x => x.rows.length) && g.map(x => x.type).join() === SL.TYPES.map(t => t[0]).filter(t => g.some(x => x.type === t)).join(), 'grouped by type in the fixed order, empty groups hidden', g.map(x => [x.label, x.rows.length]));
 const money = SL.groupByType([c('pay:a', '', 'Payroll', '', 5 * 36e5), c('inv:b', 'invoice_signoff', 'x', 'J1', 1 * 36e5), c('nt:c', 'notice', 'Heads up', '', 1)]);
-ok(money[0].type === 'money' && money[0].rows[0].key === 'inv:b' && money.some(x => x.type === 'notices'), 'newest first inside a group; phone notices get their own "Notices" group', money.map(x => [x.type, x.rows.map(r => r.key)]));
+ok(money.map(x => x.type + ':' + x.rows[0].key).join() === 'invoices:inv:b,payroll:pay:a,notices:nt:c' && money.some(x => x.type === 'notices'), 'an invoice and a payroll run each in their own group (owner 12/29: sections by what type of approval); phone notices get their own "Notices" group', money.map(x => [x.type, x.rows.map(r => r.key)]));
 ok(SL.PROPOSED_AUTO.length >= 8 && SL.PROPOSED_AUTO.every(([k]) => !SL.autoAllowed(k, {}) && !SL.autoAllowed(k, { rules: {} })), 'every proposed auto-approve kind is OFF by default');
 ok(SL.autoAllowed('drive_public', { rules: { drive_public: { on: true } } }) && !SL.autoAllowed('drive_public', { paused: true, rules: { drive_public: { on: true } } }), 'an admin switch turns one on (and the pause holds it)');
 ok(['payroll', 'invoice', 'customer_welcome', 'sub_award', 'store_price', 'refund', 'staff_access', 'progress_update'].every(k => !SL.autoAllowed(k, { rules: { [k]: { on: true } } })), 'never auto: payroll, invoices, welcome texts, awards, prices, refunds, access, customer messages');
@@ -126,7 +126,7 @@ const h = W._gcApprSlim.tabHtml({ kind: 'admin' }, rows, list, Date.now(), r => 
 const iO = h.indexOf('data-slim-sec="only"'), iS = h.indexOf('data-slim-sec="shared"');
 ok(iO > 0 && iS > iO, 'the tab: "Only you" first, "Shared" second', h.slice(0, 200));
 const onlyH = h.slice(iO, iS), sharedH = h.slice(iS);
-ok(/Payments &amp; money <b>1<\/b>/.test(onlyH) && /Bills &amp; receipts <b>1<\/b>/.test(onlyH) && /data-k="td:pay:R1"/.test(onlyH) && /data-k="sub:S3"/.test(onlyH), 'Only you: a group per type with its count (payroll under Payments & money, the bill under Bills & receipts)', onlyH.replace(/<style[\s\S]*?<\/style>/, '').slice(0, 700));
+ok(/Payroll <b>1<\/b>/.test(onlyH) && /Bills to pay <b>1<\/b>/.test(onlyH) && /data-k="td:pay:R1"/.test(onlyH) && /data-k="sub:S3"/.test(onlyH), 'Only you: a group per type with its count (payroll under Payroll, the bill under Bills to pay: owner 12/29)', onlyH.replace(/<style[\s\S]*?<\/style>/, '').slice(0, 700));
 W._gcApprSlim.openGroup('sh:over', true);
 const h2 = W._gcApprSlim.tabHtml({ kind: 'admin' }, rows, list, Date.now(), r => '<div class="apx-r" data-k="' + r.key + '">' + r.title + '</div>', 25);
 ok(!/data-k="exp:E1"/.test(sharedH) && /data-k="exp:E1"/.test(h2.slice(h2.indexOf('data-slim-sec="shared"'))), 'the overdue line is closed (no hidden cards); opened, it shows its card', h2.slice(h2.indexOf('sh:over'), h2.indexOf('sh:over') + 400));

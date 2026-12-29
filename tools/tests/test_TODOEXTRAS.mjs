@@ -37,7 +37,7 @@ try {
   ok('2 To-Do page has the choice link', await c.ev(() => !!document.querySelector('.td2 [data-te-open]')));
   if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await c.page().screenshot({ path: path.join(SHOTS, 'pm-todo.png') }); }
   await tap(c, '.td2 [data-te-open]'); await panel(c, 'pm-panel.png');
-  let b = await boxes(c); ok('3 panel: six kinds, all off; no "for everyone" button for a PM', b.length === 6 && b.every(x => !x) && !(await c.ev(() => !!document.querySelector('#gc-myauto [data-te="all"]'))), b);
+  let b = await boxes(c); ok('3 panel: eight kinds, all off; no "for everyone" button for a PM', b.length === 8 && b.every(x => !x) && !(await c.ev(() => !!document.querySelector('#gc-myauto [data-te="all"]'))), b);
   await tap(c, '#gc-myauto [data-te="mine"]'); b = await boxes(c); ok('4 "Turn all on for me" ticks them all', b.every(x => x), b);
   await tap(c, '#gc-myauto [data-ma="ok"]'); await H.waitFor(c, () => !document.getElementById('gc-myauto'), null, 12000); await H.sleep(800);
   v = await look(c); ok('5 PM: the progress and training reminders show', v.extras.includes('progress') && v.extras.includes('training') && v.mine, v);
@@ -45,7 +45,7 @@ try {
   v = await look(a); ok('6 admin: still none', !v.extras.length, v);
   await panel(a, 'admin-panel.png'); await tap(a, '#gc-myauto [data-te="all"]'); await H.waitFor(a, () => window._gcAutoOn('todo_extras') === true, null, 10000); await H.sleep(600);
   const m = await a.ev(() => ({ msg: document.querySelector('[data-te-msg]').textContent, on: window._gcTodoExtras.on('scope'), b: document.querySelector('[data-te="all"]').textContent })); b = await boxes(a);
-  ok('7 one button turns all on for everyone', ROW.todo_extras === true && m.on && /On for everyone/.test(m.msg) && /off/.test(m.b) && b.every(x => x), { m, b });
+  ok('7 one button turns all on for everyone', ROW.todo_extras === true && m.on && /On for everyone/.test(m.msg) && /off/.test(m.b) && b.slice(0, 6).every(x => x) && !b[6] && !b[7], { m, b });
   const k = await a.ev(() => window._gcTodoExtras.filter([{ key: 'om:1', src: 'om', title: 'No scope written: X' }, { key: 'om:2', src: 'om', title: 'Estimate expiring: X' }, { key: 'om:3', src: 'om', title: 'Follow up on bid: X' }, { key: 'om:4', src: 'om', title: 'Weekly backup pending' }]).length); ok('8 every kind shows when on', k === 4, k);
   /* the PM turns one off: own choice beats the company */
   await c.ev(() => window._gcAutomations.load()); await panel(c); await c.ev(() => document.querySelector('#gc-myauto [data-te-kind="progress"]').click()); await tap(c, '#gc-myauto [data-ma="ok"]'); await H.waitFor(c, () => !document.getElementById('gc-myauto'), null, 12000); await H.sleep(800);

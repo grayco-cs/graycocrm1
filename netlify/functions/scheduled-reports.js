@@ -135,7 +135,7 @@ exports.handler = async function(event) {
   let owners = require('./_lib/owners.js').emailsNow(data && data.users);   /* NONAMES: OWNER_EMAILS, else Owner 1 / Owner 2 by role, else office@ */
   try { owners = (await require('./_lib/route.js').routeNow('report_scheduled', {})).to; } catch (e) {}   /* patch NOTIFYROUTE (owner 12/9, decision 3): a report → Owner 1 only (by role slot) */
   const projects = (data && data.projects) || [];
-  const invoices = (data && data.invs) || [];
+  const invoices = ((data && data.invs) || []).filter(function(i){ return i && i.deleted !== true && i.archived !== true && !/void|deleted|declined|denied|cancel|rejected/i.test(String(i.status || '')); });   /* patch INVVOID: a voided invoice is in no total */
   const expenses = require('./_lib/payexact.js').books((data && data.gcAcctRegister) || [], (data && data.payrollRuns) || []).rows;   /* patch PAYEXACT: a payroll run once */
   const leads = (data && data.leads) || [];
   const checkQueue = (data && data.gc_check_queue) || [];

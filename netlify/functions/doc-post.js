@@ -31,25 +31,39 @@ async function fileBuf(ref){
   try { const r = await fetch(url + '/storage/v1/object/crm-files/' + m[1] + '.' + m[2], { headers: h }); if (!r.ok) return null; return { buf: Buffer.from(await r.arrayBuffer()), ext: m[2] }; } catch (e) { return null; }
 }
 const TEXT_TOOL = { name: 'paper_text', description: 'The words printed on this construction paper.', input_schema: { type: 'object', properties: { text: { type: 'string', description: 'the printed words, in reading order, as plain text' },
-  signature: { type: 'string', enum: ['yes', 'no', 'unclear'], description: 'is a HANDWRITTEN / drawn signature (ink) written on a signature line of this paper? yes = clearly a signature; no = the signature lines are blank (or there are none); unclear = you cannot tell. A printed or typed name is not a signature.' } }, required: ['text'] } };   /* + patch SIGNBOTH: signature */
+  signature: { type: 'string', enum: ['yes', 'no', 'unclear'], description: 'is a HANDWRITTEN / drawn signature (ink) written on a signature line of this paper? yes = clearly a signature; no = the signature lines are blank (or there are none); unclear = you cannot tell. A printed or typed name is not a signature.' },
+  customer_signature: { type: 'string', enum: ['yes', 'no', 'unclear'], description: 'the same, only for the line of the OTHER side (the customer / owner / client, or the subcontractor on its own agreement), not the contractor GrayCo: yes = that side signed; no = that line is blank or only GrayCo signed; unclear = you cannot tell. Leave it out when the paper has no such line.' } }, required: ['text'] } };   /* + patch SIGNBOTH: signature · patch DOCTRUTH: customer_signature */
+const SIGN_TOOL = { name: 'paper_signed', description: 'Whether this construction paper is signed.', input_schema: { type: 'object', properties: { signature: TEXT_TOOL.input_schema.properties.signature, customer_signature: TEXT_TOOL.input_schema.properties.customer_signature }, required: ['signature'] } };
+const YN = /^(yes|no|unclear)$/;
 async function textOf(buf, ext, mime){
   const isPdf = ext === 'pdf' || /pdf/.test(s(mime));
   let t = isPdf ? require('./_lib/pdftext.js').text(buf, { maxChars: 20000 }) : '';
   let via = t ? 'pdf' : '';
-  let hand = '';   /* patch SIGNBOTH */
+  let hand = '', cust = '', err = '';   /* patch SIGNBOTH · patch DOCTRUTH: cust, err (why a scan has no words) */
   const img = /^(jpe?g|png|webp|gif)$/.test(ext) || /^image\/(jpeg|png|webp|gif)$/.test(s(mime));
   if (!t && (isPdf || img)) {   /* a scan or a photo (an Office file is filed by its name and where it was posted from): the existing AI reader (the same key sub-doc-read.js uses) — off → nothing is guessed */
     try {
       const AI = require('./_lib/ai.js');
-      if (AI.ready() && buf.length < 15 * 1048576) {
+      if (!AI.ready()) err = 'off'; else if (buf.length >= 15 * 1048576) err = 'big';
+      else {
         const media = isPdf ? 'application/pdf' : (/png/.test(ext) ? 'image/png' : 'image/jpeg');
         const r = await AI.ask({ tool: TEXT_TOOL, maxTokens: 3000, effort: 'low', timeoutMs: 25000, content: [{ type: isPdf ? 'document' : 'image', source: { type: 'base64', media_type: media, data: buf.toString('base64') } }, { type: 'text', text: 'Give the printed words of this paper exactly as printed (no guessing) with the paper_text tool, and say whether a handwritten signature is written on a signature line (signature: yes / no / unclear).' }] });
         if (r.ok && r.out && s(r.out.text)) { t = s(r.out.text).slice(0, 20000); via = 'ai'; }
         if (r.ok && r.out && /^(yes|no|unclear)$/.test(s(r.out.signature))) hand = s(r.out.signature);   /* patch SIGNBOTH: the ink signature the words cannot show */
+        if (r.ok && r.out && YN.test(s(r.out.customer_signature))) cust = s(r.out.customer_signature);
+        if (!r.ok) err = 'busy'; else if (!t) err = 'empty';
       }
-    } catch (e) {}
+    } catch (e) { err = 'busy'; }
   }
-  return { text: t, via: via, hand: hand };
+  return { text: t, via: via, hand: hand, cust: cust, err: err };
+}
+/* patch DOCTRUTH: a typed PDF signed with a pen or a picture of a signature has no word for it: one look, no words asked back */
+async function signOf(buf){
+  try {
+    const AI = require('./_lib/ai.js'); if (!AI.ready() || buf.length >= 15 * 1048576) return null;
+    const r = await AI.ask({ tool: SIGN_TOOL, maxTokens: 300, effort: 'low', timeoutMs: 25000, content: [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: buf.toString('base64') } }, { type: 'text', text: 'Is this paper signed? Answer with the paper_signed tool (yes / no / unclear; a printed or typed name is not a signature).' }] });
+    return r.ok && r.out && YN.test(s(r.out.signature)) ? { hand: s(r.out.signature), cust: YN.test(s(r.out.customer_signature)) ? s(r.out.customer_signature) : '' } : null;
+  } catch (e) { return null; }
 }
 /* patch COFILES (owner 12/11: a résumé was filed to a job as a Permit): in 🔎 Auto (no job / sub / kind picked) GrayCo's own papers —
    résumés / applications (always), company-wide contracts, GrayCo's insurance / W-9 / licenses, handbooks — become a company answer:
@@ -72,11 +86,18 @@ async function readOne(it, b, data, getBuf){
   const tx = await textOf(f.buf, f.ext, it.mime);
   const P = DP.parse(tx.text, it.name);
   if (s(b.kind) && (DP.LABEL[s(b.kind)] || s(b.kind) === 'other')) { P.kind = s(b.kind); P.kinds = [P.kind]; P.label = DP.LABEL[P.kind] || 'Document'; }   /* the person answered "What is this paper?" / ➕ Make a document */
+  /* patch DOCTRUTH: signed = the other side's words or hand; only our own signature is not signed */
+  const signK = /^(contract|proposal|change_order|purchase_order|sub_agreement|scope)$/.test(P.kind), nm = s(it.name).replace(/_+/g, ' '), nameSig = /\b(?:signed|executed|counter\s?-?signed)\b/i.test(nm) && !/\b(?:un-?\s?signed|not signed|to (?:be )?signe?d?|for signature|unexecuted)\b/i.test(nm), WS = signK ? DP.signers(tx.text) : {};
+  if (b.sig === true && signK && !/^(proposal|scope)$/.test(P.kind) && tx.via === 'pdf' && !WS.them) { const g = await signOf(f.buf); if (g) { tx.hand = g.hand; tx.cust = g.cust; } }
+  const hand = signK && tx.cust ? tx.cust : s(tx.hand), one = signK && !WS.them && hand !== 'yes' && (WS.us || tx.hand === 'yes');
+  const sig = !signK ? '' : WS.them || hand === 'yes' ? 'yes' : one ? 'no' : hand === 'unclear' || (nameSig && hand === 'no') ? 'unclear' : P.signed || nameSig ? 'yes' : 'no';
+  if (signK) P.signed = sig === 'yes';
   let M = DP.match(P, data, { pid: b.pid, subId: b.subId, text: tx.text + '\n' + s(it.name), audience: b.audience, kind: s(b.kind) });   /* patch DOCCLASS: + kind (a person's answer is never asked again) */
   try { M = coRoute(M, it, tx.text, b); } catch (e) {}   /* patch COFILES: a company paper (résumé, company contract, …) → 🏢 Company files, never a job */
   let fill = null;
   try { if (M.audience !== 'sub' && !M.company) fill = DP.extract(tx.text, it.name, P); } catch (e) { fill = null; }   /* a sub's change order / work order is never the customer's contract */
-  return { ref: s(it.ref), name: clip(it.name, 140), ok: true, via: tx.via, read: { po: P.po, address: P.address, claim: P.claim, sub: P.names.sub, kind: P.kind, amount: P.amount, date: P.date, signed: P.signed, handSig: tx.hand || '', lien: P.lien, fill: fill, schedule: P.kind === 'schedule' ? DP.extractSchedule(tx.text, it.name) : undefined }, match: M };   /* patch SCHEDSYNC: read.schedule — the CRM's window._gcSchedFromDoc puts it on the job's schedule */
+  if (one && fill) { fill.signed = false; if (fill.co) fill.co.signed = false; }   /* patch DOCTRUTH: only GrayCo signed it */
+  return { ref: s(it.ref), name: clip(it.name, 140), ok: true, via: tx.via, read: { po: P.po, address: P.address, claim: P.claim, sub: P.names.sub, kind: P.kind, amount: P.amount, date: P.date, signed: P.signed, handSig: hand, sig: sig, oneSide: one, unread: tx.text ? '' : (tx.err || (tx.via ? '' : 'empty')), nameSig: nameSig, paperDate: DP.paperDate(tx.text), named: s(b.pid) ? DP.named(P, tx.text + '\n' + s(it.name), data.projects, b.pid) : null, subFill: M.audience === 'sub' && sig ? DP.subFill(tx.text, it.name, P.kind) : null, lien: P.lien, fill: fill, schedule: P.kind === 'schedule' ? DP.extractSchedule(tx.text, it.name) : undefined }, match: M };   /* patch SCHEDSYNC: read.schedule — the CRM's window._gcSchedFromDoc puts it on the job's schedule */
 }
 exports.handler = async function(event){
   event = event || {};

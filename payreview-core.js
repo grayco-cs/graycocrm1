@@ -279,6 +279,8 @@ function pmCloseoutAt(p){
   if (c.how !== 'pm' && c.how !== 'waived' && c.how !== 'staff' && c.how !== 'paid') return '';   /* STAFFCLOSE (owner 12/15): an admin / the office may close out any job; PAIDCHECKS (owner 12/19): paid in full closes it out */
   return d10(c.at);
 }
+/* patch OWEONCE: the day the PM's job pay counts from: the turn-in day an admin or the office typed on the job, else the closeout. The gate stays: no closeout = '' */
+function payTurnInAt(p){ var at = pmCloseoutAt(p), t = p && p.commTurnedIn, d = t && /^\d{4}-\d\d-\d\d$/.test(s(t.date)) ? s(t.date) : ''; return at && d ? d : at; }
 /* the closeout checklist from facts the page / server gathers about one job:
    { invoices: n, unpaid: [names], retainageHeld: $, billsUnpaid: [names], contractSigned: bool, cosUnsigned: [names], lienNeeded: bool,
      lienOnFile: bool, closeoutDocs: bool, inspectionTracked: bool, inspectionClosed: bool, punchOpen: n } */
@@ -423,6 +425,7 @@ function paidCloseout(p, mo, f, lastPay, picked, now){
   p = p || {}; now = s(now) || new Date().toISOString();
   if (!p.id || p.archived || p.deleted || p.importedHistory || p.historyOnly || PAID_SKIP.test(s(p.status))) return { ok: false, why: 'not a job this rule touches' };
   if (isDone(p.status)) return { ok: false, why: 'already complete' };
+  if (p.acctJob === true) return { ok: false, why: 'a running account stays open' };   /* patch ACCTNOW */
   if (!mo || mo.ok !== true || !(n2(mo.billed) > 0.005)) return { ok: false, why: mo && mo.msg ? mo.msg : 'nothing billed yet' };
   if (mo.onlyDeposits) return { ok: false, why: 'only payments so far and no contract amount — add the contract amount' };   /* patch ACCTANS */
   if (f && n2(f.retainageHeld) > 0.005) return { ok: false, why: money(f.retainageHeld) + ' retainage still held' };
@@ -581,7 +584,7 @@ var API = { REF_DAY: REF_DAY, FREQ: FREQ, LEN: LEN, PER_YEAR: PER_YEAR, END_MIN:
   snapRow: snapRow, snapshot: snapshot, approvedRunFor: approvedRunFor, approvedRunsFor: approvedRunsFor, waitingFor: waitingFor, adpRows: adpRows, snapshotStale: snapshotStale, companies: companies, splitByCompany: splitByCompany,
   addDays: addDays, dow: dow, money: money,
   is1099: is1099, payFreqOf: payFreqOf, allowedFreqs: allowedFreqs, fixFreq: fixFreq, normalizeFreqs: normalizeFreqs, runPerYear: runPerYear,   /* PAYBIWEEKLY */
-  PM_GATE_START: PM_GATE_START, WAIT_PM: WAIT_PM, isDone: isDone, isJobPm: isJobPm, closerPm: closerPm, pmRole: pmRole, pmNameOf: pmNameOf, pmCloseoutAt: pmCloseoutAt, closeoutChecklist: closeoutChecklist, closeoutMissing: closeoutMissing, closeoutBlocking: closeoutBlocking, closeoutPapers: closeoutPapers, CO_PAPERS: CO_PAPERS,
+  PM_GATE_START: PM_GATE_START, WAIT_PM: WAIT_PM, isDone: isDone, isJobPm: isJobPm, closerPm: closerPm, pmRole: pmRole, pmNameOf: pmNameOf, pmCloseoutAt: pmCloseoutAt, payTurnInAt: payTurnInAt, closeoutChecklist: closeoutChecklist, closeoutMissing: closeoutMissing, closeoutBlocking: closeoutBlocking, closeoutPapers: closeoutPapers, CO_PAPERS: CO_PAPERS,
   jobStage: jobStage, pressComplete: pressComplete, confirmCloseout: confirmCloseout, waiveCloseout: waiveCloseout, guardSave: guardSave, gateJobs: gateJobs, moneyOpen: moneyOpen, looksFree: looksFree, signedWork: signedWork, noCharge: noCharge, paidCloseout: paidCloseout };
 if (root) root._gcPayReviewCore = API;
 if (typeof module !== 'undefined' && module.exports) module.exports = API;

@@ -345,7 +345,10 @@ function rulesOf(v){
     out.rules[kind] = { on: r.on === true, paused: r.paused === true, cap: cap >= 1 && cap <= 200 ? cap : 10, waitH: isFinite(w) && w >= 0 && w <= 168 ? w : 1, customerOk: r.customerOk === true, by: s(r.by), at: s(r.at) }; });
   return out;
 }
+const POST_WHY = 'A marketing post always waits for an Admin or the Marketing Manager.';   /* patch MKTEITHER */
+function postKind(k){ return require('./mktpost.js').isPost(low(k)); }
 function ruleProblem(kind, r){
+  if (postKind(kind)) return POST_WHY;
   const rk = R.riskOf({ kind: kind });
   if (rk.level === 'high') return 'High-risk kinds (' + rk.why + ') are never auto-approved.';
   if (r.on && R.audience({ kind: kind }) === 'customer' && r.customerOk !== true) return 'This goes to customers — tick "Yes, send these to customers without a person" to turn it on.';
@@ -378,7 +381,7 @@ async function logRule(e){ try { await D.kvListUpdate(RLOG, function(l){ return 
 function dayC(ms){ try { return new Date(ms).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); } catch (e) { return new Date(ms).toISOString().slice(0, 10); } }
 /* the 15-minute sweep (approval-escalate.js): each waiting ✅ Approvals item whose kind has a rule ON goes like an approval */
 function ruleFits(x, rule, now){
-  if (!x || x.status !== 'waiting' || x.onHold || x.noSendAsk || x.autoFailed || (x.meta && x.meta.january === true)) return false;
+  if (!x || x.status !== 'waiting' || x.onHold || x.noSendAsk || x.autoFailed || (x.meta && x.meta.january === true) || postKind(x.kind) /* patch MKTEITHER: a rule saved before never posts */) return false;
   if (!rule || !rule.on || rule.paused) return false;
   if (R.riskOf(x).level === 'high') return false;
   if (R.audience(x) === 'customer' && rule.customerOk !== true) return false;
@@ -431,14 +434,16 @@ async function slimSweep(opts){
   if (r && r.ok === false) out.ok = false;
   /* owner 12/21: the same file on two jobs is not a duplicate — those cards are archived with the reason (nothing merged, nothing deleted) */
   const isDup = function(y){ return !!y && y.status === 'waiting' && SL.twoJobsDup(y); };
-  let n = 0;
+  let n = 0, leadCards = false;
   const r2 = await D.kvListUpdate('gc_approval_queue', function(l){
+    leadCards = l.some(function(y){ return !!y && y.status === 'waiting' && y.kind === 'dup_review' && s(((y.meta || {}).dup || {}).kind) === 'lead'; });
     n = l.filter(isDup).length; if (!n) return null;
     l.forEach(function(y){ if (!isDup(y)) return; y.status = 'archived'; y.archivedAt = at; y.archivedBy = 'GrayCo (tidy)'; y.why = SL.doneWhy(y, ctx); y.updatedAt = at; });
     return { list: l, check: function(l2){ return !l2.some(isDup); } };
   });
   if (n && r2 && r2.ok !== false) out.done += n;
   if (r2 && r2.ok === false) out.ok = false;
+  if (leadCards) { try { out.leadCards = await require('./dupes.js').tidyLeads({}); } catch (e) { out.leadCards = { ok: false, error: s(e && e.message || e).slice(0, 120) }; } }   /* patch LEADDUP: a lead is a duplicate or it is not, never a card */
   return out;
 }
 /* the kinds an admin may pick a rule for (everything known that is not High) */
@@ -446,7 +451,7 @@ function ruleKinds(seen){
   const ks = {}; arr(seen).forEach(function(k){ ks[low(k)] = 1; });
   try { require('./office-kinds.js').OFFICE_KINDS.forEach(function(k){ ks[k] = 1; }); } catch (e) {}
   try { Object.keys(require('./auto-queue.js').KINDS).forEach(function(k){ ks[k] = 1; }); } catch (e) {}
-  return Object.keys(ks).filter(Boolean).sort().map(function(k){ const rk = R.riskOf({ kind: k }); return { kind: k, risk: rk.level, why: rk.why, customer: R.audience({ kind: k }) === 'customer', allowed: rk.level !== 'high' }; });
+  return Object.keys(ks).filter(Boolean).sort().map(function(k){ const rk = R.riskOf({ kind: k }); return { kind: k, risk: rk.level, why: postKind(k) ? POST_WHY : rk.why, customer: R.audience({ kind: k }) === 'customer', allowed: rk.level !== 'high' && !postKind(k) }; });
 }
 
 module.exports = { CARDS, RULES, RLOG, ROLES, ROLE_LABEL, D, roleOf, toCard, cleanCard, addCard, cardStatus, resolveCard, report, extraItems, routeCard, peopleByRole, inbox, act, batch,

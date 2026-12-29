@@ -22,6 +22,7 @@
    stageChangedAt / closedAt), never from a save time.
    ──────────────────────────────────────────────────────────────────────────────────────────────────────────── */
 'use strict';
+const PN = require('./mktphone.js');   /* patch MKTNUMS */
 const KS = 'gc_winback_state';
 const WINDOWS = { '6m': [182, 212], '12m': [365, 395] };
 
@@ -83,7 +84,7 @@ function message(batch, t){
     + '<p>Hi {{FIRST_NAME}},</p>'
     + '<p>' + when + ' we talked with you about a project at your home. We just wanted to check in and say hello from GrayCo Construction Services.</p>'
     + '<p>' + esc(tip.line) + '</p>'
-    + '<p>If that project is still on your list — or something new came up — just reply to this e-mail or call us at <b>(901) 585-0944</b>. We’re happy to take a fresh look, no pressure at all.</p>'
+    + '<p>If that project is still on your list — or something new came up — just reply to this e-mail. ' + PN.NORMAL + ' We’re happy to take a fresh look, no pressure at all.</p>'
     + '<p>Thank you,<br>The GrayCo team<br>GrayCo Construction Services</p></div>';
   return { subject, html, season: sz };
 }
@@ -174,7 +175,7 @@ function message30(){
     + '<p>Hi {{FIRST_NAME}},</p>'
     + '<p>A few weeks ago we talked with you about a project at your home, and we wanted to follow up once in case anything has changed.</p>'
     + '<p>If the timing or the budget was not right then, we are happy to take a fresh look — a different scope, a phased plan, or simply a second opinion. No pressure at all.</p>'
-    + '<p>Just reply to this e-mail or call us at <b>(901) 585-0944</b>.</p>'
+    + '<p>Just reply to this e-mail. ' + PN.NORMAL + '</p>'
     + '<p>Thank you,<br>The GrayCo team<br>GrayCo Construction Services</p></div>';
   return { subject, html };
 }

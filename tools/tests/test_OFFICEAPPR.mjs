@@ -49,26 +49,23 @@ const o1 = await SET(O); console.log('   office set', JSON.stringify(o1));
 ok(has(o1, /^f941:/) && has(o1, /^pmpay:/) && has(o1, /^exp:EXPOA1/), 'office lists the Form 941, the PM pay flag and the expense', o1);
 ok(!o1.some(x => /payroll/i.test(x.t) || /^pay:/.test(x.id)), 'office: no payroll run (admin-only) in her list', o1);
 
-/* 2. Desk → Approvals → Review opens each item */
-const desk = await O.page().evaluate(() => { try { return window._gcRA && window._gcRA.open(); } catch (e) { return 'ERR ' + e.message; } });
-await sleep(1500);
+/* 2. the Approvals page opens each item. (The old Desk page is no more on a computer: owner 11/13, "computers should open to desk and have the
+   desktop" = the regular CRM for every role; the sections by type: owner 12/29.) */
 async function review(c, re, ovId){
-  const r = await c.page().evaluate(([src, ov]) => {
-    const re = new RegExp(src); const desk = document.getElementById('gc-ra-desk'); if (!desk || desk.style.display === 'none') return { desk: false };
-    const b = [...desk.querySelectorAll('[data-ra-a="approne"]')].find(x => re.test(x.getAttribute('data-id'))); if (!b) return { desk: true, btn: false, ids: [...desk.querySelectorAll('[data-ra-a="approne"]')].map(x => x.getAttribute('data-id')) };
-    b.scrollIntoView({ block: 'center' }); const bb = b.getBoundingClientRect(); return { desk: true, btn: true, x: bb.left + bb.width / 2, y: bb.top + bb.height / 2 };
-  }, [re.source, ovId]);
+  const p = c.page(); await p.evaluate(() => window._setView('approvals')); await waitFor(c, () => document.querySelector('#gc-apx-mount .slim-g') ? true : null, null, 15000, 250); await sleep(1000);
+  for (let k = 0; k < 12; k++) { const n = await p.evaluate(() => { const d = [...document.querySelectorAll('#gc-apx-mount .slim-g:not([open])>summary')][0]; if (!d) return 0; d.click(); return 1; }); if (!n) break; await sleep(500); }
+  const r = await p.evaluate(src => { const re = new RegExp(src), row = [...document.querySelectorAll('#gc-apx-mount .apx-row')].find(e => re.test((e.getAttribute('data-k') || '').replace(/^td:/, ''))); if (!row) return { btn: false, rows: [...document.querySelectorAll('#gc-apx-mount .apx-row')].map(e => e.getAttribute('data-k')) };
+    const b = [...row.querySelectorAll('button')].find(x => x.getClientRects().length && /Review|Look|Open|File/i.test(x.textContent)); if (!b) return { btn: false, text: row.innerText.slice(0, 200) }; b.scrollIntoView({ block: 'center' }); const bb = b.getBoundingClientRect(); return { btn: true, l: b.textContent.trim(), x: bb.left + bb.width / 2, y: bb.top + bb.height / 2 }; }, re.source);
   if (!r.btn) return r;
-  await c.page().mouse.click(r.x, r.y);
-  await waitFor(c, ov => { const e = document.getElementById(ov); return e && /Form 941 —|PM pay check/.test(e.innerText) ? true : null; }, ovId, 10000, 250);
-  const seen = await waitFor(c, ov => { const e = document.getElementById(ov); if (!e) return null; const bb = e.getBoundingClientRect(), at = document.elementFromPoint(bb.left + bb.width / 2, Math.min(bb.top + 40, innerHeight - 5)); return { top: !!at && e.contains(at), txt: e.innerText.slice(0, 160) }; }, ovId, 8000, 250);
-  await c.page().evaluate(ov => { const e = document.getElementById(ov); if (e) e.remove(); }, ovId);
+  await p.mouse.click(r.x, r.y);
+  const seen = await waitFor(c, ov => { const e = document.getElementById(ov); if (!e || !/Form 941 —|PM pay check/.test(e.innerText)) return null; const bb = e.getBoundingClientRect(), at = document.elementFromPoint(bb.left + bb.width / 2, Math.min(bb.top + 40, innerHeight - 5)); return { top: !!at && e.contains(at), txt: e.innerText.slice(0, 160) }; }, ovId, 12000, 250);
+  await p.evaluate(ov => { const e = document.getElementById(ov); if (e) e.remove(); }, ovId);
   return Object.assign(r, { opened: seen });
 }
-const rv1 = await review(O, /^f941:/, '_gcF941Card'); console.log('   desk review 941', JSON.stringify(rv1), 'open()', desk);
-ok(rv1.opened && rv1.opened.top && /Form 941/.test(rv1.opened.txt), 'office Desk → Review opens the Form 941 card (on top)', rv1);
-const rv2 = await review(O, /^pmpay:/, '_gcPmPayOv'); console.log('   desk review PM pay', JSON.stringify(rv2));
-ok(rv2.opened && rv2.opened.top && /PM pay check/.test(rv2.opened.txt), 'office Desk → Review opens the PM pay check (on top)', rv2);
+const rv1 = await review(O, /^f941:/, '_gcF941Card'); console.log('   review 941', JSON.stringify(rv1));
+ok(rv1.opened && rv1.opened.top && /Form 941/.test(rv1.opened.txt), 'office: Approvals opens the Form 941 card (on top)', rv1);
+const rv2 = await review(O, /^pmpay:/, '_gcPmPayOv'); console.log('   review PM pay', JSON.stringify(rv2));
+ok(rv2.opened && rv2.opened.top && /PM pay check/.test(rv2.opened.txt), 'office: Approvals opens the PM pay check (on top)', rv2);
 const fo = await O.page().evaluate(async () => { const it = (window._gcField && window._gcField.approvals() || []).filter(x => /^(f941|pmpay):/.test(x.id)); return it.map(x => ({ id: x.id, f: !!(x.act && (typeof x.act === 'function' || typeof x.act.f === 'function')) })); });
 ok(fo.length >= 2 && fo.every(x => x.f), 'every Form 941 / PM pay item the office is shown carries an action that opens it', fo);
 
@@ -80,7 +77,7 @@ await A.page().locator('#_gcF941Card [data-ok]').click(); await sleep(1500);
 await A.page().evaluate(() => { const e = document.getElementById('_gcF941Card'); if (e) e.remove(); });
 await A.page().evaluate(() => window._gcPmPayRefresh()); await A.page().evaluate(() => window._gcPmPayOpen()); await sleep(2500);
 const flags = await A.page().evaluate(() => [...document.querySelectorAll('#_gcPmPayOv [data-pmp-ok]')].map(b => b.getAttribute('data-pmp-ok')));
-for (const f of flags) { await A.page().locator(`#_gcPmPayOv [data-pmp-ok="${f}"]`).click(); await sleep(1800); }
+for (const f of flags) { await A.page().locator(`#_gcPmPayOv [data-pmp-ok="${f}"]`).click(); await A.page().locator('#_gcPmPayOv [data-fo-why] textarea').fill('owner checked'); await A.page().locator('#_gcPmPayOv [data-fo-why] button').first().click(); await sleep(1800); }   /* the note is a box on the card (FIELDOFFICE: no pop-ups), it was a prompt */
 await A.page().evaluate(() => { const e = document.getElementById('_gcPmPayOv'); if (e) e.remove(); });
 const exOk = await A.page().evaluate(() => !!(window._gcApproveInPlace && window._gcApproveInPlace('exp:EXPOA1')));
 await sleep(8000);
@@ -103,7 +100,6 @@ const ol = await O.page().evaluate(() => (JSON.parse(localStorage.getItem('gc_pa
 ok(cl2 && cl2.status === 'approved' && ol === 'approved', 'the office opening her old "waiting" copy did not undo the approval (cloud and office: approved)', { cloud: cl2 && cl2.status, office: ol });
 const a2 = await SET(A);
 ok(!has(a2, /^f941:/) && !has(a2, /^pmpay:/) && !has(a2, /^exp:EXPOA1/), 'the owner\'s own list has none of the three', a2.filter(x => /^(f941|pmpay|exp)/.test(x.id)));
-await O.page().evaluate(() => window._gcRA && window._gcRA.open()); await sleep(1500);
 const rv3 = await review(O, /^f941:/, '_gcF941Card');
 ok(rv3.opened && rv3.opened.top && /Form 941/.test(rv3.opened.txt), 'office: the "📮 File" line opens the Form 941 card', rv3);
 

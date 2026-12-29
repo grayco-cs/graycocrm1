@@ -2,7 +2,7 @@
 // trade guess (_lib/tradeguess.js); made-up people, jobs and files only).
 //   Owner 11/12: "on bid portal if I don't have plans have where sub can request plans or more info and it emails and messages the PM or estimator";
 //   "need to click private/public, make sure I can add all types of files, I have scopes I can't add in scopes, … put them in scopes by trade".
-//   1. 🏗 Bid portal list: the 🔒 Private / 🌐 Public pill is a one-click switch (public asks first; a 📝 Draft → "Post it" private); "📩 1 request"
+//   1. 🏗 Bid portal list: the 🔒 Private / 🌐 Public pill is a one-click switch (public asks first; a 📝 Draft → "Post it" private); "❓ 1 question"
 //   2. 📂 Manage → 💬 Q&A: the sub's request (needs, note, contact, who was told) with ↩ Reply / ✅ Mark sent (bid-hub op planreq)
 //   3. 📐 Plans & specs: any file type; each file is shown with its guessed kind + trade ("📎 Electrical scope.pdf → 📝 Scope · ⚡ Electrical ▾"),
 //      changed with the ▾, then 💾 Save → plans-import with the picks; 📝 Scope: a trade's "📎 Add scope files" and its files listed
@@ -86,7 +86,7 @@ await wait(A, () => document.querySelector('#gc-sys-bp-mount tr[data-sys-job="J1
 await A.ev(() => [...document.querySelectorAll('#gc-sys-bp-mount [data-sys="f"]')].find(b => b.getAttribute('data-f') === 'all').click()); await sleep(400);
 const l1 = await A.ev(() => ({ pill: (document.querySelector('tr[data-sys-job="J1"] [data-sys="togvis"]') || {}).textContent, to: (document.querySelector('tr[data-sys-job="J1"] [data-sys="togvis"]') || { getAttribute(){ return ''; } }).getAttribute('data-to'),
   draft: (document.querySelector('tr[data-sys-job="J2"] [data-sys="togvis"]') || {}).textContent, req: (document.querySelector('[data-sys-req="J1"]') || {}).textContent }));
-ok('1 the list: "🔒 Private ⇄" is a button (→ public), the draft says "📝 Draft · Post it ▸", and "📩 1 request"', /🔒 Private ⇄/.test(l1.pill) && l1.to === 'public' && /Post it/.test(l1.draft) && /📩 1 request/.test(l1.req), l1);
+ok('1 the list: "🔒 Private ⇄" is a button (→ public), the draft says "📝 Draft · Post it ▸", and "❓ 1 question" (owner 12/29: a question, not an approval)', /🔒 Private ⇄/.test(l1.pill) && l1.to === 'public' && /Post it/.test(l1.draft) && /❓ 1 question/.test(l1.req), l1);
 await shot(A, 'crm01_bidportal_list_pill_toggle');
 await A.ev(() => document.querySelector('tr[data-sys-job="J1"] [data-sys="togvis"]').click());
 await wait(A, () => /🌐 Public ⇄/.test((document.querySelector('tr[data-sys-job="J1"] [data-sys="togvis"]') || {}).textContent || ''));
@@ -259,7 +259,7 @@ const td = await P.ev(() => { try { return JSON.parse(localStorage.getItem('gc_o
 ok('4 the To-Do "📩 Sample Drywall LLC asked for plans — Sample Clinic Remodel" is on the PM\'s list (not hidden from him)', Array.isArray(td) && td.length === 1 && td[0].hidden === false, td);
 ok('no page errors (PM)', !errs2.length, errs2);
 if (SHOTS) fs.writeFileSync(SHOTS + '/index-planreq-crm.txt', ['CRM screenshots (test_PLANREQ_CRM.mjs) — made-up data',
-  'crm01  🏗 Bid portal list: 🔒 Private ⇄ / 📝 Draft · Post it ▸ one-click pills, 📩 1 request', 'crm02  📂 Manage → 💬 Q&A: the plan request with ↩ Reply / ✅ Mark sent',
+  'crm01  🏗 Bid portal list: 🔒 Private ⇄ / 📝 Draft · Post it ▸ one-click pills, ❓ 1 question', 'crm02  📂 Manage → 💬 Q&A: the plan request with ↩ Reply / ✅ Mark sent',
   'crm03  📐 Plans & specs: 4 files of different types, each with its guessed kind + trade ▾ before 💾 Save', 'crm04  📝 Scope: each trade with its files + 📎 Add scope files',
   'crm05  ⋯ Actions: the full menu', 'crm07  the list row: click the sub due date → date + time → Save (past dates red)', 'crm08  the lead\'s due date changed → "Also move the sub due date to …?"', 'crm09  📢 Put on bid portal from a lead: sub due prefilled 1 day before our due (Friday for a weekend)', 'crm11  📝 Details on an invite job: nothing pre-selected, 💡 suggested trades, clean list, Save footer', 'crm12  📝 Details contacts filled from the CRM (lead found, estimator doing the estimate, PM & estimator once)', 'crm06  📂 Manage → 📝 Details: trades picker, dates, site walk, requirements, bid form, contacts, CRM link, internal notes; header trades + due', ''].join('\n'));
 const n = R.filter(Boolean).length; console.log('PLANREQ_CRM ' + n + '/' + R.length); process.exit(n === R.length ? 0 : 1);

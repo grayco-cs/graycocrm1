@@ -78,7 +78,7 @@ The full list is under "Fields you can use" on the templates screen.
 1. Send this page and the three DRAFT notices (📚 Company Documents → Notice of Intent to Lien — TN / MS / AR) to your attorney.
 2. Ask the questions below for each state.
 3. Paste or upload the attorney's wording in ⚙ Admin → 📜 Lien templates. Tick **Attorney approved** and the mail/record boxes, and enter the deadline.
-4. Decide whether the one text may go out while data-entry mode is on (it pauses customer messages until 2027-01-01). Until then the text may be held, but the portal notice and the PDF still work.
+4. Decide whether the one text may go out while data-entry mode is on (it pauses customer messages until 2027-01-08). Until then the text may be held, but the portal notice and the PDF still work.
 5. Leave the ⚡ switch "📜 Lien notice drafts" on. It only drafts. Turn it off to stop new drafts.
 
 ## Questions to ask your attorney, for each state (TN, MS, AR)

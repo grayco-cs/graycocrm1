@@ -91,7 +91,7 @@ function jobOf(p, pays, u, P, tba){
   return { id: s(p.id), name: s(p.name), roles: u ? P.jobRoles(p, u, tba || {}) : [], noEstimator: noEst, estimatorAssigned: noEst && d && d.decision === 'assign' ? { by: d.by, at: d.at } : null,
     contract: contract, gp: p.gp != null && p.gp !== '' ? n2(p.gp) : (p.grossProfit != null && p.grossProfit !== '' ? n2(p.grossProfit) : null),
     signedAt: s(p.contractSignedAt || p.signedAt).slice(0, 10), completedAt: s(p.completedAt || p.completedDate).slice(0, 10), paidInFullAt: full, collections: col,
-    pmCloseoutAt: PR.pmCloseoutAt(p) };   /* PMCLOSEOUT: the PM's own closeout releases the PM's job pay */
+    pmCloseoutAt: PR.payTurnInAt(p) };   /* PMCLOSEOUT: the PM's own closeout releases the PM's job pay */
 }
 /* the job pay structure inputs for a PM's jobs (no contract): billed, costs, every client invoice paid, fully billed */
 function structureJobs(prof, u, data, paidLog){
@@ -104,7 +104,7 @@ function structureJobs(prof, u, data, paidLog){
     const log = obj(paidLog)[p.id];
     return { id: s(p.id), name: s(p.name), revenue: billed, costs: costs, overhead: u && u.ownOverhead, split: u && u.ownSplit, own: s(p.commissionSource) === 'self' || p.ownLead === true || p.selfGenerated === true || p.pmSourced === true /* COMMDEF15: a PM's own lead → the own-lead default (15 / 50) when nothing is saved */, allPaid: ci.length > 0 && ci.every(function(iv){ return low(iv.status) === 'paid'; }),
       fullyBilled: contract > 0 && billed >= contract - 1, unlocked: p._commissionUnlocked !== false, paidInFullAt: paidDates[paidDates.length - 1] || '', alreadyPaid: !!(log && n2(log.amount != null ? log.amount : log.amt) > 0),
-      pmCloseoutAt: PR.pmCloseoutAt(p) };   /* PMCLOSEOUT */
+      pmCloseoutAt: PR.payTurnInAt(p) };   /* PMCLOSEOUT */
   });
 }
 

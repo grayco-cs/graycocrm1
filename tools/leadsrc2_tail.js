@@ -158,7 +158,7 @@ function who(r){ return s(r.createdBy || r.addedBy || r.enteredBy || r.ccCreator
 function title(x){ var r = x.rec || x; return (x.kind === 'job' || x.kind === undefined && r.autoPO ? (s(r.autoPO || r.po) ? 'job ' + s(r.autoPO || r.po) + ' ' : 'job ') : 'lead ') + '“' + (s(r.name) || s(r.client) || s(r.id)) + '”'; }
 /* the open jobs / leads that look like rec: [{ kind, rec, how ('same'|'address'|'phone'|'e-mail'), at }] — 'same' first, then the earliest */
 function matchesFor(rec){
-  if (!rec) return [];
+  if (!rec || rec.acctJob === true) return [];   /* patch ACCTNOW: a new account is never folded into a job */
   var out = [];
   pool().forEach(function(x){
     if (s(x.rec.id) === s(rec.id) || linked(rec, x.rec)) return;
