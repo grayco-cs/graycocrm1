@@ -26,7 +26,7 @@ function paint(){
       /* owner 11/9 (2nd screenshot): the big cards go to the BOTTOM, under the To-Do; the short list stays on top. Done with CSS order so
          the cards' own code (which puts them back above the To-Do every few seconds) never fights a move — no lag */
       sc.textContent = ':has(> #_todoMount){display:flex!important;flex-direction:column}:has(> #_todoMount) > *{order:10}:has(> #_todoMount) > #gc-tt2{order:0}:has(> #_todoMount) > #_todoMount{order:20}'
-        + ':has(> #_todoMount) > #gc-money-needs,:has(> #_todoMount) > #gc-ot,:has(> #_todoMount) > #gc-mm,:has(> #_todoMount) > .gc-df-banner,:has(> #_todoMount) > [data-df-banner],:has(> #_todoMount) > #gc-exp2-todo,:has(> #_todoMount) > #gc-sl-todo{order:30;margin-top:10px}';
+        + ':has(> #_todoMount) > #gc-money-needs,:has(> #_todoMount) > #gc-ot,:has(> #_todoMount) > #gc-mm,:has(> #_todoMount) > .gc-df-banner,:has(> #_todoMount) > [data-df-banner],:has(> #_todoMount) > #gc-exp2-todo,:has(> #_todoMount) > #gc-sl-todo{order:30;margin-top:10px}.gc-main-in:not(:has(> #_todoMount)) > #gc-tt2{display:none!important}';   /* patch STAYBEHIND */
       D.head.appendChild(sc); }
     var sig = L.map(function(x){ return x.k + x.n; }).join('|');
     if (!cur) { cur = D.createElement('div'); cur.id = 'gc-tt2'; cur.setAttribute('data-gc-keep', '1');

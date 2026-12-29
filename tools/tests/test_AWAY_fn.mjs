@@ -81,7 +81,7 @@ globalThis.fetch = async (url, init) => {
   if (/push\.apple\.com$/.test(u.host)) { const email = Object.keys(PHONES).find(e => PHONES[e].endpoint === String(url)); SENT.push.push({ email, msg: email ? decrypt(email, init.body) : null }); return res(201, {}); }
   if (u.host === 'api.resend.com') { SENT.mail.push(JSON.parse(init.body)); return res(200, { id: 'm' + SENT.mail.length }); }
   if (u.host === 'oauth2.googleapis.com') return res(200, { access_token: 'ya29.test', expires_in: 3600, scope: 'https://www.googleapis.com/auth/gmail.settings.basic' });
-  if (u.host === 'www.googleapis.com') { SENT.google.push({ url: String(url), method: m, body: JSON.parse(init.body || '{}') }); return res(GOOGLE_STATUS, {}); }
+  if (u.host === 'www.googleapis.com') { SENT.google.push({ url: String(url), method: m, body: JSON.parse(init.body || '{}') }); return res(GOOGLE_STATUS, globalThis.GOOGLE_BODY || {}); }
   SENT.other.push(String(url)); return res(404, {});
 };
 const TODAY = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Chicago' });
@@ -332,6 +332,18 @@ await t('patch AWAYGOOGLE: Google connected afterwards → the auto-reply of the
   assert.strictEqual(await f(W), null, 'somebody else: nothing'); const v = await f(N); assert.strictEqual(v.ok, true, JSON.stringify(v));
   assert.strictEqual(SENT.google.length, 1); assert.strictEqual(SENT.google[0].body.enableAutoReply, true); assert.strictEqual(SENT.google[0].body.responseBodyPlainText, 'QA back soon');
   const st = await act(N, { op: 'state' }); assert.strictEqual(st.out.mine.vacation.ok, true); assert.strictEqual(await f(N), null, 'on already: not again'); await act(N, { op: 'off' });
+});
+await t('owner 12/29 "it didnt [work]": Google says no after a good sign-in → the real reason, never "Reconnect" again and again; Save turns it on once fixed', async () => {
+  reset(); VAC.D.gtok = GT([{ user: 'Nick Admin', value: { email: N, refresh_token: 'r2', scope: VAC.SCOPE } }]);
+  const say = async (st, body) => { GOOGLE_STATUS = st; globalThis.GOOGLE_BODY = body; const r = await act(N, { op: 'set', from: TODAY, to: TODAY }); return r.out.vacation; };
+  let v = await say(403, { error: { code: 403, status: 'PERMISSION_DENIED', errors: [{ reason: 'accessNotConfigured' }], details: [{ reason: 'SERVICE_DISABLED' }] } });
+  assert.strictEqual(v.ok, false); assert.strictEqual(v.needReconnect, false); assert.match(v.error, /Gmail is switched off in our Google setup/);
+  v = await say(403, { error: { code: 403, errors: [{ reason: 'domainPolicy' }] } }); assert.strictEqual(v.needReconnect, false); assert.match(v.error, /Google Workspace/);
+  v = await say(403, { error: { code: 403, errors: [{ reason: 'userRateLimitExceeded' }] } }); assert.strictEqual(v.needReconnect, false); assert.match(v.error, /busy/);
+  v = await say(403, { error: { code: 403, details: [{ reason: 'ACCESS_TOKEN_SCOPE_INSUFFICIENT' }] } }); assert.strictEqual(v.needReconnect, true);
+  v = await say(403, { error: { code: 403, errors: [{ reason: 'somethingNew' }] } }); assert.strictEqual(v.needReconnect, false); assert.match(v.error, /403.*somethingNew/);
+  v = await say(401, {}); assert.strictEqual(v.needReconnect, true);
+  v = await say(200, {}); assert.strictEqual(v.ok, true); globalThis.GOOGLE_BODY = null; await act(N, { op: 'off' });
 });
 await t('the optional summary e-mail (only when ticked) goes once at 6 PM, straight to the away person', async () => {
   reset(); VAC.D.gtok = GT([]); await act(W, { op: 'set', from: TODAY, to: TODAY, cover: N, summary: true });

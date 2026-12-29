@@ -31,6 +31,11 @@ function later(f, ms){ return setTimeout(f, ms); }   /* local waits only — not
 
 /* ── the words people use for a feature (added to its title and description) ── */
 var SYN = [
+  [/^away\b/, 'away vacation out of office out of town auto reply auto replies autoreply auto-reply automatic reply holiday time off cover covering gmail google notifications'],   /* patch FINDAWAY */
+  [/^payroll settings/, 'paid through pay schedule paydays payday pay days last day paid'],   /* patch FINDALL */
+  [/^phone notifications/, 'push notifications notification alerts phone bell'],
+  [/^connect google/, 'google gmail connect reconnect link email e-mail account calendar drive sign in'],
+  [/^my email/, 'email e-mail emails mail gmail inbox'],
   [/^quick add|^(?:job )?expenses/, 'receipt receipts expense expenses cost scan'],
   [/^timesheets?|^time clock/, 'hours time clock timesheet timesheets'],
   [/^team roles/, 'team roles roles owner 1 owner 2 owners owner seats seat safety coordinator senior pm apm assistant pm job teams titles who does what positions'],
@@ -127,10 +132,51 @@ function hubItems(){
 D.addEventListener('gc-hub-open', function(e){ var p = e && e.detail && e.detail.panel; later(function(){ if (p && p.isConnected) { HUB.items = readHub(p); HUB.who = who(); } }, 450); });
 function diamondEntries(){ return hubItems().map(function(x){ return { kind: 'hub', t: x.label, ic: x.ic || '💎', d: '', where: '💎 menu' }; }); }
 
+/* patch FINDAWAY: 5. windows that open from a small button somewhere: found by their own name and opened directly */
+function actEntries(){
+  var out = [], adm = false; try { adm = !!(W.__GC_AUTH__ && W.__GC_AUTH__.isAdmin && W.__GC_AUTH__.isAdmin()); } catch (e) {}
+  if (W._gcAway && W._gcAway.open) out.push({ kind: 'act', act: 'away', ic: adm ? '🏖' : '🔔', t: adm ? 'Away & phone notifications' : 'Phone notifications', d: adm ? 'Out of office: who covers, the Gmail auto-reply, notifications' : 'Notifications on this phone', where: '💎 menu' });
+  if (adm && W._gcConnectGoogleCal) out.push({ kind: 'act', act: 'google', ic: '🔗', t: 'Connect Google (Gmail)', d: 'Link your own Gmail to the CRM', where: '🏖 Away' });
+  if (W._gcMyEmail && W._gcMyEmail.open) { var can = true; try { can = typeof W._gcMyEmail.can !== 'function' || !!W._gcMyEmail.can(); } catch (e) { can = false; } if (can) out.push({ kind: 'act', act: 'mail', ic: '✉', t: 'My email', d: 'Your Gmail in the CRM', where: '💎 menu' }); }
+  return out;
+}
+/* patch FINDALL: 6. the pages inside a page, read from the page's own list (its own rule says who sees them) */
+function onMenu(re){ return navButtons().some(function(b){ return re.test(bare(b.textContent)); }); }
+function partEntries(){
+  var out = [], P = W.__GC_PAY, put = function(kind, part, t, d, where){ out.push({ kind: 'part', page: kind, part: part, ic: iconOf(t) || '▸', t: bare(t), d: d || '', where: where }); };
+  try { if (onMenu(/^GrayCo Systems/i) && W._gcSys && W._gcSys.tileList) arr(W._gcSys.tileList()).forEach(function(x){ put('systems', x.k, x.ic + ' ' + x.b, x.d, '🧭 GrayCo Systems'); }); } catch (e) {}
+  try { if (P && P.canSee && P.canSee() && W._gcOpenPayrollTab) [['adp', '🏦 ADP hand-off', 'payroll file for ADP, server payroll drafts'], ['subrun', '🧾 Sub check run', 'pay subs, sub checks, print checks'], ['run', '💵 Run Payroll', 'paychecks, hours'], ['approvals', '✅ Payroll approvals', 'approve payroll'],
+    ['employees', '👥 Payroll employees', 'pay rate, salary, direct deposit'], ['withholding', '🏛 Withholding & Taxes', 'payroll tax, w-4'], ['settings', '⚙ Payroll settings', 'paid through, pay schedule, paydays']].concat(P.isAdmin && P.isAdmin() ? (W._gcF941Render ? [['f941', '🧾 Form 941', 'quarterly payroll tax']] : []).concat(W._gcMsTaxRender ? [['mstax', '🏛 MS contractor tax', 'Mississippi']] : []) : [])
+      .forEach(function(x){ put('payroll', x[0], x[1], x[2], '💵 Payroll'); }); } catch (e) {}
+  try { if (onMenu(/^Accounting/i) && W._gcAcctUI && W._gcAcctUI.nav) W._gcAcctUI.nav().forEach(function(n){ if (n[0] !== 'home') put('acct', n[0], n[0] === 'tools' ? '🧰 Accounting tools' : n[0] === 'match' ? '✅ Match (bank and bills)' : n[1], { pnl: 'P&L, income statement', in: 'deposits, customer payments', out: 'bills, checks', match: 'bank statement, duplicates, wrong job' }[n[0]] || '', '📊 Accounting'); }); } catch (e) {}
+  try { if (onMenu(/^Marketing/i) && W._gcMkt && W._gcMkt.secs) W._gcMkt.secs().forEach(function(x){ put('mkt', x.id, x.ic + ' ' + (/^(dashboard|google|approvals)$/.test(x.id) ? 'Marketing: ' : '') + x.l, x.d, '📣 Marketing'); }); } catch (e) {}
+  if (W._gcTrain && W._gcTrain.open) put('train', '', '🎓 Training', 'guides, videos, how to, certificates', '💎 menu');
+  return out;
+}
+function openPart(x){
+  if (x.page === 'systems') { W._gcSys.tileOpen(x.part); return; }
+  if (x.page === 'payroll') { W._gcOpenPayrollTab(x.part); return; }
+  if (x.page === 'mkt') { W._gcMkt.open(x.part); return; }
+  if (x.page === 'train') { W._gcTrain.open(); return; }
+  if (x.page === 'acct') { W._setView('taxcenter'); waitFor(function(){ return D.getElementById('gck-root') && W._gcAcctUI.go(x.part) ? 1 : 0; }, 10000, function(v){ if (!v) note(x.t + ' did not open.'); }); }
+}
+/* estimates: from this computer's own copy, read when the box is used (at most once in 5 minutes); admins and the office */
+var EST = { at: 0, l: [] };
+function readEst(){ if (!canAdmin() || Date.now() - EST.at < 3e5 || typeof W.idbGet !== 'function') return; EST.at = Date.now();
+  try { Promise.resolve(W.idbGet('estimates')).then(function(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } } EST.l = arr(v).filter(function(e){ return e && e.id && !e.deleted && !e.archived && !(W._gcIsTombstoned && W._gcIsTombstoned('estimates', e.id)); }); }, function(){}); } catch (e) {} }
+D.addEventListener('focusin', function(e){ var t = e.target; if (t && t.closest && t.closest('#_masterSearch')) readEst(); });
+function estHits(q){
+  if (!canAdmin() || !EST.l.length || q.length < 3 || !W._gcHit) return [];
+  var C0 = W._gcCo; return EST.l.filter(function(e){ try { if (C0 && C0.filter() !== 'all' && !C0.pass(e, 'est')) return false; } catch (x) {} return W._gcHit([e.name, e.title, e.projectName, e.client, e.customer, e.address, e.num, e.number, e.estNum].filter(function(v){ return typeof v === 'string' || typeof v === 'number'; }).join(' '), q); }).slice(0, 6)
+    .map(function(e){ return { type: 'estimate', group: 'Estimates', icon: '📐', label: s(e.name || e.title || e.projectName || e.client || 'Estimate'), detail: [s(e.client), s(e.address), e.status ? 'Status: ' + s(e.status) : ''].filter(Boolean), feat: { kind: 'est', id: e.id, t: 'The estimate' } }; });
+}
+var ACT = { away: function(){ W._gcAway.open(); }, google: function(){ W._gcConnectGoogleCal('away'); }, mail: function(){ W._gcMyEmail.open(); } };
+/* FINDALL: the words the left menu's own search knows for a tab ("billing" → Invoices) */
+function aliasFor(x){ if (x.kind !== 'tab' && x.kind !== 'page') return ''; var t = low(bare(x.t)), h = arr(W._gcTabIndex).filter(function(i){ return low(i.label) === t || (i.id === 'todo' && /^to-?do/.test(t)); })[0]; return h ? arr(h.aliases).join(' ') : ''; }
 function all(){
   var out = [], seen = {};
-  [hubEntries, cardEntries, tabEntries, hiddenEntries, diamondEntries].forEach(function(f){ var l = []; try { l = f(); } catch (e) {} l.forEach(function(x){
-    var k = low(bare(x.t)) + (x.find ? '|' + x.find : ''); if (!k || seen[k]) return; seen[k] = 1; x.syn = synFor(x.t); out.push(x); }); });
+  [actEntries, hubEntries, cardEntries, tabEntries, partEntries, hiddenEntries, diamondEntries].forEach(function(f){ var l = []; try { l = f(); } catch (e) {} l.forEach(function(x){
+    var k = low(bare(x.t)) + (x.find ? '|' + x.find : ''); if (!k || seen[k]) return; seen[k] = 1; x.syn = synFor(x.t) + ' ' + aliasFor(x); out.push(x); }); });
   return out;
 }
 
@@ -148,8 +194,8 @@ function find(q){
   all().forEach(function(x){
     var T = low(bare(x.t)), S = low(x.syn), A = T + ' ' + S + ' ' + low(x.d) + ' ' + low(x.where);
     if (!toks.every(function(t){ return has(short ? T + ' ' + S : A, t, short); })) return;
-    var sc = T.indexOf(q) === 0 ? 120 : T.indexOf(q) >= 0 ? 100 : toks.every(function(t){ return has(T, t); }) ? 85 : (' ' + S + ' ').indexOf(' ' + q + ' ') >= 0 ? 75 : toks.every(function(t){ return has(T + ' ' + S, t); }) ? 60 : 30;
-    sc += { sec: 6, card: 6, row: 4, tab: 3, hub: 2 }[x.kind] || 0;
+    var sc = T === q ? 160 /* FINDALL: its whole name */ : T.indexOf(q) === 0 ? 120 : T.indexOf(q) >= 0 ? 100 : toks.every(function(t){ return has(T, t); }) ? 85 : (' ' + S + ' ').indexOf(' ' + q + ' ') >= 0 ? 75 : toks.every(function(t){ return has(T + ' ' + S, t); }) ? 60 : 30;
+    sc += { act: 8, part: 5, sec: 6, card: 6, row: 4, tab: 3, hub: 2 }[x.kind] || 0;
     if (x.find) sc += 1;
     res.push({ x: x, sc: sc });
   });
@@ -159,6 +205,8 @@ function find(q){
 /* the top search box: the feature hits go on top, under their own heading */
 function merge(hits, q){
   hits = arr(hits); var f = []; try { f = find(q); } catch (e) { f = []; }
+  var es = []; try { es = estHits(low(clean(q))); } catch (e) {}   /* FINDALL */
+  if (es.length) { hits.forEach(function(h){ if (h && !h.group) h.group = 'Jobs, people & records'; }); hits = hits.concat(es); }
   if (!f.length) return hits;
   f = f.slice(0, hits.length ? 6 : 12).map(function(x){
     var d = clean(x.d); if (d.length > 150) d = d.slice(0, 147) + '…';
@@ -211,6 +259,9 @@ function open(x){
       });
       return;
     }
+    if (x.kind === 'act') { try { ACT[x.act](); } catch (e) { note('Could not open ' + x.t + ' right now.'); } return; }   /* FINDAWAY */
+    if (x.kind === 'part') { try { openPart(x); } catch (e) { note('Could not open ' + x.t + ' right now.'); } return; }   /* FINDALL */
+    if (x.kind === 'est') { try { if (W._gcEST3 && W._gcEST3.open) W._gcEST3.open(x.id); else W._gcOpenEstimateObj(x.id); } catch (e) { go('estimates'); } return; }
     if (x.kind === 'page') { if (typeof W._setView === 'function') W._setView(x.id); return; }   /* SEARCHHIDE */
     if (x.kind === 'tab') {
       var t = low(bare(x.t)), b = navButtons().filter(function(n){ return low(bare(n.textContent)) === t; })[0];

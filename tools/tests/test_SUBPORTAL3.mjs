@@ -141,7 +141,7 @@ await t('the photos code lists the jobs the portal gives this sub; sub-photos up
   const H = require(path.join(FN, 'sub-photos.js')).handler;
   const up = await H({ httpMethod: 'POST', headers: { origin: 'https://portal.grayco-cs.com', 'x-sub-token': c.j.code, 'x-nf-client-connection-ip': '10.2.2.2' }, body: JSON.stringify({ action: 'upload', jobId: 'P1', name: 'a.jpg', data: big.toString('base64'), thumb: small.toString('base64'), tag: 'During' }) });
   eq(up.statusCode, 200, up.body);
-  const rec = KV.gc_photos.find(x => x.source === 'sub');
+  const rec = (typeof KV.gc_photos === 'string' ? JSON.parse(KV.gc_photos) : KV.gc_photos).find(x => x.source === 'sub');   /* the list is saved as text */
   eq([rec.ref, rec.thumbRef, rec.by, rec.subCompany, rec.shared], ['sb:crm-files/' + sha(big) + '.jpg', 'sb:crm-files/' + sha(small) + '.jpg', 'Sample Drywall LLC (sub)', 'Sample Drywall LLC', false]);
   yes(STORED.includes(sha(small) + '.jpg'));
   const up2 = await H({ httpMethod: 'POST', headers: { origin: 'https://portal.grayco-cs.com', 'x-sub-token': c.j.code, 'x-nf-client-connection-ip': '10.2.2.3' }, body: JSON.stringify({ action: 'upload', jobId: 'P2', name: 'b.jpg', data: big.toString('base64') }) });
