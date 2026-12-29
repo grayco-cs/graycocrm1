@@ -406,9 +406,10 @@ function sweep(){
     if (!signedIn() || !projects().length) return 0;
     var l = tasks(), now = nowIso(), ch = 0, want = wanted();
     Object.keys(want).forEach(function(id){ var w = want[id], cur = l.find(function(y){ return y && y.id === id; });
+      if (cur && cur.archived) { if (!cur.notNeeded || cur.notNeeded.by !== 'CRM') return; cur.archived = false; cur.done = true; }   /* patch TODOLESS: a person removed it: it stays away; the CRM did and the job needs it now: back */
       if (!cur) { l.push({ id: id, kind: 'epahud', pid: w.p.id, label: w.label, note: w.note, assignee: w.assignee, prio: w.prio, addedBy: 'CRM', addedAt: now, updatedAt: now, done: false }); ch++; }
       else if (cur.done || cur.label !== w.label) { cur.label = w.label; cur.note = w.note; cur.prio = w.prio; cur.done = false; cur.updatedAt = now; ch++; } });
-    l.forEach(function(y){ if (y && !y.done && /^EPAHUD_/.test(s(y.id)) && !want[y.id]) { var p = proj(y.pid); if (!office() && !(p && low(p.pm) === low(me()))) return; y.done = true; y.doneAt = y.updatedAt = now; y.resolution = 'sent / handled on 📑 Paperwork'; ch++; } });
+    l.forEach(function(y){ if (y && !y.done && !y.archived && !y.restored && /^EPAHUD_/.test(s(y.id)) && !want[y.id]) { var p = proj(y.pid); if (!office() && !(p && low(p.pm) === low(me()))) return; y.done = true; y.doneAt = y.updatedAt = now; y.resolution = 'sent / handled on 📑 Paperwork'; ch++; } });
     if (ch) saveTasks(l);
     return ch;
   } catch (e) { W.__gcEpErr = String(e && e.stack || e); return 0; }

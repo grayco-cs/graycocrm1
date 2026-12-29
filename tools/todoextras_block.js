@@ -16,8 +16,11 @@ var KINDS = [
   { k: 'expiring', t: 'Estimates getting old', d: 'a draft over 30 days old' },
   { k: 'bidfollow', t: '“Follow up on bid”', d: 'a bid with no contact lately' },
   { k: 'training', t: 'Training reminders', d: 'lessons left (one an admin asks for always shows)' },
-  { k: 'backup', t: 'Backup notices', d: 'the CRM backs itself up' }
+  { k: 'backup', t: 'Backup notices', d: 'the CRM backs itself up' },
+  { k: 'papers', own: 1, t: 'Show suggested paperwork on To-Do', d: 'papers you can send, finish photos, the closeout checklist' },   /* patch TODOLESS: only the person himself turns these on */
+  { k: 'papersme', own: 1, t: 'Also notify me', d: 'suggested paperwork counts in my number too' }
 ];
+var OWN = {}; KINDS.forEach(function(x){ if (x.own) OWN[x.k] = 1; });
 function kindOf(r){
   if (!r || r.src === 'st' || r.manualId) return '';            /* a to-do a person wrote is never an extra */
   var t = s(r.title || r.text), k = s(r.key);
@@ -48,7 +51,7 @@ function setMine(o){
   if (JSON.stringify(v) !== was) redraw();
 }
 function redraw(){ try { if (W._gcBustTodoCache) W._gcBustTodoCache(); } catch (e) {} try { if (W._gcTD2) W._gcTD2.paint(); } catch (e) {} }
-function on(kind){ var m = preview() ? {} : mine(); return typeof m[kind] === 'boolean' ? m[kind] : company(); }
+function on(kind){ var m = preview() ? {} : mine(); if (OWN[kind]) return m[kind] === true; return typeof m[kind] === 'boolean' ? m[kind] : company(); }
 function show(r){ var k = kindOf(r); return !k || on(k); }
 function filter(l){ return Array.isArray(l) ? l.filter(show) : l; }
 /* the part of ⚙ My automations */
@@ -56,7 +59,7 @@ function cb(k, on1){ return '<input type="checkbox" data-te-kind="' + k + '"' + 
 var BTN = 'padding:9px 12px;border-radius:10px;border:1px solid #16a34a;background:#fff;color:#166534;font:700 13px Inter,Arial,sans-serif;cursor:pointer';
 function allLabel(){ return company() ? 'Turn all off for everyone' : 'Turn all on for everyone'; }
 function html(row){   /* row = another person's saved choices (an admin on their profile); none = mine */
-  var is = function(k){ return row ? (typeof row[k] === 'boolean' ? row[k] : company()) : on(k); };
+  var is = function(k){ if (OWN[k]) return row ? row[k] === true : on(k); return row ? (typeof row[k] === 'boolean' ? row[k] : company()) : on(k); };
   return '<section data-ma-sec="todo" style="margin:0 0 14px"><h3 style="margin:0 0 2px;font:800 15px Inter,Arial,sans-serif">✅ Extra To-Do reminders</h3>'
     + '<div style="font-size:12.5px;color:#4b5563;margin:0 0 6px;line-height:1.4">' + (company() ? 'On for the company.' : 'Off unless you want them.') + ' Your real work always shows on ✅ To-Do.</div>'
     + KINDS.map(function(x){ return '<label style="display:flex;gap:10px;align-items:flex-start;padding:8px 2px;border-bottom:1px solid #f1f5f9;cursor:pointer">' + cb(x.k, is(x.k)) + '<span style="flex:1;font-size:14px;line-height:1.35"><b>' + esc(x.t) + '</b> <span style="color:#4b5563">— ' + esc(x.d) + '</span></span></label>'; }).join('')
@@ -74,14 +77,14 @@ function wire(box, row){
     Promise.resolve(W._gcAutomations && W._gcAutomations.set(set)).then(function(r){
       all.disabled = false;
       if (!r || r.__status !== 200) { if (msg) msg.textContent = (r && r.error) || 'Could not save — tap again.'; return; }
-      var m = row || mine(); q().forEach(function(i){ var k = i.getAttribute('data-te-kind'); if (typeof m[k] !== 'boolean') i.checked = company(); });
+      var m = row || mine(); q().forEach(function(i){ var k = i.getAttribute('data-te-kind'); if (!OWN[k] && typeof m[k] !== 'boolean') i.checked = company(); });
       all.textContent = allLabel(); lab(); redraw();
       if (msg) msg.textContent = (to ? 'On for everyone.' : 'Off for everyone.') + ' A person’s own choice on their profile stays.';
     });
   });
 }
 /* only what differs from the company is kept: the rest follows it */
-function read(box){ var o = {}; box.querySelectorAll('input[data-te-kind]').forEach(function(i){ if (i.checked !== company()) o[i.getAttribute('data-te-kind')] = i.checked; }); return o; }
+function read(box){ var o = {}; box.querySelectorAll('input[data-te-kind]').forEach(function(i){ if (i.checked !== (OWN[i.getAttribute('data-te-kind')] ? false : company())) o[i.getAttribute('data-te-kind')] = i.checked; }); return o; }
 function openPanel(){ if (W._gcMyAuto && W._gcMyAuto.open) W._gcMyAuto.open(); }
 D.addEventListener('click', function(e){ var b = e.target && e.target.closest && e.target.closest('[data-te-open]'); if (b) { e.preventDefault(); openPanel(); } });
 W._gcTodoExtras = { kinds: function(){ return KINDS.map(function(x){ return x.k; }); }, kindOf: kindOf, on: on, show: show, filter: filter, setMine: setMine, html: html, wire: wire, read: read, open: openPanel, company: company };

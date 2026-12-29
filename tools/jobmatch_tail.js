@@ -43,6 +43,7 @@ function state(aOrId){
   var id = s(a && (a.invId || a.id)), iv = invOf(id);
   var JM = W._gcJobMatch; if (!JM || !a) return null;
   var P = projects(), pid = s(a.pid || (iv && iv.pid));
+  if (!pid && a.overhead === true) return { id: id, pid: '', state: 'picked', label: '✓ Overhead — no job', why: 'picked by ' + s(a._officeMatchedBy), found: '', noJobAt: '', cands: [], best: '', block: false };   /* patch TODOOPEN */
   var key = id + '|' + pid + '|' + s(a.desc) + '|' + s(iv && iv.desc) + '|' + s(iv && iv.address) + '|' + P.length + '|' + JSON.stringify(a.jmPick || (iv && iv._jmPick) || '');
   if (C.k === key && C.p === P) return C.v;
   var by = pickedBy(a, iv), doc = docFor(a, iv), r = JM.check(doc, pid, P, { byPerson: by || false, deleted: arr(crm().deletedProjects) });

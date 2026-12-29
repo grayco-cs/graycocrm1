@@ -141,7 +141,7 @@ function build(src, opts){
     });
     /* everyone: my to-dos due by today (overdue included) — not the plans themselves */
     arr(src.gc_office_tasks).forEach(function(t){
-      if (!t || t.done || t.deleted || t.kind === PLAN_KIND || !t.id) return;
+      if (!t || t.done || t.deleted || t.archived || t.kind === PLAN_KIND || !t.id) return;
       const due = ymd(t.due || t.dueDate || t.forDate); if (!due || due > day) return;
       const who = arr(t.assignees).map(low);
       const forMe = who.indexOf(me.email) >= 0 || (!who.length && (R.office || R.admin)) || (t.shared && who.indexOf(me.email) >= 0);
