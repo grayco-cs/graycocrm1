@@ -166,4 +166,13 @@ if (X.person) {
     ok('11,196.40 gross + 1,226.00 employer taxes = 12,422.40, the same as Run Payroll', near(c.gross, C.GROSS) && near(c.employerTax, C.EMPLOYER) && near(c.total, C.COST) && c.noTax === 0, [a, c]); ok('the lines stay gross only (ADP does the taxes)', !!sv && sv.lines.every(l => !(Number(l.employerSS) > 0)), sv && sv.lines[0]);
   }
 }
+{
+  console.log('15. the forecast stays the same while the pay period runs; a pay somebody typed stays');
+  const CF = require(path.join(build, 'cashflow-core.js')), cf = (runs, today) => { const o = CF.collect({ payrollRuns: runs, payrollProfiles: [C.profiles()[0]], today }, { today: () => today, payAnchor: () => C.PAY }); return sum((Array.isArray(o) ? o : o.items).filter(i => /^payroll/.test(i.cat) && i.date <= '2026-12-26').map(i => i.amount)); };
+  const run = (s, to) => ({ id: 'PRA', auto: true, status: s, from: C.FROM, to, payDate: C.PAY, lines: [{ name: 'Ann Able', gross: 300, status: 'draft' }] });
+  const flat = cf([], '2026-12-23'); ok('no run yet: Ann’s usual 80 hours, 1,600.00 or with the employer’s share', flat >= 1600 && flat < 1800, flat);
+  ok('a half-filled draft of a period that still runs changes nothing', near(cf([run('draft', C.TO)], '2026-12-23'), flat), cf([run('draft', C.TO)], '2026-12-23')); ok('the period is over: the calculated run', near(cf([run('draft', C.TO)], '2026-12-24'), 300), cf([run('draft', C.TO)], '2026-12-24')); ok('sent for approval: the run', near(cf([run('pending', C.TO)], '2026-12-23'), 300));
+  const off = async x => { const DB3 = { payrollProfiles: [Object.assign({ id: 'pf-off', name: 'Office', active: true, updatedAt: '2026-12-01T12:00:00.000Z' }, x)], payrollRuns: [], timesheets: [] }, P3 = page(DB3).__GC_PAY, p = (await P3.profiles()).find(q => q.name === 'Office') || {}; return [p.payType, Number(p.hourlyRate) || 0, Number(p.annualSalary) || 0]; };
+  const a = await tryIt(() => off({ payType: 'hourly', hourlyRate: 23 })), b = await tryIt(() => off({ payType: 'salary', annualSalary: 52000 })); ok('the office’s 23.00 an hour stays 23.00, a salary stays a salary', a[1] === 23 && b[0] === 'salary' && b[2] === 52000, [a, b]);
+}
 console.log(`PAYEXACT_fn: ${n - bad} passed, ${bad} failed`); process.exit(bad ? 1 : 0);

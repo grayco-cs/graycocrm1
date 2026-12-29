@@ -4,6 +4,8 @@
     only complete when the office list was read too;
   - the register, the job costs and the P&L: payroll money typed by hand or read from the bank a second time is left out (withoutPay);
     the register is read again soon when the payroll runs were not on the page yet;
+  - the 8-week forecast: the estimate for a payday stays the same until the pay period is over, then the calculated run takes its place;
+    the office's pay is only filled in when none was typed;
   - Payroll → a person's pay: what "Pay change takes effect" means; the hours window of a waiting check: its box and its message.
 Idempotent: a second run says "already patched"."""
 import os, sys
@@ -35,6 +37,12 @@ rep("the employer taxes the run worked out, never a guess (noTax = runs without 
 
 # ── a run of the whole company says so: hours that come in later for somebody without a check on it are on the next one ──
 rep("  run.from=S.from; run.to=S.to; run.payDate=S.payDate; run.lines=S.lines; run.totals=t;\n", "  run.from=S.from; run.to=S.to; run.payDate=S.payDate; run.lines=S.lines; run.totals=t; run.clockRule=1;   /* patch PAYEXACT2 */\n")
+
+# ── the forecast, and a pay that was typed ──
+rep("    if(allPaid) return;\n    var est=st!=='approved';   /* patch PAYEXACT",
+    "    if(allPaid) return;\n    if(r.auto===true && st==='draft' && day(r.to)>=t) return;   /* patch PAYEXACT2: the pay period still runs: the usual estimate stays until its hours are all in */\n    var est=st!=='approved';   /* patch PAYEXACT")
+rep("(p.payType!=='hourly' || Number(p.hourlyRate)!==20)){",
+    '!(n2(p.hourlyRate)>0) && !(n2(p.annualSalary)>0) && !(n2(p.dayRate)>0)){   /* patch PAYEXACT2: only when no pay was typed; a pay somebody typed stays */')
 
 # ── words ──
 rep('title="Leave blank to change the pay now. With a date, pay periods that end before it keep the old pay and tax type."', 'title="Leave blank: every day not paid yet gets the new pay. With a date, the days before it keep the old pay. Weeks already paid stay as they were paid."')

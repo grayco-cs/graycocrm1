@@ -202,6 +202,7 @@ function collect(raw, hooks){
     if (!r) return; var st = low(r.status);
     if (/^(void|voided|denied|paid|deleted)$/.test(st)) return;
     var pd = day(r.payDate || r.payday || r.date); if (!pd || pd < t) return;
+    if (r.auto === true && st === 'draft' && day(r.to) >= t) return;   /* patch PAYEXACT2: the pay period still runs: the usual estimate stays */
     var L = arr(r.lines);
     if (L.length && L.every(function(x){ return low(x && x.status) === 'paid'; })) return;
     runPay[pd] = 1;

@@ -96998,7 +96998,7 @@ async function profiles(){
       /* patch PMG: no salary is forced by a person's name — Admin → 👥 Team roles → Pay structure templates */
       /* patch EST4: a one-time pay set-up that matched a person by name was here; each person's pay settings are kept in the data */
       // Office admin: hourly at $20/hr.
-      if((p.name==='Office' || /office admin/i.test(p.name||'')) && (p.payType!=='hourly' || Number(p.hourlyRate)!==20)){
+      if((p.name==='Office' || /office admin/i.test(p.name||'')) && !(n2(p.hourlyRate)>0) && !(n2(p.annualSalary)>0) && !(n2(p.dayRate)>0)){   /* patch PAYEXACT2: only when no pay was typed; a pay somebody typed stays */
         p.payType='hourly'; p.hourlyRate=20; p.updatedAt=new Date().toISOString();   /* patch PROFDUP: stamped, so the sync keeps it */
         _migChanged=true;
       }
@@ -135308,6 +135308,7 @@ function payrollScheduled(){
     var pd=day(r.payDate||r.payday||r.date); if(!pd || pd<t) return;
     var allPaid=(r.lines||[]).length && (r.lines||[]).every(function(Ln){ return low(Ln.status)==='paid'; });
     if(allPaid) return;
+    if(r.auto===true && st==='draft' && day(r.to)>=t) return;   /* patch PAYEXACT2: the pay period still runs: the usual estimate stays until its hours are all in */
     var est=st!=='approved';   /* patch PAYEXACT: a run nobody approved is an estimate */
     out.push({ kind:'payroll', est:est, id:r.id, who:(est?'Payroll estimate ':'Payroll ')+(r.from?fmtDay(r.from)+' – '+fmtDay(r.to):''), pay:pd, amount:runCost(r), note:(r.lines||[]).length+' people · gross + employer taxes'+(est?' · estimate, not approved yet':'') });
   });
