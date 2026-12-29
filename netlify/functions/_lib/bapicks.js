@@ -17,7 +17,7 @@ function obj(v){ return v && typeof v === 'object' && !Array.isArray(v) ? v : {}
 const MAX_JOBS = 60, PER_SIDE = 4;
 const RANK = { tag: 3, ai: 2, order: 1 };
 
-function doneDate(p){ const v = s(p.completedAt || p.completionDate || p.endDate || p.closedAt || p.finishedAt); return /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : ''; }
+function doneDate(p){ const v = s(p.completionDate || p.completedAt || p.endDate || p.closedAt || p.finishedAt); return /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : ''; }
 function isDone(p){ return /^(completed?|closed|paid|finished)/i.test(s(p.status)) || (!!doneDate(p) && /complete/i.test(s(p.status))); }
 function permOk(doc, p){ const r = doc && doc.perms && doc.perms['job_' + s(p && p.id)]; return !!((r && !r.del && r.marketing === true) || (p && (p.marketingOk === true || p.mktPhotoOk === true))); }
 function ccIds(p){ return [p.ccProjectId, p.ccamId, p.companycamId, p.companyCamId].map(s).filter(Boolean).filter(function(v, i, a){ return a.indexOf(v) === i; }); }

@@ -7,7 +7,7 @@
    THE ONE RULE, asked by every way out (pause.js, right before anything leaves) and by the parts that can post on the portal instead:
      · automatic texts and e-mails start Monday January 4, 2027, 9 AM Central, and go only to a customer who is NEW: the PERSON was first added on
        or after January 4. By person (phone, e-mail, the customer record behind a job or lead, the street address), never by job: a customer from
-       before with a new job stays "from before". No date on a record, an import or a record typed in from old papers = from before.
+       before with a new job stays "from before". No date on a record, an import, a record typed in from old papers, or work whose own days are before January 4 = from before.
      · a customer from before: automatic things show on the portal page only. No text, no e-mail.
      · nothing that was made, held or approved before the start goes out, not later either (sweep() below: kept, with the reason, and the office
        gets ONE list).
@@ -38,10 +38,20 @@ const STAMPS = ['createdAt', 'savedAtFirst', 'created', 'addedAt', 'receivedAt',
 function timeOf(v){ if (typeof v === 'number') return v; v = s(v); if (!v) return NaN; return Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(v) ? v + 'T06:00:00Z' : v); }
 /* the CRM's pages put the moment in the number of a record: CUST / PRJ / P / LEAD / L + 13 digits, or the same in 8 letters */
 function idTime(id){ const m = /^(?:CUST|PRJ|JOB|LEAD|LD|P|L)[-_]?(\d{13}|[0-9a-z]{8})(?![0-9a-z])/i.exec(s(id)) || /^(?:CUST|PRJ|LEAD)[-_]?(\d{13}|[0-9a-z]{8})/i.exec(s(id)); if (!m) return NaN; const t = /^\d{13}$/.test(m[1]) ? Number(m[1]) : parseInt(m[1], 36); return t > Date.parse('2015-01-01') && t < now() + DAY ? t : NaN; }
+/* patch YEARBACK (owner 12/28: "I also will be entering information into 2026 when I'm in 2027"): the days of the work itself count too. Sold, signed,
+   started, done, invoiced, paid: any one of them before January 4 = from before, whenever it was typed in. */
+const OWN = ['startDate', 'endDate', 'completionDate', 'contractSignedAt', 'contractSignedOn', 'signedAt', 'soldAt', 'soldDate', 'wonAt', 'paidInFullAt', 'paidDate', 'completedAt', 'closedAt', 'customerSince', 'leadDate', 'date'];
+function ownAt(r){
+  if (!r || typeof r !== 'object') return NaN; const in1 = (k, f) => r[k] && typeof r[k] === 'object' ? r[k][f] : null;
+  const l = OWN.map(k => timeOf(r[k])).concat([in1('contractSigned', 'at'), in1('estSigned', 'at'), in1('contractFrom', 'signedAt')].map(timeOf)).filter(t => isFinite(t) && t > 0); return l.length ? Math.min.apply(null, l) : NaN;
+}
+/* is this old work, only being added in? (the "Old job" box, or its own days) */
+function oldWork(r){ return !!r && (!!r.dataEntry || !!r.dataEnteredAt || ownAt(r) < NEW_DAY); }
 /* → ms, or 0 = from before (no date, an import, a record from old papers) */
 function madeAt(r){
   if (!r || r.importedHistory || r.historyOnly || r.noSend || r.importedAt || r.dataEntry || r.dataEnteredAt || /invoice-entry|import|history/i.test(s(r.createdVia)) || /^QB_/i.test(s(r.id)) || s(r.qbCustomerId)) return 0;
   const top = now() + 2 * DAY, l = STAMPS.map(k => timeOf(r[k])).concat([idTime(r.id)]).filter(t => isFinite(t) && t > 0 && t < top); if (!l.length) return 0;
+  const own = ownAt(r); if (isFinite(own)) l.push(own);
   return Math.min.apply(null, l.concat(['savedAt', 'updatedAt'].map(k => timeOf(r[k])).filter(t => isFinite(t) && t > 0)));
 }
 
@@ -71,7 +81,14 @@ function group(data, addrs, rec){
 function firstOf(data, addrs, rec){   /* → { known, at: ms | 0, keys: [contact marks], homes: [street marks] } */
   const LC = require('./leadcheck.js'), g = group(data, addrs, rec), X = g.X, l = Array.from(g.seen).map(i => X.recs[i]), keys = new Set(addrs), homes = new Set(); let t = Infinity;
   l.forEach(x => { t = Math.min(t, madeAt(x.r)); x.c.forEach(a => keys.add(a)); x.a.forEach(a => { homes.add('a:' + a.num + '|' + a.loose); (X.num.get(a.num) || []).forEach(i => { if (!g.seen.has(i) && X.recs[i].a.some(b => LC.sameAddr(a, b))) t = Math.min(t, madeAt(X.recs[i].r)); }); }); });
-  return { known: l.length > 0, at: isFinite(t) ? t : 0, keys: Array.from(keys), homes: Array.from(homes) };
+  return { known: l.length > 0, at: isFinite(t) ? t : 0, keys: Array.from(keys), homes: Array.from(homes), jobs: l.filter(x => x.kind === 'p').map(x => s(x.r.id)).filter(Boolean) };
+}
+/* patch YEARBACK: an invoice, a bill or a payment on one of the person's jobs with a day before "from". Asked only when everything else says "new" */
+let INVC = { at: 0, l: null };
+async function oldInv(f, from){
+  if (!f.jobs.length) return false; if (!INVC.l || now() - INVC.at > 120000 || now() < INVC.at) { const d = await require('./mailidx.js').crmData(['invs']); if (!d || !Array.isArray(d.invs)) throw new Error('the invoices could not be read'); INVC = { at: now(), l: d.invs }; }
+  const ids = new Set(f.jobs), old = v => { const t = timeOf(v); return isFinite(t) && t > 0 && t < from; };
+  return arr(INVC.l).some(v => ids.has(s(v.pid || v.projectId || v.jobId)) && !v.deleted && !/void|cancel/i.test(s(v.status)) && ([v.date, v.invoiceDate, v.sentDate, v.recvDate, v.billDate, v.paidDate, v.lastPaidDate].some(old) || arr(v.payments).some(p => old(p.date))));
 }
 
 /* ── the marks of everybody known before the start (hashed; nobody can read a name, number or address in it) ── */
@@ -98,13 +115,13 @@ async function who(addrs, o){
     if (!mine.length) return 'none';
     const f = firstOf(data, mine), from = o.from || NEW_DAY;
     if (!f.known) { const e = PW().mapOf(data).get(mine[0]); if (e && e.sub) return 'sub'; return from === NEW_DAY && await inSnap(f) ? 'before' : 'none'; }
-    if (!(f.at >= from)) return 'before'; return from === NEW_DAY && await inSnap(f) ? 'before' : 'new';
+    if (!(f.at >= from)) return 'before'; return (from === NEW_DAY && await inSnap(f)) || await oldInv(f, from) ? 'before' : 'new';
   } catch (e) { return 'unreadable'; }
 }
 /* a job's customer: may something automatic go by text / e-mail, or does it go on the portal page only? Unknown → portal */
 async function portalOnly(data, p, o){   /* o.hello: the welcome / the portal invite, which go before the start already */
   const hello = !!(o && o.hello) && !started(), from = hello ? WELCOME_FROM : NEW_DAY; if (hook && hook.off) return false; if (hook && hook.who) return (await hook.who([], { job: p })) !== 'new'; if (!p || (!started() && !hello)) return true;
-  try { const f = firstOf(data && (data.customers || data.projects) ? data : await PW().lists(), PW().contactsOf(p), p); return !f.known || !(f.at >= from) || (!hello && await inSnap(f)); } catch (e) { return true; }
+  try { const f = firstOf(data && (data.customers || data.projects) ? data : await PW().lists(), PW().contactsOf(p), p); return !f.known || !(f.at >= from) || (!hello && await inSnap(f)) || await oldInv(f, from); } catch (e) { return true; }
 }
 
 /* the same question before something is written, for one person: '' = it may go · else why not ('wait: …' = ask again later) */
@@ -207,5 +224,5 @@ async function officeList(L){
   return !!(w && w.ok);
 }
 
-module.exports = { invDone, beforeAsNow, byCrm, custCard, cardToPortal, cardOld, sweep, plain, START, NEW_DAY, WELCOME_FROM, LABEL, REASON, SAY, SAY_WAIT, started, madeAt, firstOf, who, mayAuto, portalOnly, gate, stopped, remember,
-  _t: { set: h => { hook = h || null; }, idTime, index, snap }, _reset: () => { IDX = new WeakMap(); SNAPC = null; } };
+module.exports = { invDone, beforeAsNow, byCrm, custCard, cardToPortal, cardOld, sweep, plain, START, NEW_DAY, WELCOME_FROM, LABEL, REASON, SAY, SAY_WAIT, started, madeAt, ownAt, oldWork, firstOf, who, mayAuto, portalOnly, gate, stopped, remember,
+  _t: { set: h => { hook = h || null; }, idTime, index, snap }, _reset: () => { IDX = new WeakMap(); SNAPC = null; INVC = { at: 0, l: null }; } };

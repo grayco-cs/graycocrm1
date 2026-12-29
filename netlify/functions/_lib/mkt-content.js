@@ -260,7 +260,7 @@ function kindOf(p){
   if (/commercial|\bti\b|tenant/.test(t)) return 'Commercial';
   return 'Residential';
 }
-function doneDate(p){ var v = s(p.completedAt || p.completionDate || p.endDate || p.closedAt || p.finishedAt); return /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : ''; }
+function doneDate(p){ var v = s(p.completionDate || p.completedAt || p.endDate || p.closedAt || p.finishedAt); return /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : ''; }
 function isDone(p){ return /^(completed?|closed|paid|finished)/i.test(s(p.status)) || !!doneDate(p) && /complete/i.test(s(p.status)); }
 function dead(x){ return !x || x.deleted === true || x._deleted === true || x.__deleted === true; }
 /* every contact with an e-mail and what we know about them: { email, name, first, zip, city, kinds[], jobs[], commercial, insurance } */

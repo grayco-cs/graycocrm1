@@ -206,9 +206,10 @@ function lastBy(p, field, name){ const l = arr(p.assignLog).filter(x => x && x.f
 const RECENT_MS = 60 * 60 * 1000, NEWJOB_MS = 24 * 60 * 60 * 1000;
 function tms(v){ if (v == null || v === '') return 0; if (typeof v === 'number') return v < 1e12 ? v * 1000 : v; const d = Date.parse(v); return isNaN(d) ? 0 : d; }
 function recentLog(ix, p, field, email, now){
+  const c = tms(p.createdAt || p.created); if (c && now - c <= NEWJOB_MS && require('./newcust.js').oldWork(p)) return false;   /* patch YEARBACK */
   return arr(p.assignLog).some(x => x && x.field === field && !x.auto && !/^auto:/i.test(s(x.by)) && who(ix, x.to) === email && now - tms(x.at) <= RECENT_MS && tms(x.at) <= now + 5 * 60 * 1000);
 }
-function newJob(p, now){ const c = tms(p.createdAt || p.created || p.dateCreated); return !!c && now - c <= NEWJOB_MS && c <= now + 5 * 60 * 1000; }
+function newJob(p, now){ if (require('./newcust.js').oldWork(p)) return false; /* patch YEARBACK: old work, only added in */ const c = tms(p.createdAt || p.created || p.dateCreated); return !!c && now - c <= NEWJOB_MS && c <= now + 5 * 60 * 1000; }
 async function sweepCrm(projects, opts){
   opts = opts || {};
   if (!Array.isArray(projects)) { try { projects = arr((await core().kvRead(['projects'])).projects); } catch (e) { return { error: 'the CRM job list could not be read' }; } }
@@ -436,4 +437,4 @@ async function bidTextedLead(leadId, role, email){
 }
 function dueIsoOf(job){ const d = s(job.ourDue || job.bidDueDate).slice(0, 10), t = s(job.ourDue ? job.ourDueTime : job.bidDueTime); return /^\d{4}-\d{2}-\d{2}$/.test(d) ? d + (/^\d{2}:\d{2}$/.test(t) ? 'T' + t : '') : ''; }
 
-module.exports = { KEY, ROLE, announce, bidJob, bidChanges, leadNotice, sweepCrm, index, who, fmtDue, textBody, noticeText, threadOf, staffId, leadInvite, leadPickup, EST_ROLE, canEst, assignTexts, refsOf, bidTextedLead, leadAsgTexted, leadTxtKey, _D };   /* PICKROLES: + canEst */   /* PORTALSTAGE: + leadInvite, leadPickup */
+module.exports = { KEY, ROLE, announce, bidJob, bidChanges, leadNotice, sweepCrm, index, who, fmtDue, textBody, noticeText, threadOf, staffId, leadInvite, leadPickup, EST_ROLE, canEst, assignTexts, refsOf, bidTextedLead, leadAsgTexted, leadTxtKey, newJob, _D };   /* PICKROLES: + canEst */   /* PORTALSTAGE: + leadInvite, leadPickup */

@@ -218,7 +218,7 @@ function recordOn(pid){
    the payment list and the office is asked which one. → what was done, in words ('' = not saved) */
 function received(pid, o){
   var p = proj(pid), a = r2(o && o.amount), by = meUser().name; if (!p || !(a > 0)) return '';
-  var pay = { id: s(o.id) || 'PAY-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(), pid: s(pid), amount: a, date: R.day(), method: 'Check', note: s(o.ref), createdAt: nowIso(), recordedBy: by }, x = settle(pay, pid, by); if (!x) return '';
+  var pay = { id: s(o.id) || 'PAY-' + Date.now().toString(36).toUpperCase() + '-' + Math.random().toString(36).slice(2, 6).toUpperCase(), pid: s(pid), amount: a, date: s(o.date) || R.day(), method: 'Check', note: s(o.ref), createdAt: nowIso(), recordedBy: by }, x = settle(pay, pid, by); if (!x) return '';
   if (x.ask) loadPP().then(function(L){ L = L.concat([pay]); PP.list = L; try { if (Array.isArray(crm().projectPayments)) crm().projectPayments = L; } catch (e) {} return Promise.resolve(W.idbSet ? W.idbSet('projectPayments', L) : null).then(function(){ if (W._supaUpsert) W._supaUpsert('projectPayments', L); }); }).catch(warn);
   var how = x.made ? x.how : x.ask ? 'more than one invoice is open — ✅ Approvals asks which one' : 'on invoice ' + numOf(x.inv);
   note(pid, '💵 Payment ' + R.usd(a) + (s(o.ref) ? ' (' + s(o.ref).slice(0, 60) + ')' : '') + ' received — ' + how + '.'); return how;
