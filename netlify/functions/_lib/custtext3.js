@@ -11,7 +11,7 @@
                      there) → one text each, only while it still has a balance (read again right before sending); never paid / void / archived
      thank_you_queue 🙏 the job became Completed (payreview.js: only possible once every customer invoice is paid and the contract is
                      fully billed) → ONE text: thank you + the Google review link. Once per job (a re-open + re-complete sends nothing).
-   patch HOLDREMIND (owner 12/24): sign7, due and thank-you start January 4, 9 AM Central; only what happens after that counts.
+   patch HOLDREMIND (owner 12/24): sign7, due and thank-you start January 8 (startday.js), 9 AM Central; only what happens after that counts.
    Each is an ⚡ Automations switch, default ON (owner 12/17) — no wait for the go-live, no January / approval card, and they pass data-entry
    mode (custquiet meta mainFive → pause.js). Rules for every text: 7 AM–6 PM Central only (outside that this run sends nothing — the
    next hourly run in the window does), a mobile number, STOP / declined texts / the customer's 🔕 (custreach sendText), the customer
@@ -93,8 +93,8 @@ async function textOne(o){
   const CR = require('./custreach.js'), CQ = require('./custquiet.js');
   /* patch CUSTMSG: this job's switch, else its PM's default, else the company switch */
   try { const d = await require('./custmsg.js').decide(o.kind, o.p, o.data); if (!d.on) return { skipped: 'off for this job (' + d.say + ')' }; } catch (e) { return { skipped: 'the message switches could not be read' }; }
-  if (!require('./newcust.js').beforeAsNow(o.kind) && await require('./newcust.js').portalOnly(o.data, o.p)) {   /* patch NEWONLY: a customer from before January 4 → on the portal page, no text */
-    if (o.kind === 'thank_you_queue') return { skipped: 'a customer from before January 4' };
+  if (!require('./newcust.js').beforeAsNow(o.kind) && await require('./newcust.js').portalOnly(o.data, o.p)) {   /* patch NEWONLY: a customer from before January 8 → on the portal page, no text */
+    if (o.kind === 'thank_you_queue') return { skipped: 'a customer from before ' + require('./startday.js').LABEL };
     if (!(await claim(o.key, { kind: o.kind, pid: s(o.p.id), portal: true }))) return { skipped: 'already sent' };
     const w = await CR.postPortal(s(o.p.id), o.text.split('{link}').join('').replace(/\s*(Reply STOP[^.\n]*\.?)/gi, '').replace(/[ \t]+/g, ' ').trim(), o.kind, o.key);
     if (!w || !w.ok) { await unclaim(o.key); return { skipped: 'not on the portal: ' + s(w && w.error) }; } return { portal: true };
@@ -127,7 +127,7 @@ async function sweep(opts){
      A kind whose company switch is off still runs when some job / PM turned it on; every text asks for its own job (CM.allows). */
   const CM = require('./custmsg.js');
   const on = {}, comp = {}; for (const k of KINDS) { comp[k] = await AUTO.isOn(k); on[k] = comp[k] || await CM.anyOn(k).catch(function(){ return false; }); out.kinds[k] = comp[k] ? 'on' : on[k] ? 'off (on for some jobs / PMs)' : 'off'; }
-  /* patch HOLDREMIND: the reminders nobody presses start with everything else (January 4, 9 AM Central); nothing from before it is caught up */
+  /* patch HOLDREMIND: the reminders nobody presses start with everything else (January 8, 9 AM Central); nothing from before it is caught up */
   const PZ = require('./pause.js'); KINDS.forEach(function(k){ if (on[k] && PZ.reminderHeld(k)) { on[k] = false; out.kinds[k] = 'waits until ' + PZ.ENDS_LABEL; } });
   if (!KINDS.some(function(k){ return on[k]; })) return Object.assign(out, { off: true });
   const now = Date.now();

@@ -466,7 +466,7 @@ async function takeBack(ids, why){
     await C.kvListUpdate(C.AQ_KEY, l => { const y = l.filter(is); if (!y.length) return null; y.forEach(x => { x.status = 'rejected'; x.rejectedBy = 'GrayCo'; x.rejectedAt = x.updatedAt = at; x.reason = 'nothing waits on it any more'; }); return { list: l, check: l2 => !l2.some(is) }; }); await massNew(id); } } catch (e) {} }
   return true;
 }
-/* patch NEWONLY: January 4 — what was held before it never goes. A person's own scheduled text (rule 'post') and subs stay. → the list for the office */
+/* patch NEWONLY: the start day — what was held before it never goes. A person's own scheduled text (rule 'post') and subs stay. → the list for the office */
 async function dropBefore(ms, why){
   let l = []; const go = () => cas(st => { l = []; st.items.forEach(x => { if (!/^(held|mass)$/.test(x.status) || ruleIt(x) !== 'cust' || Date.parse(x.heldAt || 0) >= ms) return;
     l.push({ at: x.heldAt, who: x.to, what: x.kind === 'sms' ? s(x.body) : s((x.payload || {}).subject), inv: (/^ctext_invoice:inv\|(.+)$/.exec(s(x.key)) || [])[1] }); x.status = 'skipped'; x.error = why; x.doneAt = iso(now()); delete x.claim; }); return l.length > 0; });

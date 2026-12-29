@@ -24,15 +24,15 @@ function open(tab){ if (!can()) return; load().then(function(G){ G.open(tab); })
 var SEC = { id: 'designprice', after: 'pricechg', ic: '🏷', t: 'Design pricing', d: 'What we charge, low to high, for everything in the design tools', count: function(){ return TD ? TD.n + ' priced' : ''; },
   render: function(box){ if (!can()) { say(box, 'Design prices are for Admins.'); return; } say(box, 'Opening the price list…'); load().then(function(G){ G.mount(box); }).catch(function(e){ say(box, e.message); }); } };
 (function(){ var n = 0; function add(){ if (typeof W._gcAdmAddSection !== 'function') return false; W._gcAdmAddSection(SEC); return true; } if (!add()) { var iv = setInterval(function(){ if (add() || ++n > 120) clearInterval(iv); }, 500); } })();
-/* 2. the To-Do: one line, about ten minutes, the same for every Admin, from Monday January 4, 2027 until the first room is answered or an Admin closes it */
+/* 2. the To-Do: one line, about ten minutes, the same for every Admin, from Friday January 8, 2027 until the first room is answered or an Admin closes it */
 function dayNow(){ var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 W._gcDesignTodo = function(t){ TD = t; TDAY = dayNow(); };
 W._gcTodoExt = arr(W._gcTodoExt); W._gcTodoExt.push(function(){
   try {
-    var day = dayNow(); if (day < '2027-01-04' || !isAdmin()) return [];
+    var day = dayNow(); if (day < '2027-01-08' || !isAdmin()) return [];
     /* a page left open over night: yesterday's "not yet" is asked again, with the next look at the To-Do list */
     if ((!TD || !TD.on && TDAY !== day) && Date.now() - ASK > 600000) { ASK = Date.now(); call({ op: 'todo' }).then(function(j){ if (j && j.ok) W._gcDesignTodo(j.todo); }); } if (!TD || !TD.on) return [];
-    return [{ key: 'designprice:go', thing: 'designprice|go', cat: 'money', prio: 'med', vis: 'company', due: '2027-01-04', title: 'Go over design prices (about 10 minutes)', sub: TD.first && TD.first.n ? TD.first.n + ' of ' + TD.first.of + ' short questions answered. Skip any.' : TD.first ? TD.first.of + ' short questions, low and high for Good, Better and Best. Skip any.' : '', act: { l: 'Go', f: function(){ open('start'); } } }];
+    return [{ key: 'designprice:go', thing: 'designprice|go', cat: 'money', prio: 'med', vis: 'company', due: '2027-01-08', title: 'Go over design prices (about 10 minutes)', sub: TD.first && TD.first.n ? TD.first.n + ' of ' + TD.first.of + ' short questions answered. Skip any.' : TD.first ? TD.first.of + ' short questions, low and high for Good, Better and Best. Skip any.' : '', act: { l: 'Go', f: function(){ open('start'); } } }];
   } catch (e) { return []; }
 });
 /* 3. a design somewhere in the CRM → its rough budget */

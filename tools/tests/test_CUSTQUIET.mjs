@@ -283,10 +283,10 @@ world();
 Date.now = realNow;
 console.log('node part: ' + pass + ' passed, ' + fail + ' failed');
 
-console.log('— customers from before January 4 get nothing by itself (owner 12/24) —');
+console.log('— customers from before January 8 get nothing by itself (owner 12/24) —');
 world();
 { const b = await B4.check({ req: require, FN: SRC, C, admin: ADMIN, pid: 'PJ1', oldTo: 'customer@example.test', sent: () => MAIL.concat(SMS), addLead: async l => setKv('leads', [l]) });
-  ok(b.old === 0 && b.fresh === 1, 'January 5: a customer from before gets 0, a new one gets 1', b); }
+  ok(b.old === 0 && b.fresh === 1, 'January 12: a customer from before gets 0, a new one gets 1', b); }
 /* ── the browser part: the approval toast in the real page ── */
 const build = process.argv[2];
 if (build) {

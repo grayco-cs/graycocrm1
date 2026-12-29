@@ -138,5 +138,5 @@ Per claim (Sync tab): who gets the updates (adjuster, desk adjuster, DASH job e-
 
 ## Owner decisions 12/13 (patch INSREVIEW)
 
-- **Adjuster follow-ups every 7 days** (⚡ switch `adjuster_followups`, OFF until data-entry mode ends Jan 1): the first follow-up per claim (per thing asked: supplement / depreciation) is an ✅ Approvals card for the PM. Once a person approved it, the later ones go every 7 days by themselves while the claim stays unanswered; they stop when the adjuster replies (claims@ mail on the claim) or the claim moves. This is the one per-kind series exception in `_lib/autoappr.js` (`SERIES_AUTO`, `seriesMaySend`) and its page copy (`window._gcAutoAp`).
+- **Adjuster follow-ups every 7 days** (⚡ switch `adjuster_followups`, OFF until data-entry mode ends January 8): the first follow-up per claim (per thing asked: supplement / depreciation) is an ✅ Approvals card for the PM. Once a person approved it, the later ones go every 7 days by themselves while the claim stays unanswered; they stop when the adjuster replies (claims@ mail on the claim) or the claim moves. This is the one per-kind series exception in `_lib/autoappr.js` (`SERIES_AUTO`, `seriesMaySend`) and its page copy (`window._gcAutoAp`).
 - **DASH / XactAnalysis:** no API work; e-mail stays. The claim-help text keeps its DRAFT label (the owner sent it to his lawyer).

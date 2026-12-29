@@ -19,7 +19,7 @@
      Autodesk, geocoding / solar, Turnstile, staff web-push (web-push only ever goes to staff phones).
    FAIL CLOSED: when the flag cannot be read (no service key, Supabase down, bad answer) the CRM counts as PAUSED.
    The flag is read only when something is about to be sent, and cached 30 s per function instance.
-   patch OWNERDEC (owner 12/4): data-entry mode ENDS BY ITSELF on Monday 2027-01-04 at 9:00 AM America/Chicago (owner 12/24, was January 1) — a date rule read here,
+   patch OWNERDEC (owner 12/4): data-entry mode ENDS BY ITSELF on Friday 2027-01-08 at 9:00 AM America/Chicago (startday.js; owner 12/28, was January 4) — a date rule read here,
    no timer: a flag turned on before that moment counts as OFF from that moment on (customer automations resume). Staff can
    turn it on again afterwards (a flag saved on / after the end date is obeyed as usual). */
 'use strict';
@@ -37,8 +37,7 @@ const ALLOW_WRITE_HOSTS = [
   /^localhost$/i, /^127\.0\.0\.1$/i
 ];
 let state = { at: 0, paused: null, why: '' };
-const ENDS_AT = Date.parse('2027-01-04T15:00:00Z');   /* = Monday 2027-01-04 09:00 America/Chicago (CST, UTC-6); golive.js starts at the same moment */
-const ENDS_LABEL = 'Jan 4';
+const SD = require('./startday.js'), ENDS_AT = SD.START, ENDS_LABEL = SD.SHORT;   /* Friday 2027-01-08 09:00 America/Chicago; golive.js starts at the same moment */
 const _clock = { now: function(){ return Date.now(); } };
 /* a flag turned on before the end date, read at / after it → ended (the flag's own `at` is when it was last saved) */
 function autoEnded(v, now){
@@ -64,7 +63,7 @@ function apptWelcomePass(){
 }
 /* patch WELCOMEAPPR (owner 12/15: "Let the welcome to Grayco texts and customer portals send out but keep all other auto texts and emails
    until January 1 … as approvals to admin"): an ADMIN-APPROVED "👋 Welcome to GrayCo" or customer-portal invite card (portal.js aqSend marks
-   exactly that one send with custquiet meta { welcomeAppr: <card id> }) passes data-entry mode — only before the January 4 end date (from then
+   exactly that one send with custquiet meta { welcomeAppr: <card id> }) passes data-entry mode — only before the January 8 end date (from then
    on the normal rules apply), never when WELCOME_APPR_OFF=1. Everything after this guard still applies (STOP, 🔕, quiet hours 7 PM–7 AM). */
 function welcomeApprOff(){ return /^(1|true|yes|on)$/i.test(s(process.env.WELCOME_APPR_OFF).trim()); }
 function welcomeApprPass(){
@@ -80,7 +79,7 @@ function welcomeApprPass(){
    back to held (data-entry mode) / approval cards. */
 function portalInviteAutoOff(){ return /^(1|true|yes|on)$/i.test(s(process.env.MAIN5_AUTO_OFF).trim()); }
 function mainFiveMeta(){ try { const c = require('./custquiet.js').ctx(); return c && c.meta && c.meta.mainFive ? s(c.meta.mainFive) : ''; } catch (e) { return ''; } }
-/* patch HOLDREMIND (owner 12/24: "No old messages or texts are going out, it's only for all new customers"; the start is Monday January 4, 9 AM):
+/* patch HOLDREMIND (owner 12/24: "No old messages or texts are going out, it's only for all new customers"; the start: startday.js):
    the three reminders nobody presses (unsigned paper, invoice due soon, thank-you + review) wait for the start too. The invoice-sent text stays:
    a person sent that invoice. The one welcome with the portal link stays (owner 12/21). _lib/custtext3.js does not even make them before it. */
 const _hold = { until: ENDS_AT };
@@ -131,7 +130,7 @@ function parseFlag(v){
 }
 /* the flag, read with the service key straight from gc_kv; anything unreadable = paused. Until the end date a missing, empty or broken setting is
    paused too (only a saved on:false opens it); after it a missing one is not paused */
-function flagOk(v){ return !!v && typeof v === 'object' && !Array.isArray(v) && typeof v.on === 'boolean'; }
+function flagOk(v){ return !!v && typeof v === 'object' && !Array.isArray(v) && typeof v.on === 'boolean' && !(v.on === false && v.by === 'go-live'); }   /* asked before the start only: a go-live that ran on an earlier day does not open anything (START8) */
 async function readFlag(){
   const e = sbEnv(), f = globalThis.fetch;   /* a GET to Supabase is never a "send", so the guard lets it through */
   if (!e.key) return { paused: true, why: 'the pause flag cannot be read (no SUPABASE_SERVICE_KEY) — failing closed' };
@@ -323,7 +322,7 @@ async function guardedFetch(raw, url, opts){
     return fake;
   }
   /* patch NEWONLY (owner 12/24: "Start Jan 4 yes … only for all new customers"): automatic texts and e-mails go to customers first added on or
-     after January 4 only; everybody from before sees it on the portal page. One rule: _lib/newcust.js. It cannot run → not sent. */
+     after January 8 only; everybody from before sees it on the portal page. One rule: _lib/newcust.js. It cannot run → not sent. */
   if (lk) {
     let meta = {}, wn = null; try { const cx = require('./custquiet.js').ctx(); meta = (cx && cx.meta) || {}; } catch (e) {} let GLn = null; try { GLn = require('./golive.js'); } catch (e) {}
     const son = lk === 'email' ? staffOnly(bodyJson(o)) : lk === 'batch' ? (function(l){ return Array.isArray(l) && l.length > 0 && l.every(staffOnly); })(bodyJson(o)) : false;
