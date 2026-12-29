@@ -19,6 +19,8 @@ function order(list, now){
 function pingsOn(){ return s(process.env.APPR_PING_OFF) !== '1'; }   /* APPRONCE */
 function line(it){ return '<li style="margin:4px 0">' + (it.tier ? '<span style="font-size:12px">' + esc(it.tier) + '</span> ' : '') + '<a href="' + esc(it.link) + '" style="color:#0F1D2F;font-weight:bold">' + esc(clip(it.title, 140)) + '</a>' + (it.sub ? ' <span style="color:#55626F">— ' + esc(it.sub) + '</span>' : '') + '</li>'; }
 /* patch SUBPHOTOS: who has what waiting (the digest's own rule) — also used by the 12 PM reminder (_lib/appr-noon.js) */
+/* patch PAYTODO2 (owner 12/29: "owner 2 gets them"): whoever holds Owner 2 (Team roles); nobody → every admin, as before */
+async function ownerTwo(admins){ try { const o = (await require('./smsalert.js').loadOwners()).find(x => x && x.slot === 2), e = low(o && o.email); if (e && admins.map(low).indexOf(e) >= 0) return [e]; } catch (e) {} return admins; }
 async function collect(now){
   const C = A.core();
   const data = await C.crmData(true);
@@ -31,7 +33,7 @@ async function collect(now){
   let NPW = null, NP = null; try { NP = require('./notifyprefs.js'); NPW = await NP.duties(); } catch (e) { NPW = null; }
   const duty = function(id, base){ return NPW ? NP.dutyList(NPW, id, base).filter(staffEmail) : base; };
   const pmTakes = function(e){ return NPW ? NP.pmDuty(NPW, e) : true; };
-  const admins = duty('admin', admins0), officeCust = duty('cust', office), officeCosts = duty('costs', office), payrollTo = duty('payroll', admins0), pmFallback = admins;
+  const admins = duty('admin', admins0), officeCust = duty('cust', office), officeCosts = duty('costs', office), two = await ownerTwo(admins0), payrollTo = duty('payroll', two), pmFallback = admins;   /* patch PAYTODO2: payroll reminders are Owner 2's */
   const users = arr(data.users), byName = {};
   users.forEach(function(u){ if (u && u.name && staffEmail(u.email)) byName[low(u.name)] = low(u.email); });
   const nameOf = {}; users.forEach(function(u){ if (u && staffEmail(u.email)) nameOf[low(u.email)] = s(u.name); });
@@ -63,7 +65,7 @@ async function collect(now){
     const coK = require('./ownrules.js').isCoKind(x);   /* patch OWNRULES (owner 12/9): a change order is the PM's, else the office's — never an Owner's */
     if (coK && x.step !== 'pm') { if (!offK) office.forEach(function(e){ add(e, it); }); return; }
     if (x.step === 'pm') { if (staffEmail(pmEm) && pmTakes(pmEm)) add(pmEm, it); else (coK ? office : pmFallback).forEach(function(e){ add(e, it); }); if (!offK && !adminOnly) optional(); return; }   /* patch APOFFICE2: the office may take the PM step at once — one count line, not in her list */
-    admins.forEach(function(e){ add(e, it); });
+    (/^(pay_draft|pay_week|clockout_review)$/.test(s(x.kind)) ? payrollTo : admins).forEach(function(e){ add(e, it); });
     const esc24 = x.escalated || (Date.parse(x.adminSince || x.createdAt || 0) && now - Date.parse(x.adminSince || x.createdAt) >= (C.portalSide && C.portalSide(x) ? 48 : 24) * 3600e3);   /* PORTAL48: portal-side items wait 48 h for an admin */
     if (!adminOnly && (x.officeOk === true || esc24)) office.forEach(function(e){ add(e, it); });
   });
