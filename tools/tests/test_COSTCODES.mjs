@@ -263,12 +263,12 @@ try {
   /* ════ E. the superintendent clocks in (desk) ════ */
   const first = await H.waitFor(S, async () => { const r = await window._gcClockJob.punch(); return r && Array.isArray(r.jobSegs) && r.jobSegs.length ? r : null; }, null, 45000);
   ok('E1 clocked in on today\'s scheduled job, with the code from its trade', first && first.jobSegs[0].pid === 'P1' && first.jobSegs[0].code === '09 29 00' && first.jobSegs[0].at === first.clockIn && !first.clockOut, first);
-  const pill = await H.waitFor(S, () => { const p = document.getElementById('gccl-pill'); return p ? p.innerText.replace(/\s+/g, ' ') : null; }, null, 8000);
-  ok('E2 "⏱ On: Demo Clinic Build-out · Switch" on the desk', /On:\s*Demo Clinic Build-out\s*· Switch/.test(pill || ''), pill);
+  await sleep(4000); const pill = await S.ev(() => !!document.getElementById('gccl-pill'));   /* owner 12/28: the round button is for the phone app, "not on desktop" */
+  ok('E2 no round button on a computer', !pill, pill);
   await shot(S, 'desktop-5-clock-pill');
   /* he started at midnight in this made-up day, so the switch is a new segment whatever the time is now */
   await S.ev(async () => { const tc = window._gcTimeClock, l = await tc.list(), r = l.find(x => x.user === tc.user() && x.date === tc.today() && !x.manual && !x.emergency); r.clockIn = r.actualIn = '00:00'; r.jobSegs[0].at = '00:00'; r.updatedAt = new Date().toISOString(); await tc.save(l); });
-  await S.ev(() => document.getElementById('gccl-pill').click());
+  await S.ev(() => { window._gcClockJob.open(); });
   await H.waitFor(S, () => !!document.querySelector('#gccl-sheet [data-gccljob="P2"]'), null, 6000); await sleep(300);
   const sh = await S.ev(() => ({ t: document.querySelector('#gccl-sheet').innerText, jobs: [...document.querySelectorAll('#gccl-sheet [data-gccljob]')].map(b => b.getAttribute('data-gccljob')) }));
   ok('E3 the job sheet: today\'s scheduled job first (marked now), his other job, and "No job"', sh.jobs[0] === 'P1' && sh.jobs.includes('P2') && sh.jobs.includes('') && /✓ now/.test(sh.t) && !/\$/.test(sh.t), sh);
@@ -278,16 +278,16 @@ try {
   const two = await H.waitFor(S, async () => { const r = await window._gcClockJob.punch(); return r && r.jobSegs && r.jobSegs.length === 2 ? r : null; }, null, 8000);
   let own = null; for (let i = 0; i < 40; i++) { const l = H.cget('gc_timeclock_super_e_example_test'); own = Array.isArray(l) ? l.find(x => x.id === (two || {}).id) : null; if (own && own.jobSegs && own.jobSegs.length === 2) break; await sleep(250); }
   ok('E4 switching = the first job ends now, the new one starts now — still one punch; saved to his own time-clock key in the cloud', two && two.jobSegs[0].pid === 'P1' && two.jobSegs[1].pid === 'P2' && two.jobSegs[1].by === 'switch' && two.jobSegs[1].at >= hm && !two.clockOut && own && own.jobSegs.length === 2 && own.clockIn === '00:00', { two, own });
-  const pill2 = await S.ev(() => document.getElementById('gccl-pill') && document.getElementById('gccl-pill').innerText);
+  const pill2 = await S.ev(async () => { const x = await window._gcClockJob.punch(), g = x.jobSegs[x.jobSegs.length - 1], j = window._crm.projects.find(q => q.id === g.pid); return j && j.name; });
   const sfn = await S.ev(() => fetch('/.netlify/functions/costcodes-labor', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(r => r.status));
-  ok('E5 the pill follows the switch; the labor server refuses him (403)', /Demo Office Refresh/.test(pill2 || '') && sfn === 403, { pill2, sfn });
+  ok('E5 he is on the job he switched to; the labor server refuses him (403)', /Demo Office Refresh/.test(pill2 || '') && sfn === 403, { pill2, sfn });
   ok('E6 superintendent: no page errors from this patch, no browser dialogs', mine(S.errs).length === 0 && S.dialogs.length === 0, { e: mine(S.errs), d: S.dialogs });
   /* reload: he stays clocked in, on the same job, with the switch */
   await S.page().reload({ waitUntil: 'domcontentloaded' }).catch(() => {});
-  const re = await H.waitFor(S, async () => { if (!window._gcClockJob) return null; const p = document.getElementById('gccl-pill'), r = await window._gcClockJob.punch(); return p && r ? { t: p.innerText.replace(/\s+/g, ' '), out: r.clockOut, n: (r.jobSegs || []).length } : null; }, null, 60000);
+  const re = await H.waitFor(S, async () => { if (!window._gcClockJob) return null; const r = await window._gcClockJob.punch(), g = r && (r.jobSegs || []).slice(-1)[0], j = g && (window._crm.projects || []).find(q => q.id === g.pid); return j ? { t: j.name, out: r.clockOut, n: (r.jobSegs || []).length } : null; }, null, 60000);
   let ownR = null; { const l = H.cget('gc_timeclock_super_e_example_test'); ownR = Array.isArray(l) ? l.find(x => x.id === (two || {}).id) : null; }
-  ok('E7 after a reload he is still clocked in (no clock-out written), still on Demo Office Refresh, with "Switch"', re && !re.out && re.n === 2 && /Demo Office Refresh\s*· Switch/.test(re.t) && ownR && !ownR.clockOut, { re, cloudOut: ownR && ownR.clockOut });
-  await S.ev(() => { if (!document.querySelector('#gccl-sheet')) document.getElementById('gccl-pill').click(); }); await H.waitFor(S, () => !!document.querySelector('#gccl-sheet [data-gccltout]'), null, 6000);
+  ok('E7 after a reload he is still clocked in (no clock-out written), still on Demo Office Refresh', re && !re.out && re.n === 2 && /Demo Office Refresh/.test(re.t) && ownR && !ownR.clockOut, { re, cloudOut: ownR && ownR.clockOut });
+  await S.ev(() => { if (!document.querySelector('#gccl-sheet')) window._gcClockJob.open(); }); await H.waitFor(S, () => !!document.querySelector('#gccl-sheet [data-gccltout]'), null, 6000);
   await S.ev(() => document.querySelector('#gccl-sheet [data-gccltout]').click());
   const outR = await H.waitFor(S, async () => { const r = await window._gcClockJob.punch(); return r && r.clockOut ? r : null; }, null, 8000);
   await sleep(600);

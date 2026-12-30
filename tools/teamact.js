@@ -424,7 +424,7 @@ function perfItem(panel){
     it.innerHTML = '<span class="gc-hub-icon" style="font-size:18px">📈</span><span>Performance report</span>';
     it.onclick = function(){ later(function(){ perf().then(function(r){ if (r === false && perfOk()) open(); }); }, 0); };
   }
-  var first = panel.querySelector('.gc-hub-item:not([data-gc-pu-mic])');   /* the voice note keeps its place on a phone */
+  var first = panel.querySelector('.gc-hub-item:not([data-gc-pu-mic]):not(#gc-away-hub)');   /* the voice note keeps its place on a phone */
   if (first && first !== it) first.parentNode.insertBefore(it, first); else if (!first) panel.appendChild(it);
 }
 D.addEventListener('gc-hub-open', function(e){ try { var p = e && e.detail && e.detail.panel; hubItem(p); perfItem(p); later(function(){ perfItem(p); }, 0); later(function(){ perfItem(p); }, 320); } catch (x) { warn(x); } });

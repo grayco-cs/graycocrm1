@@ -121,7 +121,7 @@ function act(a, k){
   S.sel = {}; S.ask = ''; if (a === 'clear') W._gcApprClear.clear(l); else if (a === 'delyes') W._gcApprClear.del(l); else return;
   paint(); bars();
 }
-W.addEventListener('click', function(ev){ var b = ev.target && ev.target.closest && ev.target.closest('[data-am]'); if (!b || b.disabled) return; ev.preventDefault(); ev.stopPropagation(); try { act(b.getAttribute('data-am'), b.getAttribute('data-am-k')); } catch (e) { warn(e); } }, true);
+W.addEventListener('click', function(ev){ var b = ev.target && ev.target.closest && ev.target.closest('[data-am]'); if (!b || b.disabled || b.closest('#_gcAmOv')) return; ev.preventDefault(); ev.stopPropagation(); try { act(b.getAttribute('data-am'), b.getAttribute('data-am-k')); } catch (e) { warn(e); } }, true);
 W.addEventListener('change', function(ev){ var t = ev.target; if (!t || !t.hasAttribute || !t.hasAttribute('data-am-t')) return; ev.stopPropagation(); if (S.run) return; var k = t.getAttribute('data-am-t'); if (t.checked) S.sel[k] = 1; else delete S.sel[k]; S.ask = ''; bars(); }, true);
 /* the phone card: the box above it */
 function phoneTick(c, r){ var h = tickHtml(r), t = c.querySelector(':scope > .gc-am-pt'); if (!h) { if (t) t.remove(); return; } if (!t) { t = D.createElement('div'); t.className = 'gc-am-pt'; c.insertBefore(t, c.firstChild); } else if (t !== c.firstChild) c.insertBefore(t, c.firstChild); if (t.__h !== h) { t.__h = h; t.innerHTML = h; } }
