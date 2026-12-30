@@ -56,6 +56,7 @@ if (/A/.test(ONLY)) {
     if (!card) { await A.page().getByText('Sample Customer — Roof & Kitchen').first().click({ timeout: 8000 }).catch(() => {}); card = await H.waitFor(A, id => !!document.querySelector('.gcq-card[data-pid="' + id + '"] [data-q="d3"]'), S.pid, 25000); }
     ok(!!card, 'the job page\'s 🏠 Portal card has 🧊 3D design');
     const pg = A.page(), sheet = pg.locator('#gc-d3-sheet'), text = () => sheet.innerText();
+    await sleep(800); await A.ev(() => document.querySelectorAll('.gcf-row[aria-expanded="false"]').forEach(b => b.click()));   /* 12/28: the boxes are closed rows; open them first */
     await pg.locator('.gcq-card [data-q="d3"]').first().click(); await until(() => sheet.locator('#gc-d3-up').count());
     let t = await text(); ok(/ALREADY IN THIS JOB’S DOCUMENTS[\s\S]*Bath rendering\.html/.test(t) && /Use as the 3D design/.test(t), 'the .html already in the documents is offered with one tap', t);
     ok(/Plan builder 3D model[\s\S]*Saved by Dana Rivers[\s\S]*Customer sees it/.test(t), 'the saved plan shows, and says the customer sees it', t); ok(!/Proposal — |Estimate #/.test(t), 'the CRM\'s own papers are not offered as a design');

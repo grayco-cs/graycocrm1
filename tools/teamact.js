@@ -317,11 +317,20 @@ function css(){
 var OV = null;
 function close(){ if (OV) { OV.remove(); OV = null; } }
 D.addEventListener('keydown', function(e){ if (e.key === 'Escape' && OV && OV.isConnected && !D.querySelector('.gc-rpb-ov')) { close(); e.stopPropagation(); } }, true);
+/* patch TEAMPERF: 📈 Performance (teamperf-core.js + teamperf.js) — admins only, and its files come down only when an admin opens it */
+function perfOk(){ try { return isAdmin() && !(W._gcVAS && W._gcVAS.active && W._gcVAS.active()); } catch (e) { return false; } }
+function addJs(src){ return new Promise(function(ok, no){ var x = D.createElement('script'); x.src = src + '?v=' + encodeURIComponent(s(W.__GC_BUILD_ID__)); x.onload = ok; x.onerror = function(){ x.remove(); no(new Error(src)); }; D.head.appendChild(x); }); }
+function perf(b){
+  if (!perfOk()) return Promise.resolve(false); if (b) { b.disabled = true; b.textContent = 'Loading…'; }
+  return (W.GCTeamPerf ? Promise.resolve() : addJs('/teamperf-core.js')).then(function(){ return W._gcTeamPerf ? null : addJs('/teamperf.js'); }).then(function(){ close(); return W._gcTeamPerf.open(); })
+    .catch(function(e){ warn(e); if (b) { b.disabled = false; b.textContent = '📈 Could not load. Tap again'; } return false; });
+}
 function shell(title){
   css(); close();
   var ov = D.createElement('div'); ov.id = 'gc-ta'; ov.className = 'gc-ta-ov'; ov.setAttribute('data-gc-keep', '1'); ov.setAttribute('data-gcnav-ignore', '1');
-  ov.innerHTML = '<div class="gc-ta-card" role="dialog" aria-modal="true" aria-label="Team activity"><div class="gc-ta-hd"><b>' + esc(title) + '</b><button type="button" class="gc-ta-btn" data-ta="refresh">↻</button><button type="button" class="gc-ta-x" aria-label="Close">✕</button></div><div class="gc-ta-bd"></div></div>';
+  ov.innerHTML = '<div class="gc-ta-card" role="dialog" aria-modal="true" aria-label="Team activity"><div class="gc-ta-hd"><b>' + esc(title) + '</b>' + (perfOk() ? '<button type="button" class="gc-ta-btn" data-ta="perf">📈 Performance</button>' : '') + '<button type="button" class="gc-ta-btn" data-ta="refresh">↻</button><button type="button" class="gc-ta-x" aria-label="Close">✕</button></div><div class="gc-ta-bd"></div></div>';
   ov.querySelector('.gc-ta-x').onclick = close;
+  var pf = ov.querySelector('[data-ta="perf"]'); if (pf) pf.onclick = function(){ perf(pf); };   /* patch TEAMPERF */
   ov.addEventListener('click', function(e){ if (e.target === ov) close(); });
   D.body.appendChild(ov); OV = ov;
   return ov.querySelector('.gc-ta-bd');
@@ -405,10 +414,23 @@ function hubItem(panel){
   it.onclick = function(){ later(open, 0); };
   panel.appendChild(it);
 }
-D.addEventListener('gc-hub-open', function(e){ try { hubItem(e && e.detail && e.detail.panel); } catch (x) { warn(x); } });
-every(function(){ if (D.hidden || !myEmail()) return; try { admBar(); var all = D.querySelectorAll('.gc-hub-panel'); for (var i = 0; i < all.length; i++) if (all[i].getClientRects().length) { hubItem(all[i]); break; } } catch (e) { warn(e); } }, 1500);
+/* patch TEAMPERF: 📈 Performance report is the first line of 💎 (owner 12/28: "the report button needs to be up top of the diamond screen"), admins only */
+function perfItem(panel){
+  if (!panel) return; var it = panel.querySelector('#gc-tp-hub');
+  if (!perfOk()) { if (it) it.remove(); return; }
+  if (!it) {
+    it = D.createElement('div'); it.id = 'gc-tp-hub'; it.className = 'gc-hub-item'; it.setAttribute('data-label', 'Performance report');
+    it.style.cssText = 'display:flex;align-items:center;gap:10px;padding:10px;border-radius:6px;cursor:pointer;font-size:13px;font-weight:600;color:#0f172a;border-bottom:1px solid #f1f5f9';
+    it.innerHTML = '<span class="gc-hub-icon" style="font-size:18px">📈</span><span>Performance report</span>';
+    it.onclick = function(){ later(function(){ perf().then(function(r){ if (r === false && perfOk()) open(); }); }, 0); };
+  }
+  var first = panel.querySelector('.gc-hub-item:not([data-gc-pu-mic]):not(#gc-away-hub)');   /* the voice note keeps its place on a phone */
+  if (first && first !== it) first.parentNode.insertBefore(it, first); else if (!first) panel.appendChild(it);
+}
+D.addEventListener('gc-hub-open', function(e){ try { var p = e && e.detail && e.detail.panel; hubItem(p); perfItem(p); later(function(){ perfItem(p); }, 0); later(function(){ perfItem(p); }, 320); } catch (x) { warn(x); } });
+every(function(){ if (D.hidden || !myEmail()) return; try { admBar(); var all = D.querySelectorAll('.gc-hub-panel'); for (var i = 0; i < all.length; i++) if (all[i].getClientRects().length) { hubItem(all[i]); perfItem(all[i]); break; } } catch (e) { warn(e); } }, 1500);
 
-W._gcTeamAct = { open: open, person: person, flush: function(){ return flush(true); }, activeMin: activeMin, blocks: blocks, toRanges: toRanges, fromRanges: fromRanges,
+W._gcTeamAct = { open: open, person: person, perf: perf, kv: kvList, base: function(){ return creds().u; } /* patch TEAMPERF */, flush: function(){ return flush(true); }, activeMin: activeMin, blocks: blocks, toRanges: toRanges, fromRanges: fromRanges,
   skew: function(ms){ SKEW = +ms || 0; lastT = 0; return now(); },   /* test only: moves this page's activity clock */
   state: function(){ return { on: tracking, off: OFF, dev: DEV, day: REC && REC.day, minutes: REC ? REC.m.length : 0, active: REC ? activeMin(REC.m) : 0, dirty: dirty, lastFlush: lastFlush, rec: REC ? devEntry(REC) : null }; } };
 /* WKR-TEAMACT: the company switch draws an open list again (it kept the people of the company it was opened under) */

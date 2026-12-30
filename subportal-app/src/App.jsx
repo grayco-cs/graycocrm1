@@ -3782,12 +3782,14 @@ function PlansRequests({ t, job, user, isAdmin, showToast, onAdded, onLink, onAd
   ) : mine.closedHow === 'sent' ? (
     <div data-plans="sent" style={{ fontSize: 14 }}><b>✅ {t.prSentNote}</b>{mine.sentNote ? ': ' + mine.sentNote : '.'}</div>
   ) : hasPlans ? <div data-plans="ready" style={{ fontWeight: 600, color: styles.green }}>✅ {t.prPosted}</div> : null);
+  const shut = !!job.biddingClosed || /^(closed|won|lost|awarded)$/i.test(String(job.status || ''));   /* patch BIDSHUT: bidding is closed → the server takes no request, so there is no button for one */
+  if (shut && !hasPlans) return status ? <div id="plans-request" data-planreq-shut="1" style={{ marginBottom: 12 }}>{status}</div> : null;
   if (hasPlans) {   /* the job has plans: a small link (or their request's status) */
     return (
       <div id="plans-request" data-planreq-small="1" style={{ marginBottom: 10 }}>
         {status && <div style={{ marginBottom: 6, padding: 10, borderRadius: 8, background: styles.cream, border: `1px solid ${styles.border}` }}>{status}</div>}
         {pc0(job) && <PlanContactLine t={t} pc={job.planContact} />}
-        {!mineOpen && !form && <button type="button" data-planreq-open="small" onClick={() => setForm(true)} style={{ background: 'none', border: 0, padding: '6px 0', color: styles.accentDk || styles.primary, fontWeight: 700, cursor: 'pointer', fontSize: 14, textDecoration: 'underline' }}>{mine ? t.prAgain : t.prSmall}</button>}
+        {!shut && !mineOpen && !form && <button type="button" data-planreq-open="small" onClick={() => setForm(true)} style={{ background: 'none', border: 0, padding: '6px 0', color: styles.accentDk || styles.primary, fontWeight: 700, cursor: 'pointer', fontSize: 14, textDecoration: 'underline' }}>{mine ? t.prAgain : t.prSmall}</button>}
         {formBox}
       </div>);
   }

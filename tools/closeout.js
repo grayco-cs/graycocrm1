@@ -242,8 +242,8 @@ function contacts(p){
 
 /* ═════ the sheet ═════ */
 function css(){
-  if (D.getElementById('gccl-css')) return;
-  var st = D.createElement('style'); st.id = 'gccl-css';
+  if (D.getElementById('gc-closeout-css')) return;
+  var st = D.createElement('style'); st.id = 'gc-closeout-css';
   st.textContent = [
     '.gccl-ov{position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,.45);display:flex;justify-content:center;align-items:flex-start;padding:24px 16px;overflow-y:auto;box-sizing:border-box;font:14px Inter,-apple-system,Arial,sans-serif;color:#0f172a}',
     '.gccl-ov *{box-sizing:border-box}.gccl-in{background:#fff;border-radius:14px;width:100%;max-width:860px;padding:14px 16px 18px;box-shadow:0 14px 44px rgba(0,0,0,.28)}',
