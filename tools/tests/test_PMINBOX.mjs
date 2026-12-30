@@ -22,7 +22,7 @@ const OPEN = [];
 async function inbox(k, mobile, file){
   const c = await H.computer(k + (mobile ? 'm' : ''), { build: BUILD, mobile, init: [() => { try { ['_helpShown', 'gc_help_welcomed', 'gc_tour_done'].forEach(x => localStorage.setItem(x, '1')); } catch (e) {} }] }); OPEN.push(c);
   await H.signIn(c, E[k], 9000);
-  await H.waitFor(c, () => !!(window._setView && window._crm && (window._crm.leads || []).length >= 4 && window._gcLeadInbox && window._gcLeadScope && window._gcRP && window._gcRP.role()), 60000, 'ready ' + k);
+  await H.waitFor(c, () => !!(window._setView && window._crm && (window._crm.leads || []).length >= 4 && window._gcLeadInbox && window._gcLeadScope && window._gcRP && window._gcRP.role()), null, 60000);
   await H.sleep(3000); await c.ev(() => window._setView('leads')); await H.sleep(4500);
   const first = await c.ev(() => document.body.innerText);
   const v = await c.ev(() => { const b = document.querySelector('#gc-leads-tabs [data-gc-tab="bidboard"]'), bd = b && b.querySelector('.gcls-badge'); return { tab: !!b, title: b ? b.title : '', badge: bd ? bd.textContent : '', count: window._gcLeadInbox.count(), chip: (document.getElementById('gc-leadsee') || {}).innerText || '' }; });
