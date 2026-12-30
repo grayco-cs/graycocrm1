@@ -125,7 +125,7 @@ async function stop(D, data, p, r){
   return null;
 }
 /* patch INVHELD: held before the start = nothing went and nothing will by itself: never "sent" on the page (it goes back to what it was, with the reason) */
-function heldNo(o, id, cid, name){ return Object.assign({}, o, { ok: false, failed: true, id: cid, invoiceId: id, why: 'messages to customers start ' + NC().LABEL + '. Press Send again then', say: say(o, name) }); }
+function heldNo(o, id, cid, name){ return Object.assign({}, o, { ok: false, failed: true, id: cid, invoiceId: id, why: 'messages to customers start ' + NC().LABEL + '. Press Send again then', error: say(o, name), say: say(o, name) }); }
 function say(o, name){
   const to = name || 'the customer';
   if (o.waits) return s(o.error) || 'Waits in Approvals.';   /* patch SENTFAIL */

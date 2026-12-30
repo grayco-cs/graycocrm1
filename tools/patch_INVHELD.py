@@ -8,7 +8,7 @@ def once(old, new):
     if t.count(old) != 1: sys.exit('not found once: ' + old[:80])
     t = t.replace(old, new)
 once("function say(o, name){", """/* patch INVHELD: held before the start = nothing went and nothing will by itself: never "sent" on the page (it goes back to what it was, with the reason) */
-function heldNo(o, id, cid, name){ return Object.assign({}, o, { ok: false, failed: true, id: cid, invoiceId: id, why: 'messages to customers start ' + NC().LABEL + '. Press Send again then', say: say(o, name) }); }
+function heldNo(o, id, cid, name){ return Object.assign({}, o, { ok: false, failed: true, id: cid, invoiceId: id, why: 'messages to customers start ' + NC().LABEL + '. Press Send again then', error: say(o, name), say: say(o, name) }); }
 function say(o, name){""")
 once("  if (went) { const o = await settle(D, s(went.id)); if (o.waits)", "  if (went) { const o = await settle(D, s(went.id)); if (o.held && !NC().started()) { await dropCopy(D, id, em); return out(200, heldNo(o, id, s(went.id), name)); } if (o.waits)")
 once("  if (o.waits) { await dropCopy(D, id, em); return out(200, Object.assign({}, o, { ok: false, id: cid,", "  if (o.held && !NC().started()) { await dropCopy(D, id, em); return out(200, heldNo(o, id, cid, name)); }\n  if (o.waits) { await dropCopy(D, id, em); return out(200, Object.assign({}, o, { ok: false, id: cid,")

@@ -2,7 +2,8 @@
 //   job → Invoices & Payments: "Save Invoice" saves a draft; "Deductible" without an amount on the job is typed in the form, no browser box
 //   phone → Invoices: Download PDF and Text it mark nothing; Send opens the CRM's Send window, one message goes
 //   a draft that waited two days, with the old "1-day auto-post" switch left on: it stays a draft
-import { H, P, SENT, part, ok, note, open, rows, until, sleep, sentTo, iso, day } from './wholepath_world.mjs';
+process.env.GC_WHOLE_NOW = process.env.GC_WHOLE_NOW || '2027-01-12T16:00:00Z';   /* after customer messages start (January 8): this test is about the sending itself */
+const { H, P, SENT, part, ok, note, open, rows, until, sleep, sentTo, iso, day } = await import('./wholepath_world.mjs');
 await part('SENTTRUTH', '', async () => {
   const J = n => 'PRJ_S_' + n, ML = n => 'nora' + n + '@example.test', at = id => rows('invs').find(x => x.id === id);
   H.cset('projects', [1, 2].map(n => ({ id: J(n), name: 'Nora ' + (n > 1 ? 'Two' : 'One'), client: 'Nora ' + (n > 1 ? 'Two' : 'One'), clientEmail: ML(n), clientPhone: '901555020' + n, address: n + '2 Sample Ave, Memphis, TN 38104', autoPO: 'B550' + n, status: 'active', type: n > 1 ? 'Residential Reno' : 'Insurance', contract: 6000, pm: P.pm[1], startDate: day(0), created: day(-1), createdAt: iso(-1), updatedAt: iso(-1) })));
