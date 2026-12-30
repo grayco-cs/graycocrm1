@@ -825,10 +825,10 @@ async function bidsApp(){
       const v = { company: 'Sample New Siding LLC', name: 'Sid Sample', email: 'sid@samplenewsiding.test', phone: '901-555-0166', city: 'Memphis', state: 'TN', pw: 'Sid-Pass-77' };
       for (const k of Object.keys(v)) await pg.fill('[data-su="' + k + '"]', v[k]);
       if (await pg.$('[data-su="pw2"]')) await pg.fill('[data-su="pw2"]', v.pw);
-      await tap('[data-su-trade]');
+      await tap('[data-su-trade]'); { const ta = await pg.$$('textarea'); if (ta.length) await ta[0].fill('We hang and repair siding, soffit and fascia on houses and small shops around Memphis.'); const ar = await pg.$('button:has-text("Memphis metro"), label:has-text("Memphis metro")'); if (ar) await tapEl(ar); }   /* the form asks what the company does and where it works */
       for (const cb of await pg.$$('input[type=checkbox]')) { const lab = await cb.evaluate(e => (e.closest('label') || e.parentElement).innerText); if (/agree|acuerdo|terms|later|después/i.test(lab)) await cb.check().catch(() => {}); }
       const c0 = n0(); await tapLast('button:has-text("Request Access")');
-      await pg.waitForFunction(() => !document.querySelector('[data-su="company"]'), null, { timeout: 20000 });
+      await pg.waitForFunction(() => !document.querySelector('[data-su="company"]'), null, { timeout: 20000 }).catch(async () => { throw new Error('still on the form: ' + await pg.evaluate(() => { const b = [...document.querySelectorAll('button')].filter(x => /Request Access/.test(x.innerText)).pop(); const p = b && b.previousElementSibling; return (p ? p.innerText : '').slice(-150); })); });
       await pg.waitForFunction(() => /approv|aprob|confirm/i.test(document.body.innerText), null, { timeout: 10000 }).catch(() => {});
       const prof = W.rowsOf('users').find(r => r.data.email === v.email); const txt = await pg.evaluate(() => document.body.innerText);
       pg.__v = v; pg.__verify = !!(await pg.$('[data-verify-note]'));
@@ -853,7 +853,7 @@ async function bidsApp(){
     const tapEl = async b => { await b.scrollIntoViewIfNeeded().catch(() => {}); if (kind === 'phone') await b.tap(); else await b.click(); };
     const tapLast = async sel => { await pg.waitForSelector(sel, { timeout: 15000 }); const all = await pg.$$(sel); await tapEl(all[all.length - 1]); };
     await login(pg, 'sam@sampledrywall.test', 'Sam-Pass-1');
-    await step('papers', 'My Documents → Upload Document → the form', async () => { await tapLast('button[role=tab]:has-text("My Documents")'); await tapLast('button:has-text("Upload Document")'); await pg.waitForSelector('input[type=file]', { state: 'attached', timeout: 15000 }); return 'open'; });
+    await step('papers', '👤 Profile → Upload Document → the form', async () => { await sleep(1500); const no = await pg.$('button:has-text("Not now")'); if (no) await tapEl(no); await tapLast('button:has-text("👤 Profile")'); await tapLast('button:has-text("Upload Document")'); await pg.waitForSelector('input[type=file]', { state: 'attached', timeout: 15000 }); return 'open'; });
     await step('papers', 'a W-9 PDF → Save → on their papers', async () => {
       await pg.setInputFiles('input[type=file]', TESTFILES.paper.path); await sleep(600); await tapLast('button:has-text("Save")');
       await pg.waitForFunction(() => /Document saved/.test(document.body.innerText), null, { timeout: 15000 });
@@ -879,7 +879,8 @@ async function bidsApp(){
     };
     let rows;
     const signedOut = async pg => !!(await pg.waitForSelector('input[type=email]', { timeout: 8000 }).catch(() => null));
-    if (user === 'bidsub') { rows = await crawl({ kind, user, label: 'the bid site', startName: 'Bids', newContext, isPortalPage, isLocal, fnHost, signedOut, start: pg => login(pg, 'sam@sampledrywall.test', 'Sam-Pass-1') });
+    if (process.env.PT_FLOWS) { rows = await (user === 'bidsub' ? bidDocFlow(kind, login) : bidFlows(kind)); }   /* PT_FLOWS=1: only the filled-in forms */
+    else if (user === 'bidsub') { rows = await crawl({ kind, user, label: 'the bid site', startName: 'Bids', newContext, isPortalPage, isLocal, fnHost, signedOut, start: pg => login(pg, 'sam@sampledrywall.test', 'Sam-Pass-1') });
       rows.push(...await (bidDocFlow(kind, login).catch(e => [{ user: 'bidsub', kind, screen: 'Flow', control: '(flow)', result: 'FAIL', why: 'threw: ' + String(e && e.message).slice(0, 200), at: Date.now() }]))); }
     else {
       const a = await crawl({ kind, user, label: 'the bid site sign-in', startName: 'Sign-in', newContext, isPortalPage, isLocal, fnHost, signedOut, okError: (n) => n.st === 400 || n.st === 401 || n.st === 422, start: pg => login(pg) });
