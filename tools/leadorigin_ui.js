@@ -305,8 +305,11 @@ function claimAsg(id, to, from){
 }
 function decide(id, choice){
   var a = actor(); if (a.kind !== 'admin') { toast('Only an admin approves a PM’s own lead.'); return Promise.resolve(false); }
-  callServer({ action: 'origin-decide', leadId: id, choice: choice });
-  return save(id, replaceWith(function(x){ return GO.decideOwn(x, a, choice); })).then(function(){ toast(choice === 'approve' ? '👤 PM’s own lead ✓' : '🏢 GrayCo lead'); drawAll(); return true; });
+  var no = '';   /* patch TRUETICK: a choice that was refused (no PM on the lead) never says ✓ */
+  return save(id, replaceWith(function(x){ var r = GO.decideOwn(x, a, choice); no = r && r.ok ? '' : s(r && r.error) || 'That did not work.'; return r; })).then(function(){
+    if (no) { toast(/^No PM/.test(no) ? 'This lead has no PM yet. Pick the PM first.' : no); drawAll(); return false; }
+    callServer({ action: 'origin-decide', leadId: id, choice: choice });
+    toast(choice === 'approve' ? '👤 PM’s own lead ✓' : '🏢 GrayCo lead'); drawAll(); return true; });
 }
 function confirmNew(id, ch){
   var a = actor(); if (a.kind !== 'admin') return Promise.resolve(false);

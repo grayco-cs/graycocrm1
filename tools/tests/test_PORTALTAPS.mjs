@@ -130,7 +130,7 @@ const INIT = standalone => `(() => {
 /* in-page helpers (FIELDTAPS's, made generic: any body child is a layer; the screen = what is under the middle) */
 const PAGE = `(() => {
   const F = window.__ftp = {};
-  const vis = e => { if (!e || !e.getBoundingClientRect) return false; const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4) return false; const cs = getComputedStyle(e); if (cs.visibility === 'hidden' || cs.display === 'none' || +cs.opacity <= 0.05) return false; let q = e.parentElement; while (q && q !== document.body) { const c = getComputedStyle(q); if (+c.opacity <= 0.05 || c.visibility === 'hidden') return false; q = q.parentElement; } return true; };
+  const vis = e => { if (!e || !e.getBoundingClientRect) return false; const r = e.getBoundingClientRect(); if (r.width < 4 || r.height < 4) return false; if (e.checkVisibility && !e.checkVisibility()) return false; /* inside a closed fold (details): nobody can see or tap it */ const cs = getComputedStyle(e); if (cs.visibility === 'hidden' || cs.display === 'none' || +cs.opacity <= 0.05) return false; let q = e.parentElement; while (q && q !== document.body) { const c = getComputedStyle(q); if (+c.opacity <= 0.05 || c.visibility === 'hidden') return false; q = q.parentElement; } return true; };
   F.vis = vis;
   const NOISE = /toast|Toast|snack|gc-pt-noise/;
   F.layerOf = el => { let e = el; while (e && e.parentElement && e.parentElement !== document.body) e = e.parentElement; return e && e.parentElement === document.body ? e : null; };

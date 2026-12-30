@@ -238,6 +238,9 @@ function stateOf(p){
 function noMoney(t){ return s(t).replace(/\$\s?[\d,]+(?:\.\d+)?/g, '').replace(/\b(?:USD|usd)\s?[\d,.]+/g, '').replace(/@\s*[\d,.]+(\s*\/\s*\w+)?/g, '').replace(/\b(?:price|cost|total|amount|rate)\s*[:=]?\s*[\d,.]+/gi, '').replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').replace(/^[\s\-–—•·:;,]+|[\s\-–—•·:;,]+$/g, '').trim(); }
 function estOf(p){
   var es = arr((W._crm || {}).estimates); if (!es.length) es = arr(W._gcEstimatesState);
+  return estIn(es, p) || estIn(ESTS, p);   /* patch TRUETICK */
+}
+function estIn(es, p){
   var id = s(p.estId || p.estimateId);
   return (id && es.filter(function(e){ return s(e.id) === id; })[0]) || es.filter(function(e){ return s(e.pid || e.projectId) === s(p.id); }).slice(-1)[0] || null;
 }
@@ -259,7 +262,19 @@ function scope(p){
 }
 /* manufacturer warranties on file (names only): the job's papers (patch FIELDDOCS' list, read once per job before a paper is made) */
 var PAPERS = {};
-function prefetch(pid){
+/* patch TRUETICK: the estimates load after the page; a warranty waits for them (20 s at most), else "Work covered" has no lines */
+var ESTS = [];
+function estReady(pid){
+  var H = W._gcHeavy, first = null;
+  try { if (H && !H.loaded()) first = Promise.race([H.load('warranty'), new Promise(function(r){ setTimeout(r, 20000); })]); } catch (e) {}
+  return Promise.resolve(first).then(function(){
+    var p = arr((W._crm || {}).projects).filter(function(x){ return x && s(x.id) === pid; })[0] || { id: pid };
+    if (estOf(p) || typeof W.idbGet !== 'function') return;
+    return Promise.resolve(W.idbGet('estimates')).then(function(v){ if (typeof v === 'string') v = JSON.parse(v); ESTS = arr(v); });
+  }).then(null, function(){});
+}
+function prefetch(pid){ pid = s(pid); return pid ? Promise.all([papersOf(pid), estReady(pid)]).then(function(r){ return r[0]; }) : Promise.resolve([]); }
+function papersOf(pid){
   pid = s(pid); var F = W._gcFieldDocs; if (!pid || !F || typeof F.items !== 'function') return Promise.resolve([]);
   return Promise.resolve(F.items(pid)).then(function(L){ PAPERS[pid] = arr(L).map(function(x){ return s(x && (x.name || x.t)); }).filter(Boolean); return PAPERS[pid]; }, function(){ return []; });
 }
