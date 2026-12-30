@@ -2,7 +2,8 @@
 //   the mail company does not answer: the window says so, the invoice is a draft again here and in the cloud, the list says why; Send again → it goes once
 //   the page was closed before the answer: opened again, the invoice is not "sent" while its card waits
 //   the change-order form asks "make the document?" with a box in the form, no browser box
-import { H, P, SENT, part, ok, open, rows, until, sleep, sentTo, iso, day } from './wholepath_world.mjs';
+process.env.GC_WHOLE_NOW = process.env.GC_WHOLE_NOW || '2027-01-12T16:00:00Z';   /* after customer messages start (January 8): this test is about the sending itself */
+const { H, P, SENT, part, ok, open, rows, until, sleep, sentTo, iso, day } = await import('./wholepath_world.mjs');
 await part('SENTFAIL', '', async () => {
   const J = n => 'PRJ_F_' + n, ML = n => 'nora' + n + '@example.test', N = n => 'Nora ' + (n > 1 ? 'Two' : 'One'), at = id => rows('invs').find(x => x.id === id), card = id => rows('gc_approval_queue').find(x => x.id === 'appr_inv_' + id), t9 = iso(0);
   H.cset('projects', [1, 2].map(n => ({ id: J(n), name: N(n), client: N(n), clientEmail: ML(n), clientPhone: '901555040' + n, address: n + '4 Sample Ave, Memphis, TN 38104', autoPO: 'B570' + n, status: 'active', type: 'Residential Reno', contract: 6000, pm: P.pm[1], startDate: day(0), created: day(-1), createdAt: iso(-1), updatedAt: iso(-1) })));
