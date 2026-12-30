@@ -16,7 +16,7 @@ H.cset('leads', [{ id: 'LH1', client: 'Given Gray', name: 'Given Gray roof repai
 H.onFn('texts', () => ({ ok: true })); H.onFn('bid-inbox', () => ({ ok: true, items: [] }));
 const OPEN = [];
 const boot = async k => { const c = await H.computer(k, { build: BUILD, init: [() => { try { ['_helpShown', 'gc_help_welcomed', 'gc_tour_done'].forEach(x => localStorage.setItem(x, '1')); } catch (e) {} }] }); OPEN.push(c); await H.signIn(c, E[k], 9000);
-  await H.waitFor(c, () => !!(window._setView && window._crm && (window._crm.leads || []).length && window.GCLeadOriginUI && window._gcLeadScope && window._gcRP && window._gcRP.role()), 60000, 'ready ' + k); await H.sleep(2500); return c; };
+  await H.waitFor(c, () => !!(window._setView && window._crm && (window._crm.leads || []).length && window.GCLeadOriginUI && window._gcLeadScope && window._gcRP && window._gcRP.role()), null, 60000); await H.sleep(2500); return c; };
 const cloud = async f => { for (let i = 0; i < 60; i++) { const l = (H.cget('leads') || []).find(f); if (l) return l; await H.sleep(500); } return null; };
 const sees = (c, id) => c.ev(x => window._gcLeadScope.visible().indexOf(x) > -1, id);
 try {
@@ -30,7 +30,7 @@ try {
     const o2 = window._gcSelfStamp({ id: 'LH2', name: 'Own Neighbor deck', client: 'Own Neighbor', phone: '901-555-0109', stage: 'New Lead', createdAt: new Date().toISOString() }, 'lead', 'desk'); window._setLeads(a => a.concat([o2])); f.remove(); return { form: !!b, tick }; });
   const w = await cloud(x => x.id === 'LH2'); ok('2a a lead a PM types in is saved and his, with nothing to tick', !!w && w.pm === 'Pat Pm' && own.form && !own.tick, { own, w: w && { pm: w.pm } });
   await H.sleep(1500); const self = await p.ev(() => window.GCLeadOriginUI.decide('LH2', 'approve')).catch(e => 'err ' + e); ok('2b the PM cannot approve it', self === false, self); await p.close();
-  const a = await boot('admin'); await H.waitFor(a, () => (window._crm.leads || []).some(x => x.id === 'LH2'), 30000, 'lead'); const d = await a.ev(() => window.GCLeadOriginUI.decide('LH2', 'approve')).catch(e => 'err ' + e);
+  const a = await boot('admin'); await H.waitFor(a, () => (window._crm.leads || []).some(x => x.id === 'LH2'), null, 30000); const d = await a.ev(() => window.GCLeadOriginUI.decide('LH2', 'approve')).catch(e => 'err ' + e);
   const v = await cloud(x => x.id === 'LH2' && x.pmOwn && x.pmOwn.state === 'approved'); ok('2c an admin approves it: saved', d === true && !!v, { d, v });
 } catch (e) { ok('the test ran to the end', false, String(e && e.stack || e)); }
 for (const c of OPEN) { try { await c.close(); } catch (e) {} }

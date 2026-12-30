@@ -14135,7 +14135,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.655-2026-12-30-r389 -->
+<!-- GrayCo CRM Build: 33.655-2026-12-30-r390 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -15125,7 +15125,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.655-2026-12-30-r389");
+  console.log("[GC] Build 33.655-2026-12-30-r390");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -15173,7 +15173,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.655-2026-12-30-r389"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.655-2026-12-30-r390"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -336668,6 +336668,9 @@ function stateOf(p){
 function noMoney(t){ return s(t).replace(/\$\s?[\d,]+(?:\.\d+)?/g, '').replace(/\b(?:USD|usd)\s?[\d,.]+/g, '').replace(/@\s*[\d,.]+(\s*\/\s*\w+)?/g, '').replace(/\b(?:price|cost|total|amount|rate)\s*[:=]?\s*[\d,.]+/gi, '').replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').replace(/^[\s\-–—•·:;,]+|[\s\-–—•·:;,]+$/g, '').trim(); }
 function estOf(p){
   var es = arr((W._crm || {}).estimates); if (!es.length) es = arr(W._gcEstimatesState);
+  return estIn(es, p) || estIn(ESTS, p);   /* patch TRUETICK */
+}
+function estIn(es, p){
   var id = s(p.estId || p.estimateId);
   return (id && es.filter(function(e){ return s(e.id) === id; })[0]) || es.filter(function(e){ return s(e.pid || e.projectId) === s(p.id); }).slice(-1)[0] || null;
 }
@@ -336689,7 +336692,19 @@ function scope(p){
 }
 /* manufacturer warranties on file (names only): the job's papers (patch FIELDDOCS' list, read once per job before a paper is made) */
 var PAPERS = {};
-function prefetch(pid){
+/* patch TRUETICK: the estimates load after the page; a warranty waits for them (20 s at most), else "Work covered" has no lines */
+var ESTS = [];
+function estReady(pid){
+  var H = W._gcHeavy, first = null;
+  try { if (H && !H.loaded()) first = Promise.race([H.load('warranty'), new Promise(function(r){ setTimeout(r, 20000); })]); } catch (e) {}
+  return Promise.resolve(first).then(function(){
+    var p = arr((W._crm || {}).projects).filter(function(x){ return x && s(x.id) === pid; })[0] || { id: pid };
+    if (estOf(p) || typeof W.idbGet !== 'function') return;
+    return Promise.resolve(W.idbGet('estimates')).then(function(v){ if (typeof v === 'string') v = JSON.parse(v); ESTS = arr(v); });
+  }).then(null, function(){});
+}
+function prefetch(pid){ pid = s(pid); return pid ? Promise.all([papersOf(pid), estReady(pid)]).then(function(r){ return r[0]; }) : Promise.resolve([]); }
+function papersOf(pid){
   pid = s(pid); var F = W._gcFieldDocs; if (!pid || !F || typeof F.items !== 'function') return Promise.resolve([]);
   return Promise.resolve(F.items(pid)).then(function(L){ PAPERS[pid] = arr(L).map(function(x){ return s(x && (x.name || x.t)); }).filter(Boolean); return PAPERS[pid]; }, function(){ return []; });
 }
@@ -353326,8 +353341,11 @@ function claimAsg(id, to, from){
 }
 function decide(id, choice){
   var a = actor(); if (a.kind !== 'admin') { toast('Only an admin approves a PM’s own lead.'); return Promise.resolve(false); }
-  callServer({ action: 'origin-decide', leadId: id, choice: choice });
-  return save(id, replaceWith(function(x){ return GO.decideOwn(x, a, choice); })).then(function(){ toast(choice === 'approve' ? '👤 PM’s own lead ✓' : '🏢 GrayCo lead'); drawAll(); return true; });
+  var no = '';   /* patch TRUETICK: a choice that was refused (no PM on the lead) never says ✓ */
+  return save(id, replaceWith(function(x){ var r = GO.decideOwn(x, a, choice); no = r && r.ok ? '' : s(r && r.error) || 'That did not work.'; return r; })).then(function(){
+    if (no) { toast(/^No PM/.test(no) ? 'This lead has no PM yet. Pick the PM first.' : no); drawAll(); return false; }
+    callServer({ action: 'origin-decide', leadId: id, choice: choice });
+    toast(choice === 'approve' ? '👤 PM’s own lead ✓' : '🏢 GrayCo lead'); drawAll(); return true; });
 }
 function confirmNew(id, ch){
   var a = actor(); if (a.kind !== 'admin') return Promise.resolve(false);
