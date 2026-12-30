@@ -215,6 +215,12 @@ ok('4 the small "📩 Ask for something else" link is back (a new request can be
 const yt = await S3.evaluate(() => ({ your: (document.querySelector('[data-your-trade]') || {}).textContent || '', chips: [...document.querySelectorAll('[data-we-bid] [data-trade-chip]')].map(x => x.getAttribute('data-trade-chip')), upd: /Bid due date changed to/.test(document.body.innerText) }));
 ok('4 the trades we are bidding as chips, the sub\'s own highlighted ("✓ Your trade: Drywall, Paint"), and the due-date update', /Your trade: Drywall, Paint/.test(yt.your) && yt.chips.join() === 'Drywall,Paint' && yt.upd, yt);
 await shot(S3, 'pr07_bidsite_sub_plans_posted', true);
+/* 5. (12/29, three subs' taps answered "Bids are closed on this job."): bidding closed → nothing to ask with, plans or no plans */
+DB.sp_rows.push(spRow('jobs', 'j_sh', { id: 'j_sh', title: 'Sample Closed Job (no plans)', address: '9 Demo Rd, Memphis, TN', status: 'open', visibility: 'public', draft: false, biddingClosed: true, bidDueDate: day(6), postedAt: now, postedBy: 'samplepm@grayco-cs.com', tradesSought: 'Drywall', scope: 'Interior work', plans: [] }));
+{ const w = DB.sp_rows.find(r => r.key === 'jobs/j_wp'); w.data = Object.assign({}, w.data, { biddingClosed: true }); }
+for (const title of ['Sample Closed Job (no plans)', 'Sample Office Refresh (has plans)']) { const Q = await page(D); await openJob(Q, title); await Q.waitForSelector('[data-bidding-closed]', { timeout: 15000 }).catch(() => {}); await sleep(1500);
+  const z = await Q.evaluate(() => ({ closed: !!document.querySelector('[data-bidding-closed]'), ask: [...document.querySelectorAll('[data-spreq="btn"],[data-planreq-open],[data-planreq-form]')].map(x => x.textContent), soon: !!document.querySelector('[data-plans-soon]') }));
+  ok('5 bidding is closed, "' + title + '": it says so, and no button to ask for plans', z.closed && !z.ask.length && !z.soon, z); await shot(Q, 'pr08_closed_' + (title.includes('has') ? 'plans' : 'noplans'), true); await Q.close(); }
 ok('no page errors', !errs.length, errs);
 if (SHOTS) fs.writeFileSync(path.join(SHOTS, 'index-planreq-site.txt'), ['Bid site screenshots (test_PLANREQ_SITE.mjs) — made-up data; the built bid site against the real subportal.js',
   'pr01  a sub on a job with no plans: "📩 Request plans / more info"', 'pr02  the form: Plans / Specs / Site walk / Other + note, from the profile', 'pr03  sent', 'pr04  a job with plans: the small "📩 Request more info" link',
