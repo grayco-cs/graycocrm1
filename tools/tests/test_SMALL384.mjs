@@ -5,7 +5,8 @@ const build = path.resolve(process.argv[2]), SHOTS = process.argv[3]; if (SHOTS)
 const H = await import('./lib/wN/harness_demo.mjs'); const zz = H.sleep; let pass = 0, fail = 0;
 const ok = (c, n, d) => { c ? pass++ : fail++; console.log((c ? 'PASS ' : 'FAIL ') + n + (c ? '' : ' ' + JSON.stringify(d))); };
 H.resetCloud(); const J = (i, n, c, st) => ({ id: 'P' + i, name: n, client: 'Demo Customer ' + i, address: i + ' Sample Street, Memphis, TN 38119', status: st || 'active', contract: c, pm: 'Demo PM', progress: 40, startDate: '2026-12-01', _ts: Date.now() });
-H.cset('projects', [J(1, 'Demo Warehouse Office Buildout Phase Two', 128450), J(2, 'Demo Kitchen', 38200), J(3, 'Demo Clubhouse Renovation and Repair', 1240300.55)]);
+H.cset('projects', [J(1, 'Demo Warehouse Office Buildout Phase Two', 128450), J(2, 'Demo Kitchen', 38200), J(3, 'Demo Clubhouse Renovation and Repair', 1240300.55), Object.assign(J(4, 'Demo Hall', 42210), { type: 'Commercial Renovation' })]);
+H.cset('changeOrders', [{ id: 'CO1', projectId: 'P4', number: 'CO-1', amount: 1200, status: 'approved', _ts: Date.now() }]);
 H.cset('expenses', [{ id: 'E1', projectId: 'P1', projId: 'P1', amount: 20111.25, vendor: 'Demo Supply', date: '2026-12-10', _ts: Date.now() }]);
 for (const w of [1366, 1280]) {
   const A = await H.computer('pc' + w, { build, viewport: { width: w, height: 768 } }); await H.signIn(A, Object.keys(H.ACCOUNTS).find(k => H.ACCOUNTS[k].role === 'admin'), 60000); await H.waitFor(A, () => window._setView && window._crm, null, 60000);
