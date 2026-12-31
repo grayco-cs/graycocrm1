@@ -13,7 +13,7 @@ try {
   if (!(W._gcFieldBoot && W._gcFieldBoot.phone && W._gcFieldBoot.phone())) return;
   var id = decodeURIComponent(m[1]), au = null; try { au = JSON.parse(W.localStorage.getItem('gc_auth_v1') || 'null'); } catch (e) {}
   if (!id || !au || !au.access_token) return;   /* not signed in here: the sign-in screen, as always */
-  var NST = W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout, T0 = Date.now(), seen = false, gone = false, lead = null;
+  var NST = W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout, T0 = Date.now(), seen = false, gone = false, lead = null, none = false;
   var s = function(v){ return v == null ? '' : String(v).trim(); }, e = function(v){ return s(v).replace(/[&<>"']/g, function(c){ return '&#' + c.charCodeAt(0) + ';'; }); };
   var st = W._gcLeadLink = { id: id, why: '', ms: 0, peekMs: 0, state: function(){ return { on: !gone, id: id, why: st.why, ms: st.ms, peekMs: st.peekMs }; } };
   var css = D.createElement('style');
@@ -25,10 +25,10 @@ try {
   var box = D.createElement('div'); box.id = 'gc-ll'; box.setAttribute('data-gc-keep', '1'); box.setAttribute('data-gcnav-ignore', '1'); box.setAttribute('role', 'status');
   var draw = function(){
     var l = lead, ph = l && s(l.phone).replace(/[^\d+]/g, '');
-    box.innerHTML = '<div class="w"><i></i><span>Opening the lead…</span></div>' + (l ? '<h1>' + e(l.name || 'Lead') + '</h1><p class="s">' + [l.address, l.pm ? 'Assigned to ' + l.pm : '', l.source].filter(Boolean).map(e).join('<br>') + '</p>' +
+    box.innerHTML = (none ? '<h1>This lead is not in the CRM</h1><p class="s">It may have been deleted, it may not be one of yours, or it has not come in yet.</p>' : '<div class="w"><i></i><span>Opening the lead…</span></div>') + (l ? '<h1>' + e(l.name || 'Lead') + '</h1><p class="s">' + [l.address, l.pm ? 'Assigned to ' + l.pm : '', l.source].filter(Boolean).map(e).join('<br>') + '</p>' +
       (ph || l.address ? '<div class="b">' + (ph ? '<a class="p" href="tel:' + e(ph) + '">📞 Call</a>' : '') + (l.address ? '<a target="_blank" rel="noopener" href="https://maps.google.com/?q=' + encodeURIComponent(l.address) + '">🧭 Map</a>' : '') + '</div>' : '') + (l.said ? '<p class="t">' + e(l.said) + '</p>' : '') : '') +
-      (Date.now() - T0 > 12000 ? '<button type="button" class="x">Go to the app</button>' : '');
-    var x = box.querySelector('.x'); if (x) x.onclick = function(){ done('closed by hand'); };
+      (none || Date.now() - T0 > 12000 ? '<button type="button" class="x"' + (none ? ' style="width:100%;margin:8px 0 0;background:#15803d;color:#fff;text-decoration:none;border-radius:12px;padding:15px"' : '') + '>' + (none ? 'See all leads' : 'Go to the app') + '</button>' : '');
+    var x = box.querySelector('.x'); if (x) x.onclick = function(){ if (none) { try { W.sessionStorage.removeItem('gc_hot1_want'); history.replaceState(history.state, '', location.pathname + location.search + '#leads'); } catch (q) {} try { if (W._gcWantOff) W._gcWantOff(); } catch (q) {} } done('closed by hand'); };   /* patch LEADGONE: gone = nothing waits for it any more */
   };
   var done = function(why){ if (gone) return; gone = true; st.why = why; st.ms = Date.now() - T0; try { box.remove(); css.remove(); } catch (x) {} try { console.log('[GC] LEADLINK: ' + why + ' after ' + st.ms + ' ms'); } catch (x) {} };
   var wanted = function(){ try { return !!W.sessionStorage.getItem('gc_hot1_want'); } catch (x) { return false; } };
@@ -48,6 +48,6 @@ try {
   };
   draw(); H.appendChild(box); NST.call(W, look, 80);
   W.fetch('/.netlify/functions/lead-mail?peek=' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + au.access_token }, cache: 'no-store' })
-    .then(function(r){ return r.json(); }).then(function(j){ if (j && j.ok && j.lead && !gone) { lead = j.lead; st.peekMs = Date.now() - T0; draw(); } }).catch(function(){});
+    .then(function(r){ if (r.status === 404 && !gone) { none = true; draw(); } return r.json(); }).then(function(j){ if (j && j.ok && j.lead && !gone) { lead = j.lead; st.peekMs = Date.now() - T0; draw(); } }).catch(function(){});
 } catch (x) { try { var b = D.getElementById('gc-ll'); if (b) b.remove(); console.warn('[GC] LEADLINK not installed:', x && x.message || x); } catch (y) {} }
 })();
