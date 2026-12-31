@@ -277,9 +277,9 @@ async function earn(o){
   return { entry: entry || dup, already: !!dup, balance: bal };
 }
 /* patch NYCREDIT (owner 12/31/2026: "give a free 100$ towards your project for visiting our website new years eve and New Year's Day",
-   "make them sign up to get it"): whoever signs up on the website on those two days (Memphis time) gets $100 of credit, once per
+   "make them sign up to get it"): whoever signs up on the website from December 31 through Sunday, January 3 (Memphis time; owner 12/31: "Make it last through Sunday night") gets $100 of credit, once per
    member and once per phone number. The hourly run adds it for a sign-up that did not get it at once. Nobody is messaged. */
-const NY = { key: 'ny2027', amount: 100, from: Date.parse('2026-12-31T06:00:00Z'), to: Date.parse('2027-01-02T06:05:00Z'), note: 'New Year’s 2027 gift for signing up on the website' };
+const NY = { key: 'ny2027', amount: 100, from: Date.parse('2026-12-31T06:00:00Z'), to: Date.parse('2027-01-04T06:05:00Z'), note: 'New Year’s 2027 gift for signing up on the website' };
 function nyOpen(t){ return t >= NY.from && t < NY.to; }
 async function nyCredit(m, phone){
   const ph = [phone10(phone), phone10(m.phone)].filter(function(x, i, l){ return x.length === 10 && l.indexOf(x) === i; }), keys = ph.map(function(x){ return sha(NY.key + '|' + x).slice(0, 24); }), id = NY.key + ':' + m.id;
@@ -522,6 +522,8 @@ async function setAmount(approvalId, amount, by){
 
 /* ── joining (website / portal / CRM) and referring ───────────────────────── */
 /* o: { name, email, phone, how, source, pid, by, referred: { name, email, phone, address, city, state, zip, note } } */
+/* a post that brings many sign-ups: the first 15 in an hour are told one by one, the rest are only in the list of members */
+async function manyJoins(o){ if (o.source !== 'website') return false; try { return (await require('./mailguard.js').D.hit('refjoin:mail', 3600)) > 15; } catch (e) { return false; } }
 async function join(o){
   const st = await settings();
   const j = await upsertMember(o);
@@ -531,7 +533,7 @@ async function join(o){
   const rf = o.referred || {};
   if (s(rf.name) && (isEmail(rf.email) || phone10(rf.phone).length === 10)) {
     out.referral = await refer(m, rf, { via: o.source || 'website', by: o.by, how: o.source === 'portal' ? 'from the customer portal (referral program)' : 'from the referral program on the website' });
-  } else if (j.created) {
+  } else if (j.created && !(await manyJoins(o))) {
     try { await mailAdmins('🤝 New referral program member: ' + m.name, [m.name + ' joined the GrayCo referral program (' + (o.source || 'website') + ').', [m.email, m.phone].filter(Boolean).join(' · '), m.how ? 'How they know us: ' + m.how : '', out.credit ? money(out.credit) + ' of New Year credit is on their balance.' : '', 'Member code ' + m.code + ' — their link: ' + memberLink(m, st)].filter(Boolean)); } catch (e) {}
   }
   return out;
@@ -719,7 +721,7 @@ async function sweep(opt){
   const st = await settings(), out = { proposed: 0, matched: 0, linked: 0, checked: 0 };
   /* patch CREDITBOOK: a use that could not be booked at once */
   try { const un = (await ledger()).concat(await cards()).filter(function(c){ return c.appliedAt && !c.bookedAt; }); if (un.length) out.booked = await bookUsed(un); } catch (e) { console.error('[referral] books: ' + (e && e.message)); }
-  /* patch NYCREDIT: a website member of the two days without the gift gets it now (until January 9; one an admin removed stays removed) */
+  /* patch NYCREDIT: a website member of those days without the gift gets it now (until January 11; one an admin removed stays removed) */
   if (now() >= NY.from && now() < NY.to + 7 * 864e5) { try { for (const m of await members()) if (m.source === 'website' && nyOpen(Date.parse(m.createdAt)) && (await nyCredit(m)).added) out.newYear = (out.newYear || 0) + 1; } catch (e) { console.error('[referral] New Year credit: ' + (e && e.message)); } }
   if (st.trigger === 'manual' && !opt.force) return Object.assign(out, { manual: true });
   const data = opt.data || await core().crmData(true);

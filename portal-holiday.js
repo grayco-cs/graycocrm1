@@ -26,7 +26,7 @@ function sp(f,e){return function(y){var t=f(y);return[add(t,-3-(e||0)),add(t,1)]
 function on(m,a,e){return sp(function(y){return day(y,m,a)},e)}
 var B='#gcHoliday{background:',US=B+'linear-gradient(90deg,#b22234 0 33%,#0a3161 33% 67%,#b22234 67%)}',N='html[data-holiday=newyear]';
 var CAL={
-newyear:['New Year',on(1,1,1),'Happy New Year from all of us at GrayCo!','#0C1030','#8F6508','8,11,36','newyear',
+newyear:['New Year',function(y){var r=on(1,1,1)(y);if(y===2027)r[1]=day(y,1,3);return r},'Happy New Year from all of us at GrayCo!','#0C1030','#8F6508','8,11,36','newyear',
 N+'{--hHi:#EBC56E;--dark-2:#161C4C}'+N+' .top2 h1 em{color:var(--hHi)}'+N+' .top2 .k2,'+N+' .hero .kick{color:#E9D9A6}'+N+' .top2 .b2.o,'+N+' .hero .btn.o,'+N+' .callbar a:first-child,'+N+' .bar a:first-child{background:var(--hHi);color:#0C1030}'+N+' #gcHoliday{color:#F3DFA2;background:radial-gradient(60% 150% at 50% 50%,#0C1030 30%,rgba(12,16,48,0)),repeating-linear-gradient(135deg,rgba(235,197,110,.26) 0 1px,transparent 1px 9px),repeating-linear-gradient(45deg,rgba(235,197,110,.26) 0 1px,transparent 1px 9px),#0C1030}#gcHolC{margin:0 .45em;font-variant-numeric:tabular-nums}#gcHolC b{font-weight:500;display:inline-block}#gcHolC i{display:inline-block;min-width:1.3em;margin-left:.3em;text-align:right;font-style:normal;font-weight:800;color:#fff}@media(max-width:374px){#gcHoliday{font-size:13px;padding:10px 40px 10px 12px}}',1],
 memorial:['Memorial Day',sp(function(y){return last(y,5,1)}),'This Memorial Day we honor those who gave everything for our country.','#0a3161','#b22234','10,30,72','',US],
 july4:['4th of July',on(7,4),'Happy 4th of July from GrayCo Construction Services!','#0a3161','#b22234','10,30,72','',US],

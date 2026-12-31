@@ -654,7 +654,9 @@ exports.handler = async function(event){
   /* patch DOORGUARD: one opened form sends a few times, not hundreds; far more forms in an hour than GrayCo ever gets wait together in Leads → 🧹 Sales & spam
      (nothing is lost, nobody is paged, no reply goes out) and 🛡 Security says so once */
   let many = false; try { const MG = require('./_lib/mailguard.js'); if (!viaZapier && f.token && (await MG.D.hit('wform:' + MG.h(f.token), 86400)) > 6) return J(event, 429, { ok: false, error: 'This page was sent several times already. Please reload it, or call us at 901-585-0944.' });
-    const nH = await MG.D.hit('wform:all', 3600), top = parseInt(env('WEBSITE_HOUR_MAX') || '40', 10); many = nH > top; if (nH === top + 1) await MG.incident('form-flood', 'website', 'More than ' + top + ' website forms in an hour: the rest wait in Leads, Sales & spam', 'high'); } catch (e) {}
+    /* patch NYRUSH (12/31: a post brings many sign-ups at once): a sign-up without a friend's name has its own, higher count — it does not push real requests aside and is not set aside itself */
+    const joinOnly = f.type === 'referral' && !s((f.referred || {}).name) && !s(f.message);
+    const nH = await MG.D.hit(joinOnly ? 'wform:join' : 'wform:all', 3600), top = joinOnly ? 400 : parseInt(env('WEBSITE_HOUR_MAX') || '40', 10); many = nH > top; if (nH === top + 1) await MG.incident('form-flood', 'website', 'More than ' + top + ' website forms in an hour: the rest wait in Leads, Sales & spam', 'high'); } catch (e) {}
   const spam = looksSpammy(f); if (spam) return J(event, 200, { ok: true, received: true });
   /* patch SALESBLOCK: a blocked sender is ignored; a sales pitch waits in Leads → 🧹 Sales & spam — no lead, alert, page or reply */
   try { if (await require('./_lib/salesguard.js').def().screenForm(f, { via: 'website', refile: { f: Object.assign({}, f, { token: '', turnstile: '', resume: null }), extra: {} } })) return J(event, 200, { ok: true, received: true }); } catch (e) {}
