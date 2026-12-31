@@ -45,6 +45,7 @@ window.gcDocHead = function(){
 <link rel="manifest" href="/portal.webmanifest"><link rel="apple-touch-icon" href="/portal-icon-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="GrayCo"><meta name="apple-mobile-web-app-status-bar-style" content="default"><!-- patch GCP -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' https: data: blob:; frame-src 'self' https: blob:; connect-src 'self' https://ieeonhpfahmwwecizdut.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>GrayCo Portal</title>
+<script src="/portal-holiday.js"></script>   <!-- the website's holiday look, on the holiday only -->
 <style>
 :root{--navy:#0F1D2F;--navy2:#1A3A5F;--line:#22344D;--gold:#D4A017;--goldDk:#8A5A00;--goldBg:#FCF0CF;--bg:#F6F3EC;--ink:#14202E;--mute:#55626F;--soft:#C9D3DF;--card:#FFFFFF;--rule:#EFEAE0;--edge:#E2DCCD;--green:#1D5E2C;--greenBg:#E3F1E6}
 *{box-sizing:border-box}
@@ -2938,8 +2939,8 @@ function paintCredit(){
     }
     if (D.balance > 0) {
       c.appendChild(h('div', { class: 'btns' }, [D.realtor ? null /* somebody else's job */ : h('button', { type: 'button', class: 'btn', text: open === 'use' ? 'Close' : 'Use credit on this job', on: { click: toggle('use') } }), h('button', { type: 'button', class: 'btn', text: open === 'gift' ? 'Close' : 'Make a gift code', on: { click: toggle('gift') } })]));
-      if (open === 'use') c.appendChild(h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, [h('div', { class: 'muted', text: 'How much of your ' + usd(D.balance) + ' should go toward this job? The GrayCo office puts it on your invoice.' }), inp('use', 'Amount (blank = all of it)', 'number'),
-        h('button', { type: 'button', class: 'btn navy', disabled: busy || undefined, text: busy ? 'Sending…' : 'Ask to use my credit', on: { click: function(){ act({ op: 'use', amount: keep.use }, function(){ keep.use = ''; open = ''; }); } } })]));
+      if (open === 'use') c.appendChild(h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, [h('div', { class: 'muted', text: 'How much of your ' + usd(D.balance) + ' should go toward this job? It goes on your invoice.' }), inp('use', 'Amount (blank = all of it)', 'number'),
+        h('button', { type: 'button', class: 'btn navy', disabled: busy || undefined, text: busy ? 'Sending…' : 'Use my credit', on: { click: function(){ if (!nonce) nonce = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); act({ op: 'use', amount: keep.use, nonce: nonce }, function(){ keep.use = ''; open = ''; nonce = ''; }); } } })]));
       if (open === 'gift') c.appendChild(h('div', { style: 'display:flex;flex-direction:column;gap:8px' }, [h('div', { class: 'muted', text: 'Turn some or all of your ' + usd(D.balance) + ' into a one-time code for family or friends (at least ' + usd(D.program.giftMin || 10) + '). The rest stays in your account.' }), inp('gift', 'Gift code amount', 'number'),
         h('button', { type: 'button', class: 'btn navy', disabled: busy || undefined, text: busy ? 'Making it…' : 'Make my gift code', on: { click: function(){ if (!nonce) nonce = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); act({ op: 'gift', amount: keep.gift, nonce: nonce }, function(d){ fresh = d.gift || null; keep.gift = ''; open = ''; nonce = ''; }); } } })]));
     }

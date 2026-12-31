@@ -276,6 +276,24 @@ async function earn(o){
   });
   return { entry: entry || dup, already: !!dup, balance: bal };
 }
+/* patch NYCREDIT (owner 12/31/2026: "give a free 100$ towards your project for visiting our website new years eve and New Year's Day",
+   "make them sign up to get it"): whoever signs up on the website on those two days (Memphis time) gets $100 of credit, once per
+   member and once per phone number. The hourly run adds it for a sign-up that did not get it at once. Nobody is messaged. */
+const NY = { key: 'ny2027', amount: 100, from: Date.parse('2026-12-31T06:00:00Z'), to: Date.parse('2027-01-02T06:05:00Z'), note: 'New Year’s 2027 gift for signing up on the website' };
+function nyOpen(t){ return t >= NY.from && t < NY.to; }
+async function nyCredit(m, phone){
+  const ph = [phone10(phone), phone10(m.phone)].filter(function(x, i, l){ return x.length === 10 && l.indexOf(x) === i; }), keys = ph.map(function(x){ return sha(NY.key + '|' + x).slice(0, 24); }), id = NY.key + ':' + m.id;
+  let added = false, has = false;
+  await L().kvCas(K.ledger, function(v){
+    const list = arr(v), got = list.filter(function(e){ return e.promo === NY.key; }); added = false;
+    has = got.some(function(e){ return e.memberId === m.id; });
+    if (has || got.some(function(e){ return arrOf(e.promoKeys).some(function(k){ return keys.indexOf(k) >= 0; }); })) return undefined;
+    added = true;
+    return list.concat([{ id: 'RL_' + hex(6), memberId: m.id, memberName: s(m.name), type: 'earn', amount: NY.amount, at: nowIso(), by: 'website sign-up', note: NY.note, referralId: '', referredName: '', approvalId: id, promo: NY.key, promoKeys: keys, auto: true }]);
+  });
+  return { credit: added || has ? NY.amount : 0, added: added };
+}
+function arrOf(v){ return Array.isArray(v) ? v.map(s) : []; }
 /* deduct: never below zero, never twice (compare-and-set on the whole ledger) — o: { memberId, amount, type, pid, invoiceId, by, note, cardId, last4, key } */
 async function deduct(o){
   const amt = cents(o.amount);
@@ -406,7 +424,28 @@ async function markApplied(id, invoiceId, by){
   let out = null;
   await L().kvCas(key, function(v){ const list = arr(v), c = list.find(function(x){ return x.id === id; }); if (!c || c.appliedAt || (key === K.cards ? c.status !== 'redeemed' : c.type !== 'apply')) return undefined;
     c.appliedAt = nowIso(); c.appliedBy = clip(by, 80); c.appliedInvoiceId = s(invoiceId); out = c; return list; });
+  if (out) { try { await bookUsed([out]); } catch (e) { console.error('[referral] books: ' + (e && e.message)); } }   /* patch CREDITBOOK: the hourly run tries again */
   return out ? { id: out.id, appliedAt: out.appliedAt, appliedInvoiceId: out.appliedInvoiceId } : null;
+}
+/* patch CREDITBOOK (owner 12/31/2026: "make sure all of it can be used in portal and counts and we account for it when it's used"): a used
+   credit or gift code pays the customer's invoice, but no money came in. So the same amount is one marketing cost of the company (never a job
+   cost: the job and its commission stay as they are), dated the day it went on the invoice. Once per use, by its id. Uses from before this
+   patch are not touched. */
+const BOOK_FROM = Date.parse('2026-12-31T06:00:00Z');
+function bookRow(c){
+  const day = new Date(c.appliedAt).toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }), card = !c.type;
+  return { id: 'EXP_CREDIT_' + c.id, pid: '', overhead: true, notJobCost: true, type: 'expense', vendor: 'GrayCo referral program', desc: (card ? 'Gift code …' + s(c.last4) : 'Referral credit') + ' used on a customer invoice (no money paid out)', amt: cents(Math.abs(num(c.amount))),
+    category: 'Marketing', cat: 'Marketing', ohCategory: 'Marketing', date: day, status: 'approved', paid: true, payType: 'No money paid', invNum: c.id, source: 'Referral program', by: 'Referral program', reviewed: true, noAutomations: true, nonCash: true, referralUse: c.id, invoiceId: s(c.appliedInvoiceId), createdAt: nowIso(), updatedAt: nowIso() };
+}
+async function bookUsed(list){
+  const L1 = arr(list).filter(function(c){ return c.appliedAt && Date.parse(c.appliedAt) >= BOOK_FROM && s(c.appliedInvoiceId) && num(c.amount) && (c.type ? c.type === 'apply' : c.status === 'redeemed'); }).map(bookRow);
+  if (!L1.length) return 0;
+  const lacks = function(v){ const have = {}; arr(v).forEach(function(e){ have[e.id] = 1; }); return L1.filter(function(r){ return !have[r.id]; }); };
+  const w = await core().kvListUpdate('expenses', function(l){ const add = lacks(l); return add.length ? { list: l.concat(add), check: function(l2){ return !lacks(l2).length; }, result: add.length } : null; });
+  if (!w || !w.ok) throw new Error('the cost list could not be saved');
+  const n = w.unchanged ? 0 : L1.length;
+  { const ids = {}; L1.forEach(function(r){ ids[r.referralUse] = 1; }); for (const k of [K.ledger, K.cards]) await L().kvCas(k, function(v){ const l = arr(v); let hit = false; l.forEach(function(c){ if (ids[c.id] && !c.bookedAt) { c.bookedAt = nowIso(); hit = true; } }); return hit ? l : undefined; }); }
+  return n;
 }
 
 /* ── approvals: credit for a member, or a gift code made for them (the admins approve) ── */
@@ -488,11 +527,12 @@ async function join(o){
   const j = await upsertMember(o);
   const m = j.member, out = { member: pubMember(m, st), created: j.created };
   if (!j.created && o.source === 'website') Object.assign(out.member, { name: clip(o.name, 80), email: low(o.email), phone: s(o.phone), how: '', pid: '' });   /* never the member's own name or job to whoever typed their e-mail */
+  if (o.source === 'website' && nyOpen(now())) { try { out.credit = (await nyCredit(m, o.phone)).credit; } catch (e) { console.error('[referral] New Year credit: ' + (e && e.message)); } }   /* patch NYCREDIT: the hourly run tries again */
   const rf = o.referred || {};
   if (s(rf.name) && (isEmail(rf.email) || phone10(rf.phone).length === 10)) {
     out.referral = await refer(m, rf, { via: o.source || 'website', by: o.by, how: o.source === 'portal' ? 'from the customer portal (referral program)' : 'from the referral program on the website' });
   } else if (j.created) {
-    try { await mailAdmins('🤝 New referral program member: ' + m.name, [m.name + ' joined the GrayCo referral program (' + (o.source || 'website') + ').', [m.email, m.phone].filter(Boolean).join(' · '), m.how ? 'How they know us: ' + m.how : '', 'Member code ' + m.code + ' — their link: ' + memberLink(m, st)].filter(Boolean)); } catch (e) {}
+    try { await mailAdmins('🤝 New referral program member: ' + m.name, [m.name + ' joined the GrayCo referral program (' + (o.source || 'website') + ').', [m.email, m.phone].filter(Boolean).join(' · '), m.how ? 'How they know us: ' + m.how : '', out.credit ? money(out.credit) + ' of New Year credit is on their balance.' : '', 'Member code ' + m.code + ' — their link: ' + memberLink(m, st)].filter(Boolean)); } catch (e) {}
   }
   return out;
 }
@@ -677,6 +717,10 @@ async function takeBack(ledgerId, by){
 async function sweep(opt){
   opt = opt || {};
   const st = await settings(), out = { proposed: 0, matched: 0, linked: 0, checked: 0 };
+  /* patch CREDITBOOK: a use that could not be booked at once */
+  try { const un = (await ledger()).concat(await cards()).filter(function(c){ return c.appliedAt && !c.bookedAt; }); if (un.length) out.booked = await bookUsed(un); } catch (e) { console.error('[referral] books: ' + (e && e.message)); }
+  /* patch NYCREDIT: a website member of the two days without the gift gets it now (until January 9; one an admin removed stays removed) */
+  if (now() >= NY.from && now() < NY.to + 7 * 864e5) { try { for (const m of await members()) if (m.source === 'website' && nyOpen(Date.parse(m.createdAt)) && (await nyCredit(m)).added) out.newYear = (out.newYear || 0) + 1; } catch (e) { console.error('[referral] New Year credit: ' + (e && e.message)); } }
   if (st.trigger === 'manual' && !opt.force) return Object.assign(out, { manual: true });
   const data = opt.data || await core().crmData(true);
   const mems = await members();
@@ -783,12 +827,14 @@ async function portal(data, p, body, ctx){
       await giftMail(m.email, m, g);
       return { code: 200, body: Object.assign(await portalState(p, me), { gift: { code: g.code, amount: g.card.amount }, done: 'Your ' + money(g.card.amount) + ' gift code is ready — it is shown here once and e-mailed to ' + m.email + '. ' + money(g.balance) + ' of credit is left.' }) };
     }
-    if (op === 'use') {   /* a customer asks to use their credit on this job: the office applies it */
+    if (op === 'use') {   /* patch CREDITBOOK: the customer puts their credit on their own job, no approval; the office gets a notice */
       if (!m) return { code: 400, body: { ok: false, error: 'Join the referral program first.' } };
       const bal = await balance(m.id), want = Math.min(cents(body.amount) || bal, bal);
       if (!(want > 0)) return { code: 400, body: { ok: false, error: 'You have no GrayCo credit yet.' } };
-      await core().officeTodo('refuse_' + s(p.id) + '_' + Math.floor(now() / 3600000), '🎁 ' + m.name + ' asks to use ' + money(want) + ' of referral credit on ' + s(p.name), 'Marketing → 🎁 Referral program → Use credit: member ' + m.name + ' (' + m.code + '), job ' + s(p.name) + ', ' + money(want) + ' (balance ' + money(bal) + ').');
-      return { code: 200, body: Object.assign(await portalState(p), { done: 'Got it — the GrayCo office will put ' + money(want) + ' of your credit on this job and you will see it on your invoice.' }) };
+      const u = await applyCredit({ memberId: m.id, pid: s(p.id), amount: want, by: m.name + ' (customer portal)', note: 'Used in the customer portal', key: s(body.nonce) ? 'portaluse|' + m.id + '|' + clip(body.nonce, 40) : '' });
+      if (u.code !== 200) return { code: u.code, body: { ok: false, error: u.body.error } };
+      try { await core().officeTodo('refused_' + u.body.entry.id, '🎁 ' + m.name + ' used ' + money(want) + ' of GrayCo credit on ' + s(p.name), 'Nothing to do: it goes on the job’s invoice as a payment by itself (no open invoice yet: on the next one). ' + money(u.body.balance) + ' of credit is left.'); } catch (e) {}
+      return { code: 200, body: Object.assign(await portalState(p), { done: money(want) + ' of your credit is on this job. You will see it on your invoice.' }) };
     }
     if (op === 'redeem') return await redeem({ code: body.code, pid: s(p.id), invoiceId: '', by: 'customer (portal)', via: 'portal', who: 'ip:' + s(ctx.ip) });
     return { code: 400, body: { ok: false, error: 'Bad request' } };

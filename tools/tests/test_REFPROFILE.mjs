@@ -16,10 +16,10 @@ for (const kind of ['phone', 'desktop']) {
   await seed(1400); x = await open(kind); const pg = x.pg, box = pg.locator('#gcInfo #gcInfoCredit'); await box.waitFor({ timeout: 10000 });
   ok(/1,400/.test(await box.innerText()) && await pg.locator('#gcRefCard >> text=Use credit on this job').count() === 0, kind + ': "Your info" shows the $1,400 and the buttons, once on the page', await box.innerText());
   await pg.click('#gcRefToInfo'); await pg.waitForTimeout(900); await box.locator('text=Use credit on this job').click(); await box.locator('input').fill('400'); await pg.locator('#gcInfo').screenshot({ path: path.join(SHOTS, 'info_use_' + kind + '.png') });
-  await box.locator('text=Ask to use my credit').click(); await box.locator('text=/office will put/').waitFor({ timeout: 10000 });
+  await box.locator('text=Use my credit').click(); await box.locator('text=/credit is on this job/').waitFor({ timeout: 10000 });
   ok(/\$400/.test(await box.locator('[role=status]').innerText()) && await pg.locator('#gcRefCard [role=status]').count() === 0, kind + ': asked to use $400, the answer stands where it was pressed');
-  await box.locator('text=Make a gift code').click(); await box.locator('input').fill('1400'); await box.locator('text=Make my gift code').click(); await box.locator('b.sel').waitFor({ timeout: 10000 });
-  ok(/^GC-/.test((await box.locator('b.sel').innerText()).trim()) && /\$0/.test(await pg.innerText('#gcInfoBal')), kind + ': the whole credit as a gift code: the code stays until it is saved');
+  await box.locator('text=Make a gift code').click(); await box.locator('input').fill('1000'); await box.locator('text=Make my gift code').click(); await box.locator('b.sel').waitFor({ timeout: 10000 });
+  ok(/^GC-/.test((await box.locator('b.sel').innerText()).trim()) && /\$0/.test(await pg.innerText('#gcInfoBal')), kind + ': the rest ($1,000) as a gift code: the code stays until it is saved');
   await box.locator('text=/I saved it/').click(); await pg.waitForTimeout(300);
   ok(await pg.locator('#gcInfoCredit').count() === 0 && (await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)) && !x.errs.length, kind + ': nothing left = gone again; no page errors, no sideways scroll', x.errs); await x.ctx.close();
 }
