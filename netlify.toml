@@ -1138,6 +1138,13 @@
   status = 200
   force = true
 
+# patch SIGNUPHOME: the page of somebody who signed up and has no job yet (the link in their text) — before the catch-all below
+[[redirects]]
+  from = "https://portal.grayco-cs.com/my"
+  to = "/portal-member.html"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "https://portal.grayco-cs.com/*"
   to = "/portal.html"

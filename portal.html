@@ -388,6 +388,8 @@ var PREVIEW = !!token && /(?:^#|&)p=1(?:&|$)/.test(location.hash || '');   /* pa
 var PAYRET = ''; try { var mpr = /(?:^#|&)payret=([A-Za-z0-9_]{2,60})(?:&|$)/.exec(location.hash || ''); if (mpr) PAYRET = mpr[1]; } catch (e) {}   /* patch PORTALPAY: back from the payment page (#…&go=pay&payret=<id>|cancel) */
 try { if (token) localStorage.setItem('gc_portal_t', token); else token = localStorage.getItem('gc_portal_t') || ''; } catch (e) {}
 try { session = localStorage.getItem('gc_portal_s') || ''; } catch (e) {}
+/* patch SIGNUPHOME: somebody who signed up and has no job yet, not signed in on this phone → their own page (its "Sign in" comes back with ?signin=1) */
+try { if (!token && !session && !window.__GC_PREVIEW__ && location.pathname === '/' && !location.hash && !location.search && localStorage.getItem('gc_member_k') && !localStorage.getItem('gc_portal_app')) location.replace('/my'); } catch (e) {}
 /* patch PORTALAPP: opened from the home-screen app — its own long device session (gc_portal_app) signs it in; a link
    opened inside the app still wins. The app's session is copied to gc_portal_s so every card of the page uses it. */
 var APPMODE = (function(){ try { return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; } catch (e) { return false; } })();

@@ -75,6 +75,7 @@ async function runRelease(opts){
   const out = { ok: true, welcome };
   if (start && start.stopped) out.beforeStart = start.stopped;
   await customerTurn(out);
+  try { out.signup = await require('./_lib/memberhome.js').run({}); } catch (e) { out.signup = { error: s(e && e.message || e) }; }   /* patch SIGNUPHOME: the text with the portal link to who signed up, a few at a time, 9 AM–5 PM */
   if (CQ.quiet(t)) return out;
   /* patch SCHEDREVIEW: approved 🌧 weather-day notes for customers that waited for data-entry mode to end (only while their dates are still ahead) */
   try { out.wxNotes = await require('./_lib/schedreview.js').releaseHeld(); } catch (e) { out.wxNotes = { error: s(e && e.message || e) }; }
