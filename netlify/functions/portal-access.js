@@ -800,7 +800,8 @@ async function signinStart(body, ip){
   const data = await crmData(true);
   const m = (await partnerMatch(data, id)) || (await customerMatch(data, id));
   if (st) { if (m) officeNoMore(id, m.name || (m.sub && m.sub.name)); await evenPace(t0); return say; }
-  if (!m && !(await bidSiteAccount(id))) codeBlocked(id, 'someone asked for a portal code with an e-mail / phone that is not on any sub or customer', 'If it is one of our subs, add this e-mail / phone to their record in Subs (then they ask for the code again).');   /* patch CODEFIX */
+  const home = m ? null : await homeLink(id);   /* patch SIGNUPHOME */
+  if (!m && !home && !(await bidSiteAccount(id))) codeBlocked(id, 'someone asked for a portal code with an e-mail / phone that is not on any sub or customer', 'If it is one of our subs, add this e-mail / phone to their record in Subs (then they ask for the code again).');   /* patch CODEFIX */
   if (m) await codeSend(id, m, ip, m.lang);
   if (id.kind === 'email' && !(m && m.kind === 'customer')) {   /* patch SELFRESET: every sub / supplier account (linked or not) also gets the reset link */
     /* patch SUBRESET (owner 11/20: a sub signed up, was approved, then "password doesn't match" — and "Forgot password?" sent nothing):
@@ -810,6 +811,17 @@ async function signinStart(body, ip){
   }
   await evenPace(t0);
   return say;
+}
+/* patch SIGNUPHOME (owner 12/31): signed up on the website and no job yet: asked for a code with that mobile / e-mail → the link of their own page */
+async function homeLink(id){
+  try {
+    const H = require('./_lib/memberhome.js'), x = await H.byContact(id.kind, id.value); if (!x) return null;
+    if (!(await personOk(id, { name: x.name, email: x.email, phone: x.phone }))) return x;
+    const url = H.linkOf(await H.rowOf(x));
+    if (id.kind === 'phone') { if (textReady()) await codeOut(id, x.name, () => sendText(id.value, 'Your GrayCo portal: ' + url)); }
+    else await codeOut(id, x.name, () => sendMail(id.value, 'Your GrayCo portal', mailHtml('Your GrayCo portal', 'Tap the button to open it: request a project, see your GrayCo credit and refer a friend.', '', { href: url, label: 'Open my portal' })));
+    return x;
+  } catch (e) { return null; }
 }
 /* the 6-digit code to the person on file (who = m, found by the e-mail / mobile on their record) — "Forgot password" and, patch FIRSTCODE, the
    first sign-in with the starting password */

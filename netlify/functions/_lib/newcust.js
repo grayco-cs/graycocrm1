@@ -137,6 +137,7 @@ async function gate(lk, o, info){
   if (hook && hook.off) return null; info = info || {}; const M = MG(), meta = info.meta || {}, k = M.whatIs(lk, o, info); if (k !== 'auto' && !(meta.made && k === 'typed')) return null;
   const addrs = M.outAddrs(lk, o).filter(a => !/@([a-z0-9-]+\.)*grayco-cs\.com$/.test(a)); if (!addrs.length) return null;
   const on = started(), hello = !!(meta.apptWelcome || meta.welcomeAppr || /^welcome/.test(s(meta.mainFive))), ours = !!(info.auto || meta.mainFive || meta.auto || meta.own || meta.apptWelcome || meta.made || meta.self || info.tag === 'customer');
+  if (meta.signup) return null;   /* patch SIGNUPHOME (owner 12/31: "When they sign up they get the text with their portal link"): the answer to their own sign-up, once per number */
   let w = await each(addrs, { from: on ? NEW_DAY : WELCOME_FROM }); if (w === 'none' && ours) w = await each(addrs, { from: on ? NEW_DAY : WELCOME_FROM, fresh: true });   /* added a moment ago */
   if (w === 'unreadable') return { fake: M.limitOut(lk, 'the customer list could not be read', 'Not sent: the customer list could not be read'), why: 'the customer list could not be read', wait: true, limit: true };
   if (w === 'sub' && !ours) return null;

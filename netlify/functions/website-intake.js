@@ -680,6 +680,7 @@ exports.handler = async function(event){
       if (f.referred.email && !isEmail(f.referred.email)) return J(event, 400, { ok: false, error: 'Your friend’s e-mail address does not look right.', field: 'referred_email' });
       if (s(f.referred.name) && !isEmail(f.referred.email) && phone10(f.referred.phone).length !== 10) return J(event, 400, { ok: false, error: 'Add your friend’s phone number or e-mail so we can reach them.', field: 'referred_phone' });
       const j = await REF().join({ name: f.name, email: f.email, phone: f.phone, how: f.howKnow, source: 'website', referred: f.referred });
+      await require('./_lib/memberhome.js').joined(j.member.id);   /* patch SIGNUPHOME: the text with their portal link */
       return J(event, 200, { ok: true, received: true, kind: 'referral', member: { code: j.member.code, link: j.member.link, name: j.member.name }, credit: j.credit || 0, referred: !!j.referral,
         message: 'Thank you — you are in the GrayCo referral program!' + (j.referral ? ' We will reach out to ' + s(f.referred.name).split(/\s+/)[0] + ' soon.' : '') + ' Share your link: ' + j.member.link });
     }

@@ -793,8 +793,8 @@ function historyLine(e){
   if (e.type === 'gift_void') return { at: e.at, amount: num(e.amount), text: 'Gift code …' + s(e.last4) + ' cancelled — ' + a + ' back' };
   return { at: e.at, amount: num(e.amount), text: (num(e.amount) >= 0 ? 'Added ' : 'Removed ') + a + (s(e.note) ? ' — ' + clip(e.note, 80) : '') };
 }
-async function portalState(p, me){
-  const st = await settings(), cu = me ? { name: s(me.name), email: low(me.email), phone: '' } : custOf(p), m = me ? await realtorMember(me, p) : await memberForJob(p);
+async function portalState(p, me, known){   /* known: the member behind their own link (memberhome.js) */
+  const st = await settings(), cu = me ? { name: s(me.name), email: low(me.email), phone: '' } : custOf(p), m = known || (me ? await realtorMember(me, p) : await memberForJob(p));
   const out = { ok: true, program: { min: MIN, max: MAX, giftMin: GIFT_MIN, text: 'Every friend you refer earns you $100–$1,000 in GrayCo credit. Credits stack and never expire — put them toward your kitchen, bathroom, floors, roof, maintenance or remodel, or turn them into a gift code for family.' },
     member: null, balance: 0, history: [], referrals: [], codes: [], you: { name: cu.name, email: cu.email, phone: cu.phone } };
   if (me) { out.realtor = true; out.program.text = 'Every client or friend you refer earns you $100–$1,000 in GrayCo credit when they hire us. Credits stack and never expire — put them toward your own GrayCo project, or turn them into a gift code.'; }   /* patch REALTORREF */
