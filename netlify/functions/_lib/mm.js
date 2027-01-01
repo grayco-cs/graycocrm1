@@ -202,8 +202,9 @@ function jobs(data, doc){
 }
 /* every job, newest first. Room for 2,500: every job gets its newest 24 first, then the rest by date */
 function photos(data, doc){
+  const MA = require('./mktadd.js');
   const ok = {}, n = {}, gone = {}; arr(data.gc_deleted_projects).forEach(function(x){ gone[s(x && (x.id || x))] = 1; }); arr(data.projects).forEach(function(p){ if (p && p.deleted !== true && !gone[s(p.id)]) ok[s(p.id)] = 1; });
-  return arr(data.gc_photos).filter(function(r){ return r && r.deleted !== true && r.source !== 'ccflag' && ok[s(r.jobId)] && s(r.ref) && s(r.tag) !== 'Damage'; })
+  return arr(data.gc_photos).filter(function(r){ return r && r.deleted !== true && r.source !== 'ccflag' && (ok[s(r.jobId)] || MA.isGeneral(r)) && s(r.ref) && s(r.tag) !== 'Damage'; })   /* patch MKTADDPHOTO: + his own pictures of these jobs, and the ones without a job */
     .sort(function(a, b){ const x = s(a.at || a.takenAt), y = s(b.at || b.takenAt); return x < y ? 1 : x > y ? -1 : 0; }).map(function(r, i){ const k = s(r.jobId); n[k] = (n[k] || 0) + 1; return { r: r, i: i, more: n[k] > 24 ? 1 : 0 }; }).sort(function(a, b){ return a.more - b.more || a.i - b.i; }).slice(0, 2500).sort(function(a, b){ return a.i - b.i; }).map(function(x){ return x.r; })
     .map(function(r){ return { id: s(r.id), jobId: s(r.jobId), ref: s(r.ref), thumbRef: s(r.thumbRef), tag: s(r.tag), at: s(r.at || r.takenAt), source: s(r.source) }; });
 }
@@ -237,23 +238,7 @@ function photosAll(data){
 /* patch MKTACTIVE: the files behind the job photos he may see */
 function photoRefs(data){ const set = {}; photosAll(data).forEach(function(p){ set[p.ref] = 1; if (p.thumbRef) set[p.thumbRef] = 1; }); return set; }
 /* patch MKTACTIVE: a photo he took on a job → the job's GrayCo Photos (not shared with the customer until someone shares it) */
-async function addPhoto(dep, body, who){
-  const bad = function(st, e){ return { status: st, out: { ok: false, error: e } }; };
-  const jid = s(body.jobId), data = await dep.M.crmData(['projects', 'gc_deleted_projects']);
-  if (!jobsFull(data).some(function(j){ return j.id === jid; })) return bad(404, 'That job is not here any more.');
-  const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(body.dataUrl || '')); if (!m) return bad(400, 'A picture, please.');
-  const buf = Buffer.from(m[2], 'base64'); if (!buf.length || buf.length > 4.5 * 1024 * 1024) return bad(413, 'That picture is too big.');
-  const hash = require('crypto').createHash('sha256').update(buf).digest('hex'), name = hash + '.' + m[1].split('/')[1].replace('jpeg', 'jpg');
-  const sb = s(process.env.SUPABASE_URL).replace(/\/$/, ''), k = process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-  const r = await fetch(sb + '/storage/v1/object/crm-files/' + name, { method: 'POST', headers: { apikey: k, Authorization: 'Bearer ' + k, 'Content-Type': m[1], 'x-upsert': 'true' }, body: buf });
-  if (!r.ok) return bad(502, 'Not saved, try again.');
-  const rec = { id: 'mkp_' + jid.replace(/[^A-Za-z0-9]/g, '').slice(-20) + '_' + hash.slice(0, 16), jobId: jid, ref: 'sb:crm-files/' + name, tag: '', shared: false, at: new Date().toISOString(), by: s(who.name || who.email), source: 'marketing' };
-  const has = function(l){ return arr(l).some(function(x){ return x && x.id === rec.id; }); };
-  const w = await dep.core.kvListUpdate('gc_photos', function(l){ return has(l) ? null : { list: arr(l).concat([rec]), check: has }; });
-  if (w && w.ok === false) return bad(502, 'Not saved, try again.');
-  await require('./photolist.js').note({ update: dep.core.kvListUpdate }, rec);   /* patch PHOTOSAFE */
-  return { status: 200, out: { ok: true, photo: photosAll({ projects: data.projects, gc_deleted_projects: data.gc_deleted_projects, gc_photos: [rec] })[0] } };
-}
+function addPhoto(dep, body, who){ return require('./mktadd.js').add(dep, body, who); }   /* patch MKTADDPHOTO: one photo once, who and when, never outside by itself */
 function teamSchedule(data, fromYmd, toYmd){
   const names = {}; jobsFull(data).forEach(function(j){ names[j.id] = { name: j.name, po: j.po, address: j.address, client: j.client }; });
   return arr(data.schedule).filter(function(r){ return r && !r.deleted && r.private !== true && s(r.scope) !== 'personal' && s(r.date) && (!fromYmd || s(r.date) >= fromYmd) && (!toYmd || s(r.date) <= toYmd); })

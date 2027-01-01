@@ -10,7 +10,7 @@
    A page of the list is about 60 photos with their small-picture links. The lists are kept in memory between calls and read again only when
    their "updated_at" changed (asked on every call), so a deleted photo is gone at once and page 2 costs next to nothing.
    Never writes. Amounts typed into a caption are masked before they are searched or sent. */
-const SEC = { all: 1, active: 1, done: 1 };
+const SEC = { all: 1, active: 1, done: 1 }, MA = require('./mktadd.js');   /* patch MKTADDPHOTO: + the album without a job, and which ones are his */
 const KEYS = ['projects', 'gc_photos', 'gc_deleted_projects', 'leads'], PIECES = 24;
 const TAGS = ['Before', 'During', 'Damage', 'After', 'Punch'];
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -49,6 +49,7 @@ function jobsOf(base){
     L.forEach(function(id){ const l = lx.by[id]; if (l) ccIds(Object.assign({}, l, { id: '' })).forEach(function(x){ if (cc.indexOf(x) < 0) cc.push(x); }); });
     const mask = MM().maskDollar, name = mask(j.name), address = mask(j.address);
     out.push({ id: j.id, name: name, address: address, sec: sectionOf(p), leads: L, cc: cc, find: low([name, mask(j.client), address, j.type, j.po, j.pm].join(' ')) }); });
+  out.push({ id: MA.GENERAL, name: MA.GENERAL_NAME, address: '', sec: '', leads: [], cc: [], find: 'grayco in general marketing team office trucks events' });   /* patch MKTADDPHOTO */
   return out;
 }
 /* every photo once, newest first: { id, at, jobs: [numbers], tag, note, by, small: [refs], big: [refs], why } */
@@ -63,7 +64,7 @@ function build(base, rows){
     .forEach(function(r){
       const jid = s(r.jobId), k = r.hash ? jid + '|' + r.hash : r.srcHash ? jid + '|s' + r.srcHash : ''; if (k && seen[k]) { [r.ref, r.thumbRef].forEach(function(f){ if (/^sb:/.test(s(f))) refs[s(f)] = 1; }); return; } if (k) seen[k] = 1; if (r.srcHash && r.hash) seen[jid + '|s' + r.srcHash] = 1;
       const big = only([r.annotatedRef, r.ref]);
-      put({ id: s(r.id), at: s(r.at || r.takenAt || r.addedAt), jobs: owner[jid].slice(), tag: MM().maskDollar(r.tag), note: mask(r.note || r.caption).slice(0, 200), by: s(r.by || r.byName), small: only([r.thumbRef].concat(r.annotatedRef && !r.thumbRef ? [r.annotatedRef] : [], [r.ref])), big: big, why: !big.length && !s(r.thumbRef) ? 'phone' : r.qArchive ? 'away' : '' }); });
+      put({ id: s(r.id), at: s(r.at || r.takenAt || r.addedAt), jobs: owner[jid].slice(), tag: MM().maskDollar(r.tag), note: mask(r.note || r.caption).slice(0, 200), by: s(r.by || r.byName), small: only([r.thumbRef].concat(r.annotatedRef && !r.thumbRef ? [r.annotatedRef] : [], [r.ref])), big: big, why: !big.length && !s(r.thumbRef) ? 'phone' : r.qArchive ? 'away' : '', own: r.source === 'marketing' ? { source: r.source, byKey: s(r.byKey), by: s(r.by) } : null, shown: r.shared === true }); });
   const CP = require('./cc-photos.js');
   jobs.forEach(function(j, i){ j.cc.forEach(function(c){ const row = rows[c]; if (!row || !Array.isArray(row.ph)) return;
     CP.unpackRow(row).forEach(function(x){ const web = https(x.web); if (!x.id || !web) return; const ok = function(f){ return /^[0-9a-f]{64}\.(jpe?g|png|webp)$/.test(s(f)) ? 'sb:crm-files/' + f : ''; };
@@ -138,7 +139,7 @@ async function freshCC(L, big){
 }
 
 /* ── what soc.js answers ── */
-async function list(M, b){
+async function list(M, b, who){
   const ix = await index(), f = SEC[b.f] ? b.f : 'all', q = low(b.q).slice(0, 120), one = s(b.job), n = Math.max(1, Math.min(120, Math.floor(+b.n) || 60)), skip = Math.max(0, Math.floor(+b.skip) || 0);
   const J = ix.jobs, hit = J.map(function(j){ return !q || j.find.indexOf(q) >= 0; }), oi = one ? ix.at[one] : -1, c = { all: 0, active: 0, done: 0 }, L = [];
   ix.photos.forEach(function(p){
@@ -147,7 +148,8 @@ async function list(M, b){
     if (f === 'active' ? ac : f === 'done' ? dn : true) L.push([p, f === 'all' ? m[0] : m.filter(function(i){ return J[i].sec === f; })[0]]); });
   const page = L.slice(skip, skip + n), u = await links(M, page.map(function(x){ return x[0]; }), false), jobs = {};
   page.forEach(function(x){ const j = J[x[1]]; jobs[j.id] = { name: j.name, address: j.address }; }); if (one && oi != null) jobs[one] = { name: J[oi].name, address: J[oi].address };
-  return { ok: true, total: L.length, counts: c, next: skip + n < L.length ? skip + n : 0, jobs: jobs, photos: page.map(function(x){ const p = x[0], o = { id: p.id, jobId: J[x[1]].id, at: p.at, tag: p.tag, note: p.note, by: p.by, u: u[p.id] || '' }; if (p.why) o.why = p.why; return o; }) };
+  const gi = ix.at[MA.GENERAL], gen = one ? 0 : ix.photos.filter(function(p){ return p.jobs.indexOf(gi) >= 0; }).length;
+  return { ok: true, gen: gen, total: L.length, counts: c, next: skip + n < L.length ? skip + n : 0, jobs: jobs, photos: page.map(function(x){ const p = x[0], o = { id: p.id, jobId: J[x[1]].id, at: p.at, tag: p.tag, note: p.note, by: p.by, u: u[p.id] || '' }; if (p.why) o.why = p.why; if (p.own && MA.mine(p.own, who)) { o.mine = true; if (p.shown) o.shown = true; } return o; }) };
 }
 /* links for photos of the list, by photo (ids) — or, for a page opened before this, by file (refs) */
 async function files(M, b){

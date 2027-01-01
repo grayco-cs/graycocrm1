@@ -181,6 +181,7 @@ async function pictureFor(ref){
   if (x && s(x.tag) === 'Damage') return { ok: false, error: 'That is a damage photo. Pick another picture.' };
   if (x) { const j = arr(P.data.projects).filter(function(q){ return q && s(q.id) === x.jobId; })[0] || {}, city = MP().cityOf(j), svc = SC.serviceOf(j);
     return { ok: true, f: { photoRef: ref, thumbRef: x.thumbRef || ref, photoId: x.photoId, picJob: x.jobId, picWhat: [({ roofing: 'Roofing', remodel: 'Remodel', commercial: 'Commercial', restoration: 'Repair' })[svc] || 'Job', city].filter(Boolean).join(', '), photoRefs: [], jobAddresses: [s(j.address), s(j.jobAddress)].filter(Boolean) } }; }
+  const gen = arr(P.data.gc_photos).filter(function(q){ return q && q.deleted !== true && s(q.ref) === ref; }); if (gen.length && gen.every(function(q){ return require('./mktadd.js').isGeneral(q) && require('./mktadd.js').forPosts(q); })) return { ok: true, f: { photoRef: ref, thumbRef: s(gen[0].thumbRef) || ref, photoId: s(gen[0].id), picJob: '', picWhat: 'GrayCo in general', photoRefs: [] } };   /* patch MKTADDPHOTO: his picture without a job */
   if (/^https:/.test(ref) || arr(P.data.gc_photos).some(function(q){ return q && (s(q.ref) === ref || s(q.thumbRef) === ref); })) return { ok: false, error: 'That picture is not on the marketing list.' };
   return { ok: true, f: { photoRef: ref, thumbRef: ref, photoId: '', picJob: '', picWhat: 'Your picture', photoRefs: [] } };
 }
@@ -243,4 +244,4 @@ async function op(name, body, who, role, o){
   if (name === 'cal_undo') return undo(body, who, role, o); if (name === 'cal_edit') return edit(body, who, role, o);
   return R(400, { ok: false, error: 'Unknown op' });
 }
-module.exports = { op: op, slot: slot, ownBest: ownBest, bestHour: bestHour, movable: movable, netAt: netAt, timesOf: timesOf, dueNets: dueNets, tooSoon: tooSoon, late: late, nextFree: nextFree, nowOk: nowOk, pictureFor: pictureFor, pics: pics, USUAL: USUAL, WHY: WHY, NETL: NETL, GAP: GAP, _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; } };
+module.exports = { pictureFor: pictureFor, op: op, slot: slot, ownBest: ownBest, bestHour: bestHour, movable: movable, netAt: netAt, timesOf: timesOf, dueNets: dueNets, tooSoon: tooSoon, late: late, nextFree: nextFree, nowOk: nowOk, pictureFor: pictureFor, pics: pics, USUAL: USUAL, WHY: WHY, NETL: NETL, GAP: GAP, _setNow: function(f){ nowFn = f || function(){ return Date.now(); }; } };
