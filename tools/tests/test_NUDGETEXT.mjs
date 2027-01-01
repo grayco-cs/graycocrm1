@@ -64,6 +64,7 @@ const Adm = await computer('admin', { build });
 await signIn(Adm, 'wjohnson@grayco-cs.com', 12000); await leadsReady(Adm); await sleep(3000);
 await Adm.ev(() => window._setView('leads')); await waitFor(Adm, () => !!document.querySelector('#gc-leads-hub [data-gcl-asg="LZ1"]'), null, 30000, 400);
 for (let i = 0; i < 4; i++) { await mclick(Adm.page(), '#gc-leads-hub [data-gcl-asg="LZ1"]'); await sleep(900); if (await Adm.ev(() => !!document.querySelector('#gcl-asgpick .gcn-sec'))) break; await Adm.ev(() => { const p = document.getElementById('gcl-asgpick'); if (p) p.remove(); }); await sleep(1500); }   /* the Leads list may still be painting */
+await Adm.ev(() => { const d = document.querySelector('#gcl-asgpick details.lb-f'); if (d) d.open = true; });   /* LEADBTN: one closed line at the bottom of the pull-down */
 let m = await Adm.ev(() => { const p = document.getElementById('gcl-asgpick'); if (!p) return { nopicker: true, can: window._gcNudge && window._gcNudge.canGive(), admin: !!(window.__GC_AUTH__ && window.__GC_AUTH__.isAdmin && window.__GC_AUTH__.isAdmin()) }; const sec = p && p.querySelector('.gcn-sec'); return sec ? { h: (sec.querySelector('.gcn-h') || {}).textContent || '', go: (sec.querySelector('[data-gcn-go]') || {}).textContent || '', all: sec.innerText } : null; });
 ok('admin: the Assigned chip opens "📌 Follow up with Gary Zedmore"', m && m.h && /^📌 Follow up with Gary Zedmore/.test(m.h) && /Follow up/.test(m.go), m);
 ok('…no visible "Nudge" in the menu', m && m.all && !/nudg/i.test(m.all), m && m.all);

@@ -7,6 +7,7 @@
 //   2. an admin, desk: a lead marked bad shows a red "👎 BAD LEAD — <reason>" box at the top (who, when, "paste it into Google's dispute form",
 //      📋 Copy reason) and a "👎 <reason>" chip on the Leads list; a good lead shows neither.
 //   No alert / confirm / prompt anywhere; no page errors.
+import * as LBT from './lib/leadbtn.mjs';   /* LEADBTN: small buttons that open a list */
 import { computer, signIn, sleep, cset, resetCloud, waitFor, onFn } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 700) : '')); };
 const build = process.argv[2];
@@ -93,7 +94,7 @@ try {
   /* the 📥 New lead card's 👎 (LSACHECK): the same box under the card row; an admin's 👎 is final */
   await A.ev(() => { try { window._gcLeadsHub.close(); } catch (e) {} const c = document.createElement('div'); c.style.cssText = 'position:fixed;left:8px;top:60px;z-index:2147483000;background:#fff;padding:8px;max-width:360px'; c.className = 'gc-nl'; c.id = 'bw-test-card'; c.innerHTML = '<div class="gc-nl-r" data-id="LEADIN-b1"><b>Google LSA caller</b><div class="gc-nl-b"><button type="button">Got it</button></div></div>'; document.body.appendChild(c); });
   await waitFor(A, () => !!document.querySelector('#bw-test-card [data-lsa-b="bad"]'), null, 5000);
-  await A.page().click('#bw-test-card [data-lsa-b="bad"]'); await sleep(300);
+  await LBT.press(A.page(), '#bw-test-card [data-lsa-b="bad"]'); await sleep(300);
   const nb = await A.ev(() => { const b = document.querySelector('#bw-test-card .gc-bw'); return b ? { n: b.querySelectorAll('[data-bw-pick]').length, prev: b.previousElementSibling && b.previousElementSibling.className } : null; });
   ok('📥 New lead card: 👎 opens the same box under the card (no numbered prompt)', nb && nb.n === 5 && nb.prev === 'gc-nl-r' && !A.dialogs.length, { nb, d: A.dialogs });
   await A.page().click('#bw-test-card .gc-bw [data-bw-pick="0"]'); await A.page().click('#bw-test-card .gc-bw [data-bw-save]'); await sleep(900);

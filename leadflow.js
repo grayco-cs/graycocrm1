@@ -410,8 +410,10 @@ function waitingList(){
     .map(function(l){ return { id: s(l.id), name: s(l.name || l.contactName) || 'Lead', how: reason(l, M).how, addr: s(l.address), who: holder(l), ok: C.hasContact(l) }; });
   return LM.list;
 }
+function LB(){ return W._gcLeadBtn || null; }
+function lineN(){ return isOffice() && !vas() ? waitingList().length || (LM.run ? 1 : 0) : 0; }
 function lineHtml(){
-  if (!isOffice() || vas()) return ''; var L = waitingList(); if (!L.length && !LM.run) return '';
+  if (!isOffice() || vas()) return ''; var L = waitingList(); if (!L.length && !LM.run) return ''; if (LB()) { LM.open = LB().on('line'); if (!LM.open) return ''; }   /* LEADBTN: closed = only its small button with the number */
   var B = 'min-height:40px;border-radius:10px;font:700 14px Arial;padding:4px 14px;cursor:pointer;', n = L.length, h = '<div class="lf-line" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center"><span style="flex:1 1 260px"><b>' + n + ' lead' + (n === 1 ? ' has' : 's have') + ' an appointment or an estimate and no project yet</b></span>'
     + '<button type="button" data-lf-mk="' + (LM.open ? 'close' : 'open') + '" aria-expanded="' + LM.open + '" style="' + B + 'border:1px solid #cfc8ea;background:#fff;color:#241968">' + (LM.open ? 'Close' : n === 1 ? 'Make it a project' : 'Make them projects') + '</button></div>';
   if (!LM.open) return h;
@@ -423,7 +425,7 @@ function lineHtml(){
 }
 function makeTicked(){
   if (LM.run) return; var L = waitingList().filter(function(x){ return x.ok && !LM.off[x.id]; }).slice(); if (!L.length) return; LM.run = true; paintLine(); var n = 0;
-  (function next(){ var x = L.shift(); if (!x) { LM.run = false; LM.sig = null; if (!waitingList().length) LM.open = false; toast(n + ' project' + (n === 1 ? '' : 's') + ' made'); redraw(); paintLine(); return; }
+  (function next(){ var x = L.shift(); if (!x) { LM.run = false; LM.sig = null; if (!waitingList().length) { LM.open = false; if (LB()) LB().toggle('line', false); } toast(n + ' project' + (n === 1 ? '' : 's') + ' made'); redraw(); paintLine(); return; }
     toProject(x.id, x.how, 'ticked on the Leads page').then(function(r){ if (r && r.pid) n++; else LM.done[x.id] = 'Not made yet. Try again in a moment.'; LM.sig = null; paintLine(); later(next, 400); }, function(){ later(next, 400); }); })();
 }
 function paintLine(){
@@ -431,6 +433,7 @@ function paintLine(){
   var h = ''; try { h = lineHtml(); } catch (e) { warn(e); } if (!h) { if (have) have.remove(); return; }
   if (!have) { have = D.createElement('div'); have.id = 'gc-lf-line'; have.setAttribute('data-gc-keep', '1'); have.style.cssText = 'margin:0 0 10px;padding:10px 12px;border-radius:12px;border:1px solid #fde68a;background:#fffbeb;font:14px Arial,sans-serif;color:#1b1640;box-sizing:border-box;max-width:100%'; }
   if (have.__h !== h) { have.__h = h; have.innerHTML = h; }
+  var st = LB() && D.getElementById('gc-lb-strip'); if (st && st.parentElement === h0) { var af = D.getElementById('gc-lw-card'); af = af && af.parentElement === h0 && af.previousElementSibling === st ? af : st; if (af.nextElementSibling !== have) af.insertAdjacentElement('afterend', have); return; }
   place(h0, have);
 }
 /* a kept block right before the page's title bar; left alone when only other kept blocks sit between */
@@ -442,7 +445,7 @@ D.addEventListener('click', function(ev){
   ev.preventDefault(); ev.stopPropagation(); if (ev.stopImmediatePropagation) ev.stopImmediatePropagation();
   if (b.hasAttribute('data-lf-job')) return openJob(b.getAttribute('data-lf-job'));
   if (b.hasAttribute('data-lf-open')) { try { hub().open(b.getAttribute('data-lf-open')); } catch (e) {} return; }
-  var v = b.getAttribute('data-lf-mk'); if (v === 'go') return makeTicked(); LM.open = v === 'open'; paintLine();
+  var v = b.getAttribute('data-lf-mk'); if (v === 'go') return makeTicked(); LM.open = v === 'open'; if (LB()) return LB().toggle('line', LM.open); paintLine();
 }, true);
 D.addEventListener('change', function(ev){ var t = ev.target; if (!t || !t.hasAttribute || !t.hasAttribute('data-lf-tick')) return; LM.off[t.getAttribute('data-lf-tick')] = !t.checked; paintLine(); }, true);
 /* on the lead page: an appointment or an estimate, and nobody can be reached */
@@ -450,7 +453,7 @@ function needLine(l){ if (!l || !custLead(l) || isProject(l) || C.hasContact(l) 
 since();
 
 W._gcLeadFlow = { core: C, same: same, know: know, project: project, isProject: isProject, jobGone: jobGone, pidGone: pidGone, jobTag: jobTag, ver: function(){ return px().ver + (W._gcLeadWatch && W._gcLeadWatchCore ? 'w' : '') + (isOffice() ? 'o' : '') + (meU() ? 'u' : ''); }, toProject: toProject, reason: reason, waitingList: waitingList, needLine: needLine, isBid: isBid, custLead: custLead, since: since, env: ENV, est: function(l){ return C.est(l, ENV); }, estFor: estFor, mayAuto: mayAuto, autoName: autoName, jobAuthor: jobAuthor, mayImport: mayImport, onlyEst: onlyEst, commercial: commercial, estLine: estLine, shownEst: shownEst, takeOffEst: takeOffEst, putOnEst: putOnEst,
-  clean: C.clean, sig: function(l){ return Object.keys(obj(l && l.estOff)).length + '|' + C.est(l, ENV); }, isAdmin: isAdmin, isOffice: isOffice, _in: { place: place, lead: lead, leads: leads, projects: projects, save: save, redraw: redraw, reopen: reopen, toast: toast, myName: myName, email: email, isMkt: isMkt, mineL: mineL, holder: holder, role: role, esc: esc, later: later, warn: warn } };
+  lineN: lineN, paintLine: paintLine, clean: C.clean, sig: function(l){ return Object.keys(obj(l && l.estOff)).length + '|' + C.est(l, ENV); }, isAdmin: isAdmin, isOffice: isOffice, _in: { place: place, lead: lead, leads: leads, projects: projects, save: save, redraw: redraw, reopen: reopen, toast: toast, myName: myName, email: email, isMkt: isMkt, mineL: mineL, holder: holder, role: role, esc: esc, later: later, warn: warn } };
 })(typeof window !== 'undefined' ? window : null);
 
 /* ══ GOOD OR BAD ON THE PAGE (GOODBAD) ═══════════════════════════════════════════════════════════════════════
@@ -531,7 +534,7 @@ function undoBad(id, was){
 function undoToast(id, was, why){ was.t = nowIso(); was.t = new Date(Date.parse(was.t) - 5000).toISOString(); I.later(function(){ var t = I.toast('👎 Bad: ' + s(why) + '. The lead is archived.'), b = D.createElement('button'); b.type = 'button'; b.setAttribute('data-lf-undo', id); b.textContent = 'Undo'; b.style.cssText = 'border:1px solid #fff;background:none;color:#fff;border-radius:8px;min-height:36px;padding:0 14px;font:700 14px Arial;cursor:pointer;flex:none'; b.onclick = function(e){ e.preventDefault(); e.stopPropagation(); t.remove(); undoBad(id, was); }; t.appendChild(b); I.later(function(){ try { t.remove(); } catch (x) {} }, 9000); }, 80); }
 /* the reason, right under the button (the list everybody knows: _gcBadWhy). In a row it sits in a small box of its own, so the list may redraw */
 function askWhy(id, b){
-  if (!W._gcBadWhy) return; var row = b.closest('tr'), host = b.closest('[data-lf-a]') || b, box = null, old = D.getElementById('gc-lf-why'); if (old) old.remove();
+  if (!W._gcBadWhy) return; var gr = b.closest('.lb-g'); if (gr && W._gcLeadBtn) b = W._gcLeadBtn.anchorOf(b); var row = b.closest('tr'), host = gr || b.closest('[data-lf-a]') || b, box = null, old = D.getElementById('gc-lf-why'); if (old) old.remove();
   var r = b.getBoundingClientRect(); if (row) { box = D.createElement('div'); box.id = 'gc-lf-why'; box.setAttribute('data-gc-keep', '1'); box.style.cssText = 'position:fixed;top:8px;z-index:1000050;width:min(420px,calc(100vw - 24px));box-sizing:border-box;filter:drop-shadow(0 8px 24px rgba(20,12,60,.25))'; box.innerHTML = '<span></span>'; D.body.appendChild(box); host = box.firstChild;
     box.style.left = Math.max(12, Math.min(W.innerWidth - Math.min(420, W.innerWidth - 24) - 12, r.left)) + 'px'; }
   W._gcBadWhy.open(b, { after: host }).then(function(why){ if (box) box.remove(); if (why != null) answer(id, 'bad', why); });
@@ -548,11 +551,14 @@ function css(){ if (D.getElementById('gc-lf-css')) return; var st = D.createElem
     + '.lf-big button{flex:1 1 auto;min-height:48px;font-size:15px;border-radius:12px;padding:4px 8px}.gclu-counts:has([data-gclu-cnt=wa]){grid-template-columns:repeat(4,minmax(0,1fr))!important;max-width:860px}.lf-box{padding:10px 12px;border-radius:12px;border:1px solid #d9d2f3;background:#faf9ff;font:14px Arial,sans-serif;color:#1b1640;box-sizing:border-box;max-width:100%}.lf-box .h{font:700 15px Arial;margin-bottom:6px;display:flex;gap:8px;align-items:center}.lf-box .h span{flex:1}.lf-box .h button{border:0;background:none;font:700 18px Arial;color:#5b5675;min-width:40px;min-height:36px;cursor:pointer}.lf-box .m{color:#5b5675;font-size:13px;margin-bottom:6px}'
     + '#gcl-drawer[data-lp]>#gc-lf-ans{order:1;flex:0 0 auto;margin:10px 16px 0!important}.td2-row .lf-a{flex:none}@media (max-width:760px){.gclu-counts:has([data-gclu-cnt=wa]){grid-template-columns:repeat(2,minmax(0,1fr))!important}.lf-big button{font-size:14.5px;padding:4px 6px}.lf-ra button{min-height:40px}.td2-row .lf-a{flex:1 0 100%}.td2-row{flex-wrap:wrap}}';
   (D.head || D.documentElement).appendChild(st); }
-function btns(id, only, cls, q){ var off = BUSY[s(id)] ? ' disabled' : '', bad3 = C.tries(I.lead(id)) >= 3;
-  return '<div class="lf-a ' + s(cls) + (q ? ' q' : '') + '" data-lf-a="' + esc(id) + '">' + (q ? '<b>' + esc(q) + '</b>' : '')
-    + (only !== 'na' ? '<button type="button" class="lf-g" data-lf-v="good"' + off + '>👍 Good</button><button type="button" class="lf-b" data-lf-v="bad"' + off + (bad3 ? ' style="background:#991b1b;color:#fff"' : '') + '>👎 Bad</button>' : '') + '<button type="button" class="lf-n" data-lf-v="na"' + off + '>📵 No answer</button></div>'; }
+function three(id, only){ var off = BUSY[s(id)] ? ' disabled' : '', bad3 = C.tries(I.lead(id)) >= 3;
+  return (only !== 'na' ? '<button type="button" class="lf-g" data-lf-v="good"' + off + '>👍 Good</button><button type="button" class="lf-b" data-lf-v="bad"' + off + (bad3 ? ' style="background:#991b1b;color:#fff"' : '') + '>👎 Bad</button>' : '') + '<button type="button" class="lf-n" data-lf-v="na"' + off + '>📵 No answer</button>'; }
+/* LEADBTN (owner 12/28: "one small button that opens to the list pull down"): How did it go? ▾ with the three answers */
+function how(id, o){ o = o || {}; var B = W._gcLeadBtn; css(); if (!B || o.only === 'na') return '<span data-lf-a="' + esc(id) + '" class="lf-a">' + three(id, o.only) + '</span>'; return B.group('how:' + s(id), 'How did it go?', three(id), { hot: o.hot, off: !!BUSY[s(id)], attr: ' data-lf-a="' + esc(id) + '"' }); }
+function naBtn(id){ return '<span data-lf-a="' + esc(id) + '">' + three(id, 'na') + '</span>'; }
+function btns(id, only, cls, q, more){ return '<div class="lf-a ' + s(cls) + (q ? ' q' : '') + '" data-lf-a="' + esc(id) + '">' + (q ? '<b>' + esc(q) + '</b>' : '') + how(id, { only: only, hot: asked(I.lead(id)) }) + s(more) + '</div>'; }
 /* in the lead's row */
-function rowAns(l){ if (!open(l) || !mayAnswer(l)) return ''; css(); return '<div class="lf-ra" data-lf-id="' + esc(l.id) + '">' + btns(l.id, '', '', asked(l) ? 'How did it go?' : C.tries(l) >= 3 ? 'No answer ' + C.tries(l) + ' times. A bad lead?' : '') + '<small data-lf-since>Waiting for an answer ' + esc(since(l)) + '</small></div>'; }
+function rowAns(l, more){ if (!open(l) || !mayAnswer(l)) return ''; css(); var n = C.tries(l); return '<div class="lf-ra" data-lf-id="' + esc(l.id) + '">' + btns(l.id, '', '', '', more) + '<small data-lf-since>' + (n >= 3 ? '<b style="color:#991b1b">No answer ' + n + ' times. A bad lead?</b> ' : '') + 'Waiting for an answer ' + esc(since(l)) + '</small></div>'; }
 function sigA(l){ return open(l) ? (mayAnswer(l) ? 'a' : 'o') + C.tries(l) + (asked(l) ? 'q' : '') + (BUSY[s(l.id)] ? 'b' : '') + I.holder(l) + C.hasSince(l) : ''; }
 var WL = { k: null, n: 0 };
 /* the next step after 👍 */
@@ -566,8 +572,8 @@ function put(id, h, fill){ var e = D.getElementById(id); if (!h) { if (e) e.remo
 function own(d){ return [].some.call(d.querySelectorAll('#gc-lsa-dispute button,#gc-lsa-pm [data-pmb="good"],#gc-lm-box [data-lm-good],[data-spm-good]'), function(b){ return shown(b) && /👍|Good/.test(b.textContent); }); }
 function boxFor(l, d){
   if (NEXT && NEXT.id === s(l.id)) { var n = nextHtml(true); if (n) return n; }
-  if (!open(l) || !mayAnswer(l)) return ''; var q = asked(l), t = C.tries(l), o = own(d);
-  return '<div class="h"><span>' + (q ? 'How did it go?' : t >= 3 ? 'No answer ' + t + ' times. A bad lead?' : o ? 'Called and nobody picked up?' : 'Is it a good lead?') + '</span>' + (q ? '<button type="button" data-lf-qx aria-label="Close">✕</button>' : '') + '</div>' + (t && t < 3 ? '<div class="m">' + t + (t === 1 ? ' try' : ' tries') + ', last ' + esc(dayT(C.tms(l.noAnswerAt))) + '</div>' : '') + btns(l.id, o && !q ? 'na' : o ? 'na' : '', 'lf-big');
+  if (!open(l) || !mayAnswer(l) || [].some.call(d.querySelectorAll('#gc-lsa-dispute [data-lb-k^="how:"]'), shown)) return ''; var q = asked(l), t = C.tries(l), o = own(d);
+  return '<div class="h"><span>' + (t >= 3 ? 'No answer ' + t + ' times. A bad lead?' : o ? 'Called and nobody picked up?' : q ? 'You just called.' : 'Is it a good lead?') + '</span>' + btns(l.id, o ? 'na' : '', '') + (q ? '<button type="button" data-lf-qx aria-label="Close">✕</button>' : '') + '</div>' + (t && t < 3 ? '<div class="m">' + t + (t === 1 ? ' try' : ' tries') + ', last ' + esc(dayT(C.tms(l.noAnswerAt))) + '</div>' : '');
 }
 function paintDrawer(){
   var d = D.getElementById('gcl-drawer'), h = W._gcLeadsHub, l = shown(d) && h && h.ui ? I.lead(h.ui().open) : null; if (!l) { put('gc-lf-ans', ''); return; }
@@ -582,7 +588,7 @@ function paintHub(){ var h0 = D.getElementById('gc-leads-hub'), d = D.getElement
 /* the PM's 📥 New lead card: the same three */
 function paintCard(){
   [].forEach.call(D.querySelectorAll('.gc-nl .gc-nl-r[data-id]'), function(r){ var l = I.lead(r.getAttribute('data-id')), b = r.querySelector('.gc-nl-b'); if (!l || !b) return; var have = r.querySelector('.lf-card');
-    if (!open(l) || !mayAnswer(l) || b.querySelector('[data-lsa-b]')) { if (have) have.remove(); return; } css(); var h = btns(l.id, '', 'lf-big', asked(l) ? 'How did it go?' : ''); if (!have) { have = D.createElement('div'); have.className = 'lf-card'; have.style.marginTop = '8px'; b.insertAdjacentElement('beforebegin', have); } if (have.querySelector('.gc-bw')) return; if (have.__h !== h) { have.__h = h; have.innerHTML = h; } });
+    if (!open(l) || !mayAnswer(l) || b.querySelector('[data-lsa-b]')) { if (have) have.remove(); return; } css(); var h = btns(l.id, '', ''); if (!have) { have = D.createElement('div'); have.className = 'lf-card'; have.style.marginTop = '8px'; b.insertAdjacentElement('beforebegin', have); } if (have.querySelector('.gc-bw')) return; if (have.__h !== h) { have.__h = h; have.innerHTML = h; } });
 }
 /* 9 AM the next working day: "Good or bad?" for the person who has it (To-Do, and on top of the phone home) */
 function handed(l){ try { return !!(W._gcLeadScope && W._gcLeadScope.auto && W._gcLeadScope.auto(l)); } catch (e) { return false; } }   /* put on a PM by a rule, not by a person: not his yet, so he is not asked */
@@ -592,7 +598,7 @@ function dueC(){ var k = [W._crm && W._crm.leads, Math.floor(Date.now() / 60000)
 function paintHome(){
   var fh = D.querySelector('#_gcJobPick.gc-fh .fh-wrap'); if (!shown(fh)) { put('gc-lf-home', ''); return; }
   var L = dueC().filter(function(l){ return !D.querySelector('#gc-nl-field .gc-nl-r[data-id="' + s(l.id).replace(/["\\]/g, '') + '"]'); }), n = nextHtml(true);
-  put('gc-lf-home', n || (L.length ? L.slice(0, 3).map(function(l){ var ph = s(l.phone).replace(/[^0-9+]/g, ''); return '<div data-lf-id="' + esc(l.id) + '" style="padding:6px 0"><div class="h"><span>Good or bad? ' + esc(nameOf(l)) + '</span>' + (ph ? '<a href="tel:' + esc(ph) + '" style="text-decoration:none;color:#166534;font:700 14px Arial;padding:10px">📞 Call</a>' : '') + '<button type="button" data-lf-open="' + esc(l.id) + '" style="font-size:14px;color:#241968">Open</button></div>' + (asked(l) ? '<div class="m">How did it go?</div>' : '') + btns(l.id, '', 'lf-big') + '</div>'; }).join('') + (L.length > 3 ? '<div class="m">+ ' + (L.length - 3) + ' more in the To-Do</div>' : '') : ''),
+  put('gc-lf-home', n || (L.length ? L.slice(0, 3).map(function(l){ var ph = s(l.phone).replace(/[^0-9+]/g, ''); return '<div data-lf-id="' + esc(l.id) + '" style="padding:4px 0"><div class="h" style="margin:0"><span style="flex:1 0 100%">Good or bad? ' + esc(nameOf(l)) + '</span>' + btns(l.id, '', '') + (ph ? '<a href="tel:' + esc(ph) + '" style="text-decoration:none;color:#166534;font:700 14px Arial;padding:10px">📞 Call</a>' : '') + '<button type="button" data-lf-open="' + esc(l.id) + '" style="font-size:14px;color:#241968">Open</button></div></div>'; }).join('') + (L.length > 3 ? '<div class="m">+ ' + (L.length - 3) + ' more in the To-Do</div>' : '') : ''),
     function(e){ e.style.margin = '8px 0 10px'; var ra = fh.querySelector(':scope > .gc-ra-top'), q = e.parentElement === fh ? e.previousElementSibling : ra; while (e.parentElement === fh && q && q !== ra && q.id && !q.classList.contains('fh-tiles')) q = q.previousElementSibling;
       if (e.parentElement === fh && q === ra) return; var c = D.getElementById('gc-nl-field'); if (c && c.parentElement === fh) c.insertAdjacentElement('afterend', e); else if (ra) ra.insertAdjacentElement('afterend', e); else fh.insertBefore(e, fh.firstChild); });
 }
@@ -613,5 +619,5 @@ D.addEventListener('click', function(ev){
   if (v === 'bad') return askWhy(id, b); answer(id, v);
 }, true);
 
-Object.assign(F, { answer: answer, rowAns: rowAns, sigA: sigA, open: open, mayAnswer: mayAnswer, waitingAns: function(l){ return open(l); }, todoBtns: todoBtns, due: due, paint: paint, called: called });
+Object.assign(F, { answer: answer, rowAns: rowAns, sigA: sigA, open: open, mayAnswer: mayAnswer, waitingAns: function(l){ return open(l); }, todoBtns: todoBtns, how: how, three: three, naBtn: naBtn, due: due, paint: paint, called: called });
 })(typeof window !== 'undefined' ? window : null);

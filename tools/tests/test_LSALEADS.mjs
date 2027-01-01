@@ -8,6 +8,7 @@
 //      number / address, ONE "💾 Save notes for the owners" — LSAFLOW2 had no PM picker; LEADWATCH: the office assigns too) → ?lsaintake action
 //      admin; the office's Google calls panel has no "Send to PM"; nothing wider than the screen;
 //   3. 🛰 Outreach with no cloud list → the 🏢 Company outreach list fills from ?outreachseed (desk and phone) and is saved to the cloud.
+import * as LBT from './lib/leadbtn.mjs';   /* LEADBTN: small buttons that open a list */
 import { computer, signIn, sleep, cset, cget, resetCloud, waitFor, onFn, ACCOUNTS } from './lib/wN/harness_N.mjs';
 const R = []; const ok = (n, c, i) => { R.push(!!c); console.log((c ? 'PASS ' : 'FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 600) : '')); };
 const build = process.argv[2];
@@ -28,7 +29,7 @@ const ITEMS = [
   { id: 'LI-lsa1', code: 'K7Q2', title: 'Google LSA call', name: 'Google LSA caller (901) 555-0421', phone: '9015550421', at: recent, status: 'imported', check: 'pending', pm: '', pmEmail: '', call: true, emergency: false, link: '', intake: null, repeats: 0,
     info: { id: 'LI-lsa1', phone: '9015550421', callAtLabel: '11/19, 8:21 AM', dur: '2m 14s', durSec: 134, job: 'Roofer — roof repair', outcome: 'answered', lsa: true, recs: [{ id: 'RE' + 'a'.repeat(32), kind: 'call', dur: 134, durLabel: '2m 14s' }], google: null, transcript: { summary: 'Pat Smith — roof leak over the kitchen, 12 Oak St, Bartlett; wants a call back today.', text: 'Hi this is Pat…' } } },
   { id: 'LI-lsa0', code: 'ABCD', title: 'Google LSA call', name: 'Google LSA caller (10:05 AM)', phone: '', at: recent, status: 'imported', check: 'pending', pm: '', pmEmail: '', call: true, intake: null, repeats: 0, info: { callAtLabel: '11/19, 10:05 AM', recs: [] } }];
-const POSTS = []; let CUR = 'wjohnson@grayco-cs.com';
+const POSTS = []; let CUR = 'wjohnson@grayco-cs.com'; const ME0 = CUR;
 onFn('texts', ({ query, body, method }) => {
   if (query.lsaleads) return { ok: true, items: ITEMS, pms: [{ id: 'u-pm', name: 'Demo PM', email: 'pm@grayco-cs.com' }, { id: 'u-nick', name: 'Nick Thomas', email: 'nthomas@grayco-cs.com' }, { id: 'u-wesley', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com' }], defaultPm: 'u-nick', defaultPmName: 'Nick Thomas', defaultPmAuto: true, owners: [{ slot: 1, name: 'Wesley Johnson' }, { slot: 2, name: 'Nick Thomas' }], admin: !/office/.test(String(ACCOUNTS[CUR] && ACCOUNTS[CUR].role)), assign: true };   /* LEADWATCH: the office assigns too */
   if (query.lsaassign) { POSTS.push({ q: 'lsaassign', body }); return { ok: true, code: 'K7Q2', good: true, pm: 'Nick Thomas' }; }
@@ -53,13 +54,13 @@ try {
   ok('"📞 Google calls" with the count of calls to fill in; the old LSAVET card is not shown', /Google calls\s*2/.test(st.btn) && !st.vet, st);
   await A.ev(() => document.getElementById('gc-lc-btn').click());   /* it sits under More now */ await sleep(1200);
   const pn = await A.ev(() => { const ov = document.getElementById('gc-lc-ov'); const row = ov && ov.querySelector('[data-lc-row="LI-lsa1"]'); const r0 = ov && ov.querySelector('[data-lc-row="LI-lsa0"]');
-    return { ov: !!ov, tel: row && (row.querySelector('a[href="tel:9015550421"]') || {}).textContent, txt: row ? row.textContent : '', play: !!(row && row.querySelector('[data-rec-play]')), sel: row && row.querySelector('[data-lc-pm]') ? row.querySelector('[data-lc-pm]').value : '', fill: !!(row && row.querySelector('[data-lc-in]')),
+    return { ov: !!ov, tel: row && (row.querySelector('a[href="tel:9015550421"]') || {}).textContent, txt: row ? row.textContent : '', play: !!(row && row.querySelector('[data-rec-play]')), sel: (window._gcLsaCalls.pms().find(p => p.on) || {}).email || '', fill: !!(row && row.querySelector('[data-lc-in]')),
       def: ov && ov.querySelector('[data-lc-def]') ? ov.querySelector('[data-lc-def]').value : '', gone: r0 ? r0.textContent : '', who: ov ? (ov.querySelector('[data-lc-who]') || {}).textContent : '' }; });
   ok('the panel: the number (tap to call), call time, length, job type, ▶ Play, the 📝 summary, the code + state', pn.ov && /\(901\) 555-0421/.test(pn.tel || '') && /8:21 AM/.test(pn.txt) && /2m 14s/.test(pn.txt) && /Roofer — roof repair/.test(pn.txt) && pn.play && /roof leak over the kitchen/.test(pn.txt) && /K7Q2/.test(pn.txt) && /not marked yet/.test(pn.txt), pn);
   ok('LEADWATCH (owner 11/19): the PM picker is preselected with the owner who opened it (Wesley, an admin by role); the ⚙ default (Owner 2) is the automatic fallback, shown at "Owner 2 — default"', pn.sel === 'wjohnson@grayco-cs.com' && pn.def === '@owner2' && pn.fill, pn);
   ok('OWNERROLE: the panel names the owners from the server (no names in the page code)', /^Wesley and Nick get each call by text/.test(pn.who || ''), pn.who);
   ok('a deleted Google call says it is not on the Leads list', /Not on the Leads list — it was deleted/.test(pn.gone), pn.gone);
-  await A.page().click('#gc-lc-ov [data-lc-go="LI-lsa1"]'); await sleep(1200);
+  ok('LEADBTN: one small Send to PM, the list opens, one tap', await LBT.sendTo(A.page(), '#gc-lc-ov [data-lc-row="LI-lsa1"]', ME0)); await sleep(1200);
   ok('➡ Send to PM → ?lsaassign { leadId, pmEmail: the owner himself } (= his GOOD K7Q2)', POSTS.some(p => p.q === 'lsaassign' && p.body.leadId === 'LI-lsa1' && p.body.pmEmail === 'wjohnson@grayco-cs.com'), POSTS);
   ok('no page errors (desk)', !A.errs.length, A.errs);
   /* the open lead's page has the bar */
@@ -99,7 +100,7 @@ try {
   await O.page().click('#gc-in-ov [data-in-r="good"]'); await O.page().click('#gc-in-ov [data-in-go="admin"]'); await sleep(1000);
   ok('👍 + Save → ?lsaintake rating good, action admin', POSTS.some(p => p.q === 'lsaintake' && p.body.leadId === 'LI-lsa0' && p.body.action === 'admin' && p.body.rating === 'good'), POSTS);
   await O.ev(() => window._gcLsaCalls.open()); await sleep(1500);
-  const op = await O.ev(() => { const ov = document.getElementById('gc-lc-ov'), row = ov && ov.querySelector('[data-lc-row="LI-lsa1"]'); return { go: !!(row && row.querySelector('[data-lc-go]')), pm: !!(row && row.querySelector('[data-lc-pm]')), bad: !!(row && row.querySelector('[data-lc-bad]')), def: !!(ov && ov.querySelector('[data-lc-def]')) }; });
+  const op = await O.ev(() => { const ov = document.getElementById('gc-lc-ov'), row = ov && ov.querySelector('[data-lc-row="LI-lsa1"]'); return { go: !!(row && row.querySelector('[data-lb=calls]')), pm: window._gcLsaCalls.pms().length > 0, bad: !!(row && row.querySelector('[data-lc-bad]')), def: !!(ov && ov.querySelector('[data-lc-def]')) }; });
   ok('the office\'s 📞 Google calls panel (LEADWATCH, owner 11/19: the office may assign): the PM picker + Send to PM, no ⚙ default (admins), 👎 Bad', op.go === true && op.pm === true && op.def === false && op.bad === true, op);
   await O.ev(() => { const o = document.getElementById('gc-lc-ov'); if (o) o.remove(); });
   /* 3b. outreach on the phone */

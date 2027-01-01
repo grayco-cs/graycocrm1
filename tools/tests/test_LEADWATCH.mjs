@@ -97,8 +97,9 @@ try {
   await H.signIn(A, ADMIN, 30000);
   await H.waitFor(A, () => window._gcLeadWatch && (window._crm.leads || []).length >= 7, null, 60000);
   await sev(A, () => { try { localStorage.setItem('gc_co_leads_all', '0'); } catch (e) {} window._setView('leads'); });
+  await H.waitFor(A, () => !!document.querySelector('#gc-lb-strip [data-k=risk]'), null, 20000); await sev(A, () => document.querySelector('#gc-lb-strip [data-k=risk]').click());   /* LEADBTN */
   await H.waitFor(A, () => !!document.getElementById('gc-lw-card'), null, 20000);
-  const card = await sev(A, () => { const c = document.getElementById('gc-lw-card'); return c ? { ids: [...c.querySelectorAll('[data-lw-row]')].map(r => r.getAttribute('data-lw-row')), text: c.innerText, afterTop: !!(c.previousElementSibling && c.previousElementSibling.classList.contains('gclu-top')) } : null; });
+  const card = await sev(A, () => { const c = document.getElementById('gc-lw-card'); return c ? { ids: [...c.querySelectorAll('[data-lw-row]')].map(r => r.getAttribute('data-lw-row')), text: c.innerText, afterTop: !!(c.previousElementSibling && c.previousElementSibling.id === 'gc-lb-strip' && c.previousElementSibling.previousElementSibling.classList.contains('gclu-top')) } : null; });
   ok(card && card.ids.slice().sort().join() === 'LW_MIT,LW_PH,LW_PH2,LW_WEB' && card.afterTop, 'the card lists the website lead (no PM 6 h), Pat\'s phone lead (30 h) and the Mitigation lead — not the bid, the contacted one, the 2-hour-old one', card);
   ok(/No PM — came in 6 h ago/.test(card.text) && /Not contacted — Demo PM has had it 30 h/.test(card.text) && /📞 \(901\) 555-0101/.test(card.text), 'each row says what is late and how to call', card.text);
   const pass2 = await sev(A, () => ({ mit: window._gcCo.passLead((window._crm.leads || []).find(l => l.id === 'LW_MIT'), 'construction'), new1: window._gcCo.passLead({ id: 'x', companyId: 'mitigation', stage: 'Won' }, 'construction') }));
@@ -199,7 +200,7 @@ try {
     const IPH = () => { try { Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' }); } catch (e) {} };
     const F = await H.computer('OWNERPHONE', { build, mobile: true, init: [IPH, `window.__GC_LW_NOW__ = ${SNOW};`] }); OPEN.push(F);
     await H.signIn(F, who.admin.email.toLowerCase(), 30000);
-    const fh = await H.waitFor(F, () => { const c = document.querySelector('#_gcJobPick.gc-fh .fh-wrap #gc-lw-field'); return c ? c.innerText : ''; }, null, 90000);
+    const fh = await H.waitFor(F, () => { const c = document.querySelector('#_gcJobPick.gc-fh .fh-wrap #gc-lw-field'); if (c && !c.querySelector('[data-lw-row]')) { c.querySelector('[data-k=risk]').click(); return ''; } return c ? c.innerText : ''; }, null, 90000);
     ok(/🚨 Leads at risk/.test(fh || ''), 'the owner\'s phone: 🚨 Leads at risk on the Field home', fh);
   } else console.log('D. skipped — no snapshot at ' + SNAP);
 } catch (e) { fail++; console.log('  ✗ FAIL ' + String(e && e.stack || e).slice(0, 900)); }
