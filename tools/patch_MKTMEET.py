@@ -64,10 +64,11 @@ function cfg(){ return (S.j && S.j.cfg) || null; }
 function member(){ var m = me(); if (!m.seat) return false; if (m.vas) return m.seat !== 'ok' || arr((cfg() || {}).people).indexOf(m.email) >= 0; load(m); ask(m); return m.seat !== 'ok' || !!(S.j && S.j.member); }
 function admin(){ var m = me(); return m.seat === 'admin' && !m.vas; }
 /* is this person (by the name the schedule uses) in the meeting? */
+/* another person: their own role (_gcRoleOf answers for the one who is signed in: an Admin would make everybody an Admin) */
 function has(name){
   var m = me(), n = low(name); if (!n) return false; if (m.name && low(m.name) === n) return member();
   if (isMM()) return true;
-  return arr(crm().users).some(function(u){ return u && low(u.name) === n && K.isIn(cfg(), u, (function(){ try { return typeof W._gcRoleOf === 'function' ? W._gcRoleOf(u) : u.role; } catch (e) { return u.role; } })()); });
+  return arr(crm().users).some(function(u){ return u && low(u.name) === n && K.isIn(cfg(), u, u.role); });
 }
 
 /* ── the rows ── */

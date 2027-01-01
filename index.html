@@ -14135,7 +14135,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.655-2027-01-01-r407 -->
+<!-- GrayCo CRM Build: 33.655-2027-01-01-r408 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -15125,7 +15125,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.655-2027-01-01-r407");
+  console.log("[GC] Build 33.655-2027-01-01-r408");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -15173,7 +15173,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.655-2027-01-01-r407"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.655-2027-01-01-r408"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -366185,10 +366185,11 @@ function cfg(){ return (S.j && S.j.cfg) || null; }
 function member(){ var m = me(); if (!m.seat) return false; if (m.vas) return m.seat !== 'ok' || arr((cfg() || {}).people).indexOf(m.email) >= 0; load(m); ask(m); return m.seat !== 'ok' || !!(S.j && S.j.member); }
 function admin(){ var m = me(); return m.seat === 'admin' && !m.vas; }
 /* is this person (by the name the schedule uses) in the meeting? */
+/* another person: their own role (_gcRoleOf answers for the one who is signed in: an Admin would make everybody an Admin) */
 function has(name){
   var m = me(), n = low(name); if (!n) return false; if (m.name && low(m.name) === n) return member();
   if (isMM()) return true;
-  return arr(crm().users).some(function(u){ return u && low(u.name) === n && K.isIn(cfg(), u, (function(){ try { return typeof W._gcRoleOf === 'function' ? W._gcRoleOf(u) : u.role; } catch (e) { return u.role; } })()); });
+  return arr(crm().users).some(function(u){ return u && low(u.name) === n && K.isIn(cfg(), u, u.role); });
 }
 
 /* ── the rows ── */
