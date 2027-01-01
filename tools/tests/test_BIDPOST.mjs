@@ -96,7 +96,7 @@ r = await H.postjob(PM, { leadId: 'L1', title: '2,500 SF exterior paint', visibi
 ok('A3 a lead below priority 10 is refused for its PM, with what to do', r.code === 409 && /set it to 10 first/.test(r.error) && r.prio10.priority === 6, r);
 CRM.leads[0].priority = 10;
 r = await H.postjob(PM, { leadId: 'L1', title: '2,500 SF exterior paint', visibility: 'private', trades: ['Paint'], scope: 'Small job: 2,500 SF exterior repaint.' });
-ok('A3 a priority 10 lead (any type, a small job) can be posted by its PM', r.ok && r.created && ROWS.get('jobs/' + r.jobId).data.crmLeadId === 'L1', r);
+ok('A3 a priority 10 lead by its PM → sent to an admin to approve, nothing posted (owner 12/28: only an Owner / Admin posts a lead)', r.code === 409 && /Sent to an admin/.test(r.error) && !!r.toAdmin && ![...ROWS.values()].some(x => x.collection === 'jobs' && x.data.crmLeadId === 'L1'), r);
 const pv = await H.postedView(PM, J1);
 ok('A3 the poster can read it back to edit (trades, scope, links, files)', pv.ok && pv.job.trades.join() === 'Exterior paint' && pv.job.links.length === 1 && pv.job.files.length === 1, pv);
 ok('A3 other staff cannot', (await H.postedView(OTHER, J1)).code === 403);

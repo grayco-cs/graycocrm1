@@ -239,7 +239,9 @@ function make(d){
     if (job.draft === false && job.visibility === 'public') return { ok: true, state: 'published', jobId: r.jobId, already: true };
     if (r.state === 'linked' && job.draft !== true) return { ok: true, state: 'published', jobId: r.jobId, already: true, linked: true };   /* patch BSFILL: already on the portal (a person put it there) */
     if (!job.bidDueDate) return { ok: false, code: 400, error: 'Add a bid due date first (the bid portal needs one): open the job in the bid portal, or wait for an e-mail with the date.' };
+    { const BR = require('./bidready.js'), g = await BR.mayOpen(who, row.data, { leadId: s(item.leadId) || s(item.id) }, BR.jobValues(job)); if (g) return Object.assign({ ok: false }, g); }   /* patch BPREADY: an admin approves it */
     Object.assign(job, { status: 'open', visibility: 'public', draft: false, publishedAt: nowIso(), publishedBy: s(who && who.email) || 'admin', updatedAt: nowIso() });
+    { const g = await require('./planspub.js').gate(row.data, job, who, { lead: item }); if (g) return Object.assign({ ok: false }, g); }   /* patch PLANSPUB: public only with working plans */
     await putRows([{ collection: 'jobs', id: r.jobId, job_id: r.jobId, data: job }]);
     return { ok: true, state: 'published', jobId: r.jobId };
   }
@@ -285,9 +287,11 @@ function make(d){
     }
     if (o.sharedNotes) job.crmNotes = arr(o.sharedNotes).map(x => s(x).slice(0, 2000)).filter(Boolean).slice(0, 30);
     if (o.plansLinks) job.plansLinks = arr(o.plansLinks).filter(x => x && /^https?:\/\//.test(s(x.url))).map(x => ({ url: s(x.url).slice(0, 1000), label: s(x.label).slice(0, 120) })).slice(0, 20);
+    if (mode !== 'draft' && !o.auto) { const BR = require('./bidready.js'), g = await BR.mayOpen(who, row.data, { leadId: s(item.leadId) || s(item.id) }, BR.jobValues(job)); if (g) return Object.assign({ ok: false }, g); }   /* patch BPREADY: an admin approves it */
     if (mode === 'public') {
       if (!job.bidDueDate) return { ok: false, code: 400, error: 'Add a bid due date first — a public bid job needs one.' };
       Object.assign(job, { status: 'open', visibility: 'public', draft: false, publishedAt: job.publishedAt || nowIso(), publishedBy: s(who && who.email) || 'staff', madePublicAt: nowIso() });
+      const g = await require('./planspub.js').gate(row.data, job, who, { lead: item }); if (g) return Object.assign({ ok: false }, g);   /* patch PLANSPUB: public only with working plans */
     } else if (o.auto) {
       /* patch BIDAUTO: an automatic call never opens a job to subs — it stays a hidden draft until a person puts it on the bid portal */
     } else if (mode === 'private' && o.auto && job.draft === false) {

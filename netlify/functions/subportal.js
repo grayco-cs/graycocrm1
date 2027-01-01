@@ -95,6 +95,7 @@ function isGone(j){ return !!j && (low(j.status) === 'archived' || !!j.archivedA
 function subJobView(j, trades, planItems){
   const v = Object.assign({}, j);
   delete v.log; delete v.tradeScopesRemoved; delete v.archivedFrom;   /* patch TRADEEDIT: removed trades' scopes are staff history */
+  delete v.noPlansAt; delete v.noPlansBy; delete v.auto10; delete v.autoPublic;   /* patch PLANSPUB + BPREADY: staff only */
   delete v.scopeAsks; delete v.scopeReview;   /* patch SUBSIMPLE: staff only (who was asked about what) */
   delete v.psOffers; delete v.psOffer;   /* patch PSOFFER: an offer never rides on the job — only PSO().attach() adds THIS sub's own */
   delete v._po; delete v.poHistory; delete v.poNoMatch; delete v.poNoMatchBy; delete v.poNoMatchAt; delete v.crmProjectAuto; delete v.crmProjectAt; delete v.crmProjectBy; delete v.poAssignedAt;   /* patch BIDPO: staff only */
@@ -481,6 +482,36 @@ function anonKey(){ return process.env.SUPABASE_ANON_KEY || GC_SB_DEFAULT_ANON; 
 function svcKey(){ return process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || ''; }
 function H(extra){ const k = svcKey(); return Object.assign({ apikey: k, Authorization: 'Bearer ' + k, 'Content-Type': 'application/json' }, extra || {}); }
 function Fail(status, message){ const e = new Error(message); e.status = status; return e; }
+/* patch BPREADY + PLANSPUB (owner 12/28: "9 needs approval for portal to admin" · "It can only be public if there are plans"): the bid site's own save.
+   A job going ON the portal for a lead we are bidding, by somebody who is not an Owner / Admin → the filled-in card for the admins; a new job is kept
+   as a hidden draft with its plans. 🌐 public without working plans → refused; a new job (or one back from archived) stays 🔒 private instead. */
+/* what is refused is only the step onto the portal / to the public: whatever else the person changed, on this job and on the others in the same
+   save, is saved, and then they are told why (→ the error the save answers with). */
+const PORTAL_STATE = ['status', 'visibility', 'draft', 'publishedAt', 'publishedBy', 'postedAt', 'postedBy', 'adminPost', 'adminPostAt', 'openedPrivateAt', 'openedBy', 'personOpenedAt', 'personOpenedBy', 'madePublicAt', 'archivedAt', 'archivedBy', 'archivedReason', 'autoPrivate', 'priority', 'log'];
+async function bidGate(who, rows, existing, notes){
+  let say = null; const drop = [], hush = function(id, all){ for (let i = notes.length - 1; i >= 0; i--) { const n = notes[i], j = s(n.jobId || (n.job && n.job.id)); if (j === s(id) && (all || /^(admin-post|auto-invite|job-assigned)$/.test(n.kind))) notes.splice(i, 1); } };   /* it did not go on: nobody is told it did */
+  const BR = require('./_lib/bidready.js'), PP = require('./_lib/planspub.js'), pn = { email: who.email, name: s(who.profile && who.profile.name) || who.email };
+  for (const row of rows) {
+    const rec = row.data, old = rec && existing[rec.id] && existing[rec.id].data; if (!rec) continue; const knew = !!s(rec.noPlansAt);   /* this page has already seen that it has no plans */
+    ['noPlansAt', 'noPlansBy', 'auto10', 'autoPublic'].forEach(function(k){ if (old && old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; });   /* the server's own marks */
+    if (old && s(old.visibility) !== s(rec.visibility)) delete rec.autoPublic;   /* a person decided */
+    if (!APOST().onPortal(rec)) continue;
+    if (!APOST().onPortal(old) && !(old && isGone(old) && BR.wasPut(old))) {   /* taken off after a person had put it on → back is fine; never put on by a person → an admin's approval */
+      const g = await BR.mayOpen(pn, old, { leadId: s(rec.crmLeadId), pid: s(rec.crmProjectId), inboxItem: s(rec.leadInbox && rec.leadInbox.id) }, BR.jobValues(rec), { before: async function(lead){ if (old) return;
+        const d = Object.assign({}, rec, { status: 'draft', visibility: 'private', draft: true, crmLeadId: s(rec.crmLeadId) || lead }); ['publishedAt', 'publishedBy', 'postedAt', 'postedBy', 'adminPost', 'adminPostAt', 'openedPrivateAt', 'openedBy', 'personOpenedAt', 'personOpenedBy'].forEach(function(k){ delete d[k]; });
+        await upsertRows([rowFor('jobs', d)], who.email); } });
+      if (g) { const e = Fail(g.code, g.error); e.extra = Object.assign({}, g.toAdmin ? { toAdmin: g.toAdmin } : {}, g.prio10 ? { prio10: g.prio10 } : {}); say = say || e; hush(rec.id, !old);
+        if (!old) { drop.push(row); continue; } PORTAL_STATE.forEach(function(k){ if (old[k] !== undefined) rec[k] = old[k]; else delete rec[k]; }); continue; }
+    }
+    if (!PP.isPub(rec) || PP.isPub(old)) continue;
+    const r = await PP.check(rec); if (r.state === 'ok') { PP.unmark(rec); continue; }
+    if (old && !isGone(old) && (knew || !s(old.noPlansAt))) { const n = PP.no(r, null), e = Fail(n.code, n.error); e.extra = n.noPlans ? { noPlans: n.noPlans } : { plansUnsure: true }; say = say || e; rec.visibility = 'private'; if (old.madePublicAt === undefined) delete rec.madePublicAt; if (r.state === 'none') PP.mark(rec, who, new Date().toISOString()); continue; }
+    rec.visibility = 'private'; delete rec.madePublicAt; if (r.state === 'none') PP.mark(rec, who, new Date().toISOString());
+    rec.log = arr(rec.log).concat([{ at: new Date().toISOString(), by: who.email, what: '🔒 Kept private: ' + (r.state === 'none' ? 'no working plans on it (' + r.why + ')' : 'the plans could not be checked just now') }]).slice(-200);
+  }
+  drop.forEach(function(x){ rows.splice(rows.indexOf(x), 1); });
+  return say;
+}
 function mailOff(){ return process.env.PORTAL_MAIL_OFF === '1' || process.env.PORTAL_MAIL_OFF === 'true'; }
 
 /* ── sp_rows ───────────────────────────────────────────────────────────────── */
@@ -1527,7 +1558,7 @@ async function saveCollection(who, key, upsert, del, ctx){
   const apprLog = [];   /* patch APPRDONE: sign-up decisions made here → 📜 approvals history, after the save */
   const removedNow = [];   /* patch SUBSEC: accounts denied / deleted here → out of both sites, after the save */
   let goneW = null;   /* patch SUBSEC: is this GrayCo person an admin by role (a previously removed sign-up needs one to approve it)? */
-  let rows = [], dropKeys = [];
+  let rows = [], dropKeys = [], refused = null;
   const bfHide = {};   /* patch BIDFORM: the jobs this staff member was given without their staff-only files */
   if (who.isAdmin) await deskSave(who, key, upsert, del, existing, ctx || {});   /* patch DOORGUARD */
   if (who.isAdmin && key === 'jobs') { for (const id of Object.keys(existing)) { try { if (!(await staffSeesForms(who, existing[id].data, ctx))) bfHide[id] = true; } catch (e) {} } }
@@ -1722,6 +1753,7 @@ async function saveCollection(who, key, upsert, del, ctx){
         }
         rows.push(rowFor(key, rec));
       }); }   /* patch PLANDLHOT: the phHold block */
+      if (key === 'jobs') refused = await bidGate(who, rows, existing, notes);   /* patch BPREADY + PLANSPUB */
       dropKeys = del.filter(function(id){ return existing[id] && !((key === 'bids' || key === 'mquotes') && existing[id].data && existing[id].data.manual) && !(key === 'bids' && BRV().held(existing[id].data)); }).map(function(id){ return key + '/' + id; });   /* patch MANUALBID: a manual bid is withdrawn (archived), never deleted */
       if (key === 'invites') {   /* patch BIDINVITE2: an invite is archived, never purged */
         dropKeys.forEach(function(k){ const d = existing[k.slice('invites/'.length)] && existing[k.slice('invites/'.length)].data; if (d && !d.archivedAt) rows.push(rowFor('invites', Object.assign({}, d, { archivedAt: new Date().toISOString(), archivedBy: who.email, archivedWhy: 'removed on the bid site' }))); });
@@ -1908,6 +1940,7 @@ async function saveCollection(who, key, upsert, del, ctx){
   const removed = [];   /* patch SUBSEC: denied / deleted → out of the bid site AND the GrayCo Portal, for good (an admin can ↩ Restore) */
   for (const old of removedNow) { const c = await goneCut(old, who, old.approved === true ? 'deleted on the bid site' : 'sign-up denied on the bid site', 'the bid site'); removed.push({ id: s(old.id), company: s(old.company), out: !!c }); }
   for (const n of notes) { try { await notify(n); } catch (e) { console.warn('[subportal] mail', e.message); } }
+  if (refused) throw refused;   /* patch BPREADY + PLANSPUB: the rest is saved; now say what was not */
   return Object.assign({ saved: rows.length - nKept, removed: dropKeys.length }, removed.length ? { gone: removed, goneLine: GONE().REMOVED_LINE } : {});
 }
 /* patch PLANREQ-E: a sub's answers to the job's bid form (only its own line ids; a price per line, a note) */
@@ -3945,6 +3978,9 @@ async function inviteSend(who, body){
   const emails = Array.from(new Set(arr([]).concat(Array.isArray(body.emails) ? body.emails : [body.email]).map(low).filter(okEmail))).slice(0, 100);
   if (!emails.length) throw Fail(400, 'Enter an e-mail address.');
   /* patch SUBBLOCK: a ⛔ blocked sub is never invited — refused with a message (a bulk invite skips them and says so) */
+  if (isDraft(jr.data) || autoOpened(jr.data)) {   /* patch BPREADY: an invite would put this draft ON the portal → an admin's approval */
+    const BR = require('./_lib/bidready.js'), g = await BR.mayOpen({ email: who.email, name: s(who.profile && who.profile.name) || who.email }, jr.data, { leadId: s(jr.data.crmLeadId), pid: s(jr.data.crmProjectId), inboxItem: s(jr.data.leadInbox && jr.data.leadInbox.id) }, BR.jobValues(jr.data));
+    if (g) { const e = Fail(g.code, g.error); e.extra = g.toAdmin ? { toAdmin: g.toAdmin } : {}; throw e; } }
   let subBlocked = [];
   { const bl = await SBK().matcher(); subBlocked = emails.filter(function(e){ return !!bl(e); }).map(function(e){ return { email: e, hit: bl(e) }; });
     if (subBlocked.length) { const keep = emails.filter(function(e){ return !bl(e); }); if (!keep.length) { const ex = Fail(409, SBK().sayStaff(subBlocked)); ex.extra = { code: 'sub_blocked', blocked: subBlocked.map(function(x){ return x.email; }) }; throw ex; }

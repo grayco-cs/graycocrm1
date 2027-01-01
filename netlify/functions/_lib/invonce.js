@@ -36,6 +36,7 @@ function held(inv){ return !!(inv && !sent(inv) && s(inv.sendsAt)); }
 /* the trades this send is for, for one sub: the picked trades that are theirs (all of them when a person picked the sub by hand and none
    of the sub's trades on file match — the person chose) */
 function tradesFor(t, picked, byHand){
+  if (t && Array.isArray(t.only)) return uniq(t.only);   /* patch SUBSORT: the trades an Admin ticked this sub for */
   const want = uniq(picked); if (!want.length) return [];
   const mine = uniq(arr(t && t.trades).concat([s(t && t.trade)]));
   let hit = []; try { hit = want.filter(function(w){ return mine.length && (IV().strictHit || IV().tradeHit)(mine, [w]); }); } catch (e) { hit = []; }

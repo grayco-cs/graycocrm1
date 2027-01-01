@@ -96,21 +96,30 @@ async function refresh(it, ctx){
 /* patch SUBAUTO (owner 12/9: "Owners, office, and the estimator on the bid" take a ready draft from there): the office and the bid's estimator
    (by e-mail, whatever their role says) see, post and edit every draft too. Who is TOLD about a draft is unchanged (_lib/ppalert.js). */
 function bidEst(d, R){ return !!s(R.email) && low(R.email) === low(d.estimatorEmail); }
-function canSee(d, R){ R = obj(R); if (d && d.kind === 'p10') return !!(R.owner || R.exec || P10C().mine(d, R)); if (R.owner || R.exec || R.office) return true; return bidEst(d, R); }   /* patch RESBIDS: a ⭐ P10 card — the person it is for + the Owners */
-function canPost(d, R){ R = obj(R); if (d && d.kind === 'p10') return canSee(d, R); return !!(R.owner || R.exec || R.office || bidEst(d, R)); }
+function canSee(d, R){ R = obj(R); if (d && d.group === 'bid') return !!(R.owner || R.adm || R.exec || bidEst(d, R) || (s(R.email) && low(R.email) === low(d.askedBy)));   /* patch BPREADY: the admins' card — its estimator and whoever sent it see it too */
+  if (d && d.kind === 'p10') return !!(R.owner || R.exec || P10C().mine(d, R)); if (R.owner || R.exec || R.office) return true; return bidEst(d, R); }   /* patch RESBIDS: a ⭐ P10 card — the person it is for + the Owners */
+function canPost(d, R){ R = obj(R); if (d && d.group === 'bid') return !!R.adm;   /* patch BPREADY (owner 12/28: "9 needs approval for portal to admin"): the Owner / Admin ROLE only */
+  if (d && d.kind === 'p10') return canSee(d, R); return !!(R.owner || R.exec || R.office || bidEst(d, R)); }
 function P10C(){ return require('./p10card.js'); }
-function view(d, R){ return { kind: s(d.kind) || 'ready', urgent: !!d.urgent, invite: d.kind === 'p10' ? arr(d.invite) : undefined, forWhy: d.kind === 'p10' ? s(d.forWhy) : undefined,   /* patch RESBIDS: ⭐ P10 card */
+function view1(d, R){ return { kind: s(d.kind) || 'ready', urgent: !!d.urgent, invite: d.kind === 'p10' ? arr(d.invite) : undefined, forWhy: d.kind === 'p10' ? s(d.forWhy) : undefined,   /* patch RESBIDS: ⭐ P10 card */
   id: d.id, state: d.state, mode: d.mode, title: (d.kind === 'p10' ? '⭐ Priority 10 — post it?' : '📢 ' + (d.mode === 'addendum' ? 'New for the bid portal' : 'Ready to post')) + ': ' + s(d.leadTitle) + ' — ' + label(d.counts), leadTitle: d.leadTitle, leadId: d.leadId, jobId: d.jobId, jobTitle: d.jobTitle,
   bidDue: d.bidDue, counts: d.counts, files: arr(d.files).map(f => ({ name: f.name, kind: f.kind, addendum: f.addendum })), body: d.body, updatedAt: d.updatedAt, createdAt: d.createdAt, canPost: canPost(d, R), estimatorEmail: d.estimatorEmail }; }
+/* patch BPREADY: the admins' card, with what is missing (the plan room's address: the Admin role only) */
+function viewBid(d, R){ const v = view1(d, R), BR = require('./bidready.js'), day = BR.ct(Date.now()).day, n = BR.needs(d, day); return Object.assign(v, { group: 'bid', prio: +d.prio || 0, title: s(d.leadTitle), needs: n, complete: !n.some(x => x.must), plans: { state: s(obj(d.plans).state) || 'none', why: s(obj(d.plans).why) },
+  files: arr(d.files).map(f => ({ ref: f.ref, name: f.name, type: f.type, size: f.size, kind: f.kind })), held: arr(d.held).map(f => ({ ref: f.ref, name: f.name, type: f.type, size: f.size })), links: arr(d.links).map(x => R && R.adm ? x : { label: s(x.label) || 'Plans link' }), room: d.room ? (R && R.adm ? d.room : { name: s(d.room.name), askAdmin: true }) : null, waiting: !v.canPost, off: undefined }); }
+function view(d, R){ return d && d.group === 'bid' ? viewBid(d, R) : view1(d, R); }
 function label(c){ c = obj(c); const n = (+c.plans || 0) + (+c.addenda || 0), sp = +c.specs || 0; return n + ' plan' + (n === 1 ? '' : 's') + ', ' + sp + ' spec' + (sp === 1 ? '' : 's'); }
-async function list(R, ctx){ const v = obj(await ctx.get()); return Object.keys(obj(v.drafts)).map(k => v.drafts[k]).filter(d => d && d.state === 'open' && canSee(d, R)).sort((a, b) => s(b.updatedAt).localeCompare(s(a.updatedAt))).slice(0, 100).map(d => view(d, R)); }
+async function list(R, ctx){ const v = obj(await ctx.get()), D = obj(v.drafts), open = Object.keys(D).map(k => D[k]).filter(d => d && d.state === 'open'), has = {}; open.forEach(d => { if (d.group === 'bid') { has[s(d.leadId)] = 1; has['LEADIN-' + s(d.leadId).replace(/^LI-/, '')] = 1; } });
+  /* patch BPREADY: a lead with an admins' card shows that one card, not the plan pickup's draft of the same job too */
+  return open.filter(d => canSee(d, R) && !(d.group !== 'bid' && d.mode === 'post' && (has[s(d.leadId)] || has['LEADIN-' + s(d.itemId).replace(/^LI-/, '')]))).sort((a, b) => ((b.group === 'bid') - (a.group === 'bid')) || (a.group === 'bid' ? s(a.bidDue || '9999').localeCompare(s(b.bidDue || '9999')) : s(b.updatedAt).localeCompare(s(a.updatedAt)))).slice(0, 200).map(d => view(d, R)); }
 
 /* 📢 Post: postjob (a new job) or the new files as an addendum (a posted job) — never a second job */
-async function post(id, R, ctx){
+async function post(id, R, ctx, o){
   const v = obj(await ctx.get()), d = obj(obj(v.drafts)[s(id)]);
   if (!d.id) return { code: 404, error: 'That draft is gone.' };
   if (d.state !== 'open') return { code: 409, error: d.state === 'dismissed' ? 'Marked “not for portal”.' : 'Already on the bid portal.' };
-  if (!canPost(d, R)) return { code: 403, error: 'An Owner, the office or the bid’s estimator posts it.' };
+  if (!canPost(d, R)) return { code: 403, error: d.group === 'bid' ? 'Waiting for an admin: only an Owner or Admin puts it on the bid portal.' : 'An Owner, the office or the bid’s estimator posts it.' };
+  if (d.group === 'bid') return postBid(d, R, ctx, o);   /* patch BPREADY */
   const who = { ok: true, email: low(R.email), name: s(R.name), admin: !!(R.owner || R.exec), estimator: !!R.estimator || bidEst(d, R), office: !!R.office, canInvite: true };   /* patch SUBAUTO: the bid's estimator posts as its estimator */
   let r, refs = arr(d.files).map(f => f.ref);
   if (d.mode === 'addendum') {
@@ -136,11 +145,32 @@ async function post(id, R, ctx){
     x.log = arr(x.log).concat([{ at, what: x.mode === 'addendum' ? '📎 added to the bid job as an addendum' : '📢 posted', by: s(R.title) || 'staff' }]).slice(-30); return v2; });
   return { ok: true, mode: d.mode, invited: r && r.invited, inviteError: r && r.inviteError, jobId: s(r && r.jobId) || d.jobId, created: !!(r && r.created), files: r && (r.files || arr(r.files).length), addendum: r && r.addendum };
 }
+/* patch BPREADY: ✅ an admin posts the filled-in card. o.vis 'public' | 'private' (bid-hub refuses public without working plans); the ticked subs are
+   invited by the normal invite, never without plans */
+async function postBid(d, R, ctx, o){
+  o = obj(o); const BR = require('./bidready.js'), id = s(d.id), at0 = new Date(ctx.now()).toISOString();
+  if (!(await BR.isAdmin({ email: R.email }))) return { code: 403, error: 'Waiting for an admin: only an Owner or Admin puts it on the bid portal.' };
+  let mine = false; await ctx.cas(v => { v = obj(v); const x = obj(v.drafts)[id]; mine = false; if (!x || x.state !== 'open' || (x.postingAt && ctx.now() - Date.parse(x.postingAt) < 120e3)) return undefined; x.postingAt = at0; mine = true; return v; });   /* two taps, two people: one post */
+  if (!mine) return { code: 409, error: 'It is being posted already.' };
+  const free = () => ctx.cas(v => { v = obj(v); const x = obj(v.drafts)[id]; if (!x || !x.postingAt) return undefined; delete x.postingAt; return v; }).catch(() => {});
+  const who = { ok: true, email: low(R.email), name: s(R.name), admin: true, estimator: !!R.estimator, office: !!R.office, canInvite: true, canPublic: true, canInviteSubs: true, role: 'admin' };
+  let r; try { r = await ctx.postjob(who, BR.jobBody(d, o.vis === 'public' ? 'public' : 'private', { via: 'p10card' })); } catch (e) { await free(); throw e; }
+  if (r && r.duplicate) { const j = (await BR._D.hub().getRow('jobs', s(r.existingId)).catch(() => null) || {}).data;   /* the same bid from two GCs: the job is there already → this card is done */
+    if (j && require('./adminpost.js').onPortal(j)) { const at = new Date(ctx.now()).toISOString(); await ctx.cas(v => { v = obj(v); const x = obj(v.drafts)[id]; if (!x) return undefined; delete x.postingAt; Object.assign(x, { state: 'posted', jobId: s(r.existingId), updatedAt: at }); x.log = arr(x.log).concat([{ at, what: 'Already on the bid portal: not posted again', by: s(R.title) || 'admin' }]).slice(-30); return v; }); return { ok: true, already: true, jobId: s(r.existingId), visibility: s(j.visibility) || 'public' }; } }
+  if (r && r.code) { await free(); return r; }
+  await BR.contactNote(r.jobId, d);
+  const iv = arr(d.invite).filter(x => x && x.selected !== false && s(x.email)).map(x => low(x.email)), out = { ok: true, mode: 'post', jobId: s(r.jobId), created: !!r.created, visibility: s(r.visibility), noPlans: r.noPlans, files: r.files };
+  if (iv.length && !r.noPlans && ctx.invite) { try { const x = await ctx.invite(who, { jobId: r.jobId, emails: iv }); out.invited = x && !x.code ? +x.invited || 0 : 0; if (x && x.code) out.inviteError = s(x.error); } catch (e) { out.inviteError = s(e && e.message); } }
+  const at = new Date(ctx.now()).toISOString();
+  await ctx.cas(v => { v = obj(v); const x = obj(v.drafts)[id]; if (!x) return undefined; delete x.postingAt; Object.assign(x, { state: 'posted', jobId: out.jobId, postedAt: at, postedBy: s(R.title) || 'admin', postedRefs: arr(x.files).map(f => f.ref), updatedAt: at });
+    x.log = arr(x.log).concat([{ at, what: '📢 approved and posted (' + out.visibility + ')', by: s(R.title) || 'admin' }]).slice(-30); return v; });
+  return out;
+}
 /* ✕ Not for portal: dismissed for good, logged (who: their title) */
 async function dismiss(id, R, ctx){
   let out = null;
   await ctx.cas(v => { v = obj(v); v.drafts = obj(v.drafts); const x = v.drafts[s(id)]; if (!x) { out = { code: 404, error: 'That draft is gone.' }; return undefined; }
-    if (!canSee(x, R)) { out = { code: 403, error: 'Not yours to decide.' }; return undefined; }
+    if (!(x.group === 'bid' ? canPost(x, R) : canSee(x, R))) { out = { code: 403, error: x.group === 'bid' ? 'Waiting for an admin.' : 'Not yours to decide.' }; return undefined; }
     const at = new Date(ctx.now()).toISOString();
     Object.assign(x, { state: 'dismissed', dismissedAt: at, dismissedBy: s(R.title) || 'staff', updatedAt: at }); if (x.kind === 'p10') Object.assign(x, { archived: true, archivedAt: at });   /* patch RESBIDS: ✖ Don't post — archived, kept */ x.log = arr(x.log).concat([{ at, what: '✕ not for portal', by: s(R.title) || 'staff' }]).slice(-30);
     out = { ok: true }; return v; });
@@ -150,7 +180,7 @@ async function dismiss(id, R, ctx){
 async function done(id, jobId, R, ctx){
   let out = null;
   await ctx.cas(v => { v = obj(v); v.drafts = obj(v.drafts); const x = v.drafts[s(id)]; if (!x || x.state !== 'open') { out = { ok: true, unchanged: true }; return undefined; }
-    if (!canSee(x, R)) { out = { code: 403, error: 'Not yours to decide.' }; return undefined; }
+    if (!(x.group === 'bid' ? canPost(x, R) : canSee(x, R))) { out = { code: 403, error: x.group === 'bid' ? 'Waiting for an admin.' : 'Not yours to decide.' }; return undefined; }
     const at = new Date(ctx.now()).toISOString();
     Object.assign(x, { state: 'posted', jobId: s(jobId) || x.jobId, postedAt: at, postedBy: s(R.title) || 'staff', updatedAt: at });   /* the files the form carried are on the job (crmFileRefs); the rest come back as an addendum */
     x.log = arr(x.log).concat([{ at, what: '✏️ reviewed and posted', by: s(R.title) || 'staff' }]).slice(-30); out = { ok: true }; return v; });

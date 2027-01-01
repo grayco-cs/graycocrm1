@@ -7,8 +7,8 @@
    THE GATE — a lead whose priority is below 10 (or not set) is never put ON the bid portal:
         bid-hub.js op postjob (📢 Put on bid portal, 📢 Put selected on bid portal, 📢 Ready to post — all the same op) answers 409
         "Only priority 10 leads go on the bid portal — set it to 10 first".
-      · an Owner / admin / executive (by ROLE — _lib/adminpost.js posterOf, the same check) may post any lead: ADMINPOST makes
-        that post priority 10 itself;
+      · patch BPREADY (owner 12/28): an Owner / Admin (by ROLE, _lib/bidready.js isAdmin) posts any lead; everybody else's 9, 10 or assigned
+        bid goes to the admins as a filled-in card ({ toAdmin }), unless an admin set the 10 (that is the approval);
       · a job ALREADY on the portal stays there and can still be edited / saved (the gate is only for putting it on);
       · a post for a CRM job (pid) or a bid site job with no lead is not a lead post — unchanged.
       The lead's priority lives in two places — the lead (priority 1–10, prioritySetAt, prioritySetBy) and the pages' person-set
@@ -67,12 +67,17 @@ async function leadNow(id){
    → null (may post) or { code: 409, error: MSG, prio10: { priority } } ── */
 async function gate(who, ref){
   ref = ref || {}; const leadId = s(ref.leadId) || s(ref.inboxItem);
-  if (!leadId || s(ref.pid)) return null;                 /* not a lead post */
+  if (!leadId) return null;                                /* not a lead post */
+  if (s(ref.pid)) { let ps = null; try { ps = arr(obj(await _D.kv(['projects'])).projects); } catch (e) { ps = null; } if (!ps || ps.some(p => p && s(p.id) === s(ref.pid))) return null; }   /* a CRM job: unchanged. patch BPREADY: a job number that does not exist is no way around */
   if (AP().onPortal(ref.job)) return null;                 /* already on the portal: it stays, edits are fine */
-  let p = null; try { p = await AP().posterOf(who, { admin: who && who.admin === true, exec: who && who.exec === true }); } catch (e) { p = null; }
-  if (p) return null;                                      /* an Owner / admin / executive: ADMINPOST makes it 10 */
+  /* patch BPREADY (owner 12/28: "9 needs approval for portal to admin"): the Owner / Admin ROLE, read from the staff list by the signed-in e-mail */
+  const BR = require('./bidready.js'); let adm = false; try { adm = await BR.isAdmin(who); } catch (e) { return { code: 503, error: 'The staff list could not be read — try again.' }; }
+  if (adm) return null;
   let n; try { n = await leadNow(leadId); } catch (e) { return { code: 503, error: 'The lead\'s priority could not be read — try again.' }; }
-  if (n.prio.v >= PRIO) return null;
+  if (n.lead && require('./resbids.js').kindOf(n.lead) === 'residential') { if (n.prio.v >= PRIO) return null; return { code: 409, error: MSG, prio10: { priority: n.prio.v || 0 } }; }   /* residential: the rules of 12/16 */
+  /* a 10 an admin set is the approval; any other bid of ours (9, 10, or an estimator on it) → the filled-in card for the admins */
+  if (n.prio.v >= PRIO) { let ok = false; try { ok = await BR.approved(n.lead ? s(n.lead.id) : leadId); } catch (e) { ok = false; } if (ok) return null; }
+  if (n.lead && (n.prio.v >= 9 || BR.estOf(n.lead))) return { code: 409, error: BR.MSG_SENT, toAdmin: true, prio10: { priority: n.prio.v || 0 } };
   return { code: 409, error: MSG, prio10: { priority: n.prio.v || 0 } };
 }
 

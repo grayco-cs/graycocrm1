@@ -103,7 +103,7 @@ const post = (tok, l, extra) => hub(tok, Object.assign({ op: 'postjob', leadId: 
   const n0 = msgs().length, s0 = SMS.length;
   r = await post(PT, LEADS[1]);
   const J2 = r.j.jobId;
-  ok('B1 the PM\'s post goes on as before; no priority, no admin-post notice, no text', r.code === 200 && !!J2 && !r.j.adminPost && !keepOf('L2') && !(rowData('jobs/' + J2) || {}).adminPost && apMsgs().length === 1 && SMS.length === s0, { r: r.j, m: msgs().slice(n0) });
+  ok('B1 (12/28) the PM\'s post goes to an admin to approve; no priority, no admin-post notice, no text', r.code === 409 && !!r.j.toAdmin && !J2 && !r.j.adminPost && !keepOf('L2') && !(rowData('jobs/' + J2) || {}).adminPost && apMsgs().length === 1 && SMS.length === s0, { r: r.j, m: msgs().slice(n0) });
 
   console.log('C. saved again — nothing forced again');
   const at1 = k1.f.prio.at; T = CT(10, '11:00');
@@ -167,9 +167,10 @@ const post = (tok, l, extra) => hub(tok, Object.assign({ op: 'postjob', leadId: 
   console.log('I. the bid site\'s own publish');
   const draft = (id, title, extra) => putRow('jobs', id, Object.assign({ id, title, address: title + ' St', status: 'draft', draft: true, visibility: 'private', bidDueDate: '2026-12-23', tradesSought: 'Roofing', createdAt: new Date(T).toISOString(), updatedAt: new Date(T).toISOString() }, extra || {}));
   draft('jb_k', 'Demo Kapok House', { crmLeadId: 'L6' }); draft('jb_l', 'Demo Linden Yard', { crmLeadId: 'L8' }); draft('jb_m', 'Demo Maple Works', { crmLeadId: 'L5' });
+  ['jb_k', 'jb_m'].forEach(id => { W.STORE.set('subportal-files/staff/' + id + '.pdf', W.PDF(id)); putRow('plans', id, { items: [{ name: 'A-1 Floor Plan.pdf', type: 'application/pdf', fileRef: 'staff/' + id + '.pdf', size: 900 }] }, { job_id: id }); });   /* patch PLANSPUB: public only with plans */
   const sI = SMS.length, aI = apMsgs().length;
   fresh(); r = await sp(PT, { action: 'save', key: 'jobs', upsert: [Object.assign({}, rowData('jobs/jb_l'), { _publish: true })], del: [] });
-  ok('I1 a PM ▶ Publishes on the bid site → it goes on, nothing else (no priority, no notice)', r.code === 200 && !(rowData('jobs/jb_l') || {}).draft && !(rowData('jobs/jb_l') || {}).adminPost && apMsgs().length === aI && SMS.length === sI, { r, j: rowData('jobs/jb_l') });
+  ok('I1 (12/28) a PM ▶ Publishes on the bid site → refused (its lead has a job on the portal already), stays a draft (no priority, no notice)', r.code === 409 && (rowData('jobs/jb_l') || {}).draft === true && !(rowData('jobs/jb_l') || {}).adminPost && apMsgs().length === aI && SMS.length === sI, { r, j: rowData('jobs/jb_l') });
   T += 60000;
   fresh(); r = await sp(OT, { action: 'save', key: 'jobs', upsert: [Object.assign({}, rowData('jobs/jb_k'), { _publish: true })], del: [] });
   const ik = apMsgs().filter(x => x.bidJobId === 'jb_k');

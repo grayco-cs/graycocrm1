@@ -18,7 +18,7 @@ resetCloud();
 cset('users', [{ id: 'u1', name: 'Wesley Johnson', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true },
   { id: 'u2', name: 'Demo Estimator', email: EST, role: 'Estimator', payType: 'revenue_pct', active: true, title: 'Commercial Estimator' }]);
 cset('leads', [
-  { id: 'L1', name: 'Demo Low Clinic Reroof', type: 'Commercial', stage: 'New Lead', address: '5 Demo Rd', city: 'Memphis', state: 'TN', estimator: 'Demo Estimator', estimatorEmail: EST, priority: 3, prioritySetAt: at, prioritySetBy: 'Wesley Johnson', bidDue: due + 'T14:00', createdAt: at, updatedAt: at },
+  { id: 'L1', name: 'Demo Low Clinic Reroof', type: 'Commercial', stage: 'New Lead', address: '5 Demo Rd', city: 'Memphis', state: 'TN', /* patch BPREADY (12/28): nobody assigned — an assigned bid goes to an admin instead (test_BPREADY) */ priority: 3, prioritySetAt: at, prioritySetBy: 'Wesley Johnson', bidDue: due + 'T14:00', createdAt: at, updatedAt: at },
   { id: 'L2', name: 'Demo Top Warehouse Paint', type: 'Commercial', stage: 'New Lead', address: '9 Demo Pkwy', city: 'Memphis', state: 'TN', priority: 6, prioritySetAt: at, prioritySetBy: 'Wesley Johnson', bidDue: due + 'T10:00', createdAt: at, updatedAt: at },
   { id: 'L3', name: 'Demo Ten Church', type: 'Commercial', stage: 'New Lead', address: '3 Demo Ln', estimator: 'Demo Estimator', estimatorEmail: EST, priority: 10, prioritySetAt: at, prioritySetBy: 'Wesley Johnson', bidDue: due + 'T10:00', createdAt: at, updatedAt: at }]);
 const POSTS = [];
@@ -60,7 +60,7 @@ await C.ev(() => { const m = document.getElementById('gcbp-modal'); if (m) m.rem
 
 /* 2. Put selected */
 const n2 = POSTS.length;
-await C.ev(() => window._gcBidPost.bulk(['L1'])); await sleep(1500);
+await C.ev(() => { window._gcSure = async () => true;   /* the page asks first (patch BIDSURE, own test): yes */ return window._gcBidPost.bulk(['L1']); }); await sleep(1500);
 const tst = await C.ev(() => [...document.querySelectorAll('body *')].filter(x => x.children.length === 0 && /not posted: Only priority 10/.test(x.textContent || '')).map(x => x.textContent)[0] || '');
 ok('2 📢 Put selected on bid portal: the priority-3 lead is skipped and counted; nothing sent', POSTS.slice(n2).filter(p => p.op === 'postjob').length === 0 && tst.indexOf(MSG) > -1, { tst, posts: POSTS.slice(n2) });
 
@@ -78,7 +78,7 @@ const pb = await wait(C, () => !!document.querySelector('#gcl-drawer [data-gcl-p
 const n4 = POSTS.length;
 if (pb) await C.ev(() => document.querySelector('#gcl-drawer [data-gcl-prio="10"]').click());
 await sleep(3000);
-ok('4a the 10 in the lead drawer saves the priority and sends nothing to the bid portal (RESBIDS 12/16: only the ⭐ P10 card request)', !!pb && POSTS.slice(n4).every(p => p.op === 'ready.p10' && p.leadId === 'L2') && !(await C.ev(() => 'auto' in (window._gcPrio10 || {}))), POSTS.slice(n4));
+ok('4a the 10 in the lead drawer saves the priority and sends nothing to the bid portal (RESBIDS 12/16: only the ⭐ P10 card request)', !!pb && POSTS.slice(n4).filter(p => p.op !== 'planset' /* the plans list, patch ONEPLAN */).every(p => p.op === 'ready.p10' && p.leadId === 'L2') && !(await C.ev(() => 'auto' in (window._gcPrio10 || {}))), POSTS.slice(n4));
 await C.ev(() => { try { window._gcLeadsHub.close(); } catch (e) {} });
 await C.ev(() => window._gcBidPost.open({ leadId: 'L2' }));
 await wait(C, () => document.querySelector('#gcbp-modal #gcbp-title'), null, 15000);

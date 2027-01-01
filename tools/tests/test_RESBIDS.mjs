@@ -89,7 +89,7 @@ await close();
 
 /* 4. Put selected */
 n = POSTS.length;
-await C.ev(() => window._gcBidPost.bulk(['LR1', 'LC1'])); await sleep(2000);
+await C.ev(() => { window._gcSure = async () => true;   /* the page asks first (patch BIDSURE, own test): yes */ return window._gcBidPost.bulk(['LR1', 'LC1']); }); await sleep(2000);
 const sent4 = POSTS.slice(n).filter(p => p.op === 'postjob').map(p => p.leadId);
 const tst = await C.ev(() => [...document.querySelectorAll('body *')].filter(x => x.children.length === 0 && !/^(SCRIPT|STYLE)$/.test(x.tagName) && /residential not posted/.test(x.textContent || '')).map(x => x.textContent)[0] || '');
 ok('4 📢 Put selected: the residential lead skipped and counted; the commercial one as before (already on the portal → counted there)', !sent4.includes('LR1') && /1 residential not posted/.test(tst) && /1 already there/.test(tst), { sent4, tst });
