@@ -14135,7 +14135,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.655-2027-01-01-r402 -->
+<!-- GrayCo CRM Build: 33.655-2027-01-01-r403 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -15125,7 +15125,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.655-2027-01-01-r402");
+  console.log("[GC] Build 33.655-2027-01-01-r403");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -15173,7 +15173,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.655-2027-01-01-r402"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.655-2027-01-01-r403"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -182396,9 +182396,10 @@ function App(root, opts){
     var page = body(c, m, p), cst = window._gcClaimSteps ? window._gcClaimSteps.wrap(A, c, tabs, page, steps) : '';   /* patch CLAIMSTEPS */
     return head(claimTitle(c), [c.claimNumber ? 'Claim #' + c.claimNumber : '', c.address || p.address].filter(Boolean).join(' · '), A.opts.projectId ? null : 'board') +
       '<div class="gcbb-main">' + errBox() +
-      '<div class="gcbb-bar">' + phaseTag(c.phase, statusWord(c)) + '<span class="gcbb-tag mut">' + esc(SCOPES[c.scope] || 'Reconstruction') + '</span>' + (c.program && !/^none/i.test(c.program) ? '<span class="gcbb-tag mut">' + esc(c.program) + '</span>' : '') +
+      '<div class="gcbb-bar">' + phaseTag(c.phase, statusWord(c)) + '<span class="gcbb-tag mut">' + esc(SCOPES[c.scope] || (c.progNotice ? 'Kind of work not set' : 'Reconstruction') /* patch TPAJOBS */) + '</span>' + (c.program && !/^none/i.test(c.program) ? '<span class="gcbb-tag mut">' + esc(c.program) + '</span>' : '') +
         (cst ? '' : slaChips(c)) + '<span class="gcbb-sp" style="flex:1"></span>' + (window._gcMsgOne && window._gcMsgOne.claimBtn ? window._gcMsgOne.claimBtn(c) : '') + '<button class="gcbb-btn sm" data-a="easyon">Easy view</button>' + cmpButton(c, 'hdr') + (c.projectId && !A.opts.projectId ? '<button class="gcbb-btn sm" data-a="project">Open project ›</button>' : '') + '</div>' +
       (window._gcClaimWay ? window._gcClaimWay.giveHtml(A, c) : '') + /* patch CLAIMWAY */
+      (window._gcTpaJobs ? window._gcTpaJobs.claimHtml(c) : '') + /* patch TPAJOBS */
       (cst || steps + '<div class="gcbb-tabs" role="tablist">' + tabs.map(function(t){ return '<button role="tab" class="gcbb-tab' + (A.S.tab === t[0] ? ' on' : '') + '" data-a="tab" data-v="' + t[0] + '" aria-selected="' + (A.S.tab === t[0]) + '">' + t[1] + '</button>'; }).join('') + '</div>' +
       page) + '</div>';
   }
@@ -182566,6 +182567,7 @@ function App(root, opts){
       '<div class="gcbb-form" style="margin-top:12px"><label class="full">Default “Email to program” address (used when a claim has none)<input class="gcbb-in" name="emailTo" type="email" value="' + esc((st.programs.email || {}).to) + '"></label></div>' +
       '<div class="gcbb-bar" style="margin-top:10px"><button class="gcbb-btn pri" data-a="setsave">Save</button></div>' +
       (SERVER.err ? '<div class="gcbb-warn" style="margin-top:10px">Server: ' + esc(SERVER.err) + '</div>' : '') + '</div>' +
+      (window._gcTpaJobs ? window._gcTpaJobs.settings(A) : '') + /* patch TPAJOBS */
       eqSettingsPanel() + P2PANELS.contacts(A, null) +
       '<div class="gcbb-panel"><h3>Outbox</h3><div class="gcbb-bar"><span class="gcbb-tag ok">' + ob.sent + ' sent</span><span class="gcbb-tag info">' + (ob.queued + ob.sending) + ' waiting</span><span class="gcbb-tag bad">' + ob.failed + ' failed</span><span class="gcbb-tag warn">' + ob['needs-access'] + ' need API access</span>' + (ob.failed + ob['needs-access'] ? '<button class="gcbb-btn sm" data-a="retryall">Retry</button>' : '') + '</div>' +
       '<p style="font-size:13px;color:var(--muted)">Credentials never live in the CRM: they are Netlify environment variables used only by the integrations server function, which checks your GrayCo sign-in. See docs/INSURANCE.md.</p></div></div>';
@@ -182825,7 +182827,7 @@ function easyHome(A, c){
     '</div>';
   var ap = apprRowsFor(c);
   { var cst = window._gcClaimSteps ? window._gcClaimSteps.easy(A, c) : null; if (cst) { next = cst.next; strip = cst.strip; } }   /* patch CLAIMSTEPS: the same next step here */
-  return next + auto + (window._gcClaimWay ? window._gcClaimWay.giveHtml(A, c) : '') /* patch CLAIMWAY */ + suggPanel(c) + (ap.length ? '<div class="gcbb-panel"><h3>📋 Waiting for approval (' + ap.length + ')</h3>' + ap.map(function(g){ return apprRow(g, false); }).join('') + '</div>' : '') + (cst ? '' : '<div class="gcbb-etimers">' + slaChips(c) + '</div>') + strip + tiles;
+  return next + auto + (window._gcClaimWay ? window._gcClaimWay.giveHtml(A, c) : '') /* patch CLAIMWAY */ + (window._gcTpaJobs ? window._gcTpaJobs.claimHtml(c) : '') /* patch TPAJOBS */ + suggPanel(c) + (ap.length ? '<div class="gcbb-panel"><h3>📋 Waiting for approval (' + ap.length + ')</h3>' + ap.map(function(g){ return apprRow(g, false); }).join('') + '</div>' : '') + (cst ? '' : '<div class="gcbb-etimers">' + slaChips(c) + '</div>') + strip + tiles;
 }
 
 /* ── panels (easy mode; most also show as tabs in the full view) ── */
@@ -183078,8 +183080,8 @@ EXT_VIEW.mailmatch = function(A, only){
   if (window._gcClaimBox && !only) return '<div class="gcbb-hd in"><button class="gcbb-back" data-a="board" aria-label="Back">‹</button><span class="gcbb-brand"><img src="' + LOGO_WHITE + '" alt="GrayCo Construction Services"><b>INSURANCE</b></span><span class="gcbb-ttl"><b>Claims mail</b><span>Every e-mail to claims@ and our answers</span></span>' + (A.opts.onClose ? '<button class="gcbb-btn dk sm" data-a="close" aria-label="Close">✕</button>' : '') + '</div><div class="gcbb-main">' + (A.S.err ? '<div class="gcbb-err" role="alert">' + esc(A.S.err) + '</div>' : '') + window._gcClaimBox.page(A, function(){ var h = EXT_VIEW.mailmatch(A, true), k = h.indexOf('<div class="gcbb-main">') + 23; return h.slice(k, h.lastIndexOf('</div>')); }) + '</div>';   /* patch CLAIMBOX */
   var l = toMatch(), cl = claims().slice().sort(function(a, b){ return claimTitle(a).localeCompare(claimTitle(b)); });
   return '<div class="gcbb-hd in"><button class="gcbb-back" data-a="board" aria-label="Back">‹</button><span class="gcbb-brand"><img src="' + LOGO_WHITE + '" alt="GrayCo Construction Services"><b>INSURANCE</b></span><span class="gcbb-ttl"><b>📥 Claim mail to match</b><span>E-mails to claims@ the CRM could not place on a claim by itself</span></span>' + (A.opts.onClose ? '<button class="gcbb-btn dk sm" data-a="close" aria-label="Close">✕</button>' : '') + '</div><div class="gcbb-main">' +
-    (l.length ? l.map(function(x){ var hold = x.status === 'loading' || !!(x.sender && x.sender.hold); return '<div class="gcbb-panel gcbb-mail" data-mail="' + esc(x.id) + '"><div class="gcbb-bar"><b style="flex:1;min-width:200px">' + esc(x.subject || '(no subject)') + '</b>' + mailTag(x) + '<span class="gcbb-tag">' + esc(when(x.at)) + '</span></div><div class="m">From ' + esc((x.from || {}).name ? x.from.name + ' <' + x.from.email + '>' : (x.from || {}).email) + mailFiles(x) + '</div><div class="txt">' + esc(s(x.text).slice(0, 500)) + '</div>' +
-      (hold ? (x.status === 'loading' ? '' : '<p class="m">' + (/not confirmed/i.test(s(x.sender.label)) ? 'The CRM has not met this sender and the mail check could not prove who it is. The files stay closed until the sender is let in.' : 'The CRM has not met this sender. The files stay closed until the sender is let in.') + '</p><div class="gcbb-bar">' + (!x.sender.qid ? '' : mailAdmin() ? '<button class="gcbb-btn pri" data-a="mailin" data-v="' + esc(x.id) + '">Let it in</button><button class="gcbb-btn" data-a="mailjunk" data-v="' + esc(x.id) + '">Junk</button>' : '<span class="m">An admin lets a new sender in.</span>') + '</div>') + '</div>' : '') + (hold ? '' : (/not confirmed/i.test(s(x.sender && x.sender.label)) ? '<p class="m">The mail check could not prove this sender. Make sure it is really the adjuster before you put it on the claim; amounts in it change nothing by themselves.</p>' : '') +
+    (l.length ? l.map(function(x){ var hold = x.status === 'loading' || !!(x.sender && x.sender.hold), tj = !hold && window._gcTpaJobs ? window._gcTpaJobs.card(A, x) : ''; /* patch TPAJOBS */ return '<div class="gcbb-panel gcbb-mail" data-mail="' + esc(x.id) + '"><div class="gcbb-bar"><b style="flex:1;min-width:200px">' + esc(x.subject || '(no subject)') + '</b>' + mailTag(x) + '<span class="gcbb-tag">' + esc(when(x.at)) + '</span></div><div class="m">From ' + esc((x.from || {}).name ? x.from.name + ' <' + x.from.email + '>' : (x.from || {}).email) + mailFiles(x) + '</div><div class="txt">' + esc(s(x.text).slice(0, 500)) + '</div>' +
+      (hold ? (x.status === 'loading' ? '' : '<p class="m">' + (/not confirmed/i.test(s(x.sender.label)) ? 'The CRM has not met this sender and the mail check could not prove who it is. The files stay closed until the sender is let in.' : 'The CRM has not met this sender. The files stay closed until the sender is let in.') + '</p><div class="gcbb-bar">' + (!x.sender.qid ? '' : mailAdmin() ? '<button class="gcbb-btn pri" data-a="mailin" data-v="' + esc(x.id) + '">Let it in</button><button class="gcbb-btn" data-a="mailjunk" data-v="' + esc(x.id) + '">Junk</button>' : '<span class="m">An admin lets a new sender in.</span>') + '</div>') + '</div>' : '') + (tj ? tj + '</div>' : hold ? '' : (/not confirmed/i.test(s(x.sender && x.sender.label)) ? '<p class="m">The mail check could not prove this sender. Make sure it is really the adjuster before you put it on the claim; amounts in it change nothing by themselves.</p>' : '') +
       '<p class="m">Best guess: ' + esc((x.match || {}).why || '—') + ' (' + Math.round(num((x.match || {}).conf) * 100) + ' % sure)</p><div class="gcbb-bar">' + arr((x.match || {}).candidates).map(function(k){ return '<button class="gcbb-btn pri" data-a="mailput" data-v="' + esc(x.id) + '" data-claim="' + esc(k.claimId) + '">Put on ' + esc(k.title || k.claimNumber) + ' · ' + Math.round(k.conf * 100) + ' %</button>'; }).join('') +
       (window._gcClaimBox && arr(x.files).some(function(f){ return f.ref && (f.kind === 'xactimate' || f.kind === 'esx'); }) ? '<button class="gcbb-btn pri" data-a="cbxmake" data-v="' + esc(x.id) + '">Make the claim from this estimate</button>' : '') +   /* patch CLAIMBOX */
       '<select class="gcbb-in" style="width:auto;min-width:200px" data-a="mailputsel" data-id="' + esc(x.id) + '" aria-label="Pick the claim"><option value="">Another claim…</option>' + cl.map(function(c){ return '<option value="' + esc(c.id) + '">' + esc(claimTitle(c)) + (c.claimNumber ? ' · #' + esc(c.claimNumber) : '') + '</option>'; }).join('') + '</select><button class="gcbb-btn bad" data-a="mailno" data-v="' + esc(x.id) + '">Not claim mail</button></div></div>'); }).join('') : '<div class="gcbb-empty">Every e-mail found its claim.</div>') +
@@ -348235,7 +348237,7 @@ try { console.log('[GC] Xactimate / MICA buttons (patch XACTBTN): _gcXactBtn.sta
 <script src="eleccalc-core.js"></script>   <!-- patch ELECCALC: the electrical takeoff (pure; the plan builder can call it) -->
 <script src="eleccalc-ui.js"></script>   <!-- patch ELECCALC (__GC_PATCH_ELECCALC__): ⚡ Electrical takeoff in the Estimate Builder Calculators -->
 <script src="codeask-ui.js"></script>   <!-- patch ELECCALC: 📘 Ask a code question (search bar, job page, builder), ⚙ Code profiles -->
-<script src="xactread-core.js" defer></script><script src="xactcmp-core.js" defer></script><script src="xactin-ui.js" defer></script><script src="xactcmp-ui.js" defer></script><script src="claimbox-ui.js" defer></script><script src="claimsteps-core.js" defer></script><script src="claimsteps-ui.js" defer></script><script src="claimway-ui.js" defer></script><script src="insfacts-core.js" defer></script><script src="claimfacts-ui.js" defer></script>   <!-- patch XACTIN: Xactimate files (PDF, Excel, ESX) read without a key, one door into the claim -->
+<script src="xactread-core.js" defer></script><script src="xactcmp-core.js" defer></script><script src="xactin-ui.js" defer></script><script src="xactcmp-ui.js" defer></script><script src="claimbox-ui.js" defer></script><script src="claimsteps-core.js" defer></script><script src="claimsteps-ui.js" defer></script><script src="claimway-ui.js" defer></script><script src="insfacts-core.js" defer></script><script src="claimfacts-ui.js" defer></script><script src="tpajobs-ui.js" defer></script>   <!-- patch XACTIN: Xactimate files (PDF, Excel, ESX) read without a key, one door into the claim -->
 <script id="gc-patch-statelic">
 /* __GC_PATCH_STATELIC__ — patch STATELIC (owner 12/11: "when making estimate in CRM make sure we have the correct license number for the
    correct state we are doing work in and the auto 3.5% contractor tax for MS jobs"; clarified: "the template in CRM will have all 3").

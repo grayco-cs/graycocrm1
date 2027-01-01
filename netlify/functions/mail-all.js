@@ -79,6 +79,7 @@ async function syncBox(box, state, match, deadline){
   try { st.money = await require('./_lib/money-box.js').queue(box, rows); } catch (e) {}
   try { st.sentPdf = await require('./_lib/sent-pdf.js').queue(box, rows); } catch (e) {}   /* patch SENTPDF: PDFs GrayCo staff e-mail out → kept in the CRM */
   try { st.resumes = await require('./_lib/resumemail.js').queue(box, rows); } catch (e) {}   /* patch RESUMES: job applications / résumés e-mailed in → the Hiring board */
+  try { st.tpa = await require('./_lib/tpamail.js').queue(box, rows); } catch (e) {}   /* patch TPAJOBS: a TPA program's job notice in his own mailbox → the claims@ intake */
   st.at = new Date().toISOString(); st.n = rows.length; st.err = rows.length < ids.length && Date.now() > deadline ? 'time ran out — the rest next run' : '';
   if (rows.length < ids.length && Date.now() > deadline) st.historyId = hid || '';   /* not all read: keep the old point so nothing is skipped */
   return st;
@@ -127,6 +128,11 @@ async function runSync(opts){
       const bg = await require('./bid-inbox.js')._lib.handOffJson({ type: 'resume.pull' });
       if (!bg && deadline - Date.now() > 4000) await RM.drain({ budgetMs: deadline - Date.now() - 2000, max: 3 });
     }
+  } catch (e) {}
+  /* patch TPAJOBS: the queued job notices go through the claims@ intake in the background */
+  try {
+    const TM = require('./_lib/tpamail.js'), q4 = await require('./portal.js')._core.kvListRead(TM.QKEY);
+    if (q4 && q4.list.some(x => x && !x.done)) { const bg = await require('./bid-inbox.js')._lib.handOffJson({ type: 'tpa.pull' }); if (!bg && deadline - Date.now() > 4000) await TM.drain({ budgetMs: deadline - Date.now() - 2000, max: 2 }); }
   } catch (e) {}
   let sameMarked = 0; try { const sw = await require('./_lib/money-box.js').sameSweep(); sameMarked = (sw && sw.marked ? sw.marked.length : 0); } catch (e) {}   /* patch SAMEBUY2: after the drain — a sure second copy is never booked */
   return { ok: true, sameMarked: sameMarked || undefined, resumesQueued: resQ, synced: Object.keys(done).length, boxes: boxes.length, errors: Object.keys(done).filter(k => done[k].err).length, moneyQueued: money, sentPdfQueued: sentQ };

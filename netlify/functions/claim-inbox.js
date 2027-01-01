@@ -30,6 +30,7 @@
 require('./_lib/pause').install();   /* patch PAUSE: data-entry mode — every outbound send is checked here first */
 const crypto = require('crypto');
 const CM = require('./_lib/claimmail.js');   /* patch CLAIMSMAIL */
+const TJ = require('./_lib/tpajobs.js');   /* patch TPAJOBS: jobs from a TPA program */
 const KV_KEY = 'gc_claim_inbox', KEEP = 300, MAX_BYTES = 15 * 1024 * 1024, MAX_FILES = 8, AUTO = 0.8;
 const OK_TYPES = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/heic': 'heic', 'application/zip': 'esx', 'application/x-zip-compressed': 'esx', 'application/octet-stream': 'bin', 'text/csv': 'csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx' };   /* patch XACTIN: the Excel export of an estimate */
 const EXT_TYPES = { pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', esx: 'application/zip', csv: 'text/csv', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' };
@@ -145,7 +146,7 @@ async function readMail(data){
     if (/\.zip$/i.test(name)) { const z = await require('../../xactread-core.js').unpack(buf, { name }).catch(() => null); (z ? z.files : []).forEach(q => { const b = Buffer.from(q.d.buffer, q.d.byteOffset, q.d.byteLength), t = typeOf({ filename: q.name }); if (b.length && b.length <= MAX_BYTES && OK_TYPES[t]) files.push({ name: q.name, type: t, size: b.length, buf: b, zip: name }); }); }
   }
   const H0 = headerMap(m.headers), via = viaSender(m.from, H0, m.reply_to || m.replyTo);
-  return { id, unread: !!(id && env('RESEND_API_KEY') && !full) || missing > 0 || lost, messageId: s(m.message_id || H0['message-id']), via: via ? via.by : '', from: via ? { name: via.name, email: via.email } : addr(m.from), to: list(m.to), cc: list(m.cc), subject: s(m.subject), text: (s(m.text) || htmlToText(m.html)).slice(0, 20000), date: s(m.created_at), files, skipped, headers: H0 };
+  return { id, unread: !!(id && env('RESEND_API_KEY') && !full) || missing > 0 || lost, messageId: s(m.message_id || H0['message-id']), via: via ? via.by : '', from: via ? { name: via.name, email: via.email } : addr(m.from), to: list(m.to), cc: list(m.cc), subject: s(m.subject), text: (s(m.text) || htmlToText(m.html)).slice(0, 20000), vis: TJ.programOf((via || addr(m.from)).email) || TJ.named(s(m.subject) + ' ' + s(m.text) + ' ' + s(m.html).slice(0, 60000)) ? visible(s(m.html).slice(0, 400000)) : '', date: s(m.created_at), files, skipped, headers: H0 };
 }
 async function storeFile(buf, type, name){
   const ext = low((/\.(esx|dxf|skx|sfz|zip)$/i.exec(name) || [])[1]) || (OK_TYPES[type] || 'bin'), hash = sha256(buf), path = hash + '.' + ext, ref = 'sb:crm-files/' + path;
@@ -248,7 +249,7 @@ async function processEvent(evt){
     if (!rc.v.open && !rel) return { status: 200, body: { ok: true, repeat: true, id: s(rc.v.itemId) } };
     if (rc.v.item && !rel) {   /* read before, not finished: only the last steps again */
       const it = rc.v.item, m = await CM.merge([it]); if (!m.ok) return again('', 'busy'); await CM.setRow(rc.key, { merged: new Date().toISOString() });
-      if (it.status === 'matched') { const f = await fileOnClaim(it); if (!f.ok) return again('', 'busy'); } return { status: 200, body: { ok: true, repeat: true, id: it.id } };
+      if (require('./_lib/claimfile.js').goes(it)) { const f = await fileOnClaim(it); if (!f.ok) return again('', 'busy'); } return { status: 200, body: { ok: true, repeat: true, id: it.id } };
     }
     const L = await CM.lock(rc.key, rel); if (L.busy) return again('', 'busy');
     if (!L.got) return { status: 200, body: { ok: true, accepted: true, id: s(rc.v.itemId) } };   /* it is kept and being worked on right now */
@@ -265,7 +266,8 @@ async function core(data, rel, rc, MG){
   try {
     if (mail.unread && tries < 8) { try { await CM.loading(rc.v); } catch (e) {} return again(key, 'the mail service did not hand over the whole e-mail yet'); }   /* never kept without its words or files: shown as "Still loading" until then */
     if (!rel && await CM.firstOf(mail, key)) { await CM.close(key, 'duplicate', 'the same e-mail came twice'); return { status: 200, body: { ok: true, ignored: 'the same e-mail came twice', duplicate: true } }; }
-    const own = ownOrAuto(mail); if (/^sent by the CRM/.test(own)) { await CM.close(key, 'own', 'our own copy'); return { status: 200, body: { ok: true, ignored: own } }; }
+    let own = ownOrAuto(mail); if (own === 'automatic reply' && TJ.programOf(mail.from.email) && ownOrAuto({ from: mail.from, headers: {}, subject: mail.subject }) === '' && CM.verified(mail.headers, mail.from.email, mail.via).ok) own = '';   /* patch TPAJOBS: a program's system may mark its job notices as answers of a machine */
+    if (/^sent by the CRM/.test(own)) { await CM.close(key, 'own', 'our own copy'); return { status: 200, body: { ok: true, ignored: own } }; }
     if (own) return kept(await fromMail(mail, { key, quiet: true, show: 'auto' }), key, { ignored: own });
     const claims = await require('./_lib/kvpieces.js').list('gc_claims'), sender = await CM.senderOf(mail, claims, { released: rel }); let qid = '', g = null;
     await CM.setRow(key, { verdict: sender.auth && sender.auth.any ? 'yes' : 'no' });
@@ -281,6 +283,7 @@ async function core(data, rel, rc, MG){
       if (r.tell && !(sender.kind === 'team' && !r.body.ask)) await CM.notice(r.tell); delete r.tell;
       return r;
     }
+    try { const nm = TJ.programOf(mail.from.email) || TJ.named(mail.from.name + ' ' + mail.subject); if (nm) await TJ.mark(CM, nm, 'held', { itemId: 'IN-' + s(mail.id), at: mail.date }); } catch (e) {}   /* patch TPAJOBS: shown on the Integrations page: one waits */
     for (let i = 0; i < 12 && !qid; i++) { g = await MG.quarantine('claims', data, mail, 'claims', sender.label, sender.code, sender.auth); if (g.status < 500) qid = s(g.body.qid); else await CM.D.wait(50 + Math.floor(Math.random() * 400)); }
     if (!qid) return Object.assign(g, { key });
     const r0 = await fromMail(mail, { key, quiet: true, show: 'hold', qid, sender }), r = kept(r0, key, g.body);
@@ -304,11 +307,13 @@ async function fromMail(mail, o){
     files.push(Object.assign({ name: f.name, type: f.type, size: f.size, ref }, f.zip ? { zip: f.zip } : {}));
   }
   const CE = require('./_lib/claimest.js'), looks = !show || show === 'ask' ? await CE.look(mail.files) : []; looks.forEach((l, i) => { if (l) { mail.files[i].look = l; CE.keep(files[i].ref, l); } });   /* patch XACTIN: estimates are read here, without a key */
+  const PG = show ? null : TJ.of(mail, snd), pdfs = []; if (PG) { TJ.prepare(mail, htmlToText); mail.files.forEach((f, i) => { if (f.type === 'application/pdf' && !(looks[i] && looks[i].ok)) { try { const t = require('./_lib/tradeguess.js').text(f.buf, 'pdf'); if (s(t)) pdfs.push(s(t).slice(0, 12000)); } catch (e) {} } }); }   /* patch TPAJOBS */
   const ai = show ? { ok: false, why: 'not opened' } : await readFacts(mail);
   /* patch X12: plain rules read the same facts (claim #, adjuster, dates, amounts); the AI wins, the rules fill gaps */
   let rules = {}; try { rules = require('./_lib/x12.js').ruleClaimFacts(mail.subject, mail.text); } catch (e) {}
   const printed = show ? {} : CE.facts(looks);
-  const facts = Object.keys(rules).length || ai.ok || Object.keys(printed).length ? Object.assign({}, printed, Object.fromEntries(Object.entries(require('./_lib/x12.js').mergeFacts(ai.ok ? ai : {}, rules)).filter(x => x[1] != null && x[1] !== '')), { ok: true, ai: !!ai.ok }) : ai;
+  let facts = Object.keys(rules).length || ai.ok || Object.keys(printed).length ? Object.assign({}, printed, Object.fromEntries(Object.entries(require('./_lib/x12.js').mergeFacts(ai.ok ? ai : {}, rules)).filter(x => x[1] != null && x[1] !== '')), { ok: true, ai: !!ai.ok }) : ai;
+  let prog = null, progOpens = null; if (PG) { const x = TJ.facts(mail, facts, PG, pdfs); facts = x.facts; prog = x.prog; const t = Date.parse(mail.date), n = Date.now(); prog.at = new Date(isFinite(t) && t <= n && n - t < 7 * 864e5 ? t : n).toISOString(); prog.kind = TJ.kindOf(Object.assign({}, mail, { text: [mail.text].concat(pdfs).join('\n') }), facts, prog); if (!/^(?:job|blank)$/.test(prog.kind)) prog.link = ''; }   /* patch TPAJOBS */
   files.forEach((f, i) => { f.kind = classify(mail.files[i], i, facts); });
   const KP = require('./_lib/kvpieces.js'), claims = await KP.list('gc_claims'); let projects = [], noJobs = false; try { projects = await KP.list('projects'); } catch (e) { noJobs = true; }   /* in pieces or not */
   const old = !!(claims.taken || projects.taken); if (old) noJobs = true;   /* a list from a save that stopped half way: a job or claim can be missing */
@@ -318,6 +323,8 @@ async function fromMail(mail, o){
   if (opens && opens.twice) { match.conf = Math.min(match.conf, 0.6); match.why += ' (the same claim number is also on the job ' + opens.twice + ': please choose)'; }   /* never the first one taken */
   if (opens && match.conf < 0.95) match.claimId = '';
   /* patch XACTIN: the estimate carries another claim number than the claim the e-mail only seems to be about (same adjuster, same name): a person says where it goes */
+  /* patch TPAJOBS: a program's notice belongs to a claim by its numbers, or by name and address; never by "the adjuster wrote it", and never to a claim with another number */
+  if (prog) { const h = prog.kind === 'verify' || prog.kind === 'test' ? null : TJ.find(TJ.which(mail, facts, prog), known, projects, prog.at); const real = h && (claims || []).some(c => c && c.id === h.claimId); if (h && (real || (prog.kind !== 'job' && !noJobs))) { Object.assign(match, { claimId: h.claimId, conf: Math.max(match.claimId === h.claimId ? match.conf : 0, h.conf), why: h.why }); if (!real) progOpens = h.c; } else match.claimId = ''; if (prog.kind === 'verify' || prog.kind === 'test') match.candidates = []; }
   if (match.claimId && match.conf < 0.95) { const on = (claims || []).find(c => c && c.id === match.claimId) || {}, a = alnum(on.claimNumber); if (a && looks.some(l => l && l.ok && alnum(l.claimNumber).length >= 4 && alnum(l.claimNumber) !== a)) Object.assign(match, { claimId: '', conf: 0.5, why: match.why + '; the estimate carries another claim number' }); }
   /* the job list is not whole: a claim number is enough; else the mail is read again twice, then it shows with its text, without a lead made by itself */
   /* it may be a new claim, but we cannot tell: it says so, and a loss that is happening now does not wait and rings at once */
@@ -329,15 +336,22 @@ async function fromMail(mail, o){
   const ownClaim = () => { const c = (known || []).find(x => x && x.id === match.claimId) || {}, p = (projects || []).find(x => x && s(x.id) === s(c.projectId)) || {}; return [c.email, c.contactEmail, c.insuredEmail, p.clientEmail, p.email].map(low).indexOf(mail.from.email) >= 0; };
   const ask = !!(show || (snd && snd.kind === 'contact' && snd.ask && match.claimId && !ownClaim()));
   if (ask && match.claimId) Object.assign(match, { suggested: match.claimId, claimId: '' });   /* patch CLAIMSMAIL: not by itself, a person puts it on the claim */
-  if (!show && !match.claimId && !noJobs && env('CLAIM_LEAD_OFF') !== '1') {
+  const leadEnv = () => ({ L: require('./bid-inbox.js')._lib, WI: require('./website-intake.js')._lib, kv: k => k === 'users' ? KP.list(k).catch(() => kvGet(k)) : kvGet(k), staff: staffRows, holders: CM.pmHolders });
+  let fromProg = null;
+  if (prog && prog.kind === 'job' && !match.claimId && !noJobs && env('CLAIM_LEAD_OFF') !== '1') {   /* patch TPAJOBS: its lead and its claim, one job at a time */
+    prog.missing = TJ.missing(facts, prog); const calm = Object.assign({}, mail, { text: TJ.calm(mail.text) });
+    fromProg = await TJ.open({ CM, item: { id, at: prog.at, prog, facts }, mail, facts, projects, auto, makeLead: async now => { let r = null; for (let i = 0; i < 8; i++) try { r = await require('./_lib/claim-lead.js').newClaimLead(leadEnv(), { mail: calm, facts, match, files, claims: now, projects, inboxId: id, quiet: !!o.quiet, program: prog }); break; } catch (e) { if (i === 7 || !/busy|\(5\d\d\)|unavailable/i.test(s(e && e.message))) throw e; await CM.D.wait(200 + Math.floor(Math.random() * 900)); } return r; } });
+    leadRes = fromProg.lead || null; if (fromProg.claimId) Object.assign(match, { claimId: fromProg.claimId, conf: fromProg.conf, why: fromProg.why }); prog.saved = !!fromProg.made;
+  } else if (!show && !prog && !match.claimId && !noJobs && env('CLAIM_LEAD_OFF') !== '1') {
     for (let i = 0; i < 8; i++) try {
-      leadRes = null; leadRes = await require('./_lib/claim-lead.js').newClaimLead({ L: require('./bid-inbox.js')._lib, WI: require('./website-intake.js')._lib, kv: k => k === 'users' ? KP.list(k).catch(() => kvGet(k)) : kvGet(k), staff: staffRows, holders: CM.pmHolders },
+      leadRes = null; leadRes = await require('./_lib/claim-lead.js').newClaimLead(leadEnv(),
         { mail, facts, match, files, claims, projects, inboxId: id, quiet: !!(o && o.quiet) });
       break;
     } catch (e) { leadRes = { made: false, error: s(e && e.message).slice(0, 200) }; if (!/busy|\(5\d\d\)|unavailable/i.test(leadRes.error)) break; await CM.D.wait(200 + Math.floor(Math.random() * 900)); }   /* many at once: again */
   }
-  const leadId = leadRes && (leadRes.id || ''), isLead = !!(leadRes && (leadRes.made || leadRes.duplicate));
-  const item = { id, at: new Date().toISOString(), updatedAt: new Date().toISOString(), from: mail.from, to: mail.to.map(x => x.email), subject: mail.subject, text: mail.text.slice(0, 8000), date: mail.date, mid: s(mail.messageId).slice(0, 300) /* patch CLAIMBOX: our answer stays in his thread */, files, skipped: mail.skipped, facts: facts.ok ? (snd && !snd.money ? CM.noMoney(facts) : facts) : { ok: false, why: facts.why }, match, status: show === 'held' || show === 'auto' ? show : match.claimId ? 'matched' : isLead ? 'lead' : 'to-match' };
+  const leadId = leadRes && (leadRes.id || ''), isLead = !!(leadRes && (leadRes.made || leadRes.duplicate || (prog && leadRes.id)));
+  const item = { id, at: new Date().toISOString(), updatedAt: new Date().toISOString(), from: mail.from, to: mail.to.map(x => x.email), subject: mail.subject, text: mail.text.slice(0, 8000), date: mail.date, mid: s(mail.messageId).slice(0, 300) /* patch CLAIMBOX: our answer stays in his thread */, files, skipped: mail.skipped, facts: facts.ok ? (snd && !snd.money ? CM.noMoney(facts) : facts) : { ok: false, why: facts.why }, match, status: show === 'held' || show === 'auto' ? show : match.claimId && !(prog && prog.saved) ? 'matched' : isLead ? 'lead' : 'to-match' };
+  if (prog) { item.prog = prog; if (prog.kind === 'verify') item.text = prog.login ? 'A sign-in or password mail. An admin can read it here.' : 'Confirm the claims@ address. An admin sees the code and the link here.'; if ((fromProg && fromProg.opens) || progOpens) item.opens = (fromProg && fromProg.opens) || progOpens; }   /* patch TPAJOBS */
   if (opens && item.status === 'matched') item.opens = opens;   /* patch CLAIMJOB */
   if (show === 'held' && s(snd && snd.code) === 'blocked') item.text = '';
   if (snd && (snd.label || snd.hold)) item.sender = { kind: s(snd.kind), label: s(snd.label), hold: !!snd.hold, code: s(snd.code), qid: s(o.qid) };
@@ -349,12 +363,17 @@ async function fromMail(mail, o){
   /* patch INSREVIEW: a matched e-mail is filed on the claim here, on the server (journal, files, one-tap suggestions) — the CRM no longer
      has to be open. The item stays 'matched' so the CRM still imports a Xactimate estimate and runs ⚖ Compare when it next opens. */
   let filed;
-  if (item.status === 'matched' && env('CLAIM_SERVER_FILE_OFF') !== '1') {
+  if (require('./_lib/claimfile.js').goes(item) && env('CLAIM_SERVER_FILE_OFF') !== '1') {
     try { const fr = await fileOnClaim(item); if (fr.ok) filed = item.at || '1'; else console.log('[claim-inbox] not on the claim yet (' + s(fr.why).slice(0, 40) + '): the sweep does it again'); } catch (e) { try { console.log('[claim-inbox] server filing skipped: ' + s(e && e.message).slice(0, 120)); } catch (x) {} }
+  }
+  if (prog) {   /* patch TPAJOBS: the lead too, and when each system wrote last */
+    try { const c = match.claimId ? ((await CM.readKv('gc_kv', 'gc_claims')).v || []).find(x => x && x.id === match.claimId) : null, lid = s(c && c.leadId); if (lid && !(leadRes && leadRes.made)) await TJ.onLead(require('./bid-inbox.js')._lib, lid, item, mail, files, facts); } catch (e) { try { console.log('[claim-inbox] the lead was not filled in: ' + s(e && e.message).slice(0, 80)); } catch (x) {} }
+    try { const what = { job: 'job', blank: 'job', cancel: 'cancel', verify: 'verify', test: 'test' }[prog.login ? 'other' : prog.kind] || 'other'; await TJ.mark(CM, prog.name, what, { itemId: id, at: prog.at, claimId: match.claimId, secret: prog.kind === 'verify' ? TJ.secret(mail) : null }); if (what === 'job' && prog.program === 'Accuserve' && prog.name !== 'Accuserve') await TJ.mark(CM, 'Accuserve', 'via', { itemId: id, at: prog.at, claimId: match.claimId }); } catch (e) {}
   }
   await CM.setRow(key, { lock: undefined, filed, what: (item.sender && item.sender.label) || item.status });
   const made = !!(leadRes && leadRes.made), on = (known || []).find(c => c && c.id === (match.claimId || match.suggested)) || null;   /* who hears of it: _lib/claimmail.js notice() */
   const tell = show === 'held' || show === 'auto' ? null : { kind: made ? 'claim' : rings || (unsure && isNew()) ? 'unsure' : item.status === 'matched' ? 'reply' : item.status === 'lead' ? 'again' : 'look', item, claim: on, projects, adjuster: !!(snd && snd.kind === 'adjuster'), lead: leadId || '', name: isLead ? s((facts || {}).insured_name || (facts || {}).insured) : '', alerts: made ? leadRes.alerts : null, given: made ? leadRes.given : null };
+  if (tell && prog) { const p = (projects || []).find(x => on && x && s(x.id) === s(on.projectId)) || {}, l = s(on && on.leadId); tell.nophone = !s(facts.insured_phone) && !(facts.phone_ask || []).length; tell.kind = made ? 'claim' : prog.kind === 'cancel' ? 'progcancel' : prog.kind === 'verify' ? (prog.login ? 'progother' : 'progverify') : prog.kind === 'test' ? 'progtest' : prog.kind === 'blank' ? 'progjob' : tell.kind === 'look' ? (prog.kind === 'job' || prog.kind === 'ask' ? 'progjob' : 'progother') : tell.kind; if (prog.kind === 'cancel' && on) { tell.email = s(p.pmEmail); if (l) try { const B = require('./bid-inbox.js')._lib, q = ((await B.kvGet(B.KV)) || []).find(x => x && TJ.crmLead(x.id) === l); tell.email = s(q && q.pmEmail) || tell.email; } catch (e) {} } }   /* patch TPAJOBS */
   return { status: 200, tell, body: { ok: true, id, ask: ask || undefined, claimId: match.claimId, conf: match.conf, files: files.length, read: !!facts.ok, lead: leadRes ? { id: leadId || '', made: !!leadRes.made, duplicate: !!leadRes.duplicate, assignedTo: leadRes.assignedTo || null, why: leadRes.why || '' } : undefined } };
 }
 /* patch INSREVIEW: put a matched e-mail on its claim (gc_kv gc_claims) — read, add (same ids as the CRM), re-read just before writing so a
@@ -364,8 +383,8 @@ async function fileOnClaim(item){   /* patch CLAIMSMAIL: written only when nobod
   const CF = require('./_lib/claimfile.js'); let last = null, first = true;
   const w = await CM.change('gc_kv', 'gc_claims', async (v, cur) => {
     if (v == null && !cur.exists) v = []; if (!Array.isArray(v)) throw new Error('claims unreadable');
-    const r = CF.fileMail(v, item); last = r; if (!r.changed) return undefined;
-    let list = r.list; if (!first) (await CM.pendingItems('filed')).forEach(p => { if (p.item.id !== item.id) list = CF.fileMail(list, p.item).list; }); first = false; return list;
+    const r = CF.fileMail(v, item), j = TJ.join(r.list, item) /* patch TPAJOBS: a program's facts, only into empty fields */; last = r; if (!r.changed && !j.changed) return undefined;
+    let list = j.list; if (!first) (await CM.pendingItems('filed')).forEach(p => { if (p.item.id !== item.id) list = TJ.join(CF.fileMail(list, p.item).list, p.item).list; }); first = false; return list;
   });
   if (!w.ok) return { ok: false, why: w.why };
   /* patch XACTIN: the estimates in it, on the claim at once: the next version and the comparison, or waiting for one look (_lib/claimest.js) */
@@ -390,6 +409,10 @@ exports.handler = async function(event){
   if (event.httpMethod === 'GET' && qs.log) {   /* patch CLAIMSMAIL: every e-mail id received and what happened to it (no names, no text) — admins and the office */
     const who = await require('./bid-inbox.js')._test.staffAuth(event); if (!who.ok) return J(who.code || 401, { error: who.error }); if (!who.admin && !who.office) return J(403, { error: 'Admins and the office only.' });
     try { return J(200, await CM.log(Math.min(60, Math.max(1, parseInt(qs.log, 10) || 7)))); } catch (e) { return J(503, { error: 'Busy — try again.' }); }
+  }
+  if (event.httpMethod === 'GET' && qs.programs) {   /* patch TPAJOBS: the last notice of each program, and the code / link of a "confirm this address" mail: admins only */
+    const who = await require('./bid-inbox.js')._test.staffAuth(event); if (!who.ok) return J(who.code || 401, { ok: false, error: who.error }); if (!who.admin) return J(403, { ok: false, error: 'Admins only.' });
+    try { return J(200, await TJ.status(CM)); } catch (e) { return J(503, { ok: false, error: 'Busy, try again in a minute.' }); }
   }
   if (qs.missing) {   /* patch XACTIN: "In claims@ but not in the CRM", admins only: GET = the list, POST { id } = bring one in (_lib/claimlost.js) */
     const B = require('./bid-inbox.js'), who = await B._test.staffAuth(event); if (!who.ok) return J(who.code || 401, { ok: false, error: who.error }); if (!who.admin) return J(403, { ok: false, error: 'Admins only.' });

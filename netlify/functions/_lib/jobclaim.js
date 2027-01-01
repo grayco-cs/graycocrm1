@@ -36,4 +36,4 @@ function list(projects, leads, claims){
   });
   return out;
 }
-module.exports = { list, make };
+module.exports = { list, make, openJob, cause, progOf };

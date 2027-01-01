@@ -667,7 +667,9 @@ function claimWords(data, pid, keepCarrier){
   const out = [];
   arr(data && data.gc_claims).forEach(function(c){
     if (!c || s(c.projectId) !== s(pid)) return;
-    [keepCarrier ? '' : c.carrier, c.adjuster && c.adjuster.company, c.deskAdjuster && c.deskAdjuster.company, /^none/i.test(s(c.program)) ? '' : c.program].forEach(function(v){ v = s(v); if (v.length >= 3) out.push(v); });
+    [keepCarrier ? '' : c.carrier, c.adjuster && c.adjuster.company, c.deskAdjuster && c.deskAdjuster.company, /^none/i.test(s(c.program)) ? '' : c.program]
+      .concat(c.progNotice ? [c.progNotice.from].concat(arr(c.progNotice.notices).map(function(n){ return n && n.from; })) : [])   /* the program or system the job came through */
+      .forEach(function(v){ v = s(v); if (v.length >= 3 && out.indexOf(v) < 0) out.push(v); });
   });
   return out;
 }

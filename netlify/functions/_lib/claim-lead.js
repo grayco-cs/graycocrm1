@@ -168,27 +168,30 @@ async function newClaimLead(env, inp){
   const H = mail.headers || {};
   /* patch LEADMAIL: claims@ is our own Google Group — it adds List-Unsubscribe / Precedence: list to every message; that is not bulk mail */
   const ownGroup = /\.grayco-cs\.com/i.test(s(H['list-id'])) || /@grayco-cs\.com/i.test(s(H['list-unsubscribe']));
-  if (!ownGroup && (H['list-unsubscribe'] || /^(bulk|list|junk)$/i.test(s(H.precedence)))) return { made: false, why: 'bulk / list mail' };
-  const why = existingJob(mail, facts, match, inp.claims, inp.projects);
+  const PG = inp.program || null;   /* patch TPAJOBS: a proven notice of a TPA program (tpajobs.js looked for a claim or job of ours already): it is a new job also without a name or a phone */
+  if (!PG && !ownGroup && (H['list-unsubscribe'] || /^(bulk|list|junk)$/i.test(s(H.precedence)))) return { made: false, why: 'bulk / list mail' };
+  const why = PG ? '' : existingJob(mail, facts, match, inp.claims, inp.projects);
   if (why) return { made: false, why: 'existing claim — ' + why };
-  const nw = looksNew(mail, facts);
+  const nw = PG ? { yes: true, kind: 'new_assignment', why: 'a new job from ' + PG.name } : looksNew(mail, facts);
   if (!nw.yes) return { made: false, why: nw.why };
   const c = insuredFacts(mail, facts), loc = splitAddress(c.address);
-  if (!c.name && !c.phone && !c.phoneAsk.length && !c.address && !c.email) return { made: false, why: 'new claim, but no insured name, phone or address could be read' };
+  if (!PG && !c.name && !c.phone && !c.phoneAsk.length && !c.address && !c.email) return { made: false, why: 'new claim, but no insured name, phone or address could be read' };
   const L = env.L, WI = env.WI;
   const items = arr(await L.kvGet(L.KV));
-  const dup = findDup(items, { claimNumber: c.claimNumber, phone: c.phone, address: loc.address });
+  const other = PG ? x => !x || !!x.deleted || /^(dismissed|closed|lost|won|converted|archived)$/i.test(s(x.status)) || require('./tpajobs.js').apart(c, x) : null;   /* another job: another claim number, house or apartment */
+  const dup = findDup(PG ? items.filter(x => !other(x)) : items, { claimNumber: c.claimNumber, phone: c.phone, address: loc.address });
   const at = new Date().toISOString();
   const emailRow = { id: s(mail.id), from: mail.from.email, fromName: mail.from.name, subject: mail.subject, date: mail.date || at, snippet: s(mail.text).slice(0, 1200), claimInboxId: inp.inboxId };
   if (dup) {
     /* put this e-mail on the lead we already have (only a lead made from claims@ e-mail) */
     try { await L.kvCas(L.KV, v => { const list = arr(v); const x = list.find(y => y && y.id === dup.id); if (!x || /^claims/.test(s(x.origin)) === false || arr(x.emails).some(e => e && e.id && e.id === emailRow.id)) return undefined; x.emails = arr(x.emails).concat([emailRow]).slice(-40); x.emailIds = arr(x.emailIds).concat(emailRow.id ? [emailRow.id] : []).slice(-60); return list; }); } catch (e) {}
-    return { made: false, duplicate: true, id: dup.id, why: 'already a lead (same ' + dup.by + ')' };
+    const was = items.find(y => y && y.id === dup.id) || {};
+    return { made: false, duplicate: true, id: dup.id, why: 'already a lead (same ' + dup.by + ')', pm: s(was.pm), companyId: s(was.companyId) };
   }
   const settings = await L.kvGet(L.KV_SET), team = await env.kv('gc_team_settings'), users = await env.kv('users'), staff = env.staff ? await env.staff() : [];
   const mine = await straightTo((settings || {}).claimsTo), who = mine || assigneeFor(settings, team, users, staff);
   const files = arr(inp.files).filter(f => f && f.ref).map(f => ({ ref: f.ref, name: f.name, type: f.type, size: f.size, hash: s(f.ref).replace(/^.*\//, '').replace(/\.[^.]+$/, ''), kind: f.kind || 'claim-doc', at }));
-  const sid = 'claims@|' + (alnum(c.claimNumber).length >= 5 ? 'cn:' + alnum(c.claimNumber) : phone10(c.phone).length === 10 ? 'ph:' + phone10(c.phone) : street(loc.address).length >= 8 ? 'ad:' + street(loc.address) : 'mail:' + s(mail.id || mail.subject + mail.date));
+  const sid = 'claims@|' + (alnum(c.claimNumber).length >= 5 ? 'cn:' + alnum(c.claimNumber) : phone10(c.phone).length === 10 ? 'ph:' + phone10(c.phone) + (PG ? '|' + alnum(c.address) : '') : street(loc.address).length >= 8 ? 'ad:' + (PG ? alnum(c.address) : street(loc.address)) : PG && alnum(PG.xaId || PG.ref).length >= 4 ? 'pr:' + alnum(PG.xaId || PG.ref) : 'mail:' + s(mail.id || mail.subject + mail.date));
   const notes = ['Insurance claim — new ' + (nw.kind || 'assignment').replace(/_/g, ' ') + ' from claims@grayco-cs.com, ' + at.slice(0, 16).replace('T', ' ') + ' UTC (' + nw.why + ').'];
   if (c.claimNumber) notes.push('Claim #: ' + c.claimNumber);
   if (c.carrier) notes.push('Carrier: ' + c.carrier);
@@ -199,10 +202,11 @@ async function newClaimLead(env, inp){
   if (c.phoneAsk.length) notes.push('Which number is the customer’s? ' + c.phoneAsk.map(x => x.v + (x.hint ? ' (' + x.hint + ')' : '')).join(', '));
   CW.notes(facts, c.phoneAsk.map(x => x.v).concat([c.phone, c.email, facts.adjuster_phone, facts.adjuster_email, facts.desk_adjuster_phone, facts.desk_adjuster_email, mail.from.email])).forEach(x => notes.push(x));   /* patch CLAIMPHONE */
   notes.push('From: ' + (mail.from.name ? mail.from.name + ' ' : '') + '<' + mail.from.email + '> — "' + clip(mail.subject, 120) + '"');
+  if (PG) { if (PG.ref) notes.push(PG.name + ' job number: ' + PG.ref); if (PG.xaId) notes.push('XactAnalysis number: ' + PG.xaId); if (arr(PG.work).length) notes.push('Kind of work: ' + PG.work.join(', ')); if (PG.emergency != null) notes.push('Emergency: ' + (PG.emergency ? 'yes' : 'no')); if (arr(PG.missing).length) notes.push('Not in the notice: ' + PG.missing.join(', ') + '. Open it in ' + PG.name + ' and fill in ' + (PG.missing.indexOf('phone') >= 0 ? 'the phone' : 'what is missing') + '.'); }
   if (files.length) notes.push(files.length + ' attachment' + (files.length > 1 ? 's' : '') + ' kept on the lead.');
   notes.push(mine ? mine.note + '.' : who.email ? 'Suggested: ' + who.name + ' (' + who.why + ') — an Owner assigns it.' : NO_CLAIM_SET + ' — until then an admin assigns this lead.');
   const f = { type: 'storm', name: c.name, email: c.email, phone: c.phone, address: loc.address, city: loc.city, state: loc.state, zip: loc.zip,
-    message: clip(s(facts.summary) || s(mail.text), 600), service: c.lossType, carrier: c.carrier || c.tpa, claimNumber: c.claimNumber, damageDate: c.dateOfLoss, claimFiled: 'Yes', company: '' };
+    message: clip(s(facts.summary) || s(mail.text), 600), service: c.lossType, carrier: c.carrier || (PG ? '' : c.tpa), claimNumber: c.claimNumber, damageDate: c.dateOfLoss, claimFiled: 'Yes', company: '' };
   const where = s(loc.address).split(',')[0] || loc.city;
   const patch = { origin: 'claims', sourceKind: 'claims-email', websiteLead: false, websiteForm: '', type: 'insurance', isInsurance: true,
     claimNumber: c.claimNumber, carrier: c.carrier, tpa: c.tpa, lossType: c.lossType, dateOfLoss: c.dateOfLoss,
@@ -213,10 +217,10 @@ async function newClaimLead(env, inp){
   else if (who.email) Object.assign(patch, { hold: require('./leadsadm.js').suggestion({ field: 'pm', name: who.name, email: who.email, label: 'Insurance claims', k: 'insurance' }, Date.now(), s(who.why) || 'claims@ e-mail'), leadRole: 'insurance' });   /* LEADSADM (owner 12/9): suggested, an Owner assigns */
   const r = await WI.fileLead(f, { sid, source: 'Claims e-mail (claims@)', how: 'from an e-mail to claims@grayco-cs.com', formLabel: 'Insurance claim', notes: notes.slice(1).concat([]),
     title: ['Insurance claim', c.name, where, c.claimNumber ? '#' + c.claimNumber : ''].filter(Boolean).join(' — '), patch,
-    leadExtra: { unassigned: !mine, claimNumber: c.claimNumber, carrier: c.carrier, tpa: c.tpa, lossType: c.lossType, dateOfLoss: c.dateOfLoss, insurance: 'yes', claimInboxId: inp.inboxId, claimsAssignee: who.source, needsPm: !who.email ? NO_CLAIM_SET : '', phoneAsk: c.phoneAsk.length ? c.phoneAsk : undefined }, customer: null });
+    leadExtra: { unassigned: !mine, claimNumber: c.claimNumber, carrier: c.carrier, tpa: c.tpa, lossType: c.lossType, dateOfLoss: c.dateOfLoss, insurance: 'yes', claimInboxId: inp.inboxId, claimsAssignee: who.source, needsPm: !who.email ? NO_CLAIM_SET : '', fromProgram: PG ? PG.name : undefined, phoneAsk: c.phoneAsk.length ? c.phoneAsk : undefined }, customer: null, screened: PG ? true : undefined, apart: other || undefined });
   let alerts = null;
   /* an emergency starts the same texts, pages and calls as before, whoever has the lead (patch CLAIMSTRAIGHT); only the ordinary "new lead" is the app notice alone */
   if (r.action === 'added' && s(process.env.CLAIM_LEAD_ALERTS) !== '0' && !(inp && inp.quiet)) { try { alerts = await (mine ? WI.alertLead(Object.assign({}, r.rec, { pm: '', pmEmail: '', assignedBy: '', assignedAt: '', pmAssign: undefined }), { onlyUrgent: true }) : WI.alertLead(r.rec)); } catch (e) { alerts = { error: s(e && e.message) }; } }
-  return { made: r.action === 'added', id: r.id, action: r.action, assignedTo: who.email ? { name: who.name, email: who.email, source: who.source, now: !!mine } : null, warning: who.email ? '' : NO_CLAIM_SET, alerts, given: mine && r.action === 'added' ? { email: mine.email, label: mine.label, picks: !!mine.picks } : null };
+  return { made: r.action === 'added', id: r.id, action: r.action, assignedTo: who.email ? { name: who.name, email: who.email, source: who.source, now: !!mine } : null, warning: who.email ? '' : NO_CLAIM_SET, alerts, pm: s((r.rec || {}).pm), companyId: s((r.rec || {}).companyId), given: mine && r.action === 'added' ? { email: mine.email, label: mine.label, picks: !!mine.picks } : null };
 }
 module.exports = { looksNew, insuredFacts, splitAddress, existingJob, assigneeFor, straightTo, findDup, newClaimLead, people, titleCandidates, NO_CLAIM_SET, KINDS };
