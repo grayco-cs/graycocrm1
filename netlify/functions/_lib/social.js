@@ -177,21 +177,24 @@ async function publish(post){
 }
 
 /* results once the APIs return them: likes, comments, reach, clicks (whatever each network gives) */
+function BT(){ return require('./besttime.js'); }
+let fbSet = 0;   /* the first set of metrics Facebook takes */
 async function insights(results){
   const out = {};
   const tok = env('META_PAGE_TOKEN');
   try {
     if (results.facebook && results.facebook.ok && results.facebook.id && tok) {
-      const r = await jfetch(GRAPH + '/' + encodeURIComponent(results.facebook.id) + '?fields=likes.summary(true),comments.summary(true),shares,insights.metric(post_impressions_unique,post_clicks)&access_token=' + encodeURIComponent(tok), { method: 'GET' });
-      if (r.ok) {
-        const ins = {}; ((r.j.insights && r.j.insights.data) || []).forEach(function(m){ ins[m.name] = m.values && m.values[0] && m.values[0].value; });
+      /* patch BESTTIME: the metrics that still exist (post_media_view since Nov 2025), else the older ones, else likes and comments alone */
+      let r = null; for (let i = fbSet; i < BT().FB_SETS.length; i++) { const ms = BT().FB_SETS[i]; r = await jfetch(GRAPH + '/' + encodeURIComponent(results.facebook.id) + '?fields=likes.summary(true),comments.summary(true),shares' + (ms.length ? ',insights.metric(' + ms.join(',') + ')' : ''), { method: 'GET', headers: { Authorization: 'Bearer ' + tok } }); const k = BT().kind(r); if (k === 'metric') { fbSet = Math.min(i + 1, 3); continue; } if (k === 'perm' && i < 3) { i = 2; continue; } break; }
+      if (r && r.ok) {
+        const ins = BT().vals(r.j), see = ins.post_media_view != null ? ins.post_media_view : ins.post_impressions, who = ins.post_total_media_view_unique != null ? ins.post_total_media_view_unique : ins.post_impressions_unique;
         out.facebook = { likes: (r.j.likes && r.j.likes.summary && r.j.likes.summary.total_count) || 0, comments: (r.j.comments && r.j.comments.summary && r.j.comments.summary.total_count) || 0,
-          shares: (r.j.shares && r.j.shares.count) || 0, reach: ins.post_impressions_unique || 0, clicks: ins.post_clicks || 0 };
+          shares: (r.j.shares && r.j.shares.count) || 0, views: see || 0, reach: who || 0, clicks: ins.post_clicks || 0 };
       }
     }
     if (results.instagram && results.instagram.ok && results.instagram.id && tok) {
-      const r = await jfetch(GRAPH + '/' + encodeURIComponent(results.instagram.id) + '?fields=like_count,comments_count,insights.metric(reach)&access_token=' + encodeURIComponent(tok), { method: 'GET' });
-      if (r.ok) { const reach = (((r.j.insights && r.j.insights.data) || [])[0] || {}).values; out.instagram = { likes: r.j.like_count || 0, comments: r.j.comments_count || 0, reach: (reach && reach[0] && reach[0].value) || 0 }; }
+      let r = null; for (const ms of [['views', 'reach'], ['reach'], []]) { r = await jfetch(GRAPH + '/' + encodeURIComponent(results.instagram.id) + '?fields=like_count,comments_count' + (ms.length ? ',insights.metric(' + ms.join(',') + ')' : ''), { method: 'GET', headers: { Authorization: 'Bearer ' + tok } }); if (!/^(metric|perm)$/.test(BT().kind(r))) break; }
+      if (r && r.ok) { const ins = BT().vals(r.j); out.instagram = { likes: r.j.like_count || 0, comments: r.j.comments_count || 0, views: ins.views || 0, reach: ins.reach || 0 }; }
     }
     const ayrId = ['facebook', 'instagram', 'gbp'].map(function(n){ return results[n] && results[n].ayrId; }).filter(Boolean)[0];
     if (ayrId && env('AYRSHARE_API_KEY')) {
@@ -202,4 +205,4 @@ async function insights(results){
   return out;
 }
 
-module.exports = { status: status, publish: publish, insights: insights, gbpReviews: gbpReviews, gbpReply: gbpReply, _reset: function(){ gTok = null; }, _sleep: function(f){ sleepFn = f; } };
+module.exports = { status: status, publish: publish, insights: insights, gbpReviews: gbpReviews, gbpReply: gbpReply, googleToken: googleToken /* patch BESTTIME: server only */, _reset: function(){ gTok = null; fbSet = 0; }, _sleep: function(f){ sleepFn = f; } };

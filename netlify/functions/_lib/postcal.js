@@ -5,8 +5,8 @@
    * An admin's or the office's drop IS the approval: the post becomes "approved" with that person's name, and the existing 15-minute job
      (_lib/mkt.js runDue) posts it at its time, once, in data-entry mode too (a person approved it).
    * The Marketing Manager's drop goes on ✅ Approvals as before and posts only after a yes. So does any change he makes to an approved post.
-   * The time: for each network the best hour of that weekday — from our own posts' likes / comments / clicks when there are enough, else from
-     when people contact us (_lib/mkttrends.js bestPostTimes), else the usual best time below. The person can type another one.
+   * The time: for each network the best hour of that weekday, from the one rule in _lib/besttime.js (patch BESTTIME): our own posts' views when
+     there are enough, else when our Instagram followers are online, else the usual best time below. The person can type another one.
      Two posts are never closer than 3 hours: an automatic time moves to the nearest open one; a typed one is refused with the nearest open time.
    * Every drop, move and take-off can be undone by the person who made it, for 30 minutes.
    * Called by mkt.js ops cal_view / cal_drop / cal_off / cal_undo / cal_edit / cal_pics. Nothing here posts anything.
@@ -20,14 +20,8 @@
      https://socialk.it/en/best-time-to-post/google-business · https://recurpost.com/schedule-google-business-profile-posts/best-time-to-post-on-google-business-profile/ */
 'use strict';
 const C = require('./mkt-content.js'), SC = require('./soc-content.js'), DP = require('./dailypost.js');
-/*            Sun   Mon   Tue   Wed   Thu   Fri   Sat   (hours, Central) */
-const USUAL = {
-  facebook:  [12,   12,   12,   12,   12,   11,   10],
-  instagram: [12,   14,   13,   13,   12,   12,   11],
-  gbp:       [10,    9,    9,    9,    9,    9,   10]
-};
-const FIRST = 7 * 60, LASTM = 20 * 60, GAP = 3 * 36e5, STEP = 15, UNDO_MS = 30 * 60e3;
-const MIN_POSTS = 12, MIN_HOUR = 3;   /* "enough" of our own: 12 posts with numbers on that network, and two hours with 3 or more posts each */
+const B = require('./besttime.js'), USUAL = B.USUAL;   /* patch BESTTIME: the hours themselves are kept there */
+const FIRST = 7 * 60, LASTM = 18 * 60 + 45, GAP = 3 * 36e5, STEP = 15, UNDO_MS = 30 * 60e3;
 const NETL = { facebook: 'Facebook', instagram: 'Instagram', gbp: 'Google' };
 const LIVE = /^(waiting|approved|paused|posting|posted)$/;
 function s(v){ return v == null ? '' : String(v).trim(); }
@@ -57,53 +51,38 @@ function timesOf(p){
 function netAt(p){ const n = p && p.netAt; if (!n || typeof n !== 'object' || !Object.keys(n).length || !s(p.scheduleAt)) return null; const lo = Math.min.apply(null, Object.keys(n).map(function(k){ return ms(n[k]); })); return lo === ms(p.scheduleAt) ? n : null; }
 function busyTimes(posts, exceptId){ let out = []; arr(posts).forEach(function(p){ if (p && s(p.id) !== exceptId && LIVE.test(s(p.status))) out = out.concat(timesOf(p)); }); return out; }
 
-/* ── the best hour ── */
-function score(x){ return (+x.likes || 0) + 2 * (+x.comments || 0) + 3 * (+x.shares || 0) + 2 * (+x.clicks || 0) + (+x.reach || 0) / 50; }
-/* our own numbers: { facebook: { wk: { h, n }, we: { h, n } }, … } — only what there is enough of */
-function ownBest(posts){
-  const by = {};
-  arr(posts).forEach(function(p){ if (!p || s(p.status) !== 'posted' || !p.insights) return; const r = p.results || {};
-    Object.keys(r).forEach(function(n){ const i = p.insights[n], t = r[n] && r[n].ok ? ms(r[n].at) || ms(p.postedAt) : 0; if (!i || !t) return; const q = C.ctParts(t), wd = new Date(Date.UTC(q.y, q.mo - 1, q.d)).getUTCDay(); (by[n] = by[n] || []).push({ h: q.h, we: wd === 0 || wd === 6, v: score(i) }); }); });
-  const out = {}, best = function(l){ if (l.length < MIN_POSTS) return null; const g = {}; l.forEach(function(x){ (g[x.h] = g[x.h] || []).push(x.v); });
-    const c = Object.keys(g).filter(function(h){ return g[h].length >= MIN_HOUR; }).map(function(h){ return { h: +h, n: l.length, v: g[h].reduce(function(a, b){ return a + b; }, 0) / g[h].length }; }); if (c.length < 2) return null; c.sort(function(a, b){ return b.v - a.v || a.h - b.h; }); return c[0].v > 0 ? c[0] : null; };
-  Object.keys(by).forEach(function(n){ out[n] = { wk: best(by[n].filter(function(x){ return !x.we; })), we: best(by[n].filter(function(x){ return x.we; })), all: best(by[n]) }; });
-  return out;
-}
-/* → { h, why } why: own | leads | usual */
-function bestHour(net, day, own, trend){
-  const wd = weekday(day), o = own[net] || {}, b = (wd === 0 || wd === 6 ? o.we : o.wk) || o.all;
-  if (b) return { h: b.h, why: 'own' };
-  if (trend && trend.on !== false && trend.days && trend.days[wd] != null) return { h: +trend.days[wd], why: 'leads' };
-  return { h: (USUAL[net] || USUAL.facebook)[wd], why: 'usual' };
-}
+/* ── the best hour: _lib/besttime.js (patch BESTTIME) ── */
+function ownBest(posts){ return B.fromPosts(posts, nowFn()); }
+/* → { h, why: own | online | usual, t: the words } */
+function bestHour(net, day, best, trend){ const p = B.pick([net], weekday(day), best, trend); return { h: p.h, why: p.why, t: p.t }; }
 /* the free minute of the day nearest to the wish (3 hours from every other post, still ahead) — null: none left */
 function openNear(day, wish, busy, now){
   let best = null;
   for (let m = FIRST; m <= LASTM; m += STEP) { const t = at(day, m); if (t < now + 5 * 60e3) continue; if (busy.some(function(b){ return Math.abs(b - t) < GAP; })) continue; if (best == null || Math.abs(m - wish) < Math.abs(best - wish)) best = m; }
   return best;
 }
-/* → { ok, scheduleAt, netAt, whyAt } or { ok: false, error, open } */
+/* → { ok, scheduleAt, netAt, whyAt, timeWhy } or { ok: false, error, open } */
 function slot(o){
-  const day = s(o.day), now = o.now, busy = busyTimes(o.posts, s(o.id)), nets = arr(o.networks).length ? arr(o.networks) : ['facebook'], own = ownBest(o.posts), n = {}, why = {};
+  const day = s(o.day), now = o.now, busy = busyTimes(o.posts, s(o.id)), nets = arr(o.networks).length ? arr(o.networks) : ['facebook'], own = o.best || ownBest(o.posts), n = {}, why = {}, say = {};
   if (s(o.time)) {
     const q = /^(\d{1,2}):(\d\d)$/.exec(s(o.time)); if (!q || +q[1] > 23 || +q[2] > 59) return { ok: false, error: 'That time does not look right.' };
     const m = +q[1] * 60 + +q[2], t = at(day, m); if (t < now) return { ok: false, error: 'That time has already passed.' };
     const near = busy.filter(function(b){ return Math.abs(b - t) < GAP; }).sort(function(a, b){ return Math.abs(a - t) - Math.abs(b - t); })[0];
     if (near) { const op = openNear(day, m, busy, now); return { ok: false, error: 'Another post goes out at ' + clock(near) + ', and posts stay 3 hours apart.' + (op != null ? ' ' + clock(at(day, op)) + ' is open.' : ' That day is full.'), open: op == null ? '' : ('0' + Math.floor(op / 60)).slice(-2) + ':' + ('0' + op % 60).slice(-2) }; }
-    nets.forEach(function(k){ n[k] = iso(t); why[k] = 'typed'; }); return { ok: true, scheduleAt: iso(t), netAt: n, whyAt: why };
+    nets.forEach(function(k){ n[k] = iso(t); why[k] = 'typed'; }); return { ok: true, scheduleAt: iso(t), netAt: n, whyAt: why, timeWhy: null };
   }
   let lo = 0;
   for (const k of nets) {
     const b = bestHour(k, day, own, o.trend), m = openNear(day, b.h * 60, busy, now);
     if (m == null) return { ok: false, full: true, error: day === DP.dayOf(now) ? 'No open time left today. Pick another day.' : 'That day is full: posts stay 3 hours apart. Pick another day.' };
-    const t = at(day, m); n[k] = iso(t); why[k] = m === b.h * 60 ? b.why : 'moved'; if (!lo || t < lo) lo = t;
+    const t = at(day, m); n[k] = iso(t); why[k] = m === b.h * 60 ? b.why : 'moved'; say[k] = m === b.h * 60 ? b.t : 'nearest open time, 3 hours from the next post'; if (!lo || t < lo) lo = t;
   }
-  return { ok: true, scheduleAt: iso(lo), netAt: n, whyAt: why };
+  return { ok: true, scheduleAt: iso(lo), netAt: n, whyAt: why, timeWhy: { at: iso(lo), by: say } };   /* patch BESTTIME: where each time comes from, in words */
 }
-const WHY = { own: 'when our posts did best', leads: 'when people contact us most', usual: 'usual best time until we have our own numbers', typed: 'the time you picked', moved: 'nearest open time, 3 hours from the next post' };
+const WHY = { own: 'when our posts did best', online: 'when our followers are online', leads: 'when people contact us most', usual: 'usual best time until we have our own numbers', typed: 'the time you picked', moved: 'nearest open time, 3 hours from the next post' };
 
 /* ── undo ── */
-const KEEP = ['status', 'scheduleAt', 'netAt', 'whyAt', 'approvedBy', 'approvedEmail', 'approvedAt', 'apprId', 'cal', 'needsManual', 'lastError', 'reason'];
+const KEEP = ['status', 'scheduleAt', 'netAt', 'whyAt', 'timeWhy', 'approvedBy', 'approvedEmail', 'approvedAt', 'apprId', 'cal', 'needsManual', 'lastError', 'reason'];
 function content(p){ return JSON.stringify([s(p.caption), s(p.photoRef), arr(p.photoRefs), s(p.videoRef), arr(p.networks), p.versions || null]); }
 function snap(p, who, now){ const x = {}; KEEP.forEach(function(k){ x[k] = p[k] === undefined ? null : p[k]; }); return { at: iso(now), by: low(who.email), was: x, sig: require('crypto').createHash('sha256').update(content(p)).digest('hex').slice(0, 20) }; }
 
@@ -149,9 +128,9 @@ async function drop(b, who, role, o){
   const w = await m.update(function(d){
     const r = m._get(d, 'posts', id); sl = null; stop = null; if (!r || /^(posted|posting)$/.test(s(r.status))) { stop = bad('This one has already been posted.'); return null; }
     if (content(r) !== content(p)) { stop = bad('Someone just changed this post. Look at it again first.', { again: true }); return null; }
-    sl = keep ? { ok: true, scheduleAt: r.scheduleAt, netAt: netAt(r), whyAt: r.whyAt } : slot({ id: id, day: day, time: b.time, networks: r.networks, posts: m._recs(d, 'posts'), trend: trend, now: now });
+    sl = keep ? { ok: true, scheduleAt: r.scheduleAt, netAt: netAt(r), whyAt: r.whyAt, timeWhy: r.timeWhy } : slot({ id: id, day: day, time: b.time, networks: r.networks, posts: m._recs(d, 'posts'), best: B.tableOf(d, now), trend: trend, now: now });
     if (!sl.ok) { stop = bad(sl.error, { open: sl.open || '', full: !!sl.full }); return null; }
-    r.calPrev = snap(r, who, now); clean(r); r.cal = true; r.scheduleAt = sl.scheduleAt; r.netAt = sl.netAt; r.whyAt = sl.whyAt; r.droppedBy = s(who.name) || low(who.email);
+    r.calPrev = snap(r, who, now); clean(r); r.cal = true; r.scheduleAt = sl.scheduleAt; r.netAt = sl.netAt; r.whyAt = sl.whyAt; r.timeWhy = sl.timeWhy || null; r.droppedBy = s(who.name) || low(who.email);
     if (okd(role)) stamp(r, who, now); else { r.status = 'draft'; r.approvedBy = ''; r.approvedEmail = ''; r.approvedAt = ''; }
     return [['posts', id]];
   });
@@ -168,7 +147,7 @@ async function off(b, who, role){
     if (!movable(r)) { stop = bad(r.holiday ? 'A holiday post stays on its day.' : 'This post belongs to a plan, so take it out there.'); return null; }
     if (!/^(waiting|approved|paused|failed|rejected|draft)$/.test(s(r.status)) || (r.results && Object.keys(r.results).some(function(n){ return r.results[n] && r.results[n].ok; }))) { stop = bad('This one has already been posted.'); return null; }
     if (s(r.status) === 'waiting') card = s(r.apprId);
-    r.calPrev = snap(r, who, now); clean(r); r.status = 'draft'; r.scheduleAt = ''; r.netAt = null; r.whyAt = null; r.approvedBy = ''; r.approvedEmail = ''; r.approvedAt = ''; r.apprId = ''; if (r.daily && s(r.forDay) < DP.dayOf(now)) r.touched = true; return [['posts', id]]; });
+    r.calPrev = snap(r, who, now); clean(r); r.status = 'draft'; r.scheduleAt = ''; r.netAt = null; r.whyAt = null; r.timeWhy = null; r.approvedBy = ''; r.approvedEmail = ''; r.approvedAt = ''; r.apprId = ''; if (r.daily && s(r.forDay) < DP.dayOf(now)) r.touched = true; return [['posts', id]]; });
   if (stop) return stop; if (!w.ok) return R(503, { ok: false, error: 'Busy. Try again in a moment.' });
   if (card) await closeCard(card, 'expired', who, 'Taken off the post calendar.');
   return done(id, { off: true });
@@ -246,7 +225,7 @@ function nowOk(r, posts, now){ const h = C.ctParts(now).h; return h >= 7 && h < 
 /* a post approved on ✅ Approvals after its time (or its day) went by gets the next good time — never at midnight, never on top of another post */
 function late(d, r, now){
   if (!r.cal || !ms(r.scheduleAt) || ms(r.scheduleAt) > now) return false;
-  for (let i = 0; i < 14; i++) { const x = slot({ id: r.id, day: DP.addDays(DP.dayOf(now), i), networks: r.networks, posts: M()._recs(d, 'posts'), trend: M()._cfg(d).trendTimes, now: now }); if (x.ok) { r.scheduleAt = x.scheduleAt; r.netAt = x.netAt; r.whyAt = x.whyAt; return true; } }
+  for (let i = 0; i < 14; i++) { const x = slot({ id: r.id, day: DP.addDays(DP.dayOf(now), i), networks: r.networks, posts: M()._recs(d, 'posts'), best: B.tableOf(d, now), trend: M()._cfg(d).trendTimes, now: now }); if (x.ok) { r.scheduleAt = x.scheduleAt; r.netAt = x.netAt; r.whyAt = x.whyAt; r.timeWhy = x.timeWhy; return true; } }
   return false;
 }
 /* patch POSTCARDS: the next open time for a post whose day has passed: the same rule (by day, 3 hours from every other post), from today on, never on

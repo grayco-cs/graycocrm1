@@ -223,12 +223,12 @@ function mondayOf(nowMs, which){
 function isHoliday(ms){ const H = require('./holpost.js'), d = new Date(ms).toISOString().slice(0, 10), y = +d.slice(0, 4); return H.LIST.some(function(h){ return h[2](y) === d && !H.SKIP['hol_' + y + '_' + h[0]]; }); }
 function offsFor(base){ const got = []; [[0, 1], [2, 3, 1], [4, 3, 5]].forEach(function(l){ const x = l.find(function(o){ return got.indexOf(o) < 0 && !isHoliday(base + o * 864e5); }); got.push(x == null ? l[0] : x); }); return got; }
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-function slotsFor(monday, cfg){
-  const tt = cfg && cfg.trendTimes, useT = !!(tt && tt.on !== false && tt.soc && Object.keys(tt.soc).length);   /* patch MKTTRENDS: the best hours from 📈 Trends (a day with too little data keeps its own time) */
-  const t = Object.assign({}, (cfg && cfg.socTimes) || {}, useT ? tt.soc : {}), base = Date.parse(monday + 'T12:00:00Z');
-  const offs = offsFor(base), out = offs.map(function(off, i){ const d = new Date(base + off * 864e5), hm = s(t[['mon', 'wed', 'fri'][i]] || '11:00').split(':');
-    return new Date(C.ctToMs(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), +hm[0] || 11, +hm[1] || 0)).toISOString(); });
-  out.trend = useT; out.days = offs.map(function(o){ return WD[o]; }); return out;
+/* patch BESTTIME: the hour of each day is the one rule's (besttime.js); a time a person saved for the week plan stays while we have no numbers of our own */
+function slotsFor(monday, cfg, best, nets){
+  const BT = require('./besttime.js'), t = (cfg && cfg.socTimes) || {}, why = []; let own = false; const base = Date.parse(monday + 'T12:00:00Z');
+  const offs = offsFor(base), out = offs.map(function(off, i){ const d = new Date(base + off * 864e5), p = BT.pick(nets, d.getUTCDay(), best, cfg && cfg.trendTimes), mine = s(t[['mon', 'wed', 'fri'][i]]), use = p.why === 'usual' && mine, hm = use ? mine.split(':') : [p.h, 0];
+    const at = new Date(C.ctToMs(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), +hm[0] || 12, +hm[1] || 0)).toISOString(); why.push(use ? null : BT.stamp(at, p)); if (p.why !== 'usual') own = true; return at; });
+  out.trend = own; out.why = why; out.days = offs.map(function(o){ return WD[o]; }); return out;
 }
 function cityName(slug){ return s(slug).split('-').map(function(w){ return w.charAt(0).toUpperCase() + w.slice(1); }).join(' '); }
 /* everything the planner can use this week */
@@ -318,17 +318,17 @@ async function planWeek(o){
   /* patch MKTCONNECT: a new 5-star review → its thank-you is one of the three posts (never a card of its own) */
   const A = M().autoCfg(doc);
   if (!o.mix && A.reviewThanks && mix.length && !mix.some(function(m){ return m.type === 'testimonial'; })) { const sv = Object.keys(cands).find(function(k){ return cands[k].testimonial.some(function(x){ return x.r; }); }); if (sv) mix[mix.length - 1] = Object.assign({}, mix[mix.length - 1], { service: sv, type: 'testimonial' }); }
-  const slots = slotsFor(monday, cfg);
   let nets = arr(cfg.socNetworks).length ? arr(cfg.socNetworks).filter(function(n){ return SC.PLAT_IDS.indexOf(n) >= 0; }) : SC.PLAT_IDS.slice();
   const pick = arr((cfg.autopilot || {}).networks); if (!arr(cfg.socNetworks).length && pick.length) nets = nets.filter(function(n){ return pick.indexOf(n) >= 0 || /^(tiktok|linkedin)$/.test(n); });   /* the places ticked in Marketing → Auto marketing */
   if (!A.gbpWeekly && !arr(cfg.socNetworks).length) nets = nets.filter(function(n){ return n !== 'gbp'; });
   if (!arr(cfg.socNetworks).length) { let st = {}; try { st = await status(); } catch (e) {} nets = nets.filter(function(n){ return !/^(tiktok|linkedin)$/.test(n) || st[n]; }); }   /* TikTok / LinkedIn only once connected: no copy-and-paste to-do for them */
+  const slots = slotsFor(monday, cfg, require('./besttime.js').tableOf(doc, nowMs), nets);
   const ctx = { nowMs: nowMs, week: monday, wn: wn, subs: subs, i: 0 }, posts = [];
   for (let i = 0; i < mix.length; i++) {
     ctx.i = i;
     const x = ideaFor(mix[i], cands, doc, inp, ctx), a = await adapt(x.idea, x.rules);
     posts.push(Object.assign({ id: M()._rid('post'), kind: 'soc', socWeek: monday, socDay: slots.days[i], networks: nets.slice(), versions: a.versions, ai: a.ai,
-      caption: SC.captionFor('facebook', a.versions.facebook), names: x.rules.names, nameOk: x.rules.nameOk, scheduleAt: slots[i], status: 'draft', autopilot: true, trendTimed: !!slots.trend /*MKTTRENDS*/, createdAt: nowIso() }, x.rec));
+      caption: SC.captionFor('facebook', a.versions.facebook), names: x.rules.names, nameOk: x.rules.nameOk, scheduleAt: slots[i], timeWhy: slots.why[i], status: 'draft', autopilot: true, trendTimed: !!slots.trend /*MKTTRENDS*/, createdAt: nowIso() }, x.rec));
   }
   const week = { id: monday, week: monday, postIds: posts.map(function(p){ return p.id; }), types: mix.map(function(m){ return m.type; }), services: mix.map(function(m){ return m.service; }), status: 'draft', createdAt: nowIso(), by: o.by || 'Autopilot' };
   const w = await M().update(function(d){

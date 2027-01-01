@@ -221,15 +221,14 @@ function draftMonth(month, pool, ctx){
       if (!photos.length) o.kind = 'tip';
       opts.push(o);
     }
-    plan.days[d] = { date: d, time: timeFor(d, ctx.trendTimes), options: opts, pick: '', deleted: false, approved: false };
+    plan.days[d] = { date: d, time: timeFor(d, ctx.trendTimes, ctx.best), timeAuto: timeFor(d, ctx.trendTimes, ctx.best), timeWhy: B().say(timePick(d, ctx.trendTimes, ctx.best)), options: opts, pick: '', deleted: false, approved: false };
   });
   return plan;
 }
-function timeFor(ymd, tt){
-  const dw = dowOf(ymd); tt = obj(tt);
-  const hit = arr(tt.times).find(function(t){ return +t.d === dw; }); if (hit && tt.on !== false) return ('0' + (+hit.h)).slice(-2) + ':' + ('0' + (+hit.m || 0)).slice(-2);
-  const soc = obj(tt.soc)[['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][dw]]; if (soc && tt.on !== false) return soc;
-  return dw === 0 ? '14:00' : dw === 6 ? '10:00' : '11:00';
+/* patch BESTTIME: the one rule (besttime.js); the month's posts go to Facebook */
+function B(){ return require('./besttime.js'); }
+function timePick(ymd, tt, best){ return B().pick(['facebook'], dowOf(ymd), best, tt); }
+function timeFor(ymd, tt, best){ return ('0' + timePick(ymd, tt, best).h).slice(-2) + ':00';
 }
 
 /* ── the store ── */
@@ -303,7 +302,7 @@ async function draftNext(o){
   const v0 = await store(); if (v0.months[month] && !o.replace) return { month: month, already: true };
   if (v0.months[month] && /^(approved|changed)$/.test(v0.months[month].status)) return { month: month, already: true, error: 'That month is approved — change days one by one.' };
   const P = o.loaded || await loadPool();
-  const plan = draftMonth(month, P.pool, { projects: P.data.projects, tags: P.tags, trendTimes: obj(obj(P.doc.cfg).main).trendTimes });
+  const plan = draftMonth(month, P.pool, { projects: P.data.projects, tags: P.tags, trendTimes: obj(obj(P.doc.cfg).main).trendTimes, best: B().tableOf(P.doc, D.now()) });
   await change(function(v){ if (v.months[month] && !o.replace) return false; v.months[month] = plan; archiveOld(v); });
   const t = await addTask({ id: 'mktplan_' + month, label: '📅 Next month\'s posts — review (' + month + ')', note: 'Marketing → 📅 Monthly plan: pick one option a day, edit, swap photos, delete or add posts, then approve it (or send it to the admins). Nothing posts until an admin or the Marketing Manager approves.', extra: { month: month } }, o.ppl);
   return { month: month, days: Object.keys(plan.days).length, options: Object.keys(plan.days).reduce(function(a, d){ return a + plan.days[d].options.length; }, 0), pool: P.pool.eligible.length, task: t };
@@ -453,7 +452,7 @@ async function approveMonth(month, who, o){
     const id = 'mp_' + d.replace(/-/g, '');
     posts.push({ id: id, date: d, rec: { id: id, title: '📅 ' + d + ' — ' + ({ showcase: 'finished work', set: 'photo set', beforeafter: 'before / after', tip: 'home tip', future: 'future job' }[op.kind] || 'post'), caption: text, networks: ['facebook'],
       photoRef: op.photos[op.photos.length - 1].ref, photoRefs: op.photos.length > 1 ? op.photos.map(function(p){ return p.ref; }) : [], jobId: s(j.id), jobName: (svcOf(j) || 'job') + ' — ' + (cityOf(j) || 'Memphis area'),
-      jobAddresses: [s(j.address || j.jobAddress)].filter(Boolean), names: [s(j.client || j.customer || j.clientName)].filter(Boolean), scheduleAt: at, status: 'approved', approvedBy: s(who.by) || 'admin', approvedEmail: low(who.email), approvedAt: nowIso,
+      jobAddresses: [s(j.address || j.jobAddress)].filter(Boolean), names: [s(j.client || j.customer || j.clientName)].filter(Boolean), scheduleAt: at, timeWhy: day.timeWhy && s(day.timeAuto) === s(day.time) ? { at: at, t: s(day.timeWhy) } : null, status: 'approved', approvedBy: s(who.by) || 'admin', approvedEmail: low(who.email), approvedAt: nowIso,
       apprId: 'plan:' + month, fromPlan: month, planDay: d, results: {}, withdrawn: false, reason: '' } });
   });
   const already = {};

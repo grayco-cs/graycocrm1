@@ -123,6 +123,8 @@ function upload(file){
 }
 
 /* ── one post, open: picture, words, day, time ── */
+/* patch BESTTIME: where this time comes from (the server wrote it when it picked the time) */
+function say(p, k){ var y = p.timeWhy || {}; return s(y.at) === s(p.scheduleAt) && y.by && s((p.whyAt || {})[k]) !== 'typed' ? s(y.by[k]) : ''; }
 function sheet(){
   var ov = D.getElementById('pc-ov'), p = ST.sheet && post(ST.sheet); if (!p) { if (ov) ov.remove(); ST.sheet = ''; X.UI.editing = !!ST.drag; return; }
   var keepY = ov ? ov.firstChild.scrollTop : 0, typed = ov && ov.querySelector('textarea'), txt = typed ? typed.value : null;
@@ -141,7 +143,7 @@ function sheet(){
     else h += '<div class="pc-words">' + esc(p.caption) + '</div>' + (can ? '<button class="pc-b" data-pc="edit">Change the words</button>' : '');
     if (on) {
       var ks = Object.keys(n).length ? Object.keys(n) : [];
-      h += '<h4>' + (s(p.status) === 'posted' ? 'When it posted' : 'When it posts') + '</h4>' + (ks.length ? ks.sort(function(a, b){ return ms(n[a]) - ms(n[b]); }).map(function(k){ var r = (p.results || {})[k]; return '<p class="pc-t"><b>' + esc(NET[k] || k) + ' ' + esc(clock(r && r.ok ? ms(r.at) : ms(n[k]))) + '</b>: ' + esc(r && r.ok ? 'posted' : r && r.notLinked ? 'not posted, not linked' : r ? 'did not post' : !linked(k) ? 'not linked yet' : why[w[k]] || '') + '</p>'; }).join('') : '<p class="pc-t"><b>' + esc(clock(t)) + '</b></p>');
+      h += '<h4>' + (s(p.status) === 'posted' ? 'When it posted' : 'When it posts') + '</h4>' + (ks.length ? ks.sort(function(a, b){ return ms(n[a]) - ms(n[b]); }).map(function(k){ var r = (p.results || {})[k]; return '<p class="pc-t"><b>' + esc(NET[k] || k) + ' ' + esc(clock(r && r.ok ? ms(r.at) : ms(n[k]))) + '</b>: ' + esc(r && r.ok ? 'posted' : r && r.notLinked ? 'not posted, not linked' : r ? 'did not post' : !linked(k) ? 'not linked yet' : say(p, k) || why[w[k]] || '') + '</p>'; }).join('') : '<p class="pc-t"><b>' + esc(clock(t)) + '</b></p>');
       var ins = p.insights || {}, it = Object.keys(ins).filter(function(k){ return k !== 'at' && ins[k]; }).map(function(k){ var z = ins[k]; return (NET[k] || k) + ': ' + (z.likes || 0) + ' likes, ' + (z.comments || 0) + ' comments' + (z.reach ? ', ' + z.reach + ' people reached' : ''); }); if (it.length) h += '<h4>How it did</h4>' + it.map(function(x){ return '<p class="pc-t">' + esc(x) + '</p>'; }).join('');
       if (s(p.lastError) && s(p.status) !== 'posted') h += '<p class="pc-t" style="color:#b91c1c">' + esc(p.lastError) + '</p>';
       if (can) h += '<div class="pc-row" style="margin-top:8px"><input type="time" aria-label="Another time" value="' + esc(hm(t)) + '" data-pc-time><button class="pc-b" data-pc="time">Set this time</button>' + (Object.keys(w).some(function(k){ return w[k] === 'typed'; }) ? '<button class="pc-b" data-pc="best">Use the best time</button>' : '') + '</div>';

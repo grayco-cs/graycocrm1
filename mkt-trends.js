@@ -129,7 +129,7 @@ function safetyPart(V){
   function f(k, l, extra){ return '<label>' + l + '<br><input type="number" id="mtr-set-' + k + '" value="' + esc(S[k] == null ? '' : S[k]) + '"' + (extra || '') + dis + '></label>'; }
   return '<div class="mtr-grid">' + f('weeklyCap', 'Weekly spend cap ($) — required for a raise', ' min="0" placeholder="enter value"') + f('maxPct', 'Max change per approval (%)', ' min="1" max="50"') + f('stepPct', 'Suggested raise (%)', ' min="1" max="50"') +
     f('minLeads', 'Min leads before suggesting') + f('minWon', 'Min won jobs before suggesting') + f('minWindowWon', 'Min won jobs in a time window') + f('minPostLeads', 'Min leads to pick posting times') + '</div>' +
-    '<label style="display:block;margin-top:8px"><input type="checkbox" id="mtr-set-trendTimesOn"' + (S.trendTimesOn !== false ? ' checked' : '') + dis + '> Schedule Week plan / Autopilot posts at the best times from these trends</label>' +
+    '<label style="display:block;margin-top:8px"><input type="checkbox" id="mtr-set-trendTimesOn"' + (S.trendTimesOn !== false ? ' checked' : '') + dis + '> When two posting hours are equally good, take the one when people contact us</label>' +
     (isAdmin() ? '<div class="mtr-row" style="margin-top:8px"><button class="mtr-b" data-a="mtr-save">Save safety settings</button></div>' : '<div class="m">Only Owner 1 or Owner 2 can change these.</div>');
 }
 function postsPart(){
@@ -145,7 +145,7 @@ function postsPart(){
       (p.links.length ? '<div class="m">' + p.links.map(function(l){ return '<a href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.net) + ' post ↗</a>'; }).join(' · ') + '</div>' : '') +
       (p.ready && p.status !== 'waiting' && p.status !== 'draft' ? '<div class="m" style="margin-top:4px"><b>Ready to post</b> (not connected): copy the text and post it by hand.</div><div class="mtr-cap">' + esc(p.caption) + '</div><button class="mtr-b o" data-a="mtr-copy" data-id="' + esc(p.id) + '">Copy text</button>' : '') + '</div>';
   }).join('');
-  return '<div class="m">Best posting times from the trends: ' + (times ? '<b>' + esc(times) + '</b>' + (tt.on === false ? ' (switched off — posts use the usual times)' : '') : 'not enough leads with a time yet — the usual times stay.') + '</div>' +
+  return '<div class="m">When people contact us most: ' + (times ? '<b>' + esc(times) + '</b>' + (tt.on === false ? ' (not used for posts)' : '') : 'not enough leads with a time yet.') + ' Posts go out when the most people see them: Marketing, Best times to post.</div>' +
     (tt && tt.evidence && tt.evidence.length ? '<div class="m">' + esc(tt.evidence.join(' · ')) + '</div>' : '') +
     '<div style="margin:6px 0">' + conn + '</div><div class="m">Every timed post waits on ✅ Approvals for an Admin or the Marketing Manager; the first yes sends it — nothing posts without approval. Customers are never messaged.</div>' + (rows || '<div class="m" style="margin-top:6px">No posts waiting or scheduled.</div>');
 }

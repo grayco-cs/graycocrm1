@@ -168,7 +168,7 @@ exports.handler = async function(event){
     if (op === 'status') return reply(200, headers, await status(role));
     if (/^(fb_start|fb_pick|biz_pick|biz_check|setup|off)$/.test(op)) {
       if (role !== 'admin') return reply(403, headers, { ok: false, error: 'An admin connects the company’s accounts.' });
-      return reply(200, headers, op === 'fb_start' ? await CL.fbStart(low(who.email)) : op === 'fb_pick' ? await CL.fbPick(body.id, low(who.email)) : op === 'biz_pick' ? await CL.bizPick(body.id, low(who.email)) : op === 'biz_check' ? await CL.bizCheck(low(who.email)) : op === 'setup' ? await setup(body, who) : await off(s(body.which), who));
+      return reply(200, headers, op === 'fb_start' ? await CL.fbStart(low(who.email), body.numbers === true) : op === 'fb_pick' ? await CL.fbPick(body.id, low(who.email)) : op === 'biz_pick' ? await CL.bizPick(body.id, low(who.email)) : op === 'biz_check' ? await CL.bizCheck(low(who.email)) : op === 'setup' ? await setup(body, who) : await off(s(body.which), who));
     }
     if (op === 'lsa_check') { if (role !== 'admin') return reply(403, headers, { ok: false, error: 'An admin connects the company’s accounts.' }); await K.loadEnv(true); return reply(200, headers, { ok: true, lsa: await require('./_lib/lsarec.js').linkCheck() }); }
     if (op === 'ready') return reply(200, headers, ready());

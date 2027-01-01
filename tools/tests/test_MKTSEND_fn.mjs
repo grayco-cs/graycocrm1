@@ -57,7 +57,7 @@ global.fetch = async function(url, init = {}){
     return J(200, []);
   }
   if (u.host === 'api.resend.com') { MAIL.push(JSON.parse(init.body)); return J(200, { id: 'm' + MAIL.length }); }
-  if (u.host === 'graph.facebook.com') { FB.push({ path: u.pathname, body: String(init.body || '') + u.search }); return J(200, { id: 'fb_' + FB.length, post_id: 'fb_' + FB.length }); }
+  if (u.host === 'graph.facebook.com') { if (String(init.method || 'GET').toUpperCase() === 'GET') return J(200, { data: [] }); /* reading the numbers posts nothing (patch BESTTIME) */ FB.push({ path: u.pathname, body: String(init.body || '') + u.search }); return J(200, { id: 'fb_' + FB.length, post_id: 'fb_' + FB.length }); }
   if (u.host === 'api.twilio.com') { SMS.push(Object.fromEntries(new URLSearchParams(init.body))); return J(201, { sid: 'SM' + SMS.length }); }
   return J(404, {});
 };
@@ -75,7 +75,7 @@ const UNS = require(path.join(SRC, 'news-unsubscribe.js'));
 const PEOPLE = ['ann.sample@example.test', 'ben.sample@example.test', 'cara.sample@example.test', 'dee.sample@example.test', 'eli.sample@example.test'];
 const past = new RD(NOW - 3600e3).toISOString(), future = new RD(NOW + 3 * 864e5).toISOString();
 const camp = (id, status, extra) => Object.assign({ id, title: 'Campaign ' + id, subject: 'GrayCo news ' + id, body: 'Hello {first} — sample newsletter ' + id, aud: { type: 'all' }, status, scheduleAt: past, at: '2027-02-01T00:00:00.000Z' }, extra || {});
-const post = (id, status, extra) => Object.assign({ id, title: 'Post ' + id, caption: 'Sample post caption ' + id + ' — spring roof tips from GrayCo.', networks: ['facebook'], status, scheduleAt: past, at: '2027-02-01T00:00:00.000Z' }, extra || {});
+const post = (id, status, extra) => Object.assign({ id, title: 'Post ' + id, caption: 'Sample post caption ' + id + ' — spring roof tips from GrayCo.', networks: ['facebook'], status, scheduleAt: past, at: '2027-02-01T00:00:00.000Z' }, status === 'approved' ? { approvedBy: 'Ann Admin', approvedEmail: 'ann@example.com' } : {} /* a yes always has a name */, extra || {});
 function world(){
   NOW = RD.parse('2027-02-10T16:00:00Z'); KV.clear(); SUPP.length = 0; MAIL.length = 0; FB.length = 0; SMS.length = 0; SUPP_DOWN = false; P.reset();
   setKv('gc_automation_pause', { on: false });

@@ -97,7 +97,7 @@ exports.handler = async function(event){
   let data = {}; try { data = await L.crmData(['users']); } catch (e) {}
   const role = L.roleOf(who, data), admin = role === 'admin';
   try {
-    if (who.marketing && ['status', 'audience', 'sendlog', 'review_reply', 'cal_view', 'cal_drop', 'cal_off', 'cal_undo', 'cal_edit', 'cal_pics'].indexOf(op) < 0) return reply(403, headers, { ok: false, error: 'Not part of the Marketing Manager profile.' });
+    if (who.marketing && ['status', 'audience', 'sendlog', 'review_reply', 'cal_view', 'cal_drop', 'cal_off', 'cal_undo', 'cal_edit', 'cal_pics', 'best_times'].indexOf(op) < 0) return reply(403, headers, { ok: false, error: 'Not part of the Marketing Manager profile.' });
     if (/^(status|run|insights|review_reply|cal_view)$/.test(op)) { try { await require('./_lib/mktkeys.js').loadEnv(); } catch (e) {} }   /* patch FBLINK: the keys linked in the CRM */
     if (op === 'status') {
       const st = require('./_lib/social.js').status();
@@ -118,6 +118,7 @@ exports.handler = async function(event){
       return reply(200, headers, { ok: true, rows: rows });
     }
     if (/^cal_/.test(op)) { const a = await require('./_lib/postcal.js').op(op, body, who, role); return reply(a.status, headers, a.out); }   /* patch POSTCAL */
+    if (op === 'best_times') { if (!/^(admin|office|marketing)$/.test(role)) return reply(403, headers, { ok: false, error: 'Marketing is for the admins, the office and the Marketing Manager.' }); return reply(200, headers, await require('./_lib/besttime.js').view(role)); }   /* patch BESTTIME: counts and hours, no money */
     if (op === 'review_reply') { const a = await L.approveReply(String(body.id || ''), body.text, Object.assign({}, who, { role: role })); return reply(a.status, headers, a.out); }
     if (!admin) return reply(403, headers, { ok: false, error: 'Only Owner 1 or Owner 2 can do that.' });
     if (op === 'run') return reply(200, headers, Object.assign({ ok: true }, await L.runDue({ budgetMs: 16000 })));

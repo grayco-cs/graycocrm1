@@ -18,5 +18,7 @@ exports.handler = async function(){
   try { out.newsletter = (await AUTO.gate('newsletter_drafts')) || await X.ensureNewsletter({}); } catch (e) { out.newsletterError = String(e && e.message || e).slice(0, 200); }
   try { if (ctHour() >= 10) out.thanks = (await AUTO.gate('newsletter_drafts')) || await X.thankYous({ officeTodo: require('./portal.js')._core.officeTodo }); } catch (e) { out.thanksError = String(e && e.message || e).slice(0, 200); }
   try { if (ctHour() >= 9) out.events = (await AUTO.gate('event_reminders')) || await X.eventReminders(); } catch (e) { out.eventsError = String(e && e.message || e).slice(0, 200); }
+  /* patch BESTTIME: once a day, in an hour without the ads pull: what our posts reached on Facebook, Instagram and Google (read only) → when to post */
+  try { if (!out.ads && ctHour() >= 5 && await AUTO.isOn('ads_insights')) out.best = await require('./_lib/besttime.js').daily({ budgetMs: 13000 }); } catch (e) { out.bestError = 'not read'; }
   return { statusCode: 200, body: JSON.stringify(out) };
 };

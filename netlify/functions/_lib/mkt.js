@@ -92,9 +92,10 @@ function autoCfg(doc){
      switched it off (onAt says so; an old saved "false" without it was only a default). The customer e-mail and the door-hanger lists stay
      off until an admin ticks them (ticked: { monthlyEmail: { on, by, at } }; an old saved "true" was only a default too). */
   return { on: !(a.on === false && !!s(a.onAt)), postsPerWeek: Math.max(1, Math.min(7, +a.postsPerWeek || 3)), networks: arr(a.networks).length ? arr(a.networks) : ['facebook', 'instagram', 'gbp'],
-    times: (function(){ const t = cfg(doc).trendTimes; return t && t.on !== false && arr(t.times).length >= 2 ? arr(t.times) : null; })() || (arr(a.times).length ? arr(a.times) : C.DEFAULT_TIMES),   /* patch MKTTRENDS: the best times from 📈 Trends */
-    trend: (function(){ const t = cfg(doc).trendTimes; return !!(t && t.on !== false && arr(t.times).length >= 2); })(), monthlyEmail: ticked(a, 'monthlyEmail'), neighbor: ticked(a, 'neighbor'), reviewThanks: a.reviewThanks !== false, gbpWeekly: a.gbpWeekly !== false };
+    times: BT().times(doc, ['facebook', 'instagram']),   /* patch BESTTIME: the one rule; the weekdays stay */
+    monthlyEmail: ticked(a, 'monthlyEmail'), neighbor: ticked(a, 'neighbor'), reviewThanks: a.reviewThanks !== false, gbpWeekly: a.gbpWeekly !== false };
 }
+function BT(){ return require('./besttime.js'); }   /* patch BESTTIME: when a post goes out, and why */
 function ticked(a, k){ const t = a && a.ticked && a.ticked[k]; return !!(t && t.on === true); }
 /* the Sunday plan (three posts, ONE card a week): on unless a person switched it off on 🗓 Week plan; auto marketing switched off by a person
    switches it off too, whatever was ticked on that page before */
@@ -287,7 +288,7 @@ async function queueForApproval(body, who, core){
   /* patch MKTEITHER (owner 12/28): a post goes out by itself only after an Admin turned on "Post by itself without a review", whatever stage is
      saved: then an ordinary post or week with nothing flagged, a day after it was made. Every card made here waits for a person. */
   const isPost = PO().isPost(kind);
-  if (isPost) { rt.auto = !rt.flags.length && !ttPost && !rec.holiday && !calPost && !(body.system && kind !== 'soc_week') && await PO().autoOn(); if (rt.auto) rt.veto = 24; meta.neverAuto = true; }
+  if (isPost) { rt.auto = !rt.flags.length && !ttPost && !rec.holiday && !calPost && !body.system && await PO().autoOn(); if (rt.auto) rt.veto = 24;   /* patch BESTTIME (owner 12/28: "we do have to approve all auto ads"): the week the CRM made waits too; the switch is only for what a person sent */ meta.neverAuto = true; }
   meta.stage = rt.stage; meta.flags = rt.flags;
   if (rt.auto) {
     const veto = new Date(nowFn() + rt.veto * 3600e3).toISOString();
@@ -475,6 +476,7 @@ async function postOne(p, now){
   if (p.status === 'posting') return now - (Date.parse(p.claimAt) || 0) > 10 * 60e3 ? await cutOff(p) : null;
   if (require('./holpost.js').passed(p, now) || soc().tooLate(p, now)) return null;   /* patch HOLPOST: a late holiday greeting never posts */
   if (p.needsManual && now - (Date.parse(p.scheduleAt || p.approvedAt || p.updatedAt || p.at) || 0) > 2 * 864e5) return null;   /* patch FBLINK: the day Facebook is linked, old copy-and-paste posts do not all go out at once */
+  if (p.status === 'approved' && !yesBy(p)) return null;   /* patch BESTTIME: nobody's name on the yes: it waits for a person */
   if (p.vetoUntil && Date.parse(p.vetoUntil) > now) return null;   /* patch SOC: stage 3 — the 24-hour veto window */
   if (p.status === 'approved' && (!p.scheduleAt || Date.parse(p.scheduleAt) <= now) && !(p.needsManual && !social().status().any)) {
     if (p.cal) {   /* patch POSTCAL: only when one of its networks is due, and never within 3 hours of another post (read again: one may have just gone out) */
@@ -499,8 +501,10 @@ async function postNow(ids){
   const now = nowFn(), out = []; for (const id of arr(ids)) { const p = get(await readDoc(), 'posts', id); if (!p || p.deleted || s(p.videoRef) || arr(p.photoRefs).length > 4) continue; const r = await postOne(p, now); if (r) out.push(r); } return out;
 }
 /* patch MKTEITHER: a post that was let through by itself before (stage 3) goes back to a person while the switch is off */
+function yesBy(p){ return !!(s(p.approvedBy) || s(p.approvedEmail)); }   /* patch BESTTIME: a yes always has a name */
 async function backToPeople(doc){
-  const l = recs(doc, 'posts').filter(function(p){ return (p.autoApproved === true || (/^auto/i.test(s(p.approvedBy)) && !s(p.approvedEmail))) && p.status === 'approved' && !Object.keys(p.results || {}).length; }); if (!l.length || await PO().autoOn()) return 0;
+  let l = recs(doc, 'posts').filter(function(p){ return p.status === 'approved' && !Object.keys(p.results || {}).length && (p.autoApproved === true || (/^auto/i.test(s(p.approvedBy)) && !s(p.approvedEmail)) || !yesBy(p)); }); if (!l.length) return 0;
+  if (await PO().autoOn()) l = l.filter(function(p){ return p.autopilot || !yesBy(p); }); if (!l.length) return 0;   /* patch BESTTIME: with the switch on, what the CRM made by itself still goes to a person */
   const weeks = {}, single = []; l.forEach(function(p){ if (s(p.socWeek) && get(doc, 'socweeks', p.socWeek)) weeks[p.socWeek] = 1; else single.push(p.id); });
   await update(function(d){ const ch = [], off = function(c, id){ const r = get(d, c, id); if (!r) return; r.status = 'draft'; r.approvedBy = ''; r.approvedAt = ''; r.autoApproved = false; r.vetoUntil = ''; r.heldPause = ''; r.lastError = ''; ch.push([c, id]); }; l.forEach(function(p){ off('posts', p.id); }); Object.keys(weeks).forEach(function(w){ off('socweeks', w); }); return ch; });
   const who = { email: 'autopilot@grayco-cs.com', role: 'admin' }, core = require('../portal.js')._core;
@@ -580,7 +584,7 @@ async function autopilot(o){
         if (!g.replied) r.replyDraft = reviewReplyDraft(r);
         newRecs.push(['reviews', r]); made.reviews.push(r.id);
         if (thanks && g.rating >= 5 && g.text) { thanks = false;   /* patch MKTCONNECT: with the week plan on, the thank-you is one of the week's three posts (soc.planWeek), not another card */
-           const pid = rid('post'); r.thanksPostId = pid; newRecs.push(['posts', { id: pid, title: 'Review thank-you', kind: 'review', reviewId: r.id, caption: C.reviewCaption(r), networks: A.networks.filter(function(n){ return n !== 'instagram' && n !== 'gbp'; }).concat([]), scheduleAt: C.nextSlots(nowMs, 1, A.times)[0], status: 'draft', autopilot: true, trendTimed: A.trend /*MKTTRENDS*/, createdAt: nowIso() }]); }
+           const pid = rid('post'), nx = BT().next(nowMs, doc, ['facebook']); r.thanksPostId = pid; newRecs.push(['posts', { id: pid, title: 'Review thank-you', kind: 'review', reviewId: r.id, caption: C.reviewCaption(r), networks: A.networks.filter(function(n){ return n !== 'instagram' && n !== 'gbp'; }).concat([]), scheduleAt: nx.at, timeWhy: nx.timeWhy, status: 'draft', autopilot: true, trendTimed: !!nx.own /*MKTTRENDS*/, createdAt: nowIso() }]); }
       });
     } catch (e) { made.reviewError = s(e.message); }
   }

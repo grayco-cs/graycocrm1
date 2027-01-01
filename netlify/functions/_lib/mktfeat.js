@@ -143,17 +143,16 @@ async function runBeforeAfter(o){
   const jobs = arr(data.projects).filter(function(p){ return p.id && !dead[s(p.id)] && finished(p) && (finishedAt(p) || '0000') >= cut; })
     .sort(function(a, b){ return finishedAt(a) < finishedAt(b) ? 1 : -1; });
   const out = { looked: jobs.length, made: [], skipped: {} };
-  const A = (M()._cfg(doc).autopilot) || {}, times = arr(A.times);
   for (const p of jobs) {
     if (out.made.length >= (o.max || BA_PER_RUN)) break;
     const b = baStatus(p, data, doc, st);
     if (b.status !== 'ready') { out.skipped[b.status] = (out.skipped[b.status] || 0) + 1; continue; }
     const svc = serviceKey(p), city = cityOf(p), caption = baCaption(svc, city), addr = s(p.address || p.jobAddress);
     if (C().guard(caption, [addr]).length) { out.skipped.guard = (out.skipped.guard || 0) + 1; continue; }   /* never: it names only the service and the city */
-    const id = baPostId(p.id), slot = C().nextSlots(nowFn() + 2 * 864e5, 1, times)[0] || '';
+    const id = baPostId(p.id), nx = require('./besttime.js').next(nowFn() + 2 * 864e5, doc, ['facebook', 'instagram']), slot = nx.at;   /* patch BESTTIME */
     const rec = { id: id, title: 'Before / after — ' + (SVC_LABEL[svc] || 'Job') + ' in ' + city, kind: 'job', src: 'job', socType: 'beforeafter', socService: SC().serviceOf(p) || 'remodel', socSub: /^(water|fire|storm)$/.test(svc) ? svc : '',
       jobId: s(p.id), jobAddresses: addr ? [addr] : [], caption: caption, photoRef: s(b.pair.after.ref), beforeRef: s(b.pair.before.ref), afterRef: s(b.pair.after.ref), photoRefs: [s(b.pair.before.ref), s(b.pair.after.ref)],
-      networks: ['facebook', 'instagram'], scheduleAt: slot, status: 'draft', autoBA: true, baCity: city, baService: svc, createdAt: nowIso(), by: 'CRM (before / after)' };
+      networks: ['facebook', 'instagram'], scheduleAt: slot, timeWhy: nx.timeWhy, status: 'draft', autoBA: true, baCity: city, baService: svc, createdAt: nowIso(), by: 'CRM (before / after)' };
     const w = await M().update(function(d){ if (d.posts && d.posts[id]) return null; return [M()._put(d, 'posts', rec)]; });
     if (!w.ok) { out.error = 'busy'; break; }
     await stateChange(function(v){ v.ba.jobs[s(p.id)] = { at: nowIso(), postId: id }; });

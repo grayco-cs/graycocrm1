@@ -9,6 +9,7 @@ function low(v){ return s(v).toLowerCase(); }
 function arr(v){ return Array.isArray(v) ? v : []; }
 const VER = process.env.META_LOGIN_VERSION || 'v24.0', FB = 'https://graph.facebook.com/' + VER;
 const FB_SCOPE = ['pages_show_list', 'pages_read_engagement', 'pages_manage_posts', 'instagram_basic', 'instagram_content_publish'];
+const FB_NUM = ['read_insights', 'instagram_manage_insights'];   /* patch BESTTIME: to read the views of our posts. Asked for only from "Best times to post": an app that does not have them yet would refuse the whole sign-in */
 const PICK = 'gc_conn_pick', HOLD = 15 * 60e3;
 const _D = { fetch: function(u, o){ return fetch(u, o); }, now: function(){ return Date.now(); }, keys: function(){ return require('./mktkeys.js'); }, x2: function(){ return require('./mkt2.js'); }, fb: function(){ return require('./fblink.js'); },
   kvGet: function(k){ return require('../bid-inbox.js')._lib.kvGet(k); }, kvPut: function(k, f){ return require('../bid-inbox.js')._lib.kvCas(k, f); } };
@@ -23,10 +24,10 @@ async function held(k){ let v = null; try { v = await _D.kvGet(PICK); } catch (e
 async function drop(k){ try { await _D.kvPut(PICK, function(v){ v = v && typeof v === 'object' ? Object.assign({}, v) : {}; delete v[k]; return v; }); } catch (e) {} }
 
 /* ── Facebook ── */
-async function fbStart(email){
+async function fbStart(email, numbers){
   if (!(await fbCan())) return { ok: false, error: 'The one-time Facebook setup is not done yet. It is under First time only.' };
   const p = { client_id: await env('META_APP_ID'), redirect_uri: fbBack(), state: _D.x2().makeState('fb-connect', email), response_type: 'code' }, cfg = s(process.env.META_LOGIN_CONFIG_ID);
-  if (cfg) p.config_id = cfg; else p.scope = FB_SCOPE.join(',');
+  if (cfg) p.config_id = cfg; else p.scope = FB_SCOPE.concat(numbers === true ? FB_NUM : []).join(',');
   return { ok: true, url: 'https://www.facebook.com/' + VER + '/dialog/oauth?' + new URLSearchParams(p).toString() };
 }
 /* a GET, as Facebook documents it; the address carries the app secret, so it is never put in an error or a log */
