@@ -56,7 +56,7 @@ try {
   await c.ev(() => window._setView('schedule')); await sleep(2500);
   const clickBtn = (re) => c.ev(src => { const rx = new RegExp(src); const b = [...document.querySelectorAll('main button, button')].find(x => rx.test(x.textContent.trim())); if (b) b.click(); return b ? b.textContent.trim() : null; }, re.source);
   const goJan = async () => { await clickBtn(/^2027$/); await sleep(300); await clickBtn(/^Jan( \(\d+\))?$/); await sleep(600); };
-  const rows = () => c.ev(() => [...document.querySelectorAll('tbody tr')].filter(tr => tr.querySelectorAll('td').length >= 8).map(tr => { const td = tr.querySelectorAll('td'); const cs = getComputedStyle(tr);
+  const rows = () => c.ev(() => [...document.querySelectorAll('tbody tr')].filter(tr => tr.querySelectorAll('td').length >= 8 && !/Marketing meeting/.test(tr.innerText)).map(tr => { const td = tr.querySelectorAll('td'); const cs = getComputedStyle(tr);
     return { id: tr.getAttribute('data-gc-pbs-row') || '', date: td[1].innerText.trim(), time: td[2].innerText.trim(), title: td[3].innerText.trim(), assignee: td[5].innerText.trim(), map: !!td[7].querySelector('a[href*="maps.google.com"]'),
       mapQ: (td[7].querySelector('a') || {}).href || '', tags: [...td[3].querySelectorAll('[data-gc-pbs-tag]')].map(x => x.getAttribute('data-gc-pbs-tag')), edit: !!tr.querySelector('button[title="Edit"]'), del: !!tr.querySelector('button[title="Delete"]'),
       border: cs.borderLeftStyle + ' ' + cs.borderLeftColor, bg: cs.backgroundColor }; }));
@@ -82,7 +82,8 @@ try {
   ok(R.some(r => r.title === 'Owner own meeting'), 'the owner\'s own schedule item is still there');
   ok(R.filter(r => r.id).every(r => !r.edit && !r.del && r.assignee === 'Wesley Johnson'), 'derived rows: no ✏️ / 🗑 (they follow their lead); assigned to the owner viewed', R.filter(r => r.id).map(r => [r.title, r.edit, r.del, r.assignee]));
   const n1 = await tabCount(/^👤 My Schedule/);
-  ok(n1 === 1 + 1 + 6, 'the My Schedule tab count adds the derived rows (own 2 + 6 derived)', n1);
+  const mkm = await c.ev(n => (window._gcPrebidSched.mix([], 'mine', n, []) || []).filter(x => x._gcKind === 'mktmeet').length, nm(O1));   /* the marketing meetings have their own test */
+  ok(n1 - mkm === 1 + 1 + 6, 'the My Schedule tab count adds the derived rows (own 2 + 6 derived)', n1);
   const years = await c.ev(() => [...document.querySelectorAll('button')].map(b => b.textContent.trim()).filter(t => /^\d{3,4}$/.test(t)));
   ok(years.includes('2027') && years.includes('2026') && !years.includes('226'), 'the year tabs: 2026 / 2027, no "226" from a mistyped date', years);
   await c.page().screenshot({ path: SHOTS + 'prebid_owner1_my_schedule.png', fullPage: false });
