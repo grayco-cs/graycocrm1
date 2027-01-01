@@ -209,7 +209,7 @@ function proj(data, id){ return arr(data.projects).find(function(p){ return p &&
 function mayDraft(doc, p){ return !require('./mktpost.js').askedNot(doc, p); }   /* patch MKTEITHER: every job, except one whose customer asked us not to (the CRM's own picks) */
 function clientNames(p){ return [p && p.client, p && p.clientName, p && p.customer, p && p.customerName, p && p.owner].map(s).filter(function(x){ return x.length >= 3; }); }
 function jobPhotos(data, ai, pid){
-  return arr(data.gc_photos).filter(function(r){ return r && r.deleted !== true && r.source !== 'ccflag' && s(r.jobId) === s(pid) && s(r.ref) && r.shared !== false && s(r.tag) !== 'Damage'; })
+  return arr(data.gc_photos).filter(function(r){ return r && r.deleted !== true && r.source !== 'ccflag' && s(r.jobId) === s(pid) && s(r.ref) && require('./mktadd.js').forPosts(r) /* patch MKTADDPHOTO */ && s(r.tag) !== 'Damage'; })
     .map(function(r){ const t = ai[s(r.id)] || {}; return { ref: s(r.ref), at: s(r.at), tag: s(r.tag), stage: low(t.stage), ai: t }; })
     .sort(function(a, b){ return a.at < b.at ? 1 : -1; });
 }

@@ -283,7 +283,7 @@ function eventOf(data, p, sinceMs, st){
   take('signed', stamp(p.contractSignedAt)); take('signed', stamp(p.signedAt));
   if (st) { const en = EJ().entryOf(data, p, st); if (en) take('entered', en.at); }   /* WELCOMEIN */
   if (s(p.createdVia) === 'staff text') take('texted', stamp(obj(p.textJob).at));   /* TEXTJOB */
-  arr(data.gc_photos).forEach(ph => { if (s(ph.jobId || ph.pid) !== pid || s(ph.source) === 'ccflag' || (ph.shared === false && s(p.createdFrom) !== PHOTO_FROM) || ph.deleted || ph.imported || ph.importedHistory) return; take('photos', stamp(ph.at || ph.createdAt || ph.uploadedAt)); });
+  arr(data.gc_photos).forEach(ph => { if (s(ph.jobId || ph.pid) !== pid || s(ph.source) === 'ccflag' || s(ph.source) === 'marketing' /* patch MKTADDPHOTO: no text because of a marketing picture */ || (ph.shared === false && s(p.createdFrom) !== PHOTO_FROM) || ph.deleted || ph.imported || ph.importedHistory) return; take('photos', stamp(ph.at || ph.createdAt || ph.uploadedAt)); });
   return best;
 }
 const EV_SAY = { entered: 'new lead put in by staff', texted: 'lead texted in by staff', signed: 'estimate / contract signed', photos: 'first photos on the job' };
@@ -1606,7 +1606,7 @@ async function covers(pid){ try { const st = (await readState()).st; return Obje
 
 /* patch CUSTMSG: the appointments this file notifies (srvjobs' separate confirmation card stands down for them — one confirmation, never two) */
 async function trackedAppts(){ try { const st = (await readState()).st; const o = {}; Object.keys(st.appts).forEach(k => { o[k] = 1; }); Object.keys(st.base.appts).forEach(k => { o[k] = 1; }); return o; } catch (e) { return null; } }
-module.exports = { dropBefore, cardSend, syncCards, CARD_KIND, CARD_TYPE, trackedAppts, askMove, replyIntent, KEY, PORTAL, tick, sendDue, reminders, handleReply, status, apptFlags, manual, setting, covers, canSend,
+module.exports = { eventOf, dropBefore, cardSend, syncCards, CARD_KIND, CARD_TYPE, trackedAppts, askMove, replyIntent, KEY, PORTAL, tick, sendDue, reminders, handleReply, status, apptFlags, manual, setting, covers, canSend,
   compose, mailHtml, subjectOf, custKind, WORDS, sendAt, whenLabel, timeLabel, startOf, custType, pmCard, officeCard, isApptRow, isEstimating, isGreen, CONFIRM, linkOf, _D,
   _state: async () => (await readState()).st,   /* patch CUST95: custstale.js reads what a waiting notice is about */
   _t: { load, knownBefore, customerOf, weekend, mondayAt9, importRec, apptNotNew, apptWelcomeOff, jobNotNew, jobWelcomePaused, waOn, portalLive, portalReset: () => { portalSeen = { at: 0, up: false, why: '' }; }, cardWant } };

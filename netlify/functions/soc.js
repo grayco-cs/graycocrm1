@@ -153,11 +153,12 @@ async function postOps(op, body, who, headers, onlyPosts){
   if (a.out && a.out.item && PO.isPost(a.out.item) && o.item) { o.item.meta = Object.assign({}, o.item.meta || {}, { view: (a.out.item.meta || {}).view }); }
   return reply(a.status, headers, o);
 }
-const PHOTO_OPS = { mm_photos: 1, mm_files: 1, mm_jobsfull: 1, mm_addphoto: 1 };
+const PHOTO_OPS = { mm_photos: 1, mm_files: 1, mm_jobsfull: 1, mm_addphoto: 1, mm_editphoto: 1, mm_delphoto: 1 };
 async function mmPhotoOps(op, body, who, headers){
   const PH = require('./_lib/mmphotos.js');
   if (op === 'mm_addphoto') { const a = await MM.addPhoto({ M: M, core: require('./portal.js')._core }, body, who); return reply(a.status, headers, a.out); }   /* patch MKTACTIVE: his photo goes on that job's GrayCo Photos */
-  return reply(200, headers, await (op === 'mm_photos' ? PH.list(M, body) : op === 'mm_files' ? PH.files(M, body) : PH.jobsFull(M, body)));
+  if (op === 'mm_editphoto' || op === 'mm_delphoto') { const a = await require('./_lib/mktadd.js')[op === 'mm_delphoto' ? 'remove' : 'edit']({ M: M, core: require('./portal.js')._core }, body, who); return reply(a.status, headers, a.out); }   /* patch MKTADDPHOTO: his own ones only */
+  return reply(200, headers, await (op === 'mm_photos' ? PH.list(M, body, who) : op === 'mm_files' ? PH.files(M, body) : PH.jobsFull(M, body)));
 }
 async function mmOps(op, body, who, headers){
   const R = function(code, o){ return reply(code, headers, MM.redact(o)); };

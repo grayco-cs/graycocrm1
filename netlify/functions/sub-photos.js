@@ -312,7 +312,7 @@ exports.handler = async function(event){
     return reply(503, headers, { ok: false, error: action === 'upload' ? 'The photo did not go through. Please send it again in a minute.' : 'We could not load the photos just now. Please try again in a minute.' });
   }
 };
-exports._core = { validate: subByToken, jobsForSub: jobsForSub, photosForSub: photosForSub, uploadForSub: uploadForSub, jobPhotos: jobPhotos,
+exports._core = { validate: subByToken, jobsForSub: jobsForSub, photosForSub: photosForSub, uploadForSub: uploadForSub, jobPhotos: jobPhotos, addRecord: addRecord,
   sharedOf: sharedOf, subsOf: subsOf, custOf: custOf, subPhotoCustomerOk: subPhotoCustomerOk, assigned: assigned, SIGN_SECS: SIGN_SECS, CHECK_MS: 1500,
   _reset: function(){ kvCache = null; ccCache.clear(); hits.clear(); } };
 /* patch MAILGUARD: 🛡 the public-endpoint guard — blocked IPs, size / honeypot / disposable checks, per-IP limits, login lockout (_lib/pubguard.js) */

@@ -428,7 +428,7 @@ async function siteData(){
     const pj = {}; arr(data.projects).forEach(function(p){ if (p && (perm[p.id] || p.marketingOk === true || p.mktPhotoOk === true) && doneJob(p)) pj[p.id] = p; });
     let ph = []; if (Object.keys(pj).length) { try { ph = arr((await M().crmData(['gc_photos'])).gc_photos); } catch (e) {} }
     for (const r of ph) {
-      const p = r && pj[s(r.jobId)]; if (!p || r.deleted === true || !s(r.ref) || /damage/i.test(s(r.tag))) continue;
+      const p = r && pj[s(r.jobId)]; if (!p || r.deleted === true || !s(r.ref) || /damage/i.test(s(r.tag)) || (r.source === 'marketing' && r.shared !== true)) continue;   /* patch MKTADDPHOTO: a marketing upload is not on the website by itself */
       const ck = cityKey(p.address || p.jobAddress) || 'other'; const l = photos[ck] || (photos[ck] = []); if (l.length >= 8 || l.some(function(x){ return x.job === p.id; })) continue;
       const u = await M().signRef(r.ref, 7 * 86400); if (u) l.push({ url: u, service: kindKey(p), job: p.id });
     }

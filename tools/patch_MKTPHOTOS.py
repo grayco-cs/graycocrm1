@@ -25,7 +25,8 @@ a = t.find("  if (op === 'mm_files') {   /* patch MKTACTIVE"); z = t.find("  if 
 if a >= 0 and z > a: t = t[:a] + t[z:]
 t = ed(t, "const data = await M.crmData(['projects', 'gc_photos', 'gc_deleted_projects']), doc = await M.readDoc();\n    let testi = [];", "const data = await M.crmData(['projects', 'gc_photos', 'gc_deleted_projects']), doc = await M.readDoc(), ix = await require('./_lib/mmphotos.js').index().catch(function(){ return { refs: {} }; });\n    let testi = [];", 'mm_file read')
 t = ed(t, "    if (!MM.allowedRefs(data, doc, Array.isArray(testi) ? testi : (testi.list || []))[ref])", "    if (!ix.refs[ref] /* patch MKTPHOTOS */ && !MM.allowedRefs(data, doc, Array.isArray(testi) ? testi : (testi.list || []))[ref])", 'mm_file check')
-t = ed(t, "async function mmOps(op, body, who, headers){\n", """/* patch MKTPHOTOS: the job photos (looking, and adding his own). The only calls an employee whose position is Marketing Manager gets too. */
+if 'mm_editphoto' not in t:   # patch MKTADDPHOTO took over these lines
+  t = ed(t, "async function mmOps(op, body, who, headers){\n", """/* patch MKTPHOTOS: the job photos (looking, and adding his own). The only calls an employee whose position is Marketing Manager gets too. */
 const PHOTO_OPS = { mm_photos: 1, mm_files: 1, mm_jobsfull: 1, mm_addphoto: 1 };
 async function mmPhotoOps(op, body, who, headers){
   const PH = require('./_lib/mmphotos.js');
