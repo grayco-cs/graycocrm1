@@ -125,6 +125,7 @@ function mcCard(x, can){
     + '<span style="flex:0 0 auto;width:22px;height:22px;border-radius:11px;background:' + (sys ? '#c2410c' : x.mention ? '#e11d48' : '#2563eb') + ';color:#fff;font-weight:800;display:inline-flex;align-items:center;justify-content:center;font-size:12px">' + (sys ? '!' : x.mention ? '@' : '💬') + '</span>'
     + '<span class="gcjm-fyt" style="min-width:0;overflow-wrap:anywhere">' + txt
     + '<span style="display:block;color:#64748b;font-size:11px;margin-top:2px">' + esc(when(m.at)) + (sys ? (mcOwner1() ? ' · tap to file it in 📥 Unsorted' : ' · ✓ Clear it when done') : ' · tap to open the thread') + '</span></span></button>'
+    + (W._gcBidProj && W._gcBidProj.chip(m) ? '<div class="gcbproj-fy" style="padding:0 10px 0 41px">' + W._gcBidProj.chip(m) + '</div>' : '')   /* patch BIDINBOX */
     + (can ? '<span class="gcjm-fya"><button type="button" class="gcjm-mcb" data-mc="del" data-mid="' + esc(m.id) + '" title="Delete from my Messages (it stays on the job’s thread for everyone)" aria-label="Delete from my Messages">🗑</button>'
       + '<button type="button" class="gcjm-mcb" data-mc="clear" data-mid="' + esc(m.id) + '" title="Clear — mark read (it stays on the job’s thread)" aria-label="Clear — mark read">✓<span class="gcjm-lbl"> Clear</span></button></span>' : '')
     + '</div>';

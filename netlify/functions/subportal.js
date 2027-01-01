@@ -1383,9 +1383,26 @@ async function withSupplierMaterials(list){
     return out.length ? Object.assign({}, j, { supplierMaterials: out }) : j;
   });
 }
+/* patch BIDINBOX: 💬 Messages of the staff bid site (every bid job in one list) and the project next to a message — _lib/bidinbox.js; the saving is saveCollection / planReqAct as before */
+function bidInboxDeps(who, ctx){
+  return { getRow: getRow, listRows: listRows, eq: eq, inList: inList, upsertRows: upsertRows, now: function(){ return Date.now(); }, onJob: onJob, contacts: planReqContacts, crmData: poData, subOf: crmSubFor, sign: signAll,
+    saveCollection: function(key, l){ return saveCollection(who, key, l, [], ctx); }, planReqAct: planReqAct, plansOf: function(id){ return loadKey(who, 'plans:' + id, ctx); },
+    everyJob: async function(){ if (ctx.biAll === undefined) ctx.biAll = (await deskOf(who, ctx)).office === true || (await sgRole(who)).edit === true; return ctx.biAll; },
+    same: function(a, b){ return require('./_lib/trades.js').same(a, b); },
+    sheetsOf: async function(id){ const r = await getRow('planscope', id); return arr(r && r.data && r.data.sheets); },
+    putNew: async function(row){ return bidInboxPut('?on_conflict=key', 'POST', 'resolution=ignore-duplicates,', [{ key: row.collection + '/' + row.id, collection: row.collection, id: row.id, data: row.data, updated_at: new Date().toISOString(), updated_by: who.email }]); },
+    putOver: async function(col, id, token, data){ return bidInboxPut('?' + eq('key', col + '/' + id) + '&' + eq('data->>token', token), 'PATCH', '', { data: data, updated_at: new Date().toISOString(), updated_by: who.email }); },
+    gcReplies: async function(pids){ const r = await fetch(sbUrl() + '/rest/v1/gc_portal_msg?select=project_id,party,author,text,created_at&side=eq.gc&project_id=in.(' + pids.slice(0, 80).map(function(x){ return '"' + s(x).replace(/"/g, '') + '"'; }).join(',') + ')&order=created_at.desc&limit=400', { headers: H() });
+      return r.ok ? arr(await r.json()) : []; } };
+}
+async function bidInboxPut(q, method, prefer, b){   /* true = this call wrote the row */
+  const r = await fetch(sbUrl() + '/rest/v1/sp_rows' + q, { method: method, headers: H({ Prefer: prefer + 'return=representation' }), body: JSON.stringify(b) });
+  if (!r.ok) throw Fail(502, 'Database write failed (' + r.status + ').'); const l = await r.json().catch(function(){ return []; }); return Array.isArray(l) && l.length === 1;
+}
 async function loadKey(who, key, ctx){
   const parts = key.split(':');
   const head = parts[0];
+  if (key === 'bidinbox') return who.isAdmin && (await deskOf(who, ctx)).sub ? require('./_lib/bidinbox.js').view(bidInboxDeps(who, ctx), who).catch(function(e){ console.warn('[subportal] bidinbox', e.message); return { err: true }; }) : null;   /* patch BIDINBOX */
   if (key === 'planreqs') {   /* plans requests: GrayCo sees all, a sub only their own */
     if (who.isAdmin) return (await listRows([eq('collection', 'planreqs')])).map(function(r){ return r.data; });
     if (!who.profile) return [];
@@ -5355,8 +5372,11 @@ async function spHandler(event) {
         link: function(inv){ return inv && s(inv.token) && !inv.usedAt ? PORTAL_ORIGIN + '/?invite=' + s(inv.token) + '&job=' + encodeURIComponent(s(inv.jobId)) + (s(inv.as) === 'supplier' ? '&as=supplier' : '') : PORTAL_ORIGIN + '/'; },
         send: function(n){ return require('./_lib/subnotify.js').send(n); },
         optedOut: async function(ph){ try { const st = await require('./missed-call.js')._test.stateGet(); return !!((st && st.optout) || {})[ph]; } catch (er) { return true; } } };
+      if (body.op === 'delete' || body.op === 'undo') return J(200, await AP.notice(d, who, body.op === 'delete'));   /* patch BIDINBOX: ✕ Delete this notice · Undo */
       if (body.op === 'send' || body.op === 'retry') return J(200, await AP.sendAll(d, who.email, body.op === 'retry'));
       return J(200, AP.view(await AP.list(d))); }
+    if (action === 'bid-inbox') { if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' });   /* patch BIDINBOX */
+      const r = await require('./_lib/bidinbox.js').act(bidInboxDeps(who, ctx), who, body), code = r.code || 200; delete r.code; return J(code, r.ok ? await signAll(r) : r); }
     if (action === 'bid-paperhold') { if (!who.isAdmin) return J(403, { error: 'GrayCo staff only.' }); const jobId = s(body.jobId); if (!okId(jobId)) return J(400, { error: 'Pick a job.' });
       const out = {}; for (const r of (await listRows([eq('collection', 'bids'), eq('job_id', jobId)])).slice(0, 80)) { const d = r.data || {}; if (d.accepted || d.rejected || d.withdrawn) continue; const ph = await apprHold(s(d.userId), jobId); if (ph.length) out[s(d.id || r.id)] = ph; }
       return J(200, { ok: true, holds: out }); }

@@ -33,8 +33,20 @@ function html(job, link){
     '<p><a href="' + e(link) + '" style="display:inline-block;padding:10px 16px;background:#B45309;color:#fff;border-radius:8px;text-decoration:none;font-weight:bold">Open the job and the plans</a></p>' +
     '<p>You can download plans and submit your bid right away; just finish your profile and papers so we can approve it.</p><p>— GrayCo Construction Services</p></div>';
 }
+/* patch BIDINBOX (owner 12/28: "be able to delete this notice"): an Admin's ✕ on the card — gone for every Admin and for good, new invites too.
+   One small record says who and when; nothing is sent, and what was sent before stays on file. Undo brings the card back. */
+const OFF = 'notice_off';
+async function deleted(d){ const r = await d.getRow('apology', OFF), x = r && r.data; return x && x.on === true ? x : null; }
+async function notice(d, who, on){
+  const old = await d.getRow('apology', OFF), at = new Date(d.now()).toISOString(), by = low(who.email);
+  if (!!(old && old.data && old.data.on === true) !== on)
+    await d.upsertRows([{ collection: 'apology', id: OFF, data: { id: OFF, on: on, by: by, byName: s(who.profile && who.profile.name), at: at, log: ((old && old.data && old.data.log) || []).concat([{ at: at, by: by, on: on }]).slice(-20) } }], by);
+  return on ? view(GONE()) : Object.assign(view(await list(d)), { restored: true });
+}
+function GONE(){ return { ok: true, deleted: true, days: DAYS, waiting: 0, failed: 0, people: [], jobs: [], preview: '', _jobs: {} }; }
 /* who would get it (preview) — never staff / customers, one line per person per job, already-sent ones marked */
 async function list(d){
+  if (await deleted(d)) return GONE();
   const since = d.now() - DAYS * 86400e3, staff = await d.staffEmails();
   const rows = await d.listRows([d.eq('collection', 'invites')]);
   const jobs = {}, out = [], seen = {};
@@ -77,4 +89,4 @@ async function sendAll(d, by, retry){   /* retry = true: only the ones that fail
   }
   return res;
 }
-module.exports = { list: list, view: view, sendAll: sendAll, message: message, html: html, ledgerId: ledgerId, DAYS: DAYS };
+module.exports = { notice: notice, list: list, view: view, sendAll: sendAll, message: message, html: html, ledgerId: ledgerId, DAYS: DAYS };

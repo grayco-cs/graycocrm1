@@ -31,7 +31,10 @@ function api(body){
     .then(function(r){ return r.text().then(function(t){ var j = {}; try { j = JSON.parse(t); } catch (e) { j = { error: t.slice(0, 160) }; } j.__status = r.status; return j; }); }, function(e){ return { ok: false, error: 'No internet (' + (e && e.message) + ')' }; });
 }
 var CACHE = {};
-function load(pid){ return api({ op: 'get', projectId: s(pid) }).then(function(j){ if (j && j.ok) CACHE[s(pid)] = { at: Date.now(), d: j }; return j; }); }
+/* patch SUBSHAREQ: a person the server says no to is not asked again for that job (today), and has no strip there */
+function whoDay(pid){ var u = {}; try { u = JSON.parse(W.localStorage.getItem('grayco_user') || '{}') || {}; } catch (e) {} u = u.user || u; return s(u.email || u.id) + '|' + new Date().toDateString() + '|' + s(pid); }
+var NO = {}; try { NO = JSON.parse(W.sessionStorage.getItem('gc_subc_no') || '{}') || {}; } catch (e) {}
+function load(pid){ return api({ op: 'get', projectId: s(pid) }).then(function(j){ if (j && j.__status === 403) { NO[whoDay(pid)] = 1; try { W.sessionStorage.setItem('gc_subc_no', JSON.stringify(NO)); } catch (e) {} W.setTimeout(tick, 0); } if (j && j.ok) CACHE[s(pid)] = { at: Date.now(), d: j }; return j; }); }
 
 /* ── the per-sub picker rows (job page and ✅ Approvals use the same) ── */
 function rowsHtml(subs, sel, ro){
@@ -159,7 +162,7 @@ function anchors(){
 function tick(){
   if (D.hidden) return;
   try {
-    var A = anchors(), ok = [];
+    var A = anchors().filter(function(a){ return !NO[whoDay(a.pid)]; }), ok = [];   /* patch SUBSHAREQ */
     A.forEach(function(a){
       var nx = a.after.nextElementSibling, pid = a.pid;
       var mine = nx && nx.classList && nx.classList.contains('gcsubc-panel') && nx.getAttribute('data-pid') === pid ? nx : null;

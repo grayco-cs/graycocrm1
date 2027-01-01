@@ -245,7 +245,7 @@ export async function api(action, payload = {}, { anonymous = false, retried = f
   if (!r.ok) {
     const busy = r.status === 502 || r.status === 503 || r.status === 504;   /* patch BIDPATH LOADRETRY: never "Task timed out after 26 seconds" */
     const err = new Error(busy ? 'GrayCo\'s site is busy right now — nothing was lost. Try again in a moment.' : (j.error || ('Request failed (' + r.status + ')')));
-    err.status = r.status;
+    err.status = r.status; err.data = j;   /* patch BIDINBOX: what a colleague already answered */
     if (j.code) err.code = j.code;   /* patch SUBREACCT: e.g. 'exists' — the sign-up's e-mail already has an account */
     if (r.status !== 401 && r.status !== 409 && action !== 'client-error' && !(r.status === 403 && /^Your bid can't go through until GrayCo has a valid /.test(String(err.message || '')))) {   /* patch DENYNOTE: a bid kept back for papers is an answer, not a fault */
     reportError('call', { call: action, status: r.status, message: err.message }); err.reported = true; }   /* patch BIDSITEOK */

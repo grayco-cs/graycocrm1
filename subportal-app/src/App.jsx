@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Hammer, FileText, Upload, Download, Plus, X, Check, Clock,
   MapPin, DollarSign, Users, Link as LinkIcon, LogOut, Globe,
@@ -32,7 +32,7 @@ import { PsOfferCard, offersFor, offersLoose } from './PsOffer.jsx';   // patch 
 import { psNoPlans, psMailto } from './plansSoon.js';   // patch PLANSSOON   // patch TRADEEDIT: the job page's trade scopes card (staff)
 import { setFileJob, zipInBrowser, saveBlob } from './plandl.js';
 import { onDownloadFail, setDownloadReporter, downloadFailed, retryOnce, dlContacts, dlMessage, dlDraft, dlWho, staffDlMessage } from './dlfail.js';   // patch DLFIX: a failed download names the estimator / PM, 💬 Message them, Try again   // patch PLANDL: fresh, named, typed plan downloads
-import { TradeChips as StTradeChips, AreaPicker, areaHas, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC, useTradeList } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
+import { TradeChips as StTradeChips, AreaPicker, areaHas, milesMissing, areaOut, areaFrom, tradesPickedFrom, tradesOut, FinishProfile, finishMissing, AreaFlag, TC as stTC, useTradeList } from './SubTrades.jsx';   // patch SUBTRADES: the master trade list, the service-area picker, "Finish your profile"
 import { SpDesc, SpPrices, SpProfileCard, SpBanner, SpStaffBar, SpStaffBox, SpEstimateRefs, spFilter, spSignupErr, spRowsOut, spTermsOut, spBlankRow } from './SubPrice.jsx';   // patch SUBPRICE: what a sub does + their prices
 import { WorkTypeChips, WorkTypePills, BidTypePick, KindHead, KindEmpty, splitKinds, isResidentialJob, cleanWorkTypes, PrefStars } from './BidKinds.jsx';   // patch BIDKINDS: commercial / residential bids, a sub's types of work
 import { SubGroupsPanel, GroupInvite } from './SubGroups.jsx';   // patch SUBGROUPS2: 👥 Sub groups (staff) + 👥 Invite a group on ✉️ Invite subs
@@ -43,6 +43,7 @@ import { PwTextReset } from './PwText.jsx';   // patch BIDPATH PWTEXT: 📱 Text
 import { SubJobs, BidsSwitch, bidsTabs } from './SubJobs.jsx';   // patch SUBSIMPLE3: 📢 Bids · 🧰 My jobs · 👤 Profile
 import { SubSubmittals } from './Submittals.jsx';   // patch SUBMITTALS: 📑 My submittals (this sub's own only)   // patch SUGGESTINV: 📨 Suggested invites (the CRM's list, one click sends through invite-send)
 import '../../threadwho-core.js';   // patch NOUNKNOWN: window._gcThreadWho — who a thread is with (never "Unknown"), the same rules as the server and the CRM
+import { BidInbox, inboxEntries, inboxWaiting } from './BidInbox.jsx';   // patch BIDINBOX: 💬 Messages — every bid job's questions, messages and plan requests in one list
 import '../../invite-fit.js';   // patch BIDINVITE2: window._gcInviteFit — the same invitee / trade rules as the server and the CRM
 /* patch BIDES: Ls('English', 'Español') — the words of a screen in the language picked (the T dictionary is for the shared ones) */
 const Ls = (en, es) => curLang() === 'es' ? es : en;
@@ -1193,8 +1194,17 @@ function ApologyCard({ showToast }) {
   const [d, setD] = useState(null), [busy, setBusy] = useState(false), [open, setOpen] = useState(false);
   const load = () => api('apology-invites', { op: 'list' }).then(setD, () => setD(null));
   useEffect(() => { load(); }, []);   // eslint-disable-line
-  if (!d || !d.ok || (!d.waiting && !d.failed)) return null;
-  return <div data-apology="1" style={{ border: '2px solid #F59E0B', background: '#FFFBEB', borderRadius: 12, padding: 16, marginBottom: 16 }}>
+  /* patch BIDINBOX (owner 12/28: "be able to delete this notice"): ✕ / Delete this notice — gone for every Admin and for good; Undo for some seconds */
+  const [gone, setGone] = useState(false), [err, setErr] = useState('');
+  const del = async on => { if (busy) return; setBusy(true); setErr(''); const was = d; if (on) setD({ ...d, deleted: true });
+    try { const r = await api('apology-invites', { op: on ? 'delete' : 'undo' }); setD(r); setGone(on); if (on) setTimeout(() => setGone(false), 9000); }
+    catch (e) { setD(was); setErr(on ? Ls('Not deleted: it could not be saved. Tap again when you have signal.', 'No se borró: no se pudo guardar. Intente de nuevo con señal.') : Ls('Could not bring it back. Tap again.', 'No se pudo recuperar. Intente de nuevo.')); }
+    setBusy(false); };
+  if (d && d.deleted && gone) return <div data-apology-gone="1" role="status" style={{ fontSize: 14, color: styles.text2, padding: '8px 0 16px' }}>{Ls('Deleted.', 'Borrado.')} <button type="button" data-apology-undo="1" disabled={busy} onClick={() => del(false)} style={{ background: 'none', border: 0, padding: '8px 6px', color: styles.accentDk, fontWeight: 700, fontSize: 14, fontFamily: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}>{Ls('Undo', 'Deshacer')}</button>{err && <span role="alert" style={{ color: '#B91C1C' }}> {err}</span>}</div>;
+  if (!d || !d.ok || d.deleted || (!d.waiting && !d.failed)) return null;
+  return <div data-apology="1" style={{ position: 'relative', border: '2px solid #F59E0B', background: '#FFFBEB', borderRadius: 12, padding: 16, paddingRight: 52, marginBottom: 16 }}>
+    <button type="button" data-apology-x="1" aria-label={Ls('Delete this notice', 'Borrar este aviso')} title={Ls('Delete this notice', 'Borrar este aviso')} disabled={busy} onClick={() => del(true)} style={{ position: 'absolute', top: 6, right: 6, width: 44, height: 44, border: 0, background: 'none', fontSize: 20, color: '#78350F', cursor: 'pointer' }}>✕</button>
+    {err && <div role="alert" data-apology-err="1" style={{ fontSize: 14, color: '#B91C1C', marginBottom: 6 }}>{err}</div>}
     <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 4 }}>🙏 Resend invites — apology</div>
     <div style={{ fontSize: 13, color: '#78350F', marginBottom: 8 }}>{d.waiting} people invited in the last {d.days} days still get it — {d.jobs.map(j => `${j.job} (${j.waiting})`).join(' · ')}. Never to staff or customers; texts wait for 7 AM; each person once per job.</div>
     <div data-apology-preview="1" style={{ fontSize: 13, background: '#fff', border: '1px solid #FCD34D', borderRadius: 8, padding: 10, whiteSpace: 'pre-wrap', marginBottom: 8 }}>{d.preview}</div>
@@ -1203,6 +1213,7 @@ function ApologyCard({ showToast }) {
       {d.waiting > 0 && <Btn size="sm" data-apology-send="1" disabled={busy} onClick={async () => { setBusy(true); try { const r = await api('apology-invites', { op: 'send' }); showToast(`Sent ${r.sent} · waiting for 7 AM ${r.queued} · portal only ${r.skipped}${r.failed ? ' · failed ' + r.failed : ''}`); await load(); } catch (e) { showToast(e.message, 'error'); } setBusy(false); }}>{busy ? 'Sending…' : `Send to ${d.waiting}`}</Btn>}
       {d.failed > 0 && <Btn size="sm" variant="ghost" data-apology-retry="1" disabled={busy} onClick={async () => { setBusy(true); try { const r = await api('apology-invites', { op: 'retry' }); showToast(`Sent ${r.sent} · waiting for 7 AM ${r.queued}${r.failed ? ' · failed again ' + r.failed : ''}`); await load(); } catch (e) { showToast(e.message, 'error'); } setBusy(false); }}>{`Retry failed (${d.failed})`}</Btn>}
       <Btn size="sm" variant="ghost" onClick={() => setOpen(!open)}>{open ? 'Hide list' : 'Who gets it'}</Btn>
+      <Btn size="sm" variant="ghost" data-apology-del="1" disabled={busy} onClick={() => del(true)}>{Ls('Delete this notice', 'Borrar este aviso')}</Btn>
     </div>
   </div>;
 }
@@ -1518,6 +1529,8 @@ function BidApp() {
   const [messages, setMessages] = useState([]);   // {id, jobId, senderId, senderName, senderCompany, senderRole, body, at, readBy: []}
   const [questions, setQuestions] = useState([]); // 33.151 pre-bid Q&A: {id, jobId, body, attachments, at, answer, visibility, num}
   const [mquotes, setMquotes] = useState([]);     // patch SUPPLIER: material quotes {id, jobId, userId, lines, total, status}
+  const [planReqs, setPlanReqs] = useState([]), [inbox, setInbox] = useState(null), inboxKeep = useRef({});   // patch BIDINBOX: 💬 Messages (staff; null = this person has none)
+  const takeInbox = data => { setPlanReqs(prev => data.planreqs || prev); setInbox(prev => !data.bidinbox ? null : data.bidinbox.err && prev && !prev.err ? prev : data.bidinbox.err ? { off: [], crm: {}, jobs: [], err: true } : data.bidinbox); };
   const [acks, setAcks] = useState([]);           // patch SYS2: {id, jobId, num, userId, at} — "I acknowledge addendum #n"
   const [subDocs, setSubDocs] = useState({});  // { userId: docs[] }
   const [docOpen, setDocOpen] = useState('');   // patch DENYNOTE: the paper type 📷 Upload a clearer copy opens
@@ -1531,6 +1544,11 @@ function BidApp() {
   useEffect(() => { setActiveJob(prev => prev ? (jobs.find(j => j.id === prev.id) || prev) : prev); }, [jobs]);
   /* patch BIDREMIND2: a reminder e-mail's link (?open=<job id>) opens that job once the list is loaded */
   const openWanted = useRef((() => { try { return new URLSearchParams(window.location.search).get('open') || ''; } catch (e) { return ''; } })());
+  /* patch BIDINBOX: 💬 Messages — made from what the page already loaded */
+  const hasInbox = !!user && user.role === 'admin' && !impersonatedFrom && !!inbox;
+  const inboxList = useMemo(() => hasInbox ? inboxEntries({ jobs, users, questions, messages, planreqs: planReqs, box: inbox }) : [], [hasInbox, jobs, users, questions, messages, planReqs, inbox]);
+  const inboxN = inboxWaiting(inboxList).length;
+  const inboxReload = async keys => { const { data } = await api('load', { keys }); rememberLoaded(keys, data); if (data.jobs) setJobs(data.jobs); if (data.messages) setMessages(data.messages); if (data.planreqs) setPlanReqs(data.planreqs); if (data.bidinbox) takeInbox(data); };
   const [loading, setLoading] = useState(true);
   const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
   const [toast, setToast] = useState(null);
@@ -1554,7 +1572,8 @@ function BidApp() {
   // Load everything this person may see (the server filters it), after sign-in.
   async function loadAll(u) {
     const subKey = u.role === 'admin' ? 'subdocs:*' : `subdocs:${u.id}`;
-    const data = await sloadMany([...COLLECTIONS, subKey]);
+    const data = await sloadMany([...COLLECTIONS, ...(u.role === 'admin' ? ['planreqs', 'bidinbox'] : []), subKey]);   /* patch BIDINBOX */
+    if (u.role === 'admin') takeInbox(data);
     setUsers(data.users || []);
     setJobs(data.jobs || []);
     setBids(data.bids || []);
@@ -1667,7 +1686,7 @@ function BidApp() {
       ticking = true;
       try {
         const subKey = user.role === 'admin' ? 'subdocs:*' : `subdocs:${user.id}`;
-        const keys = [...COLLECTIONS, subKey];
+        const keys = [...COLLECTIONS, ...(user.role === 'admin' ? ['planreqs', 'bidinbox'] : []), subKey];   /* patch BIDINBOX */
         const { data } = await api('load', { keys });
         if (saveGeneration() !== gen || savesPending()) return;   // something was saved meanwhile; next time
         await sloadManyApply(keys, data);
@@ -1675,6 +1694,7 @@ function BidApp() {
     };
     async function sloadManyApply(keys, data) {
       rememberLoaded(keys, data); setLoadFail(false);   /* patch BIDNOLOAD */
+      if (user.role === 'admin') takeInbox(data);   /* patch BIDINBOX */
       setUsers(data.users || []);
       setJobs(data.jobs || []);
       setBids(data.bids || []);
@@ -1869,6 +1889,7 @@ function BidApp() {
     { id: 'mySettings', label: t.mySettings, icon: Settings },
   ] : isAdmin ? [
     { id: 'jobs', label: t.jobs, icon: Briefcase },
+    ...(hasInbox ? [{ id: 'inbox', label: '💬 ' + Ls('Messages', 'Mensajes'), icon: MessageSquare, n: inboxN }] : []),   /* patch BIDINBOX: always up top, with how many wait */
     { id: 'addJob', label: t.addJob, icon: Plus },
     { id: 'allBids', label: t.allBids, icon: ClipboardList },
     { id: 'estimating', label: t.estimating, icon: TrendingUp },
@@ -1996,7 +2017,7 @@ function BidApp() {
                 const Icon = tab.icon;
                 return (
                   <button key={tab.id} type="button" role="tab" aria-selected={active} data-nav={tab.id}
-                    onClick={() => { setView(tab.id); setActiveJob(null); setDocOpen(''); }}
+                    onClick={() => { if (tab.id === 'inbox') inboxKeep.current = {}; setView(tab.id); setActiveJob(null); setDocOpen(''); }}
                     style={{
                       background: active ? styles.navy : 'transparent',
                       color: active ? '#fff' : styles.text2,
@@ -2010,6 +2031,7 @@ function BidApp() {
                     onMouseLeave={e => { if (!active) e.currentTarget.style.background = 'transparent'; }}>
                     <Icon size={15} />
                     <span className="nav-tab-label">{tab.label}</span>
+                    {tab.n > 0 && <span data-nav-n={tab.n} aria-label={tab.n + ' ' + Ls('to answer', 'por responder')} style={{ background: '#B91C1C', color: '#fff', borderRadius: 999, padding: '1px 7px', fontSize: 12, fontWeight: 800, lineHeight: 1.4 }}>{tab.n}</span>}   {/* patch BIDINBOX */}
                   </button>
                 );
               })}
@@ -2084,7 +2106,7 @@ function BidApp() {
             <FinishProfile user={user} showToast={showToast} onDone={u2 => { setUser(u2); setUsers(users.map(x => x.id === u2.id ? { ...x, ...u2 } : x)); showToast(Ls('Thanks — your profile is finished.', 'Gracias — su perfil está completo.')); try { window.location.reload(); } catch (e) { /* ignore */ } }} />
           ) : activeJob ? (
             <JobDetail t={t} job={activeJob} user={user} bids={bids} setBids={setBids}
-              onBack={() => setActiveJob(null)} showToast={showToast}
+              onBack={() => setActiveJob(null)} backLabel={view === 'inbox' ? Ls('← Back to messages', '← Volver a los mensajes') : ''} showToast={showToast}
               jobs={jobs} setJobs={setJobs} users={users} subDocs={subDocs}
               estimates={estimates} setEstimates={setEstimates}
               activity={activity} setActivity={setActivity}
@@ -2097,6 +2119,9 @@ function BidApp() {
           ) : (
             <>
               {isAdmin && view === 'jobs' && <ApologyCard showToast={showToast} />}   {/* patch PLANDLHOT */}
+              {view === 'inbox' && hasInbox && <BidInbox t={t} entries={inboxList} jobs={jobs} users={users} invites={invites} user={user} box={inbox} keep={inboxKeep} setBox={setInbox} reload={inboxReload} loadPlans={loadPlansFor}
+                needLabel={k => prLabel(t, k)} allRe={ALL_RE} showToast={showToast} onWhole={j => { setActiveJob(j); setTimeout(() => window.scrollTo(0, 0), 0); }}
+                put={(col, rec) => { const f = l => l.some(x => x.id === rec.id) ? l.map(x => x.id === rec.id ? { ...x, ...rec } : x) : [...l, rec]; (col === 'questions' ? setQuestions : col === 'messages' ? setMessages : setPlanReqs)(f); }} />}   {/* patch BIDINBOX */}
               {rcHere && <ReadyChecklist key={'rc-' + user.id} t={t} user={user} docs={subDocs[user.id]} pending={pendingApproval} onGo={rcGo} />}   {/* patch SUBUX */}
               {view === 'jobs' && user && (user.role === 'sub' || user.role === 'supplier') && !(user.trades || []).filter(Boolean).length && !impersonatedFrom &&
                 <TradeNeed t={t} showToast={showToast} onSave={tr => { setUsers(users.map(u => u.id === user.id ? { ...u, trades: tr } : u)); setUser({ ...user, trades: tr }); }} />}   {/* patch TRADENEED */}
@@ -2467,7 +2492,7 @@ function AuthScreen({ t, lang, setLang, mode, setMode, onLogin, showToast }) {
     /* patch SUBREORDER: a "Request a new account" carries the contact (name, phone, company, city, trades) for the owner to approve —
        the company description, prices and service area stay on the account it replaces, so they are not asked for here */
     if (!reacct) { setSpShowErr(true); const spE = spSignupErr(spDesc, spRows, spTerms, form.acctType); if (spE) { setError(spE); return; } }   /* patch SUBPRICE */
-    if (!reacct && !areaHas(suArea)) { setSpShowErr(true); setError(Ls('Pick where you work (at least one service area, or "Will travel").', 'Escoja dónde trabaja (al menos un área de servicio, o "Viajo").')); return; }   /* patch SUBTRADES: required */
+    if (!reacct && !areaHas(suArea)) { setSpShowErr(true); setError(milesMissing(suArea) ? Ls('You ticked "Will travel": type how many miles.', 'Marcó "Viajo": escriba cuántas millas.') : Ls('Pick where you work (at least one service area, or "Will travel").', 'Escoja dónde trabaja (al menos un área de servicio, o "Viajo").')); return; }   /* patch SUBTRADES: required */
     /* patch EDGELIC (owner 12/15: an electrician typed the license in the 📎 papers "License" line, not the License-required box → blocked):
        a licensed trade with no file in the box uses the papers line's license (number, state, expiration, file) */
     let licsNow = lics;
@@ -2999,14 +3024,16 @@ function JobList({ t, jobs, user, users, invites, onOpen, bids }) {
       </div>
     </div>
   );
+  /* patch BIDINBOX: the number in the header is what the list shows — "3 of 9" when 🔒 Private / 🌐 Public hides some */
+  const allSt = isAdm ? pjobs.filter(j => jfStOk(j, jfSt)).length : visibleJobs.length, headN = visibleJobs.length < allSt ? `${visibleJobs.length} ${Ls('of', 'de')} ${allSt}` : visibleJobs.length;
   if (visibleJobs.length === 0) {
-    return <div>{archBtn}<EmptyState icon={Briefcase}
+    return <div>{isAdm && <SectionHeader icon={Briefcase} title={showArch ? `${t.jobs} — ${t.archivedJobs}` : t.jobs} count={headN} />}{archBtn}<EmptyState icon={Briefcase}
       message={user.role === 'admin' ? t.noJobsAdmin : t.noJobs} /></div>;
   }
 
   return (
     <div>
-      <SectionHeader icon={Briefcase} title={showArch ? `${t.jobs} — ${t.archivedJobs}` : t.jobs} count={visibleJobs.length} />
+      <SectionHeader icon={Briefcase} title={showArch ? `${t.jobs} — ${t.archivedJobs}` : t.jobs} count={headN} />
       {archBtn}
       <BidReminders t={t} user={user} jobs={visibleJobs} onOpen={onOpen} />
       {/* patch BIDKINDS: 🏢 Commercial bids, then 🏠 Residential bids — each its own grid and empty line */}
@@ -3816,7 +3843,7 @@ function PlansRequests({ t, job, user, isAdmin, showToast, onAdded, onLink, onAd
 /* ============================================================
    JOB DETAIL — view, download plans, submit bid
    ============================================================ */
-function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJobs, users, subDocs, estimates, setEstimates, activity, setActivity, invites, setInvites, messages, setMessages, questions, setQuestions, acks, setAcks, mquotes, setMquotes, setView }) {
+function JobDetail({ t, job, user, bids, setBids, onBack, backLabel, showToast, jobs, setJobs, users, subDocs, estimates, setEstimates, activity, setActivity, invites, setInvites, messages, setMessages, questions, setQuestions, acks, setAcks, mquotes, setMquotes, setView }) {
   const isAdmin = user.role === 'admin';
   const [notesEdit, setNotesEdit] = useState(null);   /* patch NOTESCLEAN */
   const isSupplier = user.role === 'supplier';   /* patch SUPPLIER */
@@ -4307,7 +4334,7 @@ function JobDetail({ t, job, user, bids, setBids, onBack, showToast, jobs, setJo
   return (
     <div className="fade-in">
       <Btn variant="ghost" size="sm" icon={ChevronLeft} onClick={onBack} style={{ marginBottom: 20 }}>
-        {t.back}
+        {backLabel ? backLabel.slice(2) : t.back}
       </Btn>
       <div data-bn-job={job.id} />   {/* patch BIDNOTICE: 📣 notices / Notice to bidders mount (bidnotice-ui.js) */}
       {user.role === 'sub' && <BnSubBanner job={job} lang={t === T.es ? 'es' : 'en'} showToast={showToast} />}   {/* patch BIDNOTE: GrayCo's notes on their bid + Reply + Update my bid */}

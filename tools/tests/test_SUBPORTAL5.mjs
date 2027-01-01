@@ -43,6 +43,7 @@ const A = await computer('wjohnson@grayco-cs.com', { build: BUILD });
 await signIn(A, 'wjohnson@grayco-cs.com', 20000);
 const wait = async (f, arg, ms = 20000) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await A.ev(f, arg).catch(() => null); if (v) return v; await sleep(300); } return v; };
 ok('B0 the CRM is up', !!await wait(() => window._gcSubConfirm && window._gcScopeDiff && window._gcScopeVer && (window._crm.projects || []).length >= 2 && (window._crm.invoices || []).length >= 3 && (window._crm.schedule || []).length >= 2, null, 60000));
+await wait(() => window._gcSubConfirm.list().length >= 3, null, 15000);   /* the subs list loads a moment after the jobs */
 let L = await A.ev(() => window._gcSubConfirm.list().map(x => x.pid + ':' + x.subId + ':' + x.why.join('+')).sort());
 ok('B1 offered: Zedd Drywall on P1 (its invoice), Demo Paint on P1 (agreement), Zedd Drywall on P2 (schedule); not Dee Electric (already on P1), not the lumber yard (not a sub)',
   JSON.stringify(L) === JSON.stringify(['P1:S1:🧾 sub invoice #1001', 'P1:S2:📝 sub agreement', 'P2:S1:📅 on the schedule 11/20']), L);
