@@ -323,8 +323,11 @@ function sovHtml(p, v){
     (v.warn.length ? '<p style="color:#b45309"><b>⚠ Fix before approving:</b><br>' + v.warn.map(esc).join('<br>') + '</p>' : '<p style="color:#166534">✓ The lines add up to the contract exactly.</p>') +
     '<p style="color:#55626F">Approve → posted to the customer’s portal as the schedule of values and set as the job’s schedule of values for pay apps. Nothing is shown to the customer before.</p>';
 }
+/* patch PAYAPPINV (owner 12/28): a schedule of values is for pay applications, and those are only for commercial jobs: none is made anywhere else */
+function sovOff(p, data){ try { return !require('./payappoffer.js').offerNow(p, data).show; } catch (e) { return false; } }
 async function sovStep(data, p, rec, force){
   if (rec.sov && /^(approved|posted)$/.test(s(rec.sov.state))) return { state: rec.sov.state };
+  if (sovOff(p, data)) { rec.sov = { state: 'skipped', off: true, at: iso(), lines: [], warn: [], note: '' }; return { state: 'skipped' }; }
   /* 💵 Pay on completion (Estimate Builder): a client who pays in full at the end needs no schedule of values — skipped, still offered
      on the strip ("Make one anyway"); a GC (or "anyway") gets a ONE-line schedule: the contract amount itself (nothing invented) */
   if (onComp(p) && rec.kind !== 'gc' && !force) {
@@ -383,12 +386,13 @@ async function sweep(){
   for (const p of qual) { const j0 = jobs[s(p.id)]; if (j0 && (j0.at || j0.baseline)) continue; const r = await trigger({ data: data, p: p, why: qualify(data, p).why }); if (r && r.started) out.started++; if (out.started >= 10) break; }
   let turned = 0;   /* patch HOMEPAPERS: a homeowner's job that is a claim / a company's now */
   for (const pid of Object.keys(jobs)) {
-    const c0 = obj(jobs[pid].coi), v0 = obj(jobs[pid].sov); if (!(c0.home && c0.state === 'skipped') && !(v0.home && v0.state === 'skipped')) continue;
+    const c0 = obj(jobs[pid].coi), v0 = obj(jobs[pid].sov); if (!(c0.home && c0.state === 'skipped') && !(v0.home && v0.state === 'skipped') && !(v0.off && v0.state === 'skipped')) continue;
     const p = arr(data.projects).find(function(x){ return s(x.id) === pid; }); if (!p || gone(p) || history(p) || homeowner(data, p)) continue;
+    if (!(c0.home && c0.state === 'skipped') && sovOff(p, data)) continue;   /* patch PAYAPPINV: still not a commercial job */
     if (++turned > 10) break;
     const rec = await jobRec(pid); rec.kind = isGc(data, p) ? 'gc' : s(rec.kind);
     if (rec.coi && rec.coi.home && rec.coi.state === 'skipped') { rec.coi = null; try { await coiStep(data, p, rec); } catch (e) { rec.coi = { state: 'failed', at: iso(), error: clip(e && e.message, 120) }; } }
-    if (rec.sov && rec.sov.home && rec.sov.state === 'skipped') { rec.sov = null; try { await sovStep(data, p, rec); } catch (e) { rec.sov = { state: 'failed', at: iso(), error: clip(e && e.message, 120) }; } }
+    if (rec.sov && (rec.sov.home || rec.sov.off) && rec.sov.state === 'skipped') { rec.sov = null; try { await sovStep(data, p, rec); } catch (e) { rec.sov = { state: 'failed', at: iso(), error: clip(e && e.message, 120) }; } }
     await mutate(pid, function(cur){ cur.kind = rec.kind; cur.coi = rec.coi; cur.sov = rec.sov; cur.log = arr(rec.log); });
     out.turned = turned;
   }
@@ -415,6 +419,7 @@ async function sweep(){
 async function sovApprove(pid, by, now){
   let data; try { data = await _D.crm(); } catch (e) { return { ok: false, error: 'The CRM records could not be read — try again.' }; }
   const p = arr(data.projects).find(function(x){ return s(x.id) === s(pid); }); if (!p) return { ok: false, error: 'The job is not in the cloud (deleted?).' };
+  if (sovOff(p, data)) return { ok: true, posted: false, sent: false, note: 'Not a commercial job: nothing was set, its payment schedule stays.' };   /* patch PAYAPPINV */
   const rec = await jobRec(pid); if (!rec.sov) return { ok: false, error: 'No schedule of values draft on this job.' };
   if (/^(approved|posted)$/.test(s(rec.sov.state))) return { ok: true, already: true };
   /* the draft as it stands now (lines edited on the strip are kept; the contract is read again) */
@@ -521,7 +526,7 @@ function pubRec(rec){
   return { started: !!rec.at, baseline: !!rec.baseline && !rec.at, at: s(rec.at), why: s(rec.why), kind: s(rec.kind),
     coi: c ? { state: s(c.state), home: !!c.home, at: s(c.at), reqId: s(c.reqId), holder: c.holder ? { name: s(c.holder.name), address: s(c.holder.address) } : null, wording: c.wording || null, receivedAt: s(c.receivedAt), files: arr(c.files).length, reminded: s(c.reminded), missing: c.missing || [] } : null,
     w9: w ? { state: s(w.state), at: s(w.at), day: s(w.day) } : null,
-    sov: v ? { state: s(v.state), home: !!v.home, at: s(v.at), lines: arr(v.lines).map(function(l){ return { desc: s(l.desc), value: l.value == null ? null : r2(l.value), warn: s(l.warn) }; }), total: r2(v.total), contract: r2(v.contract), contractFrom: s(v.contractFrom), retainagePct: num(v.retainagePct), retainageFrom: s(v.retainageFrom), warn: arr([]).concat(v.warn || []).map(s), estName: s(v.estName), approvedAt: s(v.approvedAt), approvedBy: s(v.approvedBy), cardId: s(v.cardId) } : null,
+    sov: v ? { state: s(v.state), off: !!v.off, home: !!v.home, at: s(v.at), lines: arr(v.lines).map(function(l){ return { desc: s(l.desc), value: l.value == null ? null : r2(l.value), warn: s(l.warn) }; }), total: r2(v.total), contract: r2(v.contract), contractFrom: s(v.contractFrom), retainagePct: num(v.retainagePct), retainageFrom: s(v.retainageFrom), warn: arr([]).concat(v.warn || []).map(s), estName: s(v.estName), approvedAt: s(v.approvedAt), approvedBy: s(v.approvedBy), cardId: s(v.cardId) } : null,
     coiRequire: rec.coiRequire ? { ai: !!rec.coiRequire.ai, waiver: !!rec.coiRequire.waiver, pnc: !!rec.coiRequire.pnc } : null,
     log: arr(rec.log).slice(-12) };
 }
@@ -537,6 +542,7 @@ async function retry(pid, step, by){
   const p = arr(data.projects).find(function(x){ return s(x.id) === s(pid); }); if (!p) return { ok: false, code: 404, error: 'The job is not in the cloud yet.' };
   const rec = await jobRec(pid); if (!rec.at) return { ok: false, error: 'Start the GC paperwork on this job first.' };
   if (step === 'sov' && rec.sov && /^(approved|posted)$/.test(s(rec.sov.state))) return { ok: false, error: 'The schedule of values is already approved.' };
+  if (step === 'sov' && sovOff(p, data)) return { ok: false, error: 'This is only for commercial jobs.' };
   if (step === 'sov') rec.sov = null; if (step === 'coi' && rec.coi && rec.coi.state === 'skipped') rec.coi = null;
   const r = step === 'coi' ? await coiStep(data, p, rec) : step === 'w9' ? await w9Step(data, p, rec) : step === 'sov' ? await sovStep(data, p, rec, true) : null;
   if (!r) return { ok: false, error: 'Unknown step.' };
@@ -545,5 +551,5 @@ async function retry(pid, step, by){
   return { ok: true, step: step, state: r.state };
 }
 
-module.exports = { retry, onComp, oneLineSov, finalCard, doneJob, KEY, _D, qualify, holderOf, wording, buildSov, pickEst, contractOf, retainageOf, trigger, sweep, sovApprove, sovEdit, fixApproved, onApproved, onCoiReceived,
+module.exports = { _sovOff: sovOff, retry, onComp, oneLineSov, finalCard, doneJob, KEY, _D, qualify, holderOf, wording, buildSov, pickEst, contractOf, retainageOf, trigger, sweep, sovApprove, sovEdit, fixApproved, onApproved, onCoiReceived,
   portalFiles, gcDocs, gcDocFile, portalInto, state, pubRec, setRequire, ledger, jobRec, bizAfter, coiBody, signedEst, isGc, homeowner };

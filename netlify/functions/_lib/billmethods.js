@@ -63,9 +63,10 @@ async function suggest(body, who){
   /* re-read the words on the server when they came along: the server's own reading wins (never a number the page typed) */
   if (s(body.text)) { const d = BC.detect(String(body.text).slice(0, 60000)); found = d.found; body.setup = d.setup; }
   if (!found.length) return { status: 200, out: { ok: true, none: true } };
-  const setup = body.setup && typeof body.setup === 'object' ? body.setup : {};
+  let setup = body.setup && typeof body.setup === 'object' ? body.setup : {};
   const C = D.core(), data = await C.crmData(true), p = C.findProject(data, pid);
   if (!p) return { status: 404, out: { ok: false, retry: true, error: 'The job is not in the cloud yet.' } };
+  try { const PO = require('./payappoffer.js'); if (!(await PO.offerFor(p, data)).show) { const nd = BC.noPayApps({ found: found, setup: setup }); found = nd.found; setup = nd.setup; if (!found.length) return { status: 200, out: { ok: true, none: true } }; } } catch (e) {}   /* patch PAYAPPINV: pay applications only on a commercial job */
   const mand = found.some(function(f){ return f.mandatory; }), file = clip(body.file, 140), id = cardId(pid, found);
   const clean = BC.merge(p.billing, setup);
   const ok = await C.queueApproval({ id: id, kind: 'record_fix', pid: pid, jobName: s(p.name), pm: C.pmOf(data, p), channel: 'crm', to: '',

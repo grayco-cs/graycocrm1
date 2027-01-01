@@ -45,15 +45,15 @@ DATA = {
   ],
   projects: [
     { id: 'OLD', name: 'Old GC job', customerId: 'c1', client: 'Acme Builders', status: 'approved', contract: 1000 },
-    { id: 'P1', name: 'Acme Clinic', customerId: 'c1', client: 'Acme Builders', status: 'estimating', contract: 3500.5, address: '1 Clinic Way', autoPO: 'S101' },
+    { id: 'P1', name: 'Acme Clinic', type: 'Commercial TI', customerId: 'c1', client: 'Acme Builders', status: 'estimating', contract: 3500.5, address: '1 Clinic Way', autoPO: 'S101' },
     { id: 'P2', name: 'Home not signed', customerId: 'c2', client: 'Pat Home', status: 'approved' },
     { id: 'P3', name: 'Home signed', customerId: 'c2', client: 'Pat Home', status: 'estimating', contract: 2000 },
-    { id: 'P4', name: 'Beta Tower', customerId: 'c3', client: 'Beta GC Inc', status: 'estimating', contract: 500 },
+    { id: 'P4', name: 'Beta Tower', type: 'Commercial TI', customerId: 'c3', client: 'Beta GC Inc', status: 'estimating', contract: 500 },
     { id: 'P5', name: 'Home pay on completion', customerId: 'c2', client: 'Pat Home', status: 'estimating', contract: 8000, payOnCompletion: true, drawPlan: { key: 'oncomp' } },
-    { id: 'P6', name: 'Beta pay on completion', customerId: 'c3', client: 'Beta GC Inc', status: 'estimating', contract: 4200, payOnCompletion: true, drawPlan: { key: 'oncomp' } },
-    { id: 'P7', name: 'Acme both', customerId: 'c1', client: 'Acme Builders', status: 'estimating', contract: 300 },
-    { id: 'P8', name: 'Acme no agent', customerId: 'c1', client: 'Acme Builders', status: 'estimating', contract: 100 },
-    { id: 'P9', name: 'Acme mismatch', customerId: 'c1', client: 'Acme Builders', status: 'estimating', contract: 1000 },
+    { id: 'P6', name: 'Beta pay on completion', type: 'Commercial TI', customerId: 'c3', client: 'Beta GC Inc', status: 'estimating', contract: 4200, payOnCompletion: true, drawPlan: { key: 'oncomp' } },
+    { id: 'P7', name: 'Acme both', type: 'Commercial TI', customerId: 'c1', client: 'Acme Builders', status: 'estimating', contract: 300 },
+    { id: 'P8', name: 'Acme no agent', type: 'Commercial TI', customerId: 'c1', client: 'Acme Builders', status: 'estimating', contract: 100 },
+    { id: 'P9', name: 'Acme mismatch', type: 'Commercial TI', customerId: 'c1', client: 'Acme Builders', status: 'estimating', contract: 1000 },
     { id: 'P10', name: 'No address GC', customerId: 'c4', client: 'NoAddr GC', status: 'estimating', contract: 100 }
   ],
   estimates: [
@@ -188,7 +188,7 @@ const cardsLike = function(re){ return Object.keys(cards).filter(function(k){ re
   ok(r5.sov.state === 'skipped' && !cards.appr_gcdocs_sov_P5, 'client paying on completion: SOV skipped (no card)');
   ok(r6.sov.lines.length === 1 && r6.sov.lines[0].value === 4200 && r6.sov.retainagePct === 0 && !r6.sov.warn.length, 'GC paying on completion: one-line SOV = contract, no retainage');
   const rr = await GD.retry('P5', 'sov', 'Pat PM');
-  ok(rr.ok && (await GD.jobRec('P5')).sov.lines.length === 1, '"Make one anyway" offers a one-line SOV');
+  ok(!rr.ok && !((await GD.jobRec('P5')).sov.lines || []).length, 'a schedule of values asked for on a job that is not commercial: not made (owner 12/28)');
   ok(!cardsLike(/^appr_gcdocs_final_/).length, 'no final invoice before completion');
   P('P5').status = 'completed'; await GD.sweep(); await GD.sweep();
   const fc = cards.appr_gcdocs_final_P5;
@@ -235,7 +235,7 @@ const cardsLike = function(re){ return Object.keys(cards).filter(function(k){ re
     for (const vp of [{ w: 1440, h: 900, n: 'desktop' }, { w: 390, h: 844, n: 'phone' }]) {
       const ctx = await b.newContext({ viewport: { width: vp.w, height: vp.h }, deviceScaleFactor: 2 });
       const pg = await ctx.newPage();
-      await pg.addInitScript(function(st){ window.__GC_AUTH__ = { isAdmin: function(){ return true; }, session: function(){ return { access_token: 't' }; } };
+      await pg.addInitScript(function(st){ window._gcPayApps = { show: function(){ return true; } }; window.__GC_AUTH__ = { isAdmin: function(){ return true; }, session: function(){ return { access_token: 't' }; } };
         window.fetch = async function(u, o){ const b = JSON.parse(o.body); return { json: async function(){ return st[b.pid] || { ok: true }; } }; }; }, ST);
       const html = page().replace('</body>', '<script src="/gcdocs.js"></script></body>');
       await pg.route('http://crm.test/**', function(rt){ const u = rt.request().url(); return rt.fulfill(/gcdocs\.js$/.test(u) ? { contentType: 'application/javascript', body: fs.readFileSync(path.join(ROOT, 'gcdocs.js'), 'utf8') } : { contentType: 'text/html', body: html }); });

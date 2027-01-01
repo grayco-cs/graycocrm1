@@ -81,7 +81,7 @@ function edit(pid){
   var o0 = D.getElementById('gctp-ov'); if (o0) o0.remove();
   var t = theirPo(p), o = D.createElement('div'); o.id = 'gctp-ov'; o.className = 'gctp-ov'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-pid', s(p.id));
   o.innerHTML = '<div class="gctp-in" role="dialog" aria-label="Their PO">' +
-    '<h3>🧾 Their PO / contract #</h3><div class="m">' + esc(p.name) + (t.our ? ' · our PO ' + esc(t.our) : '') + ' — the GC\'s / owner\'s own number for this job. It prints on pay apps (G702 / G703), invoices and lien waivers next to ours. Leave it blank if they have none.</div>' +
+    '<h3>🧾 Their PO / contract #</h3><div class="m">' + esc(p.name) + (t.our ? ' · our PO ' + esc(t.our) : '') + ' — the GC\'s / owner\'s own number for this job. It prints on ' + ((W._gcPayApps && W._gcPayApps.show(p)) ? 'pay apps (G702 / G703), ' : '') + 'invoices and lien waivers next to ours. Leave it blank if they have none.</div>' +
     '<label for="gctp-po">Their PO #</label><input id="gctp-po" data-tp="po" autocomplete="off" value="' + esc(t.po) + '" placeholder="e.g. their purchase order #">' +
     '<label for="gctp-job">Their job / contract # (optional)</label><input id="gctp-job" data-tp="job" autocomplete="off" value="' + esc(t.job) + '">' +
     '<div class="gctp-st" data-tp-st role="status"></div><div class="gctp-act"><button type="button" data-tp-a="x">Close</button><button type="button" class="pri" data-tp-a="save">💾 Save on the job</button></div></div>';

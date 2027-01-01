@@ -101,9 +101,10 @@ function clean(b){
 /* the job's setup: its own, else what the job already shows (pay apps / schedule of values → AIA-style; a draw plan → draws) — the
    inferred one is marked { inferred: true } and the engine makes nothing by itself for it (the job keeps billing as before) */
 function setupOf(p){
-  if (p && p.billing && typeof p.billing === 'object' && MK[s(p.billing.method)]) return clean(p.billing);
+  var by = low(p && p.billBy);   /* patch PAYAPPINV: a person said which one bills this job: its pay applications or its payment schedule */
+  if (p && p.billing && typeof p.billing === 'object' && MK[s(p.billing.method)]) { var b0 = clean(p.billing); if (by === 'payapps' && !usesPayApps(b0)) b0.method = 'aia'; if (!(by === 'schedule' && usesPayApps(b0))) return b0; }
   var m = 'lump';
-  if (p && (arr(p.payApps).some(function(a){ return !a.removed; }) || arr(p.sov).length)) m = low(p.payAppFormat) === 'standard' ? 'sov' : 'aia';
+  if (p && by !== 'schedule' && (by === 'payapps' || arr(p.payApps).some(function(a){ return !a.removed; }) || arr(p.sov).length)) m = low(p.payAppFormat) === 'standard' ? 'sov' : 'aia';
   else if (p && (p.drawPlan || s(p.drawSchedule))) m = 'draws';
   var o = clean({ method: m, retainage: { work: p && p.retainagePct != null && p.retainagePct !== '' ? p.retainagePct : 0 } });
   o.inferred = true;
@@ -418,6 +419,13 @@ function detect(text){
   if (!found.length) return { found: [], setup: null, mandatory: false };
   return { found: found, setup: setup, mandatory: found.some(function(x){ return x.mandatory; }) };
 }
+/* patch PAYAPPINV: the same reading for a job that is not commercial: no pay application, no schedule of values */
+function noPayApps(d){
+  var o = d && d.setup ? JSON.parse(JSON.stringify(d.setup)) : {}; delete o.aiaRequired; delete o.sovRequired;
+  if (o.method === 'aia' || o.method === 'sov') { delete o.method; if (arr(o.draws).length >= 2) o.method = 'draws'; }
+  var f = arr(d && d.found).filter(function(x){ return x.k !== 'aia' && x.k !== 'sov'; });
+  return { found: f, setup: o, mandatory: f.some(function(x){ return x.mandatory; }) };
+}
 /* a suggestion merged over the job's current setup (the person sees both; nothing is applied until approved) */
 function merge(cur, sug){
   var c = clean(cur || {}), g = sug || {}, o = JSON.parse(JSON.stringify(c));
@@ -443,7 +451,7 @@ function describe(b){
 }
 
 return { METHODS: METHODS, MK: MK, TERMS: TERMS, TRIGGERS: TRIGGERS, CO_WAYS: CO_WAYS, GRACE_MS: GRACE_MS,
-  clean: clean, setupOf: setupOf, usesPayApps: usesPayApps, retainageSplit: retainageSplit, storedRate: storedRate, termsText: termsText, dueFor: dueFor,
+  clean: clean, noPayApps: noPayApps, setupOf: setupOf, usesPayApps: usesPayApps, retainageSplit: retainageSplit, storedRate: storedRate, termsText: termsText, dueFor: dueFor,
   summary: summary, portalView: portalView, applyPayment: applyPayment, kindOf: kindOf, paidOf: paidOf, amtOf: amtOf,
   graceOk: graceOk, coDone: coDone, coWay: coWay, due: due, progressBill: progressBill, recordsBill: recordsBill, costPlusBill: costPlusBill,
   cutoffNext: cutoffNext, cutoffRemind: cutoffRemind, detect: detect, merge: merge, describe: describe, money: money, r2: r2 };

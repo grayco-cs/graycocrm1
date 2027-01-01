@@ -19,7 +19,7 @@ function low(v){ return s(v).toLowerCase(); }
 function clip(v, n){ const t = s(v); return t.length > n ? t.slice(0, n - 1) + '…' : t; }
 function core(){ return require('./portal.js')._core; }
 const EMAIL_RE = /^[^@\s,;<>"]+@[^@\s,;<>"]+\.[a-z]{2,}$/i;
-const REF_RE = /^sb:crm-files\/[0-9a-f]{64}\.pdf$/;
+const REF_RE = /^sb:crm-files\/[0-9a-f]{64}\.pdf$/, PAPER_RE = /^sb:crm-files\/[0-9a-f]{64}\.(pdf|xlsx?|jpe?g|png|heic|webp)$/;   /* patch PAYAPPINV: our own pay application can be a picture or an Excel sheet */
 const PID_RE = /^[A-Za-z0-9_.:-]{1,80}$/;
 
 function e164(v){ const d = s(v).replace(/\D/g, ''); if (d.length === 10) return '+1' + d; if (d.length === 11 && d[0] === '1') return '+' + d; return ''; }
@@ -57,28 +57,43 @@ async function crewText(body, who){
   if (r.held) return { status: 200, out: { ok: true, sms: true, held: true, scheduled: true, releaseAt: r.held.releaseAt, say: require('./_lib/custquiet.js').SAY } };   /* patch CUSTQUIET: 7 PM–7 AM it waits (CUST95: 9 AM–5 PM) */
   return { status: 200, out: { ok: true, sms: !!r.ok, why: r.ok ? '' : r.capped ? r.error : 'The text did not go out (' + (r.status || 'no answer') + ').' } };
 }
+/* patch PAYAPPINV: the card of an earlier version of this job's pay application no longer goes out. → true when the name is one of this job's cards */
+async function stopOld(C, pid, was, who){
+  if (!was || !(was.indexOf('appr_payapp_' + pid.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) + '_') === 0 || was.indexOf('appr_gcp_pa_') === 0)) return false;
+  await C.kvListUpdate(C.AQ_KEY, function(l){
+    const x = l.find(function(y){ return y && s(y.id) === was && s(y.jobId) === pid && /^(waiting|scheduled)$/.test(s(y.status)); }); if (!x) return null;
+    x.status = 'rejected'; x.rejectedBy = who.name || who.email; x.rejectedAt = x.updatedAt = new Date().toISOString(); x.rejectNote = 'A new version took its place.';
+    return { list: l, check: function(l2){ return l2.some(function(y){ return y && s(y.id) === was && s(y.status) === 'rejected'; }); } }; });
+  return true;
+}
 async function queueDoc(body, who){
   const kind = s(body.kind), C = core();
+  if (kind === 'pay_app' && body.stop === true) {   /* patch PAYAPPINV: its new version went out already on their website or by our own e-mail, so the waiting card is taken back */
+    const pid = s(body.projectId); if (!PID_RE.test(pid)) return { status: 400, out: { ok: false, error: 'Open a job first.' } };
+    return { status: 200, out: { ok: await stopOld(C, pid, s(body.replaces), who), stopped: true } };
+  }
   const ref = s(body.ref), fileName = clip(body.fileName, 120) || 'document.pdf', html = String(body.html || '').slice(0, 60000), subject = clip(body.subject, 200);
-  if (!REF_RE.test(ref)) return { status: 400, out: { ok: false, error: 'The PDF is not stored yet — try again in a moment.' } };
+  if (!(kind === 'pay_app' ? PAPER_RE : REF_RE).test(ref)) return { status: 400, out: { ok: false, error: 'The PDF is not stored yet — try again in a moment.' } };
   if (!subject || !s(html)) return { status: 400, out: { ok: false, error: 'A subject and a message are needed.' } };
   if (kind === 'pay_app') {
     const pid = s(body.projectId); if (!PID_RE.test(pid)) return { status: 400, out: { ok: false, error: 'Open a job first.' } };
     const data = await C.crmData(true), p = C.findProject(data, pid);
     if (!p) return { status: 404, out: { ok: false, retry: true, error: 'The job is not in the cloud yet.' } };
-    const num = s(body.number).replace(/[^0-9]/g, '').slice(0, 4) || '1';
+    if (!(await require('./_lib/payappoffer.js').offerFor(p, data)).show) return { status: 409, out: { ok: false, notCommercial: true, error: require('./_lib/payappoffer.js').REFUSE } };   /* patch PAYAPPINV (owner 12/28): only commercial jobs */
+    const num = s(body.number).replace(/[^0-9]/g, '').slice(0, 4) || '1', rev = /^\d{1,3}$/.test(s(body.rev)) && +body.rev > 0 ? '_r' + (+body.rev) : '';   /* patch PAYAPPINV: a new version has its own card */
+    const was = s(body.replaces), own = await stopOld(C, pid, was, who);
     /* patch GCP: on a job GrayCo is hired on by a GC, the AIA pay app goes the GC portal's way — to the GC's billing
        contact, with an "Approve" link on their project page, and its status (sent / approved / paid) is kept */
     try {
       const G = require('./_lib/gcp.js');
       if (G.isGcJob(data, p) && G.billingOf(G.contactsOf(data, p))) {
-        const r = await G.payappAdd(data, p, { id: 'AIA_' + pid.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) + '_' + num, number: num, amount: body.amount, retainage: body.retainage, ref: ref, fileName: fileName, source: body.format === 'standard' ? 'standard' : 'aia', format: body.format === 'standard' ? 'standard' : 'aia', period: s(body.period).slice(0, 60) }, who);   /* patch PORTALKIND2: the chosen pay app document */
+        const r = await G.payappAdd(data, p, { id: 'AIA_' + pid.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) + '_' + num + rev, replaces: own && was.indexOf('appr_gcp_pa_') === 0 ? was.slice(12) : '', number: num, note: s(body.note).slice(0, 600), amount: body.amount, retainage: body.retainage, ref: ref, fileName: fileName, source: body.format === 'standard' ? 'standard' : 'aia', format: body.format === 'standard' ? 'standard' : 'aia', period: s(body.period).slice(0, 60) }, who);   /* patch PORTALKIND2: the chosen pay app document */
         return { status: r.code, out: Object.assign({ gcPortal: true }, r.out, r.out.payapp ? { id: 'appr_gcp_pa_' + r.out.payapp.id } : {}) };
       }
     } catch (e) { if (/already approved/.test(s(e && e.message))) return { status: 409, out: { ok: false, error: s(e.message) } }; }
     const to = s(p.clientEmail || p.customerEmail || p.email);
     if (!EMAIL_RE.test(to)) return { status: 200, out: { ok: false, noEmail: true, error: 'No customer (GC / owner) e-mail on this job — add it on the job, then send again.' } };
-    const id = 'appr_payapp_' + pid.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) + '_' + num;
+    const id = 'appr_payapp_' + pid.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) + '_' + num + rev;
     const ok = await C.queueApproval({ id: id, kind: 'pay_app', pid: pid, jobName: p.name, pm: C.pmOf(data, p), to: to, channel: 'email',
       title: clip(body.title, 120) || ('🏗 Pay application #' + num + ' — ' + clip(p.name, 80)), subject: subject, html: html,
       attachments: [{ kind: 'file', ref: ref, name: fileName }].concat((function(){ const f = p.billing && p.billing.customerForm; return f && /^sb:crm-files\/[0-9a-f]{64}\.(pdf|xlsx?|docx?)$/.test(s(f.ref)) && s(f.ref) !== ref ? [{ kind: 'file', ref: s(f.ref), name: clip(f.name, 120) || 'Customer pay application form' }] : []; })()),   /* patch BILLMETHODS: the customer's own required pay app form (the job's billing setup) goes along */

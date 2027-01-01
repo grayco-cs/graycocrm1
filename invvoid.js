@@ -221,6 +221,7 @@ async function doVoid(id, why, ch, tot){
   await save(C, to ? led : null, 'Invoice voided: ' + why);
   await hide(iv, by, at, why); try { if (W._gcRemoveFromRegister) await W._gcRemoveFromRegister(id); } catch (e) { warn(e); }
   var n = drawNo(iv), j = jobOf(iv); if (n && j && Array.isArray(j.billedDraws) && j.billedDraws.indexOf(n) >= 0 && W._gcxPatchJob && !(W._gcDrawInvoiced && W._gcDrawInvoiced(j.id, n))) { try { W._gcxPatchJob(s(j.id), { billedDraws: j.billedDraws.filter(function(x){ return x !== n; }) }, 'draw ' + n + ' voided'); } catch (e) { warn(e); } }
+  ST.call(W, function(){ try { if (W._gcPayApps) W._gcPayApps.together(); } catch (e) { warn(e); } }, 400);   /* patch PAYAPPINV: a voided invoice voids its pay application at once */
   recon(); redraw(); return { ok: true, say: to ? 'Voided. ' + money(tot) + ' is on the ' + word(to) + ' now.' : 'Voided. It stays in the list, crossed out.' };
 }
 

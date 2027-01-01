@@ -195,7 +195,7 @@ async function gcView(data, p, opts){
   opts = opts || {};
   const C = core();
   const v = await C.buildView(data, p);
-  const st = await jobState(p.id);
+  const st = await jobState(p.id); st.payapps = payState(st.payapps, data, p);   /* patch PAYAPPINV */
   let schedRows = data && Array.isArray(data.schedule) ? data.schedule : null;   /* patch PORTALSCHED: the plan steps are checked against the real schedule */
   if (!schedRows) { try { schedRows = arr((await C.kvRead(['schedule'])).schedule); } catch (e) { schedRows = []; } }
   const docs = docsForGc(await companyDocs());   /* patch COMPANYDOCS: only the ones marked "share with GCs" */
@@ -270,18 +270,23 @@ async function payappAdd(data, p, b, who){
   const C = core(), pm = C.pmOf(data, p), list = contactsOf(data, p), bill = billingOf(list);
   const amount = money(b.amount), ret = money(b.retainage), pct = num(b.retainagePct);
   if (!(amount > 0)) return { code: 400, out: { ok: false, error: 'Enter the amount this period.' } };
+  if (!(await require('./payappoffer.js').offerFor(p, data)).show) return { code: 409, out: { ok: false, notCommercial: true, error: require('./payappoffer.js').REFUSE } };   /* patch PAYAPPINV (owner 12/28): only commercial jobs */
+  const already = /^\d{4}-\d{2}-\d{2}$/.test(s(b.already)) ? s(b.already) : '';   /* patch PAYAPPINV: it went out before (their website, our own e-mail): written down with that day, no card, nothing is sent */
   const pa = await mutateJob(p.id, function(st){
     const n = s(b.number) || String((st.seq.pa || 0) + 1);
     st.seq.pa = Math.max(st.seq.pa || 0, parseInt(n, 10) || 0);
     const x = { id: s(b.id) || uid('PA'), number: clip(n, 12), period: clip(b.period, 60), amount: amount, retainage: ret, retainagePct: pct, ref: s(b.ref), fileName: clip(b.fileName, 120),
-      note: clip(b.note, 600), source: clip(b.source, 40) || 'manual', status: 'waiting', by: who.email, at: nowIso() };
+      note: clip(b.note, 600), source: clip(b.source, 40) || 'manual', status: already ? 'sent' : 'waiting', by: who.email, at: nowIso() };
+    if (already) { x.sentAt = already + 'T17:00:00.000Z'; x.sentOutside = already; }
+    const was = s(b.replaces) && s(b.replaces) !== x.id ? st.payapps.find(function(y){ return y.id === s(b.replaces); }) : null; if (was && was.status !== 'paid') { was.status = 'void'; was.replacedBy = x.id; was.voidedAt = nowIso(); }   /* patch PAYAPPINV: a new version takes its place */
     if (b.format === 'standard' || b.format === 'aia') x.format = b.format;   /* patch PORTALKIND2 */
     if (x.ref && !/^sb:crm-files\/[0-9a-f]{64}\.[a-z0-9]{1,8}$/.test(x.ref)) x.ref = '';
     const i = st.payapps.findIndex(function(y){ return y.id === x.id; });
     if (i >= 0) { if (/approved|paid/.test(st.payapps[i].status)) throw new Error('That pay app is already approved by the GC.'); st.payapps[i] = Object.assign(st.payapps[i], x); } else st.payapps.push(x);
-    logLine(st, who.email, 'Pay app #' + x.number + ' ' + usd(amount) + ' added — waiting on approval to send');
+    logLine(st, who.email, 'Pay app #' + x.number + ' ' + usd(amount) + ' added — ' + (already ? 'already sent on ' + already + ', nothing was sent from here' : 'waiting on approval to send'));
     return x;
   });
+  if (already) return { code: 200, out: { ok: true, payapp: pa, queued: false, already: true } };
   if (!bill) return { code: 200, out: { ok: true, payapp: pa, queued: false, warning: 'There is no GC billing e-mail on this job yet — add the GC contacts, then press Send again.' } };
   const tok = await createLink(p.id, 'pay app ' + pa.number);
   const ok = await C.queueApproval({ id: 'appr_gcp_pa_' + pa.id, kind: 'gcp_payapp_invoice', title: '🏗 Pay app #' + pa.number + ' ' + usd(amount) + ' → ' + (gcCompany(data, p) || 'the GC'),
@@ -289,6 +294,19 @@ async function payappAdd(data, p, b, who){
     html: payMail(p, pa, gcCompany(data, p), gcLink(tok, 'pa=' + pa.id)), attachments: pa.ref ? [{ kind: 'file', ref: pa.ref, name: pa.fileName || ('Pay app ' + pa.number + '.pdf') }] : [],
     meta: { gcp: 'payapp', pid: p.id, payappId: pa.id, cc: list.filter(function(x){ return x.email !== bill.email && x.role === 'billing'; }).map(function(x){ return x.email; }).slice(0, 4) } });
   return { code: 200, out: { ok: true, payapp: pa, queued: !!ok } };
+}
+/* patch PAYAPPINV (owner 12/28): the pay application IS the invoice, so its paid state is read from that invoice: paid in full → paid; a part → what
+   came in (paidAmount), still open. One without an invoice stays as it was marked here. */
+function payState(list, data, p){
+  const P = require('../../../payapp-core.js'), OS = require('../../../onesource-core.js').inv, pid = s(p && p.id), I = arr(data && (arr(data.invoices).length ? data.invoices : data.invs)), apps = arr(p && p.payApps);
+  return arr(list).map(function(x){
+    const a = apps.find(function(y){ return P.gcIdOf(y) === s(x.id); });
+    const iv = I.find(function(i){ return s(i.pid || i.projectId) === pid && !OS.isDead(i) && (s(i.gcPayId) === s(x.id) || (a && s(i.payAppId) === s(a.id))); });
+    if (!iv) return x;
+    const got = money(OS.got(iv)), amt = money(iv.amt != null ? iv.amt : iv.amount), full = OS.paid(iv) || (amt > 0 && got >= amt - 0.01), o = Object.assign({}, x, { invId: s(iv.id), paidAmount: got });
+    if (full) { o.status = 'paid'; o.paidAt = s(x.paidAt) || s(iv.paidDate || iv.lastPaidDate); } else if (o.status === 'paid') { o.status = o.approvedAt ? 'approved' : 'sent'; o.paidAt = ''; }
+    return o;
+  });
 }
 async function payappStatus(p, b, who){
   const id = s(b.id), stt = low(b.status);
@@ -814,7 +832,7 @@ async function inspectAccept(code, b){
   return { ok: true, first: firstName(o.name) };
 }
 
-module.exports = { T, K_LINKS, K_JOBS, K_DOCS, K_DOCST, K_CHECK, K_INSP, DOC_KINDS, TOKEN_RE,
+module.exports = { payState, T, K_LINKS, K_JOBS, K_DOCS, K_DOCST, K_CHECK, K_INSP, DOC_KINDS, TOKEN_RE,
   isGcJob, contactsOf, billingOf, gcCompany, linkFor, linkByToken, createLink, revokeLink, touchLink, gcLink, jobState, mutateJob,
   companyDocs, docOut, docAdd, docRemove, docFlags, DOC_FOLDERS, docFolder, docAccess, docShared, docVisible, docStaffOut, docsForStaff, docsForGc, docApplyAdd, docApplyFlags, docLive, K_LIBCFG, cfgClean, libCfg, libCfgSet, docSigned, docExpired, gcView, payappAdd, payappStatus, coPrice, coVoid, coImported, rfiNew, rfiAnswer,
   gcApprovePay, gcRequestCo, gcSignCo, onApproved, complianceRun, certRun, certStep, certApplyBy, certWarn, K_CERTS, activeGcContacts, custExtras, custCheckin, registryPdf, simplePdf, midJob,

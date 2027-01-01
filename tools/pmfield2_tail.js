@@ -242,11 +242,13 @@ function paint(){ if (!on()) return; try { paintJob(); } catch (e) { warn(e); } 
 
 /* ═════ the phone screens ═════ */
 function closeSheet(){ var o = D.getElementById('gc-pj-sh'); if (o) o.remove(); }
+function payAppWins(p){ try { return !!(W._gcPayApps && W._gcPayTerms && /pay app/.test(s(W._gcPayTerms.contractWins(p)))); } catch (e) { return false; } }   /* patch PAYAPPINV: billed with pay applications: the schedule never bills it a second time */
 function frame(title, sub, body, foot){
   css(); closeSheet();
   var o = D.createElement('div'); o.id = 'gc-pj-sh'; o.className = 'gc-pj-sh'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-gcnav-ignore', '1'); o.setAttribute('data-gc-pu-own', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', title);
   o.innerHTML = '<div class="hd"><button type="button" class="bk" data-pj-x>‹ Back</button><h3>' + esc(title) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</h3></div><div class="bd">' + body + '</div>' + (foot ? '<div class="ft">' + foot + '</div>' : '');
   D.body.appendChild(o);
+  if (o.querySelector('[data-pap-host]') && W._gcPayApps) try { W._gcPayApps.paint(); } catch (e) { warn(e); }   /* patch PAYAPPINV */
   if (o.querySelector('[data-pmco-pid]')) try { W._gcPmCloseout.paint(false); } catch (e) { warn(e); }   /* patch CLOSENOW: the closeout card with the page, not a second later */
   return o;
 }
@@ -318,13 +320,13 @@ var SHEETS = {
     var drafts = L.filter(function(i){ return /draft/i.test(s(i.status)); }), billed = L.filter(function(i){ return !/draft/i.test(s(i.status)); }).reduce(function(a, i){ return a + num(i.amt != null ? i.amt : i.amount); }, 0), paid = L.filter(function(i){ return /paid/i.test(s(i.status)); }).reduce(function(a, i){ return a + num(i.amt != null ? i.amt : i.amount); }, 0);
     var h = '<div class="gc-pj-big"><div><b>' + (ni ? usd(ni.contract) : usd(p.contract)) + '</b><span>Contract + COs</span></div><div><b>' + usd(billed) + '</b><span>Billed</span></div><div><b>' + usd(paid) + '</b><span>Paid</span></div></div>' +
       (drafts.length ? '<div class="gc-pj-card"><b>🕓 ' + drafts.length + ' draft invoice' + (drafts.length === 1 ? '' : 's') + ' waiting in ✅ Approvals</b><div class="m">' + esc(s(drafts[0].desc)) + ' — ' + usd(drafts[0].amt != null ? drafts[0].amt : drafts[0].amount) + '</div></div>' : '') +
-      (ni && !drafts.length ? '<div class="gc-pj-card"><b>Next draw: ' + esc(ni.desc) + '</b><div class="m">' + usd(ni.amt) + ' from the payment schedule</div><button type="button" class="gc-pj-sm pri" data-pj="draw" data-pid="' + esc(pid) + '">💵 Ask for this draw</button></div>' : '') +
+      (ni && !drafts.length && !payAppWins(p) ? '<div class="gc-pj-card"><b>Next draw: ' + esc(ni.desc) + '</b><div class="m">' + usd(ni.amt) + ' from the payment schedule</div><button type="button" class="gc-pj-sm pri" data-pj="draw" data-pid="' + esc(pid) + '">💵 Ask for this draw</button></div>' : '') +
       '<div class="gc-pj-sec">Invoices (' + L.length + ')</div>' + (L.length ? L.map(function(i){ var st = s(i.status) || 'draft';
         return '<div class="gc-pj-card"><div class="top"><div class="t"><b>' + (s(i.num || i.number || i.invNum) ? '#' + esc(i.num || i.number || i.invNum) + ' · ' : '') + esc(s(i.desc || i.description) || 'Invoice') + '</b><div class="m">' + esc([dt(i.date), i.due ? 'due ' + dt(i.due) : ''].filter(Boolean).join(' · ')) + '</div></div><span class="gc-pj-amt">' + usd(i.amt != null ? i.amt : i.amount) + '</span></div><div style="margin-top:6px">' + chip(st, statTone(st)) + '</div></div>'; }).join('') : '<div class="gc-pj-empty">Nothing billed on this job yet.</div>') +
-      (pa.length || W._gcA8 && /commercial|gc|general contractor/i.test(s(p.type || p.jobType)) ? '<div class="gc-pj-sec">Pay applications (' + pa.length + ')</div>' + pa.map(function(a){ return '<div class="gc-pj-card"><div class="top"><div class="t"><b>Pay app #' + esc(a.n) + '</b><div class="m">' + esc(a.periodTo ? 'period to ' + dt(a.periodTo) : '') + '</div></div>' + chip(s(a.status) || 'draft', statTone(a.status)) + '</div></div>'; }).join('') +
-        '<button type="button" class="gc-pj-sm" data-pj="payapp" data-pid="' + esc(pid) + '">🏗 Pay app builder (easier on a tablet)</button>' : '') +
+      '<div data-pap-host="' + esc(pid) + '"></div>' + (pa.length || (W._gcPayApps && W._gcPayApps.show(p)) ? '<div class="gc-pj-sec">Pay applications (' + pa.length + ')</div>' + pa.map(function(a){ var sd = W._gcPayApps ? W._gcPayApps.stand(p, a) : { t: s(a.status) || 'draft', k: a.status }; return '<div class="gc-pj-card"><div class="top"><div class="t"><b>Pay app #' + esc(a.n) + '</b><div class="m">' + esc(a.periodTo ? 'period to ' + dt(a.periodTo) : '') + '</div></div>' + chip(sd.t, statTone(sd.k)) + '</div></div>'; }).join('') +
+        ((W._gcPayApps && W._gcPayApps.show(p)) ? '<button type="button" class="gc-pj-sm" data-pj="payapp" data-pid="' + esc(pid) + '">🏗 Pay app builder (easier on a tablet)</button>' : '') : '') +
       '<div class="gc-pj-empty">A draw you ask for is a draft — it goes through ✅ Approvals before the customer sees it.</div>';
-    return frame('💵 Invoices & draws', p.name, h, btn('draw', '💵 Ask for a draw', pid, 'pri full'));
+    return frame('💵 Invoices & draws', p.name, h, payAppWins(p) ? '' : btn('draw', '💵 Ask for a draw', pid, 'pri full'));
   },
   /* ❓ RFIs & submittals */
   rfi: function(p){

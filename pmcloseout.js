@@ -116,7 +116,7 @@ function facts(p){
   var pid = s(p.id), L = invs().filter(function(i){ return s(i.pid) === pid && !VOID.test(s(i.status)) && !i.archived; });
   var cl = L.filter(function(i){ return i.type === 'client' || (!i.type && !i.vendor && !i.sub); });
   var bills = L.filter(function(i){ return i.type === 'sub' || i.type === 'bill' || i.type === 'vendor' || i.type === 'supplier'; });
-  var ret = cl.reduce(function(t, i){ var r = n2(i.retainage || i.retainageAmt || i.retainageHeld); return t + (r > 0 && !(i.retainageReleased || i.retainagePaid || i.retainageCollected) ? r : 0); }, 0) + n2(p.retainageHeld);
+  var ret = cl.reduce(function(t, i){ if (s(i.payAppId)) return t; var r =  /* patch PAYAPPINV: a pay application's retainage is the total so far, counted once below */ n2(i.retainage || i.retainageAmt || i.retainageHeld); return t + (r > 0 && !(i.retainageReleased || i.retainagePaid || i.retainageCollected) ? r : 0); }, 0) + n2(p.retainageHeld) + (W._gcPayAppCore ? W._gcPayAppCore.held(p) : 0);
   var dk = docsOf(pid), kinds = dk.map(function(d){ return low(d.kind) + ' ' + low(d.name || d.title || d.fileName); });
   var hasK = function(rx){ return kinds.some(function(k){ return rx.test(k); }); };
   var cos = arr(C().changeOrders).filter(function(c){ return s(c.pid || c.projectId) === pid; }).concat(arr(p.cos)).concat(arr(p.changeOrders));

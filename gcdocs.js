@@ -80,6 +80,7 @@ function sovChip(r){
 }
 function chip(k, x){ return '<button type="button" class="chip ' + x[1] + '" data-gd="tog" data-k="' + k + '" aria-expanded="false">' + esc(x[0]) + '</button>'; }
 
+function payOk(pid){ try { return !!(W._gcPayApps && W._gcPayApps.show(pid)); } catch (e) { return false; } }   /* patch PAYAPPINV: a schedule of values goes with pay applications, only on a commercial job */
 function html(pid){
   var st = S.st[pid]; if (!st) return '<div class="gcgd" data-gcgd-box><span class="tt">🛡 GC paperwork</span><span class="mut">loading…</span></div>';
   if (st.error) return '<div class="gcgd" data-gcgd-box><span class="tt">🛡 GC paperwork</span><span class="mut">' + esc(st.error) + '</span></div>';
@@ -87,14 +88,14 @@ function html(pid){
   h += '<div class="hd"><span class="tt">🛡 GC paperwork</span>';
   if (!started) {
     h += '<span class="mut">' + (r && r.baseline ? 'This job was already approved before the CRM did this by itself.' : st.qualifies ? 'Starting…' : st.gc ? 'Starts by itself when the job is Approved (or the proposal is signed).' : 'Starts by itself when the proposal is approved / signed.') + '</span>';
-    h += '<button type="button" class="b gold" data-gd="start"' + dis + '>Start now — ' + (st.home ? 'W-9' : 'COI request, W-9, schedule of values') + '</button></div>';
+    h += '<button type="button" class="b gold" data-gd="start"' + dis + '>Start now — ' + (st.home ? 'W-9' : payOk(pid) ? 'COI request, W-9, schedule of values' : 'COI request, W-9') + '</button></div>';
   } else {
     var ask = function(x){ return !!(x && x.state === 'skipped' && x.home); }, add = function(k, w){ return '<button type="button" class="b" data-gd="retry" data-step="' + k + '"' + dis + '>＋ Add ' + w + '</button>'; };   /* patch HOMEPAPERS */
-    h += (ask(r.coi) ? '' : chip('coi', coiChip(r))) + chip('w9', w9Chip(r)) + (ask(r.sov) ? '' : chip('sov', sovChip(r))) + (ask(r.coi) ? add('coi', 'COI') : '') + (ask(r.sov) ? add('sov', 'schedule of values') : '') + '</div>';
+    h += (ask(r.coi) ? '' : chip('coi', coiChip(r))) + chip('w9', w9Chip(r)) + (ask(r.sov) || !payOk(pid) ? '' : chip('sov', sovChip(r))) + (ask(r.coi) ? add('coi', 'COI') : '') + (ask(r.sov) && payOk(pid) ? add('sov', 'schedule of values') : '') + '</div>';
     var k = S.open[pid];
     if (k === 'coi') h += coiPanel(pid, st, r, dis);
     if (k === 'w9') h += w9Panel(pid, st, r, dis);
-    if (k === 'sov') h += sovPanel(pid, st, r, dis);
+    if (k === 'sov' && payOk(pid)) h += sovPanel(pid, st, r, dis);
   }
   if (S.msg[pid]) h += '<div class="msg" data-gcgd-msg style="color:' + (S.msg[pid].bad ? '#991b1b' : '#065f46') + '">' + esc(S.msg[pid].t) + '</div>';
   return h + '</div>';
@@ -191,7 +192,7 @@ function act(pid, op, extra, quiet){
   return api(Object.assign({ op: op, pid: pid }, extra || {})).then(function(r){
     delete S.busy[pid];
     if (!r || !r.ok) S.msg[pid] = { t: (r && r.error) || 'Did not work — try again.', bad: true };
-    else if (!quiet) S.msg[pid] = { t: op === 'start' ? (r.already ? 'Already started.' : (S.st[pid] && S.st[pid].home ? '✓ Started — W-9.' : '✓ Started — COI request, W-9 and schedule of values draft.')) : op === 'retry' ? '✓ Done.' : op === 'sov_edit' ? '✓ Draft saved.' : op === 'require' ? '✓ Saved — the next COI request uses it.' : op === 'w9sign' ? '✓ Signature saved — tap “Make again”.' : '✓ Done.' };
+    else if (!quiet) S.msg[pid] = { t: op === 'start' ? (r.already ? 'Already started.' : (S.st[pid] && S.st[pid].home ? '✓ Started — W-9.' : payOk(pid) ? '✓ Started — COI request, W-9 and schedule of values draft.' : '✓ Started — COI request and W-9.')) : op === 'retry' ? '✓ Done.' : op === 'sov_edit' ? '✓ Draft saved.' : op === 'require' ? '✓ Saved — the next COI request uses it.' : op === 'w9sign' ? '✓ Signature saved — tap “Make again”.' : '✓ Done.' };
     return load(pid).then(function(){ return r; });
   });
 }
