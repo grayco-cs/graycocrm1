@@ -4,8 +4,8 @@
    "Need to send these directly to the PM easier, should be able to send these still without phone" · "if there isn't one it auto sends to
    marketing to mark as bad lead no phone number, recording needs to be available to hear too, all jobs that do not get assigned in 24 hours
    from Google LSA get sent back to admin to qualify or send to PM".
-   1. strip(lead)   📤 Send to <first name> — one tap, on the lead page's Google box, 🚨 Leads at risk, the 📤 on a list row and the
-                    24-hour card. PMs, assistant PMs and the admins, never an estimator. Then "Sent to Sam · text sent  ↩ Undo".
+   1. strip(lead)   the small button "Send to PM ▾" (LEADBTN): the list of people, one tap sends — the lead page's Google box, 🚨 Leads at
+                    risk, a list row and the 24-hour card. PMs, assistant PMs and the admins, never an estimator. Then "Sent to Sam · text sent  ↩ Undo".
    2. hearBtn(id)   ▶ Hear the call: our recording plays here; else Google's page opens; else "No recording for this call".
    3. phoneBox(id)  "No phone number yet" + one box (the admins, the office, Marketing, the PM who has the lead).
    4. mktCard(todo) Marketing's "📵 No phone number: mark it bad in Google" · card24(card) the admins' "Google lead nobody took".
@@ -57,7 +57,6 @@ var LD = { at: 0, l: [], n: {} };
 function loadN(p){ var n = low(p.name), e = low(p.email), k = e + '|' + n;
   if (Date.now() - LD.at > 1000) LD = { at: Date.now(), n: {}, l: arr(W._crm && W._crm.leads).filter(function(l){ return has(l) && !closed(l); }).map(function(l){ return [low(l.pm || l.estimator || l.apm), low(l.pmEmail), low(l.estimatorEmail)]; }) };
   if (LD.n[k] == null) LD.n[k] = LD.l.filter(function(x){ return x[0] === n || (e && (x[1] === e || x[2] === e)); }).length; return LD.n[k]; }
-function firstOf(p, all){ var w = s(p.name).split(/\s+/), f = w[0]; return all.some(function(q){ return q !== p && s(q.name).split(/\s+/)[0] === f; }) && w[1] ? f + ' ' + w[1][0] + '.' : f; }
 
 /* ── 1. one tap ── */
 var S = {};   /* by inbox id: { busy, to, msg, sent: { sid, to, how, at, prev }, back } */
@@ -67,7 +66,7 @@ var HOW = { sent: 'text sent', held: 'text waits for 7:00 AM', nocell: 'no cell 
 function how(j){ return j.noCell ? HOW.nocell : HOW[j.sms] || s(j.say) || 'in the CRM'; }
 /* the job for this lead (LEADWATCH makes it when a person gives a lead to a PM) waits: while ↩ Undo is there, and on a lead without a number until
    the number is here or somebody marked it good — a caller nobody can call back is not a job yet */
-function hold(l, sure){ if (!isLsa(l)) return false; var t = Date.now() - Date.parse(s(obj(l.sentToPm).at)); return (!phoneOf(l) && !sure) || (t > -60000 && t < UNDO_MS + 5000); }
+function hold(l, sure){ var g = isLsa(l), sp = obj(l && l.sentToPm), t = Date.now() - Date.parse(s(sp.at)); return (g && !phoneOf(l) && !sure) || ((g || !!sp.undo) && t > -60000 && t < UNDO_MS + 5000); }   /* LEADBTN: any lead sent with ↩ Undo */
 function undoOk(z){ return !!(z && z.sent && s(z.sent.sid) && !z.sent.undone && Date.now() - z.sent.at < UNDO_MS); }
 function sentHtml(id){
   var z = st(id); if (!z.sent) return '';
@@ -75,16 +74,19 @@ function sentHtml(id){
   return '<div data-ls2-done role="status" style="flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:8px 10px;border-radius:10px;background:#f0fdf4;border:1px solid #bbf7d0;color:#14532d"><span>✓ Sent to <b>' + esc(z.sent.to) + '</b> · ' + esc(z.sent.how) + '</span>'
     + (undoOk(z) ? '<button type="button" data-ls2-undo="' + esc(ibId(id)) + '" style="' + B + 'min-height:40px;padding:0 12px;border:1px solid #cbd5e1;background:#fff;color:#334155">↩ Undo</button>' : '') + (z.msg ? '<span style="color:#b91c1c">' + esc(z.msg) + '</span>' : '') + '</div>';
 }
-function strip(l, o){
+function LB(){ return W._gcLeadBtn || null; }
+/* patch LEADBTN: what happened to the send (Sent to … ↩ Undo / Taken back / not sent yet) */
+function said(l, o){
   o = o || {}; if (!l && !o.id) return ''; var id = ibId(o.id || l), z = st(id);
-  if (z.sent && (z.sent.undone ? Date.now() - z.sent.at < 12000 : undoOk(z) || o.page) && (!z.sent.undone || !sendable(l))) return sentHtml(id);
-  if (!(o.id && !l ? canSend() : sendable(l))) return '';
-  var all = people(), had = z.sent && z.sent.undone ? sentHtml(id) : '';
-  return had + '<div data-ls2-strip="' + esc(id) + '" role="group" aria-label="Send this Google lead to" style="flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px;align-items:stretch"><b style="align-self:center;color:#166534">📤 Send to</b>'
-    + all.map(function(p){ var n = loadN(p), on = z.busy && z.to === low(p.email); return '<button type="button" data-ls2-to="' + esc(p.email) + '" data-id="' + esc(id) + '"' + (z.busy ? ' disabled' : '') + ' title="' + esc('Send to ' + p.name) + '" style="' + B + 'min-height:48px;min-width:84px;padding:4px 12px;border:1px solid #166534;background:#166534;color:#fff;line-height:1.2' + (z.busy && !on ? ';opacity:.5' : '') + '">'
-      + (on ? 'Sending…' : esc(firstOf(p, all)) + '<span style="display:block;font:400 12px Inter,Arial,sans-serif;color:#dcfce7">' + n + ' open lead' + (n === 1 ? '' : 's') + '</span>') + '</button>'; }).join('')
-    + (o.note === false ? '' : '<button type="button" data-ls2-note="' + esc(id) + '"' + (z.busy ? ' disabled' : '') + ' style="' + B + 'min-height:48px;padding:0 10px;border:0;background:none;color:#166534;text-decoration:underline">Add a note first</button>')
-    + (z.msg ? '<div data-ls2-msg role="status" style="flex:1 1 100%;color:#b91c1c;font-weight:700">' + esc(z.msg) + '</div>' : '') + '</div>';
+  if (z.sent && (z.sent.undone ? Date.now() - z.sent.at < 12000 : undoOk(z) || o.page)) return sentHtml(id);
+  return z.msg && !z.busy ? '<div data-ls2-msg role="status" style="flex:1 1 100%;color:#b91c1c;font-weight:700">' + esc(z.msg) + '</div>' : '';
+}
+/* 📤 one small button that opens the list of people (tools/leadbtn_ui.js); one tap on a name sends */
+function strip(l, o){
+  o = o || {}; if (!l && !o.id) return ''; var id = ibId(o.id || l), z = st(id), b = LB();
+  if (z.sent && !z.sent.undone && (undoOk(z) || o.page)) return said(l, o);
+  if (!(o.id && !l ? canSend() : sendable(l))) return z.sent && z.sent.undone ? said(l, o) : '';
+  return said(l, o) + (b ? b.send(l, { id: id }) : '');
 }
 var KEEP = ['pm', 'pmEmail', 'estimator', 'estimatorEmail', 'assignedAt', 'assignedBy', 'assignConfirmed', 'sentToPm', 'lwMade', 'hold', 'pmAssign', 'autoAssignedAt', 'inboxState'];
 function go(id, email, o){
@@ -96,7 +98,7 @@ function go(id, email, o){
     var j = r.j || {}; z.sent = { sid: s(j.sid), to: s(j.to), how: how(j), at: Date.now(), prev: prev, leadId: s(l.id) }; z.msg = ''; delete ASK[id]; repaint(id);
     if (!(o && o.quiet)) sayBar(id); gone24(id);
     ST.call(W, function(){ repaint(id); try { W.dispatchEvent(new Event('gc-ls2-over')); } catch (e) {} }, UNDO_MS + 6000); return r; };
-  return Promise.resolve().then(function(){ return P().send(l.id, email, s(o && o.note), { once: true, deep: true }); }).then(end, function(){ return end({ net: true }); });
+  return Promise.resolve().then(function(){ return P().send(l.id, email, s(o && o.note), { once: true, deep: true, undo: true }); }).then(end, function(){ return end({ net: true }); });
 }
 function undo(id){
   id = ibId(id); var z = st(id), t = z.sent; if (!undoOk(z) || z.busy) return Promise.resolve(null); z.busy = true; z.msg = '';
@@ -114,17 +116,14 @@ function sayBar(id){
   b = low1('gc-ls2-bar', sentHtml(id)); ST.call(W, function(){ if (b.isConnected) b.remove(); }, z.sent.undone ? 6000 : 20000);
 }
 function low1(id, h){ var o = D.getElementById(id); if (o) o.remove(); o = D.createElement('div'); o.id = id; o.setAttribute('data-gc-keep', '1'); o.style.cssText = 'position:fixed;left:12px;right:12px;bottom:calc(16px + env(safe-area-inset-bottom));margin:0 auto;max-width:520px;box-sizing:border-box;background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-radius:12px;padding:10px 12px;box-shadow:0 10px 30px rgba(15,23,42,.25);font:14px/1.4 Inter,Arial,sans-serif;z-index:2147483600'; o.innerHTML = h; D.body.appendChild(o); return o; }
-/* 📤 on a list row: the names right there */
-function menu(id, at){
-  closeMenu(); var l = lead(id); if (!l) return; var o = low1('gc-ls2-menu', ''); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'Send this Google lead to'); o.setAttribute('data-id', ibId(l)); o.style.bottom = 'auto'; o.style.right = 'auto'; o.style.margin = '0'; o.style.width = 'min(380px,calc(100vw - 24px))'; paintMenu();
-  var r = at && at.getBoundingClientRect ? at.getBoundingClientRect() : null; if (!r || !(r.width || r.bottom)) r = { left: (W.innerWidth - o.offsetWidth) / 2, bottom: W.innerHeight / 3 };   /* the button sits in the row's ⋯ menu */ o.style.left = Math.max(12, Math.min(r.left, W.innerWidth - o.offsetWidth - 12)) + 'px'; o.style.top = Math.max(8, Math.min(r.bottom + 6, W.innerHeight - o.offsetHeight - 8)) + 'px';
-}
-function paintMenu(){ var o = D.getElementById('gc-ls2-menu'); if (!o) return; var h = strip(lead(o.getAttribute('data-id'))); if (!h || /data-ls2-done/.test(h)) { o.remove(); return; } o.innerHTML = '<div style="display:flex;gap:8px;align-items:flex-start"><div style="flex:1">' + h + '</div><button type="button" data-ls2-x aria-label="Close" style="' + B + 'min-height:40px;min-width:40px;border:0;background:none;color:#475569;font-size:18px">✕</button></div>'; }
-function closeMenu(){ var o = D.getElementById('gc-ls2-menu'); if (o) o.remove(); }
+/* 📤 on a list row: the same list of people */
+function menu(id, at){ var b = LB(); if (b) b.openFor(s((lead(id) || {}).id || id), at); }
+/* "Add a note first": the lead, with the form that takes a note */
+function note(id){ var l = lead(id); if (!l) return; try { if (W._gcInbox && W._gcInbox.close) W._gcInbox.close(); } catch (x) {} var d = D.getElementById('gcl-drawer'), H = W._gcLeadsHub, here = d && d.getClientRects().length && H && H.ui && s(H.ui().open) === s(l.id); if (here) { P().openPick(l.id); return; } try { if (W._setView) W._setView('leads'); } catch (x) {} ST.call(W, function(){ try { H.open(l.id); } catch (x) {} P().openPick(l.id); }, 60); }
 
 /* ── 2. ▶ Hear the call ── */
 function canHear(l, id){ if (canSend() || mkt()) return true; l = l || lead(id); return !!l && mine(l) && !/superintendent|estimator|field|labor/i.test([me().u.role, me().u.position, me().u.title].map(s).join(' ')); }
-function hearBtn(id, l, o){ id = ibId(id); if (!id || !canHear(l, id)) return ''; o = o || {}; return '<button type="button" data-ls2-hear="' + esc(id) + '" aria-label="Hear the call" title="Hear the call" style="' + (o.css || B + 'min-height:44px;padding:0 14px;border:1px solid #166534;background:#fff;color:#166534') + '">▶' + (o.icon ? '' : ' Hear the call') + '</button>'; }
+function hearBtn(id, l, o){ id = ibId(id); if (!id || !canHear(l, id)) return ''; o = o || {}; return '<button type="button" data-ls2-hear="' + esc(id) + '" aria-label="Hear the call" title="Hear the call" ' + (o.cls ? 'class="' + o.cls + '" ' : '') + 'style="' + (o.cls ? '' : o.css || B + 'min-height:44px;padding:0 14px;border:1px solid #166534;background:#fff;color:#166534') + '">▶' + (o.icon ? '' : ' Hear the call') + '</button>'; }
 function au(id){ return '<div data-ls2-au="' + esc(ibId(id)) + '" style="flex:1 1 100%"></div>'; }
 var REC = {}, LINK = {};
 function linkOf(id){ var x = item(id), l = lead(id), ex = obj(l && l.leadExtra), t = Date.parse(s(ex.lsaCallAt) || s(l && (l.receivedAt || l.createdAt)) || s(x && x.at)), u = [s(l && l.lsaLink), s(ex.lsaLink), s(LINK[id]), s(x && x.link), s(obj(M24[id]).link)].filter(function(v){ return /^https:\/\/(ads\.google\.com|localservices\.google\.com|c\.gle)\//.test(v) && !(/c\.gle\//.test(v) && isFinite(t) && Date.now() - t > 3 * 864e5); })[0]; return u || LIST; }
@@ -132,7 +131,7 @@ function gLink(u, t){ return '<a href="' + esc(u) + '" target="_blank" rel="noop
 function hear(id, btn){
   id = ibId(id); var box = btn && btn.closest ? btn.closest('[data-ls2-box]') : null, out = box && box.querySelector('[data-ls2-au]'), t0 = btn && btn.innerHTML;
   var put = function(h){ HEARD[id] = box && out ? { h: h, at: Date.now() } : null; if (out && out.isConnected) out.innerHTML = h; else { var o = low1('gc-ls2-play', '<div style="display:flex;gap:8px;align-items:center"><div style="flex:1">' + h + '</div><button type="button" data-ls2-x aria-label="Close" style="' + B + 'min-height:40px;min-width:40px;border:0;background:none;color:#475569;font-size:18px">✕</button></div>'); o.setAttribute('data-id', id); } };
-  if (btn) { if (btn.disabled) return Promise.resolve(null); btn.disabled = true; btn.textContent = btn.getAttribute('data-ls2-ic') ? '…' : 'Loading…'; }
+  if (btn) { if (btn.disabled) return Promise.resolve(null); btn.disabled = true; btn.textContent = btn.getAttribute('data-ls2-ic') ? '…' : 'Loading…'; if (out && btn.closest('[data-lb-rest]')) out.textContent = 'Loading…'; }
   var get = function(q){ return Promise.race([Promise.resolve(W.fetch('/.netlify/functions/call-recording?lead=' + encodeURIComponent(id) + q, { cache: 'no-store' })).then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ j.__s = r.status; return j; }); }).catch(function(){ return { net: true }; }), new Promise(function(ok){ ST.call(W, function(){ ok({ net: true }); }, WAIT_MS); })]); };
   var fin = function(h, k){ if (btn && btn.isConnected) { btn.disabled = false; btn.innerHTML = t0; } put(h); return { id: id, k: k }; };
   return get('').then(function(j){
@@ -166,7 +165,7 @@ function savePhone(id, v){
   try { if (D.activeElement && D.activeElement.hasAttribute('data-ls2-phin')) D.activeElement.blur(); } catch (e) {}
   z.busy = true; z.msg = ''; repaint(id);
   return api('lsaphone=1', { leadId: id, phone: p }).then(function(j){ z.busy = false; if (!j || !j.ok) { z.msg = s(j && j.error) || LATER; repaint(id); return j; }
-    delete PH[id]; var l = lead(id), H = W._gcLeadsHub, q = null; try { q = l && !phoneOf(l) && H && H.patchLead ? H.patchLead(l.id, function(x){ x.phone = p; if (x.contact && typeof x.contact === 'object') x.contact = Object.assign({}, x.contact, { phone: p }); }) : null; } catch (e) {}
+    delete PH[id]; delete ASK[id]; var l = lead(id), H = W._gcLeadsHub, q = null; try { q = l && !phoneOf(l) && H && H.patchLead ? H.patchLead(l.id, function(x){ x.phone = p; if (x.contact && typeof x.contact === 'object') x.contact = Object.assign({}, x.contact, { phone: p }); }) : null; } catch (e) {}
     try { if (W._gcLsaCalls && item(id)) W._gcLsaCalls.load(); } catch (e) {}
     DONE[id] = { t: 'Saved. It is a normal lead now.', at: Date.now() }; return Promise.resolve(q).then(function(){ repaint(id); return j; }, function(){ repaint(id); return j; }); });
 }
@@ -174,14 +173,23 @@ function noPh(id, l){   /* the words on a lead without a number: '' · 'mkt' */
   if (!l || phoneOf(l) || !isLsa(l)) return ''; var x = item(id), n = obj(x && x.noPhone); return n.mkt ? 'mkt' : 'no'; }
 
 /* ── the lead page's Google box ── */
-function pageTop(l){ var h = strip(l, { page: true }); return h; }
+function pageTop(l){ return said(l, { page: true }); }
+/* the buttons behind "More" on the lead page's Google box, a card or a list */
+function moreIn(l, o){
+  o = o || {}; var id = ibId(o.id || l), n = noPh(id, l), h = o.link === false ? '' : '<a href="' + esc(linkOf(id)) + '" target="_blank" rel="noopener noreferrer"' + (o.tip ? ' data-lb-s="' + esc(o.tip) + '"' : '') + '>Open in Google LSA ↗</a>';
+  if (n && !closed(l) && (canSend() || mkt() || mine(l))) h += '<button type="button" data-ls2-found="' + esc(id) + '">Save a number</button>' + (n === 'mkt' && !has(l) && officeOnly() ? '<button type="button" data-ls2-badno="' + esc(id) + '">✓ Marked bad: no phone number</button>' : '');
+  return h;
+}
+/* the lead page's one line: Send to PM ▾ (with the name when somebody has it) */
+function pageSend(l){ var b = LB(), z = st(l); return !b || closed(l) || !canSend() || undoOk(z) ? '' : b.send(l); }
+function more(id, h){ var b = LB(); return b ? b.group('more:' + id, 'More', h) : h; }
 function pagePhone(l){
   var id = ibId(l), n = noPh(id, l); if (!n || closed(l)) return ''; if (!(canSend() || mkt() || mine(l))) return '';
-  return '<div data-ls2-noph style="flex:1 1 100%;display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding-top:8px;border-top:1px solid #e5e7eb"><b style="flex:1 1 100%">' + (canSend() ? '📵 No phone number' + (n === 'mkt' && !has(l) ? ': with Marketing' : '') : 'No phone number yet') + '</b>' + phoneBox(id, l) + (n === 'mkt' && !has(l) && officeOnly() ? bt('data-ls2-badno', id, '✓ Marked bad: no phone number') : '') + '</div>';
+  return '<div data-ls2-noph class="lb-st" style="flex:1 1 100%">📵 ' + (canSend() ? 'No phone number' + (n === 'mkt' && !has(l) ? ': with Marketing' : '') : 'No phone number yet') + (ASK[id] ? '<div style="margin-top:6px">' + phoneBox(id, l) + '</div>' : '') + '</div>';
 }
-function sig(l){ var id = ibId(l), z = st(id), p = obj(PH[id]); return [has(l), phoneOf(l), s(l.stage), noPh(id, l), canSend() ? 1 : 0, z.busy ? z.to : '', z.msg, z.sent ? z.sent.sid + (z.sent.undone || '') + (undoOk(z) ? 'u' : '') : '', PPL.list.length, sendable(l) ? people().map(loadN).join(',') : '', p.busy ? 1 : 0, p.msg].join('~'); }
+function sig(l){ var id = ibId(l), z = st(id), p = obj(PH[id]); return [has(l), phoneOf(l), s(l.stage), noPh(id, l), canSend() ? 1 : 0, z.busy ? z.to : '', z.msg, z.sent ? z.sent.sid + (z.sent.undone || '') + (undoOk(z) ? 'u' : '') : '', PPL.list.length, sendable(l) ? people().map(loadN).join(',') : '', ASK[id] ? 1 : 0, p.busy ? 1 : 0, p.msg].join('~'); }
 function repaint(id){ LD.at = 0;
-  try { if (W._gcLsaBar) W._gcLsaBar(); } catch (e) {} try { paintMenu(); } catch (e) {}
+  try { if (W._gcLsaBar) W._gcLsaBar(); } catch (e) {}
   try { if (W._gcLeadWatch && W._gcLeadWatch.paint) W._gcLeadWatch.paint(true); } catch (e) {}
   Array.prototype.forEach.call(D.querySelectorAll('[data-ls2-card]'), function(c){ if (!id || c.getAttribute('data-ls2-card') === ibId(id)) { var h = cardIn(ibId(c.getAttribute('data-ls2-card')), c.getAttribute('data-ls2-k')); c.innerHTML = h; } });
   try { W.dispatchEvent(new CustomEvent('gc-ls2', { detail: { id: s(id) } })); } catch (e) {}
@@ -194,12 +202,14 @@ function box(id, k){ id = ibId(id); return '<div data-ls2-box data-ls2-card="' +
 function heard(id){ var h = HEARD[id]; return au(id).replace('></div>', '>' + (h && Date.now() - h.at < 600000 ? h.h.replace(' autoplay', '') : '') + '</div>'); }
 function bt(a, id, t, c){ var z = BAD[id] || {}; return '<button type="button" ' + a + '="' + esc(id) + '"' + (z.busy ? ' disabled' : '') + ' style="' + B + 'min-height:44px;padding:0 14px;' + (c || 'border:1px solid #cbd5e1;background:#fff;color:#111827') + '">' + t + '</button>'; }
 function cardIn(id, k){
-  var d = DONE[id], z = BAD[id] || {}, l = lead(id), g = '<a href="' + esc(linkOf(id)) + '" target="_blank" rel="noopener noreferrer" style="' + B + 'display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid #166534;background:#fff;color:#166534;text-decoration:none">Open in Google LSA ↗</a>', msg = z.msg ? '<div role="status" style="flex:1 1 100%;color:#b91c1c;font-weight:700">' + esc(z.msg) + '</div>' : '';
+  var d = DONE[id], z = BAD[id] || {}, l = lead(id), b = LB(), msg = z.msg ? '<div role="status" style="flex:1 1 100%;color:#b91c1c;font-weight:700">' + esc(z.msg) + '</div>' : '', hb = function(){ return hearBtn(id, l, { cls: 'lb-b' }); };
   if (d) return '<div data-ls2-done role="status" style="flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font-weight:700;color:#14532d"><span>✓ ' + esc(d.t) + '</span>' + (d.undo ? bt('data-ls2-unbad', id, '↩ Undo') : '') + '</div>' + msg;
-  if (k === 'mkt') return hearBtn(id, l) + g + heard(id) + bt('data-ls2-badno', id, z.busy ? 'Saving…' : '✓ Marked bad: no phone number', 'border:1px solid #166534;background:#166534;color:#fff') + (ASK[id] ? phoneBox(id, l) : bt('data-ls2-found', id, 'Found the number')) + msg;
-  var no = !obj(M24[id]).phone && !(l && phoneOf(l));
-  return (strip(l, { id: id, note: !!l }) || '') + hearBtn(id, l) + (z.busy ? '' : bt('data-ls2-good', id, '👍 Good lead')) + bt('data-ls2-bad', id, z.busy ? 'Saving…' : '👎 Bad lead') + heard(id)
-    + (z.ask ? '<div style="flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px"><b style="flex:1 1 100%">Why is it bad?</b>' + WHYS.filter(function(w, i){ return i || no; }).map(function(w){ return '<button type="button" data-ls2-why="' + esc(w) + '" data-id="' + esc(id) + '" style="' + B + 'min-height:44px;padding:0 12px;border:1px solid #cbd5e1;background:#fff;color:#111827">' + esc(w) + '</button>'; }).join('') + '</div>' : '') + msg;
+  if (k === 'mkt') return hb() + '<button type="button" class="lb-b lb-hot" data-ls2-badno="' + esc(id) + '"' + (z.busy ? ' disabled' : '') + '>' + (z.busy ? 'Saving…' : '✓ Marked bad: no phone number') + '</button>'
+    + more(id, '<a href="' + esc(linkOf(id)) + '" target="_blank" rel="noopener noreferrer">Open in Google LSA ↗</a><button type="button" data-ls2-found="' + esc(id) + '">Found the number</button>') + heard(id) + (ASK[id] ? phoneBox(id, l) : '') + msg;
+  var no = !obj(M24[id]).phone && !(l && phoneOf(l)), F = W._gcLeadFlow, na = !!(l && F && F.naBtn && F.open(l) && F.mayAnswer(l));
+  var how = '<button type="button" data-ls2-good="' + esc(id) + '">👍 Good lead</button><button type="button" data-ls2-bad="' + esc(id) + '">👎 Bad lead</button>' + (na ? F.naBtn(l.id) : '');
+  return strip(l, { id: id }) + hb() + (b ? b.group('how24:' + id, z.busy ? 'Saving…' : 'How did it go?', how, { off: z.busy }) : how) + heard(id)
+    + (z.ask ? '<div style="flex:1 1 100%;display:flex;flex-wrap:wrap;gap:8px"><b style="flex:1 1 100%">Why is it bad?</b>' + WHYS.filter(function(w, i){ return i || no; }).map(function(w){ return '<button type="button" class="lb-b" data-ls2-why="' + esc(w) + '" data-id="' + esc(id) + '">' + esc(w) + '</button>'; }).join('') + '</div>' : '') + msg;
 }
 function mktCard(t){ if (t && t.link) LINK[s(t.id).replace(/^LSANOPH_/, '')] = s(t.link); return box(s(t && t.id).replace(/^LSANOPH_/, ''), 'mkt'); }
 function card24(m, key){ var id = ibId(m && (m.inboxId || m.leadId)); M24[id] = Object.assign({ key: s(key) }, m);
@@ -220,13 +230,10 @@ function bad(id, why){
 function badNo(id){ return mark(id, { op: 'bad' }, 'lsanoph=1', 'Marked bad: no phone number', true); }   /* the server closes the lead and the to-do */
 
 D.addEventListener('click', function(e){
-  var t = e.target && e.target.closest ? e.target.closest('[data-ls2-to],[data-ls2-undo],[data-ls2-note],[data-ls2-hear],[data-ls2-x],[data-ls2-phgo],[data-ls2-badno],[data-ls2-unbad],[data-ls2-found],[data-ls2-good],[data-ls2-bad],[data-ls2-why]') : null;
-  var m = D.getElementById('gc-ls2-menu'); if (m && !(t && m.contains(t)) && !m.contains(e.target) && !(e.target.closest && e.target.closest('[data-spm-row]'))) closeMenu();
+  var t = e.target && e.target.closest ? e.target.closest('[data-ls2-undo],[data-ls2-hear],[data-ls2-x],[data-ls2-phgo],[data-ls2-badno],[data-ls2-unbad],[data-ls2-found],[data-ls2-good],[data-ls2-bad],[data-ls2-why]') : null;
   if (!t) return; e.preventDefault(); e.stopPropagation(); var g = function(a){ return t.getAttribute(a); }, v;
-  if (t.hasAttribute('data-ls2-x')) { var p = t.closest('#gc-ls2-menu,#gc-ls2-play'); if (p) p.remove(); return; }
-  if (g('data-ls2-to')) { go(g('data-id'), g('data-ls2-to')); return; }
+  if (t.hasAttribute('data-ls2-x')) { var p = t.closest('#gc-ls2-play'); if (p) p.remove(); return; }
   if ((v = g('data-ls2-undo'))) { t.disabled = true; undo(v); return; }
-  if ((v = g('data-ls2-note'))) { var l = lead(v); closeMenu(); if (!l) return; try { if (W._gcInbox && W._gcInbox.close) W._gcInbox.close(); if (W._setView) W._setView('leads'); } catch (x) {} ST.call(W, function(){ try { W._gcLeadsHub.open(l.id); } catch (x) {} P().openPick(l.id); }, 60); return; }
   if ((v = g('data-ls2-hear'))) { hear(v, t); return; }
   if ((v = g('data-ls2-phgo'))) { var i = t.closest('[data-ls2-phrow]').querySelector('input'); savePhone(v, i && i.value); return; }
   if ((v = g('data-ls2-badno'))) { badNo(v); return; }
@@ -238,5 +245,5 @@ D.addEventListener('click', function(e){
 }, true);
 D.addEventListener('input', function(e){ var t = e.target, v = t && t.getAttribute && t.getAttribute('data-ls2-phin'); if (v) { PH[v] = Object.assign(PH[v] || {}, { v: t.value }); } }, true);
 D.addEventListener('keydown', function(e){ var v = e.key === 'Enter' && e.target && e.target.getAttribute && e.target.getAttribute('data-ls2-phin'); if (v) { e.preventDefault(); e.stopPropagation(); savePhone(v, e.target.value); } }, true);
-W._gcLsaSend = { strip: strip, go: go, undo: undo, menu: menu, sendable: sendable, hold: hold, forLsa: forLsa, hearBtn: hearBtn, hear: hear, au: au, heard: heard, phoneBox: phoneBox, pageTop: pageTop, pagePhone: pagePhone, sig: sig, linkOf: linkOf, mktCard: mktCard, card24: card24, gone24: gone24, isLsa: isLsa, noPh: noPh, state: function(id){ return S[ibId(id)] || null; } };
+W._gcLsaSend = { strip: strip, said: said, people: people, loadN: loadN, note: note, lead: lead, moreIn: moreIn, more: more, pageSend: pageSend, go: go, undo: undo, menu: menu, sendable: sendable, hold: hold, forLsa: forLsa, hearBtn: hearBtn, hear: hear, au: au, heard: heard, phoneBox: phoneBox, pageTop: pageTop, pagePhone: pagePhone, sig: sig, linkOf: linkOf, mktCard: mktCard, card24: card24, gone24: gone24, isLsa: isLsa, noPh: noPh, state: function(id){ return S[ibId(id)] || null; } };
 })();

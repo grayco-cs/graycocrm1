@@ -35,11 +35,11 @@ const leadsReady = c => waitFor(c, () => (window._crm && window._crm.leads || []
 const Adm = await computer('admin', { build });
 await signIn(Adm, 'wjohnson@grayco-cs.com', 12000); await leadsReady(Adm); await sleep(3000);
 await Adm.ev(() => window._setView('leads')); await waitFor(Adm, () => !!document.querySelector('#gc-leads-hub [data-gcl-asg="LZ1"]'), null, 30000, 400);
-await mclick(Adm.page(), '#gc-leads-hub [data-gcl-asg="LZ1"]'); await sleep(900);
-let m = await Adm.ev(() => { const p = document.getElementById('gcl-asgpick'); if (!p) return null; return { sec: !!p.querySelector('.gcn-sec'), h: (p.querySelector('.gcn-h') || {}).textContent || '', reasons: [...p.querySelectorAll('[data-gcn-r]')].map(b => b.textContent), people: [...p.querySelectorAll('[data-asg-to]')].map(b => b.getAttribute('data-asg-to')), re: /Reassign to/.test(p.textContent) }; });
-ok('Leads list: the Assigned chip opens "📌 Follow up with Gary Zedmore" on top of the assign picker (NUDGETEXT wording)', m && m.sec && /Follow up with Gary Zedmore/.test(m.h), m);
+await mclick(Adm.page(), '#gc-leads-hub [data-gcl-asg="LZ1"]'); await sleep(900); await Adm.ev(() => { const d = document.querySelector('#gcl-asgpick details.lb-f'); if (d) d.open = true; });
+let m = await Adm.ev(() => { const p = document.getElementById('gcl-asgpick'); if (!p) return null; return { sec: !!p.querySelector('.gcn-sec'), h: (p.querySelector('.gcn-h') || {}).textContent || '', reasons: [...p.querySelectorAll('[data-gcn-r]')].map(b => b.textContent), people: [...p.querySelectorAll('[data-asg-to]')].map(b => b.getAttribute('data-asg-to')), re: /Send to PM|Reassign to/.test(p.textContent) }; });
+ok('Leads list: the Assigned chip opens "📌 Follow up with Gary Zedmore" in the pull-down of people (one closed line, LEADBTN)', m && m.sec && /Follow up with Gary Zedmore/.test(m.h), m);
 ok('…with the four quick reasons', m && ['Bid it or pass on it', 'Call the customer', 'Update the stage', 'Get this off your list — mark Lost / not bidding'].every(x => m.reasons.includes(x)), m && m.reasons);
-ok('…and "Reassign to…" is the existing picker\'s people list', m && m.re && m.people.length >= 2, m && m.people);
+ok('…and the people it can go to', m && m.re && m.people.length >= 2, m && m.people);
 await mclick(Adm.page(), '#gcl-asgpick [data-gcn-r="Bid it or pass on it"]'); await sleep(300);
 await shot(Adm, '1_nudge_menu_leads.png');
 const there = await Adm.ev(() => !!document.querySelector('#gcl-asgpick [data-gcn-go]'));   /* the menu is still open just before Send (a repaint of the list can close it) */
@@ -52,7 +52,7 @@ await sleep(1500);
 let tag = await Adm.ev(() => { const r = document.querySelector('#gc-leads-hub tr.gcl-lr[data-gcl-id="LZ1"] .gcn-tag'); return r ? r.textContent : ''; });
 ok('the row shows "📌 followed up just now by Wesley"', /📌 followed up just now by Wesley/.test(tag), tag);
 /* again, with a note and tomorrow */
-await mclick(Adm.page(), '#gc-leads-hub [data-gcl-asg="LZ1"]'); await sleep(900);
+await mclick(Adm.page(), '#gc-leads-hub [data-gcl-asg="LZ1"]'); await sleep(900); await Adm.ev(() => { const d = document.querySelector('#gcl-asgpick details.lb-f'); if (d) d.open = true; });
 await mclick(Adm.page(), '#gcl-asgpick [data-gcn-r="Call the customer"]');
 await Adm.page().locator('#gcl-asgpick [data-gcn-note]').fill('They asked for a call back today');
 const tom = await Adm.ev(() => { const b = document.querySelectorAll('#gcl-asgpick [data-gcn-d]')[1]; return b && b.getAttribute('data-gcn-d'); });

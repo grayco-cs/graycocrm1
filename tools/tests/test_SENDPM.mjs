@@ -89,7 +89,8 @@ try {
   ok(rowBtns.includes('L-w1') && rowBtns.includes('LEADIN-g1') && rowBtns.includes('L-plain'), 'a 📤 on every Leads row (the office)', rowBtns);
   /* the row's buttons live under ⋯ (PAGEMORE): open it, press Send like the office does */
   await F.page().locator('#gc-leads-hub tr[data-gcl-id="L-w1"] .gclu-rm').first().click(); await sleep(500);
-  await F.page().locator('#gc-jobmore button', { hasText: /Send/ }).first().click(); await sleep(2000);
+  await F.page().locator('#gc-jobmore button', { hasText: /Send/ }).first().click(); await sleep(600);
+  ok(await F.ev(() => [...document.querySelectorAll('.lb-m [data-lb-to]')].length) === 4, 'Send opens the small list of people'); await F.page().click('.lb-m [data-lb-i=note]'); await sleep(2000);   /* LEADBTN: Add a note first = the lead with the picker */
   const pk = await F.ev(() => { const b = document.getElementById('gc-spm-box'), d = document.getElementById('gcl-drawer'); return b && d && d.contains(b) ? { text: b.innerText, ppl: [...b.querySelectorAll('[data-spm-to]')].map(x => x.innerText.replace(/\s+/g, ' ')) } : null; });
   ok(pk && /Send this lead to/.test(pk.text) && pk.ppl.length === 4 && pk.ppl.some(x => /Demo PM PM/.test(x) && /1 open lead · 1 job/.test(x)) && pk.ppl.some(x => /Other PM/.test(x) && /📵 no cell/.test(x)), 'the 📤 opens the lead with the picker: PMs / estimators with their open leads / jobs, 📵 no cell', pk);
   await F.page().locator('#gc-spm-box [data-spm-to="' + mail('u-pm') + '"]').click(); await sleep(300);
@@ -106,7 +107,7 @@ try {
   ok(/Lead trail/.test(tb) && /Sent by Office Demo to Demo PM · ✓ text sent/.test(tb) && /Note: Wants a roof inspection/.test(tb) && /(AM|PM)/.test(tb), 'the 🧭 Lead trail: "Sent by Office Demo to Demo PM · ✓ text sent" + the note + the time', tb);
   ok(/Sent to Demo PM/.test(rs) && /text sent/.test(rs), 'the result line under the button', rs);
   /* again, to a PM with no cell */
-  await F.page().locator('#gc-spm-box [data-spm-open]').click(); await sleep(800);
+  await F.page().click('#gc-spm-box [data-lb=send]'); await sleep(400); await F.page().click('.lb-m [data-lb-i=note]'); await sleep(1200);   /* LEADBTN: the pull-down, Add a note first */
   await F.page().locator('#gc-spm-box [data-spm-to="pm2@grayco-cs.com"]').click(); await sleep(400);
   const warn = await F.ev(() => (document.querySelector('#gc-spm-box [data-spm-pick]') || {}).innerText || '');
   ok(/Other PM has no cell number — they get the e-mail only/.test(warn), 'picking a PM with no cell says so before sending', warn);

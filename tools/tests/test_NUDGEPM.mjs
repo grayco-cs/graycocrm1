@@ -186,9 +186,10 @@ if (H) {
     await H.signIn(A, ADMIN, 30000);
     await H.waitFor(A, () => window._gcLeadWatch && window._gcNudgePM && (window._crm.leads || []).length >= 5, null, 60000);
     await sev(A, () => { try { localStorage.setItem('gc_co_leads_all', '1'); } catch (e) {} window._setView('leads'); });
+    await H.waitFor(A, () => !!document.querySelector('#gc-lb-strip [data-k=risk]'), null, 20000); await sev(A, () => document.querySelector('#gc-lb-strip [data-k=risk]').click());   /* LEADBTN */
     await H.waitFor(A, () => !!document.querySelector('#gc-lw-card [data-ng-open]'), null, 20000);
-    const card = await sev(A, () => { const c = document.getElementById('gc-lw-card'); const b = id => { const x = c.querySelector('[data-lw-row="' + id + '"]'); return x ? (x.querySelector('[data-ng-open],[data-ng-assign],[data-ng-done]') || {}).textContent || '' : null; }; return { A: b('NG_A'), B: b('NG_B'), C: b('NG_C'), D: b('NG_D'), E: b('NG_E'), all: (c.querySelector('[data-ng-all]') || {}).textContent || '' }; });
-    ok(card.A === '📌 Follow up – Sam' && card.C === '📌 Follow up – Dana' && card.D === '👤 Assign PM' && card.E === null, 'rows (NUDGETEXT wording): "📌 Follow up – Sam" / "📌 Follow up – Dana"; the unassigned lead: "👤 Assign PM"; the contacted lead is not on the card', card);
+    const card = await sev(A, () => { const c = document.getElementById('gc-lw-card'); const b = id => { const x = c.querySelector('[data-lw-row="' + id + '"]'); return x ? (x.querySelector('[data-ng-open],[data-ng-done]') || x.querySelector('[data-lb=send]') || {}).textContent || '' : null; }; return { A: b('NG_A'), B: b('NG_B'), C: b('NG_C'), D: b('NG_D'), E: b('NG_E'), all: (c.querySelector('[data-ng-all]') || {}).textContent || '' }; });
+    ok(card.A === '📌 Follow up – Sam' && card.C === '📌 Follow up – Dana' && /^Send to PM/.test(card.D) && card.E === null, 'rows (NUDGETEXT wording): "📌 Follow up – Sam" / "📌 Follow up – Dana"; the unassigned lead: "Send to PM" (LEADBTN); the contacted lead is not on the card', card);
     ok(card.all === '📌 Follow up all (3)', 'the header: "📌 Follow up all (3)"', card.all);
     await shot(A, '1_leads_at_risk', '#gc-lw-card');
     await sev(A, () => document.querySelector('#gc-lw-card [data-ng-open="NG_A"]').click());

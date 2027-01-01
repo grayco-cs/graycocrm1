@@ -167,6 +167,7 @@ try {
   await H.signIn(A, ADMIN, 30000);
   await H.waitFor(A, () => window._gcLeadWatch && (window._crm.leads || []).length >= 5, null, 60000);
   await sev(A, () => { window._setView('leads'); });
+  await H.waitFor(A, () => !!document.querySelector('#gc-lb-strip [data-k=risk]') && !!window._gcLeadsHub, null, 20000); await sev(A, () => document.querySelector('#gc-lb-strip [data-k=risk]').click());   /* LEADBTN: closed until he opens it */
   await H.waitFor(A, () => !!document.getElementById('gc-lw-card') && !!window._gcLeadsHub, null, 20000);
   let c = await rowsOf(A);
   ok(c && c.ids.join() === 'LR_J,LR_P,LR_W,LR_W2', 'the card lists the four leads at risk', c);
@@ -212,7 +213,7 @@ try {
   await B.page().reload({ waitUntil: 'domcontentloaded' });
   await H.waitFor(B, () => window._gcLeadWatch && (window._crm.leads || []).some(l => l.id === 'LR_J' && l.pm === 'Demo Estimator'), null, 60000);
   await sev(B, () => { window._setView('leads'); });
-  const back = await H.waitFor(B, () => { const x = document.getElementById('gc-lw-card'); return x ? [...x.querySelectorAll('[data-lw-row]')].map(r => r.getAttribute('data-lw-row')).join() : null; }, null, 45000);
+  const back = await H.waitFor(B, () => { if (window._gcLeadBtn && !window._gcLeadBtn.on('risk')) window._gcLeadBtn.toggle('risk', true); const x = document.getElementById('gc-lw-card'); return x ? [...x.querySelectorAll('[data-lw-row]')].map(r => r.getAttribute('data-lw-row')).join() : null; }, null, 45000);
   if (back !== 'LR_J') console.log(JSON.stringify(await sev(B, () => { const l = (window._crm.leads || []).find(x => x.id === 'LR_J'); const C = window._gcLeadWatchCore; return { l, sig: C.clearSig(l), cl: C.cleared(l), r: C.risk(l, window.__GC_LW_NOW__, { withCleared: true }), list: window._gcLeadWatch.list().map(z => z.l.id), st: window._gcLeadWatch.state() }; })).slice(0, 3000));
   ok(back === 'LR_J', 'a new event on a cleared lead (a new PM) brings it back — only that one', back);
 } catch (e) { fail++; console.log('  ✗ FAIL exception ' + (e && e.stack || e)); }

@@ -1,14 +1,15 @@
 // test_GOODBAD.mjs — owner 12/28, a picture of the Leads list with many rows at "New Lead" for days (Google callers, a missed call, a texter, website
 // requests): "Have to find a way for the PM or whoever calls to follow up with good lead or bad lead so we can qualify it". Made-up data only.
 //   NODE_PATH=/opt/node22/lib/node_modules TZ=America/Chicago node tools/tests/test_GOODBAD.mjs <build-dir> [shots]
+import * as LBT from './lib/leadbtn.mjs';   /* LEADBTN: small buttons that open a list */
 import { H, sleep, waitFor, ADMIN, PM, ok, crash, iso, TEXTS, seed, L, ev, comp, toLeads, rows, lead, cloudLead, cloudJobs, until, shot, end, errsOf } from './lib/n28lead.mjs';
 const mineP = { pm: 'Demo PM', pmEmail: PM, assignedBy: 'Owner One', assignedAt: iso(100), createdAt: iso(101), updatedAt: iso(100) };
 seed([L('U1', { name: 'Website request', contactName: 'Casey Web' }), L('U2', { name: 'Missed call', contactName: 'Lee Missed', source: 'Phone call', origin: 'phone', websiteLead: false }), L('U3', { name: 'Texter', contactName: 'Kim Texter', source: 'Text message', origin: 'text', websiteLead: false }),
   L('G1', { name: 'Google LSA caller', contactName: 'Jo Google', source: 'Google LSA', leadSource: 'Google LSA', origin: 'lsa', websiteLead: false, lsaCheck: 'pending' }),
   L('B1', { name: 'Clinic bid', contactName: '', gc: 'Sample GC', source: 'Bid mail', origin: '', websiteLead: false, leadKind: 'Commercial', type: 'Commercial Reno', bidDue: '2027-02-01T14:00', bidRole: 'sub', stage: 'Reviewing' }),
   L('P1', Object.assign({ name: 'Porch for the PM', contactName: 'Pat First' }, mineP)), L('P2', Object.assign({ name: 'Bath for the PM', contactName: 'Sam Second' }, mineP)), L('PBIDQ', Object.assign({}, mineP, { name: 'School bid', gc: 'Other GC', contactName: '', source: 'Bid mail', websiteLead: false, origin: '', leadKind: 'Commercial', type: 'Commercial Reno', bidDue: '2027-02-01T14:00', bidRole: 'sub', stage: 'Estimating' }))], []);
-const three = (A, sel) => ev(A, sel => { const r = document.querySelector(sel); return r ? [...r.querySelectorAll('[data-lf-v],[data-lsa-b]')].filter(b => b.getClientRects().length).map(b => b.textContent.trim()) : null; }, sel);
-const press = async (A, sel) => { const ok1 = await A.page().click(sel, { timeout: 6000 }).then(() => 1, () => 0); await sleep(700); return ok1; };
+const three = (A, sel) => ev(A, sel => { const r = document.querySelector(sel); return r ? [...r.querySelectorAll('[data-lf-v],[data-lsa-b]')].filter(b => b.getClientRects().length || (b.closest('.lb-g') && b.closest('.lb-g').getClientRects().length)).map(b => b.textContent.trim()) : null; }, sel);
+const press = async (A, sel) => { const ok1 = await LBT.press(A.page(), sel) ? 1 : 0; await sleep(700); return ok1; };
 const list = v => { if (typeof v === 'string') try { v = JSON.parse(v); } catch (e) {} return Array.isArray(v) ? v : []; };
 const isThree = x => !!x && x.length === 3 && /Good/.test(x[0]) && /Bad/.test(x[1]) && /No answer/.test(x[2]);
 try {

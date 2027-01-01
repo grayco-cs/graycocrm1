@@ -363,13 +363,13 @@ async function crm(){
     await p.evaluate(() => window._gcLeadsHub.autoAssign(true)); await sleep(3000);
     const u0 = lead('L_un'), b0 = lead('L_bid'), n0 = lead('L_none');
     ok(!u0.pm && !u0.estimator && u0.hold.state === 'held' && !n0.pm && !n0.estimator && !b0.estimator && !b0.pm, 'the Leads routing pass assigns nobody (a suggestion, a lead with none, a commercial bid before 5 PM)', { u: u0.pm, h: u0.hold.state, n: n0.pm, b: b0.estimator });
-    /* the list: "Unassigned — Assign ▾" */
-    const row = await waitFor(cpu, () => { const r = document.querySelector('#gc-leads-hub [data-gcl-id="L_un"]'); return r && /Unassigned — Assign ▾/.test(r.textContent) ? r.textContent : null; }, null, 15000);
-    ok(!!row, 'the Leads list shows "Unassigned — Assign ▾" to an Owner', row && row.slice(0, 200));
-    ok(await p.evaluate(() => !!document.querySelector('#gc-leads-hub [data-gcl-id="L_un"] [data-lsadm-un]')), 'marked prominently (data-lsadm-un)');
+    /* the list: LEADBTN (owner 12/28: "one small button that opens to the list"): nobody has it = an amber "Send to PM ▾" */
+    const row = await waitFor(cpu, () => { const r = document.querySelector('#gc-leads-hub [data-gcl-id="L_un"]'); return r && /Send to PM/.test(r.textContent) ? r.textContent : null; }, null, 15000);
+    ok(!!row, 'the Leads list shows "Send to PM ▾" to an Owner', row && row.slice(0, 200));
+    ok(await p.evaluate(() => !!document.querySelector('#gc-leads-hub [data-gcl-id="L_un"] .lb-un[data-gcl-asg]')), 'marked prominently');
     /* the picker: the suggestion first, highlighted, not applied */
     await p.evaluate(() => { const b = document.querySelector('#gc-leads-hub [data-gcl-asg="L_un"]'); if (b) b.click(); });
-    const pk = await waitFor(cpu, () => { const p = document.getElementById('gcl-asgpick'); if (!p) return null; const bs = Array.from(p.querySelectorAll('[data-asg-to]')); return bs.length ? { first: bs[0].getAttribute('data-asg-to'), sug: bs[0].hasAttribute('data-asg-sug'), txt: bs[0].textContent, bg: bs[0].style.background } : null; }, null, 10000);
+    const pk = await waitFor(cpu, () => { const p = document.getElementById('gcl-asgpick'); if (!p) return null; const bs = Array.from(p.querySelectorAll('[data-asg-to]')); return bs.length ? { first: bs[0].getAttribute('data-asg-to'), sug: bs[0].hasAttribute('data-asg-sug'), txt: bs[0].textContent, bg: getComputedStyle(bs[0]).backgroundColor } : null; }, null, 10000);
     ok(pk && pk.first === PMN && pk.sug && /⭐ suggested/.test(pk.txt) && /254, 243, 199|fef3c7/i.test(pk.bg), 'Assign ▾: the suggestion is first, ⭐ highlighted', pk);
     await sleep(1500);
     ok(!lead('L_un').pm && !told('L_un').length, '…and not applied by itself (no PM, nobody told)', { pm: lead('L_un').pm, n: told('L_un').length });

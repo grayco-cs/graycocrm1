@@ -31,8 +31,8 @@ try {
   /* the ones from before this version: no pile by itself, one line, ticks */
   ok(!jobs('LOLDA').length && !jobs('LOLDE').length, 'an old appointment and an old estimate made no projects by themselves', cloudJobs().map(p => p.id));
   const line = () => ev(A, () => { const e = document.getElementById('gc-lf-line'); return e ? e.textContent.replace(/\s+/g, ' ') : ''; });
-  let t = await until(line, 8000); ok(/3 leads have an appointment or an estimate and no project yet/.test(t || ''), 'one line on top says how many, with "Make them projects"', t);
-  await A.page().click('#gc-lf-line [data-lf-mk="open"]', { timeout: 5000 }).catch(() => {}); await sleep(700);
+  let t = await until(() => ev(A, () => { const e = document.querySelector('#gc-lb-strip [data-k=line]'); return e ? e.title + ' ' + e.textContent : ''; }), 8000); ok(/No project yet3/.test(t || '') && /3 leads have an appointment or an estimate and no project yet/.test(t || ''), 'one line on top says how many, with "Make them projects"', t);
+  await A.page().click('#gc-lb-strip [data-k=line]', { timeout: 5000 }).catch(() => {}); await sleep(700);
   t = await line(); const tk = await ev(A, () => [...document.querySelectorAll('#gc-lf-line [data-lf-tick]')].map(x => [x.getAttribute('data-lf-tick'), x.checked, x.disabled])); ok(tk.length === 3 && tk.filter(x => x[1]).length === 2, 'a tick on each', tk); ok(/Add a phone or e-mail to make this a project/.test(t || ''), 'one has no phone and no e-mail: it says so, no tick', t);
   await shot(A, 'make-them-projects');
   await A.page().click('#gc-lf-line [data-lf-mk="go"]', { timeout: 5000 }).catch(() => {});
