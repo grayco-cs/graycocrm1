@@ -26,14 +26,21 @@ function arr(v){ return Array.isArray(v) ? v.filter(function(x){ return x && typ
 function n2(v){ var x = parseFloat(String(v == null ? '' : v).replace(/[$,\s]/g, '')); return isFinite(x) ? x : 0; }
 function r2(v){ return Math.round(n2(v) * 100) / 100; }
 function money(v){ var x = r2(v); return (x < 0 ? '−' : '') + '$' + Math.abs(x).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-function day(v){ var t = s(v); if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10); var d = new Date(t); if (isNaN(d.getTime())) return ''; try { return d.toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); } catch (e) { return d.toISOString().slice(0, 10); } }
+function day(v){ var t = s(v); if (/^\d{4}-\d{2}-\d{2}(T00:00|$)/.test(t)) return t.slice(0, 10); /* patch PAYAPPINV: sent at 8 PM on Dec 31 is Dec 31, not Jan 1 */ var d = new Date(t); if (isNaN(d.getTime())) return ''; try { return d.toLocaleDateString('en-CA', { timeZone: 'America/Chicago' }); } catch (e) { return d.toISOString().slice(0, 10); } }
+/* patch PAYAPPINV: the invoice of a pay application is due by the job's own terms (its billing setup, else the CRM's invoice terms, else 30 days); pay-when-paid has no date */
+function dueOf(p, d, inv){
+  try { var B = W && W._gcBillCore; if (B && p.billing && p.billing.terms) return B.dueFor(B.setupOf(p), d); } catch (e) {}
+  try { var t = W && W._gcInvTerm ? W._gcInvTerm(inv) : null; if (t && t.days != null && isFinite(t.days)) return addDays(d, +t.days); } catch (e) {}
+  return addDays(d, 30);
+}
+function gotOf(iv){ try { var M = W && W.GCOneSrc && W.GCOneSrc.inv; if (M) return M.got(iv); } catch (e) {} return Math.max(n2(iv.amountPaid), arr(iv.payments).reduce(function(t, x){ return x.deleted || x.voided ? t : t + n2(x.amount); }, 0)); }
 function addDays(ds, n){ var d = new Date(ds + 'T12:00:00Z'); if (isNaN(d.getTime())) return ''; d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
 function csvCell(v){ var t = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(t)) t = "'" + t; return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; }
 function isVoid(iv){ return /void|denied|rejected|cancel|deleted/.test(low(iv && iv.status)) || !!(iv && iv.deleted === true); }
 function isPaid(iv){ return /^paid$/.test(low(iv && iv.status)) || !!(iv && iv.paid === true); }
 
 /* ── pure core (the test loads this file in node too) ─────────────────────── */
-function sentApps(p){ return arr(p && p.payApps).filter(function(a){ return a.id && !a.removed && a.status !== 'draft'; }).sort(function(a, b){ return n2(a.n) - n2(b.n); }); }
+function sentApps(p){ return arr(p && p.payApps).filter(function(a){ return a.id && !a.removed && a.status !== 'draft' && a.status !== 'void'; }).sort(function(a, b){ return n2(a.n) - n2(b.n); }); }
 function retainageOf(p, invs){
   var apps = sentApps(p), last = apps[apps.length - 1];
   var heldIn = last ? Math.max(0, r2(n2(last.retainage) - n2(p.retainageBilled))) : 0;
@@ -48,6 +55,7 @@ function retainageOf(p, invs){
 /* the approval card ids a pay app can have (field-ops.js / gcp.js) */
 function cardIdsOf(p, a){
   var pid = s(p.id), n = s(a.n).replace(/[^0-9]/g, '').slice(0, 4) || '1', out = [];
+  if (a.v) return s(a.approvalId) ? [s(a.approvalId)] : [];   /* patch PAYAPPINV: an uploaded one names its own card (a new version is approved again) */
   if (s(a.approvalId)) out.push(s(a.approvalId));
   out.push('appr_payapp_' + pid.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60) + '_' + n);
   out.push('appr_gcp_pa_AIA_' + pid.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) + '_' + n);
@@ -77,8 +85,13 @@ function planFor(p, a, card, invs, taken){
   if (mine) {
     var patch = {};
     if (!isPaid(mine) && due > 0 && Math.abs(r2(mine.amt != null ? mine.amt : mine.amount) - due) > 0.004 && s(mine.source) === 'pay-app') { patch.amt = due; patch.amount = due; }
+    if (a.v && s(mine.source) === 'pay-app' && !isPaid(mine)) {   /* patch PAYAPPINV: a new version: its retainage, its paper and its number go with the amount */
+      if (r2(mine.retainage) !== r2(a.retainage)) patch.retainage = r2(a.retainage); if (r2(mine.completedToDate) !== r2(a.completed)) patch.completedToDate = r2(a.completed);
+      if (s(a.ref) && s(a.ref) !== s(mine.fileRef)) { patch.fileRef = s(a.ref); patch.fileName = s(a.fileName); }
+      if (patch.amt != null && gotOf(mine) > 0.004) { patch.openBalance = Math.max(0, r2(due - gotOf(mine))); patch.status = patch.openBalance > 0.005 ? 'partial' : 'paid'; }
+    }
     var waits = low(mine.status) === 'pm_review' && !!s(mine.reviewWhy);   /* a question in Approvals: never paid by itself */
-    if (a.status === 'paid' && !isPaid(mine) && !waits) { patch.status = 'paid'; patch.paidDate = day(a.paidAt) || day(new Date().toISOString()); }
+    if (a.status === 'paid' && !isPaid(mine) && !waits && !(gotOf(mine) > 0)) { patch.status = 'paid'; patch.paidDate = day(a.paidAt) || day(new Date().toISOString()); }
     return Object.keys(patch).length ? { op: 'update', id: s(mine.id), patch: patch } : { op: 'none', id: s(mine.id) };
   }
   if (!(due > 0)) return { op: 'none' };
@@ -92,13 +105,15 @@ function planFor(p, a, card, invs, taken){
     if (a.status === 'paid' && !isPaid(typed)) { lp.status = 'paid'; lp.paidDate = day(a.paidAt) || day(new Date().toISOString()); }
     return { op: 'link', id: s(typed.id), patch: lp };
   }
-  var d = day(card && (card.sentAt || card.updatedAt)) || day(a.queuedAt) || day(new Date().toISOString());
-  var inv = { id: invIdFor(p, a), pid: pid, type: 'client', drawType: 'Pay app', payAppId: s(a.id), payApp: s(a.n),
+  var d = day(a.sentOutside) || day(card && (card.sentAt || card.updatedAt)) || day(a.queuedAt) || day(new Date().toISOString());
+  var inv = { id: invIdFor(p, a), pid: pid, type: 'client', drawType: 'Pay application ' + s(a.n), payAppId: s(a.id), payApp: s(a.n),
     client: s(p.client || p.customer), customer: s(p.client || p.customer), po: s(p.autoPO || p.po), autoPO: s(p.autoPO || p.po), project: s(p.name),
-    desc: 'Pay application #' + s(a.n) + (a.periodTo ? ' — period to ' + s(a.periodTo) : '') + ' — ' + s(p.name), amt: due, amount: due,
+    desc: 'Pay application ' + s(a.n) + (a.periodTo ? ' — period to ' + s(a.periodTo) : '') + ' — ' + s(p.name), amt: due, amount: due,
     retainage: r2(a.retainage), completedToDate: r2(a.completed), date: d, invoiceDate: d, due: addDays(d, 30), dueDate: addDays(d, 30),
-    status: a.status === 'paid' ? 'paid' : 'sent', sentAt: s(card && card.sentAt) || '', source: 'pay-app', fileRef: s(a.ref),
+    status: a.status === 'paid' ? 'paid' : 'sent', sentAt: s(card && card.sentAt) || '', source: 'pay-app', fileRef: s(a.ref), fileName: s(a.fileName),
     createdBy: 'Pay app approved (MONEYREVIEW)', created: d, createdAt: new Date().toISOString() };
+  if (a.sentOutside) { inv.sentOutside = day(a.sentOutside); inv.sentDate = inv.sentOutside; inv.sentAt = inv.sentOutside + 'T17:00:00.000Z'; }   /* patch PAYAPPINV: it went out by their website or our e-mail before; the CRM sends nothing */
+  inv.due = inv.dueDate = dueOf(p, d, inv);
   if (a.status === 'paid') inv.paidDate = day(a.paidAt) || d;
   if (arr(invs).some(function(iv){ return s(iv.id) === inv.id; })) return { op: 'none', id: inv.id };   /* it was made before and voided by a person */
   if (ask) { inv.status = 'pm_review'; inv.sentAt = ''; delete inv.paidDate; inv.reviewWhy = 'Invoice ' + (s(ask.iv.invNum || ask.iv.num) || s(ask.iv.id)) + ' on this job has the same amount and is ' + (isPaid(ask.iv) ? 'already paid' : 'still open') + '. If that was pay application #' + s(a.n) + ', void this one; if not, approve it.'; }   /* not sure: it waits in Approvals */
@@ -111,7 +126,7 @@ function plans(projects, invs, cardList){
     if (!p.id || p.deleted) return;
     sentApps(p).forEach(function(a){
       var card = approvedCard(p, a, cards);
-      if (!card && a.status !== 'paid') return;       /* not approved yet: nothing (the pay app is not money owed until it went out) */
+      if (!card && a.status !== 'paid' && !a.sentOutside) return;       /* not approved yet: nothing (the pay app is not money owed until it went out) */
       var pl = planFor(p, a, card, invs.concat(out.filter(function(x){ return x.inv; }).map(function(x){ return x.inv; })), taken);
       if (pl.op === 'link') taken[pl.id] = 1;   /* patch PAYAPPONE: one invoice, one pay app */
       if (pl.op !== 'none') { pl.pid = s(p.id); pl.app = s(a.id); out.push(pl); }

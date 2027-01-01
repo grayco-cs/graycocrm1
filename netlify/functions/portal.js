@@ -465,7 +465,8 @@ function paySchedView(p, invoices, cos){
   try {
     const PT = require('./_lib/payterms.js'), dp = p && p.drawPlan;
     if (!dp || !PT.familyOf(dp.key)) return null;
-    if (arr(p.payApps).some(function(a){ return a && !a.removed; }) || arr(p.sov).length || num(p.retainagePct) > 0 || num(p.retainage) > 0) return null;
+    const by = low(p.billBy);   /* patch PAYAPPINV: a person said which one bills the job */
+    if (by === 'payapps' || (by !== 'schedule' && (arr(p.payApps).some(function(a){ return a && !a.removed; }) || arr(p.sov).length || num(p.retainagePct) > 0 || num(p.retainage) > 0))) return null;
     const rows = Array.isArray(dp.rows) && dp.rows.length ? dp.rows : (dp.key === 'c1040' ? PT.defaults('com') : null); if (!rows) return null;
     const base = num(p.contract) || num(p.contractAmt) || num(p.contractAmount) || num(dp.total); if (!(base > 0)) return null;
     const coSum = arr(cos).reduce(function(t, c){ return t + num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total)); }, 0);
@@ -5295,6 +5296,7 @@ function payAppFormat(data, p){
 /* the main portal's pay apps: the same list and rules as the GC's #g= project page (gcp.js gcView), the retainage held / released */
 async function payAppsView(data, p){
   const G = require('./_lib/gcp.js'), st = await G.jobState(p.id), fmt = payAppFormat(data, p);
+  st.payapps = require('./_lib/gcp.js').payState(st.payapps, data, p);   /* patch PAYAPPINV: paid = its invoice is paid */
   const pays = arr(st.payapps).filter(function(x){ return x.status !== 'void' && x.status !== 'draft' && x.status !== 'waiting'; }).map(function(x){ const o = G.payOut(x); o.format = PAYFMT[low(x.format)] ? low(x.format) : (x.source === 'aia' ? 'aia' : fmt); o.formatLabel = PAYFMT[o.format]; return o; });
   const cos = arr(st.cos).filter(function(x){ return x.status !== 'void' && x.status !== 'pricing' && !(x.preqId && x.status === 'requested'); }).map(G.coOut);
   const a8 = arr(p.payApps).filter(function(a){ return a && a.id && !a.removed && a.status !== 'draft'; }).sort(function(a, b){ return (Number(a.n) || 0) - (Number(b.n) || 0); });

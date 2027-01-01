@@ -67,6 +67,7 @@ function coNet(p){
 }
 function contractWins(p){
   if (!p) return false;
+  var by = s(p.billBy); if (by === 'schedule') return false; if (by === 'payapps') return 'pay applications';   /* patch PAYAPPINV: a person said which one bills this job */
   if (arr(p.payApps).some(function(a){ return a && !a.removed; }) || arr(p.sov).length) return 'pay applications (G702 / schedule of values)';
   if ((p.retainagePct != null && s(p.retainagePct) !== '' && num(p.retainagePct) > 0) || (p.retainage != null && s(p.retainage) !== '' && num(p.retainage) > 0)) return 'retainage';
   if (/pay ?app|g70[23]|aia/i.test(s(p.billingMethod || p.billing))) return 'pay applications';
@@ -305,7 +306,7 @@ function scanDeposits(){
 function markReached(pid, id){
   var p = proj(pid); if (!p || !p.drawPlan) return { ok: false, why: 'No payment schedule on this job.' };
   if (!canEdit()) return { ok: false, why: 'Only a PM, the office, an estimator or an admin can mark a payment milestone.' };
-  var cw = contractWins(p); if (cw) return { ok: false, why: 'This job is billed by its contract (' + cw + ') — use its pay application.' };
+  var cw = contractWins(p); if (cw) return { ok: false, why: (W._gcPayApps && W._gcPayApps.show(p)) ? 'This job is billed by its contract (' + cw + ') — use its pay application.' : 'This job’s payment schedule makes no invoices now. Press Use the payment schedule first.' };
   var d = jobDraws(p).filter(function(x){ return x.id === id; })[0]; if (!d) return { ok: false, why: 'Not on the schedule.' };
   if (invOfDraw(pid, id)) return { ok: false, why: 'Already invoiced.' };
   setProj(pid, function(x){ var rc = Object.assign({}, x.drawPlan.reached || {}); rc[id] = { at: nowIso(), by: myName() }; x.drawPlan = Object.assign({}, x.drawPlan, { reached: rc }); return x; });
@@ -350,7 +351,9 @@ function cardHtml(p){
   var L = jobDraws(p), cw = contractWins(p), co = coNet(p), ed = JOBEDIT[p.id], can = canEdit();
   var lbl = ''; try { lbl = (P().PLANS || {})[p.drawPlan.key] || ''; } catch (e) {}
   var h = '<div class="gcpj-h"><b>💵 Payment schedule</b> <span class="gm">' + esc(Array.isArray(p.drawPlan.rows) ? (p.drawPlan._jobFe ? 'from the signed proposal, changed for this job' : 'from the signed proposal') : lbl) + ' · ' + money(baseOf(p)) + (co ? ' + change orders ' + money(co) : '') + '</span></div>';
-  if (cw) h += '<div class="gcpj-n" data-pj-contract>📑 This job is billed by its contract (' + esc(cw) + ') — the contract wins. The proposal’s schedule below is for reference only; no milestone invoices are made from it.</div>';
+  var pk = (W._gcPayApps && W._gcPayApps.show(p)), pn = arr(p.payApps).some(function(a){ return a && !a.removed && a.status !== 'draft'; });   /* patch PAYAPPINV */
+  if (cw && /pay ?app/i.test(cw) && !pk) h += '<div class="gcpj-n" data-pj-contract>This payment schedule makes no invoices now.' + (can && W._gcPayApps ? ' <button type="button" class="bt" onclick="window._gcPayApps.setWay(\'' + esc(p.id) + '\',\'schedule\')">Use the payment schedule</button>' : '') + '</div>';
+  else if (cw) h += '<div class="gcpj-n" data-pj-contract>📑 This job is billed by its contract (' + esc(cw) + ') — the contract wins. The proposal’s schedule below is for reference only; no milestone invoices are made from it.' + (can && !pn && W._gcPayApps && /pay ?app/i.test(cw) ? ' <button type="button" class="bt" onclick="window._gcPayApps.setWay(\'' + esc(p.id) + '\',\'schedule\')">Use the payment schedule</button>' : '') + '</div>';
   if (co && L.some(function(d){ return d.was != null; })) h += '<div class="gcpj-n" data-pj-co>Change orders ' + (co > 0 ? '+' : '') + money(co) + ' (approved, not billed on their own invoice) → the remaining payments moved proportionally: ' + L.filter(function(d){ return d.was != null; }).map(function(d){ return esc(short(d)) + ' ' + money(d.was) + ' → ' + money(d.amount); }).join(' · ') + '. Invoices already made are not changed.</div>';
   if (ed) {
     var locked = {}; var inv = invoicedMap(p.id); Object.keys(inv).forEach(function(k){ locked[k] = true; });
@@ -380,6 +383,7 @@ function appsWin(p){ var w = contractWins(p); try { if (!w && W._gcBillMethods &
 function trackHtml(p){
   try {
     if (!p || arr(p.drawPayments).length) return ''; var cw = appsWin(p), app = /pay app/.test(s(cw)), h1 = '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px"><b style="font-size:13px">💵 Payment schedule</b><span style="font-size:11px;color:#57534e">Contract: ' + money(p.contract) + '</span>', b = 'style="min-height:32px;border:1px solid #d1d5db;border-radius:8px;background:#fff;color:#111827;font:700 12px Inter,Arial,sans-serif;padding:4px 10px;cursor:pointer"';
+    if (app && !(W._gcPayApps && W._gcPayApps.show(p))) return h1 + (canEdit() && W._gcPayApps ? '<button type="button" ' + b + ' onclick="window._gcPayApps.setWay(\'' + esc(p.id) + '\',\'schedule\')">Use the payment schedule</button>' : '') + '</div><div style="font-size:12.5px;color:#44403c">This job’s payment schedule makes no invoices now.</div>';   /* patch PAYAPPINV */
     if (app && !s(p.drawSchedule)) return h1 + (canEdit() && W._gcA8 && W._gcA8.payApp && W._gcA8.payApp.open ? '<button type="button" ' + b + ' onclick="window._gcA8.payApp.open(\'' + esc(p.id) + '\')">🏗 Pay apps</button>' : '') + '</div><div style="font-size:12.5px;color:#44403c">This job is billed by ' + esc(cw) + ', not by draws.</div>';
     if (cw || !showable(p)) return ''; var L = jobDraws(p).filter(function(d){ return d.amount > 0; }); if (!L.length) return '';
     return h1 + (canEdit() ? '<button type="button" ' + b + ' onclick="window._gcPayTerms.openCard(\'' + esc(p.id) + '\')">Open the schedule</button>' : '') + '</div>' + L.map(function(d){ var st = stateOf(p, d);

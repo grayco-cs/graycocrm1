@@ -32,7 +32,7 @@ ok(d.setup.method === 'costplus' && d.setup.costPlus.feePct === 12 && d.setup.te
 ok(C.detect('Thank you for your business. We look forward to working with you.').found.length === 0, 'A1g a paper with no billing words → nothing suggested');
 
 console.log('A2 deposit, draws, grace, change orders');
-const J = { id: 'J1', name: 'Sample Remodel', client: 'Sample Owner', contract: 20000, pct: 60, status: 'Active',
+const J = { id: 'J1', name: 'Sample Remodel', type: 'Commercial Reno', client: 'Sample Owner', contract: 20000, pct: 60, status: 'Active',
   billing: { method: 'draws', deposit: { on: true, type: 'amt', v: 1000 }, retainage: { work: 0 }, terms: { kind: 'net', days: 15 },
     draws: [{ id: 'a', name: 'Rough-in', trigger: 'milestone', type: 'pct', v: 40 }, { id: 'b', name: 'Half way', trigger: 'pct', at: 50, type: 'pct', v: 30 }, { id: 'c', name: 'Final', trigger: 'pct', at: 100, type: 'pct', v: 30 }] } };
 let due = C.due(J, { invs: [], cos: [], now: NOW });

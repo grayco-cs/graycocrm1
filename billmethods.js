@@ -178,6 +178,7 @@ function applyApproved(a){
     return { ok: true, note: 'schedule of values set (' + lines.length + ' lines)' };
   }
   if (p.billing && s(p.billing.setAt) && Date.parse(p.billing.setAt) > Date.parse(s(d.at) || 0) && !p.billing.source) return { ok: true, note: 'a person set the billing after the suggestion — kept' };
+  if (!payOk(p)) { d = Object.assign({}, d, { setup: C.noPayApps({ setup: d.setup }).setup }); if (!d.setup.method && p.billing) d.setup.method = p.billing.method; }
   var b = C.clean(d.setup || {}); b.source = { file: s(d.file), docId: s(d.docId), at: s(d.at), by: s(a.approvedBy) || 'approved card' }; b.setAt = nowIso(); b.setBy = s(a.approvedBy) || 'approved card';
   if (p.billing && p.billing.seen100At) b.seen100At = p.billing.seen100At;
   var patch = { billing: b }; if (b.retainage.work > 0 || p.retainagePct != null) patch.retainagePct = b.retainage.work;
@@ -225,35 +226,36 @@ function open(pid){
   return o;
 }
 function sel(name, opts, cur, attr){ return '<select ' + (attr || '') + ' data-bm="' + name + '">' + opts.map(function(x){ return '<option value="' + esc(x[0]) + '"' + (s(cur) === s(x[0]) ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select>'; }
+function payOk(p){ try { return !!(W._gcPayApps && W._gcPayApps.show(p)); } catch (e) { return false; } }   /* patch PAYAPPINV: pay applications only on a commercial job (payapp-core.js) */
 function paint(){
   var o = D.getElementById('gcbm'); if (!o) return;
-  var p = proj(UI.pid) || {}, b = UI.b, m = b.method, X = ctx(UI.pid), cs = X.cos;
+  var p = proj(UI.pid) || {}, b = UI.b, m = b.method, X = ctx(UI.pid), cs = X.cos, pa = payOk(p), odd = !pa && C.usesPayApps(b), PAX = /pay ?app|application (?:and certificate )?for payment|g ?70[23]|\baia\b|schedule of values/i;
   var sm = C.summary(p, X.invs, { cos: cs, includeDrafts: true });
   var h = '<div class="top"><h2>💳 Billing — ' + esc(s(p.name) || 'job') + '</h2><button type="button" class="b" data-bmk="close">Close</button></div>';
-  h += '<div class="mut">' + esc(C.describe(b)) + (p.billing ? '' : ' — <b>not saved yet</b> (the job bills as before until you save)') + '</div>';
+  h += '<div class="mut">' + esc(odd ? 'Pick how this job is billed' : C.describe(b)) + (p.billing ? '' : ' — <b>not saved yet</b> (the job bills as before until you save)') + '</div>';
   /* a suggestion read from a paper */
   var sg = p.billingSuggest;
   if (sg && !sg.appliedAt && !sg.dismissedAt && arr(sg.found).length) {
     h += '<div class="sug" data-bm-sug="1"><b>📄 Suggested from ' + esc(sg.file || 'a document') + '</b>' + (sg.mandatory ? ' <span class="chip m">MANDATORY</span>' : '') + ' <span class="mut">(also on ✅ Approvals)</span><ul style="margin:6px 0 6px 18px;padding:0">' +
-      arr(sg.found).map(function(f){ return '<li><b>' + esc(f.label) + ':</b> ' + esc(f.value) + (f.mandatory ? ' <span class="chip m">MANDATORY</span>' : '') + '<br><span class="mut">“' + esc(s(f.quote).slice(0, 180)) + '”</span></li>'; }).join('') +
+      arr(sg.found).filter(function(f){ return pa || !PAX.test(s(f.label) + ' ' + s(f.value)); }).map(function(f){ return '<li><b>' + esc(f.label) + ':</b> ' + esc(f.value) + (f.mandatory ? ' <span class="chip m">MANDATORY</span>' : '') + '<br><span class="mut">“' + esc(s(f.quote).slice(0, 180)) + '”</span></li>'; }).join('') +
       '</ul><div class="row"><button type="button" class="b" data-bmk="usesug">Fill the form with these</button><button type="button" class="b sm" data-bmk="dismisssug">Dismiss</button><span class="mut">Only the paper\'s own numbers. Check, then Save.</span></div></div>';
   }
   /* the method */
-  h += '<h3>Billing method</h3><div class="row">' + sel('method', C.METHODS.map(function(x){ return [x.k, x.l]; }), m) + '</div><div class="mut">' + esc((C.MK[m] || {}).h || '') + '</div>';
-  if (C.usesPayApps(b)) h += '<div class="row"><button type="button" class="b" data-bmk="payapps">🏗 Open pay apps (' + (m === 'aia' ? 'Application and Certificate for Payment + Continuation Sheet' : 'schedule of values') + ')</button><label><input type="checkbox" data-bm="aiaRequired"' + (b.aiaRequired ? ' checked' : '') + '> AIA-style required by the contract</label><label><input type="checkbox" data-bm="sovRequired"' + (b.sovRequired ? ' checked' : '') + '> Schedule of values required</label></div>';
+  h += '<h3>Billing method</h3><div class="row">' + sel('method', (odd ? [[m, 'As it was set up']] : []).concat(C.METHODS.filter(function(x){ return pa || !/^(sov|aia)$/.test(x.k); }).map(function(x){ return [x.k, x.l]; })), m) + '</div><div class="mut">' + esc(odd ? '' : (C.MK[m] || {}).h || '') + '</div>';
+  if (pa && C.usesPayApps(b)) h += '<div class="row"><button type="button" class="b" data-bmk="payapps">🏗 Open pay apps (' + (m === 'aia' ? 'Application and Certificate for Payment + Continuation Sheet' : 'schedule of values') + ')</button><label><input type="checkbox" data-bm="aiaRequired"' + (b.aiaRequired ? ' checked' : '') + '> AIA-style required by the contract</label><label><input type="checkbox" data-bm="sovRequired"' + (b.sovRequired ? ' checked' : '') + '> Schedule of values required</label></div>';
   /* deposit */
   h += '<h3>Deposit / retainer up front</h3><div class="row"><label><input type="checkbox" data-bm="depOn"' + (b.deposit.on ? ' checked' : '') + '> Bill a deposit first</label>' +
     sel('depType', [['amt', '$ amount'], ['pct', '% of contract']], b.deposit.type) + '<input class="n" data-bm="depV" inputmode="decimal" placeholder="enter value" value="' + (b.deposit.v ? esc(b.deposit.v) : '') + '"><span class="mut">credited against the later bills until used up</span></div>';
   /* retainage — patch OWNERANS (owner 12/15): the job's own Retainage %, blank = 0 (no company default) */
   h += '<h3>Retainage % — this job only</h3><div class="row"><label>Retainage % on work <input class="p" data-bm="retWork" inputmode="decimal" placeholder="0" value="' + esc(b.retainage.work || '') + '">%</label><label>On stored materials <input class="p" data-bm="retStored" inputmode="decimal" placeholder="same" value="' + (b.retainage.stored == null ? '' : esc(b.retainage.stored)) + '">%</label>' +
     '<label><input type="checkbox" data-bm="redOn"' + (b.retainage.reduce.on ? ' checked' : '') + '> After 50 % complete, retainage on the rest is</label><input class="p" data-bm="redTo" inputmode="decimal" value="' + esc(b.retainage.reduce.to) + '">%</div>' +
-    '<div class="row"><span class="mut">Set on each job — blank = 0 % (no company-wide default; owner 12/15: "retainage is by job, different for everyone"). Progress bills and pay apps for this job use it. Held now: <b>' + money(sm.retainageHeld) + '</b>' + (sm.retainageReleasedBilled ? ' · release billed ' + money(sm.retainageReleasedBilled) : '') + '</span>' + (sm.retainageHeld > 0 ? '<button type="button" class="b sm" data-bmk="release">Bill retainage release (' + money(sm.retainageHeld) + ')</button>' : '') + '</div>';
+    '<div class="row"><span class="mut">Set on each job — blank = 0 % (no company-wide default; owner 12/15: "retainage is by job, different for everyone"). Progress bills ' + (pa ? 'and pay apps ' : '') + 'for this job use it. Held now: <b>' + money(sm.retainageHeld) + '</b>' + (sm.retainageReleasedBilled ? ' · release billed ' + money(sm.retainageReleasedBilled) : '') + '</span>' + (sm.retainageHeld > 0 ? '<button type="button" class="b sm" data-bmk="release">Bill retainage release (' + money(sm.retainageHeld) + ')</button>' : '') + '</div>';
   /* terms + cut-off */
   h += '<h3>Payment terms &amp; billing cut-off</h3><div class="row">' + sel('termsKind', [['net', 'Net (days)'], ['receipt', 'Due on receipt'], ['pwp', 'Pay-when-paid']], b.terms.kind) +
     '<input class="p' + (b.terms.kind === 'net' ? '' : ' hide') + '" data-bm="termsDays" inputmode="numeric" value="' + esc(b.terms.days) + '"><span class="mut">sets each bill\'s due date (past-due reminders read it; pay-when-paid bills have no due date)</span></div>' +
-    '<div class="row"><label>Pay apps / bills due to the customer by day <input class="p" data-bm="cutoffDay" inputmode="numeric" placeholder="—" value="' + (b.cutoffDay || '') + '"> of each month</label><label>remind the PM / office <input class="p" data-bm="remindDays" inputmode="numeric" value="' + esc(b.remindDays) + '"> days before</label><span class="mut">internal only, never the customer; quiet hours apply</span></div>';
+    '<div class="row"><label>' + (pa ? 'Pay apps / bills' : 'Bills') + ' due to the customer by day <input class="p" data-bm="cutoffDay" inputmode="numeric" placeholder="—" value="' + (b.cutoffDay || '') + '"> of each month</label><label>remind the PM / office <input class="p" data-bm="remindDays" inputmode="numeric" value="' + esc(b.remindDays) + '"> days before</label><span class="mut">internal only, never the customer; quiet hours apply</span></div>';
   /* the customer's own form */
-  h += '<div class="row"><span>Customer\'s own pay app form:</span>' + (b.customerForm ? '<b>' + esc(b.customerForm.name) + '</b> <span class="mut">(goes along with each pay app)</span> <button type="button" class="b sm" data-bmk="formoff">Remove</button>' : '<span class="mut">none</span>') + '<button type="button" class="b sm" data-bmk="formup">⬆ Upload their form</button></div>';
+  if (pa) h += '<div class="row"><span>Customer\'s own pay app form:</span>' + (b.customerForm ? '<b>' + esc(b.customerForm.name) + '</b> <span class="mut">(goes along with each pay app)</span> <button type="button" class="b sm" data-bmk="formoff">Remove</button>' : '<span class="mut">none</span>') + '<button type="button" class="b sm" data-bmk="formup">⬆ Upload their form</button></div>';
   /* draws */
   if (m === 'draws') {
     h += '<h3>Draw schedule</h3><div class="tw"><table><thead><tr><th>Draw</th><th>Due when</th><th>At / date / stage</th><th>Amount</th><th></th></tr></thead><tbody>' +
@@ -295,7 +297,7 @@ function paint(){
     if (m === 'progress') h += '<div class="row"><label>Progress bill at <input class="p" data-bm="progPct" inputmode="decimal" value="' + esc(num(p.pct)) + '">% complete</label><button type="button" class="b ok" data-bmk="prog">Make progress bill → ✅ Approvals</button></div>';
     if (m === 'tm' || m === 'unit') h += '<div class="row"><button type="button" class="b ok" data-bmk="recbill">Bill approved records → ✅ Approvals</button></div>';
     if (m === 'costplus') h += '<div class="row"><button type="button" class="b ok" data-bmk="cpbill">Bill costs + fee → ✅ Approvals</button></div>';
-    if (C.usesPayApps(b)) h += '<div class="mut">Pay apps are made in 🏗 Pay apps; once approved, the pay app IS the invoice.</div>';
+    if (pa && C.usesPayApps(b)) h += '<div class="mut">Pay apps are made in 🏗 Pay apps; once approved, the pay app IS the invoice.</div>';
     if (!due.length && !due.waiting.length && !/progress|tm|unit|costplus|sov|aia/.test(m)) h += '<div class="mut">Nothing due right now.</div>';
   }
   /* payments in */
@@ -333,6 +335,10 @@ function saveSetup(extra){
   Object.assign(b, extra || {});
   var patch = { billing: b, retainagePct: b.retainage.work };
   if (C.usesPayApps(b)) { patch.payAppFormat = b.method === 'sov' ? 'standard' : 'aia'; patch.payAppFormatAt = nowIso(); }
+  /* patch PAYAPPINV: the way picked here is the way the job bills (a job that had pay applications or a schedule of values goes back to its payment schedule) */
+  var had = arr(p.sov).length || arr(p.payApps).some(function(a){ return !a.removed; });
+  if (C.usesPayApps(b)) { if (payOk(p) && s(p.billBy) === 'schedule') patch.billBy = 'payapps'; } else if (s(p.billBy) === 'payapps' || (had && !payOk(p))) patch.billBy = 'schedule';
+  if (patch.billBy) { patch.billByAt = nowIso(); patch.billByBy = me(); }
   return patchJob(UI.pid, patch, 'billing setup').then(function(ok){ UI.b = JSON.parse(JSON.stringify(b)); UI.msg = ok === false ? 'Could not save — reload and try again.' : '✅ Saved ' + new Date().toLocaleTimeString(); paint(); soon(); return ok; }, function(e){ UI.msg = s(e && e.message); paint(); return false; });
 }
 function onChange(e){
@@ -354,7 +360,7 @@ function onClick(e){
   if (k === 'delrate') { readForm(); b.rates.splice(i, 1); return paint(); }
   if (k === 'addrec') { readForm(); b.records.push({ id: 'rc' + Date.now().toString(36), date: today(), desc: '', rateId: (b.rates[0] || {}).id || '', qty: 0, approved: false }); return paint(); }
   if (k === 'delrec') { readForm(); b.records.splice(i, 1); return paint(); }
-  if (k === 'usesug') { var sg = p && p.billingSuggest; if (sg) { readForm(); UI.b = JSON.parse(JSON.stringify(C.merge(UI.b, sg.setup))); UI.msg = 'Filled from ' + (sg.file || 'the paper') + ' — check, then Save.'; } return paint(); }
+  if (k === 'usesug') { var sg = p && p.billingSuggest; if (sg) { readForm(); UI.b = JSON.parse(JSON.stringify(C.merge(UI.b, payOk(p) ? sg.setup : C.noPayApps(sg).setup))); UI.msg = 'Filled from ' + (sg.file || 'the paper') + ' — check, then Save.'; } return paint(); }
   if (k === 'dismisssug') { return patchJob(pid, { billingSuggest: Object.assign({}, p.billingSuggest, { dismissedAt: nowIso(), dismissedBy: me() }) }, 'billing suggestion dismissed').then(paint, paint); }
   if (k === 'release') return releaseBill(pid).then(paint);
   if (k === 'formoff') { readForm(); UI.b.customerForm = null; return saveSetup(); }

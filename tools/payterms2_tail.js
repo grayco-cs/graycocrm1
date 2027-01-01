@@ -48,7 +48,7 @@ function legacyMs(ds){ var v = validDraws(ds); if (!v.ok) return []; var tot = v
 function kindOf(p){
   if (!p) return 'skip';
   if (p.drawMode === 'insurance') return 'skip';   /* the carrier's payments, no percentages */
-  if (arr(p.payApps).some(function(a){ return a && !a.removed; }) || arr(p.sov).length) return 'skip';   /* pay applications: the contract wins */
+  if (s(p.billBy) === 'payapps' || (s(p.billBy) !== 'schedule' && (arr(p.payApps).some(function(a){ return a && !a.removed; }) || arr(p.sov).length))) return 'skip';   /* pay applications: the contract wins (patch PAYAPPINV: unless a person said the schedule bills) */
   var dp = p.drawPlan, k = s(dp && dp.key);
   if (p.payOnCompletion === true || k === 'oncomp') return 'oncomp';
   if (p.drawMode === 'plan' && k && k !== 'ins') return 'plan';

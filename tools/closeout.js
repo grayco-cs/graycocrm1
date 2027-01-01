@@ -52,6 +52,8 @@ function finished(p){
 }
 function nearDone(p){ return finished(p) || (!!p && !DEAD.test(low(p.status)) && (/punch|substantial|final/i.test(low(p.status) + ' ' + low(p.jobStage || p.stage)) || num(p.pct) >= 95)); }
 function group(p){ try { if (W._gcJA && W._gcJA.groupOf) return s(W._gcJA.groupOf(p)); } catch (e) {} return /commercial|industrial/i.test(s(p.type) + ' ' + s(p.jobType)) ? 'commercial' : /insur|claim|restor|roof/i.test(s(p.type) + ' ' + s(p.jobType)) ? 'insurance' : 'residential'; }
+function payOk(p){ try { return !!(W._gcPayApps && W._gcPayApps.show(p)); } catch (e) { return false; } }   /* patch PAYAPPINV */
+function lab(r, p){ return r.k === 'final_bill' && !payOk(p) ? 'Final invoice' : r.l; }
 function commercial(p){ return group(p) === 'commercial' || p.isCommercial === true || p.gcJob === true || arr(p.payApps).length > 0; }
 
 /* ── what a closeout needs (in this order) ── */
@@ -140,7 +142,7 @@ function facts(p){
   try { if (W._gcA8 && W._gcA8.wt && W._gcA8.wt.signed && W._gcA8.wt.signed(p)) f.punch = '✓ The customer signed the 🏁 Final walkthrough'; } catch (e) {}
   if (!f.punch && p.walkthrough && p.walkthrough.signed) f.punch = '✓ The customer signed the 🏁 Final walkthrough';
   var apps = arr(p.payApps).filter(function(a){ return a && !a.removed && a.status !== 'draft'; });
-  if (apps.length) f.final_bill = apps.length + ' pay app' + (apps.length === 1 ? '' : 's') + ' made (🏗 Pay apps)';
+  if (apps.length) f.final_bill = apps.length + ' pay app' + (apps.length === 1 ? '' : 's') + ' made' + (payOk(p) ? ' (🏗 Pay apps)' : '');
   var mats = arr(p.materials).filter(function(m){ return m && m.status !== 'removed'; });
   if (mats.length) f.om = mats.length + ' material' + (mats.length === 1 ? '' : 's') + ' on the job in 🧪 Materials & SDS (their SDS links are there)';
   return f;
@@ -210,7 +212,7 @@ function combined(pid, list){
           put('GrayCo Construction Services, LLC - ' + window._gcDay(), 10); y -= 10;
           put('Contents', 13, bold);
           var skipped = [], k = 0;
-          list.forEach(function(it, i){ if (y > 60) put((i + 1) + '. ' + (rowOf(it.row) || {}).l + ' - ' + s(it.name), 10); });
+          list.forEach(function(it, i){ if (y > 60) put((i + 1) + '. ' + lab(rowOf(it.row) || {}, p) + ' - ' + s(it.name), 10); });
           return (function next(){
             if (k >= list.length) return null;
             var it = list[k++], ex = extOf(it);
@@ -278,8 +280,8 @@ function rowsHtml(p, L){
   ROWS.forEach(function(r){
     var mine = L.filter(function(it){ return it.row === r.k; }), gens = r.gen ? r.gen(p) : [], fact = F[r.k] || '';
     var on = mine.length > 0 || !!fact, chip = on ? '<span class="gccl-chip ok">✓ On file' + (mine.length ? ' (' + mine.length + ')' : '') + '</span>' : gens.length ? '<span class="gccl-chip gen">✨ Can be made</span>' : '<span class="gccl-chip miss">Missing</span>';
-    h += '<div class="gccl-row ' + (on ? 'ok' : 'miss') + '" data-row="' + r.k + '" data-status="' + (on ? 'on' : gens.length ? 'gen' : 'missing') + '"><div class="gccl-rh"><span class="ic">' + r.ic + '</span><b>' + esc(r.l) + '</b>' + chip + '</div>' +
-      '<div class="gccl-hint">' + esc(r.hint) + '</div>' + (fact ? '<div class="gccl-fact">' + esc(fact) + '</div>' : '');
+    h += '<div class="gccl-row ' + (on ? 'ok' : 'miss') + '" data-row="' + r.k + '" data-status="' + (on ? 'on' : gens.length ? 'gen' : 'missing') + '"><div class="gccl-rh"><span class="ic">' + r.ic + '</span><b>' + esc(lab(r, p)) + '</b>' + chip + '</div>' +
+      '<div class="gccl-hint">' + esc(lab(r, p) === r.l ? r.hint : 'The final invoice.') + '</div>' + (fact ? '<div class="gccl-fact">' + esc(fact) + '</div>' : '');
     if (mine.length) h += '<ul class="gccl-f">' + mine.map(function(it){
       var cant = it.why ? '🔒 ' + it.why : !it.att ? (it.big ? 'big plan set — ⬇ download' : 'not a PDF / photo — cannot be attached') : '';
       return '<li data-key="' + esc(it.key) + '"><label><input type="checkbox" data-cl-ck="' + esc(it.key) + '"' + (S.sel[it.key] ? ' checked' : '') + '> <span>' + esc(it.name || it.t) + (r.staff ? ' <small>(sub / supplier paper)</small>' : '') + '</span></label>' +
@@ -289,7 +291,7 @@ function rowsHtml(p, L){
       '<label class="gccl-up"><input type="file" multiple accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" data-cl-up="' + r.k + '">⬆ Upload</label>' +
       (r.k === 'warranty' && W._gcWarranty ? '<button type="button" data-cl-a="wy">👁 Type, term & preview</button>' : '') +
       (r.k === 'punch' && W._gcA8 && W._gcA8.wt ? '<button type="button" data-cl-a="wt">🏁 Final walkthrough</button>' : '') +
-      (r.k === 'final_bill' && commercial(p) && W._gcA8 && W._gcA8.payApp ? '<button type="button" data-cl-a="payapps">🏗 Pay apps</button>' : '') +
+      (r.k === 'final_bill' && payOk(p) && W._gcA8 && W._gcA8.payApp ? '<button type="button" data-cl-a="payapps">🏗 Pay apps</button>' : '') +
       (r.k === 'om' && W._gcSds && W._gcSds.open && (!W._gcSdsCo || !W._gcSdsCo.jobOk || W._gcSdsCo.jobOk(p)) ? '<button type="button" data-cl-a="sds">🧪 Materials & SDS</button>' : '') +
       (r.k === 'photos' && W._gcPhotos && W._gcPhotos.open ? '<button type="button" data-cl-a="photos">📸 GrayCo Photos</button>' : '') + '</div></div>';
   });
@@ -388,7 +390,7 @@ function zipAll(o, p){
   var F = W._gcFieldDocs; if (!F || !F.zipTo) { stat(o, 'The ZIP maker is not loaded yet — reload.', true); return; }
   var L = S.items.filter(function(it){ return it.file && !it.big; }); if (!L.length) { stat(o, 'No files on file yet.', true); return; }
   var idx = function(k){ for (var i = 0; i < ROWS.length; i++) if (ROWS[i].k === k) return i; return ROWS.length; };
-  var entries = L.map(function(it){ var i = idx(it.row), r = ROWS[i] || { l: 'Other' }; return { name: ('0' + (i + 1)).slice(-2) + ' ' + r.l.replace(/[\\/:*?"<>|]+/g, '-') + '/' + it.name, it: it, get: function(){ return blobOf(it); } }; });
+  var entries = L.map(function(it){ var i = idx(it.row), r = ROWS[i] || { l: 'Other' }; return { name: ('0' + (i + 1)).slice(-2) + ' ' + lab(r, p).replace(/[\\/:*?"<>|]+/g, '-') + '/' + it.name, it: it, get: function(){ return blobOf(it); } }; });
   var base = ('Closeout — ' + (s(p.autoPO) ? s(p.autoPO) + ' ' : '') + s(p.name)).replace(/[\\/:*?"<>|]+/g, '-');
   stat(o, 'Making the ZIP of ' + L.length + ' file' + (L.length === 1 ? '' : 's') + '…');
   return F.zipTo(entries, base + '.zip', function(n, t){ stat(o, 'Adding ' + n + ' of ' + t + '…'); }).then(function(z){ S.zips++; S.lastZip = z.names.slice(); stat(o, '✓ ZIP saved — ' + z.names.length + ' file' + (z.names.length === 1 ? '' : 's') + (z.skipped && z.skipped.length ? ' · not included: ' + esc(z.skipped.join(', ')) : '')); },

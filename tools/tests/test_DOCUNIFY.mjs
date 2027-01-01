@@ -49,11 +49,11 @@ const R = { oldcon: ref(OLDCON), oldpay: ref(OLDPAY) };
 resetCloud();
 cset('users', [{ id: 'u1', name: 'Nick Gray', email: NICK, role: 'Admin', payType: 'owner', active: true, phone: '9015550100' }]);
 cset('projects', [
-  { id: 'P1', name: 'Sample Roof', client: 'Test Client One', address: '101 Demo St, Memphis, TN 38103', autoPO: 'S1001', type: 'Roofing', pm: 'Nick Gray', status: 'Active', subs: [{ id: 'PS1', subId: 'SUB1', name: 'Test Drywall LLC' }], updatedAt: ago(2) },
+  { id: 'P1', name: 'Sample Roof', client: 'Test Client One', address: '101 Demo St, Memphis, TN 38103', autoPO: 'S1001', type: 'Commercial TI', pm: 'Nick Gray', status: 'Active', subs: [{ id: 'PS1', subId: 'SUB1', name: 'Test Drywall LLC' }], updatedAt: ago(2) },
   { id: 'P2', name: 'Sample Porch', client: 'Test Client Two', address: '202 Demo Ave, Memphis, TN 38104', autoPO: 'S2002', type: 'Residential Reno', pm: 'Nick Gray', status: 'Active', contract: 45000, updatedAt: ago(2) },
   { id: 'P4', name: 'Sample Deck', client: 'Test Client Four', address: '404 Demo Ln, Memphis, TN 38106', autoPO: 'S4004', type: 'Residential Reno', pm: 'Nick Gray', status: 'Active', contract: 20000, updatedAt: ago(2) },
-  { id: 'P5', name: 'Sample Garage', client: 'Test Client Five', address: '505 Demo Ct, Memphis, TN 38107', autoPO: 'S5005', type: 'Residential Reno', pm: 'Nick Gray', status: 'Active', contract: 90000, updatedAt: ago(2) },
-  { id: 'P6', name: 'Sample Basement', client: 'Test Client Six', address: '606 Demo Dr, Memphis, TN 38108', autoPO: 'S6006', type: 'Residential Reno', pm: 'Nick Gray', status: 'Active', updatedAt: ago(2) }]);
+  { id: 'P5', name: 'Sample Garage', client: 'Test Client Five', address: '505 Demo Ct, Memphis, TN 38107', autoPO: 'S5005', type: 'Commercial TI', pm: 'Nick Gray', status: 'Active', contract: 90000, updatedAt: ago(2) },
+  { id: 'P6', name: 'Sample Basement', client: 'Test Client Six', address: '606 Demo Dr, Memphis, TN 38108', autoPO: 'S6006', type: 'Commercial TI', pm: 'Nick Gray', status: 'Active', updatedAt: ago(2) }]);
 cset('subs', [{ id: 'SUB1', name: 'Test Drywall LLC', contact: 'Test Sub', email: 'sub@example.test' }]);
 cset('invs', [
   { id: 'QB1', pid: 'P4', type: 'client', invNum: '2041', qbNum: '2041', qbKey: 'QB:invoice:77', amt: 5500, date: '2026-12-01', status: 'sent', source: 'QuickBooks import', client: 'Test Client Four' },
