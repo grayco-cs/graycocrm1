@@ -171,6 +171,19 @@ function enqueue(key, job) {
   return next;
 }
 
+/* patch BIDINBOX: 💬 Messages saves one record through the server's own door (action bid-inbox) — in line with the saves of that list, and the
+   list's next save knows it: the page's older copy of that record is never sent over it, nor taken for a removed one. */
+const before = new Map();   // 'key/id' → the record as the page had it before (null = it is new)
+export function direct(key, call) {
+  return enqueue(key, async () => {
+    let r, err; try { r = await call(); } catch (e) { err = e; r = e && e.data; }
+    const rec = r && r.record, base = baselines.get(key);
+    if (rec && rec.id && base) { const k = key + '/' + rec.id; if (!before.has(k) || base.has(rec.id)) before.set(k, base.has(rec.id) ? base.get(rec.id) : null); base.set(rec.id, JSON.stringify(savedForm(rec))); }
+    if (err) throw err;
+    return r;
+  });
+}
+
 let onError = (msg) => console.error(msg);
 const lastErr = new Map();   // patch BIDSITEOK: key → the last save's error (a form says it where the person is looking)
 /** Why the last save of this key did not go ('' when it went). */
@@ -190,10 +203,12 @@ export function sset(key, value) {
         const upsert = [];
         prepared.forEach(x => {
           if (!x || !x.id) return;
-          const json = JSON.stringify(x);
+          const json = JSON.stringify(x), k = key + '/' + x.id;
+          if (before.has(k)) { if (before.get(k) === json) { now.set(x.id, base.get(x.id)); return; } if (base.get(x.id) === json) before.delete(k); }   /* patch BIDINBOX */
           now.set(x.id, json);
           if (base.get(x.id) !== json) upsert.push(x);
         });
+        for (const id of base.keys()) if (!now.has(id) && before.get(key + '/' + id) === null) now.set(id, base.get(id));   /* patch BIDINBOX */
         const del = [...base.keys()].filter(id => !now.has(id));
         if (!upsert.length && !del.length) return true;
         /* patch BIDDUE: a job is saved whole — say which due date this page loaded, so a date moved meanwhile elsewhere (the CRM) is not put back */
@@ -292,7 +307,7 @@ export function openFile(url, name, opt) {
       if (inPage) { if (!f.url) { dlFail(w, name, job, { status: 410, message: 'no link' }, again); return; } view(f.url, f.name || name, dlAgain); return; }   /* patch PREVIEWFIX */
       const link = opt.download ? f.downloadUrl : f.url;
       if (!link) { dlFail(w, name, job, { status: 410, message: 'no link' }, again); return; }
-      goLink(link, f.name || name, opt.download, w);
+      goLink(link + (opt.page > 1 && !opt.download ? '#page=' + opt.page : ''), f.name || name, opt.download, w);   /* patch BIDINBOX: page = the sheet in a big plan set */
     }, e => {
       const no = e && (e.status === 403 || e.status === 404 || e.status === 410);
       /* patch DLFIX: the link the page already holds is used only when the file store still answers it (a 1-byte check) — it used to be

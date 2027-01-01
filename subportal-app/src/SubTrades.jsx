@@ -20,16 +20,16 @@ const C = { navy: '#140665', gold: '#D4A017', goldDk: '#A07509', goldSoft: '#FFF
 const inp = { width: '100%', boxSizing: 'border-box', padding: '9px 10px', fontSize: 14, border: `1px solid ${C.border}`, borderRadius: 8, background: '#fff', color: C.text, fontFamily: C.font };
 const W = {
   en: { other: 'Other trade(s) not on the list — type them here (GrayCo reviews new ones)', areaOther: 'Somewhere else? Type it (GrayCo reviews new ones)', travel: 'Will travel', miles: 'miles from', milesPh: 'e.g. 60',
-    areaNeed: 'Pick where you work (at least one area, or "Will travel").', areaLabel: 'Service area — where you work', areaHint: 'Tap every area you cover.',
+    areaNeed: 'Pick where you work (at least one area, or "Will travel").', milesNeed: 'You ticked "Will travel": type how many miles.', areaLabel: 'Service area — where you work', areaHint: 'Tap every area you cover.',
     finT: '✅ Finish your profile', finWhy: 'GrayCo approved your account. Tell us what your company does and where you work so your bids can be approved. It takes a minute.',
     finTrades: 'Your trade(s) — pick them on GrayCo\'s list', finLoose: 'Some of the trades you typed before are not on GrayCo\'s list: {t}. Pick the closest ones below (what you typed is kept).',
-    finSave: 'Save', finSaving: 'Saving…', finPrices: 'Your prices are optional, but they help GrayCo send you the right jobs.', finNeed: 'Please fill in: {f}.', descW: 'what your company does', areaW: 'your service area',
+    finSave: 'Save', finSaving: 'Saving…', finPrices: 'Your prices are optional, but they help GrayCo send you the right jobs.', finNeed: 'Please fill in: {f}.', descW: 'what your company does', areaW: 'your service area', milesW: 'how many miles you travel',
     tradeW: 'at least one trade', inArea: '📍 In your service area', outArea: '📍 Outside your service area', inAreaS: '📍 in area', outAreaS: 'outside area' },
   es: { other: 'Otro(s) oficio(s) que no están en la lista — escríbalos aquí (GrayCo revisa los nuevos)', areaOther: '¿Otro lugar? Escríbalo (GrayCo revisa los nuevos)', travel: 'Viajo', miles: 'millas desde', milesPh: 'ej. 60',
-    areaNeed: 'Escoja dónde trabaja (al menos un área, o "Viajo").', areaLabel: 'Área de servicio — dónde trabaja', areaHint: 'Toque todas las áreas que cubre.',
+    areaNeed: 'Escoja dónde trabaja (al menos un área, o "Viajo").', milesNeed: 'Marcó "Viajo": escriba cuántas millas.', areaLabel: 'Área de servicio — dónde trabaja', areaHint: 'Toque todas las áreas que cubre.',
     finT: '✅ Complete su perfil', finWhy: 'GrayCo aprobó su cuenta. Díganos qué hace su compañía y dónde trabaja para que sus ofertas puedan ser aprobadas. Toma un minuto.',
     finTrades: 'Su(s) oficio(s) — escójalos en la lista de GrayCo', finLoose: 'Algunos oficios que escribió antes no están en la lista de GrayCo: {t}. Escoja los más parecidos abajo (lo que escribió se guarda).',
-    finSave: 'Guardar', finSaving: 'Guardando…', finPrices: 'Sus precios son opcionales, pero ayudan a GrayCo a enviarle los trabajos correctos.', finNeed: 'Por favor complete: {f}.', descW: 'qué hace su compañía', areaW: 'su área de servicio',
+    finSave: 'Guardar', finSaving: 'Guardando…', finPrices: 'Sus precios son opcionales, pero ayudan a GrayCo a enviarle los trabajos correctos.', finNeed: 'Por favor complete: {f}.', descW: 'qué hace su compañía', areaW: 'su área de servicio', milesW: 'cuántas millas viaja',
     tradeW: 'al menos un oficio', inArea: '📍 En su área de servicio', outArea: '📍 Fuera de su área de servicio', inAreaS: '📍 en su área', outAreaS: 'fuera de su área' }
 };
 export function stW() { return W[curLang() === 'es' ? 'es' : 'en']; }
@@ -89,6 +89,8 @@ export function areaFrom(u) {
   const tr = c.travel || {};
   return { ids, miles: u.travelMiles ? String(u.travelMiles) : (tr.miles ? String(tr.miles) : ''), from: u.travelFrom || tr.from || '', travel: !!(u.travelMiles || tr.miles), other: c.unknown.join(', ') };
 }
+/* patch MILESNEED: "Will travel" ticked and no miles typed: the message says exactly that */
+export function milesMissing(a) { return !!(a && a.travel && !(parseInt(a.miles, 10) > 0) && !areaHas(a)); }
 export function areaHas(a) { return !!(a && ((a.ids || []).length || (a.travel && parseInt(a.miles, 10) > 0) || String(a.other || '').trim())); }
 export function areaOut(a, city) {
   const T = TC(), miles = a.travel ? parseInt(a.miles, 10) || 0 : 0, from = String(a.from || city || '').trim();
@@ -115,13 +117,13 @@ export function AreaPicker({ value, onChange, city, showErr, required }) {
         ))}
         <div data-su-travel-row="1" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', fontSize: 13 }}>
           <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontWeight: 600 }}><input type="checkbox" data-su="travel" checked={!!a.travel} onChange={e => onChange({ ...a, travel: e.target.checked })} /> 🚚 {L.travel}</label>
-          <input data-su="miles" type="number" min="1" max="2000" inputMode="numeric" placeholder={L.milesPh} value={a.miles || ''} onChange={e => onChange({ ...a, miles: e.target.value, travel: !!e.target.value })} style={{ ...inp, width: 80 }} />
+          <input data-su="miles" type="number" min="1" max="2000" inputMode="numeric" placeholder={L.milesPh} value={a.miles || ''} onChange={e => onChange({ ...a, miles: e.target.value, travel: !!e.target.value })} style={{ ...inp, width: 80, ...(err && milesMissing(a) ? { borderColor: C.red } : {}) }} />
           <span>{L.miles}</span>
           <input data-su="travelFrom" placeholder={city || 'Memphis'} value={a.from || ''} onChange={e => onChange({ ...a, from: e.target.value })} style={{ ...inp, width: 150 }} />
         </div>
         <input data-su="area" placeholder={L.areaOther} value={a.other || ''} onChange={e => onChange({ ...a, other: e.target.value })} style={inp} />
       </div>
-      {err && <div data-su-area-err="1" style={{ color: C.red, fontSize: 12, fontWeight: 600, marginTop: 4 }}>{L.areaNeed}</div>}
+      {err && <div data-su-area-err="1" style={{ color: C.red, fontSize: 12, fontWeight: 600, marginTop: 4 }}>{milesMissing(a) ? L.milesNeed : L.areaNeed}</div>}
     </div>
   );
 }
@@ -153,7 +155,7 @@ export function FinishProfile({ user, onDone, showToast }) {
   async function save() {
     const miss = [];
     if (spDescErr(desc)) miss.push(L.descW);
-    if (!areaHas(area)) miss.push(L.areaW);
+    if (!areaHas(area)) miss.push(milesMissing(area) ? L.milesW : L.areaW);
     const trades = tradesOut(picked, other);
     if (!trades.length) miss.push(L.tradeW);
     if (miss.length) { setShowErr(true); setErr(L.finNeed.replace('{f}', miss.join(', '))); return; }

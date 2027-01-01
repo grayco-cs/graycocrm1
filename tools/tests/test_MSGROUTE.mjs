@@ -111,7 +111,7 @@ try {
   const unCards = await A.ev(() => { const e = document.querySelector('.gc-qa-unsorted'); if (!e) return ''; const c = e.cloneNode(true); c.querySelectorAll('select, option, datalist').forEach(x => x.remove()); return c.textContent.replace(/\s+/g, ' '); });
   ok(/Unsorted — pick a job( or lead)? \(2\)/.test(un) && /Old note saved without a job/.test(un) && /Do you do gutters/.test(un), '📥 Unsorted keeps the 2 messages with no job (Pick a job / Move)', un.slice(0, 400));
   ok(!/Demo Hunting Club|Demo School|Demo Lodge|Answered Demo Builders/.test(unCards), 'bid-site messages are not in Unsorted', unCards.slice(0, 400));
-  ok(/Bid jobs/.test(bids) && /Bid: Demo School Athletics \(1/.test(bids) && /Bid: Demo Hunting Club \(2/.test(bids) && /Bid: Demo Lodge \(1/.test(bids), '"🏗 Bid jobs": Bid: <title> threads (the question and its answer together)', bids.slice(0, 600));
+  ok(/Bid jobs/.test(bids) && /Bid: Demo School Athletics ?›? \(1/.test(bids) && /Bid: Demo Hunting Club ?›? \(2/.test(bids) && /Bid: Demo Lodge ?›? \(1/.test(bids), '"🏗 Bid jobs": Bid: <title> threads (the question and its answer together)', bids.slice(0, 600));
   ok(await A.ev(() => !!document.querySelector('[data-mr-grp="j:jC"] [data-mr-act="lead"]') && !!document.querySelector('[data-mr-grp="j:jA"] [data-mr-act="bidopen"][data-mr-job="jA"]')), 'a bid job linked to a CRM lead has 📋 Open lead; each has 🏗 Open in Bid portal');
   ok(/For you \(\d\)/.test(await txt(A, '.gcjm-fy')), '🔔 For you still on top');
   const st0 = await A.ev(() => window._gcMsgRoute.state().groups);

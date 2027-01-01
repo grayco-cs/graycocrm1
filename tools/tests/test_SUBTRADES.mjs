@@ -80,6 +80,9 @@ try {
   await S.click('button:has-text("Request Access") >> nth=-1'); await sleep(900);
   const e1 = await body(S);
   ok('1c Request Access without a service area → "Pick where you work …" (inline, red box), nothing made', /Pick where you work/.test(e1) && !!(await S.$('[data-su-area-err]')) && rowsOf('users').length === n0 && dialogs === 0, e1.slice(-400));
+  /* a sub ticked "Will travel", typed no miles and was told to pick an area (12/31) */
+  await S.click('[data-su="travel"]'); await S.click('button:has-text("Request Access") >> nth=-1'); await sleep(600);
+  const e2 = await body(S); ok('1c2 "Will travel" without miles: it says to type how many miles', /You ticked "Will travel": type how many miles/.test(e2) && !/Pick where you work \(/.test(e2) && rowsOf('users').length === n0, e2.slice(-500)); await S.click('[data-su="travel"]');
   await S.click('[data-su-area="shelby"]'); await S.click('[data-su-area="desoto"]'); await S.fill('[data-su="miles"]', '60');
   await shot(S, 'a1_signup_desktop');
   await S.click('button:has-text("Request Access") >> nth=-1');

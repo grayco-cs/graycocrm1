@@ -153,7 +153,9 @@ function barHtml(m, ctx){
   var subInThread = ctx === 'thread' && /^(question|planreq|message|portal)$/.test(k.kind);   /* the job thread already has SUBFLOW's ↩ Reply to the sub */
   if (k.kind === 'bidnote') b += '<span style="font:11px Arial,sans-serif;color:#475569">' + (k.sfKind === 'matreq' ? '🧱 Approve or decline it in ✅ Approvals' : '📨 Compare it in 🏗 Bid portal → 📨 Bids') + '</span>';
   else if (!subInThread && !(k.kind === 'team' && (k.mine || s(m.source) === 'route'))) b += '<button type="button" data-mr-act="reply" data-mr-id="' + esc(m.id) + '" style="' + BTN + 'border:1px solid #2563eb;background:#eff6ff;color:#1d4ed8">↩ Reply</button>';
-  if (!h && !b) return '';
+  var pj = ''; try { pj = ctx !== 'bid' && W._gcBidProj ? W._gcBidProj.chip(m) : ''; } catch (e) {}   /* patch BIDINBOX: the project it is about, one tap */
+  if (!h && !b && !pj) return '';
+  h = pj + h;
   return '<div class="gcmr-bar" data-gc-keep="1" data-mr-bar="' + esc(m.id) + '" data-mr-ctx="' + esc(ctx || '') + '" style="flex:1 1 100%;margin-top:4px;text-align:left">' + h + (b ? '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">' + b + '</div>' : '') + '</div>';
 }
 function boxHtml(m, st){
@@ -250,6 +252,8 @@ function cardHtml(m){
     + '<div><b>' + esc(m.authorName || 'Someone') + '</b> <span style="color:#64748b;font-size:11px">' + esc(when(m.at) || s(m.at).slice(0, 10)) + '</span></div>'
     + '<div style="overflow-wrap:anywhere;white-space:pre-wrap">' + esc(s(m.text).slice(0, 600)) + '</div>' + barHtml(m, 'bid') + '</div>';
 }
+/* patch BIDINBOX: the project's name opens it with the newest message in view */
+function grpRef(l){ var m = l[l.length - 1] || {}, f = m.sf || {}; return ' data-bk="' + esc(f.kind) + '" data-bid="' + esc(f.id) + '" data-bc="' + esc(f.company) + '" data-bt="' + esc(s(m.text).slice(0, 600)) + '"'; }
 function groupsHtml(){
   var g = groups(); if (!g.length) return '';
   var co = true; try { co = !W._gcCo || /^(all|construction)$/.test(W._gcCo.filter()); } catch (e) {}
@@ -260,7 +264,7 @@ function groupsHtml(){
       var items = x.items.filter(function(m){ return !s(m.routeOf); }), open = x.key in GOPEN ? GOPEN[x.key] : i < 3;
       var waiting = items.filter(function(m){ var k = kindOf(m).kind; return /^(question|planreq|message|portal)$/.test(k) && !answeredBy(m); }).length;
       return '<details class="gcmr-grp" data-mr-grp="' + esc(x.key) + '"' + (open ? ' open' : '') + ' style="border-top:1px solid #e9e5ff;padding:6px 0">'
-        + '<summary style="cursor:pointer;font:700 13px Arial,sans-serif;color:#3b0764;list-style-position:inside">Bid: ' + esc(x.title || 'bid job') + ' <span style="color:#6d28d9;font-weight:400">(' + items.length + (waiting ? ' · ' + waiting + ' to answer' : '') + ')</span></summary>'
+        + '<summary style="cursor:pointer;font:700 13px Arial,sans-serif;color:#3b0764;list-style-position:inside">Bid: <button type="button" class="gcbproj-l" data-bidproj="' + esc(x.jobId) + '"' + grpRef(items) + '>' + esc(x.title || 'bid job') + ' ›</button> <span style="color:#6d28d9;font-weight:400">(' + items.length + (waiting ? ' · ' + waiting + ' to answer' : '') + ')</span></summary>'
         + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">'
         + (x.jobId ? '<button type="button" data-mr-act="bidopen" data-mr-job="' + esc(x.jobId) + '" style="' + BTN + 'border:1px solid #c4b5fd;background:#fff;color:#5b21b6">🏗 Open in Bid portal</button>' : '')
         + (x.leadId ? '<button type="button" data-mr-act="lead" data-mr-lead="' + esc(x.leadId) + '" style="' + BTN + 'border:1px solid #c4b5fd;background:#fff;color:#5b21b6">📋 Open lead' + (x.leadName ? ': ' + esc(x.leadName.slice(0, 40)) : '') + '</button>' : '')
