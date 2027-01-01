@@ -51,7 +51,7 @@ function autoCard(){
   return h;
 }
 function day(iso){ var d = new Date(iso); return isNaN(d) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
-var home0 = VIEWS.home; VIEWS.home = function(){ var h = home0.apply(this, arguments); return X.full() ? autoCard() + h : h; };
+var home0 = VIEWS.home; VIEWS.home = function(){ var h = home0.apply(this, arguments); return X.full() ? autoCard() + (W._gcBestTimes ? W._gcBestTimes.row() : '') /* patch BESTTIME */ + h : h; };
 ACT['mkc-wait'] = function(){ var mm = false; try { mm = W._gcIsMM && W._gcIsMM(); } catch (e) {} X.go(mm && VIEWS.mmappr ? 'mmappr' : 'approvals'); };
 ACT['mkc-connect'] = function(){ X.go('connect'); };
 ACT['mkc-on'] = function(b){

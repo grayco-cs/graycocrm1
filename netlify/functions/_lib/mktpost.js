@@ -29,6 +29,7 @@ function M(){ return require('./mkt.js'); }
 function MM(){ return require('./mm.js'); }
 function SC(){ return require('./soc-content.js'); }
 function C(){ return require('./mkt-content.js'); }
+function BT(){ return require('./besttime.js'); }   /* patch BESTTIME: where the time of a post comes from */
 function core(){ return require('../portal.js')._core; }
 let nowFn = function(){ return Date.now(); };
 function iso(t){ return new Date(t == null ? nowFn() : t).toISOString(); }
@@ -72,12 +73,12 @@ function nextTimes(l, posts, trend, now){
 function stopOf(r){ const p = C().guard(r.caption, r.jobAddresses || []).concat(SC().postProblems(r))[0]; return p ? s(p.l) : ''; }
 /* what the approver sees of each post: the picture, the words, where and when, and the plain lines */
 async function view(recs, doc, projects, flags, week){
-  const out = [], next = week ? nextTimes(recs, M()._recs(doc, 'posts'), M()._cfg(doc).trendTimes, nowFn()) : {}, sc = SC().stageCfg(M()._cfg(doc));
+  const out = [], next = week ? nextTimes(recs, M()._recs(doc, 'posts'), M()._cfg(doc).trendTimes, nowFn()) : {}, sc = SC().stageCfg(M()._cfg(doc)), T = BT().tableOf(doc, nowFn());
   for (const rec of recs) {
     const nets = arr(rec.networks), first = nets[0] || 'facebook', text = textOf(rec, first), more = [];
     nets.slice(1).forEach(function(n){ const t = textOf(rec, n); if (t !== text && !more.some(function(m){ return m.text === t; })) more.push({ net: netL(n), text: t }); });
     out.push({ id: s(rec.id), title: s(rec.title), text: text, first: netL(first), more: more, ref: s(rec.photoRef), image: rec.photoRef ? await M().signRef(rec.photoRef, 7 * 86400) : '', hasVideo: !!s(rec.videoRef),
-      video: /^https:\/\/crm\.grayco-cs\.com\/img\//.test(s(rec.videoRef)) ? s(rec.videoRef) : rec.videoRef ? await M().signRef(rec.videoRef, 7 * 86400) : '', nets: nets.map(netL), when: s(rec.scheduleAt), asked: askedNot(doc, jobOf(rec, projects)) ? ASKED : '' });
+      video: /^https:\/\/crm\.grayco-cs\.com\/img\//.test(s(rec.videoRef)) ? s(rec.videoRef) : rec.videoRef ? await M().signRef(rec.videoRef, 7 * 86400) : '', nets: nets.map(netL), when: s(rec.scheduleAt), time: BT().whyOf(rec, doc, T), asked: askedNot(doc, jobOf(rec, projects)) ? ASKED : '' });
     /* patch POSTCARDS: every network's own words, all the pictures that go out, its own warnings, and where it stands */
     const o = out[out.length - 1], set = rec.videoRef ? [] : arr(rec.photoRefs).map(s).filter(Boolean).slice(0, 10), st = week ? stateOf(rec) : '';
     o.words = nets.map(function(n){ return { n: n, l: netL(n), t: textOf(rec, n) }; }); o.sig = sig([rec]); if (rec.link) o.link = s(rec.link);

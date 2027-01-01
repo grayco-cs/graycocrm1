@@ -132,10 +132,12 @@ const press = async (w, k, re, ms = 8000) => { try { await P[w].locator('[data-g
 const note = w => P[w].evaluate(() => { const n = document.getElementById('gcpc-say'); return n ? n.innerText.replace(/\s+/g, ' ').trim() : ''; });
 const says = (w, re, ms = 20000) => until(async () => re.test(await note(w)), ms), away = (w, k, ms = 26000) => until(async () => { const v = await see(w, k); return !v || !v.btn.some(b => /approve/i.test(b)); }, ms);
 const CLICKS = { mm: 0, ad: 0 };
+const routine = p => p.evaluate(() => { const V = e => e && e.getClientRects().length, r = document.querySelector('#gc-apx-mount .slim-rt'), ph = document.querySelector('.aps-rh'); if (V(ph)) { const g = [...document.querySelectorAll('[data-aps-g^="routine:"] .aps-gh')].filter(V); if (!g.length) { ph.click(); return 0; } const c = g.find(e => !e.dataset.t1); if (c) { c.dataset.t1 = '1'; c.click(); return 0; } return 1; } if (!V(r)) return 0; if (!r.open) { r.querySelector('summary').click(); return 0; } const g = [...r.querySelectorAll('.slim-g:not([open])>summary')][0]; if (g) { g.click(); return 0; } return r.querySelector('.slim-g') ? 1 : 0; });   /* posts are under the closed Routine section (owner 12/29) */
 async function open(w){
   if (PHONE) { await until(() => P[w].locator('#gc-fh-tabs [data-t="appr"]:visible').count(), 20000); try { await P[w].locator('#gc-fh-tabs [data-t="appr"]:visible').first().tap({ timeout: 8000 }); CLICKS[w]++; } catch (e) { console.log('    no Approvals on the phone bar: ' + String(e.message).split('\n')[0]); } return; }
   const v = await P[w].evaluate(() => { const b = [...document.querySelectorAll('nav button, aside button, [role="navigation"] button, [role="navigation"] a, nav a, aside a')].filter(x => x.getBoundingClientRect().width > 0).find(x => /approvals/i.test(x.innerText)); if (b) { b.click(); return b.innerText.trim().slice(0, 40); } return ''; }); CLICKS[w]++;
   if (!v) { console.log('    ' + w + ': no Approvals in the menu, opened by its page'); await P[w].evaluate(() => { if (window._setView) window._setView('approvals'); }); }
+  if (w === 'ad') await until(() => routine(P[w]), 15000);
 }
 console.log(WHO + ': both see every post');
 await until(() => P.ad.evaluate(n => ((window._gcCustApprovals && window._gcCustApprovals().all) || []).length >= n, 5), 40000);

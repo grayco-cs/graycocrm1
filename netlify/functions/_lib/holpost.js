@@ -84,9 +84,12 @@ async function draft(o){
   /* no second design once the day's other one was approved */
   const other = function(x){ const r = (doc.posts || {})[x.b ? x.id.replace(/_b$/, '') : x.id + '_b']; return !!r && /^(approved|posting|posted)$/.test(s(r.status)); };
   const fresh = want.filter(function(x){ return !has(x.id) && !other(x); });
+  /* patch BESTTIME: a greeting goes out at 9 AM; with enough numbers of our own at our best hour of that weekday, noon at the latest (design 2 follows six hours later) */
+  const BT = require('./besttime.js'), T = BT.tableOf(doc, nowMs), tw = {};
+  fresh.forEach(function(x){ const wd = new Date(x.day + 'T12:00:00Z').getUTCDay(), p = BT.pick(nets, wd, T, BT.trendOf(doc)); if (p.why !== 'own' || p.h > 12) return; x.at += (p.h - HOUR) * 36e5; if (!x.b) tw[x.id] = BT.stamp(new Date(x.at).toISOString(), p); });
   if (fresh.length) {
     const w = await m.update(function(d){ const ch = []; fresh.forEach(function(x){ if (d.posts && d.posts[x.id]) return;
-      ch.push(m._put(d, 'posts', { id: x.id, title: x.title, kind: 'holiday', holiday: x.key, caption: x.caption, photoRef: x.image, videoRef: x.video, networks: nets, scheduleAt: new Date(x.at).toISOString(), expireAt: new Date(x.end).toISOString(), status: 'draft', createdAt: new Date(nowMs).toISOString() })); }); return ch; });
+      ch.push(m._put(d, 'posts', { id: x.id, title: x.title, kind: 'holiday', holiday: x.key, caption: x.caption, photoRef: x.image, videoRef: x.video, networks: nets, scheduleAt: new Date(x.at).toISOString(), timeWhy: tw[x.id] || { at: new Date(x.at).toISOString(), t: x.b ? 'The afternoon of the holiday' : 'The morning of the holiday' }, expireAt: new Date(x.end).toISOString(), status: 'draft', createdAt: new Date(nowMs).toISOString() })); }); return ch; });
     if (!w.ok) return { ok: false, error: 'busy' };
   }
   /* a draft that never reached ✅ Approvals (a busy save) is tried again on the next run */

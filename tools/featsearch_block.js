@@ -138,6 +138,7 @@ function actEntries(){
   if (W._gcAway && W._gcAway.open) out.push({ kind: 'act', act: 'away', ic: adm ? '🏖' : '🔔', t: adm ? 'Away & phone notifications' : 'Phone notifications', d: adm ? 'Out of office: who covers, the Gmail auto-reply, notifications' : 'Notifications on this phone', where: '💎 menu' });
   if (adm && W._gcConnectGoogleCal) out.push({ kind: 'act', act: 'google', ic: '🔗', t: 'Connect Google (Gmail)', d: 'Link your own Gmail to the CRM', where: '🏖 Away' });
   if (W._gcMyEmail && W._gcMyEmail.open) { var can = true; try { can = typeof W._gcMyEmail.can !== 'function' || !!W._gcMyEmail.can(); } catch (e) { can = false; } if (can) out.push({ kind: 'act', act: 'mail', ic: '✉', t: 'My email', d: 'Your Gmail in the CRM', where: '💎 menu' }); }
+  if (W._gcBestTimes && W._gcBestTimes.can && W._gcBestTimes.can()) out.push({ kind: 'act', act: 'besttime', ic: '📣', t: 'Best times to post', d: 'When to post on Facebook, Instagram and Google, from our own numbers', where: '📣 Marketing' });   /* patch BESTTIME */
   if (W._gcEstBring && W._gcEstBring.can && W._gcEstBring.can()) out.push({ kind: 'act', act: 'estpdf', ic: '📐', t: 'Add a PDF or text (new estimate)', d: 'Import, upload or paste an estimate or a scope; it is read into our estimate', where: '📐 Estimates' });   /* patch ESTPASTE */
   return out;
 }
@@ -171,7 +172,7 @@ function estHits(q){
   var C0 = W._gcCo; return EST.l.filter(function(e){ try { if (C0 && C0.filter() !== 'all' && !C0.pass(e, 'est')) return false; } catch (x) {} return W._gcHit([e.name, e.title, e.projectName, e.client, e.customer, e.address, e.num, e.number, e.estNum].filter(function(v){ return typeof v === 'string' || typeof v === 'number'; }).join(' '), q); }).slice(0, 6)
     .map(function(e){ return { type: 'estimate', group: 'Estimates', icon: '📐', label: s(e.name || e.title || e.projectName || e.client || 'Estimate'), detail: [s(e.client), s(e.address), e.status ? 'Status: ' + s(e.status) : ''].filter(Boolean), feat: { kind: 'est', id: e.id, t: 'The estimate' } }; });
 }
-var ACT = { estpdf: function(){ W._gcEstBring.open(); }, away: function(){ W._gcAway.open(); }, google: function(){ W._gcConnectGoogleCal('away'); }, mail: function(){ W._gcMyEmail.open(); } };
+var ACT = { estpdf: function(){ W._gcEstBring.open(); }, away: function(){ W._gcAway.open(); }, google: function(){ W._gcConnectGoogleCal('away'); }, mail: function(){ W._gcMyEmail.open(); }, besttime: function(){ W._gcBestTimes.open(); } };
 /* FINDALL: the words the left menu's own search knows for a tab ("billing" → Invoices) */
 function aliasFor(x){ if (x.kind !== 'tab' && x.kind !== 'page') return ''; var t = low(bare(x.t)), h = arr(W._gcTabIndex).filter(function(i){ return low(i.label) === t || (i.id === 'todo' && /^to-?do/.test(t)); })[0]; return h ? arr(h.aliases).join(' ') : ''; }
 function all(){
