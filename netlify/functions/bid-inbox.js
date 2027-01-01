@@ -2639,7 +2639,7 @@ async function planPickApi(event, qs, C){
     if (qs.ready) {   /* patch PPLOGIN: 📢 Ready to post. patch BPREADY (owner 12/28: the assistant PM will estimate): anyone else reads only the bid cards they are the assigned estimator of, or sent in */
       const role = !!(R.owner || R.exec || R.office || R.estimator || R.adm);
       try { const RV = Object.assign({}, R, { email: who.email, name: who.name }); let drafts = await PPR().list(RV, ppReadyCtx());
-        if (!role) { drafts = arr(drafts).filter(d => d && d.group === 'bid'); if (!drafts.length) return J(403, { error: 'Owners, executives, the office and estimators only.' }, C); }
+        if (!role) { drafts = arr(drafts).filter(d => d && d.group === 'bid'); if (!drafts.length) return J(200, { ok: true, drafts: [], bp: null }, C); }   /* patch READYEMPTY: nothing ready is an empty list, not a refusal */
         let bp = null; try { bp = await require('./_lib/bidready.js').page(RV); } catch (e) {}   /* patch BPREADY */
         return J(200, { ok: true, drafts, bp }, C); } catch (e) { return J(500, { error: 'Could not read the drafts.' }, C); } }
     if (qs.rooms) return ppRoomsApi(qs, who, R, E, C);   /* patch PLANACCESS: 📐 Plan rooms for the people who use them */

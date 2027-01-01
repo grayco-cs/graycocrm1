@@ -1,0 +1,44 @@
+// test_READYEMPTY_fn.mjs [worktree] — app watch, 1/1/2027: a PM's phone got "403" from GET bid-inbox twice, two minutes apart (field home, r405).
+// He is the assigned estimator of a bid, so his phone asks for "Ready to post" every two minutes; none of his bids was ready and the server
+// said "not allowed" instead of "nothing ready". Through the REAL server on qaa_world's in-memory database. Made-up people and jobs only.
+import path from 'path'; import crypto from 'crypto'; import { createRequire } from 'module';
+const require = createRequire(import.meta.url), W = await import('./qaa_world.mjs'), { DB, ACC, TOK, STORE, putRow, rowData, rowsOf, PDF } = W;
+const BUILD = path.resolve(process.argv[2] || '.'), FN = path.join(BUILD, 'netlify/functions'), R = [];
+const ok = (n, c, i) => { R.push(!!c); console.log((c ? '  ok   ' : '  FAIL ') + n + (i !== undefined && !c ? '  ' + JSON.stringify(i).slice(0, 1400) : '')); };
+W.install(); process.env.RESEND_API_KEY = 're_test'; delete process.env.PORTAL_MAIL_OFF; Object.assign(process.env, { TWILIO_ACCOUNT_SID: 'ACtest', TWILIO_AUTH_TOKEN: 'tok-inv', TWILIO_FROM: '+19015550000', CRM_URL: 'https://crm.grayco-cs.com', CUST_QUIET_OFF: '1' }); ['OWNER_EMAILS', 'SMS_ALERTS_OFF', 'LEAD_ADMINS'].forEach(k => delete process.env[k]);
+const SMS = [], MAIL = []; const base = globalThis.fetch, J200 = b => ({ ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => b, text: async () => JSON.stringify(b) });
+globalThis.fetch = async (url, init) => { const u = new URL(String(url)); init = init || {};
+  if (u.host === 'api.twilio.com') { SMS.push(Object.fromEntries(new URLSearchParams(init.body))); return J200({ sid: 'SM' + SMS.length }); } if (u.host === 'api.resend.com') { MAIL.push(JSON.parse(String(init.body))); return J200({ id: 'm' + MAIL.length }); }
+  if (u.pathname === '/rest/v1/gc_lead_inbox_kv' && /PATCH/i.test(init.method || '') && /^eq\./.test(u.searchParams.get('updated_at') || '')) { const k = u.searchParams.get('key').slice(3), cur = DB.lkv.get(k), b = JSON.parse(init.body); if (!cur || cur.updated_at !== u.searchParams.get('updated_at').slice(3)) return J200([]); DB.lkv.set(k, { key: k, value: b.value, updated_at: b.updated_at }); return J200([{ key: k }]); }   /* a real compare-and-set */
+  return base(url, init); };
+const F = W.fns(BUILD), L = n => require(path.join(FN, '_lib', n + '.js')), BI = require(path.join(FN, 'bid-inbox.js')), BR = L('bidready'), AUTO = L('automations'), SN = L('subnotify');
+AUTO._t.setStore({ get: async k => k === AUTO.KEY ? Object.assign(AUTO.defaults(), { staff_text_alerts: true }) : null, put: async () => true });
+let T = Date.parse('2026-12-29T10:00:00-06:00'); const MIN = 60e3, clock = () => T; [BR._D, L('smsalert')._D, L('jobassign')._D, L('adminpost')._D, L('route')._D, L('p10card')._D, L('staffquiet').D, SN._D, L('subsort')._D].forEach(d => { d.now = clock; }); BR._D.push = async () => {};
+const OWN = 'owner@grayco-cs.com', OWN2 = 'boss2@grayco-cs.com', EST = 'est@grayco-cs.com', PM = 'pm@grayco-cs.com', OFF = 'desk@grayco-cs.com';
+W.H.resetCloud(); ['vendors', 'schedule', 'estimates', 'projectDocs', 'gc_job_messages', 'projects', 'invoices'].forEach(k => W.H.cset(k, []));
+const S = (id, company, trades, o) => Object.assign({ id, company, name: 'Person ' + id, email: 'p' + id + '@demosub.test', trades: [].concat(trades), serviceArea: 'Memphis metro', city: 'Memphis', state: 'TN', tags: ['Commercial'] }, o || {});
+W.H.cset('subs', [S(1, 'Demo Wall Co', 'GWB'), S(2, 'Demo Tabla', 'Tablaroca y pintura'), S(3, 'Demo Board Bros', 'Sheetrock'), S(4, 'Demo Brush', 'Painting'), S(5, 'Demo Color', 'Pintor'), S(6, 'Demo Home Paint', 'Painting', { tags: ['Residential'] }), S(7, 'Demo Never Again', 'Drywall', { subFlag: 'dnu' }), S(8, 'Demo Waiting', 'Drywall', { portal: { status: 'pending' } }), S(9, 'Demo Board Supply', 'Drywall supplier'), S(10, 'Demo City Interiors', 'Sub'), S(11, 'Demo Air', 'HVAC')]);
+W.H.cset('users', [['u1', 'Demo Owner', OWN, 'Admin'], ['u7', 'Demo Boss', OWN2, 'Admin'], ['u2', 'Demo Estimator', EST, 'Estimator'], ['u3', 'Demo PM', PM, 'Project Manager'], ['u4', 'Demo Office', OFF, 'Office']].map(([id, name, email, role]) => ({ id, name, email, role, active: true })));
+[[OWN, 'admin'], [OWN2, 'admin'], [EST, 'staff'], [PM, 'pm'], [OFF, 'office']].forEach(([e, role], i) => { DB.gc_staff.push({ email: e, name: 'Demo ' + i, role, active: true }); putRow('users', 'st' + i, { id: 'st' + i, email: e, role: 'admin', approved: true, company: 'GrayCo', authUserId: 'auth-s' + i }, { user_id: 'st' + i, email: e }); ACC[e] = { pw: 'x', id: 'auth-s' + i }; });
+const tok = e => { const t = 'tk-' + crypto.randomBytes(4).toString('hex'); TOK[t] = e; return t; }, OT = tok(OWN), O2 = tok(OWN2), ET = tok(EST), PT = tok(PM), DT = tok(OFF);
+let ip = 0; const call = async (H, t, body, qs) => { const r = await H.handler({ httpMethod: body ? 'POST' : 'GET', headers: { origin: 'https://bids.test', authorization: 'Bearer ' + t, 'x-nf-client-connection-ip': '10.9.' + (++ip % 250) + '.1' }, queryStringParameters: qs || {}, body: body ? JSON.stringify(body) : undefined }); let j = {}; try { j = JSON.parse(r.body); } catch (e) {} return { code: r.statusCode, j }; };
+const hub = (t, b) => call(F.hub, t, b), rdy = (t, b) => call(BI, t, b, { planpick: '1' }), file = n => { const k = 'leads/' + crypto.randomBytes(5).toString('hex') + '-' + n.replace(/[^\w.]+/g, '_'); STORE.set('crm-files/' + k, PDF(n)); return { ref: 'sb:crm-files/' + k, name: n, type: 'application/pdf', size: 900 }; };
+let LEADS = []; const put = l => { LEADS = LEADS.filter(x => x.id !== l.id).concat([l]); W.H.cset('leads', LEADS); return l; }, D = n => new Date(T + n * 864e5).toISOString().slice(0, 10), of = id => LEADS.find(x => x.id === id);
+const lead = (id, o) => put(Object.assign({ id, name: 'Demo ' + id, type: 'Commercial Reno', address: id + ' Demo Way, Memphis, TN 38103', city: 'Memphis', state: 'TN', customer: 'Demo Secret Owner LLC', bidDue: D(16) + 'T14:00', scope: 'Interior refresh of offices', trades: ['Gypsum Board Assemblies', 'Painting'], priority: 9, prioritySetAt: '2026-12-20T00:00:00Z', prioritySetBy: 'Demo Owner', estimator: 'Demo Estimator', estimatorEmail: EST, files: [file('A-1 Floor Plan.pdf')] }, o || {}));
+const jobOf = id => rowsOf('jobs').map(r => r.data).filter(j => j.crmLeadId === id), inv = j => rowsOf('invites').map(r => r.data).filter(i => !i.archivedAt && (!j || i.jobId === j)), K = () => (DB.lkv.get('gc_portal_invok') || { value: {} }).value.cards || {}, page = async t => (await call(BI, t, null, { planpick: '1', ready: '1' })).j.bp || {};
+const run = async min => { T += (min == null ? 10 : min) * MIN; return BR.run({}); }, ten = async (id, t) => { const r = await rdy(t || OT, { op: 'ready.p10', leadId: id }); put(Object.assign({}, of(id), { priority: 10, prioritySetAt: new Date(T).toISOString(), prioritySetBy: 'Demo Owner' })); return r; }, subMail = () => MAIL.filter(m => /demosub/.test(JSON.stringify(m.to)));
+const FN0 = ['Demo Board Bros', 'Demo Brush', 'Demo Color', 'Demo Tabla', 'Demo Wall Co'];
+
+(async () => {
+  const ask = t => call(BI, t, null, { planpick: '1', ready: '1' });
+  lead('MINE', { estimatorEmail: PM, estimator: 'Demo PM', priority: 5 }); lead('OTHER', { estimatorEmail: EST, estimator: 'Demo Estimator', priority: 5 });
+  let r = await ask(PT); ok('1 a PM who estimates a bid, nothing ready yet → an empty list, not "403"', r.code === 200 && r.j.ok === true && Array.isArray(r.j.drafts) && !r.j.drafts.length, r);
+  ok('2 and nothing of the admins\' page comes with it', r.j && !r.j.bp && !/OTHER|Demo Secret/.test(JSON.stringify(r.j)), r.j);
+  put(Object.assign({}, of('OTHER'), { priority: 9, prioritySetAt: new Date(T).toISOString() })); await run(); await run();
+  const own = (await ask(OT)).j; r = await ask(PT); ok('3 somebody else\'s bid gets ready → the admins have it, the PM never sees it', /OTHER/.test(JSON.stringify(own)) && r.code === 200 && !/OTHER/.test(JSON.stringify(r.j)), { pm: r });
+  put(Object.assign({}, of('MINE'), { priority: 9, prioritySetAt: new Date(T).toISOString() })); await run(); await run();
+  r = await ask(PT); ok('4 his own bid gets ready → he has that one only', r.code === 200 && r.j.drafts.length === 1 && /MINE/.test(JSON.stringify(r.j.drafts)) && !/OTHER/.test(JSON.stringify(r.j)), r);
+  r = await call(BI, 'nobody', null, { planpick: '1', ready: '1' }); ok('5 without a sign-in it stays shut', r.code === 401 || r.code === 403, r);
+  r = await call(BI, PT, null, { planpick: '1', admin: '1' }); ok('6 the plan-room list stays Admin only', r.code === 403, r);
+  const bad = R.filter(x => !x).length; console.log('READYEMPTY_fn ' + (R.length - bad) + '/' + R.length + ' passed'); process.exit(bad ? 1 : 0);
+})().catch(e => { console.log('FAIL crashed ' + (e && e.stack)); process.exit(1); });
