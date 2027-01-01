@@ -109,10 +109,11 @@ const _D = {
   lsaDecide: async d => {
     const at = new Date(_D.now()).toISOString(), out = { inbox: false, list: false, todo: false };
     try { await _D.kvCas('gc_lead_inbox', v => { const l = arr(v); const x = l.find(y => y && s(y.id) === s(d.leadId)); if (!x) return undefined;
+      if (d.onlyOpen) { const c0 = low(x.lsaCheck || obj(x.leadExtra).lsaCheck); out.taken = /^(pm_)?(good|bad)$/.test(c0) ? Object.assign({}, x) : null; if (out.taken) return undefined; }   /* patch MKTPHONE: somebody answered in the same second — his answer stays */
       if (s(d.notes)) { const dt = new Date(_D.now()), line = '[' + (dt.getMonth() + 1) + '/' + dt.getDate() + ' ' + s(d.by) + '] ' + s(d.notes);   /* LSANOTES — owner 11/10: just the note (no "good lead" words) */
         if (Array.isArray(x.notes)) x.notes = x.notes.concat([line]); else x.notes = (s(x.notes) ? s(x.notes) + '\n' : '') + line; }
       x.lsaCheck = d.noAnswer ? 'no_answer' : d.good ? 'good' : 'bad'; x.leadExtra = Object.assign({}, obj(x.leadExtra), { lsaCheck: x.lsaCheck }); x.lsaDecidedBy = d.by; x.lsaDecidedAt = at; x.lsaVia = 'text';
-      if (!d.noAnswer && !s(x.contactedAt)) { x.contactedAt = at; x.contactedBy = s(d.by) + ' (text)'; } else if (d.noAnswer) x.lastAttemptAt = at;   /* NODUP: they called — no "reach out" reminders */
+      if (!d.noAnswer && !d.noContact && !s(x.contactedAt)) { x.contactedAt = at; x.contactedBy = s(d.by) + ' (text)'; } else if (d.noAnswer) x.lastAttemptAt = at;   /* NODUP: they called — no "reach out" reminders */
       if (d.noAnswer) { x.noAnswerAt = at; x.noAnswerCount = (+x.noAnswerCount || 0) + 1; }
       else if (!d.good) { x.lsaReason = d.reason; x.lsaReasonBy = s(d.by); x.lsaReasonByEmail = low(d.byEmail); x.lsaReasonAt = at; x.leadExtra = Object.assign({}, obj(x.leadExtra), { badReason: { text: s(d.reason), by: s(d.by), byEmail: low(d.byEmail), at } }); /* patch BADWHY: the reason with who and when */ x.lostReason = (d.isLsa === false ? 'Not a real lead (' : 'LSA — not a real lead (') + d.reason + ')'; }
       if (d.good && d.pm && d.pm.name && !(d.keepPm && s(x.pm) && low(x.pmEmail) === low(d.pm.email))) {   /* LSAPM: the PM texted with GOOD (LSASEND: a PM's own GOOD on his lead changes nothing here) */
@@ -124,8 +125,9 @@ const _D = {
         x.rev = (x.rev || 1) + 1; x.updatedAt = at; out.assigned = Object.assign({}, x);
       }
       out.inbox = true; return l; }); } catch (e) {}
+    if (out.taken) return out;
     if (out.assigned) { try { out.notified = await L().alertsApi().notifyAssigned(Object.assign({}, out.assigned, { id: s(out.assigned.leadId) || ('LEADIN-' + s(out.assigned.id).replace(/^LI-/, '')) }), { by: s(d.byEmail), manual: true }   /* ASGTEXT: a person's text command */); } catch (e) { out.notified = { error: s(e && e.message) }; } out.assigned = true; }
-    try { const C = core(), row = { id: s(d.leadId), isLsa: d.isLsa !== false, notes: s(d.notes).slice(0, 600), noAnswer: !!d.noAnswer, good: !!d.good, reason: s(d.reason), by: s(d.by), byEmail: s(d.byEmail), at, code: s(d.code), name: s(d.name), phone: s(d.phone), pm: d.pm ? s(d.pm.name) : '', pmEmail: d.pm ? low(d.pm.email) : '' };
+    try { const C = core(), row = { id: s(d.leadId), isLsa: d.isLsa !== false, notes: s(d.notes).slice(0, 600), noAnswer: !!d.noAnswer, good: !!d.good, reason: s(d.reason), by: s(d.by), byEmail: s(d.byEmail), at, noContact: d.noContact ? true : undefined, code: s(d.code), name: s(d.name), phone: s(d.phone), pm: d.pm ? s(d.pm.name) : '', pmEmail: d.pm ? low(d.pm.email) : '' };
       const has = l => l.some(x => x && s(x.id) === row.id && x.at === at);
       const w = await C.kvListUpdate('gc_lsa_decisions', l => ({ list: l.filter(x => x && s(x.id) !== row.id).concat([row]).slice(-500), check: has })); out.list = !!(w && w.ok); } catch (e) {}
     if (d.noAnswer) { try { out.todo = await core().officeTodo('LSACALLBACK_' + s(d.leadId) + '_' + at.slice(0, 10), '📞 Call back ' + clip(d.name || tidy(d.phone), 40) + (d.phone ? ' ' + tidy(d.phone) : '') + ' (Google LSA — no answer)',
@@ -260,7 +262,7 @@ async function decide(d){
   /* patch PMLSA (owner 12/18): every assignment records who gave it — name + ROLE (admin / office / self / marketing / staff) */
   if (d && d.good && d.pm && low(d.pm.email) && !(d.keepPm && !d.pmAssign)) { try { const PL = require('./pmlsa.js'); d = Object.assign({}, d, { pmAssign: PL.stamp(d.pm, { name: d.by, email: d.byEmail }, d.byRole || await PL.roleOf(d.byEmail, d.pm.email)) }); } catch (e) {} }
   const r = await _D.lsaDecide(d); if (d && s(d.leadId) && !d.noAnswer) { try { await require('./lsaopen.js').closeFor(d.leadId, !d.good ? 'marked bad' : d.pm && s(d.pm.name) ? 'given to ' + s(d.pm.name) : 'good lead', s(d.by)); } catch (e) {} }   /* LSASENDNOPH: the 24-hour card and Marketing's to-do */
-  if (d && d.good && d.pm && low(d.pm.email) && d.isLsa !== false) { try { let x = await _D.inboxLead(d.leadId); if (x && !RATE().isRated(x)) await RATE().todo(d.leadId, Object.assign({}, x, { pmEmail: low(d.pm.email) })); } catch (e) {} } return r; }
+  if (d && d.good && d.pm && low(d.pm.email) && d.isLsa !== false && !d.noRate) { try { let x = await _D.inboxLead(d.leadId); if (x && !RATE().isRated(x)) await RATE().todo(d.leadId, Object.assign({}, x, { pmEmail: low(d.pm.email) })); } catch (e) {} } return r; }
 function RATE(){ return require('./lsarate.js'); }
 function PTX(){ return require('./portaltext.js'); }   /* patch PORTALTEXT */
 
@@ -2378,7 +2380,9 @@ async function lsaList(days){
     if (isFinite(t) && t < since) return null;
     const info = R ? R.cardInfo(x) : {};
     const chk = low(x.lsaCheck || ex.lsaCheck) || 'pending';
-    return { id: s(x.id), code: lsaCode(x.id), title: s(x.title), name: s(obj(x.contact).name), phone: phone10(obj(x.contact).phone), at: isFinite(t) ? new Date(t).toISOString() : '', status: s(x.status), check: chk,
+    const a0 = arrivedOf(x);
+    return { email: s(obj(x.contact).email), service: s(ex.lsaJob) || s(ex.service) || s(x.service), city: RATE().cityOf(x), dueAt: a0 ? new Date(a0 + LSA_DISPUTE_WINDOW_H * 3600e3).toISOString() : '', pmNote: lastNote(x),   /* patch MKTPHONE */
+      id: s(x.id), code: lsaCode(x.id), title: s(x.title), name: s(obj(x.contact).name), phone: phone10(obj(x.contact).phone), at: isFinite(t) ? new Date(t).toISOString() : '', status: s(x.status), check: chk,
       reason: s(x.lsaReason), reasonBy: s(x.lsaReasonBy || x.lsaDecidedBy), reasonAt: s(x.lsaReasonAt || (s(x.lsaReason) ? x.lsaDecidedAt : '')), decidedBy: s(x.lsaDecidedBy),   /* patch BADWHY */ disputed: s(x.lsaDisputedAt || ex.lsaDisputedAt), disputedBy: s(x.lsaDisputedBy), rated: s(x.lsaRatedAt || x.lsaGoogleOkAt || x.lsaDisputedAt || ex.lsaDisputedAt), ratedBy: s(x.lsaRatedBy || x.lsaGoogleOkBy || x.lsaDisputedBy), rateTurn: s(obj(x.lsaRateTurn).to),   /* LSAMM */ pm: s(x.pm), pmEmail: low(x.pmEmail), call: !!(ex.lsaCall || x.lsaCall), emergency: !!(x.emergency || ex.emergency), link: s(ex.lsaLink),
       info, intake: ex.intake || null, repeats: +ex.lsaRepeats || 0, merged: s(x.mergedInto), dismissed: x.status === 'dismissed',
       noPhone: s(obj(x.noPhone).at) && !phone10(obj(x.contact).phone) ? { at: s(x.noPhone.at), auto: x.noPhone.auto === true, label: require('./pmlsa.js').NOPH_LABEL, why: s(x.noPhone.why), mkt: !!s(x.noPhone.mkt) && !x.noPhone.mktDone, bad: s(obj(x.noPhoneBad).at) } : null,   /* patch PMLSA */
@@ -2515,8 +2519,9 @@ function escClosed(kind, x){
   if (x.stub || s(x.mergedInto) || /dismiss|merged/.test(st)) return true;
   if (kind === 'good') return !!s(x.lsaGoogleOkAt || ex.lsaGoogleOkAt || x.lsaRatedAt) || c === 'bad';   /* LSAMM: rated in Google counts */
   if (kind === 'reply') return !!s(x.pmReplyAt) || c === 'bad' || c === 'pm_bad';
-  return !!s(x.lsaDisputedAt || ex.lsaDisputedAt);
+  return !!s(x.lsaDisputedAt || ex.lsaDisputedAt) || ratedBad(x);
 }
+function ratedBad(x){ return s(x.lsaRatedAs) === 'bad' && !!s(x.lsaRatedAt); }   /* patch MKTPHONE: a bad lead he rated in Google = done there */
 function escKey(leadId, kind){ return !kind || kind === 'bad' ? s(leadId) : s(leadId) + '|' + kind; }
 /* start a ladder (once per lead and kind): step 0 is sent now (unless `sent0`: the text that started it went already) */
 async function escStart(leadId, kind, e, o){
@@ -2573,8 +2578,10 @@ async function lsaBad(o){
   const isLsa = o.isLsa !== false && (!x || isLsaLead(x, x)), link = await lsaAcct(x ? lsaLinkOf(x) : (/^https:\/\//.test(s(o.link)) ? s(o.link) : LSA_LEADS_URL));   /* LSAACCT */
   const due = (arrivedOf(x) || now()) + LSA_DISPUTE_WINDOW_H * 3600e3, dueS = mdhOf(due);   /* LEADWATCH: Google's 48 hours */
   const out = { ok: true, code, leadId, good: false, link: isLsa ? link : '' };
-  await escClose(leadId, 'reply'); await escClose(leadId, 'good');   /* LEADWATCH: a BAD is a reply; it is not a good lead */
-  out.saved = await decide({ leadId, name: nm, phone: ph, code, good: false, reason: why, notes: why, by: byName, byEmail, link, isLsa, noTodo: true });
+  const shut = async () => { await escClose(leadId, 'reply'); await escClose(leadId, 'good'); };
+  if (!o.silent) await shut();   /* LEADWATCH: a BAD is a reply; it is not a good lead */
+  out.saved = await decide({ onlyOpen: !!o.silent, leadId, name: nm, phone: ph, code, good: false, reason: why, notes: why, by: byName, byEmail, link, isLsa, noTodo: true });
+  if (o.silent) { if (out.saved && out.saved.taken) return Object.assign(out, { taken: out.saved.taken }); await shut(); }   /* patch MKTPHONE */
   await _D.kvCas(SKEY, v => { const st = loadState(v); lsaMarkDone(st, leadId, 'bad'); return st; }).catch(() => {});
   try { await _D.tasksDone(['LSAIN_' + leadId, 'LSACHECK_' + leadId], 'BAD per ' + byName); } catch (e) {}
   if (!isLsa) {   /* not a Google lead (website …): no dispute — the owners are told */
@@ -2593,12 +2600,12 @@ async function lsaBad(o){
      marketing, the owners (lsaEscTick); stops at the first "Disputed" */
   { const e = { code, name: nm, phone: ph, link, why, by: byName, dueS, at: new Date(now()).toISOString() };
     let step = 0, res = null;
-    if (o.role === 'pm') res = { pmSaid: true };
+    if (o.role === 'pm' || o.silent) res = { pmSaid: true };   /* patch MKTPHONE: he rates it in Google right now; only when that is not done in an hour the office is asked */
     else { while (step < ESC_STEPS.length) { res = await escSend(leadId, ESC_STEPS[step], Object.assign({}, e, { item: obj(x) })); if (!(res && res.nobody)) break; step++; } }
     out.admins = res; out.escStep = ESC_STEPS[Math.min(step, ESC_STEPS.length - 1)];
     await _D.kvCas(SKEY, v => { const st = loadState(v); st.lsaEsc = obj(st.lsaEsc); st.lsaEsc[leadId] = Object.assign({}, e, { step: Math.min(step, ESC_STEPS.length - 1), last: e.at }); return st; }).catch(() => {}); }
   /* (c) the office: confirm and dispute */
-  try { out.todo = await _D.officeTask({ id: 'LSADISPUTE_' + leadId, kind: 'lsa_dispute', leadId, code, due: new Date(due).toISOString().slice(0, 10), badReason: why, badBy: byName, badAt: new Date(now()).toISOString(),   /* patch BADWHY */
+  if (!o.silent) try { out.todo = await _D.officeTask({ id: 'LSADISPUTE_' + leadId, kind: 'lsa_dispute', leadId, code, due: new Date(due).toISOString().slice(0, 10), badReason: why, badBy: byName, badAt: new Date(now()).toISOString(),   /* patch BADWHY */
     label: '⚖️ Bad lead per ' + clip(byName, 30) + ' — confirm and dispute by ' + dueS + ': ' + nm + (ph.length === 10 ? ' ' + tidy(ph) : '') + ' (Google LSA ' + code + ') — "' + clip(why, 60) + '"',   /* patch BADWHY */
     note: 'Reason (paste into Google\'s dispute form): "' + why + '" — ' + byName + ', ' + mdhOf(now()) + '.\nConfirm it is not a real lead, then dispute it in Google: ' + link + ' → find ' + (ph.length === 10 ? tidy(ph) : nm) + ' → Dispute lead (pick the reason). Then tap ✓ Disputed in Google on the lead (or text DISPUTED ' + code + ') — that closes it for everyone.' }); } catch (e) { out.todo = { error: s(e && e.message) }; }
   /* patch BADWHY: marketing's "📞 Google LSA call came in" To-Do (LSAMKT) shows the reason too, while it is open */
@@ -2628,12 +2635,29 @@ async function lsaMark(d, who){
   const leadId = s(d.leadId).replace(/^LEADIN-/, 'LI-'); if (!leadId) return { ok: false, code: 400, error: 'Which lead?' };
   const x = await _D.inboxLead(leadId); if (!x) return { ok: false, code: 404, error: 'Lead not found.' };
   const me = low(who.email), isPm = !!me && (low(x.pmEmail) === me || (!!s(x.pm) && low(x.pm) === low(who.name)));
-  /* LSAMM (owner 12/7): the Marketing Manager may mark a lead rated in Google (or qualified) — never good / bad / disputed */
-  if (who.marketing && !who.admin && !/^(rated|qualified)$/.test(s(d.verdict))) return { ok: false, code: 403, error: 'The Marketing Manager can assign an unassigned lead or mark it ⭐ rated in Google — good / bad is for the PM, the office and the owners.' };
-  if (s(d.verdict) === 'rated') { if (!(who.admin || who.office || who.marketing || isPm)) return { ok: false, code: 403, error: 'Only the lead\'s PM, the office, the Marketing Manager or an admin.' }; const rr = await RATE().markRated(leadId, { name: who.marketing && !who.admin ? 'Marketing Manager' : await whoName(who), email: me }); delete rr.item; return Object.assign({ verdict: 'rated' }, rr); }
-  if (!(who.admin || who.office || isPm)) return { ok: false, code: 403, error: 'Only the lead\'s PM, an admin or the office can mark it.' };
-  const c = obj(x.contact), code = lsaCode(leadId), nm = clip(s(c.name) || 'Google LSA caller', 40), ph = phone10(c.phone), byName = await whoName(who);
+  /* patch MKTPHONE (owner 12/28: "He needs a button so he can qualify lsa"; replaces LSAMM 12/7): the Marketing Manager marks a Google lead good, not good
+     or rated in Google. Nothing else: assigning, prices and ✓ Disputed stay with the office, the PM and the admins. */
+  const mkt = !!who.marketing && !who.admin && !who.office, silent = mkt || d.quiet === true;
+  if (mkt && !/^(good|bad|rated|qualified)$/.test(s(d.verdict))) return { ok: false, code: 403, error: 'Marketing marks a Google lead good, not good or rated in Google. The office does the rest.' };
+  if (mkt && !isLsaLead(x, x)) return { ok: false, code: 403, error: 'That is not a Google lead.' };
+  if (s(d.verdict) === 'rated') { if (!(who.admin || who.office || who.marketing || isPm)) return { ok: false, code: 403, error: 'Only the lead\'s PM, the office, the Marketing Manager or an admin.' }; const rr = await RATE().markRated(leadId, { name: mkt ? 'Marketing Manager' : await whoName(who), email: me }, { as: silent && /bad$/.test(low(x.lsaCheck || obj(x.leadExtra).lsaCheck)) ? 'bad' : '' }); delete rr.item; return Object.assign({ verdict: 'rated' }, rr); }
+  if (!(who.admin || who.office || isPm || mkt)) return { ok: false, code: 403, error: 'Only the lead\'s PM, an admin or the office can mark it.' };
+  const c = obj(x.contact), code = lsaCode(leadId), nm = clip(s(c.name) || 'Google LSA caller', 40), ph = phone10(c.phone), byName = mkt ? 'Marketing Manager' : await whoName(who);
   const v = s(d.verdict);
+  /* patch MKTPHONE: the one mark everybody sees, made without a message to anyone (no customer text, no text or bell to staff, no second "rate it" To-Do —
+     he rates it in Google in the next step). Somebody answered first → his answer stays and is shown. */
+  if (silent && (v === 'good' || v === 'bad')) {
+    const said = y => { const k = low(y.lsaCheck || obj(y.leadExtra).lsaCheck); return /good$/.test(k) ? 'good' : /bad$/.test(k) ? 'bad' : ''; };
+    const taken = y => { const h = said(y), by = s(y.lsaDecidedBy || y.lsaReasonBy || y.lsaPmBy || y.pm) || 'Somebody', r0 = { code, already: true, check: h, by, reason: RATE().noNames(s(y.lsaReason), y) };
+      return h === v ? Object.assign({ ok: true, verdict: v }, r0) : Object.assign({ ok: false, code: 409, error: by + ' already said: ' + (h === 'good' ? 'good lead' : 'not a good lead') + '. The office can change it.' }, r0, { code: 409 }); };
+    if (said(x)) return taken(x);
+    if (v === 'bad' && !clip(d.reason, 200)) return { ok: false, code: 400, error: 'Pick the reason.' };
+    if (v === 'bad') { const r = await lsaBad({ leadId, code, name: nm, phone: ph, reason: d.reason, by: { name: byName, email: me }, role: mkt ? 'marketing' : 'admin', silent: true, via: 'app', isLsa: isLsaLead(x, x) }); if (r.taken) return taken(r.taken); return { ok: true, verdict: 'bad', code, link: lsaLinkOf(x) /* the lead itself, in his own Google account */, saved: !!(r.saved && r.saved.inbox) }; }
+    const r = await decide({ leadId, name: nm, phone: ph, code, good: true, reason: '', notes: '', by: byName, byEmail: me, pm: s(x.pm) ? { name: s(x.pm), email: low(x.pmEmail) } : null, keepPm: true, isLsa: isLsaLead(x, x), noRate: true, noContact: true, onlyOpen: true });
+    if (r && r.taken) return taken(r.taken);
+    await _D.kvCas(SKEY, v2 => { const st = loadState(v2); lsaMarkDone(st, leadId, 'good'); return st; }).catch(() => {});
+    return { ok: true, verdict: 'good', code, link: lsaLinkOf(x), saved: !!(r && r.inbox) };
+  }
   if (v === 'good') {
     const r = await decide({ leadId, name: nm, phone: ph, code, good: true, reason: '', notes: clip(d.notes, 300), by: byName, byEmail: me, pm: s(x.pm) ? { name: s(x.pm), email: low(x.pmEmail) } : null, keepPm: true, isLsa: isLsaLead(x, x) });
     await _D.kvCas(SKEY, v2 => { const st = loadState(v2); lsaMarkDone(st, leadId, 'good'); return st; }).catch(() => {});
@@ -2651,7 +2675,7 @@ async function lsaMine(email, name){ email = low(email); const l = await lsaList
 function lsaQualified(x){
   const ex = obj(x.leadExtra), c = low(x.lsaCheck || ex.lsaCheck), st = low(x.status);
   if (x.stub || s(x.mergedInto) || /dismiss|merged|won|convert|job/.test(st)) return true;
-  if (c === 'bad') return !!s(x.lsaDisputedAt || ex.lsaDisputedAt);
+  if (c === 'bad') return !!s(x.lsaDisputedAt || ex.lsaDisputedAt) || ratedBad(x);
   if (c === 'good' || c === 'pm_good') return !!s(x.lsaGoogleOkAt || ex.lsaGoogleOkAt || x.lsaRatedAt);   /* LSAMM: + rated in Google */   /* LEADWATCH (owner 11/19): GOOD = marked qualified in Google too */
   return false;   /* LEADWATCH: silence is no longer good — the PM must reply (was: a PM assigned and no BAD = good) */
 }

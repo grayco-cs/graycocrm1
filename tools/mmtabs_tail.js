@@ -139,7 +139,7 @@ function loginsHtml(){
   return '<div class="gmt-card" data-mkt-logins><div class="gmt-muted">Each opens the real sign-in page in a new tab. Sign in with your own GrayCo Google / Meta account — passwords and keys are never kept in the CRM. ' +
     'Admin-only systems (Netlify, Supabase, Resend, Google Admin, Google Cloud) stay in 🧭 GrayCo Systems for admins.</div></div>' +
     '<div class="gmt-gs">' + L.map(function(x){ return '<div class="gmt-card" data-login="' + esc(x.k) + '"><div class="gmt-row" style="justify-content:space-between"><b>' + esc(x.ic + ' ' + x.l) + '</b>' + (x.soon ? X.chip('set up soon') : '') + '</div>' +
-      '<div class="gmt-muted" style="margin:4px 0 8px">' + esc(x.d) + '</div><a class="gmt-btn' + (x.soon ? ' o' : '') + '" href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">Open ' + esc(x.l) + ' ↗</a></div>'; }).join('') + '</div>';
+      '<div class="gmt-muted" style="margin:4px 0 8px">' + esc(x.d) + '</div><a class="gmt-btn' + (x.soon ? ' o' : '') + '"' + (x.act === 'web' ? ' data-web-edit' : '') + ' href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">Open ' + esc(x.l) + ' ↗</a></div>'; }).join('') + '</div>';
 }
 
 function install(){

@@ -109,8 +109,11 @@ ACT['mka-pagain'] = function(){ G.err = 0; G.at = 0; redraw(); };
 ACT['mka-jagain'] = function(){ GJ.err = 0; GJ.at = 0; redraw(); };
 W.addEventListener('online', function(){ var v = Object.keys(URLS).some(function(id){ return URLS[id].no === 'net'; }); if (G.err) { G.err = 0; G.at = 0; v = 1; } if (GJ.err) { GJ.err = 0; GJ.at = 0; v = 1; } if (v && D.querySelector('.gmt[data-gmt-sec^=mm]')) redraw(); });   /* the signal is back: what was missing comes by itself */
 ACT['mka-pf'] = function(b){ ST.pf = b.getAttribute('data-k') || 'all'; redraw(); };
-function toPhotos(){ if (W._setView && (localStorage.getItem('grayco_view') !== 'mmt_photos')) W._setView('mmt_photos'); else redraw(); }
+function inApp(){ try { var x = W._gcMktPhone && W._gcMktPhone.state(); return !!(x && x.open && x.page === 'host'); } catch (e) { return false; } }   /* patch MKTPHONE: in his phone app the page is inside the app, the CRM's own tab stays as it is */
+function toPhotos(){ if (inApp() && X.UI.sec === 'mmphotos') redraw(); else if (W._setView && (localStorage.getItem('grayco_view') !== 'mmt_photos')) W._setView('mmt_photos'); else redraw(); }
 ACT['mka-ph'] = function(b){ ADD = EDIT = null; ST.one = b.getAttribute('data-id') || ''; ST.big = ''; ST.pq = ''; ST.pf = 'all'; toPhotos(); };
+API.fresh = function(){ G.at = GJ.at = 0; if (ST.d) ST.d.at = 0; };   /* patch MKTPHONE */
+API.one = function(id){ ST.one = id || ''; ST.big = ''; ST.pq = ''; ST.pf = 'all'; };
 var backY = 0;
 ACT['mka-big'] = function(b){ var id = b.getAttribute('data-id') || '', job = b.getAttribute('data-job');
   if (job) { ST.one = job; ST.pq = ''; ST.pf = 'all'; ST.big = id; toPhotos(); return; }
@@ -236,7 +239,7 @@ ACT['mkn-rm'] = function(b){ if (!ADD) return; var id = b.getAttribute('data-id'
 ACT['mkn-job'] = function(b){ if (!Z()) return; Z().job = b.getAttribute('data-id'); Z().q = ''; if (Z().job === GEN) Z().tag = ''; Z().say = ''; redraw(); };
 ACT['mkn-chg'] = function(){ if (!Z()) return; Z().job = ''; redraw(); };
 ACT['mkn-tag'] = function(b){ if (!Z()) return; var v = b.getAttribute('data-v'); Z().tag = Z().tag === v ? '' : v; redraw(); };
-ACT['mkn-vid'] = function(){ ADD.vid = 0; W._setView && W._setView(isMM() ? 'mmt_media' : 'marketing'); };
+ACT['mkn-vid'] = function(){ ADD.vid = 0; if (inApp() && W._gcMktPhone.go) W._gcMktPhone.go('media'); else W._setView && W._setView(isMM() ? 'mmt_media' : 'marketing'); };
 ACT['mkn-save'] = function(){ if (!ADD || !ADD.job) return; var A = ADD, o = jobOf(A.job), L = A.list.filter(function(x){ return !x.bad; }); if (!L.length) return; if (!Q.run) Q.res = null; Q.say = ''; ADD = null; toQ(L.map(function(x){ return { f: x.f, tn: x.tn }; }), A.job, o ? o.name : 'the job', A.tag, A.note, 0); redraw(); };
 var qn = 0; function toQ(L, job, name, tag, note, card){ var me = meMail(), all = L.map(function(x){ return { k: 'q' + Date.now().toString(36) + Math.random().toString(36).slice(2, 9), n: Date.now() + (++qn) / 1000, who: me, file: x.f, tn: x.tn || '', name: s(x.f.name), lm: +x.f.lastModified || 0, jobId: job, jobName: name, tag: tag, note: s(note), card: card, err: '' }; }); all.forEach(function(x){ MEM[x.k] = x; }); return all.reduce(function(p, x){ return p.then(function(){ return keep(x); }); }, Promise.resolve()).then(run); }
 ACT['mkn-again'] = function(){ run(); };
@@ -262,7 +265,7 @@ D.addEventListener('change', function(e){ var t = e.target; if (!t || !t.getAttr
 var qT = 0; D.addEventListener('input', function(e){ var t = e.target, a = t && t.hasAttribute && (t.hasAttribute('data-mka-q') ? 'q' : t.hasAttribute('data-mka-pq') ? 'pq' : ''); if (!a) return; ST[a] = t.value; if (a === 'pq') ST.big = ''; clearTimeout(qT); qT = nST(redraw, 250); }, true);
 }
 W._gcMktAddPhotos = function(o){ return API.addPhotos ? API.addPhotos(o) : false; };   /* patch MKTADDPHOTO: ({ jobId: '' | a job | 'gc_general' }) → true when his Add photos opened */
-W._gcMktActive = { state: function(){ var j = ST.d && ST.d.j; return { mm: isMM(), jobs: j && (j.jobs || []).length, f: ST.f, pf: ST.pf }; }, mine: mine, cover: function(id, alt){ return API.cover ? API.cover(id, alt) : ''; }, jobPhotos: function(id){ return API.jobPhotos ? API.jobPhotos(id) : ''; } };
+W._gcMktActive = { fresh: function(){ if (API.fresh) API.fresh(); }, one: function(id){ if (API.one) API.one(id); }, state: function(){ var j = ST.d && ST.d.j; return { mm: isMM(), jobs: j && (j.jobs || []).length, f: ST.f, pf: ST.pf }; }, mine: mine, cover: function(id, alt){ return API.cover ? API.cover(id, alt) : ''; }, jobPhotos: function(id){ return API.jobPhotos ? API.jobPhotos(id) : ''; } };
 (function boot(){ X = W._gcMktExt; if (!X || !X.VIEWS || !X.SECS || !X.ACT) { if (tries++ < 240) nST(boot, 500); return; } install(); })();   /* last: it may start right away, and everything above must be set by then */
 })();
 </script>

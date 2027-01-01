@@ -118,15 +118,17 @@ async function todo(leadId, x){
 }
 
 /* ── mark rated (anyone allowed: staff by text / the CRM button, the Marketing Manager) ── */
-async function markRated(leadId, by){
+async function markRated(leadId, by, o){
   leadId = s(leadId).replace(/^LEADIN-/, 'LI-'); by = obj(by); const at = new Date(_D.now()).toISOString(), who = s(by.name) || s(by.email) || 'Staff';
   let found = false, already = '', item = null;
   await SA()._D.kvCas('gc_lead_inbox', v => { const l = arr(v), x = l.find(y => y && s(y.id) === leadId); found = !!x; if (!x) return undefined; item = Object.assign({}, x);
     if (isRated(x)) { already = s(x.lsaRatedBy || x.lsaGoogleOkBy || x.lsaDisputedBy) || 'someone'; return undefined; }
+    if (o && o.as === 'bad') x.lsaRatedAs = 'bad';   /* patch MKTPHONE: a bad lead, rated in Google: nothing is left to do there */
     x.lsaRatedAt = at; x.lsaRatedBy = who; x.lsaRatedByEmail = low(by.email); x.rev = (x.rev || 1) + 1; x.updatedAt = at; item = Object.assign({}, x); return l; }).catch(() => {});
   if (!found) return { ok: false, code: 404, error: 'Lead not found.' };
   try { await _D.done([TODO + leadId], 'rated in Google by ' + who); } catch (e) {}
   try { await SA().escClose(leadId, 'good'); } catch (e) {}   /* the "mark it qualified in Google" reminders stop */
+  if (o && o.as === 'bad') { try { await SA().escClose(leadId, 'bad'); } catch (e) {} try { await _D.done(['LSADISPUTE_', 'LSABADMKT_', 'LSAMKT_', 'LSA25_'].map(k => k + leadId), 'rated in Google by ' + who); } catch (e) {} }   /* patch MKTPHONE */
   return { ok: true, leadId, code: R().lsaCode(leadId), already: !!already, by: already || who, item };
 }
 async function byCode(code){ code = s(code).toUpperCase(); if (!/^[A-Z0-9]{4}$/.test(code)) return null; const t = _D.now();
@@ -320,11 +322,14 @@ async function mmInbound(ph, body, claim){
   return Object.assign(base, { lsa: known.leadId, assigned: !!(r && r.ok), pm: r && r.ok ? pm.name : '' });
 }
 
-/* the 📞 Google calls list row for the Marketing Manager (texts.js ?lsaleads): no customer name, e-mail, address or transcript, no money; the
-   caller's number (owner 12/24) and the recording (owner 12/28: "recording needs to be available to hear too"); the reason / notes scrubbed */
+/* the 📞 Google calls list row for the Marketing Manager (texts.js ?lsaleads). patch MKTPHONE (owner 12/24: he sees customers' phones and e-mails;
+   12/28: he qualifies these leads): name, phone, e-mail, service and city; the recording (owner 12/28: "recording needs to be available to hear too"); never the street
+   address, the transcript or an amount.
+   What people wrote (reason, the PM's note, the call's summary) is scrubbed. */
+function plain(t, who, n){ let v = noNames(t, who); try { v = require('./mm.js').maskMoney(v); } catch (e) {} return clip(v, n); }
 function redactRow(x, c){
   x = obj(x); const ph = d10(x.phone), i = obj(x.info), who = { contact: { name: x.name }, name: x.name };
-  const out = { id: s(x.id), code: s(x.code), title: clip(noNames(x.title, who), 80), name: '', phone: ph.length === 10 ? ph : '', last4: ph.length === 10 ? ph.slice(-4) : '', at: s(x.at), status: s(x.status), check: s(x.check),
+  const out = { id: s(x.id), code: s(x.code), title: clip(noNames(x.title, who), 80), name: clip(s(x.name), 60), phone: ph.length === 10 ? ph : '', email: clip(s(x.email), 120), service: plain(x.service, who, 60), city: clip(s(x.city), 40), dueAt: s(x.dueAt), pmNote: plain(x.pmNote, who, 240), about: plain(obj(i.transcript).summary, who, 400), hasRec: arr(i.recs).length > 0 || !!i.google, last4: ph.length === 10 ? ph.slice(-4) : '', at: s(x.at), status: s(x.status), check: s(x.check),
     reason: clip(noNames(x.reason, who), 160), reasonBy: s(x.reasonBy), reasonAt: s(x.reasonAt), decidedBy: s(x.decidedBy), disputed: s(x.disputed), disputedBy: s(x.disputedBy), rated: s(x.rated), ratedBy: s(x.ratedBy), rateTurn: s(x.rateTurn),
     pm: s(x.pm), pmEmail: s(x.pmEmail), noPhone: x.noPhone || null, pmBy: s(x.pmBy), call: !!x.call, emergency: !!x.emergency, link: s(x.link), repeats: +x.repeats || 0, merged: s(x.merged), dismissed: !!x.dismissed, redacted: true,
     info: { id: s(i.id), lsa: !!i.lsa, callAt: s(i.callAt), callAtLabel: s(i.callAtLabel), durSec: +i.durSec || 0, dur: s(i.dur), job: s(i.job), leadType: s(i.leadType), status: s(i.status), outcome: s(i.outcome), recs: (Array.isArray(i.recs) ? i.recs : []).map(q => ({ id: s(q.id), kind: s(q.kind), dur: +q.dur || 0, durLabel: s(q.durLabel) })), texts: [], google: s(obj(i.google).url) ? { url: s(i.google.url) } : null, transcript: null },

@@ -288,6 +288,9 @@ exports.handler = async function(event){
   const op = String(body.op || '');
   let data = {}; try { data = await M.crmData(['users']); } catch (e) {}
   const role = M.roleOf(who, data), admin = role === 'admin', office = admin || role === 'office';
+  if (op === 'mm_links') {   /* patch MKTPHONE: 🔗 Quick links, for the Marketing Manager (either sign-in) and admins */
+    if (!(who.marketing || admin || await MM.isPosition(who, data.users))) return reply(403, headers, { ok: false, error: 'Quick links are changed by marketing and admins.' });
+    try { const a = await require('./_lib/mktlinks.js').op(M, body, who); return reply(a.status, headers, a.out); } catch (e) { return reply(500, headers, { ok: false, error: 'Not saved. Try again.' }); } }
   if (PHOTO_OPS[op] && !who.marketing && !office && await MM.isPosition(who, data.users)) { try { return await mmPhotoOps(op, body, who, headers); } catch (e) { return reply(500, headers, { ok: false, error: 'Marketing hit a problem: ' + String(e && e.message || e).slice(0, 160) }); } }   /* patch MKTPHOTOS: an employee whose position is Marketing Manager */
   if (POST_OPS[op] && !who.marketing && ((op === 'post_pics' || op === 'post_cards') && office || await MM.isPosition(who, data.users))) { try { return await postOps(op, body, who, headers, true); } catch (e) { return reply(500, headers, { ok: false, error: 'Marketing hit a problem: ' + String(e && e.message || e).slice(0, 160) }); } }   /* patch MKTEITHER */
   if (who.marketing) { try { return await mmOps(op, body, who, headers); } catch (e) { return reply(500, headers, { ok: false, error: 'Marketing hit a problem: ' + String(e && e.message || e).slice(0, 160) }); } }   /* patch MM */
