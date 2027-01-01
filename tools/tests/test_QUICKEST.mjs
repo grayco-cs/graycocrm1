@@ -196,7 +196,7 @@ try {
     if (qb) break;
   }
   ok(/New estimate/.test(qb), 'Estimates has "＋ New estimate"', qb);
-  if (qb) { await K.page().locator('#gc-est3-list [data-l="new"]').click(); await sleep(400); }
+  if (qb) { await K.page().locator('#gc-est3-list [data-l="new"]').click(); await K.page().locator('#gc-est3-more button:has-text("Line by line")').click(); await sleep(400); }
   const dq = await K.ev(() => ({ qe: !!document.getElementById('gc-qe') }));
   ok(dq.qe, 'patch QELINES (owner 12/22): ＋ New estimate opens the same simple form on the desk', dq);
   await K.ev(() => window._gcQuickEst.close());

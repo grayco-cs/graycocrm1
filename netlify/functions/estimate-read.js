@@ -156,6 +156,39 @@ async function readQuote(o){
   return judgeQuote(r.out, text);
 }
 
+/* ── patch ESTPASTE (owner 12/28: "I need to be able to use info from Claude in this CRM estimate builder"): two small helpers for the page's own
+   reader (tools/estpaste_core.js). 'copy' = a picture or a scan comes back as its exact words, line by line. 'place' = the lines the page could
+   not place: which part each belongs to; a number is kept only when it is written in that very line. The page shows everything for a person's OK. ── */
+const CTOOL = { name: 'exact_words', description: 'The words of a picture or a scan, copied exactly.', input_schema: { type: 'object', properties: {
+  lines: { type: 'array', items: { type: 'string' }, description: 'every line from top to bottom, exactly as written, every number as written; the cells of a table row with " | " between them' },
+  unreadable: { type: 'array', items: { type: 'string' }, description: 'where something is written that cannot be read' } }, required: ['lines'] } };
+const CPROMPT = 'Copy all the words of this construction estimate exactly, line by line, by calling exact_words once. Keep headings, exclusions, notes and every number as written. Never add, leave out, correct or work out anything.';
+function judgeCopy(out){ out = out || {}; return { state: arr(out.lines).length ? 'ok' : 'none', text: arr(out.lines).map(function(l){ return s(l).replace(/\s+$/, ''); }).filter(Boolean).join('\n').slice(0, 60000), unreadable: arr(out.unreadable).map(function(x){ return clip(x, 120); }).filter(Boolean).slice(0, 10) }; }
+const PARTS = { line: 1, exclusion: 1, inclusion: 1, note: 1, scope: 1, payment: 1, duration: 1, alternate: 1, allowance: 1, none: 1 };
+const PTOOL = { name: 'place_lines', description: 'Which part of a construction estimate each numbered line belongs to.', input_schema: { type: 'object', properties: { places: { type: 'array', items: { type: 'object', properties: {
+  n: { type: 'number', description: 'the number of the line' }, part: { type: 'string', enum: Object.keys(PARTS), description: 'line = priced or measured work or material; note = an assumption or clarification; none = a greeting, chat talk or unclear' },
+  desc: { type: 'string', description: 'for line / alternate / allowance: the work, in the line\'s own words, without the numbers' }, qty: { type: ['number', 'null'] }, unit: { type: 'string' }, unitPrice: { type: ['number', 'null'] }, total: { type: ['number', 'null'] } }, required: ['n', 'part'] } } }, required: ['places'] } };
+const PPROMPT = 'Below are numbered lines out of a construction estimate. Call place_lines once and say for each line which part it belongs to. Fill a number only when it is written in that same line; never work one out, never guess.';
+function judgePlace(out, src){
+  const seen = {}; return { state: 'ok', places: arr(out && out.places).map(function(p){
+    const n = p ? Math.round(num(p.n)) : -1, line = src[n]; if (line == null || seen[n]) return null; seen[n] = 1;
+    const set = numbersIn(line), keep = function(v){ const x = v == null ? NaN : num(v); return isFinite(x) && x !== 0 && written(x, set) ? x : null; };
+    let part = PARTS[low(p.part)] ? low(p.part) : 'none'; const o = { n: n, part: part, desc: clip(p.desc, 300), qty: keep(p.qty), unit: clip(p.unit, 16), unitPrice: keep(p.unitPrice), total: keep(p.total) };
+    if (part === 'line' && (o.qty == null && o.unitPrice == null && o.total == null)) o.part = 'none';
+    return o; }).filter(Boolean) };
+}
+async function askPart(o, tool, prompt, max){
+  const ai = AI(); if (!ai.ready()) return { why: NOKEY, state: 'nokey' };
+  const content = []; if (o.image && o.image.data) content.push({ type: 'image', source: { type: 'base64', media_type: o.image.media, data: o.image.data } });
+  if (o.pdf && o.pdf.data) content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: o.pdf.data } });
+  content.push({ type: 'text', text: prompt });
+  const r = await ai.ask({ tool: tool, maxTokens: max, effort: 'low', timeoutMs: 25000, content: content });
+  if (!r || !r.ok) { const w = s(r && r.why); return /ANTHROPIC_API_KEY/.test(w) ? { state: 'nokey', why: NOKEY } : { state: 'err', why: clip(w || 'the server reader did not answer', 120) }; }
+  return { out: r.out || {} };
+}
+async function copyWords(o){ const r = await askPart(o, CTOOL, CPROMPT, 8000); return r.out ? judgeCopy(r.out) : r; }
+async function place(o){ const src = s(o.text).split('\n').slice(0, 80).map(function(l){ return clip(l, 400); }), r = await askPart({}, PTOOL, PPROMPT + '\n\n' + src.map(function(l, i){ return i + ': ' + l; }).join('\n'), 5000); return r.out ? judgePlace(r.out, src) : r; }
+
 const B64 = /^[A-Za-z0-9+/=\s]+$/, MEDIA = { 'image/jpeg': 1, 'image/png': 1, 'image/webp': 1, 'image/gif': 1 };
 exports.handler = async function(event){
   event = event || {};
@@ -174,7 +207,7 @@ exports.handler = async function(event){
   if (!s(b.text) && !img && !pdf) return J(400, { ok: false, error: 'Paste the words or attach a picture first.' });
   try {
     if (!AI().ready()) return J(200, { ok: true, read: { state: 'nokey', why: NOKEY } });   /* said, never a silent failure */
-    return J(200, { ok: true, read: await (s(b.what) === 'quote' ? readQuote : read)({ text: b.text, image: img ? { media: s(img.media), data: String(img.data).replace(/\s+/g, '') } : null, pdf: pdf ? { data: String(pdf.data).replace(/\s+/g, '') } : null, name: s(b.name) }) });
+    return J(200, { ok: true, read: await ({ quote: readQuote, copy: copyWords, place: place }[s(b.what)] || read)({ text: b.text, image: img ? { media: s(img.media), data: String(img.data).replace(/\s+/g, '') } : null, pdf: pdf ? { data: String(pdf.data).replace(/\s+/g, '') } : null, name: s(b.name) }) });
   } catch (e) { return J(500, { ok: false, error: 'Could not read it: ' + clip(e && e.message || e, 120) }); }
 };
-exports._t = { judge: judge, numbersIn: numbersIn, allowed: allowed, read: read, readQuote: readQuote, judgeQuote: judgeQuote, TOOL: TOOL, NOKEY: NOKEY };
+exports._t = { judge: judge, numbersIn: numbersIn, allowed: allowed, read: read, readQuote: readQuote, judgeQuote: judgeQuote, judgeCopy: judgeCopy, judgePlace: judgePlace, TOOL: TOOL, NOKEY: NOKEY };
