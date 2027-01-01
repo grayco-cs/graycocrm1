@@ -279,6 +279,9 @@ exports.handler = async function(event){
      unassigned lead, and ⭐ rated / qualified in Google */
   if (!who.ok && (qs.lsaleads || qs.lsaassign || qs.lsamark || qs.lsaphone || qs.lsanoph)) { try { const mw = await require('./_lib/mm.js').orStaff(Object.assign({ statusCode: who.code }, who), event); if (mw && mw.ok && mw.marketing) who = mw; } catch (e) {} }
   if (!who.ok) return J(who.code || 401, { ok: false, error: who.error }, C);
+  /* patch MKTPHONE (owner 12/28: "He needs a button so he can qualify lsa"): an active employee whose position is Marketing Manager is marketing here too —
+     for the Google leads list and marking a lead only (by position, never a name; never an admin or the office) */
+  if (((qs.lsaleads && m === 'GET') || (qs.lsamark && m === 'POST')) && !who.marketing && !who.admin && !who.office) { try { const PP = await require('./_lib/smsalert.js')._D.people(); if (await require('./_lib/mm.js').isPosition(who, PP && PP.users)) who = Object.assign({}, who, { marketing: true }); } catch (e) {} }
   { const xg = await require('./_lib/exec.js').textsGate(who, qs, m); if (xg) return J(xg.status, { ok: false, error: xg.error }, C); }   /* patch EXEC: owner alert routing is the Owners' */
   try {
     if (m === 'GET' && qs.status) {
@@ -379,7 +382,7 @@ exports.handler = async function(event){
     if (qs.lsamark && m === 'POST') {
       let b = {}; try { b = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Not JSON.' }, C); }
       const mk0 = !!(who.ok && (who.marketing === true || /marketing/i.test(String(who.role || '') + ' ' + String(who.profile || ''))));
-      const r = await require('./_lib/smsalert.js').lsaMark(b, { name: s(who.name), email: low(who.email), admin: !!who.admin, office: !!who.office, marketing: mk0 && !who.admin && !who.office });   /* patch LSAMKTMARK → LSAMM: the Marketing Manager marks ⭐ rated / qualified only */
+      const r = await require('./_lib/smsalert.js').lsaMark(b, { name: s(who.name), email: low(who.email), admin: !!who.admin, office: !!who.office, marketing: mk0 && !who.admin && !who.office });   /* patch LSAMKTMARK → LSAMM → MKTPHONE (owner 12/28): the Marketing Manager marks good / not good / rated */
       return J(r.ok ? 200 : (r.code || 400), r, C);
     }
     /* LEADWATCH (owner 11/19): the CRM (an admin's / the office's page) made the job from a GOOD lead → the PM gets the job link + the customer's
