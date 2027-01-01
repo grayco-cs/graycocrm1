@@ -8,7 +8,7 @@
   "high": 2.3,
   "source": "Home Depot – Armstrong Standard Excelon Imperial Texture VCT",
   "url": "https://www.homedepot.com/b/Flooring-Vinyl-Flooring-VCT-Tile/N-5yc1vZbzk0",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "high",
   "notes": "Tile $1.52–2.09/SF (45 SF case) + ~$0.15–0.20/SF VCT adhesive. Labor: owner enters."
  },
@@ -34,7 +34,7 @@
   "high": 110.0,
   "source": "Home Depot (homedepot.com) – primed FJ jamb set $30.41 + 6 pcs 7 ft MDF colonial casing $6.98",
   "url": "https://www.homedepot.com/p/Woodgrain-Millwork-11-16-in-x-4-9-16-in-x-81-in-Primed-Finger-Jointed-Interior-Flat-Door-Jamb-Set-Includes-Pre-Cut-Header-and-Sides-10001398/202089273",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "medium",
   "notes": "Materials for one opening up to ~3 ft wide (jamb set + casing both sides + nails/caulk). Wider openings add a head piece. Installed portion: labor/installed — owner enters."
  },
@@ -60,7 +60,7 @@
   "high": 2700.0,
   "source": "Home Depot (homedepot.com) – Whirlpool WRFF3236RZ 25.2 cu ft",
   "url": "https://www.homedepot.com/p/Whirlpool-36-in-25-2-cu-ft-Standard-Depth-French-Door-Refrigerator-in-Fingerprint-Resistant-Stainless-Steel-WRFF3236RZ/331843319",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "high",
   "notes": "$2,158 (was $2,399). WRF555SDFZ $1,698–1,798 (discontinued)."
  },
@@ -73,7 +73,7 @@
   "high": 1150.0,
   "source": "Home Depot (homedepot.com) – Frigidaire FFEF3016VS 5.3 cu ft self-clean",
   "url": "https://homedepot.com/p/Frigidaire-30-in-5-3-cu-ft-Electric-Range-with-Self-Clean-in-Stainless-Steel-FFEF3016VS/311224810",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "high",
   "notes": "$849 regular; Whirlpool WFE550S0LV $748 sale; air-fry models to ~$1,143."
  },
@@ -99,7 +99,7 @@
   "high": 140.0,
   "source": "Home Depot (homedepot.com) – Franklin Brass 5636 36x1-1/2 ($22–27) + Ponte Giulio 42 in ($46)",
   "url": "https://www.homedepot.com/p/Franklin-Brass-36-in-x-1-1-2-in-Concealed-Screw-ADA-Compliant-Grab-Bar-in-Stainless-5636/300051776",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "medium",
   "notes": "1-1/2\" stainless concealed-screw. Glacier Bay 36+42 combo is 1-1/4\" dia ($32). Commercial 42\" (Mustee) $113. Add blocking/anchors."
  },
@@ -112,7 +112,7 @@
   "high": 1800.0,
   "source": "OnePoint Partitions / Total Restroom / retail (Hadrian 1-stall $1,600–1,800)",
   "url": "https://www.totalrestroom.com/collections/metal-toilet-partitions-powder-coated-steel-bathroom-partitions",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "low",
   "notes": "Material per stall (door + panel + pilaster + hardware, floor-mounted overhead-braced). Vendors advertise \"from $270/stall\" (parts) but complete stalls run ~$700–1,800. Get vendor quote. Installed portion: labor/installed — owner enters."
  },
@@ -125,7 +125,7 @@
   "high": 0.15,
   "source": "Home Depot (homedepot.com) – SVOPES 10 mil 20x100 ft roll $204",
   "url": "https://www.homedepot.com/p/SVOPES-10-Mil-Plastic-Sheeting-Heavy-Duty-20-x-100-ft-Black-Roll-Polyethylene-Tarp-for-Crawl-Space-Vapor-Barrier-and-Multi-SLM20FT100FT86LRDV0-250206/334875621",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "high",
   "notes": "$204/2,000 SF = $0.10 + ~10% laps + seam tape. ASTM E1745 Class A under-slab (Stego 10/15 mil) runs ~$0.20–0.30/SF. Install: owner enters."
  },
@@ -164,7 +164,7 @@
   "high": 0.55,
   "source": "Home Depot (homedepot.com) – Eagle EM5 $119 / Foundation Armor SX5000 $225 / RadonSeal $229 (5 gal)",
   "url": "https://www.homedepot.com/p/Foundation-Armor-5-gal-Penetrating-Water-Based-Silane-Siloxane-Concrete-Sealer-Brick-Sealer-and-Masonry-Water-Repellent-SX5000WB5GAL/205719746",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "medium",
   "notes": "Material only, one coat ~150–200 SF/gal on dense slab (two coats on porous ~80–100 SF/gal). Application: owner enters."
  },
@@ -177,7 +177,7 @@
   "high": 5.0,
   "source": "Derived: Memphis ready-mix $124–180/CY (HomeBlue / ContractorPlus) + color/release/sealer",
   "url": "https://www.homeblue.com/concrete/memphis-tn-concrete-cost-per-yard.htm",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "low",
   "notes": "Material only, 4\" slab: concrete ≈ $1.95/SF (≈$150/CY ÷ 81 SF + 5% waste) + mesh/fiber ≈ $0.35 + gravel base ≈ $0.40 + color hardener/integral color, release & sealer ≈ $1.30. Stamp mat rental not incl."
  },
@@ -190,7 +190,7 @@
   "high": 3.3,
   "source": "Derived: Memphis ready-mix $124–180/CY (HomeBlue / ContractorPlus)",
   "url": "https://www.homeblue.com/concrete/memphis-tn-concrete-cost-per-yard.htm",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "medium",
   "notes": "Material only, 4\" slab: concrete ≈ $1.95/SF + mesh/rebar ≈ $0.35 + 2–4\" gravel base ≈ $0.40. Short-load fee ($40–60/CY under 10 CY) not incl. 5\" drive: +$0.45/SF."
  },
@@ -203,7 +203,7 @@
   "high": 4.2,
   "source": "ContractorPlus Memphis (exposed-aggregate mix $140–180/CY, Jul 2026)",
   "url": "https://contractorplus.app/resources/construction-costs/install-exposed-aggregate-concrete/memphis-tn",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "low",
   "notes": "Material only: aggregate mix ≈ $2.15/SF @4\" + mesh/base ≈ $0.75 + surface retarder & sealer ≈ $0.50."
  },
@@ -211,14 +211,14 @@
   "key": "concrete-pavers-sf",
   "name": "Concrete pavers",
   "unit": "SF",
-  "material": 8.5,
-  "low": 6.0,
+  "material": 10.06,
+  "low": 8.65,
   "high": 15.0,
-  "source": "Home Depot (homedepot.com) – Pavestone Holland 60 mm pallet $791.71/103 SF",
+  "source": "Home Depot (homedepot.com) – Pavestone Holland 60 mm red pallet $977.52, $9.26/SF",
   "url": "https://homedepot.com/p/Pavestone-Holland-7-87-in-L-x-3-94-in-W-x-2-36-in-H-60-mm-Red-Concrete-Paver-480-Piece-103-sq-ft-Pallet-21751/202365416",
-  "date": "2026-11-29",
-  "confidence": "medium",
-  "notes": "Pavers ≈ $7.70/SF (HD pallet) + base/bedding sand/edge restraint ≈ $0.80–1.20/SF. Supplier yard pallets often cheaper ($4–6/SF)."
+  "date": "2027-01-01",
+  "confidence": "low",
+  "notes": "Pavers $9.26/SF (was $7.70) + base/bedding sand/edge restraint $0.80/SF as before. Other Home Depot pages show this pallet at $943–1,144; other colors from $7.85/SF. Check the store price. Supplier yard pallets are often cheaper."
  },
  {
   "key": "travertine-pavers-sf",
@@ -229,7 +229,7 @@
   "high": 10.5,
   "source": "Floor & Decor – Country Classic tumbled travertine 3 cm 16x16 $4.80/SF; HD MSI pallet $9.49/SF",
   "url": "https://www.flooranddecor.com/travertine-and-limestone/country-classic-tumbled-travertine-3cm.-paver-100912955.html",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "high",
   "notes": "Pavers $4.80/SF + ~10% waste + sand/base ≈ $0.70. HD single-piece $16–17/SF (avoid)."
  },
@@ -268,7 +268,7 @@
   "high": 0.85,
   "source": "HomeGuide / Angi Bermuda sod ($180–380/pallet of 450 SF)",
   "url": "https://homeguide.com/costs/bermuda-sod-prices",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "medium",
   "notes": "Material only, pallet price; HD 500 SF pallet delivered lists $649.99 (high). Memphis sod farms typically mid-range."
  },
@@ -281,7 +281,7 @@
   "high": 0.6,
   "source": "Home Depot (homedepot.com) – Vigoro 2 cu ft bagged mulch $3.33",
   "url": "https://www.homedepot.com/p/Vigoro-Vigoro-2-cu-ft-Premium-Brown-Wood-Shredded-Bagged-Mulch-52050196/205606287",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "high",
   "notes": "2 cu ft bag covers 8 SF @3\" → $0.42/SF; bulk ~$35–45/CY = $0.32–0.42/SF. Catalog mulch is per CY: $45/CY. Add fabric $0.15/SF if used."
  },
@@ -307,7 +307,7 @@
   "high": 6.0,
   "source": "Home Depot (homedepot.com) – 15 ft cut-to-length turf $2.90–4.81/SF",
   "url": "https://www.homedepot.com/p/MSI-Viridian-Green-15-ft-Wide-x-45-mm-Cut-to-Length-Green-Artificial-Grass-Turf-LTRFRVIR15X100/321622688",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "medium",
   "notes": "Turf ≈ $3.50/SF mid-grade + 10% seam waste + infill, nails, seam tape, crushed-rock base ≈ $0.60."
  },
@@ -333,7 +333,7 @@
   "high": 35.0,
   "source": "Home Depot (homedepot.com) – 6x8 white vinyl panels $107–223 (Wexford $137)",
   "url": "https://homedepot.com/p/SIXTH-AVENUE-BUILDING-PRODUCTS-SUPPLYING-THE-WORLD-Wexford-6-ft-x-8-ft-White-Vinyl-Privacy-Fence-Panel-LBP8651/314148778",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "medium",
   "notes": "Panel ~$137 + vinyl post/cap/insert ~$45 + concrete ~$6 per 8 ft bay ≈ $188 → ~$23/LF."
  },
@@ -359,7 +359,7 @@
   "high": 10.0,
   "source": "Home Depot (homedepot.com) – 4x50 ft 11.5 ga galvanized fabric $108.80–124.60",
   "url": "https://homedepot.com/p/YARDGARD-4-ft-x-50-ft-11-5-Gauge-Galvanized-Steel-Chain-Link-Fence-Fabric-308704A/202024333",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "medium",
   "notes": "Fabric ≈ $2.20/LF + top rail ≈ $2.00 + line posts @10 ft ≈ $2.00 + ties/fittings/terminal-post share ≈ $1.80. Gates & corners extra."
  },
@@ -372,7 +372,7 @@
   "high": 24.0,
   "source": "UseCalcPro / InchCalculator / SimplyWise (Allan Block $8.24–9.52/block, 2024)",
   "url": "https://www.inchcalculator.com/retaining-wall-cost/",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "low",
   "notes": "Block ≈ $9/SF face (Allan Block / Belgard / Versa-Lok) + cap, drainage stone, geogrid ≈ $3. HD garden-wall block ≈ $3/SF face (walls <2 ft only). Catalog unit is LF of 3 ft tall wall = $36/LF."
  },
@@ -385,7 +385,7 @@
   "high": 23.0,
   "source": "Floor & Decor – Casa Antica tumbled travertine bullnose coping 3 cm $15.58/pc (2 LF)",
   "url": "https://www.flooranddecor.com/travertine-and-limestone/country-classic-tumbled-travertine-bullnose-paver-3cm.-coping-100934512.html",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "high",
   "notes": "$7.79/LF + mortar/setting bed ≈ $1. Other suppliers $22–46/pc ($11–23/LF)."
  },
@@ -398,7 +398,7 @@
   "high": 18.0,
   "source": "Aqua Blu Mosaics 6x6 porcelain pool tile $13.11/SF; Solidshape $11.53/SF",
   "url": "https://aquablumosaics.com/products/calacatta-6-x-6-porcelain-pool-tile",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "medium",
   "notes": "6\" band = 0.5 SF/LF → $6.50 + 10% waste + thinset/grout ≈ $0.80. Glass/premium $33+/SF → $18/LF."
  },
@@ -411,7 +411,7 @@
   "high": 23.0,
   "source": "Home Depot (homedepot.com) – Urestone Ledgestone 24x48 panels 4-pk (32 SF) $329–468",
   "url": "https://www.homedepot.com/p/Urestone-Ledgestone-60-Cascade-Canyon-24-in-x-48-in-Stone-Veneer-Panel-4-Pack-DP2610-60/205370325",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "medium",
   "notes": "Panel systems $10.30–14.60/SF; cement ledgestone flats (Silvermine) $19.60–22.90/SF. Adhered real-stone needs lath/scratch coat/mortar +$1.50/SF."
  },
@@ -424,7 +424,7 @@
   "high": 1050.0,
   "source": "Home Depot (homedepot.com) – Pavestone RumbleStone 46 in kit $843–948; Natural Concrete 44 in kit $905–1,023",
   "url": "https://homedepot.com/p/Pavestone-RumbleStone-46-in-x-14-in-Round-Concrete-Fire-Pit-Kit-No-2-in-Greystone-with-Round-Steel-Insert-RSK55834/302766407",
-  "date": "2026-11-29",
+  "date": "2027-01-01",
   "confidence": "high",
   "notes": "Kit incl. steel insert. Add gravel base/paver pad if needed. Installed portion: labor/installed — owner enters."
  }
