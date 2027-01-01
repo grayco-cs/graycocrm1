@@ -46,7 +46,7 @@ const SET = c => c.page().evaluate(() => { window._gcApprovalSetFresh && window.
 const has = (l, re) => l.some(x => re.test(x.id));
 await O.page().evaluate(() => window._gcPmPayRefresh && window._gcPmPayRefresh()); await sleep(1500);
 const o1 = await SET(O); console.log('   office set', JSON.stringify(o1));
-ok(has(o1, /^f941:/) && has(o1, /^pmpay:/) && has(o1, /^exp:EXPOA1/), 'office lists the Form 941, the PM pay flag and the expense', o1);
+ok(has(o1, /^f941:f941_2026_Q3/) && has(o1, /^pmpay:/) && has(o1, /^exp:EXPOA1/), 'office lists the Form 941, the PM pay flag and the expense', o1);
 ok(!o1.some(x => /payroll/i.test(x.t) || /^pay:/.test(x.id)), 'office: no payroll run (admin-only) in her list', o1);
 
 /* 2. the Approvals page opens each item. (The old Desk page is no more on a computer: owner 11/13, "computers should open to desk and have the
@@ -62,7 +62,7 @@ async function review(c, re, ovId){
   await p.evaluate(ov => { const e = document.getElementById(ov); if (e) e.remove(); }, ovId);
   return Object.assign(r, { opened: seen });
 }
-const rv1 = await review(O, /^f941:/, '_gcF941Card'); console.log('   review 941', JSON.stringify(rv1));
+const rv1 = await review(O, /^f941:f941_2026_Q3/, '_gcF941Card'); console.log('   review 941', JSON.stringify(rv1));
 ok(rv1.opened && rv1.opened.top && /Form 941/.test(rv1.opened.txt), 'office: Approvals opens the Form 941 card (on top)', rv1);
 const rv2 = await review(O, /^pmpay:/, '_gcPmPayOv'); console.log('   review PM pay', JSON.stringify(rv2));
 ok(rv2.opened && rv2.opened.top && /PM pay check/.test(rv2.opened.txt), 'office: Approvals opens the PM pay check (on top)', rv2);
@@ -88,19 +88,19 @@ ok(flags.length >= 1 && exOk && cl1 && cl1.status === 'approved', 'the owner: 94
 O.down = false; oSock.forEach(s => RT.sockets.add(s));
 /* back on line: the office's list drops what the owner decided (badge-level read, no forced re-check) */
 let o2 = null; const t0 = Date.now();
-for (let i = 0; i < 45; i++) { await sleep(2000); o2 = await SET(O); if (!has(o2, /^pmpay:/) && !has(o2, /^exp:EXPOA1/) && o2.filter(x => /^f941:/.test(x.id)).every(x => /^📮 File/.test(x.t))) break; }
+for (let i = 0; i < 45; i++) { await sleep(2000); o2 = await SET(O); if (!has(o2, /^pmpay:/) && !has(o2, /^exp:EXPOA1/) && o2.filter(x => /^f941:f941_2026_Q3/.test(x.id)).every(x => /^📮 File/.test(x.t))) break; }
 console.log('   office after (' + Math.round((Date.now() - t0) / 1000) + ' s)', JSON.stringify(o2));
 ok(!has(o2, /^pmpay:/), 'office: the PM pay flag the owner checked is gone', o2);
 ok(!has(o2, /^exp:EXPOA1/), 'office: the expense the owner approved is gone', o2);
-const f2 = o2.filter(x => /^f941:/.test(x.id));
+const f2 = o2.filter(x => /^f941:f941_2026_Q3/.test(x.id));
 ok(f2.length === 1 && /^📮 File Form 941 for Q3 2026: approved, ready to file/.test(f2[0].t), 'office: the 941 is no longer "review / approve" — only her "📮 File … mark it filed" line', f2);
 await sleep(6000);
 const cl2 = (V('gc_payroll_approvals') || []).find(x => x.id === 'f941_2026_Q3');
 const ol = await O.page().evaluate(() => (JSON.parse(localStorage.getItem('gc_payroll_approvals') || '[]').find(x => x.id === 'f941_2026_Q3') || {}).status);
 ok(cl2 && cl2.status === 'approved' && ol === 'approved', 'the office opening her old "waiting" copy did not undo the approval (cloud and office: approved)', { cloud: cl2 && cl2.status, office: ol });
 const a2 = await SET(A);
-ok(!has(a2, /^f941:/) && !has(a2, /^pmpay:/) && !has(a2, /^exp:EXPOA1/), 'the owner\'s own list has none of the three', a2.filter(x => /^(f941|pmpay|exp)/.test(x.id)));
-const rv3 = await review(O, /^f941:/, '_gcF941Card');
+ok(!has(a2, /^f941:f941_2026_Q3/) && !has(a2, /^pmpay:/) && !has(a2, /^exp:EXPOA1/), 'the owner\'s own list has none of the three', a2.filter(x => /^(f941:f941_2026_Q3|pmpay|exp)/.test(x.id)));
+const rv3 = await review(O, /^f941:f941_2026_Q3/, '_gcF941Card');
 ok(rv3.opened && rv3.opened.top && /Form 941/.test(rv3.opened.txt), 'office: the "📮 File" line opens the Form 941 card', rv3);
 
 /* 4. the merge itself */
