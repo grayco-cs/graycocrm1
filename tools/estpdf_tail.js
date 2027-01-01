@@ -278,7 +278,7 @@ function scrub(t, words){
   });
   return t.replace(/\bclaim\s*(#|no\.?|number)\s*[:#]?\s*[A-Z0-9-]{4,}/gi, 'claim (on file)');
 }
-var INTERNAL = /^(notes|internalNotes|internal|privateNotes|pmNotes|estimatorNotes|costNotes|officeNotes|adminNotes|internalNote|carrier|insuranceCo|insuranceCompany|insurer|adjuster|adjusterCompany|claimNumber|claimNo|dateOfLoss|lossDate|tpa|margin|gp|totalCost|subToEmail|subToCompany|subToContact|versions|estin|activity)$/;
+var INTERNAL = /^(notes|internalNotes|internal|privateNotes|pmNotes|estimatorNotes|costNotes|officeNotes|adminNotes|internalNote|carrier|insuranceCo|insuranceCompany|insurer|adjuster|adjusterCompany|claimNumber|claimNo|dateOfLoss|lossDate|tpa|margin|gp|totalCost|subToEmail|subToCompany|subToContact|versions|estin|bring|activity)$/;   /* patch ESTPASTE: bring = the original answer, staff only */
 /* the estimate as the customer may see it: no internal notes, no carrier / claim, no costs */
 function customerCopy(e){
   var p = jobOf(e), words = wordsFor(e, p), out = {};
@@ -669,6 +669,7 @@ function openSend(estId, opts){
   var e = estById(estId);
   if (!e) { toast('Estimate not found — open it once, then Send.', true); return; }
   if (W._gcEstSigned && W._gcEstSigned.is(e)) { toast('This estimate is signed. To add something, make a 🔁 change order.', true); return; }   /* patch ESTSIGNED */
+  var _np = e.bring ? (e.lines || []).filter(function(l){ return l && (l.unpriced || l.noQty) && !l.incl; }) : []; if (_np.length) { toast((_np.length === 1 ? 'One line needs' : _np.length + ' lines need') + ' a price or a quantity first: ' + _np.slice(0, 3).map(function(l){ return s(l.desc).slice(0, 40); }).join(', ') + '. Price it, move it to the exclusions, or remove it.', true); return; }   /* patch ESTPASTE */
   if (!/@grayco-cs\.com$/.test(myEmail())) { toast('Sign in with your @grayco-cs.com account to send from the CRM.', true); return; }
   if (!profileOk(e, function(){ openSend(estId, opts); })) return;
   var v = profileOf(e), p = v.p, prof = (S.profile && S.profile[e.id]) || {};

@@ -269,12 +269,13 @@ function lineItems(e){
     var l = x.l, unit = s(l.unit).replace(/^per\s+/i, ''), up = num(l.unitPrice);
     if (!(up > 0) || Math.abs(up * x.q - x.c) > 0.02) up = x.q ? r2(x.c / x.q) : x.c;
     var d = s(l.desc).replace(/^❓\s*/, '').replace(/\s*@\s*\$[\d.,]+(\/\w+)?/g, '').replace(/\s+-{1,2}\s+[\d,.]+\s*[A-Za-z][\w ./]*$/, '').replace(/\s+/g, ' ').trim() || s(l.cat) || 'Work item';
-    return { desc: d, cat: s(l.cat), qty: x.q, unit: unit, unitPrice: up, charge: r2(x.c), unpriced: l.unpriced === true || /^❓/.test(s(l.desc)), incl: l.incl === true };
+    return { desc: d, cat: s(l.cat), qty: x.q, lump: l.src === 'bring' && Math.abs(r2(up) * x.q - x.c) > 0.02 /* patch ESTPASTE: never a unit price that does not multiply to its total */, unit: unit, unitPrice: up, charge: r2(x.c), unpriced: l.unpriced === true || /^❓/.test(s(l.desc)), incl: l.incl === true };
   });
 }
 function lineText(x){
   if (x.unpriced || x.incl) return x.desc;
   var u = x.unit && !/^(ls|lump\s*sum|ea|each)$/i.test(x.unit) ? x.unit : '';
+  if (x.lump) return x.desc + ' — ' + (+x.qty.toFixed(2)) + ' ' + (u || 'EA') + ' = ' + money(x.charge);   /* patch ESTPASTE */
   if (x.qty !== 1 || u) return x.desc + ' — ' + (+x.qty.toFixed(2)) + (u ? ' ' + u : '') + ' @ ' + money(x.unitPrice) + (u ? '/' + u : ' each') + ' = ' + money(x.charge);
   return x.desc + ' — ' + money(x.charge);
 }
@@ -872,7 +873,7 @@ function paint(){
   var cnt = function(sc, one, many){ var n = S2.items.filter(function(x){ return x.sect === sc && x.on; }).length; return n + ' ' + (n === 1 ? one : many); }, own = st.add.filter(function(a){ return a && st._fe[a.id] !== false; }).length, off = '';
   try { if (S2.plan.rows && W._gcPayTerms && W._gcPayTerms.calc && num(S2.plan.total) > 0 && !W._gcPayTerms.calc(S2.plan.rows, S2.plan.total).ok) off = 'the payment schedule does not add up'; } catch (x) {}
   if (cr && !cr.sure && !val('ej-ptpl')) off = off || 'pick GC or subcontractor';
-  var h = '<button type="button" class="gcpr-dd" data-pt-dd aria-expanded="' + !!st.open + '" aria-controls="ej-pt-body"><span class="t"><b>📋 Terms on this proposal</b><small data-pt-sum>' + esc((S2.plan.key === 'oncomp' ? 'Pay on completion' : 'Draw schedule') + ' · ' + P.label + ' · ' + cnt('note', 'note', 'notes') + ' · ' + cnt('excl', 'exclusion', 'exclusions') + (own ? ' · ' + own + ' of your own' : '')) + '</small>' + (off ? '<small class="w" data-pt-warn>⚠ ' + esc(off) + '</small>' : '') + '</span><span class="o">' + (st.open ? 'Close ▴' : 'Change or add ▾') + '</span></button><div id="ej-pt-body"' + (st.open ? '' : ' hidden') + '>' +
+  var h = '<button type="button" class="gcpr-dd" data-pt-dd aria-expanded="' + !!st.open + '" aria-controls="ej-pt-body"><span class="t"><b>📋 Terms on this proposal</b><small data-pt-sum>' + esc((S2.plan.key === 'oncomp' ? 'Pay on completion' : 'Draw schedule') + ' · ' + P.label + ' · ' + cnt('note', 'note', 'notes') + ' · ' + cnt('excl', 'exclusion', 'exclusions') + (function(){ var n = val('scope-exc').split('\n').filter(function(x){ return s(x); }).length; return n ? ' + ' + n + ' of this job' : ''; })() /* patch ESTPASTE */ + (own ? ' · ' + own + ' of your own' : '')) + '</small>' + (off ? '<small class="w" data-pt-warn>⚠ ' + esc(off) + '</small>' : '') + '</span><span class="o">' + (st.open ? 'Close ▴' : 'Change or add ▾') + '</span></button><div id="ej-pt-body"' + (st.open ? '' : ' hidden') + '>' +
     (cr ? '<label class="l" for="ej-pt-crole">Commercial — GrayCo is</label><select id="ej-pt-crole"><option value="sub"' + (crk === 'sub' ? ' selected' : '') + '>the subcontractor (to another GC)</option><option value="gc"' + (crk === 'gc' ? ' selected' : '') + '>the GC (direct to the owner / client)</option></select>' + (!cr.sure && !val('ej-ptpl') ? '<div class="note" data-pt-crole-guess>Not sure from the job — picked "subcontractor". Switch it here if GrayCo is the GC.</div>' : '') : '') +
     '<label class="l" for="ej-pt-cust">Customer type</label><select id="ej-pt-cust">' + TYPES.map(function(t){ return '<option value="' + t[0] + '"' + (t[0] === S2.cust ? ' selected' : '') + '>' + esc(t[1]) + '</option>'; }).join('') + '</select>' +
     (canOnComp() ? '<div class="add" data-pt-oncomp-row style="display:block">' + (function(){ var oc = S2.plan.key === 'oncomp', du = num(P.days) === 30 ? 30 : 15;   /* patch PAYTERMS2 (owner 12/17): Draw schedule | Pay on completion, due in 15 | 30 days */
