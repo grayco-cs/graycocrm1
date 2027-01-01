@@ -22,7 +22,7 @@ exports.handler = async function(event){
   let body = {}; try { body = JSON.parse(event.body || '{}') || {}; } catch (e) { return J(400, { ok: false, error: 'Bad request' }); }
   try {
     const a = s(body.action);
-    if (a === 'detect') { if (!BM().mayBill(who)) return J(403, { ok: false, error: 'Only an admin, the office or a PM sets up billing.' }); return J(200, Object.assign({ ok: true }, require('../../billmethods-core.js').detect(String(body.text || '').slice(0, 60000)))); }
+    if (a === 'detect') { if (!(await BM().mayBillNow(who))) return J(403, { ok: false, error: 'Only an admin, the office or a PM sets up billing.' }); return J(200, Object.assign({ ok: true }, require('../../billmethods-core.js').detect(String(body.text || '').slice(0, 60000)))); }
     if (a === 'suggest') { const r = await BM().suggest(body, who); return J(r.status, r.out); }
     return J(400, { ok: false, error: 'Unknown action.' });
   } catch (e) { return J(500, { ok: false, error: 'Something went wrong: ' + s(e && e.message).slice(0, 120) }); }

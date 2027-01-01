@@ -28,6 +28,17 @@ function mayBill(who){
   try { const SR = require('./staff-role.js'); if (SR.isOfficeOrAdmin(who)) return true; } catch (e) {}
   return !!(who && who.ok !== false && who.marketing !== true && ROLE_RX.test(low(who.role) + ' ' + low(who.profile)));
 }
+/* patch BILLROLE: the same people as mayBill, found by their position (people list); an inactive person, field roles, estimators and marketing stay out */
+async function mayBillNow(who){
+  if (mayBill(who)) return true;
+  if (!who || who.ok === false || who.marketing === true) return false;
+  try {
+    const OA = require('./office-access.js');
+    if (await OA.officeOrAdmin(who)) return true;
+    const row = await OA.staffRow(who.email); if (!row || row.active === false || low(row.profile) === 'marketing' || row.mkt_active === true) return false;
+    return require('./jobpm.js').pmRole({ email: who.email, role: row.role, prof: row.profile }, await OA.people());
+  } catch (e) { return false; }
+}
 function live(p){ return !!(p && p.id && !p.deleted && p.importedHistory !== true && p.historyOnly !== true && !/lost|dead|cancel|archiv|closed|complete/i.test(s(p.status))); }
 
 /* the card's words (staff only) */
@@ -46,7 +57,7 @@ function cardId(pid, found){
 }
 /* body: { projectId, found, setup, file, docId } — the found items are checked again here (only known keys, short words) */
 async function suggest(body, who){
-  if (!mayBill(who)) return { status: 403, out: { ok: false, error: 'Only an admin, the office or a PM sets up billing.' } };
+  if (!(await mayBillNow(who))) return { status: 403, out: { ok: false, error: 'Only an admin, the office or a PM sets up billing.' } };
   const pid = s(body.projectId); if (!/^[A-Za-z0-9_.:-]{1,80}$/.test(pid)) return { status: 400, out: { ok: false, error: 'Open a job first.' } };
   let found = arr(body.found).slice(0, 30).map(function(f){ return { k: clip(f.k, 30), label: clip(f.label, 80), value: clip(f.value, 120), quote: clip(f.quote, 240), mandatory: f.mandatory === true }; }).filter(function(f){ return f.k && f.label; });
   /* re-read the words on the server when they came along: the server's own reading wins (never a number the page typed) */
@@ -87,4 +98,4 @@ async function run(opts){
   return rep;
 }
 
-module.exports = { D, mayBill, suggest, cardId, cardHtml, run };
+module.exports = { D, mayBill, mayBillNow, suggest, cardId, cardHtml, run };

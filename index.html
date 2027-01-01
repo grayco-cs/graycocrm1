@@ -14135,7 +14135,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.655-2026-12-31-r394 -->
+<!-- GrayCo CRM Build: 33.655-2026-12-31-r395 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -15125,7 +15125,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.655-2026-12-31-r394");
+  console.log("[GC] Build 33.655-2026-12-31-r395");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -15173,7 +15173,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.655-2026-12-31-r394"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.655-2026-12-31-r395"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -109152,6 +109152,10 @@ window._gcNormalizeInvoice = function(inv){
   if((s || st!=='draft') && (window.GCSentProof?window.GCSentProof.unsent(inv):/^(draft|pending|pm_review)$/i.test(String(inv.status||'').trim()))) return false;
 
   // 4. never sent: it is a draft, whatever it used to say. Its due date is left as it is (patch INVRULE).
+  if(!s && st==='partial'){   /* patch PARTKEEP: money came in on it, so it is no draft (the rest is still owed); no sent date is made up */
+    var _pk=(window.GCOneSrc&&window.GCOneSrc.inv&&window.GCOneSrc.inv.got)?parseFloat(window.GCOneSrc.inv.got(inv))||0:(Array.isArray(inv.payments)&&inv.payments.length?inv.payments.reduce(function(t,x){ return t+(x&&!x.voided&&!x.deleted&&!/void|pending|failed/i.test(String(x.status||''))?parseFloat(x.amount)||0:0); },0):Math.max(parseFloat(inv.amountPaid)||0,parseFloat(inv.partialPaid)||0));
+    if(_pk>0.004) return false;
+  }
   if(!s){
     inv.status='draft';
     return (inv.status+'|'+inv.due+'|'+inv.dueDate+'|'+inv.sentDate)!==before;
