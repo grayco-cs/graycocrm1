@@ -152,9 +152,10 @@ function fields(e, z, set, Row, inp){
 }
 /* the year a job is listed under: its own earliest day, else the day it was added */
 function jobYear(p){
+  try { var k = W._gcJOCls ? W._gcJOCls(p) : ''; if (k === 'active' || k === 'bidding') return today().slice(0, 4); } catch (e) {}   /* patch YEARTURN: not finished = this year */
   var q = seat(p, 'cost'), c0 = dayOf(p && p.createdAt) || dayOf(p && p.created); if (q && c0 >= '2027-01-01') { var w = own(p); return w && w.d < q ? w.d.slice(0, 4) : q.slice(0, 4); }   /* an old job put in now is listed in its own year */
   var c = dayOf(p && p.created) || dayOf(p && p.createdAt), o = p && ['contractSignedOn', 'contractSignedAt', 'soldAt', 'startDate', 'completionDate'].map(function(k){ return dayOf(p[k]); }).filter(Boolean).sort()[0] || '';
-  var d = o && (!c || o < c) ? o : c || o; return (d || '2025-01-01').slice(0, 4);
+  var d = o && (!c || o < c) ? o : c || o; d = (d || '2025-01-01').slice(0, 4); var ty = today().slice(0, 4); return d > ty ? ty : d;   /* never a year that has not begun (a day written after 6 PM) */
 }
 /* the finished day when nobody typed one: the end date of a job marked old, else today */
 function doneDay(p){ return dayOf(p && p.completionDate) || (marked(p) && past(dayOf(p.endDate))) || today(); }
