@@ -154,6 +154,9 @@ function custName(r){ return name(first(r, ['client', 'customer', 'clientName', 
 function phones(r){ var c = r.contact || {}; return [r.phone, r.clientPhone, r.customerPhone, r.contactPhone, r.cell, r.mobile, c.phone].map(phone).filter(Boolean); }
 function emails(r){ var c = r.contact || {}; return [r.email, r.clientEmail, r.customerEmail, r.contactEmail, c.email].map(email).filter(Boolean); }
 function addrOf(r){ var a = first(r, ['address', 'siteAddress', 'jobAddress', 'street', 'addr']); if (!a) return null; var full = [a, r.city, [r.state, r.zip].filter(Boolean).join(' ')].filter(Boolean).join(', '); return addr(full) || addr(a); }
+/* patch TPAJOBS: two different claim numbers are two insurance jobs, also for the same person in the same house (123456 and 123456-01 can be one) */
+function claimNo(r){ return s(first(r, ['claimNumber', 'claimNo', 'insClaimNumber']) || (r.leadExtra || {}).claimNumber).toLowerCase().replace(/[^a-z0-9]/g, '').replace(/^0+/, ''); }
+function twoClaims(a, b){ var x = claimNo(a), y = claimNo(b); return x.length >= 4 && y.length >= 4 && x.indexOf(y) !== 0 && y.indexOf(x) !== 0; }
 function overlap(a, b){ for (var i = 0; i < a.length; i++) if (b.indexOf(a[i]) >= 0) return true; return false; }
 function extIds(r){   /* import / outside ids: the same one on two records is the same record */
   var out = [];
@@ -203,6 +206,7 @@ var RULES = {
     var differs = [], ja = text(a.name), jb = text(b.name);
     var ca = cents(a.contract || a.contractAmount || a.value), cb = cents(b.contract || b.contractAmount || b.value);
     if (ca && cb && ca !== cb) differs.push('contract amount');
+    if (twoClaims(a, b)) differs.push('claim number');
     var placeholder = function(t){ return !t || /google lsa|free estimate|missed call|new lead|caller/.test(t); };
     if (ja !== jb && !placeholder(ja) && !placeholder(jb) && ja.indexOf(jb) < 0 && jb.indexOf(ja) < 0) differs.push('job name');
     /* patch JOBAPART: "Oak School" / "Oak School Phase 2" at one address are two jobs until a person says so; and a job with a contract is never joined by itself */
@@ -390,6 +394,7 @@ function otherGc(a, b){
 function lv(v, same, differs, why, apart){ return { v: v, same: same || [], differs: differs || [], why: s(why), apart: !!apart }; }
 function leadPair(a, b, shared){
   if (overlap(extIds(a), extIds(b))) return lv('same', ['lead id']);
+  if (twoClaims(a, b)) return lv('two', [], ['claim number'], '', true);   /* patch TPAJOBS */
   var ph = meets(a, b, shared, 'p'), em = meets(a, b, shared, 'e'), site = siteCmp(a, b), by = ph ? 'phone' : 'e-mail';
   if (isBid(a) || isBid(b)) {
     if (!isBid(a) || !isBid(b)) return (ph || em) && site !== 'diff' ? lv('maybe', [by], [], 'the same ' + by) : lv('two', [], [site === 'diff' ? 'address' : 'project'], '', site === 'diff');

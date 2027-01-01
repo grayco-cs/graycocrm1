@@ -30,9 +30,11 @@ function suggestions(x){
   return out.map(function(o){ return Object.assign(o, { at: x.at, from: s(x.from && x.from.email), mailId: x.id, status: 'new', by: 'server' }); });
 }
 
+/* patch TPAJOBS: the first notice of a program job stays 'lead' in the list (it is a new claim), and its claim is there already */
+function goes(x){ return !!(x && s(x.id) && (x.status === 'matched' || (x.status === 'lead' && x.prog && x.prog.saved === true)) && x.match && s(x.match.claimId)); }
 function fileMail(claims, x){
   const list = arr(claims).slice();
-  if (!x || !s(x.id) || x.status !== 'matched' || !x.match || !s(x.match.claimId)) return { list: list, changed: false, why: 'not a matched e-mail' };
+  if (!goes(x)) return { list: list, changed: false, why: 'not a matched e-mail' };
   let i = list.findIndex(function(c){ return c && s(c.id) === s(x.match.claimId); });
   /* patch CLAIMJOB: the claim of an insurance job that nobody has touched yet (_lib/jobclaim.js): this e-mail is the first thing on it, so it is saved now, under the id the CRM uses */
   const op = x.opens; if (i < 0 && op && s(op.id) === s(x.match.claimId) && !list.some(function(c){ return c && c.deleted !== true && s(c.projectId) && s(c.projectId) === s(op.projectId); })) i = list.push(JSON.parse(JSON.stringify(op))) - 1;
@@ -42,7 +44,7 @@ function fileMail(claims, x){
   let changed = false;
   if (!arr(c.notes).some(function(n){ return n && n.id === noteId; })) {
     c.notes = arr(c.notes).concat([{ id: noteId, at: s(x.at) || new Date().toISOString(), by: '✉ ' + fromL, text: 'Subject: ' + s(x.subject) + '\n\n' + s(x.text).slice(0, 3500), internal: true,
-      inbound: { itemId: x.id, from: s(x.from && x.from.email), subject: s(x.subject), files: files.map(function(f){ return { name: f.name, ref: f.ref, kind: f.kind }; }), summary: s((x.facts || {}).summary) }, filedBy: 'server' }]);
+      inbound: { itemId: x.id, from: s(x.from && x.from.email), subject: s(x.subject), files: files.map(function(f){ return { name: f.name, ref: f.ref, kind: f.kind }; }), summary: s((x.facts || {}).summary), prog: x.prog ? s(x.prog.name) : undefined }, filedBy: 'server' }]);
     changed = true;
   }
   files.forEach(function(f, k){
@@ -60,4 +62,4 @@ function fileMail(claims, x){
 }
 function hasNote(claims, claimId, noteId){ const c = arr(claims).find(function(y){ return y && s(y.id) === s(claimId); }); return !!(c && arr(c.notes).some(function(n){ return n && n.id === noteId; })); }
 
-module.exports = { fileMail, hasNote, suggestions };
+module.exports = { goes, fileMail, hasNote, suggestions };

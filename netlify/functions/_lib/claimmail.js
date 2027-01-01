@@ -17,6 +17,7 @@ const crypto = require('crypto');
 const MG = require('./mailguard.js');
 const K_LIST = 'gc_claim_inbox', PRE = 'cmail:', MID = 'cmid:', KEEP_DONE = 300, KEEP_WAIT = 1500, LOCK_MS = 14 * 60e3, SETTLE_MS = 8 * 60e3, MAX_TRIES = 12;
 const s = v => v == null ? '' : String(v).trim(), low = v => s(v).toLowerCase(), arr = v => Array.isArray(v) ? v : [];
+const TJ = require('./tpajobs.js');   /* patch TPAJOBS */
 const D = { now: () => Date.now(), wait: ms => new Promise(r => setTimeout(r, ms)), push: (to, p, o) => require('./staffpush.js').send(to, p, o) };   /* tests swap it */
 const iso = ms => new Date(ms == null ? D.now() : ms).toISOString();
 const sha = v => crypto.createHash('sha256').update(String(v)).digest('hex');
@@ -153,6 +154,7 @@ async function senderOf(mail, claims, o){
     if (adj.indexOf(from) >= 0 || (dom && !FREE.test(from) && adj.some(e => e.split('@')[1] === dom))) kind = 'adjuster';
     else { let kn = []; try { kn = arr((await MG.D.read(MG.KEYS.known)).v); } catch (e) {} const rooms = arr(st && st.mail.knownDomains); if (kn.some(k => k && (k.v === from || (k.v === '@' + dom && !FREE.test(from))) && (!Array.isArray(k.boxes) || k.boxes.indexOf('*') >= 0 || k.boxes.indexOf('claims') >= 0)) || rooms.some(d => dom === d || dom.endsWith('.' + d))) kind = 'approved';
       else if (await MG.isKnown(from, 'claims')) kind = 'contact'; } }
+  if (!kind && ok && TJ.programOf(from)) kind = 'approved';   /* patch TPAJOBS: the program itself, proven by the mail check: never held as a new sender, never counted as a flood */
   if (!kind && (guardOff || open)) kind = 'contact';
   if (o && o.released && !kind) kind = 'approved';
   if (!kind) return out;
@@ -187,7 +189,7 @@ const OLDL = /\bold(?:er)? (?:\w+ )?(?:hail|storm|wind|water|fire|smoke|roof|lea
 /* these words speak of the whole claim, not of something beside it */
 const OLDALL = /\bre-?inspect|\bre-?open(?:ed|ing)?\b|\balready (?:dried|dry|repaired|mitigated|tarped)|\bdry(?:ing|[- ]?out) (?:is )?(?:complete|done|finished)|\brebuild only\b|\bnon[- ]?emergenc|\b(?:loss|damage|leak|fire|it|this|that) (?:was|is|happened|occurred|took place|dates?|goes back)\b[^.!?\n]{0,30}(?:\blast (?:week|year|month|spring|summer|fall|autumn|winter)\b|\b(?:weeks?|months?|years?) ago\b)/i;
 /* "no active leak", "nothing is leaking now", "send the photos today" say that nothing happens, or only when an answer is due */
-const NOTNOW = /\b(?:invoice|bill|payment|balance)\b[^.!?\n]{0,40}\b(?:mitigation|restoration|drying|dry[- ]?out|services?)\b|\bno (?:more |longer |active |current |further )(?:\w+ )?(?:leak\w*|water|coming in|running|sewage)(?: (?:right )?now| today)?|\b(?:not|nothing)(?: is)? (?:leaking|coming in|running|active|wet|an emergency)(?: (?:right )?now| any ?more| today)?|\b(?:estimate|report|invoice|photos?|documents?|paperwork|supplement|appointment|quote)\b[^.!?\n]{0,25}\b(?:today|tonight|asap|this (?:morning|afternoon|evening))\b/ig;
+const NOTNOW = /\bemergency\b[^\n:|]{0,24}[:|][ \t]*(?:no|n|false|none)\b|\b(?:invoice|bill|payment|balance)\b[^.!?\n]{0,40}\b(?:mitigation|restoration|drying|dry[- ]?out|services?)\b|\bno (?:more |longer |active |current |further )(?:\w+ )?(?:leak\w*|water|coming in|running|sewage)(?: (?:right )?now| today)?|\b(?:not|nothing)(?: is)? (?:leaking|coming in|running|active|wet|an emergency)(?: (?:right )?now| any ?more| today)?|\b(?:estimate|report|invoice|photos?|documents?|paperwork|supplement|appointment|quote)\b[^.!?\n]{0,25}\b(?:today|tonight|asap|this (?:morning|afternoon|evening))\b/ig;
 function nowLoss(text, lossDate){
   const x = s(text).replace(NOTNOW, ' '), v = Date.parse(s(lossDate)), age = isFinite(v) ? D.now() - v : null, isL = t => NOWL.some(r => r.test(t)) || MOREL.test(t);
   if (age !== null && age < 2 * 864e5) return true;                                /* a loss of today or yesterday */
@@ -199,7 +201,7 @@ function nowLoss(text, lossDate){
 function urgent(o){
   const x = o.item || {}, all = [s(x.subject), s(x.text)].concat(arr(x.files).map(f => s(f && f.name).replace(/[_-]+/g, ' '))).join(' \n');
   /* patch XACTIN: a new loss with one of these words goes out at once, at night too; also when a sender we have not met writes it like an assignment */
-  if (o.kind === 'claim' || o.kind === 'unsure' || (o.kind === 'look' && s(x.sender && x.sender.kind) === 'new')) { let fresh = o.kind !== 'look'; if (!fresh) try { fresh = require('./claim-lead.js').looksNew({ subject: s(x.subject), text: s(x.text) }, {}).yes; } catch (e) {} return fresh && nowLoss(all, (x.facts || {}).date_of_loss); }
+  if (o.kind === 'claim' || o.kind === 'unsure' || o.kind === 'progjob' /* patch TPAJOBS */ || (o.kind === 'look' && s(x.sender && x.sender.kind) === 'new')) { let fresh = o.kind !== 'look'; if (!fresh) try { fresh = require('./claim-lead.js').looksNew({ subject: s(x.subject), text: s(x.text) }, {}).yes; } catch (e) {} return fresh && nowLoss(all, (x.facts || {}).date_of_loss); }
   if (o.kind === 'late') return nowLoss(all, (x.facts || {}).date_of_loss);
   if (o.kind !== 'reply') return false; const v = Date.parse(s((x.facts || {}).site_visit)); return (isFinite(v) && v > D.now() && v - D.now() < 864e5) || SOON.test(s(x.subject) + ' ' + s(x.text));
 }
@@ -209,6 +211,8 @@ async function people(o){
   let pos = []; try { pos = (await pmHolders(P)).map(x => low(x && x.email || x)).filter(Boolean); } catch (e) {}
   if (o.kind === 'late') { [low(o.email)].concat(adm).forEach(e => { if (e) out.add(e); }); return Array.from(out); } if (o.kind === 'back') return adm;
   if (o.kind === 'hold') return adm;
+  if (/^prog(?:verify|test|other)$/.test(o.kind)) return adm;   /* patch TPAJOBS: the address, a test, papers: the admins */
+  if (o.kind === 'progjob' || o.kind === 'progcancel') { pos.concat(adm, [low(o.email)]).forEach(e => { if (e) out.add(e); }); return Array.from(out); }
   if (o.kind === 'claim' && o.given) { let sr = []; try { const PS = require('./positions-store.js'); sr = arr(PS.holders(['senior_insurance_pm'], await PS.load(), P)).map(x => low(x.email)); } catch (e) {} const had = o.alerts && o.alerts.pushed > 0 ? arr(o.alerts.to).map(low) : []; return Array.from(new Set([low(o.given.email)].concat(sr.concat(adm).filter(e => had.indexOf(e) < 0)).filter(Boolean))); }   /* patch CLAIMSTRAIGHT: the insurance PM who got it, the Senior Insurance PM, the Admins */
   if (o.kind === 'claim' || o.kind === 'unsure') { const had = o.alerts && o.alerts.pushed > 0 ? arr(o.alerts.to).map(low) : []; pos.forEach(e => out.add(e)); adm.forEach(e => { if (had.indexOf(e) < 0) out.add(e); }); return Array.from(out); }
   if (o.kind === 'reply' && o.claim) { const p = arr(o.projects).find(x => x && s(x.id) === s(o.claim.projectId)) || {}, nm = low(p.pm || p.projectManager);
@@ -219,9 +223,16 @@ async function people(o){
 async function notice(o){
   try {
     const x = o.item || {}, job = s(o.claim && (o.claim.title || o.claim.insured)), to = await people(o); if (!to.length) return { skipped: 'nobody' };
-    const group = o.kind === 'reply' ? 'c-' + s(o.claim && o.claim.id) : o.kind === 'claim' || o.kind === 'unsure' ? 'n-' + s(x.id) : /^(again|late|back)$/.test(o.kind) ? o.kind[0] + '-' + s(o.lead) : o.kind + '-' + s(x.sender && x.sender.kind);
+    const group = /^prog/.test(o.kind) ? 'p-' + s(x.id) : o.kind === 'reply' ? 'c-' + s(o.claim && o.claim.id) : o.kind === 'claim' || o.kind === 'unsure' ? 'n-' + s(x.id) : /^(again|late|back)$/.test(o.kind) ? o.kind[0] + '-' + s(o.lead) : o.kind + '-' + s(x.sender && x.sender.kind);
     const n = await MG.D.hit('cmn:' + group, o.kind === 'hold' ? 3600 : 600); if (o.kind === 'hold' && n > 1) return { skipped: 'told this hour' };
-    const what = s(x.sender && x.sender.kind), one = o.kind === 'hold' ? ['Claims mail is on hold', 'Too many e-mails came at once. All are kept in the Insurance tab. An admin can resume it in Security.']
+    const PG = x.prog || {}, pn = s(PG.name) || 'The program';   /* patch TPAJOBS */
+    const what = s(x.sender && x.sender.kind), one = o.kind === 'progjob' && PG.kind === 'ask' ? [pn + ' wrote about a claim we do not have', 'Look at it: it may be a new job.'] : o.kind === 'progjob' ? ['New program job: open it', pn + ' says there is a new job, but not which one. Open it there and make the claim.']
+      : o.kind === 'progcancel' ? ['The program took a job back' + (job ? ': ' + job : ''), pn + ' says it is ' + (PG.gone === 'reassigned' ? 'reassigned to somebody else' : 'cancelled') + '. Nothing is deleted. Call them before more work is done.']
+      : o.kind === 'progverify' ? ['Confirm the claims@ address', pn + ' sent the mail for it. Open it on the computer and press the link or copy the code.']
+      : o.kind === 'progtest' ? ['The test from ' + pn + ' arrived', 'Its notices reach the CRM.']
+      : o.kind === 'progother' ? ['Mail from ' + pn, 'Not a job. It is in the claims mail.']
+      : o.kind === 'claim' && PG.kind === 'job' ? ['New ' + (s(PG.program) || pn) + ' job' + (s(o.name) ? ': ' + s(o.name) : ''), (!o.given ? 'It waits in Leads.' : o.given.picks ? 'The Senior Insurance PM picks who takes it.' : 'It was given to the insurance PM.') + (o.nophone ? ' No phone number in the notice: open it in ' + pn + '.' : '') + (arr(PG.more).length ? ' The mail names ' + PG.more.length + ' more job' + (PG.more.length > 1 ? 's' : '') + ': make a claim for ' + (PG.more.length > 1 ? 'each' : 'it') + ' too.' : '')]
+      : o.kind === 'hold' ? ['Claims mail is on hold', 'Too many e-mails came at once. All are kept in the Insurance tab. An admin can resume it in Security.']
       : o.kind === 'claim' ? ['New claim' + (s(o.name) ? ': ' + s(o.name) : ''), 'It came by e-mail to claims@' + (!o.given ? ' and waits in Leads.' : o.given.picks ? '. The Senior Insurance PM picks who takes it.' : '. It was given to the insurance PM.')]
       : o.kind === 'late' ? ['Nobody has opened this new claim yet' + (s(o.name) ? ': ' + s(o.name) : ''), 'It has been waiting for ' + Math.round(+o.min || 15) + ' minutes. Please call the customer.'] : o.kind === 'back' ? ['A new claim was given back' + (s(o.name) ? ': ' + s(o.name) : ''), 'It needs a new project manager. Open it to give it to somebody.']
       : o.kind === 'unsure' ? ['Possible new claim', 'The job list was not whole, so no lead was made by itself. Check if we have this job.']
@@ -229,7 +240,7 @@ async function notice(o){
       : o.kind === 'reply' ? [(o.adjuster ? 'The adjuster wrote' : 'New mail on the claim') + (job ? ': ' + job : ''), 'It is on the claim.']
       : what === 'new' ? ['Claims mail from a new sender', 'Look at it and let the sender in.'] : what === 'unconfirmed' ? ['Claims mail, sender not confirmed' + (job ? ': ' + job : ''), 'Look at it before it goes on the claim.'] : ['Claims mail to match' + (job ? ': ' + job : ''), 'Put it on its claim.'];
     const many = n > 1 && o.kind !== 'hold' ? [o.kind === 'reply' ? n + ' new e-mails on ' + (job || 'this claim') : what === 'new' ? n + ' claims e-mails from new senders' : what === 'unconfirmed' ? n + ' claims e-mails, sender not confirmed' : n + ' claims e-mails to look at', 'All of them are in the list.'] : one;
-    const url = o.kind === 'reply' ? '/?app=claims&claim=' + enc(s(o.claim && o.claim.id)) + '&mail=' + enc(x.id) : /^(claim|again|late|back)$/.test(o.kind) && s(o.lead) ? '/#leads&lead=' + enc(o.lead) : '/?app=claims&mail=' + enc(s(x.id)), tag = ('gc-cm-' + group).slice(0, 60);
+    const url = o.kind === 'reply' || (o.kind === 'progcancel' && o.claim) ? '/?app=claims&claim=' + enc(s(o.claim && o.claim.id)) + '&mail=' + enc(x.id) : /^(claim|again|late|back)$/.test(o.kind) && s(o.lead) ? '/#leads&lead=' + enc(o.lead) : '/?app=claims&mail=' + enc(s(x.id)), tag = ('gc-cm-' + group).slice(0, 60);
     if (urgent(o)) return await D.push(to, { title: '🚨 ' + one[0], body: one[1], url, tag }, { emergency: true });
     let sp = { quiet: [], go: to }; try { sp = await require('./staffquiet.js').split(to); } catch (e) {}
     const out = {}; if (sp.quiet.length) out.night = await D.push(sp.quiet, { title: one[0], body: one[1], url, tag }, {});   /* each is one line of the morning notice */
@@ -253,8 +264,9 @@ async function leadMark(id, op, who){
 const TOUCH = ['contactedAt', 'lastContact', 'lastContacted', 'lastContactAt', 'firstContactAt'];
 async function late(){
   const now = D.now(), old = x => x && x.status === 'lead' && x.lead && x.lead.made && x.lead.assignedTo && x.lead.assignedTo.now && !x.lead.openedAt && !x.lead.back && !x.lead.lateAt && now - Date.parse(x.at) >= LATE_MS && now - Date.parse(x.at) < 864e5;
-  const l = arr((await readKv('gc_kv', K_LIST)).v).filter(old); if (!l.length) return 0; const leads = await require('./kvpieces.js').list('leads'), box = arr((await readKv('gc_lead_inbox_kv', 'gc_lead_inbox').catch(() => readKv('gc_kv', 'gc_lead_inbox'))).v); let n = 0;
+  const l = arr((await readKv('gc_kv', K_LIST)).v).filter(old); if (!l.length) return 0; const taken = arr((await readKv('gc_kv', 'gc_claims').catch(() => ({}))).v).filter(c => c && c.deleted !== true && s(((c.progNotice || {}).status || {}).k)); const leads = await require('./kvpieces.js').list('leads'), box = arr((await readKv('gc_lead_inbox_kv', 'gc_lead_inbox').catch(() => readKv('gc_kv', 'gc_lead_inbox'))).v); let n = 0;
   for (const x of l) {
+    if (taken.some(k => s(k.id) === s((x.match || {}).claimId))) continue;   /* the program took the job back: nobody calls that customer */
     const id = s(x.lead.id), c = leads.find(y => y && (s(y.inboxId) === id || s(y.id) === id)) || {}, i = box.find(y => y && s(y.id) === id) || {}, to = low(x.lead.assignedTo.email), em = urgent({ kind: 'late', item: x });
     const moved = [c.pmEmail, i.pmEmail].map(low).some(e => e && e !== to), done = [c, i].some(y => TOUCH.some(k => s(y[k])) || y.deleted || /^(dismissed|merged|closed|lost|won|converted|archived)$/i.test(s(y.status)));
     if (!done && !moved && !em) { let q = { quiet: [] }; try { q = await require('./staffquiet.js').split([to]); } catch (e) {} if (q.quiet.length) continue; const t = new Date(now).toLocaleTimeString('en-GB', { timeZone: 'America/Chicago', hour: '2-digit', minute: '2-digit' }); if (t >= '07:00' && t < '07:15') continue; }
@@ -270,7 +282,7 @@ async function sweep(o){
   const settled = rows.filter(r => r.item && now - Date.parse(r.merged || r.at) > SETTLE_MS);
   if (rows.some(r => r.item)) { const T0 = await readKv('gc_kv', K_LIST).catch(() => null); const have = {}; if (T0) arr(T0.v).forEach(x => { if (x) have[x.id] = 1; });
     if (T0) { const miss = rows.filter(r => r.item && !have[r.item.id]); if (miss.length) { const m = await merge(miss.map(r => r.item)); if (m.ok) { out.healed += miss.length; for (const r of miss) await setRow(r.key, { merged: iso() }); } }
-      for (const r of settled) { if (!have[r.item.id]) continue; if (r.item.status === 'matched' && o && o.refile) { const f = await o.refile(r.item).catch(() => ({ ok: false })); if (!f.ok && f.why === 'busy') continue; if (!f.ok && f.estimate && (r.estTries || 0) < 12) { await setRow(r.key, v => ({ estTries: (v.estTries || 0) + 1 })); continue; } } await close(r.key, r.st, r.what, { itemId: r.item.id, claimId: s(r.claimId) }); out.closed++; } } }
+      for (const r of settled) { if (!have[r.item.id]) continue; if (require('./claimfile.js').goes(r.item) && o && o.refile) { const f = await o.refile(r.item).catch(() => ({ ok: false })); if (!f.ok && f.why === 'busy') continue; if (!f.ok && f.estimate && (r.estTries || 0) < 12) { await setRow(r.key, v => ({ estTries: (v.estTries || 0) + 1 })); continue; } } await close(r.key, r.st, r.what, { itemId: r.item.id, claimId: s(r.claimId) }); out.closed++; } } }
   for (const r of rows.filter(r => !r.item)) {
     if (r.lock && now - Date.parse(r.lock.at) < LOCK_MS) continue; if (!r.lock && now - Date.parse(r.at) < 90e3 && !(r.tries > 0)) continue;   /* it is being read right now */
     if ((r.tries || 0) >= MAX_TRIES) { const it = bare(r, 'to-match', 'This e-mail came in, but its text could not be read. Open it in the claims@ group in Gmail.');
