@@ -72935,8 +72935,8 @@ console.log('[GC] Register writes land once per burst; reads see the newest valu
     try{
       var alerts = (window._gcFieldAlerts && window._gcFieldAlerts()) || [];
       alerts.forEach(function(a,i){
-        tasks.push({ id:'alert_'+(a.label||String(i)), cat:'Approvals',   /* patch APPRSYNC: the same key on every device */ label:a.label, sub:'Needs review/approval', color:a.color||'#f59e0b',
-          action:function(){ if(a.act==='approvals'&&window._gcOpenSubApprovals) window._gcOpenSubApprovals(); else if(a.act==='expenses'&&window.gcExpCenter) gcExpCenter.open(); else if(a.act==='jobmsg'&&window._gcApprJobMsg) window._gcApprJobMsg(); else if(a.act==='payroll'&&window._gcApprPayroll) window._gcApprPayroll(); } });   /* patch APPRPHONE: these did nothing - the card never left */
+        tasks.push({ id:'alert_'+(a.label||String(i)), cat:'Approvals',   /* patch APPRSYNC: the same key on every device */ label:a.label, sub:a.sub||'Needs review/approval', color:a.color||'#f59e0b',
+          action:function(){ if(a.act==='mktmeet'&&a.run) a.run(); /* patch MKTMEET */ else if(a.act==='approvals'&&window._gcOpenSubApprovals) window._gcOpenSubApprovals(); else if(a.act==='expenses'&&window.gcExpCenter) gcExpCenter.open(); else if(a.act==='jobmsg'&&window._gcApprJobMsg) window._gcApprJobMsg(); else if(a.act==='payroll'&&window._gcApprPayroll) window._gcApprPayroll(); } });   /* patch APPRPHONE: these did nothing - the card never left */
       });
     }catch(e){}
     // ---- 2) COLLECTIONS — overdue client invoices to send reminders ----
@@ -252366,7 +252366,7 @@ function items0(sc, from, to){
     });
   });
   try { if (W._gcBidDates) W._gcBidDates.list({ name: sc.name, all: !!sc.all, from: from, to: to }).forEach(function(x){ var k = s(x.pid) + '|' + x.date + '|' + low(x.title); if (seen[k]) return; seen[k] = 1;   /* patch SCHEDFREEZE: my bid dates */
-    out.push({ id: x.id, d: x.date, t: x.time24, title: x.title, type: x.bidKind === 'prebid' ? 'meeting' : 'reminder', pid: x.pid, job: '', who: x.address, personal: false, leadId: x.leadId }); }); } catch (e) {}
+    out.push({ id: x.id, d: x.date, t: x.time24, title: x.title, type: x.bidKind === 'prebid' || x.mkm /* patch MKTMEET */ ? 'meeting' : 'reminder', pid: x.pid, job: '', who: x.address, personal: false, leadId: x.leadId }); }); } catch (e) {}
   return out.sort(function(a, b){ return a.d < b.d ? -1 : a.d > b.d ? 1 : (a.t || '99') < (b.t || '99') ? -1 : (a.t || '99') > (b.t || '99') ? 1 : 0; });
 }
 var ICON = { inspection: '🔎', appointment: '🤝', meeting: '👥', milestone: '🏁', sub_work: '🔧', work: '🔨', reminder: '⏰', delivery: '🚚' };
@@ -252381,7 +252381,7 @@ function model(sc){
 function sub(x){ var j = x.job && low(x.title).indexOf(low(x.job)) < 0 ? x.job : ''; return [j, x.who].filter(Boolean).join(' · '); }
 function rowHtml(x){
   var tm = time12(x.t);
-  return '<button type="button" class="gc-ds-row" data-gc-ds-pid="' + esc(x.pid) + '" title="' + esc(x.pid ? 'Open the job' : 'Open the schedule') + '">'
+  return '<button type="button" class="gc-ds-row"' + (/^MKTMEET_/.test(x.id) ? ' data-gc-mkm="' + esc(x.id) + '"' : '') /* patch MKTMEET */ + ' data-gc-ds-pid="' + esc(x.pid) + '" title="' + esc(x.pid ? 'Open the job' : 'Open the schedule') + '">'
     + '<span class="tm">' + esc(tm) + '</span><span class="ic" aria-hidden="true">' + icon(x) + '</span>'
     + '<span class="tt"><b>' + esc(x.title) + '</b>' + (sub(x) ? '<small>' + esc(sub(x)) + '</small>' : '') + '</span>'
     + (x.pid ? '<span class="go" aria-hidden="true">›</span>' : '') + '</button>';
@@ -252413,7 +252413,7 @@ function deskHtml(){
   return L.map(function(x){
     var dh = x.d !== last ? (last = x.d, '<div class="gc-ra-empty" style="padding:8px 4px 2px;font-weight:800;color:#374151">' + esc(dayLabel(x.d, M.t)) + '</div>') : '';
     var t = (time12(x.t) ? esc(time12(x.t)) + ' · ' : '') + esc(sub(x));
-    return dh + '<div class="gc-ra-item"><div class="t">' + icon(x) + ' ' + (x.pid ? '<button type="button" class="gc-ra-jn" data-ra-a="openjob" data-pid="' + esc(x.pid) + '">' + esc(x.title) + '</button>' : '<b>' + esc(x.title) + '</b>') + (t ? '<small>' + t + '</small>' : '') + '</div></div>';
+    return dh + '<div class="gc-ra-item"><div class="t">' + icon(x) + ' ' + (x.pid ? '<button type="button" class="gc-ra-jn" data-ra-a="openjob" data-pid="' + esc(x.pid) + '">' + esc(x.title) + '</button>' : /^MKTMEET_/.test(x.id) ? '<button type="button" class="gc-ra-jn" data-gc-mkm="' + esc(x.id) + '">' + esc(x.title) + '</button>' /* patch MKTMEET */ : '<b>' + esc(x.title) + '</b>') + (t ? '<small>' + t + '</small>' : '') + '</div></div>';
   }).join('');
 }
 
@@ -259908,11 +259908,12 @@ VIEWS.mmteam = function(){
   var head = '<div class="gmt-row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">📅 Team schedule</h2><div class="gmt-row" style="gap:6px"><button class="gmt-btn o" data-a="mmt-wk" data-d="-1" aria-label="Earlier">‹</button><b>' + esc(day(ymd(a))) + ' – ' + esc(day(ymd(b))) + '</b><button class="gmt-btn o" data-a="mmt-wk" data-d="1" aria-label="Later">›</button></div></div>';
   if (!ST.team.j) return '<div class="gmt-card">' + head + '<div class="gmt-muted">Loading…</div></div>';
   if (!ST.team.j.ok) return '<div class="gmt-card">' + head + '<div class="gmt-warn">Not loaded: ' + esc(ST.team.j.error || '') + '</div></div>';
-  var items = arr(ST.team.j.items), by = {}; items.forEach(function(r){ (by[r.date] = by[r.date] || []).push(r); });
+  var items = arr(ST.team.j.items), by = {}; try { if (W._gcMktMeet) items = items.concat(W._gcMktMeet.team(ymd(a), ymd(b))).sort(function(p, q){ return s(p.time) < s(q.time) ? -1 : s(p.time) > s(q.time) ? 1 : 0; }); } catch (e) {}   /* patch MKTMEET */
+  items.forEach(function(r){ (by[r.date] = by[r.date] || []).push(r); });
   var days = []; for (var d = new Date(a); d <= b; d.setDate(d.getDate() + 1)) days.push(ymd(d));
   return '<div class="gmt-card">' + head + '<div class="gmt-muted" style="margin:6px 0">The job schedule (crews, subs, PMs). Personal 🔒 items are never shown.</div>' +
     days.map(function(dy){ var l = arr(by[dy]); if (!l.length) return ''; return '<div style="margin:10px 0 4px;font-weight:800">' + esc(day(dy)) + (dy === ymd(new Date()) ? ' · today' : '') + '</div>' +
-      l.map(function(r){ return '<div style="border:1px solid #e2e8f0;border-radius:10px;padding:8px;margin:4px 0;background:' + (r.tentative ? '#fffbeb' : '#fff') + '"><b>' + esc(r.title || 'Work') + '</b>' + (r.time ? ' · ' + esc(hm(r.time) + (r.endTime ? '–' + hm(r.endTime) : '')) : '') +
+      l.map(function(r){ return '<div' + (r.mkm ? ' role="button" tabindex="0" data-gc-mkm="' + esc(r.mkm) + '"' : '') /* patch MKTMEET */ + ' style="border:1px solid #e2e8f0;border-radius:10px;padding:8px;margin:4px 0;' + (r.mkm ? 'cursor:pointer;border-left:4px solid #be185d;' : '') + 'background:' + (r.tentative ? '#fffbeb' : '#fff') + '"><b>' + esc(r.title || 'Work') + '</b>' + (r.time ? ' · ' + esc(hm(r.time) + (r.endTime ? '–' + hm(r.endTime) : '')) : '') +
         '<div style="font-size:13px">' + esc([r.po ? r.po + ' ' + r.job : r.job, r.assignee, r.vendor].filter(Boolean).join(' · ')) + '</div>' + (r.address ? '<div class="gmt-muted" style="font-size:12.5px">📍 ' + esc(r.address) + '</div>' : '') + (r.tentative ? '<div class="gmt-muted" style="font-size:12px">tentative</div>' : '') + '</div>'; }).join(''); }).join('') +
     (items.length ? '' : '<div class="gmt-muted">Nothing on the job schedule these two weeks.</div>') + '</div>';
 };
@@ -277516,7 +277517,7 @@ function mySheet(){
     var J = jobsOn(u, d), o = isOff(u.email, d), tag = o.off ? ' <span class="gc-to-chip ' + (o.kind === 'Sick' ? 'sick' : o.kind === 'Unavailable' ? 'unav' : 'off') + '">' + (o.kind === 'Sick' ? '🤒 ' : o.kind === 'Unavailable' ? '' : '🏖 ') + esc(o.kind) + '</span>' : o.pending ? ' <span class="gc-to-chip pending">⏳ Off asked</span>' : '';
     if (dow(d) === 0 && !J.length && !tag) return;
     h += '<div class="gc-to-day"><h4>' + esc(d === t ? 'Today · ' + short(d) : d === addDays(t, 1) ? 'Tomorrow · ' + short(d) : short(d)) + tag + '</h4>' +
-      (J.length ? J.map(function(j){ return '<div class="j">' + (j.time ? '<b>' + esc(j.time) + '</b> ' : '') + esc(j.job ? j.job + (j.title && j.title !== 'Work' ? ' — ' + j.title : '') : j.title) + '</div>'; }).join('') : '<div class="none">Nothing scheduled</div>') + '</div>';
+      (J.length ? J.map(function(j){ return '<div class="j"' + (/^MKTMEET_/.test(j.id) ? ' role="button" tabindex="0" data-gc-mkm="' + esc(j.id) + '" style="cursor:pointer;text-decoration:underline;padding:8px 0"' : '') /* patch MKTMEET: a tap opens it */ + '>' + (j.time ? '<b>' + esc(j.time) + '</b> ' : '') + esc(j.job ? j.job + (j.title && j.title !== 'Work' ? ' — ' + j.title : '') : j.title) + '</div>'; }).join('') : '<div class="none">Nothing scheduled</div>') + '</div>';
   });
   var mine = recsOf(u.email).filter(function(r){ return r.kind !== 'avail' && (s(r.to || r.from) >= addDays(t, -30)); }).sort(function(a, b){ return s(b.at) < s(a.at) ? -1 : 1; }).slice(0, 25);
   var av = recsOf(u.email).filter(function(r){ return r.kind === 'avail'; });
@@ -366022,5 +366023,369 @@ css();
 W._gcLeadBtn = { send: send, cell: cell, rowLine: rowLine, group: group, anchorOf: anchorOf, openSend: openSend, openFor: openFor, may: may, whoOf: whoOf, close: close, fit: fit, on: on, toggle: toggle, riskBtn: riskBtn, strip: strip, menu: function(){ return M && M.el; }, draw: draw };
 try { if (hub().redraw) hub().redraw(); } catch (e) {}
 })();
-</script><!-- /BESTTIME -->
+</script>
+<script id="gc-patch-mktmeet">
+/* netlify/functions/_lib/mktmeet-core.js — patch MKTMEET: when the marketing meeting is (one rule for the server and the CRM page:
+   tools/patch_MKTMEET.py puts this file into index.html word for word).
+   Owner 12/28: on the 1st and the 15th of every month; on a weekend or a holiday it is the next work day; January 1, 2027 is left out
+   (that meeting was held on December 28, 2026). Nothing is saved for a meeting: every date is worked out from the rule. Only what an Admin
+   changed is kept: the general time (from a day on), a holiday the company works, one meeting moved or cancelled.
+   A meeting's key is its normal day ('2027-02-15'), so it stays the same meeting wherever it is moved. All dates are plain days, all
+   times are Central. */
+(function(root){
+'use strict';
+var FIRST = '2027-01-15', HELD = '2026-12-28', LAST_YEAR = 2100, TITLE = 'Marketing meeting', PRE = 'MKTMEET_';
+var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+var HOL = function(){ return {}; }, HC = {};
+function s(v){ return v == null ? '' : String(v).trim(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function p2(n){ return (n < 10 ? '0' : '') + n; }
+function isYmd(d){ var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s(d)); if (!m) return false; var x = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); return x.getUTCMonth() === +m[2] - 1 && x.getUTCDate() === +m[3]; }
+function isTime(t){ return /^([01]\d|2[0-3]):[0-5]\d$/.test(s(t)); }
+function utc(d){ return Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)); }
+function addDays(d, n){ return new Date(utc(d) + n * 864e5).toISOString().slice(0, 10); }
+function dow(d){ return new Date(utc(d)).getUTCDay(); }
+/* the CRM's own holiday list (the tax calendar: U.S. federal, observed days). The D.C. day is only a tax day. */
+function use(fn){ HOL = fn; HC = {}; }
+function nice(n){ return /Washington/.test(n) ? 'Presidents’ Day' : n; }
+function slug(n){ return n.toLowerCase().replace(/[’'.]/g, '').replace(/[^a-z]+/g, '-').replace(/^-|-$/g, ''); }
+function hol(y){
+  if (HC[y]) return HC[y];
+  var h = HOL(y) || {}, o = {}; Object.keys(h).forEach(function(d){ if (!/emancipation/i.test(h[d])) o[d] = nice(h[d]); });
+  return HC[y] = o;
+}
+function holiday(d){ return hol(+d.slice(0, 4))[d] || ''; }
+function holidayList(y){ var h = hol(y), seen = {}; return Object.keys(h).sort().filter(function(d){ if (seen[h[d]]) return false; seen[h[d]] = 1; return true; }).map(function(d){ return { id: slug(h[d]), name: h[d], date: d }; }); }
+
+/* what an Admin changed, in a clean shape */
+function norm(v){
+  v = v && typeof v === 'object' ? v : {};
+  var rules = arr(v.rules).filter(function(r){ return r && isTime(r.time); }).map(function(r){ var m = Math.round(+r.mins); return { from: isYmd(r.from) ? r.from : '', time: r.time, mins: m >= 15 && m <= 480 ? m : 60, work: arr(r.work).map(s).filter(Boolean) }; });
+  if (!rules.length || rules.every(function(r){ return r.from; })) rules.unshift({ from: '', time: '09:00', mins: 60, work: [] });
+  rules.sort(function(a, b){ return a.from < b.from ? -1 : a.from > b.from ? 1 : 0; });
+  var moves = {}, m = v.moves && typeof v.moves === 'object' ? v.moves : {};
+  Object.keys(m).forEach(function(k){ var x = m[k]; if (!isKey(k) || !x) return; if (x.cancelled === true) moves[k] = { cancelled: true }; else if (isYmd(x.date) && isTime(x.time)) moves[k] = { date: x.date, time: x.time, mins: +x.mins >= 15 && +x.mins <= 480 ? Math.round(+x.mins) : 60 }; });
+  return { rules: rules, moves: moves, people: arr(v.people).map(function(e){ return s(e).toLowerCase(); }).filter(Boolean) };
+}
+function isKey(k){ return isYmd(k) && /-(01|15)$/.test(k) && k >= FIRST && +k.slice(0, 4) <= LAST_YEAR; }
+function shift(key, work){
+  var d = key, n = 0, why = [];
+  while (n++ < 12) { var w = dow(d), h = holiday(d); if (w === 0 || w === 6) { if (!why.length) why.push(DAYS[w]); } else if (h && work.indexOf(slug(h)) < 0) why.push(h); else break; d = addDays(d, 1); }
+  return { date: d, why: why };
+}
+/* one meeting. A new general time counts from its day on: meetings before that day keep the time they had. */
+function item(cfg, key){
+  if (!isKey(key)) return null;
+  var c = cfg && cfg.__n ? cfg : clean(cfg), i, r, x;
+  for (i = c.rules.length - 1; i >= 0; i--) { r = c.rules[i]; x = shift(key, r.work); if (!r.from || x.date >= r.from) break; }
+  var o = { id: PRE + key, key: key, date: x.date, time: r.time, mins: r.mins, why: '', moved: false, cancelled: false }, mv = c.moves[key];
+  if (x.date !== key) o.why = MONTHS[+key.slice(5, 7) - 1] + ' ' + (+key.slice(8)) + ' is ' + (x.why[0].slice(-3) === 'day' && DAYS.indexOf(x.why[0]) >= 0 ? 'a ' : '') + x.why[0] + (x.why[1] ? ' and ' + DAYS[dow(addDays(x.date, -1))] + ' is ' + x.why[1] : '') + ', so it is the next work day.';
+  if (mv && mv.cancelled) o.cancelled = true;
+  else if (mv) { o.why = 'Moved by an Admin from ' + long(o.date) + ' at ' + clock(o.time) + '.'; o.date = mv.date; o.time = mv.time; o.mins = mv.mins; o.moved = true; }
+  return o;
+}
+function clean(cfg){ var c = norm(cfg); c.__n = true; return c; }
+/* every meeting from one day to another, in order; all = also the cancelled ones */
+function list(cfg, from, to, all){
+  var c = clean(cfg), keys = {}, out = [];
+  if (!isYmd(from) || !isYmd(to) || to < FIRST && !Object.keys(c.moves).length) return out;
+  var y = Math.max(2027, +from.slice(0, 4)), m = y > +from.slice(0, 4) ? 1 : +from.slice(5, 7) - 1; if (m < 1) { m = 12; y--; }
+  for (; y <= LAST_YEAR; m++) { if (m > 12) { m = 1; y++; } var a = y + '-' + p2(m) + '-01'; if (a > to) break; keys[a] = 1; keys[a.slice(0, 8) + '15'] = 1; }
+  Object.keys(c.moves).forEach(function(k){ keys[k] = 1; });
+  Object.keys(keys).forEach(function(k){ var x = item(c, k); if (x && x.date >= from && x.date <= to && (all || !x.cancelled)) out.push(x); });
+  return out.sort(function(a, b){ return a.date + a.time < b.date + b.time ? -1 : a.date + a.time > b.date + b.time ? 1 : 0; });
+}
+/* Central time */
+var FMT = null;
+function central(ms){
+  if (!FMT) FMT = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  var o = {}; FMT.formatToParts(new Date(ms)).forEach(function(p){ o[p.type] = p.value; });
+  return { ymd: o.year + '-' + o.month + '-' + o.day, hm: o.hour + ':' + o.minute };
+}
+function msOf(d, t){ var want = d + ' ' + t, b = utc(d) + (+t.slice(0, 2) * 60 + +t.slice(3)) * 6e4, h; for (h = 5; h <= 6; h++) { var c = central(b + h * 36e5); if (c.ymd + ' ' + c.hm === want) return b + h * 36e5; } return b + 6 * 36e5; }
+function startMs(x){ return msOf(x.date, x.time); }
+/* the meeting before this one that was held (the first one: the meeting of December 28) */
+function before(cfg, x){ var l = list(cfg, '2027-01-01', x.date).filter(function(y){ return y.key !== x.key && y.date + y.time < x.date + x.time; }); return l.length ? l[l.length - 1] : { id: '', key: '', date: HELD, time: '13:00', mins: 60 }; }
+function next(cfg, ms){ var t = central(ms).ymd; return list(cfg, t, addDays(t, 200)).filter(function(x){ return startMs(x) + x.mins * 6e4 > ms; })[0] || null; }
+/* words */
+function clock(t){ var h = +t.slice(0, 2); return (h % 12 || 12) + ':' + t.slice(3) + ' ' + (h < 12 ? 'AM' : 'PM'); }
+function endTime(x){ var m = Math.min(1439, +x.time.slice(0, 2) * 60 + +x.time.slice(3) + x.mins); return p2(Math.floor(m / 60)) + ':' + p2(m % 60); }
+function long(d, yr){ return DAYS[dow(d)] + ', ' + MONTHS[+d.slice(5, 7) - 1] + ' ' + (+d.slice(8)) + (yr ? ', ' + d.slice(0, 4) : ''); }
+
+/* who: by role only. 'admin' and 'mkt' always have it, 'ok' can be ticked by an Admin, '' never (field, PMs, estimators, sales, outside people) */
+function gone(u){ return !u || u.active === false || s(u.active).toLowerCase() === 'false' || !!(u.departed || u.terminated || u.offboarded || u.deactivated || u.deleted || u.archived || u.tombstoned || u.disabled === true) || /^(inactive|deactivated|disabled|offboarded|terminated)$/i.test(s(u.status)); }
+function seat(role){
+  var r = s(role).toLowerCase(); if (!r) return '';
+  if (/^(admin|administrator|owner)(\b|$)/.test(r)) return /assist|coordinat|secretar|clerk|\brep\b/.test(r) ? 'ok' : 'admin';   /* an "Admin Assistant" is the office, not an Admin */
+  if (r === 'marketing manager') return 'mkt';
+  return /paint|roofer|plumb|electric|hvac|drywall|framer|apprentice|worker|mechanic|super|foreman|field|crew|labor|tech|driver|clean|project|\ba?pm\b|assistant|estimat|sub|customer|vendor|supplier|sales|canvass|carpent|helper|install|mitig|insur|adjust/.test(r) ? '' : 'ok';
+}
+function isIn(cfg, u, role){ if (gone(u)) return false; var k = seat(role === undefined ? u.role : role); return k === 'admin' || k === 'mkt' || k === 'ok' && norm(cfg).people.indexOf(s(u.email).toLowerCase()) >= 0; }
+
+var API = { FIRST: FIRST, HELD: HELD, TITLE: TITLE, PRE: PRE, use: use, norm: norm, isKey: isKey, isYmd: isYmd, isTime: isTime, addDays: addDays, dow: dow, holiday: holiday, holidayList: holidayList, item: item, list: list, central: central, msOf: msOf, startMs: startMs,
+  before: before, next: next, clock: clock, endTime: endTime, long: long, seat: seat, gone: gone, isIn: isIn, MONTHS: MONTHS };
+if (typeof module === 'object' && module.exports) module.exports = API; else root._gcMktMeetCore = API;
+})(typeof window !== 'undefined' ? window : this);
+</script>
+<script id="gc-patch-mktmeet-ui">
+/* __GC_PATCH_MKTMEET__ — 📣 THE MARKETING MEETING: 1st and 15th of every month, a weekend or a holiday = the next work day (owner 12/28).
+   The rows are worked out from the rule (window._gcMktMeetCore) and never saved in the schedule, so nobody can have one twice. What an Admin
+   changed (time, a moved or cancelled one, who else, a holiday the company works) and the notes are kept by netlify/functions/soc.js op
+   "mktmeet". Who: the Marketing Manager (both kinds of sign-in) and Admins; others only when an Admin ticked them. By role, never by name.
+   No timer that calls the cloud: read once when the app is opened, again when a person is using it and it is older than 15 minutes.
+   Console: _gcMktMeet.state() · _gcMktMeet.open('MKTMEET_2027-01-15') */
+(function(W, D){
+'use strict';
+if (W.__GC_PATCH_MKTMEET__) return; W.__GC_PATCH_MKTMEET__ = true;
+var K = W._gcMktMeetCore; if (!K || !W._gcTaxCal) return; K.use(W._gcTaxCal.holidays);
+var TITLE = K.TITLE, PRE = K.PRE, COL = '#be185d', BG = '#fdf2f8', LS = 'gc_mktmeet_c', LSN = 'gc_mktmeet_n:', later = W.__GC_NATIVE_SETTIMEOUT__ || W.setTimeout;
+function s(v){ return v == null ? '' : String(v).trim(); }
+function low(v){ return s(v).toLowerCase(); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function esc(t){ return String(t == null ? '' : t).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function warn(e){ try { console.warn('[GC MKTMEET]', e && e.message || e); } catch (x) {} }
+function crm(){ return W._crm || {}; }
+function today(){ return K.central(Date.now()).ymd; }
+
+/* ── who is looking ── */
+function isMM(){ try { return !!(W._gcIsMM && W._gcIsMM()); } catch (e) { return false; } }
+function viewAs(){ try { return !!(W._gcVAS && W._gcVAS.active()); } catch (e) { return false; } }
+function me(){
+  if (isMM()) { var n = ''; try { n = s(W.__GC_AUTH__.email && W.__GC_AUTH__.email()); } catch (e) {} return { seat: 'mkt', email: low(n), name: '' }; }
+  if (viewAs()) { var P = null; try { P = W._gcVAS.person(); } catch (e) {} return { seat: P ? K.seat(P.role) : '', email: low(P && P.email), name: s(P && P.name), vas: true }; }
+  var m = W._gcMeNow; if (!m) return { seat: '', email: '', name: '' };
+  var r = ''; try { r = s(typeof W._gcRoleOf === 'function' ? W._gcRoleOf(m) : m.role); } catch (e) {} 
+  return { seat: K.seat(r || m.role), email: low(m.email), name: s(m.name) };
+}
+var S = { j: null, who: '', at: 0, tryAt: 0, tries: 0, busy: false, ver: 1, act: 0 };
+function sigOf(j){ return j ? JSON.stringify([j.member, j.cfg]) : ''; }
+function load(m){
+  if (S.who === m.email) return; S.who = m.email; S.j = null; S.at = 0; S.tries = 0; S.ver++;
+  try { var c = JSON.parse(localStorage.getItem(LS) || 'null'); if (c && c.me === m.email && c.j) S.j = c.j; } catch (e) {}
+}
+function keep(j){ var was = sigOf(S.j); S.j = j; S.at = Date.now(); S.tries = 0; try { localStorage.setItem(LS, JSON.stringify({ me: S.who, j: j })); } catch (e) {} if (sigOf(j) !== was) { S.ver++; repaint(); } }
+function api(body){
+  return W.fetch('/.netlify/functions/soc', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ op: 'mktmeet' }, body)) })
+    .then(function(r){ return r.json().catch(function(){ return {}; }); }, function(){ return { error: 'No connection right now.' }; });
+}
+/* asked for by what is being drawn; roles that never have the meeting do not ask at all */
+function ask(m){
+  if (!m.seat || m.vas || !m.email || S.busy) return;
+  var now = Date.now(); if (S.at && !(now - S.at > 9e5 && now - S.act < 6e4) || S.tries && now - S.tryAt < (S.tries > 3 ? 9e5 : 6e4)) return;   /* no answer 4 times: again after 15 minutes, never given up */
+  S.busy = true; S.tryAt = now; S.tries++;
+  api({ act: 'get' }).then(function(j){ S.busy = false; if (S.who === m.email && j && j.ok) keep(j); }, function(){ S.busy = false; });
+}
+['pointerdown', 'keydown'].forEach(function(t){ W.addEventListener(t, function(){ S.act = Date.now(); }, { capture: true, passive: true }); });
+function cfg(){ return (S.j && S.j.cfg) || null; }
+function member(){ var m = me(); if (!m.seat) return false; if (m.vas) return m.seat !== 'ok' || arr((cfg() || {}).people).indexOf(m.email) >= 0; load(m); ask(m); return m.seat !== 'ok' || !!(S.j && S.j.member); }
+function admin(){ var m = me(); return m.seat === 'admin' && !m.vas; }
+/* is this person (by the name the schedule uses) in the meeting? */
+function has(name){
+  var m = me(), n = low(name); if (!n) return false; if (m.name && low(m.name) === n) return member();
+  if (isMM()) return true;
+  return arr(crm().users).some(function(u){ return u && low(u.name) === n && K.isIn(cfg(), u, (function(){ try { return typeof W._gcRoleOf === 'function' ? W._gcRoleOf(u) : u.role; } catch (e) { return u.role; } })()); });
+}
+
+/* ── the rows ── */
+var MEM = { k: '', L: [] };
+function all(){ var t = today(), k = S.ver + '|' + t; if (MEM.k !== k) MEM = { k: k, L: K.list(cfg(), K.addDays(t, -400), (+t.slice(0, 4) + 1) + '-12-31') }; return MEM.L; }
+function between(a, b){ return member() ? all().filter(function(x){ return x.date >= a && x.date <= b; }) : []; }
+function byId(id){ return K.item(cfg(), s(id).replace(PRE, '')); }
+function len(m){ return m % 60 ? m < 60 ? m + ' minutes' : (m / 60).toFixed(1).replace('.0', '') + ' hours' : m === 60 ? '1 hour' : m / 60 + ' hours'; }
+function deskRow(x, who){ return { id: x.id, key: '', _gcDerived: true, _gcKind: 'mktmeet', title: TITLE, date: x.date, time: K.clock(x.time), endTime: K.clock(K.endTime(x)), type: 'meeting', scope: 'company', status: 'scheduled', assignee: who || 'Marketing and Admins', by: 'Marketing meetings', vendor: '', pid: '', leadId: '', bidJobId: '', link: '', address: '', notes: x.why, _gcColor: COL, _gcBg: BG }; }
+function listRow(x){ return { id: x.id, virtual: true, mkm: true, bidKind: '', leadId: '', pid: '', title: TITLE, date: x.date, time: K.clock(x.time), time24: x.time, address: '', type: 'meeting', apptKind: '', assignee: '', scope: 'company', source: 'Marketing meetings' }; }
+
+/* the Schedule page: 👤 My Schedule of someone who has it, and once on 👁 Everything */
+function showTab(U, who){ return U === 'all' ? member() : U === 'mine' && member() && has(who); }
+(function hookSched(){
+  var P = W._gcPrebidSched; if (!P || P.__mkm) return; P.__mkm = true;
+  var ver = P.ver, mix = P.mix, extra = P.extra, cell = P.cell, click = P.rowClick, years = P.years;
+  P.ver = function(l){ var v = ver.apply(P, arguments); try { return v + '|m' + (member() ? S.ver + today() : 0); } catch (e) { return v; } };
+  P.mix = function(l, U, who){ var out = mix.apply(P, arguments); try { if (showTab(U, who)) out = arr(out).concat(all().map(function(x){ return deskRow(x, U === 'mine' ? s(who) : ''); })); } catch (e) { warn(e); } return out; };
+  P.extra = function(U, who, l, pidF){ var n = extra.apply(P, arguments); try { var pf = arr(W._gcSchedPersonFilter); if (!pidF && !W._gcSchedJobFilter && (!pf.length || U === 'mine' && pf.indexOf(who) > -1) && showTab(U, who)) n += all().length; } catch (e) {} return n; };
+  P.years = function(){ var y = years.apply(P, arguments); try { if (member()) { var a = +today().slice(0, 4); [Math.max(2027, a), a + 1].forEach(function(n){ if (y.indexOf(n) < 0) y.push(n); }); } } catch (e) {} return y; };
+  P.cell = function(e, r){
+    if (!r || r._gcKind !== 'mktmeet') return cell.apply(P, arguments);
+    return e.jsxs('span', { 'data-gc-mkm': r.id, style: { cursor: 'pointer' }, children: [e.jsx('b', { role: 'link', style: { textDecoration: 'underline', textDecorationStyle: 'dotted' }, children: '📣 ' + r.title }, 't'), r.notes ? e.jsx('span', { style: { display: 'block', fontSize: 11, color: '#6b7280', marginTop: 2 }, children: r.notes }, 'w') : null] });
+  };
+  P.rowClick = function(r){ if (!r || r._gcKind !== 'mktmeet') return click.apply(P, arguments); return function(ev){ try { if (ev.target.closest('button,a,input,select,[data-gc-mkm]')) return; } catch (e) {} open(r.id); }; };
+})();
+/* the phone's My schedule and Home, the Dashboard card, the Desk: they all read this one list */
+(function hookList(){
+  var B = W._gcBidDates; if (!B || B.__mkm) return; B.__mkm = true; var f = B.list;
+  B.list = function(o){ var out = f.apply(B, arguments); try { o = o || {}; if (o.all ? member() : member() && has(o.name)) out = arr(out).concat(between(s(o.from) || '0000', s(o.to) || '9999').map(listRow)); } catch (e) { warn(e); } return out; };
+})();
+/* the bell: the one app notice the budget meeting also has; one line per meeting, from the day before until it starts, 7 AM to 6 PM */
+function notice(){ if (!member()) return null; var now = Date.now(), t = K.central(now), x = K.next(cfg(), now); if (!x || t.hm < '07:00' || t.hm >= '18:00' || K.startMs(x) <= now || t.ymd < K.addDays(x.date, -1)) return null; return { n: 1, label: '📣 Marketing meeting: ' + nice(x.date) + ' at ' + K.clock(x.time), sub: 'On your schedule', act: 'mktmeet', id: x.id, color: COL, run: function(){ open(x.id); } }; }
+(function hookBell(){ var o = W._gcFieldAlerts; if (typeof o !== 'function' || o.__mkm) return; var w = function(){ var a = []; try { a = o.apply(this, arguments) || []; } catch (e) { a = []; } try { var n = notice(); if (n) a.push(n); } catch (e) { warn(e); } return a; }; Object.keys(o).forEach(function(k){ w[k] = o[k]; }); w.__mkm = true; W._gcFieldAlerts = w; })();
+function nice(d){ return K.long(d).replace(/^(...)[a-z]+, (...)[a-z]*/, '$1, $2'); }
+
+/* Marketing: the next meeting on its first screen, and the switch in Marketing settings */
+var CARD = 'display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;border-left:4px solid ' + COL;
+function homeCard(){ var x = member() && K.next(cfg(), Date.now()); return !x ? '' : '<div class="gmt-card" data-gc-mkm-home style="' + CARD + '"><div><b style="font-size:15px">📣 Next marketing meeting</b><div>' + esc(K.long(x.date) + ' at ' + K.clock(x.time)) + '</div></div><button type="button" class="gmt-btn" data-gc-mkm="' + x.id + '">Open</button></div>'; }
+function setCard(){ if (!admin() || !member()) return ''; var c = K.norm(cfg()), r = c.rules[c.rules.length - 1]; return '<div class="gmt-card" data-gc-mkm-set style="' + CARD + '"><div><b style="font-size:15px">📣 Marketing meetings</b><div>The 1st and 15th at ' + esc(K.clock(r.time)) + ', ' + esc(len(r.mins)) + '. A weekend or a holiday moves it to the next work day.</div></div><button type="button" class="gmt-btn" data-gc-mkm-rule>Change</button></div>'; }
+function hookMkt(n){
+  var X = W._gcMktExt;
+  if (X && X.VIEWS) [['home', homeCard], ['mktsettings', setCard]].forEach(function(p){ var f = X.VIEWS[p[0]]; if (typeof f !== 'function' || f.__mkm) return;
+    var g = function(){ var h = f.apply(this, arguments), c = ''; try { c = p[1](); } catch (e) { warn(e); } if (typeof h !== 'string') return h;
+      h = h.replace(/<!--mkm-->[\s\S]*?<!--\/mkm-->/g, ''); if (!c) return h; c = '<!--mkm-->' + c + '<!--/mkm-->';
+      var i = p[0] === 'home' && W.innerWidth > 799 ? h.indexOf('<!--/mko-->') : -1;   /* on a computer it stays under the accounts and messages panels; on the phone it is the first thing */
+      return i >= 0 ? h.slice(0, i + 11) + c + h.slice(i + 11) : c + h; };
+    Object.keys(f).forEach(function(k){ g[k] = f[k]; }); g.__mkm = true; X.VIEWS[p[0]] = g; });
+  if (n < 8) later(function(){ hookMkt(n + 1); }, 1500);   /* on this page only: other parts of Marketing arrive a little later */
+}
+hookMkt(0);
+
+/* ── draw again what is open ── */
+var RP = 0;
+function repaint(){
+  if (RP) return; RP = later(function(){ RP = 0;
+    try { var X = W._gcMktExt; if (X && X.UI && X.UI.root && X.UI.root.isConnected && !X.UI.editing) X.draw(); } catch (e) {}
+    try { if (W._gcDashSched && D.getElementById('gc-dsched')) W._gcDashSched.apply(); } catch (e) {}
+    try { if (W._gcField && W._gcField.render && D.getElementById('_gcJobPick')) W._gcField.render(); } catch (e) {}
+    try { var a = D.activeElement, typing = a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !a.closest('#gc-mkm'); if (!typing && localStorage.getItem('grayco_view') === 'schedule' && typeof W._gcSetMeUser === 'function') W._gcSetMeUser(function(u){ return u ? Object.assign({}, u) : u; }); } catch (e) {}
+    try { if (UI.id && UI.box) { var y = byId(UI.id); if (y) head(); } } catch (e) {}
+  }, 30);
+}
+
+/* ══════════════ the meeting, opened ══════════════ */
+var UI = { box: null, id: '', d: null, view: 'main', dirty: false, saving: false };
+var CSS = '#gc-mkm{position:fixed;inset:0;z-index:2147482000;background:rgba(17,24,39,.55);display:flex;align-items:flex-start;justify-content:center;padding:28px 12px;overflow:auto;font-family:Inter,-apple-system,Segoe UI,Roboto,sans-serif;color:#111827;-webkit-overflow-scrolling:touch}' +
+  '#gc-mkm .p{background:#fff;border-radius:16px;width:100%;max-width:640px;box-shadow:0 20px 60px rgba(0,0,0,.3);overflow:hidden}' +
+  '#gc-mkm .h{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:18px 20px 14px;border-bottom:1px solid #f3e8ee;border-top:5px solid ' + COL + '}#gc-mkm .h h2{margin:0;font-size:20px;line-height:1.25}#gc-mkm .h .w{font-size:16px;font-weight:600;margin-top:4px}#gc-mkm .h .y{font-size:13.5px;color:#6b7280;margin-top:3px}' +
+  '#gc-mkm .x{flex:none;width:44px;height:44px;border-radius:12px;border:1px solid #e5e7eb;background:#fff;font-size:18px;cursor:pointer;color:#374151}' +
+  '#gc-mkm .b{padding:6px 20px 20px}#gc-mkm h3{font-size:15px;margin:18px 0 6px}#gc-mkm h3 small{font-weight:500;color:#6b7280}' +
+  '#gc-mkm .a{display:flex;gap:12px;align-items:baseline;padding:9px 0;border-bottom:1px solid #f1f5f9}#gc-mkm .a i{font-style:normal;font-weight:800;font-size:18px;min-width:34px;text-align:right;color:' + COL + '}#gc-mkm .a b{font-weight:600}#gc-mkm .a small{display:block;color:#4b5563;font-size:13.5px;margin-top:1px}' +
+  '#gc-mkm .q{background:#f9fafb;border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14.5px}#gc-mkm .q small{display:block;color:#6b7280;margin-bottom:2px}' +
+  '#gc-mkm textarea{width:100%;box-sizing:border-box;min-height:120px;border:1px solid #cbd5e1;border-radius:10px;padding:11px 12px;font:inherit;font-size:16px;resize:vertical;color:#111827;background:#fff}' +
+  '#gc-mkm .g{background:#15803d;color:#fff;border:0;border-radius:10px;min-height:46px;padding:0 20px;font:inherit;font-weight:700;font-size:15px;cursor:pointer}#gc-mkm .o{background:#fff;color:#111827;border:1px solid #cbd5e1;border-radius:10px;min-height:46px;padding:0 16px;font:inherit;font-weight:600;font-size:14.5px;cursor:pointer}#gc-mkm button:disabled{opacity:.55}#gc-mkm button:focus-visible,#gc-mkm input:focus-visible,#gc-mkm select:focus-visible,#gc-mkm textarea:focus-visible{outline:3px solid #f9a8d4;outline-offset:1px}' +
+  '#gc-mkm .r{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}#gc-mkm .m{font-size:14px;color:#374151}#gc-mkm .m.e{color:#b91c1c;font-weight:600}#gc-mkm .m.k{color:#166534;font-weight:600}' +
+  '#gc-mkm label.f{display:block;font-weight:600;font-size:14px;margin-top:12px}#gc-mkm input[type=date],#gc-mkm input[type=time],#gc-mkm select{display:block;margin-top:5px;min-height:46px;border:1px solid #cbd5e1;border-radius:10px;padding:0 12px;font:inherit;font-size:16px;background:#fff;color:#111827;min-width:170px}' +
+  '#gc-mkm .c{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:2px 14px}#gc-mkm .c label{display:flex;gap:10px;align-items:center;min-height:40px;font-size:14.5px;cursor:pointer}#gc-mkm .c input{width:20px;height:20px;accent-color:#15803d;flex:none}' +
+  '#gc-mkm .l{display:flex;gap:10px;align-items:center;justify-content:space-between;border-bottom:1px solid #f1f5f9;padding:6px 0}#gc-mkm .l small{display:block;color:#6b7280}#gc-mkm .l.z b{text-decoration:line-through;color:#6b7280}#gc-mkm .l .o{min-height:40px;padding:0 14px;font-size:13.5px}#gc-mkm .ft{border-top:1px solid #f3e8ee;margin-top:20px;padding-top:12px}' +
+  '@media (max-width:640px){#gc-mkm{padding:0;background:#fff}#gc-mkm .p{border-radius:0;box-shadow:none;min-height:100%;max-width:none}#gc-mkm .h{padding:calc(14px + env(safe-area-inset-top,0px)) 16px 12px;position:sticky;top:0;background:#fff;z-index:1}#gc-mkm .b{padding:4px 16px calc(28px + env(safe-area-inset-bottom,0px))}#gc-mkm .ft .o{flex:1 1 100%}}';
+function q(sel){ return UI.box && UI.box.querySelector(sel); }
+function when(x){ return K.long(x.date, 1) + ' · ' + K.clock(x.time) + ' to ' + K.clock(K.endTime(x)); }
+function headHtml(){
+  if (UI.view !== 'main' && UI.view !== 'move') return '<div class="w">The 1st and 15th of every month</div><div class="y">A weekend or a holiday moves it to the next work day.</div>';
+  var x = byId(UI.id); return '<div class="w" data-mkm-when>' + esc(when(x)) + '</div>' + (x.cancelled ? '<div class="y">This one is cancelled.</div>' : x.why ? '<div class="y">' + esc(x.why) + '</div>' : '');
+}
+function head(){ var h = q('[data-mkm-head]'); if (h) h.innerHTML = headHtml(); }   /* the title and ✕ stay: on the phone the app's own ‹ Back header takes their place */
+function shell(){
+  if (UI.box && UI.box.isConnected) return;
+  if (!D.getElementById('gc-mkm-css')) { var st = D.createElement('style'); st.id = 'gc-mkm-css'; st.textContent = CSS; D.head.appendChild(st); }
+  var b = D.createElement('div'); b.id = 'gc-mkm'; b.setAttribute('role', 'dialog'); b.setAttribute('aria-modal', 'true'); b.setAttribute('aria-label', 'Marketing meeting'); b.innerHTML = '<div class="p"><div class="h"><div><h2>📣 Marketing meeting</h2><div data-mkm-head></div></div><button type="button" class="x" data-m="close" aria-label="Close">✕</button></div><div class="b"></div></div>'; D.body.appendChild(b); UI.box = b;
+  b.addEventListener('click', click); b.addEventListener('input', function(e){ if (e.target.hasAttribute('data-mkm-notes')) { UI.dirty = true; keepDraft(UI.id, e.target.value); var m = q('[data-mkm-msg]'); if (m) m.textContent = ''; } });
+}
+function draft(id){ try { var d = JSON.parse(localStorage.getItem(LSN + S.who + ':' + id) || 'null'); return d && typeof d.t === 'string' ? d.t : null; } catch (e) { return null; } }
+function keepDraft(id, t){ try { if (t == null) localStorage.removeItem(LSN + S.who + ':' + id); else localStorage.setItem(LSN + S.who + ':' + id, JSON.stringify({ t: t })); } catch (e) {} }
+function open(id){
+  var x = byId(id); if (!x || !member()) return false;
+  if (UI.box && UI.box.isConnected && UI.dirty) saveNote(true);
+  UI.id = x.id; UI.d = null; UI.view = 'main'; UI.dirty = false; shell(); main(); var c = q('.x'); if (c) try { c.focus({ preventScroll: true }); } catch (e) {}
+  fetchOne(); return true;
+}
+function fetchOne(){ var id = UI.id; api({ act: 'open', key: id.replace(PRE, '') }).then(function(j){ if (j && j.ok && j.cfg && S.j) keep(Object.assign({}, S.j, { cfg: j.cfg })); if (UI.id !== id || !UI.box) return; UI.d = j && j.ok ? j : { err: (j && j.error) || 'The server did not answer.' }; if (UI.view === 'main') main(); }); }
+function agendaHtml(){
+  var d = UI.d; if (!d) return '<div class="m">Loading…</div>'; if (d.err) return '<div class="m e">' + esc(d.err) + '</div><div class="r"><button type="button" class="o" data-m="again">Try again</button></div>';
+  if (d.later) return '<div class="m">This list fills in by itself after the meeting on ' + esc(K.long(d.later)) + '.</div>';
+  return arr(d.agenda).map(function(a){ return '<div class="a" data-mkm-a="' + esc(a.k) + '"><i>' + esc(a.n) + '</i><div><b>' + esc(a.l) + '</b>' + (a.d ? '<small>' + esc(a.d) + '</small>' : '') + '</div></div>'; }).join('') || '<div class="m">Nothing new in the CRM since then.</div>';
+}
+function noteHtml(n){ return '<div class="q"><small>' + esc(n.by) + '</small>' + esc(n.text) + '</div>'; }
+function main(){
+  var x = byId(UI.id), d = UI.d, ta = q('[data-mkm-notes]'), dr = draft(UI.id), mine = ta && UI.dirty ? ta.value : dr != null ? dr : d && d.mine || '', vas = viewAs(), ok = d && !d.err; if (!x) return close();
+  var foc = ta && D.activeElement === ta ? ta.selectionStart : -1; if (dr != null) UI.dirty = true; head();
+  q('.b').innerHTML = '<h3>What to go over' + (ok && !d.later ? ' <small>since the last meeting, ' + esc(K.long(d.since).replace(/^\w+, /, '')) + '</small>' : '') + '</h3>' + agendaHtml() +
+    (ok && d.last ? '<h3>Notes from the last meeting</h3><div data-mkm-last>' + arr(d.last.notes).map(noteHtml).join('') + '</div>' : '') +
+    '<h3><label for="gc-mkm-n">My notes for this meeting</label></h3><textarea id="gc-mkm-n" data-mkm-notes' + (vas ? ' readonly' : '') + ' placeholder="What we decided, who does what">' + esc(mine) + '</textarea>' +
+    (vas ? '' : '<div class="r"><button type="button" class="g" data-m="note">Save notes</button><span class="m" data-mkm-msg role="status"></span></div>') +
+    (ok && arr(d.others).length ? '<div data-mkm-others style="margin-top:12px">' + d.others.map(noteHtml).join('') + '</div>' : '') +
+    (admin() ? '<div class="ft r">' + (x.cancelled || K.startMs(x) > Date.now() ? '<button type="button" class="o" data-m="move">Move or cancel this one</button>' : '') + '<button type="button" class="o" data-m="rule">Change the marketing meetings</button></div>' : '<div class="ft r"><button type="button" class="o" data-m="dates">All the coming meetings</button></div>');
+  if (foc >= 0) { var t = q('[data-mkm-notes]'); t.focus(); try { t.setSelectionRange(foc, foc); } catch (e) {} }
+}
+function msg(t, k){ var m = q('[data-mkm-msg]'); if (m) { m.textContent = t; m.className = 'm' + (k ? ' ' + k : ''); } }
+function saveNote(quiet){
+  var ta = q('[data-mkm-notes]'), id = UI.id; if (!ta || viewAs()) return Promise.resolve(true);
+  var t = ta.value; keepDraft(id, t); UI.dirty = true; msg('Saving…');
+  return api({ act: 'note', key: id.replace(PRE, ''), text: t }).then(function(j){
+    var ok = !!(j && j.ok), now = UI.id === id && q('[data-mkm-notes]');
+    if (ok && (!now || now.value === t)) { keepDraft(id, null); if (now) { UI.dirty = false; if (UI.d) UI.d.mine = t; } }
+    if (UI.id === id) msg(ok ? 'Saved ✓' : 'Not saved yet: ' + ((j && j.error) || 'no answer') + ' Your notes are kept on this device. Press Save again.', ok ? 'k' : 'e');
+    return ok; });
+}
+function close(){ if (UI.box && UI.dirty && UI.view === 'main') saveNote(true); if (UI.box) UI.box.remove(); UI.box = null; UI.id = ''; UI.d = null; UI.dirty = false; }
+
+/* everyone else who has it: every date until the end of next year, to look at */
+function datesView(){
+  var L = K.list(cfg(), today(), (+today().slice(0, 4) + 1) + '-12-31'); UI.view = 'dates'; head();
+  q('.b').innerHTML = '<div data-mkm-all>' + L.map(function(x){ return '<div class="l"><div><b>' + esc(K.long(x.date, 1)) + '</b><small>' + esc(K.clock(x.time)) + '</small></div><button type="button" class="o" data-m="see" data-id="' + x.id + '">Open</button></div>'; }).join('') + '</div><div class="ft r"><button type="button" class="o" data-m="main">‹ Back</button></div>'; UI.box.scrollTop = 0;
+}
+/* Admin: this one */
+function moveView(ask){
+  var x = byId(UI.id); UI.view = 'move'; head();
+  q('.b').innerHTML = (x.cancelled ? '<p class="m">Put it back and it is on everyone’s schedule again.</p><div class="r"><button type="button" class="g" data-m="back">Put it back</button>'
+    : ask ? '<p class="m"><b>Cancel this one meeting?</b> The other meetings stay as they are.</p><div class="r"><button type="button" class="g" style="background:#b91c1c" data-m="cancel2">Yes, cancel it</button><button type="button" class="o" data-m="move">Keep it</button>'
+    : '<p class="m">Only this one changes. The other meetings stay as they are.</p><label class="f">New day<input type="date" data-mkm-d value="' + x.date + '" min="' + today() + '"></label><label class="f">New time (Central)<input type="time" data-mkm-t value="' + x.time + '"></label><div class="r" style="margin-top:16px"><button type="button" class="g" data-m="move2">Save</button>' + (x.moved ? '<button type="button" class="o" data-m="back">Back to its normal day</button>' : '') + '<button type="button" class="o" data-m="cancel">Cancel this meeting</button>') +
+    '</div><div class="r"><span class="m" data-mkm-msg role="status"></span></div><div class="ft r"><button type="button" class="o" data-m="main">‹ Back</button></div>';
+}
+/* Admin: the general time, who, holidays, all dates */
+function ruleView(){
+  var c = K.norm(cfg()), r = c.rules[c.rules.length - 1], j = S.j || {}, y = Math.max(2027, +today().slice(0, 4)), L = K.list(cfg(), today(), (+today().slice(0, 4) + 1) + '-12-31', true), n = UI.more ? L.length : 8;
+  UI.view = 'rule'; head();
+  q('.b').innerHTML = '<div class="r" style="align-items:flex-end;margin-top:4px"><label class="f">Time (Central)<input type="time" data-mkm-rt value="' + r.time + '"></label><label class="f">How long<select data-mkm-rm>' + [30, 45, 60, 90, 120].concat([30, 45, 60, 90, 120].indexOf(r.mins) < 0 ? [r.mins] : []).map(function(m){ return '<option value="' + m + '"' + (m === r.mins ? ' selected' : '') + '>' + len(m) + '</option>'; }).join('') + '</select></label></div>' +
+    '<h3>Who</h3><div class="m">The Marketing Manager and the Admins always have it.' + (arr(j.can).length ? ' Tick who else comes:' : '') + '</div><div class="c" data-mkm-who>' + arr(j.can).map(function(p){ return '<label><input type="checkbox" value="' + esc(p.email) + '"' + (c.people.indexOf(p.email) >= 0 ? ' checked' : '') + '><span>' + esc(p.name) + ' <small style="color:#6b7280">' + esc(p.role) + '</small></span></label>'; }).join('') + '</div>' +
+    '<h3>Holidays we are off <small>untick one we work</small></h3><div class="c" data-mkm-hol>' + K.holidayList(y).map(function(h){ return '<label><input type="checkbox" value="' + esc(h.id) + '"' + (r.work.indexOf(h.id) < 0 ? ' checked' : '') + '><span>' + esc(h.name) + '</span></label>'; }).join('') + '</div>' +
+    '<div class="r" style="margin-top:14px"><button type="button" class="g" data-m="rule2">Save</button><span class="m" data-mkm-msg role="status"></span></div><div class="m" style="margin-top:8px">A new time counts for the coming meetings. One you moved by hand stays where you put it.</div>' +
+    '<h3>The coming meetings</h3><div data-mkm-all>' + L.slice(0, n).map(function(x){ return '<div class="l' + (x.cancelled ? ' z' : '') + '"><div><b>' + esc(K.long(x.date, 1)) + '</b><small>' + esc(x.cancelled ? 'Cancelled' : K.clock(x.time) + (x.moved ? ' · moved' : '')) + '</small></div><button type="button" class="o" data-m="one" data-id="' + x.id + '">' + (x.cancelled ? 'Put back' : 'Change') + '</button></div>'; }).join('') + '</div>' + (n < L.length ? '<div class="r"><button type="button" class="o" data-m="more">Show all ' + L.length + '</button></div>' : '') +
+    (UI.id ? '<div class="ft r"><button type="button" class="o" data-m="main">‹ Back</button></div>' : '');
+}
+/* read fresh first: Save sends the whole list of people and holidays, so an old or unread copy would undo what another Admin changed */
+function ruleLoad(){
+  UI.view = 'rule'; UI.more = false; head(); q('.b').innerHTML = '<div class="m" style="padding-top:14px">Loading…</div>'; var box = UI.box;
+  api({ act: 'get' }).then(function(j){
+    if (UI.box !== box || UI.view !== 'rule') return;
+    if (j && j.ok && j.can) { keep(j); return ruleView(); }
+    q('.b').innerHTML = '<div class="m e" style="padding-top:14px">' + esc((j && j.error) || 'The server did not answer.') + '</div><div class="r"><button type="button" class="o" data-m="rule">Try again</button></div>' + (UI.id ? '<div class="ft r"><button type="button" class="o" data-m="main">‹ Back</button></div>' : '');
+  });
+}
+function openRule(){ if (!admin() || !member()) return; UI.id = ''; shell(); ruleLoad(); }
+function send(body, then){ Array.prototype.forEach.call(UI.box.querySelectorAll('.b button'), function(b){ b.disabled = true; }); msg('Saving…'); api(body).then(function(j){ if (!UI.box) { if (j && j.ok) keep(j); return; } if (j && j.ok) { keep(j); then(); } else { Array.prototype.forEach.call(UI.box.querySelectorAll('.b button'), function(b){ b.disabled = false; }); msg('Not saved: ' + ((j && j.error) || 'no answer from the server. Try again.'), 'e'); } }); }
+function key(){ return UI.id.replace(PRE, ''); }
+function checked(sel, on){ return Array.prototype.filter.call(UI.box.querySelectorAll(sel + ' input'), function(i){ return i.checked === on; }).map(function(i){ return i.value; }); }
+function click(e){
+  if (e.target === UI.box) return close();
+  var b = e.target.closest('[data-m]'), a = b && b.getAttribute('data-m'); if (!a) return; e.preventDefault(); e.stopPropagation();
+  if (a === 'close') close();
+  else if (a === 'again') { UI.d = null; main(); fetchOne(); }
+  else if (a === 'note') saveNote();
+  else if (a === 'main') { UI.view = 'main'; if (!UI.id) return close(); main(); if (!UI.d) fetchOne(); }
+  else if (a === 'dates') { if (UI.dirty) saveNote(true); datesView(); }
+  else if (a === 'see') open(b.getAttribute('data-id'));
+  else if (a === 'more') { UI.more = true; ruleView(); }
+  else if (!admin()) return;
+  else if (a === 'move' || a === 'rule') { if (UI.dirty && UI.view === 'main') saveNote(true); if (a === 'move') moveView(); else ruleLoad(); }
+  else if (a === 'cancel') moveView(true);
+  else if (a === 'move2') { var d = q('[data-mkm-d]').value, t = q('[data-mkm-t]').value; if (!K.isYmd(d) || !K.isTime(t)) return msg('Pick a day and a time.', 'e'); send({ act: 'move', key: key(), date: d, time: t }, back); }
+  else if (a === 'cancel2') send({ act: 'cancel', key: key() }, function(){ ruleView(); });
+  else if (a === 'back') send({ act: 'back', key: key() }, back);
+  else if (a === 'one') { UI.id = b.getAttribute('data-id'); UI.d = null; moveView(); }
+  else if (a === 'rule2') { var tm = q('[data-mkm-rt]').value; if (!K.isTime(tm)) return msg('Pick a time.', 'e'); send({ act: 'rule', time: tm, mins: +q('[data-mkm-rm]').value, people: checked('[data-mkm-who]', true), work: checked('[data-mkm-hol]', false) }, function(){ ruleView(); msg('Saved ✓', 'k'); }); }
+}
+function back(){ UI.view = 'main'; UI.d = null; main(); msg('Saved ✓', 'k'); fetchOne(); }
+/* a tap on the meeting anywhere: before the lists' own handlers (they would look for a lead) */
+W.addEventListener('click', function(e){
+  var t = e.target && e.target.closest ? e.target.closest('[data-gc-mkm],[data-gc-mkm-rule],[data-id^="' + PRE + '"],[data-act="mktmeet"]') : null; if (!t || t.closest('#gc-mkm')) return;
+  e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+  if (t.hasAttribute('data-gc-mkm-rule')) return openRule();
+  if (t.getAttribute('data-act') === 'mktmeet') { var n = notice(), o = t; while (o.parentElement && o.parentElement !== D.body) o = o.parentElement; if (o.id !== 'root') o.remove(); if (n) open(n.id); return; }
+  open(t.getAttribute('data-gc-mkm') || t.getAttribute('data-id'));
+}, true);
+W.addEventListener('keydown', function(e){ if (e.key === 'Escape' && UI.box) { e.stopPropagation(); close(); } }, true);
+
+W._gcMktMeet = { open: open, settings: openRule, close: close, between: between, next: function(){ return member() ? K.next(cfg(), Date.now()) : null; }, member: member, notice: notice, TITLE: TITLE,
+  team: function(a, b){ return between(a, b).map(function(x){ return { date: x.date, time: x.time, endTime: K.endTime(x), title: '📣 ' + TITLE, mkm: x.id }; }); },
+  state: function(){ return { me: me(), member: member(), admin: admin(), cfg: cfg(), at: S.at, tries: S.tries, rows: member() ? all().length : 0 }; } };
+later(function(){ try { member(); } catch (e) {} }, 4000);
+})(window, document);
+</script><!-- /MKTMEET --><!-- /BESTTIME -->
 <style id="gc-patch-estpaste-css">/* patch ESTPASTE: Add line item — Category and Unit cost show the whole word / number */@media(min-width:1000px){html #gc-est-overlay #add-line-form>div:has(>.f>#nl-cat){grid-template-columns:minmax(200px,2fr) 124px 166px 112px 150px 146px!important}}@media(min-width:600px) and (max-width:999px){html #gc-est-overlay #add-line-form>div:has(>.f>#nl-cat){grid-template-columns:repeat(3,minmax(0,1fr))!important}}#gc-est3-acts [data-a=bring]{white-space:nowrap}@media(max-width:760px){html #gc-est-overlay .elm input.li[onchange*="'qty'"]{width:104px!important}}</style>

@@ -175,6 +175,10 @@ exports.handler = async function(event){
   /* patch PREBIDCAL: the pre-bid / site walk of every open bid lead (derived, never saved; not twice next to a real entry) */
   if (!off) try { items = items.concat(require('./_lib/prebidcal.js').events({ leads: kv.leads, users: kv.users, have: items, who: who })); } catch(e){}
 
+  /* patch MKTMEET: the marketing meeting (1st and 15th) of an Admin, the Marketing Manager and who an Admin ticked; worked out, never saved */
+  if (!off && person) try { items = items.concat(await require('./_lib/mktmeet.js').feed(person, role)); }
+    catch(e){ return { statusCode: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '600' }, body: 'The schedule could not be read just now. The calendar tries again by itself.' }; }
+
   let ics = 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//GrayCo//CRM Schedule//EN\r\nCALSCALE:GREGORIAN\r\nMETHOD:PUBLISH\r\nX-WR-CALNAME:GrayCo Schedule'+(who?(' - '+who):'')+'\r\n';
 
   items.forEach(function(it, idx){
