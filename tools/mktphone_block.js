@@ -131,6 +131,7 @@ var F = {
   dashboard: { g: 'm', l: 'Marketing numbers', d: 'Leads by source and what they cost', w: 'dashboard report cost', sec: 'dashboard' },
   agency: { g: 'm', l: 'Agency portal', d: 'What the marketing agency sees', w: 'partner company', sec: 'agency' },
   mktsettings: { g: 'm', l: 'Focus and approval steps', d: 'What we push first and who approves', w: 'settings stage', sec: 'mktsettings' },
+  mkmeet: { g: 'm', l: 'Marketing meetings', d: 'The next one, its notes, and every day of the year', w: 'meeting 1st 15th schedule calendar notes', act: 'meet' },   /* patch MKTMEET */
   overview: { g: 'm', l: 'Marketing overview', d: 'The start page of the computer: message an admin, phone call lead, writing tools', w: 'home message admin call lead chat audience ad copy ai write tools', sec: 'home' },
   customers: { g: 'm', l: 'Customers', d: 'Names and how to reach them', w: 'phone email people', view: 'customers' },
   systems: { g: 'm', l: 'GrayCo systems', d: 'Every other GrayCo page and tool', w: 'apps launcher', view: 'systems' },
@@ -142,7 +143,7 @@ function has(k){
   var f = F[k], x = X(), w = who(); if (!f) return false;
   if (w === 'mm' && /^(dashboard|mfreport|approvals|warrcheck)$/.test(k)) return false;   /* the numbers pages and the warranty list (customers) stay with the admins, as before */
   if (k === 'subphotos') return !!x && w === 'pos';
-  if (f.act === 'web') return !!W._gcWebEdit && w !== 'pos'; if (f.act === 'field') return him();
+  if (f.act === 'web') return !!W._gcWebEdit && w !== 'pos'; if (f.act === 'field') return him(); if (f.act === 'meet') return !!nextMeet();
   if (f.view) return w === 'mm';
   if (k === 'approvals' && secs().indexOf('mmappr') >= 0) return false;
   if (f.p) return true;
@@ -252,6 +253,7 @@ function leaving(r){ if (r.p === 'gleads') { commitAll(); L.stay = {}; } }
 function go(k, quiet){
   var f = F[k]; if (!f) return el; if (!quiet) count(k); else { me().seen[k] = 1; }
   if (f.act === 'web') { try { W._gcWebEdit.open(); } catch (e) { warn(e); } return el; }
+  if (f.act === 'meet') { var nm = nextMeet(); if (nm) try { W._gcMktMeet.open(nm.id); } catch (e) { warn(e); } return el; }
   if (f.act === 'field') { close(); try { if (W._gcJobPicker) W._gcJobPicker(); } catch (e) {} return null; }
   if (f.view) { to({ p: 'view', t: f.l, k: k }); unView = f.view; try { if (W._setView) W._setView(f.view); } catch (e) {} return el; }
   if (f.p && !(k === 'photos' || k === 'jobs')) { to({ p: f.p, k: k }); return el; }
@@ -391,9 +393,12 @@ function tip(){   /* one small "Try this" a week, for a page he never opened */
 function badge(k){ return k === 'gleads' ? openLeads().length + noPh().length : k === 'reviews' ? reviews().length : k === 'posts' ? posts().back.length : 0; }
 /* once per start, before Home is drawn */
 function settle(){ fromCloud(); var m = me(), r = W._gcMktHomeRule({ cur: m.cur, pins: m.pins, taps: m.taps, last: m.last, today: day(), ok: Object.keys(m.taps).filter(function(k){ return F[k] && !(who() === 'mm' && /^(dashboard|mfreport|approvals|warrcheck)$/.test(k)); }) });   /* what he tapped he has; the list of pages can still be filling when the app opens */ if (r.changed) { m.cur = r.cur; m.last = day(); saveMe(true); } }
+/* patch MKTMEET: the next marketing meeting, on Home in its last week; the rest of the year is under More */
+function nextMeet(){ try { return W._gcMktMeet ? W._gcMktMeet.next() : null; } catch (e) { return null; } }
+function meetRow(){ var x = nextMeet(); return !x || x.date > day(Date.now() + 7 * 864e5) ? '' : '<div class="c" data-gc-mkm-home style="margin:0 0 14px;padding:4px 14px"><button class="row" style="border:0;min-height:48px" data-gc-mkm="' + esc(x.id) + '"><span class="x"><b>Marketing meeting</b><span class="m">' + esc(W._gcMktMeet.when(x)) + '</span></span><span class="ch">›</span></button></div>'; }
 P.home = { draw: function(){
   var n = now(), w = kept().filter(function(x){ return !x.err; }).length, m = me();
-  return (n ? '<div class="now"><span>' + esc(n[0]) + '</span><button class="b p s" data-m="now" data-w="' + n[2] + '" data-k="' + esc(n[3]) + '">' + esc(n[1]) + '</button></div>' : '<div class="now ok"><span>' + esc(hello()) + '</span></div>') +
+  return (n ? '<div class="now"><span>' + esc(n[0]) + '</span><button class="b p s" data-m="now" data-w="' + n[2] + '" data-k="' + esc(n[3]) + '">' + esc(n[1]) + '</button></div>' : '<div class="now ok"><span>' + esc(hello()) + '</span></div>') + meetRow() +
     '<div class="g6">' + m.cur.filter(function(k){ return F[k]; }).map(function(k, i){ var b = badge(k); return '<button class="t6' + (i ? '' : ' a') + '" data-m="go" data-k="' + k + '" data-tile>' + svg(F[k].i || 'dot') + '<span>' + esc(F[k].l) + '</span>' + (b ? '<span class="n">' + b + '</span>' : '') + '</button>'; }).join('') + '</div>' + (w ? '<button class="w b" style="justify-content:flex-start;text-align:left;font-weight:600;margin:14px 0 0" data-m="p" data-k="waiting">' + plural(w, 'thing') + ' kept on this phone' + (online() ? ', going up now' : ' until there is signal') + '</button>' : '') + tip() +
     '<button class="b l" style="margin-top:8px" data-m="p" data-k="edit">Change buttons</button>';
 } };
@@ -638,6 +643,6 @@ var n0 = 0, me0 = '', auto = false;
   later(boot, ++n0 < 60 ? 250 : 1500);   /* this phone only: nothing is asked from the cloud here */
 })();
 W.addEventListener('gc-mm-data', function(){ if (el && /^(pickjob|pickpic)$/.test(top().p)) redraw(top().p); });
-W._gcMktPhone = { open: open, close: close, go: go, back: back, feats: function(){ return feats().map(function(k){ return { k: k, l: F[k].l, g: F[k].g, sec: F[k].sec || '' }; }); }, state: function(){ return { on: on(), who: who(), open: !!el, page: el ? top().p : '', sec: el && top().p === 'host' ? X().UI.sec : '', depth: R.length, cur: me().cur, pins: me().pins, queue: Q.length, leads: leads().length, calm: Math.max(0, calm - Date.now()) }; } };
+W._gcMktPhone = { meet: function(){ if (el && top().p === 'home') redraw('home'); } /* patch MKTMEET */, open: open, close: close, go: go, back: back, feats: function(){ return feats().map(function(k){ return { k: k, l: F[k].l, g: F[k].g, sec: F[k].sec || '' }; }); }, state: function(){ return { on: on(), who: who(), open: !!el, page: el ? top().p : '', sec: el && top().p === 'host' ? X().UI.sec : '', depth: R.length, cur: me().cur, pins: me().pins, queue: Q.length, leads: leads().length, calm: Math.max(0, calm - Date.now()) }; } };
 })(window, document);
 </script><!-- /MKTPHONE -->

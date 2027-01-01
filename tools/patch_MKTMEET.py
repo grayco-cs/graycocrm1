@@ -125,6 +125,7 @@ var RP = 0;
 function repaint(){
   if (RP) return; RP = later(function(){ RP = 0;
     try { var X = W._gcMktExt; if (X && X.UI && X.UI.root && X.UI.root.isConnected && !X.UI.editing) X.draw(); } catch (e) {}
+    try { if (W._gcMktPhone && W._gcMktPhone.meet) W._gcMktPhone.meet(); } catch (e) {}
     try { if (W._gcDashSched && D.getElementById('gc-dsched')) W._gcDashSched.apply(); } catch (e) {}
     try { if (W._gcField && W._gcField.render && D.getElementById('_gcJobPick')) W._gcField.render(); } catch (e) {}
     try { var a = D.activeElement, typing = a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && !a.closest('#gc-mkm'); if (!typing && localStorage.getItem('grayco_view') === 'schedule' && typeof W._gcSetMeUser === 'function') W._gcSetMeUser(function(u){ return u ? Object.assign({}, u) : u; }); } catch (e) {}
@@ -266,7 +267,7 @@ W.addEventListener('click', function(e){
 }, true);
 W.addEventListener('keydown', function(e){ if (e.key === 'Escape' && UI.box) { e.stopPropagation(); close(); } }, true);
 
-W._gcMktMeet = { open: open, settings: openRule, close: close, between: between, next: function(){ return member() ? K.next(cfg(), Date.now()) : null; }, member: member, notice: notice, TITLE: TITLE,
+W._gcMktMeet = { when: function(x){ return K.long(x.date) + ' at ' + K.clock(x.time); }, open: open, settings: openRule, close: close, between: between, next: function(){ return member() ? K.next(cfg(), Date.now()) : null; }, member: member, notice: notice, TITLE: TITLE,
   team: function(a, b){ return between(a, b).map(function(x){ return { date: x.date, time: x.time, endTime: K.endTime(x), title: '📣 ' + TITLE, mkm: x.id }; }); },
   state: function(){ return { me: me(), member: member(), admin: admin(), cfg: cfg(), at: S.at, tries: S.tries, rows: member() ? all().length : 0 }; } };
 later(function(){ try { member(); } catch (e) {} }, 4000);
@@ -292,6 +293,13 @@ else:
     t = ed(t, "label:a.label, sub:'Needs review/approval', color:a.color||'#f59e0b',\n          action:function(){ if(a.act==='approvals'", "label:a.label, sub:a.sub||'Needs review/approval', color:a.color||'#f59e0b',\n          action:function(){ if(a.act==='mktmeet'&&a.run) a.run(); /* patch MKTMEET */ else if(a.act==='approvals'", 'alerts')
     k = t.rindex('</script>') + len('</script>')
     t = t[:k] + '\n' + BLOCK + t[k:]
+# findable in the top search (index.html and tools/featsearch_block.js change together)
+FIND = [("  return out;\n}\n/* patch FINDALL: 6.", "  if (W._gcMktMeet && W._gcMktMeet.next()) out.push({ kind: 'act', act: 'mktmeet', ic: '📣', t: 'Marketing meetings', d: 'The 1st and 15th: the next one, its notes, every day of the year', where: '📅 Schedule' });   /* patch MKTMEET */\n  return out;\n}\n/* patch FINDALL: 6."),
+  ("besttime: function(){ W._gcBestTimes.open(); } };", "besttime: function(){ W._gcBestTimes.open(); }, mktmeet: function(){ W._gcMktMeet.open(W._gcMktMeet.next().id); } };")]
+def find(x, f):
+    return x if "act: 'mktmeet'" in x else ed(ed(x, *FIND[0], f + ' search'), *FIND[1], f + ' search go')
+t = find(t, 'index.html'); q = 'tools/featsearch_block.js'; c0 = rd(q); c = find(c0, q)
+if c != c0: wr(q, c); print('patched', q)
 if t == t0: print('MKTMEET: already patched'); sys.exit(0)
 wr('index.html', t)
 print('patched MKTMEET')
