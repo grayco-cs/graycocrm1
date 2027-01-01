@@ -82,7 +82,9 @@ r = await hub(OWNER, { op: 'invite', jobId: J1, emails: ['hvac@cool.test', 'dw@w
 ok('F3 editing adds one more (Wall Drywall); the one already invited is NOT sent again', r.j.invited === 1 && MAIL.length - m1 === 1 && (MAIL[m1].to || [])[0] === 'dw@wall.test' && live(J1).join() === 'dw@wall.test,hvac@cool.test,plumb@pipe.test', { j: r.j, live: live(J1) });
 ok('F4 🔒 private: an invited sub sees it, a sub not invited does not', await sees('u_hvac', J1) && await sees('u_dw', J1) && !(await sees('u_other', J1)));
 r = await hub(OWNER, { op: 'postjob', title: 'Demo Library Repaint', visibility: 'public', trades: ['Paint'], due: DAY(12) });
-const JP = r.j.jobId;
+ok('F4b no plans: not public (owner 12/28)', r.code !== 200 || r.j.visibility === 'private', r.j);
+r = await hub(OWNER, { op: 'postjob', title: 'Demo Library Repaint', visibility: 'private', trades: ['Paint'], due: DAY(12) });
+const JP = r.j.jobId; DB.sp_rows.find(x => x.key === 'jobs/' + JP).data.visibility = 'public';   /* its plans are in */
 await hub(OWNER, { op: 'invite', jobId: JP, emails: ['dw@wall.test'] });
 ok('F5 🌐 public: approved subs see it without an invite (the bid site\'s own trade view applies); the invited drywall sub got the invite and sees it too', await sees('u_other', JP) && await sees('u_dw', JP) && live(JP).join() === 'dw@wall.test');
 

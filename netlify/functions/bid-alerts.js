@@ -82,6 +82,9 @@ async function run(){
   try { if (dueHour()) out.dueReminders = await require('./_lib/bidmail.js').dueReminders(); } catch (e) { out.dueReminders = { error: L.s(e && e.message) }; }
   /* patch INVONCE: the ONE "Are you bidding?" nudge per sub per bid job (automation bid_intent_nudge, ON; _lib/bidintent.js — quiet hours: the queue holds it for 7 AM) */
   try { out.intentNudge = await require('./_lib/bidintent.js').nudgeSweep(); } catch (e) { out.intentNudge = { error: L.s(e && e.message) }; }
+  /* patch BPREADY (owner 12/28): priority 10 set by an admin goes on the bid portal by itself · every commercial bid gets its filled-in card for
+     the admins · open jobs without working plans → the admins hear (_lib/bidready.js; never a word to a sub or a customer) */
+  try { out.bidReady = await require('./_lib/bidready.js').run({}); } catch (e) { out.bidReady = { error: L.s(e && e.message) }; }
   /* patch PPLOGIN (owner 12/8): the daytime look at GrayCo's signed-in plan rooms' project lists (new bid leads the BuildingConnected
      way) — once a day, the first run in the 1 PM Central hour; the ~5:15 AM plan-room run does the other one */
   try { if (L.planRoomLeadsDaily) out.planRoomLeads = await L.planRoomLeadsDaily(); } catch (e) { out.planRoomLeads = { error: L.s(e && e.message) }; }

@@ -94,10 +94,11 @@ D.addEventListener('click', function(ev){
     function(e){ delete RB.busy[id]; b.disabled = false; say(s(e && e.message) || 'That did not work — try again.', true); });
 }, false);
 /* ── ⭐ priority 10 → the card (one server call when a person sets 10; no timer) ── */
-function p10(leadId){
+function p10(leadId, was){
   leadId = s(leadId); if (!leadId) return Promise.resolve(null);
   return W.fetch('/.netlify/functions/bid-inbox?planpick=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op: 'ready.p10', leadId: leadId, claim: true }), cache: 'no-store' })
     .then(function(r){ return r.json().catch(function(){ return {}; }); }).then(function(j){
+      if (j && j.state === 'waiting') { toast('🏗 Goes on the bid portal in a few minutes. Undo is on the lead.'); if (W._gcBidReady) W._gcBidReady.setWaiting(leadId, was); }   /* patch BPREADY: an admin set it = the approval */
       if (j && j.state === 'open') { toast('⭐ Priority 10 — filled in for the bid portal: review it on ✅ Approvals (nothing is posted yet)'); try { if (W._gcPPLogin && W._gcPPLogin.readyLoad) W._gcPPLogin.readyLoad(); } catch (e) {} }
       return j; }, function(e){ warn(e); return null; });
 }

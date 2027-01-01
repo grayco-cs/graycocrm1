@@ -34,6 +34,8 @@ const IV = require('./_lib/invitable.js');   /* patch BIDINVITE2: who may be off
 const { s, low, arr, nowIso } = L;
 
 const GONE = /^(deleted|archived)$/i;
+function BRD(){ return require('./_lib/bidready.js'); }   /* patch BPREADY (owner 12/28): "9 needs approval for portal to admin" */
+function PUB(){ return require('./_lib/planspub.js'); }   /* patch PLANSPUB (owner 12/28): "We can post it but it's only private. It can only be public if there are plans" */
 function SBK(){ return require('./_lib/subblock.js'); }   /* patch SUBBLOCK: ⛔ Block this sub (forever) */
 function hdr(e, k){ const h = (e && e.headers) || {}; return String(h[k] || h[k.toLowerCase()] || ''); }
 function cors(event){
@@ -114,6 +116,10 @@ async function crmSubsRaw(){ try { return SP.crmSubList(await SP.crmData()); } c
 async function crmRanked(){ try { return await SP.crmSubs(); } catch (e) { return []; } }
 function langOf(spUser, crmRaw){ return low((spUser && spUser.lang) || (crmRaw && (crmRaw.lang || crmRaw.language || crmRaw.preferredLang))).slice(0, 2) === 'es' || /spanish|espa/i.test(s(crmRaw && (crmRaw.language || crmRaw.lang))) ? 'es' : 'en'; }
 
+/* patch BPREADY: { why } when the job on the portal has no working plans: the last real look (every 10 minutes), else what its file names say */
+function npOf(j, f, items){ if (!PUB().live(j) || !APOST().onPortal(j)) return undefined; const c = PUB().candidates(j, items), any = c.sure.length + c.pics.length + c.links.length; if (!any) return { why: items.length ? 'only a letter, a form or a scope, no plans' : 'no plans added yet' }; return f && f.state === 'none' ? { why: s(f.why) } : undefined; }
+/* it went up 🔒 private without plans and they are here now → "make it public?" (a person decides) */
+function plansHere(j, f, items){ return !!(s(j.noPlansAt) && PUB().live(j) && !PUB().isPub(j) && j.autoPublic !== true && f && f.state === 'ok' && !npOf(j, f, items)) || undefined; }
 /* ── the bid jobs ── */
 function arr2(v){ if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = []; } } return Array.isArray(v) ? v : []; }
 async function jobsList(){
@@ -127,6 +133,7 @@ async function jobsList(){
   qs.forEach(r => { if (r && r.data && !s(r.data.answer)) addAsk(s(r.job_id || r.data.jobId)); }); Object.keys(reqN).forEach(k => { askN[k] = (askN[k] || 0) + reqN[k]; });
   try { arr2((await SP.kvRead(['gc_office_tasks'])).gc_office_tasks).forEach(t => { if (t && !t.done && t.kind === 'bidask' && /^(message|matreq)$/.test(s(t.askKind))) addAsk(s(t.bidJobId)); }); } catch (e) {}
   const c = counts(invites, bids, mail, plans, qs);
+  let NP = {}; try { NP = await BRD().flags(); } catch (e) { NP = {}; } const PIT = {}; plans.forEach(r => { PIT[s(r.job_id || r.id)] = arr(r.data && r.data.items); });   /* patch BPREADY: the red "No plans" mark */
   const AW = awardsByJob(bids, mail, await users());   /* patch AWARDSUB: each job's selected / awarded bids (staff only) */
   const ps = await SP.poSync(jobs.map(r => r.data || {}), { by: 'bidpo-sync' }).catch(() => ({ jobs: jobs.map(r => r.data || {}) }));   /* patch BIDPO: the CRM's PO on every bid job */
   return ps.jobs.filter(j => j.id && (!GONE.test(s(j.status)) || restorable(j))).map(j => {
@@ -146,6 +153,7 @@ async function jobsList(){
     nameSync: j.nameSync && j.nameSync.want ? { want: s(j.nameSync.want), project: s(j.nameSync.project) } : null, dueSetVia: s(j.dueSetVia),   /* patch BIDDUE: a bid-site rename for the CRM job */
     dueSetAt: s(j.dueSetAt), lastPostedAt: s(j.lastPostedAt), createdAt: s(j.createdAt), dueNotify: j.dueNotify ? { from: s(j.dueNotify.from), to: s(j.dueNotify.to) } : null,   /* patch BIDDUE: the CRM's bid date → this job (staff only) */
     auto: !GONE.test(s(j.status)) && autoAdded(j, k),
+    noPlans: npOf(j, NP[s(j.id)], PIT[s(j.id)] || []), plansHere: plansHere(j, NP[s(j.id)], PIT[s(j.id)] || []), auto10: j.auto10 ? { missing: arr(j.auto10.missing), soon: j.autoPublic === true } : undefined,   /* patch BPREADY */
     awards: AW[s(j.id)] || []   /* patch AWARDSUB */
   }; }).sort((a, b) => (a.draft - b.draft) || (s(a.due) || '9999').localeCompare(s(b.due) || '9999') || a.title.localeCompare(b.title));
 }
@@ -369,6 +377,23 @@ async function postedView(who, jobId){
    lost and awarded jobs are unchanged. */
 function takesSubBids(job, b){ return !!job && !!b && b.takeBids === true && /^won$/i.test(s(job.status)); }
 function postStatus(job, b){ return takesSubBids(job, b) ? 'open' : /^(closed|won|lost|awarded)$/i.test(s(job && job.status)) ? job.status : 'open'; }
+/* patch PLANSPUB: the CRM lead of a bid job (where its plans are) */
+async function leadOf(job, leadId){ try { const id = s(leadId) || s(job && job.crmLeadId); return id ? P10().findLead((await crmLists()).leads, id) : null; } catch (e) { return null; } }
+/* patch BPREADY: a job that is not on the portal yet, about to go on → an admin's approval */
+async function openGate(who, job){ if (!job || APOST().onPortal(job)) return null; return BRD().mayOpen(who, job, { leadId: s(job.crmLeadId), pid: s(job.crmProjectId), inboxItem: s(job.leadInbox && job.leadInbox.id) }, BRD().jobValues(job)); }
+/* a job that comes back as 🌐 public (restored, put back): without working plans it comes back 🔒 private, and says so */
+async function backPublic(job, who){
+  if (!PUB().isPub(job)) return null; const r = await PUB().check(job); if (r.state === 'ok') return null;
+  job.visibility = 'private'; if (r.state === 'none') PUB().mark(job, who, nowIso());
+  logTo(job, who, r.state === 'none' ? '🔒 Back as private: no working plans (' + r.why + ')' : '🔒 Back as private: the plans could not be checked just now');
+  return { why: r.why, state: r.state };
+}
+/* "Plans are here: make it public?" → 🔒 Keep private (the question is not asked again) */
+async function plansKeep(who, b){
+  const job = await jobRow(b.jobId); if (!job) return { code: 404, error: 'No such bid job.' };
+  if (!(await posterRole(who, {}, job))) return { code: 403, error: 'Only an admin, an estimator, or the PM of this job decides this.' };
+  delete job.autoPublic; PUB().unmark(job); logTo(job, who, '🔒 Plans are in, kept private'); await saveJob(job, who); return { ok: true, jobId: job.id };
+}
 async function postjob(who, b){
   const pid = s(b.pid).slice(0, 120), leadId = s(b.leadId).slice(0, 120), estId = s(b.estId).slice(0, 120);
   let job = s(b.jobId) ? await jobRow(b.jobId) : null;
@@ -397,7 +422,7 @@ async function postjob(who, b){
   const title = (isBI && job && s(job.title)) ? s(job.title) : s(b.title).slice(0, 200); if (!title) return { code: 400, error: 'Give the job a title.' };   /* ESTTYPES: bid items never rename a posted job */
   /* patch PRIO10 (owner 12/10: "only priority 10 jobs go on the portal"): a lead below priority 10 (or none) is not put ON the portal —
      an Owner / admin / executive may (ADMINPOST makes it 10); a job already on the portal stays and can be edited (_lib/prio10.js) */
-  { const pg = await P10().gate(who, { leadId: leadId || s(job && job.crmLeadId), pid: pid || s(job && job.crmProjectId), job, inboxItem: s(b.inboxItem) }); if (pg) return pg; }
+  { const pg = await BRD().mayOpen(who, job, { leadId: leadId || s(job && job.crmLeadId), pid: pid || s(job && job.crmProjectId), inboxItem: s(b.inboxItem) }, isBI ? {} : b); if (pg) return pg; }   /* patch BPREADY: not an admin → the filled-in card goes to the admins */
   /* patch RESBIDS (owner 12/16: "I kinda don't want those residential ones' whole jobs going to bid. Maybe trade by trade"): a residential
      LEAD put ON the portal — never from 📢 Ready to post (an automation's draft), never a whole job unless a person chose 🏠 Whole job, and
      🔒 private unless the sheet's own residential public choice was made. Commercial leads, CRM jobs, bid items, a job already on the
@@ -421,6 +446,13 @@ async function postjob(who, b){
   if (dueKeep) { due = validDay(job.bidDueDate); b = Object.assign({}, b, { dueTime: s(job.bidDueTime) }); }
   const dueFrom = job ? validDay(job.bidDueDate) + '|' + s(job.bidDueTime) : '';
   if (vis === 'public' && !due) return { code: 400, error: 'Add a bid due date — a public bid job needs one (or post it private, for invited subs only).' };
+  /* patch PLANSPUB: put up as 🌐 public (or switched to it) → at least one plan that opens, looked at before anything is saved; for everybody */
+  const goPub = vis === 'public' && !PUB().isPub(job), oldRefs = {}; arr(job && job.crmFileRefs).forEach(r => { oldRefs[s(r)] = 1; });
+  if (goPub) {
+    const pj = Object.assign({}, job || {}, { projectType: s(b.details && b.details.projectType) || s(job && job.projectType), resMode: rbR && rbR.res ? rbR.mode : s(job && job.resMode), scope: b.scope === undefined && job ? s(job.scope) : s(b.scope), plansLinks: b.links === undefined && job ? arr(job.plansLinks) : cleanLinks(b.links) });
+    const pr = await PUB().check(pj, { open: who, files: arr(b.files).filter(f => f && /^sb:crm-files\//.test(s(f.ref)) && !oldRefs[s(f.ref)]).slice(0, 30) });
+    if (pr.state !== 'ok') return PUB().no(pr, PUB().roomOf(pj, await leadOf(job, leadId), PUB().isAdminRole(who)));
+  }
   let trades = Array.from(new Set(arr(b.trades).map(x => s(x).slice(0, 60)).filter(Boolean))).slice(0, 30);
   /* patch ESTTYPES: bid items — ONLY the selected scopes go up; a job already on the portal keeps the bid-item trades posted before (adds, never
      drops a scope subs are pricing) */
@@ -467,7 +499,7 @@ async function postjob(who, b){
   const want = arr(b.files).filter(f => f && /^sb:crm-files\//.test(s(f.ref)) && !had[s(f.ref)]).slice(0, 30), copied = [], failed = [];
   /* patch QAA: the job itself is saved BEFORE the files are copied — a big plan set that runs past the function's time limit
      still leaves the job posted (its files can then go up on the bid site, or as a 🔗 link); posting again copies the rest */
-  if (want.length) await SP.upsertRows([SP.rowFor('jobs', Object.assign({}, job, { updatedAt: at }))], who.email);
+  if (want.length) await SP.upsertRows([SP.rowFor('jobs', Object.assign({}, job, { updatedAt: at }, goPub ? { visibility: 'private' } : {} /* patch PLANSPUB: public only once its plans are on it */))], who.email);
   const zips = [];   /* patch ONEPLAN: a ticked ZIP goes on as its plan files (below), not as one ZIP with whatever else is in it */
   for (const f of want) {
     if ((pid || leadId) && /\.zip$/i.test(s(f.name) || s(f.ref))) { let z = null; try { z = await OPL().unpack(f, Date.now() + 9000); } catch (e) {} if (z && arr(z.items).length) { zips.push(f); had[s(f.ref)] = 1; continue; } }
@@ -484,8 +516,15 @@ async function postjob(who, b){
     copied.filter(x => x.kind === 'scope' && arr(x.trades).length).forEach(x => x.trades.forEach(tr => {   /* patch PLANREQ-C */
       let ts = arr(job.tradeScopes).find(y => low(y.trade) === low(tr)); if (!ts) { ts = { id: 'ts_' + crypto.randomBytes(4).toString('hex'), trade: tr, scope: '', files: [] }; job.tradeScopes = arr(job.tradeScopes).concat([ts]); }
       ts.files = arr(ts.files); if (!ts.files.some(f => f.fileRef === x.fileRef)) ts.files.push(Object.assign({ name: x.name, size: x.size, type: x.type, fileRef: x.fileRef, at, by: who.email }, x.vis ? { vis: x.vis } : {}, x.category === 'bidform' ? { category: 'bidform' } : {})); })); }   /* patch BIDFORM: + its 🔒 */
+  /* patch PLANSPUB: the plans that are ON the job now (a copy can fail; a ZIP is unpacked after this save) */
+  let noP = null, pubLater = false;
+  { const itemsNow = copied.length ? pl0.concat(copied) : isNew ? [] : await SP.plansOf(job.id).catch(() => null);
+    const pr = PUB().live(job) && (goPub || vis === 'private') ? (itemsNow ? await PUB().check(job, { items: itemsNow }) : { state: 'unsure', why: '' }) : null;
+    if (pr && goPub && pr.state !== 'ok') { vis = job.visibility = 'private'; if (isNew) { delete job.publishedAt; delete job.publishedBy; } delete job.madePublicAt; Object.assign(job, { openedPrivateAt: job.openedPrivateAt || at, openedBy: who.email }); if (zips.length) pubLater = true; else noP = pr; }
+    else if (pr && pr.state === 'none' && vis === 'private' && !zips.length) noP = pr;
+    if (noP && noP.state === 'none') PUB().mark(job, who, at); else if (vis === 'public') PUB().unmark(job); }
   if (adopted) logTo(job, who, '🔗 Linked to the CRM ' + (pid ? 'job' : estId && !leadId ? 'estimate' : 'lead') + ' — this bid job was already on the bid portal (no second job)');   /* patch BSFILL */
-  logTo(job, who, (isNew ? '📢 Put on the bid portal' : wasGone ? '📢 Back on the bid portal' : '📢 Bid portal job changed') + ' (' + (vis === 'public' ? '🌐 public' : '🔒 private, invited subs only') + ')' + (trades.length ? ' · trades: ' + trades.join(', ') : '') + (rbR && rbR.res ? (rbR.mode === 'whole' ? ' · 🏠 residential, whole job' : ' · 🏠 residential, trade by trade') : '') + (copied.length ? ' · ' + copied.length + ' file(s)' : ''));
+  logTo(job, who, (isNew ? '📢 Put on the bid portal' : wasGone ? '📢 Back on the bid portal' : '📢 Bid portal job changed') + ' (' + (vis === 'public' ? '🌐 public' : '🔒 private, invited subs only') + ')' + (trades.length ? ' · trades: ' + trades.join(', ') : '') + (rbR && rbR.res ? (rbR.mode === 'whole' ? ' · 🏠 residential, whole job' : ' · 🏠 residential, trade by trade') : '') + (copied.length ? ' · ' + copied.length + ' file(s)' : '') + (noP ? ' · no plans yet, private only' : ''));
   /* patch BIDPO: the bid job's PO is its CRM job's (matched / assigned the CRM's way when it has none) */
   try { const pd = await SP.poData(); if (arr(pd.projects).length) { const all = (await SP.listRows([SP.eq('collection', 'jobs')])).map(r => r.data || {}).filter(x => x.id !== job.id);
     const pr = require('./_lib/bidpo.js').apply(job, pd, { jobs: all, by: who.email }); job = pr.job; } } catch (e) {}
@@ -500,19 +539,22 @@ async function postjob(who, b){
   let zipR = null; if (zips.length) { try {   /* patch ONEPLAN */
     const cl = await crmLists(), who1 = [arr(cl.projects).find(x => x && pid && s(x.id) === pid), arr(cl.leads).find(x => x && leadId && s(x.id) === leadId)].filter(Boolean);
     zipR = await OPL().planset({ pid, leadId, who, recs: who1, loaded: {}, jobs: [job], budget: 9000, docs: zips.map(f => ({ at: pid ? 'p' : 'l', ref: s(f.ref), name: s(f.name), size: Number(f.size) || 0, type: s(f.type), cat: 'Plans/Drawings', fromLead: 'x', day: at })) });
-    const jn = await SP.getRow('jobs', job.id); if (jn && jn.data) job = jn.data; } catch (e) { zipR = null; } }
+    const jn = await SP.getRow('jobs', job.id); if (jn && jn.data) job = jn.data; } catch (e) { zipR = null; }
+    const pr = await PUB().check(job);   /* patch PLANSPUB: its plans came out of the ZIP */
+    if (pr.state === 'ok' && pubLater) { vis = job.visibility = 'public'; Object.assign(job, { publishedAt: job.publishedAt || at, publishedBy: who.email, madePublicAt: at }); PUB().unmark(job); logTo(job, who, '🌐 Public: its plans are on it'); await saveJob(job, who); }
+    else if (pr.state !== 'ok') { noP = pr; if (pr.state === 'none') { PUB().mark(job, who, at); await saveJob(job, who); } } }
   if (copied.length || arr(job.plansLinks).length) { try { await SP.notifyPlanRequests(job.id); } catch (e) {} }   /* patch PLANREQ */
   const drive = await driveOpen(job, who);   /* patch DRIVEOPEN */
   try { await require('./_lib/drivepdf.js').onPosted(job); } catch (e) {}   /* patch PLANTAKEOFF: its Drive links → PDF copies for subs (background) */
   await drivePublicAsk(job, who);   /* patch DLFIX-DRIVE: a Drive link subs can't open yet → 🔗 card for admin + office */
-  let apR = null; if (apAt) { try { apR = await APOST().after(asgBefore, job, apPoster, JASG_OPTS); } catch (e) { apR = null; } }   /* patch ADMINPOST */
-  if (!APOST().onPortal(asgBefore) && APOST().onPortal(job)) { try { await require('./_lib/subgroups.js').onPosted(job, who); } catch (e) {} }   /* patch SUBGROUPS2: auto-invite — nothing unless an Admin switched it on */
+  let apR = null; if (apAt) { try { apR = await APOST().after(asgBefore, job, apPoster, s(b.via) === 'auto10' ? Object.assign({ group: (e, x) => BRD().later(e, Object.assign({ k: 'est' }, x)) }, JASG_OPTS) : JASG_OPTS); } catch (e) { apR = null; } }   /* patch ADMINPOST */
+  if (s(b.via) !== 'auto10' /* patch BPREADY: a post that runs by itself never invites: the list waits for an Admin (_lib/inviteok.js) */ && !APOST().onPortal(asgBefore) && APOST().onPortal(job)) { try { await require('./_lib/subgroups.js').onPosted(job, who); } catch (e) {} }   /* patch SUBGROUPS2: auto-invite — nothing unless an Admin switched it on */
   try { await JASG().bidJob(asgBefore, job, who, Object.assign({}, JASG_OPTS, apR && apR.skip ? { skip: apR.skip } : {})); } catch (e) {}   /* patch ASSIGNNOTE: the PM / estimator put on it here → their 🔔 notice (+ a work-hours text), once (ADMINPOST: not twice) */
   /* patch PORTFORM: the details the one "put on the portal" form also takes (the same op 📂 Manage → 📝 Details saves) — only what changed */
   let det = null; if (b.details && typeof b.details === 'object') { const d = { jobId: job.id };
     PF_KEYS.forEach(k => { if (b.details[k] !== undefined) d[k] = b.details[k]; });
     if (Object.keys(d).length > 1) { try { det = await details(who, d); } catch (e) { det = { code: 500, error: s(e && e.message) }; } } }
-  return Object.assign({ ok: true, jobId: job.id, created: isNew, linkedExisting: !!adopted, visibility: vis, residentialPrivate: bkV.forced || (rbR && rbR.forced) || undefined, resBids: rbR && rbR.res ? { mode: rbR.mode, forcedPrivate: !!rbR.forced } : undefined, files: copied.length + (zipR ? zipR.pushed : 0), waiting: zipR ? arr(zipR.files).filter(f => !f.bid.length && f.cls === 'unsure').length || undefined : undefined /* ONEPLAN: in the ZIP, for a person to say */, notCopied: failed, role, trades: isBI ? trades : undefined, drive: drive.length ? drive : undefined },
+  return Object.assign({ ok: true, jobId: job.id, created: isNew, linkedExisting: !!adopted, visibility: vis, noPlans: noP ? { why: s(noP.why), privateOnly: true, askedPublic: goPub || undefined } : undefined /* patch PLANSPUB */, residentialPrivate: bkV.forced || (rbR && rbR.forced) || undefined, resBids: rbR && rbR.res ? { mode: rbR.mode, forcedPrivate: !!rbR.forced } : undefined, files: copied.length + (zipR ? zipR.pushed : 0), waiting: zipR ? arr(zipR.files).filter(f => !f.bid.length && f.cls === 'unsure').length || undefined : undefined /* ONEPLAN: in the ZIP, for a person to say */, notCopied: failed, role, trades: isBI ? trades : undefined, drive: drive.length ? drive : undefined },
     apAt ? { adminPost: { priority: APOST().PRIO, at: apAt, leadId: s(job.crmLeadId), leadPrio: !!(apR && apR.lead && apR.lead.ok), told: apR ? apR.told : 0 } } : {}, det ? (det.code ? { detailsError: s(det.error) } : { details: arr(det.changed), notice: det.notice }) : {});
 }
 /* ── patch BSPMAPPR (owner 12/8: "show PM approvals from bid site in CRM approvals too"): a PM picked on the bid site by someone who is not
@@ -602,7 +644,7 @@ async function delCascade(who, b){
   if (kind === 'job') { const lm = b.leadIds && typeof b.leadIds === 'object' ? b.leadIds : {}; list.forEach(pid => { const l = s(lm[pid] || (list.length === 1 ? b.leadId : '')).slice(0, 120); if (l) leads[pid] = l; }); }
   const on = b.on !== false, how = s(b.how) === 'archived' ? 'archived' : 'deleted', at = nowIso();
   const all = (await SP.listRows([SP.eq('collection', 'jobs')])).map(r => Object.assign({}, r.data || {}));
-  const save = [], done = [], refused = [], hit = {};
+  const save = [], done = [], refused = [], hit = {}, madePrivate = [];
   for (const job of all) {
     if (!job || !s(job.id)) continue;
     const id = dcOwner(job, kind, ids, leads); if (!id) continue;
@@ -618,6 +660,7 @@ async function delCascade(who, b){
       Object.assign(job, { status: s(f.status) && !GONE.test(s(f.status)) ? f.status : 'open', visibility: s(f.visibility) || 'private', draft: f.draft === true });
       ['archivedAt', 'archivedBy', 'archivedFrom', 'archivedReason', 'cascade'].forEach(k => { delete job[k]; });
       logTo(job, who, '↩ Back on the bid portal — the CRM ' + kind + ' was restored');
+      const np = await backPublic(job, who); if (np) madePrivate.push(s(job.id));   /* patch PLANSPUB */
     }
     job.updatedAt = at; save.push(job); done.push(s(job.id)); hit[s(job.id)] = id;
   }
@@ -632,7 +675,7 @@ async function delCascade(who, b){
       data: Object.assign({}, r.data, { status: 'closed', closedAt: at, closedHow: 'job ' + how, closedBy: who.email, cascade: { kind, id: hit[s(r.job_id)] || '', at } }) })), who.email);
     closed = open.length;
   }
-  return { ok: true, kind, ids: list.length > 50 ? list.length : list, on, jobs: done, planreqs: closed, refused, sent: 0 };
+  return { ok: true, kind, ids: list.length > 50 ? list.length : list, on, jobs: done, planreqs: closed, refused, sent: 0, madePrivate: madePrivate.length ? madePrivate : undefined };
 }
 function restorable(j){ if (/^(auto|taken off)$/.test(s(j && j.archivedReason)) || s(j && j.archivedReason) === DC_WHY) return true;   /* patch DELCASCADE: + taken off because the CRM lead / job was deleted */   /* patch BIDPOST: archived, not deleted — always back */
   const t = Date.parse(s(j && j.archivedAt)); return !!t && Date.now() - t < KEEP_DAYS * 864e5; }
@@ -814,6 +857,8 @@ function papersSum(raw, papers){
   return { w9: !!(r.w9 || fk(/w-?9/i) || has('w9')), coi: !!(r.coi || s(r.insExp || r.coiExp || r.glExp) || fk(/\bcoi\b|liabil/i) || has('coi')), coiExp: s(r.insExp || r.coiExp || r.glExp || r.insuranceExp) || expOf('coi'),
     wc: !!(r.wc || r.wcExempt || s(r.wcExp) || fk(/workers|\bwc\b/i) || has('wc')), wcExp: s(r.wcExp) || expOf('wc'), wcExempt: !!(r.wcExempt || P.some(p => p && p.kind === 'wc' && p.exempt)) };
 }
+/* patch SUBSORT: who sorts the subs = an Owner / Admin or the office, by the staff list's role */
+async function sorter(who){ let a = false; try { a = await require('./_lib/bidready.js').isAdmin(who); } catch (e) { a = false; } return { email: who.email, name: who.name, sort: a || !!who.office }; }
 function INO(){ return require('./_lib/invonce.js'); }   /* patch INVONCE */
 async function geoCache(){ try { const v = await L.kvGet('gc_geo_places'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } }   /* the Lead Inbox's free place cache (read only) */
 /* patch INVONCE: the job's place for "Within X miles" */
@@ -1044,6 +1089,7 @@ async function invite(who, b){
   const manual = {}; arr(b.manual).map(low).filter(SP.okEmail).forEach(e => { manual[e] = 1; });
   const accts = {}; (await users()).forEach(u => { if (/^(sub|supplier)$/.test(s(u.role)) && SP.okEmail(low(u.email))) accts[low(u.email)] = u; });
   const crmPend = {}; (await crmRanked()).forEach(c => { if (c.pending && c.email) crmPend[c.email] = s(c.pending) === 'denied' ? 'denied' : 'pending'; });
+  { const g = await openGate(who, job); if (g) return g; }   /* patch BPREADY: an invite would put a job that is not on the portal yet ON it */
   const canApprove = await canAward(who, job);
   const refused = [], approveNow = [], manualNotes = [];
   targets = targets.filter(x => {
@@ -1054,6 +1100,7 @@ async function invite(who, b){
     return true;
   });
   if (!b.all) targets.forEach(x => { if (manual[low(x.email)]) x.manual = true; });
+  if (b.tradesBy && typeof b.tradesBy === 'object') targets.forEach(x => { const l = arr(b.tradesBy[low(x.email)]).map(t => s(t).slice(0, 60)).filter(Boolean).slice(0, 20); if (l.length) x.only = l; });   /* patch SUBSORT: each sub's own trades on this job */
   if (!targets.length) return { ok: true, invited: 0, mailed: 0, skipped: refused.length ? 'not approved in the portal yet — approve them first, or add their e-mail by hand' : 'everyone picked is already invited (or there was no one in those trades)', refused: refused.length ? refused : undefined, licSkipped: licSkipped.length ? licSkipped : undefined };
   if (!b.all) {   /* patch TRADELIC: a person picked them — allowed, with a warning when the job's trades hit the licensed trade they have no license for */
     const jt = trades.length ? trades : arr(job.tradesSought).map(x => s(x && typeof x === 'object' ? x.trade : x)).concat(typeof job.tradesSought === 'string' ? tradeSplitTop(job.tradesSought, ',') : []).filter(Boolean);
@@ -1139,13 +1186,19 @@ async function visibility(who, b){
   if (!who.canInvite) return { code: 403, error: 'Only an admin, an estimator or the office can change a bid job.' };
   const row = await SP.getRow('jobs', s(b.jobId)); if (!row) return { code: 404, error: 'No such bid job.' };
   const job = Object.assign({}, row.data);
+  { const g = await openGate(who, row.data); if (g) return g; }   /* patch BPREADY */
   if (mode === 'public') {
     if (!s(job.bidDueDate)) return { code: 400, error: 'Add a bid due date first — a public bid job needs one.' };
     Object.assign(job, { status: /^(closed|won|lost|awarded)$/i.test(s(job.status)) ? job.status : 'open', visibility: 'public', draft: false, publishedAt: job.publishedAt || nowIso(), publishedBy: who.email, madePublicAt: nowIso() });
   } else Object.assign(job, { autoPrivate: false, personOpenedAt: job.personOpenedAt || nowIso(), personOpenedBy: who.email }, { status: /^(closed|won|lost|awarded)$/i.test(s(job.status)) ? job.status : 'open', visibility: 'private', draft: false, openedPrivateAt: job.openedPrivateAt || nowIso(), openedBy: who.email });
+  /* patch PLANSPUB: 🌐 only with working plans, for everybody (public already: stays as it is) */
+  let noP = null;
+  if (mode === 'public') { const g = await PUB().gate(row.data, job, who, { lead: await leadOf(job) }); if (g) return g; PUB().unmark(job); }
+  else if (PUB().live(job)) { const r = await PUB().check(job); if (r.state === 'none') { noP = { why: r.why }; PUB().mark(job, who, nowIso()); } }
+  delete job.autoPublic;   /* patch BPREADY: a person decided */
   job.updatedAt = nowIso();
   await SP.upsertRows([SP.rowFor('jobs', job)], who.email);
-  return { ok: true, jobId: job.id, visibility: job.visibility };
+  return { ok: true, jobId: job.id, visibility: job.visibility, noPlans: noP || undefined };
 }
 
 /* patch BIDEST: remember which CRM project a bid job's awarded bids go into (the estimate's project) */
@@ -1474,11 +1527,13 @@ async function restore(who, b){
   const job = await jobRow(b.jobId); if (!job || !GONE.test(s(job.status))) return { code: 404, error: 'No deleted bid job by that name.' };
   if (!restorable(job)) return { code: 410, error: 'Deleted more than ' + KEEP_DAYS + ' days ago — it cannot be restored.' };
   const f = job.archivedFrom || {};
+  if (f.draft !== true && !BRD().wasPut(job)) { const g = await openGate(who, job); if (g) return g; }   /* patch BPREADY: never put on by a person before → an admin's approval */
   Object.assign(job, { status: s(f.status) && !GONE.test(s(f.status)) ? f.status : 'open', visibility: s(f.visibility) || 'private', draft: f.draft === true });
-  delete job.archivedAt; delete job.archivedBy; delete job.archivedFrom;
+  delete job.archivedAt; delete job.archivedBy; delete job.archivedFrom; delete job.autoPublic;
   logTo(job, who, '↩ Restored to the bid portal' + (s(b.why) ? ' — ' + s(b.why).slice(0, 120) : ''));   /* patch REOPENLEAD: why (a reopened lead) */
+  const noP = await backPublic(job, who);   /* patch PLANSPUB */
   await saveJob(job, who);
-  return { ok: true, jobId: job.id, visibility: job.draft ? 'draft' : job.visibility };
+  return { ok: true, jobId: job.id, visibility: job.draft ? 'draft' : job.visibility, noPlans: noP || undefined };
 }
 
 /* who may see a job's posts: invited e-mails + subs who bid; on a public job every approved sub too */
@@ -1918,6 +1973,7 @@ async function bidding(who, b){   /* ⏸ Close bidding / ▶ Reopen: no new bids
 async function duplicate(who, b){   /* 📋 a copy as a new private job: the details, trades, scopes, plans and links — never subs, invites, bids or questions */
   const job = await jobRow(b.jobId); if (!job) return { code: 404, error: 'No such bid job.' };
   if (!who.canInvite && !(await posterRole(who, {}, job))) return { code: 403, error: 'Only an admin, an estimator, the office or the job\'s PM copies a bid job.' };
+  { const g = await openGate(who, job); if (g) return g; }   /* patch BPREADY */
   const at = nowIso(), id = 'j_' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
   const copy = JSON.parse(JSON.stringify(job));
   ['log', 'posts', 'addenda', 'archivedAt', 'archivedBy', 'archivedReason', 'archivedFrom', 'publishedAt', 'publishedBy', 'madePublicAt', 'biddingClosed', 'biddingClosedAt', 'biddingClosedBy', 'awardedAt', 'leadInbox', 'crmFileRefs'].forEach(k => { delete copy[k]; });
@@ -2088,6 +2144,7 @@ async function bhHandler(event){
           me: { email: who.email, canBlock: who.canBlock, canUnblock: who.canUnblock } }, C);
       }
       if (q.suggest) { if (!who.canInviteSubs) return J(403, { error: SAY_INV }, C); const r = await suggestFor(s(q.suggest)); return r.code ? J(r.code, { error: r.error }, C) : J(200, r, C); }   /* patch SUGGESTINV: 📨 Suggested invites (read only) */
+      if (q.subsort) { if (!who.canInviteSubs) return J(403, { error: SAY_INV }, C); return J(200, await require('./_lib/subsort.js').view(await sorter(who)), C); }   /* patch SUBSORT: the Subs page by trade + "Sort your subs" */
       if (q.subs) { if (!who.canInviteSubs) return J(403, { error: SAY_INV }, C); return J(200, { ok: true, subs: await subsList(s(q.job)), reach: q.job ? await jobReach(s(q.job)).catch(() => null) : null /* patch INVONCE */ }, C); }
       return J(400, { error: 'What do you want?' }, C);
     }
@@ -2097,6 +2154,8 @@ async function bhHandler(event){
     if (b.op === 'linkcheck') r = await linkCheck(b);   /* patch DRIVECHECK */
     else if (b.op === 'drivepub') r = await drivePub(who, b);   /* patch DLFIX-DRIVE */
     else if (b.op === 'invite') r = who.canInviteSubs ? await invite(who, b) : { code: 403, error: SAY_INV };
+    else if (b.op === 'subsort.set') r = await require('./_lib/subsort.js').set(await sorter(who), b);   /* patch SUBSORT */
+    else if (b.op === 'subsort.tidy') r = await require('./_lib/subsort.js').tidy(await sorter(who));
     else if (b.op === 'visibility') r = await visibility(who, b);
     else if (b.op === 'award') r = await award(who, b);
     else if (b.op === 'level') r = await require('./_lib/bidlevel.js').save(who, b);   /* patch BIDLEVEL: scope items / cell picks / plugs / notes (roles: canInviteSubs) */
@@ -2118,6 +2177,7 @@ async function bhHandler(event){
     else if (b.op === 'postjob') r = await postjob(who, b);
     else if (b.op === 'pmpick') r = await pmPick(who, b);   /* patch BSPMAPPR: ✅ Approve / 👤 Pick another / ✕ Decline a bid-site PM pick (Owners) */
     else if (b.op === 'filevis') r = await fileVis(who, b);   /* patch BIDFORM: 🔒 staff only / 👁 show to subs on one file */   /* patch BIDPOST: 📢 Put on bid portal */
+    else if (b.op === 'planskeep') r = await plansKeep(who, b);   /* patch PLANSPUB */
     else if (b.op === 'unpost') r = await unpost(who, b);
     else if (b.op === 'cleanup') r = await cleanup(who, b);
     else if (b.op === 'archive') r = await archive(who, b);   /* patch SYS2 */
@@ -2144,7 +2204,7 @@ async function bhHandler(event){
     if (!r.code && /^(postjob|plans|addendum|post)$/.test(s(b.op))) {   /* patch AUTOTAKEOFF: plans on a posted bid job → the automatic takeoff (prime bids first) */
       try { const jb = await jobRow(s(b.jobId) || s(r.jobId) || s(r.id) || s(r.job && r.job.id)); if (jb) await require('./_lib/autotakeoff.js').onBidJob(null, jb, b.op); } catch (e) { /* never blocks the bid site */ }
     }
-    return r.code ? J(r.code, Object.assign({ error: r.error }, r.subBlocked ? { subBlocked: r.subBlocked } : {}, r.duplicate ? { duplicate: true, existingId: r.existingId, existingTitle: r.existingTitle } : {}, r.already ? { already: true } : {}, r.prio10 ? { prio10: r.prio10 } : {}, r.resbids ? { resbids: r.resbids } : {}), C) : J(200, r, C);   /* patch RESBIDS: + why */   /* patch BSFILL: + the job it duplicates · patch BSPMAPPR: + already decided */
+    return r.code ? J(r.code, Object.assign({ error: r.error }, r.subBlocked ? { subBlocked: r.subBlocked } : {}, r.duplicate ? { duplicate: true, existingId: r.existingId, existingTitle: r.existingTitle } : {}, r.already ? { already: true } : {}, r.prio10 ? { prio10: r.prio10 } : {}, r.toAdmin ? { toAdmin: r.toAdmin } : {}, r.resbids ? { resbids: r.resbids } : {}, r.noPlans ? { noPlans: r.noPlans } : {}, r.plansUnsure ? { plansUnsure: true } : {}), C) : J(200, r, C);   /* patch RESBIDS: + why */   /* patch BSFILL: + the job it duplicates · patch BSPMAPPR: + already decided */
   } catch (e) {
     try { event.__gcSrvErr = e; } catch (x) {}   /* patch ERRDIGEST: for the wrapper's log only */
     return J(e.status || 502, { error: e.status ? e.message : 'The bid portal could not be reached: ' + s(e && e.message) }, C);

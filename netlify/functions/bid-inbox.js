@@ -2636,8 +2636,12 @@ async function planPickApi(event, qs, C){
   const pp = (await kvGet(KV_PP)) || {};
   const R = await ppRole(who), can = ppCan(R); if (R.estimator && !who.admin && !who.office) who.estimator = true;   /* patch PPLOGIN (the people list's Estimator role too) */
   if (event.httpMethod === 'GET') {
-    if (qs.ready) { if (!(R.owner || R.exec || R.office || R.estimator)) return J(403, { error: 'Owners, executives, the office and estimators only.' }, C);   /* patch PPLOGIN: 📢 Ready to post */
-      try { return J(200, { ok: true, drafts: await PPR().list(Object.assign({}, R, { email: who.email, name: who.name }), ppReadyCtx()) }, C); } catch (e) { return J(500, { error: 'Could not read the drafts.' }, C); } }
+    if (qs.ready) {   /* patch PPLOGIN: 📢 Ready to post. patch BPREADY (owner 12/28: the assistant PM will estimate): anyone else reads only the bid cards they are the assigned estimator of, or sent in */
+      const role = !!(R.owner || R.exec || R.office || R.estimator || R.adm);
+      try { const RV = Object.assign({}, R, { email: who.email, name: who.name }); let drafts = await PPR().list(RV, ppReadyCtx());
+        if (!role) { drafts = arr(drafts).filter(d => d && d.group === 'bid'); if (!drafts.length) return J(403, { error: 'Owners, executives, the office and estimators only.' }, C); }
+        let bp = null; try { bp = await require('./_lib/bidready.js').page(RV); } catch (e) {}   /* patch BPREADY */
+        return J(200, { ok: true, drafts, bp }, C); } catch (e) { return J(500, { error: 'Could not read the drafts.' }, C); } }
     if (qs.rooms) return ppRoomsApi(qs, who, R, E, C);   /* patch PLANACCESS: 📐 Plan rooms for the people who use them */
     if (qs.admin) {
       if (!R.adm) return J(403, { error: 'Only an Admin opens the 📐 plan rooms — ask an admin.', askAdmin: true }, C);   /* patch BIDFULL: the plan-room list (sign-in pages, logins' state) — the Admin role only */
@@ -2662,11 +2666,17 @@ async function planPickApi(event, qs, C){
     const RR = Object.assign({}, R, { email: who.email, name: who.name }), id = s(b.id).slice(0, 100), X = ppReadyCtx();
     if (op === 'ready.p10') {   /* patch RESBIDS (owner 12/16): a lead set to priority 10 → ONE pre-filled ✅ Approvals card for the person who set it (_lib/p10card.js) — never a post */
       if (!(R.owner || R.exec || R.office || R.estimator || R.pm)) return J(403, { error: 'Only staff who set priorities make the card.' }, C);
-      const r = await require('./_lib/p10card.js').create(s(b.leadId).slice(0, 120), { email: who.email, claim: b.claim === true }, X);
+      /* patch BPREADY (owner 12/28): a commercial lead an Owner / Admin sets to 10 = the approval, it goes on by itself with the next run; anyone else → the admins' card */
+      const BR = require('./_lib/bidready.js'), lid = s(b.leadId).slice(0, 120); let ln = null; try { ln = await require('./_lib/prio10.js').leadNow(lid); } catch (e) { return J(503, { error: 'The lead could not be read. Try again.' }, C); }
+      const lk = ln && ln.lead ? require('./_lib/resbids.js').kindOf(ln.lead) : 'commercial'; let ra = false; if (lid && lk === 'commercial' && b.auto !== true) { try { ra = await BR.isAdmin(who); } catch (e) { ra = false; } }
+      if (ra) { const jobs = await ppPortalJobs(); if (jobs === null) return J(503, { error: 'The bid portal could not be read. Try again.' }, C); return J(200, await BR.approve(ln && ln.lead ? s(ln.lead.id) : lid, who, ln, jobs), C); }
+      const r = await require('./_lib/p10card.js').create(lid, { email: who.email, name: who.name, claim: b.claim === true }, X);
       return r && r.code ? J(r.code, { error: r.error }, C) : J(200, r, C);
     }
-    const r = op === 'ready.post' ? await PPR().post(id, RR, X) : op === 'ready.dismiss' ? await PPR().dismiss(id, RR, X) : op === 'ready.done' ? await ppReadyDone(id, s(b.jobId).slice(0, 120), RR, X) : { code: 400, error: 'Unknown action.' };
-    return r && r.code ? J(r.code, { error: r.error }, C) : J(200, r || { ok: true }, C);
+    const BR = require('./_lib/bidready.js');   /* patch BPREADY */
+    const r = op === 'ready.undo10' ? await BR.undo(s(b.leadId).slice(0, 120), who) : op === 'ready.save' ? await BR.save(id, RR, b, X) : op === 'ready.postall' ? (RR.adm ? await BR.postAll(RR, X) : { code: 403, error: 'Only an Owner or Admin posts them.' }) : op === 'ready.inv' ? await require('./_lib/inviteok.js').open(who, s(b.jobId).slice(0, 120)) : op === 'ready.invsend' ? await require('./_lib/inviteok.js').send(who, { jobId: s(b.jobId).slice(0, 120), picks: b.picks }, X) : op === 'ready.invno' ? await require('./_lib/inviteok.js').notNow(who, s(b.jobId).slice(0, 120)) :   /* patch SUBSORT: a 10's matching subs, an Admin sends them */
+      op === 'ready.post' ? await PPR().post(id, RR, X, { vis: s(b.vis) }) : op === 'ready.dismiss' ? await PPR().dismiss(id, RR, X) : op === 'ready.done' ? await ppReadyDone(id, s(b.jobId).slice(0, 120), RR, X) : { code: 400, error: 'Unknown action.' };
+    return r && r.code ? J(r.code, Object.assign({ error: r.error }, r.noPlans ? { noPlans: r.noPlans } : {}, r.plansUnsure ? { plansUnsure: true } : {}), C) : J(200, r || { ok: true }, C);
   }
   if (op === 'check') {
     const id = s(b.id).slice(0, 100); let it = arr(await kvGet(KV)).find(x => x && x.id === id) || null, pseudo = null;
@@ -3635,7 +3645,7 @@ exports.handler = async function(event){
       if (mode === 'public') { const RBX = require('./_lib/resbids.js'); if (RBX.isResidential(it)) return J(409, { error: RBX.MSG_PUBLIC, resbids: { residential: true, why: 'public' } }, C); }   /* patch RESBIDS (owner 12/16) */
       const auto = false;   /* patch BIDAUTO: a person's call opens it as they chose; nothing opens a job by itself (was: BID_PORTAL_AUTO=1 opened a draft as private) */   /* patch BIDPOST: no automatic private job */   /* patch SYS: an estimator lead's bid job is PRIVATE at once (never downgrades a public one) */
       let pr; try { pr = await portalApi().setPortal(it, { mode: auto ? 'private' : mode, auto, scope: b.scope, scopeMode: b.scopeMode, sharedNotes: b.sharedNotes, plansLinks: b.plansLinks || it.plansLinks }, who); } catch (e) { return J(502, { error: 'The sub bid portal could not be reached: ' + s(e && e.message) }, C); }
-      if (!pr.ok) return J(pr.code || 502, { error: pr.error }, C);
+      if (!pr.ok) return J(pr.code || 502, Object.assign({ error: pr.error }, pr.toAdmin ? { toAdmin: pr.toAdmin } : {}, pr.noPlans ? { noPlans: pr.noPlans } : {}, pr.plansUnsure ? { plansUnsure: true } : {}, pr.prio10 ? { prio10: pr.prio10 } : {}), C);   /* patch BPREADY */
       const mark = { jobId: pr.jobId, state: pr.state, visibility: pr.visibility, at: nowIso(), by: who.email };
       if (s(b.id)) { try { await kvCas(KV, v => { const list = arr(v); const x = list.find(y => y && y.id === it.id); if (!x) return undefined; x.portal = Object.assign({}, x.portal || {}, mark); x.updatedAt = nowIso(); return list; }); } catch (e) {} }
       return J(200, Object.assign({ ok: true }, mark), C);
@@ -3645,7 +3655,7 @@ exports.handler = async function(event){
       if (!it || it.status === 'dismissed') return J(404, { error: 'No such lead in the inbox.' }, C);
       { const RBX = require('./_lib/resbids.js'); if (RBX.isResidential(it)) return J(409, { error: RBX.MSG_PUBLIC, resbids: { residential: true, why: 'publish' } }, C); }   /* patch RESBIDS (owner 12/16): a residential lead never goes up 🌐 public as a whole job from here */
       let pr; try { pr = await portalApi().publish(it, who); } catch (e) { return J(502, { error: 'The bid portal could not be reached: ' + s(e && e.message) }, C); }
-      if (!pr.ok) return J(pr.code || 502, { error: pr.error }, C);
+      if (!pr.ok) return J(pr.code || 502, Object.assign({ error: pr.error }, pr.toAdmin ? { toAdmin: pr.toAdmin } : {}, pr.noPlans ? { noPlans: pr.noPlans } : {}, pr.plansUnsure ? { plansUnsure: true } : {}, pr.prio10 ? { prio10: pr.prio10 } : {}), C);   /* patch BPREADY */
       let item = null;
       try { await kvCas(KV, v => { const list = arr(v); const x = list.find(y => y && y.id === it.id); if (!x) return undefined; x.portal = Object.assign({}, x.portal || {}, { jobId: pr.jobId, state: 'published', publishedAt: nowIso(), publishedBy: who.email }); x.rev = (x.rev || 1) + 1; x.updatedAt = nowIso(); item = x; return list; }); } catch (e) {}
       return J(200, { ok: true, state: 'published', jobId: pr.jobId, already: !!pr.already, item }, C);
@@ -3698,7 +3708,7 @@ exports.backgroundHandler = async function(event){
 };
 
 /* shared with bid-watch.js, and the test harness */
-exports._lib = { handOff, lqDeps, auto48, roleRules, emergLadder, emergTick2, elDeps, planRoomSource, leadSigOf, liteList, KV_SIG, routeLead, releaseHolds, defaultAssign, holdPick, env, s, low, arr, nowIso, sha256, sb, sbUrl, svcH, kvRead, kvGet, kvCas, kvPut, upsert, afterStore, flushPortal, portalApi, alertsApi, findMatch, normTitle, normCity, normNum, itemId, isoDay, hhmm, dueOf, guessType, boardOf,
+exports._lib = { ppReadyCtx, handOff, lqDeps, auto48, roleRules, emergLadder, emergTick2, elDeps, planRoomSource, leadSigOf, liteList, KV_SIG, routeLead, releaseHolds, defaultAssign, holdPick, env, s, low, arr, nowIso, sha256, sb, sbUrl, svcH, kvRead, kvGet, kvCas, kvPut, upsert, afterStore, flushPortal, portalApi, alertsApi, findMatch, normTitle, normCity, normNum, itemId, isoDay, hhmm, dueOf, guessType, boardOf,
   decodeEntities, htmlToText, DEFAULT_SETTINGS, KV, KV_SET, dbReady, sbKey, estimatorOf, isCommercial };
 exports._test = { bfUpsert, bfApi, bfRole, bfAdmin, rawText, bidDocsFromEmail, KV_BIDDOCS, radiusGate, miles, bidPath, noticeGate, cleanupPick, CLEANUP_REASON, BF, bidsKind, knownSubs, repliesApi, unsortedBidsMail, fetchPlans, leadItem, isCommercial, estimatorOf, subBidFromEmail, portalJobs, KV_SUBBIDS, svixOk, verified, forBids, forLeads, leadAddrs, forOrders, orderAddrs, otherInbox, ownOrAuto, linksOf, sourceHint, recordsFrom, extract, readMail, processEvent, applyAct, upsert, findMatch, trim, handoffSig, staffAuth, cleanSettings, LEAD_TOOL, afterStore, flushPortal, kvTable, resetKvTable: () => { KVT = null; } };
 /* patch WEB: website-intake.js keeps an applicant's résumé in crm-files the same way */

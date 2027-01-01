@@ -142,6 +142,7 @@ put('gc_lead_inbox_kv', 'gc_lead_inbox', [
   { id: 'LI-acme1', title: 'Acme Clinic Reroof', status: 'new', rev: 1, bidDue: '2026-12-22', estimatorEmail: 'est2@grayco-cs.com', receivedAt: '2026-12-02T10:00:00Z', plansLinks: [{ url: 'https://bid.acme-repro.test/p/77' }] },
   { id: 'LI-acme2', title: 'Acme Library', status: 'new', rev: 1, bidDue: '2026-12-23', receivedAt: '2026-12-02T10:00:00Z', plansLinks: [{ url: 'https://bid.acme-repro.test/p/77' }] }]);
 
+require(path.join(BUILD, 'netlify/functions/_lib/bidready.js'))._D.staff = async () => USERS.map(u => ({ email: u.email, role: u.role, active: true }));   /* patch BPREADY: who is an admin */
 /* ── B. planpick: CRM login over Netlify, a CRM plan room ── */
 {
   const E = k => ({ PLANROOM_MR_USER: ENVUSER, PLANROOM_MR_PASS: ENVPASS })[k] || '';
@@ -407,7 +408,8 @@ ok('C21 a sign-in page that is not https on a public host is refused', bad.code 
   const o2 = await readyAs('office'), e2 = await readyAs('est2');
   ok('P4 the office sees an assigned bid’s draft and may post it (owner 12/9); another estimator sees nothing', arr(o2.drafts).some(d => d.id === 'LI-rdy1' && d.canPost) && !arr(e2.drafts).some(d => d.id === 'LI-rdy1'), [o2.drafts, e2.drafts]);
   put('gc_kv', 'gc_lead_keep', JSON.stringify({ recs: [{ k: ['id:L-LI-rdy1'], f: { prio: { v: 10, at: '2026-12-06T10:00:00.000Z', by: 'Estimator A' } } }] }));   /* patch PRIO10: only a priority-10 lead goes on the bid portal */
-  const pr = await call('est', 'POST', {}, { op: 'ready.post', id: 'LI-rdy1' });
+  const pr0 = await call('est', 'POST', {}, { op: 'ready.post', id: 'LI-rdy1' }); ok('P4b the 10 was not set by an admin: the estimator alone does not put it on the portal (owner 12/28)', pr0.code !== 200 && !Object.values(SP).some(r => r.collection === 'jobs'), pr0);
+  const pr = await call('owner', 'POST', {}, { op: 'ready.post', id: 'LI-rdy1' });
   const jobs1 = Object.values(SP).filter(r => r.collection === 'jobs');
   const job1 = jobs1[0] && jobs1[0].data, plans1 = arr((Object.values(SP).find(r => r.collection === 'plans') || {}).data && Object.values(SP).find(r => r.collection === 'plans').data.items);
   ok('P5 📢 Post → bid-hub postjob: ONE bid job, linked to the lead, the plans / spec / addendum copied — never the bid form', pr.code === 200 && pr.j.mode === 'post' && jobs1.length === 1 && job1.crmLeadId === 'L-LI-rdy1' && job1.title === 'Northgate Clinic Reroof' && plans1.length === 4 && !plans1.some(f => /Bid Form/.test(f.name)) && !JSON.stringify(SPW).includes('Bid Form'), [pr.j, jobs1.length, plans1.map(f => f.name)]);
@@ -418,7 +420,7 @@ ok('C21 a sign-in page that is not https on a public host is refused', bad.code 
   await BI._test.planPickRun(['LI-rdy1'], { by: 'test', budgetMs: 60000 });
   est = await readyAs('est'); const d6 = arr(est.drafts).find(d => d.id === 'LI-rdy1');
   ok('P7 the job is already posted → only the NEW addendum (1 file) as "📢 New for the bid portal", told once', d6 && d6.mode === 'addendum' && d6.files.length === 1 && /Addendum 2/.test(d6.files[0].name) && POSTS.filter(p => p.pp.kind === 'ready' && /New for the bid portal: Northgate/.test(p.text)).length === 1, d6);
-  const pa = await call('est', 'POST', {}, { op: 'ready.post', id: 'LI-rdy1' });
+  const pa = await call('owner', 'POST', {}, { op: 'ready.post', id: 'LI-rdy1' });
   const job1b = Object.values(SP).filter(r => r.collection === 'jobs');
   ok('P8 📢 Post → bid-hub addendum on that job (Addendum 2, its one file); never a second job', pa.code === 200 && pa.j.mode === 'addendum' && job1b.length === 1 && arr(job1b[0].data.addenda).length === 1 && job1b[0].data.addenda[0].num === 2 && job1b[0].data.addenda[0].files.length === 1, [pa.j, job1b.map(r => r.data.addenda)]);
   /* ✕ Not for portal stays dismissed */

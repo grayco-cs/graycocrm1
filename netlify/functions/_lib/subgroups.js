@@ -111,6 +111,8 @@ function papersOf(rec, user, docs, vocab, trades){
   const licStates = items.filter(function(it){ return it && /^license/.test(s(it.type)) && s(it.licState); }).map(function(it){ return C.stateOf(it.licState); }).filter(Boolean);
   return { w9: !!(r.w9 || fk(/w-?9/i) || has('w9')), coi: !!(r.coi || coiExp || fk(/\bcoi\b|liabil/i) || has('coi')), coiExp: C.ymd(coiExp), licMissing: licMissing, licStates: licStates };
 }
+/* patch SUBSORT: a person's correction stays with the sub when a bid-site sign-up gets its CRM record (its key changes from its e-mail to the record) */
+function fixOf(doc, key, emails){ const F = obj(obj(doc).fixes); if (F[key]) return obj(F[key]); let b = {}; arr(emails).forEach(function(e){ const f = obj(F['e:' + low(e)]); if (s(f.at) > s(b.at)) b = f; }); return b; }
 /* in: { recs (CRM Subs / Vendors records that are subs), users (bid-site accounts), docs {userId: items}, bids [bid data], invites [invite data],
    doc (the store), flags { com(flag, rec), res(flag, rec) }, blocked(email), noInvite(rec) → '' | why, decisions (gc_sub_same), match (sub-match), vocab, today } */
 function buildSubs(I){
@@ -131,7 +133,7 @@ function buildSubs(I){
   const invBy = {}; arr(I.invites).forEach(function(v){ const e = low(v && v.email); if (e && !v.archivedAt) invBy[e] = (invBy[e] || 0) + 1; });
   const list = order.map(function(k){
     const e = out[k], r = e.rec || {}, u = e.users.find(function(x){ return x.approved; }) || e.users[0] || null;
-    const fix = obj(doc.fixes[k]);
+    const fix = fixOf(doc, k, (SM.emailsOf ? SM.emailsOf(r) : [low(r.email)]).concat(e.users.map(function(x){ return low(x.email); })));   /* patch SUBSORT */
     const typed = arr(r.trades).concat([r.trade, r.cat]).concat(u ? arr(u.trades) : []).filter(function(x){ return typeof x === 'string' && s(x); });
     const nt = C.normTrades(typed, vocab);
     const trades = Array.isArray(fix.trades) ? fix.trades.map(C.fam) : nt.ids;
@@ -159,13 +161,14 @@ function buildSubs(I){
       papers: papersOf(r, u, u ? obj(I.docs)[s(u.id)] : null, vocab, trades.map(function(t){ return C.tradeLabel(t, vocab); })),
       prefCom: flagC === 'preferred' && status !== 'dnu', prefRes: flagR === 'preferred' && status !== 'dnu',
       bids: b.n, wins: b.won, winRate: b.n ? Math.round(100 * b.won / b.n) : null, lastBidAt: b.last, invitedCount: emails.reduce(function(n, x){ return n + (invBy[x] || 0); }, 0),
+      src: { rec: e.rec, users: u ? [u].concat(e.users.filter(function(x){ return x !== u; })) : e.users },   /* patch SUBSORT: server only, never in subOut */
       fixed: fix.at ? { by: s(fix.byName || fix.by), at: s(fix.at) } : null, archivedAt: arch.at && !arch.restoredAt ? s(arch.at) : ''
     };
   });
   /* merges: the second record rides on the first (both stay as they are; the groups count them once) */
   const byKey = {}; list.forEach(function(x){ byKey[x.key] = x; });
   Object.keys(doc.merges).forEach(function(k){ const m = obj(doc.merges[k]); const a = byKey[s(m.into)], b = byKey[k]; if (!a || !b || m.undoneAt || a === b) return;
-    b.mergedInto = a.key; ['trades', 'emails', 'phones', 'kinds'].forEach(function(f){ a[f] = arr(a[f]).concat(arr(b[f])).filter(function(x, i, l){ return l.indexOf(x) === i; }); });
+    b.mergedInto = a.key; ['trades', 'emails', 'phones', 'kinds', 'tradesTyped'].forEach(function(f){ a[f] = arr(a[f]).concat(arr(b[f])).filter(function(x, i, l){ return l.indexOf(x) === i; }); });
     a.mergedFrom = arr(a.mergedFrom).concat([b.key]); a.prefCom = a.prefCom || b.prefCom; a.prefRes = a.prefRes || b.prefRes; if (b.status === 'dnu') a.status = 'dnu'; a.bids += b.bids; a.wins += b.wins; a.winRate = a.bids ? Math.round(100 * a.wins / a.bids) : null; if (b.lastBidAt > a.lastBidAt) a.lastBidAt = b.lastBidAt; });
   return list.filter(function(x){ return !x.mergedInto; });
 }
@@ -398,4 +401,4 @@ async function onApproved(item){
   return res && res.ok ? { ok: true, sent: true, invited: res.invited, mailed: res.mailed, queued: res.queued } : { ok: false, error: s(res && res.error) || 'Not sent.' };
 }
 
-module.exports = { KEY, LOG_KEY, normDoc, roleOf, buildSubs, papersOf, groupView, groupsOf, preview, sampleJob, subOut, act, view, forJob, onPosted, onApproved, plan, log, update, apprId, _D };
+module.exports = { KEY, LOG_KEY, normDoc, roleOf, buildSubs, fixOf, load, papersOf, groupView, groupsOf, preview, sampleJob, subOut, act, view, forJob, onPosted, onApproved, plan, log, update, apprId, _D };

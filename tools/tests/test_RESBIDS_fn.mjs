@@ -101,25 +101,27 @@ const draftFor = (did, id) => ({ id: did, itemId: 'LI-' + did, state: 'open', mo
   r = await post(ET, 'R3', { trades: [], wholeJob: true });
   const j3 = jobsFor('R3')[0] || {};
   ok('R5 🏠 Whole job chosen by a person → posted, 🔒 private', r.code === 200 && j3.visibility === 'private' && j3.resMode === 'whole', { r, j3: { v: j3.visibility, m: j3.resMode } });
-  r = await post(OT, 'R4', { visibility: 'public', trades: ['Roofing'], resPublic: true });
+  r = await post(OT, 'R4', { visibility: 'public', trades: ['Roofing'], resPublic: true, files: [{ ref: 'sb:crm-files/leads/p1-plans.pdf', name: 'A-1 Plans.pdf', type: 'application/pdf', size: 700 }] });   /* patch PLANSPUB: public only with plans */
   ok('R6 🌐 public only with the sheet\'s own residential public choice (an Owner) → public', r.code === 200 && (jobsFor('R4')[0] || {}).visibility === 'public', r);
   /* a residential job already public before this change: its edit keeps it public (no live data changed) */
   putRow('jobs', 'J_OLD', { id: 'J_OLD', title: 'Demo Ruby Addition', address: 'R50 Demo Way', crmLeadId: 'R5', status: 'open', visibility: 'public', draft: false, postedAt: AT, postedBy: OWN, publishedAt: AT, publishedBy: OWN, bidDueDate: '2026-12-28', tradesSought: '' }, { job_id: 'J_OLD' });
   r = await post(ET, 'R5', { jobId: 'J_OLD', visibility: 'public', trades: ['Framing'], scope: 'edited' });
   ok('R7 a residential job already 🌐 public → an edit saves and it stays public (only a person\'s Make private / Take down changes it)', r.code === 200 && rowData('jobs/J_OLD').visibility === 'public' && rowData('jobs/J_OLD').status === 'open', r);
 
-  console.log('C. a commercial lead at priority 10 — as before');
-  r = await hub(ET, { op: 'postjob', leadId: 'C1', title: byId('C1').name, address: byId('C1').address, visibility: 'private', trades: [], due: '2026-12-28', files: [], links: [] });
+  console.log('C. a commercial lead at priority 10: an admin posts it; the estimator\'s try goes to the admins');
+  /* patch BPREADY (owner 12/28: "9 needs approval for portal to admin" · "Priority 10 go auto" when an admin set it): what an estimator, a PM or the office posts goes to the admins as a filled-in card */
+  const RO = { email: OWN, name: 'Demo Owner', owner: true, adm: true }; for (const id of ['C1', 'C2', 'C4']) { r = await post(ET, id); ok('C0 the estimator posts ' + id + ' → sent to an admin, nothing on the portal', r.code === 409 && /Sent to an admin/.test(r.j.error) && !jobsFor(id).length, r); }
+  r = await hub(OT, { op: 'postjob', leadId: 'C1', title: byId('C1').name, address: byId('C1').address, visibility: 'private', trades: [], due: '2026-12-28', files: [], links: [] });
   ok('C1 📢 Put selected (no trades) → posted, as before', r.code === 200 && jobsFor('C1').length === 1, r);
-  r = await PPR.post('D2', RE, readyCtx({ D2: draftFor('D2', 'C3') }));
+  r = await PPR.post('D2', RO, readyCtx({ D2: draftFor('D2', 'C3') }));
   ok('C2 📢 Ready to post a commercial P10 lead → posted, as before', r.ok === true && jobsFor('C3').length === 1, r);
-  r = await post(ET, 'C2', { visibility: 'public', trades: ['Drywall'] });
+  r = await post(OT, 'C2', { visibility: 'public', trades: ['Drywall'], files: [{ ref: 'sb:crm-files/leads/p1-plans.pdf', name: 'A-1 Plans.pdf', type: 'application/pdf', size: 700 }] });
   ok('C3 🌐 public → public, as before', r.code === 200 && (jobsFor('C2')[0] || {}).visibility === 'public', r);
-  r = await post(ET, 'C4', { visibility: 'private', trades: ['Paint'] });
+  r = await post(OT, 'C4', { visibility: 'private', trades: ['Paint'] });
   ok('C4 a plain private post → as before', r.code === 200 && (jobsFor('C4')[0] || {}).visibility === 'private', r);
 
   console.log('P. priority 10 → a pre-filled card, never a post (all leads)');
-  const PC = require(path.join(FN, '_lib/p10card.js'));
+  const PC = require(path.join(FN, '_lib/p10card.js')), BR = require(path.join(FN, '_lib/bidready.js')); BR._D.now = () => Date.parse('2026-12-16T10:00:00-06:00');
   const BELL = [], PING = [], STOREP = { drafts: {} };
   Object.assign(PC._D, { now: () => Date.parse('2026-12-16T10:00:00-06:00'), owners: async () => [OWN], subs: async () => [{ id: 's1', company: 'Demo Wall Co', email: 'wall@demosub.test', trades: ['Drywall'] }, { id: 's3', company: 'Demo Paint Co', email: 'paint@demosub.test', trades: ['Paint'] }, { id: 's2', company: 'Demo Floor Co', email: 'floor@demosub.test', trades: ['Flooring'] }],
     post: async m => { BELL.push(m); return { ok: true }; }, ping: async (w, b) => { PING.push(b); return { ok: true }; } });
@@ -129,30 +131,31 @@ const draftFor = (did, id) => ({ id: did, itemId: 'LI-' + did, state: 'open', mo
   const jb0 = rowsOf('jobs').length;
   r = await PC.create('P1', { email: EST }, PX); const r1b = await PC.create('P1', { email: EST }, PX);
   const c1 = cards('P1')[0] || {}, b1 = c1.body || {};
-  ok('P1 the estimator sets P1 to 10 → exactly one card, for the estimator; again → no second card', r.state === 'open' && r1b.state === 'exists' && cards('P1').length === 1 && JSON.stringify(c1.forEmails) === JSON.stringify([EST]), { r, r1b, c1 });
+  ok('P1 the estimator sets P1 to 10 → exactly one card, for the admins and the estimator; again → no second card', r.state === 'open' && r1b.state === 'exists' && cards('P1').length === 1 && c1.forEmails.slice().sort().join() === [EST, OWN].sort().join() && c1.group === 'bid', { r, r1b, c1 });
   ok('P2 … pre-filled: title, scope, trades from the lead, plan files (no bid form), sub due 1 business day before ours, address, 🔒 private, matching subs (shown only)',
     b1.title === 'Demo Pine Clinic' && /4,000 SF/.test(b1.scope) && b1.trades.join() === 'Drywall,Paint' && c1.files.length === 1 && c1.files[0].name === 'A-1 Plans.pdf' && b1.due === '2026-12-28', { b1, files: c1.files });
   ok('P2b … location: the full address (private) and the city for a public post; the visibility private; subs ticked: Demo Wall Co + Demo Paint Co', /P10 Demo Way/.test(b1.address) && b1.city === 'Memphis, TN' && b1.visibility === 'private' && (c1.invite || []).map(x => x.name).join() === 'Demo Wall Co,Demo Paint Co' && c1.invite.every(x => x.selected === true), { b1, inv: c1.invite });
-  ok('P3 a 🔔 naming the estimator, no text (not due within 48 h); the bid site has 0 postings; nobody invited yet', BELL.length === 1 && BELL[0].notify[0].e === EST && !PING.length && rowsOf('jobs').length === jb0 && !jobsFor('P1').length && !IVC.length && !rowsOf('invites').length, { BELL, PING });
+  ok('P3 no single notice for the card (one grouped notice a day: _lib/bidready.js), no text; the bid site has 0 postings; nobody invited yet', !BELL.length && !PING.length && rowsOf('jobs').length === jb0 && !jobsFor('P1').length && !IVC.length && !rowsOf('invites').length, { BELL, PING });
   STOREP.drafts['p10:P1'].body.trades = ['Paint']; STOREP.drafts['p10:P1'].body.scope = 'Reviewed: paint only';   /* the reviewer changed it (✏️) */
-  r = await PPR.post('p10:P1', { email: OWN, name: 'Demo Owner', owner: true }, PX);
+  ok('P3b the estimator cannot approve it', (await PPR.post('p10:P1', RE, PX)).code === 403 && !jobsFor('P1').length);
+  r = await PPR.post('p10:P1', RO, PX);
   const jP1 = jobsFor('P1')[0] || {};
   ok('P4 ✅ Post it → on the bid portal with the reviewed fields (Paint only, the reviewed scope, 🔒 private, the plan file); the card is done', r.ok === true && jP1.tradesSought === 'Paint' && /Reviewed: paint only/.test(jP1.scope) && jP1.visibility === 'private' && cards('P1')[0].state === 'posted', { r, j: { t: jP1.tradesSought, s: jP1.scope, v: jP1.visibility } });
   const invP1 = rowsOf('invites').map(x => x.data || {}).filter(x => x.jobId === jP1.id).map(x => x.email).sort();
   ok('P4b … the 2 ticked subs invited through the existing path (bid-hub op invite, once, after the post)', IVC.length === 1 && IVC[0].jobId === jP1.id && IVC[0].emails.slice().sort().join() === 'paint@demosub.test,wall@demosub.test' && invP1.join() === 'paint@demosub.test,wall@demosub.test', { IVC, invP1, r });
   r = await PC.create('P2', { email: OWN }, PX);
-  r = await PPR.dismiss('p10:P2', { email: OWN, owner: true, title: 'Owner' }, PX);
+  r = await PPR.dismiss('p10:P2', { email: OWN, owner: true, adm: true, title: 'Owner' }, PX);
   const c2 = cards('P2')[0] || {};
   ok('P5 ✖ Don\'t post → nothing posted, nobody invited; the card archived (kept, not deleted)', r.ok === true && !jobsFor('P2').length && IVC.length === 1 && c2.state === 'dismissed' && c2.archived === true, { r, c2 });
   r = await PC.create('P3', { email: EST }, PX); const c3 = cards('P3')[0] || {};
   ok('P6 a residential lead → 🔒 private + 🔧 trade by trade by default', c3.body && c3.body.visibility === 'private' && c3.body.residential === true && c3.body.resMode === 'trades' && c3.body.wholeJob === false, c3.body);
   r = await PC.create('P4', { auto: true }, PX); const c4 = cards('P4')[0] || {};
   r = await PC.create('P5', { auto: true }, PX); const c5 = cards('P5')[0] || {};
-  ok('P7 set to 10 by an automation → the card goes to the estimator; no estimator → the Owners', JSON.stringify(c4.forEmails) === JSON.stringify([EST]) && JSON.stringify(c5.forEmails) === JSON.stringify([OWN]) && c5.forAdmins === true, { c4: c4.forEmails, c5: c5.forEmails });
+  ok('P7 set to 10 by an automation → the card goes to the admins (its estimator sees it too)', c4.forEmails.slice().sort().join() === [EST, OWN].sort().join() && JSON.stringify(c5.forEmails) === JSON.stringify([OWN]) && c5.forAdmins === true, { c4: c4.forEmails, c5: c5.forEmails });
   ok('P8 the card is only for its person (+ Owners): another estimator cannot post the Owners\' card', (await PPR.post('p10:P5', { email: 'other@grayco-cs.com', estimator: true }, PX)).code === 403);
   const p0 = PING.length;
   r = await PC.create('P6', { email: EST }, PX); const c6 = cards('P6')[0] || {};
-  ok('P9 bid due within 48 h → the card is urgent and the normal staff ping goes (once)', c6.urgent === true && PING.length === p0 + 1 && PING[p0].urgent === true, { c6: c6.urgent, PING });
+  ok('P9 bid due within 48 h → the card is urgent (the grouped urgent notice: _lib/bidready.js)', c6.urgent === true && PING.length === p0, { c6: c6.urgent, PING });
   ok('P10 none of P2–P6 is on the bid site (only the one Posted)', ['P2', 'P3', 'P4', 'P5', 'P6'].every(id => !jobsFor(id).length));
 
   console.log('Z. nobody contacted');

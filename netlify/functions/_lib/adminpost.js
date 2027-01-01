@@ -195,6 +195,8 @@ async function after(old, job, poster, opts){
     const msg = { id: 'M_APOST_' + crypto.createHash('sha256').update(s(job.id) + '|' + ap.at + '|' + e).digest('hex').slice(0, 14),
       pid: s(job.crmProjectId) || s(job.crmLeadId) || ('bidjob:' + s(job.id)), authorId: 'admin-post', authorName: 'Bid portal', text: '@' + name + ' ' + noticeText(it), tags: [uid || e],
       mentions: [{ id: uid, e, n: name }], notify: [{ id: uid, e, n: name, why: 'mention' }], at: new Date(t).toISOString(), source: 'admin-post', link, bidJobId: s(job.id), priority: PRIO };
+    if (opts.group) { try { await opts.group(e, { n: s(job.title), j: s(job.id), id: s(job.crmLeadId), due, roles }); rec.notice = true; } catch (er) { rec.notice = false; }   /* patch BPREADY: posted by itself → one grouped notice (bidready.js tellAuto), not one per job, and no text */
+      if (rec.notice) { out.told++; out.skip[e] = 'texted'; rec.text = 'in the grouped notice'; out.list.push(rec); continue; } }
     try { rec.notice = await _D.post(msg); } catch (er) { rec.notice = false; }
     if (rec.notice) { out.told++; out.skip[e] = true; }
     /* PMTEXTONLY (owner 12/18): a PM / APM / estimator (by position) gets no lead text but his assignment text — the 🔔 notice above only;

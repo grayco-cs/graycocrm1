@@ -67,6 +67,9 @@ function recipientOf(l, prio, o, users, owners){
   if (staffEmail(est)) return { to: [est], why: 'the estimator (set to 10 by an automation)' };
   return { to: arr(owners).filter(staffEmail), why: 'the Owners (set to 10 by an automation, no estimator)', admins: true };
 }
+/* patch BPREADY: the card's fields from the lead alone (_lib/bidready.js fills in the rest) */
+function body(l){ const our = ourDue(l); return { title: s(l.name || l.title).slice(0, 200), address: addrOf(l).slice(0, 240), city: cityOf(l), due: subDue(our.date), dueTime: our.time, ourDue: our.date, ourDueTime: our.time,
+  scope: s(l.scope || l.desc || l.description || l.notes).slice(0, 20000), trades: tradesOf(l), leadId: s(l.id), pmName: s(l.pm || l.estimator), pmEmail: low(l.pmEmail || l.estimatorEmail) }; }
 function build(l, leadId, rcp, subs, now){
   const res = RB().isResidential(l), our = ourDue(l), trades = tradesOf(l), files = filesOf(l), at = new Date(now).toISOString();
   const dueMs = our.date ? Date.parse(our.date + 'T' + (our.time || '17:00') + ':00-06:00') : NaN;
@@ -85,6 +88,8 @@ async function create(leadId, o, ctx){
   const l = n && n.lead; if (!l) return { ok: false, code: 404, error: 'No such lead.' };
   const pv = +(n.prio && n.prio.v) || 0;
   if (pv < 10 && o.claim !== true) return { ok: true, state: 'none', why: 'not priority 10' };
+  /* patch BPREADY (owner 12/28): a commercial lead (or one whose type nobody set) → the admins' card; only an Owner / Admin posts it. Residential: as before */
+  if (RB().kindOf(l) !== 'residential') return require('./bidready.js').card(leadId, { asked: o.email ? { email: o.email, name: o.name } : null, lead: l, prio: Math.max(pv, 10) }, ctx);
   const id = 'p10:' + s(l.id || leadId);
   let jobs = []; try { jobs = arr(ctx.jobs ? await ctx.jobs() : await _D.jobs()); } catch (e) { jobs = []; } if (jobs.some(j => j && s(j.crmLeadId) === s(l.id || leadId) && require('./adminpost.js').onPortal(j))) return { ok: true, state: 'posted', why: 'already on the bid portal' };
   const now = _D.now(); let users = [], owners = [], subs = [];
@@ -104,4 +109,4 @@ async function create(leadId, o, ctx){
   return out;
 }
 function mine(d, R){ R = obj(R); const me = low(R.email); return !!me && arr(d.forEmails).indexOf(me) >= 0; }
-module.exports = { _D, create, build, recipientOf, matchSubs, mine, URGENT_MS };
+module.exports = { _D, create, build, body, files: filesOf, subDue, recipientOf, matchSubs, mine, URGENT_MS };

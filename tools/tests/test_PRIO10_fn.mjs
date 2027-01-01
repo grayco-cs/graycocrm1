@@ -83,22 +83,26 @@ const invites = () => rowsOf('invites').length + rowsOf('invitations').length;
 
 (async () => {
   console.log('A. only priority 10 leads go on the bid portal');
+  /* patch BPREADY (owner 12/28: "9 needs approval for portal to admin" · "Priority 10 go auto" when an admin set it): what an estimator, a PM or the office posts goes to the admins as a filled-in card */
+  const sent = q => q.code === 409 && /Sent to an admin/.test(q.j.error) && !!q.j.toAdmin;
   let r = await post(ET, byId('A1'));
-  ok('A1 an estimator posts a priority-3 lead → 409, the owner\'s words; no bid job made', r.code === 409 && r.j.error === MSG && r.j.prio10 && r.j.prio10.priority === 3 && !jobsFor('A1').length, r);
+  ok('A1 an estimator posts his priority-3 bid → 409, sent to an admin; no bid job made', sent(r) && r.j.prio10 && r.j.prio10.priority === 3 && !jobsFor('A1').length, r);
   r = await post(ET, byId('A2'));
-  ok('A2 no priority at all → refused the same way', r.code === 409 && r.j.error === MSG && !jobsFor('A2').length, r);
+  ok('A2 no priority at all (his bid) → refused the same way', sent(r) && !jobsFor('A2').length, r);
   r = await post(ET, byId('A3'));
-  ok('A3 priority 10 → on the bid portal', r.code === 200 && !!r.j.jobId && jobsFor('A3').length === 1, r);
+  ok('A3a a 10 no admin approved, by the estimator → sent to an admin, not on', sent(r) && !jobsFor('A3').length, r);
+  r = await post(OT, byId('A3'));
+  ok('A3 … an admin posts it → on the bid portal', r.code === 200 && !!r.j.jobId && jobsFor('A3').length === 1, r);
   r = await post(ET, byId('A4'));
   ok('A4 the lead says 10 (older), the person-set record says 5 (newer) → refused (the newest wins)', r.code === 409 && r.j.error === MSG, r);
   r = await post(ET, byId('A5'));
-  ok('A5 the lead says 4 (older), the person-set record says 10 (newer) → posted', r.code === 200 && !!r.j.jobId, r);
+  ok('A5 the lead says 4 (older), the person-set record says 10 (newer) → read as a 10 (sent to an admin)', sent(r) && r.j.prio10.priority === 10, r);
   r = await post(OT, byId('A6'));
   ok('A6 an Owner posts a priority-2 lead → allowed (ADMINPOST makes it 10)', r.code === 200 && r.j.adminPost && keepOf('A6').f.prio.v === 10, r);
   r = await post(XT, byId('A8'));
   ok('A7 an Executive (admin tier) posts a priority-1 lead → allowed', r.code === 200 && !!r.j.jobId, r);
   r = await post(FT, byId('A1'));
-  ok('A8 the office (not an Owner by role) → refused', r.code === 409 && r.j.error === MSG, r);
+  ok('A8 the office (not an Owner by role) → refused, sent to an admin', sent(r) && !jobsFor('A1').length, r);
   /* a job already on the portal stays: its lead drops to 3 later, an estimator saves an edit */
   const J3 = jobsFor('A3')[0].id;
   W.H.cset('gc_lead_keep', Object.assign({}, P(W.H.cget('gc_lead_keep')), { recs: (P(W.H.cget('gc_lead_keep')).recs || []).concat([{ k: ['id:A3'], f: { prio: { v: 3, at: new Date(T).toISOString(), by: 'Demo Estimator' } } }]) }));
@@ -106,22 +110,22 @@ const invites = () => rowsOf('invites').length + rowsOf('invitations').length;
   ok('A9 a job already on the portal (its lead now 3) → stays; the estimator\'s edit saves', r.code === 200 && r.j.jobId === J3 && /edited scope/.test(rowData('jobs/' + J3).scope) && rowData('jobs/' + J3).status === 'open', r);
   r = await hub(ET, { op: 'unpost', jobId: J3 });
   r = await post(ET, byId('A3'), { jobId: J3 });
-  ok('A10 … taken off; putting it back on at priority 3 → refused (it is not on the portal any more)', r.code === 409 && r.j.error === MSG, r);
+  ok('A10 … taken off; the estimator putting it back on → sent to an admin (it is not on the portal any more)', sent(r), r);
   r = await hub(PT, { op: 'postjob', pid: 'P1', title: 'Demo Pine Job', address: '1 Demo Pine St', visibility: 'private', trades: ['Paint'] });
   ok('A11 a PM posts a CRM job (not a lead) → unchanged', r.code === 200 && !!r.j.jobId, r);
   /* 📢 Put selected on bid portal — the page sends the same op per lead */
   const bulk = [];
   for (const id of ['A7', 'A9']) { r = await hub(ET, { op: 'postjob', leadId: id, title: byId(id).name, address: byId(id).address, visibility: 'private', trades: [], due: '2026-12-21', files: [], links: [] }); bulk.push(r); }
-  ok('A12 Put selected: the priority-10 lead goes on, the priority-5 one is refused', bulk[0].code === 200 && bulk[1].code === 409 && bulk[1].j.error === MSG, bulk);
+  ok('A12 Put selected by the estimator: both go to the admins, nothing on the portal', bulk.every(sent) && !jobsFor('A7').length && !jobsFor('A9').length, bulk);
   /* 📢 Ready to post (ppready.post → postjob) */
   const drafts = { D1: { id: 'D1', itemId: 'LI-d1', state: 'open', mode: 'post', leadId: 'A1', estimatorEmail: EST, body: { title: 'Demo Alder Clinic', address: '1 Demo Way', visibility: 'private', trades: ['Roofing'], leadId: 'A1' }, files: [] },
     D2: { id: 'D2', itemId: 'LI-d2', state: 'open', mode: 'post', leadId: 'A7', estimatorEmail: EST, body: { title: 'Demo Almond Row (RTP)', address: '7 Demo Way', visibility: 'private', trades: ['Roofing'], leadId: 'A7' }, files: [] } };
   const ctx = { get: async () => ({ drafts }), cas: async f => f({ drafts }), now: () => T, postjob: (w, b) => F.hub._ops.postjob(w, b) };
   const RE = { email: EST, name: 'Demo Estimator', estimator: true };
   r = await PPR.post('D1', RE, ctx);
-  ok('A13 📢 Ready to post a priority-3 lead → refused, the same words; the draft stays open', r.code === 409 && r.error === MSG && drafts.D1.state === 'open', r);
-  r = await PPR.post('D2', RE, ctx);
-  ok('A14 📢 Ready to post a priority-10 lead → posted', r.ok === true && drafts.D2.state === 'posted', r);
+  ok('A13 📢 Ready to post a priority-3 bid by its estimator → sent to an admin; the draft stays open', r.code === 409 && !!r.toAdmin && drafts.D1.state === 'open', r);
+  r = await PPR.post('D2', { email: OWN, name: 'Demo Owner', owner: true, adm: true }, ctx);
+  ok('A14 📢 Ready to post a priority-10 lead by an admin → posted', r.ok === true && drafts.D2.state === 'posted', r);
 
   console.log('B. setting a lead to 10 puts nothing on the portal by itself (owner 12/10: "all 10s don\'t auto become in portals")');
   const s0 = SMS.length, i0 = invites(), m0 = MAIL.length, n0 = msgs().length, j0 = rowsOf('jobs').length;
@@ -130,8 +134,8 @@ const invites = () => rowsOf('invites').length + rowsOf('invitations').length;
   W.H.cset('leads', LEADS.map(l => l.id === 'B1' ? Object.assign({}, l, { priority: 10, prioritySetAt: new Date(T).toISOString(), prioritySetBy: 'Demo Estimator' }) : l));
   await new Promise(r0 => setTimeout(r0, 30)); T += 31000;
   ok('B2 a lead set to 10 stays off the portal until a person posts it', !jobsFor('B1').length && rowsOf('jobs').length === j0 && msgs().length === n0 && SMS.length === s0);
-  r = await post(ET, byId('B1'));
-  ok('B3 … then the estimator\'s 📢 puts it on (it is a 10 now)', r.code === 200 && jobsFor('B1').length === 1, r);
+  r = await post(OT, byId('B1'));
+  ok('B3 … then an admin\'s 📢 puts it on', r.code === 200 && jobsFor('B1').length === 1, r);
 
   console.log('Z. staff only');
   const staffCells = Object.values(CELL);
