@@ -62,6 +62,9 @@ for (const u of users.slice(1)) ok(u.role + ': no', !!SF && SF.canStart(job(yes(
 ok('a yes for the start is not a yes for turning it in', !!SF && SF.canFinish(job(yes(users[0])), SF.index({}), { admins: A }).ok === false && SF.canFinish(job(yes(users[0], 'done')), SF.index({}), { admins: A }).ok === true);
 ok('turning in: signed yes, unsigned no, small job with its PO yes', done(job({ status: 'active' }), { estimates: [est({ customerSigned: true })] }).ok === true && done(job({ status: 'active' })).ok === false && done(small({ status: 'active' }), { docs: [doc({ cat: 'Purchase order' })] }).ok === true);
 
+{ const w = x => job(Object.assign({ status: 'active', contract: 0, pmCloseout: { at: '2026-12-29T15:00:00Z', by: 'Pat Manager', noCharge: 'warranty' } }, x));
+  ok('warranty work with its reason: nothing to sign', done(w()).ok === true && done(w()).how === 'free', done(w()));
+  ok('… not with a price, not with an estimate, not with another reason', !done(w({ contract: 900 })).ok && !done(w(), { estimates: [est()] }).ok && !done(w({ pmCloseout: { noCharge: 'customer said ok' } })).ok && !done(w({ pmCloseout: {} })).ok); }
 console.log('4. the server: every 15 minutes');
 function world(kv, bids){ const W = { kv: Object.assign({ projects: [], leads: [], estimates: [], projectDocs: [], gc_sign_requests: [], users }, kv), saves: 0 };
   W.D = { read: async ks => { const o = {}; ks.forEach(k => { if (W.kv[k] !== undefined) o[k] = JSON.parse(JSON.stringify(W.kv[k])); }); return o; }, bids: async () => bids || [],
