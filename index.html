@@ -14139,7 +14139,7 @@ W.__GC_STATUSFIX__ = { isTerm:isTerm, norm:norm, sig:sig, stampChanged:stampChan
   firstYear:firstYear, jobYearOf:jobYearOf, stats:function(){ return Object.assign({}, stats); }, _last:LAST };
 })(window);
 </script>
-<!-- GrayCo CRM Build: 33.655-2027-01-01-r410 -->
+<!-- GrayCo CRM Build: 33.655-2027-01-01-r411 -->
 <script>
 /* ===== PERFORMANCE GOVERNOR (must run first) — tames dozens of timers + observers ===== */
 (function(){
@@ -15129,7 +15129,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   window.GC.isUserActive = function(){ return window.__GC_IS_ACTIVE__; };
 
   console.log("[GC] Conservative perf guards active.");
-  console.log("[GC] Build 33.655-2027-01-01-r410");
+  console.log("[GC] Build 33.655-2027-01-01-r411");
   console.log("[GC] Paid-to-date badges DISABLED — use 💎 → 💰 Project Payments.");
 })();
 
@@ -15177,7 +15177,7 @@ try { console.log('[GC] ACCTFIX2: costs count once approved (_gcCostGate), refun
   // This used to do parseInt("33.1-2026-07-10-v71") -> 33 and compare it against
   // a unix timestamp, so the test was always false and the update bar NEVER
   // appeared. Anyone leaving the CRM open kept running an old build forever.
-  var BUILD_ID = "33.655-2027-01-01-r410"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
+  var BUILD_ID = "33.655-2027-01-01-r411"; try{ window.BUILD_ID = BUILD_ID; }catch(e){}
   window.__GC_BUILD_ID__ = BUILD_ID;
   try{ localStorage.setItem('gc_build_id', BUILD_ID); }catch(e){}
 
@@ -366449,5 +366449,6 @@ later(function(){ try { member(); } catch (e) {} }, 4000);
 <script src="jobtrail.js" id="gc-patch-jobtrail"></script>
 <!-- __GC_PATCH_JOBTRAIL__ (owner 12/28): lead, estimate, signature, invoices and expenses on every job; "Close out job" -->
 <script src="jobtrail-core.js"></script>   <!-- the rule (netlify/functions/_lib/jobtrail.js is the same file) -->
-<script src="jobtrail.js" id="gc-patch-jobtrail"></script>   <!-- patch SIGNFIRST: Not signed yet, on the page --><!-- /MKTMEET --><!-- /BESTTIME -->
+<script src="jobtrail.js" id="gc-patch-jobtrail"></script>
+<script src="signfirst.js"></script>   <!-- patch SIGNFIRST: Not signed yet, on the page -->   <!-- patch SIGNFIRST: Not signed yet, on the page --><!-- /MKTMEET --><!-- /BESTTIME -->
 <style id="gc-patch-estpaste-css">/* patch ESTPASTE: Add line item — Category and Unit cost show the whole word / number */@media(min-width:1000px){html #gc-est-overlay #add-line-form>div:has(>.f>#nl-cat){grid-template-columns:minmax(200px,2fr) 124px 166px 112px 150px 146px!important}}@media(min-width:600px) and (max-width:999px){html #gc-est-overlay #add-line-form>div:has(>.f>#nl-cat){grid-template-columns:repeat(3,minmax(0,1fr))!important}}#gc-est3-acts [data-a=bring]{white-space:nowrap}@media(max-width:760px){html #gc-est-overlay .elm input.li[onchange*="'qty'"]{width:104px!important}}</style>
