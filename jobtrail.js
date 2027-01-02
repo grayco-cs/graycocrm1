@@ -101,6 +101,7 @@ function fixBtns(p, k, m){
   if (k === 'invoice') return b('inv', pid, 'Make the invoice', 1);
   return '';
 }
+function askedAdm(p){ var a = obj(p.signAsk); return !!a.at && !a.done && a.kind === 'done'; }
 function texted(p){ return arr(both(C().projectDocs, W._gcProjectDocs)).some(function(d){ return d.okText === true && s(d.pid) === s(p.id) && !d.deleted; }); }
 
 /* ── doing it ── */
@@ -245,6 +246,7 @@ function paintCo(){
   if (!h.ok && !lifted && !over && h.missing.length) {
     if (h.older && (m.admin || m.office)) H += '<div class="skip">' + b('older', p.id, 'Older job, go on') + '</div>';
     else if (m.admin) H += CO.need ? '<div class="skip wy"><input data-trl-reason="1" maxlength="200" placeholder="Short reason, kept on the job" aria-label="Reason">' + b('waive', p.id, 'Go on', 1) + '</div>' : '<div class="skip"><button type="button" class="tx" data-trl="need">Go on without these (Admin)</button></div>';
+    else if (W._gcSignFirst && h.missing.some(function(x){ return x.k === 'contract'; })) H += '<div class="skip">' + (askedAdm(p) ? '<span class="n">An Admin was asked.</span>' : '<button type="button" class="tx" data-trl="askadm" data-pid="' + esc(p.id) + '">No signature? Ask an Admin</button>') + '</div>';
   }
   H += '</div>' + (over && !more1 ? '' : '<footer>' + b('finish', p.id, CO.busy === 'fin' ? 'One moment…' : turnedNow && !over ? 'Turned in ✓' : over ? 'Close out job' : 'Finish', 1, okAll && !CO.busy && (over || !turnedNow) ? '' : ' disabled') + (okAll ? '' : '<small>' + esc(!e1 && (over || !lifted) ? 'First the expenses.' : !e2 && !lifted ? 'First the missing papers.' : 'Pick what to do with the documents.') + '</small>') + '</footer>');
   if (box.__h === H) return; box.__h = H; box.innerHTML = H; var bd = box.querySelector('.bd'); if (bd && CO.top) bd.scrollTop = CO.top; if (bd) bd.addEventListener('scroll', function(){ CO.top = bd.scrollTop; }); box.scrollTop = top;
@@ -326,6 +328,7 @@ D.addEventListener('click', function(ev){
     else if (a === 'allin' || a === 'noexp') { var r = J.checkExp(p, m, exp(p), a === 'noexp', now(), PR); if (r.ok) save(pid, r.patch); say(r.ok ? '' : r.msg, !r.ok); }
     else if (a === 'list') { W._gcCloseout.open(pid); later(watchList, 800); } else if (a === 'dsend') sendPortal(pid); else if (a === 'ddl') download(pid); else if (a === 'dskip') { choose(pid, 'skip', {}); say(''); }
     else if (a === 'older') { var g = J.goOlder(p, m, hold(p), now()); if (g.ok) save(pid, g.patch); say(g.ok ? '' : g.msg, !g.ok); }
+    else if (a === 'askadm') Promise.resolve(W._gcSignFirst.ask(CO.pid, 'done')).then(function(r){ say(r ? '' : 'It did not save. Try again.', !r); });
     else if (a === 'waive') { var w = J.waive(p, m, (D.querySelector('#gc-jt-co [data-trl-reason]') || {}).value, hold(p), now()); if (w.ok) save(pid, w.patch); say(w.msg, !w.ok); }
     else if (a === 'finish') finish(pid);
   } catch (e) { warn(e); toast('That did not work. Reload the page and try again.', true); }
