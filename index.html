@@ -12148,6 +12148,8 @@ W._gcTypedKeep = {
   /* v in field f is only what the office has or had earlier, and nobody made it that on this page: an old copy came by, not an edit */
   notMade: function(k, id, f, v){ if (noteSave(f)) return false; try { var c = D[k] && D[k].cloud.get(String(id)), h = H(v), e = chOf(k, String(id)); e = e && e.i[K2(f, '')]; return !!c && (h === H(c[f]) || (oldOf(k, String(id), K2(f, ''), '') || []).indexOf(h) >= 0) && !(e && e.p[''] && H(e.p[''].d ? undefined : e.p[''].v) === h); } catch (x) { return false; } },
   clean: function(k, l){ try { return settled(k, l, null); } catch (e) { return l; } },
+  /* patch JOBTRAIL: field f of this record was put back by a rule: what stood there was nobody's typing, so it is not put over again */
+  forget: function(k, id, f){ try { id = String(id); var L = chOf(k, id), q = K2(f, ''); if (!L || !L.i[q]) return false; delete L.i[q]; if (!Object.keys(L.i).length) CH[k].delete(id); chSave(k, id); return true; } catch (e) { return false; } },
   waits: waits,   /* patch STAYSENT: something of this job was changed here and is not known to be in the office */
   /* the device's own waiting list put these changes on the list: they are a person's, and noted like one made now (only where the office's copy had what stood there before) */
   again: function(k, was, now, ok){ try { if (!CHK[k] || !Array.isArray(was) || !Array.isArray(now)) return; var P = new Map(); was.forEach(function(r){ var id = idOf(r); if (id) P.set(id, r); }); now.forEach(function(r){ var id = idOf(r), p = id && P.get(id); if (!p || p === r || chOf(k, id)) return; var o = Object.assign({}, p); Object.keys(r).forEach(function(f){ if (ok(id, f)) o[f] = r[f]; }); want(k, id, p, o, true); }); } catch (e) {} },

@@ -42,6 +42,9 @@ TAIL = """<!-- __GC_PATCH_JOBTRAIL__ (owner 12/28): lead, estimate, signature, i
 OFFER = [("function offer(p, bid){\n  if(document.getElementById('gc-est-contract-offer')) return;\n",
   "function offer(p, bid, late){\n  if(document.getElementById('gc-est-contract-offer')) return;\n  if(document.querySelector('#gc-jt-co,#gc-sf')){ ST.call(window, function(){ offer(p, bid, true); }, 1500); return; }   /* patch JOBTRAIL: never over the close-out screen */\n  if(late){ var q = ((window._crm && window._crm.projects) || []).find(function(x){ return x && x.id === p.id; }); if(!q || num(q.contract) > 0) return; }\n  var sg = true; try{ var r = window._gcSignFirst && window._gcSignFirst.papers(p.id); sg = !(r && r.ok === false); }catch(e){}\n"),
  ("esc(p.name || 'Job') + ' is signed</div>'", "esc(p.name || 'Job') + (sg ? ' is signed' : ' has no contract amount yet') + '</div>'")]
+# a "Completed" an automation wrote seconds after a click was noted as typed (STAYSENT) and came back on the screen after every put-back: the close-out rule crosses the note off
+FORGET = [("  waits: waits,   /* patch STAYSENT: something of this job was changed here",
+  "  /* patch JOBTRAIL: field f of this record was put back by a rule: what stood there was nobody's typing, so it is not put over again */\n  forget: function(k, id, f){ try { id = String(id); var L = chOf(k, id), q = K2(f, ''); if (!L || !L.i[q]) return false; delete L.i[q]; if (!Object.keys(L.i).length) CH[k].delete(id); chSave(k, id); return true; } catch (e) { return false; } },\n  waits: waits,   /* patch STAYSENT: something of this job was changed here")]
 def go(path, R, tail=''):
     t = open(path, encoding='utf-8', newline='').read(); n = 0
     for a, b in R:
@@ -52,5 +55,5 @@ def go(path, R, tail=''):
         i = t.rfind('</script>') + len('</script>'); t = t[:i] + '\n' + tail.rstrip('\n') + t[i:]; n += 1
     if n: open(path, 'w', encoding='utf-8', newline='').write(t)
     return n
-n = go(os.path.join(ROOT, 'index.html'), IDX + QE + CL + OFFER, TAIL) + go(os.path.join(T, 'quickest_tail.js'), QE) + go(os.path.join(T, 'datafull.js'), IDX[1:]) + go(os.path.join(T, 'closeout.js'), CL)
+n = go(os.path.join(ROOT, 'index.html'), IDX + QE + CL + OFFER + FORGET, TAIL) + go(os.path.join(T, 'quickest_tail.js'), QE) + go(os.path.join(T, 'datafull.js'), IDX[1:]) + go(os.path.join(T, 'closeout.js'), CL)
 print('JOBTRAIL patched (%d)' % n if n else 'JOBTRAIL already patched')
