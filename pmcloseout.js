@@ -188,6 +188,7 @@ var PREV = {}, SEEDED = false, PICKED = {};
 function seed(list){ arr(list).forEach(function(p){ if (p.id != null) PREV[s(p.id)] = s(p.status); }); SEEDED = true; }
 try { if (W.idbGet) Promise.resolve(W.idbGet('projects')).then(function(l){ if (!SEEDED) seed(l); }, function(){}); } catch (e) {}
 var REVERTED = [], UNDONE = {}, LASTIN = 0;
+function arr2(v){ return Array.isArray(v) ? v : []; }
 ['pointerdown', 'keydown', 'change'].forEach(function(t){ try { D.addEventListener(t, function(ev){ if (ev.isTrusted) LASTIN = Date.now(); }, true); } catch (e) {} });
 function guardValue(value, via){
   if (!SEEDED) { seed(arr(C().projects)); }
@@ -204,6 +205,10 @@ function guardValue(value, via){
   if (human && JT && JT.core && JT.core.turned) { var atO = new Date().toISOString(); list = list.map(function(p){ return p && p.id != null && CORE.isDone(PREV[s(p.id)]) && !CORE.isDone(p.status) && JT.core.turned(p) ? Object.assign({}, p, { openedAgainAt: atO }) : p; }); }
   var g = CORE.guardSave(PREV, list, m.name || 'the CRM', via, undefined, staff, moneyOf, trailOf);
   /* patch JOBTRAIL: a status typed through the job writer is remembered as that person's own edit and would come back after being put back: the edit is put back too */
+  /* … and the CRM's memory of typed edits (job._fe and _gcxFieldEdits) says the same: a "Completed" left there by an automation right after somebody clicked would put it back on the screen for good */
+  (g.blocked || []).concat(g.reverted).forEach(function(r){ try { var q = g.list.filter(function(x){ return x && s(x.id) === r.id; })[0]; if (!q) return; var fe = q._fe && q._fe.status, E = typeof W._gcxFieldEdits === 'function' ? W._gcxFieldEdits(q.id) : null, mem = E && E.status && CORE.isDone(E.status.v) ? E.status : null;
+    if (!(fe && CORE.isDone(fe.v)) && !mem) return; var n = { v: r.from, at: new Date().toISOString(), by: m.email || m.name || 'the CRM', was: [r.to].concat(arr2(fe && fe.was), arr2(mem && mem.was)).filter(function(x, i, L){ return s(x) && s(x) !== s(r.from) && L.indexOf(x) === i; }).slice(0, 8) };
+    q._fe = Object.assign({}, q._fe || {}, { status: n }); if (mem) E.status = n; } catch (e) {} });
   (g.blocked || []).concat(g.reverted).forEach(function(r){ var p = list.filter(function(x){ return x && s(x.id) === r.id; })[0], fe = p && p._fe && p._fe.status; if (!fe || !CORE.isDone(fe.v) || UNDONE[r.id + s(fe.at)] || typeof W._gcxPatchJob !== 'function') return; UNDONE[r.id + s(fe.at)] = 1;
     var q = g.list.filter(function(x){ return x && s(x.id) === r.id; })[0] || {}, pt = { status: r.from }; if (q.completeBlocked) pt.completeBlocked = q.completeBlocked; if (q.closeoutAsk) pt.closeoutAsk = q.closeoutAsk;
     ST.call(W, function(){ try { if (W._gcStatusIntent) W._gcStatusIntent(); } catch (e) {} /* or the hold that keeps finished jobs finished (STATUSFIX) brings it back on the screen */ try { W._gcxPatchJob(p.id, pt, 'not final yet'); } catch (e) {} }, 0); });
