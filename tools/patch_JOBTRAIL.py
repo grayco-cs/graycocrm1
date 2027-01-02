@@ -51,7 +51,7 @@ def go(path, R, tail=''):
         if b in t: continue
         if t.count(a) != 1: sys.exit('JOBTRAIL: %d of %r in %s' % (t.count(a), a[:80], os.path.basename(path)))
         t = t.replace(a, b); n += 1
-    if tail and tail not in t:
+    if tail and tail.strip('\n') not in t:
         i = t.rfind('</script>') + len('</script>'); t = t[:i] + '\n' + tail.rstrip('\n') + t[i:]; n += 1
     if n: open(path, 'w', encoding='utf-8', newline='').write(t)
     return n
