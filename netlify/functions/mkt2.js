@@ -133,12 +133,16 @@ exports.handler = async function(event){
     if (op === 'coupon_stats') return reply(200, headers, { ok: true, by: await X.couponStats() });
     if (op === 'event_signups') { const all = await X.eventSignups(); return reply(200, headers, { ok: true, list: (all[String(body.id || '')] || []).map(function(x){ return who.marketing ? { name: 'A neighbor', slot: x.slot, at: x.at, reminded: x.reminded || '' } : { name: x.name, phone: x.phone, email: x.email, address: x.address, slot: x.slot, leadId: x.leadId || '', at: x.at, reminded: x.reminded || '' }; }) }); }   /* patch MKTFIX2: the Marketing Manager sees the slots, never who signed up */
     if (op === 'giveaway_entries') { const l = await X.giveawayEntries(String(body.id || X.gwId())); return reply(200, headers, { ok: true, count: l.length, list: office ? l.slice(-300).map(function(x){ return { name: x.name, email: x.email, zip: x.zip, src: x.src, at: x.at }; }) : [] }); }
+    if (op === 'qdraw') return reply(200, headers, office || who.marketing ? await require('./_lib/qdraw.js').get() : { ok: false, error: 'Only the office, marketing or an admin can see that.' });   /* patch QDRAW: counts and the winner's name only */
     if (op === 'site_stats') { X._cache.v = null; return reply(200, headers, await X.siteData()); }
     if (!admin) return reply(403, headers, { ok: false, error: 'Only Owner 1 or Owner 2 can do that.' });
     if (op === 'news_web') { const r = await X.newsWeb(String(body.id || ''), body.published === true, who.email); return reply(r.status || 200, headers, r); }   /* patch ADDR2: a newsletter on / off the website */
     if (op === 'ads_connect') { const u = X.authUrl(String(body.platform || ''), who.email); return u ? reply(200, headers, { ok: true, url: u }) : reply(400, headers, { ok: false, setup: true, error: 'This platform is not set up on Netlify yet — see the setup steps.' }); }
     if (op === 'ads_disconnect') { await X.forget(String(body.platform || '')); return reply(200, headers, { ok: true }); }
     if (op === 'ads_sync') return reply(200, headers, Object.assign({ ok: true }, await X.syncAds({ days: 30 })));
+    if (op === 'qdraw_set') return reply(200, headers, await require('./_lib/qdraw.js').set(body, who.email));
+    if (op === 'qdraw_mail') return reply(200, headers, await require('./_lib/qdraw.js').mailRec(String(body.id || '')));
+    if (op === 'qdraw_draw' || op === 'giveaway_draw' && /^gwq_/.test(String(body.id || ''))) return reply(200, headers, await require('./_lib/qdraw.js').draw(body, who.email));
     if (op === 'giveaway_draw') return reply(200, headers, await X.giveawayDraw(String(body.id || X.gwId()), who.email));
     if (op === 'partner_link') {
       const doc = await mk().readDoc(), p = X.findPartner(doc, { id: String(body.id || '') });

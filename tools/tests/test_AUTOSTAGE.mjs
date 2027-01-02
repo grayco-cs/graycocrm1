@@ -27,7 +27,7 @@ const J = (id, name, status, extra) => Object.assign({ id, name, client: name + 
 const PROJECTS = [
   J('PRJAS1', 'Demo Estimate Only', 'bidding', { contract: 0 }),                                                                   // estimate → estimating
   J('PRJAS2', 'Demo Signed Estimate', 'estimating', { contract: 0 }),                                                              // signed → approved, contract filled
-  J('PRJAS3', 'Demo Approved Scheduled', 'approved', { contract: 50000, contractTypedAt: ago(9) }),                                // work scheduled → active
+  J('PRJAS3', 'Demo Approved Scheduled', 'approved', { contract: 50000, contractTypedAt: ago(9), contractSignedAt: ago(9), contractSignedVia: 'paper', contractSignedDoc: 'demo-signed.pdf' }),                                // work scheduled → active
   J('PRJAS4', 'Demo Prebid Meeting', 'bidding', { contract: 0 }),                                                                  // a pre-bid meeting is not work
   J('PRJAS5', 'Demo Active With Estimate', 'active', { contract: 30000, contractTypedAt: ago(20) }),                               // never backward
   J('PRJAS6', 'Demo Completed Signed', 'completed', { contract: 0, completionDate: day(3) }),                                      // never backward
@@ -167,6 +167,7 @@ try {
 
   /* 5: the change events */
   console.log('5. the change events');
+  /* patch SIGNFIRST: only a signed job starts by itself */ await A.ev(() => window._gcxPatchJob('PRJAS4', { contractSignedAt: new Date().toISOString(), contractSignedVia: 'paper', contractSignedDoc: 'demo-signed.pdf' }, 'signed paper'));
   await A.ev(() => { const it = { id: 'SAS4w', pid: 'PRJAS4', type: 'work', title: 'Demo sub — gutters', vendor: 'Demo Gutter Sub', date: new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10), savedAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
     const L = (window._crm.schedule || []).concat([it]); window._crm.schedule = L; try { if (window._setSchedule) window._setSchedule(L); } catch (e) {} window.idbSet('schedule', L); });
   const s4 = await waitFor(A, () => { const p = window._crm.projects.find(x => x.id === 'PRJAS4'); return p && p.status === 'active' ? p : null; }, null, 30000);

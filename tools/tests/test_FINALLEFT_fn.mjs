@@ -6,7 +6,7 @@ import fs from 'fs'; import vm from 'vm'; import path from 'path'; import { crea
 const require = createRequire(import.meta.url), ROOT = path.resolve(process.argv[2] || '.'), OLD = process.argv[3] && path.resolve(process.argv[3]);
 let pass = 0, fail = 0; const ok = (c, m, i) => { c ? pass++ : fail++; console.log((c ? '  ✓ ' : '  ✗ ') + m + (c || i === undefined ? '' : '  ' + JSON.stringify(i).slice(0, 500))); };
 const J = o => Object.assign({ id: 'J1', name: 'Sample Job', client: 'Nora Sample', contract: 10000, drawSchedule: '50/50', status: 'active' }, o);
-const I = (amt, o) => Object.assign({ id: 'I' + Math.random(), pid: 'J1', type: 'client', drawType: 'Deposit', amt, status: 'sent' }, o), C = (amt, status, o) => Object.assign({ id: 'C' + Math.abs(amt), pid: 'J1', amt, status }, o);
+const I = (amt, o) => Object.assign({ id: 'I' + Math.random(), pid: 'J1', type: 'client', drawType: 'Deposit', amt, status: 'sent' }, o), C = (amt, status, o) => Object.assign({ id: 'C' + Math.abs(amt), pid: 'J1', amt, status }, status === 'approved' ? { signedAt: '2026-12-01T15:00:00Z' } : {}, o);   /* patch SIGNFIRST: a change order counts when the customer signed it */
 /* name, job, invoices, change orders, what the final invoice must be (0 = none) */
 const CASES = [
   ['nothing billed, no change order', J(), [], [], 10000],

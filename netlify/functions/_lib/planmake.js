@@ -43,7 +43,7 @@ function record(f, who, user, users, id, at, lists){
     pm: s(pm && pm.name), createdVia: VIA, createdFrom: 'PlanBuilder', planId: f.planId, createdBy: by, createdByEmail: low(who.email), createdByKind: boss ? 'admin' : own ? 'pm' : 'staff', created: day, createdAt: at, updatedAt: at, savedAt: at };
   if (pm && s(pm.email)) r.pmEmail = low(pm.email); if (ins) Object.assign(r, { insurance: true, isInsurance: true }, f.claim ? { claimNumber: f.claim } : {}); if (f.type === 'Commercial') r.commercial = true;
   if (f.kind === 'lead') return Object.assign(r, { contactName: f.name, contact: f.name, phone: tidy(f.phone), email: f.email, stage: 'New Lead', status: 'new', priority: 'Medium', estVal: 0, estValue: 0, source: 'PlanBuilder', date: day, addedBy: by, holdSkip: true, companyId: 'construction' });
-  return Object.assign(r, { clientPhone: tidy(f.phone), clientEmail: f.email, status: 'active', contract: 0, estId: '', startDate: '', endDate: '', subs: [], keepAsJob: true, autoPO: require('./bidpo.js').nextPO({ projects: lists.projects, leads: [], gc_deleted_projects: [] }, lists.bids) }, pm ? {} : { needsPm: true });
+  return Object.assign(r, { clientPhone: tidy(f.phone), clientEmail: f.email, status: 'approved' /* patch SIGNFIRST: Active when it is signed */, contract: 0, estId: '', startDate: '', endDate: '', subs: [], keepAsJob: true, autoPO: require('./bidpo.js').nextPO({ projects: lists.projects, leads: [], gc_deleted_projects: [] }, lists.bids) }, pm ? {} : { needsPm: true });
 }
 /* → { ok, made, kind, id, name, client, address, pm, rec } (from client on only when made just now) | { ok: false, code, error } */
 async function make(who, body){

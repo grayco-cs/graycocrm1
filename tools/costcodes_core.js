@@ -196,7 +196,7 @@ function report(job, data, doc, opt){
   });
   if (se.est && noCost) notes.push(noCost + ' estimate line' + (noCost === 1 ? ' has' : 's have') + ' no cost — enter it in the estimate');
   /* budget: approved change orders (their COST budget — typed here; the CO price is shown, never used as cost) */
-  var cos = arr(data.changeOrders).filter(function(c){ return s(c.pid || c.projectId) === pid && c.deleted !== true && CO_OK.test(s(c.status)); });
+  var cos = arr(data.changeOrders).filter(function(c){ return s(c.pid || c.projectId) === pid && c.deleted !== true && CO_OK.test(s(c.status)) && !(data.coWaits && data.coWaits(c)); });   /* patch SIGNFIRST: not before the customer signed it */
   var coMissing = 0;
   cos.forEach(function(c){
     var key = 'co:' + s(c.id), p = picked(key, fmtCode(c.costCode) ? { code: fmtCode(c.costCode), src: 'record' } : null);

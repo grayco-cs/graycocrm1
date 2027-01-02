@@ -207,6 +207,7 @@ function plan(p){
     else if (pct > 0) { to = 'active'; why = 'progress is ' + pct + ' %'; }
     else if (sg && start && start <= today()) { to = 'active'; why = 'the start date ' + start + ' came on a signed job'; }
     if (to === 'active' && W._gcContactGate && W._gcContactGate.need(p, 'active')) { to = null; why = ''; }   /* patch CONTACTGATE: no customer phone or e-mail */
+    if (to === 'active' && W._gcSignFirst && W._gcSignFirst.need(p, 'active')) { to = null; why = ''; }   /* patch SIGNFIRST: not signed yet: it stays Approved */
     if (to === 'active' && hazBlocked(p)) { to = null; why = ''; }   /* DOCAUTO2: lead / asbestos / mold papers first */
   }
   if (!to && r < 2 && sg) { to = 'approved'; why = sg.why; }

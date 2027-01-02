@@ -13,7 +13,7 @@ const build = process.argv[2];
 if (!build) { console.error('usage: node test_ACTIVEDATES.mjs <dir with index.html>'); process.exit(2); }
 let pass = 0, fail = 0; const ok = (c, m, info) => { if (c) { pass++; console.log('  ✓ ' + m); } else { fail++; console.log('  ✗ FAIL ' + m + (info !== undefined ? '  ' + JSON.stringify(info).slice(0, 400) : '')); } };
 resetCloud();
-const base = { client: 'Sample Homeowner', address: '100 Demo St, Bartlett TN', pm: 'Pat Manager', contract: 12000, contractStatus: 'signed', drawSchedule: '50/50', depositPaid: true, startDate: '', endDate: '', source: 'grayco', created: new Date().toISOString().slice(0, 10) };
+const base = { client: 'Sample Homeowner', address: '100 Demo St, Bartlett TN', pm: 'Pat Manager', contract: 12000, contractStatus: 'signed', contractSignedAt: '2026-12-01T15:00:00Z', contractSignedVia: 'paper', contractSignedDoc: 'demo-signed.pdf', drawSchedule: '50/50', depositPaid: true, startDate: '', endDate: '', source: 'grayco', created: new Date().toISOString().slice(0, 10) };
 cset('users', [{ id: 'u1', name: 'Demo Owner', email: 'wjohnson@grayco-cs.com', role: 'Admin', payType: 'owner', active: true },
   { id: 'u2', name: 'Pat Manager', email: 'sbiffle@grayco-cs.com', role: 'PM', active: true }]);
 cset('projects', [
@@ -161,7 +161,7 @@ try {
   ok(!(await c.ev(() => window._crm.projects.some(x => x && x.name === 'Demo New Roof'))), '…and nothing is created yet');
   await setDate('#gc-ad-sd', '2026-12-01'); await setDate('#gc-ad-ed', '2026-12-09'); await press('save');
   const np = await waitFor(c, () => { const x = window._crm.projects.find(x => x && x.name === 'Demo New Roof'); return x ? JSON.parse(JSON.stringify(x)) : null; }, null, 8000);
-  ok(np && np.status === 'active' && np.startDate === '2026-12-01' && np.endDate === '2026-12-09', 'the new job is created Active with its dates', np && { st: np.status, sd: np.startDate, ed: np.endDate });
+  ok(np && np.status === 'approved' && np.startDate === '2026-12-01' && np.endDate === '2026-12-09', 'the new job is created with its dates, Approved until it is signed (patch SIGNFIRST)', np && { st: np.status, sd: np.startDate, ed: np.endDate });
 
   /* ── 5. phone width ── */
   console.log('7. phone width');

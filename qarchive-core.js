@@ -179,6 +179,8 @@ function photoFiles(pid, data){
 
 /* ── money, to the cent ── */
 var CO_OK = /approv|sign|accept|execut|billed|paid|complete/i;
+/* patch SIGNFIRST (owner 12/28): a change order counts when the customer signed it, or it is billed already (/signfirst-core.js) */
+function coIn(c, p, invs, cos){ var R = typeof window !== 'undefined' && window && window._gcSignFirstCore; if (!R && typeof require === 'function') { try { R = require('./signfirst-core.js'); } catch (e) { R = null; } } return R ? R.coCounts(c, { invs: Array.isArray(invs) ? invs : [], job: p, cos: cos }) : CO_OK.test(s(c.status)) && !/declin|reject|void|cancel/i.test(s(c.status)); }
 function invVoid(i){ return /void|cancel|archiv|written\s*off|draft/i.test(s(i.status)) || i.archived === true; }
 function isCustInv(i){ return !(/^(sub|vendor|bill)/i.test(s(i.kind || i.type)) || i.isSubInvoice === true || s(i.subId)); }
 function invTotal(i){ return cents(i.total != null && i.total !== '' ? i.total : (i.amount != null ? i.amount : i.grandTotal)); }
@@ -188,7 +190,7 @@ function contractOf(p){ return cents(num(p.contractAmount) || num(p.contract) ||
 /* → { contract, cos, expected, invoiced, paid, balance, ok, why[] } (all in cents) */
 function reconcile(p, data, rules){
   var R = rulesOf(rules), pid = s(p.id), why = [];
-  var cos = listOf(data, ['cos', 'changeOrders']).filter(onJob(pid)).filter(function(c){ return CO_OK.test(s(c.status)) && !/declin|reject|void|cancel/i.test(s(c.status)); });
+  var cos0 = listOf(data, ['cos', 'changeOrders']).filter(onJob(pid)), invs0 = arr(data.invs).concat(arr(data.invoices)), cos = cos0.filter(function(c){ return coIn(c, p, invs0, cos0); });
   var coC = cos.reduce(function(t, c){ return t + cents(c.amount != null ? c.amount : (c.total != null ? c.total : c.price)); }, 0);
   var invs = arr(data.invs).filter(onJob(pid)).filter(isCustInv).filter(function(i){ return !invVoid(i); });
   var invoiced = invs.reduce(function(t, i){ return t + invTotal(i); }, 0);

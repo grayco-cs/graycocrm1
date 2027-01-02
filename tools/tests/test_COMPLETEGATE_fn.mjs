@@ -27,7 +27,7 @@ let INVS = [
   { id: 'I7', pid: 'J3', type: 'client', amt: 7000, status: 'Paid' },
   { id: 'I8', pid: 'J4', type: 'client', amt: 8000, status: 'Paid' },                       /* billed 8,000 of 10,000 + 500 CO */
   { id: 'I9', pid: 'J1', type: 'sub', amt: 2500, status: 'Approved', sub: 'Ridgeline' }];   /* a sub bill: not a customer invoice */
-const COS = [{ id: 'CO4', pid: 'J4', amt: 500, status: 'Approved' }];
+const COS = [{ id: 'CO4', pid: 'J4', amt: 500, status: 'Approved', signedAt: '2026-11-20T15:00:00Z' }];
 const money = p => PR.moneyOpen ? PR.moneyOpen(p, INVS, COS) : { ok: true };
 
 console.log('A. the money rule');

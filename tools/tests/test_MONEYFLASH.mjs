@@ -20,7 +20,7 @@ const job = (id, name, o) => Object.assign({ id, name, client: name + ' Customer
 H.cset('projects', [job('PRES', 'Sample Kitchen', { type: 'Residential', contract: 27311 }), job('PINS', 'Sample Roof Claim', { type: 'Residential', isInsurance: true, deductible: 2713, contract: 27312 }), job('PCOM', 'Sample Tenant Finish', { type: 'Commercial', contract: 27313, retainagePct: 10 }), job('PNOP', 'Sample Without', { type: 'Residential', contract: 27314, pm: '', pmEmail: '', apm: '', apmEmail: '' })]);
 const inv = (id, pid, num, amt, o) => Object.assign({ id, pid, invNum: num, type: 'client', client: '', amt, status: 'sent', date: D(-20), sentDate: D(-20), dueDate: D(10), due: D(10), companyId: 'construction', updatedAt: D(-1) }, o);
 H.cset('invs', [inv('R1', 'PRES', '7001', 8317, { drawType: 'Deposit' }), inv('R2', 'PRES', '7002', 6317), inv('C1', 'PCOM', '7201', 9317)]);
-H.cset('cos', [{ id: 'CO1', pid: 'PRES', num: 'CO-1', title: 'Extra tile', desc: 'Extra tile', amt: 1517, amount: 1517, status: 'approved', approvedAt: D(-5), date: D(-6), updatedAt: D(-1) }]);
+H.cset('cos', [{ id: 'CO1', pid: 'PRES', num: 'CO-1', title: 'Extra tile', desc: 'Extra tile', amt: 1517, amount: 1517, status: 'approved', signedAt: '2026-12-02T15:00:00Z', approvedAt: D(-5), date: D(-6), updatedAt: D(-1) }]);
 for (const k of ['invoices', 'projectPayments', 'schedule', 'leads', 'gc_portal_payments', 'estimates', 'gcAcctRegister', 'expenses', 'subs']) H.cset(k, []); H.cset('invoicePayments', {});
 
 if (/home/.test(E.CASES || '')) H.cset('projects', H.cget('projects').concat([job('PTWO', 'Sample Addition', { type: 'Residential', contract: 27313, pm: 'Demo Two', pmEmail: 'demo.pm2@example.com' })]));

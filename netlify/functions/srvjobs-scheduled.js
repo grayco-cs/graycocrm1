@@ -8,6 +8,8 @@ exports.handler = async function(){
   let out; try { out = await require('./_lib/srvjobs.js').run(); } catch (e) { out = { ok: false, error: String(e && e.message || e).slice(0, 200) }; }
   /* patch PAYREVIEW (owner 12/14): the payroll draft, 6 AM Central of the approval Wednesday (patch PAYREL: the 1st and the 15th) — one Approvals card */
   try { out.payroll = await require('./_lib/payreview-srv.js').run(); } catch (e) { out.payroll = { error: String(e && e.message || e).slice(0, 200) }; }
+  /* patch SIGNFIRST (owner 12/28): a job is Active only when it is signed (small job: its PO), and a bid marked Won moves its job to Approved. Sends nothing */
+  try { out.signfirst = await require('./_lib/signfirst-srv.js').run(); } catch (e) { out.signfirst = { error: String(e && e.message || e).slice(0, 200) }; }
   try { console.log('[srvjobs] ' + JSON.stringify(out).slice(0, 900)); } catch (e) {}
   return { statusCode: 200, body: JSON.stringify(out) };
 };

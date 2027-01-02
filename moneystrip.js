@@ -48,6 +48,8 @@ function sourceOf(p){
   if (s(p.contractSignedAt) || /^(signed|executed)$/.test(low(p.contractStatus)) || (p.contractSigned && num(p.contractSigned.amount) > 0)) return 'signed contract';
   return 'typed';
 }
+/* patch SIGNFIRST: never "signed contract" or "accepted estimate" next to "Not signed yet": one meaning of signed (/signfirst-core.js) */
+function srcSay(src, pid){ if (!/signed|accepted/.test(src)) return src; try { var F = W && W._gcSignFirst, r = F && F.papers(pid); if (r && r.ok === false) return 'not signed yet'; } catch (e) {} return src; }
 /* the job's contract (sale) amount: { amount, src, cos } — amount 0 = not known yet.
    ktContract = what the job page already counts (contract + approved COs); price = _gcAutoStage.price(p) */
 function contractOf(p, ktContract, ktCos, price){
@@ -97,9 +99,12 @@ function hasIt(r){ var st = low(r.status); return r.needsReview !== true && r.re
 function coYes(v){ v = low(v); return /approv|sign|accept/.test(v) && !/unsign|unapprov|pending|declin|reject|await|wait|need|review|for approval|not |void|cancel|archiv|draft|deleted/.test(v); }   /* as the customer's own total: onesource-core.js contractWith */
 /* patch BILLPO: an invoice typed with only the job's PO number (no job picked) is this job's too: without it the job was billed a second time */
 function onPo(r, p){ var a = low(r.po || r.autoPO || r.poNumber).replace(/[^a-z0-9]/g, ''); return !s(r.pid || r.projectId) && a.length > 2 && a === low(p && (p.autoPO || p.po)).replace(/[^a-z0-9]/g, ''); }
+/* patch SIGNFIRST (owner 12/28: "change orders count after customer signs"): one rule for every total, /signfirst-core.js: signed by the customer, or billed / paid already */
+function coIn(x, o){ var R = W && W._gcSignFirstCore; if (!R && typeof require === 'function') { try { R = require('./signfirst-core.js'); } catch (e) { R = null; } } return R ? R.coCounts(x, o) : coYes(x.status); }
 function toBill(p, invs, cos){
+  var rule = { invs: arr(invs), job: p, cos: arr(cos) };
   var pid = s(p && p.id), seen = {}, ok = [], own = 0, add = 0, billed = 0, c = r2(num(p && p.contract) || num(p && p.contractAmount) || num(p && p.contractAmt)), amt = function(r){ return r2(r.amt != null && r.amt !== '' ? r.amt : r.amount != null ? r.amount : r.total); };
-  arr(cos).forEach(function(x){ var id = s(x.id); if (s(x.pid || x.projectId) !== pid || (id && seen['c' + id]) || x.deleted === true || x.archived === true || !coYes(x.status)) return; if (id) seen['c' + id] = 1; ok.push({ id: id, amt: amt(x), used: false }); if (!x._filed) add += amt(x); });
+  arr(cos).forEach(function(x){ var id = s(x.id); if (s(x.pid || x.projectId) !== pid || (id && seen['c' + id]) || x.deleted === true || x.archived === true || !coIn(x, rule)) return; if (id) seen['c' + id] = 1; ok.push({ id: id, amt: amt(x), used: false }); if (!x._filed) add += amt(x); });
   var rest = [];
   arr(invs).forEach(function(r){ var id = s(r.id); if (!(s(r.pid || r.projectId) === pid || onPo(r, p)) || (id && seen['i' + id]) || !cust(r) || r.deleted === true || r.archived === true || r._pmDenied === true || /void|deleted|declined|denied|cancel|rejected/.test(low(r.status))) return;
     if (id) seen['i' + id] = 1; if (amt(r) < 0 && !hasIt(r)) return;   /* a minus typed by hand, still a draft: the customer does not have it */
@@ -190,7 +195,7 @@ function fix(t, j, kt, ue, u, canSee){
       t = t.filter(function(x){ if (x && !x.gcMS && CON_RE.test(s(x.l))) { if (x.l === 'Contract / Bid' && price && price.kind === 'estimate') unsigned = x.v; return false; } return true; });
       var inv = invoicedOf(pid, arr(crm().invoices).concat(arr(crm().invs))), saved = r2(kt.contract) > 0 || r2(p.contract != null && p.contract !== '' ? p.contract : p.contractAmount) > 0;
       var tile = c.amount > 0
-        ? { l: 'Contract', v: (!saved && S.can[pid]) ? amtV(pid, fmt(c.amount)) : fmt(c.amount), h: c.src + (c.cos > 0 ? ' · incl. ' + fmt(c.cos) + ' COs' : '') + (!saved ? ' · not saved as the contract yet' : ''), gcMS: 'contract' }
+        ? { l: 'Contract', v: (!saved && S.can[pid]) ? amtV(pid, fmt(c.amount)) : fmt(c.amount), h: srcSay(c.src, pid) + (c.cos > 0 ? ' · incl. ' + fmt(c.cos) + ' COs' : '') + (!saved ? ' · not saved as the contract yet' : ''), gcMS: 'contract' }
         : { l: 'Contract', v: S.can[pid] ? addV(pid) : 'Not set', h: inv.total > 0 ? 'invoiced so far ' + fmt(inv.total) + ' (' + inv.n + ' invoice' + (inv.n === 1 ? '' : 's') + ')' : unsigned && typeof unsigned === 'string' ? 'estimate ' + unsigned + ' not signed' : 'not entered yet', c: S.can[pid] ? undefined : AMBER, gcMS: 'contract' };
       t.unshift(tile);
     }

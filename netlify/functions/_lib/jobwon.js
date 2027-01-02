@@ -10,7 +10,9 @@ function won(job, lists){
   if (LOST.test(s(job.status))) return false;
   if (/^won$/i.test(s(job.status)) || s(job.wonAt)) return true;
   const ps = arr(d.projects).filter(p => !p.deleted && ((pid && s(p.id) === pid) || (id && s(p.bidJobId) === id)));
-  if (ps.length) return ps.some(p => WON.test(s(p.status)));
+  /* patch SIGNFIRST: a job the CRM itself moved to Approved because the bid was marked Won sends nothing new by that: the award goes once it is signed or started, as before */
+  const byItself = p => !!(p.wonMove && p.wonMove.at) && /^approved$/i.test(s(p.status)) && !s(p.contractSignedAt) && !/^(signed|executed)$/i.test(s(p.contractStatus));
+  if (ps.length) return ps.some(p => WON.test(s(p.status)) && !byItself(p));
   const l = lid && arr(d.leads).find(x => s(x.id) === lid); return !!l && !l.deleted && LEAD_WON.test(s(l.stage || l.status));
 }
 let C = null; const D = { read: null, now: () => Date.now() };

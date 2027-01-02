@@ -216,6 +216,8 @@ function askOn(docId, dec, file){
 }
 function answer(docId, yes){
   var d = docById(docId); if (!d || !d.signAsk) return Promise.resolve({ ok: false });
+  if (yes && d.signAsk.key === 'contract' && /saw no signature/.test(s(d.signAsk.why)) && W._gcSignFirst && W._gcSignFirst.mayMark && !W._gcSignFirst.mayMark())   /* patch SIGNFIRST */
+    return W._gcSignFirst.look(pidOf(d), d, d.signAsk.why).then(function(){ return setDoc(docId, function(q){ q.signAsk = Object.assign({}, q.signAsk || {}, { done: { look: true, at: nowIso(), by: me() } }); }); }).then(function(){ paint(true); return { ok: true, look: true }; });
   if (yes) return mark(pidOf(d), d.signAsk.key, { docId: d.id, file: d.name, ref: d.ref, amount: d.signAsk.amount, why: 'the PM said it is signed', confirmed: true, again: false }).then(function(r){ paint(true); return r; });
   var at = nowIso(), by = me();
   return setDoc(docId, function(q){ q.signAsk = Object.assign({}, q.signAsk || {}, { done: { no: true, at: at, by: by } }); q.signCheck = { at: at, by: by, ok: false, how: 'the PM said it is not signed' }; }).then(function(){ S.no.push(s(docId)); paint(true); return { ok: true, no: true }; });

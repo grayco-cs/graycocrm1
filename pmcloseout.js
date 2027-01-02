@@ -110,7 +110,8 @@ function freshRead(force){
   return FR.busy;
 }
 function gone(ty, x){ if (!x || x.deleted || x._deleted || x.archived || VOID.test(s(x.status))) return true; try { return !!(W._gcxDead && ty.some(function(t){ return W._gcxDead(t, x.id); })); } catch (e) { return false; } }
-function coOk(c){ return /^(approved|signed|executed|paid|complete|completed)$/i.test(s(c.status)) || !!c.signedAt || c.signed === true; }
+function coOk(c){ if (W._gcCoCounts) return W._gcCoCounts(c);   /* patch SIGNFIRST: signed by the customer, or billed already */
+  return /^(approved|signed|executed|paid|complete|completed)$/i.test(s(c.status)) || !!c.signedAt || c.signed === true; }
 function coSum(pid, list){ var seen = {}; return Math.round(list.reduce(function(t, c){ var k = s(c && c.id); if (gone(['cos', 'changeOrders'], c) || (k && seen[k]) || !coOk(c)) return t; if (k) seen[k] = 1; return t + Math.max(0, n2(c.amt != null ? c.amt : c.amount)); }, 0) * 100) / 100; }
 function facts(p){
   var pid = s(p.id), L = invs().filter(function(i){ return s(i.pid) === pid && !VOID.test(s(i.status)) && !i.archived; });
@@ -128,7 +129,7 @@ function facts(p){
     retainageHeld: Math.round(ret * 100) / 100,
     billsUnpaid: bills.filter(function(i){ return !PAID.test(s(i.status)); }).map(function(i){ return s(i.vendor || i.sub || i.subName || i.name || i.id); }),
     contractSigned: low(p.contractStatus) === 'signed' || !!s(p.contractSignedAt) || hasK(/contract|subagreement/) && hasK(/signed/) || dk.some(function(d){ return /contract/.test(low(d.kind)) && (d.signed || d.signedAt); }),
-    cosUnsigned: cos.filter(function(c){ return !/^(approved|signed|executed|paid|complete|completed)$/i.test(s(c.status)) && !c.signedAt && !c.signed; }).map(function(c){ return s(c.name || c.title || c.num || c.id); }),
+    cosUnsigned: cos.filter(function(c){ if (W._gcSignFirstCore) return !coOk(c); return !/^(approved|signed|executed|paid|complete|completed)$/i.test(s(c.status)) && !c.signedAt && !c.signed; }).map(function(c){ return s(c.name || c.title || c.num || c.id); }),
     lienNeeded: !!p.needsLienWaiver, lienOnFile: hasK(/lien|waiver/),
     closeoutDocs: hasK(/closeout|warranty/),
     inspectionTracked: permits.length > 0, inspectionClosed: permits.length > 0 && permits.every(function(x){ return /closed|final|passed|approved|complete/i.test(s(x.status)); }),
@@ -418,7 +419,7 @@ function cosHere(){
 var RUNNING = false;
 function paidRule(){
   var IV = invs(), CO = arr(C().changeOrders);   /* patch OPENFAST: the list once, not per job */
-  var open = arr(C().projects).some(function(p){ if (!p || p.id == null || CORE.isDone(p.status) || !CORE.moneyOpen) return false; var m = CORE.moneyOpen(p, IV, CO); return m.ok && m.billed > 0; });
+  var open = arr(C().projects).some(function(p){ if (!p || p.id == null || CORE.isDone(p.status) || !CORE.moneyOpen) return false; var m = CORE.moneyOpen(p, IV, CO); return m.ok && m.billed > 0 && !m.coWaiting; });
   if (!open || RUNNING) return Promise.resolve(paidRun([]));
   return cosHere().then(function(l){ return l ? paidRun(l) : { completed: [], queued: 0, paidInFull: [], skipped: [], waiting: true }; });
 }
@@ -431,7 +432,7 @@ function paidRun(more){
     var on = {}; cos.forEach(function(c){ if (c) on[s(c.id)] = 1; }); cos = cos.concat(more.filter(function(c){ return c && !on[s(c.id)]; }));
     var IV2 = invs(); arr(C().projects).forEach(function(p){
       if (!p || p.id == null || CORE.isDone(p.status)) return;
-      var mo = CORE.moneyOpen ? CORE.moneyOpen(p, IV2, cos) : null; if (!mo || !mo.ok || !(mo.billed > 0)) return;
+      var mo = CORE.moneyOpen ? CORE.moneyOpen(p, IV2, cos) : null; if (!mo || !mo.ok || !(mo.billed > 0) || mo.coWaiting) return;   /* patch SIGNFIRST: extra work still waits for the customer's signature = not closed by itself */
       var f = facts(p), pk = s(PICKED[s(p.id)]) > s(p.statusPickedAt) ? s(PICKED[s(p.id)]) : s(p.statusPickedAt);
       if (s(p.reopenedAt) > pk) pk = s(p.reopenedAt);
       var r = CORE.paidCloseout(p, mo, Object.assign({}, f, { paidDay: paidDayOf(p.id) }), lastPayOf(p.id), pk, now);

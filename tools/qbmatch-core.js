@@ -38,6 +38,8 @@ function r2(v){ return Math.round(num(v) * 100) / 100; }
 function cents(v){ return Math.round(num(v) * 100); }
 function money(v){ var n = r2(v); return (n < 0 ? '-$' : '$') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function hash(t){ var h = 5381; t = s(t); for (var i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+/* patch SIGNFIRST (owner 12/28): a change order counts when the customer signed it, or it is billed already (/signfirst-core.js) */
+function coIn(c, p, invs, cos){ var R = typeof window !== 'undefined' && window && window._gcSignFirstCore; if (!R && typeof require === 'function') { try { R = require('./signfirst-core.js'); } catch (e) { R = null; } } return R ? R.coCounts(c, { invs: Array.isArray(invs) ? invs : [], job: p, cos: cos }) : !!(c.signedAt || /signed|approved/i.test(s(c.status))) && !/void|declined/i.test(s(c.status)); }
 function nk(v){ return low(v).replace(/&amp;/g, '&').replace(/[^a-z0-9]+/g, ' ').trim(); }
 function day(v){ var t = s(v); return /^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0, 10) : ''; }
 function dayNum(d){ var t = Date.parse(day(d) + 'T12:00:00Z'); return isFinite(t) ? Math.round(t / 864e5) : null; }
@@ -572,7 +574,7 @@ function reconcile(read, crm, cards, counts, proj){
   Object.keys(pids).forEach(function(pid){
     var J = I.byId[pid]; if (!J) return; var p = J.p;
     var contract = r2(p.contract != null && p.contract !== '' ? p.contract : p.contractAmount), cos = 0;
-    arr(crm.changeOrders).forEach(function(co){ if (s(co.pid) === pid && (co.signedAt || /signed|approved/i.test(s(co.status))) && !/void|declined/i.test(s(co.status))) cos = r2(cos + num(co.amount || co.amt)); });
+    arr(crm.changeOrders).forEach(function(co){ if (s(co.pid) === pid && coIn(co, p, crm.invs, crm.changeOrders)) cos = r2(cos + num(co.amount || co.amt)); });
     var inv = 0, paid = 0, bills = 0;
     arr(crm.invs).forEach(function(r){
       if (s(r.pid) !== pid || r.deleted === true) return;

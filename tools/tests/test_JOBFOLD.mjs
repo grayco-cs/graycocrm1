@@ -53,7 +53,7 @@ const all = async (A, on, sel) => { const R = await rows(A, sel); for (const k i
 const missing = (was, is) => { const l = is.slice(); return was.filter(x => { const i = l.indexOf(x); if (i < 0) return true; l.splice(i, 1); return false; }); };
 const pic = async (A, f, top) => { if (!OUT) return; await A.ev(t => { const e = t === 'EDIT' ? [...document.querySelectorAll('main b')].find(x => x.textContent === 'Edit Project') : document.querySelector(t); if (e) e.scrollIntoView({ block: 'start' }); }, top || '#gc-job-widgets'); await sleep(500); await A.page().screenshot({ path: path.join(OUT, f + '.png') }).catch(() => 0); };
 const errs = A => A.errs.filter(e => !/ResizeObserver|Failed to fetch|net::ERR|Load failed|AbortError/i.test(e));
-const OLD = !/gc-patch-jobfold/.test(fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8').slice(-400000)), AP = /accounts?[ -]payable/i;
+const OLD = !/gc-patch-jobfold/.test(fs.readFileSync(path.join(BUILD, 'index.html'), 'utf8')), AP = /accounts?[ -]payable/i;
 
 if (has('admin')) {
   world(); const A = await start('admin');

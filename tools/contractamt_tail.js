@@ -251,7 +251,7 @@ function estimateOf(p, docs, reads){
 /* the change orders that count: approved (= signed: in the portal, on a signed paper, or approved by the customer) */
 function cosOf(pid){
   var L = arr(crm().changeOrders).length ? crm().changeOrders : crm().cos;
-  return arr(L).filter(function(c){ return c && String(c.pid) === String(pid) && c.deleted !== true && !c._filed && low(c.status) === 'approved'; });
+  return arr(L).filter(function(c){ return c && String(c.pid) === String(pid) && c.deleted !== true && !c._filed && (W._gcCoCounts ? W._gcCoCounts(c) /* patch SIGNFIRST */ : low(c.status) === 'approved'); });
 }
 
 /* ── the plan for one job (pure; reads = the job's contractDocReads) ── */
