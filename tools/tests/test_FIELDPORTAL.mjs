@@ -35,7 +35,7 @@ H.cset('schedule', [
   { id: 'SC3', pid: 'P1', projectId: 'P1', date: soon, title: 'Paint', sub: 'Best Paint' }]);
 H.cset('projectDocs', [{ id: 'SPD_1', pid: 'P1', name: 'ace-progress.jpg', type: 'image/jpeg', ref: 'sb:crm-files/' + 'a'.repeat(64) + '.jpg', cat: 'photo', subId: 'S1', subName: 'Ace Drywall', source: 'sub-portal', uploaded: today }]);
 H.cset('invs', [{ id: 'INV1', pid: 'P1', type: 'client', num: '1001', amt: 10000, status: 'paid' }, { id: 'INV2', pid: 'P1', type: 'client', num: '1002', amt: 5000, status: 'sent' }]);
-H.cset('cos', [{ id: 'CO1', pid: 'P1', desc: 'Extra outlet', amt: 400, status: 'approved' }]);
+H.cset('cos', [{ id: 'CO1', pid: 'P1', desc: 'Extra outlet', amt: 400, status: 'approved', signedAt: '2026-12-02T15:00:00Z' }]);
 H.cset('punch', []); H.cset('timesheets', []);
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const PDF = Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n');

@@ -66,7 +66,7 @@ DATA = {
     est('E9', 'P9', 'sent', [{ cat: 'Work', charge: 900 }], 1000)
   ],
   projectDocs: [{ id: 'D4', pid: 'P4', name: 'Beta Subcontract Agreement.pdf', text: 'Subcontractor shall name Contractor as an additional insured on its CGL policy and provide a waiver of subrogation in favor of Contractor.' }],
-  cos: [{ id: 'CO5', pid: 'P5', status: 'approved', amount: 500 }],
+  cos: [{ id: 'CO5', pid: 'P5', status: 'approved', signedAt: '2026-12-02T15:00:00Z', amount: 500 }],
   invoices: [{ id: 'I5', pid: 'P5', type: 'client', status: 'paid', amt: 1000 }]
 };
 const P = function(id){ return DATA.projects.find(function(x){ return x.id === id; }); };

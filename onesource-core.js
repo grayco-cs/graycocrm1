@@ -434,14 +434,17 @@ function norm(d){
 function N(d){ return d && d.__os ? d : Object.assign(norm(d), { __os: true }); }
 function projById(D, pid){ return D.projects.filter(function(p){ return s(p.id) === s(pid); })[0] || null; }
 function contractOf(p){ return money(num(p.contractAmount) || num(p.contract) || num(p.contractAmt)); }
+/* patch SIGNFIRST (owner 12/28: "change orders count after customer signs"): one rule for every total (/signfirst-core.js) */
+function signRule(){ try { if (typeof window !== 'undefined' && window._gcSignFirstCore) return window._gcSignFirstCore; } catch (e) {} try { if (typeof module !== 'undefined' && module.exports && typeof require === 'function') return require('./signfirst-core.js'); } catch (e) {} return null; }
+function coIn(c, p, invs, cos){ var R = signRule(); return R ? R.coCounts(c, { invs: Array.isArray(invs) ? invs : [], job: p, cos: cos }) : coApproved(c); }
 function coApproved(c){ return /approv|sign|accept/.test(low(c.status)) && !/unsign|pending|declin|reject/.test(low(c.status)); }
 function coAmount(c){ return money(num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total))); }
-/* patch ACCTANS: what the customer agreed to pay on a job = the contract + the approved change orders (0 = the contract amount is not known);
-   waiting = change orders nobody approved yet (never counted) */
-function contractWith(p, cos){
-  var base = contractOf(p), seen = {}, ok = 0, wait = 0;
+/* patch ACCTANS: what the customer agreed to pay on a job = the contract + the change orders the customer signed, or that are billed already (0 = the contract amount is not known);
+   waiting = change orders not signed yet (never counted). invs: the invoices, so a billed one keeps counting */
+function contractWith(p, cos, invs){
+  var base = contractOf(p), seen = {}, ok = 0, wait = 0, R = signRule(), L = arr(invs);
   arr(cos).forEach(function(c){ var id = s(c.id), st = low(c.status), a = coAmount(c); if (pidOf(c) !== s(p.id) || (id && seen[id]) || c.deleted === true || c.archived === true || c._filed || /declin|reject|void|cancel|archiv|draft|deleted/.test(st)) return; if (id) seen[id] = 1;
-    if (coApproved(c) && !/unapprov|await|wait|need|review|for approval|not /.test(st)) ok += a; else wait += a; });
+    if (R ? R.coCounts(c, { invs: L, job: p, cos: cos }) : coApproved(c) && !/unapprov|await|wait|need|review|for approval|not /.test(st)) ok += a; else wait += a; });
   return { total: base > 0 ? money(base + ok) : 0, waiting: money(wait) };
 }
 function jobCos(D, p){ return D.cos.filter(function(c){ return pidOf(c) === s(p.id); }); }
@@ -620,9 +623,9 @@ function folderRows(data, p, opts){
       amount: amt, status: st, paid: st === 'Paid', inPortal: cust && !off, linked: invLinked(r, p), open: { act: 'invoicePdf', id: s(r.id), pid: pid } });
   });
   jobCos(D, p).forEach(function(c){
-    var signed = !!(c.signedAt || c.signed === true || /sign/.test(low(c.status))), ok = coApproved(c);
+    var signed = !!(c.signedAt || c.signed === true || /sign/.test(low(c.status))), ok = coApproved(c), wt = !signed && ok && !coIn(c, p, D.invs, jobCos(D, p));
     out['Change Orders'].push({ key: 'co:' + s(c.id), id: s(c.id), kind: 'co', title: 'Change order ' + (s(c.num || c.number || c.coNum) ? '#' + s(c.num || c.number || c.coNum) + ' · ' : '') + clip(c.desc || c.description || c.title || c.name || '', 60),
-      date: ymd(c.date || c.approvedDate || c.signedAt || c.savedAt), amount: coAmount(c), status: signed ? 'Signed' : ok ? 'Approved' : (s(c.status) || 'Pending'), inPortal: ok, open: { act: 'job', pid: pid, tab: 'changeorders' } });
+      date: ymd(c.date || c.approvedDate || c.signedAt || c.savedAt), amount: coAmount(c), status: signed ? 'Signed' : wt ? 'Approved, waiting for the customer’s signature' : ok ? 'Approved' : (s(c.status) || 'Pending'), inPortal: ok, open: { act: 'job', pid: pid, tab: 'changeorders' } });
   });
   var amt = contractOf(p);
   if (p.contractSignedAt || p.contractSigned || /^(signed|executed)$/.test(low(p.contractStatus)) || s(p.contractFile) || s(p.contractUrl)) {
@@ -673,7 +676,7 @@ function jobFlags(data, p, opts){
   opts = opts || {}; var D = N(data), out = [], pid = s(p.id), W = jobWhere(p), tol = 1;
   if (DEAD.test(s(p.status))) return out;
   var all = jobInvs(D, p), cust = custInvs(D, p), contract = contractOf(p);
-  var coOk = money(jobCos(D, p).filter(coApproved).reduce(function(t, c){ return t + coAmount(c); }, 0));
+  var coOk = money(jobCos(D, p).filter(function(c){ return coIn(c, p, D.invs, jobCos(D, p)); }).reduce(function(t, c){ return t + coAmount(c); }, 0));
   var invoiced = money(cust.reduce(function(t, r){ return t + invAmount(r); }, 0));
   /* portal ↔ CRM: the portal shows it, the job does not have it (no job link) — and the other way round */
   cust.filter(function(r){ return !invLinked(r, p); }).forEach(function(r){

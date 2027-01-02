@@ -359,7 +359,7 @@ function payTurnInAt(p){ var at = pmCloseoutAt(p), t = p && p.commTurnedIn, d = 
 function looksFree(f){ var m = f && f.money; return !!m && m.ok === true && !(n2(m.contractTotal) > 0) && !(n2(m.billed) > 0) && !(n2(f.invoices) > 0) && !signedWork(f); }
 /* signed (an estimate or a contract) is never no-charge, also with the contract price still empty */
 function signedWork(f){ return !!f && (f.signed === true || n2(f.signedAmt) > 0); }
-function noCharge(f){ return looksFree(f) && f.listsRead === true && !(n2(f.money.coTotal) > 0) && !(n2(f.coMoney) > 0); }
+function noCharge(f){ return looksFree(f) && f.listsRead === true && !(n2(f.money.coTotal) > 0) && !(n2(f.money.coWaiting) > 0) && !(n2(f.coMoney) > 0); }
 function closeoutChecklist(f){
   f = f || {}; var un = arr(f.unpaid && f.unpaid.map ? f.unpaid.map(function(x){ return typeof x === 'object' ? x : { name: x }; }) : []).map(function(x){ return s(x.name); });
   var bills = (Array.isArray(f.billsUnpaid) ? f.billsUnpaid : []).map(s), cos = (Array.isArray(f.cosUnsigned) ? f.cosUnsigned : []).map(s);
@@ -395,6 +395,9 @@ function invPaidAmt(i){
   var p = Math.max(ap, n2(i.paidAmount), n2(i.partialPaid), n2(i.paidAmt), n2(i.received), typeof i.paid === 'number' ? i.paid : 0); if (p > 0) return Math.min(p, a);
   return has && ob >= 0 && ob < a ? a - ob : 0;
 }
+/* patch SIGNFIRST (owner 12/28): a change order is in the job's total when the customer signed it, or it is billed already (/signfirst-core.js) */
+function coIn(c, p, invs, cos){ var R = typeof window !== 'undefined' && window && window._gcSignFirstCore; if (!R && typeof require === 'function') { try { R = require('./signfirst-core.js'); } catch (e) { R = null; } }
+  return R ? R.coCounts(c, { invs: Array.isArray(invs) ? invs : [], job: p, cos: cos }) : /^(approved|signed|executed|paid|complete|completed)$/i.test(s(c.status)) || !!c.signedAt || c.signed === true; }
 function moneyOpen(p, invs, cos){
   p = p || {}; var pid = s(p.id), unpaidAmt = 0, unpaidCount = 0, billed = 0, real = 0;
   arr(invs).forEach(function(i){
@@ -404,15 +407,15 @@ function moneyOpen(p, invs, cos){
     if (M_PAID.test(s(i.status))) return;
     var bal = a - invPaidAmt(i); if (bal > 0.005) { unpaidAmt += bal; unpaidCount++; }
   });
-  var coT = 0, seen = {};
+  var coT = 0, coW = 0, seen = {};
   arr(cos).forEach(function(c){ var k = s(c.id); if (s(c.pid || c.projectId) !== pid || (k && seen[k]) || c.archived || c.deleted) return; if (k) seen[k] = 1;
-    if (/^(approved|signed|executed|paid|complete|completed)$/i.test(s(c.status)) || c.signedAt || c.signed === true) coT += n2(c.amt != null ? c.amt : c.amount); });
+    var a = n2(c.amt != null ? c.amt : c.amount); if (coIn(c, p, invs, cos)) coT += a; else if (/^approved$/i.test(s(c.status))) coW += a; });
   var contract = n2(p.contract || p.contractAmount), total = contract > 0 ? contract + coT : 0, unbilled = total > 0 ? Math.max(0, total - billed) : 0;
   unpaidAmt = r2(unpaidAmt); unbilled = r2(unbilled) > 0.5 ? r2(unbilled) : 0;
   var parts = [];
   if (unpaidCount) parts.push(money(unpaidAmt) + ' still unpaid on ' + unpaidCount + ' invoice' + (unpaidCount === 1 ? '' : 's'));
   if (unbilled) parts.push(money(unbilled) + ' of the contract not billed yet');
-  return { ok: !parts.length, unpaidAmt: unpaidAmt, unpaidCount: unpaidCount, unbilled: unbilled, contractTotal: r2(total), coTotal: r2(coT), billed: r2(billed), onlyDeposits: billed > 0 && !real && !(total > 0), msg: parts.length ? 'Can\u2019t complete yet \u2014 ' + parts.join(' and ') : '' };
+  return { ok: !parts.length, unpaidAmt: unpaidAmt, unpaidCount: unpaidCount, unbilled: unbilled, contractTotal: r2(total), coTotal: r2(coT), coWaiting: r2(coW), billed: r2(billed), onlyDeposits: billed > 0 && !real && !(total > 0), msg: parts.length ? 'Can\u2019t complete yet \u2014 ' + parts.join(' and ') : '' };
 }
 function closeoutMissing(f){ return closeoutChecklist(f).filter(function(x){ return !x.ok; }); }
 /* CLOSEOUT2 (owner 12/17): only the money stops a closeout — every customer invoice paid and retainage collected (req). Everything

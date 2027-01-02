@@ -54,7 +54,7 @@ const data = {
     Object.assign({ id: 'J4', name: 'Fake Deck', autoPO: 'PO-4', address: '4 Test St' }, done('2025-09-01')),
     { id: 'J5', name: 'Fake Bath', autoPO: 'PO-5', status: 'In Progress', address: '5 Test St' }
   ],
-  changeOrders: [{ id: 'CO1', pid: 'J1', status: 'Approved', amount: 200.2, desc: 'Extra cabinets', date: '2025-10-01' }, { id: 'CO2', pid: 'J1', status: 'Declined', amount: 999, date: '2025-10-02' }],
+  changeOrders: [{ id: 'CO1', pid: 'J1', status: 'Approved', amount: 200.2, signedAt: '2025-10-01T15:00:00Z', desc: 'Extra cabinets', date: '2025-10-01' }, { id: 'CO2', pid: 'J1', status: 'Declined', amount: 999, date: '2025-10-02' }],
   invs: [{ id: 'I1', pid: 'J1', number: '1001', status: 'Paid', total: 600.15, paid: 600.15, date: '2025-10-05' }, { id: 'I2', pid: 'J1', number: '1002', status: 'Paid', total: 600.15, paid: 600.15, date: '2025-11-10' },
     { id: 'I3', pid: 'J3', number: '1003', status: 'Paid', total: 50, paid: 50, date: '2027-01-05' }],
   projectPayments: [{ id: 'P1', pid: 'J1', amount: 600.15, date: '2025-10-20' }, { id: 'P2', pid: 'J1', amount: 600.15, date: '2025-11-20' }, { id: 'P3', pid: 'J3', amount: 50, date: '2027-01-08' }],

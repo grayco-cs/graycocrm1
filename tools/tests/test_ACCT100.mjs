@@ -40,7 +40,7 @@ cset('projects', [
   P('M1', { name: 'Acct Demo Water Loss', client: 'Sam Acct', address: '303 Ledger Ln, Memphis, TN', contract: 6000, contractSigned: true, autoPO: 'W303', type: 'Water Damage', companyId: 'mitigation', company: 'GrayCo Mitigation' }),
   P('OH', { name: 'New Office', client: 'Office', address: '6382 Stage Rd', contract: 0, autoPO: 'O046', status: 'completed', createdVia: 'invoice-entry', dataEntry: true })]);
 cset('customers', [{ id: 'CU1', name: 'Pat Acct', phone: '9015550111', address: '101 Ledger Ln, Memphis, TN' }]);
-const COS = [{ id: 'CO1', pid: 'C1', amt: 2000, status: 'approved', desc: 'Add pantry', date: Y + '-02-01' }]; cset('cos', COS); cset('changeOrders', COS);
+const COS = [{ id: 'CO1', pid: 'C1', amt: 2000, status: 'approved', signedAt: '2026-12-02T15:00:00Z', desc: 'Add pantry', date: Y + '-02-01' }]; cset('cos', COS); cset('changeOrders', COS);
 const INV = [
   { id: 'I1', type: 'client', pid: 'C1', po: 'K101', client: 'Pat Acct', invNum: '2001', amt: 8000, date: Y + '-01-20', status: 'paid', paid: true, paidDate: Y + '-02-10', desc: 'Draw 1' },
   { id: 'I2', type: 'customer', pid: 'C2', po: '1056', client: 'Lee Acct', invNum: '1056', amt: 5000, date: Y + '-03-05', status: 'paid', paid: true, paidDate: Y + '-03-20', desc: 'QuickBooks history', source: 'quickbooks', importedHistory: true, noSend: true, qbKeys: ['QB:invoice:1056:lee'] },

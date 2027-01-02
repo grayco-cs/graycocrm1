@@ -171,6 +171,7 @@ function eventsFor(rule, data, state, nowMs, leads){
     if (!applies(rule, p)) return;
     if (t.type === 'status') {
       const k = s(p.id), was = s(obj(state.seen)[k]), now = s(p.status);
+      if (p.wonMove && p.wonMove.at && low(now) === 'approved' && !s(p.contractSignedAt)) return;   /* patch SIGNFIRST: the CRM moved it there because the bid was Won: nothing is sent by that */
       if (was && low(was) !== low(now) && low(now) === low(t.status)) out.push({ key: 'st|' + k + '|' + low(now) + '|' + ymdC(nowMs), at: nowMs, pid: k, p: p });
       return;
     }

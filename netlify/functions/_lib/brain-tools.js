@@ -105,7 +105,8 @@ function invDue(r){ return ymd(r.dueDate || r.due) || (ymd(r.date) ? addDays(ymd
 function invDate(r){ return ymd(r.date || r.invDate || r.created || r.sentAt); }
 function paidDate(r){ return ymd(r.paidDate || r.payDate || r.paidAt) || (invPaid(r) ? invDate(r) : ''); }
 function coAmt(c){ return num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total)); }
-function coApproved(c){ return /approv|sign|accept|complete|execut/.test(low(c.status)); }
+/* patch SIGNFIRST (owner 12/28): a change order counts when the customer signed it, or it is billed already: one rule everywhere (/signfirst-core.js) */
+function coApproved(c, p, invs, cos){ return require('../../../signfirst-core.js').coCounts(c, { invs: invs || [], job: p, cos: cos }); }
 function jobType(p){ return s(p.type || p.projectType || p.jobType) || (p.isInsurance ? 'Insurance claim' : 'Other'); }
 function jobStatus(p){ return low(p.status) || 'unknown'; }
 function isActive(p){ return /active|approved|progress|scheduled|contract|on_hold|hold/.test(jobStatus(p)); }
@@ -119,7 +120,7 @@ function jobMoney(d, p){
   const inv = d.invoices.filter(r => pidOf(r) === pid);
   const client = inv.filter(isClientInv);
   const cos = d.cos.filter(c => pidOf(c) === pid);
-  const contract = require('./contract-rule.js').acctContract(p) /* patch PROJCLEAN: an estimate is not a contract */, coApprovedAmt = cos.filter(coApproved).reduce((t, c) => t + coAmt(c), 0);
+  const contract = require('./contract-rule.js').acctContract(p) /* patch PROJCLEAN: an estimate is not a contract */, coApprovedAmt = cos.filter(c => coApproved(c, p, inv, cos)).reduce((t, c) => t + coAmt(c), 0);
   const invoiced = client.reduce((t, r) => t + invAmt(r), 0), open = client.reduce((t, r) => t + invBal(r), 0);
   const jc = costsOf(d).jobs[pid] || { total: 0, open: 0, waiting: 0 }, costs = jc.total;
   const value = contract + coApprovedAmt;
@@ -129,7 +130,7 @@ function jobMoney(d, p){
     grossProfitToDate: r2(invoiced - costs), marginPct: value > 0 ? Math.round((value - costs) / value * 1000) / 10 : null,
     estimate: est ? { id: s(est.id), num: s(est.num), estCost: r2(estCost), estPrice: r2(estPrice), estMarginPct: estPrice > 0 ? Math.round((estPrice - estCost) / estPrice * 1000) / 10 : null,
       costVariance: estCost ? r2(costs - estCost) : null, costUsedPct: estCost ? Math.round(costs / estCost * 1000) / 10 : null } : null,
-    pendingCOs: cos.filter(c => !coApproved(c) && !/reject|declin|void/.test(low(c.status))).length };
+    pendingCOs: cos.filter(c => !coApproved(c, p, inv, cos) && !/reject|declin|void/.test(low(c.status))).length };
 }
 /* behind schedule: past its end date and not done; or the % complete is 20+ points behind the time used */
 function behind(p, today){

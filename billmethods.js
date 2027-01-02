@@ -49,7 +49,7 @@ function signedIn(){ if (W.__GC_BM_TEST_ROLE__) return true; try { return !!(W._
 function projects(){ return arr(crm().projects); }
 function proj(pid){ pid = s(pid); return projects().filter(function(p){ return s(p.id) === pid; })[0] || null; }
 function invs(){ var c = crm(); var a = Array.isArray(c.invoices) && c.invoices.length ? c.invoices : Array.isArray(c.invs) ? c.invs : []; return arr(a); }
-function cosOf(pid){ return arr(crm().changeOrders).filter(function(c){ return s(c.pid || c.projectId) === s(pid) && !c.deleted && /approved|signed|accepted|executed/i.test(s(c.status)); }); }
+function cosOf(pid){ return arr(crm().changeOrders).filter(function(c){ return s(c.pid || c.projectId) === s(pid) && !c.deleted && (W._gcCoCounts ? W._gcCoCounts(c) /* patch SIGNFIRST: signed by the customer, or billed already */ : /approved|signed|accepted|executed/i.test(s(c.status))); }); }
 function expenses(){ return arr(crm().expenses); }
 function docsOf(pid){ var a = W._gcProjectDocs; a = Array.isArray(a) && a.length ? a : arr(crm().projectDocs); return arr(a).filter(function(d){ return s(d.pid != null && d.pid !== '' ? d.pid : (d.projectId || d.jobId)) === s(pid) && d.deleted !== true && d.archived !== true; }); }
 function patchJob(pid, patch, why){ if (typeof W._gcxPatchJob === 'function') return Promise.resolve(W._gcxPatchJob(String(pid), patch, why)); return Promise.reject(new Error('Reload the page and try again.')); }

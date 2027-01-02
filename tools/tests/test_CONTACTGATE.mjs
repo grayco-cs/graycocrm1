@@ -16,13 +16,13 @@ const seed = () => {
   H.cset('leads', [{ id: 'LDcg1', name: 'Lead Folks', email: 'lead@example.com', stage: 'Won' }]);
   H.cset('projects', [
     Object.assign({}, b, { id: 'PCG1', name: 'Demo Gate One', client: 'No Way To Reach', status: 'bidding', contractStatus: '', address: '1 Test St' }),
-    Object.assign({}, b, { id: 'PCG2', name: 'Demo Gate Two', client: 'Quiet Customer', status: 'approved', address: '2 Test St' }),
-    Object.assign({}, b, { id: 'PCG3', name: 'Demo Gate Three', client: 'Linked Buyer', customerId: 'CUcg1', status: 'approved', address: '3 Test St' }),
-    Object.assign({}, b, { id: 'PCG4', name: 'Demo Gate Four', client: 'From A Lead', leadId: 'LDcg1', status: 'approved', address: '4 Test St' }),
+    Object.assign({}, b, { id: 'PCG2', name: 'Demo Gate Two', contractSignedAt: '2026-12-01T15:00:00Z', contractSignedVia: 'paper', contractSignedDoc: 'demo-signed.pdf', client: 'Quiet Customer', status: 'approved', address: '2 Test St' }),
+    Object.assign({}, b, { id: 'PCG3', name: 'Demo Gate Three', contractSignedAt: '2026-12-01T15:00:00Z', contractSignedVia: 'paper', contractSignedDoc: 'demo-signed.pdf', client: 'Linked Buyer', customerId: 'CUcg1', status: 'approved', address: '3 Test St' }),
+    Object.assign({}, b, { id: 'PCG4', name: 'Demo Gate Four', contractSignedAt: '2026-12-01T15:00:00Z', contractSignedVia: 'paper', contractSignedDoc: 'demo-signed.pdf', client: 'From A Lead', leadId: 'LDcg1', status: 'approved', address: '4 Test St' }),
     Object.assign({}, b, { id: 'PCG5', name: 'Demo Gate Five', client: 'Already Going', status: 'active', address: '5 Test St' }),
     Object.assign({}, b, { id: 'PCG6', name: 'Demo Gate Six', client: 'Signed Paper', status: 'bidding', address: '6 Test St' }),
-    Object.assign({}, b, { id: 'PCG7', name: 'Demo Gate Seven', client: 'Work Started', status: 'approved', contractStatus: '', pct: 0, address: '7 Test St' }),
-    Object.assign({}, b, { id: 'PCG8', name: 'Demo Gate Eight', client: 'Edit Me', status: 'approved', address: '8 Test St' })]);
+    Object.assign({}, b, { id: 'PCG7', name: 'Demo Gate Seven', contractSignedAt: '2026-12-01T15:00:00Z', contractSignedVia: 'paper', contractSignedDoc: 'demo-signed.pdf', client: 'Work Started', status: 'approved', contractStatus: '', pct: 0, address: '7 Test St' }),
+    Object.assign({}, b, { id: 'PCG8', name: 'Demo Gate Eight', contractSignedAt: '2026-12-01T15:00:00Z', contractSignedVia: 'paper', contractSignedDoc: 'demo-signed.pdf', client: 'Edit Me', status: 'approved', address: '8 Test St' })]);
 };
 const BOX = '#gc-cg-ov';
 const tools = c => { const p = c.page(); return { p,

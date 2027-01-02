@@ -97,9 +97,12 @@ function hasIt(r){ var st = low(r.status); return r.needsReview !== true && r.re
 function coYes(v){ v = low(v); return /approv|sign|accept/.test(v) && !/unsign|unapprov|pending|declin|reject|await|wait|need|review|for approval|not |void|cancel|archiv|draft|deleted/.test(v); }   /* as the customer's own total: onesource-core.js contractWith */
 /* patch BILLPO: an invoice typed with only the job's PO number (no job picked) is this job's too: without it the job was billed a second time */
 function onPo(r, p){ var a = low(r.po || r.autoPO || r.poNumber).replace(/[^a-z0-9]/g, ''); return !s(r.pid || r.projectId) && a.length > 2 && a === low(p && (p.autoPO || p.po)).replace(/[^a-z0-9]/g, ''); }
+/* patch SIGNFIRST (owner 12/28: "change orders count after customer signs"): one rule for every total, /signfirst-core.js: signed by the customer, or billed / paid already */
+function coIn(x, o){ var R = W && W._gcSignFirstCore; if (!R && typeof require === 'function') { try { R = require('./signfirst-core.js'); } catch (e) { R = null; } } return R ? R.coCounts(x, o) : coYes(x.status); }
 function toBill(p, invs, cos){
+  var rule = { invs: arr(invs), job: p, cos: arr(cos) };
   var pid = s(p && p.id), seen = {}, ok = [], own = 0, add = 0, billed = 0, c = r2(num(p && p.contract) || num(p && p.contractAmount) || num(p && p.contractAmt)), amt = function(r){ return r2(r.amt != null && r.amt !== '' ? r.amt : r.amount != null ? r.amount : r.total); };
-  arr(cos).forEach(function(x){ var id = s(x.id); if (s(x.pid || x.projectId) !== pid || (id && seen['c' + id]) || x.deleted === true || x.archived === true || !coYes(x.status)) return; if (id) seen['c' + id] = 1; ok.push({ id: id, amt: amt(x), used: false }); if (!x._filed) add += amt(x); });
+  arr(cos).forEach(function(x){ var id = s(x.id); if (s(x.pid || x.projectId) !== pid || (id && seen['c' + id]) || x.deleted === true || x.archived === true || !coIn(x, rule)) return; if (id) seen['c' + id] = 1; ok.push({ id: id, amt: amt(x), used: false }); if (!x._filed) add += amt(x); });
   var rest = [];
   arr(invs).forEach(function(r){ var id = s(r.id); if (!(s(r.pid || r.projectId) === pid || onPo(r, p)) || (id && seen['i' + id]) || !cust(r) || r.deleted === true || r.archived === true || r._pmDenied === true || /void|deleted|declined|denied|cancel|rejected/.test(low(r.status))) return;
     if (id) seen['i' + id] = 1; if (amt(r) < 0 && !hasIt(r)) return;   /* a minus typed by hand, still a draft: the customer does not have it */

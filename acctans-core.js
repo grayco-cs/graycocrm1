@@ -94,9 +94,9 @@ function refundOf(p, invs, cos){
   L.forEach(function(r){ var a = I().amount(r), g = I().got(r); billed += a; got += g; if (g - a > 0.005 && a > 0) over.push({ id: s(r.id), number: I().number(r), by: r2(g - a), got: r2(g) }); });
   var amount = r2(got - billed); if (!(amount > 0.005) || !(got > 0)) return null;
   var bits = over.map(function(x){ return 'invoice ' + x.number + ' was paid ' + usd(x.by) + ' too much'; });
-  var w = OS().contractWith(p, cos).waiting;
+  var w = OS().contractWith(p, cos, invs).waiting;
   return { pid: s(p.id), job: name(p), amount: amount, billed: r2(billed), paid: r2(got), over: over,
-    why: 'The customer paid ' + usd(got) + ' and ' + usd(billed) + ' was billed' + (bits.length ? ' — ' + bits.slice(0, 3).join(', ') : '') + '.' + (w > 0.005 ? ' A change order for ' + usd(w) + ' still waits for approval.' : '') };
+    why: 'The customer paid ' + usd(got) + ' and ' + usd(billed) + ' was billed' + (bits.length ? ' — ' + bits.slice(0, 3).join(', ') : '') + '.' + (w > 0.005 ? ' A change order for ' + usd(w) + ' still waits for approval or the customer’s signature.' : '') };
 }
 function kept(p, amount){ var k = p && p.refundKeep; return !!(k && typeof k === 'object' && !k.undone && r2(amount) <= r2(k.amount) + 0.005); }
 function refundsDue(projects, invs, cos){
@@ -129,7 +129,7 @@ function make(x, p, o){
 /* what is left to bill under the contract; null = never a refund here (no contract amount, an archived or old imported job) */
 function room(p, invs, cos){
   if (!p || p.deleted === true || p.archived || p.importedHistory === true || p.historyOnly === true || p.noSend === true) return null;
-  var t = OS().contractWith(p, cos).total; if (!(t > 0)) return null;
+  var t = OS().contractWith(p, cos, invs).total; if (!(t > 0)) return null;
   return r2(t - arr(invs).filter(function(r){ return I().ofJob(r, p) && I().isCustomer(r); }).reduce(function(a, r){ return a + I().amount(r); }, 0));
 }
 /* the fields of an invoice with this payment on it (null = it has it already). A paid invoice whose earlier money was never listed gets a line

@@ -3,7 +3,7 @@
 import { H, P, part, ok, open, sleep, iso, day } from './wholepath_world.mjs';
 await part('PARTPAYPAGES', '', async () => {
   const J = 'PRJ_TEST_1'; H.cset('projects', [{ id: J, name: 'Nora Newcomb', client: 'Nora Newcomb', address: '22 Sample Ave, Memphis, TN 38104', autoPO: 'B5393', status: 'active', contractStatus: 'signed', type: 'Residential Reno', contract: 6000, pm: P.pm[1], startDate: day(0), endDate: day(20), createdAt: iso(-1), updatedAt: iso(-1) }]);
-  const co = [{ id: 'CO1', pid: J, num: 1, title: 'Heated floor mat', desc: 'Heated floor mat', amt: 850, status: 'approved', date: day(0), createdAt: iso(), updatedAt: iso() }]; H.cset('cos', co); H.cset('changeOrders', co);
+  const co = [{ id: 'CO1', pid: J, num: 1, title: 'Heated floor mat', desc: 'Heated floor mat', amt: 850, status: 'approved', signedAt: '2026-12-02T15:00:00Z', date: day(0), createdAt: iso(), updatedAt: iso() }]; H.cset('cos', co); H.cset('changeOrders', co);
   H.cset('customers', [{ id: 'CU1', name: 'Nora Newcomb', type: 'homeowner', address: '22 Sample Ave, Memphis, TN 38104', createdAt: iso(-1), updatedAt: iso(-1) }]);
   H.cset('invs', [{ id: 'INV1', pid: J, type: 'client', num: 'T-1', invNum: 'T-1', amt: 2000, status: 'partial', client: 'Nora Newcomb', date: day(-2), sentDate: day(-2), dueDate: day(12), due: day(12), payments: [{ id: 'PAY1', amount: 400, date: day(-1), method: 'Check', ref: '77', by: P.office[1], at: iso(-1) }], amountPaid: 400, openBalance: 1600, partialPaid: 400, createdAt: iso(-2), updatedAt: iso(-1) }]);
   const c = await open('office'), main = () => c.ev(() => (document.querySelector('#root main') || document.body).innerText.replace(/\s+/g, ' ')); let t;

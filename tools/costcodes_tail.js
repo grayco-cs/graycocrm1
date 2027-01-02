@@ -190,7 +190,7 @@ function fetchLabor(pids, force){
 }
 function report(pid){
   var p = proj(pid); if (!p) return null;
-  return C.report(p, { estimates: estimates(), changeOrders: changeOrders(), expenses: expenses(), labor: LAB.jobs[s(pid)] || null, showPayroll: JV.showPay === true && isAdmin(),
+  return C.report(p, { estimates: estimates(), changeOrders: changeOrders(), coWaits: W._gcCoUnsigned, expenses: expenses(), labor: LAB.jobs[s(pid)] || null, showPayroll: JV.showPay === true && isAdmin(),
     isSpend: typeof W._gcIsSpend === 'function' ? W._gcIsSpend : null, costs: typeof W._gcJobCostRows === 'function' ? W._gcJobCostRows(pid) : null,   /* patch ONECOST */
     normalize: typeof W._gcNormalizeEstLines === 'function' ? W._gcNormalizeEstLines : null }, doc());
 }

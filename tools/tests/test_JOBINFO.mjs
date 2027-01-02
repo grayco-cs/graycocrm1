@@ -48,7 +48,7 @@ function seed(){
       subAgreements: [{ sub: 'Sample Sub', amount: 1200, createdAt: ago(2) }] },
     { id: 'PA', autoPO: 'C850', name: 'Kitchen Demo', client: 'Sample Customer', customerId: 'C1', clientPhone: '9015550123', address: '7 Demo Ct', type: 'Kitchen', pm: 'Demo PM', status: 'estimating', updatedAt: ago(4) },
     { id: 'PO', autoPO: 'C851', name: 'Other PM Job', client: 'Other Customer', address: '9 Demo Ln', type: 'Residential Reno', pm: 'Other PM', status: 'active', pct: 40, updatedAt: ago(5) },
-    { id: 'PE', autoPO: 'C860', name: 'Sold Deck', client: 'Deck Customer', address: '11 Demo Rd', type: 'Residential Reno', pm: 'Other PM', status: 'approved', pct: 0, updatedAt: ago(6) },
+    { id: 'PE', contractSignedAt: '2026-12-01T15:00:00Z', contractSignedVia: 'paper', contractSignedDoc: 'demo-signed.pdf', autoPO: 'C860', name: 'Sold Deck', client: 'Deck Customer', address: '11 Demo Rd', type: 'Residential Reno', pm: 'Other PM', status: 'approved', pct: 0, updatedAt: ago(6) },
     { id: 'PF', autoPO: 'C870', name: 'Fence Build', client: 'Fence Customer', address: '21 Demo Pl', type: 'Residential Reno', pm: 'Demo PM', status: 'active', pct: 75, created: day(0), updatedAt: ago(1) },
     { id: 'PG', autoPO: 'C540', name: 'Older Patio', client: 'Patio Customer', address: '22 Demo Pl', type: 'Residential Reno', pm: 'Demo PM', status: 'active', pct: 75, created: '2026-09-01', startDate: '2026-09-15', updatedAt: ago(30) },
     { id: 'PD', autoPO: 'C700', name: 'Done Job', client: 'Done Customer', address: '3 Demo Way', type: 'Bath', pm: 'Demo PM', status: 'completed', pct: 100, completionDate: day(-30), updatedAt: ago(20) }]);

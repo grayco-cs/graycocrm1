@@ -62,7 +62,8 @@ function coNet(p){
   if (!p || !p.id) return 0;
   var ap = 0; try { ap = W._gcApprovedCOs ? num(W._gcApprovedCOs(p.id)) : 0; } catch (e) { ap = 0; }
   if (!W._gcApprovedCOs) arr(C().changeOrders).forEach(function(c){ if (c && s(c.pid) === s(p.id) && c.deleted !== true && low(c.status) === 'approved') ap += num(c.amt != null ? c.amt : c.amount); });
-  var billed = invsOf(p.id).filter(function(iv){ return s(iv.drawType) === 'change_order'; }).reduce(function(a, iv){ return a + num(iv.amt); }, 0);
+  var no = {}; if (W._gcCoCounts) arr(C().changeOrders).forEach(function(c){ if (c && s(c.id) && !W._gcCoCounts(c)) no[s(c.id)] = 1; });   /* patch SIGNFIRST: the draft invoice of a change order nobody signed yet counts on neither side */
+  var billed = invsOf(p.id).filter(function(iv){ return s(iv.drawType) === 'change_order' && !no[s(iv.coId)]; }).reduce(function(a, iv){ return a + num(iv.amt); }, 0);
   return r2(ap - billed);
 }
 function contractWins(p){

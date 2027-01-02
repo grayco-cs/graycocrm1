@@ -469,7 +469,7 @@ function paySchedView(p, invoices, cos){
     if (by === 'payapps' || (by !== 'schedule' && (arr(p.payApps).some(function(a){ return a && !a.removed; }) || arr(p.sov).length || num(p.retainagePct) > 0 || num(p.retainage) > 0))) return null;
     const rows = Array.isArray(dp.rows) && dp.rows.length ? dp.rows : (dp.key === 'c1040' ? PT.defaults('com') : null); if (!rows) return null;
     const base = num(p.contract) || num(p.contractAmt) || num(p.contractAmount) || num(dp.total); if (!(base > 0)) return null;
-    const coSum = arr(cos).reduce(function(t, c){ return t + num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total)); }, 0);
+    const coSum = arr(cos).filter(coIn(p, invoices, cos)).reduce(function(t, c){ return t + num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total)); }, 0);
     const coBilled = arr(invoices).filter(function(r){ return s(r.drawType) === 'change_order'; }).reduce(function(t, r){ return t + invAmount(r); }, 0);
     const ids = function(r){ return Array.isArray(r.drawIds) ? r.drawIds.map(s).filter(Boolean) : []; };   /* this file's arr() keeps objects only */
     const vis = arr(invoices).filter(function(r){ return ids(r).length; }).map(function(r){ return { drawIds: ids(r), drawLines: arr(r.drawLines).map(function(l){ return { id: s(l && l.id), amt: num(l && l.amt) }; }), amt: invAmount(r), balance: invBalance(r), due: ymd(r.dueDate || r.due), number: invNumber(r) }; });
@@ -1410,10 +1410,10 @@ async function buildView(data, p, opts){
       email: clip(p.clientEmail || p.customerEmail || p.email || cust.email, 120) },
     job: { name: clip(p.name, 90), address: clip(JOBLOC.siteOf(p), 160), place: clip(JOBLOC.placeOf(p), 120) /* patch JOBLOC: the header's location line */, po: clip(p.autoPO || p.po, 20), stage: stage, stageName: STAGES[stage], stages: STAGES, steps: custSteps(p, schedNow, users), estDone: custTimeline(p, schedNow, users).estDone, color: SYN().jobColor(p.id) },   /* patch SCHEDSYNC: + estimated completion, the job's color */   /* patch PORTALSCHED: + the posted schedule rows */
     pm: { name: clip(pmName, 60), phone: clip(pmUser.phone || pmUser.cell || pmUser.mobile || '', 40), email: clip(pmUser.email || '', 120) },
-    money: { contract: contract, changeOrders: cos.map(function(c){ return { title: clip(c.desc || c.description || c.title || c.name || 'Change order', 120), amount: money(num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total))), date: ymd(c.date || c.approvedDate || c.savedAt) }; }),
+    money: { contract: contract, changeOrders: cos.map(function(c){ return { counted: coIn(p, invoices, cos)(c), title: clip(c.desc || c.description || c.title || c.name || 'Change order', 120), amount: money(num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total))), date: ymd(c.date || c.approvedDate || c.savedAt) }; }),
       invoices: invOut, payments: payments, paid: paid, due: due,
       finalInvoice: invOut.filter(function(x){ return x.isFinal; }).slice(-1)[0] || null, schedule: paySched || undefined,   /* patch PAYTERMS: the payment schedule — what is due next */
-      billing: (function(){ try { if (!p.billing && !arr(p.payApps).length) return undefined; const BC = require('../../billmethods-core.js'); return BC.portalView(BC.summary(p, invoices.filter(function(r){ return r.needsReview !== true; }), { cos: cos })) || undefined; } catch (e) { return undefined; } })() },   /* patch BILLMETHODS: how this job is billed — the customer's own bills, paid, balance, retainage held (the CRM's Financial Summary numbers; never costs, rates or fees) */
+      billing: (function(){ try { if (!p.billing && !arr(p.payApps).length) return undefined; const BC = require('../../billmethods-core.js'); return BC.portalView(BC.summary(p, invoices.filter(function(r){ return r.needsReview !== true; }), { cos: cos.filter(coIn(p, invoices, cos)) })) || undefined; } catch (e) { return undefined; } })() },   /* patch BILLMETHODS: how this job is billed — the customer's own bills, paid, balance, retainage held (the CRM's Financial Summary numbers; never costs, rates or fees) */
     posts: posts.map(function(x){ return { id: clip(x.id, 40), at: s(x.at).slice(0, 25), by: firstName(x.by), text: clip(x.text, 2000),
       photos: arr(x.files).map(function(f){ return signed[f.ref] || ''; }).filter(Boolean).slice(0, 12),
       weekly: x.src === 'weekly_update' || /^pp_aq_appr_weekly_/.test(s(x.id)) ? true : undefined }; }),   /* patch PORTALDEF: 📰 the weekly update is its own row in 🌐 Portal defaults */
@@ -1787,6 +1787,8 @@ function offerOpen(p, d){
 }
 /* a status that says yes: "sent", "approved", "signed" … — never "not signed", "unsigned", "needs-sign", "waiting for approval" */
 function yesStatus(st, re){ st = low(st); if (re.test(st) && require('./_lib/portalpapers.js').saidYes(st)) return true;   /* "Signed, deposit pending" */ return re.test(st) && !/\b(not|un|needs?|to be|waiting|awaiting|pending|for)[ _-]?(yet |to )?(be )?(sent|sign|approv|accept|final|execut)|\bapproval\b|pending|declin|disapprov|reject|draft|void/.test(st); }
+/* patch SIGNFIRST (owner 12/28): in the totals only when the customer signed it, or it is billed already (/signfirst-core.js); the list shows them all as before */
+function coIn(p, invs, cos){ const R = require('../../signfirst-core.js'), o = { invs: arr(invs), job: p, cos: arr(cos) }; return function(c){ return R.coCounts(c, o); }; }
 function coShown(r, extra){ return r.deleted !== true && yesStatus(r.status, extra || /approv|sign|accept/); }
 /* patch CLAIMWAY (owner 12/24: "all estimates from adjuster and final ones from us show in the insurance customer portal"): the claim record says whose each estimate is.
    The adjuster's versions show with their date, the newest first, also one that was only put on the claim; of ours only the one marked final. Only their PDF files.
@@ -1865,7 +1867,7 @@ function insMoney(p, c, ctx){
   /* what the customer pays on top of the deductible: upgrades / items the insurance does not cover.
      An approved change order counts unless it is a supplement (the insurance pays those). */
   const upgrades = [];
-  ctx.cos.forEach(function(co){
+  ctx.cos.filter(coIn(p, ctx.invoices, ctx.cos)).forEach(function(co){
     const t = [co.desc, co.description, co.title, co.name, co.type, co.payer].filter(function(v){ return typeof v === 'string'; }).join(' ');
     if (co.supplement === true || /supplement|insurance pays|carrier/i.test(t) || /insur|carrier/i.test(s(co.payer))) return;
     const a = money(num(co.amt != null ? co.amt : (co.amount != null ? co.amount : co.total)));
@@ -1966,7 +1968,7 @@ async function insWhoPaid(data){
     const pid = s(p.id); if (!pid || p.deleted === true || historyJob(p) || /lost|dead|cancel/.test(low(p.status)) || !insJobOf(data, p)) continue;
     try {
       const invoices = listOf(data, ['invs', 'invoices']).filter(function(r){ return invOfProject(r, p) && isCustomerInvoice(r) && !(invAmount(r) < 0); });
-      const ctx = { cos: listOf(data, ['cos', 'changeOrders']).filter(function(r){ return pidOf(r) === pid && coShown(r); }), receipts: OS1().inv.jobReceipts(invoices, jobPaysOf(data, p)) };
+      const ctx = { cos: listOf(data, ['cos', 'changeOrders']).filter(function(r){ return pidOf(r) === pid && coShown(r); }), invoices: invoices, receipts: OS1().inv.jobReceipts(invoices, jobPaysOf(data, p)) };
       insMoney(p, insClaim(data, pid) || {}, ctx); if (!ctx.unsure) continue;
       const nos = ctx.unsure.map(function(u){ return u.inv ? 'invoice #' + invNumber(u.inv) : 'the job'; }).filter(function(x, i, a){ return a.indexOf(x) === i; }).join(', ');
       if (await officeTodo('ins_whopaid_' + pid + '_' + gHash(ctx.unsure.map(function(u){ return s(u.inv && u.inv.id) + '|' + u.id + '|' + u.date + '|' + u.amount; }).join(';')), '🛡 Who paid? A payment on ' + clip(p.name || 'an insurance job', 80) + ' does not say if it is the insurance or the homeowner',
@@ -5306,15 +5308,15 @@ async function payAppsView(data, p){
   const lastRet = a8.length ? Number(a8[a8.length - 1].retainage) || 0 : pays.reduce(function(m, x){ return Math.max(m, Number(x.retainage) || 0); }, 0);
   /* ONE change order list (owner 12/11): the CRM job's approved change orders + the GC link's, each once — matched by the GC link
      CO's id (the CRM CO's gcpCoId, the link CO's importedAs) or by its number; the total counts every approved / signed one once */
-  const pid = s(p.id), out = [];
+  const pid = s(p.id), out = [], counts = coIn(p, listOf(data, ['invs', 'invoices']), listOf(data, ['cos', 'changeOrders']));
   listOf(data, ['cos', 'changeOrders']).filter(function(r){ return r && pidOf(r) === pid && coShown(r, /approv|sign|accept|execut/); }).forEach(function(c){
     out.push({ id: s(c.id), gcpId: s(c.gcpCoId), number: s(c.coNum || c.number).replace(/^#/, ''), title: clip(c.desc || c.description || c.title || c.name || 'Change order', 120),
-      amount: money(num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total))), date: ymd(c.date || c.approvedDate || c.savedAt), status: 'approved', counted: true });
+      amount: money(num(c.amt != null ? c.amt : (c.amount != null ? c.amount : c.total))), date: ymd(c.date || c.approvedDate || c.savedAt), status: 'approved', counted: counts(c) });
   });
   cos.forEach(function(g){
     const raw = arr(st.cos).find(function(x){ return x.id === g.id; }) || {};
     const hit = out.find(function(c){ return (c.gcpId && c.gcpId === g.id) || (s(raw.importedAs) && c.id === s(raw.importedAs)) || (c.number && s(g.number) && c.number === s(g.number)); });
-    if (hit) { if (!hit.gcpId) hit.gcpId = g.id; if (g.status === 'signed') hit.status = 'signed'; if (!hit.number) hit.number = s(g.number); return; }
+    if (hit) { if (!hit.gcpId) hit.gcpId = g.id; if (g.status === 'signed') { hit.status = 'signed'; hit.counted = true; } if (!hit.number) hit.number = s(g.number); return; }
     out.push({ id: '', gcpId: g.id, number: s(g.number), title: g.title, amount: g.amount, date: ymd(g.signedAt || g.pricedAt || g.requestedAt), status: g.status, counted: g.status === 'signed' });
   });
   const coTotal = Math.round(out.reduce(function(t, c){ return t + (c.counted ? num(c.amount) : 0); }, 0) * 100) / 100;
