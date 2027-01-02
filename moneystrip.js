@@ -48,6 +48,8 @@ function sourceOf(p){
   if (s(p.contractSignedAt) || /^(signed|executed)$/.test(low(p.contractStatus)) || (p.contractSigned && num(p.contractSigned.amount) > 0)) return 'signed contract';
   return 'typed';
 }
+/* patch SIGNFIRST: never "signed contract" or "accepted estimate" next to "Not signed yet": one meaning of signed (/signfirst-core.js) */
+function srcSay(src, pid){ if (!/signed|accepted/.test(src)) return src; try { var F = W && W._gcSignFirst, r = F && F.papers(pid); if (r && r.ok === false) return 'not signed yet'; } catch (e) {} return src; }
 /* the job's contract (sale) amount: { amount, src, cos } — amount 0 = not known yet.
    ktContract = what the job page already counts (contract + approved COs); price = _gcAutoStage.price(p) */
 function contractOf(p, ktContract, ktCos, price){
@@ -193,7 +195,7 @@ function fix(t, j, kt, ue, u, canSee){
       t = t.filter(function(x){ if (x && !x.gcMS && CON_RE.test(s(x.l))) { if (x.l === 'Contract / Bid' && price && price.kind === 'estimate') unsigned = x.v; return false; } return true; });
       var inv = invoicedOf(pid, arr(crm().invoices).concat(arr(crm().invs))), saved = r2(kt.contract) > 0 || r2(p.contract != null && p.contract !== '' ? p.contract : p.contractAmount) > 0;
       var tile = c.amount > 0
-        ? { l: 'Contract', v: (!saved && S.can[pid]) ? amtV(pid, fmt(c.amount)) : fmt(c.amount), h: c.src + (c.cos > 0 ? ' · incl. ' + fmt(c.cos) + ' COs' : '') + (!saved ? ' · not saved as the contract yet' : ''), gcMS: 'contract' }
+        ? { l: 'Contract', v: (!saved && S.can[pid]) ? amtV(pid, fmt(c.amount)) : fmt(c.amount), h: srcSay(c.src, pid) + (c.cos > 0 ? ' · incl. ' + fmt(c.cos) + ' COs' : '') + (!saved ? ' · not saved as the contract yet' : ''), gcMS: 'contract' }
         : { l: 'Contract', v: S.can[pid] ? addV(pid) : 'Not set', h: inv.total > 0 ? 'invoiced so far ' + fmt(inv.total) + ' (' + inv.n + ' invoice' + (inv.n === 1 ? '' : 's') + ')' : unsigned && typeof unsigned === 'string' ? 'estimate ' + unsigned + ' not signed' : 'not entered yet', c: S.can[pid] ? undefined : AMBER, gcMS: 'contract' };
       t.unshift(tile);
     }
