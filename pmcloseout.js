@@ -204,7 +204,7 @@ function guardValue(value, via){
   if (human && JT && JT.core && JT.core.turned) { var atO = new Date().toISOString(); list = list.map(function(p){ return p && p.id != null && CORE.isDone(PREV[s(p.id)]) && !CORE.isDone(p.status) && JT.core.turned(p) ? Object.assign({}, p, { openedAgainAt: atO }) : p; }); }
   var g = CORE.guardSave(PREV, list, m.name || 'the CRM', via, undefined, staff, moneyOf, trailOf);
   /* patch JOBTRAIL: a status typed through the job writer is remembered as that person's own edit and would come back after being put back: the edit is put back too */
-  (g.blocked || []).forEach(function(r){ var p = list.filter(function(x){ return x && s(x.id) === r.id; })[0], fe = p && p._fe && p._fe.status; if (!fe || !CORE.isDone(fe.v) || UNDONE[r.id + s(fe.at)] || typeof W._gcxPatchJob !== 'function') return; UNDONE[r.id + s(fe.at)] = 1;
+  (g.blocked || []).concat(g.reverted).forEach(function(r){ var p = list.filter(function(x){ return x && s(x.id) === r.id; })[0], fe = p && p._fe && p._fe.status; if (!fe || !CORE.isDone(fe.v) || UNDONE[r.id + s(fe.at)] || typeof W._gcxPatchJob !== 'function') return; UNDONE[r.id + s(fe.at)] = 1;
     var q = g.list.filter(function(x){ return x && s(x.id) === r.id; })[0] || {}, pt = { status: r.from }; if (q.completeBlocked) pt.completeBlocked = q.completeBlocked; if (q.closeoutAsk) pt.closeoutAsk = q.closeoutAsk;
     ST.call(W, function(){ try { W._gcxPatchJob(p.id, pt, 'not final yet'); } catch (e) {} }, 0); });
   if (g.blocked && g.blocked.length) {
