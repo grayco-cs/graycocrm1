@@ -403,6 +403,7 @@ ok(!tk || tk.done, 'F26 no "Confirm my closeout" to-do for the PM after an admin
 await openJob(AD, 'JF'); await sleep(800); let pF;
 if (SHOTS) { await AD.ev(() => { const c = document.querySelector('[data-pmco-card]'); if (c) c.scrollIntoView({ block: 'center' }); }); await AD.page().screenshot({ path: SHOTS + '/desktop_closeout_waiting_pm.png', fullPage: false }); }
 /* any other way to "Complete" (a pipeline drag / status dropdown / automation all end in the same save) */
+await AD.page().mouse.click(700, 4); await sleep(4000);   /* a person clicked somewhere a few seconds ago: still not their closeout */
 await AD.ev(() => window._setProjects(l => { const u = l.map(p => p.id === 'JF' ? Object.assign({}, p, { status: 'completed' }) : p); try { window._gcApplySync('projects', u); } catch (e) {} return u; })); await sleep(2500);
 const pD = await projOf(AD, 'JF'), cloudD = ((cget('projects') || []).find(p => p.id === 'JF') || {});
 const toastT = await AD.ev(() => (document.querySelector('[data-pmco-toast]') || {}).textContent || '');

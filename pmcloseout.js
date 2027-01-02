@@ -206,7 +206,7 @@ function guardValue(value, via){
   /* patch JOBTRAIL: a status typed through the job writer is remembered as that person's own edit and would come back after being put back: the edit is put back too */
   (g.blocked || []).concat(g.reverted).forEach(function(r){ var p = list.filter(function(x){ return x && s(x.id) === r.id; })[0], fe = p && p._fe && p._fe.status; if (!fe || !CORE.isDone(fe.v) || UNDONE[r.id + s(fe.at)] || typeof W._gcxPatchJob !== 'function') return; UNDONE[r.id + s(fe.at)] = 1;
     var q = g.list.filter(function(x){ return x && s(x.id) === r.id; })[0] || {}, pt = { status: r.from }; if (q.completeBlocked) pt.completeBlocked = q.completeBlocked; if (q.closeoutAsk) pt.closeoutAsk = q.closeoutAsk;
-    ST.call(W, function(){ try { W._gcxPatchJob(p.id, pt, 'not final yet'); } catch (e) {} }, 0); });
+    ST.call(W, function(){ try { if (W._gcStatusIntent) W._gcStatusIntent(); } catch (e) {} /* or the hold that keeps finished jobs finished (STATUSFIX) brings it back on the screen */ try { W._gcxPatchJob(p.id, pt, 'not final yet'); } catch (e) {} }, 0); });
   if (g.blocked && g.blocked.length) {
     var b0 = g.blocked[0], bids = {}; g.blocked.forEach(function(r){ bids[r.id] = r.from; });
     try { if (b0.trail) { toast('“' + (b0.name || b0.id) + '”: ' + b0.msg, true); if (human && !D.getElementById('gc-jt-co')) JT.closeout(b0.id, { msg: b0.msg }); } else moneyToast(b0); } catch (e) {}
