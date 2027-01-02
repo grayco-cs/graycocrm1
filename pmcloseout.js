@@ -122,13 +122,14 @@ function facts(p){
   var hasK = function(rx){ return kinds.some(function(k){ return rx.test(k); }); };
   var cos = arr(C().changeOrders).filter(function(c){ return s(c.pid || c.projectId) === pid; }).concat(arr(p.cos)).concat(arr(p.changeOrders));
   var seen = {}; cos = cos.filter(function(c){ var k = s(c.id) || s(c.name); if (seen[k]) return false; seen[k] = 1; return !VOID.test(s(c.status)); });
+  var sgn = null; try { sgn = W._gcSignFirst ? W._gcSignFirst.papers(pid) : null; } catch (e) {}
   var permits = arr(p.permits), mine = function(c){ return !!c && s(c.pid || c.projectId) === pid; };
   var out = {
     money: CORE.moneyOpen ? CORE.moneyOpen(p, invs(), arr(C().changeOrders).concat(arr(C().cos))) : null,   /* patch CUSTTEXT3 COMPLETE GATE */
     invoices: cl.length, unpaid: cl.filter(function(i){ return !PAID.test(s(i.status)); }).map(function(i){ return s(i.num || i.number || i.name || i.id); }),
     retainageHeld: Math.round(ret * 100) / 100,
     billsUnpaid: bills.filter(function(i){ return !PAID.test(s(i.status)); }).map(function(i){ return s(i.vendor || i.sub || i.subName || i.name || i.id); }),
-    contractSigned: low(p.contractStatus) === 'signed' || !!s(p.contractSignedAt) || hasK(/contract|subagreement/) && hasK(/signed/) || dk.some(function(d){ return /contract/.test(low(d.kind)) && (d.signed || d.signedAt); }),
+    contractSigned: sgn ? sgn.ok === true && sgn.how !== 'po' : /* patch JOBTRAIL: the same answer as the signature rule, never "on file" next to "Not signed" */ low(p.contractStatus) === 'signed' || !!s(p.contractSignedAt) || hasK(/contract|subagreement/) && hasK(/signed/) || dk.some(function(d){ return /contract/.test(low(d.kind)) && (d.signed || d.signedAt); }),
     cosUnsigned: cos.filter(function(c){ if (W._gcSignFirstCore) return !coOk(c); return !/^(approved|signed|executed|paid|complete|completed)$/i.test(s(c.status)) && !c.signedAt && !c.signed; }).map(function(c){ return s(c.name || c.title || c.num || c.id); }),
     lienNeeded: !!p.needsLienWaiver, lienOnFile: hasK(/lien|waiver/),
     closeoutDocs: hasK(/closeout|warranty/),
