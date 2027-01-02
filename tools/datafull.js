@@ -285,6 +285,7 @@ function boardHtml(){
       '<input data-df-f="q" placeholder="Find a job…" value="' + esc(UI.q) + '">' +
       (full() && isPm() ? '<label class="gc-df-ck"><input type="checkbox" data-df-f="mine"' + (UI.mine ? ' checked' : '') + '> Only my jobs</label>' : '') +
     '</div>' +
+    (W._gcJobTrail ? W._gcJobTrail.listHtml({ mine: !full() || UI.mine }) : '') +   /* patch JOBTRAIL: jobs with papers missing */
     '<div class="gc-df-list">' + (L.length ? L.slice(0, UI.n).map(function(j){ return jobCard(j); }).join('') + (L.length > UI.n ? '<button type="button" class="gc-df-morebtn" data-df="more">Show ' + Math.min(60, L.length - UI.n) + ' more (' + (L.length - UI.n) + ' left)</button>' : '') : '<div class="gc-df-empty">✓ Nothing missing here.</div>') +
     (leads.length ? '<div class="gc-df-sec"><button type="button" data-df="leads">' + (UI.showLeads ? '▾' : '▸') + ' Leads missing who / source / next step (' + leads.length + ')</button></div>' + (UI.showLeads ? leads.slice(0, 80).map(function(l){ return jobCard(l, true); }).join('') : '') : '') +
     '</div>';
@@ -359,7 +360,7 @@ function deskCard(app){
   var title = (pmMode ? '🧾 My jobs — missing data' : '🧾 Missing job data') + ' (' + T.list.length + ')';
   var body = T.list.length ? (pmMode ? '' : '<div class="gc-df-cardsum">' + T.res.needInfo + ' of ' + T.res.checked + ' jobs need info · ' + T.res.top.slice(0, 3).map(function(t){ return esc(t.label) + ' ' + t.count; }).join(' · ') + '</div>') + miniRows(T.top, true)
     : '<div class="gc-ra-empty">✓ ' + (pmMode ? 'Your jobs have what their stage needs.' : 'Every job has what its stage needs.') + '</div>';
-  return '<section class="gc-ra-card" data-card="datafull"><div class="ch"><b>' + title + '</b><button type="button" class="gc-ra-link" data-df-home="board">Open board ›</button></div><div class="cb">' + body + '</div></section>';
+  return '<section class="gc-ra-card" data-card="datafull"><div class="ch"><b>' + title + '</b><button type="button" class="gc-ra-link" data-df-home="board">Open board ›</button></div><div class="cb">' + (W._gcJobTrail ? W._gcJobTrail.homeLine(pmMode) : '') /* patch JOBTRAIL */ + body + '</div></section>';
 }
 function mountDesk(){
   var desk = D.getElementById('gc-ra-desk'); if (!desk || desk.style.display === 'none') return;
@@ -377,7 +378,7 @@ function mountField(){
   var app = home.getAttribute('data-ra') || '', pmMode = app === 'pm' || (!full() && isPm());
   if (!full() && !pmMode) return;
   var T = topJobs(3, pmMode); if (!T) return;
-  var h = '<div class="fh-sec gc-df-fsec"><span>🧾 ' + (pmMode ? 'My jobs missing data' : 'Missing job data') + ' (' + T.list.length + ')</span><button type="button" data-df-home="board">Open ›</button></div>' +
+  var h = (W._gcJobTrail ? W._gcJobTrail.homeLine(pmMode) : '') /* patch JOBTRAIL */ + '<div class="fh-sec gc-df-fsec"><span>🧾 ' + (pmMode ? 'My jobs missing data' : 'Missing job data') + ' (' + T.list.length + ')</span><button type="button" data-df-home="board">Open ›</button></div>' +
     (pmMode && T.top.length ? '<div class="gc-df-fmini">' + T.top.map(function(j){ return '<button type="button" data-df-home="board" data-id="' + esc(j.pid) + '"><b>' + esc(j.name || 'Job') + '</b><span>' + esc(j.need.slice(0, 2).map(function(x){ return x.label; }).join(', ') + (j.need.length > 2 ? ' +' + (j.need.length - 2) : '')) + '</span></button>'; }).join('') + '</div>' : '');
   var cur = home.querySelector('.gc-df-fwrap');
   if (cur && cur.__h === h) return;
@@ -649,7 +650,7 @@ later(tick, 1500); RI.call(W, tick, 1200);
 W.addEventListener('hashchange', function(){ later(hashCheck, 50); });
 
 W._gcDataFull = {
-  open: open, close: close, all: function(){ return all(true); }, check: checkOne, chip: chipText, fix: openFix,
+  open: open, close: close, all: function(){ return all(true); }, check: checkOne, chip: chipText, fix: openFix, go: openJob /* patch JOBTRAIL */,
   na: function(pid, key, on){ return setNA(pid, key, on !== false); }, pull: function(){ EXTRA.at = 0; return pull(true); },
   state: function(){ var r = all(); return { canSee: canSee(), full: full(), pm: isPm(), me: myName(), checked: r ? r.checked : 0, needInfo: r ? r.needInfo : 0, complete: r ? r.complete : 0, report: EXTRA.report ? { at: EXTRA.report.at, alert: EXTRA.report.alert || null } : null, board: !!boardEl() }; },
   rule: J

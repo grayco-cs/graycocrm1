@@ -505,6 +505,6 @@ function tick(){ if (D.hidden) return; try { wrapBadge(); } catch (e) {} try { d
 try { (W.__gcJobPaint = W.__gcJobPaint || []).push(function(){ try { decoBars(); deskCard(); } catch (e) {} }); } catch (e) {}
 SI.call(W, tick, 2000); later(tick, 700);   /* the page only — nothing here reaches the cloud */
 W._gcCloseout = { open: open, items: items, rows: function(){ return ROWS.map(function(r){ return { k: r.k, l: r.l }; }); }, finished: finished, nearDone: nearDone, contacts: contacts, classify: classify,
-  combined: function(pid, keys){ var L = S.items.filter(function(it){ return keys ? keys.indexOf(it.key) >= 0 : it.att; }); return combined(pid, L); }, generate: generate, state: function(){ return S; } };
+  combined: function(pid, keys){ var L = keys && keys[0] && keys[0].key ? keys : /* patch JOBTRAIL: the papers themselves, from the close-out screen */ S.items.filter(function(it){ return keys ? keys.indexOf(it.key) >= 0 : it.att; }); return combined(pid, L); }, generate: generate, state: function(){ return S; } };
 try { console.log('[GC] 📦 Closeout documents on the job (patch CLOSEOUT) — _gcCloseout.open(pid)'); } catch (e) {}
 })(window);

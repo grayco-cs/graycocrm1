@@ -147,6 +147,7 @@ function facts(p){
     out.signed = !!sg || est.length > 0 || (!AS && (/^(signed|executed)$/.test(low(p.contractStatus)) || !!s(p.contractSignedAt)));
     out.signedAmt = Math.max(acct, n2(sg && sg.amount), est.reduce(function(m, e){ return Math.max(m, n2(e.totalCharge) || n2(e.quoteTotal) || n2(e.total)); }, 0));
   } catch (e) { out.listsRead = false; }
+  try { var JT = W._gcJobTrail; if (JT) { out.trail = JT.hold(p); out.trailFree = out.trail && !out.trail.ok ? JT.hold(p, { free: true }) : out.trail; } } catch (e) {}   /* patch JOBTRAIL: the papers and the expenses check */
   return out;
 }
 
@@ -185,7 +186,7 @@ function toast(msg, bad){
 var PREV = {}, SEEDED = false, PICKED = {};
 function seed(list){ arr(list).forEach(function(p){ if (p.id != null) PREV[s(p.id)] = s(p.status); }); SEEDED = true; }
 try { if (W.idbGet) Promise.resolve(W.idbGet('projects')).then(function(l){ if (!SEEDED) seed(l); }, function(){}); } catch (e) {}
-var REVERTED = [], LASTIN = 0;
+var REVERTED = [], UNDONE = {}, LASTIN = 0;
 ['pointerdown', 'keydown', 'change'].forEach(function(t){ try { D.addEventListener(t, function(ev){ if (ev.isTrusted) LASTIN = Date.now(); }, true); } catch (e) {} });
 function guardValue(value, via){
   if (!SEEDED) { seed(arr(C().projects)); }
@@ -195,10 +196,19 @@ function guardValue(value, via){
   /* STAFFCLOSE: only a person's own click / typing in the last 3 s counts as an admin / office closeout — never an automation */
   var m = me(), human = Date.now() - LASTIN < 3000, staff = human && (m.admin || m.office) ? { role: m.admin ? 'admin' : 'office', id: m.id } : null;
   var moneyOf = CORE.moneyOpen ? function(p){ return CORE.moneyOpen(p, invs(), arr(C().changeOrders).concat(arr(C().cos))); } : null;   /* COMPLETE GATE (owner 12/17) */
-  var g = CORE.guardSave(PREV, list, m.name || 'the CRM', via, undefined, staff, moneyOf);
+  var JT = W._gcJobTrail, trailOf = JT ? function(p){ try { return JT.hold(p); } catch (e) { return null; } } : null;   /* patch JOBTRAIL */
+  if (JT && (human || via !== 'idbSet')) { var nowJ = new Date().toISOString(), fresh = []; list = list.map(function(p){ if (!p || p.id == null) return p; var was = PREV[s(p.id)]; if (was !== undefined && s(was) === s(p.status)) return p; var st = JT.stamp(was, p, nowJ); if (!st.trailFrom) return p; if (human) fresh.push(s(p.id)); return Object.assign({}, p, st); });
+    if (fresh.length && fresh.length < 6) ST.call(W, function(){ fresh.forEach(function(id){ try { JT.look(id, nowJ); } catch (e) {} }); }, 1500); }   /* just made or just gone active by this person: its estimate comes along now */
+  /* patch COMMGATE: a completed job opened again by a person: its close-out and expenses check don't count for the commission any more */
+  if (human && JT && JT.core && JT.core.turned) { var atO = new Date().toISOString(); list = list.map(function(p){ return p && p.id != null && CORE.isDone(PREV[s(p.id)]) && !CORE.isDone(p.status) && JT.core.turned(p) ? Object.assign({}, p, { openedAgainAt: atO }) : p; }); }
+  var g = CORE.guardSave(PREV, list, m.name || 'the CRM', via, undefined, staff, moneyOf, trailOf);
+  /* patch JOBTRAIL: a status typed through the job writer is remembered as that person's own edit and would come back after being put back: the edit is put back too */
+  (g.blocked || []).concat(g.reverted).forEach(function(r){ var p = list.filter(function(x){ return x && s(x.id) === r.id; })[0], fe = p && p._fe && p._fe.status; if (!fe || !CORE.isDone(fe.v) || UNDONE[r.id + s(fe.at)] || typeof W._gcxPatchJob !== 'function') return; UNDONE[r.id + s(fe.at)] = 1;
+    var q = g.list.filter(function(x){ return x && s(x.id) === r.id; })[0] || {}, pt = { status: r.from }; if (q.completeBlocked) pt.completeBlocked = q.completeBlocked; if (q.closeoutAsk) pt.closeoutAsk = q.closeoutAsk;
+    ST.call(W, function(){ try { W._gcxPatchJob(p.id, pt, 'not final yet'); } catch (e) {} }, 0); });
   if (g.blocked && g.blocked.length) {
     var b0 = g.blocked[0], bids = {}; g.blocked.forEach(function(r){ bids[r.id] = r.from; });
-    try { moneyToast(b0); } catch (e) {}
+    try { if (b0.trail) { toast('“' + (b0.name || b0.id) + '”: ' + b0.msg, true); if (human && !D.getElementById('gc-jt-co')) JT.closeout(b0.id, { msg: b0.msg }); } else moneyToast(b0); } catch (e) {}
     try { arr(C().projects).forEach(function(x){ if (bids[s(x.id)] !== undefined && CORE.isDone(x.status)) x.status = bids[s(x.id)]; }); } catch (e) {}
     ST.call(W, function(){ try { if (W._setProjects) W._setProjects(function(l){ return (l || []).map(function(x){ return x && bids[s(x.id)] !== undefined && CORE.isDone(x.status) ? Object.assign({}, x, { status: bids[s(x.id)] }) : x; }); }); } catch (e) {} }, 0);
   }
@@ -232,9 +242,12 @@ function moneyToast(b){
   a.addEventListener('click', function(ev){ ev.preventDefault(); try { if (W._gcOpenJob) W._gcOpenJob(b.id, 'invoices'); else if (W._gcOpenProject) W._gcOpenProject(b.id, 'invoices'); else location.hash = '#job=' + encodeURIComponent(b.id) + '&tab=invoices'; } catch (e) {} });
   el.appendChild(a);
 }
+function done(pid, m, r){ if (DONE1[pid] && Date.now() - DONE1[pid] < 5000) return; DONE1[pid] = Date.now(); if (r.patch) saveJob(pid, r.patch); closeTask(pid); closedOut(pid, m, r); toast(r.msg); ST.call(W, function(){ paint(true); }, 60); }   /* patch JOBTRAIL: Finish on the close-out screen */
 function wrapKey(name){
   var f = W[name]; if (typeof f !== 'function' || f.__pmco) return;
   var w = function(key, value){ if (key === 'invs' || key === 'invoices') { try { LATEST.invs = typeof value === 'string' ? JSON.parse(value) : value; LATEST.at = Date.now(); } catch (e) {} soon(); }
+    if ((key === 'estimates' || key === 'expenses' || key === 'projectDocs') && W._gcJobTrail) { soon(); if (key === 'estimates' && Date.now() - LASTIN < 15000) try { W._gcJobTrail.estSaved(); } catch (e) {} }   /* patch JOBTRAIL: the missing paper is there: a paid job is completed now */
+   
     if (key === 'projects') { try { value = guardValue(value, name); } catch (e) {} } return f.apply(this, [key, value].concat([].slice.call(arguments, 2))); };
   Object.keys(f).forEach(function(k){ try { w[k] = f[k]; } catch (e) {} });
   w.__pmco = true; w.__orig = f; W[name] = w;
@@ -289,6 +302,7 @@ function cardHtml(pid){
 var DONE1 = {}, READING = {};
 function act(box, pid, a){
   if (DONE1[pid] && Date.now() - DONE1[pid] < 5000) return;   /* patch CLOSEPHONE: two quick taps close it once */
+  if (/^(complete|force|confirm)$/.test(a) && W._gcJobTrail) { var p0 = proj(pid); if (p0 && !CORE.isDone(p0.status)) { W._gcJobTrail.closeout(pid, { why: s((box.querySelector('[data-pmco-why]') || {}).value) }); return; } }   /* patch JOBTRAIL: one screen for every way to finish */
   if (a === 'reread') { FR.err = false; paint(true); freshRead(true); return; }
   var p = proj(pid); if (!p) return;
   if (/^(complete|force|confirm|waiveok)$/.test(a) && !CORE.isDone(p.status) && CORE.looksFree(facts(p)) && !(FR.at && Date.now() - FR.at < 3000)) {   /* patch CLOSEPHONE: no-charge: only on lists read now */
@@ -433,6 +447,7 @@ function paidRun(more){
     var IV2 = invs(); arr(C().projects).forEach(function(p){
       if (!p || p.id == null || CORE.isDone(p.status)) return;
       var mo = CORE.moneyOpen ? CORE.moneyOpen(p, IV2, cos) : null; if (!mo || !mo.ok || !(mo.billed > 0) || mo.coWaiting) return;   /* patch SIGNFIRST: extra work still waits for the customer's signature = not closed by itself */
+      if (!W._gcJobTrail || !W._gcJobTrail.ready() || W._gcJobTrail.openOn(p.id)) { out.skipped.push({ id: s(p.id), why: 'still loading, or the close-out screen is open' }); return; }   /* patch JOBTRAIL: never before the papers can be looked at (jobtrail.js asks again when it is there, the server every 15 minutes); on the open screen Finish does it */
       var f = facts(p), pk = s(PICKED[s(p.id)]) > s(p.statusPickedAt) ? s(PICKED[s(p.id)]) : s(p.statusPickedAt);
       if (s(p.reopenedAt) > pk) pk = s(p.reopenedAt);
       var r = CORE.paidCloseout(p, mo, Object.assign({}, f, { paidDay: paidDayOf(p.id) }), lastPayOf(p.id), pk, now);
@@ -485,6 +500,6 @@ replaceAutoComplete();
 function wrapPay(){ wrapComm(); wrapMyPay(); wrapQueue(); replaceAutoComplete(); }
 wrapPay(); ST.call(W, wrapPay, 4000); ST.call(W, wrapPay, 9000);   /* after PAYREVIEW's own wrap (2.5 s) */
 
-W._gcPmCloseout = { paidRule: paidRule, lastPayOf: lastPayOf, picked: PICKED, closedOut: closedOut, facts: facts, cardHtml: cardHtml, paint: paint, guardValue: guardValue, ledgerGate: ledgerGate, decorate: decorate, askPm: askPm, me: me, pmActive: pmActive, reverted: REVERTED, _prev: PREV, _read: freshRead, core: CORE };
+W._gcPmCloseout = { paidRule: paidRule, lastPayOf: lastPayOf, picked: PICKED, closedOut: closedOut, facts: facts, cardHtml: cardHtml, paint: paint, guardValue: guardValue, ledgerGate: ledgerGate, decorate: decorate, askPm: askPm, me: me, pmActive: pmActive, reverted: REVERTED, _prev: PREV, _read: freshRead, _save: saveJob, _done: done, closeTask: closeTask, core: CORE };
 try { console.log('[GC] ✅ PM closeout: the PM’s own closeout makes a job Complete and releases the PM’s job pay (patch PMCLOSEOUT)'); } catch (e) {}
 })();

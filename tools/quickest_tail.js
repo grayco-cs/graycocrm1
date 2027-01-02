@@ -336,7 +336,7 @@ function fresh(ctx){
 }
 function fromEst(e){
   var q = clone(e.quick) || {};
-  return { id: s(e.id), pid: s(e.pid), leadId: s(e.leadId), nc: q.nc || { name: '', address: '' }, starter: s(q.starter), paper: s(e.proposalTemplate) || 'std', dirty: false,
+  return { id: s(e.id), pid: s(e.pid), leadId: s(e.leadId), workDone: q.workDone === true, nc: q.nc || { name: '', address: '' }, starter: s(q.starter), paper: s(e.proposalTemplate) || 'std', dirty: false,
     overview: Object.assign({ project: s(e.name), location: s(e.address), to: s(e.client), scope: s(e.scopeSummary) }, q.overview || {}),
     sections: arr(q.sections).map(function(x){ return { trade: s(x.trade), price: s(x.price), own: !!x.own || !arr(x.lines).some(itemOn), lines: arr(x.lines).map(function(l){ var o = { t: s(l.t), v: Array.isArray(l.v) ? l.v.map(s) : [] }; if (l.i && typeof l.i === 'object') o.i = clone(l.i); if (l.h) o.h = 1; if (l.x && typeof l.x === 'object') o.x = clone(l.x); if (l.q && typeof l.q === 'object') o.q = clone(l.q); /* QEQUOTE */ return o; }) }; }),   /* patch ESTANY */
     terms: e.drawPlan && s(e.drawPlan.key) === 'oncomp' ? 'oncomp' : 'draw', due: num(e.payTerms && e.payTerms.days) === 30 ? 30 : 15,   /* patch PAYTERMS2 */
@@ -472,7 +472,7 @@ function open(ctx){
   var pid = s(ctx.pid), lead = ctx.lead || leadById(ctx.leadId);
   if (!pid && lead) { var lp = proj(lead.projectId || lead.pid || lead.convertedTo || lead.jobId); if (lp) pid = s(lp.id); }
   var dr = ctx.estId ? estById(ctx.estId) : ctx.sections ? null : draftOf(pid, lead && lead.id);   /* patch DESIGNPRICE: a design's list starts its own estimate */
-  S.cur = dr && dr.quick ? fromEst(dr) : fresh({ pid: pid, leadId: s(lead && lead.id) });
+  S.cur = dr && dr.quick ? fromEst(dr) : fresh({ pid: pid, leadId: s(lead && lead.id) }); if (ctx.done && !(dr && dr.quick)) S.cur.workDone = true;   /* patch JOBTRAIL: made for a job that is already going */
   var o = D.createElement('div'); o.id = 'gc-qe'; o.setAttribute('data-gc-keep', '1'); o.setAttribute('data-gcnav-ignore', '1'); o.setAttribute('data-gc-pu-own', '1'); o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', 'New estimate');
   if (!phone()) o.className = 'desk';
   o.innerHTML = '<div class="in"></div>';
@@ -700,6 +700,8 @@ function shortScope(secs){ var a = []; secs.forEach(function(x){ x.lines.forEach
 /* ══ the estimate record (the builder's fields; the form in est.quick) ══ */
 function msOf(p, addr){ try { return !!(W._gcProposalMs && W._gcProposalMs({ pid: s(p && p.id), address: s(addr || (p && (p.address || p.jobAddress))), msInLines: false }, 100).ms); } catch (e) { return false; } }
 function msRate(){ try { return W._gcProposalMs({ msInLines: false, msTaxAdded: true }, 100).rate || 0.035; } catch (e) { return 0.035; } }
+/* patch JOBTRAIL: today's date stays; the estimate says that the work is done already */
+function doneScope(st, t){ t = s(t); return st.workDone && !/already done/i.test(t) ? 'Work already done' + (t ? ': ' + t : '') : t; }
 function build(mode){
   var st = S.cur, p = proj(st.pid), lead = leadById(st.leadId), prev = st.id ? estById(st.id) : null, at = nowIso();
   var ov = st.overview, ms = msOf(p, ov.location), rate = msRate();
@@ -740,12 +742,12 @@ function build(mode){
     estimator: s(prev && prev.estimator) || meName(), by: s(prev && prev.by) || meName(), pm: s(p && p.pm) || s(prev && prev.pm) || meName(), pmEmail: s(p && p.pmEmail) || myEmail(),
     status: s(prev && prev.status) || 'Draft', date: s(prev && prev.date) || today(), created: s(prev && prev.created) || today(), createdAt: s(prev && prev.createdAt) || at, firstSavedAt: s(prev && prev.firstSavedAt) || at,
     savedAt: at, updatedAt: at, _isDraft: false,
-    lines: lines, totalCharge: total, quoteTotal: total, scopeSummary: s(ov.scope) || shortScope(secs), scope: { text: scopeText, inc: '', exc: s(st.exc), notes: '' }, scopeText: scopeText,
+    lines: lines, totalCharge: total, quoteTotal: total, scopeSummary: doneScope(st, s(ov.scope) || shortScope(secs)), scope: { text: scopeText, inc: '', exc: s(st.exc), notes: '' }, scopeText: scopeText,
     proposalTemplate: st.paper || 'std', payTerms: payTerms, propTerms: pt,
     drawPlan: st.terms === 'oncomp' ? { key: 'oncomp', _fe: true, by: 'person', at: at /* patch PAYTERMS2 */ } : qp && qp.rows ? { key: qp.key, rows: clone(qp.rows), _fe: !!st.sched, by: st.sched ? 'person' : 'default', auto: !st.sched, at: at } : (prev && prev.drawPlan) || null,   /* patch PAYTERMS */
     jobState: ms ? 'MS' : '', msInLines: ms, settings: Object.assign({}, prev && prev.settings, { jobState: ms ? 'MS' : '', msContractorTax: rate * 100 }),
     source: SRC, quickEst: true, estinHold: mode !== 'send', jobMult: 'mat', useOvr: false,
-    quick: { v: 1, starter: st.starter, overview: { project: s(ov.project), location: s(ov.location), to: s(ov.to), scope: s(ov.scope) }, sections: secs, total: s(st.total), exc: s(st.exc), deposit: s(st.deposit), margin: s(st.margin), pay: { key: payTerms.key, days: payTerms.days, final: payTerms.final }, nc: st.nc.on ? { on: true, name: s(st.nc.name), address: s(st.nc.address) } : null, review: st.review ? clone(st.review) : null /* patch ESTANY */, at: at, by: meName() }
+    quick: { v: 1, starter: st.starter, workDone: !!st.workDone, overview: { project: s(ov.project), location: s(ov.location), to: s(ov.to), scope: doneScope(st, ov.scope) }, sections: secs, total: s(st.total), exc: s(st.exc), deposit: s(st.deposit), margin: s(st.margin), pay: { key: payTerms.key, days: payTerms.days, final: payTerms.final }, nc: st.nc.on ? { on: true, name: s(st.nc.name), address: s(st.nc.address) } : null, review: st.review ? clone(st.review) : null /* patch ESTANY */, at: at, by: meName() }
   });
   if (mode === 'send') e.estinNow = true;
   if (!e.pid) delete e.pid;
