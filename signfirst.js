@@ -234,6 +234,7 @@ D.addEventListener('click', function(e){
   var t = e.target && e.target.closest ? e.target : null; if (!t) return;
   var b = t.closest('[data-ji-st],[data-ji-a="active"]'), f = b && b.closest('[data-pid]'), pid = f ? f.getAttribute('data-pid') : '', to = b ? b.getAttribute('data-ji-st') || 'active' : '';
   if (!b) { b = t.closest('[data-pmco="complete"],[data-pmco="force"],[data-pmco="waiveok"]'); f = b && b.closest('[data-pmco-card]'); pid = f ? f.getAttribute('data-pmco-card') : ''; to = 'completed'; }
+  if (b && to === 'completed' && f && f.querySelector('[data-pmco-nocharge]')) { var wy = s((f.querySelector('[data-pmco-why]') || {}).value); if (wy.length < 3) return; var p9 = proj(pid); if (p9 && SF.isFree(Object.assign({}, p9, { pmCloseout: { noCharge: wy } }), idx())) return; }   /* no charge: the closeout asks for the reason itself; warranty work has nothing to sign */
   if (!b || !pid || !need(pid, to)) return; e.preventDefault(); e.stopImmediatePropagation(); sheet(pid, to, to === 'completed' ? function(){ if (b.isConnected) b.click(); } : null);
 }, true);
 

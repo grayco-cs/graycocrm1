@@ -121,7 +121,11 @@ function can(k, p, X, o){ var r = papers(p, X); if (r.ok) return r; var w = admi
   if (k === 'done') { var t = obj(p.trailWaive); if (s(t.at) && s(t.role) === 'admin' && (!o || !o.admins || o.admins[low(t.byEmail)] || o.admins[s(t.byId)])) return { ok: true, how: 'admin', at: t.at, who: s(t.by), reason: s(t.reason) }; }
   r.say = say(r, k === 'done'); return r; }
 function canStart(p, X, o){ return can('start', p, X, o); }
-function canFinish(p, X, o){ return can('done', p, X, o); }
+/* no-charge work (warranty, a callback): nothing to sign. Only with the reason on the closeout, and never on a job that has a price or a live estimate */
+var FREE = /warrant|no.?charge|call.?back|good.?will|courtesy|\bfree\b|\bredo\b|touch.?up|donat/i;
+function freeWhy(w){ return FREE.test(s(w)); }
+function isFree(p, X){ if (!p || ownMoney(p) > 0 || !freeWhy(obj(p.pmCloseout).noCharge)) return false; X = X && X.job ? X : index(X); return !arr(X.jobEst[s(p.id)]).length && ![p.estimateId, p._lastEstId, p.estId, p.sourceEstimateId].some(function(v){ return s(v) && X.est[s(v)]; }); }
+function canFinish(p, X, o){ var r = can('done', p, X, o); return !r.ok && isFree(p, X) ? { ok: true, how: 'free', reason: s(p.pmCloseout.noCharge) } : r; }
 /* it was Active before: a job that comes back from On hold is not a new start. The job's own log says so, or holdFrom (what it was when it was put on
    hold). o.seen: the server knows it itself. A job on hold from before this rule, with work done on it, counts as started */
 var PAUSE = /hold|pause|warrant/i, HOLD_FROM = Date.parse('2026-12-30T06:00:00Z');
@@ -238,7 +242,7 @@ function coWaits(c, o){ return !coGone(c) && c._filed !== true && coYes(c) && !c
 function coAmt(c){ return num(c.amt != null && c.amt !== '' ? c.amt : c.amount != null && c.amount !== '' ? c.amount : c.total); }
 function coSums(pid, cos, o){ o = Object.assign({ cos: cos }, o); var seen = {}, r = { counts: 0, waits: 0, nWaits: 0, list: [] }; arr(cos).forEach(function(c){ var k = coId(c); if (s(c.pid || c.projectId) !== s(pid) || (k && seen[k])) return; if (k) seen[k] = 1; if (c._filed) return; if (coCounts(c, o)) r.counts += coAmt(c); else if (coWaits(c, o)) { r.waits += coAmt(c); r.nWaits++; r.list.push(c); } }); r.counts = Math.round(r.counts * 100) / 100; r.waits = Math.round(r.waits * 100) / 100; return r; }
 
-var API = { WON_FROM: WON_FROM, isWork: isWork, isDone: isDone, isEarly: isEarly, isSmall: isSmall, isAccount: isAccount, ownMoney: ownMoney, seenAs: seenAs, isPause: isPause, poNo: poNo, isIns: isIns, isEmergency: isEmergency, gone: gone, index: index, signOf: signOf, estsOf: estsOf, bestEst: bestEst, custPO: custPO, poOf: poOf, papers: papers, adminsOf: adminsOf, adminOk: adminOk, canStart: canStart, canFinish: canFinish,
+var API = { freeWhy: freeWhy, isFree: isFree, WON_FROM: WON_FROM, isWork: isWork, isDone: isDone, isEarly: isEarly, isSmall: isSmall, isAccount: isAccount, ownMoney: ownMoney, seenAs: seenAs, isPause: isPause, poNo: poNo, isIns: isIns, isEmergency: isEmergency, gone: gone, index: index, signOf: signOf, estsOf: estsOf, bestEst: bestEst, custPO: custPO, poOf: poOf, papers: papers, adminsOf: adminsOf, adminOk: adminOk, canStart: canStart, canFinish: canFinish,
   workedBefore: workedBefore, holdOf: holdOf, putBack: putBack, guard: guard, wonMoves: wonMoves, wonPatch: wonPatch, coSigned: coSigned, coBilled: coBilled, coHasBill: coHasBill, coCounts: coCounts, coWaits: coWaits, coAmt: coAmt, coSums: coSums };
 if (typeof module !== 'undefined' && module.exports) module.exports = API;
 if (root && root.document) {
